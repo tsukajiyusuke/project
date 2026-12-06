@@ -218,6 +218,44 @@ namespace VRGame.Editor.PipelineTools
                     Vector3 restMidChest = Vector3.zero;
                     int[] sampleFrames = { 0, 4, 8, 12, 16, 20, 24, 28, 120, 180, 235, 275 };
 
+                    // Build breast-region edge list (upper slope + body) to detect ANY fast-motion folding/creasing/stretch!
+                    var breastEdges = new List<(int a, int b, float restLen, float restY, float restZ, bool isUpper)>();
+                    if (bodySmr != null)
+                    {
+                        bodySmr.BakeMesh(tmpBake);
+                        var rv = tmpBake.vertices;
+                        var tris = bodySmr.sharedMesh.triangles;
+                        var seen = new HashSet<long>();
+                        for (int ti = 0; ti < tris.Length; ti += 3)
+                        {
+                            int[] tri = { tris[ti], tris[ti + 1], tris[ti + 2] };
+                            for (int ei = 0; ei < 3; ei++)
+                            {
+                                int a = tri[ei], b = tri[(ei + 1) % 3];
+                                if (a > b) { int tmp = a; a = b; b = tmp; }
+                                long key = ((long)a << 32) | (uint)b;
+                                if (!seen.Add(key)) continue;
+                                Vector3 wa = bodySmr.transform.TransformPoint(rv[a]);
+                                Vector3 wb = bodySmr.transform.TransformPoint(rv[b]);
+                                Vector3 mid = (wa + wb) * 0.5f;
+                                // Left & Right breast + upper collarbone slope region
+                                if (Mathf.Abs(mid.x) < 0.16f && mid.y > 0.77f && mid.y < 0.96f && mid.z > 0.01f)
+                                {
+                                    float rl = Vector3.Distance(wa, wb);
+                                    if (rl > 1e-4f)
+                                    {
+                                        breastEdges.Add((a, b, rl, mid.y, mid.z, mid.y >= 0.86f));
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    var frameStrains = new List<(int f, float t, float maxStretch, float minComp, int wa, int wb, float worstY, float worstZ, bool upper, float bAngL, float bAngR, Vector3 rootCmL, Vector3 rootCmR)>();
+                    var breastR = activeCtrl.breastRight;
+                    Quaternion restBreastRotR = breastR.localRotation;
+                    Vector3 restBreastPosR = breastR.localPosition;
+
                     for (int f = 0; f < 300; f++)
                     {
                         float t = f * dt;
@@ -229,6 +267,32 @@ namespace VRGame.Editor.PipelineTools
                         }
                         foreach (var sbi in allSbs) sbi.ManualUpdate(dt);
                         activeCtrl.StepSoftBody(dt);
+
+                        if (bodySmr != null && breastEdges.Count > 0)
+                        {
+                            bodySmr.BakeMesh(tmpBake);
+                            var vv = tmpBake.vertices;
+                            float maxSt = 1f, minCp = 1f, wY = 0f, wZ = 0f;
+                            int wA = -1, wB = -1;
+                            bool wUp = false;
+                            float worstDev = 0f;
+                            for (int ei = 0; ei < breastEdges.Count; ei++)
+                            {
+                                var e = breastEdges[ei];
+                                Vector3 wa = bodySmr.transform.TransformPoint(vv[e.a]);
+                                Vector3 wb = bodySmr.transform.TransformPoint(vv[e.b]);
+                                float ratio = Vector3.Distance(wa, wb) / e.restLen;
+                                if (ratio > maxSt) maxSt = ratio;
+                                if (ratio < minCp) minCp = ratio;
+                                float dev = Mathf.Max(ratio - 1f, (1f / Mathf.Max(0.05f, ratio)) - 1f);
+                                if (dev > worstDev) { worstDev = dev; wY = e.restY; wZ = e.restZ; wUp = e.isUpper; wA = e.a; wB = e.b; }
+                            }
+                            frameStrains.Add((f, t, maxSt, minCp, wA, wB, wY, wZ, wUp,
+                                Quaternion.Angle(restBreastRotL, breastL.localRotation),
+                                Quaternion.Angle(restBreastRotR, breastR.localRotation),
+                                (breastL.localPosition - restBreastPosL) * 100f,
+                                (breastR.localPosition - restBreastPosR) * 100f));
+                        }
 
                         if (bodySmr != null && tipVertIdx >= 0 && Array.IndexOf(sampleFrames, f) >= 0)
                         {
@@ -309,6 +373,42 @@ namespace VRGame.Editor.PipelineTools
                     diagLines.Add($"SecondaryMotion: twinTailMax={maxTwinTailDeg:F1}deg cowTailMax={maxCowTailDeg:F1}deg");
                     diagLines.Add($"FramingCheck: chestViewportX={minVpX:F2}..{maxVpX:F2} chestViewportY={minVpY:F2}..{maxVpY:F2} headViewportY={minHeadVpY:F2}..{maxHeadVpY:F2} outOfFrameFrames={outOfFrameCount}/300");
 
+                    if (frameStrains.Count > 0 && bodySmr != null)
+                    {
+                        var bw = bodySmr.sharedMesh.boneWeights;
+                        var bns = bodySmr.bones;
+                        string FmtBW(int vi)
+                        {
+                            if (vi < 0 || vi >= bw.Length) return "?";
+                            var w = bw[vi];
+                            var parts = new List<string>();
+                            if (w.weight0 > 0.01f) parts.Add($"{bns[w.boneIndex0].name}:{w.weight0:F2}");
+                            if (w.weight1 > 0.01f) parts.Add($"{bns[w.boneIndex1].name}:{w.weight1:F2}");
+                            if (w.weight2 > 0.01f) parts.Add($"{bns[w.boneIndex2].name}:{w.weight2:F2}");
+                            if (w.weight3 > 0.01f) parts.Add($"{bns[w.boneIndex3].name}:{w.weight3:F2}");
+                            return string.Join(",", parts);
+                        }
+                        // Worst per phase!
+                        (string name, int s0, int s1)[] phases = {
+                            ("Jump 0-1.5s", 0, 44), ("Twist 1.5-3s", 45, 89),
+                            ("Lean 3-5s", 90, 149), ("SupineFlip 5-5.8s", 150, 174),
+                            ("SupineHold 5.8-7s", 175, 209), ("HandPush 7-8.6s", 210, 257),
+                            ("Grab 8.6-10s", 258, 299)
+                        };
+                        foreach (var ph in phases)
+                        {
+                            var best = frameStrains[ph.s0];
+                            float bestD = -1f;
+                            for (int fi = ph.s0; fi <= ph.s1 && fi < frameStrains.Count; fi++)
+                            {
+                                var s = frameStrains[fi];
+                                float d = Mathf.Max(s.maxStretch - 1f, (1f / Mathf.Max(0.05f, s.minComp)) - 1f);
+                                if (d > bestD) { bestD = d; best = s; }
+                            }
+                            diagLines.Add($"PHASE_STRAIN[{ph.name}]: f={best.f:D3}({best.t:F2}s) st={best.maxStretch:F2}x cp={best.minComp:F2}x yz=({best.worstY:F3},{best.worstZ:F3}) angL/R={best.bAngL:F1}/{best.bAngR:F1} rL=({best.rootCmL.x:+0.0;-0.0},{best.rootCmL.y:+0.0;-0.0},{best.rootCmL.z:+0.0;-0.0}) rR=({best.rootCmR.x:+0.0;-0.0},{best.rootCmR.y:+0.0;-0.0},{best.rootCmR.z:+0.0;-0.0}) | vA[{best.wa}]=[{FmtBW(best.wa)}] vB[{best.wb}]=[{FmtBW(best.wb)}]");
+                        }
+                    }
+
                     // 28cm jump waveform benchmark (IDENTICAL to VrcRealPbAuditDriver!) to compare directly with REAL VRCPhysBone 007!
                     if (bodySmr != null && tipVertIdx >= 0)
                     {
@@ -376,7 +476,11 @@ namespace VRGame.Editor.PipelineTools
                 throw new FileNotFoundException($"Character FBX not found at {DefaultMilltinaFbxPath}");
             }
 
-            // 1. Configure FBX Humanoid import settings
+            // 1. Ensure 4-bone skinning globally across QualitySettings (prevents 2-bone weight truncation
+            //    tears across 3-bone transitions like Breast_L + Breast_L.001 + Chest!)
+            EnsureFourBoneSkinWeights();
+
+            // 2. Configure FBX Humanoid import settings
             ConfigureCharacterFbxImport(DefaultMilltinaFbxPath);
 
             // 2. Ensure reusable tayuntayun_soft preset asset
@@ -424,6 +528,47 @@ namespace VRGame.Editor.PipelineTools
                 + $"\"skinned_meshes\":{skinnedMeshCount}"
                 + "}";
             Debug.Log("PIPELINE_RESULT_JSON:" + json);
+        }
+
+        /// <summary>
+        /// Ensures QualitySettings allows at least 4 bone weights per vertex across Low/Medium/High/Very High/Ultra.
+        /// Unity's VR/Mobile template defaults Low/Medium/High to TwoBones (2), which drops the 3rd bone weight
+        /// (e.g., Chest vs Breast_L.001) on adjacent vertices 1mm apart and causes severe upper-breast mesh tearing!
+        /// </summary>
+        public static void EnsureFourBoneSkinWeights()
+        {
+            var qsAssets = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/QualitySettings.asset");
+            if (qsAssets != null && qsAssets.Length > 0 && qsAssets[0] != null)
+            {
+                var so = new SerializedObject(qsAssets[0]);
+                var levels = so.FindProperty("m_QualitySettings");
+                if (levels != null && levels.isArray)
+                {
+                    bool changed = false;
+                    for (int i = 0; i < levels.arraySize; i++)
+                    {
+                        var elem = levels.GetArrayElementAtIndex(i);
+                        var nameProp = elem.FindPropertyRelative("name");
+                        var swProp = elem.FindPropertyRelative("skinWeights");
+                        if (swProp != null && swProp.intValue < 4)
+                        {
+                            // Upgrade all standard quality tiers (including Very Low so no tier tears character skin)
+                            swProp.intValue = 4;
+                            changed = true;
+                        }
+                    }
+                    if (changed)
+                    {
+                        so.ApplyModifiedPropertiesWithoutUndo();
+                        EditorUtility.SetDirty(qsAssets[0]);
+                        AssetDatabase.SaveAssets();
+                    }
+                }
+            }
+            if (QualitySettings.skinWeights < SkinWeights.FourBones)
+            {
+                QualitySettings.skinWeights = SkinWeights.FourBones;
+            }
         }
 
         public static void ConfigureCharacterFbxImport(string fbxAssetPath)
@@ -662,7 +807,13 @@ namespace VRGame.Editor.PipelineTools
                 // Keeping materials external allows effortless future shader swaps across all Prefab Variants.
                 ApplyExternalMaterials(instance, DefaultMilltinaMaterialsDir);
 
-                skinnedMeshCount = instance.GetComponentsInChildren<SkinnedMeshRenderer>(true).Length;
+                // Force 4-bone skinning quality on every SkinnedMeshRenderer (critical for smooth 3-bone upper-breast weights)
+                var allSmrs = instance.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+                foreach (var smr in allSmrs)
+                {
+                    smr.quality = SkinQuality.Bone4;
+                }
+                skinnedMeshCount = allSmrs.Length;
 
                 EnsureAssetFolderExists(Path.GetDirectoryName(basePrefabPath)?.Replace("\\", "/"));
                 PrefabUtility.SaveAsPrefabAsset(instance, basePrefabPath);

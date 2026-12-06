@@ -244,6 +244,8 @@ namespace VRGame.Editor.PipelineTools
                 activeSmrs[i].updateWhenOffscreen = true;
             }
 
+            var swappedMats = SwapTransparentLilToonForBatchmode(activeSmrs);
+
             try
             {
                 cam.targetTexture = rt;
@@ -360,6 +362,7 @@ namespace VRGame.Editor.PipelineTools
                 UnityEngine.Object.DestroyImmediate(rt);
 
                 Physics.simulationMode = prevSimMode;
+                RestoreSwappedMaterials(swappedMats);
                 for (int i = 0; i < activeSmrs.Length; i++)
                 {
                     if (activeSmrs[i] != null)
@@ -568,6 +571,8 @@ namespace VRGame.Editor.PipelineTools
                 "009 TayunTayun (Hard)"
             };
 
+            var swappedMats = SwapTransparentLilToonForBatchmode(activeSmrs);
+
             try
             {
                 cam.targetTexture = rt;
@@ -703,6 +708,7 @@ namespace VRGame.Editor.PipelineTools
                 UnityEngine.Object.DestroyImmediate(runtimePreset);
 
                 Physics.simulationMode = prevSimMode;
+                RestoreSwappedMaterials(swappedMats);
                 for (int i = 0; i < softBodies.Length; i++)
                 {
                     if (softBodies[i] != null) softBodies[i].preset = savedPresets[i];
@@ -864,6 +870,7 @@ namespace VRGame.Editor.PipelineTools
                 var rt = new RenderTexture(tileSize, tileSize, 24, RenderTextureFormat.ARGB32);
                 var tex = new Texture2D(tileSize, tileSize, TextureFormat.RGB24, false);
                 cam.targetTexture = rt;
+                var swappedMats = SwapTransparentLilToonForBatchmode(activeSmrs);
 
                 try
                 {
@@ -997,6 +1004,7 @@ namespace VRGame.Editor.PipelineTools
                     rt.Release();
                     UnityEngine.Object.DestroyImmediate(rt);
                     Physics.simulationMode = prevSim;
+                    RestoreSwappedMaterials(swappedMats);
                     SoftBodyContactSource.ClearAllRegistered();
                 }
 
@@ -1035,6 +1043,50 @@ namespace VRGame.Editor.PipelineTools
             {
                 Debug.LogError("PREVIEW_RECORDER_ERROR: " + ex);
                 EditorApplication.Exit(1);
+            }
+        }
+
+        /// <summary>
+        /// Temporarily substitutes Hidden/lilToonTransparent* with Hidden/lilToonCutout* in memory during
+        /// batchmode preview capture (restored in finally). Avoids Unity 6000.3 URP + NVIDIA Blackwell
+        /// nvlddmkm Event 153 / DXGI_ERROR_DEVICE_HUNG TDR on lts_trans.shader without modifying .mat assets.
+        /// </summary>
+        private static System.Collections.Generic.List<(Material mat, Shader origSh, int origQ)> SwapTransparentLilToonForBatchmode(SkinnedMeshRenderer[] smrs)
+        {
+            var backup = new System.Collections.Generic.List<(Material mat, Shader origSh, int origQ)>();
+            var seen = new System.Collections.Generic.HashSet<Material>();
+            var cutoutSh = Shader.Find("Hidden/lilToonCutout");
+            var cutoutOSh = Shader.Find("Hidden/lilToonCutoutOutline");
+            if (smrs == null || (cutoutSh == null && cutoutOSh == null)) return backup;
+
+            foreach (var smr in smrs)
+            {
+                if (smr == null) continue;
+                foreach (var m in smr.sharedMaterials)
+                {
+                    if (m == null || m.shader == null || !seen.Add(m)) continue;
+                    if (m.shader.name.Contains("lilToonTransparent"))
+                    {
+                        backup.Add((m, m.shader, m.renderQueue));
+                        m.shader = (m.shader.name.Contains("Outline") && cutoutOSh != null)
+                            ? cutoutOSh
+                            : (cutoutSh != null ? cutoutSh : m.shader);
+                    }
+                }
+            }
+            return backup;
+        }
+
+        private static void RestoreSwappedMaterials(System.Collections.Generic.List<(Material mat, Shader origSh, int origQ)> backup)
+        {
+            if (backup == null) return;
+            foreach (var b in backup)
+            {
+                if (b.mat != null)
+                {
+                    b.mat.shader = b.origSh;
+                    b.mat.renderQueue = b.origQ;
+                }
             }
         }
 

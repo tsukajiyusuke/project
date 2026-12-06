@@ -61,6 +61,7 @@ namespace VRGame.SoftBody
             public Vector3 stage1Velocity;
             public Vector3 inertiaOffset; // Stage 2 Inertia displacement in Chest space
             public Vector3 inertiaVelocity;
+            public Vector3 smoothedGravTarget; // Smoothed posture gravity target to prevent parallel-translation spikes on rapid flips
             public Vector3 tipLagOffset;
             public Vector3 tipLagVelocity;
             public Vector3 grabOffsetLocal;
@@ -195,6 +196,7 @@ namespace VRGame.SoftBody
             _stateL.stage1Velocity = Vector3.zero;
             _stateL.inertiaOffset = Vector3.zero;
             _stateL.inertiaVelocity = Vector3.zero;
+            _stateL.smoothedGravTarget = Vector3.zero;
             _stateL.tipLagOffset = Vector3.zero;
             _stateL.tipLagVelocity = Vector3.zero;
             _stateL.grabOffsetLocal = Vector3.zero;
@@ -206,6 +208,7 @@ namespace VRGame.SoftBody
             _stateR.stage1Velocity = Vector3.zero;
             _stateR.inertiaOffset = Vector3.zero;
             _stateR.inertiaVelocity = Vector3.zero;
+            _stateR.smoothedGravTarget = Vector3.zero;
             _stateR.tipLagOffset = Vector3.zero;
             _stateR.tipLagVelocity = Vector3.zero;
             _stateR.grabOffsetLocal = Vector3.zero;
@@ -519,6 +522,10 @@ namespace VRGame.SoftBody
                 : Quaternion.identity;
 
             Quaternion gravityRotChest = Quaternion.identity; // Already smoothly integrated inside Stage 1/2 gravity target!
+            // Smooth posture gravity target so rapid posture flips (e.g. Lean -> Supine) never trigger
+            // an inverse-direction parallel translation step spike on the breast root!
+            st.smoothedGravTarget = Vector3.Lerp(st.smoothedGravTarget, gravTipTargetChest, 1f - Mathf.Exp(-9f * dt));
+
             // Keep lateral root translation gentle during supine (rotation drives the smooth circular outward arc
             // so Chest-weighted mid-slope and Breast-weighted tip NEVER shear apart!)
             float nonSupineX = chestLocalGrav.x * 0.048f * gravWeight;
@@ -533,14 +540,14 @@ namespace VRGame.SoftBody
             Vector3 parallelOffsetChest = Vector3.zero;
             if (preset.enableParallelTranslation)
             {
-                // Subtract gravity component already accounted for in gravityDeltaChest so gravity is not double-counted
-                Vector3 dynamicTipDelta = blendedTipDelta - gravTipTargetChest;
+                // Subtract smoothed gravity component so dynamic parallel slide tracks pure bounce inertia
+                Vector3 dynamicTipDelta = blendedTipDelta - st.smoothedGravTarget;
                 parallelOffsetChest = new Vector3(
                     dynamicTipDelta.x * preset.parallelStrengthX,
                     dynamicTipDelta.y * preset.parallelStrengthY,
-                    dynamicTipDelta.z * 0.25f
+                    dynamicTipDelta.z * 0.20f
                 );
-                parallelOffsetChest = Vector3.ClampMagnitude(parallelOffsetChest, preset.maxTranslationMeters);
+                parallelOffsetChest = Vector3.ClampMagnitude(parallelOffsetChest, Mathf.Min(preset.maxTranslationMeters, 0.022f));
             }
 
             // 5. VR Contact & Grab interaction (Full vs Subtle, Grab ON/OFF)
