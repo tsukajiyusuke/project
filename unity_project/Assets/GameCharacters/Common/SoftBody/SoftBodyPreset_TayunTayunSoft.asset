@@ -32,9 +32,14 @@ MonoBehaviour:
   parallelStrengthY: 0.3
   maxTranslationMeters: 0.028
   gravityMaxPitchDeg: 22
-  gravityMaxYawDeg: 18
-  gravityMaxTranslationMeters: 0.022
+  gravityMaxYawDeg: 24
+  gravityMaxTranslationMeters: 0.032
   gravityFalloff: 1
+  supineOutwardYawDeg: 24
+  supineBackwardSinkMeters: 0.032
+  supineOutwardSlideMeters: 0.026
+  supineAxialFlatten: 0.24
+  supineRadialSpread: 0.2
   enableVolumeSquish: 1
   maxStretchScale: 0.14
   maxSquishScale: 0.14

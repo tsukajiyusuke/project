@@ -448,19 +448,21 @@ namespace VRGame.SoftBody
 
             // Supine factor: 0 when upright/forward-leaning, rises smoothly to 1 when chest faces ceiling
             float backDot = -Vector3.Dot(chestLocalGrav, restFwd);
-            float supineFactor = Mathf.Clamp01((backDot - 0.30f) / 0.65f);
+            float supineFactor = Mathf.Clamp01((backDot - 0.22f) / 0.65f);
+            float supineSmooth = supineFactor * supineFactor * (3f - 2f * supineFactor);
 
             // Forward-hang factor: rises when chest faces floor (forward lean / prone)
             float fwdDot = Mathf.Clamp01(Vector3.Dot(chestLocalGrav, restFwd));
 
             // Gravity tip offset target in Chest space:
-            //   - Lateral (X): pulls toward gravity.x PLUS outward lateral spread when supine (outSign = -1 Left, +1 Right)
+            //   - Lateral (X): pulls toward gravity.x PLUS strong natural outward flow when supine (outSign = -1 Left, +1 Right)
             //   - Vertical (Y): pulls strictly DOWNWARD with gravity.y (NEVER upward antigravity!)
-            //   - Axial (Z): stretches forward on forward lean (+Z) and compresses backward on supine (-Z)
+            //   - Axial (Z): stretches forward on forward lean (+Z) and sinks/flattens backward on supine (-Z)
+            float supineOutwardArcMeters = Mathf.Sin(preset.supineOutwardYawDeg * Mathf.Deg2Rad) * len;
             Vector3 gravTipTargetChest = new Vector3(
-                (chestLocalGrav.x * 0.042f + outSign * supineFactor * 0.028f) * gravWeight,
-                chestLocalGrav.y * 0.052f * gravWeight,
-                (fwdDot * 0.024f - supineFactor * 0.018f) * gravWeight
+                (chestLocalGrav.x * 0.048f + outSign * supineSmooth * supineOutwardArcMeters) * gravWeight,
+                (chestLocalGrav.y * 0.056f - supineSmooth * 0.008f) * gravWeight,
+                (fwdDot * 0.024f - supineSmooth * preset.supineBackwardSinkMeters) * gravWeight
             );
 
             // 2. VRMSpringBone limb-collider deflection (for arm/leg anti-clipping via shared VRMSpringBoneColliderGroups)
@@ -518,9 +520,9 @@ namespace VRGame.SoftBody
 
             Quaternion gravityRotChest = Quaternion.identity; // Already smoothly integrated inside Stage 1/2 gravity target!
             Vector3 gravityDeltaChest = new Vector3(
-                gravTipTargetChest.x * preset.parallelStrengthX,
+                gravTipTargetChest.x * preset.parallelStrengthX + outSign * supineSmooth * gravWeight * preset.supineOutwardSlideMeters * 0.45f,
                 gravTipTargetChest.y * preset.parallelStrengthY,
-                gravTipTargetChest.z * 0.55f
+                (fwdDot * 0.014f - supineSmooth * preset.supineBackwardSinkMeters) * gravWeight
             );
             Vector3 blendedTipDelta = combinedTipDelta;
 
@@ -658,12 +660,14 @@ namespace VRGame.SoftBody
             if (!isLeft) restPosOffset.x = -restPosOffset.x;
 
             totalPosOffsetChest = restPosOffset + parallelOffsetChest + gravityDeltaChest + contactPushChest + st.grabOffsetLocal;
-            float maxTotalPos = preset.maxTranslationMeters + (enableGrab ? preset.maxGrabPullMeters : maxLat * 0.5f);
+            float supinePosAllowance = supineSmooth * gravWeight * (preset.supineBackwardSinkMeters + preset.supineOutwardSlideMeters);
+            float maxTotalPos = preset.maxTranslationMeters + supinePosAllowance + (enableGrab ? preset.maxGrabPullMeters : maxLat * 0.5f);
             totalPosOffsetChest = Vector3.ClampMagnitude(totalPosOffsetChest, maxTotalPos);
-            // Hard Buffer_Limit guard on total backward (-Z) sink so ribcage/upper-slope crease NEVER appears
-            if (totalPosOffsetChest.z < -maxBack * 1.25f)
+            // Hard Buffer_Limit guard on backward (-Z) sink during hand contact, while allowing smooth supine gravity flattening!
+            float maxBackwardZ = maxBack * 1.25f + supineSmooth * gravWeight * preset.supineBackwardSinkMeters;
+            if (totalPosOffsetChest.z < -maxBackwardZ)
             {
-                totalPosOffsetChest.z = -maxBack * 1.25f;
+                totalPosOffsetChest.z = -maxBackwardZ;
             }
 
             // Convert contact push into smooth deflection tilt in Chest space (avoids sharp upper-slope crease)
@@ -679,21 +683,31 @@ namespace VRGame.SoftBody
             // 6. Optional secondary tip flex (disabled for Milltina because Breast_L.001 weights collarbone skin, not tip)
             tipFlexDeltaChest = Quaternion.identity;
 
-            // Smoothly damp contact squish & stretch so rapid hand contact never causes sudden mesh popping
-            float supineSquish = supineFactor * gravWeight * 0.30f;
-            float leanStretch = fwdDot * gravWeight * 0.20f;
+            // Smoothly damp contact squish & stretch separately from supine gravity flattening (MPB_L_Scale.anim matched!)
+            float supineBlend = supineSmooth * gravWeight;
+            float leanStretch = fwdDot * gravWeight * 0.25f;
             float velStretch = Mathf.Clamp01(st.stage1Velocity.magnitude * 0.40f) * 0.22f;
             float motionStretch = Mathf.Clamp01(blendedTipDelta.magnitude / Mathf.Max(0.02f, preset.maxTranslationMeters)) * 0.25f + velStretch + leanStretch;
             float grabStretch = Mathf.Clamp01(st.grabOffsetLocal.magnitude / Mathf.Max(0.01f, preset.maxGrabPullMeters)) * 0.5f;
-            float targetSquish = Mathf.Clamp01(Mathf.Max(contactSquish, supineSquish));
-            st.currentSquish = Mathf.Lerp(st.currentSquish, targetSquish, 1f - Mathf.Exp(-14f * dt));
+            float targetContactSquish = Mathf.Clamp01(contactSquish);
+            st.currentSquish = Mathf.Lerp(st.currentSquish, targetContactSquish, 1f - Mathf.Exp(-14f * dt));
 
             finalScale = st.restLocalScale;
             if (preset.enableVolumeSquish)
             {
+                // 1. Gentle hand contact squish (strictly capped at maxSquishScale=0.14 for zero upper-slope distortion)
                 finalScale = ApplyVolumeSquish(finalScale, st.currentSquish, st.localForwardAxis);
-                // When squished by hand contact, suppress simultaneous stretch so axes never fight each other
-                float stretchFade = 1f - Mathf.Clamp01(st.currentSquish * 1.5f);
+
+                // 2. Supine gravity flattening + outward radial spread (matched to MPB_L_Scale.anim: axial ~0.76x, radial ~1.20x!)
+                if (supineBlend > 1e-4f)
+                {
+                    float axialFlat = Mathf.Max(0.70f, 1f - supineBlend * preset.supineAxialFlatten);
+                    float radialWide = 1f + supineBlend * preset.supineRadialSpread;
+                    finalScale = ApplyAxisScale(finalScale, st.localForwardAxis, axialFlat, radialWide);
+                }
+
+                // 3. Motion / forward-lean / grab stretch (suppressed when squished or lying supine)
+                float stretchFade = 1f - Mathf.Clamp01(Mathf.Max(st.currentSquish * 1.5f, supineBlend));
                 float stretch = Mathf.Clamp((motionStretch * stretchFade + grabStretch) * preset.maxStretchScale, 0f, preset.maxStretchScale);
                 if (stretch > 1e-4f)
                 {
@@ -774,9 +788,9 @@ namespace VRGame.SoftBody
             }
 
             breast.localScale = new Vector3(
-                Mathf.Clamp(scale.x, 0.82f, 1.15f),
-                Mathf.Clamp(scale.y, 0.82f, 1.15f),
-                Mathf.Clamp(scale.z, 0.82f, 1.15f)
+                Mathf.Clamp(scale.x, 0.72f, 1.24f),
+                Mathf.Clamp(scale.y, 0.72f, 1.24f),
+                Mathf.Clamp(scale.z, 0.72f, 1.24f)
             );
 
             // Prevent child upper-slope bone (Breast_L.001 / Breast_R.001, 159 verts right above the tip!)
