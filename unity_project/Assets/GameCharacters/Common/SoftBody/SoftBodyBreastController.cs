@@ -519,8 +519,11 @@ namespace VRGame.SoftBody
                 : Quaternion.identity;
 
             Quaternion gravityRotChest = Quaternion.identity; // Already smoothly integrated inside Stage 1/2 gravity target!
+            // Keep lateral root translation gentle during supine (rotation drives the smooth circular outward arc
+            // so Chest-weighted mid-slope and Breast-weighted tip NEVER shear apart!)
+            float nonSupineX = chestLocalGrav.x * 0.048f * gravWeight;
             Vector3 gravityDeltaChest = new Vector3(
-                gravTipTargetChest.x * preset.parallelStrengthX + outSign * supineSmooth * gravWeight * preset.supineOutwardSlideMeters * 0.45f,
+                nonSupineX * preset.parallelStrengthX + outSign * supineSmooth * gravWeight * preset.supineOutwardSlideMeters,
                 gravTipTargetChest.y * preset.parallelStrengthY,
                 (fwdDot * 0.014f - supineSmooth * preset.supineBackwardSinkMeters) * gravWeight
             );

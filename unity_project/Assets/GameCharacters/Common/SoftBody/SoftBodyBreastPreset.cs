@@ -138,16 +138,16 @@ namespace VRGame.SoftBody
         [Range(0f, 30f)] public float gravityMaxYawDeg = 24f;
         [Range(0f, 0.05f)] public float gravityMaxTranslationMeters = 0.032f;
         [Range(0f, 1f)] public float gravityFalloff = 1.0f;
-        [Tooltip("Supine outward yaw rotation (deg) so breasts flow naturally to the sides when lying on back.")]
-        [Range(0f, 32f)] public float supineOutwardYawDeg = 20f;
-        [Tooltip("Supine backward flattening sink (-Z meters) matching marshmallow_PB Gravity_L squish.")]
+        [Tooltip("Supine outward yaw rotation (deg) — pure arc rotation keeps mid-to-tip curve glass-smooth!")]
+        [Range(0f, 32f)] public float supineOutwardYawDeg = 24f;
+        [Tooltip("Supine backward flattening sink (-Z meters).")]
         [Range(0f, 0.05f)] public float supineBackwardSinkMeters = 0.024f;
-        [Tooltip("Supine outward lateral slide (X meters).")]
-        [Range(0f, 0.045f)] public float supineOutwardSlideMeters = 0.018f;
-        [Tooltip("Supine axial flatten ratio (0.10 = 0.90x height) matching MPB_L_Scale.anim (0.90-0.94) for smooth dome curve.")]
-        [Range(0f, 0.35f)] public float supineAxialFlatten = 0.10f;
-        [Tooltip("Supine radial widen ratio (0.10 = 1.10x width) for smooth outward widening without mid-to-tip warp.")]
-        [Range(0f, 0.35f)] public float supineRadialSpread = 0.10f;
+        [Tooltip("Supine outward lateral root slide (kept gentle so root-to-mid-to-tip forms one smooth arc without shear).")]
+        [Range(0f, 0.045f)] public float supineOutwardSlideMeters = 0.008f;
+        [Tooltip("Supine axial flatten ratio (0.05 = 0.95x, near-isotropic to eliminate mid-to-tip curve distortion).")]
+        [Range(0f, 0.35f)] public float supineAxialFlatten = 0.05f;
+        [Tooltip("Supine radial widen ratio (0.05 = 1.05x, near-isotropic smooth dome).")]
+        [Range(0f, 0.35f)] public float supineRadialSpread = 0.05f;
 
         [Header("Squish & Volume-Preserving Scale")]
         public bool enableVolumeSquish = true;
@@ -206,14 +206,14 @@ namespace VRGame.SoftBody
             maxTranslationMeters = 0.028f;
 
             gravityMaxPitchDeg = 22f;
-            gravityMaxYawDeg = 22f;
-            gravityMaxTranslationMeters = 0.028f;
+            gravityMaxYawDeg = 26f;
+            gravityMaxTranslationMeters = 0.026f;
             gravityFalloff = 1.0f;
-            supineOutwardYawDeg = 20f;
+            supineOutwardYawDeg = 24f;
             supineBackwardSinkMeters = 0.024f;
-            supineOutwardSlideMeters = 0.018f;
-            supineAxialFlatten = 0.10f;
-            supineRadialSpread = 0.10f;
+            supineOutwardSlideMeters = 0.008f;
+            supineAxialFlatten = 0.05f;
+            supineRadialSpread = 0.05f;
 
             enableVolumeSquish = true;
             maxSquishScale = 0.14f;
