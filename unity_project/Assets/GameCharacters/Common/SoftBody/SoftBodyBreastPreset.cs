@@ -141,15 +141,19 @@ namespace VRGame.SoftBody
 
         [Header("Squish & Volume-Preserving Scale")]
         public bool enableVolumeSquish = true;
-        [Range(0f, 0.4f)] public float maxStretchScale = 0.22f;
-        [Range(0f, 0.45f)] public float maxSquishScale = 0.30f;
-        [Range(0f, 1f)] public float volumePreserveRatio = 0.55f;
+        [Range(0f, 0.4f)] public float maxStretchScale = 0.14f;
+        [Range(0f, 0.45f)] public float maxSquishScale = 0.14f;
+        [Range(0f, 1f)] public float volumePreserveRatio = 0.22f;
 
-        [Header("Contact Interaction Modes (Full vs Subtle)")]
-        [Range(0f, 2f)] public float fullContactDisplacementGain = 1.0f;
-        [Range(0f, 2f)] public float fullContactSquishGain = 1.0f;
-        [Range(0f, 1f)] public float subtleContactDisplacementGain = 0.28f;
+        [Header("Contact Interaction Modes (Full vs Subtle & Buffer_Limit)")]
+        [Range(0f, 2f)] public float fullContactDisplacementGain = 0.65f;
+        [Range(0f, 2f)] public float fullContactSquishGain = 0.85f;
+        [Range(0f, 1f)] public float subtleContactDisplacementGain = 0.25f;
         [Range(0f, 1f)] public float subtleContactSquishGain = 0.25f;
+        [Tooltip("marshmallow_PB Buffer_Limit: max backward (-Z) push into ribcage during hand contact to prevent upper-slope folding.")]
+        [Range(0.004f, 0.04f)] public float maxContactBackwardMeters = 0.014f;
+        [Tooltip("Max lateral/vertical (X/Y) slide during hand contact.")]
+        [Range(0.005f, 0.05f)] public float maxContactLateralMeters = 0.022f;
 
         [Header("Grab Interaction (When Enabled)")]
         [Range(0.05f, 0.35f)] public float grabReachMeters = 0.14f;
@@ -197,13 +201,15 @@ namespace VRGame.SoftBody
             gravityFalloff = 1.0f;
 
             enableVolumeSquish = true;
-            maxSquishScale = 0.35f;
-            volumePreserveRatio = 0.55f;
+            maxSquishScale = 0.14f;
+            volumePreserveRatio = 0.22f;
 
-            fullContactDisplacementGain = 1.0f;
-            fullContactSquishGain = 1.0f;
-            subtleContactDisplacementGain = 0.28f;
+            fullContactDisplacementGain = 0.65f;
+            fullContactSquishGain = 0.85f;
+            subtleContactDisplacementGain = 0.25f;
             subtleContactSquishGain = 0.25f;
+            maxContactBackwardMeters = 0.014f;
+            maxContactLateralMeters = 0.022f;
 
             grabReachMeters = 0.16f;
             maxGrabPullMeters = 0.048f;
@@ -329,7 +335,7 @@ namespace VRGame.SoftBody
                     inertiaBlend = 0.45f;
                     primarySwingGain = 1.00f;
                     bodyAccelImpulseGain = 0.0049f;
-                    maxStretchScale = 0.25f;
+                    maxStretchScale = 0.14f;
                     break;
             }
         }

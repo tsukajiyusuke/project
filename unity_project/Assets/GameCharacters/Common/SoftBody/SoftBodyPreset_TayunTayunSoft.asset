@@ -36,13 +36,15 @@ MonoBehaviour:
   gravityMaxTranslationMeters: 0.022
   gravityFalloff: 1
   enableVolumeSquish: 1
-  maxStretchScale: 0.25
-  maxSquishScale: 0.35
-  volumePreserveRatio: 0.55
-  fullContactDisplacementGain: 1
-  fullContactSquishGain: 1
-  subtleContactDisplacementGain: 0.28
+  maxStretchScale: 0.14
+  maxSquishScale: 0.14
+  volumePreserveRatio: 0.22
+  fullContactDisplacementGain: 0.65
+  fullContactSquishGain: 0.85
+  subtleContactDisplacementGain: 0.25
   subtleContactSquishGain: 0.25
+  maxContactBackwardMeters: 0.014
+  maxContactLateralMeters: 0.022
   grabReachMeters: 0.16
   maxGrabPullMeters: 0.048
   maxGrabPullAngleDeg: 28

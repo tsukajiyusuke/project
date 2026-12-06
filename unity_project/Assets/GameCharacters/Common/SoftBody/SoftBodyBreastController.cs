@@ -600,17 +600,25 @@ namespace VRGame.SoftBody
 
                     // Combine direct overlap with Target-Follower pressure projected toward breast
                     float projectedPressure = Mathf.Max(0f, Vector3.Dot(pressureWorld, pushDirWorld));
-                    float totalPushMeters = (overlap + projectedPressure * 0.75f) * src.pressureMultiplier;
+                    float totalPushMeters = (overlap + projectedPressure * 0.45f) * src.pressureMultiplier;
 
                     if (totalPushMeters > 1e-4f)
                     {
                         Vector3 pushChest = chestBone.InverseTransformDirection(pushDirWorld * totalPushMeters);
                         contactPushChest += pushChest * contactDispGain;
-                        float normalizedSquish = Mathf.Clamp01(totalPushMeters / Mathf.Max(0.02f, rigTuning.collisionRadius));
+                        float normalizedSquish = Mathf.Clamp01(totalPushMeters / Mathf.Max(0.03f, rigTuning.collisionRadius * 1.35f));
                         contactSquish = Mathf.Max(contactSquish, normalizedSquish * contactSquishGain);
                     }
                 }
             }
+
+            // Enforce marshmallow_PB Buffer_Limit: strictly cap backward (-Z) ribcage sink and lateral (X/Y) push
+            // so Breast_L/R never folds underneath the upper-chest slope (Breast_L.001 / Chest weight boundary)!
+            float maxBack = Mathf.Max(0.004f, preset.maxContactBackwardMeters);
+            float maxLat = Mathf.Max(0.005f, preset.maxContactLateralMeters);
+            contactPushChest.x = Mathf.Clamp(contactPushChest.x, -maxLat, maxLat);
+            contactPushChest.y = Mathf.Clamp(contactPushChest.y, -maxLat, maxLat);
+            contactPushChest.z = Mathf.Clamp(contactPushChest.z, -maxBack, maxLat * 0.6f);
 
             bool wasGrabbed = st.activeGrabber != null;
             if (!grabActiveThisFrame)
@@ -628,10 +636,10 @@ namespace VRGame.SoftBody
             st.grabOffsetLocal = Vector3.Lerp(st.grabOffsetLocal, targetGrabChest, 1f - Mathf.Exp(-preset.grabFollowSpeed * dt));
             st.prevGrabOffsetLocal = st.grabOffsetLocal;
 
-            // Feed gentle impulse back into Stage 1 velocity when pushed for natural rebound
+            // Feed gentle impulse back into Stage 1 velocity when pushed for smooth, artifact-free rebound
             if (contactPushChest.sqrMagnitude > 1e-7f)
             {
-                st.stage1Velocity += contactPushChest * 5.0f;
+                st.stage1Velocity += contactPushChest * 2.4f;
             }
 
             // Build grab rotation delta (clamped safely)
@@ -650,12 +658,18 @@ namespace VRGame.SoftBody
             if (!isLeft) restPosOffset.x = -restPosOffset.x;
 
             totalPosOffsetChest = restPosOffset + parallelOffsetChest + gravityDeltaChest + contactPushChest + st.grabOffsetLocal;
-            totalPosOffsetChest = Vector3.ClampMagnitude(totalPosOffsetChest, preset.maxTranslationMeters + preset.maxGrabPullMeters);
+            float maxTotalPos = preset.maxTranslationMeters + (enableGrab ? preset.maxGrabPullMeters : maxLat * 0.5f);
+            totalPosOffsetChest = Vector3.ClampMagnitude(totalPosOffsetChest, maxTotalPos);
+            // Hard Buffer_Limit guard on total backward (-Z) sink so ribcage/upper-slope crease NEVER appears
+            if (totalPosOffsetChest.z < -maxBack * 1.25f)
+            {
+                totalPosOffsetChest.z = -maxBack * 1.25f;
+            }
 
-            // Convert contact push into gentle rotation tilt in Chest space
+            // Convert contact push into smooth deflection tilt in Chest space (avoids sharp upper-slope crease)
             Quaternion contactRotChest = Quaternion.Euler(
-                Mathf.Clamp(-contactPushChest.y * 320f, -15f, 15f),
-                Mathf.Clamp(contactPushChest.x * 320f, -15f, 15f),
+                Mathf.Clamp(-contactPushChest.y * 210f, -12f, 12f),
+                Mathf.Clamp(contactPushChest.x * 210f, -12f, 12f),
                 0f
             );
 
@@ -665,21 +679,22 @@ namespace VRGame.SoftBody
             // 6. Optional secondary tip flex (disabled for Milltina because Breast_L.001 weights collarbone skin, not tip)
             tipFlexDeltaChest = Quaternion.identity;
 
-            // Volume-preserving squish & stretch scale along the breast bone's ACTUAL forward local axis
-            // Includes subtle supine gravity flattening + forward-lean gravity elongation + motion/contact squish
-            float supineSquish = supineFactor * gravWeight * 0.35f;
-            float leanStretch = fwdDot * gravWeight * 0.25f;
-            float velStretch = Mathf.Clamp01(st.stage1Velocity.magnitude * 0.55f) * 0.30f;
-            float motionStretch = Mathf.Clamp01(blendedTipDelta.magnitude / Mathf.Max(0.02f, preset.maxTranslationMeters)) * 0.35f + velStretch + leanStretch;
-            float grabStretch = Mathf.Clamp01(st.grabOffsetLocal.magnitude / Mathf.Max(0.01f, preset.maxGrabPullMeters)) * 0.6f;
+            // Smoothly damp contact squish & stretch so rapid hand contact never causes sudden mesh popping
+            float supineSquish = supineFactor * gravWeight * 0.30f;
+            float leanStretch = fwdDot * gravWeight * 0.20f;
+            float velStretch = Mathf.Clamp01(st.stage1Velocity.magnitude * 0.40f) * 0.22f;
+            float motionStretch = Mathf.Clamp01(blendedTipDelta.magnitude / Mathf.Max(0.02f, preset.maxTranslationMeters)) * 0.25f + velStretch + leanStretch;
+            float grabStretch = Mathf.Clamp01(st.grabOffsetLocal.magnitude / Mathf.Max(0.01f, preset.maxGrabPullMeters)) * 0.5f;
             float targetSquish = Mathf.Clamp01(Mathf.Max(contactSquish, supineSquish));
-            st.currentSquish = Mathf.Lerp(st.currentSquish, targetSquish, 1f - Mathf.Exp(-18f * dt));
+            st.currentSquish = Mathf.Lerp(st.currentSquish, targetSquish, 1f - Mathf.Exp(-14f * dt));
 
             finalScale = st.restLocalScale;
             if (preset.enableVolumeSquish)
             {
                 finalScale = ApplyVolumeSquish(finalScale, st.currentSquish, st.localForwardAxis);
-                float stretch = Mathf.Clamp((motionStretch + grabStretch) * preset.maxStretchScale, 0f, preset.maxStretchScale);
+                // When squished by hand contact, suppress simultaneous stretch so axes never fight each other
+                float stretchFade = 1f - Mathf.Clamp01(st.currentSquish * 1.5f);
+                float stretch = Mathf.Clamp((motionStretch * stretchFade + grabStretch) * preset.maxStretchScale, 0f, preset.maxStretchScale);
                 if (stretch > 1e-4f)
                 {
                     float radialShrink = 1f / Mathf.Sqrt(1f + stretch * preset.volumePreserveRatio);
@@ -759,10 +774,21 @@ namespace VRGame.SoftBody
             }
 
             breast.localScale = new Vector3(
-                Mathf.Clamp(scale.x, 0.65f, 1.35f),
-                Mathf.Clamp(scale.y, 0.65f, 1.35f),
-                Mathf.Clamp(scale.z, 0.65f, 1.35f)
+                Mathf.Clamp(scale.x, 0.82f, 1.15f),
+                Mathf.Clamp(scale.y, 0.82f, 1.15f),
+                Mathf.Clamp(scale.z, 0.82f, 1.15f)
             );
+
+            // Prevent child upper-slope bone (Breast_L.001 / Breast_R.001, 159 verts right above the tip!)
+            // from inheriting parent non-uniform axial squish shear during hand contact!
+            if (breastTip != null && breastTip.parent == breast)
+            {
+                breastTip.localScale = new Vector3(
+                    st.restLocalScale.x / Mathf.Max(0.5f, breast.localScale.x),
+                    st.restLocalScale.y / Mathf.Max(0.5f, breast.localScale.y),
+                    st.restLocalScale.z / Mathf.Max(0.5f, breast.localScale.z)
+                );
+            }
 
             // Apply secondary delayed tip flex onto child tip bone (Breast_L.001 / Breast_R.001)
             if (breastTip != null && preset.enableTipSecondaryFlex)

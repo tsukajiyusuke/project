@@ -797,7 +797,8 @@ namespace VRGame.Editor.PipelineTools
             {
                 string projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, "..", ".."));
                 string realGridMp4 = Path.Combine(projectRoot, "work_unity/previews/milltina_REAL_vrcpb_9presets_grid_v02.mp4");
-                string outMp4 = Path.Combine(projectRoot, "work_unity/previews/milltina_007_real_vs_unity6_compare_v01.mp4");
+                string outArg = GetArg(Environment.GetCommandLineArgs(), "-previewOutput", "work_unity/previews/milltina_007_real_vs_unity6_compare_v02.mp4");
+                string outMp4 = Path.IsPathRooted(outArg) ? outArg : Path.GetFullPath(Path.Combine(projectRoot, outArg));
                 if (!File.Exists(realGridMp4))
                 {
                     throw new FileNotFoundException($"Real VRCPhysBone reference grid not found at {realGridMp4}");
@@ -1027,7 +1028,7 @@ namespace VRGame.Editor.PipelineTools
                 try { Directory.Delete(DefaultTempFramesDir, true); } catch { }
 
                 long sz = new FileInfo(outMp4).Length;
-                Debug.Log($"RESULT_JSON:{{\"output_path\":\"work_unity/previews/milltina_007_real_vs_unity6_compare_v01.mp4\",\"width\":{tileSize * 2},\"height\":{tileSize},\"fps\":{fps},\"frames\":{totalFrames},\"duration_sec\":{durationSec:F2},\"file_size_bytes\":{sz}}}");
+                Debug.Log($"RESULT_JSON:{{\"output_path\":\"{outArg.Replace("\\", "/")}\",\"width\":{tileSize * 2},\"height\":{tileSize},\"fps\":{fps},\"frames\":{totalFrames},\"duration_sec\":{durationSec:F2},\"file_size_bytes\":{sz}}}");
                 EditorApplication.Exit(0);
             }
             catch (Exception ex)
