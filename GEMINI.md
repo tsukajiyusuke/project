@@ -13,6 +13,7 @@
   - NEVER scan `unity_project/Library/`, `Temp/`, `Logs/`, or `.meta` files.
   - Redirect verbose Blender render stdout to `work_blender/last_run.log` and filter only `RESULT_JSON:` and errors to stdout.
 - **Lipsync**: Use **uLipSync** (C# OSS) with Japanese vowels (`あ, い, う, え, お`).
+- **Secondary Motion & Anti-Clipping (Hair, Clothing & Body)**: Always configure shared body/limb colliders and reusable SpringBone setups so hair, skirts, clothing, and soft-body parts do NOT clip or penetrate into the body, arms, legs, or each other during animations or VR hand interaction.
 
 ## 2. Execution Policy, Approval Exceptions & Isolation (CRITICAL)
 - **Pre-Execution Alignment (Thorough Clarification Before Starting)**: Before beginning execution of any task or workflow, thoroughly clarify and lock down all requirements, specifications, target assets/paths, expected outputs, edge cases, and potential paid-asset needs with the user upfront. Do NOT start execution with unresolved ambiguities.

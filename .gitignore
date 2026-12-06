@@ -49,6 +49,12 @@ work_blender/previews/
 *.blend1
 *.blend2
 
+# Unity packages & local VRC plugin archives (keep local only, never track in Git)
+*.unitypackage
+assets_raw/characters_unitypackage/
+assets_raw/motions_unitypackage/
+assets_raw/vrc_plugins/
+
 # OS / Editor metadata
 .DS_Store
 Thumbs.db
