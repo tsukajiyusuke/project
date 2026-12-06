@@ -32,8 +32,8 @@ namespace VRGame.SoftBody
 
         public static BodyShapeRigTuning CreateDefault(MilltinaNoBraBodyShape shape)
         {
-            // Derived from marshmallow_PB Milltina No_bra presets (052 Big / 053 Cow)
-            // Limit angle = 35 deg, collision radius = 0.06, inter-breast collider radius = 0.05
+            // Option Y: Uses (Wear bra)Breasts_Big & (Wear bra)Breasts_Cow BlendShapes for 3 distinct sizes
+            // (16.06cm / 14.58cm / 15.42cm) while keeping bra hidden and using No_bra soft physics.
             switch (shape)
             {
                 case MilltinaNoBraBodyShape.NoBra_Big100_Cow100:
@@ -42,12 +42,12 @@ namespace VRGame.SoftBody
                         shape = shape,
                         breastsBigWeight = 100f,
                         breastsCowWeight = 100f,
-                        restLocalPositionOffsetL = new Vector3(-0.004f, -0.012f, 0.004f),
-                        restLocalEulerOffsetL = new Vector3(3f, -15f, 0f),
+                        restLocalPositionOffsetL = Vector3.zero,
+                        restLocalEulerOffsetL = Vector3.zero,
                         colliderScale = 0.86f,
                         limitAngle = 35f,
                         collisionRadius = 0.068f,
-                        interBreastRadius = 0.056f,
+                        interBreastRadius = 0.054f,
                         springLength = 0.165f
                     };
                 case MilltinaNoBraBodyShape.NoBra_Big100_Cow0:
@@ -57,11 +57,11 @@ namespace VRGame.SoftBody
                         breastsBigWeight = 100f,
                         breastsCowWeight = 0f,
                         restLocalPositionOffsetL = Vector3.zero,
-                        restLocalEulerOffsetL = new Vector3(3f, -15f, 0f),
-                        colliderScale = 0.75f,
+                        restLocalEulerOffsetL = Vector3.zero,
+                        colliderScale = 0.78f,
                         limitAngle = 35f,
                         collisionRadius = 0.060f,
-                        interBreastRadius = 0.050f,
+                        interBreastRadius = 0.048f,
                         springLength = 0.151f
                     };
                 case MilltinaNoBraBodyShape.NoBra_Big0_Cow100:
@@ -71,12 +71,12 @@ namespace VRGame.SoftBody
                         shape = shape,
                         breastsBigWeight = 0f,
                         breastsCowWeight = 100f,
-                        restLocalPositionOffsetL = new Vector3(-0.005f, -0.010f, 0.002f),
-                        restLocalEulerOffsetL = new Vector3(3f, -15f, 0f),
-                        colliderScale = 0.80f,
+                        restLocalPositionOffsetL = Vector3.zero,
+                        restLocalEulerOffsetL = Vector3.zero,
+                        colliderScale = 0.82f,
                         limitAngle = 35f,
                         collisionRadius = 0.064f,
-                        interBreastRadius = 0.052f,
+                        interBreastRadius = 0.051f,
                         springLength = 0.158f
                     };
             }
@@ -91,30 +91,30 @@ namespace VRGame.SoftBody
     public class SoftBodyBreastPreset : ScriptableObject
     {
         [Header("Primary VRMSpringBone (tayuntayun_soft base)")]
-        [Range(0.05f, 4.0f)] public float springStiffness = 0.65f;
-        [Range(0.02f, 0.95f)] public float springDrag = 0.14f;
-        [Range(0.0f, 2.0f)] public float springGravityPower = 0.25f;
+        [Range(0.05f, 4.0f)] public float springStiffness = 0.55f;
+        [Range(0.02f, 0.95f)] public float springDrag = 0.11f;
+        [Range(0.0f, 2.0f)] public float springGravityPower = 0.10f;
 
         [Header("2nd-Stage Inertia & Parallel Translation")]
         public bool enableInertiaLayer = true;
-        [Range(1f, 30f)] public float inertiaFrequency = 8.5f;
-        [Range(0.05f, 1.5f)] public float inertiaDamping = 0.28f;
-        [Range(0f, 1f)] public float inertiaBlend = 0.45f;
+        [Range(1f, 30f)] public float inertiaFrequency = 7.5f;
+        [Range(0.05f, 1.5f)] public float inertiaDamping = 0.20f;
+        [Range(0f, 1f)] public float inertiaBlend = 0.55f;
         public bool enableParallelTranslation = true;
-        [Range(0f, 1f)] public float parallelStrengthX = 0.50f;
-        [Range(0f, 1f)] public float parallelStrengthY = 0.30f;
-        [Range(0f, 0.05f)] public float maxTranslationMeters = 0.024f;
+        [Range(0f, 1f)] public float parallelStrengthX = 0.55f;
+        [Range(0f, 1f)] public float parallelStrengthY = 0.45f;
+        [Range(0f, 0.06f)] public float maxTranslationMeters = 0.032f;
 
         [Header("Posture-Aware Gravity (Required)")]
-        [Range(0f, 30f)] public float gravityMaxPitchDeg = 16f;
-        [Range(0f, 25f)] public float gravityMaxYawDeg = 12f;
-        [Range(0f, 0.04f)] public float gravityMaxTranslationMeters = 0.018f;
-        [Range(0f, 1f)] public float gravityFalloff = 0.85f;
+        [Range(0f, 35f)] public float gravityMaxPitchDeg = 22f;
+        [Range(0f, 30f)] public float gravityMaxYawDeg = 16f;
+        [Range(0f, 0.05f)] public float gravityMaxTranslationMeters = 0.024f;
+        [Range(0f, 1f)] public float gravityFalloff = 0.90f;
 
         [Header("Squish & Volume-Preserving Scale")]
         public bool enableVolumeSquish = true;
-        [Range(0f, 0.4f)] public float maxStretchScale = 0.18f;
-        [Range(0f, 0.45f)] public float maxSquishScale = 0.28f;
+        [Range(0f, 0.4f)] public float maxStretchScale = 0.22f;
+        [Range(0f, 0.45f)] public float maxSquishScale = 0.30f;
         [Range(0f, 1f)] public float volumePreserveRatio = 0.55f;
 
         [Header("Contact Interaction Modes (Full vs Subtle)")]
@@ -140,27 +140,27 @@ namespace VRGame.SoftBody
 
         public void ResetToTayunTayunSoftDefaults()
         {
-            springStiffness = 0.65f;
-            springDrag = 0.14f;
-            springGravityPower = 0.25f;
+            springStiffness = 0.55f;
+            springDrag = 0.11f;
+            springGravityPower = 0.10f;
 
             enableInertiaLayer = true;
-            inertiaFrequency = 8.5f;
-            inertiaDamping = 0.28f;
-            inertiaBlend = 0.45f;
+            inertiaFrequency = 7.5f;
+            inertiaDamping = 0.20f;
+            inertiaBlend = 0.55f;
             enableParallelTranslation = true;
-            parallelStrengthX = 0.50f;
-            parallelStrengthY = 0.30f;
-            maxTranslationMeters = 0.024f;
+            parallelStrengthX = 0.55f;
+            parallelStrengthY = 0.45f;
+            maxTranslationMeters = 0.032f;
 
-            gravityMaxPitchDeg = 16f;
-            gravityMaxYawDeg = 12f;
-            gravityMaxTranslationMeters = 0.018f;
-            gravityFalloff = 0.85f;
+            gravityMaxPitchDeg = 22f;
+            gravityMaxYawDeg = 16f;
+            gravityMaxTranslationMeters = 0.024f;
+            gravityFalloff = 0.90f;
 
             enableVolumeSquish = true;
-            maxStretchScale = 0.18f;
-            maxSquishScale = 0.28f;
+            maxStretchScale = 0.22f;
+            maxSquishScale = 0.30f;
             volumePreserveRatio = 0.55f;
 
             fullContactDisplacementGain = 1.0f;

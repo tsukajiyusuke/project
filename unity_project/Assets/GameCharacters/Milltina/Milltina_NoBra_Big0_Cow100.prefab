@@ -8,111 +8,95 @@ PrefabInstance:
     serializedVersion: 3
     m_TransformParent: {fileID: 0}
     m_Modifications:
-    - target: {fileID: 11399209913001691, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
-      propertyPath: bodyShape
-      value: 2
-      objectReference: {fileID: 0}
-    - target: {fileID: 11399209913001691, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
-      propertyPath: rigTuning.shape
-      value: 2
-      objectReference: {fileID: 0}
-    - target: {fileID: 11399209913001691, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
-      propertyPath: rigTuning.springLength
-      value: 0.158
-      objectReference: {fileID: 0}
-    - target: {fileID: 11399209913001691, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
-      propertyPath: rigTuning.colliderScale
-      value: 0.8
-      objectReference: {fileID: 0}
-    - target: {fileID: 11399209913001691, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
-      propertyPath: rigTuning.collisionRadius
-      value: 0.064
-      objectReference: {fileID: 0}
-    - target: {fileID: 11399209913001691, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
-      propertyPath: rigTuning.breastsBigWeight
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: 11399209913001691, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
-      propertyPath: rigTuning.interBreastRadius
-      value: 0.052
-      objectReference: {fileID: 0}
-    - target: {fileID: 11399209913001691, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
-      propertyPath: rigTuning.restLocalPositionOffsetL.x
-      value: -0.005
-      objectReference: {fileID: 0}
-    - target: {fileID: 11399209913001691, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
-      propertyPath: rigTuning.restLocalPositionOffsetL.y
-      value: -0.01
-      objectReference: {fileID: 0}
-    - target: {fileID: 11399209913001691, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
-      propertyPath: rigTuning.restLocalPositionOffsetL.z
-      value: 0.002
-      objectReference: {fileID: 0}
-    - target: {fileID: 1383977255704790448, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
-      propertyPath: m_Name
-      value: Milltina_NoBra_Big0_Cow100
-      objectReference: {fileID: 0}
-    - target: {fileID: 1765146448060571402, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
-      propertyPath: m_LocalPosition.x
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: 1765146448060571402, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
-      propertyPath: m_LocalPosition.y
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: 1765146448060571402, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
-      propertyPath: m_LocalPosition.z
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: 1765146448060571402, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
-      propertyPath: m_LocalRotation.w
-      value: 1
-      objectReference: {fileID: 0}
-    - target: {fileID: 1765146448060571402, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
-      propertyPath: m_LocalRotation.x
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: 1765146448060571402, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
-      propertyPath: m_LocalRotation.y
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: 1765146448060571402, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
-      propertyPath: m_LocalRotation.z
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: 1765146448060571402, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
-      propertyPath: m_LocalEulerAnglesHint.x
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: 1765146448060571402, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
-      propertyPath: m_LocalEulerAnglesHint.y
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: 1765146448060571402, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
-      propertyPath: m_LocalEulerAnglesHint.z
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: 2989821311120116218, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
-      propertyPath: 'm_BlendShapeWeights.Array.data[2]'
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: 3397606021552731580, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
-      propertyPath: 'm_BlendShapeWeights.Array.data[2]'
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: 3643429013744530001, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
+    - target: {fileID: 124732060472018818, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
       propertyPath: m_Radius
-      value: 0.051200002
+      value: 0.05248
       objectReference: {fileID: 0}
-    - target: {fileID: 5138675385989615084, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
+    - target: {fileID: 1426199848364969637, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
       propertyPath: m_hitRadius
       value: 0.054400004
       objectReference: {fileID: 0}
-    - target: {fileID: 5961021747246804683, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
-      propertyPath: m_Radius
-      value: 0.051200002
+    - target: {fileID: 3471543128902808411, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0
       objectReference: {fileID: 0}
-    - target: {fileID: 6888656993005307235, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
+    - target: {fileID: 3471543128902808411, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3471543128902808411, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3471543128902808411, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 3471543128902808411, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3471543128902808411, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3471543128902808411, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3471543128902808411, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3471543128902808411, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3471543128902808411, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 4280309404601117153, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
+      propertyPath: m_Name
+      value: Milltina_NoBra_Big0_Cow100
+      objectReference: {fileID: 0}
+    - target: {fileID: 4552472364589445052, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
+      propertyPath: bodyShape
+      value: 2
+      objectReference: {fileID: 0}
+    - target: {fileID: 4552472364589445052, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
+      propertyPath: rigTuning.shape
+      value: 2
+      objectReference: {fileID: 0}
+    - target: {fileID: 4552472364589445052, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
+      propertyPath: rigTuning.springLength
+      value: 0.158
+      objectReference: {fileID: 0}
+    - target: {fileID: 4552472364589445052, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
+      propertyPath: rigTuning.colliderScale
+      value: 0.82
+      objectReference: {fileID: 0}
+    - target: {fileID: 4552472364589445052, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
+      propertyPath: rigTuning.collisionRadius
+      value: 0.064
+      objectReference: {fileID: 0}
+    - target: {fileID: 4552472364589445052, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
+      propertyPath: rigTuning.breastsBigWeight
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 4552472364589445052, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
+      propertyPath: rigTuning.interBreastRadius
+      value: 0.051
+      objectReference: {fileID: 0}
+    - target: {fileID: 5960548199029553939, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
+      propertyPath: m_Radius
+      value: 0.05248
+      objectReference: {fileID: 0}
+    - target: {fileID: 7049262741360090515, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
+      propertyPath: 'm_BlendShapeWeights.Array.data[21]'
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8631997831459498290, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
       propertyPath: 'm_BlendShapeWeights.Array.data[2]'
       value: 0
       objectReference: {fileID: 0}

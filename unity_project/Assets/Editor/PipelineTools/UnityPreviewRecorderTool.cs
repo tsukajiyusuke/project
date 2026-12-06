@@ -235,6 +235,28 @@ namespace VRGame.Editor.PipelineTools
             {
                 cam.targetTexture = rt;
 
+                // Progressive GPU / URP shader warm-up:
+                // Rendering a lightweight URP pass first and enabling SkinnedMeshRenderers incrementally
+                // prevents D3D11 TDR / DXGI_ERROR_DEVICE_REMOVED when heavy toon shaders (e.g., lilToon)
+                // initialize their first URP draw calls in batchmode.
+                var activeSmrs = UnityEngine.Object.FindObjectsByType<SkinnedMeshRenderer>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+                foreach (var smr in activeSmrs) smr.enabled = false;
+                cam.Render();
+                RenderTexture.active = rt;
+                tex.ReadPixels(new Rect(0, 0, width, height), 0, 0, false);
+                RenderTexture.active = null;
+                GL.Flush();
+
+                foreach (var smr in activeSmrs)
+                {
+                    smr.enabled = true;
+                    cam.Render();
+                    RenderTexture.active = rt;
+                    tex.ReadPixels(new Rect(0, 0, width, height), 0, 0, false);
+                    RenderTexture.active = null;
+                    GL.Flush();
+                }
+
                 // Warm up physics 3 frames so initial pose settles cleanly
                 for (int w = 0; w < 3; w++)
                 {
@@ -299,10 +321,22 @@ namespace VRGame.Editor.PipelineTools
                     RenderTexture.active = rt;
                     tex.ReadPixels(new Rect(0, 0, width, height), 0, 0, false);
                     tex.Apply(false);
+                    RenderTexture.active = null;
+                    GL.Flush();
+
+                    if (frame == 0)
+                    {
+                        Debug.Log($"PREVIEW_FRAME0_CHECK: centerPixel={tex.GetPixel(width / 2, height / 2)}");
+                    }
 
                     byte[] png = tex.EncodeToPNG();
                     string framePath = Path.Combine(DefaultTempFramesDir, $"frame_{frame:D04}.png");
                     File.WriteAllBytes(framePath, png);
+
+                    if ((frame + 1) % 10 == 0)
+                    {
+                        System.Threading.Thread.Sleep(5);
+                    }
                 }
             }
             finally

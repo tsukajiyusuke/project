@@ -122,28 +122,25 @@ namespace VRGame.SoftBody
                 for (int i = 0; i < count; i++)
                 {
                     string bsName = mesh.GetBlendShapeName(i);
-                    if (string.Equals(bsName, "(No bra)Breasts_Cow", StringComparison.OrdinalIgnoreCase))
-                    {
-                        smr.SetBlendShapeWeight(i, rigTuning.breastsCowWeight);
-                    }
-                    else if (string.Equals(bsName, "(No bra)Breasts_Big", StringComparison.OrdinalIgnoreCase))
+                    // Option Y: Drive (Wear bra)Breasts_Big & (Wear bra)Breasts_Cow for 3 distinct sizes on bare body
+                    // (16.06cm / 14.58cm / 15.42cm), while hiding bra mesh and running No_bra physics.
+                    if (string.Equals(bsName, "(Wear bra)Breasts_Big", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(bsName, "Breasts_Big", StringComparison.OrdinalIgnoreCase))
                     {
                         smr.SetBlendShapeWeight(i, rigTuning.breastsBigWeight);
                     }
-                    else if (string.Equals(bsName, "(No bra)Breasts_Small", StringComparison.OrdinalIgnoreCase) ||
+                    else if (string.Equals(bsName, "(Wear bra)Breasts_Cow", StringComparison.OrdinalIgnoreCase) ||
+                             string.Equals(bsName, "Breasts_Cow", StringComparison.OrdinalIgnoreCase))
+                    {
+                        smr.SetBlendShapeWeight(i, rigTuning.breastsCowWeight);
+                    }
+                    else if (string.Equals(bsName, "(Wear bra)Breasts_Normal", StringComparison.OrdinalIgnoreCase) ||
+                             string.Equals(bsName, "(No bra)Breasts_Cow", StringComparison.OrdinalIgnoreCase) ||
+                             string.Equals(bsName, "(No bra)Breasts_Small", StringComparison.OrdinalIgnoreCase) ||
                              string.Equals(bsName, "Breasts_Small", StringComparison.OrdinalIgnoreCase) ||
-                             string.Equals(bsName, "Breasts_Flat", StringComparison.OrdinalIgnoreCase) ||
-                             bsName.StartsWith("(Wear bra)", StringComparison.OrdinalIgnoreCase))
+                             string.Equals(bsName, "Breasts_Flat", StringComparison.OrdinalIgnoreCase))
                     {
                         smr.SetBlendShapeWeight(i, 0f);
-                    }
-                    else if (string.Equals(bsName, "Breasts_Big", StringComparison.OrdinalIgnoreCase))
-                    {
-                        smr.SetBlendShapeWeight(i, rigTuning.breastsBigWeight);
-                    }
-                    else if (string.Equals(bsName, "Breasts_Cow", StringComparison.OrdinalIgnoreCase))
-                    {
-                        smr.SetBlendShapeWeight(i, rigTuning.breastsCowWeight);
                     }
                 }
             }
@@ -319,19 +316,21 @@ namespace VRGame.SoftBody
             float sign = isLeft ? 1f : -1f;
             float len = Mathf.Max(0.05f, rigTuning.springLength);
 
-            // 1. Primary spring deflection from UniVRM VRMSpringBone proxy (already resolved vs arm/leg/chest colliders)
-            Quaternion proxyDelta = Quaternion.identity;
+            // 1. Primary spring deflection from UniVRM VRMSpringBone proxy in CHEST local space
+            //    (Left-multiplication delta: maps proxy rest orientation -> proxy current orientation in Chest space)
+            Quaternion springDeltaChest = Quaternion.identity;
             Vector3 primaryTipDeltaChest = Vector3.zero;
             if (proxy != null)
             {
-                proxyDelta = Quaternion.Inverse(st.restProxyLocalRot) * proxy.localRotation;
+                springDeltaChest = proxy.localRotation * Quaternion.Inverse(st.restProxyLocalRot);
                 Vector3 restDir = st.restProxyLocalRot * Vector3.forward;
                 Vector3 curDir = proxy.localRotation * Vector3.forward;
                 primaryTipDeltaChest = (curDir - restDir) * len;
             }
 
-            // 2. 2nd-stage inertia layer (tayuntayun_soft double-spring feel)
+            // 2. 2nd-stage inertia layer (tayuntayun_soft double-spring overshoot in Chest space)
             Vector3 blendedTipDelta = primaryTipDeltaChest;
+            Quaternion primaryPlusInertiaChest = springDeltaChest;
             if (preset.enableInertiaLayer)
             {
                 float omega = preset.inertiaFrequency;
@@ -340,25 +339,38 @@ namespace VRGame.SoftBody
                                 - st.inertiaVelocity * (2f * zeta * omega);
                 st.inertiaVelocity += force * dt;
                 st.inertiaOffset += st.inertiaVelocity * dt;
-                st.inertiaOffset = Vector3.ClampMagnitude(st.inertiaOffset, preset.maxTranslationMeters * 2f);
+                st.inertiaOffset = Vector3.ClampMagnitude(st.inertiaOffset, preset.maxTranslationMeters * 3.0f);
                 blendedTipDelta = Vector3.Lerp(primaryTipDeltaChest, st.inertiaOffset, preset.inertiaBlend);
+
+                Vector3 restDir = st.restProxyLocalRot * Vector3.forward;
+                Vector3 inertiaDir = (restDir * len + st.inertiaOffset).normalized;
+                Quaternion inertiaRotChest = Quaternion.FromToRotation(restDir, inertiaDir);
+                primaryPlusInertiaChest = Quaternion.Slerp(springDeltaChest, inertiaRotChest, preset.inertiaBlend);
             }
 
-            // 3. Posture-aware gravity (forward lean, supine, side-lying)
-            // Upright chestLocalGrav ~ (0, -1, 0). Deviations drive natural sag & spread.
-            Vector3 gravityDeltaChest = new Vector3(
-                chestLocalGrav.x * preset.gravityMaxTranslationMeters * preset.gravityFalloff,
-                (chestLocalGrav.y + 1f) * 0.5f * preset.gravityMaxTranslationMeters * preset.gravityFalloff,
-                chestLocalGrav.z * preset.gravityMaxTranslationMeters * preset.gravityFalloff
-            );
-            // When lying supine (chestLocalGrav.z < 0), softly spread slightly outward laterally
+            // 3. Posture-aware gravity in CHEST space (deviation from upright rest pose so upright = 0 extra sag,
+            //    while forward lean, supine, and side-lying smoothly shift/sag/spread without saturating the 35 deg clamp!)
+            Vector3 uprightGravChest = new Vector3(0f, -1f, 0f);
+            Vector3 gravDeviation = chestLocalGrav - uprightGravChest; // ~0 when upright!
             float supineFactor = Mathf.Clamp01(-chestLocalGrav.z);
-            gravityDeltaChest.x += sign * supineFactor * preset.gravityMaxTranslationMeters * 0.45f;
+            Vector3 restDirChest = new Vector3(sign * 0.14f, 0f, 0.99f).normalized;
+            Vector3 gravPull = restDirChest + gravDeviation * (0.42f * preset.gravityFalloff);
+            gravPull.x += sign * supineFactor * 0.28f * preset.gravityFalloff; // natural lateral spread when supine
+            Quaternion gravityRotChest = gravPull.sqrMagnitude > 1e-5f
+                ? Quaternion.FromToRotation(restDirChest, gravPull.normalized)
+                : Quaternion.identity;
+            float gravAngle = Quaternion.Angle(Quaternion.identity, gravityRotChest);
+            float maxGravAngle = Mathf.Max(preset.gravityMaxPitchDeg, preset.gravityMaxYawDeg);
+            if (gravAngle > maxGravAngle)
+            {
+                gravityRotChest = Quaternion.RotateTowards(Quaternion.identity, gravityRotChest, maxGravAngle);
+            }
 
-            // Pitch/yaw angle from posture gravity
-            float gravPitchDeg = Mathf.Clamp(-chestLocalGrav.z * preset.gravityMaxPitchDeg, -preset.gravityMaxPitchDeg, preset.gravityMaxPitchDeg);
-            float gravYawDeg = Mathf.Clamp((chestLocalGrav.x + sign * supineFactor * 0.35f) * preset.gravityMaxYawDeg, -preset.gravityMaxYawDeg, preset.gravityMaxYawDeg);
-            Quaternion gravityRotLocal = Quaternion.Euler(gravPitchDeg, gravYawDeg, 0f);
+            Vector3 gravityDeltaChest = new Vector3(
+                (gravDeviation.x + sign * supineFactor * 0.45f) * preset.gravityMaxTranslationMeters * preset.gravityFalloff,
+                gravDeviation.y * 0.5f * preset.gravityMaxTranslationMeters * preset.gravityFalloff,
+                gravDeviation.z * preset.gravityMaxTranslationMeters * preset.gravityFalloff
+            );
 
             // 4. Parallel bone translation (X/Y slide from spring momentum)
             Vector3 parallelOffsetChest = Vector3.zero;
@@ -478,16 +490,18 @@ namespace VRGame.SoftBody
             totalPosOffsetChest = restPosOffset + parallelOffsetChest + gravityDeltaChest + contactPushChest + st.grabOffsetLocal;
             totalPosOffsetChest = Vector3.ClampMagnitude(totalPosOffsetChest, preset.maxTranslationMeters + preset.maxGrabPullMeters);
 
-            // Convert contact push into gentle rotation tilt as well
-            Quaternion contactRotLocal = Quaternion.Euler(
+            // Convert contact push into gentle rotation tilt in Chest space
+            Quaternion contactRotChest = Quaternion.Euler(
                 Mathf.Clamp(-contactPushChest.y * 320f, -15f, 15f),
                 Mathf.Clamp(contactPushChest.x * 320f, -15f, 15f),
                 0f
             );
 
-            totalRotDeltaLocal = proxyDelta * gravityRotLocal * contactRotLocal * grabRotLocal;
+            // All delta rotations are consistently expressed in CHEST local space!
+            totalRotDeltaLocal = primaryPlusInertiaChest * gravityRotChest * contactRotChest * grabRotLocal;
 
-            // Volume-preserving squish & stretch scale
+            // Volume-preserving squish & stretch scale along the breast bone's ACTUAL forward local axis
+            // (e.g., local +Y on Milltina's Blender-exported FBX bones!)
             float motionStretch = Mathf.Clamp01(blendedTipDelta.magnitude / Mathf.Max(0.02f, preset.maxTranslationMeters)) * 0.35f;
             float grabStretch = Mathf.Clamp01(st.grabOffsetLocal.magnitude / Mathf.Max(0.01f, preset.maxGrabPullMeters)) * 0.6f;
             float targetSquish = Mathf.Clamp01(contactSquish);
@@ -496,33 +510,46 @@ namespace VRGame.SoftBody
             finalScale = st.restLocalScale;
             if (preset.enableVolumeSquish)
             {
-                finalScale = ApplyVolumeSquish(finalScale, st.currentSquish);
+                finalScale = ApplyVolumeSquish(finalScale, st.currentSquish, st.localForwardAxis);
                 float stretch = Mathf.Clamp((motionStretch + grabStretch) * preset.maxStretchScale, 0f, preset.maxStretchScale);
                 if (stretch > 1e-4f)
                 {
                     float radialShrink = 1f / Mathf.Sqrt(1f + stretch * preset.volumePreserveRatio);
-                    finalScale = new Vector3(
-                        finalScale.x * radialShrink,
-                        finalScale.y * radialShrink,
-                        finalScale.z * (1f + stretch)
-                    );
+                    finalScale = ApplyAxisScale(finalScale, st.localForwardAxis, 1f + stretch, radialShrink);
                 }
             }
 
             predictedTipWorld = breastCenterWorld + chestBone.TransformDirection(totalPosOffsetChest);
         }
 
-        private Vector3 ApplyVolumeSquish(Vector3 baseScale, float squish01)
+        private Vector3 ApplyVolumeSquish(Vector3 baseScale, float squish01, Vector3 forwardAxisLocal)
         {
             float s = Mathf.Clamp(squish01 * preset.maxSquishScale, 0f, preset.maxSquishScale);
             if (s <= 1e-4f) return baseScale;
             float compress = Mathf.Max(0.6f, 1f - s);
             float expand = 1f + s * preset.volumePreserveRatio;
-            return new Vector3(
-                baseScale.x * expand,
-                baseScale.y * expand,
-                baseScale.z * compress
-            );
+            return ApplyAxisScale(baseScale, forwardAxisLocal, compress, expand);
+        }
+
+        private Vector3 ApplyVolumeSquish(Vector3 baseScale, float squish01)
+        {
+            return ApplyVolumeSquish(baseScale, squish01, _stateL.initialized ? _stateL.localForwardAxis : Vector3.up);
+        }
+
+        private static Vector3 ApplyAxisScale(Vector3 baseScale, Vector3 forwardAxisLocal, float axialScale, float radialScale)
+        {
+            float ax = Mathf.Abs(forwardAxisLocal.x);
+            float ay = Mathf.Abs(forwardAxisLocal.y);
+            float az = Mathf.Abs(forwardAxisLocal.z);
+            if (ax >= ay && ax >= az)
+            {
+                return new Vector3(baseScale.x * axialScale, baseScale.y * radialScale, baseScale.z * radialScale);
+            }
+            if (ay >= ax && ay >= az)
+            {
+                return new Vector3(baseScale.x * radialScale, baseScale.y * axialScale, baseScale.z * radialScale);
+            }
+            return new Vector3(baseScale.x * radialScale, baseScale.y * radialScale, baseScale.z * axialScale);
         }
 
         private void ApplyFinalTransform(
@@ -530,15 +557,15 @@ namespace VRGame.SoftBody
             ref BreastRuntimeState st,
             bool isLeft,
             Vector3 posOffsetChest,
-            Quaternion rotDeltaLocal,
+            Quaternion rotDeltaChest,
             Vector3 scale)
         {
-            // Apply strict cone angle clamp (default 35 deg) so bone can NEVER invert or clip ribcage
+            // Apply strict cone angle clamp (default 35 deg) in Chest space so bone can NEVER invert or clip ribcage
             float maxAngle = Mathf.Clamp(rigTuning.limitAngle > 0f ? rigTuning.limitAngle : preset.defaultLimitAngleDeg, 5f, 60f);
-            float angle = Quaternion.Angle(Quaternion.identity, rotDeltaLocal);
+            float angle = Quaternion.Angle(Quaternion.identity, rotDeltaChest);
             if (angle > maxAngle)
             {
-                rotDeltaLocal = Quaternion.RotateTowards(Quaternion.identity, rotDeltaLocal, maxAngle);
+                rotDeltaChest = Quaternion.RotateTowards(Quaternion.identity, rotDeltaChest, maxAngle);
             }
 
             // Convert Chest-space offset into breast parent space
@@ -547,7 +574,20 @@ namespace VRGame.SoftBody
                 : breast.parent.InverseTransformDirection(chestBone.TransformDirection(posOffsetChest));
 
             breast.localPosition = st.restLocalPos + offsetInParent;
-            breast.localRotation = st.restLocalRot * rotDeltaLocal;
+
+            // Left-multiply Chest-space delta rotation onto st.restLocalRot so rotation occurs cleanly
+            // around Chest's axes regardless of Blender/Maya bone roll orientation!
+            if (breast.parent == chestBone)
+            {
+                breast.localRotation = rotDeltaChest * st.restLocalRot;
+            }
+            else
+            {
+                Quaternion parentToChest = Quaternion.Inverse(chestBone.rotation) * breast.parent.rotation;
+                Quaternion rotDeltaParent = Quaternion.Inverse(parentToChest) * rotDeltaChest * parentToChest;
+                breast.localRotation = rotDeltaParent * st.restLocalRot;
+            }
+
             breast.localScale = new Vector3(
                 Mathf.Clamp(scale.x, 0.65f, 1.35f),
                 Mathf.Clamp(scale.y, 0.65f, 1.35f),
