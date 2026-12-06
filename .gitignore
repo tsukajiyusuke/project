@@ -43,9 +43,11 @@ unity_project/Assets/AddressableAssetsData/*/*.bin*
 unity_project/Assets/StreamingAssets/aa.meta
 unity_project/Assets/StreamingAssets/aa/*
 
-# Blender temporary files, logs & previews
+# Blender & Unity temporary files, logs & previews
 work_blender/last_run.log
 work_blender/previews/
+work_unity/last_run.log
+work_unity/previews/
 *.blend1
 *.blend2
 

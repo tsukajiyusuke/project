@@ -2,41 +2,53 @@
 
 ## 1. Core Architecture & Constraints
 - **OS & Environment**: Windows Desktop (RTX 5070 Ti), isolated under `D:\vr-workspace`. Use PowerShell-compatible commands and relative paths inside `D:\vr-workspace\project`.
-- **Target & XR**: Meta Quest 3 target, strictly **OpenXR platform-agnostic** (NEVER use Oculus/Meta proprietary SDKs).
+- **Target & XR**: Strictly **OpenXR platform-agnostic** (NEVER use Oculus/Meta proprietary SDKs). Supports Meta Quest 3 and PCVR (OpenXR Standalone Windows).
 - **Reuse-First Rule (Project Base, Stage, UI & Unity Tools)**: To save tokens/credits and avoid building from scratch, always search for and reuse existing project templates/scenes, stage/environment assets, UI samples/prefabs, and Unity Presets (`.preset`) first.
   - **1st Priority (Free & Commercial-Safe)**: Existing project scenes, official Unity/OpenXR samples/templates, built-in Unity Presets, or verified free assets safe for commercial games.
   - **2nd Priority (Paid Commercial-Safe Assets)**: If no suitable free/existing asset is available for a stage, environment, UI, or Editor workflow requirement, propose a commercial-safe paid Unity Asset Store package (under standard Asset Store EULA) and wait for human approval.
-  - **Reusable Unity Editor Tools (`unity_project/Assets/Editor/PipelineTools/`)**: NEVER write one-off Editor scripts or edit raw `.unity`/`.prefab` YAML directly. If custom Unity automation is needed (Humanoid import setup, Animator state/transition wiring, UI binding), build a single reusable, parameterized Editor tool under `unity_project/Assets/Editor/PipelineTools/` and reuse it across all subsequent tasks.
+  - **Reusable Unity Editor Tools (`unity_project/Assets/Editor/PipelineTools/`)**: NEVER write one-off Editor scripts or edit raw `.unity`/`.prefab` YAML directly. If custom Unity automation is needed (Humanoid import setup, SoftBody/SpringBone rigging, Animator state/transition wiring, UI binding, Unity MP4 preview recording), build a single reusable, parameterized Editor tool under `unity_project/Assets/Editor/PipelineTools/` and reuse it across all subsequent tasks.
   - **Forbidden**: Assets with unclear/restricted commercial rights, or building UI/stages/scripts from scratch when an existing one can be reused.
 - **Token & Context Saving Rule (CRITICAL)**:
   - NEVER load MP4 videos, preview images, or raw `.unity`/`.prefab` YAML files into LLM context.
   - NEVER scan `unity_project/Library/`, `Temp/`, `Logs/`, or `.meta` files.
-  - Redirect verbose Blender render stdout to `work_blender/last_run.log` and filter only `RESULT_JSON:` and errors to stdout.
+  - Redirect verbose Blender and Unity preview render stdout to `work_blender/last_run.log` / `work_unity/last_run.log` and filter only `RESULT_JSON:` and errors to stdout.
 - **Lipsync**: Use **uLipSync** (C# OSS) with Japanese vowels (`あ, い, う, え, お`).
-- **Secondary Motion & Anti-Clipping (Hair, Clothing & Body)**: Always configure shared body/limb colliders and reusable SpringBone setups so hair, skirts, clothing, and soft-body parts do NOT clip or penetrate into the body, arms, legs, or each other during animations or VR hand interaction.
+- **Secondary Motion & Anti-Clipping (Hair, Clothing & Body)**: Always configure shared body/limb colliders (`VRMSpringBoneColliderGroup`) and reusable SpringBone setups (UniVRM 0.x `VRMSpringBone`) so hair, skirts, clothing, and soft-body parts do NOT clip or penetrate into the body, arms, legs, or each other during animations or VR hand interaction.
 
-## 2. Mandatory Human-in-the-Loop Gate (CRITICAL)
-- **STRICT STOP RULE**: Execute **ONLY ONE step** per turn and **STOP IMMEDIATELY** upon completion.
-- NEVER proceed automatically to the next step.
+## 2. Execution Policies & Approval Gates (CRITICAL)
+Execution follows one of two modes depending on the workflow:
+
+### Mode 1: Step-by-Step Human-in-the-Loop Gate (Workflows A, B, C, D — Default)
+- **STRICT STOP RULE**: Execute **ONLY ONE step** per turn and **STOP IMMEDIATELY** upon completion. NEVER proceed automatically to the next step.
 - **Mobile Notification**: Before stopping, run `python scripts/notify_mobile.py "<Workflow/Step summary>"` (append `--mp4 <preview_mp4_path>` ONLY when a preview MP4 was generated in this step).
-- At every stop, output a concise review summary:
-  1. **Completed Workflow & Step**: (e.g., Workflow A - Step 1)
-  2. **Output File(s)**: Exact relative path(s)
-  3. **Metrics / Summary**: Frame count, FPS, duration, bone/blendshape count, `min_foot_z`, reused asset/license note, or applied edits
-  4. **Next Action Required**: Ask the human to review and approve the next step or provide revision notes.
 
-## 3. Blender Python (`bpy`) Standards
-- **Headless Invocation (Windows PowerShell)**:
+### Mode 2: Spec-First Continuous Execution (Workflow E — Model Setup & Unity Preview)
+- **Pre-Execution Alignment (Thorough Clarification Before Starting)**: Before beginning execution, thoroughly clarify and lock down all requirements, specifications, target assets/paths, physics/collider/interaction behaviors, expected outputs, edge cases, and potential paid-asset needs with the user upfront. Do NOT start execution with unresolved ambiguities.
+- **Continuous Execution Until Completion**: Once upfront alignment is complete and the user instructs execution, proceed continuously through all required steps (setup, batch compilation, Unity preview MP4 recording, and mobile delivery) **without stopping for per-step confirmation**.
+- **Mandatory Approval Exception (Paid Assets)**: If purchasing a commercial-safe paid asset (e.g., Unity Asset Store package) is ever required, **STOP immediately** and ask for human confirmation/approval before proceeding.
+- **Cross-Thread Isolation (No Workflow A/B/C AI Usage)**: During Workflow E, do **NOT** invoke or use the AI models/tools used in Workflows A, B, and C (e.g., local NVIDIA Kimodo, QuickMagic, or Workflow A/B/C AI pipelines) so other concurrent conversations/threads are not affected.
+- **Mobile Notification on Completion**: Upon completion (or paid-asset stop), run `python scripts/notify_mobile.py "<Workflow E summary>" --mp4 <preview_mp4_path>` (append `--mp4` when a preview MP4 was generated).
+
+### Mandatory Review Summary (All Modes, at every stop / completion)
+1. **Completed Workflow & Step / Task**: (e.g., Workflow A - Step 1 / Workflow E - Milltina Model Setup)
+2. **Output File(s)**: Exact relative path(s)
+3. **Metrics / Summary**: Frame count, FPS, duration, bone/blendshape/collider count, `min_foot_z`, reused asset/license note, or applied edits
+4. **Next Action Required**: Ask the human to review and approve the next step (Mode 1), report completion (Mode 2), or request approval if a paid asset purchase is needed.
+
+## 3. Blender Python (`bpy`) & Unity Preview Standards
+- **Blender Headless Invocation (Windows PowerShell)**:
   Run via `blender --background --python <script.py> *> work_blender/last_run.log; Select-String -Path work_blender/last_run.log -Pattern "^(RESULT_JSON:|Error|Traceback)"`.
-- **Units & Grounding**: Z-up meters. Align lowest foot/contact geometry to `Z = 0.0` when grounding is requested.
-- **Fast Preview MP4**: If no camera exists, auto-place a camera framing the character full-body (front-3/4 view), then render a compact preview (`512x512`, `BLENDER_WORKBENCH`, `FFMPEG` / `MPEG4` / `H264`) to `work_blender/previews/<name>_preview.mp4`.
-- **Mandatory JSON Line**: Print a single-line JSON prefixed with `RESULT_JSON:` containing `output_path`, `preview_mp4_path`, `fps`, `frame_start`, `frame_end`, `armature_name`, `bone_count`, `min_foot_z`.
+- **Units & Grounding**: Z-up meters in Blender. Align lowest foot/contact geometry to `Z = 0.0` when grounding is requested.
+- **Blender Fast Preview MP4**: If no camera exists, auto-place a camera framing the character full-body (front-3/4 view), then render a compact preview (`512x512`, `BLENDER_WORKBENCH`, `FFMPEG` / `MPEG4` / `H264`) to `work_blender/previews/<name>_preview.mp4`.
+- **Unity Automated Preview MP4 (Reusable / Zero-Credit Local Re-runs)**:
+  Run via `.\scripts\record_unity_preview.ps1 -Scene <scene_path> -Output work_unity/previews/<name>_preview.mp4 -Width 640 -Height 640 -Fps 30 -Duration 10.0` (invokes `UnityPreviewRecorderTool.cs`, encodes compact H.264 MP4 `< 8MB` via `ffmpeg`, redirects verbose log to `work_unity/last_run.log`, and prints single-line `RESULT_JSON:`). Use official Unity **`XR Device Simulator`** (Editor-only) for headset-free monitor VR testing.
+- **Mandatory JSON Line**: Print a single-line JSON prefixed with `RESULT_JSON:` containing output/preview paths and key verification metrics (`fps`, `frames`/`frame_start`/`frame_end`, `duration_sec`, `file_size_bytes`, etc.).
 - **Unity FBX Export**: `use_selection=True`, `object_types={'ARMATURE', 'MESH'}`, `bake_anim=True`, `bake_anim_use_all_bones=True`, `add_leaf_bones=False`, `apply_unit_scale=True`.
 
 ## 4. Workflow Routing & Step Definitions
 Work in a dedicated thread per asset/task.
 
-### Workflow A: New 3D Motion (Text or Trimmed Video)
+### Workflow A: New 3D Motion (Text or Trimmed Video) *(Mode 1: Step-by-Step)*
 - **Step 1 (Create / Ingest)**:
   - *Text-to-3D*: Convert intent into English prompt/kinematic constraints, run local NVIDIA Kimodo (with `TEXT_ENCODER_DEVICE=cpu`) into `assets_raw/motions_kimodo/`, notify, and STOP.
   - *Video-to-3D (Triggered when a human-trimmed MP4 from LosslessCut is placed in `assets_raw/videos_trimmed/`)*: Check MP4 duration/FPS metadata via `ffprobe` (do NOT load video frames into context), guide/verify QuickMagic conversion into `assets_raw/motions_quickmagic/<name>.fbx`, report bone/frame metadata, notify, and STOP.
@@ -45,23 +57,32 @@ Work in a dedicated thread per asset/task.
 - **Step 3 (Integrate into Unity Base / Stage)**:
   - Reuse existing OpenXR base scene/stage in `unity_project/` (or propose commercial-safe paid stage asset if none exists), place approved FBX in `unity_project/Assets/GameCharacters/`, apply Humanoid preset and add Animator state via existing tools in `unity_project/Assets/Editor/PipelineTools/`, notify, and STOP.
 
-### Workflow B: Japanese Lipsync
+### Workflow B: Japanese Lipsync *(Mode 1: Step-by-Step)*
 - **Step 1 (Prepare & Bake)**:
   - Verify face mesh has Japanese vowel BlendShapes (`あ, い, う, え, お`). Generate/bake uLipSync profile or AnimationClip from `assets_raw/audio_jp/` into `assets_ready/lipsync/`, notify, and STOP.
 - **Step 2 (Integrate into Unity)**:
   - Configure `AudioSource` and uLipSync components/baked clips on character prefab in `unity_project/` using reusable Editor tools or concise Inspector steps, sync with body motion, notify, and STOP.
 
-### Workflow C: Derive from Existing Motion
+### Workflow C: Derive from Existing Motion *(Mode 1: Step-by-Step)*
 - **Step 1 (Derive, Modify & Preview in Blender)**:
   - Duplicate an approved motion from `assets_ready/motions/` or `assets_raw/`, apply variation edits via a new script in `work_blender/scripts/`, export FBX to `assets_ready/motions/`, export Workbench preview MP4 to `work_blender/previews/`, output `RESULT_JSON:`, notify with `--mp4`, and STOP.
 - **Step 2 (Integrate into Unity)**:
   - Import derived FBX into `unity_project/Assets/GameCharacters/` and register Animator state/transition via `unity_project/Assets/Editor/PipelineTools/`, notify, and STOP.
 
-### Workflow D: Runtime Speed & Derived Transition UI Control
+### Workflow D: Runtime Speed & Derived Transition UI Control *(Mode 1: Step-by-Step)*
 - **Step 1 (Existing UI Asset Selection & Animator Parameters)**:
   - Locate existing free/official World Space UI sample assets in `unity_project/` (or propose a commercial-safe paid Asset Store option if unavailable), configure `MotionSpeed` (float, default `1.0`) bound to motion state Speed Multipliers and derived motion transitions via reusable Editor tools, notify, and STOP.
 - **Step 2 (Reuse UI & Wire Speed/Transition Controls)**:
   - Duplicate/adapt existing UI controls (slider, button/dropdown) without building UI from scratch, connect them to Animator speed and derived motion transitions, notify, and STOP.
 
+### Workflow E: Character / Model Setup & Unity Preview Verification *(Mode 2: Spec-First Continuous Execution)*
+- **Phase 1 (Upfront Specification Alignment)**:
+  - Non-destructively inspect raw character FBX/packages (never loading raw `.unity`/`.prefab` YAML into LLM context). Thoroughly clarify and lock down rig/BlendShape variants, shared body/limb anti-clipping colliders, secondary motion (`VRMSpringBone` + extensions), VR hand interaction/push-back rules, Git LFS/ignore policy, and any paid-asset needs before execution.
+- **Phase 2 (Continuous Setup & Reusable Tooling)**:
+  - Once instructed, execute continuously (without using Workflow A/B/C AI models/tools; stop ONLY for paid-asset approval): build/reuse parameterized tools under `unity_project/Assets/Editor/PipelineTools/` to configure Humanoid import, shared `VRMSpringBoneColliderGroup`s (reusable across breast, hair, skirt, and clothing), soft-body/physics-hand components, base Prefab + variants, and a monitor-playable verification test scene (`XR Device Simulator` enabled Editor-only). Verify 0 Unity compile errors in batchmode.
+- **Phase 3 (Automated Unity Preview MP4 & Delivery)**:
+  - Record a compact H.264 preview MP4 (`< 8MB`) to `work_unity/previews/` via `scripts/record_unity_preview.ps1` (`UnityPreviewRecorderTool`), verify metadata via `ffprobe` (never loading video into LLM context), deliver via `python scripts/notify_mobile.py "<summary>" --mp4 <mp4_path>`, and output the concise review summary.
+
 ## 5. File Safety Rules
-- Never overwrite files in `assets_raw/`. Write outputs to `work_blender/`, `assets_ready/`, or `unity_project/` with version suffixes (`_v01`, `_v02`).
+- Never overwrite files in `assets_raw/`. Write outputs to `work_blender/`, `work_unity/`, `assets_ready/`, or `unity_project/` with version suffixes (`_v01`, `_v02`).
+- Keep raw `.unitypackage` archives and local VRC plugin packages excluded from Git (`.gitignore`), and track binary game assets under `unity_project/Assets/` (`.fbx`, `.png`, `.wav`, etc.) via Git LFS (`.gitattributes`) alongside their `.meta` files.
