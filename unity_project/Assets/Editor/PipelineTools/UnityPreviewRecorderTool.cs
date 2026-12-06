@@ -231,6 +231,19 @@ namespace VRGame.Editor.PipelineTools
             RenderTexture prevTarget = cam.targetTexture;
             RenderTexture prevActive = RenderTexture.active;
 
+            var activeSmrs = UnityEngine.Object.FindObjectsByType<SkinnedMeshRenderer>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+            var savedForceRecalc = new bool[activeSmrs.Length];
+            var savedUpdateOffscreen = new bool[activeSmrs.Length];
+            for (int i = 0; i < activeSmrs.Length; i++)
+            {
+                savedForceRecalc[i] = activeSmrs[i].forceMatrixRecalculationPerRender;
+                savedUpdateOffscreen[i] = activeSmrs[i].updateWhenOffscreen;
+                // CRITICAL: Because all frames render inside one batchmode loop (one PlayerLoop tick),
+                // Unity caches SkinnedMeshRenderer bone matrices from frame 0 unless forceMatrixRecalculationPerRender=true!
+                activeSmrs[i].forceMatrixRecalculationPerRender = true;
+                activeSmrs[i].updateWhenOffscreen = true;
+            }
+
             try
             {
                 cam.targetTexture = rt;
@@ -239,7 +252,6 @@ namespace VRGame.Editor.PipelineTools
                 // Rendering a lightweight URP pass first and enabling SkinnedMeshRenderers incrementally
                 // prevents D3D11 TDR / DXGI_ERROR_DEVICE_REMOVED when heavy toon shaders (e.g., lilToon)
                 // initialize their first URP draw calls in batchmode.
-                var activeSmrs = UnityEngine.Object.FindObjectsByType<SkinnedMeshRenderer>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
                 foreach (var smr in activeSmrs) smr.enabled = false;
                 cam.Render();
                 RenderTexture.active = rt;
@@ -348,6 +360,14 @@ namespace VRGame.Editor.PipelineTools
                 UnityEngine.Object.DestroyImmediate(rt);
 
                 Physics.simulationMode = prevSimMode;
+                for (int i = 0; i < activeSmrs.Length; i++)
+                {
+                    if (activeSmrs[i] != null)
+                    {
+                        activeSmrs[i].forceMatrixRecalculationPerRender = savedForceRecalc[i];
+                        activeSmrs[i].updateWhenOffscreen = savedUpdateOffscreen[i];
+                    }
+                }
                 for (int i = 0; i < springBones.Length; i++)
                 {
                     if (springBones[i] != null)
