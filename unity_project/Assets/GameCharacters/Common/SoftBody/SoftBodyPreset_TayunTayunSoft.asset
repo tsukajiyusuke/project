@@ -1,0 +1,63 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 8ab86127a58213a4a9db67427bb39266, type: 3}
+  m_Name: SoftBodyPreset_TayunTayunSoft
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.SoftBodyBreastPreset
+  springStiffness: 1.2
+  springDrag: 0.35
+  springGravityPower: 0
+  enableInertiaLayer: 1
+  immobile: 0.6
+  primaryFrequency: 16.5
+  primaryDamping: 0.25
+  inertiaFrequency: 14.2
+  inertiaDamping: 0.27
+  inertiaBlend: 0.45
+  primarySwingGain: 1
+  bodyAccelImpulseGain: 0.0049
+  enableTipSecondaryFlex: 0
+  tipFlexGain: 0
+  maxTipFlexAngleDeg: 0
+  enableParallelTranslation: 1
+  parallelStrengthX: 0.5
+  parallelStrengthY: 0.3
+  maxTranslationMeters: 0.028
+  gravityMaxPitchDeg: 22
+  gravityMaxYawDeg: 26
+  gravityMaxTranslationMeters: 0.026
+  gravityFalloff: 1
+  supineOutwardYawDeg: 24
+  supineBackwardSinkMeters: 0.024
+  supineOutwardSlideMeters: 0.008
+  supineAxialFlatten: 0.05
+  supineRadialSpread: 0.05
+  enableVolumeSquish: 1
+  maxStretchScale: 0.14
+  maxSquishScale: 0.14
+  volumePreserveRatio: 0.22
+  fullContactDisplacementGain: 0.65
+  fullContactSquishGain: 0.85
+  subtleContactDisplacementGain: 0.25
+  subtleContactSquishGain: 0.25
+  maxContactBackwardMeters: 0.014
+  maxContactLateralMeters: 0.022
+  grabReachMeters: 0.16
+  maxGrabPullMeters: 0.048
+  maxGrabPullAngleDeg: 28
+  grabFollowSpeed: 14
+  defaultLimitAngleDeg: 35
+  enableFloorCollision: 1
+  floorY: 0
+  floorMargin: 0.02
+  interBreastPushStrength: 0.65
+  teleportResetDistance: 0.45
+  maxDeltaTime: 0.033333335

@@ -1,0 +1,1143 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using VRM;
+using VRGame.SoftBody;
+
+namespace VRGame.Editor.PipelineTools
+{
+    /// <summary>
+    /// Reusable, parameterized Unity Editor tool for setting up Humanoid characters with:
+    ///   - Shared body/limb VRMSpringBoneColliderGroups (reusable across breast, hair, skirt, and clothing)
+    ///   - UniVRM 0.x VRMSpringBone + SoftBodyBreastController (tayuntayun_soft base, No_bra body shapes)
+    ///   - Kinematic body surface colliders for non-penetrating VR PhysicsHandFollower push-back
+    ///   - Base Prefab + Body Shape Prefab Variants + Interactive Test Scene
+    /// </summary>
+    public static class CharacterSoftBodySetupTool
+    {
+        private const string DefaultMilltinaFbxPath = "Assets/GameCharacters/Milltina/Milltina_kisekae.fbx";
+        private const string DefaultMilltinaOutputDir = "Assets/GameCharacters/Milltina";
+        private const string DefaultMilltinaMaterialsDir = "Assets/GameCharacters/Milltina/Materials";
+        private const string DefaultPresetPath = "Assets/GameCharacters/Common/SoftBody/SoftBodyPreset_TayunTayunSoft.asset";
+        private const string DefaultTestScenePath = "Assets/Scenes/MilltinaSoftBodyTest.unity";
+
+        [MenuItem("Tools/PipelineTools/Setup Milltina SoftBody & Test Scene")]
+        public static void RunMilltinaSetupMenu()
+        {
+            RunMilltinaSetupInternal();
+        }
+
+        /// <summary>
+        /// Batchmode entry point:
+        /// Unity.exe -batchmode -quit -nographics -projectPath ... -executeMethod VRGame.Editor.PipelineTools.CharacterSoftBodySetupTool.RunMilltinaSetupBatch
+        /// </summary>
+        public static void RunMilltinaSetupBatch()
+        {
+            try
+            {
+                RunMilltinaSetupInternal();
+                EditorApplication.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"PIPELINE_ERROR: {ex}");
+                EditorApplication.Exit(1);
+            }
+        }
+
+        /// <summary>
+        /// Read-only diagnostic entry point to verify component wiring, collider overlaps,
+        /// material/texture state, and actual bone motion magnitudes across the test demo.
+        /// </summary>
+        public static void DiagnoseMilltinaSetupBatch()
+        {
+            try
+            {
+                Scene scene = EditorSceneManager.OpenScene(DefaultTestScenePath, OpenSceneMode.Single);
+                var harness = UnityEngine.Object.FindFirstObjectByType<SoftBodyTestHarness>();
+                var diagLines = new List<string>();
+
+                diagLines.Add($"SceneValid={scene.IsValid()} HarnessFound={harness != null}");
+                if (harness != null)
+                {
+                    harness.PrepareDeterministicDemo();
+                    diagLines.Add($"VariantCount={(harness.variantInstances != null ? harness.variantInstances.Length : 0)}");
+                    for (int i = 0; i < (harness.variantInstances?.Length ?? 0); i++)
+                    {
+                        var v = harness.variantInstances[i];
+                        var ctrl = v != null ? v.GetComponent<SoftBodyBreastController>() : null;
+                        var sbs = v != null ? v.GetComponentsInChildren<VRMSpringBone>(true) : Array.Empty<VRMSpringBone>();
+                        var sb = ctrl != null ? ctrl.breastSpringBone : (sbs.Length > 0 ? sbs[0] : null);
+                        var cgs = v != null ? v.GetComponentsInChildren<VRMSpringBoneColliderGroup>(true) : Array.Empty<VRMSpringBoneColliderGroup>();
+                        var rbs = v != null ? v.GetComponentsInChildren<Rigidbody>(true) : Array.Empty<Rigidbody>();
+                        var smrs = v != null ? v.GetComponentsInChildren<SkinnedMeshRenderer>(true) : Array.Empty<SkinnedMeshRenderer>();
+
+                        int matCount = 0;
+                        int texAssignedCount = 0;
+                        foreach (var smr in smrs)
+                        {
+                            foreach (var m in smr.sharedMaterials)
+                            {
+                                if (m == null) continue;
+                                matCount++;
+                                if ((m.HasProperty("_BaseMap") && m.GetTexture("_BaseMap") != null) ||
+                                    (m.HasProperty("_MainTex") && m.GetTexture("_MainTex") != null))
+                                {
+                                    texAssignedCount++;
+                                }
+                            }
+                        }
+
+                        int totalSpringRoots = 0;
+                        foreach (var item in sbs) totalSpringRoots += item.RootBones?.Count ?? 0;
+
+                        bool refsOk = ctrl != null
+                            && ctrl.preset != null
+                            && ctrl.chestBone != null
+                            && ctrl.breastLeft != null
+                            && ctrl.breastRight != null
+                            && ctrl.breastTipLeft != null
+                            && ctrl.breastTipRight != null
+                            && ctrl.springProxyLeft != null
+                            && ctrl.springProxyRight != null
+                            && ctrl.breastSpringBone != null
+                            && ctrl.surfaceColliderLeft != null
+                            && ctrl.surfaceColliderRight != null;
+
+                        diagLines.Add($"Variant[{i}]={v?.name} Active={v?.activeSelf} CtrlRefsOK={refsOk} SpringBones={sbs.Length} TotalSpringRoots={totalSpringRoots} Center={(sb?.m_center != null ? sb.m_center.name : "null")} ColliderGroups={cgs.Length} KinematicRBs={rbs.Length} Mats={matCount} MatsWithTex={texAssignedCount}");
+                    }
+
+                    // Inspect active variant [0] bone axes and step demo to measure actual motion!
+                    var activeGo = harness.variantInstances[0];
+                    var activeCtrl = activeGo.GetComponent<SoftBodyBreastController>();
+                    var activeSb = activeCtrl.breastSpringBone;
+                    var proxyL = activeCtrl.springProxyLeft;
+                    var breastL = activeCtrl.breastLeft;
+                    var chest = activeCtrl.chestBone;
+
+                    diagLines.Add($"Axes: Chest.fwd={chest.forward:F3} Chest.up={chest.up:F3} | BreastL.pos={breastL.position:F3} BreastL.fwd={breastL.forward:F3} BreastL.up={breastL.up:F3} BreastL.localRot={breastL.localRotation.eulerAngles:F1}");
+                    diagLines.Add($"ProxyL: pos={proxyL.position:F3} tipPos={proxyL.GetChild(0).position:F3} proxy.fwd={proxyL.forward:F3} hitRadius={activeSb.m_hitRadius:F3}");
+
+                    // Check overlap between Chest collider and ProxyL tip at rest!
+                    var chestCg = chest.GetComponent<VRMSpringBoneColliderGroup>();
+                    if (chestCg != null)
+                    {
+                        Vector3 tipWorld = proxyL.GetChild(0).position;
+                        for (int ci = 0; ci < chestCg.Colliders.Length; ci++)
+                        {
+                            Vector3 cWorld = chest.TransformPoint(chestCg.Colliders[ci].Offset);
+                            float dist = Vector3.Distance(tipWorld, cWorld);
+                            float sumR = chestCg.Colliders[ci].Radius + activeSb.m_hitRadius;
+                            diagLines.Add($"ChestCollider[{ci}]: world={cWorld:F3} r={chestCg.Colliders[ci].Radius:F3} distToTipL={dist:F3} sumR={sumR:F3} OVERLAP={dist < sumR}");
+                        }
+                    }
+
+                    // Step 300 frames deterministically and record max proxy, breast, tip, hair, tail, and camera viewport bounds!
+                    SoftBodyContactSource.ClearAllRegistered();
+                    foreach (var s in UnityEngine.Object.FindObjectsByType<SoftBodyContactSource>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+                        s.EnsureRegistered();
+                    var handFollowers = UnityEngine.Object.FindObjectsByType<PhysicsHandFollower>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+                    var allSbs = activeGo.GetComponentsInChildren<VRMSpringBone>(false);
+                    var cam = Camera.main ?? UnityEngine.Object.FindFirstObjectByType<Camera>();
+
+                    Transform breastTipL = activeCtrl.breastTipLeft;
+                    Transform twinTailL = FindTransformByName(activeGo.transform, "twin tail1_L.001");
+                    Transform cowTail = FindTransformByName(activeGo.transform, "tail.001");
+                    Transform headBone = FindTransformByName(activeGo.transform, "Head");
+
+                    Quaternion restProxyRotL = proxyL.localRotation;
+                    Quaternion restBreastRotL = breastL.localRotation;
+                    Vector3 restBreastPosL = breastL.localPosition;
+                    Quaternion restTipRotL = breastTipL != null ? breastTipL.localRotation : Quaternion.identity;
+                    Quaternion restTwinTailRot = twinTailL != null ? twinTailL.localRotation : Quaternion.identity;
+                    Quaternion restCowTailRot = cowTail != null ? cowTail.localRotation : Quaternion.identity;
+
+                    foreach (var sbi in allSbs)
+                    {
+                        sbi.m_updateType = VRMSpringBone.SpringBoneUpdateType.Manual;
+                        sbi.Setup(force: true);
+                    }
+                    SimulationMode prevSim = Physics.simulationMode;
+                    Physics.simulationMode = SimulationMode.Script;
+
+                    float minProxyBounce = 999f, maxProxyBounce = 0f, minBreastBounce = 999f, maxBreastBounce = 0f, maxTipBounce = 0f, maxBreastPosBounce = 0f;
+                    float minProxyGrav = 999f, maxProxyGrav = 0f, minBreastGrav = 999f, maxBreastGrav = 0f, maxTipGrav = 0f, maxBreastPosGrav = 0f;
+                    float minProxyContact = 999f, maxProxyContact = 0f, minBreastContact = 999f, maxBreastContact = 0f, maxTipContact = 0f, maxBreastPosContact = 0f;
+                    float maxTwinTailDeg = 0f, maxCowTailDeg = 0f, maxHandLagCm = 0f;
+                    float minVpX = 999f, maxVpX = -999f, minVpY = 999f, maxVpY = -999f;
+                    float minHeadVpY = 999f, maxHeadVpY = -999f;
+                    int outOfFrameCount = 0;
+                    float dt = 1f / 30f;
+
+                    // Locate Milltina_body SMR and find the actual front-most Left breast tip vertex + mid/root verts!
+                    SkinnedMeshRenderer bodySmr = null;
+                    foreach (var s in activeGo.GetComponentsInChildren<SkinnedMeshRenderer>(false))
+                    {
+                        if (s.name == "Milltina_body") { bodySmr = s; break; }
+                    }
+                    int tipVertIdx = -1;
+                    int midVertIdx = -1;
+                    Mesh tmpBake = new Mesh();
+                    if (bodySmr != null)
+                    {
+                        bodySmr.BakeMesh(tmpBake);
+                        var verts0 = tmpBake.vertices;
+                        float bestZ = -999f;
+                        for (int vi = 0; vi < verts0.Length; vi++)
+                        {
+                            Vector3 wp = bodySmr.transform.TransformPoint(verts0[vi]);
+                            // Left breast in Unity world: x < -0.02, y in [0.78, 0.90]
+                            if (wp.x < -0.02f && wp.x > -0.16f && wp.y > 0.78f && wp.y < 0.90f && wp.z > bestZ)
+                            {
+                                bestZ = wp.z;
+                                tipVertIdx = vi;
+                            }
+                        }
+                        // Also find a vertex halfway back on the underside/upper slope of Left breast
+                        float bestMidDist = 999f;
+                        Vector3 wantMid = new Vector3(-0.06f, 0.87f, 0.08f);
+                        for (int vi = 0; vi < verts0.Length; vi++)
+                        {
+                            Vector3 wp = bodySmr.transform.TransformPoint(verts0[vi]);
+                            float d = Vector3.Distance(wp, wantMid);
+                            if (d < bestMidDist) { bestMidDist = d; midVertIdx = vi; }
+                        }
+                        if (tipVertIdx >= 0)
+                        {
+                            Vector3 wTip0 = bodySmr.transform.TransformPoint(verts0[tipVertIdx]);
+                            Vector3 cTip0 = chest.InverseTransformPoint(wTip0);
+                            diagLines.Add($"TipVert[{tipVertIdx}] rest: world={wTip0:F4} chestLocal={cTip0:F4} | BreastL.tipBone world={breastTipL.position:F4} chestLocal={chest.InverseTransformPoint(breastTipL.position):F4}");
+                        }
+                    }
+
+                    Vector3 restTipWorld = Vector3.zero, restTipChest = Vector3.zero;
+                    Vector3 restMidChest = Vector3.zero;
+                    int[] sampleFrames = { 0, 4, 8, 12, 16, 20, 24, 28, 120, 180, 235, 275 };
+
+                    for (int f = 0; f < 300; f++)
+                    {
+                        float t = f * dt;
+                        harness.StepDeterministicDemo(t, dt);
+                        for (int sub = 0; sub < 2; sub++)
+                        {
+                            foreach (var hf in handFollowers) hf.StepTracking(dt * 0.5f);
+                            Physics.Simulate(dt * 0.5f);
+                        }
+                        foreach (var sbi in allSbs) sbi.ManualUpdate(dt);
+                        activeCtrl.StepSoftBody(dt);
+
+                        if (bodySmr != null && tipVertIdx >= 0 && Array.IndexOf(sampleFrames, f) >= 0)
+                        {
+                            bodySmr.BakeMesh(tmpBake);
+                            var vv = tmpBake.vertices;
+                            Vector3 wTip = bodySmr.transform.TransformPoint(vv[tipVertIdx]);
+                            Vector3 cTip = chest.InverseTransformPoint(wTip);
+                            Vector3 cMid = midVertIdx >= 0 ? chest.InverseTransformPoint(bodySmr.transform.TransformPoint(vv[midVertIdx])) : Vector3.zero;
+                            if (f == 0) { restTipWorld = wTip; restTipChest = cTip; restMidChest = cMid; }
+                            Vector3 dWorld = (wTip - restTipWorld) * 100f;
+                            Vector3 dChest = (cTip - restTipChest) * 100f;
+                            Vector3 dMidChest = (cMid - restMidChest) * 100f;
+                            Vector3 dRootChest = (breastL.localPosition - restBreastPosL) * 100f;
+                            float bAngSample = Quaternion.Angle(restBreastRotL, breastL.localRotation);
+                            diagLines.Add($"Frame[{f:D3} t={t:F2}s]: chestY={chest.position.y:F3} | breastAng={bAngSample:F1}deg | rootChest_cm=({dRootChest.x:+0.0;-0.0},{dRootChest.y:+0.0;-0.0},{dRootChest.z:+0.0;-0.0}) | midChest_cm=({dMidChest.x:+0.0;-0.0},{dMidChest.y:+0.0;-0.0},{dMidChest.z:+0.0;-0.0}) | tipChest_cm=({dChest.x:+0.0;-0.0},{dChest.y:+0.0;-0.0},{dChest.z:+0.0;-0.0}) | tipWorld_cm=({dWorld.x:+0.0;-0.0},{dWorld.y:+0.0;-0.0},{dWorld.z:+0.0;-0.0})");
+                        }
+
+                        float pAng = Quaternion.Angle(restProxyRotL, proxyL.localRotation);
+                        float bAng = Quaternion.Angle(restBreastRotL, breastL.localRotation);
+                        float bPos = Vector3.Distance(restBreastPosL, breastL.localPosition);
+                        float tAng = breastTipL != null ? Quaternion.Angle(restTipRotL, breastTipL.localRotation) : 0f;
+                        if (twinTailL != null) maxTwinTailDeg = Mathf.Max(maxTwinTailDeg, Quaternion.Angle(restTwinTailRot, twinTailL.localRotation));
+                        if (cowTail != null) maxCowTailDeg = Mathf.Max(maxCowTailDeg, Quaternion.Angle(restCowTailRot, cowTail.localRotation));
+                        foreach (var hf in handFollowers) maxHandLagCm = Mathf.Max(maxHandLagCm, hf.CurrentLagDistance * 100f);
+
+                        if (cam != null)
+                        {
+                            Vector3 vpChest = cam.WorldToViewportPoint(chest.position);
+                            minVpX = Mathf.Min(minVpX, vpChest.x);
+                            maxVpX = Mathf.Max(maxVpX, vpChest.x);
+                            minVpY = Mathf.Min(minVpY, vpChest.y);
+                            maxVpY = Mathf.Max(maxVpY, vpChest.y);
+                            if (vpChest.z <= 0f || vpChest.x < 0.10f || vpChest.x > 0.90f || vpChest.y < 0.10f || vpChest.y > 0.90f)
+                            {
+                                outOfFrameCount++;
+                            }
+                            if (headBone != null)
+                            {
+                                Vector3 vpHead = cam.WorldToViewportPoint(headBone.position);
+                                minHeadVpY = Mathf.Min(minHeadVpY, vpHead.y);
+                                maxHeadVpY = Mathf.Max(maxHeadVpY, vpHead.y);
+                            }
+                        }
+
+                        if (t < 3.0f)
+                        {
+                            minProxyBounce = Mathf.Min(minProxyBounce, pAng);
+                            maxProxyBounce = Mathf.Max(maxProxyBounce, pAng);
+                            minBreastBounce = Mathf.Min(minBreastBounce, bAng);
+                            maxBreastBounce = Mathf.Max(maxBreastBounce, bAng);
+                            maxTipBounce = Mathf.Max(maxTipBounce, tAng);
+                            maxBreastPosBounce = Mathf.Max(maxBreastPosBounce, bPos);
+                        }
+                        else if (t < 7.0f)
+                        {
+                            minProxyGrav = Mathf.Min(minProxyGrav, pAng);
+                            maxProxyGrav = Mathf.Max(maxProxyGrav, pAng);
+                            minBreastGrav = Mathf.Min(minBreastGrav, bAng);
+                            maxBreastGrav = Mathf.Max(maxBreastGrav, bAng);
+                            maxTipGrav = Mathf.Max(maxTipGrav, tAng);
+                            maxBreastPosGrav = Mathf.Max(maxBreastPosGrav, bPos);
+                        }
+                        else
+                        {
+                            minProxyContact = Mathf.Min(minProxyContact, pAng);
+                            maxProxyContact = Mathf.Max(maxProxyContact, pAng);
+                            minBreastContact = Mathf.Min(minBreastContact, bAng);
+                            maxBreastContact = Mathf.Max(maxBreastContact, bAng);
+                            maxTipContact = Mathf.Max(maxTipContact, tAng);
+                            maxBreastPosContact = Mathf.Max(maxBreastPosContact, bPos);
+                        }
+                    }
+
+                    Physics.simulationMode = prevSim;
+                    diagLines.Add($"Motion[Bounce 0-3.0s]: proxy={minProxyBounce:F1}..{maxProxyBounce:F1}deg | breast={minBreastBounce:F1}..{maxBreastBounce:F1}deg (range={maxBreastBounce - minBreastBounce:F1}) tipMax={maxTipBounce:F1}deg posMaxCm={maxBreastPosBounce * 100f:F2}");
+                    diagLines.Add($"Motion[Gravity 3.0-7.0s]: proxy={minProxyGrav:F1}..{maxProxyGrav:F1}deg | breast={minBreastGrav:F1}..{maxBreastGrav:F1}deg (range={maxBreastGrav - minBreastGrav:F1}) tipMax={maxTipGrav:F1}deg posMaxCm={maxBreastPosGrav * 100f:F2}");
+                    diagLines.Add($"Motion[Contact/Grab 7.0-10s]: proxy={minProxyContact:F1}..{maxProxyContact:F1}deg | breast={minBreastContact:F1}..{maxBreastContact:F1}deg (range={maxBreastContact - minBreastContact:F1}) tipMax={maxTipContact:F1}deg posMaxCm={maxBreastPosContact * 100f:F2} handLagMaxCm={maxHandLagCm:F2}");
+                    diagLines.Add($"SecondaryMotion: twinTailMax={maxTwinTailDeg:F1}deg cowTailMax={maxCowTailDeg:F1}deg");
+                    diagLines.Add($"FramingCheck: chestViewportX={minVpX:F2}..{maxVpX:F2} chestViewportY={minVpY:F2}..{maxVpY:F2} headViewportY={minHeadVpY:F2}..{maxHeadVpY:F2} outOfFrameFrames={outOfFrameCount}/300");
+
+                    // 28cm jump waveform benchmark (IDENTICAL to VrcRealPbAuditDriver!) to compare directly with REAL VRCPhysBone 007!
+                    if (bodySmr != null && tipVertIdx >= 0)
+                    {
+                        harness.posturePivot.position = Vector3.zero;
+                        harness.posturePivot.rotation = Quaternion.identity;
+                        if (harness.handTargetTransform != null) harness.handTargetTransform.position = new Vector3(0.8f, 0.8f, 0.8f);
+                        SoftBodyContactSource.ClearAllRegistered();
+                        foreach (var sbi in allSbs) { sbi.Setup(force: true); sbi.ReinitializeRotation(); }
+                        activeCtrl.ResetSimulationState();
+                        for (int w = 0; w < 20; w++)
+                        {
+                            foreach (var sbi in allSbs) sbi.ManualUpdate(dt);
+                            activeCtrl.StepSoftBody(dt);
+                        }
+                        bodySmr.BakeMesh(tmpBake);
+                        Vector3 restJumpTip = chest.InverseTransformPoint(bodySmr.transform.TransformPoint(tmpBake.vertices[tipVertIdx]));
+
+                        float jumpMaxY = 0f;
+                        int jumpCrossings = 0;
+                        float prevJumpY = 0f;
+                        var waveSamples = new List<string>();
+                        for (int f = 0; f < 65; f++)
+                        {
+                            if (f <= 10)
+                            {
+                                float u = f / 10f;
+                                harness.posturePivot.position = new Vector3(0f, Mathf.Sin(u * Mathf.PI) * 0.28f, 0f);
+                            }
+                            else
+                            {
+                                harness.posturePivot.position = Vector3.zero;
+                            }
+                            foreach (var sbi in allSbs) sbi.ManualUpdate(dt);
+                            activeCtrl.StepSoftBody(dt);
+
+                            bodySmr.BakeMesh(tmpBake);
+                            Vector3 cTip = chest.InverseTransformPoint(bodySmr.transform.TransformPoint(tmpBake.vertices[tipVertIdx]));
+                            float dy = (cTip.y - restJumpTip.y) * 100f;
+                            if (Mathf.Abs(dy) > jumpMaxY) jumpMaxY = Mathf.Abs(dy);
+                            if (f > 11 && ((prevJumpY > 0.15f && dy < -0.15f) || (prevJumpY < -0.15f && dy > 0.15f))) jumpCrossings++;
+                            if (Mathf.Abs(dy) > 0.15f) prevJumpY = dy;
+                            if (f == 5 || f == 10 || f == 13 || f == 16 || f == 20 || f == 25 || f == 30 || f == 35 || f == 45 || f == 60)
+                            {
+                                waveSamples.Add($"f{f}:{dy:+0.0;-0.0}");
+                            }
+                        }
+                        diagLines.Add($"Jump28cm_Unity6_007: maxAbsY={jumpMaxY:F2}cm (REAL=8.63cm) zeroCrossings={jumpCrossings} (REAL=4) | {string.Join(" ", waveSamples)}");
+                    }
+                }
+
+                foreach (var l in diagLines) Debug.Log("DIAG_LINE: " + l);
+                EditorApplication.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("DIAG_ERROR: " + ex);
+                EditorApplication.Exit(1);
+            }
+        }
+
+        private static void RunMilltinaSetupInternal()
+        {
+            if (!File.Exists(Path.Combine(Directory.GetCurrentDirectory(), DefaultMilltinaFbxPath)))
+            {
+                throw new FileNotFoundException($"Character FBX not found at {DefaultMilltinaFbxPath}");
+            }
+
+            // 1. Configure FBX Humanoid import settings
+            ConfigureCharacterFbxImport(DefaultMilltinaFbxPath);
+
+            // 2. Ensure reusable tayuntayun_soft preset asset
+            SoftBodyBreastPreset preset = EnsurePresetAsset(DefaultPresetPath);
+
+            // 3. Build Base Prefab + 3 No_bra Prefab Variants
+            string basePrefabPath = $"{DefaultMilltinaOutputDir}/Milltina_Base.prefab";
+            SetupCharacterBasePrefab(
+                fbxAssetPath: DefaultMilltinaFbxPath,
+                basePrefabPath: basePrefabPath,
+                preset: preset,
+                out int sharedColliderGroupCount,
+                out int totalSphereColliders,
+                out int skinnedMeshCount);
+
+            var variants = new (string fileName, MilltinaNoBraBodyShape shape)[]
+            {
+                ("Milltina_NoBra_Big100_Cow100.prefab", MilltinaNoBraBodyShape.NoBra_Big100_Cow100),
+                ("Milltina_NoBra_Big100_Cow0.prefab", MilltinaNoBraBodyShape.NoBra_Big100_Cow0),
+                ("Milltina_NoBra_Big0_Cow100.prefab", MilltinaNoBraBodyShape.NoBra_Big0_Cow100)
+            };
+
+            var variantPaths = new List<string>();
+            foreach (var v in variants)
+            {
+                string variantPath = $"{DefaultMilltinaOutputDir}/{v.fileName}";
+                CreateBodyShapeVariant(basePrefabPath, variantPath, v.shape);
+                variantPaths.Add(variantPath);
+            }
+
+            // 4. Build Interactive Test Scene
+            BuildSoftBodyTestScene(variantPaths.ToArray(), DefaultTestScenePath);
+
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+
+            string json = "{"
+                + $"\"fbx\":\"{DefaultMilltinaFbxPath}\","
+                + $"\"preset\":\"{DefaultPresetPath}\","
+                + $"\"base_prefab\":\"{basePrefabPath}\","
+                + $"\"variants\":[\"{string.Join("\",\"", variantPaths)}\"],"
+                + $"\"test_scene\":\"{DefaultTestScenePath}\","
+                + $"\"shared_collider_groups\":{sharedColliderGroupCount},"
+                + $"\"total_spring_sphere_colliders\":{totalSphereColliders},"
+                + $"\"skinned_meshes\":{skinnedMeshCount}"
+                + "}";
+            Debug.Log("PIPELINE_RESULT_JSON:" + json);
+        }
+
+        public static void ConfigureCharacterFbxImport(string fbxAssetPath)
+        {
+            AssetDatabase.ImportAsset(fbxAssetPath, ImportAssetOptions.ForceSynchronousImport);
+            var importer = AssetImporter.GetAtPath(fbxAssetPath) as ModelImporter;
+            if (importer == null)
+            {
+                throw new InvalidOperationException($"Failed to get ModelImporter for {fbxAssetPath}");
+            }
+
+            bool changed = false;
+            if (importer.animationType != ModelImporterAnimationType.Human)
+            {
+                importer.animationType = ModelImporterAnimationType.Human;
+                changed = true;
+            }
+            if (importer.avatarSetup != ModelImporterAvatarSetup.CreateFromThisModel)
+            {
+                importer.avatarSetup = ModelImporterAvatarSetup.CreateFromThisModel;
+                changed = true;
+            }
+            if (!importer.importBlendShapes)
+            {
+                importer.importBlendShapes = true;
+                changed = true;
+            }
+            if (importer.importCameras)
+            {
+                importer.importCameras = false;
+                changed = true;
+            }
+            if (importer.importLights)
+            {
+                importer.importLights = false;
+                changed = true;
+            }
+            if (importer.materialLocation != ModelImporterMaterialLocation.InPrefab)
+            {
+                importer.materialLocation = ModelImporterMaterialLocation.InPrefab;
+                changed = true;
+            }
+
+            if (changed)
+            {
+                importer.SaveAndReimport();
+            }
+        }
+
+        public static SoftBodyBreastPreset EnsurePresetAsset(string presetAssetPath)
+        {
+            EnsureAssetFolderExists(Path.GetDirectoryName(presetAssetPath)?.Replace("\\", "/"));
+            var preset = AssetDatabase.LoadAssetAtPath<SoftBodyBreastPreset>(presetAssetPath);
+            if (preset == null)
+            {
+                preset = ScriptableObject.CreateInstance<SoftBodyBreastPreset>();
+                preset.ResetToTayunTayunSoftDefaults();
+                AssetDatabase.CreateAsset(preset, presetAssetPath);
+            }
+            else
+            {
+                preset.ResetToTayunTayunSoftDefaults();
+                EditorUtility.SetDirty(preset);
+            }
+            return preset;
+        }
+
+        public static void SetupCharacterBasePrefab(
+            string fbxAssetPath,
+            string basePrefabPath,
+            SoftBodyBreastPreset preset,
+            out int sharedColliderGroupCount,
+            out int totalSphereColliders,
+            out int skinnedMeshCount)
+        {
+            var fbxAsset = AssetDatabase.LoadAssetAtPath<GameObject>(fbxAssetPath);
+            if (fbxAsset == null)
+            {
+                throw new InvalidOperationException($"Could not load FBX GameObject at {fbxAssetPath}");
+            }
+
+            GameObject instance = (GameObject)PrefabUtility.InstantiatePrefab(fbxAsset);
+            try
+            {
+                instance.name = Path.GetFileNameWithoutExtension(basePrefabPath);
+
+                Transform armature = FindTransformByName(instance.transform, "Armature") ?? instance.transform;
+                Transform hips = FindTransformByName(armature, "Hips");
+                Transform spine = FindTransformByName(armature, "Spine");
+                Transform chest = FindTransformByName(armature, "Chest");
+                Transform neck = FindTransformByName(armature, "Neck");
+                Transform head = FindTransformByName(armature, "Head");
+                Transform upperArmL = FindTransformByName(armature, "Upper_arm_L");
+                Transform upperArmR = FindTransformByName(armature, "Upper_arm_R");
+                Transform lowerArmL = FindTransformByName(armature, "Lower_arm_L");
+                Transform lowerArmR = FindTransformByName(armature, "Lower_arm_R");
+                Transform upperLegL = FindTransformByName(armature, "Upper_leg_L");
+                Transform upperLegR = FindTransformByName(armature, "Upper_leg_R");
+                Transform breastL = FindTransformByName(armature, "Breast_L");
+                Transform breastR = FindTransformByName(armature, "Breast_R");
+                Transform breastTipL = FindTransformByName(armature, "Breast_L.001");
+                Transform breastTipR = FindTransformByName(armature, "Breast_R.001");
+
+                if (chest == null || breastL == null || breastR == null)
+                {
+                    throw new InvalidOperationException(
+                        $"Required bones missing: Chest={chest != null}, Breast_L={breastL != null}, Breast_R={breastR != null}");
+                }
+
+                // 1. Create SpringCenter directly under character root (prevents world-move/teleport explosions)
+                GameObject springCenterGo = new GameObject("SpringCenter");
+                springCenterGo.transform.SetParent(instance.transform, false);
+                springCenterGo.transform.localPosition = Vector3.zero;
+                springCenterGo.transform.localRotation = Quaternion.identity;
+
+                // 2. Configure shared body/limb VRMSpringBoneColliderGroups (reusable by breast, hair, skirt, clothing)
+                var colliderGroups = new List<VRMSpringBoneColliderGroup>();
+                totalSphereColliders = 0;
+
+                totalSphereColliders += AddColliderGroup(colliderGroups, head, new[]
+                {
+                    Sphere(new Vector3(0f, 0.095f, -0.005f), 0.105f),
+                    Sphere(new Vector3(0f, 0.035f, 0.010f), 0.085f)
+                });
+                totalSphereColliders += AddColliderGroup(colliderGroups, neck, new[]
+                {
+                    Sphere(new Vector3(0f, 0.030f, 0.000f), 0.055f)
+                });
+                totalSphereColliders += AddColliderGroup(colliderGroups, chest, new[]
+                {
+                    // Positioned slightly toward the back of the ribcage so rest-pose breasts have clean clearance
+                    // (OVERLAP=False at rest) while still blocking deep ribcage penetration and hair clipping.
+                    Sphere(new Vector3(0f, 0.05f, -0.025f), 0.075f),
+                    Sphere(new Vector3(0f, 0.13f, -0.020f), 0.075f)
+                });
+                totalSphereColliders += AddColliderGroup(colliderGroups, spine, new[]
+                {
+                    Sphere(new Vector3(0f, 0.05f, 0.00f), 0.10f)
+                });
+                totalSphereColliders += AddColliderGroup(colliderGroups, hips, new[]
+                {
+                    Sphere(new Vector3(0f, 0.02f, 0.00f), 0.115f)
+                });
+                totalSphereColliders += AddLimbColliderGroup(colliderGroups, upperArmL, lowerArmL, 0.045f, 3);
+                totalSphereColliders += AddLimbColliderGroup(colliderGroups, upperArmR, lowerArmR, 0.045f, 3);
+                totalSphereColliders += AddLimbColliderGroup(colliderGroups, lowerArmL, null, 0.038f, 2, 0.14f);
+                totalSphereColliders += AddLimbColliderGroup(colliderGroups, lowerArmR, null, 0.038f, 2, 0.14f);
+                totalSphereColliders += AddLimbColliderGroup(colliderGroups, upperLegL, null, 0.072f, 3, 0.24f);
+                totalSphereColliders += AddLimbColliderGroup(colliderGroups, upperLegR, null, 0.072f, 3, 0.24f);
+
+                sharedColliderGroupCount = colliderGroups.Count;
+                var sharedCollidersArray = colliderGroups.ToArray();
+
+                // 3. Create clean single-segment SpringBone proxy roots under Chest
+                //    (Avoids simulating Milltina's backward-folding Breast_L.001 / .002 tip bones directly)
+                Transform proxyRootL = CreateBreastSpringProxy(chest, breastL, "BreastSpringRoot_L", "BreastSpringTip_L", 0.151f);
+                Transform proxyRootR = CreateBreastSpringProxy(chest, breastR, "BreastSpringRoot_R", "BreastSpringTip_R", 0.151f);
+
+                // 4. Attach reusable UniVRM VRMSpringBone container under root
+                //    All secondary motion groups share the exact same anti-clipping collider groups!
+                GameObject secondaryGo = new GameObject("SecondaryMotion_SpringBones");
+                secondaryGo.transform.SetParent(instance.transform, false);
+                var breastSpring = secondaryGo.AddComponent<VRMSpringBone>();
+                breastSpring.m_comment = "Breast_SoftBody_Primary (Shared Colliders)";
+                breastSpring.m_center = null;
+                breastSpring.m_stiffnessForce = preset.springStiffness;
+                breastSpring.m_dragForce = preset.springDrag;
+                breastSpring.m_gravityPower = preset.springGravityPower;
+                breastSpring.m_gravityDir = Vector3.down;
+                breastSpring.m_hitRadius = 0.030f;
+                breastSpring.m_updateType = VRMSpringBone.SpringBoneUpdateType.LateUpdate;
+                breastSpring.RootBones = new List<Transform> { proxyRootL, proxyRootR };
+                breastSpring.ColliderGroups = sharedCollidersArray;
+
+                var extraSpringBones = new List<VRMSpringBone>();
+
+                // 4b. Front & Side Bangs (stiffer, anti-face-clipping)
+                AddSecondarySpringBoneGroup(
+                    secondaryGo, armature, sharedCollidersArray, extraSpringBones,
+                    comment: "Hair_Front_Bangs",
+                    rootNames: new[] { "Front hair.001", "Front hair3_L.001", "Front hair3_R.001" },
+                    stiffness: 1.15f, drag: 0.26f, gravityPower: 0.22f, hitRadius: 0.018f);
+
+                // 4c. Twin Tails (soft flowing bounce & gravity sway)
+                AddSecondarySpringBoneGroup(
+                    secondaryGo, armature, sharedCollidersArray, extraSpringBones,
+                    comment: "Hair_TwinTails",
+                    rootNames: new[] { "twin tail1_L.001", "twin tail1_R.001", "twin tail2_L.001", "twin tail2_R.001" },
+                    stiffness: 0.45f, drag: 0.14f, gravityPower: 0.36f, hitRadius: 0.028f);
+
+                // 4d. Cow Ears, Hair Ribbons & Cow Tail (shared hips/leg/head anti-clipping)
+                AddSecondarySpringBoneGroup(
+                    secondaryGo, armature, sharedCollidersArray, extraSpringBones,
+                    comment: "CowEars_Ribbons_And_CowTail",
+                    rootNames: new[]
+                    {
+                        "Cow ear_L.001", "Cow ear_R.001",
+                        "Twin tail ribbonA1_L.001", "Twin tail ribbonA2_L.001",
+                        "Twin tail ribbonB1_L.001", "Twin tail ribbonB2_L.001",
+                        "Twin tail ribbonA1_R.001", "Twin tail ribbonA2_R.001",
+                        "Twin tail ribbonB1_R.001", "Twin tail ribbonB2_R.001",
+                        "tail.001"
+                    },
+                    stiffness: 0.55f, drag: 0.16f, gravityPower: 0.28f, hitRadius: 0.022f);
+
+                // 5. Add Kinematic PhysX surface colliders on Chest/Arms/Breasts so PhysicsHandFollower is pushed back cleanly
+                AttachKinematicBodyCollider(chest, new Vector3(0f, 0.08f, -0.01f), 0.115f, "BodySurfaceCollider_Chest");
+                AttachKinematicLimbCollider(upperArmL, lowerArmL, 0.045f, "BodySurfaceCollider_UpperArm_L");
+                AttachKinematicLimbCollider(upperArmR, lowerArmR, 0.045f, "BodySurfaceCollider_UpperArm_R");
+                SphereCollider surfL = AttachKinematicBreastCollider(breastL, chest, 0.055f, "BreastSurfaceCollider_L");
+                SphereCollider surfR = AttachKinematicBreastCollider(breastR, chest, 0.055f, "BreastSurfaceCollider_R");
+
+                // 6. Wire SoftBodyBreastController
+                var controller = instance.AddComponent<SoftBodyBreastController>();
+                controller.preset = preset;
+                controller.bodyShape = MilltinaNoBraBodyShape.NoBra_Big100_Cow100;
+                controller.rigTuning = BodyShapeRigTuning.CreateDefault(MilltinaNoBraBodyShape.NoBra_Big100_Cow100);
+                controller.deactivateBraMeshForNoBra = true;
+                controller.contactMode = ContactInteractionMode.Subtle;
+                controller.enableGrab = false;
+                controller.characterRoot = instance.transform;
+                controller.chestBone = chest;
+                controller.breastLeft = breastL;
+                controller.breastRight = breastR;
+                controller.breastTipLeft = breastTipL;
+                controller.breastTipRight = breastTipR;
+                controller.springProxyLeft = proxyRootL;
+                controller.springProxyRight = proxyRootR;
+                controller.breastSpringBone = breastSpring;
+                controller.additionalSpringBones = extraSpringBones.ToArray();
+                controller.surfaceColliderLeft = surfL;
+                controller.surfaceColliderRight = surfR;
+                controller.ApplyBodyShape();
+
+                // Remap to external .mat assets (lilToon URP) under Assets/GameCharacters/Milltina/Materials/
+                // Keeping materials external allows effortless future shader swaps across all Prefab Variants.
+                ApplyExternalMaterials(instance, DefaultMilltinaMaterialsDir);
+
+                skinnedMeshCount = instance.GetComponentsInChildren<SkinnedMeshRenderer>(true).Length;
+
+                EnsureAssetFolderExists(Path.GetDirectoryName(basePrefabPath)?.Replace("\\", "/"));
+                PrefabUtility.SaveAsPrefabAsset(instance, basePrefabPath);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(instance);
+            }
+        }
+
+        public static void CreateBodyShapeVariant(
+            string basePrefabPath,
+            string variantPrefabPath,
+            MilltinaNoBraBodyShape shape)
+        {
+            var basePrefab = AssetDatabase.LoadAssetAtPath<GameObject>(basePrefabPath);
+            if (basePrefab == null)
+            {
+                throw new InvalidOperationException($"Base prefab not found at {basePrefabPath}");
+            }
+
+            GameObject variantInstance = (GameObject)PrefabUtility.InstantiatePrefab(basePrefab);
+            try
+            {
+                variantInstance.name = Path.GetFileNameWithoutExtension(variantPrefabPath);
+                var ctrl = variantInstance.GetComponent<SoftBodyBreastController>();
+                if (ctrl != null)
+                {
+                    ctrl.SetBodyShape(shape, reinitializeRest: false);
+                }
+
+                PrefabUtility.SaveAsPrefabAsset(variantInstance, variantPrefabPath);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(variantInstance);
+            }
+        }
+
+        public static void BuildSoftBodyTestScene(string[] variantPrefabPaths, string scenePath)
+        {
+            EnsureAssetFolderExists(Path.GetDirectoryName(scenePath)?.Replace("\\", "/"));
+
+            Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+
+            // Lighting
+            GameObject lightGo = new GameObject("Directional Light");
+            var dirLight = lightGo.AddComponent<Light>();
+            dirLight.type = LightType.Directional;
+            dirLight.intensity = 1.25f;
+            lightGo.transform.rotation = Quaternion.Euler(40f, -30f, 0f);
+
+            // Camera pulled back cleanly at front-3/4 with wide framing so Milltina's torso, hair, twin tails,
+            // forward lean, supine, and hand push-back stay 100% inside the viewport.
+            GameObject camGo = new GameObject("Main Camera");
+            camGo.tag = "MainCamera";
+            var cam = camGo.AddComponent<Camera>();
+            cam.clearFlags = CameraClearFlags.Skybox;
+            cam.fieldOfView = 42f;
+            cam.nearClipPlane = 0.05f;
+            camGo.transform.position = new Vector3(0.46f, 1.02f, 1.54f);
+            camGo.transform.LookAt(new Vector3(0f, 0.85f, 0f));
+
+            // Floor plane at Y = 0
+            GameObject floor = GameObject.CreatePrimitive(PrimitiveType.Plane);
+            floor.name = "TestFloor";
+            floor.transform.position = Vector3.zero;
+            floor.transform.localScale = new Vector3(0.5f, 1f, 0.5f);
+            AssignSavedUrpMaterial(floor.GetComponent<Renderer>(), "Assets/GameCharacters/Common/SoftBody/TestMaterials/TestFloor.mat", new Color(0.28f, 0.30f, 0.34f, 1f));
+
+            // Character Posture Pivot
+            GameObject pivot = new GameObject("CharacterPosturePivot");
+            pivot.transform.position = Vector3.zero;
+
+            var variantObjects = new List<GameObject>();
+            for (int i = 0; i < variantPrefabPaths.Length; i++)
+            {
+                var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(variantPrefabPaths[i]);
+                if (prefab == null) continue;
+                GameObject inst = (GameObject)PrefabUtility.InstantiatePrefab(prefab, scene);
+                inst.transform.SetParent(pivot.transform, false);
+                inst.transform.localPosition = Vector3.zero;
+                inst.transform.localRotation = Quaternion.identity;
+                inst.SetActive(i == 0);
+                variantObjects.Add(inst);
+            }
+
+            // Non-penetrating Target-Follower VR Physics Hand test rig
+            Vector3 handStartPos = new Vector3(0.055f, 0.84f, 0.23f);
+
+            GameObject handTargetGo = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            handTargetGo.name = "TestVRHand_TargetGhost";
+            handTargetGo.transform.position = handStartPos;
+            handTargetGo.transform.localScale = Vector3.one * 0.065f;
+            UnityEngine.Object.DestroyImmediate(handTargetGo.GetComponent<Collider>());
+            var ghostRenderer = handTargetGo.GetComponent<Renderer>();
+            AssignSavedUrpMaterial(ghostRenderer, "Assets/GameCharacters/Common/SoftBody/TestMaterials/TestHandGhost.mat", new Color(1f, 0.9f, 0.2f, 0.45f), transparent: true);
+            ghostRenderer.enabled = false;
+
+            GameObject physicsHandGo = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            physicsHandGo.name = "TestVRHand_PhysicsFollower";
+            physicsHandGo.transform.position = handStartPos;
+            physicsHandGo.transform.localScale = Vector3.one * 0.08f;
+            AssignSavedUrpMaterial(physicsHandGo.GetComponent<Renderer>(), "Assets/GameCharacters/Common/SoftBody/TestMaterials/TestPhysicsHand.mat", new Color(0.2f, 0.85f, 1f, 1f));
+            var handCol = physicsHandGo.GetComponent<SphereCollider>();
+            handCol.radius = 0.5f; // local scale 0.08 -> world radius 0.04m
+            var handRb = physicsHandGo.AddComponent<Rigidbody>();
+            handRb.useGravity = false;
+            handRb.isKinematic = false;
+            handRb.interpolation = RigidbodyInterpolation.Interpolate;
+            handRb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+
+            var contactSrc = physicsHandGo.AddComponent<SoftBodyContactSource>();
+            contactSrc.radius = 0.04f;
+            contactSrc.trackingTarget = handTargetGo.transform;
+
+            var follower = physicsHandGo.AddComponent<PhysicsHandFollower>();
+            follower.targetTransform = handTargetGo.transform;
+            follower.ghostIndicatorRenderer = ghostRenderer;
+
+            // Interactive Test Harness
+            GameObject harnessGo = new GameObject("SoftBodyTestHarness");
+            var harness = harnessGo.AddComponent<SoftBodyTestHarness>();
+            harness.variantInstances = variantObjects.ToArray();
+            harness.posturePivot = pivot.transform;
+            harness.previewCamera = camGo.transform;
+            harness.handTargetTransform = handTargetGo.transform;
+            harness.physicsHand = follower;
+            harness.handContactSource = contactSrc;
+
+            EditorSceneManager.SaveScene(scene, scenePath);
+        }
+
+        private static void AddSecondarySpringBoneGroup(
+            GameObject container,
+            Transform armature,
+            VRMSpringBoneColliderGroup[] sharedColliders,
+            List<VRMSpringBone> createdList,
+            string comment,
+            string[] rootNames,
+            float stiffness,
+            float drag,
+            float gravityPower,
+            float hitRadius)
+        {
+            var roots = new List<Transform>();
+            foreach (string name in rootNames)
+            {
+                Transform t = FindTransformByName(armature, name);
+                if (t != null) roots.Add(t);
+            }
+            if (roots.Count == 0) return;
+
+            var sb = container.AddComponent<VRMSpringBone>();
+            sb.m_comment = comment;
+            sb.m_center = null;
+            sb.m_stiffnessForce = stiffness;
+            sb.m_dragForce = drag;
+            sb.m_gravityPower = gravityPower;
+            sb.m_gravityDir = Vector3.down;
+            sb.m_hitRadius = hitRadius;
+            sb.m_updateType = VRMSpringBone.SpringBoneUpdateType.LateUpdate;
+            sb.RootBones = roots;
+            sb.ColliderGroups = sharedColliders;
+            createdList.Add(sb);
+        }
+
+        private static Transform CreateBreastSpringProxy(
+            Transform chest,
+            Transform breastBone,
+            string rootName,
+            string tipName,
+            float springLength)
+        {
+            GameObject rootGo = new GameObject(rootName);
+            rootGo.transform.SetParent(chest, false);
+            rootGo.transform.position = breastBone.position;
+
+            Vector3 forwardWorld = chest.forward;
+            if (breastBone.childCount > 0)
+            {
+                Vector3 toChild = breastBone.GetChild(0).position - breastBone.position;
+                if (toChild.sqrMagnitude > 1e-6f)
+                {
+                    forwardWorld = toChild.normalized;
+                }
+            }
+            rootGo.transform.rotation = Quaternion.LookRotation(forwardWorld, chest.up);
+
+            GameObject tipGo = new GameObject(tipName);
+            tipGo.transform.SetParent(rootGo.transform, false);
+            tipGo.transform.localPosition = new Vector3(0f, 0f, springLength);
+            tipGo.transform.localRotation = Quaternion.identity;
+
+            return rootGo.transform;
+        }
+
+        private static VRMSpringBoneColliderGroup.SphereCollider Sphere(Vector3 offset, float radius)
+        {
+            return new VRMSpringBoneColliderGroup.SphereCollider
+            {
+                Offset = offset,
+                Radius = radius
+            };
+        }
+
+        private static int AddColliderGroup(
+            List<VRMSpringBoneColliderGroup> groups,
+            Transform bone,
+            VRMSpringBoneColliderGroup.SphereCollider[] spheres)
+        {
+            if (bone == null || spheres == null || spheres.Length == 0) return 0;
+            var grp = bone.gameObject.GetComponent<VRMSpringBoneColliderGroup>();
+            if (grp == null) grp = bone.gameObject.AddComponent<VRMSpringBoneColliderGroup>();
+            grp.Colliders = spheres;
+            groups.Add(grp);
+            return spheres.Length;
+        }
+
+        private static int AddLimbColliderGroup(
+            List<VRMSpringBoneColliderGroup> groups,
+            Transform startBone,
+            Transform endBone,
+            float radius,
+            int count,
+            float fallbackLength = 0.18f)
+        {
+            if (startBone == null || count <= 0) return 0;
+
+            Vector3 localDir;
+            float length;
+            if (endBone != null && endBone.parent == startBone && endBone.localPosition.sqrMagnitude > 1e-6f)
+            {
+                length = endBone.localPosition.magnitude;
+                localDir = endBone.localPosition / length;
+            }
+            else if (startBone.childCount > 0 && startBone.GetChild(0).localPosition.sqrMagnitude > 1e-6f)
+            {
+                Vector3 cp = startBone.GetChild(0).localPosition;
+                length = cp.magnitude;
+                localDir = cp / length;
+            }
+            else
+            {
+                localDir = Vector3.up;
+                length = fallbackLength;
+            }
+
+            var spheres = new VRMSpringBoneColliderGroup.SphereCollider[count];
+            for (int i = 0; i < count; i++)
+            {
+                float t = count == 1 ? 0.5f : (i + 0.5f) / count;
+                spheres[i] = Sphere(localDir * (length * t), radius);
+            }
+            return AddColliderGroup(groups, startBone, spheres);
+        }
+
+        private static void AttachKinematicBodyCollider(Transform parent, Vector3 localOffset, float radius, string name)
+        {
+            if (parent == null) return;
+            GameObject go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = localOffset;
+            var rb = go.AddComponent<Rigidbody>();
+            rb.isKinematic = true;
+            rb.useGravity = false;
+            var col = go.AddComponent<SphereCollider>();
+            col.radius = radius;
+        }
+
+        private static void AttachKinematicLimbCollider(Transform startBone, Transform endBone, float radius, string name)
+        {
+            if (startBone == null) return;
+            GameObject go = new GameObject(name);
+            go.transform.SetParent(startBone, false);
+
+            Vector3 dir = Vector3.up;
+            float len = 0.18f;
+            if (endBone != null && endBone.parent == startBone && endBone.localPosition.sqrMagnitude > 1e-6f)
+            {
+                len = endBone.localPosition.magnitude;
+                dir = endBone.localPosition / len;
+            }
+            go.transform.localPosition = dir * (len * 0.5f);
+            go.transform.localRotation = Quaternion.FromToRotation(Vector3.up, dir);
+
+            var rb = go.AddComponent<Rigidbody>();
+            rb.isKinematic = true;
+            rb.useGravity = false;
+            var cap = go.AddComponent<CapsuleCollider>();
+            cap.radius = radius;
+            cap.height = Mathf.Max(radius * 2f, len);
+            cap.direction = 1;
+        }
+
+        private static SphereCollider AttachKinematicBreastCollider(Transform breastBone, Transform chestBone, float radius, string name)
+        {
+            GameObject go = new GameObject(name);
+            go.transform.SetParent(breastBone, false);
+
+            Vector3 offset = Vector3.zero;
+            if (breastBone.childCount > 0 && breastBone.GetChild(0).localPosition.sqrMagnitude > 1e-6f)
+            {
+                offset = breastBone.GetChild(0).localPosition * 0.5f;
+            }
+            else if (chestBone != null)
+            {
+                offset = breastBone.InverseTransformDirection(chestBone.forward) * 0.06f;
+            }
+            go.transform.localPosition = offset;
+
+            var rb = go.AddComponent<Rigidbody>();
+            rb.isKinematic = true;
+            rb.useGravity = false;
+            var col = go.AddComponent<SphereCollider>();
+            col.radius = radius;
+            return col;
+        }
+
+        private static void ApplyExternalMaterials(GameObject root, string materialsFolder)
+        {
+            if (string.IsNullOrEmpty(materialsFolder) || !AssetDatabase.IsValidFolder(materialsFolder))
+            {
+                EnsureUrpCompatibleMaterials(root);
+                return;
+            }
+
+            // Load all external .mat assets under materialsFolder
+            var extMats = new Dictionary<string, Material>(StringComparer.OrdinalIgnoreCase);
+            string[] guids = AssetDatabase.FindAssets("t:Material", new[] { materialsFolder });
+            Shader lilOpaque = Shader.Find("lilToon");
+            Shader lilTransparent = Shader.Find("Hidden/lilToonTransparent") ?? Shader.Find("lilToon");
+
+            foreach (string guid in guids)
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guid);
+                Material mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+                if (mat == null) continue;
+
+                // Ensure valid lilToon shader if shader ref was lost during import
+                if (mat.shader == null || mat.shader.name == "Hidden/InternalErrorShader")
+                {
+                    bool isAlpha = mat.name.IndexOf("alpha", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                   mat.name.IndexOf("shadow", StringComparison.OrdinalIgnoreCase) >= 0;
+                    Shader targetShader = isAlpha ? lilTransparent : lilOpaque;
+                    if (targetShader != null)
+                    {
+                        mat.shader = targetShader;
+                        EditorUtility.SetDirty(mat);
+                    }
+                }
+                extMats[mat.name] = mat;
+            }
+
+            // Explicit alias mapping from FBX embedded material names -> external Milltina .mat asset names
+            var aliases = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                { "Milltina_body", "Milltina_Body" },
+                { "Milltina_cloth_black", "Milltina_Costume_Black" },
+                { "Milltina_cloth_white", "Milltina_Costume_white" },
+                { "Milltina_face", "Milltina_Face" },
+                { "Milltina_face_alpha", "Milltina_Face_Alpha" },
+                { "Milltina_hair", "Milltina_Hair" },
+                { "Milltina_hair_alpha", "Milltina_Hair_Alpha" },
+                { "Milltina_hair_fakeshadow", "Milltina_Hair_FakeShadow" }
+            };
+
+            var renderers = root.GetComponentsInChildren<Renderer>(true);
+            foreach (var r in renderers)
+            {
+                var mats = r.sharedMaterials;
+                bool modified = false;
+                for (int i = 0; i < mats.Length; i++)
+                {
+                    if (mats[i] == null) continue;
+                    string srcName = mats[i].name;
+                    Material mapped = null;
+                    if (!extMats.TryGetValue(srcName, out mapped) && aliases.TryGetValue(srcName, out string aliasName))
+                    {
+                        extMats.TryGetValue(aliasName, out mapped);
+                    }
+                    if (mapped != null)
+                    {
+                        mats[i] = mapped;
+                        modified = true;
+                    }
+                }
+                if (modified)
+                {
+                    r.sharedMaterials = mats;
+                }
+            }
+        }
+
+        private static void EnsureUrpCompatibleMaterials(GameObject root)
+        {
+            Shader urpLit = Shader.Find("Universal Render Pipeline/Lit");
+            if (urpLit == null) return;
+
+            var renderers = root.GetComponentsInChildren<Renderer>(true);
+            foreach (var r in renderers)
+            {
+                var mats = r.sharedMaterials;
+                bool modified = false;
+                for (int i = 0; i < mats.Length; i++)
+                {
+                    if (mats[i] != null && !AssetDatabase.IsSubAsset(mats[i]) &&
+                        mats[i].shader != null && mats[i].shader.name == "Standard")
+                    {
+                        mats[i].shader = urpLit;
+                        modified = true;
+                    }
+                }
+                if (modified)
+                {
+                    r.sharedMaterials = mats;
+                }
+            }
+        }
+
+        private static void AssignSavedUrpMaterial(Renderer renderer, string matAssetPath, Color color, bool transparent = false)
+        {
+            if (renderer == null) return;
+            EnsureAssetFolderExists(Path.GetDirectoryName(matAssetPath)?.Replace("\\", "/"));
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(matAssetPath);
+            if (mat == null)
+            {
+                Shader urpLit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Sprites/Default");
+                if (urpLit == null) return;
+                mat = new Material(urpLit);
+                AssetDatabase.CreateAsset(mat, matAssetPath);
+            }
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);
+            else mat.color = color;
+
+            if (transparent && mat.HasProperty("_Surface"))
+            {
+                mat.SetFloat("_Surface", 1f);
+                mat.SetFloat("_Blend", 0f);
+                mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                mat.SetInt("_ZWrite", 0);
+                mat.renderQueue = 3000;
+                mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            }
+            EditorUtility.SetDirty(mat);
+            renderer.sharedMaterial = mat;
+        }
+
+        private static Transform FindTransformByName(Transform root, string targetName)
+        {
+            if (root == null) return null;
+            if (root.name == targetName) return root;
+            for (int i = 0; i < root.childCount; i++)
+            {
+                Transform found = FindTransformByName(root.GetChild(i), targetName);
+                if (found != null) return found;
+            }
+            return null;
+        }
+
+        private static void EnsureAssetFolderExists(string assetFolderPath)
+        {
+            if (string.IsNullOrEmpty(assetFolderPath)) return;
+            string[] parts = assetFolderPath.Split('/');
+            string current = parts[0];
+            for (int i = 1; i < parts.Length; i++)
+            {
+                string next = $"{current}/{parts[i]}";
+                if (!AssetDatabase.IsValidFolder(next))
+                {
+                    AssetDatabase.CreateFolder(current, parts[i]);
+                }
+                current = next;
+            }
+        }
+    }
+}
