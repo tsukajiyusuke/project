@@ -345,45 +345,59 @@ namespace VRGame.SoftBody
 
             if (wantBounce)
             {
-                float hop = EvaluateStopBounceWave(elapsedSec);
-                int cycleIdx = Mathf.FloorToInt(elapsedSec);
-                if (cycleIdx < 2)
+                if (elapsedSec < 1.5f)
                 {
-                    // Pure vertical hop + sudden landing stop (shows clean vertical tayuntayun ring without sideways distortion)
-                    chestOffset.y += hop * 0.075f;
+                    // 0.0 - 1.5s: Crisp 24cm jump (0.34s) + 1.16s dead-stop (shows calibrated 007 tayuntayun ring!)
+                    if (elapsedSec < 0.34f)
+                    {
+                        chestOffset.y += Mathf.Sin((elapsedSec / 0.34f) * Mathf.PI) * 0.24f;
+                    }
                 }
                 else
                 {
-                    // 3rd cycle: gentle horizontal sway + slight hop to show lateral softness & twin-tail swing
-                    chestOffset.y += hop * 0.045f;
-                    chestOffset.x += hop * 0.055f;
-                    targetRot = Quaternion.Euler(0f, hop * 12f, 0f);
+                    // 1.5 - 3.0s: Crisp side-step (14cm) + 30 deg twist (0.36s) + 1.14s dead-stop
+                    float lt = elapsedSec - 1.5f;
+                    if (lt < 0.36f)
+                    {
+                        float s = Mathf.Sin((lt / 0.36f) * Mathf.PI);
+                        chestOffset.x += s * 0.14f;
+                        targetRot = Quaternion.Euler(0f, s * 30f, 0f);
+                    }
                 }
             }
 
-            Quaternion nextRot = Quaternion.Slerp(posturePivot.rotation, targetRot, 1f - Mathf.Exp(-8f * dt));
+            Quaternion nextRot = wantBounce
+                ? targetRot
+                : Quaternion.Slerp(posturePivot.rotation, targetRot, 1f - Mathf.Exp(-7f * dt));
             Vector3 desiredPivotPos = ComputeCenteredPivotPosition(nextRot, chestOffset);
             posturePivot.rotation = nextRot;
-            posturePivot.position = Vector3.Lerp(posturePivot.position, desiredPivotPos, 1f - Mathf.Exp(-14f * dt));
+            posturePivot.position = wantBounce
+                ? desiredPivotPos
+                : Vector3.Lerp(posturePivot.position, desiredPivotPos, 1f - Mathf.Exp(-12f * dt));
 
-            // Keep preview camera comfortably framed on chest & upper body across all postures (never crops!)
+            // Keep preview camera comfortably framed on chest & upper body across all postures (including Supine!)
             if (previewCamera != null && ctrl.chestBone != null)
             {
-                Vector3 desiredCamPos = _initialCamPos;
-                Vector3 lookTarget = _initialPivotPos + new Vector3(0f, _chestLocalHeight + 0.04f, 0f);
-                if (posture == 1)
+                Vector3 desiredCamPos = _initialCamPos + new Vector3(-0.08f, -0.04f, -0.26f);
+                Vector3 lookTarget = _initialPivotPos + new Vector3(0f, _chestLocalHeight + 0.03f, 0f);
+                if (wantBounce)
                 {
-                    // Slightly wider front-side angle during forward lean to show full upper body & downward gravity hang
-                    desiredCamPos = _initialCamPos + new Vector3(0.36f, -0.04f, 0.04f);
+                    desiredCamPos.y += chestOffset.y * 0.45f;
+                    lookTarget.y += chestOffset.y * 0.45f;
+                }
+                else if (posture == 1)
+                {
+                    // Front-side angle during forward lean to show downward gravity hang & hair fall
+                    desiredCamPos = _initialCamPos + new Vector3(0.28f, -0.06f, -0.10f);
                     lookTarget = ctrl.chestBone.position + new Vector3(0f, 0.02f, 0f);
                 }
                 else if (posture == 2)
                 {
-                    // Slightly elevated front-3/4 angle during supine to clearly show outward lateral spread & hair cascade
-                    desiredCamPos = _initialCamPos + new Vector3(0.24f, 0.44f, -0.18f);
+                    // Elevated front-3/4 close-up during supine (5.0-7.0s) so outward lateral spread & flattening are crystal clear!
+                    desiredCamPos = _initialCamPos + new Vector3(0.14f, 0.46f, -0.46f);
                     lookTarget = ctrl.chestBone.position + new Vector3(0f, 0.02f, 0f);
                 }
-                previewCamera.position = Vector3.Lerp(previewCamera.position, desiredCamPos, 1f - Mathf.Exp(-5f * dt));
+                previewCamera.position = Vector3.Lerp(previewCamera.position, desiredCamPos, 1f - Mathf.Exp(-6f * dt));
                 previewCamera.LookAt(lookTarget, Vector3.up);
             }
 
