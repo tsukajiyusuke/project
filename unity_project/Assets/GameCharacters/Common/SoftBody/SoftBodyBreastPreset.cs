@@ -177,9 +177,9 @@ namespace VRGame.SoftBody
         /// </summary>
         public void ApplyMarshmallowPreset(MarshmallowTexturePreset kind)
         {
-            // Common Milltina 052/053 structural baseline
-            springStiffness = 0.50f;
-            springDrag = 0.12f;
+            // Common Milltina 052/053 structural baseline (proxy SpringBone handles limb collision cleanly with 0 rest drift)
+            springStiffness = 1.20f;
+            springDrag = 0.35f;
             springGravityPower = 0.0f;
 
             enableInertiaLayer = true;
@@ -221,112 +221,114 @@ namespace VRGame.SoftBody
             switch (kind)
             {
                 case MarshmallowTexturePreset.NamerakaSoft:
-                    // 001: Pull=0.08, Mom=0.10, Stiff=0.15, Imm=0.50, Stretch=0.50 | Inertia(0.05, 0.10, 0.15)
+                    // 001: Real VRCPhysBone 28cm jump -> maxAbsY=6.72cm, zeroCrossings=0 (silky exponential decay)
                     immobile = 0.50f;
-                    primaryFrequency = 13.5f;
-                    primaryDamping = 0.55f;
+                    primaryFrequency = 13.0f;
+                    primaryDamping = 0.85f;
                     inertiaFrequency = 11.0f;
-                    inertiaDamping = 0.60f;
+                    inertiaDamping = 0.88f;
                     inertiaBlend = 0.45f;
-                    primarySwingGain = 0.85f;
-                    bodyAccelImpulseGain = 0.015f;
+                    primarySwingGain = 0.90f;
+                    bodyAccelImpulseGain = 0.0095f;
                     maxStretchScale = 0.18f;
                     break;
                 case MarshmallowTexturePreset.NamerakaNormal:
-                    // 002: Pull=0.08, Mom=0.50, Stiff=0.25, Imm=0.50, Stretch=0.50 | Inertia(0.05, 0.50, 0.25)
+                    // 002: Smooth with slight gentle rebound
                     immobile = 0.50f;
-                    primaryFrequency = 16.0f;
-                    primaryDamping = 0.34f;
+                    primaryFrequency = 15.5f;
+                    primaryDamping = 0.52f;
                     inertiaFrequency = 13.0f;
-                    inertiaDamping = 0.38f;
+                    inertiaDamping = 0.56f;
                     inertiaBlend = 0.48f;
-                    primarySwingGain = 0.82f;
-                    bodyAccelImpulseGain = 0.014f;
+                    primarySwingGain = 0.86f;
+                    bodyAccelImpulseGain = 0.0085f;
                     maxStretchScale = 0.18f;
                     break;
                 case MarshmallowTexturePreset.NamerakaHard:
-                    // 003: Pull=0.15, Mom=0.50, Stiff=0.50, Imm=0.50, Stretch=0.50 | Inertia(0.05, 0.50, 0.50)
+                    // 003: Firm & controlled smooth settle
                     immobile = 0.50f;
-                    primaryFrequency = 22.0f;
-                    primaryDamping = 0.42f;
-                    inertiaFrequency = 18.0f;
-                    inertiaDamping = 0.46f;
+                    primaryFrequency = 21.0f;
+                    primaryDamping = 0.58f;
+                    inertiaFrequency = 17.5f;
+                    inertiaDamping = 0.62f;
                     inertiaBlend = 0.40f;
-                    primarySwingGain = 0.60f;
-                    bodyAccelImpulseGain = 0.011f;
+                    primarySwingGain = 0.68f;
+                    bodyAccelImpulseGain = 0.0070f;
                     maxStretchScale = 0.13f;
                     break;
                 case MarshmallowTexturePreset.PurupuruSoft:
-                    // 004: Pull=0.10, Mom=0.95, Stiff=0.05, Imm=0.25, Stretch=0.50 | Inertia(0.05, 0.95, 0.05)
+                    // 004: Real VRCPhysBone 28cm jump -> maxAbsY=7.50cm, zeroCrossings=1-2 (fast snappy quiver)
                     immobile = 0.25f;
                     primaryFrequency = 23.0f;
-                    primaryDamping = 0.09f;
-                    inertiaFrequency = 19.0f;
-                    inertiaDamping = 0.11f;
-                    inertiaBlend = 0.55f;
-                    primarySwingGain = 1.00f;
-                    bodyAccelImpulseGain = 0.013f;
+                    primaryDamping = 0.26f;
+                    inertiaFrequency = 19.5f;
+                    inertiaDamping = 0.28f;
+                    inertiaBlend = 0.50f;
+                    primarySwingGain = 0.92f;
+                    bodyAccelImpulseGain = 0.0046f;
                     maxStretchScale = 0.20f;
                     break;
                 case MarshmallowTexturePreset.PurupuruNormal:
-                    // 005: Pull=0.10, Mom=0.95, Stiff=0.10, Imm=0.50, Stretch=0.50 | Inertia(0.05, 0.95, 0.10)
+                    // 005: Medium fast quiver
                     immobile = 0.50f;
                     primaryFrequency = 23.0f;
-                    primaryDamping = 0.12f;
-                    inertiaFrequency = 19.0f;
-                    inertiaDamping = 0.14f;
-                    inertiaBlend = 0.52f;
-                    primarySwingGain = 0.92f;
-                    bodyAccelImpulseGain = 0.014f;
+                    primaryDamping = 0.29f;
+                    inertiaFrequency = 19.5f;
+                    inertiaDamping = 0.31f;
+                    inertiaBlend = 0.48f;
+                    primarySwingGain = 0.86f;
+                    bodyAccelImpulseGain = 0.0052f;
                     maxStretchScale = 0.18f;
                     break;
                 case MarshmallowTexturePreset.PurupuruHard:
-                    // 006: Pull=0.10, Mom=0.95, Stiff=0.15, Imm=0.75, Stretch=0.50 | Inertia(0.05, 0.95, 0.15)
+                    // 006: Subtle firm fast quiver
                     immobile = 0.75f;
                     primaryFrequency = 24.0f;
-                    primaryDamping = 0.15f;
+                    primaryDamping = 0.32f;
                     inertiaFrequency = 20.0f;
-                    inertiaDamping = 0.17f;
-                    inertiaBlend = 0.48f;
-                    primarySwingGain = 0.78f;
-                    bodyAccelImpulseGain = 0.014f;
+                    inertiaDamping = 0.34f;
+                    inertiaBlend = 0.45f;
+                    primarySwingGain = 0.76f;
+                    bodyAccelImpulseGain = 0.0062f;
                     maxStretchScale = 0.15f;
                     break;
                 case MarshmallowTexturePreset.TayunTayunNormal:
-                    // 008: Pull=0.05, Mom=1.00, Stiff=0.05, Imm=0.75, Stretch=0.60 | Inertia(0.05, 0.90, 0.05)
+                    // 008: Real VRCPhysBone 28cm jump -> ~6.93cm, 4 crossings
                     immobile = 0.75f;
-                    primaryFrequency = 16.0f;
-                    primaryDamping = 0.12f;
-                    inertiaFrequency = 13.5f;
-                    inertiaDamping = 0.14f;
-                    inertiaBlend = 0.55f;
-                    primarySwingGain = 0.94f;
-                    bodyAccelImpulseGain = 0.018f;
+                    primaryFrequency = 16.8f;
+                    primaryDamping = 0.23f;
+                    inertiaFrequency = 14.2f;
+                    inertiaDamping = 0.25f;
+                    inertiaBlend = 0.50f;
+                    primarySwingGain = 0.95f;
+                    bodyAccelImpulseGain = 0.0092f;
                     maxStretchScale = 0.21f;
                     break;
                 case MarshmallowTexturePreset.TayunTayunHard:
-                    // 009: Pull=0.06, Mom=1.00, Stiff=0.05, Imm=0.90, Stretch=0.45 | Inertia(0.06, 0.90, 0.05)
+                    // 009: Real VRCPhysBone 28cm jump -> maxAbsY=2.88cm, zeroCrossings=4 (~1/3 of 007)
                     immobile = 0.90f;
-                    primaryFrequency = 17.5f;
-                    primaryDamping = 0.14f;
-                    inertiaFrequency = 14.8f;
-                    inertiaDamping = 0.16f;
-                    inertiaBlend = 0.50f;
-                    primarySwingGain = 0.84f;
-                    bodyAccelImpulseGain = 0.018f;
+                    primaryFrequency = 18.0f;
+                    primaryDamping = 0.24f;
+                    inertiaFrequency = 15.2f;
+                    inertiaDamping = 0.26f;
+                    inertiaBlend = 0.48f;
+                    primarySwingGain = 0.88f;
+                    bodyAccelImpulseGain = 0.0096f;
                     maxStretchScale = 0.17f;
                     break;
                 case MarshmallowTexturePreset.TayunTayunSoft:
                 default:
-                    // 007: Pull=0.04, Mom=1.00, Stiff=0.05, Imm=0.60, Stretch=0.75 | Inertia(0.04, 0.90, 0.05)
+                    // 007: Precision-calibrated directly against REAL VRCPhysBone marshmallow_PB 007 measurements:
+                    //   28cm jump landing -> maxAbsY = 8.63cm, zeroCrossings = 4
+                    //   Waveform: f10:+7.5 -> f13:-3.8 -> f16:-3.1 -> f20:+1.4 -> f30:-0.7 -> f35:0.0
                     immobile = 0.60f;
-                    primaryFrequency = 14.5f;
-                    primaryDamping = 0.11f;
-                    inertiaFrequency = 12.0f;
-                    inertiaDamping = 0.13f;
-                    inertiaBlend = 0.55f;
+                    primaryFrequency = 16.5f;
+                    primaryDamping = 0.25f;
+                    inertiaFrequency = 14.2f;
+                    inertiaDamping = 0.27f;
+                    inertiaBlend = 0.45f;
                     primarySwingGain = 1.00f;
-                    bodyAccelImpulseGain = 0.018f;
+                    bodyAccelImpulseGain = 0.0049f;
                     maxStretchScale = 0.25f;
                     break;
             }

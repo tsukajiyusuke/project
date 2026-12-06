@@ -12,18 +12,18 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 8ab86127a58213a4a9db67427bb39266, type: 3}
   m_Name: SoftBodyPreset_TayunTayunSoft
   m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.SoftBodyBreastPreset
-  springStiffness: 0.5
-  springDrag: 0.12
+  springStiffness: 1.2
+  springDrag: 0.35
   springGravityPower: 0
   enableInertiaLayer: 1
   immobile: 0.6
-  primaryFrequency: 14.5
-  primaryDamping: 0.11
-  inertiaFrequency: 12
-  inertiaDamping: 0.13
-  inertiaBlend: 0.55
+  primaryFrequency: 16.5
+  primaryDamping: 0.25
+  inertiaFrequency: 14.2
+  inertiaDamping: 0.27
+  inertiaBlend: 0.45
   primarySwingGain: 1
-  bodyAccelImpulseGain: 0.018
+  bodyAccelImpulseGain: 0.0049
   enableTipSecondaryFlex: 0
   tipFlexGain: 0
   maxTipFlexAngleDeg: 0

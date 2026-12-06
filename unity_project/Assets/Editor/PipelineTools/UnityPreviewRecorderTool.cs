@@ -786,6 +786,257 @@ namespace VRGame.Editor.PipelineTools
             Debug.Log("RESULT_JSON:" + json);
         }
 
+        /// <summary>
+        /// Batchmode entry point: records calibrated Unity 6 007 tayuntayun_soft using the EXACT same
+        /// close-up choreography as milltina_REAL_vrcpb_9presets_grid_v02.mp4 tile[6] and composes a
+        /// side-by-side comparison MP4 (LEFT: REAL VRCPhysBone 007 | RIGHT: Unity 6 Calibrated 007).
+        /// </summary>
+        public static void RecordRealVsUnity6CompareBatch()
+        {
+            try
+            {
+                string projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, "..", ".."));
+                string realGridMp4 = Path.Combine(projectRoot, "work_unity/previews/milltina_REAL_vrcpb_9presets_grid_v02.mp4");
+                string outMp4 = Path.Combine(projectRoot, "work_unity/previews/milltina_007_real_vs_unity6_compare_v01.mp4");
+                if (!File.Exists(realGridMp4))
+                {
+                    throw new FileNotFoundException($"Real VRCPhysBone reference grid not found at {realGridMp4}");
+                }
+
+                Scene scene = EditorSceneManager.OpenScene(DefaultScenePath, OpenSceneMode.Single);
+                Camera cam = Camera.main ?? UnityEngine.Object.FindFirstObjectByType<Camera>();
+                var harness = UnityEngine.Object.FindFirstObjectByType<SoftBodyTestHarness>();
+                harness.PrepareDeterministicDemo();
+
+                int tileSize = 480;
+                int fps = 30;
+                float durationSec = 10.0f;
+                int totalFrames = 300;
+                float dt = 1f / fps;
+
+                if (Directory.Exists(DefaultTempFramesDir)) Directory.Delete(DefaultTempFramesDir, true);
+                Directory.CreateDirectory(DefaultTempFramesDir);
+
+                // Match VrcRealPbRecorder v02 close-up camera identically!
+                cam.fieldOfView = 36f;
+                Vector3 initCamPos = new Vector3(0.32f, 0.90f, 0.96f);
+                cam.transform.position = initCamPos;
+                cam.transform.LookAt(new Vector3(0f, 0.86f, 0f));
+
+                var contactSources = UnityEngine.Object.FindObjectsByType<SoftBodyContactSource>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+                SoftBodyContactSource.ClearAllRegistered();
+                foreach (var src in contactSources) src.EnsureRegistered();
+
+                var handFollowers = UnityEngine.Object.FindObjectsByType<PhysicsHandFollower>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+                var springBones = UnityEngine.Object.FindObjectsByType<VRMSpringBone>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+                var softBodies = UnityEngine.Object.FindObjectsByType<SoftBodyBreastController>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+                var activeSmrs = UnityEngine.Object.FindObjectsByType<SkinnedMeshRenderer>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+
+                foreach (var smr in activeSmrs)
+                {
+                    smr.forceMatrixRecalculationPerRender = true;
+                    smr.updateWhenOffscreen = true;
+                }
+                foreach (var sb in springBones)
+                {
+                    sb.m_updateType = VRMSpringBone.SpringBoneUpdateType.Manual;
+                    sb.Setup(force: true);
+                }
+                foreach (var ctrl in softBodies)
+                {
+                    ctrl.EnsurePreset();
+                    ctrl.ApplyBodyShape();
+                    ctrl.SyncSpringBoneFromPreset();
+                    ctrl.contactMode = ContactInteractionMode.Full;
+                    ctrl.enableGrab = false;
+                    ctrl.ResetSimulationState();
+                }
+
+                Transform chest = softBodies.Length > 0 ? softBodies[0].chestBone : null;
+                Transform breastR = softBodies.Length > 0 ? softBodies[0].breastRight : null;
+                float chestH = chest != null ? Mathf.Clamp(harness.posturePivot.InverseTransformPoint(chest.position).y, 0.55f, 1.35f) : 0.85f;
+                Vector3 initPivotPos = harness.posturePivot.position;
+
+                SimulationMode prevSim = Physics.simulationMode;
+                Physics.simulationMode = SimulationMode.Script;
+
+                var rt = new RenderTexture(tileSize, tileSize, 24, RenderTextureFormat.ARGB32);
+                var tex = new Texture2D(tileSize, tileSize, TextureFormat.RGB24, false);
+                cam.targetTexture = rt;
+
+                try
+                {
+                    // Progressive GPU warm-up
+                    foreach (var smr in activeSmrs) smr.enabled = false;
+                    cam.Render(); RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, tileSize, tileSize), 0, 0, false); RenderTexture.active = null; GL.Flush();
+                    foreach (var smr in activeSmrs)
+                    {
+                        smr.enabled = true;
+                        cam.Render(); RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, tileSize, tileSize), 0, 0, false); RenderTexture.active = null; GL.Flush();
+                    }
+
+                    // Settle 6 frames cleanly at rest
+                    for (int w = 0; w < 6; w++)
+                    {
+                        Physics.Simulate(dt * 0.5f);
+                        foreach (var sb in springBones) sb.ManualUpdate(dt);
+                        foreach (var ctrl in softBodies) ctrl.StepSoftBody(dt);
+                    }
+
+                    for (int frame = 0; frame < totalFrames; frame++)
+                    {
+                        float elapsedSec = frame * dt;
+                        Quaternion targetRot = Quaternion.identity;
+                        Vector3 chestOffset = Vector3.zero;
+                        bool handPush = false;
+
+                        if (elapsedSec < 2.5f)
+                        {
+                            if (elapsedSec < 0.34f)
+                            {
+                                float u = elapsedSec / 0.34f;
+                                chestOffset.y = Mathf.Sin(u * Mathf.PI) * 0.26f;
+                            }
+                        }
+                        else if (elapsedSec < 5.0f)
+                        {
+                            float lt = elapsedSec - 2.5f;
+                            if (lt < 0.36f)
+                            {
+                                float u = lt / 0.36f;
+                                float s = Mathf.Sin(u * Mathf.PI);
+                                chestOffset.x = s * 0.16f;
+                                targetRot = Quaternion.Euler(0f, s * 35f, 0f);
+                            }
+                        }
+                        else if (elapsedSec < 7.5f)
+                        {
+                            float lt = elapsedSec - 5.0f;
+                            if (lt < 0.34f)
+                            {
+                                float u = lt / 0.34f;
+                                chestOffset.y = Mathf.Sin(u * Mathf.PI) * 0.24f;
+                            }
+                            else
+                            {
+                                float leanT = Mathf.Clamp01((lt - 0.34f) / 0.35f);
+                                float ease = leanT * leanT * (3f - 2f * leanT);
+                                targetRot = Quaternion.Euler(45f * ease, -15f * ease, 0f);
+                            }
+                        }
+                        else
+                        {
+                            handPush = true;
+                            float recT = Mathf.Clamp01((elapsedSec - 7.5f) / 0.25f);
+                            targetRot = Quaternion.Slerp(Quaternion.Euler(45f, -15f, 0f), Quaternion.identity, recT);
+                        }
+
+                        Vector3 chestLocal = new Vector3(0f, chestH, 0f);
+                        harness.posturePivot.rotation = targetRot;
+                        harness.posturePivot.position = initPivotPos + chestLocal + chestOffset - (targetRot * chestLocal);
+
+                        if (chest != null)
+                        {
+                            Vector3 desiredCamPos = initCamPos + new Vector3(0f, chestOffset.y * 0.45f, 0f);
+                            if (elapsedSec >= 5.34f && elapsedSec < 7.5f) desiredCamPos += new Vector3(0.18f, -0.04f, 0.10f);
+                            cam.transform.position = Vector3.Lerp(cam.transform.position, desiredCamPos, 1f - Mathf.Exp(-10f * dt));
+                            Vector3 lookTarget = new Vector3(chest.position.x * 0.4f, initPivotPos.y + chestH + 0.02f + chestOffset.y * 0.45f, chest.position.z * 0.5f);
+                            cam.transform.LookAt(lookTarget, Vector3.up);
+                        }
+
+                        if (harness.handTargetTransform != null)
+                        {
+                            if (handPush && breastR != null && chest != null)
+                            {
+                                float localT = elapsedSec - 7.5f;
+                                Vector3 breastSurface = breastR.position + chest.forward * 0.080f;
+                                if (localT < 1.35f)
+                                {
+                                    float pressDepth = 0.02f - Mathf.Sin(localT * 5.0f) * 0.075f;
+                                    float lateralSweep = Mathf.Sin(localT * 3.0f) * 0.045f;
+                                    harness.handTargetTransform.position = breastSurface + chest.forward * pressDepth + chest.right * lateralSweep;
+                                }
+                                else
+                                {
+                                    harness.handTargetTransform.position = Vector3.Lerp(
+                                        harness.handTargetTransform.position,
+                                        new Vector3(0.45f, 0.78f, 0.35f),
+                                        1f - Mathf.Exp(-14f * dt));
+                                }
+                            }
+                            else
+                            {
+                                harness.handTargetTransform.position = new Vector3(0.45f, 0.78f, 0.35f);
+                            }
+                        }
+
+                        for (int s = 0; s < 2; s++)
+                        {
+                            foreach (var hf in handFollowers) hf.StepTracking(dt * 0.5f);
+                            Physics.Simulate(dt * 0.5f);
+                        }
+                        foreach (var sb in springBones) sb.ManualUpdate(dt);
+                        foreach (var ctrl in softBodies) ctrl.StepSoftBody(dt);
+
+                        cam.Render();
+                        RenderTexture.active = rt;
+                        tex.ReadPixels(new Rect(0, 0, tileSize, tileSize), 0, 0, false);
+                        tex.Apply(false);
+                        RenderTexture.active = null;
+                        GL.Flush();
+
+                        File.WriteAllBytes(Path.Combine(DefaultTempFramesDir, $"frame_{frame:D04}.png"), tex.EncodeToPNG());
+                    }
+                }
+                finally
+                {
+                    cam.targetTexture = null;
+                    RenderTexture.active = null;
+                    UnityEngine.Object.DestroyImmediate(tex);
+                    rt.Release();
+                    UnityEngine.Object.DestroyImmediate(rt);
+                    Physics.simulationMode = prevSim;
+                    SoftBodyContactSource.ClearAllRegistered();
+                }
+
+                // Compose LEFT (REAL VRCPhysBone 007 cropped from v02 grid tile[6] at x=0,y=640) | RIGHT (Calibrated Unity 6 007)
+                string u6Pat = Path.Combine(DefaultTempFramesDir, "frame_%04d.png");
+                string fontPath = "C\\:/Windows/Fonts/arialbd.ttf";
+                string fc =
+                    $"[0:v]crop=320:320:0:640,scale={tileSize}:{tileSize}:flags=lanczos,drawbox=x=0:y=0:w=iw:h=36:color=black@0.72:t=fill,drawtext=fontfile='{fontPath}':text='LEFT\\: REAL VRCPhysBone 007 (TayunTayun Soft)':fontcolor=white:fontsize=18:x=(w-text_w)/2:y=9[left];" +
+                    $"[1:v]drawbox=x=0:y=0:w=iw:h=36:color=black@0.72:t=fill,drawtext=fontfile='{fontPath}':text='RIGHT\\: Unity 6 Calibrated 007 (OpenXR)':fontcolor=lime:fontsize=18:x=(w-text_w)/2:y=9[right];" +
+                    $"[left][right]hstack=inputs=2[out]";
+
+                var psi = new ProcessStartInfo
+                {
+                    FileName = DefaultFfmpegPath,
+                    Arguments = $"-y -i \"{realGridMp4}\" -framerate {fps} -i \"{u6Pat}\" -filter_complex \"{fc}\" -map \"[out]\" -c:v libx264 -pix_fmt yuv420p -crf 23 -movflags +faststart \"{outMp4}\"",
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    CreateNoWindow = true
+                };
+
+                using (var proc = Process.Start(psi))
+                {
+                    string stderr = proc.StandardError.ReadToEnd();
+                    proc.WaitForExit();
+                    if (proc.ExitCode != 0) throw new InvalidOperationException($"ffmpeg compare failed: {stderr}");
+                }
+
+                try { Directory.Delete(DefaultTempFramesDir, true); } catch { }
+
+                long sz = new FileInfo(outMp4).Length;
+                Debug.Log($"RESULT_JSON:{{\"output_path\":\"work_unity/previews/milltina_007_real_vs_unity6_compare_v01.mp4\",\"width\":{tileSize * 2},\"height\":{tileSize},\"fps\":{fps},\"frames\":{totalFrames},\"duration_sec\":{durationSec:F2},\"file_size_bytes\":{sz}}}");
+                EditorApplication.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("PREVIEW_RECORDER_ERROR: " + ex);
+                EditorApplication.Exit(1);
+            }
+        }
+
         private static string GetArg(string[] args, string name, string defaultValue)
         {
             for (int i = 0; i < args.Length - 1; i++)

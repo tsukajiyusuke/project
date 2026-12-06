@@ -308,6 +308,55 @@ namespace VRGame.Editor.PipelineTools
                     diagLines.Add($"Motion[Contact/Grab 7.0-10s]: proxy={minProxyContact:F1}..{maxProxyContact:F1}deg | breast={minBreastContact:F1}..{maxBreastContact:F1}deg (range={maxBreastContact - minBreastContact:F1}) tipMax={maxTipContact:F1}deg posMaxCm={maxBreastPosContact * 100f:F2} handLagMaxCm={maxHandLagCm:F2}");
                     diagLines.Add($"SecondaryMotion: twinTailMax={maxTwinTailDeg:F1}deg cowTailMax={maxCowTailDeg:F1}deg");
                     diagLines.Add($"FramingCheck: chestViewportX={minVpX:F2}..{maxVpX:F2} chestViewportY={minVpY:F2}..{maxVpY:F2} headViewportY={minHeadVpY:F2}..{maxHeadVpY:F2} outOfFrameFrames={outOfFrameCount}/300");
+
+                    // 28cm jump waveform benchmark (IDENTICAL to VrcRealPbAuditDriver!) to compare directly with REAL VRCPhysBone 007!
+                    if (bodySmr != null && tipVertIdx >= 0)
+                    {
+                        harness.posturePivot.position = Vector3.zero;
+                        harness.posturePivot.rotation = Quaternion.identity;
+                        if (harness.handTargetTransform != null) harness.handTargetTransform.position = new Vector3(0.8f, 0.8f, 0.8f);
+                        SoftBodyContactSource.ClearAllRegistered();
+                        foreach (var sbi in allSbs) { sbi.Setup(force: true); sbi.ReinitializeRotation(); }
+                        activeCtrl.ResetSimulationState();
+                        for (int w = 0; w < 20; w++)
+                        {
+                            foreach (var sbi in allSbs) sbi.ManualUpdate(dt);
+                            activeCtrl.StepSoftBody(dt);
+                        }
+                        bodySmr.BakeMesh(tmpBake);
+                        Vector3 restJumpTip = chest.InverseTransformPoint(bodySmr.transform.TransformPoint(tmpBake.vertices[tipVertIdx]));
+
+                        float jumpMaxY = 0f;
+                        int jumpCrossings = 0;
+                        float prevJumpY = 0f;
+                        var waveSamples = new List<string>();
+                        for (int f = 0; f < 65; f++)
+                        {
+                            if (f <= 10)
+                            {
+                                float u = f / 10f;
+                                harness.posturePivot.position = new Vector3(0f, Mathf.Sin(u * Mathf.PI) * 0.28f, 0f);
+                            }
+                            else
+                            {
+                                harness.posturePivot.position = Vector3.zero;
+                            }
+                            foreach (var sbi in allSbs) sbi.ManualUpdate(dt);
+                            activeCtrl.StepSoftBody(dt);
+
+                            bodySmr.BakeMesh(tmpBake);
+                            Vector3 cTip = chest.InverseTransformPoint(bodySmr.transform.TransformPoint(tmpBake.vertices[tipVertIdx]));
+                            float dy = (cTip.y - restJumpTip.y) * 100f;
+                            if (Mathf.Abs(dy) > jumpMaxY) jumpMaxY = Mathf.Abs(dy);
+                            if (f > 11 && ((prevJumpY > 0.15f && dy < -0.15f) || (prevJumpY < -0.15f && dy > 0.15f))) jumpCrossings++;
+                            if (Mathf.Abs(dy) > 0.15f) prevJumpY = dy;
+                            if (f == 5 || f == 10 || f == 13 || f == 16 || f == 20 || f == 25 || f == 30 || f == 35 || f == 45 || f == 60)
+                            {
+                                waveSamples.Add($"f{f}:{dy:+0.0;-0.0}");
+                            }
+                        }
+                        diagLines.Add($"Jump28cm_Unity6_007: maxAbsY={jumpMaxY:F2}cm (REAL=8.63cm) zeroCrossings={jumpCrossings} (REAL=4) | {string.Join(" ", waveSamples)}");
+                    }
                 }
 
                 foreach (var l in diagLines) Debug.Log("DIAG_LINE: " + l);

@@ -458,9 +458,9 @@ namespace VRGame.SoftBody
             //   - Vertical (Y): pulls strictly DOWNWARD with gravity.y (NEVER upward antigravity!)
             //   - Axial (Z): stretches forward on forward lean (+Z) and compresses backward on supine (-Z)
             Vector3 gravTipTargetChest = new Vector3(
-                (chestLocalGrav.x * 0.052f + outSign * supineFactor * 0.036f) * gravWeight,
-                chestLocalGrav.y * 0.078f * gravWeight,
-                (fwdDot * 0.032f - supineFactor * 0.020f) * gravWeight
+                (chestLocalGrav.x * 0.042f + outSign * supineFactor * 0.028f) * gravWeight,
+                chestLocalGrav.y * 0.052f * gravWeight,
+                (fwdDot * 0.024f - supineFactor * 0.018f) * gravWeight
             );
 
             // 2. VRMSpringBone limb-collider deflection (for arm/leg anti-clipping via shared VRMSpringBoneColliderGroups)
