@@ -19,14 +19,15 @@ namespace VRGame.SoftBody
         [Header("Scene References")]
         public GameObject[] variantInstances;
         public Transform posturePivot;
+        public Transform previewCamera;
         public Transform handTargetTransform;
         public PhysicsHandFollower physicsHand;
         public SoftBodyContactSource handContactSource;
 
         [Header("Simulation Settings")]
         public float handMoveSpeed = 0.55f;
-        public float bounceAmplitude = 0.055f;
-        public float bounceFrequency = 2.2f;
+        public float bounceAmplitude = 0.085f;
+        public float bounceFrequency = 2.0f;
 
         private int _activeVariantIndex = 0;
         private int _postureMode = 0; // 0=Upright, 1=ForwardLean, 2=Supine, 3=SideLying
@@ -34,6 +35,8 @@ namespace VRGame.SoftBody
         private bool _autoHandSweep = false;
         private Vector3 _initialPivotPos;
         private Vector3 _initialHandTargetPos;
+        private Vector3 _initialCamPos;
+        private float _chestLocalHeight = 0.85f;
         private float _sweepPhase;
 
         private SoftBodyBreastController ActiveController
@@ -50,7 +53,30 @@ namespace VRGame.SoftBody
         {
             if (posturePivot != null) _initialPivotPos = posturePivot.position;
             if (handTargetTransform != null) _initialHandTargetPos = handTargetTransform.position;
+            if (previewCamera == null && Camera.main != null) previewCamera = Camera.main.transform;
+            if (previewCamera != null) _initialCamPos = previewCamera.position;
             SelectVariant(0);
+            CacheChestHeight();
+        }
+
+        private void CacheChestHeight()
+        {
+            var ctrl = ActiveController;
+            if (ctrl != null && ctrl.chestBone != null && posturePivot != null)
+            {
+                _chestLocalHeight = Mathf.Clamp(posturePivot.InverseTransformPoint(ctrl.chestBone.position).y, 0.55f, 1.35f);
+            }
+        }
+
+        /// <summary>
+        /// Computes posturePivot world position so the character rotates cleanly around chest height,
+        /// keeping the torso centered in frame across upright, forward-lean, supine, and side-lying poses!
+        /// </summary>
+        private Vector3 ComputeCenteredPivotPosition(Quaternion rot, Vector3 desiredChestWorldOffset)
+        {
+            Vector3 chestLocal = new Vector3(0f, _chestLocalHeight, 0f);
+            Vector3 desiredChestWorld = _initialPivotPos + chestLocal + desiredChestWorldOffset;
+            return desiredChestWorld - (rot * chestLocal);
         }
 
         private void Update()
@@ -146,32 +172,34 @@ namespace VRGame.SoftBody
             if (posturePivot == null) return;
 
             Quaternion targetRot = Quaternion.identity;
-            Vector3 basePos = _initialPivotPos;
+            Vector3 chestOffset = Vector3.zero;
             switch (_postureMode)
             {
-                case 1: // Forward lean 60 deg
-                    targetRot = Quaternion.Euler(60f, 0f, 0f);
-                    basePos += new Vector3(0f, 0.25f, 0f);
+                case 1: // Forward lean 65 deg (centered around chest)
+                    targetRot = Quaternion.Euler(65f, 0f, 0f);
+                    chestOffset = new Vector3(0f, 0.02f, 0f);
                     break;
-                case 2: // Supine (lying back 85 deg)
-                    targetRot = Quaternion.Euler(-85f, 0f, 0f);
-                    basePos += new Vector3(0f, 0.65f, 0.35f);
+                case 2: // Supine 82 deg (centered around chest, well above floor)
+                    targetRot = Quaternion.Euler(-82f, 0f, 0f);
+                    chestOffset = new Vector3(0f, -0.08f, 0f);
                     break;
-                case 3: // Side-lying 75 deg
+                case 3: // Side-lying 75 deg (centered around chest)
                     targetRot = Quaternion.Euler(0f, 0f, 75f);
-                    basePos += new Vector3(0f, 0.55f, 0f);
+                    chestOffset = new Vector3(0f, -0.06f, 0f);
                     break;
             }
 
             if (_motionBounceEnabled)
             {
                 float t = Time.time * bounceFrequency * Mathf.PI * 2f;
-                basePos.y += Mathf.Sin(t) * bounceAmplitude;
-                basePos.z += Mathf.Cos(t * 0.5f) * (bounceAmplitude * 0.7f);
+                chestOffset.y += Mathf.Sin(t) * bounceAmplitude;
+                chestOffset.z += Mathf.Cos(t * 0.5f) * (bounceAmplitude * 0.55f);
             }
 
-            posturePivot.rotation = Quaternion.Slerp(posturePivot.rotation, targetRot, 1f - Mathf.Exp(-6f * Time.deltaTime));
-            posturePivot.position = Vector3.Lerp(posturePivot.position, basePos, 1f - Mathf.Exp(-8f * Time.deltaTime));
+            Quaternion nextRot = Quaternion.Slerp(posturePivot.rotation, targetRot, 1f - Mathf.Exp(-6f * Time.deltaTime));
+            Vector3 targetPos = ComputeCenteredPivotPosition(nextRot, chestOffset);
+            posturePivot.rotation = nextRot;
+            posturePivot.position = Vector3.Lerp(posturePivot.position, targetPos, 1f - Mathf.Exp(-10f * Time.deltaTime));
         }
 
         private void UpdateHandTarget()
@@ -224,19 +252,33 @@ namespace VRGame.SoftBody
 
         /// <summary>
         /// Deterministic 10-second verification showcase used by UnityPreviewRecorderTool:
-        ///   0.0 - 2.5s : Upright + vertical/forward bounce (tayuntayun_soft)
-        ///   2.5 - 4.5s : Forward lean 60 deg (gravity sag)
-        ///   4.5 - 6.5s : Supine 85 deg (gravity spread)
-        ///   6.5 - 8.0s : Upright + Physics Hand push in Subtle mode (non-penetrating push-back)
-        ///   8.0 - 9.2s : Upright + Physics Hand push in Full mode (expressive squish)
-        ///   9.2 - 10.0s: Upright + Grab ON pull & release
+        ///   0.0 - 3.0s : Upright + 3 crisp bounce impulses with sudden stop-holds (clear tayuntayun & hair afterglow)
+        ///   3.0 - 5.0s : Forward lean 65 deg (centered around chest — zero cropping, gravity sag + hair fall)
+        ///   5.0 - 7.0s : Supine 82 deg (centered around chest — natural lateral spread + cascading twin tails)
+        ///   7.0 - 8.6s : Upright + Physics Hand push (Subtle 7.0-7.8s -> Full 7.8-8.6s, aligned on Breast_R)
+        ///   8.6 - 10.0s: Upright + Grab ON pull & snap-release rebound jiggle
         /// </summary>
         public void PrepareDeterministicDemo()
         {
             if (posturePivot != null) _initialPivotPos = posturePivot.position;
             if (handTargetTransform != null) _initialHandTargetPos = handTargetTransform.position;
+            if (previewCamera == null && Camera.main != null) previewCamera = Camera.main.transform;
+            if (previewCamera != null) _initialCamPos = previewCamera.position;
             SelectVariant(0);
+            CacheChestHeight();
             _sweepPhase = 0f;
+        }
+
+        private static float EvaluateStopBounceWave(float t)
+        {
+            // Three crisp hop-and-stop cycles over 0.0 - 3.0s so every stop reveals unmistakable soft-body afterglow!
+            float cycle = t % 1.0f;
+            if (cycle < 0.45f)
+            {
+                float u = cycle / 0.45f; // 0..1 smooth hop up & drop back down
+                return Mathf.Sin(u * Mathf.PI);
+            }
+            return 0f; // crisp 0.55s hold-stop for visible tayuntayun oscillation!
         }
 
         public void StepDeterministicDemo(float elapsedSec, float dt)
@@ -250,26 +292,26 @@ namespace VRGame.SoftBody
             bool wantGrab = false;
             ContactInteractionMode mode = ContactInteractionMode.Subtle;
 
-            if (elapsedSec < 2.5f)
+            if (elapsedSec < 3.0f)
             {
                 posture = 0;
                 wantBounce = true;
             }
-            else if (elapsedSec < 4.5f)
+            else if (elapsedSec < 5.0f)
             {
-                posture = 1; // Forward lean 60 deg
+                posture = 1; // Forward lean 65 deg
             }
-            else if (elapsedSec < 6.5f)
+            else if (elapsedSec < 7.0f)
             {
-                posture = 2; // Supine 85 deg
+                posture = 2; // Supine 82 deg
             }
-            else if (elapsedSec < 8.0f)
+            else if (elapsedSec < 7.8f)
             {
                 posture = 0;
                 handPush = true;
                 mode = ContactInteractionMode.Subtle;
             }
-            else if (elapsedSec < 9.2f)
+            else if (elapsedSec < 8.6f)
             {
                 posture = 0;
                 handPush = true;
@@ -287,52 +329,103 @@ namespace VRGame.SoftBody
             ctrl.enableGrab = wantGrab;
 
             Quaternion targetRot = Quaternion.identity;
-            Vector3 basePos = _initialPivotPos;
+            Vector3 chestOffset = Vector3.zero;
             if (posture == 1)
             {
-                targetRot = Quaternion.Euler(60f, 0f, 0f);
-                basePos += new Vector3(0f, 0.25f, 0f);
+                // Rotate slightly yawed toward camera so forward lean silhouette & breast hang are crystal clear
+                targetRot = Quaternion.Euler(65f, -15f, 0f);
+                chestOffset = new Vector3(0f, 0.02f, 0f);
             }
             else if (posture == 2)
             {
-                targetRot = Quaternion.Euler(-85f, 0f, 0f);
-                basePos += new Vector3(0f, 0.65f, 0.35f);
+                targetRot = Quaternion.Euler(-82f, 0f, 0f);
+                chestOffset = new Vector3(0f, -0.06f, 0f);
             }
 
             if (wantBounce)
             {
-                float t = elapsedSec * bounceFrequency * Mathf.PI * 2f;
-                basePos.y += Mathf.Sin(t) * bounceAmplitude;
-                basePos.z += Mathf.Cos(t * 0.5f) * (bounceAmplitude * 0.7f);
+                float hop = EvaluateStopBounceWave(elapsedSec);
+                chestOffset.y += hop * bounceAmplitude;
+                // Gentle side-to-side twist/sway on alternating hops to excite horizontal jiggle & twin tails too
+                float swaySign = (Mathf.FloorToInt(elapsedSec) % 2 == 0) ? 1f : -1f;
+                chestOffset.x += hop * (bounceAmplitude * 0.45f) * swaySign;
+                targetRot = Quaternion.Euler(hop * 5f, hop * 10f * swaySign, 0f);
             }
 
-            posturePivot.rotation = Quaternion.Slerp(posturePivot.rotation, targetRot, 1f - Mathf.Exp(-7f * dt));
-            posturePivot.position = Vector3.Lerp(posturePivot.position, basePos, 1f - Mathf.Exp(-9f * dt));
+            Quaternion nextRot = Quaternion.Slerp(posturePivot.rotation, targetRot, 1f - Mathf.Exp(-8f * dt));
+            Vector3 desiredPivotPos = ComputeCenteredPivotPosition(nextRot, chestOffset);
+            posturePivot.rotation = nextRot;
+            posturePivot.position = Vector3.Lerp(posturePivot.position, desiredPivotPos, 1f - Mathf.Exp(-14f * dt));
+
+            // Keep preview camera comfortably framed on chest & upper body across all postures (never crops!)
+            if (previewCamera != null && ctrl.chestBone != null)
+            {
+                Vector3 desiredCamPos = _initialCamPos;
+                if (posture == 1)
+                {
+                    // Slightly wider front-side angle during forward lean to show full upper body & gravity hang
+                    desiredCamPos = _initialCamPos + new Vector3(0.32f, -0.05f, 0.05f);
+                }
+                else if (posture == 2)
+                {
+                    // Slightly elevated front-3/4 angle during supine to clearly show chest spread & hair cascade
+                    desiredCamPos = _initialCamPos + new Vector3(0.24f, 0.44f, -0.18f);
+                }
+                previewCamera.position = Vector3.Lerp(previewCamera.position, desiredCamPos, 1f - Mathf.Exp(-5f * dt));
+                Vector3 lookTarget = ctrl.chestBone.position + new Vector3(0f, 0.04f, 0f);
+                previewCamera.LookAt(lookTarget, Vector3.up);
+            }
 
             if (handTargetTransform != null)
             {
-                if (handPush)
+                if (handPush && ctrl.breastRight != null && ctrl.chestBone != null)
                 {
-                    float localT = elapsedSec - 6.5f;
-                    // Push straight toward chest surface (z moves from +0.23 toward +0.02 so physics hand is visibly blocked & pushed back!)
-                    float zOffset = wantGrab
-                        ? -0.05f + Mathf.Sin((elapsedSec - 9.2f) * 6f) * 0.08f
-                        : -0.14f - Mathf.Sin(localT * 4.2f) * 0.06f;
-                    float xOffset = Mathf.Sin(localT * 2.6f) * 0.07f;
-                    handTargetTransform.position = _initialHandTargetPos + new Vector3(xOffset, 0.0f, zOffset);
+                    // Aim dynamically at the real Breast_R surface so PhysicsHandFollower visibly presses & squishes it
+                    Vector3 breastSurface = ctrl.breastRight.position + ctrl.chestBone.forward * 0.075f;
+                    if (wantGrab)
+                    {
+                        float grabT = elapsedSec - 8.6f; // 0..1.4s
+                        if (grabT < 0.80f)
+                        {
+                            // Pull gently forward & slightly outward/upward while holding grab
+                            float pull = Mathf.Clamp01(grabT / 0.55f);
+                            handTargetTransform.position = breastSurface
+                                + ctrl.chestBone.forward * (0.01f + pull * 0.09f)
+                                + ctrl.chestBone.right * (-pull * 0.04f)
+                                + ctrl.chestBone.up * (pull * 0.04f);
+                        }
+                        else
+                        {
+                            // Snap away cleanly after release at 9.40s so free rebound jiggle is unobstructed!
+                            handTargetTransform.position = Vector3.Lerp(
+                                handTargetTransform.position,
+                                breastSurface + new Vector3(-0.24f, 0.05f, 0.25f),
+                                1f - Mathf.Exp(-12f * dt));
+                        }
+                    }
+                    else
+                    {
+                        float localT = elapsedSec - 7.0f;
+                        // Press firmly inward past the surface so non-penetrating PhysicsHandFollower lags & pushes back!
+                        float pressDepth = 0.03f - Mathf.Sin(localT * 4.5f) * 0.075f;
+                        float lateralSweep = Mathf.Sin(localT * 2.5f) * 0.045f;
+                        handTargetTransform.position = breastSurface
+                            + ctrl.chestBone.forward * pressDepth
+                            + ctrl.chestBone.right * lateralSweep;
+                    }
                 }
                 else
                 {
                     handTargetTransform.position = Vector3.Lerp(
                         handTargetTransform.position,
-                        _initialHandTargetPos + new Vector3(0.28f, 0f, 0.12f),
+                        _initialHandTargetPos + new Vector3(0.45f, -0.10f, 0.10f),
                         1f - Mathf.Exp(-8f * dt));
                 }
             }
 
             if (handContactSource != null)
             {
-                handContactSource.isGrabbing = wantGrab && elapsedSec < 9.75f;
+                handContactSource.isGrabbing = wantGrab && elapsedSec < 9.40f;
             }
         }
 

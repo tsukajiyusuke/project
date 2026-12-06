@@ -70,7 +70,8 @@ namespace VRGame.Editor.PipelineTools
                     {
                         var v = harness.variantInstances[i];
                         var ctrl = v != null ? v.GetComponent<SoftBodyBreastController>() : null;
-                        var sb = v != null ? v.GetComponentInChildren<VRMSpringBone>(true) : null;
+                        var sbs = v != null ? v.GetComponentsInChildren<VRMSpringBone>(true) : Array.Empty<VRMSpringBone>();
+                        var sb = ctrl != null ? ctrl.breastSpringBone : (sbs.Length > 0 ? sbs[0] : null);
                         var cgs = v != null ? v.GetComponentsInChildren<VRMSpringBoneColliderGroup>(true) : Array.Empty<VRMSpringBoneColliderGroup>();
                         var rbs = v != null ? v.GetComponentsInChildren<Rigidbody>(true) : Array.Empty<Rigidbody>();
                         var smrs = v != null ? v.GetComponentsInChildren<SkinnedMeshRenderer>(true) : Array.Empty<SkinnedMeshRenderer>();
@@ -91,18 +92,23 @@ namespace VRGame.Editor.PipelineTools
                             }
                         }
 
+                        int totalSpringRoots = 0;
+                        foreach (var item in sbs) totalSpringRoots += item.RootBones?.Count ?? 0;
+
                         bool refsOk = ctrl != null
                             && ctrl.preset != null
                             && ctrl.chestBone != null
                             && ctrl.breastLeft != null
                             && ctrl.breastRight != null
+                            && ctrl.breastTipLeft != null
+                            && ctrl.breastTipRight != null
                             && ctrl.springProxyLeft != null
                             && ctrl.springProxyRight != null
                             && ctrl.breastSpringBone != null
                             && ctrl.surfaceColliderLeft != null
                             && ctrl.surfaceColliderRight != null;
 
-                        diagLines.Add($"Variant[{i}]={v?.name} Active={v?.activeSelf} CtrlRefsOK={refsOk} SpringBones={(sb != null ? 1 : 0)} Center={(sb?.m_center != null ? sb.m_center.name : "null")} RootBones={(sb?.RootBones?.Count ?? 0)} ColliderGroups={cgs.Length} KinematicRBs={rbs.Length} Mats={matCount} MatsWithTex={texAssignedCount}");
+                        diagLines.Add($"Variant[{i}]={v?.name} Active={v?.activeSelf} CtrlRefsOK={refsOk} SpringBones={sbs.Length} TotalSpringRoots={totalSpringRoots} Center={(sb?.m_center != null ? sb.m_center.name : "null")} ColliderGroups={cgs.Length} KinematicRBs={rbs.Length} Mats={matCount} MatsWithTex={texAssignedCount}");
                     }
 
                     // Inspect active variant [0] bone axes and step demo to measure actual motion!
@@ -130,24 +136,41 @@ namespace VRGame.Editor.PipelineTools
                         }
                     }
 
-                    // Step 300 frames deterministically and record max proxy & breast deflections per phase
+                    // Step 300 frames deterministically and record max proxy, breast, tip, hair, tail, and camera viewport bounds!
                     SoftBodyContactSource.ClearAllRegistered();
                     foreach (var s in UnityEngine.Object.FindObjectsByType<SoftBodyContactSource>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
                         s.EnsureRegistered();
                     var handFollowers = UnityEngine.Object.FindObjectsByType<PhysicsHandFollower>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+                    var allSbs = activeGo.GetComponentsInChildren<VRMSpringBone>(false);
+                    var cam = Camera.main ?? UnityEngine.Object.FindFirstObjectByType<Camera>();
+
+                    Transform breastTipL = activeCtrl.breastTipLeft;
+                    Transform twinTailL = FindTransformByName(activeGo.transform, "twin tail1_L.001");
+                    Transform cowTail = FindTransformByName(activeGo.transform, "tail.001");
+                    Transform headBone = FindTransformByName(activeGo.transform, "Head");
 
                     Quaternion restProxyRotL = proxyL.localRotation;
                     Quaternion restBreastRotL = breastL.localRotation;
                     Vector3 restBreastPosL = breastL.localPosition;
+                    Quaternion restTipRotL = breastTipL != null ? breastTipL.localRotation : Quaternion.identity;
+                    Quaternion restTwinTailRot = twinTailL != null ? twinTailL.localRotation : Quaternion.identity;
+                    Quaternion restCowTailRot = cowTail != null ? cowTail.localRotation : Quaternion.identity;
 
-                    activeSb.m_updateType = VRMSpringBone.SpringBoneUpdateType.Manual;
-                    activeSb.Setup(force: true);
+                    foreach (var sbi in allSbs)
+                    {
+                        sbi.m_updateType = VRMSpringBone.SpringBoneUpdateType.Manual;
+                        sbi.Setup(force: true);
+                    }
                     SimulationMode prevSim = Physics.simulationMode;
                     Physics.simulationMode = SimulationMode.Script;
 
-                    float minProxyBounce = 999f, maxProxyBounce = 0f, minBreastBounce = 999f, maxBreastBounce = 0f, maxBreastPosBounce = 0f;
-                    float minProxyGrav = 999f, maxProxyGrav = 0f, minBreastGrav = 999f, maxBreastGrav = 0f, maxBreastPosGrav = 0f;
-                    float minProxyContact = 999f, maxProxyContact = 0f, minBreastContact = 999f, maxBreastContact = 0f, maxBreastPosContact = 0f;
+                    float minProxyBounce = 999f, maxProxyBounce = 0f, minBreastBounce = 999f, maxBreastBounce = 0f, maxTipBounce = 0f, maxBreastPosBounce = 0f;
+                    float minProxyGrav = 999f, maxProxyGrav = 0f, minBreastGrav = 999f, maxBreastGrav = 0f, maxTipGrav = 0f, maxBreastPosGrav = 0f;
+                    float minProxyContact = 999f, maxProxyContact = 0f, minBreastContact = 999f, maxBreastContact = 0f, maxTipContact = 0f, maxBreastPosContact = 0f;
+                    float maxTwinTailDeg = 0f, maxCowTailDeg = 0f, maxHandLagCm = 0f;
+                    float minVpX = 999f, maxVpX = -999f, minVpY = 999f, maxVpY = -999f;
+                    float minHeadVpY = 999f, maxHeadVpY = -999f;
+                    int outOfFrameCount = 0;
                     float dt = 1f / 30f;
 
                     for (int f = 0; f < 300; f++)
@@ -159,27 +182,52 @@ namespace VRGame.Editor.PipelineTools
                             foreach (var hf in handFollowers) hf.StepTracking(dt * 0.5f);
                             Physics.Simulate(dt * 0.5f);
                         }
-                        activeSb.ManualUpdate(dt);
+                        foreach (var sbi in allSbs) sbi.ManualUpdate(dt);
                         activeCtrl.StepSoftBody(dt);
 
                         float pAng = Quaternion.Angle(restProxyRotL, proxyL.localRotation);
                         float bAng = Quaternion.Angle(restBreastRotL, breastL.localRotation);
                         float bPos = Vector3.Distance(restBreastPosL, breastL.localPosition);
+                        float tAng = breastTipL != null ? Quaternion.Angle(restTipRotL, breastTipL.localRotation) : 0f;
+                        if (twinTailL != null) maxTwinTailDeg = Mathf.Max(maxTwinTailDeg, Quaternion.Angle(restTwinTailRot, twinTailL.localRotation));
+                        if (cowTail != null) maxCowTailDeg = Mathf.Max(maxCowTailDeg, Quaternion.Angle(restCowTailRot, cowTail.localRotation));
+                        foreach (var hf in handFollowers) maxHandLagCm = Mathf.Max(maxHandLagCm, hf.CurrentLagDistance * 100f);
 
-                        if (t < 2.5f)
+                        if (cam != null)
+                        {
+                            Vector3 vpChest = cam.WorldToViewportPoint(chest.position);
+                            minVpX = Mathf.Min(minVpX, vpChest.x);
+                            maxVpX = Mathf.Max(maxVpX, vpChest.x);
+                            minVpY = Mathf.Min(minVpY, vpChest.y);
+                            maxVpY = Mathf.Max(maxVpY, vpChest.y);
+                            if (vpChest.z <= 0f || vpChest.x < 0.10f || vpChest.x > 0.90f || vpChest.y < 0.10f || vpChest.y > 0.90f)
+                            {
+                                outOfFrameCount++;
+                            }
+                            if (headBone != null)
+                            {
+                                Vector3 vpHead = cam.WorldToViewportPoint(headBone.position);
+                                minHeadVpY = Mathf.Min(minHeadVpY, vpHead.y);
+                                maxHeadVpY = Mathf.Max(maxHeadVpY, vpHead.y);
+                            }
+                        }
+
+                        if (t < 3.0f)
                         {
                             minProxyBounce = Mathf.Min(minProxyBounce, pAng);
                             maxProxyBounce = Mathf.Max(maxProxyBounce, pAng);
                             minBreastBounce = Mathf.Min(minBreastBounce, bAng);
                             maxBreastBounce = Mathf.Max(maxBreastBounce, bAng);
+                            maxTipBounce = Mathf.Max(maxTipBounce, tAng);
                             maxBreastPosBounce = Mathf.Max(maxBreastPosBounce, bPos);
                         }
-                        else if (t < 6.5f)
+                        else if (t < 7.0f)
                         {
                             minProxyGrav = Mathf.Min(minProxyGrav, pAng);
                             maxProxyGrav = Mathf.Max(maxProxyGrav, pAng);
                             minBreastGrav = Mathf.Min(minBreastGrav, bAng);
                             maxBreastGrav = Mathf.Max(maxBreastGrav, bAng);
+                            maxTipGrav = Mathf.Max(maxTipGrav, tAng);
                             maxBreastPosGrav = Mathf.Max(maxBreastPosGrav, bPos);
                         }
                         else
@@ -188,14 +236,17 @@ namespace VRGame.Editor.PipelineTools
                             maxProxyContact = Mathf.Max(maxProxyContact, pAng);
                             minBreastContact = Mathf.Min(minBreastContact, bAng);
                             maxBreastContact = Mathf.Max(maxBreastContact, bAng);
+                            maxTipContact = Mathf.Max(maxTipContact, tAng);
                             maxBreastPosContact = Mathf.Max(maxBreastPosContact, bPos);
                         }
                     }
 
                     Physics.simulationMode = prevSim;
-                    diagLines.Add($"Motion[Bounce 0-2.5s]: proxy={minProxyBounce:F1}..{maxProxyBounce:F1}deg (range={maxProxyBounce - minProxyBounce:F1}) | breast={minBreastBounce:F1}..{maxBreastBounce:F1}deg (range={maxBreastBounce - minBreastBounce:F1}) posMaxCm={maxBreastPosBounce * 100f:F2}");
-                    diagLines.Add($"Motion[Gravity 2.5-6.5s]: proxy={minProxyGrav:F1}..{maxProxyGrav:F1}deg (range={maxProxyGrav - minProxyGrav:F1}) | breast={minBreastGrav:F1}..{maxBreastGrav:F1}deg (range={maxBreastGrav - minBreastGrav:F1}) posMaxCm={maxBreastPosGrav * 100f:F2}");
-                    diagLines.Add($"Motion[Contact/Grab 6.5-10s]: proxy={minProxyContact:F1}..{maxProxyContact:F1}deg (range={maxProxyContact - minProxyContact:F1}) | breast={minBreastContact:F1}..{maxBreastContact:F1}deg (range={maxBreastContact - minBreastContact:F1}) posMaxCm={maxBreastPosContact * 100f:F2}");
+                    diagLines.Add($"Motion[Bounce 0-3.0s]: proxy={minProxyBounce:F1}..{maxProxyBounce:F1}deg | breast={minBreastBounce:F1}..{maxBreastBounce:F1}deg (range={maxBreastBounce - minBreastBounce:F1}) tipMax={maxTipBounce:F1}deg posMaxCm={maxBreastPosBounce * 100f:F2}");
+                    diagLines.Add($"Motion[Gravity 3.0-7.0s]: proxy={minProxyGrav:F1}..{maxProxyGrav:F1}deg | breast={minBreastGrav:F1}..{maxBreastGrav:F1}deg (range={maxBreastGrav - minBreastGrav:F1}) tipMax={maxTipGrav:F1}deg posMaxCm={maxBreastPosGrav * 100f:F2}");
+                    diagLines.Add($"Motion[Contact/Grab 7.0-10s]: proxy={minProxyContact:F1}..{maxProxyContact:F1}deg | breast={minBreastContact:F1}..{maxBreastContact:F1}deg (range={maxBreastContact - minBreastContact:F1}) tipMax={maxTipContact:F1}deg posMaxCm={maxBreastPosContact * 100f:F2} handLagMaxCm={maxHandLagCm:F2}");
+                    diagLines.Add($"SecondaryMotion: twinTailMax={maxTwinTailDeg:F1}deg cowTailMax={maxCowTailDeg:F1}deg");
+                    diagLines.Add($"FramingCheck: chestViewportX={minVpX:F2}..{maxVpX:F2} chestViewportY={minVpY:F2}..{maxVpY:F2} headViewportY={minHeadVpY:F2}..{maxHeadVpY:F2} outOfFrameFrames={outOfFrameCount}/300");
                 }
 
                 foreach (var l in diagLines) Debug.Log("DIAG_LINE: " + l);
@@ -353,6 +404,7 @@ namespace VRGame.Editor.PipelineTools
                 Transform hips = FindTransformByName(armature, "Hips");
                 Transform spine = FindTransformByName(armature, "Spine");
                 Transform chest = FindTransformByName(armature, "Chest");
+                Transform neck = FindTransformByName(armature, "Neck");
                 Transform head = FindTransformByName(armature, "Head");
                 Transform upperArmL = FindTransformByName(armature, "Upper_arm_L");
                 Transform upperArmR = FindTransformByName(armature, "Upper_arm_R");
@@ -362,6 +414,8 @@ namespace VRGame.Editor.PipelineTools
                 Transform upperLegR = FindTransformByName(armature, "Upper_leg_R");
                 Transform breastL = FindTransformByName(armature, "Breast_L");
                 Transform breastR = FindTransformByName(armature, "Breast_R");
+                Transform breastTipL = FindTransformByName(armature, "Breast_L.001");
+                Transform breastTipR = FindTransformByName(armature, "Breast_R.001");
 
                 if (chest == null || breastL == null || breastR == null)
                 {
@@ -381,12 +435,17 @@ namespace VRGame.Editor.PipelineTools
 
                 totalSphereColliders += AddColliderGroup(colliderGroups, head, new[]
                 {
-                    Sphere(new Vector3(0f, 0.08f, 0.00f), 0.11f)
+                    Sphere(new Vector3(0f, 0.095f, -0.005f), 0.105f),
+                    Sphere(new Vector3(0f, 0.035f, 0.010f), 0.085f)
+                });
+                totalSphereColliders += AddColliderGroup(colliderGroups, neck, new[]
+                {
+                    Sphere(new Vector3(0f, 0.030f, 0.000f), 0.055f)
                 });
                 totalSphereColliders += AddColliderGroup(colliderGroups, chest, new[]
                 {
                     // Positioned slightly toward the back of the ribcage so rest-pose breasts have clean clearance
-                    // (OVERLAP=False at rest) while still blocking deep ribcage penetration.
+                    // (OVERLAP=False at rest) while still blocking deep ribcage penetration and hair clipping.
                     Sphere(new Vector3(0f, 0.05f, -0.025f), 0.075f),
                     Sphere(new Vector3(0f, 0.13f, -0.020f), 0.075f)
                 });
@@ -406,6 +465,7 @@ namespace VRGame.Editor.PipelineTools
                 totalSphereColliders += AddLimbColliderGroup(colliderGroups, upperLegR, null, 0.072f, 3, 0.24f);
 
                 sharedColliderGroupCount = colliderGroups.Count;
+                var sharedCollidersArray = colliderGroups.ToArray();
 
                 // 3. Create clean single-segment SpringBone proxy roots under Chest
                 //    (Avoids simulating Milltina's backward-folding Breast_L.001 / .002 tip bones directly)
@@ -413,12 +473,11 @@ namespace VRGame.Editor.PipelineTools
                 Transform proxyRootR = CreateBreastSpringProxy(chest, breastR, "BreastSpringRoot_R", "BreastSpringTip_R", 0.151f);
 
                 // 4. Attach reusable UniVRM VRMSpringBone container under root
-                //    m_center = null gives world-space inertia so body bounce/leaning naturally swings the breasts
-                //    (teleport spikes are safely handled by SoftBodyBreastController.ResetSimulationState).
+                //    All secondary motion groups share the exact same anti-clipping collider groups!
                 GameObject secondaryGo = new GameObject("SecondaryMotion_SpringBones");
                 secondaryGo.transform.SetParent(instance.transform, false);
                 var breastSpring = secondaryGo.AddComponent<VRMSpringBone>();
-                breastSpring.m_comment = "Breast_SoftBody_Primary (Shared Colliders Reusable for Hair/Skirt)";
+                breastSpring.m_comment = "Breast_SoftBody_Primary (Shared Colliders)";
                 breastSpring.m_center = null;
                 breastSpring.m_stiffnessForce = preset.springStiffness;
                 breastSpring.m_dragForce = preset.springDrag;
@@ -427,7 +486,38 @@ namespace VRGame.Editor.PipelineTools
                 breastSpring.m_hitRadius = 0.048f;
                 breastSpring.m_updateType = VRMSpringBone.SpringBoneUpdateType.LateUpdate;
                 breastSpring.RootBones = new List<Transform> { proxyRootL, proxyRootR };
-                breastSpring.ColliderGroups = colliderGroups.ToArray();
+                breastSpring.ColliderGroups = sharedCollidersArray;
+
+                var extraSpringBones = new List<VRMSpringBone>();
+
+                // 4b. Front & Side Bangs (stiffer, anti-face-clipping)
+                AddSecondarySpringBoneGroup(
+                    secondaryGo, armature, sharedCollidersArray, extraSpringBones,
+                    comment: "Hair_Front_Bangs",
+                    rootNames: new[] { "Front hair.001", "Front hair3_L.001", "Front hair3_R.001" },
+                    stiffness: 1.15f, drag: 0.26f, gravityPower: 0.22f, hitRadius: 0.018f);
+
+                // 4c. Twin Tails (soft flowing bounce & gravity sway)
+                AddSecondarySpringBoneGroup(
+                    secondaryGo, armature, sharedCollidersArray, extraSpringBones,
+                    comment: "Hair_TwinTails",
+                    rootNames: new[] { "twin tail1_L.001", "twin tail1_R.001", "twin tail2_L.001", "twin tail2_R.001" },
+                    stiffness: 0.45f, drag: 0.14f, gravityPower: 0.36f, hitRadius: 0.028f);
+
+                // 4d. Cow Ears, Hair Ribbons & Cow Tail (shared hips/leg/head anti-clipping)
+                AddSecondarySpringBoneGroup(
+                    secondaryGo, armature, sharedCollidersArray, extraSpringBones,
+                    comment: "CowEars_Ribbons_And_CowTail",
+                    rootNames: new[]
+                    {
+                        "Cow ear_L.001", "Cow ear_R.001",
+                        "Twin tail ribbonA1_L.001", "Twin tail ribbonA2_L.001",
+                        "Twin tail ribbonB1_L.001", "Twin tail ribbonB2_L.001",
+                        "Twin tail ribbonA1_R.001", "Twin tail ribbonA2_R.001",
+                        "Twin tail ribbonB1_R.001", "Twin tail ribbonB2_R.001",
+                        "tail.001"
+                    },
+                    stiffness: 0.55f, drag: 0.16f, gravityPower: 0.28f, hitRadius: 0.022f);
 
                 // 5. Add Kinematic PhysX surface colliders on Chest/Arms/Breasts so PhysicsHandFollower is pushed back cleanly
                 AttachKinematicBodyCollider(chest, new Vector3(0f, 0.08f, -0.01f), 0.115f, "BodySurfaceCollider_Chest");
@@ -448,9 +538,12 @@ namespace VRGame.Editor.PipelineTools
                 controller.chestBone = chest;
                 controller.breastLeft = breastL;
                 controller.breastRight = breastR;
+                controller.breastTipLeft = breastTipL;
+                controller.breastTipRight = breastTipR;
                 controller.springProxyLeft = proxyRootL;
                 controller.springProxyRight = proxyRootR;
                 controller.breastSpringBone = breastSpring;
+                controller.additionalSpringBones = extraSpringBones.ToArray();
                 controller.surfaceColliderLeft = surfL;
                 controller.surfaceColliderRight = surfR;
                 controller.ApplyBodyShape();
@@ -512,15 +605,16 @@ namespace VRGame.Editor.PipelineTools
             dirLight.intensity = 1.25f;
             lightGo.transform.rotation = Quaternion.Euler(40f, -30f, 0f);
 
-            // Camera framed cleanly on Milltina front-3/4 upper torso so textures, sway, gravity & hand pushback are clear
+            // Camera pulled back cleanly at front-3/4 with wide framing so Milltina's torso, hair, twin tails,
+            // forward lean, supine, and hand push-back stay 100% inside the viewport.
             GameObject camGo = new GameObject("Main Camera");
             camGo.tag = "MainCamera";
             var cam = camGo.AddComponent<Camera>();
             cam.clearFlags = CameraClearFlags.Skybox;
-            cam.fieldOfView = 36f;
+            cam.fieldOfView = 42f;
             cam.nearClipPlane = 0.05f;
-            camGo.transform.position = new Vector3(0.24f, 0.90f, 0.96f);
-            camGo.transform.LookAt(new Vector3(0f, 0.80f, 0f));
+            camGo.transform.position = new Vector3(0.46f, 1.02f, 1.54f);
+            camGo.transform.LookAt(new Vector3(0f, 0.85f, 0f));
 
             // Floor plane at Y = 0
             GameObject floor = GameObject.CreatePrimitive(PrimitiveType.Plane);
@@ -584,11 +678,46 @@ namespace VRGame.Editor.PipelineTools
             var harness = harnessGo.AddComponent<SoftBodyTestHarness>();
             harness.variantInstances = variantObjects.ToArray();
             harness.posturePivot = pivot.transform;
+            harness.previewCamera = camGo.transform;
             harness.handTargetTransform = handTargetGo.transform;
             harness.physicsHand = follower;
             harness.handContactSource = contactSrc;
 
             EditorSceneManager.SaveScene(scene, scenePath);
+        }
+
+        private static void AddSecondarySpringBoneGroup(
+            GameObject container,
+            Transform armature,
+            VRMSpringBoneColliderGroup[] sharedColliders,
+            List<VRMSpringBone> createdList,
+            string comment,
+            string[] rootNames,
+            float stiffness,
+            float drag,
+            float gravityPower,
+            float hitRadius)
+        {
+            var roots = new List<Transform>();
+            foreach (string name in rootNames)
+            {
+                Transform t = FindTransformByName(armature, name);
+                if (t != null) roots.Add(t);
+            }
+            if (roots.Count == 0) return;
+
+            var sb = container.AddComponent<VRMSpringBone>();
+            sb.m_comment = comment;
+            sb.m_center = null;
+            sb.m_stiffnessForce = stiffness;
+            sb.m_dragForce = drag;
+            sb.m_gravityPower = gravityPower;
+            sb.m_gravityDir = Vector3.down;
+            sb.m_hitRadius = hitRadius;
+            sb.m_updateType = VRMSpringBone.SpringBoneUpdateType.LateUpdate;
+            sb.RootBones = roots;
+            sb.ColliderGroups = sharedColliders;
+            createdList.Add(sb);
         }
 
         private static Transform CreateBreastSpringProxy(

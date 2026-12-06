@@ -91,19 +91,24 @@ namespace VRGame.SoftBody
     public class SoftBodyBreastPreset : ScriptableObject
     {
         [Header("Primary VRMSpringBone (tayuntayun_soft base)")]
-        [Range(0.05f, 4.0f)] public float springStiffness = 0.55f;
-        [Range(0.02f, 0.95f)] public float springDrag = 0.11f;
-        [Range(0.0f, 2.0f)] public float springGravityPower = 0.10f;
+        [Range(0.05f, 4.0f)] public float springStiffness = 0.36f;
+        [Range(0.02f, 0.95f)] public float springDrag = 0.055f;
+        [Range(0.0f, 2.0f)] public float springGravityPower = 0.08f;
 
-        [Header("2nd-Stage Inertia & Parallel Translation")]
+        [Header("2nd-Stage Inertia, Tip Flex & Parallel Translation")]
         public bool enableInertiaLayer = true;
-        [Range(1f, 30f)] public float inertiaFrequency = 7.5f;
-        [Range(0.05f, 1.5f)] public float inertiaDamping = 0.20f;
-        [Range(0f, 1f)] public float inertiaBlend = 0.55f;
+        [Range(0.5f, 2.5f)] public float primarySwingGain = 1.05f;
+        [Range(1f, 30f)] public float inertiaFrequency = 11.0f;
+        [Range(0.05f, 1.5f)] public float inertiaDamping = 0.15f;
+        [Range(0f, 1.5f)] public float inertiaBlend = 0.55f;
+        [Range(0f, 0.04f)] public float bodyAccelImpulseGain = 0.006f;
+        public bool enableTipSecondaryFlex = true;
+        [Range(0f, 2f)] public float tipFlexGain = 0.48f;
+        [Range(0f, 25f)] public float maxTipFlexAngleDeg = 14f;
         public bool enableParallelTranslation = true;
         [Range(0f, 1f)] public float parallelStrengthX = 0.55f;
-        [Range(0f, 1f)] public float parallelStrengthY = 0.45f;
-        [Range(0f, 0.06f)] public float maxTranslationMeters = 0.032f;
+        [Range(0f, 1f)] public float parallelStrengthY = 0.50f;
+        [Range(0f, 0.06f)] public float maxTranslationMeters = 0.030f;
 
         [Header("Posture-Aware Gravity (Required)")]
         [Range(0f, 35f)] public float gravityMaxPitchDeg = 22f;
@@ -140,18 +145,23 @@ namespace VRGame.SoftBody
 
         public void ResetToTayunTayunSoftDefaults()
         {
-            springStiffness = 0.55f;
-            springDrag = 0.11f;
-            springGravityPower = 0.10f;
+            springStiffness = 0.36f;
+            springDrag = 0.055f;
+            springGravityPower = 0.08f;
 
             enableInertiaLayer = true;
-            inertiaFrequency = 7.5f;
-            inertiaDamping = 0.20f;
+            primarySwingGain = 1.05f;
+            inertiaFrequency = 11.0f;
+            inertiaDamping = 0.15f;
             inertiaBlend = 0.55f;
+            bodyAccelImpulseGain = 0.006f;
+            enableTipSecondaryFlex = true;
+            tipFlexGain = 0.48f;
+            maxTipFlexAngleDeg = 14f;
             enableParallelTranslation = true;
             parallelStrengthX = 0.55f;
-            parallelStrengthY = 0.45f;
-            maxTranslationMeters = 0.032f;
+            parallelStrengthY = 0.50f;
+            maxTranslationMeters = 0.030f;
 
             gravityMaxPitchDeg = 22f;
             gravityMaxYawDeg = 16f;
@@ -161,15 +171,15 @@ namespace VRGame.SoftBody
             enableVolumeSquish = true;
             maxStretchScale = 0.22f;
             maxSquishScale = 0.30f;
-            volumePreserveRatio = 0.55f;
+            volumePreserveRatio = 0.56f;
 
             fullContactDisplacementGain = 1.0f;
             fullContactSquishGain = 1.0f;
             subtleContactDisplacementGain = 0.28f;
             subtleContactSquishGain = 0.25f;
 
-            grabReachMeters = 0.14f;
-            maxGrabPullMeters = 0.055f;
+            grabReachMeters = 0.16f;
+            maxGrabPullMeters = 0.048f;
             maxGrabPullAngleDeg = 28f;
             grabFollowSpeed = 14f;
 

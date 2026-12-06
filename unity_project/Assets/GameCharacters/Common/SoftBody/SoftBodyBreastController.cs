@@ -34,9 +34,12 @@ namespace VRGame.SoftBody
         public Transform chestBone;
         public Transform breastLeft;
         public Transform breastRight;
+        public Transform breastTipLeft;
+        public Transform breastTipRight;
         public Transform springProxyLeft;
         public Transform springProxyRight;
         public VRMSpringBone breastSpringBone;
+        public VRMSpringBone[] additionalSpringBones;
 
         [Header("Kinematic Surface Colliders (Push Back VR Physics Hands)")]
         public SphereCollider surfaceColliderLeft;
@@ -48,11 +51,15 @@ namespace VRGame.SoftBody
             public Vector3 restLocalPos;
             public Quaternion restLocalRot;
             public Vector3 restLocalScale;
+            public Quaternion restTipLocalRot;
             public Quaternion restProxyLocalRot;
             public Vector3 localForwardAxis; // direction from breast root toward tip in breast local space
             public Vector3 inertiaOffset;
             public Vector3 inertiaVelocity;
+            public Vector3 tipLagOffset;
+            public Vector3 tipLagVelocity;
             public Vector3 grabOffsetLocal;
+            public Vector3 prevGrabOffsetLocal;
             public float currentSquish;
             public SoftBodyContactSource activeGrabber;
         }
@@ -61,6 +68,9 @@ namespace VRGame.SoftBody
         private BreastRuntimeState _stateR;
         private Vector3 _prevRootPos;
         private bool _hasPrevRootPos;
+        private Vector3 _prevChestPos;
+        private Vector3 _prevChestVel;
+        private bool _hasPrevChestKinematics;
 
         public float LastLeftSquish => _stateL.currentSquish;
         public float LastRightSquish => _stateR.currentSquish;
@@ -174,13 +184,19 @@ namespace VRGame.SoftBody
         {
             _stateL.inertiaOffset = Vector3.zero;
             _stateL.inertiaVelocity = Vector3.zero;
+            _stateL.tipLagOffset = Vector3.zero;
+            _stateL.tipLagVelocity = Vector3.zero;
             _stateL.grabOffsetLocal = Vector3.zero;
+            _stateL.prevGrabOffsetLocal = Vector3.zero;
             _stateL.currentSquish = 0f;
             _stateL.activeGrabber = null;
 
             _stateR.inertiaOffset = Vector3.zero;
             _stateR.inertiaVelocity = Vector3.zero;
+            _stateR.tipLagOffset = Vector3.zero;
+            _stateR.tipLagVelocity = Vector3.zero;
             _stateR.grabOffsetLocal = Vector3.zero;
+            _stateR.prevGrabOffsetLocal = Vector3.zero;
             _stateR.currentSquish = 0f;
             _stateR.activeGrabber = null;
 
@@ -190,25 +206,50 @@ namespace VRGame.SoftBody
                 breastSpringBone.ExternalForce = Vector3.zero;
                 breastSpringBone.ReinitializeRotation();
             }
+            if (additionalSpringBones != null)
+            {
+                foreach (var sb in additionalSpringBones)
+                {
+                    if (sb == null) continue;
+                    sb.Setup(force: false);
+                    sb.ExternalForce = Vector3.zero;
+                    sb.ReinitializeRotation();
+                }
+            }
             if (characterRoot != null)
             {
                 _prevRootPos = characterRoot.position;
                 _hasPrevRootPos = true;
             }
+            if (chestBone != null)
+            {
+                _prevChestPos = chestBone.position;
+                _prevChestVel = Vector3.zero;
+                _hasPrevChestKinematics = true;
+            }
         }
 
         private void InitializeState()
         {
-            InitSide(breastLeft, springProxyLeft, true, ref _stateL);
-            InitSide(breastRight, springProxyRight, false, ref _stateR);
+            if (breastTipLeft == null && breastLeft != null && breastLeft.childCount > 0)
+            {
+                breastTipLeft = breastLeft.Find("Breast_L.001") ?? breastLeft.GetChild(0);
+            }
+            if (breastTipRight == null && breastRight != null && breastRight.childCount > 0)
+            {
+                breastTipRight = breastRight.Find("Breast_R.001") ?? breastRight.GetChild(0);
+            }
+            InitSide(breastLeft, breastTipLeft, springProxyLeft, true, ref _stateL);
+            InitSide(breastRight, breastTipRight, springProxyRight, false, ref _stateR);
         }
 
-        private void InitSide(Transform breast, Transform proxy, bool isLeft, ref BreastRuntimeState st)
+        private void InitSide(Transform breast, Transform tip, Transform proxy, bool isLeft, ref BreastRuntimeState st)
         {
             if (breast == null) return;
             st.restLocalPos = breast.localPosition;
             st.restLocalRot = breast.localRotation;
             st.restLocalScale = breast.localScale;
+            st.restTipLocalRot = tip != null ? tip.localRotation : Quaternion.identity;
             st.restProxyLocalRot = proxy != null ? proxy.localRotation : Quaternion.identity;
 
             // Compute breast forward direction in breast-local space using child bone or chest forward fallback
@@ -261,6 +302,24 @@ namespace VRGame.SoftBody
 
             float dt = Mathf.Clamp(rawDeltaTime, 1e-4f, preset.maxDeltaTime);
 
+            // Compute chest linear acceleration in Chest local space for crisp bounce-stop jiggle impulse
+            Vector3 chestLocalAccel = Vector3.zero;
+            if (_hasPrevChestKinematics)
+            {
+                Vector3 chestVel = (chestBone.position - _prevChestPos) / dt;
+                Vector3 worldAccel = (chestVel - _prevChestVel) / dt;
+                worldAccel = Vector3.ClampMagnitude(worldAccel, 28f);
+                chestLocalAccel = chestBone.InverseTransformDirection(worldAccel);
+                _prevChestVel = chestVel;
+                _prevChestPos = chestBone.position;
+            }
+            else
+            {
+                _prevChestPos = chestBone.position;
+                _prevChestVel = Vector3.zero;
+                _hasPrevChestKinematics = true;
+            }
+
             // Compute posture-relative gravity vector in Chest local space
             Vector3 worldGravDir = Physics.gravity.sqrMagnitude > 1e-4f
                 ? Physics.gravity.normalized
@@ -268,10 +327,10 @@ namespace VRGame.SoftBody
             Vector3 chestLocalGrav = chestBone.InverseTransformDirection(worldGravDir);
 
             // Evaluate Left and Right independently
-            EvaluateBreastSide(breastLeft, springProxyLeft, true, chestLocalGrav, dt,
-                ref _stateL, out Vector3 posOffsetL, out Quaternion rotDeltaL, out Vector3 scaleL, out Vector3 tipWorldL);
-            EvaluateBreastSide(breastRight, springProxyRight, false, chestLocalGrav, dt,
-                ref _stateR, out Vector3 posOffsetR, out Quaternion rotDeltaR, out Vector3 scaleR, out Vector3 tipWorldR);
+            EvaluateBreastSide(breastLeft, springProxyLeft, true, chestLocalGrav, chestLocalAccel, dt,
+                ref _stateL, out Vector3 posOffsetL, out Quaternion rotDeltaL, out Quaternion tipFlexChestL, out Vector3 scaleL, out Vector3 tipWorldL);
+            EvaluateBreastSide(breastRight, springProxyRight, false, chestLocalGrav, chestLocalAccel, dt,
+                ref _stateR, out Vector3 posOffsetR, out Quaternion rotDeltaR, out Quaternion tipFlexChestR, out Vector3 scaleR, out Vector3 tipWorldR);
 
             // Mutual inter-breast anti-clipping & gentle press squish
             float minSeparation = Mathf.Max(0.04f, rigTuning.interBreastRadius * 2f);
@@ -289,9 +348,9 @@ namespace VRGame.SoftBody
                 scaleR = ApplyVolumeSquish(scaleR, interSquish);
             }
 
-            // Apply final clamped transforms onto real Breast_L / Breast_R
-            ApplyFinalTransform(breastLeft, ref _stateL, true, posOffsetL, rotDeltaL, scaleL);
-            ApplyFinalTransform(breastRight, ref _stateR, false, posOffsetR, rotDeltaR, scaleR);
+            // Apply final clamped transforms onto real Breast_L / Breast_R and secondary tip flex onto Breast_L.001 / Breast_R.001
+            ApplyFinalTransform(breastLeft, breastTipLeft, ref _stateL, true, posOffsetL, rotDeltaL, tipFlexChestL, scaleL);
+            ApplyFinalTransform(breastRight, breastTipRight, ref _stateR, false, posOffsetR, rotDeltaR, tipFlexChestR, scaleR);
 
             // Enforce floor plane anti-clipping in world space (required for crawling/lying poses)
             if (preset.enableFloorCollision)
@@ -306,10 +365,12 @@ namespace VRGame.SoftBody
             Transform proxy,
             bool isLeft,
             Vector3 chestLocalGrav,
+            Vector3 chestLocalAccel,
             float dt,
             ref BreastRuntimeState st,
             out Vector3 totalPosOffsetChest,
             out Quaternion totalRotDeltaLocal,
+            out Quaternion tipFlexDeltaChest,
             out Vector3 finalScale,
             out Vector3 predictedTipWorld)
         {
@@ -317,36 +378,44 @@ namespace VRGame.SoftBody
             float len = Mathf.Max(0.05f, rigTuning.springLength);
 
             // 1. Primary spring deflection from UniVRM VRMSpringBone proxy in CHEST local space
-            //    (Left-multiplication delta: maps proxy rest orientation -> proxy current orientation in Chest space)
             Quaternion springDeltaChest = Quaternion.identity;
             Vector3 primaryTipDeltaChest = Vector3.zero;
+            Vector3 proxyRestDir = st.restProxyLocalRot * Vector3.forward;
             if (proxy != null)
             {
                 springDeltaChest = proxy.localRotation * Quaternion.Inverse(st.restProxyLocalRot);
-                Vector3 restDir = st.restProxyLocalRot * Vector3.forward;
                 Vector3 curDir = proxy.localRotation * Vector3.forward;
-                primaryTipDeltaChest = (curDir - restDir) * len;
+                primaryTipDeltaChest = (curDir - proxyRestDir) * len;
             }
 
-            // 2. 2nd-stage inertia layer (tayuntayun_soft double-spring overshoot in Chest space)
-            Vector3 blendedTipDelta = primaryTipDeltaChest;
+            // 2. 2nd-stage resonant inertia layer (ADDITIVE overshoot, NEVER destructive Slerp dampening!)
+            Vector3 combinedTipDelta = primaryTipDeltaChest * preset.primarySwingGain;
             Quaternion primaryPlusInertiaChest = springDeltaChest;
             if (preset.enableInertiaLayer)
             {
                 float omega = preset.inertiaFrequency;
                 float zeta = preset.inertiaDamping;
-                Vector3 force = (primaryTipDeltaChest - st.inertiaOffset) * (omega * omega)
-                                - st.inertiaVelocity * (2f * zeta * omega);
-                st.inertiaVelocity += force * dt;
-                st.inertiaOffset += st.inertiaVelocity * dt;
-                st.inertiaOffset = Vector3.ClampMagnitude(st.inertiaOffset, preset.maxTranslationMeters * 3.0f);
-                blendedTipDelta = Vector3.Lerp(primaryTipDeltaChest, st.inertiaOffset, preset.inertiaBlend);
 
-                Vector3 restDir = st.restProxyLocalRot * Vector3.forward;
-                Vector3 inertiaDir = (restDir * len + st.inertiaOffset).normalized;
-                Quaternion inertiaRotChest = Quaternion.FromToRotation(restDir, inertiaDir);
-                primaryPlusInertiaChest = Quaternion.Slerp(springDeltaChest, inertiaRotChest, preset.inertiaBlend);
+                // Direct inertial kick opposite to sudden chest acceleration (bounce stops / landings)
+                Vector3 accelImpulse = -chestLocalAccel * preset.bodyAccelImpulseGain;
+                Vector3 springForce = (primaryTipDeltaChest - st.inertiaOffset) * (omega * omega)
+                                    - st.inertiaVelocity * (2f * zeta * omega);
+                st.inertiaVelocity += (springForce + accelImpulse * (omega * omega)) * dt;
+                st.inertiaOffset += st.inertiaVelocity * dt;
+                st.inertiaOffset = Vector3.ClampMagnitude(st.inertiaOffset, preset.maxTranslationMeters * 4.0f);
+
+                // Additive primary + resonant overshoot so bounce reaches lively 15-28 deg and rings after stops!
+                Vector3 resonantOvershoot = st.inertiaOffset - primaryTipDeltaChest;
+                combinedTipDelta = primaryTipDeltaChest * preset.primarySwingGain + resonantOvershoot * preset.inertiaBlend;
+                combinedTipDelta = Vector3.ClampMagnitude(combinedTipDelta, len * 0.72f);
+
+                Vector3 targetDir = (proxyRestDir * len + combinedTipDelta);
+                if (targetDir.sqrMagnitude > 1e-6f)
+                {
+                    primaryPlusInertiaChest = Quaternion.FromToRotation(proxyRestDir, targetDir.normalized);
+                }
             }
+            Vector3 blendedTipDelta = combinedTipDelta;
 
             // 3. Posture-aware gravity in CHEST space (deviation from upright rest pose so upright = 0 extra sag,
             //    while forward lean, supine, and side-lying smoothly shift/sag/spread without saturating the 35 deg clamp!)
@@ -458,18 +527,25 @@ namespace VRGame.SoftBody
                 }
             }
 
+            bool wasGrabbed = st.activeGrabber != null;
             if (!grabActiveThisFrame)
             {
+                if (wasGrabbed && st.prevGrabOffsetLocal.sqrMagnitude > 1e-6f)
+                {
+                    // Snap-release rebound kick into inertia velocity for lively tayuntayun release!
+                    st.inertiaVelocity -= st.prevGrabOffsetLocal * 12f;
+                }
                 st.activeGrabber = null;
                 targetGrabChest = Vector3.zero;
             }
 
             st.grabOffsetLocal = Vector3.Lerp(st.grabOffsetLocal, targetGrabChest, 1f - Mathf.Exp(-preset.grabFollowSpeed * dt));
+            st.prevGrabOffsetLocal = st.grabOffsetLocal;
 
             // Feed gentle impulse back into inertia velocity when pushed/grabbed for natural rebound
             if (contactPushChest.sqrMagnitude > 1e-7f)
             {
-                st.inertiaVelocity += contactPushChest * 2.5f;
+                st.inertiaVelocity += contactPushChest * 4.0f;
             }
 
             // Build grab rotation delta (clamped safely)
@@ -500,9 +576,36 @@ namespace VRGame.SoftBody
             // All delta rotations are consistently expressed in CHEST local space!
             totalRotDeltaLocal = primaryPlusInertiaChest * gravityRotChest * contactRotChest * grabRotLocal;
 
+            // 6. Delayed secondary tip flex for child tip bones (Breast_L.001 / Breast_R.001 — 218 tip vertices each!)
+            tipFlexDeltaChest = Quaternion.identity;
+            if (preset.enableTipSecondaryFlex)
+            {
+                Vector3 tipDrive = blendedTipDelta + gravityDeltaChest * 0.7f + contactPushChest * 0.8f + st.grabOffsetLocal * 0.6f;
+                float tipOmega = preset.inertiaFrequency * 0.82f;
+                float tipZeta = Mathf.Clamp(preset.inertiaDamping + 0.03f, 0.08f, 0.8f);
+                Vector3 tipForce = (tipDrive - st.tipLagOffset) * (tipOmega * tipOmega)
+                                 - st.tipLagVelocity * (2f * tipZeta * tipOmega);
+                st.tipLagVelocity += tipForce * dt;
+                st.tipLagOffset += st.tipLagVelocity * dt;
+                st.tipLagOffset = Vector3.ClampMagnitude(st.tipLagOffset, len * 0.45f);
+
+                Vector3 tipWhip = (st.tipLagOffset - tipDrive * 0.35f) * preset.tipFlexGain;
+                Vector3 tipTargetDir = (proxyRestDir * len + tipWhip);
+                if (tipTargetDir.sqrMagnitude > 1e-6f)
+                {
+                    tipFlexDeltaChest = Quaternion.FromToRotation(proxyRestDir, tipTargetDir.normalized);
+                    float tipAngle = Quaternion.Angle(Quaternion.identity, tipFlexDeltaChest);
+                    if (tipAngle > preset.maxTipFlexAngleDeg)
+                    {
+                        tipFlexDeltaChest = Quaternion.RotateTowards(Quaternion.identity, tipFlexDeltaChest, preset.maxTipFlexAngleDeg);
+                    }
+                }
+            }
+
             // Volume-preserving squish & stretch scale along the breast bone's ACTUAL forward local axis
             // (e.g., local +Y on Milltina's Blender-exported FBX bones!)
-            float motionStretch = Mathf.Clamp01(blendedTipDelta.magnitude / Mathf.Max(0.02f, preset.maxTranslationMeters)) * 0.35f;
+            float velStretch = Mathf.Clamp01(st.inertiaVelocity.magnitude * 0.65f) * 0.35f;
+            float motionStretch = Mathf.Clamp01(blendedTipDelta.magnitude / Mathf.Max(0.02f, preset.maxTranslationMeters)) * 0.45f + velStretch;
             float grabStretch = Mathf.Clamp01(st.grabOffsetLocal.magnitude / Mathf.Max(0.01f, preset.maxGrabPullMeters)) * 0.6f;
             float targetSquish = Mathf.Clamp01(contactSquish);
             st.currentSquish = Mathf.Lerp(st.currentSquish, targetSquish, 1f - Mathf.Exp(-18f * dt));
@@ -554,10 +657,12 @@ namespace VRGame.SoftBody
 
         private void ApplyFinalTransform(
             Transform breast,
+            Transform breastTip,
             ref BreastRuntimeState st,
             bool isLeft,
             Vector3 posOffsetChest,
             Quaternion rotDeltaChest,
+            Quaternion tipFlexDeltaChest,
             Vector3 scale)
         {
             // Apply strict cone angle clamp (default 35 deg) in Chest space so bone can NEVER invert or clip ribcage
@@ -593,6 +698,14 @@ namespace VRGame.SoftBody
                 Mathf.Clamp(scale.y, 0.65f, 1.35f),
                 Mathf.Clamp(scale.z, 0.65f, 1.35f)
             );
+
+            // Apply secondary delayed tip flex onto child tip bone (Breast_L.001 / Breast_R.001)
+            if (breastTip != null && preset.enableTipSecondaryFlex)
+            {
+                Quaternion breastToChest = Quaternion.Inverse(chestBone.rotation) * breast.rotation;
+                Quaternion tipDeltaInBreast = Quaternion.Inverse(breastToChest) * tipFlexDeltaChest * breastToChest;
+                breastTip.localRotation = tipDeltaInBreast * st.restTipLocalRot;
+            }
         }
 
         private void EnforceFloorPlane(Transform breast, float radius)
