@@ -431,6 +431,361 @@ namespace VRGame.Editor.PipelineTools
             Debug.Log("RESULT_JSON:" + json);
         }
 
+        /// <summary>
+        /// Batchmode entry point: records all 9 marshmallow_PB texture presets (001..009)
+        /// in a SINGLE Unity session and composes a labeled 3x3 simultaneous comparison MP4 (960x960, 10s, <8MB).
+        /// </summary>
+        public static void RecordNinePresetGridBatch()
+        {
+            try
+            {
+                string[] args = Environment.GetCommandLineArgs();
+                string projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, "..", ".."));
+                string scenePath = GetArg(args, "-previewScene", DefaultScenePath);
+                string outputArg = GetArg(args, "-previewOutput", "work_unity/previews/milltina_softbody_9presets_grid_v01.mp4");
+                string outputMp4 = Path.IsPathRooted(outputArg)
+                    ? outputArg
+                    : Path.GetFullPath(Path.Combine(projectRoot, outputArg));
+
+                int tileSize = int.Parse(GetArg(args, "-previewTileSize", "320"), CultureInfo.InvariantCulture);
+                int fps = int.Parse(GetArg(args, "-previewFps", "30"), CultureInfo.InvariantCulture);
+                float duration = float.Parse(GetArg(args, "-previewDuration", "10.0"), CultureInfo.InvariantCulture);
+
+                RecordNinePresetGrid(scenePath, outputMp4, tileSize, fps, duration);
+                EditorApplication.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"PREVIEW_RECORDER_ERROR: {ex}");
+                EditorApplication.Exit(1);
+            }
+        }
+
+        public static void RecordNinePresetGrid(
+            string scenePath,
+            string outputMp4Path,
+            int tileSize,
+            int fps,
+            float durationSec)
+        {
+            if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+            {
+                throw new InvalidOperationException("GPU rendering is required for preview capture. Run Unity without -nographics.");
+            }
+            if (!File.Exists(DefaultFfmpegPath))
+            {
+                throw new FileNotFoundException($"ffmpeg not found at {DefaultFfmpegPath}");
+            }
+
+            Scene scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+            if (!scene.IsValid())
+            {
+                throw new InvalidOperationException($"Failed to open scene: {scenePath}");
+            }
+
+            Camera cam = Camera.main ?? UnityEngine.Object.FindFirstObjectByType<Camera>();
+            var harness = UnityEngine.Object.FindFirstObjectByType<SoftBodyTestHarness>();
+            if (cam == null || harness == null)
+            {
+                throw new InvalidOperationException("Main Camera and SoftBodyTestHarness are required in scene.");
+            }
+
+            string outDir = Path.GetDirectoryName(outputMp4Path);
+            if (!string.IsNullOrEmpty(outDir)) Directory.CreateDirectory(outDir);
+
+            if (Directory.Exists(DefaultTempFramesDir)) Directory.Delete(DefaultTempFramesDir, true);
+            Directory.CreateDirectory(DefaultTempFramesDir);
+
+            // Cache clean initial scene transforms for deterministic resets between all 9 presets
+            Vector3 initPivotPos = harness.posturePivot != null ? harness.posturePivot.position : Vector3.zero;
+            Quaternion initPivotRot = harness.posturePivot != null ? harness.posturePivot.rotation : Quaternion.identity;
+            Vector3 initCamPos = cam.transform.position;
+            Quaternion initCamRot = cam.transform.rotation;
+            Vector3 initHandTargetPos = harness.handTargetTransform != null ? harness.handTargetTransform.position : Vector3.zero;
+            Quaternion initHandTargetRot = harness.handTargetTransform != null ? harness.handTargetTransform.rotation : Quaternion.identity;
+            Vector3 initHandPos = harness.physicsHand != null ? harness.physicsHand.transform.position : Vector3.zero;
+            Quaternion initHandRot = harness.physicsHand != null ? harness.physicsHand.transform.rotation : Quaternion.identity;
+
+            harness.PrepareDeterministicDemo();
+
+            var contactSources = UnityEngine.Object.FindObjectsByType<SoftBodyContactSource>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+            var handFollowers = UnityEngine.Object.FindObjectsByType<PhysicsHandFollower>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+            var springBones = UnityEngine.Object.FindObjectsByType<VRMSpringBone>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+            var softBodies = UnityEngine.Object.FindObjectsByType<SoftBodyBreastController>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+            var activeSmrs = UnityEngine.Object.FindObjectsByType<SkinnedMeshRenderer>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+
+            var savedForceRecalc = new bool[activeSmrs.Length];
+            var savedUpdateOffscreen = new bool[activeSmrs.Length];
+            for (int i = 0; i < activeSmrs.Length; i++)
+            {
+                savedForceRecalc[i] = activeSmrs[i].forceMatrixRecalculationPerRender;
+                savedUpdateOffscreen[i] = activeSmrs[i].updateWhenOffscreen;
+                activeSmrs[i].forceMatrixRecalculationPerRender = true;
+                activeSmrs[i].updateWhenOffscreen = true;
+            }
+
+            var savedSpringUpdateTypes = new VRMSpringBone.SpringBoneUpdateType[springBones.Length];
+            for (int i = 0; i < springBones.Length; i++)
+            {
+                savedSpringUpdateTypes[i] = springBones[i].m_updateType;
+                springBones[i].m_updateType = VRMSpringBone.SpringBoneUpdateType.Manual;
+                springBones[i].Setup(force: true);
+            }
+
+            // Use a runtime-cloned preset so we never dirty the saved ScriptableObject asset on disk
+            var savedPresets = new SoftBodyBreastPreset[softBodies.Length];
+            var runtimePreset = ScriptableObject.CreateInstance<SoftBodyBreastPreset>();
+            for (int i = 0; i < softBodies.Length; i++)
+            {
+                savedPresets[i] = softBodies[i].preset;
+                softBodies[i].preset = runtimePreset;
+            }
+
+            SimulationMode prevSimMode = Physics.simulationMode;
+            Physics.simulationMode = SimulationMode.Script;
+
+            int totalFrames = Mathf.Max(1, Mathf.RoundToInt(durationSec * fps));
+            float dt = 1f / fps;
+            int physicsSubsteps = 2;
+            float subDt = dt / physicsSubsteps;
+
+            RenderTexture rt = new RenderTexture(tileSize, tileSize, 24, RenderTextureFormat.ARGB32);
+            Texture2D tex = new Texture2D(tileSize, tileSize, TextureFormat.RGB24, false);
+            RenderTexture prevTarget = cam.targetTexture;
+            RenderTexture prevActive = RenderTexture.active;
+
+            var bounceMaxDegs = new float[9];
+            var presetLabels = new[]
+            {
+                "001 Nameraka (Soft)",
+                "002 Nameraka (Normal)",
+                "003 Nameraka (Hard)",
+                "004 Purupuru (Soft)",
+                "005 Purupuru (Normal)",
+                "006 Purupuru (Hard)",
+                "007 TayunTayun (Soft)",
+                "008 TayunTayun (Normal)",
+                "009 TayunTayun (Hard)"
+            };
+
+            try
+            {
+                cam.targetTexture = rt;
+
+                // ONE progressive GPU / lilToon warm-up for all 9 presets!
+                foreach (var smr in activeSmrs) smr.enabled = false;
+                cam.Render();
+                RenderTexture.active = rt;
+                tex.ReadPixels(new Rect(0, 0, tileSize, tileSize), 0, 0, false);
+                RenderTexture.active = null;
+                GL.Flush();
+
+                foreach (var smr in activeSmrs)
+                {
+                    smr.enabled = true;
+                    cam.Render();
+                    RenderTexture.active = rt;
+                    tex.ReadPixels(new Rect(0, 0, tileSize, tileSize), 0, 0, false);
+                    RenderTexture.active = null;
+                    GL.Flush();
+                }
+
+                // Cache rest Breast_L rotation for bounce angle metrics
+                Quaternion restBreastLRot = softBodies.Length > 0 && softBodies[0].breastLeft != null
+                    ? softBodies[0].breastLeft.localRotation
+                    : Quaternion.identity;
+
+                for (int p = 0; p < 9; p++)
+                {
+                    string presetDir = Path.Combine(DefaultTempFramesDir, $"p{p}");
+                    Directory.CreateDirectory(presetDir);
+
+                    // Reset scene transforms, physics hand, SpringBones, and SoftBody cleanly
+                    if (harness.posturePivot != null)
+                    {
+                        harness.posturePivot.position = initPivotPos;
+                        harness.posturePivot.rotation = initPivotRot;
+                    }
+                    cam.transform.position = initCamPos;
+                    cam.transform.rotation = initCamRot;
+                    if (harness.handTargetTransform != null)
+                    {
+                        harness.handTargetTransform.position = initHandTargetPos;
+                        harness.handTargetTransform.rotation = initHandTargetRot;
+                    }
+                    if (harness.physicsHand != null)
+                    {
+                        harness.physicsHand.transform.position = initHandPos;
+                        harness.physicsHand.transform.rotation = initHandRot;
+                        var rb = harness.physicsHand.GetComponent<Rigidbody>();
+                        if (rb != null)
+                        {
+                            rb.position = initHandPos;
+                            rb.rotation = initHandRot;
+                            rb.linearVelocity = Vector3.zero;
+                            rb.angularVelocity = Vector3.zero;
+                        }
+                    }
+
+                    runtimePreset.ApplyMarshmallowPreset((MarshmallowTexturePreset)p);
+                    harness.PrepareDeterministicDemo();
+
+                    SoftBodyContactSource.ClearAllRegistered();
+                    foreach (var src in contactSources) src.EnsureRegistered();
+
+                    foreach (var sb in springBones)
+                    {
+                        sb.Setup(force: true);
+                        sb.ExternalForce = Vector3.zero;
+                        sb.ReinitializeRotation();
+                    }
+                    foreach (var ctrl in softBodies)
+                    {
+                        ctrl.ApplyBodyShape();
+                        ctrl.SyncSpringBoneFromPreset();
+                        ctrl.ResetSimulationState();
+                    }
+
+                    Physics.SyncTransforms();
+                    for (int w = 0; w < 2; w++) Physics.Simulate(subDt);
+
+                    float maxBounceAng = 0f;
+                    for (int frame = 0; frame < totalFrames; frame++)
+                    {
+                        float elapsed = frame * dt;
+                        harness.StepDeterministicDemo(elapsed, dt);
+
+                        for (int s = 0; s < physicsSubsteps; s++)
+                        {
+                            foreach (var hf in handFollowers)
+                            {
+                                if (hf != null && hf.isActiveAndEnabled) hf.StepTracking(subDt);
+                            }
+                            Physics.Simulate(subDt);
+                        }
+
+                        foreach (var sb in springBones)
+                        {
+                            if (sb != null && sb.isActiveAndEnabled) sb.ManualUpdate(dt);
+                        }
+
+                        foreach (var ctrl in softBodies)
+                        {
+                            if (ctrl != null && ctrl.isActiveAndEnabled) ctrl.StepSoftBody(dt);
+                        }
+
+                        if (elapsed < 3.0f && softBodies.Length > 0 && softBodies[0].breastLeft != null)
+                        {
+                            float ang = Quaternion.Angle(restBreastLRot, softBodies[0].breastLeft.localRotation);
+                            if (ang > maxBounceAng) maxBounceAng = ang;
+                        }
+
+                        cam.Render();
+                        RenderTexture.active = rt;
+                        tex.ReadPixels(new Rect(0, 0, tileSize, tileSize), 0, 0, false);
+                        tex.Apply(false);
+                        RenderTexture.active = null;
+                        GL.Flush();
+
+                        File.WriteAllBytes(Path.Combine(presetDir, $"frame_{frame:D04}.png"), tex.EncodeToPNG());
+                    }
+
+                    bounceMaxDegs[p] = maxBounceAng;
+                }
+            }
+            finally
+            {
+                cam.targetTexture = prevTarget;
+                RenderTexture.active = prevActive;
+                UnityEngine.Object.DestroyImmediate(tex);
+                rt.Release();
+                UnityEngine.Object.DestroyImmediate(rt);
+                UnityEngine.Object.DestroyImmediate(runtimePreset);
+
+                Physics.simulationMode = prevSimMode;
+                for (int i = 0; i < softBodies.Length; i++)
+                {
+                    if (softBodies[i] != null) softBodies[i].preset = savedPresets[i];
+                }
+                for (int i = 0; i < activeSmrs.Length; i++)
+                {
+                    if (activeSmrs[i] != null)
+                    {
+                        activeSmrs[i].forceMatrixRecalculationPerRender = savedForceRecalc[i];
+                        activeSmrs[i].updateWhenOffscreen = savedUpdateOffscreen[i];
+                    }
+                }
+                for (int i = 0; i < springBones.Length; i++)
+                {
+                    if (springBones[i] != null) springBones[i].m_updateType = savedSpringUpdateTypes[i];
+                }
+                SoftBodyContactSource.ClearAllRegistered();
+            }
+
+            // Compose 3x3 simultaneous grid MP4 with crisp per-tile labels via single ffmpeg invocation
+            var inputsSb = new System.Text.StringBuilder();
+            var filterSb = new System.Text.StringBuilder();
+            string fontPath = "C\\:/Windows/Fonts/arialbd.ttf";
+            for (int p = 0; p < 9; p++)
+            {
+                string pat = Path.Combine(DefaultTempFramesDir, $"p{p}", "frame_%04d.png");
+                inputsSb.Append($"-framerate {fps} -i \"{pat}\" ");
+                string safeLabel = presetLabels[p].Replace(":", "\\:");
+                filterSb.Append($"[{p}:v]drawbox=x=0:y=0:w=iw:h=26:color=black@0.62:t=fill,drawtext=fontfile='{fontPath}':text='{safeLabel}':fontcolor=white:fontsize=16:x=(w-text_w)/2:y=5,drawbox=x=0:y=0:w=iw:h=ih:color=white@0.28:t=1[v{p}];");
+            }
+            filterSb.Append("[v0][v1][v2][v3][v4][v5][v6][v7][v8]xstack=inputs=9:layout=0_0|w0_0|w0+w1_0|0_h0|w0_h0|w0+w1_h0|0_h0+h3|w0_h0+h3|w0+w1_h0+h3[out]");
+
+            var psi = new ProcessStartInfo
+            {
+                FileName = DefaultFfmpegPath,
+                Arguments = $"-y {inputsSb}-filter_complex \"{filterSb}\" -map \"[out]\" -c:v libx264 -pix_fmt yuv420p -crf 24 -movflags +faststart \"{outputMp4Path}\"",
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true
+            };
+
+            using (var proc = Process.Start(psi))
+            {
+                string stderr = proc.StandardError.ReadToEnd();
+                proc.WaitForExit();
+                if (proc.ExitCode != 0)
+                {
+                    throw new InvalidOperationException($"ffmpeg 3x3 grid compose failed (exit {proc.ExitCode}): {stderr}");
+                }
+            }
+
+            try
+            {
+                Directory.Delete(DefaultTempFramesDir, true);
+            }
+            catch
+            {
+                // Ignore temp cleanup race
+            }
+
+            long sizeBytes = new FileInfo(outputMp4Path).Length;
+            string projectRootNorm = Path.GetFullPath(Path.Combine(Application.dataPath, "..", ".."));
+            string relOut = outputMp4Path.StartsWith(projectRootNorm, StringComparison.OrdinalIgnoreCase)
+                ? outputMp4Path.Substring(projectRootNorm.Length).TrimStart('\\', '/').Replace('\\', '/')
+                : outputMp4Path.Replace('\\', '/');
+
+            string bounceArr = string.Join(",", bounceMaxDegs.Select(v => v.ToString("F1", CultureInfo.InvariantCulture)));
+            int outSize = tileSize * 3;
+            string json = "{"
+                + $"\"output_path\":\"{relOut}\","
+                + $"\"scene_path\":\"{scenePath}\","
+                + $"\"width\":{outSize},"
+                + $"\"height\":{outSize},"
+                + $"\"fps\":{fps},"
+                + $"\"frames\":{totalFrames},"
+                + $"\"duration_sec\":{durationSec.ToString("F2", CultureInfo.InvariantCulture)},"
+                + $"\"file_size_bytes\":{sizeBytes},"
+                + $"\"preset_bounce_max_deg\":[{bounceArr}]"
+                + "}";
+            Debug.Log("RESULT_JSON:" + json);
+        }
+
         private static string GetArg(string[] args, string name, string defaultValue)
         {
             for (int i = 0; i < args.Length - 1; i++)

@@ -16,6 +16,19 @@ namespace VRGame.SoftBody
         Full = 1
     }
 
+    public enum MarshmallowTexturePreset
+    {
+        NamerakaSoft = 0,    // 001 なめらか (やわらかめ) Smooth(Soft)
+        NamerakaNormal = 1,  // 002 なめらか (ふつう)     Smooth(Normal)
+        NamerakaHard = 2,    // 003 なめらか (かため)     Smooth(Hard)
+        PurupuruSoft = 3,    // 004 ぷるぷる (やわらかめ) Jiggly(Soft)
+        PurupuruNormal = 4,  // 005 ぷるぷる (ふつう)     Jiggly(Normal)
+        PurupuruHard = 5,    // 006 ぷるぷる (かため)     Jiggly(Hard)
+        TayunTayunSoft = 6,  // 007 たゆんたゆん (やわらかめ) Bouncy(Soft)
+        TayunTayunNormal = 7,// 008 たゆんたゆん (ふつう)     Bouncy(Normal)
+        TayunTayunHard = 8   // 009 たゆんたゆん (かため)     Bouncy(Hard)
+    }
+
     [Serializable]
     public struct BodyShapeRigTuning
     {
@@ -155,23 +168,22 @@ namespace VRGame.SoftBody
 
         public void ResetToTayunTayunSoftDefaults()
         {
-            // Matched quantitatively to marshmallow_PB_ver2 + 007 tayuntayun_soft.asset + Milltina 052/053 presets:
-            // Pull=0.04, Momentum=1.0, Stiffness=0.05, Immobile=0.60, Gravity=0.25, GravityFalloff=1.0,
-            // Inertia(Pull=0.04, Momentum=0.9, Immobile=0.5), ParallelX=0.5, ParallelY=0.3, Limit=35 deg, Radius=0.03
+            ApplyMarshmallowPreset(MarshmallowTexturePreset.TayunTayunSoft);
+        }
+
+        /// <summary>
+        /// Applies quantitative parameter mappings for all 9 marshmallow_PB texture presets
+        /// extracted from custompb.unitypackage (001 nameraka_soft .. 009 tayuntayun_hard).
+        /// </summary>
+        public void ApplyMarshmallowPreset(MarshmallowTexturePreset kind)
+        {
+            // Common Milltina 052/053 structural baseline
             springStiffness = 0.50f;
             springDrag = 0.12f;
             springGravityPower = 0.0f;
 
             enableInertiaLayer = true;
-            immobile = 0.60f;
-            primaryFrequency = 14.5f;
-            primaryDamping = 0.11f;
-            inertiaFrequency = 12.0f;
-            inertiaDamping = 0.13f;
-            inertiaBlend = 0.55f;
-            primarySwingGain = 1.0f;
-            bodyAccelImpulseGain = 0.018f;
-            enableTipSecondaryFlex = false; // Breast_L.001 weights upper-chest collarbone (max_w=0.237); marshmallow_PB drives Breast_L/R only
+            enableTipSecondaryFlex = false;
             tipFlexGain = 0.0f;
             maxTipFlexAngleDeg = 0f;
             enableParallelTranslation = true;
@@ -185,7 +197,6 @@ namespace VRGame.SoftBody
             gravityFalloff = 1.0f;
 
             enableVolumeSquish = true;
-            maxStretchScale = 0.25f;
             maxSquishScale = 0.35f;
             volumePreserveRatio = 0.55f;
 
@@ -206,6 +217,119 @@ namespace VRGame.SoftBody
             interBreastPushStrength = 0.65f;
             teleportResetDistance = 0.45f;
             maxDeltaTime = 1f / 30f;
+
+            switch (kind)
+            {
+                case MarshmallowTexturePreset.NamerakaSoft:
+                    // 001: Pull=0.08, Mom=0.10, Stiff=0.15, Imm=0.50, Stretch=0.50 | Inertia(0.05, 0.10, 0.15)
+                    immobile = 0.50f;
+                    primaryFrequency = 13.5f;
+                    primaryDamping = 0.55f;
+                    inertiaFrequency = 11.0f;
+                    inertiaDamping = 0.60f;
+                    inertiaBlend = 0.45f;
+                    primarySwingGain = 0.85f;
+                    bodyAccelImpulseGain = 0.015f;
+                    maxStretchScale = 0.18f;
+                    break;
+                case MarshmallowTexturePreset.NamerakaNormal:
+                    // 002: Pull=0.08, Mom=0.50, Stiff=0.25, Imm=0.50, Stretch=0.50 | Inertia(0.05, 0.50, 0.25)
+                    immobile = 0.50f;
+                    primaryFrequency = 16.0f;
+                    primaryDamping = 0.34f;
+                    inertiaFrequency = 13.0f;
+                    inertiaDamping = 0.38f;
+                    inertiaBlend = 0.48f;
+                    primarySwingGain = 0.82f;
+                    bodyAccelImpulseGain = 0.014f;
+                    maxStretchScale = 0.18f;
+                    break;
+                case MarshmallowTexturePreset.NamerakaHard:
+                    // 003: Pull=0.15, Mom=0.50, Stiff=0.50, Imm=0.50, Stretch=0.50 | Inertia(0.05, 0.50, 0.50)
+                    immobile = 0.50f;
+                    primaryFrequency = 22.0f;
+                    primaryDamping = 0.42f;
+                    inertiaFrequency = 18.0f;
+                    inertiaDamping = 0.46f;
+                    inertiaBlend = 0.40f;
+                    primarySwingGain = 0.60f;
+                    bodyAccelImpulseGain = 0.011f;
+                    maxStretchScale = 0.13f;
+                    break;
+                case MarshmallowTexturePreset.PurupuruSoft:
+                    // 004: Pull=0.10, Mom=0.95, Stiff=0.05, Imm=0.25, Stretch=0.50 | Inertia(0.05, 0.95, 0.05)
+                    immobile = 0.25f;
+                    primaryFrequency = 23.0f;
+                    primaryDamping = 0.09f;
+                    inertiaFrequency = 19.0f;
+                    inertiaDamping = 0.11f;
+                    inertiaBlend = 0.55f;
+                    primarySwingGain = 1.00f;
+                    bodyAccelImpulseGain = 0.013f;
+                    maxStretchScale = 0.20f;
+                    break;
+                case MarshmallowTexturePreset.PurupuruNormal:
+                    // 005: Pull=0.10, Mom=0.95, Stiff=0.10, Imm=0.50, Stretch=0.50 | Inertia(0.05, 0.95, 0.10)
+                    immobile = 0.50f;
+                    primaryFrequency = 23.0f;
+                    primaryDamping = 0.12f;
+                    inertiaFrequency = 19.0f;
+                    inertiaDamping = 0.14f;
+                    inertiaBlend = 0.52f;
+                    primarySwingGain = 0.92f;
+                    bodyAccelImpulseGain = 0.014f;
+                    maxStretchScale = 0.18f;
+                    break;
+                case MarshmallowTexturePreset.PurupuruHard:
+                    // 006: Pull=0.10, Mom=0.95, Stiff=0.15, Imm=0.75, Stretch=0.50 | Inertia(0.05, 0.95, 0.15)
+                    immobile = 0.75f;
+                    primaryFrequency = 24.0f;
+                    primaryDamping = 0.15f;
+                    inertiaFrequency = 20.0f;
+                    inertiaDamping = 0.17f;
+                    inertiaBlend = 0.48f;
+                    primarySwingGain = 0.78f;
+                    bodyAccelImpulseGain = 0.014f;
+                    maxStretchScale = 0.15f;
+                    break;
+                case MarshmallowTexturePreset.TayunTayunNormal:
+                    // 008: Pull=0.05, Mom=1.00, Stiff=0.05, Imm=0.75, Stretch=0.60 | Inertia(0.05, 0.90, 0.05)
+                    immobile = 0.75f;
+                    primaryFrequency = 16.0f;
+                    primaryDamping = 0.12f;
+                    inertiaFrequency = 13.5f;
+                    inertiaDamping = 0.14f;
+                    inertiaBlend = 0.55f;
+                    primarySwingGain = 0.94f;
+                    bodyAccelImpulseGain = 0.018f;
+                    maxStretchScale = 0.21f;
+                    break;
+                case MarshmallowTexturePreset.TayunTayunHard:
+                    // 009: Pull=0.06, Mom=1.00, Stiff=0.05, Imm=0.90, Stretch=0.45 | Inertia(0.06, 0.90, 0.05)
+                    immobile = 0.90f;
+                    primaryFrequency = 17.5f;
+                    primaryDamping = 0.14f;
+                    inertiaFrequency = 14.8f;
+                    inertiaDamping = 0.16f;
+                    inertiaBlend = 0.50f;
+                    primarySwingGain = 0.84f;
+                    bodyAccelImpulseGain = 0.018f;
+                    maxStretchScale = 0.17f;
+                    break;
+                case MarshmallowTexturePreset.TayunTayunSoft:
+                default:
+                    // 007: Pull=0.04, Mom=1.00, Stiff=0.05, Imm=0.60, Stretch=0.75 | Inertia(0.04, 0.90, 0.05)
+                    immobile = 0.60f;
+                    primaryFrequency = 14.5f;
+                    primaryDamping = 0.11f;
+                    inertiaFrequency = 12.0f;
+                    inertiaDamping = 0.13f;
+                    inertiaBlend = 0.55f;
+                    primarySwingGain = 1.00f;
+                    bodyAccelImpulseGain = 0.018f;
+                    maxStretchScale = 0.25f;
+                    break;
+            }
         }
     }
 }
