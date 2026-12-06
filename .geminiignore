@@ -1,0 +1,12 @@
+﻿unity_project/Library/
+unity_project/Temp/
+unity_project/Obj/
+unity_project/Logs/
+unity_project/MemoryCaptures/
+unity_project/UserSettings/
+*.meta
+*.mp4
+*.wav
+*.fbx
+*.blend
+work_blender/*.log
