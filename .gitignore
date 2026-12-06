@@ -1,0 +1,55 @@
+# Python / uv isolated environment
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Unity generated / cache folders
+unity_project/[Ll]ibrary/
+unity_project/[Tt]emp/
+unity_project/[Oo]bj/
+unity_project/[Bb]uild/
+unity_project/[Bb]uilds/
+unity_project/[Ll]ogs/
+unity_project/[Uu]ser[Ss]ettings/
+unity_project/[Mm]emory[Cc]aptures/
+unity_project/[Rr]ecordings/
+unity_project/.vs/
+unity_project/.gradle/
+unity_project/ExportedObj/
+unity_project/.consulo/
+unity_project/*.csproj
+unity_project/*.unityproj
+unity_project/*.sln
+unity_project/*.slnx
+unity_project/*.suo
+unity_project/*.tmp
+unity_project/*.user
+unity_project/*.userprefs
+unity_project/*.pidb
+unity_project/*.booproj
+unity_project/*.svd
+unity_project/*.pdb
+unity_project/*.mdb
+unity_project/*.opendb
+unity_project/*.VC.db
+unity_project/sysinfo.txt
+unity_project/*.apk
+unity_project/*.aab
+unity_project/*.unitypackage
+unity_project/crashlytics-build.properties
+unity_project/Assets/AddressableAssetsData/*/*.bin*
+unity_project/Assets/StreamingAssets/aa.meta
+unity_project/Assets/StreamingAssets/aa/*
+
+# Blender temporary files, logs & previews
+work_blender/last_run.log
+work_blender/previews/
+*.blend1
+*.blend2
+
+# OS / Editor metadata
+.DS_Store
+Thumbs.db
+desktop.ini
