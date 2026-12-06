@@ -271,14 +271,15 @@ namespace VRGame.SoftBody
 
         private static float EvaluateStopBounceWave(float t)
         {
-            // Three crisp hop-and-stop cycles over 0.0 - 3.0s so every stop reveals unmistakable soft-body afterglow!
+            // Three crisp hop-and-stop cycles over 0.0 - 3.0s (0.38s hop + 0.62s dead-stop)
+            // so the post-stop tayuntayun ring (3-5 free oscillations) is crystal clear!
             float cycle = t % 1.0f;
-            if (cycle < 0.45f)
+            if (cycle < 0.38f)
             {
-                float u = cycle / 0.45f; // 0..1 smooth hop up & drop back down
+                float u = cycle / 0.38f;
                 return Mathf.Sin(u * Mathf.PI);
             }
-            return 0f; // crisp 0.55s hold-stop for visible tayuntayun oscillation!
+            return 0f;
         }
 
         public void StepDeterministicDemo(float elapsedSec, float dt)
@@ -345,11 +346,19 @@ namespace VRGame.SoftBody
             if (wantBounce)
             {
                 float hop = EvaluateStopBounceWave(elapsedSec);
-                chestOffset.y += hop * bounceAmplitude;
-                // Gentle side-to-side twist/sway on alternating hops to excite horizontal jiggle & twin tails too
-                float swaySign = (Mathf.FloorToInt(elapsedSec) % 2 == 0) ? 1f : -1f;
-                chestOffset.x += hop * (bounceAmplitude * 0.45f) * swaySign;
-                targetRot = Quaternion.Euler(hop * 5f, hop * 10f * swaySign, 0f);
+                int cycleIdx = Mathf.FloorToInt(elapsedSec);
+                if (cycleIdx < 2)
+                {
+                    // Pure vertical hop + sudden landing stop (shows clean vertical tayuntayun ring without sideways distortion)
+                    chestOffset.y += hop * 0.075f;
+                }
+                else
+                {
+                    // 3rd cycle: gentle horizontal sway + slight hop to show lateral softness & twin-tail swing
+                    chestOffset.y += hop * 0.045f;
+                    chestOffset.x += hop * 0.055f;
+                    targetRot = Quaternion.Euler(0f, hop * 12f, 0f);
+                }
             }
 
             Quaternion nextRot = Quaternion.Slerp(posturePivot.rotation, targetRot, 1f - Mathf.Exp(-8f * dt));
@@ -361,18 +370,20 @@ namespace VRGame.SoftBody
             if (previewCamera != null && ctrl.chestBone != null)
             {
                 Vector3 desiredCamPos = _initialCamPos;
+                Vector3 lookTarget = _initialPivotPos + new Vector3(0f, _chestLocalHeight + 0.04f, 0f);
                 if (posture == 1)
                 {
-                    // Slightly wider front-side angle during forward lean to show full upper body & gravity hang
-                    desiredCamPos = _initialCamPos + new Vector3(0.32f, -0.05f, 0.05f);
+                    // Slightly wider front-side angle during forward lean to show full upper body & downward gravity hang
+                    desiredCamPos = _initialCamPos + new Vector3(0.36f, -0.04f, 0.04f);
+                    lookTarget = ctrl.chestBone.position + new Vector3(0f, 0.02f, 0f);
                 }
                 else if (posture == 2)
                 {
-                    // Slightly elevated front-3/4 angle during supine to clearly show chest spread & hair cascade
+                    // Slightly elevated front-3/4 angle during supine to clearly show outward lateral spread & hair cascade
                     desiredCamPos = _initialCamPos + new Vector3(0.24f, 0.44f, -0.18f);
+                    lookTarget = ctrl.chestBone.position + new Vector3(0f, 0.02f, 0f);
                 }
                 previewCamera.position = Vector3.Lerp(previewCamera.position, desiredCamPos, 1f - Mathf.Exp(-5f * dt));
-                Vector3 lookTarget = ctrl.chestBone.position + new Vector3(0f, 0.04f, 0f);
                 previewCamera.LookAt(lookTarget, Vector3.up);
             }
 

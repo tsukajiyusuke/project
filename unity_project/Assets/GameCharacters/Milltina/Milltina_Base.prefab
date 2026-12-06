@@ -451,15 +451,15 @@ MonoBehaviour:
   m_EditorClassIdentifier: VRM::VRM.VRMSpringBone
   m_comment: Breast_SoftBody_Primary (Shared Colliders)
   m_gizmoColor: {r: 1, g: 0.92156863, b: 0.015686275, a: 1}
-  m_stiffnessForce: 0.36
-  m_gravityPower: 0.08
+  m_stiffnessForce: 0.5
+  m_gravityPower: 0
   m_gravityDir: {x: 0, y: -1, z: 0}
-  m_dragForce: 0.055
+  m_dragForce: 0.12
   m_center: {fileID: 0}
   RootBones:
   - {fileID: 1660872378032153716}
   - {fileID: 703027339955444944}
-  m_hitRadius: 0.048
+  m_hitRadius: 0.03
   ColliderGroups:
   - {fileID: 30151364081132581}
   - {fileID: 1557530248839735518}

@@ -12,10 +12,6 @@ PrefabInstance:
       propertyPath: m_Radius
       value: 0.0468
       objectReference: {fileID: 0}
-    - target: {fileID: 1426199848364969637, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
-      propertyPath: m_hitRadius
-      value: 0.051
-      objectReference: {fileID: 0}
     - target: {fileID: 3471543128902808411, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
       propertyPath: m_LocalPosition.x
       value: 0

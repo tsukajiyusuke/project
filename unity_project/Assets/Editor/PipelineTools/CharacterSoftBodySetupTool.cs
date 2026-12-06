@@ -173,6 +173,51 @@ namespace VRGame.Editor.PipelineTools
                     int outOfFrameCount = 0;
                     float dt = 1f / 30f;
 
+                    // Locate Milltina_body SMR and find the actual front-most Left breast tip vertex + mid/root verts!
+                    SkinnedMeshRenderer bodySmr = null;
+                    foreach (var s in activeGo.GetComponentsInChildren<SkinnedMeshRenderer>(false))
+                    {
+                        if (s.name == "Milltina_body") { bodySmr = s; break; }
+                    }
+                    int tipVertIdx = -1;
+                    int midVertIdx = -1;
+                    Mesh tmpBake = new Mesh();
+                    if (bodySmr != null)
+                    {
+                        bodySmr.BakeMesh(tmpBake);
+                        var verts0 = tmpBake.vertices;
+                        float bestZ = -999f;
+                        for (int vi = 0; vi < verts0.Length; vi++)
+                        {
+                            Vector3 wp = bodySmr.transform.TransformPoint(verts0[vi]);
+                            // Left breast in Unity world: x < -0.02, y in [0.78, 0.90]
+                            if (wp.x < -0.02f && wp.x > -0.16f && wp.y > 0.78f && wp.y < 0.90f && wp.z > bestZ)
+                            {
+                                bestZ = wp.z;
+                                tipVertIdx = vi;
+                            }
+                        }
+                        // Also find a vertex halfway back on the underside/upper slope of Left breast
+                        float bestMidDist = 999f;
+                        Vector3 wantMid = new Vector3(-0.06f, 0.87f, 0.08f);
+                        for (int vi = 0; vi < verts0.Length; vi++)
+                        {
+                            Vector3 wp = bodySmr.transform.TransformPoint(verts0[vi]);
+                            float d = Vector3.Distance(wp, wantMid);
+                            if (d < bestMidDist) { bestMidDist = d; midVertIdx = vi; }
+                        }
+                        if (tipVertIdx >= 0)
+                        {
+                            Vector3 wTip0 = bodySmr.transform.TransformPoint(verts0[tipVertIdx]);
+                            Vector3 cTip0 = chest.InverseTransformPoint(wTip0);
+                            diagLines.Add($"TipVert[{tipVertIdx}] rest: world={wTip0:F4} chestLocal={cTip0:F4} | BreastL.tipBone world={breastTipL.position:F4} chestLocal={chest.InverseTransformPoint(breastTipL.position):F4}");
+                        }
+                    }
+
+                    Vector3 restTipWorld = Vector3.zero, restTipChest = Vector3.zero;
+                    Vector3 restMidChest = Vector3.zero;
+                    int[] sampleFrames = { 0, 4, 8, 12, 16, 20, 24, 28, 120, 180, 235, 275 };
+
                     for (int f = 0; f < 300; f++)
                     {
                         float t = f * dt;
@@ -184,6 +229,22 @@ namespace VRGame.Editor.PipelineTools
                         }
                         foreach (var sbi in allSbs) sbi.ManualUpdate(dt);
                         activeCtrl.StepSoftBody(dt);
+
+                        if (bodySmr != null && tipVertIdx >= 0 && Array.IndexOf(sampleFrames, f) >= 0)
+                        {
+                            bodySmr.BakeMesh(tmpBake);
+                            var vv = tmpBake.vertices;
+                            Vector3 wTip = bodySmr.transform.TransformPoint(vv[tipVertIdx]);
+                            Vector3 cTip = chest.InverseTransformPoint(wTip);
+                            Vector3 cMid = midVertIdx >= 0 ? chest.InverseTransformPoint(bodySmr.transform.TransformPoint(vv[midVertIdx])) : Vector3.zero;
+                            if (f == 0) { restTipWorld = wTip; restTipChest = cTip; restMidChest = cMid; }
+                            Vector3 dWorld = (wTip - restTipWorld) * 100f;
+                            Vector3 dChest = (cTip - restTipChest) * 100f;
+                            Vector3 dMidChest = (cMid - restMidChest) * 100f;
+                            Vector3 dRootChest = (breastL.localPosition - restBreastPosL) * 100f;
+                            float bAngSample = Quaternion.Angle(restBreastRotL, breastL.localRotation);
+                            diagLines.Add($"Frame[{f:D3} t={t:F2}s]: chestY={chest.position.y:F3} | breastAng={bAngSample:F1}deg | rootChest_cm=({dRootChest.x:+0.0;-0.0},{dRootChest.y:+0.0;-0.0},{dRootChest.z:+0.0;-0.0}) | midChest_cm=({dMidChest.x:+0.0;-0.0},{dMidChest.y:+0.0;-0.0},{dMidChest.z:+0.0;-0.0}) | tipChest_cm=({dChest.x:+0.0;-0.0},{dChest.y:+0.0;-0.0},{dChest.z:+0.0;-0.0}) | tipWorld_cm=({dWorld.x:+0.0;-0.0},{dWorld.y:+0.0;-0.0},{dWorld.z:+0.0;-0.0})");
+                        }
 
                         float pAng = Quaternion.Angle(restProxyRotL, proxyL.localRotation);
                         float bAng = Quaternion.Angle(restBreastRotL, breastL.localRotation);
@@ -483,7 +544,7 @@ namespace VRGame.Editor.PipelineTools
                 breastSpring.m_dragForce = preset.springDrag;
                 breastSpring.m_gravityPower = preset.springGravityPower;
                 breastSpring.m_gravityDir = Vector3.down;
-                breastSpring.m_hitRadius = 0.048f;
+                breastSpring.m_hitRadius = 0.030f;
                 breastSpring.m_updateType = VRMSpringBone.SpringBoneUpdateType.LateUpdate;
                 breastSpring.RootBones = new List<Transform> { proxyRootL, proxyRootR };
                 breastSpring.ColliderGroups = sharedCollidersArray;

@@ -12,30 +12,33 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 8ab86127a58213a4a9db67427bb39266, type: 3}
   m_Name: SoftBodyPreset_TayunTayunSoft
   m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.SoftBodyBreastPreset
-  springStiffness: 0.36
-  springDrag: 0.055
-  springGravityPower: 0.08
+  springStiffness: 0.5
+  springDrag: 0.12
+  springGravityPower: 0
   enableInertiaLayer: 1
-  primarySwingGain: 1.05
-  inertiaFrequency: 11
-  inertiaDamping: 0.15
+  immobile: 0.6
+  primaryFrequency: 14.5
+  primaryDamping: 0.11
+  inertiaFrequency: 12
+  inertiaDamping: 0.13
   inertiaBlend: 0.55
-  bodyAccelImpulseGain: 0.006
-  enableTipSecondaryFlex: 1
-  tipFlexGain: 0.48
-  maxTipFlexAngleDeg: 14
+  primarySwingGain: 1
+  bodyAccelImpulseGain: 0.018
+  enableTipSecondaryFlex: 0
+  tipFlexGain: 0
+  maxTipFlexAngleDeg: 0
   enableParallelTranslation: 1
-  parallelStrengthX: 0.55
-  parallelStrengthY: 0.5
-  maxTranslationMeters: 0.03
+  parallelStrengthX: 0.5
+  parallelStrengthY: 0.3
+  maxTranslationMeters: 0.028
   gravityMaxPitchDeg: 22
-  gravityMaxYawDeg: 16
-  gravityMaxTranslationMeters: 0.024
-  gravityFalloff: 0.9
+  gravityMaxYawDeg: 18
+  gravityMaxTranslationMeters: 0.022
+  gravityFalloff: 1
   enableVolumeSquish: 1
-  maxStretchScale: 0.22
-  maxSquishScale: 0.3
-  volumePreserveRatio: 0.56
+  maxStretchScale: 0.25
+  maxSquishScale: 0.35
+  volumePreserveRatio: 0.55
   fullContactDisplacementGain: 1
   fullContactSquishGain: 1
   subtleContactDisplacementGain: 0.28
