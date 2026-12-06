@@ -139,15 +139,15 @@ namespace VRGame.SoftBody
         [Range(0f, 0.05f)] public float gravityMaxTranslationMeters = 0.032f;
         [Range(0f, 1f)] public float gravityFalloff = 1.0f;
         [Tooltip("Supine outward yaw rotation (deg) so breasts flow naturally to the sides when lying on back.")]
-        [Range(0f, 32f)] public float supineOutwardYawDeg = 24f;
+        [Range(0f, 32f)] public float supineOutwardYawDeg = 20f;
         [Tooltip("Supine backward flattening sink (-Z meters) matching marshmallow_PB Gravity_L squish.")]
-        [Range(0f, 0.05f)] public float supineBackwardSinkMeters = 0.032f;
+        [Range(0f, 0.05f)] public float supineBackwardSinkMeters = 0.024f;
         [Tooltip("Supine outward lateral slide (X meters).")]
-        [Range(0f, 0.045f)] public float supineOutwardSlideMeters = 0.026f;
-        [Tooltip("Supine axial flatten ratio (0.24 = 0.76x height) matching MPB_L_Scale.anim.")]
-        [Range(0f, 0.35f)] public float supineAxialFlatten = 0.24f;
-        [Tooltip("Supine radial widen ratio (0.20 = 1.20x width) matching MPB_L_Scale.anim (GlobalWeight 0.6).")]
-        [Range(0f, 0.35f)] public float supineRadialSpread = 0.20f;
+        [Range(0f, 0.045f)] public float supineOutwardSlideMeters = 0.018f;
+        [Tooltip("Supine axial flatten ratio (0.10 = 0.90x height) matching MPB_L_Scale.anim (0.90-0.94) for smooth dome curve.")]
+        [Range(0f, 0.35f)] public float supineAxialFlatten = 0.10f;
+        [Tooltip("Supine radial widen ratio (0.10 = 1.10x width) for smooth outward widening without mid-to-tip warp.")]
+        [Range(0f, 0.35f)] public float supineRadialSpread = 0.10f;
 
         [Header("Squish & Volume-Preserving Scale")]
         public bool enableVolumeSquish = true;
@@ -206,14 +206,14 @@ namespace VRGame.SoftBody
             maxTranslationMeters = 0.028f;
 
             gravityMaxPitchDeg = 22f;
-            gravityMaxYawDeg = 24f;
-            gravityMaxTranslationMeters = 0.032f;
+            gravityMaxYawDeg = 22f;
+            gravityMaxTranslationMeters = 0.028f;
             gravityFalloff = 1.0f;
-            supineOutwardYawDeg = 24f;
-            supineBackwardSinkMeters = 0.032f;
-            supineOutwardSlideMeters = 0.026f;
-            supineAxialFlatten = 0.24f;
-            supineRadialSpread = 0.20f;
+            supineOutwardYawDeg = 20f;
+            supineBackwardSinkMeters = 0.024f;
+            supineOutwardSlideMeters = 0.018f;
+            supineAxialFlatten = 0.10f;
+            supineRadialSpread = 0.10f;
 
             enableVolumeSquish = true;
             maxSquishScale = 0.14f;

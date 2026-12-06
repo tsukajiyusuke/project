@@ -788,20 +788,16 @@ namespace VRGame.SoftBody
             }
 
             breast.localScale = new Vector3(
-                Mathf.Clamp(scale.x, 0.72f, 1.24f),
-                Mathf.Clamp(scale.y, 0.72f, 1.24f),
-                Mathf.Clamp(scale.z, 0.72f, 1.24f)
+                Mathf.Clamp(scale.x, 0.84f, 1.14f),
+                Mathf.Clamp(scale.y, 0.84f, 1.14f),
+                Mathf.Clamp(scale.z, 0.84f, 1.14f)
             );
 
-            // Prevent child upper-slope bone (Breast_L.001 / Breast_R.001, 159 verts right above the tip!)
-            // from inheriting parent non-uniform axial squish shear during hand contact!
+            // Keep child bone scale strictly uniform (1,1,1) so Breast_L and Breast_L.001 share one continuous
+            // curve across the mid-to-tip weight boundary without introducing rotated-axis shear!
             if (breastTip != null && breastTip.parent == breast)
             {
-                breastTip.localScale = new Vector3(
-                    st.restLocalScale.x / Mathf.Max(0.5f, breast.localScale.x),
-                    st.restLocalScale.y / Mathf.Max(0.5f, breast.localScale.y),
-                    st.restLocalScale.z / Mathf.Max(0.5f, breast.localScale.z)
-                );
+                breastTip.localScale = Vector3.one;
             }
 
             // Apply secondary delayed tip flex onto child tip bone (Breast_L.001 / Breast_R.001)
