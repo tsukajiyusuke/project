@@ -30,6 +30,18 @@ namespace VRGame.SoftBody
     }
 
     [Serializable]
+    public struct SelfLimbCollider
+    {
+        public string name;
+        public Transform startBone;
+        public Transform endBone;
+        [Range(0f, 0.5f)] public float startFraction;
+        public Vector3 localOffset;
+        public float radius;
+        [Range(0f, 1.5f)] public float pushStrength;
+    }
+
+    [Serializable]
     public struct BodyShapeRigTuning
     {
         public MilltinaNoBraBodyShape shape;
@@ -165,6 +177,17 @@ namespace VRGame.SoftBody
         [Tooltip("Max lateral/vertical (X/Y) slide during hand contact.")]
         [Range(0.005f, 0.05f)] public float maxContactLateralMeters = 0.022f;
 
+        [Header("Self-Limb Anti-Penetration (marshmallow_PB 053 UpperArm/LowerArm/Hand/UpperLeg)")]
+        public bool enableSelfLimbCollision = true;
+        [Range(0f, 2f)] public float selfLimbPushGain = 0.88f;
+        [Range(0f, 1f)] public float selfLimbRootShare = 0.32f;
+        [Range(0f, 45f)] public float selfLimbMaxAngleDeg = 22f;
+        [Range(0f, 1.5f)] public float selfLimbSquishGain = 0.90f;
+        [Range(0f, 0.40f)] public float maxSelfLimbSquishScale = 0.16f;
+        [Range(0.005f, 0.045f)] public float maxSelfLimbBackwardMeters = 0.018f;
+        [Range(0.005f, 0.050f)] public float maxSelfLimbLateralMeters = 0.018f;
+        [Range(4f, 40f)] public float selfLimbFollowSpeed = 20f;
+
         [Header("Grab Interaction (When Enabled)")]
         [Range(0.05f, 0.35f)] public float grabReachMeters = 0.14f;
         [Range(0.01f, 0.12f)] public float maxGrabPullMeters = 0.055f;
@@ -225,6 +248,16 @@ namespace VRGame.SoftBody
             subtleContactSquishGain = 0.25f;
             maxContactBackwardMeters = 0.014f;
             maxContactLateralMeters = 0.022f;
+
+            enableSelfLimbCollision = true;
+            selfLimbPushGain = 0.88f;
+            selfLimbRootShare = 0.32f;
+            selfLimbMaxAngleDeg = 22f;
+            selfLimbSquishGain = 0.90f;
+            maxSelfLimbSquishScale = 0.16f;
+            maxSelfLimbBackwardMeters = 0.018f;
+            maxSelfLimbLateralMeters = 0.018f;
+            selfLimbFollowSpeed = 20f;
 
             grabReachMeters = 0.16f;
             maxGrabPullMeters = 0.048f;

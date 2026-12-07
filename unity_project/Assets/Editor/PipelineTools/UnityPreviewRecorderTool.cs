@@ -44,6 +44,14 @@ namespace VRGame.Editor.PipelineTools
             RecordScenePreview(DefaultScenePath, outputMp4, 640, 640, 30, 10.0f);
         }
 
+        [MenuItem("Tools/PipelineTools/Record Body Shape Variants Comparison MP4")]
+        public static void RecordBodyShapeVariantsCompareMenu()
+        {
+            string projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, "..", ".."));
+            string outputMp4 = Path.Combine(projectRoot, "work_unity/previews/milltina_body_variants_compare_v01.mp4");
+            RecordBodyShapeVariantsCompare(DefaultScenePath, outputMp4, 480, 30, 10.0f, null);
+        }
+
         /// <summary>
         /// Batchmode entry point: enables XR Device Simulator (Editor-only) AND records preview MP4.
         /// Optional CLI args: -previewScene, -previewOutput, -previewWidth, -previewHeight, -previewFps, -previewDuration, -skipXrSim
@@ -1031,6 +1039,1000 @@ namespace VRGame.Editor.PipelineTools
                     string stderr = proc.StandardError.ReadToEnd();
                     proc.WaitForExit();
                     if (proc.ExitCode != 0) throw new InvalidOperationException($"ffmpeg compare failed: {stderr}");
+                }
+
+                try { Directory.Delete(DefaultTempFramesDir, true); } catch { }
+
+                long sz = new FileInfo(outMp4).Length;
+                Debug.Log($"RESULT_JSON:{{\"output_path\":\"{outArg.Replace("\\", "/")}\",\"width\":{tileSize * 2},\"height\":{tileSize},\"fps\":{fps},\"frames\":{totalFrames},\"duration_sec\":{durationSec:F2},\"file_size_bytes\":{sz}}}");
+                EditorApplication.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("PREVIEW_RECORDER_ERROR: " + ex);
+                EditorApplication.Exit(1);
+            }
+        }
+
+        /// <summary>
+        /// Batchmode entry point: records all body shape variants registered on SoftBodyTestHarness
+        /// in a SINGLE Unity session with full per-variant Pre-Delivery Diagnostics (materials/textures,
+        /// rest collider overlap, BlendShapes, baked protrusion, per-phase edge strain, framing) and
+        /// composes a labeled side-by-side comparison MP4 (<8MB, H.264).
+        /// Optional CLI args: -previewScene, -previewOutput, -previewTileSize, -previewFps, -previewDuration, -variantOrder
+        /// </summary>
+        public static void RecordBodyShapeVariantsCompareBatch()
+        {
+            try
+            {
+                string[] args = Environment.GetCommandLineArgs();
+                string projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, "..", ".."));
+                string scenePath = GetArg(args, "-previewScene", DefaultScenePath);
+                string outputArg = GetArg(args, "-previewOutput", "work_unity/previews/milltina_body_variants_compare_v01.mp4");
+                string outputMp4 = Path.IsPathRooted(outputArg)
+                    ? outputArg
+                    : Path.GetFullPath(Path.Combine(projectRoot, outputArg));
+
+                int tileSize = int.Parse(GetArg(args, "-previewTileSize", "480"), CultureInfo.InvariantCulture);
+                int fps = int.Parse(GetArg(args, "-previewFps", "30"), CultureInfo.InvariantCulture);
+                float duration = float.Parse(GetArg(args, "-previewDuration", "10.0"), CultureInfo.InvariantCulture);
+                string orderArg = GetArg(args, "-variantOrder", "");
+
+                int[] customOrder = null;
+                if (!string.IsNullOrWhiteSpace(orderArg))
+                {
+                    customOrder = orderArg
+                        .Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries)
+                        .Select(s => int.Parse(s.Trim(), CultureInfo.InvariantCulture))
+                        .ToArray();
+                }
+
+                RecordBodyShapeVariantsCompare(scenePath, outputMp4, tileSize, fps, duration, customOrder);
+                EditorApplication.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"PREVIEW_RECORDER_ERROR: {ex}");
+                EditorApplication.Exit(1);
+            }
+        }
+
+        public static void RecordBodyShapeVariantsCompare(
+            string scenePath,
+            string outputMp4Path,
+            int tileSize,
+            int fps,
+            float durationSec,
+            int[] variantOrder)
+        {
+            if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+            {
+                throw new InvalidOperationException("GPU rendering is required for preview capture. Run Unity without -nographics.");
+            }
+            if (!File.Exists(DefaultFfmpegPath))
+            {
+                throw new FileNotFoundException($"ffmpeg not found at {DefaultFfmpegPath}");
+            }
+
+            Scene scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+            if (!scene.IsValid())
+            {
+                throw new InvalidOperationException($"Failed to open scene: {scenePath}");
+            }
+
+            Camera cam = Camera.main ?? UnityEngine.Object.FindFirstObjectByType<Camera>();
+            var harness = UnityEngine.Object.FindFirstObjectByType<SoftBodyTestHarness>();
+            if (cam == null || harness == null || harness.variantInstances == null || harness.variantInstances.Length == 0)
+            {
+                throw new InvalidOperationException("Main Camera, SoftBodyTestHarness, and variantInstances are required in scene.");
+            }
+
+            int variantCount = harness.variantInstances.Length;
+            int[] order;
+            if (variantOrder != null && variantOrder.Length > 0)
+            {
+                order = variantOrder.Where(i => i >= 0 && i < variantCount).Distinct().ToArray();
+            }
+            else if (variantCount == 3)
+            {
+                // Default size-ascending comparison order: Big100_Cow0 (Small) | Big0_Cow100 (Medium) | Big100_Cow100 (Large)
+                order = new[] { 1, 2, 0 };
+            }
+            else
+            {
+                order = Enumerable.Range(0, variantCount).ToArray();
+            }
+
+            string outDir = Path.GetDirectoryName(outputMp4Path);
+            if (!string.IsNullOrEmpty(outDir)) Directory.CreateDirectory(outDir);
+
+            if (Directory.Exists(DefaultTempFramesDir)) Directory.Delete(DefaultTempFramesDir, true);
+            Directory.CreateDirectory(DefaultTempFramesDir);
+
+            // Cache clean initial scene transforms for deterministic resets across all variants
+            Vector3 initPivotPos = harness.posturePivot != null ? harness.posturePivot.position : Vector3.zero;
+            Quaternion initPivotRot = harness.posturePivot != null ? harness.posturePivot.rotation : Quaternion.identity;
+            Vector3 initCamPos = cam.transform.position;
+            Quaternion initCamRot = cam.transform.rotation;
+            Vector3 initHandTargetPos = harness.handTargetTransform != null ? harness.handTargetTransform.position : Vector3.zero;
+            Quaternion initHandTargetRot = harness.handTargetTransform != null ? harness.handTargetTransform.rotation : Quaternion.identity;
+            Vector3 initHandPos = harness.physicsHand != null ? harness.physicsHand.transform.position : Vector3.zero;
+            Quaternion initHandRot = harness.physicsHand != null ? harness.physicsHand.transform.rotation : Quaternion.identity;
+
+            // Prepare once to cache _initialPivotPos, _initialHandTargetPos, _initialCamPos, _chestLocalHeight
+            harness.PrepareDeterministicDemo();
+
+            var contactSources = UnityEngine.Object.FindObjectsByType<SoftBodyContactSource>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+            var handFollowers = UnityEngine.Object.FindObjectsByType<PhysicsHandFollower>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+
+            // Collect ALL SMRs and VRMSpringBones across ALL variants (including inactive ones)
+            var allSmrsList = new List<SkinnedMeshRenderer>();
+            var allSpringBonesList = new List<VRMSpringBone>();
+            foreach (var vGo in harness.variantInstances)
+            {
+                if (vGo == null) continue;
+                allSmrsList.AddRange(vGo.GetComponentsInChildren<SkinnedMeshRenderer>(true));
+                allSpringBonesList.AddRange(vGo.GetComponentsInChildren<VRMSpringBone>(true));
+            }
+            var allSmrs = allSmrsList.ToArray();
+            var allSpringBones = allSpringBonesList.ToArray();
+
+            var savedForceRecalc = new bool[allSmrs.Length];
+            var savedUpdateOffscreen = new bool[allSmrs.Length];
+            for (int i = 0; i < allSmrs.Length; i++)
+            {
+                savedForceRecalc[i] = allSmrs[i].forceMatrixRecalculationPerRender;
+                savedUpdateOffscreen[i] = allSmrs[i].updateWhenOffscreen;
+                allSmrs[i].forceMatrixRecalculationPerRender = true;
+                allSmrs[i].updateWhenOffscreen = true;
+            }
+
+            var savedSpringUpdateTypes = new VRMSpringBone.SpringBoneUpdateType[allSpringBones.Length];
+            for (int i = 0; i < allSpringBones.Length; i++)
+            {
+                savedSpringUpdateTypes[i] = allSpringBones[i].m_updateType;
+                allSpringBones[i].m_updateType = VRMSpringBone.SpringBoneUpdateType.Manual;
+            }
+
+            SimulationMode prevSimMode = Physics.simulationMode;
+            Physics.simulationMode = SimulationMode.Script;
+
+            int totalFrames = Mathf.Max(1, Mathf.RoundToInt(durationSec * fps));
+            float dt = 1f / fps;
+            int physicsSubsteps = 2;
+            float subDt = dt / physicsSubsteps;
+
+            RenderTexture rt = new RenderTexture(tileSize, tileSize, 24, RenderTextureFormat.ARGB32);
+            Texture2D tex = new Texture2D(tileSize, tileSize, TextureFormat.RGB24, false);
+            RenderTexture prevTarget = cam.targetTexture;
+            RenderTexture prevActive = RenderTexture.active;
+
+            // Swap transparent lilToon across ALL variants up front to prevent GPU TDR
+            var swappedMats = SwapTransparentLilToonForBatchmode(allSmrs);
+
+            var tileLabels = new List<string>();
+            var variantMetricsJson = new List<string>();
+            Mesh tmpBake = new Mesh();
+
+            try
+            {
+                cam.targetTexture = rt;
+
+                for (int slot = 0; slot < order.Length; slot++)
+                {
+                    int vIdx = order[slot];
+                    GameObject activeGo = harness.variantInstances[vIdx];
+                    if (activeGo == null) continue;
+
+                    string slotDir = Path.Combine(DefaultTempFramesDir, $"v{slot}");
+                    Directory.CreateDirectory(slotDir);
+
+                    // 1. Reset scene transforms & physics hand cleanly BEFORE activating variant
+                    if (harness.posturePivot != null)
+                    {
+                        harness.posturePivot.position = initPivotPos;
+                        harness.posturePivot.rotation = initPivotRot;
+                    }
+                    cam.transform.position = initCamPos;
+                    cam.transform.rotation = initCamRot;
+                    if (harness.handTargetTransform != null)
+                    {
+                        harness.handTargetTransform.position = initHandTargetPos;
+                        harness.handTargetTransform.rotation = initHandTargetRot;
+                    }
+                    if (harness.physicsHand != null)
+                    {
+                        harness.physicsHand.transform.position = initHandPos;
+                        harness.physicsHand.transform.rotation = initHandRot;
+                        var rb = harness.physicsHand.GetComponent<Rigidbody>();
+                        if (rb != null)
+                        {
+                            rb.position = initHandPos;
+                            rb.rotation = initHandRot;
+                            rb.linearVelocity = Vector3.zero;
+                            rb.angularVelocity = Vector3.zero;
+                        }
+                    }
+
+                    // 2. Activate target variant & initialize its SpringBones + SoftBody controller
+                    harness.SelectVariant(vIdx);
+
+                    var vCtrl = activeGo.GetComponent<SoftBodyBreastController>();
+                    var vSpringBones = activeGo.GetComponentsInChildren<VRMSpringBone>(false);
+                    var vSmrs = activeGo.GetComponentsInChildren<SkinnedMeshRenderer>(false);
+
+                    SoftBodyContactSource.ClearAllRegistered();
+                    foreach (var src in contactSources) src.EnsureRegistered();
+
+                    foreach (var sb in vSpringBones)
+                    {
+                        sb.m_updateType = VRMSpringBone.SpringBoneUpdateType.Manual;
+                        sb.Setup(force: true);
+                        sb.ExternalForce = Vector3.zero;
+                        sb.ReinitializeRotation();
+                    }
+
+                    if (vCtrl != null)
+                    {
+                        vCtrl.EnsurePreset();
+                        vCtrl.ApplyBodyShape();
+                        vCtrl.SyncSpringBoneFromPreset();
+                        vCtrl.SyncSurfaceColliders();
+                        vCtrl.ResetSimulationState();
+                    }
+
+                    // 3. Progressive GPU warm-up for this variant's active SMRs
+                    foreach (var smr in vSmrs) smr.enabled = false;
+                    cam.Render();
+                    RenderTexture.active = rt;
+                    tex.ReadPixels(new Rect(0, 0, tileSize, tileSize), 0, 0, false);
+                    RenderTexture.active = null;
+                    GL.Flush();
+
+                    foreach (var smr in vSmrs)
+                    {
+                        smr.enabled = true;
+                        cam.Render();
+                        RenderTexture.active = rt;
+                        tex.ReadPixels(new Rect(0, 0, tileSize, tileSize), 0, 0, false);
+                        RenderTexture.active = null;
+                        GL.Flush();
+                    }
+
+                    Physics.SyncTransforms();
+                    for (int w = 0; w < 3; w++) Physics.Simulate(subDt);
+
+                    // 4. Pre-Delivery Diagnostic checks for this variant (materials/textures, BlendShapes, rest overlap, baked protrusion)
+                    int matCount = 0;
+                    int matsWithTex = 0;
+                    int errorShaderCount = 0;
+                    SkinnedMeshRenderer bodySmr = null;
+                    foreach (var smr in vSmrs)
+                    {
+                        if (smr.name == "Milltina_body") bodySmr = smr;
+                        foreach (var m in smr.sharedMaterials)
+                        {
+                            if (m == null) continue;
+                            matCount++;
+                            if (m.shader == null || m.shader.name == "Hidden/InternalErrorShader") errorShaderCount++;
+                            if ((m.HasProperty("_BaseMap") && m.GetTexture("_BaseMap") != null) ||
+                                (m.HasProperty("_MainTex") && m.GetTexture("_MainTex") != null))
+                            {
+                                matsWithTex++;
+                            }
+                        }
+                    }
+
+                    float bsBig = -1f, bsCow = -1f;
+                    if (bodySmr != null && bodySmr.sharedMesh != null)
+                    {
+                        int idxBig = bodySmr.sharedMesh.GetBlendShapeIndex("(Wear bra)Breasts_Big");
+                        int idxCow = bodySmr.sharedMesh.GetBlendShapeIndex("(Wear bra)Breasts_Cow");
+                        if (idxBig >= 0) bsBig = bodySmr.GetBlendShapeWeight(idxBig);
+                        if (idxCow >= 0) bsCow = bodySmr.GetBlendShapeWeight(idxCow);
+                    }
+
+                    bool restOverlap = false;
+                    if (vCtrl != null && vCtrl.chestBone != null && vCtrl.springProxyLeft != null && vCtrl.breastSpringBone != null)
+                    {
+                        var chestCg = vCtrl.chestBone.GetComponent<VRMSpringBoneColliderGroup>();
+                        if (chestCg != null && vCtrl.springProxyLeft.childCount > 0)
+                        {
+                            Vector3 tipWorld = vCtrl.springProxyLeft.GetChild(0).position;
+                            for (int ci = 0; ci < chestCg.Colliders.Length; ci++)
+                            {
+                                Vector3 cWorld = vCtrl.chestBone.TransformPoint(chestCg.Colliders[ci].Offset);
+                                float dist = Vector3.Distance(tipWorld, cWorld);
+                                float sumR = chestCg.Colliders[ci].Radius + vCtrl.breastSpringBone.m_hitRadius;
+                                if (dist < sumR) restOverlap = true;
+                            }
+                        }
+                    }
+
+                    // Build breast-region edge list & find rest tip vertex for BakeMesh strain/protrusion verification
+                    var breastEdges = new List<(int a, int b, float restLen)>();
+                    int tipVertIdx = -1;
+                    float restBreastMaxZ = 0f;
+                    Vector3 restTipChest = Vector3.zero;
+                    if (bodySmr != null && vCtrl != null && vCtrl.chestBone != null)
+                    {
+                        bodySmr.BakeMesh(tmpBake);
+                        var rv = tmpBake.vertices;
+                        float bestZ = -999f;
+                        for (int vi = 0; vi < rv.Length; vi++)
+                        {
+                            Vector3 wp = bodySmr.transform.TransformPoint(rv[vi]);
+                            if (wp.x < -0.02f && wp.x > -0.16f && wp.y > 0.78f && wp.y < 0.90f && wp.z > bestZ)
+                            {
+                                bestZ = wp.z;
+                                tipVertIdx = vi;
+                            }
+                        }
+                        if (tipVertIdx >= 0)
+                        {
+                            restBreastMaxZ = bestZ;
+                            restTipChest = vCtrl.chestBone.InverseTransformPoint(bodySmr.transform.TransformPoint(rv[tipVertIdx]));
+                        }
+
+                        var tris = bodySmr.sharedMesh.triangles;
+                        var seenEdges = new HashSet<long>();
+                        for (int ti = 0; ti < tris.Length; ti += 3)
+                        {
+                            int[] tri = { tris[ti], tris[ti + 1], tris[ti + 2] };
+                            for (int ei = 0; ei < 3; ei++)
+                            {
+                                int a = tri[ei], b = tri[(ei + 1) % 3];
+                                if (a > b) { int tmp = a; a = b; b = tmp; }
+                                long key = ((long)a << 32) | (uint)b;
+                                if (!seenEdges.Add(key)) continue;
+                                Vector3 wa = bodySmr.transform.TransformPoint(rv[a]);
+                                Vector3 wb = bodySmr.transform.TransformPoint(rv[b]);
+                                Vector3 mid = (wa + wb) * 0.5f;
+                                if (Mathf.Abs(mid.x) < 0.16f && mid.y > 0.77f && mid.y < 0.96f && mid.z > 0.01f)
+                                {
+                                    float rl = Vector3.Distance(wa, wb);
+                                    if (rl > 1e-4f) breastEdges.Add((a, b, rl));
+                                }
+                            }
+                        }
+                    }
+
+                    // 5. Deterministic 300-frame capture + real-time strain & framing verification
+                    float maxStretchAll = 1f;
+                    float minCompAll = 1f;
+                    float maxTipDispCm = 0f;
+                    float maxHandLagCm = 0f;
+                    float maxSquish = 0f;
+                    int outOfFrameFrames = 0;
+                    float[] phaseMaxSt = new float[7];
+                    float[] phaseMinCp = new float[7];
+                    for (int pi = 0; pi < 7; pi++) { phaseMaxSt[pi] = 1f; phaseMinCp[pi] = 1f; }
+
+                    for (int frame = 0; frame < totalFrames; frame++)
+                    {
+                        float elapsed = frame * dt;
+                        harness.StepDeterministicDemo(elapsed, dt);
+
+                        for (int s = 0; s < physicsSubsteps; s++)
+                        {
+                            foreach (var hf in handFollowers)
+                            {
+                                if (hf != null && hf.isActiveAndEnabled) hf.StepTracking(subDt);
+                            }
+                            Physics.Simulate(subDt);
+                        }
+
+                        foreach (var sb in vSpringBones)
+                        {
+                            if (sb != null && sb.isActiveAndEnabled) sb.ManualUpdate(dt);
+                        }
+
+                        if (vCtrl != null && vCtrl.isActiveAndEnabled)
+                        {
+                            vCtrl.StepSoftBody(dt);
+                            maxSquish = Mathf.Max(maxSquish, Mathf.Max(vCtrl.LastLeftSquish, vCtrl.LastRightSquish));
+                        }
+
+                        foreach (var hf in handFollowers)
+                        {
+                            if (hf != null && hf.isActiveAndEnabled)
+                            {
+                                maxHandLagCm = Mathf.Max(maxHandLagCm, hf.CurrentLagDistance * 100f);
+                            }
+                        }
+
+                        // Framing & BakeMesh deformation check
+                        if (vCtrl != null && vCtrl.chestBone != null)
+                        {
+                            Vector3 vpChest = cam.WorldToViewportPoint(vCtrl.chestBone.position);
+                            if (vpChest.z <= 0f || vpChest.x < 0.10f || vpChest.x > 0.90f || vpChest.y < 0.10f || vpChest.y > 0.90f)
+                            {
+                                outOfFrameFrames++;
+                            }
+
+                            if (bodySmr != null && breastEdges.Count > 0)
+                            {
+                                bodySmr.BakeMesh(tmpBake);
+                                var vv = tmpBake.vertices;
+                                if (tipVertIdx >= 0)
+                                {
+                                    Vector3 curTipChest = vCtrl.chestBone.InverseTransformPoint(bodySmr.transform.TransformPoint(vv[tipVertIdx]));
+                                    float dispCm = Vector3.Distance(curTipChest, restTipChest) * 100f;
+                                    if (dispCm > maxTipDispCm) maxTipDispCm = dispCm;
+                                }
+
+                                int phaseIdx = elapsed < 1.5f ? 0
+                                    : elapsed < 3.0f ? 1
+                                    : elapsed < 5.0f ? 2
+                                    : elapsed < 5.8f ? 3
+                                    : elapsed < 7.0f ? 4
+                                    : elapsed < 8.6f ? 5 : 6;
+
+                                for (int ei = 0; ei < breastEdges.Count; ei++)
+                                {
+                                    var e = breastEdges[ei];
+                                    float ratio = Vector3.Distance(
+                                        bodySmr.transform.TransformPoint(vv[e.a]),
+                                        bodySmr.transform.TransformPoint(vv[e.b])) / e.restLen;
+                                    if (ratio > maxStretchAll) maxStretchAll = ratio;
+                                    if (ratio < minCompAll) minCompAll = ratio;
+                                    if (ratio > phaseMaxSt[phaseIdx]) phaseMaxSt[phaseIdx] = ratio;
+                                    if (ratio < phaseMinCp[phaseIdx]) phaseMinCp[phaseIdx] = ratio;
+                                }
+                            }
+                        }
+
+                        cam.Render();
+                        RenderTexture.active = rt;
+                        tex.ReadPixels(new Rect(0, 0, tileSize, tileSize), 0, 0, false);
+                        tex.Apply(false);
+                        RenderTexture.active = null;
+                        GL.Flush();
+
+                        File.WriteAllBytes(Path.Combine(slotDir, $"frame_{frame:D04}.png"), tex.EncodeToPNG());
+
+                        if ((frame + 1) % 10 == 0)
+                        {
+                            System.Threading.Thread.Sleep(5);
+                        }
+                    }
+
+                    string label = FormatBodyVariantLabel(activeGo.name, vCtrl);
+                    tileLabels.Add(label);
+
+                    string phaseSummary = string.Join(",", Enumerable.Range(0, 7).Select(pi => $"{phaseMaxSt[pi]:F2}x/{phaseMinCp[pi]:F2}x"));
+                    Debug.Log(
+                        $"DIAG_VARIANT[{slot} idx={vIdx} {activeGo.name}]: Mats={matsWithTex}/{matCount} ErrShaders={errorShaderCount} " +
+                        $"BS(Big={bsBig:F0},Cow={bsCow:F0}) RestTipZ={restBreastMaxZ * 100f:F2}cm OVERLAP={restOverlap} " +
+                        $"MaxTipDisp={maxTipDispCm:F2}cm MaxStrain={maxStretchAll:F2}x/{minCompAll:F2}x " +
+                        $"HandLag={maxHandLagCm:F2}cm MaxSquish={maxSquish:F3} OutOfFrame={outOfFrameFrames}/{totalFrames} " +
+                        $"Phases=[{phaseSummary}]");
+
+                    variantMetricsJson.Add(
+                        "{"
+                        + $"\"name\":\"{activeGo.name}\","
+                        + $"\"mats_with_tex\":{matsWithTex},\"mats_total\":{matCount},\"error_shaders\":{errorShaderCount},"
+                        + $"\"bs_big\":{bsBig.ToString("F0", CultureInfo.InvariantCulture)},\"bs_cow\":{bsCow.ToString("F0", CultureInfo.InvariantCulture)},"
+                        + $"\"rest_tip_z_cm\":{(restBreastMaxZ * 100f).ToString("F2", CultureInfo.InvariantCulture)},"
+                        + $"\"rest_overlap\":{(restOverlap ? "true" : "false")},"
+                        + $"\"max_tip_disp_cm\":{maxTipDispCm.ToString("F2", CultureInfo.InvariantCulture)},"
+                        + $"\"max_stretch\":{maxStretchAll.ToString("F2", CultureInfo.InvariantCulture)},"
+                        + $"\"min_comp\":{minCompAll.ToString("F2", CultureInfo.InvariantCulture)},"
+                        + $"\"max_hand_lag_cm\":{maxHandLagCm.ToString("F2", CultureInfo.InvariantCulture)},"
+                        + $"\"out_of_frame\":{outOfFrameFrames}"
+                        + "}");
+                }
+            }
+            finally
+            {
+                cam.targetTexture = prevTarget;
+                RenderTexture.active = prevActive;
+                UnityEngine.Object.DestroyImmediate(tex);
+                UnityEngine.Object.DestroyImmediate(tmpBake);
+                rt.Release();
+                UnityEngine.Object.DestroyImmediate(rt);
+
+                Physics.simulationMode = prevSimMode;
+                RestoreSwappedMaterials(swappedMats);
+                for (int i = 0; i < allSmrs.Length; i++)
+                {
+                    if (allSmrs[i] != null)
+                    {
+                        allSmrs[i].forceMatrixRecalculationPerRender = savedForceRecalc[i];
+                        allSmrs[i].updateWhenOffscreen = savedUpdateOffscreen[i];
+                    }
+                }
+                for (int i = 0; i < allSpringBones.Length; i++)
+                {
+                    if (allSpringBones[i] != null)
+                    {
+                        allSpringBones[i].m_updateType = savedSpringUpdateTypes[i];
+                    }
+                }
+                // Restore scene transforms & default variant [0]
+                if (harness.posturePivot != null)
+                {
+                    harness.posturePivot.position = initPivotPos;
+                    harness.posturePivot.rotation = initPivotRot;
+                }
+                cam.transform.position = initCamPos;
+                cam.transform.rotation = initCamRot;
+                harness.SelectVariant(0);
+                SoftBodyContactSource.ClearAllRegistered();
+            }
+
+            // Compose horizontal side-by-side comparison MP4 with top variant headers & bottom live phase caption bar
+            int n = tileLabels.Count;
+            var inputsSb = new System.Text.StringBuilder();
+            var filterSb = new System.Text.StringBuilder();
+            string fontPath = "C\\:/Windows/Fonts/arialbd.ttf";
+            for (int slot = 0; slot < n; slot++)
+            {
+                string pat = Path.Combine(DefaultTempFramesDir, $"v{slot}", "frame_%04d.png");
+                inputsSb.Append($"-framerate {fps} -i \"{pat}\" ");
+                string safeLabel = tileLabels[slot].Replace(":", "\\:").Replace("'", "");
+                filterSb.Append(
+                    $"[{slot}:v]" +
+                    $"drawbox=x=0:y=0:w=iw:h=36:color=black@0.72:t=fill," +
+                    $"drawtext=fontfile='{fontPath}':text='{safeLabel}':fontcolor=white:fontsize=18:x=(w-text_w)/2:y=9," +
+                    $"drawbox=x=0:y=0:w=iw:h=ih:color=white@0.35:t=1[v{slot}];");
+            }
+            for (int slot = 0; slot < n; slot++) filterSb.Append($"[v{slot}]");
+            filterSb.Append($"hstack=inputs={n},");
+            filterSb.Append(
+                $"drawbox=x=0:y=ih-30:w=iw:h=30:color=black@0.68:t=fill," +
+                $"drawtext=fontfile='{fontPath}':text='0.0-1.5s  Upright Jump (24cm) & TayunTayun Ring':fontcolor=0xFFF0A0:fontsize=16:x=(w-text_w)/2:y=h-23:enable='between(t,0.0,1.49)'," +
+                $"drawtext=fontfile='{fontPath}':text='1.5-3.0s  Side-Step & 30deg Twist':fontcolor=0xFFF0A0:fontsize=16:x=(w-text_w)/2:y=h-23:enable='between(t,1.5,2.99)'," +
+                $"drawtext=fontfile='{fontPath}':text='3.0-5.0s  Forward Lean 65deg (Gravity Hang)':fontcolor=0xA0F0FF:fontsize=16:x=(w-text_w)/2:y=h-23:enable='between(t,3.0,4.99)'," +
+                $"drawtext=fontfile='{fontPath}':text='5.0-7.0s  Supine 82deg (Outward Spread & Flatten)':fontcolor=0xA0F0FF:fontsize=16:x=(w-text_w)/2:y=h-23:enable='between(t,5.0,6.99)'," +
+                $"drawtext=fontfile='{fontPath}':text='7.0-7.8s  Physics Hand Push (Subtle Mode)':fontcolor=0xB0FFB0:fontsize=16:x=(w-text_w)/2:y=h-23:enable='between(t,7.0,7.79)'," +
+                $"drawtext=fontfile='{fontPath}':text='7.8-8.6s  Physics Hand Push (Full Mode)':fontcolor=0xB0FFB0:fontsize=16:x=(w-text_w)/2:y=h-23:enable='between(t,7.8,8.59)'," +
+                $"drawtext=fontfile='{fontPath}':text='8.6-10.0s  Grab Pull & Snap-Release Rebound':fontcolor=0xFFB8D0:fontsize=16:x=(w-text_w)/2:y=h-23:enable='between(t,8.6,10.5)'[out]");
+
+            var psi = new ProcessStartInfo
+            {
+                FileName = DefaultFfmpegPath,
+                Arguments = $"-y {inputsSb}-filter_complex \"{filterSb}\" -map \"[out]\" -c:v libx264 -pix_fmt yuv420p -crf 23 -movflags +faststart \"{outputMp4Path}\"",
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true
+            };
+
+            using (var proc = Process.Start(psi))
+            {
+                string stderr = proc.StandardError.ReadToEnd();
+                proc.WaitForExit();
+                if (proc.ExitCode != 0)
+                {
+                    throw new InvalidOperationException($"ffmpeg body variants compare compose failed (exit {proc.ExitCode}): {stderr}");
+                }
+            }
+
+            try
+            {
+                Directory.Delete(DefaultTempFramesDir, true);
+            }
+            catch
+            {
+                // Ignore temp cleanup race
+            }
+
+            long sizeBytes = new FileInfo(outputMp4Path).Length;
+            string projectRootNorm = Path.GetFullPath(Path.Combine(Application.dataPath, "..", ".."));
+            string relOut = outputMp4Path.StartsWith(projectRootNorm, StringComparison.OrdinalIgnoreCase)
+                ? outputMp4Path.Substring(projectRootNorm.Length).TrimStart('\\', '/').Replace('\\', '/')
+                : outputMp4Path.Replace('\\', '/');
+
+            string json = "{"
+                + $"\"output_path\":\"{relOut}\","
+                + $"\"scene_path\":\"{scenePath}\","
+                + $"\"width\":{tileSize * n},"
+                + $"\"height\":{tileSize},"
+                + $"\"fps\":{fps},"
+                + $"\"frames\":{totalFrames},"
+                + $"\"duration_sec\":{durationSec.ToString("F2", CultureInfo.InvariantCulture)},"
+                + $"\"file_size_bytes\":{sizeBytes},"
+                + $"\"variants\":[{string.Join(",", variantMetricsJson)}]"
+                + "}";
+            Debug.Log("RESULT_JSON:" + json);
+        }
+
+        private static string FormatBodyVariantLabel(string goName, SoftBodyBreastController ctrl)
+        {
+            if (ctrl != null)
+            {
+                switch (ctrl.bodyShape)
+                {
+                    case MilltinaNoBraBodyShape.NoBra_Big100_Cow0:
+                        return "Big100_Cow0 (Big 100 / Cow 0)";
+                    case MilltinaNoBraBodyShape.NoBra_Big0_Cow100:
+                        return "Big0_Cow100 (Big 0 / Cow 100)";
+                    case MilltinaNoBraBodyShape.NoBra_Big100_Cow100:
+                        return "Big100_Cow100 (Big 100 / Cow 100)";
+                }
+            }
+            return goName;
+        }
+
+        /// <summary>
+        /// Batchmode entry point: runs the EXACT same 10s self-arm collision choreography as
+        /// VrcRealPbSelfArmDriver (UpperArm squeeze, Forearm cross, Self-Hand press & release, Open rest),
+        /// logs quantitative per-phase penetration/displacement/strain metrics vs REAL VRCPhysBone 007,
+        /// and composes a labeled side-by-side comparison MP4 (LEFT: REAL | RIGHT: Unity 6).
+        /// </summary>
+        public static void RecordSelfArmRealVsUnity6CompareBatch()
+        {
+            try
+            {
+                string projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, "..", ".."));
+                string realRefMp4 = @"D:\vr-workspace\tools\uv\tmp\vrc_real_selfarm_ref.mp4";
+                string outArg = GetArg(Environment.GetCommandLineArgs(), "-previewOutput", "work_unity/previews/milltina_selfarm_real_vs_unity6_compare_v01.mp4");
+                string outMp4 = Path.IsPathRooted(outArg) ? outArg : Path.GetFullPath(Path.Combine(projectRoot, outArg));
+                if (!File.Exists(realRefMp4))
+                {
+                    throw new FileNotFoundException($"Real VRCPhysBone self-arm reference MP4 not found at {realRefMp4}");
+                }
+
+                Scene scene = EditorSceneManager.OpenScene(DefaultScenePath, OpenSceneMode.Single);
+                Camera cam = Camera.main ?? UnityEngine.Object.FindFirstObjectByType<Camera>();
+                var harness = UnityEngine.Object.FindFirstObjectByType<SoftBodyTestHarness>();
+                harness.PrepareDeterministicDemo();
+                harness.SelectVariant(0); // Milltina_NoBra_Big100_Cow100
+
+                GameObject activeGo = harness.variantInstances[0];
+                var ctrl = activeGo.GetComponent<SoftBodyBreastController>();
+                var springBones = activeGo.GetComponentsInChildren<VRMSpringBone>(false);
+                var activeSmrs = activeGo.GetComponentsInChildren<SkinnedMeshRenderer>(false);
+                var animators = activeGo.GetComponentsInChildren<Animator>(true);
+                foreach (var a in animators) a.enabled = false;
+
+                // Hide VR hand sphere out of view during self-arm benchmark
+                if (harness.handTargetTransform != null) harness.handTargetTransform.position = new Vector3(2.0f, 0.8f, 2.0f);
+                if (harness.physicsHand != null) harness.physicsHand.transform.position = new Vector3(2.0f, 0.8f, 2.0f);
+
+                Transform FindDeep(Transform r, string n)
+                {
+                    if (r.name == n) return r;
+                    for (int i = 0; i < r.childCount; i++) { var f = FindDeep(r.GetChild(i), n); if (f != null) return f; }
+                    return null;
+                }
+
+                Transform chest = ctrl.chestBone;
+                Transform breastL = ctrl.breastLeft;
+                Transform breastR = ctrl.breastRight;
+                Transform upperArmL = FindDeep(activeGo.transform, "Upper_arm_L");
+                Transform lowerArmL = FindDeep(activeGo.transform, "Lower_arm_L");
+                Transform handL = FindDeep(activeGo.transform, "Hand_L");
+                Transform upperArmR = FindDeep(activeGo.transform, "Upper_arm_R");
+                Transform lowerArmR = FindDeep(activeGo.transform, "Lower_arm_R");
+                Transform handR = FindDeep(activeGo.transform, "Hand_R");
+
+                SkinnedMeshRenderer bodySmr = null;
+                int matCount = 0, matsWithTex = 0, errShaders = 0;
+                foreach (var smr in activeSmrs)
+                {
+                    if (smr.name == "Milltina_body") bodySmr = smr;
+                    smr.forceMatrixRecalculationPerRender = true;
+                    smr.updateWhenOffscreen = true;
+                    foreach (var m in smr.sharedMaterials)
+                    {
+                        if (m == null) continue;
+                        matCount++;
+                        if (m.shader == null || m.shader.name == "Hidden/InternalErrorShader") errShaders++;
+                        if ((m.HasProperty("_BaseMap") && m.GetTexture("_BaseMap") != null) ||
+                            (m.HasProperty("_MainTex") && m.GetTexture("_MainTex") != null)) matsWithTex++;
+                    }
+                }
+
+                foreach (var sb in springBones)
+                {
+                    sb.m_updateType = VRMSpringBone.SpringBoneUpdateType.Manual;
+                    sb.Setup(force: true);
+                    sb.ExternalForce = Vector3.zero;
+                    sb.ReinitializeRotation();
+                }
+                ctrl.EnsurePreset();
+                ctrl.ApplyBodyShape();
+                ctrl.SyncSpringBoneFromPreset();
+                ctrl.SyncSurfaceColliders();
+                ctrl.ResetSimulationState();
+
+                // Match VrcRealPbSelfArmBenchmark camera identically!
+                cam.clearFlags = CameraClearFlags.SolidColor;
+                cam.backgroundColor = new Color(0.22f, 0.25f, 0.30f, 1f);
+                cam.fieldOfView = 36f;
+                cam.nearClipPlane = 0.05f;
+                cam.transform.position = new Vector3(0.22f, 0.90f, 1.04f);
+                cam.transform.LookAt(new Vector3(0f, 0.84f, 0.04f));
+
+                int tileSize = 480;
+                int fps = 30;
+                float durationSec = 10.0f;
+                int totalFrames = 300;
+                float dt = 1f / fps;
+
+                if (Directory.Exists(DefaultTempFramesDir)) Directory.Delete(DefaultTempFramesDir, true);
+                Directory.CreateDirectory(DefaultTempFramesDir);
+
+                Quaternion restUArmL = upperArmL.localRotation, restLArmL = lowerArmL.localRotation;
+                Quaternion restUArmR = upperArmR.localRotation, restLArmR = lowerArmR.localRotation;
+                Vector3 restElbowL = lowerArmL.position, restHandL = handL.position;
+                Vector3 restElbowR = lowerArmR.position, restHandR = handR.position;
+
+                SimulationMode prevSim = Physics.simulationMode;
+                Physics.simulationMode = SimulationMode.Script;
+                var rt = new RenderTexture(tileSize, tileSize, 24, RenderTextureFormat.ARGB32);
+                var tex = new Texture2D(tileSize, tileSize, TextureFormat.RGB24, false);
+                var tmpBake = new Mesh();
+                var swappedMats = SwapTransparentLilToonForBatchmode(activeSmrs);
+
+                try
+                {
+                    cam.targetTexture = rt;
+                    // Progressive GPU warm-up
+                    foreach (var smr in activeSmrs) smr.enabled = false;
+                    cam.Render(); RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, tileSize, tileSize), 0, 0, false); RenderTexture.active = null; GL.Flush();
+                    foreach (var smr in activeSmrs)
+                    {
+                        smr.enabled = true;
+                        cam.Render(); RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, tileSize, tileSize), 0, 0, false); RenderTexture.active = null; GL.Flush();
+                    }
+
+                    // Settle 8 frames at rest
+                    for (int w = 0; w < 8; w++)
+                    {
+                        foreach (var sb in springBones) sb.ManualUpdate(dt);
+                        ctrl.StepSoftBody(dt);
+                    }
+
+                    bodySmr.BakeMesh(tmpBake);
+                    var v0 = tmpBake.vertices;
+                    int tipIdxL = -1, tipIdxR = -1;
+                    float bestZL = -999f, bestZR = -999f;
+                    var breastVertsL = new List<int>();
+                    var breastVertsR = new List<int>();
+                    for (int i = 0; i < v0.Length; i++)
+                    {
+                        Vector3 wp = bodySmr.transform.TransformPoint(v0[i]);
+                        if (wp.y > 0.78f && wp.y < 0.90f)
+                        {
+                            if (wp.x < -0.02f && wp.x > -0.16f && wp.z > bestZL) { bestZL = wp.z; tipIdxL = i; }
+                            if (wp.x > 0.02f && wp.x < 0.16f && wp.z > bestZR) { bestZR = wp.z; tipIdxR = i; }
+                        }
+                        if (wp.y > 0.77f && wp.y < 0.91f && wp.z > 0.065f)
+                        {
+                            if (wp.x < -0.005f && wp.x > -0.16f) breastVertsL.Add(i);
+                            else if (wp.x > 0.005f && wp.x < 0.16f) breastVertsR.Add(i);
+                        }
+                    }
+                    Vector3 restTipChestL = chest.InverseTransformPoint(bodySmr.transform.TransformPoint(v0[tipIdxL]));
+                    Vector3 restTipChestR = chest.InverseTransformPoint(bodySmr.transform.TransformPoint(v0[tipIdxR]));
+                    Quaternion restBreastRotL = breastL.localRotation;
+
+                    var breastEdges = new List<(int a, int b, float restLen)>();
+                    var tris = bodySmr.sharedMesh.triangles;
+                    var seen = new HashSet<long>();
+                    for (int ti = 0; ti < tris.Length; ti += 3)
+                    {
+                        int[] tri = { tris[ti], tris[ti + 1], tris[ti + 2] };
+                        for (int ei = 0; ei < 3; ei++)
+                        {
+                            int a = tri[ei], b = tri[(ei + 1) % 3];
+                            if (a > b) { int tmp = a; a = b; b = tmp; }
+                            long key = ((long)a << 32) | (uint)b;
+                            if (!seen.Add(key)) continue;
+                            Vector3 wa = bodySmr.transform.TransformPoint(v0[a]);
+                            Vector3 wb = bodySmr.transform.TransformPoint(v0[b]);
+                            Vector3 mid = (wa + wb) * 0.5f;
+                            if (Mathf.Abs(mid.x) < 0.16f && mid.y > 0.77f && mid.y < 0.96f && mid.z > 0.01f)
+                            {
+                                float rl = Vector3.Distance(wa, wb);
+                                if (rl > 1e-4f) breastEdges.Add((a, b, rl));
+                            }
+                        }
+                    }
+
+                    var phMaxTipL = new Vector3[4];
+                    var phMaxTipMagL = new float[4];
+                    var phMaxTipMagR = new float[4];
+                    var phMaxRotL = new float[4];
+                    var phMinScaleL = new float[] { 1f, 1f, 1f, 1f };
+                    var phMaxStretch = new float[] { 1f, 1f, 1f, 1f };
+                    var phMinComp = new float[] { 1f, 1f, 1f, 1f };
+                    var phMaxPenMm = new float[4];
+                    int outOfFrame = 0;
+
+                    float SmoothStep01(float x) { x = Mathf.Clamp01(x); return x * x * (3f - 2f * x); }
+                    void AimBone(Transform bone, Transform child, Vector3 targetChildWorld)
+                    {
+                        Vector3 curDir = child.position - bone.position;
+                        Vector3 wantDir = targetChildWorld - bone.position;
+                        if (curDir.sqrMagnitude < 1e-8f || wantDir.sqrMagnitude < 1e-8f) return;
+                        bone.rotation = Quaternion.FromToRotation(curDir.normalized, wantDir.normalized) * bone.rotation;
+                    }
+                    float DistSeg(Vector3 p, Vector3 a, Vector3 b)
+                    {
+                        Vector3 ab = b - a;
+                        float lsq = ab.sqrMagnitude;
+                        if (lsq < 1e-8f) return Vector3.Distance(p, a);
+                        return Vector3.Distance(p, a + ab * Mathf.Clamp01(Vector3.Dot(p - a, ab) / lsq));
+                    }
+
+                    for (int frame = 0; frame < totalFrames; frame++)
+                    {
+                        float t = frame * dt;
+                        upperArmL.localRotation = restUArmL; lowerArmL.localRotation = restLArmL;
+                        upperArmR.localRotation = restUArmR; lowerArmR.localRotation = restLArmR;
+
+                        Vector3 targetElbowL = restElbowL, targetHandL = restHandL;
+                        Vector3 targetElbowR = restElbowR, targetHandR = restHandR;
+
+                        if (t < 3.0f)
+                        {
+                            float w = 0f;
+                            if (t >= 0.35f && t < 1.35f) w = SmoothStep01((t - 0.35f) / 1.0f);
+                            else if (t >= 1.35f && t < 2.20f) w = 1f;
+                            else if (t >= 2.20f) w = 1f - SmoothStep01((t - 2.20f) / 0.75f);
+
+                            targetElbowL = Vector3.Lerp(restElbowL, new Vector3(-0.088f, 0.775f, 0.085f), w);
+                            targetHandL  = Vector3.Lerp(restHandL,  new Vector3(-0.075f, 0.680f, 0.250f), w);
+                            targetElbowR = Vector3.Lerp(restElbowR, new Vector3( 0.088f, 0.775f, 0.085f), w);
+                            targetHandR  = Vector3.Lerp(restHandR,  new Vector3( 0.075f, 0.680f, 0.250f), w);
+                        }
+                        else if (t < 6.0f)
+                        {
+                            float lt = t - 3.0f;
+                            float w = lt < 1.10f ? SmoothStep01(lt / 1.10f) : lt < 2.15f ? 1f : 1f - SmoothStep01((lt - 2.15f) / 0.80f);
+                            targetElbowL = Vector3.Lerp(restElbowL, new Vector3(-0.145f, 0.755f, 0.105f), w);
+                            targetHandL  = Vector3.Lerp(restHandL,  new Vector3( 0.075f, 0.825f, 0.095f), w);
+                            targetElbowR = Vector3.Lerp(restElbowR, new Vector3( 0.145f, 0.770f, 0.125f), w);
+                            targetHandR  = Vector3.Lerp(restHandR,  new Vector3(-0.075f, 0.845f, 0.110f), w);
+                        }
+                        else if (t < 8.5f)
+                        {
+                            float lt = t - 6.0f;
+                            float w = 0f, rub = 0f;
+                            if (lt < 0.80f) w = SmoothStep01(lt / 0.80f);
+                            else if (lt < 1.75f) { w = 1f; rub = Mathf.Sin((lt - 0.80f) * 6.5f); }
+                            else w = 1f - SmoothStep01((lt - 1.75f) / 0.55f);
+
+                            targetElbowR = Vector3.Lerp(restElbowR, new Vector3(0.115f, 0.775f, 0.135f), w);
+                            targetHandR  = Vector3.Lerp(restHandR,  new Vector3(-0.055f + rub * 0.025f, 0.835f + rub * 0.015f, 0.090f), w);
+                        }
+
+                        AimBone(upperArmL, lowerArmL, targetElbowL);
+                        AimBone(lowerArmL, handL, targetHandL);
+                        AimBone(upperArmR, lowerArmR, targetElbowR);
+                        AimBone(lowerArmR, handR, targetHandR);
+
+                        foreach (var sb in springBones) sb.ManualUpdate(dt);
+                        ctrl.StepSoftBody(dt);
+
+                        Vector3 vp = cam.WorldToViewportPoint(chest.position);
+                        if (vp.z <= 0f || vp.x < 0.10f || vp.x > 0.90f || vp.y < 0.10f || vp.y > 0.90f) outOfFrame++;
+
+                        int ph = t < 3.0f ? 0 : t < 6.0f ? 1 : t < 8.5f ? 2 : 3;
+                        bodySmr.BakeMesh(tmpBake);
+                        var vv = tmpBake.vertices;
+
+                        Vector3 curTipL = chest.InverseTransformPoint(bodySmr.transform.TransformPoint(vv[tipIdxL]));
+                        Vector3 curTipR = chest.InverseTransformPoint(bodySmr.transform.TransformPoint(vv[tipIdxR]));
+                        Vector3 dL = (curTipL - restTipChestL) * 100f;
+                        Vector3 dR = (curTipR - restTipChestR) * 100f;
+                        if (dL.magnitude > phMaxTipMagL[ph]) { phMaxTipMagL[ph] = dL.magnitude; phMaxTipL[ph] = dL; }
+                        if (dR.magnitude > phMaxTipMagR[ph]) phMaxTipMagR[ph] = dR.magnitude;
+
+                        float rotL = Quaternion.Angle(restBreastRotL, breastL.localRotation);
+                        if (rotL > phMaxRotL[ph]) phMaxRotL[ph] = rotL;
+                        float minScL = Mathf.Min(breastL.localScale.x, Mathf.Min(breastL.localScale.y, breastL.localScale.z));
+                        if (minScL < phMinScaleL[ph]) phMinScaleL[ph] = minScL;
+
+                        for (int ei = 0; ei < breastEdges.Count; ei++)
+                        {
+                            var e = breastEdges[ei];
+                            float ratio = Vector3.Distance(
+                                bodySmr.transform.TransformPoint(vv[e.a]),
+                                bodySmr.transform.TransformPoint(vv[e.b])) / e.restLen;
+                            if (ratio > phMaxStretch[ph]) phMaxStretch[ph] = ratio;
+                            if (ratio < phMinComp[ph]) phMinComp[ph] = ratio;
+                        }
+
+                        // Exact same limb penetration metric as VrcRealPbSelfArmDriver
+                        Vector3 uL0 = upperArmL.position, uL1 = lowerArmL.position, lL1 = handL.position;
+                        Vector3 hL = handL.position + (handL.position - lowerArmL.position).normalized * 0.035f;
+                        Vector3 uR0 = upperArmR.position, uR1 = lowerArmR.position, lR1 = handR.position;
+                        Vector3 hR = handR.position + (handR.position - lowerArmR.position).normalized * 0.035f;
+                        float maxPen = 0f;
+                        void CheckSet(List<int> idxs)
+                        {
+                            for (int k = 0; k < idxs.Count; k++)
+                            {
+                                Vector3 p = bodySmr.transform.TransformPoint(vv[idxs[k]]);
+                                maxPen = Mathf.Max(maxPen, 0.025f - DistSeg(p, uL0, uL1));
+                                maxPen = Mathf.Max(maxPen, 0.024f - DistSeg(p, uL1, lL1));
+                                maxPen = Mathf.Max(maxPen, 0.024f - Vector3.Distance(p, hL));
+                                maxPen = Mathf.Max(maxPen, 0.025f - DistSeg(p, uR0, uR1));
+                                maxPen = Mathf.Max(maxPen, 0.024f - DistSeg(p, uR1, lR1));
+                                maxPen = Mathf.Max(maxPen, 0.024f - Vector3.Distance(p, hR));
+                            }
+                        }
+                        CheckSet(breastVertsL);
+                        CheckSet(breastVertsR);
+                        float penMm = maxPen * 1000f;
+                        if (penMm > phMaxPenMm[ph]) phMaxPenMm[ph] = penMm;
+
+                        if (frame == 50 || frame == 140 || frame == 215 || frame == 280)
+                        {
+                            Debug.Log($"U6_SELFARM_SAMPLE[f={frame:D3} t={t:F2}s]: " +
+                                      $"tipL_cm=({dL.x:+0.0;-0.0},{dL.y:+0.0;-0.0},{dL.z:+0.0;-0.0}) tipR_cm=({dR.x:+0.0;-0.0},{dR.y:+0.0;-0.0},{dR.z:+0.0;-0.0}) " +
+                                      $"rotL={rotL:F1}deg scaleL={breastL.localScale:F3} penMm={penMm:F1}");
+                        }
+
+                        cam.Render();
+                        RenderTexture.active = rt;
+                        tex.ReadPixels(new Rect(0, 0, tileSize, tileSize), 0, 0, false);
+                        tex.Apply(false);
+                        RenderTexture.active = null;
+                        GL.Flush();
+
+                        File.WriteAllBytes(Path.Combine(DefaultTempFramesDir, $"frame_{frame:D04}.png"), tex.EncodeToPNG());
+                        if ((frame + 1) % 10 == 0) System.Threading.Thread.Sleep(5);
+                    }
+
+                    Debug.Log($"U6_SELFARM_CHECK: Mats={matsWithTex}/{matCount} ErrShaders={errShaders} SelfLimbCols={(ctrl.selfLimbColliders?.Length ?? 0)} OutOfFrame={outOfFrame}/{totalFrames}");
+                    string[] phNames = { "Squeeze(0-3s)", "Cross(3-6s)", "HandPress(6-8.5s)", "Open(8.5-10s)" };
+                    for (int ph = 0; ph < 4; ph++)
+                    {
+                        Debug.Log($"U6_SELFARM_PHASE[{phNames[ph]}]: " +
+                                  $"maxTipL={phMaxTipMagL[ph]:F2}cm({phMaxTipL[ph].x:+0.0;-0.0},{phMaxTipL[ph].y:+0.0;-0.0},{phMaxTipL[ph].z:+0.0;-0.0}) " +
+                                  $"maxTipR={phMaxTipMagR[ph]:F2}cm maxRotL={phMaxRotL[ph]:F1}deg minScaleL={phMinScaleL[ph]:F3} " +
+                                  $"strain={phMaxStretch[ph]:F2}x/{phMinComp[ph]:F2}x maxPen={phMaxPenMm[ph]:F1}mm");
+                    }
+                }
+                finally
+                {
+                    cam.targetTexture = null;
+                    RenderTexture.active = null;
+                    UnityEngine.Object.DestroyImmediate(tex);
+                    UnityEngine.Object.DestroyImmediate(tmpBake);
+                    rt.Release();
+                    UnityEngine.Object.DestroyImmediate(rt);
+                    Physics.simulationMode = prevSim;
+                    RestoreSwappedMaterials(swappedMats);
+                    SoftBodyContactSource.ClearAllRegistered();
+                }
+
+                // Compose LEFT (REAL VRCPhysBone 007 Self-Arm) | RIGHT (Unity 6 Calibrated 007 Self-Arm)
+                string u6Pat = Path.Combine(DefaultTempFramesDir, "frame_%04d.png");
+                string fontPath = "C\\:/Windows/Fonts/arialbd.ttf";
+                string fc =
+                    $"[0:v]drawbox=x=0:y=0:w=iw:h=36:color=black@0.72:t=fill,drawtext=fontfile='{fontPath}':text='LEFT - REAL VRCPhysBone 007 (Self-Arm)':fontcolor=white:fontsize=17:x=(w-text_w)/2:y=9,drawbox=x=0:y=0:w=iw:h=ih:color=white@0.35:t=1[left];" +
+                    $"[1:v]drawbox=x=0:y=0:w=iw:h=36:color=black@0.72:t=fill,drawtext=fontfile='{fontPath}':text='RIGHT - Unity 6 OpenXR 007 (Self-Arm)':fontcolor=lime:fontsize=17:x=(w-text_w)/2:y=9,drawbox=x=0:y=0:w=iw:h=ih:color=white@0.35:t=1[right];" +
+                    $"[left][right]hstack=inputs=2," +
+                    $"drawbox=x=0:y=ih-30:w=iw:h=30:color=black@0.68:t=fill," +
+                    $"drawtext=fontfile='{fontPath}':text='0.0-3.0s  Phase 1 - Upper Arm Adduction Squeeze':fontcolor=0xFFF0A0:fontsize=16:x=(w-text_w)/2:y=h-23:enable='between(t,0.0,2.99)'," +
+                    $"drawtext=fontfile='{fontPath}':text='3.0-6.0s  Phase 2 - Forearm Cross Across Chest':fontcolor=0xA0F0FF:fontsize=16:x=(w-text_w)/2:y=h-23:enable='between(t,3.0,5.99)'," +
+                    $"drawtext=fontfile='{fontPath}':text='6.0-8.5s  Phase 3 - Self Right Hand Press & Release':fontcolor=0xB0FFB0:fontsize=16:x=(w-text_w)/2:y=h-23:enable='between(t,6.0,8.49)'," +
+                    $"drawtext=fontfile='{fontPath}':text='8.5-10.0s  Phase 4 - Open Arms & Rest Settle':fontcolor=0xFFB8D0:fontsize=16:x=(w-text_w)/2:y=h-23:enable='between(t,8.5,10.5)'[out]";
+
+                string outDir = Path.GetDirectoryName(outMp4);
+                if (!string.IsNullOrEmpty(outDir)) Directory.CreateDirectory(outDir);
+
+                var psi = new ProcessStartInfo
+                {
+                    FileName = DefaultFfmpegPath,
+                    Arguments = $"-y -i \"{realRefMp4}\" -framerate {fps} -i \"{u6Pat}\" -filter_complex \"{fc}\" -map \"[out]\" -c:v libx264 -pix_fmt yuv420p -crf 23 -movflags +faststart \"{outMp4}\"",
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    CreateNoWindow = true
+                };
+                using (var proc = Process.Start(psi))
+                {
+                    string stderr = proc.StandardError.ReadToEnd();
+                    proc.WaitForExit();
+                    if (proc.ExitCode != 0) throw new InvalidOperationException($"ffmpeg self-arm compare failed: {stderr}");
                 }
 
                 try { Directory.Delete(DefaultTempFramesDir, true); } catch { }

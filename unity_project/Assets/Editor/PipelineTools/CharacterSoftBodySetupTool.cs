@@ -665,8 +665,12 @@ namespace VRGame.Editor.PipelineTools
                 Transform upperArmR = FindTransformByName(armature, "Upper_arm_R");
                 Transform lowerArmL = FindTransformByName(armature, "Lower_arm_L");
                 Transform lowerArmR = FindTransformByName(armature, "Lower_arm_R");
+                Transform handL = FindTransformByName(armature, "Hand_L");
+                Transform handR = FindTransformByName(armature, "Hand_R");
                 Transform upperLegL = FindTransformByName(armature, "Upper_leg_L");
                 Transform upperLegR = FindTransformByName(armature, "Upper_leg_R");
+                Transform lowerLegL = FindTransformByName(armature, "lower_leg_L");
+                Transform lowerLegR = FindTransformByName(armature, "lower_leg_R");
                 Transform breastL = FindTransformByName(armature, "Breast_L");
                 Transform breastR = FindTransformByName(armature, "Breast_R");
                 Transform breastTipL = FindTransformByName(armature, "Breast_L.001");
@@ -714,10 +718,12 @@ namespace VRGame.Editor.PipelineTools
                 });
                 totalSphereColliders += AddLimbColliderGroup(colliderGroups, upperArmL, lowerArmL, 0.045f, 3);
                 totalSphereColliders += AddLimbColliderGroup(colliderGroups, upperArmR, lowerArmR, 0.045f, 3);
-                totalSphereColliders += AddLimbColliderGroup(colliderGroups, lowerArmL, null, 0.038f, 2, 0.14f);
-                totalSphereColliders += AddLimbColliderGroup(colliderGroups, lowerArmR, null, 0.038f, 2, 0.14f);
-                totalSphereColliders += AddLimbColliderGroup(colliderGroups, upperLegL, null, 0.072f, 3, 0.24f);
-                totalSphereColliders += AddLimbColliderGroup(colliderGroups, upperLegR, null, 0.072f, 3, 0.24f);
+                totalSphereColliders += AddLimbColliderGroup(colliderGroups, lowerArmL, handL, 0.038f, 2, 0.14f);
+                totalSphereColliders += AddLimbColliderGroup(colliderGroups, lowerArmR, handR, 0.038f, 2, 0.14f);
+                if (handL != null) totalSphereColliders += AddColliderGroup(colliderGroups, handL, new[] { Sphere(Vector3.zero, 0.036f) });
+                if (handR != null) totalSphereColliders += AddColliderGroup(colliderGroups, handR, new[] { Sphere(Vector3.zero, 0.036f) });
+                totalSphereColliders += AddLimbColliderGroup(colliderGroups, upperLegL, lowerLegL, 0.072f, 3, 0.24f);
+                totalSphereColliders += AddLimbColliderGroup(colliderGroups, upperLegR, lowerLegR, 0.072f, 3, 0.24f);
 
                 sharedColliderGroupCount = colliderGroups.Count;
                 var sharedCollidersArray = colliderGroups.ToArray();
@@ -801,6 +807,11 @@ namespace VRGame.Editor.PipelineTools
                 controller.additionalSpringBones = extraSpringBones.ToArray();
                 controller.surfaceColliderLeft = surfL;
                 controller.surfaceColliderRight = surfR;
+                controller.selfLimbColliders = BuildSelfLimbColliders(
+                    upperArmL, lowerArmL, handL,
+                    upperArmR, lowerArmR, handR,
+                    upperLegL, lowerLegL,
+                    upperLegR, lowerLegR);
                 controller.ApplyBodyShape();
 
                 // Remap to external .mat assets (lilToon URP) under Assets/GameCharacters/Milltina/Materials/
@@ -1261,6 +1272,57 @@ namespace VRGame.Editor.PipelineTools
             }
             EditorUtility.SetDirty(mat);
             renderer.sharedMaterial = mat;
+        }
+
+        private static SelfLimbCollider[] BuildSelfLimbColliders(
+            Transform upperArmL, Transform lowerArmL, Transform handL,
+            Transform upperArmR, Transform lowerArmR, Transform handR,
+            Transform upperLegL, Transform lowerLegL,
+            Transform upperLegR, Transform lowerLegR)
+        {
+            var list = new List<SelfLimbCollider>();
+            void AddCapsule(string label, Transform start, Transform end, float startFrac, float radius, float strength)
+            {
+                if (start == null || end == null) return;
+                list.Add(new SelfLimbCollider
+                {
+                    name = label,
+                    startBone = start,
+                    endBone = end,
+                    startFraction = startFrac,
+                    localOffset = Vector3.zero,
+                    radius = radius,
+                    pushStrength = strength
+                });
+            }
+            void AddHandSphere(string label, Transform hand, Transform lowerArm, float radius, float strength)
+            {
+                if (hand == null) return;
+                Vector3 fwdLocal = lowerArm != null
+                    ? hand.InverseTransformDirection((hand.position - lowerArm.position).normalized)
+                    : Vector3.up;
+                list.Add(new SelfLimbCollider
+                {
+                    name = label,
+                    startBone = hand,
+                    endBone = null,
+                    startFraction = 0f,
+                    localOffset = fwdLocal * 0.035f,
+                    radius = radius,
+                    pushStrength = strength
+                });
+            }
+
+            // Matches marshmallow_PB 053.asset UpperArm (r=0.025)/UpperLeg (r=0.060) + VRChat Hand + Forearm anti-clipping
+            AddCapsule("UpperArm_L", upperArmL, lowerArmL, 0.15f, 0.026f, 1.0f);
+            AddCapsule("UpperArm_R", upperArmR, lowerArmR, 0.15f, 0.026f, 1.0f);
+            AddCapsule("LowerArm_L", lowerArmL, handL, 0.05f, 0.026f, 1.0f);
+            AddCapsule("LowerArm_R", lowerArmR, handR, 0.05f, 0.026f, 1.0f);
+            AddHandSphere("Hand_L", handL, lowerArmL, 0.030f, 1.0f);
+            AddHandSphere("Hand_R", handR, lowerArmR, 0.030f, 1.0f);
+            AddCapsule("UpperLeg_L", upperLegL, lowerLegL, 0.10f, 0.060f, 1.0f);
+            AddCapsule("UpperLeg_R", upperLegR, lowerLegR, 0.10f, 0.060f, 1.0f);
+            return list.ToArray();
         }
 
         private static Transform FindTransformByName(Transform root, string targetName)

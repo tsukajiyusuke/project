@@ -45,6 +45,9 @@ namespace VRGame.SoftBody
         public SphereCollider surfaceColliderLeft;
         public SphereCollider surfaceColliderRight;
 
+        [Header("Self-Limb Colliders (Model's Own Arms, Forearms, Hands & Thighs)")]
+        public SelfLimbCollider[] selfLimbColliders;
+
         private struct BreastRuntimeState
         {
             public bool initialized;
@@ -66,6 +69,9 @@ namespace VRGame.SoftBody
             public Vector3 tipLagVelocity;
             public Vector3 grabOffsetLocal;
             public Vector3 prevGrabOffsetLocal;
+            public Vector3 smoothedSelfLimbPush;
+            public Vector3 prevSelfLimbPush;
+            public float currentSelfLimbSquish;
             public float currentSquish;
             public SoftBodyContactSource activeGrabber;
         }
@@ -201,6 +207,9 @@ namespace VRGame.SoftBody
             _stateL.tipLagVelocity = Vector3.zero;
             _stateL.grabOffsetLocal = Vector3.zero;
             _stateL.prevGrabOffsetLocal = Vector3.zero;
+            _stateL.smoothedSelfLimbPush = Vector3.zero;
+            _stateL.prevSelfLimbPush = Vector3.zero;
+            _stateL.currentSelfLimbSquish = 0f;
             _stateL.currentSquish = 0f;
             _stateL.activeGrabber = null;
 
@@ -213,6 +222,9 @@ namespace VRGame.SoftBody
             _stateR.tipLagVelocity = Vector3.zero;
             _stateR.grabOffsetLocal = Vector3.zero;
             _stateR.prevGrabOffsetLocal = Vector3.zero;
+            _stateR.smoothedSelfLimbPush = Vector3.zero;
+            _stateR.prevSelfLimbPush = Vector3.zero;
+            _stateR.currentSelfLimbSquish = 0f;
             _stateR.currentSquish = 0f;
             _stateR.activeGrabber = null;
 
@@ -665,16 +677,119 @@ namespace VRGame.SoftBody
                 grabRotLocal = Quaternion.Euler(pitch, yaw, 0f);
             }
 
+            // 5b. Self-Limb Anti-Penetration (Model's own UpperArm, LowerArm, Hand, UpperLeg — calibrated to marshmallow_PB 053 + 007!)
+            Vector3 selfLimbPushRawChest = Vector3.zero;
+            float targetSelfLimbSquish = 0f;
+            if (preset.enableSelfLimbCollision && selfLimbColliders != null && selfLimbColliders.Length > 0)
+            {
+                Vector3 restRootWorld = breast.parent.TransformPoint(st.restLocalPos);
+                Vector3 restFwdWorld = breast.parent.TransformDirection(st.restLocalRot * st.localForwardAxis).normalized;
+                // Match marshmallow_PB 053 PhysBone collision sphere center (~0.096m forward of root, radius ~0.058m)
+                Vector3 probeCenterWorld = restRootWorld + restFwdWorld * (len * 0.58f);
+                float probeRadius = Mathf.Max(0.035f, rigTuning.collisionRadius * 0.86f);
+                float maxSinglePen = 0f;
+
+                for (int li = 0; li < selfLimbColliders.Length; li++)
+                {
+                    var limb = selfLimbColliders[li];
+                    if (limb.startBone == null || limb.radius <= 1e-4f || limb.pushStrength <= 1e-4f) continue;
+
+                    Vector3 segA, segB;
+                    bool isCapsule = limb.endBone != null;
+                    if (isCapsule)
+                    {
+                        Vector3 p0 = limb.startBone.position;
+                        Vector3 p1 = limb.endBone.position;
+                        segA = Vector3.Lerp(p0, p1, Mathf.Clamp(limb.startFraction, 0f, 0.5f));
+                        segB = p1;
+                    }
+                    else
+                    {
+                        segA = limb.startBone.TransformPoint(limb.localOffset);
+                        segB = segA;
+                    }
+
+                    EvaluateLimbProbe(probeCenterWorld, probeRadius, segA, segB, isCapsule, limb.radius, out float pen, out Vector3 dirWorld);
+                    if (pen > 1e-4f)
+                    {
+                        float scaledPen = pen * limb.pushStrength * preset.selfLimbPushGain;
+                        if (scaledPen > maxSinglePen) maxSinglePen = scaledPen;
+                        Vector3 dirChest = chestBone.InverseTransformDirection(dirWorld);
+
+                        // Envelope resolution: only add the incremental separation not already satisfied along dirChest
+                        // (prevents 3x push stacking when collinear UpperArm + LowerArm + Hand touch simultaneously!)
+                        float alreadyAlongDir = Vector3.Dot(selfLimbPushRawChest, dirChest);
+                        if (scaledPen > alreadyAlongDir)
+                        {
+                            selfLimbPushRawChest += dirChest * (scaledPen - alreadyAlongDir);
+                        }
+
+                        // Compute squish from penetration depth (higher when pressing inward against the ribcage)
+                        float inwardDot = Mathf.Clamp01(-Vector3.Dot(dirChest, restFwd));
+                        float normPen = Mathf.Clamp01(scaledPen / Mathf.Max(0.035f, rigTuning.collisionRadius * 1.15f));
+                        float sq = normPen * (0.55f + 0.55f * inwardDot) * preset.selfLimbSquishGain;
+                        if (sq > targetSelfLimbSquish) targetSelfLimbSquish = sq;
+                    }
+                }
+
+                if (maxSinglePen > 1e-4f)
+                {
+                    selfLimbPushRawChest = Vector3.ClampMagnitude(selfLimbPushRawChest, maxSinglePen * 1.18f);
+                }
+            }
+
+            // Smooth self-limb push (fast attack to prevent clipping, smooth release for natural rebound)
+            float selfFollowRate = selfLimbPushRawChest.sqrMagnitude >= st.smoothedSelfLimbPush.sqrMagnitude
+                ? preset.selfLimbFollowSpeed
+                : preset.selfLimbFollowSpeed * 0.65f;
+            st.smoothedSelfLimbPush = Vector3.Lerp(st.smoothedSelfLimbPush, selfLimbPushRawChest, 1f - Mathf.Exp(-selfFollowRate * dt));
+            st.currentSelfLimbSquish = Mathf.Lerp(st.currentSelfLimbSquish, Mathf.Clamp01(targetSelfLimbSquish), 1f - Mathf.Exp(-16f * dt));
+
+            // Inject subtle rebound velocity into Stage 1 when a pressing self-limb pulls away cleanly
+            Vector3 selfLimbDelta = st.smoothedSelfLimbPush - st.prevSelfLimbPush;
+            if (st.prevSelfLimbPush.sqrMagnitude > 1e-5f && selfLimbPushRawChest.sqrMagnitude < st.prevSelfLimbPush.sqrMagnitude * 0.5f)
+            {
+                st.stage1Velocity += selfLimbDelta * 10f;
+            }
+            st.prevSelfLimbPush = st.smoothedSelfLimbPush;
+
+            // Split self-limb displacement cleanly without double-counting:
+            //   rootShare goes to Buffer_Limit-clamped root slide, (1 - rootShare) goes to arc rotation!
+            float rootShare = Mathf.Clamp01(preset.selfLimbRootShare);
+            Vector3 selfLimbRootPushChest = st.smoothedSelfLimbPush * rootShare;
+            float maxSelfBack = Mathf.Max(0.006f, preset.maxSelfLimbBackwardMeters);
+            float maxSelfLat = Mathf.Max(0.006f, preset.maxSelfLimbLateralMeters);
+            selfLimbRootPushChest.x = Mathf.Clamp(selfLimbRootPushChest.x, -maxSelfLat, maxSelfLat);
+            selfLimbRootPushChest.y = Mathf.Clamp(selfLimbRootPushChest.y, -maxSelfLat, maxSelfLat);
+            selfLimbRootPushChest.z = Mathf.Clamp(selfLimbRootPushChest.z, -maxSelfBack, maxSelfLat * 0.7f);
+
+            Quaternion selfLimbRotChest = Quaternion.identity;
+            if (st.smoothedSelfLimbPush.sqrMagnitude > 1e-7f)
+            {
+                Vector3 transversePush = st.smoothedSelfLimbPush - restFwd * Vector3.Dot(st.smoothedSelfLimbPush, restFwd);
+                Vector3 rotTipTarget = restFwd * len + transversePush * (1f - rootShare);
+                if (rotTipTarget.sqrMagnitude > 1e-6f)
+                {
+                    selfLimbRotChest = Quaternion.FromToRotation(restFwd, rotTipTarget.normalized);
+                    float selfAng = Quaternion.Angle(Quaternion.identity, selfLimbRotChest);
+                    if (selfAng > preset.selfLimbMaxAngleDeg)
+                    {
+                        selfLimbRotChest = Quaternion.RotateTowards(Quaternion.identity, selfLimbRotChest, preset.selfLimbMaxAngleDeg);
+                    }
+                }
+            }
+
             // Combine rotations and translations
             Vector3 restPosOffset = rigTuning.restLocalPositionOffsetL;
             if (!isLeft) restPosOffset.x = -restPosOffset.x;
 
-            totalPosOffsetChest = restPosOffset + parallelOffsetChest + gravityDeltaChest + contactPushChest + st.grabOffsetLocal;
+            totalPosOffsetChest = restPosOffset + parallelOffsetChest + gravityDeltaChest + contactPushChest + selfLimbRootPushChest + st.grabOffsetLocal;
             float supinePosAllowance = supineSmooth * gravWeight * (preset.supineBackwardSinkMeters + preset.supineOutwardSlideMeters);
-            float maxTotalPos = preset.maxTranslationMeters + supinePosAllowance + (enableGrab ? preset.maxGrabPullMeters : maxLat * 0.5f);
+            float selfLimbPosAllowance = st.smoothedSelfLimbPush.sqrMagnitude > 1e-7f ? Mathf.Max(maxSelfBack, maxSelfLat) : 0f;
+            float maxTotalPos = preset.maxTranslationMeters + supinePosAllowance + selfLimbPosAllowance + (enableGrab ? preset.maxGrabPullMeters : maxLat * 0.5f);
             totalPosOffsetChest = Vector3.ClampMagnitude(totalPosOffsetChest, maxTotalPos);
-            // Hard Buffer_Limit guard on backward (-Z) sink during hand contact, while allowing smooth supine gravity flattening!
-            float maxBackwardZ = maxBack * 1.25f + supineSmooth * gravWeight * preset.supineBackwardSinkMeters;
+            // Hard Buffer_Limit guard on backward (-Z) sink during hand/self-limb contact, while allowing smooth supine gravity flattening!
+            float maxBackwardZ = Mathf.Max(maxBack * 1.25f, st.smoothedSelfLimbPush.sqrMagnitude > 1e-7f ? maxSelfBack : 0f) + supineSmooth * gravWeight * preset.supineBackwardSinkMeters;
             if (totalPosOffsetChest.z < -maxBackwardZ)
             {
                 totalPosOffsetChest.z = -maxBackwardZ;
@@ -688,7 +803,7 @@ namespace VRGame.SoftBody
             );
 
             // All delta rotations are consistently expressed in CHEST local space!
-            totalRotDeltaLocal = primaryPlusInertiaChest * gravityRotChest * contactRotChest * grabRotLocal;
+            totalRotDeltaLocal = primaryPlusInertiaChest * gravityRotChest * contactRotChest * selfLimbRotChest * grabRotLocal;
 
             // 6. Optional secondary tip flex (disabled for Milltina because Breast_L.001 weights collarbone skin, not tip)
             tipFlexDeltaChest = Quaternion.identity;
@@ -708,6 +823,15 @@ namespace VRGame.SoftBody
                 // 1. Gentle hand contact squish (strictly capped at maxSquishScale=0.14 for zero upper-slope distortion)
                 finalScale = ApplyVolumeSquish(finalScale, st.currentSquish, st.localForwardAxis);
 
+                // 1b. Self-limb compression squish (arm squeeze / forearm cross / self-hand press)
+                if (st.currentSelfLimbSquish > 1e-4f)
+                {
+                    float selfSq = Mathf.Clamp(st.currentSelfLimbSquish * preset.maxSelfLimbSquishScale, 0f, preset.maxSelfLimbSquishScale);
+                    float compress = Mathf.Max(0.68f, 1f - selfSq);
+                    float expand = 1f + selfSq * preset.volumePreserveRatio;
+                    finalScale = ApplyAxisScale(finalScale, st.localForwardAxis, compress, expand);
+                }
+
                 // 2. Supine gravity flattening + outward radial spread (matched to MPB_L_Scale.anim: axial ~0.76x, radial ~1.20x!)
                 if (supineBlend > 1e-4f)
                 {
@@ -717,7 +841,7 @@ namespace VRGame.SoftBody
                 }
 
                 // 3. Motion / forward-lean / grab stretch (suppressed when squished or lying supine)
-                float stretchFade = 1f - Mathf.Clamp01(Mathf.Max(st.currentSquish * 1.5f, supineBlend));
+                float stretchFade = 1f - Mathf.Clamp01(Mathf.Max(Mathf.Max(st.currentSquish, st.currentSelfLimbSquish) * 1.5f, supineBlend));
                 float stretch = Mathf.Clamp((motionStretch * stretchFade + grabStretch) * preset.maxStretchScale, 0f, preset.maxStretchScale);
                 if (stretch > 1e-4f)
                 {
@@ -727,6 +851,42 @@ namespace VRGame.SoftBody
             }
 
             predictedTipWorld = breastCenterWorld + chestBone.TransformDirection(totalPosOffsetChest);
+        }
+
+        private static void EvaluateLimbProbe(
+            Vector3 probeWorld,
+            float probeRadius,
+            Vector3 segA,
+            Vector3 segB,
+            bool isCapsule,
+            float limbRadius,
+            out float penetration,
+            out Vector3 pushDirWorld)
+        {
+            Vector3 closest = segA;
+            if (isCapsule)
+            {
+                Vector3 ab = segB - segA;
+                float lenSq = ab.sqrMagnitude;
+                if (lenSq > 1e-8f)
+                {
+                    float t = Mathf.Clamp01(Vector3.Dot(probeWorld - segA, ab) / lenSq);
+                    closest = segA + ab * t;
+                }
+            }
+            Vector3 diff = probeWorld - closest;
+            float dist = diff.magnitude;
+            float combined = probeRadius + limbRadius;
+            if (dist < combined && dist > 1e-5f)
+            {
+                penetration = combined - dist;
+                pushDirWorld = diff / dist;
+            }
+            else
+            {
+                penetration = 0f;
+                pushDirWorld = Vector3.zero;
+            }
         }
 
         private Vector3 ApplyVolumeSquish(Vector3 baseScale, float squish01, Vector3 forwardAxisLocal)

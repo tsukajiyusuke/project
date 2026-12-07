@@ -50,6 +50,15 @@ MonoBehaviour:
   subtleContactSquishGain: 0.25
   maxContactBackwardMeters: 0.014
   maxContactLateralMeters: 0.022
+  enableSelfLimbCollision: 1
+  selfLimbPushGain: 0.88
+  selfLimbRootShare: 0.32
+  selfLimbMaxAngleDeg: 22
+  selfLimbSquishGain: 0.9
+  maxSelfLimbSquishScale: 0.16
+  maxSelfLimbBackwardMeters: 0.018
+  maxSelfLimbLateralMeters: 0.018
+  selfLimbFollowSpeed: 20
   grabReachMeters: 0.16
   maxGrabPullMeters: 0.048
   maxGrabPullAngleDeg: 28
