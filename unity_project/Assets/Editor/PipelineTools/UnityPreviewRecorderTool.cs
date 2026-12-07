@@ -2903,6 +2903,192 @@ namespace VRGame.Editor.PipelineTools
         }
 
         /// <summary>
+        /// Batchmode entry point: renders crisp Front & True-Side T-pose PNG comparison sheets
+        /// for all 3 official body variants in MilltinaSoftBodyTest.unity and logs BlendShape/material/overlap checks.
+        /// </summary>
+        public static void RenderOfficialThreeVariantsFrontSideBatch()
+        {
+            try
+            {
+                if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+                    throw new InvalidOperationException("GPU rendering is required.");
+                if (!File.Exists(DefaultFfmpegPath))
+                    throw new FileNotFoundException($"ffmpeg not found at {DefaultFfmpegPath}");
+
+                string projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, "..", ".."));
+                string frontRel = "work_unity/previews/milltina_3variants_nipple_on_front_v01.png";
+                string sideRel  = "work_unity/previews/milltina_3variants_nipple_on_side_v01.png";
+                string frontOut = Path.Combine(projectRoot, frontRel);
+                string sideOut  = Path.Combine(projectRoot, sideRel);
+                Directory.CreateDirectory(Path.GetDirectoryName(frontOut));
+
+                Scene scene = EditorSceneManager.OpenScene(DefaultScenePath, OpenSceneMode.Single);
+                Camera cam = Camera.main ?? UnityEngine.Object.FindFirstObjectByType<Camera>();
+                var harness = UnityEngine.Object.FindFirstObjectByType<SoftBodyTestHarness>();
+                harness.PrepareDeterministicDemo();
+                if (harness.handTargetTransform != null) harness.handTargetTransform.gameObject.SetActive(false);
+                if (harness.physicsHand != null) harness.physicsHand.gameObject.SetActive(false);
+
+                int[] order = new[] { 1, 0, 2 }; // Big100_Cow0 | Big100_Cow100 | PlusXL
+                var allSmrs = new List<SkinnedMeshRenderer>();
+                foreach (var v in harness.variantInstances)
+                    if (v != null) allSmrs.AddRange(v.GetComponentsInChildren<SkinnedMeshRenderer>(true));
+                foreach (var s in allSmrs) { s.forceMatrixRecalculationPerRender = true; s.updateWhenOffscreen = true; }
+                var swappedMats = SwapTransparentLilToonForBatchmode(allSmrs.ToArray());
+
+                if (Directory.Exists(DefaultTempFramesDir)) Directory.Delete(DefaultTempFramesDir, true);
+                Directory.CreateDirectory(DefaultTempFramesDir);
+
+                int tileW = 480, tileH = 600;
+                cam.clearFlags = CameraClearFlags.SolidColor;
+                cam.backgroundColor = new Color(0.22f, 0.25f, 0.30f, 1f);
+                cam.fieldOfView = 34f;
+                cam.nearClipPlane = 0.05f;
+
+                var rt = new RenderTexture(tileW, tileH, 24, RenderTextureFormat.ARGB32);
+                var tex = new Texture2D(tileW, tileH, TextureFormat.RGB24, false);
+                var tmpBake = new Mesh();
+                var topLabels = new List<string>();
+                var botLabels = new List<string>();
+
+                try
+                {
+                    cam.targetTexture = rt;
+                    for (int slot = 0; slot < order.Length; slot++)
+                    {
+                        int vIdx = order[slot];
+                        harness.SelectVariant(vIdx);
+                        GameObject go = harness.variantInstances[vIdx];
+                        var ctrl = go.GetComponent<SoftBodyBreastController>();
+                        foreach (var a in go.GetComponentsInChildren<Animator>(true)) a.enabled = false;
+                        ctrl.EnsurePreset();
+                        ctrl.ApplyBodyShape();
+
+                        var vSmrs = go.GetComponentsInChildren<SkinnedMeshRenderer>(false);
+                        foreach (var s in vSmrs) s.enabled = false;
+                        cam.Render(); RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, tileW, tileH), 0, 0, false); RenderTexture.active = null; GL.Flush();
+                        SkinnedMeshRenderer bodySmr = null;
+                        int mats = 0, matsTex = 0, errSh = 0;
+                        foreach (var s in vSmrs)
+                        {
+                            s.enabled = true;
+                            if (s.name == "Milltina_body") bodySmr = s;
+                            foreach (var m in s.sharedMaterials)
+                            {
+                                if (m == null) continue;
+                                mats++;
+                                if (m.shader == null || m.shader.name == "Hidden/InternalErrorShader") errSh++;
+                                if ((m.HasProperty("_BaseMap") && m.GetTexture("_BaseMap") != null) ||
+                                    (m.HasProperty("_MainTex") && m.GetTexture("_MainTex") != null)) matsTex++;
+                            }
+                            cam.Render(); RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, tileW, tileH), 0, 0, false); RenderTexture.active = null; GL.Flush();
+                        }
+
+                        float wBig = -1f, wCow = -1f, wNipWear = -1f, wNipNo = -1f;
+                        float tipZCm = 0f;
+                        if (bodySmr != null && bodySmr.sharedMesh != null)
+                        {
+                            int iBig = bodySmr.sharedMesh.GetBlendShapeIndex("(Wear bra)Breasts_Big");
+                            int iCow = bodySmr.sharedMesh.GetBlendShapeIndex("(Wear bra)Breasts_Cow");
+                            int iNW  = bodySmr.sharedMesh.GetBlendShapeIndex("(Wear bra)Nipple_ON");
+                            int iNN  = bodySmr.sharedMesh.GetBlendShapeIndex("(No bra)Nipple_ON");
+                            if (iBig >= 0) wBig = bodySmr.GetBlendShapeWeight(iBig);
+                            if (iCow >= 0) wCow = bodySmr.GetBlendShapeWeight(iCow);
+                            if (iNW  >= 0) wNipWear = bodySmr.GetBlendShapeWeight(iNW);
+                            if (iNN  >= 0) wNipNo   = bodySmr.GetBlendShapeWeight(iNN);
+
+                            bodySmr.BakeMesh(tmpBake);
+                            float bestZ = -999f;
+                            foreach (var v in tmpBake.vertices)
+                            {
+                                Vector3 wp = bodySmr.transform.TransformPoint(v);
+                                if (wp.x < -0.01f && wp.x > -0.18f && wp.y > 0.72f && wp.y < 0.92f && wp.z > bestZ) bestZ = wp.z;
+                            }
+                            tipZCm = bestZ * 100f;
+                        }
+
+                        cam.transform.position = new Vector3(0.00f, 0.85f, 1.00f);
+                        cam.transform.LookAt(new Vector3(0.00f, 0.82f, 0.05f), Vector3.up);
+                        cam.Render(); RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, tileW, tileH), 0, 0, false); tex.Apply(false); RenderTexture.active = null; GL.Flush();
+                        File.WriteAllBytes(Path.Combine(DefaultTempFramesDir, $"front_{slot}.png"), tex.EncodeToPNG());
+
+                        cam.transform.position = new Vector3(1.00f, 0.84f, 0.08f);
+                        cam.transform.LookAt(new Vector3(0.00f, 0.82f, 0.08f), Vector3.up);
+                        cam.Render(); RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, tileW, tileH), 0, 0, false); tex.Apply(false); RenderTexture.active = null; GL.Flush();
+                        File.WriteAllBytes(Path.Combine(DefaultTempFramesDir, $"side_{slot}.png"), tex.EncodeToPNG());
+
+                        topLabels.Add(FormatBodyVariantLabel(go.name, ctrl));
+                        botLabels.Add($"Nipple_ON={wNipWear:F0} | TipZ={tipZCm:F2}cm | Mats={matsTex}/{mats}");
+                        Debug.Log($"NIPPLE_CHECK[{slot} {go.name}]: Mats={matsTex}/{mats} ErrShaders={errSh} BS(Big={wBig:F0},Cow={wCow:F0},WearNippleON={wNipWear:F0},NoBraNippleON={wNipNo:F0}) TipZ={tipZCm:F2}cm");
+                    }
+                }
+                finally
+                {
+                    cam.targetTexture = null;
+                    RenderTexture.active = null;
+                    UnityEngine.Object.DestroyImmediate(tex);
+                    UnityEngine.Object.DestroyImmediate(tmpBake);
+                    rt.Release();
+                    UnityEngine.Object.DestroyImmediate(rt);
+                    RestoreSwappedMaterials(swappedMats);
+                    harness.SelectVariant(0);
+                }
+
+                void ComposeSheet(string prefix, string viewTitle, string outPng)
+                {
+                    var inp = new System.Text.StringBuilder();
+                    var fc = new System.Text.StringBuilder();
+                    string fontPath = "C\\:/Windows/Fonts/arialbd.ttf";
+                    for (int i = 0; i < order.Length; i++)
+                    {
+                        string p = Path.Combine(DefaultTempFramesDir, $"{prefix}_{i}.png");
+                        inp.Append($"-i \"{p}\" ");
+                        string tTop = topLabels[i].Replace(":", "\\:").Replace("'", "");
+                        string tBot = botLabels[i].Replace(":", "\\:").Replace("'", "");
+                        fc.Append(
+                            $"[{i}:v]" +
+                            $"drawbox=x=0:y=0:w=iw:h=38:color=black@0.76:t=fill," +
+                            $"drawtext=fontfile='{fontPath}':text='{tTop}':fontcolor=0x90FF90:fontsize=17:x=(w-text_w)/2:y=10," +
+                            $"drawbox=x=0:y=ih-30:w=iw:h=30:color=black@0.74:t=fill," +
+                            $"drawtext=fontfile='{fontPath}':text='{tBot}':fontcolor=white:fontsize=13:x=(w-text_w)/2:y=h-21," +
+                            $"drawbox=x=0:y=0:w=iw:h=ih:color=white@0.35:t=1[v{i}];");
+                    }
+                    fc.Append($"[v0][v1][v2]hstack=inputs=3," +
+                              $"pad=iw:ih+36:0:36:color=0x161920," +
+                              $"drawtext=fontfile='{fontPath}':text='{viewTitle}':fontcolor=0xFFF0A0:fontsize=19:x=(w-text_w)/2:y=8[out]");
+
+                    var psi = new ProcessStartInfo
+                    {
+                        FileName = DefaultFfmpegPath,
+                        Arguments = $"-y {inp}-filter_complex \"{fc}\" -map \"[out]\" -frames:v 1 \"{outPng}\"",
+                        UseShellExecute = false,
+                        RedirectStandardOutput = true,
+                        RedirectStandardError = true,
+                        CreateNoWindow = true
+                    };
+                    using (var proc = Process.Start(psi))
+                    {
+                        string stderr = proc.StandardError.ReadToEnd();
+                        proc.WaitForExit();
+                        if (proc.ExitCode != 0) throw new InvalidOperationException($"ffmpeg failed: {stderr}");
+                    }
+                }
+
+                ComposeSheet("front", "Milltina 3 Official Variants (Wear bra)Nipple_ON=100 - FRONT VIEW", frontOut);
+                ComposeSheet("side",  "Milltina 3 Official Variants (Wear bra)Nipple_ON=100 - TRUE SIDE VIEW", sideOut);
+                try { Directory.Delete(DefaultTempFramesDir, true); } catch { }
+
+                Debug.Log($"RESULT_JSON:{{\"front_png\":\"{frontRel}\",\"side_png\":\"{sideRel}\",\"front_size_bytes\":{new FileInfo(frontOut).Length},\"side_size_bytes\":{new FileInfo(sideOut).Length}}}");
+                EditorApplication.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("PREVIEW_RECORDER_ERROR: " + ex);
+                EditorApplication.Exit(1);
+            }
+        }
+
+        /// <summary>
         /// Temporarily substitutes Hidden/lilToonTransparent* with Hidden/lilToonCutout* in memory during
         /// batchmode preview capture (restored in finally). Avoids Unity 6000.3 URP + NVIDIA Blackwell
         /// nvlddmkm Event 153 / DXGI_ERROR_DEVICE_HUNG TDR on lts_trans.shader without modifying .mat assets.

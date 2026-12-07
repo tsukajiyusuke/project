@@ -159,9 +159,14 @@ namespace VRGame.SoftBody
                     {
                         smr.SetBlendShapeWeight(i, rigTuning.breastsCowWeight);
                     }
+                    else if (string.Equals(bsName, "(Wear bra)Nipple_ON", StringComparison.OrdinalIgnoreCase))
+                    {
+                        smr.SetBlendShapeWeight(i, rigTuning.nippleOnWeight);
+                    }
                     else if (string.Equals(bsName, "(Wear bra)Breasts_Normal", StringComparison.OrdinalIgnoreCase) ||
                              string.Equals(bsName, "(No bra)Breasts_Cow", StringComparison.OrdinalIgnoreCase) ||
                              string.Equals(bsName, "(No bra)Breasts_Small", StringComparison.OrdinalIgnoreCase) ||
+                             string.Equals(bsName, "(No bra)Nipple_ON", StringComparison.OrdinalIgnoreCase) ||
                              string.Equals(bsName, "Breasts_Small", StringComparison.OrdinalIgnoreCase) ||
                              string.Equals(bsName, "Breasts_Flat", StringComparison.OrdinalIgnoreCase))
                     {

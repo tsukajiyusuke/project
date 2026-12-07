@@ -47,6 +47,7 @@ namespace VRGame.SoftBody
         public MilltinaNoBraBodyShape shape;
         [Range(0f, 100f)] public float breastsBigWeight;
         [Range(0f, 100f)] public float breastsCowWeight;
+        [Range(0f, 100f)] public float nippleOnWeight;
         public Vector3 restLocalPositionOffsetL;
         public Vector3 restLocalEulerOffsetL;
         public Vector3 restLocalScale;
@@ -71,6 +72,7 @@ namespace VRGame.SoftBody
                         shape = shape,
                         breastsBigWeight = 100f,
                         breastsCowWeight = 100f,
+                        nippleOnWeight = 100f,
                         restLocalPositionOffsetL = Vector3.zero,
                         restLocalEulerOffsetL = Vector3.zero,
                         restLocalScale = Vector3.one,
@@ -86,6 +88,7 @@ namespace VRGame.SoftBody
                         shape = shape,
                         breastsBigWeight = 100f,
                         breastsCowWeight = 0f,
+                        nippleOnWeight = 100f,
                         restLocalPositionOffsetL = Vector3.zero,
                         restLocalEulerOffsetL = Vector3.zero,
                         restLocalScale = Vector3.one,
@@ -102,6 +105,7 @@ namespace VRGame.SoftBody
                         shape = shape,
                         breastsBigWeight = 100f,
                         breastsCowWeight = 100f,
+                        nippleOnWeight = 100f,
                         // Baked directly onto Breast_L/R rest transform in Prefab Variant (zero runtime double-apply):
                         restLocalPositionOffsetL = Vector3.zero,
                         restLocalEulerOffsetL = Vector3.zero,

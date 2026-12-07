@@ -929,6 +929,10 @@ PrefabInstance:
       propertyPath: 'm_BlendShapeWeights.Array.data[21]'
       value: 100
       objectReference: {fileID: 0}
+    - target: {fileID: 6229565104806185251, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
+      propertyPath: 'm_BlendShapeWeights.Array.data[23]'
+      value: 100
+      objectReference: {fileID: 0}
     - target: {fileID: 6623748770826542370, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
       propertyPath: m_Quality
       value: 4
@@ -1222,6 +1226,7 @@ MonoBehaviour:
     shape: 0
     breastsBigWeight: 100
     breastsCowWeight: 100
+    nippleOnWeight: 100
     restLocalPositionOffsetL: {x: 0, y: 0, z: 0}
     restLocalEulerOffsetL: {x: 0, y: 0, z: 0}
     restLocalScale: {x: 1, y: 1, z: 1}
