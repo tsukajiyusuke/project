@@ -3584,6 +3584,477 @@ namespace VRGame.Editor.PipelineTools
         }
 
         /// <summary>
+        /// Reusable batchmode entry point: renders synchronized side-by-side BEFORE (-sourceFolder)
+        /// vs AFTER (-derivedFolder) comparison MP4 across all clips using the same camera framing
+        /// (Side-3/4 view by default so leg/ankle/posture edits are unmistakable) with SoftBody + VRMSpringBone active.
+        /// </summary>
+        public static void RecordMotionComparePreviewBatch()
+        {
+            try
+            {
+                string[] args = Environment.GetCommandLineArgs();
+                string projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, "..", ".."));
+                string scenePath = GetArg(args, "-previewScene", DefaultScenePath);
+                string beforeFolder = GetArg(args, "-motionFolder", "Assets/GameCharacters/Common/Motions/Paizuri_Vol1");
+                string afterFolder = GetArg(args, "-compareFolder", "Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Derived");
+                string outputArg = GetArg(args, "-previewOutput", "work_unity/previews/motion_compare_preview_v01.mp4");
+                string outputMp4 = Path.IsPathRooted(outputArg)
+                    ? outputArg
+                    : Path.GetFullPath(Path.Combine(projectRoot, outputArg));
+
+                int tileW = int.Parse(GetArg(args, "-tileWidth", "480"), CultureInfo.InvariantCulture);
+                int tileH = int.Parse(GetArg(args, "-tileHeight", "540"), CultureInfo.InvariantCulture);
+                int fps = int.Parse(GetArg(args, "-previewFps", "30"), CultureInfo.InvariantCulture);
+                float minClipSec = float.Parse(GetArg(args, "-minClipSec", "3.0"), CultureInfo.InvariantCulture);
+                float camAzDeg = float.Parse(GetArg(args, "-camAzDeg", "72.0"), CultureInfo.InvariantCulture);
+                float camElDeg = float.Parse(GetArg(args, "-camElDeg", "8.0"), CultureInfo.InvariantCulture);
+                string beforeLabel = GetArg(args, "-beforeLabel", "BEFORE");
+                string afterLabel = GetArg(args, "-afterLabel", "AFTER");
+
+                RecordMotionComparePreview(scenePath, beforeFolder, afterFolder, outputMp4, tileW, tileH, fps, minClipSec, camAzDeg, camElDeg, beforeLabel, afterLabel);
+                EditorApplication.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("PREVIEW_RECORDER_ERROR: " + ex);
+                EditorApplication.Exit(1);
+            }
+        }
+
+        public static void RecordMotionComparePreview(
+            string scenePath,
+            string beforeFolder,
+            string afterFolder,
+            string outputMp4Path,
+            int tileW,
+            int tileH,
+            int fps,
+            float minClipSec,
+            float camAzDeg,
+            float camElDeg,
+            string beforeLabel = "BEFORE",
+            string afterLabel = "AFTER")
+        {
+            if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+                throw new InvalidOperationException("GPU rendering is required for preview capture. Run Unity without -nographics.");
+            if (!File.Exists(DefaultFfmpegPath))
+                throw new FileNotFoundException($"ffmpeg not found at {DefaultFfmpegPath}");
+
+            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+
+            List<AnimationClip> LoadSorted(string folder)
+            {
+                var list = new List<AnimationClip>();
+                foreach (string guid in AssetDatabase.FindAssets("t:AnimationClip", new[] { folder }))
+                {
+                    var c = AssetDatabase.LoadAssetAtPath<AnimationClip>(AssetDatabase.GUIDToAssetPath(guid));
+                    if (c != null) list.Add(c);
+                }
+                list.Sort((a, b) => string.Compare(a.name, b.name, StringComparison.OrdinalIgnoreCase));
+                return list;
+            }
+
+            var beforeClips = LoadSorted(beforeFolder);
+            var afterClips = LoadSorted(afterFolder);
+            int pairCount = Mathf.Min(beforeClips.Count, afterClips.Count);
+            if (pairCount == 0)
+                throw new InvalidOperationException($"No paired AnimationClips found in '{beforeFolder}' and '{afterFolder}'.");
+
+            Scene scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+            if (!scene.IsValid())
+                throw new InvalidOperationException($"Failed to open scene: {scenePath}");
+
+            Camera cam = Camera.main ?? UnityEngine.Object.FindFirstObjectByType<Camera>();
+            if (cam == null)
+            {
+                var camGo = new GameObject("AutoPreviewCamera");
+                cam = camGo.AddComponent<Camera>();
+            }
+
+            var harness = UnityEngine.Object.FindFirstObjectByType<SoftBodyTestHarness>();
+            GameObject charGo = null;
+            if (harness != null)
+            {
+                harness.PrepareDeterministicDemo();
+                harness.SelectVariant(0);
+                if (harness.handTargetTransform != null) harness.handTargetTransform.gameObject.SetActive(false);
+                if (harness.physicsHand != null) harness.physicsHand.gameObject.SetActive(false);
+                if (harness.variantInstances != null && harness.variantInstances.Length > 0)
+                    charGo = harness.variantInstances[0];
+            }
+            SoftBodyContactSource.ClearAllRegistered();
+
+            var animator = charGo != null
+                ? charGo.GetComponentInChildren<Animator>(true)
+                : UnityEngine.Object.FindFirstObjectByType<Animator>();
+            if (animator == null) throw new InvalidOperationException("No Animator found on character.");
+            if (charGo == null) charGo = animator.gameObject;
+
+            var ctrl = charGo.GetComponentInChildren<SoftBodyBreastController>(true);
+            var springBones = charGo.GetComponentsInChildren<VRMSpringBone>(true);
+            var smrs = charGo.GetComponentsInChildren<SkinnedMeshRenderer>(false);
+            if (smrs.Length == 0) throw new InvalidOperationException("No active SkinnedMeshRenderer found.");
+
+            int totalMats = 0, matsWithTex = 0, errShaders = 0;
+            SkinnedMeshRenderer bodySmr = null;
+            var seenMats = new HashSet<Material>();
+            foreach (var s in smrs)
+            {
+                if (s.name.IndexOf("body", StringComparison.OrdinalIgnoreCase) >= 0) bodySmr = s;
+                foreach (var m in s.sharedMaterials)
+                {
+                    if (m == null || !seenMats.Add(m)) continue;
+                    totalMats++;
+                    if (m.shader == null || m.shader.name == "Hidden/InternalErrorShader") errShaders++;
+                    if ((m.HasProperty("_BaseMap") && m.GetTexture("_BaseMap") != null) ||
+                        (m.HasProperty("_MainTex") && m.GetTexture("_MainTex") != null))
+                        matsWithTex++;
+                }
+            }
+            if (bodySmr == null) bodySmr = smrs[0];
+            Debug.Log($"MOTION_DIAG_MATS: Character={charGo.name} MatsWithTex={matsWithTex}/{totalMats} ErrShaders={errShaders} Pairs={pairCount}");
+            if (errShaders > 0 || matsWithTex < totalMats)
+                throw new InvalidOperationException($"Material/Texture gate failed: MatsWithTex={matsWithTex}/{totalMats}, ErrShaders={errShaders}");
+
+            var savedForceRecalc = new bool[smrs.Length];
+            var savedUpdateOffscreen = new bool[smrs.Length];
+            for (int i = 0; i < smrs.Length; i++)
+            {
+                savedForceRecalc[i] = smrs[i].forceMatrixRecalculationPerRender;
+                savedUpdateOffscreen[i] = smrs[i].updateWhenOffscreen;
+                smrs[i].forceMatrixRecalculationPerRender = true;
+                smrs[i].updateWhenOffscreen = true;
+            }
+            var swappedMats = SwapTransparentLilToonForBatchmode(smrs);
+
+            var savedSpringUpdateTypes = new VRMSpringBone.SpringBoneUpdateType[springBones.Length];
+            for (int i = 0; i < springBones.Length; i++)
+            {
+                savedSpringUpdateTypes[i] = springBones[i].m_updateType;
+                springBones[i].m_updateType = VRMSpringBone.SpringBoneUpdateType.Manual;
+                springBones[i].Setup(force: true);
+            }
+
+            if (ctrl != null)
+            {
+                ctrl.EnsurePreset();
+                ctrl.ApplyBodyShape();
+                ctrl.SyncSpringBoneFromPreset();
+                ctrl.StepSoftBody(1f / fps);
+            }
+
+            bool prevAnimatorEnabled = animator.enabled;
+            bool prevApplyRootMotion = animator.applyRootMotion;
+            AnimatorCullingMode prevCulling = animator.cullingMode;
+            animator.enabled = true;
+            animator.applyRootMotion = false;
+            animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+
+            string outDir = Path.GetDirectoryName(outputMp4Path);
+            if (!string.IsNullOrEmpty(outDir)) Directory.CreateDirectory(outDir);
+            if (Directory.Exists(DefaultTempFramesDir)) Directory.Delete(DefaultTempFramesDir, true);
+            Directory.CreateDirectory(DefaultTempFramesDir);
+
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = new Color(0.20f, 0.23f, 0.28f, 1f);
+            cam.fieldOfView = 34f;
+            cam.nearClipPlane = 0.05f;
+            cam.farClipPlane = 50f;
+
+            var rt = new RenderTexture(tileW, tileH, 24, RenderTextureFormat.ARGB32);
+            var tex = new Texture2D(tileW, tileH, TextureFormat.RGB24, false);
+            var tmpBake = new Mesh();
+            RenderTexture prevTarget = cam.targetTexture;
+            RenderTexture prevActive = RenderTexture.active;
+
+            int totalFramesAll = 0;
+            int outOfFrameFrames = 0;
+            var segPaths = new List<string>();
+            float dt = 1f / fps;
+            string fontPath = "C\\:/Windows/Fonts/arialbd.ttf";
+
+            Transform lLower = animator.GetBoneTransform(HumanBodyBones.LeftLowerLeg);
+            Transform lFoot  = animator.GetBoneTransform(HumanBodyBones.LeftFoot);
+            Transform lToes  = animator.GetBoneTransform(HumanBodyBones.LeftToes);
+
+            try
+            {
+                cam.targetTexture = rt;
+                foreach (var s in smrs) s.enabled = false;
+                cam.Render(); RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, tileW, tileH), 0, 0, false); RenderTexture.active = null; GL.Flush();
+                foreach (var s in smrs)
+                {
+                    s.enabled = true;
+                    cam.Render(); RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, tileW, tileH), 0, 0, false); RenderTexture.active = null; GL.Flush();
+                }
+
+                // Scan union bounds across before + after clips for consistent, zero-crop framing
+                Vector3 bMin = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue);
+                Vector3 bMax = new Vector3(float.MinValue, float.MinValue, float.MinValue);
+                var allScanClips = new List<AnimationClip>();
+                allScanClips.AddRange(beforeClips.Take(pairCount));
+                allScanClips.AddRange(afterClips.Take(pairCount));
+                foreach (var clip in allScanClips)
+                {
+                    var scanGraph = PlayableGraph.Create("CompareScan");
+                    scanGraph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+                    var scanOut = AnimationPlayableOutput.Create(scanGraph, "Anim", animator);
+                    var scanPlay = AnimationClipPlayable.Create(scanGraph, clip);
+                    scanPlay.SetApplyFootIK(true);
+                    scanPlay.SetApplyPlayableIK(false);
+                    scanOut.SetSourcePlayable(scanPlay);
+                    scanGraph.Play();
+
+                    float clipLen = Mathf.Max(0.05f, clip.length);
+                    for (int k = 0; k < 8; k++)
+                    {
+                        scanPlay.SetTime((double)k / 8 * clipLen);
+                        scanGraph.Evaluate(0f);
+                        foreach (var s in smrs)
+                        {
+                            if (s == null || !s.enabled || s.sharedMesh == null) continue;
+                            s.BakeMesh(tmpBake);
+                            var verts = tmpBake.vertices;
+                            var l2w = s.transform.localToWorldMatrix;
+                            int step = Mathf.Max(1, verts.Length / 400);
+                            for (int vi = 0; vi < verts.Length; vi += step)
+                            {
+                                Vector3 wp = l2w.MultiplyPoint3x4(verts[vi]);
+                                bMin = Vector3.Min(bMin, wp);
+                                bMax = Vector3.Max(bMax, wp);
+                            }
+                        }
+                    }
+                    scanGraph.Destroy();
+                }
+
+                Vector3 center = (bMin + bMax) * 0.5f;
+                Vector3 size = bMax - bMin;
+                float halfV = Mathf.Max(0.25f, size.y * 0.5f) * 1.24f;
+                float halfH = Mathf.Max(0.25f, Mathf.Sqrt(size.x * size.x + size.z * size.z) * 0.5f) * 1.24f;
+                float tanHalfV = Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
+                float tanHalfH = tanHalfV * ((float)tileW / tileH);
+                float dist = Mathf.Clamp(Mathf.Max(halfV / tanHalfV, halfH / tanHalfH) + Mathf.Max(size.x, size.z) * 0.55f, 1.15f, 4.5f);
+
+                float azRad = camAzDeg * Mathf.Deg2Rad;
+                float elRad = camElDeg * Mathf.Deg2Rad;
+                Vector3 camPos = center + new Vector3(
+                    Mathf.Sin(azRad) * Mathf.Cos(elRad),
+                    Mathf.Sin(elRad),
+                    Mathf.Cos(azRad) * Mathf.Cos(elRad)) * dist;
+                cam.transform.position = camPos;
+                cam.transform.LookAt(center, Vector3.up);
+                Debug.Log($"MOTION_DIAG_BOUNDS: Min={bMin} Max={bMax} Center={center} Dist={dist:F2}m Az={camAzDeg:F0} El={camElDeg:F0}");
+
+                for (int ci = 0; ci < pairCount; ci++)
+                {
+                    var clipBefore = beforeClips[ci];
+                    var clipAfter = afterClips[ci];
+                    float clipLen = Mathf.Max(0.1f, clipBefore.length);
+                    int loops = Mathf.Max(1, Mathf.CeilToInt(minClipSec / clipLen));
+                    float segDur = clipLen * loops;
+                    int segFrames = Mathf.Max(1, Mathf.RoundToInt(segDur * fps));
+
+                    string clipDir = Path.Combine(DefaultTempFramesDir, $"pair_{ci:D02}");
+                    Directory.CreateDirectory(clipDir);
+
+                    float RenderSide(AnimationClip clip, string prefix, out float avgAnkleDeg, out int sideOutOfFrame)
+                    {
+                        var graph = PlayableGraph.Create($"Cmp_{prefix}_{ci}");
+                        graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+                        var animOut = AnimationPlayableOutput.Create(graph, "Anim", animator);
+                        var play = AnimationClipPlayable.Create(graph, clip);
+                        play.SetApplyFootIK(true);
+                        play.SetApplyPlayableIK(false);
+                        animOut.SetSourcePlayable(play);
+                        graph.Play();
+
+                        play.SetTime(0.0);
+                        graph.Evaluate(0f);
+                        if (ctrl != null) ctrl.ResetSimulationState();
+                        for (int w = 0; w < 8; w++)
+                        {
+                            foreach (var sb in springBones) if (sb != null && sb.isActiveAndEnabled) sb.ManualUpdate(dt);
+                            if (ctrl != null) ctrl.StepSoftBody(dt);
+                        }
+
+                        Vector3[] refVerts = null;
+                        float maxDispCm = 0f;
+                        double ankleSum = 0.0;
+                        sideOutOfFrame = 0;
+
+                        for (int f = 0; f < segFrames; f++)
+                        {
+                            play.SetTime((f * dt) % clipLen);
+                            graph.Evaluate(0f);
+                            foreach (var sb in springBones) if (sb != null && sb.isActiveAndEnabled) sb.ManualUpdate(dt);
+                            if (ctrl != null) ctrl.StepSoftBody(dt);
+
+                            if (lLower != null && lFoot != null && lToes != null)
+                            {
+                                ankleSum += Vector3.Angle((lLower.position - lFoot.position).normalized, (lToes.position - lFoot.position).normalized);
+                            }
+
+                            bodySmr.BakeMesh(tmpBake);
+                            var verts = tmpBake.vertices;
+                            var l2w = bodySmr.transform.localToWorldMatrix;
+                            if (refVerts == null)
+                            {
+                                refVerts = new Vector3[verts.Length];
+                                for (int vi = 0; vi < verts.Length; vi++) refVerts[vi] = l2w.MultiplyPoint3x4(verts[vi]);
+                            }
+                            else
+                            {
+                                int stepV = Mathf.Max(1, verts.Length / 500);
+                                for (int vi = 0; vi < verts.Length; vi += stepV)
+                                {
+                                    float dCm = Vector3.Distance(l2w.MultiplyPoint3x4(verts[vi]), refVerts[vi]) * 100f;
+                                    if (dCm > maxDispCm) maxDispCm = dCm;
+                                }
+                            }
+
+                            int stepF = Mathf.Max(1, verts.Length / 250);
+                            for (int vi = 0; vi < verts.Length; vi += stepF)
+                            {
+                                Vector3 vp = cam.WorldToViewportPoint(l2w.MultiplyPoint3x4(verts[vi]));
+                                if (vp.z <= 0f || vp.x < 0f || vp.x > 1f || vp.y < 0f || vp.y > 1f) { sideOutOfFrame++; break; }
+                            }
+
+                            cam.Render();
+                            RenderTexture.active = rt;
+                            tex.ReadPixels(new Rect(0, 0, tileW, tileH), 0, 0, false);
+                            tex.Apply(false);
+                            RenderTexture.active = null;
+                            GL.Flush();
+                            File.WriteAllBytes(Path.Combine(clipDir, $"{prefix}_{f:D04}.png"), tex.EncodeToPNG());
+                            if ((f + 1) % 20 == 0) System.Threading.Thread.Sleep(4);
+                        }
+
+                        graph.Destroy();
+                        avgAnkleDeg = (float)(ankleSum / Mathf.Max(1, segFrames));
+                        return maxDispCm;
+                    }
+
+                    float dispBefore = RenderSide(clipBefore, "before", out float angBefore, out int oofBefore);
+                    float dispAfter  = RenderSide(clipAfter,  "after",  out float angAfter,  out int oofAfter);
+                    outOfFrameFrames += oofBefore + oofAfter;
+                    totalFramesAll += segFrames;
+
+                    string segMp4 = Path.Combine(DefaultTempFramesDir, $"seg_{ci:D02}.mp4");
+                    string safeTitle = $"{clipBefore.name}  ({clipLen.ToString("F2", CultureInfo.InvariantCulture)}s x{loops})".Replace(":", "\\:").Replace("'", "");
+                    string safeBefore = beforeLabel.Replace(":", "\\:").Replace("'", "");
+                    string safeAfter  = afterLabel.Replace(":", "\\:").Replace("'", "");
+                    string lblBefore = $"{safeBefore} (Ankle {angBefore.ToString("F0", CultureInfo.InvariantCulture)} deg)";
+                    string lblAfter  = $"{safeAfter} (Ankle {angAfter.ToString("F0", CultureInfo.InvariantCulture)} deg)";
+
+                    string viewTag = camAzDeg < 50f ? "Front 3/4 Compare" : "Side 3/4 Compare";
+                    string fc =
+                        $"[0:v]drawbox=x=0:y=ih-30:w=iw:h=30:color=black@0.72:t=fill," +
+                        $"drawtext=fontfile='{fontPath}':text='{safeBefore}':fontcolor=0xFFAAAA:fontsize=15:x=(w-text_w)/2:y=h-22," +
+                        $"drawbox=x=0:y=0:w=iw:h=ih:color=white@0.25:t=1[v0];" +
+                        $"[1:v]drawbox=x=0:y=ih-30:w=iw:h=30:color=black@0.72:t=fill," +
+                        $"drawtext=fontfile='{fontPath}':text='{safeAfter}':fontcolor=0x90FF90:fontsize=15:x=(w-text_w)/2:y=h-22," +
+                        $"drawbox=x=0:y=0:w=iw:h=ih:color=white@0.25:t=1[v1];" +
+                        $"[v0][v1]hstack=inputs=2," +
+                        $"pad=iw:ih+40:0:40:color=0x161920," +
+                        $"drawtext=fontfile='{fontPath}':text='[{ci + 1}/{pairCount}] {safeTitle} - {viewTag}':fontcolor=0xFFF0A0:fontsize=19:x=(w-text_w)/2:y=10[out]";
+
+                    string patBefore = Path.Combine(clipDir, "before_%04d.png");
+                    string patAfter  = Path.Combine(clipDir, "after_%04d.png");
+                    var segPsi = new ProcessStartInfo
+                    {
+                        FileName = DefaultFfmpegPath,
+                        Arguments = $"-y -framerate {fps} -i \"{patBefore}\" -framerate {fps} -i \"{patAfter}\" -filter_complex \"{fc}\" -map \"[out]\" -c:v libx264 -pix_fmt yuv420p -crf 23 -r {fps} \"{segMp4}\"",
+                        UseShellExecute = false,
+                        RedirectStandardOutput = true,
+                        RedirectStandardError = true,
+                        CreateNoWindow = true
+                    };
+                    using (var proc = Process.Start(segPsi))
+                    {
+                        string stderr = proc.StandardError.ReadToEnd();
+                        proc.WaitForExit();
+                        if (proc.ExitCode != 0) throw new InvalidOperationException($"ffmpeg segment {ci} failed: {stderr}");
+                    }
+                    segPaths.Add(segMp4);
+
+                    Debug.Log($"MOTION_DIAG_CLIP[{ci + 1}/{pairCount}]: {clipBefore.name} -> {clipAfter.name} | AnkleDeg={angBefore:F1}->{angAfter:F1} | DispCm={dispBefore:F2}/{dispAfter:F2} | OOF={oofBefore}/{oofAfter}");
+                }
+            }
+            finally
+            {
+                cam.targetTexture = prevTarget;
+                RenderTexture.active = prevActive;
+                UnityEngine.Object.DestroyImmediate(tex);
+                UnityEngine.Object.DestroyImmediate(tmpBake);
+                rt.Release();
+                UnityEngine.Object.DestroyImmediate(rt);
+
+                RestoreSwappedMaterials(swappedMats);
+                for (int i = 0; i < smrs.Length; i++)
+                {
+                    if (smrs[i] != null)
+                    {
+                        smrs[i].forceMatrixRecalculationPerRender = savedForceRecalc[i];
+                        smrs[i].updateWhenOffscreen = savedUpdateOffscreen[i];
+                    }
+                }
+                for (int i = 0; i < springBones.Length; i++)
+                {
+                    if (springBones[i] != null) springBones[i].m_updateType = savedSpringUpdateTypes[i];
+                }
+                animator.enabled = prevAnimatorEnabled;
+                animator.applyRootMotion = prevApplyRootMotion;
+                animator.cullingMode = prevCulling;
+                SoftBodyContactSource.ClearAllRegistered();
+            }
+
+            string concatList = Path.Combine(DefaultTempFramesDir, "concat.txt");
+            File.WriteAllLines(concatList, segPaths.Select(p => $"file '{p.Replace("\\", "/")}'"));
+            var concatPsi = new ProcessStartInfo
+            {
+                FileName = DefaultFfmpegPath,
+                Arguments = $"-y -f concat -safe 0 -i \"{concatList}\" -c copy -movflags +faststart \"{outputMp4Path}\"",
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true
+            };
+            using (var proc = Process.Start(concatPsi))
+            {
+                string stderr = proc.StandardError.ReadToEnd();
+                proc.WaitForExit();
+                if (proc.ExitCode != 0) throw new InvalidOperationException($"ffmpeg concat failed: {stderr}");
+            }
+
+            try { Directory.Delete(DefaultTempFramesDir, true); } catch { }
+
+            long sizeBytes = new FileInfo(outputMp4Path).Length;
+            float totalDurSec = (float)totalFramesAll / fps;
+            string projectRootNorm = Path.GetFullPath(Path.Combine(Application.dataPath, "..", ".."));
+            string relOut = outputMp4Path.StartsWith(projectRootNorm, StringComparison.OrdinalIgnoreCase)
+                ? outputMp4Path.Substring(projectRootNorm.Length).TrimStart('\\', '/').Replace('\\', '/')
+                : outputMp4Path.Replace('\\', '/');
+
+            string json = "{"
+                + $"\"output_path\":\"{relOut}\","
+                + $"\"before_folder\":\"{beforeFolder}\","
+                + $"\"after_folder\":\"{afterFolder}\","
+                + $"\"width\":{tileW * 2},"
+                + $"\"height\":{tileH + 40},"
+                + $"\"fps\":{fps},"
+                + $"\"frames\":{totalFramesAll},"
+                + $"\"duration_sec\":{totalDurSec.ToString("F2", CultureInfo.InvariantCulture)},"
+                + $"\"file_size_bytes\":{sizeBytes},"
+                + $"\"mats_with_tex\":{matsWithTex},"
+                + $"\"mats_total\":{totalMats},"
+                + $"\"err_shaders\":{errShaders},"
+                + $"\"out_of_frame_frames\":{outOfFrameFrames}"
+                + "}";
+            Debug.Log("RESULT_JSON:" + json);
+        }
+
+        /// <summary>
         /// Temporarily substitutes Hidden/lilToonTransparent* with Hidden/lilToonCutout* in memory during
         /// batchmode preview capture (restored in finally). Avoids Unity 6000.3 URP + NVIDIA Blackwell
         /// nvlddmkm Event 153 / DXGI_ERROR_DEVICE_HUNG TDR on lts_trans.shader without modifying .mat assets.

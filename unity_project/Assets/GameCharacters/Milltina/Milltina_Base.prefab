@@ -901,6 +901,18 @@ PrefabInstance:
       propertyPath: 'm_BlendShapeWeights.Array.data[2]'
       value: 100
       objectReference: {fileID: 0}
+    - target: {fileID: 5866666021909216657, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
+      propertyPath: m_Controller
+      value: 
+      objectReference: {fileID: 9100000, guid: fe15370610c3a8943913c2a1ac855c69, type: 2}
+    - target: {fileID: 5866666021909216657, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
+      propertyPath: m_CullingMode
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5866666021909216657, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
+      propertyPath: m_ApplyRootMotion
+      value: 0
+      objectReference: {fileID: 0}
     - target: {fileID: 5881234761771664369, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
       propertyPath: m_Quality
       value: 4

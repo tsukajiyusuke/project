@@ -1,8 +1,9 @@
 param(
-    [ValidateSet("Single", "NineGrid", "BodyVariants", "RealVsUnity6", "SelfArmCompare", "MotionClips")]
+    [ValidateSet("Single", "NineGrid", "BodyVariants", "RealVsUnity6", "SelfArmCompare", "MotionClips", "MotionCompare")]
     [string]$Mode = "Single",
     [string]$Scene = "Assets/Scenes/MilltinaSoftBodyTest.unity",
     [string]$MotionFolder = "Assets/GameCharacters/Common/Motions/Paizuri_Vol1",
+    [string]$CompareFolder = "Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Derived",
     [string]$Output = "work_unity/previews/milltina_softbody_preview.mp4",
     [int]$Width = 640,
     [int]$Height = 640,
@@ -11,6 +12,10 @@ param(
     [int]$Fps = 30,
     [double]$Duration = 10.0,
     [double]$MinClipSec = 3.0,
+    [double]$CamAzDeg = 72.0,
+    [double]$CamElDeg = 8.0,
+    [string]$BeforeLabel = "BEFORE",
+    [string]$AfterLabel = "AFTER",
     [string]$VariantOrder = "",
     [switch]$SkipXrSim,
     [switch]$NotifyMobile,
@@ -30,6 +35,7 @@ $executeMethod = switch ($Mode) {
     "RealVsUnity6"   { "VRGame.Editor.PipelineTools.UnityPreviewRecorderTool.RecordRealVsUnity6CompareBatch" }
     "SelfArmCompare" { "VRGame.Editor.PipelineTools.UnityPreviewRecorderTool.RecordSelfArmRealVsUnity6CompareBatch" }
     "MotionClips"    { "VRGame.Editor.PipelineTools.UnityPreviewRecorderTool.RecordMotionClipsPreviewBatch" }
+    "MotionCompare"  { "VRGame.Editor.PipelineTools.UnityPreviewRecorderTool.RecordMotionComparePreviewBatch" }
     default          { "VRGame.Editor.PipelineTools.UnityPreviewRecorderTool.SetupSimulatorAndRecordBatch" }
 }
 
@@ -53,6 +59,8 @@ if ($Mode -eq "Single") {
     }
 } elseif ($Mode -eq "MotionClips") {
     $unityArgs += @("-motionFolder", $MotionFolder, "-tileWidth", "$TileSize", "-tileHeight", "$TileHeight", "-minClipSec", "$MinClipSec")
+} elseif ($Mode -eq "MotionCompare") {
+    $unityArgs += @("-motionFolder", $MotionFolder, "-compareFolder", $CompareFolder, "-tileWidth", "$TileSize", "-tileHeight", "$TileHeight", "-minClipSec", "$MinClipSec", "-camAzDeg", "$CamAzDeg", "-camElDeg", "$CamElDeg", "-beforeLabel", $BeforeLabel, "-afterLabel", $AfterLabel)
 }
 
 $p = Start-Process -FilePath $unityExe -ArgumentList $unityArgs -Wait -PassThru
