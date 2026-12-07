@@ -1,13 +1,16 @@
 param(
-    [ValidateSet("Single", "NineGrid", "BodyVariants", "RealVsUnity6", "SelfArmCompare")]
+    [ValidateSet("Single", "NineGrid", "BodyVariants", "RealVsUnity6", "SelfArmCompare", "MotionClips")]
     [string]$Mode = "Single",
     [string]$Scene = "Assets/Scenes/MilltinaSoftBodyTest.unity",
+    [string]$MotionFolder = "Assets/GameCharacters/Common/Motions/Paizuri_Vol1",
     [string]$Output = "work_unity/previews/milltina_softbody_preview.mp4",
     [int]$Width = 640,
     [int]$Height = 640,
     [int]$TileSize = 480,
+    [int]$TileHeight = 540,
     [int]$Fps = 30,
     [double]$Duration = 10.0,
+    [double]$MinClipSec = 3.0,
     [string]$VariantOrder = "",
     [switch]$SkipXrSim,
     [switch]$NotifyMobile,
@@ -26,6 +29,7 @@ $executeMethod = switch ($Mode) {
     "BodyVariants"   { "VRGame.Editor.PipelineTools.UnityPreviewRecorderTool.RecordBodyShapeVariantsCompareBatch" }
     "RealVsUnity6"   { "VRGame.Editor.PipelineTools.UnityPreviewRecorderTool.RecordRealVsUnity6CompareBatch" }
     "SelfArmCompare" { "VRGame.Editor.PipelineTools.UnityPreviewRecorderTool.RecordSelfArmRealVsUnity6CompareBatch" }
+    "MotionClips"    { "VRGame.Editor.PipelineTools.UnityPreviewRecorderTool.RecordMotionClipsPreviewBatch" }
     default          { "VRGame.Editor.PipelineTools.UnityPreviewRecorderTool.SetupSimulatorAndRecordBatch" }
 }
 
@@ -47,10 +51,12 @@ if ($Mode -eq "Single") {
     if ($Mode -eq "BodyVariants" -and -not [string]::IsNullOrWhiteSpace($VariantOrder)) {
         $unityArgs += @("-variantOrder", $VariantOrder)
     }
+} elseif ($Mode -eq "MotionClips") {
+    $unityArgs += @("-motionFolder", $MotionFolder, "-tileWidth", "$TileSize", "-tileHeight", "$TileHeight", "-minClipSec", "$MinClipSec")
 }
 
 $p = Start-Process -FilePath $unityExe -ArgumentList $unityArgs -Wait -PassThru
-Select-String -Path $logFile -Pattern "^(RESULT_JSON:|DIAG_VARIANT|U6_SELFARM_|PREVIEW_RECORDER_ERROR:|.*error CS)" | ForEach-Object { $_.Line }
+Select-String -Path $logFile -Pattern "^(RESULT_JSON:|DIAG_VARIANT|U6_SELFARM_|MOTION_DIAG_|PREVIEW_RECORDER_ERROR:|.*error CS)" | ForEach-Object { $_.Line }
 
 if ($p.ExitCode -ne 0) {
     throw "Unity preview recording failed with exit code $($p.ExitCode). See $logFile"
