@@ -10,7 +10,7 @@ PrefabInstance:
     m_Modifications:
     - target: {fileID: 124732060472018818, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
       propertyPath: m_Radius
-      value: 0.0468
+      value: 0.046799973
       objectReference: {fileID: 0}
     - target: {fileID: 3471543128902808411, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
       propertyPath: m_LocalPosition.x
@@ -86,7 +86,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 5960548199029553939, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
       propertyPath: m_Radius
-      value: 0.0468
+      value: 0.046799988
       objectReference: {fileID: 0}
     - target: {fileID: 7049262741360090515, guid: 74e64f38bfe87524d951faef693537f7, type: 3}
       propertyPath: 'm_BlendShapeWeights.Array.data[22]'

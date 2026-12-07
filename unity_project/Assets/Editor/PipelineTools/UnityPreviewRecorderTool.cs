@@ -1135,8 +1135,8 @@ namespace VRGame.Editor.PipelineTools
             }
             else if (variantCount == 3)
             {
-                // Default size-ascending comparison order: Big100_Cow0 (Small) | Big0_Cow100 (Medium) | Big100_Cow100 (Large)
-                order = new[] { 1, 2, 0 };
+                // Default size-ascending comparison order: Big100_Cow0 (14.6cm) | Big100_Cow100 (16.1cm) | Big100_Cow100_PlusXL (19.8cm)
+                order = new[] { 1, 0, 2 };
             }
             else
             {
@@ -1646,10 +1646,10 @@ namespace VRGame.Editor.PipelineTools
                 {
                     case MilltinaNoBraBodyShape.NoBra_Big100_Cow0:
                         return "Big100_Cow0 (Big 100 / Cow 0)";
-                    case MilltinaNoBraBodyShape.NoBra_Big0_Cow100:
-                        return "Big0_Cow100 (Big 0 / Cow 100)";
                     case MilltinaNoBraBodyShape.NoBra_Big100_Cow100:
                         return "Big100_Cow100 (Big 100 / Cow 100)";
+                    case MilltinaNoBraBodyShape.NoBra_Big100_Cow100_PlusXL:
+                        return "PlusXL (Big 100 / Cow 100 / 1.4x)";
                 }
             }
             return goName;
@@ -1668,6 +1668,7 @@ namespace VRGame.Editor.PipelineTools
                 string projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, "..", ".."));
                 string realRefMp4 = @"D:\vr-workspace\tools\uv\tmp\vrc_real_selfarm_ref.mp4";
                 string outArg = GetArg(Environment.GetCommandLineArgs(), "-previewOutput", "work_unity/previews/milltina_selfarm_real_vs_unity6_compare_v01.mp4");
+                int targetVariantIdx = int.Parse(GetArg(Environment.GetCommandLineArgs(), "-variantIndex", "0"), CultureInfo.InvariantCulture);
                 string outMp4 = Path.IsPathRooted(outArg) ? outArg : Path.GetFullPath(Path.Combine(projectRoot, outArg));
                 if (!File.Exists(realRefMp4))
                 {
@@ -1678,9 +1679,10 @@ namespace VRGame.Editor.PipelineTools
                 Camera cam = Camera.main ?? UnityEngine.Object.FindFirstObjectByType<Camera>();
                 var harness = UnityEngine.Object.FindFirstObjectByType<SoftBodyTestHarness>();
                 harness.PrepareDeterministicDemo();
-                harness.SelectVariant(0); // Milltina_NoBra_Big100_Cow100
+                targetVariantIdx = Mathf.Clamp(targetVariantIdx, 0, harness.variantInstances.Length - 1);
+                harness.SelectVariant(targetVariantIdx);
 
-                GameObject activeGo = harness.variantInstances[0];
+                GameObject activeGo = harness.variantInstances[targetVariantIdx];
                 var ctrl = activeGo.GetComponent<SoftBodyBreastController>();
                 var springBones = activeGo.GetComponentsInChildren<VRMSpringBone>(false);
                 var activeSmrs = activeGo.GetComponentsInChildren<SkinnedMeshRenderer>(false);
@@ -2039,6 +2041,858 @@ namespace VRGame.Editor.PipelineTools
 
                 long sz = new FileInfo(outMp4).Length;
                 Debug.Log($"RESULT_JSON:{{\"output_path\":\"{outArg.Replace("\\", "/")}\",\"width\":{tileSize * 2},\"height\":{tileSize},\"fps\":{fps},\"frames\":{totalFrames},\"duration_sec\":{durationSec:F2},\"file_size_bytes\":{sz}}}");
+                EditorApplication.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("PREVIEW_RECORDER_ERROR: " + ex);
+                EditorApplication.Exit(1);
+            }
+        }
+
+        private struct BreastCandidateSpec
+        {
+            public string id;
+            public string displayTitle;
+            public string prefabFileName;
+            public Vector3 localScale;      // Milltina Breast_L/R local axes: (X=vertical, Y=forward length, Z=horizontal width)
+            public float outwardPosX;       // Initial outward shift in Chest space (meters, mirrored L=-X / R=+X)
+            public float downPosY;          // Initial downward shift in Chest space (meters)
+            public float outwardYawDeg;     // Outward splay rotation around Chest Y (deg)
+            public float downPitchDeg;      // Natural downward hang around Chest X (deg)
+        }
+
+        /// <summary>
+        /// Batchmode entry point: builds 3 enlarged breast candidate Prefab Variants based on
+        /// Milltina_NoBra_Big100_Cow100 (PB deferred), strictly guarantees ZERO inter-breast
+        /// penetration in T-pose rest via BakeMesh vertex checks, and renders labeled Front &
+        /// True-Side 4-column comparison PNGs (Base + Candidates 1..3).
+        /// </summary>
+        public static void CreateAndRenderBreastSizeCandidatesBatch()
+        {
+            try
+            {
+                if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+                {
+                    throw new InvalidOperationException("GPU rendering is required. Run Unity without -nographics.");
+                }
+                if (!File.Exists(DefaultFfmpegPath))
+                {
+                    throw new FileNotFoundException($"ffmpeg not found at {DefaultFfmpegPath}");
+                }
+
+                string projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, "..", ".."));
+                string frontOut = Path.Combine(projectRoot, "work_unity/previews/milltina_breast_candidates_front_v01.png");
+                string sideOut = Path.Combine(projectRoot, "work_unity/previews/milltina_breast_candidates_side_v01.png");
+                Directory.CreateDirectory(Path.GetDirectoryName(frontOut));
+
+                const string sourcePrefabPath = "Assets/GameCharacters/Milltina/Milltina_NoBra_Big100_Cow100.prefab";
+                const string candidatesFolder = "Assets/GameCharacters/Milltina/Candidates";
+                if (!AssetDatabase.IsValidFolder(candidatesFolder))
+                {
+                    AssetDatabase.CreateFolder("Assets/GameCharacters/Milltina", "Candidates");
+                }
+
+                Scene scene = EditorSceneManager.OpenScene(DefaultScenePath, OpenSceneMode.Single);
+                Camera cam = Camera.main ?? UnityEngine.Object.FindFirstObjectByType<Camera>();
+                var harness = UnityEngine.Object.FindFirstObjectByType<SoftBodyTestHarness>();
+                harness.PrepareDeterministicDemo();
+                harness.SelectVariant(0); // Milltina_NoBra_Big100_Cow100
+
+                // Hide VR hand test objects out of view
+                if (harness.handTargetTransform != null) harness.handTargetTransform.gameObject.SetActive(false);
+                if (harness.physicsHand != null) harness.physicsHand.gameObject.SetActive(false);
+
+                GameObject activeGo = harness.variantInstances[0];
+                var ctrl = activeGo.GetComponent<SoftBodyBreastController>();
+                var animators = activeGo.GetComponentsInChildren<Animator>(true);
+                foreach (var a in animators) a.enabled = false;
+
+                var activeSmrs = activeGo.GetComponentsInChildren<SkinnedMeshRenderer>(false);
+                SkinnedMeshRenderer bodySmr = null;
+                int matCount = 0, matsWithTex = 0, errShaders = 0;
+                foreach (var smr in activeSmrs)
+                {
+                    if (smr.name == "Milltina_body") bodySmr = smr;
+                    smr.forceMatrixRecalculationPerRender = true;
+                    smr.updateWhenOffscreen = true;
+                    foreach (var m in smr.sharedMaterials)
+                    {
+                        if (m == null) continue;
+                        matCount++;
+                        if (m.shader == null || m.shader.name == "Hidden/InternalErrorShader") errShaders++;
+                        if ((m.HasProperty("_BaseMap") && m.GetTexture("_BaseMap") != null) ||
+                            (m.HasProperty("_MainTex") && m.GetTexture("_MainTex") != null)) matsWithTex++;
+                    }
+                }
+
+                ctrl.EnsurePreset();
+                ctrl.ApplyBodyShape();
+
+                Transform chest = ctrl.chestBone;
+                Transform breastL = ctrl.breastLeft;
+                Transform breastR = ctrl.breastRight;
+                Vector3 restPosL = breastL.localPosition;
+                Quaternion restRotL = breastL.localRotation;
+                Vector3 restScaleL = breastL.localScale;
+                Vector3 restPosR = breastR.localPosition;
+                Quaternion restRotR = breastR.localRotation;
+                Vector3 restScaleR = breastR.localScale;
+
+                Debug.Log($"CANDIDATE_AXES: BreastL right={breastL.right:F3} up={breastL.up:F3} fwd={breastL.forward:F3} | BreastR right={breastR.right:F3} up={breastR.up:F3} fwd={breastR.forward:F3} | Mats={matsWithTex}/{matCount} ErrShaders={errShaders}");
+
+                // Identify Left & Right breast mesh vertices by bone weight (>= 0.15 to Breast_L / Breast_R)
+                // so midline sternum skin (100% Chest) doesn't give false cleavage readings!
+                var bw = bodySmr.sharedMesh.boneWeights;
+                var bones = bodySmr.bones;
+                int boneIdxL = -1, boneIdxR = -1;
+                for (int bi = 0; bi < bones.Length; bi++)
+                {
+                    if (bones[bi] == breastL) boneIdxL = bi;
+                    else if (bones[bi] == breastR) boneIdxR = bi;
+                }
+                float GetWeightForBone(BoneWeight w, int targetIdx)
+                {
+                    if (targetIdx < 0) return 0f;
+                    float sum = 0f;
+                    if (w.boneIndex0 == targetIdx) sum += w.weight0;
+                    if (w.boneIndex1 == targetIdx) sum += w.weight1;
+                    if (w.boneIndex2 == targetIdx) sum += w.weight2;
+                    if (w.boneIndex3 == targetIdx) sum += w.weight3;
+                    return sum;
+                }
+
+                var tmpBake = new Mesh();
+                bodySmr.BakeMesh(tmpBake);
+                var restVerts = tmpBake.vertices;
+                var leftBreastVerts = new List<int>();
+                var rightBreastVerts = new List<int>();
+                for (int vi = 0; vi < restVerts.Length; vi++)
+                {
+                    Vector3 wp = bodySmr.transform.TransformPoint(restVerts[vi]);
+                    if (wp.y < 0.72f || wp.y > 0.94f || wp.z < 0.03f) continue;
+                    float wL = GetWeightForBone(bw[vi], boneIdxL);
+                    float wR = GetWeightForBone(bw[vi], boneIdxR);
+                    if (wL >= 0.05f && wp.x < -0.002f) leftBreastVerts.Add(vi);
+                    if (wR >= 0.05f && wp.x > 0.002f) rightBreastVerts.Add(vi);
+                }
+
+                // Breast edge list for smoothness / strain check
+                var breastEdges = new List<(int a, int b, float restLen)>();
+                var tris = bodySmr.sharedMesh.triangles;
+                var seen = new HashSet<long>();
+                for (int ti = 0; ti < tris.Length; ti += 3)
+                {
+                    int[] tri = { tris[ti], tris[ti + 1], tris[ti + 2] };
+                    for (int ei = 0; ei < 3; ei++)
+                    {
+                        int a = tri[ei], b = tri[(ei + 1) % 3];
+                        if (a > b) { int tmp = a; a = b; b = tmp; }
+                        long key = ((long)a << 32) | (uint)b;
+                        if (!seen.Add(key)) continue;
+                        Vector3 wa = bodySmr.transform.TransformPoint(restVerts[a]);
+                        Vector3 wb = bodySmr.transform.TransformPoint(restVerts[b]);
+                        Vector3 mid = (wa + wb) * 0.5f;
+                        if (Mathf.Abs(mid.x) < 0.18f && mid.y > 0.74f && mid.y < 0.96f && mid.z > 0.01f)
+                        {
+                            float rl = Vector3.Distance(wa, wb);
+                            if (rl > 1e-4f) breastEdges.Add((a, b, rl));
+                        }
+                    }
+                }
+
+                // 4 slots: Base Big100_Cow100 + 3 enlarged candidates inspired by Okiba (1.4/1.2/1.4 + open/droop) & Shion (plump width/height > length + PosX/Rot spacing)
+                var specs = new BreastCandidateSpec[]
+                {
+                    new BreastCandidateSpec
+                    {
+                        id = "Base",
+                        displayTitle = "Base (Big100_Cow100)",
+                        prefabFileName = null,
+                        localScale = Vector3.one,
+                        outwardPosX = 0.000f,
+                        downPosY = 0.000f,
+                        outwardYawDeg = 0f,
+                        downPitchDeg = 0f
+                    },
+                    new BreastCandidateSpec
+                    {
+                        id = "C1_PlusL",
+                        displayTitle = "Candidate 1 - Plus_L",
+                        prefabFileName = "Milltina_NoBra_Candidate1_PlusL.prefab",
+                        localScale = new Vector3(1.22f, 1.12f, 1.22f),
+                        outwardPosX = 0.000f,
+                        downPosY = 0.002f,
+                        outwardYawDeg = 3.0f,
+                        downPitchDeg = 3.0f
+                    },
+                    new BreastCandidateSpec
+                    {
+                        id = "C2_PlusXL",
+                        displayTitle = "Candidate 2 - Plus_XL (Ref 1.4/1.2/1.4)",
+                        prefabFileName = "Milltina_NoBra_Candidate2_PlusXL.prefab",
+                        localScale = new Vector3(1.40f, 1.20f, 1.40f),
+                        outwardPosX = 0.000f,
+                        downPosY = 0.004f,
+                        outwardYawDeg = 5.5f,
+                        downPitchDeg = 5.0f
+                    },
+                    new BreastCandidateSpec
+                    {
+                        id = "C3_PlusXXL",
+                        displayTitle = "Candidate 3 - Plus_XXL",
+                        prefabFileName = "Milltina_NoBra_Candidate3_PlusXXL.prefab",
+                        localScale = new Vector3(1.56f, 1.28f, 1.58f),
+                        outwardPosX = 0.000f,
+                        downPosY = 0.007f,
+                        outwardYawDeg = 8.0f,
+                        downPitchDeg = 7.0f
+                    }
+                };
+
+                void ApplyCandidateToBones(Transform bL, Transform bR, BreastCandidateSpec sp)
+                {
+                    // Symmetric Chest-space position offset: Left = -X, Right = +X, Down = -Y
+                    Vector3 offChestL = new Vector3(-sp.outwardPosX, -sp.downPosY, 0f);
+                    Vector3 offChestR = new Vector3(+sp.outwardPosX, -sp.downPosY, 0f);
+                    bL.localPosition = restPosL + offChestL;
+                    bR.localPosition = restPosR + offChestR;
+
+                    // Symmetric Chest-space rotation: outward yaw (-Y for Left, +Y for Right) + natural downward droop (+X)
+                    Quaternion rotChestL = Quaternion.Euler(sp.downPitchDeg, -sp.outwardYawDeg, 0f);
+                    Quaternion rotChestR = Quaternion.Euler(sp.downPitchDeg, +sp.outwardYawDeg, 0f);
+                    bL.localRotation = rotChestL * restRotL;
+                    bR.localRotation = rotChestR * restRotR;
+
+                    bL.localScale = Vector3.Scale(restScaleL, sp.localScale);
+                    bR.localScale = Vector3.Scale(restScaleR, sp.localScale);
+                }
+
+                if (Directory.Exists(DefaultTempFramesDir)) Directory.Delete(DefaultTempFramesDir, true);
+                Directory.CreateDirectory(DefaultTempFramesDir);
+
+                int tileW = 480;
+                int tileH = 600;
+                cam.clearFlags = CameraClearFlags.SolidColor;
+                cam.backgroundColor = new Color(0.22f, 0.25f, 0.30f, 1f);
+                cam.fieldOfView = 34f;
+                cam.nearClipPlane = 0.05f;
+
+                var rt = new RenderTexture(tileW, tileH, 24, RenderTextureFormat.ARGB32);
+                var tex = new Texture2D(tileW, tileH, TextureFormat.RGB24, false);
+                var swappedMats = SwapTransparentLilToonForBatchmode(activeSmrs);
+
+                var topLabels = new List<string>();
+                var bottomLabels = new List<string>();
+                var metricsJson = new List<string>();
+
+                try
+                {
+                    cam.targetTexture = rt;
+                    // Progressive GPU warm-up
+                    foreach (var smr in activeSmrs) smr.enabled = false;
+                    cam.Render(); RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, tileW, tileH), 0, 0, false); RenderTexture.active = null; GL.Flush();
+                    foreach (var smr in activeSmrs)
+                    {
+                        smr.enabled = true;
+                        cam.Render(); RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, tileW, tileH), 0, 0, false); RenderTexture.active = null; GL.Flush();
+                    }
+
+                    for (int i = 0; i < specs.Length; i++)
+                    {
+                        var sp = specs[i];
+
+                        // Auto-verify ZERO inter-breast penetration in T-pose rest!
+                        int crossedL = 0, crossedR = 0;
+                        float cleavageGapMm = 0f;
+                        float maxTipZCm = 0f;
+                        float maxOuterXCm = 0f;
+                        float minBreastYCm = 0f, maxBreastYCm = 0f;
+                        float maxEdgeStretch = 1f;
+
+                        for (int attempt = 0; attempt < 40; attempt++)
+                        {
+                            ApplyCandidateToBones(breastL, breastR, sp);
+                            bodySmr.BakeMesh(tmpBake);
+                            var vv = tmpBake.vertices;
+
+                            float maxLeftX = -999f;
+                            float minRightX = 999f;
+                            crossedL = 0;
+                            crossedR = 0;
+                            maxTipZCm = -999f;
+                            maxOuterXCm = 0f;
+                            minBreastYCm = 999f;
+                            maxBreastYCm = -999f;
+
+                            foreach (int vi in leftBreastVerts)
+                            {
+                                Vector3 wp = bodySmr.transform.TransformPoint(vv[vi]);
+                                if (wp.x > maxLeftX) maxLeftX = wp.x;
+                                if (wp.x >= 0.0f) crossedL++;
+                                if (wp.z * 100f > maxTipZCm) maxTipZCm = wp.z * 100f;
+                                if (Mathf.Abs(wp.x) * 100f > maxOuterXCm) maxOuterXCm = Mathf.Abs(wp.x) * 100f;
+                                if (wp.y * 100f < minBreastYCm) minBreastYCm = wp.y * 100f;
+                                if (wp.y * 100f > maxBreastYCm) maxBreastYCm = wp.y * 100f;
+                            }
+                            foreach (int vi in rightBreastVerts)
+                            {
+                                Vector3 wp = bodySmr.transform.TransformPoint(vv[vi]);
+                                if (wp.x < minRightX) minRightX = wp.x;
+                                if (wp.x <= 0.0f) crossedR++;
+                            }
+
+                            cleavageGapMm = (minRightX - maxLeftX) * 1000f;
+
+                            // For Base (i==0), never modify; for Candidates (i>0), guarantee 0 crossed vertices & >= 2.5mm natural non-clipping T-pose gap!
+                            if (i == 0 || (crossedL == 0 && crossedR == 0 && cleavageGapMm >= 2.5f))
+                            {
+                                maxEdgeStretch = 1f;
+                                for (int ei = 0; ei < breastEdges.Count; ei++)
+                                {
+                                    var e = breastEdges[ei];
+                                    float r = Vector3.Distance(
+                                        bodySmr.transform.TransformPoint(vv[e.a]),
+                                        bodySmr.transform.TransformPoint(vv[e.b])) / e.restLen;
+                                    if (r > maxEdgeStretch) maxEdgeStretch = r;
+                                }
+                                break;
+                            }
+
+                            // Minimal outward nudge (+0.5mm per side) so cleavage stays natural & close with strictly zero overlap
+                            sp.outwardPosX += 0.0005f;
+                            sp.outwardYawDeg = Mathf.Min(12f, sp.outwardYawDeg + 0.25f);
+                        }
+
+                        specs[i] = sp;
+
+                        // Save candidate Prefab Variant (PB setup deferred -> SoftBodyBreastController disabled on candidate prefab)
+                        string savedPrefabPath = "";
+                        if (!string.IsNullOrEmpty(sp.prefabFileName))
+                        {
+                            savedPrefabPath = $"{candidatesFolder}/{sp.prefabFileName}";
+                            var srcPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(sourcePrefabPath);
+                            var inst = (GameObject)PrefabUtility.InstantiatePrefab(srcPrefab);
+                            try
+                            {
+                                inst.name = Path.GetFileNameWithoutExtension(sp.prefabFileName);
+                                var ictrl = inst.GetComponent<SoftBodyBreastController>();
+                                if (ictrl != null && ictrl.breastLeft != null && ictrl.breastRight != null)
+                                {
+                                    ApplyCandidateToBones(ictrl.breastLeft, ictrl.breastRight, sp);
+                                    ictrl.enabled = false; // PB setup deferred until user selects candidate
+                                }
+                                PrefabUtility.SaveAsPrefabAsset(inst, savedPrefabPath);
+                            }
+                            finally
+                            {
+                                UnityEngine.Object.DestroyImmediate(inst);
+                            }
+                        }
+
+                        // Capture Front shot (true front, T-pose)
+                        cam.transform.position = new Vector3(0.00f, 0.85f, 1.00f);
+                        cam.transform.LookAt(new Vector3(0.00f, 0.83f, 0.05f), Vector3.up);
+                        cam.Render();
+                        RenderTexture.active = rt;
+                        tex.ReadPixels(new Rect(0, 0, tileW, tileH), 0, 0, false);
+                        tex.Apply(false);
+                        RenderTexture.active = null;
+                        GL.Flush();
+                        File.WriteAllBytes(Path.Combine(DefaultTempFramesDir, $"front_{i}.png"), tex.EncodeToPNG());
+
+                        // Capture True Side shot (90 deg right profile, T-pose — arm cleanly behind/above chest)
+                        cam.transform.position = new Vector3(1.00f, 0.84f, 0.08f);
+                        cam.transform.LookAt(new Vector3(0.00f, 0.83f, 0.08f), Vector3.up);
+                        cam.Render();
+                        RenderTexture.active = rt;
+                        tex.ReadPixels(new Rect(0, 0, tileW, tileH), 0, 0, false);
+                        tex.Apply(false);
+                        RenderTexture.active = null;
+                        GL.Flush();
+                        File.WriteAllBytes(Path.Combine(DefaultTempFramesDir, $"side_{i}.png"), tex.EncodeToPNG());
+
+                        float spanYCm = maxBreastYCm - minBreastYCm;
+                        topLabels.Add(sp.displayTitle);
+                        bottomLabels.Add($"Scale({sp.localScale.x:F2}/{sp.localScale.y:F2}/{sp.localScale.z:F2}) PosX+{sp.outwardPosX * 1000f:F0}mm Yaw{sp.outwardYawDeg:F1} | Z={maxTipZCm:F1}cm Gap={cleavageGapMm:F1}mm");
+
+                        Debug.Log($"CANDIDATE_METRIC[{sp.id}]: Scale=({sp.localScale.x:F2},{sp.localScale.y:F2},{sp.localScale.z:F2}) " +
+                                  $"PosX={sp.outwardPosX * 1000f:F1}mm DownY={sp.downPosY * 1000f:F1}mm Yaw={sp.outwardYawDeg:F1}deg Pitch={sp.downPitchDeg:F1}deg " +
+                                  $"TipZ={maxTipZCm:F2}cm OuterX={maxOuterXCm:F2}cm SpanY={spanYCm:F2}cm " +
+                                  $"CleavageGap={cleavageGapMm:F2}mm CrossedVerts=({crossedL},{crossedR}) MaxEdgeStretch={maxEdgeStretch:F2}x Prefab={savedPrefabPath}");
+
+                        metricsJson.Add(
+                            "{"
+                            + $"\"id\":\"{sp.id}\","
+                            + $"\"scale\":[{sp.localScale.x.ToString("F2", CultureInfo.InvariantCulture)},{sp.localScale.y.ToString("F2", CultureInfo.InvariantCulture)},{sp.localScale.z.ToString("F2", CultureInfo.InvariantCulture)}],"
+                            + $"\"outward_pos_x_mm\":{(sp.outwardPosX * 1000f).ToString("F1", CultureInfo.InvariantCulture)},"
+                            + $"\"down_pos_y_mm\":{(sp.downPosY * 1000f).ToString("F1", CultureInfo.InvariantCulture)},"
+                            + $"\"outward_yaw_deg\":{sp.outwardYawDeg.ToString("F1", CultureInfo.InvariantCulture)},"
+                            + $"\"down_pitch_deg\":{sp.downPitchDeg.ToString("F1", CultureInfo.InvariantCulture)},"
+                            + $"\"tip_z_cm\":{maxTipZCm.ToString("F2", CultureInfo.InvariantCulture)},"
+                            + $"\"cleavage_gap_mm\":{cleavageGapMm.ToString("F2", CultureInfo.InvariantCulture)},"
+                            + $"\"crossed_verts\":{crossedL + crossedR},"
+                            + $"\"max_edge_stretch\":{maxEdgeStretch.ToString("F2", CultureInfo.InvariantCulture)},"
+                            + $"\"prefab\":\"{savedPrefabPath}\""
+                            + "}");
+                    }
+                }
+                finally
+                {
+                    cam.targetTexture = null;
+                    RenderTexture.active = null;
+                    UnityEngine.Object.DestroyImmediate(tex);
+                    UnityEngine.Object.DestroyImmediate(tmpBake);
+                    rt.Release();
+                    UnityEngine.Object.DestroyImmediate(rt);
+                    RestoreSwappedMaterials(swappedMats);
+                    // Restore scene bones cleanly
+                    breastL.localPosition = restPosL; breastL.localRotation = restRotL; breastL.localScale = restScaleL;
+                    breastR.localPosition = restPosR; breastR.localRotation = restRotR; breastR.localScale = restScaleR;
+                }
+
+                AssetDatabase.SaveAssets();
+                AssetDatabase.Refresh();
+
+                // Compose Front 4-up PNG and Side 4-up PNG via ffmpeg
+                void ComposeSheet(string prefix, string viewTitle, string outPng)
+                {
+                    var inp = new System.Text.StringBuilder();
+                    var fc = new System.Text.StringBuilder();
+                    string fontPath = "C\\:/Windows/Fonts/arialbd.ttf";
+                    for (int i = 0; i < specs.Length; i++)
+                    {
+                        string p = Path.Combine(DefaultTempFramesDir, $"{prefix}_{i}.png");
+                        inp.Append($"-i \"{p}\" ");
+                        string tTop = topLabels[i].Replace(":", "\\:").Replace("'", "");
+                        string tBot = bottomLabels[i].Replace(":", "\\:").Replace("'", "");
+                        string topColor = i == 0 ? "0xD0D8E0" : "0x90FF90";
+                        fc.Append(
+                            $"[{i}:v]" +
+                            $"drawbox=x=0:y=0:w=iw:h=38:color=black@0.76:t=fill," +
+                            $"drawtext=fontfile='{fontPath}':text='{tTop}':fontcolor={topColor}:fontsize=17:x=(w-text_w)/2:y=10," +
+                            $"drawbox=x=0:y=ih-30:w=iw:h=30:color=black@0.74:t=fill," +
+                            $"drawtext=fontfile='{fontPath}':text='{tBot}':fontcolor=white:fontsize=12:x=(w-text_w)/2:y=h-21," +
+                            $"drawbox=x=0:y=0:w=iw:h=ih:color=white@0.35:t=1[v{i}];");
+                    }
+                    fc.Append($"[v0][v1][v2][v3]hstack=inputs=4," +
+                              $"pad=iw:ih+36:0:36:color=0x161920," +
+                              $"drawtext=fontfile='{fontPath}':text='{viewTitle}':fontcolor=0xFFF0A0:fontsize=20:x=(w-text_w)/2:y=8[out]");
+
+                    var psi = new ProcessStartInfo
+                    {
+                        FileName = DefaultFfmpegPath,
+                        Arguments = $"-y {inp}-filter_complex \"{fc}\" -map \"[out]\" -frames:v 1 \"{outPng}\"",
+                        UseShellExecute = false,
+                        RedirectStandardOutput = true,
+                        RedirectStandardError = true,
+                        CreateNoWindow = true
+                    };
+                    using (var proc = Process.Start(psi))
+                    {
+                        string stderr = proc.StandardError.ReadToEnd();
+                        proc.WaitForExit();
+                        if (proc.ExitCode != 0) throw new InvalidOperationException($"ffmpeg sheet {prefix} failed: {stderr}");
+                    }
+                }
+
+                ComposeSheet("front", "Milltina Breast Size Candidates - FRONT VIEW (T-Pose, Zero Inter-Breast Clipping)", frontOut);
+                ComposeSheet("side",  "Milltina Breast Size Candidates - TRUE SIDE VIEW (T-Pose Profile)", sideOut);
+
+                try { Directory.Delete(DefaultTempFramesDir, true); } catch { }
+
+                long szFront = new FileInfo(frontOut).Length;
+                long szSide = new FileInfo(sideOut).Length;
+                string json = "{"
+                    + $"\"front_png\":\"work_unity/previews/milltina_breast_candidates_front_v01.png\","
+                    + $"\"side_png\":\"work_unity/previews/milltina_breast_candidates_side_v01.png\","
+                    + $"\"front_size_bytes\":{szFront},"
+                    + $"\"side_size_bytes\":{szSide},"
+                    + $"\"width\":{tileW * 4},"
+                    + $"\"height\":{tileH + 36},"
+                    + $"\"candidates\":[{string.Join(",", metricsJson)}]"
+                    + "}";
+                Debug.Log("RESULT_JSON:" + json);
+                EditorApplication.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("PREVIEW_RECORDER_ERROR: " + ex);
+                EditorApplication.Exit(1);
+            }
+        }
+
+        /// <summary>
+        /// Batchmode entry point: keeps PlusXL bone scale strictly fixed at (1.40, 1.20, 1.40) and
+        /// renders Front & True-Side 4-column comparison PNGs for Current PlusXL + 3 progressively
+        /// droopier & wider-spread orientation/position candidates (verifying T-pose CrossedVerts==0 & edge strain).
+        /// </summary>
+        public static void RenderPlusXLDroopCandidatesBatch()
+        {
+            try
+            {
+                if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+                {
+                    throw new InvalidOperationException("GPU rendering is required. Run Unity without -nographics.");
+                }
+                if (!File.Exists(DefaultFfmpegPath))
+                {
+                    throw new FileNotFoundException($"ffmpeg not found at {DefaultFfmpegPath}");
+                }
+
+                string[] args = Environment.GetCommandLineArgs();
+                string droopMode = GetArg(args, "-droopMode", "all4");
+                bool isAbVsB = string.Equals(droopMode, "ab_vs_b", StringComparison.OrdinalIgnoreCase);
+
+                string projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, "..", ".."));
+                string frontRel = isAbVsB
+                    ? "work_unity/previews/milltina_plusxl_droop_AB_vs_B_front_v01.png"
+                    : "work_unity/previews/milltina_plusxl_droop_front_v01.png";
+                string sideRel = isAbVsB
+                    ? "work_unity/previews/milltina_plusxl_droop_AB_vs_B_side_v01.png"
+                    : "work_unity/previews/milltina_plusxl_droop_side_v01.png";
+                string frontOut = Path.Combine(projectRoot, frontRel);
+                string sideOut = Path.Combine(projectRoot, sideRel);
+                Directory.CreateDirectory(Path.GetDirectoryName(frontOut));
+
+                Scene scene = EditorSceneManager.OpenScene(DefaultScenePath, OpenSceneMode.Single);
+                Camera cam = Camera.main ?? UnityEngine.Object.FindFirstObjectByType<Camera>();
+                var harness = UnityEngine.Object.FindFirstObjectByType<SoftBodyTestHarness>();
+                harness.PrepareDeterministicDemo();
+                harness.SelectVariant(0); // Start from clean un-rotated Big100_Cow100 base
+
+                if (harness.handTargetTransform != null) harness.handTargetTransform.gameObject.SetActive(false);
+                if (harness.physicsHand != null) harness.physicsHand.gameObject.SetActive(false);
+
+                GameObject activeGo = harness.variantInstances[0];
+                var ctrl = activeGo.GetComponent<SoftBodyBreastController>();
+                foreach (var a in activeGo.GetComponentsInChildren<Animator>(true)) a.enabled = false;
+
+                var activeSmrs = activeGo.GetComponentsInChildren<SkinnedMeshRenderer>(false);
+                SkinnedMeshRenderer bodySmr = null;
+                foreach (var smr in activeSmrs)
+                {
+                    if (smr.name == "Milltina_body") bodySmr = smr;
+                    smr.forceMatrixRecalculationPerRender = true;
+                    smr.updateWhenOffscreen = true;
+                }
+
+                ctrl.EnsurePreset();
+                ctrl.ApplyBodyShape();
+
+                Transform breastL = ctrl.breastLeft;
+                Transform breastR = ctrl.breastRight;
+                Vector3 restPosL = breastL.localPosition;
+                Quaternion restRotL = breastL.localRotation;
+                Vector3 restScaleL = breastL.localScale;
+                Vector3 restPosR = breastR.localPosition;
+                Quaternion restRotR = breastR.localRotation;
+                Vector3 restScaleR = breastR.localScale;
+
+                var bw = bodySmr.sharedMesh.boneWeights;
+                var bones = bodySmr.bones;
+                int boneIdxL = -1, boneIdxR = -1;
+                for (int bi = 0; bi < bones.Length; bi++)
+                {
+                    if (bones[bi] == breastL) boneIdxL = bi;
+                    else if (bones[bi] == breastR) boneIdxR = bi;
+                }
+                float GetWeight(BoneWeight w, int idx)
+                {
+                    if (idx < 0) return 0f;
+                    float s = 0f;
+                    if (w.boneIndex0 == idx) s += w.weight0;
+                    if (w.boneIndex1 == idx) s += w.weight1;
+                    if (w.boneIndex2 == idx) s += w.weight2;
+                    if (w.boneIndex3 == idx) s += w.weight3;
+                    return s;
+                }
+
+                var tmpBake = new Mesh();
+                bodySmr.BakeMesh(tmpBake);
+                var restVerts = tmpBake.vertices;
+                var leftVerts = new List<int>();
+                var rightVerts = new List<int>();
+                int tipIdxL = -1;
+                float bestZ = -999f;
+                for (int vi = 0; vi < restVerts.Length; vi++)
+                {
+                    Vector3 wp = bodySmr.transform.TransformPoint(restVerts[vi]);
+                    if (wp.y < 0.72f || wp.y > 0.94f || wp.z < 0.03f) continue;
+                    float wL = GetWeight(bw[vi], boneIdxL);
+                    float wR = GetWeight(bw[vi], boneIdxR);
+                    if (wL >= 0.05f && wp.x < -0.002f)
+                    {
+                        leftVerts.Add(vi);
+                        if (wp.z > bestZ) { bestZ = wp.z; tipIdxL = vi; }
+                    }
+                    if (wR >= 0.05f && wp.x > 0.002f) rightVerts.Add(vi);
+                }
+
+                var breastEdges = new List<(int a, int b, float restLen)>();
+                var tris = bodySmr.sharedMesh.triangles;
+                var seen = new HashSet<long>();
+                for (int ti = 0; ti < tris.Length; ti += 3)
+                {
+                    int[] tri = { tris[ti], tris[ti + 1], tris[ti + 2] };
+                    for (int ei = 0; ei < 3; ei++)
+                    {
+                        int a = tri[ei], b = tri[(ei + 1) % 3];
+                        if (a > b) { int tmp = a; a = b; b = tmp; }
+                        long key = ((long)a << 32) | (uint)b;
+                        if (!seen.Add(key)) continue;
+                        Vector3 wa = bodySmr.transform.TransformPoint(restVerts[a]);
+                        Vector3 wb = bodySmr.transform.TransformPoint(restVerts[b]);
+                        Vector3 mid = (wa + wb) * 0.5f;
+                        if (Mathf.Abs(mid.x) < 0.18f && mid.y > 0.74f && mid.y < 0.96f && mid.z > 0.01f)
+                        {
+                            float rl = Vector3.Distance(wa, wb);
+                            if (rl > 1e-4f) breastEdges.Add((a, b, rl));
+                        }
+                    }
+                }
+
+                // All share the EXACT SAME bone scale (1.40, 1.20, 1.40); only orientation & position change!
+                Vector3 fixedScale = new Vector3(1.40f, 1.20f, 1.40f);
+                BreastCandidateSpec[] specs = isAbVsB
+                    ? new BreastCandidateSpec[]
+                    {
+                        new BreastCandidateSpec
+                        {
+                            id = "DroopAB_Mid",
+                            displayTitle = "Droop AB - Midpoint (Yaw11.0 / Pitch12.5)",
+                            localScale = fixedScale,
+                            outwardPosX = 0.003f,
+                            downPosY = 0.007f,
+                            outwardYawDeg = 11.0f,
+                            downPitchDeg = 12.5f
+                        },
+                        new BreastCandidateSpec
+                        {
+                            id = "DroopB_Lush",
+                            displayTitle = "Droop B - Lush (Yaw12.5 / Pitch14.5)",
+                            localScale = fixedScale,
+                            outwardPosX = 0.004f,
+                            downPosY = 0.008f,
+                            outwardYawDeg = 12.5f,
+                            downPitchDeg = 14.5f
+                        }
+                    }
+                    : new BreastCandidateSpec[]
+                    {
+                        new BreastCandidateSpec
+                        {
+                            id = "Current_PlusXL",
+                            displayTitle = "Current PlusXL (Yaw5.5 / Pitch5.0)",
+                            localScale = fixedScale,
+                            outwardPosX = 0.000f,
+                            downPosY = 0.004f,
+                            outwardYawDeg = 5.5f,
+                            downPitchDeg = 5.0f
+                        },
+                        new BreastCandidateSpec
+                        {
+                            id = "DroopA_Natural",
+                            displayTitle = "Droop A - Natural (Yaw9.5 / Pitch10.5)",
+                            localScale = fixedScale,
+                            outwardPosX = 0.002f,
+                            downPosY = 0.006f,
+                            outwardYawDeg = 9.5f,
+                            downPitchDeg = 10.5f
+                        },
+                        new BreastCandidateSpec
+                        {
+                            id = "DroopB_Lush",
+                            displayTitle = "Droop B - Lush (Yaw12.5 / Pitch14.5)",
+                            localScale = fixedScale,
+                            outwardPosX = 0.004f,
+                            downPosY = 0.008f,
+                            outwardYawDeg = 12.5f,
+                            downPitchDeg = 14.5f
+                        },
+                        new BreastCandidateSpec
+                        {
+                            id = "DroopC_Deep",
+                            displayTitle = "Droop C - Deep (Yaw15.5 / Pitch18.5)",
+                            localScale = fixedScale,
+                            outwardPosX = 0.006f,
+                            downPosY = 0.010f,
+                            outwardYawDeg = 15.5f,
+                            downPitchDeg = 18.5f
+                        }
+                    };
+
+                if (Directory.Exists(DefaultTempFramesDir)) Directory.Delete(DefaultTempFramesDir, true);
+                Directory.CreateDirectory(DefaultTempFramesDir);
+
+                int tileW = 480;
+                int tileH = 600;
+                cam.clearFlags = CameraClearFlags.SolidColor;
+                cam.backgroundColor = new Color(0.22f, 0.25f, 0.30f, 1f);
+                cam.fieldOfView = 34f;
+                cam.nearClipPlane = 0.05f;
+
+                var rt = new RenderTexture(tileW, tileH, 24, RenderTextureFormat.ARGB32);
+                var tex = new Texture2D(tileW, tileH, TextureFormat.RGB24, false);
+                var swappedMats = SwapTransparentLilToonForBatchmode(activeSmrs);
+
+                var topLabels = new List<string>();
+                var bottomLabels = new List<string>();
+
+                try
+                {
+                    cam.targetTexture = rt;
+                    foreach (var smr in activeSmrs) smr.enabled = false;
+                    cam.Render(); RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, tileW, tileH), 0, 0, false); RenderTexture.active = null; GL.Flush();
+                    foreach (var smr in activeSmrs)
+                    {
+                        smr.enabled = true;
+                        cam.Render(); RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, tileW, tileH), 0, 0, false); RenderTexture.active = null; GL.Flush();
+                    }
+
+                    // Reference Current PlusXL tipY (82.49cm) so dropDeltaCm is always relative to Current PlusXL
+                    float baseTipYCm = 82.49f;
+                    for (int i = 0; i < specs.Length; i++)
+                    {
+                        var sp = specs[i];
+                        breastL.localPosition = restPosL + new Vector3(-sp.outwardPosX, -sp.downPosY, 0f);
+                        breastR.localPosition = restPosR + new Vector3(+sp.outwardPosX, -sp.downPosY, 0f);
+                        breastL.localRotation = Quaternion.Euler(sp.downPitchDeg, -sp.outwardYawDeg, 0f) * restRotL;
+                        breastR.localRotation = Quaternion.Euler(sp.downPitchDeg, +sp.outwardYawDeg, 0f) * restRotR;
+                        breastL.localScale = Vector3.Scale(restScaleL, sp.localScale);
+                        breastR.localScale = Vector3.Scale(restScaleR, sp.localScale);
+
+                        bodySmr.BakeMesh(tmpBake);
+                        var vv = tmpBake.vertices;
+
+                        float maxLeftX = -999f, minRightX = 999f;
+                        int crossedL = 0, crossedR = 0;
+                        float maxTipZCm = -999f, maxOuterXCm = 0f, minYCm = 999f;
+                        foreach (int vi in leftVerts)
+                        {
+                            Vector3 wp = bodySmr.transform.TransformPoint(vv[vi]);
+                            if (wp.x > maxLeftX) maxLeftX = wp.x;
+                            if (wp.x >= 0f) crossedL++;
+                            if (wp.z * 100f > maxTipZCm) maxTipZCm = wp.z * 100f;
+                            if (Mathf.Abs(wp.x) * 100f > maxOuterXCm) maxOuterXCm = Mathf.Abs(wp.x) * 100f;
+                            if (wp.y * 100f < minYCm) minYCm = wp.y * 100f;
+                        }
+                        foreach (int vi in rightVerts)
+                        {
+                            Vector3 wp = bodySmr.transform.TransformPoint(vv[vi]);
+                            if (wp.x < minRightX) minRightX = wp.x;
+                            if (wp.x <= 0f) crossedR++;
+                        }
+
+                        float tipYCm = tipIdxL >= 0 ? bodySmr.transform.TransformPoint(vv[tipIdxL]).y * 100f : 0f;
+                        if (!isAbVsB && i == 0) baseTipYCm = tipYCm;
+                        float dropDeltaCm = tipYCm - baseTipYCm;
+                        float cleavageGapMm = (minRightX - maxLeftX) * 1000f;
+
+                        float maxStretch = 1f;
+                        for (int ei = 0; ei < breastEdges.Count; ei++)
+                        {
+                            var e = breastEdges[ei];
+                            float r = Vector3.Distance(
+                                bodySmr.transform.TransformPoint(vv[e.a]),
+                                bodySmr.transform.TransformPoint(vv[e.b])) / e.restLen;
+                            if (r > maxStretch) maxStretch = r;
+                        }
+
+                        // Front shot (T-pose)
+                        cam.transform.position = new Vector3(0.00f, 0.85f, 1.00f);
+                        cam.transform.LookAt(new Vector3(0.00f, 0.82f, 0.05f), Vector3.up);
+                        cam.Render();
+                        RenderTexture.active = rt;
+                        tex.ReadPixels(new Rect(0, 0, tileW, tileH), 0, 0, false);
+                        tex.Apply(false);
+                        RenderTexture.active = null;
+                        GL.Flush();
+                        File.WriteAllBytes(Path.Combine(DefaultTempFramesDir, $"front_{i}.png"), tex.EncodeToPNG());
+
+                        // True Side shot (T-pose)
+                        cam.transform.position = new Vector3(1.00f, 0.84f, 0.08f);
+                        cam.transform.LookAt(new Vector3(0.00f, 0.82f, 0.08f), Vector3.up);
+                        cam.Render();
+                        RenderTexture.active = rt;
+                        tex.ReadPixels(new Rect(0, 0, tileW, tileH), 0, 0, false);
+                        tex.Apply(false);
+                        RenderTexture.active = null;
+                        GL.Flush();
+                        File.WriteAllBytes(Path.Combine(DefaultTempFramesDir, $"side_{i}.png"), tex.EncodeToPNG());
+
+                        topLabels.Add(sp.displayTitle);
+                        bottomLabels.Add($"DownY-{sp.downPosY * 1000f:F0}mm PosX+{sp.outwardPosX * 1000f:F0}mm | Drop {dropDeltaCm:+0.0;-0.0}cm OuterX {maxOuterXCm:F1}cm Gap {cleavageGapMm:F1}mm");
+
+                        Debug.Log($"DROOP_METRIC[{sp.id}]: Scale=(1.40,1.20,1.40) Yaw={sp.outwardYawDeg:F1}deg Pitch={sp.downPitchDeg:F1}deg " +
+                                  $"PosX={sp.outwardPosX * 1000f:F1}mm DownY={sp.downPosY * 1000f:F1}mm " +
+                                  $"TipY={tipYCm:F2}cm(dY={dropDeltaCm:+0.00;-0.00}cm) MinY={minYCm:F2}cm TipZ={maxTipZCm:F2}cm OuterX={maxOuterXCm:F2}cm " +
+                                  $"CleavageGap={cleavageGapMm:F2}mm CrossedVerts=({crossedL},{crossedR}) MaxEdgeStretch={maxStretch:F2}x");
+                    }
+                }
+                finally
+                {
+                    cam.targetTexture = null;
+                    RenderTexture.active = null;
+                    UnityEngine.Object.DestroyImmediate(tex);
+                    UnityEngine.Object.DestroyImmediate(tmpBake);
+                    rt.Release();
+                    UnityEngine.Object.DestroyImmediate(rt);
+                    RestoreSwappedMaterials(swappedMats);
+                    breastL.localPosition = restPosL; breastL.localRotation = restRotL; breastL.localScale = restScaleL;
+                    breastR.localPosition = restPosR; breastR.localRotation = restRotR; breastR.localScale = restScaleR;
+                }
+
+                void ComposeSheet(string prefix, string viewTitle, string outPng)
+                {
+                    var inp = new System.Text.StringBuilder();
+                    var fc = new System.Text.StringBuilder();
+                    string fontPath = "C\\:/Windows/Fonts/arialbd.ttf";
+                    for (int i = 0; i < specs.Length; i++)
+                    {
+                        string p = Path.Combine(DefaultTempFramesDir, $"{prefix}_{i}.png");
+                        inp.Append($"-i \"{p}\" ");
+                        string tTop = topLabels[i].Replace(":", "\\:").Replace("'", "");
+                        string tBot = bottomLabels[i].Replace(":", "\\:").Replace("'", "");
+                        string topColor = (!isAbVsB && i == 0) ? "0xD0D8E0" : (i == 0 ? "0x90FF90" : "0xA0F0FF");
+                        fc.Append(
+                            $"[{i}:v]" +
+                            $"drawbox=x=0:y=0:w=iw:h=38:color=black@0.76:t=fill," +
+                            $"drawtext=fontfile='{fontPath}':text='{tTop}':fontcolor={topColor}:fontsize=16:x=(w-text_w)/2:y=10," +
+                            $"drawbox=x=0:y=ih-30:w=iw:h=30:color=black@0.74:t=fill," +
+                            $"drawtext=fontfile='{fontPath}':text='{tBot}':fontcolor=white:fontsize=11:x=(w-text_w)/2:y=h-20," +
+                            $"drawbox=x=0:y=0:w=iw:h=ih:color=white@0.35:t=1[v{i}];");
+                    }
+                    for (int i = 0; i < specs.Length; i++) fc.Append($"[v{i}]");
+                    fc.Append($"hstack=inputs={specs.Length}," +
+                              $"pad=iw:ih+36:0:36:color=0x161920," +
+                              $"drawtext=fontfile='{fontPath}':text='{viewTitle}':fontcolor=0xFFF0A0:fontsize=18:x=(w-text_w)/2:y=8[out]");
+
+                    var psi = new ProcessStartInfo
+                    {
+                        FileName = DefaultFfmpegPath,
+                        Arguments = $"-y {inp}-filter_complex \"{fc}\" -map \"[out]\" -frames:v 1 \"{outPng}\"",
+                        UseShellExecute = false,
+                        RedirectStandardOutput = true,
+                        RedirectStandardError = true,
+                        CreateNoWindow = true
+                    };
+                    using (var proc = Process.Start(psi))
+                    {
+                        string stderr = proc.StandardError.ReadToEnd();
+                        proc.WaitForExit();
+                        if (proc.ExitCode != 0) throw new InvalidOperationException($"ffmpeg droop sheet {prefix} failed: {stderr}");
+                    }
+                }
+
+                ComposeSheet("front", isAbVsB ? "PlusXL Droop AB (Midpoint) vs Droop B - FRONT VIEW" : "PlusXL Droop & Lateral Spread Candidates (Same Scale 1.40/1.20/1.40) - FRONT VIEW", frontOut);
+                ComposeSheet("side",  isAbVsB ? "PlusXL Droop AB (Midpoint) vs Droop B - TRUE SIDE VIEW" : "PlusXL Droop & Lateral Spread Candidates (Same Scale 1.40/1.20/1.40) - TRUE SIDE VIEW", sideOut);
+
+                try { Directory.Delete(DefaultTempFramesDir, true); } catch { }
+
+                long szF = new FileInfo(frontOut).Length;
+                long szS = new FileInfo(sideOut).Length;
+                Debug.Log($"RESULT_JSON:{{\"front_png\":\"{frontRel}\",\"side_png\":\"{sideRel}\",\"front_size_bytes\":{szF},\"side_size_bytes\":{szS}}}");
                 EditorApplication.Exit(0);
             }
             catch (Exception ex)

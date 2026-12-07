@@ -185,14 +185,18 @@ namespace VRGame.SoftBody
 
         public void SyncSurfaceColliders()
         {
-            float r = Mathf.Max(0.03f, rigTuning.collisionRadius * rigTuning.colliderScale);
+            float targetWorldR = Mathf.Max(0.03f, rigTuning.collisionRadius * rigTuning.colliderScale);
             if (surfaceColliderLeft != null)
             {
-                surfaceColliderLeft.radius = r;
+                Vector3 ls = surfaceColliderLeft.transform.lossyScale;
+                float maxScale = Mathf.Max(0.01f, Mathf.Max(Mathf.Abs(ls.x), Mathf.Max(Mathf.Abs(ls.y), Mathf.Abs(ls.z))));
+                surfaceColliderLeft.radius = targetWorldR / maxScale;
             }
             if (surfaceColliderRight != null)
             {
-                surfaceColliderRight.radius = r;
+                Vector3 ls = surfaceColliderRight.transform.lossyScale;
+                float maxScale = Mathf.Max(0.01f, Mathf.Max(Mathf.Abs(ls.x), Mathf.Max(Mathf.Abs(ls.y), Mathf.Abs(ls.z))));
+                surfaceColliderRight.radius = targetWorldR / maxScale;
             }
         }
 
@@ -957,10 +961,12 @@ namespace VRGame.SoftBody
                 breast.localRotation = rotDeltaParent * st.restLocalRot;
             }
 
+            // Clamp dynamic squish/stretch RELATIVE to st.restLocalScale so bone-scaled body variants
+            // (e.g., PlusXL 1.40/1.20/1.40) keep their exact rest proportions during physics!
             breast.localScale = new Vector3(
-                Mathf.Clamp(scale.x, 0.84f, 1.14f),
-                Mathf.Clamp(scale.y, 0.84f, 1.14f),
-                Mathf.Clamp(scale.z, 0.84f, 1.14f)
+                Mathf.Clamp(scale.x, st.restLocalScale.x * 0.80f, st.restLocalScale.x * 1.16f),
+                Mathf.Clamp(scale.y, st.restLocalScale.y * 0.80f, st.restLocalScale.y * 1.16f),
+                Mathf.Clamp(scale.z, st.restLocalScale.z * 0.80f, st.restLocalScale.z * 1.16f)
             );
 
             // Keep child bone scale strictly uniform (1,1,1) so Breast_L and Breast_L.001 share one continuous

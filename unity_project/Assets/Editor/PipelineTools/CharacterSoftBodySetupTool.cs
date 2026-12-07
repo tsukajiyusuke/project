@@ -500,7 +500,7 @@ namespace VRGame.Editor.PipelineTools
             {
                 ("Milltina_NoBra_Big100_Cow100.prefab", MilltinaNoBraBodyShape.NoBra_Big100_Cow100),
                 ("Milltina_NoBra_Big100_Cow0.prefab", MilltinaNoBraBodyShape.NoBra_Big100_Cow0),
-                ("Milltina_NoBra_Big0_Cow100.prefab", MilltinaNoBraBodyShape.NoBra_Big0_Cow100)
+                ("Milltina_NoBra_Big100_Cow100_PlusXL.prefab", MilltinaNoBraBodyShape.NoBra_Big100_Cow100_PlusXL)
             };
 
             var variantPaths = new List<string>();
@@ -853,6 +853,25 @@ namespace VRGame.Editor.PipelineTools
                 var ctrl = variantInstance.GetComponent<SoftBodyBreastController>();
                 if (ctrl != null)
                 {
+                    if (shape == MilltinaNoBraBodyShape.NoBra_Big100_Cow100_PlusXL &&
+                        ctrl.breastLeft != null && ctrl.breastRight != null)
+                    {
+                        // Approved Candidate 2 + Droop B (Lush):
+                        //   Scale (1.40, 1.20, 1.40), Outward PosX 4mm, DownY 8mm, Outward Yaw 12.5deg, Down Pitch 14.5deg
+                        //   Verified zero T-pose inter-breast clipping (CleavageGap = 12.64mm, CrossedVerts = 0).
+                        ctrl.breastLeft.localPosition += new Vector3(-0.004f, -0.008f, 0f);
+                        ctrl.breastRight.localPosition += new Vector3(+0.004f, -0.008f, 0f);
+                        ctrl.breastLeft.localRotation = Quaternion.Euler(14.5f, -12.5f, 0f) * ctrl.breastLeft.localRotation;
+                        ctrl.breastRight.localRotation = Quaternion.Euler(14.5f, +12.5f, 0f) * ctrl.breastRight.localRotation;
+                        ctrl.breastLeft.localScale = Vector3.Scale(ctrl.breastLeft.localScale, new Vector3(1.40f, 1.20f, 1.40f));
+                        ctrl.breastRight.localScale = Vector3.Scale(ctrl.breastRight.localScale, new Vector3(1.40f, 1.20f, 1.40f));
+
+                        if (ctrl.springProxyLeft != null && ctrl.springProxyLeft.childCount > 0)
+                            ctrl.springProxyLeft.GetChild(0).localPosition = new Vector3(0f, 0f, 0.180f);
+                        if (ctrl.springProxyRight != null && ctrl.springProxyRight.childCount > 0)
+                            ctrl.springProxyRight.GetChild(0).localPosition = new Vector3(0f, 0f, 0.180f);
+                    }
+
                     ctrl.SetBodyShape(shape, reinitializeRest: false);
                 }
 

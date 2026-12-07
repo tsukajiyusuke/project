@@ -7,7 +7,7 @@ namespace VRGame.SoftBody
     {
         NoBra_Big100_Cow100 = 0,
         NoBra_Big100_Cow0 = 1,
-        NoBra_Big0_Cow100 = 2
+        NoBra_Big100_Cow100_PlusXL = 2
     }
 
     public enum ContactInteractionMode
@@ -49,6 +49,7 @@ namespace VRGame.SoftBody
         [Range(0f, 100f)] public float breastsCowWeight;
         public Vector3 restLocalPositionOffsetL;
         public Vector3 restLocalEulerOffsetL;
+        public Vector3 restLocalScale;
         public float colliderScale;
         public float limitAngle;
         public float collisionRadius;
@@ -57,8 +58,11 @@ namespace VRGame.SoftBody
 
         public static BodyShapeRigTuning CreateDefault(MilltinaNoBraBodyShape shape)
         {
-            // Option Y: Uses (Wear bra)Breasts_Big & (Wear bra)Breasts_Cow BlendShapes for 3 distinct sizes
-            // (16.06cm / 14.58cm / 15.42cm) while keeping bra hidden and using No_bra soft physics.
+            // Option Y: Uses (Wear bra)Breasts_Big & (Wear bra)Breasts_Cow BlendShapes while hiding bra mesh
+            // and running No_bra soft physics across 3 official body sizes:
+            //   - NoBra_Big100_Cow0          (14.58 cm)
+            //   - NoBra_Big100_Cow100        (16.06 cm)
+            //   - NoBra_Big100_Cow100_PlusXL (19.75 cm, Candidate 2 + Droop B: Scale 1.40/1.20/1.40, PosX 4mm, DownY 8mm, Yaw 12.5deg, Pitch 14.5deg, zero T-pose overlap)
             switch (shape)
             {
                 case MilltinaNoBraBodyShape.NoBra_Big100_Cow100:
@@ -69,6 +73,7 @@ namespace VRGame.SoftBody
                         breastsCowWeight = 100f,
                         restLocalPositionOffsetL = Vector3.zero,
                         restLocalEulerOffsetL = Vector3.zero,
+                        restLocalScale = Vector3.one,
                         colliderScale = 0.86f,
                         limitAngle = 35f,
                         collisionRadius = 0.068f,
@@ -83,26 +88,29 @@ namespace VRGame.SoftBody
                         breastsCowWeight = 0f,
                         restLocalPositionOffsetL = Vector3.zero,
                         restLocalEulerOffsetL = Vector3.zero,
+                        restLocalScale = Vector3.one,
                         colliderScale = 0.78f,
                         limitAngle = 35f,
                         collisionRadius = 0.060f,
                         interBreastRadius = 0.048f,
                         springLength = 0.151f
                     };
-                case MilltinaNoBraBodyShape.NoBra_Big0_Cow100:
+                case MilltinaNoBraBodyShape.NoBra_Big100_Cow100_PlusXL:
                 default:
                     return new BodyShapeRigTuning
                     {
                         shape = shape,
-                        breastsBigWeight = 0f,
+                        breastsBigWeight = 100f,
                         breastsCowWeight = 100f,
+                        // Baked directly onto Breast_L/R rest transform in Prefab Variant (zero runtime double-apply):
                         restLocalPositionOffsetL = Vector3.zero,
                         restLocalEulerOffsetL = Vector3.zero,
-                        colliderScale = 0.82f,
-                        limitAngle = 35f,
-                        collisionRadius = 0.064f,
-                        interBreastRadius = 0.051f,
-                        springLength = 0.158f
+                        restLocalScale = new Vector3(1.40f, 1.20f, 1.40f),
+                        colliderScale = 0.86f,
+                        limitAngle = 32f,
+                        collisionRadius = 0.082f,
+                        interBreastRadius = 0.066f,
+                        springLength = 0.198f
                     };
             }
         }

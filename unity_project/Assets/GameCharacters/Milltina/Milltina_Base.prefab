@@ -224,7 +224,7 @@ SphereCollider:
   m_ProvidesContacts: 0
   m_Enabled: 1
   serializedVersion: 3
-  m_Radius: 0.058480006
+  m_Radius: 0.05847999
   m_Center: {x: 0, y: 0, z: 0}
 --- !u!1 &2236922672163804439
 GameObject:
@@ -337,7 +337,7 @@ SphereCollider:
   m_ProvidesContacts: 0
   m_Enabled: 1
   serializedVersion: 3
-  m_Radius: 0.058480006
+  m_Radius: 0.058479972
   m_Center: {x: 0, y: 0, z: 0}
 --- !u!1 &2950633568601521210
 GameObject:
@@ -1224,6 +1224,7 @@ MonoBehaviour:
     breastsCowWeight: 100
     restLocalPositionOffsetL: {x: 0, y: 0, z: 0}
     restLocalEulerOffsetL: {x: 0, y: 0, z: 0}
+    restLocalScale: {x: 1, y: 1, z: 1}
     colliderScale: 0.86
     limitAngle: 35
     collisionRadius: 0.068

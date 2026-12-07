@@ -405,8 +405,9 @@ namespace VRGame.SoftBody
             {
                 if (handPush && ctrl.breastRight != null && ctrl.chestBone != null)
                 {
-                    // Aim dynamically at the real Breast_R surface so PhysicsHandFollower visibly presses & squishes it
-                    Vector3 breastSurface = ctrl.breastRight.position + ctrl.chestBone.forward * 0.075f;
+                    // Aim dynamically at the real Breast_R surface scaled to the active body variant!
+                    float fwdDist = Mathf.Clamp(ctrl.rigTuning.springLength * 0.46f, 0.065f, 0.105f);
+                    Vector3 breastSurface = ctrl.breastRight.position + ctrl.chestBone.forward * fwdDist;
                     if (wantGrab)
                     {
                         float grabT = elapsedSec - 8.6f; // 0..1.4s
@@ -467,7 +468,7 @@ namespace VRGame.SoftBody
             GUILayout.BeginHorizontal();
             if (GUILayout.Button("Big100+Cow100")) SelectVariant(0);
             if (GUILayout.Button("Big100+Cow0")) SelectVariant(1);
-            if (GUILayout.Button("Big0+Cow100")) SelectVariant(2);
+            if (GUILayout.Button("PlusXL")) SelectVariant(2);
             GUILayout.EndHorizontal();
 
             string[] postureNames = { "Upright", "Forward 60°", "Supine 85°", "Side 75°" };
