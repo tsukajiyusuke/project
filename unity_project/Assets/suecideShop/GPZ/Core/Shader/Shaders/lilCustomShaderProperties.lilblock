@@ -1,0 +1,142 @@
+
+        //----------------------------------------------------------------------------------------------------------------------
+        // GPZ: Dent（[anim] = アニメで書く、[setup] = ビルド時に GPZ Setup の値を書く）
+        [lilToggle] _GPZ_DentEnable     ("Dent", Int) = 1
+                    _GPZ_DentOn         ("Dent Gate [anim]", Float) = 0
+                    _GPZ_TipN           ("Tip Depth (normalized) [anim]", Float) = -1
+                    _GPZ_Reach          ("Reach (m) [setup]", Float) = 0.2
+                    _GPZ_Origin         ("Origin (socket space, m) [setup]", Vector) = (0,0,0,0)
+                    _GPZ_Axis           ("Axis into Socket (socket space) [anim]", Vector) = (0,0,-1,0)
+                    _GPZ_Segment        ("Capsule Length (m)", Float) = 0.1
+                    _GPZ_DentRadius     ("Radius (m)", Range(0.005, 0.15)) = 0.04
+                    _GPZ_DentDepth      ("Depth (m)", Range(0, 0.05)) = 0.02
+                    _GPZ_DentShape      ("Falloff Shape", Range(0.5, 4)) = 1.5
+                    _GPZ_DentInside     ("Inside Weight Min", Range(0, 1)) = 0.666
+                    _GPZ_DentSink       ("Sink (m)", Range(-0.05, 0.05)) = 0
+        [lilToggle] _GPZ_DentNormal     ("Recalculate Normal", Int) = 1
+                    _GPZ_DentNormalEps  ("Normal Epsilon (m)", Range(0.001, 0.05)) = 0.01
+                    _GPZ_DentFadeIn     ("Fade In Depth (m, 0 = off) [anim]", Float) = 0
+                    _GPZ_AvatarScale    ("Avatar Scale (VRChat ScaleFactor) [anim]", Float) = 1
+                    _GPZ_BaseScale      ("Base Scale (socket scale at build)", Float) = 1
+                    _GPZ_SizeScale      ("Size Scale (body scale / socket scale)", Float) = 1
+        [NoScaleOffset] _GPZ_Mask       ("Mask (R: Dent, G: Shadow)", 2D) = "white" {}
+                    _GPZ_BlushColor     ("Blush Color (a = strength)", Color) = (1,0.6,0.6,0)
+                    _GPZ_BlushCurve     ("Blush Curve", Range(0.5, 4)) = 2
+
+        //----------------------------------------------------------------------------------------------------------------------
+        // GPZ: Touch（もっちり。手・指の Contact の位置を VRChat が直接書く。Material Contacts）
+        [lilToggle] _GPZ_TouchEnable    ("Touch Dent [setup]", Int) = 0
+                    _GPZ_TouchDepth     ("Max Depth (m) [setup]", Range(0, 0.06)) = 0.015
+                    _GPZ_TouchRadius    ("Effect Radius (m, palm x1.5) [setup]", Range(0.005, 0.15)) = 0.04
+                    _GPZ_TouchNormalEps ("Normal Epsilon (m)", Range(0.001, 0.02)) = 0.004
+                    _GPZ_TouchRange     ("Receiver Range (m) [setup]", Float) = 0.2
+        [NoScaleOffset] _GPZ_TouchMask  ("Touch Mask (R) [setup]", 2D) = "white" {}
+
+        //----------------------------------------------------------------------------------------------------------------------
+        // GPZ: Occlusion（SSAO / Contact Shadow 共通。深度テクスチャが無ければ何もしない）
+        [lilToggle] _GPZ_OccEnable      ("Shadow (SSAO / Contact)", Int) = 1
+        [Enum(Toon,0,Color,1,Both,2,Trace,3)] _GPZ_OccApply ("Apply Mode", Float) = 0
+                    _GPZ_OccColor       ("Color Mode Multiply", Color) = (0.8627451,0.7450981,0.7843138,1)
+                    _GPZ_OccTraceSat    ("Trace Mode Saturation", Range(0, 3)) = 1.3
+                    _GPZ_OccTraceValue  ("Trace Mode Brightness", Range(0, 1)) = 0.7
+                    _GPZ_OccFade        ("Camera Fade Start / End (m)", Vector) = (3,5,0,0)
+                    _GPZ_OccRange       ("Socket Axis Range (m, 0 = off)", Float) = 0
+        [lilToggle] _GPZ_OccSmooth      ("Smooth", Int) = 1
+        [lilToggle] _GPZ_OccSlopeBias   ("Slope Bias (grazing angles)", Int) = 1
+                    _GPZ_OccAxisA       ("Range Axis Start (w = 1: use) [anim]", Vector) = (0,0,0,0)
+                    _GPZ_OccAxisB       ("Range Axis End [anim]", Vector) = (0,0,0,0)
+        [Enum(Cleavage,0,Generic,1)] _GPZ_OccMode ("Occlusion Mode (Generic = GPZ_Shadow)", Float) = 0
+                    _GPZ_UnitScale      ("Object Units per Avatar Meter", Float) = 1
+                    _GPZ_OccDebug       ("Debug View (0 Off / 1 AO / 2 CS / 3 Dent / 4 Depth / 5 Rod / 6 Stereo / 7 Stereo2)", Float) = 0
+
+        // GPZ: SSAO
+        [lilToggle] _GPZ_AOEnable       ("SSAO", Int) = 1
+                    _GPZ_AOIntensity    ("Intensity", Range(0, 3)) = 1
+                    _GPZ_AORadius       ("Radius (m)", Range(0.002, 0.05)) = 0.005
+        [IntRange]  _GPZ_AOSamples      ("Samples", Range(4, 48)) = 8
+                    _GPZ_AOBias         ("Bias (m)", Range(0, 0.02)) = 0.001
+                    _GPZ_AORange        ("Reject Start / End (m, + radius)", Vector) = (0.1,0.2,0,0)
+                    _GPZ_AOCone         ("Cone (lift along normal)", Range(0, 1)) = 1
+                    _GPZ_AOJitter       ("Noise Rotation", Range(0, 1)) = 0.1
+                    _GPZ_AOPower        ("Power", Range(0.5, 4)) = 1.5
+                    _GPZ_AOSoft         ("Softness", Range(0, 1)) = 0
+
+        // GPZ: Contact Shadow
+        [lilToggle] _GPZ_CSEnable       ("Contact Shadow", Int) = 1
+                    _GPZ_CSIntensity    ("Intensity", Range(0, 1)) = 0.3
+                    _GPZ_CSLength       ("Ray Length (m)", Range(0.002, 0.1)) = 0.03
+        [IntRange]  _GPZ_CSSteps        ("Steps", Range(4, 32)) = 8
+                    _GPZ_CSThickness    ("Thickness Min (m)", Range(0.0005, 0.05)) = 0.03
+                    _GPZ_CSReject       ("Reject Depth (m)", Range(0.01, 0.5)) = 0.2
+                    _GPZ_CSBias         ("Bias (m)", Range(0, 0.02)) = 0.001
+        [Enum(MainLight,0,Custom,1)] _GPZ_CSLightMode ("Light Direction", Float) = 1
+                    _GPZ_CSDir          ("Custom Direction (socket space)", Vector) = (0,0.3,-1,0)
+                    _GPZ_CSNormalBias   ("Normal Bias", Range(0, 1)) = 0.3
+                    _GPZ_CSSoft         ("Softness", Range(0, 1)) = 0
+
+        // GPZ: Rod Shadow（深度テクスチャ不要）
+        [lilToggle] _GPZ_RodEnable      ("Rod Shadow", Int) = 1
+                    _GPZ_RodIntensity   ("Cast Intensity", Range(0, 1)) = 0.3
+                    _GPZ_RodAO          ("Contact Intensity", Range(0, 1)) = 0.3
+                    _GPZ_RodRadius      ("Rod Radius (m)", Range(0.005, 0.06)) = 0.01
+                    _GPZ_RodSoft        ("Softness (m)", Range(0, 0.1)) = 0.01
+                    _GPZ_RodLength      ("Rod Length from Tip (m)", Range(0.05, 0.5)) = 0.15
+                    _GPZ_RodReach       ("Shadow Reach (m)", Range(0.01, 1)) = 0.3
+
+        //----------------------------------------------------------------------------------------------------------------------
+        // GPZ: Squish（GPZ_Squish。レイ（VRC Raycast）が壁・床に当たった距離で、板に押されたように平らに潰す）
+        // レイは 3 本: 胸から前（無印）、腰から後ろ（B）、腰から下（D）。Dist = レイの _Ratio（1 = 当たっていない）。
+        // 板の位置・向きは、胸・腰に置いた Contact Receiver の今の位置（Material Contacts）から決める。
+        // それが来ない時（エディタ・古い環境）は、ビルド時の姿勢で焼いた Chest / Hip の値（オブジェクト空間）を使う
+        [lilToggle] _GPZ_SquishEnable   ("Squish [setup]", Int) = 0
+                    _GPZ_SquishUnit     ("Object Units per Avatar Meter [setup]", Float) = 1
+                    _GPZ_SquishStrength ("Strength", Range(0, 1)) = 1
+                    _GPZ_SquishMax      ("Max Squish (m)", Range(0, 0.3)) = 0.12
+                    _GPZ_SquishFalloff  ("Falloff (m)", Range(0, 0.05)) = 0.015
+                    _GPZ_SquishSpread   ("Spread", Range(0, 1)) = 0.15
+                    _GPZ_SquishBias     ("Plate Offset (m, - = deeper) [setup]", Float) = 0
+                    _GPZ_SquishLayer    ("Layer Gap (m)", Range(0, 0.02)) = 0.005
+                    _GPZ_SquishShade    ("Squish Shade Depth (m, 0 = off)", Range(0, 0.2)) = 0.03
+                    _GPZ_SquishMode     ("Squish Mode (0 = all, 1 = off, 2 = chest, 3 = butt, 4 = sit) [anim]", Float) = 0
+                    _GPZ_SquishGlass    ("Squish Glass (xy = half size m, z = half thickness m, w = preview press +chest / -butt) [setup]", Vector) = (0.3,0.3,0,0)
+                    _GPZ_SquishShadeColor ("Squish Shade Color (a = strength)", Color) = (0.7,0.6,0.64,0)
+                    _GPZ_SquishDist     ("Chest Hit Ratio (1 = no hit) [anim]", Range(0, 1)) = 1
+                    _GPZ_SquishDistB    ("Hip Back Hit Ratio [anim]", Range(0, 1)) = 1
+                    _GPZ_SquishDistD    ("Hip Down Hit Ratio [anim]", Range(0, 1)) = 1
+                    _GPZ_SquishRay      ("Chest Ray: Length / Stop / Plate Radius (m) / On [setup]", Vector) = (0.4,0,0.22,0)
+                    _GPZ_SquishRayB     ("Hip Back Ray: Length / Stop / Plate Radius (m) / On [setup]", Vector) = (0.3,0,0.2,0)
+                    _GPZ_SquishRayD     ("Hip Down Ray: Length / Stop / Plate Radius (m) / On [setup]", Vector) = (0.25,0,0.2,0)
+                    _GPZ_SquishLocal    ("Chest Ray Origin (from chest, avatar axes, m) / Far Limit (m) [setup]", Vector) = (0,0,0,0.3)
+                    _GPZ_SquishLocalB   ("Hip Back Ray Origin (from hips, m) / Far Limit (m) [setup]", Vector) = (0,0,0,0.2)
+                    _GPZ_SquishLocalD   ("Hip Down Ray Origin (from hips, m) / Far Limit (m) [setup]", Vector) = (0,0,0,0.14)
+                    _GPZ_SquishChestPos ("Chest Position (object space, fallback) [setup]", Vector) = (0,0,0,0)
+                    _GPZ_SquishChestX   ("Chest Right (object space, fallback) [setup]", Vector) = (1,0,0,0)
+                    _GPZ_SquishChestZ   ("Chest Forward (object space, fallback) [setup]", Vector) = (0,0,1,0)
+                    _GPZ_SquishHipPos   ("Hips Position (object space, fallback) [setup]", Vector) = (0,0,0,0)
+                    _GPZ_SquishHipX     ("Hips Right (object space, fallback) [setup]", Vector) = (1,0,0,0)
+                    _GPZ_SquishHipZ     ("Hips Forward (object space, fallback) [setup]", Vector) = (0,0,1,0)
+
+        //----------------------------------------------------------------------------------------------------------------------
+        // GPZ: Light（GPZ_Light。影を軽くする疑似ライト。本物のライトではなく、トゥーンの影と落ち影を弱めるだけ）
+        // Pos = 位置（xyz、Root Bone の向き・アバターの m）+ 届く距離（w）、Dir = 向き（xyz）+ 円すいの外側の cos（w）
+        // Prm = 強さ（x）、円すいの内側の cos（y）、距離で弱まり始める割合（z）
+        [lilToggle] _GPZ_LightEnable    ("Fill Light [setup]", Int) = 0
+                    _GPZ_LightToon      ("Toon Shadow Lift", Range(0, 1)) = 0.6
+                    _GPZ_LightCast      ("Cast Shadow Lift", Range(0, 1)) = 0.8
+                    _GPZ_LightUnit      ("Object Units per Avatar Meter [setup]", Float) = 1
+                    _GPZ_LightDebug     ("Show Lit Area (preview)", Float) = 0
+                    _GPZ_LightPos0      ("Light 1 Position / Range [setup]", Vector) = (0,0,0,1)
+                    _GPZ_LightDir0      ("Light 1 Direction / Cone Cos [setup]", Vector) = (0,0,1,0.5)
+                    _GPZ_LightPrm0      ("Light 1 Strength / Inner Cos / Fade Start [setup]", Vector) = (0,0.7,0.5,0)
+                    _GPZ_LightPos1      ("Light 2 Position / Range [setup]", Vector) = (0,0,0,1)
+                    _GPZ_LightDir1      ("Light 2 Direction / Cone Cos [setup]", Vector) = (0,0,1,0.5)
+                    _GPZ_LightPrm1      ("Light 2 Strength / Inner Cos / Fade Start [setup]", Vector) = (0,0.7,0.5,0)
+                    _GPZ_LightPos2      ("Light 3 Position / Range [setup]", Vector) = (0,0,0,1)
+                    _GPZ_LightDir2      ("Light 3 Direction / Cone Cos [setup]", Vector) = (0,0,1,0.5)
+                    _GPZ_LightPrm2      ("Light 3 Strength / Inner Cos / Fade Start [setup]", Vector) = (0,0.7,0.5,0)
+
+        //----------------------------------------------------------------------------------------------------------------------
+        // Uzumore（0 = OFF）
+                    _UzumoreAmount      ("Uzumore Amount (m)", Float) = 0
+                    _UzumoreBias        ("Uzumore Bias (m)", Float) = 0.001
+                    _UzumoreMask        ("Uzumore Mask", 2D) = "white" {}

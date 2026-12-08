@@ -1,5 +1,5 @@
 param(
-    [ValidateSet("Single", "NineGrid", "BodyVariants", "RealVsUnity6", "SelfArmCompare", "MotionClips", "MotionCompare")]
+    [ValidateSet("Single", "NineGrid", "BodyVariants", "RealVsUnity6", "SelfArmCompare", "MotionClips", "MotionCompare", "ThreeVariantsMotion")]
     [string]$Mode = "Single",
     [string]$Scene = "Assets/Scenes/MilltinaSoftBodyTest.unity",
     [string]$MotionFolder = "Assets/GameCharacters/Common/Motions/Paizuri_Vol1",
@@ -17,6 +17,7 @@ param(
     [string]$BeforeLabel = "BEFORE",
     [string]$AfterLabel = "AFTER",
     [string]$VariantOrder = "",
+    [string]$SequencePreset = "default",
     [switch]$SkipXrSim,
     [switch]$NotifyMobile,
     [string]$NotifyMessage = "Unity Preview MP4 ready"
@@ -35,8 +36,9 @@ $executeMethod = switch ($Mode) {
     "RealVsUnity6"   { "VRGame.Editor.PipelineTools.UnityPreviewRecorderTool.RecordRealVsUnity6CompareBatch" }
     "SelfArmCompare" { "VRGame.Editor.PipelineTools.UnityPreviewRecorderTool.RecordSelfArmRealVsUnity6CompareBatch" }
     "MotionClips"    { "VRGame.Editor.PipelineTools.UnityPreviewRecorderTool.RecordMotionClipsPreviewBatch" }
-    "MotionCompare"  { "VRGame.Editor.PipelineTools.UnityPreviewRecorderTool.RecordMotionComparePreviewBatch" }
-    default          { "VRGame.Editor.PipelineTools.UnityPreviewRecorderTool.SetupSimulatorAndRecordBatch" }
+    "MotionCompare"       { "VRGame.Editor.PipelineTools.UnityPreviewRecorderTool.RecordMotionComparePreviewBatch" }
+    "ThreeVariantsMotion" { "VRGame.Editor.PipelineTools.UnityPreviewRecorderTool.RecordThreeVariantsMotionPreviewBatch" }
+    default               { "VRGame.Editor.PipelineTools.UnityPreviewRecorderTool.SetupSimulatorAndRecordBatch" }
 }
 
 $unityArgs = @(
@@ -61,6 +63,8 @@ if ($Mode -eq "Single") {
     $unityArgs += @("-motionFolder", $MotionFolder, "-tileWidth", "$TileSize", "-tileHeight", "$TileHeight", "-minClipSec", "$MinClipSec")
 } elseif ($Mode -eq "MotionCompare") {
     $unityArgs += @("-motionFolder", $MotionFolder, "-compareFolder", $CompareFolder, "-tileWidth", "$TileSize", "-tileHeight", "$TileHeight", "-minClipSec", "$MinClipSec", "-camAzDeg", "$CamAzDeg", "-camElDeg", "$CamElDeg", "-beforeLabel", $BeforeLabel, "-afterLabel", $AfterLabel)
+} elseif ($Mode -eq "ThreeVariantsMotion") {
+    $unityArgs += @("-tileWidth", "$TileSize", "-tileHeight", "$TileHeight", "-camAzDeg", "$CamAzDeg", "-camElDeg", "$CamElDeg", "-sequencePreset", $SequencePreset)
 }
 
 $p = Start-Process -FilePath $unityExe -ArgumentList $unityArgs -Wait -PassThru

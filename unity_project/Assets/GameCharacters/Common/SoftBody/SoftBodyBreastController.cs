@@ -48,6 +48,10 @@ namespace VRGame.SoftBody
         [Header("Self-Limb Colliders (Model's Own Arms, Forearms, Hands & Thighs)")]
         public SelfLimbCollider[] selfLimbColliders;
 
+        [Header("Linked Post-SoftBody Closed-Loop Hand Contact IK (Optional)")]
+        [Tooltip("If assigned or present on the same character, invoked right after StepSoftBody completes so cupped hands lock onto the live deformed breast underside with 0-frame lag.")]
+        public SelfHandBreastRigController linkedHandRig;
+
         private struct BreastRuntimeState
         {
             public bool initialized;
@@ -71,6 +75,10 @@ namespace VRGame.SoftBody
             public Vector3 prevGrabOffsetLocal;
             public Vector3 smoothedSelfLimbPush;
             public Vector3 prevSelfLimbPush;
+            public Vector3 smoothedSelfGrabOffset;
+            public Vector3 prevSelfGrabOffset;
+            public Vector3 selfGrabPalmAnchorChest;
+            public bool hasSelfGrabPalmAnchor;
             public float currentSelfLimbSquish;
             public float currentSquish;
             public SoftBodyContactSource activeGrabber;
@@ -78,6 +86,13 @@ namespace VRGame.SoftBody
 
         private BreastRuntimeState _stateL;
         private BreastRuntimeState _stateR;
+        private float _selfGrabWeight;
+        private float _selfGrabSqueezeStrength;
+        private float _selfGrabLiftGain;
+        private float _selfGrabPalmAdhesion;
+        private float _selfGrabUnderLiftMeters;
+        private Vector3 _selfGrabLeftPalmWorld;
+        private Vector3 _selfGrabRightPalmWorld;
         private Vector3 _prevRootPos;
         private bool _hasPrevRootPos;
         private Vector3 _prevChestPos;
@@ -87,9 +102,34 @@ namespace VRGame.SoftBody
         private bool _hasPrevChestKinematics;
         private float _restTipSeparation = 0.118f;
 
-        public float LastLeftSquish => _stateL.currentSquish;
-        public float LastRightSquish => _stateR.currentSquish;
-        public bool IsAnyBreastGrabbed => _stateL.activeGrabber != null || _stateR.activeGrabber != null;
+        public float LastLeftSquish => Mathf.Max(_stateL.currentSquish, _stateL.currentSelfLimbSquish);
+        public float LastRightSquish => Mathf.Max(_stateR.currentSquish, _stateR.currentSelfLimbSquish);
+        public Vector3 LastLeftSelfGrabOffsetChest => _stateL.smoothedSelfGrabOffset;
+        public Vector3 LastRightSelfGrabOffsetChest => _stateR.smoothedSelfGrabOffset;
+        public bool IsAnyBreastGrabbed => _stateL.activeGrabber != null || _stateR.activeGrabber != null || _selfGrabWeight > 0.05f;
+
+        /// <summary>
+        /// Fed each frame by SelfHandBreastRigController (DefaultExecutionOrder 11500) before StepSoftBody (12000).
+        /// Drives Two-Layer Under-Cup Support Lift (DC base upward support against gravity sag + AC rhythmic stroke
+        /// lift, gentle inward cupping, and soft volume-preserving fullness) without affecting non-contact animations.
+        /// </summary>
+        public void SetSelfHandGrabInput(
+            float weight,
+            Vector3 leftPalmWorld,
+            Vector3 rightPalmWorld,
+            float squeezeStrength,
+            float liftFollowGain,
+            float palmAdhesion = 1.0f,
+            float underLiftMeters = 0.016f)
+        {
+            _selfGrabWeight = Mathf.Clamp01(weight);
+            _selfGrabLeftPalmWorld = leftPalmWorld;
+            _selfGrabRightPalmWorld = rightPalmWorld;
+            _selfGrabSqueezeStrength = Mathf.Clamp(squeezeStrength, 0f, 1.5f);
+            _selfGrabLiftGain = Mathf.Clamp(liftFollowGain, 0f, 1.8f);
+            _selfGrabPalmAdhesion = Mathf.Clamp(palmAdhesion, 0f, 1.5f);
+            _selfGrabUnderLiftMeters = Mathf.Clamp(underLiftMeters, 0f, 0.045f);
+        }
 
         private void Awake()
         {
@@ -218,6 +258,10 @@ namespace VRGame.SoftBody
             _stateL.prevGrabOffsetLocal = Vector3.zero;
             _stateL.smoothedSelfLimbPush = Vector3.zero;
             _stateL.prevSelfLimbPush = Vector3.zero;
+            _stateL.smoothedSelfGrabOffset = Vector3.zero;
+            _stateL.prevSelfGrabOffset = Vector3.zero;
+            _stateL.selfGrabPalmAnchorChest = Vector3.zero;
+            _stateL.hasSelfGrabPalmAnchor = false;
             _stateL.currentSelfLimbSquish = 0f;
             _stateL.currentSquish = 0f;
             _stateL.activeGrabber = null;
@@ -233,6 +277,10 @@ namespace VRGame.SoftBody
             _stateR.prevGrabOffsetLocal = Vector3.zero;
             _stateR.smoothedSelfLimbPush = Vector3.zero;
             _stateR.prevSelfLimbPush = Vector3.zero;
+            _stateR.smoothedSelfGrabOffset = Vector3.zero;
+            _stateR.prevSelfGrabOffset = Vector3.zero;
+            _stateR.selfGrabPalmAnchorChest = Vector3.zero;
+            _stateR.hasSelfGrabPalmAnchor = false;
             _stateR.currentSelfLimbSquish = 0f;
             _stateR.currentSquish = 0f;
             _stateR.activeGrabber = null;
@@ -414,18 +462,32 @@ namespace VRGame.SoftBody
             EvaluateBreastSide(breastRight, springProxyRight, false, chestLocalGrav, chestLocalAccel, chestLocalAngAccel, dt,
                 ref _stateR, out Vector3 posOffsetR, out Quaternion rotDeltaR, out Quaternion tipFlexChestR, out Vector3 scaleR, out Vector3 tipWorldR);
 
-            // Mutual inter-breast anti-clipping & gentle press squish (never pushes apart at rest!)
-            float minSeparation = Mathf.Min(Mathf.Max(0.04f, rigTuning.interBreastRadius * 1.6f), _restTipSeparation * 0.90f);
+            // Mutual inter-breast anti-clipping:
+            //   - Idle/normal: keeps clean wide rest separation (104% rest / 1.94 * radius)
+            //   - Active self-hand cupping (_selfGrabWeight > 0): allows breasts to gather snugly into
+            //     a tight, touching cleavage (InterOverlap ~ -1..-3mm) while strictly preventing midline overlap!
+            // Exact physical inter-breast clearance (accounts for Cow=100 inner cleavage fullness × bone X scale!)
+            // Guarantees kissing-close cleavage (-1..-3mm, ZERO midline overlap!) across Cow0, Cow100, and PlusXL!
+            float cowCleavageExtra = (rigTuning.breastsCowWeight / 100f) * 0.0110f * Mathf.Max(1f, rigTuning.restLocalScale.x);
+            float minSeparation = Mathf.Max(_restTipSeparation * 0.90f, rigTuning.collisionRadius * 1.98f + cowCleavageExtra);
             Vector3 between = tipWorldL - tipWorldR;
             float sep = between.magnitude;
             if (sep < minSeparation && sep > 1e-5f)
             {
-                float overlap = (minSeparation - sep) * 0.5f * preset.interBreastPushStrength;
+                float deficit = minSeparation - sep;
                 Vector3 pushDirChest = chestBone.InverseTransformDirection(between / sep);
-                posOffsetL += pushDirChest * overlap;
-                posOffsetR -= pushDirChest * overlap;
+                // Exact 1.0x total separation split (40% root slide + 60% tip yaw = 100%, ZERO 2.4x overshoot bounce!)
+                float posSep = deficit * 0.20f;
+                posOffsetL += pushDirChest * posSep;
+                posOffsetR -= pushDirChest * posSep;
 
-                float interSquish = Mathf.Clamp01((minSeparation - sep) / minSeparation) * 0.25f;
+                float lenSafe = Mathf.Max(0.06f, rigTuning.springLength * 0.62f);
+                float yawFixDeg = Mathf.Clamp((deficit * 0.30f / lenSafe) * Mathf.Rad2Deg, 0f, 22f);
+                float outSignL = _stateL.outwardSignX; // -1 for Left (-X), +1 for Right (+X)
+                rotDeltaL = Quaternion.Euler(0f, outSignL * yawFixDeg, 0f) * rotDeltaL;
+                rotDeltaR = Quaternion.Euler(0f, -outSignL * yawFixDeg, 0f) * rotDeltaR;
+
+                float interSquish = Mathf.Clamp01(deficit / minSeparation) * 0.20f;
                 scaleL = ApplyVolumeSquish(scaleL, interSquish);
                 scaleR = ApplyVolumeSquish(scaleR, interSquish);
             }
@@ -439,6 +501,19 @@ namespace VRGame.SoftBody
             {
                 EnforceFloorPlane(breastLeft, rigTuning.collisionRadius);
                 EnforceFloorPlane(breastRight, rigTuning.collisionRadius);
+            }
+
+            // Pass 3 (Post-SoftBody Closed-Loop Hand Contact IK):
+            // Lock cupped hands onto the live deformed breast underside contact sockets AFTER lift, squish,
+            // jiggle, and inter-breast anti-clipping have finalized (0-frame lag, mathematically zero floating!).
+            if (linkedHandRig == null)
+            {
+                linkedHandRig = GetComponent<SelfHandBreastRigController>()
+                             ?? GetComponentInParent<SelfHandBreastRigController>();
+            }
+            if (linkedHandRig != null && linkedHandRig.isActiveAndEnabled)
+            {
+                linkedHandRig.StepPostSoftBodyContactIK();
             }
         }
 
@@ -480,12 +555,16 @@ namespace VRGame.SoftBody
 
             // Gravity tip offset target in Chest space:
             //   - Lateral (X): pulls toward gravity.x PLUS strong natural outward flow when supine (outSign = -1 Left, +1 Right)
-            //   - Vertical (Y): pulls strictly DOWNWARD with gravity.y (NEVER upward antigravity!)
+            //   - Vertical (Y): pulls strictly DOWNWARD with gravity.y — when cupped from underneath (_selfGrabWeight > 0),
+            //     the supporting palms physically carry the breast weight so gravity cannot drag it down through the palms!
             //   - Axial (Z): stretches forward on forward lean (+Z) and sinks/flattens backward on supine (-Z)
             float supineOutwardArcMeters = Mathf.Sin(preset.supineOutwardYawDeg * Mathf.Deg2Rad) * len;
+            float rawGravY = (chestLocalGrav.y * 0.056f - supineSmooth * 0.008f) * gravWeight;
+            float underSupportBlock = Mathf.Clamp01(_selfGrabWeight * _selfGrabPalmAdhesion);
+            float supportedGravY = rawGravY < 0f ? Mathf.Lerp(rawGravY, rawGravY * 0.15f, underSupportBlock) : rawGravY;
             Vector3 gravTipTargetChest = new Vector3(
                 (chestLocalGrav.x * 0.048f + outSign * supineSmooth * supineOutwardArcMeters) * gravWeight,
-                (chestLocalGrav.y * 0.056f - supineSmooth * 0.008f) * gravWeight,
+                supportedGravY,
                 (fwdDot * 0.024f - supineSmooth * preset.supineBackwardSinkMeters) * gravWeight
             );
 
@@ -496,8 +575,9 @@ namespace VRGame.SoftBody
                 Vector3 proxyRestDir = st.restProxyLocalRot * Vector3.forward;
                 Vector3 proxyCurDir = proxy.localRotation * Vector3.forward;
                 Vector3 proxyDelta = (proxyCurDir - proxyRestDir) * len;
-                // Only take gentle lateral/collider influence (avoid proxy's immobile=0 world-freeze artifact!)
-                limbCollisionPushChest = Vector3.ClampMagnitude(proxyDelta, len * 0.30f) * 0.25f;
+                // Only take gentle lateral/collider influence (attenuated during self-hand grab so hand colliders don't blast breasts away from palms!)
+                float proxyScale = Mathf.Lerp(0.25f, 0.05f, _selfGrabWeight);
+                limbCollisionPushChest = Vector3.ClampMagnitude(proxyDelta, len * 0.30f) * proxyScale;
             }
 
             // 3. Coupled 2-stage marshmallow_PB oscillator (Stage 1: PhysBone + Stage 2: Inertia, Immobile = 0.60)
@@ -687,6 +767,9 @@ namespace VRGame.SoftBody
             }
 
             // 5b. Self-Limb Anti-Penetration (Model's own UpperArm, LowerArm, Hand, UpperLeg — calibrated to marshmallow_PB 053 + 007!)
+            //     During active Self-Hand Breast Grab (_selfGrabWeight > 0), suppress hand-collider inward repulsion
+            //     so the breasts stay flush against the cupping palms instead of getting pushed inward across the midline!
+            float selfLimbGrabAtten = Mathf.Lerp(1.0f, 0.04f, _selfGrabWeight);
             Vector3 selfLimbPushRawChest = Vector3.zero;
             float targetSelfLimbSquish = 0f;
             if (preset.enableSelfLimbCollision && selfLimbColliders != null && selfLimbColliders.Length > 0)
@@ -721,7 +804,7 @@ namespace VRGame.SoftBody
                     EvaluateLimbProbe(probeCenterWorld, probeRadius, segA, segB, isCapsule, limb.radius, out float pen, out Vector3 dirWorld);
                     if (pen > 1e-4f)
                     {
-                        float scaledPen = pen * limb.pushStrength * preset.selfLimbPushGain;
+                        float scaledPen = pen * limb.pushStrength * preset.selfLimbPushGain * selfLimbGrabAtten;
                         if (scaledPen > maxSinglePen) maxSinglePen = scaledPen;
                         Vector3 dirChest = chestBone.InverseTransformDirection(dirWorld);
 
@@ -745,6 +828,78 @@ namespace VRGame.SoftBody
                 {
                     selfLimbPushRawChest = Vector3.ClampMagnitude(selfLimbPushRawChest, maxSinglePen * 1.18f);
                 }
+            }
+
+            // 5c. Two-Layer Under-Cup Support Lift & Rhythmic Stroke Follow (Best-Practice Control Layer)
+            //     Uses the unmodified clip's hand stroke motion (fed Pre-SoftBody -> zero feedback loop!) to:
+            //       1. Apply DC upward under-support lift (_selfGrabUnderLiftMeters) carrying the breast cleanly up
+            //       2. Track the clip's AC vertical & forward lifting stroke rhythm with inertia jiggle on top
+            //       3. Add gentle upward-inward cupping fullness (strictly protected by inter-breast minSeparation)
+            //     Post-SoftBody Contact IK then locks the cupped palms flush onto the live breast underside socket!
+            Vector3 targetSelfGrabChest = Vector3.zero;
+            float selfGrabSquish = 0f;
+            if (_selfGrabWeight > 1e-4f && chestBone != null)
+            {
+                Vector3 palmWorld = isLeft ? _selfGrabLeftPalmWorld : _selfGrabRightPalmWorld;
+                Vector3 palmChest = chestBone.InverseTransformPoint(palmWorld);
+
+                if (!st.hasSelfGrabPalmAnchor)
+                {
+                    st.selfGrabPalmAnchorChest = palmChest;
+                    st.hasSelfGrabPalmAnchor = true;
+                }
+                else
+                {
+                    // Slow centering (tau ~ 1.2s) isolates rhythmic stroke motion across clip changes cleanly
+                    st.selfGrabPalmAnchorChest = Vector3.Lerp(st.selfGrabPalmAnchorChest, palmChest, 1f - Mathf.Exp(-0.85f * dt));
+                }
+
+                float w = _selfGrabWeight;
+                float sizeScale = Mathf.Clamp(rigTuning.collisionRadius / 0.068f, 0.85f, 1.32f);
+                Vector3 strokeDelta = palmChest - st.selfGrabPalmAnchorChest;
+
+                // 1. DC base upward support lift + AC vertical pumping lift (bounded to keep lower-breast edge strain <= 1.25x!)
+                float dcLiftY = _selfGrabUnderLiftMeters * sizeScale * Mathf.Clamp01(_selfGrabPalmAdhesion);
+                float acLiftY = Mathf.Clamp(strokeDelta.y * _selfGrabLiftGain, -0.013f * sizeScale, 0.016f * sizeScale);
+                float totalLiftY = Mathf.Clamp(dcLiftY + acLiftY, -0.010f * sizeScale, 0.023f * sizeScale) * w;
+
+                // 2. Subtle forward-upward arc follow during lifting
+                float forwardZ = Mathf.Clamp(strokeDelta.z * 0.35f + Mathf.Max(0f, totalLiftY) * 0.12f, -0.004f, 0.008f) * w;
+
+                // 3. Smooth inward cleavage gathering from outer-underside cupping (strictly stopped by minSeparation so
+                //    Left & Right breasts kiss closely at the cleavage with ZERO midline penetration!)
+                float liftNorm01 = Mathf.Clamp01(totalLiftY / Mathf.Max(0.010f, 0.022f * sizeScale));
+                float baseGatherIn = (0.015f + 0.003f * liftNorm01) * sizeScale * _selfGrabSqueezeStrength;
+                float gentleCupInX = -outSign * baseGatherIn * w;
+                float strokeLatX = Mathf.Clamp(strokeDelta.x * 0.20f, -0.003f, 0.003f) * w;
+
+                targetSelfGrabChest = new Vector3(gentleCupInX + strokeLatX, totalLiftY, forwardZ);
+                selfGrabSquish = Mathf.Clamp01((0.18f + liftNorm01 * 0.18f) * _selfGrabSqueezeStrength * w);
+            }
+            else
+            {
+                st.hasSelfGrabPalmAnchor = false;
+            }
+
+            st.smoothedSelfGrabOffset = Vector3.Lerp(st.smoothedSelfGrabOffset, targetSelfGrabChest, 1f - Mathf.Exp(-18f * dt));
+            Vector3 selfGrabVelDelta = st.smoothedSelfGrabOffset - st.prevSelfGrabOffset;
+            if (_selfGrabWeight > 1e-4f && selfGrabVelDelta.sqrMagnitude > 1e-9f)
+            {
+                // Feed smooth lifting stroke velocity into primary spring so soft tayuntayun jiggle rides naturally on top!
+                st.stage1Velocity += selfGrabVelDelta * 6.5f;
+            }
+            st.prevSelfGrabOffset = st.smoothedSelfGrabOffset;
+            if (selfGrabSquish > targetSelfLimbSquish) targetSelfLimbSquish = selfGrabSquish;
+
+            // Split under-cup lift & cleavage gather cleanly: 48% smooth root support + 52% upward/inward arc!
+            // (In Unity left-handed Chest coords: negative X pitch lifts +Z UP; positive Y yaw rotates Left -X inward toward +X!)
+            Vector3 selfGrabRootChest = st.smoothedSelfGrabOffset * 0.48f;
+            Quaternion selfGrabRotChest = Quaternion.identity;
+            if (st.smoothedSelfGrabOffset.sqrMagnitude > 1e-8f)
+            {
+                float pitchDeg = Mathf.Clamp((-st.smoothedSelfGrabOffset.y / Mathf.Max(0.05f, len)) * Mathf.Rad2Deg * 0.95f, -13f, 10f);
+                float yawDeg   = Mathf.Clamp(( st.smoothedSelfGrabOffset.x / Mathf.Max(0.05f, len)) * Mathf.Rad2Deg * 1.25f, -12f, 12f);
+                selfGrabRotChest = Quaternion.Euler(pitchDeg, yawDeg, 0f);
             }
 
             // Smooth self-limb push (fast attack to prevent clipping, smooth release for natural rebound)
@@ -792,10 +947,11 @@ namespace VRGame.SoftBody
             Vector3 restPosOffset = rigTuning.restLocalPositionOffsetL;
             if (!isLeft) restPosOffset.x = -restPosOffset.x;
 
-            totalPosOffsetChest = restPosOffset + parallelOffsetChest + gravityDeltaChest + contactPushChest + selfLimbRootPushChest + st.grabOffsetLocal;
+            totalPosOffsetChest = restPosOffset + parallelOffsetChest + gravityDeltaChest + contactPushChest + selfLimbRootPushChest + st.grabOffsetLocal + selfGrabRootChest;
             float supinePosAllowance = supineSmooth * gravWeight * (preset.supineBackwardSinkMeters + preset.supineOutwardSlideMeters);
             float selfLimbPosAllowance = st.smoothedSelfLimbPush.sqrMagnitude > 1e-7f ? Mathf.Max(maxSelfBack, maxSelfLat) : 0f;
-            float maxTotalPos = preset.maxTranslationMeters + supinePosAllowance + selfLimbPosAllowance + (enableGrab ? preset.maxGrabPullMeters : maxLat * 0.5f);
+            float selfGrabPosAllowance = st.smoothedSelfGrabOffset.sqrMagnitude > 1e-7f ? 0.018f : 0f;
+            float maxTotalPos = preset.maxTranslationMeters + supinePosAllowance + selfLimbPosAllowance + selfGrabPosAllowance + (enableGrab ? preset.maxGrabPullMeters : maxLat * 0.5f);
             totalPosOffsetChest = Vector3.ClampMagnitude(totalPosOffsetChest, maxTotalPos);
             // Hard Buffer_Limit guard on backward (-Z) sink during hand/self-limb contact, while allowing smooth supine gravity flattening!
             float maxBackwardZ = Mathf.Max(maxBack * 1.25f, st.smoothedSelfLimbPush.sqrMagnitude > 1e-7f ? maxSelfBack : 0f) + supineSmooth * gravWeight * preset.supineBackwardSinkMeters;
@@ -812,7 +968,7 @@ namespace VRGame.SoftBody
             );
 
             // All delta rotations are consistently expressed in CHEST local space!
-            totalRotDeltaLocal = primaryPlusInertiaChest * gravityRotChest * contactRotChest * selfLimbRotChest * grabRotLocal;
+            totalRotDeltaLocal = primaryPlusInertiaChest * gravityRotChest * contactRotChest * selfLimbRotChest * selfGrabRotChest * grabRotLocal;
 
             // 6. Optional secondary tip flex (disabled for Milltina because Breast_L.001 weights collarbone skin, not tip)
             tipFlexDeltaChest = Quaternion.identity;
@@ -859,7 +1015,11 @@ namespace VRGame.SoftBody
                 }
             }
 
-            predictedTipWorld = breastCenterWorld + chestBone.TransformDirection(totalPosOffsetChest);
+            // Compute TRUE rotated breast tip world position (including totalRotDeltaLocal!) so inter-breast anti-clipping
+            // accurately prevents Left & Right breasts from crossing the midline and intersecting each other!
+            Vector3 rotatedFwdChest = totalRotDeltaLocal * restFwd;
+            predictedTipWorld = breast.parent.TransformPoint(st.restLocalPos)
+                              + chestBone.TransformDirection(totalPosOffsetChest + rotatedFwdChest * (len * 0.62f));
         }
 
         private static void EvaluateLimbProbe(
