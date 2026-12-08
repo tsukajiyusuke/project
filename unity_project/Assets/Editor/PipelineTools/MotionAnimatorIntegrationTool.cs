@@ -170,6 +170,7 @@ namespace VRGame.Editor.PipelineTools
                 selfHandBhv.palmAdhesionStrength = 1.0f;
                 selfHandBhv.blendSpeed = 10.0f;
                 selfHandBhv.clearOnStateExit = true;
+                selfHandBhv.cleavageSocketMode = (sp.MotionIndex < 2) ? CleavageSocketMode.Vertical : CleavageSocketMode.Normal;
 
                 AnimatorStateTransition tr = sm.AddAnyStateTransition(st);
                 tr.canTransitionToSelf = false;
@@ -224,7 +225,20 @@ namespace VRGame.Editor.PipelineTools
                 gpzBridge.animator = baseAnim;
                 gpzBridge.softBody = rigCtrl.softBody;
                 gpzBridge.handRig = rigCtrl;
-                // Sync GPZOpenXRContactBridge v07 anti-overdent & zero-blotch defaults onto Milltina_Base.prefab
+                // Sync GPZOpenXRContactBridge anti-overdent, zero-blotch & cleavage socket defaults onto Milltina_Base.prefab
+                gpzBridge.enableCleavageDent = true;
+                gpzBridge.enableRodShadow = true;
+                gpzBridge.enableSoftPlugTilt = false;
+                gpzBridge.plugLengthMeters = 0.135f;
+                gpzBridge.plugRadiusMeters = 0.017f;
+                gpzBridge.dentReachMeters = 0.135f;
+                gpzBridge.dentSegmentMeters = 0.135f;
+                gpzBridge.rodLengthMeters = 0.135f;
+                gpzBridge.rodReachMeters = 0.165f;
+                gpzBridge.verticalDentRadiusMeters = 0.048f;
+                gpzBridge.verticalDentDepthMeters = 0.022f;
+                gpzBridge.normalDentRadiusMeters = 0.042f;
+                gpzBridge.normalDentDepthMeters = 0.022f;
                 gpzBridge.enableTouchDent = true;
                 gpzBridge.touchDepthMeters = 0.0045f;
                 gpzBridge.touchRadiusMeters = 0.024f;
@@ -332,6 +346,7 @@ namespace VRGame.Editor.PipelineTools
 
             int statesPassed = VerifyAnimatorStateMachine(motionScenePath, controller, specs, out int matsWithTex, out int matsTotal, out int errShaders);
             VerifyThreeVariantsFitAndGrab(motionScenePath, controller);
+            VerifyCleavageSocketsAndFixedPlug(motionScenePath, controller);
 
             string json = "{"
                 + $"\"controller_path\":\"{controllerPath}\","
@@ -454,6 +469,7 @@ namespace VRGame.Editor.PipelineTools
                 selfHandBhv.palmAdhesionStrength = 1.0f;
                 selfHandBhv.blendSpeed = 10.0f;
                 selfHandBhv.clearOnStateExit = true;
+                selfHandBhv.cleavageSocketMode = (sp.MotionIndex < 2) ? CleavageSocketMode.Vertical : CleavageSocketMode.Normal;
 
                 AnimatorStateTransition tr = sm.AddAnyStateTransition(st);
                 tr.canTransitionToSelf = false;
@@ -509,7 +525,20 @@ namespace VRGame.Editor.PipelineTools
                 gpzBridge.animator = baseAnim;
                 gpzBridge.softBody = rigCtrl.softBody;
                 gpzBridge.handRig = rigCtrl;
-                // Sync GPZOpenXRContactBridge v07 anti-overdent & zero-blotch defaults onto Milltina_Base.prefab
+                // Sync GPZOpenXRContactBridge anti-overdent, zero-blotch & cleavage socket defaults onto Milltina_Base.prefab
+                gpzBridge.enableCleavageDent = true;
+                gpzBridge.enableRodShadow = true;
+                gpzBridge.enableSoftPlugTilt = false;
+                gpzBridge.plugLengthMeters = 0.135f;
+                gpzBridge.plugRadiusMeters = 0.017f;
+                gpzBridge.dentReachMeters = 0.135f;
+                gpzBridge.dentSegmentMeters = 0.135f;
+                gpzBridge.rodLengthMeters = 0.135f;
+                gpzBridge.rodReachMeters = 0.165f;
+                gpzBridge.verticalDentRadiusMeters = 0.048f;
+                gpzBridge.verticalDentDepthMeters = 0.022f;
+                gpzBridge.normalDentRadiusMeters = 0.042f;
+                gpzBridge.normalDentDepthMeters = 0.022f;
                 gpzBridge.enableTouchDent = true;
                 gpzBridge.touchDepthMeters = 0.0045f;
                 gpzBridge.touchRadiusMeters = 0.024f;
@@ -624,6 +653,7 @@ namespace VRGame.Editor.PipelineTools
 
             // 7. 3-Body-Variant Auto-Fit + Self-Hand Grab/Squeeze + PHASE_STRAIN Quantitative Diagnostic Gate
             VerifyThreeVariantsFitAndGrab(motionScenePath, controller);
+            VerifyCleavageSocketsAndFixedPlug(motionScenePath, controller);
 
             string json = "{"
                 + $"\"controller_path\":\"{controllerPath}\","
@@ -1056,6 +1086,324 @@ namespace VRGame.Editor.PipelineTools
         }
 
         /// <summary>
+        /// Quantitatively verifies Cleavage Socket (Vertical on Kneel_001/002, Normal on Kneel_003/004)
+        /// across Big100_Cow0, Big100_Cow100, and PlusXL, measuring exact baked sternum (chest wall) vs plug tip clearance!
+        /// </summary>
+        private static void VerifyCleavageSocketsAndFixedPlug(string scenePath, AnimatorController controller)
+        {
+            Scene scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+            var harness = UnityEngine.Object.FindFirstObjectByType<SoftBodyTestHarness>();
+            if (harness == null || harness.variantInstances == null || harness.variantInstances.Length == 0) return;
+
+            int[] testVariants = new[] { 1, 0, 2 }; // Big100_Cow0, Big100_Cow100, PlusXL
+            foreach (int vIdx in testVariants)
+            {
+                if (vIdx >= harness.variantInstances.Length || harness.variantInstances[vIdx] == null) continue;
+                for (int i = 0; i < harness.variantInstances.Length; i++)
+                    if (harness.variantInstances[i] != null) harness.variantInstances[i].SetActive(i == vIdx);
+
+                GameObject go = harness.variantInstances[vIdx];
+                VerifySingleVariantCleavageSockets(go, controller);
+            }
+        }
+
+        private static void VerifySingleVariantCleavageSockets(GameObject go, AnimatorController controller)
+        {
+            var anim = go.GetComponentInChildren<Animator>(true);
+            var sb = go.GetComponentInChildren<SoftBodyBreastController>(true);
+            var rig = go.GetComponent<SelfHandBreastRigController>();
+            var gpz = go.GetComponent<GPZOpenXRContactBridge>();
+            var springs = go.GetComponentsInChildren<VRM.VRMSpringBone>(true);
+            if (anim == null || sb == null || rig == null || gpz == null) return;
+
+            foreach (var sp in springs) { sp.m_updateType = VRM.VRMSpringBone.SpringBoneUpdateType.Manual; sp.Setup(force: true); }
+            sb.EnsurePreset(); sb.ApplyBodyShape(); sb.SyncSpringBoneFromPreset(); sb.StepSoftBody(1f / 30f);
+            rig.CacheReferences(); rig.CalibrateSurfaceSockets(true);
+            gpz.CacheReferences(); gpz.CalibrateCleavageSockets(true);
+
+            var plugGo = new GameObject("__DiagFixedPlug");
+            try
+            {
+                gpz.worldPlugTransform = plugGo.transform;
+                gpz.enableSoftPlugTilt = false;
+                float dt = 1f / 30f;
+                int cycleFrames = 120;
+
+                for (int mIdx = 0; mIdx < 4; mIdx++)
+                {
+                    CleavageSocketMode mode = (mIdx < 2) ? CleavageSocketMode.Vertical : CleavageSocketMode.Normal;
+
+                    // Pass 1: Sample 1 full cycle to find mean socket trajectory & shallowest insertion frame!
+                    anim.runtimeAnimatorController = controller;
+                    anim.applyRootMotion = false;
+                    anim.Rebind();
+                    anim.SetFloat("MotionSpeed", 1.0f);
+                    anim.SetInteger("PostureMode", 0);
+                    anim.SetInteger("MotionIndex", mIdx);
+                    anim.Update(0f);
+                    rig.ResetWeightsImmediate(1f, 1f, 0.70f, 0.85f, 1.0f, 0.011f);
+                    sb.ResetSimulationState();
+                    for (int w = 0; w < 15; w++)
+                    {
+                        anim.Update(dt); rig.StepHandFit(dt);
+                        foreach (var sp in springs) sp.ManualUpdate(dt);
+                        sb.StepSoftBody(dt);
+                    }
+
+                    Vector3 sumPos = Vector3.zero, sumDir = Vector3.zero;
+                    Vector3 minW = new Vector3(999f, 999f, 999f), maxW = new Vector3(-999f, -999f, -999f);
+                    var sampledPos = new Vector3[cycleFrames];
+                    for (int f = 0; f < cycleFrames; f++)
+                    {
+                        anim.Update(dt); rig.StepHandFit(dt);
+                        foreach (var sp in springs) sp.ManualUpdate(dt);
+                        sb.StepSoftBody(dt);
+                        gpz.GetLiveCleavageSocketWorld(mode, out Vector3 sPos, out Vector3 sDir);
+                        sampledPos[f] = sPos;
+                        sumPos += sPos;
+                        sumDir += sDir;
+                        minW = Vector3.Min(minW, sPos);
+                        maxW = Vector3.Max(maxW, sPos);
+                    }
+                    Vector3 meanPos = sumPos / cycleFrames;
+                    Vector3 avgInsertDir = sumDir.sqrMagnitude > 1e-6f ? sumDir.normalized : -Vector3.forward;
+                    // Enforce strictly zero lateral yaw slant in world frontal plane (straight front-back or straight up-down!)
+                    avgInsertDir.x = 0f;
+                    if (avgInsertDir.sqrMagnitude < 1e-6f) avgInsertDir = (mode == CleavageSocketMode.Vertical) ? -Vector3.forward : Vector3.up;
+                    avgInsertDir.Normalize();
+
+                    // Find extreme frame (minProj = chest FURTHEST FORWARD for Vertical, or chest LOWEST for Normal!)
+                    float minProj = 999f, maxProj = -999f;
+                    int minProjFrame = 0;
+                    for (int f = 0; f < cycleFrames; f++)
+                    {
+                        float p = Vector3.Dot(sampledPos[f] - meanPos, avgInsertDir);
+                        if (p < minProj) { minProj = p; minProjFrame = f; }
+                        if (p > maxProj) maxProj = p;
+                    }
+                    float travelCm = (maxProj - minProj) * 100f;
+
+                    // World-fixed plug placement (unified 13.5cm length across ALL 4 motions):
+                    //   - Vertical (Kneel_001/002): measure EXACT live baked sternum floor at minProjFrame so far tip
+                    //     stops 2mm in front of the visible sternum skin (SternumPen = -0.2cm, ZERO sternum penetration!)
+                    //   - Normal   (Kneel_003/004): bottom end stays strictly inside bottom cleavage (+8mm inset at lowest frame)
+                    SkinnedMeshRenderer bodySmr = gpz.bodySkinnedMesh;
+                    var bVerts = new List<int>();
+                    if (bodySmr != null && bodySmr.sharedMesh != null)
+                    {
+                        var bones = bodySmr.bones;
+                        var bSet = new HashSet<int>();
+                        var tL = new HashSet<Transform>(sb.breastLeft.GetComponentsInChildren<Transform>(true));
+                        var tR = new HashSet<Transform>(sb.breastRight.GetComponentsInChildren<Transform>(true));
+                        for (int bi = 0; bi < bones.Length; bi++)
+                            if (bones[bi] != null && (tL.Contains(bones[bi]) || tR.Contains(bones[bi]))) bSet.Add(bi);
+                        var bws = bodySmr.sharedMesh.boneWeights;
+                        for (int vi = 0; vi < bws.Length; vi++)
+                        {
+                            var bw = bws[vi];
+                            float wB = (bSet.Contains(bw.boneIndex0) ? bw.weight0 : 0f) + (bSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f) +
+                                       (bSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f) + (bSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                            if (wB >= 0.25f) bVerts.Add(vi);
+                        }
+                    }
+                    var tmpBake = new Mesh();
+
+                    Vector3 plugBaseW, plugTipW;
+                    if (mode == CleavageSocketMode.Vertical)
+                    {
+                        // Re-step to exact minProjFrame to measure live baked sternum floor Z (zero T-pose compression error!)
+                        anim.Rebind();
+                        anim.SetFloat("MotionSpeed", 1.0f);
+                        anim.SetInteger("PostureMode", 0);
+                        anim.SetInteger("MotionIndex", mIdx);
+                        anim.Update(0f);
+                        rig.ResetWeightsImmediate(1f, 1f, 0.70f, 0.85f, 1.0f, 0.011f);
+                        sb.ResetSimulationState();
+                        for (int w = 0; w < 15 + minProjFrame + 1; w++)
+                        {
+                            anim.Update(dt); rig.StepHandFit(dt);
+                            foreach (var sp in springs) sp.ManualUpdate(dt);
+                            sb.StepSoftBody(dt);
+                        }
+                        float liveSternumZ = 999f;
+                        if (bodySmr != null)
+                        {
+                            bodySmr.forceMatrixRecalculationPerRender = true;
+                            bodySmr.updateWhenOffscreen = true;
+                            bodySmr.BakeMesh(tmpBake);
+                            var vv0 = tmpBake.vertices;
+                            var l2w0 = bodySmr.transform.localToWorldMatrix;
+                            for (int i = 0; i < vv0.Length; i++)
+                            {
+                                Vector3 wp = l2w0.MultiplyPoint3x4(vv0[i]);
+                                if (Mathf.Abs(wp.x - meanPos.x) < 0.015f && Mathf.Abs(wp.y - meanPos.y) < 0.040f)
+                                {
+                                    Vector3 cp = sb.chestBone.InverseTransformPoint(wp);
+                                    if (cp.z > 0.01f && wp.z < liveSternumZ) liveSternumZ = wp.z;
+                                }
+                            }
+                        }
+                        // Compensate for GPU GPZ_Dent inward displacement (verticalDentDepthMeters ~2.2cm, not present in CPU BakeMesh)
+                        // so the plug reaches snugly to the actual GPU-dented cleavage floor with zero visible gap!
+                        float gpuDentComp = gpz.verticalDentDepthMeters + 0.003f;
+                        float targetTipZ = (liveSternumZ < 900f)
+                            ? (liveSternumZ - gpuDentComp)
+                            : (meanPos.z + avgInsertDir.z * (minProj + gpz.CalibratedCleavageDepthMeters + gpuDentComp));
+                        float distAlongAxis = (targetTipZ - meanPos.z) / Mathf.Min(-0.1f, avgInsertDir.z);
+                        plugTipW  = meanPos + avgInsertDir * distAlongAxis;
+                        plugBaseW = plugTipW - avgInsertDir * gpz.plugLengthMeters;
+
+                        // Reset motion cleanly for Pass 2
+                        anim.Rebind();
+                        anim.SetFloat("MotionSpeed", 1.0f);
+                        anim.SetInteger("PostureMode", 0);
+                        anim.SetInteger("MotionIndex", mIdx);
+                        anim.Update(0f);
+                        rig.ResetWeightsImmediate(1f, 1f, 0.70f, 0.85f, 1.0f, 0.011f);
+                        sb.ResetSimulationState();
+                        for (int w = 0; w < 15; w++)
+                        {
+                            anim.Update(dt); rig.StepHandFit(dt);
+                            foreach (var sp in springs) sp.ManualUpdate(dt);
+                            sb.StepSoftBody(dt);
+                        }
+                    }
+                    else
+                    {
+                        float baseInset = 0.008f;
+                        plugBaseW = meanPos + avgInsertDir * (minProj + baseInset);
+                        plugTipW  = plugBaseW + avgInsertDir * gpz.plugLengthMeters;
+                    }
+                    plugGo.transform.position = plugBaseW;
+                    plugGo.transform.rotation = Quaternion.LookRotation(avgInsertDir, Vector3.up);
+
+                    // Pass 2: Step 1 full cycle with fixed plug & measure live GPZ_Dent depth + baked-mesh clearance at extreme frame!
+                    float minDepthCm = 999f, maxDepthCm = 0f, maxTipN = 0f;
+                    float extremeClearInfoA = 0f, extremeClearInfoB = 0f, sternumPenCm = 0f, cleavToSternumCm = 0f;
+                    Vector3 sumBreastMidW = Vector3.zero;
+                    int dentFrames = 0;
+                    for (int f = 0; f < cycleFrames; f++)
+                    {
+                        anim.Update(dt); rig.StepHandFit(dt);
+                        foreach (var sp in springs) sp.ManualUpdate(dt);
+                        sb.StepSoftBody(dt);
+                        sumBreastMidW += 0.5f * (sb.breastLeft.position + sb.breastRight.position);
+                        if (gpz.LastDentActive) dentFrames++;
+                        float dCm = gpz.LastDentDepthMeters * 100f;
+                        if (dCm < minDepthCm) minDepthCm = dCm;
+                        if (dCm > maxDepthCm) maxDepthCm = dCm;
+                        if (gpz.LastDentTipN > maxTipN) maxTipN = gpz.LastDentTipN;
+
+                        if (f == minProjFrame && bodySmr != null && bVerts.Count > 0)
+                        {
+                            bodySmr.forceMatrixRecalculationPerRender = true;
+                            bodySmr.updateWhenOffscreen = true;
+                            bodySmr.BakeMesh(tmpBake);
+                            var vv = tmpBake.vertices;
+                            var l2w = bodySmr.transform.localToWorldMatrix;
+                            float bMinY = 999f, bMaxY = -999f, cleavFrontZ = -999f, nippleFrontZ = -999f, sternumFloorZ = 999f, bodyBackZ = 999f;
+                            Transform chestT = sb.chestBone;
+                            for (int i = 0; i < bVerts.Count; i++)
+                            {
+                                Vector3 wp = l2w.MultiplyPoint3x4(vv[bVerts[i]]);
+                                if (wp.y < bMinY) bMinY = wp.y;
+                                if (wp.y > bMaxY) bMaxY = wp.y;
+                                if (wp.z > nippleFrontZ) nippleFrontZ = wp.z;
+                                if (Mathf.Abs(wp.x - plugBaseW.x) < 0.040f && wp.z > cleavFrontZ) cleavFrontZ = wp.z;
+                            }
+                            for (int i = 0; i < vv.Length; i++)
+                            {
+                                Vector3 wp = l2w.MultiplyPoint3x4(vv[i]);
+                                if (Mathf.Abs(wp.x - plugTipW.x) < 0.015f && Mathf.Abs(wp.y - plugTipW.y) < 0.040f)
+                                {
+                                    Vector3 cp = chestT.InverseTransformPoint(wp);
+                                    if (cp.z > 0.01f && wp.z < sternumFloorZ) sternumFloorZ = wp.z;
+                                }
+                                if (Mathf.Abs(wp.y - plugTipW.y) < 0.08f && Mathf.Abs(wp.x - plugTipW.x) < 0.08f && wp.z < bodyBackZ) bodyBackZ = wp.z;
+                            }
+                            if (mode == CleavageSocketMode.Vertical)
+                            {
+                                extremeClearInfoA = (cleavFrontZ - plugBaseW.z) * 100f; // >= 0 means near end is INSIDE front cleavage!
+                                extremeClearInfoB = (plugTipW.z - bodyBackZ) * 100f;    // >= 0 means tip stays in front of back!
+                                if (sternumFloorZ < 900f)
+                                {
+                                    // Print exact midline cross-section (|x| < 1.5cm, |y - tipY| < 1.5cm) & non-zero BlendShapes!
+                                    var smMesh = bodySmr.sharedMesh;
+                                    var activeBs = new List<string>();
+                                    for (int bi = 0; bi < smMesh.blendShapeCount; bi++)
+                                    {
+                                        float w = bodySmr.GetBlendShapeWeight(bi);
+                                        if (Mathf.Abs(w) > 0.5f) activeBs.Add($"{smMesh.GetBlendShapeName(bi)}={w:F0}");
+                                    }
+                                    // Scan exact thin slice at plugTipW.y (±1.5cm) to inspect sternum surface vs inner breast bridge vs back!
+                                    float sliceMinFrontCpZ = 999f, sliceMaxFrontCpZ = -999f, sliceBackCpZ = 999f;
+                                    float slicePureChestFrontCpZ = 999f;
+                                    Vector3 bRootCp = 0.5f * (chestT.InverseTransformPoint(sb.breastLeft.position) + chestT.InverseTransformPoint(sb.breastRight.position));
+                                    var bwsDbg = smMesh.boneWeights;
+                                    var bonesDbg = bodySmr.bones;
+                                    var bSetDbg = new HashSet<int>();
+                                    var tLDbg = new HashSet<Transform>(sb.breastLeft.GetComponentsInChildren<Transform>(true));
+                                    var tRDbg = new HashSet<Transform>(sb.breastRight.GetComponentsInChildren<Transform>(true));
+                                    for (int bi = 0; bi < bonesDbg.Length; bi++) if (bonesDbg[bi] != null && (tLDbg.Contains(bonesDbg[bi]) || tRDbg.Contains(bonesDbg[bi]))) bSetDbg.Add(bi);
+
+                                    for (int i = 0; i < vv.Length && i < bwsDbg.Length; i++)
+                                    {
+                                        Vector3 wp = l2w.MultiplyPoint3x4(vv[i]);
+                                        if (Mathf.Abs(wp.x - plugTipW.x) > 0.015f || Mathf.Abs(wp.y - plugTipW.y) > 0.015f) continue;
+                                        Vector3 cp = chestT.InverseTransformPoint(wp);
+                                        var bw = bwsDbg[i];
+                                        float wB = (bSetDbg.Contains(bw.boneIndex0) ? bw.weight0 : 0f) + (bSetDbg.Contains(bw.boneIndex1) ? bw.weight1 : 0f) +
+                                                   (bSetDbg.Contains(bw.boneIndex2) ? bw.weight2 : 0f) + (bSetDbg.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                                        if (cp.z > 0.01f)
+                                        {
+                                            if (cp.z < sliceMinFrontCpZ) sliceMinFrontCpZ = cp.z;
+                                            if (cp.z > sliceMaxFrontCpZ) sliceMaxFrontCpZ = cp.z;
+                                            if (wB < 0.05f && cp.z < slicePureChestFrontCpZ) slicePureChestFrontCpZ = cp.z;
+                                        }
+                                        else if (cp.z < sliceBackCpZ) sliceBackCpZ = cp.z;
+                                    }
+                                    Vector3 tipCp = chestT.InverseTransformPoint(plugTipW);
+                                    Vector3 baseCp = chestT.InverseTransformPoint(plugBaseW);
+                                    Vector3 frontCp = chestT.InverseTransformPoint(new Vector3(plugTipW.x, plugTipW.y, cleavFrontZ));
+                                    sternumPenCm = (sternumFloorZ - plugTipW.z) * 100f;
+                                    cleavToSternumCm = (cleavFrontZ - sternumFloorZ) * 100f;
+                                    Debug.Log(
+                                        $"SLICE_CHEST_Z[{go.name} Kneel_{(mIdx + 1):D03}]: " +
+                                        $"Back={sliceBackCpZ * 100f:F1}cm BRoot={bRootCp.z * 100f:F1}cm " +
+                                        $"PureChestMid={slicePureChestFrontCpZ * 100f:F1}cm MinFrontMid={sliceMinFrontCpZ * 100f:F1}cm MaxFrontMid={sliceMaxFrontCpZ * 100f:F1}cm " +
+                                        $"CleavFront={frontCp.z * 100f:F1}cm | PlugTip={tipCp.z * 100f:F1}cm PlugBase={baseCp.z * 100f:F1}cm | BS=[{string.Join(",", activeBs)}]");
+                                }
+                            }
+                            else
+                            {
+                                extremeClearInfoA = (plugBaseW.y - bMinY) * 100f;       // >= 0 means bottom end is ABOVE lowest breast!
+                                extremeClearInfoB = (plugTipW.y - bMaxY) * 100f;        // tip relative to top of breasts
+                            }
+                        }
+                    }
+                    UnityEngine.Object.DestroyImmediate(tmpBake);
+
+                    Vector3 meanBreastMidW = sumBreastMidW / cycleFrames;
+                    float tipRelBreastYCm = (plugTipW.y - meanBreastMidW.y) * 100f;
+                    float sockRelBreastYCm = (meanPos.y - meanBreastMidW.y) * 100f;
+                    float plugMidRelBreastZCm = ((0.5f * (plugTipW.z + plugBaseW.z)) - meanBreastMidW.z) * 100f;
+                    string clearTag = (mode == CleavageSocketMode.Vertical)
+                        ? $"Clear(BaseInFront={extremeClearInfoA:+0.0;-0.0}cm,SternumPen={sternumPenCm:+0.0;-0.0}cm,CleavDepth={cleavToSternumCm:F1}cm,TipToBack={extremeClearInfoB:+0.0;-0.0}cm)"
+                        : $"Clear(BaseAboveBot={extremeClearInfoA:+0.0;-0.0}cm,TipRelTop={extremeClearInfoB:+0.0;-0.0}cm)";
+                    Debug.Log(
+                        $"SOCKET_DEPTH_DIAG[{go.name} Kneel_{(mIdx + 1):D03} Mode={mode} Len={gpz.plugLengthMeters * 100f:F1}cm]: " +
+                        $"Axis=({avgInsertDir.x:+0.00;-0.00},{avgInsertDir.y:+0.00;-0.00},{avgInsertDir.z:+0.00;-0.00}) " +
+                        $"Travel={travelCm:F2}cm Depth={minDepthCm:F2}..{maxDepthCm:F2}cm Dent={dentFrames}/{cycleFrames} | {clearTag}");
+                }
+            }
+            finally
+            {
+                gpz.worldPlugTransform = null;
+                UnityEngine.Object.DestroyImmediate(plugGo);
+            }
+        }
+
+        /// <summary>
         /// Generates a smooth breast-only UV mask from Milltina_body's Breast_L/Breast_R skin weights,
         /// switches the body material to GPZ/lilToon (URP-native, zero VRC SDK!), and wires GPZOpenXRContactBridge.
         /// Preserves 100% of existing lilToon textures/shadows and keeps all future GPZ features ready.
@@ -1105,23 +1453,27 @@ namespace VRGame.Editor.PipelineTools
                     if (mat.HasProperty("_GPZ_TouchMask")) mat.SetTexture("_GPZ_TouchMask", breastMask);
                 }
 
-                // Enable Touch, Squish (no broad shade), and Hand-Contour Thin Shadow (GPZ_SSAO + GPZ_ContactShadow)!
+                // Enable Cleavage Dent, Rod Shadow, Touch, Squish (no broad shade), and Hand-Contour Thin Shadow (GPZ_SSAO + GPZ_ContactShadow)!
                 if (mat.HasProperty("_GPZ_TouchEnable")) mat.SetFloat("_GPZ_TouchEnable", 1f);
                 if (mat.HasProperty("_GPZ_SquishEnable")) mat.SetFloat("_GPZ_SquishEnable", 1f);
                 if (mat.HasProperty("_GPZ_SquishShade")) mat.SetFloat("_GPZ_SquishShade", 0f);
                 if (mat.HasProperty("_GPZ_SquishShadeColor")) mat.SetColor("_GPZ_SquishShadeColor", new Color(0.76f, 0.54f, 0.52f, 0f));
-                if (mat.HasProperty("_GPZ_DentEnable")) mat.SetFloat("_GPZ_DentEnable", 0f);
+                if (mat.HasProperty("_GPZ_DentEnable")) mat.SetFloat("_GPZ_DentEnable", 1f);
+                if (mat.HasProperty("_GPZ_DentNormal")) mat.SetFloat("_GPZ_DentNormal", 1f);
+                if (mat.HasProperty("_GPZ_DentNormalEps")) mat.SetFloat("_GPZ_DentNormalEps", 0.004f);
                 if (mat.HasProperty("_GPZ_LightEnable")) mat.SetFloat("_GPZ_LightEnable", 0f);
-                if (mat.HasProperty("_GPZ_RodEnable")) mat.SetFloat("_GPZ_RodEnable", 0f);
+                if (mat.HasProperty("_GPZ_RodEnable")) mat.SetFloat("_GPZ_RodEnable", 1f);
                 if (mat.HasProperty("_UzumoreAmount")) mat.SetFloat("_UzumoreAmount", 0f);
                 if (mat.HasProperty("_GPZ_AvatarScale")) mat.SetFloat("_GPZ_AvatarScale", 1f);
                 if (mat.HasProperty("_GPZ_BaseScale")) mat.SetFloat("_GPZ_BaseScale", 1f);
                 if (mat.HasProperty("_GPZ_SizeScale")) mat.SetFloat("_GPZ_SizeScale", 1f);
                 if (mat.HasProperty("_GPZ_BlushColor")) mat.SetColor("_GPZ_BlushColor", new Color(0.95f, 0.56f, 0.54f, 0f));
 
-                // Hand-Contour Thin Shadow via GPZ native Depth-based SSAO + Contact Shadow (_GPZ_OccMode = 1 Generic!)
+                // Hand-Contour Thin Shadow (GPZ_SSAO + GPZ_ContactShadow) AND GPZ_RodShadow:
+                // _GPZ_OccMode = 0 enables GPZ_RodShadow, while _GPZ_OccRange = 0 skips axis cutoff so SSAO/CS cover the full breast mask!
                 if (mat.HasProperty("_GPZ_OccEnable")) mat.SetFloat("_GPZ_OccEnable", 1f);
-                if (mat.HasProperty("_GPZ_OccMode")) mat.SetFloat("_GPZ_OccMode", 1f);
+                if (mat.HasProperty("_GPZ_OccMode")) mat.SetFloat("_GPZ_OccMode", 0f);
+                if (mat.HasProperty("_GPZ_OccRange")) mat.SetFloat("_GPZ_OccRange", 0f);
                 if (mat.HasProperty("_GPZ_UnitScale")) mat.SetFloat("_GPZ_UnitScale", 1f);
                 if (mat.HasProperty("_GPZ_OccApply")) mat.SetFloat("_GPZ_OccApply", 1f); // Color multiply for clean, predictable thin shadow
                 if (mat.HasProperty("_GPZ_OccColor")) mat.SetColor("_GPZ_OccColor", new Color(0.80f, 0.66f, 0.65f, 1f));
@@ -1152,7 +1504,8 @@ namespace VRGame.Editor.PipelineTools
                 if (mat.HasProperty("_GPZ_CSNormalBias")) mat.SetFloat("_GPZ_CSNormalBias", 0.4f);
                 if (mat.HasProperty("_GPZ_CSSoft")) mat.SetFloat("_GPZ_CSSoft", 0.70f);
 
-                // Enable Touch, Squish, and Occ (SSAO + ContactShadow); keep Light off until needed
+                // Enable Cleavage Dent, Rod Shadow, Touch, Squish, and Occ (SSAO + ContactShadow); keep Light off until needed
+                mat.DisableKeyword("GPZ_NO_DENT");
                 mat.DisableKeyword("GPZ_NO_TOUCH");
                 mat.DisableKeyword("GPZ_NO_SQUISH");
                 mat.DisableKeyword("GPZ_NO_OCC");

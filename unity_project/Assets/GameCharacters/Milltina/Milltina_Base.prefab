@@ -1396,6 +1396,29 @@ MonoBehaviour:
   animator: {fileID: 7407659157732387105}
   softBody: {fileID: 4552472364589445052}
   handRig: {fileID: 4137362644990067385}
+  enableCleavageDent: 1
+  activeSocketMode: 0
+  worldPlugTransform: {fileID: 0}
+  plugLengthMeters: 0.135
+  plugRadiusMeters: 0.017
+  enableSoftPlugTilt: 0
+  dentReachMeters: 0.135
+  dentSegmentMeters: 0.135
+  verticalDentRadiusMeters: 0.048
+  verticalDentDepthMeters: 0.022
+  normalDentRadiusMeters: 0.042
+  normalDentDepthMeters: 0.022
+  dentFadeInMeters: 0.018
+  dentShape: 1.5
+  dentInside: 0.65
+  dentSinkMeters: 0.004
+  enableRodShadow: 1
+  rodCastIntensity: 0.32
+  rodContactAO: 0.4
+  rodRadiusMeters: 0.017
+  rodSoftnessMeters: 0.014
+  rodLengthMeters: 0.135
+  rodReachMeters: 0.165
   enableTouchDent: 1
   touchDepthMeters: 0.0045
   touchRadiusMeters: 0.024

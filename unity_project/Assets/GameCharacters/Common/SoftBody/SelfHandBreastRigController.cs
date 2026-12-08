@@ -116,6 +116,7 @@ namespace VRGame.SoftBody
         public float CurrentLiftFollowGain { get; private set; }
         public float CurrentPalmAdhesion { get; private set; }
         public float CurrentUnderLiftMeters { get; private set; }
+        public CleavageSocketMode ActiveCleavageSocketMode { get; private set; } = CleavageSocketMode.None;
         public Vector3 LastAppliedOffsetChestL { get; private set; }
         public Vector3 LastAppliedOffsetChestR { get; private set; }
         public float LastAppliedWristDorsiflexDeg { get; private set; }
@@ -651,7 +652,8 @@ namespace VRGame.SoftBody
             float liftFollowGain,
             float blendSpeed = 10f,
             float palmAdhesion = 1.0f,
-            float underLiftMeters = 0.016f)
+            float underLiftMeters = 0.016f,
+            CleavageSocketMode socketMode = CleavageSocketMode.None)
         {
             targetBodyFitWeight = Mathf.Clamp01(bodyFitWeight);
             targetSelfGrabWeight = Mathf.Clamp01(selfGrabWeight);
@@ -660,6 +662,7 @@ namespace VRGame.SoftBody
             targetPalmAdhesion = Mathf.Clamp(palmAdhesion, 0f, 1.5f);
             targetUnderLiftMeters = Mathf.Clamp(underLiftMeters, 0f, 0.045f);
             weightBlendSpeed = Mathf.Clamp(blendSpeed, 1f, 30f);
+            ActiveCleavageSocketMode = socketMode;
         }
 
         public void SetJointAngleOverrides(bool enabled, float wristDorsiflexDeg, float wristYawDeg, float wristRollDeg, float shoulderPoleDeg)
@@ -819,6 +822,10 @@ namespace VRGame.SoftBody
             var gpzBridge = GetComponent<GPZOpenXRContactBridge>();
             if (gpzBridge != null && gpzBridge.isActiveAndEnabled)
             {
+                if (ActiveCleavageSocketMode != CleavageSocketMode.None)
+                {
+                    gpzBridge.activeSocketMode = ActiveCleavageSocketMode;
+                }
                 gpzBridge.ApplyGPZContactsToRenderer();
             }
         }

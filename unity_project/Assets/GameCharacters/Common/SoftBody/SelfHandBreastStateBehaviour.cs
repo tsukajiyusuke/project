@@ -25,6 +25,9 @@ namespace VRGame.SoftBody
         [Range(0f, 1.5f)] public float palmAdhesionStrength = 1.0f;
         [Range(1f, 30f)] public float blendSpeed = 10.0f;
 
+        [Header("GPZ Cleavage Socket Mode (Motions 1&2 = Vertical, Motions 3&4 = Normal)")]
+        public CleavageSocketMode cleavageSocketMode = CleavageSocketMode.None;
+
         [Header("Optional Per-State Wrist & Shoulder Angle Overrides (Future Motion Tuning)")]
         [Tooltip("If true, overrides the rig controller's wrist/shoulder fine-tuning angles while in this state.")]
         public bool overrideJointAngles = false;
@@ -57,7 +60,8 @@ namespace VRGame.SoftBody
                 liftFollowGain,
                 blendSpeed,
                 enableSelfHandGrab ? palmAdhesionStrength : 0f,
-                enableSelfHandGrab ? underLiftHeightMeters : 0f);
+                enableSelfHandGrab ? underLiftHeightMeters : 0f,
+                cleavageSocketMode);
 
             if (overrideJointAngles)
             {
@@ -94,7 +98,7 @@ namespace VRGame.SoftBody
             if (!clearOnStateExit) return;
             var ctrl = Resolve(animator);
             if (ctrl == null) return;
-            ctrl.SetInteractionTargets(0f, 0f, 0f, 0f, blendSpeed, 0f, 0f);
+            ctrl.SetInteractionTargets(0f, 0f, 0f, 0f, blendSpeed, 0f, 0f, CleavageSocketMode.None);
             ctrl.ClearJointAngleOverrides();
         }
     }

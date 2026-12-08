@@ -4,16 +4,30 @@ using UnityEngine;
 namespace VRGame.SoftBody
 {
     /// <summary>
+    /// Cleavage socket mode matching GPZ official Normal vs Vertical socket definitions:
+    ///   - Vertical: Entrance at front cleavage apex (+Z forward -> insertion axis -Z into sternum; Motions 1 & 2)
+    ///   - Normal:   Entrance at bottom cleavage (-Y tilted 9.2 deg -> insertion axis +Y upward through cleavage; Motions 3 & 4)
+    /// </summary>
+    public enum CleavageSocketMode
+    {
+        None = 0,
+        Vertical = 1,
+        Normal = 2
+    }
+
+    /// <summary>
     /// Commercial OpenXR C# runtime bridge for GPZ/lilToon shaders (ZERO VRChat SDK dependency!).
-    /// Feeds live world-space contact transforms and palm-plane squish frames into GPZ's MaterialPropertyBlock
-    /// arrays every frame (works identically in PlayMode/OpenXR AND Batchmode Preview Recording):
+    /// Feeds live world-space contact transforms, palm-plane squish frames, AND cleavage socket/plug
+    /// insertion dent + rod shadow directly into GPZ's MaterialPropertyBlock every frame:
     ///
     ///   1. GPZ_Squish (Left palm -> SqC ray, Right palm -> SqH ray):
-    ///      Flattens breast underside cleanly onto the supporting palms + pushes displaced flesh
-    ///      outward/upward via _GPZ_SquishSpread ("肉盛り") + adds soft palm-contact shading!
-    ///   2. GPZ_Touch (Up to 8 self-hand palm/finger points + up to 8 OpenXR VR player hand points):
-    ///      Creates local soft-flesh dimples ("もっちり凹み") + fragment pixel-normal recalculation!
-    ///   3. Extensible for future GPZ features (GPZ_Dent, GPZ_Occ, GPZ_Uzumore, GPZ_Light, GPZ_Rod).
+    ///      0mm flush underside flattening + outward/upward flesh bulge ("肉盛り").
+    ///   2. GPZ_Touch (8 finger pads + up to 8 OpenXR VR player hands):
+    ///      Tight finger dimples ("もっちり凹み") + fragment pixel-normal recalculation.
+    ///   3. GPZ_Dent + GPZ_RodShadow (Cleavage Socket vs World-Fixed Plug):
+    ///      Chest-attached Vertical (Motions 1&2) or Normal (Motions 3&4) socket moves with the character's
+    ///      motion against a world-fixed plug (placed at the shallowest insertion state), driving real-time
+    ///      cleavage indentation (_GPZ_Origin/_GPZ_Axis/_GPZ_TipN) & cast/contact rod shadows (_GPZ_Rod*)!
     /// </summary>
     [DefaultExecutionOrder(12600)]
     public class GPZOpenXRContactBridge : MonoBehaviour
@@ -23,6 +37,39 @@ namespace VRGame.SoftBody
         public Animator animator;
         public SoftBodyBreastController softBody;
         public SelfHandBreastRigController handRig;
+
+        [Header("GPZ Cleavage Socket & World-Fixed Plug (GPZ_Dent + GPZ_RodShadow)")]
+        public bool enableCleavageDent = true;
+        public CleavageSocketMode activeSocketMode = CleavageSocketMode.None;
+        [Tooltip("Optional world-fixed plug root Transform (origin = base, +Z = tip direction). Tip = plugTransform.TransformPoint(0, 0, plugLengthMeters).")]
+        public Transform worldPlugTransform;
+        [Tooltip("Total plug length (meters) along plugTransform +Z from base to tip (unified across all sockets & plugs).")]
+        [Range(0.06f, 0.35f)] public float plugLengthMeters = 0.135f;
+        [Tooltip("Plug capsule radius (meters).")]
+        [Range(0.008f, 0.040f)] public float plugRadiusMeters = 0.017f;
+        [Tooltip("If false (default), plug stays 100% world-fixed (exact VR stationary-player behavior). If true, base stays fixed while axis gently tilts toward socket.")]
+        public bool enableSoftPlugTilt = false;
+
+        [Header("GPZ_Dent Parameters (Unified Cleavage Socket Length)")]
+        [Range(0.05f, 0.35f)] public float dentReachMeters = 0.135f;
+        [Range(0.05f, 0.35f)] public float dentSegmentMeters = 0.135f;
+        [Range(0.010f, 0.12f)] public float verticalDentRadiusMeters = 0.048f;
+        [Range(0.005f, 0.05f)] public float verticalDentDepthMeters = 0.022f;
+        [Range(0.010f, 0.12f)] public float normalDentRadiusMeters = 0.042f;
+        [Range(0.005f, 0.05f)] public float normalDentDepthMeters = 0.022f;
+        [Range(0.0f, 0.06f)] public float dentFadeInMeters = 0.018f;
+        [Range(0.5f, 3.0f)] public float dentShape = 1.5f;
+        [Range(0.0f, 1.0f)] public float dentInside = 0.65f;
+        [Range(-0.02f, 0.02f)] public float dentSinkMeters = 0.004f;
+
+        [Header("GPZ_RodShadow Parameters (Insertion-Synchronized Cleavage Shadow)")]
+        public bool enableRodShadow = true;
+        [Range(0f, 1f)] public float rodCastIntensity = 0.32f;
+        [Range(0f, 1f)] public float rodContactAO = 0.40f;
+        [Range(0.005f, 0.05f)] public float rodRadiusMeters = 0.017f;
+        [Range(0.002f, 0.04f)] public float rodSoftnessMeters = 0.014f;
+        [Range(0.05f, 0.35f)] public float rodLengthMeters = 0.135f;
+        [Range(0.05f, 0.40f)] public float rodReachMeters = 0.165f;
 
         [Header("GPZ_Touch (Finger-Only Tight Soft Indentation + Pixel Normal)")]
         public bool enableTouchDent = true;
@@ -52,7 +99,21 @@ namespace VRGame.SoftBody
         public int LastActiveOtherTouchCount { get; private set; }
         public float LastSquishDistL { get; private set; }
         public float LastSquishDistR { get; private set; }
+        public float LastDentDepthMeters { get; private set; }
+        public float LastDentTipN { get; private set; }
+        public bool LastDentActive { get; private set; }
         public bool IsUsingGPZShader { get; private set; }
+        public float CalibratedCleavageHeightMeters { get; private set; } = 0.11f;
+        public float CalibratedCleavageDepthMeters { get; private set; } = 0.055f;
+        public Vector3 CalibratedVerticalSocketChest => _verticalSocketLocalPosChest;
+        public Vector3 CalibratedNormalSocketChest => _normalSocketLocalPosChest;
+
+        // Calibrated socket local offsets on Chest bone (computed from actual Cow0/Cow100/PlusXL mesh!)
+        private bool _socketsCalibrated;
+        private Vector3 _normalSocketLocalPosChest;
+        private Quaternion _normalSocketLocalRotChest = Quaternion.identity;
+        private Vector3 _verticalSocketLocalPosChest;
+        private Quaternion _verticalSocketLocalRotChest = Quaternion.identity;
 
         // Shader property IDs (matched verbatim to GPZ custom.hlsl)
         private static readonly int IdTouchSelfMat = Shader.PropertyToID("_VRChatContact_Transforms_GPZ_TouchSelf");
@@ -67,6 +128,30 @@ namespace VRGame.SoftBody
         private static readonly int IdAvatarScale = Shader.PropertyToID("_GPZ_AvatarScale");
         private static readonly int IdBaseScale = Shader.PropertyToID("_GPZ_BaseScale");
         private static readonly int IdSizeScale = Shader.PropertyToID("_GPZ_SizeScale");
+
+        private static readonly int IdDentEnable = Shader.PropertyToID("_GPZ_DentEnable");
+        private static readonly int IdDentOn = Shader.PropertyToID("_GPZ_DentOn");
+        private static readonly int IdTipN = Shader.PropertyToID("_GPZ_TipN");
+        private static readonly int IdReach = Shader.PropertyToID("_GPZ_Reach");
+        private static readonly int IdOrigin = Shader.PropertyToID("_GPZ_Origin");
+        private static readonly int IdAxis = Shader.PropertyToID("_GPZ_Axis");
+        private static readonly int IdSegment = Shader.PropertyToID("_GPZ_Segment");
+        private static readonly int IdDentRadius = Shader.PropertyToID("_GPZ_DentRadius");
+        private static readonly int IdDentDepth = Shader.PropertyToID("_GPZ_DentDepth");
+        private static readonly int IdDentShape = Shader.PropertyToID("_GPZ_DentShape");
+        private static readonly int IdDentInside = Shader.PropertyToID("_GPZ_DentInside");
+        private static readonly int IdDentSink = Shader.PropertyToID("_GPZ_DentSink");
+        private static readonly int IdDentNormal = Shader.PropertyToID("_GPZ_DentNormal");
+        private static readonly int IdDentNormalEps = Shader.PropertyToID("_GPZ_DentNormalEps");
+        private static readonly int IdDentFadeIn = Shader.PropertyToID("_GPZ_DentFadeIn");
+
+        private static readonly int IdRodEnable = Shader.PropertyToID("_GPZ_RodEnable");
+        private static readonly int IdRodIntensity = Shader.PropertyToID("_GPZ_RodIntensity");
+        private static readonly int IdRodAO = Shader.PropertyToID("_GPZ_RodAO");
+        private static readonly int IdRodRadius = Shader.PropertyToID("_GPZ_RodRadius");
+        private static readonly int IdRodSoft = Shader.PropertyToID("_GPZ_RodSoft");
+        private static readonly int IdRodLength = Shader.PropertyToID("_GPZ_RodLength");
+        private static readonly int IdRodReach = Shader.PropertyToID("_GPZ_RodReach");
 
         private static readonly int IdTouchEnable = Shader.PropertyToID("_GPZ_TouchEnable");
         private static readonly int IdTouchDepth = Shader.PropertyToID("_GPZ_TouchDepth");
@@ -112,6 +197,7 @@ namespace VRGame.SoftBody
         private void Awake()
         {
             CacheReferences();
+            CalibrateCleavageSockets();
         }
 
         public void CacheReferences()
@@ -144,6 +230,174 @@ namespace VRGame.SoftBody
             }
             if (_mpb == null) _mpb = new MaterialPropertyBlock();
             UpdateShaderDetection();
+        }
+
+        /// <summary>
+        /// Auto-calibrates BOTH Vertical (front cleavage apex, +Z forward -> insert -Z into sternum)
+        /// and Normal (lower cleavage entrance, +Z downward tilted 9.2 deg -> insert +Y upward through cleavage)
+        /// sockets directly from the actual character breast mesh (matching GPZSocketUtil.cs official math!).
+        /// </summary>
+        public void CalibrateCleavageSockets(bool force = false)
+        {
+            if (_socketsCalibrated && !force) return;
+            if (!_bonesCached || bodySkinnedMesh == null || softBody == null) CacheReferences();
+            if (softBody == null || softBody.chestBone == null || softBody.breastLeft == null || softBody.breastRight == null) return;
+
+            Transform chest = softBody.chestBone;
+            Vector3 bMidChest = 0.5f * (chest.InverseTransformPoint(softBody.breastLeft.position) +
+                                        chest.InverseTransformPoint(softBody.breastRight.position));
+            float len = Mathf.Max(0.10f, softBody.rigTuning.springLength);
+            float rad = Mathf.Max(0.045f, softBody.rigTuning.collisionRadius);
+
+            // Fallback estimates in Chest local space
+            Vector3 vertPosChest = new Vector3(bMidChest.x, bMidChest.y - 0.012f, bMidChest.z + len * 0.78f);
+            Vector3 normPosChest = new Vector3(bMidChest.x, bMidChest.y - rad * 0.92f, bMidChest.z + len * 0.46f);
+
+            // Refine directly from STRICTLY BREAST-WEIGHTED Milltina_body vertices (never belly/ribcage!)
+            // Handles Cow0 / Cow100 / PlusXL accurately!
+            float cleavageHeightM = Mathf.Clamp(rad * 1.75f, 0.09f, 0.15f);
+            if (bodySkinnedMesh != null && bodySkinnedMesh.sharedMesh != null)
+            {
+                var mesh = bodySkinnedMesh.sharedMesh;
+                var bones = bodySkinnedMesh.bones;
+                var bws = mesh.boneWeights;
+                var bBoneSet = new System.Collections.Generic.HashSet<int>();
+                var chestBoneSet = new System.Collections.Generic.HashSet<int>();
+                var tL = new System.Collections.Generic.HashSet<Transform>(softBody.breastLeft.GetComponentsInChildren<Transform>(true));
+                var tR = new System.Collections.Generic.HashSet<Transform>(softBody.breastRight.GetComponentsInChildren<Transform>(true));
+                for (int bi = 0; bi < bones.Length; bi++)
+                {
+                    if (bones[bi] == null) continue;
+                    if (tL.Contains(bones[bi]) || tR.Contains(bones[bi])) bBoneSet.Add(bi);
+                    else if (bones[bi] == chest || bones[bi] == chest.parent) chestBoneSet.Add(bi);
+                }
+
+                var tmpBake = new Mesh();
+                bool prevOff = bodySkinnedMesh.updateWhenOffscreen;
+                bool prevForce = bodySkinnedMesh.forceMatrixRecalculationPerRender;
+                bodySkinnedMesh.updateWhenOffscreen = true;
+                bodySkinnedMesh.forceMatrixRecalculationPerRender = true;
+                bodySkinnedMesh.BakeMesh(tmpBake);
+                bodySkinnedMesh.updateWhenOffscreen = prevOff;
+                bodySkinnedMesh.forceMatrixRecalculationPerRender = prevForce;
+
+                var verts = tmpBake.vertices;
+                var l2w = bodySkinnedMesh.transform.localToWorldMatrix;
+
+                float bestFrontZ = -999f, bestFrontY = bMidChest.y;
+                float breastMinY = 999f, breastMaxY = -999f;
+                float cleavMinY = 999f, cleavMaxY = -999f;
+                float cleavFrontZ = -999f, sternumFloorZ = 999f;
+                float sumCleavZ = 0f, sumCleavY = 0f;
+                int cleavCount = 0;
+
+                for (int i = 0; i < verts.Length && i < bws.Length; i++)
+                {
+                    var bw = bws[i];
+                    float wB = (bBoneSet.Contains(bw.boneIndex0) ? bw.weight0 : 0f)
+                             + (bBoneSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f)
+                             + (bBoneSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f)
+                             + (bBoneSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+
+                    Vector3 cp = chest.InverseTransformPoint(l2w.MultiplyPoint3x4(verts[i]));
+
+                    // True sternum floor (胸板表面): MINIMUM front-facing Z (cp.z > 0.01m) at strict midline |x| < 1.5cm!
+                    // (Avoids MAX which falsely grabbed BlendShape-bulged inner-breast skin!)
+                    if (cp.z > 0.01f && Mathf.Abs(cp.x - bMidChest.x) < 0.015f && Mathf.Abs(cp.y - bMidChest.y) < 0.055f)
+                    {
+                        if (cp.z < sternumFloorZ) sternumFloorZ = cp.z;
+                    }
+
+                    // Strictly breast-weighted skin only (excludes belly, waist, ribs!)
+                    if (wB < 0.25f) continue;
+
+                    if (cp.y < breastMinY) breastMinY = cp.y;
+                    if (cp.y > breastMaxY) breastMaxY = cp.y;
+                    if (cp.z > bestFrontZ)
+                    {
+                        bestFrontZ = cp.z;
+                        bestFrontY = cp.y;
+                    }
+
+                    // Inner cleavage wall vertices (closest to midline |x| < 0.040m, forward of bone roots)
+                    if (Mathf.Abs(cp.x - bMidChest.x) < 0.040f && cp.z > bMidChest.z + 0.02f)
+                    {
+                        if (cp.y < cleavMinY) cleavMinY = cp.y;
+                        if (cp.y > cleavMaxY) cleavMaxY = cp.y;
+                        if (cp.z > cleavFrontZ) cleavFrontZ = cp.z;
+                        sumCleavZ += cp.z;
+                        sumCleavY += cp.y;
+                        cleavCount++;
+                    }
+                }
+                UnityEngine.Object.DestroyImmediate(tmpBake);
+
+                float midBreastY = (breastMinY < 900f && breastMaxY > -900f) ? 0.5f * (breastMinY + breastMaxY) : bMidChest.y;
+                float avgCleavZ  = cleavCount > 0 ? (sumCleavZ / cleavCount) : (bMidChest.z + len * 0.52f);
+                float avgCleavY  = cleavCount > 0 ? (sumCleavY / cleavCount) : midBreastY;
+                float botCleavY  = cleavMinY < 900f ? cleavMinY : (breastMinY < 900f ? breastMinY : bMidChest.y - rad * 0.85f);
+                float topCleavY  = cleavMaxY > -900f ? cleavMaxY : (breastMaxY > -900f ? breastMaxY : bMidChest.y + rad * 0.85f);
+                cleavageHeightM  = Mathf.Clamp(topCleavY - botCleavY, 0.085f, 0.16f);
+
+                if (cleavFrontZ > -900f || bestFrontZ > -900f)
+                {
+                    // Vertical Socket: actual front of the midline cleavage valley (NOT protruding out to nipple tips!)
+                    float frontCleavZ = cleavFrontZ > -900f ? cleavFrontZ : bestFrontZ;
+                    vertPosChest = new Vector3(bMidChest.x, Mathf.Lerp(bestFrontY, avgCleavY, 0.50f), frontCleavZ);
+                    if (sternumFloorZ < 900f)
+                    {
+                        CalibratedCleavageDepthMeters = Mathf.Clamp(frontCleavZ - sternumFloorZ, 0.04f, 0.18f);
+                    }
+                }
+                // Normal Socket: right at the lower cleavage entrance BETWEEN the two breasts (never down at belly!),
+                // Z positioned snugly inside the inner cleavage sandwich (midway between sternum and inner breast wall)
+                float normZ = Mathf.Lerp(bMidChest.z + 0.055f, avgCleavZ, 0.55f);
+                normPosChest = new Vector3(bMidChest.x, botCleavY, normZ);
+            }
+            CalibratedCleavageHeightMeters = cleavageHeightM;
+
+            // Vertical Socket: +Z points FORWARD out of chest (so insertion axis -Z points BACKWARD into cleavage!)
+            _verticalSocketLocalPosChest = vertPosChest;
+            _verticalSocketLocalRotChest = Quaternion.identity;
+
+            // Normal Socket: +Z points DOWNWARD tilted 9.2 deg (GPZSocketUtil TiltDeg = 9.2f) so insertion axis -Z goes UPWARD through cleavage!
+            _normalSocketLocalPosChest = normPosChest;
+            _normalSocketLocalRotChest = Quaternion.AngleAxis(-9.2f, Vector3.right) * Quaternion.LookRotation(Vector3.down, Vector3.forward);
+
+            _socketsCalibrated = true;
+        }
+
+        /// <summary>
+        /// Returns the live world-space socket entrance position and insertion direction (-socket.forward = INTO cleavage)
+        /// for the requested CleavageSocketMode. Moves dynamically with the character's Chest & Breast lift!
+        /// </summary>
+        public bool GetLiveCleavageSocketWorld(CleavageSocketMode mode, out Vector3 entranceWorld, out Vector3 insertDirWorld)
+        {
+            entranceWorld = transform.position;
+            insertDirWorld = -transform.forward;
+            if (mode == CleavageSocketMode.None) return false;
+            if (!_socketsCalibrated) CalibrateCleavageSockets();
+            if (softBody == null || softBody.chestBone == null) return false;
+
+            Transform chest = softBody.chestBone;
+            // Live tracking with soft-body breast lift so socket stays centered in the cleavage!
+            float trackGain = (mode == CleavageSocketMode.Normal) ? 0.85f : 0.55f;
+            Vector3 liftTrackChest = 0.5f * (softBody.LastLeftSelfGrabOffsetChest + softBody.LastRightSelfGrabOffsetChest) * trackGain;
+
+            if (mode == CleavageSocketMode.Vertical)
+            {
+                entranceWorld = chest.TransformPoint(_verticalSocketLocalPosChest + liftTrackChest);
+                Vector3 outDirW = (chest.rotation * _verticalSocketLocalRotChest) * Vector3.forward;
+                insertDirWorld = (-outDirW).normalized;
+                return true;
+            }
+            else
+            {
+                entranceWorld = chest.TransformPoint(_normalSocketLocalPosChest + liftTrackChest);
+                Vector3 outDirW = (chest.rotation * _normalSocketLocalRotChest) * Vector3.forward;
+                insertDirWorld = (-outDirW).normalized;
+                return true;
+            }
         }
 
         private void UpdateShaderDetection()
@@ -216,7 +470,6 @@ namespace VRGame.SoftBody
             LastActiveOtherTouchCount = otherCount;
 
             // 3. Populate GPZ_Squish (Left palm -> SqC Ray A, Right palm -> SqH Ray B)
-            //    Creates true underside flattening + outward/upward flesh bulge ("肉盛り") + soft contact shadow!
             float squishDistL = 1.0f;
             float squishDistR = 1.0f;
             float rayLen = 0.26f;
@@ -231,18 +484,16 @@ namespace VRGame.SoftBody
                 Vector3 palmR = handRig.GetRightPalmWorldPosition();
                 Vector3 palmNrmR = handRig.GetRightPalmInnerNormalWorld();
 
-                // Left breast mound center -> push direction D_L = -palmNrmL (from breast center toward supporting palm!)
                 Vector3 centerL = EstimateBreastMoundCenter(softBody.breastLeft, palmL, palmNrmL, softBody.rigTuning.collisionRadius);
                 Vector3 dirL = -palmNrmL;
-                BuildSquishFrame(_sqCMats, _sqCData, centerL, dirL); // dirL matches shader's (0, 0, +1)!
+                BuildSquishFrame(_sqCMats, _sqCData, centerL, dirL);
                 float distToPalmL = Vector3.Dot(palmL - centerL, dirL);
                 float stopPlaneL = Mathf.Clamp(distToPalmL - palmSquishPressMeters * w, stopMin, rayLen);
                 squishDistL = Mathf.Clamp01(stopPlaneL / rayLen);
 
-                // Right breast mound center -> shader's Ray B uses dirL=(0, 0, -1), so frame Z = +palmNrmR -> -Z = -palmNrmR!
                 Vector3 centerR = EstimateBreastMoundCenter(softBody.breastRight, palmR, palmNrmR, softBody.rigTuning.collisionRadius);
                 Vector3 dirR = -palmNrmR;
-                BuildSquishFrame(_sqHMats, _sqHData, centerR, -dirR); // -Z == dirR!
+                BuildSquishFrame(_sqHMats, _sqHData, centerR, -dirR);
                 float distToPalmR = Vector3.Dot(palmR - centerR, dirR);
                 float stopPlaneR = Mathf.Clamp(distToPalmR - palmSquishPressMeters * w, stopMin, rayLen);
                 squishDistR = Mathf.Clamp01(stopPlaneR / rayLen);
@@ -257,12 +508,93 @@ namespace VRGame.SoftBody
             LastSquishDistL = squishDistL;
             LastSquishDistR = squishDistR;
 
-            // 4. Push everything cleanly via MaterialPropertyBlock (never mutates shared .mat assets!)
+            // 4. Populate GPZ_Dent + GPZ_RodShadow from LIVE Moving Socket vs WORLD-FIXED Plug!
+            //    Plug stays 100% fixed in world space (base -> tip along plugTransform.forward);
+            //    insertion depth is determined purely by the relative motion of the cleavage socket!
+            bool dentActive = false;
+            float dentDepthM = 0f;
+            float dentTipN = -1f;
+            Vector3 originOS = Vector3.zero;
+            Vector3 axisOS = Vector3.back;
+            bool isVert = activeSocketMode == CleavageSocketMode.Vertical;
+
+            if (enableCleavageDent && worldPlugTransform != null && worldPlugTransform.gameObject.activeInHierarchy &&
+                GetLiveCleavageSocketWorld(activeSocketMode, out Vector3 socketWorld, out Vector3 insertDirWorld))
+            {
+                if (enableSoftPlugTilt)
+                {
+                    Vector3 toSock = socketWorld - worldPlugTransform.position;
+                    if (toSock.sqrMagnitude > 1e-6f)
+                    {
+                        Quaternion desiredRot = Quaternion.LookRotation(toSock.normalized, Vector3.up);
+                        worldPlugTransform.rotation = Quaternion.Slerp(worldPlugTransform.rotation, desiredRot, 0.25f);
+                    }
+                }
+
+                Vector3 plugBaseW = worldPlugTransform.position;
+                Vector3 plugAxisW = worldPlugTransform.forward.normalized;
+                Vector3 plugTipW  = plugBaseW + plugAxisW * plugLengthMeters;
+
+                // Depth along the actual plug axis relative to the moving cleavage socket entrance!
+                // Positive depth = plug tip has entered past the socket entrance into the cleavage!
+                float depthAlongPlug = Vector3.Dot(plugTipW - socketWorld, plugAxisW);
+                // Lateral offset check (only engage dent when plug is near the cleavage!)
+                Vector3 closestOnPlug = plugBaseW + plugAxisW * Mathf.Clamp(Vector3.Dot(socketWorld - plugBaseW, plugAxisW), 0f, plugLengthMeters);
+                float lateralDist = Vector3.Distance(socketWorld, closestOnPlug);
+
+                if (depthAlongPlug > 0.001f && lateralDist < 0.14f)
+                {
+                    dentActive = true;
+                    dentDepthM = Mathf.Clamp(depthAlongPlug, 0f, dentReachMeters);
+                    dentTipN = dentDepthM / Mathf.Max(0.01f, dentReachMeters);
+
+                    // Place GPZ_Dent capsule origin right on the actual plug line at the socket entrance plane
+                    // in SkinnedMeshRenderer object space (Unity sets unity_ObjectToWorld = TRS(rootBone.pos, rootBone.rot, 1))
+                    // so BOTH GPZ_Dent (vertex pOS) and GPZ_RodShadow (mul(LIL_MATRIX_I_M, positionWS)) align sub-millimeter!
+                    Vector3 entryOnPlugW = plugTipW - plugAxisW * dentDepthM;
+                    Transform osSpace = bodySkinnedMesh.rootBone != null ? bodySkinnedMesh.rootBone : bodySkinnedMesh.transform;
+                    Quaternion invOsRot = Quaternion.Inverse(osSpace.rotation);
+                    originOS = invOsRot * (entryOnPlugW - osSpace.position);
+                    axisOS   = (invOsRot * plugAxisW).normalized;
+                }
+            }
+            LastDentActive = dentActive;
+            LastDentDepthMeters = dentDepthM;
+            LastDentTipN = dentTipN;
+
+            // 5. Push everything cleanly via MaterialPropertyBlock (never mutates shared .mat assets!)
             bodySkinnedMesh.GetPropertyBlock(_mpb);
             _mpb.SetFloat(IdAvatarScale, 1.0f);
             _mpb.SetFloat(IdBaseScale, 1.0f);
             _mpb.SetFloat(IdSizeScale, 1.0f);
 
+            // GPZ_Dent + GPZ_RodShadow
+            _mpb.SetFloat(IdDentEnable, enableCleavageDent ? 1.0f : 0.0f);
+            _mpb.SetFloat(IdDentOn, dentActive ? 1.0f : 0.0f);
+            _mpb.SetFloat(IdTipN, dentTipN);
+            _mpb.SetFloat(IdReach, Mathf.Max(0.01f, dentReachMeters));
+            _mpb.SetVector(IdOrigin, new Vector4(originOS.x, originOS.y, originOS.z, 0f));
+            _mpb.SetVector(IdAxis, new Vector4(axisOS.x, axisOS.y, axisOS.z, 0f));
+            _mpb.SetFloat(IdSegment, dentSegmentMeters);
+            _mpb.SetFloat(IdDentRadius, (isVert ? verticalDentRadiusMeters : normalDentRadiusMeters) * sizeScale);
+            _mpb.SetFloat(IdDentDepth, (isVert ? verticalDentDepthMeters : normalDentDepthMeters) * sizeScale);
+            _mpb.SetFloat(IdDentShape, dentShape);
+            _mpb.SetFloat(IdDentInside, dentInside);
+            _mpb.SetFloat(IdDentSink, dentSinkMeters);
+            _mpb.SetFloat(IdDentNormal, 1.0f);
+            _mpb.SetFloat(IdDentNormalEps, 0.004f);
+            _mpb.SetFloat(IdDentFadeIn, dentFadeInMeters);
+
+            bool rodOn = enableRodShadow && dentActive;
+            _mpb.SetFloat(IdRodEnable, rodOn ? 1.0f : 0.0f);
+            _mpb.SetFloat(IdRodIntensity, rodCastIntensity);
+            _mpb.SetFloat(IdRodAO, rodContactAO);
+            _mpb.SetFloat(IdRodRadius, rodRadiusMeters);
+            _mpb.SetFloat(IdRodSoft, rodSoftnessMeters);
+            _mpb.SetFloat(IdRodLength, rodLengthMeters);
+            _mpb.SetFloat(IdRodReach, rodReachMeters);
+
+            // GPZ_Touch
             _mpb.SetMatrixArray(IdTouchSelfMat, _touchSelfMats);
             _mpb.SetVectorArray(IdTouchSelfDat, _touchSelfData);
             _mpb.SetMatrixArray(IdTouchOtherMat, _touchOtherMats);
@@ -275,6 +607,7 @@ namespace VRGame.SoftBody
             _mpb.SetFloat(IdTouchNormalEps, touchNormalEpsMeters);
             _mpb.SetFloat(IdTouchRange, touchRangeMeters);
 
+            // GPZ_Squish
             _mpb.SetMatrixArray(IdSqCMat, _sqCMats);
             _mpb.SetVectorArray(IdSqCDat, _sqCData);
             _mpb.SetMatrixArray(IdSqHMat, _sqHMats);
@@ -283,7 +616,7 @@ namespace VRGame.SoftBody
             bool squishOn = enablePalmSquishBulge && w > 0.02f;
             _mpb.SetFloat(IdSquishEnable, squishOn ? 1.0f : 0.0f);
             _mpb.SetFloat(IdSquishUnit, 1.0f);
-            _mpb.SetFloat(IdSquishMode, 0.0f); // 0 = all (runs Left Ray A + Right Ray B simultaneously!)
+            _mpb.SetFloat(IdSquishMode, 0.0f);
             _mpb.SetFloat(IdSquishStrength, squishStrength * w);
             _mpb.SetFloat(IdSquishMax, squishMaxMeters * sizeScale);
             _mpb.SetFloat(IdSquishFalloff, squishFalloffMeters * sizeScale);
@@ -295,7 +628,7 @@ namespace VRGame.SoftBody
 
             _mpb.SetFloat(IdSquishDist, squishDistL);
             _mpb.SetFloat(IdSquishDistB, squishDistR);
-            _mpb.SetFloat(IdSquishDistD, 1.0f); // Unused sit ray = no hit
+            _mpb.SetFloat(IdSquishDistD, 1.0f);
             _mpb.SetVector(IdSquishRay, new Vector4(rayLen, stopMin, plateRad, squishOn ? 1.0f : 0.0f));
             _mpb.SetVector(IdSquishRayB, new Vector4(rayLen, stopMin, plateRad, squishOn ? 1.0f : 0.0f));
             _mpb.SetVector(IdSquishRayD, new Vector4(0.25f, 0.0f, 0.2f, 0.0f));
@@ -308,8 +641,6 @@ namespace VRGame.SoftBody
 
         private static Vector3 EstimateBreastMoundCenter(Transform breastBone, Vector3 palmWorld, Vector3 palmInnerNormal, float collisionRadius)
         {
-            // Place squish origin ~collisionRadius inward along palmInnerNormal from the palm contact point
-            // so the ray from mound center toward the palm is strictly centered on the palm cup!
             return palmWorld + palmInnerNormal * Mathf.Max(0.045f, collisionRadius * 0.92f);
         }
 
@@ -329,7 +660,6 @@ namespace VRGame.SoftBody
                 data[i] = Vector4.zero;
             }
             mats[8] = Matrix4x4.TRS(receiverCenterWorld, Quaternion.identity, Vector3.one);
-            // GPZ custom_insert.hlsl reads: asint(_VRChatContact_Data_GPZ_TouchSelf[8].y)
             data[8] = new Vector4(0f, IntBitsToFloat(count), 0f, 0f);
         }
 
@@ -346,7 +676,6 @@ namespace VRGame.SoftBody
             m.SetColumn(2, new Vector4(z.x, z.y, z.z, 0f));
             m.SetColumn(3, new Vector4(originWorld.x, originWorld.y, originWorld.z, 1f));
             mats[8] = m;
-            // GPZ_SquishFrameOf checks: if (asint(data.y) > 0 && m._m33 > 0.5)
             data[8] = new Vector4(0f, IntBitsToFloat(1), 0f, 0f);
         }
 

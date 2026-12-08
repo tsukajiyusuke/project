@@ -427,11 +427,11 @@ Material:
     - _GPZ_CSSteps: 10
     - _GPZ_CSThickness: 0.0015
     - _GPZ_DentDepth: 0.02
-    - _GPZ_DentEnable: 0
+    - _GPZ_DentEnable: 1
     - _GPZ_DentFadeIn: 0
     - _GPZ_DentInside: 0.666
     - _GPZ_DentNormal: 1
-    - _GPZ_DentNormalEps: 0.01
+    - _GPZ_DentNormalEps: 0.004
     - _GPZ_DentOn: 0
     - _GPZ_DentRadius: 0.04
     - _GPZ_DentShape: 1.5
@@ -444,7 +444,7 @@ Material:
     - _GPZ_OccApply: 1
     - _GPZ_OccDebug: 0
     - _GPZ_OccEnable: 1
-    - _GPZ_OccMode: 1
+    - _GPZ_OccMode: 0
     - _GPZ_OccRange: 0
     - _GPZ_OccSlopeBias: 1
     - _GPZ_OccSmooth: 1
@@ -452,7 +452,7 @@ Material:
     - _GPZ_OccTraceValue: 0.7
     - _GPZ_Reach: 0.2
     - _GPZ_RodAO: 0.3
-    - _GPZ_RodEnable: 0
+    - _GPZ_RodEnable: 1
     - _GPZ_RodIntensity: 0.3
     - _GPZ_RodLength: 0.15
     - _GPZ_RodRadius: 0.01
