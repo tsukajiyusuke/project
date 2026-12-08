@@ -17,6 +17,7 @@
   - Redirect verbose Blender and Unity preview render stdout to `work_blender/last_run.log` / `work_unity/last_run.log` and filter only `RESULT_JSON:` and errors to stdout.
 - **Lipsync**: Use **uLipSync** (C# OSS) with Japanese vowels (`あ, い, う, え, お`).
 - **Secondary Motion & Anti-Clipping (Hair, Clothing & Body)**: Always configure shared body/limb colliders (`VRMSpringBoneColliderGroup`) and reusable SpringBone setups (UniVRM 0.x `VRMSpringBone`) so hair, skirts, clothing, and soft-body parts do NOT clip or penetrate into the body, arms, legs, or each other during animations or VR hand interaction.
+- **Topic-Specific Technical References (`references/`)**: Detailed domain playbooks and calibration specs live in `references/` (indexed in `references/README.md`). Load ONLY the reference matching your task (e.g., read `references/breast_interaction_gpz_pipeline.md` before adding or tuning breast-contact motions, 3-variant hand/thumb IK, GPZ OpenXR shaders, or cleavage sockets).
 
 ## 2. Execution Policies & Approval Gates (CRITICAL)
 - **Pre-Execution Asset & Material Completeness Gate (All Modes)**: Before executing any asset setup, retargeting, integration, or preview render, verify that all required textures/masks/normal maps, external `.mat` materials, compatible shaders, BlendShapes, and reference packages exist and resolve cleanly. If required materials/textures/assets appear missing or unmapped, **STOP and clarify/obtain them with the user BEFORE running execution** (never silently render untextured/grey/pink models).

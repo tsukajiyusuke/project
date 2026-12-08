@@ -1,0 +1,12 @@
+Language	English	Japanese
+sGPZSettings	GPZ Settings	GPZ 設定
+sGPZNote	Dent / shadow values are set by the GPZ Setup at build time (Reach, Origin, Radius, Depth, Mask).	Reach / Origin / 半径 / 深さ / マスクはビルド時に GPZ Setup の値で上書きされます。
+sGPZDent	Dent	へこみ
+sGPZTouch	Touch (hands)	もっちり（手で触るとへこむ）
+sGPZShadow	Shadow (common)	影（共通）
+sGPZSSAO	SSAO	SSAO
+sGPZContact	Contact Shadow	コンタクトシャドウ
+sGPZRod	Rod Shadow (analytic, no depth)	棒の影（カプセル計算・深度不要）
+sGPZSquish	Squish (GPZ_Squish)	板つぶれ（GPZ_Squish）
+sGPZLight	Fill Light (GPZ_Light)	影を軽くするライト（GPZ_Light）
+sGPZRuntime	Runtime / Debug	実行時の値・デバッグ

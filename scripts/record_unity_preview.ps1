@@ -1,14 +1,25 @@
 param(
-    [ValidateSet("Single", "NineGrid", "BodyVariants", "RealVsUnity6", "SelfArmCompare")]
+    [ValidateSet("Single", "NineGrid", "BodyVariants", "RealVsUnity6", "SelfArmCompare", "MotionClips", "MotionCompare", "ThreeVariantsMotion", "FourMotionsSocketGrid")]
     [string]$Mode = "Single",
     [string]$Scene = "Assets/Scenes/MilltinaSoftBodyTest.unity",
+    [string]$MotionFolder = "Assets/GameCharacters/Common/Motions/Paizuri_Vol1",
+    [string]$CompareFolder = "Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Derived",
     [string]$Output = "work_unity/previews/milltina_softbody_preview.mp4",
     [int]$Width = 640,
     [int]$Height = 640,
     [int]$TileSize = 480,
+    [int]$TileHeight = 540,
     [int]$Fps = 30,
     [double]$Duration = 10.0,
+    [double]$MinClipSec = 3.0,
+    [double]$CamAzDeg = 72.0,
+    [double]$CamElDeg = 8.0,
+    [string]$BeforeLabel = "BEFORE",
+    [string]$AfterLabel = "AFTER",
     [string]$VariantOrder = "",
+    [string]$SequencePreset = "default",
+    [string]$SlotFilter = "all4",
+    [int]$VariantIndex = 0,
     [switch]$SkipXrSim,
     [switch]$NotifyMobile,
     [string]$NotifyMessage = "Unity Preview MP4 ready"
@@ -26,7 +37,11 @@ $executeMethod = switch ($Mode) {
     "BodyVariants"   { "VRGame.Editor.PipelineTools.UnityPreviewRecorderTool.RecordBodyShapeVariantsCompareBatch" }
     "RealVsUnity6"   { "VRGame.Editor.PipelineTools.UnityPreviewRecorderTool.RecordRealVsUnity6CompareBatch" }
     "SelfArmCompare" { "VRGame.Editor.PipelineTools.UnityPreviewRecorderTool.RecordSelfArmRealVsUnity6CompareBatch" }
-    default          { "VRGame.Editor.PipelineTools.UnityPreviewRecorderTool.SetupSimulatorAndRecordBatch" }
+    "MotionClips"    { "VRGame.Editor.PipelineTools.UnityPreviewRecorderTool.RecordMotionClipsPreviewBatch" }
+    "MotionCompare"       { "VRGame.Editor.PipelineTools.UnityPreviewRecorderTool.RecordMotionComparePreviewBatch" }
+    "ThreeVariantsMotion"   { "VRGame.Editor.PipelineTools.UnityPreviewRecorderTool.RecordThreeVariantsMotionPreviewBatch" }
+    "FourMotionsSocketGrid" { "VRGame.Editor.PipelineTools.UnityPreviewRecorderTool.RecordFourMotionsSocketGridBatch" }
+    default               { "VRGame.Editor.PipelineTools.UnityPreviewRecorderTool.SetupSimulatorAndRecordBatch" }
 }
 
 $unityArgs = @(
@@ -47,10 +62,18 @@ if ($Mode -eq "Single") {
     if ($Mode -eq "BodyVariants" -and -not [string]::IsNullOrWhiteSpace($VariantOrder)) {
         $unityArgs += @("-variantOrder", $VariantOrder)
     }
+} elseif ($Mode -eq "MotionClips") {
+    $unityArgs += @("-motionFolder", $MotionFolder, "-tileWidth", "$TileSize", "-tileHeight", "$TileHeight", "-minClipSec", "$MinClipSec")
+} elseif ($Mode -eq "MotionCompare") {
+    $unityArgs += @("-motionFolder", $MotionFolder, "-compareFolder", $CompareFolder, "-tileWidth", "$TileSize", "-tileHeight", "$TileHeight", "-minClipSec", "$MinClipSec", "-camAzDeg", "$CamAzDeg", "-camElDeg", "$CamElDeg", "-beforeLabel", $BeforeLabel, "-afterLabel", $AfterLabel)
+} elseif ($Mode -eq "ThreeVariantsMotion") {
+    $unityArgs += @("-tileWidth", "$TileSize", "-tileHeight", "$TileHeight", "-camAzDeg", "$CamAzDeg", "-camElDeg", "$CamElDeg", "-sequencePreset", $SequencePreset)
+} elseif ($Mode -eq "FourMotionsSocketGrid") {
+    $unityArgs += @("-tileWidth", "$TileSize", "-tileHeight", "$TileHeight", "-camAzDeg", "$CamAzDeg", "-camElDeg", "$CamElDeg", "-slotFilter", $SlotFilter, "-variantIndex", "$VariantIndex")
 }
 
 $p = Start-Process -FilePath $unityExe -ArgumentList $unityArgs -Wait -PassThru
-Select-String -Path $logFile -Pattern "^(RESULT_JSON:|DIAG_VARIANT|U6_SELFARM_|PREVIEW_RECORDER_ERROR:|.*error CS)" | ForEach-Object { $_.Line }
+Select-String -Path $logFile -Pattern "^(RESULT_JSON:|DIAG_VARIANT|U6_SELFARM_|MOTION_DIAG_|PLUG_CALIB|TOP_DOWN_HEAD_CHECK|PREVIEW_RECORDER_ERROR:|.*error CS)" | ForEach-Object { $_.Line }
 
 if ($p.ExitCode -ne 0) {
     throw "Unity preview recording failed with exit code $($p.ExitCode). See $logFile"

@@ -715,6 +715,10 @@ PrefabInstance:
       propertyPath: m_IsActive
       value: 0
       objectReference: {fileID: 0}
+    - target: {fileID: 4883873999090918029, guid: 47104bff709afa741918867d2372880c, type: 3}
+      propertyPath: m_Controller
+      value: 
+      objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
@@ -851,6 +855,10 @@ PrefabInstance:
     serializedVersion: 3
     m_TransformParent: {fileID: 333720733}
     m_Modifications:
+    - target: {fileID: 4239835946680459520, guid: 407fd5317ba7e3543b595ace087d490c, type: 3}
+      propertyPath: m_Controller
+      value: 
+      objectReference: {fileID: 0}
     - target: {fileID: 7457134340974027200, guid: 407fd5317ba7e3543b595ace087d490c, type: 3}
       propertyPath: m_Name
       value: Milltina_NoBra_Big100_Cow100
@@ -965,6 +973,10 @@ PrefabInstance:
     - target: {fileID: 3115202007418060063, guid: 164198f4b8b3c454cb53fade553d3838, type: 3}
       propertyPath: m_IsActive
       value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8543495345629380063, guid: 164198f4b8b3c454cb53fade553d3838, type: 3}
+      propertyPath: m_Controller
+      value: 
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []

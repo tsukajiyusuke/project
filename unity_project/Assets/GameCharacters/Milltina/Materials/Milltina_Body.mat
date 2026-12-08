@@ -8,10 +8,11 @@ Material:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_Name: Milltina_Body
-  m_Shader: {fileID: 4800000, guid: efa77a80ca0344749b4f19fdd5891cbe, type: 3}
+  m_Shader: {fileID: -7482078289662181024, guid: 64ff1672afa2d3049bf1f550e1102c55, type: 3}
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
-  m_ValidKeywords: []
+  m_ValidKeywords:
+  - GPZ_NO_LIGHT
   m_InvalidKeywords: []
   m_LightmapFlags: 4
   m_EnableInstancingVariants: 0
@@ -118,6 +119,14 @@ Material:
         m_Offset: {x: 0, y: 0}
     - _EmissionMap:
         m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _GPZ_Mask:
+        m_Texture: {fileID: 2800000, guid: d853773018ba84c4e911a4af19ae7247, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _GPZ_TouchMask:
+        m_Texture: {fileID: 2800000, guid: d853773018ba84c4e911a4af19ae7247, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _GlitterColorTex:
@@ -272,6 +281,10 @@ Material:
         m_Texture: {fileID: 0}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
+    - _UzumoreMask:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
     - _AAStrength: 1
@@ -391,6 +404,82 @@ Material:
     - _EnvRimBlur: 0.35
     - _EnvRimBorder: 3
     - _FlipNormal: 1
+    - _GPZ_AOBias: 0.0015
+    - _GPZ_AOCone: 0.75
+    - _GPZ_AOEnable: 1
+    - _GPZ_AOIntensity: 0.42
+    - _GPZ_AOJitter: 0.25
+    - _GPZ_AOPower: 1.2
+    - _GPZ_AORadius: 0.011
+    - _GPZ_AOSamples: 12
+    - _GPZ_AOSoft: 0.65
+    - _GPZ_AvatarScale: 1
+    - _GPZ_BaseScale: 1
+    - _GPZ_BlushCurve: 1.2
+    - _GPZ_CSBias: 0.0015
+    - _GPZ_CSEnable: 1
+    - _GPZ_CSIntensity: 0.3
+    - _GPZ_CSLength: 0.018
+    - _GPZ_CSLightMode: 0
+    - _GPZ_CSNormalBias: 0.4
+    - _GPZ_CSReject: 0.035
+    - _GPZ_CSSoft: 0.7
+    - _GPZ_CSSteps: 10
+    - _GPZ_CSThickness: 0.0015
+    - _GPZ_DentDepth: 0.02
+    - _GPZ_DentEnable: 1
+    - _GPZ_DentFadeIn: 0
+    - _GPZ_DentInside: 0.666
+    - _GPZ_DentNormal: 1
+    - _GPZ_DentNormalEps: 0.004
+    - _GPZ_DentOn: 0
+    - _GPZ_DentRadius: 0.04
+    - _GPZ_DentShape: 1.5
+    - _GPZ_DentSink: 0
+    - _GPZ_LightCast: 0.8
+    - _GPZ_LightDebug: 0
+    - _GPZ_LightEnable: 0
+    - _GPZ_LightToon: 0.6
+    - _GPZ_LightUnit: 1
+    - _GPZ_OccApply: 1
+    - _GPZ_OccDebug: 0
+    - _GPZ_OccEnable: 1
+    - _GPZ_OccMode: 0
+    - _GPZ_OccRange: 0
+    - _GPZ_OccSlopeBias: 1
+    - _GPZ_OccSmooth: 1
+    - _GPZ_OccTraceSat: 1.3
+    - _GPZ_OccTraceValue: 0.7
+    - _GPZ_Reach: 0.2
+    - _GPZ_RodAO: 0.3
+    - _GPZ_RodEnable: 1
+    - _GPZ_RodIntensity: 0.3
+    - _GPZ_RodLength: 0.15
+    - _GPZ_RodRadius: 0.01
+    - _GPZ_RodReach: 0.3
+    - _GPZ_RodSoft: 0.01
+    - _GPZ_Segment: 0.1
+    - _GPZ_SizeScale: 1
+    - _GPZ_SquishBias: 0
+    - _GPZ_SquishDist: 1
+    - _GPZ_SquishDistB: 1
+    - _GPZ_SquishDistD: 1
+    - _GPZ_SquishEnable: 1
+    - _GPZ_SquishFalloff: 0.015
+    - _GPZ_SquishLayer: 0.005
+    - _GPZ_SquishMax: 0.12
+    - _GPZ_SquishMode: 0
+    - _GPZ_SquishShade: 0
+    - _GPZ_SquishSpread: 0.15
+    - _GPZ_SquishStrength: 1
+    - _GPZ_SquishUnit: 1
+    - _GPZ_TipN: -1
+    - _GPZ_TouchDepth: 0.015
+    - _GPZ_TouchEnable: 1
+    - _GPZ_TouchNormalEps: 0.004
+    - _GPZ_TouchRadius: 0.04
+    - _GPZ_TouchRange: 0.2
+    - _GPZ_UnitScale: 1
     - _GSAAStrength: 0
     - _GlitterAngleRandomize: 0
     - _GlitterApplyShape: 0
@@ -692,6 +781,8 @@ Material:
     - _UseRim: 1
     - _UseRimShade: 0
     - _UseShadow: 1
+    - _UzumoreAmount: 0
+    - _UzumoreBias: 0.001
     - _VertexLightStrength: 0
     - _ZClip: 1
     - _ZTest: 4
@@ -733,6 +824,38 @@ Material:
     - _EmissionBlink: {r: 0, g: 0, b: 3.141593, a: 0}
     - _EmissionColor: {r: 0.31132078, g: 0.31132078, b: 0.31132078, a: 1}
     - _EmissionMap_ScrollRotate: {r: 0, g: 0, b: 0, a: 0}
+    - _GPZ_AORange: {r: 0.004, g: 0.025, b: 0, a: 0}
+    - _GPZ_Axis: {r: 0, g: 0, b: -1, a: 0}
+    - _GPZ_BlushColor: {r: 0.95, g: 0.56, b: 0.54, a: 0}
+    - _GPZ_CSDir: {r: 0, g: 0.3, b: -1, a: 0}
+    - _GPZ_LightDir0: {r: 0, g: 0, b: 1, a: 0.5}
+    - _GPZ_LightDir1: {r: 0, g: 0, b: 1, a: 0.5}
+    - _GPZ_LightDir2: {r: 0, g: 0, b: 1, a: 0.5}
+    - _GPZ_LightPos0: {r: 0, g: 0, b: 0, a: 1}
+    - _GPZ_LightPos1: {r: 0, g: 0, b: 0, a: 1}
+    - _GPZ_LightPos2: {r: 0, g: 0, b: 0, a: 1}
+    - _GPZ_LightPrm0: {r: 0, g: 0.7, b: 0.5, a: 0}
+    - _GPZ_LightPrm1: {r: 0, g: 0.7, b: 0.5, a: 0}
+    - _GPZ_LightPrm2: {r: 0, g: 0.7, b: 0.5, a: 0}
+    - _GPZ_OccAxisA: {r: 0, g: 0, b: 0, a: 0}
+    - _GPZ_OccAxisB: {r: 0, g: 0, b: 0, a: 0}
+    - _GPZ_OccColor: {r: 0.8, g: 0.66, b: 0.65, a: 1}
+    - _GPZ_OccFade: {r: 3.5, g: 6, b: 0, a: 0}
+    - _GPZ_Origin: {r: 0, g: 0, b: 0, a: 0}
+    - _GPZ_SquishChestPos: {r: 0, g: 0, b: 0, a: 0}
+    - _GPZ_SquishChestX: {r: 1, g: 0, b: 0, a: 0}
+    - _GPZ_SquishChestZ: {r: 0, g: 0, b: 1, a: 0}
+    - _GPZ_SquishGlass: {r: 0.3, g: 0.3, b: 0, a: 0}
+    - _GPZ_SquishHipPos: {r: 0, g: 0, b: 0, a: 0}
+    - _GPZ_SquishHipX: {r: 1, g: 0, b: 0, a: 0}
+    - _GPZ_SquishHipZ: {r: 0, g: 0, b: 1, a: 0}
+    - _GPZ_SquishLocal: {r: 0, g: 0, b: 0, a: 0.3}
+    - _GPZ_SquishLocalB: {r: 0, g: 0, b: 0, a: 0.2}
+    - _GPZ_SquishLocalD: {r: 0, g: 0, b: 0, a: 0.14}
+    - _GPZ_SquishRay: {r: 0.4, g: 0, b: 0.22, a: 0}
+    - _GPZ_SquishRayB: {r: 0.3, g: 0, b: 0.2, a: 0}
+    - _GPZ_SquishRayD: {r: 0.25, g: 0, b: 0.2, a: 0}
+    - _GPZ_SquishShadeColor: {r: 0.76, g: 0.54, b: 0.52, a: 0}
     - _GlitterAtras: {r: 1, g: 1, b: 0, a: 0}
     - _GlitterColor: {r: 1, g: 1, b: 1, a: 1}
     - _GlitterParams1: {r: 256, g: 256, b: 0.16, a: 50}

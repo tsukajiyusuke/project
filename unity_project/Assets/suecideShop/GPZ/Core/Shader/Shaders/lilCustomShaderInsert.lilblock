@@ -1,0 +1,9 @@
+// 機能を外すキーワード（custom_insert.hlsl）。ビルドの時、GPZ がその機能を使わないマテリアルに付ける
+#pragma shader_feature_local _ GPZ_NO_DENT
+#pragma shader_feature_local _ GPZ_NO_TOUCH
+#pragma shader_feature_local _ GPZ_NO_UZUMORE
+#pragma shader_feature_local _ GPZ_NO_OCC
+#pragma shader_feature_local _ GPZ_NO_LIGHT
+#pragma shader_feature_local _ GPZ_NO_SQUISH
+#pragma shader_feature_local _ GPZ_NO_MASK
+#include "custom_insert.hlsl"

@@ -901,6 +901,18 @@ PrefabInstance:
       propertyPath: 'm_BlendShapeWeights.Array.data[2]'
       value: 100
       objectReference: {fileID: 0}
+    - target: {fileID: 5866666021909216657, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
+      propertyPath: m_Controller
+      value: 
+      objectReference: {fileID: 9100000, guid: fe15370610c3a8943913c2a1ac855c69, type: 2}
+    - target: {fileID: 5866666021909216657, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
+      propertyPath: m_CullingMode
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5866666021909216657, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
+      propertyPath: m_ApplyRootMotion
+      value: 0
+      objectReference: {fileID: 0}
     - target: {fileID: 5881234761771664369, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
       propertyPath: m_Quality
       value: 4
@@ -991,6 +1003,12 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
       insertIndex: -1
       addedObject: {fileID: 4552472364589445052}
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 4137362644990067385}
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 8762750867277383141}
     - targetCorrespondingSourceObject: {fileID: 827075974287967996, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
       insertIndex: -1
       addedObject: {fileID: 1356728079941554701}
@@ -1310,6 +1328,112 @@ MonoBehaviour:
     localOffset: {x: 0, y: 0, z: 0}
     radius: 0.06
     pushStrength: 1
+  linkedHandRig: {fileID: 4137362644990067385}
+--- !u!114 &4137362644990067385
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4280309404601117153}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f3f4821c143cae045bc79c828bce6330, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.SelfHandBreastRigController
+  animator: {fileID: 7407659157732387105}
+  softBody: {fileID: 4552472364589445052}
+  bodySkinnedMesh: {fileID: 0}
+  contactMode: 0
+  socketAzimuthOutDeg: 58
+  socketElevationDeg: -32
+  contactSkinClearanceMeters: -0.0065
+  palmContactFraction: 0.5
+  palmSkinThicknessMeters: 0.009
+  fingerTangentHintChestL: {x: 0.42, y: 0.36, z: 0.83}
+  wristDorsiflexOffsetDeg: 0
+  wristYawOffsetDeg: 0
+  wristRollOffsetDeg: 0
+  shoulderElbowPoleOffsetDeg: 0
+  shoulderLiftFollowGain: 0.12
+  fingerCupCurlDeg: 22
+  enableThumbSurfaceConform: 1
+  thumbSkinClearanceMeters: 0.006
+  thumbNaturalSpreadDeg: 24
+  referenceBreastRadius: 0.06
+  referenceSpringLength: 0.151
+  baseLateralClearanceMeters: 0.0085
+  lateralExpandGain: 0.72
+  boneScaleLateralMeters: 0.052
+  lateralShrinkGain: 0.5
+  baseForwardOffsetMeters: 0.002
+  forwardLengthGain: 0.95
+  droopVerticalGain: 0.25
+  baseWristDorsiflexDeg: 9
+  wristDorsiflexPerCmRadius: 1.2
+  wristDomeWrapPerCmLength: 1
+  maxHandFitOffsetMeters: 0.095
+  targetBodyFitWeight: 0
+  targetSelfGrabWeight: 0
+  targetSqueezeStrength: 0.75
+  targetLiftFollowGain: 0.7
+  targetPalmAdhesion: 0.85
+  targetUnderLiftMeters: 0.016
+  weightBlendSpeed: 10
+--- !u!114 &8762750867277383141
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4280309404601117153}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: defd016756453a347b1b666d3666722b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.GPZOpenXRContactBridge
+  bodySkinnedMesh: {fileID: 7049262741360090515}
+  animator: {fileID: 7407659157732387105}
+  softBody: {fileID: 4552472364589445052}
+  handRig: {fileID: 4137362644990067385}
+  enableCleavageDent: 1
+  activeSocketMode: 0
+  worldPlugTransform: {fileID: 0}
+  plugLengthMeters: 0.135
+  plugRadiusMeters: 0.017
+  enableSoftPlugTilt: 0
+  dentReachMeters: 0.135
+  dentSegmentMeters: 0.135
+  verticalDentRadiusMeters: 0.048
+  verticalDentDepthMeters: 0.022
+  normalDentRadiusMeters: 0.042
+  normalDentDepthMeters: 0.022
+  dentFadeInMeters: 0.018
+  dentShape: 1.5
+  dentInside: 0.65
+  dentSinkMeters: 0.004
+  enableRodShadow: 1
+  rodCastIntensity: 0.32
+  rodContactAO: 0.4
+  rodRadiusMeters: 0.017
+  rodSoftnessMeters: 0.014
+  rodLengthMeters: 0.135
+  rodReachMeters: 0.165
+  enableTouchDent: 1
+  touchDepthMeters: 0.0045
+  touchRadiusMeters: 0.024
+  touchNormalEpsMeters: 0.0035
+  touchRangeMeters: 0.48
+  fingerTouchEmbedMeters: 0.001
+  enablePalmSquishBulge: 1
+  squishStrength: 0.92
+  squishMaxMeters: 0.012
+  squishFalloffMeters: 0.014
+  squishSpreadBulge: 0.72
+  palmSquishPressMeters: 0
+  basePlateRadiusMeters: 0.052
+  squishShadeDepthMeters: 0
+  squishShadeColor: {r: 0.76, g: 0.54, b: 0.52, a: 0}
 --- !u!1 &4385804957261992524 stripped
 GameObject:
   m_CorrespondingSourceObject: {fileID: 827075974287967996, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
@@ -1455,6 +1579,11 @@ Transform:
   m_CorrespondingSourceObject: {fileID: 6301351081531959378, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
   m_PrefabInstance: {fileID: 4010419632342979760}
   m_PrefabAsset: {fileID: 0}
+--- !u!137 &7049262741360090515 stripped
+SkinnedMeshRenderer:
+  m_CorrespondingSourceObject: {fileID: 6229565104806185251, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
+  m_PrefabInstance: {fileID: 4010419632342979760}
+  m_PrefabAsset: {fileID: 0}
 --- !u!1 &7086171300069919801 stripped
 GameObject:
   m_CorrespondingSourceObject: {fileID: -3030645298273576823, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
@@ -1476,6 +1605,11 @@ MonoBehaviour:
   - Offset: {x: 0, y: 0, z: 0}
     Radius: 0.036
   m_gizmoColor: {r: 1, g: 0, b: 1, a: 1}
+--- !u!95 &7407659157732387105 stripped
+Animator:
+  m_CorrespondingSourceObject: {fileID: 5866666021909216657, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
+  m_PrefabInstance: {fileID: 4010419632342979760}
+  m_PrefabAsset: {fileID: 0}
 --- !u!4 &7635773548205815685 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: -2427324757609290955, guid: 8dae3751877050640892fda95bde8d7f, type: 3}

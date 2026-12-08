@@ -1,0 +1,23 @@
+Shader "Hidden/*LIL_SHADER_NAME*/MultiOutline"
+{
+    Properties
+    {
+        lilProperties "Default"
+        lilProperties "DefaultOpaque"
+        lilProperties "lilCustomShaderProperties.lilblock"
+    }
+
+    // lilToonMulti はパス用シェーダーを持たず SubShader に全部入る（描画モードはキーワード）ので、custom.hlsl はここで読む（LIL_RENDER は定義しない）
+    HLSLINCLUDE
+        #include "custom.hlsl"
+    ENDHLSL
+
+    lilSubShaderInsert "lilCustomShaderInsert.lilblock"
+    lilSubShaderTags {"RenderType" = "Opaque" "Queue" = "Transparent-100"}
+    lilSubShaderBRP "DefaultMultiOutline"
+    lilSubShaderLWRP "DefaultMultiOutline"
+    lilSubShaderURP "DefaultMultiOutline"
+    lilSubShaderHDRP "DefaultMultiOutline"
+
+    CustomEditor "*LIL_EDITOR_NAME*"
+}
