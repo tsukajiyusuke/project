@@ -40,6 +40,16 @@ namespace VRGame.Editor.PipelineTools
             public AnimationClip Clip;
         }
 
+        /// <summary>
+        /// Per-state hand-driven vertical lift follow gain.
+        /// Seiza_003 (PostureMode=1, MotionIndex=2) uses higher follow gain alongside enhanced shoulder/elbow pumping
+        /// so breast vertical motion matches Kneel_003 across all 3 variants despite seated pelvis lock.
+        /// </summary>
+        public static float GetRecommendedLiftFollowGain(int postureMode, int motionIndex)
+        {
+            return (postureMode == 1 && motionIndex == 2) ? 1.60f : 0.85f;
+        }
+
         [MenuItem("Tools/PipelineTools/Integrate Approved Motions (Paizuri Vol.1 Kneel + Seiza)")]
         public static void IntegrateApprovedMotionsMenu()
         {
@@ -166,11 +176,15 @@ namespace VRGame.Editor.PipelineTools
                 selfHandBhv.selfGrabWeight = 1.0f;
                 selfHandBhv.underLiftHeightMeters = 0.011f;
                 selfHandBhv.squeezeStrength = 0.70f;
-                selfHandBhv.liftFollowGain = 0.85f;
+                selfHandBhv.liftFollowGain = GetRecommendedLiftFollowGain(sp.PostureMode, sp.MotionIndex);
                 selfHandBhv.palmAdhesionStrength = 1.0f;
                 selfHandBhv.blendSpeed = 10.0f;
                 selfHandBhv.clearOnStateExit = true;
-                selfHandBhv.cleavageSocketMode = (sp.MotionIndex < 2) ? CleavageSocketMode.Vertical : CleavageSocketMode.Normal;
+                // Kneel (PostureMode == 0): Motions 1&2 = Vertical, Motions 3&4 = Normal
+                // Seiza (PostureMode == 1): All 4 Motions (Seiza_001..004) = Normal
+                selfHandBhv.cleavageSocketMode = (sp.PostureMode == 0 && sp.MotionIndex < 2)
+                    ? CleavageSocketMode.Vertical
+                    : CleavageSocketMode.Normal;
 
                 AnimatorStateTransition tr = sm.AddAnyStateTransition(st);
                 tr.canTransitionToSelf = false;
@@ -465,11 +479,15 @@ namespace VRGame.Editor.PipelineTools
                 selfHandBhv.selfGrabWeight = 1.0f;
                 selfHandBhv.underLiftHeightMeters = 0.011f;
                 selfHandBhv.squeezeStrength = 0.70f;
-                selfHandBhv.liftFollowGain = 0.85f;
+                selfHandBhv.liftFollowGain = GetRecommendedLiftFollowGain(sp.PostureMode, sp.MotionIndex);
                 selfHandBhv.palmAdhesionStrength = 1.0f;
                 selfHandBhv.blendSpeed = 10.0f;
                 selfHandBhv.clearOnStateExit = true;
-                selfHandBhv.cleavageSocketMode = (sp.MotionIndex < 2) ? CleavageSocketMode.Vertical : CleavageSocketMode.Normal;
+                // Kneel (PostureMode == 0): Motions 1&2 = Vertical, Motions 3&4 = Normal
+                // Seiza (PostureMode == 1): All 4 Motions (Seiza_001..004) = Normal
+                selfHandBhv.cleavageSocketMode = (sp.PostureMode == 0 && sp.MotionIndex < 2)
+                    ? CleavageSocketMode.Vertical
+                    : CleavageSocketMode.Normal;
 
                 AnimatorStateTransition tr = sm.AddAnyStateTransition(st);
                 tr.canTransitionToSelf = false;
@@ -896,7 +914,8 @@ namespace VRGame.Editor.PipelineTools
                 {
                     ("Kneel_001", 0, 0),
                     ("Kneel_003", 0, 2),
-                    ("Seiza_001", 1, 0)
+                    ("Seiza_001", 1, 0),
+                    ("Seiza_003", 1, 2)
                 };
 
                 foreach (var ct in clipTests)
@@ -910,7 +929,8 @@ namespace VRGame.Editor.PipelineTools
                         anim.SetInteger("MotionIndex", ct.mIdx);
                         anim.Update(0f);
 
-                        rig.ResetWeightsImmediate(enabledMode ? 1f : 0f, enabledMode ? 1f : 0f, 0.70f, 0.85f, enabledMode ? 1.0f : 0f, enabledMode ? 0.011f : 0f);
+                        float fitLiftGain = GetRecommendedLiftFollowGain(ct.posture, ct.mIdx);
+                        rig.ResetWeightsImmediate(enabledMode ? 1f : 0f, enabledMode ? 1f : 0f, 0.70f, fitLiftGain, enabledMode ? 1.0f : 0f, enabledMode ? 0.011f : 0f);
                         sb.ResetSimulationState();
 
                         Transform lHandBone = anim.GetBoneTransform(HumanBodyBones.LeftHand);
@@ -1129,19 +1149,24 @@ namespace VRGame.Editor.PipelineTools
                 float dt = 1f / 30f;
                 int cycleFrames = 120;
 
+                for (int posture = 0; posture < 2; posture++)
                 for (int mIdx = 0; mIdx < 4; mIdx++)
                 {
-                    CleavageSocketMode mode = (mIdx < 2) ? CleavageSocketMode.Vertical : CleavageSocketMode.Normal;
+                    string postureName = (posture == 0) ? "Kneel" : "Seiza";
+                    CleavageSocketMode mode = (posture == 0 && mIdx < 2) ? CleavageSocketMode.Vertical : CleavageSocketMode.Normal;
+                    float stateLiftGain = GetRecommendedLiftFollowGain(posture, mIdx);
 
-                    // Pass 1: Sample 1 full cycle to find mean socket trajectory & shallowest insertion frame!
+                    // Pass 1: Sample 1 full cycle to find mean socket trajectory & extreme insertion frame!
                     anim.runtimeAnimatorController = controller;
                     anim.applyRootMotion = false;
                     anim.Rebind();
                     anim.SetFloat("MotionSpeed", 1.0f);
-                    anim.SetInteger("PostureMode", 0);
+                    anim.SetInteger("PostureMode", posture);
                     anim.SetInteger("MotionIndex", mIdx);
                     anim.Update(0f);
-                    rig.ResetWeightsImmediate(1f, 1f, 0.70f, 0.85f, 1.0f, 0.011f);
+                    rig.ResetWeightsImmediate(1f, 1f, 0.70f, stateLiftGain, 1.0f, 0.011f);
+                    rig.SetInteractionTargets(1f, 1f, 0.70f, stateLiftGain, 10f, 1.0f, 0.011f, mode);
+                    gpz.activeSocketMode = mode;
                     sb.ResetSimulationState();
                     for (int w = 0; w < 15; w++)
                     {
@@ -1172,14 +1197,17 @@ namespace VRGame.Editor.PipelineTools
                     if (avgInsertDir.sqrMagnitude < 1e-6f) avgInsertDir = (mode == CleavageSocketMode.Vertical) ? -Vector3.forward : Vector3.up;
                     avgInsertDir.Normalize();
 
-                    // Find extreme frame (minProj = chest FURTHEST FORWARD for Vertical, or chest LOWEST for Normal!)
+                    // Find extreme frames (minProj = lowest/furthest-forward along axis; maxFwdZFrame / maxBackZFrame = Z extrema)
                     float minProj = 999f, maxProj = -999f;
-                    int minProjFrame = 0;
+                    int minProjFrame = 0, maxFwdZFrame = 0, maxBackZFrame = 0;
+                    float bestFwdZ = -999f, bestBackZ = 999f;
                     for (int f = 0; f < cycleFrames; f++)
                     {
                         float p = Vector3.Dot(sampledPos[f] - meanPos, avgInsertDir);
                         if (p < minProj) { minProj = p; minProjFrame = f; }
                         if (p > maxProj) maxProj = p;
+                        if (sampledPos[f].z > bestFwdZ) { bestFwdZ = sampledPos[f].z; maxFwdZFrame = f; }
+                        if (sampledPos[f].z < bestBackZ) { bestBackZ = sampledPos[f].z; maxBackZFrame = f; }
                     }
                     float travelCm = (maxProj - minProj) * 100f;
 
@@ -1208,7 +1236,8 @@ namespace VRGame.Editor.PipelineTools
                     }
                     var tmpBake = new Mesh();
 
-                    Vector3 plugBaseW, plugTipW;
+                    Vector3 plugBaseW, plugTipW, plugAxisW = avgInsertDir;
+                    float seizaBackClearCm = 0f, seizaTiltFwdDeg = 0f;
                     if (mode == CleavageSocketMode.Vertical)
                     {
                         // Re-step to exact minProjFrame to measure live baked sternum floor Z (zero T-pose compression error!)
@@ -1256,10 +1285,12 @@ namespace VRGame.Editor.PipelineTools
                         // Reset motion cleanly for Pass 2
                         anim.Rebind();
                         anim.SetFloat("MotionSpeed", 1.0f);
-                        anim.SetInteger("PostureMode", 0);
+                        anim.SetInteger("PostureMode", posture);
                         anim.SetInteger("MotionIndex", mIdx);
                         anim.Update(0f);
-                        rig.ResetWeightsImmediate(1f, 1f, 0.70f, 0.85f, 1.0f, 0.011f);
+                        rig.ResetWeightsImmediate(1f, 1f, 0.70f, stateLiftGain, 1.0f, 0.011f);
+                        rig.SetInteractionTargets(1f, 1f, 0.70f, stateLiftGain, 10f, 1.0f, 0.011f, mode);
+                        gpz.activeSocketMode = mode;
                         sb.ResetSimulationState();
                         for (int w = 0; w < 15; w++)
                         {
@@ -1268,18 +1299,88 @@ namespace VRGame.Editor.PipelineTools
                             sb.StepSoftBody(dt);
                         }
                     }
+                    else if (posture == 1)
+                    {
+                        float baseInset = 0.008f;
+                        Vector3 nomBase = meanPos + avgInsertDir * (minProj + baseInset);
+                        float worstBotStZ = -999f, worstMidStZ = -999f, worstTopStZ = -999f;
+                        float worstBackCleavFrontZ = 999f;
+
+                        anim.Rebind();
+                        anim.SetFloat("MotionSpeed", 1.0f);
+                        anim.SetInteger("PostureMode", posture);
+                        anim.SetInteger("MotionIndex", mIdx);
+                        anim.Update(0f);
+                        rig.ResetWeightsImmediate(1f, 1f, 0.70f, stateLiftGain, 1.0f, 0.011f);
+                        rig.SetInteractionTargets(1f, 1f, 0.70f, stateLiftGain, 10f, 1.0f, 0.011f, mode);
+                        gpz.activeSocketMode = mode;
+                        sb.ResetSimulationState();
+                        for (int w = 0; w < 15; w++)
+                        {
+                            anim.Update(dt); rig.StepHandFit(dt);
+                            foreach (var sp in springs) sp.ManualUpdate(dt);
+                            sb.StepSoftBody(dt);
+                        }
+                        for (int f = 0; f < cycleFrames; f++)
+                        {
+                            anim.Update(dt); rig.StepHandFit(dt);
+                            foreach (var sp in springs) sp.ManualUpdate(dt);
+                            sb.StepSoftBody(dt);
+                            if (bodySmr != null && (f % 4 == 0 || f == maxFwdZFrame || f == maxBackZFrame))
+                            {
+                                GPZOpenXRContactBridge.SampleSternumAndLowerCleavageZ(
+                                    bodySmr, tmpBake, sb.chestBone, bVerts,
+                                    nomBase.x, nomBase.y, gpz.plugLengthMeters,
+                                    out float bSt, out float mSt, out float tSt, out float lcFront);
+                                if (bSt < 900f && bSt > worstBotStZ) worstBotStZ = bSt;
+                                if (mSt < 900f && mSt > worstMidStZ) worstMidStZ = mSt;
+                                if (tSt < 900f && tSt > worstTopStZ) worstTopStZ = tSt;
+                                if (lcFront > -900f && lcFront < worstBackCleavFrontZ) worstBackCleavFrontZ = lcFront;
+                            }
+                        }
+
+                        bool isShallow12 = (sb.rigTuning.breastsCowWeight < 50f && mIdx < 2);
+                        float extraDepthInset = (mIdx == 0 || mIdx == 2) ? 0.012f : (isShallow12 ? 0.008f : 0f); // Seiza_001 & Seiza_003 (+ Big100 Seiza_002): tuck deeper (-Z) into cleavage
+                        GPZOpenXRContactBridge.ComputeForwardTiltedNormalPlug(
+                            nomBase.x, nomBase.y, nomBase.z,
+                            gpz.plugLengthMeters, gpz.plugRadiusMeters,
+                            worstBotStZ, worstMidStZ, worstTopStZ, worstBackCleavFrontZ,
+                            out plugBaseW, out plugTipW, out plugAxisW, extraDepthInset, isShallow12);
+                        seizaTiltFwdDeg = Mathf.Atan2(plugAxisW.z, plugAxisW.y) * Mathf.Rad2Deg;
+                        seizaBackClearCm = worstBackCleavFrontZ < 900f ? (worstBackCleavFrontZ - (plugBaseW.z + gpz.plugRadiusMeters)) * 100f : 0f;
+                    }
                     else
                     {
                         float baseInset = 0.008f;
                         plugBaseW = meanPos + avgInsertDir * (minProj + baseInset);
                         plugTipW  = plugBaseW + avgInsertDir * gpz.plugLengthMeters;
                     }
+                    // Ensure Normal mode starts Pass 2 cleanly at frame 0 (matching minProjFrame!)
+                    if (mode == CleavageSocketMode.Normal)
+                    {
+                        anim.Rebind();
+                        anim.SetFloat("MotionSpeed", 1.0f);
+                        anim.SetInteger("PostureMode", posture);
+                        anim.SetInteger("MotionIndex", mIdx);
+                        anim.Update(0f);
+                        rig.ResetWeightsImmediate(1f, 1f, 0.70f, stateLiftGain, 1.0f, 0.011f);
+                        rig.SetInteractionTargets(1f, 1f, 0.70f, stateLiftGain, 10f, 1.0f, 0.011f, mode);
+                        gpz.activeSocketMode = mode;
+                        sb.ResetSimulationState();
+                        for (int w = 0; w < 15; w++)
+                        {
+                            anim.Update(dt); rig.StepHandFit(dt);
+                            foreach (var sp in springs) sp.ManualUpdate(dt);
+                            sb.StepSoftBody(dt);
+                        }
+                    }
                     plugGo.transform.position = plugBaseW;
-                    plugGo.transform.rotation = Quaternion.LookRotation(avgInsertDir, Vector3.up);
+                    plugGo.transform.rotation = Quaternion.LookRotation(plugAxisW, Vector3.up);
 
                     // Pass 2: Step 1 full cycle with fixed plug & measure live GPZ_Dent depth + baked-mesh clearance at extreme frame!
                     float minDepthCm = 999f, maxDepthCm = 0f, maxTipN = 0f;
-                    float extremeClearInfoA = 0f, extremeClearInfoB = 0f, sternumPenCm = 0f, cleavToSternumCm = 0f;
+                    float extremeClearInfoA = 0f, extremeClearInfoB = 0f, sternumPenCm = (posture == 1 ? -999f : 0f), cleavToSternumCm = 0f;
+                    float seizaWorstBotPenCm = -999f, seizaWorstMidPenCm = -999f, seizaWorstTopPenCm = -999f;
                     Vector3 sumBreastMidW = Vector3.zero;
                     int dentFrames = 0;
                     for (int f = 0; f < cycleFrames; f++)
@@ -1380,6 +1481,40 @@ namespace VRGame.Editor.PipelineTools
                                 extremeClearInfoB = (plugTipW.y - bMaxY) * 100f;        // tip relative to top of breasts
                             }
                         }
+
+                        // For Seiza Normal sockets, verify exact Bottom(15%), Mid(55%), Top(90%) sternum clearance across full cycle!
+                        if (posture == 1 && (f % 4 == 0 || f == maxFwdZFrame || f == maxBackZFrame) && bodySmr != null)
+                        {
+                            bodySmr.forceMatrixRecalculationPerRender = true;
+                            bodySmr.updateWhenOffscreen = true;
+                            bodySmr.BakeMesh(tmpBake);
+                            var vvS = tmpBake.vertices;
+                            var l2wS = bodySmr.transform.localToWorldMatrix;
+                            float effRadZ = gpz.plugRadiusMeters / Mathf.Clamp(plugAxisW.y, 0.55f, 1.0f);
+                            float[] fracs = new[] { 0.15f, 0.55f, 0.90f };
+                            float[] pens = new float[3];
+                            for (int fi = 0; fi < 3; fi++)
+                            {
+                                Vector3 pt = Vector3.Lerp(plugBaseW, plugTipW, fracs[fi]);
+                                float backZ = pt.z - effRadZ;
+                                float stZ = 999f;
+                                for (int vi = 0; vi < vvS.Length; vi += 2)
+                                {
+                                    Vector3 wp = l2wS.MultiplyPoint3x4(vvS[vi]);
+                                    if (Mathf.Abs(wp.x - pt.x) < 0.018f && Mathf.Abs(wp.y - pt.y) < 0.020f)
+                                    {
+                                        Vector3 cp = sb.chestBone.InverseTransformPoint(wp);
+                                        if (cp.z > 0.01f && wp.z < stZ) stZ = wp.z;
+                                    }
+                                }
+                                pens[fi] = stZ < 900f ? (stZ - backZ) * 100f : -99f;
+                            }
+                            if (pens[0] > seizaWorstBotPenCm) seizaWorstBotPenCm = pens[0];
+                            if (pens[1] > seizaWorstMidPenCm) seizaWorstMidPenCm = pens[1];
+                            if (pens[2] > seizaWorstTopPenCm) seizaWorstTopPenCm = pens[2];
+                            float worstNow = Mathf.Max(pens[0], Mathf.Max(pens[1], pens[2]));
+                            if (worstNow > sternumPenCm) sternumPenCm = worstNow;
+                        }
                     }
                     UnityEngine.Object.DestroyImmediate(tmpBake);
 
@@ -1389,10 +1524,12 @@ namespace VRGame.Editor.PipelineTools
                     float plugMidRelBreastZCm = ((0.5f * (plugTipW.z + plugBaseW.z)) - meanBreastMidW.z) * 100f;
                     string clearTag = (mode == CleavageSocketMode.Vertical)
                         ? $"Clear(BaseInFront={extremeClearInfoA:+0.0;-0.0}cm,SternumPen={sternumPenCm:+0.0;-0.0}cm,CleavDepth={cleavToSternumCm:F1}cm,TipToBack={extremeClearInfoB:+0.0;-0.0}cm)"
-                        : $"Clear(BaseAboveBot={extremeClearInfoA:+0.0;-0.0}cm,TipRelTop={extremeClearInfoB:+0.0;-0.0}cm)";
+                        : (posture == 1
+                            ? $"Clear(BaseAboveBot={extremeClearInfoA:+0.0;-0.0}cm,TipRelTop={extremeClearInfoB:+0.0;-0.0}cm,TiltFwd={seizaTiltFwdDeg:+0.0;-0.0}deg,BackBaseInCleav={seizaBackClearCm:+0.0;-0.0}cm,StPen[B={seizaWorstBotPenCm:+0.0;-0.0},M={seizaWorstMidPenCm:+0.0;-0.0},T={seizaWorstTopPenCm:+0.0;-0.0}]cm)"
+                            : $"Clear(BaseAboveBot={extremeClearInfoA:+0.0;-0.0}cm,TipRelTop={extremeClearInfoB:+0.0;-0.0}cm)");
                     Debug.Log(
-                        $"SOCKET_DEPTH_DIAG[{go.name} Kneel_{(mIdx + 1):D03} Mode={mode} Len={gpz.plugLengthMeters * 100f:F1}cm]: " +
-                        $"Axis=({avgInsertDir.x:+0.00;-0.00},{avgInsertDir.y:+0.00;-0.00},{avgInsertDir.z:+0.00;-0.00}) " +
+                        $"SOCKET_DEPTH_DIAG[{go.name} {postureName}_{(mIdx + 1):D03} Mode={mode} Len={gpz.plugLengthMeters * 100f:F1}cm]: " +
+                        $"Axis=({plugAxisW.x:+0.00;-0.00},{plugAxisW.y:+0.00;-0.00},{plugAxisW.z:+0.00;-0.00}) " +
                         $"Travel={travelCm:F2}cm Depth={minDepthCm:F2}..{maxDepthCm:F2}cm Dent={dentFrames}/{cycleFrames} | {clearTag}");
                 }
             }

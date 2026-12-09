@@ -2448,6 +2448,572 @@ namespace VRGame.Editor.PipelineTools
             }
         }
 
+        /// <summary>
+        /// Quantitatively compares Kneel_003 vs Seiza_003 vertical amplitudes across all 3 Milltina variants:
+        /// Chest world Y, RawClip palm Chest-Y & World-Y, final Shoulder/Elbow/BreastRoot/BreastTip/Socket Y,
+        /// plus key shoulder/arm/elbow muscle curve ranges in both AnimationClips.
+        /// </summary>
+        public static void InspectKneelVsSeizaMotion3Batch()
+        {
+            try
+            {
+                AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+                var kneelClip = AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_Kneel_003.anim");
+                var seizaClip = AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_Seiza_003.anim");
+                if (kneelClip == null || seizaClip == null)
+                    throw new InvalidOperationException("Missing PZ1_Kneel_003.anim or PZ1_Seiza_003.anim.");
+
+                string[] muscles = new[]
+                {
+                    "RootT.y", "Spine Front-Back", "Chest Front-Back",
+                    "Left Shoulder Down-Up", "Left Arm Down-Up", "Left Arm Front-Back", "Left Forearm Stretch",
+                    "Right Shoulder Down-Up", "Right Arm Down-Up", "Right Arm Front-Back", "Right Forearm Stretch"
+                };
+                foreach (string prop in muscles)
+                {
+                    var bk = AnimationUtility.GetCurveBindings(kneelClip).FirstOrDefault(b => b.propertyName == prop);
+                    var bs = AnimationUtility.GetCurveBindings(seizaClip).FirstOrDefault(b => b.propertyName == prop);
+                    float kMin = 0f, kMax = 0f, sMin = 0f, sMax = 0f;
+                    if (!string.IsNullOrEmpty(bk.propertyName))
+                    {
+                        var c = AnimationUtility.GetEditorCurve(kneelClip, bk);
+                        kMin = c.keys.Min(k => k.value); kMax = c.keys.Max(k => k.value);
+                    }
+                    if (!string.IsNullOrEmpty(bs.propertyName))
+                    {
+                        var c = AnimationUtility.GetEditorCurve(seizaClip, bs);
+                        sMin = c.keys.Min(k => k.value); sMax = c.keys.Max(k => k.value);
+                    }
+                    Debug.Log($"M3_CURVE[{prop}]: Kneel=[{kMin:+0.000;-0.000}..{kMax:+0.000;-0.000}] (amp={(kMax - kMin):F3}) | Seiza=[{sMin:+0.000;-0.000}..{sMax:+0.000;-0.000}] (amp={(sMax - sMin):F3})");
+                }
+
+                Scene scene = EditorSceneManager.OpenScene("Assets/Scenes/MilltinaMotionTest.unity", OpenSceneMode.Single);
+                var harness = UnityEngine.Object.FindFirstObjectByType<SoftBodyTestHarness>();
+                harness.PrepareDeterministicDemo();
+                var controller = AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>("Assets/GameCharacters/Common/Motions/CharacterMotionController.controller");
+
+                float dt = 1f / 30f;
+                int totalFrames = 120;
+                for (int vIdx = 0; vIdx < harness.variantInstances.Length; vIdx++)
+                {
+                    harness.SelectVariant(vIdx);
+                    var go = harness.variantInstances[vIdx];
+                    var anim = go.GetComponentInChildren<Animator>(true);
+                    var sb = go.GetComponentInChildren<SoftBodyBreastController>(true);
+                    var rig = go.GetComponent<SelfHandBreastRigController>();
+                    var gpz = go.GetComponent<GPZOpenXRContactBridge>();
+                    var springs = go.GetComponentsInChildren<VRM.VRMSpringBone>(true);
+                    foreach (var sp in springs) { sp.m_updateType = VRM.VRMSpringBone.SpringBoneUpdateType.Manual; sp.Setup(force: true); }
+                    sb.EnsurePreset(); sb.ApplyBodyShape(); sb.SyncSpringBoneFromPreset(); sb.StepSoftBody(dt);
+                    rig.CacheReferences(); rig.CalibrateSurfaceSockets(true);
+                    gpz.CacheReferences(); gpz.CalibrateCleavageSockets(true);
+
+                    Transform chest = anim.GetBoneTransform(HumanBodyBones.Chest);
+                    Transform lSh = anim.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+                    Transform lEl = anim.GetBoneTransform(HumanBodyBones.LeftLowerArm);
+                    Transform bTipL = sb.breastTipLeft != null ? sb.breastTipLeft : sb.breastLeft;
+                    Transform bTipR = sb.breastTipRight != null ? sb.breastTipRight : sb.breastRight;
+
+                    for (int posture = 0; posture < 2; posture++)
+                    {
+                        anim.runtimeAnimatorController = controller;
+                        anim.applyRootMotion = false;
+                        anim.Rebind();
+                        anim.SetFloat("MotionSpeed", 1.0f);
+                        anim.SetInteger("PostureMode", posture);
+                        anim.SetInteger("MotionIndex", 2); // Motion 3
+                        anim.Update(0f);
+                        float stateLiftGain = MotionAnimatorIntegrationTool.GetRecommendedLiftFollowGain(posture, 2);
+                        rig.ResetWeightsImmediate(1f, 1f, 0.70f, stateLiftGain, 1.0f, 0.011f);
+                        rig.SetInteractionTargets(1f, 1f, 0.70f, stateLiftGain, 10f, 1.0f, 0.011f, CleavageSocketMode.Normal);
+                        gpz.activeSocketMode = CleavageSocketMode.Normal;
+                        sb.ResetSimulationState();
+                        for (int w = 0; w < 20; w++)
+                        {
+                            anim.Update(dt); rig.StepHandFit(dt);
+                            foreach (var sp in springs) sp.ManualUpdate(dt);
+                            sb.StepSoftBody(dt);
+                        }
+
+                        float chMin = 99f, chMax = -99f;
+                        float rawPalmChMin = 99f, rawPalmChMax = -99f;
+                        float rawPalmWMin = 99f, rawPalmWMax = -99f;
+                        float bTipWMin = 99f, bTipWMax = -99f;
+                        float bTipChMin = 99f, bTipChMax = -99f;
+                        float sockYMin = 99f, sockYMax = -99f;
+                        float shWMin = 99f, shWMax = -99f;
+                        float elWMin = 99f, elWMax = -99f;
+                        float bTopMin = 99f, bTopMax = -99f;
+                        float bBotMin = 99f, bBotMax = -99f;
+                        float kneeYMin = 99f, kneeYMax = -99f;
+                        Transform lKnee = anim.GetBoneTransform(HumanBodyBones.LeftLowerLeg);
+
+                        // Collect breast vertices for exact baked cleavage top/bottom Y measurement!
+                        SkinnedMeshRenderer bodySmrM3 = gpz.bodySkinnedMesh;
+                        var bVertsM3 = new List<int>();
+                        if (bodySmrM3 != null && bodySmrM3.sharedMesh != null)
+                        {
+                            var bSetM = new HashSet<int>();
+                            var tLM = new HashSet<Transform>(sb.breastLeft.GetComponentsInChildren<Transform>(true));
+                            var tRM = new HashSet<Transform>(sb.breastRight.GetComponentsInChildren<Transform>(true));
+                            for (int bi = 0; bi < bodySmrM3.bones.Length; bi++)
+                                if (bodySmrM3.bones[bi] != null && (tLM.Contains(bodySmrM3.bones[bi]) || tRM.Contains(bodySmrM3.bones[bi]))) bSetM.Add(bi);
+                            var bwsM = bodySmrM3.sharedMesh.boneWeights;
+                            for (int vi = 0; vi < bwsM.Length; vi++)
+                            {
+                                var bw = bwsM[vi];
+                                float wB = (bSetM.Contains(bw.boneIndex0) ? bw.weight0 : 0f) + (bSetM.Contains(bw.boneIndex1) ? bw.weight1 : 0f) +
+                                           (bSetM.Contains(bw.boneIndex2) ? bw.weight2 : 0f) + (bSetM.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                                if (wB >= 0.25f) bVertsM3.Add(vi);
+                            }
+                        }
+                        var tmpM3Bake = new Mesh();
+
+                        for (int f = 0; f < totalFrames; f++)
+                        {
+                            anim.Update(dt);
+                            Vector3 rawPL = rig.GetLeftPalmWorldPosition();
+                            float rpW = rawPL.y;
+                            float rpC = chest.InverseTransformPoint(rawPL).y;
+                            if (rpW < rawPalmWMin) rawPalmWMin = rpW; if (rpW > rawPalmWMax) rawPalmWMax = rpW;
+                            if (rpC < rawPalmChMin) rawPalmChMin = rpC; if (rpC > rawPalmChMax) rawPalmChMax = rpC;
+
+                            rig.StepHandFit(dt);
+                            foreach (var sp in springs) sp.ManualUpdate(dt);
+                            sb.StepSoftBody(dt);
+
+                            float chY = chest.position.y;
+                            if (chY < chMin) chMin = chY; if (chY > chMax) chMax = chY;
+                            Vector3 tipMid = 0.5f * (bTipL.position + bTipR.position);
+                            float btW = tipMid.y;
+                            float btC = chest.InverseTransformPoint(tipMid).y;
+                            if (btW < bTipWMin) bTipWMin = btW; if (btW > bTipWMax) bTipWMax = btW;
+                            if (btC < bTipChMin) bTipChMin = btC; if (btC > bTipChMax) bTipChMax = btC;
+                            gpz.GetLiveCleavageSocketWorld(CleavageSocketMode.Normal, out Vector3 sPos, out _);
+                            if (sPos.y < sockYMin) sockYMin = sPos.y; if (sPos.y > sockYMax) sockYMax = sPos.y;
+                            if (lSh != null) { if (lSh.position.y < shWMin) shWMin = lSh.position.y; if (lSh.position.y > shWMax) shWMax = lSh.position.y; }
+                            if (lEl != null) { if (lEl.position.y < elWMin) elWMin = lEl.position.y; if (lEl.position.y > elWMax) elWMax = lEl.position.y; }
+                            if (lKnee != null) { if (lKnee.position.y < kneeYMin) kneeYMin = lKnee.position.y; if (lKnee.position.y > kneeYMax) kneeYMax = lKnee.position.y; }
+
+                            if (f % 3 == 0 && bodySmrM3 != null && bVertsM3.Count > 0)
+                            {
+                                bodySmrM3.forceMatrixRecalculationPerRender = true;
+                                bodySmrM3.updateWhenOffscreen = true;
+                                bodySmrM3.BakeMesh(tmpM3Bake);
+                                var vvM = tmpM3Bake.vertices;
+                                var l2wM = bodySmrM3.transform.localToWorldMatrix;
+                                float fTop = -99f, fBot = 99f;
+                                for (int bi = 0; bi < bVertsM3.Count; bi++)
+                                {
+                                    Vector3 wp = l2wM.MultiplyPoint3x4(vvM[bVertsM3[bi]]);
+                                    if (Mathf.Abs(wp.x - sPos.x) < 0.045f)
+                                    {
+                                        if (wp.y > fTop) fTop = wp.y;
+                                        if (wp.y < fBot) fBot = wp.y;
+                                    }
+                                }
+                                if (fTop > -90f) { if (fTop < bTopMin) bTopMin = fTop; if (fTop > bTopMax) bTopMax = fTop; }
+                                if (fBot < 90f)  { if (fBot < bBotMin) bBotMin = fBot; if (fBot > bBotMax) bBotMax = fBot; }
+                            }
+                        }
+                        UnityEngine.Object.DestroyImmediate(tmpM3Bake);
+
+                        float plugTopApproxY = sockYMin + 0.008f + 0.135f;
+                        float tipRelCleavTopAtPeakUpCm = (plugTopApproxY - bTopMax) * 100f; // < 0 means tip HIDDEN below cleavage top at peak UP!
+                        float tipRelCleavTopAtLowCm    = (plugTopApproxY - bTopMin) * 100f;
+                        string pTag = posture == 0 ? "Kneel_003" : "Seiza_003";
+                        Debug.Log(
+                            $"M3_AMP[{go.name} {pTag}]: ChestY={(chMax - chMin) * 100f:F2}cm | " +
+                            $"BreastTip(W={(bTipWMax - bTipWMin) * 100f:F2}cm, Ch={(bTipChMax - bTipChMin) * 100f:F2}cm) | " +
+                            $"CleavBotY={(bBotMax - bBotMin) * 100f:F2}cm CleavTopY={(bTopMax - bTopMin) * 100f:F2}cm | " +
+                            $"TipVsCleavTop(PeakUp={tipRelCleavTopAtPeakUpCm:+0.0;-0.0}cm, Low={tipRelCleavTopAtLowCm:+0.0;-0.0}cm) | " +
+                            $"SocketY={(sockYMax - sockYMin) * 100f:F2}cm ElY={(elWMax - elWMin) * 100f:F2}cm KneeY={kneeYMin * 100f:F1}..{kneeYMax * 100f:F1}cm");
+                    }
+                }
+                EditorApplication.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("M3_DIAG_ERROR: " + ex);
+                EditorApplication.Exit(1);
+            }
+        }
+
+        /// <summary>
+        /// Idempotently enhances shoulder & elbow vertical pumping curves in PZ1_Seiza_003.anim using the unmodified
+        /// PZ1_Kneel_003.anim arm rhythm as reference, so Seiza Motion 3 matches Kneel Motion 3 vertical breast/arm motion
+        /// while keeping the seated Seiza pelvis locked on the heels.
+        /// CLI args: -shoulderAmp (default 0.50), -shoulderBias (default 0.10), -armScale (default 1.55), -forearmScale (default 1.35)
+        /// </summary>
+        public static void EnhanceSeizaMotion3ShoulderElbowBatch()
+        {
+            try
+            {
+                string[] args = Environment.GetCommandLineArgs();
+                float shoulderAmp  = float.Parse(GetArg(args, "-shoulderAmp",  "0.48"), CultureInfo.InvariantCulture);
+                float shoulderBias = float.Parse(GetArg(args, "-shoulderBias", "0.10"), CultureInfo.InvariantCulture);
+                float armScale     = float.Parse(GetArg(args, "-armScale",     "1.45"), CultureInfo.InvariantCulture);
+                float forearmScale = float.Parse(GetArg(args, "-forearmScale", "1.30"), CultureInfo.InvariantCulture);
+                float spineAcScale = float.Parse(GetArg(args, "-spineAcScale", "0.25"), CultureInfo.InvariantCulture);
+                float chestAcScale = float.Parse(GetArg(args, "-chestAcScale", "0.25"), CultureInfo.InvariantCulture);
+                float headAcScale  = float.Parse(GetArg(args, "-headAcScale",  "0.25"), CultureInfo.InvariantCulture);
+                float neckAcScale  = float.Parse(GetArg(args, "-neckAcScale",  "0.25"), CultureInfo.InvariantCulture);
+                float rootAcScale  = float.Parse(GetArg(args, "-rootAcScale",  "0.18"), CultureInfo.InvariantCulture);
+                float rootLiftY    = float.Parse(GetArg(args, "-rootLiftY",    "0.020"), CultureInfo.InvariantCulture);
+
+                AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+                string kneelPath = "Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_Kneel_003.anim";
+                string seizaPath = "Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_Seiza_003.anim";
+                var kneelClip = AssetDatabase.LoadAssetAtPath<AnimationClip>(kneelPath);
+                var seizaClip = AssetDatabase.LoadAssetAtPath<AnimationClip>(seizaPath);
+                if (kneelClip == null || seizaClip == null)
+                    throw new InvalidOperationException("Missing PZ1_Kneel_003.anim or PZ1_Seiza_003.anim.");
+
+                Scene scene = EditorSceneManager.OpenScene(DefaultScenePath, OpenSceneMode.Single);
+                var animator = GetSceneCharacterAnimator(out _);
+                animator.enabled = true;
+                animator.applyRootMotion = false;
+                animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+
+                Transform chest = animator.GetBoneTransform(HumanBodyBones.Chest);
+                Transform lHand = animator.GetBoneTransform(HumanBodyBones.LeftHand);
+                Transform rHand = animator.GetBoneTransform(HumanBodyBones.RightHand);
+
+                // Sample Kneel_003's clean unmodified palm-Y rhythm in Chest space to extract exact normalized phase u(t) in [-1, +1]
+                var refCurve = AnimationUtility.GetEditorCurve(kneelClip,
+                    AnimationUtility.GetCurveBindings(kneelClip).First(b => b.propertyName == "Left Arm Down-Up"));
+                float[] times = refCurve.keys.Select(k => k.time).ToArray();
+                float[] palmY = new float[times.Length];
+                var g = PlayableGraph.Create("PhaseSample");
+                g.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+                var o = AnimationPlayableOutput.Create(g, "Anim", animator);
+                var p = AnimationClipPlayable.Create(g, kneelClip);
+                p.SetApplyFootIK(false); p.SetApplyPlayableIK(false);
+                o.SetSourcePlayable(p); g.Play();
+                float sumY = 0f;
+                for (int i = 0; i < times.Length; i++)
+                {
+                    p.SetTime(times[i]); g.Evaluate(0f);
+                    float y = 0.5f * (chest.InverseTransformPoint(lHand.position).y + chest.InverseTransformPoint(rHand.position).y);
+                    palmY[i] = y; sumY += y;
+                }
+                g.Destroy();
+
+                float meanY = sumY / Mathf.Max(1, times.Length);
+                float maxAbs = 1e-4f;
+                for (int i = 0; i < times.Length; i++) maxAbs = Mathf.Max(maxAbs, Mathf.Abs(palmY[i] - meanY));
+
+                // Save an unmodified in-memory copy of seizaClip for clean SyncHandIKFromFK delta reference
+                var origSeizaCopy = UnityEngine.Object.Instantiate(seizaClip);
+
+                // 1. Write smooth, UNCLIPPED in-phase Left/Right Shoulder Down-Up pumping curves onto Seiza_003
+                var shKeys = new Keyframe[times.Length];
+                for (int i = 0; i < times.Length; i++)
+                {
+                    float u = (palmY[i] - meanY) / maxAbs; // +1 at peak upward stroke, -1 at lowest stroke
+                    float val = Mathf.Clamp(shoulderBias + shoulderAmp * u, -0.65f, 0.85f);
+                    shKeys[i] = new Keyframe(times[i], val);
+                }
+                foreach (string prop in new[] { "Left Shoulder Down-Up", "Right Shoulder Down-Up" })
+                {
+                    var binding = AnimationUtility.GetCurveBindings(seizaClip).FirstOrDefault(b => b.propertyName == prop);
+                    if (string.IsNullOrEmpty(binding.propertyName))
+                        binding = EditorCurveBinding.FloatCurve("", typeof(Animator), prop);
+                    SetSmoothCurve(seizaClip, binding, (Keyframe[])shKeys.Clone());
+                }
+
+                // 1b. Dampen forward-backward Root (Hips), Spine, Chest, Neck & Head rocking around the mean Seiza posture!
+                void DampenSeizaAC(string prop, float acScale)
+                {
+                    var bs = AnimationUtility.GetCurveBindings(seizaClip).FirstOrDefault(b => b.propertyName == prop);
+                    if (string.IsNullOrEmpty(bs.propertyName)) return;
+                    var cs = AnimationUtility.GetEditorCurve(seizaClip, bs);
+                    if (cs == null || cs.keys.Length < 2) return;
+                    float avg = cs.keys.Average(k => k.value);
+                    var ks = new Keyframe[cs.keys.Length];
+                    for (int i = 0; i < cs.keys.Length; i++)
+                        ks[i] = new Keyframe(cs.keys[i].time, avg + (cs.keys[i].value - avg) * acScale);
+                    SetSmoothCurve(seizaClip, bs, ks);
+                }
+                DampenSeizaAC("RootT.z", rootAcScale);
+                // Slerp RootQ cleanly toward its mean quaternion (normalized!) so hips pitch rocking shrinks without distortion
+                var bQx = AnimationUtility.GetCurveBindings(seizaClip).FirstOrDefault(b => b.propertyName == "RootQ.x");
+                var bQy = AnimationUtility.GetCurveBindings(seizaClip).FirstOrDefault(b => b.propertyName == "RootQ.y");
+                var bQz = AnimationUtility.GetCurveBindings(seizaClip).FirstOrDefault(b => b.propertyName == "RootQ.z");
+                var bQw = AnimationUtility.GetCurveBindings(seizaClip).FirstOrDefault(b => b.propertyName == "RootQ.w");
+                if (!string.IsNullOrEmpty(bQx.propertyName) && !string.IsNullOrEmpty(bQw.propertyName))
+                {
+                    var cQx = AnimationUtility.GetEditorCurve(seizaClip, bQx);
+                    var cQy = AnimationUtility.GetEditorCurve(seizaClip, bQy);
+                    var cQz = AnimationUtility.GetEditorCurve(seizaClip, bQz);
+                    var cQw = AnimationUtility.GetEditorCurve(seizaClip, bQw);
+                    int nq = cQx.keys.Length;
+                    Vector4 qSum = Vector4.zero;
+                    var qArr = new Quaternion[nq];
+                    for (int i = 0; i < nq; i++)
+                    {
+                        float t = cQx.keys[i].time;
+                        Quaternion q = new Quaternion(cQx.Evaluate(t), cQy.Evaluate(t), cQz.Evaluate(t), cQw.Evaluate(t)).normalized;
+                        if (i > 0 && Quaternion.Dot(qArr[0], q) < 0f) q = new Quaternion(-q.x, -q.y, -q.z, -q.w);
+                        qArr[i] = q;
+                        qSum += new Vector4(q.x, q.y, q.z, q.w);
+                    }
+                    Quaternion qMean = new Quaternion(qSum.x, qSum.y, qSum.z, qSum.w).normalized;
+                    var kQx = new Keyframe[nq]; var kQy = new Keyframe[nq]; var kQz = new Keyframe[nq]; var kQw = new Keyframe[nq];
+                    for (int i = 0; i < nq; i++)
+                    {
+                        float t = cQx.keys[i].time;
+                        Quaternion qNew = Quaternion.Slerp(qMean, qArr[i], rootAcScale);
+                        kQx[i] = new Keyframe(t, qNew.x); kQy[i] = new Keyframe(t, qNew.y);
+                        kQz[i] = new Keyframe(t, qNew.z); kQw[i] = new Keyframe(t, qNew.w);
+                    }
+                    SetSmoothCurve(seizaClip, bQx, kQx); SetSmoothCurve(seizaClip, bQy, kQy);
+                    SetSmoothCurve(seizaClip, bQz, kQz); SetSmoothCurve(seizaClip, bQw, kQw);
+                }
+                DampenSeizaAC("Spine Front-Back", spineAcScale);
+                DampenSeizaAC("Chest Front-Back", chestAcScale);
+                DampenSeizaAC("Head Nod Down-Up", headAcScale);
+                DampenSeizaAC("Neck Nod Down-Up", neckAcScale);
+
+                // 1c. Subtle strictly-vertical seated hip lift (0 .. +rootLiftY, NEVER below resting heel height!)
+                //     in-phase with the hand up-stroke, with matching tiny hip/knee opening so knees stay planted on floor!
+                //     Restores Kneel_003's upper-cleavage vertical lift (hiding plug tip completely at peak UP) with ZERO Z head bob!
+                if (rootLiftY > 1e-4f)
+                {
+                    var bRy = AnimationUtility.GetCurveBindings(seizaClip).FirstOrDefault(b => b.propertyName == "RootT.y");
+                    if (!string.IsNullOrEmpty(bRy.propertyName))
+                    {
+                        var cRy = AnimationUtility.GetEditorCurve(seizaClip, bRy);
+                        float baseRy = cRy.keys.Average(k => k.value);
+                        var kRy = new Keyframe[times.Length];
+                        for (int i = 0; i < times.Length; i++)
+                        {
+                            float u01 = 0.5f * ((palmY[i] - meanY) / maxAbs + 1f); // 0 at lowest stroke, 1 at highest stroke
+                            kRy[i] = new Keyframe(times[i], baseRy + rootLiftY * u01);
+                        }
+                        SetSmoothCurve(seizaClip, bRy, kRy);
+                    }
+                    // Open thighs/knees gently by ~3-4 deg on up-stroke so knees stay planted on the floor as hips rise +rootLiftY!
+                    float hipOpen = rootLiftY * 3.2f; // ~0.058 muscle units for 1.8cm lift
+                    float kneeOpen = rootLiftY * 4.5f; // ~0.081 muscle units for 1.8cm lift
+                    void ModLegCurve(string prop, float deltaAtTop, float minC, float maxC)
+                    {
+                        var bl = AnimationUtility.GetCurveBindings(seizaClip).FirstOrDefault(b => b.propertyName == prop);
+                        if (string.IsNullOrEmpty(bl.propertyName)) return;
+                        var cl = AnimationUtility.GetEditorCurve(seizaClip, bl);
+                        var kl = new Keyframe[times.Length];
+                        for (int i = 0; i < times.Length; i++)
+                        {
+                            float u01 = 0.5f * ((palmY[i] - meanY) / maxAbs + 1f);
+                            kl[i] = new Keyframe(times[i], Mathf.Clamp(cl.Evaluate(times[i]) + deltaAtTop * u01, minC, maxC));
+                        }
+                        SetSmoothCurve(seizaClip, bl, kl);
+                    }
+                    ModLegCurve("Left Upper Leg Front-Back",  -hipOpen,  -0.98f, 0.50f);
+                    ModLegCurve("Right Upper Leg Front-Back", -hipOpen,  -0.98f, 0.50f);
+                    ModLegCurve("Left Lower Leg Stretch",     +kneeOpen, -0.98f, -0.35f);
+                    ModLegCurve("Right Lower Leg Stretch",    +kneeOpen, -0.98f, -0.35f);
+                }
+
+                // 2. Idempotently scale Arm Down-Up & Forearm Stretch AC amplitude around mean from Kneel_003's original curves
+                void ScaleFromKneel(string prop, float scale, float minClamp, float maxClamp)
+                {
+                    var bk = AnimationUtility.GetCurveBindings(kneelClip).FirstOrDefault(b => b.propertyName == prop);
+                    var bs = AnimationUtility.GetCurveBindings(seizaClip).FirstOrDefault(b => b.propertyName == prop);
+                    if (string.IsNullOrEmpty(bk.propertyName) || string.IsNullOrEmpty(bs.propertyName)) return;
+                    var ck = AnimationUtility.GetEditorCurve(kneelClip, bk);
+                    float avg = ck.keys.Average(k => k.value);
+                    var ks = new Keyframe[ck.keys.Length];
+                    for (int i = 0; i < ck.keys.Length; i++)
+                    {
+                        float v = Mathf.Clamp(avg + (ck.keys[i].value - avg) * scale, minClamp, maxClamp);
+                        ks[i] = new Keyframe(ck.keys[i].time, v);
+                    }
+                    SetSmoothCurve(seizaClip, bs, ks);
+                }
+
+                ScaleFromKneel("Left Arm Down-Up",     armScale,     -0.95f, 0.95f);
+                ScaleFromKneel("Right Arm Down-Up",    armScale,     -0.95f, 0.95f);
+                ScaleFromKneel("Left Forearm Stretch",  forearmScale, -0.95f, 0.95f);
+                ScaleFromKneel("Right Forearm Stretch", forearmScale, -0.95f, 0.95f);
+
+                // 3. Synchronize Hand IK goals cleanly from updated FK shoulder+arm+forearm curves
+                SyncHandIKFromFK(origSeizaCopy, seizaClip, animator);
+                UnityEngine.Object.DestroyImmediate(origSeizaCopy);
+
+                EditorUtility.SetDirty(seizaClip);
+                AssetDatabase.SaveAssets();
+                AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+                Debug.Log($"SEIZA_M3_ENHANCED: clip={seizaPath} shoulderAmp={shoulderAmp:F2} shoulderBias={shoulderBias:F2} armScale={armScale:F2} forearmScale={forearmScale:F2}");
+                EditorApplication.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("SEIZA_M3_ENHANCE_ERROR: " + ex);
+                EditorApplication.Exit(1);
+            }
+        }
+
+        /// <summary>
+        /// Frame-by-frame diagnostic of Seiza_003 (Cow100) to pinpoint:
+        ///   1) Exact frames & causes of arm/elbow/hand jerk (acceleration spikes) at top turnaround & loop seam
+        ///   2) Exact Head world Z travel & Spine/Chest/Neck/Head Front-Back muscle curves
+        /// </summary>
+        public static void InspectSeizaMotion3JerkAndHeadBatch()
+        {
+            try
+            {
+                AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+                var kneelClip = AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_Kneel_003.anim");
+                var seizaClip = AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_Seiza_003.anim");
+                Debug.Log($"M3_CLIP_INFO: KneelLen={kneelClip.length:F4}s SeizaLen={seizaClip.length:F4}s SeizaFPS={seizaClip.frameRate:F1} Loop={seizaClip.isLooping}");
+
+                string[] headMuscles = new[]
+                {
+                    "RootT.z", "RootQ.x",
+                    "Spine Front-Back", "Chest Front-Back", "UpperChest Front-Back",
+                    "Neck Nod Down-Up", "Head Nod Down-Up",
+                    "Left Shoulder Down-Up", "Left Arm Down-Up", "Left Forearm Stretch"
+                };
+                foreach (string prop in headMuscles)
+                {
+                    var bs = AnimationUtility.GetCurveBindings(seizaClip).FirstOrDefault(b => b.propertyName == prop);
+                    var bk = AnimationUtility.GetCurveBindings(kneelClip).FirstOrDefault(b => b.propertyName == prop);
+                    if (!string.IsNullOrEmpty(bs.propertyName))
+                    {
+                        var cs = AnimationUtility.GetEditorCurve(seizaClip, bs);
+                        float sMin = cs.keys.Min(k => k.value), sMax = cs.keys.Max(k => k.value);
+                        float seamDiff = Mathf.Abs(cs.keys[0].value - cs.keys[cs.keys.Length - 1].value);
+                        float kAmp = 0f;
+                        if (!string.IsNullOrEmpty(bk.propertyName))
+                        {
+                            var ck = AnimationUtility.GetEditorCurve(kneelClip, bk);
+                            kAmp = ck.keys.Max(k => k.value) - ck.keys.Min(k => k.value);
+                        }
+                        Debug.Log($"M3_HEAD_CURVE[{prop}]: keys={cs.keys.Length} Seiza=[{sMin:+0.000;-0.000}..{sMax:+0.000;-0.000}] (amp={(sMax - sMin):F3}, seam={seamDiff:F4}) | KneelAmp={kAmp:F3}");
+                    }
+                }
+
+                Scene scene = EditorSceneManager.OpenScene("Assets/Scenes/MilltinaMotionTest.unity", OpenSceneMode.Single);
+                var harness = UnityEngine.Object.FindFirstObjectByType<SoftBodyTestHarness>();
+                harness.PrepareDeterministicDemo();
+                harness.SelectVariant(0); // Cow100
+                var go = harness.variantInstances[0];
+                var anim = go.GetComponentInChildren<Animator>(true);
+                var sb = go.GetComponentInChildren<SoftBodyBreastController>(true);
+                var rig = go.GetComponent<SelfHandBreastRigController>();
+                var gpz = go.GetComponent<GPZOpenXRContactBridge>();
+                var springs = go.GetComponentsInChildren<VRM.VRMSpringBone>(true);
+                var controller = AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>("Assets/GameCharacters/Common/Motions/CharacterMotionController.controller");
+
+                float dt = 1f / 30f;
+                foreach (var sp in springs) { sp.m_updateType = VRM.VRMSpringBone.SpringBoneUpdateType.Manual; sp.Setup(force: true); }
+                sb.EnsurePreset(); sb.ApplyBodyShape(); sb.SyncSpringBoneFromPreset(); sb.StepSoftBody(dt);
+                rig.CacheReferences(); rig.CalibrateSurfaceSockets(true);
+                gpz.CacheReferences(); gpz.CalibrateCleavageSockets(true);
+
+                Transform chest = anim.GetBoneTransform(HumanBodyBones.Chest);
+                Transform head  = anim.GetBoneTransform(HumanBodyBones.Head);
+                Transform lEl   = anim.GetBoneTransform(HumanBodyBones.LeftLowerArm);
+                Transform lHand = anim.GetBoneTransform(HumanBodyBones.LeftHand);
+                Transform bTipL = sb.breastTipLeft != null ? sb.breastTipLeft : sb.breastLeft;
+
+                for (int posture = 0; posture < 2; posture++)
+                {
+                    anim.runtimeAnimatorController = controller;
+                    anim.applyRootMotion = false;
+                    anim.Rebind();
+                    anim.SetFloat("MotionSpeed", 1.0f);
+                    anim.SetInteger("PostureMode", posture);
+                    anim.SetInteger("MotionIndex", 2);
+                    anim.Update(0f);
+                    float lg = MotionAnimatorIntegrationTool.GetRecommendedLiftFollowGain(posture, 2);
+                    rig.ResetWeightsImmediate(1f, 1f, 0.70f, lg, 1.0f, 0.011f);
+                    rig.SetInteractionTargets(1f, 1f, 0.70f, lg, 10f, 1.0f, 0.011f, CleavageSocketMode.Normal);
+                    gpz.activeSocketMode = CleavageSocketMode.Normal;
+                    sb.ResetSimulationState();
+                    for (int w = 0; w < 30; w++)
+                    {
+                        anim.Update(dt); rig.StepHandFit(dt);
+                        foreach (var sp in springs) sp.ManualUpdate(dt);
+                        sb.StepSoftBody(dt);
+                    }
+
+                    int N = 60;
+                    var rawPalmY = new float[N];
+                    var tipY = new float[N];
+                    var elPos = new Vector3[N];
+                    var hdPos = new Vector3[N];
+                    var headPos = new Vector3[N];
+                    var hipsZArr = new float[N];
+                    var chestZArr = new float[N];
+                    var chestPitchArr = new float[N];
+                    var breastAngArr = new float[N];
+                    float headZMin = 99f, headZMax = -99f, headYMin = 99f, headYMax = -99f;
+                    float chestZMin = 99f, chestZMax = -99f;
+                    Transform hips = anim.GetBoneTransform(HumanBodyBones.Hips);
+                    Quaternion restBLRot = sb.breastLeft.localRotation;
+
+                    for (int f = 0; f < N; f++)
+                    {
+                        anim.Update(dt);
+                        rawPalmY[f] = chest.InverseTransformPoint(rig.GetLeftPalmWorldPosition()).y;
+                        rig.StepHandFit(dt);
+                        foreach (var sp in springs) sp.ManualUpdate(dt);
+                        sb.StepSoftBody(dt);
+                        tipY[f] = bTipL.position.y;
+                        elPos[f] = lEl.position;
+                        hdPos[f] = lHand.position;
+                        headPos[f] = head.position;
+                        hipsZArr[f] = hips != null ? hips.position.z : 0f;
+                        chestZArr[f] = chest.position.z;
+                        chestPitchArr[f] = Mathf.Asin(Mathf.Clamp(chest.forward.y, -1f, 1f)) * Mathf.Rad2Deg;
+                        breastAngArr[f] = Quaternion.Angle(restBLRot, sb.breastLeft.localRotation);
+                        if (head.position.z < headZMin) headZMin = head.position.z;
+                        if (head.position.z > headZMax) headZMax = head.position.z;
+                        if (head.position.y < headYMin) headYMin = head.position.y;
+                        if (head.position.y > headYMax) headYMax = head.position.y;
+                        if (chest.position.z < chestZMin) chestZMin = chest.position.z;
+                        if (chest.position.z > chestZMax) chestZMax = chest.position.z;
+                    }
+
+                    float maxElAcc = 0f, maxHdAcc = 0f, maxTipAcc = 0f;
+                    int worstElF = 0, worstHdF = 0;
+                    for (int f = 1; f < N - 1; f++)
+                    {
+                        float elA = (elPos[f + 1] - 2f * elPos[f] + elPos[f - 1]).magnitude * 1000f; // mm/frame^2
+                        float hdA = (hdPos[f + 1] - 2f * hdPos[f] + hdPos[f - 1]).magnitude * 1000f;
+                        float tpA = Mathf.Abs(tipY[f + 1] - 2f * tipY[f] + tipY[f - 1]) * 1000f;
+                        if (elA > maxElAcc) { maxElAcc = elA; worstElF = f; }
+                        if (hdA > maxHdAcc) { maxHdAcc = hdA; worstHdF = f; }
+                        if (tpA > maxTipAcc) maxTipAcc = tpA;
+                    }
+                    string pName = posture == 0 ? "Kneel_003" : "Seiza_003";
+                    Debug.Log(
+                        $"M3_SMOOTH[{pName}]: HeadZ={(headZMax - headZMin) * 100f:F2}cm HeadY={(headYMax - headYMin) * 100f:F2}cm ChestZ={(chestZMax - chestZMin) * 100f:F2}cm " +
+                        $"HipsZ={(hipsZArr.Max() - hipsZArr.Min()) * 100f:F2}cm ChestPitch={(chestPitchArr.Max() - chestPitchArr.Min()):F1}deg | " +
+                        $"MaxAcc(El={maxElAcc:F2}mm@f{worstElF}, Hand={maxHdAcc:F2}mm@f{worstHdF}, TipY={maxTipAcc:F2}mm)");
+
+                    if (posture == 1)
+                    {
+                        for (int f = 43; f <= 58; f++)
+                        {
+                            float elA = (elPos[f + 1] - 2f * elPos[f] + elPos[f - 1]).magnitude * 1000f;
+                            float hdA = (hdPos[f + 1] - 2f * hdPos[f] + hdPos[f - 1]).magnitude * 1000f;
+                            float tpV = (tipY[f] - tipY[f - 1]) * 1000f;
+                            Debug.Log($"M3_TRACE[f={f:D2}]: RawPalmChY={rawPalmY[f]*100f:+0.00;-0.00}cm TipY={tipY[f]*100f:F2}cm(d={tpV:+0.0;-0.0}mm) BAng={breastAngArr[f]:F1}deg ElAcc={elA:F1} HdAcc={hdA:F1} | HipsZ={hipsZArr[f]*100f:F1} ChZ={chestZArr[f]*100f:F1} ChP={chestPitchArr[f]:+0.0;-0.0}deg HdZ={headPos[f].z*100f:F1}");
+                        }
+                    }
+                }
+                EditorApplication.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("M3_JERK_ERROR: " + ex);
+                EditorApplication.Exit(1);
+            }
+        }
+
         private static string GetArg(string[] args, string name, string defaultValue)
         {
             for (int i = 0; i < args.Length - 1; i++)

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace VRGame.SoftBody
@@ -682,6 +683,132 @@ namespace VRGame.SoftBody
         private static float IntBitsToFloat(int value)
         {
             return BitConverter.ToSingle(BitConverter.GetBytes(value), 0);
+        }
+
+        /// <summary>
+        /// Samples live baked midline sternum Z at Bottom (15%), Mid (55%), and Top (88%) of the plug height,
+        /// plus the lower-cleavage front Z right around the rear/bottom end of the socket (y in [baseY-5mm, baseY+32mm]).
+        /// Used by both diagnostic and preview pipelines so plug calibration is 100% identical.
+        /// </summary>
+        public static void SampleSternumAndLowerCleavageZ(
+            SkinnedMeshRenderer bodySmr,
+            Mesh tmpBake,
+            Transform chestBone,
+            List<int> breastVerts,
+            float centerX,
+            float baseY,
+            float plugLen,
+            out float botStZ,
+            out float midStZ,
+            out float topStZ,
+            out float lowerCleavFrontZ)
+        {
+            botStZ = 999f;
+            midStZ = 999f;
+            topStZ = 999f;
+            lowerCleavFrontZ = -999f;
+            if (bodySmr == null || tmpBake == null || chestBone == null) return;
+
+            bodySmr.forceMatrixRecalculationPerRender = true;
+            bodySmr.updateWhenOffscreen = true;
+            bodySmr.BakeMesh(tmpBake);
+            var vv = tmpBake.vertices;
+            var l2w = bodySmr.transform.localToWorldMatrix;
+
+            float yBot = baseY + plugLen * 0.15f;
+            float yMid = baseY + plugLen * 0.55f;
+            float yTop = baseY + plugLen * 0.88f;
+
+            for (int vi = 0; vi < vv.Length; vi += 2)
+            {
+                Vector3 wp = l2w.MultiplyPoint3x4(vv[vi]);
+                if (Mathf.Abs(wp.x - centerX) >= 0.018f) continue;
+                Vector3 cp = chestBone.InverseTransformPoint(wp);
+                if (cp.z <= 0.01f) continue;
+                if (Mathf.Abs(wp.y - yBot) < 0.020f && wp.z < botStZ) botStZ = wp.z;
+                if (Mathf.Abs(wp.y - yMid) < 0.020f && wp.z < midStZ) midStZ = wp.z;
+                if (Mathf.Abs(wp.y - yTop) < 0.020f && wp.z < topStZ) topStZ = wp.z;
+            }
+
+            if (breastVerts != null)
+            {
+                float yLo = baseY - 0.005f;
+                float yHi = baseY + 0.032f;
+                for (int bi = 0; bi < breastVerts.Count; bi++)
+                {
+                    int idx = breastVerts[bi];
+                    if (idx < 0 || idx >= vv.Length) continue;
+                    Vector3 wp = l2w.MultiplyPoint3x4(vv[idx]);
+                    if (Mathf.Abs(wp.x - centerX) < 0.045f && wp.y >= yLo && wp.y <= yHi && wp.z > lowerCleavFrontZ)
+                        lowerCleavFrontZ = wp.z;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Solves a world-fixed Normal cleavage plug with forward Z offset and forward tip tilt (+Z):
+        ///   - Priority 1 (Back-frame enclosure): bottom/rear end (plugBaseW) stays strictly inside the lower cleavage
+        ///     front surface even when the chest is at its furthest-backward frame (worstBackCleavFrontZ).
+        ///   - Priority 2 (Sternum clearance): shifts plugBaseW forward as far as Priority 1 allows, and solves the
+        ///     minimum forward tilt (+Z) so BOTH Mid (55%) and Top (88%) clear the sternum at the worst forward frame,
+        ///     accounting for the tilted cylinder horizontal half-width (plugRad / cos(theta)).
+        /// Keeps exact plugLengthMeters and strictly straight frontal sagittal alignment (axis.x == 0).
+        /// </summary>
+        public static void ComputeForwardTiltedNormalPlug(
+            float centerX,
+            float baseY,
+            float fallbackBaseZ,
+            float plugLen,
+            float plugRad,
+            float worstBotSternumZ,
+            float worstMidSternumZ,
+            float worstTopSternumZ,
+            float worstBackCleavFrontZ,
+            out Vector3 plugBaseW,
+            out Vector3 plugTipW,
+            out Vector3 plugAxisW,
+            float extraDepthInsetMeters = 0f,
+            bool shallowCleavageTopPriority = false)
+        {
+            // Priority 1: keep rear/bottom end strictly enclosed inside lower cleavage at rearmost frame (+3mm margin)
+            float maxEnclosedBotZ = worstBackCleavFrontZ < 900f
+                ? (worstBackCleavFrontZ - plugRad - 0.003f)
+                : 999f;
+
+            // Priority 2a: shift baseZ forward (+Z) to clear lower sternum, strictly clamped by Priority 1
+            float safeBotZ = worstBotSternumZ > -900f
+                ? (worstBotSternumZ + plugRad + 0.002f)
+                : fallbackBaseZ;
+            float baseZ = Mathf.Min(Mathf.Max(fallbackBaseZ, safeBotZ), maxEnclosedBotZ) - extraDepthInsetMeters * 0.67f;
+
+            // Priority 2b: solve exact minimum forward tilt (+Z) so BOTH Mid (55%) and Top (88%) clear sternum
+            // (On shallow-cleavage variants like Big100_Cow0 Motions 1&2, relax Mid so Top sternum governs instead of over-tilting to +40 deg!)
+            float midExtraRelax = shallowCleavageTopPriority ? 0.022f : 0f;
+            float dz = 0f;
+            for (int iter = 0; iter < 3; iter++)
+            {
+                float dyCur = Mathf.Sqrt(Mathf.Max(0.0004f, plugLen * plugLen - dz * dz));
+                float cosTheta = Mathf.Clamp(dyCur / plugLen, 0.55f, 1.0f);
+                float effRadZ = plugRad / cosTheta;
+
+                float reqDz = -plugLen * 0.16f; // natural -9.2 deg back-tilt baseline when sternum has ample room
+                if (worstMidSternumZ > -900f)
+                {
+                    float reqMid = (worstMidSternumZ + effRadZ + 0.002f - extraDepthInsetMeters * 1.10f - midExtraRelax - baseZ) / 0.55f;
+                    if (reqMid > reqDz) reqDz = reqMid;
+                }
+                if (worstTopSternumZ > -900f)
+                {
+                    float reqTop = (worstTopSternumZ + effRadZ + 0.002f - extraDepthInsetMeters * 0.25f - baseZ) / 0.88f;
+                    if (reqTop > reqDz) reqDz = reqTop;
+                }
+                dz = Mathf.Clamp(reqDz, -plugLen * 0.25f, plugLen * 0.65f);
+            }
+
+            float dy = Mathf.Sqrt(Mathf.Max(0.0004f, plugLen * plugLen - dz * dz));
+            plugAxisW = new Vector3(0f, dy, dz).normalized;
+            plugBaseW = new Vector3(centerX, baseY, baseZ);
+            plugTipW  = plugBaseW + plugAxisW * plugLen;
         }
     }
 }
