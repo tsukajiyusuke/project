@@ -4418,8 +4418,9 @@ namespace VRGame.Editor.PipelineTools
                 float cycleSec = float.Parse(GetArg(args, "-previewDuration", "4.0"), CultureInfo.InvariantCulture);
                 string slotFilter = GetArg(args, "-slotFilter", "all4");
                 int variantIndex = int.Parse(GetArg(args, "-variantIndex", "0"), CultureInfo.InvariantCulture);
+                int postureMode = int.Parse(GetArg(args, "-postureMode", "0"), CultureInfo.InvariantCulture);
 
-                RecordFourMotionsSocketGrid(scenePath, outputMp4, tileW, tileH, fps, camAzDeg, camElDeg, cycleSec, slotFilter, variantIndex);
+                RecordFourMotionsSocketGrid(scenePath, outputMp4, tileW, tileH, fps, camAzDeg, camElDeg, cycleSec, slotFilter, variantIndex, postureMode);
                 EditorApplication.Exit(0);
             }
             catch (Exception ex)
@@ -4439,7 +4440,8 @@ namespace VRGame.Editor.PipelineTools
             float camElDeg,
             float cycleSec = 4.0f,
             string slotFilter = "all4",
-            int variantIndex = 0)
+            int variantIndex = 0,
+            int postureMode = 0)
         {
             if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
                 throw new InvalidOperationException("GPU rendering is required.");
@@ -4573,9 +4575,10 @@ namespace VRGame.Editor.PipelineTools
                 float el = Mathf.Clamp(camElDeg, -85f, 88f) * Mathf.Deg2Rad;
                 Vector3 camDirUnit = new Vector3(Mathf.Sin(az) * Mathf.Cos(el), Mathf.Sin(el), Mathf.Cos(az) * Mathf.Cos(el));
 
+                string posturePrefix = (postureMode == 1) ? "Seiza" : "Kneel";
                 for (int slot = 0; slot < slotCount; slot++)
                 {
-                    CleavageSocketMode mode = (slot < 2) ? CleavageSocketMode.Vertical : CleavageSocketMode.Normal;
+                    CleavageSocketMode mode = (postureMode == 0 && slot < 2) ? CleavageSocketMode.Vertical : CleavageSocketMode.Normal;
                     string modeShort = (mode == CleavageSocketMode.Vertical) ? "Vertical Socket" : "Normal Socket";
 
                     // Helper to cleanly start motion slot at frame 0 (past Animator crossfade settle)
@@ -4586,11 +4589,12 @@ namespace VRGame.Editor.PipelineTools
                         anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
                         anim.Rebind();
                         anim.SetFloat("MotionSpeed", 1.0f);
-                        anim.SetInteger("PostureMode", 0);
+                        anim.SetInteger("PostureMode", postureMode);
                         anim.SetInteger("MotionIndex", slot);
                         anim.Update(0f);
-                        rig.ResetWeightsImmediate(1f, 1f, 0.70f, 0.85f, 1.0f, 0.011f);
-                        rig.SetInteractionTargets(1f, 1f, 0.70f, 0.85f, 10f, 1.0f, 0.011f, mode);
+                        float stateLiftGain = MotionAnimatorIntegrationTool.GetRecommendedLiftFollowGain(postureMode, slot);
+                        rig.ResetWeightsImmediate(1f, 1f, 0.70f, stateLiftGain, 1.0f, 0.011f);
+                        rig.SetInteractionTargets(1f, 1f, 0.70f, stateLiftGain, 10f, 1.0f, 0.011f, mode);
                         gpz.activeSocketMode = mode;
                         sb.ResetSimulationState();
                         for (int w = 0; w < 15; w++)
@@ -4625,19 +4629,23 @@ namespace VRGame.Editor.PipelineTools
                     avgInsertDir.Normalize();
 
                     float minProj = 999f, maxProj = -999f;
-                    int minProjFrame = 0;
+                    int minProjFrame = 0, maxFwdZFrame = 0, maxBackZFrame = 0;
+                    float bestFwdZ = -999f, bestBackZ = 999f;
                     for (int f = 0; f < totalFrames; f++)
                     {
                         float p = Vector3.Dot(sampledPos[f] - meanPos, avgInsertDir);
                         if (p < minProj) { minProj = p; minProjFrame = f; }
                         if (p > maxProj) maxProj = p;
+                        if (sampledPos[f].z > bestFwdZ) { bestFwdZ = sampledPos[f].z; maxFwdZFrame = f; }
+                        if (sampledPos[f].z < bestBackZ) { bestBackZ = sampledPos[f].z; maxBackZFrame = f; }
                     }
 
-                    // World-fixed Capsule plug placement (unified 13.5cm length across ALL 4 motions):
-                    //   - Vertical (Kneel_001/002): measure EXACT live baked sternum floor at minProjFrame so far tip
-                    //     stops 2mm in front of visible sternum skin (SternumPen = -0.2cm, ZERO sternum penetration!)
-                    //   - Normal   (Kneel_003/004): bottom end stays strictly inside bottom cleavage (+8mm inset at lowest chest frame)
-                    Vector3 plugBaseW, plugTipW;
+                    // World-fixed Capsule plug placement (unified 13.5cm length across ALL motions):
+                    //   - Vertical (Kneel_001/002): GPU-dent-compensated sternum placement
+                    //   - Kneel Normal (Kneel_003/004): bottom end stays strictly inside bottom cleavage (+8mm inset at lowest chest frame)
+                    //   - Seiza Normal (Seiza_001..004): forward Z offset + forward tip tilt (+Z), strictly prioritizing
+                    //     back-frame base enclosure inside the cleavage!
+                    Vector3 plugBaseW, plugTipW, plugAxisW = avgInsertDir;
                     if (mode == CleavageSocketMode.Vertical)
                     {
                         ResetSlotMotion();
@@ -4675,6 +4683,58 @@ namespace VRGame.Editor.PipelineTools
                         plugTipW  = meanPos + avgInsertDir * distAlongAxis;
                         plugBaseW = plugTipW - avgInsertDir * plugLen;
                     }
+                    else if (postureMode == 1)
+                    {
+                        float baseInset = 0.008f;
+                        Vector3 nomBase = meanPos + avgInsertDir * (minProj + baseInset);
+                        float worstBotStZ = -999f, worstMidStZ = -999f, worstTopStZ = -999f;
+                        float worstBackCleavFrontZ = 999f;
+                        var bVertsRec = new List<int>();
+                        if (gpz.bodySkinnedMesh != null && gpz.bodySkinnedMesh.sharedMesh != null)
+                        {
+                            var bonesR = gpz.bodySkinnedMesh.bones;
+                            var bSetR = new HashSet<int>();
+                            var tLR = new HashSet<Transform>(sb.breastLeft.GetComponentsInChildren<Transform>(true));
+                            var tRR = new HashSet<Transform>(sb.breastRight.GetComponentsInChildren<Transform>(true));
+                            for (int bi = 0; bi < bonesR.Length; bi++)
+                                if (bonesR[bi] != null && (tLR.Contains(bonesR[bi]) || tRR.Contains(bonesR[bi]))) bSetR.Add(bi);
+                            var bwsR = gpz.bodySkinnedMesh.sharedMesh.boneWeights;
+                            for (int vi = 0; vi < bwsR.Length; vi++)
+                            {
+                                var bw = bwsR[vi];
+                                float wB = (bSetR.Contains(bw.boneIndex0) ? bw.weight0 : 0f) + (bSetR.Contains(bw.boneIndex1) ? bw.weight1 : 0f) +
+                                           (bSetR.Contains(bw.boneIndex2) ? bw.weight2 : 0f) + (bSetR.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                                if (wB >= 0.25f) bVertsRec.Add(vi);
+                            }
+                        }
+                        ResetSlotMotion();
+                        var tmpSE = new Mesh();
+                        for (int f = 0; f < totalFrames; f++)
+                        {
+                            anim.Update(dt); rig.StepHandFit(dt);
+                            foreach (var sp in springs) sp.ManualUpdate(dt);
+                            sb.StepSoftBody(dt);
+                            if (gpz.bodySkinnedMesh != null && (f % 4 == 0 || f == maxFwdZFrame || f == maxBackZFrame))
+                            {
+                                GPZOpenXRContactBridge.SampleSternumAndLowerCleavageZ(
+                                    gpz.bodySkinnedMesh, tmpSE, sb.chestBone, bVertsRec,
+                                    nomBase.x, nomBase.y, plugLen,
+                                    out float bSt, out float mSt, out float tSt, out float lcFront);
+                                if (bSt < 900f && bSt > worstBotStZ) worstBotStZ = bSt;
+                                if (mSt < 900f && mSt > worstMidStZ) worstMidStZ = mSt;
+                                if (tSt < 900f && tSt > worstTopStZ) worstTopStZ = tSt;
+                                if (lcFront > -900f && lcFront < worstBackCleavFrontZ) worstBackCleavFrontZ = lcFront;
+                            }
+                        }
+                        UnityEngine.Object.DestroyImmediate(tmpSE);
+                        bool isShallow12 = (sb.rigTuning.breastsCowWeight < 50f && slot < 2);
+                        float extraDepthInset = (slot == 0 || slot == 2) ? 0.012f : (isShallow12 ? 0.008f : 0f); // Seiza_001 & Seiza_003 (+ Big100 Seiza_002): tuck deeper (-Z) into cleavage
+                        GPZOpenXRContactBridge.ComputeForwardTiltedNormalPlug(
+                            nomBase.x, nomBase.y, nomBase.z,
+                            plugLen, plugRad,
+                            worstBotStZ, worstMidStZ, worstTopStZ, worstBackCleavFrontZ,
+                            out plugBaseW, out plugTipW, out plugAxisW, extraDepthInset, isShallow12);
+                    }
                     else
                     {
                         float baseInset = 0.008f;
@@ -4682,12 +4742,14 @@ namespace VRGame.Editor.PipelineTools
                         plugTipW  = plugBaseW + avgInsertDir * plugLen;
                     }
                     plugRoot.transform.position = plugBaseW;
-                    plugRoot.transform.rotation = Quaternion.LookRotation(avgInsertDir, Vector3.up);
+                    plugRoot.transform.rotation = Quaternion.LookRotation(plugAxisW, Vector3.up);
 
-                    // Place close-up camera centered on plug X (keeps both breasts & forward-shifted vertical plug 100% in frame!)
-                    bool isTopDown = camElDeg >= 65f;
+                    // Place close-up camera centered on plug X (supports both Vertical & Normal modes in Front & Top-Down!)
+                    bool isTopDown = camElDeg >= 45f;
                     Vector3 camTarget = isTopDown
-                        ? new Vector3(meanPos.x, meanPos.y, 0.5f * (plugBaseW.z + plugTipW.z) - 0.010f)
+                        ? (mode == CleavageSocketMode.Vertical
+                            ? new Vector3(meanPos.x, meanPos.y, 0.5f * (plugBaseW.z + plugTipW.z) - 0.010f)
+                            : new Vector3(meanPos.x, Mathf.Lerp(plugBaseW.y, plugTipW.y, 0.55f), Mathf.Lerp(plugBaseW.z, plugTipW.z, 0.55f) + 0.015f))
                         : ((mode == CleavageSocketMode.Vertical)
                             ? new Vector3(meanPos.x, meanPos.y + 0.005f, Mathf.Lerp(meanPos.z, plugBaseW.z, 0.35f))
                             : new Vector3(meanPos.x, Mathf.Lerp(plugBaseW.y, plugTipW.y, 0.50f), Mathf.Lerp(plugBaseW.z, plugTipW.z, 0.50f)));
@@ -4710,7 +4772,9 @@ namespace VRGame.Editor.PipelineTools
                     Directory.CreateDirectory(slotDir);
 
                     float minDepthCm = 999f, maxDepthCm = 0f, maxTipN = 0f;
+                    float maxCycleSternumPenCm = -999f;
                     int dentFrames = 0, slotOof = 0;
+                    var tmpSternumBake = new Mesh();
 
                     for (int f = 0; f < totalFrames; f++)
                     {
@@ -4724,6 +4788,35 @@ namespace VRGame.Editor.PipelineTools
                         if (dCm < minDepthCm) minDepthCm = dCm;
                         if (dCm > maxDepthCm) maxDepthCm = dCm;
                         if (gpz.LastDentTipN > maxTipN) maxTipN = gpz.LastDentTipN;
+
+                        if ((f % 4 == 0 || f == maxFwdZFrame) && gpz.bodySkinnedMesh != null && sb.chestBone != null)
+                        {
+                            gpz.bodySkinnedMesh.BakeMesh(tmpSternumBake);
+                            var vvS = tmpSternumBake.vertices;
+                            var l2wS = gpz.bodySkinnedMesh.transform.localToWorldMatrix;
+                            float effRadZ = (mode == CleavageSocketMode.Vertical) ? 0f : (plugRad / Mathf.Clamp(plugAxisW.y, 0.55f, 1.0f));
+                            float[] checkFracs = (mode == CleavageSocketMode.Vertical) ? new[] { 1.0f } : new[] { 0.15f, 0.55f, 0.90f };
+                            for (int fi = 0; fi < checkFracs.Length; fi++)
+                            {
+                                Vector3 checkRefW = Vector3.Lerp(plugBaseW, plugTipW, checkFracs[fi]);
+                                float backSurfaceZ = checkRefW.z - effRadZ;
+                                float liveStZ = 999f;
+                                for (int vi = 0; vi < vvS.Length; vi += 2)
+                                {
+                                    Vector3 wp = l2wS.MultiplyPoint3x4(vvS[vi]);
+                                    if (Mathf.Abs(wp.x - checkRefW.x) < 0.018f && Mathf.Abs(wp.y - checkRefW.y) < 0.020f)
+                                    {
+                                        Vector3 cp = sb.chestBone.InverseTransformPoint(wp);
+                                        if (cp.z > 0.01f && wp.z < liveStZ) liveStZ = wp.z;
+                                    }
+                                }
+                                if (liveStZ < 900f)
+                                {
+                                    float penCm = (liveStZ - backSurfaceZ) * 100f;
+                                    if (penCm > maxCycleSternumPenCm) maxCycleSternumPenCm = penCm;
+                                }
+                            }
+                        }
 
                         if (f % 4 == 0)
                         {
@@ -4755,17 +4848,18 @@ namespace VRGame.Editor.PipelineTools
                         File.WriteAllBytes(Path.Combine(slotDir, $"f_{f:D04}.png"), tex.EncodeToPNG());
                         if ((f + 1) % 20 == 0) System.Threading.Thread.Sleep(4);
                     }
+                    UnityEngine.Object.DestroyImmediate(tmpSternumBake);
 
                     Vector3 bMidRefW = 0.5f * (sb.breastLeft.position + sb.breastRight.position);
                     float sockYCm = (meanPos.y - bMidRefW.y) * 100f;
                     float tipYCm  = (plugTipW.y - bMidRefW.y) * 100f;
                     float midZCm  = (0.5f * (meanPos.z + plugTipW.z) - bMidRefW.z) * 100f;
-                    slotLabels[slot] = $"[{slot + 1}] Kneel_{(slot + 1):D03} - {modeShort} (Depth {minDepthCm.ToString("F1", CultureInfo.InvariantCulture)}-{maxDepthCm.ToString("F1", CultureInfo.InvariantCulture)}cm)";
+                    slotLabels[slot] = $"[{slot + 1}] {posturePrefix}_{(slot + 1):D03} - {modeShort} (Depth {minDepthCm.ToString("F1", CultureInfo.InvariantCulture)}-{maxDepthCm.ToString("F1", CultureInfo.InvariantCulture)}cm)";
                     Debug.Log(
-                        $"PLUG_CALIB[slot={slot} Kneel_{(slot + 1):D03} Mode={mode}]: " +
+                        $"PLUG_CALIB[slot={slot} {posturePrefix}_{(slot + 1):D03} Mode={mode}]: " +
                         $"ShallowDepth={minDepthCm:F2}cm DeepDepth={maxDepthCm:F2}cm Travel={(maxProj - minProj) * 100f:F2}cm " +
                         $"MaxTipN={maxTipN:F2} Dent={dentFrames}/{totalFrames} BaseScrX={vpBase.x:F3} TipScrX={vpTip.x:F3} " +
-                        $"RelBreast(SockY={sockYCm:+0.0;-0.0}cm,TipY={tipYCm:+0.0;-0.0}cm,MidZ={midZCm:+0.0;-0.0}cm) OOF={slotOof}");
+                        $"MaxSternumPen={maxCycleSternumPenCm:+0.0;-0.0}cm RelBreast(SockY={sockYCm:+0.0;-0.0}cm,TipY={tipYCm:+0.0;-0.0}cm,MidZ={midZCm:+0.0;-0.0}cm) OOF={slotOof}");
                 }
             }
             finally
@@ -4797,10 +4891,12 @@ namespace VRGame.Editor.PipelineTools
             string p3 = Path.Combine(DefaultTempFramesDir, "slot_3", "f_%04d.png");
 
             string L(int i) => slotLabels[i].Replace(":", "\\:").Replace("'", "");
-            string viewDesc = camElDeg >= 65f ? $"Top-Down ({camElDeg:F0} deg)" : "Close-Up Front";
+            string postureTag = (postureMode == 1) ? "Seiza" : "Kneel";
+            string topRowColor = (postureMode == 1) ? "0x90FF90" : "0x88E8FF";
+            string viewDesc = camElDeg >= 45f ? $"Top-Down ({camElDeg:F0} deg)" : "Close-Up Front";
             string bannerTitle = onlyVertical2
-                ? $"{variantShort} {viewDesc} | Kneel_001 & Kneel_002 Vertical Socket ({gpz.plugLengthMeters * 100f:F1}cm) + World-Fixed Capsule Plug"
-                : $"{variantShort} {viewDesc} | GPZ Cleavage Socket ({gpz.plugLengthMeters * 100f:F1}cm, GPZ_Dent + RodShadow) + Fixed Plug";
+                ? $"{variantShort} {postureTag} {viewDesc} | {postureTag}_001 & {postureTag}_002 ({gpz.plugLengthMeters * 100f:F1}cm) + Fixed Plug"
+                : $"{variantShort} {postureTag} {viewDesc} | GPZ Cleavage Socket ({gpz.plugLengthMeters * 100f:F1}cm, GPZ_Dent + RodShadow) + Fixed Plug";
             string fc;
             string ffmpegInputs;
             int outWidth, outHeight;
@@ -4823,10 +4919,10 @@ namespace VRGame.Editor.PipelineTools
             {
                 fc =
                     $"[0:v]drawbox=x=0:y=ih-30:w=iw:h=30:color=black@0.74:t=fill," +
-                    $"drawtext=fontfile='{fontPath}':text='{L(0)}':fontcolor=0x88E8FF:fontsize=14:x=(w-text_w)/2:y=h-21," +
+                    $"drawtext=fontfile='{fontPath}':text='{L(0)}':fontcolor={topRowColor}:fontsize=14:x=(w-text_w)/2:y=h-21," +
                     $"drawbox=x=0:y=0:w=iw:h=ih:color=white@0.28:t=1[v0];" +
                     $"[1:v]drawbox=x=0:y=ih-30:w=iw:h=30:color=black@0.74:t=fill," +
-                    $"drawtext=fontfile='{fontPath}':text='{L(1)}':fontcolor=0x88E8FF:fontsize=14:x=(w-text_w)/2:y=h-21," +
+                    $"drawtext=fontfile='{fontPath}':text='{L(1)}':fontcolor={topRowColor}:fontsize=14:x=(w-text_w)/2:y=h-21," +
                     $"drawbox=x=0:y=0:w=iw:h=ih:color=white@0.28:t=1[v1];" +
                     $"[2:v]drawbox=x=0:y=ih-30:w=iw:h=30:color=black@0.74:t=fill," +
                     $"drawtext=fontfile='{fontPath}':text='{L(2)}':fontcolor=0x90FF90:fontsize=14:x=(w-text_w)/2:y=h-21," +

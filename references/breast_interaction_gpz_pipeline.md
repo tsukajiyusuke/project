@@ -92,8 +92,8 @@
 ## 4. 谷間ソケット（縦／普通）＆ワールド固定プラグのキャリブレーション規約
 
 ### 4.1 ソケット種別と共通長
-- **Vertical（縦ソケット）**: 前後ストローク型モーション（例：`Kneel_001/002`, `Seiza_001/002`）。入口＝谷間内壁前端、挿入軸＝`-Z`（胸板方向）。
-- **Normal（普通ソケット）**: 上下しごき型モーション（例：`Kneel_003/004`, `Seiza_003/004`）。入口＝谷間最下端、挿入軸＝`+Y` を `9.2°` 後傾（谷間斜面に沿う）。
+- **Vertical（縦ソケット）**: 膝立ち前後ストローク型モーション（`Kneel_001/002`）。入口＝谷間内壁前端、挿入軸＝`-Z`（胸板方向）。
+- **Normal（普通ソケット）**: 膝立ち上下しごき型（`Kneel_003/004`）および **正座全4モーション（`Seiza_001..004`）**。入口＝谷間最下端、挿入軸＝`+Y`（膝立ちは `9.2°` 後傾、正座は下記 4.3 の前方オフセット＋手前傾きソルバーで自動決定）。
 - **乳首ソケットは使用しない**。
 - **統一長（`13.5cm`）**: `plugLengthMeters = dentReachMeters = dentSegmentMeters = rodLengthMeters = 0.135f`（`rodReachMeters = 0.165f`, `plugRadiusMeters = 0.017f`）。
 - **ワールド固定原則**: プラグは **`enableSoftPlugTilt = false`（完全ワールド固定）**、かつ **`avgInsertDir.x = 0`（正面サジタル面に完全整列）** として左右斜め傾きをゼロにします。
@@ -110,7 +110,25 @@
      - `Big100_Cow0`: `Depth = 0.1..9.9cm`, `Dent = 120/120`（空中浮きゼロ）、背中余裕 `+21cm`
      - `Cow100`: `Depth = 1.4..10.7cm`, `Dent = 120/120`、背中余裕 `+22cm`
      - `PlusXL`: `Depth = 5.8..13.5cm`, `Dent = 120/120`、最手前時 **`BaseInFront = +0.8..+0.9cm`**（全体が谷間内に完全収まり）、背中余裕 `+23cm`
-   - 普通ソケット（モーション3・4）は最下端フレームで `plugBaseW = meanPos + avgInsertDir * (minProj + 0.008f)` とし、`BaseAboveBot = +0.8..+1.6cm`（`Big100`/`Cow100`）、`+1.6..+2.7cm`（`PlusXL`）で下端はみ出しゼロを維持します。
+   - 普通ソケット（膝立ちモーション3・4）は最下端フレームで `plugBaseW = meanPos + avgInsertDir * (minProj + 0.008f)` とし、`BaseAboveBot = +0.8..+1.6cm`（`Big100`/`Cow100`）、`+1.6..+2.7cm`（`PlusXL`）で下端はみ出しゼロを維持します。
+
+### 4.3 正座（座位・骨盤接地）普通ソケットの前方オフセット＋手前傾きソルバー
+前後運動を含む正座モーション（特に `Seiza_001/002`）に従来の後傾 `-9.2°`・平均 Z 固定のまま普通ソケットを置くと、胸最前フレームで下部〜上部が `+2〜+5.6cm` 胸板貫通します。`GPZOpenXRContactBridge` の共通ヘルパー `SampleSternumAndLowerCleavageZ` / `ComputeForwardTiltedNormalPlug`（診断ツール・録画ツール両用）で以下を解きます：
+1. **Priority 1（最優先：胸最奥時の後端谷間収まり）**: 全サイクル走査（`f % 4 == 0`）で胸が最も後方にあるフレームを検出し、ソケット後端近傍（`y ∈ [baseY - 5mm, baseY + 32mm]`, `|x - centerX| < 45mm`）の谷間前面より内側へ `baseZ` を制限（`BackBaseInCleav >= +0.3cm`）。※Y スキャン幅を広げすぎると胸中央の張り出しを誤検出するため必ず下端 `3.2cm` 幅に限定する。
+2. **Priority 2（3高さ胸板回避の最小手前傾き）**: 傾斜円柱の実水平半径 `plugRad / cos(θ)` を反復計算し、下部(15%)・中央(55%)・上部(88%)の3高さで胸板を回避する最小の前傾角（`+Z` 傾き）を求める。
+3. **浅い谷間体型（`Big100_Cow0` 等 `breastsCowWeight < 50`）での過前傾防止**: 中央(55%)に引っ張られて `+40.5°` 上限に張り付くのを防ぐため、`shallowCleavageTopPriority = true` で上部胸板（`Top`）非貫通基準へ切り替えて奥側へ収める（`TiltFwd: +40.5° → +30.7° / +24.4°`）。
+4. **モーション別奥寄せ（`extraDepthInsetMeters`）**: `Seiza_001`・`Seiza_003` は `1.2cm`（`Big100 Seiza_002` は `0.8cm`）の奥寄せで上部胸板非貫通を保ちつつ谷間奥へ密着させる。
+
+### 4.4 座位（骨盤接地）での上下ストローク不足・腕カクつき・頭部前後揺れの解消知見（`Seiza_003`）
+1. **上下ストローク不足の真因（`CleavTopY` 問題）**:
+   - 骨盤を床に完全固定すると `ChestY` が `3.34cm → 0.36cm` に減少し、乳房ピッチ回転だけで乳首を動かしても**谷間上端（`CleavTopY`）が `0.7cm` しか上がらず**（膝立ちは `2.3cm`）、最上端でソケット先端が隠れきらない。
+   - **対策（`MotionClipDerivativeTool.EnhanceSeizaMotion3ShoulderElbowBatch`）**: 無改変の `PZ1_Kneel_003.anim` の手位相 `u(t)` から冪等に、①同位相の肩（`Left/Right Shoulder Down-Up`）・肘（`Arm Down-Up` / `Forearm Stretch`）上下ポンプを付与し、②上方向のみの微小な正座上下リズム（`rootLiftY = +2.0cm`＋股関節/膝の微小連動で膝接地を維持）を加えることで、全3体型で最上端の先端隠れ量（`TipVsCleavTop(PeakUp) = -1.3..-6.1cm`）を膝立ち以上に再現する。
+2. **腕の上端切り返しカクつきの真因（矩形波化の罠）**:
+   - `SoftBodyBreastController` で大きな `strokeDelta.y * liftFollowGain` を硬い `Mathf.Clamp`（または狭い `SoftClamp` で `|u| > 2.0` まで飽和）に通すと、波形が**矩形波**になり、上端で数フレーム張り付いた直後に 1フレーム `-19mm` 急落下して閉ループ IK 経由で腕が激しくカクつく（`TipY MaxAcc = 20mm/f²`）。
+   - **対策**: `liftFollowGain > 0.85` の拡張ステート（`Seiza_003 = 1.60`）では、**広い `SoftClamp`（`tanh`）の線形領域（`|u| <= 0.7`）** かつ **低根元並進（`0.26x`）＋ピッチ主体** で駆動し、純粋な正弦波切り返し（`MaxAcc <= 6.3mm/f²`、全3体型 `Strain <= 1.35x`）を維持する。
+3. **頭部前後揺れの真因と一括減衰**:
+   - `Spine/Chest Front-Back` だけ減衰させても `RootQ`（骨盤ピッチ `10.4°` 揺れ）と `RootT.z` が残ると頭部が `7.6cm` 前後し、さらに胸リフトと逆位相になって縦振幅を打ち消す。
+   - **対策**: 平均姿勢を維持したまま `RootQ`（平均クォータニオンへ `Slerp 0.18`）・`RootT.z`（`0.18`）・`Spine/Chest Front-Back`（`0.25`）・`Head/Neck Nod`（`0.25`）を一括減衰させることで、`HeadZ` を **`7.77cm → 0.95cm`（`-88%`）** へ抑えつつ縦振幅とソケット奥行きも同時に改善できる。
 
 ---
 
@@ -123,11 +141,13 @@
    - `EXIT=0`, `MatsWithTex == MatsTotal`, `ErrShaders == 0`, `FIT_3D_DIAG`, `SOCKET_DEPTH_DIAG` を確認。
 2. **プレビュー撮影（正面 `2×2` & 真上俯瞰 `2×1`）**
    - **真正面確認は必ず `CamAzDeg = 0`（プラグ X 中心合わせ）**: `CamAzDeg = +10°` などわずかな水平角でも、手前に伸びる縦プラグが透視効果で右斜めに見えます。
-   - **真上俯瞰は `CamAzDeg = 0`, `CamElDeg = 66`（`SlotFilter = vertical2`）**: `82°` 真上では前傾モーション（`Kneel_002` 等）の頭部・髪が視線を遮るため、`TOP_DOWN_HEAD_CHECK` で頭部クリアランスを確認しながら `66°` 前後を使用。
-   - 実行コマンド例（`-VariantIndex`: `0=Cow100`, `1=Big100_Cow0`, `2=PlusXL`）：
+   - **真上俯瞰のカメラ仰角規約（`SlotFilter = vertical2`）**:
+     - 膝立ち1・2: **`CamElDeg = 66`**（`82°` 真上では前傾頭部・髪が視線を遮るため）
+     - 正座1・2: **`CamElDeg = 56`**（`66°` では `Seiza_002` の頭部が視線を `-4.3cm` 遮るため、`isTopDown = camElDeg >= 45f` かつ `TOP_DOWN_HEAD_CHECK > 0cm` を確認）
+   - 実行コマンド例（`-VariantIndex`: `0=Cow100`, `1=Big100_Cow0`, `2=PlusXL`, `-PostureMode`: `0=Kneel`, `1=Seiza`）：
      ```powershell
-     .\scripts\record_unity_preview.ps1 -Mode FourMotionsSocketGrid -VariantIndex 0 -SlotFilter all4 -Scene "Assets/Scenes/MilltinaMotionTest.unity" -Output "work_unity/previews/<name>_front.mp4" -TileSize 500 -TileHeight 500 -Fps 30 -Duration 4.0 -CamAzDeg 0 -CamElDeg 12
-     .\scripts\record_unity_preview.ps1 -Mode FourMotionsSocketGrid -VariantIndex 0 -SlotFilter vertical2 -Scene "Assets/Scenes/MilltinaMotionTest.unity" -Output "work_unity/previews/<name>_topdown.mp4" -TileSize 600 -TileHeight 600 -Fps 30 -Duration 4.0 -CamAzDeg 0 -CamElDeg 66
+     .\scripts\record_unity_preview.ps1 -Mode FourMotionsSocketGrid -VariantIndex 0 -PostureMode 1 -SlotFilter all4 -Scene "Assets/Scenes/MilltinaMotionTest.unity" -Output "work_unity/previews/<name>_front.mp4" -TileSize 500 -TileHeight 500 -Fps 30 -Duration 4.0 -CamAzDeg 0 -CamElDeg 12
+     .\scripts\record_unity_preview.ps1 -Mode FourMotionsSocketGrid -VariantIndex 0 -PostureMode 1 -SlotFilter vertical2 -Scene "Assets/Scenes/MilltinaMotionTest.unity" -Output "work_unity/previews/<name>_topdown.mp4" -TileSize 600 -TileHeight 600 -Fps 30 -Duration 4.0 -CamAzDeg 0 -CamElDeg 56
      ```
    - ログで全スロット `BaseScrX=0.500 TipScrX=0.500`, `OOF=0`, `MatsWithTex=6/6`, `ErrShaders=0` を確認し、`ffprobe` + `ffmpeg signalstats` 検証後に `scripts/notify_mobile.py --mp4` で送信。
 3. **Git コミット前のバッチモードノイズ除外（必須）**

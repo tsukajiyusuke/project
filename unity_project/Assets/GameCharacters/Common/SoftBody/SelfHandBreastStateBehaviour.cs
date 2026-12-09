@@ -20,7 +20,7 @@ namespace VRGame.SoftBody
         [Tooltip("DC base upward support lift (meters) carrying the breast underside up onto the cupped palms.")]
         [Range(0f, 0.04f)] public float underLiftHeightMeters = 0.011f;
         [Range(0f, 1.5f)] public float squeezeStrength = 0.70f;
-        [Range(0f, 1.8f)] public float liftFollowGain = 0.85f;
+        [Range(0f, 2.5f)] public float liftFollowGain = 0.85f;
         [Tooltip("Palm adhesion / upward under-support strength (0..1.5).")]
         [Range(0f, 1.5f)] public float palmAdhesionStrength = 1.0f;
         [Range(1f, 30f)] public float blendSpeed = 10.0f;

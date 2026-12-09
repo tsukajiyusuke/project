@@ -858,10 +858,24 @@ namespace VRGame.SoftBody
                 float sizeScale = Mathf.Clamp(rigTuning.collisionRadius / 0.068f, 0.85f, 1.32f);
                 Vector3 strokeDelta = palmChest - st.selfGrabPalmAnchorChest;
 
-                // 1. DC base upward support lift + AC vertical pumping lift (bounded to keep lower-breast edge strain <= 1.25x!)
+                // 1. DC base upward support lift + AC vertical pumping lift (bounded to keep lower-breast edge strain <= 1.35x!)
+                //    When a state explicitly requests higher liftFollowGain (> 0.85, e.g., Seiza_003 shoulder/elbow pump),
+                //    keep strokeDelta.y strictly inside the LINEAR zone of wide SoftClamp (|u| <= 0.7 -> pure sine wave,
+                //    ZERO square-wave flat-top / turnaround snap!), while keeping all 0.85 states bit-for-bit identical!
+                float liftEnvScale = Mathf.Clamp(_selfGrabLiftGain / 0.85f, 1.0f, 2.4f);
                 float dcLiftY = _selfGrabUnderLiftMeters * sizeScale * Mathf.Clamp01(_selfGrabPalmAdhesion);
-                float acLiftY = Mathf.Clamp(strokeDelta.y * _selfGrabLiftGain, -0.013f * sizeScale, 0.016f * sizeScale);
-                float totalLiftY = Mathf.Clamp(dcLiftY + acLiftY, -0.010f * sizeScale, 0.023f * sizeScale) * w;
+                float acLiftY, totalLiftY;
+                if (liftEnvScale > 1.01f)
+                {
+                    float linAcY = strokeDelta.y * (0.70f * Mathf.Clamp(_selfGrabLiftGain / 1.60f, 0.65f, 1.45f));
+                    acLiftY = SoftClamp(linAcY, -0.050f * sizeScale, 0.050f * sizeScale);
+                    totalLiftY = SoftClamp(dcLiftY + acLiftY, -0.044f * sizeScale, 0.058f * sizeScale) * w;
+                }
+                else
+                {
+                    acLiftY = Mathf.Clamp(strokeDelta.y * _selfGrabLiftGain, -0.013f * sizeScale, 0.016f * sizeScale);
+                    totalLiftY = Mathf.Clamp(dcLiftY + acLiftY, -0.010f * sizeScale, 0.023f * sizeScale) * w;
+                }
 
                 // 2. Subtle forward-upward arc follow during lifting
                 float forwardZ = Mathf.Clamp(strokeDelta.z * 0.35f + Mathf.Max(0f, totalLiftY) * 0.12f, -0.004f, 0.008f) * w;
@@ -883,22 +897,39 @@ namespace VRGame.SoftBody
 
             st.smoothedSelfGrabOffset = Vector3.Lerp(st.smoothedSelfGrabOffset, targetSelfGrabChest, 1f - Mathf.Exp(-18f * dt));
             Vector3 selfGrabVelDelta = st.smoothedSelfGrabOffset - st.prevSelfGrabOffset;
+            float liftEnvOut = Mathf.Clamp(_selfGrabLiftGain / 0.85f, 1.0f, 2.4f);
             if (_selfGrabWeight > 1e-4f && selfGrabVelDelta.sqrMagnitude > 1e-9f)
             {
                 // Feed smooth lifting stroke velocity into primary spring so soft tayuntayun jiggle rides naturally on top!
-                st.stage1Velocity += selfGrabVelDelta * 6.5f;
+                float velGain = liftEnvOut > 1.01f ? 4.2f : 6.5f;
+                st.stage1Velocity += selfGrabVelDelta * velGain;
             }
             st.prevSelfGrabOffset = st.smoothedSelfGrabOffset;
             if (selfGrabSquish > targetSelfLimbSquish) targetSelfLimbSquish = selfGrabSquish;
 
-            // Split under-cup lift & cleavage gather cleanly: 48% smooth root support + 52% upward/inward arc!
+            // Split under-cup lift & cleavage gather cleanly: on expanded-gain states (Seiza_003), use a smaller
+            // linear root-Y share (0.28 vs 0.48) + wide SoftClamp so there is ZERO flat-top saturation AND low skin strain!
             // (In Unity left-handed Chest coords: negative X pitch lifts +Z UP; positive Y yaw rotates Left -X inward toward +X!)
+            float sizeScaleOut = Mathf.Clamp(rigTuning.collisionRadius / 0.068f, 0.85f, 1.32f);
             Vector3 selfGrabRootChest = st.smoothedSelfGrabOffset * 0.48f;
+            if (liftEnvOut > 1.01f)
+            {
+                selfGrabRootChest.y = SoftClamp(st.smoothedSelfGrabOffset.y * 0.26f, -0.0130f * sizeScaleOut, 0.0160f * sizeScaleOut);
+            }
             Quaternion selfGrabRotChest = Quaternion.identity;
             if (st.smoothedSelfGrabOffset.sqrMagnitude > 1e-8f)
             {
-                float pitchDeg = Mathf.Clamp((-st.smoothedSelfGrabOffset.y / Mathf.Max(0.05f, len)) * Mathf.Rad2Deg * 0.95f, -13f, 10f);
-                float yawDeg   = Mathf.Clamp(( st.smoothedSelfGrabOffset.x / Mathf.Max(0.05f, len)) * Mathf.Rad2Deg * 1.25f, -12f, 12f);
+                float pitchDeg;
+                if (liftEnvOut > 1.01f)
+                {
+                    float rawPitchDeg = (-st.smoothedSelfGrabOffset.y / Mathf.Max(0.05f, len)) * Mathf.Rad2Deg * 1.15f;
+                    pitchDeg = SoftClamp(rawPitchDeg, -28f, 24f);
+                }
+                else
+                {
+                    pitchDeg = Mathf.Clamp((-st.smoothedSelfGrabOffset.y / Mathf.Max(0.05f, len)) * Mathf.Rad2Deg * 0.95f, -13f, 10f);
+                }
+                float yawDeg = Mathf.Clamp(( st.smoothedSelfGrabOffset.x / Mathf.Max(0.05f, len)) * Mathf.Rad2Deg * 1.25f, -12f, 12f);
                 selfGrabRotChest = Quaternion.Euler(pitchDeg, yawDeg, 0f);
             }
 
@@ -1148,6 +1179,16 @@ namespace VRGame.SoftBody
                 Quaternion tipDeltaInBreast = Quaternion.Inverse(breastToChest) * tipFlexDeltaChest * breastToChest;
                 breastTip.localRotation = tipDeltaInBreast * st.restTipLocalRot;
             }
+        }
+
+        private static float SoftClamp(float x, float minVal, float maxVal)
+        {
+            float mid = 0.5f * (minVal + maxVal);
+            float half = Mathf.Max(1e-5f, 0.5f * (maxVal - minVal));
+            float u = (x - mid) / half;
+            float e2 = Mathf.Exp(Mathf.Clamp(2f * u, -20f, 20f));
+            float th = (e2 - 1f) / (e2 + 1f);
+            return mid + half * th;
         }
 
         private void EnforceFloorPlane(Transform breast, float radius)

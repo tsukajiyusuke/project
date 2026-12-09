@@ -20,6 +20,7 @@ param(
     [string]$SequencePreset = "default",
     [string]$SlotFilter = "all4",
     [int]$VariantIndex = 0,
+    [int]$PostureMode = 0,
     [switch]$SkipXrSim,
     [switch]$NotifyMobile,
     [string]$NotifyMessage = "Unity Preview MP4 ready"
@@ -69,7 +70,7 @@ if ($Mode -eq "Single") {
 } elseif ($Mode -eq "ThreeVariantsMotion") {
     $unityArgs += @("-tileWidth", "$TileSize", "-tileHeight", "$TileHeight", "-camAzDeg", "$CamAzDeg", "-camElDeg", "$CamElDeg", "-sequencePreset", $SequencePreset)
 } elseif ($Mode -eq "FourMotionsSocketGrid") {
-    $unityArgs += @("-tileWidth", "$TileSize", "-tileHeight", "$TileHeight", "-camAzDeg", "$CamAzDeg", "-camElDeg", "$CamElDeg", "-slotFilter", $SlotFilter, "-variantIndex", "$VariantIndex")
+    $unityArgs += @("-tileWidth", "$TileSize", "-tileHeight", "$TileHeight", "-camAzDeg", "$CamAzDeg", "-camElDeg", "$CamElDeg", "-slotFilter", $SlotFilter, "-variantIndex", "$VariantIndex", "-postureMode", "$PostureMode")
 }
 
 $p = Start-Process -FilePath $unityExe -ArgumentList $unityArgs -Wait -PassThru

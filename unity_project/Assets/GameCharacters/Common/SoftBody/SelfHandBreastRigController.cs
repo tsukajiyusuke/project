@@ -658,7 +658,7 @@ namespace VRGame.SoftBody
             targetBodyFitWeight = Mathf.Clamp01(bodyFitWeight);
             targetSelfGrabWeight = Mathf.Clamp01(selfGrabWeight);
             targetSqueezeStrength = Mathf.Clamp(squeezeStrength, 0f, 1.5f);
-            targetLiftFollowGain = Mathf.Clamp(liftFollowGain, 0f, 1.8f);
+            targetLiftFollowGain = Mathf.Clamp(liftFollowGain, 0f, 2.5f);
             targetPalmAdhesion = Mathf.Clamp(palmAdhesion, 0f, 1.5f);
             targetUnderLiftMeters = Mathf.Clamp(underLiftMeters, 0f, 0.045f);
             weightBlendSpeed = Mathf.Clamp(blendSpeed, 1f, 30f);
@@ -690,7 +690,7 @@ namespace VRGame.SoftBody
             targetBodyFitWeight = CurrentBodyFitWeight = Mathf.Clamp01(bodyFitWeight);
             targetSelfGrabWeight = CurrentSelfGrabWeight = Mathf.Clamp01(selfGrabWeight);
             targetSqueezeStrength = CurrentSqueezeStrength = Mathf.Clamp(squeezeStrength, 0f, 1.5f);
-            targetLiftFollowGain = CurrentLiftFollowGain = Mathf.Clamp(liftFollowGain, 0f, 1.8f);
+            targetLiftFollowGain = CurrentLiftFollowGain = Mathf.Clamp(liftFollowGain, 0f, 2.5f);
             targetPalmAdhesion = CurrentPalmAdhesion = Mathf.Clamp(palmAdhesion, 0f, 1.5f);
             targetUnderLiftMeters = CurrentUnderLiftMeters = Mathf.Clamp(underLiftMeters, 0f, 0.045f);
         }
