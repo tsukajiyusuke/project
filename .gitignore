@@ -44,19 +44,37 @@ unity_project/Assets/StreamingAssets/aa.meta
 unity_project/Assets/StreamingAssets/aa/*
 
 # Blender & Unity temporary files, logs & previews
+last_run.log
 work_blender/last_run.log
+work_blender/*.log
 work_blender/previews/
 work_unity/last_run.log
+work_unity/*.log
 work_unity/previews/
+*.mp4
 *.blend1
 *.blend2
 
-# Unity packages & local VRC plugin archives (keep local only, never track in Git)
+# Raw assets, Unity packages & local VRC archives/sandbox (keep local only, never track in Git)
 *.unitypackage
+assets_raw/
 assets_raw/characters_unitypackage/
 assets_raw/motions_unitypackage/
 assets_raw/motions_vmd/
 assets_raw/vrc_plugins/
+vrc_ref_project/
+*vrc_ref_project*
+
+# Secrets, environment files & credentials (never commit)
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+*credentials*.json
+*secret*.json
+*token*.json
 
 # OS / Editor metadata
 .DS_Store

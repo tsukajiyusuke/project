@@ -101,3 +101,9 @@ Work in a dedicated thread per asset/task.
 ## 5. File Safety Rules
 - Never overwrite files in `assets_raw/`. Write outputs to `work_blender/`, `work_unity/`, `assets_ready/`, or `unity_project/` with version suffixes (`_v01`, `_v02`).
 - Keep raw `.unitypackage` archives and local VRC plugin packages excluded from Git (`.gitignore`), and track binary game assets under `unity_project/Assets/` (`.fbx`, `.png`, `.wav`, etc.) via Git LFS (`.gitattributes`) alongside their `.meta` files.
+
+### Git運用・レビュー連携ルール
+- コード・スクリプト・設定・ドキュメントを変更してコミットする際は、意味のある単位でコミットメッセージ（目的・変更概要）を記載し、**コミット直後に毎回 `git push origin <現在のブランチ>` を実行する**。
+- コミット＆プッシュ前に `git status --short` で機密情報・`.unitypackage`・VRC関連ファイル・100MB超の非LFSファイルが含まれていないことを必ず確認する。
+- `git push --force` や `git reset --hard` などの破壊的操作は、ユーザーの明示的な許可なく実行しない。
+- プッシュが認証エラーやコンフリクト等で失敗した場合は、強制プッシュせずその場で停止してエラー内容を報告する。
