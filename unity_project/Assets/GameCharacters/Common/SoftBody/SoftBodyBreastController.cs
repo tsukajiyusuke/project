@@ -135,19 +135,29 @@ namespace VRGame.SoftBody
         private float _extraCradlePitchDeg;
         private float _extraInwardGatherMeters;
         private float _extraInwardYawDeg;
+        private float _extraMinSepScale = 1.0f;
+        private float _extraLateralSqueeze;
 
         /// <summary>
         /// Optional gentle DC upward under-support lift/pitch & inward cleavage gather used strictly by
         /// ForearmCradleHug so folded arms visibly cradle the breasts from underneath and gather them snugly
         /// together up to the built-in inter-breast anti-clipping guard (minSeparation).
-        /// Defaults to (0, 0, 0, 0) -> bit-identical for all existing MotionIndex=0..4 states!
+        /// Defaults to (0, 0, 0, 0, 1, 0) -> bit-identical for all existing MotionIndex=0..4 states!
         /// </summary>
-        public void SetExtraUnderSupportCradle(float liftMeters, float pitchUpDeg, float inwardGatherMeters = 0f, float inwardYawDeg = 0f)
+        public void SetExtraUnderSupportCradle(
+            float liftMeters,
+            float pitchUpDeg,
+            float inwardGatherMeters = 0f,
+            float inwardYawDeg = 0f,
+            float minSepScale = 1.0f,
+            float lateralSqueeze = 0f)
         {
             _extraCradleLiftMeters = Mathf.Clamp(liftMeters, 0f, 0.030f);
             _extraCradlePitchDeg = Mathf.Clamp(pitchUpDeg, 0f, 22f);
-            _extraInwardGatherMeters = Mathf.Clamp(inwardGatherMeters, 0f, 0.025f);
-            _extraInwardYawDeg = Mathf.Clamp(inwardYawDeg, 0f, 16f);
+            _extraInwardGatherMeters = Mathf.Clamp(inwardGatherMeters, -0.032f, 0.028f);
+            _extraInwardYawDeg = Mathf.Clamp(inwardYawDeg, 0f, 30f);
+            _extraMinSepScale = Mathf.Clamp(minSepScale, 0.45f, 1.0f);
+            _extraLateralSqueeze = Mathf.Clamp(lateralSqueeze, 0f, 0.16f);
         }
 
         private void Awake()
@@ -488,14 +498,16 @@ namespace VRGame.SoftBody
             // Exact physical inter-breast clearance (accounts for Cow=100 inner cleavage fullness × bone X scale!)
             // Guarantees kissing-close cleavage (-1..-3mm, ZERO midline overlap!) across Cow0, Cow100, and PlusXL!
             float cowCleavageExtra = (rigTuning.breastsCowWeight / 100f) * 0.0110f * Mathf.Max(1f, rigTuning.restLocalScale.x);
-            float restSepFactor = _extraInwardGatherMeters > 1e-4f ? 0.72f : 0.90f;
-            float minSeparation = Mathf.Max(_restTipSeparation * restSepFactor, rigTuning.collisionRadius * 1.98f + cowCleavageExtra);
+            float baseMinSep = Mathf.Max(_restTipSeparation * 0.90f, rigTuning.collisionRadius * 1.98f + cowCleavageExtra);
+            float minSeparation = _extraMinSepScale < 0.999f ? baseMinSep * _extraMinSepScale : baseMinSep;
             Vector3 between = tipWorldL - tipWorldR;
             float sep = between.magnitude;
             if (sep < minSeparation && sep > 1e-5f)
             {
                 float deficit = minSeparation - sep;
-                Vector3 pushDirChest = chestBone.InverseTransformDirection(between / sep);
+                Vector3 pushDirChest = _extraMinSepScale < 0.999f
+                    ? new Vector3(_stateL.outwardSignX, 0f, 0f)
+                    : chestBone.InverseTransformDirection(between / sep);
                 // Guard against midline inversion: always separate Left toward _stateL.outwardSignX (-X) and Right toward +X!
                 if (pushDirChest.x * _stateL.outwardSignX < 0.25f)
                 {
@@ -1019,14 +1031,14 @@ namespace VRGame.SoftBody
             Vector3 restPosOffset = rigTuning.restLocalPositionOffsetL;
             if (!isLeft) restPosOffset.x = -restPosOffset.x;
 
-            Vector3 extraCradlePosChest = (_extraCradleLiftMeters > 1e-5f || _extraInwardGatherMeters > 1e-5f)
+            Vector3 extraCradlePosChest = (_extraCradleLiftMeters > 1e-5f || Mathf.Abs(_extraInwardGatherMeters) > 1e-5f)
                 ? new Vector3(-outSign * _extraInwardGatherMeters, _extraCradleLiftMeters, 0f)
                 : Vector3.zero;
             totalPosOffsetChest = restPosOffset + parallelOffsetChest + gravityDeltaChest + contactPushChest + selfLimbRootPushChest + st.grabOffsetLocal + selfGrabRootChest + extraCradlePosChest;
             float supinePosAllowance = supineSmooth * gravWeight * (preset.supineBackwardSinkMeters + preset.supineOutwardSlideMeters);
             float selfLimbPosAllowance = st.smoothedSelfLimbPush.sqrMagnitude > 1e-7f ? Mathf.Max(maxSelfBack, maxSelfLat) : 0f;
             float selfGrabPosAllowance = st.smoothedSelfGrabOffset.sqrMagnitude > 1e-7f ? (0.018f + 0.005f * Mathf.Clamp01((_selfGrabLiftGain - 1.60f) / 0.70f)) : 0f;
-            float maxTotalPos = preset.maxTranslationMeters + supinePosAllowance + selfLimbPosAllowance + selfGrabPosAllowance + _extraCradleLiftMeters + _extraInwardGatherMeters + (enableGrab ? preset.maxGrabPullMeters : maxLat * 0.5f);
+            float maxTotalPos = preset.maxTranslationMeters + supinePosAllowance + selfLimbPosAllowance + selfGrabPosAllowance + _extraCradleLiftMeters + Mathf.Abs(_extraInwardGatherMeters) + (enableGrab ? preset.maxGrabPullMeters : maxLat * 0.5f);
             totalPosOffsetChest = Vector3.ClampMagnitude(totalPosOffsetChest, maxTotalPos);
             // Hard Buffer_Limit guard on backward (-Z) sink during hand/self-limb contact, while allowing smooth supine gravity flattening!
             float maxBackwardZ = Mathf.Max(maxBack * 1.25f, st.smoothedSelfLimbPush.sqrMagnitude > 1e-7f ? maxSelfBack : 0f) + supineSmooth * gravWeight * preset.supineBackwardSinkMeters;
@@ -1074,6 +1086,17 @@ namespace VRGame.SoftBody
                     float compress = Mathf.Max(0.68f, 1f - selfSq);
                     float expand = 1f + selfSq * preset.volumePreserveRatio;
                     finalScale = ApplyAxisScale(finalScale, st.localForwardAxis, compress, expand);
+                }
+
+                // 1c. Optional lateral cleavage-adhesion flattening (ForearmCradleHug only; _extraLateralSqueeze == 0 on all other states):
+                //     Gently flattens chest-right lateral width without extra axial stretch so inner cleavage walls adhere flat
+                //     along the midline with zero equator/upper-cleavage overlap AND low skin edge strain (<= 1.33x)!
+                if (_extraLateralSqueeze > 1e-4f)
+                {
+                    Vector3 latLocal = Quaternion.Inverse(st.restLocalRot) * (breast.parent == chestBone
+                        ? Vector3.right
+                        : breast.parent.InverseTransformDirection(chestBone.right));
+                    finalScale = ApplyAxisScale(finalScale, latLocal, 1f - _extraLateralSqueeze, 1.0f);
                 }
 
                 // 2. Supine gravity flattening + outward radial spread (matched to MPB_L_Scale.anim: axial ~0.76x, radial ~1.20x!)
@@ -1178,7 +1201,8 @@ namespace VRGame.SoftBody
             Vector3 scale)
         {
             // Apply strict cone angle clamp (default 35 deg) in Chest space so bone can NEVER invert or clip ribcage
-            float maxAngle = Mathf.Clamp(rigTuning.limitAngle > 0f ? rigTuning.limitAngle : preset.defaultLimitAngleDeg, 5f, 60f);
+            float baseLimit = rigTuning.limitAngle > 0f ? rigTuning.limitAngle : preset.defaultLimitAngleDeg;
+            float maxAngle = Mathf.Clamp(_extraMinSepScale < 0.999f ? Mathf.Max(baseLimit, 40f) : baseLimit, 5f, 60f);
             float angle = Quaternion.Angle(Quaternion.identity, rotDeltaChest);
             if (angle > maxAngle)
             {

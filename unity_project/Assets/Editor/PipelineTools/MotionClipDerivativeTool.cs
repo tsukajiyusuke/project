@@ -3198,14 +3198,10 @@ namespace VRGame.Editor.PipelineTools
                 HandContactMode cMode  = string.Equals(contactModeArg, "ForearmCradleHug", StringComparison.OrdinalIgnoreCase)
                     ? HandContactMode.ForearmCradleHug : HandContactMode.BreastSurfaceSocketIK;
                 bool isSeiza           = !string.Equals(GetArg(args, "-isSeiza", clipName.IndexOf("Seiza", StringComparison.OrdinalIgnoreCase) >= 0 ? "true" : "false"), "false", StringComparison.OrdinalIgnoreCase);
+                bool diagnoseOnly      = string.Equals(GetArg(args, "-diagnoseOnly", "false"), "true", StringComparison.OrdinalIgnoreCase);
 
                 AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
                 EnsureAssetFolder(outputFolder);
-
-                var vmdClip = AssetDatabase.LoadAssetAtPath<AnimationClip>(vmdClipPath);
-                var refLowerClip = AssetDatabase.LoadAssetAtPath<AnimationClip>(refLowerPath);
-                if (vmdClip == null || refLowerClip == null)
-                    throw new FileNotFoundException($"Missing clip(s): vmdClip={vmdClip != null} ({vmdClipPath}), refLowerClip={refLowerClip != null} ({refLowerPath})");
 
                 Scene scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
                 if (!scene.IsValid())
@@ -3223,18 +3219,33 @@ namespace VRGame.Editor.PipelineTools
                 cowAnim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
 
                 string outClipPath = $"{outputFolder.TrimEnd('/')}/{clipName}.anim";
-                var outClip = BuildVmdWorldUpperFixedLowerClip(
-                    cowAnim, cowBodySmr,
-                    vmdClip, refLowerClip,
-                    clipName, outClipPath,
-                    startFrame, endFrame, fps,
-                    spineBasePitch, spineMotionScale,
-                    chestMotionScale, chestBias,
-                    headMotionScale, headNodBias,
-                    armStrokeGain, upwardShPump, upwardArmPump, symmetrizeArms, seizaBounceLeg, copyRightFingers);
+                AnimationClip outClip;
+                if (diagnoseOnly)
+                {
+                    outClip = AssetDatabase.LoadAssetAtPath<AnimationClip>(outClipPath);
+                    if (outClip == null)
+                        throw new FileNotFoundException($"Missing target clip for -diagnoseOnly: {outClipPath}");
+                }
+                else
+                {
+                    var vmdClip = AssetDatabase.LoadAssetAtPath<AnimationClip>(vmdClipPath);
+                    var refLowerClip = AssetDatabase.LoadAssetAtPath<AnimationClip>(refLowerPath);
+                    if (vmdClip == null || refLowerClip == null)
+                        throw new FileNotFoundException($"Missing clip(s): vmdClip={vmdClip != null} ({vmdClipPath}), refLowerClip={refLowerClip != null} ({refLowerPath})");
 
-                AssetDatabase.SaveAssets();
-                AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+                    outClip = BuildVmdWorldUpperFixedLowerClip(
+                        cowAnim, cowBodySmr,
+                        vmdClip, refLowerClip,
+                        clipName, outClipPath,
+                        startFrame, endFrame, fps,
+                        spineBasePitch, spineMotionScale,
+                        chestMotionScale, chestBias,
+                        headMotionScale, headNodBias,
+                        armStrokeGain, upwardShPump, upwardArmPump, symmetrizeArms, seizaBounceLeg, copyRightFingers);
+
+                    AssetDatabase.SaveAssets();
+                    AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+                }
 
                 var diagSummaries = new List<string>();
                 for (int vi = 0; vi < harness.variantInstances.Length; vi++)
@@ -4766,6 +4777,8 @@ namespace VRGame.Editor.PipelineTools
             // L-vs-R cleavage midline shear is not miscounted as single-breast tearing!)
             var breastVerts = new List<int>();
             var restEdges = new List<(int a, int b, float restLen)>();
+            float[] vertWL = null;
+            float[] vertWR = null;
             var tmpMesh = new Mesh();
             bool prevRecalc = bodySmr.forceMatrixRecalculationPerRender;
             bodySmr.forceMatrixRecalculationPerRender = true;
@@ -4783,6 +4796,8 @@ namespace VRGame.Editor.PipelineTools
                     if (tR.Contains(bones[bi])) bRSet.Add(bi);
                 }
                 var bws = bodySmr.sharedMesh.boneWeights;
+                vertWL = new float[bws.Length];
+                vertWR = new float[bws.Length];
                 var inLeftOnly = new bool[bws.Length];
                 for (int vi = 0; vi < bws.Length; vi++)
                 {
@@ -4791,6 +4806,8 @@ namespace VRGame.Editor.PipelineTools
                                (bLSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f) + (bLSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
                     float wR = (bRSet.Contains(bw.boneIndex0) ? bw.weight0 : 0f) + (bRSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f) +
                                (bRSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f) + (bRSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                    vertWL[vi] = wL;
+                    vertWR[vi] = wR;
                     if (wL + wR >= 0.25f) breastVerts.Add(vi);
                     if (wL >= 0.35f && wR < 0.05f) inLeftOnly[vi] = true;
                 }
@@ -4936,6 +4953,10 @@ namespace VRGame.Editor.PipelineTools
             float cleavTopMaxProj = float.MinValue, cleavTopMinProj = float.MaxValue;
             float tipProj = Vector3.Dot(plugTipW - plugBaseW, plugAxisW);
             float minRFToPlugM = float.MaxValue, minLFToPlugM = float.MaxValue;
+            float cpuWorst2DGapMm = 999f, gpuWorst2DGapMm = 999f;
+            float cpuMidMoundGapSumMm = 0f, cpuFrontMoundGapSumMm = 0f;
+            float gpuMidMoundGapSumMm = 0f, gpuFrontMoundGapSumMm = 0f;
+            int cleavSampleFrames = 0, maxCpuMidCrossVerts = 0, maxGpuMidCrossVerts = 0;
             Transform rElb = anim.GetBoneTransform(HumanBodyBones.RightLowerArm);
             Transform rHand = anim.GetBoneTransform(HumanBodyBones.RightHand);
 
@@ -5035,6 +5056,145 @@ namespace VRGame.Editor.PipelineTools
                         float curLen = Vector3.Distance(verts[ed.a], verts[ed.b]);
                         float stRatio = curLen / ed.restLen;
                         if (stRatio > maxStrain) maxStrain = stRatio;
+                    }
+
+                    // 2D (y, z) slice-by-slice inner-cleavage gap & anti-penetration profiler across ALL frames (CPU BakeMesh + GPU post-GPZ_Dent!)
+                    if (chestTr != null && vertWL != null && vertWR != null)
+                    {
+                        const int NY = 18, NZ = 18;
+                        const float y0 = -0.11f, dy = 0.012f;
+                        const float z0 = 0.085f, dz = 0.012f;
+                        float[,] cpuL = new float[NY, NZ], cpuR = new float[NY, NZ];
+                        float[,] gpuL = new float[NY, NZ], gpuR = new float[NY, NZ];
+                        for (int iy = 0; iy < NY; iy++)
+                            for (int iz = 0; iz < NZ; iz++)
+                            {
+                                cpuL[iy, iz] = -999f; cpuR[iy, iz] = 999f;
+                                gpuL[iy, iz] = -999f; gpuR[iy, iz] = 999f;
+                            }
+
+                        var norms = tmpMesh.normals;
+                        bool hasNorms = norms != null && norms.Length == verts.Length;
+                        bool dentOn = gpz != null && gpz.enableCleavageDent && gpz.LastDentActive;
+                        float sizeScD = Mathf.Clamp(sb.rigTuning.collisionRadius / 0.068f, 0.85f, 1.35f);
+                        bool isArmHugDiag = contactMode == HandContactMode.ForearmCradleHug;
+                        float dentR = gpz != null ? (isArmHugDiag ? gpz.armNormalDentRadiusMeters : gpz.normalDentRadiusMeters) * sizeScD : 0.042f;
+                        float dentKBase = gpz != null ? (isArmHugDiag ? gpz.armNormalDentDepthMeters : gpz.normalDentDepthMeters) * sizeScD : 0.022f;
+                        float dentSink = gpz != null ? gpz.dentSinkMeters : 0.004f;
+                        float dentShape = gpz != null ? gpz.dentShape : 1.5f;
+                        float dentInside = gpz != null ? gpz.dentInside : 0.65f;
+                        float dentFade = (gpz != null && gpz.dentFadeInMeters > 0f) ? Mathf.Clamp01(gpz.LastDentDepthMeters / gpz.dentFadeInMeters) : 1f;
+                        Vector3 dentAW = plugTipW;
+                        Vector3 dentABW = -plugAxisW * (gpz != null ? gpz.dentSegmentMeters : 0.135f);
+                        float invAB2 = 1f / Mathf.Max(1e-8f, dentABW.sqrMagnitude);
+
+                        int cpuCross = 0, gpuCross = 0;
+                        for (int k = 0; k < breastVerts.Count; k++)
+                        {
+                            int vi = breastVerts[k];
+                            float wL = vertWL[vi], wR = vertWR[vi];
+                            bool isL = wL >= 0.45f && wR < 0.05f;
+                            bool isR = wR >= 0.45f && wL < 0.05f;
+                            if (!isL && !isR) continue;
+
+                            Vector3 wp = l2w.MultiplyPoint3x4(verts[vi]);
+                            Vector3 cp = chestTr.InverseTransformPoint(wp);
+                            if (Mathf.Abs(cp.x) > 0.065f) continue;
+
+                            Vector3 wpGpu = wp;
+                            if (dentOn && hasNorms)
+                            {
+                                Vector3 nW = l2w.MultiplyVector(norms[vi]).normalized;
+                                float tCap = Mathf.Clamp01(Vector3.Dot(wp - dentAW, dentABW) * invAB2);
+                                Vector3 dVec = wp - (dentAW + dentABW * tCap + nW * dentSink);
+                                float dist = dVec.magnitude;
+                                if (dist < dentR)
+                                {
+                                    float u = Mathf.Clamp01(1f - dist / dentR);
+                                    float sm = u * u * (3f - 2f * u);
+                                    float fall = Mathf.Pow(sm, dentShape);
+                                    float ins = Mathf.Lerp(dentInside, 1f, Mathf.Clamp01(Vector3.Dot(nW, dVec) / Mathf.Max(dist, 1e-6f)));
+                                    float mask = Mathf.Clamp01(((wL + wR) - 0.08f) / 0.32f) * dentFade;
+                                    wpGpu = wp - nW * (fall * ins * mask * dentKBase);
+                                }
+                            }
+                            Vector3 cpGpu = dentOn ? chestTr.InverseTransformPoint(wpGpu) : cp;
+
+                            if (cp.z >= 0.115f)
+                            {
+                                if (isL && cp.x > 0.0005f) cpuCross++;
+                                if (isR && cp.x < -0.0005f) cpuCross++;
+                            }
+                            if (cpGpu.z >= 0.115f)
+                            {
+                                if (isL && cpGpu.x > 0.0005f) gpuCross++;
+                                if (isR && cpGpu.x < -0.0005f) gpuCross++;
+                            }
+
+                            int iyC = Mathf.FloorToInt((cp.y - y0) / dy);
+                            int izC = Mathf.FloorToInt((cp.z - z0) / dz);
+                            if (iyC >= 0 && iyC < NY && izC >= 0 && izC < NZ)
+                            {
+                                if (isL && cp.x > cpuL[iyC, izC]) cpuL[iyC, izC] = cp.x;
+                                if (isR && cp.x < cpuR[iyC, izC]) cpuR[iyC, izC] = cp.x;
+                            }
+                            int iyG = Mathf.FloorToInt((cpGpu.y - y0) / dy);
+                            int izG = Mathf.FloorToInt((cpGpu.z - z0) / dz);
+                            if (iyG >= 0 && iyG < NY && izG >= 0 && izG < NZ)
+                            {
+                                if (isL && cpGpu.x > gpuL[iyG, izG]) gpuL[iyG, izG] = cpGpu.x;
+                                if (isR && cpGpu.x < gpuR[iyG, izG]) gpuR[iyG, izG] = cpGpu.x;
+                            }
+                        }
+
+                        if (cpuCross > maxCpuMidCrossVerts) maxCpuMidCrossVerts = cpuCross;
+                        if (gpuCross > maxGpuMidCrossVerts) maxGpuMidCrossVerts = gpuCross;
+
+                        float fCpuMidMin = 999f, fCpuFrontMin = 999f, fGpuMidMin = 999f, fGpuFrontMin = 999f, fGpuUpperMin = 999f;
+                        int fGpuAdhereBins = 0, fGpuOverlapBins = 0;
+                        float mndYChest = chestTr.InverseTransformPoint(handRig.LastBreastMoundCenterWorldL).y;
+                        for (int iy = 0; iy < NY; iy++)
+                        {
+                            float binY = y0 + (iy + 0.5f) * dy;
+                            for (int iz = 0; iz < NZ; iz++)
+                            {
+                                float binZ = z0 + (iz + 0.5f) * dz;
+                                if (cpuL[iy, iz] > -900f && cpuR[iy, iz] < 900f)
+                                {
+                                    float gMm = (cpuR[iy, iz] - cpuL[iy, iz]) * 1000f;
+                                    if (binZ >= 0.100f && gMm < cpuWorst2DGapMm) cpuWorst2DGapMm = gMm;
+                                    if (binZ >= 0.115f && binZ < 0.150f && gMm < fCpuMidMin) fCpuMidMin = gMm;
+                                    if (binZ >= 0.145f && gMm < fCpuFrontMin) fCpuFrontMin = gMm;
+                                }
+                                if (gpuL[iy, iz] > -900f && gpuR[iy, iz] < 900f)
+                                {
+                                    float gMm = (gpuR[iy, iz] - gpuL[iy, iz]) * 1000f;
+                                    if (binZ >= 0.100f && gMm < gpuWorst2DGapMm) gpuWorst2DGapMm = gMm;
+                                    if (binZ >= 0.115f && binZ < 0.150f && gMm < fGpuMidMin) fGpuMidMin = gMm;
+                                    if (binZ >= 0.145f && gMm < fGpuFrontMin) fGpuFrontMin = gMm;
+                                    if (binY >= mndYChest + 0.015f && gMm < fGpuUpperMin) fGpuUpperMin = gMm;
+                                    if (binZ >= 0.115f)
+                                    {
+                                        if (gMm >= -0.3f && gMm <= 4.5f) fGpuAdhereBins++;
+                                        if (gMm < -0.5f) fGpuOverlapBins++;
+                                    }
+                                }
+                            }
+                        }
+                        if (f == 10)
+                        {
+                            Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                                "CLEAV_SLICE_F10[{0}]: GpuAdhereBins={1} GpuFrontOverlapBins={2} GpuUpperMin={3:+0.0;-0.0}mm GpuMidMin={4:+0.0;-0.0}mm GpuFrontMin={5:+0.0;-0.0}mm",
+                                go.name, fGpuAdhereBins, fGpuOverlapBins, fGpuUpperMin, fGpuMidMin, fGpuFrontMin));
+                        }
+                        if (fCpuMidMin < 900f && fGpuMidMin < 900f)
+                        {
+                            cpuMidMoundGapSumMm += fCpuMidMin;
+                            cpuFrontMoundGapSumMm += (fCpuFrontMin < 900f ? fCpuFrontMin : fCpuMidMin);
+                            gpuMidMoundGapSumMm += fGpuMidMin;
+                            gpuFrontMoundGapSumMm += (fGpuFrontMin < 900f ? fGpuFrontMin : fGpuMidMin);
+                            cleavSampleFrames++;
+                        }
                     }
 
                     // Detailed GPU_Squish + Arm-to-Elbow diagnostic on mid-cycle frame (f == 10) for ForearmCradleHug
@@ -5270,6 +5430,16 @@ namespace VRGame.Editor.PipelineTools
                 Debug.Log(string.Format(CultureInfo.InvariantCulture,
                     "ARM_PLUG_DIAG[{0}]: MinRFToPlug={1:F2}cm (SkinGap={2:+0.0;-0.0}mm) | MinLFToPlug={3:F2}cm (SkinGap={4:+0.0;-0.0}mm) | PlugRad={5:F1}mm PlugBaseY={6:F3}m",
                     go.name, minRFToPlugM * 100f, rfGapMm, minLFToPlugM * 100f, lfGapMm, plugRad * 1000f, plugBaseW.y));
+            }
+            if (cleavSampleFrames > 0)
+            {
+                float cMidAvg = cpuMidMoundGapSumMm / cleavSampleFrames;
+                float cFrtAvg = cpuFrontMoundGapSumMm / cleavSampleFrames;
+                float gMidAvg = gpuMidMoundGapSumMm / cleavSampleFrames;
+                float gFrtAvg = gpuFrontMoundGapSumMm / cleavSampleFrames;
+                Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                    "CLEAV_2D_DIAG[{0}]: CPU_2D(WorstMin={1:+0.0;-0.0}mm, MidZAvg={2:+0.0;-0.0}mm, FrontZAvg={3:+0.0;-0.0}mm, CrossVerts={4}) | GPU_PostDent_2D(WorstMin={5:+0.0;-0.0}mm, MidZAvg={6:+0.0;-0.0}mm, FrontZAvg={7:+0.0;-0.0}mm, CrossVerts={8})",
+                    go.name, cpuWorst2DGapMm, cMidAvg, cFrtAvg, maxCpuMidCrossVerts, gpuWorst2DGapMm, gMidAvg, gFrtAvg, maxGpuMidCrossVerts));
             }
             float tipVsTopPeakAxCm = (tipProj - cleavTopMaxProj) * 100f;
             string armTag = contactMode == HandContactMode.ForearmCradleHug

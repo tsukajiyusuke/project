@@ -931,7 +931,7 @@ namespace VRGame.SoftBody
                 ? Vector3.Lerp(_rLowerArm.position, _rHand.position, 0.55f)
                 : GetRightPalmWorldPosition();
 
-            float xlCradleLift = 0f, xlCradlePitch = 0f, armInwardGather = 0f, armInwardYaw = 0f;
+            float xlCradleLift = 0f, xlCradlePitch = 0f, armInwardGather = 0f, armInwardYaw = 0f, armMinSepScale = 1.0f, armLatSqueeze = 0f;
             if (isArmHug && softBody != null)
             {
                 // Big100_Cow0 = 0.060m (cow=0), Big100_Cow100 = 0.068m (cow=100), Cow100_PlusXL = 0.082m (xlT=1)
@@ -940,18 +940,21 @@ namespace VRGame.SoftBody
                 // Smooth under-cradle lift on PlusXL (+12.5mm, +12.0 deg) so folded arms cradle PlusXL cleanly with safe SqMaxOver & Strain headroom
                 xlCradleLift  = 0.0125f * xlT * CurrentBodyFitWeight;
                 xlCradlePitch = 12.0f * xlT * CurrentBodyFitWeight;
-                // Variant-calibrated inward cleavage gather:
-                //   - Cow0 (narrower inner cleavage): +12mm / +10.5 deg -> CleavSkinGap ~ +0.6mm (kissing close!)
-                //   - Cow100 (already +11mm fuller inner cleavage): +5mm / +4.5 deg -> CleavSkinGap ~ 0mm (kissing, ZERO overlap!)
-                //   - PlusXL (wider bone-scaled span): +18mm / +12.5 deg -> CleavSkinGap ~ -2mm (kissing, ZERO overlap!)
-                float baseGather = Mathf.Lerp(0.012f, 0.005f, cowT);
-                float baseYaw    = Mathf.Lerp(10.5f, 4.5f, cowT);
-                armInwardGather = Mathf.Lerp(baseGather, 0.018f, xlT) * CurrentBodyFitWeight;
-                armInwardYaw    = Mathf.Lerp(baseYaw, 12.5f, xlT) * CurrentBodyFitWeight;
+                // Variant-calibrated inward cleavage adhesion (lateral squeeze flattening + strong inward yaw + unlocked minSepScale):
+                //   Flattens lateral equator width & plumps forward fullness while swinging front domes inward into a snug
+                //   ~1..2mm vertical cleavage seam across all 3 variants with ZERO visible overlap!
+                float baseGather = Mathf.Lerp(-0.0068f, 0.0005f, cowT);
+                float baseYaw    = Mathf.Lerp(18.5f, 16.0f, cowT);
+                float baseMinSep = Mathf.Lerp(0.874f, 0.928f, cowT);
+                float baseLatSq  = Mathf.Lerp(0.054f, 0.088f, cowT);
+                armInwardGather = Mathf.Lerp(baseGather, -0.0045f, xlT) * CurrentBodyFitWeight;
+                armInwardYaw    = Mathf.Lerp(baseYaw, 19.8f, xlT) * CurrentBodyFitWeight;
+                armMinSepScale  = Mathf.Lerp(1.0f, Mathf.Lerp(baseMinSep, 0.950f, xlT), CurrentBodyFitWeight);
+                armLatSqueeze   = Mathf.Lerp(baseLatSq, 0.135f, xlT) * CurrentBodyFitWeight;
             }
 
             softBody.linkedHandRig = this;
-            softBody.SetExtraUnderSupportCradle(xlCradleLift, xlCradlePitch, armInwardGather, armInwardYaw);
+            softBody.SetExtraUnderSupportCradle(xlCradleLift, xlCradlePitch, armInwardGather, armInwardYaw, armMinSepScale, armLatSqueeze);
             softBody.SetSelfHandGrabInput(
                 CurrentSelfGrabWeight,
                 grabPosL,

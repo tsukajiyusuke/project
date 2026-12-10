@@ -104,6 +104,9 @@ namespace VRGame.SoftBody
         [Range(0.005f, 0.030f)] public float armSquishFalloffMeters = 0.018f;
         [Range(0f, 1.0f)] public float armSquishSpreadBulge = 0.50f;
         [Range(-0.005f, 0.010f)] public float armSquishPressMeters = 0.000f;
+        [Tooltip("Tighter plug-hugging GPZ_Dent radius/depth in ForearmCradleHug mode so GPZ_Dent wraps the 17mm plug without prying the front cleavage seam apart in front of the plug.")]
+        [Range(0.014f, 0.045f)] public float armNormalDentRadiusMeters = 0.028f;
+        [Range(0.004f, 0.030f)] public float armNormalDentDepthMeters = 0.016f;
 
         /// <summary>Safe effective GPZ_Squish max ceiling in Arm-Hug mode (>= 32mm so crater cutoff smoothstep never triggers even at peak bounce).</summary>
         public float EffectiveArmSquishMaxMeters => Mathf.Max(armSquishMaxMeters, 0.032f);
@@ -622,8 +625,10 @@ namespace VRGame.SoftBody
             _mpb.SetVector(IdOrigin, new Vector4(originOS.x, originOS.y, originOS.z, 0f));
             _mpb.SetVector(IdAxis, new Vector4(axisOS.x, axisOS.y, axisOS.z, 0f));
             _mpb.SetFloat(IdSegment, dentSegmentMeters);
-            _mpb.SetFloat(IdDentRadius, (isVert ? verticalDentRadiusMeters : normalDentRadiusMeters) * sizeScale);
-            _mpb.SetFloat(IdDentDepth, (isVert ? verticalDentDepthMeters : normalDentDepthMeters) * sizeScale);
+            float baseDentRad = isVert ? verticalDentRadiusMeters : (isArmHug ? armNormalDentRadiusMeters : normalDentRadiusMeters);
+            float baseDentDep = isVert ? verticalDentDepthMeters  : (isArmHug ? armNormalDentDepthMeters  : normalDentDepthMeters);
+            _mpb.SetFloat(IdDentRadius, baseDentRad * sizeScale);
+            _mpb.SetFloat(IdDentDepth, baseDentDep * sizeScale);
             _mpb.SetFloat(IdDentShape, dentShape);
             _mpb.SetFloat(IdDentInside, dentInside);
             _mpb.SetFloat(IdDentSink, dentSinkMeters);

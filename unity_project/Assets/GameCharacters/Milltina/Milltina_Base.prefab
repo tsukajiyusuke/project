@@ -1360,6 +1360,11 @@ MonoBehaviour:
   enableThumbSurfaceConform: 1
   thumbSkinClearanceMeters: 0.006
   thumbNaturalSpreadDeg: 24
+  forearmRadiusMeters: 0.024
+  forearmIndentDepthMeters: 0.0065
+  forearmCradleAzimuthOutDeg: 42
+  forearmCradleElevationDeg: -44
+  elbowGripFingerCurlDeg: 0
   referenceBreastRadius: 0.06
   referenceSpringLength: 0.151
   baseLateralClearanceMeters: 0.0085
@@ -1434,6 +1439,16 @@ MonoBehaviour:
   basePlateRadiusMeters: 0.052
   squishShadeDepthMeters: 0
   squishShadeColor: {r: 0.76, g: 0.54, b: 0.52, a: 0}
+  enableArmHugTouchDimples: 0
+  armTouchDepthMeters: 0
+  armTouchRadiusMeters: 0.024
+  armPlateRadiusMeters: 0.052
+  armSquishMaxMeters: 0.032
+  armSquishFalloffMeters: 0.018
+  armSquishSpreadBulge: 0.5
+  armSquishPressMeters: 0
+  armNormalDentRadiusMeters: 0.028
+  armNormalDentDepthMeters: 0.016
 --- !u!1 &4385804957261992524 stripped
 GameObject:
   m_CorrespondingSourceObject: {fileID: 827075974287967996, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
