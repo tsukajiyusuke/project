@@ -1,0 +1,53 @@
+{
+    "watcher":  {
+                    "ignore":  [
+                                   "unity_project/Library/**",
+                                   "unity_project/Temp/**",
+                                   "unity_project/Obj/**",
+                                   "unity_project/Logs/**",
+                                   "unity_project/MemoryCaptures/**",
+                                   "unity_project/UserSettings/**",
+                                   "work_blender/**",
+                                   "work_unity/**",
+                                   "assets_raw/**",
+                                   "**/*.meta",
+                                   "**/*.anim",
+                                   "**/*.mp4",
+                                   "**/*.fbx",
+                                   "**/*.unitypackage"
+                               ]
+                },
+    "$schema":  "https://opencode.ai/config.json",
+    "permissions":  [
+                        {
+                            "effect":  "allow",
+                            "resource":  "*",
+                            "action":  "skill"
+                        },
+                        {
+                            "effect":  "deny",
+                            "resource":  "assets_raw/*",
+                            "action":  "edit"
+                        },
+                        {
+                            "effect":  "deny",
+                            "resource":  "assets_raw/**",
+                            "action":  "edit"
+                        },
+                        {
+                            "effect":  "deny",
+                            "resource":  "git push --force*",
+                            "action":  "shell"
+                        },
+                        {
+                            "effect":  "deny",
+                            "resource":  "git push -f*",
+                            "action":  "shell"
+                        },
+                        {
+                            "effect":  "deny",
+                            "resource":  "git reset --hard*",
+                            "action":  "shell"
+                        }
+                    ]
+}
