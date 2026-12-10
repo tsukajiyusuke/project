@@ -13,7 +13,7 @@ Use the 1-line CLI wrappers documented in [references/cli_tools.md](../../../ref
 
 ## Shell & Concurrency Rules (Read First)
 - **Bash / MSYS Terminal Harnesses (OpenCode / Hermes git-bash)**: Always invoke `.ps1` scripts via `powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "& ./scripts/<script>.ps1 ..."` so PowerShell array parameters (`-Pattern`, `-MethodArgs`, `-VariantIndices`) bind properly.
-- **Single Unity Instance Lock**: NEVER run two `unity_batch.ps1` or `record_unity_preview.ps1` commands in parallel against `unity_project/` (Unity will fail on the project lockfile); chain multiple captures sequentially with `;`.
+- **Single Unity Instance Lock**: NEVER run two `unity_batch.ps1` or `record_unity_preview.ps1` commands in parallel against `unity_project/` (Unity will fail on the project lockfile). From PowerShell, chain sequentially with `;`; from bash/MSYS, chain separate `powershell.exe` invocations with bash `&&` instead of `if ($LASTEXITCODE -eq 0)` inside double-quoted `-Command "..."` (bash expands `$LASTEXITCODE` to empty before PowerShell parses it).
 
 ## Standard Commands
 - **Non-rendering Unity batchmode**:
@@ -35,7 +35,7 @@ Use the 1-line CLI wrappers documented in [references/cli_tools.md](../../../ref
   ```powershell
   .\scripts\clean_unity_noise.ps1
   ```
-  Also check `git diff --numstat`: if Unity touched `.mat`/`.unity`/`.meta` files with `0 0` changed lines (LF/CRLF-only touch), `git checkout -- <files>` them before staging.
+  Also check `git diff --numstat`: if Unity touched `.mat`/`.unity`/`.meta`/`.prefab`/`.controller` files with `0 0` changed lines (LF/CRLF-only touch) or regenerated `.controller`/`.prefab`/`.unity` fileIDs during a verification-only `WireSelfHandAndRebuildControllerBatch` run where only C# scripts changed, `git checkout -- <files>` them before staging.
 
 ## Critical Batchmode Physics & GPU Reliability Rules
 1. **Force Skinning Recalculation**: Any batchmode loop calling `cam.Render()` repeatedly inside one PlayerLoop tick MUST set `SkinnedMeshRenderer.forceMatrixRecalculationPerRender = true` and `updateWhenOffscreen = true` (restoring originals in `finally`); otherwise Unity caches Frame-0 skinning matrices (`PixelDiff = 0`).

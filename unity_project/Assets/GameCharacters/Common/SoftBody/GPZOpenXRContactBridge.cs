@@ -410,6 +410,14 @@ namespace VRGame.SoftBody
             }
             else
             {
+                // ForearmCradleHug + PlusXL only: PlusXL's taller (19.8cm) breasts hang ~4cm lower at rest than Cow100,
+                // so align the Normal socket base upward (~+3.2cm, matching Cow100's ~0.339m plug height) while PlusXL's
+                // breasts sit lower inside the widened wrist-grip arm cradle -> uniform tip exposure across all 3 variants!
+                if (handRig != null && handRig.ActiveContactMode == HandContactMode.ForearmCradleHug)
+                {
+                    float xlT = Mathf.Clamp01((softBody.rigTuning.collisionRadius - 0.072f) / 0.008f);
+                    liftTrackChest.y += 0.042f * xlT;
+                }
                 entranceWorld = chest.TransformPoint(_normalSocketLocalPosChest + liftTrackChest);
                 Vector3 outDirW = (chest.rotation * _normalSocketLocalRotChest) * Vector3.forward;
                 insertDirWorld = (-outDirW).normalized;

@@ -937,9 +937,10 @@ namespace VRGame.SoftBody
                 // Big100_Cow0 = 0.060m (cow=0), Big100_Cow100 = 0.068m (cow=100), Cow100_PlusXL = 0.082m (xlT=1)
                 float xlT = Mathf.Clamp01((softBody.rigTuning.collisionRadius - 0.072f) / 0.008f);
                 float cowT = Mathf.Clamp01(softBody.rigTuning.breastsCowWeight / 100f);
-                // Smooth under-cradle lift on PlusXL (+12.5mm, +12.0 deg) so folded arms cradle PlusXL cleanly with safe SqMaxOver & Strain headroom
-                xlCradleLift  = 0.0125f * xlT * CurrentBodyFitWeight;
-                xlCradlePitch = 12.0f * xlT * CurrentBodyFitWeight;
+                // PlusXL only: allow breasts to sit lower inside the widened wrist-grip arm cradle so plug tip
+                // exposure matches Big100_Cow0 / Big100_Cow100 (Cow0/Cow100 stay 0 -> bit-identical!)
+                xlCradleLift  = 0.0010f * xlT * CurrentBodyFitWeight;
+                xlCradlePitch = 5.0f * xlT * CurrentBodyFitWeight;
                 // Variant-calibrated inward cleavage adhesion (lateral squeeze flattening + strong inward yaw + unlocked minSepScale):
                 //   Flattens lateral equator width & plumps forward fullness while swinging front domes inward into a snug
                 //   ~1..2mm vertical cleavage seam across all 3 variants with ZERO visible overlap!
@@ -947,9 +948,9 @@ namespace VRGame.SoftBody
                 float baseYaw    = Mathf.Lerp(18.5f, 16.0f, cowT);
                 float baseMinSep = Mathf.Lerp(0.874f, 0.928f, cowT);
                 float baseLatSq  = Mathf.Lerp(0.054f, 0.088f, cowT);
-                armInwardGather = Mathf.Lerp(baseGather, -0.0045f, xlT) * CurrentBodyFitWeight;
-                armInwardYaw    = Mathf.Lerp(baseYaw, 19.8f, xlT) * CurrentBodyFitWeight;
-                armMinSepScale  = Mathf.Lerp(1.0f, Mathf.Lerp(baseMinSep, 0.950f, xlT), CurrentBodyFitWeight);
+                armInwardGather = Mathf.Lerp(baseGather, -0.0110f, xlT) * CurrentBodyFitWeight;
+                armInwardYaw    = Mathf.Lerp(baseYaw, 17.6f, xlT) * CurrentBodyFitWeight;
+                armMinSepScale  = Mathf.Lerp(1.0f, Mathf.Lerp(baseMinSep, 0.965f, xlT), CurrentBodyFitWeight);
                 armLatSqueeze   = Mathf.Lerp(baseLatSq, 0.135f, xlT) * CurrentBodyFitWeight;
             }
 
@@ -1074,8 +1075,8 @@ namespace VRGame.SoftBody
             // Explicitly align collarbones in Chest space (un-shrugging girl.vmd's +25 deg upward shoulder shrug!)
             // so elbows comfortably reach LOWER underneath the breasts (especially PlusXL!) AND forward in front of the plug!
             float xlSizeT = softBody != null ? Mathf.Clamp01((softBody.rigTuning.collisionRadius - 0.072f) / 0.008f) : 0f;
-            float clavDownDeg = Mathf.Lerp(15f, 31f, xlSizeT);
-            float clavFwdDeg  = Mathf.Lerp(23f, 40f, xlSizeT);
+            float clavDownDeg = Mathf.Lerp(15f, 32f, xlSizeT);
+            float clavFwdDeg  = Mathf.Lerp(23f, 34f, xlSizeT);
             void AlignCollarbone(Transform shoulder, Transform upperArm, float outSign, float downDeg, float fwdDeg)
             {
                 if (shoulder == null || upperArm == null) return;
@@ -1115,8 +1116,8 @@ namespace VRGame.SoftBody
             float breastBotY = Mathf.Min(botC_L.y, botC_R.y);
             float indentM = Mathf.Clamp(forearmIndentDepthMeters, 0.003f, 0.007f);
             float cowT_Y = softBody != null ? Mathf.Clamp01(softBody.rigTuning.breastsCowWeight / 100f) : 0f;
-            // Cow0: +1.0mm (+5.5mm un-squished -> 0mm flush after +6.5mm GPZ_Squish!); Cow100: -11.0mm (exact 0mm flush!); PlusXL: -43mm (cradled lower!)
-            float targetRightArmY = breastBotY + 0.0010f - 0.0120f * cowT_Y - 0.032f * xlSizeT;
+            // Cow0: +1.0mm (+5.5mm un-squished -> 0mm flush after +6.5mm GPZ_Squish!); Cow100: -11.0mm (exact 0mm flush!); PlusXL: -23mm beneath lowered underside
+            float targetRightArmY = breastBotY + 0.0010f - 0.0120f * cowT_Y - 0.012f * xlSizeT;
 
             // Query live cleavage plug axis in Chest space so BOTH forearms clear the plug at midline (x = 0)
             // WITHOUT ever lifting the forearms upward into the breasts or pushing PlusXL wrists past the elbows!
@@ -1148,15 +1149,16 @@ namespace VRGame.SoftBody
                 return q.z + reqDz;
             }
 
-            // Elbow X span: >= 10.7cm even on Big100_Cow0 so the 17.2cm Left Forearm NEVER overshoots Right Elbow
-            // and Left Index/Middle fingertips hug Right Elbow flush on ALL 3 variants!
+            // Elbow X span: >= 10.7cm on Cow0/Cow100 (elbow grip), widened on PlusXL (wrist-side grip)
+            // so PlusXL's larger lowered breasts sit comfortably inside the arm cradle!
             float maxBreastOuterX = Mathf.Max(Mathf.Abs(mndC_L.x), Mathf.Abs(mndC_R.x)) + 0.044f;
-            float maxElbowX = Mathf.Lerp(0.118f, 0.110f, xlSizeT);
-            float targetElbowX = Mathf.Clamp(Mathf.Max(maxBreastOuterX, avgL2 * 0.625f), 0.107f, maxElbowX);
+            float minElbowX = Mathf.Lerp(0.107f, 0.144f, xlSizeT);
+            float maxElbowX = Mathf.Lerp(0.118f, 0.150f, xlSizeT);
+            float targetElbowX = Mathf.Clamp(Mathf.Max(maxBreastOuterX + 0.032f * xlSizeT, avgL2 * Mathf.Lerp(0.625f, 0.85f, xlSizeT)), minElbowX, maxElbowX);
 
-            // 1. RIGHT ELBOW: PRIORITY #1 IS FLUSH BREAST UNDERSIDE CONTACT while preserving forward Z reach (>= +11cm on PlusXL)
-            //    so BOTH palms sit 3-4cm bone-center (0mm skin flush!) on BOTH elbows on ALL 3 variants (including PlusXL)!
-            float rMinReachY = shC_R.y - lenR1 * (0.875f - 0.030f * xlSizeT);
+            // 1. RIGHT ELBOW: PRIORITY #1 IS FLUSH BREAST UNDERSIDE CONTACT while preserving forward Z reach
+            //    (PlusXL widens elbows & keeps forward Z >= +8.5cm so wrists cross past midline to grip opposite wrists!)
+            float rMinReachY = shC_R.y - lenR1 * (0.875f - 0.025f * xlSizeT);
             float rMaxReachY = shC_R.y - lenR1 * 0.42f;
             float rElbowY = Mathf.Clamp(targetRightArmY, rMinReachY, rMaxReachY);
             float rDx = targetElbowX - shC_R.x;
@@ -1164,40 +1166,45 @@ namespace VRGame.SoftBody
             float rRemSq = lenR1 * lenR1 - rDx * rDx - rDy * rDy;
             float rMaxZ = shC_R.z + Mathf.Sqrt(Mathf.Max(0.0004f, rRemSq));
             float reqMidZR = ComputeRequiredMidZForPlug(rElbowY);
-            float rElbowZ = Mathf.Min(rMaxZ, Mathf.Max(reqMidZR, 0.096f));
+            float rElbowTargetZ = Mathf.Lerp(Mathf.Max(reqMidZR, 0.096f), 0.088f, xlSizeT);
+            float rElbowZ = Mathf.Min(rMaxZ, rElbowTargetZ);
             Vector3 elC_R = shC_R + (new Vector3(+targetElbowX, rElbowY, rElbowZ) - shC_R).normalized * lenR1;
 
-            // 2. LEFT ELBOW: Stacked cleanly BELOW Right Forearm (-3.4cm Y) AND kept forward on the L1 sphere (rMax >= 0.090m)
-            //    so BOTH Left Forearm clears the plug AND BOTH palms sit flush against BOTH elbows (zero 27mm PlusXL gap)!
-            float lMinReachY = shC_L.y - lenL1 * 0.905f;
+            // 2. LEFT ELBOW: Stacked cleanly BELOW Right Forearm (-3.4cm Y; -2.4cm on PlusXL to preserve forward Z for wrist grip)
+            float lMinReachY = shC_L.y - lenL1 * (0.905f - 0.035f * xlSizeT);
             float lMaxReachY = shC_L.y - lenL1 * 0.48f;
-            float lElbowY = Mathf.Clamp(elC_R.y - 0.034f, lMinReachY, lMaxReachY);
+            float lElbowY = Mathf.Clamp(elC_R.y - Mathf.Lerp(0.034f, 0.024f, xlSizeT), lMinReachY, lMaxReachY);
             float lDx = -targetElbowX - shC_L.x;
             float lDy = lElbowY - shC_L.y;
             float lRemSq = lenL1 * lenL1 - lDx * lDx - lDy * lDy;
             float lMaxZ = shC_L.z + Mathf.Sqrt(Mathf.Max(0.0004f, lRemSq));
             float reqMidZL = ComputeRequiredMidZForPlug(lElbowY - 0.004f);
-            float lElbowZ = Mathf.Min(lMaxZ, Mathf.Max(reqMidZL - 0.002f, elC_R.z - 0.010f));
+            float lElbowTargetZ = Mathf.Lerp(Mathf.Max(reqMidZL - 0.002f, elC_R.z - 0.010f), elC_R.z - 0.004f, xlSizeT);
+            float lElbowZ = Mathf.Min(lMaxZ, lElbowTargetZ);
             Vector3 elC_L = shC_L + (new Vector3(-targetElbowX, lElbowY, lElbowZ) - shC_L).normalized * lenL1;
 
-            // 3. RIGHT WRIST: Horizontal under Cow0/Cow100 breasts, gently angled -8mm lower on PlusXL so Right Forearm
-            //    cradles flush beneath PlusXL's underside while Right Palm sits flush on Left Elbow!
+            // 3. RIGHT WRIST: Horizontal under Cow0/Cow100 breasts (gripping Left Elbow); on PlusXL slides outward
+            //    toward Left Wrist/distal forearm and slopes gently down (-20mm) to cradle underneath lowered PlusXL breasts!
             float rMidT = Mathf.Clamp01(Mathf.Abs(elC_R.x) / Mathf.Max(0.08f, lenR2));
             float rWristZForPlug = elC_R.z + (reqMidZR - elC_R.z) / Mathf.Max(0.45f, rMidT);
-            float rWristZ = Mathf.Max(elC_L.z + 0.026f, rWristZForPlug + 0.002f);
-            Vector3 rWristGoalC = new Vector3(elC_L.x + 0.018f, elC_R.y - 0.001f - 0.012f * xlSizeT, rWristZ);
+            float rWristMinZ = Mathf.Lerp(elC_L.z + 0.026f, elC_L.z + 0.038f, xlSizeT);
+            float rWristZ = Mathf.Max(rWristMinZ, rWristZForPlug + 0.002f);
+            float rWristGoalX = Mathf.Lerp(elC_L.x + 0.018f, -0.016f, xlSizeT);
+            Vector3 rWristGoalC = new Vector3(rWristGoalX, elC_R.y - 0.001f - 0.019f * xlSizeT, rWristZ);
             Vector3 rForeDirC = (rWristGoalC - elC_R).normalized;
             Vector3 wrC_R = elC_R + rForeDirC * (lenR2 * 0.992f);
 
-            // 4. LEFT WRIST: Cleanly BELOW Right Forearm to cup flush UNDERNEATH Right Elbow while ensuring
-            //    Left Forearm midpoint at x=0 clears the plug segment [pBaseC -> pTipC] with ZERO clipping!
-            float lWristY = elC_R.y - 0.040f;
+            // 4. LEFT WRIST: Cleanly BELOW Right Forearm to cup flush UNDERNEATH Right Elbow (Cow0/Cow100)
+            //    or Right Wrist/distal forearm (PlusXL) while clearing the plug segment [pBaseC -> pTipC]!
+            float lWristY = elC_R.y - Mathf.Lerp(0.040f, 0.042f, xlSizeT);
             float lMidY = 0.5f * (elC_L.y + lWristY);
             float reqMidZLActual = ComputeRequiredMidZForPlug(lMidY);
             float lMidT = Mathf.Clamp01(Mathf.Abs(elC_L.x) / Mathf.Max(0.08f, lenL2));
             float lWristZForPlug = elC_L.z + (reqMidZLActual - elC_L.z) / Mathf.Max(0.45f, lMidT);
-            float lWristZ = Mathf.Max(elC_R.z + 0.004f, lWristZForPlug + 0.004f);
-            Vector3 lWristGoalC = new Vector3(elC_R.x - 0.016f, lWristY, lWristZ);
+            float lWristMinZ = Mathf.Lerp(elC_R.z + 0.004f, elC_R.z + 0.036f, xlSizeT);
+            float lWristZ = Mathf.Max(lWristMinZ, lWristZForPlug + 0.004f);
+            float lWristGoalX = Mathf.Lerp(elC_R.x - 0.016f, +0.016f, xlSizeT);
+            Vector3 lWristGoalC = new Vector3(lWristGoalX, lWristY, lWristZ);
             Vector3 lForeDirC = (lWristGoalC - elC_L).normalized;
             Vector3 wrC_L = elC_L + lForeDirC * (lenL2 * 0.992f);
 
@@ -1207,11 +1214,15 @@ namespace VRGame.SoftBody
             Vector3 wrW_L = Vector3.Lerp(origWristL, _chest.TransformPoint(wrC_L), w);
             Vector3 wrW_R = Vector3.Lerp(origWristR, _chest.TransformPoint(wrC_R), w);
 
-            // NATURAL ELBOW-GRIPPING HAND ORIENTATION (reusing original clip's natural curled fingers!):
-            //   Compute the perpendicular surface normal from the forearm axis toward the opposite elbow, then let
-            //   fingers CONTINUE smoothly along the forearm axis wrapping flush around the outside of each elbow!
+            // NATURAL ELBOW/WRIST-GRIPPING HAND ORIENTATION (reusing original clip's natural curled fingers!):
+            //   Cow0/Cow100 (oppGripT=0): palms wrap flush around opposite elbows;
+            //   PlusXL (oppGripT=0.63): palms wrap flush around opposite distal forearms / wrists!
+            float oppGripT = 0.63f * xlSizeT;
+            Vector3 rGripTargetW = Vector3.Lerp(elW_L, wrW_L, oppGripT);
+            Vector3 lGripTargetW = Vector3.Lerp(elW_R, wrW_R, oppGripT);
+
             Vector3 rForeDirW = (wrW_R - elW_R).normalized;
-            Vector3 rPalmPerpW = Vector3.ProjectOnPlane(elW_L - wrW_R, rForeDirW);
+            Vector3 rPalmPerpW = Vector3.ProjectOnPlane(rGripTargetW - wrW_R, rForeDirW);
             if (rPalmPerpW.sqrMagnitude < 1e-6f) rPalmPerpW = -_chest.forward;
             rPalmPerpW.Normalize();
             Vector3 rFingerW = (rForeDirW * 0.96f + rPalmPerpW * 0.28f).normalized;
@@ -1223,7 +1234,7 @@ namespace VRGame.SoftBody
             Quaternion targetHandRotR = Quaternion.Slerp(origRotR, qWorldR * Quaternion.Inverse(qLocalR), w);
 
             Vector3 lForeDirW = (wrW_L - elW_L).normalized;
-            Vector3 lPalmPerpW = Vector3.ProjectOnPlane(elW_R - wrW_L, lForeDirW);
+            Vector3 lPalmPerpW = Vector3.ProjectOnPlane(lGripTargetW - wrW_L, lForeDirW);
             if (lPalmPerpW.sqrMagnitude < 1e-6f) lPalmPerpW = _chest.up;
             lPalmPerpW.Normalize();
             // Compensate for downward Left Forearm slope (-12 deg) so Left Palm & all 4 curled fingers wrap flush upward around Right Elbow!

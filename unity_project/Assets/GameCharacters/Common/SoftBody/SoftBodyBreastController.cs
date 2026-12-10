@@ -152,8 +152,8 @@ namespace VRGame.SoftBody
             float minSepScale = 1.0f,
             float lateralSqueeze = 0f)
         {
-            _extraCradleLiftMeters = Mathf.Clamp(liftMeters, 0f, 0.030f);
-            _extraCradlePitchDeg = Mathf.Clamp(pitchUpDeg, 0f, 22f);
+            _extraCradleLiftMeters = Mathf.Clamp(liftMeters, -0.025f, 0.030f);
+            _extraCradlePitchDeg = Mathf.Clamp(pitchUpDeg, -12f, 22f);
             _extraInwardGatherMeters = Mathf.Clamp(inwardGatherMeters, -0.032f, 0.028f);
             _extraInwardYawDeg = Mathf.Clamp(inwardYawDeg, 0f, 30f);
             _extraMinSepScale = Mathf.Clamp(minSepScale, 0.45f, 1.0f);
@@ -1031,14 +1031,14 @@ namespace VRGame.SoftBody
             Vector3 restPosOffset = rigTuning.restLocalPositionOffsetL;
             if (!isLeft) restPosOffset.x = -restPosOffset.x;
 
-            Vector3 extraCradlePosChest = (_extraCradleLiftMeters > 1e-5f || Mathf.Abs(_extraInwardGatherMeters) > 1e-5f)
+            Vector3 extraCradlePosChest = (Mathf.Abs(_extraCradleLiftMeters) > 1e-5f || Mathf.Abs(_extraInwardGatherMeters) > 1e-5f)
                 ? new Vector3(-outSign * _extraInwardGatherMeters, _extraCradleLiftMeters, 0f)
                 : Vector3.zero;
             totalPosOffsetChest = restPosOffset + parallelOffsetChest + gravityDeltaChest + contactPushChest + selfLimbRootPushChest + st.grabOffsetLocal + selfGrabRootChest + extraCradlePosChest;
             float supinePosAllowance = supineSmooth * gravWeight * (preset.supineBackwardSinkMeters + preset.supineOutwardSlideMeters);
             float selfLimbPosAllowance = st.smoothedSelfLimbPush.sqrMagnitude > 1e-7f ? Mathf.Max(maxSelfBack, maxSelfLat) : 0f;
             float selfGrabPosAllowance = st.smoothedSelfGrabOffset.sqrMagnitude > 1e-7f ? (0.018f + 0.005f * Mathf.Clamp01((_selfGrabLiftGain - 1.60f) / 0.70f)) : 0f;
-            float maxTotalPos = preset.maxTranslationMeters + supinePosAllowance + selfLimbPosAllowance + selfGrabPosAllowance + _extraCradleLiftMeters + Mathf.Abs(_extraInwardGatherMeters) + (enableGrab ? preset.maxGrabPullMeters : maxLat * 0.5f);
+            float maxTotalPos = preset.maxTranslationMeters + supinePosAllowance + selfLimbPosAllowance + selfGrabPosAllowance + Mathf.Abs(_extraCradleLiftMeters) + Mathf.Abs(_extraInwardGatherMeters) + (enableGrab ? preset.maxGrabPullMeters : maxLat * 0.5f);
             totalPosOffsetChest = Vector3.ClampMagnitude(totalPosOffsetChest, maxTotalPos);
             // Hard Buffer_Limit guard on backward (-Z) sink during hand/self-limb contact, while allowing smooth supine gravity flattening!
             float maxBackwardZ = Mathf.Max(maxBack * 1.25f, st.smoothedSelfLimbPush.sqrMagnitude > 1e-7f ? maxSelfBack : 0f) + supineSmooth * gravWeight * preset.supineBackwardSinkMeters;
@@ -1056,7 +1056,7 @@ namespace VRGame.SoftBody
 
             // All delta rotations are consistently expressed in CHEST local space!
             // (In Unity left-handed Chest coords: -X pitch lifts +Z UP; -outSign Y yaw rotates Left(-X) & Right(+X) INWARD toward midline!)
-            Quaternion extraCradleRotChest = (_extraCradlePitchDeg > 1e-3f || _extraInwardYawDeg > 1e-3f)
+            Quaternion extraCradleRotChest = (Mathf.Abs(_extraCradlePitchDeg) > 1e-3f || _extraInwardYawDeg > 1e-3f)
                 ? Quaternion.Euler(-_extraCradlePitchDeg, -outSign * _extraInwardYawDeg, 0f)
                 : Quaternion.identity;
             totalRotDeltaLocal = primaryPlusInertiaChest * gravityRotChest * contactRotChest * selfLimbRotChest * selfGrabRotChest * extraCradleRotChest * grabRotLocal;

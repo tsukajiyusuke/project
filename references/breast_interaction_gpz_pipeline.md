@@ -151,16 +151,19 @@
 3. **非貫通で前面ドーム同士を密着させる直交ノブ設計（試行錯誤ループ防止）**:
    - **NG（根元 `+X` 並進寄せ）**: `inwardGatherMeters` を大きく正（`+10..+18mm`）にすると、前面が閉じる前に胸骨奥・上部谷間が深く交差し（`CrossVerts > 0`, `GpuUpperMin = -8..-18mm`）、皮膚歪み `Strain` が `> 1.40x` に跳ね上がる。
    - **OK（内向きヨー角 ＋ 横幅フラット化 ＋ 微小根元外側逃がし ＋ `minSepScale` 解除 ＋ プラグ密着 `GPZ_Dent`）**:
-     - `SelfHandBreastRigController.StepHandFit`（`v10` 確立値）:
-       - `baseGather = Lerp(-0.0068f, +0.0005f, cowT)`、`armInwardGather = Lerp(baseGather, -0.0045f, xlT)`（根元をわずかに外側へ逃がして上部・深部交差をゼロ化）
-       - `baseYaw = Lerp(18.5f, 16.0f, cowT)`、`armInwardYaw = Lerp(baseYaw, 19.8f, xlT)`（前面ドームを内側へスイングして密着；`SoftBodyBreastController` のコーン角上限を `40°` へ緩和）
-       - `baseMinSep = Lerp(0.874f, 0.928f, cowT)`、`armMinSepScale = Lerp(baseMinSep, 0.950f, xlT)`（`minSeparation` ロックを緩和し、分離方向を純粋な水平 `±X` に固定して上下逆位相キックを防止 → `LR_Corr = +1.00`）
-       - `baseLatSq = Lerp(0.054f, 0.088f, cowT)`、`armLatSqueeze = Lerp(baseLatSq, 0.135f, xlT)`（前軸伸長なしの Chest-Right 横幅フラット化で内壁同士を面接触させつつ `Strain <= 1.34x` に抑制）
-       - `PlusXL` 専用下支えリフト: `xlCradleLift = +12.5mm`, `xlCradlePitch = +12.0°`
+     - `SelfHandBreastRigController.StepHandFit`（`v10` / `PlusXL` 手首側グリップ確定値）:
+       - `baseGather = Lerp(-0.0068f, +0.0005f, cowT)`、`armInwardGather = Lerp(baseGather, -0.0110f, xlT)`（根元をわずかに外側へ逃がして上部・深部交差をゼロ化）
+       - `baseYaw = Lerp(18.5f, 16.0f, cowT)`、`armInwardYaw = Lerp(baseYaw, 17.6f, xlT)`（前面ドームを内側へスイングして密着；`SoftBodyBreastController` のコーン角上限を `40°` へ緩和）
+       - `baseMinSep = Lerp(0.874f, 0.928f, cowT)`、`armMinSepScale = Lerp(baseMinSep, 0.965f, xlT)`（`minSeparation` ロックを緩和し、分離方向を純粋な水平 `±X` に固定して上下逆位相キックを防止 → `LR_Corr = +1.00`）
+       - `baseLatSq = Lerp(0.054f, 0.088f, cowT)`、`armLatSqueeze = Lerp(baseLatSq, 0.135f, xlT)`（前軸伸長なしの Chest-Right 横幅フラット化で内壁同士を面接触させつつ `Strain <= 1.25x` に抑制）
+       - `PlusXL` 専用手首側グリップ＆胸下げ調整（`Cow0` / `Cow100` は完全無変更）:
+         - 両肘幅を `±14.4..15.0cm` へ広げ、両手の把持ターゲットを反対の肘（`oppGripT = 0`）から反対の前腕遠位〜手首側（`oppGripT = 0.63`）へ移動して腕内に胸が収まる余裕を確保。
+         - 下支えリフトを `xlCradleLift = +1.0mm`, `xlCradlePitch = +5.0°` へ低下（胸下端・乳首を約 `-3.2cm` 下げて腕上に自然接地、`Strain = 1.21x`）。
      - `GPZOpenXRContactBridge`（`ForearmCradleHug` 専用設定）:
        - `enableArmHugTouchDimples = false`（`Touch = 0`：指凹み完全無効化）
        - 前腕8球 `GPZ_Squish`（4L + 4R）: `EffectiveArmSquishMaxMeters >= 0.032f`（バウンス最深時でもシェーダーのクレーター切断段差 `CraterVerts` をゼロに維持）
        - プラグ外周フィット凹み: `armNormalDentRadiusMeters = 0.028f`, `armNormalDentDepthMeters = 0.016f`（`17mm` プラグ周囲だけを凹ませ、プラグ手前の谷間密着を維持）
+       - `PlusXL` 専用ソケット高さ補正（`GetLiveCleavageSocketWorld` の `Normal` かつ `ForearmCradleHug` のみ）: `liftTrackChest.y += 0.042f * xlT` により `13.5cm` 統一プラグの `PlugBaseY` を `0.341m`（`Cow100=0.339m` / `Cow0=0.347m` と同水準）へ揃え、`TipRelTop = +0.6cm` の均一な先端露出を実現。
      - Animator State（`SelfHandBreastStateBehaviour`）設定値:
        - `overrideContactMode = true`, `stateContactMode = HandContactMode.ForearmCradleHug`, `liftFollowGain = 1.15f`, `underLiftHeightMeters = 0.012f`, `squeezeStrength = 0.92f`, `cleavageSocketMode = CleavageSocketMode.Normal`
 
