@@ -3485,6 +3485,7 @@ namespace VRGame.Editor.PipelineTools
                     string segMp4 = Path.Combine(DefaultTempFramesDir, $"seg_{ci:D02}.mp4");
                     string safeName = clip.name.Replace(":", "\\:").Replace("'", "");
                     string headerTxt = $"[{ci + 1}/{clips.Count}] {safeName}  ({clipLen.ToString("F2", CultureInfo.InvariantCulture)}s x{loops} loop = {segDur.ToString("F2", CultureInfo.InvariantCulture)}s)";
+                    int crfVal = segDur > 30f ? 27 : 23;
                     string fc =
                         $"[0:v]drawbox=x=0:y=ih-28:w=iw:h=28:color=black@0.65:t=fill," +
                         $"drawtext=fontfile='{fontPath}':text='Front 3/4':fontcolor=white:fontsize=15:x=(w-text_w)/2:y=h-21," +
@@ -3494,14 +3495,15 @@ namespace VRGame.Editor.PipelineTools
                         $"drawbox=x=0:y=0:w=iw:h=ih:color=white@0.25:t=1[v1];" +
                         $"[v0][v1]hstack=inputs=2," +
                         $"pad=iw:ih+40:0:40:color=0x161920," +
-                        $"drawtext=fontfile='{fontPath}':text='{headerTxt}':fontcolor=0xFFF0A0:fontsize=20:x=(w-text_w)/2:y=10[out]";
+                        $"drawtext=fontfile='{fontPath}':text='{headerTxt}':fontcolor=0xFFF0A0:fontsize=18:x=14:y=11," +
+                        $"drawtext=fontfile='{fontPath}':text='%{{pts\\:hms}}':fontcolor=0x90FF90:fontsize=18:x=w-text_w-14:y=11[out]";
 
                     string frontPat = Path.Combine(clipDir, "front_%04d.png");
                     string sidePat  = Path.Combine(clipDir, "side_%04d.png");
                     var segPsi = new ProcessStartInfo
                     {
                         FileName = DefaultFfmpegPath,
-                        Arguments = $"-y -framerate {fps} -i \"{frontPat}\" -framerate {fps} -i \"{sidePat}\" -filter_complex \"{fc}\" -map \"[out]\" -c:v libx264 -pix_fmt yuv420p -crf 23 -r {fps} \"{segMp4}\"",
+                        Arguments = $"-y -framerate {fps} -i \"{frontPat}\" -framerate {fps} -i \"{sidePat}\" -filter_complex \"{fc}\" -map \"[out]\" -c:v libx264 -pix_fmt yuv420p -crf {crfVal} -r {fps} \"{segMp4}\"",
                         UseShellExecute = false,
                         RedirectStandardOutput = true,
                         RedirectStandardError = true,
