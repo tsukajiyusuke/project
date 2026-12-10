@@ -1,38 +1,35 @@
 # HANDOFF
 
 ## 1. 現在の目標と完了したこと
-- **目標**: `assets_raw/motions_vmd/girl.vmd` を Workflow C（Humanoid 変換・必要区間のループ派生・姿勢／胸接触／GPZ 適合・検証・正式統合）でゲーム用モーションとして仕上げる。
-- **完了済み（コミット＆プッシュ済）**:
-  - 前フェーズの左右交互 VMD 2 モーション（`PZ1_Kneel_005_Alt03.anim` / `PZ1_Seiza_005_Alt01.anim`、`MotionIndex=4`）を `CharacterMotionController.controller`（全 10 ステート）へ正式統合、全 3 体型（正面＋斜め横 3/4 全身）プレビュー承認後に `dev` へマージ＆プッシュ完了（`e6f5e5e`）。
-  - Antigravity の Progressive Disclosure スキル 4 本（`.agents/skills/`）を新規作成し、`AGENTS.md` を 40 行へスリム化（常時コンテキスト約 53% 削減）、`dev`（`8fb0a8c`）および `feature_vmd_girl`（`96a50d6`）へ反映済。
-  - **Workflow C - Step 1（`girl.vmd` 全尺インポート＆プレビュー）完了・モバイル送信済**: `VmdMotionImportTool.cs` へ `-vmdFilter`・`全ての親` 原点補正・2 ボーン解析的 MMD 脚 IK（身長比スケール `tposeHipsY / 11.2f`）を追加し、`VMD_Girl_001.anim`（`96.50s / 2895f`）を生成。タイムコード付き全尺プレビュー `work_unity/previews/vmd_girl_raw_v01.mp4`（`720x460, 15fps, 3.42MB, MatsWithTex=6/6, ErrShaders=0, OOF=0, verify_mp4.py PASS`）を撮影・モバイル送信済。
+- **目標**: `assets_raw/motions_vmd/girl.vmd` 区間⑤（`f1840–1880`, 40f / 1.333s @ 30fps）を、固定正座下半身＋腕組み下支え（`ForearmCradleHug`）モーションとして完成させ、Unity の `CharacterMotionController.controller` へ正式統合する（Workflow C）。
+- **完了済み**:
+  - **Workflow C — Step 1（v09）完了・ユーザー承認済**: 3体型（`Big100_Cow100` / `Big100_Cow0` / `Cow100_PlusXL`）すべてで腕〜胸下縁密着（`RF_Pen=+5.6/+4.3/+15.5mm`, `belowRF=0`）、両手ひら〜反対肘密着（`PalmToElb L/R = 3.2/4.4, 3.4/3.3, 3.8/3.4cm`）、胸谷間非貫通密着（`CleavSkinGap=+1.2/+0.6/-1.7mm`）、プラグ非貫通＆最上点先端隠れ、胸先端破綻ゼロ（`Crater=0, TipHit=0`）を達成し、3体型プレビュー MP4 を承認取得。
+  - **トークン効率化完了**: `scripts/record_unity_preview.ps1` の3体型一括撮影・`-ContactMode`/`-ExtraArgs` 対応、`references/cli_tools.md` への主要バッチ引数チートシート追記、`references/breast_interaction_gpz_pipeline.md` への行番号目次追記を実施。
+  - **Git 反映完了**: `feature_vmd_girl` コミット＆プッシュ（`e715201`）後、`dev` へマージ＆プッシュ完了（`051028a`）。現在 `dev` ブランチ。
 
 ## 2. 変更・作成した主なファイルとパス
-- **スキル・ルール・索引**:
-  - `.agents/skills/vmd-motion-gpz/SKILL.md`
-  - `.agents/skills/unity-preview-batch/SKILL.md`
-  - `.agents/skills/blender-motion-pipeline/SKILL.md`
-  - `.agents/skills/character-setup-ui/SKILL.md`
-  - `AGENTS.md`, `references/README.md`, `HANDOFF.md`
-- **今回ブランチ（`feature_vmd_girl`）の再利用 Editor ツール拡張**:
-  - `unity_project/Assets/Editor/PipelineTools/VmdMotionImportTool.cs`（`-vmdFilter`, `全ての親` 原点補正, 2 ボーン脚 IK＋身長比スケール, `MinFootY` 計測修正）
-  - `unity_project/Assets/Editor/PipelineTools/UnityPreviewRecorderTool.cs`（`RecordMotionClipsPreview` 右上 `%{pts:hms}` タイムコード表示＆長尺自動 CRF 調整）
-- **ローカル未追跡の中間出力（意図的に未コミット）**:
-  - `unity_project/Assets/GameCharacters/Common/Motions/VMD_Girl/VMD_Girl_001.anim`（**121.3 MB**・全尺 96.5s 生変換版）
-  - `work_unity/previews/vmd_girl_raw_v01.mp4`（モバイル送信済・レビュー待ち）
-- **元素材（変更禁止）**:
-  - `assets_raw/motions_vmd/girl.vmd`（`カリン バニー 1.0`, `2895f / 96.50s @ 30fps`, `203 bones`, `6001 bone keys`, `398 morph keys`）
+- **派生済み承認モーション（2.63 MB）**:
+  - `unity_project/Assets/GameCharacters/Common/Motions/VMD_Girl_Derived/VMD_Seiza_Girl05_ArmHug.anim`
+- **ランタイム胸・腕組IK・GPZ 制御**:
+  - `unity_project/Assets/GameCharacters/Common/SoftBody/SelfHandBreastRigController.cs`（`HandContactMode.ForearmCradleHug`, `ApplyFoldedArmsUnderBreastIK`, `AlignCollarbone`, プラグ回避＆3体型自動フィット）
+  - `unity_project/Assets/GameCharacters/Common/SoftBody/SelfHandBreastStateBehaviour.cs`（ステート単位の `HandContactMode` 指定対応）
+  - `unity_project/Assets/GameCharacters/Common/SoftBody/SoftBodyBreastController.cs`（`SetExtraUnderSupportCradle` 下支えリフト＋内側谷間寄せ＋正中線反転ガード）
+  - `unity_project/Assets/GameCharacters/Common/SoftBody/GPZOpenXRContactBridge.cs`（`ForearmCradleHug` 用 `GPZ_Squish` 上向き法線＆TouchDimple無効化）
+- **再利用 Editor ツール・CLI・リファレンス**:
+  - `unity_project/Assets/Editor/PipelineTools/MotionClipDerivativeTool.cs`（`DeriveVmdWorldUpperOnFixedLowerBatch`, `-copyRightFingersToLeft`, `-seizaBounceLegStretch`, `ARM_BREAST_DIAG` / `ARM_PLUG_DIAG` / `CleavSkinGap`）
+  - `unity_project/Assets/Editor/PipelineTools/UnityPreviewRecorderTool.cs`（`RecordCustomClipsSocketPreviewBatch` の `-contactMode` ほかオーバーライド対応）
+  - `scripts/record_unity_preview.ps1`（`-VariantIndices 0,1,2`, `-ContactMode`, `-LiftFollowGain`, `-UnderLiftMeters`, `-SqueezeStrength`, `-ExtraArgs`, `-DryRun`）
+  - `references/cli_tools.md` / `references/breast_interaction_gpz_pipeline.md`
 
 ## 3. 決定したルールや前提条件（`AGENTS.md` に無い今回の作業固有のもの）
-- **ブランチ状態**: 現在 `feature_vmd_girl` チェックアウト中（`origin/feature_vmd_girl` 追跡済、`dev` `8fb0a8c` 取込済）。
-- **Git 100 MB 非 LFS 制限ガード**: 未トリミングの `VMD_Girl_001.anim` は 121.3 MB あるため絶対にコミットしない。ユーザー指定区間を切り出してループ派生した軽量 `.anim`（数 MB）のみをコミット対象にする。
-- **`girl.vmd` 解析前提**:
-  - `全ての親` に定数ステージオフセット `(26.84, 3.60, 49.23)` があるためフレーム 0 基準で原点補正済。
-  - 脚は `左足ＩＫ` / `右足ＩＫ` 駆動（FK 膝回転はゼロ）のため 2 ボーン脚 IK で解決済（足元バウンズ `MinY = -0.02m`）。
-  - タイムライン前半（`0〜36s`, `f=0..1075`）は腕・手キー高密度＆骨盤浅め、後半（`36〜96s`, `f=1075..2895`）は `下半身` が `-45°` 前傾し体幹主体の動きへ移行。
-- **既存資産保護**: `Paizuri_Vol1_Approved` 既存 10 モーション（`MotionIndex=0..4`）および `SoftBodyBreastController` の既存挙動は壊さず維持する。
+- **ローカル未追跡 121.3 MB 生クリップの除外維持**: `unity_project/Assets/GameCharacters/Common/Motions/VMD_Girl/VMD_Girl_001.anim`（および `VMD_Girl.meta`）は 100 MB 超のため絶対にコミットしない。
+- **既存モーション非破壊**: `Paizuri_Vol1_Approved` の既存 `MotionIndex=0..4`（全10ステート）および `BreastSurfaceSocketIK` の挙動は 100% ビット同一を維持する（`SetExtraUnderSupportCradle` の既定値すべて `0`）。
+- **今回採用パラメータ（`VMD_Seiza_Girl05_ArmHug`）**: `contactMode = ForearmCradleHug`, `liftFollowGain = 1.15`, `underLiftHeightMeters = 0.012`, `squeezeStrength = 0.92`, `cleavageSocketMode = Normal`（正座普通ソケット）, `seizaBounceLegStretch = 0.11`, `copyRightFingersToLeft = true`。
+- **Milltina 実測 `collisionRadius`**: `Big100_Cow0 = 0.060m`, `Big100_Cow100 = 0.068m`, `Cow100_PlusXL = 0.082m`（`PlusXL` 判定は `Clamp01((collisionRadius - 0.072f) / 0.008f)`）。
+- **プレビュー配信規約**: `record_unity_preview.ps1` の旧 `-NotifyMobile` は使わず、必ず `scripts/deliver_preview.ps1` で `verify_mp4.py` 検証＋ノイズ除外＋送信を一括実行する。
 
 ## 4. 次に実行すべき具体的なタスク
-- **ユーザーレビュー確認**: モバイル送信済みの `work_unity/previews/vmd_girl_raw_v01.mp4`（右上タイムコード基準）について、抽出したい時間帯（秒数）・姿勢方針（元脚 IK 維持 vs 膝立ち/正座固定）・胸接触／手 IK／GPZ ソケット適用の有無を確認する。
-- **Workflow C - Step 1（トリミング＆ループ派生＋プレビュー）**: ユーザー指定区間を `MotionClipDerivativeTool.cs` で軽量シームレスループ `.anim` へ派生し、プレビュー MP4 を撮影・`.\scripts\deliver_preview.ps1` で検証＆モバイル送信して承認を得る。
-- **Workflow C - Step 2（正式統合・3 体型検証・マージ）**: 承認後、`MotionAnimatorIntegrationTool.cs` で `Paizuri_Vol1_Approved/`・`CharacterMotionController.controller` へ統合＆3 体型検証（必要に応じて 3 体型正面／斜め横 3/4 プレビュー撮影）を行い、未追跡の 121 MB 生クリップ `VMD_Girl/` をコミット対象外のまま整理して `feature_vmd_girl` へコミット＆プッシュ（承認時に `dev` へマージ＆プッシュ）。
+- **Workflow C — Step 2（正式統合・検証・コミット）**:
+  1. `unity_project/Assets/Editor/PipelineTools/MotionAnimatorIntegrationTool.cs` に新規正座ステート（`MotionIndex=5` 想定、必要に応じて対応する膝立ちスロット方針をユーザーへ確認）を追加し、`SelfHandBreastStateBehaviour` へ `contactMode = ForearmCradleHug`, `liftFollowGain = 1.15`, `underLiftHeightMeters = 0.012`, `squeezeStrength = 0.92`, `cleavageSocketMode = Normal` を設定する。
+  2. `.\scripts\unity_batch.ps1 -Method MotionAnimatorIntegrationTool.WireSelfHandAndRebuildControllerBatch -MethodArgs "-promotePairs","Assets/GameCharacters/Common/Motions/VMD_Girl_Derived/VMD_Seiza_Girl05_ArmHug.anim=<昇格先名>" -Pattern PROMOTE_CLIP_OK,INTEGRATION_STATE_CHECK,FIT_3D_DIAG,SOCKET_DEPTH_DIAG` を実行し、`states_passed == state_count`・3体型診断通過を確認する。
+  3. 必要に応じて `.\scripts\record_unity_preview.ps1 -Mode ThreeVariantsSocket -MotionIndex <新Index>` で統合後3体型プレビューを撮影し、`.\scripts\deliver_preview.ps1` で検証＆モバイル送信後、承認を得てコミット＆プッシュする。
