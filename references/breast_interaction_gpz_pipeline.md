@@ -1,11 +1,11 @@
 # 胸接触モーション・手密着 IK・商用 OpenXR GPZ 谷間ソケット開発リファレンス
 
-> **目次（必要な章だけ `StartLine` 指定で部分読み込みしてトークン節約）**:
-> - `L15` §1 コンポーネント構成とフレーム実行順（閉ループ同期）
-> - `L42` §2 商用 OpenXR × GPZ シェーダー仕様・ハマりポイント
-> - `L75` §3 3体型自動フィット・胸 SoftBody・親指密着基準値
-> - `L99` §4 谷間ソケット（縦/普通）＆ワールド固定プラグ・正座知見
-> - `L142` §5 新規類似モーション追加・検証の標準手順
+> **目次（必要な章だけ `offset` 指定で部分読み込みしてトークン節約）**:
+> - `L16` §1 コンポーネント構成とフレーム実行順（閉ループ同期）
+> - `L43` §2 商用 OpenXR × GPZ シェーダー仕様・ハマりポイント
+> - `L76` §3 3体型自動フィット・胸 SoftBody・親指密着基準値
+> - `L100` §4 谷間ソケット（縦/普通）・正座知見・§4.5 `ForearmCradleHug` 3体型谷間密着キャリブレーション（`L140`）
+> - `L169` §5 新規類似モーション追加・検証の標準手順（高速 `-diagnoseOnly` ループ）
 
 本ドキュメントは、`feature_workC`（`Paizuri_Vol1` 膝立ち/正座 8モーション × 3体型 `Big100_Cow0` / `Big100_Cow100` / `PlusXL`）の試行錯誤で確立した再現性の高い設計原則・ハマりポイント・定量検証基準・再利用ツールの使い方をまとめた専用リファレンスです。
 今後、類似モーション（VMD 取り込み、新規アニメーション、別姿勢・別キャラ展開など）を別スレッドで実装する際は、必ず本書の内容を前提にして作業してください。
@@ -137,30 +137,56 @@
    - `Spine/Chest Front-Back` だけ減衰させても `RootQ`（骨盤ピッチ `10.4°` 揺れ）と `RootT.z` が残ると頭部が `7.6cm` 前後し、さらに胸リフトと逆位相になって縦振幅を打ち消す。
    - **対策**: 平均姿勢を維持したまま `RootQ`（平均クォータニオンへ `Slerp 0.18`）・`RootT.z`（`0.18`）・`Spine/Chest Front-Back`（`0.25`）・`Head/Neck Nod`（`0.25`）を一括減衰させることで、`HeadZ` を **`7.77cm → 0.95cm`（`-88%`）** へ抑えつつ縦振幅とソケット奥行きも同時に改善できる。
 
+### 4.5 腕組み下支え（`HandContactMode.ForearmCradleHug`）＆3体型谷間密着キャリブレーション（`PZ1_Seiza_006_Girl05_ArmHug` / `v10` 確立値）
+両手を直接胸に当てる `BreastSurfaceSocketIK` とは異なり、**交差した前腕で胸を下から支え、両手のひらは反対側の肘を掴む（手〜胸の直接接触ゼロ）** モーション向けの専用モードです（既存 `MotionIndex=0..4` とは完全にゲート分離しビット同一を維持）。
+
+1. **3体型の実測 `collisionRadius` 固定ブレークポイント（推測・閾値ミス厳禁）**:
+   - `Big100_Cow0`: `collisionRadius = 0.060m`, `breastsCowWeight = 0` → `cowT = 0.0, xlT = 0.0`
+   - `Big100_Cow100`: `collisionRadius = 0.068m`, `breastsCowWeight = 100` → `cowT = 1.0, xlT = 0.0`
+   - `Cow100_PlusXL`: `collisionRadius = 0.082m`, `breastsCowWeight = 100` → **`xlT = Clamp01((collisionRadius - 0.072f) / 0.008f) = 1.0`**（※閾値を `0.085f` にすると `PlusXL` で `xlT = 0` になるため厳禁）。
+2. **なぜ単一スカラー `CleavSkinGap` では谷間密着を判定できないか（`CLEAV_2D_DIAG` 必須ルール）**:
+   - 胸骨付近（`z ≈ 0.085m`）の根元頂点は安静時から `x ≈ 0` にあるため、`minRightX - maxLeftX` の単一最小値だけ見ていると、**前面ドーム（`z = 0.11..0.16m`）が大きく V 字に開いていても `0mm` と誤判定**します。
+   - さらに CPU の `BakeMesh()` には GPU シェーダーの `GPZ_Dent`（標準半径 `42mm`）が含まれないため、直径 `34mm`（半径 `17mm`）のプラグより手前の谷間まで GPU 上で左右に押し広げられます。
+   - **正解**: `MotionClipDerivativeTool` の `-diagnoseOnly true` で出力される **`CLEAV_2D_DIAG` / `CLEAV_SLICE_F10`（`(y, z)` 2D スライス別の CPU & GPU `GPZ_Dent` シミュレーション値）** を使い、`CrossVerts == 0`、`GpuFrontOverlapBins == 0`、`GpuUpperMin >= -2.0mm`、`MidZAvg` 最小、`Strain <= 1.35x` を同時に満たすことを確認します。
+3. **非貫通で前面ドーム同士を密着させる直交ノブ設計（試行錯誤ループ防止）**:
+   - **NG（根元 `+X` 並進寄せ）**: `inwardGatherMeters` を大きく正（`+10..+18mm`）にすると、前面が閉じる前に胸骨奥・上部谷間が深く交差し（`CrossVerts > 0`, `GpuUpperMin = -8..-18mm`）、皮膚歪み `Strain` が `> 1.40x` に跳ね上がる。
+   - **OK（内向きヨー角 ＋ 横幅フラット化 ＋ 微小根元外側逃がし ＋ `minSepScale` 解除 ＋ プラグ密着 `GPZ_Dent`）**:
+     - `SelfHandBreastRigController.StepHandFit`（`v10` 確立値）:
+       - `baseGather = Lerp(-0.0068f, +0.0005f, cowT)`、`armInwardGather = Lerp(baseGather, -0.0045f, xlT)`（根元をわずかに外側へ逃がして上部・深部交差をゼロ化）
+       - `baseYaw = Lerp(18.5f, 16.0f, cowT)`、`armInwardYaw = Lerp(baseYaw, 19.8f, xlT)`（前面ドームを内側へスイングして密着；`SoftBodyBreastController` のコーン角上限を `40°` へ緩和）
+       - `baseMinSep = Lerp(0.874f, 0.928f, cowT)`、`armMinSepScale = Lerp(baseMinSep, 0.950f, xlT)`（`minSeparation` ロックを緩和し、分離方向を純粋な水平 `±X` に固定して上下逆位相キックを防止 → `LR_Corr = +1.00`）
+       - `baseLatSq = Lerp(0.054f, 0.088f, cowT)`、`armLatSqueeze = Lerp(baseLatSq, 0.135f, xlT)`（前軸伸長なしの Chest-Right 横幅フラット化で内壁同士を面接触させつつ `Strain <= 1.34x` に抑制）
+       - `PlusXL` 専用下支えリフト: `xlCradleLift = +12.5mm`, `xlCradlePitch = +12.0°`
+     - `GPZOpenXRContactBridge`（`ForearmCradleHug` 専用設定）:
+       - `enableArmHugTouchDimples = false`（`Touch = 0`：指凹み完全無効化）
+       - 前腕8球 `GPZ_Squish`（4L + 4R）: `EffectiveArmSquishMaxMeters >= 0.032f`（バウンス最深時でもシェーダーのクレーター切断段差 `CraterVerts` をゼロに維持）
+       - プラグ外周フィット凹み: `armNormalDentRadiusMeters = 0.028f`, `armNormalDentDepthMeters = 0.016f`（`17mm` プラグ周囲だけを凹ませ、プラグ手前の谷間密着を維持）
+     - Animator State（`SelfHandBreastStateBehaviour`）設定値:
+       - `overrideContactMode = true`, `stateContactMode = HandContactMode.ForearmCradleHug`, `liftFollowGain = 1.15f`, `underLiftHeightMeters = 0.012f`, `squeezeStrength = 0.92f`, `cleavageSocketMode = CleavageSocketMode.Normal`
+
 ---
 
-## 5. 新規類似モーション追加・検証の標準手順
+## 5. 新規類似モーション追加・検証の標準手順（省トークン・最短ルート）
 
-1. **クリップ登録と自動検証（Unity バッチモード）**
+`references/cli_tools.md` の 1 行ラッパーをそのまま使用します（生 `Unity.exe` コマンドの手書き禁止）。
+
+1. **Step 1 の C# パラメータ調整は必ず `-diagnoseOnly true`（約 15 秒）で回す**
    ```powershell
-   $p = Start-Process -FilePath "D:\vr-workspace\u\6000.3.30f1\Editor\Unity.exe" -ArgumentList @("-batchmode","-nographics","-quit","-projectPath","D:\vr-workspace\project\unity_project","-executeMethod","VRGame.Editor.PipelineTools.MotionAnimatorIntegrationTool.WireSelfHandAndRebuildControllerBatch","-logFile","D:\vr-workspace\project\work_unity\last_run.log") -NoNewWindow -Wait -PassThru
+   .\scripts\unity_batch.ps1 -Method MotionClipDerivativeTool.DeriveVmdWorldUpperOnFixedLowerBatch -MethodArgs "-outputFolder","Assets/GameCharacters/Common/Motions/<Dir>","-clipName","<Clip>","-contactMode","ForearmCradleHug","-liftFollowGain","1.15","-underLiftMeters","0.012","-squeezeStrength","0.92","-diagnoseOnly","true" -Pattern ARM_BREAST_DIAG,ARM_PLUG_DIAG,CLEAV_2D_DIAG,CLEAV_SLICE_F10,VMD_DERIVED_DIAG
    ```
-   - `EXIT=0`, `MatsWithTex == MatsTotal`, `ErrShaders == 0`, `FIT_3D_DIAG`, `SOCKET_DEPTH_DIAG` を確認。
-2. **プレビュー撮影（正面 `2×2` & 真上俯瞰 `2×1`）**
-   - **真正面確認は必ず `CamAzDeg = 0`（プラグ X 中心合わせ）**: `CamAzDeg = +10°` などわずかな水平角でも、手前に伸びる縦プラグが透視効果で右斜めに見えます。
-   - **真上俯瞰のカメラ仰角規約（`SlotFilter = vertical2`）**:
-     - 膝立ち1・2: **`CamElDeg = 66`**（`82°` 真上では前傾頭部・髪が視線を遮るため）
-     - 正座1・2: **`CamElDeg = 56`**（`66°` では `Seiza_002` の頭部が視線を `-4.3cm` 遮るため、`isTopDown = camElDeg >= 45f` かつ `TOP_DOWN_HEAD_CHECK > 0cm` を確認）
-   - 実行コマンド例（`-VariantIndex`: `0=Cow100`, `1=Big100_Cow0`, `2=PlusXL`, `-PostureMode`: `0=Kneel`, `1=Seiza`）：
+2. **Step 2 クリップ昇格・Controller 再構築・3体型一括検証**
+   ```powershell
+   .\scripts\unity_batch.ps1 -Method MotionAnimatorIntegrationTool.WireSelfHandAndRebuildControllerBatch -MethodArgs "-promotePairs","Assets/GameCharacters/Common/Motions/<Dir>/<Src>.anim=<DstName>" -Pattern PROMOTE_CLIP_OK,INTEGRATION_VARIANT_CHECK,INTEGRATION_STATE_CHECK,FIT_3D_DIAG,SOCKET_DEPTH_DIAG
+   ```
+   - `EXIT=0`, `states_passed == state_count`, `verified_variants == 3`, `MatsWithTex == MatsTotal`, `ErrShaders == 0`, `Dent = 120/120` を確認。
+3. **プレビュー撮影（正面 `CamAzDeg = 0` 必須 ＆ 斜め横 3/4 / 真上俯瞰）と一括検証配信**
+   - **真正面確認は必ず `CamAzDeg = 0`（プラグ X 中心 `BaseScrX=0.500, TipScrX=0.500`）**。
+   - **真上俯瞰のカメラ仰角規約（`SlotFilter = vertical2`）**: 膝立ち1・2 = **`CamElDeg = 66`**、正座1・2 = **`CamElDeg = 56`**（`TOP_DOWN_HEAD_CHECK > 0cm`）。
+   - **統合後 3 体型横並び（`ThreeVariantsSocket`）**:
      ```powershell
-     .\scripts\record_unity_preview.ps1 -Mode FourMotionsSocketGrid -VariantIndex 0 -PostureMode 1 -SlotFilter all4 -Scene "Assets/Scenes/MilltinaMotionTest.unity" -Output "work_unity/previews/<name>_front.mp4" -TileSize 500 -TileHeight 500 -Fps 30 -Duration 4.0 -CamAzDeg 0 -CamElDeg 12
-     .\scripts\record_unity_preview.ps1 -Mode FourMotionsSocketGrid -VariantIndex 0 -PostureMode 1 -SlotFilter vertical2 -Scene "Assets/Scenes/MilltinaMotionTest.unity" -Output "work_unity/previews/<name>_topdown.mp4" -TileSize 600 -TileHeight 600 -Fps 30 -Duration 4.0 -CamAzDeg 0 -CamElDeg 56
+     ./scripts/record_unity_preview.ps1 -Mode ThreeVariantsSocket -Scene "Assets/Scenes/MilltinaMotionTest.unity" -Output "work_unity/previews/<name>_3v_closeup.mp4" -MotionIndex <Idx> -TileSize 440 -TileHeight 480 -Fps 30 -Duration 4.0 -CamAzDeg 0 -CamElDeg 12 -CameraFraming closeup
+     ./scripts/record_unity_preview.ps1 -Mode ThreeVariantsSocket -Scene "Assets/Scenes/MilltinaMotionTest.unity" -Output "work_unity/previews/<name>_3v_fullbody.mp4" -MotionIndex <Idx> -TileSize 440 -TileHeight 520 -Fps 30 -Duration 4.0 -CamAzDeg 55 -CamElDeg 10 -CameraFraming fullbody
+     ./scripts/deliver_preview.ps1 -Mp4 "work_unity/previews/<name>_3v_closeup.mp4" -Message "<Summary>" -Grid 3x1 -TopPad 40 -Segments 2
      ```
-   - ログで全スロット `BaseScrX=0.500 TipScrX=0.500`, `OOF=0`, `MatsWithTex=6/6`, `ErrShaders=0` を確認し、`ffprobe` + `ffmpeg signalstats` 検証後に `scripts/notify_mobile.py --mp4` で送信。
-3. **Git コミット前のバッチモードノイズ除外（必須）**
-   - Unity バッチモード起動で自動的に触られる以下5ファイルは変更意図がなければ必ず `git checkout --` で戻してからコミットする：
-     - `unity_project/Assets/GameCharacters/Milltina/Materials/Milltina_Face_Alpha.mat`
-     - `unity_project/Assets/GameCharacters/Milltina/Materials/Milltina_Hair_Alpha.mat`
-     - `unity_project/Assets/Scenes/MilltinaMotionTest.unity.meta`
-     - `unity_project/Assets/XR/Settings/OpenXRPackageSettings.asset`
-     - `unity_project/ProjectSettings/lilToonSetting.json`
+4. **Git コミット前のバッチモードノイズ除外（必須）**
+   - `.\scripts\clean_unity_noise.ps1` 実行後、`git diff --numstat` で変更行数 `0 0`（LF/CRLF のみ）の `.mat` / `.unity` / `.meta` が残っていれば `git checkout -- <path>` で戻してからコミットする。

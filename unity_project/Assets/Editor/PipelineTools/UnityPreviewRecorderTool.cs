@@ -5771,8 +5771,19 @@ namespace VRGame.Editor.PipelineTools
                 if (errShaders > 0 || matsWithTex < totalMats)
                     throw new InvalidOperationException($"Material/Texture gate failed: MatsWithTex={matsWithTex}/{totalMats}, ErrShaders={errShaders}");
 
-                for (int posture = 0; posture < 2; posture++)
+                var refAnim = harness.variantInstances[order[0]].GetComponentInChildren<Animator>(true);
+                var activePostures = new List<int>();
+                for (int p = 0; p < 2; p++)
                 {
+                    if (refAnim != null && TryFindControllerStateBehaviour(refAnim.runtimeAnimatorController, p, motionIndex, out _, out _))
+                        activePostures.Add(p);
+                }
+                if (activePostures.Count == 0)
+                    throw new InvalidOperationException($"No state/SelfHandBreastStateBehaviour found on controller for MotionIndex={motionIndex} in PostureMode 0 or 1.");
+
+                for (int pIdx = 0; pIdx < activePostures.Count; pIdx++)
+                {
+                    int posture = activePostures[pIdx];
                     string bannerStateName = (posture == 0 ? "Kneel" : "Seiza") + $"_Idx{motionIndex}";
                     float bannerLiftGain = 0f, bannerUnderLiftMm = 0f;
 
@@ -5847,6 +5858,10 @@ namespace VRGame.Editor.PipelineTools
                             float grabW = bhv.enableSelfHandGrab ? bhv.selfGrabWeight : 0f;
                             float adhW = bhv.enableSelfHandGrab ? bhv.palmAdhesionStrength : 0f;
                             float uLift = bhv.enableSelfHandGrab ? bhv.underLiftHeightMeters : 0f;
+                            if (bhv.overrideContactMode)
+                                rig.SetContactModeOverride(true, bhv.stateContactMode);
+                            else
+                                rig.ClearContactModeOverride();
                             rig.ResetWeightsImmediate(fitW, grabW, bhv.squeezeStrength, bhv.liftFollowGain, adhW, uLift);
                             rig.SetInteractionTargets(fitW, grabW, bhv.squeezeStrength, bhv.liftFollowGain, bhv.blendSpeed, adhW, uLift, mode);
                             if (bhv.overrideJointAngles)
@@ -5944,8 +5959,8 @@ namespace VRGame.Editor.PipelineTools
                                     if (lcFront > -900f && lcFront < worstBackCleavFrontZ) worstBackCleavFrontZ = lcFront;
                                 }
                             }
-                            bool isShallow = (sb.rigTuning.breastsCowWeight < 50f && (motionIndex < 2 || motionIndex == 4));
-                            float extraDepthInset = (motionIndex == 0 || motionIndex == 2 || motionIndex == 4) ? 0.012f : (isShallow ? 0.008f : 0f);
+                            bool isShallow = (sb.rigTuning.breastsCowWeight < 50f && (motionIndex < 2 || motionIndex >= 4));
+                            float extraDepthInset = (motionIndex == 0 || motionIndex == 2 || motionIndex >= 4) ? 0.012f : (isShallow ? 0.008f : 0f);
                             GPZOpenXRContactBridge.ComputeForwardTiltedNormalPlug(
                                 nomBase.x, nomBase.y, nomBase.z,
                                 plugLen, plugRad,
@@ -6108,8 +6123,8 @@ namespace VRGame.Editor.PipelineTools
                     string safeState = bannerStateName.Replace(":", "\\:").Replace("'", "");
                     string framingTag = isFullBody ? $"Side 3/4 Full-Body Az={frontAzDeg:F0}deg" : "GPZ Normal Socket";
                     string bannerTitle = string.Format(CultureInfo.InvariantCulture,
-                        "[{0}/2] {1}  (Posture={2}, MotionIndex={3}, LiftGain={4:F2}, UnderLift={5:F0}mm, {6})",
-                        posture + 1, safeState, posture, motionIndex, bannerLiftGain, bannerUnderLiftMm, framingTag);
+                        "[{0}/{1}] {2}  (Posture={3}, MotionIndex={4}, LiftGain={5:F2}, UnderLift={6:F0}mm, {7})",
+                        pIdx + 1, activePostures.Count, safeState, posture, motionIndex, bannerLiftGain, bannerUnderLiftMm, framingTag);
 
                     string fc =
                         $"[0:v]drawbox=x=0:y=ih-28:w=iw:h=28:color=black@0.72:t=fill," +
@@ -6184,7 +6199,7 @@ namespace VRGame.Editor.PipelineTools
 
             try { Directory.Delete(DefaultTempFramesDir, true); } catch { }
 
-            int totalFramesAll = totalFramesPerSeg * 2;
+            int totalFramesAll = totalFramesPerSeg * segPaths.Count;
             float totalDurSec = (float)totalFramesAll / fps;
             long sizeBytes = new FileInfo(outputMp4Path).Length;
             string projectRootNorm = Path.GetFullPath(Path.Combine(Application.dataPath, "..", ".."));

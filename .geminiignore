@@ -10,3 +10,6 @@ unity_project/UserSettings/
 *.fbx
 *.blend
 work_blender/*.log
+.opencode/
+opencode.json
+opencode.jsonc

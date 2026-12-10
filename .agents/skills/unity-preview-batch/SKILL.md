@@ -9,18 +9,23 @@ description: >-
 
 # Unity Batchmode Execution & Automated Preview MP4 Pipeline
 
-Use the 1-line CLI wrappers documented in [references/cli_tools.md](../../../references/cli_tools.md) instead of writing ad-hoc PowerShell commands.
+Use the 1-line CLI wrappers documented in [references/cli_tools.md](../../../references/cli_tools.md) instead of writing ad-hoc PowerShell commands or reading `UnityPreviewRecorderTool.cs` (`6,200+` lines).
+
+## Shell & Concurrency Rules (Read First)
+- **Bash / MSYS Terminal Harnesses (OpenCode / Hermes git-bash)**: Always invoke `.ps1` scripts via `powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "& ./scripts/<script>.ps1 ..."` so PowerShell array parameters (`-Pattern`, `-MethodArgs`, `-VariantIndices`) bind properly.
+- **Single Unity Instance Lock**: NEVER run two `unity_batch.ps1` or `record_unity_preview.ps1` commands in parallel against `unity_project/` (Unity will fail on the project lockfile); chain multiple captures sequentially with `;`.
 
 ## Standard Commands
 - **Non-rendering Unity batchmode**:
   ```powershell
-  .\scripts\unity_batch.ps1 -Method <ToolClass.MethodBatch> -Pattern <PREFIX1,PREFIX2>
+  .\scripts\unity_batch.ps1 -Method <ToolClass.MethodBatch> -Pattern PREFIX1,PREFIX2
   ```
+  Pass `-Pattern` as a PowerShell array (`PREFIX1,PREFIX2` or `'PREFIX1','PREFIX2'`), never a single quoted comma string (`'PREFIX1,PREFIX2'`), or log prefix filtering will match nothing beyond `RESULT_JSON:`.
 - **Automated GPU Preview MP4 (`< 8 MB`, H.264, `RESULT_JSON:`)**:
   ```powershell
   .\scripts\record_unity_preview.ps1 -Mode <Mode> -Scene <scene_path> -Output work_unity/previews/<name>_preview.mp4 -Fps 30 -Duration 4.0
   ```
-  Modes: `Single`, `NineGrid`, `BodyVariants`, `RealVsUnity6`, `SelfArmCompare`, `MotionClips`, `MotionCompare`, `ThreeVariantsMotion`, `FourMotionsSocketGrid`, `CustomClipsSocket`, `ThreeVariantsSocket` (`-MotionIndex`, `-CameraFraming closeup|fullbody`).
+  Modes: `Single`, `NineGrid`, `BodyVariants`, `RealVsUnity6`, `SelfArmCompare`, `MotionClips`, `MotionCompare`, `ThreeVariantsMotion`, `FourMotionsSocketGrid`, `CustomClipsSocket` (supports `-VariantIndices 0,1,2` to emit `*_cow100` / `*_cow0` / `*_plusxl` MP4s plus `-ContactMode`, `-LiftFollowGain`, `-UnderLiftMeters`, `-SqueezeStrength`), `ThreeVariantsSocket` (`-MotionIndex`, `-CameraFraming closeup|fullbody`).
   Use official Unity **XR Device Simulator** (Editor-only) for headset-free monitor VR testing.
 - **Verify + Clean Unity Noise + Mobile Deliver (1 command)**:
   ```powershell
@@ -30,6 +35,7 @@ Use the 1-line CLI wrappers documented in [references/cli_tools.md](../../../ref
   ```powershell
   .\scripts\clean_unity_noise.ps1
   ```
+  Also check `git diff --numstat`: if Unity touched `.mat`/`.unity`/`.meta` files with `0 0` changed lines (LF/CRLF-only touch), `git checkout -- <files>` them before staging.
 
 ## Critical Batchmode Physics & GPU Reliability Rules
 1. **Force Skinning Recalculation**: Any batchmode loop calling `cam.Render()` repeatedly inside one PlayerLoop tick MUST set `SkinnedMeshRenderer.forceMatrixRecalculationPerRender = true` and `updateWhenOffscreen = true` (restoring originals in `finally`); otherwise Unity caches Frame-0 skinning matrices (`PixelDiff = 0`).
