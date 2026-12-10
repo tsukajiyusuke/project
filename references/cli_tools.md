@@ -1,22 +1,35 @@
-# 定型 CLI ツール クイックリファレンス (`scripts/`)
+# 定型 CLI ツール ＆ C# エントリポイント クイックリファレンス (`scripts/`)
 
-コンテキスト消費とワンライナー書き直しを防ぐための再利用スクリプト一覧です。**各スクリプトのソースを読む必要はなく、下の 1 行コマンド例をそのまま使ってください。**
+コンテキスト消費・ワンライナー書き直し・巨大 `.cs` ファイルの全量読み込みを防ぐためのリファレンスです。**`scripts/*.ps1`・`*.py` や `PipelineTools/*.cs` の全体を読む必要はなく、下の 1 行コマンド例と行番号索引をそのまま使ってください。**
+
+> **シェル呼び出し注意（bash / MSYS 環境の場合）**:
+> `terminal` ツールが git-bash 等の場合は、`powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "& ./scripts/unity_batch.ps1 ..."` のように `powershell.exe` 経由で実行してください（配列引数 `-Pattern A,B` や `-VariantIndices 0,1,2` が正しく渡ります）。**同一 Unity プロジェクトに対するバッチの並列起動は禁止**（`;` で直列実行すること）。
 
 ## 1. Unity バッチモード実行＋ログ抽出 (`scripts/unity_batch.ps1`)
 - `work_unity/last_run.log` へ全ログを退避し、`RESULT_JSON:`・指定プレフィックス・コンパイルエラー（重複除去）・終了コードのみ表示。
 ```powershell
-.\scripts\unity_batch.ps1 -Method MotionClipDerivativeTool.DeriveVmdUpperOnFixedLowerBatch -Pattern VMD_LOWER_LOCK,VMD_DERIVED_DIAG
-.\scripts\unity_batch.ps1 -Method VmdMotionImportTool.ImportVmdFolderBatch -MethodArgs "-vmdFolder","assets_raw/motions_vmd" -Pattern VMD_
-.\scripts\unity_batch.ps1 -Method MotionAnimatorIntegrationTool.WireSelfHandAndRebuildControllerBatch -Pattern FIT_3D_DIAG,SOCKET_DEPTH_DIAG
+# VMD 生変換
+./scripts/unity_batch.ps1 -Method VmdMotionImportTool.ImportVmdFolderBatch -MethodArgs "-vmdFolder","assets_raw/motions_vmd","-vmdFilter","girl.vmd","-outputFolder","Assets/GameCharacters/Common/Motions/VMD_Girl","-clipPrefix","VMD_Girl_" -Pattern VMD_
+
+# 既に派生済みの .anim に対する高速 3 体型診断のみ実行（約 15 秒・.anim 再生成なし — C# パラメータ調整時は必ずこれを使う！）
+./scripts/unity_batch.ps1 -Method MotionClipDerivativeTool.DeriveVmdWorldUpperOnFixedLowerBatch -MethodArgs "-outputFolder","Assets/GameCharacters/Common/Motions/VMD_Girl_Derived","-clipName","VMD_Seiza_Girl05_ArmHug","-contactMode","ForearmCradleHug","-liftFollowGain","1.15","-underLiftMeters","0.012","-squeezeStrength","0.92","-diagnoseOnly","true" -Pattern ARM_BREAST_DIAG,ARM_PLUG_DIAG,CLEAV_2D_DIAG,CLEAV_SLICE_F10,VMD_DERIVED_DIAG
+
+# Workflow C Step 2: 正式昇格・AnimatorController 再構築・Base Prefab 配線・3 体型一括検証
+./scripts/unity_batch.ps1 -Method MotionAnimatorIntegrationTool.WireSelfHandAndRebuildControllerBatch -MethodArgs "-promotePairs","Assets/GameCharacters/Common/Motions/VMD_Girl_Derived/VMD_Seiza_Girl05_ArmHug.anim=PZ1_Seiza_006_Girl05_ArmHug" -Pattern PROMOTE_CLIP_OK,INTEGRATION_VARIANT_CHECK,INTEGRATION_STATE_CHECK,FIT_3D_DIAG,SOCKET_DEPTH_DIAG
 ```
 - 主なオプション: `-Project vrc_ref_project`（Unity 2022.3.22f1 自動選択）、`-Graphics`（`-nographics` を外す）、`-DryRun`。
-- ※プレビュー MP4 録画は下の `scripts/record_unity_preview.ps1` を使用（`-ExtraArgs` で将来の新引数にも対応可）。
+- 注意: `-Pattern` は必ず配列（`PREFIX1,PREFIX2`）で渡すこと（単一クォート文字列 `'PREFIX1,PREFIX2'` にしない）。
 
 ## 1.5 プレビュー MP4 録画・3体型一括撮影 (`scripts/record_unity_preview.ps1`)
-- `CustomClipsSocket` の `-VariantIndices 0,1,2` で `cow100` / `cow0` / `plusxl` の 3 体型 MP4 を 1 コマンドで順次生成（`UnityPreviewRecorderTool.cs` の読み込み不要）。
+- `CustomClipsSocket` の `-VariantIndices 0,1,2` で `cow100` / `cow0` / `plusxl` の 3 体型 MP4（正面＋斜め横 3/4 の `2x1`）を 1 コマンドで順次生成。
+- `ThreeVariantsSocket` は統合済み `CharacterMotionController.controller` 上の指定 `-MotionIndex` を読み取り、3 体型横並び（`3x1`：定義済み姿勢のみ自動抽出）を録画。
 ```powershell
-.\scripts\record_unity_preview.ps1 -Mode CustomClipsSocket -Scene Assets/Scenes/MilltinaMotionTest.unity -MotionFolder Assets/GameCharacters/Common/Motions/VMD_Girl_Derived -Output work_unity/previews/out_v01.mp4 -VariantIndices 0,1,2 -TileSize 500 -TileHeight 540 -Fps 30 -Duration 4.0 -CamAzDeg 0 -CamElDeg 12 -ContactMode ForearmCradleHug -LiftFollowGain 1.15 -UnderLiftMeters 0.012 -SqueezeStrength 0.92
-.\scripts\record_unity_preview.ps1 -Mode ThreeVariantsSocket -Scene Assets/Scenes/MilltinaMotionTest.unity -Output work_unity/previews/out_3v.mp4 -MotionIndex 4 -CameraFraming closeup -Duration 4.0
+# Step 1: 派生フォルダ内のクリップを 3 体型一括撮影（*_cow100.mp4, *_cow0.mp4, *_plusxl.mp4）
+./scripts/record_unity_preview.ps1 -Mode CustomClipsSocket -Scene Assets/Scenes/MilltinaMotionTest.unity -MotionFolder Assets/GameCharacters/Common/Motions/VMD_Girl_Derived -Output work_unity/previews/out_v01.mp4 -VariantIndices 0,1,2 -TileSize 500 -TileHeight 540 -Fps 30 -Duration 4.0 -CamAzDeg 0 -CamElDeg 12 -ContactMode ForearmCradleHug -LiftFollowGain 1.15 -UnderLiftMeters 0.012 -SqueezeStrength 0.92
+
+# Step 2: 統合後コントローラ駆動の 3 体型横並び（正面クローズアップ / 斜め横 3/4 全身）
+./scripts/record_unity_preview.ps1 -Mode ThreeVariantsSocket -Scene Assets/Scenes/MilltinaMotionTest.unity -Output work_unity/previews/out_3v_closeup.mp4 -MotionIndex 5 -TileSize 440 -TileHeight 480 -Fps 30 -Duration 4.0 -CamAzDeg 0 -CamElDeg 12 -CameraFraming closeup
+./scripts/record_unity_preview.ps1 -Mode ThreeVariantsSocket -Scene Assets/Scenes/MilltinaMotionTest.unity -Output work_unity/previews/out_3v_fullbody.mp4 -MotionIndex 5 -TileSize 440 -TileHeight 520 -Fps 30 -Duration 4.0 -CamAzDeg 55 -CamElDeg 10 -CameraFraming fullbody
 ```
 - 主なオプション: `-ContactMode BreastSurfaceSocketIK|ForearmCradleHug`, `-LiftFollowGain`, `-UnderLiftMeters`, `-SqueezeStrength`, `-ExtraArgs "-foo","bar"`, `-DryRun`。
 - ※`-NotifyMobile`（検証スキップ旧機能）は使わず、必ず下の `deliver_preview.ps1` 経由で検証＋配信する。
@@ -26,41 +39,40 @@
 ```powershell
 python scripts/verify_mp4.py work_unity/previews/out.mp4 --grid 2x1 --top-pad 40 --segments 2
 ```
-- 主なオプション: `--max-mb 8`, `--tiles x:y:w:h,...`, `--min-motion 0.05`。終了コード `0=PASS / 1=FAIL`。
 
 ## 3. 検証 → ノイズ除去 → モバイル通知の一括配信 (`scripts/deliver_preview.ps1`)
 - `verify_mp4.py`（FAIL 時は通知を自動中止）→ `clean_unity_noise.ps1` → `notify_mobile.py --mp4` を 1 コマンドで実行。
 ```powershell
-.\scripts\deliver_preview.ps1 -Mp4 work_unity/previews/out.mp4 -Message "Workflow C Step 1" -Grid 2x1 -TopPad 40 -Segments 2
+# CustomClipsSocket (2x1 タイル) の配信
+./scripts/deliver_preview.ps1 -Mp4 work_unity/previews/out_v01_cow100.mp4 -Message "Workflow C Step 1 (Cow100)" -Grid 2x1 -TopPad 40 -Segments 2
+
+# ThreeVariantsSocket (3x1 タイル) の配信
+./scripts/deliver_preview.ps1 -Mp4 work_unity/previews/out_3v_closeup.mp4 -Message "Workflow C Step 2 (3-Variant Close-Up)" -Grid 3x1 -TopPad 40 -Segments 2
 ```
-- 主なオプション: `-SkipClean`, `-Force`, `-DryRun`。
 
 ## 4. Unity バッチモード自動変更ノイズ除外 (`scripts/clean_unity_noise.ps1`)
-- `Milltina_Face_Alpha.mat` / `Milltina_Hair_Alpha.mat` / `MilltinaMotionTest.unity.meta` / `OpenXRPackageSettings.asset` / `lilToonSetting.json` のうち変更済みのみ `git checkout --` で戻す。
+- `Milltina_Face_Alpha.mat` / `Milltina_Hair_Alpha.mat` / `MilltinaMotionTest.unity.meta` / `OpenXRPackageSettings.asset` / `lilToonSetting.json` の自動変更を `git checkout --` で戻す。
 ```powershell
-.\scripts\clean_unity_noise.ps1          # 戻す
-.\scripts\clean_unity_noise.ps1 -List    # 確認のみ（ドライラン）
+./scripts/clean_unity_noise.ps1
+```
+- コミット前はさらに `git diff --numstat` を確認し、変更行数 `0 0`（改行コード LF/CRLF のみ）の `.mat`/`.unity`/`.meta` があれば `git checkout -- <path>` で戻すこと。
+
+## 5. VMD モーション解析 (`scripts/inspect_vmd.py`) ＆ `.anim` カーブ統計 (`scripts/anim_curve_stats.py`)
+```powershell
+python scripts/inspect_vmd.py assets_raw/motions_vmd/girl.vmd --bones 上半身,左ひじ --k 4
+python scripts/anim_curve_stats.py unity_project/Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_Seiza_003.anim --filter "Spine|Chest|Head|Arm"
 ```
 
-## 5. VMD モーション解析 (`scripts/inspect_vmd.py`)
-- `.vmd`（CP932）のヘッダ・フレーム長・動いているボーン一覧・推定ループ周期・モーフを出力。
-```powershell
-python scripts/inspect_vmd.py                                                # assets_raw/motions_vmd/*.vmd 全体
-python scripts/inspect_vmd.py assets_raw/motions_vmd/alt*.vmd --bones 上半身,左ひじ --k 4
-```
+## 6. 主要 C# ファイル・バッチメソッド行番号マップ（部分読み込み専用）
+巨大 `.cs` を編集する必要がある場合は、**全体を読まずに以下の `offset`（行番号）付近だけを `read_file` で部分読み込み**してください。
 
-## 6. Unity `.anim` カーブ統計・横並び比較 (`scripts/anim_curve_stats.py`)
-- `.anim` YAML をコンテキストへ載せずに `m_FloatCurves` の `min/avg/max/span` を 0.1 秒で集計・比較。
-```powershell
-python scripts/anim_curve_stats.py Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_Kneel_003.anim Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_Seiza_001.anim --filter "Spine|Chest|Head|Leg" --compare
-```
-
-## 7. `PipelineTools` 主要バッチメソッド引数チートシート（巨大 `.cs` 読み込み回避用）
-- **`MotionClipDerivativeTool.DeriveVmdWorldUpperOnFixedLowerBatch`**（VMD 上半身＋固定下半身の派生＋3体型診断）:
-  - `-vmdClip <asset>`, `-refLowerClip <asset>`, `-outputFolder <dir>`, `-clipName <name>`, `-startFrame <int>`, `-endFrame <int>`, `-fps 30`, `-symmetrizeArms true|false`, `-copyRightFingersToLeft true|false`, `-spineBasePitchDeg`, `-chestBias`, `-headNodBias`, `-upwardShPump`, `-upwardArmPump`, `-seizaBounceLegStretch`, `-squeezeStrength`, `-liftFollowGain`, `-underLiftMeters`, `-contactMode BreastSurfaceSocketIK|ForearmCradleHug`
-  - 推奨 `-Pattern`: `ARM_BREAST_DIAG,ARM_PLUG_DIAG,ARMHUG_DEEP_DIAG,VMD_DERIVED_DIAG`
-- **`MotionAnimatorIntegrationTool.WireSelfHandAndRebuildControllerBatch`**（昇格・コントローラ再構築・3体型検証）:
-  - `-promotePairs "<srcAsset>=<dstClipName>"`（複数時は `;` 区切り）
-  - 推奨 `-Pattern`: `PROMOTE_CLIP_OK,INTEGRATION_STATE_CHECK,FIT_3D_DIAG,SOCKET_DEPTH_DIAG`
-- **`VmdMotionImportTool.ImportVmdFolderBatch`**（VMD 生変換）:
-  - `-vmdFolder`, `-vmdFilter`, `-outputFolder`, `-clipPrefix` / 推奨 `-Pattern`: `VMD_`
+| ファイル | 行数 | 主要メソッド / セクション（`offset` 目安） |
+| :--- | :---: | :--- |
+| `SoftBody/SoftBodyBreastController.cs` | ~1,280 | `L147` `SetExtraUnderSupportCradle`（下支え・谷間寄せ・`minSepScale`・`lateralSqueeze`）, `L498` 左右乳房非貫通分離, `L1090` 横フラット化スケール, `L1200` コーン角制限 |
+| `SoftBody/SelfHandBreastRigController.cs` | ~1,675 | `L906` `StepHandFit`（3体型 `cowT`/`xlT` 自動補間・`ForearmCradleHug` 谷間密着係数）, `L980` `StepPostSoftBodyContactIK`（閉ループ手/親指 IK ＆ 腕組み下支え IK） |
+| `SoftBody/SelfHandBreastStateBehaviour.cs` | ~115 | Animator State 別の `liftFollowGain`, `underLiftHeightMeters`, `squeezeStrength`, `cleavageSocketMode`, `overrideContactMode` |
+| `SoftBody/GPZOpenXRContactBridge.cs` | ~870 | `L98` `ForearmCradleHug` 専用 `armNormalDentRadiusMeters` (`0.028m`) / `EffectiveArmSquishMaxMeters` (`>=0.032m`), `L443` `ApplyGPZContactsToRenderer`, `L620` `_GPZ_Dent*` MPB 出力 |
+| `PipelineTools/MotionAnimatorIntegrationTool.cs` | ~1,970 | `L47` ステート別推奨値ヘルパー, `L132` `WireSelfHandAndRebuildControllerBatch` (`-promotePairs`), `L895` `VerifyThreeVariantsFitAndGrab`, `L1235` `VerifyCleavageSocketsAndFixedPlug` |
+| `PipelineTools/MotionClipDerivativeTool.cs` | ~5,470 | `L3166` `DeriveVmdWorldUpperOnFixedLowerBatch`（`-diagnoseOnly`, `-contactMode`, `-seizaBounceLegStretch`, `-copyRightFingersToLeft`）, `L5060` `RunVmdDerivedFullInteractionDiagnostic`（`CLEAV_2D_DIAG` / `CLEAV_SLICE_F10`） |
+| `PipelineTools/UnityPreviewRecorderTool.cs` | ~6,280 | `L4992` `RecordCustomClipsSocketPreviewBatch`, `L5580` `RecordThreeVariantsSocketMotionBatch` |
+| `PipelineTools/VmdMotionImportTool.cs` | ~950 | `L140` `ImportVmdFolderBatch`（`-vmdFolder`, `-vmdFilter`, `-outputFolder`, `-clipPrefix`） |

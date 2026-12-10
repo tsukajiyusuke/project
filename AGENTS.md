@@ -7,10 +7,11 @@
 - **Reuse-First & Reusable Editor Tools**:
   - Prioritize free/existing project scenes, official Unity/OpenXR samples, presets, or verified commercial-safe assets. If a paid Asset Store package is needed, propose it and **STOP for human approval**. Never use assets with unclear commercial rights.
   - **NEVER write one-off Editor scripts or edit raw `.unity`/`.prefab` YAML directly.** Parameterize and reuse tools under `unity_project/Assets/Editor/PipelineTools/`.
-- **Token & Context Saving Rule (CRITICAL)**:
+- **Token, Context & Fast-Iteration Rules (CRITICAL)**:
   - **NEVER** load MP4 videos, preview images, or raw `.unity`/`.prefab`/`.anim` YAML files into LLM context.
-  - **NEVER** scan `unity_project/Library/`, `Temp/`, `Logs/`, or `.meta` files.
-  - Redirect verbose Blender/Unity stdout to `work_blender/last_run.log` / `work_unity/last_run.log` and filter only `RESULT_JSON:` and errors.
+  - **NEVER** scan `unity_project/Library/`, `Temp/`, `Logs/`, `.meta` files, or read entire `PipelineTools/*.cs` (`2k–6k` lines) just to check CLI flags — read `references/cli_tools.md` first and jump only to indexed method lines when editing C#.
+  - Redirect verbose Blender/Unity stdout to `work_blender/last_run.log` / `work_unity/last_run.log` and filter only `RESULT_JSON:` and diagnostic prefixes via `scripts/unity_batch.ps1` (from bash/MSYS shells, run `powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "& ./scripts/..."`; never run two Unity batch jobs concurrently on the same project).
+  - **No Blind Parameter Sweeps**: When tuning 3-variant SoftBody/HandIK/GPZ parameters, use `-diagnoseOnly true` (~15s, no `.anim` re-bake) and follow the symptom→knob table in `.agents/skills/vmd-motion-gpz/SKILL.md` & `references/breast_interaction_gpz_pipeline.md` instead of trial-and-error Unity cold-start loops.
 - **On-Demand Skills & Technical References**: Detailed workflow procedures and calibration specs are offloaded to `.agents/skills/` and `references/` (indexed in `references/README.md`). Load ONLY the skill/reference matching the current task:
   - `vmd-motion-gpz`: Workflow C, VMD retargeting, Animator integration, 3-variant Hand IK / SoftBody / GPZ sockets
   - `unity-preview-batch`: Unity batchmode execution, GPU TDR / frozen-skinning / 4-bone guards, MP4 verification & mobile delivery
@@ -37,7 +38,7 @@
 ## 3. File Safety & Git運用・レビュー連携ルール
 - Never overwrite files in `assets_raw/`. Write outputs to `work_blender/`, `work_unity/`, `assets_ready/`, or `unity_project/` with version suffixes (`_v01`, `_v02`).
 - Keep raw `.unitypackage`, `assets_raw/`, `*.mp4`, logs, and VRC packages excluded via `.gitignore`, and track binary game assets under `unity_project/Assets/` (`.fbx`, `.png`, `.wav`, etc.) via Git LFS (`.gitattributes`) alongside their `.meta` files.
-- コード・スクリプト・設定・ドキュメントを変更してコミットする際は、意味のある単位でコミットメッセージ（目的・変更概要）を記載し、**コミット直後に毎回 `git push origin <現在のブランチ>` を実行する**。
+- コード・スクリプト・設定・ドキュメントを変更してコミットする際は、意味のある単位でコミットメッセージ（目的・変更概要）を記載し、**コミット直後に毎回 `git -c credential.helper= -c credential.helper=manager push origin <現在のブランチ>` を実行する**（ポータブル Git の `helper-selector` GUI 待機ハングを防止）。
 - コミット＆プッシュ前に `git status --short` で機密情報・`.unitypackage`・VRC関連ファイル・100MB超の非LFSファイルが含まれていないことを必ず確認する（Unity バッチ起動後は `.\scripts\clean_unity_noise.ps1` を実行）。
 - `git push --force` や `git reset --hard` などの破壊的操作は、ユーザーの明示的な許可なく実行しない。
 - プッシュが認証エラーやコンフリクト等で失敗した場合は、強制プッシュせずその場で停止してエラー内容を報告する。

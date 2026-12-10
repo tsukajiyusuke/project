@@ -11,30 +11,36 @@ description: >-
 
 Follow **Mode 1 (Step-by-Step Human-in-the-Loop Gate)**: execute ONLY ONE step per turn, deliver mobile notification, and STOP for human approval.
 
-## Mandatory References (Load on Demand)
-- CLI 1-line commands (do not read `scripts/*.ps1`/`*.py` source): [references/cli_tools.md](../../../references/cli_tools.md)
-- Detailed 3-variant Hand IK, SoftBody, and OpenXR GPZ socket calibration spec: [references/breast_interaction_gpz_pipeline.md](../../../references/breast_interaction_gpz_pipeline.md)
+## Mandatory References (Load Before Reading Any Large `.cs` File)
+- 1-line CLI wrappers & C# method line index (NEVER scan `2k–6k` line `PipelineTools/*.cs` to guess args): [references/cli_tools.md](../../../references/cli_tools.md)
+- 3-variant Hand IK, `ForearmCradleHug`, SoftBody & OpenXR GPZ socket calibration spec: [references/breast_interaction_gpz_pipeline.md](../../../references/breast_interaction_gpz_pipeline.md)
 
-## Workflow C - Step 1: Import / Derive & Preview
+## Workflow C - Step 1: Import / Derive & Fast 3-Variant Tuning
 1. **Inspect raw VMD before importing**:
-   - Run `D:\vr-workspace\project\.venv\Scripts\python.exe scripts/inspect_vmd.py assets_raw/motions_vmd/<file>.vmd` to check duration, bone keys, stage offsets (`全ての親`), and leg IK (`左足ＩＫ`/`右足ＩＫ`).
+   - `python scripts/inspect_vmd.py assets_raw/motions_vmd/<file>.vmd` (check duration, `全ての親` stage offset, `左足ＩＫ`/`右足ＩＫ`).
 2. **Import VMD to Unity Humanoid `.anim`**:
-   - Use reusable tool `unity_project/Assets/Editor/PipelineTools/VmdMotionImportTool.cs` via `scripts/unity_batch.ps1`:
-     ```powershell
-     .\scripts\unity_batch.ps1 -Method VmdMotionImportTool.ImportVmdFolderBatch -MethodArgs "-vmdFolder","assets_raw/motions_vmd","-vmdFilter","<file>.vmd","-outputFolder","Assets/GameCharacters/Common/Motions/<OutDir>","-clipPrefix","<Prefix>_" -Pattern VMD_
-     ```
+   - Run `VmdMotionImportTool.ImportVmdFolderBatch` via `./scripts/unity_batch.ps1` (see `references/cli_tools.md`).
    - Retargeting invariants: MMD left-handed -> Unity Y180, A-pose `38 deg` -> Milltina pure FBX bind T-pose (never `muscle=0`), subtract frame-0 `全ての親` stage offset, solve 2-bone analytical leg IK scaled to `tposeHipsY / 11.2f` when `足ＩＫ` exists.
-   - **Git 100 MB safety guard**: Long untrimmed raw `.anim` imports (e.g., > 60s YAML) can exceed 100 MB; keep raw full-length intermediate clips untracked locally and commit only trimmed loop-derived clips (`~2-8 MB`).
-3. **Derive / Edit**:
-   - Reuse parameterized methods in `unity_project/Assets/Editor/PipelineTools/MotionClipDerivativeTool.cs` (or Blender script in `work_blender/scripts/` for FBX derivations).
-   - Inspect `.anim` curves without loading YAML via `scripts/anim_curve_stats.py`.
+   - **Git 100 MB guard**: Never stage/commit untrimmed full-length raw `.anim` imports (`> 50–120 MB`); commit only trimmed loop-derived clips (`~2–8 MB`).
+3. **Derive & Fast 3-Variant Diagnostic Loop (Max 2–3 Runs — NEVER Blindly Sweep 10+ Runs)**:
+   - Derive clip once with `MotionClipDerivativeTool.DeriveVmdWorldUpperOnFixedLowerBatch` (or inspect curves via `scripts/anim_curve_stats.py`).
+   - **Fast C# tuning path (~15s)**: When adjusting SoftBody / HandIK / GPZ C# parameters on an existing derived `.anim`, ALWAYS pass `"-diagnoseOnly","true"` with `-Pattern ARM_BREAST_DIAG,ARM_PLUG_DIAG,CLEAV_2D_DIAG,CLEAV_SLICE_F10,VMD_DERIVED_DIAG` so Unity skips `.anim` regeneration and evaluates all 3 variants (`Cow100`, `Cow0`, `PlusXL`) in one pass.
+   - **Milltina 3-Variant Fixed Breakpoints** (do NOT guess radii):
+     - `Big100_Cow0`: `collisionRadius = 0.060m`, `breastsCowWeight = 0` (`cowT = 0, xlT = 0`)
+     - `Big100_Cow100`: `collisionRadius = 0.068m`, `breastsCowWeight = 100` (`cowT = 1, xlT = 0`)
+     - `Cow100_PlusXL`: `collisionRadius = 0.082m`, `breastsCowWeight = 100`, bone scale `(1.4, 1.2, 1.4)` (`xlT = Clamp01((r - 0.072f) / 0.008f) = 1`; NEVER use `0.085f` threshold or `xlT` stays `0`!)
+   - **Symptom → Orthogonal Knob Decision Table** (gate all new-mode overrides so existing `MotionIndex=0..4` states remain bit-identical):
+     - *Front cleavage V-gap open (`CLEAV_2D_DIAG MidZAvg > 5–8mm`)*: Do **NOT** rely on global `CleavSkinGap` (sternum vertices sit near `x = 0` and hide front V-gaps). Close front domes via **inward yaw (`16°..20°`) + Chest-Right lateral flattening (`lateralSqueeze = 0.05..0.14`, no axial stretch) + lowered `minSepScale` (`0.87..0.95`, pure `±X` push + cone clamp `>= 40°`)**. NEVER push root `+X` (`inwardGatherMeters > +5mm`), which causes deep sternum overlap and `Strain > 1.35x`.
+     - *Upper/deep cleavage overlap (`CrossVerts > 0` or `GpuUpperMin < -2mm`)*: Set `inwardGatherMeters` slightly **negative (`-4.5..-7.0mm` outward root relief)** while keeping inward yaw (`16°..20°`); roots separate cleanly while front domes stay kissing (`0..3mm`, `CrossVerts = 0`, `GpuFrontOverlapBins = 0`, `Strain <= 1.35x`).
+     - *Front seam pried open ONLY by GPU shader (`GpuMidMin` wider than CPU)*: Default `normalDentRadiusMeters = 0.042m` is wider than the `0.017m` plug; in `ForearmCradleHug`, use `armNormalDentRadiusMeters = 0.028m` / `armNormalDentDepthMeters = 0.016m` so `GPZ_Dent` hugs the plug without pushing front cleavage walls apart.
+     - *Breast tip crater / dimple artifact in `ForearmCradleHug`*: Keep `enableArmHugTouchDimples = false` (`Touch = 0`) and `EffectiveArmSquishMaxMeters >= 0.032m` so `GPZ_Squish` underside crease never hits the shader crater-cutoff step.
 4. **Preview & Deliver**:
-   - Record preview MP4 via `scripts/record_unity_preview.ps1` (see `unity-preview-batch` skill) and deliver via `scripts/deliver_preview.ps1`, then STOP and output the Mandatory Review Summary.
+   - Record 3-variant preview MP4s in 1 command via `./scripts/record_unity_preview.ps1 -Mode CustomClipsSocket -VariantIndices 0,1,2 ...` and verify/clean/deliver via `./scripts/deliver_preview.ps1`, then STOP with the Mandatory Review Summary.
 
 ## Workflow C - Step 2: Promote & Integrate into Unity
-1. **Protect existing states**: Keep `Paizuri_Vol1_Approved` existing states (`MotionIndex=0..3`) and `SoftBodyBreastController` behavior for `liftFollowGain <= 1.60` bit-identical.
+1. **Protect existing states**: Keep `Paizuri_Vol1_Approved` existing states (`MotionIndex=0..4`) and `SoftBodyBreastController` behavior for `BreastSurfaceSocketIK` bit-identical.
 2. **Promote & Rebuild Controller**:
-   - Configure state parameters (`liftFollowGain`, `underLiftHeightMeters`, `squeezeStrength`, `palmAdhesionStrength`, `cleavageSocketMode`) in `unity_project/Assets/Editor/PipelineTools/MotionAnimatorIntegrationTool.cs`.
+   - Configure state parameters (`liftFollowGain`, `underLiftHeightMeters`, `squeezeStrength`, `palmAdhesionStrength`, `cleavageSocketMode`, plus `overrideContactMode` / `stateContactMode = HandContactMode.ForearmCradleHug` for crossed-arm cradle clips) in `unity_project/Assets/Editor/PipelineTools/MotionAnimatorIntegrationTool.cs`.
    - Run promotion, `CharacterMotionController.controller` rebuild, Prefab/Scene wiring, and 3-variant diagnostics (`Big100_Cow0`, `Big100_Cow100`, `PlusXL`):
      ```powershell
      .\scripts\unity_batch.ps1 -Method MotionAnimatorIntegrationTool.WireSelfHandAndRebuildControllerBatch -MethodArgs "-promotePairs","<srcAssetPath>=<dstClipName>" -Pattern PROMOTE_CLIP_OK,INTEGRATION_STATE_CHECK,FIT_3D_DIAG,SOCKET_DEPTH_DIAG
@@ -42,4 +48,4 @@ Follow **Mode 1 (Step-by-Step Human-in-the-Loop Gate)**: execute ONLY ONE step p
 3. **Verify Gates**:
    - Confirm `EXIT=0`, `states_passed == state_count`, `verified_variants == 3`, `mats_with_tex == mats_total`, `err_shaders == 0`, `Dent = 120/120`, and review `FIT_3D_DIAG` / `SOCKET_DEPTH_DIAG` against [breast_interaction_gpz_pipeline.md](../../../references/breast_interaction_gpz_pipeline.md).
 4. **3-Variant Preview (when requested)**:
-   - Use `-Mode ThreeVariantsSocket -MotionIndex <idx>` (`-CameraFraming closeup` at `Az=0, El=12` and/or `-CameraFraming fullbody` at `Az=55, El=10`), verify & deliver via `scripts/deliver_preview.ps1`, then STOP for human approval before committing/merging.
+   - Use `-Mode ThreeVariantsSocket -MotionIndex <idx>` (`-CameraFraming closeup` at `Az=0, El=12` and/or `-CameraFraming fullbody` at `Az=55, El=10`; automatically renders only postures that define `<idx>`), verify & deliver via `scripts/deliver_preview.ps1` (`-Grid 3x1 -TopPad 40`), then STOP for human approval before committing/merging.
