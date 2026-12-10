@@ -1,5 +1,5 @@
 param(
-    [ValidateSet("Single", "NineGrid", "BodyVariants", "RealVsUnity6", "SelfArmCompare", "MotionClips", "MotionCompare", "ThreeVariantsMotion", "FourMotionsSocketGrid")]
+    [ValidateSet("Single", "NineGrid", "BodyVariants", "RealVsUnity6", "SelfArmCompare", "MotionClips", "MotionCompare", "ThreeVariantsMotion", "FourMotionsSocketGrid", "CustomClipsSocket")]
     [string]$Mode = "Single",
     [string]$Scene = "Assets/Scenes/MilltinaSoftBodyTest.unity",
     [string]$MotionFolder = "Assets/GameCharacters/Common/Motions/Paizuri_Vol1",
@@ -42,6 +42,7 @@ $executeMethod = switch ($Mode) {
     "MotionCompare"       { "VRGame.Editor.PipelineTools.UnityPreviewRecorderTool.RecordMotionComparePreviewBatch" }
     "ThreeVariantsMotion"   { "VRGame.Editor.PipelineTools.UnityPreviewRecorderTool.RecordThreeVariantsMotionPreviewBatch" }
     "FourMotionsSocketGrid" { "VRGame.Editor.PipelineTools.UnityPreviewRecorderTool.RecordFourMotionsSocketGridBatch" }
+    "CustomClipsSocket"     { "VRGame.Editor.PipelineTools.UnityPreviewRecorderTool.RecordCustomClipsSocketPreviewBatch" }
     default               { "VRGame.Editor.PipelineTools.UnityPreviewRecorderTool.SetupSimulatorAndRecordBatch" }
 }
 
@@ -71,6 +72,8 @@ if ($Mode -eq "Single") {
     $unityArgs += @("-tileWidth", "$TileSize", "-tileHeight", "$TileHeight", "-camAzDeg", "$CamAzDeg", "-camElDeg", "$CamElDeg", "-sequencePreset", $SequencePreset)
 } elseif ($Mode -eq "FourMotionsSocketGrid") {
     $unityArgs += @("-tileWidth", "$TileSize", "-tileHeight", "$TileHeight", "-camAzDeg", "$CamAzDeg", "-camElDeg", "$CamElDeg", "-slotFilter", $SlotFilter, "-variantIndex", "$VariantIndex", "-postureMode", "$PostureMode")
+} elseif ($Mode -eq "CustomClipsSocket") {
+    $unityArgs += @("-motionFolder", $MotionFolder, "-tileWidth", "$TileSize", "-tileHeight", "$TileHeight", "-camAzDeg", "$CamAzDeg", "-camElDeg", "$CamElDeg", "-variantIndex", "$VariantIndex")
 }
 
 $p = Start-Process -FilePath $unityExe -ArgumentList $unityArgs -Wait -PassThru

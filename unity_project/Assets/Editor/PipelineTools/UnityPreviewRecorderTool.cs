@@ -4981,6 +4981,582 @@ namespace VRGame.Editor.PipelineTools
         }
 
         /// <summary>
+        /// Reusable batchmode entry point: records arbitrary AnimationClips in -motionFolder with FULL closed-loop
+        /// breast interaction (SelfHandBreastRigController + VRMSpringBone + SoftBodyBreastController +
+        /// GPZOpenXRContactBridge 13.5cm unified world-fixed Normal socket) in side-by-side Front Close-Up (Az=0)
+        /// | Side 3/4 Full-Body views into a single compact H.264 MP4 (< 8MB).
+        /// </summary>
+        public static void RecordCustomClipsSocketPreviewBatch()
+        {
+            try
+            {
+                string[] args = Environment.GetCommandLineArgs();
+                string projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, "..", ".."));
+                string scenePath = GetArg(args, "-previewScene", "Assets/Scenes/MilltinaMotionTest.unity");
+                string motionFolder = GetArg(args, "-motionFolder", "Assets/GameCharacters/Common/Motions/VMD_Alt_Derived");
+                string outputArg = GetArg(args, "-previewOutput", "work_unity/previews/custom_clips_socket_v01.mp4");
+                string outputMp4 = Path.IsPathRooted(outputArg)
+                    ? outputArg
+                    : Path.GetFullPath(Path.Combine(projectRoot, outputArg));
+
+                int tileW = int.Parse(GetArg(args, "-tileWidth", "500"), CultureInfo.InvariantCulture);
+                int tileH = int.Parse(GetArg(args, "-tileHeight", "540"), CultureInfo.InvariantCulture);
+                int fps = int.Parse(GetArg(args, "-previewFps", "30"), CultureInfo.InvariantCulture);
+                float clipDur = float.Parse(GetArg(args, "-previewDuration", "4.0"), CultureInfo.InvariantCulture);
+                float camAzDeg = float.Parse(GetArg(args, "-camAzDeg", "0.0"), CultureInfo.InvariantCulture);
+                float camElDeg = float.Parse(GetArg(args, "-camElDeg", "12.0"), CultureInfo.InvariantCulture);
+                int variantIndex = int.Parse(GetArg(args, "-variantIndex", "0"), CultureInfo.InvariantCulture);
+
+                RecordCustomClipsSocketPreview(scenePath, motionFolder, outputMp4, tileW, tileH, fps, clipDur, camAzDeg, camElDeg, variantIndex);
+                EditorApplication.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("PREVIEW_RECORDER_ERROR: " + ex);
+                EditorApplication.Exit(1);
+            }
+        }
+
+        public static void RecordCustomClipsSocketPreview(
+            string scenePath,
+            string motionFolder,
+            string outputMp4Path,
+            int tileW,
+            int tileH,
+            int fps,
+            float clipDurationSec,
+            float frontAzDeg,
+            float frontElDeg,
+            int variantIndex)
+        {
+            if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+                throw new InvalidOperationException("GPU rendering is required for preview capture. Run Unity without -nographics.");
+            if (!File.Exists(DefaultFfmpegPath))
+                throw new FileNotFoundException($"ffmpeg not found at {DefaultFfmpegPath}");
+
+            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+
+            string[] clipGuids = AssetDatabase.FindAssets("t:AnimationClip", new[] { motionFolder });
+            var clips = new List<AnimationClip>();
+            foreach (string guid in clipGuids)
+            {
+                string p = AssetDatabase.GUIDToAssetPath(guid);
+                var c = AssetDatabase.LoadAssetAtPath<AnimationClip>(p);
+                if (c != null) clips.Add(c);
+            }
+            clips.Sort((a, b) => string.Compare(a.name, b.name, StringComparison.OrdinalIgnoreCase));
+            if (clips.Count == 0)
+                throw new InvalidOperationException($"No AnimationClip assets found in '{motionFolder}'.");
+
+            Scene scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+            if (!scene.IsValid())
+                throw new InvalidOperationException($"Failed to open scene: {scenePath}");
+
+            Camera cam = Camera.main ?? UnityEngine.Object.FindFirstObjectByType<Camera>();
+            if (cam == null) cam = new GameObject("AutoPreviewCamera").AddComponent<Camera>();
+
+            var harness = UnityEngine.Object.FindFirstObjectByType<SoftBodyTestHarness>();
+            if (harness == null) throw new InvalidOperationException("No SoftBodyTestHarness found in scene.");
+            harness.PrepareDeterministicDemo();
+            int safeVarIdx = Mathf.Clamp(variantIndex, 0, Mathf.Max(0, harness.variantInstances.Length - 1));
+            harness.SelectVariant(safeVarIdx);
+            if (harness.handTargetTransform != null) harness.handTargetTransform.gameObject.SetActive(false);
+            if (harness.physicsHand != null) harness.physicsHand.gameObject.SetActive(false);
+            SoftBodyContactSource.ClearAllRegistered();
+
+            GameObject go = harness.variantInstances[safeVarIdx];
+            var anim = go.GetComponentInChildren<Animator>(true);
+            var sb = go.GetComponentInChildren<SoftBodyBreastController>(true);
+            var rig = go.GetComponentInChildren<SelfHandBreastRigController>(true);
+            var gpz = go.GetComponentInChildren<GPZOpenXRContactBridge>(true);
+            var springs = go.GetComponentsInChildren<VRMSpringBone>(true);
+            var vSmrs = go.GetComponentsInChildren<SkinnedMeshRenderer>(false);
+            if (anim == null || sb == null || rig == null || gpz == null || vSmrs.Length == 0)
+                throw new InvalidOperationException("Missing required character components (Animator/SoftBody/HandRig/GPZ/SMR).");
+
+            SkinnedMeshRenderer bodySmr = vSmrs.FirstOrDefault(s => s.name.IndexOf("body", StringComparison.OrdinalIgnoreCase) >= 0) ?? vSmrs[0];
+
+            var savedForce = new bool[vSmrs.Length];
+            var savedOff = new bool[vSmrs.Length];
+            for (int i = 0; i < vSmrs.Length; i++)
+            {
+                savedForce[i] = vSmrs[i].forceMatrixRecalculationPerRender;
+                savedOff[i] = vSmrs[i].updateWhenOffscreen;
+                vSmrs[i].forceMatrixRecalculationPerRender = true;
+                vSmrs[i].updateWhenOffscreen = true;
+            }
+            var swappedMats = SwapTransparentLilToonForBatchmode(vSmrs);
+
+            string outDir = Path.GetDirectoryName(outputMp4Path);
+            if (!string.IsNullOrEmpty(outDir)) Directory.CreateDirectory(outDir);
+            if (Directory.Exists(DefaultTempFramesDir)) Directory.Delete(DefaultTempFramesDir, true);
+            Directory.CreateDirectory(DefaultTempFramesDir);
+
+            // Build clean temporary world-fixed 13.5cm Capsule test plug (origin = base, +Z = tip)
+            var plugRoot = new GameObject("__PreviewWorldFixedCapsulePlug");
+            var plugMeshGo = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+            plugMeshGo.name = "CapsuleVisual";
+            var plugCol = plugMeshGo.GetComponent<Collider>();
+            if (plugCol != null) UnityEngine.Object.DestroyImmediate(plugCol);
+            plugMeshGo.transform.SetParent(plugRoot.transform, false);
+            float plugLen = Mathf.Max(0.10f, gpz.plugLengthMeters);
+            float plugRad = Mathf.Max(0.010f, gpz.plugRadiusMeters);
+            plugMeshGo.transform.localPosition = new Vector3(0f, 0f, plugLen * 0.5f);
+            plugMeshGo.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            plugMeshGo.transform.localScale = new Vector3(plugRad * 2f, plugLen * 0.5f, plugRad * 2f);
+
+            Shader litSh = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            Material plugMat = new Material(litSh);
+            if (plugMat.HasProperty("_BaseColor")) plugMat.SetColor("_BaseColor", new Color(0.84f, 0.78f, 0.76f, 1f));
+            if (plugMat.HasProperty("_Color")) plugMat.SetColor("_Color", new Color(0.84f, 0.78f, 0.76f, 1f));
+            if (plugMat.HasProperty("_Smoothness")) plugMat.SetFloat("_Smoothness", 0.25f);
+            plugMeshGo.GetComponent<MeshRenderer>().sharedMaterial = plugMat;
+
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = new Color(0.20f, 0.23f, 0.28f, 1f);
+            cam.fieldOfView = 34f;
+            cam.nearClipPlane = 0.04f;
+            cam.farClipPlane = 50f;
+            cam.depthTextureMode |= DepthTextureMode.Depth;
+            var uac = cam.GetComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>();
+            if (uac != null) uac.requiresDepthOption = UnityEngine.Rendering.Universal.CameraOverrideOption.On;
+
+            var rt = new RenderTexture(tileW, tileH, 24, RenderTextureFormat.ARGB32);
+            var tex = new Texture2D(tileW, tileH, TextureFormat.RGB24, false);
+            var tmpBake = new Mesh();
+            RenderTexture prevTarget = cam.targetTexture;
+            RenderTexture prevActive = RenderTexture.active;
+
+            int totalFramesPerClip = Mathf.Max(30, Mathf.RoundToInt(clipDurationSec * fps));
+            float dt = 1f / fps;
+            int totalMats = 0, matsWithTex = 0, errShaders = 0;
+            int totalFramesAll = 0, outOfFrameFrames = 0;
+            var segPaths = new List<string>();
+            var clipSummaries = new List<string>();
+            string fontPath = "C\\:/Windows/Fonts/arialbd.ttf";
+
+            bool prevAnimEnabled = anim.enabled;
+            bool prevApplyRoot = anim.applyRootMotion;
+            AnimatorCullingMode prevCulling = anim.cullingMode;
+            anim.enabled = true;
+            anim.applyRootMotion = false;
+            anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+
+            try
+            {
+                cam.targetTexture = rt;
+
+                // Material check + progressive GPU warm-up
+                var seenM = new HashSet<Material>();
+                plugRoot.SetActive(false);
+                foreach (var s in vSmrs) s.enabled = false;
+                cam.Render(); RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, tileW, tileH), 0, 0, false); RenderTexture.active = null; GL.Flush();
+                foreach (var s in vSmrs)
+                {
+                    s.enabled = true;
+                    foreach (var m in s.sharedMaterials)
+                    {
+                        if (m == null || !seenM.Add(m)) continue;
+                        totalMats++;
+                        if (m.shader == null || m.shader.name == "Hidden/InternalErrorShader") errShaders++;
+                        if ((m.HasProperty("_BaseMap") && m.GetTexture("_BaseMap") != null) ||
+                            (m.HasProperty("_MainTex") && m.GetTexture("_MainTex") != null)) matsWithTex++;
+                    }
+                    cam.Render(); RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, tileW, tileH), 0, 0, false); RenderTexture.active = null; GL.Flush();
+                }
+                plugRoot.SetActive(true);
+                Debug.Log($"MOTION_DIAG_MATS: Character={go.name} MatsWithTex={matsWithTex}/{totalMats} ErrShaders={errShaders} Clips={clips.Count}");
+                if (errShaders > 0 || matsWithTex < totalMats)
+                    throw new InvalidOperationException($"Material/Texture gate failed: MatsWithTex={matsWithTex}/{totalMats}, ErrShaders={errShaders}");
+
+                // Calibrate SoftBody, HandRig, and GPZ Cleavage Sockets once from upright rest pose!
+                foreach (var sp in springs) { sp.m_updateType = VRMSpringBone.SpringBoneUpdateType.Manual; sp.Setup(force: true); }
+                sb.EnsurePreset(); sb.ApplyBodyShape(); sb.SyncSpringBoneFromPreset(); sb.StepSoftBody(dt);
+                rig.CacheReferences(); rig.CalibrateSurfaceSockets(true);
+                gpz.CacheReferences(); gpz.CalibrateCleavageSockets(true);
+                gpz.worldPlugTransform = plugRoot.transform;
+                gpz.enableSoftPlugTilt = false;
+
+                // Precollect breast vertex indices (weight >= 0.25) for Seiza forward-tilted plug solver
+                var bVertsRec = new List<int>();
+                if (gpz.bodySkinnedMesh != null && gpz.bodySkinnedMesh.sharedMesh != null)
+                {
+                    var bonesR = gpz.bodySkinnedMesh.bones;
+                    var bSetR = new HashSet<int>();
+                    var tLR = new HashSet<Transform>(sb.breastLeft.GetComponentsInChildren<Transform>(true));
+                    var tRR = new HashSet<Transform>(sb.breastRight.GetComponentsInChildren<Transform>(true));
+                    for (int bi = 0; bi < bonesR.Length; bi++)
+                        if (bonesR[bi] != null && (tLR.Contains(bonesR[bi]) || tRR.Contains(bonesR[bi]))) bSetR.Add(bi);
+                    var bwsR = gpz.bodySkinnedMesh.sharedMesh.boneWeights;
+                    for (int vi = 0; vi < bwsR.Length; vi++)
+                    {
+                        var bw = bwsR[vi];
+                        float wB = (bSetR.Contains(bw.boneIndex0) ? bw.weight0 : 0f) + (bSetR.Contains(bw.boneIndex1) ? bw.weight1 : 0f) +
+                                   (bSetR.Contains(bw.boneIndex2) ? bw.weight2 : 0f) + (bSetR.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                        if (wB >= 0.25f) bVertsRec.Add(vi);
+                    }
+                }
+
+                float fAz = frontAzDeg * Mathf.Deg2Rad;
+                float fEl = Mathf.Clamp(frontElDeg, -85f, 88f) * Mathf.Deg2Rad;
+                Vector3 frontDirUnit = new Vector3(Mathf.Sin(fAz) * Mathf.Cos(fEl), Mathf.Sin(fEl), Mathf.Cos(fAz) * Mathf.Cos(fEl));
+
+                float sAz = 68f * Mathf.Deg2Rad;
+                float sEl = 10f * Mathf.Deg2Rad;
+                Vector3 sideDirUnit = new Vector3(Mathf.Sin(sAz) * Mathf.Cos(sEl), Mathf.Sin(sEl), Mathf.Cos(sAz) * Mathf.Cos(sEl));
+
+                for (int ci = 0; ci < clips.Count; ci++)
+                {
+                    var clip = clips[ci];
+                    float clipLen = Mathf.Max(0.1f, clip.length);
+                    bool isSeiza = clip.name.IndexOf("Seiza", StringComparison.OrdinalIgnoreCase) >= 0;
+                    bool isVmdAlt = clip.name.IndexOf("Alt", StringComparison.OrdinalIgnoreCase) >= 0;
+                    float stateLiftGain = isVmdAlt ? (isSeiza ? 2.20f : 1.95f) : (isSeiza ? 1.15f : 1.45f);
+                    float stateUnderLift = isVmdAlt ? 0.018f : 0.011f;
+                    CleavageSocketMode mode = CleavageSocketMode.Normal;
+
+                    var graph = PlayableGraph.Create($"CustomSocket_{ci}");
+                    graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+                    var animOut = AnimationPlayableOutput.Create(graph, "Anim", anim);
+                    var playable = AnimationClipPlayable.Create(graph, clip);
+                    playable.SetApplyFootIK(true);
+                    playable.SetApplyPlayableIK(false);
+                    animOut.SetSourcePlayable(playable);
+                    graph.Play();
+
+                    void ResetClipMotion()
+                    {
+                        sb.ResetSimulationState();
+                        rig.ResetWeightsImmediate(1.0f, 1.0f, 0.70f, stateLiftGain, 1.0f, stateUnderLift);
+                        rig.SetInteractionTargets(1.0f, 1.0f, 0.70f, stateLiftGain, 10f, 1.0f, stateUnderLift, mode);
+                        rig.ClearJointAngleOverrides();
+                        for (int w = 0; w < 24; w++)
+                        {
+                            playable.SetTime((w * dt) % clipLen);
+                            graph.Evaluate(0f);
+                            rig.StepHandFit(dt);
+                            foreach (var sp in springs) sp.ManualUpdate(dt);
+                            sb.StepSoftBody(dt);
+                        }
+                    }
+
+                    // Pass 1: Calibrate world-fixed 13.5cm Normal cleavage plug + full-body AABB for side camera
+                    ResetClipMotion();
+                    Vector3 sumPos = Vector3.zero, sumDir = Vector3.zero;
+                    var sampledPos = new Vector3[totalFramesPerClip];
+                    Vector3 bMin = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue);
+                    Vector3 bMax = new Vector3(float.MinValue, float.MinValue, float.MinValue);
+
+                    for (int f = 0; f < totalFramesPerClip; f++)
+                    {
+                        playable.SetTime(((24 + f) * dt) % clipLen);
+                        graph.Evaluate(0f);
+                        rig.StepHandFit(dt);
+                        foreach (var sp in springs) sp.ManualUpdate(dt);
+                        sb.StepSoftBody(dt);
+                        gpz.GetLiveCleavageSocketWorld(mode, out Vector3 sPos, out Vector3 sDir);
+                        sampledPos[f] = sPos;
+                        sumPos += sPos;
+                        sumDir += sDir;
+
+                        if (f % 10 == 0)
+                        {
+                            foreach (var s in vSmrs)
+                            {
+                                if (s == null || !s.enabled || s.sharedMesh == null) continue;
+                                s.BakeMesh(tmpBake);
+                                var vv = tmpBake.vertices;
+                                var l2w = s.transform.localToWorldMatrix;
+                                int step = Mathf.Max(1, vv.Length / 300);
+                                for (int vi = 0; vi < vv.Length; vi += step)
+                                {
+                                    Vector3 wp = l2w.MultiplyPoint3x4(vv[vi]);
+                                    bMin = Vector3.Min(bMin, wp);
+                                    bMax = Vector3.Max(bMax, wp);
+                                }
+                            }
+                        }
+                    }
+
+                    Vector3 meanPos = sumPos / totalFramesPerClip;
+                    Vector3 avgInsertDir = sumDir.sqrMagnitude > 1e-6f ? sumDir.normalized : Vector3.up;
+                    avgInsertDir.x = 0f;
+                    if (avgInsertDir.sqrMagnitude < 1e-6f) avgInsertDir = Vector3.up;
+                    avgInsertDir.Normalize();
+
+                    float minProj = 999f;
+                    int maxFwdZFrame = 0, maxBackZFrame = 0;
+                    float bestFwdZ = -999f, bestBackZ = 999f;
+                    for (int f = 0; f < totalFramesPerClip; f++)
+                    {
+                        float p = Vector3.Dot(sampledPos[f] - meanPos, avgInsertDir);
+                        if (p < minProj) minProj = p;
+                        if (sampledPos[f].z > bestFwdZ) { bestFwdZ = sampledPos[f].z; maxFwdZFrame = f; }
+                        if (sampledPos[f].z < bestBackZ) { bestBackZ = sampledPos[f].z; maxBackZFrame = f; }
+                    }
+
+                    Vector3 plugBaseW, plugTipW, plugAxisW = avgInsertDir;
+                    if (isSeiza)
+                    {
+                        Vector3 nomBase = meanPos + avgInsertDir * (minProj + 0.008f);
+                        float worstBotStZ = -999f, worstMidStZ = -999f, worstTopStZ = -999f, worstBackCleavFrontZ = 999f;
+                        ResetClipMotion();
+                        for (int f = 0; f < totalFramesPerClip; f++)
+                        {
+                            playable.SetTime(((24 + f) * dt) % clipLen);
+                            graph.Evaluate(0f);
+                            rig.StepHandFit(dt);
+                            foreach (var sp in springs) sp.ManualUpdate(dt);
+                            sb.StepSoftBody(dt);
+                            if (gpz.bodySkinnedMesh != null && (f % 4 == 0 || f == maxFwdZFrame || f == maxBackZFrame))
+                            {
+                                GPZOpenXRContactBridge.SampleSternumAndLowerCleavageZ(
+                                    gpz.bodySkinnedMesh, tmpBake, sb.chestBone, bVertsRec,
+                                    nomBase.x, nomBase.y, plugLen,
+                                    out float bSt, out float mSt, out float tSt, out float lcFront);
+                                if (bSt < 900f && bSt > worstBotStZ) worstBotStZ = bSt;
+                                if (mSt < 900f && mSt > worstMidStZ) worstMidStZ = mSt;
+                                if (tSt < 900f && tSt > worstTopStZ) worstTopStZ = tSt;
+                                if (lcFront > -900f && lcFront < worstBackCleavFrontZ) worstBackCleavFrontZ = lcFront;
+                            }
+                        }
+                        bool isShallow = sb.rigTuning.breastsCowWeight < 50f;
+                        GPZOpenXRContactBridge.ComputeForwardTiltedNormalPlug(
+                            nomBase.x, nomBase.y, nomBase.z,
+                            plugLen, plugRad,
+                            worstBotStZ, worstMidStZ, worstTopStZ, worstBackCleavFrontZ,
+                            out plugBaseW, out plugTipW, out plugAxisW, 0.012f, isShallow);
+                    }
+                    else
+                    {
+                        plugBaseW = meanPos + avgInsertDir * (minProj + 0.008f);
+                        plugTipW = plugBaseW + avgInsertDir * plugLen;
+                    }
+                    plugRoot.transform.position = plugBaseW;
+                    plugRoot.transform.rotation = Quaternion.LookRotation(plugAxisW, Vector3.up);
+
+                    // Camera 1: Front close-up strictly centered on plug X (Az=0, El=12)
+                    Vector3 frontTarget = new Vector3(meanPos.x, Mathf.Lerp(plugBaseW.y, plugTipW.y, 0.50f), Mathf.Lerp(plugBaseW.z, plugTipW.z, 0.50f));
+                    Vector3 frontCamPos = frontTarget + frontDirUnit * 0.88f;
+
+                    // Camera 2: Side 3/4 full-body showing fixed Kneel/Seiza lower body + floor contact + upper motion
+                    Vector3 fullCenter = (bMin + bMax) * 0.5f;
+                    Vector3 fullSize = bMax - bMin;
+                    float halfV = Mathf.Max(0.25f, fullSize.y * 0.5f) * 1.24f;
+                    float halfH = Mathf.Max(0.25f, Mathf.Sqrt(fullSize.x * fullSize.x + fullSize.z * fullSize.z) * 0.5f) * 1.24f;
+                    float tanHalfV = Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
+                    float tanHalfH = tanHalfV * ((float)tileW / tileH);
+                    float fullDist = Mathf.Clamp(Mathf.Max(halfV / tanHalfV, halfH / tanHalfH) + Mathf.Max(fullSize.x, fullSize.z) * 0.50f, 1.20f, 3.80f);
+                    Vector3 sideCamPos = fullCenter + sideDirUnit * fullDist;
+
+                    cam.transform.position = frontCamPos;
+                    cam.transform.LookAt(frontTarget, Vector3.up);
+                    Vector3 vpBase = cam.WorldToViewportPoint(plugBaseW);
+                    Vector3 vpTip  = cam.WorldToViewportPoint(plugTipW);
+
+                    // Pass 2: Record Front Close-Up + Side 3/4 Full-Body frames
+                    string clipDir = Path.Combine(DefaultTempFramesDir, $"custom_{ci:D02}");
+                    Directory.CreateDirectory(clipDir);
+
+                    ResetClipMotion();
+                    Vector3[] refVerts = null;
+                    float maxVertDispCm = 0f, maxSquishClip = 0f;
+                    int clipOutOfFrame = 0, dentFrames = 0;
+                    float minDepthCm = 999f, maxDepthCm = -999f;
+
+                    for (int f = 0; f < totalFramesPerClip; f++)
+                    {
+                        playable.SetTime(((24 + f) * dt) % clipLen);
+                        graph.Evaluate(0f);
+                        rig.StepHandFit(dt);
+                        foreach (var sp in springs) sp.ManualUpdate(dt);
+                        sb.StepSoftBody(dt);
+                        maxSquishClip = Mathf.Max(maxSquishClip, Mathf.Max(sb.LastLeftSquish, sb.LastRightSquish));
+
+                        gpz.GetLiveCleavageSocketWorld(mode, out Vector3 sPosLive, out _);
+                        float depthCm = Vector3.Dot(plugTipW - sPosLive, plugAxisW) * 100f;
+                        minDepthCm = Mathf.Min(minDepthCm, depthCm);
+                        maxDepthCm = Mathf.Max(maxDepthCm, depthCm);
+                        if (gpz.LastDentActive) dentFrames++;
+
+                        // Vertex displacement & side full-body framing check
+                        bodySmr.BakeMesh(tmpBake);
+                        var verts = tmpBake.vertices;
+                        var l2w = bodySmr.transform.localToWorldMatrix;
+                        if (refVerts == null)
+                        {
+                            refVerts = new Vector3[verts.Length];
+                            for (int vi = 0; vi < verts.Length; vi++) refVerts[vi] = l2w.MultiplyPoint3x4(verts[vi]);
+                        }
+                        else
+                        {
+                            int stepV = Mathf.Max(1, verts.Length / 600);
+                            for (int vi = 0; vi < verts.Length; vi += stepV)
+                            {
+                                float dCm = Vector3.Distance(l2w.MultiplyPoint3x4(verts[vi]), refVerts[vi]) * 100f;
+                                if (dCm > maxVertDispCm) maxVertDispCm = dCm;
+                            }
+                        }
+
+                        // Render Front Close-Up
+                        cam.transform.position = frontCamPos;
+                        cam.transform.LookAt(frontTarget, Vector3.up);
+                        cam.Render();
+                        RenderTexture.active = rt;
+                        tex.ReadPixels(new Rect(0, 0, tileW, tileH), 0, 0, false);
+                        tex.Apply(false);
+                        RenderTexture.active = null;
+                        GL.Flush();
+                        File.WriteAllBytes(Path.Combine(clipDir, $"front_{f:D04}.png"), tex.EncodeToPNG());
+
+                        // Render Side 3/4 Full-Body + OOF check
+                        cam.transform.position = sideCamPos;
+                        cam.transform.LookAt(fullCenter, Vector3.up);
+                        bool outside = false;
+                        int stepF = Mathf.Max(1, verts.Length / 250);
+                        for (int vi = 0; vi < verts.Length; vi += stepF)
+                        {
+                            Vector3 vp = cam.WorldToViewportPoint(l2w.MultiplyPoint3x4(verts[vi]));
+                            if (vp.z <= 0f || vp.x < 0f || vp.x > 1f || vp.y < 0f || vp.y > 1f) { outside = true; break; }
+                        }
+                        if (outside) { clipOutOfFrame++; outOfFrameFrames++; }
+
+                        cam.Render();
+                        RenderTexture.active = rt;
+                        tex.ReadPixels(new Rect(0, 0, tileW, tileH), 0, 0, false);
+                        tex.Apply(false);
+                        RenderTexture.active = null;
+                        GL.Flush();
+                        File.WriteAllBytes(Path.Combine(clipDir, $"side_{f:D04}.png"), tex.EncodeToPNG());
+
+                        if ((f + 1) % 15 == 0) System.Threading.Thread.Sleep(4);
+                    }
+
+                    graph.Destroy();
+                    totalFramesAll += totalFramesPerClip;
+
+                    Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                        "PLUG_CALIB[{0}]: Mode={1} BaseScrX={2:F3} TipScrX={3:F3} Depth=[{4:F1}..{5:F1}]cm Dent={6}/{7} TiltFwd={8:+0.0;-0.0}deg",
+                        clip.name, mode, vpBase.x, vpTip.x, minDepthCm, maxDepthCm, dentFrames, totalFramesPerClip,
+                        Mathf.Atan2(plugAxisW.z, Mathf.Max(1e-4f, plugAxisW.y)) * Mathf.Rad2Deg));
+                    Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                        "MOTION_DIAG_CLIP[{0}/{1}]: Name={2} Len={3:F2}s Frames={4} MaxVertDispCm={5:F2} MaxSquish={6:F3} OutOfFrame={7}",
+                        ci + 1, clips.Count, clip.name, clipLen, totalFramesPerClip, maxVertDispCm, maxSquishClip, clipOutOfFrame));
+
+                    // Encode segment MP4 with labels
+                    string segMp4 = Path.Combine(DefaultTempFramesDir, $"seg_{ci:D02}.mp4");
+                    string safeName = clip.name.Replace(":", "\\:").Replace("'", "");
+                    string postureNote = isSeiza ? "Seiza Fixed-Lower + Normal Socket" : "Kneel Fixed-Lower + Normal Socket";
+                    string headerTxt = $"[{ci + 1}/{clips.Count}] {safeName}  ({postureNote})";
+                    string fc =
+                        $"[0:v]drawbox=x=0:y=ih-28:w=iw:h=28:color=black@0.65:t=fill," +
+                        $"drawtext=fontfile='{fontPath}':text='Front Close-Up (GPZ Socket + Hand IK)':fontcolor=white:fontsize=14:x=(w-text_w)/2:y=h-21," +
+                        $"drawbox=x=0:y=0:w=iw:h=ih:color=white@0.25:t=1[v0];" +
+                        $"[1:v]drawbox=x=0:y=ih-28:w=iw:h=28:color=black@0.65:t=fill," +
+                        $"drawtext=fontfile='{fontPath}':text='Side 3/4 Full Body (Fixed Lower)':fontcolor=white:fontsize=14:x=(w-text_w)/2:y=h-21," +
+                        $"drawbox=x=0:y=0:w=iw:h=ih:color=white@0.25:t=1[v1];" +
+                        $"[v0][v1]hstack=inputs=2," +
+                        $"pad=iw:ih+40:0:40:color=0x161920," +
+                        $"drawtext=fontfile='{fontPath}':text='{headerTxt}':fontcolor=0x90FF90:fontsize=19:x=(w-text_w)/2:y=10[out]";
+
+                    string frontPat = Path.Combine(clipDir, "front_%04d.png");
+                    string sidePat  = Path.Combine(clipDir, "side_%04d.png");
+                    var segPsi = new ProcessStartInfo
+                    {
+                        FileName = DefaultFfmpegPath,
+                        Arguments = $"-y -framerate {fps} -i \"{frontPat}\" -framerate {fps} -i \"{sidePat}\" -filter_complex \"{fc}\" -map \"[out]\" -c:v libx264 -pix_fmt yuv420p -crf 22 -r {fps} \"{segMp4}\"",
+                        UseShellExecute = false,
+                        RedirectStandardOutput = true,
+                        RedirectStandardError = true,
+                        CreateNoWindow = true
+                    };
+                    using (var proc = Process.Start(segPsi))
+                    {
+                        string stderr = proc.StandardError.ReadToEnd();
+                        proc.WaitForExit();
+                        if (proc.ExitCode != 0) throw new InvalidOperationException($"ffmpeg segment {ci} failed: {stderr}");
+                    }
+                    segPaths.Add(segMp4);
+
+                    clipSummaries.Add(string.Format(CultureInfo.InvariantCulture,
+                        "{{\"name\":\"{0}\",\"clip_sec\":{1:F2},\"frames\":{2},\"max_vert_disp_cm\":{3:F2},\"dent_frames\":{4},\"out_of_frame\":{5}}}",
+                        clip.name, clipLen, totalFramesPerClip, maxVertDispCm, dentFrames, clipOutOfFrame));
+                }
+            }
+            finally
+            {
+                cam.targetTexture = prevTarget;
+                RenderTexture.active = prevActive;
+                UnityEngine.Object.DestroyImmediate(tex);
+                UnityEngine.Object.DestroyImmediate(tmpBake);
+                rt.Release();
+                UnityEngine.Object.DestroyImmediate(rt);
+                UnityEngine.Object.DestroyImmediate(plugMat);
+                UnityEngine.Object.DestroyImmediate(plugRoot);
+
+                RestoreSwappedMaterials(swappedMats);
+                for (int i = 0; i < vSmrs.Length; i++)
+                {
+                    if (vSmrs[i] != null)
+                    {
+                        vSmrs[i].forceMatrixRecalculationPerRender = savedForce[i];
+                        vSmrs[i].updateWhenOffscreen = savedOff[i];
+                    }
+                }
+                anim.enabled = prevAnimEnabled;
+                anim.applyRootMotion = prevApplyRoot;
+                anim.cullingMode = prevCulling;
+                SoftBodyContactSource.ClearAllRegistered();
+            }
+
+            string concatList = Path.Combine(DefaultTempFramesDir, "concat.txt");
+            File.WriteAllLines(concatList, segPaths.Select(p => $"file '{p.Replace("\\", "/")}'"));
+            var concatPsi = new ProcessStartInfo
+            {
+                FileName = DefaultFfmpegPath,
+                Arguments = $"-y -f concat -safe 0 -i \"{concatList}\" -c copy -movflags +faststart \"{outputMp4Path}\"",
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true
+            };
+            using (var proc = Process.Start(concatPsi))
+            {
+                string stderr = proc.StandardError.ReadToEnd();
+                proc.WaitForExit();
+                if (proc.ExitCode != 0) throw new InvalidOperationException($"ffmpeg concat failed: {stderr}");
+            }
+
+            try { Directory.Delete(DefaultTempFramesDir, true); } catch { }
+
+            long sizeBytes = new FileInfo(outputMp4Path).Length;
+            float totalDurSec = (float)totalFramesAll / fps;
+            string projectRootNorm = Path.GetFullPath(Path.Combine(Application.dataPath, "..", ".."));
+            string relOut = outputMp4Path.StartsWith(projectRootNorm, StringComparison.OrdinalIgnoreCase)
+                ? outputMp4Path.Substring(projectRootNorm.Length).TrimStart('\\', '/').Replace('\\', '/')
+                : outputMp4Path.Replace('\\', '/');
+
+            string json = "{"
+                + $"\"output_path\":\"{relOut}\","
+                + $"\"scene_path\":\"{scenePath}\","
+                + $"\"motion_folder\":\"{motionFolder}\","
+                + $"\"variant\":\"{go.name}\","
+                + $"\"width\":{tileW * 2},"
+                + $"\"height\":{tileH + 40},"
+                + $"\"fps\":{fps},"
+                + $"\"frames\":{totalFramesAll},"
+                + $"\"duration_sec\":{totalDurSec.ToString("F2", CultureInfo.InvariantCulture)},"
+                + $"\"file_size_bytes\":{sizeBytes},"
+                + $"\"mats_with_tex\":{matsWithTex},"
+                + $"\"mats_total\":{totalMats},"
+                + $"\"err_shaders\":{errShaders},"
+                + $"\"out_of_frame_frames\":{outOfFrameFrames},"
+                + $"\"clips\":[{string.Join(",", clipSummaries)}]"
+                + "}";
+            Debug.Log("RESULT_JSON:" + json);
+        }
+
+        /// <summary>
         /// Temporarily substitutes Hidden/lilToonTransparent* with Hidden/lilToonCutout* in memory during
         /// batchmode preview capture (restored in finally). Avoids Unity 6000.3 URP + NVIDIA Blackwell
         /// nvlddmkm Event 153 / DXGI_ERROR_DEVICE_HUNG TDR on lts_trans.shader without modifying .mat assets.
