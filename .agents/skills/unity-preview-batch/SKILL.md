@@ -1,0 +1,47 @@
+---
+name: unity-preview-batch
+description: >-
+  Unity batchmode execution, automated H.264 preview MP4 recording, RTX 50-series GPU TDR
+  and frozen-skinning guards, 4-bone skinning requirement, PlayMode recording in vrc_ref_project,
+  MP4 verification gate (ffprobe/signalstats), Unity noise cleanup, and mobile delivery.
+  Use whenever running Unity batchmode jobs or recording/verifying/delivering Unity previews.
+---
+
+# Unity Batchmode Execution & Automated Preview MP4 Pipeline
+
+Use the 1-line CLI wrappers documented in [references/cli_tools.md](../../../references/cli_tools.md) instead of writing ad-hoc PowerShell commands.
+
+## Standard Commands
+- **Non-rendering Unity batchmode**:
+  ```powershell
+  .\scripts\unity_batch.ps1 -Method <ToolClass.MethodBatch> -Pattern <PREFIX1,PREFIX2>
+  ```
+- **Automated GPU Preview MP4 (`< 8 MB`, H.264, `RESULT_JSON:`)**:
+  ```powershell
+  .\scripts\record_unity_preview.ps1 -Mode <Mode> -Scene <scene_path> -Output work_unity/previews/<name>_preview.mp4 -Fps 30 -Duration 4.0
+  ```
+  Modes: `Single`, `NineGrid`, `BodyVariants`, `RealVsUnity6`, `SelfArmCompare`, `MotionClips`, `MotionCompare`, `ThreeVariantsMotion`, `FourMotionsSocketGrid`, `CustomClipsSocket`, `ThreeVariantsSocket` (`-MotionIndex`, `-CameraFraming closeup|fullbody`).
+  Use official Unity **XR Device Simulator** (Editor-only) for headset-free monitor VR testing.
+- **Verify + Clean Unity Noise + Mobile Deliver (1 command)**:
+  ```powershell
+  .\scripts\deliver_preview.ps1 -Mp4 work_unity/previews/<name>.mp4 -Message "<Workflow/Step summary>" -Grid <CxR> -TopPad 40 -Segments <N>
+  ```
+- **Revert Unity batchmode auto-modified noise files before Git commit**:
+  ```powershell
+  .\scripts\clean_unity_noise.ps1
+  ```
+
+## Critical Batchmode Physics & GPU Reliability Rules
+1. **Force Skinning Recalculation**: Any batchmode loop calling `cam.Render()` repeatedly inside one PlayerLoop tick MUST set `SkinnedMeshRenderer.forceMatrixRecalculationPerRender = true` and `updateWhenOffscreen = true` (restoring originals in `finally`); otherwise Unity caches Frame-0 skinning matrices (`PixelDiff = 0`).
+2. **4-Bone Skinning (`FourBones` / `SkinQuality.Bone4`)**: Always keep `skinWeights = 4` across active `ProjectSettings/QualitySettings.asset` tiers AND `SkinnedMeshRenderer.quality = SkinQuality.Bone4` on character prefabs (Unity's `TwoBones` default tears 3-bone transitions like `Chest + Breast + Breast.001`).
+3. **Progressive GPU Warm-up & RTX 50-series Transparent Guard**:
+   - Warm-render `SkinnedMeshRenderer`s incrementally (`cam.Render()` + `ReadPixels` + `GL.Flush()`) before capture.
+   - In Unity 6 URP batchmode capture loops, temporarily swap `Hidden/lilToonTransparent*` to `Hidden/lilToonCutout*` in memory (restoring in `finally`, never modifying `.mat` assets) to prevent `nvlddmkm` Event 153 / `DXGI_ERROR_DEVICE_HUNG` TDR on RTX 50-series GPUs.
+   - **Never pass `-nographics`** when rendering preview videos.
+4. **Batchmode PlayMode Recording (e.g., `D:\vr-workspace\vrc_ref_project`)**: Use `Time.captureFramerate = 30` and `yield return null` (NEVER `WaitForEndOfFrame`, which hangs without a GameView in `-batchmode`).
+5. **Mandatory JSON Line**: Tools must print a single-line `RESULT_JSON:` containing output/preview paths and verification metrics (`fps`, `frames`, `duration_sec`, `file_size_bytes`, etc.).
+
+## Mandatory Pre-Delivery Diagnostic Gate (Before Sending Any MP4)
+1. **Materials & Textures**: Confirm `MatsWithTex == MatsTotal` and `ErrShaders == 0` (keep `.mat` assets external under `Materials/`).
+2. **Mesh Deformation, Per-Phase Strain & Physics**: Verify `BakeMesh` vertex displacement, per-phase breast/skin edge strain (`PHASE_STRAIN`, never rest pose alone), rest-pose collider clearance (`OVERLAP = False`, drift `~0 deg`), smooth monotonic weight transitions, and shared `VRMSpringBoneColliderGroup` wiring. When porting VRC PhysBones, quantitatively benchmark waveforms against `D:\vr-workspace\vrc_ref_project`.
+3. **Framing & Non-Black Video**: Confirm `outOfFrameFrames == 0` across all postures, and pass `scripts/verify_mp4.py` (`ffprobe` `< 8 MB`, H.264, resolution/FPS/frames + `ffmpeg signalstats` non-black + per-tile motion diff) without loading video/images into LLM context.
