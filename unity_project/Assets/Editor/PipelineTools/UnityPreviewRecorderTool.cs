@@ -5009,8 +5009,12 @@ namespace VRGame.Editor.PipelineTools
                 float camAzDeg = float.Parse(GetArg(args, "-camAzDeg", "0.0"), CultureInfo.InvariantCulture);
                 float camElDeg = float.Parse(GetArg(args, "-camElDeg", "12.0"), CultureInfo.InvariantCulture);
                 int variantIndex = int.Parse(GetArg(args, "-variantIndex", "0"), CultureInfo.InvariantCulture);
+                float overrideLiftGain = float.Parse(GetArg(args, "-liftFollowGain", "-1.0"), CultureInfo.InvariantCulture);
+                float overrideUnderLift = float.Parse(GetArg(args, "-underLiftMeters", "-1.0"), CultureInfo.InvariantCulture);
+                float overrideSqueeze = float.Parse(GetArg(args, "-squeezeStrength", "-1.0"), CultureInfo.InvariantCulture);
+                string contactModeArg = GetArg(args, "-contactMode", "");
 
-                RecordCustomClipsSocketPreview(scenePath, motionFolder, outputMp4, tileW, tileH, fps, clipDur, camAzDeg, camElDeg, variantIndex);
+                RecordCustomClipsSocketPreview(scenePath, motionFolder, outputMp4, tileW, tileH, fps, clipDur, camAzDeg, camElDeg, variantIndex, overrideLiftGain, overrideUnderLift, overrideSqueeze, contactModeArg);
                 EditorApplication.Exit(0);
             }
             catch (Exception ex)
@@ -5030,7 +5034,11 @@ namespace VRGame.Editor.PipelineTools
             float clipDurationSec,
             float frontAzDeg,
             float frontElDeg,
-            int variantIndex)
+            int variantIndex,
+            float overrideLiftGain = -1.0f,
+            float overrideUnderLift = -1.0f,
+            float overrideSqueeze = -1.0f,
+            string contactModeArg = "")
         {
             if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
                 throw new InvalidOperationException("GPU rendering is required for preview capture. Run Unity without -nographics.");
@@ -5214,8 +5222,11 @@ namespace VRGame.Editor.PipelineTools
                     float clipLen = Mathf.Max(0.1f, clip.length);
                     bool isSeiza = clip.name.IndexOf("Seiza", StringComparison.OrdinalIgnoreCase) >= 0;
                     bool isVmdAlt = clip.name.IndexOf("Alt", StringComparison.OrdinalIgnoreCase) >= 0;
-                    float stateLiftGain = isVmdAlt ? (isSeiza ? 2.20f : 1.95f) : (isSeiza ? 1.15f : 1.45f);
-                    float stateUnderLift = isVmdAlt ? 0.018f : 0.011f;
+                    bool isArmHug = string.Equals(contactModeArg, "ForearmCradleHug", StringComparison.OrdinalIgnoreCase)
+                        || (string.IsNullOrEmpty(contactModeArg) && clip.name.IndexOf("ArmHug", StringComparison.OrdinalIgnoreCase) >= 0);
+                    float stateLiftGain = overrideLiftGain > 0f ? overrideLiftGain : (isVmdAlt ? (isSeiza ? 2.20f : 1.95f) : (isSeiza ? 1.15f : 1.45f));
+                    float stateUnderLift = overrideUnderLift > 0f ? overrideUnderLift : (isVmdAlt ? 0.018f : 0.011f);
+                    float stateSqueeze = overrideSqueeze > 0f ? overrideSqueeze : (isArmHug ? 0.92f : 0.70f);
                     CleavageSocketMode mode = CleavageSocketMode.Normal;
 
                     var graph = PlayableGraph.Create($"CustomSocket_{ci}");
@@ -5230,8 +5241,9 @@ namespace VRGame.Editor.PipelineTools
                     void ResetClipMotion()
                     {
                         sb.ResetSimulationState();
-                        rig.ResetWeightsImmediate(1.0f, 1.0f, 0.70f, stateLiftGain, 1.0f, stateUnderLift);
-                        rig.SetInteractionTargets(1.0f, 1.0f, 0.70f, stateLiftGain, 10f, 1.0f, stateUnderLift, mode);
+                        rig.SetContactModeOverride(isArmHug, isArmHug ? HandContactMode.ForearmCradleHug : HandContactMode.BreastSurfaceSocketIK);
+                        rig.ResetWeightsImmediate(1.0f, 1.0f, stateSqueeze, stateLiftGain, 1.0f, stateUnderLift);
+                        rig.SetInteractionTargets(1.0f, 1.0f, stateSqueeze, stateLiftGain, 10f, 1.0f, stateUnderLift, mode);
                         rig.ClearJointAngleOverrides();
                         for (int w = 0; w < 24; w++)
                         {

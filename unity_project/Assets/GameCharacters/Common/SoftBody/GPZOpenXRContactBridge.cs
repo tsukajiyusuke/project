@@ -95,6 +95,19 @@ namespace VRGame.SoftBody
         [Range(0f, 0.08f)] public float squishShadeDepthMeters = 0.0f;
         public Color squishShadeColor = new Color(0.76f, 0.54f, 0.52f, 0.0f);
 
+        [Header("GPZ Arm-Cradle / Forearm Hug Mode (Bounded Underside Indentation + Clean Flesh Bulge '肉盛り', No Hand-Grab Dimples)")]
+        public bool enableArmHugTouchDimples = false;
+        [Range(0f, 0.020f)] public float armTouchDepthMeters = 0.000f;
+        [Range(0.012f, 0.05f)] public float armTouchRadiusMeters = 0.024f;
+        [Range(0.030f, 0.10f)] public float armPlateRadiusMeters = 0.052f;
+        [Range(0.005f, 0.040f)] public float armSquishMaxMeters = 0.032f;
+        [Range(0.005f, 0.030f)] public float armSquishFalloffMeters = 0.018f;
+        [Range(0f, 1.0f)] public float armSquishSpreadBulge = 0.50f;
+        [Range(-0.005f, 0.010f)] public float armSquishPressMeters = 0.000f;
+
+        /// <summary>Safe effective GPZ_Squish max ceiling in Arm-Hug mode (>= 32mm so crater cutoff smoothstep never triggers even at peak bounce).</summary>
+        public float EffectiveArmSquishMaxMeters => Mathf.Max(armSquishMaxMeters, 0.032f);
+
         // Diagnostics (readable by verification tools)
         public int LastActiveSelfTouchCount { get; private set; }
         public int LastActiveOtherTouchCount { get; private set; }
@@ -435,23 +448,49 @@ namespace VRGame.SoftBody
             float sizeScale = Mathf.Clamp(softBody.rigTuning.collisionRadius / 0.068f, 0.85f, 1.35f);
             Vector3 breastMidWorld = 0.5f * (softBody.breastLeft.position + softBody.breastRight.position);
 
-            // 1. Populate GPZ_TouchSelf with 8 FINGER-ONLY pads (matches GPZ native 4+4 finger spec;
-            //    no palm center point here so GPZ_Touch NEVER double-stacks an extra pit on top of GPZ_Squish!)
+            bool isArmHug = handRig != null && handRig.ActiveContactMode == HandContactMode.ForearmCradleHug;
+
+            // 1. Populate GPZ_TouchSelf:
+            //    - BreastSurfaceSocketIK: 8 finger-only pads (4L + 4R)
+            //    - ForearmCradleHug: 8 smooth overlapping forearm-contour spheres (4L + 4R) creating a continuous arm crease!
             int selfCount = 0;
             if (enableTouchDent && w > 0.02f && handRig != null)
             {
-                Vector3 nL = handRig.GetLeftPalmInnerNormalWorld();
-                Vector3 nR = handRig.GetRightPalmInnerNormalWorld();
+                if (isArmHug)
+                {
+                    // ForearmCradleHug: disable self-hand/finger GPZ_TouchSelf dimples entirely (ZERO hand-on-breast touch!).
+                    // Underside forearm indentation & flesh bulge are driven cleanly & smoothly by GPZ_Squish alone.
+                    if (enableArmHugTouchDimples && armTouchDepthMeters > 1e-4f)
+                    {
+                        Vector3 botL = handRig.LastBreastBottomWorldL;
+                        Vector3 botR = handRig.LastBreastBottomWorldR;
+                        Transform ch = softBody.chestBone;
+                        Vector3 latAxis = ch != null ? ch.right : Vector3.right;
+                        Vector3 pNrmL = handRig.LastForearmPressNormalWorldL.sqrMagnitude > 1e-4f ? handRig.LastForearmPressNormalWorldL.normalized : Vector3.up;
+                        Vector3 pNrmR = handRig.LastForearmPressNormalWorldR.sqrMagnitude > 1e-4f ? handRig.LastForearmPressNormalWorldR.normalized : Vector3.up;
+                        float spanX = 0.026f * sizeScale;
+                        float[] offsets = { -spanX, 0f, +spanX };
+                        for (int k = 0; k < offsets.Length; k++)
+                            PushTouchPoint(_touchSelfMats, _touchSelfData, ref selfCount, botL + latAxis * offsets[k] + pNrmL * 0.002f);
+                        for (int k = 0; k < offsets.Length; k++)
+                            PushTouchPoint(_touchSelfMats, _touchSelfData, ref selfCount, botR + latAxis * offsets[k] + pNrmR * 0.002f);
+                    }
+                }
+                else
+                {
+                    Vector3 nL = handRig.GetLeftPalmInnerNormalWorld();
+                    Vector3 nR = handRig.GetRightPalmInnerNormalWorld();
 
-                if (_lIdxInter != null) PushTouchPoint(_touchSelfMats, _touchSelfData, ref selfCount, _lIdxInter.position + nL * fingerTouchEmbedMeters);
-                if (_lMidInter != null) PushTouchPoint(_touchSelfMats, _touchSelfData, ref selfCount, _lMidInter.position + nL * fingerTouchEmbedMeters);
-                if (_lRngInter != null) PushTouchPoint(_touchSelfMats, _touchSelfData, ref selfCount, _lRngInter.position + nL * fingerTouchEmbedMeters);
-                if (_lLitInter != null) PushTouchPoint(_touchSelfMats, _touchSelfData, ref selfCount, _lLitInter.position + nL * fingerTouchEmbedMeters);
+                    if (_lIdxInter != null) PushTouchPoint(_touchSelfMats, _touchSelfData, ref selfCount, _lIdxInter.position + nL * fingerTouchEmbedMeters);
+                    if (_lMidInter != null) PushTouchPoint(_touchSelfMats, _touchSelfData, ref selfCount, _lMidInter.position + nL * fingerTouchEmbedMeters);
+                    if (_lRngInter != null) PushTouchPoint(_touchSelfMats, _touchSelfData, ref selfCount, _lRngInter.position + nL * fingerTouchEmbedMeters);
+                    if (_lLitInter != null) PushTouchPoint(_touchSelfMats, _touchSelfData, ref selfCount, _lLitInter.position + nL * fingerTouchEmbedMeters);
 
-                if (_rIdxInter != null) PushTouchPoint(_touchSelfMats, _touchSelfData, ref selfCount, _rIdxInter.position + nR * fingerTouchEmbedMeters);
-                if (_rMidInter != null) PushTouchPoint(_touchSelfMats, _touchSelfData, ref selfCount, _rMidInter.position + nR * fingerTouchEmbedMeters);
-                if (_rRngInter != null) PushTouchPoint(_touchSelfMats, _touchSelfData, ref selfCount, _rRngInter.position + nR * fingerTouchEmbedMeters);
-                if (_rLitInter != null) PushTouchPoint(_touchSelfMats, _touchSelfData, ref selfCount, _rLitInter.position + nR * fingerTouchEmbedMeters);
+                    if (_rIdxInter != null) PushTouchPoint(_touchSelfMats, _touchSelfData, ref selfCount, _rIdxInter.position + nR * fingerTouchEmbedMeters);
+                    if (_rMidInter != null) PushTouchPoint(_touchSelfMats, _touchSelfData, ref selfCount, _rMidInter.position + nR * fingerTouchEmbedMeters);
+                    if (_rRngInter != null) PushTouchPoint(_touchSelfMats, _touchSelfData, ref selfCount, _rRngInter.position + nR * fingerTouchEmbedMeters);
+                    if (_rLitInter != null) PushTouchPoint(_touchSelfMats, _touchSelfData, ref selfCount, _rLitInter.position + nR * fingerTouchEmbedMeters);
+                }
             }
             FinalizeTouchArray(_touchSelfMats, _touchSelfData, selfCount, breastMidWorld);
             LastActiveSelfTouchCount = selfCount;
@@ -470,33 +509,39 @@ namespace VRGame.SoftBody
             FinalizeTouchArray(_touchOtherMats, _touchOtherData, otherCount, breastMidWorld);
             LastActiveOtherTouchCount = otherCount;
 
-            // 3. Populate GPZ_Squish (Left palm -> SqC Ray A, Right palm -> SqH Ray B)
+            // 3. Populate GPZ_Squish (Left contact -> SqC Ray A, Right contact -> SqH Ray B)
             float squishDistL = 1.0f;
             float squishDistR = 1.0f;
             float rayLen = 0.26f;
             float stopMin = 0.012f;
-            float plateRad = basePlateRadiusMeters * sizeScale;
+            float activePlateRad = (isArmHug ? armPlateRadiusMeters : basePlateRadiusMeters) * sizeScale;
+            float activePressM = isArmHug ? armSquishPressMeters : palmSquishPressMeters;
+            float plateRad = activePlateRad;
             float farDepth = 0.14f * sizeScale;
 
             if (enablePalmSquishBulge && w > 0.02f && handRig != null)
             {
-                Vector3 palmL = handRig.GetLeftPalmWorldPosition();
-                Vector3 palmNrmL = handRig.GetLeftPalmInnerNormalWorld();
-                Vector3 palmR = handRig.GetRightPalmWorldPosition();
-                Vector3 palmNrmR = handRig.GetRightPalmInnerNormalWorld();
+                Vector3 contactL = isArmHug ? handRig.LastForearmContactWorldL : handRig.GetLeftPalmWorldPosition();
+                Vector3 pressNrmL = isArmHug ? handRig.LastForearmPressNormalWorldL : handRig.GetLeftPalmInnerNormalWorld();
+                Vector3 contactR = isArmHug ? handRig.LastForearmContactWorldR : handRig.GetRightPalmWorldPosition();
+                Vector3 pressNrmR = isArmHug ? handRig.LastForearmPressNormalWorldR : handRig.GetRightPalmInnerNormalWorld();
 
-                Vector3 centerL = EstimateBreastMoundCenter(softBody.breastLeft, palmL, palmNrmL, softBody.rigTuning.collisionRadius);
-                Vector3 dirL = -palmNrmL;
+                Vector3 centerL = isArmHug
+                    ? handRig.LastBreastMoundCenterWorldL
+                    : EstimateBreastMoundCenter(softBody.breastLeft, contactL, pressNrmL, softBody.rigTuning.collisionRadius);
+                Vector3 dirL = -pressNrmL;
                 BuildSquishFrame(_sqCMats, _sqCData, centerL, dirL);
-                float distToPalmL = Vector3.Dot(palmL - centerL, dirL);
-                float stopPlaneL = Mathf.Clamp(distToPalmL - palmSquishPressMeters * w, stopMin, rayLen);
+                float distToContactL = Vector3.Dot(contactL - centerL, dirL);
+                float stopPlaneL = Mathf.Clamp(distToContactL - activePressM * w, stopMin, rayLen);
                 squishDistL = Mathf.Clamp01(stopPlaneL / rayLen);
 
-                Vector3 centerR = EstimateBreastMoundCenter(softBody.breastRight, palmR, palmNrmR, softBody.rigTuning.collisionRadius);
-                Vector3 dirR = -palmNrmR;
+                Vector3 centerR = isArmHug
+                    ? handRig.LastBreastMoundCenterWorldR
+                    : EstimateBreastMoundCenter(softBody.breastRight, contactR, pressNrmR, softBody.rigTuning.collisionRadius);
+                Vector3 dirR = -pressNrmR;
                 BuildSquishFrame(_sqHMats, _sqHData, centerR, -dirR);
-                float distToPalmR = Vector3.Dot(palmR - centerR, dirR);
-                float stopPlaneR = Mathf.Clamp(distToPalmR - palmSquishPressMeters * w, stopMin, rayLen);
+                float distToContactR = Vector3.Dot(contactR - centerR, dirR);
+                float stopPlaneR = Mathf.Clamp(distToContactR - activePressM * w, stopMin, rayLen);
                 squishDistR = Mathf.Clamp01(stopPlaneR / rayLen);
             }
             else
@@ -602,9 +647,11 @@ namespace VRGame.SoftBody
             _mpb.SetVectorArray(IdTouchOtherDat, _touchOtherData);
 
             bool anyTouch = enableTouchDent && (selfCount > 0 || otherCount > 0);
+            float activeTouchDepth = isArmHug ? armTouchDepthMeters : touchDepthMeters;
+            float activeTouchRad = isArmHug ? armTouchRadiusMeters : touchRadiusMeters;
             _mpb.SetFloat(IdTouchEnable, anyTouch ? 1.0f : 0.0f);
-            _mpb.SetFloat(IdTouchDepth, touchDepthMeters * Mathf.Max(w, otherCount > 0 ? 1.0f : 0.0f));
-            _mpb.SetFloat(IdTouchRadius, touchRadiusMeters * sizeScale);
+            _mpb.SetFloat(IdTouchDepth, activeTouchDepth * Mathf.Max(w, otherCount > 0 ? 1.0f : 0.0f));
+            _mpb.SetFloat(IdTouchRadius, activeTouchRad * sizeScale);
             _mpb.SetFloat(IdTouchNormalEps, touchNormalEpsMeters);
             _mpb.SetFloat(IdTouchRange, touchRangeMeters);
 
@@ -615,13 +662,16 @@ namespace VRGame.SoftBody
             _mpb.SetVectorArray(IdSqHDat, _sqHData);
 
             bool squishOn = enablePalmSquishBulge && w > 0.02f;
+            float activeSqMax = isArmHug ? EffectiveArmSquishMaxMeters : squishMaxMeters;
+            float activeSqFall = isArmHug ? armSquishFalloffMeters : squishFalloffMeters;
+            float activeSqSpread = isArmHug ? armSquishSpreadBulge : squishSpreadBulge;
             _mpb.SetFloat(IdSquishEnable, squishOn ? 1.0f : 0.0f);
             _mpb.SetFloat(IdSquishUnit, 1.0f);
             _mpb.SetFloat(IdSquishMode, 0.0f);
             _mpb.SetFloat(IdSquishStrength, squishStrength * w);
-            _mpb.SetFloat(IdSquishMax, squishMaxMeters * sizeScale);
-            _mpb.SetFloat(IdSquishFalloff, squishFalloffMeters * sizeScale);
-            _mpb.SetFloat(IdSquishSpread, squishSpreadBulge);
+            _mpb.SetFloat(IdSquishMax, activeSqMax * sizeScale);
+            _mpb.SetFloat(IdSquishFalloff, activeSqFall * sizeScale);
+            _mpb.SetFloat(IdSquishSpread, activeSqSpread);
             _mpb.SetFloat(IdSquishBias, 0.0f);
             _mpb.SetFloat(IdSquishLayer, 0.0f);
             _mpb.SetFloat(IdSquishShade, squishShadeDepthMeters);
