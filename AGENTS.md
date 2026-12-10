@@ -16,6 +16,9 @@
   - `unity-preview-batch`: Unity batchmode execution, GPU TDR / frozen-skinning / 4-bone guards, MP4 verification & mobile delivery
   - `blender-motion-pipeline`: Workflow A (Kimodo / QuickMagic), Blender headless `bpy`, Workbench preview & FBX export
   - `character-setup-ui`: Workflow E (model setup / `VRMSpringBone` anti-clipping), Workflow B (`uLipSync`), Workflow D (World Space UI)
+- **Multi-Agent Single Source of Truth & Config Isolation**:
+  - Treat `AGENTS.md`, `.agents/skills/`, `references/`, and `HANDOFF.md` as the single shared rule source across all agents (Antigravity / OpenCode / Hermes Agent); **NEVER** create alternate rule files (`.hermes.md`, `GEMINI.md`, `CLAUDE.md`, etc.) that fork or override rules.
+  - Unless explicitly requested by the user, ignore (never read into context or edit) other harnesses' config files: Antigravity (`.gemini/`, `.geminiignore`), OpenCode (`opencode.json`, `opencode.jsonc`, `.opencode/`), and Hermes (`D:\vr-workspace\hermes\`, `AGENTS.override.md`).
 
 ## 2. Execution Policies & Approval Gates (CRITICAL)
 - **Pre-Execution Asset & Material Completeness Gate (All Modes)**: Before executing any asset setup, retargeting, integration, or preview render, verify all required textures/masks/normal maps, external `.mat` materials, compatible shaders, BlendShapes, and references resolve cleanly. If any appear missing/unmapped, **STOP and resolve with the user BEFORE running** (never render untextured/grey/pink models).
