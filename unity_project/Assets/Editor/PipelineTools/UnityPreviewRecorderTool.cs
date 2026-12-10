@@ -3485,6 +3485,7 @@ namespace VRGame.Editor.PipelineTools
                     string segMp4 = Path.Combine(DefaultTempFramesDir, $"seg_{ci:D02}.mp4");
                     string safeName = clip.name.Replace(":", "\\:").Replace("'", "");
                     string headerTxt = $"[{ci + 1}/{clips.Count}] {safeName}  ({clipLen.ToString("F2", CultureInfo.InvariantCulture)}s x{loops} loop = {segDur.ToString("F2", CultureInfo.InvariantCulture)}s)";
+                    int crfVal = segDur > 30f ? 27 : 23;
                     string fc =
                         $"[0:v]drawbox=x=0:y=ih-28:w=iw:h=28:color=black@0.65:t=fill," +
                         $"drawtext=fontfile='{fontPath}':text='Front 3/4':fontcolor=white:fontsize=15:x=(w-text_w)/2:y=h-21," +
@@ -3494,14 +3495,15 @@ namespace VRGame.Editor.PipelineTools
                         $"drawbox=x=0:y=0:w=iw:h=ih:color=white@0.25:t=1[v1];" +
                         $"[v0][v1]hstack=inputs=2," +
                         $"pad=iw:ih+40:0:40:color=0x161920," +
-                        $"drawtext=fontfile='{fontPath}':text='{headerTxt}':fontcolor=0xFFF0A0:fontsize=20:x=(w-text_w)/2:y=10[out]";
+                        $"drawtext=fontfile='{fontPath}':text='{headerTxt}':fontcolor=0xFFF0A0:fontsize=18:x=14:y=11," +
+                        $"drawtext=fontfile='{fontPath}':text='%{{pts\\:hms}}':fontcolor=0x90FF90:fontsize=18:x=w-text_w-14:y=11[out]";
 
                     string frontPat = Path.Combine(clipDir, "front_%04d.png");
                     string sidePat  = Path.Combine(clipDir, "side_%04d.png");
                     var segPsi = new ProcessStartInfo
                     {
                         FileName = DefaultFfmpegPath,
-                        Arguments = $"-y -framerate {fps} -i \"{frontPat}\" -framerate {fps} -i \"{sidePat}\" -filter_complex \"{fc}\" -map \"[out]\" -c:v libx264 -pix_fmt yuv420p -crf 23 -r {fps} \"{segMp4}\"",
+                        Arguments = $"-y -framerate {fps} -i \"{frontPat}\" -framerate {fps} -i \"{sidePat}\" -filter_complex \"{fc}\" -map \"[out]\" -c:v libx264 -pix_fmt yuv420p -crf {crfVal} -r {fps} \"{segMp4}\"",
                         UseShellExecute = false,
                         RedirectStandardOutput = true,
                         RedirectStandardError = true,
@@ -5007,8 +5009,12 @@ namespace VRGame.Editor.PipelineTools
                 float camAzDeg = float.Parse(GetArg(args, "-camAzDeg", "0.0"), CultureInfo.InvariantCulture);
                 float camElDeg = float.Parse(GetArg(args, "-camElDeg", "12.0"), CultureInfo.InvariantCulture);
                 int variantIndex = int.Parse(GetArg(args, "-variantIndex", "0"), CultureInfo.InvariantCulture);
+                float overrideLiftGain = float.Parse(GetArg(args, "-liftFollowGain", "-1.0"), CultureInfo.InvariantCulture);
+                float overrideUnderLift = float.Parse(GetArg(args, "-underLiftMeters", "-1.0"), CultureInfo.InvariantCulture);
+                float overrideSqueeze = float.Parse(GetArg(args, "-squeezeStrength", "-1.0"), CultureInfo.InvariantCulture);
+                string contactModeArg = GetArg(args, "-contactMode", "");
 
-                RecordCustomClipsSocketPreview(scenePath, motionFolder, outputMp4, tileW, tileH, fps, clipDur, camAzDeg, camElDeg, variantIndex);
+                RecordCustomClipsSocketPreview(scenePath, motionFolder, outputMp4, tileW, tileH, fps, clipDur, camAzDeg, camElDeg, variantIndex, overrideLiftGain, overrideUnderLift, overrideSqueeze, contactModeArg);
                 EditorApplication.Exit(0);
             }
             catch (Exception ex)
@@ -5028,7 +5034,11 @@ namespace VRGame.Editor.PipelineTools
             float clipDurationSec,
             float frontAzDeg,
             float frontElDeg,
-            int variantIndex)
+            int variantIndex,
+            float overrideLiftGain = -1.0f,
+            float overrideUnderLift = -1.0f,
+            float overrideSqueeze = -1.0f,
+            string contactModeArg = "")
         {
             if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
                 throw new InvalidOperationException("GPU rendering is required for preview capture. Run Unity without -nographics.");
@@ -5212,8 +5222,11 @@ namespace VRGame.Editor.PipelineTools
                     float clipLen = Mathf.Max(0.1f, clip.length);
                     bool isSeiza = clip.name.IndexOf("Seiza", StringComparison.OrdinalIgnoreCase) >= 0;
                     bool isVmdAlt = clip.name.IndexOf("Alt", StringComparison.OrdinalIgnoreCase) >= 0;
-                    float stateLiftGain = isVmdAlt ? (isSeiza ? 2.20f : 1.95f) : (isSeiza ? 1.15f : 1.45f);
-                    float stateUnderLift = isVmdAlt ? 0.018f : 0.011f;
+                    bool isArmHug = string.Equals(contactModeArg, "ForearmCradleHug", StringComparison.OrdinalIgnoreCase)
+                        || (string.IsNullOrEmpty(contactModeArg) && clip.name.IndexOf("ArmHug", StringComparison.OrdinalIgnoreCase) >= 0);
+                    float stateLiftGain = overrideLiftGain > 0f ? overrideLiftGain : (isVmdAlt ? (isSeiza ? 2.20f : 1.95f) : (isSeiza ? 1.15f : 1.45f));
+                    float stateUnderLift = overrideUnderLift > 0f ? overrideUnderLift : (isVmdAlt ? 0.018f : 0.011f);
+                    float stateSqueeze = overrideSqueeze > 0f ? overrideSqueeze : (isArmHug ? 0.92f : 0.70f);
                     CleavageSocketMode mode = CleavageSocketMode.Normal;
 
                     var graph = PlayableGraph.Create($"CustomSocket_{ci}");
@@ -5228,8 +5241,9 @@ namespace VRGame.Editor.PipelineTools
                     void ResetClipMotion()
                     {
                         sb.ResetSimulationState();
-                        rig.ResetWeightsImmediate(1.0f, 1.0f, 0.70f, stateLiftGain, 1.0f, stateUnderLift);
-                        rig.SetInteractionTargets(1.0f, 1.0f, 0.70f, stateLiftGain, 10f, 1.0f, stateUnderLift, mode);
+                        rig.SetContactModeOverride(isArmHug, isArmHug ? HandContactMode.ForearmCradleHug : HandContactMode.BreastSurfaceSocketIK);
+                        rig.ResetWeightsImmediate(1.0f, 1.0f, stateSqueeze, stateLiftGain, 1.0f, stateUnderLift);
+                        rig.SetInteractionTargets(1.0f, 1.0f, stateSqueeze, stateLiftGain, 10f, 1.0f, stateUnderLift, mode);
                         rig.ClearJointAngleOverrides();
                         for (int w = 0; w < 24; w++)
                         {

@@ -59,6 +59,7 @@ namespace VRGame.Editor.PipelineTools
             { "915382C482CC9065", "全ての親" },
             { "835A8393835E815B", "センター" },
             { "834F838B815B8375", "グルーブ" },
+            { "8D98", "腰" },
             { "89BA94BC9067", "下半身" },
             { "8FE394BC9067", "上半身" },
             { "8FE394BC906732", "上半身2" },
@@ -76,10 +77,16 @@ namespace VRGame.Editor.PipelineTools
             { "8DB682D082B4", "左ひざ" },
             { "8DB691AB8EF1", "左足首" },
             { "8DB682C282DC90E6", "左つま先" },
+            { "8DB691AB8268826A", "左足ＩＫ" },
+            { "8DB682C282DC90E68268826A", "左つま先ＩＫ" },
+            { "8DB691AB494B9065", "左足IK親" },
             { "894591AB", "右足" },
             { "894582D082B4", "右ひざ" },
             { "894591AB8EF1", "右足首" },
             { "894582C282DC90E6", "右つま先" },
+            { "894591AB8268826A", "右足ＩＫ" },
+            { "894582C282DC90E68268826A", "右つま先ＩＫ" },
+            { "894591AB494B9065", "右足IK親" },
             { "8DB690658E77824F", "左親指０" },
             { "8DB690658E778250", "左親指１" },
             { "8DB690658E778251", "左親指２" },
@@ -143,11 +150,12 @@ namespace VRGame.Editor.PipelineTools
                     : Path.GetFullPath(Path.Combine(projectRoot, vmdArg));
                 string outputFolder = GetArg(args, "-outputFolder", DefaultOutputFolder);
                 string clipPrefix = GetArg(args, "-clipPrefix", DefaultClipPrefix);
+                string vmdFilter = GetArg(args, "-vmdFilter", "*.vmd");
                 string scenePath = GetArg(args, "-previewScene", DefaultScenePath);
                 float armRestAngleDeg = float.Parse(GetArg(args, "-armRestAngleDeg", "38.0"), CultureInfo.InvariantCulture);
                 int fps = int.Parse(GetArg(args, "-fps", "30"), CultureInfo.InvariantCulture);
 
-                ImportVmdFolder(vmdFolder, outputFolder, clipPrefix, scenePath, armRestAngleDeg, fps);
+                ImportVmdFolder(vmdFolder, outputFolder, clipPrefix, scenePath, armRestAngleDeg, fps, vmdFilter);
                 EditorApplication.Exit(0);
             }
             catch (Exception ex)
@@ -163,16 +171,17 @@ namespace VRGame.Editor.PipelineTools
             string clipPrefix,
             string scenePath,
             float armRestAngleDeg,
-            int fps)
+            int fps,
+            string vmdFilter = "*.vmd")
         {
             if (!Directory.Exists(vmdFolderAbs))
                 throw new DirectoryNotFoundException($"VMD folder not found: {vmdFolderAbs}");
 
-            string[] vmdFiles = Directory.GetFiles(vmdFolderAbs, "*.vmd")
+            string[] vmdFiles = Directory.GetFiles(vmdFolderAbs, string.IsNullOrWhiteSpace(vmdFilter) ? "*.vmd" : vmdFilter)
                 .OrderBy(p => Path.GetFileName(p), StringComparer.Ordinal)
                 .ToArray();
             if (vmdFiles.Length == 0)
-                throw new InvalidOperationException($"No .vmd files found in {vmdFolderAbs}");
+                throw new InvalidOperationException($"No .vmd files matching '{vmdFilter}' found in {vmdFolderAbs}");
 
             EnsureAssetFolder(outputAssetFolder);
 
@@ -252,6 +261,9 @@ namespace VRGame.Editor.PipelineTools
                 Quaternion rLeftA = Quaternion.AngleAxis(+armRestAngleDeg, Vector3.forward);
                 Quaternion rRightA = Quaternion.AngleAxis(-armRestAngleDeg, Vector3.forward);
 
+                Vector3 tposeLFootPos = boneTransforms.TryGetValue(HumanBodyBones.LeftFoot, out var tlf) ? tlf.position : Vector3.zero;
+                Vector3 tposeRFootPos = boneTransforms.TryGetValue(HumanBodyBones.RightFoot, out var trf) ? trf.position : Vector3.zero;
+
                 var exportedClips = new List<string>();
                 var clipJsonSummaries = new List<string>();
 
@@ -261,6 +273,10 @@ namespace VRGame.Editor.PipelineTools
                     VmdData vmd = ParseVmd(vmdPath);
                     int totalFrames = Mathf.Max(1, vmd.MaxFrame);
                     float dt = 1f / fps;
+                    Vector3 rootAllOriginMmd = EvalBonePosMmd(vmd, "全ての親", 0);
+                    bool hasLeftLegIk  = HasNonZeroIkKeys(vmd, "左足ＩＫ");
+                    bool hasRightLegIk = HasNonZeroIkKeys(vmd, "右足ＩＫ");
+                    Debug.Log($"VMD_IMPORT_META[{Path.GetFileName(vmdPath)}]: MaxFrame={totalFrames} RootAllOrigin=({rootAllOriginMmd.x:F2},{rootAllOriginMmd.y:F2},{rootAllOriginMmd.z:F2}) LegIK=(L:{hasLeftLegIk},R:{hasRightLegIk})");
 
                     // Allocate curve key lists
                     var rootTx = new List<Keyframe>(totalFrames + 1);
@@ -294,12 +310,17 @@ namespace VRGame.Editor.PipelineTools
                         Quaternion qRootAll = EvalBoneRotUnity(vmd, "全ての親", f);
                         Quaternion qCenter  = EvalBoneRotUnity(vmd, "センター", f);
                         Quaternion qGroove  = EvalBoneRotUnity(vmd, "グルーブ", f);
-                        Quaternion rRoot    = qRootAll * qCenter * qGroove;
+                        Quaternion qWaist   = EvalBoneRotUnity(vmd, "腰", f);
+                        Quaternion rRoot    = qRootAll * qCenter * qGroove * qWaist;
 
-                        Vector3 pRootMmd = EvalBonePosMmd(vmd, "全ての親", f)
+                        Vector3 pRootAllRelMmd = EvalBonePosMmd(vmd, "全ての親", f) - rootAllOriginMmd;
+                        Vector3 pRootMmd = pRootAllRelMmd
                                          + EvalBonePosMmd(vmd, "センター", f)
-                                         + EvalBonePosMmd(vmd, "グルーブ", f);
-                        Vector3 pRootUnity = new Vector3(-pRootMmd.x, pRootMmd.y, -pRootMmd.z) * 0.08f;
+                                         + EvalBonePosMmd(vmd, "グルーブ", f)
+                                         + EvalBonePosMmd(vmd, "腰", f);
+                        float mmdPosScale = (hasLeftLegIk || hasRightLegIk) ? (tposeHipsWorldPos.y / 11.2f) : 0.08f;
+                        Vector3 pRootUnity = new Vector3(-pRootMmd.x, pRootMmd.y, -pRootMmd.z) * mmdPosScale;
+                        Vector3 pRootAllRelUnity = new Vector3(-pRootAllRelMmd.x, pRootAllRelMmd.y, -pRootAllRelMmd.z) * mmdPosScale;
 
                         Quaternion rLower = rRoot * EvalBoneRotUnity(vmd, "下半身", f);
                         Quaternion rUpper = rRoot * EvalBoneRotUnity(vmd, "上半身", f);
@@ -397,16 +418,42 @@ namespace VRGame.Editor.PipelineTools
                             HumanBodyBones.RightLittleProximal, HumanBodyBones.RightLittleIntermediate, HumanBodyBones.RightLittleDistal,
                             boneTransforms, tposeWorldRot);
 
-                        // Legs
+                        // Legs (FK first, then analytical 2-bone MMD Leg IK when 足ＩＫ keys exist)
                         SetBoneWorldRot(boneTransforms, tposeWorldRot, HumanBodyBones.LeftUpperLeg, rLUL);
                         SetBoneWorldRot(boneTransforms, tposeWorldRot, HumanBodyBones.LeftLowerLeg, rLLL);
                         SetBoneWorldRot(boneTransforms, tposeWorldRot, HumanBodyBones.LeftFoot,     rLF);
                         SetBoneWorldRot(boneTransforms, tposeWorldRot, HumanBodyBones.LeftToes,     rLT);
 
+                        if (hasLeftLegIk
+                            && boneTransforms.TryGetValue(HumanBodyBones.LeftUpperLeg, out var lUL)
+                            && boneTransforms.TryGetValue(HumanBodyBones.LeftLowerLeg, out var lLL)
+                            && boneTransforms.TryGetValue(HumanBodyBones.LeftFoot, out var lFt))
+                        {
+                            Vector3 pIkL = EvalBonePosMmd(vmd, "左足IK親", f) + EvalBonePosMmd(vmd, "左足ＩＫ", f);
+                            Vector3 targetLFootW = tposeLFootPos + pRootAllRelUnity + qRootAll * (new Vector3(-pIkL.x, pIkL.y, -pIkL.z) * mmdPosScale);
+                            Vector3 poleL = rLUL * Vector3.forward;
+                            SolveTwoBoneLegIK(lUL, lLL, lFt, targetLFootW, poleL);
+                            Quaternion qFootIkL = qRootAll * EvalBoneRotUnity(vmd, "左足IK親", f) * EvalBoneRotUnity(vmd, "左足ＩＫ", f) * EvalBoneRotUnity(vmd, "左足首", f);
+                            SetBoneWorldRot(boneTransforms, tposeWorldRot, HumanBodyBones.LeftFoot, qFootIkL);
+                        }
+
                         SetBoneWorldRot(boneTransforms, tposeWorldRot, HumanBodyBones.RightUpperLeg, rRUL);
                         SetBoneWorldRot(boneTransforms, tposeWorldRot, HumanBodyBones.RightLowerLeg, rRLL);
                         SetBoneWorldRot(boneTransforms, tposeWorldRot, HumanBodyBones.RightFoot,     rRF);
                         SetBoneWorldRot(boneTransforms, tposeWorldRot, HumanBodyBones.RightToes,     rRT);
+
+                        if (hasRightLegIk
+                            && boneTransforms.TryGetValue(HumanBodyBones.RightUpperLeg, out var rUL)
+                            && boneTransforms.TryGetValue(HumanBodyBones.RightLowerLeg, out var rLL)
+                            && boneTransforms.TryGetValue(HumanBodyBones.RightFoot, out var rFt))
+                        {
+                            Vector3 pIkR = EvalBonePosMmd(vmd, "右足IK親", f) + EvalBonePosMmd(vmd, "右足ＩＫ", f);
+                            Vector3 targetRFootW = tposeRFootPos + pRootAllRelUnity + qRootAll * (new Vector3(-pIkR.x, pIkR.y, -pIkR.z) * mmdPosScale);
+                            Vector3 poleR = rRUL * Vector3.forward;
+                            SolveTwoBoneLegIK(rUL, rLL, rFt, targetRFootW, poleR);
+                            Quaternion qFootIkR = qRootAll * EvalBoneRotUnity(vmd, "右足IK親", f) * EvalBoneRotUnity(vmd, "右足ＩＫ", f) * EvalBoneRotUnity(vmd, "右足首", f);
+                            SetBoneWorldRot(boneTransforms, tposeWorldRot, HumanBodyBones.RightFoot, qFootIkR);
+                        }
 
                         // Extract exact Humanoid pose
                         Vector3 preLEl = boneTransforms.ContainsKey(HumanBodyBones.LeftLowerArm) ? boneTransforms[HumanBodyBones.LeftLowerArm].position : Vector3.zero;
@@ -564,6 +611,8 @@ namespace VRGame.Editor.PipelineTools
 
                 if (k == 0 && bodySmr != null)
                 {
+                    bodySmr.forceMatrixRecalculationPerRender = true;
+                    bodySmr.updateWhenOffscreen = true;
                     bodySmr.BakeMesh(tmpMesh);
                     var verts = tmpMesh.vertices;
                     var l2w = bodySmr.transform.localToWorldMatrix;
@@ -585,10 +634,15 @@ namespace VRGame.Editor.PipelineTools
                 lwMinX, lwMaxX, lwMinY, lwMaxY, lwMinZ, lwMaxZ,
                 rwMinX, rwMaxX, rwMinY, rwMaxY));
 
-            return string.Format(CultureInfo.InvariantCulture,
-                "{{\"name\":\"{0}\",\"source\":\"{1}\",\"duration_sec\":{2:F2},\"frames\":{3},\"vmd_bones\":{4},\"vmd_keys\":{5},\"min_foot_y\":{6:F4}}}",
-                clip.name, sourceFile.Replace("\"", ""), clip.length, Mathf.RoundToInt(clip.length * clip.frameRate),
-                vmdBoneCount, vmdBoneKeys, minFootY);
+            return "{"
+                + $"\"name\":\"{clip.name}\","
+                + $"\"source\":\"{sourceFile.Replace("\"", "")}\","
+                + $"\"duration_sec\":{clip.length.ToString("F2", CultureInfo.InvariantCulture)},"
+                + $"\"frames\":{Mathf.RoundToInt(clip.length * clip.frameRate)},"
+                + $"\"vmd_bones\":{vmdBoneCount},"
+                + $"\"vmd_keys\":{vmdBoneKeys},"
+                + $"\"min_foot_y\":{minFootY.ToString("F4", CultureInfo.InvariantCulture)}"
+                + "}";
         }
 
         private static void ApplyThumbChain(
@@ -616,6 +670,67 @@ namespace VRGame.Editor.PipelineTools
             SetBoneWorldRot(trMap, tposeMap, b1, r1 * rRestA);
             SetBoneWorldRot(trMap, tposeMap, b2, r2 * rRestA);
             SetBoneWorldRot(trMap, tposeMap, b3, r3 * rRestA);
+        }
+
+        private static bool HasNonZeroIkKeys(VmdData vmd, string boneName)
+        {
+            if (!vmd.Bones.TryGetValue(boneName, out var list) || list.Count == 0) return false;
+            foreach (var k in list)
+            {
+                if (k.PosMmd.sqrMagnitude > 1e-4f) return true;
+                if (Mathf.Abs(k.RotMmd.w) < 0.9999f) return true;
+            }
+            return false;
+        }
+
+        private static void SolveTwoBoneLegIK(
+            Transform upperLeg,
+            Transform lowerLeg,
+            Transform foot,
+            Vector3 targetFootPosW,
+            Vector3 kneePoleHintW)
+        {
+            Vector3 hipPos = upperLeg.position;
+            Vector3 kneePos = lowerLeg.position;
+            Vector3 anklePos = foot.position;
+
+            float len1 = Vector3.Distance(hipPos, kneePos);
+            float len2 = Vector3.Distance(kneePos, anklePos);
+            if (len1 < 1e-4f || len2 < 1e-4f) return;
+
+            Vector3 toTarget = targetFootPosW - hipPos;
+            float dist = toTarget.magnitude;
+            if (dist < 1e-4f) return;
+
+            float minDist = Mathf.Abs(len1 - len2) + 0.005f;
+            float maxDist = (len1 + len2) * 0.996f;
+            float clampedDist = Mathf.Clamp(dist, minDist, maxDist);
+            Vector3 axis = toTarget / dist;
+
+            // Project pole vector perpendicular to hip->target axis (anatomical knee bends forward)
+            Vector3 pole = kneePoleHintW - Vector3.Dot(kneePoleHintW, axis) * axis;
+            if (pole.sqrMagnitude < 1e-6f)
+            {
+                pole = Vector3.forward - Vector3.Dot(Vector3.forward, axis) * axis;
+                if (pole.sqrMagnitude < 1e-6f) pole = Vector3.Cross(axis, Vector3.right);
+            }
+            pole.Normalize();
+
+            // Law of cosines for exact knee apex position
+            float cosAlpha = Mathf.Clamp((len1 * len1 + clampedDist * clampedDist - len2 * len2) / (2f * len1 * clampedDist), -1f, 1f);
+            float sinAlpha = Mathf.Sqrt(Mathf.Max(0f, 1f - cosAlpha * cosAlpha));
+            Vector3 desiredKnee = hipPos + axis * (len1 * cosAlpha) + pole * (len1 * sinAlpha);
+            Vector3 desiredAnkle = hipPos + axis * clampedDist;
+
+            // Swing upper leg to align hip->knee with desiredKnee
+            Vector3 curUpperDir = (lowerLeg.position - hipPos).normalized;
+            Vector3 desUpperDir = (desiredKnee - hipPos).normalized;
+            upperLeg.rotation = Quaternion.FromToRotation(curUpperDir, desUpperDir) * upperLeg.rotation;
+
+            // Swing lower leg to align knee->ankle with desiredAnkle
+            Vector3 curLowerDir = (foot.position - lowerLeg.position).normalized;
+            Vector3 desLowerDir = (desiredAnkle - lowerLeg.position).normalized;
+            lowerLeg.rotation = Quaternion.FromToRotation(curLowerDir, desLowerDir) * lowerLeg.rotation;
         }
 
         private static void SetBoneWorldRot(

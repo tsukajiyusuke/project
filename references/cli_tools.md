@@ -10,7 +10,16 @@
 .\scripts\unity_batch.ps1 -Method MotionAnimatorIntegrationTool.WireSelfHandAndRebuildControllerBatch -Pattern FIT_3D_DIAG,SOCKET_DEPTH_DIAG
 ```
 - 主なオプション: `-Project vrc_ref_project`（Unity 2022.3.22f1 自動選択）、`-Graphics`（`-nographics` を外す）、`-DryRun`。
-- ※プレビュー MP4 録画は従来どおり `.\scripts\record_unity_preview.ps1` を使用。
+- ※プレビュー MP4 録画は下の `scripts/record_unity_preview.ps1` を使用（`-ExtraArgs` で将来の新引数にも対応可）。
+
+## 1.5 プレビュー MP4 録画・3体型一括撮影 (`scripts/record_unity_preview.ps1`)
+- `CustomClipsSocket` の `-VariantIndices 0,1,2` で `cow100` / `cow0` / `plusxl` の 3 体型 MP4 を 1 コマンドで順次生成（`UnityPreviewRecorderTool.cs` の読み込み不要）。
+```powershell
+.\scripts\record_unity_preview.ps1 -Mode CustomClipsSocket -Scene Assets/Scenes/MilltinaMotionTest.unity -MotionFolder Assets/GameCharacters/Common/Motions/VMD_Girl_Derived -Output work_unity/previews/out_v01.mp4 -VariantIndices 0,1,2 -TileSize 500 -TileHeight 540 -Fps 30 -Duration 4.0 -CamAzDeg 0 -CamElDeg 12 -ContactMode ForearmCradleHug -LiftFollowGain 1.15 -UnderLiftMeters 0.012 -SqueezeStrength 0.92
+.\scripts\record_unity_preview.ps1 -Mode ThreeVariantsSocket -Scene Assets/Scenes/MilltinaMotionTest.unity -Output work_unity/previews/out_3v.mp4 -MotionIndex 4 -CameraFraming closeup -Duration 4.0
+```
+- 主なオプション: `-ContactMode BreastSurfaceSocketIK|ForearmCradleHug`, `-LiftFollowGain`, `-UnderLiftMeters`, `-SqueezeStrength`, `-ExtraArgs "-foo","bar"`, `-DryRun`。
+- ※`-NotifyMobile`（検証スキップ旧機能）は使わず、必ず下の `deliver_preview.ps1` 経由で検証＋配信する。
 
 ## 2. プレビュー MP4 検証ゲート (`scripts/verify_mp4.py`)
 - `ffprobe`（コーデック/解像度/FPS/フレーム数/8MB 上限）＋ `signalstats`（黒/白飛び検出）＋タイル/区間別フレーム差分（フリーズ検出）を一括実行し `RESULT_JSON:` を出力（動画/画像は読まない）。
@@ -45,3 +54,13 @@ python scripts/inspect_vmd.py assets_raw/motions_vmd/alt*.vmd --bones 上半身,
 ```powershell
 python scripts/anim_curve_stats.py Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_Kneel_003.anim Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_Seiza_001.anim --filter "Spine|Chest|Head|Leg" --compare
 ```
+
+## 7. `PipelineTools` 主要バッチメソッド引数チートシート（巨大 `.cs` 読み込み回避用）
+- **`MotionClipDerivativeTool.DeriveVmdWorldUpperOnFixedLowerBatch`**（VMD 上半身＋固定下半身の派生＋3体型診断）:
+  - `-vmdClip <asset>`, `-refLowerClip <asset>`, `-outputFolder <dir>`, `-clipName <name>`, `-startFrame <int>`, `-endFrame <int>`, `-fps 30`, `-symmetrizeArms true|false`, `-copyRightFingersToLeft true|false`, `-spineBasePitchDeg`, `-chestBias`, `-headNodBias`, `-upwardShPump`, `-upwardArmPump`, `-seizaBounceLegStretch`, `-squeezeStrength`, `-liftFollowGain`, `-underLiftMeters`, `-contactMode BreastSurfaceSocketIK|ForearmCradleHug`
+  - 推奨 `-Pattern`: `ARM_BREAST_DIAG,ARM_PLUG_DIAG,ARMHUG_DEEP_DIAG,VMD_DERIVED_DIAG`
+- **`MotionAnimatorIntegrationTool.WireSelfHandAndRebuildControllerBatch`**（昇格・コントローラ再構築・3体型検証）:
+  - `-promotePairs "<srcAsset>=<dstClipName>"`（複数時は `;` 区切り）
+  - 推奨 `-Pattern`: `PROMOTE_CLIP_OK,INTEGRATION_STATE_CHECK,FIT_3D_DIAG,SOCKET_DEPTH_DIAG`
+- **`VmdMotionImportTool.ImportVmdFolderBatch`**（VMD 生変換）:
+  - `-vmdFolder`, `-vmdFilter`, `-outputFolder`, `-clipPrefix` / 推奨 `-Pattern`: `VMD_`
