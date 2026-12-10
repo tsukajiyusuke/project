@@ -42,12 +42,24 @@ namespace VRGame.Editor.PipelineTools
 
         /// <summary>
         /// Per-state hand-driven vertical lift follow gain.
-        /// Seiza_003 (PostureMode=1, MotionIndex=2) uses higher follow gain alongside enhanced shoulder/elbow pumping
-        /// so breast vertical motion matches Kneel_003 across all 3 variants despite seated pelvis lock.
+        /// Seiza_003 (PostureMode=1, MotionIndex=2) uses 1.60f alongside enhanced shoulder/elbow pumping.
+        /// VMD alternating motions (MotionIndex=4: Kneel_005_Alt03 / Seiza_005_Alt01) use approved v03 gains (1.95f / 2.20f).
         /// </summary>
         public static float GetRecommendedLiftFollowGain(int postureMode, int motionIndex)
         {
-            return (postureMode == 1 && motionIndex == 2) ? 1.60f : 0.85f;
+            if (postureMode == 0 && motionIndex == 4) return 1.95f;
+            if (postureMode == 1 && motionIndex == 4) return 2.20f;
+            if (postureMode == 1 && motionIndex == 2) return 1.60f;
+            return 0.85f;
+        }
+
+        /// <summary>
+        /// Per-state DC base upward support lift (meters).
+        /// Existing MotionIndex 0..3 remain 0.011f; VMD alternating MotionIndex=4 uses approved v03 0.018f.
+        /// </summary>
+        public static float GetRecommendedUnderLiftHeightMeters(int postureMode, int motionIndex)
+        {
+            return (motionIndex == 4) ? 0.018f : 0.011f;
         }
 
         [MenuItem("Tools/PipelineTools/Integrate Approved Motions (Paizuri Vol.1 Kneel + Seiza)")]
@@ -105,8 +117,32 @@ namespace VRGame.Editor.PipelineTools
                 string sbScene    = GetArg(args, "-softBodyScene", DefaultSoftBodyScenePath);
                 string motScene   = GetArg(args, "-motionScene", DefaultMotionScenePath);
                 float crossfade   = float.Parse(GetArg(args, "-crossfadeSec", "0.25"), CultureInfo.InvariantCulture);
+                string promotePairs = GetArg(args, "-promotePairs", "");
 
                 AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+
+                if (!string.IsNullOrWhiteSpace(promotePairs))
+                {
+                    EnsureAssetFolder(approved);
+                    foreach (string rawEntry in promotePairs.Split(new[] { ';', ',' }, StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        string entry = rawEntry.Trim();
+                        int eq = entry.IndexOf('=');
+                        if (eq <= 0 || eq >= entry.Length - 1)
+                            throw new ArgumentException($"Invalid -promotePairs entry '{entry}'. Expected 'srcAssetPath=dstClipName'.");
+                        string srcPath = entry.Substring(0, eq).Trim();
+                        string dstName = entry.Substring(eq + 1).Trim();
+                        var srcClip = AssetDatabase.LoadAssetAtPath<AnimationClip>(srcPath);
+                        if (srcClip == null)
+                            throw new FileNotFoundException($"Source AnimationClip not found for promotion: {srcPath}");
+                        string dstPath = $"{approved}/{dstName}.anim";
+                        PromotePreservingLoopSettings(srcClip, dstName, dstPath);
+                        Debug.Log($"PROMOTE_CLIP_OK: {srcPath} -> {dstPath}");
+                    }
+                    AssetDatabase.SaveAssets();
+                    AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+                }
+
                 var allClips = LoadClipsSorted(approved);
                 var kneelClips = allClips.Where(c => c.name.IndexOf("Kneel", StringComparison.OrdinalIgnoreCase) >= 0).ToList();
                 var seizaClips = allClips.Where(c => c.name.IndexOf("Seiza", StringComparison.OrdinalIgnoreCase) >= 0).ToList();
@@ -174,14 +210,14 @@ namespace VRGame.Editor.PipelineTools
                 selfHandBhv.bodyFitWeight = 1.0f;
                 selfHandBhv.enableSelfHandGrab = true;
                 selfHandBhv.selfGrabWeight = 1.0f;
-                selfHandBhv.underLiftHeightMeters = 0.011f;
+                selfHandBhv.underLiftHeightMeters = GetRecommendedUnderLiftHeightMeters(sp.PostureMode, sp.MotionIndex);
                 selfHandBhv.squeezeStrength = 0.70f;
                 selfHandBhv.liftFollowGain = GetRecommendedLiftFollowGain(sp.PostureMode, sp.MotionIndex);
                 selfHandBhv.palmAdhesionStrength = 1.0f;
                 selfHandBhv.blendSpeed = 10.0f;
                 selfHandBhv.clearOnStateExit = true;
-                // Kneel (PostureMode == 0): Motions 1&2 = Vertical, Motions 3&4 = Normal
-                // Seiza (PostureMode == 1): All 4 Motions (Seiza_001..004) = Normal
+                // Kneel (PostureMode == 0): Motions 1&2 = Vertical, Motions 3+ = Normal
+                // Seiza (PostureMode == 1): All Motions = Normal
                 selfHandBhv.cleavageSocketMode = (sp.PostureMode == 0 && sp.MotionIndex < 2)
                     ? CleavageSocketMode.Vertical
                     : CleavageSocketMode.Normal;
@@ -359,8 +395,8 @@ namespace VRGame.Editor.PipelineTools
             AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
 
             int statesPassed = VerifyAnimatorStateMachine(motionScenePath, controller, specs, out int matsWithTex, out int matsTotal, out int errShaders);
-            VerifyThreeVariantsFitAndGrab(motionScenePath, controller);
-            VerifyCleavageSocketsAndFixedPlug(motionScenePath, controller);
+            VerifyThreeVariantsFitAndGrab(motionScenePath, controller, specs);
+            VerifyCleavageSocketsAndFixedPlug(motionScenePath, controller, specs);
 
             string json = "{"
                 + $"\"controller_path\":\"{controllerPath}\","
@@ -477,14 +513,14 @@ namespace VRGame.Editor.PipelineTools
                 selfHandBhv.bodyFitWeight = 1.0f;
                 selfHandBhv.enableSelfHandGrab = true;
                 selfHandBhv.selfGrabWeight = 1.0f;
-                selfHandBhv.underLiftHeightMeters = 0.011f;
+                selfHandBhv.underLiftHeightMeters = GetRecommendedUnderLiftHeightMeters(sp.PostureMode, sp.MotionIndex);
                 selfHandBhv.squeezeStrength = 0.70f;
                 selfHandBhv.liftFollowGain = GetRecommendedLiftFollowGain(sp.PostureMode, sp.MotionIndex);
                 selfHandBhv.palmAdhesionStrength = 1.0f;
                 selfHandBhv.blendSpeed = 10.0f;
                 selfHandBhv.clearOnStateExit = true;
-                // Kneel (PostureMode == 0): Motions 1&2 = Vertical, Motions 3&4 = Normal
-                // Seiza (PostureMode == 1): All 4 Motions (Seiza_001..004) = Normal
+                // Kneel (PostureMode == 0): Motions 1&2 = Vertical, Motions 3+ = Normal
+                // Seiza (PostureMode == 1): All Motions = Normal
                 selfHandBhv.cleavageSocketMode = (sp.PostureMode == 0 && sp.MotionIndex < 2)
                     ? CleavageSocketMode.Vertical
                     : CleavageSocketMode.Normal;
@@ -670,8 +706,8 @@ namespace VRGame.Editor.PipelineTools
             int statesPassed = VerifyAnimatorStateMachine(motionScenePath, controller, specs, out int matsWithTex, out int matsTotal, out int errShaders);
 
             // 7. 3-Body-Variant Auto-Fit + Self-Hand Grab/Squeeze + PHASE_STRAIN Quantitative Diagnostic Gate
-            VerifyThreeVariantsFitAndGrab(motionScenePath, controller);
-            VerifyCleavageSocketsAndFixedPlug(motionScenePath, controller);
+            VerifyThreeVariantsFitAndGrab(motionScenePath, controller, specs);
+            VerifyCleavageSocketsAndFixedPlug(motionScenePath, controller, specs);
 
             string json = "{"
                 + $"\"controller_path\":\"{controllerPath}\","
@@ -693,6 +729,21 @@ namespace VRGame.Editor.PipelineTools
             {
                 throw new InvalidOperationException($"Verification failed: statesPassed={statesPassed}/{specs.Count}, Mats={matsWithTex}/{matsTotal}, ErrShaders={errShaders}");
             }
+        }
+
+        private static AnimationClip PromotePreservingLoopSettings(AnimationClip srcClip, string newName, string dstPath)
+        {
+            var srcSettings = AnimationUtility.GetAnimationClipSettings(srcClip);
+            var copy = UnityEngine.Object.Instantiate(srcClip);
+            copy.name = newName;
+
+            srcSettings.loopTime = true;
+            AnimationUtility.SetAnimationClipSettings(copy, srcSettings);
+
+            if (AssetDatabase.LoadAssetAtPath<AnimationClip>(dstPath) != null)
+                AssetDatabase.DeleteAsset(dstPath);
+            AssetDatabase.CreateAsset(copy, dstPath);
+            return AssetDatabase.LoadAssetAtPath<AnimationClip>(dstPath);
         }
 
         private static AnimationClip PromoteAndConfigureLoopClip(AnimationClip srcClip, string newName, string dstPath)
@@ -817,7 +868,7 @@ namespace VRGame.Editor.PipelineTools
         /// vs AFTER (3-variant auto-fit + self-hand breast grab/squeeze) on PZ1_Kneel_001 and PZ1_Seiza_001:
         /// measures MinSkinDist, MaxPen, BreastTipLiftRangeCm, BreastInwardSqueezeCm, MaxSquish, and BakeMesh edge strain!
         /// </summary>
-        private static void VerifyThreeVariantsFitAndGrab(string scenePath, AnimatorController controller)
+        private static void VerifyThreeVariantsFitAndGrab(string scenePath, AnimatorController controller, List<StateSpec> specs)
         {
             Scene scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
             var harness = UnityEngine.Object.FindFirstObjectByType<SoftBodyTestHarness>();
@@ -909,14 +960,23 @@ namespace VRGame.Editor.PipelineTools
                 rig.CacheReferences();
                 rig.CalibrateSurfaceSockets(true);
 
-                // Strict 3D Skin-to-Skin verification across ALL 3 preview clips (Kneel_001, Kneel_003, Seiza_001)!
-                var clipTests = new (string label, int posture, int mIdx)[]
+                // Strict 3D Skin-to-Skin verification across key clips (Kneel_001/003, Seiza_001/003, plus MotionIndex=4 Alt clips if present)!
+                var clipTestList = new List<(string label, int posture, int mIdx)>
                 {
                     ("Kneel_001", 0, 0),
                     ("Kneel_003", 0, 2),
                     ("Seiza_001", 1, 0),
                     ("Seiza_003", 1, 2)
                 };
+                if (specs != null)
+                {
+                    foreach (var sp in specs)
+                    {
+                        if (sp.MotionIndex >= 4)
+                            clipTestList.Add((sp.StateName, sp.PostureMode, sp.MotionIndex));
+                    }
+                }
+                var clipTests = clipTestList.ToArray();
 
                 foreach (var ct in clipTests)
                 {
@@ -930,7 +990,8 @@ namespace VRGame.Editor.PipelineTools
                         anim.Update(0f);
 
                         float fitLiftGain = GetRecommendedLiftFollowGain(ct.posture, ct.mIdx);
-                        rig.ResetWeightsImmediate(enabledMode ? 1f : 0f, enabledMode ? 1f : 0f, 0.70f, fitLiftGain, enabledMode ? 1.0f : 0f, enabledMode ? 0.011f : 0f);
+                        float fitUnderLift = GetRecommendedUnderLiftHeightMeters(ct.posture, ct.mIdx);
+                        rig.ResetWeightsImmediate(enabledMode ? 1f : 0f, enabledMode ? 1f : 0f, 0.70f, fitLiftGain, enabledMode ? 1.0f : 0f, enabledMode ? fitUnderLift : 0f);
                         sb.ResetSimulationState();
 
                         Transform lHandBone = anim.GetBoneTransform(HumanBodyBones.LeftHand);
@@ -1109,11 +1170,14 @@ namespace VRGame.Editor.PipelineTools
         /// Quantitatively verifies Cleavage Socket (Vertical on Kneel_001/002, Normal on Kneel_003/004)
         /// across Big100_Cow0, Big100_Cow100, and PlusXL, measuring exact baked sternum (chest wall) vs plug tip clearance!
         /// </summary>
-        private static void VerifyCleavageSocketsAndFixedPlug(string scenePath, AnimatorController controller)
+        private static void VerifyCleavageSocketsAndFixedPlug(string scenePath, AnimatorController controller, List<StateSpec> specs)
         {
             Scene scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
             var harness = UnityEngine.Object.FindFirstObjectByType<SoftBodyTestHarness>();
             if (harness == null || harness.variantInstances == null || harness.variantInstances.Length == 0) return;
+
+            int kneelCount = specs != null ? specs.Count(s => s.PostureMode == 0) : 4;
+            int seizaCount = specs != null ? specs.Count(s => s.PostureMode == 1) : 4;
 
             int[] testVariants = new[] { 1, 0, 2 }; // Big100_Cow0, Big100_Cow100, PlusXL
             foreach (int vIdx in testVariants)
@@ -1123,11 +1187,11 @@ namespace VRGame.Editor.PipelineTools
                     if (harness.variantInstances[i] != null) harness.variantInstances[i].SetActive(i == vIdx);
 
                 GameObject go = harness.variantInstances[vIdx];
-                VerifySingleVariantCleavageSockets(go, controller);
+                VerifySingleVariantCleavageSockets(go, controller, kneelCount, seizaCount);
             }
         }
 
-        private static void VerifySingleVariantCleavageSockets(GameObject go, AnimatorController controller)
+        private static void VerifySingleVariantCleavageSockets(GameObject go, AnimatorController controller, int kneelCount, int seizaCount)
         {
             var anim = go.GetComponentInChildren<Animator>(true);
             var sb = go.GetComponentInChildren<SoftBodyBreastController>(true);
@@ -1150,11 +1214,12 @@ namespace VRGame.Editor.PipelineTools
                 int cycleFrames = 120;
 
                 for (int posture = 0; posture < 2; posture++)
-                for (int mIdx = 0; mIdx < 4; mIdx++)
+                for (int mIdx = 0; mIdx < (posture == 0 ? kneelCount : seizaCount); mIdx++)
                 {
                     string postureName = (posture == 0) ? "Kneel" : "Seiza";
                     CleavageSocketMode mode = (posture == 0 && mIdx < 2) ? CleavageSocketMode.Vertical : CleavageSocketMode.Normal;
                     float stateLiftGain = GetRecommendedLiftFollowGain(posture, mIdx);
+                    float stateUnderLift = GetRecommendedUnderLiftHeightMeters(posture, mIdx);
 
                     // Pass 1: Sample 1 full cycle to find mean socket trajectory & extreme insertion frame!
                     anim.runtimeAnimatorController = controller;
@@ -1164,8 +1229,8 @@ namespace VRGame.Editor.PipelineTools
                     anim.SetInteger("PostureMode", posture);
                     anim.SetInteger("MotionIndex", mIdx);
                     anim.Update(0f);
-                    rig.ResetWeightsImmediate(1f, 1f, 0.70f, stateLiftGain, 1.0f, 0.011f);
-                    rig.SetInteractionTargets(1f, 1f, 0.70f, stateLiftGain, 10f, 1.0f, 0.011f, mode);
+                    rig.ResetWeightsImmediate(1f, 1f, 0.70f, stateLiftGain, 1.0f, stateUnderLift);
+                    rig.SetInteractionTargets(1f, 1f, 0.70f, stateLiftGain, 10f, 1.0f, stateUnderLift, mode);
                     gpz.activeSocketMode = mode;
                     sb.ResetSimulationState();
                     for (int w = 0; w < 15; w++)
@@ -1288,8 +1353,8 @@ namespace VRGame.Editor.PipelineTools
                         anim.SetInteger("PostureMode", posture);
                         anim.SetInteger("MotionIndex", mIdx);
                         anim.Update(0f);
-                        rig.ResetWeightsImmediate(1f, 1f, 0.70f, stateLiftGain, 1.0f, 0.011f);
-                        rig.SetInteractionTargets(1f, 1f, 0.70f, stateLiftGain, 10f, 1.0f, 0.011f, mode);
+                        rig.ResetWeightsImmediate(1f, 1f, 0.70f, stateLiftGain, 1.0f, stateUnderLift);
+                        rig.SetInteractionTargets(1f, 1f, 0.70f, stateLiftGain, 10f, 1.0f, stateUnderLift, mode);
                         gpz.activeSocketMode = mode;
                         sb.ResetSimulationState();
                         for (int w = 0; w < 15; w++)
@@ -1311,8 +1376,8 @@ namespace VRGame.Editor.PipelineTools
                         anim.SetInteger("PostureMode", posture);
                         anim.SetInteger("MotionIndex", mIdx);
                         anim.Update(0f);
-                        rig.ResetWeightsImmediate(1f, 1f, 0.70f, stateLiftGain, 1.0f, 0.011f);
-                        rig.SetInteractionTargets(1f, 1f, 0.70f, stateLiftGain, 10f, 1.0f, 0.011f, mode);
+                        rig.ResetWeightsImmediate(1f, 1f, 0.70f, stateLiftGain, 1.0f, stateUnderLift);
+                        rig.SetInteractionTargets(1f, 1f, 0.70f, stateLiftGain, 10f, 1.0f, stateUnderLift, mode);
                         gpz.activeSocketMode = mode;
                         sb.ResetSimulationState();
                         for (int w = 0; w < 15; w++)
@@ -1339,8 +1404,8 @@ namespace VRGame.Editor.PipelineTools
                             }
                         }
 
-                        bool isShallow12 = (sb.rigTuning.breastsCowWeight < 50f && mIdx < 2);
-                        float extraDepthInset = (mIdx == 0 || mIdx == 2) ? 0.012f : (isShallow12 ? 0.008f : 0f); // Seiza_001 & Seiza_003 (+ Big100 Seiza_002): tuck deeper (-Z) into cleavage
+                        bool isShallow12 = (sb.rigTuning.breastsCowWeight < 50f && (mIdx < 2 || mIdx == 4));
+                        float extraDepthInset = (mIdx == 0 || mIdx == 2 || mIdx == 4) ? 0.012f : (isShallow12 ? 0.008f : 0f); // Seiza_001, Seiza_003 & Seiza_005_Alt01 (+ Big100 Seiza_002): tuck deeper (-Z) into cleavage
                         GPZOpenXRContactBridge.ComputeForwardTiltedNormalPlug(
                             nomBase.x, nomBase.y, nomBase.z,
                             gpz.plugLengthMeters, gpz.plugRadiusMeters,
@@ -1363,8 +1428,8 @@ namespace VRGame.Editor.PipelineTools
                         anim.SetInteger("PostureMode", posture);
                         anim.SetInteger("MotionIndex", mIdx);
                         anim.Update(0f);
-                        rig.ResetWeightsImmediate(1f, 1f, 0.70f, stateLiftGain, 1.0f, 0.011f);
-                        rig.SetInteractionTargets(1f, 1f, 0.70f, stateLiftGain, 10f, 1.0f, 0.011f, mode);
+                        rig.ResetWeightsImmediate(1f, 1f, 0.70f, stateLiftGain, 1.0f, stateUnderLift);
+                        rig.SetInteractionTargets(1f, 1f, 0.70f, stateLiftGain, 10f, 1.0f, stateUnderLift, mode);
                         gpz.activeSocketMode = mode;
                         sb.ResetSimulationState();
                         for (int w = 0; w < 15; w++)

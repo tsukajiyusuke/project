@@ -1,5 +1,5 @@
 param(
-    [ValidateSet("Single", "NineGrid", "BodyVariants", "RealVsUnity6", "SelfArmCompare", "MotionClips", "MotionCompare", "ThreeVariantsMotion", "FourMotionsSocketGrid", "CustomClipsSocket")]
+    [ValidateSet("Single", "NineGrid", "BodyVariants", "RealVsUnity6", "SelfArmCompare", "MotionClips", "MotionCompare", "ThreeVariantsMotion", "FourMotionsSocketGrid", "CustomClipsSocket", "ThreeVariantsSocket")]
     [string]$Mode = "Single",
     [string]$Scene = "Assets/Scenes/MilltinaSoftBodyTest.unity",
     [string]$MotionFolder = "Assets/GameCharacters/Common/Motions/Paizuri_Vol1",
@@ -21,6 +21,8 @@ param(
     [string]$SlotFilter = "all4",
     [int]$VariantIndex = 0,
     [int]$PostureMode = 0,
+    [int]$MotionIndex = 4,
+    [string]$CameraFraming = "closeup",
     [switch]$SkipXrSim,
     [switch]$NotifyMobile,
     [string]$NotifyMessage = "Unity Preview MP4 ready"
@@ -43,6 +45,7 @@ $executeMethod = switch ($Mode) {
     "ThreeVariantsMotion"   { "VRGame.Editor.PipelineTools.UnityPreviewRecorderTool.RecordThreeVariantsMotionPreviewBatch" }
     "FourMotionsSocketGrid" { "VRGame.Editor.PipelineTools.UnityPreviewRecorderTool.RecordFourMotionsSocketGridBatch" }
     "CustomClipsSocket"     { "VRGame.Editor.PipelineTools.UnityPreviewRecorderTool.RecordCustomClipsSocketPreviewBatch" }
+    "ThreeVariantsSocket"   { "VRGame.Editor.PipelineTools.UnityPreviewRecorderTool.RecordThreeVariantsSocketMotionBatch" }
     default               { "VRGame.Editor.PipelineTools.UnityPreviewRecorderTool.SetupSimulatorAndRecordBatch" }
 }
 
@@ -74,6 +77,8 @@ if ($Mode -eq "Single") {
     $unityArgs += @("-tileWidth", "$TileSize", "-tileHeight", "$TileHeight", "-camAzDeg", "$CamAzDeg", "-camElDeg", "$CamElDeg", "-slotFilter", $SlotFilter, "-variantIndex", "$VariantIndex", "-postureMode", "$PostureMode")
 } elseif ($Mode -eq "CustomClipsSocket") {
     $unityArgs += @("-motionFolder", $MotionFolder, "-tileWidth", "$TileSize", "-tileHeight", "$TileHeight", "-camAzDeg", "$CamAzDeg", "-camElDeg", "$CamElDeg", "-variantIndex", "$VariantIndex")
+} elseif ($Mode -eq "ThreeVariantsSocket") {
+    $unityArgs += @("-motionIndex", "$MotionIndex", "-tileWidth", "$TileSize", "-tileHeight", "$TileHeight", "-camAzDeg", "$CamAzDeg", "-camElDeg", "$CamElDeg", "-cameraFraming", "$CameraFraming")
 }
 
 $p = Start-Process -FilePath $unityExe -ArgumentList $unityArgs -Wait -PassThru
