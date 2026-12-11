@@ -14,6 +14,64 @@ namespace VRGame.SoftBody
     ///   - VR hand interaction: Grab ON/OFF toggle and Contact Full/Subtle mode switch
     ///   - Non-penetrating kinematic surface colliders so PhysicsHandFollower is pushed back by motions
     /// </summary>
+    [Serializable]
+    public struct ExternalBreastHoldParams
+    {
+        [Range(0f, 1f)] public float weight;
+        [Range(-0.020f, 0.035f)] public float liftMeters;
+        [Range(-15f, 30f)] public float pitchUpDeg;
+        [Range(-0.020f, 0.020f)] public float inwardGatherMeters;
+        [Range(-15f, 20f)] public float inwardYawDeg;
+        [Range(-0.015f, 0.020f)] public float forwardShiftMeters;
+        [Range(0f, 0.22f)] public float lateralSqueeze;
+        [Range(0f, 0.14f)] public float verticalFullness;
+        [Range(0f, 1f)] public float inertiaDampFactor;
+        [Range(0f, 1f)] public float worldHoldCompliance;
+        [Range(0f, 1f)] public float gravitySupportWeight;
+
+        public static ExternalBreastHoldParams Disabled => default;
+
+        public static ExternalBreastHoldParams CreateTwoHandLiftDefault(float weight = 1.0f)
+        {
+            return new ExternalBreastHoldParams
+            {
+                weight = Mathf.Clamp01(weight),
+                liftMeters = 0.005f,
+                pitchUpDeg = 8.0f,
+                inwardGatherMeters = -0.012f,
+                inwardYawDeg = -3.5f,
+                forwardShiftMeters = 0.002f,
+                lateralSqueeze = 0.07f,
+                verticalFullness = 0.025f,
+                inertiaDampFactor = 0.78f,
+                worldHoldCompliance = 0.30f,
+                gravitySupportWeight = 1.0f
+            };
+        }
+
+        /// <summary>
+        /// Gentle outward spread for the opposite (ungrabbed) breast so an external hand cupping the cleavage
+        /// side of the grabbed breast never penetrates the opposite breast, while preserving 100% natural gravity &amp; jiggle.
+        /// </summary>
+        public static ExternalBreastHoldParams CreateOutwardClearanceSpread(float outwardMeters = 0.010f, float outwardYawDeg = 10.0f, float weight = 1.0f)
+        {
+            return new ExternalBreastHoldParams
+            {
+                weight = Mathf.Clamp01(weight),
+                liftMeters = 0f,
+                pitchUpDeg = 0f,
+                inwardGatherMeters = -Mathf.Abs(outwardMeters),
+                inwardYawDeg = -Mathf.Abs(outwardYawDeg),
+                forwardShiftMeters = 0f,
+                lateralSqueeze = 0f,
+                verticalFullness = 0f,
+                inertiaDampFactor = 0f,
+                worldHoldCompliance = 0f,
+                gravitySupportWeight = 0f
+            };
+        }
+    }
+
     [DefaultExecutionOrder(12000)]
     public class SoftBodyBreastController : MonoBehaviour
     {
@@ -82,6 +140,8 @@ namespace VRGame.SoftBody
             public float currentSelfLimbSquish;
             public float currentSquish;
             public SoftBodyContactSource activeGrabber;
+            public Vector3 externalHoldWorldAnchor;
+            public bool hasExternalHoldWorldAnchor;
         }
 
         private BreastRuntimeState _stateL;
@@ -137,6 +197,41 @@ namespace VRGame.SoftBody
         private float _extraInwardYawDeg;
         private float _extraMinSepScale = 1.0f;
         private float _extraLateralSqueeze;
+        private ExternalBreastHoldParams _externalHoldL;
+        private ExternalBreastHoldParams _externalHoldR;
+
+        /// <summary>
+        /// Per-side external breast grab/hold override (e.g., another person's two hands grabbing and slightly
+        /// lifting a single breast while the opposite breast remains free). Defaults to weight=0 -> bit-identical
+        /// for all existing MotionIndex=0..6 states.
+        /// </summary>
+        public void SetExternalBreastHold(bool isLeft, ExternalBreastHoldParams hold)
+        {
+            hold.weight = Mathf.Clamp01(hold.weight);
+            hold.liftMeters = Mathf.Clamp(hold.liftMeters, -0.020f, 0.035f);
+            hold.pitchUpDeg = Mathf.Clamp(hold.pitchUpDeg, -15f, 30f);
+            hold.inwardGatherMeters = Mathf.Clamp(hold.inwardGatherMeters, -0.028f, 0.020f);
+            hold.inwardYawDeg = Mathf.Clamp(hold.inwardYawDeg, -24f, 20f);
+            hold.forwardShiftMeters = Mathf.Clamp(hold.forwardShiftMeters, -0.015f, 0.020f);
+            hold.lateralSqueeze = Mathf.Clamp(hold.lateralSqueeze, 0f, 0.22f);
+            hold.verticalFullness = Mathf.Clamp(hold.verticalFullness, 0f, 0.14f);
+            hold.inertiaDampFactor = Mathf.Clamp01(hold.inertiaDampFactor);
+            hold.worldHoldCompliance = Mathf.Clamp01(hold.worldHoldCompliance);
+            hold.gravitySupportWeight = Mathf.Clamp01(hold.gravitySupportWeight);
+            if (isLeft) _externalHoldL = hold;
+            else _externalHoldR = hold;
+        }
+
+        public void ClearExternalBreastHolds()
+        {
+            _externalHoldL = ExternalBreastHoldParams.Disabled;
+            _externalHoldR = ExternalBreastHoldParams.Disabled;
+        }
+
+        public ExternalBreastHoldParams GetExternalBreastHold(bool isLeft)
+        {
+            return isLeft ? _externalHoldL : _externalHoldR;
+        }
 
         /// <summary>
         /// Optional gentle DC upward under-support lift/pitch & inward cleavage gather used strictly by
@@ -294,6 +389,8 @@ namespace VRGame.SoftBody
             _stateL.currentSelfLimbSquish = 0f;
             _stateL.currentSquish = 0f;
             _stateL.activeGrabber = null;
+            _stateL.externalHoldWorldAnchor = Vector3.zero;
+            _stateL.hasExternalHoldWorldAnchor = false;
 
             _stateR.stage1Offset = Vector3.zero;
             _stateR.stage1Velocity = Vector3.zero;
@@ -313,6 +410,8 @@ namespace VRGame.SoftBody
             _stateR.currentSelfLimbSquish = 0f;
             _stateR.currentSquish = 0f;
             _stateR.activeGrabber = null;
+            _stateR.externalHoldWorldAnchor = Vector3.zero;
+            _stateR.hasExternalHoldWorldAnchor = false;
 
             if (breastSpringBone != null)
             {
@@ -572,6 +671,8 @@ namespace VRGame.SoftBody
             float outSign = st.outwardSignX; // -1 for Left (-X), +1 for Right (+X)
             float len = Mathf.Max(0.05f, rigTuning.springLength);
             Vector3 restFwd = st.restForwardChest;
+            ExternalBreastHoldParams extHold = isLeft ? _externalHoldL : _externalHoldR;
+            float extW = Mathf.Clamp01(extHold.weight);
 
             // 1. Posture-aware gravity target in Chest space (faithful to marshmallow_PB gravity=0.25, gravityFalloff=1.0)
             //    - Upright rest pose: uprightDot = 1.0 -> falloffWeight = 0.0 (ZERO rest drift!)
@@ -597,7 +698,7 @@ namespace VRGame.SoftBody
             //   - Axial (Z): stretches forward on forward lean (+Z) and sinks/flattens backward on supine (-Z)
             float supineOutwardArcMeters = Mathf.Sin(preset.supineOutwardYawDeg * Mathf.Deg2Rad) * len;
             float rawGravY = (chestLocalGrav.y * 0.056f - supineSmooth * 0.008f) * gravWeight;
-            float underSupportBlock = Mathf.Clamp01(_selfGrabWeight * _selfGrabPalmAdhesion);
+            float underSupportBlock = Mathf.Clamp01(Mathf.Max(_selfGrabWeight * _selfGrabPalmAdhesion, extW * extHold.gravitySupportWeight));
             float supportedGravY = rawGravY < 0f ? Mathf.Lerp(rawGravY, rawGravY * 0.15f, underSupportBlock) : rawGravY;
             Vector3 gravTipTargetChest = new Vector3(
                 (chestLocalGrav.x * 0.048f + outSign * supineSmooth * supineOutwardArcMeters) * gravWeight,
@@ -626,11 +727,14 @@ namespace VRGame.SoftBody
             Vector3 totalInertialAccel = chestLocalAccel + tangentialAccel;
 
             // External acceleration force in Chest space (opposite to chest acceleration, scaled by 1-immobile)
-            Vector3 inertialForce = -totalInertialAccel * (mobileFactor * preset.bodyAccelImpulseGain * preset.primaryFrequency * preset.primaryFrequency);
+            float extInertiaScale = 1f - extHold.inertiaDampFactor * extW;
+            Vector3 inertialForce = -totalInertialAccel * (mobileFactor * extInertiaScale * preset.bodyAccelImpulseGain * preset.primaryFrequency * preset.primaryFrequency);
 
             // Stage 1 spring (PhysBone_L/R: pull=0.04, momentum=1.0 -> soft, bouncy, low damping)
             float w1 = preset.primaryFrequency;
-            float z1 = preset.primaryDamping;
+            float z1 = extW > 1e-4f
+                ? Mathf.Lerp(preset.primaryDamping, Mathf.Max(preset.primaryDamping, 0.60f), extHold.inertiaDampFactor * extW)
+                : preset.primaryDamping;
             Vector3 stage1Target = gravTipTargetChest + limbCollisionPushChest;
             Vector3 a1 = (stage1Target - st.stage1Offset) * (w1 * w1) - st.stage1Velocity * (2f * z1 * w1) + inertialForce;
             st.stage1Velocity += a1 * dt;
@@ -1034,11 +1138,60 @@ namespace VRGame.SoftBody
             Vector3 extraCradlePosChest = (Mathf.Abs(_extraCradleLiftMeters) > 1e-5f || Mathf.Abs(_extraInwardGatherMeters) > 1e-5f)
                 ? new Vector3(-outSign * _extraInwardGatherMeters, _extraCradleLiftMeters, 0f)
                 : Vector3.zero;
-            totalPosOffsetChest = restPosOffset + parallelOffsetChest + gravityDeltaChest + contactPushChest + selfLimbRootPushChest + st.grabOffsetLocal + selfGrabRootChest + extraCradlePosChest;
+
+            // Optional per-side external two-hand hold (lift + gather + subtle world-anchored hold resistance)
+            Vector3 extHoldPosChest = Vector3.zero;
+            Quaternion extHoldRotChest = Quaternion.identity;
+            if (extW > 1e-4f)
+            {
+                Vector3 extBasePosChest = new Vector3(
+                    -outSign * extHold.inwardGatherMeters,
+                    extHold.liftMeters,
+                    extHold.forwardShiftMeters) * (sizeScaleOut * extW);
+                Vector3 extLagRootChest = Vector3.zero;
+                float extLagPitchDeg = 0f;
+                float extLagYawDeg = 0f;
+                if (extHold.worldHoldCompliance > 1e-4f && chestBone != null)
+                {
+                    Vector3 liveHoldTargetWorld = breast.parent.TransformPoint(st.restLocalPos)
+                        + chestBone.TransformDirection(extBasePosChest + restFwd * (len * 0.50f));
+                    if (!st.hasExternalHoldWorldAnchor)
+                    {
+                        st.externalHoldWorldAnchor = liveHoldTargetWorld;
+                        st.hasExternalHoldWorldAnchor = true;
+                    }
+                    else
+                    {
+                        st.externalHoldWorldAnchor = Vector3.Lerp(st.externalHoldWorldAnchor, liveHoldTargetWorld, 1f - Mathf.Exp(-1.15f * dt));
+                    }
+                    Vector3 holdLagChest = chestBone.InverseTransformDirection(st.externalHoldWorldAnchor - liveHoldTargetWorld) * (extHold.worldHoldCompliance * extW);
+                    extLagRootChest = new Vector3(
+                        SoftClamp(holdLagChest.x * 0.45f, -0.005f, 0.005f),
+                        SoftClamp(holdLagChest.y * 0.50f, -0.006f, 0.008f),
+                        SoftClamp(holdLagChest.z * 0.35f, -0.004f, 0.005f));
+                    extLagPitchDeg = SoftClamp((holdLagChest.y / Mathf.Max(0.05f, len)) * Mathf.Rad2Deg * 0.65f, -6f, 8f);
+                    extLagYawDeg = SoftClamp((holdLagChest.x / Mathf.Max(0.05f, len)) * Mathf.Rad2Deg * 0.55f, -6f, 6f);
+                }
+                else
+                {
+                    st.hasExternalHoldWorldAnchor = false;
+                }
+                extHoldPosChest = extBasePosChest + extLagRootChest;
+                extHoldRotChest = Quaternion.Euler(
+                    -(extHold.pitchUpDeg * extW + extLagPitchDeg),
+                    -outSign * (extHold.inwardYawDeg * extW) + extLagYawDeg,
+                    0f);
+            }
+            else
+            {
+                st.hasExternalHoldWorldAnchor = false;
+            }
+
+            totalPosOffsetChest = restPosOffset + parallelOffsetChest + gravityDeltaChest + contactPushChest + selfLimbRootPushChest + st.grabOffsetLocal + selfGrabRootChest + extraCradlePosChest + extHoldPosChest;
             float supinePosAllowance = supineSmooth * gravWeight * (preset.supineBackwardSinkMeters + preset.supineOutwardSlideMeters);
             float selfLimbPosAllowance = st.smoothedSelfLimbPush.sqrMagnitude > 1e-7f ? Mathf.Max(maxSelfBack, maxSelfLat) : 0f;
             float selfGrabPosAllowance = st.smoothedSelfGrabOffset.sqrMagnitude > 1e-7f ? (0.018f + 0.005f * Mathf.Clamp01((_selfGrabLiftGain - 1.60f) / 0.70f)) : 0f;
-            float maxTotalPos = preset.maxTranslationMeters + supinePosAllowance + selfLimbPosAllowance + selfGrabPosAllowance + Mathf.Abs(_extraCradleLiftMeters) + Mathf.Abs(_extraInwardGatherMeters) + (enableGrab ? preset.maxGrabPullMeters : maxLat * 0.5f);
+            float maxTotalPos = preset.maxTranslationMeters + supinePosAllowance + selfLimbPosAllowance + selfGrabPosAllowance + Mathf.Abs(_extraCradleLiftMeters) + Mathf.Abs(_extraInwardGatherMeters) + extHoldPosChest.magnitude + (enableGrab ? preset.maxGrabPullMeters : maxLat * 0.5f);
             totalPosOffsetChest = Vector3.ClampMagnitude(totalPosOffsetChest, maxTotalPos);
             // Hard Buffer_Limit guard on backward (-Z) sink during hand/self-limb contact, while allowing smooth supine gravity flattening!
             float maxBackwardZ = Mathf.Max(maxBack * 1.25f, st.smoothedSelfLimbPush.sqrMagnitude > 1e-7f ? maxSelfBack : 0f) + supineSmooth * gravWeight * preset.supineBackwardSinkMeters;
@@ -1059,7 +1212,7 @@ namespace VRGame.SoftBody
             Quaternion extraCradleRotChest = (Mathf.Abs(_extraCradlePitchDeg) > 1e-3f || _extraInwardYawDeg > 1e-3f)
                 ? Quaternion.Euler(-_extraCradlePitchDeg, -outSign * _extraInwardYawDeg, 0f)
                 : Quaternion.identity;
-            totalRotDeltaLocal = primaryPlusInertiaChest * gravityRotChest * contactRotChest * selfLimbRotChest * selfGrabRotChest * extraCradleRotChest * grabRotLocal;
+            totalRotDeltaLocal = primaryPlusInertiaChest * gravityRotChest * contactRotChest * selfLimbRotChest * selfGrabRotChest * extraCradleRotChest * extHoldRotChest * grabRotLocal;
 
             // 6. Optional secondary tip flex (disabled for Milltina because Breast_L.001 weights collarbone skin, not tip)
             tipFlexDeltaChest = Quaternion.identity;
@@ -1097,6 +1250,17 @@ namespace VRGame.SoftBody
                         ? Vector3.right
                         : breast.parent.InverseTransformDirection(chestBone.right));
                     finalScale = ApplyAxisScale(finalScale, latLocal, 1f - _extraLateralSqueeze, 1.0f);
+                }
+
+                // 1d. Optional per-side external two-hand cupping squeeze + volume-preserving fullness (extW == 0 on all existing states)
+                if (extW > 1e-4f && (extHold.lateralSqueeze > 1e-4f || extHold.verticalFullness > 1e-4f))
+                {
+                    Vector3 latLocal = Quaternion.Inverse(st.restLocalRot) * (breast.parent == chestBone
+                        ? Vector3.right
+                        : breast.parent.InverseTransformDirection(chestBone.right));
+                    float latScale = Mathf.Max(0.78f, 1f - extHold.lateralSqueeze * extW);
+                    float radScale = 1f + extHold.verticalFullness * extW;
+                    finalScale = ApplyAxisScale(finalScale, latLocal, latScale, radScale);
                 }
 
                 // 2. Supine gravity flattening + outward radial spread (matched to MPB_L_Scale.anim: axial ~0.76x, radial ~1.20x!)
@@ -1202,7 +1366,8 @@ namespace VRGame.SoftBody
         {
             // Apply strict cone angle clamp (default 35 deg) in Chest space so bone can NEVER invert or clip ribcage
             float baseLimit = rigTuning.limitAngle > 0f ? rigTuning.limitAngle : preset.defaultLimitAngleDeg;
-            float maxAngle = Mathf.Clamp(_extraMinSepScale < 0.999f ? Mathf.Max(baseLimit, 40f) : baseLimit, 5f, 60f);
+            bool allowWideCone = _extraMinSepScale < 0.999f || (isLeft ? _externalHoldL.weight : _externalHoldR.weight) > 0.01f;
+            float maxAngle = Mathf.Clamp(allowWideCone ? Mathf.Max(baseLimit, 40f) : baseLimit, 5f, 60f);
             float angle = Quaternion.Angle(Quaternion.identity, rotDeltaChest);
             if (angle > maxAngle)
             {

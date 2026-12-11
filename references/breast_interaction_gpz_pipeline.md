@@ -6,6 +6,7 @@
 > - `L76` §3 3体型自動フィット・胸 SoftBody・親指密着基準値
 > - `L100` §4 谷間ソケット（縦/普通）・正座知見・§4.5 `ForearmCradleHug` 3体型谷間密着キャリブレーション（`L140`）
 > - `L169` §5 新規類似モーション追加・検証の標準手順（高速 `-diagnoseOnly` ループ）
+> - `L198` §6 外部両手・単乳房つかみ (`ExternalTwoHandBreastGrabRig`) ＆ GPZ 乳首用プラグ (`NippleRight/Left`) 知見・新規男性モデル全身モーション設計データ
 
 本ドキュメントは、`feature_workC`（`Paizuri_Vol1` 膝立ち/正座 8モーション × 3体型 `Big100_Cow0` / `Big100_Cow100` / `PlusXL`）の試行錯誤で確立した再現性の高い設計原則・ハマりポイント・定量検証基準・再利用ツールの使い方をまとめた専用リファレンスです。
 今後、類似モーション（VMD 取り込み、新規アニメーション、別姿勢・別キャラ展開など）を別スレッドで実装する際は、必ず本書の内容を前提にして作業してください。
@@ -193,3 +194,47 @@
      ```
 4. **Git コミット前のバッチモードノイズ除外（必須）**
    - `.\scripts\clean_unity_noise.ps1` 実行後、`git diff --numstat` で変更行数 `0 0`（LF/CRLF のみ）の `.mat` / `.unity` / `.meta` が残っていれば `git checkout -- <path>` で戻してからコミットする。
+
+---
+
+## 6. 外部両手・単乳房つかみ (`ExternalTwoHandBreastGrabRig`) ＆ GPZ 乳首用プラグ (`NippleRight/Left`) 知見
+
+`VMD_Kneel_Socket_HandsBehindHead.anim`（`socket.vmd` 20〜22秒・50f / `1.667s`・25f 周期）に対し、Milltina 右胸（`Breast_R`）を別モデル（`Superhero_Male_HeadlessNoShorts.prefab`）の両手で掴みつつ GPZ 乳首用プラグを挿入する構成で確立した設計知見です。**次工程で `Superhero_Male_HeadlessNoShorts` の全身モーションを作成する際は、以下の実測座標・位相・リグ規約を直接参照してください。**
+
+### 6.1 `Superhero_Male_HeadlessNoShorts.prefab` のリグ・スケール注意点
+- **FBX 100x スケール規約**: `SkinnedMeshRenderer.lossyScale = (100, 100, 100)`、`SmrRot = (270, 180, 0)`、各ボーン `lossyScale = (100, 100, 100)`。実頂点位置は必ず `smr.BakeMesh(mesh, false)` ＋ `smrPos + smrRot * v`（メートル単位・スケール乗算なし）で取得し、ボーンローカル空間へメートル定数（例：`0.022f`）を直接加算しない（`t.localPosition * 0.65f` のようにボーン長比で扱う）。
+- **レスト姿勢の軸**: `-Z` 向き、`PalmNrmW = (0, -1, 0)`（下向き）、親指はレスト時点で掌側へ `-2.7 cm` 垂れ下がるため、`ThumbIntermediate` / `ThumbDistal` は正の内側曲げを維持し、開きは `ThumbProximal`（CMC）のみで行う（反り防止）。
+- **全3体型の手サイズ統一**: `Cow0` 基準（手長 `12.8 cm` → `AppliedHandScale = 0.601`）で3体型統一済み。全身モーション生成時は、手首ターゲットを `ExternalTwoHandBreastGrabRig` の `hand.position` / `hand.rotation` に追従させ、前腕・上腕・肩を 2-bone IK で繋ぐ。
+
+### 6.2 3体型 右胸つかみ両手アンカー ＆ 乳房変形の確立値（`v13` / `v15` 確定）
+- **実行順**: `Animator` → `VRMSpringBone` → `SoftBodyBreastController.StepSoftBody`（`SetExternalBreastHold` で右胸持ち上げ＋左胸外側逃がし）→ `ExternalTwoHandBreastGrabRig.StepHandsPose` → 乳首プラグ更新 → `GPZOpenXRContactBridge.ApplyGPZContactsToRenderer`（`GPZ_Squish`＋`GPZ_Touch`＋`GPZ_Dent`/`GPZ_RodShadow` 同時稼働）。
+- **Milltina 単体互換**: `SoftBodyBreastController` と `GPZOpenXRContactBridge` は外部両手なしでも単体動作する（`ExternalTwoHandBreastGrabRig` は任意ガイド＆ライブ接触供給）。
+- **胸先端保護（必須）**: `GPZ_Squish` レイは Chest 空間で `dc.z <= -0.10` を強制し、`GPZ_Touch` は乳首先端から `>= 35 mm` 奥のみ配置する（`MinTipClear >= 60 mm`）。
+- **指ピクピク防止**: ウォームアップ完了フレーム（frame 12）で1回だけ解いた指回転・クリアランスを乳房ローカル空間へロック（`FingerJitter = 0.00°`）。
+- **`PlusXL` 専用精密フィット（`Cow0` / `Cow100` は完全無変更）**:
+  - `PlusXL` は `Breast_R.localScale = (1.40, 1.20, 1.40)`＋持ち上げ `+40 mm` で T-pose と実メッシュが大きくズレるため、frame 12 の実ベイクメッシュでソケット/SDF を再構築。
+  - 手首頂点（`wHandOnly && dF < -0.024f`）に対する掌中心支点の最小外向きピッチ（`L: 15.0°`, `R: 8.0°` + `Push 3.5 mm`）＋ピッチ後ロール再最適化＋実ベイク頂点ベースの3関節同時最適化（`ConformFingerExactSkinPlusXL` / `ConformThumbExactSkinPlusXL`）により、両手首 `WristMin = +2.5 / +2.6 mm`・`DorsalPen = 0.0 mm`・全10指密着を達成。
+
+| 体型 | `OutPalmC` (Chest mm) | `InPalmC` (Chest mm) | `BreastR_Cen` (World mm) | `LiftDeltaY` | `WristUp` (外/内) | `MinTipClear` | `H2HMin` |
+|---|---|---|---|---:|---|---:|---:|
+| `Big100_Cow100` | `(100, 76, 112)` | `(11, 66, 124)` | `(65, 596, 120)` | +32.4 mm | `(0.92, 0.86)` | 63.2 mm | 18.8 mm |
+| `Big100_Cow0` | `(106, 80, 87)` | `(22, 52, 105)` | `(75, 599, 101)` | +30.7 mm | `(0.91, 0.72)` | 67.6 mm | 4.1 mm |
+| `Cow100_PlusXL` | `(150, 37, 141)` | `(20, 28, 142)` | `(110, 556, 151)` | +40.0 mm | `(0.88, 0.91)` | 60.7 mm | 53.0 mm |
+
+### 6.3 GPZ 乳首用プラグ (`CleavageSocketMode.NippleRight`) の軌道仕様（男性全身モーション基準）
+- **公式 GPZ ニプル準拠パラメータ**（`GPZOpenXRContactBridge`）: `nipplePlugLengthMeters = 0.080f`（`8.0 cm`）、`nipplePlugRadiusMeters = 0.014f`（`R=1.4 cm`）、`nippleDentRadiusMeters = 0.030f`、`nippleDentDepthMeters = 0.018f`、`nippleDentFadeInMeters = 0.035f`、`nippleMinTipEmbedMeters = 0.019f`、`nippleDeepestExposedFraction = 0.02f`（最深時 `2%` 露出目標）、`nippleAreolaStepMeters = 0.003f`。
+- **位相・ストローク規約**:
+  - 右乳首の前後幅 `[NipZ min..max]`（約 `9〜10 mm`、25f / `0.833s` 周期で `1.667s` クリップ内 2 往復）から正規化位相 `u(t) ∈ [0, 1]` を算出（`u=0`: 胸最奥、`u=1`: 胸最手前）。
+  - `u = 0`（胸最奥）では先端が GPU 凹み乳首の奥 `+8.5..+11.2 mm` に留まり胸から抜けず、`u = 1`（胸最手前）では `r = 14 mm` 乳輪接触リング基準でプラグ根元が `1.6..4.1 mm`（`2.0..5.1%`）だけ外に残る深さへ移動。
+  - プラグの純前後ストローク幅は **`~63..68 mm`**（`Depth = 20..85/90 mm`）で、右乳首法線（ほぼ `+Z`：`NrmW ≈ (0, 0, 1)`）に沿って直線往復する。
+
+| 体型 | 右乳首平均座標 `AvgW` (mm) | `NipZ` 範囲 (mm) | 挿入深さ `Depth` (mm) | プラグ前後移動量 | 最奥時 先端埋込 `MinTipInGpu` | 最深時 露出 `DeepestExposed` | 背中余裕 |
+|---|---|---|---|---:|---:|---:|---:|
+| `Big100_Cow100` | `(59.1, 607.2, 137.0)` | `129.5..139.6` | `20.2..85.3` | `65.1 mm` | +9.8 mm | `4.1 mm` (`5.1%`) | +143 mm |
+| `Big100_Cow0` | `(73.1, 610.9, 118.4)` | `110.9..120.2` | `20.5..83.5` | `63.0 mm` | +11.2 mm | `4.0 mm` (`4.9%`) | +123 mm |
+| `Cow100_PlusXL` | `(107.2, 561.5, 181.4)` | `176.2..185.0` | `22.3..90.0` | `67.7 mm` | +8.5 mm | `1.6 mm` (`2.0%`) | +125 mm |
+
+### 6.4 新規男性モデル全身モーション設計への活用指針
+1. **骨盤・腰の位置と前後ストローク**: プラグ根元位置 `plugBaseW(t)`（高さ `Y ≈ 0.56..0.61 m`、横 `X ≈ +5.9..+10.7 cm`、前後振幅 `~6.5 cm`、25f 周期）に男性モデルの骨盤／股関節ピストンを同期させる。
+2. **両腕・肩の閉ループ IK**: 両手首ターゲットは `ExternalTwoHandBreastGrabRig` の `LeftHand` / `RightHand` 確定位置・回転（`WristUp ≈ 0.88..0.93`、斜め上から差し出す角度）と確定指カールをそのまま拘束ターゲットとし、肘ポールを外側やや後ろへ抜いて前腕・上腕・肩・上半身前傾を解く。
+3. **検証先行・動画後撮り規約**: パラメータ調整やモーション検証は必ず `-diagnoseOnly true` による数値検証完了後にのみプレビュー MP4 を撮影し、動画・画像は一切 LLM コンテキストへ読み込まない。

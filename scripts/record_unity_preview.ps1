@@ -89,7 +89,7 @@ foreach ($curVarIdx in $runVariants) {
             $unityArgs += @("-variantOrder", $VariantOrder)
         }
     } elseif ($Mode -eq "MotionClips") {
-        $unityArgs += @("-motionFolder", $MotionFolder, "-tileWidth", "$TileSize", "-tileHeight", "$TileHeight", "-minClipSec", "$MinClipSec")
+        $unityArgs += @("-motionFolder", $MotionFolder, "-tileWidth", "$TileSize", "-tileHeight", "$TileHeight", "-minClipSec", "$MinClipSec", "-variantIndex", "$curVarIdx")
     } elseif ($Mode -eq "MotionCompare") {
         $unityArgs += @("-motionFolder", $MotionFolder, "-compareFolder", $CompareFolder, "-tileWidth", "$TileSize", "-tileHeight", "$TileHeight", "-minClipSec", "$MinClipSec", "-camAzDeg", "$CamAzDeg", "-camElDeg", "$CamElDeg", "-beforeLabel", $BeforeLabel, "-afterLabel", $AfterLabel)
     } elseif ($Mode -eq "ThreeVariantsMotion") {
