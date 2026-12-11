@@ -6884,6 +6884,349 @@ namespace VRGame.Editor.PipelineTools
                 go.name, label, lRangeCm, rRangeCm, lrCorr, tipVsTopPeakYCm, tipVsCenterPeakCm, maxStrain, maxInterOverlapMm, dentFrames, N, tiltFwdDeg, backBaseInCm, topStPenCm, headZCm, maxTipAcc) + "}";
         }
 
+        /// <summary>
+        /// Reusable batchmode tool: mirrors any Unity Humanoid AnimationClip across the sagittal (X=0) plane,
+        /// swapping Left/Right muscle &amp; IK-goal curves, negating center lateral/twist/turn/tilt muscles and RootT.x,
+        /// reflecting RootQ / FootQ / HandQ, and quantitatively verifying world-space bone mirror accuracy (mm)
+        /// under both FootIK=false and FootIK=true against the source clip on Milltina.
+        /// </summary>
+        public static void MirrorHumanoidClipBatch()
+        {
+            try
+            {
+                string[] args = Environment.GetCommandLineArgs();
+                string srcClipPath  = GetArg(args, "-sourceClip", "Assets/GameCharacters/Common/Motions/VMD_Socket_Kneel_Derived/VMD_Kneel_Socket_HandsBehindHead.anim");
+                string outputFolder = GetArg(args, "-outputFolder", "Assets/GameCharacters/Common/Motions/VMD_Socket_Kneel_Derived_Mirrored");
+                string clipName     = GetArg(args, "-clipName", "VMD_Kneel_Socket_HandsBehindHead_Left");
+                string scenePath    = GetArg(args, "-motionScene", "Assets/Scenes/MilltinaMotionTest.unity");
+
+                AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+                Scene scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+                if (!scene.IsValid())
+                    throw new InvalidOperationException($"Failed to open scene: {scenePath}");
+
+                var srcClip = AssetDatabase.LoadAssetAtPath<AnimationClip>(srcClipPath);
+                if (srcClip == null)
+                    throw new FileNotFoundException($"Missing source clip: {srcClipPath}");
+
+                EnsureAssetFolder(outputFolder);
+                string outPath = $"{outputFolder.TrimEnd('/')}/{clipName}.anim";
+
+                var bindings = AnimationUtility.GetCurveBindings(srcClip);
+                var srcCurves = new Dictionary<string, (EditorCurveBinding binding, AnimationCurve curve)>(StringComparer.Ordinal);
+                foreach (var b in bindings)
+                {
+                    if (string.IsNullOrEmpty(b.path) && b.type == typeof(Animator))
+                    {
+                        var c = AnimationUtility.GetEditorCurve(srcClip, b);
+                        if (c != null) srcCurves[b.propertyName] = (b, c);
+                    }
+                }
+
+                var mirrored = new AnimationClip
+                {
+                    name = clipName,
+                    frameRate = srcClip.frameRate
+                };
+
+                static AnimationCurve NegateCurve(AnimationCurve c)
+                {
+                    var keys = c.keys;
+                    for (int i = 0; i < keys.Length; i++)
+                    {
+                        keys[i].value = -keys[i].value;
+                        keys[i].inTangent = -keys[i].inTangent;
+                        keys[i].outTangent = -keys[i].outTangent;
+                    }
+                    return new AnimationCurve(keys);
+                }
+
+                static AnimationCurve CloneCurve(AnimationCurve c) => new AnimationCurve(c.keys);
+
+                static string SwapSidePrefix(string prop)
+                {
+                    if (prop.StartsWith("Left ", StringComparison.Ordinal)) return "Right " + prop.Substring(5);
+                    if (prop.StartsWith("Right ", StringComparison.Ordinal)) return "Left " + prop.Substring(6);
+                    if (prop.StartsWith("LeftHand.", StringComparison.Ordinal)) return "RightHand." + prop.Substring(9);
+                    if (prop.StartsWith("RightHand.", StringComparison.Ordinal)) return "LeftHand." + prop.Substring(10);
+                    if (prop.StartsWith("LeftFootT.", StringComparison.Ordinal)) return "RightFootT." + prop.Substring(10);
+                    if (prop.StartsWith("RightFootT.", StringComparison.Ordinal)) return "LeftFootT." + prop.Substring(11);
+                    if (prop.StartsWith("LeftHandT.", StringComparison.Ordinal)) return "RightHandT." + prop.Substring(10);
+                    if (prop.StartsWith("RightHandT.", StringComparison.Ordinal)) return "LeftHandT." + prop.Substring(11);
+                    return prop;
+                }
+
+                static bool IsCenterLateralMuscle(string prop)
+                {
+                    if (prop.StartsWith("Left ", StringComparison.Ordinal) || prop.StartsWith("Right ", StringComparison.Ordinal))
+                        return false;
+                    return prop.IndexOf("Left-Right", StringComparison.Ordinal) >= 0;
+                }
+
+                var handled = new HashSet<string>(StringComparer.Ordinal);
+
+                // 1. Reflect quaternion groups:
+                //    - RootQ: sagittal X-mirror M*R*M => (x, -y, -z, w)
+                //    - LeftFootQ <-> RightFootQ and LeftHandQ <-> RightHandQ:
+                //      Unity Humanoid IK goal local Z is lateral, so M_world * R * M_localZ = RotX(180)*q*RotZ(180) => (-z, w, x, y)
+                void WriteMirroredQuatGroup(string srcPrefix, string dstPrefix, bool isGoalQuat)
+                {
+                    string kx = srcPrefix + ".x", ky = srcPrefix + ".y", kz = srcPrefix + ".z", kw = srcPrefix + ".w";
+                    if (!srcCurves.TryGetValue(kx, out var cx) || !srcCurves.TryGetValue(ky, out var cy) ||
+                        !srcCurves.TryGetValue(kz, out var cz) || !srcCurves.TryGetValue(kw, out var cw))
+                        return;
+                    handled.Add(kx); handled.Add(ky); handled.Add(kz); handled.Add(kw);
+
+                    var kRef = cx.curve.keys;
+                    int n = kRef.Length;
+                    var outX = new Keyframe[n]; var outY = new Keyframe[n]; var outZ = new Keyframe[n]; var outW = new Keyframe[n];
+                    Quaternion prev = Quaternion.identity;
+                    for (int i = 0; i < n; i++)
+                    {
+                        float t = kRef[i].time;
+                        float x = cx.curve.Evaluate(t);
+                        float y = cy.curve.Evaluate(t);
+                        float z = cz.curve.Evaluate(t);
+                        float w = cw.curve.Evaluate(t);
+                        Quaternion q = isGoalQuat
+                            ? new Quaternion(-z, w, x, y).normalized
+                            : new Quaternion(x, -y, -z, w).normalized;
+                        if (i > 0 && Quaternion.Dot(prev, q) < 0f)
+                            q = new Quaternion(-q.x, -q.y, -q.z, -q.w);
+                        prev = q;
+                        outX[i] = new Keyframe(t, q.x);
+                        outY[i] = new Keyframe(t, q.y);
+                        outZ[i] = new Keyframe(t, q.z);
+                        outW[i] = new Keyframe(t, q.w);
+                    }
+                    SetSmoothCurve(mirrored, EditorCurveBinding.FloatCurve("", typeof(Animator), dstPrefix + ".x"), outX);
+                    SetSmoothCurve(mirrored, EditorCurveBinding.FloatCurve("", typeof(Animator), dstPrefix + ".y"), outY);
+                    SetSmoothCurve(mirrored, EditorCurveBinding.FloatCurve("", typeof(Animator), dstPrefix + ".z"), outZ);
+                    SetSmoothCurve(mirrored, EditorCurveBinding.FloatCurve("", typeof(Animator), dstPrefix + ".w"), outW);
+                }
+
+                WriteMirroredQuatGroup("RootQ", "RootQ", false);
+                WriteMirroredQuatGroup("LeftFootQ", "RightFootQ", true);
+                WriteMirroredQuatGroup("RightFootQ", "LeftFootQ", true);
+                WriteMirroredQuatGroup("LeftHandQ", "RightHandQ", true);
+                WriteMirroredQuatGroup("RightHandQ", "LeftHandQ", true);
+
+                // 2. Transform all remaining Animator curves (RootT, FootT/HandT, center & bilateral muscles)
+                foreach (var kv in srcCurves)
+                {
+                    string prop = kv.Key;
+                    if (handled.Contains(prop)) continue;
+                    string dstProp = SwapSidePrefix(prop);
+                    bool negate = prop == "RootT.x"
+                        || prop == "LeftFootT.x" || prop == "RightFootT.x"
+                        || prop == "LeftHandT.x" || prop == "RightHandT.x"
+                        || IsCenterLateralMuscle(prop);
+                    var outCurve = negate ? NegateCurve(kv.Value.curve) : CloneCurve(kv.Value.curve);
+                    AnimationUtility.SetEditorCurve(mirrored, EditorCurveBinding.FloatCurve("", typeof(Animator), dstProp), outCurve);
+                }
+
+                // Preserve non-Animator bindings verbatim if any exist
+                foreach (var b in bindings)
+                {
+                    if (string.IsNullOrEmpty(b.path) && b.type == typeof(Animator)) continue;
+                    var c = AnimationUtility.GetEditorCurve(srcClip, b);
+                    if (c != null) AnimationUtility.SetEditorCurve(mirrored, b, CloneCurve(c));
+                }
+
+                var settings = AnimationUtility.GetAnimationClipSettings(srcClip);
+                AnimationUtility.SetAnimationClipSettings(mirrored, settings);
+
+                // 3. Closed-loop sync FootT to mirrored FK (eliminates FootIK offset drift),
+                //    save asset, and quantitatively verify world-space bone mirror accuracy (FootIK=OFF & ON).
+                var harness = UnityEngine.Object.FindFirstObjectByType<SoftBodyTestHarness>();
+                if (harness == null) throw new InvalidOperationException("No SoftBodyTestHarness found in motion scene.");
+                harness.PrepareDeterministicDemo();
+                harness.SelectVariant(0);
+                GameObject go = harness.variantInstances[0];
+                var anim = go.GetComponentInChildren<Animator>(true);
+                anim.enabled = true;
+                anim.applyRootMotion = false;
+                anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+
+                // Closed-loop synchronize LeftFootT/RightFootT onto mirrored FK foot positions so FootIK=ON matches FootIK=OFF to 0.0mm
+                var bLTx = EditorCurveBinding.FloatCurve("", typeof(Animator), "LeftFootT.x");
+                var bLTy = EditorCurveBinding.FloatCurve("", typeof(Animator), "LeftFootT.y");
+                var bLTz = EditorCurveBinding.FloatCurve("", typeof(Animator), "LeftFootT.z");
+                var bRTx = EditorCurveBinding.FloatCurve("", typeof(Animator), "RightFootT.x");
+                var bRTy = EditorCurveBinding.FloatCurve("", typeof(Animator), "RightFootT.y");
+                var bRTz = EditorCurveBinding.FloatCurve("", typeof(Animator), "RightFootT.z");
+                Transform lFootT = anim.GetBoneTransform(HumanBodyBones.LeftFoot);
+                Transform rFootT = anim.GetBoneTransform(HumanBodyBones.RightFoot);
+                if (lFootT != null && rFootT != null &&
+                    AnimationUtility.GetEditorCurve(mirrored, bLTx) != null &&
+                    AnimationUtility.GetEditorCurve(mirrored, bRTx) != null)
+                {
+                    var refKeys = AnimationUtility.GetEditorCurve(mirrored, bLTx).keys;
+                    int sn = refKeys.Length;
+                    var sTimes = new float[sn];
+                    var fkL = new Vector3[sn];
+                    var fkR = new Vector3[sn];
+                    var bodyRot = new Quaternion[sn];
+
+                    var cRQxs = AnimationUtility.GetEditorCurve(mirrored, EditorCurveBinding.FloatCurve("", typeof(Animator), "RootQ.x"));
+                    var cRQys = AnimationUtility.GetEditorCurve(mirrored, EditorCurveBinding.FloatCurve("", typeof(Animator), "RootQ.y"));
+                    var cRQzs = AnimationUtility.GetEditorCurve(mirrored, EditorCurveBinding.FloatCurve("", typeof(Animator), "RootQ.z"));
+                    var cRQws = AnimationUtility.GetEditorCurve(mirrored, EditorCurveBinding.FloatCurve("", typeof(Animator), "RootQ.w"));
+
+                    var gFk = PlayableGraph.Create("MirrorSyncFK"); gFk.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+                    var oFk = AnimationPlayableOutput.Create(gFk, "Anim", anim);
+                    var pFk = AnimationClipPlayable.Create(gFk, mirrored); pFk.SetApplyFootIK(false); pFk.SetApplyPlayableIK(false);
+                    oFk.SetSourcePlayable(pFk); gFk.Play();
+                    for (int i = 0; i < sn; i++)
+                    {
+                        sTimes[i] = refKeys[i].time;
+                        pFk.SetTime(sTimes[i]); gFk.Evaluate(0f);
+                        fkL[i] = lFootT.position;
+                        fkR[i] = rFootT.position;
+                        bodyRot[i] = (cRQxs != null && cRQys != null && cRQzs != null && cRQws != null)
+                            ? new Quaternion(cRQxs.Evaluate(sTimes[i]), cRQys.Evaluate(sTimes[i]), cRQzs.Evaluate(sTimes[i]), cRQws.Evaluate(sTimes[i])).normalized
+                            : Quaternion.identity;
+                    }
+                    gFk.Destroy();
+
+                    float hScale = Mathf.Max(0.1f, anim.humanScale);
+                    for (int iter = 0; iter < 6; iter++)
+                    {
+                        var cLTx = AnimationUtility.GetEditorCurve(mirrored, bLTx);
+                        var cLTy = AnimationUtility.GetEditorCurve(mirrored, bLTy);
+                        var cLTz = AnimationUtility.GetEditorCurve(mirrored, bLTz);
+                        var cRTx = AnimationUtility.GetEditorCurve(mirrored, bRTx);
+                        var cRTy = AnimationUtility.GetEditorCurve(mirrored, bRTy);
+                        var cRTz = AnimationUtility.GetEditorCurve(mirrored, bRTz);
+                        var kLTx = new Keyframe[sn]; var kLTy = new Keyframe[sn]; var kLTz = new Keyframe[sn];
+                        var kRTx = new Keyframe[sn]; var kRTy = new Keyframe[sn]; var kRTz = new Keyframe[sn];
+
+                        var gIk = PlayableGraph.Create("MirrorSyncFootT"); gIk.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+                        var oIk = AnimationPlayableOutput.Create(gIk, "Anim", anim);
+                        var pIk = AnimationClipPlayable.Create(gIk, mirrored); pIk.SetApplyFootIK(true); pIk.SetApplyPlayableIK(false);
+                        oIk.SetSourcePlayable(pIk); gIk.Play();
+                        for (int i = 0; i < sn; i++)
+                        {
+                            float t = sTimes[i]; pIk.SetTime(t); gIk.Evaluate(0f);
+                            Quaternion invB = Quaternion.Inverse(bodyRot[i]);
+                            Vector3 errL = invB * (fkL[i] - lFootT.position) / hScale;
+                            Vector3 errR = invB * (fkR[i] - rFootT.position) / hScale;
+                            kLTx[i] = new Keyframe(t, cLTx.Evaluate(t) + errL.x);
+                            kLTy[i] = new Keyframe(t, cLTy.Evaluate(t) + errL.y);
+                            kLTz[i] = new Keyframe(t, cLTz.Evaluate(t) + errL.z);
+                            kRTx[i] = new Keyframe(t, cRTx.Evaluate(t) + errR.x);
+                            kRTy[i] = new Keyframe(t, cRTy.Evaluate(t) + errR.y);
+                            kRTz[i] = new Keyframe(t, cRTz.Evaluate(t) + errR.z);
+                        }
+                        gIk.Destroy();
+
+                        SetSmoothCurve(mirrored, bLTx, kLTx); SetSmoothCurve(mirrored, bLTy, kLTy); SetSmoothCurve(mirrored, bLTz, kLTz);
+                        SetSmoothCurve(mirrored, bRTx, kRTx); SetSmoothCurve(mirrored, bRTy, kRTy); SetSmoothCurve(mirrored, bRTz, kRTz);
+                    }
+                }
+
+                if (AssetDatabase.LoadAssetAtPath<AnimationClip>(outPath) != null)
+                    AssetDatabase.DeleteAsset(outPath);
+                AssetDatabase.CreateAsset(mirrored, outPath);
+                AssetDatabase.SaveAssets();
+                AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+
+                var savedMir = AssetDatabase.LoadAssetAtPath<AnimationClip>(outPath);
+                HumanBodyBones[] centerBones = { HumanBodyBones.Hips, HumanBodyBones.Chest, HumanBodyBones.Head };
+                (HumanBodyBones l, HumanBodyBones r, string tag)[] pairBones =
+                {
+                    (HumanBodyBones.LeftUpperArm,  HumanBodyBones.RightUpperArm,  "UpperArm"),
+                    (HumanBodyBones.LeftLowerArm,  HumanBodyBones.RightLowerArm,  "LowerArm"),
+                    (HumanBodyBones.LeftHand,      HumanBodyBones.RightHand,      "Hand"),
+                    (HumanBodyBones.LeftUpperLeg,  HumanBodyBones.RightUpperLeg,  "UpperLeg"),
+                    (HumanBodyBones.LeftLowerLeg,  HumanBodyBones.RightLowerLeg,  "LowerLeg"),
+                    (HumanBodyBones.LeftFoot,      HumanBodyBones.RightFoot,      "Foot")
+                };
+
+                float maxErrFkMm = 0f, maxErrIkMm = 0f;
+                int evalN = 12;
+                foreach (bool footIK in new[] { false, true })
+                {
+                    var origCenter = new Vector3[evalN, centerBones.Length];
+                    var origL = new Vector3[evalN, pairBones.Length];
+                    var origR = new Vector3[evalN, pairBones.Length];
+
+                    var gSrc = PlayableGraph.Create("MirrorVerifySrc");
+                    gSrc.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+                    var oSrc = AnimationPlayableOutput.Create(gSrc, "Anim", anim);
+                    var pSrc = AnimationClipPlayable.Create(gSrc, srcClip);
+                    pSrc.SetApplyFootIK(footIK); pSrc.SetApplyPlayableIK(false);
+                    oSrc.SetSourcePlayable(pSrc); gSrc.Play();
+                    for (int k = 0; k < evalN; k++)
+                    {
+                        pSrc.SetTime((double)k / evalN * Mathf.Max(0.05f, srcClip.length));
+                        gSrc.Evaluate(0f);
+                        for (int ci = 0; ci < centerBones.Length; ci++)
+                            origCenter[k, ci] = anim.GetBoneTransform(centerBones[ci]).position;
+                        for (int pi = 0; pi < pairBones.Length; pi++)
+                        {
+                            origL[k, pi] = anim.GetBoneTransform(pairBones[pi].l).position;
+                            origR[k, pi] = anim.GetBoneTransform(pairBones[pi].r).position;
+                        }
+                    }
+                    gSrc.Destroy();
+
+                    float maxCenterMm = 0f, maxArmMm = 0f, maxHandMm = 0f, maxLegMm = 0f, maxFootMm = 0f;
+                    var gMir = PlayableGraph.Create("MirrorVerifyMir");
+                    gMir.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+                    var oMir = AnimationPlayableOutput.Create(gMir, "Anim", anim);
+                    var pMir = AnimationClipPlayable.Create(gMir, savedMir);
+                    pMir.SetApplyFootIK(footIK); pMir.SetApplyPlayableIK(false);
+                    oMir.SetSourcePlayable(pMir); gMir.Play();
+                    for (int k = 0; k < evalN; k++)
+                    {
+                        pMir.SetTime((double)k / evalN * Mathf.Max(0.05f, savedMir.length));
+                        gMir.Evaluate(0f);
+                        for (int ci = 0; ci < centerBones.Length; ci++)
+                        {
+                            Vector3 o = origCenter[k, ci];
+                            Vector3 expected = new Vector3(-o.x, o.y, o.z);
+                            float errMm = Vector3.Distance(anim.GetBoneTransform(centerBones[ci]).position, expected) * 1000f;
+                            if (errMm > maxCenterMm) maxCenterMm = errMm;
+                        }
+                        for (int pi = 0; pi < pairBones.Length; pi++)
+                        {
+                            Vector3 oL = origL[k, pi];
+                            Vector3 oR = origR[k, pi];
+                            Vector3 expR = new Vector3(-oL.x, oL.y, oL.z);
+                            Vector3 expL = new Vector3(-oR.x, oR.y, oR.z);
+                            float errL = Vector3.Distance(anim.GetBoneTransform(pairBones[pi].l).position, expL) * 1000f;
+                            float errR = Vector3.Distance(anim.GetBoneTransform(pairBones[pi].r).position, expR) * 1000f;
+                            float e = Mathf.Max(errL, errR);
+                            if (pi <= 1 && e > maxArmMm) maxArmMm = e;
+                            else if (pi == 2 && e > maxHandMm) maxHandMm = e;
+                            else if (pi <= 4 && e > maxLegMm) maxLegMm = e;
+                            else if (pi == 5 && e > maxFootMm) maxFootMm = e;
+                        }
+                    }
+                    gMir.Destroy();
+
+                    float overall = Mathf.Max(maxCenterMm, Mathf.Max(Mathf.Max(maxArmMm, maxHandMm), Mathf.Max(maxLegMm, maxFootMm)));
+                    if (footIK) maxErrIkMm = overall;
+                    else maxErrFkMm = overall;
+
+                    Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                        "MIRROR_VERIFY_DIAG[FootIK={0}]: MaxAll={1:F2}mm | Center={2:F2}mm Arm={3:F2}mm Hand={4:F2}mm Leg={5:F2}mm Foot={6:F2}mm",
+                        footIK ? "ON" : "OFF", overall, maxCenterMm, maxArmMm, maxHandMm, maxLegMm, maxFootMm));
+                }
+
+                Debug.Log("RESULT_JSON:" + string.Format(CultureInfo.InvariantCulture,
+                    "{{\"source_clip\":\"{0}\",\"mirrored_clip\":\"{1}\",\"duration_sec\":{2:F3},\"fps\":{3:F1},\"curves\":{4},\"max_err_fk_mm\":{5:F2},\"max_err_ik_mm\":{6:F2}",
+                    srcClipPath, outPath, savedMir.length, savedMir.frameRate, AnimationUtility.GetCurveBindings(savedMir).Length, maxErrFkMm, maxErrIkMm) + "}");
+                EditorApplication.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("MIRROR_CLIP_ERROR: " + ex);
+                EditorApplication.Exit(1);
+            }
+        }
+
         private static float GetMean(Dictionary<string, float> map, string key, float fallback)
         {
             return map.TryGetValue(key, out float v) ? v : fallback;

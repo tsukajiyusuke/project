@@ -1417,6 +1417,15 @@ MonoBehaviour:
   dentShape: 1.5
   dentInside: 0.65
   dentSinkMeters: 0.004
+  nipplePlugLengthMeters: 0.08
+  nipplePlugRadiusMeters: 0.014
+  nippleDentReachMeters: 0.125
+  nippleDentRadiusMeters: 0.03
+  nippleDentDepthMeters: 0.018
+  nippleDentFadeInMeters: 0.035
+  nippleMinTipEmbedMeters: 0.019
+  nippleDeepestExposedFraction: 0.02
+  nippleAreolaStepMeters: 0.003
   enableRodShadow: 1
   rodCastIntensity: 0.32
   rodContactAO: 0.4
@@ -1449,6 +1458,15 @@ MonoBehaviour:
   armSquishPressMeters: 0
   armNormalDentRadiusMeters: 0.028
   armNormalDentDepthMeters: 0.016
+  externalTwoHandGrabEnabled: 0
+  externalTwoHandGrabIsLeft: 0
+  externalTwoHandGrabWeight: 1
+  externalGrabSquishPressMeters: 0.0065
+  externalGrabPlateRadiusMeters: 0.036
+  externalGrabSpreadBulge: 0.5
+  externalGrabEnableFingerDimples: 1
+  externalGrabFingerDepthMeters: 0.0028
+  externalGrabFingerRadiusMeters: 0.018
 --- !u!1 &4385804957261992524 stripped
 GameObject:
   m_CorrespondingSourceObject: {fileID: 827075974287967996, guid: 8dae3751877050640892fda95bde8d7f, type: 3}

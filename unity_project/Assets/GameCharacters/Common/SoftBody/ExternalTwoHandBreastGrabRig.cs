@@ -1048,8 +1048,8 @@ namespace VRGame.SoftBody
 
                 if (isPlusXL && _poseStepCount == 12)
                 {
-                    LogPlusXLPerFingerAudit(b, ref outerRig, "L");
-                    LogPlusXLPerFingerAudit(b, ref innerRig, "R");
+                    LogPlusXLPerFingerAudit(b, ref outerRig, outerRig.isLeft ? "L" : "R");
+                    LogPlusXLPerFingerAudit(b, ref innerRig, innerRig.isLeft ? "L" : "R");
                 }
             }
             else
@@ -1330,7 +1330,7 @@ namespace VRGame.SoftBody
             if (!_loggedDorsalDiag)
             {
                 Debug.Log($"EXT_HAND_DORSAL[{(rig.isLeft ? "L" : "R")}]: InitPalmSd={sdBeforeDorsal * 1000f:F1}mm DorsalPushed={dorsalPushedMm:F1}mm ScaledThick={scaledThick * 1000f:F1}mm");
-                if (!rig.isLeft) _loggedDorsalDiag = true;
+                if (handSideSign < 0f) _loggedDorsalDiag = true;
             }
 
             if (solveFingerFit)
@@ -1643,11 +1643,12 @@ namespace VRGame.SoftBody
             Vector3 ax0 = t0.parent != null ? t0.parent.InverseTransformDirection(curlAxisW).normalized : thumbCurlLocal;
             float moundXChest = chest.InverseTransformPoint(moundCenterWorld).x;
 
-            bool isRightThumb = !rig.isLeft;
-            float d0Min = isRightThumb ? -74f : -86f;
-            float d1Max = isRightThumb ? 32f : 44f;
-            float d2Min = isRightThumb ? 22f : 14f;
-            float d2Max = isRightThumb ? 54f : 62f;
+            // Inner (cleavage-side) hand uses handSideSign < 0: right hand when grabbing Breast_R, left hand when grabbing Breast_L.
+            bool isInnerThumb = handSideSign < 0f;
+            float d0Min = isInnerThumb ? -74f : -86f;
+            float d1Max = isInnerThumb ? 32f : 44f;
+            float d2Min = isInnerThumb ? 22f : 14f;
+            float d2Max = isInnerThumb ? 54f : 62f;
 
             // Identify the actual distal-tip vertices (furthest 30% from t2 origin in t2-local space) so we drive the TRUE fingertip!
             List<Vector3> tipOnlySamples = null;
@@ -1683,9 +1684,9 @@ namespace VRGame.SoftBody
                 float tipXRel = (chest.InverseTransformPoint(t2.position).x - moundXChest) * outSign * handSideSign;
                 float sidePen = Mathf.Max(0f, minFingerSideGuardMeters - tipXRel);
 
-                if (isRightThumb)
+                if (isInnerThumb)
                 {
-                    // Drive TRUE right-thumb fingertip (sdTip) flush onto -1.2mm (accounts for GPZ_Squish under the thumb)
+                    // Drive TRUE inner-thumb fingertip (sdTip) flush onto -1.2mm (accounts for GPZ_Squish under the thumb)
                     // AND keep ThumbIntermediate (sd1) snug along the breast skin so the entire thumb hugs cleanly!
                     float tipErr = sdTip < -0.0014f ? (-0.0014f - sdTip) * 14.0f : (sdTip + 0.0014f) * 8.0f;
                     float distPen = sd2 < -0.0026f ? (-0.0026f - sd2) * 12.0f : 0f;
@@ -1700,7 +1701,7 @@ namespace VRGame.SoftBody
                 return distErrL + interErrL + sidePen * 8.0f + shapeBiasL;
             }
 
-            float best0 = -20f, best1 = 14f, best2 = isRightThumb ? 40f : 22f;
+            float best0 = -20f, best1 = 14f, best2 = isInnerThumb ? 40f : 22f;
             float bestScore = float.MaxValue;
             for (int i0 = 0; i0 <= 12; i0++)
             {
