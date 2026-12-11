@@ -24,7 +24,6 @@
 
 ## 3. 決定したルールや前提条件（`AGENTS.md` に無い今回の作業固有のもの）
 - **現在のブランチ**: `dev`（`origin/dev` と同期済）。次の作業は `dev` から新規ブランチを切って進める。
-- **検証完了後のみプレビュー撮影（動画はコンテキスト非保持）**: 調整・開発中は必ず `-diagnoseOnly true` の数値検証で完了基準を満たしてからプレビュー MP4 を撮影し、動画・画像ファイルは一切コンテキストに残さない（読み込まない）。
 - **`Superhero_Male_HeadlessNoShorts.prefab` のリグ前提**: 手サイズは全3体型 `Cow0` 基準（`Scale=0.601`, 手長 `12.8cm`）で統一済み。FBX 由来の `lossyScale=(100,100,100)`・`SmrRot=(270,180,0)` を持つため、頂点計算は必ず `BakeMesh(mesh, false)` ＋ `smrPos + smrRot * v` を使用する。
 - **両手・プラグの基準仕様（詳細は `references/breast_interaction_gpz_pipeline.md` §6 参照）**:
   - 両手は `WristUp ≈ 0.88..0.93`（膝立ちの Milltina に対し斜め上から右胸側面を掴む角度）で固定済み。

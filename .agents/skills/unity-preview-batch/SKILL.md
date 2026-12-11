@@ -47,7 +47,8 @@ Use the 1-line CLI wrappers documented in [references/cli_tools.md](../../../ref
 4. **Batchmode PlayMode Recording (e.g., `D:\vr-workspace\vrc_ref_project`)**: Use `Time.captureFramerate = 30` and `yield return null` (NEVER `WaitForEndOfFrame`, which hangs without a GameView in `-batchmode`).
 5. **Mandatory JSON Line**: Tools must print a single-line `RESULT_JSON:` containing output/preview paths and verification metrics (`fps`, `frames`, `duration_sec`, `file_size_bytes`, etc.).
 
-## Mandatory Pre-Delivery Diagnostic Gate (Before Sending Any MP4)
+## Mandatory Pre-Recording & Pre-Delivery Diagnostic Gate (All Workflows)
+0. **Verify-Before-Recording Rule**: Complete all numeric/diagnostic verification (`-diagnoseOnly true`, material/bone/collider/strain/contact checks) BEFORE launching `record_unity_preview.ps1`. Never record intermediate tuning MP4s, and never load or retain videos/images in LLM context.
 1. **Materials & Textures**: Confirm `MatsWithTex == MatsTotal` and `ErrShaders == 0` (keep `.mat` assets external under `Materials/`).
 2. **Mesh Deformation, Per-Phase Strain & Physics**: Verify `BakeMesh` vertex displacement, per-phase breast/skin edge strain (`PHASE_STRAIN`, never rest pose alone), rest-pose collider clearance (`OVERLAP = False`, drift `~0 deg`), smooth monotonic weight transitions, and shared `VRMSpringBoneColliderGroup` wiring. When porting VRC PhysBones, quantitatively benchmark waveforms against `D:\vr-workspace\vrc_ref_project`.
 3. **Framing & Non-Black Video**: Confirm `outOfFrameFrames == 0` across all postures, and pass `scripts/verify_mp4.py` (`ffprobe` `< 8 MB`, H.264, resolution/FPS/frames + `ffmpeg signalstats` non-black + per-tile motion diff) without loading video/images into LLM context.
