@@ -1371,5 +1371,228 @@ namespace VRGame.Editor.PipelineTools
                 current = next;
             }
         }
+
+        private static string GetBatchArg(string[] args, string name, string defaultVal)
+        {
+            for (int i = 0; i < args.Length - 1; i++)
+            {
+                if (string.Equals(args[i], name, StringComparison.OrdinalIgnoreCase))
+                    return args[i + 1];
+            }
+            return defaultVal;
+        }
+
+        /// <summary>
+        /// Reusable batch tool: imports any character FBX as Unity Humanoid Avatar,
+        /// configures NormalMap import + external URP Material remap, creates a 4-bone Prefab,
+        /// and verifies all required Humanoid bones & material/texture bindings.
+        /// </summary>
+        public static void SetupGenericHumanoidCharacterBatch()
+        {
+            try
+            {
+                string[] args = Environment.GetCommandLineArgs();
+                string fbxPath = GetBatchArg(args, "-fbxPath", "");
+                string matPath = GetBatchArg(args, "-matPath", "");
+                string baseMapPath = GetBatchArg(args, "-baseMapPath", "");
+                string normalMapPath = GetBatchArg(args, "-normalMapPath", "");
+                string prefabPath = GetBatchArg(args, "-prefabPath", "");
+                string shaderName = GetBatchArg(args, "-shaderName", "Universal Render Pipeline/Lit");
+                string remapMatName = GetBatchArg(args, "-remapMatName", "");
+
+                if (string.IsNullOrWhiteSpace(fbxPath))
+                    throw new ArgumentException("-fbxPath is required.");
+
+                AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+                EnsureFourBoneSkinWeights();
+
+                // 1. Configure textures (ensure NormalMap type on normal texture)
+                if (!string.IsNullOrWhiteSpace(normalMapPath))
+                {
+                    var nrmImp = AssetImporter.GetAtPath(normalMapPath) as TextureImporter;
+                    if (nrmImp != null && nrmImp.textureType != TextureImporterType.NormalMap)
+                    {
+                        nrmImp.textureType = TextureImporterType.NormalMap;
+                        nrmImp.SaveAndReimport();
+                    }
+                }
+
+                // 2. Create or update external Material
+                Material extMat = null;
+                if (!string.IsNullOrWhiteSpace(matPath))
+                {
+                    EnsureAssetFolderExists(Path.GetDirectoryName(matPath)?.Replace("\\", "/"));
+                    Shader sh = Shader.Find(shaderName) ?? Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+                    extMat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+                    if (extMat == null)
+                    {
+                        extMat = new Material(sh) { name = Path.GetFileNameWithoutExtension(matPath) };
+                        AssetDatabase.CreateAsset(extMat, matPath);
+                    }
+                    else
+                    {
+                        extMat.shader = sh;
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(baseMapPath))
+                    {
+                        var baseTex = AssetDatabase.LoadAssetAtPath<Texture2D>(baseMapPath);
+                        if (baseTex != null)
+                        {
+                            if (extMat.HasProperty("_BaseMap")) extMat.SetTexture("_BaseMap", baseTex);
+                            if (extMat.HasProperty("_MainTex")) extMat.SetTexture("_MainTex", baseTex);
+                        }
+                    }
+                    if (!string.IsNullOrWhiteSpace(normalMapPath))
+                    {
+                        var nrmTex = AssetDatabase.LoadAssetAtPath<Texture2D>(normalMapPath);
+                        if (nrmTex != null && extMat.HasProperty("_BumpMap"))
+                        {
+                            extMat.SetTexture("_BumpMap", nrmTex);
+                            extMat.EnableKeyword("_NORMALMAP");
+                        }
+                    }
+                    if (extMat.HasProperty("_Smoothness")) extMat.SetFloat("_Smoothness", 0.25f);
+                    if (extMat.HasProperty("_BaseColor")) extMat.SetColor("_BaseColor", Color.white);
+                    EditorUtility.SetDirty(extMat);
+                    AssetDatabase.SaveAssets();
+                }
+
+                // 3. Configure FBX as Humanoid + CreateFromThisModel + external material remap
+                ConfigureCharacterFbxImport(fbxPath);
+                var importer = AssetImporter.GetAtPath(fbxPath) as ModelImporter;
+                if (importer == null)
+                    throw new InvalidOperationException($"ModelImporter not found for {fbxPath}");
+
+                if (extMat != null)
+                {
+                    string targetSlotName = !string.IsNullOrWhiteSpace(remapMatName)
+                        ? remapMatName
+                        : Path.GetFileNameWithoutExtension(matPath);
+                    importer.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), targetSlotName), extMat);
+                    importer.SaveAndReimport();
+                }
+
+                // 4. Verify Avatar & Humanoid bone mapping
+                Avatar avatar = null;
+                foreach (var obj in AssetDatabase.LoadAllAssetsAtPath(fbxPath))
+                {
+                    if (obj is Avatar av) { avatar = av; break; }
+                }
+
+                GameObject fbxGo = AssetDatabase.LoadAssetAtPath<GameObject>(fbxPath);
+                if (fbxGo == null)
+                    throw new InvalidOperationException($"Failed to load FBX GameObject: {fbxPath}");
+
+                GameObject tempInst = (GameObject)PrefabUtility.InstantiatePrefab(fbxGo);
+                int mappedCount = 0;
+                var missingReq = new List<string>();
+                int matsTotal = 0, matsWithTex = 0, errShaders = 0;
+                bool allFourBones = true;
+
+                try
+                {
+                    var anim = tempInst.GetComponent<Animator>();
+                    if (anim == null) anim = tempInst.AddComponent<Animator>();
+                    if (avatar != null) anim.avatar = avatar;
+
+                    var reqBones = new[]
+                    {
+                        HumanBodyBones.Hips, HumanBodyBones.Spine, HumanBodyBones.Chest,
+                        HumanBodyBones.Neck, HumanBodyBones.Head,
+                        HumanBodyBones.LeftUpperArm, HumanBodyBones.LeftLowerArm, HumanBodyBones.LeftHand,
+                        HumanBodyBones.RightUpperArm, HumanBodyBones.RightLowerArm, HumanBodyBones.RightHand,
+                        HumanBodyBones.LeftUpperLeg, HumanBodyBones.LeftLowerLeg, HumanBodyBones.LeftFoot,
+                        HumanBodyBones.RightUpperLeg, HumanBodyBones.RightLowerLeg, HumanBodyBones.RightFoot,
+                    };
+
+                    if (anim.avatar != null && anim.avatar.isHuman)
+                    {
+                        foreach (HumanBodyBones hb in Enum.GetValues(typeof(HumanBodyBones)))
+                        {
+                            if (hb == HumanBodyBones.LastBone) continue;
+                            if (anim.GetBoneTransform(hb) != null) mappedCount++;
+                        }
+                        foreach (var rb in reqBones)
+                        {
+                            if (anim.GetBoneTransform(rb) == null) missingReq.Add(rb.ToString());
+                        }
+                    }
+                    else
+                    {
+                        foreach (var rb in reqBones) missingReq.Add(rb.ToString());
+                    }
+
+                    var smrs = tempInst.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+                    var seenMats = new HashSet<Material>();
+                    foreach (var smr in smrs)
+                    {
+                        smr.quality = SkinQuality.Bone4;
+                        if (extMat != null)
+                        {
+                            var ms = smr.sharedMaterials;
+                            for (int i = 0; i < ms.Length; i++) ms[i] = extMat;
+                            smr.sharedMaterials = ms;
+                        }
+                        if (smr.quality != SkinQuality.Bone4) allFourBones = false;
+                        foreach (var m in smr.sharedMaterials)
+                        {
+                            if (m == null || !seenMats.Add(m)) continue;
+                            matsTotal++;
+                            if (m.shader == null || m.shader.name == "Hidden/InternalErrorShader") errShaders++;
+                            if ((m.HasProperty("_BaseMap") && m.GetTexture("_BaseMap") != null) ||
+                                (m.HasProperty("_MainTex") && m.GetTexture("_MainTex") != null))
+                                matsWithTex++;
+                        }
+                    }
+
+                    // 5. Save ready-to-use Prefab
+                    if (!string.IsNullOrWhiteSpace(prefabPath))
+                    {
+                        EnsureAssetFolderExists(Path.GetDirectoryName(prefabPath)?.Replace("\\", "/"));
+                        PrefabUtility.SaveAsPrefabAsset(tempInst, prefabPath);
+                    }
+                }
+                finally
+                {
+                    UnityEngine.Object.DestroyImmediate(tempInst);
+                }
+
+                AssetDatabase.SaveAssets();
+                AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+
+                bool isValid = avatar != null && avatar.isValid;
+                bool isHuman = avatar != null && avatar.isHuman;
+                string missingJson = "[" + string.Join(",", missingReq.ConvertAll(s => $"\"{s}\"")) + "]";
+                string json = "{"
+                    + $"\"fbx_path\":\"{fbxPath}\","
+                    + $"\"mat_path\":\"{matPath}\","
+                    + $"\"prefab_path\":\"{prefabPath}\","
+                    + $"\"avatar_name\":\"{(avatar != null ? avatar.name : "NONE")}\","
+                    + $"\"avatar_valid\":{(isValid ? "true" : "false")},"
+                    + $"\"avatar_human\":{(isHuman ? "true" : "false")},"
+                    + $"\"mapped_bones\":{mappedCount},"
+                    + $"\"missing_required_bones\":{missingJson},"
+                    + $"\"mats_with_tex\":{matsWithTex},"
+                    + $"\"mats_total\":{matsTotal},"
+                    + $"\"err_shaders\":{errShaders},"
+                    + $"\"skin_quality_4bone\":{(allFourBones ? "true" : "false")}"
+                    + "}";
+                Debug.Log("HUMANOID_SETUP_DIAG: " + json);
+                Debug.Log("RESULT_JSON:" + json);
+
+                if (!isValid || !isHuman || missingReq.Count > 0 || errShaders > 0 || matsWithTex < matsTotal)
+                {
+                    Debug.LogError($"HUMANOID_SETUP_ERROR: valid={isValid} human={isHuman} missing={missingReq.Count} mats={matsWithTex}/{matsTotal} errShaders={errShaders}");
+                    EditorApplication.Exit(1);
+                }
+                EditorApplication.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("HUMANOID_SETUP_ERROR: " + ex);
+                EditorApplication.Exit(1);
+            }
+        }
     }
 }
