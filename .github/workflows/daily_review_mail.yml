@@ -1,0 +1,201 @@
+name: Daily Code Review Diff Mail
+
+on:
+  schedule:
+    # 毎日 07:00 JST (前日 22:00 UTC) に実行し、08:00 JST の Gemini スケジュール実行に確実に間に合わせる
+    - cron: '0 22 * * *'
+  workflow_dispatch: # Actions タブからの手動テスト実行用
+
+permissions:
+  contents: read
+
+jobs:
+  send-daily-diff:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository without LFS blobs
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          lfs: false
+
+      - name: Extract 24h branch diffs and send via Gmail SMTP
+        env:
+          GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+        run: |
+          python3 - << 'PYEOF'
+          import datetime
+          import os
+          import smtplib
+          import subprocess
+          from email.message import EmailMessage
+
+          JST = datetime.timezone(datetime.timedelta(hours=9))
+          now_jst = datetime.datetime.now(JST)
+          date_str = now_jst.strftime("%Y-%m-%d")
+
+          SINCE = "24 hours ago"
+          TARGET_PATHS = [
+              ":(glob)unity_project/Assets/**/*.cs",
+              ":(glob)scripts/*.py",
+              ":(glob)scripts/*.ps1",
+              ":(glob)work_blender/scripts/*.py",
+              "unity_project/Packages/manifest.json",
+              ".gitignore",
+              ".gitattributes",
+              "AGENTS.md",
+              ":(glob)references/*.md",
+          ]
+
+          def run_git(args):
+              res = subprocess.run(
+                  ["git"] + args,
+                  capture_output=True,
+                  text=True,
+                  encoding="utf-8",
+                  errors="replace",
+              )
+              return res.returncode, res.stdout.strip()
+
+          # 全リモートブランチの最新状態を確実に取得
+          run_git(["fetch", "origin", "+refs/heads/*:refs/remotes/origin/*", "--prune"])
+
+          PREFIX = "refs/remotes/origin/"
+          _, refs_out = run_git(["for-each-ref", "--format=%(refname)", PREFIX])
+          remote_branches = []
+          for line in refs_out.splitlines():
+              ref = line.strip()
+              if ref.startswith(PREFIX) and ref != PREFIX + "HEAD":
+                  remote_branches.append("origin/" + ref[len(PREFIX):])
+
+          has_dev = "origin/dev" in remote_branches
+          target_ranges = []  # (表示ブランチ名, ブランチref, git log範囲)
+
+          # 1. dev ブランチの直近24時間コミット確認
+          if has_dev:
+              _, log_out = run_git(["log", "origin/dev", f"--since={SINCE}", "--oneline"])
+              if log_out:
+                  target_ranges.append(("dev", "origin/dev", "origin/dev"))
+
+          # 2. feature_* ブランチの dev 未マージ分かつ直近24時間コミット確認
+          feature_branches = sorted([b for b in remote_branches if b.startswith("origin/feature_")])
+          for br in feature_branches:
+              rev_range = f"origin/dev..{br}" if has_dev else br
+              _, log_out = run_git(["log", rev_range, f"--since={SINCE}", "--oneline"])
+              if log_out:
+                  target_ranges.append((br[len("origin/"):], br, rev_range))
+
+          # 3. dev / feature_* のいずれにも変更がない場合は main / master を確認
+          if not target_ranges:
+              for fallback in ("origin/main", "origin/master"):
+                  if fallback in remote_branches:
+                      _, log_out = run_git(["log", fallback, f"--since={SINCE}", "--oneline"])
+                      if log_out:
+                          target_ranges.append((f"{fallback[len('origin/'):]} (fallback)", fallback, fallback))
+
+          def inspect_changed_files(branch_ref, rev_range):
+              _, status_out = run_git([
+                  "log", rev_range, f"--since={SINCE}",
+                  "--name-status", "--pretty=format:commit %h (%ad) %s", "--date=iso"
+              ])
+              _, files_out = run_git([
+                  "log", rev_range, f"--since={SINCE}",
+                  "--name-only", "--pretty=format:"
+              ])
+              seen = sorted({f.strip() for f in files_out.splitlines() if f.strip()})
+              meta_lines = []
+              for path in seen:
+                  rc, size_str = run_git(["cat-file", "-s", f"{branch_ref}:{path}"])
+                  if rc != 0:
+                      meta_lines.append(f"  [DELETED/RENAMED] {path}")
+                      continue
+                  size_bytes = int(size_str) if size_str.isdigit() else 0
+                  is_lfs = False
+                  if 0 < size_bytes < 1024:
+                      _, head_txt = run_git(["cat-file", "-p", f"{branch_ref}:{path}"])
+                      if head_txt.startswith("version https://git-lfs.github.com/spec/v1"):
+                          is_lfs = True
+                  if is_lfs:
+                      meta_lines.append(f"  [LFS pointer] {path}")
+                  else:
+                      meta_lines.append(f"  [Non-LFS: {size_bytes / 1024.0:.1f} KB] {path}")
+              return status_out, "\n".join(meta_lines)
+
+          # 最新の AGENTS.md を取得
+          agents_md = ""
+          for candidate in ["origin/dev:AGENTS.md", "origin/main:AGENTS.md", "origin/master:AGENTS.md", "HEAD:AGENTS.md"]:
+              rc, content = run_git(["show", candidate])
+              if rc == 0 and content:
+                  agents_md = content
+                  break
+
+          gmail_addr = os.environ.get("GMAIL_ADDRESS", "").strip()
+          gmail_pass = os.environ.get("GMAIL_APP_PASSWORD", "").replace(" ", "").strip()
+          if not gmail_addr or not gmail_pass:
+              raise RuntimeError("GMAIL_ADDRESS または GMAIL_APP_PASSWORD が GitHub Secrets に未設定です。")
+
+          msg = EmailMessage()
+          msg["From"] = gmail_addr
+          msg["To"] = gmail_addr
+
+          if not target_ranges:
+              msg["Subject"] = f"[VR-Daily-Review] {date_str} (NO_CHANGES)"
+              msg.set_content(
+                  f"STATUS: NO_CHANGES\n"
+                  f"Date: {date_str}\n"
+                  f"直近24時間に対象ブランチ（dev / feature_* / main / master）への新規コミットはありませんでした。\n"
+              )
+          else:
+              msg["Subject"] = f"[VR-Daily-Review] {date_str} (CHANGES_DETECTED)"
+              sections = [
+                  "STATUS: CHANGES_DETECTED",
+                  f"Date: {date_str}",
+                  "========================================",
+                  "=== AGENTS.md ===",
+                  agents_md or "(AGENTS.md not found)",
+              ]
+              for disp_name, br_ref, rev_range in target_ranges:
+                  _, commits_summary = run_git([
+                      "log", rev_range, f"--since={SINCE}",
+                      "--pretty=format:%h | %ad | %an | %s", "--date=iso"
+                  ])
+                  status_log, file_meta = inspect_changed_files(br_ref, rev_range)
+                  _, patch_out = run_git(
+                      ["log", rev_range, f"--since={SINCE}", "-p", "--unified=3", "--"] + TARGET_PATHS
+                  )
+                  sections.extend([
+                      "\n========================================",
+                      f"=== BRANCH: {disp_name} (range: {rev_range}) ===",
+                      "--- Commits (24h) ---",
+                      commits_summary,
+                      "\n--- Changed Files & LFS/Size Check ---",
+                      file_meta,
+                      "\n--- Commit File Status ---",
+                      status_log,
+                      "\n--- Code Diff (Target Files Only) ---",
+                      patch_out or "(レビュー対象コードファイルの差分なし：アセット・バイナリ変更のみ)",
+                  ])
+
+              full_text = "\n".join(sections)
+              MAX_BODY_CHARS = 180000
+              if len(full_text) > MAX_BODY_CHARS:
+                  msg.set_content(
+                      full_text[:MAX_BODY_CHARS]
+                      + "\n\n[...メール本文サイズ上限のため以降省略。全文は添付ファイルを参照...]"
+                  )
+                  msg.add_attachment(
+                      full_text.encode("utf-8"),
+                      maintype="text",
+                      subtype="plain",
+                      filename=f"daily_diff_{date_str}.txt",
+                  )
+              else:
+                  msg.set_content(full_text)
+
+          with smtplib.SMTP_SSL("smtp.gmail.com", 465) as smtp:
+              smtp.login(gmail_addr, gmail_pass)
+              smtp.send_message(msg)
+
+          print(f"メール送信完了: {msg['Subject']}")
+          PYEOF
