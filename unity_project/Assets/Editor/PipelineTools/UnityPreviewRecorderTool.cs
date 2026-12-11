@@ -5224,9 +5224,14 @@ namespace VRGame.Editor.PipelineTools
                     bool isVmdAlt = clip.name.IndexOf("Alt", StringComparison.OrdinalIgnoreCase) >= 0;
                     bool isArmHug = string.Equals(contactModeArg, "ForearmCradleHug", StringComparison.OrdinalIgnoreCase)
                         || (string.IsNullOrEmpty(contactModeArg) && clip.name.IndexOf("ArmHug", StringComparison.OrdinalIgnoreCase) >= 0);
+                    bool isLatSqueeze = string.Equals(contactModeArg, "LateralArmSqueeze", StringComparison.OrdinalIgnoreCase)
+                        || (string.IsNullOrEmpty(contactModeArg) && clip.name.IndexOf("Hasami", StringComparison.OrdinalIgnoreCase) >= 0);
+                    HandContactMode clipContactMode = isArmHug
+                        ? HandContactMode.ForearmCradleHug
+                        : (isLatSqueeze ? HandContactMode.LateralArmSqueeze : HandContactMode.BreastSurfaceSocketIK);
                     float stateLiftGain = overrideLiftGain > 0f ? overrideLiftGain : (isVmdAlt ? (isSeiza ? 2.20f : 1.95f) : (isSeiza ? 1.15f : 1.45f));
                     float stateUnderLift = overrideUnderLift > 0f ? overrideUnderLift : (isVmdAlt ? 0.018f : 0.011f);
-                    float stateSqueeze = overrideSqueeze > 0f ? overrideSqueeze : (isArmHug ? 0.92f : 0.70f);
+                    float stateSqueeze = overrideSqueeze > 0f ? overrideSqueeze : ((isArmHug || isLatSqueeze) ? 0.92f : 0.70f);
                     CleavageSocketMode mode = CleavageSocketMode.Normal;
 
                     var graph = PlayableGraph.Create($"CustomSocket_{ci}");
@@ -5241,7 +5246,7 @@ namespace VRGame.Editor.PipelineTools
                     void ResetClipMotion()
                     {
                         sb.ResetSimulationState();
-                        rig.SetContactModeOverride(isArmHug, isArmHug ? HandContactMode.ForearmCradleHug : HandContactMode.BreastSurfaceSocketIK);
+                        rig.SetContactModeOverride(isArmHug || isLatSqueeze, clipContactMode);
                         rig.ResetWeightsImmediate(1.0f, 1.0f, stateSqueeze, stateLiftGain, 1.0f, stateUnderLift);
                         rig.SetInteractionTargets(1.0f, 1.0f, stateSqueeze, stateLiftGain, 10f, 1.0f, stateUnderLift, mode);
                         rig.ClearJointAngleOverrides();
@@ -5311,7 +5316,7 @@ namespace VRGame.Editor.PipelineTools
                     }
 
                     Vector3 plugBaseW, plugTipW, plugAxisW = avgInsertDir;
-                    if (isSeiza)
+                    if (isSeiza || isLatSqueeze)
                     {
                         Vector3 nomBase = meanPos + avgInsertDir * (minProj + 0.008f);
                         float worstBotStZ = -999f, worstMidStZ = -999f, worstTopStZ = -999f, worstBackCleavFrontZ = 999f;
@@ -5936,7 +5941,7 @@ namespace VRGame.Editor.PipelineTools
                         }
 
                         Vector3 plugBaseW, plugTipW, plugAxisW = avgInsertDir;
-                        if (posture == 1 && mode == CleavageSocketMode.Normal)
+                        if ((posture == 1 || bhv.stateContactMode == HandContactMode.LateralArmSqueeze) && mode == CleavageSocketMode.Normal)
                         {
                             Vector3 nomBase = meanPos + avgInsertDir * (minProj + 0.008f);
                             float worstBotStZ = -999f, worstMidStZ = -999f, worstTopStZ = -999f, worstBackCleavFrontZ = 999f;

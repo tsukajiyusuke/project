@@ -418,6 +418,12 @@ namespace VRGame.SoftBody
                     float xlT = Mathf.Clamp01((softBody.rigTuning.collisionRadius - 0.072f) / 0.008f);
                     liftTrackChest.y += 0.042f * xlT;
                 }
+                else if (handRig != null && handRig.ActiveContactMode == HandContactMode.LateralArmSqueeze)
+                {
+                    // LateralArmSqueeze + PlusXL only: align Normal socket Y upward so peak-up burial & low-point exposure match Cow0/Cow100!
+                    float xlT = Mathf.Clamp01((softBody.rigTuning.collisionRadius - 0.072f) / 0.008f);
+                    liftTrackChest.y += 0.035f * xlT;
+                }
                 entranceWorld = chest.TransformPoint(_normalSocketLocalPosChest + liftTrackChest);
                 Vector3 outDirW = (chest.rotation * _normalSocketLocalRotChest) * Vector3.forward;
                 insertDirWorld = (-outDirW).normalized;
@@ -459,7 +465,8 @@ namespace VRGame.SoftBody
             float sizeScale = Mathf.Clamp(softBody.rigTuning.collisionRadius / 0.068f, 0.85f, 1.35f);
             Vector3 breastMidWorld = 0.5f * (softBody.breastLeft.position + softBody.breastRight.position);
 
-            bool isArmHug = handRig != null && handRig.ActiveContactMode == HandContactMode.ForearmCradleHug;
+            bool isArmHug = handRig != null && (handRig.ActiveContactMode == HandContactMode.ForearmCradleHug
+                || handRig.ActiveContactMode == HandContactMode.LateralArmSqueeze);
 
             // 1. Populate GPZ_TouchSelf:
             //    - BreastSurfaceSocketIK: 8 finger-only pads (4L + 4R)

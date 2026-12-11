@@ -25,7 +25,15 @@ namespace VRGame.SoftBody
         /// forearm-to-breast clearance across all 3 body variants (Cow0 / Cow100 / PlusXL) and
         /// driving forearm-contour GPZ indentation + flesh bulge ("肉盛り").
         /// </summary>
-        ForearmCradleHug = 2
+        ForearmCradleHug = 2,
+
+        /// <summary>
+        /// Lateral arm-squeeze breast contact mode (e.g. "hasami" two-arm side press): preserves
+        /// the clip's natural uncrossed side-arm / hand / finger silhouette while fitting both
+        /// elbows &amp; forearms flush against the live outer breast flanks across all 3 body variants
+        /// and driving inward lateral GPZ_Squish flesh bulge with zero hand-on-breast contact.
+        /// </summary>
+        LateralArmSqueeze = 3
     }
 
     /// <summary>
@@ -194,6 +202,7 @@ namespace VRGame.SoftBody
         private Vector3 _cradlePosLocalL, _cradleNormalLocalL;
         private Vector3 _cradlePosLocalR, _cradleNormalLocalR;
         private Vector3 _underShelfLocalL, _underShelfLocalR;
+        private Vector3 _outerWallLocalL, _outerWallLocalR;
         private Vector3 _moundCenterLocalL, _moundCenterLocalR;
         private float _moundRadiusL = 0.065f, _moundRadiusR = 0.065f;
         private bool _hasThumbTargetsL, _hasThumbTargetsR;
@@ -427,13 +436,13 @@ namespace VRGame.SoftBody
                     _lFingerLocal, _lPalmInnerLocal, _lPalmSkinLocal, _lThumbProxInHand, _lThumbLenPI, _lThumbLenID,
                     out _socketPosLocalL, out _socketNormalLocalL,
                     out _cradlePosLocalL, out _cradleNormalLocalL,
-                    out _underShelfLocalL, out _moundCenterLocalL, out _moundRadiusL,
+                    out _underShelfLocalL, out _outerWallLocalL, out _moundCenterLocalL, out _moundRadiusL,
                     out _hasThumbTargetsL, out _thInterPosLocalL, out _thInterNrmLocalL, out _thDistPosLocalL, out _thDistNrmLocalL, out _thTipPosLocalL, out _thTipNrmLocalL);
                 okR = TryCalibrateBreastSocketFromMesh(tmpBake, bodySkinnedMesh, softBody.breastRight, false, +1f,
                     _rFingerLocal, _rPalmInnerLocal, _rPalmSkinLocal, _rThumbProxInHand, _rThumbLenPI, _rThumbLenID,
                     out _socketPosLocalR, out _socketNormalLocalR,
                     out _cradlePosLocalR, out _cradleNormalLocalR,
-                    out _underShelfLocalR, out _moundCenterLocalR, out _moundRadiusR,
+                    out _underShelfLocalR, out _outerWallLocalR, out _moundCenterLocalR, out _moundRadiusR,
                     out _hasThumbTargetsR, out _thInterPosLocalR, out _thInterNrmLocalR, out _thDistPosLocalR, out _thDistNrmLocalR, out _thTipPosLocalR, out _thTipNrmLocalR);
                 UnityEngine.Object.DestroyImmediate(tmpBake);
             }
@@ -443,6 +452,7 @@ namespace VRGame.SoftBody
                 BuildFallbackEllipsoidSocket(softBody.breastLeft, -1f, out _socketPosLocalL, out _socketNormalLocalL);
                 _cradlePosLocalL = _socketPosLocalL; _cradleNormalLocalL = _socketNormalLocalL;
                 _underShelfLocalL = _socketPosLocalL;
+                _outerWallLocalL = _socketPosLocalL;
                 _moundCenterLocalL = Vector3.zero; _moundRadiusL = Mathf.Max(0.05f, softBody.rigTuning.collisionRadius);
                 _hasThumbTargetsL = false;
             }
@@ -451,6 +461,7 @@ namespace VRGame.SoftBody
                 BuildFallbackEllipsoidSocket(softBody.breastRight, +1f, out _socketPosLocalR, out _socketNormalLocalR);
                 _cradlePosLocalR = _socketPosLocalR; _cradleNormalLocalR = _socketNormalLocalR;
                 _underShelfLocalR = _socketPosLocalR;
+                _outerWallLocalR = _socketPosLocalR;
                 _moundCenterLocalR = Vector3.zero; _moundRadiusR = Mathf.Max(0.05f, softBody.rigTuning.collisionRadius);
                 _hasThumbTargetsR = false;
             }
@@ -474,6 +485,7 @@ namespace VRGame.SoftBody
             out Vector3 cradlePosLocalBreast,
             out Vector3 cradleNormalLocalBreast,
             out Vector3 underShelfLocalBreast,
+            out Vector3 outerWallLocalBreast,
             out Vector3 moundCenterLocalBreast,
             out float moundRadiusMeters,
             out bool hasThumbTargets,
@@ -489,6 +501,7 @@ namespace VRGame.SoftBody
             cradlePosLocalBreast = Vector3.zero;
             cradleNormalLocalBreast = Vector3.forward;
             underShelfLocalBreast = Vector3.zero;
+            outerWallLocalBreast = Vector3.zero;
             moundCenterLocalBreast = Vector3.zero;
             moundRadiusMeters = softBody != null ? Mathf.Max(0.05f, softBody.rigTuning.collisionRadius) : 0.065f;
             hasThumbTargets = false;
@@ -684,6 +697,8 @@ namespace VRGame.SoftBody
                     : new Vector3(moundCenter.x, minY, moundCenter.z);
                 if (trueMinY < 900f) underShelfChest.y = Mathf.Min(underShelfChest.y, trueMinY);
                 underShelfLocalBreast = breastBone.InverseTransformPoint(_chest.TransformPoint(underShelfChest));
+                Vector3 outerWallChest = new Vector3(outerExtX, moundCenter.y, moundCenter.z);
+                outerWallLocalBreast = breastBone.InverseTransformPoint(_chest.TransformPoint(outerWallChest));
             }
 
             // Project exact natural ThumbIntermediate & ThumbDistal contact points onto the ACTUAL breast mesh!
@@ -924,34 +939,57 @@ namespace VRGame.SoftBody
             // In ForearmCradleHug mode, give oversized PlusXL (collisionRadius > 0.080m) extra gentle under-cradle lift
             // so the folded arms visibly cradle & lift PlusXL up from underneath with zero breast or plug clipping!
             bool isArmHug = ActiveContactMode == HandContactMode.ForearmCradleHug;
+            bool isLatSqueeze = ActiveContactMode == HandContactMode.LateralArmSqueeze;
             Vector3 grabPosL = (isArmHug && _lLowerArm != null && _lHand != null)
                 ? Vector3.Lerp(_lLowerArm.position, _lHand.position, 0.55f)
-                : GetLeftPalmWorldPosition();
+                : (isLatSqueeze && _lLowerArm != null && _lHand != null)
+                    ? Vector3.Lerp(_lLowerArm.position, _lHand.position, 0.20f)
+                    : GetLeftPalmWorldPosition();
             Vector3 grabPosR = (isArmHug && _rLowerArm != null && _rHand != null)
                 ? Vector3.Lerp(_rLowerArm.position, _rHand.position, 0.55f)
-                : GetRightPalmWorldPosition();
+                : (isLatSqueeze && _rLowerArm != null && _rHand != null)
+                    ? Vector3.Lerp(_rLowerArm.position, _rHand.position, 0.20f)
+                    : GetRightPalmWorldPosition();
 
             float xlCradleLift = 0f, xlCradlePitch = 0f, armInwardGather = 0f, armInwardYaw = 0f, armMinSepScale = 1.0f, armLatSqueeze = 0f;
-            if (isArmHug && softBody != null)
+            if ((isArmHug || isLatSqueeze) && softBody != null)
             {
                 // Big100_Cow0 = 0.060m (cow=0), Big100_Cow100 = 0.068m (cow=100), Cow100_PlusXL = 0.082m (xlT=1)
                 float xlT = Mathf.Clamp01((softBody.rigTuning.collisionRadius - 0.072f) / 0.008f);
                 float cowT = Mathf.Clamp01(softBody.rigTuning.breastsCowWeight / 100f);
-                // PlusXL only: allow breasts to sit lower inside the widened wrist-grip arm cradle so plug tip
-                // exposure matches Big100_Cow0 / Big100_Cow100 (Cow0/Cow100 stay 0 -> bit-identical!)
-                xlCradleLift  = 0.0010f * xlT * CurrentBodyFitWeight;
-                xlCradlePitch = 5.0f * xlT * CurrentBodyFitWeight;
-                // Variant-calibrated inward cleavage adhesion (lateral squeeze flattening + strong inward yaw + unlocked minSepScale):
-                //   Flattens lateral equator width & plumps forward fullness while swinging front domes inward into a snug
-                //   ~1..2mm vertical cleavage seam across all 3 variants with ZERO visible overlap!
-                float baseGather = Mathf.Lerp(-0.0068f, 0.0005f, cowT);
-                float baseYaw    = Mathf.Lerp(18.5f, 16.0f, cowT);
-                float baseMinSep = Mathf.Lerp(0.874f, 0.928f, cowT);
-                float baseLatSq  = Mathf.Lerp(0.054f, 0.088f, cowT);
-                armInwardGather = Mathf.Lerp(baseGather, -0.0110f, xlT) * CurrentBodyFitWeight;
-                armInwardYaw    = Mathf.Lerp(baseYaw, 17.6f, xlT) * CurrentBodyFitWeight;
-                armMinSepScale  = Mathf.Lerp(1.0f, Mathf.Lerp(baseMinSep, 0.965f, xlT), CurrentBodyFitWeight);
-                armLatSqueeze   = Mathf.Lerp(baseLatSq, 0.135f, xlT) * CurrentBodyFitWeight;
+                if (isArmHug)
+                {
+                    // PlusXL only: allow breasts to sit lower inside the widened wrist-grip arm cradle so plug tip
+                    // exposure matches Big100_Cow0 / Big100_Cow100 (Cow0/Cow100 stay 0 -> bit-identical!)
+                    xlCradleLift  = 0.0010f * xlT * CurrentBodyFitWeight;
+                    xlCradlePitch = 5.0f * xlT * CurrentBodyFitWeight;
+                    // Variant-calibrated inward cleavage adhesion (lateral squeeze flattening + strong inward yaw + unlocked minSepScale):
+                    //   Flattens lateral equator width & plumps forward fullness while swinging front domes inward into a snug
+                    //   ~1..2mm vertical cleavage seam across all 3 variants with ZERO visible overlap!
+                    float baseGather = Mathf.Lerp(-0.0068f, 0.0005f, cowT);
+                    float baseYaw    = Mathf.Lerp(18.5f, 16.0f, cowT);
+                    float baseMinSep = Mathf.Lerp(0.874f, 0.928f, cowT);
+                    float baseLatSq  = Mathf.Lerp(0.054f, 0.088f, cowT);
+                    armInwardGather = Mathf.Lerp(baseGather, -0.0110f, xlT) * CurrentBodyFitWeight;
+                    armInwardYaw    = Mathf.Lerp(baseYaw, 17.6f, xlT) * CurrentBodyFitWeight;
+                    armMinSepScale  = Mathf.Lerp(1.0f, Mathf.Lerp(baseMinSep, 0.965f, xlT), CurrentBodyFitWeight);
+                    armLatSqueeze   = Mathf.Lerp(baseLatSq, 0.135f, xlT) * CurrentBodyFitWeight;
+                }
+                else
+                {
+                    // LateralArmSqueeze ("hasami"): arms press breasts inward from the outer flanks (no forearm underneath).
+                    // Balanced lift + snug lateral inward cleavage adhesion across Cow0 / Cow100 / PlusXL (Strain <= 1.30x, CrossVerts = 0).
+                    xlCradleLift  = Mathf.Lerp(Mathf.Lerp(0.0030f, 0.0020f, cowT), 0.0015f, xlT) * CurrentBodyFitWeight;
+                    xlCradlePitch = Mathf.Lerp(Mathf.Lerp(4.5f, 3.5f, cowT), 5.0f, xlT) * CurrentBodyFitWeight;
+                    float baseGather = Mathf.Lerp(-0.0072f, -0.0025f, cowT);
+                    float baseYaw    = Mathf.Lerp(19.5f, 16.5f, cowT);
+                    float baseMinSep = Mathf.Lerp(0.876f, 0.928f, cowT);
+                    float baseLatSq  = Mathf.Lerp(0.072f, 0.088f, cowT);
+                    armInwardGather = Mathf.Lerp(baseGather, -0.0095f, xlT) * CurrentBodyFitWeight;
+                    armInwardYaw    = Mathf.Lerp(baseYaw, 18.0f, xlT) * CurrentBodyFitWeight;
+                    armMinSepScale  = Mathf.Lerp(1.0f, Mathf.Lerp(baseMinSep, 0.962f, xlT), CurrentBodyFitWeight);
+                    armLatSqueeze   = Mathf.Lerp(baseLatSq, 0.138f, xlT) * CurrentBodyFitWeight;
+                }
             }
 
             softBody.linkedHandRig = this;
@@ -981,7 +1019,9 @@ namespace VRGame.SoftBody
         public void StepPostSoftBodyContactIK()
         {
             HandContactMode activeMode = ActiveContactMode;
-            if (activeMode != HandContactMode.BreastSurfaceSocketIK && activeMode != HandContactMode.ForearmCradleHug) return;
+            if (activeMode != HandContactMode.BreastSurfaceSocketIK &&
+                activeMode != HandContactMode.ForearmCradleHug &&
+                activeMode != HandContactMode.LateralArmSqueeze) return;
             if (CurrentBodyFitWeight <= 1e-4f)
             {
                 LastAppliedOffsetChestL = Vector3.zero;
@@ -999,6 +1039,10 @@ namespace VRGame.SoftBody
             if (activeMode == HandContactMode.ForearmCradleHug)
             {
                 ApplyFoldedArmsUnderBreastIK(sPole);
+            }
+            else if (activeMode == HandContactMode.LateralArmSqueeze)
+            {
+                ApplyLateralArmSqueezeIK(sPole);
             }
             else
             {
@@ -1290,6 +1334,123 @@ namespace VRGame.SoftBody
             // Diagnostic metrics for elbow grip & forearm clearance
             LastRightHandToLeftElbowCm = Vector3.Distance(GetRightPalmWorldPosition(), _lLowerArm.position) * 100f;
             LastLeftHandToRightElbowCm = Vector3.Distance(GetLeftPalmWorldPosition(), _rLowerArm.position) * 100f;
+            LastForearmSeparationCm = SegmentSegmentDistance(_lLowerArm.position, _lHand.position, _rLowerArm.position, _rHand.position) * 100f;
+        }
+
+        /// <summary>
+        /// Lateral arm-squeeze pose ("両腕で胸を外側から挟み込む"):
+        ///   - Preserves the clip's natural uncrossed arm-flank silhouette, wrist orientation, and finger pose
+        ///     (ZERO palm-on-breast grab or crossed-arm override).
+        ///   - Dynamically fits Left &amp; Right elbows/forearms flush against the live deformed outer breast wall
+        ///     across Cow0 / Cow100 / PlusXL so forearms press cleanly inward (~4mm soft indentation) without clipping.
+        ///   - Emits strictly lateral inward GPZ_Squish press frames (+_chest.right for L, -_chest.right for R)
+        ///     for soft side compression &amp; upward/cleavage flesh bulge with zero nipple/crater artifacts.
+        /// </summary>
+        private void ApplyLateralArmSqueezeIK(float shoulderPoleDeg)
+        {
+            float w = CurrentBodyFitWeight;
+            if (w <= 1e-4f) return;
+
+            Transform bL = softBody.breastLeft;
+            Transform bR = softBody.breastRight;
+
+            Vector3 outW_L = bL.TransformPoint(_outerWallLocalL);
+            Vector3 outW_R = bR.TransformPoint(_outerWallLocalR);
+            Vector3 mndW_L = bL.TransformPoint(_moundCenterLocalL);
+            Vector3 mndW_R = bR.TransformPoint(_moundCenterLocalR);
+            Vector3 botW_L = bL.TransformPoint(_underShelfLocalL);
+            Vector3 botW_R = bR.TransformPoint(_underShelfLocalR);
+
+            Vector3 outC_L = _chest.InverseTransformPoint(outW_L);
+            Vector3 outC_R = _chest.InverseTransformPoint(outW_R);
+            Vector3 mndC_L = _chest.InverseTransformPoint(mndW_L);
+            Vector3 mndC_R = _chest.InverseTransformPoint(mndW_R);
+
+            Vector3 origWrW_L = _lHand.position;
+            Vector3 origWrW_R = _rHand.position;
+            Quaternion origRotL = _lHand.rotation;
+            Quaternion origRotR = _rHand.rotation;
+
+            void FitSideArm(
+                Transform shoulder, Transform upperArm, Transform lowerArm, Transform hand,
+                float outSign, Vector3 outC, Vector3 mndC, Quaternion origHandRot)
+            {
+                if (upperArm == null || lowerArm == null || hand == null) return;
+                Vector3 elC = _chest.InverseTransformPoint(lowerArm.position);
+                Vector3 wrC = _chest.InverseTransformPoint(hand.position);
+                Vector3 origForeDirW = (hand.position - lowerArm.position).normalized;
+
+                // Forearm skin radius ~2.0cm, soft press indent ~3.8mm -> forearm centerline hugs live breast flank cleanly
+                float armSkinRad = 0.0205f;
+                float pressIndent = 0.0038f;
+                float desiredContactX = outC.x + outSign * (armSkinRad - pressIndent);
+
+                // Measure where the forearm crosses the breast mound Z/Y band (t ~ 0.36 along elbow->wrist)
+                float origArmBandX = Mathf.Lerp(elC.x, wrC.x, 0.36f);
+                float dx = desiredContactX - origArmBandX;
+
+                // Apply minimal lateral shift so the clip's natural elbow-out/wrist-in pumping rhythm is preserved
+                Vector3 tgtElC = elC;
+                Vector3 tgtWrC = wrC;
+                tgtElC.x = elC.x + dx;
+                tgtWrC.x = wrC.x + dx * 0.90f;
+
+                // C-infinity smooth anti-clipping flank guards (zero derivative discontinuity at turnaround!)
+                float SoftMinAbs(float absVal, float minFloor, float blendBand)
+                {
+                    float d = absVal - minFloor;
+                    return minFloor + 0.5f * (d + Mathf.Sqrt(d * d + blendBand * blendBand));
+                }
+                float minElbOutX = Mathf.Abs(outC.x) + 0.022f;
+                tgtElC.x = outSign * SoftMinAbs(Mathf.Abs(tgtElC.x), minElbOutX, 0.008f);
+
+                float minWrOutX = Mathf.Abs(outC.x) * 0.80f + 0.019f;
+                tgtWrC.x = outSign * SoftMinAbs(Mathf.Abs(tgtWrC.x), minWrOutX, 0.008f);
+
+                // Slightly align forearm Y with the lifted breast flank so the arm visibly moves with the breast mound
+                float dyBand = (mndC.y - Mathf.Lerp(elC.y, wrC.y, 0.35f)) * 0.25f;
+                tgtElC.y += dyBand;
+                tgtWrC.y += dyBand * 0.75f;
+
+                Vector3 elW = _chest.TransformPoint(Vector3.Lerp(elC, tgtElC, w));
+                Vector3 wrW = _chest.TransformPoint(Vector3.Lerp(wrC, tgtWrC, w));
+
+                // Preserve the clip's exact natural wrist & finger rotation, following only the small forearm-axis delta
+                Vector3 newForeDirW = (wrW - elW).sqrMagnitude > 1e-6f ? (wrW - elW).normalized : origForeDirW;
+                Quaternion foreDelta = Quaternion.FromToRotation(origForeDirW, newForeDirW);
+                Quaternion tgtHandRot = Quaternion.Slerp(origHandRot, foreDelta * origHandRot, w * 0.65f);
+
+                SolveTwoBoneArmIKWithPoleTarget(upperArm, lowerArm, hand, wrW, elW, tgtHandRot, outSign * -shoulderPoleDeg * w);
+            }
+
+            FitSideArm(_lShoulder, _lUpperArm, _lLowerArm, _lHand, -1f, outC_L, mndC_L, origRotL);
+            FitSideArm(_rShoulder, _rUpperArm, _rLowerArm, _rHand, +1f, outC_R, mndC_R, origRotR);
+
+            // Emit strictly lateral inward GPZ_Squish contact frames (Left pushes +_chest.right, Right pushes -_chest.right)
+            Vector3 pressInL = _chest.right;
+            Vector3 pressInR = -_chest.right;
+            float sqIndent = 0.0045f;
+
+            // Anchor squish ray center strictly INWARD of outer breast wall so only outer flanks compress smoothly
+            Vector3 sqCenterC_L = new Vector3(Mathf.Max(mndC_L.x, outC_L.x + 0.055f), mndC_L.y, mndC_L.z);
+            Vector3 sqCenterC_R = new Vector3(Mathf.Min(mndC_R.x, outC_R.x - 0.055f), mndC_R.y, mndC_R.z);
+
+            LastBreastMoundCenterWorldL = _chest.TransformPoint(sqCenterC_L);
+            LastBreastMoundCenterWorldR = _chest.TransformPoint(sqCenterC_R);
+            LastBreastBottomWorldL = botW_L;
+            LastBreastBottomWorldR = botW_R;
+            LastForearmContactWorldL = outW_L + pressInL * sqIndent;
+            LastForearmPressNormalWorldL = pressInL;
+            LastForearmContactWorldR = outW_R + pressInR * sqIndent;
+            LastForearmPressNormalWorldR = pressInR;
+            LastForearmClearanceMmL = -sqIndent * 1000f;
+            LastForearmClearanceMmR = -sqIndent * 1000f;
+            LastLiveContactWorldL = LastForearmContactWorldL;
+            LastLiveNormalWorldL = -pressInL;
+            LastPalmNormalWorldL = pressInL;
+            LastAppliedOffsetChestL = _chest.InverseTransformDirection(_lHand.position - origWrW_L);
+            LastAppliedOffsetChestR = _chest.InverseTransformDirection(_rHand.position - origWrW_R);
+            LastAppliedWristDorsiflexDeg = 0f;
             LastForearmSeparationCm = SegmentSegmentDistance(_lLowerArm.position, _lHand.position, _rLowerArm.position, _rHand.position) * 100f;
         }
 

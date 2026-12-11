@@ -52,37 +52,61 @@ namespace VRGame.Editor.PipelineTools
         }
 
         /// <summary>
+        /// Returns true when the given Animator state uses LateralArmSqueeze (uncrossed side-arm flank squeeze, e.g. hasami)
+        /// rather than direct palm-on-breast BreastSurfaceSocketIK or crossed-arm ForearmCradleHug.
+        /// </summary>
+        public static bool IsLateralArmSqueezeState(int postureMode, int motionIndex, string stateName = null)
+        {
+            if (!string.IsNullOrEmpty(stateName) &&
+                (stateName.IndexOf("Hasami", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                 stateName.IndexOf("ArmSqueeze", StringComparison.OrdinalIgnoreCase) >= 0))
+                return true;
+            return (postureMode == 1 && motionIndex == 6) || (postureMode == 0 && motionIndex == 5);
+        }
+
+        public static HandContactMode GetRecommendedContactMode(int postureMode, int motionIndex, string stateName = null)
+        {
+            if (IsForearmCradleHugState(postureMode, motionIndex, stateName)) return HandContactMode.ForearmCradleHug;
+            if (IsLateralArmSqueezeState(postureMode, motionIndex, stateName)) return HandContactMode.LateralArmSqueeze;
+            return HandContactMode.BreastSurfaceSocketIK;
+        }
+
+        /// <summary>
         /// Per-state hand-driven vertical lift follow gain.
         /// Seiza_003 (PostureMode=1, MotionIndex=2) uses 1.60f alongside enhanced shoulder/elbow pumping.
         /// VMD alternating motions (MotionIndex=4: Kneel_005_Alt03 / Seiza_005_Alt01) use approved v03 gains (1.95f / 2.20f).
         /// VMD girl section 5 ArmHug (PostureMode=1, MotionIndex=5: PZ1_Seiza_006_Girl05_ArmHug) uses approved v10 gain (1.15f).
+        /// VMD hasami ArmSqueeze (PostureMode=1, MotionIndex=6: PZ1_Seiza_007_Hasami_ArmSqueeze) uses approved v02 gain (1.25f).
         /// </summary>
         public static float GetRecommendedLiftFollowGain(int postureMode, int motionIndex)
         {
             if (postureMode == 0 && motionIndex == 4) return 1.95f;
             if (postureMode == 1 && motionIndex == 4) return 2.20f;
             if (postureMode == 1 && motionIndex == 5) return 1.15f;
+            if ((postureMode == 1 && motionIndex == 6) || (postureMode == 0 && motionIndex == 5)) return 1.25f;
             if (postureMode == 1 && motionIndex == 2) return 1.60f;
             return 0.85f;
         }
 
         /// <summary>
         /// Per-state DC base upward support lift (meters).
-        /// Existing MotionIndex 0..3 remain 0.011f; MotionIndex=4 uses 0.018f; Seiza MotionIndex=5 (ArmHug) uses 0.012f.
+        /// Existing MotionIndex 0..3 remain 0.011f; MotionIndex=4 uses 0.018f; Seiza MotionIndex=5 (ArmHug) uses 0.012f; Hasami ArmSqueeze (Seiza=6 / Kneel=5) uses 0.014f.
         /// </summary>
         public static float GetRecommendedUnderLiftHeightMeters(int postureMode, int motionIndex)
         {
             if (postureMode == 1 && motionIndex == 5) return 0.012f;
+            if ((postureMode == 1 && motionIndex == 6) || (postureMode == 0 && motionIndex == 5)) return 0.014f;
             return (motionIndex == 4) ? 0.018f : 0.011f;
         }
 
         /// <summary>
         /// Per-state inward/upward breast squeeze strength.
-        /// Existing MotionIndex 0..4 remain 0.70f; ForearmCradleHug (Seiza MotionIndex=5) uses approved v10 0.92f.
+        /// Existing MotionIndex 0..4 remain 0.70f; ForearmCradleHug (Seiza MotionIndex=5) and LateralArmSqueeze (Seiza MotionIndex=6) use 0.92f.
         /// </summary>
         public static float GetRecommendedSqueezeStrength(int postureMode, int motionIndex, string stateName = null)
         {
-            return IsForearmCradleHugState(postureMode, motionIndex, stateName) ? 0.92f : 0.70f;
+            return (IsForearmCradleHugState(postureMode, motionIndex, stateName) ||
+                    IsLateralArmSqueezeState(postureMode, motionIndex, stateName)) ? 0.92f : 0.70f;
         }
 
         [MenuItem("Tools/PipelineTools/Integrate Approved Motions (Paizuri Vol.1 Kneel + Seiza)")]
@@ -229,7 +253,8 @@ namespace VRGame.Editor.PipelineTools
                 if (i == 0) sm.defaultState = st;
 
                 var selfHandBhv = st.AddStateMachineBehaviour<SelfHandBreastStateBehaviour>();
-                bool isArmHug = IsForearmCradleHugState(sp.PostureMode, sp.MotionIndex, sp.StateName);
+                HandContactMode recMode = GetRecommendedContactMode(sp.PostureMode, sp.MotionIndex, sp.StateName);
+                bool overrideMode = recMode != HandContactMode.BreastSurfaceSocketIK;
                 selfHandBhv.enableBodyFit = true;
                 selfHandBhv.bodyFitWeight = 1.0f;
                 selfHandBhv.enableSelfHandGrab = true;
@@ -240,8 +265,8 @@ namespace VRGame.Editor.PipelineTools
                 selfHandBhv.palmAdhesionStrength = 1.0f;
                 selfHandBhv.blendSpeed = 10.0f;
                 selfHandBhv.clearOnStateExit = true;
-                selfHandBhv.overrideContactMode = isArmHug;
-                selfHandBhv.stateContactMode = isArmHug ? HandContactMode.ForearmCradleHug : HandContactMode.BreastSurfaceSocketIK;
+                selfHandBhv.overrideContactMode = overrideMode;
+                selfHandBhv.stateContactMode = recMode;
                 // Kneel (PostureMode == 0): Motions 1&2 = Vertical, Motions 3+ = Normal
                 // Seiza (PostureMode == 1): All Motions = Normal
                 selfHandBhv.cleavageSocketMode = (sp.PostureMode == 0 && sp.MotionIndex < 2)
@@ -545,7 +570,8 @@ namespace VRGame.Editor.PipelineTools
 
                 // Attach reusable SelfHandBreastStateBehaviour (3-body-variant auto-fit + self-hand breast grab/squeeze)
                 var selfHandBhv = st.AddStateMachineBehaviour<SelfHandBreastStateBehaviour>();
-                bool isArmHug = IsForearmCradleHugState(sp.PostureMode, sp.MotionIndex, sp.StateName);
+                HandContactMode recMode = GetRecommendedContactMode(sp.PostureMode, sp.MotionIndex, sp.StateName);
+                bool overrideMode = recMode != HandContactMode.BreastSurfaceSocketIK;
                 selfHandBhv.enableBodyFit = true;
                 selfHandBhv.bodyFitWeight = 1.0f;
                 selfHandBhv.enableSelfHandGrab = true;
@@ -556,8 +582,8 @@ namespace VRGame.Editor.PipelineTools
                 selfHandBhv.palmAdhesionStrength = 1.0f;
                 selfHandBhv.blendSpeed = 10.0f;
                 selfHandBhv.clearOnStateExit = true;
-                selfHandBhv.overrideContactMode = isArmHug;
-                selfHandBhv.stateContactMode = isArmHug ? HandContactMode.ForearmCradleHug : HandContactMode.BreastSurfaceSocketIK;
+                selfHandBhv.overrideContactMode = overrideMode;
+                selfHandBhv.stateContactMode = recMode;
                 // Kneel (PostureMode == 0): Motions 1&2 = Vertical, Motions 3+ = Normal
                 // Seiza (PostureMode == 1): All Motions = Normal
                 selfHandBhv.cleavageSocketMode = (sp.PostureMode == 0 && sp.MotionIndex < 2)
@@ -1038,12 +1064,12 @@ namespace VRGame.Editor.PipelineTools
                         anim.SetInteger("MotionIndex", ct.mIdx);
                         anim.Update(0f);
 
-                        bool isArmHug = IsForearmCradleHugState(ct.posture, ct.mIdx, ct.label);
+                        HandContactMode recMode = GetRecommendedContactMode(ct.posture, ct.mIdx, ct.label);
                         float fitLiftGain = GetRecommendedLiftFollowGain(ct.posture, ct.mIdx);
                         float fitUnderLift = GetRecommendedUnderLiftHeightMeters(ct.posture, ct.mIdx);
                         float fitSqueeze = GetRecommendedSqueezeStrength(ct.posture, ct.mIdx, ct.label);
-                        if (enabledMode && isArmHug)
-                            rig.SetContactModeOverride(true, HandContactMode.ForearmCradleHug);
+                        if (enabledMode && recMode != HandContactMode.BreastSurfaceSocketIK)
+                            rig.SetContactModeOverride(true, recMode);
                         else
                             rig.ClearContactModeOverride();
                         rig.ResetWeightsImmediate(enabledMode ? 1f : 0f, enabledMode ? 1f : 0f, fitSqueeze, fitLiftGain, enabledMode ? 1.0f : 0f, enabledMode ? fitUnderLift : 0f);
@@ -1210,7 +1236,7 @@ namespace VRGame.Editor.PipelineTools
                         string gpzInfo = gpzB != null
                             ? $"GPZ(Sh={gpzB.IsUsingGPZShader},Touch={gpzB.LastActiveSelfTouchCount},SqL={gpzB.LastSquishDistL:F2},SqR={gpzB.LastSquishDistR:F2})"
                             : "GPZ=NONE";
-                        string modeTag = isArmHug ? " Mode=ForearmCradleHug" : "";
+                        string modeTag = recMode != HandContactMode.BreastSurfaceSocketIK ? $" Mode={recMode}" : "";
                         Debug.Log(
                             $"FIT_3D_DIAG[{go.name} {ct.label} {(enabledMode ? "AFTER" : "BEFORE")}{modeTag}]: " +
                             $"Palm3DGap={meanPalm3D:F1}mm Finger3D={meanFin3D:F1}mm(s={meanFinSigned:+0.0;-0.0}mm) " +
@@ -1276,7 +1302,8 @@ namespace VRGame.Editor.PipelineTools
                 {
                     string postureName = (posture == 0) ? "Kneel" : "Seiza";
                     CleavageSocketMode mode = (posture == 0 && mIdx < 2) ? CleavageSocketMode.Vertical : CleavageSocketMode.Normal;
-                    bool isArmHug = IsForearmCradleHugState(posture, mIdx);
+                    HandContactMode recMode = GetRecommendedContactMode(posture, mIdx);
+                    bool hasModeOverride = recMode != HandContactMode.BreastSurfaceSocketIK;
                     float stateLiftGain = GetRecommendedLiftFollowGain(posture, mIdx);
                     float stateUnderLift = GetRecommendedUnderLiftHeightMeters(posture, mIdx);
                     float stateSqueeze = GetRecommendedSqueezeStrength(posture, mIdx);
@@ -1289,7 +1316,7 @@ namespace VRGame.Editor.PipelineTools
                     anim.SetInteger("PostureMode", posture);
                     anim.SetInteger("MotionIndex", mIdx);
                     anim.Update(0f);
-                    if (isArmHug) rig.SetContactModeOverride(true, HandContactMode.ForearmCradleHug);
+                    if (hasModeOverride) rig.SetContactModeOverride(true, recMode);
                     else rig.ClearContactModeOverride();
                     rig.ResetWeightsImmediate(1f, 1f, stateSqueeze, stateLiftGain, 1.0f, stateUnderLift);
                     rig.SetInteractionTargets(1f, 1f, stateSqueeze, stateLiftGain, 10f, 1.0f, stateUnderLift, mode);
@@ -1426,7 +1453,7 @@ namespace VRGame.Editor.PipelineTools
                             sb.StepSoftBody(dt);
                         }
                     }
-                    else if (posture == 1)
+                    else if (posture == 1 || recMode == HandContactMode.LateralArmSqueeze)
                     {
                         float baseInset = 0.008f;
                         Vector3 nomBase = meanPos + avgInsertDir * (minProj + baseInset);
@@ -1438,7 +1465,7 @@ namespace VRGame.Editor.PipelineTools
                         anim.SetInteger("PostureMode", posture);
                         anim.SetInteger("MotionIndex", mIdx);
                         anim.Update(0f);
-                        if (isArmHug) rig.SetContactModeOverride(true, HandContactMode.ForearmCradleHug);
+                        if (hasModeOverride) rig.SetContactModeOverride(true, recMode);
                         else rig.ClearContactModeOverride();
                         rig.ResetWeightsImmediate(1f, 1f, stateSqueeze, stateLiftGain, 1.0f, stateUnderLift);
                         rig.SetInteractionTargets(1f, 1f, stateSqueeze, stateLiftGain, 10f, 1.0f, stateUnderLift, mode);
@@ -1492,7 +1519,7 @@ namespace VRGame.Editor.PipelineTools
                         anim.SetInteger("PostureMode", posture);
                         anim.SetInteger("MotionIndex", mIdx);
                         anim.Update(0f);
-                        if (isArmHug) rig.SetContactModeOverride(true, HandContactMode.ForearmCradleHug);
+                        if (hasModeOverride) rig.SetContactModeOverride(true, recMode);
                         else rig.ClearContactModeOverride();
                         rig.ResetWeightsImmediate(1f, 1f, stateSqueeze, stateLiftGain, 1.0f, stateUnderLift);
                         rig.SetInteractionTargets(1f, 1f, stateSqueeze, stateLiftGain, 10f, 1.0f, stateUnderLift, mode);
