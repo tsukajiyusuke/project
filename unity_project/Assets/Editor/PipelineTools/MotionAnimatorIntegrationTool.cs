@@ -64,6 +64,27 @@ namespace VRGame.Editor.PipelineTools
             return (postureMode == 1 && motionIndex == 6) || (postureMode == 0 && motionIndex == 5);
         }
 
+        public static bool IsExternalBreastGrabState(int postureMode, int motionIndex, string stateName, out bool isLeft)
+        {
+            if (!string.IsNullOrEmpty(stateName))
+            {
+                if (stateName.IndexOf("LeftBreastGrab", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    isLeft = true;
+                    return true;
+                }
+                if (stateName.IndexOf("RightBreastGrab", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    isLeft = false;
+                    return true;
+                }
+            }
+            if (postureMode == 0 && motionIndex == 6) { isLeft = false; return true; }
+            if (postureMode == 0 && motionIndex == 7) { isLeft = true; return true; }
+            isLeft = false;
+            return false;
+        }
+
         public static HandContactMode GetRecommendedContactMode(int postureMode, int motionIndex, string stateName = null)
         {
             if (IsForearmCradleHugState(postureMode, motionIndex, stateName)) return HandContactMode.ForearmCradleHug;
@@ -255,25 +276,50 @@ namespace VRGame.Editor.PipelineTools
                 if (i == 0) sm.defaultState = st;
 
                 var selfHandBhv = st.AddStateMachineBehaviour<SelfHandBreastStateBehaviour>();
-                HandContactMode recMode = GetRecommendedContactMode(sp.PostureMode, sp.MotionIndex, sp.StateName);
-                bool overrideMode = recMode != HandContactMode.BreastSurfaceSocketIK;
-                selfHandBhv.enableBodyFit = true;
-                selfHandBhv.bodyFitWeight = 1.0f;
-                selfHandBhv.enableSelfHandGrab = true;
-                selfHandBhv.selfGrabWeight = 1.0f;
-                selfHandBhv.underLiftHeightMeters = GetRecommendedUnderLiftHeightMeters(sp.PostureMode, sp.MotionIndex);
-                selfHandBhv.squeezeStrength = GetRecommendedSqueezeStrength(sp.PostureMode, sp.MotionIndex, sp.StateName);
-                selfHandBhv.liftFollowGain = GetRecommendedLiftFollowGain(sp.PostureMode, sp.MotionIndex);
-                selfHandBhv.palmAdhesionStrength = 1.0f;
-                selfHandBhv.blendSpeed = 10.0f;
-                selfHandBhv.clearOnStateExit = true;
-                selfHandBhv.overrideContactMode = overrideMode;
-                selfHandBhv.stateContactMode = recMode;
-                // Kneel (PostureMode == 0): Motions 1&2 = Vertical, Motions 3+ = Normal
-                // Seiza (PostureMode == 1): All Motions = Normal
-                selfHandBhv.cleavageSocketMode = (sp.PostureMode == 0 && sp.MotionIndex < 2)
-                    ? CleavageSocketMode.Vertical
-                    : CleavageSocketMode.Normal;
+                if (IsExternalBreastGrabState(sp.PostureMode, sp.MotionIndex, sp.StateName, out bool extIsLeft))
+                {
+                    selfHandBhv.enableBodyFit = false;
+                    selfHandBhv.bodyFitWeight = 0f;
+                    selfHandBhv.enableSelfHandGrab = false;
+                    selfHandBhv.selfGrabWeight = 0f;
+                    selfHandBhv.underLiftHeightMeters = 0f;
+                    selfHandBhv.squeezeStrength = 0f;
+                    selfHandBhv.liftFollowGain = 0f;
+                    selfHandBhv.palmAdhesionStrength = 0f;
+                    selfHandBhv.blendSpeed = 10.0f;
+                    selfHandBhv.clearOnStateExit = true;
+                    selfHandBhv.overrideContactMode = false;
+                    selfHandBhv.stateContactMode = HandContactMode.BreastSurfaceSocketIK;
+                    selfHandBhv.enableExternalBreastGrab = true;
+                    selfHandBhv.externalGrabIsLeft = extIsLeft;
+                    selfHandBhv.externalGrabEnableFingerDimples = true;
+                    selfHandBhv.oppositeOutwardMeters = 0.013f;
+                    selfHandBhv.oppositeOutwardYawDeg = 19.0f;
+                    selfHandBhv.cleavageSocketMode = extIsLeft ? CleavageSocketMode.NippleLeft : CleavageSocketMode.NippleRight;
+                }
+                else
+                {
+                    HandContactMode recMode = GetRecommendedContactMode(sp.PostureMode, sp.MotionIndex, sp.StateName);
+                    bool overrideMode = recMode != HandContactMode.BreastSurfaceSocketIK;
+                    selfHandBhv.enableBodyFit = true;
+                    selfHandBhv.bodyFitWeight = 1.0f;
+                    selfHandBhv.enableSelfHandGrab = true;
+                    selfHandBhv.selfGrabWeight = 1.0f;
+                    selfHandBhv.underLiftHeightMeters = GetRecommendedUnderLiftHeightMeters(sp.PostureMode, sp.MotionIndex);
+                    selfHandBhv.squeezeStrength = GetRecommendedSqueezeStrength(sp.PostureMode, sp.MotionIndex, sp.StateName);
+                    selfHandBhv.liftFollowGain = GetRecommendedLiftFollowGain(sp.PostureMode, sp.MotionIndex);
+                    selfHandBhv.palmAdhesionStrength = 1.0f;
+                    selfHandBhv.blendSpeed = 10.0f;
+                    selfHandBhv.clearOnStateExit = true;
+                    selfHandBhv.overrideContactMode = overrideMode;
+                    selfHandBhv.stateContactMode = recMode;
+                    selfHandBhv.enableExternalBreastGrab = false;
+                    // Kneel (PostureMode == 0): Motions 1&2 = Vertical, Motions 3+ = Normal
+                    // Seiza (PostureMode == 1): All Motions = Normal
+                    selfHandBhv.cleavageSocketMode = (sp.PostureMode == 0 && sp.MotionIndex < 2)
+                        ? CleavageSocketMode.Vertical
+                        : CleavageSocketMode.Normal;
+                }
 
                 AnimatorStateTransition tr = sm.AddAnyStateTransition(st);
                 tr.canTransitionToSelf = false;
@@ -366,6 +412,16 @@ namespace VRGame.Editor.PipelineTools
                 gpzBridge.armSquishPressMeters = 0.000f;
                 gpzBridge.armNormalDentRadiusMeters = 0.028f;
                 gpzBridge.armNormalDentDepthMeters = 0.016f;
+                // Sync official GPZ Nipple Socket & Plug defaults (80mm plug, R=14mm, 30mm dent, 2% deepest exposure)
+                gpzBridge.nipplePlugLengthMeters = 0.080f;
+                gpzBridge.nipplePlugRadiusMeters = 0.014f;
+                gpzBridge.nippleDentReachMeters = 0.125f;
+                gpzBridge.nippleDentRadiusMeters = 0.030f;
+                gpzBridge.nippleDentDepthMeters = 0.018f;
+                gpzBridge.nippleDentFadeInMeters = 0.035f;
+                gpzBridge.nippleMinTipEmbedMeters = 0.019f;
+                gpzBridge.nippleDeepestExposedFraction = 0.02f;
+                gpzBridge.nippleAreolaStepMeters = 0.003f;
                 ConfigureGPZBodyMaterialAndMask(prefabRoot, gpzBridge);
                 rigCtrl.referenceBreastRadius = 0.060f;
                 rigCtrl.referenceSpringLength = 0.151f;
@@ -572,25 +628,50 @@ namespace VRGame.Editor.PipelineTools
 
                 // Attach reusable SelfHandBreastStateBehaviour (3-body-variant auto-fit + self-hand breast grab/squeeze)
                 var selfHandBhv = st.AddStateMachineBehaviour<SelfHandBreastStateBehaviour>();
-                HandContactMode recMode = GetRecommendedContactMode(sp.PostureMode, sp.MotionIndex, sp.StateName);
-                bool overrideMode = recMode != HandContactMode.BreastSurfaceSocketIK;
-                selfHandBhv.enableBodyFit = true;
-                selfHandBhv.bodyFitWeight = 1.0f;
-                selfHandBhv.enableSelfHandGrab = true;
-                selfHandBhv.selfGrabWeight = 1.0f;
-                selfHandBhv.underLiftHeightMeters = GetRecommendedUnderLiftHeightMeters(sp.PostureMode, sp.MotionIndex);
-                selfHandBhv.squeezeStrength = GetRecommendedSqueezeStrength(sp.PostureMode, sp.MotionIndex, sp.StateName);
-                selfHandBhv.liftFollowGain = GetRecommendedLiftFollowGain(sp.PostureMode, sp.MotionIndex);
-                selfHandBhv.palmAdhesionStrength = 1.0f;
-                selfHandBhv.blendSpeed = 10.0f;
-                selfHandBhv.clearOnStateExit = true;
-                selfHandBhv.overrideContactMode = overrideMode;
-                selfHandBhv.stateContactMode = recMode;
-                // Kneel (PostureMode == 0): Motions 1&2 = Vertical, Motions 3+ = Normal
-                // Seiza (PostureMode == 1): All Motions = Normal
-                selfHandBhv.cleavageSocketMode = (sp.PostureMode == 0 && sp.MotionIndex < 2)
-                    ? CleavageSocketMode.Vertical
-                    : CleavageSocketMode.Normal;
+                if (IsExternalBreastGrabState(sp.PostureMode, sp.MotionIndex, sp.StateName, out bool extIsLeft))
+                {
+                    selfHandBhv.enableBodyFit = false;
+                    selfHandBhv.bodyFitWeight = 0f;
+                    selfHandBhv.enableSelfHandGrab = false;
+                    selfHandBhv.selfGrabWeight = 0f;
+                    selfHandBhv.underLiftHeightMeters = 0f;
+                    selfHandBhv.squeezeStrength = 0f;
+                    selfHandBhv.liftFollowGain = 0f;
+                    selfHandBhv.palmAdhesionStrength = 0f;
+                    selfHandBhv.blendSpeed = 10.0f;
+                    selfHandBhv.clearOnStateExit = true;
+                    selfHandBhv.overrideContactMode = false;
+                    selfHandBhv.stateContactMode = HandContactMode.BreastSurfaceSocketIK;
+                    selfHandBhv.enableExternalBreastGrab = true;
+                    selfHandBhv.externalGrabIsLeft = extIsLeft;
+                    selfHandBhv.externalGrabEnableFingerDimples = true;
+                    selfHandBhv.oppositeOutwardMeters = 0.013f;
+                    selfHandBhv.oppositeOutwardYawDeg = 19.0f;
+                    selfHandBhv.cleavageSocketMode = extIsLeft ? CleavageSocketMode.NippleLeft : CleavageSocketMode.NippleRight;
+                }
+                else
+                {
+                    HandContactMode recMode = GetRecommendedContactMode(sp.PostureMode, sp.MotionIndex, sp.StateName);
+                    bool overrideMode = recMode != HandContactMode.BreastSurfaceSocketIK;
+                    selfHandBhv.enableBodyFit = true;
+                    selfHandBhv.bodyFitWeight = 1.0f;
+                    selfHandBhv.enableSelfHandGrab = true;
+                    selfHandBhv.selfGrabWeight = 1.0f;
+                    selfHandBhv.underLiftHeightMeters = GetRecommendedUnderLiftHeightMeters(sp.PostureMode, sp.MotionIndex);
+                    selfHandBhv.squeezeStrength = GetRecommendedSqueezeStrength(sp.PostureMode, sp.MotionIndex, sp.StateName);
+                    selfHandBhv.liftFollowGain = GetRecommendedLiftFollowGain(sp.PostureMode, sp.MotionIndex);
+                    selfHandBhv.palmAdhesionStrength = 1.0f;
+                    selfHandBhv.blendSpeed = 10.0f;
+                    selfHandBhv.clearOnStateExit = true;
+                    selfHandBhv.overrideContactMode = overrideMode;
+                    selfHandBhv.stateContactMode = recMode;
+                    selfHandBhv.enableExternalBreastGrab = false;
+                    // Kneel (PostureMode == 0): Motions 1&2 = Vertical, Motions 3+ = Normal
+                    // Seiza (PostureMode == 1): All Motions = Normal
+                    selfHandBhv.cleavageSocketMode = (sp.PostureMode == 0 && sp.MotionIndex < 2)
+                        ? CleavageSocketMode.Vertical
+                        : CleavageSocketMode.Normal;
+                }
 
                 AnimatorStateTransition tr = sm.AddAnyStateTransition(st);
                 tr.canTransitionToSelf = false;
@@ -684,6 +765,16 @@ namespace VRGame.Editor.PipelineTools
                 gpzBridge.armSquishPressMeters = 0.000f;
                 gpzBridge.armNormalDentRadiusMeters = 0.028f;
                 gpzBridge.armNormalDentDepthMeters = 0.016f;
+                // Sync official GPZ Nipple Socket & Plug defaults (80mm plug, R=14mm, 30mm dent, 2% deepest exposure)
+                gpzBridge.nipplePlugLengthMeters = 0.080f;
+                gpzBridge.nipplePlugRadiusMeters = 0.014f;
+                gpzBridge.nippleDentReachMeters = 0.125f;
+                gpzBridge.nippleDentRadiusMeters = 0.030f;
+                gpzBridge.nippleDentDepthMeters = 0.018f;
+                gpzBridge.nippleDentFadeInMeters = 0.035f;
+                gpzBridge.nippleMinTipEmbedMeters = 0.019f;
+                gpzBridge.nippleDeepestExposedFraction = 0.02f;
+                gpzBridge.nippleAreolaStepMeters = 0.003f;
                 ConfigureGPZBodyMaterialAndMask(prefabRoot, gpzBridge);
                 rigCtrl.referenceBreastRadius = 0.060f;
                 rigCtrl.referenceSpringLength = 0.151f;
@@ -1049,7 +1140,7 @@ namespace VRGame.Editor.PipelineTools
                 {
                     foreach (var sp in specs)
                     {
-                        if (sp.MotionIndex >= 4)
+                        if (sp.MotionIndex >= 4 && !IsExternalBreastGrabState(sp.PostureMode, sp.MotionIndex, sp.StateName, out _))
                             clipTestList.Add((sp.StateName, sp.PostureMode, sp.MotionIndex));
                     }
                 }
@@ -1303,6 +1394,73 @@ namespace VRGame.Editor.PipelineTools
                 for (int mIdx = 0; mIdx < (posture == 0 ? kneelCount : seizaCount); mIdx++)
                 {
                     string postureName = (posture == 0) ? "Kneel" : "Seiza";
+                    if (IsExternalBreastGrabState(posture, mIdx, null, out bool extIsLeft))
+                    {
+                        CleavageSocketMode nipMode = extIsLeft ? CleavageSocketMode.NippleLeft : CleavageSocketMode.NippleRight;
+                        anim.runtimeAnimatorController = controller;
+                        anim.applyRootMotion = false;
+                        anim.Rebind();
+                        anim.SetFloat("MotionSpeed", 1.0f);
+                        anim.SetInteger("PostureMode", posture);
+                        anim.SetInteger("MotionIndex", mIdx);
+                        anim.Update(0f);
+                        rig.ClearContactModeOverride();
+                        rig.ResetWeightsImmediate(0f, 0f, 0f, 0f, 0f, 0f);
+                        rig.SetInteractionTargets(0f, 0f, 0f, 0f, 10f, 0f, 0f, nipMode);
+                        sb.ClearExternalBreastHolds();
+                        sb.SetExternalBreastHold(extIsLeft, ExternalBreastHoldParams.CreateTwoHandLiftDefault(1.0f));
+                        sb.SetExternalBreastHold(!extIsLeft, ExternalBreastHoldParams.CreateOutwardClearanceSpread(0.013f, 19.0f, 1.0f));
+                        gpz.SetExternalTwoHandBreastGrab(true, extIsLeft, 1.0f, true);
+                        gpz.activeSocketMode = nipMode;
+                        gpz.CalibrateNippleSockets(true);
+                        sb.ResetSimulationState();
+                        for (int w = 0; w < 24; w++)
+                        {
+                            anim.Update(dt); rig.StepHandFit(dt);
+                            foreach (var sp in springs) sp.ManualUpdate(dt);
+                            sb.StepSoftBody(dt);
+                        }
+                        float nipMinZ = 999f, nipMaxZ = -999f;
+                        for (int f = 0; f < 60; f++)
+                        {
+                            anim.Update(dt); rig.StepHandFit(dt);
+                            foreach (var sp in springs) sp.ManualUpdate(dt);
+                            sb.StepSoftBody(dt);
+                            if (gpz.GetLiveCleavageSocketWorld(nipMode, out Vector3 nW, out _))
+                            {
+                                if (nW.z < nipMinZ) nipMinZ = nW.z;
+                                if (nW.z > nipMaxZ) nipMaxZ = nW.z;
+                            }
+                        }
+                        float nipSpanZ = Mathf.Max(0.001f, nipMaxZ - nipMinZ);
+                        float minDepthMm = 999f, maxDepthMm = -999f, minTipInGpuMm = 999f, maxBaseInGpuMm = -999f;
+                        int dentCount = 0;
+                        for (int f = 0; f < cycleFrames; f++)
+                        {
+                            anim.Update(dt); rig.StepHandFit(dt);
+                            foreach (var sp in springs) sp.ManualUpdate(dt);
+                            sb.StepSoftBody(dt);
+                            if (gpz.GetLiveCleavageSocketWorld(nipMode, out Vector3 nW, out Vector3 nDir))
+                            {
+                                float u = Mathf.Clamp01((nW.z - nipMinZ) / nipSpanZ);
+                                gpz.ComputeNipplePlugPoseForPhase(nW, nDir, u, out Vector3 pBase, out Vector3 pTip, out float depM, out float tipInM, out float baseInM);
+                                plugGo.transform.position = pBase;
+                                plugGo.transform.rotation = Quaternion.LookRotation((pTip - pBase).normalized, Vector3.up);
+                                gpz.ApplyGPZContactsToRenderer();
+                                if (gpz.LastDentActive) dentCount++;
+                                if (depM * 1000f < minDepthMm) minDepthMm = depM * 1000f;
+                                if (depM * 1000f > maxDepthMm) maxDepthMm = depM * 1000f;
+                                if (tipInM * 1000f < minTipInGpuMm) minTipInGpuMm = tipInM * 1000f;
+                                if (baseInM * 1000f > maxBaseInGpuMm) maxBaseInGpuMm = baseInM * 1000f;
+                            }
+                        }
+                        sb.ClearExternalBreastHolds();
+                        gpz.SetExternalTwoHandBreastGrab(false);
+                        Debug.Log($"SOCKET_DEPTH_DIAG[{go.name} {postureName}_{mIdx + 1:D03} {nipMode}]: PlugLen={gpz.nipplePlugLengthMeters * 1000f:F0}mm Depth=[{minDepthMm:F1}..{maxDepthMm:F1}]mm MinTipInGpu={minTipInGpuMm:+0.0;-0.0}mm DeepestExposed={-maxBaseInGpuMm:F1}mm Dent={dentCount}/{cycleFrames}");
+                        continue;
+                    }
+                    sb.ClearExternalBreastHolds();
+                    gpz.SetExternalTwoHandBreastGrab(false);
                     CleavageSocketMode mode = (posture == 0 && mIdx < 2) ? CleavageSocketMode.Vertical : CleavageSocketMode.Normal;
                     HandContactMode recMode = GetRecommendedContactMode(posture, mIdx);
                     bool hasModeOverride = recMode != HandContactMode.BreastSurfaceSocketIK;

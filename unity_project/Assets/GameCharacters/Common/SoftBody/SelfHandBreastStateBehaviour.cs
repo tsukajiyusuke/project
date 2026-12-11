@@ -25,8 +25,15 @@ namespace VRGame.SoftBody
         [Range(0f, 1.5f)] public float palmAdhesionStrength = 1.0f;
         [Range(1f, 30f)] public float blendSpeed = 10.0f;
 
-        [Header("GPZ Cleavage Socket Mode (Motions 1&2 = Vertical, Motions 3&4 = Normal)")]
+        [Header("GPZ Cleavage Socket Mode (Motions 1&2 = Vertical, Motions 3&4 = Normal, 7&8 = NippleRight/Left)")]
         public CleavageSocketMode cleavageSocketMode = CleavageSocketMode.None;
+
+        [Header("Optional External Single-Breast Two-Hand Grab (Hands Behind Head + Nipple Socket)")]
+        public bool enableExternalBreastGrab = false;
+        public bool externalGrabIsLeft = false;
+        public bool externalGrabEnableFingerDimples = true;
+        [Range(0f, 0.024f)] public float oppositeOutwardMeters = 0.013f;
+        [Range(0f, 24f)] public float oppositeOutwardYawDeg = 19.0f;
 
         [Header("Optional Per-State Hand/Arm Contact Mode Override")]
         public bool overrideContactMode = false;
@@ -44,6 +51,8 @@ namespace VRGame.SoftBody
         public bool clearOnStateExit = true;
 
         private SelfHandBreastRigController _cachedCtrl;
+        private SoftBodyBreastController _cachedSoftBody;
+        private GPZOpenXRContactBridge _cachedGpz;
 
         private SelfHandBreastRigController Resolve(Animator animator)
         {
@@ -52,11 +61,44 @@ namespace VRGame.SoftBody
                 _cachedCtrl = animator.GetComponentInParent<SelfHandBreastRigController>()
                            ?? animator.GetComponentInChildren<SelfHandBreastRigController>(true);
             }
+            if (_cachedSoftBody == null && animator != null)
+            {
+                _cachedSoftBody = animator.GetComponentInParent<SoftBodyBreastController>()
+                               ?? animator.GetComponentInChildren<SoftBodyBreastController>(true);
+            }
+            if (_cachedGpz == null && animator != null)
+            {
+                _cachedGpz = animator.GetComponentInParent<GPZOpenXRContactBridge>()
+                          ?? animator.GetComponentInChildren<GPZOpenXRContactBridge>(true);
+            }
             return _cachedCtrl;
         }
 
         private void PushTargets(SelfHandBreastRigController ctrl)
         {
+            if (enableExternalBreastGrab)
+            {
+                ctrl.SetInteractionTargets(0f, 0f, 0f, 0f, blendSpeed, 0f, 0f, cleavageSocketMode);
+                ctrl.ClearContactModeOverride();
+                ctrl.ClearJointAngleOverrides();
+                if (_cachedSoftBody != null)
+                {
+                    _cachedSoftBody.SetExternalBreastHold(externalGrabIsLeft, ExternalBreastHoldParams.CreateTwoHandLiftDefault(1.0f));
+                    _cachedSoftBody.SetExternalBreastHold(!externalGrabIsLeft, ExternalBreastHoldParams.CreateOutwardClearanceSpread(oppositeOutwardMeters, oppositeOutwardYawDeg, 1.0f));
+                }
+                if (_cachedGpz != null)
+                {
+                    _cachedGpz.SetExternalTwoHandBreastGrab(true, externalGrabIsLeft, 1.0f, externalGrabEnableFingerDimples);
+                    _cachedGpz.activeSocketMode = cleavageSocketMode;
+                }
+                return;
+            }
+
+            if (_cachedSoftBody != null)
+                _cachedSoftBody.ClearExternalBreastHolds();
+            if (_cachedGpz != null)
+                _cachedGpz.SetExternalTwoHandBreastGrab(false);
+
             ctrl.SetInteractionTargets(
                 enableBodyFit ? bodyFitWeight : 0f,
                 enableSelfHandGrab ? selfGrabWeight : 0f,
@@ -106,10 +148,17 @@ namespace VRGame.SoftBody
         {
             if (!clearOnStateExit) return;
             var ctrl = Resolve(animator);
-            if (ctrl == null) return;
-            ctrl.SetInteractionTargets(0f, 0f, 0f, 0f, blendSpeed, 0f, 0f, CleavageSocketMode.None);
-            ctrl.ClearJointAngleOverrides();
-            ctrl.ClearContactModeOverride();
+            if (ctrl != null)
+            {
+                ctrl.SetInteractionTargets(0f, 0f, 0f, 0f, blendSpeed, 0f, 0f, CleavageSocketMode.None);
+                ctrl.ClearJointAngleOverrides();
+                ctrl.ClearContactModeOverride();
+            }
+            if (enableExternalBreastGrab)
+            {
+                if (_cachedSoftBody != null) _cachedSoftBody.ClearExternalBreastHolds();
+                if (_cachedGpz != null) _cachedGpz.SetExternalTwoHandBreastGrab(false);
+            }
         }
     }
 }
