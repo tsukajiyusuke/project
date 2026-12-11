@@ -13,7 +13,7 @@ Follow **Mode 1 (Step-by-Step Human-in-the-Loop Gate)**: execute ONLY ONE step p
 
 ## Workflow A Steps
 - **Step 1 (Create — Text-to-3D)**:
-  - Convert intent into English prompt / kinematic constraints, run local NVIDIA Kimodo (`TEXT_ENCODER_DEVICE=cpu`) into `assets_raw/motions_kimodo/`, notify, and STOP.
+  - Convert intent into English prompt / kinematic constraints, create a dedicated per-run folder `assets_raw/motions_kimodo/<run_name>/` storing both the input `constraints*.json` (if used) and Kimodo output files (`.bvh`, `.npz`), run local NVIDIA Kimodo (`TEXT_ENCODER_DEVICE=cpu`), notify, and STOP.
 - **Step 2 (Modify, Retarget & Preview in Blender)**:
   - Write a deterministic script in `work_blender/scripts/`, apply edits and retarget to character rig in `assets_raw/characters/`, export FBX to `assets_ready/motions/` (with `_v01`/`_v02` version suffix), render Workbench preview MP4 to `work_blender/previews/<name>_preview.mp4`, output `RESULT_JSON:`, notify with `--mp4`, and STOP.
 - **Step 3 (Integrate into Unity Base / Stage)**:

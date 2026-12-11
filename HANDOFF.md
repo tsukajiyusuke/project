@@ -11,7 +11,7 @@
 - **Git 追跡・`dev` マージ済み**:
   - `work_blender/scripts/retarget_kimodo_to_milltina.py`（Kimodo SOMA BVH → Milltina ワールド空間デルタ回転リターゲット・全フレーム接地補正・閉ループ化・Unity FBX 出力・PNG+ffmpeg H.264 Workbench プレビュー出力スクリプト）
 - **ローカル生成物（`.gitignore` / 未追跡、絶対に `git add` しない）**:
-  - Kimodo 生データ・制約: `assets_raw/motions_kimodo/constraints/constraints_step2_step4-v2.json`, `assets_raw/motions_kimodo/glide_step2_step4_v2.{bvh,npz}`（旧版: `grind/`, `grind_v02/`, `glide_step2_step3_loop.{bvh,npz}`）
+  - Kimodo 生データ・制約（生成ごとにフォルダ分離）: `assets_raw/motions_kimodo/glide_step2_step4_v2/`（`glide_step2_step4_v2.{bvh,npz}`, `constraints_step2_step4-v2.json`）（旧版: `grind/`, `grind_v02/`, `glide_step2_step3_loop/`）
   - リターゲット済み Unity FBX: `assets_ready/motions/grind_v03.fbx`（旧版: `grind_v01.fbx`, `grind_v02.fbx`）
   - プレビュー MP4: `work_blender/previews/grind_v03_preview.mp4`（旧版: `grind_v01_preview.mp4`, `grind_v02_preview.mp4`）
   - 既存の未追跡ローカル保持資産（`git add` 厳禁）: `assets_ready/`, `unity_project/Assets/GameCharacters/Common/Motions/VMD_{Girl,Hasami,Hasami_Derived,Hasami_Kneel_Derived,Plug,Socket,Socket_Kneel_Derived,Socket_Kneel_Derived_Mirrored}/`（および各 `.meta`）, `work_blender/scripts/inspect_superhero_parts.py`
