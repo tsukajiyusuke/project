@@ -61,7 +61,7 @@ namespace VRGame.Editor.PipelineTools
                 (stateName.IndexOf("Hasami", StringComparison.OrdinalIgnoreCase) >= 0 ||
                  stateName.IndexOf("ArmSqueeze", StringComparison.OrdinalIgnoreCase) >= 0))
                 return true;
-            return postureMode == 1 && motionIndex == 6;
+            return (postureMode == 1 && motionIndex == 6) || (postureMode == 0 && motionIndex == 5);
         }
 
         public static HandContactMode GetRecommendedContactMode(int postureMode, int motionIndex, string stateName = null)
@@ -83,19 +83,19 @@ namespace VRGame.Editor.PipelineTools
             if (postureMode == 0 && motionIndex == 4) return 1.95f;
             if (postureMode == 1 && motionIndex == 4) return 2.20f;
             if (postureMode == 1 && motionIndex == 5) return 1.15f;
-            if (postureMode == 1 && motionIndex == 6) return 1.25f;
+            if ((postureMode == 1 && motionIndex == 6) || (postureMode == 0 && motionIndex == 5)) return 1.25f;
             if (postureMode == 1 && motionIndex == 2) return 1.60f;
             return 0.85f;
         }
 
         /// <summary>
         /// Per-state DC base upward support lift (meters).
-        /// Existing MotionIndex 0..3 remain 0.011f; MotionIndex=4 uses 0.018f; Seiza MotionIndex=5 (ArmHug) uses 0.012f; Seiza MotionIndex=6 (Hasami) uses 0.014f.
+        /// Existing MotionIndex 0..3 remain 0.011f; MotionIndex=4 uses 0.018f; Seiza MotionIndex=5 (ArmHug) uses 0.012f; Hasami ArmSqueeze (Seiza=6 / Kneel=5) uses 0.014f.
         /// </summary>
         public static float GetRecommendedUnderLiftHeightMeters(int postureMode, int motionIndex)
         {
             if (postureMode == 1 && motionIndex == 5) return 0.012f;
-            if (postureMode == 1 && motionIndex == 6) return 0.014f;
+            if ((postureMode == 1 && motionIndex == 6) || (postureMode == 0 && motionIndex == 5)) return 0.014f;
             return (motionIndex == 4) ? 0.018f : 0.011f;
         }
 
@@ -1453,7 +1453,7 @@ namespace VRGame.Editor.PipelineTools
                             sb.StepSoftBody(dt);
                         }
                     }
-                    else if (posture == 1)
+                    else if (posture == 1 || recMode == HandContactMode.LateralArmSqueeze)
                     {
                         float baseInset = 0.008f;
                         Vector3 nomBase = meanPos + avgInsertDir * (minProj + baseInset);

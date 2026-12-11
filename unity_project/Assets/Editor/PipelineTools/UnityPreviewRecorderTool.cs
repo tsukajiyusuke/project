@@ -5316,7 +5316,7 @@ namespace VRGame.Editor.PipelineTools
                     }
 
                     Vector3 plugBaseW, plugTipW, plugAxisW = avgInsertDir;
-                    if (isSeiza)
+                    if (isSeiza || isLatSqueeze)
                     {
                         Vector3 nomBase = meanPos + avgInsertDir * (minProj + 0.008f);
                         float worstBotStZ = -999f, worstMidStZ = -999f, worstTopStZ = -999f, worstBackCleavFrontZ = 999f;
@@ -5941,7 +5941,7 @@ namespace VRGame.Editor.PipelineTools
                         }
 
                         Vector3 plugBaseW, plugTipW, plugAxisW = avgInsertDir;
-                        if (posture == 1 && mode == CleavageSocketMode.Normal)
+                        if ((posture == 1 || bhv.stateContactMode == HandContactMode.LateralArmSqueeze) && mode == CleavageSocketMode.Normal)
                         {
                             Vector3 nomBase = meanPos + avgInsertDir * (minProj + 0.008f);
                             float worstBotStZ = -999f, worstMidStZ = -999f, worstTopStZ = -999f, worstBackCleavFrontZ = 999f;

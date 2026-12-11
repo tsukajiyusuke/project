@@ -3823,10 +3823,14 @@ namespace VRGame.Editor.PipelineTools
                     var bLLL_St = EditorCurveBinding.FloatCurve("", typeof(Animator), "Left Lower Leg Stretch");
                     var bRLL_St = EditorCurveBinding.FloatCurve("", typeof(Animator), "Right Lower Leg Stretch");
                     var kLL = new Keyframe[sampleTimes.Length];
+                    bool isKneelBase = symLL_St > -0.55f;
                     for (int i = 0; i < sampleTimes.Length; i++)
                     {
                         float rise01 = 0.5f * (uWave[i] + 1f);
-                        kLL[i] = new Keyframe(sampleTimes[i], Mathf.Clamp(symLL_St + seizaBounceLegStretch * rise01, -0.95f, -0.45f));
+                        float llVal = isKneelBase
+                            ? Mathf.Clamp(symLL_St - seizaBounceLegStretch * (1f - rise01), -0.92f, -0.25f)
+                            : Mathf.Clamp(symLL_St + seizaBounceLegStretch * rise01, -0.95f, -0.45f);
+                        kLL[i] = new Keyframe(sampleTimes[i], llVal);
                     }
                     kLL[sampleTimes.Length - 1] = new Keyframe(sampleTimes[sampleTimes.Length - 1], kLL[0].value);
                     SetSmoothCurve(clip, bLLL_St, kLL);
@@ -4957,7 +4961,7 @@ namespace VRGame.Editor.PipelineTools
             float plugRad = gpz != null ? Mathf.Max(0.010f, gpz.plugRadiusMeters) : 0.017f;
             Vector3 plugBaseW, plugTipW, plugAxisW = avgDir;
             float wBot = -999f, wMid = -999f, wTop = -999f, wBack = 999f;
-            if (isSeiza && gpz != null)
+            if ((isSeiza || contactMode == HandContactMode.LateralArmSqueeze) && gpz != null)
             {
                 Vector3 nomBase = meanPos + avgDir * (minProj + 0.008f);
                 ResetRun();
