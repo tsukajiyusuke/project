@@ -3204,6 +3204,9 @@ namespace VRGame.Editor.PipelineTools
                             ? HandContactMode.OpenLoopOffsetAndAngles
                             : HandContactMode.BreastSurfaceSocketIK;
                 bool isSeiza           = !string.Equals(GetArg(args, "-isSeiza", clipName.IndexOf("Seiza", StringComparison.OrdinalIgnoreCase) >= 0 ? "true" : "false"), "false", StringComparison.OrdinalIgnoreCase);
+                bool handsBehindHead   = string.Equals(GetArg(args, "-handsBehindHead", "false"), "true", StringComparison.OrdinalIgnoreCase);
+                bool keepUpperLateral  = string.Equals(GetArg(args, "-keepUpperLateral", "false"), "true", StringComparison.OrdinalIgnoreCase);
+                bool skipBreastDiag    = string.Equals(GetArg(args, "-skipBreastDiag", handsBehindHead ? "true" : "false"), "true", StringComparison.OrdinalIgnoreCase);
                 bool diagnoseOnly      = string.Equals(GetArg(args, "-diagnoseOnly", "false"), "true", StringComparison.OrdinalIgnoreCase);
 
                 AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
@@ -3247,20 +3250,24 @@ namespace VRGame.Editor.PipelineTools
                         spineBasePitch, spineMotionScale,
                         chestMotionScale, chestBias,
                         headMotionScale, headNodBias,
-                        armStrokeGain, upwardShPump, upwardArmPump, symmetrizeArms, seizaBounceLeg, copyRightFingers, armSmoothPasses);
+                        armStrokeGain, upwardShPump, upwardArmPump, symmetrizeArms, seizaBounceLeg, copyRightFingers, armSmoothPasses,
+                        handsBehindHead, keepUpperLateral);
 
                     AssetDatabase.SaveAssets();
                     AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
                 }
 
                 var diagSummaries = new List<string>();
-                for (int vi = 0; vi < harness.variantInstances.Length; vi++)
+                if (!skipBreastDiag)
                 {
-                    harness.SelectVariant(vi);
-                    GameObject vGo = harness.variantInstances[vi];
-                    if (vGo == null) continue;
-                    string s = RunVmdDerivedFullInteractionDiagnostic(vGo, outClip, clipName, isSeiza, liftFollowGain, underLiftM, squeezeStrength, cMode);
-                    diagSummaries.Add(s);
+                    for (int vi = 0; vi < harness.variantInstances.Length; vi++)
+                    {
+                        harness.SelectVariant(vi);
+                        GameObject vGo = harness.variantInstances[vi];
+                        if (vGo == null) continue;
+                        string s = RunVmdDerivedFullInteractionDiagnostic(vGo, outClip, clipName, isSeiza, liftFollowGain, underLiftM, squeezeStrength, cMode);
+                        diagSummaries.Add(s);
+                    }
                 }
 
                 string json = "{"
@@ -3306,7 +3313,9 @@ namespace VRGame.Editor.PipelineTools
             bool symmetrizeArms = false,
             float seizaBounceLegStretch = 0.0f,
             bool copyRightFingersToLeft = false,
-            int armSmoothPasses = 0)
+            int armSmoothPasses = 0,
+            bool handsBehindHead = false,
+            bool keepUpperLateral = false)
         {
             int numFrames = Mathf.Max(2, endFrame - startFrame);
             float dt = 1f / fps;
@@ -3565,8 +3574,22 @@ namespace VRGame.Editor.PipelineTools
                     for (int i = 0; i <= numFrames; i++) keys[i] = new Keyframe(sampleTimes[i], seedSpineFB);
                 }
                 else if (prop == "Spine Left-Right" || prop == "Spine Twist Left-Right" ||
-                         prop == "Chest Left-Right" || prop == "Chest Twist Left-Right" ||
-                         prop == "UpperChest Front-Back" || prop == "UpperChest Left-Right" || prop == "UpperChest Twist Left-Right" ||
+                         prop == "Chest Left-Right" || prop == "Chest Twist Left-Right")
+                {
+                    if (keepUpperLateral && vmdCurveMap.TryGetValue(prop, out var cLat))
+                    {
+                        float[] vals = SampleVmdSeamless(cLat, 0.70f, 0f, false);
+                        float dc = 0f;
+                        for (int i = 0; i < numFrames; i++) dc += vals[i];
+                        dc /= numFrames;
+                        for (int i = 0; i <= numFrames; i++) keys[i] = new Keyframe(sampleTimes[i], Mathf.Clamp(vals[i] - dc, -0.60f, 0.60f));
+                    }
+                    else
+                    {
+                        for (int i = 0; i <= numFrames; i++) keys[i] = new Keyframe(sampleTimes[i], 0f);
+                    }
+                }
+                else if (prop == "UpperChest Front-Back" || prop == "UpperChest Left-Right" || prop == "UpperChest Twist Left-Right" ||
                          prop == "Left Lower Leg Twist In-Out" || prop == "Right Lower Leg Twist In-Out")
                 {
                     for (int i = 0; i <= numFrames; i++) keys[i] = new Keyframe(sampleTimes[i], 0f);
@@ -3916,6 +3939,13 @@ namespace VRGame.Editor.PipelineTools
                 }
             }
 
+            // Optional Hands-Behind-Head Supporting Pose Pass (head-tracking anatomical 2-bone Arm IK baked via HumanPoseHandler)
+            if (handsBehindHead)
+            {
+                ApplyHandsBehindHeadPass(animator, clip, sampleTimes, newName);
+                LockHipsPass(2);
+            }
+
             // Pass B: Lock Knee midpoint world position on EVERY frame (0.0mm wobble!) + ground lowest mesh to y = 0.000m
             for (int iter = 0; iter < 4; iter++)
             {
@@ -4133,6 +4163,621 @@ namespace VRGame.Editor.PipelineTools
 
             UnityEngine.Object.DestroyImmediate(tmpBake);
             return clip;
+        }
+
+        private static void ApplyHandsBehindHeadPass(
+            Animator animator,
+            AnimationClip clip,
+            float[] sampleTimes,
+            string clipName)
+        {
+            Transform chest = animator.GetBoneTransform(HumanBodyBones.Chest);
+            Transform head = animator.GetBoneTransform(HumanBodyBones.Head);
+            Transform lUpper = animator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+            Transform rUpper = animator.GetBoneTransform(HumanBodyBones.RightUpperArm);
+            Transform lLower = animator.GetBoneTransform(HumanBodyBones.LeftLowerArm);
+            Transform rLower = animator.GetBoneTransform(HumanBodyBones.RightLowerArm);
+            Transform lHand = animator.GetBoneTransform(HumanBodyBones.LeftHand);
+            Transform rHand = animator.GetBoneTransform(HumanBodyBones.RightHand);
+            Transform lEye = animator.GetBoneTransform(HumanBodyBones.LeftEye);
+            Transform rEye = animator.GetBoneTransform(HumanBodyBones.RightEye);
+            if (chest == null || head == null || lUpper == null || rUpper == null || lLower == null || rLower == null || lHand == null || rHand == null)
+            {
+                Debug.LogWarning("HEAD_HAND_DIAG: Missing required arm/head bones for handsBehindHead pass.");
+                return;
+            }
+
+            int n = sampleTimes.Length;
+
+            // 1. Seed natural raised & slightly retracted shoulders + anatomical elbow-bent calibration pose
+            void SetConstMuscle(string prop, float val)
+            {
+                var ks = new Keyframe[n];
+                for (int i = 0; i < n; i++) ks[i] = new Keyframe(sampleTimes[i], val);
+                SetSmoothCurve(clip, EditorCurveBinding.FloatCurve("", typeof(Animator), prop), ks);
+            }
+            SetConstMuscle("Left Shoulder Down-Up",     +0.45f);
+            SetConstMuscle("Right Shoulder Down-Up",    +0.45f);
+            SetConstMuscle("Left Shoulder Front-Back",  -0.38f);
+            SetConstMuscle("Right Shoulder Front-Back", -0.38f);
+            SetConstMuscle("Left Arm Down-Up",           0.00f);
+            SetConstMuscle("Right Arm Down-Up",          0.00f);
+            SetConstMuscle("Left Arm Front-Back",        0.00f);
+            SetConstMuscle("Right Arm Front-Back",       0.00f);
+            SetConstMuscle("Left Arm Twist In-Out",      0.00f);
+            SetConstMuscle("Right Arm Twist In-Out",     0.00f);
+            SetConstMuscle("Left Forearm Stretch",      -0.60f);
+            SetConstMuscle("Right Forearm Stretch",     -0.60f);
+            SetConstMuscle("Left Forearm Twist In-Out",  0.00f);
+            SetConstMuscle("Right Forearm Twist In-Out", 0.00f);
+            SetConstMuscle("Left Hand Down-Up",          0.00f);
+            SetConstMuscle("Right Hand Down-Up",         0.00f);
+            SetConstMuscle("Left Hand In-Out",           0.00f);
+            SetConstMuscle("Right Hand In-Out",          0.00f);
+
+            // 2. Calibrate local hand palm frames, anatomical elbow hinge frames, head basis & real occiput mesh surface at t=0
+            Vector3 lFingerLocal, lPalmInLocal, rFingerLocal, rPalmInLocal;
+            Vector3 lUpAxisLocal, lUpBendNrmLocal, rUpAxisLocal, rUpBendNrmLocal;
+            Vector3 lLoAxisLocal, lLoPalmRefLocal, rLoAxisLocal, rLoPalmRefLocal;
+            Vector3 hRightLocal, hUpLocal, hFwdLocal;
+            float occiputBackZ = -0.105f;
+            float headHalfWidthX = 0.082f;
+            float occiputSpanYMin = 0.02f, occiputSpanYMax = 0.15f;
+            {
+                var g0 = PlayableGraph.Create("HandsBehindHeadCalib"); g0.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+                var o0 = AnimationPlayableOutput.Create(g0, "Anim", animator);
+                var p0 = AnimationClipPlayable.Create(g0, clip); p0.SetApplyFootIK(false); p0.SetApplyPlayableIK(false);
+                o0.SetSourcePlayable(p0); g0.Play();
+                p0.SetTime(sampleTimes[0]); g0.Evaluate(0f);
+
+                ComputeHandPalmLocalFrame(
+                    lHand,
+                    animator.GetBoneTransform(HumanBodyBones.LeftIndexProximal),
+                    animator.GetBoneTransform(HumanBodyBones.LeftMiddleProximal),
+                    animator.GetBoneTransform(HumanBodyBones.LeftLittleProximal),
+                    true, out lFingerLocal, out lPalmInLocal);
+                ComputeHandPalmLocalFrame(
+                    rHand,
+                    animator.GetBoneTransform(HumanBodyBones.RightIndexProximal),
+                    animator.GetBoneTransform(HumanBodyBones.RightMiddleProximal),
+                    animator.GetBoneTransform(HumanBodyBones.RightLittleProximal),
+                    false, out rFingerLocal, out rPalmInLocal);
+
+                // Measure TRUE anatomical elbow hinge bending plane in UpperArm local space (from Forearm Stretch = -0.60!)
+                void MeasureArmHingeLocal(Transform up, Transform lo, Transform hd, Vector3 palmInLoc,
+                    out Vector3 upAxisLoc, out Vector3 upBendNrmLoc, out Vector3 loAxisLoc, out Vector3 loPalmRefLoc)
+                {
+                    Vector3 uDirW = (lo.position - up.position).normalized;
+                    Vector3 lDirW = (hd.position - lo.position).normalized;
+                    Vector3 bendNrmW = Vector3.Cross(uDirW, lDirW);
+                    if (bendNrmW.sqrMagnitude < 1e-6f) bendNrmW = Vector3.up;
+                    bendNrmW.Normalize();
+                    upAxisLoc = up.InverseTransformDirection(uDirW).normalized;
+                    upBendNrmLoc = up.InverseTransformDirection(bendNrmW).normalized;
+
+                    Vector3 palmW0 = hd.TransformDirection(palmInLoc).normalized;
+                    Vector3 palmPerpW = Vector3.ProjectOnPlane(palmW0, lDirW);
+                    if (palmPerpW.sqrMagnitude < 1e-6f) palmPerpW = bendNrmW;
+                    palmPerpW.Normalize();
+                    loAxisLoc = lo.InverseTransformDirection(lDirW).normalized;
+                    loPalmRefLoc = lo.InverseTransformDirection(palmPerpW).normalized;
+                }
+                MeasureArmHingeLocal(lUpper, lLower, lHand, lPalmInLocal, out lUpAxisLocal, out lUpBendNrmLocal, out lLoAxisLocal, out lLoPalmRefLocal);
+                MeasureArmHingeLocal(rUpper, rLower, rHand, rPalmInLocal, out rUpAxisLocal, out rUpBendNrmLocal, out rLoAxisLocal, out rLoPalmRefLocal);
+
+                Vector3 wRight = (lEye != null && rEye != null && (rEye.position - lEye.position).sqrMagnitude > 1e-6f)
+                    ? (rEye.position - lEye.position).normalized
+                    : Vector3.right;
+                Vector3 wUp = Vector3.ProjectOnPlane(head.position - chest.position, wRight);
+                if (wUp.sqrMagnitude < 1e-6f) wUp = Vector3.up;
+                wUp.Normalize();
+                Vector3 wFwd = Vector3.Cross(wRight, wUp).normalized;
+                if (Vector3.Dot(wFwd, Vector3.forward) < 0f) { wFwd = -wFwd; wRight = -wRight; }
+                wUp = Vector3.Cross(wFwd, wRight).normalized;
+
+                hRightLocal = head.InverseTransformDirection(wRight).normalized;
+                hUpLocal    = head.InverseTransformDirection(wUp).normalized;
+                hFwdLocal   = head.InverseTransformDirection(wFwd).normalized;
+
+                var smrs = animator.GetComponentsInChildren<SkinnedMeshRenderer>(false);
+                var bakeMesh = new Mesh();
+                float minBackZ = 0f;
+                float maxSideX = 0f;
+                int occHits = 0;
+                var smrNames = new List<string>();
+                foreach (var smr in smrs)
+                {
+                    if (smr == null || smr.sharedMesh == null) continue;
+                    string sn = smr.name.ToLowerInvariant();
+                    bool isHairBase = sn.Contains("hair_base");
+                    bool isHair = !isHairBase && (sn.Contains("hair") || sn.Contains("twin") || sn.Contains("tail") || sn.Contains("ribbon"));
+                    if (sn.Contains("cloth") || sn.Contains("bra") || sn.Contains("eye") || sn.Contains("lash") || sn.Contains("brow"))
+                        continue;
+                    bool prevR = smr.forceMatrixRecalculationPerRender;
+                    smr.forceMatrixRecalculationPerRender = true;
+                    smr.BakeMesh(bakeMesh);
+                    smr.forceMatrixRecalculationPerRender = prevR;
+                    var verts = bakeMesh.vertices;
+                    var l2w = smr.transform.localToWorldMatrix;
+                    float smrMinZ = 999f, smrMaxZ = -999f, smrMaxX = 0f;
+                    int smrHits = 0;
+                    for (int vi = 0; vi < verts.Length; vi++)
+                    {
+                        Vector3 wp = l2w.MultiplyPoint3x4(verts[vi]);
+                        Vector3 rel = wp - head.position;
+                        float hx = Vector3.Dot(rel, wRight);
+                        float hy = Vector3.Dot(rel, wUp);
+                        float hz = Vector3.Dot(rel, wFwd);
+                        if (hy >= occiputSpanYMin && hy <= occiputSpanYMax && Mathf.Abs(hx) <= 0.13f && hz > -0.22f && hz < 0.16f)
+                        {
+                            if (Mathf.Abs(hx) <= 0.06f && hz < smrMinZ) smrMinZ = hz;
+                            if (Mathf.Abs(hx) <= 0.06f && hz > smrMaxZ) smrMaxZ = hz;
+                            if (Mathf.Abs(hx) > smrMaxX && hz < 0.03f) smrMaxX = Mathf.Abs(hx);
+                            if (!isHair && hz < -0.02f)
+                            {
+                                if (Mathf.Abs(hx) <= 0.055f && hz < minBackZ) minBackZ = hz;
+                                if (Mathf.Abs(hx) > maxSideX && hz < 0.02f) maxSideX = Mathf.Abs(hx);
+                                occHits++;
+                            }
+                            smrHits++;
+                        }
+                    }
+                    if (smrHits > 0) smrNames.Add($"{smr.name}(hits={smrHits},z=[{smrMinZ:F3}..{smrMaxZ:F3}],x={smrMaxX:F3})");
+                }
+                UnityEngine.Object.DestroyImmediate(bakeMesh);
+                if (occHits >= 12 && minBackZ < -0.065f)
+                {
+                    occiputBackZ = Mathf.Clamp(minBackZ, -0.125f, -0.082f);
+                    headHalfWidthX = Mathf.Clamp(maxSideX, 0.072f, 0.098f);
+                }
+                Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                    "HEAD_OCCIPUT_MEASURE[{0}]: Hits={1} OcciputBackZ={2:F4}m HeadHalfW={3:F4}m Sources=[{4}]",
+                    clipName, occHits, occiputBackZ, headHalfWidthX, string.Join(", ", smrNames)));
+                g0.Destroy();
+            }
+
+            // 3. Map HumanTrait muscles to clip property names for 9-DOF shoulder/arm/forearm/hand muscle-space DLS-IK
+            int muscleCount = HumanTrait.MuscleCount;
+            string[] muscleProps = new string[muscleCount];
+            var propToMuscleIdx = new Dictionary<string, int>(StringComparer.Ordinal);
+            for (int m = 0; m < muscleCount; m++)
+            {
+                string prop = MuscleNameToClipProp(HumanTrait.MuscleName[m]);
+                muscleProps[m] = prop;
+                propToMuscleIdx[prop] = m;
+            }
+
+            string[] lChainNames = {
+                "Left Shoulder Down-Up", "Left Shoulder Front-Back",
+                "Left Arm Down-Up", "Left Arm Front-Back", "Left Arm Twist In-Out",
+                "Left Forearm Stretch", "Left Forearm Twist In-Out",
+                "Left Hand Down-Up", "Left Hand In-Out"
+            };
+            string[] rChainNames = {
+                "Right Shoulder Down-Up", "Right Shoulder Front-Back",
+                "Right Arm Down-Up", "Right Arm Front-Back", "Right Arm Twist In-Out",
+                "Right Forearm Stretch", "Right Forearm Twist In-Out",
+                "Right Hand Down-Up", "Right Hand In-Out"
+            };
+            int[] lChainIdx = lChainNames.Select(nm => propToMuscleIdx[nm]).ToArray();
+            int[] rChainIdx = rChainNames.Select(nm => propToMuscleIdx[nm]).ToArray();
+            var targetMuscleIndices = new List<int>();
+            targetMuscleIndices.AddRange(lChainIdx);
+            targetMuscleIndices.AddRange(rChainIdx);
+
+            var bakedArmKeys = new Dictionary<int, Keyframe[]>();
+            foreach (int mi in targetMuscleIndices) bakedArmKeys[mi] = new Keyframe[n];
+
+            var targetWrL = new Vector3[n];
+            var targetWrR = new Vector3[n];
+            var poseHandler = new HumanPoseHandler(animator.avatar, animator.transform);
+            var hp = new HumanPose { muscles = new float[muscleCount] };
+
+            float occY = 0.068f;
+            float occZ = occiputBackZ - 0.012f;
+            float occX = 0.030f;
+            float wristToPalmLen = 0.048f;
+
+            // Log default Unity Humanoid degree limits for arm muscles so range usage is transparent
+            Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                "HEAD_HAND_LIMITS: ArmDU=[{0:F0}..{1:F0}] ArmFB=[{2:F0}..{3:F0}] ArmTw=[{4:F0}..{5:F0}] FaSt=[{6:F0}..{7:F0}] FaTw=[{8:F0}..{9:F0}]",
+                HumanTrait.GetMuscleDefaultMin(lChainIdx[2]), HumanTrait.GetMuscleDefaultMax(lChainIdx[2]),
+                HumanTrait.GetMuscleDefaultMin(lChainIdx[3]), HumanTrait.GetMuscleDefaultMax(lChainIdx[3]),
+                HumanTrait.GetMuscleDefaultMin(lChainIdx[4]), HumanTrait.GetMuscleDefaultMax(lChainIdx[4]),
+                HumanTrait.GetMuscleDefaultMin(lChainIdx[5]), HumanTrait.GetMuscleDefaultMax(lChainIdx[5]),
+                HumanTrait.GetMuscleDefaultMin(lChainIdx[6]), HumanTrait.GetMuscleDefaultMax(lChainIdx[6])));
+
+            // Multi-start warm vectors (9-DOF per side) so frame 0 finds the global ergonomic optimum without local minima
+            float[] warmL = new float[9];
+            float[] warmR = new float[9];
+            float[] prefM = { +0.40f, -0.25f, +0.65f, -0.10f, 0.00f, -0.75f, 0.00f, 0.0f, 0.0f };
+            float dlsMaxErrL = 0f, dlsMaxErrR = 0f;
+
+            {
+                var gIK = PlayableGraph.Create("HandsBehindHeadSolve"); gIK.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+                var oIK = AnimationPlayableOutput.Create(gIK, "Anim", animator);
+                var pIK = AnimationClipPlayable.Create(gIK, clip); pIK.SetApplyFootIK(false); pIK.SetApplyPlayableIK(false);
+                oIK.SetSourcePlayable(pIK); gIK.Play();
+
+                for (int i = 0; i < n; i++)
+                {
+                    float t = sampleTimes[i];
+                    pIK.SetTime(t); gIK.Evaluate(0f);
+
+                    Vector3 hRight = head.TransformDirection(hRightLocal).normalized;
+                    Vector3 hUp    = head.TransformDirection(hUpLocal).normalized;
+                    Vector3 hFwd   = head.TransformDirection(hFwdLocal).normalized;
+
+                    Vector3 cRight = Vector3.ProjectOnPlane(rUpper.position - lUpper.position, Vector3.up);
+                    if (cRight.sqrMagnitude < 1e-6f) cRight = Vector3.right;
+                    cRight.Normalize();
+                    Vector3 cUp = Vector3.up;
+                    Vector3 cFwd = Vector3.Cross(cRight, cUp).normalized;
+                    if (Vector3.Dot(cFwd, Vector3.forward) < 0f) cFwd = -cFwd;
+
+                    poseHandler.GetHumanPose(ref hp);
+
+                    float SolveSideDls(
+                        float sideSign, int[] chainIdx, float[] warm,
+                        Transform upperArm, Transform lowerArm, Transform hand,
+                        Vector3 fLoc, Vector3 pLoc, out Vector3 outWrTarget)
+                    {
+                        // Express occiput wrist/palm/finger targets in Head-local basis so COM shifts during SetHumanPose introduce 0.0mm error!
+                        Vector3 palmInH = (Vector3.forward * 0.92f - Vector3.right * (sideSign * 0.36f) - Vector3.up * 0.12f).normalized;
+                        Vector3 rawFingerH = (-Vector3.right * (sideSign * 0.88f) + Vector3.up * 0.28f - Vector3.forward * 0.36f).normalized;
+                        Vector3 fingerH = Vector3.ProjectOnPlane(rawFingerH, palmInH).normalized;
+                        if (fingerH.sqrMagnitude < 1e-6f) fingerH = -Vector3.right * sideSign;
+                        palmInH = Vector3.ProjectOnPlane(palmInH, fingerH).normalized;
+
+                        Vector3 palmCenterH = new Vector3(sideSign * occX, occY, occZ);
+                        Vector3 wristTargetH = palmCenterH - fingerH * wristToPalmLen;
+                        float minWrX = headHalfWidthX * 0.92f;
+                        if (Mathf.Abs(wristTargetH.x) < minWrX)
+                            wristTargetH.x = sideSign * minWrX;
+
+                        // Wide-open natural elbow guide relative to upperArm (outside & slightly above shoulder, slightly forward so chest stays open)
+                        Vector3 desiredElbowOffsetW = cRight * (sideSign * 0.24f) + cUp * 0.08f + cFwd * 0.06f;
+
+                        if (i == 0)
+                        {
+                            float bestCost = float.MaxValue;
+                            float[] bestM = new float[9];
+                            float[] duSeeds = { +0.65f, +1.00f };
+                            float[] fbSeeds = { -0.45f, 0.0f, +0.45f };
+                            float[] twSeeds = { -0.50f, +0.80f, +1.40f };
+                            foreach (float sDu in duSeeds)
+                            foreach (float sFb in fbSeeds)
+                            foreach (float sTw in twSeeds)
+                            {
+                                float[] cand = { +0.40f, -0.25f, sDu, sFb, sTw, -0.80f, 0.0f, 0.0f, 0.0f };
+                                float cost = SolveArmMuscleDlsIK(
+                                    poseHandler, ref hp, chainIdx, cand, prefM,
+                                    head, hRightLocal, hUpLocal, hFwdLocal,
+                                    upperArm, lowerArm, hand, fLoc, pLoc,
+                                    wristTargetH, desiredElbowOffsetW, fingerH, palmInH, 22);
+                                if (cost < bestCost)
+                                {
+                                    bestCost = cost;
+                                    Array.Copy(cand, bestM, 9);
+                                }
+                            }
+                            Array.Copy(bestM, warm, 9);
+                            SolveArmMuscleDlsIK(
+                                poseHandler, ref hp, chainIdx, warm, prefM,
+                                head, hRightLocal, hUpLocal, hFwdLocal,
+                                upperArm, lowerArm, hand, fLoc, pLoc,
+                                wristTargetH, desiredElbowOffsetW, fingerH, palmInH, 22);
+                        }
+                        else
+                        {
+                            SolveArmMuscleDlsIK(
+                                poseHandler, ref hp, chainIdx, warm, prefM,
+                                head, hRightLocal, hUpLocal, hFwdLocal,
+                                upperArm, lowerArm, hand, fLoc, pLoc,
+                                wristTargetH, desiredElbowOffsetW, fingerH, palmInH, 14);
+                        }
+
+                        // Record target wrist in live world coords after solve
+                        Vector3 hr = head.TransformDirection(hRightLocal).normalized;
+                        Vector3 hu = head.TransformDirection(hUpLocal).normalized;
+                        Vector3 hf = head.TransformDirection(hFwdLocal).normalized;
+                        outWrTarget = head.position + hr * wristTargetH.x + hu * wristTargetH.y + hf * wristTargetH.z;
+                        return Vector3.Distance(hand.position, outWrTarget) * 1000f;
+                    }
+
+                    dlsMaxErrL = Mathf.Max(dlsMaxErrL, SolveSideDls(-1f, lChainIdx, warmL, lUpper, lLower, lHand, lFingerLocal, lPalmInLocal, out targetWrL[i]));
+                    dlsMaxErrR = Mathf.Max(dlsMaxErrR, SolveSideDls(+1f, rChainIdx, warmR, rUpper, rLower, rHand, rFingerLocal, rPalmInLocal, out targetWrR[i]));
+
+                    for (int k = 0; k < lChainIdx.Length; k++)
+                    {
+                        bakedArmKeys[lChainIdx[k]][i] = new Keyframe(t, warmL[k]);
+                        bakedArmKeys[rChainIdx[k]][i] = new Keyframe(t, warmR[k]);
+                    }
+                }
+                gIK.Destroy();
+            }
+
+            float maxAbsArmMuscle = 0f;
+            var muscleLogParts = new List<string>();
+            foreach (int mi in targetMuscleIndices)
+            {
+                var ks = bakedArmKeys[mi];
+                ks[n - 1] = new Keyframe(sampleTimes[n - 1], ks[0].value);
+                float mnV = 99f, mxV = -99f;
+                for (int i = 0; i < n; i++)
+                {
+                    float v = ks[i].value;
+                    if (v < mnV) mnV = v;
+                    if (v > mxV) mxV = v;
+                    maxAbsArmMuscle = Mathf.Max(maxAbsArmMuscle, Mathf.Abs(v));
+                }
+                SetSmoothCurve(clip, EditorCurveBinding.FloatCurve("", typeof(Animator), muscleProps[mi]), ks);
+                if (muscleProps[mi].StartsWith("Left ", StringComparison.Ordinal))
+                    muscleLogParts.Add($"{muscleProps[mi].Substring(5)}=[{mnV:F2}..{mxV:F2}]");
+            }
+            Debug.Log($"HEAD_HAND_MUSCLES[{clipName}]: {string.Join(" ", muscleLogParts)}");
+
+            // Gently cupped open fingers cradling the back of the head
+            string[] handPrefixes = { "LeftHand.", "RightHand." };
+            string[] fourFingers = { "Index", "Middle", "Ring", "Little" };
+            foreach (string hPref in handPrefixes)
+            {
+                SetConstMuscle(hPref + "Thumb.1 Stretched", +0.25f);
+                SetConstMuscle(hPref + "Thumb.Spread",      +0.20f);
+                SetConstMuscle(hPref + "Thumb.2 Stretched", +0.35f);
+                SetConstMuscle(hPref + "Thumb.3 Stretched", +0.40f);
+                foreach (string fg in fourFingers)
+                {
+                    SetConstMuscle(hPref + fg + ".1 Stretched", +0.55f);
+                    SetConstMuscle(hPref + fg + ".Spread",      +0.05f);
+                    SetConstMuscle(hPref + fg + ".2 Stretched", +0.45f);
+                    SetConstMuscle(hPref + fg + ".3 Stretched", +0.40f);
+                }
+            }
+
+            // 4. Verify actual post-muscle hand-behind-head accuracy & occiput clearance
+            {
+                var gCheck = PlayableGraph.Create("HandsBehindHeadVerify"); gCheck.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+                var oCheck = AnimationPlayableOutput.Create(gCheck, "Anim", animator);
+                var pCheck = AnimationClipPlayable.Create(gCheck, clip); pCheck.SetApplyFootIK(false); pCheck.SetApplyPlayableIK(false);
+                oCheck.SetSourcePlayable(pCheck); gCheck.Play();
+
+                float maxWrErrL = 0f, maxWrErrR = 0f;
+                Vector3 avgPalmHeadL = Vector3.zero, avgPalmHeadR = Vector3.zero;
+                Vector3 avgElL = Vector3.zero, avgElR = Vector3.zero;
+                float minPalmBackClearMm = 999f;
+                float avgPalmFwdDot = 0f;
+                for (int i = 0; i < n; i++)
+                {
+                    pCheck.SetTime(sampleTimes[i]); gCheck.Evaluate(0f);
+                    maxWrErrL = Mathf.Max(maxWrErrL, Vector3.Distance(lHand.position, targetWrL[i]) * 1000f);
+                    maxWrErrR = Mathf.Max(maxWrErrR, Vector3.Distance(rHand.position, targetWrR[i]) * 1000f);
+
+                    Vector3 hRight = head.TransformDirection(hRightLocal).normalized;
+                    Vector3 hUp    = head.TransformDirection(hUpLocal).normalized;
+                    Vector3 hFwd   = head.TransformDirection(hFwdLocal).normalized;
+
+                    Vector3 pL = lHand.position + lHand.TransformDirection(lFingerLocal).normalized * wristToPalmLen;
+                    Vector3 pR = rHand.position + rHand.TransformDirection(rFingerLocal).normalized * wristToPalmLen;
+                    avgPalmFwdDot += 0.5f * (
+                        Vector3.Dot(lHand.TransformDirection(lPalmInLocal).normalized, hFwd) +
+                        Vector3.Dot(rHand.TransformDirection(rPalmInLocal).normalized, hFwd));
+                    Vector3 relL = pL - head.position;
+                    Vector3 relR = pR - head.position;
+                    Vector3 hlL = new Vector3(Vector3.Dot(relL, hRight), Vector3.Dot(relL, hUp), Vector3.Dot(relL, hFwd));
+                    Vector3 hlR = new Vector3(Vector3.Dot(relR, hRight), Vector3.Dot(relR, hUp), Vector3.Dot(relR, hFwd));
+                    avgPalmHeadL += hlL;
+                    avgPalmHeadR += hlR;
+                    avgElL += lLower.position;
+                    avgElR += rLower.position;
+                    float clrL = (occiputBackZ - hlL.z) * 1000f;
+                    float clrR = (occiputBackZ - hlR.z) * 1000f;
+                    minPalmBackClearMm = Mathf.Min(minPalmBackClearMm, Mathf.Min(clrL, clrR));
+                }
+                gCheck.Destroy();
+                avgPalmHeadL /= n; avgPalmHeadR /= n;
+                avgElL /= n; avgElR /= n;
+                avgPalmFwdDot /= n;
+
+                Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                    "HEAD_HAND_DIAG[{0}]: DlsErr(L={1:F1},R={2:F1}mm) ClipErr(L={3:F1},R={4:F1}mm) MinBackClear={5:F1}mm PalmFwdDot={6:F2} MaxArmMuscle={7:F3} | PalmInHead L=({8:+0.000;-0.000},{9:+0.000;-0.000},{10:+0.000;-0.000}) R=({11:+0.000;-0.000},{12:+0.000;-0.000},{13:+0.000;-0.000}) | ElbowW L=({14:F2},{15:F2},{16:F2}) R=({17:F2},{18:F2},{19:F2})",
+                    clipName, dlsMaxErrL, dlsMaxErrR, maxWrErrL, maxWrErrR, minPalmBackClearMm, avgPalmFwdDot, maxAbsArmMuscle,
+                    avgPalmHeadL.x, avgPalmHeadL.y, avgPalmHeadL.z,
+                    avgPalmHeadR.x, avgPalmHeadR.y, avgPalmHeadR.z,
+                    avgElL.x, avgElL.y, avgElL.z, avgElR.x, avgElR.y, avgElR.z));
+            }
+        }
+
+        private static void ComputeHandPalmLocalFrame(
+            Transform hand, Transform idxProx, Transform midProx, Transform litProx, bool isLeft,
+            out Vector3 fingerLocal, out Vector3 palmInnerLocal)
+        {
+            Vector3 fW = midProx != null
+                ? (midProx.position - hand.position)
+                : (idxProx != null ? (idxProx.position - hand.position) : hand.up);
+            if (fW.sqrMagnitude < 1e-8f) fW = hand.up;
+            fW.Normalize();
+
+            Vector3 rW = (idxProx != null && litProx != null && (idxProx.position - litProx.position).sqrMagnitude > 1e-8f)
+                ? (idxProx.position - litProx.position).normalized
+                : Vector3.Cross(hand.forward, fW).normalized;
+
+            Vector3 pW = isLeft ? Vector3.Cross(rW, fW) : Vector3.Cross(fW, rW);
+            if (pW.sqrMagnitude < 1e-8f) pW = -hand.forward;
+            pW.Normalize();
+
+            fingerLocal    = hand.InverseTransformDirection(fW).normalized;
+            palmInnerLocal = hand.InverseTransformDirection(pW).normalized;
+        }
+
+        private static float SolveArmMuscleDlsIK(
+            HumanPoseHandler poseHandler,
+            ref HumanPose hp,
+            int[] chainIdx,
+            float[] mVec,
+            float[] prefVec,
+            Transform head,
+            Vector3 hRightLocal,
+            Vector3 hUpLocal,
+            Vector3 hFwdLocal,
+            Transform upperArm,
+            Transform lowerArm,
+            Transform hand,
+            Vector3 fingerLocal,
+            Vector3 palmInLocal,
+            Vector3 wristTargetInHead,
+            Vector3 desiredElbowOffsetW,
+            Vector3 fingerInHead,
+            Vector3 palmInHead,
+            int maxIters)
+        {
+            const int D = 9;
+            const int R = 12;
+            const float eps = 0.012f;
+            const float lambda = 0.03f;
+
+            // Real anatomical arm/shoulder limits (Unity Humanoid Arm Twist 1.0 is only ~60 deg, whereas hands-behind-head needs ~95-110 deg external rotation!)
+            float[] loLim = { -0.50f, -0.80f, -1.00f, -1.25f, -1.50f, -1.25f, -1.25f, -1.00f, -1.00f };
+            float[] hiLim = { +0.90f, +0.50f, +1.35f, +1.25f, +2.00f, +0.90f, +1.25f, +1.00f, +1.00f };
+            float[] regW  = { 0.20f, 0.15f, 0.01f, 0.01f, 0.005f, 0.01f, 0.02f, 0.06f, 0.06f };
+
+            float[] r0 = new float[R];
+            float[] r1 = new float[R];
+            float[,] J = new float[R, D];
+            float[,] A = new float[D, D];
+            float[] b = new float[D];
+
+            void EvalResidual(float[] curM, ref HumanPose pose, float[] res)
+            {
+                for (int k = 0; k < D; k++) pose.muscles[chainIdx[k]] = curM[k];
+                poseHandler.SetHumanPose(ref pose);
+
+                Vector3 hr = head.TransformDirection(hRightLocal).normalized;
+                Vector3 hu = head.TransformDirection(hUpLocal).normalized;
+                Vector3 hf = head.TransformDirection(hFwdLocal).normalized;
+
+                Vector3 targetWristW  = head.position + hr * wristTargetInHead.x + hu * wristTargetInHead.y + hf * wristTargetInHead.z;
+                Vector3 targetFingerW = (hr * fingerInHead.x + hu * fingerInHead.y + hf * fingerInHead.z).normalized;
+                Vector3 targetPalmInW = (hr * palmInHead.x   + hu * palmInHead.y   + hf * palmInHead.z).normalized;
+                Vector3 desiredElbowW = upperArm.position + desiredElbowOffsetW;
+
+                Vector3 ew = (hand.position - targetWristW) * 75.0f;
+                Vector3 curF = hand.TransformDirection(fingerLocal).normalized;
+                Vector3 curP = hand.TransformDirection(palmInLocal).normalized;
+                Vector3 ep = (curP - targetPalmInW) * 2.0f;
+                Vector3 ef = (curF - targetFingerW) * 1.5f;
+                Vector3 ee = (lowerArm.position - desiredElbowW) * 1.2f;
+
+                res[0] = ew.x; res[1] = ew.y; res[2] = ew.z;
+                res[3] = ep.x; res[4] = ep.y; res[5] = ep.z;
+                res[6] = ef.x; res[7] = ef.y; res[8] = ef.z;
+                res[9] = ee.x; res[10] = ee.y; res[11] = ee.z;
+            }
+
+            float[] tmpM = new float[D];
+            for (int iter = 0; iter < maxIters; iter++)
+            {
+                EvalResidual(mVec, ref hp, r0);
+                for (int k = 0; k < D; k++)
+                {
+                    Array.Copy(mVec, tmpM, D);
+                    float step = (mVec[k] + eps <= hiLim[k]) ? eps : -eps;
+                    tmpM[k] += step;
+                    EvalResidual(tmpM, ref hp, r1);
+                    float invS = 1f / step;
+                    for (int ri = 0; ri < R; ri++) J[ri, k] = (r1[ri] - r0[ri]) * invS;
+                }
+
+                for (int i = 0; i < D; i++)
+                {
+                    float bi = regW[i] * (mVec[i] - prefVec[i]);
+                    for (int ri = 0; ri < R; ri++) bi += J[ri, i] * r0[ri];
+                    b[i] = -bi;
+
+                    for (int j = 0; j < D; j++)
+                    {
+                        float aij = (i == j) ? (lambda + regW[i]) : 0f;
+                        for (int ri = 0; ri < R; ri++) aij += J[ri, i] * J[ri, j];
+                        A[i, j] = aij;
+                    }
+                }
+
+                if (!SolveLinearSystem(A, b, D, out float[] dm)) break;
+                float maxStep = 0f;
+                for (int k = 0; k < D; k++)
+                {
+                    float clampedDelta = Mathf.Clamp(dm[k], -0.30f, 0.30f);
+                    mVec[k] = Mathf.Clamp(mVec[k] + clampedDelta, loLim[k], hiLim[k]);
+                    maxStep = Mathf.Max(maxStep, Mathf.Abs(clampedDelta));
+                }
+                if (maxStep < 1e-4f) break;
+            }
+            EvalResidual(mVec, ref hp, r0);
+            float cost = 0f;
+            for (int ri = 0; ri < R; ri++) cost += r0[ri] * r0[ri];
+            return cost;
+        }
+
+        private static bool SolveLinearSystem(float[,] A, float[] b, int n, out float[] x)
+        {
+            x = new float[n];
+            float[,] M = new float[n, n + 1];
+            for (int i = 0; i < n; i++)
+            {
+                for (int j = 0; j < n; j++) M[i, j] = A[i, j];
+                M[i, n] = b[i];
+            }
+            for (int col = 0; col < n; col++)
+            {
+                int piv = col;
+                float maxV = Mathf.Abs(M[col, col]);
+                for (int r = col + 1; r < n; r++)
+                {
+                    float v = Mathf.Abs(M[r, col]);
+                    if (v > maxV) { maxV = v; piv = r; }
+                }
+                if (maxV < 1e-9f) return false;
+                if (piv != col)
+                {
+                    for (int j = col; j <= n; j++)
+                    {
+                        float tmp = M[col, j]; M[col, j] = M[piv, j]; M[piv, j] = tmp;
+                    }
+                }
+                float invP = 1f / M[col, col];
+                for (int r = col + 1; r < n; r++)
+                {
+                    float f = M[r, col] * invP;
+                    for (int j = col; j <= n; j++) M[r, j] -= f * M[col, j];
+                }
+            }
+            for (int i = n - 1; i >= 0; i--)
+            {
+                float s = M[i, n];
+                for (int j = i + 1; j < n; j++) s -= M[i, j] * x[j];
+                x[i] = s / M[i, i];
+            }
+            return true;
+        }
+
+        private static string MuscleNameToClipProp(string muscleName)
+        {
+            string[] sides = { "Left ", "Right " };
+            string[] handPrefixes = { "LeftHand.", "RightHand." };
+            string[] fingers = { "Thumb ", "Index ", "Middle ", "Ring ", "Little " };
+            for (int s = 0; s < 2; s++)
+            {
+                if (!muscleName.StartsWith(sides[s], StringComparison.Ordinal)) continue;
+                string rest = muscleName.Substring(sides[s].Length);
+                foreach (string fg in fingers)
+                {
+                    if (rest.StartsWith(fg, StringComparison.Ordinal))
+                    {
+                        return handPrefixes[s] + fg.TrimEnd(' ') + "." + rest.Substring(fg.Length);
+                    }
+                }
+            }
+            return muscleName;
         }
 
         private static AnimationClip BuildVmdUpperFixedLowerClip(
