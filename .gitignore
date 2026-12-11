@@ -51,6 +51,7 @@ work_blender/previews/
 work_unity/last_run.log
 work_unity/*.log
 work_unity/previews/
+work_kimodo/
 *.mp4
 *.blend1
 *.blend2

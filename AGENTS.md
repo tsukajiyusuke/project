@@ -17,6 +17,7 @@
   - `vmd-motion-gpz`: Workflow C, VMD retargeting, Animator integration, 3-variant Hand IK / SoftBody / GPZ sockets
   - `unity-preview-batch`: Unity batchmode execution, GPU TDR / frozen-skinning / 4-bone guards, MP4 verification & mobile delivery
   - `blender-motion-pipeline`: Workflow A (local NVIDIA Kimodo text-to-3D), Blender headless `bpy`, Workbench preview & FBX export
+  - `kimodo-drive-runner`: Ongoing Google Drive `motions_kimodo_bridge` sync & staged `kimodo_gen` execution (`scripts/Sync-KimodoDrive.ps1`)
   - `character-setup-ui`: Workflow E (model setup / `VRMSpringBone` anti-clipping), Workflow B (`uLipSync`), Workflow D (World Space UI)
 - **Multi-Agent Single Source of Truth & Config Isolation**:
   - Treat `AGENTS.md`, `.agents/skills/`, `references/`, and `HANDOFF.md` as the single shared rule source across all agents (Antigravity / OpenCode / Hermes Agent); **NEVER** create alternate rule files (`.hermes.md`, `GEMINI.md`, `CLAUDE.md`, etc.) that fork or override rules.
