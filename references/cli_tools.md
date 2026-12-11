@@ -14,6 +14,9 @@
 # 既に派生済みの .anim に対する高速 3 体型診断のみ実行（約 15 秒・.anim 再生成なし — C# パラメータ調整時は必ずこれを使う！）
 ./scripts/unity_batch.ps1 -Method MotionClipDerivativeTool.DeriveVmdWorldUpperOnFixedLowerBatch -MethodArgs "-outputFolder","Assets/GameCharacters/Common/Motions/VMD_Girl_Derived","-clipName","VMD_Seiza_Girl05_ArmHug","-contactMode","ForearmCradleHug","-liftFollowGain","1.15","-underLiftMeters","0.012","-squeezeStrength","0.92","-diagnoseOnly","true" -Pattern ARM_BREAST_DIAG,ARM_PLUG_DIAG,CLEAV_2D_DIAG,CLEAV_SLICE_F10,VMD_DERIVED_DIAG
 
+# 外部両手・右胸つかみ＋GPZ 乳首用プラグの 3 体型高速診断のみ実行（.anim 再生成なし・検証完了後にのみ録画する）
+./scripts/unity_batch.ps1 -Method MotionClipDerivativeTool.DeriveVmdWorldUpperOnFixedLowerBatch -MethodArgs "-scenePath","Assets/Scenes/MilltinaMotionTest.unity","-outputFolder","Assets/GameCharacters/Common/Motions/VMD_Socket_Kneel_Derived","-clipName","VMD_Kneel_Socket_HandsBehindHead","-diagnoseOnly","true","-externalBreastGrab","right","-showExternalHands","true","-nipplePlug","right" -Pattern EXT_GRAB_DIAG,EXT_NIPPLE_PLUG_DIAG,EXT_HAND_FINGER_AUDIT
+
 # Workflow C Step 2: 正式昇格・AnimatorController 再構築・Base Prefab 配線・3 体型一括検証
 ./scripts/unity_batch.ps1 -Method MotionAnimatorIntegrationTool.WireSelfHandAndRebuildControllerBatch -MethodArgs "-promotePairs","Assets/GameCharacters/Common/Motions/VMD_Girl_Derived/VMD_Seiza_Girl05_ArmHug.anim=PZ1_Seiza_006_Girl05_ArmHug" -Pattern PROMOTE_CLIP_OK,INTEGRATION_VARIANT_CHECK,INTEGRATION_STATE_CHECK,FIT_3D_DIAG,SOCKET_DEPTH_DIAG
 ```
@@ -26,6 +29,9 @@
 ```powershell
 # Step 1: 派生フォルダ内のクリップを 3 体型一括撮影（*_cow100.mp4, *_cow0.mp4, *_plusxl.mp4）
 ./scripts/record_unity_preview.ps1 -Mode CustomClipsSocket -Scene Assets/Scenes/MilltinaMotionTest.unity -MotionFolder Assets/GameCharacters/Common/Motions/VMD_Girl_Derived -Output work_unity/previews/out_v01.mp4 -VariantIndices 0,1,2 -TileSize 500 -TileHeight 540 -Fps 30 -Duration 4.0 -CamAzDeg 0 -CamElDeg 12 -ContactMode ForearmCradleHug -LiftFollowGain 1.15 -UnderLiftMeters 0.012 -SqueezeStrength 0.92
+
+# Step 1 (外部両手＋GPZ 乳首用プラグ): MotionClips モードで 3 体型一括クローズアップ撮影（*_cow100.mp4, *_cow0.mp4, *_plusxl.mp4）
+./scripts/record_unity_preview.ps1 -Mode MotionClips -Scene Assets/Scenes/MilltinaMotionTest.unity -MotionFolder Assets/GameCharacters/Common/Motions/VMD_Socket_Kneel_Derived -Output work_unity/previews/out_v01.mp4 -VariantIndices 0,1,2 -TileSize 500 -TileHeight 540 -Fps 30 -MinClipSec 5.0 -ExtraArgs "-externalBreastGrab","right","-showExternalHands","true","-cameraFraming","closeup","-nipplePlug","right"
 
 # Step 2: 統合後コントローラ駆動の 3 体型横並び（正面クローズアップ / 斜め横 3/4 全身）
 ./scripts/record_unity_preview.ps1 -Mode ThreeVariantsSocket -Scene Assets/Scenes/MilltinaMotionTest.unity -Output work_unity/previews/out_3v_closeup.mp4 -MotionIndex 5 -TileSize 440 -TileHeight 480 -Fps 30 -Duration 4.0 -CamAzDeg 0 -CamElDeg 12 -CameraFraming closeup
@@ -68,11 +74,12 @@ python scripts/anim_curve_stats.py unity_project/Assets/GameCharacters/Common/Mo
 
 | ファイル | 行数 | 主要メソッド / セクション（`offset` 目安） |
 | :--- | :---: | :--- |
-| `SoftBody/SoftBodyBreastController.cs` | ~1,280 | `L147` `SetExtraUnderSupportCradle`（下支え・谷間寄せ・`minSepScale`・`lateralSqueeze`）, `L498` 左右乳房非貫通分離, `L1090` 横フラット化スケール, `L1200` コーン角制限 |
+| `SoftBody/SoftBodyBreastController.cs` | ~1,440 | `L18` `ExternalBreastHoldParams`（単乳房外部つかみ＋反対胸外側逃がし）, `L208` `SetExternalBreastHold`, `L242` `SetExtraUnderSupportCradle`, `L1143` 外部ホールド適用 |
+| `SoftBody/ExternalTwoHandBreastGrabRig.cs` | ~2,050 | 外部モデル両手マスク（`Scale=0.601`統一）・`PlusXL` settled 実メッシュ再キャリブ・手首ピッチ＆ロール最適化・実頂点3関節指/親指ソルバー（`L18` クラス定義, `L853` `StepHandsPose`, `L1117` `PoseSingleCuppingHand`, `L1500` `ConformFingerExactSkinPlusXL` / `ConformThumbExactSkinPlusXL`） |
 | `SoftBody/SelfHandBreastRigController.cs` | ~1,675 | `L906` `StepHandFit`（3体型 `cowT`/`xlT` 自動補間・`ForearmCradleHug` 谷間密着係数）, `L980` `StepPostSoftBodyContactIK`（閉ループ手/親指 IK ＆ 腕組み下支え IK） |
 | `SoftBody/SelfHandBreastStateBehaviour.cs` | ~115 | Animator State 別の `liftFollowGain`, `underLiftHeightMeters`, `squeezeStrength`, `cleavageSocketMode`, `overrideContactMode` |
-| `SoftBody/GPZOpenXRContactBridge.cs` | ~870 | `L98` `ForearmCradleHug` 専用 `armNormalDentRadiusMeters` (`0.028m`) / `EffectiveArmSquishMaxMeters` (`>=0.032m`), `L443` `ApplyGPZContactsToRenderer`, `L620` `_GPZ_Dent*` MPB 出力 |
+| `SoftBody/GPZOpenXRContactBridge.cs` | ~1,380 | `L12` `CleavageSocketMode`（`Vertical`/`Normal`/`NippleRight`/`NippleLeft`）, `L66` ニプルソケット＆プラグパラメータ, `L156` `SetExternalTwoHandLiveContacts`, `L470` `CalibrateNippleSockets` / `ComputeNipplePlugPoseForPhase`, `L810` `ApplyGPZContactsToRenderer` |
 | `PipelineTools/MotionAnimatorIntegrationTool.cs` | ~1,970 | `L47` ステート別推奨値ヘルパー, `L132` `WireSelfHandAndRebuildControllerBatch` (`-promotePairs`), `L895` `VerifyThreeVariantsFitAndGrab`, `L1235` `VerifyCleavageSocketsAndFixedPlug` |
-| `PipelineTools/MotionClipDerivativeTool.cs` | ~5,470 | `L3166` `DeriveVmdWorldUpperOnFixedLowerBatch`（`-diagnoseOnly`, `-contactMode`, `-seizaBounceLegStretch`, `-copyRightFingersToLeft`）, `L5060` `RunVmdDerivedFullInteractionDiagnostic`（`CLEAV_2D_DIAG` / `CLEAV_SLICE_F10`） |
-| `PipelineTools/UnityPreviewRecorderTool.cs` | ~6,280 | `L4992` `RecordCustomClipsSocketPreviewBatch`, `L5580` `RecordThreeVariantsSocketMotionBatch` |
+| `PipelineTools/MotionClipDerivativeTool.cs` | ~6,900 | `L3166` `DeriveVmdWorldUpperOnFixedLowerBatch`（`-diagnoseOnly`, `-externalBreastGrab`, `-showExternalHands`, `-nipplePlug`）, `L5484` `RunExternalBreastGrabDiagnostic`（`EXT_GRAB_DIAG` / `EXT_NIPPLE_PLUG_DIAG` / `EXT_HAND_PEN_DETAIL`） |
+| `PipelineTools/UnityPreviewRecorderTool.cs` | ~6,560 | `L3111` `RecordMotionClipsPreviewBatch`（`-variantIndex`, `-externalBreastGrab`, `-showExternalHands`, `-cameraFraming`, `-nipplePlug`）, `L5000+` `RecordCustomClipsSocketPreviewBatch` / `RecordThreeVariantsSocketMotionBatch` |
 | `PipelineTools/VmdMotionImportTool.cs` | ~950 | `L140` `ImportVmdFolderBatch`（`-vmdFolder`, `-vmdFilter`, `-outputFolder`, `-clipPrefix`） |

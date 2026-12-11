@@ -3125,8 +3125,32 @@ namespace VRGame.Editor.PipelineTools
                 int tileH = int.Parse(GetArg(args, "-tileHeight", "540"), CultureInfo.InvariantCulture);
                 int fps = int.Parse(GetArg(args, "-previewFps", "30"), CultureInfo.InvariantCulture);
                 float minClipSec = float.Parse(GetArg(args, "-minClipSec", "3.0"), CultureInfo.InvariantCulture);
+                int variantIndex = int.Parse(GetArg(args, "-variantIndex", "0"), CultureInfo.InvariantCulture);
+                string extBreastGrab = GetArg(args, "-externalBreastGrab", "none");
+                float extLiftMeters = float.Parse(GetArg(args, "-extLiftMeters", "-1"), CultureInfo.InvariantCulture);
+                float extPitchDeg = float.Parse(GetArg(args, "-extPitchDeg", "-1"), CultureInfo.InvariantCulture);
+                float extLatSqueeze = float.Parse(GetArg(args, "-extLatSqueeze", "-1"), CultureInfo.InvariantCulture);
+                float extInwardGather = float.Parse(GetArg(args, "-extInwardGather", "-1"), CultureInfo.InvariantCulture);
+                float extInwardYaw = float.Parse(GetArg(args, "-extInwardYaw", "-1"), CultureInfo.InvariantCulture);
+                bool extFingerDimples = !string.Equals(GetArg(args, "-extFingerDimples", "true"), "false", StringComparison.OrdinalIgnoreCase);
+                string cameraFraming = GetArg(args, "-cameraFraming", "fullbody");
+                string frontAzStr = GetArg(args, "-frontAzDeg", "NaN");
+                string sideAzStr = GetArg(args, "-sideAzDeg", "NaN");
+                float frontAzDeg = string.Equals(frontAzStr, "NaN", StringComparison.OrdinalIgnoreCase) ? float.NaN : float.Parse(frontAzStr, CultureInfo.InvariantCulture);
+                float sideAzDeg = string.Equals(sideAzStr, "NaN", StringComparison.OrdinalIgnoreCase) ? float.NaN : float.Parse(sideAzStr, CultureInfo.InvariantCulture);
+                bool showExternalHands = string.Equals(GetArg(args, "-showExternalHands", "false"), "true", StringComparison.OrdinalIgnoreCase);
+                string extHandsPrefab = GetArg(args, "-externalHandsPrefab", "Assets/GameCharacters/SuperheroMale/Superhero_Male_HeadlessNoShorts.prefab");
+                float extBackDepthM = float.Parse(GetArg(args, "-extBackDepthMeters", "0.006"), CultureInfo.InvariantCulture);
+                float extHandScale = float.Parse(GetArg(args, "-extHandScale", "0.0"), CultureInfo.InvariantCulture);
+                float oppSpreadM = float.Parse(GetArg(args, "-oppSpreadMeters", "0.013"), CultureInfo.InvariantCulture);
+                float oppSpreadYawDeg = float.Parse(GetArg(args, "-oppSpreadYawDeg", "19.0"), CultureInfo.InvariantCulture);
+                string nipplePlugSide = GetArg(args, "-nipplePlug", "none");
 
-                RecordMotionClipsPreview(scenePath, motionFolder, outputMp4, tileW, tileH, fps, minClipSec);
+                RecordMotionClipsPreview(
+                    scenePath, motionFolder, outputMp4, tileW, tileH, fps, minClipSec,
+                    variantIndex, extBreastGrab, extLiftMeters, extPitchDeg, extLatSqueeze, extInwardGather, extInwardYaw,
+                    extFingerDimples, cameraFraming, frontAzDeg, sideAzDeg,
+                    showExternalHands, extHandsPrefab, extBackDepthM, extHandScale, oppSpreadM, oppSpreadYawDeg, nipplePlugSide);
                 EditorApplication.Exit(0);
             }
             catch (Exception ex)
@@ -3143,7 +3167,25 @@ namespace VRGame.Editor.PipelineTools
             int tileW,
             int tileH,
             int fps,
-            float minClipSec)
+            float minClipSec,
+            int variantIndex = 0,
+            string externalBreastGrab = "none",
+            float extLiftMeters = -1f,
+            float extPitchDeg = -1f,
+            float extLatSqueeze = -1f,
+            float extInwardGather = -1f,
+            float extInwardYaw = -1f,
+            bool extFingerDimples = true,
+            string cameraFraming = "fullbody",
+            float frontAzDeg = float.NaN,
+            float sideAzDeg = float.NaN,
+            bool showExternalHands = false,
+            string externalHandsPrefabPath = "Assets/GameCharacters/SuperheroMale/Superhero_Male_HeadlessNoShorts.prefab",
+            float extBackDepthMeters = 0.006f,
+            float extHandScale = 0f,
+            float oppSpreadMeters = 0.013f,
+            float oppSpreadYawDeg = 19.0f,
+            string nipplePlugSide = "none")
         {
             if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
                 throw new InvalidOperationException("GPU rendering is required for preview capture. Run Unity without -nographics.");
@@ -3180,11 +3222,12 @@ namespace VRGame.Editor.PipelineTools
             if (harness != null)
             {
                 harness.PrepareDeterministicDemo();
-                harness.SelectVariant(0);
+                int safeVarIdx = Mathf.Clamp(variantIndex, 0, Mathf.Max(0, harness.variantInstances.Length - 1));
+                harness.SelectVariant(safeVarIdx);
                 if (harness.handTargetTransform != null) harness.handTargetTransform.gameObject.SetActive(false);
                 if (harness.physicsHand != null) harness.physicsHand.gameObject.SetActive(false);
-                if (harness.variantInstances != null && harness.variantInstances.Length > 0)
-                    charGo = harness.variantInstances[0];
+                if (harness.variantInstances != null && harness.variantInstances.Length > safeVarIdx)
+                    charGo = harness.variantInstances[safeVarIdx];
             }
             SoftBodyContactSource.ClearAllRegistered();
 
@@ -3196,6 +3239,7 @@ namespace VRGame.Editor.PipelineTools
             if (charGo == null) charGo = animator.gameObject;
 
             var ctrl = charGo.GetComponentInChildren<SoftBodyBreastController>(true);
+            var gpz = charGo.GetComponentInChildren<GPZOpenXRContactBridge>(true);
             var springBones = charGo.GetComponentsInChildren<VRMSpringBone>(true);
             var smrs = charGo.GetComponentsInChildren<SkinnedMeshRenderer>(false);
             if (smrs.Length == 0)
@@ -3242,13 +3286,100 @@ namespace VRGame.Editor.PipelineTools
                 springBones[i].Setup(force: true);
             }
 
-            // Initialize SoftBodyBreastController while character is in upright rest pose!
+            // Initialize SoftBodyBreastController & GPZ bridge while character is in upright rest pose!
+            bool extGrabEnabled = string.Equals(externalBreastGrab, "right", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(externalBreastGrab, "left", StringComparison.OrdinalIgnoreCase);
+            bool extGrabIsLeft = string.Equals(externalBreastGrab, "left", StringComparison.OrdinalIgnoreCase);
+            var extHoldParams = ExternalBreastHoldParams.CreateTwoHandLiftDefault(1.0f);
+            if (extLiftMeters >= 0f) extHoldParams.liftMeters = extLiftMeters;
+            if (extPitchDeg >= 0f) extHoldParams.pitchUpDeg = extPitchDeg;
+            if (extLatSqueeze >= 0f) extHoldParams.lateralSqueeze = extLatSqueeze;
+            if (extInwardGather >= 0f) extHoldParams.inwardGatherMeters = extInwardGather;
+            if (extInwardYaw >= 0f) extHoldParams.inwardYawDeg = extInwardYaw;
+
             if (ctrl != null)
             {
                 ctrl.EnsurePreset();
                 ctrl.ApplyBodyShape();
                 ctrl.SyncSpringBoneFromPreset();
+                ctrl.ClearExternalBreastHolds();
                 ctrl.StepSoftBody(1f / fps);
+            }
+            if (gpz != null)
+            {
+                gpz.CacheReferences();
+                gpz.CalibrateCleavageSockets(true);
+                gpz.SetExternalTwoHandBreastGrab(extGrabEnabled, extGrabIsLeft, 1.0f, extFingerDimples);
+            }
+            if (ctrl != null && extGrabEnabled)
+            {
+                ctrl.SetExternalBreastHold(extGrabIsLeft, extHoldParams);
+            }
+
+            ExternalTwoHandBreastGrabRig extHandsRig = null;
+            GameObject extRigHost = null;
+            SkinnedMeshRenderer extHandsSmr = null;
+            if (extGrabEnabled && showExternalHands && ctrl != null)
+            {
+                var handsPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(externalHandsPrefabPath);
+                if (handsPrefab == null)
+                    throw new FileNotFoundException($"External hands prefab not found: {externalHandsPrefabPath}");
+                extRigHost = new GameObject("__PreviewExtHandsHost");
+                extHandsRig = extRigHost.AddComponent<ExternalTwoHandBreastGrabRig>();
+                extHandsRig.grabBackDepthMeters = extBackDepthMeters;
+                extHandsRig.handScaleOverride = extHandScale;
+                extHandsRig.oppositeOutwardMeters = oppSpreadMeters;
+                extHandsRig.oppositeOutwardYawDeg = oppSpreadYawDeg;
+                extHandsRig.enableOppositeBreastOutwardSpread = (oppSpreadMeters > 1e-4f || oppSpreadYawDeg > 0.1f);
+                extHandsRig.maskToHandsOnly = true;
+                if (!extHandsRig.Initialize(ctrl, bodySmr, gpz, handsPrefab, false, extGrabIsLeft))
+                    throw new InvalidOperationException($"Failed to initialize ExternalTwoHandBreastGrabRig from {externalHandsPrefabPath}");
+                extHandsSmr = extHandsRig.HandsSkinnedMesh;
+                if (extHandsSmr != null)
+                {
+                    foreach (var m in extHandsSmr.sharedMaterials)
+                    {
+                        if (m == null || !seenMats.Add(m)) continue;
+                        totalMats++;
+                        if (m.shader == null || m.shader.name == "Hidden/InternalErrorShader") errShaders++;
+                        if ((m.HasProperty("_BaseMap") && m.GetTexture("_BaseMap") != null) ||
+                            (m.HasProperty("_MainTex") && m.GetTexture("_MainTex") != null))
+                            matsWithTex++;
+                    }
+                    Debug.Log($"MOTION_DIAG_EXT_HANDS: Prefab={externalHandsPrefabPath} KeptTris={extHandsRig.HandsOnlyTriangleCount} Scale={extHandsRig.AppliedHandScale:F3} TotalMatsWithTex={matsWithTex}/{totalMats} ErrShaders={errShaders}");
+                    if (errShaders > 0 || matsWithTex < totalMats)
+                        throw new InvalidOperationException($"External hands Material/Texture gate failed: MatsWithTex={matsWithTex}/{totalMats}, ErrShaders={errShaders}");
+                }
+            }
+
+            GameObject nipplePlugRoot = null;
+            Material nipplePlugMat = null;
+            CleavageSocketMode nippleMode = string.Equals(nipplePlugSide, "right", StringComparison.OrdinalIgnoreCase)
+                ? CleavageSocketMode.NippleRight
+                : (string.Equals(nipplePlugSide, "left", StringComparison.OrdinalIgnoreCase) ? CleavageSocketMode.NippleLeft : CleavageSocketMode.None);
+            if (nippleMode != CleavageSocketMode.None && gpz != null)
+            {
+                nipplePlugRoot = new GameObject("__PreviewNippleCapsulePlug");
+                var plugMeshGo = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+                plugMeshGo.name = "NipplePlugCapsuleVisual";
+                var plugCol = plugMeshGo.GetComponent<Collider>();
+                if (plugCol != null) UnityEngine.Object.DestroyImmediate(plugCol);
+                plugMeshGo.transform.SetParent(nipplePlugRoot.transform, false);
+                float pLen = Mathf.Max(0.04f, gpz.nipplePlugLengthMeters);
+                float pRad = Mathf.Max(0.006f, gpz.nipplePlugRadiusMeters);
+                plugMeshGo.transform.localPosition = new Vector3(0f, 0f, pLen * 0.5f);
+                plugMeshGo.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+                plugMeshGo.transform.localScale = new Vector3(pRad * 2f, pLen * 0.5f, pRad * 2f);
+                Shader litSh = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+                nipplePlugMat = new Material(litSh);
+                if (nipplePlugMat.HasProperty("_BaseColor")) nipplePlugMat.SetColor("_BaseColor", new Color(0.84f, 0.78f, 0.76f, 1.0f));
+                if (nipplePlugMat.HasProperty("_Color")) nipplePlugMat.SetColor("_Color", new Color(0.84f, 0.78f, 0.76f, 1.0f));
+                if (nipplePlugMat.HasProperty("_Smoothness")) nipplePlugMat.SetFloat("_Smoothness", 0.25f);
+                plugMeshGo.GetComponent<MeshRenderer>().sharedMaterial = nipplePlugMat;
+                gpz.activeSocketMode = nippleMode;
+                gpz.worldPlugTransform = nipplePlugRoot.transform;
+                gpz.enableSoftPlugTilt = false;
+                nipplePlugRoot.SetActive(false);
             }
 
             bool prevAnimatorEnabled = animator.enabled;
@@ -3266,8 +3397,11 @@ namespace VRGame.Editor.PipelineTools
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = new Color(0.20f, 0.23f, 0.28f, 1f);
             cam.fieldOfView = 34f;
-            cam.nearClipPlane = 0.05f;
+            cam.nearClipPlane = 0.04f;
             cam.farClipPlane = 50f;
+            cam.depthTextureMode |= DepthTextureMode.Depth;
+            var uac = cam.GetComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>();
+            if (uac != null) uac.requiresDepthOption = UnityEngine.Rendering.Universal.CameraOverrideOption.On;
 
             var rt = new RenderTexture(tileW, tileH, 24, RenderTextureFormat.ARGB32);
             var tex = new Texture2D(tileW, tileH, TextureFormat.RGB24, false);
@@ -3287,10 +3421,16 @@ namespace VRGame.Editor.PipelineTools
 
                 // Progressive GPU / URP shader warm-up (prevents TDR on RTX 50-series)
                 foreach (var s in smrs) s.enabled = false;
+                if (extHandsSmr != null) extHandsSmr.enabled = false;
                 cam.Render(); RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, tileW, tileH), 0, 0, false); RenderTexture.active = null; GL.Flush();
                 foreach (var s in smrs)
                 {
                     s.enabled = true;
+                    cam.Render(); RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, tileW, tileH), 0, 0, false); RenderTexture.active = null; GL.Flush();
+                }
+                if (extHandsSmr != null)
+                {
+                    extHandsSmr.enabled = true;
                     cam.Render(); RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, tileW, tileH), 0, 0, false); RenderTexture.active = null; GL.Flush();
                 }
 
@@ -3342,6 +3482,44 @@ namespace VRGame.Editor.PipelineTools
                 float dist = Mathf.Max(halfV / tanHalfV, halfH / tanHalfH) + Mathf.Max(size.x, size.z) * 0.55f;
                 dist = Mathf.Clamp(dist, 1.15f, 4.5f);
 
+                bool isCloseup = string.Equals(cameraFraming, "closeup", StringComparison.OrdinalIgnoreCase);
+                bool isUpper = string.Equals(cameraFraming, "upper", StringComparison.OrdinalIgnoreCase);
+                if ((isCloseup || isUpper) && ctrl != null && ctrl.chestBone != null)
+                {
+                    // Sample chest/breast center at first clip midpoint so upper/closeup camera locks cleanly onto chest!
+                    var cg = PlayableGraph.Create("ChestCenterScan");
+                    cg.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+                    var co = AnimationPlayableOutput.Create(cg, "Anim", animator);
+                    var cp = AnimationClipPlayable.Create(cg, clips[0]);
+                    cp.SetApplyFootIK(true);
+                    cp.SetApplyPlayableIK(false);
+                    co.SetSourcePlayable(cp);
+                    cg.Play();
+                    Vector3 chestSum = Vector3.zero;
+                    int csN = 8;
+                    for (int k = 0; k < csN; k++)
+                    {
+                        cp.SetTime((double)k / csN * Mathf.Max(0.05f, clips[0].length));
+                        cg.Evaluate(0f);
+                        Vector3 bMid = (ctrl.breastLeft != null && ctrl.breastRight != null)
+                            ? 0.5f * (ctrl.breastLeft.position + ctrl.breastRight.position)
+                            : ctrl.chestBone.position;
+                        chestSum += bMid;
+                    }
+                    cg.Destroy();
+                    Vector3 breastMidAvg = chestSum / csN;
+                    if (isCloseup)
+                    {
+                        center = breastMidAvg + new Vector3(0f, 0.015f, 0.045f);
+                        dist = 0.64f;
+                    }
+                    else
+                    {
+                        center = breastMidAvg + new Vector3(0f, 0.075f, 0.025f);
+                        dist = 1.02f;
+                    }
+                }
+
                 Vector3 CamOffset(float azDeg, float elDeg, float d)
                 {
                     float az = azDeg * Mathf.Deg2Rad;
@@ -3352,9 +3530,15 @@ namespace VRGame.Editor.PipelineTools
                         Mathf.Cos(az) * Mathf.Cos(el)) * d;
                 }
 
-                Vector3 camPosFront = center + CamOffset(26f, 12f, dist);
-                Vector3 camPosSide  = center + CamOffset(82f, 8f, dist);
-                Debug.Log($"MOTION_DIAG_BOUNDS: Min={bMin} Max={bMax} Center={center} Size={size} Dist={dist:F2}m");
+                float useFrontAz = !float.IsNaN(frontAzDeg) ? frontAzDeg : ((isCloseup || isUpper) ? 0f : 26f);
+                float useFrontEl = (isCloseup || isUpper) ? 8f : 12f;
+                float useSideAz = !float.IsNaN(sideAzDeg) ? sideAzDeg : ((isCloseup || isUpper) ? (extGrabIsLeft ? -42f : 42f) : 82f);
+                float useSideEl = (isCloseup || isUpper) ? 10f : 8f;
+                Vector3 camPosFront = center + CamOffset(useFrontAz, useFrontEl, dist);
+                Vector3 camPosSide  = center + CamOffset(useSideAz, useSideEl, dist);
+                string leftLabel = (isCloseup || isUpper) ? "Front" : "Front 3/4";
+                string rightLabel = (isCloseup || isUpper) ? (useSideAz >= 0f ? "Front-R 3/4" : "Front-L 3/4") : "Side 3/4";
+                Debug.Log($"MOTION_DIAG_BOUNDS: Framing={cameraFraming} Min={bMin} Max={bMax} Center={center} Size={size} Dist={dist:F2}m Az=({useFrontAz:F0},{useSideAz:F0}) ExtGrab={externalBreastGrab}");
 
                 string fontPath = "C\\:/Windows/Fonts/arialbd.ttf";
 
@@ -3383,10 +3567,47 @@ namespace VRGame.Editor.PipelineTools
                     clipPlayable.SetTime(0.0);
                     graph.Evaluate(0f);
                     if (ctrl != null) ctrl.ResetSimulationState();
-                    for (int w = 0; w < 8; w++)
+                    for (int w = 0; w < 24; w++)
                     {
+                        clipPlayable.SetTime((w * dt) % clipLen);
+                        graph.Evaluate(0f);
                         foreach (var sb in springBones) if (sb != null && sb.isActiveAndEnabled) sb.ManualUpdate(dt);
                         if (ctrl != null) ctrl.StepSoftBody(dt);
+                        if (extHandsRig != null) extHandsRig.StepHandsPose();
+                        if (gpz != null) gpz.ApplyGPZContactsToRenderer();
+                    }
+
+                    float nipScanMinZ = 999f, nipScanMaxZ = -999f;
+                    float minNipDepthMm = 999f, maxNipDepthMm = -999f;
+                    float minNipTipInGpuMm = 999f, maxNipBaseInGpuMm = -999f;
+                    int nipDentFrames = 0;
+                    if (nippleMode != CleavageSocketMode.None && nipplePlugRoot != null && gpz != null)
+                    {
+                        gpz.CalibrateNippleSockets(true);
+                        int scanN = Mathf.Clamp(Mathf.RoundToInt(clipLen * fps), 30, 90);
+                        for (int sf = 0; sf < scanN; sf++)
+                        {
+                            clipPlayable.SetTime(((24 + sf) * dt) % clipLen);
+                            graph.Evaluate(0f);
+                            foreach (var sb in springBones) if (sb != null && sb.isActiveAndEnabled) sb.ManualUpdate(dt);
+                            if (ctrl != null) ctrl.StepSoftBody(dt);
+                            if (extHandsRig != null) extHandsRig.StepHandsPose();
+                            if (gpz.GetLiveCleavageSocketWorld(nippleMode, out Vector3 nW, out _))
+                            {
+                                if (nW.z < nipScanMinZ) nipScanMinZ = nW.z;
+                                if (nW.z > nipScanMaxZ) nipScanMaxZ = nW.z;
+                            }
+                        }
+                        // Re-settle 24 frames so recording starts at exact periodic state
+                        for (int w = 0; w < 24; w++)
+                        {
+                            clipPlayable.SetTime((w * dt) % clipLen);
+                            graph.Evaluate(0f);
+                            foreach (var sb in springBones) if (sb != null && sb.isActiveAndEnabled) sb.ManualUpdate(dt);
+                            if (ctrl != null) ctrl.StepSoftBody(dt);
+                            if (extHandsRig != null) extHandsRig.StepHandsPose();
+                        }
+                        nipplePlugRoot.SetActive(true);
                     }
 
                     Vector3[] refVerts = null;
@@ -3396,7 +3617,7 @@ namespace VRGame.Editor.PipelineTools
 
                     for (int f = 0; f < segFrames; f++)
                     {
-                        float elapsed = f * dt;
+                        float elapsed = (24 + f) * dt;
                         double sampleT = elapsed % clipLen;
                         clipPlayable.SetTime(sampleT);
                         graph.Evaluate(0f);
@@ -3409,6 +3630,29 @@ namespace VRGame.Editor.PipelineTools
                         {
                             ctrl.StepSoftBody(dt);
                             maxSquishClip = Mathf.Max(maxSquishClip, Mathf.Max(ctrl.LastLeftSquish, ctrl.LastRightSquish));
+                        }
+                        if (extHandsRig != null)
+                        {
+                            extHandsRig.StepHandsPose();
+                        }
+                        if (nippleMode != CleavageSocketMode.None && nipplePlugRoot != null && gpz != null &&
+                            gpz.GetLiveCleavageSocketWorld(nippleMode, out Vector3 liveNipW, out Vector3 liveInsDirW))
+                        {
+                            float uFwd = Mathf.Clamp01((liveNipW.z - nipScanMinZ) / Mathf.Max(0.001f, nipScanMaxZ - nipScanMinZ));
+                            gpz.ComputeNipplePlugPoseForPhase(liveNipW, liveInsDirW, uFwd,
+                                out Vector3 pBaseW, out Vector3 pTipW, out float pDepthM, out float tipInGpuM, out float baseInGpuM);
+                            nipplePlugRoot.transform.position = pBaseW;
+                            nipplePlugRoot.transform.rotation = Quaternion.LookRotation(liveInsDirW, Vector3.up);
+                            float dMm = pDepthM * 1000f;
+                            if (dMm < minNipDepthMm) minNipDepthMm = dMm;
+                            if (dMm > maxNipDepthMm) maxNipDepthMm = dMm;
+                            if (tipInGpuM * 1000f < minNipTipInGpuMm) minNipTipInGpuMm = tipInGpuM * 1000f;
+                            if (baseInGpuM * 1000f > maxNipBaseInGpuMm) maxNipBaseInGpuMm = baseInGpuM * 1000f;
+                        }
+                        if (gpz != null)
+                        {
+                            gpz.ApplyGPZContactsToRenderer();
+                            if (gpz.LastDentActive) nipDentFrames++;
                         }
 
                         // Measure actual BakeMesh vertex displacement & framing
@@ -3431,10 +3675,11 @@ namespace VRGame.Editor.PipelineTools
                             }
                         }
 
-                        // Render Front 3/4
+                        // Render Front
                         cam.transform.position = camPosFront;
                         cam.transform.LookAt(center, Vector3.up);
                         bool frameOutside = false;
+                        if (!(isCloseup || isUpper))
                         {
                             int stepF = Mathf.Max(1, verts.Length / 250);
                             for (int vi = 0; vi < verts.Length; vi += stepF)
@@ -3442,6 +3687,14 @@ namespace VRGame.Editor.PipelineTools
                                 Vector3 vp = cam.WorldToViewportPoint(l2w.MultiplyPoint3x4(verts[vi]));
                                 if (vp.z <= 0f || vp.x < 0f || vp.x > 1f || vp.y < 0f || vp.y > 1f) { frameOutside = true; break; }
                             }
+                        }
+                        else if (ctrl != null && ctrl.breastLeft != null && ctrl.breastRight != null)
+                        {
+                            Vector3 vpL = cam.WorldToViewportPoint(ctrl.breastLeft.position);
+                            Vector3 vpR = cam.WorldToViewportPoint(ctrl.breastRight.position);
+                            if (vpL.z <= 0f || vpL.x < 0.05f || vpL.x > 0.95f || vpL.y < 0.05f || vpL.y > 0.95f ||
+                                vpR.z <= 0f || vpR.x < 0.05f || vpR.x > 0.95f || vpR.y < 0.05f || vpR.y > 0.95f)
+                                frameOutside = true;
                         }
                         cam.Render();
                         RenderTexture.active = rt;
@@ -3451,10 +3704,10 @@ namespace VRGame.Editor.PipelineTools
                         GL.Flush();
                         File.WriteAllBytes(Path.Combine(clipDir, $"front_{f:D04}.png"), tex.EncodeToPNG());
 
-                        // Render Side 3/4
+                        // Render Side / Front-R 3/4
                         cam.transform.position = camPosSide;
                         cam.transform.LookAt(center, Vector3.up);
-                        if (!frameOutside)
+                        if (!frameOutside && !(isCloseup || isUpper))
                         {
                             int stepF = Mathf.Max(1, verts.Length / 250);
                             for (int vi = 0; vi < verts.Length; vi += stepF)
@@ -3488,10 +3741,10 @@ namespace VRGame.Editor.PipelineTools
                     int crfVal = segDur > 30f ? 27 : 23;
                     string fc =
                         $"[0:v]drawbox=x=0:y=ih-28:w=iw:h=28:color=black@0.65:t=fill," +
-                        $"drawtext=fontfile='{fontPath}':text='Front 3/4':fontcolor=white:fontsize=15:x=(w-text_w)/2:y=h-21," +
+                        $"drawtext=fontfile='{fontPath}':text='{leftLabel}':fontcolor=white:fontsize=15:x=(w-text_w)/2:y=h-21," +
                         $"drawbox=x=0:y=0:w=iw:h=ih:color=white@0.25:t=1[v0];" +
                         $"[1:v]drawbox=x=0:y=ih-28:w=iw:h=28:color=black@0.65:t=fill," +
-                        $"drawtext=fontfile='{fontPath}':text='Side 3/4':fontcolor=white:fontsize=15:x=(w-text_w)/2:y=h-21," +
+                        $"drawtext=fontfile='{fontPath}':text='{rightLabel}':fontcolor=white:fontsize=15:x=(w-text_w)/2:y=h-21," +
                         $"drawbox=x=0:y=0:w=iw:h=ih:color=white@0.25:t=1[v1];" +
                         $"[v0][v1]hstack=inputs=2," +
                         $"pad=iw:ih+40:0:40:color=0x161920," +
@@ -3517,6 +3770,15 @@ namespace VRGame.Editor.PipelineTools
                     }
                     segPaths.Add(segMp4);
 
+                    if (nippleMode != CleavageSocketMode.None && gpz != null)
+                    {
+                        float deepestExposedMm = -maxNipBaseInGpuMm;
+                        float deepestExposedPct = (deepestExposedMm / Mathf.Max(1f, gpz.nipplePlugLengthMeters * 1000f)) * 100f;
+                        Debug.Log(
+                            $"MOTION_DIAG_NIPPLE_PLUG: Side={nippleMode} PlugLen={gpz.nipplePlugLengthMeters * 1000f:F0}mm PlugRad={gpz.nipplePlugRadiusMeters * 1000f:F0}mm " +
+                            $"NipZ=[{nipScanMinZ * 1000f:F1}..{nipScanMaxZ * 1000f:F1}]mm Depth=[{minNipDepthMm:F1}..{maxNipDepthMm:F1}]mm " +
+                            $"MinTipInGpu={minNipTipInGpuMm:F1}mm DeepestExposed={deepestExposedMm:F1}mm({deepestExposedPct:F1}%) DentFrames={nipDentFrames}/{segFrames}");
+                    }
                     Debug.Log($"MOTION_DIAG_CLIP[{ci + 1}/{clips.Count}]: Name={clip.name} Len={clipLen:F2}s Loops={loops} Frames={segFrames} MaxVertDispCm={maxVertDispCm:F2} MaxSquish={maxSquishClip:F3} OutOfFrame={clipOutOfFrame}");
                     clipSummaries.Add($"{{\"name\":\"{clip.name}\",\"clip_sec\":{clipLen.ToString("F2", CultureInfo.InvariantCulture)},\"loops\":{loops},\"frames\":{segFrames},\"max_vert_disp_cm\":{maxVertDispCm.ToString("F2", CultureInfo.InvariantCulture)},\"out_of_frame\":{clipOutOfFrame}}}");
                 }
@@ -3546,6 +3808,17 @@ namespace VRGame.Editor.PipelineTools
                 animator.enabled = prevAnimatorEnabled;
                 animator.applyRootMotion = prevApplyRootMotion;
                 animator.cullingMode = prevCulling;
+                if (extHandsRig != null) extHandsRig.Cleanup();
+                if (extRigHost != null) UnityEngine.Object.DestroyImmediate(extRigHost);
+                if (nipplePlugRoot != null) UnityEngine.Object.DestroyImmediate(nipplePlugRoot);
+                if (nipplePlugMat != null) UnityEngine.Object.DestroyImmediate(nipplePlugMat);
+                if (ctrl != null) ctrl.ClearExternalBreastHolds();
+                if (gpz != null)
+                {
+                    gpz.activeSocketMode = CleavageSocketMode.None;
+                    gpz.worldPlugTransform = null;
+                    gpz.SetExternalTwoHandBreastGrab(false);
+                }
                 SoftBodyContactSource.ClearAllRegistered();
             }
 
