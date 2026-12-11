@@ -17,6 +17,9 @@
 # 外部両手・右胸つかみ＋GPZ 乳首用プラグの 3 体型高速診断のみ実行（.anim 再生成なし・検証完了後にのみ録画する）
 ./scripts/unity_batch.ps1 -Method MotionClipDerivativeTool.DeriveVmdWorldUpperOnFixedLowerBatch -MethodArgs "-scenePath","Assets/Scenes/MilltinaMotionTest.unity","-outputFolder","Assets/GameCharacters/Common/Motions/VMD_Socket_Kneel_Derived","-clipName","VMD_Kneel_Socket_HandsBehindHead","-diagnoseOnly","true","-externalBreastGrab","right","-showExternalHands","true","-nipplePlug","right" -Pattern EXT_GRAB_DIAG,EXT_NIPPLE_PLUG_DIAG,EXT_HAND_FINGER_AUDIT
 
+# Humanoid .anim の X 軸左右反転（閉ループ FootIK 同期＋全ボーン鏡像精度検証付き）
+./scripts/unity_batch.ps1 -Method MotionClipDerivativeTool.MirrorHumanoidClipBatch -MethodArgs "-sourceClip","Assets/GameCharacters/Common/Motions/VMD_Socket_Kneel_Derived/VMD_Kneel_Socket_HandsBehindHead.anim","-outputFolder","Assets/GameCharacters/Common/Motions/VMD_Socket_Kneel_Derived_Mirrored","-clipName","VMD_Kneel_Socket_HandsBehindHead_Left","-motionScene","Assets/Scenes/MilltinaMotionTest.unity" -Pattern MIRROR_VERIFY_DIAG,MIRROR_CLIP_ERROR
+
 # Workflow C Step 2: 正式昇格・AnimatorController 再構築・Base Prefab 配線・3 体型一括検証
 ./scripts/unity_batch.ps1 -Method MotionAnimatorIntegrationTool.WireSelfHandAndRebuildControllerBatch -MethodArgs "-promotePairs","Assets/GameCharacters/Common/Motions/VMD_Girl_Derived/VMD_Seiza_Girl05_ArmHug.anim=PZ1_Seiza_006_Girl05_ArmHug" -Pattern PROMOTE_CLIP_OK,INTEGRATION_VARIANT_CHECK,INTEGRATION_STATE_CHECK,FIT_3D_DIAG,SOCKET_DEPTH_DIAG
 ```
@@ -80,6 +83,6 @@ python scripts/anim_curve_stats.py unity_project/Assets/GameCharacters/Common/Mo
 | `SoftBody/SelfHandBreastStateBehaviour.cs` | ~115 | Animator State 別の `liftFollowGain`, `underLiftHeightMeters`, `squeezeStrength`, `cleavageSocketMode`, `overrideContactMode` |
 | `SoftBody/GPZOpenXRContactBridge.cs` | ~1,380 | `L12` `CleavageSocketMode`（`Vertical`/`Normal`/`NippleRight`/`NippleLeft`）, `L66` ニプルソケット＆プラグパラメータ, `L156` `SetExternalTwoHandLiveContacts`, `L470` `CalibrateNippleSockets` / `ComputeNipplePlugPoseForPhase`, `L810` `ApplyGPZContactsToRenderer` |
 | `PipelineTools/MotionAnimatorIntegrationTool.cs` | ~1,970 | `L47` ステート別推奨値ヘルパー, `L132` `WireSelfHandAndRebuildControllerBatch` (`-promotePairs`), `L895` `VerifyThreeVariantsFitAndGrab`, `L1235` `VerifyCleavageSocketsAndFixedPlug` |
-| `PipelineTools/MotionClipDerivativeTool.cs` | ~6,900 | `L3166` `DeriveVmdWorldUpperOnFixedLowerBatch`（`-diagnoseOnly`, `-externalBreastGrab`, `-showExternalHands`, `-nipplePlug`）, `L5484` `RunExternalBreastGrabDiagnostic`（`EXT_GRAB_DIAG` / `EXT_NIPPLE_PLUG_DIAG` / `EXT_HAND_PEN_DETAIL`） |
+| `PipelineTools/MotionClipDerivativeTool.cs` | ~7,240 | `L3166` `DeriveVmdWorldUpperOnFixedLowerBatch`（`-diagnoseOnly`, `-externalBreastGrab`, `-showExternalHands`, `-nipplePlug`）, `L5484` `RunExternalBreastGrabDiagnostic`（`EXT_GRAB_DIAG` / `EXT_NIPPLE_PLUG_DIAG` / `EXT_HAND_PEN_DETAIL`）, `L6887` `MirrorHumanoidClipBatch`（X軸鏡像生成＋FootIK同期＋`MIRROR_VERIFY_DIAG`） |
 | `PipelineTools/UnityPreviewRecorderTool.cs` | ~6,560 | `L3111` `RecordMotionClipsPreviewBatch`（`-variantIndex`, `-externalBreastGrab`, `-showExternalHands`, `-cameraFraming`, `-nipplePlug`）, `L5000+` `RecordCustomClipsSocketPreviewBatch` / `RecordThreeVariantsSocketMotionBatch` |
 | `PipelineTools/VmdMotionImportTool.cs` | ~950 | `L140` `ImportVmdFolderBatch`（`-vmdFolder`, `-vmdFilter`, `-outputFolder`, `-clipPrefix`） |
