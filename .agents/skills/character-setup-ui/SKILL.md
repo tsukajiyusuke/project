@@ -24,7 +24,7 @@ description: >-
   - Lock down rig/BlendShape variants, shared colliders, secondary motion (`VRMSpringBone` + extensions), VR hand interaction rules, whether `vrc_ref_project` PhysBone benchmarking is needed, Git LFS policy, and any paid-asset needs upfront.
 - **Phase 2 (Continuous Execution & Reusable Tooling)**:
   - Once instructed, run continuously without per-step stops (**STOP ONLY** if a paid Asset Store purchase needs approval).
-  - **Cross-Thread Isolation**: Do NOT invoke Workflow A/B/C AI models/tools (local NVIDIA Kimodo, QuickMagic, etc.) during Workflow E.
+  - **Cross-Thread Isolation**: Do NOT invoke Workflow A/B/C AI models/tools (local NVIDIA Kimodo, etc.) during Workflow E.
   - Build/reuse parameterized Editor tools under `unity_project/Assets/Editor/PipelineTools/` for Humanoid import, external `Materials/`, shared `VRMSpringBoneColliderGroup`s, soft-body/physics-hand components (calibrated quantitatively against `vrc_ref_project` when porting VRC PhysBones), base Prefab + variants, and monitor-playable test scene (`XR Device Simulator` Editor-only). Verify 0 compile errors and pass the Pre-Delivery Diagnostic Gate (`unity-preview-batch` skill).
 - **Phase 3 (Preview MP4 & Delivery)**:
   - Record `< 8 MB` H.264 preview MP4 via `scripts/record_unity_preview.ps1`, verify and deliver via `scripts/deliver_preview.ps1`, and output the Mandatory Review Summary.

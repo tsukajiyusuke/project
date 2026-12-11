@@ -16,7 +16,7 @@
 - **On-Demand Skills & Technical References**: Detailed workflow procedures and calibration specs are offloaded to `.agents/skills/` and `references/` (indexed in `references/README.md`). Load ONLY the skill/reference matching the current task:
   - `vmd-motion-gpz`: Workflow C, VMD retargeting, Animator integration, 3-variant Hand IK / SoftBody / GPZ sockets
   - `unity-preview-batch`: Unity batchmode execution, GPU TDR / frozen-skinning / 4-bone guards, MP4 verification & mobile delivery
-  - `blender-motion-pipeline`: Workflow A (Kimodo / QuickMagic), Blender headless `bpy`, Workbench preview & FBX export
+  - `blender-motion-pipeline`: Workflow A (local NVIDIA Kimodo text-to-3D), Blender headless `bpy`, Workbench preview & FBX export
   - `character-setup-ui`: Workflow E (model setup / `VRMSpringBone` anti-clipping), Workflow B (`uLipSync`), Workflow D (World Space UI)
 - **Multi-Agent Single Source of Truth & Config Isolation**:
   - Treat `AGENTS.md`, `.agents/skills/`, `references/`, and `HANDOFF.md` as the single shared rule source across all agents (Antigravity / OpenCode / Hermes Agent); **NEVER** create alternate rule files (`.hermes.md`, `GEMINI.md`, `CLAUDE.md`, etc.) that fork or override rules.
@@ -29,7 +29,7 @@
   - Before stopping, run `python scripts/notify_mobile.py "<Workflow/Step summary>"` (append `--mp4 <path>` ONLY when a preview MP4 was generated; or use `.\scripts\deliver_preview.ps1`).
 - **Mode 2 — Spec-First Continuous Execution (Workflow E — Model Setup & Unity Preview)**:
   - Align all specs, target paths, physics/collider/interaction rules, and asset completeness upfront before starting. Once instructed, execute continuously until completion and notify mobile (**STOP ONLY** for paid-asset purchase approval).
-  - **Cross-Thread Isolation**: Never invoke Workflow A/B/C AI models/tools (Kimodo, QuickMagic, etc.) during Workflow E.
+  - **Cross-Thread Isolation**: Never invoke Workflow A/B/C AI models/tools (Kimodo, etc.) during Workflow E.
 - **Mandatory Review Summary (All Modes, at every stop / completion)**:
   1. **Completed Workflow & Step / Task**
   2. **Output File(s)**: Exact relative path(s)
