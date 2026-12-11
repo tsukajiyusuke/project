@@ -3191,12 +3191,18 @@ namespace VRGame.Editor.PipelineTools
                 float seizaBounceLeg   = float.Parse(GetArg(args, "-seizaBounceLegStretch", "0.0"), CultureInfo.InvariantCulture);
                 bool symmetrizeArms    = !string.Equals(GetArg(args, "-symmetrizeArms", "false"), "false", StringComparison.OrdinalIgnoreCase);
                 bool copyRightFingers  = string.Equals(GetArg(args, "-copyRightFingersToLeft", "false"), "true", StringComparison.OrdinalIgnoreCase);
+                int armSmoothPasses    = int.Parse(GetArg(args, "-armSmoothPasses", "0"), CultureInfo.InvariantCulture);
                 float liftFollowGain   = float.Parse(GetArg(args, "-liftFollowGain", "1.15"), CultureInfo.InvariantCulture);
                 float underLiftM       = float.Parse(GetArg(args, "-underLiftMeters", "0.011"), CultureInfo.InvariantCulture);
                 float squeezeStrength  = float.Parse(GetArg(args, "-squeezeStrength", "0.70"), CultureInfo.InvariantCulture);
                 string contactModeArg  = GetArg(args, "-contactMode", "BreastSurfaceSocketIK");
                 HandContactMode cMode  = string.Equals(contactModeArg, "ForearmCradleHug", StringComparison.OrdinalIgnoreCase)
-                    ? HandContactMode.ForearmCradleHug : HandContactMode.BreastSurfaceSocketIK;
+                    ? HandContactMode.ForearmCradleHug
+                    : string.Equals(contactModeArg, "LateralArmSqueeze", StringComparison.OrdinalIgnoreCase)
+                        ? HandContactMode.LateralArmSqueeze
+                        : string.Equals(contactModeArg, "OpenLoopOffsetAndAngles", StringComparison.OrdinalIgnoreCase)
+                            ? HandContactMode.OpenLoopOffsetAndAngles
+                            : HandContactMode.BreastSurfaceSocketIK;
                 bool isSeiza           = !string.Equals(GetArg(args, "-isSeiza", clipName.IndexOf("Seiza", StringComparison.OrdinalIgnoreCase) >= 0 ? "true" : "false"), "false", StringComparison.OrdinalIgnoreCase);
                 bool diagnoseOnly      = string.Equals(GetArg(args, "-diagnoseOnly", "false"), "true", StringComparison.OrdinalIgnoreCase);
 
@@ -3241,7 +3247,7 @@ namespace VRGame.Editor.PipelineTools
                         spineBasePitch, spineMotionScale,
                         chestMotionScale, chestBias,
                         headMotionScale, headNodBias,
-                        armStrokeGain, upwardShPump, upwardArmPump, symmetrizeArms, seizaBounceLeg, copyRightFingers);
+                        armStrokeGain, upwardShPump, upwardArmPump, symmetrizeArms, seizaBounceLeg, copyRightFingers, armSmoothPasses);
 
                     AssetDatabase.SaveAssets();
                     AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
@@ -3299,7 +3305,8 @@ namespace VRGame.Editor.PipelineTools
             float upwardArmPump,
             bool symmetrizeArms = false,
             float seizaBounceLegStretch = 0.0f,
-            bool copyRightFingersToLeft = false)
+            bool copyRightFingersToLeft = false,
+            int armSmoothPasses = 0)
         {
             int numFrames = Mathf.Max(2, endFrame - startFrame);
             float dt = 1f / fps;
@@ -3775,7 +3782,7 @@ namespace VRGame.Editor.PipelineTools
                 float half = Mathf.Max(1e-5f, 0.5f * (hi - lo));
                 float[] norm = new float[numFrames];
                 for (int i = 0; i < numFrames; i++) norm[i] = Mathf.Clamp((phaseSignal[i] - mid) / half, -1f, 1f);
-                int smPasses = usedVmdRootY ? 1 : 3;
+                int smPasses = usedVmdRootY ? (armSmoothPasses > 0 ? 4 : 1) : 3;
                 for (int pass = 0; pass < smPasses; pass++)
                 {
                     float[] next = new float[numFrames];
@@ -3849,6 +3856,60 @@ namespace VRGame.Editor.PipelineTools
                     }
                 }
                 LockHipsPass(2);
+            }
+
+            // Optional cyclic zero-phase Gaussian smoothing of arm/shoulder/hand turnaround corners (eliminates V-corner jerks while preserving peak pose!)
+            if (armSmoothPasses > 0)
+            {
+                var allBindings = AnimationUtility.GetCurveBindings(clip);
+                foreach (var b in allBindings)
+                {
+                    string p = b.propertyName;
+                    bool isArmProp =
+                        p.Contains("Shoulder") || p.Contains("Arm") || p.Contains("Forearm") ||
+                        p.StartsWith("Left Hand", StringComparison.Ordinal) || p.StartsWith("Right Hand", StringComparison.Ordinal) ||
+                        p.StartsWith("LeftHand.", StringComparison.Ordinal) || p.StartsWith("RightHand.", StringComparison.Ordinal);
+                    if (!isArmProp) continue;
+                    var c = AnimationUtility.GetEditorCurve(clip, b);
+                    if (c == null) continue;
+                    float[] vals = new float[numFrames];
+                    float origMin = float.MaxValue, origMax = float.MinValue, mean = 0f;
+                    for (int i = 0; i < numFrames; i++)
+                    {
+                        float v = c.Evaluate(sampleTimes[i]);
+                        vals[i] = v;
+                        if (v < origMin) origMin = v;
+                        if (v > origMax) origMax = v;
+                        mean += v;
+                    }
+                    mean /= numFrames;
+                    float origSpan = origMax - origMin;
+                    if (origSpan < 1e-4f) continue;
+
+                    for (int pass = 0; pass < armSmoothPasses; pass++)
+                    {
+                        float[] next = new float[numFrames];
+                        for (int i = 0; i < numFrames; i++)
+                            next[i] = 0.25f * vals[(i - 1 + numFrames) % numFrames] + 0.50f * vals[i] + 0.25f * vals[(i + 1) % numFrames];
+                        vals = next;
+                    }
+
+                    // Preserve ~97% of original peak-to-peak amplitude around DC mean so arm pose & clearance stay identical while turnaround corners become sinusoidal
+                    float smMin = float.MaxValue, smMax = float.MinValue;
+                    for (int i = 0; i < numFrames; i++)
+                    {
+                        if (vals[i] < smMin) smMin = vals[i];
+                        if (vals[i] > smMax) smMax = vals[i];
+                    }
+                    float smSpan = smMax - smMin;
+                    float gain = smSpan > 1e-5f ? Mathf.Clamp((origSpan * 0.97f) / smSpan, 1.0f, 1.35f) : 1.0f;
+
+                    var ks = new Keyframe[numFrames + 1];
+                    for (int i = 0; i < numFrames; i++)
+                        ks[i] = new Keyframe(sampleTimes[i], mean + (vals[i] - mean) * gain);
+                    ks[numFrames] = new Keyframe(sampleTimes[numFrames], ks[0].value);
+                    SetSmoothCurve(clip, b, ks);
+                }
             }
 
             // Pass B: Lock Knee midpoint world position on EVERY frame (0.0mm wobble!) + ground lowest mesh to y = 0.000m
@@ -5077,7 +5138,7 @@ namespace VRGame.Editor.PipelineTools
                         bool hasNorms = norms != null && norms.Length == verts.Length;
                         bool dentOn = gpz != null && gpz.enableCleavageDent && gpz.LastDentActive;
                         float sizeScD = Mathf.Clamp(sb.rigTuning.collisionRadius / 0.068f, 0.85f, 1.35f);
-                        bool isArmHugDiag = contactMode == HandContactMode.ForearmCradleHug;
+                        bool isArmHugDiag = contactMode == HandContactMode.ForearmCradleHug || contactMode == HandContactMode.LateralArmSqueeze;
                         float dentR = gpz != null ? (isArmHugDiag ? gpz.armNormalDentRadiusMeters : gpz.normalDentRadiusMeters) * sizeScD : 0.042f;
                         float dentKBase = gpz != null ? (isArmHugDiag ? gpz.armNormalDentDepthMeters : gpz.normalDentDepthMeters) * sizeScD : 0.022f;
                         float dentSink = gpz != null ? gpz.dentSinkMeters : 0.004f;
@@ -5195,6 +5256,54 @@ namespace VRGame.Editor.PipelineTools
                             gpuFrontMoundGapSumMm += (fGpuFrontMin < 900f ? fGpuFrontMin : fGpuMidMin);
                             cleavSampleFrames++;
                         }
+                    }
+
+                    // Detailed arm-to-breast geometry profiler on f==0 and f==10 (Chest space)
+                    if ((f == 0 || f == 10) && chestTr != null && lElb != null && lHand != null && rElb != null && rHand != null)
+                    {
+                        Transform lUA = anim.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+                        Transform rUA = anim.GetBoneTransform(HumanBodyBones.RightUpperArm);
+                        Vector3 chLUA = lUA != null ? chestTr.InverseTransformPoint(lUA.position) : Vector3.zero;
+                        Vector3 chLEl2 = chestTr.InverseTransformPoint(lElb.position);
+                        Vector3 chLHd2 = chestTr.InverseTransformPoint(lHand.position);
+                        Vector3 chRUA = rUA != null ? chestTr.InverseTransformPoint(rUA.position) : Vector3.zero;
+                        Vector3 chREl2 = chestTr.InverseTransformPoint(rElb.position);
+                        Vector3 chRHd2 = chestTr.InverseTransformPoint(rHand.position);
+                        float bLOutX = 999f, bLMinY = 999f, bLMaxZ = -999f;
+                        float uaMinD = 999f, faMinD = 999f;
+                        int uaPen = 0, faPen = 0;
+                        Vector3 uaAB = lUA != null ? (lElb.position - lUA.position) : Vector3.forward;
+                        float uaAB2 = Mathf.Max(1e-6f, uaAB.sqrMagnitude);
+                        Vector3 faAB = lHand.position - lElb.position;
+                        float faAB2 = Mathf.Max(1e-6f, faAB.sqrMagnitude);
+                        for (int k = 0; k < breastVerts.Count; k++)
+                        {
+                            Vector3 wp = l2w.MultiplyPoint3x4(verts[breastVerts[k]]);
+                            Vector3 cp = chestTr.InverseTransformPoint(wp);
+                            if (cp.x < 0f)
+                            {
+                                if (cp.x < bLOutX) bLOutX = cp.x;
+                                if (cp.y < bLMinY) bLMinY = cp.y;
+                                if (cp.z > bLMaxZ) bLMaxZ = cp.z;
+                                if (lUA != null)
+                                {
+                                    Vector3 qU = lUA.position + uaAB * Mathf.Clamp01(Vector3.Dot(wp - lUA.position, uaAB) / uaAB2);
+                                    float dU = Vector3.Distance(wp, qU);
+                                    if (dU < uaMinD) uaMinD = dU;
+                                    if (dU < 0.025f) uaPen++;
+                                }
+                                Vector3 qF = lElb.position + faAB * Mathf.Clamp01(Vector3.Dot(wp - lElb.position, faAB) / faAB2);
+                                float dF = Vector3.Distance(wp, qF);
+                                if (dF < faMinD) faMinD = dF;
+                                if (dF < 0.020f) faPen++;
+                            }
+                        }
+                        Vector3 bLTipC2 = sb.breastTipLeft != null ? chestTr.InverseTransformPoint(sb.breastTipLeft.position) : Vector3.zero;
+                        Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                            "ARM_GEOM_DIAG[{0} f={1}]: LUA=({2:F3},{3:F3},{4:F3}) LEl=({5:F3},{6:F3},{7:F3}) LHd=({8:F3},{9:F3},{10:F3}) | RUA=({11:F3},{12:F3},{13:F3}) REl=({14:F3},{15:F3},{16:F3}) RHd=({17:F3},{18:F3},{19:F3}) | BL(OutX={20:F3},MinY={21:F3},MaxZ={22:F3},Tip=({23:F3},{24:F3},{25:F3})) | UAMin={26:F1}mm(pen={27}) FAMin={28:F1}mm(pen={29})",
+                            go.name, f, chLUA.x, chLUA.y, chLUA.z, chLEl2.x, chLEl2.y, chLEl2.z, chLHd2.x, chLHd2.y, chLHd2.z,
+                            chRUA.x, chRUA.y, chRUA.z, chREl2.x, chREl2.y, chREl2.z, chRHd2.x, chRHd2.y, chRHd2.z,
+                            bLOutX, bLMinY, bLMaxZ, bLTipC2.x, bLTipC2.y, bLTipC2.z, uaMinD * 1000f, uaPen, faMinD * 1000f, faPen));
                     }
 
                     // Detailed GPU_Squish + Arm-to-Elbow diagnostic on mid-cycle frame (f == 10) for ForearmCradleHug
