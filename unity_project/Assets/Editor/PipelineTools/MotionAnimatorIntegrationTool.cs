@@ -76,26 +76,28 @@ namespace VRGame.Editor.PipelineTools
         /// Seiza_003 (PostureMode=1, MotionIndex=2) uses 1.60f alongside enhanced shoulder/elbow pumping.
         /// VMD alternating motions (MotionIndex=4: Kneel_005_Alt03 / Seiza_005_Alt01) use approved v03 gains (1.95f / 2.20f).
         /// VMD girl section 5 ArmHug (PostureMode=1, MotionIndex=5: PZ1_Seiza_006_Girl05_ArmHug) uses approved v10 gain (1.15f).
-        /// VMD hasami ArmSqueeze (PostureMode=1, MotionIndex=6: PZ1_Seiza_007_Hasami_ArmSqueeze) uses approved v02 gain (1.25f).
+        /// VMD hasami ArmSqueeze: Seiza (PostureMode=1, MotionIndex=6, fixed lower + arm-driven lift) uses 1.85f; Kneel (PostureMode=0, MotionIndex=5) uses 1.25f.
         /// </summary>
         public static float GetRecommendedLiftFollowGain(int postureMode, int motionIndex)
         {
             if (postureMode == 0 && motionIndex == 4) return 1.95f;
             if (postureMode == 1 && motionIndex == 4) return 2.20f;
             if (postureMode == 1 && motionIndex == 5) return 1.15f;
-            if ((postureMode == 1 && motionIndex == 6) || (postureMode == 0 && motionIndex == 5)) return 1.25f;
+            if (postureMode == 1 && motionIndex == 6) return 1.85f;
+            if (postureMode == 0 && motionIndex == 5) return 1.25f;
             if (postureMode == 1 && motionIndex == 2) return 1.60f;
             return 0.85f;
         }
 
         /// <summary>
         /// Per-state DC base upward support lift (meters).
-        /// Existing MotionIndex 0..3 remain 0.011f; MotionIndex=4 uses 0.018f; Seiza MotionIndex=5 (ArmHug) uses 0.012f; Hasami ArmSqueeze (Seiza=6 / Kneel=5) uses 0.014f.
+        /// Existing MotionIndex 0..3 remain 0.011f; MotionIndex=4 uses 0.018f; Seiza MotionIndex=5 (ArmHug) uses 0.012f; Hasami Seiza=6 uses 0.002f (fixed lower + arm-driven lift), Kneel=5 uses 0.014f.
         /// </summary>
         public static float GetRecommendedUnderLiftHeightMeters(int postureMode, int motionIndex)
         {
             if (postureMode == 1 && motionIndex == 5) return 0.012f;
-            if ((postureMode == 1 && motionIndex == 6) || (postureMode == 0 && motionIndex == 5)) return 0.014f;
+            if (postureMode == 1 && motionIndex == 6) return 0.002f;
+            if (postureMode == 0 && motionIndex == 5) return 0.014f;
             return (motionIndex == 4) ? 0.018f : 0.011f;
         }
 

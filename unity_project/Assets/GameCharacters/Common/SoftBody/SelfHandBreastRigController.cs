@@ -1371,6 +1371,14 @@ namespace VRGame.SoftBody
             Quaternion origRotL = _lHand.rotation;
             Quaternion origRotR = _rHand.rotation;
 
+            // Variant-aware lateral squeeze fit:
+            //   PlusXL (xlT=1 -> nonXl=0) stays bit-identical; Cow100 / Cow0 (nonXl=1) tuck elbow & wrist
+            //   snugly inward & slightly back onto the smaller breast outer flank so forearm skin sits flush
+            //   with zero air gap in both Seiza and Kneel postures!
+            float xlT = softBody != null ? Mathf.Clamp01((softBody.rigTuning.collisionRadius - 0.072f) / 0.008f) : 0f;
+            float cowT = softBody != null ? Mathf.Clamp01(softBody.rigTuning.breastsCowWeight / 100f) : 1f;
+            float nonXl = 1f - xlT;
+
             void FitSideArm(
                 Transform shoulder, Transform upperArm, Transform lowerArm, Transform hand,
                 float outSign, Vector3 outC, Vector3 mndC, Quaternion origHandRot)
@@ -1380,20 +1388,41 @@ namespace VRGame.SoftBody
                 Vector3 wrC = _chest.InverseTransformPoint(hand.position);
                 Vector3 origForeDirW = (hand.position - lowerArm.position).normalized;
 
-                // Forearm skin radius ~2.0cm, soft press indent ~3.8mm -> forearm centerline hugs live breast flank cleanly
+                // Forearm skin radius ~2.0cm; tighten effective pressIndent on Cow100/Cow0 so the rounded
+                // breast flank stays firmly cradled against the inner forearm surface (0mm visual gap after GPZ_Squish).
                 float armSkinRad = 0.0205f;
-                float pressIndent = 0.0038f;
+                float pressIndent = Mathf.Lerp(0.0038f, Mathf.Lerp(0.0120f, 0.0075f, cowT), nonXl);
                 float desiredContactX = outC.x + outSign * (armSkinRad - pressIndent);
 
                 // Measure where the forearm crosses the breast mound Z/Y band (t ~ 0.36 along elbow->wrist)
                 float origArmBandX = Mathf.Lerp(elC.x, wrC.x, 0.36f);
                 float dx = desiredContactX - origArmBandX;
 
-                // Apply minimal lateral shift so the clip's natural elbow-out/wrist-in pumping rhythm is preserved
+                // Apply lateral shift + pull flared elbows & wrists snugly onto the smaller Cow100/Cow0 breast dome
                 Vector3 tgtElC = elC;
                 Vector3 tgtWrC = wrC;
                 tgtElC.x = elC.x + dx;
                 tgtWrC.x = wrC.x + dx * 0.90f;
+
+                if (nonXl > 1e-4f)
+                {
+                    // Height-aware dome contour adaptation: when wrist is low (crossing the wide breast equator),
+                    // grant slight outward room (+4mm) to prevent over-penetration; when wrist lifts high (crossing
+                    // the narrower upper dome), tuck slightly inward (-4mm) to keep flush flank contact on every frame!
+                    float wrHeightTuck = Mathf.Clamp((wrC.y - mndC.y - 0.088f) * 0.15f, -0.005f, 0.006f) * nonXl;
+
+                    float elPull = Mathf.Lerp(0.38f, 0.30f, cowT) * nonXl;
+                    float wrPull = Mathf.Lerp(0.22f, 0.15f, cowT) * nonXl;
+                    float elGoalX = desiredContactX + outSign * (Mathf.Lerp(0.008f, 0.010f, cowT) - wrHeightTuck * 0.5f);
+                    float wrGoalX = outSign * (Mathf.Abs(outC.x) * Mathf.Lerp(0.78f, 0.86f, cowT) + Mathf.Lerp(0.011f, 0.013f, cowT) - wrHeightTuck);
+                    tgtElC.x = Mathf.Lerp(tgtElC.x, elGoalX, elPull);
+                    tgtWrC.x = Mathf.Lerp(tgtWrC.x, wrGoalX, wrPull) - outSign * wrHeightTuck;
+
+                    // Pull wrist slightly back (-Z) toward the smaller Cow0/Cow100 breast dome depth so the forearm
+                    // hugs the breast flank instead of passing through empty air in front of the mound!
+                    tgtWrC.z -= Mathf.Lerp(0.010f, 0.004f, cowT) * nonXl;
+                    tgtElC.z += Mathf.Lerp(0.004f, 0.002f, cowT) * nonXl;
+                }
 
                 // C-infinity smooth anti-clipping flank guards (zero derivative discontinuity at turnaround!)
                 float SoftMinAbs(float absVal, float minFloor, float blendBand)
@@ -1401,11 +1430,14 @@ namespace VRGame.SoftBody
                     float d = absVal - minFloor;
                     return minFloor + 0.5f * (d + Mathf.Sqrt(d * d + blendBand * blendBand));
                 }
-                float minElbOutX = Mathf.Abs(outC.x) + 0.022f;
-                tgtElC.x = outSign * SoftMinAbs(Mathf.Abs(tgtElC.x), minElbOutX, 0.008f);
+                float guardBand = Mathf.Lerp(0.008f, 0.004f, nonXl);
+                float wrGuardAdj = nonXl > 1e-4f ? Mathf.Clamp((wrC.y - mndC.y - 0.088f) * 0.15f, -0.005f, 0.006f) * nonXl : 0f;
+                float minElbOutX = Mathf.Abs(outC.x) + Mathf.Lerp(0.022f, Mathf.Lerp(0.011f, 0.015f, cowT), nonXl);
+                tgtElC.x = outSign * SoftMinAbs(Mathf.Abs(tgtElC.x), minElbOutX, guardBand);
 
-                float minWrOutX = Mathf.Abs(outC.x) * 0.80f + 0.019f;
-                tgtWrC.x = outSign * SoftMinAbs(Mathf.Abs(tgtWrC.x), minWrOutX, 0.008f);
+                float minWrOutX = Mathf.Abs(outC.x) * Mathf.Lerp(0.80f, Mathf.Lerp(0.72f, 0.78f, cowT), nonXl)
+                                + Mathf.Lerp(0.019f, Mathf.Lerp(0.014f, 0.016f, cowT), nonXl) - wrGuardAdj;
+                tgtWrC.x = outSign * SoftMinAbs(Mathf.Abs(tgtWrC.x), minWrOutX, guardBand);
 
                 // Slightly align forearm Y with the lifted breast flank so the arm visibly moves with the breast mound
                 float dyBand = (mndC.y - Mathf.Lerp(elC.y, wrC.y, 0.35f)) * 0.25f;
