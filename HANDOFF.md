@@ -1,32 +1,30 @@
 # HANDOFF
 
 ## 1. 現在の目標と完了したこと
-- **現在の目標**: ローカル NVIDIA Kimodo（Workflow A）で生成した四つん這い低姿勢・水平前後グラインドモーション（`grind_v03`）を、Milltina 専用モーションとして仕上げ・承認のうえ **Workflow A Step 3（Unity 統合・Humanoid / Animator 設定）** へ進めること。
-- **完了済み（`feat/kimodo-grind` → `dev` マージ＆プッシュ完了: `f8eebb5`, `94612e5`, `22ad383`）**:
-  - **Kimodo 実行環境＆Hugging Face 認証確認完了**: RTX 5070 Ti（`15.9 GB` / `sm_120`, `torch 2.11.0+cu128`）＋ `TEXT_ENCODER_DEVICE=cpu` ＋ `meta-llama/Meta-Llama-3-8B-Instruct` 承認済み・モデルキャッシュ完了（`D:\vr-workspace\tools\hf_cache`、`Kimodo-SOMA-RP-v1` / `v1.2` / `LLM2Vec-Meta-Llama-3-8B` 取得済）。
-  - **Workflow A Step 1 完了（制約付き最新生成 `glide_step2_step4_v2`）**: `constraints_step2_step4-v2.json` ＋ `--model Kimodo-SOMA-RP-v1 --duration 8.0 --cfg_type separated --cfg_weight 1.0 4.5 --bvh --bvh_standard_tpose` で `240f / 30fps / 8.0s`（3往復サイクル）を生成（`chestY=0.350m`, `hipsY=0.365m`, 水平往復 `25.7cm`, `handDriftMax=0.000m`, `kneeDriftMax=1.3cm`, `loopDelta=0.000m`）。
-  - **Workflow A Step 2 完了（Blender リターゲット・接地補正・ループ化・プレビュー配信）**: 再利用可能スクリプト `work_blender/scripts/retarget_kimodo_to_milltina.py` を作成し、`glide_step2_step4_v2.bvh` を `Milltina_kisekae.fbx` へリターゲット（`45 bones`, `min_mesh_z=0.0m`, `chest_z=0.210..0.252m`, `chest_glide_y=17.0cm`, `hand_drift_max=1.1cm`, `loop_closure=0.0mm`）。`grind_v03.fbx` と Workbench プレビュー MP4（`VERIFY: PASS`）を出力・Discord 配信済み。
+- **現在の目標**: Kimodo＋Blender で生成済みの四つん這い低姿勢・水平前後グラインドモーション（`assets_ready/motions/grind_v03.fbx`, `240f / 30fps / 8.0s` = 3往復サイクル）を、**Workflow C（Unity Humanoid 取り込み・修正・派生・3体型診断／統合）** で仕上げること。
+- **完了済み（すべて `dev` コミット＆プッシュ済: `f304cd5`, `3fb7d38`, `56eb315`）**:
+  - **Video-to-3D（LosslessCut / QuickMagic）廃止・クリーンアップ完了**: `D:\vr-workspace\tools\losslesscut`, `assets_raw/videos_trimmed`, `assets_raw/motions_quickmagic`, `C:\Users\tsuka\AppData\Roaming\LosslessCut` を削除し、`AGENTS.md`・スキル・`references/README.md` から関連記述を削除。
+  - **Kimodo フォルダ構造整理完了**: `assets_raw/motions_kimodo/` を生成ごとのフォルダ（`grind/`, `grind_v02/`, `glide_step2_step3_loop/`, `glide_step2_step4_v2/`）へ分離し、各フォルダに生成物（`.bvh`/`.npz`）と使用 `constraints*.json` を格納（旧 `constraints/` フォルダ削除済）。
+  - **Kimodo×Google Drive 定常運用ループ整備完了**: Google Drive ブリッジ（`G:\マイドライブ\motions_kimodo_bridge`、初期 4 フォルダ同期＆Gemini `verify_result.json` 反映済）向けに `scripts/Sync-KimodoDrive.ps1`（`.bvh` 同期、`--bvh`/`--bvh_standard_tpose`、`.venv\Scripts\kimodo_gen.exe` 自動解決、`-DiagnoseOnly $true` プリフライト対応、疎通確認 `EXIT=0`）および `.agents/skills/kimodo-drive-runner/SKILL.md` を整備。
 
 ## 2. 変更・作成した主なファイルとパス
-- **Git 追跡・`dev` マージ済み**:
-  - `work_blender/scripts/retarget_kimodo_to_milltina.py`（Kimodo SOMA BVH → Milltina ワールド空間デルタ回転リターゲット・全フレーム接地補正・閉ループ化・Unity FBX 出力・PNG+ffmpeg H.264 Workbench プレビュー出力スクリプト）
-- **ローカル生成物（`.gitignore` / 未追跡、絶対に `git add` しない）**:
-  - Kimodo 生データ・制約（生成ごとにフォルダ分離）: `assets_raw/motions_kimodo/glide_step2_step4_v2/`（`glide_step2_step4_v2.{bvh,npz}`, `constraints_step2_step4-v2.json`）（旧版: `grind/`, `grind_v02/`, `glide_step2_step3_loop/`）
-  - リターゲット済み Unity FBX: `assets_ready/motions/grind_v03.fbx`（旧版: `grind_v01.fbx`, `grind_v02.fbx`）
-  - プレビュー MP4: `work_blender/previews/grind_v03_preview.mp4`（旧版: `grind_v01_preview.mp4`, `grind_v02_preview.mp4`）
-  - 既存の未追跡ローカル保持資産（`git add` 厳禁）: `assets_ready/`, `unity_project/Assets/GameCharacters/Common/Motions/VMD_{Girl,Hasami,Hasami_Derived,Hasami_Kneel_Derived,Plug,Socket,Socket_Kneel_Derived,Socket_Kneel_Derived_Mirrored}/`（および各 `.meta`）, `work_blender/scripts/inspect_superhero_parts.py`
+- **Git 追跡（`dev` 反映済）**:
+  - `scripts/Sync-KimodoDrive.ps1`（Google Drive ⇔ `work_kimodo/` ⇔ `assets_raw/motions_kimodo/` 非破壊同期＆`kimodo_gen` 実行スクリプト）
+  - `.agents/skills/kimodo-drive-runner/SKILL.md`（定常 Kimodo×Drive 運用ループ用スキル）
+  - `AGENTS.md`, `.agents/skills/blender-motion-pipeline/SKILL.md`, `.agents/skills/character-setup-ui/SKILL.md`, `references/README.md`, `.gitignore`（`work_kimodo/` 除外追加）
+  - `work_blender/scripts/retarget_kimodo_to_milltina.py`（Kimodo BVH → Milltina リターゲット＆FBX/Workbench MP4 出力）
+- **ローカル生成物・未追跡保持資産（`git add` 厳禁）**:
+  - リターゲット済 Unity FBX: `assets_ready/motions/grind_v03.fbx`（旧版: `grind_v01.fbx`, `grind_v02.fbx`）
+  - Kimodo 生データ・制約: `assets_raw/motions_kimodo/{grind,grind_v02,glide_step2_step3_loop,glide_step2_step4_v2}/`
+  - プレビュー MP4: `work_blender/previews/grind_v03_preview.mp4`
+  - 既存の未追跡ローカル保持資産: `assets_ready/`, `unity_project/Assets/GameCharacters/Common/Motions/VMD_{Girl,Hasami,Hasami_Derived,Hasami_Kneel_Derived,Plug,Socket,Socket_Kneel_Derived,Socket_Kneel_Derived_Mirrored}/`（および各 `.meta`）, `work_blender/scripts/inspect_superhero_parts.py`
 
 ## 3. 決定したルールや前提条件（`AGENTS.md` に無い今回の作業固有のもの）
-- **現在のブランチ**: `dev`（`origin/dev` と同期済）。次回作業開始時は `dev` から新規ブランチを切って進める。
-- **対象キャラ・仕様**: `grind` モーションのリターゲット対象は **`Milltina` のみ**（`Milltina_kisekae.fbx`）、**接地補正・ループ再生必須**。
-- **Kimodo 実行時の固有事項**:
-  - 実行時は `$env:HF_HOME="D:\vr-workspace\tools\hf_cache"`, `$env:TORCH_HOME="D:\vr-workspace\tools\torch_cache"`, `$env:TEXT_ENCODER_DEVICE="cpu"`, `$env:TEXT_ENCODER_MODE="local"` を設定する（`LLM2Vec` は Llama 3.0 固定で 3.1 へ差し替え不可）。
-  - プロンプト内のピリオド区切りは連続区間として解釈されるため、単一尺にしたい場合は1文にするか `--duration "t1 t2"` で明示する。
-  - Blender リターゲット用に `--bvh --bvh_standard_tpose` を付与する。
-- **Blender 5.3.0 固有事項**: `scene.render.image_settings.file_format = "FFMPEG"` は非対応のため、`retarget_kimodo_to_milltina.py` では PNG 連番出力 → `D:\vr-workspace\tools\ffmpeg\bin\ffmpeg.exe`（`libx264 / yuv420p`）で MP4 化している。
-- **既存の承認済み Animator 構成（非破壊維持）**: `CharacterMotionController.controller` は現在 15 ステート（`PostureMode=0` Kneel `0..7` + `PostureMode=1` Seiza `0..6`）。既存 15 ステートを壊さずに統合すること。
+- **現在のブランチ**: `dev`（`origin/dev` 同期済）。次の作業（`grind_v03` の Workflow C 修正）開始時は `dev` から新規ブランチ（例: `feat/grind-v03-workflow-c`）を切る。
+- **Workflow A 方針**: Text-to-3D（Kimodo）のみ（Video-to-3D は正式廃止）。新規 Kimodo 生成時は必ず `assets_raw/motions_kimodo/<run_name>/` へ生成ファイルと使用 `constraints*.json` を格納する。
+- **Kimodo×Google Drive 役割分離**: リモート（Gemini on `G:\マイドライブ\motions_kimodo_bridge\<job_slug>\`）が `.npz` 解析・4点 IK `constraints*.json`・`kimodo_run.json`・`verify_result.json` を担当。ローカルは `scripts/Sync-KimodoDrive.ps1` のみ実行（ローカルで `.npz` 解析や IK 制約生成を行わない／初回移行モードは再実行しない）。
+- **`grind_v03` 仕様・既存保護**: 対象キャラは `Milltina` のみ（接地補正・ループ再生必須）。`CharacterMotionController.controller` の既存承認済み 15 ステート（`PostureMode=0` Kneel `0..7` + `PostureMode=1` Seiza `0..6`）を非破壊維持すること。
 
 ## 4. 次に実行すべき具体的なタスク
-1. ユーザーから `grind_v03_preview.mp4` のレビュー結果を確認し、以下のいずれかを実行する（Mode 1：1 ステップずつ実施＆モバイル通知で停止）：
-   - **承認された場合（Workflow A Step 3 — Unity 統合）**: `dev` から新規ブランチを作成し、`assets_ready/motions/grind_v03.fbx`（必要に応じて 1 サイクル `80f` 切り出し要否を事前確認）を `unity_project/Assets/GameCharacters/` に配置し、`unity_project/Assets/Editor/PipelineTools/` の再利用ツールで Humanoid 設定・ループ設定・Animator 統合（組み込み先 `PostureMode` / `MotionIndex` はユーザー指定に従う）と数値検証を実施する。
-   - **調整が必要な場合（Step 1 または Step 2 再実行）**: `constraints.json` 更新による Kimodo 再生成、または `retarget_kimodo_to_milltina.py` の引数・IK 調整による `_v04` 出力＆プレビュー検証を行う。
+1. ユーザーから `grind_v03` を Workflow C で修正したい具体内容を確認する（①姿勢・ストローク・手/膝固定・1サイクル `80f` 切り出し等の動き調整か、②胸接触/SoftBody/HandIK/GPZ ソケット・プラグ付与/調整か、③想定 `PostureMode` や GPZ 仕様）。
+2. 方針確定後、`dev` から新規ブランチを作成し、Mode 1（1 ステップずつ検証・モバイル通知で停止）で `assets_ready/motions/grind_v03.fbx` を `unity_project/` へ Humanoid `.anim` として取り込み、数値診断（`EXIT=0`・カーブ/姿勢/3体型診断）から着手する。
