@@ -3145,12 +3145,18 @@ namespace VRGame.Editor.PipelineTools
                 float oppSpreadM = float.Parse(GetArg(args, "-oppSpreadMeters", "0.013"), CultureInfo.InvariantCulture);
                 float oppSpreadYawDeg = float.Parse(GetArg(args, "-oppSpreadYawDeg", "19.0"), CultureInfo.InvariantCulture);
                 string nipplePlugSide = GetArg(args, "-nipplePlug", "none");
+                string supinePartnerPrefab = GetArg(args, "-supinePartnerPrefab", "");
+                float supinePartnerScale = float.Parse(GetArg(args, "-supinePartnerScale", "1.0"), CultureInfo.InvariantCulture);
+                float supineLegSpreadDeg = float.Parse(GetArg(args, "-supineLegSpreadDeg", "36.0"), CultureInfo.InvariantCulture);
+                float supineArmDownDeg = float.Parse(GetArg(args, "-supineArmDownDeg", "58.0"), CultureInfo.InvariantCulture);
+                float supineGroinZOffset = float.Parse(GetArg(args, "-supineGroinZOffset", "0.0"), CultureInfo.InvariantCulture);
 
                 RecordMotionClipsPreview(
                     scenePath, motionFolder, outputMp4, tileW, tileH, fps, minClipSec,
                     variantIndex, extBreastGrab, extLiftMeters, extPitchDeg, extLatSqueeze, extInwardGather, extInwardYaw,
                     extFingerDimples, cameraFraming, frontAzDeg, sideAzDeg,
-                    showExternalHands, extHandsPrefab, extBackDepthM, extHandScale, oppSpreadM, oppSpreadYawDeg, nipplePlugSide);
+                    showExternalHands, extHandsPrefab, extBackDepthM, extHandScale, oppSpreadM, oppSpreadYawDeg, nipplePlugSide,
+                    supinePartnerPrefab, supinePartnerScale, supineLegSpreadDeg, supineArmDownDeg, supineGroinZOffset);
                 EditorApplication.Exit(0);
             }
             catch (Exception ex)
@@ -3185,7 +3191,12 @@ namespace VRGame.Editor.PipelineTools
             float extHandScale = 0f,
             float oppSpreadMeters = 0.013f,
             float oppSpreadYawDeg = 19.0f,
-            string nipplePlugSide = "none")
+            string nipplePlugSide = "none",
+            string supinePartnerPrefab = "",
+            float supinePartnerScale = 1.0f,
+            float supineLegSpreadDeg = 36.0f,
+            float supineArmDownDeg = 58.0f,
+            float supineGroinZOffset = 0.0f)
         {
             if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
                 throw new InvalidOperationException("GPU rendering is required for preview capture. Run Unity without -nographics.");
@@ -3382,6 +3393,24 @@ namespace VRGame.Editor.PipelineTools
                 nipplePlugRoot.SetActive(false);
             }
 
+            GameObject supinePartnerGo = null;
+            SkinnedMeshRenderer[] supinePartnerSmrs = null;
+            SupinePartnerPlacementTool.SupinePlacementResult supineRes = default;
+            if (!string.IsNullOrWhiteSpace(supinePartnerPrefab) && clips.Count > 0)
+            {
+                supineRes = SupinePartnerPlacementTool.SpawnAndPlaceSupinePartner(
+                    charGo, animator, ctrl, springBones, clips[0],
+                    supinePartnerPrefab, supinePartnerScale, supineLegSpreadDeg, supineArmDownDeg, supineGroinZOffset,
+                    runClearanceAudit: false);
+                supinePartnerGo = supineRes.Instance;
+                supinePartnerSmrs = supineRes.Renderers;
+                if (supinePartnerSmrs != null && supinePartnerSmrs.Length > 0)
+                {
+                    var pSwapped = SwapTransparentLilToonForBatchmode(supinePartnerSmrs);
+                    if (pSwapped != null && pSwapped.Count > 0) swappedMats.AddRange(pSwapped);
+                }
+            }
+
             bool prevAnimatorEnabled = animator.enabled;
             bool prevApplyRootMotion = animator.applyRootMotion;
             AnimatorCullingMode prevCulling = animator.cullingMode;
@@ -3422,6 +3451,7 @@ namespace VRGame.Editor.PipelineTools
                 // Progressive GPU / URP shader warm-up (prevents TDR on RTX 50-series)
                 foreach (var s in smrs) s.enabled = false;
                 if (extHandsSmr != null) extHandsSmr.enabled = false;
+                if (supinePartnerSmrs != null) foreach (var ps in supinePartnerSmrs) if (ps != null) ps.enabled = false;
                 cam.Render(); RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, tileW, tileH), 0, 0, false); RenderTexture.active = null; GL.Flush();
                 foreach (var s in smrs)
                 {
@@ -3433,10 +3463,24 @@ namespace VRGame.Editor.PipelineTools
                     extHandsSmr.enabled = true;
                     cam.Render(); RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, tileW, tileH), 0, 0, false); RenderTexture.active = null; GL.Flush();
                 }
+                if (supinePartnerSmrs != null)
+                {
+                    foreach (var ps in supinePartnerSmrs)
+                    {
+                        if (ps == null) continue;
+                        ps.enabled = true;
+                        cam.Render(); RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, tileW, tileH), 0, 0, false); RenderTexture.active = null; GL.Flush();
+                    }
+                }
 
                 // Pass 1: Pre-scan actual BakeMesh world AABB across all clips so camera framing is consistent & zero-crop
                 Vector3 bMin = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue);
                 Vector3 bMax = new Vector3(float.MinValue, float.MinValue, float.MinValue);
+                if (supinePartnerGo != null)
+                {
+                    bMin = Vector3.Min(bMin, supineRes.PartnerBoundsMin);
+                    bMax = Vector3.Max(bMax, supineRes.PartnerBoundsMax);
+                }
                 foreach (var clip in clips)
                 {
                     var scanGraph = PlayableGraph.Create("ScanBoundsGraph");
@@ -3810,6 +3854,7 @@ namespace VRGame.Editor.PipelineTools
                 animator.cullingMode = prevCulling;
                 if (extHandsRig != null) extHandsRig.Cleanup();
                 if (extRigHost != null) UnityEngine.Object.DestroyImmediate(extRigHost);
+                if (supinePartnerGo != null) UnityEngine.Object.DestroyImmediate(supinePartnerGo);
                 if (nipplePlugRoot != null) UnityEngine.Object.DestroyImmediate(nipplePlugRoot);
                 if (nipplePlugMat != null) UnityEngine.Object.DestroyImmediate(nipplePlugMat);
                 if (ctrl != null) ctrl.ClearExternalBreastHolds();
