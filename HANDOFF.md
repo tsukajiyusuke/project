@@ -1,30 +1,39 @@
 # HANDOFF
 
 ## 1. 現在の目標と完了したこと
-- **現在の目標**: Kimodo＋Blender で生成済みの四つん這い低姿勢・水平前後グラインドモーション（`assets_ready/motions/grind_v03.fbx`, `240f / 30fps / 8.0s` = 3往復サイクル）を、**Workflow C（Unity Humanoid 取り込み・修正・派生・3体型診断／統合）** で仕上げること。
-- **完了済み（すべて `dev` コミット＆プッシュ済: `f304cd5`, `3fb7d38`, `56eb315`）**:
-  - **Video-to-3D（LosslessCut / QuickMagic）廃止・クリーンアップ完了**: `D:\vr-workspace\tools\losslesscut`, `assets_raw/videos_trimmed`, `assets_raw/motions_quickmagic`, `C:\Users\tsuka\AppData\Roaming\LosslessCut` を削除し、`AGENTS.md`・スキル・`references/README.md` から関連記述を削除。
-  - **Kimodo フォルダ構造整理完了**: `assets_raw/motions_kimodo/` を生成ごとのフォルダ（`grind/`, `grind_v02/`, `glide_step2_step3_loop/`, `glide_step2_step4_v2/`）へ分離し、各フォルダに生成物（`.bvh`/`.npz`）と使用 `constraints*.json` を格納（旧 `constraints/` フォルダ削除済）。
-  - **Kimodo×Google Drive 定常運用ループ整備完了**: Google Drive ブリッジ（`G:\マイドライブ\motions_kimodo_bridge`、初期 4 フォルダ同期＆Gemini `verify_result.json` 反映済）向けに `scripts/Sync-KimodoDrive.ps1`（`.bvh` 同期、`--bvh`/`--bvh_standard_tpose`、`.venv\Scripts\kimodo_gen.exe` 自動解決、`-DiagnoseOnly $true` プリフライト対応、疎通確認 `EXIT=0`）および `.agents/skills/kimodo-drive-runner/SKILL.md` を整備。
+- **現在の目標**: `Milltina`（`Cow100` 基準、将来的に3体型対応）の四つん這い前後グラインドモーション（`Kimodo_Grind_v10`）と仰向けパートナー（`Superhero_Male_HeadlessNoShorts_v02`）の組み合わせを Workflow C で仕上げ、必要に応じて胸物理・接触/GPZ・`CharacterMotionController` へ統合すること。
+- **完了済み（`feat/grind-v03-workflow-c` `fe5ef4f` → `dev` マージ `6ada76a` & `origin/dev` プッシュ済）**:
+  - **Humanoid 取り込み＆モーション修正（`v03` → `v10`）**: `assets_ready/motions/grind_v03.fbx` を `Kimodo_Grind_v03.anim` として取り込み、`Kimodo_Grind_v10.anim` まで研磨（周期ガウス平滑化で微振動除去、正面視線 `HeadPitch=+2.0°`/`Yaw=0°`/`Roll=0°`、背中ストレート化 `SegBackArch=+2.7°`、膝の床固定 `LKnee/RKnee ZSpan=0.000m`・`FootPosErrMax=0.00mm`、上下動最小化 `HipsY=[0.294,0.300]m`/`ChestY=[0.323,0.334]m`/`HipsZSpan=0.108m`、胸下端 `BreastBotY≈0.200m` で仰向け股間 `GroinTopY=0.199m` の貫通を回避）。
+  - **新規モデル（`SuperheroMale`）恒久リプロポーション（`v02`）**: Blender でメッシュ＆リグごと体を `0.75×`（首なし身長 `1.574m → 1.181m`）、両手のみ `socket.vmd`（`ExternalTwoHandBreastGrabRig`）準拠の `0.601×`（手長 `12.87cm`）へ変換し前腕〜手首を C1 テーパー補間。Unity Humanoid（`52` ボーン・4ボーン・`Scale=(1,1,1)`）の `Superhero_Male_HeadlessNoShorts_v02.prefab` を作成。
+  - **仰向け配置・クリアランス診断＆プレビュー自動化**: `SupinePartnerPlacementTool.cs` を新設し `UnityPreviewRecorderTool.cs` に統合。`work_unity/previews/kimodo_grind_v10_supine_v02_cow100.mp4` を検証・納品済（`MinLegClear=+36.4mm`, `MinHandClear=+52.9mm`, `FloorMinY=0.0000m`）。
 
 ## 2. 変更・作成した主なファイルとパス
 - **Git 追跡（`dev` 反映済）**:
-  - `scripts/Sync-KimodoDrive.ps1`（Google Drive ⇔ `work_kimodo/` ⇔ `assets_raw/motions_kimodo/` 非破壊同期＆`kimodo_gen` 実行スクリプト）
-  - `.agents/skills/kimodo-drive-runner/SKILL.md`（定常 Kimodo×Drive 運用ループ用スキル）
-  - `AGENTS.md`, `.agents/skills/blender-motion-pipeline/SKILL.md`, `.agents/skills/character-setup-ui/SKILL.md`, `references/README.md`, `.gitignore`（`work_kimodo/` 除外追加）
-  - `work_blender/scripts/retarget_kimodo_to_milltina.py`（Kimodo BVH → Milltina リターゲット＆FBX/Workbench MP4 出力）
+  - `unity_project/Assets/Editor/PipelineTools/HumanoidFbxMotionImportTool.cs`（Blender FBX → Unity Humanoid `.anim` 抽出＆診断ツール）
+  - `unity_project/Assets/Editor/PipelineTools/HumanoidMotionPolishTool.cs`（振動除去・視線/背筋矯正・両脚2ボーンIK膝固定・閉ループ FootIK 同期ツール）
+  - `unity_project/Assets/Editor/PipelineTools/SupinePartnerPlacementTool.cs`（仰向けパートナー配置・脚開き/腕降ろし・胸下位置合わせ・脚/手クリアランス診断ツール）
+  - `unity_project/Assets/Editor/PipelineTools/UnityPreviewRecorderTool.cs`（`-supinePartnerPrefab` / `-supinePartnerScale` / `-supineLegSpreadDeg` / `-supineArmDownDeg` / `-supineGroinZOffset` 引数を追加）
+  - `work_blender/scripts/reproportion_superhero_v02.py`（`SuperheroMale` 恒久リプロポーション Blender スクリプト）
+  - `unity_project/Assets/GameCharacters/SuperheroMale/Superhero_Male_HeadlessNoShorts_v02.fbx`（LFS）& `Superhero_Male_HeadlessNoShorts_v02.prefab`
+  - `unity_project/Assets/GameCharacters/Common/Motions/Kimodo_Grind/Kimodo_Grind_v03.anim`（元クリップ）& `Kimodo_Grind_v10/Kimodo_Grind_v10.anim`（最新修正版）
 - **ローカル生成物・未追跡保持資産（`git add` 厳禁）**:
-  - リターゲット済 Unity FBX: `assets_ready/motions/grind_v03.fbx`（旧版: `grind_v01.fbx`, `grind_v02.fbx`）
-  - Kimodo 生データ・制約: `assets_raw/motions_kimodo/{grind,grind_v02,glide_step2_step3_loop,glide_step2_step4_v2}/`
-  - プレビュー MP4: `work_blender/previews/grind_v03_preview.mp4`
-  - 既存の未追跡ローカル保持資産: `assets_ready/`, `unity_project/Assets/GameCharacters/Common/Motions/VMD_{Girl,Hasami,Hasami_Derived,Hasami_Kneel_Derived,Plug,Socket,Socket_Kneel_Derived,Socket_Kneel_Derived_Mirrored}/`（および各 `.meta`）, `work_blender/scripts/inspect_superhero_parts.py`
+  - `assets_ready/`（`assets_ready/motions/grind_v03.fbx`, `assets_ready/characters/Superhero_Male_HeadlessNoShorts_v02.fbx` ほか）
+  - 中間反復モーション: `unity_project/Assets/GameCharacters/Common/Motions/Kimodo_Grind_v04` 〜 `Kimodo_Grind_v09`（および `.meta`）
+  - プレビュー動画: `work_unity/previews/kimodo_grind_v10_supine_v02_cow100.mp4` ほか `*.mp4`
+  - 既存未追跡保持資産: `unity_project/Assets/GameCharacters/Common/Motions/VMD_{Girl,Hasami,Hasami_Derived,Hasami_Kneel_Derived,Plug,Socket,Socket_Kneel_Derived,Socket_Kneel_Derived_Mirrored}/`（および `.meta`）, `work_blender/scripts/inspect_superhero_parts.py`
 
 ## 3. 決定したルールや前提条件（`AGENTS.md` に無い今回の作業固有のもの）
-- **現在のブランチ**: `dev`（`origin/dev` 同期済）。次の作業（`grind_v03` の Workflow C 修正）開始時は `dev` から新規ブランチ（例: `feat/grind-v03-workflow-c`）を切る。
-- **Workflow A 方針**: Text-to-3D（Kimodo）のみ（Video-to-3D は正式廃止）。新規 Kimodo 生成時は必ず `assets_raw/motions_kimodo/<run_name>/` へ生成ファイルと使用 `constraints*.json` を格納する。
-- **Kimodo×Google Drive 役割分離**: リモート（Gemini on `G:\マイドライブ\motions_kimodo_bridge\<job_slug>\`）が `.npz` 解析・4点 IK `constraints*.json`・`kimodo_run.json`・`verify_result.json` を担当。ローカルは `scripts/Sync-KimodoDrive.ps1` のみ実行（ローカルで `.npz` 解析や IK 制約生成を行わない／初回移行モードは再実行しない）。
-- **`grind_v03` 仕様・既存保護**: 対象キャラは `Milltina` のみ（接地補正・ループ再生必須）。`CharacterMotionController.controller` の既存承認済み 15 ステート（`PostureMode=0` Kneel `0..7` + `PostureMode=1` Seiza `0..6`）を非破壊維持すること。
+- **現在のブランチ**: `dev`（`origin/dev` 同期済）。次回作業開始時は `dev` から新規ブランチを切って着手する。
+- **Blender FBX → Unity Humanoid `.anim` 必須条件**:
+  - インポートは必ず `ModelImporterAvatarSetup.CreateFromThisModel`（`CopyFromOther` は骨格スケール不一致で RootT が10倍破綻）。
+  - `.anim` は `loopTime/loopBlend/loopBlendOrientation/loopBlendPositionY/loopBlendPositionXZ = true` かつ 閉ループ同期済 `LeftFootT/Q`・`RightFootT/Q` カーブ必須（未出力だと Unity `applyFootIK=true` で下半身が崩壊）。
+  - `Milltina` のバインド骨格は `Chest→Neck` に約 `+10.4°` の固有後傾があるため、背中反り評価はボーン回転角だけでなく `POLISH_BACK_PROFILE`（`SegBackArch`）で行う。
+- **仰向けパートナー前提**: `Superhero_Male_HeadlessNoShorts_v02.prefab` は恒久リプロポーション済のため常に `Scale = 1.0` で使用。検証済配置パラメータは `-supinePartnerScale 1.0 -supineLegSpreadDeg 48.0 -supineArmDownDeg 48.0 -supineGroinZOffset 0.08`。
+- **胸物理・既存資産保護**: 現時点の `Kimodo_Grind_v10` プレビューは `VRMSpringBone`（マシュマロPB再現プリセット）を適用済だが、**外部接触コライダー/押し潰し（GPZ プラグ・手グラブ）は未適用**。`CharacterMotionController.controller` の既存承認済 15 ステート（`PostureMode=0` Kneel `0..7` + `PostureMode=1` Seiza `0..6`）と `MilltinaMotionTest.unity` は非破壊維持すること。
+- **Kimodo×Google Drive 運用分離**: Workflow A 再実行が必要な場合はローカルで `.npz` 解析・IK 制約生成を行わず `scripts/Sync-KimodoDrive.ps1` のみ使用する。
 
 ## 4. 次に実行すべき具体的なタスク
-1. ユーザーから `grind_v03` を Workflow C で修正したい具体内容を確認する（①姿勢・ストローク・手/膝固定・1サイクル `80f` 切り出し等の動き調整か、②胸接触/SoftBody/HandIK/GPZ ソケット・プラグ付与/調整か、③想定 `PostureMode` や GPZ 仕様）。
-2. 方針確定後、`dev` から新規ブランチを作成し、Mode 1（1 ステップずつ検証・モバイル通知で停止）で `assets_ready/motions/grind_v03.fbx` を `unity_project/` へ Humanoid `.anim` として取り込み、数値診断（`EXIT=0`・カーブ/姿勢/3体型診断）から着手する。
+1. ユーザーから `work_unity/previews/kimodo_grind_v10_supine_v02_cow100.mp4` のレビュー結果を確認し、姿勢・高さ・ストローク・パートナー位置の追加微調整要否を確定する。
+2. `dev` から新規ブランチを作成し、承認後の次工程を Mode 1（1ステップずつ数値診断→承認）で進める：
+   - （必要時）`Cow100` / `Cow0` / `PlusXL` 3体型でのクリアランス・胸物理・接触/GPZ（または外部両手グラブ）の適用・診断。
+   - 確定クリップを `CharacterMotionController.controller` の既存15ステートを壊さずに統合し、`MilltinaMotionTest.unity` 等で動作確認。
