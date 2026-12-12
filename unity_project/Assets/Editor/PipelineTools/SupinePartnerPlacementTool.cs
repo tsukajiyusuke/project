@@ -98,6 +98,7 @@ namespace VRGame.Editor.PipelineTools
                 float plugBreastSquish = float.Parse(GetArg(args, "-supinePlugBreastSquish", "0.70"), CultureInfo.InvariantCulture);
                 string chestDeltaArg = GetArg(args, "-chestHeightDeltaY", "auto");
                 string kneeShiftArg = GetArg(args, "-kneeBackShift", "auto");
+                bool verifyGpuSquish = string.Equals(GetArg(args, "-verifyGpuSquish", "false"), "true", StringComparison.OrdinalIgnoreCase);
 
                 var clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(clipPath);
                 if (clip == null) throw new FileNotFoundException($"AnimationClip not found: {clipPath}");
@@ -163,10 +164,16 @@ namespace VRGame.Editor.PipelineTools
 
                 if (enableSupinePlug)
                 {
-                    SolveSupineGroinVerticalPlug(
+                    var plugRes = SolveSupineGroinVerticalPlug(
                         charGo, animator, ctrl, gpz, springBones, clip, res,
                         plugBaseEmbed, plugZOffset, plugTiltOverrideDeg, plugSternumClearMm,
                         plugBreastPush, plugBreastSquish, runGpzAudit: true, chestHeightDeltaY: chestHeightDeltaY, kneeBackShift: kneeBackShift);
+                    if (verifyGpuSquish)
+                    {
+                        VerifyGpuUndersideSquishOrtho(
+                            charGo, animator, ctrl, gpz, springBones, clip, res, plugRes,
+                            plugBreastPush, plugBreastSquish, chestHeightDeltaY, kneeBackShift);
+                    }
                 }
 
                 if (ctrl != null) ctrl.ClearExternalPlugCapsule();
@@ -412,28 +419,39 @@ namespace VRGame.Editor.PipelineTools
             PoseSupineArmRelaxed(pLUpperArm, pLLowerArm, pLHand, armDownDeg);
             PoseSupineArmRelaxed(pRUpperArm, pRLowerArm, pRHand, armDownDeg);
 
-            // 5) Bake posed partner mesh to ground exact floor minY = 0.000m AND compute groin center & groin top Y
+            // 5) Bake posed partner mesh to ground exact floor minY = 0.000m AND compute anatomical groin center (CrotchApexMinZ + 1.0cm)
             Vector3 pMin = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue);
             Vector3 pMax = new Vector3(float.MinValue, float.MinValue, float.MinValue);
+            Vector3 boneGroin = (pLUpperLeg != null && pRUpperLeg != null)
+                ? 0.5f * (pLUpperLeg.position + pRUpperLeg.position)
+                : (pHips != null ? pHips.position : Vector3.zero);
+            float hipsRefZ = pHips != null ? pHips.position.z : boneGroin.z;
+            float preCrotchMinZ = float.PositiveInfinity;
             foreach (var s in pSmrs)
             {
                 var verts = BakeWorldVerts(s, tmpBake);
                 for (int i = 0; i < verts.Length; i++)
                 {
-                    pMin = Vector3.Min(pMin, verts[i]);
-                    pMax = Vector3.Max(pMax, verts[i]);
+                    Vector3 wp = verts[i];
+                    pMin = Vector3.Min(pMin, wp);
+                    pMax = Vector3.Max(pMax, wp);
+                    // Measure true midline anatomical crotch apex (lowest Z along |x - pelvisCenter.x| < 1.5cm below Hips)
+                    if (Mathf.Abs(wp.x - boneGroin.x) < 0.015f && wp.z < hipsRefZ + 0.05f && wp.z > hipsRefZ - 0.30f)
+                    {
+                        if (wp.z < preCrotchMinZ) preCrotchMinZ = wp.z;
+                    }
                 }
             }
 
-            // Groin center: midpoint of hip sockets (crotch/groin sits right at the hip-socket / pubic junction!)
-            Vector3 curGroin = (pLUpperLeg != null && pRUpperLeg != null)
-                ? 0.5f * (pLUpperLeg.position + pRUpperLeg.position)
-                : (pHips != null ? pHips.position : Vector3.zero);
-            if (pHips != null && pLUpperLeg != null && pRUpperLeg != null)
+            // Groin anchor: exact anatomical crotch apex + 3.0 cm headward (+Z)
+            Vector3 curGroin = boneGroin;
+            if (preCrotchMinZ < float.PositiveInfinity)
             {
-                // Blend slightly toward hip sockets (groin/pubic area is slightly caudal to Hips center, right between hip sockets)
-                Vector3 hipMid = 0.5f * (pLUpperLeg.position + pRUpperLeg.position);
-                curGroin = Vector3.Lerp(pHips.position, hipMid, 0.75f);
+                curGroin.z = preCrotchMinZ + 0.030f;
+            }
+            else if (pHips != null && pLUpperLeg != null && pRUpperLeg != null)
+            {
+                curGroin = Vector3.Lerp(pHips.position, boneGroin, 0.75f);
             }
 
             Vector3 shift = new Vector3(
@@ -442,9 +460,10 @@ namespace VRGame.Editor.PipelineTools
                 (breastMidT0.z + groinZOffset) - curGroin.z);
             partnerGo.transform.position += shift;
 
-            // Recompute final groin, bounds, and groin top skin Y after final placement
+            // Recompute final groin, bounds, and exact local skin surface Y right at finalGroin (tight 2.5cm footprint so plug root sits flush!)
             Vector3 finalGroin = curGroin + shift;
             float groinTopY = 0f;
+            float groinTopYWide = 0f;
             pMin = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue);
             pMax = new Vector3(float.MinValue, float.MinValue, float.MinValue);
             var partnerAllVerts = new List<Vector3>(8192);
@@ -457,8 +476,12 @@ namespace VRGame.Editor.PipelineTools
                     Vector3 wp = verts[i];
                     pMin = Vector3.Min(pMin, wp);
                     pMax = Vector3.Max(pMax, wp);
-                    if (Mathf.Abs(wp.x - finalGroin.x) < 0.08f && Mathf.Abs(wp.z - finalGroin.z) < 0.08f)
+                    float dxG = Mathf.Abs(wp.x - finalGroin.x);
+                    float dzG = Mathf.Abs(wp.z - finalGroin.z);
+                    if (dxG < 0.025f && dzG < 0.025f)
                         groinTopY = Mathf.Max(groinTopY, wp.y);
+                    if (dxG < 0.055f && dzG < 0.055f)
+                        groinTopYWide = Mathf.Max(groinTopYWide, wp.y);
                     if (i % 2 == 0)
                     {
                         partnerAllVerts.Add(wp);
@@ -467,6 +490,7 @@ namespace VRGame.Editor.PipelineTools
                     }
                 }
             }
+            if (groinTopY <= 0.001f) groinTopY = groinTopYWide;
 
             res.Instance = partnerGo;
             res.Renderers = pSmrs;
@@ -718,20 +742,60 @@ namespace VRGame.Editor.PipelineTools
             }
             float partnerSupportPlaneY = measuredPartnerSupportY + 0.0005f;
 
-            // Classify Milltina_body vertices into breast (wB >= 0.25), strictly Left/Right breast, legs (wLeg >= 0.35), vs non-breast torso/sternum (wB < 0.20)
+            // Classify Milltina_body vertices into breast (wB >= 0.25), transition (0.05 <= wB < 0.25), strictly Left/Right breast, legs (wLeg >= 0.35), vs non-breast torso/sternum (wB < 0.20)
             var sternumCandidateIndices = new List<int>(4096);
             var breastVertIndices = new List<int>(2048);
+            var breastAllMaskAuditIndices = new List<int>(3072);
+            var breastAllMaskValues = new List<float>(3072);
+            var breastAllWeights = new List<float>(3072);
             var breastLeftIndices = new List<int>(1024);
             var breastRightIndices = new List<int>(1024);
             var legVertIndices = new List<int>(2048);
             var breastEdgesA = new List<int>(4096);
             var breastEdgesB = new List<int>(4096);
             var breastEdgesRestLen = new List<float>(4096);
+
+            // Inspect real GPZ shader & sample actual _GPZ_Mask texture (R channel at uv0) for honest GPU penetration verification
+            string bodyMatShaderName = "None";
+            string gpzMaskName = "None";
+            bool bodyMatHasNoSquishKw = false;
+            float bodyMatSquishEnable = -1f;
+            Texture2D readableMaskTex = null;
+            if (bodySmr != null && bodySmr.sharedMaterials != null && bodySmr.sharedMaterials.Length > 0)
+            {
+                Material bMat = bodySmr.sharedMaterials[0];
+                if (bMat != null)
+                {
+                    bodyMatShaderName = bMat.shader != null ? bMat.shader.name : "NullShader";
+                    bodyMatHasNoSquishKw = bMat.IsKeywordEnabled("GPZ_NO_SQUISH");
+                    if (bMat.HasProperty("_GPZ_SquishEnable")) bodyMatSquishEnable = bMat.GetFloat("_GPZ_SquishEnable");
+                    if (bMat.HasProperty("_GPZ_Mask"))
+                    {
+                        Texture rawMask = bMat.GetTexture("_GPZ_Mask");
+                        if (rawMask != null)
+                        {
+                            gpzMaskName = rawMask.name;
+                            int mw = Mathf.Clamp(rawMask.width, 64, 1024);
+                            int mh = Mathf.Clamp(rawMask.height, 64, 1024);
+                            var tmpRt = RenderTexture.GetTemporary(mw, mh, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear);
+                            var prevActive = RenderTexture.active;
+                            Graphics.Blit(rawMask, tmpRt);
+                            RenderTexture.active = tmpRt;
+                            readableMaskTex = new Texture2D(mw, mh, TextureFormat.RGBA32, false, true);
+                            readableMaskTex.ReadPixels(new Rect(0, 0, mw, mh), 0, 0);
+                            readableMaskTex.Apply(false, false);
+                            RenderTexture.active = prevActive;
+                            RenderTexture.ReleaseTemporary(tmpRt);
+                        }
+                    }
+                }
+            }
             if (bodySmr != null && bodySmr.sharedMesh != null && ctrl != null && ctrl.breastLeft != null && ctrl.breastRight != null)
             {
                 var mesh = bodySmr.sharedMesh;
                 var bones = bodySmr.bones;
                 var bws = mesh.boneWeights;
+                var uv0s = mesh.uv;
                 var bBoneSetL = new HashSet<int>();
                 var bBoneSetR = new HashSet<int>();
                 var legBoneSet = new HashSet<int>();
@@ -766,6 +830,20 @@ namespace VRGame.Editor.PipelineTools
                                + (legBoneSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
                     if (wLeg >= 0.35f) legVertIndices.Add(vi);
                     float wB = wL + wR;
+                    if (wB >= 0.05f)
+                    {
+                        float mVal = 1.0f;
+                        if (readableMaskTex != null && uv0s != null && vi < uv0s.Length)
+                        {
+                            Vector2 uv = uv0s[vi];
+                            float u = uv.x - Mathf.Floor(uv.x);
+                            float v = uv.y - Mathf.Floor(uv.y);
+                            mVal = readableMaskTex.GetPixelBilinear(u, v).r;
+                        }
+                        breastAllMaskAuditIndices.Add(vi);
+                        breastAllMaskValues.Add(mVal);
+                        breastAllWeights.Add(wB);
+                    }
                     if (wB >= 0.25f)
                     {
                         breastVertIndices.Add(vi);
@@ -1074,6 +1152,20 @@ namespace VRGame.Editor.PipelineTools
                     float gpuMinBreastPartnerGapMm = float.PositiveInfinity;
                     int gpuMaxPartnerPenVerts = 0;
                     float gpuMaxSquishMm = 0f;
+                    float realMaskedGpuMinGapMm = float.PositiveInfinity;
+                    int realMaskedGpuMaxPenVerts = 0;
+                    int realMaskedTransPenVerts = 0;
+                    float maskMinOnCpuPen = 1.0f;
+                    float maskMinOnGpuPen = 1.0f;
+                    float worstRealGpuPartnerY = 0f;
+                    float worstRealGpuMask = 1f;
+                    float worstRealGpuWB = 0f;
+                    Vector2 worstRealGpuUV = Vector2.zero;
+                    Vector3 worstRealGpuPos = Vector3.zero;
+                    var uv0sForLog = bodySmr != null && bodySmr.sharedMesh != null ? bodySmr.sharedMesh.uv : null;
+                    float fullPartnerMaxYUnderBreasts = 0f;
+                    float breastMaxZObserved = float.NegativeInfinity;
+                    float breastMinZObserved = float.PositiveInfinity;
                     float partnerSurfYMin = float.PositiveInfinity, partnerSurfYMax = float.NegativeInfinity;
                     float partnerSurfYLeftMax = float.NegativeInfinity, partnerSurfYRightMax = float.NegativeInfinity;
                     Vector3 worstPenBreastPos = Vector3.zero;
@@ -1296,6 +1388,88 @@ namespace VRGame.Editor.PipelineTools
                                 }
                                 if (framePenVerts > maxPartnerPenVerts) maxPartnerPenVerts = framePenVerts;
                                 if (frameGpuPenVerts > gpuMaxPartnerPenVerts) gpuMaxPartnerPenVerts = frameGpuPenVerts;
+
+                                // Honest FULL-BODY + REAL _GPZ_Mask UV audit across ALL wB >= 0.05 vertices vs ALL partnerAllVertsFull (no Z truncation!)
+                                int frameRealGpuPen = 0;
+                                int frameTransPen = 0;
+                                for (int idx = 0; idx < breastAllMaskAuditIndices.Count; idx++)
+                                {
+                                    Vector3 bv = verts[breastAllMaskAuditIndices[idx]];
+                                    float maskVal = breastAllMaskValues[idx];
+                                    float wBVal = breastAllWeights[idx];
+                                    if (bv.z > breastMaxZObserved) breastMaxZObserved = bv.z;
+                                    if (bv.z < breastMinZObserved) breastMinZObserved = bv.z;
+
+                                    Vector3 bvGpu = bv;
+                                    if (maskVal > 0.001f)
+                                    {
+                                        Vector3 v = bv - sqOriginW;
+                                        float d = -v.y;
+                                        float over = d - sqStop;
+                                        if (over > -sqFall)
+                                        {
+                                            Vector3 lat = new Vector3(v.x, 0f, v.z);
+                                            float r = lat.magnitude;
+                                            float wPlate = 1.0f - Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((r - sqRad * 0.7f) / Mathf.Max(1e-4f, sqRad * 0.3f)));
+                                            float kDepth = 1.0f - Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((d - sqDepth) / Mathf.Max(1e-4f, sqDepth * 0.25f)));
+                                            float kLim   = 1.0f - Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((over - sqLim) / Mathf.Max(1e-4f, sqLim * 0.5f)));
+                                            float sqK = Mathf.Clamp01(sqStr) * wPlate * maskVal * kDepth * kLim;
+                                            if (sqK > 0f)
+                                            {
+                                                float h = Mathf.Clamp01(0.5f + 0.5f * over / Mathf.Max(1e-5f, sqFall));
+                                                float s = over * h + sqFall * h * (1.0f - h);
+                                                float push = Mathf.Min(s * sqK, sqLim);
+                                                if (push > 1e-6f)
+                                                {
+                                                    bvGpu.y += push;
+                                                    if (r > 1e-5f)
+                                                    {
+                                                        float sprW = Mathf.Clamp01(r / Mathf.Max(1e-4f, sqRad * 0.3f));
+                                                        bvGpu += (lat / r) * (push * sqSpr * sprW);
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Check against ENTIRE partner mesh (groin, belly, ribcage, pecs, thighs, arms!)
+                                    float fullTopY = -1f, fullBotY = 999f;
+                                    for (int pi = 0; pi < partnerAllVertsFull.Count; pi++)
+                                    {
+                                        Vector3 pw = partnerAllVertsFull[pi];
+                                        float ddx = pw.x - bvGpu.x;
+                                        float ddz = pw.z - bvGpu.z;
+                                        if (ddx * ddx + ddz * ddz < 0.022f * 0.022f)
+                                        {
+                                            if (pw.y > fullTopY) fullTopY = pw.y;
+                                            if (pw.y < fullBotY) fullBotY = pw.y;
+                                        }
+                                    }
+                                    if (fullTopY > 0f)
+                                    {
+                                        if (fullTopY > fullPartnerMaxYUnderBreasts) fullPartnerMaxYUnderBreasts = fullTopY;
+                                        if (bv.y < fullTopY && maskVal < maskMinOnCpuPen) maskMinOnCpuPen = maskVal;
+                                        if (bvGpu.y < fullTopY && bvGpu.y >= fullBotY - 0.015f)
+                                        {
+                                            frameRealGpuPen++;
+                                            if (wBVal < 0.25f) frameTransPen++;
+                                            if (maskVal < maskMinOnGpuPen) maskMinOnGpuPen = maskVal;
+                                        }
+                                        float realGapMm = (bvGpu.y - fullTopY) * 1000f;
+                                        if (realGapMm < realMaskedGpuMinGapMm)
+                                        {
+                                            realMaskedGpuMinGapMm = realGapMm;
+                                            worstRealGpuPos = bvGpu;
+                                            worstRealGpuPartnerY = fullTopY;
+                                            worstRealGpuMask = maskVal;
+                                            worstRealGpuWB = wBVal;
+                                            int origVi = breastAllMaskAuditIndices[idx];
+                                            if (uv0sForLog != null && origVi < uv0sForLog.Length) worstRealGpuUV = uv0sForLog[origVi];
+                                        }
+                                    }
+                                }
+                                if (frameRealGpuPen > realMaskedGpuMaxPenVerts) realMaskedGpuMaxPenVerts = frameRealGpuPen;
+                                if (frameTransPen > realMaskedTransPenVerts) realMaskedTransPenVerts = frameTransPen;
                             }
 
                             // Exact Milltina leg (thigh/knee/shin/foot) vs ALL supine partner body/pelvis/leg 3D intersection audit
@@ -1390,6 +1564,14 @@ namespace VRGame.Editor.PipelineTools
                             partnerSurfYMin, partnerSurfYMax, partnerSurfYLeftMax, partnerSurfYRightMax,
                             worstPenBreastPos.x, worstPenBreastPos.y, worstPenBreastPos.z, worstPenPartnerY,
                             partnerSupportPlaneY, gpuMinBreastPartnerGapMm, gpuMaxPartnerPenVerts, gpuMaxSquishMm));
+                        Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                            "SUPINE_BREAST_REAL_MASK_AUDIT: Shader={0} NoSquishKw={1} MatSqEn={2:F0} MaskTex={3} | AllBreastZ=[{4:F3}..{5:F3}]m (PlugZ={6:F3}m) FullPartnerMaxYUnderBreasts={7:F3}m | MaskMinOnCpuPen={8:F3} MaskMinOnGpuPen={9:F3} | RealMaskedGpuMinGap={10:+0.0;-0.0}mm RealGpuPenVertsMax={11} (TransZone={12}) WorstRealGpuAt=({13:F3},{14:F3},{15:F3}) vs PartnerY={16:F3} (Mask={17:F3} wB={18:F2} UV=({19:F4},{20:F4}))",
+                            bodyMatShaderName, bodyMatHasNoSquishKw, bodyMatSquishEnable, gpzMaskName,
+                            breastMinZObserved, breastMaxZObserved, plugBaseW.z, fullPartnerMaxYUnderBreasts,
+                            maskMinOnCpuPen, maskMinOnGpuPen,
+                            realMaskedGpuMinGapMm, realMaskedGpuMaxPenVerts, realMaskedTransPenVerts,
+                            worstRealGpuPos.x, worstRealGpuPos.y, worstRealGpuPos.z, worstRealGpuPartnerY,
+                            worstRealGpuMask, worstRealGpuWB, worstRealGpuUV.x, worstRealGpuUV.y));
                     }
                     if (minLegPartnerSignedMm < float.PositiveInfinity)
                     {
@@ -1418,6 +1600,7 @@ namespace VRGame.Editor.PipelineTools
                 }
             }
 
+            if (readableMaskTex != null) UnityEngine.Object.DestroyImmediate(readableMaskTex);
             UnityEngine.Object.DestroyImmediate(tmpBake);
             milltinaAnimator.enabled = prevEnabled;
             milltinaAnimator.applyRootMotion = prevRootMotion;
@@ -1543,6 +1726,374 @@ namespace VRGame.Editor.PipelineTools
             upperArm.rotation = Quaternion.AngleAxis(bestAngle, Vector3.up) * origRot;
         }
 
+        /// <summary>
+        /// Real RTX GPU orthographic side-view verification of GPZ_Squish underside flattening:
+        /// renders Milltina_body alone with Squish OFF vs Squish ON, and SupinePartner alone from the exact same
+        /// orthographic side camera to prove directly from rendered GPU pixels whether GPZ_Squish executes and
+        /// keeps Milltina's breasts strictly above the supine partner's body silhouette.
+        /// </summary>
+        private static void VerifyGpuUndersideSquishOrtho(
+            GameObject milltinaGo,
+            Animator milltinaAnimator,
+            SoftBodyBreastController ctrl,
+            GPZOpenXRContactBridge gpz,
+            VRMSpringBone[] springBones,
+            AnimationClip referenceClip,
+            SupinePlacementResult supineRes,
+            SupineVerticalPlugResult plugRes,
+            float breastPushGain,
+            float breastSquishGain,
+            float chestHeightDeltaY,
+            float kneeBackShift)
+        {
+            if (milltinaGo == null || milltinaAnimator == null || gpz == null || referenceClip == null) return;
+            SkinnedMeshRenderer bodySmr = gpz.bodySkinnedMesh;
+            if (bodySmr == null) return;
+
+            var tmpPlugGo = new GameObject("__GpuVerifyPlug");
+            tmpPlugGo.transform.position = plugRes.PlugBaseWorld;
+            tmpPlugGo.transform.rotation = plugRes.PlugRotationWorld;
+
+            var camGo = new GameObject("__GpuVerifyOrthoCam");
+            var cam = camGo.AddComponent<Camera>();
+            cam.orthographic = true;
+            float orthoHalfH = 0.22f; // Y span = 0.44m centered at y = 0.22m -> [0.00m .. 0.44m]
+            cam.orthographicSize = orthoHalfH;
+            cam.aspect = 1.0f;        // Z span = 0.44m centered at plugBase.z + 0.08m -> [-0.14m .. +0.30m]
+            // Full breast-width slab (forearms temporarily collapsed during ortho capture so 100% of PlusXL breast width is visible!)
+            cam.nearClipPlane = 1.50f - 0.18f;
+            cam.farClipPlane  = 1.50f + 0.18f;
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = Color.black;
+            float centerY = 0.22f;
+            float centerZ = plugRes.PlugBaseWorld.z + 0.08f;
+            camGo.transform.position = new Vector3(plugRes.PlugBaseWorld.x + 1.5f, centerY, centerZ);
+            camGo.transform.LookAt(new Vector3(plugRes.PlugBaseWorld.x, centerY, centerZ), Vector3.up);
+
+            int resPx = 256;
+            var rt = new RenderTexture(resPx, resPx, 24, RenderTextureFormat.ARGB32);
+            var tex = new Texture2D(resPx, resPx, TextureFormat.RGBA32, false);
+            cam.targetTexture = rt;
+
+            var allSceneRenderers = UnityEngine.Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None);
+            var savedEnabled = new bool[allSceneRenderers.Length];
+            for (int i = 0; i < allSceneRenderers.Length; i++)
+            {
+                savedEnabled[i] = allSceneRenderers[i].enabled;
+                allSceneRenderers[i].enabled = false;
+            }
+
+            var graph = PlayableGraph.Create("GpuVerifyOrthoGraph");
+            try
+            {
+                graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+                var aOut = AnimationPlayableOutput.Create(graph, "Anim", milltinaAnimator);
+                var aPlay = AnimationClipPlayable.Create(graph, referenceClip);
+                aPlay.SetApplyFootIK(true);
+                aPlay.SetApplyPlayableIK(false);
+                aOut.SetSourcePlayable(aPlay);
+                graph.Play();
+
+                float dt = 1f / 30f;
+                float clipLen = Mathf.Max(0.1f, referenceClip.length);
+                if (ctrl != null)
+                {
+                    ctrl.SetExternalPlugCapsule(plugRes.PlugBaseWorld, plugRes.PlugTipWorld, plugRes.PlugRadiusM, breastPushGain, breastSquishGain);
+                    ctrl.SetExternalSupportSurface(plugRes.PartnerSupportSurfaceY, 0.14f, 0.35f);
+                    ctrl.ResetSimulationState();
+                }
+                gpz.activeSocketMode = CleavageSocketMode.Vertical;
+                gpz.worldPlugTransform = tmpPlugGo.transform;
+                gpz.enableSoftPlugTilt = false;
+                gpz.enableCleavageDent = true;
+                gpz.enableRodShadow = true;
+
+                // Settle to deepest breast-hang frame (~t = 0.5 * clipLen or scan 24 frames for lowest CPU breast Y)
+                for (int w = 0; w < 24; w++)
+                {
+                    aPlay.SetTime((w * dt) % clipLen);
+                    graph.Evaluate(0f);
+                    AllFoursUpperBodyPostureRig.ApplyUpperBodyHeightDelta(milltinaAnimator, chestHeightDeltaY, out _, out _, kneeBackShiftMeters: kneeBackShift);
+                    if (springBones != null)
+                        foreach (var sb in springBones) if (sb != null && sb.isActiveAndEnabled) sb.ManualUpdate(dt);
+                    if (ctrl != null) ctrl.StepSoftBody(dt);
+                    gpz.ApplyGPZContactsToRenderer();
+                }
+
+                // Progressive GPU warm-up (empty render first)
+                cam.Render();
+                GL.Flush();
+
+                Color32[] RenderAndRead()
+                {
+                    cam.Render();
+                    RenderTexture.active = rt;
+                    tex.ReadPixels(new Rect(0, 0, resPx, resPx), 0, 0, false);
+                    tex.Apply(false, false);
+                    RenderTexture.active = null;
+                    GL.Flush();
+                    return tex.GetPixels32();
+                }
+
+                // 1) Render SupinePartner silhouette alone
+                if (supineRes.Renderers != null)
+                    foreach (var pr in supineRes.Renderers) if (pr != null) pr.enabled = true;
+                var pxPartner = RenderAndRead();
+                if (supineRes.Renderers != null)
+                    foreach (var pr in supineRes.Renderers) if (pr != null) pr.enabled = false;
+
+                // Temporarily collapse Milltina's forearms/legs out of the side-ortho silhouette so ONLY her chest/breasts are measured
+                Transform lLowArm = milltinaAnimator.GetBoneTransform(HumanBodyBones.LeftLowerArm);
+                Transform rLowArm = milltinaAnimator.GetBoneTransform(HumanBodyBones.RightLowerArm);
+                Vector3 savedLLAScale = lLowArm != null ? lLowArm.localScale : Vector3.one;
+                Vector3 savedRLAScale = rLowArm != null ? rLowArm.localScale : Vector3.one;
+                if (lLowArm != null) lLowArm.localScale = Vector3.zero;
+                if (rLowArm != null) rLowArm.localScale = Vector3.zero;
+
+                // Log all bodySmr materials & submesh count
+                var matInfos = new List<string>();
+                for (int mi = 0; mi < bodySmr.sharedMaterials.Length; mi++)
+                {
+                    var sm = bodySmr.sharedMaterials[mi];
+                    if (sm == null) { matInfos.Add($"[{mi}]=NULL"); continue; }
+                    string mName = sm.HasProperty("_GPZ_Mask") && sm.GetTexture("_GPZ_Mask") != null ? sm.GetTexture("_GPZ_Mask").name : "None";
+                    matInfos.Add($"[{mi}]={sm.name}({(sm.shader != null ? sm.shader.name : "null")},NoSq={sm.IsKeywordEnabled("GPZ_NO_SQUISH")},Mask={mName})");
+                }
+                Debug.Log($"SUPINE_GPU_MATS: Submeshes={bodySmr.sharedMesh.subMeshCount} Mats={string.Join("; ", matInfos)} | SquishDistL={gpz.LastSquishDistL:F4}");
+
+                // 2) Render Milltina_body alone with Squish OFF
+                bodySmr.enabled = true;
+                gpz.SetExternalUndersideSquishPlane(false);
+                gpz.ApplyGPZContactsToRenderer();
+                var pxOff = RenderAndRead();
+
+                // 3) Render Milltina_body alone with Squish ON (exact production parameters)
+                gpz.SetExternalUndersideSquishPlane(true, plugRes.PartnerSupportSurfaceY, 1.0f, 0.062f, 0.008f, 0.65f, 0.26f);
+                gpz.ApplyGPZContactsToRenderer();
+                var pxOn = RenderAndRead();
+
+                // 4) Diagnostic test: override _VRChatContact_Data_GPZ_SqC[8].y = 1.0f (non-denormal float!) to test GPU FTZ hypothesis
+                var testMpb = new MaterialPropertyBlock();
+                bodySmr.GetPropertyBlock(testMpb);
+                var testDat = new Vector4[9];
+                testDat[8] = new Vector4(0f, 1.0f, 0f, 0f);
+                testMpb.SetVectorArray("_VRChatContact_Data_GPZ_SqC", testDat);
+                bodySmr.SetPropertyBlock(testMpb);
+                var pxOnNonDenorm = RenderAndRead();
+
+                // 5) Diagnostic test: also override _GPZ_Mask = whiteTexture to isolate mask holes vs shader math
+                testMpb.SetTexture("_GPZ_Mask", Texture2D.whiteTexture);
+                bodySmr.SetPropertyBlock(testMpb);
+                var pxOnWhiteMask = RenderAndRead();
+
+                // Restore production MPB
+                gpz.ApplyGPZContactsToRenderer();
+
+                void EvalSilhouette(string tag, Color32[] pxBody, Color32[] pxRefOff)
+                {
+                    float zMin = plugRes.PlugBaseWorld.z - 0.10f;
+                    float zMax = plugRes.PlugBaseWorld.z + 0.22f;
+                    float bMinY = 999f, pMaxY = 0f, minGap = 999f;
+                    int ovCols = 0, dPx = 0;
+                    float wZ = 0f, wBY = 0f, wPY = 0f;
+                    for (int x = 0; x < resPx; x++)
+                    {
+                        float u = (x + 0.5f) / resPx;
+                        float worldZ = centerZ + (u - 0.5f) * (2f * orthoHalfH);
+                        if (worldZ < zMin || worldZ > zMax) continue;
+                        float cP = -1f, cB = 999f;
+                        for (int y = 0; y < resPx; y++)
+                        {
+                            int idx = y * resPx + x;
+                            float v = (y + 0.5f) / resPx;
+                            float worldY = centerY + (v - 0.5f) * (2f * orthoHalfH);
+                            bool isP = (pxPartner[idx].r + pxPartner[idx].g + pxPartner[idx].b) > 15;
+                            bool isB = (pxBody[idx].r + pxBody[idx].g + pxBody[idx].b) > 15;
+                            bool isR = (pxRefOff[idx].r + pxRefOff[idx].g + pxRefOff[idx].b) > 15;
+                            if (isB != isR) dPx++;
+                            if (isP && worldY > cP) cP = worldY;
+                            if (worldY >= 0.11f && worldY <= 0.34f && isB && worldY < cB) cB = worldY;
+                        }
+                        if (cP > pMaxY) pMaxY = cP;
+                        if (cB < bMinY) bMinY = cB;
+                        if (cP > 0f && cB < 900f)
+                        {
+                            float g = (cB - cP) * 1000f;
+                            if (g < minGap) { minGap = g; wZ = worldZ; wBY = cB; wPY = cP; }
+                            if (g < -1.0f) ovCols++;
+                        }
+                    }
+                    Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                        "SUPINE_GPU_ORTHO_{0}: MinY={1:F3}m MinGap={2:+0.0;-0.0}mm OverlapCols={3} DiffVsOffPx={4} WorstAtZ={5:F3}m(BodyY={6:F3} vs PartnerY={7:F3})",
+                        tag, bMinY, minGap, ovCols, dPx, wZ, wBY, wPY));
+                }
+
+                EvalSilhouette("OFF", pxOff, pxOff);
+                EvalSilhouette("PROD", pxOn, pxOff);
+                EvalSilhouette("NONDENORM", pxOnNonDenorm, pxOff);
+                EvalSilhouette("WHITEMASK", pxOnWhiteMask, pxOff);
+
+                // Inspect EVERY Milltina_body vertex in the ortho corridor (|x|<=0.135, z in [zMin..zMax], y in [0.11..0.203])
+                // regardless of wB, to find the EXACT vertices missed by Milltina_GPZ_BreastMask!
+                {
+                    var bMesh = new Mesh();
+                    bodySmr.BakeMesh(bMesh, false);
+                    var bVerts = bMesh.vertices;
+                    var bL2W = bodySmr.transform.localToWorldMatrix;
+                    var sMesh = bodySmr.sharedMesh;
+                    var uvs = sMesh.uv;
+                    var bws = sMesh.boneWeights;
+                    var bones = bodySmr.bones;
+                    var bSet = new HashSet<int>();
+                    if (ctrl != null && ctrl.breastLeft != null)
+                    {
+                        var tSet = new HashSet<Transform>(ctrl.breastLeft.GetComponentsInChildren<Transform>(true));
+                        for (int bi = 0; bi < bones.Length; bi++) if (bones[bi] != null && tSet.Contains(bones[bi])) bSet.Add(bi);
+                    }
+                    if (ctrl != null && ctrl.breastRight != null)
+                    {
+                        var tSet = new HashSet<Transform>(ctrl.breastRight.GetComponentsInChildren<Transform>(true));
+                        for (int bi = 0; bi < bones.Length; bi++) if (bones[bi] != null && tSet.Contains(bones[bi])) bSet.Add(bi);
+                    }
+                    // Load raw PNG bytes directly so there is ZERO Graphics.Blit Y-flip ambiguity!
+                    Texture2D rawPng = new Texture2D(2, 2, TextureFormat.RGBA32, false, true);
+                    string maskFullPath = Path.Combine(Application.dataPath, "GameCharacters/Milltina/Materials/Milltina_GPZ_BreastMask.png");
+                    if (File.Exists(maskFullPath)) rawPng.LoadImage(File.ReadAllBytes(maskFullPath));
+
+                    int totalLowVerts = 0, lowMaskVerts = 0, zeroMaskVerts = 0;
+                    float minLowMask = 1f, minLowY = 999f;
+                    var sampleLogs = new List<string>();
+                    var zeroLogs = new List<string>();
+                    for (int vi = 0; vi < bVerts.Length; vi++)
+                    {
+                        Vector3 wp = bL2W.MultiplyPoint3x4(bVerts[vi]);
+                        if (Mathf.Abs(wp.x - plugRes.PlugBaseWorld.x) > 0.135f) continue;
+                        if (wp.z < plugRes.PlugBaseWorld.z - 0.10f || wp.z > plugRes.PlugBaseWorld.z + 0.22f) continue;
+                        if (wp.y < 0.11f || wp.y >= plugRes.PartnerSupportSurfaceY) continue;
+                        totalLowVerts++;
+                        Vector2 uv = vi < uvs.Length ? uvs[vi] : Vector2.zero;
+                        float mDirect = rawPng.GetPixelBilinear(uv.x, uv.y).r;
+                        float mFlipped = rawPng.GetPixelBilinear(uv.x, 1f - uv.y).r;
+                        var bw = vi < bws.Length ? bws[vi] : default;
+                        float wB = (bSet.Contains(bw.boneIndex0) ? bw.weight0 : 0f)
+                                 + (bSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f)
+                                 + (bSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f)
+                                 + (bSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                        if (mDirect < 0.95f)
+                        {
+                            lowMaskVerts++;
+                            string topBone = (bw.boneIndex0 >= 0 && bw.boneIndex0 < bones.Length && bones[bw.boneIndex0] != null) ? bones[bw.boneIndex0].name : "?";
+                            if (mDirect < 0.05f)
+                            {
+                                zeroMaskVerts++;
+                                if (zeroLogs.Count < 8)
+                                {
+                                    zeroLogs.Add(string.Format(CultureInfo.InvariantCulture,
+                                        "vi={0} pos=({1:F3},{2:F3},{3:F3}) uv=({4:F3},{5:F3}) mDir={6:F2} wB={7:F2} b0={8}({9:F2})",
+                                        vi, wp.x, wp.y, wp.z, uv.x, uv.y, mDirect, wB, topBone, bw.weight0));
+                                }
+                            }
+                            if (mDirect < minLowMask) minLowMask = mDirect;
+                            if (wp.y < minLowY) minLowY = wp.y;
+                            if (sampleLogs.Count < 4)
+                            {
+                                sampleLogs.Add(string.Format(CultureInfo.InvariantCulture,
+                                    "vi={0} pos=({1:F3},{2:F3},{3:F3}) uv=({4:F3},{5:F3}) mDir={6:F2} wB={7:F2} b0={8}({9:F2})",
+                                    vi, wp.x, wp.y, wp.z, uv.x, uv.y, mDirect, wB, topBone, bw.weight0));
+                            }
+                        }
+                    }
+                    Debug.Log($"SUPINE_GPU_MISSED_VERTS: TotalBelowPlane={totalLowVerts} LowMask(<0.95)={lowMaskVerts} ZeroMask(<0.05)={zeroMaskVerts} MinMask={minLowMask:F3} MinMissedY={minLowY:F3}m | ZeroSamples: {string.Join(" || ", zeroLogs)} | LowSamples: {string.Join(" || ", sampleLogs)}");
+                    UnityEngine.Object.DestroyImmediate(rawPng);
+                    UnityEngine.Object.DestroyImmediate(bMesh);
+                }
+
+                if (lLowArm != null) lLowArm.localScale = savedLLAScale;
+                if (rLowArm != null) rLowArm.localScale = savedRLAScale;
+
+                // Measure breast Z corridor (exclude hands/knees: look only at Z within [plugBase.z - 0.12 .. plugBase.z + 0.24] and Y within [0.10 .. 0.34])
+                float zColMin = plugRes.PlugBaseWorld.z - 0.10f;
+                float zColMax = plugRes.PlugBaseWorld.z + 0.22f;
+                float offMinY = 999f, onMinY = 999f, partnerMaxYInCorridor = 0f;
+                float minColGapOffMm = 999f, minColGapOnMm = 999f;
+                int overlapColsOff = 0, overlapColsOn = 0;
+                int diffPixels = 0;
+                float worstOnZ = 0f, worstOnBodyY = 0f, worstOnPartnerY = 0f;
+
+                // Camera at +X looking toward -X: screen X=0 is right (+Z), screen X=resPx-1 is left (-Z)
+                // Wait: cross(up=(0,1,0), forward=(-1,0,0)) = (0,0,+1) -> camera.right = +Z! So X=0 is -Z, X=resPx-1 is +Z!
+                for (int x = 0; x < resPx; x++)
+                {
+                    float u = (x + 0.5f) / resPx;
+                    float worldZ = centerZ + (u - 0.5f) * (2f * orthoHalfH);
+                    if (worldZ < zColMin || worldZ > zColMax) continue;
+
+                    float colPartnerTopY = -1f;
+                    float colOffBotY = 999f;
+                    float colOnBotY = 999f;
+
+                    for (int y = 0; y < resPx; y++)
+                    {
+                        int idx = y * resPx + x;
+                        float v = (y + 0.5f) / resPx;
+                        float worldY = centerY + (v - 0.5f) * (2f * orthoHalfH);
+                        bool isP = (pxPartner[idx].r + pxPartner[idx].g + pxPartner[idx].b) > 15;
+                        bool isOff = (pxOff[idx].r + pxOff[idx].g + pxOff[idx].b) > 15;
+                        bool isOn = (pxOn[idx].r + pxOn[idx].g + pxOn[idx].b) > 15;
+                        if (isOff != isOn) diffPixels++;
+                        if (isP && worldY > colPartnerTopY) colPartnerTopY = worldY;
+                        // Exclude arms/hands/shins near floor (y < 0.11m): breasts hang in y >= 0.11m
+                        if (worldY >= 0.11f && worldY <= 0.34f)
+                        {
+                            if (isOff && worldY < colOffBotY) colOffBotY = worldY;
+                            if (isOn && worldY < colOnBotY) colOnBotY = worldY;
+                        }
+                    }
+
+                    if (colPartnerTopY > partnerMaxYInCorridor) partnerMaxYInCorridor = colPartnerTopY;
+                    if (colOffBotY < offMinY) offMinY = colOffBotY;
+                    if (colOnBotY < onMinY) onMinY = colOnBotY;
+
+                    if (colPartnerTopY > 0f && colOffBotY < 900f)
+                    {
+                        float gOff = (colOffBotY - colPartnerTopY) * 1000f;
+                        if (gOff < minColGapOffMm) minColGapOffMm = gOff;
+                        if (gOff < -1.0f) overlapColsOff++;
+                    }
+                    if (colPartnerTopY > 0f && colOnBotY < 900f)
+                    {
+                        float gOn = (colOnBotY - colPartnerTopY) * 1000f;
+                        if (gOn < minColGapOnMm)
+                        {
+                            minColGapOnMm = gOn;
+                            worstOnZ = worldZ;
+                            worstOnBodyY = colOnBotY;
+                            worstOnPartnerY = colPartnerTopY;
+                        }
+                        if (gOn < -1.0f) overlapColsOn++;
+                    }
+                }
+
+                Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                    "SUPINE_GPU_ORTHO_VERIFY: SupportPlaneY={0:F3}m PartnerMaxY={1:F3}m | SquishOFF_MinY={2:F3}m (MinGap={3:+0.0;-0.0}mm OverlapCols={4}) | SquishON_MinY={5:F3}m (MinGap={6:+0.0;-0.0}mm OverlapCols={7}) DiffPx={8} | WorstOnAtZ={9:F3}m (BodyY={10:F3} vs PartnerY={11:F3})",
+                    plugRes.PartnerSupportSurfaceY, partnerMaxYInCorridor,
+                    offMinY, minColGapOffMm, overlapColsOff,
+                    onMinY, minColGapOnMm, overlapColsOn, diffPixels,
+                    worstOnZ, worstOnBodyY, worstOnPartnerY));
+            }
+            finally
+            {
+                if (graph.IsValid()) graph.Destroy();
+                for (int i = 0; i < allSceneRenderers.Length; i++)
+                    if (allSceneRenderers[i] != null) allSceneRenderers[i].enabled = savedEnabled[i];
+                cam.targetTexture = null;
+                UnityEngine.Object.DestroyImmediate(rt);
+                UnityEngine.Object.DestroyImmediate(tex);
+                UnityEngine.Object.DestroyImmediate(camGo);
+                UnityEngine.Object.DestroyImmediate(tmpPlugGo);
+            }
+        }
+
         private static string GetArg(string[] args, string key, string fallback)
         {
             for (int i = 0; i < args.Length - 1; i++)
@@ -1551,6 +2102,246 @@ namespace VRGame.Editor.PipelineTools
                     return args[i + 1];
             }
             return fallback;
+        }
+
+        /// <summary>
+        /// Reusable batch tool: spawns the supine partner &amp; solved GPZ Vertical Plug, hides Milltina completely,
+        /// and captures a crisp 3-angle side-by-side PNG (Side 90° | Top-Oblique | Front-3/4) to inspect exact
+        /// plug root placement relative to the supine partner's pelvis/groin anatomy.
+        /// </summary>
+        public static void CaptureSupinePlugPreviewImageBatch()
+        {
+            try
+            {
+                string[] args = Environment.GetCommandLineArgs();
+                string scenePath = GetArg(args, "-scenePath", DefaultScenePath);
+                string clipPath = GetArg(args, "-clipPath", "Assets/GameCharacters/Common/Motions/Kimodo_Grind_v11/Kimodo_Grind_v11.anim");
+                string partnerPrefabPath = GetArg(args, "-partnerPrefab", "Assets/GameCharacters/SuperheroMale/Superhero_Male_HeadlessNoShorts_v02.prefab");
+                string outputPng = GetArg(args, "-outputPng", "work_unity/previews/supine_plug_placement_nomilltina.png");
+                int variantIndex = int.Parse(GetArg(args, "-variantIndex", "2"), CultureInfo.InvariantCulture);
+                float partnerScale = float.Parse(GetArg(args, "-partnerScale", "1.0"), CultureInfo.InvariantCulture);
+                float legSpreadDeg = float.Parse(GetArg(args, "-legSpreadDeg", "54.0"), CultureInfo.InvariantCulture);
+                float armDownDeg = float.Parse(GetArg(args, "-armDownDeg", "48.0"), CultureInfo.InvariantCulture);
+                float groinZOffset = float.Parse(GetArg(args, "-groinZOffset", "0.0"), CultureInfo.InvariantCulture);
+                float plugBaseEmbed = float.Parse(GetArg(args, "-supinePlugBaseEmbed", "0.004"), CultureInfo.InvariantCulture);
+                float plugZOffset = float.Parse(GetArg(args, "-supinePlugZOffset", "0.0"), CultureInfo.InvariantCulture);
+                float plugTiltOverrideDeg = float.Parse(GetArg(args, "-supinePlugTiltDeg", "-1.0"), CultureInfo.InvariantCulture);
+                float plugSternumClearMm = float.Parse(GetArg(args, "-supinePlugSternumClearMm", "3.0"), CultureInfo.InvariantCulture);
+                float plugBreastPush = float.Parse(GetArg(args, "-supinePlugBreastPush", "0.28"), CultureInfo.InvariantCulture);
+                float plugBreastSquish = float.Parse(GetArg(args, "-supinePlugBreastSquish", "0.70"), CultureInfo.InvariantCulture);
+                string chestDeltaArg = GetArg(args, "-chestHeightDeltaY", "auto");
+                string kneeShiftArg = GetArg(args, "-kneeBackShift", "auto");
+                int panelW = int.Parse(GetArg(args, "-panelW", "512"), CultureInfo.InvariantCulture);
+                int panelH = int.Parse(GetArg(args, "-panelH", "512"), CultureInfo.InvariantCulture);
+
+                var clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(clipPath);
+                if (clip == null) throw new FileNotFoundException($"AnimationClip not found: {clipPath}");
+
+                Scene scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+                if (!scene.IsValid()) throw new InvalidOperationException($"Failed to open scene: {scenePath}");
+
+                var harness = UnityEngine.Object.FindFirstObjectByType<SoftBodyTestHarness>();
+                GameObject charGo = null;
+                if (harness != null)
+                {
+                    harness.PrepareDeterministicDemo();
+                    int safeIdx = Mathf.Clamp(variantIndex, 0, Mathf.Max(0, harness.variantInstances.Length - 1));
+                    harness.SelectVariant(safeIdx);
+                    if (harness.handTargetTransform != null) harness.handTargetTransform.gameObject.SetActive(false);
+                    if (harness.physicsHand != null) harness.physicsHand.gameObject.SetActive(false);
+                    if (harness.variantInstances != null && harness.variantInstances.Length > safeIdx)
+                        charGo = harness.variantInstances[safeIdx];
+                }
+
+                var animator = charGo != null
+                    ? charGo.GetComponentInChildren<Animator>(true)
+                    : UnityEngine.Object.FindFirstObjectByType<Animator>();
+                if (animator == null) throw new InvalidOperationException("No Animator found on character.");
+                if (charGo == null) charGo = animator.gameObject;
+
+                var ctrl = charGo.GetComponentInChildren<SoftBodyBreastController>(true);
+                var gpz = charGo.GetComponentInChildren<GPZOpenXRContactBridge>(true);
+                var springBones = charGo.GetComponentsInChildren<VRMSpringBone>(true);
+                for (int i = 0; i < springBones.Length; i++)
+                {
+                    springBones[i].m_updateType = VRMSpringBone.SpringBoneUpdateType.Manual;
+                    springBones[i].Setup(force: true);
+                }
+                if (ctrl != null)
+                {
+                    ctrl.EnsurePreset();
+                    ctrl.ApplyBodyShape();
+                    ctrl.SyncSpringBoneFromPreset();
+                    ctrl.ClearExternalBreastHolds();
+                    ctrl.ClearExternalPlugCapsule();
+                    ctrl.StepSoftBody(1f / 30f);
+                }
+                if (gpz != null)
+                {
+                    gpz.CacheReferences();
+                    gpz.CalibrateCleavageSockets(true);
+                }
+
+                float chestHeightDeltaY = string.Equals(chestDeltaArg, "auto", StringComparison.OrdinalIgnoreCase)
+                    ? AllFoursUpperBodyPostureRig.GetRecommendedChestDeltaY(ctrl)
+                    : float.Parse(chestDeltaArg, CultureInfo.InvariantCulture);
+                float kneeBackShift = string.Equals(kneeShiftArg, "auto", StringComparison.OrdinalIgnoreCase)
+                    ? AllFoursUpperBodyPostureRig.GetRecommendedKneeBackShift(ctrl)
+                    : float.Parse(kneeShiftArg, CultureInfo.InvariantCulture);
+
+                var res = SpawnAndPlaceSupinePartner(
+                    charGo, animator, ctrl, springBones, clip,
+                    partnerPrefabPath, partnerScale, legSpreadDeg, armDownDeg, groinZOffset,
+                    runClearanceAudit: false, chestHeightDeltaY: chestHeightDeltaY, kneeBackShift: kneeBackShift);
+
+                var plugRes = SolveSupineGroinVerticalPlug(
+                    charGo, animator, ctrl, gpz, springBones, clip, res,
+                    plugBaseEmbed, plugZOffset, plugTiltOverrideDeg, plugSternumClearMm,
+                    plugBreastPush, plugBreastSquish, runGpzAudit: false, chestHeightDeltaY: chestHeightDeltaY, kneeBackShift: kneeBackShift);
+
+                GameObject plugRoot = CreateSupineVerticalPlugVisual(plugRes, out Material plugMat);
+
+                // Measure anatomical Z landmarks on the supine partner (Hips, HipSocketMid, and actual midline crotch apex!)
+                var pAnim = res.Instance.GetComponentInChildren<Animator>(true);
+                float pHipsZ = (pAnim != null && pAnim.GetBoneTransform(HumanBodyBones.Hips) != null) ? pAnim.GetBoneTransform(HumanBodyBones.Hips).position.z : plugRes.PlugBaseWorld.z;
+                float pHipMidZ = pHipsZ;
+                if (pAnim != null && pAnim.GetBoneTransform(HumanBodyBones.LeftUpperLeg) != null && pAnim.GetBoneTransform(HumanBodyBones.RightUpperLeg) != null)
+                    pHipMidZ = 0.5f * (pAnim.GetBoneTransform(HumanBodyBones.LeftUpperLeg).position.z + pAnim.GetBoneTransform(HumanBodyBones.RightUpperLeg).position.z);
+
+                float crotchMinZ = 999f;
+                float crotchMidTopY = 0f;
+                if (res.Renderers != null)
+                {
+                    var pBake = new Mesh();
+                    foreach (var ps in res.Renderers)
+                    {
+                        if (ps == null || !ps.enabled || ps.sharedMesh == null) continue;
+                        var pvv = BakeWorldVerts(ps, pBake);
+                        for (int i = 0; i < pvv.Length; i++)
+                        {
+                            Vector3 wp = pvv[i];
+                            if (Mathf.Abs(wp.x - plugRes.PlugBaseWorld.x) < 0.015f && wp.z < pHipsZ + 0.05f && wp.z > pHipsZ - 0.30f)
+                            {
+                                if (wp.z < crotchMinZ) crotchMinZ = wp.z;
+                                if (wp.y > crotchMidTopY) crotchMidTopY = wp.y;
+                            }
+                        }
+                    }
+                    UnityEngine.Object.DestroyImmediate(pBake);
+                }
+
+                // Hide Milltina completely (all variants & active character!)
+                if (harness != null && harness.variantInstances != null)
+                {
+                    foreach (var vi in harness.variantInstances)
+                        if (vi != null) vi.SetActive(false);
+                }
+                charGo.SetActive(false);
+
+                // Render 3 crisp views of supine partner + plug:
+                //   Panel 0: Side 90 deg (feet=-Z on left, head=+Z on right)
+                //   Panel 1: Top-Oblique (az=25 deg, el=58 deg) showing pelvic/groin attachment clearly
+                //   Panel 2: Front-3/4 (az=52 deg, el=22 deg) natural 3D view
+                var camGo = new GameObject("__SupinePlugPreviewCam");
+                var cam = camGo.AddComponent<Camera>();
+                cam.fieldOfView = 34f;
+                cam.nearClipPlane = 0.04f;
+                cam.farClipPlane = 20f;
+                cam.clearFlags = CameraClearFlags.SolidColor;
+                cam.backgroundColor = new Color(0.18f, 0.20f, 0.24f, 1.0f);
+
+                var rt = new RenderTexture(panelW, panelH, 24, RenderTextureFormat.ARGB32);
+                cam.targetTexture = rt;
+
+                // Progressive GPU warm-up (RTX 50-series TDR guard)
+                if (res.Renderers != null) foreach (var pr in res.Renderers) if (pr != null) pr.enabled = false;
+                plugRoot.SetActive(false);
+                cam.Render();
+                GL.Flush();
+                if (res.Renderers != null)
+                {
+                    foreach (var pr in res.Renderers)
+                    {
+                        if (pr == null) continue;
+                        pr.enabled = true;
+                        cam.Render();
+                        GL.Flush();
+                    }
+                }
+                plugRoot.SetActive(true);
+                cam.Render();
+                GL.Flush();
+
+                Vector3 target = new Vector3(
+                    plugRes.PlugBaseWorld.x,
+                    Mathf.Lerp(plugRes.PlugBaseWorld.y, plugRes.PlugTipWorld.y, 0.25f) - 0.02f,
+                    plugRes.PlugBaseWorld.z);
+
+                var views = new (float az, float el, float dist)[]
+                {
+                    ( 90f,  8f, 0.72f), // Panel 0: Pure Side (Left = Feet -Z, Right = Head +Z)
+                    (150f, 52f, 0.80f), // Panel 1: Feet-Side Top-Oblique (clear crotch/groin view between spread legs)
+                    ( 45f, 24f, 0.80f), // Panel 2: Head-Side 3/4 Perspective
+                };
+
+                var combined = new Texture2D(panelW * views.Length, panelH, TextureFormat.RGB24, false);
+                var panelTex = new Texture2D(panelW, panelH, TextureFormat.RGB24, false);
+
+                try
+                {
+                    for (int vi = 0; vi < views.Length; vi++)
+                    {
+                        float az = views[vi].az * Mathf.Deg2Rad;
+                        float el = views[vi].el * Mathf.Deg2Rad;
+                        float d  = views[vi].dist;
+                        Vector3 offset = new Vector3(
+                            Mathf.Sin(az) * Mathf.Cos(el),
+                            Mathf.Sin(el),
+                            Mathf.Cos(az) * Mathf.Cos(el)) * d;
+                        camGo.transform.position = target + offset;
+                        camGo.transform.LookAt(target, Vector3.up);
+                        cam.Render();
+                        RenderTexture.active = rt;
+                        panelTex.ReadPixels(new Rect(0, 0, panelW, panelH), 0, 0, false);
+                        panelTex.Apply(false, false);
+                        RenderTexture.active = null;
+                        GL.Flush();
+
+                        combined.SetPixels(vi * panelW, 0, panelW, panelH, panelTex.GetPixels());
+                    }
+                    combined.Apply(false, false);
+
+                    string absOut = Path.IsPathRooted(outputPng)
+                        ? outputPng
+                        : Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", outputPng));
+                    Directory.CreateDirectory(Path.GetDirectoryName(absOut));
+                    File.WriteAllBytes(absOut, combined.EncodeToPNG());
+
+                    Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                        "SUPINE_PLUG_IMAGE_DIAG: Output={0} Size={1}x{2} | PlugBase=({3:F3},{4:F3},{5:F3}) Tilt={6:F1}deg | PartnerHipsZ={7:F3}m HipMidZ={8:F3}m CrotchApexMinZ={9:F3}m | PlugAheadOfCrotchApex={10:+0.0;-0.0}mm",
+                        outputPng, combined.width, combined.height,
+                        plugRes.PlugBaseWorld.x, plugRes.PlugBaseWorld.y, plugRes.PlugBaseWorld.z, plugRes.SolvedTiltHeadDeg,
+                        pHipsZ, pHipMidZ, crotchMinZ, (plugRes.PlugBaseWorld.z - crotchMinZ) * 1000f));
+                }
+                finally
+                {
+                    cam.targetTexture = null;
+                    UnityEngine.Object.DestroyImmediate(rt);
+                    UnityEngine.Object.DestroyImmediate(panelTex);
+                    UnityEngine.Object.DestroyImmediate(combined);
+                    UnityEngine.Object.DestroyImmediate(camGo);
+                    if (plugRoot != null) UnityEngine.Object.DestroyImmediate(plugRoot);
+                    if (plugMat != null) UnityEngine.Object.DestroyImmediate(plugMat);
+                    if (res.Instance != null) UnityEngine.Object.DestroyImmediate(res.Instance);
+                }
+
+                EditorApplication.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("SUPINE_PLUG_IMAGE_ERROR: " + ex);
+                EditorApplication.Exit(1);
+            }
         }
     }
 }

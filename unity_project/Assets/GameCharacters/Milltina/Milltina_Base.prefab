@@ -1009,6 +1009,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
       insertIndex: -1
       addedObject: {fileID: 8762750867277383141}
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 4246183103133988081}
     - targetCorrespondingSourceObject: {fileID: 827075974287967996, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
       insertIndex: -1
       addedObject: {fileID: 1356728079941554701}
@@ -1458,6 +1461,13 @@ MonoBehaviour:
   armSquishPressMeters: 0
   armNormalDentRadiusMeters: 0.028
   armNormalDentDepthMeters: 0.016
+  externalUndersideSquishEnabled: 0
+  externalUndersidePlaneY: 0.2
+  externalUndersideSquishStrength: 1
+  externalUndersideSquishMaxMeters: 0.048
+  externalUndersideFalloffMeters: 0.014
+  externalUndersideSpreadBulge: 0.62
+  externalUndersidePlateRadiusMeters: 0.24
   externalTwoHandGrabEnabled: 0
   externalTwoHandGrabIsLeft: 0
   externalTwoHandGrabWeight: 1
@@ -1467,6 +1477,24 @@ MonoBehaviour:
   externalGrabEnableFingerDimples: 1
   externalGrabFingerDepthMeters: 0.0028
   externalGrabFingerRadiusMeters: 0.018
+--- !u!114 &4246183103133988081
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4280309404601117153}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ae2c60329575c7a488aac3110b9cc9bc, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.AllFoursUpperBodyPostureController
+  animator: {fileID: 7407659157732387105}
+  softBody: {fileID: 4552472364589445052}
+  allFoursActive: 0
+  cow0ChestDeltaY: -0.015
+  plusXlChestDeltaY: 0.005
+  plusXlKneeBackShift: 0.045
 --- !u!1 &4385804957261992524 stripped
 GameObject:
   m_CorrespondingSourceObject: {fileID: 827075974287967996, guid: 8dae3751877050640892fda95bde8d7f, type: 3}

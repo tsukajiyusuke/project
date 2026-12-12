@@ -35,6 +35,9 @@ namespace VRGame.SoftBody
         [Range(0f, 0.024f)] public float oppositeOutwardMeters = 0.013f;
         [Range(0f, 24f)] public float oppositeOutwardYawDeg = 19.0f;
 
+        [Header("Optional All-Fours Supine Grind Posture Adaptation (PostureMode=2)")]
+        public bool enableAllFoursPosture = false;
+
         [Header("Optional Per-State Hand/Arm Contact Mode Override")]
         public bool overrideContactMode = false;
         public HandContactMode stateContactMode = HandContactMode.BreastSurfaceSocketIK;
@@ -53,6 +56,7 @@ namespace VRGame.SoftBody
         private SelfHandBreastRigController _cachedCtrl;
         private SoftBodyBreastController _cachedSoftBody;
         private GPZOpenXRContactBridge _cachedGpz;
+        private AllFoursUpperBodyPostureController _cachedAllFours;
 
         private SelfHandBreastRigController Resolve(Animator animator)
         {
@@ -71,11 +75,33 @@ namespace VRGame.SoftBody
                 _cachedGpz = animator.GetComponentInParent<GPZOpenXRContactBridge>()
                           ?? animator.GetComponentInChildren<GPZOpenXRContactBridge>(true);
             }
+            if (_cachedAllFours == null && animator != null)
+            {
+                _cachedAllFours = animator.GetComponentInParent<AllFoursUpperBodyPostureController>()
+                               ?? animator.GetComponentInChildren<AllFoursUpperBodyPostureController>(true);
+            }
             return _cachedCtrl;
         }
 
         private void PushTargets(SelfHandBreastRigController ctrl)
         {
+            if (_cachedAllFours != null)
+                _cachedAllFours.SetAllFoursActive(enableAllFoursPosture);
+
+            if (enableAllFoursPosture)
+            {
+                if (_cachedSoftBody != null) _cachedSoftBody.ClearExternalBreastHolds();
+                if (_cachedGpz != null)
+                {
+                    _cachedGpz.SetExternalTwoHandBreastGrab(false);
+                    _cachedGpz.activeSocketMode = cleavageSocketMode;
+                }
+                ctrl.SetInteractionTargets(0f, 0f, 0f, 0f, blendSpeed, 0f, 0f, cleavageSocketMode);
+                ctrl.ClearContactModeOverride();
+                ctrl.ClearJointAngleOverrides();
+                return;
+            }
+
             if (enableExternalBreastGrab)
             {
                 ctrl.SetInteractionTargets(0f, 0f, 0f, 0f, blendSpeed, 0f, 0f, cleavageSocketMode);
@@ -158,6 +184,16 @@ namespace VRGame.SoftBody
             {
                 if (_cachedSoftBody != null) _cachedSoftBody.ClearExternalBreastHolds();
                 if (_cachedGpz != null) _cachedGpz.SetExternalTwoHandBreastGrab(false);
+            }
+            if (enableAllFoursPosture)
+            {
+                if (_cachedAllFours != null) _cachedAllFours.SetAllFoursActive(false);
+                if (_cachedSoftBody != null)
+                {
+                    _cachedSoftBody.ClearExternalPlugCapsule();
+                    _cachedSoftBody.ClearExternalSupportSurface();
+                }
+                if (_cachedGpz != null) _cachedGpz.SetExternalUndersideSquishPlane(false);
             }
         }
     }
