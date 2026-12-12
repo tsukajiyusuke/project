@@ -173,6 +173,16 @@ namespace VRGame.SoftBody
         [Tooltip("Supine radial widen ratio (0.05 = 1.05x, near-isotropic smooth dome).")]
         [Range(0f, 0.35f)] public float supineRadialSpread = 0.05f;
 
+        [Header("Posture-Aware Gravity (Prone / Face-Down Inward Gather — marshmallow_PB Target_Sag matched+)")]
+        [Tooltip("Face-down inward yaw rotation (deg) toward midline (original MPB default=10deg; higher gathers breasts tighter when facing down).")]
+        [Range(0f, 30f)] public float proneInwardYawDeg = 16.5f;
+        [Tooltip("Gentle face-down inward root slide toward midline (meters, kept conservative so CrossVerts=0 and skin strain <= 1.35x).")]
+        [Range(0f, 0.020f)] public float proneInwardSlideMeters = 0.0015f;
+        [Tooltip("Gentle face-down lateral narrowing matching MPB_L_Scale.anim (0.08 = 0.92x X width for lush teardrop cleavage).")]
+        [Range(0f, 0.18f)] public float proneLateralNarrow = 0.08f;
+        [Tooltip("Inter-breast minSeparation multiplier when fully face-down so breasts kiss cleanly (~0..2mm) without crossing midline.")]
+        [Range(0.65f, 1.0f)] public float proneMinSepScale = 0.875f;
+
         [Header("Squish & Volume-Preserving Scale")]
         public bool enableVolumeSquish = true;
         [Range(0f, 0.4f)] public float maxStretchScale = 0.14f;
@@ -249,6 +259,10 @@ namespace VRGame.SoftBody
             supineOutwardSlideMeters = 0.008f;
             supineAxialFlatten = 0.05f;
             supineRadialSpread = 0.05f;
+            proneInwardYawDeg = 16.5f;
+            proneInwardSlideMeters = 0.0015f;
+            proneLateralNarrow = 0.08f;
+            proneMinSepScale = 0.875f;
 
             enableVolumeSquish = true;
             maxSquishScale = 0.14f;

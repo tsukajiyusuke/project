@@ -40,6 +40,10 @@ MonoBehaviour:
   supineOutwardSlideMeters: 0.008
   supineAxialFlatten: 0.05
   supineRadialSpread: 0.05
+  proneInwardYawDeg: 16.5
+  proneInwardSlideMeters: 0.0015
+  proneLateralNarrow: 0.08
+  proneMinSepScale: 0.875
   enableVolumeSquish: 1
   maxStretchScale: 0.14
   maxSquishScale: 0.14

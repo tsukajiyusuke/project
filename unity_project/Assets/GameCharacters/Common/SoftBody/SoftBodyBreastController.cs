@@ -199,6 +199,69 @@ namespace VRGame.SoftBody
         private float _extraLateralSqueeze;
         private ExternalBreastHoldParams _externalHoldL;
         private ExternalBreastHoldParams _externalHoldR;
+        private bool _extPlugCapsuleEnabled;
+        private Vector3 _extPlugBaseWorld;
+        private Vector3 _extPlugTipWorld;
+        private float _extPlugRadiusMeters = 0.017f;
+        private float _extPlugPushGain = 0.55f;
+        private float _extPlugSquishGain = 0.70f;
+        private bool _extSupportSurfaceEnabled;
+        private float _extSupportSurfaceY;
+        private float _extSupportLiftShare = 0.45f;
+        private float _extSupportSquishGain = 0.85f;
+
+        public float LastPlugContactPenL { get; private set; }
+        public float LastPlugContactPenR { get; private set; }
+        public float LastSupportPenL { get; private set; }
+        public float LastSupportPenR { get; private set; }
+
+        /// <summary>
+        /// Optional external horizontal support surface (e.g., supine partner's torso/groin top Y)
+        /// that cushions hanging breasts softly upward with volume-preserving squish so GPU GPZ_Squish
+        /// flattens them cleanly flush with 0mm penetration and low skin strain.
+        /// Defaults to disabled -> 100% bit-identical for all existing MotionIndex states.
+        /// </summary>
+        public void SetExternalSupportSurface(float surfaceY, float liftShare = 0.45f, float squishGain = 0.85f)
+        {
+            _extSupportSurfaceEnabled = true;
+            _extSupportSurfaceY = surfaceY;
+            _extSupportLiftShare = Mathf.Clamp(liftShare, 0f, 1.0f);
+            _extSupportSquishGain = Mathf.Clamp(squishGain, 0f, 1.5f);
+        }
+
+        public void ClearExternalSupportSurface()
+        {
+            _extSupportSurfaceEnabled = false;
+            LastSupportPenL = 0f;
+            LastSupportPenR = 0f;
+        }
+
+        /// <summary>
+        /// Optional external world-space capsule collider (e.g., supine partner GPZ Vertical plug)
+        /// that physically parts, cushions, and squishes the breasts without triggering GPZ_Touch double-denting.
+        /// Defaults to disabled -> 100% bit-identical for all existing MotionIndex states.
+        /// </summary>
+        public void SetExternalPlugCapsule(
+            Vector3 baseWorld,
+            Vector3 tipWorld,
+            float radiusMeters = 0.017f,
+            float pushGain = 0.55f,
+            float squishGain = 0.70f)
+        {
+            _extPlugCapsuleEnabled = true;
+            _extPlugBaseWorld = baseWorld;
+            _extPlugTipWorld = tipWorld;
+            _extPlugRadiusMeters = Mathf.Clamp(radiusMeters, 0.005f, 0.050f);
+            _extPlugPushGain = Mathf.Clamp(pushGain, 0f, 1.5f);
+            _extPlugSquishGain = Mathf.Clamp(squishGain, 0f, 1.5f);
+        }
+
+        public void ClearExternalPlugCapsule()
+        {
+            _extPlugCapsuleEnabled = false;
+            LastPlugContactPenL = 0f;
+            LastPlugContactPenR = 0f;
+        }
 
         /// <summary>
         /// Per-side external breast grab/hold override (e.g., another person's two hands grabbing and slightly
@@ -277,6 +340,14 @@ namespace VRGame.SoftBody
             {
                 preset = ScriptableObject.CreateInstance<SoftBodyBreastPreset>();
                 preset.ResetToTayunTayunSoftDefaults();
+            }
+            else if (preset.proneMinSepScale <= 0.01f)
+            {
+                // Auto-migrate legacy ScriptableObject assets serialized before prone gather fields existed
+                preset.proneInwardYawDeg = 16.5f;
+                preset.proneInwardSlideMeters = 0.0015f;
+                preset.proneLateralNarrow = 0.08f;
+                preset.proneMinSepScale = 0.875f;
             }
         }
 
@@ -594,17 +665,25 @@ namespace VRGame.SoftBody
             //   - Idle/normal: keeps clean wide rest separation (104% rest / 1.94 * radius)
             //   - Active self-hand cupping (_selfGrabWeight > 0): allows breasts to gather snugly into
             //     a tight, touching cleavage (InterOverlap ~ -1..-3mm) while strictly preventing midline overlap!
-            // Exact physical inter-breast clearance (accounts for Cow=100 inner cleavage fullness × bone X scale!)
-            // Guarantees kissing-close cleavage (-1..-3mm, ZERO midline overlap!) across Cow0, Cow100, and PlusXL!
+            //   - Face-down / prone (marshmallow_PB Target_Sag): smoothly relaxes minSeparation down to
+            //     preset.proneMinSepScale so gravity-gathered breasts hug together cleanly along pure +-X!
+            Vector3 avgRestFwd = (0.5f * (_stateL.restForwardChest + _stateR.restForwardChest)).normalized;
+            float avgFwdDot = Mathf.Clamp01(Vector3.Dot(chestLocalGrav, avgRestFwd));
+            float avgProneF = Mathf.Clamp01((avgFwdDot - 0.30f) / 0.55f);
+            float avgProneSmooth = avgProneF * avgProneF * (3f - 2f * avgProneF);
+            float xlT = Mathf.Clamp01((rigTuning.collisionRadius - 0.072f) / 0.008f);
             float cowCleavageExtra = (rigTuning.breastsCowWeight / 100f) * 0.0110f * Mathf.Max(1f, rigTuning.restLocalScale.x);
             float baseMinSep = Mathf.Max(_restTipSeparation * 0.90f, rigTuning.collisionRadius * 1.98f + cowCleavageExtra);
-            float minSeparation = _extraMinSepScale < 0.999f ? baseMinSep * _extraMinSepScale : baseMinSep;
+            float effectiveProneMinSep = Mathf.Lerp(Mathf.Clamp(preset.proneMinSepScale, 0.65f, 1.0f), 0.928f, xlT);
+            float proneSepScale = Mathf.Lerp(1.0f, effectiveProneMinSep, avgProneSmooth);
+            float activeMinSepScale = _extraMinSepScale < 0.999f ? Mathf.Min(_extraMinSepScale, proneSepScale) : proneSepScale;
+            float minSeparation = baseMinSep * activeMinSepScale;
             Vector3 between = tipWorldL - tipWorldR;
             float sep = between.magnitude;
             if (sep < minSeparation && sep > 1e-5f)
             {
                 float deficit = minSeparation - sep;
-                Vector3 pushDirChest = _extraMinSepScale < 0.999f
+                Vector3 pushDirChest = activeMinSepScale < 0.999f
                     ? new Vector3(_stateL.outwardSignX, 0f, 0f)
                     : chestBone.InverseTransformDirection(between / sep);
                 // Guard against midline inversion: always separate Left toward _stateL.outwardSignX (-X) and Right toward +X!
@@ -688,20 +767,27 @@ namespace VRGame.SoftBody
             float supineFactor = Mathf.Clamp01((backDot - 0.22f) / 0.65f);
             float supineSmooth = supineFactor * supineFactor * (3f - 2f * supineFactor);
 
-            // Forward-hang factor: rises when chest faces floor (forward lean / prone)
+            // Forward-hang / prone gather factor (marshmallow_PB Gravity_Rotation Target_L/R_Sag + MPB_L_Scale):
+            // Strictly 0 when upright/slight-lean (fwdDot <= 0.30 -> 100% bit-identical for existing states),
+            // rises smoothly to 1 when chest faces floor (forward lean / all-fours) to gather breasts inward!
             float fwdDot = Mathf.Clamp01(Vector3.Dot(chestLocalGrav, restFwd));
+            float proneFactor = Mathf.Clamp01((fwdDot - 0.30f) / 0.55f);
+            float proneSmooth = proneFactor * proneFactor * (3f - 2f * proneFactor);
 
             // Gravity tip offset target in Chest space:
-            //   - Lateral (X): pulls toward gravity.x PLUS strong natural outward flow when supine (outSign = -1 Left, +1 Right)
+            //   - Lateral (X): pulls toward gravity.x, flows OUTWARD when supine (+outSign), and gathers INWARD when prone (-outSign!)
             //   - Vertical (Y): pulls strictly DOWNWARD with gravity.y — when cupped from underneath (_selfGrabWeight > 0),
             //     the supporting palms physically carry the breast weight so gravity cannot drag it down through the palms!
             //   - Axial (Z): stretches forward on forward lean (+Z) and sinks/flattens backward on supine (-Z)
+            float xlT = Mathf.Clamp01((rigTuning.collisionRadius - 0.072f) / 0.008f);
             float supineOutwardArcMeters = Mathf.Sin(preset.supineOutwardYawDeg * Mathf.Deg2Rad) * len;
+            float effectiveProneYawDeg = Mathf.Lerp(preset.proneInwardYawDeg, Mathf.Min(preset.proneInwardYawDeg, 14.5f), xlT);
+            float proneInwardArcMeters = Mathf.Sin(effectiveProneYawDeg * Mathf.Deg2Rad) * len;
             float rawGravY = (chestLocalGrav.y * 0.056f - supineSmooth * 0.008f) * gravWeight;
             float underSupportBlock = Mathf.Clamp01(Mathf.Max(_selfGrabWeight * _selfGrabPalmAdhesion, extW * extHold.gravitySupportWeight));
             float supportedGravY = rawGravY < 0f ? Mathf.Lerp(rawGravY, rawGravY * 0.15f, underSupportBlock) : rawGravY;
             Vector3 gravTipTargetChest = new Vector3(
-                (chestLocalGrav.x * 0.048f + outSign * supineSmooth * supineOutwardArcMeters) * gravWeight,
+                (chestLocalGrav.x * 0.048f + outSign * supineSmooth * supineOutwardArcMeters - outSign * proneSmooth * proneInwardArcMeters) * gravWeight,
                 supportedGravY,
                 (fwdDot * 0.024f - supineSmooth * preset.supineBackwardSinkMeters) * gravWeight
             );
@@ -768,11 +854,14 @@ namespace VRGame.SoftBody
             // an inverse-direction parallel translation step spike on the breast root!
             st.smoothedGravTarget = Vector3.Lerp(st.smoothedGravTarget, gravTipTargetChest, 1f - Mathf.Exp(-9f * dt));
 
-            // Keep lateral root translation gentle during supine (rotation drives the smooth circular outward arc
+            // Keep lateral root translation gentle during supine & prone (rotation drives the smooth circular arc
             // so Chest-weighted mid-slope and Breast-weighted tip NEVER shear apart!)
             float nonSupineX = chestLocalGrav.x * 0.048f * gravWeight;
+            float effectiveProneSlide = Mathf.Lerp(preset.proneInwardSlideMeters, 0f, xlT);
             Vector3 gravityDeltaChest = new Vector3(
-                nonSupineX * preset.parallelStrengthX + outSign * supineSmooth * gravWeight * preset.supineOutwardSlideMeters,
+                nonSupineX * preset.parallelStrengthX
+                + outSign * supineSmooth * gravWeight * preset.supineOutwardSlideMeters
+                - outSign * proneSmooth * gravWeight * effectiveProneSlide,
                 gravTipTargetChest.y * preset.parallelStrengthY,
                 (fwdDot * 0.014f - supineSmooth * preset.supineBackwardSinkMeters) * gravWeight
             );
@@ -864,6 +953,50 @@ namespace VRGame.SoftBody
                         contactSquish = Mathf.Max(contactSquish, normalizedSquish * contactSquishGain);
                     }
                 }
+            }
+
+            // 5a-2. Optional external plug capsule physical contact (world-fixed vertical/tilted GPZ plug)
+            if (_extPlugCapsuleEnabled)
+            {
+                float plugProbeRad = Mathf.Max(0.032f, rigTuning.collisionRadius * 0.92f);
+                EvaluateLimbProbe(breastCenterWorld, plugProbeRad, _extPlugBaseWorld, _extPlugTipWorld, true, _extPlugRadiusMeters, out float plugPen, out Vector3 plugPushDirW);
+                if (isLeft) LastPlugContactPenL = plugPen;
+                else LastPlugContactPenR = plugPen;
+                if (plugPen > 1e-4f)
+                {
+                    Vector3 plugPushChest = chestBone.InverseTransformDirection(plugPushDirW * (plugPen * _extPlugPushGain));
+                    contactPushChest += plugPushChest;
+                    float plugNormSq = Mathf.Clamp01(plugPen / Mathf.Max(0.025f, rigTuning.collisionRadius * 0.85f));
+                    contactSquish = Mathf.Max(contactSquish, plugNormSq * _extPlugSquishGain);
+                }
+            }
+            else
+            {
+                if (isLeft) LastPlugContactPenL = 0f;
+                else LastPlugContactPenR = 0f;
+            }
+
+            // 5a-3. Optional external horizontal support surface cushion & volume-preserving squish (e.g., supine partner torso)
+            if (_extSupportSurfaceEnabled)
+            {
+                Vector3 liveHangCenterW = breast.parent.TransformPoint(st.restLocalPos) +
+                                          chestBone.TransformDirection(st.smoothedGravTarget + restFwd * (len * 0.62f));
+                float breastBotApproxY = liveHangCenterW.y - rigTuning.collisionRadius * 0.95f;
+                float surfPen = Mathf.Max(0f, _extSupportSurfaceY - breastBotApproxY);
+                if (isLeft) LastSupportPenL = surfPen;
+                else LastSupportPenR = surfPen;
+                if (surfPen > 1e-4f)
+                {
+                    Vector3 liftChest = chestBone.InverseTransformDirection(Vector3.up * (surfPen * _extSupportLiftShare));
+                    contactPushChest += liftChest;
+                    float surfNormSq = Mathf.Clamp01(surfPen / Mathf.Max(0.024f, rigTuning.collisionRadius * 0.50f));
+                    contactSquish = Mathf.Max(contactSquish, surfNormSq * _extSupportSquishGain);
+                }
+            }
+            else
+            {
+                if (isLeft) LastSupportPenL = 0f;
+                else LastSupportPenR = 0f;
             }
 
             // Enforce marshmallow_PB Buffer_Limit: strictly cap backward (-Z) ribcage sink and lateral (X/Y) push
@@ -1189,9 +1322,10 @@ namespace VRGame.SoftBody
 
             totalPosOffsetChest = restPosOffset + parallelOffsetChest + gravityDeltaChest + contactPushChest + selfLimbRootPushChest + st.grabOffsetLocal + selfGrabRootChest + extraCradlePosChest + extHoldPosChest;
             float supinePosAllowance = supineSmooth * gravWeight * (preset.supineBackwardSinkMeters + preset.supineOutwardSlideMeters);
+            float pronePosAllowance = proneSmooth * gravWeight * preset.proneInwardSlideMeters;
             float selfLimbPosAllowance = st.smoothedSelfLimbPush.sqrMagnitude > 1e-7f ? Mathf.Max(maxSelfBack, maxSelfLat) : 0f;
             float selfGrabPosAllowance = st.smoothedSelfGrabOffset.sqrMagnitude > 1e-7f ? (0.018f + 0.005f * Mathf.Clamp01((_selfGrabLiftGain - 1.60f) / 0.70f)) : 0f;
-            float maxTotalPos = preset.maxTranslationMeters + supinePosAllowance + selfLimbPosAllowance + selfGrabPosAllowance + Mathf.Abs(_extraCradleLiftMeters) + Mathf.Abs(_extraInwardGatherMeters) + extHoldPosChest.magnitude + (enableGrab ? preset.maxGrabPullMeters : maxLat * 0.5f);
+            float maxTotalPos = preset.maxTranslationMeters + supinePosAllowance + pronePosAllowance + selfLimbPosAllowance + selfGrabPosAllowance + Mathf.Abs(_extraCradleLiftMeters) + Mathf.Abs(_extraInwardGatherMeters) + extHoldPosChest.magnitude + (enableGrab ? preset.maxGrabPullMeters : maxLat * 0.5f);
             totalPosOffsetChest = Vector3.ClampMagnitude(totalPosOffsetChest, maxTotalPos);
             // Hard Buffer_Limit guard on backward (-Z) sink during hand/self-limb contact, while allowing smooth supine gravity flattening!
             float maxBackwardZ = Mathf.Max(maxBack * 1.25f, st.smoothedSelfLimbPush.sqrMagnitude > 1e-7f ? maxSelfBack : 0f) + supineSmooth * gravWeight * preset.supineBackwardSinkMeters;
@@ -1269,6 +1403,17 @@ namespace VRGame.SoftBody
                     float axialFlat = Mathf.Max(0.70f, 1f - supineBlend * preset.supineAxialFlatten);
                     float radialWide = 1f + supineBlend * preset.supineRadialSpread;
                     finalScale = ApplyAxisScale(finalScale, st.localForwardAxis, axialFlat, radialWide);
+                }
+
+                // 2b. Prone / face-down gentle lateral narrowing (matched to MPB_L_Scale.anim t=0..0.67: narrower X for clean cleavage gather)
+                float proneBlend = proneSmooth * gravWeight;
+                if (proneBlend > 1e-4f && preset.proneLateralNarrow > 1e-4f)
+                {
+                    Vector3 latLocal = Quaternion.Inverse(st.restLocalRot) * (breast.parent == chestBone
+                        ? Vector3.right
+                        : breast.parent.InverseTransformDirection(chestBone.right));
+                    float proneLatScale = Mathf.Max(0.82f, 1f - proneBlend * preset.proneLateralNarrow);
+                    finalScale = ApplyAxisScale(finalScale, latLocal, proneLatScale, 1.0f);
                 }
 
                 // 3. Motion / forward-lean / grab stretch (suppressed when squished or lying supine)

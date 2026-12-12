@@ -64,6 +64,14 @@ namespace VRGame.Editor.PipelineTools
             return (postureMode == 1 && motionIndex == 6) || (postureMode == 0 && motionIndex == 5);
         }
 
+        public static bool IsAllFoursSupineGrindState(int postureMode, int motionIndex, string stateName = null)
+        {
+            if (!string.IsNullOrEmpty(stateName) &&
+                stateName.IndexOf("AllFours", StringComparison.OrdinalIgnoreCase) >= 0)
+                return true;
+            return postureMode == 2;
+        }
+
         public static bool IsExternalBreastGrabState(int postureMode, int motionIndex, string stateName, out bool isLeft)
         {
             if (!string.IsNullOrEmpty(stateName))
@@ -216,6 +224,7 @@ namespace VRGame.Editor.PipelineTools
                 var allClips = LoadClipsSorted(approved);
                 var kneelClips = allClips.Where(c => c.name.IndexOf("Kneel", StringComparison.OrdinalIgnoreCase) >= 0).ToList();
                 var seizaClips = allClips.Where(c => c.name.IndexOf("Seiza", StringComparison.OrdinalIgnoreCase) >= 0).ToList();
+                var allFoursClips = allClips.Where(c => c.name.IndexOf("AllFours", StringComparison.OrdinalIgnoreCase) >= 0).ToList();
                 if (kneelClips.Count == 0 || seizaClips.Count == 0)
                     throw new InvalidOperationException($"Expected Kneel & Seiza clips in '{approved}', found kneel={kneelClips.Count}, seiza={seizaClips.Count}");
 
@@ -224,6 +233,8 @@ namespace VRGame.Editor.PipelineTools
                     specs.Add(new StateSpec { StateName = kneelClips[i].name, PostureMode = 0, MotionIndex = i, ClipPath = AssetDatabase.GetAssetPath(kneelClips[i]), Clip = kneelClips[i] });
                 for (int i = 0; i < seizaClips.Count; i++)
                     specs.Add(new StateSpec { StateName = seizaClips[i].name, PostureMode = 1, MotionIndex = i, ClipPath = AssetDatabase.GetAssetPath(seizaClips[i]), Clip = seizaClips[i] });
+                for (int i = 0; i < allFoursClips.Count; i++)
+                    specs.Add(new StateSpec { StateName = allFoursClips[i].name, PostureMode = 2, MotionIndex = i, ClipPath = AssetDatabase.GetAssetPath(allFoursClips[i]), Clip = allFoursClips[i] });
 
                 BuildControllerAndWireAssets(specs, approved, controller, basePrefab, sbScene, motScene, crossfade);
                 EditorApplication.Exit(0);
@@ -264,7 +275,7 @@ namespace VRGame.Editor.PipelineTools
             for (int i = 0; i < specs.Count; i++)
             {
                 var sp = specs[i];
-                float colX = sp.PostureMode == 0 ? 60f : 380f;
+                float colX = sp.PostureMode == 0 ? 60f : (sp.PostureMode == 1 ? 380f : 700f);
                 float rowY = sp.MotionIndex * 75f;
                 AnimatorState st = sm.AddState(sp.StateName, new Vector3(colX, rowY, 0f));
                 st.motion = sp.Clip;
@@ -276,7 +287,25 @@ namespace VRGame.Editor.PipelineTools
                 if (i == 0) sm.defaultState = st;
 
                 var selfHandBhv = st.AddStateMachineBehaviour<SelfHandBreastStateBehaviour>();
-                if (IsExternalBreastGrabState(sp.PostureMode, sp.MotionIndex, sp.StateName, out bool extIsLeft))
+                if (IsAllFoursSupineGrindState(sp.PostureMode, sp.MotionIndex, sp.StateName))
+                {
+                    selfHandBhv.enableBodyFit = false;
+                    selfHandBhv.bodyFitWeight = 0f;
+                    selfHandBhv.enableSelfHandGrab = false;
+                    selfHandBhv.selfGrabWeight = 0f;
+                    selfHandBhv.underLiftHeightMeters = 0f;
+                    selfHandBhv.squeezeStrength = 0f;
+                    selfHandBhv.liftFollowGain = 0f;
+                    selfHandBhv.palmAdhesionStrength = 0f;
+                    selfHandBhv.blendSpeed = 10.0f;
+                    selfHandBhv.clearOnStateExit = true;
+                    selfHandBhv.overrideContactMode = false;
+                    selfHandBhv.stateContactMode = HandContactMode.BreastSurfaceSocketIK;
+                    selfHandBhv.enableExternalBreastGrab = false;
+                    selfHandBhv.enableAllFoursPosture = true;
+                    selfHandBhv.cleavageSocketMode = CleavageSocketMode.Vertical;
+                }
+                else if (IsExternalBreastGrabState(sp.PostureMode, sp.MotionIndex, sp.StateName, out bool extIsLeft))
                 {
                     selfHandBhv.enableBodyFit = false;
                     selfHandBhv.bodyFitWeight = 0f;
@@ -367,6 +396,15 @@ namespace VRGame.Editor.PipelineTools
                 rigCtrl.enableThumbSurfaceConform = true;
                 rigCtrl.thumbSkinClearanceMeters = 0.0060f;
                 rigCtrl.thumbNaturalSpreadDeg = 24.0f;
+
+                var allFoursCtrl = prefabRoot.GetComponent<AllFoursUpperBodyPostureController>();
+                if (allFoursCtrl == null) allFoursCtrl = prefabRoot.AddComponent<AllFoursUpperBodyPostureController>();
+                allFoursCtrl.animator = baseAnim;
+                allFoursCtrl.softBody = rigCtrl.softBody;
+                allFoursCtrl.allFoursActive = false;
+                allFoursCtrl.cow0ChestDeltaY = AllFoursUpperBodyPostureRig.DefaultCow0DeltaY;
+                allFoursCtrl.plusXlChestDeltaY = AllFoursUpperBodyPostureRig.DefaultPlusXlDeltaY;
+                allFoursCtrl.plusXlKneeBackShift = AllFoursUpperBodyPostureRig.DefaultPlusXlKneeBackShift;
 
                 // Wire GPZOpenXRContactBridge + GPZ/lilToon shader + breast-only UV mask onto Milltina_Base.prefab!
                 var gpzBridge = prefabRoot.GetComponent<GPZOpenXRContactBridge>();
@@ -720,6 +758,15 @@ namespace VRGame.Editor.PipelineTools
                 rigCtrl.enableThumbSurfaceConform = true;
                 rigCtrl.thumbSkinClearanceMeters = 0.0060f;
                 rigCtrl.thumbNaturalSpreadDeg = 24.0f;
+
+                var allFoursCtrl = prefabRoot.GetComponent<AllFoursUpperBodyPostureController>();
+                if (allFoursCtrl == null) allFoursCtrl = prefabRoot.AddComponent<AllFoursUpperBodyPostureController>();
+                allFoursCtrl.animator = baseAnim;
+                allFoursCtrl.softBody = rigCtrl.softBody;
+                allFoursCtrl.allFoursActive = false;
+                allFoursCtrl.cow0ChestDeltaY = AllFoursUpperBodyPostureRig.DefaultCow0DeltaY;
+                allFoursCtrl.plusXlChestDeltaY = AllFoursUpperBodyPostureRig.DefaultPlusXlDeltaY;
+                allFoursCtrl.plusXlKneeBackShift = AllFoursUpperBodyPostureRig.DefaultPlusXlKneeBackShift;
 
                 // Wire GPZOpenXRContactBridge + GPZ/lilToon shader + breast-only UV mask onto Milltina_Base.prefab!
                 var gpzBridge = prefabRoot.GetComponent<GPZOpenXRContactBridge>();
@@ -1140,7 +1187,7 @@ namespace VRGame.Editor.PipelineTools
                 {
                     foreach (var sp in specs)
                     {
-                        if (sp.MotionIndex >= 4 && !IsExternalBreastGrabState(sp.PostureMode, sp.MotionIndex, sp.StateName, out _))
+                        if (sp.MotionIndex >= 4 && !IsExternalBreastGrabState(sp.PostureMode, sp.MotionIndex, sp.StateName, out _) && !IsAllFoursSupineGrindState(sp.PostureMode, sp.MotionIndex, sp.StateName))
                             clipTestList.Add((sp.StateName, sp.PostureMode, sp.MotionIndex));
                     }
                 }
@@ -1355,6 +1402,7 @@ namespace VRGame.Editor.PipelineTools
 
             int kneelCount = specs != null ? specs.Count(s => s.PostureMode == 0) : 4;
             int seizaCount = specs != null ? specs.Count(s => s.PostureMode == 1) : 4;
+            var allFoursSpecs = specs != null ? specs.Where(s => s.PostureMode == 2).ToList() : new List<StateSpec>();
 
             int[] testVariants = new[] { 1, 0, 2 }; // Big100_Cow0, Big100_Cow100, PlusXL
             foreach (int vIdx in testVariants)
@@ -1364,11 +1412,11 @@ namespace VRGame.Editor.PipelineTools
                     if (harness.variantInstances[i] != null) harness.variantInstances[i].SetActive(i == vIdx);
 
                 GameObject go = harness.variantInstances[vIdx];
-                VerifySingleVariantCleavageSockets(go, controller, kneelCount, seizaCount);
+                VerifySingleVariantCleavageSockets(go, controller, kneelCount, seizaCount, allFoursSpecs);
             }
         }
 
-        private static void VerifySingleVariantCleavageSockets(GameObject go, AnimatorController controller, int kneelCount, int seizaCount)
+        private static void VerifySingleVariantCleavageSockets(GameObject go, AnimatorController controller, int kneelCount, int seizaCount, List<StateSpec> allFoursSpecs = null)
         {
             var anim = go.GetComponentInChildren<Animator>(true);
             var sb = go.GetComponentInChildren<SoftBodyBreastController>(true);
@@ -1850,6 +1898,40 @@ namespace VRGame.Editor.PipelineTools
                         $"Axis=({plugAxisW.x:+0.00;-0.00},{plugAxisW.y:+0.00;-0.00},{plugAxisW.z:+0.00;-0.00}) " +
                         $"Travel={travelCm:F2}cm Depth={minDepthCm:F2}..{maxDepthCm:F2}cm Dent={dentFrames}/{cycleFrames} | {clearTag}");
                 }
+
+                // Verify PostureMode=2 (AllFours Supine Grind) across all 3 variants with SuperheroMale v02 + Vertical Plug + Underside Squish!
+                if (allFoursSpecs != null && allFoursSpecs.Count > 0)
+                {
+                    const string partnerPrefabPath = "Assets/GameCharacters/SuperheroMale/Superhero_Male_HeadlessNoShorts_v02.prefab";
+                    foreach (var afSpec in allFoursSpecs)
+                    {
+                        if (afSpec.Clip == null) continue;
+                        float deltaY = AllFoursUpperBodyPostureRig.GetRecommendedChestDeltaY(sb);
+                        float kneeBack = AllFoursUpperBodyPostureRig.GetRecommendedKneeBackShift(sb);
+                        var supRes = SupinePartnerPlacementTool.SpawnAndPlaceSupinePartner(
+                            go, anim, sb, springs, afSpec.Clip,
+                            partnerPrefabPath, 1.0f, 54.0f, 48.0f, 0.0f,
+                            runClearanceAudit: true, chestHeightDeltaY: deltaY, kneeBackShift: kneeBack);
+                        try
+                        {
+                            var plugRes = SupinePartnerPlacementTool.SolveSupineGroinVerticalPlug(
+                                go, anim, sb, gpz, springs, afSpec.Clip, supRes,
+                                0.004f, 0.0f, -1.0f, 3.0f, 0.28f, 0.70f,
+                                runGpzAudit: true, chestHeightDeltaY: deltaY, kneeBackShift: kneeBack);
+                            Debug.Log(
+                                $"SOCKET_DEPTH_DIAG[{go.name} AllFours_{(afSpec.MotionIndex + 1):D03} Mode=Vertical Len={plugRes.PlugLengthM * 100f:F1}cm]: " +
+                                $"Axis=({plugRes.PlugAxisWorld.x:+0.00;-0.00},{plugRes.PlugAxisWorld.y:+0.00;-0.00},{plugRes.PlugAxisWorld.z:+0.00;-0.00}) " +
+                                $"HeadTilt={plugRes.SolvedTiltHeadDeg:F1}deg Depth={plugRes.DentDepthMinMm / 10f:F2}..{plugRes.DentDepthMaxMm / 10f:F2}cm Dent={plugRes.DentActiveFrames}/{plugRes.AuditFrames} | " +
+                                $"Clear(Sternum={plugRes.FinalMinSternumClearMm:+0.0;-0.0}mm,Pen={plugRes.FinalSternumPenVerts},ChestDeltaY={deltaY * 1000f:+0.0;-0.0}mm,KneeBack={kneeBack * 1000f:F0}mm)");
+                            if (plugRes.DentActiveFrames < plugRes.AuditFrames || plugRes.FinalSternumPenVerts > 0)
+                                throw new InvalidOperationException($"AllFours integration gate failed on {go.name} {afSpec.StateName}: Dent={plugRes.DentActiveFrames}/{plugRes.AuditFrames}, SternumPen={plugRes.FinalSternumPenVerts}");
+                        }
+                        finally
+                        {
+                            if (supRes.Instance != null) UnityEngine.Object.DestroyImmediate(supRes.Instance);
+                        }
+                    }
+                }
             }
             finally
             {
@@ -2012,6 +2094,7 @@ namespace VRGame.Editor.PipelineTools
 
             const int W = 512, H = 512;
             float[] buf = new float[W * H];
+            bool[] hasAnyTri = new bool[W * H];
             var uvs = mesh.uv;
             var bws = mesh.boneWeights;
             var tris = mesh.triangles;
@@ -2023,20 +2106,51 @@ namespace VRGame.Editor.PipelineTools
                         + (bSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f)
                         + (bSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f)
                         + (bSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
-                // Smooth ramp: 0.08..0.40 weight -> 0..1 mask so breast mound is 1.0 and border feathers smoothly
-                vW[i] = Mathf.Clamp01((w - 0.08f) / 0.32f);
+                // Smooth ramp: 0.08..0.35 weight -> 0..1 mask so breast mound is 1.0 and border feathers smoothly
+                vW[i] = Mathf.Clamp01((w - 0.08f) / 0.27f);
             }
 
-            // Rasterize breast triangles into 512x512 UV buffer
+            // Rasterize ALL triangles into hasAnyTri (so gutter dilation never bleeds onto non-breast UV islands)
+            // and rasterize breast triangles + direct vertex stamps into buf (so tiny/seam triangles never drop < 1.0!).
+            void Stamp3x3(Vector2 uv, float val)
+            {
+                float u = uv.x - Mathf.Floor(uv.x);
+                float v = uv.y - Mathf.Floor(uv.y);
+                int cx = Mathf.Clamp(Mathf.RoundToInt(u * (W - 1)), 0, W - 1);
+                int cy = Mathf.Clamp(Mathf.RoundToInt(v * (H - 1)), 0, H - 1);
+                for (int dy = -1; dy <= 1; dy++)
+                {
+                    int yy = Mathf.Clamp(cy + dy, 0, H - 1);
+                    for (int dx = -1; dx <= 1; dx++)
+                    {
+                        int xx = Mathf.Clamp(cx + dx, 0, W - 1);
+                        int idx = yy * W + xx;
+                        if (val > buf[idx]) buf[idx] = val;
+                    }
+                }
+            }
+
             for (int ti = 0; ti < tris.Length; ti += 3)
             {
                 int i0 = tris[ti], i1 = tris[ti + 1], i2 = tris[ti + 2];
                 float w0 = vW[i0], w1 = vW[i1], w2 = vW[i2];
-                if (w0 <= 0.001f && w1 <= 0.001f && w2 <= 0.001f) continue;
+                bool isBreastTri = w0 > 0.001f || w1 > 0.001f || w2 > 0.001f;
 
-                Vector2 p0 = new Vector2(uvs[i0].x * (W - 1), uvs[i0].y * (H - 1));
-                Vector2 p1 = new Vector2(uvs[i1].x * (W - 1), uvs[i1].y * (H - 1));
-                Vector2 p2 = new Vector2(uvs[i2].x * (W - 1), uvs[i2].y * (H - 1));
+                Vector2 uv0 = new Vector2(uvs[i0].x - Mathf.Floor(uvs[i0].x), uvs[i0].y - Mathf.Floor(uvs[i0].y));
+                Vector2 uv1 = new Vector2(uvs[i1].x - Mathf.Floor(uvs[i1].x), uvs[i1].y - Mathf.Floor(uvs[i1].y));
+                Vector2 uv2 = new Vector2(uvs[i2].x - Mathf.Floor(uvs[i2].x), uvs[i2].y - Mathf.Floor(uvs[i2].y));
+
+                if (isBreastTri)
+                {
+                    if (w0 > 0.001f) Stamp3x3(uv0, w0);
+                    if (w1 > 0.001f) Stamp3x3(uv1, w1);
+                    if (w2 > 0.001f) Stamp3x3(uv2, w2);
+                    Stamp3x3((uv0 + uv1 + uv2) / 3f, (w0 + w1 + w2) / 3f);
+                }
+
+                Vector2 p0 = new Vector2(uv0.x * (W - 1), uv0.y * (H - 1));
+                Vector2 p1 = new Vector2(uv1.x * (W - 1), uv1.y * (H - 1));
+                Vector2 p2 = new Vector2(uv2.x * (W - 1), uv2.y * (H - 1));
 
                 int minX = Mathf.Clamp(Mathf.FloorToInt(Mathf.Min(p0.x, Mathf.Min(p1.x, p2.x))), 0, W - 1);
                 int maxX = Mathf.Clamp(Mathf.CeilToInt(Mathf.Max(p0.x, Mathf.Max(p1.x, p2.x))), 0, W - 1);
@@ -2054,36 +2168,45 @@ namespace VRGame.Editor.PipelineTools
                         float a = ((p1.y - p2.y) * (x - p2.x) + (p2.x - p1.x) * (y - p2.y)) * invDen;
                         float b = ((p2.y - p0.y) * (x - p2.x) + (p0.x - p2.x) * (y - p2.y)) * invDen;
                         float c = 1f - a - b;
-                        if (a >= -0.02f && b >= -0.02f && c >= -0.02f)
+                        if (a >= -0.04f && b >= -0.04f && c >= -0.04f)
                         {
-                            float val = Mathf.Clamp01(a * w0 + b * w1 + c * w2);
                             int idx = y * W + x;
-                            if (val > buf[idx]) buf[idx] = val;
+                            hasAnyTri[idx] = true;
+                            if (isBreastTri)
+                            {
+                                float val = Mathf.Clamp01(a * w0 + b * w1 + c * w2);
+                                if (val > buf[idx]) buf[idx] = val;
+                            }
                         }
                     }
                 }
             }
 
-            // Dilate slightly (3px) + 2-pass box blur so UV island seams never clip mask edges!
+            // Morphological UV-gutter max-dilation (6px padding strictly into empty UV gutter pixels!)
+            // Guarantees bilinear GPU sampling right on breast UV seam edges always reads 1.000 (never bleeds gutter black!)
+            // while preserving exact smooth chest border feathering and keeping all non-breast islands at 0.000.
             float[] tmp = new float[W * H];
-            for (int pass = 0; pass < 2; pass++)
+            for (int pass = 0; pass < 6; pass++)
             {
+                Array.Copy(buf, tmp, buf.Length);
                 for (int y = 0; y < H; y++)
                 {
                     for (int x = 0; x < W; x++)
                     {
-                        float sum = 0f; int cnt = 0;
-                        for (int dy = -2; dy <= 2; dy++)
+                        int idx = y * W + x;
+                        if (hasAnyTri[idx]) continue; // Never overwrite interior of any mesh UV island
+                        float maxN = buf[idx];
+                        for (int dy = -1; dy <= 1; dy++)
                         {
                             int yy = Mathf.Clamp(y + dy, 0, H - 1);
-                            for (int dx = -2; dx <= 2; dx++)
+                            for (int dx = -1; dx <= 1; dx++)
                             {
                                 int xx = Mathf.Clamp(x + dx, 0, W - 1);
-                                sum += buf[yy * W + xx];
-                                cnt++;
+                                float nv = buf[yy * W + xx];
+                                if (nv > maxN) maxN = nv;
                             }
                         }
-                        tmp[y * W + x] = Mathf.Max(buf[y * W + x], sum / cnt);
+                        tmp[idx] = maxN;
                     }
                 }
                 Array.Copy(tmp, buf, buf.Length);

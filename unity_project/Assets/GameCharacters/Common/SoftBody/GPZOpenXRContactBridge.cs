@@ -129,6 +129,33 @@ namespace VRGame.SoftBody
         /// <summary>Safe effective GPZ_Squish max ceiling in Arm-Hug mode (>= 32mm so crater cutoff smoothstep never triggers even at peak bounce).</summary>
         public float EffectiveArmSquishMaxMeters => Mathf.Max(armSquishMaxMeters, 0.032f);
 
+        [Header("External Horizontal Underside Squish Plane (e.g., Supine Partner Torso — 0mm Flush + Flesh Bulge)")]
+        public bool externalUndersideSquishEnabled = false;
+        public float externalUndersidePlaneY = 0.20f;
+        [Range(0f, 1f)] public float externalUndersideSquishStrength = 1.0f;
+        [Range(0.010f, 0.080f)] public float externalUndersideSquishMaxMeters = 0.048f;
+        [Range(0.004f, 0.035f)] public float externalUndersideFalloffMeters = 0.014f;
+        [Range(0f, 1.0f)] public float externalUndersideSpreadBulge = 0.62f;
+        [Range(0.08f, 0.35f)] public float externalUndersidePlateRadiusMeters = 0.24f;
+
+        public void SetExternalUndersideSquishPlane(
+            bool enabled,
+            float planeY = 0.20f,
+            float strength = 1.0f,
+            float squishMaxMeters = 0.048f,
+            float falloffMeters = 0.014f,
+            float spreadBulge = 0.62f,
+            float plateRadiusMeters = 0.24f)
+        {
+            externalUndersideSquishEnabled = enabled;
+            externalUndersidePlaneY = planeY;
+            externalUndersideSquishStrength = Mathf.Clamp01(strength);
+            externalUndersideSquishMaxMeters = Mathf.Clamp(squishMaxMeters, 0.010f, 0.080f);
+            externalUndersideFalloffMeters = Mathf.Clamp(falloffMeters, 0.004f, 0.035f);
+            externalUndersideSpreadBulge = Mathf.Clamp01(spreadBulge);
+            externalUndersidePlateRadiusMeters = Mathf.Clamp(plateRadiusMeters, 0.08f, 0.35f);
+        }
+
         [Header("External Two-Hand Single-Breast Grab (Dual-Palm GPZ_Squish + Soft Finger-Grip Dimples)")]
         public bool externalTwoHandGrabEnabled = false;
         public bool externalTwoHandGrabIsLeft = false;
@@ -984,7 +1011,10 @@ namespace VRGame.SoftBody
             float squishDistR = 1.0f;
             float rayLen = 0.26f;
             float stopMin = 0.012f;
-            float activePlateRad = (extGrabActive ? externalGrabPlateRadiusMeters : (isArmHug ? armPlateRadiusMeters : basePlateRadiusMeters)) * sizeScale;
+            bool undersidePlaneActive = enablePalmSquishBulge && externalUndersideSquishEnabled && w <= 0.02f && !extGrabActive;
+            float activePlateRad = undersidePlaneActive
+                ? externalUndersidePlateRadiusMeters
+                : (extGrabActive ? externalGrabPlateRadiusMeters : (isArmHug ? armPlateRadiusMeters : basePlateRadiusMeters)) * sizeScale;
             float activePressM = extGrabActive ? externalGrabSquishPressMeters : (isArmHug ? armSquishPressMeters : palmSquishPressMeters);
             float plateRad = activePlateRad;
             float farDepthA = 0.14f * sizeScale;
@@ -1062,6 +1092,19 @@ namespace VRGame.SoftBody
                     squishDistR = Mathf.Clamp01(stopInner / rayLen);
                     farDepthB = Mathf.Clamp(distInner + 0.016f * sizeScale, 0.050f, 0.11f * sizeScale);
                 }
+            }
+            else if (undersidePlaneActive)
+            {
+                // Single wide horizontal underside plane (SqC Ray A only, SqH disabled -> zero double-push at cleavage center!):
+                // Origin right at breastMidWorld (keeps d ~ 12..18cm well inside farDepthA=0.28m so kDepth == 1.00 everywhere!).
+                Vector3 planeOriginW = breastMidWorld;
+                BuildSquishFrame(_sqCMats, _sqCData, planeOriginW, Vector3.down);
+                float stopPlane = Mathf.Clamp(planeOriginW.y - externalUndersidePlaneY, stopMin, rayLen);
+                squishDistL = Mathf.Clamp01(stopPlane / rayLen);
+                farDepthA = 0.28f;
+                _sqHMats[8] = Matrix4x4.identity;
+                _sqHData[8] = Vector4.zero;
+                squishDistR = 1.0f;
             }
             else
             {
@@ -1190,17 +1233,24 @@ namespace VRGame.SoftBody
             _mpb.SetMatrixArray(IdSqHMat, _sqHMats);
             _mpb.SetVectorArray(IdSqHDat, _sqHData);
 
-            bool squishOn = enablePalmSquishBulge && (w > 0.02f || extGrabActive);
-            float activeSqMax = extGrabActive ? 0.036f : (isArmHug ? EffectiveArmSquishMaxMeters : squishMaxMeters);
-            float activeSqFall = extGrabActive ? 0.018f : (isArmHug ? armSquishFalloffMeters : squishFalloffMeters);
-            float activeSqSpread = extGrabActive ? externalGrabSpreadBulge : (isArmHug ? armSquishSpreadBulge : squishSpreadBulge);
-            float activeSqWeight = extGrabActive ? extW : w;
+            bool squishOn = enablePalmSquishBulge && (w > 0.02f || extGrabActive || undersidePlaneActive);
+            float activeSqMax = undersidePlaneActive
+                ? externalUndersideSquishMaxMeters
+                : (extGrabActive ? 0.036f : (isArmHug ? EffectiveArmSquishMaxMeters : squishMaxMeters));
+            float activeSqFall = undersidePlaneActive
+                ? externalUndersideFalloffMeters
+                : (extGrabActive ? 0.018f : (isArmHug ? armSquishFalloffMeters : squishFalloffMeters));
+            float activeSqSpread = undersidePlaneActive
+                ? externalUndersideSpreadBulge
+                : (extGrabActive ? externalGrabSpreadBulge : (isArmHug ? armSquishSpreadBulge : squishSpreadBulge));
+            float activeSqStrength = undersidePlaneActive ? externalUndersideSquishStrength : squishStrength;
+            float activeSqWeight = undersidePlaneActive ? 1.0f : (extGrabActive ? extW : w);
             _mpb.SetFloat(IdSquishEnable, squishOn ? 1.0f : 0.0f);
             _mpb.SetFloat(IdSquishUnit, 1.0f);
             _mpb.SetFloat(IdSquishMode, 0.0f);
-            _mpb.SetFloat(IdSquishStrength, squishStrength * activeSqWeight);
-            _mpb.SetFloat(IdSquishMax, activeSqMax * sizeScale);
-            _mpb.SetFloat(IdSquishFalloff, activeSqFall * sizeScale);
+            _mpb.SetFloat(IdSquishStrength, activeSqStrength * activeSqWeight);
+            _mpb.SetFloat(IdSquishMax, undersidePlaneActive ? activeSqMax : (activeSqMax * sizeScale));
+            _mpb.SetFloat(IdSquishFalloff, undersidePlaneActive ? activeSqFall : (activeSqFall * sizeScale));
             _mpb.SetFloat(IdSquishSpread, activeSqSpread);
             _mpb.SetFloat(IdSquishBias, 0.0f);
             _mpb.SetFloat(IdSquishLayer, 0.0f);
@@ -1211,7 +1261,7 @@ namespace VRGame.SoftBody
             _mpb.SetFloat(IdSquishDistB, squishDistR);
             _mpb.SetFloat(IdSquishDistD, 1.0f);
             _mpb.SetVector(IdSquishRay, new Vector4(rayLen, stopMin, plateRad, squishOn ? 1.0f : 0.0f));
-            _mpb.SetVector(IdSquishRayB, new Vector4(rayLen, stopMin, plateRad, squishOn ? 1.0f : 0.0f));
+            _mpb.SetVector(IdSquishRayB, new Vector4(rayLen, stopMin, plateRad, (squishOn && !undersidePlaneActive) ? 1.0f : 0.0f));
             _mpb.SetVector(IdSquishRayD, new Vector4(0.25f, 0.0f, 0.2f, 0.0f));
             _mpb.SetVector(IdSquishLocal, new Vector4(0f, 0f, 0f, farDepthA));
             _mpb.SetVector(IdSquishLocalB, new Vector4(0f, 0f, 0f, farDepthB));
