@@ -66,6 +66,8 @@ namespace VRGame.Editor.PipelineTools
                 float centerTorsoLateral = float.Parse(GetArg(args, "-centerTorsoLateral", "0.0"), CultureInfo.InvariantCulture);
                 float hipsYOffsetMeters = float.Parse(GetArg(args, "-hipsYOffsetMeters", "0.0"), CultureInfo.InvariantCulture);
                 float hipsZScale = float.Parse(GetArg(args, "-hipsZScale", "1.0"), CultureInfo.InvariantCulture);
+                float hipsZMinShiftMeters = float.Parse(GetArg(args, "-hipsZMinShiftMeters", "0.0"), CultureInfo.InvariantCulture);
+                float hipsZMaxShiftMeters = float.Parse(GetArg(args, "-hipsZMaxShiftMeters", "0.0"), CultureInfo.InvariantCulture);
 
                 // Arm IK grounding when torso rises
                 bool enableArmIK = !string.Equals(GetArg(args, "-enableArmIK", "true"), "false", StringComparison.OrdinalIgnoreCase);
@@ -100,7 +102,8 @@ namespace VRGame.Editor.PipelineTools
                     enableArmIK, armIKMaxReachRatio, handTargetZShift, handTargetYFloor, handLockStrength,
                     enableLookForward, headTargetPitchDeg, headTargetYawDeg, headNeckShare, headKeepMotionRatio,
                     groundLowestContact, targetMinContactY, kneelFootTargetY, syncFootIK,
-                    enableKneelLegIK, kneelKneeBackOffset, kneelKneeY, kneelKneeHalfWidth, hipsZScale, lockConstantHeight);
+                    enableKneelLegIK, kneelKneeBackOffset, kneelKneeY, kneelKneeHalfWidth, hipsZScale, lockConstantHeight,
+                    hipsZMinShiftMeters, hipsZMaxShiftMeters);
 
                 EditorApplication.Exit(0);
             }
@@ -169,7 +172,9 @@ namespace VRGame.Editor.PipelineTools
             float kneelKneeY = 0.036f,
             float kneelKneeHalfWidth = 0.078f,
             float hipsZScale = 1.0f,
-            bool lockConstantHeight = false)
+            bool lockConstantHeight = false,
+            float hipsZMinShiftMeters = 0.0f,
+            float hipsZMaxShiftMeters = 0.0f)
         {
             var srcClip = AssetDatabase.LoadAssetAtPath<AnimationClip>(sourceClipPath);
             if (srcClip == null)
@@ -407,6 +412,59 @@ namespace VRGame.Editor.PipelineTools
                 }
             }
 
+            // Capture source knee & planted hand positions BEFORE any hipsZMinShiftMeters remap
+            // so planted knees & hands stay rock-solid on the floor while torso/hips shift forward
+            float srcKneeZMean_hp = 0f;
+            float srcKneeHalfW_hp = 0f;
+            float srcKneeYMean_hp = 0f;
+            var preRemapLHandPos = new Vector3[numFrames];
+            var preRemapRHandPos = new Vector3[numFrames];
+            bool hasPreRemapHands = false;
+            if (lKnee != null && rKnee != null)
+            {
+                for (int f = 0; f < numFrames; f++)
+                {
+                    var hpK = BuildHumanPose(bodyPos[f], bodyRot[f], muscles, f, muscleCount);
+                    handler.SetHumanPose(ref hpK);
+                    srcKneeZMean_hp += 0.5f * (lKnee.position.z + rKnee.position.z);
+                    srcKneeYMean_hp += 0.5f * (lKnee.position.y + rKnee.position.y);
+                    srcKneeHalfW_hp += 0.5f * Mathf.Abs(rKnee.position.x - lKnee.position.x);
+                    if (lHand != null && rHand != null)
+                    {
+                        preRemapLHandPos[f] = lHand.position;
+                        preRemapRHandPos[f] = rHand.position;
+                        hasPreRemapHands = true;
+                    }
+                }
+                srcKneeZMean_hp /= numFrames;
+                srcKneeYMean_hp /= numFrames;
+                srcKneeHalfW_hp /= numFrames;
+            }
+
+            bool didZRemap = Mathf.Abs(hipsZMinShiftMeters) > 1e-5f || Mathf.Abs(hipsZMaxShiftMeters) > 1e-5f;
+            if (didZRemap)
+            {
+                float zMin = float.PositiveInfinity, zMax = float.NegativeInfinity;
+                for (int f = 0; f < numFrames; f++)
+                {
+                    if (bodyPos[f].z < zMin) zMin = bodyPos[f].z;
+                    if (bodyPos[f].z > zMax) zMax = bodyPos[f].z;
+                }
+                float span = Mathf.Max(1e-5f, zMax - zMin);
+                float newZMin = zMin + hipsZMinShiftMeters / animator.humanScale;
+                float newZMax = zMax + hipsZMaxShiftMeters / animator.humanScale;
+                for (int f = 0; f < numFrames; f++)
+                {
+                    float u = (bodyPos[f].z - zMin) / span;
+                    var p = bodyPos[f];
+                    p.z = Mathf.Lerp(newZMin, newZMax, u);
+                    bodyPos[f] = p;
+                }
+                Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                    "POLISH_Z_REMAP: OrigBodyZ=[{0:F4}..{1:F4}] -> NewBodyZ=[{2:F4}..{3:F4}] (MinShift={4:+0.0;-0.0}mm MaxShift={5:+0.0;-0.0}mm humanScale={6:F4})",
+                    zMin, zMax, newZMin, newZMax, hipsZMinShiftMeters * 1000f, hipsZMaxShiftMeters * 1000f, animator.humanScale));
+            }
+
             // Optional soft hand lock toward cycle mean position (reduces hand slide on floor)
             if (handLockStrength > 0.001f)
             {
@@ -465,8 +523,8 @@ namespace VRGame.Editor.PipelineTools
                     floorYOffsetSum += 0.5f * ((lKnee.position.y - samples[f].LKneePos.y) + (rKnee.position.y - samples[f].RKneePos.y));
                 if (lHand != null && rHand != null)
                 {
-                    lHandPosArr[f] = lHand.position;
-                    rHandPosArr[f] = rHand.position;
+                    lHandPosArr[f] = (didZRemap && hasPreRemapHands) ? preRemapLHandPos[f] : lHand.position;
+                    rHandPosArr[f] = (didZRemap && hasPreRemapHands) ? preRemapRHandPos[f] : rHand.position;
                     lHandRotArr[f] = lHand.rotation;
                     rHandRotArr[f] = rHand.rotation;
                     if (lLowerArm != null && lUpperArm != null)
@@ -492,13 +550,14 @@ namespace VRGame.Editor.PipelineTools
                 }
             }
 
-            float fixedKneeZ = meanHipZ_hp - kneelKneeBackOffset;
-            float fixedKneeY_hp = floorY_hp + kneelKneeY;
+            float fixedKneeZ = kneelKneeBackOffset < 0f ? srcKneeZMean_hp : (meanHipZ_hp - kneelKneeBackOffset);
+            float fixedKneeY_hp = kneelKneeY < 0f ? srcKneeYMean_hp : (floorY_hp + kneelKneeY);
+            float activeKneeHalfW = kneelKneeHalfWidth < 0f ? srcKneeHalfW_hp : kneelKneeHalfWidth;
             float fixedFootY_hp = floorY_hp + (kneelFootTargetY >= 0f ? kneelFootTargetY : 0.065f);
             float handFloorY_hp = handTargetYFloor >= 0f ? (floorY_hp + handTargetYFloor) : -1f;
             Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                "POLISH_CLIP_DIAG: HPFrame meanHipZ={0:F4} floorY_hp={1:+0.0000;-0.0000} fixedKneeZ={2:F4} fixedKneeY_hp={3:F4} fixedFootY_hp={4:F4}",
-                meanHipZ_hp, floorY_hp, fixedKneeZ, fixedKneeY_hp, fixedFootY_hp));
+                "POLISH_CLIP_DIAG: HPFrame meanHipZ={0:F4} floorY_hp={1:+0.0000;-0.0000} fixedKneeZ={2:F4} fixedKneeY_hp={3:F4} fixedFootY_hp={4:F4} kneeHalfW={5:F4}",
+                meanHipZ_hp, floorY_hp, fixedKneeZ, fixedKneeY_hp, fixedFootY_hp, activeKneeHalfW));
 
             // Mean bodyRotation for optional constant-height pure horizontal fore-aft grind mode
             Quaternion meanBodyRot = Quaternion.identity;
@@ -575,7 +634,7 @@ namespace VRGame.Editor.PipelineTools
                     float avgThighLen = 0.5f * (lThighLen + rThighLen);
                     float hipCurY = 0.5f * (lUpperLeg.position.y + rUpperLeg.position.y);
                     float hipCurZ = 0.5f * (lUpperLeg.position.z + rUpperLeg.position.z);
-                    float dx = 0.5f * (Mathf.Abs(lUpperLeg.position.x - (-kneelKneeHalfWidth)) + Mathf.Abs(rUpperLeg.position.x - kneelKneeHalfWidth));
+                    float dx = 0.5f * (Mathf.Abs(lUpperLeg.position.x - (-activeKneeHalfW)) + Mathf.Abs(rUpperLeg.position.x - activeKneeHalfW));
                     float maxHoriz = avgThighLen * 0.92f;
                     float frameKneeZ = lockConstantHeight ? (hipCurZ - kneelKneeBackOffset) : fixedKneeZ;
                     float dz = hipCurZ - frameKneeZ;
@@ -586,11 +645,11 @@ namespace VRGame.Editor.PipelineTools
                     handler.SetHumanPose(ref hp);
 
                     // Orient Left & Right thighs to floor knees, shins flat back to floor feet, ankles smoothly plantarflexed
-                    float footHalfW = Mathf.Max(0.045f, kneelKneeHalfWidth - 0.018f);
+                    float footHalfW = Mathf.Max(0.045f, activeKneeHalfW - 0.018f);
                     SolveKneelingFixedLeg(lUpperLeg, lKnee, lFoot, invRestLUpperLeg, invRestLLowerLeg, invRestLFoot,
-                        new Vector3(-kneelKneeHalfWidth, fixedKneeY_hp, frameKneeZ), fixedFootY_hp, -footHalfW, lShinLen);
+                        new Vector3(-activeKneeHalfW, fixedKneeY_hp, frameKneeZ), fixedFootY_hp, -footHalfW, lShinLen);
                     SolveKneelingFixedLeg(rUpperLeg, rKnee, rFoot, invRestRUpperLeg, invRestRLowerLeg, invRestRFoot,
-                        new Vector3(kneelKneeHalfWidth, fixedKneeY_hp, frameKneeZ), fixedFootY_hp, footHalfW, rShinLen);
+                        new Vector3(activeKneeHalfW, fixedKneeY_hp, frameKneeZ), fixedFootY_hp, footHalfW, rShinLen);
                 }
                 else
                 {

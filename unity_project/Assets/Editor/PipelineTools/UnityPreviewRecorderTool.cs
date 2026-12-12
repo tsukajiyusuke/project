@@ -3150,13 +3150,24 @@ namespace VRGame.Editor.PipelineTools
                 float supineLegSpreadDeg = float.Parse(GetArg(args, "-supineLegSpreadDeg", "36.0"), CultureInfo.InvariantCulture);
                 float supineArmDownDeg = float.Parse(GetArg(args, "-supineArmDownDeg", "58.0"), CultureInfo.InvariantCulture);
                 float supineGroinZOffset = float.Parse(GetArg(args, "-supineGroinZOffset", "0.0"), CultureInfo.InvariantCulture);
+                bool supineVerticalPlug = string.Equals(GetArg(args, "-supineVerticalPlug", "false"), "true", StringComparison.OrdinalIgnoreCase);
+                float supinePlugBaseEmbed = float.Parse(GetArg(args, "-supinePlugBaseEmbed", "0.004"), CultureInfo.InvariantCulture);
+                float supinePlugZOffset = float.Parse(GetArg(args, "-supinePlugZOffset", "0.0"), CultureInfo.InvariantCulture);
+                float supinePlugTiltDeg = float.Parse(GetArg(args, "-supinePlugTiltDeg", "-1.0"), CultureInfo.InvariantCulture);
+                float supinePlugSternumClearMm = float.Parse(GetArg(args, "-supinePlugSternumClearMm", "3.0"), CultureInfo.InvariantCulture);
+                float supinePlugBreastPush = float.Parse(GetArg(args, "-supinePlugBreastPush", "0.55"), CultureInfo.InvariantCulture);
+                float supinePlugBreastSquish = float.Parse(GetArg(args, "-supinePlugBreastSquish", "0.70"), CultureInfo.InvariantCulture);
+                string chestDeltaArg = GetArg(args, "-chestHeightDeltaY", "auto");
+                string kneeShiftArg = GetArg(args, "-kneeBackShift", "auto");
 
                 RecordMotionClipsPreview(
                     scenePath, motionFolder, outputMp4, tileW, tileH, fps, minClipSec,
                     variantIndex, extBreastGrab, extLiftMeters, extPitchDeg, extLatSqueeze, extInwardGather, extInwardYaw,
                     extFingerDimples, cameraFraming, frontAzDeg, sideAzDeg,
                     showExternalHands, extHandsPrefab, extBackDepthM, extHandScale, oppSpreadM, oppSpreadYawDeg, nipplePlugSide,
-                    supinePartnerPrefab, supinePartnerScale, supineLegSpreadDeg, supineArmDownDeg, supineGroinZOffset);
+                    supinePartnerPrefab, supinePartnerScale, supineLegSpreadDeg, supineArmDownDeg, supineGroinZOffset,
+                    supineVerticalPlug, supinePlugBaseEmbed, supinePlugZOffset, supinePlugTiltDeg, supinePlugSternumClearMm,
+                    supinePlugBreastPush, supinePlugBreastSquish, chestDeltaArg, kneeShiftArg);
                 EditorApplication.Exit(0);
             }
             catch (Exception ex)
@@ -3196,7 +3207,16 @@ namespace VRGame.Editor.PipelineTools
             float supinePartnerScale = 1.0f,
             float supineLegSpreadDeg = 36.0f,
             float supineArmDownDeg = 58.0f,
-            float supineGroinZOffset = 0.0f)
+            float supineGroinZOffset = 0.0f,
+            bool supineVerticalPlug = false,
+            float supinePlugBaseEmbed = 0.004f,
+            float supinePlugZOffset = 0.0f,
+            float supinePlugTiltDeg = -1.0f,
+            float supinePlugSternumClearMm = 3.0f,
+            float supinePlugBreastPush = 0.55f,
+            float supinePlugBreastSquish = 0.70f,
+            string chestHeightDeltaArg = "auto",
+            string kneeBackShiftArg = "auto")
         {
             if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
                 throw new InvalidOperationException("GPU rendering is required for preview capture. Run Unity without -nographics.");
@@ -3396,18 +3416,53 @@ namespace VRGame.Editor.PipelineTools
             GameObject supinePartnerGo = null;
             SkinnedMeshRenderer[] supinePartnerSmrs = null;
             SupinePartnerPlacementTool.SupinePlacementResult supineRes = default;
+            GameObject supinePlugRoot = null;
+            Material supinePlugMat = null;
+            SupinePartnerPlacementTool.SupineVerticalPlugResult supinePlugRes = default;
+            float supineChestHeightDeltaY = 0f;
+            float supineKneeBackShift = 0f;
             if (!string.IsNullOrWhiteSpace(supinePartnerPrefab) && clips.Count > 0)
             {
+                supineChestHeightDeltaY = string.Equals(chestHeightDeltaArg, "auto", StringComparison.OrdinalIgnoreCase)
+                    ? AllFoursUpperBodyPostureRig.GetRecommendedChestDeltaY(ctrl)
+                    : float.Parse(chestHeightDeltaArg, CultureInfo.InvariantCulture);
+                supineKneeBackShift = string.Equals(kneeBackShiftArg, "auto", StringComparison.OrdinalIgnoreCase)
+                    ? AllFoursUpperBodyPostureRig.GetRecommendedKneeBackShift(ctrl)
+                    : float.Parse(kneeBackShiftArg, CultureInfo.InvariantCulture);
                 supineRes = SupinePartnerPlacementTool.SpawnAndPlaceSupinePartner(
                     charGo, animator, ctrl, springBones, clips[0],
                     supinePartnerPrefab, supinePartnerScale, supineLegSpreadDeg, supineArmDownDeg, supineGroinZOffset,
-                    runClearanceAudit: false);
+                    runClearanceAudit: false, chestHeightDeltaY: supineChestHeightDeltaY, kneeBackShift: supineKneeBackShift);
                 supinePartnerGo = supineRes.Instance;
                 supinePartnerSmrs = supineRes.Renderers;
                 if (supinePartnerSmrs != null && supinePartnerSmrs.Length > 0)
                 {
                     var pSwapped = SwapTransparentLilToonForBatchmode(supinePartnerSmrs);
                     if (pSwapped != null && pSwapped.Count > 0) swappedMats.AddRange(pSwapped);
+                }
+                if (supineVerticalPlug && nippleMode == CleavageSocketMode.None)
+                {
+                    supinePlugRes = SupinePartnerPlacementTool.SolveSupineGroinVerticalPlug(
+                        charGo, animator, ctrl, gpz, springBones, clips[0], supineRes,
+                        supinePlugBaseEmbed, supinePlugZOffset, supinePlugTiltDeg, supinePlugSternumClearMm,
+                        supinePlugBreastPush, supinePlugBreastSquish, runGpzAudit: false, chestHeightDeltaY: supineChestHeightDeltaY, kneeBackShift: supineKneeBackShift);
+                    supinePlugRoot = SupinePartnerPlacementTool.CreateSupineVerticalPlugVisual(supinePlugRes, out supinePlugMat);
+                    if (ctrl != null)
+                    {
+                        ctrl.SetExternalPlugCapsule(
+                            supinePlugRes.PlugBaseWorld, supinePlugRes.PlugTipWorld,
+                            supinePlugRes.PlugRadiusM, supinePlugBreastPush, supinePlugBreastSquish);
+                        ctrl.SetExternalSupportSurface(supinePlugRes.PartnerSupportSurfaceY, 0.14f, 0.35f);
+                    }
+                    if (gpz != null)
+                    {
+                        gpz.activeSocketMode = CleavageSocketMode.Vertical;
+                        gpz.worldPlugTransform = supinePlugRoot.transform;
+                        gpz.enableSoftPlugTilt = false;
+                        gpz.enableCleavageDent = true;
+                        gpz.enableRodShadow = true;
+                        gpz.SetExternalUndersideSquishPlane(true, supinePlugRes.PartnerSupportSurfaceY, 1.0f, 0.062f, 0.008f, 0.65f, 0.26f);
+                    }
                 }
             }
 
@@ -3545,6 +3600,8 @@ namespace VRGame.Editor.PipelineTools
                     {
                         cp.SetTime((double)k / csN * Mathf.Max(0.05f, clips[0].length));
                         cg.Evaluate(0f);
+                        if (Mathf.Abs(supineChestHeightDeltaY) > 1e-5f || Mathf.Abs(supineKneeBackShift) > 1e-5f)
+                            AllFoursUpperBodyPostureRig.ApplyUpperBodyHeightDelta(animator, supineChestHeightDeltaY, out _, out _, kneeBackShiftMeters: supineKneeBackShift);
                         Vector3 bMid = (ctrl.breastLeft != null && ctrl.breastRight != null)
                             ? 0.5f * (ctrl.breastLeft.position + ctrl.breastRight.position)
                             : ctrl.chestBone.position;
@@ -3554,8 +3611,17 @@ namespace VRGame.Editor.PipelineTools
                     Vector3 breastMidAvg = chestSum / csN;
                     if (isCloseup)
                     {
-                        center = breastMidAvg + new Vector3(0f, 0.015f, 0.045f);
-                        dist = 0.64f;
+                        if (supinePlugRoot != null)
+                        {
+                            Vector3 plugMid = 0.5f * (supinePlugRes.PlugBaseWorld + supinePlugRes.PlugTipWorld);
+                            center = Vector3.Lerp(breastMidAvg, plugMid, 0.45f) + new Vector3(0f, -0.01f, 0.01f);
+                            dist = 0.68f;
+                        }
+                        else
+                        {
+                            center = breastMidAvg + new Vector3(0f, 0.015f, 0.045f);
+                            dist = 0.64f;
+                        }
                     }
                     else
                     {
@@ -3610,11 +3676,15 @@ namespace VRGame.Editor.PipelineTools
                     // Settle initial pose of this clip (t = 0) before recording
                     clipPlayable.SetTime(0.0);
                     graph.Evaluate(0f);
+                    if (Mathf.Abs(supineChestHeightDeltaY) > 1e-5f || Mathf.Abs(supineKneeBackShift) > 1e-5f)
+                        AllFoursUpperBodyPostureRig.ApplyUpperBodyHeightDelta(animator, supineChestHeightDeltaY, out _, out _, kneeBackShiftMeters: supineKneeBackShift);
                     if (ctrl != null) ctrl.ResetSimulationState();
                     for (int w = 0; w < 24; w++)
                     {
                         clipPlayable.SetTime((w * dt) % clipLen);
                         graph.Evaluate(0f);
+                        if (Mathf.Abs(supineChestHeightDeltaY) > 1e-5f || Mathf.Abs(supineKneeBackShift) > 1e-5f)
+                            AllFoursUpperBodyPostureRig.ApplyUpperBodyHeightDelta(animator, supineChestHeightDeltaY, out _, out _, kneeBackShiftMeters: supineKneeBackShift);
                         foreach (var sb in springBones) if (sb != null && sb.isActiveAndEnabled) sb.ManualUpdate(dt);
                         if (ctrl != null) ctrl.StepSoftBody(dt);
                         if (extHandsRig != null) extHandsRig.StepHandsPose();
@@ -3665,6 +3735,8 @@ namespace VRGame.Editor.PipelineTools
                         double sampleT = elapsed % clipLen;
                         clipPlayable.SetTime(sampleT);
                         graph.Evaluate(0f);
+                        if (Mathf.Abs(supineChestHeightDeltaY) > 1e-5f || Mathf.Abs(supineKneeBackShift) > 1e-5f)
+                            AllFoursUpperBodyPostureRig.ApplyUpperBodyHeightDelta(animator, supineChestHeightDeltaY, out _, out _, kneeBackShiftMeters: supineKneeBackShift);
 
                         foreach (var sb in springBones)
                         {
@@ -3855,14 +3927,22 @@ namespace VRGame.Editor.PipelineTools
                 if (extHandsRig != null) extHandsRig.Cleanup();
                 if (extRigHost != null) UnityEngine.Object.DestroyImmediate(extRigHost);
                 if (supinePartnerGo != null) UnityEngine.Object.DestroyImmediate(supinePartnerGo);
+                if (supinePlugRoot != null) UnityEngine.Object.DestroyImmediate(supinePlugRoot);
+                if (supinePlugMat != null) UnityEngine.Object.DestroyImmediate(supinePlugMat);
                 if (nipplePlugRoot != null) UnityEngine.Object.DestroyImmediate(nipplePlugRoot);
                 if (nipplePlugMat != null) UnityEngine.Object.DestroyImmediate(nipplePlugMat);
-                if (ctrl != null) ctrl.ClearExternalBreastHolds();
+                if (ctrl != null)
+                {
+                    ctrl.ClearExternalBreastHolds();
+                    ctrl.ClearExternalPlugCapsule();
+                    ctrl.ClearExternalSupportSurface();
+                }
                 if (gpz != null)
                 {
                     gpz.activeSocketMode = CleavageSocketMode.None;
                     gpz.worldPlugTransform = null;
                     gpz.SetExternalTwoHandBreastGrab(false);
+                    gpz.SetExternalUndersideSquishPlane(false);
                 }
                 SoftBodyContactSource.ClearAllRegistered();
             }
