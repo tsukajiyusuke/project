@@ -211,6 +211,36 @@ namespace VRGame.SoftBody
 
         // Saved unmodified clip wrist positions from Pass 1 for diagnostics
         private Vector3 _rawClipWristWorldL, _rawClipWristWorldR;
+        private SupineSpringBoneFloorGuard.Handle _supineFloorGuard;
+        private bool _supineFloorGuardActive;
+
+        public void SetSupineFloorGuardActive(bool active)
+        {
+            if (active == _supineFloorGuardActive) return;
+            _supineFloorGuardActive = active;
+            if (active)
+            {
+                if (!_bonesCached) CacheReferences();
+                Transform headBone = animator != null ? animator.GetBoneTransform(HumanBodyBones.Head) : null;
+                Vector3 floorCenter = headBone != null ? headBone.position : transform.position;
+                _supineFloorGuard = SupineSpringBoneFloorGuard.Attach(gameObject, floorCenter, floorSurfaceY: 0.024f);
+            }
+            else
+            {
+                SupineSpringBoneFloorGuard.Detach(_supineFloorGuard);
+                _supineFloorGuard = default;
+            }
+        }
+
+        private void OnDestroy()
+        {
+            if (_supineFloorGuardActive)
+            {
+                SupineSpringBoneFloorGuard.Detach(_supineFloorGuard);
+                _supineFloorGuard = default;
+                _supineFloorGuardActive = false;
+            }
+        }
 
         private void Awake()
         {
@@ -991,6 +1021,22 @@ namespace VRGame.SoftBody
                     armLatSqueeze   = Mathf.Lerp(baseLatSq, 0.138f, xlT) * CurrentBodyFitWeight;
                 }
             }
+            else if (_chest != null && _chest.forward.y > 0.65f && softBody != null)
+            {
+                // Supine-only medial breast-to-breast cleavage adhesion (strictly gated on _chest.forward.y > 0.65 ->
+                // 100% bit-identical for all 18 upright/Kneel/Seiza/AllFours states!).
+                // Variant-calibrated firm medial press + front-dome inward yaw so breasts press tightly together around the cleavage across Cow0 / Cow100 / PlusXL.
+                float xlT = Mathf.Clamp01((softBody.rigTuning.collisionRadius - 0.072f) / 0.008f);
+                float cowT = Mathf.Clamp01(softBody.rigTuning.breastsCowWeight / 100f);
+                float baseGather = Mathf.Lerp(0.0105f, 0.0065f, cowT);
+                float baseYaw    = Mathf.Lerp(18.5f, 15.5f, cowT);
+                float baseMinSep = Mathf.Lerp(0.67f, 0.72f, cowT);
+                float baseLatSq  = Mathf.Lerp(0.092f, 0.108f, cowT);
+                armInwardGather = Mathf.Lerp(baseGather, 0.0125f, xlT) * CurrentBodyFitWeight;
+                armInwardYaw    = Mathf.Lerp(baseYaw, 18.5f, xlT) * CurrentBodyFitWeight;
+                armMinSepScale  = Mathf.Lerp(1.0f, Mathf.Lerp(baseMinSep, 0.69f, xlT), CurrentBodyFitWeight);
+                armLatSqueeze   = Mathf.Lerp(baseLatSq, 0.145f, xlT) * CurrentBodyFitWeight;
+            }
 
             softBody.linkedHandRig = this;
             softBody.SetExtraUnderSupportCradle(xlCradleLift, xlCradlePitch, armInwardGather, armInwardYaw, armMinSepScale, armLatSqueeze);
@@ -1698,12 +1744,108 @@ namespace VRGame.SoftBody
             float signedPole = isLeft ? shoulderPoleDeg : -shoulderPoleDeg;
             SolveTwoBoneArmIK(upperArm, lowerArm, hand, finalWristWorld, finalHandRot, signedPole * w);
 
+            // 5b. Supine-only analytical elbow floor-clearance swivel + forearm-aligned natural wrist orientation:
+            //     Strictly gated on supine torso orientation (_chest.forward.y > 0.65 -> 100% bit-identical for all upright/Seiza/Kneel/AllFours states!).
+            //     1) Prevents elbows from clipping below y = 0 around Shoulder->Wrist axis.
+            //     2) Rotates the palm IN THE BREAST TANGENT PLANE so finger axis aligns naturally with the actual forearm
+            //        (eliminating unnatural 75-90 deg sideways wrist deviation while keeping palm & fingers 100% flush to breast!).
+            bool isSupine = _chest != null && _chest.forward.y > 0.65f;
+            if (isSupine && upperArm != null && lowerArm != null && hand != null)
+            {
+                void ApplySupineElbowFloorSwivel(Vector3 wristAnchorW, Quaternion lockedHandRot)
+                {
+                    const float minElbowBoneY = 0.048f;
+                    if (lowerArm.position.y >= minElbowBoneY) return;
+                    Vector3 a = upperArm.position;
+                    Vector3 b = lowerArm.position;
+                    Vector3 axis = wristAnchorW - a;
+                    if (axis.sqrMagnitude <= 1e-6f) return;
+                    Vector3 u = axis.normalized;
+                    Vector3 c = a + u * Vector3.Dot(b - a, u);
+                    Vector3 rVec = b - c;
+                    float R = rVec.magnitude;
+                    if (R <= 1e-4f) return;
+                    Vector3 e1 = rVec / R;
+                    Vector3 e2 = Vector3.Cross(u, e1).normalized;
+                    float amp = Mathf.Sqrt(e1.y * e1.y + e2.y * e2.y);
+                    if (amp <= 1e-4f) return;
+                    float phiMax = Mathf.Atan2(e2.y, e1.y);
+                    float reqCos = Mathf.Clamp((minElbowBoneY - c.y) / (R * amp), -1f, 1f);
+                    float deltaFromMax = Mathf.Acos(reqCos);
+                    float cand1 = Mathf.DeltaAngle(0f, (phiMax - deltaFromMax) * Mathf.Rad2Deg);
+                    float cand2 = Mathf.DeltaAngle(0f, (phiMax + deltaFromMax) * Mathf.Rad2Deg);
+                    float swivelDeg = Mathf.Abs(cand1) <= Mathf.Abs(cand2) ? cand1 : cand2;
+                    upperArm.rotation = Quaternion.AngleAxis(swivelDeg * w, u) * upperArm.rotation;
+                    hand.rotation = lockedHandRot;
+                }
+
+                ApplySupineElbowFloorSwivel(finalWristWorld, finalHandRot);
+
+                // Fixed-point forearm-tangent palm alignment (2 iterations):
+                // Keeps targetPalmInner = -liveNormalWorld (flush against breast!) while rotating targetFinger in-plane
+                // to follow ProjectOnPlane(forearmDir, liveNormalWorld) so wrist bend drops from ~85 deg to natural ~15-25 deg!
+                for (int wIter = 0; wIter < 2; wIter++)
+                {
+                    Vector3 fVec = hand.position - lowerArm.position;
+                    if (fVec.sqrMagnitude < 1e-6f) break;
+                    Vector3 forearmDir = fVec.normalized;
+                    Vector3 tangentForearm = Vector3.ProjectOnPlane(forearmDir, liveNormalWorld);
+                    if (tangentForearm.sqrMagnitude < 1e-5f) break;
+                    tangentForearm.Normalize();
+
+                    targetFinger = tangentForearm;
+                    targetPalmInner = -liveNormalWorld;
+                    targetRadial = isLeft
+                        ? Vector3.Cross(targetFinger, targetPalmInner).normalized
+                        : Vector3.Cross(targetPalmInner, targetFinger).normalized;
+
+                    // Re-apply any explicit wrist overrides cleanly on top
+                    if (Mathf.Abs(wristYawDeg) > 1e-3f)
+                    {
+                        float signedYaw = isLeft ? wristYawDeg : -wristYawDeg;
+                        Quaternion qYaw = Quaternion.AngleAxis(signedYaw, targetPalmInner);
+                        targetFinger = (qYaw * targetFinger).normalized;
+                        targetRadial = (qYaw * targetRadial).normalized;
+                    }
+                    if (Mathf.Abs(wristRollDeg) > 1e-3f)
+                    {
+                        float signedRoll = isLeft ? wristRollDeg : -wristRollDeg;
+                        Quaternion qRoll = Quaternion.AngleAxis(signedRoll, targetFinger);
+                        targetPalmInner = (qRoll * targetPalmInner).normalized;
+                        targetRadial = (qRoll * targetRadial).normalized;
+                    }
+                    if (Mathf.Abs(wristDorsiflexDeg) > 1e-3f)
+                    {
+                        float signedDorsi = isLeft ? -wristDorsiflexDeg : wristDorsiflexDeg;
+                        Quaternion qDorsi = Quaternion.AngleAxis(signedDorsi, targetRadial);
+                        targetFinger = (qDorsi * targetFinger).normalized;
+                        targetPalmInner = (qDorsi * targetPalmInner).normalized;
+                    }
+
+                    qWorld = Quaternion.LookRotation(targetFinger, targetPalmInner);
+                    targetHandRot = qWorld * Quaternion.Inverse(qLocal);
+                    targetWristWorld = desiredSkinPoint - (targetHandRot * palmSkinLocal);
+                    finalWristWorld = Vector3.Lerp(origWristPos, targetWristWorld, w);
+                    finalHandRot = Quaternion.Slerp(origHandRot, targetHandRot, w);
+
+                    SolveTwoBoneArmIK(upperArm, lowerArm, hand, finalWristWorld, finalHandRot, signedPole * w);
+                    ApplySupineElbowFloorSwivel(finalWristWorld, finalHandRot);
+                }
+            }
+
             // 6. Optional gentle finger cup curl around the convex underside (flexes fingers INWARD toward inner palm!)
-            if (Mathf.Abs(fingerCupCurlDeg) > 1e-3f && fingerJoints != null && fingerJoints.Length > 0)
+            float effFingerCupCurl = fingerCupCurlDeg;
+            if (isSupine && softBody != null)
+            {
+                // PlusXL has a larger, flatter dome radius -> less finger curl hugs the outer contour cleanly without digging in!
+                float xlT = Mathf.Clamp01((softBody.rigTuning.collisionRadius - 0.072f) / 0.008f);
+                effFingerCupCurl += Mathf.Lerp(0.0f, -12.0f, xlT);
+            }
+            if (Mathf.Abs(effFingerCupCurl) > 1e-3f && fingerJoints != null && fingerJoints.Length > 0)
             {
                 Vector3 curlAxisWorld = hand.TransformDirection(radialLocal).normalized;
                 // Opposite sign to dorsiflexion: curls fingertips INWARD toward inner palm so they hug the convex breast dome!
-                float perJointDeg = (isLeft ? fingerCupCurlDeg : -fingerCupCurlDeg) * 0.42f * w;
+                float perJointDeg = (isLeft ? effFingerCupCurl : -effFingerCupCurl) * 0.42f * w;
                 Quaternion qCurl = Quaternion.AngleAxis(perJointDeg, curlAxisWorld);
                 for (int i = 0; i < fingerJoints.Length; i++)
                 {
@@ -1717,21 +1859,60 @@ namespace VRGame.SoftBody
             // 7. Twist-Free Exact Mesh-Surface Thumb Conformance:
             //    Aims ThumbProximal -> liveInterTarget and ThumbIntermediate -> liveDistTarget with the
             //    soft thumb pad aligned strictly to -breastSurfaceNormal (ZERO twist, ZERO thumbs-up, ZERO burial!).
-            if (enableThumbSurfaceConform && hasThumbTargets && thumbProx != null && thumbInter != null && w > 1e-4f)
+            if (enableThumbSurfaceConform && thumbProx != null && thumbInter != null && w > 1e-4f)
             {
-                Vector3 liveInterPosW = breastBone.TransformPoint(thInterPosLocal);
-                Vector3 liveInterNrmW = breastBone.TransformDirection(thInterNrmLocal).normalized;
-                Vector3 liveDistPosW  = breastBone.TransformPoint(thDistPosLocal);
-                Vector3 liveDistNrmW  = breastBone.TransformDirection(thDistNrmLocal).normalized;
-                Vector3 liveTipPosW   = breastBone.TransformPoint(thTipPosLocal);
-                Vector3 liveTipNrmW   = breastBone.TransformDirection(thTipNrmLocal).normalized;
-
-                AimThumbJointTwistFree(thumbProx, liveInterPosW, -liveInterNrmW, thProxAxisL, thProxPadL, w);
-                if (thumbDist != null)
+                if (isSupine)
                 {
-                    AimThumbJointTwistFree(thumbInter, liveDistPosW, -liveDistNrmW, thInterAxisL, thInterPadL, w);
-                    // Bend nail phalanx (ThumbDistal) directly onto the curved breast-skin thumbnail target (zero tip float!)
-                    AimThumbJointTwistFree(thumbDist, liveTipPosW, -liveTipNrmW, thDistAxisL, thDistPadL, w);
+                    // Project natural rotated thumb arc onto live breast dome (moundCenter + moundRadius) so thumb
+                    // follows the forearm-aligned palm smoothly and hugs the breast contour without backward twist or burial!
+                    Vector3 moundCenterW = breastBone.TransformPoint(isLeft ? _moundCenterLocalL : _moundCenterLocalR);
+                    float moundR = (isLeft ? _moundRadiusL : _moundRadiusR) + thumbSkinClearanceMeters + 0.0035f;
+                    float lenPI = Mathf.Max(0.015f, isLeft ? _lThumbLenPI : _rThumbLenPI);
+                    float lenID = Mathf.Max(0.012f, isLeft ? _lThumbLenID : _rThumbLenID);
+                    float spreadRad = thumbNaturalSpreadDeg * Mathf.Deg2Rad;
+                    Vector3 thumbBaseW = thumbProx.position;
+                    Vector3 thumbDirW = (targetFinger * Mathf.Cos(spreadRad) + targetRadial * Mathf.Sin(spreadRad)).normalized;
+                    Vector3 fallbackNrmW = liveNormalWorld;
+
+                    void ProjectOntoDome(Vector3 cand, out Vector3 surfPos, out Vector3 surfNrm)
+                    {
+                        Vector3 d = cand - moundCenterW;
+                        float mag = d.magnitude;
+                        surfNrm = mag > 1e-5f ? (d / mag) : fallbackNrmW;
+                        surfPos = moundCenterW + surfNrm * moundR;
+                    }
+
+                    ProjectOntoDome(thumbBaseW + thumbDirW * lenPI, out Vector3 liveInterPosW, out Vector3 liveInterNrmW);
+                    Vector3 seg2Dir = Vector3.ProjectOnPlane(thumbDirW, liveInterNrmW);
+                    seg2Dir = seg2Dir.sqrMagnitude > 1e-5f ? seg2Dir.normalized : thumbDirW;
+                    ProjectOntoDome(liveInterPosW + seg2Dir * lenID, out Vector3 liveDistPosW, out Vector3 liveDistNrmW);
+                    Vector3 seg3Dir = Vector3.ProjectOnPlane(seg2Dir, liveDistNrmW);
+                    seg3Dir = seg3Dir.sqrMagnitude > 1e-5f ? seg3Dir.normalized : seg2Dir;
+                    ProjectOntoDome(liveDistPosW + seg3Dir * (lenID * 0.85f), out Vector3 liveTipPosW, out Vector3 liveTipNrmW);
+
+                    AimThumbJointTwistFree(thumbProx, liveInterPosW, -liveInterNrmW, thProxAxisL, thProxPadL, w);
+                    if (thumbDist != null)
+                    {
+                        AimThumbJointTwistFree(thumbInter, liveDistPosW, -liveDistNrmW, thInterAxisL, thInterPadL, w);
+                        AimThumbJointTwistFree(thumbDist, liveTipPosW, -liveTipNrmW, thDistAxisL, thDistPadL, w);
+                    }
+                }
+                else if (hasThumbTargets)
+                {
+                    Vector3 liveInterPosW = breastBone.TransformPoint(thInterPosLocal);
+                    Vector3 liveInterNrmW = breastBone.TransformDirection(thInterNrmLocal).normalized;
+                    Vector3 liveDistPosW  = breastBone.TransformPoint(thDistPosLocal);
+                    Vector3 liveDistNrmW  = breastBone.TransformDirection(thDistNrmLocal).normalized;
+                    Vector3 liveTipPosW   = breastBone.TransformPoint(thTipPosLocal);
+                    Vector3 liveTipNrmW   = breastBone.TransformDirection(thTipNrmLocal).normalized;
+
+                    AimThumbJointTwistFree(thumbProx, liveInterPosW, -liveInterNrmW, thProxAxisL, thProxPadL, w);
+                    if (thumbDist != null)
+                    {
+                        AimThumbJointTwistFree(thumbInter, liveDistPosW, -liveDistNrmW, thInterAxisL, thInterPadL, w);
+                        // Bend nail phalanx (ThumbDistal) directly onto the curved breast-skin thumbnail target (zero tip float!)
+                        AimThumbJointTwistFree(thumbDist, liveTipPosW, -liveTipNrmW, thDistAxisL, thDistPadL, w);
+                    }
                 }
             }
 
