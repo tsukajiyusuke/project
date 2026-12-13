@@ -16,11 +16,11 @@ Use the 1-line CLI wrappers documented in [references/cli_tools.md](../../../ref
 - **Single Unity Instance Lock**: NEVER run two `unity_batch.ps1` or `record_unity_preview.ps1` commands in parallel against `unity_project/` (Unity will fail on the project lockfile). From PowerShell, chain sequentially with `;`; from bash/MSYS, chain separate `powershell.exe` invocations with bash `&&` instead of `if ($LASTEXITCODE -eq 0)` inside double-quoted `-Command "..."` (bash expands `$LASTEXITCODE` to empty before PowerShell parses it).
 
 ## Standard Commands
-- **Non-rendering Unity batchmode**:
+- **Non-rendering Unity batchmode** (`scripts/unity_batch.ps1` defaults to `-nographics`; add `-Graphics` whenever the batch method calls `cam.Render()` / `ReadPixels()`, such as GPU orthographic squish checks or diagnostic PNG captures):
   ```powershell
   .\scripts\unity_batch.ps1 -Method <ToolClass.MethodBatch> -Pattern PREFIX1,PREFIX2
   ```
-  Pass `-Pattern` as a PowerShell array (`PREFIX1,PREFIX2` or `'PREFIX1','PREFIX2'`), never a single quoted comma string (`'PREFIX1,PREFIX2'`), or log prefix filtering will match nothing beyond `RESULT_JSON:`.
+  Pass `-Pattern` as a PowerShell array (`PREFIX1,PREFIX2` or `'PREFIX1','PREFIX2'`), never a single quoted comma string (`'PREFIX1,PREFIX2'`), or log prefix filtering will match nothing beyond `RESULT_JSON:`. Delete any temporary verification `.png` immediately after confirming `RESULT_JSON:` without loading it into LLM context.
 - **Automated GPU Preview MP4 (`< 8 MB`, H.264, `RESULT_JSON:`)**:
   ```powershell
   .\scripts\record_unity_preview.ps1 -Mode <Mode> -Scene <scene_path> -Output work_unity/previews/<name>_preview.mp4 -Fps 30 -Duration 4.0
@@ -45,7 +45,7 @@ Use the 1-line CLI wrappers documented in [references/cli_tools.md](../../../ref
    - In Unity 6 URP batchmode capture loops, temporarily swap `Hidden/lilToonTransparent*` to `Hidden/lilToonCutout*` in memory (restoring in `finally`, never modifying `.mat` assets) to prevent `nvlddmkm` Event 153 / `DXGI_ERROR_DEVICE_HUNG` TDR on RTX 50-series GPUs.
    - **Never pass `-nographics`** when rendering preview videos.
 4. **Batchmode PlayMode Recording (e.g., `D:\vr-workspace\vrc_ref_project`)**: Use `Time.captureFramerate = 30` and `yield return null` (NEVER `WaitForEndOfFrame`, which hangs without a GameView in `-batchmode`).
-5. **Mandatory JSON Line**: Tools must print a single-line `RESULT_JSON:` containing output/preview paths and verification metrics (`fps`, `frames`, `duration_sec`, `file_size_bytes`, etc.).
+5. **Mandatory JSON Line (`RESULT_JSON:`)**: Tools must print a single-line `RESULT_JSON:` containing output/preview paths and verification metrics (`fps`, `frames`, `duration_sec`, `file_size_bytes`, etc.). In C#, NEVER place a format specifier immediately before an escaped closing JSON brace in `string.Format` (e.g., `"{4:F1}}}"` parses `}}` inside the format string and emits literal `F1` instead of a number); pre-format floats with `.ToString("F1", CultureInfo.InvariantCulture)` or build JSON without `string.Format` brace escaping.
 
 ## Mandatory Pre-Recording & Pre-Delivery Diagnostic Gate (All Workflows)
 0. **Verify-Before-Recording Rule**: Complete all numeric/diagnostic verification (`-diagnoseOnly true`, material/bone/collider/strain/contact checks) BEFORE launching `record_unity_preview.ps1`. Never record intermediate tuning MP4s, and never load or retain videos/images in LLM context.

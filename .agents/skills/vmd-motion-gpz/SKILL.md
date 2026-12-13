@@ -18,10 +18,10 @@ Follow **Mode 1 (Step-by-Step Human-in-the-Loop Gate)**: execute ONLY ONE step p
 ## Workflow C - Step 1: Import / Derive & Fast 3-Variant Tuning
 1. **Inspect raw VMD before importing**:
    - `python scripts/inspect_vmd.py assets_raw/motions_vmd/<file>.vmd` (check duration, `全ての親` stage offset, `左足ＩＫ`/`右足ＩＫ`).
-2. **Import VMD to Unity Humanoid `.anim`**:
-   - Run `VmdMotionImportTool.ImportVmdFolderBatch` via `./scripts/unity_batch.ps1` (see `references/cli_tools.md`).
-   - Retargeting invariants: MMD left-handed -> Unity Y180, A-pose `38 deg` -> Milltina pure FBX bind T-pose (never `muscle=0`), subtract frame-0 `全ての親` stage offset, solve 2-bone analytical leg IK scaled to `tposeHipsY / 11.2f` when `足ＩＫ` exists.
-   - **Git 100 MB guard**: Never stage/commit untrimmed full-length raw `.anim` imports (`> 50–120 MB`); commit only trimmed loop-derived clips (`~2–8 MB`).
+2. **Import VMD or Retargeted FBX to Unity Humanoid `.anim`**:
+   - For VMD: run `VmdMotionImportTool.ImportVmdFolderBatch` via `./scripts/unity_batch.ps1` (see `references/cli_tools.md`). Retargeting invariants: MMD left-handed -> Unity Y180, A-pose `38 deg` -> Milltina pure FBX bind T-pose (never `muscle=0`), subtract frame-0 `全ての親` stage offset, solve 2-bone analytical leg IK scaled to `tposeHipsY / 11.2f` when `足ＩＫ` exists.
+   - For Kimodo/Blender retargeted FBX: run `HumanoidFbxMotionImportTool.ImportFbxToHumanoidAnimBatch` and refine/diagnose via `HumanoidMotionPolishTool.PolishHumanoidClipBatch` (`-diagnoseOnly true` for fast non-destructive metrics).
+   - **Git tracking & 100 MB guard**: Never track intermediate iteration `.anim` folders (e.g., `Kimodo_Grind*`, `VMD_*`, or untrimmed raw imports `> 50–120 MB`) in Git — keep intermediate work local/gitignored and commit only approved loop clips promoted into `Paizuri_Vol1_Approved/` (`~2–8 MB`).
 3. **Derive & Fast 3-Variant Diagnostic Loop (Max 2–3 Runs — NEVER Blindly Sweep 10+ Runs)**:
    - Derive clip once with `MotionClipDerivativeTool.DeriveVmdWorldUpperOnFixedLowerBatch` (or inspect curves via `scripts/anim_curve_stats.py`).
    - **Fast C# tuning path (~15s)**: When adjusting SoftBody / HandIK / GPZ C# parameters on an existing derived `.anim`, ALWAYS pass `"-diagnoseOnly","true"` with `-Pattern ARM_BREAST_DIAG,ARM_PLUG_DIAG,CLEAV_2D_DIAG,CLEAV_SLICE_F10,VMD_DERIVED_DIAG` so Unity skips `.anim` regeneration and evaluates all 3 variants (`Cow100`, `Cow0`, `PlusXL`) in one pass.
@@ -39,7 +39,10 @@ Follow **Mode 1 (Step-by-Step Human-in-the-Loop Gate)**: execute ONLY ONE step p
    - Record 3-variant preview MP4s in 1 command via `./scripts/record_unity_preview.ps1 -Mode CustomClipsSocket -VariantIndices 0,1,2 ...` and verify/clean/deliver via `./scripts/deliver_preview.ps1`, then STOP with the Mandatory Review Summary.
 
 ## Workflow C - Step 2: Promote & Integrate into Unity
-1. **Protect existing states**: Keep `Paizuri_Vol1_Approved` existing states (`MotionIndex=0..4`) and `SoftBodyBreastController` behavior for `BreastSurfaceSocketIK` bit-identical.
+1. **Protect existing states & respect crossfade / ExecutionOrder invariants**:
+   - Keep `Paizuri_Vol1_Approved` existing states and `SoftBodyBreastController` behavior for non-targeted modes bit-identical.
+   - **Animator crossfade ownership**: During Mecanim transitions between two states sharing a mode (e.g., `AllFours` -> `AllFours`), incoming `OnStateEnter` fires *before* outgoing `OnStateExit` and both `OnStateUpdate` callbacks overlap. Skip outgoing `OnStateUpdate` when `animator.IsInTransition(layerIndex) && GetNextAnimatorStateInfo(layerIndex).fullPathHash != stateInfo.fullPathHash`, track active state owners so the newest entered state wins, and clear external posture/plug/squish overrides in `OnStateExit` ONLY when the last active owner exits.
+   - **Post-SoftBody ExecutionOrder**: Any runtime solver reading live deformed breast positions (closed-loop hand IK, root-fixed cleavage-tracking plug) MUST run *after* `SoftBodyBreastController.StepSoftBody` (`DefaultExecutionOrder 12000`) and *before* `GPZOpenXRContactBridge` (`12600`), never inside a pre-SoftBody posture script (`11400`).
 2. **Promote & Rebuild Controller**:
    - Configure state parameters (`liftFollowGain`, `underLiftHeightMeters`, `squeezeStrength`, `palmAdhesionStrength`, `cleavageSocketMode`, plus `overrideContactMode` / `stateContactMode = HandContactMode.ForearmCradleHug` for crossed-arm cradle clips) in `unity_project/Assets/Editor/PipelineTools/MotionAnimatorIntegrationTool.cs`.
    - Run promotion, `CharacterMotionController.controller` rebuild, Prefab/Scene wiring, and 3-variant diagnostics (`Big100_Cow0`, `Big100_Cow100`, `PlusXL`):
