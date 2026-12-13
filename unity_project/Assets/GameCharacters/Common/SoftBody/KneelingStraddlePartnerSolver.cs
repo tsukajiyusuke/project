@@ -66,6 +66,8 @@ namespace VRGame.SoftBody
             public Vector3 LeftElbowWorld;
             public Vector3 LeftHandWorld;
             public float HandMinY;
+            public float MinHandToOwnLegDist;
+            public float HandOwnLegOverlapY;
         }
 
         public GameObject PartnerRoot { get; private set; }
@@ -81,6 +83,7 @@ namespace VRGame.SoftBody
         private List<int>[] _pelvisVertsPerSmr;
         private List<int>[] _kneeVertsPerSmr;
         private List<int>[] _footVertsPerSmr;
+        private List<int>[] _handVertsPerSmr;
         private int _mSpineFB, _mChestFB;
         private int _mLArmDU, _mRArmDU, _mLArmFB, _mRArmFB, _mLForeSt, _mRForeSt;
         private int _mLShDU, _mRShDU;
@@ -187,21 +190,28 @@ namespace VRGame.SoftBody
             _invRestToesL = ComputeInvRestToes(_lFoot, _lToes);
             _invRestToesR = ComputeInvRestToes(_rFoot, _rToes);
 
-            // Precollect pelvis, knee, and foot vertex indices per renderer
+            // Precollect pelvis, knee, foot, and hand/finger vertex indices per renderer
             _pelvisVertsPerSmr = new List<int>[PartnerRenderers.Length];
             _kneeVertsPerSmr = new List<int>[PartnerRenderers.Length];
             _footVertsPerSmr = new List<int>[PartnerRenderers.Length];
+            _handVertsPerSmr = new List<int>[PartnerRenderers.Length];
+            Transform pLHand = PartnerAnimator.GetBoneTransform(HumanBodyBones.LeftHand);
+            Transform pRHand = PartnerAnimator.GetBoneTransform(HumanBodyBones.RightHand);
+            var lHandTree = pLHand != null ? new HashSet<Transform>(pLHand.GetComponentsInChildren<Transform>(true)) : new HashSet<Transform>();
+            var rHandTree = pRHand != null ? new HashSet<Transform>(pRHand.GetComponentsInChildren<Transform>(true)) : new HashSet<Transform>();
             for (int ri = 0; ri < PartnerRenderers.Length; ri++)
             {
                 _pelvisVertsPerSmr[ri] = new List<int>();
                 _kneeVertsPerSmr[ri] = new List<int>();
                 _footVertsPerSmr[ri] = new List<int>();
+                _handVertsPerSmr[ri] = new List<int>();
                 var s = PartnerRenderers[ri];
                 if (s == null || s.sharedMesh == null) continue;
                 var bones = s.bones;
                 var pelSet = new HashSet<int>();
                 var knSet = new HashSet<int>();
                 var ftSet = new HashSet<int>();
+                var hndSet = new HashSet<int>();
                 var lFootTree = new HashSet<Transform>(_lFoot.GetComponentsInChildren<Transform>(true));
                 var rFootTree = new HashSet<Transform>(_rFoot.GetComponentsInChildren<Transform>(true));
                 for (int bi = 0; bi < bones.Length; bi++)
@@ -210,6 +220,7 @@ namespace VRGame.SoftBody
                     if (bones[bi] == _hips || bones[bi] == _spine || bones[bi] == _lUL || bones[bi] == _rUL) pelSet.Add(bi);
                     if (bones[bi] == _lUL || bones[bi] == _rUL || bones[bi] == _lLL || bones[bi] == _rLL) knSet.Add(bi);
                     if (lFootTree.Contains(bones[bi]) || rFootTree.Contains(bones[bi])) ftSet.Add(bi);
+                    if (lHandTree.Contains(bones[bi]) || rHandTree.Contains(bones[bi])) hndSet.Add(bi);
                 }
                 var bws = s.sharedMesh.boneWeights;
                 for (int vi = 0; vi < bws.Length; vi++)
@@ -226,9 +237,12 @@ namespace VRGame.SoftBody
                                (knSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f) + (knSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
                     float wF = (ftSet.Contains(bw.boneIndex0) ? bw.weight0 : 0f) + (ftSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f) +
                                (ftSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f) + (ftSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                    float wH = (hndSet.Contains(bw.boneIndex0) ? bw.weight0 : 0f) + (hndSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f) +
+                               (hndSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f) + (hndSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
                     if (wHips >= 0.25f || wP >= 0.65f) _pelvisVertsPerSmr[ri].Add(vi);
                     if (wK >= 0.45f) _kneeVertsPerSmr[ri].Add(vi);
                     if (wF >= 0.45f) _footVertsPerSmr[ri].Add(vi);
+                    if (wH >= 0.35f) _handVertsPerSmr[ri].Add(vi);
                 }
             }
             return true;
@@ -416,17 +430,17 @@ namespace VRGame.SoftBody
                 muscles = new float[mc]
             };
 
-            // Gentle natural forward torso lean + straightened elbows & arms hanging cleanly at sides of torso!
+            // Gentle natural forward torso lean + arms at torso sides with slight elbow bend to clear straddled thighs!
             if (_mSpineFB >= 0) hp.muscles[_mSpineFB] = cfg.SpineForwardLean;
             if (_mChestFB >= 0) hp.muscles[_mChestFB] = cfg.ChestForwardLean;
             if (_mLShDU >= 0) hp.muscles[_mLShDU] = -0.22f;
             if (_mRShDU >= 0) hp.muscles[_mRShDU] = -0.22f;
-            if (_mLArmDU >= 0) hp.muscles[_mLArmDU] = -0.76f;
-            if (_mRArmDU >= 0) hp.muscles[_mRArmDU] = -0.76f;
-            if (_mLArmFB >= 0) hp.muscles[_mLArmFB] = 0.30f;
-            if (_mRArmFB >= 0) hp.muscles[_mRArmFB] = 0.30f;
-            if (_mLForeSt >= 0) hp.muscles[_mLForeSt] = 0.98f;
-            if (_mRForeSt >= 0) hp.muscles[_mRForeSt] = 0.98f;
+            if (_mLArmDU >= 0) hp.muscles[_mLArmDU] = -0.68f;
+            if (_mRArmDU >= 0) hp.muscles[_mRArmDU] = -0.68f;
+            if (_mLArmFB >= 0) hp.muscles[_mLArmFB] = 0.32f;
+            if (_mRArmFB >= 0) hp.muscles[_mRArmFB] = 0.32f;
+            if (_mLForeSt >= 0) hp.muscles[_mLForeSt] = 0.42f;
+            if (_mRForeSt >= 0) hp.muscles[_mRForeSt] = 0.42f;
 
             // Apply upper-body/pelvis pose ONCE, then translate PartnerRoot directly in world space so
             // CrotchApex + 3.0cm locks to targetPlugBaseWorld with 0.00mm error while knees & tucked toes ground at y = 0.0mm!
@@ -494,6 +508,54 @@ namespace VRGame.SoftBody
                 foreach (var t in pRH.GetComponentsInChildren<Transform>(true))
                     if (t.position.y < handMinY) handMinY = t.position.y;
             }
+            float minHandToOwnLegDist = float.MaxValue;
+            float handOwnLegOverlapY = float.NegativeInfinity;
+            var handCheckMesh = new Mesh();
+            try
+            {
+                var handWorld = new List<Vector3>(256);
+                var legWorld = new List<Vector3>(1024);
+                for (int ri = 0; ri < PartnerRenderers.Length; ri++)
+                {
+                    var s = PartnerRenderers[ri];
+                    if (s == null || s.sharedMesh == null) continue;
+                    s.BakeMesh(handCheckMesh, true);
+                    var vv = handCheckMesh.vertices;
+                    var l2w = s.transform.localToWorldMatrix;
+                    var hl = _handVertsPerSmr[ri];
+                    for (int k = 0; k < hl.Count; k += 2) handWorld.Add(l2w.MultiplyPoint3x4(vv[hl[k]]));
+                    var kl = _kneeVertsPerSmr[ri];
+                    for (int k = 0; k < kl.Count; k += 2) legWorld.Add(l2w.MultiplyPoint3x4(vv[kl[k]]));
+                    var fl = _footVertsPerSmr[ri];
+                    for (int k = 0; k < fl.Count; k += 2) legWorld.Add(l2w.MultiplyPoint3x4(vv[fl[k]]));
+                }
+                for (int i = 0; i < handWorld.Count; i++)
+                {
+                    Vector3 hv = handWorld[i];
+                    if (hv.y < handMinY) handMinY = hv.y;
+                    for (int j = 0; j < legWorld.Count; j++)
+                    {
+                        Vector3 lv = legWorld[j];
+                        float dx = hv.x - lv.x;
+                        float dz = hv.z - lv.z;
+                        float d2xz = dx * dx + dz * dz;
+                        if (d2xz <= 0.035f * 0.035f)
+                        {
+                            float ov = lv.y - hv.y;
+                            if (ov > handOwnLegOverlapY) handOwnLegOverlapY = ov;
+                        }
+                        float dy = hv.y - lv.y;
+                        float d2 = d2xz + dy * dy;
+                        if (d2 < minHandToOwnLegDist) minHandToOwnLegDist = d2;
+                    }
+                }
+                minHandToOwnLegDist = minHandToOwnLegDist < 1e5f ? Mathf.Sqrt(minHandToOwnLegDist) : 0f;
+                if (handOwnLegOverlapY < -1e5f) handOwnLegOverlapY = -1f;
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(handCheckMesh);
+            }
             if (handMinY > 1e5f) handMinY = 0f;
 
             return new DiagnosticResult
@@ -519,7 +581,9 @@ namespace VRGame.SoftBody
                 LeftShoulderWorld = pLUA != null ? pLUA.position : Vector3.zero,
                 LeftElbowWorld = pLLA != null ? pLLA.position : Vector3.zero,
                 LeftHandWorld = pLH != null ? pLH.position : Vector3.zero,
-                HandMinY = handMinY
+                HandMinY = handMinY,
+                MinHandToOwnLegDist = minHandToOwnLegDist,
+                HandOwnLegOverlapY = handOwnLegOverlapY
             };
         }
 

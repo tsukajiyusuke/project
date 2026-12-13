@@ -4681,14 +4681,19 @@ namespace VRGame.Editor.PipelineTools
                         diag.MinPelvisToTorsoGap = exactPelvisToTorsoGapMm * 0.001f;
                     }
 
-                    // Collect Partner leg vertices (world space) & measure exact 3D minimum clearance vs Milltina's hands & arms across the full clip!
+                    // Collect Partner leg & hand vertices (world space) & measure exact 3D minimum clearance vs Milltina's body & arms across the full clip!
                     var partnerLegVerts = new List<Vector3>();
+                    var partnerHandVerts = new List<Vector3>();
                     Transform pLUL = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.LeftUpperLeg);
                     Transform pRUL = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.RightUpperLeg);
                     Transform pLLL = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.LeftLowerLeg);
                     Transform pRLL = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.RightLowerLeg);
                     Transform pLFt = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.LeftFoot);
                     Transform pRFt = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.RightFoot);
+                    Transform pLHnd = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.LeftHand);
+                    Transform pRHnd = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.RightHand);
+                    var pLHandTree = pLHnd != null ? new HashSet<Transform>(pLHnd.GetComponentsInChildren<Transform>(true)) : new HashSet<Transform>();
+                    var pRHandTree = pRHnd != null ? new HashSet<Transform>(pRHnd.GetComponentsInChildren<Transform>(true)) : new HashSet<Transform>();
                     var tmpPLeg = new Mesh();
                     foreach (var ps in solver.PartnerRenderers)
                     {
@@ -4698,9 +4703,14 @@ namespace VRGame.Editor.PipelineTools
                         var pl2w = ps.transform.localToWorldMatrix;
                         var pbones = ps.bones;
                         var legSet = new HashSet<int>();
+                        var handSet = new HashSet<int>();
                         for (int bi = 0; bi < pbones.Length; bi++)
+                        {
                             if (pbones[bi] == pLUL || pbones[bi] == pRUL || pbones[bi] == pLLL || pbones[bi] == pRLL || pbones[bi] == pLFt || pbones[bi] == pRFt)
                                 legSet.Add(bi);
+                            if (pbones[bi] != null && (pLHandTree.Contains(pbones[bi]) || pRHandTree.Contains(pbones[bi])))
+                                handSet.Add(bi);
+                        }
                         var pbws = ps.sharedMesh.boneWeights;
                         for (int vi = 0; vi < pbws.Length; vi += 2)
                         {
@@ -4708,6 +4718,9 @@ namespace VRGame.Editor.PipelineTools
                             float w = (legSet.Contains(bw.boneIndex0) ? bw.weight0 : 0f) + (legSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f) +
                                       (legSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f) + (legSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
                             if (w >= 0.45f) partnerLegVerts.Add(pl2w.MultiplyPoint3x4(pv[vi]));
+                            float wh = (handSet.Contains(bw.boneIndex0) ? bw.weight0 : 0f) + (handSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f) +
+                                       (handSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f) + (handSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                            if (wh >= 0.35f) partnerHandVerts.Add(pl2w.MultiplyPoint3x4(pv[vi]));
                         }
                     }
                     UnityEngine.Object.DestroyImmediate(tmpPLeg);
@@ -4734,8 +4747,9 @@ namespace VRGame.Editor.PipelineTools
                         }
                     }
 
-                    // Scan clip frames for minimum 3D distance between Milltina hands/arms and Partner legs, PLUS GPZ_Dent active count!
+                    // Scan clip frames for minimum 3D distance between Milltina hands/arms and Partner legs/hands, PLUS GPZ_Dent active count!
                     float minArmToPartnerLegMm = float.MaxValue;
+                    float minPartnerHandToMillMm = float.MaxValue;
                     float millArmMaxZ = float.MinValue;
                     float partnerKneeMinZ = float.MaxValue;
                     for (int pi = 0; pi < partnerLegVerts.Count; pi++)
@@ -4765,12 +4779,28 @@ namespace VRGame.Editor.PipelineTools
                                 Vector3 aw = ml2w.MultiplyPoint3x4(mvv[millArmHandIdxs[ai]]);
                                 if (aw.z > millArmMaxZ) millArmMaxZ = aw.z;
                                 // Quick bounding reject before exact nearest check
-                                if (aw.z < partnerKneeMinZ - 0.08f) continue;
-                                for (int li = 0; li < partnerLegVerts.Count; li += 2)
+                                if (aw.z >= partnerKneeMinZ - 0.08f)
                                 {
-                                    float dSq = (aw - partnerLegVerts[li]).sqrMagnitude;
-                                    if (dSq < minArmToPartnerLegMm * minArmToPartnerLegMm * 1e-6f || minArmToPartnerLegMm > 1e5f)
-                                        minArmToPartnerLegMm = Mathf.Sqrt(dSq) * 1000f;
+                                    for (int li = 0; li < partnerLegVerts.Count; li += 2)
+                                    {
+                                        float dSq = (aw - partnerLegVerts[li]).sqrMagnitude;
+                                        if (dSq < minArmToPartnerLegMm * minArmToPartnerLegMm * 1e-6f || minArmToPartnerLegMm > 1e5f)
+                                            minArmToPartnerLegMm = Mathf.Sqrt(dSq) * 1000f;
+                                    }
+                                }
+                            }
+                            if (partnerHandVerts.Count > 0)
+                            {
+                                for (int vi = 0; vi < mvv.Length; vi += 4)
+                                {
+                                    Vector3 mw = ml2w.MultiplyPoint3x4(mvv[vi]);
+                                    if (Mathf.Abs(mw.x) < 0.08f || mw.y < 0.05f) continue;
+                                    for (int hi = 0; hi < partnerHandVerts.Count; hi += 2)
+                                    {
+                                        float dSq = (mw - partnerHandVerts[hi]).sqrMagnitude;
+                                        if (dSq < minPartnerHandToMillMm * minPartnerHandToMillMm * 1e-6f || minPartnerHandToMillMm > 1e5f)
+                                            minPartnerHandToMillMm = Mathf.Sqrt(dSq) * 1000f;
+                                    }
                                 }
                             }
                         }
@@ -4779,8 +4809,8 @@ namespace VRGame.Editor.PipelineTools
                     UnityEngine.Object.DestroyImmediate(plugProbeGo);
                     UnityEngine.Object.DestroyImmediate(tmpScanM);
                     Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                        "KNEEL_STRADDLE_CLEARANCE: PlugBackShiftZ={0:F3}m MinArmToPartnerLegDist={1:F1}mm MillArmMaxZ={2:F3}m PartnerLegMinZ={3:F3}m Dent={4}/{5}",
-                        plugBackShiftZ, minArmToPartnerLegMm, millArmMaxZ, partnerKneeMinZ, dentFrames, scanCount));
+                        "KNEEL_STRADDLE_CLEARANCE: PlugBackShiftZ={0:F3}m MinArmToPartnerLegDist={1:F1}mm MinPartnerHandToMillDist={2:F1}mm MillArmMaxZ={3:F3}m PartnerLegMinZ={4:F3}m Dent={5}/{6}",
+                        plugBackShiftZ, minArmToPartnerLegMm, minPartnerHandToMillMm, millArmMaxZ, partnerKneeMinZ, dentFrames, scanCount));
 
                     // Measure exact medial Breast-to-Breast gap, cross-verts, Wrist bend (Total/Dev/Flex), and Palm/Finger/Thumb-to-Breast distances!
                     if (millBodyForPlug != null && sb != null && sb.breastLeft != null && sb.breastRight != null)
@@ -4946,7 +4976,7 @@ namespace VRGame.Editor.PipelineTools
                 }
 
                 Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                    "KNEEL_STRADDLE_DIAG: PlugBase=({0:F4},{1:F4},{2:F4}) HipLift={3:F1}mm PlugExtraLift={4:F1}mm BreastTopY={5:F3}m | CrotchApex=({6:F4},{7:F4},{8:F4}) CrotchPlus3=({9:F4},{10:F4},{11:F4}) ErrVsTarget=({12:+0.0;-0.0},{13:+0.0;-0.0},{14:+0.0;-0.0})mm | KneeMinY={15:F1}mm FootMinY={16:F1}mm ToeMinY={17:F1}mm HeelMinY={18:F1}mm ToeRelZ={19:F3}m HasToes={20} | PartnerArm(ElbowDeg={21:F1}deg, Sh=({22:F3},{23:F3},{24:F3}), Elb=({25:F3},{26:F3},{27:F3}), Hand=({28:F3},{29:F3},{30:F3}), HandMinY={31:F1}mm) | LKnee=({32:F3},{33:F3},{34:F3}) LAnkle=({35:F3},{36:F3},{37:F3})",
+                    "KNEEL_STRADDLE_DIAG: PlugBase=({0:F4},{1:F4},{2:F4}) HipLift={3:F1}mm PlugExtraLift={4:F1}mm BreastTopY={5:F3}m | CrotchApex=({6:F4},{7:F4},{8:F4}) CrotchPlus3=({9:F4},{10:F4},{11:F4}) ErrVsTarget=({12:+0.0;-0.0},{13:+0.0;-0.0},{14:+0.0;-0.0})mm | KneeMinY={15:F1}mm FootMinY={16:F1}mm ToeMinY={17:F1}mm HeelMinY={18:F1}mm ToeRelZ={19:F3}m HasToes={20} | PartnerArm(ElbowDeg={21:F1}deg, Sh=({22:F3},{23:F3},{24:F3}), Elb=({25:F3},{26:F3},{27:F3}), Hand=({28:F3},{29:F3},{30:F3}), HandMinY={31:F1}mm, OwnLegDist={32:F1}mm, OwnLegOverlapY={33:+0.0;-0.0}mm) | LKnee=({34:F3},{35:F3},{36:F3}) LAnkle=({37:F3},{38:F3},{39:F3})",
                     plugBaseW.x, plugBaseW.y, plugBaseW.z, calibHipLiftY * 1000f, cfg.PlugExtraLiftMeters * 1000f, calibBreastTopY,
                     diag.CrotchApexWorld.x, diag.CrotchApexWorld.y, diag.CrotchApexWorld.z,
                     diag.CrotchPlus3World.x, diag.CrotchPlus3World.y, diag.CrotchPlus3World.z,
@@ -4956,7 +4986,7 @@ namespace VRGame.Editor.PipelineTools
                     diag.LeftShoulderWorld.x, diag.LeftShoulderWorld.y, diag.LeftShoulderWorld.z,
                     diag.LeftElbowWorld.x, diag.LeftElbowWorld.y, diag.LeftElbowWorld.z,
                     diag.LeftHandWorld.x, diag.LeftHandWorld.y, diag.LeftHandWorld.z,
-                    diag.HandMinY * 1000f,
+                    diag.HandMinY * 1000f, diag.MinHandToOwnLegDist * 1000f, diag.HandOwnLegOverlapY * 1000f,
                     diag.LeftKneeWorld.x, diag.LeftKneeWorld.y, diag.LeftKneeWorld.z,
                     diag.LeftAnkleWorld.x, diag.LeftAnkleWorld.y, diag.LeftAnkleWorld.z));
 
