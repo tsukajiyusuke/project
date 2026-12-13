@@ -43,6 +43,9 @@ namespace VRGame.SoftBody
         public bool supinePlugFollowCleavage = false;
         [Range(0f, 55f)] public float supinePlugMaxYawDeg = 42.0f;
 
+        [Header("Optional Supine Floor Guard (PostureMode=3)")]
+        public bool enableSupineFloorGuard = false;
+
         [Header("Optional Per-State Hand/Arm Contact Mode Override")]
         public bool overrideContactMode = false;
         public HandContactMode stateContactMode = HandContactMode.BreastSurfaceSocketIK;
@@ -104,6 +107,7 @@ namespace VRGame.SoftBody
                     _cachedGpz.activeSocketMode = cleavageSocketMode;
                 }
                 ctrl.SetInteractionTargets(0f, 0f, 0f, 0f, blendSpeed, 0f, 0f, cleavageSocketMode);
+                ctrl.SetSupineFloorGuardActive(false);
                 ctrl.ClearContactModeOverride();
                 ctrl.ClearJointAngleOverrides();
                 return;
@@ -126,6 +130,7 @@ namespace VRGame.SoftBody
             if (enableExternalBreastGrab)
             {
                 ctrl.SetInteractionTargets(0f, 0f, 0f, 0f, blendSpeed, 0f, 0f, cleavageSocketMode);
+                ctrl.SetSupineFloorGuardActive(false);
                 ctrl.ClearContactModeOverride();
                 ctrl.ClearJointAngleOverrides();
                 if (_cachedSoftBody != null)
@@ -155,6 +160,7 @@ namespace VRGame.SoftBody
                 enableSelfHandGrab ? palmAdhesionStrength : 0f,
                 enableSelfHandGrab ? underLiftHeightMeters : 0f,
                 cleavageSocketMode);
+            ctrl.SetSupineFloorGuardActive(enableSupineFloorGuard);
 
             if (overrideContactMode)
                 ctrl.SetContactModeOverride(true, stateContactMode);
@@ -217,6 +223,7 @@ namespace VRGame.SoftBody
             if (!keepActiveAllFours && ctrl != null)
             {
                 ctrl.SetInteractionTargets(0f, 0f, 0f, 0f, blendSpeed, 0f, 0f, CleavageSocketMode.None);
+                if (enableSupineFloorGuard) ctrl.SetSupineFloorGuardActive(false);
                 ctrl.ClearJointAngleOverrides();
                 ctrl.ClearContactModeOverride();
             }

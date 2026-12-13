@@ -7227,6 +7227,1630 @@ namespace VRGame.Editor.PipelineTools
             }
         }
 
+        /// <summary>
+        /// Derives fixed-ground supine (hook-lying: lightly bent knees, flat soles on floor, zero body drift)
+        /// Humanoid AnimationClips by combining a grounded analytical supine lower-body/torso pose with the
+        /// upper-body (shoulders/arms/hands/fingers) pumping curves from one or more approved source clips.
+        /// Supports -diagnoseOnly true for fast non-destructive verification.
+        /// </summary>
+        public static void DeriveSupineUpperOnFixedLowerBatch()
+        {
+            try
+            {
+                string[] args = Environment.GetCommandLineArgs();
+                string sourcePairsArg = GetArg(args, "-sourcePairs",
+                    "Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_Seiza_005_Alt01.anim=Supine_Alt01;" +
+                    "Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_Seiza_003.anim=Supine_Motion03");
+                string outputFolder = GetArg(args, "-outputFolder", "Assets/GameCharacters/Common/Motions/Supine_Derived");
+                string scenePath = GetArg(args, "-motionScene", "Assets/Scenes/MilltinaMotionTest.unity");
+                int variantIndex = int.Parse(GetArg(args, "-variantIndex", "0"), CultureInfo.InvariantCulture);
+                float kneeFlexDeg = float.Parse(GetArg(args, "-kneeFlexDeg", "1.0"), CultureInfo.InvariantCulture);
+                bool extendedLegs = !string.Equals(GetArg(args, "-extendedLegs", "true"), "false", StringComparison.OrdinalIgnoreCase);
+                float legSpreadX = float.Parse(GetArg(args, "-legSpreadX", "0.125"), CultureInfo.InvariantCulture);
+                float kneeOutwardX = float.Parse(GetArg(args, "-kneeOutwardX", "0.115"), CultureInfo.InvariantCulture);
+                float toeOutDeg = float.Parse(GetArg(args, "-toeOutDeg", "10.0"), CultureInfo.InvariantCulture);
+                float spineFB = float.Parse(GetArg(args, "-spineFB", "0.0"), CultureInfo.InvariantCulture);
+                float chestFB = float.Parse(GetArg(args, "-chestFB", "0.0"), CultureInfo.InvariantCulture);
+                float neckNod = float.Parse(GetArg(args, "-neckNod", "-0.20"), CultureInfo.InvariantCulture);
+                float headNod = float.Parse(GetArg(args, "-headNod", "-0.15"), CultureInfo.InvariantCulture);
+                float armFloorClearM = float.Parse(GetArg(args, "-armFloorClearanceMeters", "0.006"), CultureInfo.InvariantCulture);
+                bool diagnoseOnly = string.Equals(GetArg(args, "-diagnoseOnly", "false"), "true", StringComparison.OrdinalIgnoreCase);
+
+                AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+                EnsureAssetFolder(outputFolder);
+
+                Scene scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+                if (!scene.IsValid())
+                    throw new InvalidOperationException($"Failed to open scene: {scenePath}");
+
+                var harness = UnityEngine.Object.FindFirstObjectByType<SoftBodyTestHarness>();
+                if (harness == null)
+                    throw new InvalidOperationException("No SoftBodyTestHarness found in motion scene.");
+                harness.PrepareDeterministicDemo();
+                int safeVarIdx = Mathf.Clamp(variantIndex, 0, Mathf.Max(0, harness.variantInstances.Length - 1));
+                harness.SelectVariant(safeVarIdx);
+                GameObject charGo = harness.variantInstances[safeVarIdx];
+                if (charGo == null)
+                    throw new InvalidOperationException($"Variant {safeVarIdx} is null.");
+
+                var animator = charGo.GetComponentInChildren<Animator>(true);
+                var bodySmr = FindBodySkinnedMesh(charGo);
+                if (animator == null || animator.avatar == null || !animator.avatar.isHuman)
+                    throw new InvalidOperationException("Valid Humanoid Animator required.");
+                if (bodySmr == null || bodySmr.sharedMesh == null)
+                    throw new InvalidOperationException("Body SkinnedMeshRenderer required.");
+
+                animator.enabled = true;
+                animator.applyRootMotion = false;
+                animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+
+                // Material/texture gate
+                int matsTotal = 0, matsWithTex = 0, errShaders = 0;
+                var seenMats = new HashSet<Material>();
+                foreach (var smr in charGo.GetComponentsInChildren<SkinnedMeshRenderer>(false))
+                {
+                    foreach (var m in smr.sharedMaterials)
+                    {
+                        if (m == null || !seenMats.Add(m)) continue;
+                        matsTotal++;
+                        if (m.shader == null || m.shader.name == "Hidden/InternalErrorShader") errShaders++;
+                        if ((m.HasProperty("_BaseMap") && m.GetTexture("_BaseMap") != null) ||
+                            (m.HasProperty("_MainTex") && m.GetTexture("_MainTex") != null))
+                            matsWithTex++;
+                    }
+                }
+                Debug.Log($"SUPINE_DERIVE_MATS: Char={charGo.name} MatsWithTex={matsWithTex}/{matsTotal} ErrShaders={errShaders}");
+                if (errShaders > 0 || matsWithTex < matsTotal)
+                    throw new InvalidOperationException($"Material/Texture gate failed: MatsWithTex={matsWithTex}/{matsTotal}, ErrShaders={errShaders}");
+
+                var pairEntries = new List<(string srcPath, string outName)>();
+                foreach (string rawTok in sourcePairsArg.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    string tok = rawTok.Trim();
+                    int eq = tok.IndexOf('=');
+                    if (eq <= 0 || eq >= tok.Length - 1) continue;
+                    pairEntries.Add((tok.Substring(0, eq).Trim(), tok.Substring(eq + 1).Trim()));
+                }
+                if (pairEntries.Count == 0)
+                    throw new InvalidOperationException("No valid -sourcePairs entries parsed.");
+
+                var handler = new HumanPoseHandler(animator.avatar, animator.transform);
+                int muscleCount = HumanTrait.MuscleCount;
+                string[] muscleNames = HumanTrait.MuscleName;
+                float hScale = Mathf.Max(0.1f, animator.humanScale);
+
+                int FindMuscle(string exactName)
+                {
+                    for (int i = 0; i < muscleCount; i++)
+                        if (string.Equals(muscleNames[i], exactName, StringComparison.Ordinal)) return i;
+                    return -1;
+                }
+
+                bool IsUpperArmOrHandMuscle(string name)
+                {
+                    return name.StartsWith("Left Shoulder", StringComparison.Ordinal) ||
+                           name.StartsWith("Right Shoulder", StringComparison.Ordinal) ||
+                           name.StartsWith("Left Arm", StringComparison.Ordinal) ||
+                           name.StartsWith("Right Arm", StringComparison.Ordinal) ||
+                           name.StartsWith("Left Forearm", StringComparison.Ordinal) ||
+                           name.StartsWith("Right Forearm", StringComparison.Ordinal) ||
+                           name.StartsWith("Left Hand", StringComparison.Ordinal) ||
+                           name.StartsWith("Right Hand", StringComparison.Ordinal) ||
+                           name.StartsWith("LeftHand.", StringComparison.Ordinal) ||
+                           name.StartsWith("RightHand.", StringComparison.Ordinal);
+                }
+
+                // Collect bone transforms
+                Transform hipsT = animator.GetBoneTransform(HumanBodyBones.Hips);
+                Transform spineT = animator.GetBoneTransform(HumanBodyBones.Spine);
+                Transform chestT = animator.GetBoneTransform(HumanBodyBones.Chest);
+                Transform upperChestT = animator.GetBoneTransform(HumanBodyBones.UpperChest);
+                Transform neckT = animator.GetBoneTransform(HumanBodyBones.Neck);
+                Transform headT = animator.GetBoneTransform(HumanBodyBones.Head);
+                Transform lUpperLeg = animator.GetBoneTransform(HumanBodyBones.LeftUpperLeg);
+                Transform lLowerLeg = animator.GetBoneTransform(HumanBodyBones.LeftLowerLeg);
+                Transform lFoot = animator.GetBoneTransform(HumanBodyBones.LeftFoot);
+                Transform lToes = animator.GetBoneTransform(HumanBodyBones.LeftToes);
+                Transform rUpperLeg = animator.GetBoneTransform(HumanBodyBones.RightUpperLeg);
+                Transform rLowerLeg = animator.GetBoneTransform(HumanBodyBones.RightLowerLeg);
+                Transform rFoot = animator.GetBoneTransform(HumanBodyBones.RightFoot);
+                Transform rToes = animator.GetBoneTransform(HumanBodyBones.RightToes);
+                Transform lUpperArm = animator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+                Transform lLowerArm = animator.GetBoneTransform(HumanBodyBones.LeftLowerArm);
+                Transform rUpperArm = animator.GetBoneTransform(HumanBodyBones.RightUpperArm);
+                Transform rLowerArm = animator.GetBoneTransform(HumanBodyBones.RightLowerArm);
+
+                // Collect vertex sets weighted to torso/back, head, left foot, right foot on bodySmr
+                var torsoVerts = new List<int>();
+                var headVerts = new List<int>();
+                var lFootVerts = new List<int>();
+                var rFootVerts = new List<int>();
+                var armVerts = new List<int>();
+                var thighVerts = new List<int>();
+                var calfVerts = new List<int>();
+                {
+                    var bones = bodySmr.bones;
+                    var torsoSet = new HashSet<int>();
+                    var headSet = new HashSet<int>();
+                    var lfSet = new HashSet<int>();
+                    var rfSet = new HashSet<int>();
+                    var armSet = new HashSet<int>();
+                    var thighSet = new HashSet<int>();
+                    var calfSet = new HashSet<int>();
+
+                    void AddTree(Transform root, HashSet<int> set, bool includeChildren)
+                    {
+                        if (root == null) return;
+                        var ts = includeChildren ? new HashSet<Transform>(root.GetComponentsInChildren<Transform>(true)) : new HashSet<Transform> { root };
+                        for (int bi = 0; bi < bones.Length; bi++)
+                            if (bones[bi] != null && ts.Contains(bones[bi])) set.Add(bi);
+                    }
+                    AddTree(hipsT, torsoSet, false);
+                    AddTree(spineT, torsoSet, false);
+                    AddTree(chestT, torsoSet, false);
+                    AddTree(upperChestT, torsoSet, false);
+                    AddTree(neckT, torsoSet, false);
+                    AddTree(headT, headSet, true);
+                    AddTree(lFoot, lfSet, true);
+                    AddTree(rFoot, rfSet, true);
+                    AddTree(lUpperArm, armSet, true);
+                    AddTree(rUpperArm, armSet, true);
+                    AddTree(lUpperLeg, thighSet, false);
+                    AddTree(rUpperLeg, thighSet, false);
+                    AddTree(lLowerLeg, calfSet, false);
+                    AddTree(rLowerLeg, calfSet, false);
+
+                    var bws = bodySmr.sharedMesh.boneWeights;
+                    for (int vi = 0; vi < bws.Length; vi++)
+                    {
+                        var bw = bws[vi];
+                        float wT = (torsoSet.Contains(bw.boneIndex0) ? bw.weight0 : 0f) + (torsoSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f) +
+                                   (torsoSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f) + (torsoSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                        float wH = (headSet.Contains(bw.boneIndex0) ? bw.weight0 : 0f) + (headSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f) +
+                                   (headSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f) + (headSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                        float wLF = (lfSet.Contains(bw.boneIndex0) ? bw.weight0 : 0f) + (lfSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f) +
+                                    (lfSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f) + (lfSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                        float wRF = (rfSet.Contains(bw.boneIndex0) ? bw.weight0 : 0f) + (rfSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f) +
+                                    (rfSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f) + (rfSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                        float wA = (armSet.Contains(bw.boneIndex0) ? bw.weight0 : 0f) + (armSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f) +
+                                   (armSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f) + (armSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                        float wTh = (thighSet.Contains(bw.boneIndex0) ? bw.weight0 : 0f) + (thighSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f) +
+                                    (thighSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f) + (thighSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                        float wCa = (calfSet.Contains(bw.boneIndex0) ? bw.weight0 : 0f) + (calfSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f) +
+                                    (calfSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f) + (calfSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                        if (wT >= 0.50f) torsoVerts.Add(vi);
+                        if (wH >= 0.50f) headVerts.Add(vi);
+                        if (wLF >= 0.50f) lFootVerts.Add(vi);
+                        if (wRF >= 0.50f) rFootVerts.Add(vi);
+                        if (wA >= 0.50f) armVerts.Add(vi);
+                        if (wTh >= 0.50f) thighVerts.Add(vi);
+                        if (wCa >= 0.50f) calfVerts.Add(vi);
+                    }
+                }
+
+                var bakeMesh = new Mesh();
+                var allSmrs = charGo.GetComponentsInChildren<SkinnedMeshRenderer>(false);
+                var faceHeadSmrs = new List<SkinnedMeshRenderer>();
+                var hairSmrs = new List<SkinnedMeshRenderer>();
+                var allHairSmrs = new List<SkinnedMeshRenderer>();
+                var savedSmrForce = new bool[allSmrs.Length];
+                var savedSmrOff = new bool[allSmrs.Length];
+                var smrNamesLog = new List<string>();
+                for (int si = 0; si < allSmrs.Length; si++)
+                {
+                    savedSmrForce[si] = allSmrs[si].forceMatrixRecalculationPerRender;
+                    savedSmrOff[si] = allSmrs[si].updateWhenOffscreen;
+                    allSmrs[si].forceMatrixRecalculationPerRender = true;
+                    allSmrs[si].updateWhenOffscreen = true;
+                    smrNamesLog.Add(allSmrs[si].name);
+                    if (allSmrs[si] == bodySmr) continue;
+                    string sn = allSmrs[si].name;
+                    if (sn.IndexOf("hair", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        allHairSmrs.Add(allSmrs[si]);
+                        if (sn.IndexOf("hair_base", StringComparison.OrdinalIgnoreCase) >= 0)
+                            hairSmrs.Add(allSmrs[si]);
+                    }
+                    else if (string.Equals(sn, "Body", StringComparison.OrdinalIgnoreCase) ||
+                             sn.IndexOf("face", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                             sn.IndexOf("head", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                             sn.IndexOf("eye", StringComparison.OrdinalIgnoreCase) >= 0)
+                        faceHeadSmrs.Add(allSmrs[si]);
+                }
+                Debug.Log($"SUPINE_DERIVE_SMRS: All=[{string.Join(",", smrNamesLog)}] Face=[{string.Join(",", faceHeadSmrs.Select(s => s.name))}] HairBase=[{string.Join(",", hairSmrs.Select(s => s.name))}] AllHair=[{string.Join(",", allHairSmrs.Select(s => s.name))}]");
+                bool savedForce = bodySmr.forceMatrixRecalculationPerRender;
+                bool savedOff = bodySmr.updateWhenOffscreen;
+                bodySmr.forceMatrixRecalculationPerRender = true;
+                bodySmr.updateWhenOffscreen = true;
+
+                // 1. Calibrate upright T-pose limb lengths, zero-twist rest frames, and exact ankle-to-sole thickness
+                HumanPose tpose = new HumanPose
+                {
+                    bodyPosition = new Vector3(0f, 1.0f, 0f),
+                    bodyRotation = Quaternion.identity,
+                    muscles = new float[muscleCount]
+                };
+                handler.SetHumanPose(ref tpose);
+
+                float thighLenL = Vector3.Distance(lUpperLeg.position, lLowerLeg.position);
+                float shinLenL = Vector3.Distance(lLowerLeg.position, lFoot.position);
+                float thighLenR = Vector3.Distance(rUpperLeg.position, rLowerLeg.position);
+                float shinLenR = Vector3.Distance(rLowerLeg.position, rFoot.position);
+
+                Quaternion ComputeInvRestLimb(Transform a, Transform b)
+                {
+                    Vector3 d = (b.position - a.position).normalized;
+                    Vector3 f = Vector3.Cross(d, Vector3.right).normalized;
+                    if (f.sqrMagnitude < 1e-5f) f = Vector3.forward;
+                    Quaternion frame = Quaternion.LookRotation(f, -d);
+                    return Quaternion.Inverse(frame) * a.rotation;
+                }
+                Quaternion invRestUL_L = ComputeInvRestLimb(lUpperLeg, lLowerLeg);
+                Quaternion invRestLL_L = ComputeInvRestLimb(lLowerLeg, lFoot);
+                Quaternion invRestUL_R = ComputeInvRestLimb(rUpperLeg, rLowerLeg);
+                Quaternion invRestLL_R = ComputeInvRestLimb(rLowerLeg, rFoot);
+                Quaternion restStandFootL = lFoot.rotation;
+                Quaternion restStandFootR = rFoot.rotation;
+                Quaternion restLocalToesL = lToes != null ? Quaternion.Inverse(lFoot.rotation) * lToes.rotation : Quaternion.identity;
+                Quaternion restLocalToesR = rToes != null ? Quaternion.Inverse(rFoot.rotation) * rToes.rotation : Quaternion.identity;
+
+                float MeasureMinY(List<int> vList)
+                {
+                    bodySmr.BakeMesh(bakeMesh);
+                    var vv = bakeMesh.vertices;
+                    var l2w = bodySmr.transform.localToWorldMatrix;
+                    float minY = float.MaxValue;
+                    for (int i = 0; i < vList.Count; i++)
+                    {
+                        float y = l2w.MultiplyPoint3x4(vv[vList[i]]).y;
+                        if (y < minY) minY = y;
+                    }
+                    return minY < 1e5f ? minY : 0f;
+                }
+
+                void MeasureFootHeelToeMinY(List<int> vList, Transform footBone, out float heelMinY, out float toeMinY, out float overallMinY)
+                {
+                    bodySmr.BakeMesh(bakeMesh);
+                    var vv = bakeMesh.vertices;
+                    var l2w = bodySmr.transform.localToWorldMatrix;
+                    float fz = footBone.position.z;
+                    heelMinY = float.MaxValue;
+                    toeMinY = float.MaxValue;
+                    overallMinY = float.MaxValue;
+                    for (int i = 0; i < vList.Count; i++)
+                    {
+                        Vector3 wp = l2w.MultiplyPoint3x4(vv[vList[i]]);
+                        if (wp.y < overallMinY) overallMinY = wp.y;
+                        if (wp.z <= fz + 0.025f) { if (wp.y < heelMinY) heelMinY = wp.y; }
+                        if (wp.z >= fz + 0.055f) { if (wp.y < toeMinY) toeMinY = wp.y; }
+                    }
+                    if (overallMinY > 1e5f) overallMinY = 0f;
+                    if (heelMinY > 1e5f) heelMinY = overallMinY;
+                    if (toeMinY > 1e5f) toeMinY = overallMinY;
+                }
+
+                void MeasureHeadAndHairMinY(out float faceMinY, out float hairSkullMinY, out float hairAllMinY)
+                {
+                    faceMinY = MeasureMinY(headVerts);
+                    Vector3 headRef = headT != null ? headT.position : Vector3.zero;
+                    foreach (var s in faceHeadSmrs)
+                    {
+                        if (s == null || s.sharedMesh == null) continue;
+                        s.BakeMesh(bakeMesh);
+                        var vv = bakeMesh.vertices;
+                        var l2w = s.transform.localToWorldMatrix;
+                        for (int i = 0; i < vv.Length; i++)
+                        {
+                            float y = l2w.MultiplyPoint3x4(vv[i]).y;
+                            if (y < faceMinY) faceMinY = y;
+                        }
+                    }
+                    hairSkullMinY = float.MaxValue;
+                    hairAllMinY = float.MaxValue;
+                    foreach (var s in hairSmrs)
+                    {
+                        if (s == null || s.sharedMesh == null) continue;
+                        s.BakeMesh(bakeMesh);
+                        var vv = bakeMesh.vertices;
+                        var l2w = s.transform.localToWorldMatrix;
+                        for (int i = 0; i < vv.Length; i++)
+                        {
+                            Vector3 wp = l2w.MultiplyPoint3x4(vv[i]);
+                            if (wp.y < hairSkullMinY) hairSkullMinY = wp.y;
+                        }
+                    }
+                    foreach (var s in allHairSmrs)
+                    {
+                        if (s == null || s.sharedMesh == null) continue;
+                        s.BakeMesh(bakeMesh);
+                        var vv = bakeMesh.vertices;
+                        var l2w = s.transform.localToWorldMatrix;
+                        for (int i = 0; i < vv.Length; i++)
+                        {
+                            float y = l2w.MultiplyPoint3x4(vv[i]).y;
+                            if (y < hairAllMinY) hairAllMinY = y;
+                        }
+                    }
+                    if (hairSkullMinY > 1e5f) hairSkullMinY = faceMinY;
+                    if (hairAllMinY > 1e5f) hairAllMinY = faceMinY;
+                }
+
+                void MeasureWorstHairSmr(out string worstName, out float worstMinY)
+                {
+                    worstName = "none";
+                    worstMinY = float.MaxValue;
+                    foreach (var s in allHairSmrs)
+                    {
+                        if (s == null || s.sharedMesh == null) continue;
+                        s.BakeMesh(bakeMesh);
+                        var vv = bakeMesh.vertices;
+                        var l2w = s.transform.localToWorldMatrix;
+                        float sMin = float.MaxValue;
+                        for (int i = 0; i < vv.Length; i++)
+                        {
+                            float y = l2w.MultiplyPoint3x4(vv[i]).y;
+                            if (y < sMin) sMin = y;
+                        }
+                        if (sMin < worstMinY) { worstMinY = sMin; worstName = s.name; }
+                    }
+                    if (worstMinY > 1e5f) worstMinY = 0f;
+                }
+
+                void MeasureThighProxDistMinY(out float proxMinY, out float distMinY, out float overallMinY)
+                {
+                    bodySmr.BakeMesh(bakeMesh);
+                    var vv = bakeMesh.vertices;
+                    var l2w = bodySmr.transform.localToWorldMatrix;
+                    float zHip = 0.5f * (lUpperLeg.position.z + rUpperLeg.position.z);
+                    float zKnee = 0.5f * (lLowerLeg.position.z + rLowerLeg.position.z);
+                    float zSplit = 0.5f * (zHip + zKnee);
+                    proxMinY = float.MaxValue;
+                    distMinY = float.MaxValue;
+                    overallMinY = float.MaxValue;
+                    for (int i = 0; i < thighVerts.Count; i++)
+                    {
+                        Vector3 wp = l2w.MultiplyPoint3x4(vv[thighVerts[i]]);
+                        if (wp.y < overallMinY) overallMinY = wp.y;
+                        if (wp.z <= zSplit) { if (wp.y < proxMinY) proxMinY = wp.y; }
+                        else { if (wp.y < distMinY) distMinY = wp.y; }
+                    }
+                    if (overallMinY > 1e5f) overallMinY = 0f;
+                    if (proxMinY > 1e5f) proxMinY = overallMinY;
+                    if (distMinY > 1e5f) distMinY = overallMinY;
+                }
+
+                float soleThickL = lFoot.position.y - MeasureMinY(lFootVerts);
+                float soleThickR = rFoot.position.y - MeasureMinY(rFootVerts);
+                float soleThick = 0.5f * (soleThickL + soleThickR);
+
+                // Also calibrate SoftBody & HandRig in upright rest pose BEFORE testing supine
+                var sb = charGo.GetComponentInChildren<SoftBodyBreastController>(true);
+                var rig = charGo.GetComponentInChildren<SelfHandBreastRigController>(true);
+                var gpz = charGo.GetComponentInChildren<GPZOpenXRContactBridge>(true);
+                var springs = charGo.GetComponentsInChildren<VRM.VRMSpringBone>(true);
+                foreach (var sp in springs) { sp.m_updateType = VRM.VRMSpringBone.SpringBoneUpdateType.Manual; sp.Setup(force: true); }
+                if (sb != null) { sb.EnsurePreset(); sb.ApplyBodyShape(); sb.SyncSpringBoneFromPreset(); sb.StepSoftBody(1f / 30f); }
+                if (rig != null) { rig.CacheReferences(); rig.CalibrateSurfaceSockets(true); }
+                if (gpz != null) { gpz.CacheReferences(); gpz.CalibrateCleavageSockets(true); }
+
+                // 2. Construct exact grounded supine torso (straight flat back + non-clipping head) + flat-sole hook-lying legs
+                int mSpineFB = FindMuscle("Spine Front-Back");
+                int mChestFB = FindMuscle("Chest Front-Back");
+                int mUpperChestFB = FindMuscle("UpperChest Front-Back");
+                int mNeckNod = FindMuscle("Neck Nod Down-Up");
+                int mHeadNod = FindMuscle("Head Nod Down-Up");
+                int mLArmFB = FindMuscle("Left Arm Front-Back");
+                int mRArmFB = FindMuscle("Right Arm Front-Back");
+                int mLShFB = FindMuscle("Left Shoulder Front-Back");
+                int mRShFB = FindMuscle("Right Shoulder Front-Back");
+                int mLFootUD = FindMuscle("Left Foot Up-Down");
+                int mRFootUD = FindMuscle("Right Foot Up-Down");
+                int mLToesUD = FindMuscle("Left Toes Up-Down");
+                int mRToesUD = FindMuscle("Right Toes Up-Down");
+
+                float supinePitchDeg = -90.0f;
+                float curSpineFB = spineFB;
+                float curChestFB = chestFB;
+                float curUpperChestFB = 0f;
+                float curHeadNod = headNod;
+                float curNeckNod = neckNod;
+                HumanPose baseHp = new HumanPose
+                {
+                    bodyPosition = new Vector3(0f, 0.14f / hScale, 0f),
+                    bodyRotation = Quaternion.Euler(supinePitchDeg, 0f, 0f),
+                    muscles = new float[muscleCount]
+                };
+
+                void ApplyTorsoBase(ref HumanPose hp)
+                {
+                    hp.bodyRotation = Quaternion.Euler(supinePitchDeg, 0f, 0f);
+                    if (mSpineFB >= 0) hp.muscles[mSpineFB] = curSpineFB;
+                    if (mChestFB >= 0) hp.muscles[mChestFB] = curChestFB;
+                    if (mUpperChestFB >= 0) hp.muscles[mUpperChestFB] = curUpperChestFB;
+                    if (mNeckNod >= 0) hp.muscles[mNeckNod] = curNeckNod;
+                    if (mHeadNod >= 0) hp.muscles[mHeadNod] = curHeadNod;
+                }
+
+                void MeasureBackProfile(out float outButtMinY, out float outMidBackMinY, out float outUpperBackMinY)
+                {
+                    bodySmr.BakeMesh(bakeMesh);
+                    var vv = bakeMesh.vertices;
+                    var l2w = bodySmr.transform.localToWorldMatrix;
+                    float zHips = hipsT.position.z;
+                    float zChest = chestT.position.z;
+                    float zButtCut = Mathf.Lerp(zChest, zHips, 0.72f);
+                    float zUpperCut = Mathf.Lerp(zChest, zHips, 0.28f);
+                    outButtMinY = float.MaxValue;
+                    outMidBackMinY = float.MaxValue;
+                    outUpperBackMinY = float.MaxValue;
+                    for (int i = 0; i < torsoVerts.Count; i++)
+                    {
+                        Vector3 wp = l2w.MultiplyPoint3x4(vv[torsoVerts[i]]);
+                        if (wp.z >= zButtCut) { if (wp.y < outButtMinY) outButtMinY = wp.y; }
+                        else if (wp.z <= zUpperCut) { if (wp.y < outUpperBackMinY) outUpperBackMinY = wp.y; }
+                        else { if (wp.y < outMidBackMinY) outMidBackMinY = wp.y; }
+                    }
+                    if (outButtMinY > 1e5f) outButtMinY = 0f;
+                    if (outUpperBackMinY > 1e5f) outUpperBackMinY = 0f;
+                    if (outMidBackMinY > 1e5f) outMidBackMinY = 0.5f * (outButtMinY + outUpperBackMinY);
+                }
+
+                // Empirically probe head lift sign (strictly UPWARD +Y on Face + HairBase)
+                float headLiftSign = -1f;
+                if (mNeckNod >= 0 && mHeadNod >= 0)
+                {
+                    curNeckNod = 0f; curHeadNod = 0f;
+                    ApplyTorsoBase(ref baseHp);
+                    handler.SetHumanPose(ref baseHp);
+                    MeasureHeadAndHairMinY(out float f0, out float hs0, out _);
+                    float h0 = Mathf.Min(f0, hs0);
+                    curNeckNod = 0.20f; curHeadNod = 0.20f;
+                    ApplyTorsoBase(ref baseHp);
+                    handler.SetHumanPose(ref baseHp);
+                    MeasureHeadAndHairMinY(out float f1, out float hs1, out _);
+                    float h1 = Mathf.Min(f1, hs1);
+                    headLiftSign = (h1 > h0) ? 1f : -1f;
+                    curNeckNod = headLiftSign * Mathf.Abs(neckNod);
+                    curHeadNod = headLiftSign * Mathf.Abs(headNod);
+                }
+
+                // 1) Joint pelvic/spine/leg optimization over (SpineFB, ChestFB, UpperChestFB, UlFb, LLSt):
+                //    When extendedLegs=true, adjusts pelvis angle + lumbar/chest + hip flexion/extension + knee straightness
+                //    so the ENTIRE thigh (proximal + distal), calf, AND heel rest flush on y = 0.0mm while keeping back/waist low!
+                int mLUL_FB_Opt = FindMuscle("Left Upper Leg Front-Back");
+                int mRUL_FB_Opt = FindMuscle("Right Upper Leg Front-Back");
+                int mLLL_St_Opt = FindMuscle("Left Lower Leg Stretch");
+                int mRLL_St_Opt = FindMuscle("Right Lower Leg Stretch");
+                float buttMinY = 0f, midBackMinY = 0f, backMinY = 0f, faceMinY = 0f, hairSkullMinY = 0f, hairAllMinY = 0f;
+                float bestExtendedLlSt = 1.045f;
+                float bestExtendedUlFb = 1.0f;
+
+                float MeasureSignedKneeDeg(Transform uLeg, Transform lLeg, Transform ft)
+                {
+                    Vector3 vTh = lLeg.position - uLeg.position;
+                    Vector3 vSh = ft.position - lLeg.position;
+                    float thAng = Mathf.Atan2(vTh.y, Mathf.Max(1e-4f, vTh.z)) * Mathf.Rad2Deg;
+                    float shAng = Mathf.Atan2(vSh.y, Mathf.Max(1e-4f, vSh.z)) * Mathf.Rad2Deg;
+                    return 180f + (shAng - thAng);
+                }
+
+                // Empirically probe d(Foot.y)/d(LLSt) sign so knee leveling ALWAYS moves shin in the right direction!
+                float llStLiftSign = 1f;
+                if (extendedLegs && mLLL_St_Opt >= 0)
+                {
+                    ApplyTorsoBase(ref baseHp);
+                    baseHp.muscles[mLLL_St_Opt] = 0.90f;
+                    handler.SetHumanPose(ref baseHp);
+                    float fy0 = lFoot.position.y;
+                    baseHp.muscles[mLLL_St_Opt] = 1.05f;
+                    handler.SetHumanPose(ref baseHp);
+                    float fy1 = lFoot.position.y;
+                    llStLiftSign = (fy1 >= fy0) ? 1f : -1f;
+                    baseHp.muscles[mLLL_St_Opt] = 0f;
+                }
+
+                {
+                    float bestScore = float.MaxValue;
+                    float bestSpine = spineFB, bestChest = chestFB, bestUpperChest = 0f, bestPitch = -92.0f;
+                    float[] spineCands = extendedLegs
+                        ? new[] { 0.05f, 0.20f, 0.35f, 0.50f, 0.65f, 0.75f }
+                        : new[] { -0.75f, -0.60f, -0.45f, -0.30f, -0.15f, 0.0f, 0.15f, 0.30f };
+                    float[] chestCands = extendedLegs
+                        ? new[] { -0.45f, -0.30f, -0.15f }
+                        : new[] { -0.50f, -0.35f, -0.20f, -0.05f, 0.10f, 0.25f };
+                    float[] upperChestCands = (extendedLegs && mUpperChestFB >= 0)
+                        ? new[] { -0.45f, -0.30f, -0.15f, 0.0f }
+                        : new[] { 0.0f };
+                    // Realistic soft-tissue contact compression on rigid anime mesh underside (buttock & calf belly)
+                    // prevents plump rigid spheres from propping the entire thigh 2+ cm off the floor while remaining natural from side/3/4 views.
+                    const float ButtSoftSinkM = 0.009f;
+                    const float CalfSoftSinkM = 0.010f;
+
+                    for (int si = 0; si < spineCands.Length; si++)
+                    {
+                        for (int ci = 0; ci < chestCands.Length; ci++)
+                        {
+                            for (int ui = 0; ui < upperChestCands.Length; ui++)
+                            {
+                                curSpineFB = spineCands[si];
+                                curChestFB = chestCands[ci];
+                                curUpperChestFB = upperChestCands[ui];
+                                supinePitchDeg = -92.0f;
+                                for (int pi2 = 0; pi2 < 5; pi2++)
+                                {
+                                    ApplyTorsoBase(ref baseHp);
+                                    handler.SetHumanPose(ref baseHp);
+                                    MeasureBackProfile(out float bY, out float mY, out float uY);
+                                    float spanZ = Mathf.Max(0.15f, hipsT.position.z - chestT.position.z);
+                                    // Level upper back at y = 0 while allowing buttock up to ButtSoftSinkM natural contact compression
+                                    float targetButtY = extendedLegs ? -ButtSoftSinkM : 0f;
+                                    float diffY = uY - (bY - targetButtY);
+                                    float dPitch = Mathf.Clamp(Mathf.Atan2(diffY, spanZ) * Mathf.Rad2Deg, -14.0f, 14.0f);
+                                    supinePitchDeg = Mathf.Clamp(supinePitchDeg - dPitch * 0.85f, -108.0f, -72.0f);
+                                    if (Mathf.Abs(diffY) < 0.0008f) break;
+                                }
+                                ApplyTorsoBase(ref baseHp);
+                                handler.SetHumanPose(ref baseHp);
+                                MeasureBackProfile(out float bF, out float mF, out float uF);
+                                float targetTorsoLow = extendedLegs ? Mathf.Min(bF + ButtSoftSinkM, Mathf.Min(mF, uF + 0.002f)) : Mathf.Min(bF, Mathf.Min(mF, uF));
+                                float gButt = bF - targetTorsoLow;
+                                float gMid = mF - targetTorsoLow;
+                                float gUpper = uF - targetTorsoLow;
+
+                                if (extendedLegs && mLUL_FB_Opt >= 0 && mLLL_St_Opt >= 0)
+                                {
+                                    // Establish clean leg abduction/twist once at this torso pose
+                                    baseHp.bodyPosition += new Vector3(0f, -targetTorsoLow / hScale, 0f);
+                                    ApplyTorsoBase(ref baseHp);
+                                    handler.SetHumanPose(ref baseHp);
+                                    SolveHookLyingLeg(lUpperLeg, lLowerLeg, lFoot, lToes, invRestUL_L, invRestLL_L, restStandFootL, restLocalToesL, thighLenL, shinLenL, -1f, 0.045f, 1.0f);
+                                    SolveHookLyingLeg(rUpperLeg, rLowerLeg, rFoot, rToes, invRestUL_R, invRestLL_R, restStandFootR, restLocalToesR, thighLenR, shinLenR, +1f, 0.045f, 1.0f);
+                                    HumanPose testHp = default;
+                                    handler.GetHumanPose(ref testHp);
+                                    if (mLFootUD >= 0) testHp.muscles[mLFootUD] = -0.22f;
+                                    if (mRFootUD >= 0) testHp.muscles[mRFootUD] = -0.22f;
+                                    if (mLToesUD >= 0) testHp.muscles[mLToesUD] = 0f;
+                                    if (mRToesUD >= 0) testHp.muscles[mRToesUD] = 0f;
+
+                                    // Coupled 2-DOF straight-leg solver with strict knee cap (<= 185.0 deg) & bounded soft-tissue contact:
+                                    float tUl = testHp.muscles[mLUL_FB_Opt];
+                                    float tLl = 1.04f;
+                                    for (int ti = 0; ti < 12; ti++)
+                                    {
+                                        testHp.muscles[mLUL_FB_Opt] = tUl;
+                                        if (mRUL_FB_Opt >= 0) testHp.muscles[mRUL_FB_Opt] = tUl;
+                                        testHp.muscles[mLLL_St_Opt] = tLl;
+                                        if (mRLL_St_Opt >= 0) testHp.muscles[mRLL_St_Opt] = tLl;
+                                        handler.SetHumanPose(ref testHp);
+
+                                        MeasureBackProfile(out float tb, out float tm, out float tu);
+                                        float tRef = Mathf.Min(tb + ButtSoftSinkM, Mathf.Min(tm + 0.002f, tu + 0.002f));
+                                        testHp.bodyPosition += new Vector3(0f, -tRef / hScale, 0f);
+                                        handler.SetHumanPose(ref testHp);
+
+                                        MeasureThighProxDistMinY(out float pTh, out float dTh, out float oTh);
+                                        float caY = MeasureMinY(calfVerts);
+                                        MeasureFootHeelToeMinY(lFootVerts, lFoot, out float hlY, out _, out float ftY);
+                                        float signedK = MeasureSignedKneeDeg(lUpperLeg, lLowerLeg, lFoot);
+
+                                        // Target calf at -CalfSoftSinkM (gentle soft-tissue contact) and foot >= -0.002m
+                                        float shinErr = Mathf.Min(caY + CalfSoftSinkM, ftY + 0.002f);
+                                        float llStep = -llStLiftSign * Mathf.Clamp(shinErr * 3.0f, -0.10f, 0.10f);
+                                        if (signedK > 185.0f)
+                                            llStep = -llStLiftSign * Mathf.Clamp((signedK - 184.5f) * 0.025f, 0.01f, 0.08f);
+                                        bool kneeAtMaxCap = signedK >= 184.6f && (llStep * llStLiftSign > 0f);
+                                        if (kneeAtMaxCap) llStep = 0f;
+                                        tLl = Mathf.Clamp(tLl + llStep, 0.94f, 1.24f);
+
+                                        // Drive ENTIRE thigh down to y = 0.0mm (prox & dist), backing off if shin exceeds CalfSoftSinkM
+                                        float thighErr = Mathf.Min(dTh, pTh + 0.002f);
+                                        if (shinErr < -0.0005f && (kneeAtMaxCap || signedK >= 184.2f))
+                                            thighErr = Mathf.Min(thighErr, shinErr);
+                                        tUl = Mathf.Clamp(tUl + Mathf.Clamp(thighErr * 2.5f, -0.20f, 0.20f), -0.50f, 2.20f);
+
+                                        if (Mathf.Abs(thighErr) < 0.0008f && shinErr >= -0.0012f && shinErr <= 0.0020f && signedK <= 185.2f) break;
+                                    }
+
+                                    testHp.muscles[mLUL_FB_Opt] = tUl;
+                                    if (mRUL_FB_Opt >= 0) testHp.muscles[mRUL_FB_Opt] = tUl;
+                                    testHp.muscles[mLLL_St_Opt] = tLl;
+                                    if (mRLL_St_Opt >= 0) testHp.muscles[mRLL_St_Opt] = tLl;
+                                    handler.SetHumanPose(ref testHp);
+                                    MeasureBackProfile(out float fb, out float fm, out float fu);
+                                    float fRef = Mathf.Min(fb + ButtSoftSinkM, Mathf.Min(fm + 0.002f, fu + 0.002f));
+                                    testHp.bodyPosition += new Vector3(0f, -fRef / hScale, 0f);
+                                    handler.SetHumanPose(ref testHp);
+                                    MeasureBackProfile(out fb, out fm, out fu);
+                                    MeasureThighProxDistMinY(out float fpTh, out float fdTh, out float foTh);
+                                    float fCa = MeasureMinY(calfVerts);
+                                    MeasureFootHeelToeMinY(lFootVerts, lFoot, out float fHl, out _, out float fFt);
+                                    float fSignedK = MeasureSignedKneeDeg(lUpperLeg, lLowerLeg, lFoot);
+
+                                    float legScore = Mathf.Max(0f, fpTh) * 5200f
+                                                   + Mathf.Max(0f, fdTh) * 5200f
+                                                   + Mathf.Max(0f, -foTh - 0.003f) * 12000f
+                                                   + Mathf.Max(0f, fCa) * 1800f
+                                                   + Mathf.Max(0f, -fCa - (CalfSoftSinkM + 0.0015f)) * 18000f
+                                                   + Mathf.Max(0f, fHl - 0.015f) * 600f
+                                                   + Mathf.Max(0f, -fFt - 0.003f) * 15000f
+                                                   + Mathf.Max(0f, 177f - fSignedK) * 18.0f
+                                                   + Mathf.Max(0f, fSignedK - 185.2f) * 80.0f;
+                                    float score = legScore
+                                                + Mathf.Max(0f, fm) * 2400f
+                                                + Mathf.Max(0f, fb) * 1400f
+                                                + Mathf.Max(0f, -fb - (ButtSoftSinkM + 0.0015f)) * 15000f
+                                                + Mathf.Max(0f, fu - 0.002f) * 1600f
+                                                + Mathf.Max(0f, -fu - 0.003f) * 15000f
+                                                + (Mathf.Abs(curSpineFB) * 2.5f + Mathf.Abs(curChestFB) * 2.5f + Mathf.Abs(curUpperChestFB) * 2.0f);
+                                    if (score < bestScore)
+                                    {
+                                        bestScore = score;
+                                        bestSpine = curSpineFB;
+                                        bestChest = curChestFB;
+                                        bestUpperChest = curUpperChestFB;
+                                        bestPitch = supinePitchDeg;
+                                        bestExtendedLlSt = tLl;
+                                        bestExtendedUlFb = tUl;
+                                    }
+                                }
+                                else
+                                {
+                                    float score = gMid * 1000f
+                                                + Mathf.Max(0f, gButt - 0.002f) * 800f
+                                                + Mathf.Max(0f, gUpper - 0.002f) * 800f
+                                                + (Mathf.Abs(curSpineFB) * 4.0f + Mathf.Abs(curChestFB) * 5.0f);
+                                    if (score < bestScore)
+                                    {
+                                        bestScore = score;
+                                        bestSpine = curSpineFB;
+                                        bestChest = curChestFB;
+                                        bestUpperChest = curUpperChestFB;
+                                        bestPitch = supinePitchDeg;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    curSpineFB = bestSpine;
+                    curChestFB = bestChest;
+                    curUpperChestFB = bestUpperChest;
+                    supinePitchDeg = bestPitch;
+                }
+
+                // 2) Fine-level supine pitch + ground lowest torso point + lift head/hair cleanly off floor
+                const float finalButtSoftSink = 0.009f;
+                const float finalCalfSoftSink = 0.010f;
+                for (int iter = 0; iter < 6; iter++)
+                {
+                    ApplyTorsoBase(ref baseHp);
+                    handler.SetHumanPose(ref baseHp);
+                    MeasureBackProfile(out buttMinY, out midBackMinY, out backMinY);
+                    if (iter < 4)
+                    {
+                        float spanZ = Mathf.Max(0.15f, hipsT.position.z - chestT.position.z);
+                        float targetButtY = extendedLegs ? -finalButtSoftSink : 0f;
+                        float diffY = backMinY - (buttMinY - targetButtY);
+                        float deltaPitch = Mathf.Clamp(Mathf.Atan2(diffY, spanZ) * Mathf.Rad2Deg, -6.0f, 6.0f);
+                        supinePitchDeg = Mathf.Clamp(supinePitchDeg - deltaPitch * 0.85f, -108.0f, -72.0f);
+                    }
+
+                    ApplyTorsoBase(ref baseHp);
+                    handler.SetHumanPose(ref baseHp);
+                    MeasureBackProfile(out buttMinY, out midBackMinY, out backMinY);
+                    float torsoLowestY = extendedLegs
+                        ? Mathf.Min(buttMinY + finalButtSoftSink, Mathf.Min(midBackMinY + 0.002f, backMinY + 0.002f))
+                        : Mathf.Min(buttMinY, Mathf.Min(midBackMinY, backMinY));
+                    baseHp.bodyPosition += new Vector3(0f, -torsoLowestY / hScale, 0f);
+
+                    // Gently bend neck UPWARD so Face + HairBase + rigid upper hair clear y = 0 (+14mm clearance!)
+                    ApplyTorsoBase(ref baseHp);
+                    handler.SetHumanPose(ref baseHp);
+                    MeasureHeadAndHairMinY(out faceMinY, out hairSkullMinY, out hairAllMinY);
+                    float headClearTarget = 0.014f;
+                    float worstHeadY = Mathf.Min(faceMinY, hairSkullMinY);
+                    if (worstHeadY < headClearTarget)
+                    {
+                        float liftNod = Mathf.Clamp((headClearTarget - worstHeadY) * 8.0f, 0.04f, 0.35f);
+                        curNeckNod = Mathf.Clamp(curNeckNod + headLiftSign * liftNod * 0.60f, -0.95f, 0.95f);
+                        curHeadNod = Mathf.Clamp(curHeadNod + headLiftSign * liftNod * 0.40f, -0.95f, 0.95f);
+                    }
+                }
+                // Final ground & head measure
+                ApplyTorsoBase(ref baseHp);
+                handler.SetHumanPose(ref baseHp);
+                MeasureBackProfile(out buttMinY, out midBackMinY, out backMinY);
+                MeasureHeadAndHairMinY(out faceMinY, out hairSkullMinY, out hairAllMinY);
+
+                // Solve analytical 2-bone hook-lying leg IK (lightly bent knees + BOTH heels and toes flat on floor!)
+                float effectiveKneeFlexDeg = kneeFlexDeg;
+                void SolveHookLyingLeg(
+                    Transform upperLeg, Transform lowerLeg, Transform foot, Transform toes,
+                    Quaternion invRestUL, Quaternion invRestLL, Quaternion restFoot, Quaternion restLocalToes,
+                    float L1, float L2, float sideSign, float ankleTargetY, float flexDeg)
+                {
+                    Vector3 hipPos = upperLeg.position;
+                    float interiorKneeRad = Mathf.Clamp(180f - flexDeg, 50f, 178f) * Mathf.Deg2Rad;
+                    float targetDist = Mathf.Sqrt(Mathf.Max(1e-4f, L1 * L1 + L2 * L2 - 2f * L1 * L2 * Mathf.Cos(interiorKneeRad)));
+                    float maxDistFactor = flexDeg <= 15f ? 0.999f : 0.96f;
+                    targetDist = Mathf.Clamp(targetDist, Mathf.Abs(L1 - L2) + 0.06f, (L1 + L2) * maxDistFactor);
+
+                    float footX = sideSign * legSpreadX;
+                    float dx = footX - hipPos.x;
+                    float dy = ankleTargetY - hipPos.y;
+                    float dzSq = Mathf.Max(0.01f, targetDist * targetDist - dx * dx - dy * dy);
+                    Vector3 ankleTarget = new Vector3(footX, ankleTargetY, hipPos.z + Mathf.Sqrt(dzSq));
+
+                    Vector3 toAnkle = ankleTarget - hipPos;
+                    float d = Mathf.Clamp(toAnkle.magnitude, Mathf.Abs(L1 - L2) + 0.02f, (L1 + L2) * 0.995f);
+                    Vector3 dir = toAnkle.normalized;
+
+                    // Upward + gentle outward knee pole
+                    Vector3 rawPole = new Vector3(sideSign * Mathf.Clamp((kneeOutwardX - legSpreadX) * 2.5f + 0.08f, 0.0f, 0.35f), 1.0f, 0.0f).normalized;
+                    Vector3 bendDir = Vector3.ProjectOnPlane(rawPole, dir);
+                    if (bendDir.sqrMagnitude < 1e-5f) bendDir = Vector3.up;
+                    bendDir.Normalize();
+
+                    float cosA = Mathf.Clamp((L1 * L1 + d * d - L2 * L2) / (2f * L1 * d), -1f, 1f);
+                    float sinA = Mathf.Sqrt(Mathf.Max(0f, 1f - cosA * cosA));
+                    Vector3 kneePos = hipPos + dir * (L1 * cosA) + bendDir * (L1 * sinA);
+
+                    Vector3 uDown = (kneePos - hipPos).normalized;
+                    Vector3 uRight = Vector3.Cross(bendDir, uDown);
+                    if (uRight.sqrMagnitude < 1e-5f) uRight = Vector3.right;
+                    uRight.Normalize();
+                    Vector3 uFwd = Vector3.Cross(uDown, uRight).normalized;
+                    upperLeg.rotation = Quaternion.LookRotation(uFwd, -uDown) * invRestUL;
+
+                    Vector3 actualKneePos = lowerLeg.position;
+                    Vector3 sDown = (ankleTarget - actualKneePos).normalized;
+                    Vector3 sRight = Vector3.Cross(bendDir, sDown);
+                    if (sRight.sqrMagnitude < 1e-5f) sRight = Vector3.right;
+                    sRight.Normalize();
+                    Vector3 sFwd = Vector3.Cross(sDown, sRight).normalized;
+                    lowerLeg.rotation = Quaternion.LookRotation(sFwd, -sDown) * invRestLL;
+
+                    foot.rotation = Quaternion.AngleAxis(sideSign * toeOutDeg, Vector3.up) * restFoot;
+                    if (toes != null) toes.rotation = foot.rotation * restLocalToes;
+                }
+
+                // Solve legs:
+                //  - extendedLegs=true: natural straight supine legs resting flat on floor (heels/calves at y = 0.0mm, relaxed ankles)
+                //  - extendedLegs=false: hook-lying bent knees with BOTH heels and toes flat on floor
+                float ankleTargetYL = soleThick;
+                float ankleTargetYR = soleThick;
+                float footUdBiasL = 0f, footUdBiasR = 0f;
+                HumanPose fixedLowerHp = default;
+                float finalLHeelY = 0f, finalLToeY = 0f, finalRHeelY = 0f, finalRToeY = 0f;
+                float footUdSign = 1f;
+                bool footSignProbed = false;
+
+                if (extendedLegs)
+                {
+                    int mLUL_FB = FindMuscle("Left Upper Leg Front-Back");
+                    int mRUL_FB = FindMuscle("Right Upper Leg Front-Back");
+                    int mLLL_St = FindMuscle("Left Lower Leg Stretch");
+                    int mRLL_St = FindMuscle("Right Lower Leg Stretch");
+                    effectiveKneeFlexDeg = 1.0f;
+                    // Start from SolveHookLyingLeg to establish exact hip abduction/rotation, then straighten knees (LLSt=1.0)
+                    // and extend Upper Leg Front-Back smoothly beyond +1.0 so thighs, calves, AND heels rest flat on y = 0.0mm!
+                    ApplyTorsoBase(ref baseHp);
+                    handler.SetHumanPose(ref baseHp);
+                    SolveHookLyingLeg(lUpperLeg, lLowerLeg, lFoot, lToes, invRestUL_L, invRestLL_L, restStandFootL, restLocalToesL, thighLenL, shinLenL, -1f, 0.045f, effectiveKneeFlexDeg);
+                    SolveHookLyingLeg(rUpperLeg, rLowerLeg, rFoot, rToes, invRestUL_R, invRestLL_R, restStandFootR, restLocalToesR, thighLenR, shinLenR, +1f, 0.045f, effectiveKneeFlexDeg);
+                    handler.GetHumanPose(ref fixedLowerHp);
+
+                    // Use optimal joint-solved straight knee stretch (bestExtendedLlSt) + UlFb so ENTIRE thigh (proximal + distal)
+                    // AND calf AND heel rest flat on y = 0.0mm!
+                    if (mLLL_St >= 0) fixedLowerHp.muscles[mLLL_St] = bestExtendedLlSt;
+                    if (mRLL_St >= 0) fixedLowerHp.muscles[mRLL_St] = bestExtendedLlSt;
+                    if (mLFootUD >= 0) fixedLowerHp.muscles[mLFootUD] = -0.22f;
+                    if (mRFootUD >= 0) fixedLowerHp.muscles[mRFootUD] = -0.22f;
+                    if (mLToesUD >= 0) fixedLowerHp.muscles[mLToesUD] = 0f;
+                    if (mRToesUD >= 0) fixedLowerHp.muscles[mRToesUD] = 0f;
+
+                    float curUlFb = bestExtendedUlFb;
+                    float curLlSt = bestExtendedLlSt;
+                    for (int legIter = 0; legIter < 18; legIter++)
+                    {
+                        if (mLUL_FB >= 0) fixedLowerHp.muscles[mLUL_FB] = curUlFb;
+                        if (mRUL_FB >= 0) fixedLowerHp.muscles[mRUL_FB] = curUlFb;
+                        if (mLLL_St >= 0) fixedLowerHp.muscles[mLLL_St] = curLlSt;
+                        if (mRLL_St >= 0) fixedLowerHp.muscles[mRLL_St] = curLlSt;
+                        handler.SetHumanPose(ref fixedLowerHp);
+
+                        // Keep torso grounded with bounded ButtSoftSink (compensate COM shift from extending legs)
+                        MeasureBackProfile(out float bY2, out float mY2, out float uY2);
+                        float tLow = Mathf.Min(bY2 + finalButtSoftSink, Mathf.Min(mY2 + 0.002f, uY2 + 0.002f));
+                        fixedLowerHp.bodyPosition += new Vector3(0f, -tLow / hScale, 0f);
+                        handler.SetHumanPose(ref fixedLowerHp);
+
+                        MeasureThighProxDistMinY(out float pTh, out float dTh, out float thighMin);
+                        float calfMin = MeasureMinY(calfVerts);
+                        MeasureFootHeelToeMinY(lFootVerts, lFoot, out finalLHeelY, out finalLToeY, out float lFootMin);
+                        MeasureFootHeelToeMinY(rFootVerts, rFoot, out finalRHeelY, out finalRToeY, out float rFootMin);
+                        float signedK = MeasureSignedKneeDeg(lUpperLeg, lLowerLeg, lFoot);
+
+                        float shinErr = Mathf.Min(calfMin + finalCalfSoftSink, Mathf.Min(lFootMin + 0.002f, rFootMin + 0.002f));
+                        float llStep = -llStLiftSign * Mathf.Clamp(shinErr * 3.0f, -0.10f, 0.10f);
+                        if (signedK > 185.0f)
+                            llStep = -llStLiftSign * Mathf.Clamp((signedK - 184.5f) * 0.025f, 0.01f, 0.08f);
+                        bool kneeAtMaxCap = signedK >= 184.6f && (llStep * llStLiftSign > 0f);
+                        if (kneeAtMaxCap) llStep = 0f;
+                        curLlSt = Mathf.Clamp(curLlSt + llStep, 0.94f, 1.24f);
+
+                        float thighErr = Mathf.Min(dTh, pTh + 0.002f);
+                        if (shinErr < -0.0005f && (kneeAtMaxCap || signedK >= 184.2f))
+                            thighErr = Mathf.Min(thighErr, shinErr);
+                        curUlFb = Mathf.Clamp(curUlFb + Mathf.Clamp(thighErr * 2.5f, -0.18f, 0.18f), -0.50f, 2.20f);
+
+                        if (Mathf.Abs(thighErr) < 0.0006f && shinErr >= -0.0012f && shinErr <= 0.0018f && signedK <= 185.2f) break;
+                    }
+                    if (mLUL_FB >= 0) fixedLowerHp.muscles[mLUL_FB] = curUlFb;
+                    if (mRUL_FB >= 0) fixedLowerHp.muscles[mRUL_FB] = curUlFb;
+                    if (mLLL_St >= 0) fixedLowerHp.muscles[mLLL_St] = curLlSt;
+                    if (mRLL_St >= 0) fixedLowerHp.muscles[mRLL_St] = curLlSt;
+                    handler.SetHumanPose(ref fixedLowerHp);
+                    MeasureBackProfile(out buttMinY, out midBackMinY, out backMinY);
+                    float finalTorsoLow = Mathf.Min(buttMinY + finalButtSoftSink, Mathf.Min(midBackMinY + 0.002f, backMinY + 0.002f));
+                    fixedLowerHp.bodyPosition += new Vector3(0f, -finalTorsoLow / hScale, 0f);
+                    handler.SetHumanPose(ref fixedLowerHp);
+                    MeasureBackProfile(out buttMinY, out midBackMinY, out backMinY);
+                    MeasureThighProxDistMinY(out float finalProxThY, out float finalDistThY, out float finalThighY);
+                    float finalCalfY = MeasureMinY(calfVerts);
+                    float finalSignedK = MeasureSignedKneeDeg(lUpperLeg, lLowerLeg, lFoot);
+                    MeasureFootHeelToeMinY(lFootVerts, lFoot, out finalLHeelY, out finalLToeY, out _);
+                    MeasureFootHeelToeMinY(rFootVerts, rFoot, out finalRHeelY, out finalRToeY, out _);
+
+                    // Measure exact 6-zone leg posterior profile (Q1..Q4 along thigh, U/L calf) for ground-truth anatomy diagnostics
+                    float thQ1 = 999f, thQ2 = 999f, thQ3 = 999f, thQ4 = 999f, caUp = 999f, caLo = 999f, calfMinT = 0f;
+                    {
+                        bodySmr.BakeMesh(bakeMesh);
+                        var vv = bakeMesh.vertices;
+                        var l2w = bodySmr.transform.localToWorldMatrix;
+                        float zH = 0.5f * (lUpperLeg.position.z + rUpperLeg.position.z);
+                        float zK = 0.5f * (lLowerLeg.position.z + rLowerLeg.position.z);
+                        float zF = 0.5f * (lFoot.position.z + rFoot.position.z);
+                        for (int i = 0; i < thighVerts.Count; i++)
+                        {
+                            Vector3 wp = l2w.MultiplyPoint3x4(vv[thighVerts[i]]);
+                            float t = (wp.z - zH) / Mathf.Max(0.05f, zK - zH);
+                            if (t < 0.25f) { if (wp.y < thQ1) thQ1 = wp.y; }
+                            else if (t < 0.50f) { if (wp.y < thQ2) thQ2 = wp.y; }
+                            else if (t < 0.75f) { if (wp.y < thQ3) thQ3 = wp.y; }
+                            else { if (wp.y < thQ4) thQ4 = wp.y; }
+                        }
+                        float caMinAll = 999f;
+                        for (int i = 0; i < calfVerts.Count; i++)
+                        {
+                            Vector3 wp = l2w.MultiplyPoint3x4(vv[calfVerts[i]]);
+                            float t = (wp.z - zK) / Mathf.Max(0.05f, zF - zK);
+                            if (t < 0.50f) { if (wp.y < caUp) caUp = wp.y; }
+                            else { if (wp.y < caLo) caLo = wp.y; }
+                            if (wp.y < caMinAll) { caMinAll = wp.y; calfMinT = t; }
+                        }
+                    }
+                    Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                        "SUPINE_EXTENDED_LEGS: UlFb={0:F3} LLSt={1:F3} SignedKnee={2:F1}deg UpperChestFB={3:F2} ThighQ=({4:F1},{5:F1},{6:F1},{7:F1})mm Calf(Up={8:F1},Lo={9:F1},minT={10:F2})mm HeelMinY=({11:F1},{12:F1})mm LegBoneY=(Hip={13:F3},Knee={14:F3},Foot={15:F3}) LegZ=(H={16:F3},K={17:F3},F={18:F3})",
+                        curUlFb, curLlSt, finalSignedK, curUpperChestFB,
+                        thQ1 * 1000f, thQ2 * 1000f, thQ3 * 1000f, thQ4 * 1000f,
+                        caUp * 1000f, caLo * 1000f, calfMinT, finalLHeelY * 1000f, finalRHeelY * 1000f,
+                        lUpperLeg.position.y, lLowerLeg.position.y, lFoot.position.y,
+                        lUpperLeg.position.z, lLowerLeg.position.z, lFoot.position.z));
+                }
+                else
+                for (int flexTry = 0; flexTry < 5; flexTry++)
+                {
+                    footUdBiasL = 0f;
+                    footUdBiasR = 0f;
+                    ankleTargetYL = soleThick;
+                    ankleTargetYR = soleThick;
+
+                    for (int legIter = 0; legIter < 10; legIter++)
+                    {
+                        ApplyTorsoBase(ref baseHp);
+                        handler.SetHumanPose(ref baseHp);
+                        SolveHookLyingLeg(lUpperLeg, lLowerLeg, lFoot, lToes, invRestUL_L, invRestLL_L, restStandFootL, restLocalToesL, thighLenL, shinLenL, -1f, ankleTargetYL, effectiveKneeFlexDeg);
+                        SolveHookLyingLeg(rUpperLeg, rLowerLeg, rFoot, rToes, invRestUL_R, invRestLL_R, restStandFootR, restLocalToesR, thighLenR, shinLenR, +1f, ankleTargetYR, effectiveKneeFlexDeg);
+                        handler.GetHumanPose(ref fixedLowerHp);
+
+                        if (mLToesUD >= 0) fixedLowerHp.muscles[mLToesUD] = 0f;
+                        if (mRToesUD >= 0) fixedLowerHp.muscles[mRToesUD] = 0f;
+
+                        if (!footSignProbed && mLFootUD >= 0)
+                        {
+                            handler.SetHumanPose(ref fixedLowerHp);
+                            MeasureFootHeelToeMinY(lFootVerts, lFoot, out float h0, out float t0, out _);
+                            float baseUd = fixedLowerHp.muscles[mLFootUD];
+                            float probeDelta = baseUd > 0.5f ? -0.25f : 0.25f;
+                            fixedLowerHp.muscles[mLFootUD] = Mathf.Clamp(baseUd + probeDelta, -1f, 1f);
+                            handler.SetHumanPose(ref fixedLowerHp);
+                            MeasureFootHeelToeMinY(lFootVerts, lFoot, out float h1, out float t1, out _);
+                            // We want sign that REDUCES (heelY - toeY) (lowers heel relative to toe)
+                            float dDiff = (h1 - t1) - (h0 - t0);
+                            footUdSign = (dDiff / probeDelta < 0f) ? 1f : -1f;
+                            fixedLowerHp.muscles[mLFootUD] = baseUd;
+                            footSignProbed = true;
+                        }
+
+                        if (mLFootUD >= 0) fixedLowerHp.muscles[mLFootUD] = Mathf.Clamp(fixedLowerHp.muscles[mLFootUD] + footUdBiasL, -0.98f, 0.98f);
+                        if (mRFootUD >= 0) fixedLowerHp.muscles[mRFootUD] = Mathf.Clamp(fixedLowerHp.muscles[mRFootUD] + footUdBiasR, -0.98f, 0.98f);
+                        handler.SetHumanPose(ref fixedLowerHp);
+
+                        MeasureFootHeelToeMinY(lFootVerts, lFoot, out finalLHeelY, out finalLToeY, out float lSoleY);
+                        MeasureFootHeelToeMinY(rFootVerts, rFoot, out finalRHeelY, out finalRToeY, out float rSoleY);
+
+                        // Adjust ankle tilt so heelY == toeY
+                        float tiltErrL = finalLHeelY - finalLToeY;
+                        float tiltErrR = finalRHeelY - finalRToeY;
+                        footUdBiasL = Mathf.Clamp(footUdBiasL + footUdSign * Mathf.Clamp(tiltErrL * 12.0f, -0.35f, 0.35f), -1.8f, 1.8f);
+                        footUdBiasR = Mathf.Clamp(footUdBiasR + footUdSign * Mathf.Clamp(tiltErrR * 12.0f, -0.35f, 0.35f), -1.8f, 1.8f);
+
+                        // Ground lowest point of heel/toe directly onto y = 0.000m!
+                        float lowL = Mathf.Min(finalLHeelY, finalLToeY);
+                        float lowR = Mathf.Min(finalRHeelY, finalRToeY);
+                        ankleTargetYL -= lowL * 0.90f;
+                        ankleTargetYR -= lowR * 0.90f;
+                    }
+
+                    // Check if both heels and toes are flat (within 3mm of each other) and grounded;
+                    // ONLY increase knee flexion if ankle muscle actually saturated (>= 0.94) while heel is still higher than toe!
+                    float maxTiltDiff = Mathf.Max(Mathf.Abs(finalLHeelY - finalLToeY), Mathf.Abs(finalRHeelY - finalRToeY));
+                    float maxFootUdAbs = Mathf.Max(
+                        mLFootUD >= 0 ? Mathf.Abs(fixedLowerHp.muscles[mLFootUD]) : 0f,
+                        mRFootUD >= 0 ? Mathf.Abs(fixedLowerHp.muscles[mRFootUD]) : 0f);
+                    if (maxTiltDiff <= 0.003f || maxFootUdAbs < 0.94f || effectiveKneeFlexDeg >= 112f)
+                        break;
+                    effectiveKneeFlexDeg = Mathf.Min(112f, effectiveKneeFlexDeg + 7.0f);
+                }
+
+                // Finalize fixedLowerHp with exact refined ankle & sole grounding
+                handler.SetHumanPose(ref fixedLowerHp);
+                MeasureFootHeelToeMinY(lFootVerts, lFoot, out finalLHeelY, out finalLToeY, out float finalLSoleMinY);
+                MeasureFootHeelToeMinY(rFootVerts, rFoot, out finalRHeelY, out finalRToeY, out float finalRSoleMinY);
+                MeasureHeadAndHairMinY(out faceMinY, out hairSkullMinY, out hairAllMinY);
+
+                Vector3 lockedHipsWorldPos = hipsT.position;
+                Quaternion lockedHipsWorldRot = hipsT.rotation;
+                Vector3 lockedLFootWorldPos = lFoot.position;
+                Vector3 lockedRFootWorldPos = rFoot.position;
+                Quaternion lockedLFootWorldRot = lFoot.rotation;
+                Quaternion lockedRFootWorldRot = rFoot.rotation;
+
+                float finalKneeDegL = Vector3.Angle(lUpperLeg.position - lLowerLeg.position, lFoot.position - lLowerLeg.position);
+                float finalKneeDegR = Vector3.Angle(rUpperLeg.position - rLowerLeg.position, rFoot.position - rLowerLeg.position);
+                float finalFootUdL = mLFootUD >= 0 ? fixedLowerHp.muscles[mLFootUD] : 0f;
+                float finalFootUdR = mRFootUD >= 0 ? fixedLowerHp.muscles[mRFootUD] : 0f;
+                Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                    "SUPINE_POSE_CALIB: Pitch={0:F2}deg SpineFB={1:F3} ChestFB={2:F3} NeckNod={3:F3} HeadNod={4:F3} | Back(Butt={5:F1},Mid={6:F1},Upper={7:F1})mm BoneY(Hips={8:F3},Spine={9:F3},Chest={10:F3}) | Head(Face={11:F1},HairSkull={12:F1},HairAll={13:F1})mm | Feet(LHeel={14:F1},LToe={15:F1},RHeel={16:F1},RToe={17:F1})mm FootUD=({18:F2},{19:F2}) KneeIntDeg=({20:F1},{21:F1}) EffFlex={22:F1}",
+                    supinePitchDeg, curSpineFB, curChestFB, curNeckNod, curHeadNod,
+                    buttMinY * 1000f, midBackMinY * 1000f, backMinY * 1000f,
+                    hipsT.position.y, spineT.position.y, chestT.position.y,
+                    faceMinY * 1000f, hairSkullMinY * 1000f, hairAllMinY * 1000f,
+                    finalLHeelY * 1000f, finalLToeY * 1000f, finalRHeelY * 1000f, finalRToeY * 1000f,
+                    finalFootUdL, finalFootUdR, finalKneeDegL, finalKneeDegR, effectiveKneeFlexDeg));
+
+                // 3. Process each source clip pair -> derive seamless closed-loop supine .anim + FootIK sync + verify
+                var resultClips = new List<string>();
+                for (int pi = 0; pi < pairEntries.Count; pi++)
+                {
+                    string srcPath = pairEntries[pi].srcPath;
+                    string outName = pairEntries[pi].outName;
+                    string outPath = $"{outputFolder.TrimEnd('/')}/{outName}.anim";
+
+                    AnimationClip outClip;
+                    if (!diagnoseOnly)
+                    {
+                        var srcClip = AssetDatabase.LoadAssetAtPath<AnimationClip>(srcPath);
+                        if (srcClip == null)
+                            throw new FileNotFoundException($"Source clip not found: {srcPath}");
+
+                        float fps = Mathf.Max(15f, srcClip.frameRate);
+                        int numFrames = Mathf.Max(2, Mathf.RoundToInt(srcClip.length * fps));
+                        float dt = 1f / fps;
+
+                        // Sample source clip HumanPoses
+                        var srcPoses = new HumanPose[numFrames + 1];
+                        var gSrc = PlayableGraph.Create("SampleSupineSrc");
+                        try
+                        {
+                            gSrc.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+                            var oSrc = AnimationPlayableOutput.Create(gSrc, "Anim", animator);
+                            var pSrc = AnimationClipPlayable.Create(gSrc, srcClip);
+                            pSrc.SetApplyFootIK(false);
+                            pSrc.SetApplyPlayableIK(false);
+                            oSrc.SetSourcePlayable(pSrc);
+                            gSrc.Play();
+
+                            for (int f = 0; f < numFrames; f++)
+                            {
+                                pSrc.SetTime(f * dt);
+                                gSrc.Evaluate(0f);
+                                HumanPose hp = default;
+                                handler.GetHumanPose(ref hp);
+                                srcPoses[f] = new HumanPose
+                                {
+                                    bodyPosition = hp.bodyPosition,
+                                    bodyRotation = hp.bodyRotation,
+                                    muscles = (float[])hp.muscles.Clone()
+                                };
+                            }
+                            srcPoses[numFrames] = new HumanPose
+                            {
+                                bodyPosition = srcPoses[0].bodyPosition,
+                                bodyRotation = srcPoses[0].bodyRotation,
+                                muscles = (float[])srcPoses[0].muscles.Clone()
+                            };
+                        }
+                        finally
+                        {
+                            if (gSrc.IsValid()) gSrc.Destroy();
+                        }
+
+                        // Build combined frames: 100% fixed supine lower/torso (with COM-compensated RootT so Hips/Back/Feet have 0.000mm drift!)
+                        // + source upper-body arm/hand muscles + empirically-signed elbow floor clearance
+                        var combinedMuscles = new float[muscleCount][];
+                        for (int m = 0; m < muscleCount; m++) combinedMuscles[m] = new float[numFrames + 1];
+                        var combinedRootPos = new Vector3[numFrames + 1];
+
+                        float minElbowYBefore = float.MaxValue;
+                        float minElbowYAfter = float.MaxValue;
+                        float minArmSkinY = float.MaxValue;
+                        float elbowBoneFloorY = 0.044f + armFloorClearM;
+                        float maxArmFbLift = 0f;
+
+                        // Empirically probe d(elbowY)/d(Arm Front-Back) sign at frame 0 so we ALWAYS lift upward (+Y)
+                        float armFbSign = 1f;
+                        if (mLArmFB >= 0 && lLowerArm != null)
+                        {
+                            HumanPose probeHp = new HumanPose
+                            {
+                                bodyPosition = fixedLowerHp.bodyPosition,
+                                bodyRotation = fixedLowerHp.bodyRotation,
+                                muscles = (float[])fixedLowerHp.muscles.Clone()
+                            };
+                            for (int m = 0; m < muscleCount; m++)
+                                if (IsUpperArmOrHandMuscle(muscleNames[m])) probeHp.muscles[m] = srcPoses[0].muscles[m];
+                            handler.SetHumanPose(ref probeHp);
+                            float y0 = lLowerArm.position.y;
+                            probeHp.muscles[mLArmFB] = Mathf.Clamp(probeHp.muscles[mLArmFB] + 0.15f, -1f, 1f);
+                            handler.SetHumanPose(ref probeHp);
+                            float yPlus = lLowerArm.position.y;
+                            armFbSign = (yPlus >= y0) ? 1f : -1f;
+                        }
+
+                        // First pass: check worst elbow dip across loop (after Hips lock) to compute uniform gentle lift
+                        float reqLiftL = 0f, reqLiftR = 0f;
+                        for (int f = 0; f < numFrames; f++)
+                        {
+                            HumanPose frameHp = new HumanPose
+                            {
+                                bodyPosition = fixedLowerHp.bodyPosition,
+                                bodyRotation = fixedLowerHp.bodyRotation,
+                                muscles = (float[])fixedLowerHp.muscles.Clone()
+                            };
+                            for (int m = 0; m < muscleCount; m++)
+                            {
+                                if (IsUpperArmOrHandMuscle(muscleNames[m]))
+                                    frameHp.muscles[m] = srcPoses[f].muscles[m];
+                            }
+                            handler.SetHumanPose(ref frameHp);
+                            frameHp.bodyPosition += (lockedHipsWorldPos - hipsT.position) / hScale;
+                            handler.SetHumanPose(ref frameHp);
+                            if (lLowerArm != null)
+                            {
+                                minElbowYBefore = Mathf.Min(minElbowYBefore, lLowerArm.position.y);
+                                float defL = elbowBoneFloorY - lLowerArm.position.y;
+                                if (defL > reqLiftL) reqLiftL = defL;
+                            }
+                            if (rLowerArm != null)
+                            {
+                                minElbowYBefore = Mathf.Min(minElbowYBefore, rLowerArm.position.y);
+                                float defR = elbowBoneFloorY - rLowerArm.position.y;
+                                if (defR > reqLiftR) reqLiftR = defR;
+                            }
+                        }
+
+                        float uniformLift = Mathf.Max(reqLiftL, reqLiftR);
+                        float armFbBoost = uniformLift > 1e-4f ? armFbSign * Mathf.Clamp(uniformLift * 2.6f, 0f, 0.30f) : 0f;
+                        float shFbBoost = uniformLift > 1e-4f ? armFbSign * Mathf.Clamp(uniformLift * 0.9f, 0f, 0.12f) : 0f;
+                        maxArmFbLift = armFbBoost;
+
+                        for (int f = 0; f <= numFrames; f++)
+                        {
+                            int sf = (f == numFrames) ? 0 : f;
+                            HumanPose frameHp = new HumanPose
+                            {
+                                bodyPosition = fixedLowerHp.bodyPosition,
+                                bodyRotation = fixedLowerHp.bodyRotation,
+                                muscles = (float[])fixedLowerHp.muscles.Clone()
+                            };
+                            for (int m = 0; m < muscleCount; m++)
+                            {
+                                if (IsUpperArmOrHandMuscle(muscleNames[m]))
+                                    frameHp.muscles[m] = srcPoses[sf].muscles[m];
+                            }
+                            if (Mathf.Abs(armFbBoost) > 1e-4f)
+                            {
+                                if (mLArmFB >= 0) frameHp.muscles[mLArmFB] = Mathf.Clamp(frameHp.muscles[mLArmFB] + armFbBoost, -1f, 1f);
+                                if (mRArmFB >= 0) frameHp.muscles[mRArmFB] = Mathf.Clamp(frameHp.muscles[mRArmFB] + armFbBoost, -1f, 1f);
+                                if (mLShFB >= 0) frameHp.muscles[mLShFB] = Mathf.Clamp(frameHp.muscles[mLShFB] + shFbBoost, -1f, 1f);
+                                if (mRShFB >= 0) frameHp.muscles[mRShFB] = Mathf.Clamp(frameHp.muscles[mRShFB] + shFbBoost, -1f, 1f);
+                            }
+
+                            // Closed-loop Hips-lock (2 iterations): eliminates whole-body COM shift from moving arms!
+                            for (int hIter = 0; hIter < 2; hIter++)
+                            {
+                                handler.SetHumanPose(ref frameHp);
+                                frameHp.bodyPosition += (lockedHipsWorldPos - hipsT.position) / hScale;
+                            }
+                            handler.SetHumanPose(ref frameHp);
+
+                            combinedRootPos[f] = frameHp.bodyPosition;
+                            if (f < numFrames)
+                            {
+                                if (lLowerArm != null) minElbowYAfter = Mathf.Min(minElbowYAfter, lLowerArm.position.y);
+                                if (rLowerArm != null) minElbowYAfter = Mathf.Min(minElbowYAfter, rLowerArm.position.y);
+                                if (f % 4 == 0)
+                                    minArmSkinY = Mathf.Min(minArmSkinY, MeasureMinY(armVerts));
+                            }
+
+                            for (int m = 0; m < muscleCount; m++)
+                                combinedMuscles[m][f] = frameHp.muscles[m];
+                        }
+                        combinedRootPos[numFrames] = combinedRootPos[0];
+
+                        // Write AnimationClip
+                        outClip = new AnimationClip { name = outName, frameRate = fps };
+                        float[] times = new float[numFrames + 1];
+                        for (int f = 0; f <= numFrames; f++) times[f] = f * dt;
+
+                        void WriteConstCurve(string prop, float val)
+                        {
+                            var b = EditorCurveBinding.FloatCurve("", typeof(Animator), prop);
+                            var ks = new Keyframe[numFrames + 1];
+                            for (int f = 0; f <= numFrames; f++) ks[f] = new Keyframe(times[f], val);
+                            SetSmoothCurve(outClip, b, ks);
+                        }
+                        void WriteArrayCurve(string prop, Func<int, float> getter)
+                        {
+                            var b = EditorCurveBinding.FloatCurve("", typeof(Animator), prop);
+                            var ks = new Keyframe[numFrames + 1];
+                            for (int f = 0; f <= numFrames; f++) ks[f] = new Keyframe(times[f], getter(f));
+                            SetSmoothCurve(outClip, b, ks);
+                        }
+
+                        WriteArrayCurve("RootT.x", f => combinedRootPos[f].x);
+                        WriteArrayCurve("RootT.y", f => combinedRootPos[f].y);
+                        WriteArrayCurve("RootT.z", f => combinedRootPos[f].z);
+                        WriteConstCurve("RootQ.x", fixedLowerHp.bodyRotation.x);
+                        WriteConstCurve("RootQ.y", fixedLowerHp.bodyRotation.y);
+                        WriteConstCurve("RootQ.z", fixedLowerHp.bodyRotation.z);
+                        WriteConstCurve("RootQ.w", fixedLowerHp.bodyRotation.w);
+
+                        for (int m = 0; m < muscleCount; m++)
+                        {
+                            var b = EditorCurveBinding.FloatCurve("", typeof(Animator), muscleNames[m]);
+                            var ks = new Keyframe[numFrames + 1];
+                            for (int f = 0; f <= numFrames; f++) ks[f] = new Keyframe(times[f], combinedMuscles[m][f]);
+                            SetSmoothCurve(outClip, b, ks);
+                        }
+
+                        var settings = AnimationUtility.GetAnimationClipSettings(outClip);
+                        settings.loopTime = true;
+                        settings.loopBlend = true;
+                        settings.keepOriginalOrientation = true;
+                        settings.keepOriginalPositionY = true;
+                        settings.keepOriginalPositionXZ = true;
+                        settings.heightFromFeet = false;
+                        AnimationUtility.SetAnimationClipSettings(outClip, settings);
+
+                        // Closed-loop PlayableGraph Hips-Rotation + Hips-Position Lock (3 iterations):
+                        // Eliminates whole-body average-orientation & COM shift from moving arms/shoulders -> 0.000mm BodyDrift & FootDrift!
+                        var combinedRootRot = new Quaternion[numFrames + 1];
+                        for (int f = 0; f <= numFrames; f++) combinedRootRot[f] = fixedLowerHp.bodyRotation;
+
+                        for (int hLockIter = 0; hLockIter < 3; hLockIter++)
+                        {
+                            var gLock = PlayableGraph.Create("SupineHipsLock");
+                            try
+                            {
+                                gLock.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+                                var oLock = AnimationPlayableOutput.Create(gLock, "Anim", animator);
+                                var pLock = AnimationClipPlayable.Create(gLock, outClip);
+                                pLock.SetApplyFootIK(false);
+                                pLock.SetApplyPlayableIK(false);
+                                oLock.SetSourcePlayable(pLock);
+                                gLock.Play();
+                                for (int f = 0; f < numFrames; f++)
+                                {
+                                    pLock.SetTime(f * dt);
+                                    gLock.Evaluate(0f);
+                                    Quaternion corrQ = lockedHipsWorldRot * Quaternion.Inverse(hipsT.rotation);
+                                    combinedRootRot[f] = (corrQ * combinedRootRot[f]).normalized;
+                                    if (f > 0 && Quaternion.Dot(combinedRootRot[f], combinedRootRot[f - 1]) < 0f)
+                                        combinedRootRot[f] = new Quaternion(-combinedRootRot[f].x, -combinedRootRot[f].y, -combinedRootRot[f].z, -combinedRootRot[f].w);
+                                }
+                                combinedRootRot[numFrames] = combinedRootRot[0];
+                            }
+                            finally { if (gLock.IsValid()) gLock.Destroy(); }
+
+                            WriteArrayCurve("RootQ.x", f => combinedRootRot[f].x);
+                            WriteArrayCurve("RootQ.y", f => combinedRootRot[f].y);
+                            WriteArrayCurve("RootQ.z", f => combinedRootRot[f].z);
+                            WriteArrayCurve("RootQ.w", f => combinedRootRot[f].w);
+
+                            var gPos = PlayableGraph.Create("SupineHipsPosLock");
+                            try
+                            {
+                                gPos.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+                                var oPos = AnimationPlayableOutput.Create(gPos, "Anim", animator);
+                                var pPos = AnimationClipPlayable.Create(gPos, outClip);
+                                pPos.SetApplyFootIK(false);
+                                pPos.SetApplyPlayableIK(false);
+                                oPos.SetSourcePlayable(pPos);
+                                gPos.Play();
+                                for (int f = 0; f < numFrames; f++)
+                                {
+                                    pPos.SetTime(f * dt);
+                                    gPos.Evaluate(0f);
+                                    combinedRootPos[f] += (lockedHipsWorldPos - hipsT.position) / hScale;
+                                }
+                                combinedRootPos[numFrames] = combinedRootPos[0];
+                            }
+                            finally { if (gPos.IsValid()) gPos.Destroy(); }
+
+                            WriteArrayCurve("RootT.x", f => combinedRootPos[f].x);
+                            WriteArrayCurve("RootT.y", f => combinedRootPos[f].y);
+                            WriteArrayCurve("RootT.z", f => combinedRootPos[f].z);
+                        }
+
+                        // Closed-loop exact per-frame FootIK synchronization in bodyRotation-local space (invB)!
+                        var fkLFPos = new Vector3[numFrames + 1];
+                        var fkRFPos = new Vector3[numFrames + 1];
+                        var fkLFRot = new Quaternion[numFrames + 1];
+                        var fkRFRot = new Quaternion[numFrames + 1];
+                        var gFk = PlayableGraph.Create("SupineFootFK");
+                        try
+                        {
+                            gFk.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+                            var oFk = AnimationPlayableOutput.Create(gFk, "Anim", animator);
+                            var pFk = AnimationClipPlayable.Create(gFk, outClip);
+                            pFk.SetApplyFootIK(false);
+                            pFk.SetApplyPlayableIK(false);
+                            oFk.SetSourcePlayable(pFk);
+                            gFk.Play();
+                            for (int f = 0; f < numFrames; f++)
+                            {
+                                pFk.SetTime(f * dt);
+                                gFk.Evaluate(0f);
+                                fkLFPos[f] = lFoot.position;
+                                fkRFPos[f] = rFoot.position;
+                                fkLFRot[f] = lFoot.rotation;
+                                fkRFRot[f] = rFoot.rotation;
+                            }
+                            fkLFPos[numFrames] = fkLFPos[0];
+                            fkRFPos[numFrames] = fkRFPos[0];
+                            fkLFRot[numFrames] = fkLFRot[0];
+                            fkRFRot[numFrames] = fkRFRot[0];
+                        }
+                        finally { if (gFk.IsValid()) gFk.Destroy(); }
+
+                        var goalLT = new Vector3[numFrames + 1];
+                        var goalRT = new Vector3[numFrames + 1];
+                        var goalLQ = new Quaternion[numFrames + 1];
+                        var goalRQ = new Quaternion[numFrames + 1];
+                        for (int f = 0; f <= numFrames; f++)
+                        {
+                            goalLT[f] = Vector3.zero;
+                            goalRT[f] = Vector3.zero;
+                            goalLQ[f] = Quaternion.identity;
+                            goalRQ[f] = Quaternion.identity;
+                        }
+                        for (int ikIter = 0; ikIter < 8; ikIter++)
+                        {
+                            WriteArrayCurve("LeftFootT.x", f => goalLT[f].x);
+                            WriteArrayCurve("LeftFootT.y", f => goalLT[f].y);
+                            WriteArrayCurve("LeftFootT.z", f => goalLT[f].z);
+                            WriteArrayCurve("LeftFootQ.x", f => goalLQ[f].x);
+                            WriteArrayCurve("LeftFootQ.y", f => goalLQ[f].y);
+                            WriteArrayCurve("LeftFootQ.z", f => goalLQ[f].z);
+                            WriteArrayCurve("LeftFootQ.w", f => goalLQ[f].w);
+                            WriteArrayCurve("RightFootT.x", f => goalRT[f].x);
+                            WriteArrayCurve("RightFootT.y", f => goalRT[f].y);
+                            WriteArrayCurve("RightFootT.z", f => goalRT[f].z);
+                            WriteArrayCurve("RightFootQ.x", f => goalRQ[f].x);
+                            WriteArrayCurve("RightFootQ.y", f => goalRQ[f].y);
+                            WriteArrayCurve("RightFootQ.z", f => goalRQ[f].z);
+                            WriteArrayCurve("RightFootQ.w", f => goalRQ[f].w);
+
+                            var gIk = PlayableGraph.Create("SupineFootIK");
+                            try
+                            {
+                                gIk.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+                                var oIk = AnimationPlayableOutput.Create(gIk, "Anim", animator);
+                                var pIk = AnimationClipPlayable.Create(gIk, outClip);
+                                pIk.SetApplyFootIK(true);
+                                pIk.SetApplyPlayableIK(false);
+                                oIk.SetSourcePlayable(pIk);
+                                gIk.Play();
+                                for (int f = 0; f < numFrames; f++)
+                                {
+                                    pIk.SetTime(f * dt);
+                                    gIk.Evaluate(0f);
+
+                                    Quaternion bodyRot = combinedRootRot[f];
+                                    Quaternion invB = Quaternion.Inverse(bodyRot);
+
+                                    if (extendedLegs)
+                                    {
+                                        // Under Unity ApplyFootIK(true), placing the foot target slightly past full leg reach (+0.08m along +Z)
+                                        // pulls the 2-bone FootIK fully straight (~178 deg, eliminating the +25mm anti-singularity upward knee pop!)
+                                        // while aiming the straight leg ray right along y = 0 so ProxThigh, DistThigh, Calf, and Heel ALL rest on floor!
+                                        if (ikIter == 0)
+                                        {
+                                            Vector3 desiredL = fkLFPos[f] + new Vector3(0f, -0.025f, 0.08f);
+                                            Vector3 desiredR = fkRFPos[f] + new Vector3(0f, -0.025f, 0.08f);
+                                            goalLT[f] += invB * (desiredL - lFoot.position) / hScale;
+                                            goalRT[f] += invB * (desiredR - rFoot.position) / hScale;
+                                        }
+                                        else
+                                        {
+                                            // Keep X locked, keep Z stretched +0.08m beyond actual ankle so knee stays dead-straight,
+                                            // and drive Y closed-loop so actual baked Thigh/Calf/Heel sit flush at y = 0.0mm!
+                                            float errXL = fkLFPos[f].x - lFoot.position.x;
+                                            float errXR = fkRFPos[f].x - rFoot.position.x;
+                                            float errY = 0f;
+                                            if (f == 0)
+                                            {
+                                                MeasureThighProxDistMinY(out float pTh, out float dTh, out float oTh);
+                                                float cY = MeasureMinY(calfVerts);
+                                                MeasureFootHeelToeMinY(lFootVerts, lFoot, out float hL, out _, out float sL);
+                                                // Pull straight leg downward until DistThigh & Calf rest flush on y = 0.0mm (avoiding deep floor clip)
+                                                float lowLeg = Mathf.Min(oTh, Mathf.Min(cY + 0.002f, sL + 0.002f));
+                                                errY = Mathf.Clamp(-lowLeg * 0.90f, -0.04f, 0.04f);
+                                            }
+                                            // Broadcast frame-0 ground Y correction evenly to all frames so FootDrift stays minimal
+                                            Vector3 deltaL = new Vector3(errXL, errY, 0f);
+                                            Vector3 deltaR = new Vector3(errXR, errY, 0f);
+                                            if (f == 0 && Math.Abs(errY) > 1e-5f)
+                                            {
+                                                for (int ff = 0; ff < numFrames; ff++)
+                                                {
+                                                    Quaternion invBf = Quaternion.Inverse(combinedRootRot[ff]);
+                                                    goalLT[ff] += invBf * new Vector3(0f, errY, 0f) / hScale;
+                                                    goalRT[ff] += invBf * new Vector3(0f, errY, 0f) / hScale;
+                                                }
+                                                deltaL.y = 0f; deltaR.y = 0f;
+                                            }
+                                            goalLT[f] += invB * deltaL / hScale;
+                                            goalRT[f] += invB * deltaR / hScale;
+                                        }
+                                    }
+                                    else
+                                    {
+                                        goalLT[f] += invB * (fkLFPos[f] - lFoot.position) / hScale;
+                                        goalRT[f] += invB * (fkRFPos[f] - rFoot.position) / hScale;
+                                    }
+
+                                    Quaternion dWorldL = fkLFRot[f] * Quaternion.Inverse(lFoot.rotation);
+                                    Quaternion dWorldR = fkRFRot[f] * Quaternion.Inverse(rFoot.rotation);
+                                    goalLQ[f] = ((invB * dWorldL * bodyRot) * goalLQ[f]).normalized;
+                                    goalRQ[f] = ((invB * dWorldR * bodyRot) * goalRQ[f]).normalized;
+                                    if (f > 0 && Quaternion.Dot(goalLQ[f], goalLQ[f - 1]) < 0f)
+                                        goalLQ[f] = new Quaternion(-goalLQ[f].x, -goalLQ[f].y, -goalLQ[f].z, -goalLQ[f].w);
+                                    if (f > 0 && Quaternion.Dot(goalRQ[f], goalRQ[f - 1]) < 0f)
+                                        goalRQ[f] = new Quaternion(-goalRQ[f].x, -goalRQ[f].y, -goalRQ[f].z, -goalRQ[f].w);
+                                }
+                                goalLT[numFrames] = goalLT[0];
+                                goalRT[numFrames] = goalRT[0];
+                                goalLQ[numFrames] = goalLQ[0];
+                                goalRQ[numFrames] = goalRQ[0];
+                            }
+                            finally { if (gIk.IsValid()) gIk.Destroy(); }
+                        }
+                        // Final write after last iteration
+                        WriteArrayCurve("LeftFootT.x", f => goalLT[f].x);
+                        WriteArrayCurve("LeftFootT.y", f => goalLT[f].y);
+                        WriteArrayCurve("LeftFootT.z", f => goalLT[f].z);
+                        WriteArrayCurve("LeftFootQ.x", f => goalLQ[f].x);
+                        WriteArrayCurve("LeftFootQ.y", f => goalLQ[f].y);
+                        WriteArrayCurve("LeftFootQ.z", f => goalLQ[f].z);
+                        WriteArrayCurve("LeftFootQ.w", f => goalLQ[f].w);
+                        WriteArrayCurve("RightFootT.x", f => goalRT[f].x);
+                        WriteArrayCurve("RightFootT.y", f => goalRT[f].y);
+                        WriteArrayCurve("RightFootT.z", f => goalRT[f].z);
+                        WriteArrayCurve("RightFootQ.x", f => goalRQ[f].x);
+                        WriteArrayCurve("RightFootQ.y", f => goalRQ[f].y);
+                        WriteArrayCurve("RightFootQ.z", f => goalRQ[f].z);
+                        WriteArrayCurve("RightFootQ.w", f => goalRQ[f].w);
+
+                        if (File.Exists(Path.GetFullPath(Path.Combine(Application.dataPath, "..", outPath))))
+                            AssetDatabase.DeleteAsset(outPath);
+                        AssetDatabase.CreateAsset(outClip, outPath);
+                        AssetDatabase.SaveAssets();
+                        AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+                        outClip = AssetDatabase.LoadAssetAtPath<AnimationClip>(outPath);
+
+                        Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                            "SUPINE_BUILD_OK[{0}]: src={1} frames={2} fps={3:F1} dur={4:F3}s ElbowYBefore={5:F1}mm ElbowYAfter={6:F1}mm ArmSkinMinY={7:F1}mm ArmFbBoost={8:F3}",
+                            outName, Path.GetFileName(srcPath), numFrames, fps, outClip.length,
+                            minElbowYBefore * 1000f, minElbowYAfter * 1000f, minArmSkinY * 1000f, maxArmFbLift));
+                    }
+                    else
+                    {
+                        outClip = AssetDatabase.LoadAssetAtPath<AnimationClip>(outPath);
+                        if (outClip == null)
+                            throw new FileNotFoundException($"Derived clip not found for -diagnoseOnly: {outPath}");
+                    }
+
+                    // 4. Full Closed-Loop Verification (FootIK=ON + SoftBody + SelfHandBreastRig + GPZ)
+                    bool isAlt = outName.IndexOf("Alt", StringComparison.OrdinalIgnoreCase) >= 0;
+                    float stateLiftGain = isAlt ? 2.20f : 1.60f;
+                    float stateUnderLift = isAlt ? 0.018f : 0.011f;
+                    float stateSqueeze = 0.70f;
+                    float evalDt = 1f / 30f;
+                    int evalFrames = Mathf.Max(30, Mathf.RoundToInt(outClip.length * 30f));
+
+                    float maxBodyDriftMm = 0f, maxFootDriftMm = 0f, minTorsoY = float.MaxValue, minSoleY = float.MaxValue;
+                    float minHeadY = float.MaxValue, minArmY = float.MaxValue, maxHandDispMm = 0f, maxBreastDispMm = 0f;
+                    Vector3 refHips = Vector3.zero, refChest = Vector3.zero, refLF = Vector3.zero, refRF = Vector3.zero;
+                    Vector3 refLHand = Vector3.zero, refRHand = Vector3.zero, refBL = Vector3.zero, refBR = Vector3.zero;
+                    float minSoleL = float.MaxValue, minSoleR = float.MaxValue;
+                    float footFlatTiltDeg = 0f;
+
+                    float minHeelL = float.MaxValue, minToeL = float.MaxValue, minHeelR = float.MaxValue, minToeR = float.MaxValue;
+                    float minProxThighY = float.MaxValue, minDistThighY = float.MaxValue, minCalfY = float.MaxValue;
+                    float minFaceY = float.MaxValue, minHairSkullY = float.MaxValue, minHairAllY = float.MaxValue;
+                    string worstHairName = "none";
+                    var floorGuardHandle = SupineSpringBoneFloorGuard.Attach(charGo, headT != null ? headT.position : Vector3.zero, floorSurfaceY: 0.024f);
+                    foreach (var sp in springs) sp.Setup(force: true);
+                    float diagKneeDeg = 0f;
+                    var gVer = PlayableGraph.Create("VerifySupine");
+                    try
+                    {
+                        gVer.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+                        var oVer = AnimationPlayableOutput.Create(gVer, "Anim", animator);
+                        var pVer = AnimationClipPlayable.Create(gVer, outClip);
+                        // Extended-leg supine clips play bit-exact FK (FootIK=false prevents Unity's forced 172.5 deg +22mm knee pop!)
+                        pVer.SetApplyFootIK(!extendedLegs);
+                        pVer.SetApplyPlayableIK(false);
+                        oVer.SetSourcePlayable(pVer);
+                        gVer.Play();
+
+                        if (sb != null) sb.ResetSimulationState();
+                        if (rig != null)
+                        {
+                            rig.SetContactModeOverride(false, HandContactMode.BreastSurfaceSocketIK);
+                            rig.ResetWeightsImmediate(1.0f, 1.0f, stateSqueeze, stateLiftGain, 1.0f, stateUnderLift);
+                            rig.SetInteractionTargets(1.0f, 1.0f, stateSqueeze, stateLiftGain, 10f, 1.0f, stateUnderLift, CleavageSocketMode.Normal);
+                            rig.ClearJointAngleOverrides();
+                        }
+
+                        // Warm-up 24 frames
+                        for (int w = 0; w < 24; w++)
+                        {
+                            pVer.SetTime((w * evalDt) % Mathf.Max(0.1f, outClip.length));
+                            gVer.Evaluate(0f);
+                            if (rig != null) rig.StepHandFit(evalDt);
+                            foreach (var sp in springs) sp.ManualUpdate(evalDt);
+                            if (sb != null) sb.StepSoftBody(evalDt);
+                        }
+
+                        for (int f = 0; f < evalFrames; f++)
+                        {
+                            pVer.SetTime(((24 + f) * evalDt) % Mathf.Max(0.1f, outClip.length));
+                            gVer.Evaluate(0f);
+                            if (rig != null) rig.StepHandFit(evalDt);
+                            foreach (var sp in springs) sp.ManualUpdate(evalDt);
+                            if (sb != null) sb.StepSoftBody(evalDt);
+
+                            if (f == 0)
+                            {
+                                refHips = hipsT.position;
+                                refChest = chestT.position;
+                                refLF = lFoot.position;
+                                refRF = rFoot.position;
+                                refLHand = animator.GetBoneTransform(HumanBodyBones.LeftHand).position;
+                                refRHand = animator.GetBoneTransform(HumanBodyBones.RightHand).position;
+                                if (sb != null && sb.breastLeft != null) refBL = sb.breastLeft.position;
+                                if (sb != null && sb.breastRight != null) refBR = sb.breastRight.position;
+                                if (lToes != null)
+                                {
+                                    Vector3 ft = lToes.position - lFoot.position;
+                                    footFlatTiltDeg = Mathf.Abs(Mathf.Atan2(ft.y, Mathf.Max(1e-4f, new Vector2(ft.x, ft.z).magnitude)) * Mathf.Rad2Deg);
+                                }
+                            }
+                            else
+                            {
+                                float dBody = Mathf.Max(Vector3.Distance(hipsT.position, refHips), Vector3.Distance(chestT.position, refChest)) * 1000f;
+                                float dFoot = Mathf.Max(Vector3.Distance(lFoot.position, refLF), Vector3.Distance(rFoot.position, refRF)) * 1000f;
+                                if (dBody > maxBodyDriftMm) maxBodyDriftMm = dBody;
+                                if (dFoot > maxFootDriftMm) maxFootDriftMm = dFoot;
+
+                                float dHand = Mathf.Max(
+                                    Vector3.Distance(animator.GetBoneTransform(HumanBodyBones.LeftHand).position, refLHand),
+                                    Vector3.Distance(animator.GetBoneTransform(HumanBodyBones.RightHand).position, refRHand)) * 1000f;
+                                if (dHand > maxHandDispMm) maxHandDispMm = dHand;
+
+                                if (sb != null && sb.breastLeft != null && sb.breastRight != null)
+                                {
+                                    float dB = Mathf.Max(Vector3.Distance(sb.breastLeft.position, refBL), Vector3.Distance(sb.breastRight.position, refBR)) * 1000f;
+                                    if (dB > maxBreastDispMm) maxBreastDispMm = dB;
+                                }
+                            }
+
+                            if (f % 4 == 0)
+                            {
+                                if (f == 0)
+                                    diagKneeDeg = MeasureSignedKneeDeg(lUpperLeg, lLowerLeg, lFoot);
+                                minTorsoY = Mathf.Min(minTorsoY, MeasureMinY(torsoVerts));
+                                MeasureThighProxDistMinY(out float pTh, out float dTh, out _);
+                                minProxThighY = Mathf.Min(minProxThighY, pTh);
+                                minDistThighY = Mathf.Min(minDistThighY, dTh);
+                                minCalfY = Mathf.Min(minCalfY, MeasureMinY(calfVerts));
+                                MeasureFootHeelToeMinY(lFootVerts, lFoot, out float hL, out float tL, out float sL);
+                                MeasureFootHeelToeMinY(rFootVerts, rFoot, out float hR, out float tR, out float sR);
+                                minHeelL = Mathf.Min(minHeelL, hL); minToeL = Mathf.Min(minToeL, tL);
+                                minHeelR = Mathf.Min(minHeelR, hR); minToeR = Mathf.Min(minToeR, tR);
+                                minSoleL = Mathf.Min(minSoleL, sL);
+                                minSoleR = Mathf.Min(minSoleR, sR);
+                                minSoleY = Mathf.Min(minSoleY, Mathf.Min(sL, sR));
+                                MeasureHeadAndHairMinY(out float fY, out float hsY, out float haY);
+                                minFaceY = Mathf.Min(minFaceY, fY);
+                                minHairSkullY = Mathf.Min(minHairSkullY, hsY);
+                                if (haY < minHairAllY)
+                                {
+                                    minHairAllY = haY;
+                                    MeasureWorstHairSmr(out worstHairName, out _);
+                                }
+                                minHeadY = Mathf.Min(minHeadY, Mathf.Min(fY, hsY));
+                                minArmY = Mathf.Min(minArmY, MeasureMinY(armVerts));
+                            }
+                        }
+                    }
+                    finally
+                    {
+                        if (gVer.IsValid()) gVer.Destroy();
+                        SupineSpringBoneFloorGuard.Detach(floorGuardHandle);
+                    }
+
+                    Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                        "SUPINE_DIAG[{0}]: BodyDrift={1:F3}mm FootDrift={2:F3}mm TorsoMinY={3:F1}mm Thigh(Prox={4:F1},Dist={5:F1})mm CalfMinY={6:F1}mm HeelMinY=({7:F1},{8:F1})mm KneeIK={16:F1}deg FaceMinY={9:F1}mm HairBaseMinY={10:F1}mm HairAllMinY={11:F1}mm({12}) ArmSkinMinY={13:F1}mm HandStroke={14:F1}mm BreastDisp={15:F1}mm",
+                        outName, maxBodyDriftMm, maxFootDriftMm, minTorsoY * 1000f,
+                        minProxThighY * 1000f, minDistThighY * 1000f, minCalfY * 1000f,
+                        minHeelL * 1000f, minHeelR * 1000f,
+                        minFaceY * 1000f, minHairSkullY * 1000f, minHairAllY * 1000f, worstHairName,
+                        minArmY * 1000f, maxHandDispMm, maxBreastDispMm, diagKneeDeg));
+
+                    resultClips.Add(string.Format(CultureInfo.InvariantCulture,
+                        "{{\"clip\":\"{0}\",\"duration_sec\":{1:F3},\"body_drift_mm\":{2:F3},\"foot_drift_mm\":{3:F3},\"torso_min_y_mm\":{4:F1},\"heel_min_y_mm\":{5:F1},\"toe_min_y_mm\":{6:F1},\"face_min_y_mm\":{7:F1},\"hair_base_min_y_mm\":{8:F1},\"hair_all_min_y_mm\":{9:F1},\"arm_min_y_mm\":{10:F1},\"hand_stroke_mm\":{11:F1},\"breast_disp_mm\":{12:F1}",
+                        outPath, outClip.length, maxBodyDriftMm, maxFootDriftMm, minTorsoY * 1000f,
+                        Mathf.Min(minHeelL, minHeelR) * 1000f, Mathf.Min(minToeL, minToeR) * 1000f,
+                        minFaceY * 1000f, minHairSkullY * 1000f, minHairAllY * 1000f, minArmY * 1000f, maxHandDispMm, maxBreastDispMm) + "}");
+                }
+
+                for (int si = 0; si < allSmrs.Length; si++)
+                {
+                    if (allSmrs[si] != null)
+                    {
+                        allSmrs[si].forceMatrixRecalculationPerRender = savedSmrForce[si];
+                        allSmrs[si].updateWhenOffscreen = savedSmrOff[si];
+                    }
+                }
+                bodySmr.forceMatrixRecalculationPerRender = savedForce;
+                bodySmr.updateWhenOffscreen = savedOff;
+                UnityEngine.Object.DestroyImmediate(bakeMesh);
+
+                Debug.Log("RESULT_JSON:{\"status\":\"ok\",\"variant\":\"" + charGo.name + "\",\"clips\":[" + string.Join(",", resultClips) + "]}");
+                EditorApplication.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("SUPINE_DERIVE_ERROR: " + ex);
+                EditorApplication.Exit(1);
+            }
+        }
+
         private static float GetMean(Dictionary<string, float> map, string key, float fallback)
         {
             return map.TryGetValue(key, out float v) ? v : fallback;

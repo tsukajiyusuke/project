@@ -5658,8 +5658,16 @@ namespace VRGame.Editor.PipelineTools
                 float overrideUnderLift = float.Parse(GetArg(args, "-underLiftMeters", "-1.0"), CultureInfo.InvariantCulture);
                 float overrideSqueeze = float.Parse(GetArg(args, "-squeezeStrength", "-1.0"), CultureInfo.InvariantCulture);
                 string contactModeArg = GetArg(args, "-contactMode", "");
+                string kneelingStraddlePartner = GetArg(args, "-kneelingStraddlePartner", "");
+                float straddleKneeHalfX = float.Parse(GetArg(args, "-straddleKneeHalfX", "0.450"), CultureInfo.InvariantCulture);
+                float straddleAnkleHalfX = float.Parse(GetArg(args, "-straddleAnkleHalfX", "0.390"), CultureInfo.InvariantCulture);
+                float straddlePelvisPitchDeg = float.Parse(GetArg(args, "-straddlePelvisPitchDeg", "-10.0"), CultureInfo.InvariantCulture);
+                float straddleBaseEmbedM = float.Parse(GetArg(args, "-straddleBaseEmbedMeters", "0.0"), CultureInfo.InvariantCulture);
+                float supinePlugBackShiftZ = float.Parse(GetArg(args, "-supinePlugBackShiftZ", "0.020"), CultureInfo.InvariantCulture);
+                string straddleRefClip = GetArg(args, "-straddleRefClip", "");
+                string clipFilter = GetArg(args, "-clipFilter", "");
 
-                RecordCustomClipsSocketPreview(scenePath, motionFolder, outputMp4, tileW, tileH, fps, clipDur, camAzDeg, camElDeg, variantIndex, overrideLiftGain, overrideUnderLift, overrideSqueeze, contactModeArg);
+                RecordCustomClipsSocketPreview(scenePath, motionFolder, outputMp4, tileW, tileH, fps, clipDur, camAzDeg, camElDeg, variantIndex, overrideLiftGain, overrideUnderLift, overrideSqueeze, contactModeArg, kneelingStraddlePartner, straddleKneeHalfX, straddleAnkleHalfX, straddlePelvisPitchDeg, straddleBaseEmbedM, supinePlugBackShiftZ, straddleRefClip, clipFilter);
                 EditorApplication.Exit(0);
             }
             catch (Exception ex)
@@ -5683,7 +5691,15 @@ namespace VRGame.Editor.PipelineTools
             float overrideLiftGain = -1.0f,
             float overrideUnderLift = -1.0f,
             float overrideSqueeze = -1.0f,
-            string contactModeArg = "")
+            string contactModeArg = "",
+            string kneelingStraddlePartnerPath = "",
+            float straddleKneeHalfX = 0.450f,
+            float straddleAnkleHalfX = 0.390f,
+            float straddlePelvisPitchDeg = -10.0f,
+            float straddleBaseEmbedMeters = 0.0f,
+            float supinePlugBackShiftZ = 0.020f,
+            string straddleRefClipPath = "",
+            string clipFilter = "")
         {
             if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
                 throw new InvalidOperationException("GPU rendering is required for preview capture. Run Unity without -nographics.");
@@ -5698,7 +5714,8 @@ namespace VRGame.Editor.PipelineTools
             {
                 string p = AssetDatabase.GUIDToAssetPath(guid);
                 var c = AssetDatabase.LoadAssetAtPath<AnimationClip>(p);
-                if (c != null) clips.Add(c);
+                if (c != null && (string.IsNullOrEmpty(clipFilter) || c.name.IndexOf(clipFilter, StringComparison.OrdinalIgnoreCase) >= 0))
+                    clips.Add(c);
             }
             clips.Sort((a, b) => string.Compare(a.name, b.name, StringComparison.OrdinalIgnoreCase));
             if (clips.Count == 0)
@@ -5861,11 +5878,151 @@ namespace VRGame.Editor.PipelineTools
                 float sEl = 10f * Mathf.Deg2Rad;
                 Vector3 sideDirUnit = new Vector3(Mathf.Sin(sAz) * Mathf.Cos(sEl), Mathf.Sin(sEl), Mathf.Cos(sAz) * Mathf.Cos(sEl));
 
+                // Optional unified reference plug/partner calibration across multiple supine clips (default: Motion03 clip)
+                // so Partner and Plug sit at the EXACT same world position across Supine_Alt01 and Supine_Motion03!
+                bool hasUnifiedSupinePlug = false;
+                Vector3 unifiedPlugBaseW = Vector3.zero, unifiedPlugAxisW = Vector3.back, unifiedPlugTipW = Vector3.zero, unifiedPartnerTargetW = Vector3.zero;
+                float unifiedHipLiftY = 0f;
+                if (!string.IsNullOrEmpty(kneelingStraddlePartnerPath))
+                {
+                    AnimationClip refClip = !string.IsNullOrEmpty(straddleRefClipPath)
+                        ? AssetDatabase.LoadAssetAtPath<AnimationClip>(straddleRefClipPath)
+                        : clips.FirstOrDefault(c => c.name.IndexOf("Motion03", StringComparison.OrdinalIgnoreCase) >= 0);
+                    if (refClip != null && refClip.name.IndexOf("Supine", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        float rLen = Mathf.Max(0.1f, refClip.length);
+                        bool rAlt = refClip.name.IndexOf("Alt", StringComparison.OrdinalIgnoreCase) >= 0;
+                        float rLift = overrideLiftGain > 0f ? overrideLiftGain : (rAlt ? 2.20f : 1.60f);
+                        float rUnder = overrideUnderLift > 0f ? overrideUnderLift : (rAlt ? 0.018f : 0.011f);
+                        float rSq = overrideSqueeze > 0f ? overrideSqueeze : 0.70f;
+
+                        var rGraph = PlayableGraph.Create("UnifiedSupineRef");
+                        SupineSpringBoneFloorGuard.Handle rFloor = default;
+                        try
+                        {
+                            rGraph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+                            var rOut = AnimationPlayableOutput.Create(rGraph, "Anim", anim);
+                            var rPlay = AnimationClipPlayable.Create(rGraph, refClip);
+                            bool isRefSupine = refClip.name.IndexOf("Supine", StringComparison.OrdinalIgnoreCase) >= 0;
+                            rPlay.SetApplyFootIK(!isRefSupine);
+                            rPlay.SetApplyPlayableIK(false);
+                            rOut.SetSourcePlayable(rPlay);
+                            rGraph.Play();
+
+                            rPlay.SetTime(0.0); rGraph.Evaluate(0f);
+                            Transform rHead = anim.GetBoneTransform(HumanBodyBones.Head);
+                            rFloor = SupineSpringBoneFloorGuard.Attach(go, rHead != null ? rHead.position : go.transform.position, 0.024f);
+                            foreach (var sp in springs) sp.Setup(force: true);
+
+                            sb.ResetSimulationState();
+                            rig.SetContactModeOverride(false, HandContactMode.BreastSurfaceSocketIK);
+                            rig.ResetWeightsImmediate(1.0f, 1.0f, rSq, rLift, 1.0f, rUnder);
+                            rig.SetInteractionTargets(1.0f, 1.0f, rSq, rLift, 10f, 1.0f, rUnder, CleavageSocketMode.Normal);
+                            rig.ClearJointAngleOverrides();
+                            for (int w = 0; w < 24; w++)
+                            {
+                                rPlay.SetTime((w * dt) % rLen); rGraph.Evaluate(0f);
+                                rig.StepHandFit(dt);
+                                foreach (var sp in springs) sp.ManualUpdate(dt);
+                                sb.StepSoftBody(dt);
+                            }
+
+                            Vector3 rSumP = Vector3.zero, rSumD = Vector3.zero;
+                            var rSamples = new Vector3[totalFramesPerClip];
+                            for (int f = 0; f < totalFramesPerClip; f++)
+                            {
+                                rPlay.SetTime(((24 + f) * dt) % rLen); rGraph.Evaluate(0f);
+                                rig.StepHandFit(dt);
+                                foreach (var sp in springs) sp.ManualUpdate(dt);
+                                sb.StepSoftBody(dt);
+                                gpz.GetLiveCleavageSocketWorld(CleavageSocketMode.Normal, out Vector3 sP, out Vector3 sD);
+                                rSamples[f] = sP; rSumP += sP; rSumD += sD;
+                            }
+                            Vector3 rMean = rSumP / totalFramesPerClip;
+                            Vector3 rDir = rSumD.sqrMagnitude > 1e-6f ? rSumD.normalized : Vector3.back;
+                            rDir.x = 0f; rDir.Normalize();
+                            float rMinPr = 999f;
+                            for (int f = 0; f < totalFramesPerClip; f++)
+                            {
+                                float pr = Vector3.Dot(rSamples[f] - rMean, rDir);
+                                if (pr < rMinPr) rMinPr = pr;
+                            }
+                            unifiedPlugAxisW = new Vector3(0f, 0f, -1f);
+                            unifiedPlugBaseW = rMean + rDir * (rMinPr + 0.008f);
+                            float rBreastTopY = 0f;
+                            if (gpz.bodySkinnedMesh != null)
+                            {
+                                gpz.bodySkinnedMesh.BakeMesh(tmpBake);
+                                var bv = tmpBake.vertices;
+                                var bl2w = gpz.bodySkinnedMesh.transform.localToWorldMatrix;
+                                for (int bi = 0; bi < bv.Length; bi++)
+                                {
+                                    Vector3 wp = bl2w.MultiplyPoint3x4(bv[bi]);
+                                    if (Mathf.Abs(wp.x) < 0.14f && wp.z >= unifiedPlugBaseW.z - 0.14f && wp.z <= unifiedPlugBaseW.z + 0.02f)
+                                        if (wp.y > rBreastTopY) rBreastTopY = wp.y;
+                                }
+                            }
+                            if (rBreastTopY > 0.15f)
+                                unifiedPlugBaseW.y = Mathf.Clamp(rBreastTopY - 0.068f, 0.138f, 0.152f);
+                            if (Mathf.Abs(supinePlugBackShiftZ) > 1e-5f)
+                                unifiedPlugBaseW.z += supinePlugBackShiftZ;
+
+                            // Lift Partner hips cleanly above Milltina's torso on refClip & raise unifiedPlugBaseW by (hipLiftY + 2cm)!
+                            var refPartnerPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(kneelingStraddlePartnerPath);
+                            if (refPartnerPrefab != null)
+                            {
+                                var tmpPartnerGo = (GameObject)PrefabUtility.InstantiatePrefab(refPartnerPrefab);
+                                try
+                                {
+                                    var refSolver = new KneelingStraddlePartnerSolver();
+                                    if (refSolver.Initialize(tmpPartnerGo))
+                                    {
+                                        var refCfg = KneelingStraddlePartnerSolver.Config.Default;
+                                        refCfg.KneeHalfX = straddleKneeHalfX;
+                                        refCfg.AnkleHalfX = straddleAnkleHalfX;
+                                        refCfg.PelvisForwardPitchDeg = straddlePelvisPitchDeg;
+                                        refCfg.BaseEmbedMeters = straddleBaseEmbedMeters;
+                                        var refDiag = refSolver.SolveAndPlaceOverSupineBody(unifiedPlugBaseW, unifiedPlugAxisW, gpz.bodySkinnedMesh, refCfg, out unifiedPartnerTargetW, out unifiedPlugBaseW);
+                                        unifiedHipLiftY = refDiag.HipLiftY;
+                                    }
+                                    else
+                                    {
+                                        unifiedPartnerTargetW = unifiedPlugBaseW;
+                                    }
+                                }
+                                finally
+                                {
+                                    if (tmpPartnerGo != null) UnityEngine.Object.DestroyImmediate(tmpPartnerGo);
+                                }
+                            }
+                            else
+                            {
+                                unifiedPartnerTargetW = unifiedPlugBaseW;
+                            }
+
+                            unifiedPlugTipW = unifiedPlugBaseW + unifiedPlugAxisW * plugLen;
+                            hasUnifiedSupinePlug = true;
+                            Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                                "STRADDLE_UNIFIED_REF: RefClip={0} UnifiedPartnerTarget=({1:F4},{2:F4},{3:F4}) UnifiedPlugBase=({4:F4},{5:F4},{6:F4}) HipLift={7:F1}mm BackShiftZ={8:F3}m",
+                                refClip.name,
+                                unifiedPartnerTargetW.x, unifiedPartnerTargetW.y, unifiedPartnerTargetW.z,
+                                unifiedPlugBaseW.x, unifiedPlugBaseW.y, unifiedPlugBaseW.z,
+                                unifiedHipLiftY * 1000f, supinePlugBackShiftZ));
+                        }
+                        finally
+                        {
+                            if (rGraph.IsValid()) rGraph.Destroy();
+                            SupineSpringBoneFloorGuard.Detach(rFloor);
+                        }
+                    }
+                }
+
                 for (int ci = 0; ci < clips.Count; ci++)
                 {
                     var clip = clips[ci];
                     float clipLen = Mathf.Max(0.1f, clip.length);
                     bool isSeiza = clip.name.IndexOf("Seiza", StringComparison.OrdinalIgnoreCase) >= 0;
+                    bool isSupine = clip.name.IndexOf("Supine", StringComparison.OrdinalIgnoreCase) >= 0;
                     bool isVmdAlt = clip.name.IndexOf("Alt", StringComparison.OrdinalIgnoreCase) >= 0;
                     bool isArmHug = string.Equals(contactModeArg, "ForearmCradleHug", StringComparison.OrdinalIgnoreCase)
                         || (string.IsNullOrEmpty(contactModeArg) && clip.name.IndexOf("ArmHug", StringComparison.OrdinalIgnoreCase) >= 0);
@@ -5874,7 +6031,7 @@ namespace VRGame.Editor.PipelineTools
                     HandContactMode clipContactMode = isArmHug
                         ? HandContactMode.ForearmCradleHug
                         : (isLatSqueeze ? HandContactMode.LateralArmSqueeze : HandContactMode.BreastSurfaceSocketIK);
-                    float stateLiftGain = overrideLiftGain > 0f ? overrideLiftGain : (isVmdAlt ? (isSeiza ? 2.20f : 1.95f) : (isSeiza ? 1.15f : 1.45f));
+                    float stateLiftGain = overrideLiftGain > 0f ? overrideLiftGain : (isVmdAlt ? ((isSeiza || isSupine) ? 2.20f : 1.95f) : (isSupine ? 1.60f : (isSeiza ? 1.15f : 1.45f)));
                     float stateUnderLift = overrideUnderLift > 0f ? overrideUnderLift : (isVmdAlt ? 0.018f : 0.011f);
                     float stateSqueeze = overrideSqueeze > 0f ? overrideSqueeze : ((isArmHug || isLatSqueeze) ? 0.92f : 0.70f);
                     CleavageSocketMode mode = CleavageSocketMode.Normal;
@@ -5883,10 +6040,21 @@ namespace VRGame.Editor.PipelineTools
                     graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
                     var animOut = AnimationPlayableOutput.Create(graph, "Anim", anim);
                     var playable = AnimationClipPlayable.Create(graph, clip);
-                    playable.SetApplyFootIK(true);
+                    playable.SetApplyFootIK(!isSupine);
                     playable.SetApplyPlayableIK(false);
                     animOut.SetSourcePlayable(playable);
                     graph.Play();
+
+                    SupineSpringBoneFloorGuard.Handle supineFloorHandle = default;
+                    if (isSupine)
+                    {
+                        playable.SetTime(0.0);
+                        graph.Evaluate(0f);
+                        Transform headBone = anim.GetBoneTransform(HumanBodyBones.Head);
+                        Vector3 floorCenter = headBone != null ? headBone.position : go.transform.position;
+                        supineFloorHandle = SupineSpringBoneFloorGuard.Attach(go, floorCenter, floorSurfaceY: 0.024f);
+                        foreach (var sp in springs) sp.Setup(force: true);
+                    }
 
                     void ResetClipMotion()
                     {
@@ -5992,6 +6160,35 @@ namespace VRGame.Editor.PipelineTools
                             worstBotStZ, worstMidStZ, worstTopStZ, worstBackCleavFrontZ,
                             out plugBaseW, out plugTipW, out plugAxisW, 0.012f, isShallow);
                     }
+                    else if (isSupine && hasUnifiedSupinePlug)
+                    {
+                        plugBaseW = unifiedPlugBaseW;
+                        plugAxisW = unifiedPlugAxisW;
+                        plugTipW = unifiedPlugTipW;
+                    }
+                    else if (isSupine)
+                    {
+                        plugAxisW = new Vector3(0f, 0f, -1f);
+                        plugBaseW = meanPos + avgInsertDir * (minProj + 0.008f);
+                        float breastTopY = 0f;
+                        if (gpz.bodySkinnedMesh != null)
+                        {
+                            gpz.bodySkinnedMesh.BakeMesh(tmpBake);
+                            var bv = tmpBake.vertices;
+                            var bl2w = gpz.bodySkinnedMesh.transform.localToWorldMatrix;
+                            for (int bi = 0; bi < bv.Length; bi++)
+                            {
+                                Vector3 wp = bl2w.MultiplyPoint3x4(bv[bi]);
+                                if (Mathf.Abs(wp.x) < 0.14f && wp.z >= plugBaseW.z - 0.14f && wp.z <= plugBaseW.z + 0.02f)
+                                    if (wp.y > breastTopY) breastTopY = wp.y;
+                            }
+                        }
+                        if (breastTopY > 0.15f)
+                            plugBaseW.y = Mathf.Clamp(breastTopY - 0.068f, 0.138f, 0.152f);
+                        if (!string.IsNullOrEmpty(kneelingStraddlePartnerPath) && Mathf.Abs(supinePlugBackShiftZ) > 1e-5f)
+                            plugBaseW.z += supinePlugBackShiftZ;
+                        plugTipW = plugBaseW + plugAxisW * plugLen;
+                    }
                     else
                     {
                         plugBaseW = meanPos + avgInsertDir * (minProj + 0.008f);
@@ -6000,9 +6197,64 @@ namespace VRGame.Editor.PipelineTools
                     plugRoot.transform.position = plugBaseW;
                     plugRoot.transform.rotation = Quaternion.LookRotation(plugAxisW, Vector3.up);
 
-                    // Camera 1: Front close-up strictly centered on plug X (Az=0, El=12)
+                    // Optional kneeling straddle partner aligned to CrotchApex + 3.0cm == plugBaseW
+                    GameObject straddlePartnerGo = null;
+                    if (!string.IsNullOrEmpty(kneelingStraddlePartnerPath))
+                    {
+                        var pPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(kneelingStraddlePartnerPath);
+                        if (pPrefab == null)
+                            throw new FileNotFoundException($"Missing kneeling straddle partner prefab: {kneelingStraddlePartnerPath}");
+                        straddlePartnerGo = (GameObject)PrefabUtility.InstantiatePrefab(pPrefab);
+                        var kSolver = new KneelingStraddlePartnerSolver();
+                        if (!kSolver.Initialize(straddlePartnerGo))
+                            throw new InvalidOperationException("Failed to initialize KneelingStraddlePartnerSolver.");
+                        var kCfg = KneelingStraddlePartnerSolver.Config.Default;
+                        kCfg.KneeHalfX = straddleKneeHalfX;
+                        kCfg.AnkleHalfX = straddleAnkleHalfX;
+                        kCfg.PelvisForwardPitchDeg = straddlePelvisPitchDeg;
+                        kCfg.BaseEmbedMeters = straddleBaseEmbedMeters;
+                        KneelingStraddlePartnerSolver.DiagnosticResult kDiag;
+                        if (hasUnifiedSupinePlug)
+                        {
+                            kDiag = kSolver.SolveAndPlace(unifiedPartnerTargetW, plugAxisW, kCfg);
+                            kDiag.HipLiftY = unifiedHipLiftY;
+                            kDiag.FinalPlugBaseWorld = plugBaseW;
+                        }
+                        else
+                        {
+                            kDiag = kSolver.SolveAndPlaceOverSupineBody(plugBaseW, plugAxisW, gpz.bodySkinnedMesh, kCfg, out _, out plugBaseW);
+                            plugTipW = plugBaseW + plugAxisW * plugLen;
+                            plugRoot.transform.position = plugBaseW;
+                        }
+                        Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                            "STRADDLE_PARTNER_REC[{0}]: PlugBase=({1:F4},{2:F4},{3:F4}) HipLift={4:F1}mm CrotchApex=({5:F4},{6:F4},{7:F4}) CrotchPlus3=({8:F4},{9:F4},{10:F4}) ErrVsTarget=({11:+0.0;-0.0},{12:+0.0;-0.0},{13:+0.0;-0.0})mm KneeMinY={14:F1}mm FootMinY={15:F1}mm ToeMinY={16:F1}mm HeelMinY={17:F1}mm ToeRelZ={18:F3}m",
+                            clip.name,
+                            plugBaseW.x, plugBaseW.y, plugBaseW.z, kDiag.HipLiftY * 1000f,
+                            kDiag.CrotchApexWorld.x, kDiag.CrotchApexWorld.y, kDiag.CrotchApexWorld.z,
+                            kDiag.CrotchPlus3World.x, kDiag.CrotchPlus3World.y, kDiag.CrotchPlus3World.z,
+                            kDiag.ErrorVsPlugBaseMm.x, kDiag.ErrorVsPlugBaseMm.y, kDiag.ErrorVsPlugBaseMm.z,
+                            kDiag.KneeMinY * 1000f, kDiag.FootMinY * 1000f, kDiag.ToeTipMinY * 1000f, kDiag.HeelMinY * 1000f, kDiag.ToeRelZ));
+                        // Expand full-body AABB to include kneeling partner & warm-render partner SMRs for GPU TDR safety
+                        foreach (var ps in kSolver.PartnerRenderers)
+                        {
+                            if (ps == null || !ps.enabled || ps.sharedMesh == null) continue;
+                            ps.BakeMesh(tmpBake, true);
+                            var pvv = tmpBake.vertices;
+                            var pl2w = ps.transform.localToWorldMatrix;
+                            int pstep = Mathf.Max(1, pvv.Length / 250);
+                            for (int pvi = 0; pvi < pvv.Length; pvi += pstep)
+                            {
+                                Vector3 wp = pl2w.MultiplyPoint3x4(pvv[pvi]);
+                                bMin = Vector3.Min(bMin, wp);
+                                bMax = Vector3.Max(bMax, wp);
+                            }
+                        }
+                        cam.Render(); RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, tileW, tileH), 0, 0, false); RenderTexture.active = null; GL.Flush();
+                    }
+
+                    // Camera 1: Close-up strictly centered on plug & cleavage
                     Vector3 frontTarget = new Vector3(meanPos.x, Mathf.Lerp(plugBaseW.y, plugTipW.y, 0.50f), Mathf.Lerp(plugBaseW.z, plugTipW.z, 0.50f));
-                    Vector3 frontCamPos = frontTarget + frontDirUnit * 0.88f;
+                    Vector3 frontCamPos = frontTarget + frontDirUnit * (!string.IsNullOrEmpty(kneelingStraddlePartnerPath) ? 0.92f : 0.88f);
 
                     // Camera 2: Side 3/4 full-body showing fixed Kneel/Seiza lower body + floor contact + upper motion
                     Vector3 fullCenter = (bMin + bMax) * 0.5f;
@@ -6098,6 +6350,8 @@ namespace VRGame.Editor.PipelineTools
                     }
 
                     graph.Destroy();
+                    if (isSupine) SupineSpringBoneFloorGuard.Detach(supineFloorHandle);
+                    if (straddlePartnerGo != null) UnityEngine.Object.DestroyImmediate(straddlePartnerGo);
                     totalFramesAll += totalFramesPerClip;
 
                     Debug.Log(string.Format(CultureInfo.InvariantCulture,
@@ -6111,7 +6365,7 @@ namespace VRGame.Editor.PipelineTools
                     // Encode segment MP4 with labels
                     string segMp4 = Path.Combine(DefaultTempFramesDir, $"seg_{ci:D02}.mp4");
                     string safeName = clip.name.Replace(":", "\\:").Replace("'", "");
-                    string postureNote = isSeiza ? "Seiza Fixed-Lower + Normal Socket" : "Kneel Fixed-Lower + Normal Socket";
+                    string postureNote = isSupine ? "Supine Fixed-Lower + Normal Socket" : (isSeiza ? "Seiza Fixed-Lower + Normal Socket" : "Kneel Fixed-Lower + Normal Socket");
                     string headerTxt = $"[{ci + 1}/{clips.Count}] {safeName}  ({postureNote})";
                     string fc =
                         $"[0:v]drawbox=x=0:y=ih-28:w=iw:h=28:color=black@0.65:t=fill," +

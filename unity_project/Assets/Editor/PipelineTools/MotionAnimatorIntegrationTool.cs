@@ -89,6 +89,14 @@ namespace VRGame.Editor.PipelineTools
             return postureMode == 1 && motionIndex == 7;
         }
 
+        public static bool IsSupineStraddleState(int postureMode, int motionIndex, string stateName = null)
+        {
+            if (!string.IsNullOrEmpty(stateName) &&
+                stateName.IndexOf("Supine", StringComparison.OrdinalIgnoreCase) >= 0)
+                return true;
+            return postureMode == 3;
+        }
+
         public static bool IsExternalBreastGrabState(int postureMode, int motionIndex, string stateName, out bool isLeft)
         {
             if (!string.IsNullOrEmpty(stateName))
@@ -126,6 +134,8 @@ namespace VRGame.Editor.PipelineTools
         /// </summary>
         public static float GetRecommendedLiftFollowGain(int postureMode, int motionIndex)
         {
+            if (postureMode == 3 && motionIndex == 0) return 2.20f;
+            if (postureMode == 3 && motionIndex == 1) return 1.60f;
             if (postureMode == 0 && motionIndex == 4) return 1.95f;
             if (postureMode == 1 && motionIndex == 4) return 2.20f;
             if (postureMode == 1 && motionIndex == 5) return 1.15f;
@@ -137,10 +147,12 @@ namespace VRGame.Editor.PipelineTools
 
         /// <summary>
         /// Per-state DC base upward support lift (meters).
-        /// Existing MotionIndex 0..3 remain 0.011f; MotionIndex=4 uses 0.018f; Seiza MotionIndex=5 (ArmHug) uses 0.012f; Hasami Seiza=6 uses 0.002f (fixed lower + arm-driven lift), Kneel=5 uses 0.014f.
+        /// Existing MotionIndex 0..3 remain 0.011f; MotionIndex=4 uses 0.018f; Seiza MotionIndex=5 (ArmHug) uses 0.012f; Hasami Seiza=6 uses 0.002f (fixed lower + arm-driven lift), Kneel=5 uses 0.014f; Supine MotionIndex=0 (Alt01) uses 0.018f, MotionIndex=1 (Motion03) uses 0.011f.
         /// </summary>
         public static float GetRecommendedUnderLiftHeightMeters(int postureMode, int motionIndex)
         {
+            if (postureMode == 3 && motionIndex == 0) return 0.018f;
+            if (postureMode == 3 && motionIndex == 1) return 0.011f;
             if (postureMode == 1 && motionIndex == 5) return 0.012f;
             if (postureMode == 1 && motionIndex == 6) return 0.002f;
             if (postureMode == 0 && motionIndex == 5) return 0.014f;
@@ -242,6 +254,7 @@ namespace VRGame.Editor.PipelineTools
                 var kneelClips = allClips.Where(c => c.name.IndexOf("Kneel", StringComparison.OrdinalIgnoreCase) >= 0).ToList();
                 var seizaClips = allClips.Where(c => c.name.IndexOf("Seiza", StringComparison.OrdinalIgnoreCase) >= 0).ToList();
                 var allFoursClips = allClips.Where(c => c.name.IndexOf("AllFours", StringComparison.OrdinalIgnoreCase) >= 0).ToList();
+                var supineClips = allClips.Where(c => c.name.IndexOf("Supine", StringComparison.OrdinalIgnoreCase) >= 0).ToList();
                 if (kneelClips.Count == 0 || seizaClips.Count == 0)
                     throw new InvalidOperationException($"Expected Kneel & Seiza clips in '{approved}', found kneel={kneelClips.Count}, seiza={seizaClips.Count}");
 
@@ -252,6 +265,8 @@ namespace VRGame.Editor.PipelineTools
                     specs.Add(new StateSpec { StateName = seizaClips[i].name, PostureMode = 1, MotionIndex = i, ClipPath = AssetDatabase.GetAssetPath(seizaClips[i]), Clip = seizaClips[i] });
                 for (int i = 0; i < allFoursClips.Count; i++)
                     specs.Add(new StateSpec { StateName = allFoursClips[i].name, PostureMode = 2, MotionIndex = i, ClipPath = AssetDatabase.GetAssetPath(allFoursClips[i]), Clip = allFoursClips[i] });
+                for (int i = 0; i < supineClips.Count; i++)
+                    specs.Add(new StateSpec { StateName = supineClips[i].name, PostureMode = 3, MotionIndex = i, ClipPath = AssetDatabase.GetAssetPath(supineClips[i]), Clip = supineClips[i] });
 
                 BuildControllerAndWireAssets(specs, approved, controller, basePrefab, sbScene, motScene, crossfade);
                 EditorApplication.Exit(0);
@@ -292,14 +307,16 @@ namespace VRGame.Editor.PipelineTools
             for (int i = 0; i < specs.Count; i++)
             {
                 var sp = specs[i];
-                float colX = sp.PostureMode == 0 ? 60f : (sp.PostureMode == 1 ? 380f : 700f);
+                bool isSupineState = IsSupineStraddleState(sp.PostureMode, sp.MotionIndex, sp.StateName);
+                float colX = sp.PostureMode * 320f + 60f;
                 float rowY = sp.MotionIndex * 75f;
                 AnimatorState st = sm.AddState(sp.StateName, new Vector3(colX, rowY, 0f));
                 st.motion = sp.Clip;
                 st.speed = 1.0f;
                 st.speedParameter = "MotionSpeed";
                 st.speedParameterActive = true;
-                st.iKOnFeet = true;
+                // Extended-leg supine clips require FootIK=false to prevent Unity's forced 172.5 deg knee pop; all other 18 states remain true!
+                st.iKOnFeet = !isSupineState;
                 st.writeDefaultValues = true;
                 if (i == 0) sm.defaultState = st;
 
@@ -382,8 +399,9 @@ namespace VRGame.Editor.PipelineTools
                     selfHandBhv.overrideContactMode = overrideMode;
                     selfHandBhv.stateContactMode = recMode;
                     selfHandBhv.enableExternalBreastGrab = false;
+                    selfHandBhv.enableSupineFloorGuard = isSupineState;
                     // Kneel (PostureMode == 0): Motions 1&2 = Vertical, Motions 3+ = Normal
-                    // Seiza (PostureMode == 1): All Motions = Normal
+                    // Seiza (PostureMode == 1) & Supine (PostureMode == 3): All Motions = Normal
                     selfHandBhv.cleavageSocketMode = (sp.PostureMode == 0 && sp.MotionIndex < 2)
                         ? CleavageSocketMode.Vertical
                         : CleavageSocketMode.Normal;
@@ -691,14 +709,15 @@ namespace VRGame.Editor.PipelineTools
             for (int i = 0; i < specs.Count; i++)
             {
                 var sp = specs[i];
-                float colX = sp.PostureMode == 0 ? 60f : 380f;
+                bool isSupineState = IsSupineStraddleState(sp.PostureMode, sp.MotionIndex, sp.StateName);
+                float colX = sp.PostureMode * 320f + 60f;
                 float rowY = sp.MotionIndex * 75f;
                 AnimatorState st = sm.AddState(sp.StateName, new Vector3(colX, rowY, 0f));
                 st.motion = sp.Clip;
                 st.speed = 1.0f;
                 st.speedParameter = "MotionSpeed";
                 st.speedParameterActive = true;
-                st.iKOnFeet = true;
+                st.iKOnFeet = !isSupineState;
                 st.writeDefaultValues = true;
 
                 if (i == 0) sm.defaultState = st;
@@ -760,8 +779,9 @@ namespace VRGame.Editor.PipelineTools
                     selfHandBhv.overrideContactMode = overrideMode;
                     selfHandBhv.stateContactMode = recMode;
                     selfHandBhv.enableExternalBreastGrab = false;
+                    selfHandBhv.enableSupineFloorGuard = isSupineState;
                     // Kneel (PostureMode == 0): Motions 1&2 = Vertical, Motions 3+ = Normal
-                    // Seiza (PostureMode == 1): All Motions = Normal
+                    // Seiza (PostureMode == 1) & Supine (PostureMode == 3): All Motions = Normal
                     selfHandBhv.cleavageSocketMode = (sp.PostureMode == 0 && sp.MotionIndex < 2)
                         ? CleavageSocketMode.Vertical
                         : CleavageSocketMode.Normal;
@@ -1459,6 +1479,7 @@ namespace VRGame.Editor.PipelineTools
             int kneelCount = specs != null ? specs.Count(s => s.PostureMode == 0) : 4;
             int seizaCount = specs != null ? specs.Count(s => s.PostureMode == 1) : 4;
             var allFoursSpecs = specs != null ? specs.Where(s => s.PostureMode == 2).ToList() : new List<StateSpec>();
+            var supineSpecs = specs != null ? specs.Where(s => s.PostureMode == 3).ToList() : new List<StateSpec>();
 
             int[] testVariants = new[] { 1, 0, 2 }; // Big100_Cow0, Big100_Cow100, PlusXL
             foreach (int vIdx in testVariants)
@@ -1468,11 +1489,11 @@ namespace VRGame.Editor.PipelineTools
                     if (harness.variantInstances[i] != null) harness.variantInstances[i].SetActive(i == vIdx);
 
                 GameObject go = harness.variantInstances[vIdx];
-                VerifySingleVariantCleavageSockets(go, controller, kneelCount, seizaCount, allFoursSpecs);
+                VerifySingleVariantCleavageSockets(go, controller, kneelCount, seizaCount, allFoursSpecs, supineSpecs);
             }
         }
 
-        private static void VerifySingleVariantCleavageSockets(GameObject go, AnimatorController controller, int kneelCount, int seizaCount, List<StateSpec> allFoursSpecs = null)
+        private static void VerifySingleVariantCleavageSockets(GameObject go, AnimatorController controller, int kneelCount, int seizaCount, List<StateSpec> allFoursSpecs = null, List<StateSpec> supineSpecs = null)
         {
             var anim = go.GetComponentInChildren<Animator>(true);
             var sb = go.GetComponentInChildren<SoftBodyBreastController>(true);
@@ -1992,6 +2013,121 @@ namespace VRGame.Editor.PipelineTools
                         {
                             if (supRes.Instance != null) UnityEngine.Object.DestroyImmediate(supRes.Instance);
                         }
+                    }
+                }
+
+                // Verify PostureMode=3 (Supine Straddle) across all 3 variants with SuperheroMale v02 KneelingStraddlePartnerSolver (unified on Motion03 ref)!
+                if (supineSpecs != null && supineSpecs.Count > 0)
+                {
+                    const string partnerPrefabPath = "Assets/GameCharacters/SuperheroMale/Superhero_Male_HeadlessNoShorts_v02.prefab";
+                    var partnerPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(partnerPrefabPath);
+                    if (partnerPrefab == null)
+                        throw new FileNotFoundException($"Missing kneeling straddle partner prefab: {partnerPrefabPath}");
+
+                    // Calibrate unified Partner & Plug pose from Motion03 reference clip (if present, else last supine clip)
+                    StateSpec refSpec = supineSpecs.FirstOrDefault(s => s.StateName.IndexOf("Motion03", StringComparison.OrdinalIgnoreCase) >= 0);
+                    if (refSpec.Clip == null) refSpec = supineSpecs[supineSpecs.Count - 1];
+
+                    GameObject partnerGo = (GameObject)PrefabUtility.InstantiatePrefab(partnerPrefab);
+                    SupineSpringBoneFloorGuard.Handle floorH = default;
+                    try
+                    {
+                        var kSolver = new KneelingStraddlePartnerSolver();
+                        if (!kSolver.Initialize(partnerGo))
+                            throw new InvalidOperationException("Failed to initialize KneelingStraddlePartnerSolver during integration verify.");
+                        var kCfg = KneelingStraddlePartnerSolver.Config.Default;
+
+                        // Calibrate unified base plug on refSpec
+                        Vector3 unifiedPartnerTargetW = Vector3.zero, unifiedPlugBaseW = Vector3.zero;
+                        Vector3 plugAxisW = new Vector3(0f, 0f, -1f);
+                        {
+                            anim.runtimeAnimatorController = controller;
+                            anim.applyRootMotion = false;
+                            anim.Rebind();
+                            anim.SetFloat("MotionSpeed", 1.0f);
+                            anim.SetInteger("PostureMode", refSpec.PostureMode);
+                            anim.SetInteger("MotionIndex", refSpec.MotionIndex);
+                            anim.Update(0f);
+                            for (int f = 0; f < 15; f++) anim.Update(dt);
+
+                            Transform headB = anim.GetBoneTransform(HumanBodyBones.Head);
+                            floorH = SupineSpringBoneFloorGuard.Attach(go, headB != null ? headB.position : go.transform.position, 0.024f);
+                            foreach (var sp in springs) sp.Setup(force: true);
+
+                            float rLift = GetRecommendedLiftFollowGain(refSpec.PostureMode, refSpec.MotionIndex);
+                            float rUnder = GetRecommendedUnderLiftHeightMeters(refSpec.PostureMode, refSpec.MotionIndex);
+                            sb.ResetSimulationState();
+                            rig.SetContactModeOverride(false, HandContactMode.BreastSurfaceSocketIK);
+                            rig.ResetWeightsImmediate(1f, 1f, 0.70f, rLift, 1f, rUnder);
+                            rig.SetInteractionTargets(1f, 1f, 0.70f, rLift, 10f, 1f, rUnder, CleavageSocketMode.Normal);
+                            rig.ClearJointAngleOverrides();
+                            for (int w = 0; w < 24; w++) { anim.Update(dt); rig.StepHandFit(dt); foreach (var sp in springs) sp.ManualUpdate(dt); sb.StepSoftBody(dt); }
+
+                            int cN = 30;
+                            Vector3 sumP = Vector3.zero, sumD = Vector3.zero;
+                            var sPos = new Vector3[cN];
+                            for (int f = 0; f < cN; f++)
+                            {
+                                anim.Update(dt); rig.StepHandFit(dt); foreach (var sp in springs) sp.ManualUpdate(dt); sb.StepSoftBody(dt);
+                                gpz.GetLiveCleavageSocketWorld(CleavageSocketMode.Normal, out Vector3 pW, out Vector3 dW);
+                                sPos[f] = pW; sumP += pW; sumD += dW;
+                            }
+                            Vector3 meanP = sumP / cN;
+                            Vector3 avgD = sumD.sqrMagnitude > 1e-6f ? sumD.normalized : Vector3.back;
+                            avgD.x = 0f; avgD.Normalize();
+                            float minPr = 999f;
+                            for (int f = 0; f < cN; f++) { float pr = Vector3.Dot(sPos[f] - meanP, avgD); if (pr < minPr) minPr = pr; }
+                            Vector3 basePlugW = meanP + avgD * (minPr + 0.008f);
+                            basePlugW.z += 0.020f;
+                            kSolver.SolveAndPlaceOverSupineBody(basePlugW, plugAxisW, gpz.bodySkinnedMesh, kCfg, out unifiedPartnerTargetW, out unifiedPlugBaseW);
+                        }
+
+                        var kDiag = kSolver.SolveAndPlace(unifiedPartnerTargetW, plugAxisW, kCfg);
+                        plugGo.transform.position = unifiedPlugBaseW;
+                        plugGo.transform.rotation = Quaternion.LookRotation(plugAxisW, Vector3.up);
+                        gpz.worldPlugTransform = plugGo.transform;
+
+                        foreach (var supSpec in supineSpecs)
+                        {
+                            anim.runtimeAnimatorController = controller;
+                            anim.applyRootMotion = false;
+                            anim.Rebind();
+                            anim.SetFloat("MotionSpeed", 1.0f);
+                            anim.SetInteger("PostureMode", supSpec.PostureMode);
+                            anim.SetInteger("MotionIndex", supSpec.MotionIndex);
+                            anim.Update(0f);
+                            for (int f = 0; f < 15; f++) anim.Update(dt);
+
+                            float sLift = GetRecommendedLiftFollowGain(supSpec.PostureMode, supSpec.MotionIndex);
+                            float sUnder = GetRecommendedUnderLiftHeightMeters(supSpec.PostureMode, supSpec.MotionIndex);
+                            sb.ResetSimulationState();
+                            rig.SetContactModeOverride(false, HandContactMode.BreastSurfaceSocketIK);
+                            rig.ResetWeightsImmediate(1f, 1f, 0.70f, sLift, 1f, sUnder);
+                            rig.SetInteractionTargets(1f, 1f, 0.70f, sLift, 10f, 1f, sUnder, CleavageSocketMode.Normal);
+                            rig.ClearJointAngleOverrides();
+                            for (int w = 0; w < 24; w++) { anim.Update(dt); rig.StepHandFit(dt); foreach (var sp in springs) sp.ManualUpdate(dt); sb.StepSoftBody(dt); }
+
+                            int supFrames = 45, supDent = 0;
+                            for (int f = 0; f < supFrames; f++)
+                            {
+                                anim.Update(dt); rig.StepHandFit(dt); foreach (var sp in springs) sp.ManualUpdate(dt); sb.StepSoftBody(dt);
+                                if (gpz.LastDentActive) supDent++;
+                            }
+                            Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                                "SOCKET_DEPTH_DIAG[{0} {1} Mode=Normal Supine]: PlugBase=({2:F4},{3:F4},{4:F4}) CrotchPlus3=({5:F4},{6:F4},{7:F4}) Err={8:F2}mm Knee={9:F1}mm Toe={10:F1}mm Heel={11:F1}mm Dent={12}/{13}",
+                                go.name, supSpec.StateName,
+                                unifiedPlugBaseW.x, unifiedPlugBaseW.y, unifiedPlugBaseW.z,
+                                kDiag.CrotchPlus3World.x, kDiag.CrotchPlus3World.y, kDiag.CrotchPlus3World.z,
+                                kDiag.ErrorVsPlugBaseMm.magnitude, kDiag.KneeMinY * 1000f, kDiag.ToeTipMinY * 1000f, kDiag.HeelMinY * 1000f,
+                                supDent, supFrames));
+                            if (supDent < supFrames || kDiag.ErrorVsPlugBaseMm.magnitude > 1.5f || Mathf.Abs(kDiag.KneeMinY * 1000f) > 2.0f || Mathf.Abs(kDiag.ToeTipMinY * 1000f) > 2.0f)
+                                throw new InvalidOperationException($"Supine integration gate failed on {go.name} {supSpec.StateName}: Dent={supDent}/{supFrames}, Err={kDiag.ErrorVsPlugBaseMm.magnitude:F2}mm");
+                        }
+                    }
+                    finally
+                    {
+                        SupineSpringBoneFloorGuard.Detach(floorH);
+                        if (partnerGo != null) UnityEngine.Object.DestroyImmediate(partnerGo);
                     }
                 }
             }

@@ -4419,6 +4419,601 @@ namespace VRGame.Editor.PipelineTools
             }
         }
 
+        /// <summary>
+        /// Numerically diagnoses kneeling straddle partner placement over supine Milltina:
+        ///   - Verifies partner materials/textures/shaders
+        ///   - Solves exact CrotchApex + 3.0cm == GPZ Normal cleavage plug base alignment
+        ///   - Verifies knee/shin/foot floor grounding (y = 0.0mm)
+        ///   - Measures pelvis-to-Milltina-belly vertical gap &amp; partner-leg-to-Milltina-arm/torso clearance
+        /// </summary>
+        public static void DiagnoseKneelingStraddleBatch()
+        {
+            try
+            {
+                string[] args = Environment.GetCommandLineArgs();
+                string scenePath = GetArg(args, "-scenePath", "Assets/Scenes/MilltinaMotionTest.unity");
+                string clipPath = GetArg(args, "-clipPath", "Assets/GameCharacters/Common/Motions/Supine_Derived/Supine_Alt01.anim");
+                string refClipPath = GetArg(args, "-refClipPath", "");
+                string partnerPrefabPath = GetArg(args, "-partnerPrefab", DefaultPartnerPrefabPath);
+                int variantIndex = int.Parse(GetArg(args, "-variantIndex", "0"), CultureInfo.InvariantCulture);
+                var cfg = KneelingStraddlePartnerSolver.Config.Default;
+                cfg.KneeHalfX = float.Parse(GetArg(args, "-kneeHalfX", cfg.KneeHalfX.ToString(CultureInfo.InvariantCulture)), CultureInfo.InvariantCulture);
+                cfg.AnkleHalfX = float.Parse(GetArg(args, "-ankleHalfX", cfg.AnkleHalfX.ToString(CultureInfo.InvariantCulture)), CultureInfo.InvariantCulture);
+                cfg.PelvisForwardPitchDeg = float.Parse(GetArg(args, "-pelvisPitchDeg", cfg.PelvisForwardPitchDeg.ToString(CultureInfo.InvariantCulture)), CultureInfo.InvariantCulture);
+                cfg.BaseEmbedMeters = float.Parse(GetArg(args, "-baseEmbedMeters", cfg.BaseEmbedMeters.ToString(CultureInfo.InvariantCulture)), CultureInfo.InvariantCulture);
+                float plugBackShiftZ = float.Parse(GetArg(args, "-plugBackShiftZ", "0.000"), CultureInfo.InvariantCulture);
+
+                AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+                var scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+                if (!scene.IsValid()) throw new InvalidOperationException($"Failed to open scene: {scenePath}");
+
+                var clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(clipPath);
+                if (clip == null) throw new FileNotFoundException($"Missing clip: {clipPath}");
+                var partnerPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(partnerPrefabPath);
+                if (partnerPrefab == null) throw new FileNotFoundException($"Missing partner prefab: {partnerPrefabPath}");
+
+                var harness = UnityEngine.Object.FindFirstObjectByType<SoftBodyTestHarness>();
+                if (harness == null) throw new InvalidOperationException("No SoftBodyTestHarness found.");
+                harness.PrepareDeterministicDemo();
+                int safeVi = Mathf.Clamp(variantIndex, 0, Mathf.Max(0, harness.variantInstances.Length - 1));
+                harness.SelectVariant(safeVi);
+                GameObject millGo = harness.variantInstances[safeVi];
+                var millAnim = millGo.GetComponentInChildren<Animator>(true);
+                var sb = millGo.GetComponentInChildren<SoftBodyBreastController>(true);
+                var rig = millGo.GetComponentInChildren<SelfHandBreastRigController>(true);
+                var gpz = millGo.GetComponentInChildren<GPZOpenXRContactBridge>(true);
+                var springs = millGo.GetComponentsInChildren<VRM.VRMSpringBone>(true);
+
+                // Calibrate SoftBody, HandRig, GPZ in upright rest pose
+                foreach (var sp in springs) { sp.m_updateType = VRM.VRMSpringBone.SpringBoneUpdateType.Manual; sp.Setup(force: true); }
+                sb.EnsurePreset(); sb.ApplyBodyShape(); sb.SyncSpringBoneFromPreset(); sb.StepSoftBody(1f / 30f);
+                rig.CacheReferences(); rig.CalibrateSurfaceSockets(true);
+                gpz.CacheReferences(); gpz.CalibrateCleavageSockets(true);
+
+                // Spawn partner & verify materials/textures/shaders
+                GameObject partnerGo = (GameObject)PrefabUtility.InstantiatePrefab(partnerPrefab);
+                int pMatsTotal = 0, pMatsTex = 0, pErrShaders = 0;
+                var seenPM = new HashSet<Material>();
+                foreach (var s in partnerGo.GetComponentsInChildren<SkinnedMeshRenderer>(false))
+                {
+                    foreach (var m in s.sharedMaterials)
+                    {
+                        if (m == null || !seenPM.Add(m)) continue;
+                        pMatsTotal++;
+                        if (m.shader == null || m.shader.name == "Hidden/InternalErrorShader") pErrShaders++;
+                        if ((m.HasProperty("_BaseMap") && m.GetTexture("_BaseMap") != null) ||
+                            (m.HasProperty("_MainTex") && m.GetTexture("_MainTex") != null)) pMatsTex++;
+                    }
+                }
+                Debug.Log($"KNEEL_STRADDLE_MATS: Partner={partnerGo.name} MatsWithTex={pMatsTex}/{pMatsTotal} ErrShaders={pErrShaders}");
+                if (pErrShaders > 0 || pMatsTex < pMatsTotal)
+                    throw new InvalidOperationException($"Partner material gate failed: MatsWithTex={pMatsTex}/{pMatsTotal}, ErrShaders={pErrShaders}");
+
+                var solver = new KneelingStraddlePartnerSolver();
+                if (!solver.Initialize(partnerGo))
+                    throw new InvalidOperationException("Failed to initialize KneelingStraddlePartnerSolver.");
+
+                // Evaluate reference clip (defaults to clipPath itself, or -refClipPath e.g. Supine_Motion03 for unified partner pose!)
+                // to obtain the calibrated GPZ Normal cleavage plug base & axis
+                var calibClip = !string.IsNullOrEmpty(refClipPath)
+                    ? AssetDatabase.LoadAssetAtPath<AnimationClip>(refClipPath)
+                    : clip;
+                if (calibClip == null) throw new FileNotFoundException($"Missing ref clip: {refClipPath}");
+
+                bool isAlt = clip.name.IndexOf("Alt", StringComparison.OrdinalIgnoreCase) >= 0;
+                float liftGain = isAlt ? 2.20f : 1.60f;
+                float underLift = isAlt ? 0.018f : 0.011f;
+                float dt = 1f / 30f;
+                float clipLen = Mathf.Max(0.1f, clip.length);
+                int frames = Mathf.Max(30, Mathf.RoundToInt(clipLen * 30f));
+
+                var graph = PlayableGraph.Create("DiagKneelStraddle");
+                SupineSpringBoneFloorGuard.Handle floorH = default;
+                KneelingStraddlePartnerSolver.DiagnosticResult diag = default;
+                float millBellyTopY = 0f, pelvisToBellyGapMm = 0f, millMaxArmAbsX = 0f, millMaxHipAbsX = 0f, calibBreastTopY = 0f, calibHipLiftY = 0f, exactPelvisToTorsoGapMm = 0f;
+                Vector3 plugBaseW = Vector3.zero, plugTipW = Vector3.zero, plugAxisW = Vector3.back, partnerTargetW = Vector3.zero;
+                try
+                {
+                    // Pass A: Calibrate plugBaseW from calibClip (identical to clip if -refClipPath is empty)
+                    bool cAlt = calibClip.name.IndexOf("Alt", StringComparison.OrdinalIgnoreCase) >= 0;
+                    float cLift = cAlt ? 2.20f : 1.60f;
+                    float cUnder = cAlt ? 0.018f : 0.011f;
+                    float cLen = Mathf.Max(0.1f, calibClip.length);
+                    int cFrames = Mathf.Max(30, Mathf.RoundToInt(cLen * 30f));
+
+                    var cGraph = PlayableGraph.Create("DiagCalibRef");
+                    try
+                    {
+                        cGraph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+                        var co = AnimationPlayableOutput.Create(cGraph, "Anim", millAnim);
+                        var cp = AnimationClipPlayable.Create(cGraph, calibClip);
+                        bool isCalibSupine = calibClip.name.IndexOf("Supine", StringComparison.OrdinalIgnoreCase) >= 0;
+                        cp.SetApplyFootIK(!isCalibSupine); cp.SetApplyPlayableIK(false);
+                        co.SetSourcePlayable(cp);
+                        cGraph.Play();
+
+                        cp.SetTime(0.0); cGraph.Evaluate(0f);
+                        Transform headB0 = millAnim.GetBoneTransform(HumanBodyBones.Head);
+                        floorH = SupineSpringBoneFloorGuard.Attach(millGo, headB0 != null ? headB0.position : Vector3.zero, 0.024f);
+                        foreach (var sp in springs) sp.Setup(force: true);
+
+                        sb.ResetSimulationState();
+                        rig.SetContactModeOverride(false, HandContactMode.BreastSurfaceSocketIK);
+                        rig.ResetWeightsImmediate(1.0f, 1.0f, 0.70f, cLift, 1.0f, cUnder);
+                        rig.SetInteractionTargets(1.0f, 1.0f, 0.70f, cLift, 10f, 1.0f, cUnder, CleavageSocketMode.Normal);
+                        rig.ClearJointAngleOverrides();
+
+                        for (int w = 0; w < 24; w++)
+                        {
+                            cp.SetTime((w * dt) % cLen); cGraph.Evaluate(0f);
+                            rig.StepHandFit(dt);
+                            foreach (var sp in springs) sp.ManualUpdate(dt);
+                            sb.StepSoftBody(dt);
+                        }
+                        Vector3 sumPos = Vector3.zero, sumDir = Vector3.zero;
+                        var sPosArr = new Vector3[cFrames];
+                        for (int f = 0; f < cFrames; f++)
+                        {
+                            cp.SetTime(((24 + f) * dt) % cLen); cGraph.Evaluate(0f);
+                            rig.StepHandFit(dt);
+                            foreach (var sp in springs) sp.ManualUpdate(dt);
+                            sb.StepSoftBody(dt);
+                            gpz.GetLiveCleavageSocketWorld(CleavageSocketMode.Normal, out Vector3 spW, out Vector3 sdW);
+                            sPosArr[f] = spW; sumPos += spW; sumDir += sdW;
+                        }
+                        Vector3 meanPos = sumPos / cFrames;
+                        Vector3 avgDir = sumDir.sqrMagnitude > 1e-6f ? sumDir.normalized : Vector3.back;
+                        avgDir.x = 0f; avgDir.Normalize();
+                        float minProj = 999f;
+                        for (int f = 0; f < cFrames; f++)
+                        {
+                            float pr = Vector3.Dot(sPosArr[f] - meanPos, avgDir);
+                            if (pr < minProj) minProj = pr;
+                        }
+                        plugAxisW = new Vector3(0f, 0f, -1f);
+                        plugBaseW = meanPos + avgDir * (minProj + 0.008f);
+                        float breastTopY = 0f;
+                        SkinnedMeshRenderer millBodyRef = null;
+                        foreach (var s in millGo.GetComponentsInChildren<SkinnedMeshRenderer>(false))
+                            if (s.name.IndexOf("body", StringComparison.OrdinalIgnoreCase) >= 0 && s.name.IndexOf("Milltina", StringComparison.OrdinalIgnoreCase) >= 0) { millBodyRef = s; break; }
+                        if (millBodyRef != null)
+                        {
+                            var tmpP = new Mesh();
+                            millBodyRef.BakeMesh(tmpP);
+                            var pv = tmpP.vertices;
+                            var l2wP = millBodyRef.transform.localToWorldMatrix;
+                            for (int vi = 0; vi < pv.Length; vi++)
+                            {
+                                Vector3 wp = l2wP.MultiplyPoint3x4(pv[vi]);
+                                if (Mathf.Abs(wp.x) < 0.14f && wp.z >= plugBaseW.z - 0.14f && wp.z <= plugBaseW.z + 0.02f)
+                                    if (wp.y > breastTopY) breastTopY = wp.y;
+                            }
+                            UnityEngine.Object.DestroyImmediate(tmpP);
+                        }
+                        calibBreastTopY = breastTopY;
+                        if (breastTopY > 0.15f)
+                            plugBaseW.y = Mathf.Clamp(breastTopY - 0.068f, 0.138f, 0.152f);
+                        plugBaseW.z += plugBackShiftZ;
+
+                        // Lift Partner's hips just enough so Partner's crotch/pelvis clears Milltina's torso (zero penetration),
+                        // and raise PlugBase by (hipLiftY + 2.0cm) — unified from calibClip!
+                        var calibDiag = solver.SolveAndPlaceOverSupineBody(plugBaseW, plugAxisW, millBodyRef, cfg, out partnerTargetW, out plugBaseW);
+                        calibHipLiftY = calibDiag.HipLiftY;
+                        plugTipW = plugBaseW + plugAxisW * Mathf.Max(0.10f, gpz.plugLengthMeters);
+                    }
+                    finally { if (cGraph.IsValid()) cGraph.Destroy(); }
+
+                    // Pass B: Evaluate target clip against that exact calibrated plugBaseW & Partner pose!
+                    graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+                    var o = AnimationPlayableOutput.Create(graph, "Anim", millAnim);
+                    var p = AnimationClipPlayable.Create(graph, clip);
+                    bool isClipSupine = clip.name.IndexOf("Supine", StringComparison.OrdinalIgnoreCase) >= 0;
+                    p.SetApplyFootIK(!isClipSupine);
+                    p.SetApplyPlayableIK(false);
+                    o.SetSourcePlayable(p);
+                    graph.Play();
+
+                    sb.ResetSimulationState();
+                    rig.SetContactModeOverride(false, HandContactMode.BreastSurfaceSocketIK);
+                    rig.ResetWeightsImmediate(1.0f, 1.0f, 0.70f, liftGain, 1.0f, underLift);
+                    rig.SetInteractionTargets(1.0f, 1.0f, 0.70f, liftGain, 10f, 1.0f, underLift, CleavageSocketMode.Normal);
+                    rig.ClearJointAngleOverrides();
+
+                    for (int w = 0; w < 24; w++)
+                    {
+                        p.SetTime((w * dt) % clipLen); graph.Evaluate(0f);
+                        rig.StepHandFit(dt);
+                        foreach (var sp in springs) sp.ManualUpdate(dt);
+                        sb.StepSoftBody(dt);
+                    }
+
+                    SkinnedMeshRenderer millBodyForPlug = null;
+                    foreach (var s in millGo.GetComponentsInChildren<SkinnedMeshRenderer>(false))
+                        if (s.name.IndexOf("body", StringComparison.OrdinalIgnoreCase) >= 0 && s.name.IndexOf("Milltina", StringComparison.OrdinalIgnoreCase) >= 0) { millBodyForPlug = s; break; }
+
+                    // Solve kneeling straddle partner placement aligned to exact unified partnerTargetW (from calibClip)!
+                    diag = solver.SolveAndPlace(partnerTargetW, plugAxisW, cfg);
+                    diag.HipLiftY = calibHipLiftY;
+                    diag.FinalPlugBaseWorld = plugBaseW;
+                    if (millBodyForPlug != null)
+                    {
+                        var mvList = new List<Vector3>();
+                        var tmpM2 = new Mesh();
+                        millBodyForPlug.BakeMesh(tmpM2);
+                        var mvv = tmpM2.vertices;
+                        var ml2w = millBodyForPlug.transform.localToWorldMatrix;
+                        var mbones2 = millBodyForPlug.bones;
+                        var armSet2 = new HashSet<int>();
+                        for (int bi = 0; bi < mbones2.Length; bi++)
+                        {
+                            if (mbones2[bi] == null) continue;
+                            string bn = mbones2[bi].name;
+                            if (bn.IndexOf("Arm", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                bn.IndexOf("Shoulder", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                bn.IndexOf("Hand", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                bn.IndexOf("Finger", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                bn.IndexOf("Thumb", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                bn.IndexOf("Index", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                bn.IndexOf("Middle", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                bn.IndexOf("Ring", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                bn.IndexOf("Little", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                bn.IndexOf("Wrist", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                bn.IndexOf("Elbow", StringComparison.OrdinalIgnoreCase) >= 0)
+                                armSet2.Add(bi);
+                        }
+                        var mbws2 = millBodyForPlug.sharedMesh.boneWeights;
+                        for (int vi = 0; vi < mvv.Length; vi++)
+                        {
+                            if (mbws2 != null && vi < mbws2.Length)
+                            {
+                                var bw = mbws2[vi];
+                                float wArm = (armSet2.Contains(bw.boneIndex0) ? bw.weight0 : 0f)
+                                           + (armSet2.Contains(bw.boneIndex1) ? bw.weight1 : 0f)
+                                           + (armSet2.Contains(bw.boneIndex2) ? bw.weight2 : 0f)
+                                           + (armSet2.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                                if (wArm >= 0.35f) continue;
+                            }
+                            Vector3 wp = ml2w.MultiplyPoint3x4(mvv[vi]);
+                            if (Mathf.Abs(wp.x) <= 0.20f && wp.y >= 0.05f) mvList.Add(wp);
+                        }
+                        UnityEngine.Object.DestroyImmediate(tmpM2);
+                        exactPelvisToTorsoGapMm = solver.MeasureMinPelvisToTorsoGap(mvList) * 1000f;
+                        diag.MinPelvisToTorsoGap = exactPelvisToTorsoGapMm * 0.001f;
+                    }
+
+                    // Collect Partner leg & hand vertices (world space) & measure exact 3D minimum clearance vs Milltina's body & arms across the full clip!
+                    var partnerLegVerts = new List<Vector3>();
+                    var partnerHandVerts = new List<Vector3>();
+                    Transform pLUL = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.LeftUpperLeg);
+                    Transform pRUL = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.RightUpperLeg);
+                    Transform pLLL = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.LeftLowerLeg);
+                    Transform pRLL = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.RightLowerLeg);
+                    Transform pLFt = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.LeftFoot);
+                    Transform pRFt = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.RightFoot);
+                    Transform pLHnd = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.LeftHand);
+                    Transform pRHnd = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.RightHand);
+                    var pLHandTree = pLHnd != null ? new HashSet<Transform>(pLHnd.GetComponentsInChildren<Transform>(true)) : new HashSet<Transform>();
+                    var pRHandTree = pRHnd != null ? new HashSet<Transform>(pRHnd.GetComponentsInChildren<Transform>(true)) : new HashSet<Transform>();
+                    var tmpPLeg = new Mesh();
+                    foreach (var ps in solver.PartnerRenderers)
+                    {
+                        if (ps == null || ps.sharedMesh == null) continue;
+                        ps.BakeMesh(tmpPLeg, true);
+                        var pv = tmpPLeg.vertices;
+                        var pl2w = ps.transform.localToWorldMatrix;
+                        var pbones = ps.bones;
+                        var legSet = new HashSet<int>();
+                        var handSet = new HashSet<int>();
+                        for (int bi = 0; bi < pbones.Length; bi++)
+                        {
+                            if (pbones[bi] == pLUL || pbones[bi] == pRUL || pbones[bi] == pLLL || pbones[bi] == pRLL || pbones[bi] == pLFt || pbones[bi] == pRFt)
+                                legSet.Add(bi);
+                            if (pbones[bi] != null && (pLHandTree.Contains(pbones[bi]) || pRHandTree.Contains(pbones[bi])))
+                                handSet.Add(bi);
+                        }
+                        var pbws = ps.sharedMesh.boneWeights;
+                        for (int vi = 0; vi < pbws.Length; vi += 2)
+                        {
+                            var bw = pbws[vi];
+                            float w = (legSet.Contains(bw.boneIndex0) ? bw.weight0 : 0f) + (legSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f) +
+                                      (legSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f) + (legSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                            if (w >= 0.45f) partnerLegVerts.Add(pl2w.MultiplyPoint3x4(pv[vi]));
+                            float wh = (handSet.Contains(bw.boneIndex0) ? bw.weight0 : 0f) + (handSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f) +
+                                       (handSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f) + (handSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                            if (wh >= 0.35f) partnerHandVerts.Add(pl2w.MultiplyPoint3x4(pv[vi]));
+                        }
+                    }
+                    UnityEngine.Object.DestroyImmediate(tmpPLeg);
+
+                    // Collect Milltina arm & hand vertex indices on millBodyForPlug
+                    var millArmHandIdxs = new List<int>();
+                    if (millBodyForPlug != null)
+                    {
+                        Transform mLUA = millAnim.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+                        Transform mRUA = millAnim.GetBoneTransform(HumanBodyBones.RightUpperArm);
+                        var armSet = new HashSet<int>();
+                        var mbones = millBodyForPlug.bones;
+                        var lArmTree = mLUA != null ? new HashSet<Transform>(mLUA.GetComponentsInChildren<Transform>(true)) : new HashSet<Transform>();
+                        var rArmTree = mRUA != null ? new HashSet<Transform>(mRUA.GetComponentsInChildren<Transform>(true)) : new HashSet<Transform>();
+                        for (int bi = 0; bi < mbones.Length; bi++)
+                            if (mbones[bi] != null && (lArmTree.Contains(mbones[bi]) || rArmTree.Contains(mbones[bi]))) armSet.Add(bi);
+                        var mbws = millBodyForPlug.sharedMesh.boneWeights;
+                        for (int vi = 0; vi < mbws.Length; vi += 2)
+                        {
+                            var bw = mbws[vi];
+                            float w = (armSet.Contains(bw.boneIndex0) ? bw.weight0 : 0f) + (armSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f) +
+                                      (armSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f) + (armSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                            if (w >= 0.45f) millArmHandIdxs.Add(vi);
+                        }
+                    }
+
+                    // Scan clip frames for minimum 3D distance between Milltina hands/arms and Partner legs/hands, PLUS GPZ_Dent active count!
+                    float minArmToPartnerLegMm = float.MaxValue;
+                    float minPartnerHandToMillMm = float.MaxValue;
+                    float millArmMaxZ = float.MinValue;
+                    float partnerKneeMinZ = float.MaxValue;
+                    for (int pi = 0; pi < partnerLegVerts.Count; pi++)
+                        if (partnerLegVerts[pi].z < partnerKneeMinZ) partnerKneeMinZ = partnerLegVerts[pi].z;
+
+                    var plugProbeGo = new GameObject("DiagPlugProbe");
+                    plugProbeGo.transform.position = plugBaseW;
+                    plugProbeGo.transform.rotation = Quaternion.LookRotation(plugAxisW, Vector3.up);
+                    gpz.worldPlugTransform = plugProbeGo.transform;
+                    int dentFrames = 0, scanCount = 0;
+                    var tmpScanM = new Mesh();
+                    for (int f = 0; f < frames; f += 3)
+                    {
+                        scanCount++;
+                        p.SetTime(((24 + f) * dt) % clipLen); graph.Evaluate(0f);
+                        rig.StepHandFit(dt);
+                        foreach (var sp in springs) sp.ManualUpdate(dt);
+                        sb.StepSoftBody(dt);
+                        if (gpz.LastDentActive) dentFrames++;
+                        if (millBodyForPlug != null && millArmHandIdxs.Count > 0 && partnerLegVerts.Count > 0)
+                        {
+                            millBodyForPlug.BakeMesh(tmpScanM);
+                            var mvv = tmpScanM.vertices;
+                            var ml2w = millBodyForPlug.transform.localToWorldMatrix;
+                            for (int ai = 0; ai < millArmHandIdxs.Count; ai += 2)
+                            {
+                                Vector3 aw = ml2w.MultiplyPoint3x4(mvv[millArmHandIdxs[ai]]);
+                                if (aw.z > millArmMaxZ) millArmMaxZ = aw.z;
+                                // Quick bounding reject before exact nearest check
+                                if (aw.z >= partnerKneeMinZ - 0.08f)
+                                {
+                                    for (int li = 0; li < partnerLegVerts.Count; li += 2)
+                                    {
+                                        float dSq = (aw - partnerLegVerts[li]).sqrMagnitude;
+                                        if (dSq < minArmToPartnerLegMm * minArmToPartnerLegMm * 1e-6f || minArmToPartnerLegMm > 1e5f)
+                                            minArmToPartnerLegMm = Mathf.Sqrt(dSq) * 1000f;
+                                    }
+                                }
+                            }
+                            if (partnerHandVerts.Count > 0)
+                            {
+                                for (int vi = 0; vi < mvv.Length; vi += 4)
+                                {
+                                    Vector3 mw = ml2w.MultiplyPoint3x4(mvv[vi]);
+                                    if (Mathf.Abs(mw.x) < 0.08f || mw.y < 0.05f) continue;
+                                    for (int hi = 0; hi < partnerHandVerts.Count; hi += 2)
+                                    {
+                                        float dSq = (mw - partnerHandVerts[hi]).sqrMagnitude;
+                                        if (dSq < minPartnerHandToMillMm * minPartnerHandToMillMm * 1e-6f || minPartnerHandToMillMm > 1e5f)
+                                            minPartnerHandToMillMm = Mathf.Sqrt(dSq) * 1000f;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    gpz.worldPlugTransform = null;
+                    UnityEngine.Object.DestroyImmediate(plugProbeGo);
+                    UnityEngine.Object.DestroyImmediate(tmpScanM);
+                    Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                        "KNEEL_STRADDLE_CLEARANCE: PlugBackShiftZ={0:F3}m MinArmToPartnerLegDist={1:F1}mm MinPartnerHandToMillDist={2:F1}mm MillArmMaxZ={3:F3}m PartnerLegMinZ={4:F3}m Dent={5}/{6}",
+                        plugBackShiftZ, minArmToPartnerLegMm, minPartnerHandToMillMm, millArmMaxZ, partnerKneeMinZ, dentFrames, scanCount));
+
+                    // Measure exact medial Breast-to-Breast gap, cross-verts, Wrist bend (Total/Dev/Flex), and Palm/Finger/Thumb-to-Breast distances!
+                    if (millBodyForPlug != null && sb != null && sb.breastLeft != null && sb.breastRight != null)
+                    {
+                        var tmpHB = new Mesh();
+                        millBodyForPlug.BakeMesh(tmpHB);
+                        var hbv = tmpHB.vertices;
+                        var hbl2w = millBodyForPlug.transform.localToWorldMatrix;
+                        var mb = millBodyForPlug.bones;
+                        var bLSet = new HashSet<int>();
+                        var bRSet = new HashSet<int>();
+                        var lBTree = new HashSet<Transform>(sb.breastLeft.GetComponentsInChildren<Transform>(true));
+                        var rBTree = new HashSet<Transform>(sb.breastRight.GetComponentsInChildren<Transform>(true));
+                        for (int bi = 0; bi < mb.Length; bi++)
+                        {
+                            if (mb[bi] == null) continue;
+                            if (lBTree.Contains(mb[bi])) bLSet.Add(bi);
+                            if (rBTree.Contains(mb[bi])) bRSet.Add(bi);
+                        }
+                        var bLVerts = new List<Vector3>();
+                        var bRVerts = new List<Vector3>();
+                        var bwsHB = millBodyForPlug.sharedMesh.boneWeights;
+                        float breastMidX = 0.5f * (sb.breastLeft.position.x + sb.breastRight.position.x);
+                        int crossVerts = 0;
+                        float maxLX = float.MinValue, minRX = float.MaxValue;
+                        for (int vi = 0; vi < bwsHB.Length; vi++)
+                        {
+                            var bw = bwsHB[vi];
+                            float wL = (bLSet.Contains(bw.boneIndex0) ? bw.weight0 : 0f) + (bLSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f) +
+                                       (bLSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f) + (bLSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                            float wR = (bRSet.Contains(bw.boneIndex0) ? bw.weight0 : 0f) + (bRSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f) +
+                                       (bRSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f) + (bRSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                            if (wL >= 0.45f)
+                            {
+                                Vector3 wp = hbl2w.MultiplyPoint3x4(hbv[vi]);
+                                bLVerts.Add(wp);
+                                if (wp.x > maxLX) maxLX = wp.x;
+                                if (wp.x > breastMidX + 0.003f) crossVerts++;
+                            }
+                            if (wR >= 0.45f)
+                            {
+                                Vector3 wp = hbl2w.MultiplyPoint3x4(hbv[vi]);
+                                bRVerts.Add(wp);
+                                if (wp.x < minRX) minRX = wp.x;
+                                if (wp.x < breastMidX - 0.003f) crossVerts++;
+                            }
+                        }
+                        // Exact 3D closest distance between Left and Right breast medial surfaces (upper/front cleavage band)
+                        float minBreastGapMm = float.MaxValue;
+                        for (int li = 0; li < bLVerts.Count; li += 2)
+                        {
+                            Vector3 lv = bLVerts[li];
+                            if (lv.x < breastMidX - 0.05f) continue;
+                            for (int ri = 0; ri < bRVerts.Count; ri += 2)
+                            {
+                                Vector3 rv = bRVerts[ri];
+                                if (rv.x > breastMidX + 0.05f) continue;
+                                float d = Vector3.Distance(lv, rv) * 1000f;
+                                if (d < minBreastGapMm) minBreastGapMm = d;
+                            }
+                        }
+                        float medialXGapMm = (minRX - maxLX) * 1000f;
+
+                        // Measure Left Hand Wrist Bend (Total, Ulnar/Radial Deviation, Flexion/Extension) + Palm/Finger/Thumb distances to Left Breast!
+                        Transform lElb = millAnim.GetBoneTransform(HumanBodyBones.LeftLowerArm);
+                        Transform lHnd = millAnim.GetBoneTransform(HumanBodyBones.LeftHand);
+                        Transform lMidP = millAnim.GetBoneTransform(HumanBodyBones.LeftMiddleProximal);
+                        Transform lIdxP = millAnim.GetBoneTransform(HumanBodyBones.LeftIndexProximal);
+                        Transform lLitP = millAnim.GetBoneTransform(HumanBodyBones.LeftLittleProximal);
+                        Transform lIdxD = millAnim.GetBoneTransform(HumanBodyBones.LeftIndexDistal);
+                        Transform lMidD = millAnim.GetBoneTransform(HumanBodyBones.LeftMiddleDistal);
+                        Transform lRngD = millAnim.GetBoneTransform(HumanBodyBones.LeftRingDistal);
+                        Transform lLitD = millAnim.GetBoneTransform(HumanBodyBones.LeftLittleDistal);
+                        Transform lThmD = millAnim.GetBoneTransform(HumanBodyBones.LeftThumbDistal);
+
+                        float wristTotalDeg = 0f, wristDevDeg = 0f, wristFlexDeg = 0f;
+                        float palmDistMm = 0f, fingerMinMm = 999f, fingerMaxMm = 0f, thumbDistMm = 0f;
+                        if (lElb != null && lHnd != null && lMidP != null && lIdxP != null && lLitP != null)
+                        {
+                            Vector3 forearmDir = (lHnd.position - lElb.position).normalized;
+                            Vector3 handFwd = (lMidP.position - lHnd.position).normalized;
+                            Vector3 handRad = Vector3.ProjectOnPlane(lIdxP.position - lLitP.position, handFwd).normalized;
+                            Vector3 handNrm = Vector3.Cross(handFwd, handRad).normalized;
+                            wristTotalDeg = Vector3.Angle(forearmDir, handFwd);
+                            // Signed flexion/extension (component along palm normal) & deviation (component along radial/ulnar axis)
+                            float fFwd = Mathf.Max(0.01f, Vector3.Dot(forearmDir, handFwd));
+                            wristFlexDeg = Mathf.Atan2(Vector3.Dot(forearmDir, handNrm), fFwd) * Mathf.Rad2Deg;
+                            wristDevDeg = Mathf.Atan2(Vector3.Dot(forearmDir, handRad), fFwd) * Mathf.Rad2Deg;
+
+                            float NearestBreastDistMm(Vector3 pt)
+                            {
+                                float best = float.MaxValue;
+                                for (int bi = 0; bi < bLVerts.Count; bi++)
+                                {
+                                    float d = Vector3.Distance(pt, bLVerts[bi]) * 1000f;
+                                    if (d < best) best = d;
+                                }
+                                return best < 1e5f ? best : 0f;
+                            }
+                            Vector3 palmCtr = Vector3.Lerp(lHnd.position, lMidP.position, 0.5f);
+                            palmDistMm = NearestBreastDistMm(palmCtr);
+                            Transform[] fTips = new[] { lIdxD, lMidD, lRngD, lLitD };
+                            for (int fi = 0; fi < fTips.Length; fi++)
+                            {
+                                if (fTips[fi] == null) continue;
+                                float fd = NearestBreastDistMm(fTips[fi].position);
+                                if (fd < fingerMinMm) fingerMinMm = fd;
+                                if (fd > fingerMaxMm) fingerMaxMm = fd;
+                            }
+                            if (lThmD != null) thumbDistMm = NearestBreastDistMm(lThmD.position);
+                        }
+                        UnityEngine.Object.DestroyImmediate(tmpHB);
+                        Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                            "SUPINE_HAND_BREAST_DIAG[{0}]: BreastInnerGap={1:F1}mm MedialXGap={2:F1}mm CrossVerts={3} | Wrist(Total={4:F1}deg, Dev={5:+0.0;-0.0}deg, Flex={6:+0.0;-0.0}deg) | PalmDist={7:F1}mm FingerDist=[{8:F1}..{9:F1}]mm ThumbDist={10:F1}mm",
+                            millGo.name, minBreastGapMm, medialXGapMm, crossVerts,
+                            wristTotalDeg, wristDevDeg, wristFlexDeg,
+                            palmDistMm, fingerMinMm, fingerMaxMm, thumbDistMm));
+                    }
+
+                    // Measure Milltina midline top Y profile along Z (z=-0.10..+0.15) & belly top Y directly under Partner's crotch/pelvis
+                    SkinnedMeshRenderer millBodySmr = millBodyForPlug;
+                    if (millBodySmr != null)
+                    {
+                        var tmpM = new Mesh();
+                        millBodySmr.BakeMesh(tmpM);
+                        var mv = tmpM.vertices;
+                        var l2wM = millBodySmr.transform.localToWorldMatrix;
+                        float[] zBins = new[] { -0.10f, -0.05f, 0.00f, 0.05f, 0.10f, 0.15f };
+                        float[] maxYBin = new float[zBins.Length];
+                        for (int vi = 0; vi < mv.Length; vi++)
+                        {
+                            Vector3 wp = l2wM.MultiplyPoint3x4(mv[vi]);
+                            if (Mathf.Abs(wp.x) < 0.07f)
+                            {
+                                for (int bi = 0; bi < zBins.Length; bi++)
+                                    if (Mathf.Abs(wp.z - zBins[bi]) < 0.025f && wp.y > maxYBin[bi]) maxYBin[bi] = wp.y;
+                            }
+                            if (Mathf.Abs(wp.x) < 0.07f && wp.z >= diag.HipsWorld.z - 0.04f && wp.z <= diag.HipsWorld.z + 0.08f)
+                            {
+                                if (wp.y > millBellyTopY) millBellyTopY = wp.y;
+                            }
+                            if (wp.z > diag.LeftKneeWorld.z - 0.10f && wp.z < diag.LeftAnkleWorld.z + 0.10f)
+                            {
+                                float ax = Mathf.Abs(wp.x);
+                                if (wp.z < diag.HipsWorld.z) { if (ax > millMaxArmAbsX) millMaxArmAbsX = ax; }
+                                else { if (ax > millMaxHipAbsX) millMaxHipAbsX = ax; }
+                            }
+                        }
+                        UnityEngine.Object.DestroyImmediate(tmpM);
+                        Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                            "KNEEL_STRADDLE_PROFILE: PartnerHips=({0:F3},{1:F3},{2:F3}) SMRScale=({3:F3},{4:F3},{5:F3}) | MillTopY(z=-0.10:{6:F3}, -0.05:{7:F3}, 0.00:{8:F3}, +0.05:{9:F3}, +0.10:{10:F3}, +0.15:{11:F3})",
+                            diag.HipsWorld.x, diag.HipsWorld.y, diag.HipsWorld.z,
+                            solver.PartnerRenderers[0].transform.lossyScale.x, solver.PartnerRenderers[0].transform.lossyScale.y, solver.PartnerRenderers[0].transform.lossyScale.z,
+                            maxYBin[0], maxYBin[1], maxYBin[2], maxYBin[3], maxYBin[4], maxYBin[5]));
+                    }
+                    pelvisToBellyGapMm = (diag.PelvisMinY - millBellyTopY) * 1000f;
+                }
+                finally
+                {
+                    if (graph.IsValid()) graph.Destroy();
+                    SupineSpringBoneFloorGuard.Detach(floorH);
+                    if (partnerGo != null) UnityEngine.Object.DestroyImmediate(partnerGo);
+                }
+
+                Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                    "KNEEL_STRADDLE_DIAG: PlugBase=({0:F4},{1:F4},{2:F4}) HipLift={3:F1}mm PlugExtraLift={4:F1}mm BreastTopY={5:F3}m | CrotchApex=({6:F4},{7:F4},{8:F4}) CrotchPlus3=({9:F4},{10:F4},{11:F4}) ErrVsTarget=({12:+0.0;-0.0},{13:+0.0;-0.0},{14:+0.0;-0.0})mm | KneeMinY={15:F1}mm FootMinY={16:F1}mm ToeMinY={17:F1}mm HeelMinY={18:F1}mm ToeRelZ={19:F3}m HasToes={20} | PartnerArm(ElbowDeg={21:F1}deg, Sh=({22:F3},{23:F3},{24:F3}), Elb=({25:F3},{26:F3},{27:F3}), Hand=({28:F3},{29:F3},{30:F3}), HandMinY={31:F1}mm, OwnLegDist={32:F1}mm, OwnLegOverlapY={33:+0.0;-0.0}mm) | LKnee=({34:F3},{35:F3},{36:F3}) LAnkle=({37:F3},{38:F3},{39:F3})",
+                    plugBaseW.x, plugBaseW.y, plugBaseW.z, calibHipLiftY * 1000f, cfg.PlugExtraLiftMeters * 1000f, calibBreastTopY,
+                    diag.CrotchApexWorld.x, diag.CrotchApexWorld.y, diag.CrotchApexWorld.z,
+                    diag.CrotchPlus3World.x, diag.CrotchPlus3World.y, diag.CrotchPlus3World.z,
+                    diag.ErrorVsPlugBaseMm.x, diag.ErrorVsPlugBaseMm.y, diag.ErrorVsPlugBaseMm.z,
+                    diag.KneeMinY * 1000f, diag.FootMinY * 1000f, diag.ToeTipMinY * 1000f, diag.HeelMinY * 1000f, diag.ToeRelZ, diag.HasToeBones,
+                    diag.ElbowAngleDeg,
+                    diag.LeftShoulderWorld.x, diag.LeftShoulderWorld.y, diag.LeftShoulderWorld.z,
+                    diag.LeftElbowWorld.x, diag.LeftElbowWorld.y, diag.LeftElbowWorld.z,
+                    diag.LeftHandWorld.x, diag.LeftHandWorld.y, diag.LeftHandWorld.z,
+                    diag.HandMinY * 1000f, diag.MinHandToOwnLegDist * 1000f, diag.HandOwnLegOverlapY * 1000f,
+                    diag.LeftKneeWorld.x, diag.LeftKneeWorld.y, diag.LeftKneeWorld.z,
+                    diag.LeftAnkleWorld.x, diag.LeftAnkleWorld.y, diag.LeftAnkleWorld.z));
+
+                string json = "{"
+                    + "\"status\":\"ok\""
+                    + ",\"clip\":\"" + clipPath + "\""
+                    + ",\"partner_mats_with_tex\":" + pMatsTex
+                    + ",\"partner_mats_total\":" + pMatsTotal
+                    + ",\"hip_lift_mm\":" + (calibHipLiftY * 1000f).ToString("F1", CultureInfo.InvariantCulture)
+                    + ",\"plug_base_y_m\":" + plugBaseW.y.ToString("F4", CultureInfo.InvariantCulture)
+                    + ",\"err_vs_target_mm\":[" + diag.ErrorVsPlugBaseMm.x.ToString("F2", CultureInfo.InvariantCulture) + "," + diag.ErrorVsPlugBaseMm.y.ToString("F2", CultureInfo.InvariantCulture) + "," + diag.ErrorVsPlugBaseMm.z.ToString("F2", CultureInfo.InvariantCulture) + "]"
+                    + ",\"knee_min_y_mm\":" + (diag.KneeMinY * 1000f).ToString("F1", CultureInfo.InvariantCulture)
+                    + ",\"foot_min_y_mm\":" + (diag.FootMinY * 1000f).ToString("F1", CultureInfo.InvariantCulture)
+                    + ",\"toe_min_y_mm\":" + (diag.ToeTipMinY * 1000f).ToString("F1", CultureInfo.InvariantCulture)
+                    + ",\"heel_min_y_mm\":" + (diag.HeelMinY * 1000f).ToString("F1", CultureInfo.InvariantCulture)
+                    + ",\"exact_pelvis_torso_gap_mm\":" + exactPelvisToTorsoGapMm.ToString("F1", CultureInfo.InvariantCulture)
+                    + "}";
+                Debug.Log("RESULT_JSON:" + json);
+                EditorApplication.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("KNEEL_STRADDLE_ERROR: " + ex);
+                EditorApplication.Exit(1);
+            }
+        }
+
         private static void EnsureAssetFolder(string assetFolderPath)
         {
             string norm = assetFolderPath.Replace("\\", "/").TrimEnd('/');
