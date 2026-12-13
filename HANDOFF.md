@@ -1,45 +1,40 @@
 # HANDOFF
 
 ## 1. 現在の目標と完了したこと
-- **目標**: 正座版モーション（`PZ1_Seiza_005_Alt01` / `PZ1_Seiza_003`）の上半身胸揉みモーションを流用した**仰向け（Supine）2モーション**を作成し、3体型（`Cow0` / `Cow100` / `PlusXL`）対応・新規モデル膝立ち跨り配置・胸内側密着・自然な手首角度まで仕上げた上で、`CharacterMotionController.controller` へ `PostureMode = 3`（19・20番目の正式ステート）として統合すること。
-- **完了したこと（`feat/workflow-c` ブランチへコミット＆プッシュ済み）**:
-  - **Milltina 仰向け伸展脚モーション2種を生成・昇格**:
+- **目標**: 仰向け（`PostureMode = 3`）2モーションの作成・3体型対応・男性パートナー膝立ち跨り配置・20ステート `CharacterMotionController.controller` 統合および `dev` マージ完了。
+- **完了したこと（`feat/workflow-c` → `dev` へマージ＆`origin/dev` へプッシュ済み）**:
+  - 仰向け2クリップを正式昇格＆統合:
     - `PZ1_Supine_001_Alt01.anim`（`PostureMode=3, MotionIndex=0`, `1.533s`, `liftGain=2.20`, `underLift=0.018m`）
     - `PZ1_Supine_002_Motion03.anim`（`PostureMode=3, MotionIndex=1`, `1.000s`, `liftGain=1.60`, `underLift=0.011m`）
-    - 仰向け2ステート専用で `iKOnFeet = false`（Unity FootIK による直膝強制屈曲・太もも浮きの完全排除）と `SupineSpringBoneFloorGuard`（髪・ツインテール床貫通防止、`HairAllMinY >= +9.2mm`）を自動有効化。
-    - 骨盤角度・直膝伸展の2自由度接地ソルバーにより体幹固定・太もも近位 `7.4〜7.7mm` / 遠位 `9.0〜9.3mm`・ふくらはぎ接地・膝 `185.0°`・頭部/腕床クリアランス確保を達成。
-  - **新規モデル（`Superhero_Male_HeadlessNoShorts_v02`）膝立ち跨り配置ソルバー（`KneelingStraddlePartnerSolver.cs`）実装**:
-    - `PZ1_Supine_002_Motion03` 基準で2モーション間のパートナー＆プラグ座標を完全統一（差分 `0.000mm`）。
-    - v04 基準の腰高（`CrotchPlus3.y = 0.1450m`, `PartnerHips.y = 0.182m`, `Err = 0.00mm`）と v04 比 `+3.0cm` のプラグ高（`PlugBase.y = 0.1750m`, `Dent = 100%`）。
-    - 足首・つま先ボーン実測フレーム基準による背屈反転接地（`KneeMinY = 0.0mm`, `ToeMinY = 0.0mm`, `HeelMinY = +51.4mm`, `ToeRelZ = -0.096m`）。
-  - **仰向け専用の胸内側密着＆自然な手首・掌/指追従（`SelfHandBreastRigController.cs`, `_chest.forward.y > 0.65` 厳密ゲート）**:
-    - 3体型すべてで胸内側を密着（`BreastInnerGap = 0.4〜1.1mm`, `Dent = 100%`）。
-    - 掌法線を胸表面法線に完全ロックしたまま指軸を前腕の接平面投影へ2回不動点整列し、手首の横曲がり（`-75°〜-89°`）を `< 1°`（`-0.4°〜-0.8°`）へ改善＋胸ドーム投影親指＆体型別指カールで掌・全指・親指の胸沿い密着を維持。
-  - **Step 2 正式統合＆全20ステート×3体型自動検証 PASS**:
-    - `CharacterMotionController.controller`（20ステート・20トランジション・`states_passed = 20/20`）、`Milltina_Base.prefab`、`MilltinaMotionTest.unity` へ統合し、`Cow0` / `Cow100` / `PlusXL` 全3体型で `Dent = 100%`・`MatsWithTex = 6/6`・`ErrShaders = 0` を確認完了。
+  - 仰向け専用の伸展脚接地（`iKOnFeet = false`）・髪/尻尾床貫通防止（`SupineSpringBoneFloorGuard`, `HairAllMinY >= +9.2mm`）・3体型胸内側密着（`BreastInnerGap = 0.4〜1.1mm`, `Dent = 100%`）・前腕連動手首回転（`Dev < 1°`）・胸ドーム投影親指追従を実装。
+  - 男性パートナー膝立ち跨り配置ソルバー（`KneelingStraddlePartnerSolver.cs`）を実装・調整完了:
+    - `PZ1_Supine_002_Motion03` 基準で2クリップのパートナー＆プラグ座標を完全統一（`CrotchPlus3.y = 0.1450m`, `PlugBase.y = 0.1750m`, `Err = 0.00mm`）。
+    - 膝・つま先背屈接地（`KneeMinY = 0.0mm`, `ToeMinY = 0.0mm`, `HeelMinY = +51.4mm`, `ToeRelZ = -0.096m`）。
+    - 肩後方回旋＋肘屈曲により手を体側へ配置（`Hand = (±0.255, 0.302, +0.024)` vs `Hips.z = +0.018`, `OwnLegDist = +43.4mm`, `OwnLegOverlapY = -37.1mm`, `MinPartnerHandToMillDist = +145.0〜150.7mm`）し、`v12` プレビューでユーザー承認取得。
+  - `CharacterMotionController.controller`（全20ステート・20トランジション・`states_passed = 20/20`）を3体型（`Cow0` / `Cow100` / `PlusXL`）すべてで自動検証 PASS（`MatsWithTex = 6/6`, `ErrShaders = 0`, `Dent = 100%`）。
 
 ## 2. 変更・作成した主なファイルとパス
-- `unity_project/Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_Supine_001_Alt01.anim`（+ `.meta`）: 正式昇格した仰向けモーション①（`PostureMode=3, MotionIndex=0`）。
-- `unity_project/Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_Supine_002_Motion03.anim`（+ `.meta`）: 正式昇格した仰向けモーション②（`PostureMode=3, MotionIndex=1`）。
-- `unity_project/Assets/GameCharacters/Common/Motions/CharacterMotionController.controller`（+ `.meta`）: 20ステート構成（Kneel 8 + Seiza 8 + AllFours 2 + Supine 2）へ再構築。
-- `unity_project/Assets/GameCharacters/Milltina/Milltina_Base.prefab` / `unity_project/Assets/Scenes/MilltinaMotionTest.unity`: 3体型ベースプレハブおよび検証シーンを更新。
-- `unity_project/Assets/GameCharacters/Common/SoftBody/SupineSpringBoneFloorGuard.cs`（+ `.meta`）: 仰向け用 `VRMSpringBone` 床貫通防止コライダー（非胸グループ対象）。
-- `unity_project/Assets/GameCharacters/Common/SoftBody/KneelingStraddlePartnerSolver.cs`（+ `.meta`）: 仰向け Milltina に対する膝立ち跨りパートナー配置ソルバー。
-- `unity_project/Assets/GameCharacters/Common/SoftBody/SelfHandBreastRigController.cs`: 仰向け専用（`_chest.forward.y > 0.65`）の胸内側密着、肘床回避スイベル、前腕連動手首回転、胸ドーム投影親指、ランタイム `SetSupineFloorGuardActive` を追加。
-- `unity_project/Assets/GameCharacters/Common/SoftBody/SelfHandBreastStateBehaviour.cs`: `enableSupineFloorGuard` を追加。
-- `unity_project/Assets/Editor/PipelineTools/MotionClipDerivativeTool.cs`: `DeriveSupineUpperOnFixedLowerBatch` 追加。
-- `unity_project/Assets/Editor/PipelineTools/SupinePartnerPlacementTool.cs`: `DiagnoseKneelingStraddleBatch` 追加（`SUPINE_HAND_BREAST_DIAG` 含む）。
-- `unity_project/Assets/Editor/PipelineTools/UnityPreviewRecorderTool.cs`: `RecordCustomClipsSocketPreviewBatch` へ仰向け跨りパートナー＆統一基準クリップ対応を追加。
-- `unity_project/Assets/Editor/PipelineTools/MotionAnimatorIntegrationTool.cs`: `PostureMode=3`（Supine）統合＆3体型自動検証を追加。
-- `references/cli_tools.md`: 新規スクリプト・バッチメソッド・CLIフラグ・行番号マップを追記。
+- `unity_project/Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_Supine_001_Alt01.anim`（+ `.meta`）
+- `unity_project/Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_Supine_002_Motion03.anim`（+ `.meta`）
+- `unity_project/Assets/GameCharacters/Common/Motions/CharacterMotionController.controller`（20ステート: Kneel 8 + Seiza 8 + AllFours 2 + Supine 2）
+- `unity_project/Assets/GameCharacters/Common/SoftBody/KneelingStraddlePartnerSolver.cs`（+ `.meta`）: 仰向け膝立ち跨り配置ソルバー＆手↔脚クリアランス診断
+- `unity_project/Assets/GameCharacters/Common/SoftBody/SupineSpringBoneFloorGuard.cs`（+ `.meta`）: 仰向け非胸 `VRMSpringBone` 床コライダー
+- `unity_project/Assets/GameCharacters/Common/SoftBody/SelfHandBreastRigController.cs` / `SelfHandBreastStateBehaviour.cs`: 仰向け専用胸密着・手首回転・床ガード制御
+- `unity_project/Assets/Editor/PipelineTools/MotionClipDerivativeTool.cs`: `DeriveSupineUpperOnFixedLowerBatch`
+- `unity_project/Assets/Editor/PipelineTools/SupinePartnerPlacementTool.cs`: `DiagnoseKneelingStraddleBatch`（手↔脚・手↔Milltina・胸/手首診断）
+- `unity_project/Assets/Editor/PipelineTools/UnityPreviewRecorderTool.cs`: `CustomClipsSocket` の `-clipFilter`・`-kneelingStraddlePartner`・`-supinePlugBackShiftZ`・`-straddleRefClip` 対応
+- `unity_project/Assets/Editor/PipelineTools/MotionAnimatorIntegrationTool.cs`: `PostureMode=3` 統合＆3体型自動検証
+- `references/cli_tools.md`: 新規ツール・CLIフラグ・行番号索引を更新
 
 ## 3. 決定したルールや前提条件（`AGENTS.md` に無い今回の作業固有のもの）
-- **現在の作業ブランチ**: `feat/workflow-c`（`dev` から派生・プッシュ済み）。
-- **既存18ステートの完全保護**: 仰向け専用の `iKOnFeet = false`、`SupineSpringBoneFloorGuard`、胸内側密着、肘床回避、前腕連動手首回転はすべて `PostureMode = 3` / `_chest.forward.y > 0.65` に厳密限定し、既存18ステート（Kneel / Seiza / AllFours）へ一切影響させない。
-- **男性パートナーモデルの扱い（他モーションと統一）**: `Milltina_Base.prefab` / `MilltinaMotionTest.unity` は Milltina 単体構成を維持し、`KneelingStraddlePartnerSolver` を再利用可能ランタイムソルバーとして配置、自動統合テスト＆プレビュー録画時のみ `Superhero_Male_HeadlessNoShorts_v02.prefab` を動的スポーンして検証・破棄する。
+- **現在のブランチ**: `dev`（`origin/dev` と同期済み）。新規作業は `dev` から機能ブランチを切って開始する。
+- **既存18ステートの完全保護**: 仰向け専用の `iKOnFeet = false`、`SupineSpringBoneFloorGuard`、胸内側密着、肘床回避、前腕連動手首回転はすべて `PostureMode = 3` / `_chest.forward.y > 0.65` に厳密限定し、既存 Kneel / Seiza / AllFours 18ステートへ影響させない。
+- **男性パートナーモデルの扱い**: `Milltina_Base.prefab` / `MilltinaMotionTest.unity` は Milltina 単体構成を維持（VR ランタイムはプレイヤー空間）。`KneelingStraddlePartnerSolver` は再利用可能ランタイムソルバーとし、バッチ検証・プレビュー録画時のみ `Superhero_Male_HeadlessNoShorts_v02.prefab` を動的スポーンする。
+- **Humanoid 腕マッスル符号（`Superhero_Male_HeadlessNoShorts_v02`）**: `Arm Front-Back` は正値で後方（`+Z`）・負値で前方（`-Z`）。現在の確定値は `ShDU=-0.10, ArmDU=-0.72, ArmFB=+0.72, ForeSt=-0.05`。
 - **未追跡の中間生成フォルダ（絶対に `git add` しない）**: `assets_ready/`, `unity_project/Assets/GameCharacters/Common/Motions/{AllFours_Grind_Twist*,Seiza_Forearm*,VMD_*}`, `work_blender/scripts/inspect_superhero_parts.py`。
 
 ## 4. 次に実行すべき具体的なタスク
-1. **`dev` へのマージ確認（必要に応じて）**: ユーザー確認後に `feat/workflow-c` を `dev` へマージ。
-2. **Workflow D（VR World Space UI）拡張（必要に応じて）**: World Space UI の姿勢切替へ `PostureMode = 3`（仰向け: `PZ1_Supine_001_Alt01`, `PZ1_Supine_002_Motion03`）を追加し、`MotionSpeed` 倍速切替と3体型切替を実機/シミュレータで確認。
-3. **次の新規モーション開発（Workflow A / C）**: ユーザー指示に従い次のモーション作成へ着手。
+- ユーザーの次期指示に従い、`dev` から新しい作業ブランチを切って着手する（主な候補）:
+  - **Workflow D（VR World Space UI）**: 姿勢切替 UI へ `PostureMode = 3`（仰向け 2 モーション）を追加し、`MotionSpeed`・3体型切替と連動確認。
+  - **Workflow A / C（新規モーション開発）**: 次のモーション生成・リターゲット・3体型 GPZ 統合。
+  - **Workflow B（uLipSync）** または **Workflow E（新規キャラセットアップ）**。
