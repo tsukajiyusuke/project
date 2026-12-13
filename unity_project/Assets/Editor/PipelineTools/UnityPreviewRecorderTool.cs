@@ -5665,8 +5665,9 @@ namespace VRGame.Editor.PipelineTools
                 float straddleBaseEmbedM = float.Parse(GetArg(args, "-straddleBaseEmbedMeters", "0.0"), CultureInfo.InvariantCulture);
                 float supinePlugBackShiftZ = float.Parse(GetArg(args, "-supinePlugBackShiftZ", "0.020"), CultureInfo.InvariantCulture);
                 string straddleRefClip = GetArg(args, "-straddleRefClip", "");
+                string clipFilter = GetArg(args, "-clipFilter", "");
 
-                RecordCustomClipsSocketPreview(scenePath, motionFolder, outputMp4, tileW, tileH, fps, clipDur, camAzDeg, camElDeg, variantIndex, overrideLiftGain, overrideUnderLift, overrideSqueeze, contactModeArg, kneelingStraddlePartner, straddleKneeHalfX, straddleAnkleHalfX, straddlePelvisPitchDeg, straddleBaseEmbedM, supinePlugBackShiftZ, straddleRefClip);
+                RecordCustomClipsSocketPreview(scenePath, motionFolder, outputMp4, tileW, tileH, fps, clipDur, camAzDeg, camElDeg, variantIndex, overrideLiftGain, overrideUnderLift, overrideSqueeze, contactModeArg, kneelingStraddlePartner, straddleKneeHalfX, straddleAnkleHalfX, straddlePelvisPitchDeg, straddleBaseEmbedM, supinePlugBackShiftZ, straddleRefClip, clipFilter);
                 EditorApplication.Exit(0);
             }
             catch (Exception ex)
@@ -5697,7 +5698,8 @@ namespace VRGame.Editor.PipelineTools
             float straddlePelvisPitchDeg = -10.0f,
             float straddleBaseEmbedMeters = 0.0f,
             float supinePlugBackShiftZ = 0.020f,
-            string straddleRefClipPath = "")
+            string straddleRefClipPath = "",
+            string clipFilter = "")
         {
             if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
                 throw new InvalidOperationException("GPU rendering is required for preview capture. Run Unity without -nographics.");
@@ -5712,7 +5714,8 @@ namespace VRGame.Editor.PipelineTools
             {
                 string p = AssetDatabase.GUIDToAssetPath(guid);
                 var c = AssetDatabase.LoadAssetAtPath<AnimationClip>(p);
-                if (c != null) clips.Add(c);
+                if (c != null && (string.IsNullOrEmpty(clipFilter) || c.name.IndexOf(clipFilter, StringComparison.OrdinalIgnoreCase) >= 0))
+                    clips.Add(c);
             }
             clips.Sort((a, b) => string.Compare(a.name, b.name, StringComparison.OrdinalIgnoreCase));
             if (clips.Count == 0)

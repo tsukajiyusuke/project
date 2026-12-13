@@ -4946,13 +4946,17 @@ namespace VRGame.Editor.PipelineTools
                 }
 
                 Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                    "KNEEL_STRADDLE_DIAG: PlugBase=({0:F4},{1:F4},{2:F4}) HipLift={3:F1}mm PlugExtraLift={4:F1}mm BreastTopY={5:F3}m | CrotchApex=({6:F4},{7:F4},{8:F4}) CrotchPlus3=({9:F4},{10:F4},{11:F4}) ErrVsTarget=({12:+0.0;-0.0},{13:+0.0;-0.0},{14:+0.0;-0.0})mm | KneeMinY={15:F1}mm FootMinY={16:F1}mm ToeMinY={17:F1}mm HeelMinY={18:F1}mm ToeRelZ={19:F3}m HasToes={20} | PelvisMinY={21:F3}m MillBellyTopY={22:F3}m PelvisToBellyGap={23:+0.0;-0.0}mm Exact3DGap={24:+0.0;-0.0}mm | LKnee=({25:F3},{26:F3},{27:F3}) LAnkle=({28:F3},{29:F3},{30:F3})",
+                    "KNEEL_STRADDLE_DIAG: PlugBase=({0:F4},{1:F4},{2:F4}) HipLift={3:F1}mm PlugExtraLift={4:F1}mm BreastTopY={5:F3}m | CrotchApex=({6:F4},{7:F4},{8:F4}) CrotchPlus3=({9:F4},{10:F4},{11:F4}) ErrVsTarget=({12:+0.0;-0.0},{13:+0.0;-0.0},{14:+0.0;-0.0})mm | KneeMinY={15:F1}mm FootMinY={16:F1}mm ToeMinY={17:F1}mm HeelMinY={18:F1}mm ToeRelZ={19:F3}m HasToes={20} | PartnerArm(ElbowDeg={21:F1}deg, Sh=({22:F3},{23:F3},{24:F3}), Elb=({25:F3},{26:F3},{27:F3}), Hand=({28:F3},{29:F3},{30:F3}), HandMinY={31:F1}mm) | LKnee=({32:F3},{33:F3},{34:F3}) LAnkle=({35:F3},{36:F3},{37:F3})",
                     plugBaseW.x, plugBaseW.y, plugBaseW.z, calibHipLiftY * 1000f, cfg.PlugExtraLiftMeters * 1000f, calibBreastTopY,
                     diag.CrotchApexWorld.x, diag.CrotchApexWorld.y, diag.CrotchApexWorld.z,
                     diag.CrotchPlus3World.x, diag.CrotchPlus3World.y, diag.CrotchPlus3World.z,
                     diag.ErrorVsPlugBaseMm.x, diag.ErrorVsPlugBaseMm.y, diag.ErrorVsPlugBaseMm.z,
                     diag.KneeMinY * 1000f, diag.FootMinY * 1000f, diag.ToeTipMinY * 1000f, diag.HeelMinY * 1000f, diag.ToeRelZ, diag.HasToeBones,
-                    diag.PelvisMinY, millBellyTopY, pelvisToBellyGapMm, exactPelvisToTorsoGapMm,
+                    diag.ElbowAngleDeg,
+                    diag.LeftShoulderWorld.x, diag.LeftShoulderWorld.y, diag.LeftShoulderWorld.z,
+                    diag.LeftElbowWorld.x, diag.LeftElbowWorld.y, diag.LeftElbowWorld.z,
+                    diag.LeftHandWorld.x, diag.LeftHandWorld.y, diag.LeftHandWorld.z,
+                    diag.HandMinY * 1000f,
                     diag.LeftKneeWorld.x, diag.LeftKneeWorld.y, diag.LeftKneeWorld.z,
                     diag.LeftAnkleWorld.x, diag.LeftAnkleWorld.y, diag.LeftAnkleWorld.z));
 

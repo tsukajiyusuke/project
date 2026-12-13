@@ -61,6 +61,11 @@ namespace VRGame.SoftBody
             public Vector3 RightAnkleWorld;
             public Vector3 HipsWorld;
             public bool HasToeBones;
+            public float ElbowAngleDeg;
+            public Vector3 LeftShoulderWorld;
+            public Vector3 LeftElbowWorld;
+            public Vector3 LeftHandWorld;
+            public float HandMinY;
         }
 
         public GameObject PartnerRoot { get; private set; }
@@ -411,17 +416,17 @@ namespace VRGame.SoftBody
                 muscles = new float[mc]
             };
 
-            // Gentle natural forward torso lean + relaxed arms down at outer sides (never blocking breasts/hands!)
+            // Gentle natural forward torso lean + straightened elbows & arms hanging cleanly at sides of torso!
             if (_mSpineFB >= 0) hp.muscles[_mSpineFB] = cfg.SpineForwardLean;
             if (_mChestFB >= 0) hp.muscles[_mChestFB] = cfg.ChestForwardLean;
-            if (_mLShDU >= 0) hp.muscles[_mLShDU] = -0.18f;
-            if (_mRShDU >= 0) hp.muscles[_mRShDU] = -0.18f;
-            if (_mLArmDU >= 0) hp.muscles[_mLArmDU] = -0.62f;
-            if (_mRArmDU >= 0) hp.muscles[_mRArmDU] = -0.62f;
-            if (_mLArmFB >= 0) hp.muscles[_mLArmFB] = 0.08f;
-            if (_mRArmFB >= 0) hp.muscles[_mRArmFB] = 0.08f;
-            if (_mLForeSt >= 0) hp.muscles[_mLForeSt] = -0.22f;
-            if (_mRForeSt >= 0) hp.muscles[_mRForeSt] = -0.22f;
+            if (_mLShDU >= 0) hp.muscles[_mLShDU] = -0.22f;
+            if (_mRShDU >= 0) hp.muscles[_mRShDU] = -0.22f;
+            if (_mLArmDU >= 0) hp.muscles[_mLArmDU] = -0.76f;
+            if (_mRArmDU >= 0) hp.muscles[_mRArmDU] = -0.76f;
+            if (_mLArmFB >= 0) hp.muscles[_mLArmFB] = 0.30f;
+            if (_mRArmFB >= 0) hp.muscles[_mRArmFB] = 0.30f;
+            if (_mLForeSt >= 0) hp.muscles[_mLForeSt] = 0.98f;
+            if (_mRForeSt >= 0) hp.muscles[_mRForeSt] = 0.98f;
 
             // Apply upper-body/pelvis pose ONCE, then translate PartnerRoot directly in world space so
             // CrotchApex + 3.0cm locks to targetPlugBaseWorld with 0.00mm error while knees & tucked toes ground at y = 0.0mm!
@@ -471,6 +476,26 @@ namespace VRGame.SoftBody
                 UnityEngine.Object.DestroyImmediate(tmpBake);
             }
 
+            Transform pLUA = PartnerAnimator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+            Transform pLLA = PartnerAnimator.GetBoneTransform(HumanBodyBones.LeftLowerArm);
+            Transform pLH  = PartnerAnimator.GetBoneTransform(HumanBodyBones.LeftHand);
+            Transform pRH  = PartnerAnimator.GetBoneTransform(HumanBodyBones.RightHand);
+            float elbowDeg = (pLUA != null && pLLA != null && pLH != null)
+                ? Vector3.Angle(pLUA.position - pLLA.position, pLH.position - pLLA.position)
+                : 0f;
+            float handMinY = 999f;
+            if (pLH != null)
+            {
+                foreach (var t in pLH.GetComponentsInChildren<Transform>(true))
+                    if (t.position.y < handMinY) handMinY = t.position.y;
+            }
+            if (pRH != null)
+            {
+                foreach (var t in pRH.GetComponentsInChildren<Transform>(true))
+                    if (t.position.y < handMinY) handMinY = t.position.y;
+            }
+            if (handMinY > 1e5f) handMinY = 0f;
+
             return new DiagnosticResult
             {
                 CrotchApexWorld = crotchApex,
@@ -489,7 +514,12 @@ namespace VRGame.SoftBody
                 LeftAnkleWorld = _lFoot.position,
                 RightAnkleWorld = _rFoot.position,
                 HipsWorld = _hips.position,
-                HasToeBones = (_lToes != null && _rToes != null)
+                HasToeBones = (_lToes != null && _rToes != null),
+                ElbowAngleDeg = elbowDeg,
+                LeftShoulderWorld = pLUA != null ? pLUA.position : Vector3.zero,
+                LeftElbowWorld = pLLA != null ? pLLA.position : Vector3.zero,
+                LeftHandWorld = pLH != null ? pLH.position : Vector3.zero,
+                HandMinY = handMinY
             };
         }
 
