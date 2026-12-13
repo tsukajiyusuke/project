@@ -1,44 +1,42 @@
 # HANDOFF
 
 ## 1. 現在の目標と完了したこと
-- **現在の目標**: `Milltina` 全3体型（`Big100_Cow0` / `Big100_Cow100` / `Cow100_PlusXL`）の四つん這い前後グラインド（`PZ1_AllFours_001_Grind`）＋仰向け新規モデル（`Superhero_Male_HeadlessNoShorts_v02`）＋GPZ縦プラグ・胸接触/押し潰しを Workflow C で仕上げ、`CharacterMotionController`（全16ステート）および `Milltina_Base.prefab` へ統合完了させること。
-- **完了済み（`feat/grind-v10-gpz-plug` `0ce2e59`・`358171f` → `dev` マージ `751751f` & `origin/dev` プッシュ済）**:
-  - **GPZ 縦プラグ＆仰向け股間配置**: `Superhero_Male_HeadlessNoShorts_v02` の実メッシュ股間最下端（`CrotchApexMinZ`）`+3.0 cm`・局所表面高さ `GroinTopY=0.197m` に根元埋め込み `-4 mm` で縦プラグ（`13.5cm / R=1.7cm`）を固定し、胸板貫通 0 となる頭側チルトを自動解決（`Cow0: 68.5°`, `Cow100: 58.0°`, `PlusXL: 52.5°`、全3体型 `SternumClear >= +3.0mm`, `Pen=0`, `Dent=24/24`）。
-  - **うつ伏せ胸寄せ＆胸下面押し潰し**: 本家マシュマロPB（`vrc_ref_project`）準拠のうつ伏せ内寄せ（`proneInwardYawDeg=16.5°` 等、直立・膝立ち・正座では `proneSmooth=0` で完全不変）と、CPUサポート＋GPU `GPZ_Squish`（単一水平面 `SqC`）による非貫通押し潰しを実装。
-  - **胸 UV マスクシーム修正**: `MotionAnimatorIntegrationTool.GenerateBreastUVMaskTexture` に頂点スタンプ＋非胸アイランドへ滲まない 6px UV ガター max-dilation を追加し `Milltina_GPZ_BreastMask.png` を再生成。`PlusXL` で発生していたシーム貫通（`-11.1mm / 15頂点`）を解消し、実GPU平行投影レンダでも `OverlapCols=0`, `MaskMin=1.000`, `RealGpuPenVertsMax=0` を達成。
-  - **モーション開始位置調整＆3体型適応**: `Kimodo_Grind_v11.anim`（最後端 `RootT.z` を `+40mm` 前方化、膝固定・視線・背筋維持）を生成し、`AllFoursUpperBodyPostureRig/Controller` で `Cow0` 上体 `-15mm`、`Cow100` `0mm`、`PlusXL` 膝 `-45mm` 後退＋上体 `+5mm` を自動適用。全3体型の脚クリアランス `+51〜+61mm`（`LegPen=0`）・手クリアランス `+26〜+34mm` を確認・承認済。
-  - **Animator 統合（Workflow C Step 2 完了）**: `PZ1_AllFours_001_Grind.anim` を `Paizuri_Vol1_Approved/` へ昇格し、`CharacterMotionController.controller` へ `PostureMode=2`（`AllFours`）として非破壊統合（既存 Kneel 8 + Seiza 7 + 新規 AllFours 1 = 計 16 ステート、3体型全 `16/16 PASS`・`MatsWithTex=6/6`・`ErrShaders=0`）、`Milltina_Base.prefab` へ `AllFoursUpperBodyPostureController` を配線済。
+- **現在の目標**: `Milltina` 全3体型（`Big100_Cow0` / `Big100_Cow100` / `Cow100_PlusXL`）の四つん這いモーション群（`PostureMode=2`: `AllFours`）および仰向けパートナー（`Superhero_Male_HeadlessNoShorts_v02`）＋GPZ縦プラグを整備し、`CharacterMotionController` へ統合・VR ランタイム UI へ展開すること。
+- **完了済み（`feat/allfours-grind-twist` `3a0f62f` → `dev` マージ `6eaede6` & `origin/dev` プッシュ済）**:
+  - **四つん這い背骨軸ひねり派生モーション作成（Workflow C Step 1）**: `PZ1_AllFours_001_Grind.anim` の `t=0.500s`（frame 15）で前後・高さを固定し、背骨位置固定で左右対称 `±12.0°` 目標（実測 `[-11.7°..+11.6°]`、3サイクル / 7.97s 閉ループ）ひねる派生クリップを作成。両手を肩の真下寄りへ配置＋自動鎖骨リーチ補助（`AllFoursUpperBodyPostureRig` 修正含む）により、全3体型で **手のひら浮き `Lift=0.0mm`（`HandY=[0.0550..0.0550]m`）** を達成。
+  - **根元固定・胸谷間追従プラグ＆前寄せ配置**: 共通ランタイムヘルパー `SupinePlugCleavageTracker` を新設し、プラグ根元を股間に固定したまま先端側が胸の谷間へ水平 Z 投影基準で左右首振り追従（`PlugYawMax = 11.9°–16.9°`）＋動的肋骨回避チルトを行う仕組みを診断・プレビュー録画双方へ統合。相対位置 `-groinZOffset -0.035`（Milltina を `+35mm` 前進）により全3体型でプラグ先端が胸前端より `19〜30mm` 内側へ収まり、`RealGpuPenVertsMax=0 (+4.6〜+5.2mm)`、`PenVerts=0 (+6.4〜+6.8mm)`、`LegClear=+46.3〜+61.7mm`、`HandClear=+50.4〜+51.4mm` を確認・承認済。
+  - **監査ツール精度改善**: `SupinePartnerPlacementTool` の Pass 2 物理監査を実時間 `30fps` 連続サブステップ化（従来の 24 サンプル飛びによる偽の慣性加速を解消）し、追従線分基準のプラグ貫通・手浮き監査（`SUPINE_PLUG_BREAST_PEN_AUDIT`）を追加。
+  - **Animator 統合（Workflow C Step 2 完了）**: `PZ1_AllFours_002_Twist.anim` を `Paizuri_Vol1_Approved/` へ昇格し、`CharacterMotionController.controller` へ `PostureMode=2, MotionIndex=1` として非破壊統合（既存 Kneel 8 + Seiza 7 + AllFours 2 = 計 **17 ステート**、全3体型 `17/17 PASS`・`MatsWithTex=6/6`・`ErrShaders=0`・`AllFours_002` 全3体型 `Dent=24/24`, `Sternum=+3.2〜+3.8mm`, `Pen=0`）。
 
 ## 2. 変更・作成した主なファイルとパス
 - **Git 追跡（`dev` 反映済）**:
-  - `unity_project/Assets/GameCharacters/Common/Motions/Kimodo_Grind_v11/Kimodo_Grind_v11.anim` & `unity_project/Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_AllFours_001_Grind.anim`（承認済昇格クリップ）
-  - `unity_project/Assets/GameCharacters/Common/Motions/CharacterMotionController.controller`（16ステート：`PostureMode=0` Kneel 0..7 / `1` Seiza 0..6 / `2` AllFours 0）
-  - `unity_project/Assets/GameCharacters/Milltina/Milltina_Base.prefab`（`AllFoursUpperBodyPostureController` 配線済）
-  - `unity_project/Assets/GameCharacters/Milltina/Materials/Milltina_GPZ_BreastMask.png`（LFS、6px UV ガター max-dilation 適用済）
-  - `unity_project/Assets/GameCharacters/Common/SoftBody/SoftBodyBreastPreset.cs`, `SoftBodyPreset_TayunTayunSoft.asset`, `SoftBodyBreastController.cs`（うつ伏せ胸寄せ・外部プラグカプセル・外部支持面クッション）
-  - `unity_project/Assets/GameCharacters/Common/SoftBody/GPZOpenXRContactBridge.cs`（`SetExternalUndersideSquishPlane` 単一 `SqC` 水平潰れ面）
-  - `unity_project/Assets/GameCharacters/Common/SoftBody/AllFoursUpperBodyPostureRig.cs`, `AllFoursUpperBodyPostureController.cs`, `SelfHandBreastStateBehaviour.cs`（四つん這い3体型姿勢補正ランタイム）
-  - `unity_project/Assets/Editor/PipelineTools/SupinePartnerPlacementTool.cs`（`CrotchApex+3cm` 股間アンカー・縦プラグ自動チルト・実マスク/実GPU平行投影/脚3D監査・Milltina非表示3角度PNG撮影）
-  - `unity_project/Assets/Editor/PipelineTools/MotionAnimatorIntegrationTool.cs`（`PostureMode=2` 統合・3体型 AllFours ゲート・UV ガター max-dilation マスク生成）
-  - `unity_project/Assets/Editor/PipelineTools/HumanoidMotionPolishTool.cs`, `UnityPreviewRecorderTool.cs`（`HipsZMinShift`・仰向け縦プラグ録画対応）
+  - `unity_project/Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_AllFours_002_Twist.anim`（＋`.meta`、承認済昇格クリップ）
+  - `unity_project/Assets/GameCharacters/Common/Motions/CharacterMotionController.controller`（17ステート：`PostureMode=0` Kneel 0..7 / `1` Seiza 0..6 / `2` AllFours 0..1）
+  - `unity_project/Assets/GameCharacters/Common/SoftBody/SupinePlugCleavageTracker.cs`（＋`.meta`、根元固定・胸谷間追従＋動的肋骨回避チルト共通ヘルパー）
+  - `unity_project/Assets/GameCharacters/Common/SoftBody/SelfHandBreastStateBehaviour.cs`（`supineGroinZOffsetMeters`, `supinePlugFollowCleavage`, `supinePlugMaxYawDeg` ステート設定追加）
+  - `unity_project/Assets/GameCharacters/Common/SoftBody/AllFoursUpperBodyPostureRig.cs`（`PlusXL` 膝後退・上体リフト時の左右独立・必要最小限鎖骨床方向逃がし）
+  - `unity_project/Assets/Editor/PipelineTools/HumanoidMotionPolishTool.cs`（`-freezeBaseAtTimeSec`, `-spineAxisTwistDeg`, `-handTargetXScale`, `-cleavagePivotRadiusMeters`, `-autoClavicleReachAssist` 等追加）
+  - `unity_project/Assets/Editor/PipelineTools/SupinePartnerPlacementTool.cs`（`-supinePlugFollowCleavage`, `-supinePlugMaxYawDeg`, 実時間 30fps サブステップ, `SUPINE_PLUG_BREAST_PEN_AUDIT` 追加）
+  - `unity_project/Assets/Editor/PipelineTools/UnityPreviewRecorderTool.cs`（`-supinePlugFollowCleavage`, `-supinePlugMaxYawDeg` 録画同期対応）
+  - `unity_project/Assets/Editor/PipelineTools/MotionAnimatorIntegrationTool.cs`（`IsAllFoursTwistFollowState`・`PZ1_AllFours_002_Twist` ステート設定＆3体型統合検証ゲート）
 - **ローカル生成物・未追跡保持資産（`git add` 厳禁）**:
   - `assets_ready/`, `work_unity/previews/*.mp4`, `work_unity/previews/*.png`
-  - 中間反復モーション: `unity_project/Assets/GameCharacters/Common/Motions/Kimodo_Grind_v04` 〜 `v09`（および `.meta`）
+  - 中間反復・比較モーション: `unity_project/Assets/GameCharacters/Common/Motions/AllFours_Grind_Twist/`（谷間ピボット `v05` ±19.9° 保持）, `AllFours_Grind_Twist_RootFollow/`（元クリップ）, `Kimodo_Grind_v04` 〜 `v09`（および各 `.meta`）
   - 既存未追跡保持資産: `unity_project/Assets/GameCharacters/Common/Motions/VMD_{Girl,Hasami,Hasami_Derived,Hasami_Kneel_Derived,Plug,Socket,Socket_Kneel_Derived,Socket_Kneel_Derived_Mirrored}/`（および `.meta`）, `work_blender/scripts/inspect_superhero_parts.py`
 
 ## 3. 決定したルールや前提条件（`AGENTS.md` に無い今回の作業固有のもの）
 - **現在のブランチ**: `dev`（`origin/dev` 同期済）。次回作業開始時は `dev` から新規ブランチを切って着手する。
-- **股間プラグ・仰向け配置の確定仕様**:
-  - `Superhero_Male_HeadlessNoShorts_v02.prefab` は `Scale=1.0`, `LegSpread=54.0°`, `ArmDown=48.0°`, `GroinZOffset=0.0`。
-  - 股間アンカーは実メッシュ正中線の股間最下端 `CrotchApexMinZ + 3.0cm`（局所 2.5cm 範囲の `GroinTopY=0.1971m`、埋め込み `-4mm`）。3体型すべて `breastMidT0` をこの股間アンカーに合わせる相対配置。
-  - 3体型姿勢補正（`AllFoursUpperBodyPostureRig` デフォルト値）: `Cow0` 胸高 `-15mm`、`Cow100` `0mm`、`PlusXL` 胸高 `+5mm`＋膝後退 `45mm`。
-- **GPZ 胸潰れ・マスク検証の必須ルール**:
-  - 胸と仰向けモデルの貫通監査は C# 簡易版だけでなく、必ず実 `_GPZ_Mask` サンプリング（`SUPINE_BREAST_REAL_MASK_AUDIT`）および必要に応じ実GPU平行投影検証（`SupinePartnerPlacementTool.DiagnoseSupinePartnerBatch -verifyGpuSquish true -Graphics`）で確認する。
-  - `AllFoursUpperBodyPostureController` / `SoftBodyBreastController` のうつ伏せ補正はオプトイン・姿勢ゲート付のため、既存 15 ステート（Kneel 0..7 / Seiza 0..6）には一切影響させないこと。
-- **Blender FBX / Kimodo 運用**: Humanoid インポートは `CreateFromThisModel` 必須・閉ループ `FootT/Q` 必須。Kimodo 再生成が必要な場合は `scripts/Sync-KimodoDrive.ps1` のみ使用。
+- **AllFours（`PostureMode=2`）確定仕様**:
+  - 仰向けパートナー: `Superhero_Male_HeadlessNoShorts_v02.prefab`（`Scale=1.0`, `LegSpread=54.0°`, `ArmDown=48.0°`）、股間アンカーは `CrotchApexMinZ + 3.0cm`（`GroinTopY=0.1971m`、埋め込み `-4mm`）。
+  - 3体型姿勢補正（`AllFoursUpperBodyPostureRig`）: `Cow0` `-15mm`、`Cow100` `0mm`、`PlusXL` `+5mm`＋膝後退 `45mm`（必要時のみ鎖骨自動逃がしで手のひら `0.0mm` 接地維持）。
+  - `PZ1_AllFours_001_Grind`（`MotionIndex=0`）: `supineGroinZOffsetMeters = 0.0f`, `supinePlugFollowCleavage = false`（固定縦プラグ）。
+  - `PZ1_AllFours_002_Twist`（`MotionIndex=1`）: `supineGroinZOffsetMeters = -0.035f`（Milltina `+35mm` 前寄せで全3体型プラグ先端が胸内収まり）, `supinePlugFollowCleavage = true`, `supinePlugMaxYawDeg = 42.0f`（`SupinePlugCleavageTracker` 水平 Z 投影追従＋動的肋骨回避チルト）。
+- **GPZ・非貫通検証の必須ルール**:
+  - 胸 vs 仰向け体貫通は必ず実 `_GPZ_Mask` サンプリング（`SUPINE_BREAST_REAL_MASK_AUDIT`）および `-verifyGpuSquish true -Graphics` で確認する。
+  - AllFours の姿勢・うつ伏せ・プラグ追従補正はすべてオプトイン／ステートゲート付とし、既存 15 ステート（Kneel 0..7 / Seiza 0..6）は完全不変に保つ。
 
 ## 4. 次に実行すべき具体的なタスク
-1. `dev` から新規ブランチを作成し、ユーザーの次の指示に合わせて以下いずれかへ着手する：
-   - **Workflow D（World Space UI 拡張）**: ランタイム UI に `PostureMode=2`（`AllFours` / `PZ1_AllFours_001_Grind`）切替・仰向けパートナー＆縦プラグ切替・速度調整を組み込み、`MilltinaMotionTest.unity` 等で動作確認。
-   - **追加モーション制作（Workflow A / C）**: 新規モーション（Kimodo / VMD）の取り込み・3体型適応・`CharacterMotionController` 追加統合。
-   - **Workflow B（`uLipSync`）またはシーン統合**: 音声リップシンク・表情連動・VR プレイテスト向けシーン整備。
+1. `dev` から新規ブランチを作成し、ユーザーの指示に合わせて以下いずれかへ着手する：
+   - **Workflow D（World Space UI ＆ ランタイム仰向けパートナー統合）**: ランタイム UI に `PostureMode=2`（`AllFours_001_Grind` / `AllFours_002_Twist`）切替・仰向けパートナー＆縦プラグ切替（`SelfHandBreastStateBehaviour` の `supineGroinZOffsetMeters` / `supinePlugFollowCleavage` と `SupinePlugCleavageTracker` をランタイム接続）・速度調整を組み込み、`MilltinaMotionTest.unity` 等で動作確認。
+   - **追加モーション制作（Workflow A / C）**: 新規モーション（Kimodo / VMD / AllFours 派生）の作成・3体型適応・`CharacterMotionController` 追加統合。
+   - **Workflow B（`uLipSync`）または VR プレイテスト向けシーン統合**: 音声リップシンク・表情連動の整備。
