@@ -22,9 +22,39 @@
 
 # Workflow C Step 2: 正式昇格・AnimatorController 再構築・Base Prefab 配線・3 体型一括検証
 ./scripts/unity_batch.ps1 -Method MotionAnimatorIntegrationTool.WireSelfHandAndRebuildControllerBatch -MethodArgs "-promotePairs","Assets/GameCharacters/Common/Motions/VMD_Girl_Derived/VMD_Seiza_Girl05_ArmHug.anim=PZ1_Seiza_006_Girl05_ArmHug" -Pattern PROMOTE_CLIP_OK,INTEGRATION_VARIANT_CHECK,INTEGRATION_STATE_CHECK,FIT_3D_DIAG,SOCKET_DEPTH_DIAG
+
+# Kimodo/Blender リターゲット FBX -> Humanoid .anim 変換＆定量検証 (HumanoidFbxMotionImportTool)
+./scripts/unity_batch.ps1 -Method HumanoidFbxMotionImportTool.ImportFbxToHumanoidAnimBatch -MethodArgs "-fbxSource","assets_ready/motions/seiza_forearm_v01.fbx","-outputFolder","Assets/GameCharacters/Common/Motions/Seiza_Forearm","-clipName","Seiza_Forearm_v01" -Pattern FBX_IMPORT_DIAG
+
+# Humanoid ループモーション診断・平滑化・姿勢/IK ポリッシュ (-diagnoseOnly true で再ベイクなし高速診断)
+./scripts/unity_batch.ps1 -Method HumanoidMotionPolishTool.PolishHumanoidClipBatch -MethodArgs "-sourceClip","Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_AllFours_001_Grind.anim","-diagnoseOnly","true" -Pattern POLISH_DIAG,POLISH_GAZE_JERK,POLISH_LOWER_BODY,POLISH_BACK_PROFILE
+
+# 仰向けパートナー配置＋GPZ 垂直プラグ＆下側 GPU Squish 検証 (-verifyGpuSquish true 時は -Graphics 必須)
+./scripts/unity_batch.ps1 -Graphics -Method SupinePartnerPlacementTool.DiagnoseSupinePartnerBatch -MethodArgs "-clipPath","Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_AllFours_001_Grind.anim","-variantIndex","2","-enableSupinePlug","true","-verifyGpuSquish","true" -Pattern SUPINE_PARTNER_DIAG,SUPINE_PLUG_DIAG,SUPINE_PLUG_GPZ_DIAG,SUPINE_GPU_ORTHO_VERIFY
+
+# 仰向けパートナー＋垂直プラグ 3 アングル確認静止画出力 (-Graphics 必須・出力 PNG は LLM コンテキスト読込禁止)
+./scripts/unity_batch.ps1 -Graphics -Method SupinePartnerPlacementTool.CaptureSupinePlugPreviewImageBatch -MethodArgs "-outputPng","work_unity/previews/supine_plug_placement_nomilltina.png","-variantIndex","2" -Pattern SUPINE_PLUG_IMAGE_DIAG
 ```
-- 主なオプション: `-Project vrc_ref_project`（Unity 2022.3.22f1 自動選択）、`-Graphics`（`-nographics` を外す）、`-DryRun`。
+- 主なオプション: `-Project vrc_ref_project`（Unity 2022.3.22f1 自動選択）、`-Graphics`（`-nographics` を外す；`cam.Render()` を使う GPU Squish 検証や静止画出力では必須）、`-DryRun`。
 - 注意: `-Pattern` は必ず配列（`PREFIX1,PREFIX2`）で渡すこと（単一クォート文字列 `'PREFIX1,PREFIX2'` にしない）。
+
+### 新規 PipelineTools バッチメソッド CLI フラグ詳細（全文読込防止用）
+- **`HumanoidFbxMotionImportTool.ImportFbxToHumanoidAnimBatch`**（出力: `RESULT_JSON:`, `FBX_IMPORT_DIAG:`, `FBX_IMPORT_ERROR:`）
+  - `-fbxSource`（必須: 変換元 `.fbx` パス）、`-outputFolder`（既定: `"Assets/GameCharacters/Common/Motions/Kimodo_Imported"`）、`-clipName`（既定: FBX ファイル名）、`-scenePath`（既定: `"Assets/Scenes/MilltinaMotionTest.unity"`）、`-variantIndex`（既定: `0`）、`-loopTime`（既定: `"true"`）、`-keepFbxCopy`（既定: `"false"`）、`-avatarSetup`（既定: `"CreateFromThisModel"`、`CopyFromOther` 自動フォールバック付）
+- **`HumanoidMotionPolishTool.PolishHumanoidClipBatch`**（出力: `RESULT_JSON:`, `POLISH_DIAG`, `POLISH_GAZE_JERK`, `POLISH_LOWER_BODY`, `POLISH_BACK_PROFILE`, `POLISH_TWIST_DIAG`, `POLISH_FOOTIK_SYNC`, `POLISH_CLIP_ERROR:`）
+  - 基本: `-sourceClip`（必須: `Assets/...anim`）、`-outputFolder`（既定: 入力元フォルダ）、`-clipName`（既定: `<name>_polished`）、`-scenePath`（既定: `"Assets/Scenes/MilltinaMotionTest.unity"`）、`-variantIndex`（既定: `0`）、`-diagnoseOnly`（既定: `"false"`）
+  - 平滑化: `-smoothSigmaFrames`（`3.5`）、`-smoothPasses`（`2`）
+  - 体幹・腰椎アーチ: `-hipsPitchDeltaDeg`（`0.0`）、`-preserveLegsOnHipsPitch`（`"true"`）、`-spineFrontBackBias`（`0.0`）、`-spineFrontBackScale`（`1.0`）、`-chestFrontBackBias`（`0.0`）、`-chestFrontBackScale`（`1.0`）、`-centerTorsoLateral`（`0.0`）、`-hipsYOffsetMeters`（`0.0`）、`-hipsZScale`（`1.0`）、`-hipsZMinShiftMeters`（`0.0`）、`-hipsZMaxShiftMeters`（`0.0`）
+  - 周期軌道・横揺れ・ツイスト派生: `-hipsLateralAmpMeters`（`0.0`）、`-orbitCycles`（`3.0`）、`-orbitPhaseDeg`（`0.0`）、`-hipsRollAmpDeg`（`0.0`）、`-hipsYawAmpDeg`（`0.0`）、`-torsoLateralSwayAmp`（`0.0`）、`-torsoTwistAmp`（`0.0`）、`-hipsVerticalWaveAmpMeters`（`0.0`）、`-freezeBaseAtTimeSec`（`-1.0`）、`-spineAxisTwistDeg`（`0.0`）、`-spineTwistShare`（`0.38`）、`-shoulderCounterRollRatio`（`0.22`）、`-headRollFollowRatio`（`0.15`）、`-cleavagePivotRadiusMeters`（`0.0`）、`-cleavagePivotDropGain`（`0.0`）、`-autoClavicleReachAssist`（`"false"`）
+  - 2ボーン腕IK・手接地: `-enableArmIK`（`"true"`）、`-armIKMaxReachRatio`（`0.95`）、`-handTargetZShift`（`0.0`）、`-handTargetXScale`（`1.0`）、`-handTargetYFloor`（`-1.0`）、`-handLockStrength`（`0.0`）
+  - 頭部前方注視: `-enableLookForward`（`"true"`）、`-headTargetPitchDeg`（`2.0`）、`-headTargetYawDeg`（`0.0`）、`-headNeckShare`（`0.42`）、`-headKeepMotionRatio`（`0.15`）
+  - 接地・膝立ち脚IK: `-groundLowestContact`（`"false"`）、`-targetMinContactY`（`0.025`）、`-kneelFootTargetY`（`-1.0`）、`-syncFootIK`（`"true"`）、`-enableKneelLegIK`（`"false"`）、`-kneelKneeBackOffset`（`0.12`）、`-kneelKneeY`（`0.036`）、`-kneelKneeHalfWidth`（`0.078`）、`-lockConstantHeight`（`"false"`）
+- **`SupinePartnerPlacementTool.DiagnoseSupinePartnerBatch` / `CaptureSupinePlugPreviewImageBatch`**
+  - 共通引数: `-scenePath`（`"Assets/Scenes/MilltinaMotionTest.unity"`）、`-clipPath`（`"Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_AllFours_001_Grind.anim"`）、`-partnerPrefab`（`"Assets/GameCharacters/SuperheroMale/Superhero_Male_HeadlessNoShorts_v02.prefab"`）、`-variantIndex`（Diagnose=`0`, Capture=`2`）、`-partnerScale`（`1.0`）、`-legSpreadDeg`（Diagnose=`48.0`, Capture=`54.0`）、`-armDownDeg`（`48.0`）、`-groinZOffset`（Diagnose=`0.08`, Capture=`0.0`）、`-supinePlugBaseEmbed`（`0.004`）、`-supinePlugZOffset`（`0.0`）、`-supinePlugTiltDeg`（`-1.0`=自動解決）、`-supinePlugSternumClearMm`（`3.0`）、`-supinePlugBreastPush`（Diagnose=`0.55`, Capture=`0.28`）、`-supinePlugBreastSquish`（`0.70`）、`-chestHeightDeltaY`（`"auto"`）、`-kneeBackShift`（`"auto"`）
+  - `DiagnoseSupinePartnerBatch` 専用（出力: `RESULT_JSON:`, `SUPINE_PARTNER_DIAG:`, `SUPINE_PARTNER_CLEARANCE:`, `SUPINE_PLUG_DIAG:`, `SUPINE_PLUG_GPZ_DIAG:`, `SUPINE_PLUG_BREAST_*`, `SUPINE_BREAST_*`, `SUPINE_GPU_ORTHO_VERIFY:`, `SUPINE_PARTNER_ERROR:`）: `-enableSupinePlug`（`"false"`）、`-verifyGpuSquish`（`"false"`、`true` 時は `-Graphics` 必須）、`-supinePlugFollowCleavage`（`"false"`）、`-supinePlugMaxYawDeg`（`35.0`）
+  - `CaptureSupinePlugPreviewImageBatch` 専用（出力: `RESULT_JSON:`, `SUPINE_PLUG_IMAGE_DIAG:`, `SUPINE_PLUG_IMAGE_ERROR:`、`-Graphics` 必須）: `-outputPng`（`"work_unity/previews/supine_plug_placement_nomilltina.png"`）、`-panelW`（`512`）、`-panelH`（`512`）
+- **`UnityPreviewRecorderTool.RecordMotionClipsPreviewBatch` 追加引数（AllFours 仰向けパートナー＆垂直プラグ録画用、`record_unity_preview.ps1 -Mode MotionClips -ExtraArgs ...` で指定）**
+  - `-supinePartnerPrefab`（`""`）、`-supinePartnerScale`（`1.0`）、`-supineLegSpreadDeg`（`36.0`）、`-supineArmDownDeg`（`58.0`）、`-supineGroinZOffset`（`0.0`）、`-supineVerticalPlug`（`"false"`）、`-supinePlugBaseEmbed`（`0.004`）、`-supinePlugZOffset`（`0.0`）、`-supinePlugTiltDeg`（`-1.0`）、`-supinePlugSternumClearMm`（`3.0`）、`-supinePlugBreastPush`（`0.55`）、`-supinePlugBreastSquish`（`0.70`）、`-chestHeightDeltaY`（`"auto"`）、`-kneeBackShift`（`"auto"`）、`-supinePlugFollowCleavage`（`"false"`）、`-supinePlugMaxYawDeg`（`35.0`）
 
 ## 1.5 プレビュー MP4 録画・3体型一括撮影 (`scripts/record_unity_preview.ps1`)
 - `CustomClipsSocket` の `-VariantIndices 0,1,2` で `cow100` / `cow0` / `plusxl` の 3 体型 MP4（正面＋斜め横 3/4 の `2x1`）を 1 コマンドで順次生成。
@@ -80,9 +110,14 @@ python scripts/anim_curve_stats.py unity_project/Assets/GameCharacters/Common/Mo
 | `SoftBody/SoftBodyBreastController.cs` | ~1,440 | `L18` `ExternalBreastHoldParams`（単乳房外部つかみ＋反対胸外側逃がし）, `L208` `SetExternalBreastHold`, `L242` `SetExtraUnderSupportCradle`, `L1143` 外部ホールド適用 |
 | `SoftBody/ExternalTwoHandBreastGrabRig.cs` | ~2,050 | 外部モデル両手マスク（`Scale=0.601`統一）・`PlusXL` settled 実メッシュ再キャリブ・手首ピッチ＆ロール最適化・実頂点3関節指/親指ソルバー（`L18` クラス定義, `L853` `StepHandsPose`, `L1117` `PoseSingleCuppingHand`, `L1500` `ConformFingerExactSkinPlusXL` / `ConformThumbExactSkinPlusXL`） |
 | `SoftBody/SelfHandBreastRigController.cs` | ~1,675 | `L906` `StepHandFit`（3体型 `cowT`/`xlT` 自動補間・`ForearmCradleHug` 谷間密着係数）, `L980` `StepPostSoftBodyContactIK`（閉ループ手/親指 IK ＆ 腕組み下支え IK） |
-| `SoftBody/SelfHandBreastStateBehaviour.cs` | ~115 | Animator State 別の `liftFollowGain`, `underLiftHeightMeters`, `squeezeStrength`, `cleavageSocketMode`, `overrideContactMode` |
-| `SoftBody/GPZOpenXRContactBridge.cs` | ~1,380 | `L12` `CleavageSocketMode`（`Vertical`/`Normal`/`NippleRight`/`NippleLeft`）, `L66` ニプルソケット＆プラグパラメータ, `L156` `SetExternalTwoHandLiveContacts`, `L470` `CalibrateNippleSockets` / `ComputeNipplePlugPoseForPhase`, `L810` `ApplyGPZContactsToRenderer` |
-| `PipelineTools/MotionAnimatorIntegrationTool.cs` | ~1,970 | `L47` ステート別推奨値ヘルパー, `L132` `WireSelfHandAndRebuildControllerBatch` (`-promotePairs`), `L895` `VerifyThreeVariantsFitAndGrab`, `L1235` `VerifyCleavageSocketsAndFixedPlug` |
+| `SoftBody/SelfHandBreastStateBehaviour.cs` | ~240 | Animator State 別の `liftFollowGain`, `underLiftHeightMeters`, `squeezeStrength`, `cleavageSocketMode`, `overrideContactMode`, `enableAllFoursPosture`, `supinePlugFollowCleavage` |
+| `SoftBody/AllFoursUpperBodyPostureController.cs` | ~340 | `L16` 3体型四つん這い姿勢補正（Order `11400`）＋ AllFours ステート遷移追跡（`L94` `RegisterAllFoursStateEnter`, `L138` `UnregisterAllFoursStateExit`）＋ Post-SoftBody 基準プラグ追従（`L266` `StepPostSoftBodyPlugTracking`） |
+| `SoftBody/SupinePlugCleavageTracker.cs` | ~110 | `L12` `TryComputeCleavageMidWorld`, `L81` `SolveRootFixedFollowPose`（根元固定仰向けプラグの谷間X追従ソルバー） |
+| `SoftBody/GPZOpenXRContactBridge.cs` | ~1,445 | `L12` `CleavageSocketMode`（`Vertical`/`Normal`/`NippleRight`/`NippleLeft`）, `L66` ニプルソケット＆プラグパラメータ, `L141` `SetExternalUndersideSquishPlane`, `L156` `SetExternalTwoHandLiveContacts`, `L470` `CalibrateNippleSockets` / `ComputeNipplePlugPoseForPhase`, `L911` `ApplyGPZContactsToRenderer` |
+| `PipelineTools/HumanoidFbxMotionImportTool.cs` | ~435 | `L25` `ImportFbxToHumanoidAnimBatch`（`-fbxSource`, `-outputFolder`, `-clipName`, `-scenePath`, `-variantIndex`, `-loopTime`, `-keepFbxCopy`, `-avatarSetup` → `FBX_IMPORT_DIAG`, `RESULT_JSON:`） |
+| `PipelineTools/HumanoidMotionPolishTool.cs` | ~1,875 | `L40` `PolishHumanoidClipBatch`（`-sourceClip`, `-outputFolder`, `-clipName`, `-diagnoseOnly`, 平滑化・体幹/腰椎アーチ・周期軌道/ツイスト・2ボーン腕IK・頭部前方注視・膝立ち脚IK → `POLISH_DIAG`, `POLISH_GAZE_JERK`, `RESULT_JSON:`） |
+| `PipelineTools/SupinePartnerPlacementTool.cs` | ~2,650 | `L27` `DefaultPartnerPrefabPath` (`_v02.prefab`), `L80` `DiagnoseSupinePartnerBatch`（`-enableSupinePlug`, `-verifyGpuSquish`）, `L225` `SpawnAndPlaceSupinePartner`, `L690` `SolveSupineGroinVerticalPlug`, `L1985` `VerifyGpuUndersideSquishOrtho`, `L2380` `CaptureSupinePlugPreviewImageBatch` |
+| `PipelineTools/MotionAnimatorIntegrationTool.cs` | ~2,295 | `L47` ステート別推奨値ヘルパー, `L196` `WireSelfHandAndRebuildControllerBatch` (`-promotePairs`), `L895` `VerifyThreeVariantsFitAndGrab`, `L1410` `VerifyCleavageSocketsAndFixedPlug`（`L1916` AllFours 3体型統合検証） |
 | `PipelineTools/MotionClipDerivativeTool.cs` | ~7,240 | `L3166` `DeriveVmdWorldUpperOnFixedLowerBatch`（`-diagnoseOnly`, `-externalBreastGrab`, `-showExternalHands`, `-nipplePlug`）, `L5484` `RunExternalBreastGrabDiagnostic`（`EXT_GRAB_DIAG` / `EXT_NIPPLE_PLUG_DIAG` / `EXT_HAND_PEN_DETAIL`）, `L6887` `MirrorHumanoidClipBatch`（X軸鏡像生成＋FootIK同期＋`MIRROR_VERIFY_DIAG`） |
-| `PipelineTools/UnityPreviewRecorderTool.cs` | ~6,560 | `L3111` `RecordMotionClipsPreviewBatch`（`-variantIndex`, `-externalBreastGrab`, `-showExternalHands`, `-cameraFraming`, `-nipplePlug`）, `L5000+` `RecordCustomClipsSocketPreviewBatch` / `RecordThreeVariantsSocketMotionBatch` |
+| `PipelineTools/UnityPreviewRecorderTool.cs` | ~6,715 | `L3111` `RecordMotionClipsPreviewBatch`（`-variantIndex`, `-externalBreastGrab`, `-showExternalHands`, `-cameraFraming`, `-nipplePlug`, `-supinePartner*`, `-supineVerticalPlug`, `-supinePlug*`, `-chestHeightDeltaY`, `-kneeBackShift`）, `L5418` `RecordCustomClipsSocketPreviewBatch`, `L6011` `RecordThreeVariantsSocketMotionBatch`, `L6664` `SwapTransparentLilToonForBatchmode` |
 | `PipelineTools/VmdMotionImportTool.cs` | ~950 | `L140` `ImportVmdFolderBatch`（`-vmdFolder`, `-vmdFilter`, `-outputFolder`, `-clipPrefix`） |

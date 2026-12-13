@@ -88,13 +88,15 @@ namespace VRGame.SoftBody
             return _cachedCtrl;
         }
 
-        private void PushTargets(SelfHandBreastRigController ctrl)
+        private void PushTargets(SelfHandBreastRigController ctrl, Animator animator, int layerIndex)
         {
-            if (_cachedAllFours != null)
-                _cachedAllFours.SetAllFoursActive(enableAllFoursPosture);
-
             if (enableAllFoursPosture)
             {
+                if (_cachedAllFours != null)
+                {
+                    _cachedAllFours.SyncAllFoursStateUpdate(
+                        this, supineGroinZOffsetMeters, supinePlugFollowCleavage, supinePlugMaxYawDeg);
+                }
                 if (_cachedSoftBody != null) _cachedSoftBody.ClearExternalBreastHolds();
                 if (_cachedGpz != null)
                 {
@@ -105,6 +107,20 @@ namespace VRGame.SoftBody
                 ctrl.ClearContactModeOverride();
                 ctrl.ClearJointAngleOverrides();
                 return;
+            }
+
+            if (_cachedAllFours != null && (animator == null || !animator.IsInTransition(layerIndex)))
+            {
+                if (_cachedAllFours.HasActiveAllFoursStates || _cachedAllFours.allFoursActive)
+                {
+                    _cachedAllFours.ForceClearAllFoursStates();
+                    if (_cachedSoftBody != null)
+                    {
+                        _cachedSoftBody.ClearExternalPlugCapsule();
+                        _cachedSoftBody.ClearExternalSupportSurface();
+                    }
+                    if (_cachedGpz != null) _cachedGpz.SetExternalUndersideSquishPlane(false);
+                }
             }
 
             if (enableExternalBreastGrab)
@@ -164,22 +180,41 @@ namespace VRGame.SoftBody
         {
             var ctrl = Resolve(animator);
             if (ctrl == null) return;
-            PushTargets(ctrl);
+            if (enableAllFoursPosture && _cachedAllFours != null)
+            {
+                _cachedAllFours.RegisterAllFoursStateEnter(
+                    this, supineGroinZOffsetMeters, supinePlugFollowCleavage, supinePlugMaxYawDeg);
+            }
+            PushTargets(ctrl, animator, layerIndex);
         }
 
         public override void OnStateUpdate(Animator animator, AnimatorStateInfo stateInfo, int layerIndex)
         {
             // Re-assert while active so overlapping crossfade OnStateExit from previous state never cancels us!
+            // During a transition, skip the outgoing state so it never overwrites the incoming destination state's targets.
             var ctrl = Resolve(animator);
             if (ctrl == null) return;
-            PushTargets(ctrl);
+            if (animator != null && animator.IsInTransition(layerIndex))
+            {
+                var nextInfo = animator.GetNextAnimatorStateInfo(layerIndex);
+                if (nextInfo.fullPathHash != 0 && nextInfo.fullPathHash != stateInfo.fullPathHash)
+                    return;
+            }
+            PushTargets(ctrl, animator, layerIndex);
         }
 
         public override void OnStateExit(Animator animator, AnimatorStateInfo stateInfo, int layerIndex)
         {
             if (!clearOnStateExit) return;
             var ctrl = Resolve(animator);
-            if (ctrl != null)
+            bool isLastAllFoursState = true;
+            if (enableAllFoursPosture && _cachedAllFours != null)
+            {
+                isLastAllFoursState = _cachedAllFours.UnregisterAllFoursStateExit(this);
+            }
+            bool keepActiveAllFours = enableAllFoursPosture && !isLastAllFoursState;
+
+            if (!keepActiveAllFours && ctrl != null)
             {
                 ctrl.SetInteractionTargets(0f, 0f, 0f, 0f, blendSpeed, 0f, 0f, CleavageSocketMode.None);
                 ctrl.ClearJointAngleOverrides();
@@ -190,7 +225,7 @@ namespace VRGame.SoftBody
                 if (_cachedSoftBody != null) _cachedSoftBody.ClearExternalBreastHolds();
                 if (_cachedGpz != null) _cachedGpz.SetExternalTwoHandBreastGrab(false);
             }
-            if (enableAllFoursPosture)
+            if (enableAllFoursPosture && isLastAllFoursState)
             {
                 if (_cachedAllFours != null) _cachedAllFours.SetAllFoursActive(false);
                 if (_cachedSoftBody != null)

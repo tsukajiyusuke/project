@@ -109,6 +109,8 @@ namespace VRGame.SoftBody
         [Header("Linked Post-SoftBody Closed-Loop Hand Contact IK (Optional)")]
         [Tooltip("If assigned or present on the same character, invoked right after StepSoftBody completes so cupped hands lock onto the live deformed breast underside with 0-frame lag.")]
         public SelfHandBreastRigController linkedHandRig;
+        [Tooltip("If assigned or present on the same character, invoked right after StepSoftBody completes so supine cleavage-follow plug tracking sees the live deformed breast cleavage before GPZ shader upload.")]
+        public AllFoursUpperBodyPostureController linkedAllFours;
 
         private struct BreastRuntimeState
         {
@@ -729,6 +731,16 @@ namespace VRGame.SoftBody
             if (linkedHandRig != null && linkedHandRig.isActiveAndEnabled)
             {
                 linkedHandRig.StepPostSoftBodyContactIK();
+            }
+
+            if (linkedAllFours == null)
+            {
+                linkedAllFours = GetComponent<AllFoursUpperBodyPostureController>()
+                              ?? GetComponentInParent<AllFoursUpperBodyPostureController>();
+            }
+            if (linkedAllFours != null && linkedAllFours.isActiveAndEnabled && linkedAllFours.allFoursActive)
+            {
+                linkedAllFours.StepPostSoftBodyPlugTracking();
             }
         }
 

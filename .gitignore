@@ -66,6 +66,12 @@ assets_raw/vrc_plugins/
 vrc_ref_project/
 *vrc_ref_project*
 
+# Local intermediate motion iteration folders (keep local only, never track in Git; only Paizuri_Vol1_Approved/ is tracked)
+unity_project/Assets/GameCharacters/Common/Motions/Kimodo_Grind/
+unity_project/Assets/GameCharacters/Common/Motions/Kimodo_Grind.meta
+unity_project/Assets/GameCharacters/Common/Motions/Kimodo_Grind_v*/
+unity_project/Assets/GameCharacters/Common/Motions/Kimodo_Grind_v*.meta
+
 # Secrets, environment files & credentials (never commit)
 .env
 .env.*

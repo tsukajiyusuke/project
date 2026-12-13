@@ -6661,7 +6661,7 @@ namespace VRGame.Editor.PipelineTools
         /// batchmode preview capture (restored in finally). Avoids Unity 6000.3 URP + NVIDIA Blackwell
         /// nvlddmkm Event 153 / DXGI_ERROR_DEVICE_HUNG TDR on lts_trans.shader without modifying .mat assets.
         /// </summary>
-        private static System.Collections.Generic.List<(Material mat, Shader origSh, int origQ)> SwapTransparentLilToonForBatchmode(SkinnedMeshRenderer[] smrs)
+        internal static System.Collections.Generic.List<(Material mat, Shader origSh, int origQ)> SwapTransparentLilToonForBatchmode(SkinnedMeshRenderer[] smrs)
         {
             var backup = new System.Collections.Generic.List<(Material mat, Shader origSh, int origQ)>();
             var seen = new System.Collections.Generic.HashSet<Material>();
@@ -6687,7 +6687,7 @@ namespace VRGame.Editor.PipelineTools
             return backup;
         }
 
-        private static void RestoreSwappedMaterials(System.Collections.Generic.List<(Material mat, Shader origSh, int origQ)> backup)
+        internal static void RestoreSwappedMaterials(System.Collections.Generic.List<(Material mat, Shader origSh, int origQ)> backup)
         {
             if (backup == null) return;
             foreach (var b in backup)

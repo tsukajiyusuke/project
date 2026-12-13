@@ -177,9 +177,28 @@ namespace VRGame.Editor.PipelineTools
             }
             finally
             {
-                if (!keepFbxCopy && File.Exists(tempFbxAbs))
+                if (!keepFbxCopy)
                 {
-                    AssetDatabase.DeleteAsset(tempFbxAssetPath);
+                    if (AssetDatabase.LoadMainAssetAtPath(tempFbxAssetPath) != null || File.Exists(tempFbxAbs))
+                    {
+                        AssetDatabase.DeleteAsset(tempFbxAssetPath);
+                    }
+                    bool deletedRawFile = false;
+                    if (File.Exists(tempFbxAbs))
+                    {
+                        File.Delete(tempFbxAbs);
+                        deletedRawFile = true;
+                    }
+                    string tempFbxMetaAbs = tempFbxAbs + ".meta";
+                    if (File.Exists(tempFbxMetaAbs))
+                    {
+                        File.Delete(tempFbxMetaAbs);
+                        deletedRawFile = true;
+                    }
+                    if (deletedRawFile)
+                    {
+                        AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+                    }
                     AssetDatabase.SaveAssets();
                 }
             }

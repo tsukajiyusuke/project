@@ -9,6 +9,7 @@ Re-proportions Superhero_Male_HeadlessNoShorts_v01.fbx cleanly in rest space so:
     taper from 1.0 down to (hand_scale / body_scale) = 0.801333 so the forearm flows into
     the wrist with zero step, pinch, or skinning tear.
 """
+import argparse
 import json
 import math
 import os
@@ -38,16 +39,58 @@ def collect_descendants(edit_bones, root_name: str) -> set:
     return result
 
 
-def main():
-    body_scale = 0.75
-    hand_scale = 0.601
-    rel_hand_scale = hand_scale / body_scale  # 0.801333...
-    taper_start_s = 0.35
+def parse_args():
+    argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
+    parser = argparse.ArgumentParser(
+        description="Re-proportion Humanoid male partner FBX body & hand/forearm taper cleanly in rest space."
+    )
+    parser.add_argument(
+        "--input",
+        default="assets_ready/characters/Superhero_Male_HeadlessNoShorts_v01.fbx",
+        help="Input FBX path (falls back to unity_project/Assets/GameCharacters/SuperheroMale/Superhero_Male_HeadlessNoShorts_v01.fbx when default is missing).",
+    )
+    parser.add_argument(
+        "--output",
+        default="assets_ready/characters/Superhero_Male_HeadlessNoShorts_v02.fbx",
+        help="Output FBX path (must not write into assets_raw/ or overwrite --input).",
+    )
+    parser.add_argument("--body-scale", type=float, default=0.75, help="Overall body uniform rest scale (default: 0.75).")
+    parser.add_argument("--hand-scale", type=float, default=0.601, help="Hand & finger uniform rest scale (default: 0.601).")
+    parser.add_argument(
+        "--taper-start",
+        type=float,
+        default=0.35,
+        help="Forearm radial taper start fraction s in [0.0, 1.0) from elbow to wrist (default: 0.35).",
+    )
+    return parser.parse_args(argv)
 
-    fbx_in = os.path.abspath("assets_ready/characters/Superhero_Male_HeadlessNoShorts_v01.fbx")
-    if not os.path.isfile(fbx_in):
+
+def main():
+    args = parse_args()
+    body_scale = args.body_scale
+    hand_scale = args.hand_scale
+    taper_start_s = args.taper_start
+    if body_scale <= 0.0 or hand_scale <= 0.0:
+        raise ValueError(f"--body-scale ({body_scale}) and --hand-scale ({hand_scale}) must be > 0.")
+    if not (0.0 <= taper_start_s < 1.0):
+        raise ValueError(f"--taper-start ({taper_start_s}) must satisfy 0.0 <= taper_start < 1.0.")
+
+    rel_hand_scale = hand_scale / body_scale  # 0.801333...
+
+    default_in = "assets_ready/characters/Superhero_Male_HeadlessNoShorts_v01.fbx"
+    fbx_in = os.path.abspath(args.input)
+    if not os.path.isfile(fbx_in) and args.input == default_in:
         fbx_in = os.path.abspath("unity_project/Assets/GameCharacters/SuperheroMale/Superhero_Male_HeadlessNoShorts_v01.fbx")
-    fbx_out = os.path.abspath("assets_ready/characters/Superhero_Male_HeadlessNoShorts_v02.fbx")
+    if not os.path.isfile(fbx_in):
+        raise FileNotFoundError(f"Input FBX not found: {fbx_in}")
+
+    fbx_out = os.path.abspath(args.output)
+    norm_out_parts = [p.lower() for p in os.path.normpath(fbx_out).split(os.sep)]
+    if "assets_raw" in norm_out_parts:
+        raise ValueError(f"Refusing to write into protected assets_raw/ directory: {fbx_out}")
+    if os.path.normcase(os.path.normpath(fbx_in)) == os.path.normcase(os.path.normpath(fbx_out)):
+        raise ValueError(f"Refusing to overwrite input FBX in place (--input == --output): {fbx_out}")
+
     os.makedirs(os.path.dirname(fbx_out), exist_ok=True)
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
