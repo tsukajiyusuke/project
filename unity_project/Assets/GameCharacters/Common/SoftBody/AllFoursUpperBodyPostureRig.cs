@@ -169,25 +169,41 @@ namespace VRGame.SoftBody
                 if (rUpperLeg != null) rUpperLeg.rotation = savedRUpperLegW;
             }
 
-            // 3b) When raising upper body (e.g., PlusXL push-up clearance), gently protract/depress clavicles
-            //     toward the floor so hands stay 100% planted on the floor without floating!
-            float activeMaxReach = chestHeightDeltaMeters > 0.005f ? Mathf.Max(maxReachRatio, 0.985f) : maxReachRatio;
-            if (chestHeightDeltaMeters > 0.005f)
+            // 3b) When upper body pitch/height raises shoulders toward full arm reach (e.g. PlusXL knee-back + lift),
+            //     gently depress clavicles toward the floor only by the exact amount needed so palms NEVER lift off the floor!
+            bool raisedUpper = chestHeightDeltaMeters > 0.001f || didKneeShift;
+            float activeMaxReach = raisedUpper ? Mathf.Max(maxReachRatio, 0.985f) : maxReachRatio;
+            if (raisedUpper)
             {
-                float dropDeg = Mathf.Clamp((chestHeightDeltaMeters / 0.022f) * 14f, 0f, 18f);
-                if (lShoulder != null && lUpperArm != null)
+                if (lShoulder != null && hasLArm)
                 {
-                    Vector3 curDir = (lUpperArm.position - lShoulder.position).normalized;
-                    Vector3 downAxis = Vector3.Cross(curDir, Vector3.down);
-                    if (downAxis.sqrMagnitude > 1e-6f)
-                        lShoulder.rotation = Quaternion.AngleAxis(dropDeg, downAxis.normalized) * lShoulder.rotation;
+                    float curDist = Vector3.Distance(lUpperArm.position, lHandPosW);
+                    float maxComfort = (lLen1 + lLen2) * 0.955f;
+                    float needM = curDist - maxComfort;
+                    if (needM > 0.0005f)
+                    {
+                        float clavLen = Mathf.Max(0.055f, Vector3.Distance(lShoulder.position, lUpperArm.position));
+                        float dropDeg = Mathf.Clamp((needM / clavLen) * Mathf.Rad2Deg * 1.25f, 0f, 24f);
+                        Vector3 curDir = (lUpperArm.position - lShoulder.position).normalized;
+                        Vector3 downAxis = Vector3.Cross(curDir, Vector3.down);
+                        if (downAxis.sqrMagnitude > 1e-6f)
+                            lShoulder.rotation = Quaternion.AngleAxis(dropDeg, downAxis.normalized) * lShoulder.rotation;
+                    }
                 }
-                if (rShoulder != null && rUpperArm != null)
+                if (rShoulder != null && hasRArm)
                 {
-                    Vector3 curDir = (rUpperArm.position - rShoulder.position).normalized;
-                    Vector3 downAxis = Vector3.Cross(curDir, Vector3.down);
-                    if (downAxis.sqrMagnitude > 1e-6f)
-                        rShoulder.rotation = Quaternion.AngleAxis(dropDeg, downAxis.normalized) * rShoulder.rotation;
+                    float curDist = Vector3.Distance(rUpperArm.position, rHandPosW);
+                    float maxComfort = (rLen1 + rLen2) * 0.955f;
+                    float needM = curDist - maxComfort;
+                    if (needM > 0.0005f)
+                    {
+                        float clavLen = Mathf.Max(0.055f, Vector3.Distance(rShoulder.position, rUpperArm.position));
+                        float dropDeg = Mathf.Clamp((needM / clavLen) * Mathf.Rad2Deg * 1.25f, 0f, 24f);
+                        Vector3 curDir = (rUpperArm.position - rShoulder.position).normalized;
+                        Vector3 downAxis = Vector3.Cross(curDir, Vector3.down);
+                        if (downAxis.sqrMagnitude > 1e-6f)
+                            rShoulder.rotation = Quaternion.AngleAxis(dropDeg, downAxis.normalized) * rShoulder.rotation;
+                    }
                 }
             }
 

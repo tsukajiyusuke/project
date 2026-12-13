@@ -3159,6 +3159,8 @@ namespace VRGame.Editor.PipelineTools
                 float supinePlugBreastSquish = float.Parse(GetArg(args, "-supinePlugBreastSquish", "0.70"), CultureInfo.InvariantCulture);
                 string chestDeltaArg = GetArg(args, "-chestHeightDeltaY", "auto");
                 string kneeShiftArg = GetArg(args, "-kneeBackShift", "auto");
+                bool supinePlugFollowCleavage = string.Equals(GetArg(args, "-supinePlugFollowCleavage", "false"), "true", StringComparison.OrdinalIgnoreCase);
+                float supinePlugMaxYawDeg = float.Parse(GetArg(args, "-supinePlugMaxYawDeg", "35.0"), CultureInfo.InvariantCulture);
 
                 RecordMotionClipsPreview(
                     scenePath, motionFolder, outputMp4, tileW, tileH, fps, minClipSec,
@@ -3167,7 +3169,8 @@ namespace VRGame.Editor.PipelineTools
                     showExternalHands, extHandsPrefab, extBackDepthM, extHandScale, oppSpreadM, oppSpreadYawDeg, nipplePlugSide,
                     supinePartnerPrefab, supinePartnerScale, supineLegSpreadDeg, supineArmDownDeg, supineGroinZOffset,
                     supineVerticalPlug, supinePlugBaseEmbed, supinePlugZOffset, supinePlugTiltDeg, supinePlugSternumClearMm,
-                    supinePlugBreastPush, supinePlugBreastSquish, chestDeltaArg, kneeShiftArg);
+                    supinePlugBreastPush, supinePlugBreastSquish, chestDeltaArg, kneeShiftArg,
+                    supinePlugFollowCleavage, supinePlugMaxYawDeg);
                 EditorApplication.Exit(0);
             }
             catch (Exception ex)
@@ -3216,7 +3219,9 @@ namespace VRGame.Editor.PipelineTools
             float supinePlugBreastPush = 0.55f,
             float supinePlugBreastSquish = 0.70f,
             string chestHeightDeltaArg = "auto",
-            string kneeBackShiftArg = "auto")
+            string kneeBackShiftArg = "auto",
+            bool supinePlugFollowCleavage = false,
+            float supinePlugMaxYawDeg = 35.0f)
         {
             if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
                 throw new InvalidOperationException("GPU rendering is required for preview capture. Run Unity without -nographics.");
@@ -3445,7 +3450,8 @@ namespace VRGame.Editor.PipelineTools
                     supinePlugRes = SupinePartnerPlacementTool.SolveSupineGroinVerticalPlug(
                         charGo, animator, ctrl, gpz, springBones, clips[0], supineRes,
                         supinePlugBaseEmbed, supinePlugZOffset, supinePlugTiltDeg, supinePlugSternumClearMm,
-                        supinePlugBreastPush, supinePlugBreastSquish, runGpzAudit: false, chestHeightDeltaY: supineChestHeightDeltaY, kneeBackShift: supineKneeBackShift);
+                        supinePlugBreastPush, supinePlugBreastSquish, runGpzAudit: false, chestHeightDeltaY: supineChestHeightDeltaY, kneeBackShift: supineKneeBackShift,
+                        followCleavage: supinePlugFollowCleavage, maxYawDeg: supinePlugMaxYawDeg);
                     supinePlugRoot = SupinePartnerPlacementTool.CreateSupineVerticalPlugVisual(supinePlugRes, out supinePlugMat);
                     if (ctrl != null)
                     {
@@ -3687,6 +3693,17 @@ namespace VRGame.Editor.PipelineTools
                             AllFoursUpperBodyPostureRig.ApplyUpperBodyHeightDelta(animator, supineChestHeightDeltaY, out _, out _, kneeBackShiftMeters: supineKneeBackShift);
                         foreach (var sb in springBones) if (sb != null && sb.isActiveAndEnabled) sb.ManualUpdate(dt);
                         if (ctrl != null) ctrl.StepSoftBody(dt);
+                        if (supinePlugFollowCleavage && supinePlugRoot != null && ctrl != null)
+                        {
+                            SupinePlugCleavageTracker.SolveRootFixedFollowPose(
+                                supinePlugRes.PlugBaseWorld, supinePlugRes.PlugAxisWorld, supinePlugRes.PlugRotationWorld,
+                                supinePlugRes.PlugLengthM, ctrl, supinePlugMaxYawDeg,
+                                out _, out Vector3 liveTipW, out Quaternion liveRotW, out _);
+                            supinePlugRoot.transform.rotation = liveRotW;
+                            ctrl.SetExternalPlugCapsule(
+                                supinePlugRes.PlugBaseWorld, liveTipW,
+                                supinePlugRes.PlugRadiusM, supinePlugBreastPush, supinePlugBreastSquish);
+                        }
                         if (extHandsRig != null) extHandsRig.StepHandsPose();
                         if (gpz != null) gpz.ApplyGPZContactsToRenderer();
                     }
@@ -3746,6 +3763,17 @@ namespace VRGame.Editor.PipelineTools
                         {
                             ctrl.StepSoftBody(dt);
                             maxSquishClip = Mathf.Max(maxSquishClip, Mathf.Max(ctrl.LastLeftSquish, ctrl.LastRightSquish));
+                            if (supinePlugFollowCleavage && supinePlugRoot != null)
+                            {
+                                SupinePlugCleavageTracker.SolveRootFixedFollowPose(
+                                    supinePlugRes.PlugBaseWorld, supinePlugRes.PlugAxisWorld, supinePlugRes.PlugRotationWorld,
+                                    supinePlugRes.PlugLengthM, ctrl, supinePlugMaxYawDeg,
+                                    out _, out Vector3 liveTipW, out Quaternion liveRotW, out _);
+                                supinePlugRoot.transform.rotation = liveRotW;
+                                ctrl.SetExternalPlugCapsule(
+                                    supinePlugRes.PlugBaseWorld, liveTipW,
+                                    supinePlugRes.PlugRadiusM, supinePlugBreastPush, supinePlugBreastSquish);
+                            }
                         }
                         if (extHandsRig != null)
                         {
