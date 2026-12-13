@@ -430,17 +430,17 @@ namespace VRGame.SoftBody
                 muscles = new float[mc]
             };
 
-            // Gentle natural forward torso lean + arms at torso sides with slight elbow bend to clear straddled thighs!
+            // Gentle natural forward torso lean + shoulders rotated back & elbows bent so hands sit cleanly beside torso above thighs!
             if (_mSpineFB >= 0) hp.muscles[_mSpineFB] = cfg.SpineForwardLean;
             if (_mChestFB >= 0) hp.muscles[_mChestFB] = cfg.ChestForwardLean;
-            if (_mLShDU >= 0) hp.muscles[_mLShDU] = -0.22f;
-            if (_mRShDU >= 0) hp.muscles[_mRShDU] = -0.22f;
-            if (_mLArmDU >= 0) hp.muscles[_mLArmDU] = -0.68f;
-            if (_mRArmDU >= 0) hp.muscles[_mRArmDU] = -0.68f;
-            if (_mLArmFB >= 0) hp.muscles[_mLArmFB] = 0.32f;
-            if (_mRArmFB >= 0) hp.muscles[_mRArmFB] = 0.32f;
-            if (_mLForeSt >= 0) hp.muscles[_mLForeSt] = 0.42f;
-            if (_mRForeSt >= 0) hp.muscles[_mRForeSt] = 0.42f;
+            if (_mLShDU >= 0) hp.muscles[_mLShDU] = -0.10f;
+            if (_mRShDU >= 0) hp.muscles[_mRShDU] = -0.10f;
+            if (_mLArmDU >= 0) hp.muscles[_mLArmDU] = -0.72f;
+            if (_mRArmDU >= 0) hp.muscles[_mRArmDU] = -0.72f;
+            if (_mLArmFB >= 0) hp.muscles[_mLArmFB] = 0.72f;
+            if (_mRArmFB >= 0) hp.muscles[_mRArmFB] = 0.72f;
+            if (_mLForeSt >= 0) hp.muscles[_mLForeSt] = -0.05f;
+            if (_mRForeSt >= 0) hp.muscles[_mRForeSt] = -0.05f;
 
             // Apply upper-body/pelvis pose ONCE, then translate PartnerRoot directly in world space so
             // CrotchApex + 3.0cm locks to targetPlugBaseWorld with 0.00mm error while knees & tucked toes ground at y = 0.0mm!
