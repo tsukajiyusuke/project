@@ -3161,6 +3161,22 @@ namespace VRGame.Editor.PipelineTools
                 string kneeShiftArg = GetArg(args, "-kneeBackShift", "auto");
                 bool supinePlugFollowCleavage = string.Equals(GetArg(args, "-supinePlugFollowCleavage", "false"), "true", StringComparison.OrdinalIgnoreCase);
                 float supinePlugMaxYawDeg = float.Parse(GetArg(args, "-supinePlugMaxYawDeg", "35.0"), CultureInfo.InvariantCulture);
+                string supinePoseMode = GetArg(args, "-supinePoseMode", "flat");
+                var bridgeCfg = SupinePartnerForearmBridgeSolver.Config.Default;
+                bridgeCfg.ForearmContactT = float.Parse(GetArg(args, "-supineForearmContactT", bridgeCfg.ForearmContactT.ToString(CultureInfo.InvariantCulture)), CultureInfo.InvariantCulture);
+                bridgeCfg.ContactClearanceMeters = float.Parse(GetArg(args, "-supineThighClearMm", (bridgeCfg.ContactClearanceMeters * 1000f).ToString(CultureInfo.InvariantCulture)), CultureInfo.InvariantCulture) * 0.001f;
+                bridgeCfg.FootSpreadHalfX = float.Parse(GetArg(args, "-supineFootSpreadHalfX", bridgeCfg.FootSpreadHalfX.ToString(CultureInfo.InvariantCulture)), CultureInfo.InvariantCulture);
+                bridgeCfg.FootZOffsetFromElbow = float.Parse(GetArg(args, "-supineFootZOffset", bridgeCfg.FootZOffsetFromElbow.ToString(CultureInfo.InvariantCulture)), CultureInfo.InvariantCulture);
+                bridgeCfg.HipsZOffsetFromArmMid = float.Parse(GetArg(args, "-supineHipsZOffset", bridgeCfg.HipsZOffsetFromArmMid.ToString(CultureInfo.InvariantCulture)), CultureInfo.InvariantCulture);
+                bridgeCfg.KneeOutwardDeg = float.Parse(GetArg(args, "-supineKneeOutwardDeg", bridgeCfg.KneeOutwardDeg.ToString(CultureInfo.InvariantCulture)), CultureInfo.InvariantCulture);
+                bridgeCfg.ToeOutwardDeg = float.Parse(GetArg(args, "-supineToeOutwardDeg", bridgeCfg.ToeOutwardDeg.ToString(CultureInfo.InvariantCulture)), CultureInfo.InvariantCulture);
+                bridgeCfg.ArmDownDeg = supineArmDownDeg;
+                bool alignHasamiPlug = string.Equals(GetArg(args, "-alignHasamiPlug", "false"), "true", StringComparison.OrdinalIgnoreCase);
+                bool showHasamiRefPlug = string.Equals(GetArg(args, "-showHasamiRefPlug", "false"), "true", StringComparison.OrdinalIgnoreCase);
+                bool enableMilltinaLegGrab = string.Equals(GetArg(args, "-enableMilltinaLegGrab", "false"), "true", StringComparison.OrdinalIgnoreCase);
+                float supineLiftCm = float.Parse(GetArg(args, "-supineLiftCm", "4.0"), CultureInfo.InvariantCulture);
+                float supineStrokeCap = float.Parse(GetArg(args, "-supineStrokeCap", "1.0"), CultureInfo.InvariantCulture);
+                float supineStrokeCycles = float.Parse(GetArg(args, "-supineStrokeCycles", "2.0"), CultureInfo.InvariantCulture);
 
                 RecordMotionClipsPreview(
                     scenePath, motionFolder, outputMp4, tileW, tileH, fps, minClipSec,
@@ -3170,7 +3186,9 @@ namespace VRGame.Editor.PipelineTools
                     supinePartnerPrefab, supinePartnerScale, supineLegSpreadDeg, supineArmDownDeg, supineGroinZOffset,
                     supineVerticalPlug, supinePlugBaseEmbed, supinePlugZOffset, supinePlugTiltDeg, supinePlugSternumClearMm,
                     supinePlugBreastPush, supinePlugBreastSquish, chestDeltaArg, kneeShiftArg,
-                    supinePlugFollowCleavage, supinePlugMaxYawDeg);
+                    supinePlugFollowCleavage, supinePlugMaxYawDeg,
+                    supinePoseMode, bridgeCfg, alignHasamiPlug, showHasamiRefPlug,
+                    enableMilltinaLegGrab, supineLiftCm, supineStrokeCap, supineStrokeCycles);
                 EditorApplication.Exit(0);
             }
             catch (Exception ex)
@@ -3221,7 +3239,15 @@ namespace VRGame.Editor.PipelineTools
             string chestHeightDeltaArg = "auto",
             string kneeBackShiftArg = "auto",
             bool supinePlugFollowCleavage = false,
-            float supinePlugMaxYawDeg = 35.0f)
+            float supinePlugMaxYawDeg = 35.0f,
+            string supinePoseMode = "flat",
+            SupinePartnerForearmBridgeSolver.Config? supineBridgeConfig = null,
+            bool alignHasamiPlug = false,
+            bool showHasamiRefPlug = false,
+            bool enableMilltinaLegGrab = false,
+            float supineLiftCm = 4.0f,
+            float supineStrokeCap = 1.0f,
+            float supineStrokeCycles = 2.0f)
         {
             if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
                 throw new InvalidOperationException("GPU rendering is required for preview capture. Run Unity without -nographics.");
@@ -3424,50 +3450,131 @@ namespace VRGame.Editor.PipelineTools
             GameObject supinePlugRoot = null;
             Material supinePlugMat = null;
             SupinePartnerPlacementTool.SupineVerticalPlugResult supinePlugRes = default;
+            SupinePartnerPlacementTool.SupineBridgeSpawnResult supineBridgeRes = default;
+            SupinePartnerForearmBridgeSolver supineBridgeSolver = null;
             float supineChestHeightDeltaY = 0f;
             float supineKneeBackShift = 0f;
+            float bridgeRefPlugLen = 0.135f;
+            float bridgeRefPlugRad = 0.017f;
+            bool isForearmBridgeMode = string.Equals(supinePoseMode, "forearmBridge", StringComparison.OrdinalIgnoreCase);
             if (!string.IsNullOrWhiteSpace(supinePartnerPrefab) && clips.Count > 0)
             {
-                supineChestHeightDeltaY = string.Equals(chestHeightDeltaArg, "auto", StringComparison.OrdinalIgnoreCase)
-                    ? AllFoursUpperBodyPostureRig.GetRecommendedChestDeltaY(ctrl)
-                    : float.Parse(chestHeightDeltaArg, CultureInfo.InvariantCulture);
-                supineKneeBackShift = string.Equals(kneeBackShiftArg, "auto", StringComparison.OrdinalIgnoreCase)
-                    ? AllFoursUpperBodyPostureRig.GetRecommendedKneeBackShift(ctrl)
-                    : float.Parse(kneeBackShiftArg, CultureInfo.InvariantCulture);
-                supineRes = SupinePartnerPlacementTool.SpawnAndPlaceSupinePartner(
-                    charGo, animator, ctrl, springBones, clips[0],
-                    supinePartnerPrefab, supinePartnerScale, supineLegSpreadDeg, supineArmDownDeg, supineGroinZOffset,
-                    runClearanceAudit: false, chestHeightDeltaY: supineChestHeightDeltaY, kneeBackShift: supineKneeBackShift);
-                supinePartnerGo = supineRes.Instance;
-                supinePartnerSmrs = supineRes.Renderers;
-                if (supinePartnerSmrs != null && supinePartnerSmrs.Length > 0)
+                if (isForearmBridgeMode)
                 {
-                    var pSwapped = SwapTransparentLilToonForBatchmode(supinePartnerSmrs);
-                    if (pSwapped != null && pSwapped.Count > 0) swappedMats.AddRange(pSwapped);
-                }
-                if (supineVerticalPlug && nippleMode == CleavageSocketMode.None)
-                {
-                    supinePlugRes = SupinePartnerPlacementTool.SolveSupineGroinVerticalPlug(
-                        charGo, animator, ctrl, gpz, springBones, clips[0], supineRes,
-                        supinePlugBaseEmbed, supinePlugZOffset, supinePlugTiltDeg, supinePlugSternumClearMm,
-                        supinePlugBreastPush, supinePlugBreastSquish, runGpzAudit: false, chestHeightDeltaY: supineChestHeightDeltaY, kneeBackShift: supineKneeBackShift,
-                        followCleavage: supinePlugFollowCleavage, maxYawDeg: supinePlugMaxYawDeg);
-                    supinePlugRoot = SupinePartnerPlacementTool.CreateSupineVerticalPlugVisual(supinePlugRes, out supinePlugMat);
-                    if (ctrl != null)
+                    var bCfg = supineBridgeConfig ?? SupinePartnerForearmBridgeSolver.Config.Default;
+                    bCfg.PlugBaseEmbedMeters = supinePlugBaseEmbed;
+                    if (alignHasamiPlug)
                     {
-                        ctrl.SetExternalPlugCapsule(
-                            supinePlugRes.PlugBaseWorld, supinePlugRes.PlugTipWorld,
-                            supinePlugRes.PlugRadiusM, supinePlugBreastPush, supinePlugBreastSquish);
-                        ctrl.SetExternalSupportSurface(supinePlugRes.PartnerSupportSurfaceY, 0.14f, 0.35f);
+                        // Run ComputeSeizaHasamiReferencePlug FIRST while character is still in upright rest pose,
+                        // then sample seated Milltina thigh surface vertices, then restore clean SoftBody/SMR state.
+                        SupinePartnerPlacementTool.ComputeSeizaHasamiReferencePlug(
+                            charGo, animator,
+                            out Vector3 refPlugBase, out Vector3 refPlugTip, out Vector3 refPlugAxis,
+                            out float refPlugRad, out float refPlugLen);
+                        bridgeRefPlugLen = refPlugLen;
+                        bridgeRefPlugRad = refPlugRad;
+                        Vector3[] mThighVerts = SupinePartnerPlacementTool.SampleMilltinaThighSurfaceVerts(charGo, animator, clips[0], out float mThighTopY);
+                        bCfg.UseTargetPlugAnchor = true;
+                        bCfg.TargetPlugBaseWorld = refPlugBase;
+                        bCfg.TargetPlugAxisWorld = refPlugAxis;
+                        bCfg.TargetLowestButtY = mThighTopY + 0.002f;
+                        bCfg.MilltinaThighSurfaceVerts = mThighVerts;
+                        bCfg.ButtOnThighClearanceMeters = 0.002f;
+
+                        if (showHasamiRefPlug)
+                        {
+                            var refPlugInfo = new SupinePartnerPlacementTool.SupineVerticalPlugResult
+                            {
+                                PlugBaseWorld = refPlugBase,
+                                PlugTipWorld = refPlugTip,
+                                PlugAxisWorld = refPlugAxis,
+                                PlugRotationWorld = Quaternion.LookRotation(refPlugAxis, Vector3.forward),
+                                PlugLengthM = refPlugLen,
+                                PlugRadiusM = refPlugRad
+                            };
+                            supinePlugRoot = SupinePartnerPlacementTool.CreateSupineVerticalPlugVisual(refPlugInfo, out supinePlugMat);
+                        }
                     }
-                    if (gpz != null)
+                    supineBridgeRes = SupinePartnerPlacementTool.SpawnSupineForearmBridgePartner(
+                        charGo, animator, clips[0], supinePartnerPrefab, supinePartnerScale, bCfg);
+                    supinePartnerGo = supineBridgeRes.Instance;
+                    supinePartnerSmrs = supineBridgeRes.Renderers;
+                    supineBridgeSolver = supineBridgeRes.Solver;
+                    // Anchor plug rigidly to partner's Hips at the calibrated lowest pose so it follows pelvis/crotch on every frame!
+                    if (supinePlugRoot != null && supineBridgeSolver != null && supineBridgeSolver.PartnerAnimator != null)
                     {
-                        gpz.activeSocketMode = CleavageSocketMode.Vertical;
-                        gpz.worldPlugTransform = supinePlugRoot.transform;
-                        gpz.enableSoftPlugTilt = false;
-                        gpz.enableCleavageDent = true;
-                        gpz.enableRodShadow = true;
-                        gpz.SetExternalUndersideSquishPlane(true, supinePlugRes.PartnerSupportSurfaceY, 1.0f, 0.062f, 0.008f, 0.65f, 0.26f);
+                        supineBridgeSolver.ApplyLowestPose();
+                        Transform pHips = supineBridgeSolver.PartnerAnimator.GetBoneTransform(HumanBodyBones.Hips);
+                        if (pHips != null)
+                            supinePlugRoot.transform.SetParent(pHips, worldPositionStays: true);
+                        if (enableMilltinaLegGrab && gpz != null)
+                        {
+                            gpz.activeSocketMode = CleavageSocketMode.Vertical;
+                            gpz.worldPlugTransform = supinePlugRoot.transform;
+                            gpz.enableSoftPlugTilt = false;
+                            gpz.enableCleavageDent = true;
+                            gpz.enableRodShadow = true;
+                        }
+                    }
+                    if (supinePartnerSmrs != null && supinePartnerSmrs.Length > 0)
+                    {
+                        var pSwapped = SwapTransparentLilToonForBatchmode(supinePartnerSmrs);
+                        if (pSwapped != null && pSwapped.Count > 0) swappedMats.AddRange(pSwapped);
+                    }
+                    // Guarantee Milltina SMRs & SoftBody stay unlocked after reference calibration passes
+                    for (int i = 0; i < smrs.Length; i++)
+                    {
+                        if (smrs[i] != null)
+                        {
+                            smrs[i].forceMatrixRecalculationPerRender = true;
+                            smrs[i].updateWhenOffscreen = true;
+                        }
+                    }
+                    if (ctrl != null) ctrl.ResetSimulationState();
+                }
+                else
+                {
+                    supineChestHeightDeltaY = string.Equals(chestHeightDeltaArg, "auto", StringComparison.OrdinalIgnoreCase)
+                        ? AllFoursUpperBodyPostureRig.GetRecommendedChestDeltaY(ctrl)
+                        : float.Parse(chestHeightDeltaArg, CultureInfo.InvariantCulture);
+                    supineKneeBackShift = string.Equals(kneeBackShiftArg, "auto", StringComparison.OrdinalIgnoreCase)
+                        ? AllFoursUpperBodyPostureRig.GetRecommendedKneeBackShift(ctrl)
+                        : float.Parse(kneeBackShiftArg, CultureInfo.InvariantCulture);
+                    supineRes = SupinePartnerPlacementTool.SpawnAndPlaceSupinePartner(
+                        charGo, animator, ctrl, springBones, clips[0],
+                        supinePartnerPrefab, supinePartnerScale, supineLegSpreadDeg, supineArmDownDeg, supineGroinZOffset,
+                        runClearanceAudit: false, chestHeightDeltaY: supineChestHeightDeltaY, kneeBackShift: supineKneeBackShift);
+                    supinePartnerGo = supineRes.Instance;
+                    supinePartnerSmrs = supineRes.Renderers;
+                    if (supinePartnerSmrs != null && supinePartnerSmrs.Length > 0)
+                    {
+                        var pSwapped = SwapTransparentLilToonForBatchmode(supinePartnerSmrs);
+                        if (pSwapped != null && pSwapped.Count > 0) swappedMats.AddRange(pSwapped);
+                    }
+                    if (supineVerticalPlug && nippleMode == CleavageSocketMode.None)
+                    {
+                        supinePlugRes = SupinePartnerPlacementTool.SolveSupineGroinVerticalPlug(
+                            charGo, animator, ctrl, gpz, springBones, clips[0], supineRes,
+                            supinePlugBaseEmbed, supinePlugZOffset, supinePlugTiltDeg, supinePlugSternumClearMm,
+                            supinePlugBreastPush, supinePlugBreastSquish, runGpzAudit: false, chestHeightDeltaY: supineChestHeightDeltaY, kneeBackShift: supineKneeBackShift,
+                            followCleavage: supinePlugFollowCleavage, maxYawDeg: supinePlugMaxYawDeg);
+                        supinePlugRoot = SupinePartnerPlacementTool.CreateSupineVerticalPlugVisual(supinePlugRes, out supinePlugMat);
+                        if (ctrl != null)
+                        {
+                            ctrl.SetExternalPlugCapsule(
+                                supinePlugRes.PlugBaseWorld, supinePlugRes.PlugTipWorld,
+                                supinePlugRes.PlugRadiusM, supinePlugBreastPush, supinePlugBreastSquish);
+                            ctrl.SetExternalSupportSurface(supinePlugRes.PartnerSupportSurfaceY, 0.14f, 0.35f);
+                        }
+                        if (gpz != null)
+                        {
+                            gpz.activeSocketMode = CleavageSocketMode.Vertical;
+                            gpz.worldPlugTransform = supinePlugRoot.transform;
+                            gpz.enableSoftPlugTilt = false;
+                            gpz.enableCleavageDent = true;
+                            gpz.enableRodShadow = true;
+                            gpz.SetExternalUndersideSquishPlane(true, supinePlugRes.PartnerSupportSurfaceY, 1.0f, 0.062f, 0.008f, 0.65f, 0.26f);
+                        }
                     }
                 }
             }
@@ -3539,8 +3646,10 @@ namespace VRGame.Editor.PipelineTools
                 Vector3 bMax = new Vector3(float.MinValue, float.MinValue, float.MinValue);
                 if (supinePartnerGo != null)
                 {
-                    bMin = Vector3.Min(bMin, supineRes.PartnerBoundsMin);
-                    bMax = Vector3.Max(bMax, supineRes.PartnerBoundsMax);
+                    Vector3 pBMin = isForearmBridgeMode ? supineBridgeRes.BoundsMin : supineRes.PartnerBoundsMin;
+                    Vector3 pBMax = isForearmBridgeMode ? supineBridgeRes.BoundsMax : supineRes.PartnerBoundsMax;
+                    bMin = Vector3.Min(bMin, pBMin);
+                    bMax = Vector3.Max(bMax, pBMax);
                 }
                 foreach (var clip in clips)
                 {
@@ -3685,12 +3794,67 @@ namespace VRGame.Editor.PipelineTools
                     if (Mathf.Abs(supineChestHeightDeltaY) > 1e-5f || Mathf.Abs(supineKneeBackShift) > 1e-5f)
                         AllFoursUpperBodyPostureRig.ApplyUpperBodyHeightDelta(animator, supineChestHeightDeltaY, out _, out _, kneeBackShiftMeters: supineKneeBackShift);
                     if (ctrl != null) ctrl.ResetSimulationState();
+                    float smoothedBridgeWaistY = -1f;
                     for (int w = 0; w < 24; w++)
                     {
-                        clipPlayable.SetTime((w * dt) % clipLen);
+                        double warmT = enableMilltinaLegGrab ? 0.0 : ((w * dt) % clipLen);
+                        clipPlayable.SetTime(warmT);
                         graph.Evaluate(0f);
                         if (Mathf.Abs(supineChestHeightDeltaY) > 1e-5f || Mathf.Abs(supineKneeBackShift) > 1e-5f)
                             AllFoursUpperBodyPostureRig.ApplyUpperBodyHeightDelta(animator, supineChestHeightDeltaY, out _, out _, kneeBackShiftMeters: supineKneeBackShift);
+                        if (supineBridgeSolver != null)
+                        {
+                            if (enableMilltinaLegGrab)
+                            {
+                                // Settle strictly at the lowest resting pose (lift01=0) so frame 0 begins at the very bottom!
+                                float effectiveLiftM = Mathf.Max(0f, supineLiftCm * 0.01f * Mathf.Clamp(supineStrokeCap, 0.1f, 1.0f));
+                                supineBridgeSolver.StepLegGrabLiftPose(
+                                    animator, 0f, effectiveLiftM,
+                                    SupinePartnerForearmBridgeSolver.ThighGrabConfig.Default, out _);
+                                if (ctrl != null && supinePlugRoot != null)
+                                {
+                                    Vector3 pBaseLive = supinePlugRoot.transform.position;
+                                    Vector3 pTipLive = pBaseLive + supinePlugRoot.transform.forward * bridgeRefPlugLen;
+                                    // Gentle cleavage parting ONLY (squishGain=0 so breasts never flatten from the front!)
+                                    ctrl.SetExternalPlugCapsule(pBaseLive, pTipLive, bridgeRefPlugRad, 0.22f, 0.0f);
+                                }
+                                if (ctrl != null && ctrl.breastLeft != null && ctrl.breastRight != null)
+                                {
+                                    float xlT = Mathf.Clamp01((ctrl.rigTuning.collisionRadius - 0.072f) / 0.008f);
+                                    Vector3 charFwd = charGo != null ? charGo.transform.forward : Vector3.forward;
+                                    // On PlusXL, anchor sampling Z to fixed breast parent (Chest) so forward breast drape slide never feeds back!
+                                    Vector3 anchorL = (xlT > 0.01f && ctrl.breastLeft.parent != null)
+                                        ? new Vector3(ctrl.breastLeft.position.x, ctrl.breastLeft.position.y, ctrl.breastLeft.parent.position.z)
+                                        : ctrl.breastLeft.position;
+                                    Vector3 anchorR = (xlT > 0.01f && ctrl.breastRight.parent != null)
+                                        ? new Vector3(ctrl.breastRight.position.x, ctrl.breastRight.position.y, ctrl.breastRight.parent.position.z)
+                                        : ctrl.breastRight.position;
+                                    Vector3 moundL = anchorL + charFwd * 0.135f;
+                                    Vector3 moundR = anchorR + charFwd * 0.135f;
+                                    float waistTopY = supineBridgeSolver.MeasurePelvisTopSurfaceYUnderBreasts(
+                                        moundL, moundR, out _, out _);
+                                    if (smoothedBridgeWaistY < 0f) smoothedBridgeWaistY = waistTopY;
+                                    else smoothedBridgeWaistY = Mathf.Lerp(smoothedBridgeWaistY, waistTopY, 1f - Mathf.Exp(-18f * dt));
+                                    float supportSurfaceY = smoothedBridgeWaistY + Mathf.Lerp(0.001f, 0.005f, xlT);
+                                    // squishGain=0 preserves full round gravity-draped silhouette (no front-to-back pancake squish!)
+                                    ctrl.SetExternalSupportSurface(supportSurfaceY, 0.85f, 0.0f);
+                                    if (gpz != null)
+                                    {
+                                        gpz.SetExternalUndersideSquishPlane(
+                                            true, supportSurfaceY,
+                                            Mathf.Lerp(0.80f, 1.00f, xlT),
+                                            Mathf.Lerp(0.026f, 0.076f, xlT),
+                                            Mathf.Lerp(0.022f, 0.018f, xlT),
+                                            Mathf.Lerp(0.42f, 0.56f, xlT),
+                                            0.24f);
+                                    }
+                                }
+                            }
+                            else
+                            {
+                                supineBridgeSolver.StepPose(animator);
+                            }
+                        }
                         foreach (var sb in springBones) if (sb != null && sb.isActiveAndEnabled) sb.ManualUpdate(dt);
                         if (ctrl != null) ctrl.StepSoftBody(dt);
                         if (supinePlugFollowCleavage && supinePlugRoot != null && ctrl != null)
@@ -3748,12 +3912,67 @@ namespace VRGame.Editor.PipelineTools
 
                     for (int f = 0; f < segFrames; f++)
                     {
-                        float elapsed = (24 + f) * dt;
+                        float elapsed = (enableMilltinaLegGrab ? f : (24 + f)) * dt;
                         double sampleT = elapsed % clipLen;
                         clipPlayable.SetTime(sampleT);
                         graph.Evaluate(0f);
                         if (Mathf.Abs(supineChestHeightDeltaY) > 1e-5f || Mathf.Abs(supineKneeBackShift) > 1e-5f)
                             AllFoursUpperBodyPostureRig.ApplyUpperBodyHeightDelta(animator, supineChestHeightDeltaY, out _, out _, kneeBackShiftMeters: supineKneeBackShift);
+                        if (supineBridgeSolver != null)
+                        {
+                            if (enableMilltinaLegGrab)
+                            {
+                                // Start strictly at bottom (f=0 -> lift01=0), reverse smoothly at strokeCap (e.g. 2/3) cutting off everything above!
+                                float phase01 = (float)(sampleT / Math.Max(1e-4, clipLen));
+                                float lift01 = 0.5f * (1f - Mathf.Cos(2f * Mathf.PI * Mathf.Max(0.5f, supineStrokeCycles) * phase01));
+                                float effectiveLiftM = Mathf.Max(0f, supineLiftCm * 0.01f * Mathf.Clamp(supineStrokeCap, 0.1f, 1.0f));
+                                supineBridgeSolver.StepLegGrabLiftPose(
+                                    animator, lift01, effectiveLiftM,
+                                    SupinePartnerForearmBridgeSolver.ThighGrabConfig.Default, out _);
+                                if (ctrl != null && supinePlugRoot != null)
+                                {
+                                    Vector3 pBaseLive = supinePlugRoot.transform.position;
+                                    Vector3 pTipLive = pBaseLive + supinePlugRoot.transform.forward * bridgeRefPlugLen;
+                                    // Gentle cleavage parting ONLY (squishGain=0 so breasts never flatten from the front!)
+                                    ctrl.SetExternalPlugCapsule(pBaseLive, pTipLive, bridgeRefPlugRad, 0.22f, 0.0f);
+                                }
+                                if (ctrl != null && ctrl.breastLeft != null && ctrl.breastRight != null)
+                                {
+                                    float xlT = Mathf.Clamp01((ctrl.rigTuning.collisionRadius - 0.072f) / 0.008f);
+                                    Vector3 charFwd = charGo != null ? charGo.transform.forward : Vector3.forward;
+                                    // On PlusXL, anchor sampling Z to fixed breast parent (Chest) so forward breast drape slide never feeds back!
+                                    Vector3 anchorL = (xlT > 0.01f && ctrl.breastLeft.parent != null)
+                                        ? new Vector3(ctrl.breastLeft.position.x, ctrl.breastLeft.position.y, ctrl.breastLeft.parent.position.z)
+                                        : ctrl.breastLeft.position;
+                                    Vector3 anchorR = (xlT > 0.01f && ctrl.breastRight.parent != null)
+                                        ? new Vector3(ctrl.breastRight.position.x, ctrl.breastRight.position.y, ctrl.breastRight.parent.position.z)
+                                        : ctrl.breastRight.position;
+                                    Vector3 moundL = anchorL + charFwd * 0.135f;
+                                    Vector3 moundR = anchorR + charFwd * 0.135f;
+                                    float waistTopY = supineBridgeSolver.MeasurePelvisTopSurfaceYUnderBreasts(
+                                        moundL, moundR, out _, out _);
+                                    if (smoothedBridgeWaistY < 0f) smoothedBridgeWaistY = waistTopY;
+                                    else smoothedBridgeWaistY = Mathf.Lerp(smoothedBridgeWaistY, waistTopY, 1f - Mathf.Exp(-18f * dt));
+                                    float supportSurfaceY = smoothedBridgeWaistY + Mathf.Lerp(0.001f, 0.005f, xlT);
+                                    // squishGain=0 preserves full round gravity-draped silhouette (no front-to-back pancake squish!)
+                                    ctrl.SetExternalSupportSurface(supportSurfaceY, 0.85f, 0.0f);
+                                    if (gpz != null)
+                                    {
+                                        gpz.SetExternalUndersideSquishPlane(
+                                            true, supportSurfaceY,
+                                            Mathf.Lerp(0.80f, 1.00f, xlT),
+                                            Mathf.Lerp(0.026f, 0.076f, xlT),
+                                            Mathf.Lerp(0.022f, 0.018f, xlT),
+                                            Mathf.Lerp(0.42f, 0.56f, xlT),
+                                            0.24f);
+                                    }
+                                }
+                            }
+                            else
+                            {
+                                supineBridgeSolver.StepPose(animator);
+                            }
+                        }
 
                         foreach (var sb in springBones)
                         {

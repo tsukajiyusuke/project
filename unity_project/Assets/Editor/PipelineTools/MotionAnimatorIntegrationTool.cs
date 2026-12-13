@@ -81,6 +81,14 @@ namespace VRGame.Editor.PipelineTools
             return postureMode == 2 && motionIndex == 1;
         }
 
+        public static bool IsSeizaForearmLegGrabState(int postureMode, int motionIndex, string stateName = null)
+        {
+            if (!string.IsNullOrEmpty(stateName) &&
+                stateName.IndexOf("ForearmLegGrab", StringComparison.OrdinalIgnoreCase) >= 0)
+                return true;
+            return postureMode == 1 && motionIndex == 7;
+        }
+
         public static bool IsExternalBreastGrabState(int postureMode, int motionIndex, string stateName, out bool isLeft)
         {
             if (!string.IsNullOrEmpty(stateName))
@@ -317,6 +325,24 @@ namespace VRGame.Editor.PipelineTools
                     selfHandBhv.supinePlugFollowCleavage = isTwistFollow;
                     selfHandBhv.supinePlugMaxYawDeg = 42.0f;
                     selfHandBhv.cleavageSocketMode = CleavageSocketMode.Vertical;
+                }
+                else if (IsSeizaForearmLegGrabState(sp.PostureMode, sp.MotionIndex, sp.StateName))
+                {
+                    selfHandBhv.enableBodyFit = false;
+                    selfHandBhv.bodyFitWeight = 0f;
+                    selfHandBhv.enableSelfHandGrab = false;
+                    selfHandBhv.selfGrabWeight = 0f;
+                    selfHandBhv.underLiftHeightMeters = 0f;
+                    selfHandBhv.squeezeStrength = 0f;
+                    selfHandBhv.liftFollowGain = 0f;
+                    selfHandBhv.palmAdhesionStrength = 0f;
+                    selfHandBhv.blendSpeed = 10.0f;
+                    selfHandBhv.clearOnStateExit = true;
+                    selfHandBhv.overrideContactMode = false;
+                    selfHandBhv.stateContactMode = HandContactMode.BreastSurfaceSocketIK;
+                    selfHandBhv.enableExternalBreastGrab = false;
+                    selfHandBhv.enableAllFoursPosture = false;
+                    selfHandBhv.cleavageSocketMode = CleavageSocketMode.Normal;
                 }
                 else if (IsExternalBreastGrabState(sp.PostureMode, sp.MotionIndex, sp.StateName, out bool extIsLeft))
                 {
@@ -679,7 +705,24 @@ namespace VRGame.Editor.PipelineTools
 
                 // Attach reusable SelfHandBreastStateBehaviour (3-body-variant auto-fit + self-hand breast grab/squeeze)
                 var selfHandBhv = st.AddStateMachineBehaviour<SelfHandBreastStateBehaviour>();
-                if (IsExternalBreastGrabState(sp.PostureMode, sp.MotionIndex, sp.StateName, out bool extIsLeft))
+                if (IsSeizaForearmLegGrabState(sp.PostureMode, sp.MotionIndex, sp.StateName))
+                {
+                    selfHandBhv.enableBodyFit = false;
+                    selfHandBhv.bodyFitWeight = 0f;
+                    selfHandBhv.enableSelfHandGrab = false;
+                    selfHandBhv.selfGrabWeight = 0f;
+                    selfHandBhv.underLiftHeightMeters = 0f;
+                    selfHandBhv.squeezeStrength = 0f;
+                    selfHandBhv.liftFollowGain = 0f;
+                    selfHandBhv.palmAdhesionStrength = 0f;
+                    selfHandBhv.blendSpeed = 10.0f;
+                    selfHandBhv.clearOnStateExit = true;
+                    selfHandBhv.overrideContactMode = false;
+                    selfHandBhv.stateContactMode = HandContactMode.BreastSurfaceSocketIK;
+                    selfHandBhv.enableExternalBreastGrab = false;
+                    selfHandBhv.cleavageSocketMode = CleavageSocketMode.Normal;
+                }
+                else if (IsExternalBreastGrabState(sp.PostureMode, sp.MotionIndex, sp.StateName, out bool extIsLeft))
                 {
                     selfHandBhv.enableBodyFit = false;
                     selfHandBhv.bodyFitWeight = 0f;
@@ -1200,7 +1243,7 @@ namespace VRGame.Editor.PipelineTools
                 {
                     foreach (var sp in specs)
                     {
-                        if (sp.MotionIndex >= 4 && !IsExternalBreastGrabState(sp.PostureMode, sp.MotionIndex, sp.StateName, out _) && !IsAllFoursSupineGrindState(sp.PostureMode, sp.MotionIndex, sp.StateName))
+                        if (sp.MotionIndex >= 4 && !IsExternalBreastGrabState(sp.PostureMode, sp.MotionIndex, sp.StateName, out _) && !IsAllFoursSupineGrindState(sp.PostureMode, sp.MotionIndex, sp.StateName) && !IsSeizaForearmLegGrabState(sp.PostureMode, sp.MotionIndex, sp.StateName))
                             clipTestList.Add((sp.StateName, sp.PostureMode, sp.MotionIndex));
                     }
                 }
@@ -1522,12 +1565,13 @@ namespace VRGame.Editor.PipelineTools
                     }
                     sb.ClearExternalBreastHolds();
                     gpz.SetExternalTwoHandBreastGrab(false);
+                    bool isLegGrabState = IsSeizaForearmLegGrabState(posture, mIdx);
                     CleavageSocketMode mode = (posture == 0 && mIdx < 2) ? CleavageSocketMode.Vertical : CleavageSocketMode.Normal;
                     HandContactMode recMode = GetRecommendedContactMode(posture, mIdx);
-                    bool hasModeOverride = recMode != HandContactMode.BreastSurfaceSocketIK;
-                    float stateLiftGain = GetRecommendedLiftFollowGain(posture, mIdx);
-                    float stateUnderLift = GetRecommendedUnderLiftHeightMeters(posture, mIdx);
-                    float stateSqueeze = GetRecommendedSqueezeStrength(posture, mIdx);
+                    bool hasModeOverride = !isLegGrabState && recMode != HandContactMode.BreastSurfaceSocketIK;
+                    float stateLiftGain = isLegGrabState ? 0f : GetRecommendedLiftFollowGain(posture, mIdx);
+                    float stateUnderLift = isLegGrabState ? 0f : GetRecommendedUnderLiftHeightMeters(posture, mIdx);
+                    float stateSqueeze = isLegGrabState ? 0f : GetRecommendedSqueezeStrength(posture, mIdx);
 
                     // Pass 1: Sample 1 full cycle to find mean socket trajectory & extreme insertion frame!
                     anim.runtimeAnimatorController = controller;
@@ -1539,8 +1583,9 @@ namespace VRGame.Editor.PipelineTools
                     anim.Update(0f);
                     if (hasModeOverride) rig.SetContactModeOverride(true, recMode);
                     else rig.ClearContactModeOverride();
-                    rig.ResetWeightsImmediate(1f, 1f, stateSqueeze, stateLiftGain, 1.0f, stateUnderLift);
-                    rig.SetInteractionTargets(1f, 1f, stateSqueeze, stateLiftGain, 10f, 1.0f, stateUnderLift, mode);
+                    float fitW = isLegGrabState ? 0f : 1f;
+                    rig.ResetWeightsImmediate(fitW, fitW, stateSqueeze, stateLiftGain, fitW, stateUnderLift);
+                    rig.SetInteractionTargets(fitW, fitW, stateSqueeze, stateLiftGain, 10f, fitW, stateUnderLift, mode);
                     gpz.activeSocketMode = mode;
                     sb.ResetSimulationState();
                     for (int w = 0; w < 15; w++)

@@ -1863,6 +1863,126 @@ namespace VRGame.Editor.PipelineTools
             }
         }
 
+        /// <summary>
+        /// Non-destructively clones a Humanoid AnimationClip and remaps Left/Right Forearm Stretch
+        /// (plus optional Arm Down-Up bias) while keeping lower body, spine, head, shoulders, fingers,
+        /// FootIK, and loop closure bit-identical.
+        ///   -lowerExtend: adds to the lower (extended, max) forearm end (positive = lowers forearm further down)
+        ///   -upperOffset: adds to the upper (flexed, min) forearm end (positive = lowers upper peak slightly)
+        /// </summary>
+        public static void AdjustForearmRangeBatch()
+        {
+            try
+            {
+                string[] args = Environment.GetCommandLineArgs();
+                string sourceClipPath = GetArg(args, "-sourceClip", "");
+                if (string.IsNullOrWhiteSpace(sourceClipPath))
+                    throw new ArgumentException("Missing required argument: -sourceClip <Assets/...anim>");
+
+                string outputFolder = GetArg(args, "-outputFolder", Path.GetDirectoryName(sourceClipPath)?.Replace("\\", "/") ?? "Assets/GameCharacters/Common/Motions/Seiza_Forearm_Derived");
+                string clipName = GetArg(args, "-clipName", Path.GetFileNameWithoutExtension(sourceClipPath) + "_forearm");
+                float lowerExtend = float.Parse(GetArg(args, "-lowerExtend", "0.0"), CultureInfo.InvariantCulture);
+                float upperOffset = float.Parse(GetArg(args, "-upperOffset", "0.0"), CultureInfo.InvariantCulture);
+                float armDownBias = float.Parse(GetArg(args, "-armDownBias", "0.0"), CultureInfo.InvariantCulture);
+
+                var srcClip = AssetDatabase.LoadAssetAtPath<AnimationClip>(sourceClipPath);
+                if (srcClip == null) throw new FileNotFoundException($"Source AnimationClip not found: {sourceClipPath}");
+
+                EnsureAssetFolder(outputFolder);
+                string outAssetPath = $"{outputFolder.TrimEnd('/')}/{clipName}.anim";
+
+                var outClip = new AnimationClip { name = clipName, frameRate = srcClip.frameRate };
+                var bindings = AnimationUtility.GetCurveBindings(srcClip);
+                float oldMin = 0f, oldMax = 0f, newMin = 0f, newMax = 0f;
+                bool recordedStats = false;
+
+                foreach (var b in bindings)
+                {
+                    var c = AnimationUtility.GetEditorCurve(srcClip, b);
+                    if (c == null) continue;
+                    var keys = c.keys;
+                    var newKeys = new Keyframe[keys.Length];
+
+                    if (b.type == typeof(Animator) && string.IsNullOrEmpty(b.path) &&
+                        (b.propertyName == "Left Forearm Stretch" || b.propertyName == "Right Forearm Stretch") &&
+                        keys.Length > 0)
+                    {
+                        float mn = float.MaxValue, mx = float.MinValue;
+                        for (int i = 0; i < keys.Length; i++)
+                        {
+                            if (keys[i].value < mn) mn = keys[i].value;
+                            if (keys[i].value > mx) mx = keys[i].value;
+                        }
+                        float span = Mathf.Max(1e-5f, mx - mn);
+                        float scale = (span + lowerExtend - upperOffset) / span;
+                        float rMin = float.MaxValue, rMax = float.MinValue;
+                        for (int i = 0; i < keys.Length; i++)
+                        {
+                            Keyframe k = keys[i];
+                            float t = Mathf.Clamp01((k.value - mn) / span); // 0=upper (flexed min), 1=lower (extended max)
+                            float nv = Mathf.Clamp(k.value + upperOffset * (1f - t) + lowerExtend * t, -1.0f, 1.0f);
+                            k.value = nv;
+                            k.inTangent *= scale;
+                            k.outTangent *= scale;
+                            newKeys[i] = k;
+                            if (nv < rMin) rMin = nv;
+                            if (nv > rMax) rMax = nv;
+                        }
+                        if (!recordedStats)
+                        {
+                            oldMin = mn; oldMax = mx; newMin = rMin; newMax = rMax;
+                            recordedStats = true;
+                        }
+                        AnimationUtility.SetEditorCurve(outClip, b, new AnimationCurve(newKeys));
+                    }
+                    else if (Mathf.Abs(armDownBias) > 1e-5f && b.type == typeof(Animator) && string.IsNullOrEmpty(b.path) &&
+                             (b.propertyName == "Left Arm Down-Up" || b.propertyName == "Right Arm Down-Up") &&
+                             keys.Length > 0)
+                    {
+                        for (int i = 0; i < keys.Length; i++)
+                        {
+                            Keyframe k = keys[i];
+                            k.value = Mathf.Clamp(k.value + armDownBias, -1.0f, 1.0f);
+                            newKeys[i] = k;
+                        }
+                        AnimationUtility.SetEditorCurve(outClip, b, new AnimationCurve(newKeys));
+                    }
+                    else
+                    {
+                        AnimationUtility.SetEditorCurve(outClip, b, new AnimationCurve(keys));
+                    }
+                }
+
+                var settings = AnimationUtility.GetAnimationClipSettings(srcClip);
+                AnimationUtility.SetAnimationClipSettings(outClip, settings);
+
+                if (File.Exists(Path.GetFullPath(Path.Combine(Application.dataPath, "..", outAssetPath))))
+                    AssetDatabase.DeleteAsset(outAssetPath);
+                AssetDatabase.CreateAsset(outClip, outAssetPath);
+                AssetDatabase.SaveAssets();
+                AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+
+                Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                    "FOREARM_RANGE_DIAG: Src={0} Out={1} ForearmStretch=[{2:F3}..{3:F3}]->[{4:F3}..{5:F3}] LowerExtend={6:+0.000;-0.000} UpperOffset={7:+0.000;-0.000} ArmDownBias={8:+0.000;-0.000}",
+                    sourceClipPath, outAssetPath, oldMin, oldMax, newMin, newMax, lowerExtend, upperOffset, armDownBias));
+                string json = "{"
+                    + "\"status\":\"ok\""
+                    + ",\"clip_path\":\"" + outAssetPath + "\""
+                    + ",\"old_min\":" + oldMin.ToString("F4", CultureInfo.InvariantCulture)
+                    + ",\"old_max\":" + oldMax.ToString("F4", CultureInfo.InvariantCulture)
+                    + ",\"new_min\":" + newMin.ToString("F4", CultureInfo.InvariantCulture)
+                    + ",\"new_max\":" + newMax.ToString("F4", CultureInfo.InvariantCulture)
+                    + "}";
+                Debug.Log("RESULT_JSON:" + json);
+                EditorApplication.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("FOREARM_RANGE_ERROR: " + ex);
+                EditorApplication.Exit(1);
+            }
+        }
+
         private static string GetArg(string[] args, string key, string fallback)
         {
             for (int i = 0; i < args.Length - 1; i++)

@@ -1332,6 +1332,7 @@ MonoBehaviour:
     radius: 0.06
     pushStrength: 1
   linkedHandRig: {fileID: 4137362644990067385}
+  linkedAllFours: {fileID: 0}
 --- !u!114 &4137362644990067385
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1491,6 +1492,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.AllFoursUpperBodyPostureController
   animator: {fileID: 7407659157732387105}
   softBody: {fileID: 4552472364589445052}
+  gpz: {fileID: 0}
   allFoursActive: 0
   cow0ChestDeltaY: -0.015
   plusXlChestDeltaY: 0.005

@@ -144,6 +144,11 @@ namespace VRGame.SoftBody
             public SoftBodyContactSource activeGrabber;
             public Vector3 externalHoldWorldAnchor;
             public bool hasExternalHoldWorldAnchor;
+            public float prevExtSupportLiftY;
+            public float smoothedExtSupportLiftY;
+            public float smoothedExtSupportFwdSlide;
+            public float extSupportBasePen;
+            public bool hasExtSupportBasePen;
         }
 
         private BreastRuntimeState _stateL;
@@ -464,6 +469,11 @@ namespace VRGame.SoftBody
             _stateL.activeGrabber = null;
             _stateL.externalHoldWorldAnchor = Vector3.zero;
             _stateL.hasExternalHoldWorldAnchor = false;
+            _stateL.prevExtSupportLiftY = 0f;
+            _stateL.smoothedExtSupportLiftY = 0f;
+            _stateL.smoothedExtSupportFwdSlide = 0f;
+            _stateL.extSupportBasePen = 0f;
+            _stateL.hasExtSupportBasePen = false;
 
             _stateR.stage1Offset = Vector3.zero;
             _stateR.stage1Velocity = Vector3.zero;
@@ -485,6 +495,11 @@ namespace VRGame.SoftBody
             _stateR.activeGrabber = null;
             _stateR.externalHoldWorldAnchor = Vector3.zero;
             _stateR.hasExternalHoldWorldAnchor = false;
+            _stateR.prevExtSupportLiftY = 0f;
+            _stateR.smoothedExtSupportLiftY = 0f;
+            _stateR.smoothedExtSupportFwdSlide = 0f;
+            _stateR.extSupportBasePen = 0f;
+            _stateR.hasExtSupportBasePen = false;
 
             if (breastSpringBone != null)
             {
@@ -988,25 +1003,97 @@ namespace VRGame.SoftBody
                 else LastPlugContactPenR = 0f;
             }
 
-            // 5a-3. Optional external horizontal support surface cushion & volume-preserving squish (e.g., supine partner torso)
+            // 5a-3. Optional external horizontal support surface cushion & volume-preserving squish (e.g., supine partner torso/waist)
+            bool dynamicRideSurface = _extSupportSurfaceEnabled && _extSupportLiftShare > 0.30f;
+            float extSupportUpLiftY = 0f;
+            float extSupportFwdSlide = 0f;
+            float extSupportRawPen = 0f;
+            float xlRideT = Mathf.Clamp01((rigTuning.collisionRadius - 0.072f) / 0.008f);
+            float cow0RideT = (1f - Mathf.Clamp01(rigTuning.breastsCowWeight / 100f)) * (1f - xlRideT);
             if (_extSupportSurfaceEnabled)
             {
                 Vector3 liveHangCenterW = breast.parent.TransformPoint(st.restLocalPos) +
                                           chestBone.TransformDirection(st.smoothedGravTarget + restFwd * (len * 0.62f));
                 float breastBotApproxY = liveHangCenterW.y - rigTuning.collisionRadius * 0.95f;
                 float surfPen = Mathf.Max(0f, _extSupportSurfaceY - breastBotApproxY);
+                extSupportRawPen = surfPen;
                 if (isLeft) LastSupportPenL = surfPen;
                 else LastSupportPenR = surfPen;
                 if (surfPen > 1e-4f)
                 {
-                    Vector3 liftChest = chestBone.InverseTransformDirection(Vector3.up * (surfPen * _extSupportLiftShare));
-                    contactPushChest += liftChest;
+                    if (dynamicRideSurface)
+                    {
+                        // Track lowest-phase resting penetration so the dynamic waist stroke above rest translates
+                        // with generous, lively amplitude (~16..20mm) without pre-saturating at the bottom pose!
+                        if (!st.hasExtSupportBasePen)
+                        {
+                            st.extSupportBasePen = surfPen;
+                            st.hasExtSupportBasePen = true;
+                        }
+                        else if (surfPen < st.extSupportBasePen)
+                        {
+                            st.extSupportBasePen = Mathf.Lerp(st.extSupportBasePen, surfPen, 1f - Mathf.Exp(-4f * dt));
+                        }
+                        else
+                        {
+                            // Very slow upward drift so periodic troughs anchor the baseline cleanly
+                            st.extSupportBasePen = Mathf.Lerp(st.extSupportBasePen, surfPen, 1f - Mathf.Exp(-0.15f * dt));
+                        }
+                        float cow100RideT = (1f - xlRideT) * (1f - cow0RideT);
+                        float baseLiftCap = Mathf.Lerp(0.011f, 0.042f, xlRideT);
+                        float baseLiftGain = Mathf.Lerp(0.25f, 0.56f, xlRideT);
+                        float baseLift = SoftClamp(st.extSupportBasePen * baseLiftGain, 0f, baseLiftCap);
+                        float deltaPen = Mathf.Max(0f, surfPen - st.extSupportBasePen);
+                        float maxRideUp = Mathf.Lerp(Mathf.Lerp(0.038f, 0.027f, cow0RideT), 0.070f, xlRideT);
+                        float targetLiftY = SoftClamp(baseLift + deltaPen * _extSupportLiftShare * 1.18f, 0f, maxRideUp);
+                        float targetFwdSlide = 0f;
+                        if (xlRideT > 1e-3f)
+                            targetFwdSlide = SoftClamp(surfPen * 0.36f * xlRideT, 0f, 0.032f * xlRideT);
+                        else if (cow100RideT > 1e-3f)
+                            targetFwdSlide = SoftClamp(surfPen * 0.16f * cow100RideT, 0f, 0.011f * cow100RideT);
+
+                        // Smooth exponential filter eliminates any single-frame micro-step jitter while staying responsive
+                        float rideFollow = 1f - Mathf.Exp(-14f * dt);
+                        if (st.smoothedExtSupportLiftY <= 1e-6f && st.prevExtSupportLiftY <= 1e-6f)
+                        {
+                            st.smoothedExtSupportLiftY = targetLiftY;
+                            st.smoothedExtSupportFwdSlide = targetFwdSlide;
+                        }
+                        else
+                        {
+                            st.smoothedExtSupportLiftY = Mathf.Lerp(st.smoothedExtSupportLiftY, targetLiftY, rideFollow);
+                            st.smoothedExtSupportFwdSlide = Mathf.Lerp(st.smoothedExtSupportFwdSlide, targetFwdSlide, rideFollow);
+                        }
+                        extSupportUpLiftY = st.smoothedExtSupportLiftY;
+                        extSupportFwdSlide = st.smoothedExtSupportFwdSlide;
+
+                        Vector3 liftChest = chestBone.InverseTransformDirection(Vector3.up * extSupportUpLiftY);
+                        contactPushChest += liftChest;
+                        if (extSupportFwdSlide > 1e-5f)
+                            contactPushChest += restFwd * extSupportFwdSlide;
+
+                        float liftVelDelta = extSupportUpLiftY - st.prevExtSupportLiftY;
+                        if (Mathf.Abs(liftVelDelta) > 1e-6f)
+                            st.stage1Velocity += chestBone.InverseTransformDirection(Vector3.up * (liftVelDelta * 1.2f));
+                    }
+                    else
+                    {
+                        extSupportUpLiftY = surfPen * _extSupportLiftShare;
+                        Vector3 liftChest = chestBone.InverseTransformDirection(Vector3.up * extSupportUpLiftY);
+                        contactPushChest += liftChest;
+                    }
                     float surfNormSq = Mathf.Clamp01(surfPen / Mathf.Max(0.024f, rigTuning.collisionRadius * 0.50f));
                     contactSquish = Mathf.Max(contactSquish, surfNormSq * _extSupportSquishGain);
                 }
+                st.prevExtSupportLiftY = extSupportUpLiftY;
             }
             else
             {
+                st.prevExtSupportLiftY = 0f;
+                st.smoothedExtSupportLiftY = 0f;
+                st.smoothedExtSupportFwdSlide = 0f;
+                st.extSupportBasePen = 0f;
+                st.hasExtSupportBasePen = false;
                 if (isLeft) LastSupportPenL = 0f;
                 else LastSupportPenR = 0f;
             }
@@ -1015,9 +1102,14 @@ namespace VRGame.SoftBody
             // so Breast_L/R never folds underneath the upper-chest slope (Breast_L.001 / Chest weight boundary)!
             float maxBack = Mathf.Max(0.004f, preset.maxContactBackwardMeters);
             float maxLat = Mathf.Max(0.005f, preset.maxContactLateralMeters);
+            float cow100UpT = (1f - xlRideT) * (1f - cow0RideT);
+            float maxUpY = dynamicRideSurface ? Mathf.Max(maxLat, Mathf.Lerp(Mathf.Lerp(0.040f, 0.029f, cow0RideT), 0.072f, xlRideT)) : maxLat;
+            float maxFwdZ = maxLat * 0.6f;
+            if (dynamicRideSurface && xlRideT > 1e-3f) maxFwdZ = Mathf.Max(maxFwdZ, 0.036f * xlRideT);
+            else if (dynamicRideSurface && cow100UpT > 1e-3f) maxFwdZ = Mathf.Max(maxFwdZ, 0.014f * cow100UpT);
             contactPushChest.x = Mathf.Clamp(contactPushChest.x, -maxLat, maxLat);
-            contactPushChest.y = Mathf.Clamp(contactPushChest.y, -maxLat, maxLat);
-            contactPushChest.z = Mathf.Clamp(contactPushChest.z, -maxBack, maxLat * 0.6f);
+            contactPushChest.y = Mathf.Clamp(contactPushChest.y, -maxLat, maxUpY);
+            contactPushChest.z = Mathf.Clamp(contactPushChest.z, -maxBack, maxFwdZ);
 
             bool wasGrabbed = st.activeGrabber != null;
             if (!grabActiveThisFrame)
@@ -1337,7 +1429,8 @@ namespace VRGame.SoftBody
             float pronePosAllowance = proneSmooth * gravWeight * preset.proneInwardSlideMeters;
             float selfLimbPosAllowance = st.smoothedSelfLimbPush.sqrMagnitude > 1e-7f ? Mathf.Max(maxSelfBack, maxSelfLat) : 0f;
             float selfGrabPosAllowance = st.smoothedSelfGrabOffset.sqrMagnitude > 1e-7f ? (0.018f + 0.005f * Mathf.Clamp01((_selfGrabLiftGain - 1.60f) / 0.70f)) : 0f;
-            float maxTotalPos = preset.maxTranslationMeters + supinePosAllowance + pronePosAllowance + selfLimbPosAllowance + selfGrabPosAllowance + Mathf.Abs(_extraCradleLiftMeters) + Mathf.Abs(_extraInwardGatherMeters) + extHoldPosChest.magnitude + (enableGrab ? preset.maxGrabPullMeters : maxLat * 0.5f);
+            float extRidePosAllowance = dynamicRideSurface ? (extSupportUpLiftY + extSupportFwdSlide) : 0f;
+            float maxTotalPos = preset.maxTranslationMeters + supinePosAllowance + pronePosAllowance + selfLimbPosAllowance + selfGrabPosAllowance + extRidePosAllowance + Mathf.Abs(_extraCradleLiftMeters) + Mathf.Abs(_extraInwardGatherMeters) + extHoldPosChest.magnitude + (enableGrab ? preset.maxGrabPullMeters : maxLat * 0.5f);
             totalPosOffsetChest = Vector3.ClampMagnitude(totalPosOffsetChest, maxTotalPos);
             // Hard Buffer_Limit guard on backward (-Z) sink during hand/self-limb contact, while allowing smooth supine gravity flattening!
             float maxBackwardZ = Mathf.Max(maxBack * 1.25f, st.smoothedSelfLimbPush.sqrMagnitude > 1e-7f ? maxSelfBack : 0f) + supineSmooth * gravWeight * preset.supineBackwardSinkMeters;
@@ -1347,8 +1440,19 @@ namespace VRGame.SoftBody
             }
 
             // Convert contact push into smooth deflection tilt in Chest space (avoids sharp upper-slope crease)
+            float contactPitchDeg;
+            if (dynamicRideSurface && extSupportRawPen > 1e-4f)
+            {
+                // Keep breasts draped softly downward by gravity (+0..+5 deg gentle droop) instead of tilting upward
+                // into the chest, so they look heavy, round, and resting naturally on top of the moving waist!
+                contactPitchDeg = Mathf.Clamp(extSupportUpLiftY * 180f, 0f, 5.5f);
+            }
+            else
+            {
+                contactPitchDeg = Mathf.Clamp(-contactPushChest.y * 210f, -12f, 12f);
+            }
             Quaternion contactRotChest = Quaternion.Euler(
-                Mathf.Clamp(-contactPushChest.y * 210f, -12f, 12f),
+                contactPitchDeg,
                 Mathf.Clamp(contactPushChest.x * 210f, -12f, 12f),
                 0f
             );
@@ -1428,9 +1532,18 @@ namespace VRGame.SoftBody
                     finalScale = ApplyAxisScale(finalScale, latLocal, proneLatScale, 1.0f);
                 }
 
-                // 3. Motion / forward-lean / grab stretch (suppressed when squished or lying supine)
+                // 3. Motion / forward-lean / grab stretch (+ PlusXL forward waist-drape elongation, suppressed when squished or lying supine)
                 float stretchFade = 1f - Mathf.Clamp01(Mathf.Max(Mathf.Max(st.currentSquish, st.currentSelfLimbSquish) * 1.5f, supineBlend));
-                float stretch = Mathf.Clamp((motionStretch * stretchFade + grabStretch) * preset.maxStretchScale, 0f, preset.maxStretchScale);
+                float cow100StretchT = (1f - xlRideT) * (1f - cow0RideT);
+                float extRideFwdStretch = 0f;
+                if (dynamicRideSurface && extSupportRawPen > 1e-4f)
+                {
+                    if (xlRideT > 1e-3f)
+                        extRideFwdStretch = Mathf.Clamp01(extSupportRawPen / 0.11f) * 0.145f * xlRideT;
+                    else if (cow100StretchT > 1e-3f)
+                        extRideFwdStretch = Mathf.Clamp01(extSupportRawPen / 0.080f) * 0.068f * cow100StretchT;
+                }
+                float stretch = Mathf.Clamp((motionStretch * stretchFade + grabStretch) * preset.maxStretchScale + extRideFwdStretch, 0f, preset.maxStretchScale + extRideFwdStretch);
                 if (stretch > 1e-4f)
                 {
                     float radialShrink = 1f / Mathf.Sqrt(1f + stretch * preset.volumePreserveRatio);
