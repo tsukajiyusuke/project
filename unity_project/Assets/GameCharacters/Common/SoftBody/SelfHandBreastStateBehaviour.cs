@@ -37,6 +37,11 @@ namespace VRGame.SoftBody
 
         [Header("Optional All-Fours Supine Grind Posture Adaptation (PostureMode=2)")]
         public bool enableAllFoursPosture = false;
+        [Tooltip("Relative groin Z offset (meters) for supine partner alignment (e.g., -0.035 shifts Milltina +35mm forward so plug tip stays inside breasts).")]
+        public float supineGroinZOffsetMeters = 0.0f;
+        [Tooltip("If true, root-fixed supine vertical plug tracks live breast cleavage laterally via SupinePlugCleavageTracker.")]
+        public bool supinePlugFollowCleavage = false;
+        [Range(0f, 55f)] public float supinePlugMaxYawDeg = 42.0f;
 
         [Header("Optional Per-State Hand/Arm Contact Mode Override")]
         public bool overrideContactMode = false;

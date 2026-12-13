@@ -69,10 +69,29 @@ namespace VRGame.Editor.PipelineTools
                 float hipsZMinShiftMeters = float.Parse(GetArg(args, "-hipsZMinShiftMeters", "0.0"), CultureInfo.InvariantCulture);
                 float hipsZMaxShiftMeters = float.Parse(GetArg(args, "-hipsZMaxShiftMeters", "0.0"), CultureInfo.InvariantCulture);
 
+                // Periodic orbit / lateral sway / rhythm derivation (default 0 = disabled, bit-identical)
+                float hipsLateralAmpMeters = float.Parse(GetArg(args, "-hipsLateralAmpMeters", "0.0"), CultureInfo.InvariantCulture);
+                float orbitCycles = float.Parse(GetArg(args, "-orbitCycles", "3.0"), CultureInfo.InvariantCulture);
+                float orbitPhaseDeg = float.Parse(GetArg(args, "-orbitPhaseDeg", "0.0"), CultureInfo.InvariantCulture);
+                float hipsRollAmpDeg = float.Parse(GetArg(args, "-hipsRollAmpDeg", "0.0"), CultureInfo.InvariantCulture);
+                float hipsYawAmpDeg = float.Parse(GetArg(args, "-hipsYawAmpDeg", "0.0"), CultureInfo.InvariantCulture);
+                float torsoLateralSwayAmp = float.Parse(GetArg(args, "-torsoLateralSwayAmp", "0.0"), CultureInfo.InvariantCulture);
+                float torsoTwistAmp = float.Parse(GetArg(args, "-torsoTwistAmp", "0.0"), CultureInfo.InvariantCulture);
+                float hipsVerticalWaveAmpMeters = float.Parse(GetArg(args, "-hipsVerticalWaveAmpMeters", "0.0"), CultureInfo.InvariantCulture);
+                float freezeBaseAtTimeSec = float.Parse(GetArg(args, "-freezeBaseAtTimeSec", "-1.0"), CultureInfo.InvariantCulture);
+                float spineAxisTwistDeg = float.Parse(GetArg(args, "-spineAxisTwistDeg", "0.0"), CultureInfo.InvariantCulture);
+                float spineTwistShare = float.Parse(GetArg(args, "-spineTwistShare", "0.38"), CultureInfo.InvariantCulture);
+                float shoulderCounterRollRatio = float.Parse(GetArg(args, "-shoulderCounterRollRatio", "0.22"), CultureInfo.InvariantCulture);
+                float headRollFollowRatio = float.Parse(GetArg(args, "-headRollFollowRatio", "0.15"), CultureInfo.InvariantCulture);
+                float cleavagePivotRadiusMeters = float.Parse(GetArg(args, "-cleavagePivotRadiusMeters", "0.0"), CultureInfo.InvariantCulture);
+                float cleavagePivotDropGain = float.Parse(GetArg(args, "-cleavagePivotDropGain", "0.0"), CultureInfo.InvariantCulture);
+                bool autoClavicleReachAssist = string.Equals(GetArg(args, "-autoClavicleReachAssist", "false"), "true", StringComparison.OrdinalIgnoreCase);
+
                 // Arm IK grounding when torso rises
                 bool enableArmIK = !string.Equals(GetArg(args, "-enableArmIK", "true"), "false", StringComparison.OrdinalIgnoreCase);
                 float armIKMaxReachRatio = float.Parse(GetArg(args, "-armIKMaxReachRatio", "0.95"), CultureInfo.InvariantCulture);
                 float handTargetZShift = float.Parse(GetArg(args, "-handTargetZShift", "0.0"), CultureInfo.InvariantCulture);
+                float handTargetXScale = float.Parse(GetArg(args, "-handTargetXScale", "1.0"), CultureInfo.InvariantCulture);
                 float handTargetYFloor = float.Parse(GetArg(args, "-handTargetYFloor", "-1.0"), CultureInfo.InvariantCulture);
                 float handLockStrength = float.Parse(GetArg(args, "-handLockStrength", "0.0"), CultureInfo.InvariantCulture);
 
@@ -103,7 +122,11 @@ namespace VRGame.Editor.PipelineTools
                     enableLookForward, headTargetPitchDeg, headTargetYawDeg, headNeckShare, headKeepMotionRatio,
                     groundLowestContact, targetMinContactY, kneelFootTargetY, syncFootIK,
                     enableKneelLegIK, kneelKneeBackOffset, kneelKneeY, kneelKneeHalfWidth, hipsZScale, lockConstantHeight,
-                    hipsZMinShiftMeters, hipsZMaxShiftMeters);
+                    hipsZMinShiftMeters, hipsZMaxShiftMeters,
+                    hipsLateralAmpMeters, orbitCycles, orbitPhaseDeg, hipsRollAmpDeg, hipsYawAmpDeg,
+                    torsoLateralSwayAmp, torsoTwistAmp, hipsVerticalWaveAmpMeters,
+                    freezeBaseAtTimeSec, spineAxisTwistDeg, spineTwistShare, shoulderCounterRollRatio, headRollFollowRatio,
+                    handTargetXScale, cleavagePivotRadiusMeters, cleavagePivotDropGain, autoClavicleReachAssist);
 
                 EditorApplication.Exit(0);
             }
@@ -174,7 +197,24 @@ namespace VRGame.Editor.PipelineTools
             float hipsZScale = 1.0f,
             bool lockConstantHeight = false,
             float hipsZMinShiftMeters = 0.0f,
-            float hipsZMaxShiftMeters = 0.0f)
+            float hipsZMaxShiftMeters = 0.0f,
+            float hipsLateralAmpMeters = 0.0f,
+            float orbitCycles = 3.0f,
+            float orbitPhaseDeg = 0.0f,
+            float hipsRollAmpDeg = 0.0f,
+            float hipsYawAmpDeg = 0.0f,
+            float torsoLateralSwayAmp = 0.0f,
+            float torsoTwistAmp = 0.0f,
+            float hipsVerticalWaveAmpMeters = 0.0f,
+            float freezeBaseAtTimeSec = -1.0f,
+            float spineAxisTwistDeg = 0.0f,
+            float spineTwistShare = 0.38f,
+            float shoulderCounterRollRatio = 0.22f,
+            float headRollFollowRatio = 0.15f,
+            float handTargetXScale = 1.0f,
+            float cleavagePivotRadiusMeters = 0.0f,
+            float cleavagePivotDropGain = 0.0f,
+            bool autoClavicleReachAssist = false)
         {
             var srcClip = AssetDatabase.LoadAssetAtPath<AnimationClip>(sourceClipPath);
             if (srcClip == null)
@@ -248,6 +288,8 @@ namespace VRGame.Editor.PipelineTools
             Transform chest = animator.GetBoneTransform(HumanBodyBones.Chest);
             Transform neck = animator.GetBoneTransform(HumanBodyBones.Neck);
             Transform head = animator.GetBoneTransform(HumanBodyBones.Head);
+            Transform lShoulder = animator.GetBoneTransform(HumanBodyBones.LeftShoulder);
+            Transform rShoulder = animator.GetBoneTransform(HumanBodyBones.RightShoulder);
             Transform lUpperArm = animator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
             Transform lLowerArm = animator.GetBoneTransform(HumanBodyBones.LeftLowerArm);
             Transform lHand = animator.GetBoneTransform(HumanBodyBones.LeftHand);
@@ -278,6 +320,7 @@ namespace VRGame.Editor.PipelineTools
             handler.SetHumanPose(ref tpose);
             Vector3 headLocalFwd = head != null ? head.InverseTransformDirection(animator.transform.forward).normalized : Vector3.forward;
             Vector3 headLocalUp = head != null ? head.InverseTransformDirection(animator.transform.up).normalized : Vector3.up;
+            Vector3 chestLocalRight = chest != null ? chest.InverseTransformDirection(animator.transform.right).normalized : Vector3.right;
             Quaternion headRestLocalToWorld = Quaternion.LookRotation(headLocalFwd, headLocalUp);
             Quaternion headLocalToCanon = Quaternion.Inverse(headRestLocalToWorld);
 
@@ -397,6 +440,37 @@ namespace VRGame.Editor.PipelineTools
                     lElbowPoleArr = SmoothPeriodicVec3(lElbowPoleArr, smoothSigmaFrames);
                     rElbowPoleArr = SmoothPeriodicVec3(rElbowPoleArr, smoothSigmaFrames);
                 }
+            }
+
+            if (freezeBaseAtTimeSec >= 0f)
+            {
+                int freezeIdx = Mathf.Clamp(Mathf.RoundToInt(freezeBaseAtTimeSec * fps), 0, numFrames - 1);
+                Vector3 fPos = bodyPos[freezeIdx];
+                Quaternion fRot = bodyRot[freezeIdx];
+                Vector3 fLHandP = lHandPosArr[freezeIdx];
+                Vector3 fRHandP = rHandPosArr[freezeIdx];
+                Quaternion fLHandR = lHandRotArr[freezeIdx];
+                Quaternion fRHandR = rHandRotArr[freezeIdx];
+                Vector3 fLElbow = lElbowPoleArr[freezeIdx];
+                Vector3 fRElbow = rElbowPoleArr[freezeIdx];
+                var fMuscles = new float[muscleCount];
+                for (int m = 0; m < muscleCount; m++) fMuscles[m] = muscles[m][freezeIdx];
+
+                for (int f = 0; f < numFrames; f++)
+                {
+                    bodyPos[f] = fPos;
+                    bodyRot[f] = fRot;
+                    lHandPosArr[f] = fLHandP;
+                    rHandPosArr[f] = fRHandP;
+                    lHandRotArr[f] = fLHandR;
+                    rHandRotArr[f] = fRHandR;
+                    lElbowPoleArr[f] = fLElbow;
+                    rElbowPoleArr[f] = fRElbow;
+                    for (int m = 0; m < muscleCount; m++) muscles[m][f] = fMuscles[m];
+                }
+                Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                    "POLISH_FREEZE_BASE: Frozen all {0} frames to frame={1} (t={2:F3}s) BodyPos=({3:F4},{4:F4},{5:F4})",
+                    numFrames, freezeIdx, freezeIdx / fps, fPos.x, fPos.y, fPos.z));
             }
 
             if (Mathf.Abs(hipsZScale - 1.0f) > 1e-4f)
@@ -558,6 +632,19 @@ namespace VRGame.Editor.PipelineTools
             Debug.Log(string.Format(CultureInfo.InvariantCulture,
                 "POLISH_CLIP_DIAG: HPFrame meanHipZ={0:F4} floorY_hp={1:+0.0000;-0.0000} fixedKneeZ={2:F4} fixedKneeY_hp={3:F4} fixedFootY_hp={4:F4} kneeHalfW={5:F4}",
                 meanHipZ_hp, floorY_hp, fixedKneeZ, fixedKneeY_hp, fixedFootY_hp, activeKneeHalfW));
+            if (lUpperArm != null && rUpperArm != null)
+            {
+                var hp0 = BuildHumanPose(bodyPos[0], bodyRot[0], muscles, 0, muscleCount);
+                handler.SetHumanPose(ref hp0);
+                float lDist0 = Vector3.Distance(lUpperArm.position, lHandPosArr[0]);
+                float rDist0 = Vector3.Distance(rUpperArm.position, rHandPosArr[0]);
+                Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                    "POLISH_ARM_GEOM: LShoulder=({0:F3},{1:F3},{2:F3}) LHand=({3:F3},{4:F3},{5:F3}) LDist={6:F3}/{7:F3}({8:F3}) | RShoulder=({9:F3},{10:F3},{11:F3}) RHand=({12:F3},{13:F3},{14:F3}) RDist={15:F3}/{16:F3}({17:F3})",
+                    lUpperArm.position.x, lUpperArm.position.y, lUpperArm.position.z,
+                    lHandPosArr[0].x, lHandPosArr[0].y, lHandPosArr[0].z, lDist0, lArmLen1 + lArmLen2, lDist0 / (lArmLen1 + lArmLen2),
+                    rUpperArm.position.x, rUpperArm.position.y, rUpperArm.position.z,
+                    rHandPosArr[0].x, rHandPosArr[0].y, rHandPosArr[0].z, rDist0, rArmLen1 + rArmLen2, rDist0 / (rArmLen1 + rArmLen2)));
+            }
 
             // Mean bodyRotation for optional constant-height pure horizontal fore-aft grind mode
             Quaternion meanBodyRot = Quaternion.identity;
@@ -577,6 +664,8 @@ namespace VRGame.Editor.PipelineTools
             var outPoses = new HumanPose[numFrames];
             float maxArmReachRatioObserved = 0f;
             float minContactYObserved = float.PositiveInfinity;
+            float minChestRollDeg = float.PositiveInfinity;
+            float maxChestRollDeg = float.NegativeInfinity;
 
             for (int f = 0; f < numFrames; f++)
             {
@@ -590,14 +679,39 @@ namespace VRGame.Editor.PipelineTools
                     if (rUpperLeg != null) savedRUpperLegRot = rUpperLeg.rotation;
                 }
 
-                // Adjust Hips world pitch & Y offset
+                // Adjust Hips world pitch & Y offset (+ optional periodic orbit / sway derivation)
+                float orbitPhaseRad = (2f * Mathf.PI * orbitCycles * f / numFrames) + orbitPhaseDeg * Mathf.Deg2Rad;
+                float orbitSin = Mathf.Sin(orbitPhaseRad);
+                float orbitCos = Mathf.Cos(orbitPhaseRad);
+
                 Quaternion rot = lockConstantHeight ? meanBodyRot : bodyRot[f];
                 if (Mathf.Abs(hipsPitchDeltaDeg) > 1e-4f)
                 {
                     // Positive hipsPitchDeltaDeg pitches torso UP (rotates around world -X in Unity LH)
                     rot = Quaternion.AngleAxis(-hipsPitchDeltaDeg, Vector3.right) * rot;
                 }
-                Vector3 pos = bodyPos[f] + new Vector3(0f, hipsYOffsetMeters / animator.humanScale, 0f);
+                if (Mathf.Abs(hipsRollAmpDeg) > 1e-4f)
+                {
+                    // Gentle pelvic roll coupled with lateral sway (around world Z)
+                    rot = Quaternion.AngleAxis(-hipsRollAmpDeg * orbitSin, Vector3.forward) * rot;
+                }
+                if (Mathf.Abs(hipsYawAmpDeg) > 1e-4f)
+                {
+                    // Gentle pelvic yaw coupled with circular orbit (around world Y)
+                    rot = Quaternion.AngleAxis(hipsYawAmpDeg * orbitSin, Vector3.up) * rot;
+                }
+                float pivotLatM = 0f;
+                float pivotDropY = 0f;
+                if (Mathf.Abs(cleavagePivotRadiusMeters) > 1e-4f && Mathf.Abs(spineAxisTwistDeg) > 1e-4f)
+                {
+                    float twistRad = (spineAxisTwistDeg * orbitSin) * Mathf.Deg2Rad;
+                    pivotLatM = -cleavagePivotRadiusMeters * Mathf.Sin(twistRad);
+                    pivotDropY = -cleavagePivotDropGain * cleavagePivotRadiusMeters * (1f - Mathf.Cos(twistRad));
+                }
+                Vector3 pos = bodyPos[f] + new Vector3(
+                    (hipsLateralAmpMeters * orbitSin + pivotLatM) / animator.humanScale,
+                    (hipsYOffsetMeters + hipsVerticalWaveAmpMeters * orbitCos + pivotDropY) / animator.humanScale,
+                    0f);
 
                 var mArr = new float[muscleCount];
                 for (int m = 0; m < muscleCount; m++) mArr[m] = muscles[m][f];
@@ -622,6 +736,16 @@ namespace VRGame.Editor.PipelineTools
                     if (mSpineTw >= 0) mArr[mSpineTw] -= meanSpineTw * centerTorsoLateral;
                     if (mChestTw >= 0) mArr[mChestTw] -= meanChestTw * centerTorsoLateral;
                 }
+                if (Mathf.Abs(torsoLateralSwayAmp) > 1e-4f)
+                {
+                    if (mSpineLR >= 0) mArr[mSpineLR] = Mathf.Clamp(mArr[mSpineLR] + torsoLateralSwayAmp * 0.55f * orbitSin, -1.0f, 1.0f);
+                    if (mChestLR >= 0) mArr[mChestLR] = Mathf.Clamp(mArr[mChestLR] + torsoLateralSwayAmp * 0.45f * orbitSin, -1.0f, 1.0f);
+                }
+                if (Mathf.Abs(torsoTwistAmp) > 1e-4f)
+                {
+                    if (mSpineTw >= 0) mArr[mSpineTw] = Mathf.Clamp(mArr[mSpineTw] + torsoTwistAmp * 0.45f * orbitSin, -1.0f, 1.0f);
+                    if (mChestTw >= 0) mArr[mChestTw] = Mathf.Clamp(mArr[mChestTw] + torsoTwistAmp * 0.55f * orbitSin, -1.0f, 1.0f);
+                }
 
                 var hp = new HumanPose { bodyPosition = pos, bodyRotation = rot, muscles = mArr };
                 handler.SetHumanPose(ref hp);
@@ -640,7 +764,7 @@ namespace VRGame.Editor.PipelineTools
                     float dz = hipCurZ - frameKneeZ;
                     float horizSq = Mathf.Min(dz * dz + dx * dx, maxHoriz * maxHoriz);
                     float desiredHipY = fixedKneeY_hp + Mathf.Sqrt(Mathf.Max(1e-4f, avgThighLen * avgThighLen - horizSq));
-                    float dyShift = desiredHipY - hipCurY;
+                    float dyShift = (desiredHipY + pivotDropY) - hipCurY;
                     hp.bodyPosition += new Vector3(0f, dyShift / animator.humanScale, 0f);
                     handler.SetHumanPose(ref hp);
 
@@ -668,20 +792,102 @@ namespace VRGame.Editor.PipelineTools
                     }
                 }
 
+                // Optional direct Spine-Axis Torso Twist (rolls Spine + Chest around anatomical spine axis)
+                float frameTwistDeg = 0f;
+                if (Mathf.Abs(spineAxisTwistDeg) > 1e-4f && spine != null && chest != null)
+                {
+                    Vector3 spineAxis = (chest.position - spine.position);
+                    if (spineAxis.sqrMagnitude < 1e-6f) spineAxis = Vector3.forward;
+                    else spineAxis.Normalize();
+
+                    // Remove any small residual base roll when centerTorsoLateral is active so L/R twist is perfectly symmetric
+                    float baseRollCancelDeg = 0f;
+                    if (centerTorsoLateral > 0.001f)
+                    {
+                        Vector3 baseCRight = chest.TransformDirection(chestLocalRight);
+                        float baseRoll = Mathf.Asin(Mathf.Clamp(baseCRight.y, -1f, 1f)) * Mathf.Rad2Deg;
+                        baseRollCancelDeg = -baseRoll * Mathf.Clamp01(centerTorsoLateral);
+                    }
+
+                    frameTwistDeg = spineAxisTwistDeg * orbitSin + baseRollCancelDeg;
+                    float sShare = Mathf.Clamp(spineTwistShare, 0.1f, 0.7f);
+                    float spineDeg = frameTwistDeg * sShare;
+                    float chestDeg = frameTwistDeg * (1f - sShare);
+                    spine.rotation = Quaternion.AngleAxis(spineDeg, spineAxis) * spine.rotation;
+                    chest.rotation = Quaternion.AngleAxis(chestDeg, spineAxis) * chest.rotation;
+
+                    // Subtle counter-roll on clavicles/shoulders so the raised arm keeps comfortable floor reach
+                    // while the lowered arm bends cleanly at the elbow without jamming into the floor
+                    if (Mathf.Abs(shoulderCounterRollRatio) > 1e-4f)
+                    {
+                        float shCounterDeg = -frameTwistDeg * shoulderCounterRollRatio;
+                        Quaternion shCounter = Quaternion.AngleAxis(shCounterDeg, spineAxis);
+                        if (lShoulder != null) lShoulder.rotation = shCounter * lShoulder.rotation;
+                        if (rShoulder != null) rShoulder.rotation = shCounter * rShoulder.rotation;
+                    }
+                }
+
                 // Analytical 2-bone Arm IK so hands stay naturally planted on the floor even when upper body rises
                 if (enableArmIK && lUpperArm != null && lLowerArm != null && lHand != null && rUpperArm != null && rLowerArm != null && rHand != null)
                 {
                     Vector3 lTarget = lHandPosArr[f] + new Vector3(0f, 0f, handTargetZShift);
                     Vector3 rTarget = rHandPosArr[f] + new Vector3(0f, 0f, handTargetZShift);
+                    if (Mathf.Abs(handTargetXScale - 1.0f) > 1e-4f)
+                    {
+                        float midX = 0.5f * (lTarget.x + rTarget.x);
+                        lTarget.x = midX + (lTarget.x - midX) * handTargetXScale;
+                        rTarget.x = midX + (rTarget.x - midX) * handTargetXScale;
+                    }
                     if (handTargetYFloor >= 0f)
                     {
                         lTarget.y = handFloorY_hp;
                         rTarget.y = handFloorY_hp;
                     }
 
+                    if (autoClavicleReachAssist)
+                    {
+                        float comfortRatio = Mathf.Min(armIKMaxReachRatio - 0.015f, 0.945f);
+                        if (lShoulder != null)
+                        {
+                            float needL = Vector3.Distance(lUpperArm.position, lTarget) - (lArmLen1 + lArmLen2) * comfortRatio;
+                            if (needL > 0.0005f)
+                            {
+                                float clavLen = Mathf.Max(0.055f, Vector3.Distance(lShoulder.position, lUpperArm.position));
+                                float dropDeg = Mathf.Clamp((needL / clavLen) * Mathf.Rad2Deg * 1.25f, 0f, 24f);
+                                Vector3 curDir = (lUpperArm.position - lShoulder.position).normalized;
+                                Vector3 downAxis = Vector3.Cross(curDir, Vector3.down);
+                                if (downAxis.sqrMagnitude > 1e-6f)
+                                    lShoulder.rotation = Quaternion.AngleAxis(dropDeg, downAxis.normalized) * lShoulder.rotation;
+                            }
+                        }
+                        if (rShoulder != null)
+                        {
+                            float needR = Vector3.Distance(rUpperArm.position, rTarget) - (rArmLen1 + rArmLen2) * comfortRatio;
+                            if (needR > 0.0005f)
+                            {
+                                float clavLen = Mathf.Max(0.055f, Vector3.Distance(rShoulder.position, rUpperArm.position));
+                                float dropDeg = Mathf.Clamp((needR / clavLen) * Mathf.Rad2Deg * 1.25f, 0f, 24f);
+                                Vector3 curDir = (rUpperArm.position - rShoulder.position).normalized;
+                                Vector3 downAxis = Vector3.Cross(curDir, Vector3.down);
+                                if (downAxis.sqrMagnitude > 1e-6f)
+                                    rShoulder.rotation = Quaternion.AngleAxis(dropDeg, downAxis.normalized) * rShoulder.rotation;
+                            }
+                        }
+                    }
+
+                    Vector3 lPole = lElbowPoleArr[f];
+                    Vector3 rPole = rElbowPoleArr[f];
+                    if (Mathf.Abs(frameTwistDeg) > 1e-3f)
+                    {
+                        // Nudge bending elbow slightly outward & back so bent arm looks natural and clears torso
+                        float twistNorm = Mathf.Clamp(frameTwistDeg / 45f, -1.5f, 1.5f);
+                        if (twistNorm > 0f) lPole += new Vector3(-0.08f * twistNorm, 0.02f * twistNorm, -0.05f * twistNorm);
+                        else rPole += new Vector3(0.08f * (-twistNorm), 0.02f * (-twistNorm), -0.05f * (-twistNorm));
+                    }
+
                     // Keep target within reachable arm radius so elbows never hyperextend
-                    float lRatio = SolveTwoBoneArmIK(lUpperArm, lLowerArm, lHand, lTarget, lElbowPoleArr[f], lHandRotArr[f], lArmLen1, lArmLen2, armIKMaxReachRatio);
-                    float rRatio = SolveTwoBoneArmIK(rUpperArm, rLowerArm, rHand, rTarget, rElbowPoleArr[f], rHandRotArr[f], rArmLen1, rArmLen2, armIKMaxReachRatio);
+                    float lRatio = SolveTwoBoneArmIK(lUpperArm, lLowerArm, lHand, lTarget, lPole, lHandRotArr[f], lArmLen1, lArmLen2, armIKMaxReachRatio);
+                    float rRatio = SolveTwoBoneArmIK(rUpperArm, rLowerArm, rHand, rTarget, rPole, rHandRotArr[f], rArmLen1, rArmLen2, armIKMaxReachRatio);
                     maxArmReachRatioObserved = Mathf.Max(maxArmReachRatioObserved, Mathf.Max(lRatio, rRatio));
                 }
 
@@ -689,7 +895,8 @@ namespace VRGame.Editor.PipelineTools
                 if (enableLookForward && head != null)
                 {
                     float desiredPitch = headTargetPitchDeg + origHeadPitchRel[f] * headKeepMotionRatio;
-                    Quaternion desiredCanonRot = Quaternion.Euler(-desiredPitch, headTargetYawDeg, 0f);
+                    float desiredHeadRoll = frameTwistDeg * headRollFollowRatio;
+                    Quaternion desiredCanonRot = Quaternion.Euler(-desiredPitch, headTargetYawDeg, desiredHeadRoll);
                     Quaternion desiredHeadWorldRot = desiredCanonRot * headLocalToCanon;
 
                     Quaternion curHeadRot = head.rotation;
@@ -728,6 +935,13 @@ namespace VRGame.Editor.PipelineTools
                 if (rHand != null) minContactYObserved = Mathf.Min(minContactYObserved, rHand.position.y);
                 if (lFoot != null) minContactYObserved = Mathf.Min(minContactYObserved, lFoot.position.y);
                 if (rFoot != null) minContactYObserved = Mathf.Min(minContactYObserved, rFoot.position.y);
+                if (chest != null)
+                {
+                    Vector3 cRight = chest.TransformDirection(chestLocalRight);
+                    float cRoll = Mathf.Asin(Mathf.Clamp(cRight.y, -1f, 1f)) * Mathf.Rad2Deg;
+                    minChestRollDeg = Mathf.Min(minChestRollDeg, cRoll);
+                    maxChestRollDeg = Mathf.Max(maxChestRollDeg, cRoll);
+                }
 
                 outPoses[f] = new HumanPose
                 {
@@ -735,6 +949,13 @@ namespace VRGame.Editor.PipelineTools
                     bodyRotation = finalHp.bodyRotation,
                     muscles = (float[])finalHp.muscles.Clone()
                 };
+            }
+
+            if (Mathf.Abs(spineAxisTwistDeg) > 1e-4f)
+            {
+                Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                    "POLISH_TWIST_DIAG: Target=+-{0:F1}deg ActualChestRoll=[{1:+0.0;-0.0}..{2:+0.0;-0.0}]deg MaxArmReachRatio={3:F3}",
+                    spineAxisTwistDeg, minChestRollDeg, maxChestRollDeg, maxArmReachRatioObserved));
             }
 
             // Optional constant vertical shift so lowest contact sits cleanly at targetMinContactY (never adds per-frame jitter!)
@@ -875,6 +1096,8 @@ namespace VRGame.Editor.PipelineTools
             Transform chest = animator.GetBoneTransform(HumanBodyBones.Chest);
             Transform neck = animator.GetBoneTransform(HumanBodyBones.Neck);
             Transform head = animator.GetBoneTransform(HumanBodyBones.Head);
+            Transform lShoulder = animator.GetBoneTransform(HumanBodyBones.LeftShoulder);
+            Transform rShoulder = animator.GetBoneTransform(HumanBodyBones.RightShoulder);
             Transform lHand = animator.GetBoneTransform(HumanBodyBones.LeftHand);
             Transform rHand = animator.GetBoneTransform(HumanBodyBones.RightHand);
             Transform lUpperLeg = animator.GetBoneTransform(HumanBodyBones.LeftUpperLeg);
@@ -898,6 +1121,7 @@ namespace VRGame.Editor.PipelineTools
             Vector3 chestLocalUp = chest != null ? chest.InverseTransformDirection(animator.transform.up).normalized : Vector3.up;
             Vector3 headLocalFwd = head != null ? head.InverseTransformDirection(animator.transform.forward).normalized : Vector3.forward;
             Vector3 headLocalUp = head != null ? head.InverseTransformDirection(animator.transform.up).normalized : Vector3.up;
+            Vector3 chestLocalRight = chest != null ? chest.InverseTransformDirection(animator.transform.right).normalized : Vector3.right;
             Vector3 headLocalRight = head != null ? head.InverseTransformDirection(animator.transform.right).normalized : Vector3.right;
             float armFullLen = (lUpperArm != null && lLowerArm != null && lHand != null)
                 ? Vector3.Distance(lUpperArm.position, lLowerArm.position) + Vector3.Distance(lLowerArm.position, lHand.position)

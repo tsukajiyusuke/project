@@ -72,6 +72,15 @@ namespace VRGame.Editor.PipelineTools
             return postureMode == 2;
         }
 
+        public static bool IsAllFoursTwistFollowState(int postureMode, int motionIndex, string stateName = null)
+        {
+            if (!string.IsNullOrEmpty(stateName) &&
+                stateName.IndexOf("AllFours", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                stateName.IndexOf("Twist", StringComparison.OrdinalIgnoreCase) >= 0)
+                return true;
+            return postureMode == 2 && motionIndex == 1;
+        }
+
         public static bool IsExternalBreastGrabState(int postureMode, int motionIndex, string stateName, out bool isLeft)
         {
             if (!string.IsNullOrEmpty(stateName))
@@ -302,7 +311,11 @@ namespace VRGame.Editor.PipelineTools
                     selfHandBhv.overrideContactMode = false;
                     selfHandBhv.stateContactMode = HandContactMode.BreastSurfaceSocketIK;
                     selfHandBhv.enableExternalBreastGrab = false;
+                    bool isTwistFollow = IsAllFoursTwistFollowState(sp.PostureMode, sp.MotionIndex, sp.StateName);
                     selfHandBhv.enableAllFoursPosture = true;
+                    selfHandBhv.supineGroinZOffsetMeters = isTwistFollow ? -0.035f : 0.0f;
+                    selfHandBhv.supinePlugFollowCleavage = isTwistFollow;
+                    selfHandBhv.supinePlugMaxYawDeg = 42.0f;
                     selfHandBhv.cleavageSocketMode = CleavageSocketMode.Vertical;
                 }
                 else if (IsExternalBreastGrabState(sp.PostureMode, sp.MotionIndex, sp.StateName, out bool extIsLeft))
@@ -1906,18 +1919,22 @@ namespace VRGame.Editor.PipelineTools
                     foreach (var afSpec in allFoursSpecs)
                     {
                         if (afSpec.Clip == null) continue;
+                        bool isTwistFollow = IsAllFoursTwistFollowState(afSpec.PostureMode, afSpec.MotionIndex, afSpec.StateName);
+                        float groinZOffset = isTwistFollow ? -0.035f : 0.0f;
+                        float pushGain = isTwistFollow ? 0.55f : 0.28f;
                         float deltaY = AllFoursUpperBodyPostureRig.GetRecommendedChestDeltaY(sb);
                         float kneeBack = AllFoursUpperBodyPostureRig.GetRecommendedKneeBackShift(sb);
                         var supRes = SupinePartnerPlacementTool.SpawnAndPlaceSupinePartner(
                             go, anim, sb, springs, afSpec.Clip,
-                            partnerPrefabPath, 1.0f, 54.0f, 48.0f, 0.0f,
+                            partnerPrefabPath, 1.0f, 54.0f, 48.0f, groinZOffset,
                             runClearanceAudit: true, chestHeightDeltaY: deltaY, kneeBackShift: kneeBack);
                         try
                         {
                             var plugRes = SupinePartnerPlacementTool.SolveSupineGroinVerticalPlug(
                                 go, anim, sb, gpz, springs, afSpec.Clip, supRes,
-                                0.004f, 0.0f, -1.0f, 3.0f, 0.28f, 0.70f,
-                                runGpzAudit: true, chestHeightDeltaY: deltaY, kneeBackShift: kneeBack);
+                                0.004f, 0.0f, -1.0f, 3.0f, pushGain, 0.70f,
+                                runGpzAudit: true, chestHeightDeltaY: deltaY, kneeBackShift: kneeBack,
+                                followCleavage: isTwistFollow, maxYawDeg: 42.0f);
                             Debug.Log(
                                 $"SOCKET_DEPTH_DIAG[{go.name} AllFours_{(afSpec.MotionIndex + 1):D03} Mode=Vertical Len={plugRes.PlugLengthM * 100f:F1}cm]: " +
                                 $"Axis=({plugRes.PlugAxisWorld.x:+0.00;-0.00},{plugRes.PlugAxisWorld.y:+0.00;-0.00},{plugRes.PlugAxisWorld.z:+0.00;-0.00}) " +

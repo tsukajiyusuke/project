@@ -99,6 +99,8 @@ namespace VRGame.Editor.PipelineTools
                 string chestDeltaArg = GetArg(args, "-chestHeightDeltaY", "auto");
                 string kneeShiftArg = GetArg(args, "-kneeBackShift", "auto");
                 bool verifyGpuSquish = string.Equals(GetArg(args, "-verifyGpuSquish", "false"), "true", StringComparison.OrdinalIgnoreCase);
+                bool followCleavage = string.Equals(GetArg(args, "-supinePlugFollowCleavage", "false"), "true", StringComparison.OrdinalIgnoreCase);
+                float maxPlugYawDeg = float.Parse(GetArg(args, "-supinePlugMaxYawDeg", "35.0"), CultureInfo.InvariantCulture);
 
                 var clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(clipPath);
                 if (clip == null) throw new FileNotFoundException($"AnimationClip not found: {clipPath}");
@@ -167,7 +169,8 @@ namespace VRGame.Editor.PipelineTools
                     var plugRes = SolveSupineGroinVerticalPlug(
                         charGo, animator, ctrl, gpz, springBones, clip, res,
                         plugBaseEmbed, plugZOffset, plugTiltOverrideDeg, plugSternumClearMm,
-                        plugBreastPush, plugBreastSquish, runGpzAudit: true, chestHeightDeltaY: chestHeightDeltaY, kneeBackShift: kneeBackShift);
+                        plugBreastPush, plugBreastSquish, runGpzAudit: true, chestHeightDeltaY: chestHeightDeltaY, kneeBackShift: kneeBackShift,
+                        followCleavage: followCleavage, maxYawDeg: maxPlugYawDeg);
                     if (verifyGpuSquish)
                     {
                         VerifyGpuUndersideSquishOrtho(
@@ -681,7 +684,9 @@ namespace VRGame.Editor.PipelineTools
             float breastSquishGain = 0.70f,
             bool runGpzAudit = true,
             float chestHeightDeltaY = 0.0f,
-            float kneeBackShift = 0.0f)
+            float kneeBackShift = 0.0f,
+            bool followCleavage = false,
+            float maxYawDeg = 35.0f)
         {
             float plugLen = gpz != null ? Mathf.Max(0.06f, gpz.plugLengthMeters) : 0.135f;
             float plugRad = gpz != null ? Mathf.Max(0.008f, gpz.plugRadiusMeters) : 0.017f;
@@ -899,6 +904,8 @@ namespace VRGame.Editor.PipelineTools
             var frameTorsoVerts = new List<Vector3>[sampleN];
             var frameSternumVerts = new List<Vector3>[sampleN];
             var frameBreastVerts = new List<Vector3>[sampleN];
+            var frameCleavageMidW = new Vector3[sampleN];
+            var hasFrameCleavageMid = new bool[sampleN];
 
             // Pass 1: Bake non-breast torso/sternum & breast vertices across the entire clip
             var scanGraph = PlayableGraph.Create("SupinePlugSternumScan");
@@ -949,8 +956,8 @@ namespace VRGame.Editor.PipelineTools
                             int vi = sternumCandidateIndices[idx];
                             if (vi >= verts.Length) continue;
                             Vector3 wp = verts[vi];
-                            // Corridor around the groin plug sweep (X within +-6.5cm, Z from -8cm to +plugLen+14cm, Y above groin)
-                            if (Mathf.Abs(wp.x - plugBaseW.x) > 0.065f) continue;
+                            // Corridor around the groin plug sweep (widened when plug follows cleavage laterally)
+                            if (Mathf.Abs(wp.x - plugBaseW.x) > (followCleavage ? 0.14f : 0.065f)) continue;
                             if (wp.z < plugBaseW.z - 0.08f || wp.z > plugBaseW.z + plugLen + 0.14f) continue;
                             if (wp.y < plugBaseW.y - 0.02f || wp.y > plugBaseW.y + plugLen + 0.15f) continue;
                             tList.Add(wp);
@@ -976,6 +983,7 @@ namespace VRGame.Editor.PipelineTools
                     frameTorsoVerts[k] = tList;
                     frameSternumVerts[k] = stList;
                     frameBreastVerts[k] = bList;
+                    hasFrameCleavageMid[k] = SupinePlugCleavageTracker.TryComputeCleavageMidWorld(ctrl, 1.0f, out frameCleavageMidW[k]);
                 }
             }
             finally
@@ -986,8 +994,8 @@ namespace VRGame.Editor.PipelineTools
             void EvalTiltAngle(float tiltDeg, out float minSternumClearM, out int sternumPenCount, out float minAllTorsoClearM)
             {
                 float rad = tiltDeg * Mathf.Deg2Rad;
-                Vector3 axis = new Vector3(0f, Mathf.Cos(rad), Mathf.Sin(rad));
-                Vector3 tip = plugBaseW + axis * plugLen;
+                Vector3 baseAxis = new Vector3(0f, Mathf.Cos(rad), Mathf.Sin(rad));
+                Vector3 tip = plugBaseW + baseAxis * plugLen;
                 minSternumClearM = float.PositiveInfinity;
                 minAllTorsoClearM = float.PositiveInfinity;
                 sternumPenCount = 0;
@@ -1115,18 +1123,64 @@ namespace VRGame.Editor.PipelineTools
 
                     float maxArmReachObs = 0f;
                     float achievedDeltaYLast = 0f;
-                    float auditHandYMax = 0f;
+                    float auditHandYMin = float.PositiveInfinity;
+                    float auditHandYMax = float.NegativeInfinity;
+                    float plugYawMaxAbsDeg = 0f;
+                    Vector3 liveTipW = solvedTipW;
+                    Vector3 liveAxisW = solvedAxisW;
+                    Quaternion liveRotW = solvedRotW;
+                    float cpuBreastPlugPenMaxMm = 0f;
+                    int cpuBreastPlugPenVertsMax = 0;
+                    float gpuDentPlugPenMaxMm = 0f;
+                    int gpuDentPlugPenVertsMax = 0;
+                    int gpuDentPierceVertsMax = 0;
+                    int crossPlugVertsMax = 0;
+                    float crossPlugMaxMm = 0f;
+                    int pastPlugEdgeVertsMax = 0;
+                    float cleavMidXShiftMaxMm = 0f;
+                    float peakChestXMm = 0f, peakSockXMm = 0f, peakCleavMidXMm = 0f, peakLXMm = 0f, peakRXMm = 0f;
+                    Transform chestTForAudit = milltinaAnimator.GetBoneTransform(HumanBodyBones.Chest);
+                    var auditMpb = new MaterialPropertyBlock();
+                    Material bodyMatForDent = bodySmr != null ? bodySmr.sharedMaterial : null;
+                    int idOrigin = Shader.PropertyToID("_GPZ_Origin");
+                    int idAxis = Shader.PropertyToID("_GPZ_Axis");
+                    int idReach = Shader.PropertyToID("_GPZ_Reach");
+                    int idTipN = Shader.PropertyToID("_GPZ_TipN");
+                    int idSeg = Shader.PropertyToID("_GPZ_Segment");
+                    int idDRad = Shader.PropertyToID("_GPZ_DentRadius");
+                    int idDDep = Shader.PropertyToID("_GPZ_DentDepth");
+                    int idDShape = Shader.PropertyToID("_GPZ_DentShape");
+                    int idDInside = Shader.PropertyToID("_GPZ_DentInside");
+                    int idDSink = Shader.PropertyToID("_GPZ_DentSink");
+                    int idDFade = Shader.PropertyToID("_GPZ_DentFadeIn");
+                    int idDOn = Shader.PropertyToID("_GPZ_DentOn");
+                    int idSizeS = Shader.PropertyToID("_GPZ_SizeScale");
+                    int idAvS = Shader.PropertyToID("_GPZ_AvatarScale");
+                    int idBaseS = Shader.PropertyToID("_GPZ_BaseScale");
                     Transform lhT = milltinaAnimator.GetBoneTransform(HumanBodyBones.LeftHand);
                     Transform rhT = milltinaAnimator.GetBoneTransform(HumanBodyBones.RightHand);
-                    for (int w = 0; w < 20; w++)
+                    float sampleStepSec = clipLen / sampleN;
+                    int subStepsPerSample = Mathf.Max(1, Mathf.RoundToInt(sampleStepSec / dt));
+                    float subDt = sampleStepSec / subStepsPerSample;
+                    // Warm up seamlessly into t=0 at true 30fps so SoftBody has zero teleport spike
+                    for (int w = 0; w < 30; w++)
                     {
-                        aPlay.SetTime((w * dt) % clipLen);
+                        float tW = ((clipLen - (30 - w) * subDt) % clipLen + clipLen) % clipLen;
+                        aPlay.SetTime(tW);
                         auditGraph.Evaluate(0f);
                         AllFoursUpperBodyPostureRig.ApplyUpperBodyHeightDelta(milltinaAnimator, chestHeightDeltaY, out achievedDeltaYLast, out float rrW, kneeBackShiftMeters: kneeBackShift);
                         if (rrW > maxArmReachObs) maxArmReachObs = rrW;
                         if (springBones != null)
-                            foreach (var sb in springBones) if (sb != null && sb.isActiveAndEnabled) sb.ManualUpdate(dt);
-                        if (ctrl != null) ctrl.StepSoftBody(dt);
+                            foreach (var sb in springBones) if (sb != null && sb.isActiveAndEnabled) sb.ManualUpdate(subDt);
+                        if (ctrl != null) ctrl.StepSoftBody(subDt);
+                        if (followCleavage && ctrl != null)
+                        {
+                            SupinePlugCleavageTracker.SolveRootFixedFollowPose(
+                                plugBaseW, solvedAxisW, solvedRotW, plugLen, ctrl, maxYawDeg,
+                                out liveAxisW, out liveTipW, out liveRotW, out _);
+                            tmpPlugGo.transform.rotation = liveRotW;
+                            ctrl.SetExternalPlugCapsule(plugBaseW, liveTipW, plugRad, breastPushGain, breastSquishGain);
+                        }
                         if (gpz != null) gpz.ApplyGPZContactsToRenderer();
                     }
 
@@ -1180,19 +1234,42 @@ namespace VRGame.Editor.PipelineTools
 
                     for (int k = 0; k < sampleN; k++)
                     {
-                        aPlay.SetTime((double)k / sampleN * clipLen);
-                        auditGraph.Evaluate(0f);
-                        AllFoursUpperBodyPostureRig.ApplyUpperBodyHeightDelta(milltinaAnimator, chestHeightDeltaY, out achievedDeltaYLast, out float rrK, kneeBackShiftMeters: kneeBackShift);
-                        if (rrK > maxArmReachObs) maxArmReachObs = rrK;
-                        if (lhT != null && lhT.position.y > auditHandYMax) auditHandYMax = lhT.position.y;
-                        if (rhT != null && rhT.position.y > auditHandYMax) auditHandYMax = rhT.position.y;
-                        if (springBones != null)
-                            foreach (var sb in springBones) if (sb != null && sb.isActiveAndEnabled) sb.ManualUpdate(dt);
-                        if (ctrl != null)
+                        // Advance physics continuously at true ~30fps between audit samples (eliminates 10x teleport acceleration artifacts!)
+                        int subN = (k == 0) ? 1 : subStepsPerSample;
+                        for (int sIdx = 1; sIdx <= subN; sIdx++)
                         {
-                            ctrl.StepSoftBody(dt);
-                            maxPlugPenMm = Mathf.Max(maxPlugPenMm, Mathf.Max(ctrl.LastPlugContactPenL, ctrl.LastPlugContactPenR) * 1000f);
-                            maxSq = Mathf.Max(maxSq, Mathf.Max(ctrl.LastLeftSquish, ctrl.LastRightSquish));
+                            double tSub = (k == 0) ? 0.0 : (((k - 1) + (double)sIdx / subN) / sampleN * clipLen);
+                            aPlay.SetTime(tSub % clipLen);
+                            auditGraph.Evaluate(0f);
+                            AllFoursUpperBodyPostureRig.ApplyUpperBodyHeightDelta(milltinaAnimator, chestHeightDeltaY, out achievedDeltaYLast, out float rrK, kneeBackShiftMeters: kneeBackShift);
+                            if (rrK > maxArmReachObs) maxArmReachObs = rrK;
+                            if (lhT != null)
+                            {
+                                if (lhT.position.y < auditHandYMin) auditHandYMin = lhT.position.y;
+                                if (lhT.position.y > auditHandYMax) auditHandYMax = lhT.position.y;
+                            }
+                            if (rhT != null)
+                            {
+                                if (rhT.position.y < auditHandYMin) auditHandYMin = rhT.position.y;
+                                if (rhT.position.y > auditHandYMax) auditHandYMax = rhT.position.y;
+                            }
+                            if (springBones != null)
+                                foreach (var sb in springBones) if (sb != null && sb.isActiveAndEnabled) sb.ManualUpdate(subDt);
+                            if (ctrl != null)
+                            {
+                                ctrl.StepSoftBody(subDt);
+                                maxPlugPenMm = Mathf.Max(maxPlugPenMm, Mathf.Max(ctrl.LastPlugContactPenL, ctrl.LastPlugContactPenR) * 1000f);
+                                maxSq = Mathf.Max(maxSq, Mathf.Max(ctrl.LastLeftSquish, ctrl.LastRightSquish));
+                                if (followCleavage)
+                                {
+                                    SupinePlugCleavageTracker.SolveRootFixedFollowPose(
+                                        plugBaseW, solvedAxisW, solvedRotW, plugLen, ctrl, maxYawDeg,
+                                        out liveAxisW, out liveTipW, out liveRotW, out float yawNowDeg);
+                                    if (Mathf.Abs(yawNowDeg) > plugYawMaxAbsDeg) plugYawMaxAbsDeg = Mathf.Abs(yawNowDeg);
+                                    tmpPlugGo.transform.rotation = liveRotW;
+                                    ctrl.SetExternalPlugCapsule(plugBaseW, liveTipW, plugRad, breastPushGain, breastSquishGain);
+                                }
+                            }
                         }
                         if (gpz != null)
                         {
@@ -1206,7 +1283,7 @@ namespace VRGame.Editor.PipelineTools
                             }
                             if (gpz.GetLiveCleavageSocketWorld(CleavageSocketMode.Vertical, out Vector3 sockW, out _))
                             {
-                                float ldMm = DistPointToSegment(sockW, plugBaseW, solvedTipW) * 1000f;
+                                float ldMm = DistPointToSegment(sockW, plugBaseW, liveTipW) * 1000f;
                                 if (ldMm > maxLatDistMm) maxLatDistMm = ldMm;
                             }
                         }
@@ -1214,6 +1291,42 @@ namespace VRGame.Editor.PipelineTools
                         if (bodySmr != null)
                         {
                             var verts = BakeMilltinaWorldVerts(bodySmr, tmpBake);
+                            var bakedLocalVerts = tmpBake.vertices;
+                            var bakedLocalNorms = tmpBake.normals;
+                            bodySmr.GetPropertyBlock(auditMpb);
+                            Matrix4x4 smrL2W = bodySmr.transform.localToWorldMatrix;
+                            float dOn = auditMpb.GetFloat(idDOn);
+                            Vector3 dOrig = auditMpb.GetVector(idOrigin);
+                            Vector3 dAxis = auditMpb.GetVector(idAxis);
+                            float dReach = auditMpb.GetFloat(idReach);
+                            float dTipN = auditMpb.GetFloat(idTipN);
+                            float dSeg = auditMpb.GetFloat(idSeg);
+                            float dRad = auditMpb.GetFloat(idDRad);
+                            float dDep = auditMpb.GetFloat(idDDep);
+                            if (dRad <= 1e-5f && bodyMatForDent != null && bodyMatForDent.HasProperty(idDRad)) dRad = bodyMatForDent.GetFloat(idDRad);
+                            if (dDep <= 1e-5f && bodyMatForDent != null && bodyMatForDent.HasProperty(idDDep)) dDep = bodyMatForDent.GetFloat(idDDep);
+                            float dShape = bodyMatForDent != null && bodyMatForDent.HasProperty(idDShape) ? bodyMatForDent.GetFloat(idDShape) : 2.0f;
+                            float dInside = bodyMatForDent != null && bodyMatForDent.HasProperty(idDInside) ? bodyMatForDent.GetFloat(idDInside) : 0.25f;
+                            float dSink = bodyMatForDent != null && bodyMatForDent.HasProperty(idDSink) ? bodyMatForDent.GetFloat(idDSink) : 0.0f;
+                            float dFade = bodyMatForDent != null && bodyMatForDent.HasProperty(idDFade) ? bodyMatForDent.GetFloat(idDFade) : 0.0f;
+                            float dSizeS = auditMpb.GetFloat(idSizeS);
+                            if (dSizeS <= 1e-4f) dSizeS = (bodyMatForDent != null && bodyMatForDent.HasProperty(idSizeS)) ? Mathf.Max(1e-3f, bodyMatForDent.GetFloat(idSizeS)) : 1.0f;
+                            float dAvS = (bodyMatForDent != null && bodyMatForDent.HasProperty(idAvS)) ? Mathf.Max(1e-3f, bodyMatForDent.GetFloat(idAvS)) : 1.0f;
+                            float dBaseS = (bodyMatForDent != null && bodyMatForDent.HasProperty(idBaseS)) ? Mathf.Max(1e-3f, bodyMatForDent.GetFloat(idBaseS)) : 1.0f;
+                            float gpzScale = Mathf.Max(1e-3f, dAvS * dBaseS);
+                            float fadeIn = dFade > 1e-5f ? Mathf.Clamp01((dReach * dTipN) / dFade) : 1.0f;
+                            Vector3 dentA = dOrig + dAxis * (dReach * dTipN);
+                            Vector3 dentAB = -dAxis * dSeg;
+                            float dentInvAB2 = 1.0f / Mathf.Max(Vector3.Dot(dentAB, dentAB), 1e-8f);
+                            float dentR = Mathf.Max(1e-4f, dRad * dSizeS);
+                            float dentInvR = 1.0f / dentR;
+                            float dentSinkM = dSink * dSizeS;
+                            float dentDepthM = dDep * dSizeS;
+
+                            int frameCpuPlugPen = 0;
+                            int frameGpuPlugPen = 0;
+                            int frameGpuPierce = 0;
+                            int frameCrossPlug = 0;
                             int nearCount = 0;
                             float frameMinBreastClearMm = float.PositiveInfinity;
                             float frameBotY = float.PositiveInfinity;
@@ -1227,11 +1340,117 @@ namespace VRGame.Editor.PipelineTools
                                 if (bv.y < frameBotY) frameBotY = bv.y;
                                 sumBZ += bv.z;
                                 cntBZ++;
-                                float dM = DistPointToSegment(bv, plugBaseW, solvedTipW);
+                                float dM = DistPointToSegment(bv, plugBaseW, liveTipW);
                                 float clearMm = (dM - plugRad) * 1000f;
                                 if (clearMm < frameMinBreastClearMm) frameMinBreastClearMm = clearMm;
                                 if (dM < dentRadM) nearCount++;
+                                if (clearMm < 0f)
+                                {
+                                    frameCpuPlugPen++;
+                                    if (-clearMm > cpuBreastPlugPenMaxMm) cpuBreastPlugPenMaxMm = -clearMm;
+                                }
+
+                                // Exact GPU GPZ_Dent displacement audit against visual plug capsule
+                                Vector3 vGpuW = bv;
+                                Vector3 nW = (bakedLocalNorms != null && vi < bakedLocalNorms.Length)
+                                    ? smrL2W.MultiplyVector(bakedLocalNorms[vi]).normalized
+                                    : Vector3.up;
+                                if (dOn > 0.5f && fadeIn > 0f && bakedLocalVerts != null && vi < bakedLocalVerts.Length && bakedLocalNorms != null && vi < bakedLocalNorms.Length)
+                                {
+                                    Vector3 pOS = bakedLocalVerts[vi];
+                                    Vector3 nOS = bakedLocalNorms[vi].normalized;
+                                    Vector3 pM = pOS / gpzScale;
+                                    float tSeg = Mathf.Clamp01(Vector3.Dot(pM - dentA, dentAB) * dentInvAB2);
+                                    Vector3 dVec = pM - (dentA + dentAB * tSeg + nOS * dentSinkM);
+                                    float dist = dVec.magnitude;
+                                    if (dist < dentR)
+                                    {
+                                        float u = Mathf.Clamp01(1.0f - dist * dentInvR);
+                                        float sm = u * u * (3.0f - 2.0f * u);
+                                        float fall = Mathf.Pow(sm, Mathf.Max(0.1f, dShape));
+                                        float inside = Mathf.Lerp(dInside, 1.0f, Mathf.Clamp01(Vector3.Dot(nOS, dVec) / Mathf.Max(dist, 1e-6f)));
+                                        float maskV = 1.0f;
+                                        if (readableMaskTex != null && uv0sForLog != null && vi < uv0sForLog.Length)
+                                            maskV = readableMaskTex.GetPixelBilinear(uv0sForLog[vi].x, uv0sForLog[vi].y).r;
+                                        float cStr = fall * inside * maskV * fadeIn;
+                                        Vector3 offOS = -nOS * (cStr * dentDepthM) * gpzScale;
+                                        vGpuW = smrL2W.MultiplyPoint3x4(pOS + offOS);
+                                    }
+                                }
+                                // Closest point on live plug segment to GPU-dented breast vertex
+                                Vector3 segAB = liveTipW - plugBaseW;
+                                float segT = Mathf.Clamp01(Vector3.Dot(vGpuW - plugBaseW, segAB) / Mathf.Max(segAB.sqrMagnitude, 1e-8f));
+                                Vector3 closestPlug = plugBaseW + segAB * segT;
+                                Vector3 fromPlug = vGpuW - closestPlug;
+                                float dGpuM = fromPlug.magnitude;
+                                float gpuPenMm = (plugRad - dGpuM) * 1000f;
+                                if (gpuPenMm > 0f)
+                                {
+                                    frameGpuPlugPen++;
+                                    if (gpuPenMm > gpuDentPlugPenMaxMm) gpuDentPlugPenMaxMm = gpuPenMm;
+                                    // If breast surface normal points AWAY from plug axis (same direction as fromPlug),
+                                    // the plug is piercing THROUGH the breast interior and poking out its outer skin!
+                                    if (dGpuM > 1e-5f && Vector3.Dot(nW, fromPlug / dGpuM) > 0.1f)
+                                        frameGpuPierce++;
+                                }
                             }
+                            // Check if left/right breast vertices cross the live plug centerline or pierce past the far edge of the live plug
+                            int framePastEdge = 0;
+                            float sumLXp = 0f, sumRXp = 0f;
+                            Vector3 liveSegAB = liveTipW - plugBaseW;
+                            float liveSegInvSq = 1.0f / Mathf.Max(liveSegAB.sqrMagnitude, 1e-8f);
+                            for (int i = 0; i < breastLeftIndices.Count; i++)
+                            {
+                                Vector3 lv = verts[breastLeftIndices[i]];
+                                sumLXp += lv.x;
+                                float tL = Mathf.Clamp01(Vector3.Dot(lv - plugBaseW, liveSegAB) * liveSegInvSq);
+                                Vector3 cL = plugBaseW + liveSegAB * tL;
+                                float dL = Vector3.Distance(lv, cL);
+                                if (dL < plugRad + 0.012f && lv.x > cL.x)
+                                {
+                                    frameCrossPlug++;
+                                    float cm = (lv.x - cL.x) * 1000f;
+                                    if (cm > crossPlugMaxMm) crossPlugMaxMm = cm;
+                                    if (lv.x > cL.x + plugRad) framePastEdge++;
+                                }
+                            }
+                            for (int i = 0; i < breastRightIndices.Count; i++)
+                            {
+                                Vector3 rv = verts[breastRightIndices[i]];
+                                sumRXp += rv.x;
+                                float tR = Mathf.Clamp01(Vector3.Dot(rv - plugBaseW, liveSegAB) * liveSegInvSq);
+                                Vector3 cR = plugBaseW + liveSegAB * tR;
+                                float dR = Vector3.Distance(rv, cR);
+                                if (dR < plugRad + 0.012f && rv.x < cR.x)
+                                {
+                                    frameCrossPlug++;
+                                    float cm = (cR.x - rv.x) * 1000f;
+                                    if (cm > crossPlugMaxMm) crossPlugMaxMm = cm;
+                                    if (rv.x < cR.x - plugRad) framePastEdge++;
+                                }
+                            }
+                            if (breastLeftIndices.Count > 0 && breastRightIndices.Count > 0)
+                            {
+                                float avgLX = sumLXp / breastLeftIndices.Count;
+                                float avgRX = sumRXp / breastRightIndices.Count;
+                                float cMidX = 0.5f * (avgLX + avgRX);
+                                float cShiftMm = Mathf.Abs(cMidX - plugBaseW.x) * 1000f;
+                                if (cShiftMm > cleavMidXShiftMaxMm)
+                                {
+                                    cleavMidXShiftMaxMm = cShiftMm;
+                                    peakCleavMidXMm = (cMidX - plugBaseW.x) * 1000f;
+                                    peakLXMm = (avgLX - plugBaseW.x) * 1000f;
+                                    peakRXMm = (avgRX - plugBaseW.x) * 1000f;
+                                    if (chestTForAudit != null) peakChestXMm = (chestTForAudit.position.x - plugBaseW.x) * 1000f;
+                                    if (gpz != null && gpz.GetLiveCleavageSocketWorld(CleavageSocketMode.Vertical, out Vector3 sW, out _))
+                                        peakSockXMm = (sW.x - plugBaseW.x) * 1000f;
+                                }
+                            }
+                            if (frameCpuPlugPen > cpuBreastPlugPenVertsMax) cpuBreastPlugPenVertsMax = frameCpuPlugPen;
+                            if (frameGpuPlugPen > gpuDentPlugPenVertsMax) gpuDentPlugPenVertsMax = frameGpuPlugPen;
+                            if (frameGpuPierce > gpuDentPierceVertsMax) gpuDentPierceVertsMax = frameGpuPierce;
+                            if (frameCrossPlug > crossPlugVertsMax) crossPlugVertsMax = frameCrossPlug;
+                            if (framePastEdge > pastPlugEdgeVertsMax) pastPlugEdgeVertsMax = framePastEdge;
                             if (cntBZ > 0)
                             {
                                 float avgBZ = sumBZ / cntBZ;
@@ -1256,10 +1475,10 @@ namespace VRGame.Editor.PipelineTools
                                 int vi = sternumCandidateIndices[idx];
                                 if (vi >= verts.Length) continue;
                                 Vector3 wp = verts[vi];
-                                if (Mathf.Abs(wp.x - plugBaseW.x) > 0.065f) continue;
+                                if (Mathf.Abs(wp.x - plugBaseW.x) > 0.14f) continue;
                                 if (wp.z < plugBaseW.z - 0.08f || wp.z > plugBaseW.z + plugLen + 0.14f) continue;
                                 if (wp.y < plugBaseW.y - 0.02f || wp.y > plugBaseW.y + plugLen + 0.15f) continue;
-                                float c = DistPointToSegment(wp, plugBaseW, solvedTipW) - plugRad;
+                                float c = DistPointToSegment(wp, plugBaseW, liveTipW) - plugRad;
                                 if (c < postSoftSternumClearM) postSoftSternumClearM = c;
                                 if (c < 0f) postSoftSternumPen++;
                             }
@@ -1549,6 +1768,17 @@ namespace VRGame.Editor.PipelineTools
                         plugBaseW.z, solvedTipW.z, plugBaseW.y, solvedTipW.y,
                         ctrl != null ? ctrl.bodyShape.ToString() : "Unknown",
                         chestHeightDeltaY * 1000f, achievedDeltaYLast * 1000f, maxArmReachObs, auditHandYMax));
+                    float handLiftMm = (auditHandYMin < float.PositiveInfinity && auditHandYMax > float.NegativeInfinity)
+                        ? (auditHandYMax - auditHandYMin) * 1000f : 0f;
+                    Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                        "SUPINE_PLUG_BREAST_PEN_AUDIT: CpuPenMax={0:F1}mm(Verts={1}) | PastPlugEdge={11} CrossPlugMax={5}(MaxCross={6:F1}mm) CleavMidXShift={12:F1}mm PlugYawMax={18:F1}deg [Peak ChestX={13:+0.0;-0.0} SockX={14:+0.0;-0.0} CleavMidX={15:+0.0;-0.0} L={16:+0.0;-0.0} R={17:+0.0;-0.0}mm] | HandY=[{7:F4}..{8:F4}]m Lift={9:F1}mm ArmReachMax={10:F3}",
+                        cpuBreastPlugPenMaxMm, cpuBreastPlugPenVertsMax,
+                        gpuDentPlugPenMaxMm, gpuDentPlugPenVertsMax, gpuDentPierceVertsMax,
+                        crossPlugVertsMax, crossPlugMaxMm,
+                        auditHandYMin < float.PositiveInfinity ? auditHandYMin : 0f,
+                        auditHandYMax > float.NegativeInfinity ? auditHandYMax : 0f,
+                        handLiftMm, maxArmReachObs, pastPlugEdgeVertsMax, cleavMidXShiftMaxMm,
+                        peakChestXMm, peakSockXMm, peakCleavMidXMm, peakLXMm, peakRXMm, plugYawMaxAbsDeg));
                     if (cleavSamples > 0)
                     {
                         Debug.Log(string.Format(CultureInfo.InvariantCulture,
