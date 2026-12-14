@@ -1,34 +1,33 @@
 # HANDOFF
 
 ## 1. 現在の目標と完了したこと
-- **目標**: `PZ1_Supine_002_Motion03`（仰向け `PostureMode = 3`）派生モーション（男性パートナー外側面挟み込み胸掴み＋膝/つま先固定腰前後スラスト＋Milltina 頭上肘曲げ・手のひら上向き）を全3体型対応で `CharacterMotionController.controller` へ統合する（Workflow C）。
-- **完了したこと（`feat/supine-derived-workflow-c` コミット `20f3300` へプッシュ済み・`dev` マージ承認待ち）**:
-  - **Step 1（静止画 v01–v07 → 3体型 MP4 全承認済み）**:
-    - Milltina 頭上腕ポーズを Unity Humanoid マッスル空間ソルバーで肘捻れ解消＆肘曲げ化（`ElbowDeg = 85.2°`, `PalmUpDot = 0.986`, `ForeTw = -0.17`, `ArmTw = +0.78`, `Hips` ロックによるズレ `0.00mm`）。
-    - 男性パートナーの手を胸外側面挟み込み密着グリップへ改良（真の指尖球 `tipCutF = 0.68f` 密着、`BreastLockedHandSnapshot` によりカクつき解消 `MaxAccel = 0.26〜0.35mm`）。
-    - 膝・つま先接地固定の剛体大腿アークで腰前後スラストを実装（`StrokeZ = 64.1〜64.6mm`, `PlugY = 0.168〜0.175m`, `Knee/ToeSlide = 0.0mm`）。`Cow100` / `Cow0` / `PlusXL` 全3体型の検証済み MP4 を Discord 配信・ユーザー承認取得。
-  - **Step 2（正式ベイク・21ステート統合・3体型一括検証 PASS）**:
-    - `PZ1_Supine_003_PartnerGrabThrust.anim`（`PostureMode=3, MotionIndex=2`, `1.000s`, `30fps`, `99.7KB`, Humanoid, 再生誤差 `2.38〜2.64mm`）を正式ベイク。
-    - `CharacterMotionController.controller` を全21ステート（Kneel 8 + Seiza 8 + AllFours 2 + Supine 3）へ再構築し、全3体型 × 全21ステート検証 PASS（`states_passed = 21/21`, `verified_variants = 3`, `MatsWithTex = 6/6`, `ErrShaders = 0`, `Dent = 30/30`, `Knee/ToeSlide = 0.0mm`, `PalmAlign = 0.971〜0.998`、既存20ステート回帰なし）。
+- **目標**: Workflow B Step 2（`Milltina_Base.prefab` への uLipSync ＋全 12 カテゴリ別表情コントローラ統合＆ボディモーション同期）を完了し、Workflow D（VR World Space UI）へ進む。
+- **完了したこと（`dev` へマージ＆`origin/dev` プッシュ済み）**:
+  - **Workflow C 完了**: `CharacterMotionController.controller`（全 21 ステート: Kneel 8 / Seiza 8 / AllFours 2 / Supine 3）および `PZ1_Supine_003_PartnerGrabThrust.anim` を `dev` へ統合済み。
+  - **Milltina 顔ライティング／法線固定修正**: `Milltina_kisekae.fbx` の `importBlendShapeNormals` を `Calculate` → `None`（`importNormals = Import` 維持）へ変更し、口動作時の顔法線変化 `180° → 0.00°`（`total_nonzero_norm_verts = 0`）を数値確認＆承認取得。
+  - **Workflow B Step 1 全 35 件ベイク＆プレビュー完了**: `assets_raw/audio_jp/` 全 35 件（通常系 23 件＋`n_` 系 12 件）を共有 `L2Norm` プロファイル（`-6.0 dB` ピーク正規化、`smoothness = 0.045`、日本語5母音 `あ/い/う/え/お`）で一括ベイクし全件 PASS（`MatsWithTex = 6/6`, `ErrShaders = 0`, `VowelNonZeroNormVerts = 0`）。通常系 23 件まとめ動画（`2.98 MB`）および `n_` 系 12 件まとめ動画（`1.41 MB`）を検証・Discord 配信済み。
+  - **顔表情 BlendShape 棚卸し完了**: Milltina `Body` メッシュ全 737 BlendShapes をセクション分類し `work_unity/milltina_face_blendshapes.txt` へ出力済み。
 
 ## 2. 変更・作成した主なファイルとパス
-- `unity_project/Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_Supine_003_PartnerGrabThrust.anim`（+ `.meta`）
-- `unity_project/Assets/GameCharacters/Common/Motions/CharacterMotionController.controller`（21ステート）
-- `unity_project/Assets/GameCharacters/Common/SoftBody/KneelingStraddlePartnerSolver.cs`: `SolveHipThrustStep`（膝・つま先固定腰前後スラスト）、`BreastLockedHandSnapshot`（外側面挟み込み密着手スナップショット）、`ApplyMilltinaSupineHandsOverheadPalmsUp`（頭上腕曲げソルバー）
-- `unity_project/Assets/GameCharacters/Common/SoftBody/SelfHandBreastStateBehaviour.cs`: `enableSupinePartnerGrabSqueeze`（`PostureMode=3, MotionIndex=2` 限定の3体型胸挟み込み＆スラスト連動）
-- `unity_project/Assets/Editor/PipelineTools/SupinePartnerPlacementTool.cs`: `CaptureSupinePartnerGrabPhotoBatch` / `CaptureSupinePartnerHipThrustPreviewBatch` / `BakeSupinePartnerGrabThrustClipBatch`
-- `unity_project/Assets/Editor/PipelineTools/MotionAnimatorIntegrationTool.cs`: `IsSupinePartnerGrabState` 配線＆3体型統合検証
-- `references/cli_tools.md`: 新規バッチメソッド・CLIフラグ・行番号索引を更新
+- `unity_project/Assets/Editor/PipelineTools/LipsyncPipelineTool.cs`: 顔 BlendShape ダンプ、法線診断・設定、プロファイル比較、単体/フォルダ一括 uLipSync ベイク、単体/連結リール音声付き MP4 録画ツール
+- `unity_project/Assets/GameCharacters/Milltina/Milltina_kisekae.fbx.meta`: `importBlendShapeNormals = None`
+- `unity_project/Assets/GameCharacters/Common/Lipsync/Milltina_uLipSync_Profile_L2Norm.asset`: 共有 `L2Norm` 女性日本語プロファイル
+- `unity_project/Assets/GameCharacters/Common/Lipsync/Voices/`: 通常系 23 件（`<clip>.{wav,anim,_BakedData.asset}` + `.meta`、`.wav` は Git LFS 管理）
+- `unity_project/Assets/GameCharacters/Common/Lipsync/Voices_N/`: `n_` 系 12 件（`<clip>.{wav,anim,_BakedData.asset}` + `.meta`）
+- `references/cli_tools.md`: `LipsyncPipelineTool` の CLI フラグ・行番号索引を追記
+- （未追跡・参考出力）`assets_ready/lipsync/`（ポータブル成果物＋サマリー JSON）、`work_unity/milltina_face_blendshapes.txt`（全 737 顔 BlendShape 一覧）
 
 ## 3. 決定したルールや前提条件（`AGENTS.md` に無い今回の作業固有のもの）
-- **現在のブランチ**: `feat/supine-derived-workflow-c`（`dev` `42ffe7c` から分岐、`origin/feat/supine-derived-workflow-c` へプッシュ済み）。`dev` マージはユーザー明示指示後のみ実施。
-- **既存20ステート完全保護**: 新規制御は `enableSupinePartnerGrabSqueeze` / `IsSupinePartnerGrabState`（`PostureMode=3 && MotionIndex=2`）に厳密限定し、既存 Kneel 8 / Seiza 8 / AllFours 2 / Supine 2 へ影響させない。
-- **男性パートナーモデルの扱い**: `Milltina_Base.prefab` / `MilltinaMotionTest.unity` は Milltina 単体を維持（VR ランタイムはプレイヤー空間）。バッチ検証・プレビュー時のみ `KneelingStraddlePartnerSolver` で `Superhero_Male_HeadlessNoShorts_v02.prefab` を動的スポーンする。
-- **3体型ブレイクポイントと GPZ 整合**: `Cow0` (`r=0.060`) / `Cow100` (`r=0.068`) / `PlusXL` (`r=0.082`, `xlT = Clamp01((r - 0.072) / 0.008)`)。`custom_insert.hlsl` の `_GPZ_DentDepth = 22mm` に合わせ、挟み込み時は `MaxCross = 16〜23mm` でプラグを包む。
-- **未追跡の中間生成フォルダ（絶対に `git add` しない）**: `assets_ready/`, `unity_project/Assets/GameCharacters/Common/Motions/{AllFours_Grind_Twist*,Seiza_Forearm*,VMD_*}`, `work_blender/scripts/inspect_superhero_parts.py`。
+- **現在のブランチ**: `dev`（`origin/dev` と同期済み）。次の開発は `dev` から新規 feature ブランチを切って着手する。
+- **通常系と `n_` 系の完全別カテゴリ分離（全 12 カテゴリ）**: 同じ `normal` や `change` でも `n_` あり／なしは別カテゴリとして表情・再生管理を分ける。
+  - 通常系 7 カテゴリ（`Voices/` / 23 件）: `normal` (7), `change` (2), `changed` (2), `continue` (3), `outburst` (3), `climax` (3), `finish` (3)
+  - `n_` 系 5 カテゴリ（`Voices_N/` / 12 件）: `n_normal` (3), `n_change` (2), `n_outburst` (2), `n_climax` (2), `n_finish` (3)
+- **表情統合と UI の責務分担**: 12 カテゴリ別表情プリセット・自動まばたき・セリフ再生中の口系表情フェード（リップシンク `あ/い/う/え/お` との二重変形防止）は **Workflow B Step 2** でキャラ側へ統合し、UI トリガー配線は **Workflow D** で行う。
+- **Milltina 顔メッシュ仕様**: `Body` SMR（737 BlendShapes, `Bone4`, `importBlendShapeNormals = None` 維持）。母音は `705:あ / 706:い / 707:う / 708:え / 709:お`。表情パーツは `EYE`（`eye_zitome_1..2`, `eye_pleasure_1..3` 等）、`PUPIL`、`BROW`、`Expression`（`option_cheek_1..4`, `option_uruuru`, `option_tear_*`, `option_sweat_*`, `option_heart` 等）、`MMD`（`687..736`）。`D:\vr-workspace\vrc_ref_project` に公式表情参考アニメ（`boring/cold/confuse/nervous/notice/shy` 等）あり。
+- **未追跡の中間生成フォルダ（絶対に `git add` しない）**: `assets_ready/`, `work_unity/`, `unity_project/Assets/GameCharacters/Common/Motions/{AllFours_Grind_Twist*,Seiza_Forearm*,VMD_*}`, `work_blender/scripts/inspect_superhero_parts.py`。
 
 ## 4. 次に実行すべき具体的なタスク
-- ユーザーの承認・指示に従い、以下から着手する:
-  1. `feat/supine-derived-workflow-c` を `dev` へマージして `origin/dev` へプッシュ（ユーザー指示時のみ）。
-  2. **Workflow D（VR World Space UI）**: 姿勢切替 UI へ `PostureMode = 3`（仰向け3モーション: `001_Alt01`, `002_Motion03`, `003_PartnerGrabThrust`）を追加し、`MotionSpeed`・3体型切替と連動確認。
-  3. または次の **Workflow A / C（新規モーション作成）** / **Workflow B（uLipSync）** / **Workflow E（新規キャラセットアップ）** へ進む。
+- **Workflow B — Step 2（カテゴリ別表情設計＋`Milltina_Base.prefab` 統合）**:
+  1. 全 12 カテゴリ（通常 7 種＋`n_` 系 5 種）それぞれに割り当てる表情 BlendShape プリセットを確定する（必要に応じ 12 パターン一覧プレビューで確認）。
+  2. `Milltina_Base.prefab` へ `AudioSource`・ベイク済み 35 クリップ再生＋12 カテゴリ別表情＋自動まばたき＋リップシンク優先口フェード制御コンポーネントを統合し、ボディモーション同期を検証・プレビュー配信する。
+- **Workflow D（VR World Space UI）**: 姿勢切替（`PostureMode = 0..3`, 21 ステート）・`MotionSpeed`・3 体型切替・セリフ／表情トリガーを World Space UI へ配線する。
