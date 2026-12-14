@@ -46,6 +46,10 @@ namespace VRGame.SoftBody
         [Header("Optional Supine Floor Guard (PostureMode=3)")]
         public bool enableSupineFloorGuard = false;
 
+        [Header("Optional Supine Partner Two-Hand Breast Squeeze (PostureMode=3, MotionIndex=2: Hands Overhead)")]
+        public bool enableSupinePartnerGrabSqueeze = false;
+        [Range(0f, 0.020f)] public float supinePartnerBreastRideMeters = 0.0030f;
+
         [Header("Optional Per-State Hand/Arm Contact Mode Override")]
         public bool overrideContactMode = false;
         public HandContactMode stateContactMode = HandContactMode.BreastSurfaceSocketIK;
@@ -91,8 +95,50 @@ namespace VRGame.SoftBody
             return _cachedCtrl;
         }
 
-        private void PushTargets(SelfHandBreastRigController ctrl, Animator animator, int layerIndex)
+        private void PushTargets(SelfHandBreastRigController ctrl, Animator animator, int layerIndex, float stateNormTime = 0f)
         {
+            if (enableSupinePartnerGrabSqueeze)
+            {
+                ctrl.SetInteractionTargets(0f, 0f, 0f, 0f, blendSpeed, 0f, 0f, cleavageSocketMode);
+                ctrl.SetSupineFloorGuardActive(enableSupineFloorGuard);
+                ctrl.ClearContactModeOverride();
+                ctrl.ClearJointAngleOverrides();
+                if (_cachedSoftBody != null)
+                {
+                    float xlT = Mathf.Clamp01((_cachedSoftBody.rigTuning.collisionRadius - 0.072f) / 0.008f);
+                    float gatherM = Mathf.Lerp(0.0185f, 0.0135f, xlT);
+                    float yawDeg = Mathf.Lerp(20.0f, 17.0f, xlT);
+                    float latSq = Mathf.Lerp(0.090f, 0.105f, xlT);
+                    float minSepScale = Mathf.Lerp(0.52f, 0.62f, xlT);
+                    float ph = stateNormTime - Mathf.Floor(stateNormTime);
+                    float ang = ph * Mathf.PI * 2f;
+                    float u = Mathf.Clamp((Mathf.Sin(ang) + 0.12f * Mathf.Sin(2f * ang)) / 1.045f, -1f, 1f);
+                    var hold = new ExternalBreastHoldParams
+                    {
+                        weight = 1.0f,
+                        liftMeters = 0.011f + u * supinePartnerBreastRideMeters,
+                        pitchUpDeg = 7.0f + u * 1.0f,
+                        inwardGatherMeters = gatherM,
+                        inwardYawDeg = yawDeg,
+                        forwardShiftMeters = u * 0.0015f,
+                        lateralSqueeze = latSq,
+                        verticalFullness = 0.065f,
+                        inertiaDampFactor = 0.72f,
+                        worldHoldCompliance = 0f,
+                        gravitySupportWeight = 1.0f
+                    };
+                    _cachedSoftBody.SetExternalBreastHold(true, hold);
+                    _cachedSoftBody.SetExternalBreastHold(false, hold);
+                    _cachedSoftBody.SetExtraUnderSupportCradle(0f, 0f, gatherM * 0.65f, yawDeg * 0.50f, minSepScale, latSq * 0.35f);
+                }
+                if (_cachedGpz != null)
+                {
+                    _cachedGpz.SetExternalTwoHandBreastGrab(false);
+                    _cachedGpz.activeSocketMode = cleavageSocketMode;
+                }
+                return;
+            }
+
             if (enableAllFoursPosture)
             {
                 if (_cachedAllFours != null)
@@ -191,7 +237,7 @@ namespace VRGame.SoftBody
                 _cachedAllFours.RegisterAllFoursStateEnter(
                     this, supineGroinZOffsetMeters, supinePlugFollowCleavage, supinePlugMaxYawDeg);
             }
-            PushTargets(ctrl, animator, layerIndex);
+            PushTargets(ctrl, animator, layerIndex, stateInfo.normalizedTime);
         }
 
         public override void OnStateUpdate(Animator animator, AnimatorStateInfo stateInfo, int layerIndex)
@@ -206,7 +252,7 @@ namespace VRGame.SoftBody
                 if (nextInfo.fullPathHash != 0 && nextInfo.fullPathHash != stateInfo.fullPathHash)
                     return;
             }
-            PushTargets(ctrl, animator, layerIndex);
+            PushTargets(ctrl, animator, layerIndex, stateInfo.normalizedTime);
         }
 
         public override void OnStateExit(Animator animator, AnimatorStateInfo stateInfo, int layerIndex)
@@ -227,9 +273,14 @@ namespace VRGame.SoftBody
                 ctrl.ClearJointAngleOverrides();
                 ctrl.ClearContactModeOverride();
             }
-            if (enableExternalBreastGrab)
+            if (enableExternalBreastGrab || enableSupinePartnerGrabSqueeze)
             {
-                if (_cachedSoftBody != null) _cachedSoftBody.ClearExternalBreastHolds();
+                if (_cachedSoftBody != null)
+                {
+                    _cachedSoftBody.ClearExternalBreastHolds();
+                    if (enableSupinePartnerGrabSqueeze)
+                        _cachedSoftBody.SetExtraUnderSupportCradle(0f, 0f, 0f, 0f, 1.0f, 0f);
+                }
                 if (_cachedGpz != null) _cachedGpz.SetExternalTwoHandBreastGrab(false);
             }
             if (enableAllFoursPosture && isLastAllFoursState)

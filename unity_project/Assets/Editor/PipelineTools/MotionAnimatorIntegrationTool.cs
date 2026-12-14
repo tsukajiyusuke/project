@@ -97,6 +97,14 @@ namespace VRGame.Editor.PipelineTools
             return postureMode == 3;
         }
 
+        public static bool IsSupinePartnerGrabState(int postureMode, int motionIndex, string stateName = null)
+        {
+            if (!string.IsNullOrEmpty(stateName) &&
+                stateName.IndexOf("PartnerGrab", StringComparison.OrdinalIgnoreCase) >= 0)
+                return true;
+            return postureMode == 3 && motionIndex == 2;
+        }
+
         public static bool IsExternalBreastGrabState(int postureMode, int motionIndex, string stateName, out bool isLeft)
         {
             if (!string.IsNullOrEmpty(stateName))
@@ -359,6 +367,27 @@ namespace VRGame.Editor.PipelineTools
                     selfHandBhv.stateContactMode = HandContactMode.BreastSurfaceSocketIK;
                     selfHandBhv.enableExternalBreastGrab = false;
                     selfHandBhv.enableAllFoursPosture = false;
+                    selfHandBhv.cleavageSocketMode = CleavageSocketMode.Normal;
+                }
+                else if (IsSupinePartnerGrabState(sp.PostureMode, sp.MotionIndex, sp.StateName))
+                {
+                    selfHandBhv.enableBodyFit = false;
+                    selfHandBhv.bodyFitWeight = 0f;
+                    selfHandBhv.enableSelfHandGrab = false;
+                    selfHandBhv.selfGrabWeight = 0f;
+                    selfHandBhv.underLiftHeightMeters = 0f;
+                    selfHandBhv.squeezeStrength = 0f;
+                    selfHandBhv.liftFollowGain = 0f;
+                    selfHandBhv.palmAdhesionStrength = 0f;
+                    selfHandBhv.blendSpeed = 10.0f;
+                    selfHandBhv.clearOnStateExit = true;
+                    selfHandBhv.overrideContactMode = false;
+                    selfHandBhv.stateContactMode = HandContactMode.BreastSurfaceSocketIK;
+                    selfHandBhv.enableExternalBreastGrab = false;
+                    selfHandBhv.enableAllFoursPosture = false;
+                    selfHandBhv.enableSupineFloorGuard = true;
+                    selfHandBhv.enableSupinePartnerGrabSqueeze = true;
+                    selfHandBhv.supinePartnerBreastRideMeters = 0.0030f;
                     selfHandBhv.cleavageSocketMode = CleavageSocketMode.Normal;
                 }
                 else if (IsExternalBreastGrabState(sp.PostureMode, sp.MotionIndex, sp.StateName, out bool extIsLeft))
@@ -739,6 +768,27 @@ namespace VRGame.Editor.PipelineTools
                     selfHandBhv.overrideContactMode = false;
                     selfHandBhv.stateContactMode = HandContactMode.BreastSurfaceSocketIK;
                     selfHandBhv.enableExternalBreastGrab = false;
+                    selfHandBhv.cleavageSocketMode = CleavageSocketMode.Normal;
+                }
+                else if (IsSupinePartnerGrabState(sp.PostureMode, sp.MotionIndex, sp.StateName))
+                {
+                    selfHandBhv.enableBodyFit = false;
+                    selfHandBhv.bodyFitWeight = 0f;
+                    selfHandBhv.enableSelfHandGrab = false;
+                    selfHandBhv.selfGrabWeight = 0f;
+                    selfHandBhv.underLiftHeightMeters = 0f;
+                    selfHandBhv.squeezeStrength = 0f;
+                    selfHandBhv.liftFollowGain = 0f;
+                    selfHandBhv.palmAdhesionStrength = 0f;
+                    selfHandBhv.blendSpeed = 10.0f;
+                    selfHandBhv.clearOnStateExit = true;
+                    selfHandBhv.overrideContactMode = false;
+                    selfHandBhv.stateContactMode = HandContactMode.BreastSurfaceSocketIK;
+                    selfHandBhv.enableExternalBreastGrab = false;
+                    selfHandBhv.enableAllFoursPosture = false;
+                    selfHandBhv.enableSupineFloorGuard = true;
+                    selfHandBhv.enableSupinePartnerGrabSqueeze = true;
+                    selfHandBhv.supinePartnerBreastRideMeters = 0.0030f;
                     selfHandBhv.cleavageSocketMode = CleavageSocketMode.Normal;
                 }
                 else if (IsExternalBreastGrabState(sp.PostureMode, sp.MotionIndex, sp.StateName, out bool extIsLeft))
@@ -2097,6 +2147,97 @@ namespace VRGame.Editor.PipelineTools
                             anim.SetInteger("MotionIndex", supSpec.MotionIndex);
                             anim.Update(0f);
                             for (int f = 0; f < 15; f++) anim.Update(dt);
+
+                            bool isPartnerGrabSupine = IsSupinePartnerGrabState(supSpec.PostureMode, supSpec.MotionIndex, supSpec.StateName);
+                            if (isPartnerGrabSupine)
+                            {
+                                float xlT = Mathf.Clamp01((sb.rigTuning.collisionRadius - 0.072f) / 0.008f);
+                                bool isCow0V = sb.rigTuning.breastsCowWeight < 10f;
+                                bool isPlusXLV = xlT > 0.5f;
+                                float gatherM = isPlusXLV ? 0.0135f : 0.0185f;
+                                float yawDeg = isPlusXLV ? 17.0f : 20.0f;
+                                float latSq = isPlusXLV ? 0.105f : 0.090f;
+                                float minSepScale = isPlusXLV ? 0.62f : 0.52f;
+
+                                var pStraddleCfg = KneelingStraddlePartnerSolver.Config.Default;
+                                pStraddleCfg.PelvisForwardPitchDeg = isCow0V ? 18.5f : 14.0f;
+                                pStraddleCfg.SpineForwardLean = isCow0V ? -0.50f : -0.44f;
+                                pStraddleCfg.ChestForwardLean = isCow0V ? -0.32f : -0.28f;
+                                var pThrustCfg = KneelingStraddlePartnerSolver.HipThrustConfig.Default;
+                                var pGrabCfg = KneelingStraddlePartnerSolver.BreastGrabConfig.Default;
+                                if (isCow0V) { pGrabCfg.PalmDirOut = 0.88f; pGrabCfg.PalmDirUp = 0.30f; pGrabCfg.PalmDirBack = 0.14f; pGrabCfg.FingerDirInwardBias = 0.38f; }
+                                else if (isPlusXLV) { pGrabCfg.PalmDirOut = 0.92f; pGrabCfg.PalmDirUp = 0.26f; pGrabCfg.PalmDirBack = -0.14f; pGrabCfg.FingerDirInwardBias = 0.30f; }
+
+                                ExternalBreastHoldParams BuildHold(float u) => new ExternalBreastHoldParams
+                                {
+                                    weight = 1.0f,
+                                    liftMeters = 0.011f + u * 0.0030f,
+                                    pitchUpDeg = 7.0f + u * 1.0f,
+                                    inwardGatherMeters = gatherM,
+                                    inwardYawDeg = yawDeg,
+                                    forwardShiftMeters = u * 0.0015f,
+                                    lateralSqueeze = latSq,
+                                    verticalFullness = 0.065f,
+                                    inertiaDampFactor = 0.72f,
+                                    worldHoldCompliance = 0f,
+                                    gravitySupportWeight = 1.0f
+                                };
+
+                                sb.ResetSimulationState();
+                                rig.SetContactModeOverride(false, HandContactMode.BreastSurfaceSocketIK);
+                                rig.ResetWeightsImmediate(0f, 0f, 0f, 0f, 0f, 0f);
+                                rig.SetInteractionTargets(0f, 0f, 0f, 0f, 10f, 0f, 0f, CleavageSocketMode.Normal);
+                                rig.ClearJointAngleOverrides();
+                                var midHold = BuildHold(0f);
+                                sb.SetExternalBreastHold(true, midHold);
+                                sb.SetExternalBreastHold(false, midHold);
+                                sb.SetExtraUnderSupportCradle(0f, 0f, gatherM * 0.65f, yawDeg * 0.50f, minSepScale, latSq * 0.35f);
+                                gpz.activeSocketMode = CleavageSocketMode.Normal;
+
+                                for (int w = 0; w < 24; w++) { anim.Update(dt); foreach (var sp in springs) sp.ManualUpdate(dt); sb.StepSoftBody(dt); }
+                                gpz.ApplyGPZContactsToRenderer();
+
+                                var midPK = kSolver.SolveAndPlace(unifiedPartnerTargetW, plugAxisW, pStraddleCfg);
+                                kSolver.PlantReferenceFeetAndKneesFromCurrentPose(midPK, unifiedPlugBaseW);
+                                float pLen = Mathf.Max(0.10f, gpz.plugLengthMeters);
+                                float pRad = Mathf.Max(0.010f, gpz.plugRadiusMeters);
+                                var midPG = kSolver.ApplyPartnerBreastGrabPose(go, sb, unifiedPlugBaseW, unifiedPlugBaseW + plugAxisW * pLen, pRad, pGrabCfg, gpz.bodySkinnedMesh);
+                                var pHandSnap = kSolver.CaptureBreastLockedHandSnapshot(sb);
+
+                                int pgFrames = 30, pgDent = 0;
+                                float maxKneeSlide = 0f, maxToeSlide = 0f, minPClr = 999f;
+                                for (int f = 0; f < pgFrames; f++)
+                                {
+                                    float ang = (f / (float)pgFrames) * Mathf.PI * 2f;
+                                    float u = Mathf.Clamp((Mathf.Sin(ang) + 0.12f * Mathf.Sin(2f * ang)) / 1.045f, -1f, 1f);
+                                    var fh = BuildHold(u);
+                                    sb.SetExternalBreastHold(true, fh);
+                                    sb.SetExternalBreastHold(false, fh);
+                                    anim.Update(dt);
+                                    foreach (var sp in springs) sp.ManualUpdate(dt);
+                                    sb.StepSoftBody(dt);
+                                    var stepK = kSolver.SolveHipThrustStep(unifiedPartnerTargetW, plugAxisW, pStraddleCfg, pThrustCfg, u, out Vector3 fPlugB, out float ks, out float ts);
+                                    plugGo.transform.position = fPlugB;
+                                    gpz.ApplyGPZContactsToRenderer();
+                                    var stepG = kSolver.ApplyBreastLockedHandPose(sb, pHandSnap, fPlugB, fPlugB + plugAxisW * pLen, pRad, pGrabCfg);
+                                    if (gpz.LastDentActive) pgDent++;
+                                    if (ks > maxKneeSlide) maxKneeSlide = ks;
+                                    if (ts > maxToeSlide) maxToeSlide = ts;
+                                    if (stepG.MinThumbPlugClearMm < minPClr) minPClr = stepG.MinThumbPlugClearMm;
+                                }
+                                sb.ClearExternalBreastHolds();
+                                sb.SetExtraUnderSupportCradle(0f, 0f, 0f, 0f, 1.0f, 0f);
+                                plugGo.transform.position = unifiedPlugBaseW;
+
+                                Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                                    "SOCKET_DEPTH_DIAG[{0} {1} Mode=Normal SupinePartnerGrab]: PlugBase=({2:F4},{3:F4},{4:F4}) PalmAlign={5:F3} PalmGap={6:+0.0;-0.0}mm MinPlugClr={7:F1}mm KneeSlide={8:F1}mm ToeSlide={9:F1}mm Dent={10}/{11}",
+                                    go.name, supSpec.StateName,
+                                    unifiedPlugBaseW.x, unifiedPlugBaseW.y, unifiedPlugBaseW.z,
+                                    midPG.LeftPalmAlignDot, midPG.LeftPalmGapMm, minPClr, maxKneeSlide, maxToeSlide, pgDent, pgFrames));
+                                if (pgDent < pgFrames || maxKneeSlide > 1.5f || maxToeSlide > 1.5f || minPClr < 12.0f || midPG.LeftPalmAlignDot < 0.92f)
+                                    throw new InvalidOperationException($"SupinePartnerGrab integration gate failed on {go.name} {supSpec.StateName}: Dent={pgDent}/{pgFrames}, KneeSlide={maxKneeSlide:F1}mm, MinPlugClr={minPClr:F1}mm, PalmAlign={midPG.LeftPalmAlignDot:F3}");
+                                continue;
+                            }
 
                             float sLift = GetRecommendedLiftFollowGain(supSpec.PostureMode, supSpec.MotionIndex);
                             float sUnder = GetRecommendedUnderLiftHeightMeters(supSpec.PostureMode, supSpec.MotionIndex);
