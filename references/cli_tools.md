@@ -63,6 +63,13 @@
 - **`UnityPreviewRecorderTool.RecordMotionClipsPreviewBatch` 追加引数（AllFours / ForearmBridge 仰向けパートナー＆プラグ録画用、`record_unity_preview.ps1 -Mode MotionClips -ExtraArgs ...` で指定）**
   - `-supinePartnerPrefab`（`""`）、`-supinePartnerScale`（`1.0`）、`-supineLegSpreadDeg`（`36.0`）、`-supineArmDownDeg`（`58.0`）、`-supineGroinZOffset`（`0.0`）、`-supineVerticalPlug`（`"false"`）、`-supinePlugBaseEmbed`（`0.004`）、`-supinePlugZOffset`（`0.0`）、`-supinePlugTiltDeg`（`-1.0`）、`-supinePlugSternumClearMm`（`3.0`）、`-supinePlugBreastPush`（`0.55`）、`-supinePlugBreastSquish`（`0.70`）、`-chestHeightDeltaY`（`"auto"`）、`-kneeBackShift`（`"auto"`）、`-supinePlugFollowCleavage`（`"false"`）、`-supinePlugMaxYawDeg`（`35.0`）、`-supinePoseMode`（`"flat"`/`"forearmBridge"`）、`-alignHasamiPlug`（`"false"`）、`-showHasamiRefPlug`（`"false"`）、`-enableMilltinaLegGrab`（`"false"`）、`-supineLiftCm`（`4.0`）、`-supineStrokeCap`（`1.0`）、`-supineStrokeCycles`（`2.0`）
 
+- **`LipsyncPipelineTool`（Workflow B 日本語 uLipSync 一括ベイク・法線診断・音声付きプレビュー録画）**
+  - `InspectLipsyncEnvironmentBatch` / `InspectFaceLightingNormalsBatch` / `ConfigureFbxBlendShapeNormalsBatch`（`-fbxPath`, `-mode None|Import|Calculate` → `LIPSYNC_NORMALS_DIAG`, `RESULT_JSON:`）
+  - `CompareProfilesDiagnosticBatch`（`-wavAsset` → `LIPSYNC_COMPARE`, `RESULT_JSON:`）
+  - `BakeAudioToLipsyncBatch`（単体ベイク: `-audioSource`, `-clipId`, `-profilePath`, `-compareMethod`, `-normalizePeakDb`, `-minVolume`, `-maxVolume`, `-smoothness` → `LIPSYNC_BAKE_DIAG`, `RESULT_JSON:`）
+  - `BakeAudioFolderToLipsyncBatch`（フォルダ一括ベイク: `-audioFolder`, `-excludePrefix`（既定 `"n_"`）, `-unityOutFolder`, `-profileOutPath`, `-readyOutFolder`, `-compareMethod`（`"L2Norm"`）, `-normalizePeakDb`（`"-6.0"`）, `-smoothness`（`"0.045"`）→ `LIPSYNC_BATCH_DIAG`, `LIPSYNC_BATCH_CLIP`, `RESULT_JSON:`）
+  - `RecordLipsyncPreviewBatch` / `RecordLipsyncReelPreviewBatch`（`-Graphics` 必須、正面＋斜め 3/4 の 2×1 顔クローズアップ＋AAC 同期音声多重化: 単体 `-animClip`/`-wavPath` または全クリップ連続リール `-voicesFolder`/`-gapFrames`/`-crf`/`-maxVideoKbps`/`-audioKbps` → `LIPSYNC_PREVIEW_DIAG`/`LIPSYNC_REEL_DIAG`, `RESULT_JSON:`）
+
 ## 1.5 プレビュー MP4 録画・3体型一括撮影 (`scripts/record_unity_preview.ps1`)
 - `CustomClipsSocket` の `-VariantIndices 0,1,2` で `cow100` / `cow0` / `plusxl` の 3 体型 MP4（正面＋斜め横 3/4 の `2x1`）を 1 コマンドで順次生成。
 - `ThreeVariantsSocket` は統合済み `CharacterMotionController.controller` 上の指定 `-MotionIndex` を読み取り、3 体型横並び（`3x1`：定義済み姿勢のみ自動抽出）を録画。
@@ -131,3 +138,4 @@ python scripts/anim_curve_stats.py unity_project/Assets/GameCharacters/Common/Mo
 | `PipelineTools/MotionClipDerivativeTool.cs` | ~8,850 | `L3166` `DeriveVmdWorldUpperOnFixedLowerBatch`, `L5484` `RunExternalBreastGrabDiagnostic`, `L6887` `MirrorHumanoidClipBatch`, `L7230` `DeriveSupineUpperOnFixedLowerBatch`（仰向け伸展脚・骨盤/太もも接地・上半身流用 → `SUPINE_DIAG`） |
 | `PipelineTools/UnityPreviewRecorderTool.cs` | ~7,185 | `L3111` `RecordMotionClipsPreviewBatch`, `L5418` `RecordCustomClipsSocketPreviewBatch`（`-kneelingStraddlePartner`, `-supinePlugBackShiftZ`, `-straddleRefClip`）, `L6011` `RecordThreeVariantsSocketMotionBatch`, `L6664` `SwapTransparentLilToonForBatchmode` |
 | `PipelineTools/VmdMotionImportTool.cs` | ~950 | `L140` `ImportVmdFolderBatch`（`-vmdFolder`, `-vmdFilter`, `-outputFolder`, `-clipPrefix`） |
+| `PipelineTools/LipsyncPipelineTool.cs` | ~1,135 | `L48` `InspectLipsyncEnvironmentBatch`, `L99` `InspectFaceLightingNormalsBatch`, `L218` `ConfigureFbxBlendShapeNormalsBatch`, `L318` `CompareProfilesDiagnosticBatch`, `L385` `BakeAudioToLipsyncBatch`, `L649` `BakeAudioFolderToLipsyncBatch`, `L960` `RecordLipsyncPreviewBatch` |
