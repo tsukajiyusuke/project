@@ -21,9 +21,10 @@ namespace VRGame.Lipsync
     ///   2. ExpressionSceneMode.NSeries (Voices_N/):
     ///      - Vowels: mouth_a_1 (01), mouth_unwilling_1 (22), mouth_u_3 (08), mouth_e_1 (10), mouth_o_2 (14)
     ///      - Blink: eye_close (01)
-    ///      - Flag OFF persistent -> N_Base (eye_pleasure_3 + option_tear_top_1 + option_tear_top_3 + pupil_shape_heart)
-    ///      - Flag ON persistent (n_outburst/n_climax/n_finish phase) -> N_ExcitedFlag (eye_pleasure_3 + option_tear_top_1 + option_tear_top_3 + option_heart_small; pupil_shape_heart OFF)
-    ///      - While n_outburst / n_climax speaking ONLY -> additive N_ClimaxOverlay (eye_pleasure_3=30% + option_kasumi_1 + LeftEye/RightEye smoothly pitched 30 deg upward)
+    ///      - Flag OFF persistent -> N_Base (eye_pleasure_3 + brow_up + mouth_awawa + option_tear_top_1/3 + pupil_shape_heart)
+    ///      - Flag ON persistent (n_outburst/n_climax/n_finish phase) -> N_ExcitedFlag (eye_pleasure_3 + brow_up + mouth_awawa + option_tear_top_1/3 + option_heart_small; pupil_shape_heart OFF)
+    ///      - While n_outburst / n_climax speaking ONLY -> N_ClimaxOverlay (eye_pleasure_3=30% + brow_tsuri + mouth_anger_2 + option_kasumi_1 + LeftEye/RightEye smoothly pitched 30 deg upward)
+    ///      - Eye/Brow transitions use smooth S-curve (0.32s), strictly faster than eyeball pitch (0.65s), in both Normal and NSeries scenes.
     /// </summary>
     [DefaultExecutionOrder(12700)]
     public class CharacterFaceExpressionController : MonoBehaviour
@@ -42,8 +43,10 @@ namespace VRGame.Lipsync
         [SerializeField] private bool excitedFlag = false;
 
         [Header("Transition & Lipsync")]
-        [Tooltip("Smooth blend duration (seconds) when transitioning between expression presets.")]
-        [Min(0.01f)] public float expressionBlendSec = 0.16f;
+        [Tooltip("Smooth S-curve duration (seconds) for Eye and Brow shape transitions (faster than eyePitchTransitionSec).")]
+        [Min(0.05f)] public float eyeBrowTransitionSec = 0.32f;
+        [Tooltip("Smooth S-curve duration (seconds) for Mouth and Effect preset transitions.")]
+        [Min(0.05f)] public float expressionBlendSec = 0.22f;
         [Tooltip("Smooth S-curve transition duration (seconds) for upward eyeball pitch (e.g. 0 <-> 30 deg).")]
         [Min(0.05f)] public float eyePitchTransitionSec = 0.65f;
         [Tooltip("Smooth close time (seconds) for vowel BlendShapes after speech stops.")]
@@ -66,7 +69,10 @@ namespace VRGame.Lipsync
             public int blendShapeIndex;
             public string name;
             public BlendShapeLayer layer;
-            public float currentWeight; // 0..100 smoothed preset weight (before blink/lipsync modulation)
+            public float currentWeight;      // 0..100 smoothed preset weight (before blink/lipsync modulation)
+            public float startWeight;        // S-curve start weight
+            public float targetWeight;       // S-curve target weight
+            public float transitionProgress; // 0..1
         }
 
         private readonly Dictionary<int, int> _bsIndexToSlot = new Dictionary<int, int>();
@@ -293,6 +299,9 @@ namespace VRGame.Lipsync
                                 name = target.blendShapeName,
                                 layer = target.layer,
                                 currentWeight = 0f,
+                                startWeight = 0f,
+                                targetWeight = 0f,
+                                transitionProgress = 1f,
                             });
                         }
                     }
@@ -444,7 +453,11 @@ namespace VRGame.Lipsync
             for (int i = 0; i < _managedShapes.Count; i++)
             {
                 ManagedShapeState st = _managedShapes[i];
-                st.currentWeight = GetCombinedTargetWeight(basePreset, overlayPreset, st.name);
+                float w = GetCombinedTargetWeight(basePreset, overlayPreset, st.name);
+                st.currentWeight = w;
+                st.startWeight = w;
+                st.targetWeight = w;
+                st.transitionProgress = 1f;
                 _managedShapes[i] = st;
             }
             _currentEyePitchUpDeg = GetCombinedTargetEyePitchUpDeg(basePreset, overlayPreset);
@@ -466,6 +479,9 @@ namespace VRGame.Lipsync
                 {
                     ManagedShapeState st = _managedShapes[i];
                     st.currentWeight = 0f;
+                    st.startWeight = 0f;
+                    st.targetWeight = 0f;
+                    st.transitionProgress = 1f;
                     _managedShapes[i] = st;
                     faceSmr.SetBlendShapeWeight(st.blendShapeIndex, 0f);
                 }
@@ -558,19 +574,32 @@ namespace VRGame.Lipsync
             ActiveOverlayPresetId = overlayPreset != null ? overlayPreset.presetId : "";
             ActiveBlinkShapeName = basePreset != null ? basePreset.blinkBlendShapeName : "";
 
-            // 3. Smoothly interpolate managed preset weights & eyeball pitch toward target
-            float blendAlpha = expressionBlendSec > 1e-4f
-                ? 1f - Mathf.Exp(-safeDt * 4.5f / expressionBlendSec)
-                : 1f;
-            if (safeDt <= 0f) blendAlpha = 0f;
-
+            // 3. Smooth S-curve interpolation for Eye/Brow (eyeBrowTransitionSec) and Mouth/Effect (expressionBlendSec)
+            //    Ensuring Eye/Brow transitions are always strictly faster than eyeball pitch (eyePitchTransitionSec).
+            float clampedEyeBrowSec = Mathf.Min(Mathf.Max(0.05f, eyeBrowTransitionSec), Mathf.Max(0.05f, eyePitchTransitionSec * 0.85f));
             for (int i = 0; i < _managedShapes.Count; i++)
             {
                 ManagedShapeState st = _managedShapes[i];
                 float targetW = GetCombinedTargetWeight(basePreset, overlayPreset, st.name);
-                st.currentWeight = Mathf.Lerp(st.currentWeight, targetW, blendAlpha);
-                if (Mathf.Abs(st.currentWeight - targetW) < 0.05f)
-                    st.currentWeight = targetW;
+                if (Mathf.Abs(targetW - st.targetWeight) > 1e-3f)
+                {
+                    st.startWeight = st.currentWeight;
+                    st.targetWeight = targetW;
+                    st.transitionProgress = 0f;
+                }
+                if (st.transitionProgress < 1f)
+                {
+                    float dur = (st.layer == BlendShapeLayer.Eye || st.layer == BlendShapeLayer.Brow)
+                        ? clampedEyeBrowSec
+                        : Mathf.Max(0.05f, expressionBlendSec);
+                    st.transitionProgress = Mathf.Clamp01(st.transitionProgress + safeDt / dur);
+                    float smoothT = Mathf.SmoothStep(0f, 1f, st.transitionProgress);
+                    st.currentWeight = Mathf.Lerp(st.startWeight, st.targetWeight, smoothT);
+                }
+                else
+                {
+                    st.currentWeight = st.targetWeight;
+                }
                 _managedShapes[i] = st;
             }
 

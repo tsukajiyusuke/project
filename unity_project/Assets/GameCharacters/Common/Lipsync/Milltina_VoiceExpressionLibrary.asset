@@ -69,8 +69,8 @@ MonoBehaviour:
       weight: 100
       layer: 3
   - presetId: N_Base
-    description: 'N-series scene persistent base: Eye 16 (eye_pleasure_3) + FX 06/08/29
-      + Blink 01 (eye_close)'
+    description: 'N-series scene persistent base: Eye 16 + Brow 16 (brow_up) + Mouth
+      20 (mouth_awawa) + FX 06/08/29 + Blink 01'
     enableRandomBlink: 1
     blinkBlendShapeName: eye_close
     blinkWeight: 100
@@ -79,6 +79,12 @@ MonoBehaviour:
     - blendShapeName: eye_pleasure_3
       weight: 100
       layer: 0
+    - blendShapeName: brow_up
+      weight: 100
+      layer: 1
+    - blendShapeName: mouth_awawa
+      weight: 100
+      layer: 2
     - blendShapeName: option_tear_top_1
       weight: 100
       layer: 3
@@ -90,7 +96,8 @@ MonoBehaviour:
       layer: 3
   - presetId: N_ExcitedFlag
     description: 'N-series scene persistent game flag ON (n_outburst/n_climax/n_finish
-      phase): Eye 16 + FX 06/08/15 (FX 29 OFF) + Blink 01 (eye_close)'
+      phase): Eye 16 + Brow 16 (brow_up) + Mouth 20 (mouth_awawa) + FX 06/08/15 (FX
+      29 OFF) + Blink 01'
     enableRandomBlink: 1
     blinkBlendShapeName: eye_close
     blinkWeight: 100
@@ -99,6 +106,12 @@ MonoBehaviour:
     - blendShapeName: eye_pleasure_3
       weight: 100
       layer: 0
+    - blendShapeName: brow_up
+      weight: 100
+      layer: 1
+    - blendShapeName: mouth_awawa
+      weight: 100
+      layer: 2
     - blendShapeName: option_tear_top_1
       weight: 100
       layer: 3
@@ -109,7 +122,8 @@ MonoBehaviour:
       weight: 100
       layer: 3
   - presetId: N_ClimaxOverlay
-    description: 'N-series speaking-only overlay for n_climax: E16=30% + FX 24 (option_kasumi_1)
+    description: 'N-series speaking-only overlay for n_outburst/n_climax: E16=30%
+      + Brow 14 (brow_tsuri) + Mouth 56 (mouth_anger_2) + FX 24 (option_kasumi_1)
       + smooth 30 deg upward eye rotation'
     enableRandomBlink: 1
     blinkBlendShapeName: eye_close
@@ -119,6 +133,18 @@ MonoBehaviour:
     - blendShapeName: eye_pleasure_3
       weight: 30
       layer: 0
+    - blendShapeName: brow_up
+      weight: 0
+      layer: 1
+    - blendShapeName: brow_tsuri
+      weight: 100
+      layer: 1
+    - blendShapeName: mouth_awawa
+      weight: 0
+      layer: 2
+    - blendShapeName: mouth_anger_2
+      weight: 100
+      layer: 2
     - blendShapeName: option_kasumi_1
       weight: 100
       layer: 3
