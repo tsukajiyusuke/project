@@ -1620,6 +1620,10 @@ MonoBehaviour:
   faceSmr: {fileID: 2379695055569455586}
   voiceAudioSource: {fileID: 1639627836562601257}
   library: {fileID: 11400000, guid: 997c2383c44b2c341be555b80e1a0a8a, type: 2}
+  headBone: {fileID: 4451400750861004289}
+  leftEyeBone: {fileID: 6002433212664685465}
+  rightEyeBone: {fileID: 8724380201311724974}
+  sceneMode: 0
   excitedFlag: 0
   expressionBlendSec: 0.16
   vowelReleaseSec: 0.06
@@ -1656,6 +1660,11 @@ MonoBehaviour:
 --- !u!4 &4425008484133819194 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: -8444505840338303094, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
+  m_PrefabInstance: {fileID: 4010419632342979760}
+  m_PrefabAsset: {fileID: 0}
+--- !u!4 &4451400750861004289 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 747969231759637169, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
   m_PrefabInstance: {fileID: 4010419632342979760}
   m_PrefabAsset: {fileID: 0}
 --- !u!4 &4508917548718826334 stripped
@@ -1732,6 +1741,11 @@ MonoBehaviour:
 --- !u!4 &5484370879257226655 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: -307448561508681425, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
+  m_PrefabInstance: {fileID: 4010419632342979760}
+  m_PrefabAsset: {fileID: 0}
+--- !u!4 &6002433212664685465 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: -1951410641895098583, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
   m_PrefabInstance: {fileID: 4010419632342979760}
   m_PrefabAsset: {fileID: 0}
 --- !u!4 &6123219050368811517 stripped
@@ -1874,6 +1888,11 @@ Transform:
 --- !u!4 &8140980048131628328 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: -4081020678006650472, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
+  m_PrefabInstance: {fileID: 4010419632342979760}
+  m_PrefabAsset: {fileID: 0}
+--- !u!4 &8724380201311724974 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: -3551960246506442466, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
   m_PrefabInstance: {fileID: 4010419632342979760}
   m_PrefabAsset: {fileID: 0}
 --- !u!1 &8789069270101891094 stripped

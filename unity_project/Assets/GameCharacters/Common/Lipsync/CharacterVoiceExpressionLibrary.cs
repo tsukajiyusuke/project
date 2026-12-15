@@ -6,6 +6,15 @@ using UnityEngine;
 namespace VRGame.Lipsync
 {
     /// <summary>
+    /// Scene mode separating Normal voice scenes (Voices/) from N-series voice scenes (Voices_N/).
+    /// </summary>
+    public enum ExpressionSceneMode
+    {
+        Normal = 0,
+        NSeries = 1,
+    }
+
+    /// <summary>
     /// All 12 voice categories (7 normal + 5 n_ series).
     /// </summary>
     public enum VoiceCategory
@@ -19,7 +28,7 @@ namespace VRGame.Lipsync
         Climax = 5,
         Finish = 6,
 
-        // N-series 5 categories (Voices_N/, reserved for later expression tuning)
+        // N-series 5 categories (Voices_N/)
         N_Normal = 10,
         N_Change = 11,
         N_Outburst = 12,
@@ -59,9 +68,11 @@ namespace VRGame.Lipsync
         public string presetId = "";
         public string description = "";
         public bool enableRandomBlink = true;
-        public string blinkBlendShapeName = "eye_joy";
+        public string blinkBlendShapeName = "eye_close";
         [Range(0f, 100f)]
         public float blinkWeight = 100f;
+        [Tooltip("Upward eyeball bone pitch in degrees (0 = neutral forward, 80 = rolled upward).")]
+        public float eyePitchUpDeg = 0f;
         public List<BlendShapeWeightTarget> shapes = new List<BlendShapeWeightTarget>();
     }
 
@@ -69,9 +80,11 @@ namespace VRGame.Lipsync
     public class CategoryExpressionRule
     {
         public VoiceCategory category = VoiceCategory.Normal;
-        [Tooltip("Expression preset applied ONLY while a clip in this category is speaking (empty = keep base/flag expression).")]
+        [Tooltip("Full preset override while speaking when ExcitedFlag is OFF (empty = keep base/flag expression).")]
         public string speakingPresetId = "";
-        [Tooltip("Whether this category's speaking expression override is active (false = deferred, e.g. n_ series).")]
+        [Tooltip("Additive overlay preset applied ONLY while speaking this category (even when ExcitedFlag is ON), e.g. n_climax kasumi + eye up.")]
+        public string speakingOverlayPresetId = "";
+        [Tooltip("Whether this category's speaking expression rule is active.")]
         public bool enabled = true;
     }
 
@@ -111,24 +124,44 @@ namespace VRGame.Lipsync
 
     /// <summary>
     /// Reusable runtime voice + facial expression preset library.
-    /// Stores all 35 baked voice clips (AudioClip + uLipSync BakedData + 5-vowel AnimationCurves)
-    /// and facial expression / blink presets for runtime Quest 3 & PCVR playback.
+    /// Stores all 35 baked voice clips (23 Normal + 12 N-series), per-scene vowel BlendShape
+    /// mappings, and scene-specific facial expression / blink / eye-pitch presets.
     /// </summary>
     [CreateAssetMenu(fileName = "Milltina_VoiceExpressionLibrary", menuName = "VRGame/Character Voice Expression Library")]
     public class CharacterVoiceExpressionLibrary : ScriptableObject
     {
+        // Normal scene presets
         public const string PresetDefaultIdle = "DefaultIdle";
         public const string PresetSpeakingNormal = "SpeakingNormal";
         public const string PresetExcitedFlag = "ExcitedFlag";
 
-        public string[] vowelBlendShapeNames = { "あ", "い", "う", "え", "お" };
+        // N-series scene presets
+        public const string PresetNBase = "N_Base";
+        public const string PresetNExcitedFlag = "N_ExcitedFlag";
+        public const string PresetNClimaxOverlay = "N_ClimaxOverlay";
 
+        [Header("Per-Scene 5-Vowel Lipsync BlendShapes (A, I, U, E, O)")]
+        public string[] vowelBlendShapeNames = { "あ", "い", "う", "え", "お" };
+        public string[] nSeriesVowelBlendShapeNames = { "mouth_a_1", "mouth_unwilling_1", "mouth_u_3", "mouth_e_1", "mouth_o_2" };
+
+        [Header("Normal Scene Preset IDs")]
         public string defaultIdlePresetId = PresetDefaultIdle;
         public string excitedFlagPresetId = PresetExcitedFlag;
+
+        [Header("N-Series Scene Preset IDs")]
+        public string nBasePresetId = PresetNBase;
+        public string nExcitedFlagPresetId = PresetNExcitedFlag;
 
         public List<FacialExpressionPreset> presets = new List<FacialExpressionPreset>();
         public List<CategoryExpressionRule> categoryRules = new List<CategoryExpressionRule>();
         public List<VoiceClipEntry> clips = new List<VoiceClipEntry>();
+
+        public string[] GetVowelNamesForScene(ExpressionSceneMode mode)
+        {
+            if (mode == ExpressionSceneMode.NSeries && nSeriesVowelBlendShapeNames != null && nSeriesVowelBlendShapeNames.Length >= 5)
+                return nSeriesVowelBlendShapeNames;
+            return vowelBlendShapeNames;
+        }
 
         public FacialExpressionPreset FindPreset(string presetId)
         {

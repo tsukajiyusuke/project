@@ -18,21 +18,31 @@ MonoBehaviour:
   - "\u3046"
   - "\u3048"
   - "\u304A"
+  nSeriesVowelBlendShapeNames:
+  - mouth_a_1
+  - mouth_unwilling_1
+  - mouth_u_3
+  - mouth_e_1
+  - mouth_o_2
   defaultIdlePresetId: DefaultIdle
   excitedFlagPresetId: ExcitedFlag
+  nBasePresetId: N_Base
+  nExcitedFlagPresetId: N_ExcitedFlag
   presets:
   - presetId: DefaultIdle
-    description: 'Default neutral idle with basic blink (Eye 02: eye_joy)'
+    description: Normal scene idle with Blink 01 (eye_close)
     enableRandomBlink: 1
-    blinkBlendShapeName: eye_joy
+    blinkBlendShapeName: eye_close
     blinkWeight: 100
+    eyePitchUpDeg: 0
     shapes: []
   - presetId: SpeakingNormal
-    description: 'Speaking normal/change/changed: Eye 14 (eye_pleasure_1) + Brow
-      15 (brow_tare) + Blink 02 (eye_joy)'
+    description: 'Normal scene speaking (normal/change/changed): Eye 14 (eye_pleasure_1)
+      + Brow 15 (brow_tare) + Blink 01 (eye_close)'
     enableRandomBlink: 1
-    blinkBlendShapeName: eye_joy
+    blinkBlendShapeName: eye_close
     blinkWeight: 100
+    eyePitchUpDeg: 0
     shapes:
     - blendShapeName: eye_pleasure_1
       weight: 100
@@ -41,12 +51,13 @@ MonoBehaviour:
       weight: 100
       layer: 1
   - presetId: ExcitedFlag
-    description: 'Persistent game flag ON (continue/outburst/climax/finish phase):
-      Eye 16 (eye_pleasure_3) + Brow 15 (brow_tare) + Effect 29 (pupil_shape_heart)
-      + Blink 03 (eye_nagomi_1)'
+    description: 'Normal scene persistent game flag ON (continue/outburst/climax/finish
+      phase): Eye 16 (eye_pleasure_3) + Brow 15 (brow_tare) + Effect 29 (pupil_shape_heart)
+      + Blink 01 (eye_close)'
     enableRandomBlink: 1
-    blinkBlendShapeName: eye_nagomi_1
+    blinkBlendShapeName: eye_close
     blinkWeight: 100
+    eyePitchUpDeg: 0
     shapes:
     - blendShapeName: eye_pleasure_3
       weight: 100
@@ -57,43 +68,106 @@ MonoBehaviour:
     - blendShapeName: pupil_shape_heart
       weight: 100
       layer: 3
+  - presetId: N_Base
+    description: 'N-series scene persistent base: Eye 16 (eye_pleasure_3) + FX 06/08/29
+      + Blink 01 (eye_close)'
+    enableRandomBlink: 1
+    blinkBlendShapeName: eye_close
+    blinkWeight: 100
+    eyePitchUpDeg: 0
+    shapes:
+    - blendShapeName: eye_pleasure_3
+      weight: 100
+      layer: 0
+    - blendShapeName: option_tear_top_1
+      weight: 100
+      layer: 3
+    - blendShapeName: option_tear_top_3
+      weight: 100
+      layer: 3
+    - blendShapeName: pupil_shape_heart
+      weight: 100
+      layer: 3
+  - presetId: N_ExcitedFlag
+    description: 'N-series scene persistent game flag ON (n_outburst/n_climax/n_finish
+      phase): Eye 16 + FX 06/08/15 (FX 29 OFF) + Blink 01 (eye_close)'
+    enableRandomBlink: 1
+    blinkBlendShapeName: eye_close
+    blinkWeight: 100
+    eyePitchUpDeg: 0
+    shapes:
+    - blendShapeName: eye_pleasure_3
+      weight: 100
+      layer: 0
+    - blendShapeName: option_tear_top_1
+      weight: 100
+      layer: 3
+    - blendShapeName: option_tear_top_3
+      weight: 100
+      layer: 3
+    - blendShapeName: option_heart_small
+      weight: 100
+      layer: 3
+  - presetId: N_ClimaxOverlay
+    description: 'N-series speaking-only overlay for n_climax: FX 24 (option_kasumi_1)
+      + 80 deg upward eye rotation'
+    enableRandomBlink: 1
+    blinkBlendShapeName: eye_close
+    blinkWeight: 100
+    eyePitchUpDeg: 80
+    shapes:
+    - blendShapeName: option_kasumi_1
+      weight: 100
+      layer: 3
   categoryRules:
   - category: 0
     speakingPresetId: SpeakingNormal
+    speakingOverlayPresetId: 
     enabled: 1
   - category: 1
     speakingPresetId: SpeakingNormal
+    speakingOverlayPresetId: 
     enabled: 1
   - category: 2
     speakingPresetId: SpeakingNormal
+    speakingOverlayPresetId: 
     enabled: 1
   - category: 3
     speakingPresetId: 
+    speakingOverlayPresetId: 
     enabled: 1
   - category: 4
     speakingPresetId: 
+    speakingOverlayPresetId: 
     enabled: 1
   - category: 5
     speakingPresetId: 
+    speakingOverlayPresetId: 
     enabled: 1
   - category: 6
     speakingPresetId: 
+    speakingOverlayPresetId: 
     enabled: 1
   - category: 10
     speakingPresetId: 
-    enabled: 0
+    speakingOverlayPresetId: 
+    enabled: 1
   - category: 11
     speakingPresetId: 
-    enabled: 0
+    speakingOverlayPresetId: 
+    enabled: 1
   - category: 12
     speakingPresetId: 
-    enabled: 0
+    speakingOverlayPresetId: 
+    enabled: 1
   - category: 13
     speakingPresetId: 
-    enabled: 0
+    speakingOverlayPresetId: N_ClimaxOverlay
+    enabled: 1
   - category: 14
     speakingPresetId: 
-    enabled: 0
+    speakingOverlayPresetId: 
+    enabled: 1
   clips:
   - clipId: normal_1
     category: 0

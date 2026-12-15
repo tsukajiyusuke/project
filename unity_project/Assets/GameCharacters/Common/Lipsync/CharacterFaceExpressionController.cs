@@ -5,26 +5,25 @@ using UnityEngine;
 namespace VRGame.Lipsync
 {
     /// <summary>
-    /// Runtime Japanese uLipSync + Facial Expression + Random Blink Controller.
+    /// Runtime Japanese uLipSync + Dual-Scene Facial Expression + Random Blink + Eye Pitch Controller.
     ///
     /// Execution Order 12700: runs deterministically after Animator, AllFours (11400),
     /// SelfHand (11500), SoftBody (12000), ExternalGrab (12400), and GPZ (12600),
-    /// while remaining 100% independent of body Animator.speed / MotionSpeed.
+    /// independently of body Animator.speed / MotionSpeed.
     ///
-    /// Expression Priority:
-    ///   1. ExcitedFlag == true (persistent game flag for continue/outburst/climax/finish phase):
-    ///      Maintains ExcitedFlag preset (eye_pleasure_3 + brow_tare + pupil_shape_heart,
-    ///      blink = eye_nagomi_1) continuously even when not speaking.
-    ///   2. ExcitedFlag == false && speaking a clip whose CategoryExpressionRule has an enabled
-    ///      speakingPresetId (normal / change / changed):
-    ///      Applies SpeakingNormal preset (eye_pleasure_1 + brow_tare, blink = eye_joy) only
-    ///      while speaking, then smoothly returns to DefaultIdle.
-    ///   3. Otherwise: DefaultIdle preset (neutral face, blink = eye_joy).
-    ///
-    /// Anti-Double-Deformation Guarantees:
-    ///   - During blink (b in [0, 1]), Eye-layer preset weights are scaled by (1 - b) while
-    ///     the active blink BlendShape scales to b * blinkWeight (convex blend <= 100%).
-    ///   - During lipsync speech, any Mouth-layer preset weights are faded out by (1 - maxVowel01).
+    /// Two Scene Modes (Normal vs NSeries):
+    ///   1. ExpressionSceneMode.Normal (Voices/):
+    ///      - Vowels: あ/い/う/え/お
+    ///      - Blink: eye_close (01)
+    ///      - Flag OFF silent -> DefaultIdle
+    ///      - Flag OFF speaking (normal/change/changed) -> SpeakingNormal (eye_pleasure_1 + brow_tare)
+    ///      - Flag ON persistent (continue/outburst/climax/finish phase) -> ExcitedFlag (eye_pleasure_3 + brow_tare + pupil_shape_heart)
+    ///   2. ExpressionSceneMode.NSeries (Voices_N/):
+    ///      - Vowels: mouth_a_1 (01), mouth_unwilling_1 (22), mouth_u_3 (08), mouth_e_1 (10), mouth_o_2 (14)
+    ///      - Blink: eye_close (01)
+    ///      - Flag OFF persistent -> N_Base (eye_pleasure_3 + option_tear_top_1 + option_tear_top_3 + pupil_shape_heart)
+    ///      - Flag ON persistent (n_outburst/n_climax/n_finish phase) -> N_ExcitedFlag (eye_pleasure_3 + option_tear_top_1 + option_tear_top_3 + option_heart_small; pupil_shape_heart OFF)
+    ///      - While n_climax speaking ONLY -> additive N_ClimaxOverlay (option_kasumi_1 + LeftEye/RightEye pitched 80 deg upward)
     /// </summary>
     [DefaultExecutionOrder(12700)]
     public class CharacterFaceExpressionController : MonoBehaviour
@@ -33,9 +32,13 @@ namespace VRGame.Lipsync
         public SkinnedMeshRenderer faceSmr;
         public AudioSource voiceAudioSource;
         public CharacterVoiceExpressionLibrary library;
+        public Transform headBone;
+        public Transform leftEyeBone;
+        public Transform rightEyeBone;
 
-        [Header("Game State Flag")]
-        [Tooltip("Persistent game flag ON during continue/outburst/climax/finish phase (stays active even when silent).")]
+        [Header("Scene & Game State Flags")]
+        [SerializeField] private ExpressionSceneMode sceneMode = ExpressionSceneMode.Normal;
+        [Tooltip("Persistent game flag ON during high-arousal phase (Normal: continue/outburst/climax/finish; NSeries: n_outburst/n_climax/n_finish).")]
         [SerializeField] private bool excitedFlag = false;
 
         [Header("Transition & Lipsync")]
@@ -67,12 +70,20 @@ namespace VRGame.Lipsync
         private readonly Dictionary<int, int> _bsIndexToSlot = new Dictionary<int, int>();
         private readonly List<ManagedShapeState> _managedShapes = new List<ManagedShapeState>();
         private readonly HashSet<int> _managedBlinkIndices = new HashSet<int>();
-        private readonly int[] _vowelIndices = { -1, -1, -1, -1, -1 };
+        private readonly HashSet<int> _allVowelIndices = new HashSet<int>();
+        private readonly int[] _normalVowelIndices = { -1, -1, -1, -1, -1 };
+        private readonly int[] _nSeriesVowelIndices = { -1, -1, -1, -1, -1 };
         private readonly float[] _currentVowels = new float[5];
         private readonly Dictionary<VoiceCategory, int> _lastPlayedIndexByCategory = new Dictionary<VoiceCategory, int>();
 
         private bool _initialized;
         private System.Random _detRng;
+
+        // Cached rest local rotations for idempotent eyeball pitching (zero frame accumulation)
+        private bool _eyeBaseRotCached;
+        private Quaternion _leftEyeBaseLocalRot = Quaternion.identity;
+        private Quaternion _rightEyeBaseLocalRot = Quaternion.identity;
+        private float _currentEyePitchUpDeg = 0f;
 
         // Active voice playback state
         private VoiceClipEntry _activeClip;
@@ -89,6 +100,12 @@ namespace VRGame.Lipsync
         private float _currentBlink01;
 
         // Diagnostics / read-only state
+        public ExpressionSceneMode SceneMode
+        {
+            get => sceneMode;
+            set => SetSceneMode(value);
+        }
+
         public bool ExcitedFlag
         {
             get => excitedFlag;
@@ -120,8 +137,10 @@ namespace VRGame.Lipsync
         }
 
         public string ActivePresetId { get; private set; } = CharacterVoiceExpressionLibrary.PresetDefaultIdle;
+        public string ActiveOverlayPresetId { get; private set; } = "";
         public string ActiveBlinkShapeName { get; private set; } = "";
         public float CurrentBlinkWeight01 => _currentBlink01;
+        public float CurrentEyePitchUpDeg => _currentEyePitchUpDeg;
         public int BlinkCount { get; private set; }
 
         public void GetCurrentVowelWeights(out float a, out float i, out float u, out float e, out float o)
@@ -154,6 +173,10 @@ namespace VRGame.Lipsync
             if (voiceAudioSource == null)
                 voiceAudioSource = GetComponentInChildren<AudioSource>(true);
 
+            ResolveHeadAndEyeBones();
+            if (!_eyeBaseRotCached || forceRebuild)
+                CacheEyeBaseRotations();
+
             if (deterministicBlinkSeed > 0)
                 _detRng = new System.Random(deterministicBlinkSeed);
             else
@@ -164,24 +187,74 @@ namespace VRGame.Lipsync
             _initialized = true;
         }
 
+        private void ResolveHeadAndEyeBones()
+        {
+            var anim = GetComponentInChildren<Animator>(true);
+            if (anim != null && anim.isHuman)
+            {
+                if (headBone == null) headBone = anim.GetBoneTransform(HumanBodyBones.Head);
+                if (leftEyeBone == null) leftEyeBone = anim.GetBoneTransform(HumanBodyBones.LeftEye);
+                if (rightEyeBone == null) rightEyeBone = anim.GetBoneTransform(HumanBodyBones.RightEye);
+            }
+
+            if (headBone == null || leftEyeBone == null || rightEyeBone == null)
+            {
+                foreach (var t in GetComponentsInChildren<Transform>(true))
+                {
+                    if (headBone == null && string.Equals(t.name, "Head", StringComparison.OrdinalIgnoreCase))
+                        headBone = t;
+                    else if (leftEyeBone == null && string.Equals(t.name, "LeftEye", StringComparison.OrdinalIgnoreCase))
+                        leftEyeBone = t;
+                    else if (rightEyeBone == null && string.Equals(t.name, "RightEye", StringComparison.OrdinalIgnoreCase))
+                        rightEyeBone = t;
+                }
+            }
+        }
+
+        private void CacheEyeBaseRotations()
+        {
+            if (leftEyeBone != null) _leftEyeBaseLocalRot = leftEyeBone.localRotation;
+            if (rightEyeBone != null) _rightEyeBaseLocalRot = rightEyeBone.localRotation;
+            _eyeBaseRotCached = leftEyeBone != null || rightEyeBone != null;
+        }
+
         private void RebuildBlendShapeCache()
         {
             _bsIndexToSlot.Clear();
             _managedShapes.Clear();
             _managedBlinkIndices.Clear();
-            for (int v = 0; v < 5; v++) _vowelIndices[v] = -1;
+            _allVowelIndices.Clear();
+            for (int v = 0; v < 5; v++)
+            {
+                _normalVowelIndices[v] = -1;
+                _nSeriesVowelIndices[v] = -1;
+            }
 
             if (faceSmr == null || faceSmr.sharedMesh == null || library == null)
                 return;
 
             Mesh mesh = faceSmr.sharedMesh;
 
-            // Register 5 Japanese vowel BlendShapes
-            string[] vowelNames = library.vowelBlendShapeNames;
-            if (vowelNames != null)
+            // Register Normal scene 5 vowel BlendShapes
+            if (library.vowelBlendShapeNames != null)
             {
-                for (int v = 0; v < Mathf.Min(5, vowelNames.Length); v++)
-                    _vowelIndices[v] = mesh.GetBlendShapeIndex(vowelNames[v]);
+                for (int v = 0; v < Mathf.Min(5, library.vowelBlendShapeNames.Length); v++)
+                {
+                    int idx = mesh.GetBlendShapeIndex(library.vowelBlendShapeNames[v]);
+                    _normalVowelIndices[v] = idx;
+                    if (idx >= 0) _allVowelIndices.Add(idx);
+                }
+            }
+
+            // Register N-series scene 5 vowel BlendShapes
+            if (library.nSeriesVowelBlendShapeNames != null)
+            {
+                for (int v = 0; v < Mathf.Min(5, library.nSeriesVowelBlendShapeNames.Length); v++)
+                {
+                    int idx = mesh.GetBlendShapeIndex(library.nSeriesVowelBlendShapeNames[v]);
+                    _nSeriesVowelIndices[v] = idx;
+                    if (idx >= 0) _allVowelIndices.Add(idx);
+                }
             }
 
             // Register all BlendShapes referenced by any expression preset
@@ -223,7 +296,22 @@ namespace VRGame.Lipsync
         }
 
         /// <summary>
-        /// Sets the persistent game excitement flag (ON during continue/outburst/climax/finish phase).
+        /// Switches between Normal voice scene and N-series voice scene cleanly.
+        /// Clears inactive scene's vowel weights so no mouth shape gets stuck across scene swaps.
+        /// </summary>
+        public void SetSceneMode(ExpressionSceneMode mode)
+        {
+            if (sceneMode == mode) return;
+            sceneMode = mode;
+            if (faceSmr != null && faceSmr.sharedMesh != null)
+            {
+                foreach (int vIdx in _allVowelIndices)
+                    faceSmr.SetBlendShapeWeight(vIdx, 0f);
+            }
+        }
+
+        /// <summary>
+        /// Sets the persistent game excitement flag for the active scene.
         /// </summary>
         public void SetExcitedFlag(bool active)
         {
@@ -244,7 +332,6 @@ namespace VRGame.Lipsync
 
         /// <summary>
         /// Plays a random clip from the given VoiceCategory (avoiding immediate repeat).
-        /// Intended for gameplay & Workflow D World Space UI triggers.
         /// </summary>
         public bool PlayCategoryRandom(VoiceCategory category, bool avoidImmediateRepeat = true)
         {
@@ -294,7 +381,6 @@ namespace VRGame.Lipsync
                 return true;
             }
 
-            // Fallback to virtual clock if AudioSource is absent or silent (e.g., headless tests)
             _virtualPlaying = true;
             _virtualTimeSec = 0f;
             return true;
@@ -334,51 +420,56 @@ namespace VRGame.Lipsync
         public void TriggerBlinkNow()
         {
             EnsureInitialized();
-            FacialExpressionPreset preset = ResolveActivePreset();
-            if (preset == null || !preset.enableRandomBlink || string.IsNullOrEmpty(preset.blinkBlendShapeName))
+            ResolveActivePresets(out FacialExpressionPreset basePreset, out _);
+            if (basePreset == null || !basePreset.enableRandomBlink || string.IsNullOrEmpty(basePreset.blinkBlendShapeName))
                 return;
-            StartBlinkForPreset(preset);
+            StartBlinkForPreset(basePreset);
         }
 
         /// <summary>
-        /// Snaps expression weights directly to the currently active preset (useful for deterministic resets).
+        /// Snaps expression weights & eyeball pitch directly to the currently active preset(s).
         /// </summary>
         public void SnapExpressionImmediate()
         {
             EnsureInitialized();
-            FacialExpressionPreset preset = ResolveActivePreset();
-            ActivePresetId = preset != null ? preset.presetId : "";
+            ResolveActivePresets(out FacialExpressionPreset basePreset, out FacialExpressionPreset overlayPreset);
+            ActivePresetId = basePreset != null ? basePreset.presetId : "";
+            ActiveOverlayPresetId = overlayPreset != null ? overlayPreset.presetId : "";
+
             for (int i = 0; i < _managedShapes.Count; i++)
             {
                 ManagedShapeState st = _managedShapes[i];
-                st.currentWeight = GetPresetTargetWeight(preset, st.name);
+                st.currentWeight = GetCombinedTargetWeight(basePreset, overlayPreset, st.name);
                 _managedShapes[i] = st;
             }
-            ApplyAllBlendShapes(preset);
+            _currentEyePitchUpDeg = GetCombinedTargetEyePitchUpDeg(basePreset, overlayPreset);
+            ApplyAllBlendShapesAndEyes();
         }
 
         public void ResetAllManagedBlendShapes()
         {
-            if (faceSmr == null || faceSmr.sharedMesh == null) return;
+            if (faceSmr != null && faceSmr.sharedMesh != null)
+            {
+                for (int v = 0; v < 5; v++) _currentVowels[v] = 0f;
+                foreach (int vIdx in _allVowelIndices)
+                    faceSmr.SetBlendShapeWeight(vIdx, 0f);
 
-            for (int v = 0; v < 5; v++)
-            {
-                _currentVowels[v] = 0f;
-                if (_vowelIndices[v] >= 0) faceSmr.SetBlendShapeWeight(_vowelIndices[v], 0f);
+                for (int i = 0; i < _managedShapes.Count; i++)
+                {
+                    ManagedShapeState st = _managedShapes[i];
+                    st.currentWeight = 0f;
+                    _managedShapes[i] = st;
+                    faceSmr.SetBlendShapeWeight(st.blendShapeIndex, 0f);
+                }
+                foreach (int bIdx in _managedBlinkIndices)
+                    faceSmr.SetBlendShapeWeight(bIdx, 0f);
             }
-            for (int i = 0; i < _managedShapes.Count; i++)
-            {
-                ManagedShapeState st = _managedShapes[i];
-                st.currentWeight = 0f;
-                _managedShapes[i] = st;
-                faceSmr.SetBlendShapeWeight(st.blendShapeIndex, 0f);
-            }
-            foreach (int bIdx in _managedBlinkIndices)
-                faceSmr.SetBlendShapeWeight(bIdx, 0f);
 
             _isBlinking = false;
             _blinkElapsedSec = 0f;
             _currentBlink01 = 0f;
+            _currentEyePitchUpDeg = 0f;
+            ApplyEyeBonePitch(0f);
         }
 
         private void LateUpdate()
@@ -387,8 +478,8 @@ namespace VRGame.Lipsync
         }
 
         /// <summary>
-        /// Advances voice playback (virtual or AudioSource), facial expression smoothing,
-        /// auto-blink crossfade, and Japanese 5-vowel lipsync by dt seconds.
+        /// Advances voice playback, facial expression smoothing, additive speaking overlay,
+        /// eyeball pitch-up, auto-blink crossfade, and scene-specific 5-vowel lipsync by dt seconds.
         /// </summary>
         public void StepSimulation(float dt)
         {
@@ -431,7 +522,6 @@ namespace VRGame.Lipsync
                 }
                 else
                 {
-                    // AudioSource finished playback naturally
                     _activeClip = null;
                 }
             }
@@ -451,12 +541,13 @@ namespace VRGame.Lipsync
                     _currentVowels[v] = Mathf.MoveTowards(_currentVowels[v], 0f, decayRate);
             }
 
-            // 2. Resolve active expression preset (ExcitedFlag > Speaking Category Rule > DefaultIdle)
-            FacialExpressionPreset activePreset = ResolveActivePreset();
-            ActivePresetId = activePreset != null ? activePreset.presetId : "";
-            ActiveBlinkShapeName = activePreset != null ? activePreset.blinkBlendShapeName : "";
+            // 2. Resolve active base preset + optional speaking overlay preset
+            ResolveActivePresets(out FacialExpressionPreset basePreset, out FacialExpressionPreset overlayPreset);
+            ActivePresetId = basePreset != null ? basePreset.presetId : "";
+            ActiveOverlayPresetId = overlayPreset != null ? overlayPreset.presetId : "";
+            ActiveBlinkShapeName = basePreset != null ? basePreset.blinkBlendShapeName : "";
 
-            // 3. Smoothly interpolate managed preset weights toward activePreset
+            // 3. Smoothly interpolate managed preset weights & eyeball pitch toward target
             float blendAlpha = expressionBlendSec > 1e-4f
                 ? 1f - Mathf.Exp(-safeDt * 4.5f / expressionBlendSec)
                 : 1f;
@@ -465,44 +556,72 @@ namespace VRGame.Lipsync
             for (int i = 0; i < _managedShapes.Count; i++)
             {
                 ManagedShapeState st = _managedShapes[i];
-                float targetW = GetPresetTargetWeight(activePreset, st.name);
+                float targetW = GetCombinedTargetWeight(basePreset, overlayPreset, st.name);
                 st.currentWeight = Mathf.Lerp(st.currentWeight, targetW, blendAlpha);
                 if (Mathf.Abs(st.currentWeight - targetW) < 0.05f)
                     st.currentWeight = targetW;
                 _managedShapes[i] = st;
             }
 
-            // 4. Advance random blink state machine (latches blink shape per blink cycle)
-            UpdateBlink(safeDt, activePreset);
+            float targetPitchUp = GetCombinedTargetEyePitchUpDeg(basePreset, overlayPreset);
+            _currentEyePitchUpDeg = Mathf.Lerp(_currentEyePitchUpDeg, targetPitchUp, blendAlpha);
+            if (Mathf.Abs(_currentEyePitchUpDeg - targetPitchUp) < 0.05f)
+                _currentEyePitchUpDeg = targetPitchUp;
 
-            // 5. Write final modulated BlendShape weights to faceSmr
-            ApplyAllBlendShapes(activePreset);
+            // 4. Advance random blink state machine (latches blink shape per blink cycle)
+            UpdateBlink(safeDt, basePreset);
+
+            // 5. Write final modulated BlendShape weights & eyeball rotation
+            ApplyAllBlendShapesAndEyes();
         }
 
-        private FacialExpressionPreset ResolveActivePreset()
+        private void ResolveActivePresets(out FacialExpressionPreset basePreset, out FacialExpressionPreset overlayPreset)
         {
-            if (library == null) return null;
+            basePreset = null;
+            overlayPreset = null;
+            if (library == null) return;
 
-            // Priority 1: Persistent game flag ON (continue/outburst/climax/finish phase)
+            CategoryExpressionRule activeRule = (IsSpeaking && _activeClip != null)
+                ? library.FindCategoryRule(_activeClip.category)
+                : null;
+
+            // Additive speaking overlay (applies ONLY while speaking that category, regardless of ExcitedFlag)
+            if (activeRule != null && activeRule.enabled && !string.IsNullOrEmpty(activeRule.speakingOverlayPresetId))
+                overlayPreset = library.FindPreset(activeRule.speakingOverlayPresetId);
+
+            if (sceneMode == ExpressionSceneMode.NSeries)
+            {
+                // N-Series Scene: persistent ExcitedFlag (N_ExcitedFlag) vs persistent base (N_Base)
+                if (excitedFlag)
+                {
+                    basePreset = library.FindPreset(library.nExcitedFlagPresetId);
+                    if (basePreset != null) return;
+                }
+
+                if (activeRule != null && activeRule.enabled && !string.IsNullOrEmpty(activeRule.speakingPresetId))
+                {
+                    basePreset = library.FindPreset(activeRule.speakingPresetId);
+                    if (basePreset != null) return;
+                }
+
+                basePreset = library.FindPreset(library.nBasePresetId);
+                return;
+            }
+
+            // Normal Scene: ExcitedFlag > Speaking Category Rule > DefaultIdle
             if (excitedFlag)
             {
-                FacialExpressionPreset excited = library.FindPreset(library.excitedFlagPresetId);
-                if (excited != null) return excited;
+                basePreset = library.FindPreset(library.excitedFlagPresetId);
+                if (basePreset != null) return;
             }
 
-            // Priority 2: Speaking clip with an enabled speakingPresetId (normal / change / changed)
-            if (IsSpeaking && _activeClip != null)
+            if (activeRule != null && activeRule.enabled && !string.IsNullOrEmpty(activeRule.speakingPresetId))
             {
-                CategoryExpressionRule rule = library.FindCategoryRule(_activeClip.category);
-                if (rule != null && rule.enabled && !string.IsNullOrEmpty(rule.speakingPresetId))
-                {
-                    FacialExpressionPreset speaking = library.FindPreset(rule.speakingPresetId);
-                    if (speaking != null) return speaking;
-                }
+                basePreset = library.FindPreset(activeRule.speakingPresetId);
+                if (basePreset != null) return;
             }
 
-            // Priority 3: Default idle
-            return library.FindPreset(library.defaultIdlePresetId);
+            basePreset = library.FindPreset(library.defaultIdlePresetId);
         }
 
         private static float GetPresetTargetWeight(FacialExpressionPreset preset, string shapeName)
@@ -515,6 +634,20 @@ namespace VRGame.Lipsync
                     return Mathf.Clamp(t.weight, 0f, 100f);
             }
             return 0f;
+        }
+
+        private static float GetCombinedTargetWeight(FacialExpressionPreset basePreset, FacialExpressionPreset overlayPreset, string shapeName)
+        {
+            float baseW = GetPresetTargetWeight(basePreset, shapeName);
+            float overW = GetPresetTargetWeight(overlayPreset, shapeName);
+            return Mathf.Clamp(Mathf.Max(baseW, overW), 0f, 100f);
+        }
+
+        private static float GetCombinedTargetEyePitchUpDeg(FacialExpressionPreset basePreset, FacialExpressionPreset overlayPreset)
+        {
+            float baseDeg = basePreset != null ? basePreset.eyePitchUpDeg : 0f;
+            float overDeg = overlayPreset != null ? overlayPreset.eyePitchUpDeg : 0f;
+            return Mathf.Max(baseDeg, overDeg);
         }
 
         private void UpdateBlink(float dt, FacialExpressionPreset activePreset)
@@ -534,7 +667,6 @@ namespace VRGame.Lipsync
                 return;
             }
 
-            // Progress active blink cycle using latched blink shape so mid-blink preset swaps never pop
             _blinkElapsedSec += dt;
             float closeEnd = Mathf.Max(0.01f, blinkCloseSec);
             float holdEnd = closeEnd + Mathf.Max(0f, blinkHoldSec);
@@ -585,11 +717,10 @@ namespace VRGame.Lipsync
             _timeUntilNextBlinkSec = NextRandomRangeFloat(lo, hi);
         }
 
-        private void ApplyAllBlendShapes(FacialExpressionPreset activePreset)
+        private void ApplyAllBlendShapesAndEyes()
         {
             if (faceSmr == null || faceSmr.sharedMesh == null) return;
 
-            // Compute mouth preset suppression from active lipsync vowels
             float maxVowel = 0f;
             for (int v = 0; v < 5; v++)
             {
@@ -598,7 +729,7 @@ namespace VRGame.Lipsync
             float mouthKeepFactor = 1f - Mathf.Clamp01((maxVowel / 100f) * lipsyncMouthSuppressGain);
             float eyeKeepFactor = 1f - Mathf.Clamp01(_currentBlink01);
 
-            // 1. Clear all managed blink BlendShapes first (so inactive blink shapes always return to 0)
+            // 1. Clear all managed blink BlendShapes first
             foreach (int bIdx in _managedBlinkIndices)
             {
                 if (!_bsIndexToSlot.ContainsKey(bIdx))
@@ -636,12 +767,59 @@ namespace VRGame.Lipsync
                 faceSmr.SetBlendShapeWeight(_latchedBlinkBsIndex, Mathf.Max(existing, blinkW));
             }
 
-            // 4. Apply Japanese 5-vowel lipsync BlendShapes (あ, い, う, え, お)
+            // 4. Clear inactive scene vowel BlendShapes, then apply active scene 5-vowel weights
+            int[] activeVowelIndices = sceneMode == ExpressionSceneMode.NSeries ? _nSeriesVowelIndices : _normalVowelIndices;
+            foreach (int vIdx in _allVowelIndices)
+                faceSmr.SetBlendShapeWeight(vIdx, 0f);
+
             for (int v = 0; v < 5; v++)
             {
-                if (_vowelIndices[v] >= 0)
-                    faceSmr.SetBlendShapeWeight(_vowelIndices[v], Mathf.Clamp(_currentVowels[v], 0f, 100f));
+                int idx = activeVowelIndices[v];
+                if (idx >= 0)
+                {
+                    float w = Mathf.Clamp(_currentVowels[v], 0f, 100f);
+                    float prev = faceSmr.GetBlendShapeWeight(idx);
+                    faceSmr.SetBlendShapeWeight(idx, Mathf.Max(prev, w));
+                }
             }
+
+            // 5. Apply idempotent upward eyeball bone rotation (zero accumulation across frames)
+            ApplyEyeBonePitch(_currentEyePitchUpDeg);
+        }
+
+        private void ApplyEyeBonePitch(float pitchUpDeg)
+        {
+            if (!_eyeBaseRotCached) return;
+
+            // Anatomical head-right axis from LeftEye -> RightEye (immune to FBX Head bone axis conventions).
+            // In Unity's left-handed system, negative angle around anatomical Right pitches face-forward UP.
+            Vector3 rightWorld = Vector3.zero;
+            if (leftEyeBone != null && rightEyeBone != null)
+                rightWorld = rightEyeBone.position - leftEyeBone.position;
+            if (rightWorld.sqrMagnitude < 1e-6f && headBone != null)
+                rightWorld = headBone.right;
+            if (rightWorld.sqrMagnitude < 1e-6f)
+                rightWorld = transform.right;
+            rightWorld.Normalize();
+
+            ApplySingleEyePitch(leftEyeBone, _leftEyeBaseLocalRot, rightWorld, pitchUpDeg);
+            ApplySingleEyePitch(rightEyeBone, _rightEyeBaseLocalRot, rightWorld, pitchUpDeg);
+        }
+
+        private void ApplySingleEyePitch(Transform eye, Quaternion baseLocalRot, Vector3 rightWorld, float pitchUpDeg)
+        {
+            if (eye == null) return;
+            if (Mathf.Abs(pitchUpDeg) < 1e-3f)
+            {
+                eye.localRotation = baseLocalRot;
+                return;
+            }
+
+            Vector3 pitchAxisLocal = eye.parent != null
+                ? eye.parent.InverseTransformDirection(rightWorld).normalized
+                : rightWorld;
+            if (pitchAxisLocal.sqrMagnitude < 1e-6f) pitchAxisLocal = Vector3.right;
+            eye.localRotation = Quaternion.AngleAxis(-pitchUpDeg, pitchAxisLocal) * baseLocalRot;
         }
 
         private SkinnedMeshRenderer FindFaceSmr()
