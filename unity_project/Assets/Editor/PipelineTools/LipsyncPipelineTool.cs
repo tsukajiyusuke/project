@@ -2860,7 +2860,7 @@ namespace VRGame.Editor.PipelineTools
                     simFace.BakeMesh(bakedZero);
                     Vector3[] vertsZero = bakedZero.vertices;
 
-                    // Play n_climax_1 -> verify FX24 (option_kasumi_1) + 80 deg upward eye rotation!
+                    // Play n_climax_1 -> verify FX24 (option_kasumi_1) + 30 deg upward eye rotation!
                     simCtrl.StartVirtualClip("n_climax_1");
                     bool measuredAtPeak = false;
                     int csf = 0;
@@ -2869,7 +2869,7 @@ namespace VRGame.Editor.PipelineTools
                         simCtrl.StepSimulation(dt);
                         nClimaxPeakKasumi = Mathf.Max(nClimaxPeakKasumi, GetW(idxKasumi1));
                         nClimaxPeakEyePitch = Mathf.Max(nClimaxPeakEyePitch, simCtrl.CurrentEyePitchUpDeg);
-                        if (!measuredAtPeak && simCtrl.CurrentEyePitchUpDeg >= 78f)
+                        if (!measuredAtPeak && simCtrl.CurrentEyePitchUpDeg >= 29f)
                         {
                             simFace.BakeMesh(bakedUp80);
                             eyeVertDeltaUpMm = MeasureEyeBoneVertexUpwardShiftMm(simFace, bakedZero, bakedUp80, simCtrl.leftEyeBone, simCtrl.rightEyeBone, simRoot.transform.up);
@@ -2908,7 +2908,8 @@ namespace VRGame.Editor.PipelineTools
 
                     testNExcitedPass = nExcSilentOk
                         && nClimaxPeakKasumi >= 95f
-                        && nClimaxPeakEyePitch >= 79f
+                        && nClimaxPeakEyePitch >= 29.5f
+                        && nClimaxPeakEyePitch <= 30.5f
                         && eyeVertDeltaUpMm > 1.0f
                         && postClimaxOk
                         && otherNExcClipsOk;
@@ -3186,11 +3187,11 @@ namespace VRGame.Editor.PipelineTools
                 new FacialExpressionPreset
                 {
                     presetId = CharacterVoiceExpressionLibrary.PresetNClimaxOverlay,
-                    description = "N-series speaking-only overlay for n_climax: FX 24 (option_kasumi_1) + 80 deg upward eye rotation",
+                    description = "N-series speaking-only overlay for n_climax: FX 24 (option_kasumi_1) + 30 deg upward eye rotation",
                     enableRandomBlink = true,
                     blinkBlendShapeName = "eye_close",
                     blinkWeight = 100f,
-                    eyePitchUpDeg = 80f,
+                    eyePitchUpDeg = 30f,
                     shapes = new List<BlendShapeWeightTarget>
                     {
                         new BlendShapeWeightTarget("option_kasumi_1", 100f, BlendShapeLayer.Effect),
@@ -3698,7 +3699,7 @@ namespace VRGame.Editor.PipelineTools
                             else if (f < seg4Start)
                             {
                                 segTag = exprCtrl.IsSpeaking
-                                    ? $"[3/4] N-CLIMAX {excitedClipId.ToUpperInvariant()} (FX24 + EYE UP 80)"
+                                    ? $"[3/4] N-CLIMAX {excitedClipId.ToUpperInvariant()} (FX24 + EYE UP 30)"
                                     : "[3/4] N-CLIMAX END (FX24 OFF / EYE 0)";
                                 badgeCol = new Color32(255, 130, 180, 255);
                             }

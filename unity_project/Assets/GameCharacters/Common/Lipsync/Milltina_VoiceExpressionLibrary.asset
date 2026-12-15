@@ -110,11 +110,11 @@ MonoBehaviour:
       layer: 3
   - presetId: N_ClimaxOverlay
     description: 'N-series speaking-only overlay for n_climax: FX 24 (option_kasumi_1)
-      + 80 deg upward eye rotation'
+      + 30 deg upward eye rotation'
     enableRandomBlink: 1
     blinkBlendShapeName: eye_close
     blinkWeight: 100
-    eyePitchUpDeg: 80
+    eyePitchUpDeg: 30
     shapes:
     - blendShapeName: option_kasumi_1
       weight: 100

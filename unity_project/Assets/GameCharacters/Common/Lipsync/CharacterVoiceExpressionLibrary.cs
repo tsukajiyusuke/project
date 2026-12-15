@@ -71,7 +71,7 @@ namespace VRGame.Lipsync
         public string blinkBlendShapeName = "eye_close";
         [Range(0f, 100f)]
         public float blinkWeight = 100f;
-        [Tooltip("Upward eyeball bone pitch in degrees (0 = neutral forward, 80 = rolled upward).")]
+        [Tooltip("Upward eyeball bone pitch in degrees (0 = neutral forward, 30 = rolled upward).")]
         public float eyePitchUpDeg = 0f;
         public List<BlendShapeWeightTarget> shapes = new List<BlendShapeWeightTarget>();
     }
