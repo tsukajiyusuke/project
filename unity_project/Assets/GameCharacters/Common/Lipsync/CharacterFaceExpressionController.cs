@@ -24,7 +24,7 @@ namespace VRGame.Lipsync
     ///      - Flag OFF persistent -> N_Base (eye_pleasure_3 + brow_up + mouth_awawa + option_tear_top_1/3 + pupil_shape_heart)
     ///      - Flag ON persistent (n_outburst/n_climax/n_finish phase) -> N_ExcitedFlag (eye_pleasure_3 + brow_up + mouth_awawa + option_tear_top_1/3 + option_heart_small; pupil_shape_heart OFF)
     ///      - While n_outburst / n_climax speaking ONLY -> N_ClimaxOverlay (eye_pleasure_3=30% + brow_tsuri + mouth_anger_2 + option_kasumi_1 + LeftEye/RightEye smoothly pitched 30 deg upward)
-    ///      - Eye/Brow transitions use smooth S-curve (0.32s), strictly faster than eyeball pitch (0.65s), in both Normal and NSeries scenes.
+    ///      - Eye/Brow shapes and eyeball pitch all use synchronized smooth S-curve transitions (0.32s) in both Normal and NSeries scenes.
     /// </summary>
     [DefaultExecutionOrder(12700)]
     public class CharacterFaceExpressionController : MonoBehaviour
@@ -43,12 +43,12 @@ namespace VRGame.Lipsync
         [SerializeField] private bool excitedFlag = false;
 
         [Header("Transition & Lipsync")]
-        [Tooltip("Smooth S-curve duration (seconds) for Eye and Brow shape transitions (faster than eyePitchTransitionSec).")]
+        [Tooltip("Smooth S-curve duration (seconds) for Eye and Brow shape transitions.")]
         [Min(0.05f)] public float eyeBrowTransitionSec = 0.32f;
         [Tooltip("Smooth S-curve duration (seconds) for Mouth and Effect preset transitions.")]
         [Min(0.05f)] public float expressionBlendSec = 0.22f;
-        [Tooltip("Smooth S-curve transition duration (seconds) for upward eyeball pitch (e.g. 0 <-> 30 deg).")]
-        [Min(0.05f)] public float eyePitchTransitionSec = 0.65f;
+        [Tooltip("Smooth S-curve transition duration (seconds) for upward eyeball pitch (synchronized with eyeBrowTransitionSec).")]
+        [Min(0.05f)] public float eyePitchTransitionSec = 0.32f;
         [Tooltip("Smooth close time (seconds) for vowel BlendShapes after speech stops.")]
         [Min(0.01f)] public float vowelReleaseSec = 0.06f;
         [Range(0f, 1f)] public float lipsyncMouthSuppressGain = 1.0f;
@@ -575,8 +575,7 @@ namespace VRGame.Lipsync
             ActiveBlinkShapeName = basePreset != null ? basePreset.blinkBlendShapeName : "";
 
             // 3. Smooth S-curve interpolation for Eye/Brow (eyeBrowTransitionSec) and Mouth/Effect (expressionBlendSec)
-            //    Ensuring Eye/Brow transitions are always strictly faster than eyeball pitch (eyePitchTransitionSec).
-            float clampedEyeBrowSec = Mathf.Min(Mathf.Max(0.05f, eyeBrowTransitionSec), Mathf.Max(0.05f, eyePitchTransitionSec * 0.85f));
+            float eyeBrowDur = Mathf.Max(0.05f, eyeBrowTransitionSec);
             for (int i = 0; i < _managedShapes.Count; i++)
             {
                 ManagedShapeState st = _managedShapes[i];
@@ -590,7 +589,7 @@ namespace VRGame.Lipsync
                 if (st.transitionProgress < 1f)
                 {
                     float dur = (st.layer == BlendShapeLayer.Eye || st.layer == BlendShapeLayer.Brow)
-                        ? clampedEyeBrowSec
+                        ? eyeBrowDur
                         : Mathf.Max(0.05f, expressionBlendSec);
                     st.transitionProgress = Mathf.Clamp01(st.transitionProgress + safeDt / dur);
                     float smoothT = Mathf.SmoothStep(0f, 1f, st.transitionProgress);

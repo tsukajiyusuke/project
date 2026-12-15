@@ -69,8 +69,8 @@ MonoBehaviour:
       weight: 100
       layer: 3
   - presetId: N_Base
-    description: 'N-series scene persistent base: Eye 16 + Brow 16 (brow_up) + Mouth
-      20 (mouth_awawa) + FX 06/08/29 + Blink 01'
+    description: 'N-series scene persistent base: Eye 16 + Brow 16 (brow_up 60%)
+      + Mouth 20 (mouth_awawa) + FX 06/08/29 + Blink 01'
     enableRandomBlink: 1
     blinkBlendShapeName: eye_close
     blinkWeight: 100
@@ -80,7 +80,7 @@ MonoBehaviour:
       weight: 100
       layer: 0
     - blendShapeName: brow_up
-      weight: 100
+      weight: 60
       layer: 1
     - blendShapeName: mouth_awawa
       weight: 100
@@ -96,8 +96,8 @@ MonoBehaviour:
       layer: 3
   - presetId: N_ExcitedFlag
     description: 'N-series scene persistent game flag ON (n_outburst/n_climax/n_finish
-      phase): Eye 16 + Brow 16 (brow_up) + Mouth 20 (mouth_awawa) + FX 06/08/15 (FX
-      29 OFF) + Blink 01'
+      phase): Eye 16 + Brow 16 (brow_up 60%) + Mouth 20 (mouth_awawa) + FX 06/08/15
+      (FX 29 OFF) + Blink 01'
     enableRandomBlink: 1
     blinkBlendShapeName: eye_close
     blinkWeight: 100
@@ -107,7 +107,7 @@ MonoBehaviour:
       weight: 100
       layer: 0
     - blendShapeName: brow_up
-      weight: 100
+      weight: 60
       layer: 1
     - blendShapeName: mouth_awawa
       weight: 100

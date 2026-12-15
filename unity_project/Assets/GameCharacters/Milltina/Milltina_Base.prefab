@@ -1627,7 +1627,7 @@ MonoBehaviour:
   excitedFlag: 0
   eyeBrowTransitionSec: 0.32
   expressionBlendSec: 0.22
-  eyePitchTransitionSec: 0.65
+  eyePitchTransitionSec: 0.32
   vowelReleaseSec: 0.06
   lipsyncMouthSuppressGain: 1
   vowelWeightScale: 1

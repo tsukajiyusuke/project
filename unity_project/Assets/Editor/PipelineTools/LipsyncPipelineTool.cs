@@ -2570,7 +2570,7 @@ namespace VRGame.Editor.PipelineTools
                     exprCtrl.enableAutoBlink = true;
                     exprCtrl.eyeBrowTransitionSec = 0.32f;
                     exprCtrl.expressionBlendSec = 0.22f;
-                    exprCtrl.eyePitchTransitionSec = 0.65f;
+                    exprCtrl.eyePitchTransitionSec = 0.32f;
                     exprCtrl.vowelReleaseSec = 0.06f;
                     exprCtrl.lipsyncMouthSuppressGain = 1.0f;
                     exprCtrl.vowelWeightScale = 1.0f;
@@ -2858,7 +2858,7 @@ namespace VRGame.Editor.PipelineTools
                 for (int f = 0; f < 24; f++) simCtrl.StepSimulation(dt);
 
                 bool testNBasePass = simCtrl.ActivePresetId == CharacterVoiceExpressionLibrary.PresetNBase
-                    && nBaseP3 >= 99f && nBaseBrowUp >= 99f && nBaseMouthAwawa >= 99f
+                    && nBaseP3 >= 99f && nBaseBrowUp >= 59f && nBaseBrowUp <= 61f && nBaseMouthAwawa >= 99f
                     && nBaseT1 >= 99f && nBaseT3 >= 99f && nBaseHeart29 >= 99f
                     && nBaseHeart15 < 0.1f && nBaseKasumi24 < 0.1f
                     && nBaseMaxEyeSum <= 100.1f && nBasePeakClose >= 95f && nBaseMinP3 <= 5f
@@ -2882,7 +2882,7 @@ namespace VRGame.Editor.PipelineTools
 
                     bool nExcSilentOk = simCtrl.ActivePresetId == CharacterVoiceExpressionLibrary.PresetNExcitedFlag
                         && GetW(idxEyePleasure3) >= 99f
-                        && GetW(idxBrowUp) >= 99f
+                        && GetW(idxBrowUp) >= 59f && GetW(idxBrowUp) <= 61f
                         && GetW(idxBrowTsuri) < 0.5f
                         && GetW(idxMouthAwawa) >= 99f
                         && GetW(idxMouthAnger2) < 0.5f
@@ -2896,11 +2896,11 @@ namespace VRGame.Editor.PipelineTools
                     simFace.BakeMesh(bakedZero);
                     Vector3[] vertsZero = bakedZero.vertices;
 
-                    // Play n_climax_1 -> verify FX24 + E16=30% + Brow14(tsuri)/Brow16=0 + Mouth56(anger_2)/Mouth20=0 + S-curve Eye/Brow (0.32s) strictly faster than Eye Pitch (0.65s)!
+                    // Play n_climax_1 -> verify FX24 + E16=30% + Brow14(tsuri)/Brow16=0 + Mouth56(anger_2)/Mouth20=0 + synchronized S-curve Eye/Brow/Pitch (0.32s)!
                     simCtrl.StartVirtualClip("n_climax_1");
                     bool measuredAtPeak = false;
                     float climaxMinP3 = 100f;
-                    float pitchAt020s = 0f;
+                    float pitchAt016s = 0f;
                     float browTsuriAt016s = 0f;
                     float browTsuriAt035s = 0f;
                     float pitchAt035s = 0f;
@@ -2923,12 +2923,15 @@ namespace VRGame.Editor.PipelineTools
                         climaxPeakMouthAnger2 = Mathf.Max(climaxPeakMouthAnger2, mAn);
                         nClimaxPeakKasumi = Mathf.Max(nClimaxPeakKasumi, GetW(idxKasumi1));
                         nClimaxPeakEyePitch = Mathf.Max(nClimaxPeakEyePitch, simCtrl.CurrentEyePitchUpDeg);
-                        if (csf == 9) browTsuriAt016s = bTs;       // ~0.16s into 0.32s brow S-curve (~50%)
-                        if (csf == 12) pitchAt020s = simCtrl.CurrentEyePitchUpDeg; // ~0.20s into 0.65s pitch S-curve (~7.8 deg)
+                        if (csf == 9)
+                        {
+                            browTsuriAt016s = bTs;                  // ~0.16s into 0.32s synchronized S-curve (~50%)
+                            pitchAt016s = simCtrl.CurrentEyePitchUpDeg; // ~0.16s into 0.32s synchronized S-curve (~15 deg)
+                        }
                         if (csf == 21)
                         {
-                            browTsuriAt035s = bTs;                 // ~0.35s: brow S-curve finished (>=98%)
-                            pitchAt035s = simCtrl.CurrentEyePitchUpDeg; // ~0.35s: pitch still mid-way (<22 deg) -> strictly slower than brow/eye!
+                            browTsuriAt035s = bTs;                  // ~0.35s: brow S-curve finished (>=98%)
+                            pitchAt035s = simCtrl.CurrentEyePitchUpDeg; // ~0.35s: pitch S-curve finished in lockstep (>=29.5 deg)
                         }
                         if (csf >= 24 && simCtrl.CurrentBlinkWeight01 < 0.01f) climaxMinP3 = Mathf.Min(climaxMinP3, GetW(idxEyePleasure3));
                         if (!measuredAtPeak && simCtrl.CurrentEyePitchUpDeg >= 29.5f)
@@ -2939,12 +2942,12 @@ namespace VRGame.Editor.PipelineTools
                         }
                         csf++;
                     }
-                    // After n_climax_1 finishes -> FX24, Brow14, Mouth56, 30deg pitch return to 0 while E16, Brow16, Mouth20 return to 100!
+                    // After n_climax_1 finishes -> FX24, Brow14, Mouth56, 30deg pitch return to 0 while E16=100, Brow16=60, Mouth20=100!
                     for (int f = 0; f < 60; f++) simCtrl.StepSimulation(dt);
                     bool postClimaxOk = GetW(idxKasumi1) < 1.0f
                         && simCtrl.CurrentEyePitchUpDeg < 1.0f
                         && GetW(idxEyePleasure3) >= 99f
-                        && GetW(idxBrowUp) >= 99f
+                        && GetW(idxBrowUp) >= 59f && GetW(idxBrowUp) <= 61f
                         && GetW(idxBrowTsuri) < 0.5f
                         && GetW(idxMouthAwawa) >= 99f
                         && GetW(idxMouthAnger2) < 0.5f
@@ -2977,11 +2980,11 @@ namespace VRGame.Editor.PipelineTools
                         && obPeakPitch >= 29.5f && obPeakPitch <= 30.5f
                         && obMinNonBlinkE16 >= 29.0f && obMinNonBlinkE16 <= 31.5f
                         && GetW(idxKasumi1) < 1.0f && simCtrl.CurrentEyePitchUpDeg < 1.0f
-                        && GetW(idxEyePleasure3) >= 99f && GetW(idxBrowUp) >= 99f && GetW(idxBrowTsuri) < 0.5f
+                        && GetW(idxEyePleasure3) >= 99f && GetW(idxBrowUp) >= 59f && GetW(idxBrowUp) <= 61f && GetW(idxBrowTsuri) < 0.5f
                         && GetW(idxMouthAwawa) >= 99f && GetW(idxMouthAnger2) < 0.5f
                         && GetW(idxHeartSmall) >= 99f && GetW(idxPupilHeart) < 0.5f;
 
-                    // Play n_finish_2 -> verify stays in N_ExcitedFlag (Brow16, Mouth20, FX15, FX24=0, eyePitch=0)
+                    // Play n_finish_2 -> verify stays in N_ExcitedFlag (Brow16=60%, Mouth20, FX15, FX24=0, eyePitch=0)
                     bool finishClipOk = true;
                     {
                         simCtrl.StartVirtualClip("n_finish_2");
@@ -2997,14 +3000,14 @@ namespace VRGame.Editor.PipelineTools
                             mm56 = Mathf.Max(mm56, GetW(idxMouthAnger2));
                             of++;
                         }
-                        if (pv < 20f || mk > 0.5f || mp > 0.5f || mb14 > 0.5f || mm56 > 0.5f || GetW(idxBrowUp) < 99f || GetW(idxHeartSmall) < 99f || GetW(idxPupilHeart) > 0.5f)
+                        if (pv < 20f || mk > 0.5f || mp > 0.5f || mb14 > 0.5f || mm56 > 0.5f || GetW(idxBrowUp) < 59f || GetW(idxBrowUp) > 61f || GetW(idxHeartSmall) < 99f || GetW(idxPupilHeart) > 0.5f)
                             finishClipOk = false;
                     }
                     bool otherNExcClipsOk = outburstOverlayOk && finishClipOk;
 
-                    bool smoothRampOk = pitchAt020s > 1.5f && pitchAt020s < 16f
+                    bool smoothRampOk = pitchAt016s > 6f && pitchAt016s < 25f
                         && browTsuriAt016s > 20f && browTsuriAt016s < 85f
-                        && browTsuriAt035s >= 98f && pitchAt035s < 24f;
+                        && browTsuriAt035s >= 98f && pitchAt035s >= 29.5f;
                     bool browAndMouthOk = maxBrowSum <= 100.5f && maxClimaxMouthSum <= 100.5f
                         && climaxPeakBrowTsuri >= 99f && climaxPeakMouthAnger2 >= 20f;
                     bool climaxEyeOpenOk = climaxMinP3 >= 29.0f && climaxMinP3 <= 31.5f;
@@ -3019,7 +3022,7 @@ namespace VRGame.Editor.PipelineTools
                         && postClimaxOk
                         && otherNExcClipsOk;
 
-                    Debug.Log($"LIPSYNC_INTEGRATE_TEST: Test6_NSeriesExcitedAndClimax={(testNExcitedPass ? "PASS" : "FAIL")} silentOk={nExcSilentOk} climax(E16={climaxMinP3.ToString("F1", CultureInfo.InvariantCulture)},Brow14={climaxPeakBrowTsuri.ToString("F1", CultureInfo.InvariantCulture)},Mouth56={climaxPeakMouthAnger2.ToString("F1", CultureInfo.InvariantCulture)},FX24={nClimaxPeakKasumi.ToString("F1", CultureInfo.InvariantCulture)}) timing(brow@0.16s={browTsuriAt016s.ToString("F1", CultureInfo.InvariantCulture)}%,brow@0.35s={browTsuriAt035s.ToString("F1", CultureInfo.InvariantCulture)}%,pitch@0.20s={pitchAt020s.ToString("F1", CultureInfo.InvariantCulture)}deg,pitch@0.35s={pitchAt035s.ToString("F1", CultureInfo.InvariantCulture)}deg,peak={nClimaxPeakEyePitch.ToString("F1", CultureInfo.InvariantCulture)}deg) maxBrowSum={maxBrowSum.ToString("F2", CultureInfo.InvariantCulture)} maxMouthSum={maxClimaxMouthSum.ToString("F2", CultureInfo.InvariantCulture)} eyeUp=+{eyeVertDeltaUpMm.ToString("F2", CultureInfo.InvariantCulture)}mm postOk={postClimaxOk} outburstOk={outburstOverlayOk} finishOk={finishClipOk}");
+                    Debug.Log($"LIPSYNC_INTEGRATE_TEST: Test6_NSeriesExcitedAndClimax={(testNExcitedPass ? "PASS" : "FAIL")} silentOk={nExcSilentOk} climax(E16={climaxMinP3.ToString("F1", CultureInfo.InvariantCulture)},Brow14={climaxPeakBrowTsuri.ToString("F1", CultureInfo.InvariantCulture)},Mouth56={climaxPeakMouthAnger2.ToString("F1", CultureInfo.InvariantCulture)},FX24={nClimaxPeakKasumi.ToString("F1", CultureInfo.InvariantCulture)}) timing(brow@0.16s={browTsuriAt016s.ToString("F1", CultureInfo.InvariantCulture)}%,pitch@0.16s={pitchAt016s.ToString("F1", CultureInfo.InvariantCulture)}deg,brow@0.35s={browTsuriAt035s.ToString("F1", CultureInfo.InvariantCulture)}%,pitch@0.35s={pitchAt035s.ToString("F1", CultureInfo.InvariantCulture)}deg,peak={nClimaxPeakEyePitch.ToString("F1", CultureInfo.InvariantCulture)}deg) maxBrowSum={maxBrowSum.ToString("F2", CultureInfo.InvariantCulture)} maxMouthSum={maxClimaxMouthSum.ToString("F2", CultureInfo.InvariantCulture)} eyeUp=+{eyeVertDeltaUpMm.ToString("F2", CultureInfo.InvariantCulture)}mm postOk={postClimaxOk} outburstOk={outburstOverlayOk} finishOk={finishClipOk}");
                 }
                 finally
                 {
@@ -3260,7 +3263,7 @@ namespace VRGame.Editor.PipelineTools
                 new FacialExpressionPreset
                 {
                     presetId = CharacterVoiceExpressionLibrary.PresetNBase,
-                    description = "N-series scene persistent base: Eye 16 + Brow 16 (brow_up) + Mouth 20 (mouth_awawa) + FX 06/08/29 + Blink 01",
+                    description = "N-series scene persistent base: Eye 16 + Brow 16 (brow_up 60%) + Mouth 20 (mouth_awawa) + FX 06/08/29 + Blink 01",
                     enableRandomBlink = true,
                     blinkBlendShapeName = "eye_close",
                     blinkWeight = 100f,
@@ -3268,7 +3271,7 @@ namespace VRGame.Editor.PipelineTools
                     shapes = new List<BlendShapeWeightTarget>
                     {
                         new BlendShapeWeightTarget("eye_pleasure_3", 100f, BlendShapeLayer.Eye),
-                        new BlendShapeWeightTarget("brow_up", 100f, BlendShapeLayer.Brow),
+                        new BlendShapeWeightTarget("brow_up", 60f, BlendShapeLayer.Brow),
                         new BlendShapeWeightTarget("mouth_awawa", 100f, BlendShapeLayer.Mouth),
                         new BlendShapeWeightTarget("option_tear_top_1", 100f, BlendShapeLayer.Effect),
                         new BlendShapeWeightTarget("option_tear_top_3", 100f, BlendShapeLayer.Effect),
@@ -3278,7 +3281,7 @@ namespace VRGame.Editor.PipelineTools
                 new FacialExpressionPreset
                 {
                     presetId = CharacterVoiceExpressionLibrary.PresetNExcitedFlag,
-                    description = "N-series scene persistent game flag ON (n_outburst/n_climax/n_finish phase): Eye 16 + Brow 16 (brow_up) + Mouth 20 (mouth_awawa) + FX 06/08/15 (FX 29 OFF) + Blink 01",
+                    description = "N-series scene persistent game flag ON (n_outburst/n_climax/n_finish phase): Eye 16 + Brow 16 (brow_up 60%) + Mouth 20 (mouth_awawa) + FX 06/08/15 (FX 29 OFF) + Blink 01",
                     enableRandomBlink = true,
                     blinkBlendShapeName = "eye_close",
                     blinkWeight = 100f,
@@ -3286,7 +3289,7 @@ namespace VRGame.Editor.PipelineTools
                     shapes = new List<BlendShapeWeightTarget>
                     {
                         new BlendShapeWeightTarget("eye_pleasure_3", 100f, BlendShapeLayer.Eye),
-                        new BlendShapeWeightTarget("brow_up", 100f, BlendShapeLayer.Brow),
+                        new BlendShapeWeightTarget("brow_up", 60f, BlendShapeLayer.Brow),
                         new BlendShapeWeightTarget("mouth_awawa", 100f, BlendShapeLayer.Mouth),
                         new BlendShapeWeightTarget("option_tear_top_1", 100f, BlendShapeLayer.Effect),
                         new BlendShapeWeightTarget("option_tear_top_3", 100f, BlendShapeLayer.Effect),
