@@ -1012,6 +1012,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
       insertIndex: -1
       addedObject: {fileID: 4246183103133988081}
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 3180033440258347099}
     - targetCorrespondingSourceObject: {fileID: 827075974287967996, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
       insertIndex: -1
       addedObject: {fileID: 1356728079941554701}
@@ -1027,6 +1030,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: -5548412226312336519, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
       insertIndex: -1
       addedObject: {fileID: 30151364081132581}
+    - targetCorrespondingSourceObject: {fileID: -5548412226312336519, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 1639627836562601257}
     - targetCorrespondingSourceObject: {fileID: -5607074497211734120, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
       insertIndex: -1
       addedObject: {fileID: 815174458583556399}
@@ -1075,6 +1081,103 @@ MonoBehaviour:
   - Offset: {x: 0, y: 0.035, z: 0.01}
     Radius: 0.085
   m_gizmoColor: {r: 1, g: 0, b: 1, a: 1}
+--- !u!82 &1639627836562601257
+AudioSource:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 335459976593432521}
+  m_Enabled: 1
+  serializedVersion: 4
+  OutputAudioMixerGroup: {fileID: 0}
+  m_audioClip: {fileID: 0}
+  m_Resource: {fileID: 0}
+  m_PlayOnAwake: 0
+  m_Volume: 1
+  m_Pitch: 1
+  Loop: 0
+  Mute: 0
+  Spatialize: 0
+  SpatializePostEffects: 0
+  Priority: 128
+  DopplerLevel: 1
+  MinDistance: 0.5
+  MaxDistance: 12
+  Pan2D: 0
+  rolloffMode: 0
+  BypassEffects: 0
+  BypassListenerEffects: 0
+  BypassReverbZones: 0
+  rolloffCustomCurve:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 1
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    - serializedVersion: 3
+      time: 1
+      value: 0
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+  panLevelCustomCurve:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 1
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+  spreadCustomCurve:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 0
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+  reverbZoneMixCustomCurve:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 1
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
 --- !u!4 &345289891322290305 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: -5517639361706707919, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
@@ -1143,6 +1246,11 @@ Transform:
 --- !u!4 &2300587862928381426 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: 2903285813756657986, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
+  m_PrefabInstance: {fileID: 4010419632342979760}
+  m_PrefabAsset: {fileID: 0}
+--- !u!137 &2379695055569455586 stripped
+SkinnedMeshRenderer:
+  m_CorrespondingSourceObject: {fileID: 1630794972795428178, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
   m_PrefabInstance: {fileID: 4010419632342979760}
   m_PrefabAsset: {fileID: 0}
 --- !u!4 &2855298671609803866 stripped
@@ -1497,6 +1605,33 @@ MonoBehaviour:
   cow0ChestDeltaY: -0.015
   plusXlChestDeltaY: 0.005
   plusXlKneeBackShift: 0.045
+--- !u!114 &3180033440258347099
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4280309404601117153}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3695b6550fe9d7e419d99f4467337bd9, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.Lipsync.CharacterFaceExpressionController
+  faceSmr: {fileID: 2379695055569455586}
+  voiceAudioSource: {fileID: 1639627836562601257}
+  library: {fileID: 11400000, guid: 997c2383c44b2c341be555b80e1a0a8a, type: 2}
+  excitedFlag: 0
+  expressionBlendSec: 0.16
+  vowelReleaseSec: 0.06
+  lipsyncMouthSuppressGain: 1
+  vowelWeightScale: 1
+  enableAutoBlink: 1
+  blinkIntervalMinSec: 2.4
+  blinkIntervalMaxSec: 5.2
+  blinkCloseSec: 0.065
+  blinkHoldSec: 0.025
+  blinkOpenSec: 0.11
+  deterministicBlinkSeed: 0
 --- !u!1 &4385804957261992524 stripped
 GameObject:
   m_CorrespondingSourceObject: {fileID: 827075974287967996, guid: 8dae3751877050640892fda95bde8d7f, type: 3}

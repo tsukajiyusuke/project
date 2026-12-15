@@ -12,6 +12,7 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using VRGame.Lipsync;
 using VRGame.SoftBody;
 using Debug = UnityEngine.Debug;
 
@@ -1723,6 +1724,14 @@ namespace VRGame.Editor.PipelineTools
             ['.'] = new byte[] { 0x00, 0x00, 0x00, 0x00, 0x00, 0x0C, 0x0C },
             ['_'] = new byte[] { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x1F },
             ['-'] = new byte[] { 0x00, 0x00, 0x00, 0x1F, 0x00, 0x00, 0x00 },
+            ['>'] = new byte[] { 0x10, 0x08, 0x04, 0x02, 0x04, 0x08, 0x10 },
+            ['<'] = new byte[] { 0x02, 0x04, 0x08, 0x10, 0x08, 0x04, 0x02 },
+            ['('] = new byte[] { 0x02, 0x04, 0x08, 0x08, 0x08, 0x04, 0x02 },
+            [')'] = new byte[] { 0x08, 0x04, 0x02, 0x02, 0x02, 0x04, 0x08 },
+            ['+'] = new byte[] { 0x00, 0x04, 0x04, 0x1F, 0x04, 0x04, 0x00 },
+            ['='] = new byte[] { 0x00, 0x00, 0x1F, 0x00, 0x1F, 0x00, 0x00 },
+            ['^'] = new byte[] { 0x04, 0x0A, 0x11, 0x00, 0x00, 0x00, 0x00 },
+            ['~'] = new byte[] { 0x00, 0x00, 0x08, 0x15, 0x02, 0x00, 0x00 },
             [' '] = new byte[] { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 },
         };
 
@@ -1752,6 +1761,1343 @@ namespace VRGame.Editor.PipelineTools
                     }
                 }
                 cx += 6 * scale;
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // 3.8 Labeled BlendShape Contact Sheets (Eyes / Brows / Mouth / Effects -> JPG)
+        // ------------------------------------------------------------------
+        public static void CaptureBlendShapeContactSheetsBatch()
+        {
+            GameObject camGo = null;
+            RenderTexture rt = null;
+            Texture2D tileTex = null;
+            List<(Material mat, Shader origSh, int origQ)> swappedMats = null;
+            var origForceRecalc = new List<(SkinnedMeshRenderer smr, bool force, bool offscreen)>();
+
+            try
+            {
+                string[] args = Environment.GetCommandLineArgs();
+                string projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, "..", ".."));
+
+                string scenePath = GetArg(args, "-scenePath", DefaultScenePath);
+                string outDirArg = GetArg(args, "-outDir", "work_unity/previews");
+                int tileW = int.Parse(GetArg(args, "-tileW", "260"), CultureInfo.InvariantCulture);
+                int tileH = int.Parse(GetArg(args, "-tileH", "236"), CultureInfo.InvariantCulture);
+                int labelH = 30;
+                int headerH = 42;
+                float camFov = ParseFloat(GetArg(args, "-fov", "24.0"), 24f);
+                float camDist = ParseFloat(GetArg(args, "-camDist", "0.40"), 0.40f);
+                float focusYOffset = ParseFloat(GetArg(args, "-focusYOffset", "0.032"), 0.032f);
+
+                string outDirAbs = Path.IsPathRooted(outDirArg)
+                    ? outDirArg
+                    : Path.GetFullPath(Path.Combine(projectRoot, outDirArg));
+                Directory.CreateDirectory(outDirAbs);
+
+                EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+                GameObject targetRoot = null;
+                var harness = UnityEngine.Object.FindFirstObjectByType<SoftBodyTestHarness>();
+                if (harness != null)
+                {
+                    harness.PrepareDeterministicDemo();
+                    harness.SelectVariant(0);
+                    if (harness.handTargetTransform != null) harness.handTargetTransform.gameObject.SetActive(false);
+                    if (harness.physicsHand != null) harness.physicsHand.gameObject.SetActive(false);
+                    if (harness.variantInstances != null && harness.variantInstances.Length > 0)
+                        targetRoot = harness.variantInstances[0];
+                }
+                if (targetRoot == null) targetRoot = FindPrimaryCharacterInScene();
+                if (targetRoot == null) throw new InvalidOperationException("No Milltina character found in scene: " + scenePath);
+
+                foreach (var anim in targetRoot.GetComponentsInChildren<Animator>(true)) anim.enabled = false;
+                foreach (var mb in targetRoot.GetComponentsInChildren<MonoBehaviour>(true))
+                {
+                    if (mb == null) continue;
+                    string tn = mb.GetType().Name;
+                    if (tn.Contains("Controller") || tn.Contains("Harness") || tn.Contains("Rig") || tn.Contains("Bridge"))
+                        mb.enabled = false;
+                }
+
+                var smrs = targetRoot.GetComponentsInChildren<SkinnedMeshRenderer>(false);
+                VerifyMaterialsAndFindFaceSmr(targetRoot, out SkinnedMeshRenderer faceSmr, out int matsWithTex, out int matsTotal, out int errShaders);
+                if (errShaders > 0 || matsWithTex < matsTotal)
+                    throw new InvalidOperationException($"Material/Texture gate failed: MatsWithTex={matsWithTex}/{matsTotal} ErrShaders={errShaders}");
+
+                swappedMats = UnityPreviewRecorderTool.SwapTransparentLilToonForBatchmode(smrs);
+                foreach (var smr in smrs)
+                {
+                    origForceRecalc.Add((smr, smr.forceMatrixRecalculationPerRender, smr.updateWhenOffscreen));
+                    smr.forceMatrixRecalculationPerRender = true;
+                    smr.updateWhenOffscreen = true;
+                }
+
+                Transform headBone = FindHeadBone(targetRoot);
+                if (headBone == null) throw new InvalidOperationException("Head bone not found on " + targetRoot.name);
+                Vector3 faceFocus = headBone.position + Vector3.up * focusYOffset;
+                Vector3 charForward = targetRoot.transform.forward;
+                Vector3 charRight = targetRoot.transform.right;
+
+                camGo = new GameObject("BlendShapeSheetCamera");
+                var cam = camGo.AddComponent<Camera>();
+                cam.fieldOfView = camFov;
+                cam.nearClipPlane = 0.05f;
+                cam.farClipPlane = 20f;
+                cam.clearFlags = CameraClearFlags.SolidColor;
+                cam.backgroundColor = new Color(0.16f, 0.17f, 0.21f, 1f);
+
+                rt = new RenderTexture(tileW, tileH, 24, RenderTextureFormat.ARGB32);
+                rt.antiAliasing = 2;
+                rt.Create();
+                cam.targetTexture = rt;
+                tileTex = new Texture2D(tileW, tileH, TextureFormat.RGB24, false);
+
+                PositionCamera(cam, faceFocus, charForward, charRight, 0f, 2f, camDist);
+                foreach (var smr in smrs) smr.enabled = false;
+                foreach (var smr in smrs)
+                {
+                    smr.enabled = true;
+                    cam.Render();
+                    RenderTexture.active = rt;
+                    tileTex.ReadPixels(new Rect(0, 0, tileW, tileH), 0, 0, false);
+                    RenderTexture.active = null;
+                    GL.Flush();
+                }
+
+                // Define the 5 sheets: Eyes (28), Brows (22), Mouth 1 (42), Mouth 2 (41), Effects (30)
+                var eyeItems = new List<(string label, string[] shapes)>
+                {
+                    ("00 DEFAULT", Array.Empty<string>()),
+                    ("01 eye_close", new[] { "eye_close" }),
+                    ("02 eye_joy", new[] { "eye_joy" }),
+                    ("03 eye_nagomi_1", new[] { "eye_nagomi_1" }),
+                    ("04 eye_nagomi_2", new[] { "eye_nagomi_2" }),
+                    ("05 eye_zitome_1", new[] { "eye_zitome_1" }),
+                    ("06 eye_zitome_2", new[] { "eye_zitome_2" }),
+                    ("07 eye_happy", new[] { "eye_happy" }),
+                    ("08 eye_angry_1", new[] { "eye_angry_1" }),
+                    ("09 eye_angry_2", new[] { "eye_angry_2" }),
+                    ("10 eye_angry_3", new[] { "eye_angry_3" }),
+                    ("11 eye_sad_1", new[] { "eye_sad_1" }),
+                    ("12 eye_sad_2", new[] { "eye_sad_2" }),
+                    ("13 eye_bikkuri", new[] { "eye_bikkuri" }),
+                    ("14 eye_pleasure_1", new[] { "eye_pleasure_1" }),
+                    ("15 eye_pleasure_2", new[] { "eye_pleasure_2" }),
+                    ("16 eye_pleasure_3", new[] { "eye_pleasure_3" }),
+                    ("17 eye_doya", new[] { "eye_doya" }),
+                    ("18 eye_round", new[] { "eye_round" }),
+                    ("19 eye_tsuri_1", new[] { "eye_tsuri_1" }),
+                    ("20 eye_tsuri_2", new[] { "eye_tsuri_2" }),
+                    ("21 eye_tare_1", new[] { "eye_tare_1" }),
+                    ("22 eye_tare_2", new[] { "eye_tare_2" }),
+                    ("23 eye_tare_3", new[] { "eye_tare_3" }),
+                    ("24 eye_angle_1", new[] { "eye_angle_1" }),
+                    ("25 eye_angle_2", new[] { "eye_angle_2" }),
+                    ("26 eye_><", new[] { "eye_><" }),
+                    ("27 eye_OO", new[] { "eye_OO" }),
+                };
+
+                var browItems = new List<(string label, string[] shapes)>
+                {
+                    ("00 DEFAULT", Array.Empty<string>()),
+                    ("01 brow_joy", new[] { "brow_joy" }),
+                    ("02 brow_nagomi", new[] { "brow_nagomi" }),
+                    ("03 brow_anger_1", new[] { "brow_anger_1" }),
+                    ("04 brow_anger_2", new[] { "brow_anger_2" }),
+                    ("05 brow_anger_3", new[] { "brow_anger_3" }),
+                    ("06 brow_anger_4", new[] { "brow_anger_4" }),
+                    ("07 brow_anger_5", new[] { "brow_anger_5" }),
+                    ("08 brow_sad_1", new[] { "brow_sad_1" }),
+                    ("09 brow_sad_2", new[] { "brow_sad_2" }),
+                    ("10 brow_sad_3", new[] { "brow_sad_3" }),
+                    ("11 brow_sad_4", new[] { "brow_sad_4" }),
+                    ("12 brow_straight", new[] { "brow_straight" }),
+                    ("13 brow_surprised", new[] { "brow_surprised" }),
+                    ("14 brow_tsuri", new[] { "brow_tsuri" }),
+                    ("15 brow_tare", new[] { "brow_tare" }),
+                    ("16 brow_up", new[] { "brow_up" }),
+                    ("17 brow_down", new[] { "brow_down" }),
+                    ("18 brow_dn_head_up", new[] { "brow_down_head_up" }),
+                    ("19 brow_dn_head_dn", new[] { "brow_down_head_down" }),
+                    ("20 brow_dn_tail_up", new[] { "brow_down_tail_up" }),
+                    ("21 brow_dn_tail_dn", new[] { "brow_down_tail_down" }),
+                };
+
+                var effectItems = new List<(string label, string[] shapes)>
+                {
+                    ("00 DEFAULT", Array.Empty<string>()),
+                    ("01 cheek_1", new[] { "option_cheek_1" }),
+                    ("02 cheek_2", new[] { "option_cheek_2" }),
+                    ("03 cheek_3", new[] { "option_cheek_3" }),
+                    ("04 cheek_4", new[] { "option_cheek_4" }),
+                    ("05 uruuru", new[] { "option_uruuru" }),
+                    ("06 tear_top_1", new[] { "option_tear_top_1" }),
+                    ("07 tear_top_2", new[] { "option_tear_top_2" }),
+                    ("08 tear_top_3", new[] { "option_tear_top_3" }),
+                    ("09 tear_under_1", new[] { "option_tear_under_1_L", "option_tear_under_1_R" }),
+                    ("10 tear_under_2", new[] { "option_tear_under_2_L", "option_tear_under_2_R" }),
+                    ("11 sweat_1", new[] { "option_sweat_1" }),
+                    ("12 sweat_2", new[] { "option_sweat_2" }),
+                    ("13 sweat_3", new[] { "option_sweat_3" }),
+                    ("14 heart", new[] { "option_heart" }),
+                    ("15 heart_small", new[] { "option_heart_small" }),
+                    ("16 kira", new[] { "option_kira" }),
+                    ("17 kira_small", new[] { "option_kira_small" }),
+                    ("18 guruguru", new[] { "option_guruguru" }),
+                    ("19 dead_eye", new[] { "option_dead eye" }),
+                    ("20 white_eye", new[] { "option_white eye" }),
+                    ("21 dark_circle", new[] { "option_dark circle" }),
+                    ("22 shadow", new[] { "option_shadow" }),
+                    ("23 shadow_gray", new[] { "option_shadow_gray" }),
+                    ("24 kasumi_1", new[] { "option_kasumi_1" }),
+                    ("25 kasumi_2", new[] { "option_kasumi_2_L", "option_kasumi_2_R" }),
+                    ("26 lipstick", new[] { "option_lipstick" }),
+                    ("27 simple", new[] { "option_simple" }),
+                    ("28 satsujin", new[] { "option_satsujin" }),
+                    ("29 pupil_heart", new[] { "pupil_shape_heart" }),
+                };
+
+                var mouthItems1 = new List<(string label, string[] shapes)>
+                {
+                    ("00 DEFAULT", Array.Empty<string>()),
+                    ("01 mouth_a_1", new[] { "mouth_a_1" }),
+                    ("02 mouth_a_2", new[] { "mouth_a_2" }),
+                    ("03 mouth_i_1", new[] { "mouth_i_1" }),
+                    ("04 mouth_i_2", new[] { "mouth_i_2" }),
+                    ("05 mouth_i_3", new[] { "mouth_i_3" }),
+                    ("06 mouth_u_1", new[] { "mouth_u_1" }),
+                    ("07 mouth_u_2", new[] { "mouth_u_2" }),
+                    ("08 mouth_u_3", new[] { "mouth_u_3" }),
+                    ("09 mouth_u_4", new[] { "mouth_u_4" }),
+                    ("10 mouth_e_1", new[] { "mouth_e_1" }),
+                    ("11 mouth_e_2", new[] { "mouth_e_2" }),
+                    ("12 mouth_e_3", new[] { "mouth_e_3" }),
+                    ("13 mouth_o_1", new[] { "mouth_o_1" }),
+                    ("14 mouth_o_2", new[] { "mouth_o_2" }),
+                    ("15 mouth_o_3", new[] { "mouth_o_3" }),
+                    ("16 mouth_wa_1", new[] { "mouth_wa_1" }),
+                    ("17 mouth_wa_2", new[] { "mouth_wa_2" }),
+                    ("18 mouth_wa_3", new[] { "mouth_wa_3" }),
+                    ("19 mouth_oh", new[] { "mouth_oh" }),
+                    ("20 mouth_awawa", new[] { "mouth_awawa" }),
+                    ("21 mouth_hawawa", new[] { "mouth_hawawa" }),
+                    ("22 unwilling_1", new[] { "mouth_unwilling_1" }),
+                    ("23 unwilling_2", new[] { "mouth_unwilling_2" }),
+                    ("24 unwilling_3", new[] { "mouth_unwilling_3" }),
+                    ("25 mouth_^_1", new[] { "mouth_\u2227_1" }),
+                    ("26 mouth_^_2", new[] { "mouth_\u2227_2" }),
+                    ("27 mouth_^_3", new[] { "mouth_\u2227_3" }),
+                    ("28 mouth_V_1", new[] { "mouth_V_1" }),
+                    ("29 mouth_V_2", new[] { "mouth_V_2" }),
+                    ("30 mouth_m(s)", new[] { "mouth_m" }),
+                    ("31 mouth_M(L)", new[] { "mouth_M" }),
+                    ("32 omega_1", new[] { "mouth_\u03C9_1" }),
+                    ("33 omegaO_1", new[] { "mouth_\u03C9\u3007_1" }),
+                    ("34 omegaO_2", new[] { "mouth_\u03C9\u3007_2" }),
+                    ("35 omegaO_3", new[] { "mouth_\u03C9\u3007_3" }),
+                    ("36 omegaO_4", new[] { "mouth_\u03C9\u3007_4" }),
+                    ("37 tri_1", new[] { "mouth_\u25B2_1" }),
+                    ("38 tri_2", new[] { "mouth_\u25B2_2" }),
+                    ("39 tri_3", new[] { "mouth_\u25B2_3" }),
+                    ("40 circle", new[] { "mouth_\u3007" }),
+                    ("41 ~(happy)", new[] { "mouth_~(happy)" }),
+                };
+
+                var mouthItems2 = new List<(string label, string[] shapes)>
+                {
+                    ("00 DEFAULT", Array.Empty<string>()),
+                    ("42 ~(sad)", new[] { "mouth_~(sad)" }),
+                    ("43 sq_1", new[] { "mouth_\u25A1_1" }),
+                    ("44 sq_2", new[] { "mouth_\u25A1_2" }),
+                    ("45 sq_3", new[] { "mouth_\u25A1_3" }),
+                    ("46 dia_1", new[] { "mouth_\u25C7_1" }),
+                    ("47 dia_2", new[] { "mouth_\u25C7_2" }),
+                    ("48 sexy_1", new[] { "mouth_sexy_1" }),
+                    ("49 sexy_2", new[] { "mouth_sexy_2" }),
+                    ("50 mesugaki", new[] { "mouth_mesugaki" }),
+                    ("51 smirk_1", new[] { "mouth_smirk_1" }),
+                    ("52 smirk_2", new[] { "mouth_smirk_2" }),
+                    ("53 happy_1", new[] { "mouth_happy_1" }),
+                    ("54 happy_2", new[] { "mouth_happy_2" }),
+                    ("55 anger_1", new[] { "mouth_anger_1" }),
+                    ("56 anger_2", new[] { "mouth_anger_2" }),
+                    ("57 anger_3", new[] { "mouth_anger_3" }),
+                    ("58 calm_1", new[] { "mouth_calm_1" }),
+                    ("59 calm_2", new[] { "mouth_calm_2" }),
+                    ("60 sad_1", new[] { "mouth_sad_1" }),
+                    ("61 sad_2", new[] { "mouth_sad_2" }),
+                    ("62 grin_1", new[] { "mouth_grin_1_L", "mouth_grin_1_R" }),
+                    ("63 grin_2", new[] { "mouth_grin_2_L", "mouth_grin_2_R" }),
+                    ("64 grimaced", new[] { "mouth_grimaced_L", "mouth_grimaced_R" }),
+                    ("65 crooked_1", new[] { "mouth_crooked_1_L", "mouth_crooked_1_R" }),
+                    ("66 crooked_2", new[] { "mouth_crooked_2_L", "mouth_crooked_2_R" }),
+                    ("67 mouth_H_1", new[] { "mouth_H_1" }),
+                    ("68 mouth_H_2", new[] { "mouth_H_2" }),
+                    ("69 pero_1", new[] { "mouth_pero_1" }),
+                    ("70 pero_2", new[] { "mouth_pero_2" }),
+                    ("71 pero_3", new[] { "mouth_pero_3" }),
+                    ("72 tongue_1", new[] { "mouth_tongue_1" }),
+                    ("73 tongue_2", new[] { "mouth_tongue_2" }),
+                    ("74 tongue_3", new[] { "mouth_tongue_3" }),
+                    ("75 tongue_4", new[] { "mouth_tongue_4" }),
+                    ("76 tongue_5", new[] { "mouth_tongue_5" }),
+                    ("77 tongue_6", new[] { "mouth_tongue_6" }),
+                    ("78 tako_1", new[] { "mouth_tako_1" }),
+                    ("79 tako_2", new[] { "mouth_tako_2" }),
+                    ("80 tako_2_tng", new[] { "mouth_tako_2(tongue out)" }),
+                    ("81 tako_3", new[] { "mouth_tako_3" }),
+                };
+
+                var sheets = new (string fileBase, string headerTitle, int cols, float yDelta, float distMul, List<(string label, string[] shapes)> items)[]
+                {
+                    ("milltina_sheet_01_eyes", "MILLTINA EYE BLENDSHAPES (WEIGHT=100) [00-27]", 7, 0f, 1.0f, eyeItems),
+                    ("milltina_sheet_02_brows", "MILLTINA BROW BLENDSHAPES (WEIGHT=100) [00-21]", 6, 0f, 1.0f, browItems),
+                    ("milltina_sheet_03_mouth_1", "MILLTINA MOUTH BLENDSHAPES PART 1 (WEIGHT=100) [00 / 01-41]", 7, -0.012f, 0.94f, mouthItems1),
+                    ("milltina_sheet_04_mouth_2", "MILLTINA MOUTH BLENDSHAPES PART 2 (WEIGHT=100) [00 / 42-81]", 7, -0.012f, 0.94f, mouthItems2),
+                    ("milltina_sheet_05_effects", "MILLTINA EXPRESSION EFFECTS (WEIGHT=100) [00-29]", 6, 0f, 1.0f, effectItems),
+                };
+
+                var outFiles = new List<string>();
+                long totalBytes = 0;
+                int missingShapes = 0;
+
+                foreach (var sh in sheets)
+                {
+                    PositionCamera(cam, faceFocus + Vector3.up * sh.yDelta, charForward, charRight, 0f, 2f, camDist * sh.distMul);
+                    int cols = sh.cols;
+                    int rows = Mathf.CeilToInt((float)sh.items.Count / cols);
+                    int cellW = tileW;
+                    int cellH = tileH + labelH;
+                    int sheetW = cols * cellW;
+                    int sheetH = headerH + rows * cellH;
+
+                    var sheetTex = new Texture2D(sheetW, sheetH, TextureFormat.RGB24, false);
+                    try
+                    {
+                        Color32 bg = new Color32(22, 24, 32, 255);
+                        sheetTex.SetPixels32(Enumerable.Repeat(bg, sheetW * sheetH).ToArray());
+
+                        // Header bar
+                        FillRect(sheetTex, 0, sheetH - headerH, sheetW, headerH, new Color32(16, 18, 26, 255));
+                        DrawPixelTextTopDown(sheetTex, 14, 14, 2, sh.headerTitle, new Color32(255, 255, 255, 255));
+
+                        float lumaSum = 0f;
+                        int lumaCount = 0;
+
+                        for (int idx = 0; idx < sh.items.Count; idx++)
+                        {
+                            var entry = sh.items[idx];
+                            // Zero all blendShapes on faceSmr cleanly before setting target shapes
+                            int bsTotal = faceSmr.sharedMesh.blendShapeCount;
+                            for (int b = 0; b < bsTotal; b++)
+                                if (faceSmr.GetBlendShapeWeight(b) != 0f) faceSmr.SetBlendShapeWeight(b, 0f);
+
+                            foreach (string sn in entry.shapes)
+                            {
+                                int bIdx = faceSmr.sharedMesh.GetBlendShapeIndex(sn);
+                                if (bIdx < 0)
+                                {
+                                    Debug.LogWarning("LIPSYNC_SHEET_WARN: Missing BlendShape " + sn);
+                                    missingShapes++;
+                                }
+                                else
+                                {
+                                    faceSmr.SetBlendShapeWeight(bIdx, 100f);
+                                }
+                            }
+
+                            cam.Render();
+                            RenderTexture.active = rt;
+                            tileTex.ReadPixels(new Rect(0, 0, tileW, tileH), 0, 0, false);
+                            RenderTexture.active = null;
+                            Color32[] px = tileTex.GetPixels32();
+
+                            // Quick non-black check on center pixel block
+                            Color32 mid = px[(tileH / 2) * tileW + (tileW / 2)];
+                            lumaSum += 0.299f * mid.r + 0.587f * mid.g + 0.114f * mid.b;
+                            lumaCount++;
+
+                            int col = idx % cols;
+                            int row = idx / cols;
+                            int cellX = col * cellW;
+                            // Top-down row -> Unity bottom-up y
+                            int cellTopFromTop = headerH + row * cellH;
+                            int cellBottomY = sheetH - (cellTopFromTop + cellH);
+
+                            // Place face image at bottom of cell, label strip at top of cell
+                            sheetTex.SetPixels32(cellX, cellBottomY, tileW, tileH, px);
+                            FillRect(sheetTex, cellX, cellBottomY + tileH, cellW, labelH, new Color32(30, 34, 46, 255));
+                            // Subtle cell border
+                            FillRect(sheetTex, cellX, cellBottomY, 1, cellH, new Color32(70, 76, 94, 255));
+                            FillRect(sheetTex, cellX, cellBottomY, cellW, 1, new Color32(70, 76, 94, 255));
+
+                            int scale = entry.label.Length <= 20 ? 2 : 1;
+                            int yOff = scale == 2 ? 8 : 11;
+                            DrawPixelTextTopDown(sheetTex, cellX + 6, cellTopFromTop + yOff, scale, entry.label, new Color32(240, 245, 255, 255));
+                        }
+
+                        // Reset all BlendShapes back to 0
+                        for (int b = 0; b < faceSmr.sharedMesh.blendShapeCount; b++)
+                            if (faceSmr.GetBlendShapeWeight(b) != 0f) faceSmr.SetBlendShapeWeight(b, 0f);
+
+                        // Save crisp JPEG (q93) so all 3 sheets combined stay well under 2 MB for fast Discord upload
+                        byte[] jpg = sheetTex.EncodeToJPG(93);
+                        string absPath = Path.Combine(outDirAbs, sh.fileBase + ".jpg");
+                        File.WriteAllBytes(absPath, jpg);
+                        string relPath = Path.Combine(outDirArg, sh.fileBase + ".jpg").Replace('\\', '/');
+                        outFiles.Add(relPath);
+                        totalBytes += jpg.Length;
+                        float avgCenterLuma = lumaCount > 0 ? lumaSum / lumaCount : 0f;
+
+                        Debug.Log($"LIPSYNC_SHEET_DIAG: {relPath} {sheetW}x{sheetH} tiles={sh.items.Count} size={jpg.Length}B avgCenterLuma={avgCenterLuma.ToString("F1", CultureInfo.InvariantCulture)}");
+                        if (avgCenterLuma < 20f)
+                            throw new InvalidOperationException($"Rendered sheet appears black: {relPath} avgCenterLuma={avgCenterLuma}");
+                    }
+                    finally
+                    {
+                        UnityEngine.Object.DestroyImmediate(sheetTex);
+                    }
+                }
+
+                string json = "{"
+                    + $"\"pass\":{(missingShapes == 0 && totalBytes < 8_000_000 ? "true" : "false")},"
+                    + $"\"sheets\":[{string.Join(",", outFiles.Select(f => "\"" + EscapeJson(f) + "\""))}],"
+                    + $"\"total_bytes\":{totalBytes},\"missing_shapes\":{missingShapes},"
+                    + $"\"mats_with_tex\":{matsWithTex},\"mats_total\":{matsTotal},\"err_shaders\":{errShaders}"
+                    + "}";
+                Debug.Log("RESULT_JSON:" + json);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("LIPSYNC_SHEET_ERROR: " + ex);
+                EditorApplication.Exit(1);
+            }
+            finally
+            {
+                foreach (var entry in origForceRecalc)
+                {
+                    if (entry.smr != null)
+                    {
+                        entry.smr.forceMatrixRecalculationPerRender = entry.force;
+                        entry.smr.updateWhenOffscreen = entry.offscreen;
+                    }
+                }
+                UnityPreviewRecorderTool.RestoreSwappedMaterials(swappedMats);
+                if (rt != null) { rt.Release(); UnityEngine.Object.DestroyImmediate(rt); }
+                if (tileTex != null) UnityEngine.Object.DestroyImmediate(tileTex);
+                if (camGo != null) UnityEngine.Object.DestroyImmediate(camGo);
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // 4. Workflow B Step 2: Build Voice/Expression Library, Integrate into
+        //    Milltina_Base.prefab, and Run Full Quantitative Verification
+        // ------------------------------------------------------------------
+        private const string DefaultVoiceLibraryPath = "Assets/GameCharacters/Common/Lipsync/Milltina_VoiceExpressionLibrary.asset";
+        private const string DefaultVoicesFolder = "Assets/GameCharacters/Common/Lipsync/Voices";
+        private const string DefaultVoicesNFolder = "Assets/GameCharacters/Common/Lipsync/Voices_N";
+        private const string DefaultSyncMotionClipPath = "Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_Kneel_001.anim";
+
+        public static void IntegrateLipsyncAndExpressionBatch()
+        {
+            GameObject simRoot = null;
+            GameObject prefabContents = null;
+            try
+            {
+                string[] args = Environment.GetCommandLineArgs();
+                string prefabPath = GetArg(args, "-prefabPath", DefaultPrefabPath);
+                string libraryPath = GetArg(args, "-libraryPath", DefaultVoiceLibraryPath);
+                string voicesFolder = GetArg(args, "-voicesFolder", DefaultVoicesFolder);
+                string voicesNFolder = GetArg(args, "-voicesNFolder", DefaultVoicesNFolder);
+                string bodyMotionPath = GetArg(args, "-bodyMotionClip", DefaultSyncMotionClipPath);
+                bool diagnoseOnly = string.Equals(GetArg(args, "-diagnoseOnly", "false"), "true", StringComparison.OrdinalIgnoreCase);
+
+                GameObject basePrefabAsset = AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
+                if (basePrefabAsset == null)
+                    throw new FileNotFoundException("Base prefab not found: " + prefabPath);
+
+                VerifyMaterialsAndFindFaceSmr(basePrefabAsset, out SkinnedMeshRenderer baseFaceSmr, out int baseMatsTex, out int baseMatsTotal, out int baseErrShaders);
+                if (baseFaceSmr == null || baseFaceSmr.sharedMesh == null)
+                    throw new InvalidOperationException("Face SMR not found on " + prefabPath);
+                if (baseErrShaders > 0 || baseMatsTex < baseMatsTotal)
+                    throw new InvalidOperationException($"Material gate failed on {prefabPath}: MatsWithTex={baseMatsTex}/{baseMatsTotal} ErrShaders={baseErrShaders}");
+
+                // 1. Build or load CharacterVoiceExpressionLibrary asset
+                CharacterVoiceExpressionLibrary lib = AssetDatabase.LoadAssetAtPath<CharacterVoiceExpressionLibrary>(libraryPath);
+                if (!diagnoseOnly)
+                {
+                    if (lib == null)
+                    {
+                        EnsureAssetFolder(Path.GetDirectoryName(libraryPath).Replace('\\', '/'));
+                        lib = ScriptableObject.CreateInstance<CharacterVoiceExpressionLibrary>();
+                        AssetDatabase.CreateAsset(lib, libraryPath);
+                    }
+
+                    PopulateVoiceExpressionLibrary(lib, baseFaceSmr, voicesFolder, voicesNFolder);
+                    EditorUtility.SetDirty(lib);
+                    AssetDatabase.SaveAssets();
+                    AssetDatabase.Refresh();
+                }
+                else if (lib == null)
+                {
+                    throw new FileNotFoundException("Voice library asset not found (run without -diagnoseOnly first): " + libraryPath);
+                }
+
+                // Verify all BlendShapes referenced in library exist on face mesh
+                Mesh faceMesh = baseFaceSmr.sharedMesh;
+                var missingShapes = new List<string>();
+                foreach (string vn in lib.vowelBlendShapeNames)
+                    if (faceMesh.GetBlendShapeIndex(vn) < 0) missingShapes.Add(vn);
+                foreach (var p in lib.presets)
+                {
+                    if (!string.IsNullOrEmpty(p.blinkBlendShapeName) && faceMesh.GetBlendShapeIndex(p.blinkBlendShapeName) < 0)
+                        missingShapes.Add(p.blinkBlendShapeName);
+                    foreach (var s in p.shapes)
+                        if (faceMesh.GetBlendShapeIndex(s.blendShapeName) < 0) missingShapes.Add(s.blendShapeName);
+                }
+                if (missingShapes.Count > 0)
+                    throw new InvalidOperationException("Missing BlendShapes on face mesh: " + string.Join(", ", missingShapes));
+
+                int normalClipCount = lib.clips.Count(c => !c.isNSeries);
+                int nClipCount = lib.clips.Count(c => c.isNSeries);
+                int clipsWithCurves = lib.clips.Count(c =>
+                    (c.curveA != null && c.curveA.length > 0) ||
+                    (c.curveI != null && c.curveI.length > 0) ||
+                    (c.curveU != null && c.curveU.length > 0) ||
+                    (c.curveE != null && c.curveE.length > 0) ||
+                    (c.curveO != null && c.curveO.length > 0));
+                int clipsWithAudio = lib.clips.Count(c => c.audioClip != null);
+                int clipsWithBaked = lib.clips.Count(c => c.bakedData != null);
+
+                Debug.Log($"LIPSYNC_INTEGRATE_DIAG: Library={libraryPath} Clips={lib.clips.Count} (Normal={normalClipCount}, N={nClipCount}) Audio={clipsWithAudio}/{lib.clips.Count} Baked={clipsWithBaked}/{lib.clips.Count} Curves={clipsWithCurves}/{lib.clips.Count} Presets={lib.presets.Count} Rules={lib.categoryRules.Count}");
+
+                // 2. Wire AudioSource (on Head bone) & CharacterFaceExpressionController (on root) into Milltina_Base.prefab
+                if (!diagnoseOnly)
+                {
+                    prefabContents = PrefabUtility.LoadPrefabContents(prefabPath);
+                    if (prefabContents == null)
+                        throw new InvalidOperationException("Failed to load prefab contents: " + prefabPath);
+
+                    VerifyMaterialsAndFindFaceSmr(prefabContents, out SkinnedMeshRenderer pFaceSmr, out _, out _, out _);
+                    Transform headBone = FindHeadBone(prefabContents);
+                    if (pFaceSmr == null || headBone == null)
+                        throw new InvalidOperationException("Missing Face SMR or Head bone inside " + prefabPath);
+
+                    AudioSource audioSrc = headBone.GetComponent<AudioSource>();
+                    if (audioSrc == null)
+                        audioSrc = headBone.gameObject.AddComponent<AudioSource>();
+                    audioSrc.playOnAwake = false;
+                    audioSrc.loop = false;
+                    audioSrc.spatialBlend = 1.0f;
+                    audioSrc.rolloffMode = AudioRolloffMode.Logarithmic;
+                    audioSrc.minDistance = 0.5f;
+                    audioSrc.maxDistance = 12.0f;
+                    audioSrc.volume = 1.0f;
+
+                    var exprCtrl = prefabContents.GetComponent<CharacterFaceExpressionController>();
+                    if (exprCtrl == null)
+                        exprCtrl = prefabContents.AddComponent<CharacterFaceExpressionController>();
+                    exprCtrl.faceSmr = pFaceSmr;
+                    exprCtrl.voiceAudioSource = audioSrc;
+                    exprCtrl.library = lib;
+                    exprCtrl.SetExcitedFlag(false);
+                    exprCtrl.enableAutoBlink = true;
+                    exprCtrl.expressionBlendSec = 0.16f;
+                    exprCtrl.vowelReleaseSec = 0.06f;
+                    exprCtrl.lipsyncMouthSuppressGain = 1.0f;
+                    exprCtrl.vowelWeightScale = 1.0f;
+                    exprCtrl.blinkIntervalMinSec = 2.4f;
+                    exprCtrl.blinkIntervalMaxSec = 5.2f;
+                    exprCtrl.blinkCloseSec = 0.065f;
+                    exprCtrl.blinkHoldSec = 0.025f;
+                    exprCtrl.blinkOpenSec = 0.11f;
+                    exprCtrl.deterministicBlinkSeed = 0;
+
+                    PrefabUtility.SaveAsPrefabAsset(prefabContents, prefabPath);
+                    PrefabUtility.UnloadPrefabContents(prefabContents);
+                    prefabContents = null;
+                    AssetDatabase.SaveAssets();
+                    AssetDatabase.Refresh();
+                    Debug.Log($"LIPSYNC_INTEGRATE_DIAG: Wired CharacterFaceExpressionController + Head AudioSource on {prefabPath}");
+                }
+
+                // 3. Verify propagation across all 3 body variant prefabs
+                string[] variantPaths =
+                {
+                    "Assets/GameCharacters/Milltina/Milltina_NoBra_Big100_Cow100.prefab",
+                    "Assets/GameCharacters/Milltina/Milltina_NoBra_Big100_Cow0.prefab",
+                    "Assets/GameCharacters/Milltina/Milltina_NoBra_Big100_Cow100_PlusXL.prefab",
+                };
+                int variantsPassed = 0;
+                foreach (string vp in variantPaths)
+                {
+                    GameObject vPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(vp);
+                    if (vPrefab == null)
+                        throw new FileNotFoundException("Variant prefab not found: " + vp);
+                    var ctrl = vPrefab.GetComponent<CharacterFaceExpressionController>();
+                    VerifyMaterialsAndFindFaceSmr(vPrefab, out SkinnedMeshRenderer vFace, out int vMatsTex, out int vMatsTot, out int vErr);
+                    bool vOk = ctrl != null
+                        && ctrl.faceSmr != null
+                        && ctrl.voiceAudioSource != null
+                        && ctrl.library == lib
+                        && vFace != null
+                        && vFace.quality == SkinQuality.Bone4
+                        && vErr == 0
+                        && vMatsTex == vMatsTot;
+                    Debug.Log($"LIPSYNC_INTEGRATE_VARIANT: {(vOk ? "PASS" : "FAIL")} | {Path.GetFileName(vp)} | Ctrl={(ctrl != null)} | FaceSMR={(ctrl != null && ctrl.faceSmr != null)} | Audio={(ctrl != null && ctrl.voiceAudioSource != null)} | Lib={(ctrl != null && ctrl.library != null)} | Quality={(vFace != null ? vFace.quality.ToString() : "NULL")} | Mats={vMatsTex}/{vMatsTot} Err={vErr}");
+                    if (vOk) variantsPassed++;
+                }
+
+                // 4. Deterministic simulation verification on instantiated Milltina_Base.prefab
+                GameObject reloadedBase = AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
+                simRoot = (GameObject)PrefabUtility.InstantiatePrefab(reloadedBase);
+                simRoot.transform.position = Vector3.zero;
+                simRoot.transform.rotation = Quaternion.identity;
+
+                var simCtrl = simRoot.GetComponent<CharacterFaceExpressionController>();
+                if (simCtrl == null)
+                    throw new InvalidOperationException("CharacterFaceExpressionController missing on instantiated base prefab.");
+                simCtrl.deterministicBlinkSeed = 42;
+                simCtrl.EnsureInitialized(forceRebuild: true);
+                SkinnedMeshRenderer simFace = simCtrl.faceSmr;
+                Mesh simMesh = simFace.sharedMesh;
+
+                int idxEyeJoy = simMesh.GetBlendShapeIndex("eye_joy");
+                int idxEyeNagomi = simMesh.GetBlendShapeIndex("eye_nagomi_1");
+                int idxEyePleasure1 = simMesh.GetBlendShapeIndex("eye_pleasure_1");
+                int idxEyePleasure3 = simMesh.GetBlendShapeIndex("eye_pleasure_3");
+                int idxBrowTare = simMesh.GetBlendShapeIndex("brow_tare");
+                int idxPupilHeart = simMesh.GetBlendShapeIndex("pupil_shape_heart");
+                int[] simVowelIdx = lib.vowelBlendShapeNames.Select(n => simMesh.GetBlendShapeIndex(n)).ToArray();
+
+                const float dt = 1f / 60f;
+                float GetW(int idx) => idx >= 0 ? simFace.GetBlendShapeWeight(idx) : 0f;
+                float MaxVowelW() => simVowelIdx.Max(i => GetW(i));
+
+                // Test A: Idle + basic blink (eye_joy)
+                simCtrl.SetExcitedFlag(false);
+                simCtrl.StopVoice();
+                simCtrl.ResetAllManagedBlendShapes();
+                simCtrl.SnapExpressionImmediate();
+                simCtrl.TriggerBlinkNow();
+                float idleBlinkPeakJoy = 0f;
+                float idleBlinkMaxNagomi = 0f;
+                for (int f = 0; f < 24; f++)
+                {
+                    simCtrl.StepSimulation(dt);
+                    idleBlinkPeakJoy = Mathf.Max(idleBlinkPeakJoy, GetW(idxEyeJoy));
+                    idleBlinkMaxNagomi = Mathf.Max(idleBlinkMaxNagomi, GetW(idxEyeNagomi));
+                }
+                bool testIdlePass = simCtrl.ActivePresetId == CharacterVoiceExpressionLibrary.PresetDefaultIdle
+                    && idleBlinkPeakJoy >= 95f
+                    && idleBlinkMaxNagomi < 0.01f
+                    && GetW(idxEyeJoy) < 0.5f
+                    && GetW(idxEyePleasure1) < 0.5f
+                    && GetW(idxEyePleasure3) < 0.5f
+                    && GetW(idxBrowTare) < 0.5f
+                    && GetW(idxPupilHeart) < 0.5f;
+                Debug.Log($"LIPSYNC_INTEGRATE_TEST: Test1_IdleBlink02={(testIdlePass ? "PASS" : "FAIL")} preset={simCtrl.ActivePresetId} peakEyeJoy={idleBlinkPeakJoy.ToString("F1", CultureInfo.InvariantCulture)} maxNagomi={idleBlinkMaxNagomi.ToString("F2", CultureInfo.InvariantCulture)} endJoy={GetW(idxEyeJoy).ToString("F2", CultureInfo.InvariantCulture)}");
+
+                // Test B: normal / change / changed speaking -> eye_pleasure_1 + brow_tare + blink eye_joy crossfade (sum <= 100) + return to idle
+                string[] speakingClips = { "normal_1", "change_1", "changed_1" };
+                bool testSpeakingPass = true;
+                float speakMaxEyeSum = 0f;
+                float speakBlinkPeakJoy = 0f;
+                float speakBlinkMinPleasure1 = 100f;
+                foreach (string cid in speakingClips)
+                {
+                    simCtrl.SetExcitedFlag(false);
+                    simCtrl.StopVoice();
+                    simCtrl.ResetAllManagedBlendShapes();
+                    if (!simCtrl.StartVirtualClip(cid))
+                        throw new InvalidOperationException("Failed to start virtual clip: " + cid);
+
+                    float peakP1 = 0f, peakBrow = 0f, peakVowel = 0f, maxHeart = 0f;
+                    bool triggeredBlink = false;
+                    int safetyFrames = 0;
+                    while (simCtrl.IsSpeaking && safetyFrames < 900)
+                    {
+                        if (!triggeredBlink && safetyFrames == 24)
+                        {
+                            simCtrl.TriggerBlinkNow();
+                            triggeredBlink = true;
+                        }
+                        simCtrl.StepSimulation(dt);
+                        float p1 = GetW(idxEyePleasure1);
+                        float joy = GetW(idxEyeJoy);
+                        peakP1 = Mathf.Max(peakP1, p1);
+                        peakBrow = Mathf.Max(peakBrow, GetW(idxBrowTare));
+                        peakVowel = Mathf.Max(peakVowel, MaxVowelW());
+                        maxHeart = Mathf.Max(maxHeart, GetW(idxPupilHeart));
+                        speakMaxEyeSum = Mathf.Max(speakMaxEyeSum, p1 + joy);
+                        if (triggeredBlink && safetyFrames >= 24 && safetyFrames <= 42)
+                        {
+                            speakBlinkPeakJoy = Mathf.Max(speakBlinkPeakJoy, joy);
+                            speakBlinkMinPleasure1 = Mathf.Min(speakBlinkMinPleasure1, p1);
+                        }
+                        safetyFrames++;
+                    }
+                    // Advance 0.6s after speech ends to verify clean return to DefaultIdle
+                    for (int f = 0; f < 36; f++) simCtrl.StepSimulation(dt);
+                    float endP1 = GetW(idxEyePleasure1);
+                    float endBrow = GetW(idxBrowTare);
+                    float endVowel = MaxVowelW();
+                    bool clipOk = peakP1 >= 95f && peakBrow >= 95f && peakVowel >= 20f && maxHeart < 0.01f
+                        && endP1 < 1.0f && endBrow < 1.0f && endVowel < 0.5f;
+                    if (!clipOk) testSpeakingPass = false;
+                    Debug.Log($"LIPSYNC_INTEGRATE_TEST: Test2_Speak[{cid}]={(clipOk ? "PASS" : "FAIL")} peakP1={peakP1.ToString("F1", CultureInfo.InvariantCulture)} peakBrow={peakBrow.ToString("F1", CultureInfo.InvariantCulture)} peakVowel={peakVowel.ToString("F1", CultureInfo.InvariantCulture)} endP1={endP1.ToString("F2", CultureInfo.InvariantCulture)} endBrow={endBrow.ToString("F2", CultureInfo.InvariantCulture)}");
+                }
+                bool testSpeakingCrossfadeOk = speakMaxEyeSum <= 100.1f && speakBlinkPeakJoy >= 95f && speakBlinkMinPleasure1 <= 5f;
+                if (!testSpeakingCrossfadeOk) testSpeakingPass = false;
+                Debug.Log($"LIPSYNC_INTEGRATE_TEST: Test2_Blink02Crossfade={(testSpeakingCrossfadeOk ? "PASS" : "FAIL")} maxEyeSum={speakMaxEyeSum.ToString("F2", CultureInfo.InvariantCulture)} blinkPeakJoy={speakBlinkPeakJoy.ToString("F1", CultureInfo.InvariantCulture)} blinkMinP1={speakBlinkMinPleasure1.ToString("F1", CultureInfo.InvariantCulture)}");
+
+                // Test C: Persistent ExcitedFlag ON (silent + blink 03 crossfade + continue/outburst/climax/finish + persistence after speech + OFF return)
+                simCtrl.StopVoice();
+                simCtrl.ResetAllManagedBlendShapes();
+                simCtrl.SetExcitedFlag(true);
+                for (int f = 0; f < 36; f++) simCtrl.StepSimulation(dt); // 0.6s silent settle
+                float silentP3 = GetW(idxEyePleasure3);
+                float silentBrow = GetW(idxBrowTare);
+                float silentHeart = GetW(idxPupilHeart);
+
+                simCtrl.TriggerBlinkNow();
+                float excMaxEyeSum = 0f, excBlinkPeakNagomi = 0f, excBlinkMinP3 = 100f, excBlinkMaxJoy = 0f;
+                for (int f = 0; f < 24; f++)
+                {
+                    simCtrl.StepSimulation(dt);
+                    float p3 = GetW(idxEyePleasure3);
+                    float nag = GetW(idxEyeNagomi);
+                    excMaxEyeSum = Mathf.Max(excMaxEyeSum, p3 + nag);
+                    excBlinkPeakNagomi = Mathf.Max(excBlinkPeakNagomi, nag);
+                    excBlinkMinP3 = Mathf.Min(excBlinkMinP3, p3);
+                    excBlinkMaxJoy = Mathf.Max(excBlinkMaxJoy, GetW(idxEyeJoy));
+                }
+                bool silentExcitedOk = simCtrl.ActivePresetId == CharacterVoiceExpressionLibrary.PresetExcitedFlag
+                    && silentP3 >= 99f && silentBrow >= 99f && silentHeart >= 99f
+                    && excMaxEyeSum <= 100.1f && excBlinkPeakNagomi >= 95f && excBlinkMinP3 <= 5f && excBlinkMaxJoy < 0.01f
+                    && GetW(idxEyePleasure3) >= 99f && GetW(idxPupilHeart) >= 99f;
+                Debug.Log($"LIPSYNC_INTEGRATE_TEST: Test3_ExcitedSilentBlink03={(silentExcitedOk ? "PASS" : "FAIL")} silent(P3={silentP3.ToString("F1", CultureInfo.InvariantCulture)},Brow={silentBrow.ToString("F1", CultureInfo.InvariantCulture)},Heart={silentHeart.ToString("F1", CultureInfo.InvariantCulture)}) maxEyeSum={excMaxEyeSum.ToString("F2", CultureInfo.InvariantCulture)} peakNagomi={excBlinkPeakNagomi.ToString("F1", CultureInfo.InvariantCulture)} minP3={excBlinkMinP3.ToString("F1", CultureInfo.InvariantCulture)}");
+
+                string[] excitedClips = { "continue_1", "outburst_1", "climax_1", "finish_1" };
+                bool excitedClipsOk = true;
+                foreach (string cid in excitedClips)
+                {
+                    if (!simCtrl.StartVirtualClip(cid))
+                        throw new InvalidOperationException("Failed to start virtual clip: " + cid);
+                    float peakVowel = 0f;
+                    int sf = 0;
+                    while (simCtrl.IsSpeaking && sf < 900)
+                    {
+                        simCtrl.StepSimulation(dt);
+                        peakVowel = Mathf.Max(peakVowel, MaxVowelW());
+                        sf++;
+                    }
+                    // Hold 0.4s silent after clip ends -> MUST stay in ExcitedFlag expression!
+                    for (int f = 0; f < 24; f++) simCtrl.StepSimulation(dt);
+                    bool cOk = peakVowel >= 20f
+                        && GetW(idxEyePleasure3) >= 99f
+                        && GetW(idxBrowTare) >= 99f
+                        && GetW(idxPupilHeart) >= 99f
+                        && MaxVowelW() < 0.5f;
+                    if (!cOk) excitedClipsOk = false;
+                    Debug.Log($"LIPSYNC_INTEGRATE_TEST: Test3_ExcitedSpeak[{cid}]={(cOk ? "PASS" : "FAIL")} peakVowel={peakVowel.ToString("F1", CultureInfo.InvariantCulture)} postSpeech(P3={GetW(idxEyePleasure3).ToString("F1", CultureInfo.InvariantCulture)},Brow={GetW(idxBrowTare).ToString("F1", CultureInfo.InvariantCulture)},Heart={GetW(idxPupilHeart).ToString("F1", CultureInfo.InvariantCulture)})");
+                }
+                // Turn flag OFF -> verify smooth return to neutral
+                simCtrl.SetExcitedFlag(false);
+                for (int f = 0; f < 40; f++) simCtrl.StepSimulation(dt);
+                bool flagOffReturnOk = GetW(idxEyePleasure3) < 1.0f && GetW(idxBrowTare) < 1.0f && GetW(idxPupilHeart) < 1.0f;
+                bool testExcitedPass = silentExcitedOk && excitedClipsOk && flagOffReturnOk;
+                Debug.Log($"LIPSYNC_INTEGRATE_TEST: Test3_FlagOffReturn={(flagOffReturnOk ? "PASS" : "FAIL")} end(P3={GetW(idxEyePleasure3).ToString("F2", CultureInfo.InvariantCulture)},Brow={GetW(idxBrowTare).ToString("F2", CultureInfo.InvariantCulture)},Heart={GetW(idxPupilHeart).ToString("F2", CultureInfo.InvariantCulture)})");
+
+                // Test D: Body motion sync independence (body Animator clip sampling + face controller stepping together)
+                AnimationClip bodyClip = AssetDatabase.LoadAssetAtPath<AnimationClip>(bodyMotionPath);
+                bool testBodySyncPass = false;
+                float headDispMm = 0f;
+                float syncPeakVowel = 0f;
+                if (bodyClip != null)
+                {
+                    Transform headT = FindHeadBone(simRoot);
+                    simCtrl.SetExcitedFlag(false);
+                    simCtrl.StartVirtualClip("normal_1");
+                    bodyClip.SampleAnimation(simRoot, 0f);
+                    Vector3 head0 = headT.position;
+                    float peakP1Sync = 0f;
+                    for (int f = 0; f < 60; f++)
+                    {
+                        float tBody = (f * dt) % Mathf.Max(0.1f, bodyClip.length);
+                        bodyClip.SampleAnimation(simRoot, tBody);
+                        simCtrl.StepSimulation(dt);
+                        headDispMm = Mathf.Max(headDispMm, Vector3.Distance(headT.position, head0) * 1000f);
+                        syncPeakVowel = Mathf.Max(syncPeakVowel, MaxVowelW());
+                        peakP1Sync = Mathf.Max(peakP1Sync, GetW(idxEyePleasure1));
+                    }
+                    testBodySyncPass = headDispMm > 1.0f && syncPeakVowel >= 20f && peakP1Sync >= 95f;
+                    Debug.Log($"LIPSYNC_INTEGRATE_TEST: Test4_BodySync={(testBodySyncPass ? "PASS" : "FAIL")} bodyClip={Path.GetFileName(bodyMotionPath)} headDisp={headDispMm.ToString("F1", CultureInfo.InvariantCulture)}mm peakVowel={syncPeakVowel.ToString("F1", CultureInfo.InvariantCulture)} peakP1={peakP1Sync.ToString("F1", CultureInfo.InvariantCulture)}");
+                }
+                else
+                {
+                    Debug.LogWarning("LIPSYNC_INTEGRATE_TEST: Body motion clip not found: " + bodyMotionPath);
+                }
+
+                bool allPass = variantsPassed == variantPaths.Length
+                    && normalClipCount == 23
+                    && nClipCount == 12
+                    && clipsWithAudio == lib.clips.Count
+                    && clipsWithBaked == lib.clips.Count
+                    && clipsWithCurves == lib.clips.Count
+                    && testIdlePass
+                    && testSpeakingPass
+                    && testExcitedPass
+                    && testBodySyncPass;
+
+                string json = "{"
+                    + $"\"pass\":{(allPass ? "true" : "false")},"
+                    + $"\"prefab\":\"{EscapeJson(prefabPath)}\","
+                    + $"\"library\":\"{EscapeJson(libraryPath)}\","
+                    + $"\"total_clips\":{lib.clips.Count},\"normal_clips\":{normalClipCount},\"n_clips\":{nClipCount},"
+                    + $"\"presets\":{lib.presets.Count},\"category_rules\":{lib.categoryRules.Count},"
+                    + $"\"variants_passed\":{variantsPassed},\"variants_total\":{variantPaths.Length},"
+                    + $"\"test_idle_blink02\":{(testIdlePass ? "true" : "false")},"
+                    + $"\"test_speaking_blink02\":{(testSpeakingPass ? "true" : "false")},"
+                    + $"\"test_excited_flag_blink03\":{(testExcitedPass ? "true" : "false")},"
+                    + $"\"test_body_sync\":{(testBodySyncPass ? "true" : "false")},"
+                    + $"\"max_eye_sum_speaking\":{speakMaxEyeSum.ToString("F2", CultureInfo.InvariantCulture)},"
+                    + $"\"max_eye_sum_excited\":{excMaxEyeSum.ToString("F2", CultureInfo.InvariantCulture)},"
+                    + $"\"body_sync_head_disp_mm\":{headDispMm.ToString("F1", CultureInfo.InvariantCulture)},"
+                    + $"\"mats_with_tex\":{baseMatsTex},\"mats_total\":{baseMatsTotal},\"err_shaders\":{baseErrShaders}"
+                    + "}";
+                Debug.Log("RESULT_JSON:" + json);
+
+                if (!allPass)
+                    throw new InvalidOperationException("Workflow B Step 2 integration verification failed.");
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("LIPSYNC_INTEGRATE_ERROR: " + ex);
+                EditorApplication.Exit(1);
+            }
+            finally
+            {
+                if (prefabContents != null) PrefabUtility.UnloadPrefabContents(prefabContents);
+                if (simRoot != null) UnityEngine.Object.DestroyImmediate(simRoot);
+            }
+        }
+
+        private static void PopulateVoiceExpressionLibrary(
+            CharacterVoiceExpressionLibrary lib,
+            SkinnedMeshRenderer faceSmr,
+            string voicesFolder,
+            string voicesNFolder)
+        {
+            lib.vowelBlendShapeNames = new[] { "あ", "い", "う", "え", "お" };
+            lib.defaultIdlePresetId = CharacterVoiceExpressionLibrary.PresetDefaultIdle;
+            lib.excitedFlagPresetId = CharacterVoiceExpressionLibrary.PresetExcitedFlag;
+
+            // 1. Presets (locked specification: Eye 02 default blink, Eye 14 + Brow 15 speaking, Eye 16 + Brow 15 + Effect 29 + Blink 03 excited flag)
+            lib.presets = new List<FacialExpressionPreset>
+            {
+                new FacialExpressionPreset
+                {
+                    presetId = CharacterVoiceExpressionLibrary.PresetDefaultIdle,
+                    description = "Default neutral idle with basic blink (Eye 02: eye_joy)",
+                    enableRandomBlink = true,
+                    blinkBlendShapeName = "eye_joy",
+                    blinkWeight = 100f,
+                    shapes = new List<BlendShapeWeightTarget>(),
+                },
+                new FacialExpressionPreset
+                {
+                    presetId = CharacterVoiceExpressionLibrary.PresetSpeakingNormal,
+                    description = "Speaking normal/change/changed: Eye 14 (eye_pleasure_1) + Brow 15 (brow_tare) + Blink 02 (eye_joy)",
+                    enableRandomBlink = true,
+                    blinkBlendShapeName = "eye_joy",
+                    blinkWeight = 100f,
+                    shapes = new List<BlendShapeWeightTarget>
+                    {
+                        new BlendShapeWeightTarget("eye_pleasure_1", 100f, BlendShapeLayer.Eye),
+                        new BlendShapeWeightTarget("brow_tare", 100f, BlendShapeLayer.Brow),
+                    },
+                },
+                new FacialExpressionPreset
+                {
+                    presetId = CharacterVoiceExpressionLibrary.PresetExcitedFlag,
+                    description = "Persistent game flag ON (continue/outburst/climax/finish phase): Eye 16 (eye_pleasure_3) + Brow 15 (brow_tare) + Effect 29 (pupil_shape_heart) + Blink 03 (eye_nagomi_1)",
+                    enableRandomBlink = true,
+                    blinkBlendShapeName = "eye_nagomi_1",
+                    blinkWeight = 100f,
+                    shapes = new List<BlendShapeWeightTarget>
+                    {
+                        new BlendShapeWeightTarget("eye_pleasure_3", 100f, BlendShapeLayer.Eye),
+                        new BlendShapeWeightTarget("brow_tare", 100f, BlendShapeLayer.Brow),
+                        new BlendShapeWeightTarget("pupil_shape_heart", 100f, BlendShapeLayer.Effect),
+                    },
+                },
+            };
+
+            // 2. Category expression rules (all 12 categories declared; n_ deferred for later)
+            lib.categoryRules = new List<CategoryExpressionRule>
+            {
+                new CategoryExpressionRule { category = VoiceCategory.Normal, speakingPresetId = CharacterVoiceExpressionLibrary.PresetSpeakingNormal, enabled = true },
+                new CategoryExpressionRule { category = VoiceCategory.Change, speakingPresetId = CharacterVoiceExpressionLibrary.PresetSpeakingNormal, enabled = true },
+                new CategoryExpressionRule { category = VoiceCategory.Changed, speakingPresetId = CharacterVoiceExpressionLibrary.PresetSpeakingNormal, enabled = true },
+                new CategoryExpressionRule { category = VoiceCategory.Continue, speakingPresetId = "", enabled = true },
+                new CategoryExpressionRule { category = VoiceCategory.Outburst, speakingPresetId = "", enabled = true },
+                new CategoryExpressionRule { category = VoiceCategory.Climax, speakingPresetId = "", enabled = true },
+                new CategoryExpressionRule { category = VoiceCategory.Finish, speakingPresetId = "", enabled = true },
+                new CategoryExpressionRule { category = VoiceCategory.N_Normal, speakingPresetId = "", enabled = false },
+                new CategoryExpressionRule { category = VoiceCategory.N_Change, speakingPresetId = "", enabled = false },
+                new CategoryExpressionRule { category = VoiceCategory.N_Outburst, speakingPresetId = "", enabled = false },
+                new CategoryExpressionRule { category = VoiceCategory.N_Climax, speakingPresetId = "", enabled = false },
+                new CategoryExpressionRule { category = VoiceCategory.N_Finish, speakingPresetId = "", enabled = false },
+            };
+
+            // 3. Populate all baked voice clips from Voices/ and Voices_N/
+            int[] vowelIndices = new int[5];
+            for (int v = 0; v < 5; v++)
+                vowelIndices[v] = faceSmr.sharedMesh.GetBlendShapeIndex(lib.vowelBlendShapeNames[v]);
+
+            var entries = new List<VoiceClipEntry>();
+            string[] folders = { voicesFolder, voicesNFolder };
+            foreach (string folder in folders)
+            {
+                if (string.IsNullOrEmpty(folder) || !AssetDatabase.IsValidFolder(folder))
+                    continue;
+                string[] animGuids = AssetDatabase.FindAssets("t:AnimationClip", new[] { folder });
+                var animPaths = animGuids.Select(AssetDatabase.GUIDToAssetPath).OrderBy(p => p, StringComparer.Ordinal).ToList();
+                foreach (string animPath in animPaths)
+                {
+                    AnimationClip anim = AssetDatabase.LoadAssetAtPath<AnimationClip>(animPath);
+                    if (anim == null) continue;
+                    string clipId = Path.GetFileNameWithoutExtension(animPath);
+                    string dir = Path.GetDirectoryName(animPath).Replace('\\', '/');
+                    AudioClip audio = AssetDatabase.LoadAssetAtPath<AudioClip>($"{dir}/{clipId}.wav");
+                    BakedData baked = AssetDatabase.LoadAssetAtPath<BakedData>($"{dir}/{clipId}_BakedData.asset");
+
+                    CharacterVoiceExpressionLibrary.TryParseCategoryFromClipId(clipId, out VoiceCategory cat, out bool isN);
+                    AnimationCurve[] curves = ExtractVowelCurves(anim, faceSmr, vowelIndices);
+
+                    entries.Add(new VoiceClipEntry
+                    {
+                        clipId = clipId,
+                        category = cat,
+                        isNSeries = isN,
+                        audioClip = audio,
+                        bakedData = baked,
+                        durationSec = audio != null ? Mathf.Max(anim.length, audio.length) : anim.length,
+                        curveA = CloneCurve(curves[0]),
+                        curveI = CloneCurve(curves[1]),
+                        curveU = CloneCurve(curves[2]),
+                        curveE = CloneCurve(curves[3]),
+                        curveO = CloneCurve(curves[4]),
+                    });
+                }
+            }
+
+            lib.clips = entries
+                .OrderBy(e => e.isNSeries ? 1 : 0)
+                .ThenBy(e => (int)e.category)
+                .ThenBy(e => e.clipId, StringComparer.Ordinal)
+                .ToList();
+        }
+
+        private static AnimationCurve CloneCurve(AnimationCurve src)
+        {
+            if (src == null || src.length == 0) return new AnimationCurve();
+            return new AnimationCurve(src.keys);
+        }
+
+        // ------------------------------------------------------------------
+        // 5. Workflow B Step 2 Preview: Body Motion + Lipsync + Expression +
+        //    Blink (4-Segment Showcase with Synchronized Audio, 2x1 Layout)
+        // ------------------------------------------------------------------
+        public static void RecordFaceExpressionSyncPreviewBatch()
+        {
+            GameObject camGo = null;
+            RenderTexture rt = null;
+            Texture2D tileTex = null;
+            Texture2D composedTex = null;
+            List<(Material mat, Shader origSh, int origQ)> swappedMats = null;
+            var origForceRecalc = new List<(SkinnedMeshRenderer smr, bool force, bool offscreen)>();
+            string tempAudioWav = "";
+
+            try
+            {
+                string[] args = Environment.GetCommandLineArgs();
+                string projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, "..", ".."));
+
+                string scenePath = GetArg(args, "-scenePath", DefaultScenePath);
+                string outputMp4Arg = GetArg(args, "-outputMp4", "work_unity/previews/workflow_b_step2_expression_sync_v01.mp4");
+                string bodyMotionPath = GetArg(args, "-bodyMotionClip", DefaultSyncMotionClipPath);
+                string normalClipId = GetArg(args, "-normalClip", "normal_1");
+                string excitedClipId = GetArg(args, "-excitedClip", "climax_1");
+                int fps = int.Parse(GetArg(args, "-fps", "30"), CultureInfo.InvariantCulture);
+                int tileW = int.Parse(GetArg(args, "-tileW", "512"), CultureInfo.InvariantCulture);
+                int tileH = int.Parse(GetArg(args, "-tileH", "540"), CultureInfo.InvariantCulture);
+                int topPad = 44;
+                int crf = int.Parse(GetArg(args, "-crf", "22"), CultureInfo.InvariantCulture);
+                int maxVideoKbps = int.Parse(GetArg(args, "-maxVideoKbps", "1400"), CultureInfo.InvariantCulture);
+                int audioKbps = int.Parse(GetArg(args, "-audioKbps", "96"), CultureInfo.InvariantCulture);
+
+                if (!File.Exists(DefaultFfmpegPath))
+                    throw new FileNotFoundException("ffmpeg not found: " + DefaultFfmpegPath);
+
+                string outputMp4Abs = Path.IsPathRooted(outputMp4Arg)
+                    ? outputMp4Arg
+                    : Path.GetFullPath(Path.Combine(projectRoot, outputMp4Arg));
+                Directory.CreateDirectory(Path.GetDirectoryName(outputMp4Abs));
+
+                EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+                GameObject targetRoot = null;
+                var harness = UnityEngine.Object.FindFirstObjectByType<SoftBodyTestHarness>();
+                if (harness != null)
+                {
+                    harness.PrepareDeterministicDemo();
+                    harness.SelectVariant(0);
+                    if (harness.handTargetTransform != null) harness.handTargetTransform.gameObject.SetActive(false);
+                    if (harness.physicsHand != null) harness.physicsHand.gameObject.SetActive(false);
+                    if (harness.variantInstances != null && harness.variantInstances.Length > 0)
+                        targetRoot = harness.variantInstances[0];
+                }
+                if (targetRoot == null) targetRoot = FindPrimaryCharacterInScene();
+                if (targetRoot == null) throw new InvalidOperationException("No Milltina character found in scene: " + scenePath);
+
+                // Disable Animator / harnesses so SampleAnimation + CharacterFaceExpressionController drive deterministically
+                foreach (var anim in targetRoot.GetComponentsInChildren<Animator>(true)) anim.enabled = false;
+                foreach (var mb in targetRoot.GetComponentsInChildren<MonoBehaviour>(true))
+                {
+                    if (mb == null || mb is CharacterFaceExpressionController) continue;
+                    string tn = mb.GetType().Name;
+                    if (tn.Contains("Controller") || tn.Contains("Harness") || tn.Contains("Rig") || tn.Contains("Bridge"))
+                        mb.enabled = false;
+                }
+
+                var exprCtrl = targetRoot.GetComponent<CharacterFaceExpressionController>();
+                if (exprCtrl == null || exprCtrl.library == null)
+                    throw new InvalidOperationException("CharacterFaceExpressionController / library not wired on scene character (run IntegrateLipsyncAndExpressionBatch first).");
+
+                VoiceClipEntry normalEntry = exprCtrl.library.FindClip(normalClipId);
+                VoiceClipEntry excitedEntry = exprCtrl.library.FindClip(excitedClipId);
+                if (normalEntry == null || excitedEntry == null)
+                    throw new InvalidOperationException($"Voice clip not found in library: normal={normalClipId}, excited={excitedClipId}");
+
+                AnimationClip bodyClip = AssetDatabase.LoadAssetAtPath<AnimationClip>(bodyMotionPath);
+                if (bodyClip == null)
+                    throw new FileNotFoundException("Body motion clip not found: " + bodyMotionPath);
+
+                var smrs = targetRoot.GetComponentsInChildren<SkinnedMeshRenderer>(false);
+                VerifyMaterialsAndFindFaceSmr(targetRoot, out SkinnedMeshRenderer faceSmr, out int matsWithTex, out int matsTotal, out int errShaders);
+                if (errShaders > 0 || matsWithTex < matsTotal)
+                    throw new InvalidOperationException($"Material gate failed: MatsWithTex={matsWithTex}/{matsTotal} ErrShaders={errShaders}");
+
+                swappedMats = UnityPreviewRecorderTool.SwapTransparentLilToonForBatchmode(smrs);
+                foreach (var smr in smrs)
+                {
+                    origForceRecalc.Add((smr, smr.forceMatrixRecalculationPerRender, smr.updateWhenOffscreen));
+                    smr.forceMatrixRecalculationPerRender = true;
+                    smr.updateWhenOffscreen = true;
+                }
+
+                Transform headBone = FindHeadBone(targetRoot);
+                if (headBone == null) throw new InvalidOperationException("Head bone not found on " + targetRoot.name);
+
+                // 4-Segment Timeline (exact frame counts + synced 44.1kHz mono WAV track)
+                // Seg 1: Idle (Flag=OFF, silent) + blink 02 eye_joy
+                // Seg 2: Normal speaking (Flag=OFF, normal_1) + blink 02 + return to idle tail
+                // Seg 3: Excited Flag ON silent (Flag=ON, eye_pleasure_3 + brow_tare + pupil_shape_heart) + blink 03 eye_nagomi_1
+                // Seg 4: Excited Flag ON speaking (Flag=ON, climax_1) + blink 03 + persistent excited tail
+                const int sampleRate = 44100;
+                int seg1Frames = Mathf.RoundToInt(1.6f * fps);
+                int seg2SpeakFrames = Mathf.Max(1, Mathf.CeilToInt(normalEntry.durationSec * fps));
+                int seg2TailFrames = Mathf.RoundToInt(0.9f * fps);
+                int seg3Frames = Mathf.RoundToInt(2.0f * fps);
+                int seg4SpeakFrames = Mathf.Max(1, Mathf.CeilToInt(excitedEntry.durationSec * fps));
+                int seg4TailFrames = Mathf.RoundToInt(1.0f * fps);
+
+                int seg2Start = seg1Frames;
+                int seg3Start = seg2Start + seg2SpeakFrames + seg2TailFrames;
+                int seg4Start = seg3Start + seg3Frames;
+                int totalFrames = seg4Start + seg4SpeakFrames + seg4TailFrames;
+
+                // Build exact frame-aligned mono WAV track
+                var audioSamples = new List<float>(Mathf.CeilToInt((float)totalFrames / fps * sampleRate) + sampleRate);
+                void AppendSilenceFrames(int count)
+                {
+                    int n = Mathf.RoundToInt((float)count / fps * sampleRate);
+                    for (int i = 0; i < n; i++) audioSamples.Add(0f);
+                }
+                void AppendClipAudio(AudioClip ac, int frameCount)
+                {
+                    int targetSamples = Mathf.RoundToInt((float)frameCount / fps * sampleRate);
+                    if (ac == null) { for (int i = 0; i < targetSamples; i++) audioSamples.Add(0f); return; }
+                    ac.LoadAudioData();
+                    float[] data = new float[ac.samples * ac.channels];
+                    ac.GetData(data, 0);
+                    int srcFrames = ac.samples;
+                    for (int i = 0; i < targetSamples; i++)
+                    {
+                        float srcPos = (float)i * ac.frequency / sampleRate;
+                        int sIdx = (int)srcPos;
+                        if (sIdx >= 0 && sIdx < srcFrames)
+                        {
+                            float sum = 0f;
+                            for (int ch = 0; ch < ac.channels; ch++) sum += data[sIdx * ac.channels + ch];
+                            audioSamples.Add(sum / ac.channels);
+                        }
+                        else audioSamples.Add(0f);
+                    }
+                }
+
+                AppendSilenceFrames(seg1Frames);
+                AppendClipAudio(normalEntry.audioClip, seg2SpeakFrames);
+                AppendSilenceFrames(seg2TailFrames);
+                AppendSilenceFrames(seg3Frames);
+                AppendClipAudio(excitedEntry.audioClip, seg4SpeakFrames);
+                AppendSilenceFrames(seg4TailFrames);
+
+                tempAudioWav = Path.Combine(Path.GetTempPath(), "lipsync_step2_sync_" + Guid.NewGuid().ToString("N") + ".wav");
+                WriteMono16BitWav(tempAudioWav, audioSamples, sampleRate);
+
+                // Setup capture camera & progressive GPU warm-up
+                camGo = new GameObject("FaceExprSyncCamera");
+                var cam = camGo.AddComponent<Camera>();
+                cam.nearClipPlane = 0.05f;
+                cam.farClipPlane = 20f;
+                cam.clearFlags = CameraClearFlags.SolidColor;
+                cam.backgroundColor = new Color(0.16f, 0.17f, 0.21f, 1f);
+
+                rt = new RenderTexture(tileW, tileH, 24, RenderTextureFormat.ARGB32);
+                rt.antiAliasing = 2;
+                rt.Create();
+                cam.targetTexture = rt;
+                tileTex = new Texture2D(tileW, tileH, TextureFormat.RGB24, false);
+
+                int outW = tileW * 2;
+                int outH = tileH + topPad;
+                composedTex = new Texture2D(outW, outH, TextureFormat.RGB24, false);
+
+                bodyClip.SampleAnimation(targetRoot, 0f);
+                Vector3 charForward = targetRoot.transform.forward;
+                Vector3 charRight = targetRoot.transform.right;
+                Vector3 initFaceFocus = headBone.position + Vector3.up * 0.025f;
+                cam.fieldOfView = 25f;
+                PositionCamera(cam, initFaceFocus, charForward, charRight, 0f, 3f, 0.44f);
+                foreach (var smr in smrs) smr.enabled = false;
+                foreach (var smr in smrs)
+                {
+                    smr.enabled = true;
+                    cam.Render();
+                    RenderTexture.active = rt;
+                    tileTex.ReadPixels(new Rect(0, 0, tileW, tileH), 0, 0, false);
+                    RenderTexture.active = null;
+                    GL.Flush();
+                }
+
+                // Reset expression controller deterministically (auto-blink driven cleanly + deterministic triggers)
+                exprCtrl.deterministicBlinkSeed = 101;
+                exprCtrl.EnsureInitialized(forceRebuild: true);
+                exprCtrl.enableAutoBlink = true;
+                exprCtrl.blinkIntervalMinSec = 99f; // Trigger blinks at explicit showcase moments so every state's blink is clearly visible
+                exprCtrl.blinkIntervalMaxSec = 99f;
+                exprCtrl.SetExcitedFlag(false);
+                exprCtrl.StopVoice();
+                exprCtrl.ResetAllManagedBlendShapes();
+                exprCtrl.SnapExpressionImmediate();
+
+                int blink1Frame = Mathf.RoundToInt(0.65f * fps);
+                int blink2Frame = seg2Start + Mathf.RoundToInt(Mathf.Min(1.0f, normalEntry.durationSec * 0.5f) * fps);
+                int blink3Frame = seg3Start + Mathf.RoundToInt(0.95f * fps);
+                int blink4Frame = seg4Start + Mathf.RoundToInt(Mathf.Min(1.1f, excitedEntry.durationSec * 0.45f) * fps);
+
+                Color32 bgHeader = new Color32(20, 22, 28, 255);
+                Color32[] headerFill = Enumerable.Repeat(bgHeader, outW * topPad).ToArray();
+                Color32[] dividerCol = Enumerable.Repeat(new Color32(180, 185, 200, 255), 2 * tileH).ToArray();
+                Color32[] vowelColors =
+                {
+                    new Color32(255, 96, 96, 255),
+                    new Color32(255, 200, 72, 255),
+                    new Color32(88, 208, 136, 255),
+                    new Color32(88, 176, 255, 255),
+                    new Color32(204, 120, 255, 255),
+                };
+
+                string ffArgs = $"-y -f rawvideo -pix_fmt rgb24 -s {outW}x{outH} -r {fps} -i - -i \"{tempAudioWav}\" "
+                    + $"-vf \"vflip\" -c:v libx264 -preset medium -crf {crf} -maxrate {maxVideoKbps}k -bufsize {maxVideoKbps * 2}k -pix_fmt yuv420p "
+                    + $"-c:a aac -b:a {audioKbps}k -ac 1 -ar {sampleRate} -shortest -movflags +faststart \"{outputMp4Abs}\"";
+
+                var psi = new ProcessStartInfo
+                {
+                    FileName = DefaultFfmpegPath,
+                    Arguments = ffArgs,
+                    UseShellExecute = false,
+                    RedirectStandardInput = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    CreateNoWindow = true,
+                };
+
+                int outOfFrameFrames = 0;
+                float dt = 1f / fps;
+                using (var proc = Process.Start(psi))
+                {
+                    var errSb = new StringBuilder();
+                    proc.ErrorDataReceived += (s, e) => { if (e.Data != null) lock (errSb) errSb.AppendLine(e.Data); };
+                    proc.BeginErrorReadLine();
+                    Stream stdin = proc.StandardInput.BaseStream;
+
+                    for (int f = 0; f < totalFrames; f++)
+                    {
+                        // State transitions on exact frame boundaries
+                        if (f == seg2Start)
+                        {
+                            exprCtrl.SetExcitedFlag(false);
+                            exprCtrl.StartVirtualClip(normalClipId);
+                        }
+                        else if (f == seg3Start)
+                        {
+                            exprCtrl.StopVoice();
+                            exprCtrl.SetExcitedFlag(true);
+                        }
+                        else if (f == seg4Start)
+                        {
+                            exprCtrl.SetExcitedFlag(true);
+                            exprCtrl.StartVirtualClip(excitedClipId);
+                        }
+
+                        // Showcase blinks in every segment (eye_joy in Seg 1 & 2, eye_nagomi_1 in Seg 3 & 4)
+                        if (f == blink1Frame || f == blink2Frame || f == blink3Frame || f == blink4Frame)
+                            exprCtrl.TriggerBlinkNow();
+
+                        // Sample looping body motion + step facial expression/lipsync/blink in sync
+                        float tBody = (f * dt) % Mathf.Max(0.1f, bodyClip.length);
+                        bodyClip.SampleAnimation(targetRoot, tBody);
+                        exprCtrl.StepSimulation(dt);
+
+                        // Left tile: Front tight face close-up tracking headBone smoothly
+                        Vector3 faceFocus = headBone.position + Vector3.up * 0.024f;
+                        cam.fieldOfView = 25f;
+                        PositionCamera(cam, faceFocus, charForward, charRight, 0f, 3f, 0.44f);
+                        cam.Render();
+                        RenderTexture.active = rt;
+                        tileTex.ReadPixels(new Rect(0, 0, tileW, tileH), 0, 0, false);
+                        RenderTexture.active = null;
+                        Color32[] leftPx = tileTex.GetPixels32();
+
+                        Vector3 vpFront = cam.WorldToViewportPoint(faceFocus);
+                        if (vpFront.z <= 0f || vpFront.x < 0.1f || vpFront.x > 0.9f || vpFront.y < 0.1f || vpFront.y > 0.9f)
+                            outOfFrameFrames++;
+
+                        // Right tile: 3/4 upper body + face showing body motion + face expression sync
+                        Vector3 upperFocus = headBone.position - Vector3.up * 0.11f;
+                        cam.fieldOfView = 28f;
+                        PositionCamera(cam, upperFocus, charForward, charRight, 28f, 6f, 0.96f);
+                        cam.Render();
+                        RenderTexture.active = rt;
+                        tileTex.ReadPixels(new Rect(0, 0, tileW, tileH), 0, 0, false);
+                        RenderTexture.active = null;
+                        Color32[] rightPx = tileTex.GetPixels32();
+
+                        // Compose frame
+                        composedTex.SetPixels32(0, 0, tileW, tileH, leftPx);
+                        composedTex.SetPixels32(tileW, 0, tileW, tileH, rightPx);
+                        composedTex.SetPixels32(tileW - 1, 0, 2, tileH, dividerCol);
+                        composedTex.SetPixels32(0, tileH, outW, topPad, headerFill);
+
+                        string segTag;
+                        Color32 badgeCol;
+                        if (f < seg2Start)
+                        {
+                            segTag = "[1/4] FLAG=OFF IDLE (BLINK 02)";
+                            badgeCol = new Color32(180, 210, 255, 255);
+                        }
+                        else if (f < seg3Start)
+                        {
+                            segTag = exprCtrl.IsSpeaking
+                                ? $"[2/4] FLAG=OFF SPEAK {normalClipId.ToUpperInvariant()} (E14+B15)"
+                                : "[2/4] FLAG=OFF RETURN IDLE";
+                            badgeCol = new Color32(150, 245, 190, 255);
+                        }
+                        else if (f < seg4Start)
+                        {
+                            segTag = "[3/4] FLAG=ON SILENT (E16+B15+FX29 / BLINK 03)";
+                            badgeCol = new Color32(255, 175, 215, 255);
+                        }
+                        else
+                        {
+                            segTag = exprCtrl.IsSpeaking
+                                ? $"[4/4] FLAG=ON SPEAK {excitedClipId.ToUpperInvariant()} (E16+B15+FX29)"
+                                : "[4/4] FLAG=ON PERSIST AFTER SPEECH";
+                            badgeCol = new Color32(255, 145, 195, 255);
+                        }
+                        DrawPixelTextTopDown(composedTex, 10, 15, 2, segTag, badgeCol);
+
+                        // Live vowel bars on right side of header
+                        exprCtrl.GetCurrentVowelWeights(out float va, out float vi, out float vu, out float ve, out float vo);
+                        float[] vw = { va, vi, vu, ve, vo };
+                        int barBaseX = outW - 235;
+                        int barSlotW = 42;
+                        for (int v = 0; v < 5; v++)
+                        {
+                            float w01 = Mathf.Clamp01(vw[v] / 100f);
+                            int bx = barBaseX + v * (barSlotW + 4);
+                            FillRect(composedTex, bx, tileH + 12, barSlotW, 20, new Color32(48, 52, 66, 255));
+                            int fillW = Mathf.RoundToInt(w01 * (barSlotW - 4));
+                            if (fillW > 0)
+                                FillRect(composedTex, bx + 2, tileH + 14, fillW, 16, vowelColors[v]);
+                            DrawPixelTextTopDown(composedTex, bx + 4, 17, 1, JapaneseVowelMap[v].label, new Color32(255, 255, 255, 255));
+                        }
+
+                        byte[] rawBytes = composedTex.GetRawTextureData();
+                        stdin.Write(rawBytes, 0, rawBytes.Length);
+                    }
+
+                    stdin.Flush();
+                    stdin.Close();
+                    proc.WaitForExit();
+                    if (proc.ExitCode != 0)
+                        throw new InvalidOperationException($"ffmpeg encode failed (exit {proc.ExitCode}): {errSb}");
+                }
+
+                long fileBytes = new FileInfo(outputMp4Abs).Length;
+                float durSec = (float)totalFrames / fps;
+                Debug.Log($"LIPSYNC_SYNC_PREVIEW_DIAG: Output={outputMp4Arg} {outW}x{outH} {fps}fps Frames={totalFrames} Dur={durSec.ToString("F2", CultureInfo.InvariantCulture)}s Size={fileBytes}B ({(fileBytes / 1048576f).ToString("F2", CultureInfo.InvariantCulture)}MB) OutOfFrame={outOfFrameFrames} Blinks={exprCtrl.BlinkCount}");
+
+                string json = "{"
+                    + $"\"mp4\":\"{EscapeJson(outputMp4Arg.Replace('\\', '/'))}\","
+                    + $"\"width\":{outW},\"height\":{outH},\"fps\":{fps},\"frames\":{totalFrames},"
+                    + $"\"duration_sec\":{durSec.ToString("F2", CultureInfo.InvariantCulture)},"
+                    + $"\"file_size_bytes\":{fileBytes},\"audio_muxed\":true,"
+                    + $"\"out_of_frame_frames\":{outOfFrameFrames},\"blinks\":{exprCtrl.BlinkCount},"
+                    + $"\"mats_with_tex\":{matsWithTex},\"mats_total\":{matsTotal},\"err_shaders\":{errShaders}"
+                    + "}";
+                Debug.Log("RESULT_JSON:" + json);
+
+                if (outOfFrameFrames > 0)
+                    throw new InvalidOperationException($"Framing gate failed: outOfFrameFrames={outOfFrameFrames}");
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("LIPSYNC_SYNC_PREVIEW_ERROR: " + ex);
+                EditorApplication.Exit(1);
+            }
+            finally
+            {
+                foreach (var entry in origForceRecalc)
+                {
+                    if (entry.smr != null)
+                    {
+                        entry.smr.forceMatrixRecalculationPerRender = entry.force;
+                        entry.smr.updateWhenOffscreen = entry.offscreen;
+                    }
+                }
+                UnityPreviewRecorderTool.RestoreSwappedMaterials(swappedMats);
+                if (rt != null) { rt.Release(); UnityEngine.Object.DestroyImmediate(rt); }
+                if (tileTex != null) UnityEngine.Object.DestroyImmediate(tileTex);
+                if (composedTex != null) UnityEngine.Object.DestroyImmediate(composedTex);
+                if (camGo != null) UnityEngine.Object.DestroyImmediate(camGo);
+                if (!string.IsNullOrEmpty(tempAudioWav) && File.Exists(tempAudioWav))
+                {
+                    try { File.Delete(tempAudioWav); } catch { }
+                }
             }
         }
 
