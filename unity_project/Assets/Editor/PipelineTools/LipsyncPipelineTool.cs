@@ -2912,11 +2912,32 @@ namespace VRGame.Editor.PipelineTools
                         && GetW(idxHeartSmall) >= 99f
                         && GetW(idxPupilHeart) < 0.5f;
 
-                    // Play n_outburst_1 & n_finish_2 -> verify FX24 stays 0 and eyePitch stays 0 while FX15 stays 100 and FX29 stays 0
-                    bool otherNExcClipsOk = true;
-                    foreach (string ncid in new[] { "n_outburst_1", "n_finish_2" })
+                    // Verify n_outburst_1 also applies N_ClimaxOverlay (E16=30% + FX24 + 30deg eye up) and returns cleanly
+                    simCtrl.StartVirtualClip("n_outburst_1");
+                    float obPeakKasumi = 0f, obPeakPitch = 0f, obMinNonBlinkE16 = 100f, obPeakVowel = 0f;
+                    int obf = 0;
+                    while (simCtrl.IsSpeaking && obf < 900)
                     {
-                        simCtrl.StartVirtualClip(ncid);
+                        simCtrl.StepSimulation(dt);
+                        obPeakVowel = Mathf.Max(obPeakVowel, MaxNVowelW());
+                        obPeakKasumi = Mathf.Max(obPeakKasumi, GetW(idxKasumi1));
+                        obPeakPitch = Mathf.Max(obPeakPitch, simCtrl.CurrentEyePitchUpDeg);
+                        if (obf >= 24 && simCtrl.CurrentBlinkWeight01 < 0.01f)
+                            obMinNonBlinkE16 = Mathf.Min(obMinNonBlinkE16, GetW(idxEyePleasure3));
+                        obf++;
+                    }
+                    for (int f = 0; f < 60; f++) simCtrl.StepSimulation(dt);
+                    bool outburstOverlayOk = obPeakVowel >= 20f
+                        && obPeakKasumi >= 95f
+                        && obPeakPitch >= 29.5f && obPeakPitch <= 30.5f
+                        && obMinNonBlinkE16 >= 29.0f && obMinNonBlinkE16 <= 31.5f
+                        && GetW(idxKasumi1) < 1.0f && simCtrl.CurrentEyePitchUpDeg < 1.0f
+                        && GetW(idxEyePleasure3) >= 99f && GetW(idxHeartSmall) >= 99f && GetW(idxPupilHeart) < 0.5f;
+
+                    // Play n_finish_2 -> verify FX24 stays 0 and eyePitch stays 0 while FX15 stays 100 and FX29 stays 0
+                    bool finishClipOk = true;
+                    {
+                        simCtrl.StartVirtualClip("n_finish_2");
                         float pv = 0f, mk = 0f, mp = 0f;
                         int of = 0;
                         while (simCtrl.IsSpeaking && of < 900)
@@ -2928,8 +2949,9 @@ namespace VRGame.Editor.PipelineTools
                             of++;
                         }
                         if (pv < 20f || mk > 0.5f || mp > 0.5f || GetW(idxHeartSmall) < 99f || GetW(idxPupilHeart) > 0.5f)
-                            otherNExcClipsOk = false;
+                            finishClipOk = false;
                     }
+                    bool otherNExcClipsOk = outburstOverlayOk && finishClipOk;
 
                     bool smoothRampOk = pitchAt020s > 1.5f && pitchAt020s < 16f;
                     bool climaxEyeOpenOk = climaxMinP3 >= 29.0f && climaxMinP3 <= 31.5f;
@@ -3241,7 +3263,7 @@ namespace VRGame.Editor.PipelineTools
                 new CategoryExpressionRule { category = VoiceCategory.Finish, speakingPresetId = "", speakingOverlayPresetId = "", enabled = true },
                 new CategoryExpressionRule { category = VoiceCategory.N_Normal, speakingPresetId = "", speakingOverlayPresetId = "", enabled = true },
                 new CategoryExpressionRule { category = VoiceCategory.N_Change, speakingPresetId = "", speakingOverlayPresetId = "", enabled = true },
-                new CategoryExpressionRule { category = VoiceCategory.N_Outburst, speakingPresetId = "", speakingOverlayPresetId = "", enabled = true },
+                new CategoryExpressionRule { category = VoiceCategory.N_Outburst, speakingPresetId = "", speakingOverlayPresetId = CharacterVoiceExpressionLibrary.PresetNClimaxOverlay, enabled = true },
                 new CategoryExpressionRule { category = VoiceCategory.N_Climax, speakingPresetId = "", speakingOverlayPresetId = CharacterVoiceExpressionLibrary.PresetNClimaxOverlay, enabled = true },
                 new CategoryExpressionRule { category = VoiceCategory.N_Finish, speakingPresetId = "", speakingOverlayPresetId = "", enabled = true },
             };

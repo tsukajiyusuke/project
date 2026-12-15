@@ -23,7 +23,7 @@ namespace VRGame.Lipsync
     ///      - Blink: eye_close (01)
     ///      - Flag OFF persistent -> N_Base (eye_pleasure_3 + option_tear_top_1 + option_tear_top_3 + pupil_shape_heart)
     ///      - Flag ON persistent (n_outburst/n_climax/n_finish phase) -> N_ExcitedFlag (eye_pleasure_3 + option_tear_top_1 + option_tear_top_3 + option_heart_small; pupil_shape_heart OFF)
-    ///      - While n_climax speaking ONLY -> additive N_ClimaxOverlay (option_kasumi_1 + LeftEye/RightEye pitched 30 deg upward)
+    ///      - While n_outburst / n_climax speaking ONLY -> additive N_ClimaxOverlay (eye_pleasure_3=30% + option_kasumi_1 + LeftEye/RightEye smoothly pitched 30 deg upward)
     /// </summary>
     [DefaultExecutionOrder(12700)]
     public class CharacterFaceExpressionController : MonoBehaviour

@@ -161,7 +161,7 @@ MonoBehaviour:
     enabled: 1
   - category: 12
     speakingPresetId: 
-    speakingOverlayPresetId: 
+    speakingOverlayPresetId: N_ClimaxOverlay
     enabled: 1
   - category: 13
     speakingPresetId: 
