@@ -21,8 +21,8 @@ namespace VRGame.Lipsync
     ///   2. ExpressionSceneMode.NSeries (Voices_N/):
     ///      - Vowels: mouth_a_1 (01), mouth_unwilling_1 (22), mouth_u_3 (08), mouth_e_1 (10), mouth_o_2 (14)
     ///      - Blink: eye_close (01)
-    ///      - Flag OFF persistent -> N_Base (eye_pleasure_3 + brow_up + mouth_awawa + option_tear_top_1/3 + pupil_shape_heart)
-    ///      - Flag ON persistent (n_outburst/n_climax/n_finish phase) -> N_ExcitedFlag (eye_pleasure_3 + brow_up + mouth_awawa + option_tear_top_1/3 + option_heart_small; pupil_shape_heart OFF)
+    ///      - Flag OFF persistent -> N_Base (eye_pleasure_3 + brow_tare + mouth_awawa + option_tear_top_1/3 + pupil_shape_heart)
+    ///      - Flag ON persistent (n_outburst/n_climax/n_finish phase) -> N_ExcitedFlag (eye_pleasure_3 + brow_tare + mouth_awawa + option_tear_top_1/3 + option_heart_small; pupil_shape_heart OFF)
     ///      - While n_outburst / n_climax speaking ONLY -> N_ClimaxOverlay (eye_pleasure_3=30% + brow_tsuri + mouth_anger_2 + option_kasumi_1 + LeftEye/RightEye smoothly pitched 30 deg upward)
     ///      - Eye/Brow shapes and eyeball pitch all use synchronized smooth S-curve transitions (0.32s) in both Normal and NSeries scenes.
     /// </summary>
