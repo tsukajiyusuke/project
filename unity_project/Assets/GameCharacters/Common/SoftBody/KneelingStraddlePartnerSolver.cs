@@ -10,7 +10,7 @@ namespace VRGame.SoftBody
     /// facing -Z over supine Milltina, with exact closed-loop alignment placing the partner's
     /// anatomical CrotchApex + 3.0cm ventral pubic surface flush onto the target GPZ plug base.
     /// </summary>
-    public class KneelingStraddlePartnerSolver
+    public class KneelingStraddlePartnerSolver : IDisposable
     {
         public struct Config
         {
@@ -119,6 +119,7 @@ namespace VRGame.SoftBody
                 {
                     smr.forceMatrixRecalculationPerRender = true;
                     smr.updateWhenOffscreen = true;
+                    smr.quality = SkinQuality.Bone4;
                 }
             }
 
@@ -137,6 +138,7 @@ namespace VRGame.SoftBody
                 _rUL == null || _rLL == null || _rFoot == null)
                 return false;
 
+            _handler?.Dispose();
             _handler = new HumanPoseHandler(PartnerAnimator.avatar, PartnerAnimator.transform);
             int mc = HumanTrait.MuscleCount;
             string[] names = HumanTrait.MuscleName;
@@ -2938,6 +2940,12 @@ namespace VRGame.SoftBody
                 Transform t = millAnim.GetBoneTransform(kv.Key);
                 if (t != null) t.localRotation = kv.Value;
             }
+        }
+
+        public void Dispose()
+        {
+            _handler?.Dispose();
+            _handler = null;
         }
     }
 }

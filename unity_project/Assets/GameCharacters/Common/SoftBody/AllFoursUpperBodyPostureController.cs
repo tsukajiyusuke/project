@@ -53,6 +53,7 @@ namespace VRGame.SoftBody
         private Vector3 _autoCapturedAxisW = Vector3.up;
         private Quaternion _autoCapturedRotW = Quaternion.identity;
         private bool _wasFollowingCleavage;
+        private float _postureBlendWeight;
 
         private void Awake()
         {
@@ -64,6 +65,7 @@ namespace VRGame.SoftBody
             _activeStates.Clear();
             _autoCapturedPlugTransform = null;
             _wasFollowingCleavage = false;
+            _postureBlendWeight = 0f;
             LastLivePlugYawDeg = 0f;
         }
 
@@ -236,6 +238,7 @@ namespace VRGame.SoftBody
                     softBody.SetExternalPlugCapsule(_autoCapturedBaseW, _autoCapturedBaseW + _autoCapturedAxisW * len, rad, 0.28f, 0.70f);
                 }
             }
+            _autoCapturedPlugTransform = null;
         }
 
         private void LateUpdate()
@@ -245,12 +248,26 @@ namespace VRGame.SoftBody
 
         public void StepAllFoursPosture()
         {
-            if (!allFoursActive) return;
+            float targetW = allFoursActive ? 1f : 0f;
+            if (!Application.isPlaying)
+                _postureBlendWeight = targetW;
+            else
+                _postureBlendWeight = Mathf.MoveTowards(_postureBlendWeight, targetW, Time.deltaTime * 5.0f);
+
+            if (_postureBlendWeight <= 1e-5f)
+            {
+                if (!allFoursActive)
+                {
+                    LastAchievedChestDeltaY = 0f;
+                    LastMaxArmReachRatio = 0f;
+                }
+                return;
+            }
             if (animator == null || softBody == null) CacheReferences();
             if (animator == null || !animator.isHuman || softBody == null) return;
 
-            float deltaY = AllFoursUpperBodyPostureRig.GetRecommendedChestDeltaY(softBody, cow0ChestDeltaY, plusXlChestDeltaY);
-            float kneeBack = AllFoursUpperBodyPostureRig.GetRecommendedKneeBackShift(softBody, plusXlKneeBackShift);
+            float deltaY = AllFoursUpperBodyPostureRig.GetRecommendedChestDeltaY(softBody, cow0ChestDeltaY, plusXlChestDeltaY) * _postureBlendWeight;
+            float kneeBack = AllFoursUpperBodyPostureRig.GetRecommendedKneeBackShift(softBody, plusXlKneeBackShift) * _postureBlendWeight;
             if (Mathf.Abs(deltaY) < 1e-5f && Mathf.Abs(kneeBack) < 1e-5f) return;
 
             AllFoursUpperBodyPostureRig.ApplyUpperBodyHeightDelta(

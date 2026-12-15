@@ -145,6 +145,8 @@ def main():
     right_hand_bones = collect_descendants(ebones, "hand_r")
     if not left_hand_bones or not right_hand_bones:
         raise RuntimeError(f"Failed to locate hand_l / hand_r bone trees: L={len(left_hand_bones)}, R={len(right_hand_bones)}")
+    left_arm_bones = collect_descendants(ebones, "lowerarm_l") | left_hand_bones
+    right_arm_bones = collect_descendants(ebones, "lowerarm_r") | right_hand_bones
 
     # Preserve exact bone rolls and snapshot world head/tail BEFORE editing (prevents use_connect double-scaling!)
     saved_rolls = {b.name: b.roll for b in ebones}
@@ -184,9 +186,9 @@ def main():
     bpy.ops.object.mode_set(mode="OBJECT")
 
     # --- STEP 3: Re-proportion Mesh Vertices with C1 Smooth Forearm-to-Wrist Taper ---
-    # Collect vertex group indices for hand+finger trees so we can double-verify wrist seam
-    hand_l_vg_ids = {body.vertex_groups[n].index for n in left_hand_bones if n in body.vertex_groups}
-    hand_r_vg_ids = {body.vertex_groups[n].index for n in right_hand_bones if n in body.vertex_groups}
+    # Collect vertex group indices for lowerarm+hand+finger trees so A-pose inputs never catch thigh/hip vertices
+    arm_l_vg_ids = {body.vertex_groups[n].index for n in left_arm_bones if n in body.vertex_groups}
+    arm_r_vg_ids = {body.vertex_groups[n].index for n in right_arm_bones if n in body.vertex_groups}
 
     axis_l = w_l - e_l
     len_l = axis_l.length
@@ -209,9 +211,11 @@ def main():
         # Check Left forearm/hand (dir_l points toward -X)
         handled = False
         for (e_pt, w_pt, d_vec, seg_len, vg_ids) in (
-            (e_l, w_l, dir_l, len_l, hand_l_vg_ids),
-            (e_r, w_r, dir_r, len_r, hand_r_vg_ids),
+            (e_l, w_l, dir_l, len_l, arm_l_vg_ids),
+            (e_r, w_r, dir_r, len_r, arm_r_vg_ids),
         ):
+            if vg_ids and not any(g.group in vg_ids and g.weight > 1e-4 for g in v.groups):
+                continue
             rel = p - e_pt
             proj = rel.dot(d_vec)
             s = proj / seg_len

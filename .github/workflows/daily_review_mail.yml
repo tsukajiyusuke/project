@@ -2,7 +2,8 @@ name: Daily Code Review Diff Mail
 
 on:
   schedule:
-    - cron: '0 22 * * *'
+    # 毎日 06:17 JST (21:17 UTC): 毎時0分の GitHub Actions キュー混雑を避け、07:15〜08:00 JST の日次レビュー前に確実到着させる
+    - cron: '17 21 * * *'
   workflow_dispatch:
 
 permissions:

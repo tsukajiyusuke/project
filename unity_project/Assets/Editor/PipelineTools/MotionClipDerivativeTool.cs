@@ -7280,6 +7280,34 @@ namespace VRGame.Editor.PipelineTools
                 if (bodySmr == null || bodySmr.sharedMesh == null)
                     throw new InvalidOperationException("Body SkinnedMeshRenderer required.");
 
+                bool prevAnimEnabled = animator.enabled;
+                bool prevAnimRootMotion = animator.applyRootMotion;
+                AnimatorCullingMode prevAnimCulling = animator.cullingMode;
+
+                var allSmrs = charGo.GetComponentsInChildren<SkinnedMeshRenderer>(false);
+                var savedSmrForce = new bool[allSmrs.Length];
+                var savedSmrOff = new bool[allSmrs.Length];
+                var savedSmrQuality = new SkinQuality[allSmrs.Length];
+                for (int si = 0; si < allSmrs.Length; si++)
+                {
+                    savedSmrForce[si] = allSmrs[si].forceMatrixRecalculationPerRender;
+                    savedSmrOff[si] = allSmrs[si].updateWhenOffscreen;
+                    savedSmrQuality[si] = allSmrs[si].quality;
+                }
+                bool savedForce = bodySmr.forceMatrixRecalculationPerRender;
+                bool savedOff = bodySmr.updateWhenOffscreen;
+                SkinQuality savedBodyQuality = bodySmr.quality;
+
+                var springs = charGo.GetComponentsInChildren<VRM.VRMSpringBone>(true);
+                var savedSpringTypes = new VRM.VRMSpringBone.SpringBoneUpdateType[springs.Length];
+                for (int si = 0; si < springs.Length; si++)
+                    savedSpringTypes[si] = springs[si].m_updateType;
+
+                HumanPoseHandler handler = null;
+                Mesh bakeMesh = null;
+
+                try
+                {
                 animator.enabled = true;
                 animator.applyRootMotion = false;
                 animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
@@ -7287,7 +7315,7 @@ namespace VRGame.Editor.PipelineTools
                 // Material/texture gate
                 int matsTotal = 0, matsWithTex = 0, errShaders = 0;
                 var seenMats = new HashSet<Material>();
-                foreach (var smr in charGo.GetComponentsInChildren<SkinnedMeshRenderer>(false))
+                foreach (var smr in allSmrs)
                 {
                     foreach (var m in smr.sharedMaterials)
                     {
@@ -7314,7 +7342,7 @@ namespace VRGame.Editor.PipelineTools
                 if (pairEntries.Count == 0)
                     throw new InvalidOperationException("No valid -sourcePairs entries parsed.");
 
-                var handler = new HumanPoseHandler(animator.avatar, animator.transform);
+                handler = new HumanPoseHandler(animator.avatar, animator.transform);
                 int muscleCount = HumanTrait.MuscleCount;
                 string[] muscleNames = HumanTrait.MuscleName;
                 float hScale = Mathf.Max(0.1f, animator.humanScale);
@@ -7428,20 +7456,16 @@ namespace VRGame.Editor.PipelineTools
                     }
                 }
 
-                var bakeMesh = new Mesh();
-                var allSmrs = charGo.GetComponentsInChildren<SkinnedMeshRenderer>(false);
+                bakeMesh = new Mesh();
                 var faceHeadSmrs = new List<SkinnedMeshRenderer>();
                 var hairSmrs = new List<SkinnedMeshRenderer>();
                 var allHairSmrs = new List<SkinnedMeshRenderer>();
-                var savedSmrForce = new bool[allSmrs.Length];
-                var savedSmrOff = new bool[allSmrs.Length];
                 var smrNamesLog = new List<string>();
                 for (int si = 0; si < allSmrs.Length; si++)
                 {
-                    savedSmrForce[si] = allSmrs[si].forceMatrixRecalculationPerRender;
-                    savedSmrOff[si] = allSmrs[si].updateWhenOffscreen;
                     allSmrs[si].forceMatrixRecalculationPerRender = true;
                     allSmrs[si].updateWhenOffscreen = true;
+                    allSmrs[si].quality = SkinQuality.Bone4;
                     smrNamesLog.Add(allSmrs[si].name);
                     if (allSmrs[si] == bodySmr) continue;
                     string sn = allSmrs[si].name;
@@ -7458,10 +7482,9 @@ namespace VRGame.Editor.PipelineTools
                         faceHeadSmrs.Add(allSmrs[si]);
                 }
                 Debug.Log($"SUPINE_DERIVE_SMRS: All=[{string.Join(",", smrNamesLog)}] Face=[{string.Join(",", faceHeadSmrs.Select(s => s.name))}] HairBase=[{string.Join(",", hairSmrs.Select(s => s.name))}] AllHair=[{string.Join(",", allHairSmrs.Select(s => s.name))}]");
-                bool savedForce = bodySmr.forceMatrixRecalculationPerRender;
-                bool savedOff = bodySmr.updateWhenOffscreen;
                 bodySmr.forceMatrixRecalculationPerRender = true;
                 bodySmr.updateWhenOffscreen = true;
+                bodySmr.quality = SkinQuality.Bone4;
 
                 // 1. Calibrate upright T-pose limb lengths, zero-twist rest frames, and exact ankle-to-sole thickness
                 HumanPose tpose = new HumanPose
@@ -7627,7 +7650,6 @@ namespace VRGame.Editor.PipelineTools
                 var sb = charGo.GetComponentInChildren<SoftBodyBreastController>(true);
                 var rig = charGo.GetComponentInChildren<SelfHandBreastRigController>(true);
                 var gpz = charGo.GetComponentInChildren<GPZOpenXRContactBridge>(true);
-                var springs = charGo.GetComponentsInChildren<VRM.VRMSpringBone>(true);
                 foreach (var sp in springs) { sp.m_updateType = VRM.VRMSpringBone.SpringBoneUpdateType.Manual; sp.Setup(force: true); }
                 if (sb != null) { sb.EnsurePreset(); sb.ApplyBodyShape(); sb.SyncSpringBoneFromPreset(); sb.StepSoftBody(1f / 30f); }
                 if (rig != null) { rig.CacheReferences(); rig.CalibrateSurfaceSockets(true); }
@@ -8829,19 +8851,34 @@ namespace VRGame.Editor.PipelineTools
                         minFaceY * 1000f, minHairSkullY * 1000f, minHairAllY * 1000f, minArmY * 1000f, maxHandDispMm, maxBreastDispMm) + "}");
                 }
 
-                for (int si = 0; si < allSmrs.Length; si++)
-                {
-                    if (allSmrs[si] != null)
-                    {
-                        allSmrs[si].forceMatrixRecalculationPerRender = savedSmrForce[si];
-                        allSmrs[si].updateWhenOffscreen = savedSmrOff[si];
-                    }
-                }
-                bodySmr.forceMatrixRecalculationPerRender = savedForce;
-                bodySmr.updateWhenOffscreen = savedOff;
-                UnityEngine.Object.DestroyImmediate(bakeMesh);
-
                 Debug.Log("RESULT_JSON:{\"status\":\"ok\",\"variant\":\"" + charGo.name + "\",\"clips\":[" + string.Join(",", resultClips) + "]}");
+                }
+                finally
+                {
+                    handler?.Dispose();
+                    if (bakeMesh != null) UnityEngine.Object.DestroyImmediate(bakeMesh);
+                    for (int si = 0; si < allSmrs.Length; si++)
+                    {
+                        if (allSmrs[si] != null)
+                        {
+                            allSmrs[si].forceMatrixRecalculationPerRender = savedSmrForce[si];
+                            allSmrs[si].updateWhenOffscreen = savedSmrOff[si];
+                            allSmrs[si].quality = savedSmrQuality[si];
+                        }
+                    }
+                    if (bodySmr != null)
+                    {
+                        bodySmr.forceMatrixRecalculationPerRender = savedForce;
+                        bodySmr.updateWhenOffscreen = savedOff;
+                        bodySmr.quality = savedBodyQuality;
+                    }
+                    for (int si = 0; si < springs.Length; si++)
+                        if (springs[si] != null) springs[si].m_updateType = savedSpringTypes[si];
+                    animator.enabled = prevAnimEnabled;
+                    animator.applyRootMotion = prevAnimRootMotion;
+                    animator.cullingMode = prevAnimCulling;
+                }
+
                 EditorApplication.Exit(0);
             }
             catch (Exception ex)

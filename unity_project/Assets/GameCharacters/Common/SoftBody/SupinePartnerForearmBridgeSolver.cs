@@ -12,7 +12,7 @@ namespace VRGame.SoftBody
     ///   - Pelvis (Hips), lumbar/thoracic spine arch, and 2-bone knee flexion continuously following
     ///     Milltina's upward/downward forearm motion on every frame.
     /// </summary>
-    public sealed class SupinePartnerForearmBridgeSolver
+    public sealed class SupinePartnerForearmBridgeSolver : IDisposable
     {
         public struct Config
         {
@@ -139,6 +139,11 @@ namespace VRGame.SoftBody
         private Vector3 _negXThighDirBase, _negXShinDirBase, _negXLegFwdBase;
         private Vector3 _posXThighDirBase, _posXShinDirBase, _posXLegFwdBase;
 
+        private Transform _cachedMillLShoulder, _cachedMillRShoulder;
+        private Quaternion _baseMillLShoulderLocalRot, _baseMillRShoulderLocalRot;
+        private Quaternion _lastSolvedMillLShoulderLocalRot, _lastSolvedMillRShoulderLocalRot;
+        private bool _hasSolvedMillLShoulder, _hasSolvedMillRShoulder;
+
         public bool IsInitialized { get; private set; }
 
         /// <summary>
@@ -218,6 +223,8 @@ namespace VRGame.SoftBody
 
             // Measure upright height and exact sole offset below Foot bone while standing flat on floor
             var tmpBake = new Mesh();
+            try
+            {
             Vector3 upMin = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue);
             Vector3 upMax = new Vector3(float.MinValue, float.MinValue, float.MinValue);
             float footSoleBelowAnkleY = 0.075f;
@@ -581,8 +588,12 @@ namespace VRGame.SoftBody
                 CalibratedThighWorstVert = wThigh;
             }
 
-            UnityEngine.Object.DestroyImmediate(tmpBake);
             IsInitialized = true;
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(tmpBake);
+            }
         }
 
         /// <summary>
@@ -1433,12 +1444,51 @@ namespace VRGame.SoftBody
             if (upperArm == null || lowerArm == null || hand == null || partnerUpperLeg == null || partnerKnee == null) return;
 
             // 1) Natural shoulder opening outward & slightly down so elbows drop cleanly below the partner's thighs
+            //    Idempotency guard prevents repeated calls without an intervening Animator evaluation from accumulating rotation.
             if (shoulder != null)
             {
+                if (isLeftArm)
+                {
+                    if (_hasSolvedMillLShoulder && _cachedMillLShoulder == shoulder &&
+                        Quaternion.Angle(shoulder.localRotation, _lastSolvedMillLShoulderLocalRot) < 0.05f)
+                    {
+                        shoulder.localRotation = _baseMillLShoulderLocalRot;
+                    }
+                    else
+                    {
+                        _cachedMillLShoulder = shoulder;
+                        _baseMillLShoulderLocalRot = shoulder.localRotation;
+                    }
+                }
+                else
+                {
+                    if (_hasSolvedMillRShoulder && _cachedMillRShoulder == shoulder &&
+                        Quaternion.Angle(shoulder.localRotation, _lastSolvedMillRShoulderLocalRot) < 0.05f)
+                    {
+                        shoulder.localRotation = _baseMillRShoulderLocalRot;
+                    }
+                    else
+                    {
+                        _cachedMillRShoulder = shoulder;
+                        _baseMillRShoulderLocalRot = shoulder.localRotation;
+                    }
+                }
+
                 if (Mathf.Abs(cfg.ShoulderOutDeg) > 0.01f)
                     shoulder.rotation = Quaternion.AngleAxis(-sideSign * cfg.ShoulderOutDeg, Vector3.up) * shoulder.rotation;
                 if (Mathf.Abs(cfg.ShoulderDownDeg) > 0.01f)
                     shoulder.rotation = Quaternion.AngleAxis(-sideSign * cfg.ShoulderDownDeg, Vector3.forward) * shoulder.rotation;
+
+                if (isLeftArm)
+                {
+                    _lastSolvedMillLShoulderLocalRot = shoulder.localRotation;
+                    _hasSolvedMillLShoulder = true;
+                }
+                else
+                {
+                    _lastSolvedMillRShoulderLocalRot = shoulder.localRotation;
+                    _hasSolvedMillRShoulder = true;
+                }
             }
 
             // 2) Compute exact baked-skin contact point on partner's thigh at GrabThighT & GrabWrapDeg
@@ -2017,6 +2067,18 @@ namespace VRGame.SoftBody
         }
 
         private Mesh _runtimeSurfaceBakeMesh;
+
+        public void Dispose()
+        {
+            if (_runtimeSurfaceBakeMesh != null)
+            {
+                if (Application.isPlaying)
+                    UnityEngine.Object.Destroy(_runtimeSurfaceBakeMesh);
+                else
+                    UnityEngine.Object.DestroyImmediate(_runtimeSurfaceBakeMesh);
+                _runtimeSurfaceBakeMesh = null;
+            }
+        }
 
         private static Vector3[] BakeWorldVerts(SkinnedMeshRenderer smr, Mesh tmpBake)
         {

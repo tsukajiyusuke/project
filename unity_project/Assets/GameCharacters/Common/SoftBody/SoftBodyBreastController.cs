@@ -1085,6 +1085,46 @@ namespace VRGame.SoftBody
                     float surfNormSq = Mathf.Clamp01(surfPen / Mathf.Max(0.024f, rigTuning.collisionRadius * 0.50f));
                     contactSquish = Mathf.Max(contactSquish, surfNormSq * _extSupportSquishGain);
                 }
+                else if (dynamicRideSurface)
+                {
+                    if (st.smoothedExtSupportLiftY > 1e-6f || st.smoothedExtSupportFwdSlide > 1e-6f)
+                    {
+                        float rideFollow = 1f - Mathf.Exp(-14f * dt);
+                        st.smoothedExtSupportLiftY = Mathf.Lerp(st.smoothedExtSupportLiftY, 0f, rideFollow);
+                        st.smoothedExtSupportFwdSlide = Mathf.Lerp(st.smoothedExtSupportFwdSlide, 0f, rideFollow);
+                        if (st.smoothedExtSupportLiftY <= 1e-6f) st.smoothedExtSupportLiftY = 0f;
+                        if (st.smoothedExtSupportFwdSlide <= 1e-6f) st.smoothedExtSupportFwdSlide = 0f;
+
+                        if (st.smoothedExtSupportLiftY <= 1e-6f)
+                        {
+                            st.extSupportBasePen = 0f;
+                            st.hasExtSupportBasePen = false;
+                        }
+                        else if (st.hasExtSupportBasePen)
+                        {
+                            st.extSupportBasePen = Mathf.Lerp(st.extSupportBasePen, 0f, 1f - Mathf.Exp(-4f * dt));
+                        }
+
+                        extSupportUpLiftY = st.smoothedExtSupportLiftY;
+                        extSupportFwdSlide = st.smoothedExtSupportFwdSlide;
+
+                        if (extSupportUpLiftY > 1e-6f)
+                            contactPushChest += chestBone.InverseTransformDirection(Vector3.up * extSupportUpLiftY);
+                        if (extSupportFwdSlide > 1e-5f)
+                            contactPushChest += restFwd * extSupportFwdSlide;
+
+                        float liftVelDelta = extSupportUpLiftY - st.prevExtSupportLiftY;
+                        if (Mathf.Abs(liftVelDelta) > 1e-6f)
+                            st.stage1Velocity += chestBone.InverseTransformDirection(Vector3.up * (liftVelDelta * 1.2f));
+                    }
+                    else
+                    {
+                        st.smoothedExtSupportLiftY = 0f;
+                        st.smoothedExtSupportFwdSlide = 0f;
+                        st.extSupportBasePen = 0f;
+                        st.hasExtSupportBasePen = false;
+                    }
+                }
                 st.prevExtSupportLiftY = extSupportUpLiftY;
             }
             else
@@ -1441,7 +1481,7 @@ namespace VRGame.SoftBody
 
             // Convert contact push into smooth deflection tilt in Chest space (avoids sharp upper-slope crease)
             float contactPitchDeg;
-            if (dynamicRideSurface && extSupportRawPen > 1e-4f)
+            if (dynamicRideSurface && (extSupportRawPen > 1e-4f || extSupportUpLiftY > 1e-4f))
             {
                 // Keep breasts draped softly downward by gravity (+0..+5 deg gentle droop) instead of tilting upward
                 // into the chest, so they look heavy, round, and resting naturally on top of the moving waist!

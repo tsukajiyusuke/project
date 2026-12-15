@@ -213,6 +213,40 @@ namespace VRGame.SoftBody
         private Vector3 _rawClipWristWorldL, _rawClipWristWorldR;
         private SupineSpringBoneFloorGuard.Handle _supineFloorGuard;
         private bool _supineFloorGuardActive;
+        private readonly System.Collections.Generic.HashSet<UnityEngine.Object> _supineFloorGuardOwners =
+            new System.Collections.Generic.HashSet<UnityEngine.Object>();
+
+        public UnityEngine.Object ActiveStateBehaviourOwner { get; private set; }
+
+        public void NotifyStateBehaviourActive(UnityEngine.Object owner)
+        {
+            ActiveStateBehaviourOwner = owner;
+        }
+
+        public void NotifyStateBehaviourExit(UnityEngine.Object owner)
+        {
+            if (ActiveStateBehaviourOwner == owner)
+                ActiveStateBehaviourOwner = null;
+        }
+
+        public void RegisterSupineFloorGuardOwner(UnityEngine.Object owner)
+        {
+            if (owner != null) _supineFloorGuardOwners.Add(owner);
+            SetSupineFloorGuardActive(true);
+        }
+
+        public void UnregisterSupineFloorGuardOwner(UnityEngine.Object owner)
+        {
+            if (owner != null) _supineFloorGuardOwners.Remove(owner);
+            if (_supineFloorGuardOwners.Count == 0)
+                SetSupineFloorGuardActive(false);
+        }
+
+        public void ClearAllSupineFloorGuardOwners()
+        {
+            _supineFloorGuardOwners.Clear();
+            SetSupineFloorGuardActive(false);
+        }
 
         public void SetSupineFloorGuardActive(bool active)
         {
@@ -223,7 +257,8 @@ namespace VRGame.SoftBody
                 if (!_bonesCached) CacheReferences();
                 Transform headBone = animator != null ? animator.GetBoneTransform(HumanBodyBones.Head) : null;
                 Vector3 floorCenter = headBone != null ? headBone.position : transform.position;
-                _supineFloorGuard = SupineSpringBoneFloorGuard.Attach(gameObject, floorCenter, floorSurfaceY: 0.024f);
+                float baseFloorY = (animator != null ? animator.transform.position.y : transform.position.y) + 0.024f;
+                _supineFloorGuard = SupineSpringBoneFloorGuard.Attach(gameObject, floorCenter, floorSurfaceY: baseFloorY);
             }
             else
             {
@@ -234,6 +269,8 @@ namespace VRGame.SoftBody
 
         private void OnDestroy()
         {
+            _supineFloorGuardOwners.Clear();
+            ActiveStateBehaviourOwner = null;
             if (_supineFloorGuardActive)
             {
                 SupineSpringBoneFloorGuard.Detach(_supineFloorGuard);

@@ -753,7 +753,29 @@ namespace VRGame.Editor.PipelineTools
 
                 // Attach reusable SelfHandBreastStateBehaviour (3-body-variant auto-fit + self-hand breast grab/squeeze)
                 var selfHandBhv = st.AddStateMachineBehaviour<SelfHandBreastStateBehaviour>();
-                if (IsSeizaForearmLegGrabState(sp.PostureMode, sp.MotionIndex, sp.StateName))
+                if (IsAllFoursSupineGrindState(sp.PostureMode, sp.MotionIndex, sp.StateName))
+                {
+                    selfHandBhv.enableBodyFit = false;
+                    selfHandBhv.bodyFitWeight = 0f;
+                    selfHandBhv.enableSelfHandGrab = false;
+                    selfHandBhv.selfGrabWeight = 0f;
+                    selfHandBhv.underLiftHeightMeters = 0f;
+                    selfHandBhv.squeezeStrength = 0f;
+                    selfHandBhv.liftFollowGain = 0f;
+                    selfHandBhv.palmAdhesionStrength = 0f;
+                    selfHandBhv.blendSpeed = 10.0f;
+                    selfHandBhv.clearOnStateExit = true;
+                    selfHandBhv.overrideContactMode = false;
+                    selfHandBhv.stateContactMode = HandContactMode.BreastSurfaceSocketIK;
+                    selfHandBhv.enableExternalBreastGrab = false;
+                    bool isTwistFollow = IsAllFoursTwistFollowState(sp.PostureMode, sp.MotionIndex, sp.StateName);
+                    selfHandBhv.enableAllFoursPosture = true;
+                    selfHandBhv.supineGroinZOffsetMeters = isTwistFollow ? -0.035f : 0.0f;
+                    selfHandBhv.supinePlugFollowCleavage = isTwistFollow;
+                    selfHandBhv.supinePlugMaxYawDeg = 42.0f;
+                    selfHandBhv.cleavageSocketMode = CleavageSocketMode.Vertical;
+                }
+                else if (IsSeizaForearmLegGrabState(sp.PostureMode, sp.MotionIndex, sp.StateName))
                 {
                     selfHandBhv.enableBodyFit = false;
                     selfHandBhv.bodyFitWeight = 0f;
@@ -2080,9 +2102,10 @@ namespace VRGame.Editor.PipelineTools
 
                     GameObject partnerGo = (GameObject)PrefabUtility.InstantiatePrefab(partnerPrefab);
                     SupineSpringBoneFloorGuard.Handle floorH = default;
+                    KneelingStraddlePartnerSolver kSolver = null;
                     try
                     {
-                        var kSolver = new KneelingStraddlePartnerSolver();
+                        kSolver = new KneelingStraddlePartnerSolver();
                         if (!kSolver.Initialize(partnerGo))
                             throw new InvalidOperationException("Failed to initialize KneelingStraddlePartnerSolver during integration verify.");
                         var kCfg = KneelingStraddlePartnerSolver.Config.Default;
@@ -2268,6 +2291,7 @@ namespace VRGame.Editor.PipelineTools
                     finally
                     {
                         SupineSpringBoneFloorGuard.Detach(floorH);
+                        kSolver?.Dispose();
                         if (partnerGo != null) UnityEngine.Object.DestroyImmediate(partnerGo);
                     }
                 }

@@ -95,12 +95,42 @@ namespace VRGame.SoftBody
             return _cachedCtrl;
         }
 
-        private void PushTargets(SelfHandBreastRigController ctrl, Animator animator, int layerIndex, float stateNormTime = 0f)
+        private void ClearActiveAllFoursIfNeeded()
         {
+            if (_cachedAllFours != null && (_cachedAllFours.HasActiveAllFoursStates || _cachedAllFours.allFoursActive))
+            {
+                _cachedAllFours.ForceClearAllFoursStates();
+                if (_cachedSoftBody != null)
+                {
+                    _cachedSoftBody.ClearExternalPlugCapsule();
+                    _cachedSoftBody.ClearExternalSupportSurface();
+                }
+                if (_cachedGpz != null) _cachedGpz.SetExternalUndersideSquishPlane(false);
+            }
+        }
+
+        private void SyncSupineFloorGuardOwnership(SelfHandBreastRigController ctrl, Animator animator, int layerIndex)
+        {
+            if (enableSupineFloorGuard)
+            {
+                ctrl.RegisterSupineFloorGuardOwner(this);
+            }
+            else if (animator == null || !animator.IsInTransition(layerIndex))
+            {
+                ctrl.ClearAllSupineFloorGuardOwners();
+            }
+        }
+
+        private void PushTargets(SelfHandBreastRigController ctrl, Animator animator, int layerIndex, float stateNormTime = 0f, bool isEnteringOrDestinationState = true)
+        {
+            if (isEnteringOrDestinationState)
+                ctrl.NotifyStateBehaviourActive(this);
+
             if (enableSupinePartnerGrabSqueeze)
             {
+                if (isEnteringOrDestinationState) ClearActiveAllFoursIfNeeded();
                 ctrl.SetInteractionTargets(0f, 0f, 0f, 0f, blendSpeed, 0f, 0f, cleavageSocketMode);
-                ctrl.SetSupineFloorGuardActive(enableSupineFloorGuard);
+                SyncSupineFloorGuardOwnership(ctrl, animator, layerIndex);
                 ctrl.ClearContactModeOverride();
                 ctrl.ClearJointAngleOverrides();
                 if (_cachedSoftBody != null)
@@ -153,30 +183,23 @@ namespace VRGame.SoftBody
                     _cachedGpz.activeSocketMode = cleavageSocketMode;
                 }
                 ctrl.SetInteractionTargets(0f, 0f, 0f, 0f, blendSpeed, 0f, 0f, cleavageSocketMode);
-                ctrl.SetSupineFloorGuardActive(false);
+                if (animator == null || !animator.IsInTransition(layerIndex))
+                    ctrl.ClearAllSupineFloorGuardOwners();
                 ctrl.ClearContactModeOverride();
                 ctrl.ClearJointAngleOverrides();
                 return;
             }
 
-            if (_cachedAllFours != null && (animator == null || !animator.IsInTransition(layerIndex)))
+            if (isEnteringOrDestinationState)
             {
-                if (_cachedAllFours.HasActiveAllFoursStates || _cachedAllFours.allFoursActive)
-                {
-                    _cachedAllFours.ForceClearAllFoursStates();
-                    if (_cachedSoftBody != null)
-                    {
-                        _cachedSoftBody.ClearExternalPlugCapsule();
-                        _cachedSoftBody.ClearExternalSupportSurface();
-                    }
-                    if (_cachedGpz != null) _cachedGpz.SetExternalUndersideSquishPlane(false);
-                }
+                ClearActiveAllFoursIfNeeded();
             }
 
             if (enableExternalBreastGrab)
             {
                 ctrl.SetInteractionTargets(0f, 0f, 0f, 0f, blendSpeed, 0f, 0f, cleavageSocketMode);
-                ctrl.SetSupineFloorGuardActive(false);
+                if (animator == null || !animator.IsInTransition(layerIndex))
+                    ctrl.ClearAllSupineFloorGuardOwners();
                 ctrl.ClearContactModeOverride();
                 ctrl.ClearJointAngleOverrides();
                 if (_cachedSoftBody != null)
@@ -206,7 +229,7 @@ namespace VRGame.SoftBody
                 enableSelfHandGrab ? palmAdhesionStrength : 0f,
                 enableSelfHandGrab ? underLiftHeightMeters : 0f,
                 cleavageSocketMode);
-            ctrl.SetSupineFloorGuardActive(enableSupineFloorGuard);
+            SyncSupineFloorGuardOwnership(ctrl, animator, layerIndex);
 
             if (overrideContactMode)
                 ctrl.SetContactModeOverride(true, stateContactMode);
@@ -237,7 +260,7 @@ namespace VRGame.SoftBody
                 _cachedAllFours.RegisterAllFoursStateEnter(
                     this, supineGroinZOffsetMeters, supinePlugFollowCleavage, supinePlugMaxYawDeg);
             }
-            PushTargets(ctrl, animator, layerIndex, stateInfo.normalizedTime);
+            PushTargets(ctrl, animator, layerIndex, stateInfo.normalizedTime, isEnteringOrDestinationState: true);
         }
 
         public override void OnStateUpdate(Animator animator, AnimatorStateInfo stateInfo, int layerIndex)
@@ -246,34 +269,47 @@ namespace VRGame.SoftBody
             // During a transition, skip the outgoing state so it never overwrites the incoming destination state's targets.
             var ctrl = Resolve(animator);
             if (ctrl == null) return;
+            bool isDest = true;
             if (animator != null && animator.IsInTransition(layerIndex))
             {
                 var nextInfo = animator.GetNextAnimatorStateInfo(layerIndex);
                 if (nextInfo.fullPathHash != 0 && nextInfo.fullPathHash != stateInfo.fullPathHash)
                     return;
+                isDest = (nextInfo.fullPathHash == stateInfo.fullPathHash);
             }
-            PushTargets(ctrl, animator, layerIndex, stateInfo.normalizedTime);
+            PushTargets(ctrl, animator, layerIndex, stateInfo.normalizedTime, isEnteringOrDestinationState: isDest);
         }
 
         public override void OnStateExit(Animator animator, AnimatorStateInfo stateInfo, int layerIndex)
         {
-            if (!clearOnStateExit) return;
             var ctrl = Resolve(animator);
             bool isLastAllFoursState = true;
             if (enableAllFoursPosture && _cachedAllFours != null)
             {
                 isLastAllFoursState = _cachedAllFours.UnregisterAllFoursStateExit(this);
             }
+            if (enableSupineFloorGuard && ctrl != null)
+            {
+                ctrl.UnregisterSupineFloorGuardOwner(this);
+            }
+
+            bool isCurrentOwner = ctrl == null || ctrl.ActiveStateBehaviourOwner == null || ctrl.ActiveStateBehaviourOwner == this;
+            if (ctrl != null)
+            {
+                ctrl.NotifyStateBehaviourExit(this);
+            }
+
+            if (!clearOnStateExit) return;
+
             bool keepActiveAllFours = enableAllFoursPosture && !isLastAllFoursState;
 
-            if (!keepActiveAllFours && ctrl != null)
+            if (!keepActiveAllFours && isCurrentOwner && ctrl != null)
             {
                 ctrl.SetInteractionTargets(0f, 0f, 0f, 0f, blendSpeed, 0f, 0f, CleavageSocketMode.None);
-                if (enableSupineFloorGuard) ctrl.SetSupineFloorGuardActive(false);
                 ctrl.ClearJointAngleOverrides();
                 ctrl.ClearContactModeOverride();
             }
-            if (enableExternalBreastGrab || enableSupinePartnerGrabSqueeze)
+            if ((enableExternalBreastGrab || enableSupinePartnerGrabSqueeze) && isCurrentOwner)
             {
                 if (_cachedSoftBody != null)
                 {

@@ -308,11 +308,16 @@ namespace VRGame.Editor.PipelineTools
             bool prevEnabled = animator.enabled;
             bool prevRootMotion = animator.applyRootMotion;
             AnimatorCullingMode prevCulling = animator.cullingMode;
+            HumanPoseHandler handler = null;
+            AnimationClip savedClip = null;
+
+            try
+            {
             animator.enabled = true;
             animator.applyRootMotion = false;
             animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
 
-            var handler = new HumanPoseHandler(animator.avatar, animator.transform);
+            handler = new HumanPoseHandler(animator.avatar, animator.transform);
             var samples = new FrameSample[numFrames];
 
             // Capture bind/rest Head forward & up in bone-local coordinates using T-pose (all muscles = 0)
@@ -1059,17 +1064,21 @@ namespace VRGame.Editor.PipelineTools
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
 
-            var savedClip = AssetDatabase.LoadAssetAtPath<AnimationClip>(outAnimPath);
+            savedClip = AssetDatabase.LoadAssetAtPath<AnimationClip>(outAnimPath);
             if (savedClip == null || !savedClip.isHumanMotion)
                 throw new InvalidOperationException($"Saved polished clip failed Humanoid check: {outAnimPath}");
-
-            animator.enabled = prevEnabled;
-            animator.applyRootMotion = prevRootMotion;
-            animator.cullingMode = prevCulling;
 
             Debug.Log(string.Format(CultureInfo.InvariantCulture,
                 "POLISH_CLIP_DIAG: Saved={0} Frames={1} FPS={2:F1} SmoothSigma={3:F2}x{4} MaxArmReachRatio={5:F3}",
                 outAnimPath, numFrames, fps, smoothSigmaFrames, smoothPasses, maxArmReachRatioObserved));
+            }
+            finally
+            {
+                handler?.Dispose();
+                animator.enabled = prevEnabled;
+                animator.applyRootMotion = prevRootMotion;
+                animator.cullingMode = prevCulling;
+            }
 
             // Run full diagnostics on the saved polished clip!
             RunDetailedDiagnostics(charGo, animator, savedClip, "POLISHED", matsWithTex, totalMats, errShaders);
@@ -1111,11 +1120,14 @@ namespace VRGame.Editor.PipelineTools
             Transform lUpperArm = animator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
             Transform rUpperArm = animator.GetBoneTransform(HumanBodyBones.RightUpperArm);
             Transform lLowerArm = animator.GetBoneTransform(HumanBodyBones.LeftLowerArm);
+            Transform rLowerArm = animator.GetBoneTransform(HumanBodyBones.RightLowerArm);
 
             // Measure T-pose canonical local axes for Hips, Spine, Chest, Head
-            var handler = new HumanPoseHandler(animator.avatar, animator.transform);
-            var tp = new HumanPose { bodyPosition = new Vector3(0, 1, 0), bodyRotation = Quaternion.identity, muscles = new float[HumanTrait.MuscleCount] };
-            handler.SetHumanPose(ref tp);
+            using (var handler = new HumanPoseHandler(animator.avatar, animator.transform))
+            {
+                var tp = new HumanPose { bodyPosition = new Vector3(0, 1, 0), bodyRotation = Quaternion.identity, muscles = new float[HumanTrait.MuscleCount] };
+                handler.SetHumanPose(ref tp);
+            }
             Vector3 hipsLocalUp = hips != null ? hips.InverseTransformDirection(animator.transform.up).normalized : Vector3.up;
             Vector3 spineLocalUp = spine != null ? spine.InverseTransformDirection(animator.transform.up).normalized : Vector3.up;
             Vector3 chestLocalUp = chest != null ? chest.InverseTransformDirection(animator.transform.up).normalized : Vector3.up;
@@ -1126,6 +1138,9 @@ namespace VRGame.Editor.PipelineTools
             float armFullLen = (lUpperArm != null && lLowerArm != null && lHand != null)
                 ? Vector3.Distance(lUpperArm.position, lLowerArm.position) + Vector3.Distance(lLowerArm.position, lHand.position)
                 : 0.48f;
+            float rArmFullLen = (rUpperArm != null && rLowerArm != null && rHand != null)
+                ? Vector3.Distance(rUpperArm.position, rLowerArm.position) + Vector3.Distance(rLowerArm.position, rHand.position)
+                : armFullLen;
             float thighLen = (lUpperLeg != null && lKnee != null) ? Vector3.Distance(lUpperLeg.position, lKnee.position) : 0.33f;
             float shinLen = (lKnee != null && lFoot != null) ? Vector3.Distance(lKnee.position, lFoot.position) : 0.33f;
 
@@ -1205,6 +1220,8 @@ namespace VRGame.Editor.PipelineTools
 
                     if (lUpperArm != null && lHand != null && armFullLen > 1e-4f)
                         maxArmReach = Mathf.Max(maxArmReach, Vector3.Distance(lUpperArm.position, lHand.position) / armFullLen);
+                    if (rUpperArm != null && rHand != null && rArmFullLen > 1e-4f)
+                        maxArmReach = Mathf.Max(maxArmReach, Vector3.Distance(rUpperArm.position, rHand.position) / rArmFullLen);
 
                     if (lUpperArm != null && rUpperArm != null)
                     {
@@ -1920,10 +1937,19 @@ namespace VRGame.Editor.PipelineTools
                         {
                             Keyframe k = keys[i];
                             float t = Mathf.Clamp01((k.value - mn) / span); // 0=upper (flexed min), 1=lower (extended max)
-                            float nv = Mathf.Clamp(k.value + upperOffset * (1f - t) + lowerExtend * t, -1.0f, 1.0f);
+                            float rawVal = k.value + upperOffset * (1f - t) + lowerExtend * t;
+                            float nv = Mathf.Clamp(rawVal, -1.0f, 1.0f);
                             k.value = nv;
-                            k.inTangent *= scale;
-                            k.outTangent *= scale;
+                            if (rawVal < -1.0f || rawVal > 1.0f)
+                            {
+                                k.inTangent = 0f;
+                                k.outTangent = 0f;
+                            }
+                            else
+                            {
+                                k.inTangent *= scale;
+                                k.outTangent *= scale;
+                            }
                             newKeys[i] = k;
                             if (nv < rMin) rMin = nv;
                             if (nv > rMax) rMax = nv;
@@ -1932,6 +1958,13 @@ namespace VRGame.Editor.PipelineTools
                         {
                             oldMin = mn; oldMax = mx; newMin = rMin; newMax = rMax;
                             recordedStats = true;
+                        }
+                        else
+                        {
+                            oldMin = Mathf.Min(oldMin, mn);
+                            oldMax = Mathf.Max(oldMax, mx);
+                            newMin = Mathf.Min(newMin, rMin);
+                            newMax = Mathf.Max(newMax, rMax);
                         }
                         AnimationUtility.SetEditorCurve(outClip, b, new AnimationCurve(newKeys));
                     }
@@ -1942,7 +1975,13 @@ namespace VRGame.Editor.PipelineTools
                         for (int i = 0; i < keys.Length; i++)
                         {
                             Keyframe k = keys[i];
-                            k.value = Mathf.Clamp(k.value + armDownBias, -1.0f, 1.0f);
+                            float rawVal = k.value + armDownBias;
+                            k.value = Mathf.Clamp(rawVal, -1.0f, 1.0f);
+                            if (rawVal < -1.0f || rawVal > 1.0f)
+                            {
+                                k.inTangent = 0f;
+                                k.outTangent = 0f;
+                            }
                             newKeys[i] = k;
                         }
                         AnimationUtility.SetEditorCurve(outClip, b, new AnimationCurve(newKeys));
