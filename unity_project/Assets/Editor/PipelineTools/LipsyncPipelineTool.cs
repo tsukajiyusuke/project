@@ -2201,6 +2201,7 @@ namespace VRGame.Editor.PipelineTools
             Texture2D tileTex = null;
             Texture2D sheetTex = null;
             List<(Material mat, Shader origSh, int origQ)> swappedMats = null;
+            FaceAlphaBatchOverride faceAlphaOverride = null;
             var origForceRecalc = new List<(SkinnedMeshRenderer smr, bool force, bool offscreen)>();
 
             try
@@ -2220,6 +2221,7 @@ namespace VRGame.Editor.PipelineTools
                 float camFov = ParseFloat(GetArg(args, "-fov", "24.0"), 24f);
                 float camDist = ParseFloat(GetArg(args, "-camDist", "0.40"), 0.40f);
                 float focusYOffset = ParseFloat(GetArg(args, "-focusYOffset", "0.026"), 0.026f);
+                float eyePitchUpDeg = ParseFloat(GetArg(args, "-eyePitchUpDeg", "0.0"), 0f);
 
                 if (string.IsNullOrWhiteSpace(itemsSpec))
                     throw new ArgumentException("Missing required argument: -items \"LABEL:shape=weight+...|...\"");
@@ -2283,6 +2285,7 @@ namespace VRGame.Editor.PipelineTools
                 if (errShaders > 0 || matsWithTex < matsTotal)
                     throw new InvalidOperationException($"Material gate failed: MatsWithTex={matsWithTex}/{matsTotal} ErrShaders={errShaders}");
 
+                faceAlphaOverride = SwapFaceAlphaToUrpTransparentForBatchmode(faceSmr);
                 swappedMats = UnityPreviewRecorderTool.SwapTransparentLilToonForBatchmode(smrs);
                 foreach (var smr in smrs)
                 {
@@ -2293,6 +2296,22 @@ namespace VRGame.Editor.PipelineTools
 
                 Transform headBone = FindHeadBone(targetRoot);
                 if (headBone == null) throw new InvalidOperationException("Head bone not found on " + targetRoot.name);
+                if (Mathf.Abs(eyePitchUpDeg) > 1e-3f)
+                {
+                    Transform lEye = FindChildBoneByName(targetRoot, "LeftEye");
+                    Transform rEye = FindChildBoneByName(targetRoot, "RightEye");
+                    Vector3 rightW = (lEye != null && rEye != null) ? (rEye.position - lEye.position).normalized : headBone.right;
+                    if (lEye != null)
+                    {
+                        Vector3 ax = lEye.parent != null ? lEye.parent.InverseTransformDirection(rightW).normalized : rightW;
+                        lEye.localRotation = Quaternion.AngleAxis(-eyePitchUpDeg, ax) * lEye.localRotation;
+                    }
+                    if (rEye != null)
+                    {
+                        Vector3 ax = rEye.parent != null ? rEye.parent.InverseTransformDirection(rightW).normalized : rightW;
+                        rEye.localRotation = Quaternion.AngleAxis(-eyePitchUpDeg, ax) * rEye.localRotation;
+                    }
+                }
                 Vector3 faceFocus = headBone.position + Vector3.up * focusYOffset;
                 Vector3 charForward = targetRoot.transform.forward;
                 Vector3 charRight = targetRoot.transform.right;
@@ -2422,6 +2441,7 @@ namespace VRGame.Editor.PipelineTools
                     }
                 }
                 UnityPreviewRecorderTool.RestoreSwappedMaterials(swappedMats);
+                RestoreFaceAlphaOverride(faceAlphaOverride);
                 if (sheetTex != null) UnityEngine.Object.DestroyImmediate(sheetTex);
                 if (rt != null) { rt.Release(); UnityEngine.Object.DestroyImmediate(rt); }
                 if (tileTex != null) UnityEngine.Object.DestroyImmediate(tileTex);
@@ -2549,6 +2569,7 @@ namespace VRGame.Editor.PipelineTools
                     exprCtrl.SetExcitedFlag(false);
                     exprCtrl.enableAutoBlink = true;
                     exprCtrl.expressionBlendSec = 0.16f;
+                    exprCtrl.eyePitchTransitionSec = 0.65f;
                     exprCtrl.vowelReleaseSec = 0.06f;
                     exprCtrl.lipsyncMouthSuppressGain = 1.0f;
                     exprCtrl.vowelWeightScale = 1.0f;
@@ -2860,16 +2881,20 @@ namespace VRGame.Editor.PipelineTools
                     simFace.BakeMesh(bakedZero);
                     Vector3[] vertsZero = bakedZero.vertices;
 
-                    // Play n_climax_1 -> verify FX24 (option_kasumi_1) + 30 deg upward eye rotation!
+                    // Play n_climax_1 -> verify FX24 (option_kasumi_1) + E16=30% + smooth S-curve 30 deg upward eye rotation!
                     simCtrl.StartVirtualClip("n_climax_1");
                     bool measuredAtPeak = false;
+                    float climaxMinP3 = 100f;
+                    float pitchAt020s = 0f;
                     int csf = 0;
                     while (simCtrl.IsSpeaking && csf < 900)
                     {
                         simCtrl.StepSimulation(dt);
                         nClimaxPeakKasumi = Mathf.Max(nClimaxPeakKasumi, GetW(idxKasumi1));
                         nClimaxPeakEyePitch = Mathf.Max(nClimaxPeakEyePitch, simCtrl.CurrentEyePitchUpDeg);
-                        if (!measuredAtPeak && simCtrl.CurrentEyePitchUpDeg >= 29f)
+                        if (csf == 12) pitchAt020s = simCtrl.CurrentEyePitchUpDeg; // ~0.20s into 0.65s ramp: should be smooth mid-transition (2..15 deg), not snapped!
+                        if (csf >= 24 && simCtrl.CurrentBlinkWeight01 < 0.01f) climaxMinP3 = Mathf.Min(climaxMinP3, GetW(idxEyePleasure3));
+                        if (!measuredAtPeak && simCtrl.CurrentEyePitchUpDeg >= 29.5f)
                         {
                             simFace.BakeMesh(bakedUp80);
                             eyeVertDeltaUpMm = MeasureEyeBoneVertexUpwardShiftMm(simFace, bakedZero, bakedUp80, simCtrl.leftEyeBone, simCtrl.rightEyeBone, simRoot.transform.up);
@@ -2877,8 +2902,8 @@ namespace VRGame.Editor.PipelineTools
                         }
                         csf++;
                     }
-                    // After n_climax_1 finishes -> FX24 and 80deg pitch MUST return to 0, while N_ExcitedFlag stays ON!
-                    for (int f = 0; f < 45; f++) simCtrl.StepSimulation(dt);
+                    // After n_climax_1 finishes -> FX24 and 30deg pitch MUST return smoothly to 0, while E16 returns to 100!
+                    for (int f = 0; f < 60; f++) simCtrl.StepSimulation(dt);
                     bool postClimaxOk = GetW(idxKasumi1) < 1.0f
                         && simCtrl.CurrentEyePitchUpDeg < 1.0f
                         && GetW(idxEyePleasure3) >= 99f
@@ -2906,15 +2931,19 @@ namespace VRGame.Editor.PipelineTools
                             otherNExcClipsOk = false;
                     }
 
+                    bool smoothRampOk = pitchAt020s > 1.5f && pitchAt020s < 16f;
+                    bool climaxEyeOpenOk = climaxMinP3 >= 29.0f && climaxMinP3 <= 31.5f;
                     testNExcitedPass = nExcSilentOk
                         && nClimaxPeakKasumi >= 95f
                         && nClimaxPeakEyePitch >= 29.5f
                         && nClimaxPeakEyePitch <= 30.5f
+                        && smoothRampOk
+                        && climaxEyeOpenOk
                         && eyeVertDeltaUpMm > 1.0f
                         && postClimaxOk
                         && otherNExcClipsOk;
 
-                    Debug.Log($"LIPSYNC_INTEGRATE_TEST: Test6_NSeriesExcitedAndClimax={(testNExcitedPass ? "PASS" : "FAIL")} silentOk={nExcSilentOk} climaxKasumi={nClimaxPeakKasumi.ToString("F1", CultureInfo.InvariantCulture)} climaxPitch={nClimaxPeakEyePitch.ToString("F1", CultureInfo.InvariantCulture)}deg eyeUpVertShift=+{eyeVertDeltaUpMm.ToString("F2", CultureInfo.InvariantCulture)}mm postClimaxOk={postClimaxOk} otherClipsOk={otherNExcClipsOk}");
+                    Debug.Log($"LIPSYNC_INTEGRATE_TEST: Test6_NSeriesExcitedAndClimax={(testNExcitedPass ? "PASS" : "FAIL")} silentOk={nExcSilentOk} climaxKasumi={nClimaxPeakKasumi.ToString("F1", CultureInfo.InvariantCulture)} climaxE16={climaxMinP3.ToString("F1", CultureInfo.InvariantCulture)} pitch@0.2s={pitchAt020s.ToString("F1", CultureInfo.InvariantCulture)}deg climaxPitch={nClimaxPeakEyePitch.ToString("F1", CultureInfo.InvariantCulture)}deg eyeUpVertShift=+{eyeVertDeltaUpMm.ToString("F2", CultureInfo.InvariantCulture)}mm postClimaxOk={postClimaxOk} otherClipsOk={otherNExcClipsOk}");
                 }
                 finally
                 {
@@ -3187,13 +3216,14 @@ namespace VRGame.Editor.PipelineTools
                 new FacialExpressionPreset
                 {
                     presetId = CharacterVoiceExpressionLibrary.PresetNClimaxOverlay,
-                    description = "N-series speaking-only overlay for n_climax: FX 24 (option_kasumi_1) + 30 deg upward eye rotation",
+                    description = "N-series speaking-only overlay for n_climax: E16=30% + FX 24 (option_kasumi_1) + smooth 30 deg upward eye rotation",
                     enableRandomBlink = true,
                     blinkBlendShapeName = "eye_close",
                     blinkWeight = 100f,
                     eyePitchUpDeg = 30f,
                     shapes = new List<BlendShapeWeightTarget>
                     {
+                        new BlendShapeWeightTarget("eye_pleasure_3", 30f, BlendShapeLayer.Eye),
                         new BlendShapeWeightTarget("option_kasumi_1", 100f, BlendShapeLayer.Effect),
                     },
                 },
@@ -3699,8 +3729,8 @@ namespace VRGame.Editor.PipelineTools
                             else if (f < seg4Start)
                             {
                                 segTag = exprCtrl.IsSpeaking
-                                    ? $"[3/4] N-CLIMAX {excitedClipId.ToUpperInvariant()} (FX24 + EYE UP 30)"
-                                    : "[3/4] N-CLIMAX END (FX24 OFF / EYE 0)";
+                                    ? $"[3/4] N-CLIMAX {excitedClipId.ToUpperInvariant()} (E16=30+FX24+UP30)"
+                                    : "[3/4] N-CLIMAX END (E16=100 / EYE 0)";
                                 badgeCol = new Color32(255, 130, 180, 255);
                             }
                             else

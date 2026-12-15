@@ -44,6 +44,8 @@ namespace VRGame.Lipsync
         [Header("Transition & Lipsync")]
         [Tooltip("Smooth blend duration (seconds) when transitioning between expression presets.")]
         [Min(0.01f)] public float expressionBlendSec = 0.16f;
+        [Tooltip("Smooth S-curve transition duration (seconds) for upward eyeball pitch (e.g. 0 <-> 30 deg).")]
+        [Min(0.05f)] public float eyePitchTransitionSec = 0.65f;
         [Tooltip("Smooth close time (seconds) for vowel BlendShapes after speech stops.")]
         [Min(0.01f)] public float vowelReleaseSec = 0.06f;
         [Range(0f, 1f)] public float lipsyncMouthSuppressGain = 1.0f;
@@ -84,6 +86,9 @@ namespace VRGame.Lipsync
         private Quaternion _leftEyeBaseLocalRot = Quaternion.identity;
         private Quaternion _rightEyeBaseLocalRot = Quaternion.identity;
         private float _currentEyePitchUpDeg = 0f;
+        private float _eyePitchStartDeg = 0f;
+        private float _eyePitchTargetDeg = 0f;
+        private float _eyePitchProgress = 1f;
 
         // Active voice playback state
         private VoiceClipEntry _activeClip;
@@ -443,6 +448,9 @@ namespace VRGame.Lipsync
                 _managedShapes[i] = st;
             }
             _currentEyePitchUpDeg = GetCombinedTargetEyePitchUpDeg(basePreset, overlayPreset);
+            _eyePitchStartDeg = _currentEyePitchUpDeg;
+            _eyePitchTargetDeg = _currentEyePitchUpDeg;
+            _eyePitchProgress = 1f;
             ApplyAllBlendShapesAndEyes();
         }
 
@@ -469,6 +477,9 @@ namespace VRGame.Lipsync
             _blinkElapsedSec = 0f;
             _currentBlink01 = 0f;
             _currentEyePitchUpDeg = 0f;
+            _eyePitchStartDeg = 0f;
+            _eyePitchTargetDeg = 0f;
+            _eyePitchProgress = 1f;
             ApplyEyeBonePitch(0f);
         }
 
@@ -564,9 +575,23 @@ namespace VRGame.Lipsync
             }
 
             float targetPitchUp = GetCombinedTargetEyePitchUpDeg(basePreset, overlayPreset);
-            _currentEyePitchUpDeg = Mathf.Lerp(_currentEyePitchUpDeg, targetPitchUp, blendAlpha);
-            if (Mathf.Abs(_currentEyePitchUpDeg - targetPitchUp) < 0.05f)
-                _currentEyePitchUpDeg = targetPitchUp;
+            if (Mathf.Abs(targetPitchUp - _eyePitchTargetDeg) > 1e-3f)
+            {
+                _eyePitchStartDeg = _currentEyePitchUpDeg;
+                _eyePitchTargetDeg = targetPitchUp;
+                _eyePitchProgress = 0f;
+            }
+            if (_eyePitchProgress < 1f)
+            {
+                float dur = Mathf.Max(0.05f, eyePitchTransitionSec);
+                _eyePitchProgress = Mathf.Clamp01(_eyePitchProgress + safeDt / dur);
+                float smoothT = Mathf.SmoothStep(0f, 1f, _eyePitchProgress);
+                _currentEyePitchUpDeg = Mathf.Lerp(_eyePitchStartDeg, _eyePitchTargetDeg, smoothT);
+            }
+            else
+            {
+                _currentEyePitchUpDeg = _eyePitchTargetDeg;
+            }
 
             // 4. Advance random blink state machine (latches blink shape per blink cycle)
             UpdateBlink(safeDt, basePreset);
@@ -624,23 +649,33 @@ namespace VRGame.Lipsync
             basePreset = library.FindPreset(library.defaultIdlePresetId);
         }
 
-        private static float GetPresetTargetWeight(FacialExpressionPreset preset, string shapeName)
+        private static bool TryGetPresetTargetWeight(FacialExpressionPreset preset, string shapeName, out float weight)
         {
-            if (preset == null || preset.shapes == null) return 0f;
+            weight = 0f;
+            if (preset == null || preset.shapes == null) return false;
             for (int i = 0; i < preset.shapes.Count; i++)
             {
                 BlendShapeWeightTarget t = preset.shapes[i];
                 if (t != null && string.Equals(t.blendShapeName, shapeName, StringComparison.Ordinal))
-                    return Mathf.Clamp(t.weight, 0f, 100f);
+                {
+                    weight = Mathf.Clamp(t.weight, 0f, 100f);
+                    return true;
+                }
             }
-            return 0f;
+            return false;
+        }
+
+        private static float GetPresetTargetWeight(FacialExpressionPreset preset, string shapeName)
+        {
+            return TryGetPresetTargetWeight(preset, shapeName, out float w) ? w : 0f;
         }
 
         private static float GetCombinedTargetWeight(FacialExpressionPreset basePreset, FacialExpressionPreset overlayPreset, string shapeName)
         {
-            float baseW = GetPresetTargetWeight(basePreset, shapeName);
-            float overW = GetPresetTargetWeight(overlayPreset, shapeName);
-            return Mathf.Clamp(Mathf.Max(baseW, overW), 0f, 100f);
+            // Explicit overlay entries take precedence over base preset weights (e.g. n_climax setting eye_pleasure_3 to 30%).
+            if (TryGetPresetTargetWeight(overlayPreset, shapeName, out float overW))
+                return overW;
+            return GetPresetTargetWeight(basePreset, shapeName);
         }
 
         private static float GetCombinedTargetEyePitchUpDeg(FacialExpressionPreset basePreset, FacialExpressionPreset overlayPreset)
