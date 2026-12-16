@@ -1756,7 +1756,7 @@ namespace VRGame.Editor.PipelineTools
             [' '] = new byte[] { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 },
         };
 
-        private static void DrawPixelTextTopDown(Texture2D tex, int x, int yFromTop, int scale, string text, Color32 color)
+        internal static void DrawPixelTextTopDown(Texture2D tex, int x, int yFromTop, int scale, string text, Color32 color)
         {
             if (string.IsNullOrEmpty(text)) return;
             int h = tex.height;
@@ -4474,7 +4474,7 @@ namespace VRGame.Editor.PipelineTools
             cam.transform.LookAt(focus, Vector3.up);
         }
 
-        private static void FillRect(Texture2D tex, int x, int y, int w, int h, Color32 col)
+        internal static void FillRect(Texture2D tex, int x, int y, int w, int h, Color32 col)
         {
             if (w <= 0 || h <= 0) return;
             var px = new Color32[w * h];
