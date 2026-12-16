@@ -927,7 +927,8 @@ namespace VRGame.SoftBody
             out float upperBackMinY,
             out float legMinY,
             Mesh reusableBakeMesh = null,
-            bool groundLegsAndArms = true)
+            bool groundLegsAndArms = true,
+            float kneeRollDeg = 12f)
         {
             if (!IsInitialized) throw new InvalidOperationException("SupinePartnerForearmBridgeSolver is not initialized.");
 
@@ -947,7 +948,7 @@ namespace VRGame.SoftBody
             _hips.position = new Vector3(CalibratedBaseHipsPos.x, _hips.position.y, CalibratedBaseHipsPos.z + worldShiftZ);
 
             float spreadRad = Mathf.Clamp(legSpreadDeg, 4f, 65f) * Mathf.Deg2Rad;
-            float flexRad = Mathf.Clamp(kneeFlexDeg, 1f, 82f) * Mathf.Deg2Rad;
+            float flexRad = Mathf.Clamp(kneeFlexDeg, 1f, 130f) * Mathf.Deg2Rad;
 
             void PoseBothLegs(float ankleY)
             {
@@ -955,13 +956,13 @@ namespace VRGame.SoftBody
                     _negXUpperLeg, _negXKnee, _negXFoot,
                     _baseNegXUpperLegRot, _baseNegXKneeRot, _baseNegXFootLocalRot,
                     _negXThighDirBase, _negXShinDirBase, _negXLegFwdBase,
-                    sideSign: -1f, spreadRad: spreadRad, flexRad: flexRad, targetAnkleY: ankleY);
+                    sideSign: -1f, spreadRad: spreadRad, flexRad: flexRad, targetAnkleY: ankleY, kneeRollDeg: kneeRollDeg);
 
                 PoseSingleExtendedLeg(
                     _posXUpperLeg, _posXKnee, _posXFoot,
                     _basePosXUpperLegRot, _basePosXKneeRot, _basePosXFootLocalRot,
                     _posXThighDirBase, _posXShinDirBase, _posXLegFwdBase,
-                    sideSign: +1f, spreadRad: spreadRad, flexRad: flexRad, targetAnkleY: ankleY);
+                    sideSign: +1f, spreadRad: spreadRad, flexRad: flexRad, targetAnkleY: ankleY, kneeRollDeg: kneeRollDeg);
             }
 
             Mesh tmp = reusableBakeMesh ?? new Mesh();
@@ -1136,7 +1137,8 @@ namespace VRGame.SoftBody
             Mesh reusableBakeMesh = null,
             GravitySpineAngles? warmStart = null,
             bool fastRefine = false,
-            float maxPelvisMeshTiltDeg = 999f)
+            float maxPelvisMeshTiltDeg = 999f,
+            float kneeRollDeg = 12f)
         {
             Mesh tmp = reusableBakeMesh ?? new Mesh();
             upperBackMinY = 0f;
@@ -1216,7 +1218,7 @@ namespace VRGame.SoftBody
                     out float outLegMinY)
                 {
                     ApplyGravityDrapedExtendedLegsPose(cand, legSpreadDeg, worldShiftZ, kneeFlexDeg, heelTargetFloorY,
-                        out outBackMinY, out outLegMinY, tmp, groundFull);
+                        out outBackMinY, out outLegMinY, tmp, groundFull, kneeRollDeg);
 
                     float hipsZ = _hips.position.z;
                     float hipsX = _hips.position.x;
@@ -1391,6 +1393,11 @@ namespace VRGame.SoftBody
                     var seeds = lockHorizontalPelvis
                         ? new GravitySpineAngles[]
                         {
+                            new GravitySpineAngles { HipsDeg = _nativeHipsPitchDeg, SpineDeg = 0f,  ChestDeg = 0f,  UpperChestDeg = 0f },
+                            new GravitySpineAngles { HipsDeg = _nativeHipsPitchDeg, SpineDeg = 8f,  ChestDeg = 6f,  UpperChestDeg = 1f },
+                            new GravitySpineAngles { HipsDeg = clampedHipsWorldMax, SpineDeg = 12f, ChestDeg = 8f,  UpperChestDeg = 2f },
+                            new GravitySpineAngles { HipsDeg = clampedHipsWorldMax, SpineDeg = 22f, ChestDeg = 16f, UpperChestDeg = 3f },
+                            new GravitySpineAngles { HipsDeg = clampedHipsWorldMax, SpineDeg = 32f, ChestDeg = 24f, UpperChestDeg = 3f },
                             new GravitySpineAngles { HipsDeg = clampedHipsWorldMax, SpineDeg = 35f, ChestDeg = 35f, UpperChestDeg = 4f },
                             new GravitySpineAngles { HipsDeg = clampedHipsWorldMax, SpineDeg = 48f, ChestDeg = 42f, UpperChestDeg = 5f },
                             new GravitySpineAngles { HipsDeg = clampedHipsWorldMax, SpineDeg = 56f, ChestDeg = 48f, UpperChestDeg = 6f },
@@ -1514,7 +1521,8 @@ namespace VRGame.SoftBody
             float sideSign,
             float spreadRad,
             float flexRad,
-            float targetAnkleY)
+            float targetAnkleY,
+            float kneeRollDeg = 12f)
         {
             Vector3 H = upperLeg.position;
             float l1 = Vector3.Distance(upperLeg.position, knee.position);
@@ -1530,8 +1538,8 @@ namespace VRGame.SoftBody
             Vector3 F = H + horizDir * horizLen + new Vector3(0f, dy, 0f);
 
             Vector3 u = (F - H).normalized;
-            // Relaxed supine kneecap direction: upward (+Y) with gentle 12 deg external hip roll (keeps upper thigh low under hands)
-            float rollRad = 12f * Mathf.Deg2Rad;
+            // Relaxed supine kneecap direction: upward (+Y) with gentle external hip roll
+            float rollRad = Mathf.Clamp(kneeRollDeg, 0f, 65f) * Mathf.Deg2Rad;
             Vector3 rawPole = new Vector3(sideSign * Mathf.Sin(rollRad), Mathf.Cos(rollRad), 0f);
             Vector3 v = Vector3.ProjectOnPlane(rawPole, u);
             if (v.sqrMagnitude < 1e-5f) v = Vector3.up;

@@ -6803,6 +6803,8 @@ namespace VRGame.Editor.PipelineTools
                 bool useNarrowSpread = isPlanAOverThigh || isPlanBSoftKnee || isFlatBackPlanB;
                 float minLegSpreadDeg = float.Parse(GetArg(args, "-minLegSpreadDeg", useNarrowSpread ? "20.0" : "20.0"), CultureInfo.InvariantCulture);
                 float maxLegSpreadDeg = float.Parse(GetArg(args, "-maxLegSpreadDeg", useNarrowSpread ? "34.0" : "56.0"), CultureInfo.InvariantCulture);
+                float maxKneeFlexDeg = float.Parse(GetArg(args, "-maxKneeFlexDeg", "72.0"), CultureInfo.InvariantCulture);
+                float partnerKneeRollDeg = float.Parse(GetArg(args, "-partnerKneeRollDeg", "12.0"), CultureInfo.InvariantCulture);
                 float extendedKneeFlexDeg = float.Parse(GetArg(args, "-extendedKneeFlexDeg", "6.0"), CultureInfo.InvariantCulture);
                 float targetArmClearMm = float.Parse(GetArg(args, "-targetArmClearMm", "6.0"), CultureInfo.InvariantCulture);
                 float targetLowerClearMm = float.Parse(GetArg(args, "-targetLowerClearMm", isFlatBackPlanB ? "1.5" : (useNarrowSpread ? "4.0" : "6.0")), CultureInfo.InvariantCulture);
@@ -6812,6 +6814,17 @@ namespace VRGame.Editor.PipelineTools
                 float deepSeizaDropDeg = float.Parse(GetArg(args, "-deepSeizaDropDeg", "0.0"), CultureInfo.InvariantCulture);
                 float deepSeizaTorsoReclineDeg = float.Parse(GetArg(args, "-deepSeizaTorsoReclineDeg", "0.0"), CultureInfo.InvariantCulture);
                 float torsoForwardLeanDeg = float.Parse(GetArg(args, "-torsoForwardLeanDeg", "0.0"), CultureInfo.InvariantCulture);
+                string milltinaSitStyle = GetArg(args, "-milltinaSitStyle", "seiza");
+                bool useWSit = string.Equals(milltinaSitStyle, "wsit", StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(milltinaSitStyle, "girlSit", StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(milltinaSitStyle, "petan", StringComparison.OrdinalIgnoreCase);
+                float wsitThighSpreadDeg = float.Parse(GetArg(args, "-wsitThighSpreadDeg", "10.0"), CultureInfo.InvariantCulture);
+                float wsitThighInternalRollDeg = float.Parse(GetArg(args, "-wsitThighInternalRollDeg", "52.0"), CultureInfo.InvariantCulture);
+                float wsitShinOutDeg = float.Parse(GetArg(args, "-wsitShinOutDeg", "32.0"), CultureInfo.InvariantCulture);
+                float wsitShinRollDeg = float.Parse(GetArg(args, "-wsitShinRollDeg", "72.0"), CultureInfo.InvariantCulture);
+                float wsitFootPlantarDeg = float.Parse(GetArg(args, "-wsitFootPlantarDeg", "66.0"), CultureInfo.InvariantCulture);
+                float wsitFootOutDeg = float.Parse(GetArg(args, "-wsitFootOutDeg", "12.0"), CultureInfo.InvariantCulture);
+                float wsitButtSinkM = float.Parse(GetArg(args, "-wsitButtSinkMm", "2.0"), CultureInfo.InvariantCulture) * 0.001f;
                 float partnerMaxPelvisTiltDeg = float.Parse(GetArg(args, "-partnerMaxPelvisTiltDeg", "999.0"), CultureInfo.InvariantCulture);
                 string partnerPlugAnchorMode = GetArg(args, "-partnerPlugAnchorMode", "crotchHeadward3cm");
                 bool isCrotchUpAnchor = string.Equals(partnerPlugAnchorMode, "crotchUp3cm", StringComparison.OrdinalIgnoreCase);
@@ -6938,6 +6951,50 @@ namespace VRGame.Editor.PipelineTools
                     rig.CalibrateSurfaceSockets(true);
                     gpz.CacheReferences();
                     gpz.CalibrateCleavageSockets(true);
+
+                    // Cache Milltina upright rest-pose leg limb lengths & zero-twist local frames (for W-sitting / girl-sit pose)
+                    Transform mHipsT = animator.GetBoneTransform(HumanBodyBones.Hips);
+                    Transform mChestT = animator.GetBoneTransform(HumanBodyBones.Chest);
+                    Transform mHeadT = animator.GetBoneTransform(HumanBodyBones.Head);
+                    Transform mLUpperLegT = animator.GetBoneTransform(HumanBodyBones.LeftUpperLeg);
+                    Transform mRUpperLegT = animator.GetBoneTransform(HumanBodyBones.RightUpperLeg);
+                    Transform mLKneeT = animator.GetBoneTransform(HumanBodyBones.LeftLowerLeg);
+                    Transform mRKneeT = animator.GetBoneTransform(HumanBodyBones.RightLowerLeg);
+                    Transform mLFootT = animator.GetBoneTransform(HumanBodyBones.LeftFoot);
+                    Transform mRFootT = animator.GetBoneTransform(HumanBodyBones.RightFoot);
+                    Transform mLToesT = animator.GetBoneTransform(HumanBodyBones.LeftToes);
+                    Transform mRToesT = animator.GetBoneTransform(HumanBodyBones.RightToes);
+
+                    float mThighLenL = (mLUpperLegT != null && mLKneeT != null) ? Vector3.Distance(mLUpperLegT.position, mLKneeT.position) : 0.30f;
+                    float mThighLenR = (mRUpperLegT != null && mRKneeT != null) ? Vector3.Distance(mRUpperLegT.position, mRKneeT.position) : 0.30f;
+                    float mShinLenL  = (mLKneeT != null && mLFootT != null) ? Vector3.Distance(mLKneeT.position, mLFootT.position) : 0.30f;
+                    float mShinLenR  = (mRKneeT != null && mRFootT != null) ? Vector3.Distance(mRKneeT.position, mRFootT.position) : 0.30f;
+                    float mLeftSideSign = (mLUpperLegT != null && mRUpperLegT != null && mLUpperLegT.position.x > mRUpperLegT.position.x) ? +1f : -1f;
+
+                    Quaternion ComputeInvRestLimb(Transform a, Transform b)
+                    {
+                        if (a == null || b == null) return Quaternion.identity;
+                        Vector3 d = (b.position - a.position).normalized;
+                        Vector3 f = Vector3.Cross(d, Vector3.right).normalized;
+                        if (f.sqrMagnitude < 1e-5f) f = Vector3.forward;
+                        return Quaternion.Inverse(Quaternion.LookRotation(f, -d)) * a.rotation;
+                    }
+                    Quaternion ComputeInvRestFoot(Transform ft, Transform toes)
+                    {
+                        if (ft == null) return Quaternion.identity;
+                        Vector3 fwd0 = toes != null ? Vector3.ProjectOnPlane(toes.position - ft.position, Vector3.up) : Vector3.forward;
+                        if (fwd0.sqrMagnitude < 1e-5f) fwd0 = Vector3.forward;
+                        else fwd0.Normalize();
+                        return Quaternion.Inverse(Quaternion.LookRotation(fwd0, Vector3.up)) * ft.rotation;
+                    }
+                    Quaternion invRestUL_L = ComputeInvRestLimb(mLUpperLegT, mLKneeT);
+                    Quaternion invRestUL_R = ComputeInvRestLimb(mRUpperLegT, mRKneeT);
+                    Quaternion invRestLL_L = ComputeInvRestLimb(mLKneeT, mLFootT);
+                    Quaternion invRestLL_R = ComputeInvRestLimb(mRKneeT, mRFootT);
+                    Quaternion invRestFoot_L = ComputeInvRestFoot(mLFootT, mLToesT);
+                    Quaternion invRestFoot_R = ComputeInvRestFoot(mRFootT, mRToesT);
+                    Quaternion restLocalToes_L = (mLFootT != null && mLToesT != null) ? Quaternion.Inverse(mLFootT.rotation) * mLToesT.rotation : Quaternion.identity;
+                    Quaternion restLocalToes_R = (mRFootT != null && mRToesT != null) ? Quaternion.Inverse(mRFootT.rotation) * mRToesT.rotation : Quaternion.identity;
 
                     ComputeSeizaHasamiReferencePlug(
                         charGo, animator,
@@ -7256,7 +7313,14 @@ namespace VRGame.Editor.PipelineTools
                     var millArmVertIdxs = new List<int>();
                     var millForearmVertIdxs = new List<int>();
                     var millTorsoVertIdxs = new List<int>();
+                    var millButtVertIdxs = new List<int>();
                     var millThighVertIdxs = new List<int>();
+                    var millLThighVertIdxs = new List<int>();
+                    var millRThighVertIdxs = new List<int>();
+                    var millLCalfVertIdxs = new List<int>();
+                    var millRCalfVertIdxs = new List<int>();
+                    var millLFootVertIdxs = new List<int>();
+                    var millRFootVertIdxs = new List<int>();
                     var millLowerLegVertIdxs = new List<int>();
                     if (bodySmr != null && bodySmr.sharedMesh != null)
                     {
@@ -7298,16 +7362,30 @@ namespace VRGame.Editor.PipelineTools
                         Transform mRUL = animator.GetBoneTransform(HumanBodyBones.RightUpperLeg);
                         Transform mLLL = animator.GetBoneTransform(HumanBodyBones.LeftLowerLeg);
                         Transform mRLL = animator.GetBoneTransform(HumanBodyBones.RightLowerLeg);
+                        Transform mLFtB = animator.GetBoneTransform(HumanBodyBones.LeftFoot);
+                        Transform mRFtB = animator.GetBoneTransform(HumanBodyBones.RightFoot);
                         var thighTransforms = new HashSet<Transform>();
+                        var lThighTransforms = new HashSet<Transform>();
+                        var rThighTransforms = new HashSet<Transform>();
+                        var lCalfTransforms = new HashSet<Transform>();
+                        var rCalfTransforms = new HashSet<Transform>();
+                        var lFootTransforms = new HashSet<Transform>();
+                        var rFootTransforms = new HashSet<Transform>();
                         var lowerLegTransforms = new HashSet<Transform>();
-                        void AddThighTree(Transform r, Transform stopAt)
+                        void AddThighTree(Transform r, Transform stopAt, HashSet<Transform> dst)
                         {
                             if (r == null || r == stopAt) return;
-                            thighTransforms.Add(r);
-                            for (int c = 0; c < r.childCount; c++) AddThighTree(r.GetChild(c), stopAt);
+                            dst.Add(r);
+                            for (int c = 0; c < r.childCount; c++) AddThighTree(r.GetChild(c), stopAt, dst);
                         }
-                        AddThighTree(mLUL, mLLL);
-                        AddThighTree(mRUL, mRLL);
+                        AddThighTree(mLUL, mLLL, thighTransforms);
+                        AddThighTree(mRUL, mRLL, thighTransforms);
+                        AddThighTree(mLUL, mLLL, lThighTransforms);
+                        AddThighTree(mRUL, mRLL, rThighTransforms);
+                        AddThighTree(mLLL, mLFtB, lCalfTransforms);
+                        AddThighTree(mRLL, mRFtB, rCalfTransforms);
+                        AddTreeTo(mLFtB, lFootTransforms);
+                        AddTreeTo(mRFtB, rFootTransforms);
                         AddTreeTo(mLLL, lowerLegTransforms);
                         AddTreeTo(mRLL, lowerLegTransforms);
 
@@ -7315,7 +7393,14 @@ namespace VRGame.Editor.PipelineTools
                         var forearmBoneSet = new HashSet<int>();
                         var breastBoneSet = new HashSet<int>();
                         var torsoBoneSet = new HashSet<int>();
+                        var hipsBoneSet = new HashSet<int>();
                         var thighBoneSet = new HashSet<int>();
+                        var lThighBoneSet = new HashSet<int>();
+                        var rThighBoneSet = new HashSet<int>();
+                        var lCalfBoneSet = new HashSet<int>();
+                        var rCalfBoneSet = new HashSet<int>();
+                        var lFootBoneSet = new HashSet<int>();
+                        var rFootBoneSet = new HashSet<int>();
                         var lowerLegBoneSet = new HashSet<int>();
                         for (int bi = 0; bi < bones.Length; bi++)
                         {
@@ -7325,7 +7410,14 @@ namespace VRGame.Editor.PipelineTools
                             if (forearmTransforms.Contains(b)) forearmBoneSet.Add(bi);
                             if (breastTransforms.Contains(b)) breastBoneSet.Add(bi);
                             if (torsoTransforms.Contains(b)) torsoBoneSet.Add(bi);
+                            if (b == mHipsB) hipsBoneSet.Add(bi);
                             if (thighTransforms.Contains(b)) thighBoneSet.Add(bi);
+                            if (lThighTransforms.Contains(b)) lThighBoneSet.Add(bi);
+                            if (rThighTransforms.Contains(b)) rThighBoneSet.Add(bi);
+                            if (lCalfTransforms.Contains(b)) lCalfBoneSet.Add(bi);
+                            if (rCalfTransforms.Contains(b)) rCalfBoneSet.Add(bi);
+                            if (lFootTransforms.Contains(b)) lFootBoneSet.Add(bi);
+                            if (rFootTransforms.Contains(b)) rFootBoneSet.Add(bi);
                             if (lowerLegTransforms.Contains(b)) lowerLegBoneSet.Add(bi);
                         }
 
@@ -7342,14 +7434,29 @@ namespace VRGame.Editor.PipelineTools
                             float wForearm = SumSet(forearmBoneSet);
                             float wBreast  = SumSet(breastBoneSet);
                             float wTorso   = SumSet(torsoBoneSet);
+                            float wHips    = SumSet(hipsBoneSet);
                             float wThigh   = SumSet(thighBoneSet);
+                            float wLThigh  = SumSet(lThighBoneSet);
+                            float wRThigh  = SumSet(rThighBoneSet);
+                            float wLCalf   = SumSet(lCalfBoneSet);
+                            float wRCalf   = SumSet(rCalfBoneSet);
+                            float wLFoot   = SumSet(lFootBoneSet);
+                            float wRFoot   = SumSet(rFootBoneSet);
                             float wLowLeg  = SumSet(lowerLegBoneSet);
 
                             if (wFullArm >= 0.40f) millArmVertIdxs.Add(vi);
                             if (wForearm >= 0.45f) millForearmVertIdxs.Add(vi);
                             if (wTorso >= 0.45f && wBreast < 0.15f && wFullArm < 0.25f && wLowLeg < 0.25f)
                                 millTorsoVertIdxs.Add(vi);
+                            if (wHips >= 0.35f && wLowLeg < 0.20f && wBreast < 0.10f)
+                                millButtVertIdxs.Add(vi);
                             if (wThigh >= 0.55f) millThighVertIdxs.Add(vi);
+                            if (wLThigh >= 0.55f) millLThighVertIdxs.Add(vi);
+                            if (wRThigh >= 0.55f) millRThighVertIdxs.Add(vi);
+                            if (wLCalf >= 0.55f) millLCalfVertIdxs.Add(vi);
+                            if (wRCalf >= 0.55f) millRCalfVertIdxs.Add(vi);
+                            if (wLFoot >= 0.50f) millLFootVertIdxs.Add(vi);
+                            if (wRFoot >= 0.50f) millRFootVertIdxs.Add(vi);
                             if (wLowLeg >= 0.45f || wThigh >= 0.55f) millLowerLegVertIdxs.Add(vi);
                         }
                     }
@@ -7405,15 +7512,6 @@ namespace VRGame.Editor.PipelineTools
                     animator.applyRootMotion = false;
                     animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
 
-                    Transform mHipsT = animator.GetBoneTransform(HumanBodyBones.Hips);
-                    Transform mChestT = animator.GetBoneTransform(HumanBodyBones.Chest);
-                    Transform mHeadT = animator.GetBoneTransform(HumanBodyBones.Head);
-                    Transform mLUpperLegT = animator.GetBoneTransform(HumanBodyBones.LeftUpperLeg);
-                    Transform mRUpperLegT = animator.GetBoneTransform(HumanBodyBones.RightUpperLeg);
-                    Transform mLKneeT = animator.GetBoneTransform(HumanBodyBones.LeftLowerLeg);
-                    Transform mRKneeT = animator.GetBoneTransform(HumanBodyBones.RightLowerLeg);
-                    Transform mLFootT = animator.GetBoneTransform(HumanBodyBones.LeftFoot);
-                    Transform mRFootT = animator.GetBoneTransform(HumanBodyBones.RightFoot);
                     float dt = 1f / 30f;
 
                     Vector3 fullCenter = new Vector3(-0.01f, 0.31f, -0.02f);
@@ -7470,16 +7568,107 @@ namespace VRGame.Editor.PipelineTools
                             gpz.enableCleavageDent = true;
                             gpz.enableRodShadow = true;
 
-                            // Deep Seiza pose metrics captured per motion (applied to all 03-series except 03-7 when enabled)
+                            // Deep Seiza or W-sitting (girl-sit / petan-zuwari) pose metrics & cache per motion (applied to 03-0..03-6)
                             float origThighAngleDeg = 0f, deepThighAngleDeg = 0f, appliedSeizaDropDeg = 0f;
                             float origKneeIntDeg = 0f, deepKneeIntDeg = 0f;
                             Vector3 seizaHipDelta = Vector3.zero;
                             float seizaKneeDriftMm = 0f, seizaFootDriftMm = 0f;
+                            bool wsitCalibrated = false;
+                            float wsitSolvedHipsY = 0.095f;
+                            float wsitSolvedKneeY = 0.052f;
+                            float wsitSolvedAnkleY = 0.040f;
+                            float wsitSolvedPlantarDeg = wsitFootPlantarDeg;
+
+                            void ApplyWSitLegPair(float hipsTargetY, float kneeTargetY, float ankleTargetY, float plantarDeg, float signedTorsoPitchDeg)
+                            {
+                                Vector3 origHipsPos = mHipsT.position;
+                                Vector3 origHipMid = 0.5f * (mLUpperLegT.position + mRUpperLegT.position);
+                                mHipsT.position = new Vector3(origHipsPos.x, hipsTargetY, origHipsPos.z);
+                                if (Mathf.Abs(signedTorsoPitchDeg) > 0.01f)
+                                {
+                                    Quaternion qPitch = Quaternion.AngleAxis(signedTorsoPitchDeg, Vector3.right);
+                                    mHipsT.rotation = qPitch * mHipsT.rotation;
+                                    if (mHeadT != null)
+                                        mHeadT.rotation = Quaternion.AngleAxis(-signedTorsoPitchDeg * 0.50f, Vector3.right) * mHeadT.rotation;
+                                    Vector3 curHipMid = 0.5f * (mLUpperLegT.position + mRUpperLegT.position);
+                                    mHipsT.position += new Vector3(0f, 0f, origHipMid.z - curHipMid.z);
+                                }
+
+                                float thighSpreadRad = Mathf.Clamp(wsitThighSpreadDeg, -4f, 45f) * Mathf.Deg2Rad;
+                                float thighRollRad = Mathf.Clamp(wsitThighInternalRollDeg, 0f, 85f) * Mathf.Deg2Rad;
+                                float shinOutRad = Mathf.Clamp(wsitShinOutDeg, 5f, 75f) * Mathf.Deg2Rad;
+                                float shinRollRad = Mathf.Clamp(wsitShinRollDeg, 0f, 88f) * Mathf.Deg2Rad;
+                                float plantarRad = Mathf.Clamp(plantarDeg, 15f, 82f) * Mathf.Deg2Rad;
+
+                                void PoseSingleWSitLeg(
+                                    Transform uLeg, Transform knee, Transform foot, Transform toes,
+                                    Quaternion invUL, Quaternion invLL, Quaternion invFoot, Quaternion restLocalToes,
+                                    float thighLen, float shinLen, float side)
+                                {
+                                    Vector3 H = uLeg.position;
+                                    float dyThigh = Mathf.Clamp(kneeTargetY - H.y, -thighLen * 0.80f, thighLen * 0.35f);
+                                    float horizThigh = Mathf.Sqrt(Mathf.Max(1e-5f, thighLen * thighLen - dyThigh * dyThigh));
+                                    Vector3 thighHoriz = new Vector3(side * Mathf.Sin(thighSpreadRad), 0f, Mathf.Cos(thighSpreadRad));
+                                    Vector3 K = H + thighHoriz * horizThigh + new Vector3(0f, dyThigh, 0f);
+
+                                    Vector3 uDown = (K - H).normalized;
+                                    Vector3 upPerp = Vector3.ProjectOnPlane(Vector3.up, uDown);
+                                    if (upPerp.sqrMagnitude < 1e-5f) upPerp = Vector3.up;
+                                    upPerp.Normalize();
+                                    Vector3 inPerp = Vector3.ProjectOnPlane(new Vector3(-side, 0f, 0f), uDown);
+                                    if (inPerp.sqrMagnitude < 1e-5f) inPerp = new Vector3(-side, 0f, 0f);
+                                    inPerp.Normalize();
+                                    Vector3 uFwd = (Mathf.Cos(thighRollRad) * upPerp + Mathf.Sin(thighRollRad) * inPerp);
+                                    uFwd = Vector3.ProjectOnPlane(uFwd, uDown).normalized;
+                                    uLeg.rotation = Quaternion.LookRotation(uFwd, -uDown) * invUL;
+
+                                    Vector3 Kact = knee.position;
+                                    float dyShin = Mathf.Clamp(ankleTargetY - Kact.y, -shinLen * 0.65f, shinLen * 0.65f);
+                                    float horizShin = Mathf.Sqrt(Mathf.Max(1e-5f, shinLen * shinLen - dyShin * dyShin));
+                                    Vector3 shinHoriz = new Vector3(side * Mathf.Sin(shinOutRad), 0f, -Mathf.Cos(shinOutRad));
+                                    Vector3 F = Kact + shinHoriz * horizShin + new Vector3(0f, dyShin, 0f);
+
+                                    Vector3 sDown = (F - Kact).normalized;
+                                    Vector3 downPerp = Vector3.ProjectOnPlane(Vector3.down, sDown);
+                                    if (downPerp.sqrMagnitude < 1e-5f) downPerp = Vector3.down;
+                                    downPerp.Normalize();
+                                    Vector3 outPerp = Vector3.ProjectOnPlane(new Vector3(side, 0f, 0f), sDown);
+                                    if (outPerp.sqrMagnitude < 1e-5f) outPerp = new Vector3(side, 0f, 0f);
+                                    outPerp.Normalize();
+                                    Vector3 sFwd = (Mathf.Cos(shinRollRad) * downPerp + Mathf.Sin(shinRollRad) * outPerp);
+                                    sFwd = Vector3.ProjectOnPlane(sFwd, sDown).normalized;
+                                    knee.rotation = Quaternion.LookRotation(sFwd, -sDown) * invLL;
+
+                                    // Pure anatomical plantarflexion in shin plane + optional outward yaw along floor
+                                    Vector3 footFwdRaw = Mathf.Cos(plantarRad) * sFwd + Mathf.Sin(plantarRad) * sDown;
+                                    Vector3 footUpRaw  = Mathf.Cos(plantarRad) * (-sDown) + Mathf.Sin(plantarRad) * sFwd;
+                                    if (Mathf.Abs(wsitFootOutDeg) > 1e-3f)
+                                    {
+                                        // Rotating a backward (-Z) vector outward toward side*X around +Y requires -side*deg
+                                        Quaternion qOut = Quaternion.AngleAxis(-side * wsitFootOutDeg, Vector3.up);
+                                        footFwdRaw = qOut * footFwdRaw;
+                                        footUpRaw  = qOut * footUpRaw;
+                                    }
+                                    Vector3 footFwd = footFwdRaw.normalized;
+                                    Vector3 footUp = Vector3.ProjectOnPlane(footUpRaw, footFwd);
+                                    if (footUp.sqrMagnitude < 1e-5f) footUp = sFwd;
+                                    footUp.Normalize();
+                                    foot.rotation = Quaternion.LookRotation(footFwd, footUp) * invFoot;
+                                    if (toes != null)
+                                        toes.rotation = foot.rotation * restLocalToes;
+                                }
+
+                                PoseSingleWSitLeg(mLUpperLegT, mLKneeT, mLFootT, mLToesT, invRestUL_L, invRestLL_L, invRestFoot_L, restLocalToes_L, mThighLenL, mShinLenL, mLeftSideSign);
+                                PoseSingleWSitLeg(mRUpperLegT, mRKneeT, mRFootT, mRToesT, invRestUL_R, invRestLL_R, invRestFoot_R, restLocalToes_R, mThighLenR, mShinLenR, -mLeftSideSign);
+                            }
 
                             void ApplyDeepSeizaIfEnabled(bool recordDiag)
                             {
                                 if (mHipsT == null || mLUpperLegT == null || mRUpperLegT == null || mLKneeT == null || mRKneeT == null || mLFootT == null || mRFootT == null)
                                     return;
+                                Vector3 origHipsPos = mHipsT.position;
+                                Quaternion origHipsRot = mHipsT.rotation;
+                                Quaternion origHeadRot = mHeadT != null ? mHeadT.rotation : Quaternion.identity;
                                 Vector3 origUL = mLUpperLegT.position, origUR = mRUpperLegT.position;
                                 Vector3 origKL = mLKneeT.position, origKR = mRKneeT.position;
                                 Vector3 origFL = mLFootT.position, origFR = mRFootT.position;
@@ -7497,19 +7686,115 @@ namespace VRGame.Editor.PipelineTools
                                 float signedTorsoPitchDeg = 0f; // +deg = forward lean (+Z), -deg = backward recline (-Z)
                                 if (!isLegGrab)
                                 {
-                                    if (deepSeizaKneeIntDeg >= 0f)
-                                        dropDeg = Mathf.Max(0f, curKneeInt - deepSeizaKneeIntDeg);
-                                    else if (deepSeizaThighAngleDeg >= 0f)
-                                        dropDeg = Mathf.Max(0f, curThighDeg - deepSeizaThighAngleDeg);
-                                    else if (deepSeizaDropDeg > 0f)
-                                        dropDeg = deepSeizaDropDeg;
-                                    dropDeg = Mathf.Clamp(dropDeg, 0f, 45f);
+                                    if (!useWSit)
+                                    {
+                                        if (deepSeizaKneeIntDeg >= 0f)
+                                            dropDeg = Mathf.Max(0f, curKneeInt - deepSeizaKneeIntDeg);
+                                        else if (deepSeizaThighAngleDeg >= 0f)
+                                            dropDeg = Mathf.Max(0f, curThighDeg - deepSeizaThighAngleDeg);
+                                        else if (deepSeizaDropDeg > 0f)
+                                            dropDeg = deepSeizaDropDeg;
+                                        dropDeg = Mathf.Clamp(dropDeg, 0f, 45f);
+                                    }
                                     float rawSigned = Mathf.Abs(torsoForwardLeanDeg) > 1e-4f ? torsoForwardLeanDeg : -deepSeizaTorsoReclineDeg;
                                     signedTorsoPitchDeg = Mathf.Clamp(rawSigned, -20f, 25f);
                                 }
 
                                 Vector3 hipDelta = Vector3.zero;
-                                if (dropDeg > 0.01f || Mathf.Abs(signedTorsoPitchDeg) > 0.01f)
+                                if (useWSit && !isLegGrab)
+                                {
+                                    if (!wsitCalibrated && bodySmr != null)
+                                    {
+                                        float curHipsY = Mathf.Clamp(origHipsPos.y - 0.125f, 0.060f, 0.160f);
+                                        float curKneeY = 0.052f;
+                                        float curAnkleY = 0.042f;
+                                        float curPlantar = wsitFootPlantarDeg;
+                                        float targetButtY = -Mathf.Clamp(wsitButtSinkM, 0f, 0.008f);
+
+                                        for (int iter = 0; iter < 7; iter++)
+                                        {
+                                            mHipsT.position = origHipsPos;
+                                            mHipsT.rotation = origHipsRot;
+                                            if (mHeadT != null) mHeadT.rotation = origHeadRot;
+                                            ApplyWSitLegPair(curHipsY, curKneeY, curAnkleY, curPlantar, signedTorsoPitchDeg);
+
+                                            Vector3[] mv = BakeMilltinaWorldVerts(bodySmr, tmpBake);
+                                            float buttMinY = float.MaxValue;
+                                            float kneeMinY = float.MaxValue;
+                                            float calfMinY = float.MaxValue;
+                                            float footMinY = float.MaxValue;
+                                            Vector3 kLNow = mLKneeT.position, kRNow = mRKneeT.position;
+                                            Vector3 uLNow = mLUpperLegT.position, uRNow = mRUpperLegT.position;
+                                            float hipMidZNow = 0.5f * (uLNow.z + uRNow.z);
+                                            float kneeMidZNow = 0.5f * (kLNow.z + kRNow.z);
+                                            float thighSplitZ = Mathf.Lerp(hipMidZNow, kneeMidZNow, 0.50f);
+
+                                            for (int k = 0; k < millButtVertIdxs.Count; k++)
+                                            {
+                                                Vector3 p = mv[millButtVertIdxs[k]];
+                                                if (p.z <= hipMidZNow + 0.05f && p.y < buttMinY) buttMinY = p.y;
+                                            }
+                                            for (int k = 0; k < millThighVertIdxs.Count; k++)
+                                            {
+                                                Vector3 p = mv[millThighVertIdxs[k]];
+                                                // Include proximal thigh underside in buttMinY and distal thigh/knee underside in kneeMinY so mid-thigh never sinks below floor
+                                                if (p.z <= thighSplitZ)
+                                                {
+                                                    if (p.y < buttMinY) buttMinY = p.y;
+                                                }
+                                                else
+                                                {
+                                                    if (p.y < kneeMinY) kneeMinY = p.y;
+                                                }
+                                            }
+                                            for (int k = 0; k < millLCalfVertIdxs.Count; k++)
+                                            {
+                                                Vector3 p = mv[millLCalfVertIdxs[k]];
+                                                if ((p - kLNow).sqrMagnitude <= 0.075f * 0.075f) { if (p.y < kneeMinY) kneeMinY = p.y; }
+                                                else if (p.y < calfMinY) calfMinY = p.y;
+                                            }
+                                            for (int k = 0; k < millRCalfVertIdxs.Count; k++)
+                                            {
+                                                Vector3 p = mv[millRCalfVertIdxs[k]];
+                                                if ((p - kRNow).sqrMagnitude <= 0.075f * 0.075f) { if (p.y < kneeMinY) kneeMinY = p.y; }
+                                                else if (p.y < calfMinY) calfMinY = p.y;
+                                            }
+                                            for (int k = 0; k < millLFootVertIdxs.Count; k++)
+                                                if (mv[millLFootVertIdxs[k]].y < footMinY) footMinY = mv[millLFootVertIdxs[k]].y;
+                                            for (int k = 0; k < millRFootVertIdxs.Count; k++)
+                                                if (mv[millRFootVertIdxs[k]].y < footMinY) footMinY = mv[millRFootVertIdxs[k]].y;
+
+                                            float errButt = buttMinY < 100f ? (targetButtY - buttMinY) : 0f;
+                                            float errKnee = kneeMinY < 100f ? (0.000f - kneeMinY) : 0f;
+                                            float shinBot = Mathf.Min(calfMinY, footMinY);
+                                            float errAnkle = shinBot < 100f ? (0.000f - shinBot) : 0f;
+
+                                            curHipsY  = Mathf.Clamp(curHipsY  + errButt  * 0.85f, 0.055f, 0.165f);
+                                            curKneeY  = Mathf.Clamp(curKneeY  + errKnee  * 0.85f, 0.028f, 0.095f);
+                                            curAnkleY = Mathf.Clamp(curAnkleY + errAnkle * 0.85f, 0.022f, 0.090f);
+
+                                            // If foot dips noticeably below calf (toes poking floor), relax plantarflexion gently
+                                            if (footMinY < 100f && calfMinY < 100f && footMinY < calfMinY - 0.004f)
+                                                curPlantar = Mathf.Clamp(curPlantar + 4.0f, 35f, 80f);
+
+                                            if (Mathf.Abs(errButt) < 0.0012f && Mathf.Abs(errKnee) < 0.0012f && Mathf.Abs(errAnkle) < 0.0015f)
+                                                break;
+                                        }
+
+                                        wsitSolvedHipsY = curHipsY;
+                                        wsitSolvedKneeY = curKneeY;
+                                        wsitSolvedAnkleY = curAnkleY;
+                                        wsitSolvedPlantarDeg = curPlantar;
+                                        wsitCalibrated = true;
+                                    }
+
+                                    mHipsT.position = origHipsPos;
+                                    mHipsT.rotation = origHipsRot;
+                                    if (mHeadT != null) mHeadT.rotation = origHeadRot;
+                                    ApplyWSitLegPair(wsitSolvedHipsY, wsitSolvedKneeY, wsitSolvedAnkleY, wsitSolvedPlantarDeg, signedTorsoPitchDeg);
+                                    hipDelta = mHipsT.position - origHipsPos;
+                                }
+                                else if (dropDeg > 0.01f || Mathf.Abs(signedTorsoPitchDeg) > 0.01f)
                                 {
                                     // Rotate femurs downward around fixed floor knees (-dropDeg around +X lowers Y and shifts Hips/UpperBody backward -Z)
                                     Quaternion qDrop = Quaternion.AngleAxis(-dropDeg, Vector3.right);
@@ -7550,7 +7835,9 @@ namespace VRGame.Editor.PipelineTools
                                     Vector3 kMidAfter = 0.5f * (mLKneeT.position + mRKneeT.position);
                                     Vector3 fMidAfter = 0.5f * (mLFootT.position + mRFootT.position);
                                     deepThighAngleDeg = Mathf.Atan2(uMidAfter.y - kMidAfter.y, Mathf.Max(1e-4f, kMidAfter.z - uMidAfter.z)) * Mathf.Rad2Deg;
-                                    deepKneeIntDeg = Vector3.Angle(uMidAfter - kMidAfter, fMidAfter - kMidAfter);
+                                    float kIntL = Vector3.Angle(mLUpperLegT.position - mLKneeT.position, mLFootT.position - mLKneeT.position);
+                                    float kIntR = Vector3.Angle(mRUpperLegT.position - mRKneeT.position, mRFootT.position - mRKneeT.position);
+                                    deepKneeIntDeg = useWSit ? 0.5f * (kIntL + kIntR) : Vector3.Angle(uMidAfter - kMidAfter, fMidAfter - kMidAfter);
                                     seizaKneeDriftMm = 0.5f * (Vector3.Distance(mLKneeT.position, origKL) + Vector3.Distance(mRKneeT.position, origKR)) * 1000f;
                                     seizaFootDriftMm = 0.5f * (Vector3.Distance(mLFootT.position, origFL) + Vector3.Distance(mRFootT.position, origFR)) * 1000f;
                                 }
@@ -7624,8 +7911,8 @@ namespace VRGame.Editor.PipelineTools
                                     {
                                         int vi = millLowerLegVertIdxs[k];
                                         Vector3 mv = mVertsBase[vi];
-                                        if (mv.z < mHipsZNow - 0.08f || mv.z > mHipsZNow + 0.42f) continue;
-                                        if (Mathf.Abs(mv.x) > 0.24f || mv.y < 0.005f || mv.y > 0.29f) continue;
+                                        if (mv.z < mHipsZNow - 0.08f || mv.z > mHipsZNow + 0.48f) continue;
+                                        if (Mathf.Abs(mv.x) > 0.28f || mv.y < 0.005f || mv.y > 0.29f) continue;
                                         Vector3 mn = (mNormsRaw != null && vi < mNormsRaw.Length)
                                             ? mMat.MultiplyVector(mNormsRaw[vi]).normalized
                                             : Vector3.up;
@@ -7645,7 +7932,7 @@ namespace VRGame.Editor.PipelineTools
                                         motionThighSurfaceVerts, motionThighSurfaceNormals,
                                         minLegSpreadDeg, 0f, 24f, 0.002f,
                                         out upperBackFloorMinY, out float rawBackGapM, out flatBackThighPenVerts,
-                                        out float rawAirMeanM, out float rawAirMaxM, out partnerLegMinY, tmpBake, null, false, partnerMaxPelvisTiltDeg);
+                                        out float rawAirMeanM, out float rawAirMaxM, out partnerLegMinY, tmpBake, null, false, partnerMaxPelvisTiltDeg, partnerKneeRollDeg);
                                     solvedTorsoPitchDeg = solvedSpineAngles.SpineDeg;
                                     BakePartnerSubset(partnerWaistVertIdxs, 1, pWaistPos, pWaistNrm);
                                     float rawGapM = ComputeWaistToTorsoMinGapZ(mVertsBase, activeWaistBlockVertIdxs, pWaistPos, out wMillRaw, out wPartRaw);
@@ -7660,7 +7947,7 @@ namespace VRGame.Editor.PipelineTools
                                             out upperBackFloorMinY, out rawBackGapM, out flatBackThighPenVerts,
                                             out rawAirMeanM, out rawAirMaxM, out partnerLegMinY, tmpBake,
                                             fp == 0 ? (SupinePartnerForearmBridgeSolver.GravitySpineAngles?)null : solvedSpineAngles,
-                                            fp > 0, partnerMaxPelvisTiltDeg);
+                                            fp > 0, partnerMaxPelvisTiltDeg, partnerKneeRollDeg);
                                         solvedTorsoPitchDeg = solvedSpineAngles.SpineDeg;
                                         BakePartnerSubset(partnerWaistVertIdxs, 1, pWaistPos, pWaistNrm);
                                         float gM = ComputeWaistToTorsoMinGapZ(mVertsBase, activeWaistBlockVertIdxs, pWaistPos, out _, out _);
@@ -7691,14 +7978,14 @@ namespace VRGame.Editor.PipelineTools
                                         {
                                             if (iter == 0)
                                             {
-                                                solver.ApplyGravityDrapedExtendedLegsPose(outAngles, spDeg, sz, kFlex, hTargetY, out _, out _, tmpBake, true);
+                                                solver.ApplyGravityDrapedExtendedLegsPose(outAngles, spDeg, sz, kFlex, hTargetY, out _, out _, tmpBake, true, partnerKneeRollDeg);
                                             }
                                             else
                                             {
                                                 outAngles = solver.SolveGravityDrapedSpineToThighsAndFloor(
                                                     motionThighSurfaceVerts, motionThighSurfaceNormals,
                                                     spDeg, sz, kFlex, hTargetY,
-                                                    out _, out _, out _, out _, out _, out _, tmpBake, outAngles, true, partnerMaxPelvisTiltDeg);
+                                                    out _, out _, out _, out _, out _, out _, tmpBake, outAngles, true, partnerMaxPelvisTiltDeg, partnerKneeRollDeg);
                                             }
                                         }
                                         else
@@ -7715,7 +8002,7 @@ namespace VRGame.Editor.PipelineTools
                                         outAngles = solver.SolveGravityDrapedSpineToThighsAndFloor(
                                             motionThighSurfaceVerts, motionThighSurfaceNormals,
                                             spDeg, sz, kFlex, hTargetY,
-                                            out _, out _, out _, out _, out _, out _, tmpBake, outAngles, true, partnerMaxPelvisTiltDeg);
+                                            out _, out _, out _, out _, out _, out _, tmpBake, outAngles, true, partnerMaxPelvisTiltDeg, partnerKneeRollDeg);
                                     }
                                     return sz;
                                 }
@@ -7734,7 +8021,7 @@ namespace VRGame.Editor.PipelineTools
                                     out int wLowIdx, out Vector3 wLowP)
                                 {
                                     if (isFlatBackPlanB)
-                                        solver.ApplyGravityDrapedExtendedLegsPose(spineAngles, spDeg, shiftZ, kFlex, hTargetY, out _, out tmpMinY, tmpBake, true);
+                                        solver.ApplyGravityDrapedExtendedLegsPose(spineAngles, spDeg, shiftZ, kFlex, hTargetY, out _, out tmpMinY, tmpBake, true, partnerKneeRollDeg);
                                     else
                                         solver.ApplyExtendedLegsPose(spDeg, shiftZ, kFlex, hTargetY, out tmpMinY, tmpBake);
                                     BakePartnerFullClosed(2, pClosedPos, pClosedNrm);
@@ -7756,8 +8043,11 @@ namespace VRGame.Editor.PipelineTools
                                 }
                                 else if (isPlanBSoftKnee || isFlatBackPlanB)
                                 {
-                                    for (float kFlex = 12f; kFlex <= 72f + 0.01f; kFlex += 4.0f)
-                                        for (float spDeg = minLegSpreadDeg; spDeg <= maxLegSpreadDeg + 0.01f; spDeg += 2.0f)
+                                    float flexCap = Mathf.Clamp(maxKneeFlexDeg, 16f, 128f);
+                                    float spStep = (maxLegSpreadDeg - minLegSpreadDeg) > 22f ? 4.0f : 2.0f;
+                                    float kStep = flexCap > 80f ? 6.0f : 4.0f;
+                                    for (float kFlex = 12f; kFlex <= flexCap + 0.01f; kFlex += kStep)
+                                        for (float spDeg = minLegSpreadDeg; spDeg <= maxLegSpreadDeg + 0.01f; spDeg += spStep)
                                             legCandidates.Add((spDeg, kFlex, 0.002f));
                                 }
                                 else
@@ -7902,7 +8192,7 @@ namespace VRGame.Editor.PipelineTools
                                             var cp = candidatePoses[ci];
                                             float tmpMinY;
                                             if (isFlatBackPlanB)
-                                                solver.ApplyGravityDrapedExtendedLegsPose(cp.angles, cp.sp, cp.sz, cp.flex, cp.heelY, out _, out tmpMinY, tmpBake, true);
+                                                solver.ApplyGravityDrapedExtendedLegsPose(cp.angles, cp.sp, cp.sz, cp.flex, cp.heelY, out _, out tmpMinY, tmpBake, true, partnerKneeRollDeg);
                                             else
                                                 solver.ApplyExtendedLegsPose(cp.sp, cp.sz, cp.flex, cp.heelY, out tmpMinY, tmpBake);
                                             BakePartnerFullClosed(2, pClosedPos, pClosedNrm);
@@ -8003,7 +8293,7 @@ namespace VRGame.Editor.PipelineTools
                                         solvedLegSpreadDeg, appliedShiftZ, solvedKneeFlexDeg, solvedHeelTargetY,
                                         out upperBackFloorMinY, out float finalBackGapM, out flatBackThighPenVerts,
                                         out float finalAirMeanM, out float finalAirMaxM, out partnerLegMinY,
-                                        tmpBake, solvedSpineAngles, false, partnerMaxPelvisTiltDeg);
+                                        tmpBake, solvedSpineAngles, false, partnerMaxPelvisTiltDeg, partnerKneeRollDeg);
                                     solvedTorsoPitchDeg = solvedSpineAngles.SpineDeg;
                                     flatBackThighGapMm = finalBackGapM * 1000f;
                                     backAirGapMeanMm = finalAirMeanM * 1000f;
@@ -8137,7 +8427,7 @@ namespace VRGame.Editor.PipelineTools
                                     float mTorsoLeanDeg = Mathf.Atan2(mSpineVec.z, Mathf.Max(1e-4f, mSpineVec.y)) * Mathf.Rad2Deg;
                                     Transform mLHandT = animator.GetBoneTransform(HumanBodyBones.LeftHand);
                                     Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                                        "SEIZA_MILLTINA_POSE[{0}]: ThighAng({1:F1}->{2:F1}deg Drop={3:F1}deg) KneeInt({4:F1}->{5:F1}deg) TorsoLean={14:F1}deg Hips=({6:F3},{7:F3}) Chest=({15:F3},{16:F3}) HandL=({17:F3},{18:F3}) dHips=({8:+0.0;-0.0},{9:+0.0;-0.0})mm KneeDrift={10:F2}mm FootDrift={11:F2}mm MillMinY={12:F4}m({19}) ThighTopY={13:F1}cm",
+                                        "SEIZA_MILLTINA_POSE[{0}]: Style={20} ThighAng({1:F1}->{2:F1}deg Drop={3:F1}deg) KneeInt({4:F1}->{5:F1}deg) TorsoLean={14:F1}deg Hips=({6:F3},{7:F3}) Chest=({15:F3},{16:F3}) HandL=({17:F3},{18:F3}) dHips=({8:+0.0;-0.0},{9:+0.0;-0.0})mm KneeDrift={10:F2}mm FootDrift={11:F2}mm MillMinY={12:F4}m({19}) ThighTopY={13:F1}cm",
                                         entry.idLabel, origThighAngleDeg, deepThighAngleDeg, appliedSeizaDropDeg,
                                         origKneeIntDeg, deepKneeIntDeg,
                                         mHipsT != null ? mHipsT.position.y : 0f, mHipsT != null ? mHipsT.position.z : 0f,
@@ -8146,7 +8436,81 @@ namespace VRGame.Editor.PipelineTools
                                         mTorsoLeanDeg,
                                         mChestT != null ? mChestT.position.y : 0f, mChestT != null ? mChestT.position.z : 0f,
                                         mLHandT != null ? mLHandT.position.y : 0f, mLHandT != null ? mLHandT.position.z : 0f,
-                                        DominantBoneName(millMinYIdx)));
+                                        DominantBoneName(millMinYIdx),
+                                        useWSit ? "wsit" : "seiza"));
+
+                                    if (useWSit)
+                                    {
+                                        float wButtMinY = float.MaxValue, wThighMinY = float.MaxValue, wCalfMinY = float.MaxValue, wFootMinY = float.MaxValue;
+                                        float wFootMaxY = float.MinValue;
+                                        foreach (int vi in millButtVertIdxs) if (mVertsFinal[vi].y < wButtMinY) wButtMinY = mVertsFinal[vi].y;
+                                        foreach (int vi in millThighVertIdxs) if (mVertsFinal[vi].y < wThighMinY) wThighMinY = mVertsFinal[vi].y;
+                                        foreach (int vi in millLCalfVertIdxs) if (mVertsFinal[vi].y < wCalfMinY) wCalfMinY = mVertsFinal[vi].y;
+                                        foreach (int vi in millRCalfVertIdxs) if (mVertsFinal[vi].y < wCalfMinY) wCalfMinY = mVertsFinal[vi].y;
+                                        foreach (int vi in millLFootVertIdxs) { float yy = mVertsFinal[vi].y; if (yy < wFootMinY) wFootMinY = yy; if (yy > wFootMaxY) wFootMaxY = yy; }
+                                        foreach (int vi in millRFootVertIdxs) { float yy = mVertsFinal[vi].y; if (yy < wFootMinY) wFootMinY = yy; if (yy > wFootMaxY) wFootMaxY = yy; }
+
+                                        // Self-penetration diagnostics: L vs R thigh (away from crotch crease) and same-side thigh vs calf (away from knee hinge)
+                                        int thighLRPen = 0;
+                                        float thighLRMinXGap = 999f;
+                                        Vector3 uMidW = 0.5f * (mLUpperLegT.position + mRUpperLegT.position);
+                                        for (int a = 0; a < millLThighVertIdxs.Count; a += 2)
+                                        {
+                                            Vector3 pl = mVertsFinal[millLThighVertIdxs[a]];
+                                            if (pl.z < uMidW.z + 0.06f) continue;
+                                            float inward = (mLeftSideSign < 0f) ? pl.x : -pl.x;
+                                            if (inward > 0.002f) thighLRPen++;
+                                            float gap = -inward * 2000f;
+                                            if (gap < thighLRMinXGap) thighLRMinXGap = gap;
+                                        }
+
+                                        // Same-side thigh vs calf clearance (exclude vertices within 7.5cm of knee joint where skin naturally folds)
+                                        int thighCalfPen = 0;
+                                        float thighCalfMinDistMm = 999f;
+                                        bodySmr.BakeMesh(tmpBake, true);
+                                        tmpBake.RecalculateNormals();
+                                        Vector3[] mNormFinal = tmpBake.normals;
+                                        Matrix4x4 mL2WFinal = bodySmr.transform.localToWorldMatrix;
+                                        void CheckThighCalfSide(List<int> thighIdxs, List<int> calfIdxs, Vector3 kneePosW)
+                                        {
+                                            for (int ci = 0; ci < calfIdxs.Count; ci += 2)
+                                            {
+                                                Vector3 cv = mVertsFinal[calfIdxs[ci]];
+                                                if ((cv - kneePosW).sqrMagnitude < 0.075f * 0.075f) continue;
+                                                float bestSq = 0.06f * 0.06f;
+                                                int bestTi = -1;
+                                                for (int ti = 0; ti < thighIdxs.Count; ti += 2)
+                                                {
+                                                    int tvi = thighIdxs[ti];
+                                                    Vector3 tv = mVertsFinal[tvi];
+                                                    if ((tv - kneePosW).sqrMagnitude < 0.075f * 0.075f) continue;
+                                                    float sq = (cv - tv).sqrMagnitude;
+                                                    if (sq < bestSq) { bestSq = sq; bestTi = tvi; }
+                                                }
+                                                if (bestTi >= 0)
+                                                {
+                                                    float d = Mathf.Sqrt(bestSq);
+                                                    Vector3 tn = mL2WFinal.MultiplyVector(mNormFinal[bestTi]).normalized;
+                                                    float sDot = Vector3.Dot(cv - mVertsFinal[bestTi], tn);
+                                                    float smm = (sDot < -0.0015f) ? (sDot * 1000f) : (d * 1000f);
+                                                    if (sDot < -0.0020f) thighCalfPen++;
+                                                    if (smm < thighCalfMinDistMm) thighCalfMinDistMm = smm;
+                                                }
+                                            }
+                                        }
+                                        CheckThighCalfSide(millLThighVertIdxs, millLCalfVertIdxs, mLKneeT.position);
+                                        CheckThighCalfSide(millRThighVertIdxs, millRCalfVertIdxs, mRKneeT.position);
+
+                                        Vector3 kLp = mLKneeT.position, fLp = mLFootT.position;
+                                        Vector3 tLp = mLToesT != null ? mLToesT.position : fLp;
+                                        Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                                            "SEIZA_MILLTINA_WSIT[{0}]: MinY(Butt={1:F4} Thigh={2:F4} Calf={3:F4} Foot={4:F4}..{5:F4})m | Solved(HipsY={6:F4} KneeY={7:F4} AnkleY={8:F4} Plantar={9:F1}deg) | LJoints(Knee=({10:F3},{11:F3},{12:F3}) Foot=({13:F3},{14:F3},{15:F3}) Toes=({16:F3},{17:F3},{18:F3})) | SelfCheck(ThighLRGap={19:+0.0;-0.0}mm Pen={20} | ThighCalfClear={21:+0.0;-0.0}mm Pen={22})",
+                                            entry.idLabel,
+                                            wButtMinY, wThighMinY, wCalfMinY, wFootMinY, wFootMaxY,
+                                            wsitSolvedHipsY, wsitSolvedKneeY, wsitSolvedAnkleY, wsitSolvedPlantarDeg,
+                                            kLp.x, kLp.y, kLp.z, fLp.x, fLp.y, fLp.z, tLp.x, tLp.y, tLp.z,
+                                            thighLRMinXGap, thighLRPen, thighCalfMinDistMm, thighCalfPen));
+                                    }
 
                                     // Print sagittal side-profile (Z -> Partner underside Y vs Milltina thigh/knee top Y) and partner spine bone positions
                                     Transform pUCh = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.UpperChest);
@@ -8339,14 +8703,14 @@ namespace VRGame.Editor.PipelineTools
                                     float topDist = Mathf.Clamp(Mathf.Max(topSpan, dynSize.y * 0.58f) / tanHalf + 0.35f, 2.25f, 3.90f);
 
                                     Vector3 pHipsPos = pHipsT != null ? pHipsT.position : activePlugBase;
-                                    float closeY = Mathf.Clamp(0.5f * (hipsP.y + pHipsPos.y) - 0.02f, 0.18f, 0.27f);
+                                    float closeY = Mathf.Clamp(0.5f * (hipsP.y + pHipsPos.y) - 0.02f, 0.12f, 0.27f);
                                     Vector3 waistCloseCenter = new Vector3(
                                         0f,
                                         closeY,
                                         0.5f * (hipsP.z + pHipsPos.z) + 0.03f);
                                     Vector3 armCloseCenter = new Vector3(
                                         0f,
-                                        closeY - 0.02f,
+                                        Mathf.Max(0.10f, closeY - 0.02f),
                                         0.5f * (hipsP.z + pHipsPos.z));
 
                                     RenderPanelAt(0, 0, dynCenter, 88f, 7f, sideDist, "SIDE FULL");
@@ -8357,7 +8721,7 @@ namespace VRGame.Editor.PipelineTools
                                     string armTag = Mathf.Abs(solvedArmpitOpenDeg) > 0.1f
                                         ? $"ARMPIT={Mathf.Abs(solvedArmpitOpenDeg):F0}D"
                                         : "ARMPIT=0";
-                                    string seizaTag = (appliedSeizaDropDeg > 0.1f ? $" SEIZA={deepKneeIntDeg:F0}D" : "")
+                                    string seizaTag = (useWSit ? " WSIT" : (appliedSeizaDropDeg > 0.1f ? $" SEIZA={deepKneeIntDeg:F0}D" : ""))
                                         + (Mathf.Abs(torsoForwardLeanDeg) > 0.1f ? $" LEAN={torsoForwardLeanDeg:+0;-0}D" : "");
                                     string planTag = isFlatBackPlanB
                                         ? $"PLAN-B GRAV{seizaTag} | SP={solvedLegSpreadDeg:F0}D KNEE={solvedKneeFlexDeg:F0}D {armTag}"
