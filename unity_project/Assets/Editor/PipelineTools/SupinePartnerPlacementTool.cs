@@ -6859,6 +6859,7 @@ namespace VRGame.Editor.PipelineTools
                 bool isHipsLocalAnchor = string.Equals(partnerPlugAnchorMode, "hipsLocal", StringComparison.OrdinalIgnoreCase)
                                       || string.Equals(partnerPlugAnchorMode, "legacy", StringComparison.OrdinalIgnoreCase);
                 float partnerPlugUpOffsetM = float.Parse(GetArg(args, "-partnerPlugUpOffsetCm", "3.0"), CultureInfo.InvariantCulture) * 0.01f;
+                float partnerPlugHeadwardShiftM = float.Parse(GetArg(args, "-partnerPlugHeadwardShiftCm", "0.0"), CultureInfo.InvariantCulture) * 0.01f;
                 string fileSuffix = GetArg(args, "-fileSuffix", "");
                 string variantTag = variantIndex == 0 ? "cow100" : (variantIndex == 1 ? "cow0" : (variantIndex == 2 ? "plusxl" : $"v{variantIndex}"));
                 string outDirArg = GetArg(args, "-outputDir", $"work_unity/previews/seiza_partner_init_{variantTag}");
@@ -8530,9 +8531,11 @@ namespace VRGame.Editor.PipelineTools
                                         gpz.GetLiveCleavageSocketWorld(CleavageSocketMode.Normal, out Vector3 cleavPosW, out _);
                                         if (isHipsLocalAnchor)
                                         {
-                                            // Legacy pre-0f355f5 plug placement: rigid refPlugLocalInHips anchor + cleavage aim (<= 28 deg from +Y)
+                                            // Legacy pre-0f355f5 plug placement: rigid refPlugLocalInHips anchor + optional headward (+Z) shift + cleavage aim (<= 10 deg when shifted with stretched breasts)
                                             activePlugBase = pHipsT.position + pHipsT.rotation * refPlugLocalInHips;
-                                            Vector3 toCleav = (cleavPosW + Vector3.up * 0.055f) - activePlugBase;
+                                            if (Mathf.Abs(partnerPlugHeadwardShiftM) > 1e-5f)
+                                                activePlugBase += Vector3.forward * partnerPlugHeadwardShiftM;
+                                            Vector3 toCleav = (cleavPosW + Vector3.up * 0.055f + Vector3.forward * partnerPlugHeadwardShiftM) - activePlugBase;
                                             toCleav.x = 0f;
                                             Vector3 liveAxis = refPlugAxis;
                                             float tiltDeg = 0f;
@@ -8550,13 +8553,21 @@ namespace VRGame.Editor.PipelineTools
                                             plugRoot.transform.rotation = Quaternion.LookRotation(liveAxis, Vector3.forward);
                                             if (diagnoseOnly)
                                             {
+                                                float midSkinTopY = -1f;
+                                                for (int pi = 0; pi < pClosedPos.Count; pi++)
+                                                {
+                                                    Vector3 pv = pClosedPos[pi];
+                                                    if (Mathf.Abs(pv.x - activePlugBase.x) <= 0.025f && Mathf.Abs(pv.z - activePlugBase.z) <= 0.015f && pv.y > midSkinTopY)
+                                                        midSkinTopY = pv.y;
+                                                }
                                                 Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                                                    "SEIZA_PARTNER_PLUG[{0}]: Mode={1} PlugBase=({2:F4},{3:F4},{4:F4}) PlugTip=({5:F4},{6:F4},{7:F4}) Axis=({8:F3},{9:F3},{10:F3}) Tilt={11:+0.0;-0.0}deg Cleav=({12:F4},{13:F4},{14:F4})",
+                                                    "SEIZA_PARTNER_PLUG[{0}]: Mode={1} HeadShift={15:+0.0;-0.0}cm PlugBase=({2:F4},{3:F4},{4:F4}) MidSkinY={16:F4}m PlugTip=({5:F4},{6:F4},{7:F4}) Axis=({8:F3},{9:F3},{10:F3}) Tilt={11:+0.0;-0.0}deg Cleav=({12:F4},{13:F4},{14:F4})",
                                                     entry.idLabel, partnerPlugAnchorMode,
                                                     activePlugBase.x, activePlugBase.y, activePlugBase.z,
                                                     activePlugTip.x, activePlugTip.y, activePlugTip.z,
                                                     liveAxis.x, liveAxis.y, liveAxis.z, tiltDeg,
-                                                    cleavPosW.x, cleavPosW.y, cleavPosW.z));
+                                                    cleavPosW.x, cleavPosW.y, cleavPosW.z,
+                                                    partnerPlugHeadwardShiftM * 100f, midSkinTopY));
                                             }
                                         }
                                         else
