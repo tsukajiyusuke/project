@@ -2008,6 +2008,133 @@ namespace VRGame.SoftBody
             return buttMinY < float.MaxValue ? buttMinY : hipsY - 0.09f;
         }
 
+        /// <summary>
+        /// Measures the exact live world-space anatomical midline crotch lowest point (apex) and the
+        /// front/ventral pubic skin surface +3.0cm headward along the pelvis on the currently posed partner mesh.
+        /// </summary>
+        public void MeasureLiveCrotchPlus3cm(Mesh tmpBake, out Vector3 crotchApexWorld, out Vector3 crotchPlus3World)
+        {
+            if (!IsInitialized) throw new InvalidOperationException("SupinePartnerForearmBridgeSolver is not initialized.");
+            Mesh m = tmpBake ?? new Mesh();
+            try
+            {
+                MeasureCrotchPlus3cmAndButt(m, out crotchApexWorld, out crotchPlus3World, out _);
+            }
+            finally
+            {
+                if (tmpBake == null) UnityEngine.Object.DestroyImmediate(m);
+            }
+        }
+
+        /// <summary>
+        /// Measures the exact live world-space midline crotch front-curve surface point at
+        /// <c>y = crotchApexWorld.y + upOffsetM</c> (exact triangle intersection on plane x = midX, y = targetY).
+        /// </summary>
+        public void MeasureLiveCrotchUpOffset(Mesh tmpBake, float upOffsetM, out Vector3 crotchApexWorld, out Vector3 crotchUpSkinWorld)
+        {
+            if (!IsInitialized) throw new InvalidOperationException("SupinePartnerForearmBridgeSolver is not initialized.");
+            Mesh m = tmpBake ?? new Mesh();
+            try
+            {
+                MeasureCrotchPlus3cmAndButt(m, out crotchApexWorld, out _, out _);
+                float midX = 0.5f * (_negXUpperLeg.position.x + _posXUpperLeg.position.x);
+                float targetY = crotchApexWorld.y + upOffsetM;
+                float minValidZ = crotchApexWorld.z - 0.005f;
+                float maxValidZ = _hips.position.z + 0.03f;
+
+                float bestExactZ = float.PositiveInfinity;
+                float bestNearZ = float.PositiveInfinity;
+                float bestNearAbsX = float.PositiveInfinity;
+                var segPts = new Vector3[3];
+
+                for (int ri = 0; ri < PartnerRenderers.Length; ri++)
+                {
+                    var s = PartnerRenderers[ri];
+                    if (s == null || !s.enabled || s.sharedMesh == null) continue;
+                    var verts = BakeWorldVerts(s, m);
+                    var tris = m.triangles;
+                    for (int ti = 0; ti + 2 < tris.Length; ti += 3)
+                    {
+                        Vector3 a = verts[tris[ti]];
+                        Vector3 b = verts[tris[ti + 1]];
+                        Vector3 c = verts[tris[ti + 2]];
+
+                        float triMinY = Mathf.Min(a.y, Mathf.Min(b.y, c.y));
+                        float triMaxY = Mathf.Max(a.y, Mathf.Max(b.y, c.y));
+                        if (triMinY > targetY + 1e-5f || triMaxY < targetY - 1e-5f) continue;
+
+                        float triMinX = Mathf.Min(a.x, Mathf.Min(b.x, c.x));
+                        float triMaxX = Mathf.Max(a.x, Mathf.Max(b.x, c.x));
+                        if (triMinX > midX + 0.016f || triMaxX < midX - 0.016f) continue;
+
+                        float triMinZ = Mathf.Min(a.z, Mathf.Min(b.z, c.z));
+                        float triMaxZ = Mathf.Max(a.z, Mathf.Max(b.z, c.z));
+                        if (triMaxZ < minValidZ || triMinZ > maxValidZ) continue;
+
+                        int nPts = 0;
+                        void AddEdgeHit(Vector3 p0, Vector3 p1)
+                        {
+                            float d0 = p0.y - targetY;
+                            float d1 = p1.y - targetY;
+                            if ((d0 <= 1e-6f && d1 >= -1e-6f) || (d0 >= -1e-6f && d1 <= 1e-6f))
+                            {
+                                float denom = p1.y - p0.y;
+                                float t = Mathf.Abs(denom) > 1e-6f ? Mathf.Clamp01((targetY - p0.y) / denom) : 0.5f;
+                                Vector3 q = Vector3.Lerp(p0, p1, t);
+                                if (nPts < 3) segPts[nPts++] = q;
+                            }
+                        }
+                        AddEdgeHit(a, b);
+                        AddEdgeHit(b, c);
+                        AddEdgeHit(c, a);
+                        if (nPts < 2) continue;
+
+                        // Pick the two most separated points along X on the horizontal slice y = targetY
+                        Vector3 q0 = segPts[0], q1 = segPts[1];
+                        if (nPts == 3)
+                        {
+                            float d01 = Mathf.Abs(segPts[1].x - segPts[0].x);
+                            float d12 = Mathf.Abs(segPts[2].x - segPts[1].x);
+                            float d20 = Mathf.Abs(segPts[0].x - segPts[2].x);
+                            if (d12 >= d01 && d12 >= d20) { q0 = segPts[1]; q1 = segPts[2]; }
+                            else if (d20 >= d01 && d20 >= d12) { q0 = segPts[2]; q1 = segPts[0]; }
+                        }
+
+                        float sxMin = Mathf.Min(q0.x, q1.x);
+                        float sxMax = Mathf.Max(q0.x, q1.x);
+                        if (midX >= sxMin - 1e-4f && midX <= sxMax + 1e-4f)
+                        {
+                            float dx = q1.x - q0.x;
+                            float u = Mathf.Abs(dx) > 1e-6f ? Mathf.Clamp01((midX - q0.x) / dx) : 0.5f;
+                            float zHit = Mathf.Lerp(q0.z, q1.z, u);
+                            if (zHit >= minValidZ && zHit <= maxValidZ && zHit < bestExactZ)
+                                bestExactZ = zHit;
+                        }
+                        else
+                        {
+                            Vector3 qClose = Mathf.Abs(q0.x - midX) <= Mathf.Abs(q1.x - midX) ? q0 : q1;
+                            float ax = Mathf.Abs(qClose.x - midX);
+                            if (qClose.z >= minValidZ && qClose.z <= maxValidZ &&
+                                (ax < bestNearAbsX - 0.002f || (Mathf.Abs(ax - bestNearAbsX) <= 0.002f && qClose.z < bestNearZ)))
+                            {
+                                bestNearAbsX = ax;
+                                bestNearZ = qClose.z;
+                            }
+                        }
+                    }
+                }
+
+                float finalZ = bestExactZ < float.PositiveInfinity
+                    ? bestExactZ
+                    : (bestNearZ < float.PositiveInfinity ? bestNearZ : crotchApexWorld.z + upOffsetM * 0.30f);
+                crotchUpSkinWorld = new Vector3(midX, targetY, finalZ);
+            }
+            finally
+            {
+                if (tmpBake == null) UnityEngine.Object.DestroyImmediate(m);
+            }
+        }
+
         private void MeasureCrotchPlus3cmAndButt(Mesh tmpBake, out Vector3 crotchApexWorld, out Vector3 crotchPlus3World, out float buttMinY)
         {
             Vector3 boneGroin = 0.5f * (_negXUpperLeg.position + _posXUpperLeg.position);
