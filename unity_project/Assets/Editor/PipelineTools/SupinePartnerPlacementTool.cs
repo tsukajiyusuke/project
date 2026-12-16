@@ -6843,6 +6843,9 @@ namespace VRGame.Editor.PipelineTools
                 int diagVideoFrames = int.Parse(GetArg(args, "-diagVideoFrames", "0"), CultureInfo.InvariantCulture);
                 float motionTorsoAmpScale = float.Parse(GetArg(args, "-motionTorsoAmpScale", "1.0"), CultureInfo.InvariantCulture);
                 float motionArmAmpScale = float.Parse(GetArg(args, "-motionArmAmpScale", "1.0"), CultureInfo.InvariantCulture);
+                float motionHeadAmpScale = float.Parse(GetArg(args, "-motionHeadAmpScale", "1.0"), CultureInfo.InvariantCulture);
+                float motionForeAftPitchDeg = float.Parse(GetArg(args, "-motionForeAftPitchDeg", "0.0"), CultureInfo.InvariantCulture);
+                float motionForeAftBreastSlideM = float.Parse(GetArg(args, "-motionForeAftBreastSlideCm", "0.0"), CultureInfo.InvariantCulture) * 0.01f;
                 bool solveArmAngleFullCycle = string.Equals(GetArg(args, "-solveArmAngleFullCycle", "false"), "true", StringComparison.OrdinalIgnoreCase);
                 float explicitArmElbowPoleDeg = float.Parse(GetArg(args, "-armElbowPoleDeg", "999.0"), CultureInfo.InvariantCulture);
                 bool enableBreastPartnerSquish = string.Equals(GetArg(args, "-enableBreastPartnerSquish", "false"), "true", StringComparison.OrdinalIgnoreCase);
@@ -6984,6 +6987,7 @@ namespace VRGame.Editor.PipelineTools
                     Transform mSpineT = animator.GetBoneTransform(HumanBodyBones.Spine);
                     Transform mChestT = animator.GetBoneTransform(HumanBodyBones.Chest);
                     Transform mUChestT = animator.GetBoneTransform(HumanBodyBones.UpperChest);
+                    Transform mNeckT = animator.GetBoneTransform(HumanBodyBones.Neck);
                     Transform mHeadT = animator.GetBoneTransform(HumanBodyBones.Head);
                     Transform mLShoulderT = animator.GetBoneTransform(HumanBodyBones.LeftShoulder);
                     Transform mRShoulderT = animator.GetBoneTransform(HumanBodyBones.RightShoulder);
@@ -7652,18 +7656,37 @@ namespace VRGame.Editor.PipelineTools
                             Quaternion f0SpineLocal = Quaternion.identity;
                             Quaternion f0ChestLocal = Quaternion.identity;
                             Quaternion f0UChestLocal = Quaternion.identity;
+                            Quaternion f0NeckLocal = Quaternion.identity;
+                            Quaternion f0HeadWorldRot = Quaternion.identity;
+                            bool hasFrame0HeadWorld = false;
                             Quaternion f0LShLocal = Quaternion.identity, f0RShLocal = Quaternion.identity;
                             Quaternion f0LUaLocal = Quaternion.identity, f0RUaLocal = Quaternion.identity;
                             Quaternion f0LLaLocal = Quaternion.identity, f0RLaLocal = Quaternion.identity;
+                            float rawClipChestYMin = 0f, rawClipChestYMax = 0f;
+                            float lastStrokeWave = 0f;
 
                             void CaptureFrame0UpperPose()
                             {
+                                rawClipChestYMin = float.MaxValue;
+                                rawClipChestYMax = float.MinValue;
+                                if (clip.length > 1e-4f && mChestT != null)
+                                {
+                                    for (int si = 0; si < 24; si++)
+                                    {
+                                        aPlay.SetTime((clip.length * si) / 24.0);
+                                        graph.Evaluate(0f);
+                                        float cy = mChestT.position.y;
+                                        if (cy < rawClipChestYMin) rawClipChestYMin = cy;
+                                        if (cy > rawClipChestYMax) rawClipChestYMax = cy;
+                                    }
+                                }
                                 aPlay.SetTime(0.0);
                                 graph.Evaluate(0f);
                                 if (mHipsT != null) f0HipsRot = mHipsT.rotation;
                                 if (mSpineT != null) f0SpineLocal = mSpineT.localRotation;
                                 if (mChestT != null) f0ChestLocal = mChestT.localRotation;
                                 if (mUChestT != null) f0UChestLocal = mUChestT.localRotation;
+                                if (mNeckT != null) f0NeckLocal = mNeckT.localRotation;
                                 if (mLShoulderT != null) f0LShLocal = mLShoulderT.localRotation;
                                 if (mRShoulderT != null) f0RShLocal = mRShoulderT.localRotation;
                                 if (mLUpperArmT != null) f0LUaLocal = mLUpperArmT.localRotation;
@@ -7676,14 +7699,30 @@ namespace VRGame.Editor.PipelineTools
                             void ApplyMotionAmpDampingIfEnabled()
                             {
                                 if (!hasFrame0UpperPose || isLegGrab) return;
+                                // Compute phase-locked fore-aft wave aligned with clip rhythm (forward peak +0.25 near t=0, backward draw -1.75)
+                                // so fore-aft motion gains ~30-35mm horizontal breast+hand stroke without pushing arms/waist into partner!
+                                if (mChestT != null && rawClipChestYMax > rawClipChestYMin + 1e-4f)
+                                {
+                                    float s01 = Mathf.Clamp01((mChestT.position.y - rawClipChestYMin) / (rawClipChestYMax - rawClipChestYMin));
+                                    lastStrokeWave = Mathf.Lerp(+0.25f, -1.75f, s01);
+                                }
+                                else
+                                {
+                                    lastStrokeWave = 0f;
+                                }
                                 float tScale = Mathf.Clamp01(motionTorsoAmpScale);
                                 float aScale = Mathf.Clamp01(motionArmAmpScale);
+                                float hScale = Mathf.Clamp01(motionHeadAmpScale);
                                 if (tScale < 0.999f)
                                 {
                                     if (mHipsT != null) mHipsT.rotation = Quaternion.Slerp(f0HipsRot, mHipsT.rotation, tScale);
                                     if (mSpineT != null) mSpineT.localRotation = Quaternion.Slerp(f0SpineLocal, mSpineT.localRotation, tScale);
                                     if (mChestT != null) mChestT.localRotation = Quaternion.Slerp(f0ChestLocal, mChestT.localRotation, tScale);
                                     if (mUChestT != null) mUChestT.localRotation = Quaternion.Slerp(f0UChestLocal, mUChestT.localRotation, tScale);
+                                }
+                                if (hScale < 0.999f && mNeckT != null)
+                                {
+                                    mNeckT.localRotation = Quaternion.Slerp(f0NeckLocal, mNeckT.localRotation, hScale);
                                 }
                                 if (aScale < 0.999f)
                                 {
@@ -7693,6 +7732,33 @@ namespace VRGame.Editor.PipelineTools
                                     if (mRUpperArmT != null) mRUpperArmT.localRotation = Quaternion.Slerp(f0RUaLocal, mRUpperArmT.localRotation, aScale);
                                     if (mLLowerArmT != null) mLLowerArmT.localRotation = Quaternion.Slerp(f0LLaLocal, mLLowerArmT.localRotation, aScale);
                                     if (mRLowerArmT != null) mRLowerArmT.localRotation = Quaternion.Slerp(f0RLaLocal, mRLowerArmT.localRotation, aScale);
+                                }
+                            }
+
+                            void ApplyPostPoseForeAftAndHeadStabilize(bool captureHeadAnchor = false)
+                            {
+                                if (isLegGrab) return;
+                                if (captureHeadAnchor)
+                                {
+                                    if (mHeadT != null) { f0HeadWorldRot = mHeadT.rotation; hasFrame0HeadWorld = true; }
+                                    return;
+                                }
+                                if (Mathf.Abs(motionForeAftPitchDeg) > 1e-3f)
+                                {
+                                    float pitchDelta = lastStrokeWave * motionForeAftPitchDeg;
+                                    if (mSpineT != null)
+                                        mSpineT.rotation = Quaternion.AngleAxis(pitchDelta * 0.35f, Vector3.right) * mSpineT.rotation;
+                                    if (mChestT != null)
+                                        mChestT.rotation = Quaternion.AngleAxis(pitchDelta * 0.65f, Vector3.right) * mChestT.rotation;
+                                }
+                                if (Mathf.Abs(motionForeAftBreastSlideM) > 1e-5f)
+                                {
+                                    float dynSlideM = breastForwardSlideM + lastStrokeWave * motionForeAftBreastSlideM;
+                                    ctrl.SetExternalForwardStretch(breastForwardStretch, dynSlideM, breastDroopPitchDeg);
+                                }
+                                if (hasFrame0HeadWorld && mHeadT != null && motionHeadAmpScale < 0.999f)
+                                {
+                                    mHeadT.rotation = Quaternion.Slerp(f0HeadWorldRot, mHeadT.rotation, Mathf.Clamp01(motionHeadAmpScale));
                                 }
                             }
                             CaptureFrame0UpperPose();
@@ -9194,11 +9260,14 @@ namespace VRGame.Editor.PipelineTools
                                     ctrl.SetExternalSupportSurface(activeBreastSupportPlaneY, 0.20f, 0.25f);
                                     gpz.SetExternalUndersideSquishPlane(true, activeBreastSupportPlaneY, 1.0f, 0.068f, 0.012f, 0.58f, 0.24f, true);
                                     SettleAtT0(10);
+                                    // Capture frame-0 world head orientation after W-sit & partner settle (anchor for head-sway suppression)
+                                    ApplyPostPoseForeAftAndHeadStabilize(true);
                                 }
                             }
 
                             if (!isLegGrab && pClosedPos.Count > 0 && bodySmr != null && (solveArmAngleFullCycle || explicitArmElbowPoleDeg < 100f))
                             {
+                                if (!hasFrame0HeadWorld) ApplyPostPoseForeAftAndHeadStabilize(true);
                                 Transform mLElbT = animator.GetBoneTransform(HumanBodyBones.LeftLowerArm);
                                 Transform mRElbT = animator.GetBoneTransform(HumanBodyBones.RightLowerArm);
                                 rig.SetJointAngleOverrides(true, rig.wristDorsiflexOffsetDeg, rig.wristYawOffsetDeg, rig.wristRollOffsetDeg, +25f);
@@ -9238,7 +9307,7 @@ namespace VRGame.Editor.PipelineTools
 
                                         int worstPen = 0;
                                         float worstClr = 999f;
-                                        const int kCheckF = 8;
+                                        const int kCheckF = 16;
                                         for (int cf = 0; cf < kCheckF; cf++)
                                         {
                                             double tC = clip.length > 1e-4f ? (clip.length * cf) / kCheckF : 0.0;
@@ -9246,6 +9315,7 @@ namespace VRGame.Editor.PipelineTools
                                             graph.Evaluate(0f);
                                             ApplyMotionAmpDampingIfEnabled();
                                             ApplyDeepSeizaIfEnabled(false, true);
+                                            ApplyPostPoseForeAftAndHeadStabilize(false);
                                             rig.StepHandFit(dt);
                                             ctrl.StepSoftBody(dt);
                                             var cVerts = BakeMilltinaWorldVerts(bodySmr, tmpBake);
@@ -9299,6 +9369,10 @@ namespace VRGame.Editor.PipelineTools
                                 float vLatMaxMm = 0f, vDepthMinMm = 999f, vDepthMaxMm = -999f;
                                 float vKneeSlideMaxMm = 0f, vFootSlideMaxMm = 0f, vMillMinY = 999f;
                                 float vTipYMin = 999f, vTipYMax = -999f;
+                                float vTipZMin = 999f, vTipZMax = -999f;
+                                float vBreastZMin = 999f, vBreastZMax = -999f;
+                                float vHeadRotMaxDeg = 0f;
+                                if (!hasFrame0HeadWorld) ApplyPostPoseForeAftAndHeadStabilize(true);
                                 string sufVid = string.IsNullOrWhiteSpace(fileSuffix) ? "" : ("_" + fileSuffix.Trim().TrimStart('_'));
                                 string mp4FileName = $"{entry.idLabel.Replace('-', '_')}_{clip.name}_{variantTag}{sufVid}.mp4";
                                 string mp4Path = Path.Combine(outDirPath, mp4FileName);
@@ -9312,6 +9386,7 @@ namespace VRGame.Editor.PipelineTools
                                         graph.Evaluate(0f);
                                         ApplyMotionAmpDampingIfEnabled();
                                         ApplyDeepSeizaIfEnabled(false, true);
+                                        ApplyPostPoseForeAftAndHeadStabilize(false);
                                         if (!isLegGrab) rig.StepHandFit(vDt);
                                         foreach (var sp in springBones)
                                             if (sp != null && sp.isActiveAndEnabled) sp.ManualUpdate(vDt);
@@ -9328,16 +9403,30 @@ namespace VRGame.Editor.PipelineTools
                                         graph.Evaluate(0f);
                                         ApplyMotionAmpDampingIfEnabled();
                                         ApplyDeepSeizaIfEnabled(false, true);
+                                        ApplyPostPoseForeAftAndHeadStabilize(false);
                                         if (!isLegGrab) rig.StepHandFit(vDt);
                                         foreach (var sp in springBones)
                                             if (sp != null && sp.isActiveAndEnabled) sp.ManualUpdate(vDt);
                                         ctrl.StepSoftBody(vDt);
                                         gpz.ApplyGPZContactsToRenderer();
 
+                                        if (hasFrame0HeadWorld && mHeadT != null)
+                                        {
+                                            float hAng = Quaternion.Angle(f0HeadWorldRot, mHeadT.rotation);
+                                            if (hAng > vHeadRotMaxDeg) vHeadRotMaxDeg = hAng;
+                                        }
                                         if (gpz.LastDentActive) vDentFrames++;
                                         gpz.GetLiveCleavageSocketWorld(CleavageSocketMode.Normal, out Vector3 fSPos, out _);
                                         if (fSPos.y < vTipYMin) vTipYMin = fSPos.y;
                                         if (fSPos.y > vTipYMax) vTipYMax = fSPos.y;
+                                        if (fSPos.z < vTipZMin) vTipZMin = fSPos.z;
+                                        if (fSPos.z > vTipZMax) vTipZMax = fSPos.z;
+                                        if (ctrl.breastLeft != null && ctrl.breastRight != null)
+                                        {
+                                            float bz = 0.5f * (ctrl.breastLeft.position.z + ctrl.breastRight.position.z);
+                                            if (bz < vBreastZMin) vBreastZMin = bz;
+                                            if (bz > vBreastZMax) vBreastZMax = bz;
+                                        }
                                         float fProj = Vector3.Dot(fSPos - activePlugBase, activePlugAxis);
                                         float fLatMm = Vector3.Distance(fSPos, activePlugBase + activePlugAxis * fProj) * 1000f;
                                         float fDepthMm = Vector3.Dot(activePlugTip - fSPos, activePlugAxis) * 1000f;
@@ -9445,8 +9534,10 @@ namespace VRGame.Editor.PipelineTools
                                     float cMidAvg = vCleavSamples > 0 ? vCleavMidSumMm / vCleavSamples : 999f;
                                     float cFrtAvg = vCleavSamples > 0 ? vCleavFrontSumMm / vCleavSamples : 999f;
                                     float tipSpanMm = vTipYMax > vTipYMin ? (vTipYMax - vTipYMin) * 1000f : 0f;
+                                    float foreAftSpanMm = vTipZMax > vTipZMin ? (vTipZMax - vTipZMin) * 1000f : 0f;
+                                    float breastZSpanMm = vBreastZMax > vBreastZMin ? (vBreastZMax - vBreastZMin) * 1000f : 0f;
                                     Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                                        "SEIZA_VIDEO_DIAG[{0} {1}]: Frames={2} FPS={3} Pole={22:+0.0;-0.0}deg VertSpan={23:F1}mm | Cleav(WorstMin={4:+0.0;-0.0}mm MidAvg={5:+0.0;-0.0}mm FrontAvg={6:+0.0;-0.0}mm MaxCross={7} MaxOvlBins={8}) | ArmMin={9:+0.0;-0.0}mm(MaxPen={10}) WaistMin={11:+0.0;-0.0}mm(PenF={12}) | BreastPartner(CPU={24:+0.0;-0.0}mm/Pen={25} GPU={26:+0.0;-0.0}mm/Pen={27} PlaneY={28:F3}m) | Dent={13}/{2} LatMax={14:F1}mm Depth=[{15:+0.0;-0.0}..{16:+0.0;-0.0}]mm | Slide(Knee={17:F1}mm Foot={18:F1}mm) MillMinY={19:F4}m | Mp4={20} ({21}B)",
+                                        "SEIZA_VIDEO_DIAG[{0} {1}]: Frames={2} FPS={3} Pole={22:+0.0;-0.0}deg VertSpan={23:F1}mm ForeAftSpan(Chest={29:F1}/Breast={31:F1})mm HeadMax={30:F1}deg | Cleav(WorstMin={4:+0.0;-0.0}mm MidAvg={5:+0.0;-0.0}mm FrontAvg={6:+0.0;-0.0}mm MaxCross={7} MaxOvlBins={8}) | ArmMin={9:+0.0;-0.0}mm(MaxPen={10}) WaistMin={11:+0.0;-0.0}mm(PenF={12}) | BreastPartner(CPU={24:+0.0;-0.0}mm/Pen={25} GPU={26:+0.0;-0.0}mm/Pen={27} PlaneY={28:F3}m) | Dent={13}/{2} LatMax={14:F1}mm Depth=[{15:+0.0;-0.0}..{16:+0.0;-0.0}]mm | Slide(Knee={17:F1}mm Foot={18:F1}mm) MillMinY={19:F4}m | Mp4={20} ({21}B)",
                                         entry.idLabel, clip.name, totalF, vFps,
                                         vCleavWorstMinMm, cMidAvg, cFrtAvg, vCleavMaxCross, vCleavMaxOvlBins,
                                         vArmMinMm, vArmMaxPen, vWaistMinMm, vWaistMaxPen,
@@ -9454,7 +9545,8 @@ namespace VRGame.Editor.PipelineTools
                                         vKneeSlideMaxMm, vFootSlideMaxMm, vMillMinY,
                                         string.IsNullOrEmpty(outMp4Norm) ? "DIAG_ONLY" : Path.GetFileName(outMp4Norm), mp4Bytes,
                                         solvedArmpitOpenDeg, tipSpanMm,
-                                        vBreastCpuMinMm, vBreastCpuMaxPen, vBreastGpuMinMm, vBreastGpuMaxPen, activeBreastSupportPlaneY));
+                                        vBreastCpuMinMm, vBreastCpuMaxPen, vBreastGpuMinMm, vBreastGpuMaxPen, activeBreastSupportPlaneY,
+                                        foreAftSpanMm, vHeadRotMaxDeg, breastZSpanMm));
                                 }
                                 finally
                                 {

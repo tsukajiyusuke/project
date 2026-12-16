@@ -253,7 +253,7 @@ namespace VRGame.SoftBody
         public void SetExternalForwardStretch(float axialStretch = 0f, float forwardSlideMeters = 0f, float droopPitchDeg = 0f)
         {
             _extForwardStretch = Mathf.Clamp(axialStretch, 0f, 0.45f);
-            _extForwardSlideMeters = Mathf.Clamp(forwardSlideMeters, 0f, 0.045f);
+            _extForwardSlideMeters = Mathf.Clamp(forwardSlideMeters, -0.025f, 0.045f);
             _extForwardDroopPitchDeg = Mathf.Clamp(droopPitchDeg, -15f, 25f);
         }
 
@@ -1485,7 +1485,7 @@ namespace VRGame.SoftBody
                 st.hasExternalHoldWorldAnchor = false;
             }
 
-            Vector3 extFwdSlidePosChest = _extForwardSlideMeters > 1e-5f ? (Vector3.forward * _extForwardSlideMeters) : Vector3.zero;
+            Vector3 extFwdSlidePosChest = Mathf.Abs(_extForwardSlideMeters) > 1e-5f ? (Vector3.forward * _extForwardSlideMeters) : Vector3.zero;
             totalPosOffsetChest = restPosOffset + parallelOffsetChest + gravityDeltaChest + contactPushChest + selfLimbRootPushChest + st.grabOffsetLocal + selfGrabRootChest + extraCradlePosChest + extHoldPosChest + extFwdSlidePosChest;
             float supinePosAllowance = supineSmooth * gravWeight * (preset.supineBackwardSinkMeters + preset.supineOutwardSlideMeters);
             float pronePosAllowance = proneSmooth * gravWeight * preset.proneInwardSlideMeters;
@@ -1495,7 +1495,7 @@ namespace VRGame.SoftBody
             float maxTotalPos = preset.maxTranslationMeters + supinePosAllowance + pronePosAllowance + selfLimbPosAllowance + selfGrabPosAllowance + extRidePosAllowance + Mathf.Abs(_extraCradleLiftMeters) + Mathf.Abs(_extraInwardGatherMeters) + extHoldPosChest.magnitude + (enableGrab ? preset.maxGrabPullMeters : maxLat * 0.5f);
             totalPosOffsetChest = Vector3.ClampMagnitude(totalPosOffsetChest, maxTotalPos);
             // Hard Buffer_Limit guard on backward (-Z) sink during hand/self-limb contact, while allowing smooth supine gravity flattening!
-            float maxBackwardZ = Mathf.Max(maxBack * 1.25f, st.smoothedSelfLimbPush.sqrMagnitude > 1e-7f ? maxSelfBack : 0f) + supineSmooth * gravWeight * preset.supineBackwardSinkMeters;
+            float maxBackwardZ = Mathf.Max(maxBack * 1.25f, st.smoothedSelfLimbPush.sqrMagnitude > 1e-7f ? maxSelfBack : 0f) + supineSmooth * gravWeight * preset.supineBackwardSinkMeters + Mathf.Max(0f, -_extForwardSlideMeters);
             if (totalPosOffsetChest.z < -maxBackwardZ)
             {
                 totalPosOffsetChest.z = -maxBackwardZ;
