@@ -6816,6 +6816,7 @@ namespace VRGame.Editor.PipelineTools
                 float deepSeizaTorsoReclineDeg = float.Parse(GetArg(args, "-deepSeizaTorsoReclineDeg", "0.0"), CultureInfo.InvariantCulture);
                 float torsoForwardLeanDeg = float.Parse(GetArg(args, "-torsoForwardLeanDeg", "0.0"), CultureInfo.InvariantCulture);
                 float targetTorsoLeanDeg = float.Parse(GetArg(args, "-targetTorsoLeanDeg", "999.0"), CultureInfo.InvariantCulture);
+                float thoracicFlexDeg = float.Parse(GetArg(args, "-thoracicFlexDeg", "0.0"), CultureInfo.InvariantCulture);
                 string milltinaSitStyle = GetArg(args, "-milltinaSitStyle", "seiza");
                 bool useWSit = string.Equals(milltinaSitStyle, "wsit", StringComparison.OrdinalIgnoreCase)
                             || string.Equals(milltinaSitStyle, "girlSit", StringComparison.OrdinalIgnoreCase)
@@ -7999,6 +8000,20 @@ namespace VRGame.Editor.PipelineTools
                                     mHipsT.rotation = origHipsRot;
                                     if (mHeadT != null) mHeadT.rotation = origHeadRot;
                                     ApplyWSitLegPair(wsitSolvedHipsY, wsitSolvedKneeY, wsitSolvedAnkleY, wsitSolvedPlantarDeg, signedTorsoPitchDeg);
+                                    if (Mathf.Abs(thoracicFlexDeg) > 1e-3f && mChestT != null)
+                                    {
+                                        if (mUChestT != null)
+                                        {
+                                            mChestT.rotation = Quaternion.AngleAxis(thoracicFlexDeg * 0.65f, Vector3.right) * mChestT.rotation;
+                                            mUChestT.rotation = Quaternion.AngleAxis(thoracicFlexDeg * 0.35f, Vector3.right) * mUChestT.rotation;
+                                        }
+                                        else
+                                        {
+                                            mChestT.rotation = Quaternion.AngleAxis(thoracicFlexDeg, Vector3.right) * mChestT.rotation;
+                                        }
+                                        if (mHeadT != null)
+                                            mHeadT.rotation = Quaternion.AngleAxis(-thoracicFlexDeg * 0.72f, Vector3.right) * mHeadT.rotation;
+                                    }
                                     hipDelta = mHipsT.position - origHipsPos;
                                 }
                                 else if (dropDeg > 0.01f || Mathf.Abs(signedTorsoPitchDeg) > 0.01f)
@@ -8535,7 +8550,9 @@ namespace VRGame.Editor.PipelineTools
                                             activePlugBase = pHipsT.position + pHipsT.rotation * refPlugLocalInHips;
                                             if (Mathf.Abs(partnerPlugHeadwardShiftM) > 1e-5f)
                                                 activePlugBase += Vector3.forward * partnerPlugHeadwardShiftM;
-                                            Vector3 toCleav = (cleavPosW + Vector3.up * 0.055f + Vector3.forward * partnerPlugHeadwardShiftM) - activePlugBase;
+                                            Vector3 aimTarget = cleavPosW + Vector3.up * 0.055f
+                                                + (Mathf.Abs(thoracicFlexDeg) > 1e-3f ? Vector3.zero : (Vector3.forward * partnerPlugHeadwardShiftM));
+                                            Vector3 toCleav = aimTarget - activePlugBase;
                                             toCleav.x = 0f;
                                             Vector3 liveAxis = refPlugAxis;
                                             float tiltDeg = 0f;
@@ -8543,7 +8560,9 @@ namespace VRGame.Editor.PipelineTools
                                             {
                                                 Vector3 dirN = toCleav.normalized;
                                                 float angFromUp = Vector3.SignedAngle(Vector3.up, dirN, Vector3.right);
-                                                angFromUp = Mathf.Clamp(angFromUp, -28f, 12f);
+                                                angFromUp = Mathf.Abs(thoracicFlexDeg) > 1e-3f
+                                                    ? Mathf.Clamp(angFromUp, -10f, 10f)
+                                                    : Mathf.Clamp(angFromUp, -28f, 12f);
                                                 tiltDeg = angFromUp;
                                                 liveAxis = (Quaternion.AngleAxis(angFromUp, Vector3.right) * Vector3.up).normalized;
                                             }
@@ -9383,6 +9402,7 @@ namespace VRGame.Editor.PipelineTools
                                 float vTipZMin = 999f, vTipZMax = -999f;
                                 float vBreastZMin = 999f, vBreastZMax = -999f;
                                 float vHeadRotMaxDeg = 0f;
+                                float vPlugMinCenterCoverMm = 999f, vPlugMinFrontMarginMm = 999f, vPlugMinSternumClearMm = 999f;
                                 if (!hasFrame0HeadWorld) ApplyPostPoseForeAftAndHeadStabilize(true);
                                 string sufVid = string.IsNullOrWhiteSpace(fileSuffix) ? "" : ("_" + fileSuffix.Trim().TrimStart('_'));
                                 string mp4FileName = $"{entry.idLabel.Replace('-', '_')}_{clip.name}_{variantTag}{sufVid}.mp4";
@@ -9460,6 +9480,35 @@ namespace VRGame.Editor.PipelineTools
                                             if (cM < 900f) { vCleavMidSumMm += cM; vCleavFrontSumMm += (cF < 900f ? cF : cM); vCleavSamples++; }
                                             if (cCross > vCleavMaxCross) vCleavMaxCross = cCross;
                                             if (cOvl > vCleavMaxOvlBins) vCleavMaxOvlBins = cOvl;
+
+                                            // Measure live plug containment inside Milltina's breast cleavage at the plug's mid height
+                                            if (millBreastAllVertIdxs.Count > 0 && Mathf.Abs(activePlugAxis.y) > 0.2f)
+                                            {
+                                                float yMidP = Mathf.Clamp(0.5f * (activePlugBase.y + activePlugTip.y), activePlugBase.y + 0.03f, activePlugTip.y - 0.02f);
+                                                float tPlug = (yMidP - activePlugBase.y) / activePlugAxis.y;
+                                                Vector3 plugAtY = activePlugBase + activePlugAxis * tPlug;
+                                                float innerFrontZ = -999f, innerBackZ = 999f;
+                                                for (int bi = 0; bi < millBreastAllVertIdxs.Count; bi++)
+                                                {
+                                                    Vector3 bv = fVerts[millBreastAllVertIdxs[bi]];
+                                                    if (Mathf.Abs(bv.y - yMidP) > 0.038f) continue;
+                                                    if (Mathf.Abs(bv.x - plugAtY.x) > 0.048f) continue;
+                                                    if (bv.z > innerFrontZ) innerFrontZ = bv.z;
+                                                    if (bv.z < innerBackZ) innerBackZ = bv.z;
+                                                }
+                                                if (innerFrontZ > -900f)
+                                                {
+                                                    float ctrCov = (innerFrontZ - plugAtY.z) * 1000f;
+                                                    float frtMgn = (innerFrontZ - (plugAtY.z + 0.017f)) * 1000f;
+                                                    if (ctrCov < vPlugMinCenterCoverMm) vPlugMinCenterCoverMm = ctrCov;
+                                                    if (frtMgn < vPlugMinFrontMarginMm) vPlugMinFrontMarginMm = frtMgn;
+                                                }
+                                                if (innerBackZ < 900f)
+                                                {
+                                                    float stClr = ((plugAtY.z - 0.017f) - innerBackZ) * 1000f;
+                                                    if (stClr < vPlugMinSternumClearMm) vPlugMinSternumClearMm = stClr;
+                                                }
+                                            }
 
                                             if (pClosedPos.Count > 0)
                                             {
@@ -9548,7 +9597,7 @@ namespace VRGame.Editor.PipelineTools
                                     float foreAftSpanMm = vTipZMax > vTipZMin ? (vTipZMax - vTipZMin) * 1000f : 0f;
                                     float breastZSpanMm = vBreastZMax > vBreastZMin ? (vBreastZMax - vBreastZMin) * 1000f : 0f;
                                     Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                                        "SEIZA_VIDEO_DIAG[{0} {1}]: Frames={2} FPS={3} Pole={22:+0.0;-0.0}deg VertSpan={23:F1}mm ForeAftSpan(Chest={29:F1}/Breast={31:F1})mm HeadMax={30:F1}deg | Cleav(WorstMin={4:+0.0;-0.0}mm MidAvg={5:+0.0;-0.0}mm FrontAvg={6:+0.0;-0.0}mm MaxCross={7} MaxOvlBins={8}) | ArmMin={9:+0.0;-0.0}mm(MaxPen={10}) WaistMin={11:+0.0;-0.0}mm(PenF={12}) | BreastPartner(CPU={24:+0.0;-0.0}mm/Pen={25} GPU={26:+0.0;-0.0}mm/Pen={27} PlaneY={28:F3}m) | Dent={13}/{2} LatMax={14:F1}mm Depth=[{15:+0.0;-0.0}..{16:+0.0;-0.0}]mm | Slide(Knee={17:F1}mm Foot={18:F1}mm) MillMinY={19:F4}m | Mp4={20} ({21}B)",
+                                        "SEIZA_VIDEO_DIAG[{0} {1}]: Frames={2} FPS={3} ThFlex={35:F1}deg Pole={22:+0.0;-0.0}deg VertSpan={23:F1}mm ForeAftSpan(Chest={29:F1}/Breast={31:F1})mm HeadMax={30:F1}deg | PlugContain(MinCtrCov={32:+0.0;-0.0}mm MinFrtMgn={33:+0.0;-0.0}mm MinStClr={34:+0.0;-0.0}mm) | Cleav(WorstMin={4:+0.0;-0.0}mm MidAvg={5:+0.0;-0.0}mm FrontAvg={6:+0.0;-0.0}mm MaxCross={7} MaxOvlBins={8}) | ArmMin={9:+0.0;-0.0}mm(MaxPen={10}) WaistMin={11:+0.0;-0.0}mm(PenF={12}) | BreastPartner(CPU={24:+0.0;-0.0}mm/Pen={25} GPU={26:+0.0;-0.0}mm/Pen={27} PlaneY={28:F3}m) | Dent={13}/{2} LatMax={14:F1}mm Depth=[{15:+0.0;-0.0}..{16:+0.0;-0.0}]mm | Slide(Knee={17:F1}mm Foot={18:F1}mm) MillMinY={19:F4}m | Mp4={20} ({21}B)",
                                         entry.idLabel, clip.name, totalF, vFps,
                                         vCleavWorstMinMm, cMidAvg, cFrtAvg, vCleavMaxCross, vCleavMaxOvlBins,
                                         vArmMinMm, vArmMaxPen, vWaistMinMm, vWaistMaxPen,
@@ -9557,7 +9606,8 @@ namespace VRGame.Editor.PipelineTools
                                         string.IsNullOrEmpty(outMp4Norm) ? "DIAG_ONLY" : Path.GetFileName(outMp4Norm), mp4Bytes,
                                         solvedArmpitOpenDeg, tipSpanMm,
                                         vBreastCpuMinMm, vBreastCpuMaxPen, vBreastGpuMinMm, vBreastGpuMaxPen, activeBreastSupportPlaneY,
-                                        foreAftSpanMm, vHeadRotMaxDeg, breastZSpanMm));
+                                        foreAftSpanMm, vHeadRotMaxDeg, breastZSpanMm,
+                                        vPlugMinCenterCoverMm, vPlugMinFrontMarginMm, vPlugMinSternumClearMm, thoracicFlexDeg));
                                 }
                                 finally
                                 {
