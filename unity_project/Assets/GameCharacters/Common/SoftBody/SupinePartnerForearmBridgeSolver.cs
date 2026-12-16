@@ -133,6 +133,7 @@ namespace VRGame.SoftBody
         private Transform _pLUpperArm, _pRUpperArm;
         private Quaternion _baseLUpperArmRot, _baseRUpperArmRot;
         private int[][] _pelvisVertIndicesPerRenderer;
+        private int[][] _backAndButtVertIndicesPerRenderer;
 
         private Quaternion _baseNegXUpperLegRot, _baseNegXKneeRot, _baseNegXFootLocalRot;
         private Quaternion _basePosXUpperLegRot, _basePosXKneeRot, _basePosXFootLocalRot;
@@ -284,21 +285,26 @@ namespace VRGame.SoftBody
             FixedNegXFootRot = Quaternion.AngleAxis(180f + config.ToeOutwardDeg, Vector3.up) * uprightNegXFootRot;
             FixedPosXFootRot = Quaternion.AngleAxis(180f - config.ToeOutwardDeg, Vector3.up) * uprightPosXFootRot;
 
-            // Cache pelvis/hips-weighted vertices per renderer so butt & crotch measurements never pick up hands/arms/feet
+            // Cache pelvis/hips-weighted vertices & torso/back+butt vertices (strictly excluding leg/arm vertices)
             _pelvisVertIndicesPerRenderer = new int[PartnerRenderers.Length][];
+            _backAndButtVertIndicesPerRenderer = new int[PartnerRenderers.Length][];
             for (int ri = 0; ri < PartnerRenderers.Length; ri++)
             {
                 var smr = PartnerRenderers[ri];
                 var idxs = new System.Collections.Generic.List<int>();
+                var backIdxs = new System.Collections.Generic.List<int>();
                 if (smr != null && smr.sharedMesh != null)
                 {
                     var bones = smr.bones;
                     var pelvisBoneSet = new System.Collections.Generic.HashSet<int>();
+                    var torsoBoneSet = new System.Collections.Generic.HashSet<int>();
                     for (int bi = 0; bi < bones.Length; bi++)
                     {
                         Transform b = bones[bi];
                         if (b == _hips || b == _spine || b == _negXUpperLeg || b == _posXUpperLeg)
                             pelvisBoneSet.Add(bi);
+                        if (b == _hips || b == _spine || b == _chest || b == _upperChest || b == _neck)
+                            torsoBoneSet.Add(bi);
                     }
                     var bws = smr.sharedMesh.boneWeights;
                     for (int vi = 0; vi < bws.Length; vi++)
@@ -314,11 +320,19 @@ namespace VRGame.SoftBody
                             (pelvisBoneSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f) +
                             (pelvisBoneSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f) +
                             (pelvisBoneSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                        float wTorsoOnly =
+                            (torsoBoneSet.Contains(bw.boneIndex0) ? bw.weight0 : 0f) +
+                            (torsoBoneSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f) +
+                            (torsoBoneSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f) +
+                            (torsoBoneSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
                         if (wHips >= 0.25f || wPelvis >= 0.65f)
                             idxs.Add(vi);
+                        if (wTorsoOnly >= 0.60f)
+                            backIdxs.Add(vi);
                     }
                 }
                 _pelvisVertIndicesPerRenderer[ri] = idxs.ToArray();
+                _backAndButtVertIndicesPerRenderer[ri] = backIdxs.ToArray();
             }
 
             // Record canonical supine base bone rotations & segment lengths
@@ -838,6 +852,219 @@ namespace VRGame.SoftBody
                     if (Mathf.Abs(errY) < 0.0015f) break;
                     ankleY = Mathf.Clamp(ankleY + errY, 0.030f, 0.560f);
                 }
+            }
+            finally
+            {
+                if (reusableBakeMesh == null) UnityEngine.Object.DestroyImmediate(tmp);
+            }
+        }
+
+        /// <summary>
+        /// Poses the supine partner with a completely STRAIGHT, UN-ARCHED back (0 deg spine hyperextension),
+        /// tilted uniformly by <paramref name="torsoPitchDeg"/> so the upper back/shoulders rest flush on the floor (y = 0.000m)
+        /// while the lower back/buttocks slope linearly upward to rest on Milltina's seated thighs, paired with extended/soft-knee legs
+        /// whose foot soles are NOT planted flat on the floor.
+        /// </summary>
+        public void ApplyFlatBackExtendedLegsPose(
+            float torsoPitchDeg,
+            float legSpreadDeg,
+            float worldShiftZ,
+            float kneeFlexDeg,
+            float heelTargetFloorY,
+            out float upperBackMinY,
+            out float legMinY,
+            Mesh reusableBakeMesh = null)
+        {
+            if (!IsInitialized) throw new InvalidOperationException("SupinePartnerForearmBridgeSolver is not initialized.");
+
+            float pitch = Mathf.Clamp(torsoPitchDeg, 0f, 34f);
+            Quaternion qTorso = Quaternion.AngleAxis(pitch, Vector3.right);
+            _hips.rotation = qTorso * _baseHipsRot;
+            _spine.rotation = qTorso * _baseSpineRot;
+            _chest.rotation = qTorso * _baseChestRot;
+            if (_upperChest != null) _upperChest.rotation = qTorso * _baseUpperChestRot;
+            if (_neck != null) _neck.rotation = qTorso * _baseNeckRot;
+
+            if (_pLUpperArm != null) _pLUpperArm.rotation = _baseLUpperArmRot;
+            if (_pRUpperArm != null) _pRUpperArm.rotation = _baseRUpperArmRot;
+
+            Vector3 targetUpperBackPos = FixedUpperBackPos + new Vector3(0f, 0f, worldShiftZ);
+            _hips.position += targetUpperBackPos - _upperBackAnchor.position;
+
+            float spreadRad = Mathf.Clamp(legSpreadDeg, 4f, 65f) * Mathf.Deg2Rad;
+            float flexRad = Mathf.Clamp(kneeFlexDeg, 1f, 82f) * Mathf.Deg2Rad;
+
+            void PoseBothLegs(float ankleY)
+            {
+                PoseSingleExtendedLeg(
+                    _negXUpperLeg, _negXKnee, _negXFoot,
+                    _baseNegXUpperLegRot, _baseNegXKneeRot, _baseNegXFootLocalRot,
+                    _negXThighDirBase, _negXShinDirBase, _negXLegFwdBase,
+                    sideSign: -1f, spreadRad: spreadRad, flexRad: flexRad, targetAnkleY: ankleY);
+
+                PoseSingleExtendedLeg(
+                    _posXUpperLeg, _posXKnee, _posXFoot,
+                    _basePosXUpperLegRot, _basePosXKneeRot, _basePosXFootLocalRot,
+                    _posXThighDirBase, _posXShinDirBase, _posXLegFwdBase,
+                    sideSign: +1f, spreadRad: spreadRad, flexRad: flexRad, targetAnkleY: ankleY);
+            }
+
+            Mesh tmp = reusableBakeMesh ?? new Mesh();
+            upperBackMinY = 0f;
+            legMinY = 0f;
+            try
+            {
+                // 1) Ground straight upper back + shoulders/arms flush to floor y = 0.000m
+                PoseBothLegs(Mathf.Clamp(heelTargetFloorY + 0.066f, 0.045f, 0.520f));
+                float measuredTorsoMinY = float.MaxValue;
+                float torsoMinZ = _hips.position.z - 0.02f;
+                foreach (var s in PartnerRenderers)
+                {
+                    if (s == null || !s.enabled || s.sharedMesh == null) continue;
+                    var verts = BakeWorldVerts(s, tmp);
+                    for (int i = 0; i < verts.Length; i++)
+                    {
+                        Vector3 v = verts[i];
+                        if (v.z >= torsoMinZ && v.y < measuredTorsoMinY)
+                            measuredTorsoMinY = v.y;
+                    }
+                }
+                if (measuredTorsoMinY < float.MaxValue * 0.5f)
+                {
+                    _hips.position += new Vector3(0f, -measuredTorsoMinY, 0f);
+                    upperBackMinY = 0f;
+                }
+
+                // 2) Ground heels/calves cleanly to heelTargetFloorY (soles NOT planted flat on floor)
+                float ankleY = Mathf.Clamp(heelTargetFloorY + 0.066f, 0.045f, 0.520f);
+                for (int pass = 0; pass < 3; pass++)
+                {
+                    PoseBothLegs(ankleY);
+                    float measuredMinY = float.MaxValue;
+                    float legZoneMaxZ = _hips.position.z - 0.12f;
+                    foreach (var s in PartnerRenderers)
+                    {
+                        if (s == null || !s.enabled || s.sharedMesh == null) continue;
+                        var verts = BakeWorldVerts(s, tmp);
+                        for (int i = 0; i < verts.Length; i++)
+                        {
+                            Vector3 v = verts[i];
+                            if (v.z < legZoneMaxZ && v.y < measuredMinY)
+                                measuredMinY = v.y;
+                        }
+                    }
+                    if (measuredMinY >= float.MaxValue * 0.5f) break;
+                    legMinY = measuredMinY;
+                    float errY = heelTargetFloorY - measuredMinY;
+                    if (Mathf.Abs(errY) < 0.0015f) break;
+                    ankleY = Mathf.Clamp(ankleY + errY, 0.030f, 0.560f);
+                }
+
+                // Re-verify upper-back floor contact after leg pose
+                float finalBackMinY = float.MaxValue;
+                float finalTorsoMinZ = _hips.position.z + 0.06f;
+                foreach (var s in PartnerRenderers)
+                {
+                    if (s == null || !s.enabled || s.sharedMesh == null) continue;
+                    var verts = BakeWorldVerts(s, tmp);
+                    for (int i = 0; i < verts.Length; i++)
+                    {
+                        Vector3 v = verts[i];
+                        if (v.z >= finalTorsoMinZ && v.y < finalBackMinY)
+                            finalBackMinY = v.y;
+                    }
+                }
+                if (finalBackMinY < float.MaxValue * 0.5f)
+                    upperBackMinY = finalBackMinY;
+            }
+            finally
+            {
+                if (reusableBakeMesh == null) UnityEngine.Object.DestroyImmediate(tmp);
+            }
+        }
+
+        /// <summary>
+        /// Solves the minimum uniform straight-back tilt angle (0 deg backward spine arch) so that the partner's
+        /// upper back sits flush on the floor (y = 0.000m) AND the partner's lower back/buttocks rest cleanly on
+        /// Milltina's seated thighs/knees with vertical clearance <paramref name="targetThighGapM"/>.
+        /// </summary>
+        public float SolveFlatBackPitchToThighsAndFloor(
+            Vector3[] milltinaThighSurfaceVerts,
+            float legSpreadDeg,
+            float worldShiftZ,
+            float kneeFlexDeg,
+            float heelTargetFloorY,
+            float targetThighGapM,
+            out float upperBackMinY,
+            out float backToThighGapM,
+            out float legMinY,
+            Mesh reusableBakeMesh = null)
+        {
+            Mesh tmp = reusableBakeMesh ?? new Mesh();
+            upperBackMinY = 0f;
+            backToThighGapM = 0f;
+            legMinY = 0f;
+            try
+            {
+                float MeasureBackAndButtToThighGap()
+                {
+                    if (milltinaThighSurfaceVerts == null || milltinaThighSurfaceVerts.Length == 0) return 0f;
+                    float hipsZ = _hips.position.z;
+                    float hipsX = _hips.position.x;
+                    float hipsY = _hips.position.y;
+                    float backMaxZ = (_chest != null ? _chest.position.z : hipsZ + 0.30f) + 0.14f;
+                    float minGap = float.MaxValue;
+                    const float xzRadSq = 0.018f * 0.018f;
+
+                    for (int ri = 0; ri < PartnerRenderers.Length; ri++)
+                    {
+                        var s = PartnerRenderers[ri];
+                        if (s == null || !s.enabled || s.sharedMesh == null) continue;
+                        var verts = BakeWorldVerts(s, tmp);
+                        var bIdxs = (_backAndButtVertIndicesPerRenderer != null && ri < _backAndButtVertIndicesPerRenderer.Length)
+                            ? _backAndButtVertIndicesPerRenderer[ri] : null;
+                        int count = (bIdxs != null && bIdxs.Length > 0) ? bIdxs.Length : verts.Length;
+                        for (int k = 0; k < count; k++)
+                        {
+                            Vector3 bv = verts[(bIdxs != null && bIdxs.Length > 0) ? bIdxs[k] : k];
+                            // Strictly underside of partner buttocks & straight back (NEVER thigh/arm vertices)
+                            if (bv.z < hipsZ - 0.12f || bv.z > backMaxZ) continue;
+                            if (Mathf.Abs(bv.x - hipsX) > 0.19f) continue;
+                            if (bv.y > hipsY + 0.01f) continue;
+
+                            float localThighTopY = float.NegativeInfinity;
+                            for (int ti = 0; ti < milltinaThighSurfaceVerts.Length; ti++)
+                            {
+                                Vector3 tv = milltinaThighSurfaceVerts[ti];
+                                float dx = bv.x - tv.x;
+                                float dz = bv.z - tv.z;
+                                if (dx * dx + dz * dz <= xzRadSq && tv.y > localThighTopY)
+                                    localThighTopY = tv.y;
+                            }
+                            if (localThighTopY > float.NegativeInfinity)
+                            {
+                                float gap = bv.y - localThighTopY;
+                                if (gap < minGap) minGap = gap;
+                            }
+                        }
+                    }
+                    return minGap < float.MaxValue * 0.5f ? minGap : 0f;
+                }
+
+                float lo = 0f;
+                float hi = 32f;
+                for (int iter = 0; iter < 12; iter++)
+                {
+                    float mid = 0.5f * (lo + hi);
+                    ApplyFlatBackExtendedLegsPose(mid, legSpreadDeg, worldShiftZ, kneeFlexDeg, heelTargetFloorY, out _, out _, tmp);
+                    float g = MeasureBackAndButtToThighGap();
+                    if (g < targetThighGapM) lo = mid;
+                    else hi = mid;
+                }
+                float solvedPitch = 0.5f * (lo + hi);
+                ApplyFlatBackExtendedLegsPose(solvedPitch, legSpreadDeg, worldShiftZ, kneeFlexDeg, heelTargetFloorY, out upperBackMinY, out legMinY, tmp);
+                backToThighGapM = MeasureBackAndButtToThighGap();
+                return solvedPitch;
             }
             finally
             {
