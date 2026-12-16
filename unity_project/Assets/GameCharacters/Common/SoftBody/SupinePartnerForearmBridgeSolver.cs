@@ -100,6 +100,7 @@ namespace VRGame.SoftBody
 
         public Vector3 FixedUpperBackPos { get; private set; }
         public Quaternion FixedUpperBackRot { get; private set; }
+        public Vector3 CalibratedBaseHipsPos { get; private set; }
         public Vector3 FixedNegXFootPos { get; private set; }
         public Vector3 FixedPosXFootPos { get; private set; }
         public Quaternion FixedNegXFootRot { get; private set; }
@@ -127,13 +128,27 @@ namespace VRGame.SoftBody
 
         private Quaternion _baseHipsRot;
         private Quaternion _baseSpineRot;
+        public struct GravitySpineAngles
+        {
+            public float HipsDeg;        // Exact world pitch below horizontal of Hips -> Spine (0 = flat horizontal)
+            public float SpineDeg;       // Exact world pitch below horizontal of Spine -> Chest
+            public float ChestDeg;       // Exact world pitch below horizontal of Chest -> UpperChest
+            public float UpperChestDeg;  // Exact world pitch below horizontal of UpperChest -> Neck
+        }
+
         private Quaternion _baseChestRot;
         private Quaternion _baseUpperChestRot;
         private Quaternion _baseNeckRot;
+        private float _nativeHipsPitchDeg;
+        private float _nativeSpinePitchDeg;
+        private float _nativeChestPitchDeg;
+        private float _nativeUpperChestPitchDeg;
+        private float _nativeNeckPitchDeg;
         private Transform _pLUpperArm, _pRUpperArm;
         private Quaternion _baseLUpperArmRot, _baseRUpperArmRot;
         private int[][] _pelvisVertIndicesPerRenderer;
         private int[][] _backAndButtVertIndicesPerRenderer;
+        private int[][] _armVertIndicesPerRenderer;
 
         private Quaternion _baseNegXUpperLegRot, _baseNegXKneeRot, _baseNegXFootLocalRot;
         private Quaternion _basePosXUpperLegRot, _basePosXKneeRot, _basePosXFootLocalRot;
@@ -285,19 +300,22 @@ namespace VRGame.SoftBody
             FixedNegXFootRot = Quaternion.AngleAxis(180f + config.ToeOutwardDeg, Vector3.up) * uprightNegXFootRot;
             FixedPosXFootRot = Quaternion.AngleAxis(180f - config.ToeOutwardDeg, Vector3.up) * uprightPosXFootRot;
 
-            // Cache pelvis/hips-weighted vertices & torso/back+butt vertices (strictly excluding leg/arm vertices)
+            // Cache pelvis/hips-weighted vertices, torso/back+butt vertices, and arm vertices
             _pelvisVertIndicesPerRenderer = new int[PartnerRenderers.Length][];
             _backAndButtVertIndicesPerRenderer = new int[PartnerRenderers.Length][];
+            _armVertIndicesPerRenderer = new int[PartnerRenderers.Length][];
             for (int ri = 0; ri < PartnerRenderers.Length; ri++)
             {
                 var smr = PartnerRenderers[ri];
                 var idxs = new System.Collections.Generic.List<int>();
                 var backIdxs = new System.Collections.Generic.List<int>();
+                var armIdxs = new System.Collections.Generic.List<int>();
                 if (smr != null && smr.sharedMesh != null)
                 {
                     var bones = smr.bones;
                     var pelvisBoneSet = new System.Collections.Generic.HashSet<int>();
                     var torsoBoneSet = new System.Collections.Generic.HashSet<int>();
+                    var armBoneSet = new System.Collections.Generic.HashSet<int>();
                     for (int bi = 0; bi < bones.Length; bi++)
                     {
                         Transform b = bones[bi];
@@ -305,6 +323,9 @@ namespace VRGame.SoftBody
                             pelvisBoneSet.Add(bi);
                         if (b == _hips || b == _spine || b == _chest || b == _upperChest || b == _neck)
                             torsoBoneSet.Add(bi);
+                        if (b == pLUpperArm || b == pLLowerArm || b == pLHand ||
+                            b == pRUpperArm || b == pRLowerArm || b == pRHand)
+                            armBoneSet.Add(bi);
                     }
                     var bws = smr.sharedMesh.boneWeights;
                     for (int vi = 0; vi < bws.Length; vi++)
@@ -325,22 +346,45 @@ namespace VRGame.SoftBody
                             (torsoBoneSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f) +
                             (torsoBoneSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f) +
                             (torsoBoneSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                        float wArm =
+                            (armBoneSet.Contains(bw.boneIndex0) ? bw.weight0 : 0f) +
+                            (armBoneSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f) +
+                            (armBoneSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f) +
+                            (armBoneSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
                         if (wHips >= 0.25f || wPelvis >= 0.65f)
                             idxs.Add(vi);
                         if (wTorsoOnly >= 0.60f)
                             backIdxs.Add(vi);
+                        if (wArm >= 0.50f)
+                            armIdxs.Add(vi);
                     }
                 }
                 _pelvisVertIndicesPerRenderer[ri] = idxs.ToArray();
                 _backAndButtVertIndicesPerRenderer[ri] = backIdxs.ToArray();
+                _armVertIndicesPerRenderer[ri] = armIdxs.ToArray();
             }
 
-            // Record canonical supine base bone rotations & segment lengths
+            // Record canonical supine base bone rotations & exact native spine segment pitches (+deg = sloping down toward -Y as +Z increases)
             _baseHipsRot = _hips.rotation;
             _baseSpineRot = _spine.rotation;
             _baseChestRot = _chest.rotation;
             _baseUpperChestRot = _upperChest != null ? _upperChest.rotation : _chest.rotation;
             _baseNeckRot = _neck != null ? _neck.rotation : _baseUpperChestRot;
+
+            static float MeasureSegPitchDownDeg(Vector3 fromPos, Vector3 toPos)
+            {
+                Vector3 d = toPos - fromPos;
+                if (d.z < 1e-4f && Mathf.Abs(d.y) < 1e-4f) return 0f;
+                return Mathf.Atan2(-d.y, Mathf.Max(1e-4f, d.z)) * Mathf.Rad2Deg;
+            }
+            _nativeHipsPitchDeg = MeasureSegPitchDownDeg(_hips.position, _spine.position);
+            _nativeSpinePitchDeg = MeasureSegPitchDownDeg(_spine.position, _chest.position);
+            Transform chestNext = _upperChest != null ? _upperChest : (_neck != null ? _neck : _chest);
+            _nativeChestPitchDeg = chestNext != _chest ? MeasureSegPitchDownDeg(_chest.position, chestNext.position) : _nativeSpinePitchDeg;
+            _nativeUpperChestPitchDeg = (_upperChest != null && _neck != null)
+                ? MeasureSegPitchDownDeg(_upperChest.position, _neck.position)
+                : _nativeChestPitchDeg;
+            _nativeNeckPitchDeg = _nativeUpperChestPitchDeg;
 
             _baseNegXUpperLegRot = _negXUpperLeg.rotation;
             _baseNegXKneeRot = _negXKnee.rotation;
@@ -569,6 +613,7 @@ namespace VRGame.SoftBody
 
             // Fine-tune planted foot Y via actual posed BakeMesh so sole sits flush at y = 0.000m
             ApplyBridgeAndLegs(SolvedMinArchDeg, config.KneeOutwardDeg);
+            CalibratedBaseHipsPos = _hips.position;
             float posedFootMinY = float.MaxValue;
             float footCenterX = 0.5f * (FixedNegXFootPos.x + FixedPosXFootPos.x);
             foreach (var s in PartnerRenderers)
@@ -867,44 +912,38 @@ namespace VRGame.SoftBody
         ///     thighs onto the floor — eliminating the mid-air floating waist gap!)
         ///   - Pairs with extended / soft-knee legs whose foot soles are NOT planted flat on the floor.
         /// </summary>
-        public void ApplyFlatBackExtendedLegsPose(
-            float torsoPitchDeg,
+        /// <summary>
+        /// Poses the partner with exact world-space spine segment pitches (cancelling native standing S-curve &amp; forward head dive)
+        /// so the relaxed upper back lies completely flush on the floor (y = 0.000m) and the lumbar/pelvis drapes naturally under
+        /// gravity onto Milltina's seated thighs &amp; knees.
+        /// </summary>
+        public void ApplyGravityDrapedExtendedLegsPose(
+            GravitySpineAngles angles,
             float legSpreadDeg,
             float worldShiftZ,
             float kneeFlexDeg,
             float heelTargetFloorY,
             out float upperBackMinY,
             out float legMinY,
-            Mesh reusableBakeMesh = null)
+            Mesh reusableBakeMesh = null,
+            bool groundLegsAndArms = true)
         {
             if (!IsInitialized) throw new InvalidOperationException("SupinePartnerForearmBridgeSolver is not initialized.");
 
-            // Measure each spine segment's actual native world pitch in canonical flat supine (+Z=head, +Y=up)
-            // so we cancel native lumbar lordosis & forward head posture accurately for any Humanoid prefab.
-            float lift = Mathf.Clamp(torsoPitchDeg, 0f, 58f);
-
-            // Gravity-grounded back curve (ZERO backward arch, upper/mid back flat on floor, waist dropping off knees to floor):
-            //   - UpperChest/Neck: -4 deg (cancels forward head dive so BOTH shoulders & neck sit flat at y=0.0cm)
-            //   - Chest:           0.48 * lift (low slope hugging floor right behind Milltina's knees)
-            //   - Spine:           0.92 * lift (smooth curve dropping straight from Milltina's knees to floor)
-            //   - Hips:            0.82 * lift (rests buttocks flush on Milltina's thighs without lifting pelvis into hands!)
-            float hipsDeg       = lift * 0.82f;
-            float spineDeg      = lift * 0.92f;
-            float chestDeg      = lift * 0.48f;
-            float upperChestDeg = -4.0f * Mathf.Clamp01(lift / 15f);
-            float neckDeg       = -4.0f * Mathf.Clamp01(lift / 15f);
-
-            _hips.rotation = Quaternion.AngleAxis(hipsDeg, Vector3.right) * _baseHipsRot;
-            _spine.rotation = Quaternion.AngleAxis(spineDeg, Vector3.right) * _baseSpineRot;
-            _chest.rotation = Quaternion.AngleAxis(chestDeg, Vector3.right) * _baseChestRot;
-            if (_upperChest != null) _upperChest.rotation = Quaternion.AngleAxis(upperChestDeg, Vector3.right) * _baseUpperChestRot;
-            if (_neck != null) _neck.rotation = Quaternion.AngleAxis(neckDeg, Vector3.right) * _baseNeckRot;
+            _hips.rotation  = Quaternion.AngleAxis(angles.HipsDeg       - _nativeHipsPitchDeg,       Vector3.right) * _baseHipsRot;
+            _spine.rotation = Quaternion.AngleAxis(angles.SpineDeg      - _nativeSpinePitchDeg,      Vector3.right) * _baseSpineRot;
+            _chest.rotation = Quaternion.AngleAxis(angles.ChestDeg      - _nativeChestPitchDeg,      Vector3.right) * _baseChestRot;
+            if (_upperChest != null)
+                _upperChest.rotation = Quaternion.AngleAxis(angles.UpperChestDeg - _nativeUpperChestPitchDeg, Vector3.right) * _baseUpperChestRot;
+            if (_neck != null)
+                _neck.rotation = Quaternion.AngleAxis(angles.UpperChestDeg - _nativeNeckPitchDeg, Vector3.right) * _baseNeckRot;
 
             if (_pLUpperArm != null) _pLUpperArm.rotation = _baseLUpperArmRot;
             if (_pRUpperArm != null) _pRUpperArm.rotation = _baseRUpperArmRot;
 
-            Vector3 targetUpperBackPos = FixedUpperBackPos + new Vector3(0f, 0f, worldShiftZ);
-            _hips.position += targetUpperBackPos - _upperBackAnchor.position;
+            // Anchor Hips X/Z at CalibratedBaseHipsPos + worldShiftZ so varying spine angles NEVER drifts WaistGapZ
+            // and steeper lumbar/thoracic drape pulls Chest & UpperChest closer to Milltina's knees and straight onto the floor.
+            _hips.position = new Vector3(CalibratedBaseHipsPos.x, _hips.position.y, CalibratedBaseHipsPos.z + worldShiftZ);
 
             float spreadRad = Mathf.Clamp(legSpreadDeg, 4f, 65f) * Mathf.Deg2Rad;
             float flexRad = Mathf.Clamp(kneeFlexDeg, 1f, 82f) * Mathf.Deg2Rad;
@@ -929,29 +968,80 @@ namespace VRGame.SoftBody
             legMinY = 0f;
             try
             {
-                // 1) Ground straight upper back + shoulders/arms flush to floor y = 0.000m
-                PoseBothLegs(Mathf.Clamp(heelTargetFloorY + 0.066f, 0.045f, 0.520f));
-                float measuredTorsoMinY = float.MaxValue;
-                float torsoMinZ = _hips.position.z - 0.02f;
-                foreach (var s in PartnerRenderers)
+                // 1) Ground strictly the torso/back skin flush to floor y = 0.000m (arms/legs cannot prop up the back)
+                float initAnkleY = Mathf.Clamp(heelTargetFloorY + 0.066f, 0.045f, 0.520f);
+                PoseBothLegs(initAnkleY);
+
+                float measuredBackMinY = float.MaxValue;
+                float torsoMinZ = _hips.position.z - 0.06f;
+                for (int ri = 0; ri < PartnerRenderers.Length; ri++)
                 {
+                    var s = PartnerRenderers[ri];
                     if (s == null || !s.enabled || s.sharedMesh == null) continue;
                     var verts = BakeWorldVerts(s, tmp);
-                    for (int i = 0; i < verts.Length; i++)
+                    var bIdxs = (_backAndButtVertIndicesPerRenderer != null && ri < _backAndButtVertIndicesPerRenderer.Length)
+                        ? _backAndButtVertIndicesPerRenderer[ri] : null;
+                    int count = (bIdxs != null && bIdxs.Length > 0) ? bIdxs.Length : verts.Length;
+                    for (int k = 0; k < count; k++)
                     {
-                        Vector3 v = verts[i];
-                        if (v.z >= torsoMinZ && v.y < measuredTorsoMinY)
-                            measuredTorsoMinY = v.y;
+                        Vector3 v = verts[(bIdxs != null && bIdxs.Length > 0) ? bIdxs[k] : k];
+                        if (v.z >= torsoMinZ && v.y < measuredBackMinY)
+                            measuredBackMinY = v.y;
                     }
                 }
-                if (measuredTorsoMinY < float.MaxValue * 0.5f)
+                if (measuredBackMinY < float.MaxValue * 0.5f)
                 {
-                    _hips.position += new Vector3(0f, -measuredTorsoMinY, 0f);
+                    _hips.position += new Vector3(0f, -measuredBackMinY, 0f);
                     upperBackMinY = 0f;
                 }
 
-                // 2) Ground heels/calves cleanly to heelTargetFloorY (soles NOT planted flat on floor)
-                float ankleY = Mathf.Clamp(heelTargetFloorY + 0.066f, 0.045f, 0.520f);
+                if (!groundLegsAndArms)
+                    return;
+
+                // 2) Keep relaxed arms resting cleanly on the floor (y >= 0.001m) if UpperChest lowered them slightly below floor
+                void KeepArmAboveFloor(Transform upperArm, Quaternion baseRot, bool isNegXSide)
+                {
+                    if (upperArm == null) return;
+                    for (int pass = 0; pass < 3; pass++)
+                    {
+                        float armMinY = float.MaxValue;
+                        for (int ri = 0; ri < PartnerRenderers.Length; ri++)
+                        {
+                            var s = PartnerRenderers[ri];
+                            if (s == null || !s.enabled || s.sharedMesh == null) continue;
+                            var verts = BakeWorldVerts(s, tmp);
+                            var aIdxs = (_armVertIndicesPerRenderer != null && ri < _armVertIndicesPerRenderer.Length)
+                                ? _armVertIndicesPerRenderer[ri] : null;
+                            if (aIdxs == null || aIdxs.Length == 0) continue;
+                            for (int k = 0; k < aIdxs.Length; k++)
+                            {
+                                Vector3 v = verts[aIdxs[k]];
+                                bool matchesSide = isNegXSide ? (v.x < _hips.position.x - 0.05f) : (v.x > _hips.position.x + 0.05f);
+                                if (matchesSide && v.y < armMinY) armMinY = v.y;
+                            }
+                        }
+                        if (armMinY >= 0.001f || armMinY >= float.MaxValue * 0.5f) break;
+                        float liftDeg = Mathf.Clamp((0.003f - armMinY) * 180f, 1.5f, 18f);
+                        // Rotate upperArm slightly upward (+Y) around horizontal axis perpendicular to the arm
+                        Vector3 armAxis = upperArm.position - _upperBackAnchor.position;
+                        armAxis.y = 0f;
+                        Vector3 rotAxis = armAxis.sqrMagnitude > 1e-4f
+                            ? Vector3.Cross(Vector3.up, armAxis.normalized).normalized
+                            : (isNegXSide ? Vector3.forward : Vector3.back);
+                        Quaternion qPlus = Quaternion.AngleAxis(liftDeg, rotAxis) * upperArm.rotation;
+                        Quaternion qMinus = Quaternion.AngleAxis(-liftDeg, rotAxis) * upperArm.rotation;
+                        upperArm.rotation = qPlus;
+                        float yPlus = upperArm.childCount > 0 ? upperArm.GetChild(0).position.y : upperArm.position.y;
+                        upperArm.rotation = qMinus;
+                        float yMinus = upperArm.childCount > 0 ? upperArm.GetChild(0).position.y : upperArm.position.y;
+                        upperArm.rotation = yPlus >= yMinus ? qPlus : qMinus;
+                    }
+                }
+                if (_pLUpperArm != null) KeepArmAboveFloor(_pLUpperArm, _baseLUpperArmRot, _pLUpperArm.position.x < _hips.position.x);
+                if (_pRUpperArm != null) KeepArmAboveFloor(_pRUpperArm, _baseRUpperArmRot, _pRUpperArm.position.x < _hips.position.x);
+
+                // 3) Ground heels/calves cleanly to heelTargetFloorY (soles NOT planted flat on floor)
+                float ankleY = initAnkleY;
                 for (int pass = 0; pass < 3; pass++)
                 {
                     PoseBothLegs(ankleY);
@@ -977,14 +1067,18 @@ namespace VRGame.SoftBody
 
                 // Re-verify upper-back floor contact after leg pose
                 float finalBackMinY = float.MaxValue;
-                float finalTorsoMinZ = _hips.position.z + 0.06f;
-                foreach (var s in PartnerRenderers)
+                float finalTorsoMinZ = _hips.position.z + 0.04f;
+                for (int ri = 0; ri < PartnerRenderers.Length; ri++)
                 {
+                    var s = PartnerRenderers[ri];
                     if (s == null || !s.enabled || s.sharedMesh == null) continue;
                     var verts = BakeWorldVerts(s, tmp);
-                    for (int i = 0; i < verts.Length; i++)
+                    var bIdxs = (_backAndButtVertIndicesPerRenderer != null && ri < _backAndButtVertIndicesPerRenderer.Length)
+                        ? _backAndButtVertIndicesPerRenderer[ri] : null;
+                    int count = (bIdxs != null && bIdxs.Length > 0) ? bIdxs.Length : verts.Length;
+                    for (int k = 0; k < count; k++)
                     {
-                        Vector3 v = verts[i];
+                        Vector3 v = verts[(bIdxs != null && bIdxs.Length > 0) ? bIdxs[k] : k];
                         if (v.z >= finalTorsoMinZ && v.y < finalBackMinY)
                             finalBackMinY = v.y;
                     }
@@ -998,10 +1092,367 @@ namespace VRGame.SoftBody
             }
         }
 
+        public void ApplyFlatBackExtendedLegsPose(
+            float torsoPitchDeg,
+            float legSpreadDeg,
+            float worldShiftZ,
+            float kneeFlexDeg,
+            float heelTargetFloorY,
+            out float upperBackMinY,
+            out float legMinY,
+            Mesh reusableBakeMesh = null)
+        {
+            float lift = Mathf.Clamp(torsoPitchDeg, 0f, 60f);
+            var angles = new GravitySpineAngles
+            {
+                HipsDeg = Mathf.Clamp(lift * 0.85f, 0f, 62f),
+                SpineDeg = Mathf.Clamp(lift * 0.95f, 0f, 64f),
+                ChestDeg = Mathf.Clamp(lift * 0.32f, 0f, 36f),
+                UpperChestDeg = 0f
+            };
+            ApplyGravityDrapedExtendedLegsPose(angles, legSpreadDeg, worldShiftZ, kneeFlexDeg, heelTargetFloorY, out upperBackMinY, out legMinY, reusableBakeMesh, true);
+        }
+
         /// <summary>
-        /// Solves the minimum uniform straight-back tilt angle (0 deg backward spine arch) so that the partner's
-        /// upper back sits flush on the floor (y = 0.000m) AND the partner's lower back/buttocks rest cleanly on
-        /// Milltina's seated thighs/knees with vertical clearance <paramref name="targetThighGapM"/>.
+        /// Physics-based gravity drape solver for a completely relaxed supine upper body resting on Milltina's seated thighs/knees
+        /// AND the floor simultaneously. Optimizes exact world pitches (Hips, Spine, Chest, UpperChest) to minimize floating air gap
+        /// along the entire back/buttocks subject to zero penetration (true 3D signed surface clearance against Milltina's thighs/knees/shins,
+        /// zero dilated force-field bubble) and zero backward arch (no hyper-extension).
+        /// </summary>
+        public GravitySpineAngles SolveGravityDrapedSpineToThighsAndFloor(
+            Vector3[] milltinaThighVerts,
+            Vector3[] milltinaThighNormals,
+            float legSpreadDeg,
+            float worldShiftZ,
+            float kneeFlexDeg,
+            float heelTargetFloorY,
+            out float upperBackMinY,
+            out float minThighClearM,
+            out int thighPenVerts,
+            out float meanBackAirGapM,
+            out float maxBackAirGapM,
+            out float legMinY,
+            Mesh reusableBakeMesh = null,
+            GravitySpineAngles? warmStart = null,
+            bool fastRefine = false)
+        {
+            Mesh tmp = reusableBakeMesh ?? new Mesh();
+            upperBackMinY = 0f;
+            minThighClearM = 0f;
+            thighPenVerts = 0;
+            meanBackAirGapM = 0f;
+            maxBackAirGapM = 0f;
+            legMinY = 0f;
+
+            try
+            {
+                // Build fast 2D XZ spatial buckets of Milltina's thigh/knee/shin vertices + outward normals
+                const float cellSize = 0.025f;
+                const float tightCell = 0.014f;
+                var grid = new System.Collections.Generic.Dictionary<long, System.Collections.Generic.List<int>>(256);
+                var topYGrid = new System.Collections.Generic.Dictionary<long, float>(256);
+                var botYGrid = new System.Collections.Generic.Dictionary<long, float>(256);
+                long PackCell(int gx, int gz) => ((long)(gx + 4096) << 16) | (uint)(gz + 4096);
+
+                int mCount = milltinaThighVerts != null ? milltinaThighVerts.Length : 0;
+                bool hasNormals = milltinaThighNormals != null && milltinaThighNormals.Length == mCount;
+                for (int i = 0; i < mCount; i++)
+                {
+                    Vector3 tv = milltinaThighVerts[i];
+                    long k = PackCell(Mathf.FloorToInt(tv.x / cellSize), Mathf.FloorToInt(tv.z / cellSize));
+                    if (!grid.TryGetValue(k, out var list))
+                    {
+                        list = new System.Collections.Generic.List<int>(16);
+                        grid[k] = list;
+                    }
+                    list.Add(i);
+
+                    long tk = PackCell(Mathf.RoundToInt(tv.x / tightCell), Mathf.RoundToInt(tv.z / tightCell));
+                    if (!topYGrid.TryGetValue(tk, out float prevTop) || tv.y > prevTop) topYGrid[tk] = tv.y;
+                    if (!botYGrid.TryGetValue(tk, out float prevBot) || tv.y < prevBot) botYGrid[tk] = tv.y;
+                }
+
+                // Clamp angles cleanly onto natural relaxed human spine limits (zero backward arch / no broken kinks).
+                // Note: native standing rest pose already has (_nativeSpinePitchDeg - _nativeHipsPitchDeg) ~ +10 deg,
+                // so SpineDeg - HipsDeg <= +26 deg is only <= +16 deg actual local lumbar bend while keeping the pelvis
+                // flat & low along Milltina's sloping thighs (prevents tailbone stab & hip-socket lift into Milltina's hands!).
+                float nativeLumbarDelta = _nativeSpinePitchDeg - _nativeHipsPitchDeg;
+                GravitySpineAngles ClampAngles(GravitySpineAngles a)
+                {
+                    a.UpperChestDeg = Mathf.Clamp(a.UpperChestDeg, 1.0f, 7.5f);
+                    a.ChestDeg = Mathf.Clamp(a.ChestDeg, Mathf.Max(0f, a.UpperChestDeg - 2f), Mathf.Min(32f, a.UpperChestDeg + 32f));
+                    a.SpineDeg = Mathf.Clamp(a.SpineDeg, Mathf.Max(0f, a.ChestDeg - 6f), Mathf.Min(64f, a.ChestDeg + 46f));
+                    a.HipsDeg = Mathf.Clamp(a.HipsDeg, Mathf.Max(18f, a.SpineDeg - 26f), Mathf.Min(42f, a.SpineDeg + 12f));
+                    return a;
+                }
+
+                const int numBins = 16;
+                float[] binMinAirGap = new float[numBins];
+                bool[] binHasVert = new bool[numBins];
+
+                float EvaluateCandidate(
+                    GravitySpineAngles cand,
+                    int vertStride,
+                    bool groundFull,
+                    out float outMinClearM,
+                    out int outPenVerts,
+                    out float outMeanAirM,
+                    out float outMaxAirM,
+                    out float outBackMinY,
+                    out float outLegMinY)
+                {
+                    ApplyGravityDrapedExtendedLegsPose(cand, legSpreadDeg, worldShiftZ, kneeFlexDeg, heelTargetFloorY,
+                        out outBackMinY, out outLegMinY, tmp, groundFull);
+
+                    float hipsZ = _hips.position.z;
+                    float hipsX = _hips.position.x;
+                    float hipsY = _hips.position.y;
+                    float neckZ = _neck != null ? _neck.position.z : (_upperBackAnchor != null ? _upperBackAnchor.position.z : hipsZ + 0.42f);
+                    float chestZ = _chest != null ? _chest.position.z : hipsZ + 0.16f;
+                    float zLo = hipsZ - 0.09f;
+                    float zHi = Mathf.Max(zLo + 0.25f, neckZ);
+                    float zSpan = zHi - zLo;
+
+                    for (int b = 0; b < numBins; b++) { binMinAirGap[b] = float.MaxValue; binHasVert[b] = false; }
+
+                    outMinClearM = float.MaxValue;
+                    outPenVerts = 0;
+                    float penDepthSum = 0f;
+
+                    for (int ri = 0; ri < PartnerRenderers.Length; ri++)
+                    {
+                        var s = PartnerRenderers[ri];
+                        if (s == null || !s.enabled || s.sharedMesh == null) continue;
+                        var verts = BakeWorldVerts(s, tmp);
+                        var bIdxs = (_backAndButtVertIndicesPerRenderer != null && ri < _backAndButtVertIndicesPerRenderer.Length)
+                            ? _backAndButtVertIndicesPerRenderer[ri] : null;
+                        int count = (bIdxs != null && bIdxs.Length > 0) ? bIdxs.Length : verts.Length;
+
+                        for (int k = 0; k < count; k += vertStride)
+                        {
+                            Vector3 bv = verts[(bIdxs != null && bIdxs.Length > 0) ? bIdxs[k] : k];
+                            if (bv.z < hipsZ - 0.14f || bv.z > neckZ + 0.04f) continue;
+                            if (Mathf.Abs(bv.x - hipsX) > 0.20f) continue;
+                            if (bv.y > hipsY + 0.02f) continue;
+
+                            float signedClear = float.MaxValue;
+
+                            if (mCount > 0)
+                            {
+                                int cgx = Mathf.FloorToInt(bv.x / cellSize);
+                                int cgz = Mathf.FloorToInt(bv.z / cellSize);
+                                float bestSq = 0.065f * 0.065f;
+                                int bestIdx = -1;
+                                for (int ox = -1; ox <= 1; ox++)
+                                {
+                                    for (int oz = -1; oz <= 1; oz++)
+                                    {
+                                        if (!grid.TryGetValue(PackCell(cgx + ox, cgz + oz), out var list)) continue;
+                                        for (int li = 0; li < list.Count; li++)
+                                        {
+                                            int ti = list[li];
+                                            Vector3 tv = milltinaThighVerts[ti];
+                                            float dx = bv.x - tv.x;
+                                            float dy = bv.y - tv.y;
+                                            float dz = bv.z - tv.z;
+                                            float sq = dx * dx + dy * dy + dz * dz;
+                                            if (sq < bestSq)
+                                            {
+                                                bestSq = sq;
+                                                bestIdx = ti;
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (bestIdx >= 0)
+                                {
+                                    float d3 = Mathf.Sqrt(bestSq);
+                                    if (hasNormals)
+                                    {
+                                        float sDot = Vector3.Dot(bv - milltinaThighVerts[bestIdx], milltinaThighNormals[bestIdx]);
+                                        signedClear = sDot < 0f ? sDot : d3;
+                                    }
+                                    else
+                                    {
+                                        signedClear = bv.y - milltinaThighVerts[bestIdx].y;
+                                    }
+                                }
+
+                                // Monotonic vertical guard:
+                                //   - Over horizontal thigh top (z <= hipsZ + 0.03m): tight -4mm guard keeps buttocks flush on thighs (never -9mm)
+                                //   - Over sloping knee/shin cliff (z > hipsZ + 0.03m): only deep pass-through (-14mm); surface relies on exact 3D outward normal
+                                long tk = PackCell(Mathf.RoundToInt(bv.x / tightCell), Mathf.RoundToInt(bv.z / tightCell));
+                                float directSupportY = 0f;
+                                if (topYGrid.TryGetValue(tk, out float topY) && botYGrid.TryGetValue(tk, out float botY))
+                                {
+                                    directSupportY = Mathf.Max(0f, topY);
+                                    float vGuardThresh = (bv.z <= hipsZ + 0.03f) ? 0.004f : 0.014f;
+                                    if (bv.y < topY - vGuardThresh && bv.y > botY - 0.010f)
+                                    {
+                                        float vPen = bv.y - topY;
+                                        if (vPen < signedClear) signedClear = vPen;
+                                    }
+                                }
+
+                                if (signedClear < outMinClearM) outMinClearM = signedClear;
+                                // Allow tiny -0.8mm soft skin contact without penalty; steeply penalize anything deeper
+                                if (signedClear < -0.0008f)
+                                {
+                                    float depth = -0.0008f - signedClear;
+                                    penDepthSum += depth;
+                                    if (signedClear < -0.0018f) outPenVerts++;
+                                }
+
+                                // True vertical gravity air-gap directly above support (Milltina thigh/knee directly underneath, or floor y=0 past knees!)
+                                if (Mathf.Abs(bv.x - hipsX) <= 0.145f && bv.z >= zLo && bv.z <= zHi)
+                                {
+                                    float supportGap = Mathf.Max(0f, bv.y - directSupportY);
+                                    int bin = Mathf.Clamp((int)(((bv.z - zLo) / zSpan) * numBins), 0, numBins - 1);
+                                    binHasVert[bin] = true;
+                                    if (supportGap < binMinAirGap[bin]) binMinAirGap[bin] = supportGap;
+                                }
+                            }
+                            else if (Mathf.Abs(bv.x - hipsX) <= 0.145f && bv.z >= zLo && bv.z <= zHi)
+                            {
+                                float supportGap = Mathf.Max(0f, bv.y);
+                                int bin = Mathf.Clamp((int)(((bv.z - zLo) / zSpan) * numBins), 0, numBins - 1);
+                                binHasVert[bin] = true;
+                                if (supportGap < binMinAirGap[bin]) binMinAirGap[bin] = supportGap;
+                            }
+                        }
+                    }
+
+                    if (outMinClearM >= float.MaxValue * 0.5f) outMinClearM = 0.05f;
+
+                    float airSum = 0f;
+                    float airWeightedCost = 0f;
+                    float airMax = 0f;
+                    int validBins = 0;
+                    for (int b = 0; b < numBins; b++)
+                    {
+                        if (!binHasVert[b]) continue;
+                        float g = binMinAirGap[b];
+                        airSum += g;
+                        if (g > airMax) airMax = g;
+                        // Extra gravity weight on lower/mid back & waist zone where floating is most noticeable
+                        float bz = zLo + ((b + 0.5f) / numBins) * zSpan;
+                        float wZone = (bz >= hipsZ - 0.05f && bz <= chestZ + 0.14f) ? 1.65f : 1.0f;
+                        airWeightedCost += wZone * (g + 8.0f * g * g);
+                        validBins++;
+                    }
+                    outMeanAirM = validBins > 0 ? (airSum / validBins) : 0f;
+                    outMaxAirM = airMax;
+                    float gravCost = validBins > 0 ? (airWeightedCost / validBins) : 0f;
+
+                    // Hard non-penetration barrier against Milltina's thighs/knees/shins
+                    float worstPen = Mathf.Max(0f, -0.0005f - outMinClearM);
+                    float penCost = 55.0f * worstPen + 3500.0f * worstPen * worstPen + 0.12f * penDepthSum * vertStride + 0.006f * outPenVerts * vertStride;
+
+                    // Gentle anatomical smoothness tie-breaker measured relative to native rest lumbar curvature
+                    float localLumbar = (cand.SpineDeg - cand.HipsDeg) - nativeLumbarDelta;
+                    float bend2 = cand.ChestDeg - cand.SpineDeg;
+                    float bend3 = cand.UpperChestDeg - cand.ChestDeg;
+                    float archPenalty = localLumbar > 12f ? 0.000018f * (localLumbar - 12f) * (localLumbar - 12f) : 0f;
+                    float smoothCost = 0.0000025f * (localLumbar * localLumbar + bend2 * bend2 + bend3 * bend3) + archPenalty;
+
+                    return gravCost + penCost + smoothCost;
+                }
+
+                GravitySpineAngles best;
+                float bestCost = float.MaxValue;
+                int searchStride = 2;
+
+                if (warmStart.HasValue)
+                {
+                    best = ClampAngles(warmStart.Value);
+                    bestCost = EvaluateCandidate(best, searchStride, false, out _, out _, out _, out _, out _, out _);
+                }
+                else
+                {
+                    var seeds = new GravitySpineAngles[]
+                    {
+                        new GravitySpineAngles { HipsDeg = 28f, SpineDeg = 48f, ChestDeg = 10f, UpperChestDeg = 4f },
+                        new GravitySpineAngles { HipsDeg = 34f, SpineDeg = 56f, ChestDeg = 12f, UpperChestDeg = 4f },
+                        new GravitySpineAngles { HipsDeg = 38f, SpineDeg = 60f, ChestDeg = 14f, UpperChestDeg = 5f },
+                        new GravitySpineAngles { HipsDeg = 32f, SpineDeg = 52f, ChestDeg = 8f,  UpperChestDeg = 5f },
+                        new GravitySpineAngles { HipsDeg = 40f, SpineDeg = 54f, ChestDeg = 16f, UpperChestDeg = 4f },
+                        new GravitySpineAngles { HipsDeg = 42f, SpineDeg = 62f, ChestDeg = 18f, UpperChestDeg = 4f },
+                    };
+                    best = ClampAngles(seeds[0]);
+                    for (int si = 0; si < seeds.Length; si++)
+                    {
+                        var sc = ClampAngles(seeds[si]);
+                        float c = EvaluateCandidate(sc, searchStride, false, out _, out _, out _, out _, out _, out _);
+                        if (c < bestCost) { bestCost = c; best = sc; }
+                    }
+                }
+
+                float[] steps = fastRefine ? new[] { 3.0f, 1.0f } : new[] { 8.0f, 4.0f, 2.0f, 1.0f };
+                for (int si = 0; si < steps.Length; si++)
+                {
+                    float st = steps[si];
+                    int curStride = (!fastRefine && si == steps.Length - 1) ? 1 : searchStride;
+                    if (curStride != searchStride)
+                        bestCost = EvaluateCandidate(best, curStride, false, out _, out _, out _, out _, out _, out _);
+                    bool improved = true;
+                    int guard = 0;
+                    while (improved && guard++ < 4)
+                    {
+                        improved = false;
+                        // Single-axis and height-preserving coupled neighbor moves (breaks valleys where Chest drops while Hips/Spine steepen!)
+                        var moves = new GravitySpineAngles[]
+                        {
+                            new GravitySpineAngles { HipsDeg = best.HipsDeg + st, SpineDeg = best.SpineDeg,      ChestDeg = best.ChestDeg,      UpperChestDeg = best.UpperChestDeg },
+                            new GravitySpineAngles { HipsDeg = best.HipsDeg - st, SpineDeg = best.SpineDeg,      ChestDeg = best.ChestDeg,      UpperChestDeg = best.UpperChestDeg },
+                            new GravitySpineAngles { HipsDeg = best.HipsDeg,      SpineDeg = best.SpineDeg + st, ChestDeg = best.ChestDeg,      UpperChestDeg = best.UpperChestDeg },
+                            new GravitySpineAngles { HipsDeg = best.HipsDeg,      SpineDeg = best.SpineDeg - st, ChestDeg = best.ChestDeg,      UpperChestDeg = best.UpperChestDeg },
+                            new GravitySpineAngles { HipsDeg = best.HipsDeg,      SpineDeg = best.SpineDeg,      ChestDeg = best.ChestDeg + st, UpperChestDeg = best.UpperChestDeg },
+                            new GravitySpineAngles { HipsDeg = best.HipsDeg,      SpineDeg = best.SpineDeg,      ChestDeg = best.ChestDeg - st, UpperChestDeg = best.UpperChestDeg },
+                            new GravitySpineAngles { HipsDeg = best.HipsDeg,      SpineDeg = best.SpineDeg,      ChestDeg = best.ChestDeg,      UpperChestDeg = best.UpperChestDeg + st * 0.5f },
+                            new GravitySpineAngles { HipsDeg = best.HipsDeg,      SpineDeg = best.SpineDeg,      ChestDeg = best.ChestDeg,      UpperChestDeg = best.UpperChestDeg - st * 0.5f },
+                            new GravitySpineAngles { HipsDeg = best.HipsDeg + st, SpineDeg = best.SpineDeg + st, ChestDeg = best.ChestDeg,      UpperChestDeg = best.UpperChestDeg },
+                            new GravitySpineAngles { HipsDeg = best.HipsDeg - st, SpineDeg = best.SpineDeg - st, ChestDeg = best.ChestDeg,      UpperChestDeg = best.UpperChestDeg },
+                            new GravitySpineAngles { HipsDeg = best.HipsDeg,      SpineDeg = best.SpineDeg + st, ChestDeg = best.ChestDeg - st, UpperChestDeg = best.UpperChestDeg },
+                            new GravitySpineAngles { HipsDeg = best.HipsDeg,      SpineDeg = best.SpineDeg - st, ChestDeg = best.ChestDeg + st, UpperChestDeg = best.UpperChestDeg },
+                            new GravitySpineAngles { HipsDeg = best.HipsDeg + st, SpineDeg = best.SpineDeg + st, ChestDeg = best.ChestDeg - st, UpperChestDeg = best.UpperChestDeg },
+                            new GravitySpineAngles { HipsDeg = best.HipsDeg - st, SpineDeg = best.SpineDeg - st, ChestDeg = best.ChestDeg + st, UpperChestDeg = best.UpperChestDeg },
+                            new GravitySpineAngles { HipsDeg = best.HipsDeg + st, SpineDeg = best.SpineDeg + st, ChestDeg = best.ChestDeg - st, UpperChestDeg = best.UpperChestDeg + st * 0.5f },
+                            new GravitySpineAngles { HipsDeg = best.HipsDeg - st, SpineDeg = best.SpineDeg - st, ChestDeg = best.ChestDeg + st, UpperChestDeg = best.UpperChestDeg - st * 0.5f },
+                        };
+                        for (int mi = 0; mi < moves.Length; mi++)
+                        {
+                            var cand = ClampAngles(moves[mi]);
+                            if (Mathf.Abs(cand.HipsDeg - best.HipsDeg) < 1e-3f &&
+                                Mathf.Abs(cand.SpineDeg - best.SpineDeg) < 1e-3f &&
+                                Mathf.Abs(cand.ChestDeg - best.ChestDeg) < 1e-3f &&
+                                Mathf.Abs(cand.UpperChestDeg - best.UpperChestDeg) < 1e-3f)
+                                continue;
+                            float c = EvaluateCandidate(cand, curStride, false, out _, out _, out _, out _, out _, out _);
+                            if (c + 1e-6f < bestCost)
+                            {
+                                bestCost = c;
+                                best = cand;
+                                improved = true;
+                            }
+                        }
+                    }
+                }
+
+                // Final full-resolution evaluation & full leg+arm floor grounding
+                EvaluateCandidate(best, 1, true,
+                    out minThighClearM, out thighPenVerts, out meanBackAirGapM, out maxBackAirGapM,
+                    out upperBackMinY, out legMinY);
+                return best;
+            }
+            finally
+            {
+                if (reusableBakeMesh == null) UnityEngine.Object.DestroyImmediate(tmp);
+            }
+        }
+
+        /// <summary>
+        /// Legacy single-scalar wrapper retained for backward compatibility.
         /// </summary>
         public float SolveFlatBackPitchToThighsAndFloor(
             Vector3[] milltinaThighSurfaceVerts,
@@ -1015,76 +1466,10 @@ namespace VRGame.SoftBody
             out float legMinY,
             Mesh reusableBakeMesh = null)
         {
-            Mesh tmp = reusableBakeMesh ?? new Mesh();
-            upperBackMinY = 0f;
-            backToThighGapM = 0f;
-            legMinY = 0f;
-            try
-            {
-                float MeasureBackAndButtToThighGap()
-                {
-                    if (milltinaThighSurfaceVerts == null || milltinaThighSurfaceVerts.Length == 0) return 0f;
-                    float hipsZ = _hips.position.z;
-                    float hipsX = _hips.position.x;
-                    float hipsY = _hips.position.y;
-                    float backMaxZ = (_chest != null ? _chest.position.z : hipsZ + 0.30f) + 0.14f;
-                    float minGap = float.MaxValue;
-                    const float xzRadSq = 0.018f * 0.018f;
-
-                    for (int ri = 0; ri < PartnerRenderers.Length; ri++)
-                    {
-                        var s = PartnerRenderers[ri];
-                        if (s == null || !s.enabled || s.sharedMesh == null) continue;
-                        var verts = BakeWorldVerts(s, tmp);
-                        var bIdxs = (_backAndButtVertIndicesPerRenderer != null && ri < _backAndButtVertIndicesPerRenderer.Length)
-                            ? _backAndButtVertIndicesPerRenderer[ri] : null;
-                        int count = (bIdxs != null && bIdxs.Length > 0) ? bIdxs.Length : verts.Length;
-                        for (int k = 0; k < count; k++)
-                        {
-                            Vector3 bv = verts[(bIdxs != null && bIdxs.Length > 0) ? bIdxs[k] : k];
-                            // Strictly underside of partner buttocks & straight back (NEVER thigh/arm vertices)
-                            if (bv.z < hipsZ - 0.12f || bv.z > backMaxZ) continue;
-                            if (Mathf.Abs(bv.x - hipsX) > 0.19f) continue;
-                            if (bv.y > hipsY + 0.01f) continue;
-
-                            float localThighTopY = float.NegativeInfinity;
-                            for (int ti = 0; ti < milltinaThighSurfaceVerts.Length; ti++)
-                            {
-                                Vector3 tv = milltinaThighSurfaceVerts[ti];
-                                float dx = bv.x - tv.x;
-                                float dz = bv.z - tv.z;
-                                if (dx * dx + dz * dz <= xzRadSq && tv.y > localThighTopY)
-                                    localThighTopY = tv.y;
-                            }
-                            if (localThighTopY > float.NegativeInfinity)
-                            {
-                                float gap = bv.y - localThighTopY;
-                                if (gap < minGap) minGap = gap;
-                            }
-                        }
-                    }
-                    return minGap < float.MaxValue * 0.5f ? minGap : 0f;
-                }
-
-                float lo = 0f;
-                float hi = 58f;
-                for (int iter = 0; iter < 12; iter++)
-                {
-                    float mid = 0.5f * (lo + hi);
-                    ApplyFlatBackExtendedLegsPose(mid, legSpreadDeg, worldShiftZ, kneeFlexDeg, heelTargetFloorY, out _, out _, tmp);
-                    float g = MeasureBackAndButtToThighGap();
-                    if (g < targetThighGapM) lo = mid;
-                    else hi = mid;
-                }
-                float solvedPitch = 0.5f * (lo + hi);
-                ApplyFlatBackExtendedLegsPose(solvedPitch, legSpreadDeg, worldShiftZ, kneeFlexDeg, heelTargetFloorY, out upperBackMinY, out legMinY, tmp);
-                backToThighGapM = MeasureBackAndButtToThighGap();
-                return solvedPitch;
-            }
-            finally
-            {
-                if (reusableBakeMesh == null) UnityEngine.Object.DestroyImmediate(tmp);
-            }
+            var solved = SolveGravityDrapedSpineToThighsAndFloor(
+                milltinaThighSurfaceVerts, null, legSpreadDeg, worldShiftZ, kneeFlexDeg, heelTargetFloorY,
+                out upperBackMinY, out backToThighGapM, out _, out _, out _, out legMinY, reusableBakeMesh);
+            return solved.SpineDeg;
         }
 
         private static void PoseSingleExtendedLeg(
