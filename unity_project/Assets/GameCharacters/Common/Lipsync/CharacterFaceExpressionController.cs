@@ -89,6 +89,8 @@ namespace VRGame.Lipsync
 
         // Cached rest local rotations for idempotent eyeball pitching (zero frame accumulation)
         private bool _eyeBaseRotCached;
+        private Transform _cachedLeftEyeBone;
+        private Transform _cachedRightEyeBone;
         private Quaternion _leftEyeBaseLocalRot = Quaternion.identity;
         private Quaternion _rightEyeBaseLocalRot = Quaternion.identity;
         private float _currentEyePitchUpDeg = 0f;
@@ -173,6 +175,13 @@ namespace VRGame.Lipsync
             EnsureInitialized();
         }
 
+        private void OnDisable()
+        {
+            StopVoice();
+            if (_initialized)
+                ResetAllManagedBlendShapes();
+        }
+
         public void EnsureInitialized(bool forceRebuild = false)
         {
             if (_initialized && !forceRebuild && faceSmr != null && faceSmr.sharedMesh != null)
@@ -183,6 +192,11 @@ namespace VRGame.Lipsync
 
             if (voiceAudioSource == null)
                 voiceAudioSource = GetComponentInChildren<AudioSource>(true);
+
+            // Restore previously cached eye bones to neutral 0-deg rotation before re-caching
+            // so forceRebuild during an active upward pitch never overwrites base rotation.
+            if (_eyeBaseRotCached && forceRebuild)
+                RestoreCachedEyeBonesToBase();
 
             ResolveHeadAndEyeBones();
             if (!_eyeBaseRotCached || forceRebuild)
@@ -224,9 +238,22 @@ namespace VRGame.Lipsync
 
         private void CacheEyeBaseRotations()
         {
+            _cachedLeftEyeBone = leftEyeBone;
+            _cachedRightEyeBone = rightEyeBone;
             if (leftEyeBone != null) _leftEyeBaseLocalRot = leftEyeBone.localRotation;
             if (rightEyeBone != null) _rightEyeBaseLocalRot = rightEyeBone.localRotation;
             _eyeBaseRotCached = leftEyeBone != null || rightEyeBone != null;
+        }
+
+        private void RestoreCachedEyeBonesToBase()
+        {
+            if (!_eyeBaseRotCached) return;
+            if (_cachedLeftEyeBone != null) _cachedLeftEyeBone.localRotation = _leftEyeBaseLocalRot;
+            if (_cachedRightEyeBone != null) _cachedRightEyeBone.localRotation = _rightEyeBaseLocalRot;
+            _currentEyePitchUpDeg = 0f;
+            _eyePitchStartDeg = 0f;
+            _eyePitchTargetDeg = 0f;
+            _eyePitchProgress = 1f;
         }
 
         private void RebuildBlendShapeCache()
@@ -311,17 +338,27 @@ namespace VRGame.Lipsync
 
         /// <summary>
         /// Switches between Normal voice scene and N-series voice scene cleanly.
-        /// Clears inactive scene's vowel weights so no mouth shape gets stuck across scene swaps.
+        /// Stops active speech, resets vowel buffers/BlendShapes, and optionally resets excitedFlag (default true)
+        /// so no expression overlay or arousal state leaks across scenes.
         /// </summary>
-        public void SetSceneMode(ExpressionSceneMode mode)
+        public void SetSceneMode(ExpressionSceneMode mode, bool resetExcitedFlag = true)
         {
             if (sceneMode == mode) return;
             sceneMode = mode;
+            StopVoice();
+            for (int v = 0; v < 5; v++) _currentVowels[v] = 0f;
+            if (resetExcitedFlag)
+                excitedFlag = false;
             if (faceSmr != null && faceSmr.sharedMesh != null)
             {
                 foreach (int vIdx in _allVowelIndices)
                     faceSmr.SetBlendShapeWeight(vIdx, 0f);
             }
+        }
+
+        private bool IsClipMatchingCurrentScene(VoiceClipEntry entry)
+        {
+            return entry != null && entry.isNSeries == (sceneMode == ExpressionSceneMode.NSeries);
         }
 
         /// <summary>
@@ -362,8 +399,9 @@ namespace VRGame.Lipsync
                 if (avoidImmediateRepeat && chosen == prev)
                     chosen = (chosen + 1) % candidates.Count;
             }
+            if (!PlayClipEntry(candidates[chosen], true)) return false;
             _lastPlayedIndexByCategory[category] = chosen;
-            return PlayClipEntry(candidates[chosen], true);
+            return true;
         }
 
         public bool PlayCategoryClip(VoiceCategory category, int indexInCategory)
@@ -373,13 +411,19 @@ namespace VRGame.Lipsync
             List<VoiceClipEntry> candidates = library.GetClipsByCategory(category);
             if (candidates.Count == 0) return false;
             int idx = Mathf.Clamp(indexInCategory, 0, candidates.Count - 1);
+            if (!PlayClipEntry(candidates[idx], true)) return false;
             _lastPlayedIndexByCategory[category] = idx;
-            return PlayClipEntry(candidates[idx], true);
+            return true;
         }
 
         private bool PlayClipEntry(VoiceClipEntry entry, bool interrupt)
         {
             if (entry == null) return false;
+            if (!IsClipMatchingCurrentScene(entry))
+            {
+                Debug.LogWarning($"[CharacterFaceExpressionController] Rejected clip '{entry.clipId}' (isNSeries={entry.isNSeries}) in sceneMode={sceneMode}.");
+                return false;
+            }
             if (!interrupt && IsSpeaking) return false;
 
             _activeClip = entry;
@@ -409,6 +453,11 @@ namespace VRGame.Lipsync
             if (library == null) return false;
             VoiceClipEntry entry = library.FindClip(clipId);
             if (entry == null) return false;
+            if (!IsClipMatchingCurrentScene(entry))
+            {
+                Debug.LogWarning($"[CharacterFaceExpressionController] Rejected virtual clip '{entry.clipId}' (isNSeries={entry.isNSeries}) in sceneMode={sceneMode}.");
+                return false;
+            }
 
             if (voiceAudioSource != null && voiceAudioSource.isPlaying)
                 voiceAudioSource.Stop();
@@ -469,9 +518,10 @@ namespace VRGame.Lipsync
 
         public void ResetAllManagedBlendShapes()
         {
+            for (int v = 0; v < 5; v++) _currentVowels[v] = 0f;
+
             if (faceSmr != null && faceSmr.sharedMesh != null)
             {
-                for (int v = 0; v < 5; v++) _currentVowels[v] = 0f;
                 foreach (int vIdx in _allVowelIndices)
                     faceSmr.SetBlendShapeWeight(vIdx, 0f);
 
@@ -496,6 +546,7 @@ namespace VRGame.Lipsync
             _eyePitchStartDeg = 0f;
             _eyePitchTargetDeg = 0f;
             _eyePitchProgress = 1f;
+            RestoreCachedEyeBonesToBase();
             ApplyEyeBonePitch(0f);
         }
 
@@ -560,6 +611,13 @@ namespace VRGame.Lipsync
                 _currentVowels[2] = Mathf.Clamp(targetU * vowelWeightScale, 0f, 100f);
                 _currentVowels[3] = Mathf.Clamp(targetE * vowelWeightScale, 0f, 100f);
                 _currentVowels[4] = Mathf.Clamp(targetO * vowelWeightScale, 0f, 100f);
+                float vowelSum = _currentVowels[0] + _currentVowels[1] + _currentVowels[2] + _currentVowels[3] + _currentVowels[4];
+                if (vowelSum > 100f)
+                {
+                    float norm = 100f / vowelSum;
+                    for (int v = 0; v < 5; v++)
+                        _currentVowels[v] *= norm;
+                }
             }
             else
             {
@@ -634,7 +692,7 @@ namespace VRGame.Lipsync
             overlayPreset = null;
             if (library == null) return;
 
-            CategoryExpressionRule activeRule = (IsSpeaking && _activeClip != null)
+            CategoryExpressionRule activeRule = (IsSpeaking && _activeClip != null && IsClipMatchingCurrentScene(_activeClip))
                 ? library.FindCategoryRule(_activeClip.category)
                 : null;
 
@@ -784,12 +842,12 @@ namespace VRGame.Lipsync
         {
             if (faceSmr == null || faceSmr.sharedMesh == null) return;
 
-            float maxVowel = 0f;
+            float vowelSumRaw = 0f;
             for (int v = 0; v < 5; v++)
-            {
-                if (_currentVowels[v] > maxVowel) maxVowel = _currentVowels[v];
-            }
-            float mouthKeepFactor = 1f - Mathf.Clamp01((maxVowel / 100f) * lipsyncMouthSuppressGain);
+                vowelSumRaw += Mathf.Clamp(_currentVowels[v], 0f, 100f);
+            float vowelNormScale = vowelSumRaw > 100f ? (100f / vowelSumRaw) : 1f;
+            float effectiveVowelSum = Mathf.Min(vowelSumRaw, 100f);
+            float mouthKeepFactor = 1f - Mathf.Clamp01((effectiveVowelSum / 100f) * lipsyncMouthSuppressGain);
             float eyeKeepFactor = 1f - Mathf.Clamp01(_currentBlink01);
 
             // 1. Clear all managed blink BlendShapes first
@@ -840,7 +898,7 @@ namespace VRGame.Lipsync
                 int idx = activeVowelIndices[v];
                 if (idx >= 0)
                 {
-                    float w = Mathf.Clamp(_currentVowels[v], 0f, 100f);
+                    float w = Mathf.Clamp(_currentVowels[v], 0f, 100f) * vowelNormScale;
                     float prev = faceSmr.GetBlendShapeWeight(idx);
                     faceSmr.SetBlendShapeWeight(idx, Mathf.Max(prev, w));
                 }

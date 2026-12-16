@@ -48,10 +48,13 @@ last_run.log
 work_blender/last_run.log
 work_blender/*.log
 work_blender/previews/
+work_unity/
 work_unity/last_run.log
 work_unity/*.log
 work_unity/previews/
 work_kimodo/
+assets_ready/
+work_blender/scripts/inspect_superhero_parts.py
 *.mp4
 *.blend1
 *.blend2
@@ -66,11 +69,23 @@ assets_raw/vrc_plugins/
 vrc_ref_project/
 *vrc_ref_project*
 
-# Local intermediate motion iteration folders (keep local only, never track in Git; only Paizuri_Vol1_Approved/ is tracked)
+# Local intermediate motion iteration folders (keep local only, never track in Git; only Paizuri_Vol1_Approved/ & tracked VMD_Alt*/VMD_Girl_Derived* are tracked)
 unity_project/Assets/GameCharacters/Common/Motions/Kimodo_Grind/
 unity_project/Assets/GameCharacters/Common/Motions/Kimodo_Grind.meta
 unity_project/Assets/GameCharacters/Common/Motions/Kimodo_Grind_v*/
 unity_project/Assets/GameCharacters/Common/Motions/Kimodo_Grind_v*.meta
+unity_project/Assets/GameCharacters/Common/Motions/AllFours_Grind_Twist*/
+unity_project/Assets/GameCharacters/Common/Motions/AllFours_Grind_Twist*.meta
+unity_project/Assets/GameCharacters/Common/Motions/Seiza_Forearm*/
+unity_project/Assets/GameCharacters/Common/Motions/Seiza_Forearm*.meta
+unity_project/Assets/GameCharacters/Common/Motions/VMD_Girl/
+unity_project/Assets/GameCharacters/Common/Motions/VMD_Girl.meta
+unity_project/Assets/GameCharacters/Common/Motions/VMD_Hasami*/
+unity_project/Assets/GameCharacters/Common/Motions/VMD_Hasami*.meta
+unity_project/Assets/GameCharacters/Common/Motions/VMD_Plug*/
+unity_project/Assets/GameCharacters/Common/Motions/VMD_Plug*.meta
+unity_project/Assets/GameCharacters/Common/Motions/VMD_Socket*/
+unity_project/Assets/GameCharacters/Common/Motions/VMD_Socket*.meta
 
 # Secrets, environment files & credentials (never commit)
 .env

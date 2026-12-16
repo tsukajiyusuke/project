@@ -470,6 +470,7 @@ namespace VRGame.Editor.PipelineTools
                 string minVolArg = GetArg(args, "-minVolume", "auto");
                 string maxVolArg = GetArg(args, "-maxVolume", "auto");
                 float volumeScale = ParseFloat(GetArg(args, "-volumeScale", "1.0"), 1.0f);
+                string ffmpegPath = GetArg(args, "-ffmpegPath", DefaultFfmpegPath);
 
                 // Gate 1: Verify prefab materials & Japanese vowel BlendShapes
                 GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
@@ -513,7 +514,7 @@ namespace VRGame.Editor.PipelineTools
                 // Step A: Convert source MP3/WAV to 44100 Hz mono 16-bit PCM WAV (with optional peak normalization)
                 string wavAssetPath = $"{unityOutFolder}/{clipId}.wav";
                 string wavAbsPath = Path.GetFullPath(Path.Combine(Application.dataPath, "..", wavAssetPath));
-                ConvertAndNormalizeAudio(audioSourceAbs, wavAbsPath, normalizePeakArg, out float origMeanDb, out float origPeakDb, out float appliedGainDb, out float outPeakDb);
+                ConvertAndNormalizeAudio(audioSourceAbs, wavAbsPath, normalizePeakArg, out float origMeanDb, out float origPeakDb, out float appliedGainDb, out float outPeakDb, ffmpegPath);
 
                 AssetDatabase.ImportAsset(wavAssetPath, ImportAssetOptions.ForceUpdate);
                 var audioImporter = AssetImporter.GetAtPath(wavAssetPath) as AudioImporter;
@@ -730,6 +731,7 @@ namespace VRGame.Editor.PipelineTools
                 float smoothness = ParseFloat(GetArg(args, "-smoothness", "0.045"), 0.045f);
                 float minVolOffset = ParseFloat(GetArg(args, "-minVolOffsetFromP95", "1.00"), 1.00f);
                 float maxVolOffset = ParseFloat(GetArg(args, "-maxVolOffsetFromP95", "0.03"), 0.03f);
+                string ffmpegPath = GetArg(args, "-ffmpegPath", DefaultFfmpegPath);
 
                 string audioDirAbs = Path.IsPathRooted(audioFolderArg)
                     ? audioFolderArg
@@ -823,7 +825,7 @@ namespace VRGame.Editor.PipelineTools
                     string clipId = SanitizeAsciiId(Path.GetFileNameWithoutExtension(fi.Name));
                     string wavAssetPath = $"{unityOutFolder}/{clipId}.wav";
                     string wavAbsPath = Path.GetFullPath(Path.Combine(Application.dataPath, "..", wavAssetPath));
-                    ConvertAndNormalizeAudio(fi.FullName, wavAbsPath, normalizePeakArg, out _, out float origPeakDb, out float gainDb, out float outPeakDb);
+                    ConvertAndNormalizeAudio(fi.FullName, wavAbsPath, normalizePeakArg, out _, out float origPeakDb, out float gainDb, out float outPeakDb, ffmpegPath);
                     wavMeta.Add((fi, clipId, wavAssetPath, wavAbsPath, origPeakDb, gainDb, outPeakDb));
                 }
 
@@ -1026,6 +1028,7 @@ namespace VRGame.Editor.PipelineTools
             Texture2D tileTex = null;
             Texture2D composedTex = null;
             List<(Material mat, Shader origSh, int origQ)> swappedMats = null;
+            FaceAlphaBatchOverride faceAlphaOverride = null;
             var origForceRecalc = new List<(SkinnedMeshRenderer smr, bool force, bool offscreen)>();
 
             try
@@ -1046,11 +1049,12 @@ namespace VRGame.Editor.PipelineTools
                 float camFov = ParseFloat(GetArg(args, "-fov", "26.0"), 26f);
                 float camDist = ParseFloat(GetArg(args, "-camDist", "0.52"), 0.52f);
                 float focusYOffset = ParseFloat(GetArg(args, "-focusYOffset", "0.025"), 0.025f);
+                string ffmpegPath = GetArg(args, "-ffmpegPath", DefaultFfmpegPath);
 
                 if (string.IsNullOrWhiteSpace(animClipPath))
                     throw new ArgumentException("Missing required argument: -animClip <Assets/...anim>");
-                if (!File.Exists(DefaultFfmpegPath))
-                    throw new FileNotFoundException("ffmpeg not found: " + DefaultFfmpegPath);
+                if (!File.Exists(ffmpegPath))
+                    throw new FileNotFoundException("ffmpeg not found: " + ffmpegPath);
 
                 AnimationClip animClip = AssetDatabase.LoadAssetAtPath<AnimationClip>(animClipPath);
                 if (animClip == null)
@@ -1111,7 +1115,8 @@ namespace VRGame.Editor.PipelineTools
                 if (errShaders > 0 || matsWithTex < matsTotal)
                     throw new InvalidOperationException($"Material/Texture gate failed: MatsWithTex={matsWithTex}/{matsTotal} ErrShaders={errShaders}");
 
-                // RTX 50-series TDR guard + forced skinning recalculation guard
+                // RTX 50-series TDR guard + semi-transparent face alpha override + forced skinning recalculation guard
+                faceAlphaOverride = SwapFaceAlphaToUrpTransparentForBatchmode(faceSmr);
                 swappedMats = UnityPreviewRecorderTool.SwapTransparentLilToonForBatchmode(smrs);
                 foreach (var smr in smrs)
                 {
@@ -1255,7 +1260,7 @@ namespace VRGame.Editor.PipelineTools
                     ? $"-y -framerate {fps} -i \"{inputPattern}\" -vf \"{vf}\" -c:v libx264 -pix_fmt yuv420p -crf 20 -movflags +faststart \"{outputMp4Abs}\""
                     : $"-y -framerate {fps} -i \"{inputPattern}\" -i \"{wavAbs}\" -vf \"{vf}\" -c:v libx264 -pix_fmt yuv420p -crf 20 -c:a aac -b:a 128k -ar 44100 -shortest -movflags +faststart \"{outputMp4Abs}\"";
 
-                RunProcess(DefaultFfmpegPath, ffArgs, out _, out string ffErr);
+                RunProcess(ffmpegPath, ffArgs, out _, out string ffErr);
                 long fileBytes = new FileInfo(outputMp4Abs).Length;
 
                 Debug.Log($"LIPSYNC_PREVIEW_DIAG: Output={outputMp4Arg} {outW}x{outH} {fps}fps Frames={totalFrames} Dur={dur.ToString("F3", CultureInfo.InvariantCulture)}s Size={fileBytes}B OutOfFrame={outOfFrameFrames} AudioMuxed={(!string.IsNullOrEmpty(wavAbs))}");
@@ -1290,10 +1295,16 @@ namespace VRGame.Editor.PipelineTools
                     }
                 }
                 UnityPreviewRecorderTool.RestoreSwappedMaterials(swappedMats);
-                if (rt != null) { rt.Release(); UnityEngine.Object.DestroyImmediate(rt); }
+                RestoreFaceAlphaOverride(faceAlphaOverride);
+                if (camGo != null) UnityEngine.Object.DestroyImmediate(camGo);
+                if (rt != null)
+                {
+                    if (RenderTexture.active == rt) RenderTexture.active = null;
+                    rt.Release();
+                    UnityEngine.Object.DestroyImmediate(rt);
+                }
                 if (tileTex != null) UnityEngine.Object.DestroyImmediate(tileTex);
                 if (composedTex != null) UnityEngine.Object.DestroyImmediate(composedTex);
-                if (camGo != null) UnityEngine.Object.DestroyImmediate(camGo);
                 if (!string.IsNullOrEmpty(tempFramesDir) && Directory.Exists(tempFramesDir))
                 {
                     try { Directory.Delete(tempFramesDir, true); } catch { }
@@ -1312,6 +1323,7 @@ namespace VRGame.Editor.PipelineTools
             Texture2D tileTex = null;
             Texture2D composedTex = null;
             List<(Material mat, Shader origSh, int origQ)> swappedMats = null;
+            FaceAlphaBatchOverride faceAlphaOverride = null;
             var origForceRecalc = new List<(SkinnedMeshRenderer smr, bool force, bool offscreen)>();
 
             try
@@ -1336,9 +1348,10 @@ namespace VRGame.Editor.PipelineTools
                 int crf = int.Parse(GetArg(args, "-crf", "23"), CultureInfo.InvariantCulture);
                 int maxVideoKbps = int.Parse(GetArg(args, "-maxVideoKbps", "380"), CultureInfo.InvariantCulture);
                 int audioKbps = int.Parse(GetArg(args, "-audioKbps", "56"), CultureInfo.InvariantCulture);
+                string ffmpegPath = GetArg(args, "-ffmpegPath", DefaultFfmpegPath);
 
-                if (!File.Exists(DefaultFfmpegPath))
-                    throw new FileNotFoundException("ffmpeg not found: " + DefaultFfmpegPath);
+                if (!File.Exists(ffmpegPath))
+                    throw new FileNotFoundException("ffmpeg not found: " + ffmpegPath);
 
                 // Collect all baked .anim + matching .wav pairs in deterministic alphabetical order
                 string[] animGuids = AssetDatabase.FindAssets("t:AnimationClip", new[] { voicesFolder });
@@ -1428,6 +1441,7 @@ namespace VRGame.Editor.PipelineTools
                 if (errShaders > 0 || matsWithTex < matsTotal)
                     throw new InvalidOperationException($"Material/Texture gate failed: MatsWithTex={matsWithTex}/{matsTotal} ErrShaders={errShaders}");
 
+                faceAlphaOverride = SwapFaceAlphaToUrpTransparentForBatchmode(faceSmr);
                 swappedMats = UnityPreviewRecorderTool.SwapTransparentLilToonForBatchmode(smrs);
                 foreach (var smr in smrs)
                 {
@@ -1491,7 +1505,7 @@ namespace VRGame.Editor.PipelineTools
 
                 var psi = new ProcessStartInfo
                 {
-                    FileName = DefaultFfmpegPath,
+                    FileName = ffmpegPath,
                     Arguments = ffArgs,
                     UseShellExecute = false,
                     RedirectStandardInput = true,
@@ -1601,7 +1615,7 @@ namespace VRGame.Editor.PipelineTools
                     float totalDurSec = (float)totalFrames / fps;
                     int targetVideoKbps = Mathf.Clamp((int)((safeCapBytes * 8.0 / totalDurSec / 1000.0) - audioKbps - 25.0), 160, 340);
                     string tmpOut = outputMp4Abs + ".reenc.mp4";
-                    RunProcess(DefaultFfmpegPath,
+                    RunProcess(ffmpegPath,
                         $"-y -i \"{outputMp4Abs}\" -c:v libx264 -preset medium -b:v {targetVideoKbps}k -maxrate {targetVideoKbps + 40}k -bufsize {targetVideoKbps * 2}k -pix_fmt yuv420p -c:a copy -movflags +faststart \"{tmpOut}\"",
                         out _, out _);
                     File.Delete(outputMp4Abs);
@@ -1641,10 +1655,16 @@ namespace VRGame.Editor.PipelineTools
                     }
                 }
                 UnityPreviewRecorderTool.RestoreSwappedMaterials(swappedMats);
-                if (rt != null) { rt.Release(); UnityEngine.Object.DestroyImmediate(rt); }
+                RestoreFaceAlphaOverride(faceAlphaOverride);
+                if (camGo != null) UnityEngine.Object.DestroyImmediate(camGo);
+                if (rt != null)
+                {
+                    if (RenderTexture.active == rt) RenderTexture.active = null;
+                    rt.Release();
+                    UnityEngine.Object.DestroyImmediate(rt);
+                }
                 if (tileTex != null) UnityEngine.Object.DestroyImmediate(tileTex);
                 if (composedTex != null) UnityEngine.Object.DestroyImmediate(composedTex);
-                if (camGo != null) UnityEngine.Object.DestroyImmediate(camGo);
                 if (!string.IsNullOrEmpty(tempAudioWav) && File.Exists(tempAudioWav))
                 {
                     try { File.Delete(tempAudioWav); } catch { }
@@ -1774,6 +1794,7 @@ namespace VRGame.Editor.PipelineTools
             RenderTexture rt = null;
             Texture2D tileTex = null;
             List<(Material mat, Shader origSh, int origQ)> swappedMats = null;
+            FaceAlphaBatchOverride faceAlphaOverride = null;
             var origForceRecalc = new List<(SkinnedMeshRenderer smr, bool force, bool offscreen)>();
 
             try
@@ -1825,6 +1846,7 @@ namespace VRGame.Editor.PipelineTools
                 if (errShaders > 0 || matsWithTex < matsTotal)
                     throw new InvalidOperationException($"Material/Texture gate failed: MatsWithTex={matsWithTex}/{matsTotal} ErrShaders={errShaders}");
 
+                faceAlphaOverride = SwapFaceAlphaToUrpTransparentForBatchmode(faceSmr);
                 swappedMats = UnityPreviewRecorderTool.SwapTransparentLilToonForBatchmode(smrs);
                 foreach (var smr in smrs)
                 {
@@ -2184,9 +2206,15 @@ namespace VRGame.Editor.PipelineTools
                     }
                 }
                 UnityPreviewRecorderTool.RestoreSwappedMaterials(swappedMats);
-                if (rt != null) { rt.Release(); UnityEngine.Object.DestroyImmediate(rt); }
-                if (tileTex != null) UnityEngine.Object.DestroyImmediate(tileTex);
+                RestoreFaceAlphaOverride(faceAlphaOverride);
                 if (camGo != null) UnityEngine.Object.DestroyImmediate(camGo);
+                if (rt != null)
+                {
+                    if (RenderTexture.active == rt) RenderTexture.active = null;
+                    rt.Release();
+                    UnityEngine.Object.DestroyImmediate(rt);
+                }
+                if (tileTex != null) UnityEngine.Object.DestroyImmediate(tileTex);
             }
         }
 
@@ -2203,6 +2231,10 @@ namespace VRGame.Editor.PipelineTools
             List<(Material mat, Shader origSh, int origQ)> swappedMats = null;
             FaceAlphaBatchOverride faceAlphaOverride = null;
             var origForceRecalc = new List<(SkinnedMeshRenderer smr, bool force, bool offscreen)>();
+            Transform pitchedLeftEye = null;
+            Transform pitchedRightEye = null;
+            Quaternion origLeftEyeRot = Quaternion.identity;
+            Quaternion origRightEyeRot = Quaternion.identity;
 
             try
             {
@@ -2303,11 +2335,15 @@ namespace VRGame.Editor.PipelineTools
                     Vector3 rightW = (lEye != null && rEye != null) ? (rEye.position - lEye.position).normalized : headBone.right;
                     if (lEye != null)
                     {
+                        pitchedLeftEye = lEye;
+                        origLeftEyeRot = lEye.localRotation;
                         Vector3 ax = lEye.parent != null ? lEye.parent.InverseTransformDirection(rightW).normalized : rightW;
                         lEye.localRotation = Quaternion.AngleAxis(-eyePitchUpDeg, ax) * lEye.localRotation;
                     }
                     if (rEye != null)
                     {
+                        pitchedRightEye = rEye;
+                        origRightEyeRot = rEye.localRotation;
                         Vector3 ax = rEye.parent != null ? rEye.parent.InverseTransformDirection(rightW).normalized : rightW;
                         rEye.localRotation = Quaternion.AngleAxis(-eyePitchUpDeg, ax) * rEye.localRotation;
                     }
@@ -2440,12 +2476,19 @@ namespace VRGame.Editor.PipelineTools
                         entry.smr.updateWhenOffscreen = entry.offscreen;
                     }
                 }
+                if (pitchedLeftEye != null) pitchedLeftEye.localRotation = origLeftEyeRot;
+                if (pitchedRightEye != null) pitchedRightEye.localRotation = origRightEyeRot;
                 UnityPreviewRecorderTool.RestoreSwappedMaterials(swappedMats);
                 RestoreFaceAlphaOverride(faceAlphaOverride);
-                if (sheetTex != null) UnityEngine.Object.DestroyImmediate(sheetTex);
-                if (rt != null) { rt.Release(); UnityEngine.Object.DestroyImmediate(rt); }
-                if (tileTex != null) UnityEngine.Object.DestroyImmediate(tileTex);
                 if (camGo != null) UnityEngine.Object.DestroyImmediate(camGo);
+                if (sheetTex != null) UnityEngine.Object.DestroyImmediate(sheetTex);
+                if (rt != null)
+                {
+                    if (RenderTexture.active == rt) RenderTexture.active = null;
+                    rt.Release();
+                    UnityEngine.Object.DestroyImmediate(rt);
+                }
+                if (tileTex != null) UnityEngine.Object.DestroyImmediate(tileTex);
             }
         }
 
@@ -2650,6 +2693,7 @@ namespace VRGame.Editor.PipelineTools
                 float GetW(int idx) => idx >= 0 ? simFace.GetBlendShapeWeight(idx) : 0f;
                 float MaxVowelW() => simVowelIdx.Max(i => GetW(i));
                 float MaxNVowelW() => simNVowelIdx.Max(i => GetW(i));
+                float SumNVowelW() => simNVowelIdx.Sum(i => GetW(i));
 
                 // Test 1: Normal scene Idle + basic blink 01 (eye_close)
                 simCtrl.SetSceneMode(ExpressionSceneMode.Normal);
@@ -2850,9 +2894,10 @@ namespace VRGame.Editor.PipelineTools
                 {
                     simCtrl.StepSimulation(dt);
                     float nv = MaxNVowelW();
+                    float nvSum = SumNVowelW();
                     nNormPeakNVowel = Mathf.Max(nNormPeakNVowel, nv);
                     nNormMaxStdVowel = Mathf.Max(nNormMaxStdVowel, MaxVowelW());
-                    nNormMaxMouthSum = Mathf.Max(nNormMaxMouthSum, GetW(idxMouthAwawa) + nv);
+                    nNormMaxMouthSum = Mathf.Max(nNormMaxMouthSum, GetW(idxMouthAwawa) + nvSum);
                     nSf++;
                 }
                 for (int f = 0; f < 24; f++) simCtrl.StepSimulation(dt);
@@ -2867,10 +2912,10 @@ namespace VRGame.Editor.PipelineTools
                     && Mathf.Abs(simCtrl.CurrentEyePitchUpDeg) < 0.1f;
                 Debug.Log($"LIPSYNC_INTEGRATE_TEST: Test5_NSeriesBase={(testNBasePass ? "PASS" : "FAIL")} base(P3={nBaseP3.ToString("F1", CultureInfo.InvariantCulture)},Brow15={nBaseBrow15.ToString("F1", CultureInfo.InvariantCulture)},Mouth20={nBaseMouthAwawa.ToString("F1", CultureInfo.InvariantCulture)},FX06={nBaseT1.ToString("F1", CultureInfo.InvariantCulture)},FX08={nBaseT3.ToString("F1", CultureInfo.InvariantCulture)},FX29={nBaseHeart29.ToString("F1", CultureInfo.InvariantCulture)}) maxEyeSum={nBaseMaxEyeSum.ToString("F2", CultureInfo.InvariantCulture)} maxMouthSum={nNormMaxMouthSum.ToString("F2", CultureInfo.InvariantCulture)} nVowelPeak={nNormPeakNVowel.ToString("F1", CultureInfo.InvariantCulture)}");
 
-                // Test 6: N-Series ExcitedFlag ON (silent + n_outburst + n_climax overlay [FX24 + 80deg eye up] + n_finish)
+                // Test 6: N-Series ExcitedFlag ON (silent + n_outburst + n_climax overlay [FX24 + 30deg eye up] + n_finish)
                 // Measure baseline eyeball vertices at 0 deg pitch before climax
                 Mesh bakedZero = new Mesh();
-                Mesh bakedUp80 = new Mesh();
+                Mesh bakedUp30 = new Mesh();
                 float eyeVertDeltaUpMm = 0f;
                 float nClimaxPeakKasumi = 0f;
                 float nClimaxPeakEyePitch = 0f;
@@ -2916,9 +2961,9 @@ namespace VRGame.Editor.PipelineTools
                         float bTs = GetW(idxBrowTsuri);
                         float mAw = GetW(idxMouthAwawa);
                         float mAn = GetW(idxMouthAnger2);
-                        float nv = MaxNVowelW();
+                        float nvSum = SumNVowelW();
                         maxBrowSum = Mathf.Max(maxBrowSum, b15 + bTs);
-                        maxClimaxMouthSum = Mathf.Max(maxClimaxMouthSum, mAw + mAn + nv);
+                        maxClimaxMouthSum = Mathf.Max(maxClimaxMouthSum, mAw + mAn + nvSum);
                         climaxPeakBrowTsuri = Mathf.Max(climaxPeakBrowTsuri, bTs);
                         climaxPeakMouthAnger2 = Mathf.Max(climaxPeakMouthAnger2, mAn);
                         nClimaxPeakKasumi = Mathf.Max(nClimaxPeakKasumi, GetW(idxKasumi1));
@@ -2936,8 +2981,8 @@ namespace VRGame.Editor.PipelineTools
                         if (csf >= 24 && simCtrl.CurrentBlinkWeight01 < 0.01f) climaxMinP3 = Mathf.Min(climaxMinP3, GetW(idxEyePleasure3));
                         if (!measuredAtPeak && simCtrl.CurrentEyePitchUpDeg >= 29.5f)
                         {
-                            simFace.BakeMesh(bakedUp80);
-                            eyeVertDeltaUpMm = MeasureEyeBoneVertexUpwardShiftMm(simFace, bakedZero, bakedUp80, simCtrl.leftEyeBone, simCtrl.rightEyeBone, simRoot.transform.up);
+                            simFace.BakeMesh(bakedUp30);
+                            eyeVertDeltaUpMm = MeasureEyeBoneVertexUpwardShiftMm(simFace, bakedZero, bakedUp30, simCtrl.leftEyeBone, simCtrl.rightEyeBone, simRoot.transform.up);
                             measuredAtPeak = true;
                         }
                         csf++;
@@ -3027,7 +3072,84 @@ namespace VRGame.Editor.PipelineTools
                 finally
                 {
                     UnityEngine.Object.DestroyImmediate(bakedZero);
-                    UnityEngine.Object.DestroyImmediate(bakedUp80);
+                    UnityEngine.Object.DestroyImmediate(bakedUp30);
+                }
+
+                // Test 7: Dual-scene isolation (#1), eye base rotation drift guard & OnDisable cleanup (#2)
+                bool testIsolationAndResetPass = false;
+                {
+                    simCtrl.StopVoice();
+                    simCtrl.ResetAllManagedBlendShapes();
+                    Quaternion neutralLeftEye = simCtrl.leftEyeBone != null ? simCtrl.leftEyeBone.localRotation : Quaternion.identity;
+                    Quaternion neutralRightEye = simCtrl.rightEyeBone != null ? simCtrl.rightEyeBone.localRotation : Quaternion.identity;
+
+                    simCtrl.SetSceneMode(ExpressionSceneMode.NSeries);
+                    simCtrl.SetExcitedFlag(true);
+                    simCtrl.SnapExpressionImmediate();
+                    simCtrl.StartVirtualClip("n_climax_1");
+                    for (int f = 0; f < 24; f++) simCtrl.StepSimulation(dt);
+
+                    bool rejectedCrossToNormal = !simCtrl.StartVirtualClip("normal_1")
+                        && !simCtrl.PlayCategoryRandom(VoiceCategory.Normal)
+                        && simCtrl.IsSpeaking;
+
+                    // Switch to Normal mid-climax -> must stop voice, clear vowels, reset excitedFlag, clear overlay
+                    simCtrl.SetSceneMode(ExpressionSceneMode.Normal);
+                    simCtrl.GetCurrentVowelWeights(out float vA, out float vI, out float vU, out float vE, out float vO);
+                    bool immediateSwitchResetOk = !simCtrl.IsSpeaking && !simCtrl.ExcitedFlag
+                        && (vA + vI + vU + vE + vO) < 1e-4f;
+                    for (int f = 0; f < 40; f++) simCtrl.StepSimulation(dt);
+                    bool normalAfterSwitchOk = simCtrl.ActivePresetId == CharacterVoiceExpressionLibrary.PresetDefaultIdle
+                        && string.IsNullOrEmpty(simCtrl.ActiveOverlayPresetId)
+                        && GetW(idxKasumi1) < 0.5f
+                        && simCtrl.CurrentEyePitchUpDeg < 0.5f
+                        && MaxVowelW() < 0.01f
+                        && SumNVowelW() < 0.01f;
+
+                    bool rejectedCrossToNSeries = !simCtrl.StartVirtualClip("n_climax_1");
+
+                    // Optional resetExcitedFlag: false preserves excitedFlag across switch
+                    simCtrl.SetExcitedFlag(true);
+                    simCtrl.SetSceneMode(ExpressionSceneMode.NSeries, resetExcitedFlag: false);
+                    bool preserveFlagOptionOk = simCtrl.ExcitedFlag;
+
+                    // Force re-init during 30deg eye pitch -> must NOT double-rotate to 60deg
+                    simCtrl.StartVirtualClip("n_climax_1");
+                    for (int f = 0; f < 24; f++) simCtrl.StepSimulation(dt);
+                    simCtrl.EnsureInitialized(forceRebuild: true);
+                    float postReinitLeftErr = simCtrl.leftEyeBone != null ? Quaternion.Angle(neutralLeftEye, simCtrl.leftEyeBone.localRotation) : 0f;
+                    float postReinitRightErr = simCtrl.rightEyeBone != null ? Quaternion.Angle(neutralRightEye, simCtrl.rightEyeBone.localRotation) : 0f;
+                    simCtrl.StartVirtualClip("n_climax_1");
+                    for (int f = 0; f < 24; f++) simCtrl.StepSimulation(dt);
+                    float reinitPeakLeftDeg = simCtrl.leftEyeBone != null ? Quaternion.Angle(neutralLeftEye, simCtrl.leftEyeBone.localRotation) : 0f;
+                    bool eyeNoDriftOk = postReinitLeftErr < 0.1f && postReinitRightErr < 0.1f
+                        && reinitPeakLeftDeg >= 29.0f && reinitPeakLeftDeg <= 31.0f;
+
+                    // Variant deactivation (OnDisable) mid-speech & 30deg pitch -> clean reset
+                    // Note: In EditMode batchmode without [ExecuteAlways], SetActive(false) does not fire MonoBehaviour.OnDisable,
+                    // so invoke the actual private OnDisable lifecycle hook directly when !Application.isPlaying.
+                    MethodInfo onDisableMi = typeof(CharacterFaceExpressionController).GetMethod("OnDisable", BindingFlags.Instance | BindingFlags.NonPublic);
+                    simRoot.SetActive(false);
+                    if (!Application.isPlaying && onDisableMi != null)
+                        onDisableMi.Invoke(simCtrl, null);
+                    float onDisableLeftErr = simCtrl.leftEyeBone != null ? Quaternion.Angle(neutralLeftEye, simCtrl.leftEyeBone.localRotation) : 0f;
+                    bool onDisableResetOk = onDisableMi != null
+                        && !simCtrl.IsSpeaking
+                        && Mathf.Abs(simCtrl.CurrentEyePitchUpDeg) < 0.01f
+                        && onDisableLeftErr < 0.1f
+                        && GetW(idxKasumi1) < 0.1f
+                        && GetW(idxEyePleasure3) < 0.1f
+                        && SumNVowelW() < 0.1f;
+                    simRoot.SetActive(true);
+
+                    testIsolationAndResetPass = rejectedCrossToNormal
+                        && immediateSwitchResetOk
+                        && normalAfterSwitchOk
+                        && rejectedCrossToNSeries
+                        && preserveFlagOptionOk
+                        && eyeNoDriftOk
+                        && onDisableResetOk;
+                    Debug.Log($"LIPSYNC_INTEGRATE_TEST: Test7_SceneIsolationAndEyeReset={(testIsolationAndResetPass ? "PASS" : "FAIL")} rejectN={rejectedCrossToNormal} rejectS={rejectedCrossToNSeries} switchReset={immediateSwitchResetOk && normalAfterSwitchOk} preserveOpt={preserveFlagOptionOk} eyeNoDrift={eyeNoDriftOk}(reinitErr={postReinitLeftErr.ToString("F2", CultureInfo.InvariantCulture)}deg,peak={reinitPeakLeftDeg.ToString("F1", CultureInfo.InvariantCulture)}deg) onDisableOk={onDisableResetOk}");
                 }
 
                 bool allPass = variantsPassed == variantPaths.Length
@@ -3041,7 +3163,8 @@ namespace VRGame.Editor.PipelineTools
                     && testExcitedPass
                     && testBodySyncPass
                     && testNBasePass
-                    && testNExcitedPass;
+                    && testNExcitedPass
+                    && testIsolationAndResetPass;
 
                 string json = "{"
                     + $"\"pass\":{(allPass ? "true" : "false")},"
@@ -3056,6 +3179,7 @@ namespace VRGame.Editor.PipelineTools
                     + $"\"test_body_sync\":{(testBodySyncPass ? "true" : "false")},"
                     + $"\"test_n_base\":{(testNBasePass ? "true" : "false")},"
                     + $"\"test_n_excited_climax\":{(testNExcitedPass ? "true" : "false")},"
+                    + $"\"test_scene_isolation_and_reset\":{(testIsolationAndResetPass ? "true" : "false")},"
                     + $"\"n_climax_eye_pitch_deg\":{nClimaxPeakEyePitch.ToString("F1", CultureInfo.InvariantCulture)},"
                     + $"\"n_climax_eye_up_shift_mm\":{eyeVertDeltaUpMm.ToString("F2", CultureInfo.InvariantCulture)},"
                     + $"\"max_eye_sum_speaking\":{speakMaxEyeSum.ToString("F2", CultureInfo.InvariantCulture)},"
@@ -3426,9 +3550,10 @@ namespace VRGame.Editor.PipelineTools
                 int crf = int.Parse(GetArg(args, "-crf", "22"), CultureInfo.InvariantCulture);
                 int maxVideoKbps = int.Parse(GetArg(args, "-maxVideoKbps", "1400"), CultureInfo.InvariantCulture);
                 int audioKbps = int.Parse(GetArg(args, "-audioKbps", "96"), CultureInfo.InvariantCulture);
+                string ffmpegPath = GetArg(args, "-ffmpegPath", DefaultFfmpegPath);
 
-                if (!File.Exists(DefaultFfmpegPath))
-                    throw new FileNotFoundException("ffmpeg not found: " + DefaultFfmpegPath);
+                if (!File.Exists(ffmpegPath))
+                    throw new FileNotFoundException("ffmpeg not found: " + ffmpegPath);
 
                 string outputMp4Abs = Path.IsPathRooted(outputMp4Arg)
                     ? outputMp4Arg
@@ -3502,7 +3627,7 @@ namespace VRGame.Editor.PipelineTools
                 // NSeries mode:
                 //   Seg 1: N_Base (Flag=OFF, n_normal_1: E16+FX06+08+29 + Blink 01 + N-vowels 01/22/08/10/14) + tail
                 //   Seg 2: N_ExcitedFlag SILENT (Flag=ON: E16+FX06+08+15, FX29 OFF + Blink 01)
-                //   Seg 3: N_ExcitedFlag + n_climax_1 speaking (FX24 + 80deg Eye Up) + post-climax return tail
+                //   Seg 3: N_ExcitedFlag + n_climax_1 speaking (FX24 + 30deg Eye Up) + post-climax return tail
                 //   Seg 4: N_ExcitedFlag + n_finish_2 speaking (FX24 OFF, 0deg Eye, FX15 persists) + tail
                 const int sampleRate = 44100;
                 int seg1Frames, seg2SpeakFrames, seg2TailFrames, seg3Frames, seg3TailFrames, seg4SpeakFrames, seg4TailFrames;
@@ -3670,7 +3795,7 @@ namespace VRGame.Editor.PipelineTools
 
                 var psi = new ProcessStartInfo
                 {
-                    FileName = DefaultFfmpegPath,
+                    FileName = ffmpegPath,
                     Arguments = ffArgs,
                     UseShellExecute = false,
                     RedirectStandardInput = true,
@@ -3891,10 +4016,15 @@ namespace VRGame.Editor.PipelineTools
                 }
                 UnityPreviewRecorderTool.RestoreSwappedMaterials(swappedMats);
                 RestoreFaceAlphaOverride(faceAlphaOverride);
-                if (rt != null) { rt.Release(); UnityEngine.Object.DestroyImmediate(rt); }
+                if (camGo != null) UnityEngine.Object.DestroyImmediate(camGo);
+                if (rt != null)
+                {
+                    if (RenderTexture.active == rt) RenderTexture.active = null;
+                    rt.Release();
+                    UnityEngine.Object.DestroyImmediate(rt);
+                }
                 if (tileTex != null) UnityEngine.Object.DestroyImmediate(tileTex);
                 if (composedTex != null) UnityEngine.Object.DestroyImmediate(composedTex);
-                if (camGo != null) UnityEngine.Object.DestroyImmediate(camGo);
                 if (!string.IsNullOrEmpty(tempAudioWav) && File.Exists(tempAudioWav))
                 {
                     try { File.Delete(tempAudioWav); } catch { }
@@ -3945,9 +4075,9 @@ namespace VRGame.Editor.PipelineTools
             Texture2D mainCpu = new Texture2D(size, size, TextureFormat.RGBA32, false);
             Texture2D maskCpu = new Texture2D(size, size, TextureFormat.RGBA32, false);
             Texture2D combined = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            RenderTexture prev = RenderTexture.active;
             try
             {
-                RenderTexture prev = RenderTexture.active;
                 Graphics.Blit(mainTex, tmpRt);
                 RenderTexture.active = tmpRt;
                 mainCpu.ReadPixels(new Rect(0, 0, size, size), 0, 0, false);
@@ -3955,7 +4085,6 @@ namespace VRGame.Editor.PipelineTools
                 Graphics.Blit(maskTex, tmpRt);
                 RenderTexture.active = tmpRt;
                 maskCpu.ReadPixels(new Rect(0, 0, size, size), 0, 0, false);
-                RenderTexture.active = prev;
 
                 Color32[] rgbPx = mainCpu.GetPixels32();
                 Color32[] mPx = maskCpu.GetPixels32();
@@ -3967,6 +4096,7 @@ namespace VRGame.Editor.PipelineTools
             }
             finally
             {
+                RenderTexture.active = prev;
                 tmpRt.Release();
                 UnityEngine.Object.DestroyImmediate(tmpRt);
                 UnityEngine.Object.DestroyImmediate(mainCpu);
@@ -4039,15 +4169,17 @@ namespace VRGame.Editor.PipelineTools
 
         private static void ConvertAndNormalizeAudio(
             string srcAbs, string dstWavAbs, string normalizePeakArg,
-            out float origMeanDb, out float origPeakDb, out float appliedGainDb, out float outPeakDb)
+            out float origMeanDb, out float origPeakDb, out float appliedGainDb, out float outPeakDb,
+            string ffmpegPath = DefaultFfmpegPath)
         {
-            if (!File.Exists(DefaultFfmpegPath))
-                throw new FileNotFoundException("ffmpeg not found: " + DefaultFfmpegPath);
+            string resolvedFfmpeg = string.IsNullOrWhiteSpace(ffmpegPath) ? DefaultFfmpegPath : ffmpegPath;
+            if (!File.Exists(resolvedFfmpeg))
+                throw new FileNotFoundException("ffmpeg not found: " + resolvedFfmpeg);
 
             Directory.CreateDirectory(Path.GetDirectoryName(dstWavAbs));
 
             // Pass 1: Measure original loudness via volumedetect
-            RunProcess(DefaultFfmpegPath, $"-hide_banner -i \"{srcAbs}\" -af \"volumedetect\" -f null -", out _, out string vdErr);
+            RunProcess(resolvedFfmpeg, $"-hide_banner -i \"{srcAbs}\" -af \"volumedetect\" -f null -", out _, out string vdErr);
             origMeanDb = ParseRegexFloat(vdErr, @"mean_volume:\s*([-0-9.]+)\s*dB", -30f);
             origPeakDb = ParseRegexFloat(vdErr, @"max_volume:\s*([-0-9.]+)\s*dB", -10f);
 
@@ -4064,10 +4196,10 @@ namespace VRGame.Editor.PipelineTools
                 : "";
 
             // Pass 2: Export deterministic 44100 Hz mono 16-bit PCM WAV
-            RunProcess(DefaultFfmpegPath, $"-y -hide_banner -i \"{srcAbs}\" {af}-ac 1 -ar 44100 -c:a pcm_s16le \"{dstWavAbs}\"", out _, out _);
+            RunProcess(resolvedFfmpeg, $"-y -hide_banner -i \"{srcAbs}\" {af}-ac 1 -ar 44100 -c:a pcm_s16le \"{dstWavAbs}\"", out _, out _);
 
             // Confirm output peak
-            RunProcess(DefaultFfmpegPath, $"-hide_banner -i \"{dstWavAbs}\" -af \"volumedetect\" -f null -", out _, out string outErr);
+            RunProcess(resolvedFfmpeg, $"-hide_banner -i \"{dstWavAbs}\" -af \"volumedetect\" -f null -", out _, out string outErr);
             outPeakDb = ParseRegexFloat(outErr, @"max_volume:\s*([-0-9.]+)\s*dB", origPeakDb + appliedGainDb);
         }
 
