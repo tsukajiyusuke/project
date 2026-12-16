@@ -6792,16 +6792,20 @@ namespace VRGame.Editor.PipelineTools
                 int panelH = int.Parse(GetArg(args, "-panelH", "512"), CultureInfo.InvariantCulture);
                 int headerH = 36;
                 string avoidMode = GetArg(args, "-avoidMode", "none");
-                bool useExtendedAvoid = string.Equals(avoidMode, "extendedLegs", StringComparison.OrdinalIgnoreCase);
+                bool isPlanAOverThigh = string.Equals(avoidMode, "extendedOverThigh", StringComparison.OrdinalIgnoreCase);
+                bool isPlanBSoftKnee  = string.Equals(avoidMode, "softKneeBend", StringComparison.OrdinalIgnoreCase);
+                bool useExtendedAvoid = string.Equals(avoidMode, "extendedLegs", StringComparison.OrdinalIgnoreCase)
+                                     || isPlanAOverThigh || isPlanBSoftKnee;
                 string layoutArg = GetArg(args, "-layout", useExtendedAvoid ? "2x2" : "3x1");
                 bool use2x2Layout = string.Equals(layoutArg, "2x2", StringComparison.OrdinalIgnoreCase);
                 float targetWaistClearM = float.Parse(GetArg(args, "-targetWaistClearMm", "3.0"), CultureInfo.InvariantCulture) * 0.001f;
-                float minLegSpreadDeg = float.Parse(GetArg(args, "-minLegSpreadDeg", "20.0"), CultureInfo.InvariantCulture);
-                float maxLegSpreadDeg = float.Parse(GetArg(args, "-maxLegSpreadDeg", "56.0"), CultureInfo.InvariantCulture);
+                float minLegSpreadDeg = float.Parse(GetArg(args, "-minLegSpreadDeg", (isPlanAOverThigh || isPlanBSoftKnee) ? "22.0" : "20.0"), CultureInfo.InvariantCulture);
+                float maxLegSpreadDeg = float.Parse(GetArg(args, "-maxLegSpreadDeg", (isPlanAOverThigh || isPlanBSoftKnee) ? "32.0" : "56.0"), CultureInfo.InvariantCulture);
                 float extendedKneeFlexDeg = float.Parse(GetArg(args, "-extendedKneeFlexDeg", "6.0"), CultureInfo.InvariantCulture);
                 float targetArmClearMm = float.Parse(GetArg(args, "-targetArmClearMm", "6.0"), CultureInfo.InvariantCulture);
-                float targetLowerClearMm = float.Parse(GetArg(args, "-targetLowerClearMm", "6.0"), CultureInfo.InvariantCulture);
+                float targetLowerClearMm = float.Parse(GetArg(args, "-targetLowerClearMm", (isPlanAOverThigh || isPlanBSoftKnee) ? "4.0" : "6.0"), CultureInfo.InvariantCulture);
                 float maxArmpitOpenDeg = float.Parse(GetArg(args, "-maxArmpitOpenDeg", "55.0"), CultureInfo.InvariantCulture);
+                string fileSuffix = GetArg(args, "-fileSuffix", "");
                 string variantTag = variantIndex == 0 ? "cow100" : (variantIndex == 1 ? "cow0" : (variantIndex == 2 ? "plusxl" : $"v{variantIndex}"));
                 string outDirArg = GetArg(args, "-outputDir", $"work_unity/previews/seiza_partner_init_{variantTag}");
                 string outDirPath = Path.IsPathRooted(outDirArg) ? outDirArg : Path.GetFullPath(Path.Combine(projectRoot, outDirArg));
@@ -7465,6 +7469,8 @@ namespace VRGame.Editor.PipelineTools
                             float finalWaistGapZMm = 999f;
                             int waistPenVerts = 0;
                             float solvedLegSpreadDeg = 0f;
+                            float solvedKneeFlexDeg = extendedKneeFlexDeg;
+                            float solvedHeelTargetY = 0.002f;
                             float partnerLegMinY = 0f;
                             float solvedArmpitOpenDeg = 0f;
                             float armSignedClearMm = 999f;
@@ -7491,13 +7497,13 @@ namespace VRGame.Editor.PipelineTools
                                 rawWaistGapZMm = rawGapM * 1000f;
                                 appliedShiftZ = rawGapM < 100f ? Mathf.Max(0f, targetWaistClearM - rawGapM) : 0f;
 
-                                // Helper: compute exact razor-close shiftZ at a given spread angle so waist-torso gap == targetWaistClearM
-                                float SolveExactShiftZAtSpread(float spDeg, Vector3[] millVertsEval)
+                                // Helper: compute exact razor-close shiftZ at a given leg pose so waist-torso gap == targetWaistClearM
+                                float SolveExactShiftZAtPose(float spDeg, float kFlex, float hTargetY, Vector3[] millVertsEval)
                                 {
                                     float sz = appliedShiftZ;
                                     for (int iter = 0; iter < 2; iter++)
                                     {
-                                        solver.ApplyExtendedLegsPose(spDeg, sz, extendedKneeFlexDeg, 0.002f, out _, tmpBake);
+                                        solver.ApplyExtendedLegsPose(spDeg, sz, kFlex, hTargetY, out _, tmpBake);
                                         BakePartnerSubset(partnerWaistVertIdxs, 1, pWaistPos, pWaistNrm);
                                         float gM = ComputeWaistToTorsoMinGapZ(millVertsEval, millTorsoVertIdxs, pWaistPos, out _, out _);
                                         if (gM < 100f)
@@ -7506,9 +7512,11 @@ namespace VRGame.Editor.PipelineTools
                                     return sz;
                                 }
 
-                                void EvaluateSpreadAtPose(
+                                void EvaluateLegPose(
                                     float spDeg,
                                     float shiftZ,
+                                    float kFlex,
+                                    float hTargetY,
                                     Vector3[] millVertsEval,
                                     out float aClear, out int aPen,
                                     out float lClear, out int lPen,
@@ -7516,15 +7524,39 @@ namespace VRGame.Editor.PipelineTools
                                     out int wArmIdx, out Vector3 wArmP,
                                     out int wLowIdx, out Vector3 wLowP)
                                 {
-                                    solver.ApplyExtendedLegsPose(spDeg, shiftZ, extendedKneeFlexDeg, 0.002f, out tmpMinY, tmpBake);
+                                    solver.ApplyExtendedLegsPose(spDeg, shiftZ, kFlex, hTargetY, out tmpMinY, tmpBake);
                                     BakePartnerFullClosed(2, pClosedPos, pClosedNrm);
                                     EvaluateSignedClearanceAgainstPartner(millVertsEval, millArmVertIdxs, 2, pClosedPos, pClosedNrm, out aClear, out aPen, out wArmIdx, out wArmP);
                                     EvaluateSignedClearanceAgainstPartner(millVertsEval, millLowerLegVertIdxs, 2, pClosedPos, pClosedNrm, out lClear, out lPen, out wLowIdx, out wLowP);
                                 }
 
-                                // Stage 2: Sweep partner extended-leg spread angle ONLY (armpitOpen = 0)
-                                // Prioritize clearing Milltina's lower body (knees/thighs/shins) FIRST, then clearing Milltina's arms!
-                                float bestSpreadNoArmpit = minLegSpreadDeg;
+                                // Build ordered candidate leg poses according to avoidMode:
+                                //   - extendedLegs      : ground heels (0.002m), straight knee (6deg), sweep spread
+                                //   - extendedOverThigh : Plan A - straight knee (6deg), narrow spread, sweep minimum heel elevation over Milltina's thighs
+                                //   - softKneeBend      : Plan B - heels on floor (0.002m, soles NOT flat), narrow spread, sweep minimum gentle knee flex
+                                var legCandidates = new List<(float sp, float flex, float heelY)>();
+                                if (isPlanAOverThigh)
+                                {
+                                    for (float hY = 0.04f; hY <= 0.44f + 0.001f; hY += 0.03f)
+                                        for (float spDeg = minLegSpreadDeg; spDeg <= maxLegSpreadDeg + 0.01f; spDeg += 2.0f)
+                                            legCandidates.Add((spDeg, extendedKneeFlexDeg, hY));
+                                }
+                                else if (isPlanBSoftKnee)
+                                {
+                                    for (float kFlex = 16f; kFlex <= 72f + 0.01f; kFlex += 4.0f)
+                                        for (float spDeg = minLegSpreadDeg; spDeg <= maxLegSpreadDeg + 0.01f; spDeg += 2.0f)
+                                            legCandidates.Add((spDeg, kFlex, 0.002f));
+                                }
+                                else
+                                {
+                                    for (float spDeg = minLegSpreadDeg; spDeg <= maxLegSpreadDeg + 0.01f; spDeg += 2.0f)
+                                        legCandidates.Add((spDeg, extendedKneeFlexDeg, 0.002f));
+                                }
+
+                                // Stage 2: Sweep candidate leg poses ONLY (armpitOpen = 0)
+                                float bestSpreadNoArmpit = legCandidates[0].sp;
+                                float bestFlexNoArmpit = legCandidates[0].flex;
+                                float bestHeelYNoArmpit = legCandidates[0].heelY;
                                 float bestShiftZNoArmpit = appliedShiftZ;
                                 float bestArmClearNoArmpit = -999f;
                                 int bestArmPenNoArmpit = int.MaxValue;
@@ -7532,21 +7564,22 @@ namespace VRGame.Editor.PipelineTools
                                 int bestLowerPenNoArmpit = int.MaxValue;
                                 bool clearedAllByLegsAlone = false;
 
-                                var validLowerSpreads = new List<(float sp, float sz)>();
+                                var validLowerCandidates = new List<(float sp, float flex, float heelY, float sz)>();
                                 var sweepLog = new System.Text.StringBuilder();
 
-                                for (float spDeg = minLegSpreadDeg; spDeg <= maxLegSpreadDeg + 0.01f; spDeg += 2.0f)
+                                for (int ci = 0; ci < legCandidates.Count; ci++)
                                 {
-                                    float sz = SolveExactShiftZAtSpread(spDeg, mVertsBase);
-                                    EvaluateSpreadAtPose(spDeg, sz, mVertsBase, out float aClear, out int aPen, out float lClear, out int lPen, out float tmpMinY, out _, out _, out _, out _);
-                                    if (diagnoseOnly && ((int)Mathf.Round(spDeg - minLegSpreadDeg) % 6 == 0 || spDeg >= maxLegSpreadDeg - 0.1f))
+                                    var cand = legCandidates[ci];
+                                    float sz = SolveExactShiftZAtPose(cand.sp, cand.flex, cand.heelY, mVertsBase);
+                                    EvaluateLegPose(cand.sp, sz, cand.flex, cand.heelY, mVertsBase, out float aClear, out int aPen, out float lClear, out int lPen, out float tmpMinY, out _, out _, out _, out _);
+                                    if (diagnoseOnly && (ci % 6 == 0 || ci == legCandidates.Count - 1))
                                     {
-                                        sweepLog.AppendFormat(CultureInfo.InvariantCulture, " {0:F0}d(A={1:+0;-0}/{2},L={3:+0;-0}/{4})", spDeg, aClear, aPen, lClear, lPen);
+                                        sweepLog.AppendFormat(CultureInfo.InvariantCulture, " ({0:F0}d/f{1:F0}/y{2:F2}:A={3:+0;-0}/{4},L={5:+0;-0}/{6})", cand.sp, cand.flex, cand.heelY, aClear, aPen, lClear, lPen);
                                     }
 
                                     bool lowerOk = (lPen == 0 && lClear >= targetLowerClearMm);
                                     bool armOk = (aPen == 0 && aClear >= targetArmClearMm);
-                                    if (lowerOk) validLowerSpreads.Add((spDeg, sz));
+                                    if (lowerOk) validLowerCandidates.Add((cand.sp, cand.flex, cand.heelY, sz));
 
                                     bool better = false;
                                     if (lPen < bestLowerPenNoArmpit) better = true;
@@ -7563,7 +7596,9 @@ namespace VRGame.Editor.PipelineTools
 
                                     if (better)
                                     {
-                                        bestSpreadNoArmpit = spDeg;
+                                        bestSpreadNoArmpit = cand.sp;
+                                        bestFlexNoArmpit = cand.flex;
+                                        bestHeelYNoArmpit = cand.heelY;
                                         bestShiftZNoArmpit = sz;
                                         bestArmClearNoArmpit = aClear;
                                         bestArmPenNoArmpit = aPen;
@@ -7574,7 +7609,9 @@ namespace VRGame.Editor.PipelineTools
 
                                     if (lowerOk && armOk)
                                     {
-                                        bestSpreadNoArmpit = spDeg;
+                                        bestSpreadNoArmpit = cand.sp;
+                                        bestFlexNoArmpit = cand.flex;
+                                        bestHeelYNoArmpit = cand.heelY;
                                         bestShiftZNoArmpit = sz;
                                         bestArmClearNoArmpit = aClear;
                                         bestArmPenNoArmpit = aPen;
@@ -7587,25 +7624,27 @@ namespace VRGame.Editor.PipelineTools
                                 }
 
                                 solvedLegSpreadDeg = bestSpreadNoArmpit;
+                                solvedKneeFlexDeg = bestFlexNoArmpit;
+                                solvedHeelTargetY = bestHeelYNoArmpit;
                                 appliedShiftZ = bestShiftZNoArmpit;
                                 bool armAlreadyCleared = (bestArmPenNoArmpit == 0 && bestArmClearNoArmpit >= targetArmClearMm);
 
-                                // Stage 3 (Fallback ONLY if extended legs alone couldn't clear arms!):
+                                // Stage 3 (Fallback ONLY if legs alone couldn't clear arms!):
                                 // Open Milltina's armpits (shoulderElbowPoleOffsetDeg) while keeping partner's legs clear of her lower body.
                                 if (!clearedAllByLegsAlone && !armAlreadyCleared && !isLegGrab && maxArmpitOpenDeg > 1f)
                                 {
-                                    var candidateSpreads = new List<(float sp, float sz)>();
-                                    if (validLowerSpreads.Count > 0)
+                                    var candidatePoses = new List<(float sp, float flex, float heelY, float sz)>();
+                                    if (validLowerCandidates.Count > 0)
                                     {
-                                        candidateSpreads.Add(validLowerSpreads[0]);
-                                        if (validLowerSpreads.Count > 2) candidateSpreads.Add(validLowerSpreads[validLowerSpreads.Count / 2]);
-                                        if (validLowerSpreads.Count > 1) candidateSpreads.Add(validLowerSpreads[validLowerSpreads.Count - 1]);
+                                        candidatePoses.Add(validLowerCandidates[0]);
+                                        if (validLowerCandidates.Count > 2) candidatePoses.Add(validLowerCandidates[validLowerCandidates.Count / 2]);
+                                        if (validLowerCandidates.Count > 1) candidatePoses.Add(validLowerCandidates[validLowerCandidates.Count - 1]);
                                     }
                                     else
                                     {
-                                        candidateSpreads.Add((bestSpreadNoArmpit, bestShiftZNoArmpit));
-                                        if (Mathf.Abs(maxLegSpreadDeg - bestSpreadNoArmpit) > 1f)
-                                            candidateSpreads.Add((maxLegSpreadDeg, SolveExactShiftZAtSpread(maxLegSpreadDeg, mVertsBase)));
+                                        candidatePoses.Add((bestSpreadNoArmpit, bestFlexNoArmpit, bestHeelYNoArmpit, bestShiftZNoArmpit));
+                                        var lastC = legCandidates[legCandidates.Count - 1];
+                                        candidatePoses.Add((lastC.sp, lastC.flex, lastC.heelY, SolveExactShiftZAtPose(lastC.sp, lastC.flex, lastC.heelY, mVertsBase)));
                                     }
 
                                     // Auto-detect which sign of shoulderElbowPoleOffsetDeg widens & raises elbows (opens armpits)
@@ -7624,6 +7663,8 @@ namespace VRGame.Editor.PipelineTools
                                     float openSign = (posScore >= negScore) ? +1f : -1f;
 
                                     float bestComboSpread = solvedLegSpreadDeg;
+                                    float bestComboFlex = solvedKneeFlexDeg;
+                                    float bestComboHeelY = solvedHeelTargetY;
                                     float bestComboShiftZ = appliedShiftZ;
                                     float bestComboOpenDeg = 0f;
                                     float bestComboArmClear = bestArmClearNoArmpit;
@@ -7636,18 +7677,19 @@ namespace VRGame.Editor.PipelineTools
                                         SettleAtT0(10);
                                         Vector3[] mVertsArm = BakeMilltinaWorldVerts(bodySmr, tmpBake);
 
-                                        for (int ci = 0; ci < candidateSpreads.Count; ci++)
+                                        for (int ci = 0; ci < candidatePoses.Count; ci++)
                                         {
-                                            float cSp = candidateSpreads[ci].sp;
-                                            float cSz = candidateSpreads[ci].sz;
-                                            solver.ApplyExtendedLegsPose(cSp, cSz, extendedKneeFlexDeg, 0.002f, out float tmpMinY, tmpBake);
+                                            var cp = candidatePoses[ci];
+                                            solver.ApplyExtendedLegsPose(cp.sp, cp.sz, cp.flex, cp.heelY, out float tmpMinY, tmpBake);
                                             BakePartnerFullClosed(2, pClosedPos, pClosedNrm);
                                             EvaluateSignedClearanceAgainstPartner(mVertsArm, millArmVertIdxs, 2, pClosedPos, pClosedNrm, out float aClear, out int aPen, out _, out _);
 
                                             if (aPen < bestComboArmPen || (aPen == bestComboArmPen && aClear > bestComboArmClear))
                                             {
-                                                bestComboSpread = cSp;
-                                                bestComboShiftZ = cSz;
+                                                bestComboSpread = cp.sp;
+                                                bestComboFlex = cp.flex;
+                                                bestComboHeelY = cp.heelY;
+                                                bestComboShiftZ = cp.sz;
                                                 bestComboOpenDeg = openDeg;
                                                 bestComboArmClear = aClear;
                                                 bestComboArmPen = aPen;
@@ -7655,8 +7697,10 @@ namespace VRGame.Editor.PipelineTools
                                             }
                                             if (aPen == 0 && aClear >= targetArmClearMm)
                                             {
-                                                bestComboSpread = cSp;
-                                                bestComboShiftZ = cSz;
+                                                bestComboSpread = cp.sp;
+                                                bestComboFlex = cp.flex;
+                                                bestComboHeelY = cp.heelY;
+                                                bestComboShiftZ = cp.sz;
                                                 bestComboOpenDeg = openDeg;
                                                 bestComboArmClear = aClear;
                                                 bestComboArmPen = aPen;
@@ -7668,6 +7712,8 @@ namespace VRGame.Editor.PipelineTools
                                     }
 
                                     solvedLegSpreadDeg = bestComboSpread;
+                                    solvedKneeFlexDeg = bestComboFlex;
+                                    solvedHeelTargetY = bestComboHeelY;
                                     appliedShiftZ = bestComboShiftZ;
                                     solvedArmpitOpenDeg = openSign * bestComboOpenDeg;
                                     if (Mathf.Abs(solvedArmpitOpenDeg) > 0.1f)
@@ -7676,10 +7722,14 @@ namespace VRGame.Editor.PipelineTools
                                         rig.ClearJointAngleOverrides();
 
                                     // If cupped Hand_L/R under breasts STILL grazes partner's hip/thigh top (elbows can't lift breast-locked palms),
-                                    // gently lower partner bridge arch (-0.5..-4.5 deg) while keeping waist-torso gap strictly razor-close (+3mm).
+                                    // keep the solved ArmpitOpen active and gently lower partner bridge arch (-0.5..-5.0 deg) while keeping waist-torso gap razor-close (+3mm).
                                     if (!foundZeroPenCombo && bestComboArmPen > 0)
                                     {
-                                        rig.ClearJointAngleOverrides();
+                                        float savedArmpitOpen = solvedArmpitOpenDeg;
+                                        if (Mathf.Abs(savedArmpitOpen) > 0.1f)
+                                            rig.SetJointAngleOverrides(true, rig.wristDorsiflexOffsetDeg, rig.wristYawOffsetDeg, rig.wristRollOffsetDeg, savedArmpitOpen);
+                                        else
+                                            rig.ClearJointAngleOverrides();
                                         SettleAtT0(8);
                                         Vector3[] mVertsHandCheck = BakeMilltinaWorldVerts(bodySmr, tmpBake);
                                         for (float aDelta = -0.5f; aDelta >= -5.01f; aDelta -= 0.5f)
@@ -7687,12 +7737,12 @@ namespace VRGame.Editor.PipelineTools
                                             float tryZ = bestComboShiftZ;
                                             for (int it = 0; it < 2; it++)
                                             {
-                                                solver.ApplyExtendedLegsPose(bestComboSpread, tryZ, extendedKneeFlexDeg, 0.002f, out _, tmpBake, aDelta);
+                                                solver.ApplyExtendedLegsPose(bestComboSpread, tryZ, bestComboFlex, bestComboHeelY, out _, tmpBake, aDelta);
                                                 BakePartnerSubset(partnerWaistVertIdxs, 1, pWaistPos, pWaistNrm);
                                                 float gM = ComputeWaistToTorsoMinGapZ(mVertsHandCheck, millTorsoVertIdxs, pWaistPos, out _, out _);
                                                 if (gM < 100f) tryZ = Mathf.Max(0f, tryZ + (targetWaistClearM - gM));
                                             }
-                                            solver.ApplyExtendedLegsPose(bestComboSpread, tryZ, extendedKneeFlexDeg, 0.002f, out float tmpMinY, tmpBake, aDelta);
+                                            solver.ApplyExtendedLegsPose(bestComboSpread, tryZ, bestComboFlex, bestComboHeelY, out float tmpMinY, tmpBake, aDelta);
                                             BakePartnerFullClosed(1, pClosedPos, pClosedNrm);
                                             EvaluateSignedClearanceAgainstPartner(mVertsHandCheck, millArmVertIdxs, 1, pClosedPos, pClosedNrm, out float aC, out int aP, out _, out _);
                                             EvaluateSignedClearanceAgainstPartner(mVertsHandCheck, millLowerLegVertIdxs, 2, pClosedPos, pClosedNrm, out float lC, out int lP, out _, out _);
@@ -7700,7 +7750,7 @@ namespace VRGame.Editor.PipelineTools
                                             {
                                                 appliedShiftZ = tryZ;
                                                 appliedArchDeltaDeg = aDelta;
-                                                solvedArmpitOpenDeg = 0f;
+                                                solvedArmpitOpenDeg = savedArmpitOpen;
                                                 partnerLegMinY = tmpMinY;
                                                 break;
                                             }
@@ -7708,7 +7758,7 @@ namespace VRGame.Editor.PipelineTools
                                             {
                                                 appliedShiftZ = tryZ;
                                                 appliedArchDeltaDeg = aDelta;
-                                                solvedArmpitOpenDeg = 0f;
+                                                solvedArmpitOpenDeg = savedArmpitOpen;
                                                 bestComboArmPen = aP;
                                                 partnerLegMinY = tmpMinY;
                                             }
@@ -7719,13 +7769,13 @@ namespace VRGame.Editor.PipelineTools
                                 }
 
                                 // Apply final solved partner pose & sync plug (parented to partner Hips delta if archDeltaDeg != 0) + GPZ dent/shadow
-                                solver.ApplyExtendedLegsPose(solvedLegSpreadDeg, appliedShiftZ, extendedKneeFlexDeg, 0.002f, out partnerLegMinY, tmpBake, 0f);
+                                solver.ApplyExtendedLegsPose(solvedLegSpreadDeg, appliedShiftZ, solvedKneeFlexDeg, solvedHeelTargetY, out partnerLegMinY, tmpBake, 0f);
                                 Vector3 baseHipsPosAtZeroArch = pHipsT != null ? pHipsT.position : Vector3.zero;
                                 Quaternion baseHipsRotAtZeroArch = pHipsT != null ? pHipsT.rotation : Quaternion.identity;
                                 Vector3 plugLocalInHips = Quaternion.Inverse(baseHipsRotAtZeroArch) * ((refPlugBase + new Vector3(0f, 0f, appliedShiftZ)) - baseHipsPosAtZeroArch);
                                 Vector3 plugAxisLocalInHips = Quaternion.Inverse(baseHipsRotAtZeroArch) * refPlugAxis;
 
-                                solver.ApplyExtendedLegsPose(solvedLegSpreadDeg, appliedShiftZ, extendedKneeFlexDeg, 0.002f, out partnerLegMinY, tmpBake, appliedArchDeltaDeg);
+                                solver.ApplyExtendedLegsPose(solvedLegSpreadDeg, appliedShiftZ, solvedKneeFlexDeg, solvedHeelTargetY, out partnerLegMinY, tmpBake, appliedArchDeltaDeg);
                                 if (Mathf.Abs(appliedArchDeltaDeg) > 1e-3f && pHipsT != null)
                                 {
                                     activePlugBase = pHipsT.position + pHipsT.rotation * plugLocalInHips;
@@ -7951,9 +8001,14 @@ namespace VRGame.Editor.PipelineTools
                                     RenderPanelAt(1, 1, armCloseCenter, 40f, 20f, 1.05f, "CLOSE-UP ARM/LEG");
 
                                     string armTag = Mathf.Abs(solvedArmpitOpenDeg) > 0.1f
-                                        ? $"ARMPIT={Mathf.Abs(solvedArmpitOpenDeg):F0}DEG"
+                                        ? $"ARMPIT={Mathf.Abs(solvedArmpitOpenDeg):F0}D"
                                         : "ARMPIT=0";
-                                    string headerText = $"[{entry.idLabel}] {clip.name} | {variantTag.ToUpperInvariant()} | DZ={appliedShiftZ * 1000f:+0;-0}MM SPREAD={solvedLegSpreadDeg:F0} {armTag}";
+                                    string planTag = isPlanAOverThigh
+                                        ? $"PLAN-A OVER-THIGH | SP={solvedLegSpreadDeg:F0}D HY={partnerLegMinY * 100f:F0}CM {armTag}"
+                                        : (isPlanBSoftKnee
+                                            ? $"PLAN-B SOFT-KNEE | SP={solvedLegSpreadDeg:F0}D KNEE={solvedKneeFlexDeg:F0}D {armTag}"
+                                            : $"DZ={appliedShiftZ * 1000f:+0;-0}MM SP={solvedLegSpreadDeg:F0}D {armTag}");
+                                    string headerText = $"[{entry.idLabel}] {clip.name} | {variantTag.ToUpperInvariant()} | {planTag}";
                                     LipsyncPipelineTool.DrawPixelTextTopDown(combined, 10, 11, 2, headerText, new Color32(255, 240, 160, 255));
                                 }
                                 else
@@ -7969,7 +8024,8 @@ namespace VRGame.Editor.PipelineTools
                                 }
 
                                 combined.Apply(false);
-                                string fileName = $"{entry.idLabel.Replace('-', '_')}_{clip.name}_{variantTag}.png";
+                                string suf = string.IsNullOrWhiteSpace(fileSuffix) ? "" : ("_" + fileSuffix.Trim().TrimStart('_'));
+                                string fileName = $"{entry.idLabel.Replace('-', '_')}_{clip.name}_{variantTag}{suf}.png";
                                 string pngPath = Path.Combine(outDirPath, fileName);
                                 File.WriteAllBytes(pngPath, combined.EncodeToPNG());
                                 outPngNorm = pngPath.Replace("\\", "/");
@@ -7977,14 +8033,14 @@ namespace VRGame.Editor.PipelineTools
                             }
 
                             Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                                "SEIZA_PARTNER_INIT_DIAG[{0} {1}]: Mode={2} Avoid={3} | ShiftZ={4:+0.0;-0.0}mm ArchDelta={24:+0.0;-0.0}deg WaistGapZ(raw={5:+0.0;-0.0}->final={6:+0.0;-0.0})mm WaistPen={7} | Spread={8:F0}deg LegMinY={9:F4}m ArmpitOpen={10:+0.0;-0.0}deg | ArmClear={11:+0.0;-0.0}mm(Pen={12}) LowerClear={13:+0.0;-0.0}mm(Pen={14}) | SockVsPlug=({15:+0.0;-0.0},{16:+0.0;-0.0},{17:+0.0;-0.0})mm Lat={18:F1}mm Depth={19:+0.0;-0.0}mm Dent={20} | ButtToThigh={21:+0.0;-0.0}mm | Png={22} ({23}B)",
+                                "SEIZA_PARTNER_INIT_DIAG[{0} {1}]: Mode={2} Avoid={3} | ShiftZ={4:+0.0;-0.0}mm ArchDelta={24:+0.0;-0.0}deg WaistGapZ(raw={5:+0.0;-0.0}->final={6:+0.0;-0.0})mm WaistPen={7} | Spread={8:F0}deg KneeFlex={25:F0}deg LegMinY={9:F4}m ArmpitOpen={10:+0.0;-0.0}deg | ArmClear={11:+0.0;-0.0}mm(Pen={12}) LowerClear={13:+0.0;-0.0}mm(Pen={14}) | SockVsPlug=({15:+0.0;-0.0},{16:+0.0;-0.0},{17:+0.0;-0.0})mm Lat={18:F1}mm Depth={19:+0.0;-0.0}mm Dent={20} | ButtToThigh={21:+0.0;-0.0}mm | Png={22} ({23}B)",
                                 entry.idLabel, clip.name, isLegGrab ? "ForearmLegGrab" : recMode.ToString(), avoidMode,
                                 appliedShiftZ * 1000f, rawWaistGapZMm, finalWaistGapZMm, waistPenVerts,
                                 solvedLegSpreadDeg, partnerLegMinY, solvedArmpitOpenDeg,
                                 armToPartnerMinMm, armInPartnerThighVerts, lowerLegSignedClearMm, lowerLegSignedPenVerts,
                                 sockDeltaMm.x, sockDeltaMm.y, sockDeltaMm.z, plugLatDistMm, plugDepthMm, dentActive,
                                 buttToThighGapMm,
-                                string.IsNullOrEmpty(outPngNorm) ? "DIAG_ONLY" : Path.GetFileName(outPngNorm), pngBytes, appliedArchDeltaDeg));
+                                string.IsNullOrEmpty(outPngNorm) ? "DIAG_ONLY" : Path.GetFileName(outPngNorm), pngBytes, appliedArchDeltaDeg, solvedKneeFlexDeg));
 
                             if (!firstItem) jsonItems.Append(",");
                             firstItem = false;
@@ -7993,6 +8049,7 @@ namespace VRGame.Editor.PipelineTools
                             jsonItems.Append(",\"clip\":\"" + clip.name + "\"");
                             jsonItems.Append(",\"shift_z_mm\":" + (appliedShiftZ * 1000f).ToString("F1", CultureInfo.InvariantCulture));
                             jsonItems.Append(",\"arch_delta_deg\":" + appliedArchDeltaDeg.ToString("F1", CultureInfo.InvariantCulture));
+                            jsonItems.Append(",\"knee_flex_deg\":" + solvedKneeFlexDeg.ToString("F1", CultureInfo.InvariantCulture));
                             jsonItems.Append(",\"raw_waist_gap_z_mm\":" + rawWaistGapZMm.ToString("F1", CultureInfo.InvariantCulture));
                             jsonItems.Append(",\"final_waist_gap_z_mm\":" + finalWaistGapZMm.ToString("F1", CultureInfo.InvariantCulture));
                             jsonItems.Append(",\"waist_pen_verts\":" + waistPenVerts.ToString(CultureInfo.InvariantCulture));

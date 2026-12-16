@@ -794,7 +794,7 @@ namespace VRGame.SoftBody
             _hips.position += upperBackDrift;
 
             float spreadRad = Mathf.Clamp(legSpreadDeg, 4f, 65f) * Mathf.Deg2Rad;
-            float flexRad = Mathf.Clamp(kneeFlexDeg, 1f, 35f) * Mathf.Deg2Rad;
+            float flexRad = Mathf.Clamp(kneeFlexDeg, 1f, 82f) * Mathf.Deg2Rad;
 
             void PoseBothExtendedLegs(float ankleY)
             {
@@ -815,7 +815,7 @@ namespace VRGame.SoftBody
             legMinY = 0f;
             try
             {
-                float ankleY = 0.068f;
+                float ankleY = Mathf.Clamp(heelTargetFloorY + 0.066f, 0.045f, 0.520f);
                 for (int pass = 0; pass < 3; pass++)
                 {
                     PoseBothExtendedLegs(ankleY);
@@ -836,7 +836,7 @@ namespace VRGame.SoftBody
                     legMinY = measuredMinY;
                     float errY = heelTargetFloorY - measuredMinY;
                     if (Mathf.Abs(errY) < 0.0015f) break;
-                    ankleY = Mathf.Clamp(ankleY + errY, 0.030f, 0.220f);
+                    ankleY = Mathf.Clamp(ankleY + errY, 0.030f, 0.560f);
                 }
             }
             finally
@@ -868,7 +868,7 @@ namespace VRGame.SoftBody
             float d = Mathf.Sqrt(Mathf.Max(1e-6f, l1 * l1 + l2 * l2 + 2f * l1 * l2 * Mathf.Cos(flexRad)));
             d = Mathf.Clamp(d, Mathf.Abs(l1 - l2) + 0.015f, (l1 + l2) * 0.997f);
 
-            float dy = Mathf.Clamp(targetAnkleY - H.y, -d * 0.70f, d * 0.40f);
+            float dy = Mathf.Clamp(targetAnkleY - H.y, -d * 0.78f, d * 0.65f);
             float horizLen = Mathf.Sqrt(Mathf.Max(1e-5f, d * d - dy * dy));
             Vector3 horizDir = new Vector3(sideSign * Mathf.Sin(spreadRad), 0f, -Mathf.Cos(spreadRad));
             Vector3 F = H + horizDir * horizLen + new Vector3(0f, dy, 0f);
