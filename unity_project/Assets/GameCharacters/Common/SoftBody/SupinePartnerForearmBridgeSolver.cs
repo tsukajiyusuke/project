@@ -1138,7 +1138,8 @@ namespace VRGame.SoftBody
             GravitySpineAngles? warmStart = null,
             bool fastRefine = false,
             float maxPelvisMeshTiltDeg = 999f,
-            float kneeRollDeg = 12f)
+            float kneeRollDeg = 12f,
+            float maxSpinePitchDeg = 999f)
         {
             Mesh tmp = reusableBakeMesh ?? new Mesh();
             upperBackMinY = 0f;
@@ -1190,10 +1191,12 @@ namespace VRGame.SoftBody
                     {
                         // Keep partner pelvis/waist mesh within [clampedHipsWorldMin, clampedHipsWorldMax]
                         // while allowing Spine -> Chest -> UpperChest to drape smoothly down onto the floor under gravity.
+                        float spineCap = maxSpinePitchDeg < 100f ? Mathf.Clamp(maxSpinePitchDeg, 0f, 68f) : 68f;
+                        float chestCap = maxSpinePitchDeg < 100f ? Mathf.Clamp(maxSpinePitchDeg, 0f, 58f) : 58f;
                         a.HipsDeg = Mathf.Clamp(a.HipsDeg, clampedHipsWorldMin, clampedHipsWorldMax);
                         a.UpperChestDeg = Mathf.Clamp(a.UpperChestDeg, 0.0f, 12.0f);
-                        a.ChestDeg = Mathf.Clamp(a.ChestDeg, Mathf.Max(0f, a.UpperChestDeg - 2f), Mathf.Min(58f, a.UpperChestDeg + 50f));
-                        a.SpineDeg = Mathf.Clamp(a.SpineDeg, Mathf.Max(0f, a.ChestDeg - 12f), Mathf.Min(68f, a.ChestDeg + 42f));
+                        a.ChestDeg = Mathf.Clamp(a.ChestDeg, Mathf.Max(0f, a.UpperChestDeg - 2f), Mathf.Min(chestCap, a.UpperChestDeg + 50f));
+                        a.SpineDeg = Mathf.Clamp(a.SpineDeg, Mathf.Max(0f, a.ChestDeg - 12f), Mathf.Min(spineCap, a.ChestDeg + 42f));
                         return a;
                     }
                     a.UpperChestDeg = Mathf.Clamp(a.UpperChestDeg, 1.0f, 7.5f);

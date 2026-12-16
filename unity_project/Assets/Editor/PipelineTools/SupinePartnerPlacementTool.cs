@@ -6835,6 +6835,8 @@ namespace VRGame.Editor.PipelineTools
                 float fingerClearM = float.Parse(GetArg(args, "-fingerClearMm", "1.5"), CultureInfo.InvariantCulture) * 0.001f;
                 float partnerMaxPelvisTiltDeg = float.Parse(GetArg(args, "-partnerMaxPelvisTiltDeg", "999.0"), CultureInfo.InvariantCulture);
                 bool partnerFlatSupine = string.Equals(GetArg(args, "-partnerFlatSupine", "false"), "true", StringComparison.OrdinalIgnoreCase);
+                float partnerThighSinkM = float.Parse(GetArg(args, "-partnerThighSinkCm", "0.0"), CultureInfo.InvariantCulture) * 0.01f;
+                float partnerMaxSpinePitchDeg = float.Parse(GetArg(args, "-partnerMaxSpinePitchDeg", "999.0"), CultureInfo.InvariantCulture);
                 string partnerPlugAnchorMode = GetArg(args, "-partnerPlugAnchorMode", "crotchHeadward3cm");
                 bool isCrotchUpAnchor = string.Equals(partnerPlugAnchorMode, "crotchUp3cm", StringComparison.OrdinalIgnoreCase);
                 bool isHipsLocalAnchor = string.Equals(partnerPlugAnchorMode, "hipsLocal", StringComparison.OrdinalIgnoreCase)
@@ -7945,6 +7947,11 @@ namespace VRGame.Editor.PipelineTools
                                         Vector3 mv = mVertsBase[vi];
                                         if (mv.z < mHipsZNow - 0.08f || mv.z > mHipsZNow + 0.48f) continue;
                                         if (Mathf.Abs(mv.x) > 0.28f || mv.y < 0.005f || mv.y > 0.29f) continue;
+                                        if (partnerThighSinkM > 1e-4f)
+                                        {
+                                            mv.y -= partnerThighSinkM;
+                                            if (mv.y < 0.005f) continue;
+                                        }
                                         Vector3 mn = (mNormsRaw != null && vi < mNormsRaw.Length)
                                             ? mMat.MultiplyVector(mNormsRaw[vi]).normalized
                                             : Vector3.up;
@@ -7964,7 +7971,7 @@ namespace VRGame.Editor.PipelineTools
                                         motionThighSurfaceVerts, motionThighSurfaceNormals,
                                         minLegSpreadDeg, 0f, 24f, 0.002f,
                                         out upperBackFloorMinY, out float rawBackGapM, out flatBackThighPenVerts,
-                                        out float rawAirMeanM, out float rawAirMaxM, out partnerLegMinY, tmpBake, null, false, partnerMaxPelvisTiltDeg, partnerKneeRollDeg);
+                                        out float rawAirMeanM, out float rawAirMaxM, out partnerLegMinY, tmpBake, null, false, partnerMaxPelvisTiltDeg, partnerKneeRollDeg, partnerMaxSpinePitchDeg);
                                     solvedTorsoPitchDeg = solvedSpineAngles.SpineDeg;
                                     BakePartnerSubset(partnerWaistVertIdxs, 1, pWaistPos, pWaistNrm);
                                     float rawGapM = ComputeWaistToTorsoMinGapZ(mVertsBase, activeWaistBlockVertIdxs, pWaistPos, out wMillRaw, out wPartRaw);
@@ -7979,7 +7986,7 @@ namespace VRGame.Editor.PipelineTools
                                             out upperBackFloorMinY, out rawBackGapM, out flatBackThighPenVerts,
                                             out rawAirMeanM, out rawAirMaxM, out partnerLegMinY, tmpBake,
                                             fp == 0 ? (SupinePartnerForearmBridgeSolver.GravitySpineAngles?)null : solvedSpineAngles,
-                                            fp > 0, partnerMaxPelvisTiltDeg, partnerKneeRollDeg);
+                                            fp > 0, partnerMaxPelvisTiltDeg, partnerKneeRollDeg, partnerMaxSpinePitchDeg);
                                         solvedTorsoPitchDeg = solvedSpineAngles.SpineDeg;
                                         BakePartnerSubset(partnerWaistVertIdxs, 1, pWaistPos, pWaistNrm);
                                         float gM = ComputeWaistToTorsoMinGapZ(mVertsBase, activeWaistBlockVertIdxs, pWaistPos, out _, out _);
@@ -8017,7 +8024,7 @@ namespace VRGame.Editor.PipelineTools
                                                 outAngles = solver.SolveGravityDrapedSpineToThighsAndFloor(
                                                     motionThighSurfaceVerts, motionThighSurfaceNormals,
                                                     spDeg, sz, kFlex, hTargetY,
-                                                    out _, out _, out _, out _, out _, out _, tmpBake, outAngles, true, partnerMaxPelvisTiltDeg, partnerKneeRollDeg);
+                                                    out _, out _, out _, out _, out _, out _, tmpBake, outAngles, true, partnerMaxPelvisTiltDeg, partnerKneeRollDeg, partnerMaxSpinePitchDeg);
                                             }
                                         }
                                         else
@@ -8034,7 +8041,7 @@ namespace VRGame.Editor.PipelineTools
                                         outAngles = solver.SolveGravityDrapedSpineToThighsAndFloor(
                                             motionThighSurfaceVerts, motionThighSurfaceNormals,
                                             spDeg, sz, kFlex, hTargetY,
-                                            out _, out _, out _, out _, out _, out _, tmpBake, outAngles, true, partnerMaxPelvisTiltDeg, partnerKneeRollDeg);
+                                            out _, out _, out _, out _, out _, out _, tmpBake, outAngles, true, partnerMaxPelvisTiltDeg, partnerKneeRollDeg, partnerMaxSpinePitchDeg);
                                     }
                                     return sz;
                                 }
@@ -8340,7 +8347,7 @@ namespace VRGame.Editor.PipelineTools
                                         solvedLegSpreadDeg, appliedShiftZ, solvedKneeFlexDeg, solvedHeelTargetY,
                                         out upperBackFloorMinY, out float finalBackGapM, out flatBackThighPenVerts,
                                         out float finalAirMeanM, out float finalAirMaxM, out partnerLegMinY,
-                                        tmpBake, solvedSpineAngles, false, partnerMaxPelvisTiltDeg, partnerKneeRollDeg);
+                                        tmpBake, solvedSpineAngles, false, partnerMaxPelvisTiltDeg, partnerKneeRollDeg, partnerMaxSpinePitchDeg);
                                     solvedTorsoPitchDeg = solvedSpineAngles.SpineDeg;
                                     flatBackThighGapMm = finalBackGapM * 1000f;
                                     backAirGapMeanMm = finalAirMeanM * 1000f;
