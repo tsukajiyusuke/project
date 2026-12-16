@@ -7953,6 +7953,44 @@ namespace VRGame.Editor.PipelineTools
                                         DominantBoneName(worstArmIdx), wArmM.x, wArmM.y, wArmM.z, worstArmPartPos.x, worstArmPartPos.y, worstArmPartPos.z,
                                         DominantBoneName(worstLowIdx), wLowM.x, wLowM.y, wLowM.z, worstLowPartPos.x, worstLowPartPos.y, worstLowPartPos.z,
                                         sweepLog.ToString()));
+
+                                    // Print sagittal side-profile (Z -> Partner underside Y vs Milltina thigh/knee top Y) and partner spine bone positions
+                                    Transform pUCh = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.UpperChest);
+                                    Transform pNck = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.Neck);
+                                    Transform mLK = animator.GetBoneTransform(HumanBodyBones.LeftLowerLeg);
+                                    var profSb = new System.Text.StringBuilder();
+                                    for (float zc = -0.04f; zc <= 0.64f; zc += 0.06f)
+                                    {
+                                        float pMinY = 999f;
+                                        for (int pi = 0; pi < pClosedPos.Count; pi++)
+                                        {
+                                            Vector3 pv = pClosedPos[pi];
+                                            if (Mathf.Abs(pv.z - zc) <= 0.03f && Mathf.Abs(pv.x) <= 0.16f && pv.y < pMinY)
+                                                pMinY = pv.y;
+                                        }
+                                        float mMaxY = -1f;
+                                        for (int ti = 0; ti < motionThighSurfaceVerts.Length; ti++)
+                                        {
+                                            Vector3 tv = motionThighSurfaceVerts[ti];
+                                            if (Mathf.Abs(tv.z - zc) <= 0.03f && Mathf.Abs(tv.x) <= 0.18f && tv.y > mMaxY)
+                                                mMaxY = tv.y;
+                                        }
+                                        if (pMinY < 900f || mMaxY > 0f)
+                                            profSb.AppendFormat(CultureInfo.InvariantCulture, " z={0:+0.00;-0.00}(P={1}/M={2})",
+                                                zc,
+                                                pMinY < 900f ? (pMinY * 100f).ToString("F1", CultureInfo.InvariantCulture) : "-",
+                                                mMaxY > 0f ? (mMaxY * 100f).ToString("F1", CultureInfo.InvariantCulture) : "-");
+                                    }
+                                    Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                                        "SEIZA_PARTNER_PROFILE[{0}]: Bones(Hips=({1:F3},{2:F3}) Spine=({3:F3},{4:F3}) Chest=({5:F3},{6:F3}) UCh=({7:F3},{8:F3}) Neck=({9:F3},{10:F3}) M_KneeZ={11:F3}) | SideProfile_cm:{12}",
+                                        entry.idLabel,
+                                        pHipsT != null ? pHipsT.position.z : 0f, pHipsT != null ? pHipsT.position.y : 0f,
+                                        pSpineT != null ? pSpineT.position.z : 0f, pSpineT != null ? pSpineT.position.y : 0f,
+                                        pChestT != null ? pChestT.position.z : 0f, pChestT != null ? pChestT.position.y : 0f,
+                                        pUCh != null ? pUCh.position.z : 0f, pUCh != null ? pUCh.position.y : 0f,
+                                        pNck != null ? pNck.position.z : 0f, pNck != null ? pNck.position.y : 0f,
+                                        mLK != null ? mLK.position.z : 0f,
+                                        profSb.ToString()));
                                 }
                             }
                             else

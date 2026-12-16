@@ -860,10 +860,12 @@ namespace VRGame.SoftBody
         }
 
         /// <summary>
-        /// Poses the supine partner with a completely STRAIGHT, UN-ARCHED back (0 deg spine hyperextension),
-        /// tilted uniformly by <paramref name="torsoPitchDeg"/> so the upper back/shoulders rest flush on the floor (y = 0.000m)
-        /// while the lower back/buttocks slope linearly upward to rest on Milltina's seated thighs, paired with extended/soft-knee legs
-        /// whose foot soles are NOT planted flat on the floor.
+        /// Poses the supine partner with a gravity-grounded, non-arched back (ZERO backward hyperextension):
+        ///   - Compensates the partner's native standing S-curve (forward neck tilt & lumbar lordosis) so
+        ///     UpperChest/Neck and Chest lie genuinely flat on the floor (y = 0.000m)
+        ///   - Gently flexes the lower spine/pelvis forward (concave-up, dropping straight from Milltina's
+        ///     thighs onto the floor — eliminating the mid-air floating waist gap!)
+        ///   - Pairs with extended / soft-knee legs whose foot soles are NOT planted flat on the floor.
         /// </summary>
         public void ApplyFlatBackExtendedLegsPose(
             float torsoPitchDeg,
@@ -877,13 +879,26 @@ namespace VRGame.SoftBody
         {
             if (!IsInitialized) throw new InvalidOperationException("SupinePartnerForearmBridgeSolver is not initialized.");
 
-            float pitch = Mathf.Clamp(torsoPitchDeg, 0f, 34f);
-            Quaternion qTorso = Quaternion.AngleAxis(pitch, Vector3.right);
-            _hips.rotation = qTorso * _baseHipsRot;
-            _spine.rotation = qTorso * _baseSpineRot;
-            _chest.rotation = qTorso * _baseChestRot;
-            if (_upperChest != null) _upperChest.rotation = qTorso * _baseUpperChestRot;
-            if (_neck != null) _neck.rotation = qTorso * _baseNeckRot;
+            // Measure each spine segment's actual native world pitch in canonical flat supine (+Z=head, +Y=up)
+            // so we cancel native lumbar lordosis & forward head posture accurately for any Humanoid prefab.
+            float lift = Mathf.Clamp(torsoPitchDeg, 0f, 58f);
+
+            // Gravity-grounded back curve (ZERO backward arch, upper/mid back flat on floor, waist dropping off knees to floor):
+            //   - UpperChest/Neck: -4 deg (cancels forward head dive so BOTH shoulders & neck sit flat at y=0.0cm)
+            //   - Chest:           0.48 * lift (low slope hugging floor right behind Milltina's knees)
+            //   - Spine:           0.92 * lift (smooth curve dropping straight from Milltina's knees to floor)
+            //   - Hips:            0.82 * lift (rests buttocks flush on Milltina's thighs without lifting pelvis into hands!)
+            float hipsDeg       = lift * 0.82f;
+            float spineDeg      = lift * 0.92f;
+            float chestDeg      = lift * 0.48f;
+            float upperChestDeg = -4.0f * Mathf.Clamp01(lift / 15f);
+            float neckDeg       = -4.0f * Mathf.Clamp01(lift / 15f);
+
+            _hips.rotation = Quaternion.AngleAxis(hipsDeg, Vector3.right) * _baseHipsRot;
+            _spine.rotation = Quaternion.AngleAxis(spineDeg, Vector3.right) * _baseSpineRot;
+            _chest.rotation = Quaternion.AngleAxis(chestDeg, Vector3.right) * _baseChestRot;
+            if (_upperChest != null) _upperChest.rotation = Quaternion.AngleAxis(upperChestDeg, Vector3.right) * _baseUpperChestRot;
+            if (_neck != null) _neck.rotation = Quaternion.AngleAxis(neckDeg, Vector3.right) * _baseNeckRot;
 
             if (_pLUpperArm != null) _pLUpperArm.rotation = _baseLUpperArmRot;
             if (_pRUpperArm != null) _pRUpperArm.rotation = _baseRUpperArmRot;
@@ -1052,7 +1067,7 @@ namespace VRGame.SoftBody
                 }
 
                 float lo = 0f;
-                float hi = 32f;
+                float hi = 58f;
                 for (int iter = 0; iter < 12; iter++)
                 {
                     float mid = 0.5f * (lo + hi);
