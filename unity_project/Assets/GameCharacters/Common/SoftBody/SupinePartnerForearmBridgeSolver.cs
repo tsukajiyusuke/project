@@ -101,6 +101,7 @@ namespace VRGame.SoftBody
         public Vector3 FixedUpperBackPos { get; private set; }
         public Quaternion FixedUpperBackRot { get; private set; }
         public Vector3 CalibratedBaseHipsPos { get; private set; }
+        public float NativeHipsPitchDeg => _nativeHipsPitchDeg;
         public Vector3 FixedNegXFootPos { get; private set; }
         public Vector3 FixedPosXFootPos { get; private set; }
         public Quaternion FixedNegXFootRot { get; private set; }
@@ -1134,7 +1135,8 @@ namespace VRGame.SoftBody
             out float legMinY,
             Mesh reusableBakeMesh = null,
             GravitySpineAngles? warmStart = null,
-            bool fastRefine = false)
+            bool fastRefine = false,
+            float maxPelvisMeshTiltDeg = 999f)
         {
             Mesh tmp = reusableBakeMesh ?? new Mesh();
             upperBackMinY = 0f;
@@ -1177,8 +1179,20 @@ namespace VRGame.SoftBody
                 // so SpineDeg - HipsDeg <= +26 deg is only <= +16 deg actual local lumbar bend while keeping the pelvis
                 // flat & low along Milltina's sloping thighs (prevents tailbone stab & hip-socket lift into Milltina's hands!).
                 float nativeLumbarDelta = _nativeSpinePitchDeg - _nativeHipsPitchDeg;
+                bool lockHorizontalPelvis = maxPelvisMeshTiltDeg < 100f;
+                float clampedHipsWorldMax = _nativeHipsPitchDeg + maxPelvisMeshTiltDeg;
                 GravitySpineAngles ClampAngles(GravitySpineAngles a)
                 {
+                    if (lockHorizontalPelvis)
+                    {
+                        // Keep partner pelvis/waist mesh strictly horizontal (<= maxPelvisMeshTiltDeg from canonical flat supine _baseHipsRot)
+                        // while allowing Spine -> Chest -> UpperChest to drape smoothly down onto the floor under gravity.
+                        a.HipsDeg = Mathf.Clamp(a.HipsDeg, _nativeHipsPitchDeg - 4.0f, clampedHipsWorldMax);
+                        a.UpperChestDeg = Mathf.Clamp(a.UpperChestDeg, 0.0f, 12.0f);
+                        a.ChestDeg = Mathf.Clamp(a.ChestDeg, Mathf.Max(0f, a.UpperChestDeg - 2f), Mathf.Min(58f, a.UpperChestDeg + 50f));
+                        a.SpineDeg = Mathf.Clamp(a.SpineDeg, Mathf.Max(0f, a.ChestDeg - 12f), Mathf.Min(68f, a.ChestDeg + 42f));
+                        return a;
+                    }
                     a.UpperChestDeg = Mathf.Clamp(a.UpperChestDeg, 1.0f, 7.5f);
                     a.ChestDeg = Mathf.Clamp(a.ChestDeg, Mathf.Max(0f, a.UpperChestDeg - 2f), Mathf.Min(32f, a.UpperChestDeg + 32f));
                     a.SpineDeg = Mathf.Clamp(a.SpineDeg, Mathf.Max(0f, a.ChestDeg - 6f), Mathf.Min(64f, a.ChestDeg + 46f));
@@ -1353,8 +1367,11 @@ namespace VRGame.SoftBody
                     float localLumbar = (cand.SpineDeg - cand.HipsDeg) - nativeLumbarDelta;
                     float bend2 = cand.ChestDeg - cand.SpineDeg;
                     float bend3 = cand.UpperChestDeg - cand.ChestDeg;
-                    float archPenalty = localLumbar > 12f ? 0.000018f * (localLumbar - 12f) * (localLumbar - 12f) : 0f;
-                    float smoothCost = 0.0000025f * (localLumbar * localLumbar + bend2 * bend2 + bend3 * bend3) + archPenalty;
+                    float archPenalty = (!lockHorizontalPelvis && localLumbar > 12f) ? 0.000018f * (localLumbar - 12f) * (localLumbar - 12f) : 0f;
+                    // When pelvis is locked horizontal, distribute thoracic/lumbar curve evenly across Spine & Chest so no single joint kinks
+                    float smoothCost = lockHorizontalPelvis
+                        ? 0.000004f * (bend2 * bend2 + bend3 * bend3 + 0.35f * localLumbar * localLumbar)
+                        : 0.0000025f * (localLumbar * localLumbar + bend2 * bend2 + bend3 * bend3) + archPenalty;
                     float pelvisGravCost = 0.24f * Mathf.Max(0f, hipsY - 0.18f);
 
                     return gravCost + pelvisGravCost + penCost + smoothCost;
@@ -1371,16 +1388,26 @@ namespace VRGame.SoftBody
                 }
                 else
                 {
-                    var seeds = new GravitySpineAngles[]
-                    {
-                        new GravitySpineAngles { HipsDeg = 22f, SpineDeg = 38f, ChestDeg = 6f,  UpperChestDeg = 3f },
-                        new GravitySpineAngles { HipsDeg = 28f, SpineDeg = 44f, ChestDeg = 8f,  UpperChestDeg = 3f },
-                        new GravitySpineAngles { HipsDeg = 28f, SpineDeg = 48f, ChestDeg = 10f, UpperChestDeg = 4f },
-                        new GravitySpineAngles { HipsDeg = 34f, SpineDeg = 56f, ChestDeg = 12f, UpperChestDeg = 4f },
-                        new GravitySpineAngles { HipsDeg = 38f, SpineDeg = 60f, ChestDeg = 14f, UpperChestDeg = 5f },
-                        new GravitySpineAngles { HipsDeg = 32f, SpineDeg = 52f, ChestDeg = 8f,  UpperChestDeg = 5f },
-                        new GravitySpineAngles { HipsDeg = 40f, SpineDeg = 54f, ChestDeg = 16f, UpperChestDeg = 4f },
-                    };
+                    var seeds = lockHorizontalPelvis
+                        ? new GravitySpineAngles[]
+                        {
+                            new GravitySpineAngles { HipsDeg = clampedHipsWorldMax, SpineDeg = 35f, ChestDeg = 35f, UpperChestDeg = 4f },
+                            new GravitySpineAngles { HipsDeg = clampedHipsWorldMax, SpineDeg = 48f, ChestDeg = 42f, UpperChestDeg = 5f },
+                            new GravitySpineAngles { HipsDeg = clampedHipsWorldMax, SpineDeg = 56f, ChestDeg = 48f, UpperChestDeg = 6f },
+                            new GravitySpineAngles { HipsDeg = clampedHipsWorldMax, SpineDeg = 62f, ChestDeg = 36f, UpperChestDeg = 4f },
+                            new GravitySpineAngles { HipsDeg = clampedHipsWorldMax, SpineDeg = 52f, ChestDeg = 28f, UpperChestDeg = 4f },
+                            new GravitySpineAngles { HipsDeg = clampedHipsWorldMax, SpineDeg = 64f, ChestDeg = 52f, UpperChestDeg = 8f },
+                        }
+                        : new GravitySpineAngles[]
+                        {
+                            new GravitySpineAngles { HipsDeg = 22f, SpineDeg = 38f, ChestDeg = 6f,  UpperChestDeg = 3f },
+                            new GravitySpineAngles { HipsDeg = 28f, SpineDeg = 44f, ChestDeg = 8f,  UpperChestDeg = 3f },
+                            new GravitySpineAngles { HipsDeg = 28f, SpineDeg = 48f, ChestDeg = 10f, UpperChestDeg = 4f },
+                            new GravitySpineAngles { HipsDeg = 34f, SpineDeg = 56f, ChestDeg = 12f, UpperChestDeg = 4f },
+                            new GravitySpineAngles { HipsDeg = 38f, SpineDeg = 60f, ChestDeg = 14f, UpperChestDeg = 5f },
+                            new GravitySpineAngles { HipsDeg = 32f, SpineDeg = 52f, ChestDeg = 8f,  UpperChestDeg = 5f },
+                            new GravitySpineAngles { HipsDeg = 40f, SpineDeg = 54f, ChestDeg = 16f, UpperChestDeg = 4f },
+                        };
                     best = ClampAngles(seeds[0]);
                     for (int si = 0; si < seeds.Length; si++)
                     {

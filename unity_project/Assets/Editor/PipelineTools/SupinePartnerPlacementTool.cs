@@ -6812,6 +6812,7 @@ namespace VRGame.Editor.PipelineTools
                 float deepSeizaDropDeg = float.Parse(GetArg(args, "-deepSeizaDropDeg", "0.0"), CultureInfo.InvariantCulture);
                 float deepSeizaTorsoReclineDeg = float.Parse(GetArg(args, "-deepSeizaTorsoReclineDeg", "0.0"), CultureInfo.InvariantCulture);
                 float torsoForwardLeanDeg = float.Parse(GetArg(args, "-torsoForwardLeanDeg", "0.0"), CultureInfo.InvariantCulture);
+                float partnerMaxPelvisTiltDeg = float.Parse(GetArg(args, "-partnerMaxPelvisTiltDeg", "999.0"), CultureInfo.InvariantCulture);
                 string fileSuffix = GetArg(args, "-fileSuffix", "");
                 string variantTag = variantIndex == 0 ? "cow100" : (variantIndex == 1 ? "cow0" : (variantIndex == 2 ? "plusxl" : $"v{variantIndex}"));
                 string outDirArg = GetArg(args, "-outputDir", $"work_unity/previews/seiza_partner_init_{variantTag}");
@@ -7640,7 +7641,7 @@ namespace VRGame.Editor.PipelineTools
                                         motionThighSurfaceVerts, motionThighSurfaceNormals,
                                         minLegSpreadDeg, 0f, 24f, 0.002f,
                                         out upperBackFloorMinY, out float rawBackGapM, out flatBackThighPenVerts,
-                                        out float rawAirMeanM, out float rawAirMaxM, out partnerLegMinY, tmpBake, null, false);
+                                        out float rawAirMeanM, out float rawAirMaxM, out partnerLegMinY, tmpBake, null, false, partnerMaxPelvisTiltDeg);
                                     solvedTorsoPitchDeg = solvedSpineAngles.SpineDeg;
                                     BakePartnerSubset(partnerWaistVertIdxs, 1, pWaistPos, pWaistNrm);
                                     float rawGapM = ComputeWaistToTorsoMinGapZ(mVertsBase, activeWaistBlockVertIdxs, pWaistPos, out wMillRaw, out wPartRaw);
@@ -7655,7 +7656,7 @@ namespace VRGame.Editor.PipelineTools
                                             out upperBackFloorMinY, out rawBackGapM, out flatBackThighPenVerts,
                                             out rawAirMeanM, out rawAirMaxM, out partnerLegMinY, tmpBake,
                                             fp == 0 ? (SupinePartnerForearmBridgeSolver.GravitySpineAngles?)null : solvedSpineAngles,
-                                            fp > 0);
+                                            fp > 0, partnerMaxPelvisTiltDeg);
                                         solvedTorsoPitchDeg = solvedSpineAngles.SpineDeg;
                                         BakePartnerSubset(partnerWaistVertIdxs, 1, pWaistPos, pWaistNrm);
                                         float gM = ComputeWaistToTorsoMinGapZ(mVertsBase, activeWaistBlockVertIdxs, pWaistPos, out _, out _);
@@ -7693,7 +7694,7 @@ namespace VRGame.Editor.PipelineTools
                                                 outAngles = solver.SolveGravityDrapedSpineToThighsAndFloor(
                                                     motionThighSurfaceVerts, motionThighSurfaceNormals,
                                                     spDeg, sz, kFlex, hTargetY,
-                                                    out _, out _, out _, out _, out _, out _, tmpBake, outAngles, true);
+                                                    out _, out _, out _, out _, out _, out _, tmpBake, outAngles, true, partnerMaxPelvisTiltDeg);
                                             }
                                         }
                                         else
@@ -7710,7 +7711,7 @@ namespace VRGame.Editor.PipelineTools
                                         outAngles = solver.SolveGravityDrapedSpineToThighsAndFloor(
                                             motionThighSurfaceVerts, motionThighSurfaceNormals,
                                             spDeg, sz, kFlex, hTargetY,
-                                            out _, out _, out _, out _, out _, out _, tmpBake, outAngles, true);
+                                            out _, out _, out _, out _, out _, out _, tmpBake, outAngles, true, partnerMaxPelvisTiltDeg);
                                     }
                                     return sz;
                                 }
@@ -7998,7 +7999,7 @@ namespace VRGame.Editor.PipelineTools
                                         solvedLegSpreadDeg, appliedShiftZ, solvedKneeFlexDeg, solvedHeelTargetY,
                                         out upperBackFloorMinY, out float finalBackGapM, out flatBackThighPenVerts,
                                         out float finalAirMeanM, out float finalAirMaxM, out partnerLegMinY,
-                                        tmpBake, solvedSpineAngles, false);
+                                        tmpBake, solvedSpineAngles, false, partnerMaxPelvisTiltDeg);
                                     solvedTorsoPitchDeg = solvedSpineAngles.SpineDeg;
                                     flatBackThighGapMm = finalBackGapM * 1000f;
                                     backAirGapMeanMm = finalAirMeanM * 1000f;
@@ -8148,7 +8149,7 @@ namespace VRGame.Editor.PipelineTools
                                                 mMaxY > 0f ? (mMaxY * 100f).ToString("F1", CultureInfo.InvariantCulture) : "-");
                                     }
                                     Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                                        "SEIZA_PARTNER_PROFILE[{0}]: Angles(H={13:F1} S={14:F1} C={15:F1} U={16:F1}) AirGap(avg={17:F1}mm max={18:F1}mm Pen={19}) Bones(Hips=({1:F3},{2:F3}) Spine=({3:F3},{4:F3}) Chest=({5:F3},{6:F3}) UCh=({7:F3},{8:F3}) Neck=({9:F3},{10:F3}) M_KneeZ={11:F3}) | SideProfile_cm:{12}",
+                                        "SEIZA_PARTNER_PROFILE[{0}]: Angles(H={13:F1} S={14:F1} C={15:F1} U={16:F1} PelvisTilt={20:F1}) AirGap(avg={17:F1}mm max={18:F1}mm Pen={19}) Bones(Hips=({1:F3},{2:F3}) Spine=({3:F3},{4:F3}) Chest=({5:F3},{6:F3}) UCh=({7:F3},{8:F3}) Neck=({9:F3},{10:F3}) M_KneeZ={11:F3}) | SideProfile_cm:{12}",
                                         entry.idLabel,
                                         pHipsT != null ? pHipsT.position.z : 0f, pHipsT != null ? pHipsT.position.y : 0f,
                                         pSpineT != null ? pSpineT.position.z : 0f, pSpineT != null ? pSpineT.position.y : 0f,
@@ -8158,7 +8159,8 @@ namespace VRGame.Editor.PipelineTools
                                         mLKneeT != null ? mLKneeT.position.z : 0f,
                                         profSb.ToString(),
                                         solvedSpineAngles.HipsDeg, solvedSpineAngles.SpineDeg, solvedSpineAngles.ChestDeg, solvedSpineAngles.UpperChestDeg,
-                                        backAirGapMeanMm, backAirGapMaxMm, flatBackThighPenVerts));
+                                        backAirGapMeanMm, backAirGapMaxMm, flatBackThighPenVerts,
+                                        solvedSpineAngles.HipsDeg - solver.NativeHipsPitchDeg));
                                 }
                             }
                             else
