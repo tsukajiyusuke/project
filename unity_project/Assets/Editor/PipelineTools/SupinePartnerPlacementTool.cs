@@ -6811,6 +6811,7 @@ namespace VRGame.Editor.PipelineTools
                 float deepSeizaKneeIntDeg = float.Parse(GetArg(args, "-deepSeizaKneeIntDeg", "-1.0"), CultureInfo.InvariantCulture);
                 float deepSeizaDropDeg = float.Parse(GetArg(args, "-deepSeizaDropDeg", "0.0"), CultureInfo.InvariantCulture);
                 float deepSeizaTorsoReclineDeg = float.Parse(GetArg(args, "-deepSeizaTorsoReclineDeg", "0.0"), CultureInfo.InvariantCulture);
+                float torsoForwardLeanDeg = float.Parse(GetArg(args, "-torsoForwardLeanDeg", "0.0"), CultureInfo.InvariantCulture);
                 string fileSuffix = GetArg(args, "-fileSuffix", "");
                 string variantTag = variantIndex == 0 ? "cow100" : (variantIndex == 1 ? "cow0" : (variantIndex == 2 ? "plusxl" : $"v{variantIndex}"));
                 string outDirArg = GetArg(args, "-outputDir", $"work_unity/previews/seiza_partner_init_{variantTag}");
@@ -7489,7 +7490,7 @@ namespace VRGame.Editor.PipelineTools
                                 float curKneeInt = Vector3.Angle(uMid - kMid, fMid - kMid);
 
                                 float dropDeg = 0f;
-                                float reclineDeg = 0f;
+                                float signedTorsoPitchDeg = 0f; // +deg = forward lean (+Z), -deg = backward recline (-Z)
                                 if (!isLegGrab)
                                 {
                                     if (deepSeizaKneeIntDeg >= 0f)
@@ -7499,11 +7500,12 @@ namespace VRGame.Editor.PipelineTools
                                     else if (deepSeizaDropDeg > 0f)
                                         dropDeg = deepSeizaDropDeg;
                                     dropDeg = Mathf.Clamp(dropDeg, 0f, 45f);
-                                    reclineDeg = Mathf.Clamp(deepSeizaTorsoReclineDeg, 0f, 20f);
+                                    float rawSigned = Mathf.Abs(torsoForwardLeanDeg) > 1e-4f ? torsoForwardLeanDeg : -deepSeizaTorsoReclineDeg;
+                                    signedTorsoPitchDeg = Mathf.Clamp(rawSigned, -20f, 25f);
                                 }
 
                                 Vector3 hipDelta = Vector3.zero;
-                                if (dropDeg > 0.01f || reclineDeg > 0.01f)
+                                if (dropDeg > 0.01f || Mathf.Abs(signedTorsoPitchDeg) > 0.01f)
                                 {
                                     // Rotate femurs downward around fixed floor knees (-dropDeg around +X lowers Y and shifts Hips/UpperBody backward -Z)
                                     Quaternion qDrop = Quaternion.AngleAxis(-dropDeg, Vector3.right);
@@ -7512,13 +7514,14 @@ namespace VRGame.Editor.PipelineTools
                                     hipDelta = 0.5f * ((newUL - origUL) + (newUR - origUR));
 
                                     mHipsT.position += hipDelta;
-                                    // Optional natural upright recline of upper body (-reclineDeg around +X moves Chest/Shoulders/Head backward -Z)
-                                    if (reclineDeg > 0.01f)
+                                    // Torso forward lean (+deg around +X) or backward recline (-deg around +X) around hip sockets
+                                    // while preserving lower-body floor lock (thighs/knees/shins/feet) and counter-balancing head gaze.
+                                    if (Mathf.Abs(signedTorsoPitchDeg) > 0.01f)
                                     {
-                                        Quaternion qRec = Quaternion.AngleAxis(-reclineDeg, Vector3.right);
-                                        mHipsT.rotation = qRec * mHipsT.rotation;
+                                        Quaternion qPitch = Quaternion.AngleAxis(signedTorsoPitchDeg, Vector3.right);
+                                        mHipsT.rotation = qPitch * mHipsT.rotation;
                                         if (mHeadT != null)
-                                            mHeadT.rotation = Quaternion.AngleAxis(reclineDeg * 0.55f, Vector3.right) * mHeadT.rotation;
+                                            mHeadT.rotation = Quaternion.AngleAxis(-signedTorsoPitchDeg * 0.50f, Vector3.right) * mHeadT.rotation;
                                         // Re-align hip sockets to exact target femur-arc position after Hips rotation
                                         Vector3 postUShift = 0.5f * ((newUL - mLUpperLegT.position) + (newUR - mRUpperLegT.position));
                                         mHipsT.position += postUShift;
@@ -8323,7 +8326,8 @@ namespace VRGame.Editor.PipelineTools
                                     string armTag = Mathf.Abs(solvedArmpitOpenDeg) > 0.1f
                                         ? $"ARMPIT={Mathf.Abs(solvedArmpitOpenDeg):F0}D"
                                         : "ARMPIT=0";
-                                    string seizaTag = appliedSeizaDropDeg > 0.1f ? $" SEIZA={deepKneeIntDeg:F0}D" : "";
+                                    string seizaTag = (appliedSeizaDropDeg > 0.1f ? $" SEIZA={deepKneeIntDeg:F0}D" : "")
+                                        + (Mathf.Abs(torsoForwardLeanDeg) > 0.1f ? $" LEAN={torsoForwardLeanDeg:+0;-0}D" : "");
                                     string planTag = isFlatBackPlanB
                                         ? $"PLAN-B GRAV{seizaTag} | SP={solvedLegSpreadDeg:F0}D KNEE={solvedKneeFlexDeg:F0}D {armTag}"
                                         : (isPlanAOverThigh
