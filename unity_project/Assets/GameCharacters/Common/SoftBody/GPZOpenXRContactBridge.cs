@@ -137,6 +137,7 @@ namespace VRGame.SoftBody
         [Range(0.004f, 0.035f)] public float externalUndersideFalloffMeters = 0.014f;
         [Range(0f, 1.0f)] public float externalUndersideSpreadBulge = 0.62f;
         [Range(0.08f, 0.35f)] public float externalUndersidePlateRadiusMeters = 0.24f;
+        public bool externalUndersideOverrideHands = false;
 
         public void SetExternalUndersideSquishPlane(
             bool enabled,
@@ -145,7 +146,8 @@ namespace VRGame.SoftBody
             float squishMaxMeters = 0.048f,
             float falloffMeters = 0.014f,
             float spreadBulge = 0.62f,
-            float plateRadiusMeters = 0.24f)
+            float plateRadiusMeters = 0.24f,
+            bool overrideHandSquish = false)
         {
             externalUndersideSquishEnabled = enabled;
             externalUndersidePlaneY = planeY;
@@ -154,6 +156,7 @@ namespace VRGame.SoftBody
             externalUndersideFalloffMeters = Mathf.Clamp(falloffMeters, 0.004f, 0.035f);
             externalUndersideSpreadBulge = Mathf.Clamp01(spreadBulge);
             externalUndersidePlateRadiusMeters = Mathf.Clamp(plateRadiusMeters, 0.08f, 0.35f);
+            externalUndersideOverrideHands = enabled && overrideHandSquish;
         }
 
         [Header("External Two-Hand Single-Breast Grab (Dual-Palm GPZ_Squish + Soft Finger-Grip Dimples)")]
@@ -1011,7 +1014,7 @@ namespace VRGame.SoftBody
             float squishDistR = 1.0f;
             float rayLen = 0.26f;
             float stopMin = 0.012f;
-            bool undersidePlaneActive = enablePalmSquishBulge && externalUndersideSquishEnabled && w <= 0.02f && !extGrabActive;
+            bool undersidePlaneActive = enablePalmSquishBulge && externalUndersideSquishEnabled && !extGrabActive && (w <= 0.02f || externalUndersideOverrideHands);
             float activePlateRad = undersidePlaneActive
                 ? externalUndersidePlateRadiusMeters
                 : (extGrabActive ? externalGrabPlateRadiusMeters : (isArmHug ? armPlateRadiusMeters : basePlateRadiusMeters)) * sizeScale;
@@ -1020,7 +1023,20 @@ namespace VRGame.SoftBody
             float farDepthA = 0.14f * sizeScale;
             float farDepthB = 0.14f * sizeScale;
 
-            if (enablePalmSquishBulge && w > 0.02f && handRig != null)
+            if (undersidePlaneActive && externalUndersideOverrideHands)
+            {
+                // External partner support plane squish takes priority over palm squish when explicitly requested
+                // (prevents breasts from penetrating supine partner's pelvis/belly while GPZ_Touch keeps palm/finger dimples).
+                Vector3 planeOriginW = breastMidWorld;
+                BuildSquishFrame(_sqCMats, _sqCData, planeOriginW, Vector3.down);
+                float stopPlane = Mathf.Clamp(planeOriginW.y - externalUndersidePlaneY, stopMin, rayLen);
+                squishDistL = Mathf.Clamp01(stopPlane / rayLen);
+                farDepthA = 0.28f;
+                _sqHMats[8] = Matrix4x4.identity;
+                _sqHData[8] = Vector4.zero;
+                squishDistR = 1.0f;
+            }
+            else if (enablePalmSquishBulge && w > 0.02f && handRig != null)
             {
                 Vector3 contactL = isArmHug ? handRig.LastForearmContactWorldL : handRig.GetLeftPalmWorldPosition();
                 Vector3 pressNrmL = isArmHug ? handRig.LastForearmPressNormalWorldL : handRig.GetLeftPalmInnerNormalWorld();
