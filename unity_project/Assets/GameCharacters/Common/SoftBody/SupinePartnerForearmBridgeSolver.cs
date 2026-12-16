@@ -1349,14 +1349,15 @@ namespace VRGame.SoftBody
                     float worstPen = Mathf.Max(0f, -0.0005f - outMinClearM);
                     float penCost = 55.0f * worstPen + 3500.0f * worstPen * worstPen + 0.12f * penDepthSum * vertStride + 0.006f * outPenVerts * vertStride;
 
-                    // Gentle anatomical smoothness tie-breaker measured relative to native rest lumbar curvature
+                    // Gentle anatomical smoothness tie-breaker + real pelvic gravity mass (keeps pelvis settled low on thighs)
                     float localLumbar = (cand.SpineDeg - cand.HipsDeg) - nativeLumbarDelta;
                     float bend2 = cand.ChestDeg - cand.SpineDeg;
                     float bend3 = cand.UpperChestDeg - cand.ChestDeg;
                     float archPenalty = localLumbar > 12f ? 0.000018f * (localLumbar - 12f) * (localLumbar - 12f) : 0f;
                     float smoothCost = 0.0000025f * (localLumbar * localLumbar + bend2 * bend2 + bend3 * bend3) + archPenalty;
+                    float pelvisGravCost = 0.24f * Mathf.Max(0f, hipsY - 0.18f);
 
-                    return gravCost + penCost + smoothCost;
+                    return gravCost + pelvisGravCost + penCost + smoothCost;
                 }
 
                 GravitySpineAngles best;
@@ -1372,12 +1373,13 @@ namespace VRGame.SoftBody
                 {
                     var seeds = new GravitySpineAngles[]
                     {
+                        new GravitySpineAngles { HipsDeg = 22f, SpineDeg = 38f, ChestDeg = 6f,  UpperChestDeg = 3f },
+                        new GravitySpineAngles { HipsDeg = 28f, SpineDeg = 44f, ChestDeg = 8f,  UpperChestDeg = 3f },
                         new GravitySpineAngles { HipsDeg = 28f, SpineDeg = 48f, ChestDeg = 10f, UpperChestDeg = 4f },
                         new GravitySpineAngles { HipsDeg = 34f, SpineDeg = 56f, ChestDeg = 12f, UpperChestDeg = 4f },
                         new GravitySpineAngles { HipsDeg = 38f, SpineDeg = 60f, ChestDeg = 14f, UpperChestDeg = 5f },
                         new GravitySpineAngles { HipsDeg = 32f, SpineDeg = 52f, ChestDeg = 8f,  UpperChestDeg = 5f },
                         new GravitySpineAngles { HipsDeg = 40f, SpineDeg = 54f, ChestDeg = 16f, UpperChestDeg = 4f },
-                        new GravitySpineAngles { HipsDeg = 42f, SpineDeg = 62f, ChestDeg = 18f, UpperChestDeg = 4f },
                     };
                     best = ClampAngles(seeds[0]);
                     for (int si = 0; si < seeds.Length; si++)
