@@ -6834,6 +6834,7 @@ namespace VRGame.Editor.PipelineTools
                 float fingerWristFlexDeg = float.Parse(GetArg(args, "-fingerWristFlexDeg", "-8.0"), CultureInfo.InvariantCulture);
                 float fingerClearM = float.Parse(GetArg(args, "-fingerClearMm", "1.5"), CultureInfo.InvariantCulture) * 0.001f;
                 float partnerMaxPelvisTiltDeg = float.Parse(GetArg(args, "-partnerMaxPelvisTiltDeg", "999.0"), CultureInfo.InvariantCulture);
+                bool partnerFlatSupine = string.Equals(GetArg(args, "-partnerFlatSupine", "false"), "true", StringComparison.OrdinalIgnoreCase);
                 string partnerPlugAnchorMode = GetArg(args, "-partnerPlugAnchorMode", "crotchHeadward3cm");
                 bool isCrotchUpAnchor = string.Equals(partnerPlugAnchorMode, "crotchUp3cm", StringComparison.OrdinalIgnoreCase);
                 bool isHipsLocalAnchor = string.Equals(partnerPlugAnchorMode, "hipsLocal", StringComparison.OrdinalIgnoreCase)
@@ -7928,9 +7929,10 @@ namespace VRGame.Editor.PipelineTools
                                 List<int> activeWaistBlockVertIdxs = millTorsoVertIdxs;
 
                                 // Build Milltina's seated thigh+knee+shin vertices & outward normals for exact 3D gravity-drape clearance
+                                // (Skipped when -partnerFlatSupine true so partner lies completely flat on floor with zero lumbar arch, allowing buttock overlap into thighs)
                                 Vector3[] motionThighSurfaceVerts = Array.Empty<Vector3>();
                                 Vector3[] motionThighSurfaceNormals = Array.Empty<Vector3>();
-                                if (isFlatBackPlanB)
+                                if (isFlatBackPlanB && !partnerFlatSupine)
                                 {
                                     Vector3[] mNormsRaw = tmpBake.normals;
                                     Matrix4x4 mMat = bodySmr.transform.localToWorldMatrix;
