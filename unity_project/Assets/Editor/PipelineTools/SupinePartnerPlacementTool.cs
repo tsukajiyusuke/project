@@ -6808,12 +6808,14 @@ namespace VRGame.Editor.PipelineTools
                 float extendedKneeFlexDeg = float.Parse(GetArg(args, "-extendedKneeFlexDeg", "6.0"), CultureInfo.InvariantCulture);
                 float targetArmClearMm = float.Parse(GetArg(args, "-targetArmClearMm", "6.0"), CultureInfo.InvariantCulture);
                 float targetLowerClearMm = float.Parse(GetArg(args, "-targetLowerClearMm", isFlatBackPlanB ? "1.5" : (useNarrowSpread ? "4.0" : "6.0")), CultureInfo.InvariantCulture);
+                bool prioritizeArmClear = string.Equals(GetArg(args, "-prioritizeArmClear", "false"), "true", StringComparison.OrdinalIgnoreCase);
                 float maxArmpitOpenDeg = float.Parse(GetArg(args, "-maxArmpitOpenDeg", "55.0"), CultureInfo.InvariantCulture);
                 float deepSeizaThighAngleDeg = float.Parse(GetArg(args, "-deepSeizaThighAngleDeg", "-1.0"), CultureInfo.InvariantCulture);
                 float deepSeizaKneeIntDeg = float.Parse(GetArg(args, "-deepSeizaKneeIntDeg", "-1.0"), CultureInfo.InvariantCulture);
                 float deepSeizaDropDeg = float.Parse(GetArg(args, "-deepSeizaDropDeg", "0.0"), CultureInfo.InvariantCulture);
                 float deepSeizaTorsoReclineDeg = float.Parse(GetArg(args, "-deepSeizaTorsoReclineDeg", "0.0"), CultureInfo.InvariantCulture);
                 float torsoForwardLeanDeg = float.Parse(GetArg(args, "-torsoForwardLeanDeg", "0.0"), CultureInfo.InvariantCulture);
+                float targetTorsoLeanDeg = float.Parse(GetArg(args, "-targetTorsoLeanDeg", "999.0"), CultureInfo.InvariantCulture);
                 string milltinaSitStyle = GetArg(args, "-milltinaSitStyle", "seiza");
                 bool useWSit = string.Equals(milltinaSitStyle, "wsit", StringComparison.OrdinalIgnoreCase)
                             || string.Equals(milltinaSitStyle, "girlSit", StringComparison.OrdinalIgnoreCase)
@@ -6828,6 +6830,8 @@ namespace VRGame.Editor.PipelineTools
                 float partnerMaxPelvisTiltDeg = float.Parse(GetArg(args, "-partnerMaxPelvisTiltDeg", "999.0"), CultureInfo.InvariantCulture);
                 string partnerPlugAnchorMode = GetArg(args, "-partnerPlugAnchorMode", "crotchHeadward3cm");
                 bool isCrotchUpAnchor = string.Equals(partnerPlugAnchorMode, "crotchUp3cm", StringComparison.OrdinalIgnoreCase);
+                bool isHipsLocalAnchor = string.Equals(partnerPlugAnchorMode, "hipsLocal", StringComparison.OrdinalIgnoreCase)
+                                      || string.Equals(partnerPlugAnchorMode, "legacy", StringComparison.OrdinalIgnoreCase);
                 float partnerPlugUpOffsetM = float.Parse(GetArg(args, "-partnerPlugUpOffsetCm", "3.0"), CultureInfo.InvariantCulture) * 0.01f;
                 string fileSuffix = GetArg(args, "-fileSuffix", "");
                 string variantTag = variantIndex == 0 ? "cow100" : (variantIndex == 1 ? "cow0" : (variantIndex == 2 ? "plusxl" : $"v{variantIndex}"));
@@ -7696,8 +7700,18 @@ namespace VRGame.Editor.PipelineTools
                                             dropDeg = deepSeizaDropDeg;
                                         dropDeg = Mathf.Clamp(dropDeg, 0f, 45f);
                                     }
-                                    float rawSigned = Mathf.Abs(torsoForwardLeanDeg) > 1e-4f ? torsoForwardLeanDeg : -deepSeizaTorsoReclineDeg;
-                                    signedTorsoPitchDeg = Mathf.Clamp(rawSigned, -20f, 25f);
+                                    float rawSigned;
+                                    if (targetTorsoLeanDeg < 100f && mChestT != null)
+                                    {
+                                        Vector3 origSpineV = mChestT.position - origHipsPos;
+                                        float origLeanDeg = Mathf.Atan2(origSpineV.z, Mathf.Max(1e-4f, origSpineV.y)) * Mathf.Rad2Deg;
+                                        rawSigned = targetTorsoLeanDeg - origLeanDeg;
+                                    }
+                                    else
+                                    {
+                                        rawSigned = Mathf.Abs(torsoForwardLeanDeg) > 1e-4f ? torsoForwardLeanDeg : -deepSeizaTorsoReclineDeg;
+                                    }
+                                    signedTorsoPitchDeg = Mathf.Clamp(rawSigned, -25f, 25f);
                                 }
 
                                 Vector3 hipDelta = Vector3.zero;
@@ -8043,10 +8057,11 @@ namespace VRGame.Editor.PipelineTools
                                 }
                                 else if (isPlanBSoftKnee || isFlatBackPlanB)
                                 {
+                                    float kStart = Mathf.Clamp(extendedKneeFlexDeg, 4f, 12f);
                                     float flexCap = Mathf.Clamp(maxKneeFlexDeg, 16f, 128f);
                                     float spStep = (maxLegSpreadDeg - minLegSpreadDeg) > 22f ? 4.0f : 2.0f;
                                     float kStep = flexCap > 80f ? 6.0f : 4.0f;
-                                    for (float kFlex = 12f; kFlex <= flexCap + 0.01f; kFlex += kStep)
+                                    for (float kFlex = kStart; kFlex <= flexCap + 0.01f; kFlex += kStep)
                                         for (float spDeg = minLegSpreadDeg; spDeg <= maxLegSpreadDeg + 0.01f; spDeg += spStep)
                                             legCandidates.Add((spDeg, kFlex, 0.002f));
                                 }
@@ -8086,7 +8101,21 @@ namespace VRGame.Editor.PipelineTools
                                     if (lowerOk) validLowerCandidates.Add((cand.sp, cand.flex, cand.heelY, sz, cAngles));
 
                                     bool better = false;
-                                    if (lPen < bestLowerPenNoArmpit) better = true;
+                                    if (prioritizeArmClear)
+                                    {
+                                        if (aPen < bestArmPenNoArmpit) better = true;
+                                        else if (aPen == bestArmPenNoArmpit)
+                                        {
+                                            bool prevArmOk = (bestArmPenNoArmpit == 0 && bestArmClearNoArmpit >= targetArmClearMm);
+                                            if (armOk && !prevArmOk) better = true;
+                                            else if (armOk == prevArmOk)
+                                            {
+                                                if (lPen < bestLowerPenNoArmpit || (lPen == bestLowerPenNoArmpit && lClear > bestLowerClearNoArmpit))
+                                                    better = true;
+                                            }
+                                        }
+                                    }
+                                    else if (lPen < bestLowerPenNoArmpit) better = true;
                                     else if (lPen == bestLowerPenNoArmpit)
                                     {
                                         bool prevLowerOk = (bestLowerPenNoArmpit == 0 && bestLowerClearNoArmpit >= targetLowerClearMm);
@@ -8300,44 +8329,78 @@ namespace VRGame.Editor.PipelineTools
                                     backAirGapMaxMm = finalAirMaxM * 1000f;
                                     if (pHipsT != null)
                                     {
-                                        // Measure live midline crotch skin anchor (either crotchUp3cm = CrotchApex.y + offset on front crotch slope, or crotchHeadward3cm = +3cm along pelvisUp)
-                                        Vector3 liveCrotchApex, liveSkinAnchor;
-                                        if (isCrotchUpAnchor)
-                                            solver.MeasureLiveCrotchUpOffset(tmpBake, partnerPlugUpOffsetM, out liveCrotchApex, out liveSkinAnchor);
-                                        else
-                                            solver.MeasureLiveCrotchPlus3cm(tmpBake, out liveCrotchApex, out liveSkinAnchor);
-
-                                        // Aim plug naturally from live groin anchor toward Milltina's breast cleavage (strictly centered X=0, tilted <= 28 deg from +Y)
                                         gpz.GetLiveCleavageSocketWorld(CleavageSocketMode.Normal, out Vector3 cleavPosW, out _);
-                                        Vector3 toCleav = (cleavPosW + Vector3.up * 0.055f) - liveSkinAnchor;
-                                        toCleav.x = 0f;
-                                        Vector3 liveAxis = refPlugAxis;
-                                        float tiltDeg = 0f;
-                                        if (toCleav.sqrMagnitude > 1e-5f)
+                                        if (isHipsLocalAnchor)
                                         {
-                                            Vector3 dirN = toCleav.normalized;
-                                            float angFromUp = Vector3.SignedAngle(Vector3.up, dirN, Vector3.right);
-                                            angFromUp = Mathf.Clamp(angFromUp, -28f, 12f);
-                                            tiltDeg = angFromUp;
-                                            liveAxis = (Quaternion.AngleAxis(angFromUp, Vector3.right) * Vector3.up).normalized;
+                                            // Legacy pre-0f355f5 plug placement: rigid refPlugLocalInHips anchor + cleavage aim (<= 28 deg from +Y)
+                                            activePlugBase = pHipsT.position + pHipsT.rotation * refPlugLocalInHips;
+                                            Vector3 toCleav = (cleavPosW + Vector3.up * 0.055f) - activePlugBase;
+                                            toCleav.x = 0f;
+                                            Vector3 liveAxis = refPlugAxis;
+                                            float tiltDeg = 0f;
+                                            if (toCleav.sqrMagnitude > 1e-5f)
+                                            {
+                                                Vector3 dirN = toCleav.normalized;
+                                                float angFromUp = Vector3.SignedAngle(Vector3.up, dirN, Vector3.right);
+                                                angFromUp = Mathf.Clamp(angFromUp, -28f, 12f);
+                                                tiltDeg = angFromUp;
+                                                liveAxis = (Quaternion.AngleAxis(angFromUp, Vector3.right) * Vector3.up).normalized;
+                                            }
+                                            activePlugAxis = liveAxis;
+                                            activePlugTip = activePlugBase + liveAxis * refPlugLen;
+                                            plugRoot.transform.position = activePlugBase;
+                                            plugRoot.transform.rotation = Quaternion.LookRotation(liveAxis, Vector3.forward);
+                                            if (diagnoseOnly)
+                                            {
+                                                Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                                                    "SEIZA_PARTNER_PLUG[{0}]: Mode={1} PlugBase=({2:F4},{3:F4},{4:F4}) PlugTip=({5:F4},{6:F4},{7:F4}) Axis=({8:F3},{9:F3},{10:F3}) Tilt={11:+0.0;-0.0}deg Cleav=({12:F4},{13:F4},{14:F4})",
+                                                    entry.idLabel, partnerPlugAnchorMode,
+                                                    activePlugBase.x, activePlugBase.y, activePlugBase.z,
+                                                    activePlugTip.x, activePlugTip.y, activePlugTip.z,
+                                                    liveAxis.x, liveAxis.y, liveAxis.z, tiltDeg,
+                                                    cleavPosW.x, cleavPosW.y, cleavPosW.z));
+                                            }
                                         }
-                                        // Embed plug root cleanly by plugBaseEmbed along -liveAxis so the cylinder emerges right at liveSkinAnchor (0.0mm gap)
-                                        activePlugAxis = liveAxis;
-                                        activePlugBase = liveSkinAnchor - liveAxis * Mathf.Max(0f, plugBaseEmbed);
-                                        activePlugTip = activePlugBase + liveAxis * refPlugLen;
-                                        plugRoot.transform.position = activePlugBase;
-                                        plugRoot.transform.rotation = Quaternion.LookRotation(liveAxis, Vector3.forward);
-                                        if (diagnoseOnly)
+                                        else
                                         {
-                                            Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                                                "SEIZA_PARTNER_PLUG[{0}]: Mode={1} CrotchApex=({2:F4},{3:F4},{4:F4}) SkinAnchor=({5:F4},{6:F4},{7:F4}) PlugBase=({8:F4},{9:F4},{10:F4}) PlugTip=({11:F4},{12:F4},{13:F4}) Axis=({14:F3},{15:F3},{16:F3}) Tilt={17:+0.0;-0.0}deg Embed={18:F1}mm Cleav=({19:F4},{20:F4},{21:F4})",
-                                                entry.idLabel, partnerPlugAnchorMode,
-                                                liveCrotchApex.x, liveCrotchApex.y, liveCrotchApex.z,
-                                                liveSkinAnchor.x, liveSkinAnchor.y, liveSkinAnchor.z,
-                                                activePlugBase.x, activePlugBase.y, activePlugBase.z,
-                                                activePlugTip.x, activePlugTip.y, activePlugTip.z,
-                                                liveAxis.x, liveAxis.y, liveAxis.z, tiltDeg, plugBaseEmbed * 1000f,
-                                                cleavPosW.x, cleavPosW.y, cleavPosW.z));
+                                            // Measure live midline crotch skin anchor (either crotchUp3cm = CrotchApex.y + offset on front crotch slope, or crotchHeadward3cm = +3cm along pelvisUp)
+                                            Vector3 liveCrotchApex, liveSkinAnchor;
+                                            if (isCrotchUpAnchor)
+                                                solver.MeasureLiveCrotchUpOffset(tmpBake, partnerPlugUpOffsetM, out liveCrotchApex, out liveSkinAnchor);
+                                            else
+                                                solver.MeasureLiveCrotchPlus3cm(tmpBake, out liveCrotchApex, out liveSkinAnchor);
+
+                                            // Aim plug naturally from live groin anchor toward Milltina's breast cleavage (strictly centered X=0, tilted <= 28 deg from +Y)
+                                            Vector3 toCleav = (cleavPosW + Vector3.up * 0.055f) - liveSkinAnchor;
+                                            toCleav.x = 0f;
+                                            Vector3 liveAxis = refPlugAxis;
+                                            float tiltDeg = 0f;
+                                            if (toCleav.sqrMagnitude > 1e-5f)
+                                            {
+                                                Vector3 dirN = toCleav.normalized;
+                                                float angFromUp = Vector3.SignedAngle(Vector3.up, dirN, Vector3.right);
+                                                angFromUp = Mathf.Clamp(angFromUp, -28f, 12f);
+                                                tiltDeg = angFromUp;
+                                                liveAxis = (Quaternion.AngleAxis(angFromUp, Vector3.right) * Vector3.up).normalized;
+                                            }
+                                            // Embed plug root cleanly by plugBaseEmbed along -liveAxis so the cylinder emerges right at liveSkinAnchor (0.0mm gap)
+                                            activePlugAxis = liveAxis;
+                                            activePlugBase = liveSkinAnchor - liveAxis * Mathf.Max(0f, plugBaseEmbed);
+                                            activePlugTip = activePlugBase + liveAxis * refPlugLen;
+                                            plugRoot.transform.position = activePlugBase;
+                                            plugRoot.transform.rotation = Quaternion.LookRotation(liveAxis, Vector3.forward);
+                                            if (diagnoseOnly)
+                                            {
+                                                Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                                                    "SEIZA_PARTNER_PLUG[{0}]: Mode={1} CrotchApex=({2:F4},{3:F4},{4:F4}) SkinAnchor=({5:F4},{6:F4},{7:F4}) PlugBase=({8:F4},{9:F4},{10:F4}) PlugTip=({11:F4},{12:F4},{13:F4}) Axis=({14:F3},{15:F3},{16:F3}) Tilt={17:+0.0;-0.0}deg Embed={18:F1}mm Cleav=({19:F4},{20:F4},{21:F4})",
+                                                    entry.idLabel, partnerPlugAnchorMode,
+                                                    liveCrotchApex.x, liveCrotchApex.y, liveCrotchApex.z,
+                                                    liveSkinAnchor.x, liveSkinAnchor.y, liveSkinAnchor.z,
+                                                    activePlugBase.x, activePlugBase.y, activePlugBase.z,
+                                                    activePlugTip.x, activePlugTip.y, activePlugTip.z,
+                                                    liveAxis.x, liveAxis.y, liveAxis.z, tiltDeg, plugBaseEmbed * 1000f,
+                                                    cleavPosW.x, cleavPosW.y, cleavPosW.z));
+                                            }
                                         }
                                     }
                                 }
