@@ -6791,6 +6791,17 @@ namespace VRGame.Editor.PipelineTools
                 int panelW = int.Parse(GetArg(args, "-panelW", "512"), CultureInfo.InvariantCulture);
                 int panelH = int.Parse(GetArg(args, "-panelH", "512"), CultureInfo.InvariantCulture);
                 int headerH = 36;
+                string avoidMode = GetArg(args, "-avoidMode", "none");
+                bool useExtendedAvoid = string.Equals(avoidMode, "extendedLegs", StringComparison.OrdinalIgnoreCase);
+                string layoutArg = GetArg(args, "-layout", useExtendedAvoid ? "2x2" : "3x1");
+                bool use2x2Layout = string.Equals(layoutArg, "2x2", StringComparison.OrdinalIgnoreCase);
+                float targetWaistClearM = float.Parse(GetArg(args, "-targetWaistClearMm", "3.0"), CultureInfo.InvariantCulture) * 0.001f;
+                float minLegSpreadDeg = float.Parse(GetArg(args, "-minLegSpreadDeg", "20.0"), CultureInfo.InvariantCulture);
+                float maxLegSpreadDeg = float.Parse(GetArg(args, "-maxLegSpreadDeg", "56.0"), CultureInfo.InvariantCulture);
+                float extendedKneeFlexDeg = float.Parse(GetArg(args, "-extendedKneeFlexDeg", "6.0"), CultureInfo.InvariantCulture);
+                float targetArmClearMm = float.Parse(GetArg(args, "-targetArmClearMm", "6.0"), CultureInfo.InvariantCulture);
+                float targetLowerClearMm = float.Parse(GetArg(args, "-targetLowerClearMm", "6.0"), CultureInfo.InvariantCulture);
+                float maxArmpitOpenDeg = float.Parse(GetArg(args, "-maxArmpitOpenDeg", "55.0"), CultureInfo.InvariantCulture);
                 string variantTag = variantIndex == 0 ? "cow100" : (variantIndex == 1 ? "cow0" : (variantIndex == 2 ? "plusxl" : $"v{variantIndex}"));
                 string outDirArg = GetArg(args, "-outputDir", $"work_unity/previews/seiza_partner_init_{variantTag}");
                 string outDirPath = Path.IsPathRooted(outDirArg) ? outDirArg : Path.GetFullPath(Path.Combine(projectRoot, outDirArg));
@@ -6959,7 +6970,250 @@ namespace VRGame.Editor.PipelineTools
                         partnerPlugErr.x * 1000f, partnerPlugErr.y * 1000f, partnerPlugErr.z * 1000f,
                         solver.CalibratedButtToThighGapMm));
 
-                    // Cache partner's fixed 03-7 initial-pose world vertices (butt/pelvis & lower-body regions)
+                    // Partner bone sets for exact waist/pelvis vs torso and leg vs arm/lower-body clearance checks
+                    Transform pHipsT = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.Hips);
+                    Transform pSpineT = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.Spine);
+                    Transform pChestT = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.Chest);
+                    Transform pLUL = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.LeftUpperLeg);
+                    Transform pLLL = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.LeftLowerLeg);
+                    Transform pLFt = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.LeftFoot);
+                    Transform pLTo = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.LeftToes);
+                    Transform pRUL = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.RightUpperLeg);
+                    Transform pRLL = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.RightLowerLeg);
+                    Transform pRFt = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.RightFoot);
+                    Transform pRTo = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.RightToes);
+                    float pThighRad = Mathf.Max(0.055f, solver.MeasuredThighRadiusM > 0.02f ? solver.MeasuredThighRadiusM : 0.072f);
+
+                    var partnerWaistVertIdxs = new List<int>[spawnRes.Renderers.Length];
+                    var partnerLegVertIdxs = new List<int>[spawnRes.Renderers.Length];
+                    var partnerLowerAndWaistVertIdxs = new List<int>[spawnRes.Renderers.Length];
+                    for (int ri = 0; ri < spawnRes.Renderers.Length; ri++)
+                    {
+                        partnerWaistVertIdxs[ri] = new List<int>();
+                        partnerLegVertIdxs[ri] = new List<int>();
+                        partnerLowerAndWaistVertIdxs[ri] = new List<int>();
+                        var ps = spawnRes.Renderers[ri];
+                        if (ps == null || !ps.enabled || ps.sharedMesh == null) continue;
+                        var pbones = ps.bones;
+                        var pbws = ps.sharedMesh.boneWeights;
+                        var waistSet = new HashSet<int>();
+                        var legSet = new HashSet<int>();
+                        for (int bi = 0; bi < pbones.Length; bi++)
+                        {
+                            Transform b = pbones[bi];
+                            if (b == null) continue;
+                            if (b == pHipsT || b == pSpineT) waistSet.Add(bi);
+                            if (b == pLUL || b == pLLL || b == pLFt || b == pLTo ||
+                                b == pRUL || b == pRLL || b == pRFt || b == pRTo) legSet.Add(bi);
+                        }
+                        for (int vi = 0; vi < pbws.Length; vi++)
+                        {
+                            var bw = pbws[vi];
+                            float wW = (waistSet.Contains(bw.boneIndex0) ? bw.weight0 : 0f) +
+                                       (waistSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f) +
+                                       (waistSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f) +
+                                       (waistSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                            float wL = (legSet.Contains(bw.boneIndex0) ? bw.weight0 : 0f) +
+                                       (legSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f) +
+                                       (legSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f) +
+                                       (legSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                            if (wW >= 0.20f) partnerWaistVertIdxs[ri].Add(vi);
+                            if (wL >= 0.35f) partnerLegVertIdxs[ri].Add(vi);
+                            if (wW >= 0.15f || wL >= 0.25f) partnerLowerAndWaistVertIdxs[ri].Add(vi);
+                        }
+                    }
+
+                    // Helper to bake Partner world vertices + outward normals for a given subset
+                    void BakePartnerSubset(
+                        List<int>[] subsetIdxs,
+                        int stride,
+                        List<Vector3> outPos,
+                        List<Vector3> outNrm)
+                    {
+                        outPos.Clear();
+                        outNrm.Clear();
+                        for (int ri = 0; ri < spawnRes.Renderers.Length; ri++)
+                        {
+                            var ps = spawnRes.Renderers[ri];
+                            var idxs = subsetIdxs[ri];
+                            if (ps == null || !ps.enabled || ps.sharedMesh == null || idxs == null || idxs.Count == 0) continue;
+                            ps.BakeMesh(tmpBake, true);
+                            tmpBake.RecalculateNormals();
+                            var vv = tmpBake.vertices;
+                            var nn = tmpBake.normals;
+                            var l2w = ps.transform.localToWorldMatrix;
+                            for (int k = 0; k < idxs.Count; k += stride)
+                            {
+                                int vi = idxs[k];
+                                if (vi < 0 || vi >= vv.Length) continue;
+                                outPos.Add(l2w.MultiplyPoint3x4(vv[vi]));
+                                Vector3 wn = vi < nn.Length ? l2w.MultiplyVector(nn[vi]) : Vector3.up;
+                                outNrm.Add(wn.sqrMagnitude > 1e-8f ? wn.normalized : Vector3.up);
+                            }
+                        }
+                    }
+
+                    // Helper to bake ALL closed partner surface vertices + outward normals (eliminates open-cut boundary artifacts!)
+                    void BakePartnerFullClosed(
+                        int stride,
+                        List<Vector3> outPos,
+                        List<Vector3> outNrm)
+                    {
+                        outPos.Clear();
+                        outNrm.Clear();
+                        for (int ri = 0; ri < spawnRes.Renderers.Length; ri++)
+                        {
+                            var ps = spawnRes.Renderers[ri];
+                            if (ps == null || !ps.enabled || ps.sharedMesh == null) continue;
+                            ps.BakeMesh(tmpBake, true);
+                            tmpBake.RecalculateNormals();
+                            var vv = tmpBake.vertices;
+                            var nn = tmpBake.normals;
+                            var l2w = ps.transform.localToWorldMatrix;
+                            for (int vi = 0; vi < vv.Length; vi += stride)
+                            {
+                                outPos.Add(l2w.MultiplyPoint3x4(vv[vi]));
+                                Vector3 wn = vi < nn.Length ? l2w.MultiplyVector(nn[vi]) : Vector3.up;
+                                outNrm.Add(wn.sqrMagnitude > 1e-8f ? wn.normalized : Vector3.up);
+                            }
+                        }
+                    }
+
+                    // Helper: 3.5cm spatial hash signed surface clearance against closed partner surface
+                    void EvaluateSignedClearanceAgainstPartner(
+                        Vector3[] millVerts,
+                        List<int> millSubset,
+                        int millStride,
+                        List<Vector3> partnerPos,
+                        List<Vector3> partnerNrm,
+                        out float minSignedMm,
+                        out int penVerts,
+                        out int worstMillVertIdx,
+                        out Vector3 worstPartnerPos)
+                    {
+                        minSignedMm = 999f;
+                        penVerts = 0;
+                        worstMillVertIdx = -1;
+                        worstPartnerPos = Vector3.zero;
+                        if (millVerts == null || millSubset == null || millSubset.Count == 0 || partnerPos.Count == 0) return;
+
+                        const float cellSize = 0.035f;
+                        const float invCell = 1f / cellSize;
+                        var grid = new Dictionary<long, List<int>>(2048);
+                        long PackCell(int cx, int cy, int cz)
+                        {
+                            return ((long)(cx + 2048) << 24) | ((long)(cy + 2048) << 12) | (long)(cz + 2048);
+                        }
+                        for (int pi = 0; pi < partnerPos.Count; pi++)
+                        {
+                            Vector3 pv = partnerPos[pi];
+                            long key = PackCell(Mathf.FloorToInt(pv.x * invCell), Mathf.FloorToInt(pv.y * invCell), Mathf.FloorToInt(pv.z * invCell));
+                            if (!grid.TryGetValue(key, out var list))
+                            {
+                                list = new List<int>(8);
+                                grid[key] = list;
+                            }
+                            list.Add(pi);
+                        }
+
+                        for (int k = 0; k < millSubset.Count; k += millStride)
+                        {
+                            int mvi = millSubset[k];
+                            Vector3 av = millVerts[mvi];
+                            int cx0 = Mathf.FloorToInt(av.x * invCell);
+                            int cy0 = Mathf.FloorToInt(av.y * invCell);
+                            int cz0 = Mathf.FloorToInt(av.z * invCell);
+                            float bestDistSq = float.MaxValue;
+                            int bestPi = -1;
+
+                            for (int dx = -2; dx <= 2; dx++)
+                            for (int dy = -2; dy <= 2; dy++)
+                            for (int dz = -2; dz <= 2; dz++)
+                            {
+                                if (!grid.TryGetValue(PackCell(cx0 + dx, cy0 + dy, cz0 + dz), out var bucket)) continue;
+                                for (int bi = 0; bi < bucket.Count; bi++)
+                                {
+                                    int pi = bucket[bi];
+                                    float dSq = (av - partnerPos[pi]).sqrMagnitude;
+                                    if (dSq < bestDistSq)
+                                    {
+                                        bestDistSq = dSq;
+                                        bestPi = pi;
+                                    }
+                                }
+                            }
+                            if (bestPi < 0) continue;
+                            float d = Mathf.Sqrt(bestDistSq);
+                            Vector3 diff = av - partnerPos[bestPi];
+                            float sDot = Vector3.Dot(diff, partnerNrm[bestPi]);
+                            float cosAng = d > 1e-5f ? (sDot / d) : 0f;
+                            float signedMm;
+                            // Strictly inside closed partner surface (not grazing a crease or open-air point)
+                            if (cosAng < -0.22f && sDot < -0.0015f && d < 0.065f)
+                            {
+                                penVerts++;
+                                signedMm = sDot * 1000f; // true signed normal penetration depth (negative mm)
+                            }
+                            else
+                            {
+                                signedMm = d * 1000f;
+                            }
+                            if (signedMm < minSignedMm)
+                            {
+                                minSignedMm = signedMm;
+                                worstMillVertIdx = mvi;
+                                worstPartnerPos = partnerPos[bestPi];
+                            }
+                        }
+                    }
+
+                    // Helper: exact longitudinal Z-gap between Partner waist/pelvis (back surface facing -Z) and Milltina torso (front surface facing +Z)
+                    float ComputeWaistToTorsoMinGapZ(
+                        Vector3[] millVerts,
+                        List<int> millTorsoIdxs,
+                        List<Vector3> partnerWaistPos,
+                        out Vector3 worstMillV,
+                        out Vector3 worstPartV)
+                    {
+                        worstMillV = Vector3.zero;
+                        worstPartV = Vector3.zero;
+                        const float xyCell = 0.009f;
+                        var torsoFrontV = new Dictionary<long, Vector3>(512);
+                        long PackXY(int gx, int gy) => ((long)(gx + 4096) << 16) | (uint)(gy + 4096);
+                        for (int k = 0; k < millTorsoIdxs.Count; k++)
+                        {
+                            Vector3 mv = millVerts[millTorsoIdxs[k]];
+                            int gx = Mathf.RoundToInt(mv.x / xyCell);
+                            int gy = Mathf.RoundToInt(mv.y / xyCell);
+                            long key = PackXY(gx, gy);
+                            if (!torsoFrontV.TryGetValue(key, out Vector3 prevV) || mv.z > prevV.z)
+                                torsoFrontV[key] = mv;
+                        }
+                        float minGapZ = 999f;
+                        for (int pi = 0; pi < partnerWaistPos.Count; pi++)
+                        {
+                            Vector3 pv = partnerWaistPos[pi];
+                            int gx = Mathf.RoundToInt(pv.x / xyCell);
+                            int gy = Mathf.RoundToInt(pv.y / xyCell);
+                            for (int dx = -1; dx <= 1; dx++)
+                            for (int dy = -1; dy <= 1; dy++)
+                            {
+                                if (torsoFrontV.TryGetValue(PackXY(gx + dx, gy + dy), out Vector3 mFrontV))
+                                {
+                                    float g = pv.z - mFrontV.z;
+                                    if (g < minGapZ)
+                                    {
+                                        minGapZ = g;
+                                        worstMillV = mFrontV;
+                                        worstPartV = pv;
+                                    }
+                                }
+                            }
+                        }
+                        return minGapZ;
+                    }
+
+                    // Cache partner's fixed 03-7 initial-pose world vertices (for avoidMode=none compatibility)
                     var partnerButtVerts = new List<Vector3>(1024);
                     var partnerAllLowerVerts = new List<Vector3>(2048);
                     foreach (var ps in spawnRes.Renderers)
@@ -6976,42 +7230,55 @@ namespace VRGame.Editor.PipelineTools
                         }
                     }
 
-                    // Partner thigh bone capsules (for approximate arm-inside-thigh penetration detection)
-                    Transform pLUL = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.LeftUpperLeg);
-                    Transform pLLL = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.LeftLowerLeg);
-                    Transform pRUL = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.RightUpperLeg);
-                    Transform pRLL = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.RightLowerLeg);
-                    float pThighRad = Mathf.Max(0.055f, solver.MeasuredThighRadiusM > 0.02f ? solver.MeasuredThighRadiusM : 0.072f);
-
-                    // Pre-collect Milltina body bone vertex index sets (forearm/hand & thigh)
+                    // Pre-collect Milltina body bone vertex index sets (full arms, torso excluding breasts, thighs, lower legs)
                     SkinnedMeshRenderer bodySmr = gpz.bodySkinnedMesh;
                     var millArmVertIdxs = new List<int>();
+                    var millForearmVertIdxs = new List<int>();
+                    var millTorsoVertIdxs = new List<int>();
                     var millThighVertIdxs = new List<int>();
+                    var millLowerLegVertIdxs = new List<int>();
                     if (bodySmr != null && bodySmr.sharedMesh != null)
                     {
                         var bones = bodySmr.bones;
                         var bws = bodySmr.sharedMesh.boneWeights;
 
+                        Transform mLUA = animator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+                        Transform mRUA = animator.GetBoneTransform(HumanBodyBones.RightUpperArm);
                         Transform mLElb = animator.GetBoneTransform(HumanBodyBones.LeftLowerArm);
                         Transform mRElb = animator.GetBoneTransform(HumanBodyBones.RightLowerArm);
-                        var armTransforms = new HashSet<Transform>();
-                        void AddTree(Transform r)
+                        var fullArmTransforms = new HashSet<Transform>();
+                        var forearmTransforms = new HashSet<Transform>();
+                        void AddTreeTo(Transform r, HashSet<Transform> dst)
                         {
                             if (r == null) return;
-                            armTransforms.Add(r);
-                            for (int c = 0; c < r.childCount; c++) AddTree(r.GetChild(c));
+                            dst.Add(r);
+                            for (int c = 0; c < r.childCount; c++) AddTreeTo(r.GetChild(c), dst);
                         }
-                        AddTree(mLElb);
-                        AddTree(mRElb);
-                        var armBoneSet = new HashSet<int>();
-                        for (int bi = 0; bi < bones.Length; bi++)
-                            if (bones[bi] != null && armTransforms.Contains(bones[bi])) armBoneSet.Add(bi);
+                        AddTreeTo(mLUA, fullArmTransforms);
+                        AddTreeTo(mRUA, fullArmTransforms);
+                        AddTreeTo(mLElb, forearmTransforms);
+                        AddTreeTo(mRElb, forearmTransforms);
+
+                        var breastTransforms = new HashSet<Transform>();
+                        AddTreeTo(ctrl.breastLeft, breastTransforms);
+                        AddTreeTo(ctrl.breastRight, breastTransforms);
+
+                        Transform mHipsB = animator.GetBoneTransform(HumanBodyBones.Hips);
+                        Transform mSpineB = animator.GetBoneTransform(HumanBodyBones.Spine);
+                        Transform mChestB = animator.GetBoneTransform(HumanBodyBones.Chest);
+                        Transform mUChestB = animator.GetBoneTransform(HumanBodyBones.UpperChest);
+                        var torsoTransforms = new HashSet<Transform>();
+                        if (mHipsB != null) torsoTransforms.Add(mHipsB);
+                        if (mSpineB != null) torsoTransforms.Add(mSpineB);
+                        if (mChestB != null) torsoTransforms.Add(mChestB);
+                        if (mUChestB != null) torsoTransforms.Add(mUChestB);
 
                         Transform mLUL = animator.GetBoneTransform(HumanBodyBones.LeftUpperLeg);
                         Transform mRUL = animator.GetBoneTransform(HumanBodyBones.RightUpperLeg);
                         Transform mLLL = animator.GetBoneTransform(HumanBodyBones.LeftLowerLeg);
                         Transform mRLL = animator.GetBoneTransform(HumanBodyBones.RightLowerLeg);
                         var thighTransforms = new HashSet<Transform>();
+                        var lowerLegTransforms = new HashSet<Transform>();
                         void AddThighTree(Transform r, Transform stopAt)
                         {
                             if (r == null || r == stopAt) return;
@@ -7020,24 +7287,49 @@ namespace VRGame.Editor.PipelineTools
                         }
                         AddThighTree(mLUL, mLLL);
                         AddThighTree(mRUL, mRLL);
+                        AddTreeTo(mLLL, lowerLegTransforms);
+                        AddTreeTo(mRLL, lowerLegTransforms);
+
+                        var fullArmBoneSet = new HashSet<int>();
+                        var forearmBoneSet = new HashSet<int>();
+                        var breastBoneSet = new HashSet<int>();
+                        var torsoBoneSet = new HashSet<int>();
                         var thighBoneSet = new HashSet<int>();
+                        var lowerLegBoneSet = new HashSet<int>();
                         for (int bi = 0; bi < bones.Length; bi++)
-                            if (bones[bi] != null && thighTransforms.Contains(bones[bi])) thighBoneSet.Add(bi);
+                        {
+                            Transform b = bones[bi];
+                            if (b == null) continue;
+                            if (fullArmTransforms.Contains(b)) fullArmBoneSet.Add(bi);
+                            if (forearmTransforms.Contains(b)) forearmBoneSet.Add(bi);
+                            if (breastTransforms.Contains(b)) breastBoneSet.Add(bi);
+                            if (torsoTransforms.Contains(b)) torsoBoneSet.Add(bi);
+                            if (thighTransforms.Contains(b)) thighBoneSet.Add(bi);
+                            if (lowerLegTransforms.Contains(b)) lowerLegBoneSet.Add(bi);
+                        }
 
                         for (int vi = 0; vi < bws.Length; vi++)
                         {
                             var bw = bws[vi];
-                            float wA = (armBoneSet.Contains(bw.boneIndex0) ? bw.weight0 : 0f) +
-                                       (armBoneSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f) +
-                                       (armBoneSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f) +
-                                       (armBoneSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
-                            if (wA >= 0.45f) millArmVertIdxs.Add(vi);
+                            float SumSet(HashSet<int> set) =>
+                                (set.Contains(bw.boneIndex0) ? bw.weight0 : 0f) +
+                                (set.Contains(bw.boneIndex1) ? bw.weight1 : 0f) +
+                                (set.Contains(bw.boneIndex2) ? bw.weight2 : 0f) +
+                                (set.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
 
-                            float wT = (thighBoneSet.Contains(bw.boneIndex0) ? bw.weight0 : 0f) +
-                                       (thighBoneSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f) +
-                                       (thighBoneSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f) +
-                                       (thighBoneSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
-                            if (wT >= 0.55f) millThighVertIdxs.Add(vi);
+                            float wFullArm = SumSet(fullArmBoneSet);
+                            float wForearm = SumSet(forearmBoneSet);
+                            float wBreast  = SumSet(breastBoneSet);
+                            float wTorso   = SumSet(torsoBoneSet);
+                            float wThigh   = SumSet(thighBoneSet);
+                            float wLowLeg  = SumSet(lowerLegBoneSet);
+
+                            if (wFullArm >= 0.40f) millArmVertIdxs.Add(vi);
+                            if (wForearm >= 0.45f) millForearmVertIdxs.Add(vi);
+                            if (wTorso >= 0.45f && wBreast < 0.15f && wFullArm < 0.25f && wLowLeg < 0.25f)
+                                millTorsoVertIdxs.Add(vi);
+                            if (wThigh >= 0.55f) millThighVertIdxs.Add(vi);
+                            if (wLowLeg >= 0.45f || wThigh >= 0.55f) millLowerLegVertIdxs.Add(vi);
                         }
                     }
 
@@ -7059,7 +7351,9 @@ namespace VRGame.Editor.PipelineTools
 
                         rt = new RenderTexture(panelW, panelH, 24, RenderTextureFormat.ARGB32);
                         panelTex = new Texture2D(panelW, panelH, TextureFormat.RGB24, false);
-                        combined = new Texture2D(panelW * 3, panelH + headerH, TextureFormat.RGB24, false);
+                        combined = use2x2Layout
+                            ? new Texture2D(panelW * 2, panelH * 2 + headerH, TextureFormat.RGB24, false)
+                            : new Texture2D(panelW * 3, panelH + headerH, TextureFormat.RGB24, false);
                         cam.targetTexture = rt;
 
                         // Progressive GPU warm-up (RTX 50-series TDR guard)
@@ -7149,30 +7443,373 @@ namespace VRGame.Editor.PipelineTools
                             gpz.enableRodShadow = true;
 
                             // Settle cleanly at t = 0.0 (initial pose)
-                            for (int w = 0; w < 24; w++)
+                            void SettleAtT0(int steps)
                             {
-                                aPlay.SetTime(0.0);
-                                graph.Evaluate(0f);
-                                if (!isLegGrab) rig.StepHandFit(dt);
-                                foreach (var sp in springBones)
-                                    if (sp != null && sp.isActiveAndEnabled) sp.ManualUpdate(dt);
-                                ctrl.StepSoftBody(dt);
+                                for (int w = 0; w < steps; w++)
+                                {
+                                    aPlay.SetTime(0.0);
+                                    graph.Evaluate(0f);
+                                    if (!isLegGrab) rig.StepHandFit(dt);
+                                    foreach (var sp in springBones)
+                                        if (sp != null && sp.isActiveAndEnabled) sp.ManualUpdate(dt);
+                                    ctrl.StepSoftBody(dt);
+                                    gpz.ApplyGPZContactsToRenderer();
+                                }
+                            }
+
+                            SettleAtT0(24);
+
+                            float appliedShiftZ = 0f;
+                            float appliedArchDeltaDeg = 0f;
+                            float rawWaistGapZMm = 999f;
+                            float finalWaistGapZMm = 999f;
+                            int waistPenVerts = 0;
+                            float solvedLegSpreadDeg = 0f;
+                            float partnerLegMinY = 0f;
+                            float solvedArmpitOpenDeg = 0f;
+                            float armSignedClearMm = 999f;
+                            int armSignedPenVerts = 0;
+                            float lowerLegSignedClearMm = 999f;
+                            int lowerLegSignedPenVerts = 0;
+
+                            Vector3 activePlugBase = refPlugBase;
+                            Vector3 activePlugTip = refPlugTip;
+
+                            if (useExtendedAvoid && bodySmr != null)
+                            {
+                                var pWaistPos = new List<Vector3>(1024);
+                                var pWaistNrm = new List<Vector3>(1024);
+                                var pClosedPos = new List<Vector3>(8192);
+                                var pClosedNrm = new List<Vector3>(8192);
+
+                                Vector3[] mVertsBase = BakeMilltinaWorldVerts(bodySmr, tmpBake);
+
+                                // Stage 1: Compute exact +Z shift so partner waist/pelvis clears Milltina's torso with targetWaistClearM (3mm)
+                                solver.ApplyExtendedLegsPose(minLegSpreadDeg, 0f, extendedKneeFlexDeg, 0.002f, out partnerLegMinY, tmpBake);
+                                BakePartnerSubset(partnerWaistVertIdxs, 1, pWaistPos, pWaistNrm);
+                                float rawGapM = ComputeWaistToTorsoMinGapZ(mVertsBase, millTorsoVertIdxs, pWaistPos, out Vector3 wMillRaw, out Vector3 wPartRaw);
+                                rawWaistGapZMm = rawGapM * 1000f;
+                                appliedShiftZ = rawGapM < 100f ? Mathf.Max(0f, targetWaistClearM - rawGapM) : 0f;
+
+                                // Helper: compute exact razor-close shiftZ at a given spread angle so waist-torso gap == targetWaistClearM
+                                float SolveExactShiftZAtSpread(float spDeg, Vector3[] millVertsEval)
+                                {
+                                    float sz = appliedShiftZ;
+                                    for (int iter = 0; iter < 2; iter++)
+                                    {
+                                        solver.ApplyExtendedLegsPose(spDeg, sz, extendedKneeFlexDeg, 0.002f, out _, tmpBake);
+                                        BakePartnerSubset(partnerWaistVertIdxs, 1, pWaistPos, pWaistNrm);
+                                        float gM = ComputeWaistToTorsoMinGapZ(millVertsEval, millTorsoVertIdxs, pWaistPos, out _, out _);
+                                        if (gM < 100f)
+                                            sz = Mathf.Max(0f, sz + (targetWaistClearM - gM));
+                                    }
+                                    return sz;
+                                }
+
+                                void EvaluateSpreadAtPose(
+                                    float spDeg,
+                                    float shiftZ,
+                                    Vector3[] millVertsEval,
+                                    out float aClear, out int aPen,
+                                    out float lClear, out int lPen,
+                                    out float tmpMinY,
+                                    out int wArmIdx, out Vector3 wArmP,
+                                    out int wLowIdx, out Vector3 wLowP)
+                                {
+                                    solver.ApplyExtendedLegsPose(spDeg, shiftZ, extendedKneeFlexDeg, 0.002f, out tmpMinY, tmpBake);
+                                    BakePartnerFullClosed(2, pClosedPos, pClosedNrm);
+                                    EvaluateSignedClearanceAgainstPartner(millVertsEval, millArmVertIdxs, 2, pClosedPos, pClosedNrm, out aClear, out aPen, out wArmIdx, out wArmP);
+                                    EvaluateSignedClearanceAgainstPartner(millVertsEval, millLowerLegVertIdxs, 2, pClosedPos, pClosedNrm, out lClear, out lPen, out wLowIdx, out wLowP);
+                                }
+
+                                // Stage 2: Sweep partner extended-leg spread angle ONLY (armpitOpen = 0)
+                                // Prioritize clearing Milltina's lower body (knees/thighs/shins) FIRST, then clearing Milltina's arms!
+                                float bestSpreadNoArmpit = minLegSpreadDeg;
+                                float bestShiftZNoArmpit = appliedShiftZ;
+                                float bestArmClearNoArmpit = -999f;
+                                int bestArmPenNoArmpit = int.MaxValue;
+                                float bestLowerClearNoArmpit = -999f;
+                                int bestLowerPenNoArmpit = int.MaxValue;
+                                bool clearedAllByLegsAlone = false;
+
+                                var validLowerSpreads = new List<(float sp, float sz)>();
+                                var sweepLog = new System.Text.StringBuilder();
+
+                                for (float spDeg = minLegSpreadDeg; spDeg <= maxLegSpreadDeg + 0.01f; spDeg += 2.0f)
+                                {
+                                    float sz = SolveExactShiftZAtSpread(spDeg, mVertsBase);
+                                    EvaluateSpreadAtPose(spDeg, sz, mVertsBase, out float aClear, out int aPen, out float lClear, out int lPen, out float tmpMinY, out _, out _, out _, out _);
+                                    if (diagnoseOnly && ((int)Mathf.Round(spDeg - minLegSpreadDeg) % 6 == 0 || spDeg >= maxLegSpreadDeg - 0.1f))
+                                    {
+                                        sweepLog.AppendFormat(CultureInfo.InvariantCulture, " {0:F0}d(A={1:+0;-0}/{2},L={3:+0;-0}/{4})", spDeg, aClear, aPen, lClear, lPen);
+                                    }
+
+                                    bool lowerOk = (lPen == 0 && lClear >= targetLowerClearMm);
+                                    bool armOk = (aPen == 0 && aClear >= targetArmClearMm);
+                                    if (lowerOk) validLowerSpreads.Add((spDeg, sz));
+
+                                    bool better = false;
+                                    if (lPen < bestLowerPenNoArmpit) better = true;
+                                    else if (lPen == bestLowerPenNoArmpit)
+                                    {
+                                        bool prevLowerOk = (bestLowerPenNoArmpit == 0 && bestLowerClearNoArmpit >= targetLowerClearMm);
+                                        if (lowerOk && !prevLowerOk) better = true;
+                                        else if (lowerOk == prevLowerOk)
+                                        {
+                                            if (aPen < bestArmPenNoArmpit || (aPen == bestArmPenNoArmpit && aClear > bestArmClearNoArmpit))
+                                                better = true;
+                                        }
+                                    }
+
+                                    if (better)
+                                    {
+                                        bestSpreadNoArmpit = spDeg;
+                                        bestShiftZNoArmpit = sz;
+                                        bestArmClearNoArmpit = aClear;
+                                        bestArmPenNoArmpit = aPen;
+                                        bestLowerClearNoArmpit = lClear;
+                                        bestLowerPenNoArmpit = lPen;
+                                        partnerLegMinY = tmpMinY;
+                                    }
+
+                                    if (lowerOk && armOk)
+                                    {
+                                        bestSpreadNoArmpit = spDeg;
+                                        bestShiftZNoArmpit = sz;
+                                        bestArmClearNoArmpit = aClear;
+                                        bestArmPenNoArmpit = aPen;
+                                        bestLowerClearNoArmpit = lClear;
+                                        bestLowerPenNoArmpit = lPen;
+                                        partnerLegMinY = tmpMinY;
+                                        clearedAllByLegsAlone = true;
+                                        break;
+                                    }
+                                }
+
+                                solvedLegSpreadDeg = bestSpreadNoArmpit;
+                                appliedShiftZ = bestShiftZNoArmpit;
+                                bool armAlreadyCleared = (bestArmPenNoArmpit == 0 && bestArmClearNoArmpit >= targetArmClearMm);
+
+                                // Stage 3 (Fallback ONLY if extended legs alone couldn't clear arms!):
+                                // Open Milltina's armpits (shoulderElbowPoleOffsetDeg) while keeping partner's legs clear of her lower body.
+                                if (!clearedAllByLegsAlone && !armAlreadyCleared && !isLegGrab && maxArmpitOpenDeg > 1f)
+                                {
+                                    var candidateSpreads = new List<(float sp, float sz)>();
+                                    if (validLowerSpreads.Count > 0)
+                                    {
+                                        candidateSpreads.Add(validLowerSpreads[0]);
+                                        if (validLowerSpreads.Count > 2) candidateSpreads.Add(validLowerSpreads[validLowerSpreads.Count / 2]);
+                                        if (validLowerSpreads.Count > 1) candidateSpreads.Add(validLowerSpreads[validLowerSpreads.Count - 1]);
+                                    }
+                                    else
+                                    {
+                                        candidateSpreads.Add((bestSpreadNoArmpit, bestShiftZNoArmpit));
+                                        if (Mathf.Abs(maxLegSpreadDeg - bestSpreadNoArmpit) > 1f)
+                                            candidateSpreads.Add((maxLegSpreadDeg, SolveExactShiftZAtSpread(maxLegSpreadDeg, mVertsBase)));
+                                    }
+
+                                    // Auto-detect which sign of shoulderElbowPoleOffsetDeg widens & raises elbows (opens armpits)
+                                    Transform mLElbT = animator.GetBoneTransform(HumanBodyBones.LeftLowerArm);
+                                    Transform mRElbT = animator.GetBoneTransform(HumanBodyBones.RightLowerArm);
+                                    rig.SetJointAngleOverrides(true, rig.wristDorsiflexOffsetDeg, rig.wristYawOffsetDeg, rig.wristRollOffsetDeg, +25f);
+                                    SettleAtT0(6);
+                                    float posScore = (mLElbT != null && mRElbT != null)
+                                        ? Mathf.Abs(mRElbT.position.x - mLElbT.position.x) + 1.5f * (0.5f * (mLElbT.position.y + mRElbT.position.y))
+                                        : 0f;
+                                    rig.SetJointAngleOverrides(true, rig.wristDorsiflexOffsetDeg, rig.wristYawOffsetDeg, rig.wristRollOffsetDeg, -25f);
+                                    SettleAtT0(6);
+                                    float negScore = (mLElbT != null && mRElbT != null)
+                                        ? Mathf.Abs(mRElbT.position.x - mLElbT.position.x) + 1.5f * (0.5f * (mLElbT.position.y + mRElbT.position.y))
+                                        : 0f;
+                                    float openSign = (posScore >= negScore) ? +1f : -1f;
+
+                                    float bestComboSpread = solvedLegSpreadDeg;
+                                    float bestComboShiftZ = appliedShiftZ;
+                                    float bestComboOpenDeg = 0f;
+                                    float bestComboArmClear = bestArmClearNoArmpit;
+                                    int bestComboArmPen = bestArmPenNoArmpit;
+                                    bool foundZeroPenCombo = false;
+
+                                    for (float openDeg = 5f; openDeg <= maxArmpitOpenDeg + 0.01f && !foundZeroPenCombo; openDeg += 5f)
+                                    {
+                                        rig.SetJointAngleOverrides(true, rig.wristDorsiflexOffsetDeg, rig.wristYawOffsetDeg, rig.wristRollOffsetDeg, openSign * openDeg);
+                                        SettleAtT0(10);
+                                        Vector3[] mVertsArm = BakeMilltinaWorldVerts(bodySmr, tmpBake);
+
+                                        for (int ci = 0; ci < candidateSpreads.Count; ci++)
+                                        {
+                                            float cSp = candidateSpreads[ci].sp;
+                                            float cSz = candidateSpreads[ci].sz;
+                                            solver.ApplyExtendedLegsPose(cSp, cSz, extendedKneeFlexDeg, 0.002f, out float tmpMinY, tmpBake);
+                                            BakePartnerFullClosed(2, pClosedPos, pClosedNrm);
+                                            EvaluateSignedClearanceAgainstPartner(mVertsArm, millArmVertIdxs, 2, pClosedPos, pClosedNrm, out float aClear, out int aPen, out _, out _);
+
+                                            if (aPen < bestComboArmPen || (aPen == bestComboArmPen && aClear > bestComboArmClear))
+                                            {
+                                                bestComboSpread = cSp;
+                                                bestComboShiftZ = cSz;
+                                                bestComboOpenDeg = openDeg;
+                                                bestComboArmClear = aClear;
+                                                bestComboArmPen = aPen;
+                                                partnerLegMinY = tmpMinY;
+                                            }
+                                            if (aPen == 0 && aClear >= targetArmClearMm)
+                                            {
+                                                bestComboSpread = cSp;
+                                                bestComboShiftZ = cSz;
+                                                bestComboOpenDeg = openDeg;
+                                                bestComboArmClear = aClear;
+                                                bestComboArmPen = aPen;
+                                                partnerLegMinY = tmpMinY;
+                                                foundZeroPenCombo = true;
+                                                break;
+                                            }
+                                        }
+                                    }
+
+                                    solvedLegSpreadDeg = bestComboSpread;
+                                    appliedShiftZ = bestComboShiftZ;
+                                    solvedArmpitOpenDeg = openSign * bestComboOpenDeg;
+                                    if (Mathf.Abs(solvedArmpitOpenDeg) > 0.1f)
+                                        rig.SetJointAngleOverrides(true, rig.wristDorsiflexOffsetDeg, rig.wristYawOffsetDeg, rig.wristRollOffsetDeg, solvedArmpitOpenDeg);
+                                    else
+                                        rig.ClearJointAngleOverrides();
+
+                                    // If cupped Hand_L/R under breasts STILL grazes partner's hip/thigh top (elbows can't lift breast-locked palms),
+                                    // gently lower partner bridge arch (-0.5..-4.5 deg) while keeping waist-torso gap strictly razor-close (+3mm).
+                                    if (!foundZeroPenCombo && bestComboArmPen > 0)
+                                    {
+                                        rig.ClearJointAngleOverrides();
+                                        SettleAtT0(8);
+                                        Vector3[] mVertsHandCheck = BakeMilltinaWorldVerts(bodySmr, tmpBake);
+                                        for (float aDelta = -0.5f; aDelta >= -5.01f; aDelta -= 0.5f)
+                                        {
+                                            float tryZ = bestComboShiftZ;
+                                            for (int it = 0; it < 2; it++)
+                                            {
+                                                solver.ApplyExtendedLegsPose(bestComboSpread, tryZ, extendedKneeFlexDeg, 0.002f, out _, tmpBake, aDelta);
+                                                BakePartnerSubset(partnerWaistVertIdxs, 1, pWaistPos, pWaistNrm);
+                                                float gM = ComputeWaistToTorsoMinGapZ(mVertsHandCheck, millTorsoVertIdxs, pWaistPos, out _, out _);
+                                                if (gM < 100f) tryZ = Mathf.Max(0f, tryZ + (targetWaistClearM - gM));
+                                            }
+                                            solver.ApplyExtendedLegsPose(bestComboSpread, tryZ, extendedKneeFlexDeg, 0.002f, out float tmpMinY, tmpBake, aDelta);
+                                            BakePartnerFullClosed(1, pClosedPos, pClosedNrm);
+                                            EvaluateSignedClearanceAgainstPartner(mVertsHandCheck, millArmVertIdxs, 1, pClosedPos, pClosedNrm, out float aC, out int aP, out _, out _);
+                                            EvaluateSignedClearanceAgainstPartner(mVertsHandCheck, millLowerLegVertIdxs, 2, pClosedPos, pClosedNrm, out float lC, out int lP, out _, out _);
+                                            if (aP == 0 && lP == 0 && aC >= 2.5f)
+                                            {
+                                                appliedShiftZ = tryZ;
+                                                appliedArchDeltaDeg = aDelta;
+                                                solvedArmpitOpenDeg = 0f;
+                                                partnerLegMinY = tmpMinY;
+                                                break;
+                                            }
+                                            if (aP < bestComboArmPen && lP == 0)
+                                            {
+                                                appliedShiftZ = tryZ;
+                                                appliedArchDeltaDeg = aDelta;
+                                                solvedArmpitOpenDeg = 0f;
+                                                bestComboArmPen = aP;
+                                                partnerLegMinY = tmpMinY;
+                                            }
+                                        }
+                                        if (Mathf.Abs(solvedArmpitOpenDeg) > 0.1f)
+                                            rig.SetJointAngleOverrides(true, rig.wristDorsiflexOffsetDeg, rig.wristYawOffsetDeg, rig.wristRollOffsetDeg, solvedArmpitOpenDeg);
+                                    }
+                                }
+
+                                // Apply final solved partner pose & sync plug (parented to partner Hips delta if archDeltaDeg != 0) + GPZ dent/shadow
+                                solver.ApplyExtendedLegsPose(solvedLegSpreadDeg, appliedShiftZ, extendedKneeFlexDeg, 0.002f, out partnerLegMinY, tmpBake, 0f);
+                                Vector3 baseHipsPosAtZeroArch = pHipsT != null ? pHipsT.position : Vector3.zero;
+                                Quaternion baseHipsRotAtZeroArch = pHipsT != null ? pHipsT.rotation : Quaternion.identity;
+                                Vector3 plugLocalInHips = Quaternion.Inverse(baseHipsRotAtZeroArch) * ((refPlugBase + new Vector3(0f, 0f, appliedShiftZ)) - baseHipsPosAtZeroArch);
+                                Vector3 plugAxisLocalInHips = Quaternion.Inverse(baseHipsRotAtZeroArch) * refPlugAxis;
+
+                                solver.ApplyExtendedLegsPose(solvedLegSpreadDeg, appliedShiftZ, extendedKneeFlexDeg, 0.002f, out partnerLegMinY, tmpBake, appliedArchDeltaDeg);
+                                if (Mathf.Abs(appliedArchDeltaDeg) > 1e-3f && pHipsT != null)
+                                {
+                                    activePlugBase = pHipsT.position + pHipsT.rotation * plugLocalInHips;
+                                    Vector3 liveAxis = (pHipsT.rotation * plugAxisLocalInHips).normalized;
+                                    activePlugTip = activePlugBase + liveAxis * refPlugLen;
+                                    plugRoot.transform.position = activePlugBase;
+                                    plugRoot.transform.rotation = Quaternion.LookRotation(liveAxis, Vector3.forward);
+                                }
+                                else
+                                {
+                                    activePlugBase = refPlugBase + new Vector3(0f, 0f, appliedShiftZ);
+                                    activePlugTip = refPlugTip + new Vector3(0f, 0f, appliedShiftZ);
+                                    plugRoot.transform.position = activePlugBase;
+                                    plugRoot.transform.rotation = Quaternion.LookRotation(refPlugAxis, Vector3.forward);
+                                }
+                                SettleAtT0(10);
+
+                                // Final verification measurements against FULL closed partner mesh (stride=1)
+                                Vector3[] mVertsFinal = BakeMilltinaWorldVerts(bodySmr, tmpBake);
+                                BakePartnerSubset(partnerWaistVertIdxs, 1, pWaistPos, pWaistNrm);
+                                finalWaistGapZMm = ComputeWaistToTorsoMinGapZ(mVertsFinal, millTorsoVertIdxs, pWaistPos, out Vector3 wMillFin, out Vector3 wPartFin) * 1000f;
+                                waistPenVerts = 0;
+                                {
+                                    const float xyCell = 0.009f;
+                                    var tFrontZ = new Dictionary<long, float>(512);
+                                    long PackXY(int gx, int gy) => ((long)(gx + 4096) << 16) | (uint)(gy + 4096);
+                                    for (int k = 0; k < millTorsoVertIdxs.Count; k++)
+                                    {
+                                        Vector3 mv = mVertsFinal[millTorsoVertIdxs[k]];
+                                        long key = PackXY(Mathf.RoundToInt(mv.x / xyCell), Mathf.RoundToInt(mv.y / xyCell));
+                                        if (!tFrontZ.TryGetValue(key, out float prevZ) || mv.z > prevZ) tFrontZ[key] = mv.z;
+                                    }
+                                    for (int pi = 0; pi < pWaistPos.Count; pi++)
+                                    {
+                                        Vector3 pv = pWaistPos[pi];
+                                        long key = PackXY(Mathf.RoundToInt(pv.x / xyCell), Mathf.RoundToInt(pv.y / xyCell));
+                                        if (tFrontZ.TryGetValue(key, out float mfz) && pv.z < mfz) waistPenVerts++;
+                                    }
+                                }
+
+                                BakePartnerFullClosed(1, pClosedPos, pClosedNrm);
+                                EvaluateSignedClearanceAgainstPartner(mVertsFinal, millArmVertIdxs, 1, pClosedPos, pClosedNrm, out armSignedClearMm, out armSignedPenVerts, out int worstArmIdx, out Vector3 worstArmPartPos);
+                                EvaluateSignedClearanceAgainstPartner(mVertsFinal, millLowerLegVertIdxs, 2, pClosedPos, pClosedNrm, out lowerLegSignedClearMm, out lowerLegSignedPenVerts, out int worstLowIdx, out Vector3 worstLowPartPos);
+
+                                if (diagnoseOnly)
+                                {
+                                    string DominantBoneName(int vi)
+                                    {
+                                        if (vi < 0 || bodySmr.sharedMesh == null) return "none";
+                                        var bw = bodySmr.sharedMesh.boneWeights[vi];
+                                        int bIdx = bw.boneIndex0;
+                                        return (bIdx >= 0 && bIdx < bodySmr.bones.Length && bodySmr.bones[bIdx] != null) ? bodySmr.bones[bIdx].name : "?";
+                                    }
+                                    Vector3 wArmM = worstArmIdx >= 0 ? mVertsFinal[worstArmIdx] : Vector3.zero;
+                                    Vector3 wLowM = worstLowIdx >= 0 ? mVertsFinal[worstLowIdx] : Vector3.zero;
+                                    Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                                        "SEIZA_PARTNER_INIT_DETAIL[{0}]: WaistFin(M=({1:F3},{2:F3},{3:F3}) P=({4:F3},{5:F3},{6:F3})) | WorstArm({7} M=({8:F3},{9:F3},{10:F3}) P=({11:F3},{12:F3},{13:F3})) | WorstLow({14} M=({15:F3},{16:F3},{17:F3}) P=({18:F3},{19:F3},{20:F3})) | Sweep:{21}",
+                                        entry.idLabel,
+                                        wMillFin.x, wMillFin.y, wMillFin.z, wPartFin.x, wPartFin.y, wPartFin.z,
+                                        DominantBoneName(worstArmIdx), wArmM.x, wArmM.y, wArmM.z, worstArmPartPos.x, worstArmPartPos.y, worstArmPartPos.z,
+                                        DominantBoneName(worstLowIdx), wLowM.x, wLowM.y, wLowM.z, worstLowPartPos.x, worstLowPartPos.y, worstLowPartPos.z,
+                                        sweepLog.ToString()));
+                                }
+                            }
+                            else
+                            {
+                                solver.ApplyLowestPose();
+                                plugRoot.transform.position = refPlugBase;
                                 gpz.ApplyGPZContactsToRenderer();
                             }
 
                             // Compute live alignment & clearance diagnostics at t = 0.0
                             gpz.GetLiveCleavageSocketWorld(CleavageSocketMode.Normal, out Vector3 sPos, out Vector3 sDir);
-                            Vector3 sockDeltaMm = (sPos - refPlugBase) * 1000f;
-                            float projAlongPlug = Vector3.Dot(sPos - refPlugBase, refPlugAxis);
-                            Vector3 closestOnRay = refPlugBase + refPlugAxis * projAlongPlug;
+                            Vector3 sockDeltaMm = (sPos - activePlugBase) * 1000f;
+                            float projAlongPlug = Vector3.Dot(sPos - activePlugBase, refPlugAxis);
+                            Vector3 closestOnRay = activePlugBase + refPlugAxis * projAlongPlug;
                             float plugLatDistMm = Vector3.Distance(sPos, closestOnRay) * 1000f;
-                            float plugDepthMm = Vector3.Dot(refPlugTip - sPos, refPlugAxis) * 1000f;
+                            float plugDepthMm = Vector3.Dot(activePlugTip - sPos, refPlugAxis) * 1000f;
                             bool dentActive = gpz.LastDentActive;
 
                             float buttToThighGapMm = 999f;
                             float midThighTopY = 0f;
-                            float armToPartnerMinMm = 999f;
-                            int armInPartnerThighVerts = 0;
+                            float armToPartnerMinMm = useExtendedAvoid ? armSignedClearMm : 999f;
+                            int armInPartnerThighVerts = useExtendedAvoid ? armSignedPenVerts : 0;
 
                             if (bodySmr != null)
                             {
@@ -7183,8 +7820,8 @@ namespace VRGame.Editor.PipelineTools
                                 for (int k = 0; k < millThighVertIdxs.Count; k++)
                                 {
                                     Vector3 v = mVerts[millThighVertIdxs[k]];
-                                    if (v.z < -0.14f || v.z > 0.14f || Mathf.Abs(v.x) > 0.20f || v.y < 0.03f || v.y > 0.28f) continue;
-                                    if (v.z >= -0.01f && v.z <= 0.02f && v.y > midThighTopY) midThighTopY = v.y;
+                                    if (v.z < -0.20f || v.z > 0.30f || Mathf.Abs(v.x) > 0.22f || v.y < 0.03f || v.y > 0.28f) continue;
+                                    if (v.z >= activePlugBase.z - 0.02f && v.z <= activePlugBase.z + 0.05f && v.y > midThighTopY) midThighTopY = v.y;
                                     int gx = Mathf.RoundToInt(v.x / 0.014f);
                                     int gz = Mathf.RoundToInt(v.z / 0.014f);
                                     long key = ((long)gx << 32) ^ (uint)gz;
@@ -7192,9 +7829,22 @@ namespace VRGame.Editor.PipelineTools
                                         thighGrid[key] = v.y;
                                 }
 
-                                for (int bi = 0; bi < partnerButtVerts.Count; bi++)
+                                // Live partner butt vertices (shifted if avoidMode == extendedLegs)
+                                var liveButtVerts = new List<Vector3>(1024);
+                                if (useExtendedAvoid)
                                 {
-                                    Vector3 pb = partnerButtVerts[bi];
+                                    var dummyNrm = new List<Vector3>(1024);
+                                    BakePartnerSubset(partnerWaistVertIdxs, 1, liveButtVerts, dummyNrm);
+                                }
+                                else
+                                {
+                                    liveButtVerts.AddRange(partnerButtVerts);
+                                }
+
+                                for (int bi = 0; bi < liveButtVerts.Count; bi++)
+                                {
+                                    Vector3 pb = liveButtVerts[bi];
+                                    if (pb.y > 0.26f) continue;
                                     int gx = Mathf.RoundToInt(pb.x / 0.014f);
                                     int gz = Mathf.RoundToInt(pb.z / 0.014f);
                                     long key = ((long)gx << 32) ^ (uint)gz;
@@ -7205,19 +7855,21 @@ namespace VRGame.Editor.PipelineTools
                                     }
                                 }
 
-                                // Check Milltina forearm/hand proximity & penetration against partner thighs/pelvis
-                                for (int ai = 0; ai < millArmVertIdxs.Count; ai += 2)
+                                if (!useExtendedAvoid)
                                 {
-                                    Vector3 av = mVerts[millArmVertIdxs[ai]];
-                                    if (pLUL != null && pLLL != null && DistPointToSegment(av, pLUL.position, pLLL.position) < pThighRad - 0.004f)
-                                        armInPartnerThighVerts++;
-                                    else if (pRUL != null && pRLL != null && DistPointToSegment(av, pRUL.position, pRLL.position) < pThighRad - 0.004f)
-                                        armInPartnerThighVerts++;
-
-                                    for (int pi = 0; pi < partnerAllLowerVerts.Count; pi += 2)
+                                    for (int ai = 0; ai < millForearmVertIdxs.Count; ai += 2)
                                     {
-                                        float dMm = Vector3.Distance(av, partnerAllLowerVerts[pi]) * 1000f;
-                                        if (dMm < armToPartnerMinMm) armToPartnerMinMm = dMm;
+                                        Vector3 av = mVerts[millForearmVertIdxs[ai]];
+                                        if (pLUL != null && pLLL != null && DistPointToSegment(av, pLUL.position, pLLL.position) < pThighRad - 0.004f)
+                                            armInPartnerThighVerts++;
+                                        else if (pRUL != null && pRLL != null && DistPointToSegment(av, pRUL.position, pRLL.position) < pThighRad - 0.004f)
+                                            armInPartnerThighVerts++;
+
+                                        for (int pi = 0; pi < partnerAllLowerVerts.Count; pi += 2)
+                                        {
+                                            float dMm = Vector3.Distance(av, partnerAllLowerVerts[pi]) * 1000f;
+                                            if (dMm < armToPartnerMinMm) armToPartnerMinMm = dMm;
+                                        }
                                     }
                                 }
                             }
@@ -7231,7 +7883,7 @@ namespace VRGame.Editor.PipelineTools
                             {
                                 LipsyncPipelineTool.FillRect(combined, 0, 0, combined.width, combined.height, new Color32(22, 25, 32, 255));
 
-                                void RenderPanel(int slot, Vector3 target, float azDeg, float elDeg, float dist, string badge)
+                                void RenderPanelAt(int gridCol, int gridRowFromTop, Vector3 target, float azDeg, float elDeg, float dist, string badge)
                                 {
                                     float azR = azDeg * Mathf.Deg2Rad;
                                     float elR = elDeg * Mathf.Deg2Rad;
@@ -7244,10 +7896,13 @@ namespace VRGame.Editor.PipelineTools
                                     panelTex.Apply(false);
                                     RenderTexture.active = null;
                                     GL.Flush();
-                                    combined.SetPixels(slot * panelW, 0, panelW, panelH, panelTex.GetPixels());
-                                    // Subtle badge strip at top-left of panel
-                                    int bx = slot * panelW + 8;
-                                    int byFromTop = headerH + 8;
+                                    int px = gridCol * panelW;
+                                    int pyTop = headerH + gridRowFromTop * panelH;
+                                    int pyUnity = combined.height - (pyTop + panelH);
+                                    combined.SetPixels(px, pyUnity, panelW, panelH, panelTex.GetPixels());
+
+                                    int bx = px + 8;
+                                    int byFromTop = pyTop + 8;
                                     int bw = badge.Length * 12 + 14;
                                     int bh = 22;
                                     int byUnity = combined.height - (byFromTop + bh);
@@ -7255,15 +7910,63 @@ namespace VRGame.Editor.PipelineTools
                                     LipsyncPipelineTool.DrawPixelTextTopDown(combined, bx + 7, byFromTop + 4, 2, badge, new Color32(170, 235, 255, 255));
                                 }
 
-                                RenderPanel(0, fullCenter, 88f, 8f, 2.15f, "SIDE FULL");
-                                RenderPanel(1, fullCenter, 38f, 16f, 2.20f, "FRONT 3/4");
-                                RenderPanel(2, closeCenter, 68f, 10f, 0.95f, "CLOSE-UP");
+                                if (use2x2Layout)
+                                {
+                                    // Dynamic union AABB framing so extended feet (-Z) and upper back (+Z) stay 100% inside frame
+                                    Vector3 uMin = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue);
+                                    Vector3 uMax = new Vector3(float.MinValue, float.MinValue, float.MinValue);
+                                    foreach (var s in smrs)
+                                    {
+                                        if (s == null || !s.enabled || s.sharedMesh == null) continue;
+                                        var vv = BakeMilltinaWorldVerts(s, tmpBake);
+                                        for (int vi = 0; vi < vv.Length; vi += 8) { uMin = Vector3.Min(uMin, vv[vi]); uMax = Vector3.Max(uMax, vv[vi]); }
+                                    }
+                                    foreach (var ps in spawnRes.Renderers)
+                                    {
+                                        if (ps == null || !ps.enabled || ps.sharedMesh == null) continue;
+                                        var vv = BakeWorldVerts(ps, tmpBake);
+                                        for (int vi = 0; vi < vv.Length; vi += 4) { uMin = Vector3.Min(uMin, vv[vi]); uMax = Vector3.Max(uMax, vv[vi]); }
+                                    }
+                                    Vector3 dynCenter = 0.5f * (uMin + uMax);
+                                    Vector3 dynSize = uMax - uMin;
+                                    float tanHalf = Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
+                                    float sideSpanH = Mathf.Max(dynSize.z, dynSize.y) * 0.55f;
+                                    float sideDist = Mathf.Clamp(sideSpanH / tanHalf + dynSize.x * 0.45f, 2.30f, 4.10f);
+                                    float topSpan = Mathf.Sqrt(dynSize.x * dynSize.x + dynSize.z * dynSize.z) * 0.48f;
+                                    float topDist = Mathf.Clamp(Mathf.Max(topSpan, dynSize.y * 0.58f) / tanHalf + 0.35f, 2.25f, 3.90f);
 
-                                // Header bar at very top
-                                string refTag = isLegGrab ? " REF" : "";
-                                string modeTag = isLegGrab ? "LEGGRAB" : recMode.ToString().ToUpperInvariant();
-                                string headerText = $"[{entry.idLabel}{refTag}] {clip.name} | {variantTag.ToUpperInvariant()} | {modeTag} | PARTNER=03-7 INIT";
-                                LipsyncPipelineTool.DrawPixelTextTopDown(combined, 14, 11, 2, headerText, new Color32(255, 240, 160, 255));
+                                    Vector3 pHipsPos = pHipsT != null ? pHipsT.position : activePlugBase;
+                                    Vector3 waistCloseCenter = new Vector3(
+                                        0f,
+                                        0.27f,
+                                        0.5f * (hipsP.z + pHipsPos.z) + 0.03f);
+                                    Vector3 armCloseCenter = new Vector3(
+                                        0f,
+                                        0.25f,
+                                        0.5f * (hipsP.z + pHipsPos.z));
+
+                                    RenderPanelAt(0, 0, dynCenter, 88f, 7f, sideDist, "SIDE FULL");
+                                    RenderPanelAt(1, 0, dynCenter, 36f, 32f, topDist, "TOP-3/4 FULL");
+                                    RenderPanelAt(0, 1, waistCloseCenter, 86f, 6f, 0.92f, "CLOSE-UP SIDE");
+                                    RenderPanelAt(1, 1, armCloseCenter, 40f, 20f, 1.05f, "CLOSE-UP ARM/LEG");
+
+                                    string armTag = Mathf.Abs(solvedArmpitOpenDeg) > 0.1f
+                                        ? $"ARMPIT={Mathf.Abs(solvedArmpitOpenDeg):F0}DEG"
+                                        : "ARMPIT=0";
+                                    string headerText = $"[{entry.idLabel}] {clip.name} | {variantTag.ToUpperInvariant()} | DZ={appliedShiftZ * 1000f:+0;-0}MM SPREAD={solvedLegSpreadDeg:F0} {armTag}";
+                                    LipsyncPipelineTool.DrawPixelTextTopDown(combined, 10, 11, 2, headerText, new Color32(255, 240, 160, 255));
+                                }
+                                else
+                                {
+                                    RenderPanelAt(0, 0, fullCenter, 88f, 8f, 2.15f, "SIDE FULL");
+                                    RenderPanelAt(1, 0, fullCenter, 38f, 16f, 2.20f, "FRONT 3/4");
+                                    RenderPanelAt(2, 0, closeCenter, 68f, 10f, 0.95f, "CLOSE-UP");
+
+                                    string refTag = isLegGrab ? " REF" : "";
+                                    string modeTag = isLegGrab ? "LEGGRAB" : recMode.ToString().ToUpperInvariant();
+                                    string headerText = $"[{entry.idLabel}{refTag}] {clip.name} | {variantTag.ToUpperInvariant()} | {modeTag} | PARTNER=03-7 INIT";
+                                    LipsyncPipelineTool.DrawPixelTextTopDown(combined, 14, 11, 2, headerText, new Color32(255, 240, 160, 255));
+                                }
 
                                 combined.Apply(false);
                                 string fileName = $"{entry.idLabel.Replace('-', '_')}_{clip.name}_{variantTag}.png";
@@ -7274,18 +7977,32 @@ namespace VRGame.Editor.PipelineTools
                             }
 
                             Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                                "SEIZA_PARTNER_INIT_DIAG[{0} {1}]: Mode={2} | Hips=({3:F3},{4:F3},{5:F3}) Chest=({6:F3},{7:F3},{8:F3}) | SockVsPlugBase=({9:+0.0;-0.0},{10:+0.0;-0.0},{11:+0.0;-0.0})mm LatDist={12:F1}mm Depth={13:+0.0;-0.0}mm Dent={14} | ThighTopY={15:F4}m ButtToThighGap={16:+0.0;-0.0}mm | ArmToPartnerMin={17:F1}mm ArmInThighVerts={18} | Png={19} ({20}B)",
-                                entry.idLabel, clip.name, isLegGrab ? "ForearmLegGrab" : recMode.ToString(),
-                                hipsP.x, hipsP.y, hipsP.z, chestP.x, chestP.y, chestP.z,
+                                "SEIZA_PARTNER_INIT_DIAG[{0} {1}]: Mode={2} Avoid={3} | ShiftZ={4:+0.0;-0.0}mm ArchDelta={24:+0.0;-0.0}deg WaistGapZ(raw={5:+0.0;-0.0}->final={6:+0.0;-0.0})mm WaistPen={7} | Spread={8:F0}deg LegMinY={9:F4}m ArmpitOpen={10:+0.0;-0.0}deg | ArmClear={11:+0.0;-0.0}mm(Pen={12}) LowerClear={13:+0.0;-0.0}mm(Pen={14}) | SockVsPlug=({15:+0.0;-0.0},{16:+0.0;-0.0},{17:+0.0;-0.0})mm Lat={18:F1}mm Depth={19:+0.0;-0.0}mm Dent={20} | ButtToThigh={21:+0.0;-0.0}mm | Png={22} ({23}B)",
+                                entry.idLabel, clip.name, isLegGrab ? "ForearmLegGrab" : recMode.ToString(), avoidMode,
+                                appliedShiftZ * 1000f, rawWaistGapZMm, finalWaistGapZMm, waistPenVerts,
+                                solvedLegSpreadDeg, partnerLegMinY, solvedArmpitOpenDeg,
+                                armToPartnerMinMm, armInPartnerThighVerts, lowerLegSignedClearMm, lowerLegSignedPenVerts,
                                 sockDeltaMm.x, sockDeltaMm.y, sockDeltaMm.z, plugLatDistMm, plugDepthMm, dentActive,
-                                midThighTopY, buttToThighGapMm, armToPartnerMinMm, armInPartnerThighVerts,
-                                string.IsNullOrEmpty(outPngNorm) ? "DIAG_ONLY" : Path.GetFileName(outPngNorm), pngBytes));
+                                buttToThighGapMm,
+                                string.IsNullOrEmpty(outPngNorm) ? "DIAG_ONLY" : Path.GetFileName(outPngNorm), pngBytes, appliedArchDeltaDeg));
 
                             if (!firstItem) jsonItems.Append(",");
                             firstItem = false;
                             jsonItems.Append("{");
                             jsonItems.Append("\"id\":\"" + entry.idLabel + "\"");
                             jsonItems.Append(",\"clip\":\"" + clip.name + "\"");
+                            jsonItems.Append(",\"shift_z_mm\":" + (appliedShiftZ * 1000f).ToString("F1", CultureInfo.InvariantCulture));
+                            jsonItems.Append(",\"arch_delta_deg\":" + appliedArchDeltaDeg.ToString("F1", CultureInfo.InvariantCulture));
+                            jsonItems.Append(",\"raw_waist_gap_z_mm\":" + rawWaistGapZMm.ToString("F1", CultureInfo.InvariantCulture));
+                            jsonItems.Append(",\"final_waist_gap_z_mm\":" + finalWaistGapZMm.ToString("F1", CultureInfo.InvariantCulture));
+                            jsonItems.Append(",\"waist_pen_verts\":" + waistPenVerts.ToString(CultureInfo.InvariantCulture));
+                            jsonItems.Append(",\"leg_spread_deg\":" + solvedLegSpreadDeg.ToString("F1", CultureInfo.InvariantCulture));
+                            jsonItems.Append(",\"partner_leg_min_y_m\":" + partnerLegMinY.ToString("F4", CultureInfo.InvariantCulture));
+                            jsonItems.Append(",\"armpit_open_deg\":" + solvedArmpitOpenDeg.ToString("F1", CultureInfo.InvariantCulture));
+                            jsonItems.Append(",\"arm_clear_mm\":" + armToPartnerMinMm.ToString("F1", CultureInfo.InvariantCulture));
+                            jsonItems.Append(",\"arm_pen_verts\":" + armInPartnerThighVerts.ToString(CultureInfo.InvariantCulture));
+                            jsonItems.Append(",\"lower_leg_clear_mm\":" + lowerLegSignedClearMm.ToString("F1", CultureInfo.InvariantCulture));
+                            jsonItems.Append(",\"lower_leg_pen_verts\":" + lowerLegSignedPenVerts.ToString(CultureInfo.InvariantCulture));
                             jsonItems.Append(",\"sock_dx_mm\":" + sockDeltaMm.x.ToString("F1", CultureInfo.InvariantCulture));
                             jsonItems.Append(",\"sock_dy_mm\":" + sockDeltaMm.y.ToString("F1", CultureInfo.InvariantCulture));
                             jsonItems.Append(",\"sock_dz_mm\":" + sockDeltaMm.z.ToString("F1", CultureInfo.InvariantCulture));
@@ -7293,8 +8010,6 @@ namespace VRGame.Editor.PipelineTools
                             jsonItems.Append(",\"plug_depth_mm\":" + plugDepthMm.ToString("F1", CultureInfo.InvariantCulture));
                             jsonItems.Append(",\"dent_active\":" + (dentActive ? "true" : "false"));
                             jsonItems.Append(",\"butt_to_thigh_gap_mm\":" + buttToThighGapMm.ToString("F1", CultureInfo.InvariantCulture));
-                            jsonItems.Append(",\"arm_to_partner_min_mm\":" + armToPartnerMinMm.ToString("F1", CultureInfo.InvariantCulture));
-                            jsonItems.Append(",\"arm_in_thigh_verts\":" + armInPartnerThighVerts.ToString(CultureInfo.InvariantCulture));
                             jsonItems.Append(",\"png_path\":\"" + outPngNorm + "\"");
                             jsonItems.Append(",\"png_bytes\":" + pngBytes.ToString(CultureInfo.InvariantCulture));
                             jsonItems.Append("}");

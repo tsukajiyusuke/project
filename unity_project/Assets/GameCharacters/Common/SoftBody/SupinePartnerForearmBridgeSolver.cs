@@ -134,8 +134,8 @@ namespace VRGame.SoftBody
         private Quaternion _baseLUpperArmRot, _baseRUpperArmRot;
         private int[][] _pelvisVertIndicesPerRenderer;
 
-        private Quaternion _baseNegXUpperLegRot, _baseNegXKneeRot;
-        private Quaternion _basePosXUpperLegRot, _basePosXKneeRot;
+        private Quaternion _baseNegXUpperLegRot, _baseNegXKneeRot, _baseNegXFootLocalRot;
+        private Quaternion _basePosXUpperLegRot, _basePosXKneeRot, _basePosXFootLocalRot;
         private Vector3 _negXThighDirBase, _negXShinDirBase, _negXLegFwdBase;
         private Vector3 _posXThighDirBase, _posXShinDirBase, _posXLegFwdBase;
 
@@ -330,8 +330,10 @@ namespace VRGame.SoftBody
 
             _baseNegXUpperLegRot = _negXUpperLeg.rotation;
             _baseNegXKneeRot = _negXKnee.rotation;
+            _baseNegXFootLocalRot = _negXFoot.localRotation;
             _basePosXUpperLegRot = _posXUpperLeg.rotation;
             _basePosXKneeRot = _posXKnee.rotation;
+            _basePosXFootLocalRot = _posXFoot.localRotation;
 
             _negXThighDirBase = (_negXKnee.position - _negXUpperLeg.position).normalized;
             _negXShinDirBase  = (_negXFoot.position - _negXKnee.position).normalized;
@@ -742,6 +744,174 @@ namespace VRGame.SoftBody
         {
             if (!IsInitialized) throw new InvalidOperationException("SupinePartnerForearmBridgeSolver is not initialized.");
             ApplyBridgeAndLegs(SolvedMinArchDeg, ActiveConfig.KneeOutwardDeg);
+        }
+
+        /// <summary>
+        /// Statelessly poses the supine partner at SolvedMinArchDeg + SolvedPelvisTiltDeg shifted along +Z by
+        /// <paramref name="worldShiftZ"/> (away from Milltina's torso) with both legs naturally EXTENDED outward
+        /// (foot soles NOT planted flat on the floor; heels/calves gently floor-grounded at <paramref name="heelTargetFloorY"/>).
+        /// Does not mutate FixedUpperBackPos or affect existing ApplyLowestPose / StepPose callers.
+        /// </summary>
+        public void ApplyExtendedLegsPose(
+            float legSpreadDeg,
+            float worldShiftZ,
+            float kneeFlexDeg,
+            float heelTargetFloorY,
+            out float legMinY,
+            Mesh reusableBakeMesh = null,
+            float archDeltaDeg = 0f)
+        {
+            if (!IsInitialized) throw new InvalidOperationException("SupinePartnerForearmBridgeSolver is not initialized.");
+
+            float archDeg = Mathf.Clamp(SolvedMinArchDeg + archDeltaDeg, 10f, 65f);
+            if (_neck != null && _upperChest != null)
+            {
+                _hips.rotation = Quaternion.AngleAxis(archDeg * 1.12f + SolvedPelvisTiltDeg, Vector3.right) * _baseHipsRot;
+                _spine.rotation = Quaternion.AngleAxis(archDeg * 1.00f, Vector3.right) * _baseSpineRot;
+                _chest.rotation = Quaternion.AngleAxis(archDeg * 0.72f, Vector3.right) * _baseChestRot;
+                _upperChest.rotation = Quaternion.AngleAxis(archDeg * 0.28f, Vector3.right) * _baseUpperChestRot;
+                _neck.rotation = FixedUpperBackRot;
+            }
+            else if (_upperChest != null)
+            {
+                _hips.rotation = Quaternion.AngleAxis(archDeg * 1.15f + SolvedPelvisTiltDeg, Vector3.right) * _baseHipsRot;
+                _spine.rotation = Quaternion.AngleAxis(archDeg * 0.95f, Vector3.right) * _baseSpineRot;
+                _chest.rotation = Quaternion.AngleAxis(archDeg * 0.62f, Vector3.right) * _baseChestRot;
+                _upperChest.rotation = FixedUpperBackRot;
+            }
+            else
+            {
+                _hips.rotation = Quaternion.AngleAxis(archDeg * 1.12f + SolvedPelvisTiltDeg, Vector3.right) * _baseHipsRot;
+                _spine.rotation = Quaternion.AngleAxis(archDeg * 0.72f, Vector3.right) * _baseSpineRot;
+                _chest.rotation = FixedUpperBackRot;
+            }
+
+            if (_pLUpperArm != null) _pLUpperArm.rotation = _baseLUpperArmRot;
+            if (_pRUpperArm != null) _pRUpperArm.rotation = _baseRUpperArmRot;
+
+            Vector3 targetUpperBackPos = FixedUpperBackPos + new Vector3(0f, 0f, worldShiftZ);
+            Vector3 upperBackDrift = targetUpperBackPos - _upperBackAnchor.position;
+            _hips.position += upperBackDrift;
+
+            float spreadRad = Mathf.Clamp(legSpreadDeg, 4f, 65f) * Mathf.Deg2Rad;
+            float flexRad = Mathf.Clamp(kneeFlexDeg, 1f, 35f) * Mathf.Deg2Rad;
+
+            void PoseBothExtendedLegs(float ankleY)
+            {
+                PoseSingleExtendedLeg(
+                    _negXUpperLeg, _negXKnee, _negXFoot,
+                    _baseNegXUpperLegRot, _baseNegXKneeRot, _baseNegXFootLocalRot,
+                    _negXThighDirBase, _negXShinDirBase, _negXLegFwdBase,
+                    sideSign: -1f, spreadRad: spreadRad, flexRad: flexRad, targetAnkleY: ankleY);
+
+                PoseSingleExtendedLeg(
+                    _posXUpperLeg, _posXKnee, _posXFoot,
+                    _basePosXUpperLegRot, _basePosXKneeRot, _basePosXFootLocalRot,
+                    _posXThighDirBase, _posXShinDirBase, _posXLegFwdBase,
+                    sideSign: +1f, spreadRad: spreadRad, flexRad: flexRad, targetAnkleY: ankleY);
+            }
+
+            Mesh tmp = reusableBakeMesh ?? new Mesh();
+            legMinY = 0f;
+            try
+            {
+                float ankleY = 0.068f;
+                for (int pass = 0; pass < 3; pass++)
+                {
+                    PoseBothExtendedLegs(ankleY);
+                    float measuredMinY = float.MaxValue;
+                    float legZoneMaxZ = _hips.position.z - 0.12f;
+                    foreach (var s in PartnerRenderers)
+                    {
+                        if (s == null || !s.enabled || s.sharedMesh == null) continue;
+                        var verts = BakeWorldVerts(s, tmp);
+                        for (int i = 0; i < verts.Length; i++)
+                        {
+                            Vector3 v = verts[i];
+                            if (v.z < legZoneMaxZ && v.y < measuredMinY)
+                                measuredMinY = v.y;
+                        }
+                    }
+                    if (measuredMinY >= float.MaxValue * 0.5f) break;
+                    legMinY = measuredMinY;
+                    float errY = heelTargetFloorY - measuredMinY;
+                    if (Mathf.Abs(errY) < 0.0015f) break;
+                    ankleY = Mathf.Clamp(ankleY + errY, 0.030f, 0.220f);
+                }
+            }
+            finally
+            {
+                if (reusableBakeMesh == null) UnityEngine.Object.DestroyImmediate(tmp);
+            }
+        }
+
+        private static void PoseSingleExtendedLeg(
+            Transform upperLeg,
+            Transform knee,
+            Transform foot,
+            Quaternion baseUpperRot,
+            Quaternion baseKneeRot,
+            Quaternion baseFootLocalRot,
+            Vector3 baseThighDir,
+            Vector3 baseShinDir,
+            Vector3 baseLegFwd,
+            float sideSign,
+            float spreadRad,
+            float flexRad,
+            float targetAnkleY)
+        {
+            Vector3 H = upperLeg.position;
+            float l1 = Vector3.Distance(upperLeg.position, knee.position);
+            float l2 = Vector3.Distance(knee.position, foot.position);
+            if (l1 < 1e-4f || l2 < 1e-4f) return;
+
+            float d = Mathf.Sqrt(Mathf.Max(1e-6f, l1 * l1 + l2 * l2 + 2f * l1 * l2 * Mathf.Cos(flexRad)));
+            d = Mathf.Clamp(d, Mathf.Abs(l1 - l2) + 0.015f, (l1 + l2) * 0.997f);
+
+            float dy = Mathf.Clamp(targetAnkleY - H.y, -d * 0.70f, d * 0.40f);
+            float horizLen = Mathf.Sqrt(Mathf.Max(1e-5f, d * d - dy * dy));
+            Vector3 horizDir = new Vector3(sideSign * Mathf.Sin(spreadRad), 0f, -Mathf.Cos(spreadRad));
+            Vector3 F = H + horizDir * horizLen + new Vector3(0f, dy, 0f);
+
+            Vector3 u = (F - H).normalized;
+            // Relaxed supine kneecap direction: upward (+Y) with gentle 12 deg external hip roll (keeps upper thigh low under hands)
+            float rollRad = 12f * Mathf.Deg2Rad;
+            Vector3 rawPole = new Vector3(sideSign * Mathf.Sin(rollRad), Mathf.Cos(rollRad), 0f);
+            Vector3 v = Vector3.ProjectOnPlane(rawPole, u);
+            if (v.sqrMagnitude < 1e-5f) v = Vector3.up;
+            v.Normalize();
+
+            float cosA = Mathf.Clamp((l1 * l1 + d * d - l2 * l2) / (2f * l1 * d), -1f, 1f);
+            float sinA = Mathf.Sqrt(Mathf.Max(0f, 1f - cosA * cosA));
+            Vector3 K = H + u * (l1 * cosA) + v * (l1 * sinA);
+
+            Vector3 newThighDir = (K - H).normalized;
+            Vector3 newShinDir  = (F - K).normalized;
+
+            Quaternion qThighAim = Quaternion.FromToRotation(baseThighDir, newThighDir);
+            Vector3 aimedFwd = Vector3.ProjectOnPlane(qThighAim * baseLegFwd, newThighDir);
+            Vector3 targetThighFwd = Vector3.ProjectOnPlane(v, newThighDir);
+            Quaternion qThighTwist = Quaternion.identity;
+            if (aimedFwd.sqrMagnitude > 1e-5f && targetThighFwd.sqrMagnitude > 1e-5f)
+            {
+                float tw = Vector3.SignedAngle(aimedFwd.normalized, targetThighFwd.normalized, newThighDir);
+                qThighTwist = Quaternion.AngleAxis(tw, newThighDir);
+            }
+            upperLeg.rotation = qThighTwist * qThighAim * baseUpperRot;
+
+            Quaternion qShinAim = Quaternion.FromToRotation(baseShinDir, newShinDir);
+            Vector3 aimedShinFwd = Vector3.ProjectOnPlane(qShinAim * baseLegFwd, newShinDir);
+            Vector3 targetShinFwd = Vector3.ProjectOnPlane(v, newShinDir);
+            Quaternion qShinTwist = Quaternion.identity;
+            if (aimedShinFwd.sqrMagnitude > 1e-5f && targetShinFwd.sqrMagnitude > 1e-5f)
+            {
+                float twS = Vector3.SignedAngle(aimedShinFwd.normalized, targetShinFwd.normalized, newShinDir);
+                qShinTwist = Quaternion.AngleAxis(twS, newShinDir);
+            }
+            knee.rotation = qShinTwist * qShinAim * baseKneeRot;
+
+            // Keep foot in natural relaxed supine orientation (soles NOT planted flat on floor!)
+            foot.localRotation = baseFootLocalRot;
         }
 
         /// <summary>
