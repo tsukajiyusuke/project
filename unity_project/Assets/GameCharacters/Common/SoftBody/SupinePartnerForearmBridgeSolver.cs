@@ -1183,13 +1183,14 @@ namespace VRGame.SoftBody
                 float nativeLumbarDelta = _nativeSpinePitchDeg - _nativeHipsPitchDeg;
                 bool lockHorizontalPelvis = maxPelvisMeshTiltDeg < 100f;
                 float clampedHipsWorldMax = _nativeHipsPitchDeg + maxPelvisMeshTiltDeg;
+                float clampedHipsWorldMin = Mathf.Max(_nativeHipsPitchDeg - 20.0f, Mathf.Min(_nativeHipsPitchDeg - 4.0f, clampedHipsWorldMax - 4.0f));
                 GravitySpineAngles ClampAngles(GravitySpineAngles a)
                 {
                     if (lockHorizontalPelvis)
                     {
-                        // Keep partner pelvis/waist mesh strictly horizontal (<= maxPelvisMeshTiltDeg from canonical flat supine _baseHipsRot)
+                        // Keep partner pelvis/waist mesh within [clampedHipsWorldMin, clampedHipsWorldMax]
                         // while allowing Spine -> Chest -> UpperChest to drape smoothly down onto the floor under gravity.
-                        a.HipsDeg = Mathf.Clamp(a.HipsDeg, _nativeHipsPitchDeg - 4.0f, clampedHipsWorldMax);
+                        a.HipsDeg = Mathf.Clamp(a.HipsDeg, clampedHipsWorldMin, clampedHipsWorldMax);
                         a.UpperChestDeg = Mathf.Clamp(a.UpperChestDeg, 0.0f, 12.0f);
                         a.ChestDeg = Mathf.Clamp(a.ChestDeg, Mathf.Max(0f, a.UpperChestDeg - 2f), Mathf.Min(58f, a.UpperChestDeg + 50f));
                         a.SpineDeg = Mathf.Clamp(a.SpineDeg, Mathf.Max(0f, a.ChestDeg - 12f), Mathf.Min(68f, a.ChestDeg + 42f));
