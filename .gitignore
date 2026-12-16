@@ -83,6 +83,9 @@ unity_project/Assets/GameCharacters/Common/Motions/Kimodo_Grind_v*.meta
 *secret*.json
 *token*.json
 
+# Local daily code review exchange files (shared across branches, never commit)
+reviews/
+
 # OS / Editor metadata
 .DS_Store
 Thumbs.db

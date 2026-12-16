@@ -44,3 +44,7 @@
 - コミット＆プッシュ前に `git status --short` で機密情報・`.unitypackage`・VRC関連ファイル・100MB超の非LFSファイルが含まれていないことを必ず確認する（Unity バッチ起動後は `.\scripts\clean_unity_noise.ps1` を実行）。
 - `git push --force` や `git reset --hard` などの破壊的操作は、ユーザーの明示的な許可なく実行しない。
 - プッシュが認証エラーやコンフリクト等で失敗した場合は、強制プッシュせずその場で停止してエラー内容を報告する。
+- **ローカル日次レビュー連携（`reviews/`）**: 日次レビューは `.gitignore` 除外のローカル `reviews/` で連携し（旧 `.github/workflows/daily_review_mail.yml` は廃止・再作成禁止）、Windows版Gemini が `reviews/daily_review.txt` に指摘を出力する（`STATUS: RESOLVED` なら上書き、未対応の `STATUS: OPEN` なら末尾追記）。
+- **レビュー対応の2段階承認ゲート（厳守）**: レビュー対応を指示された際は、**① まずコードを変更せずに `reviews/daily_review.txt` の各指摘の妥当性と仕様確認事項への推奨案を判定・提示して必ず停止（STOP）し、人間の許可を待つ**。
+- **承認後の修正・完了記録**: **② 人間の許可が出た項目のみを修正・定量検証（`RESULT_JSON:` 確認／`clean_unity_noise.ps1` 実行）し、同フォルダの `reviews/review_response.txt` に「採否・修正内容・見送り理由・検証結果・コミットハッシュ」をまとめた上で、`reviews/daily_review.txt` 先頭を `STATUS: RESOLVED` に更新する**。
+- **C# 編集時の索引同期**: C#（特に `PipelineTools/*.cs`）の行数が大きく変わる編集時は `references/cli_tools.md` の行番号索引を必ず同期する。
