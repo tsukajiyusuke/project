@@ -6823,10 +6823,16 @@ namespace VRGame.Editor.PipelineTools
                 float wsitThighSpreadDeg = float.Parse(GetArg(args, "-wsitThighSpreadDeg", "10.0"), CultureInfo.InvariantCulture);
                 float wsitThighInternalRollDeg = float.Parse(GetArg(args, "-wsitThighInternalRollDeg", "52.0"), CultureInfo.InvariantCulture);
                 float wsitShinOutDeg = float.Parse(GetArg(args, "-wsitShinOutDeg", "32.0"), CultureInfo.InvariantCulture);
-                float wsitShinRollDeg = float.Parse(GetArg(args, "-wsitShinRollDeg", "72.0"), CultureInfo.InvariantCulture);
-                float wsitFootPlantarDeg = float.Parse(GetArg(args, "-wsitFootPlantarDeg", "66.0"), CultureInfo.InvariantCulture);
-                float wsitFootOutDeg = float.Parse(GetArg(args, "-wsitFootOutDeg", "12.0"), CultureInfo.InvariantCulture);
+                float wsitShinRollDeg = float.Parse(GetArg(args, "-wsitShinRollDeg", "84.0"), CultureInfo.InvariantCulture);
+                float wsitFootPlantarDeg = float.Parse(GetArg(args, "-wsitFootPlantarDeg", "10.0"), CultureInfo.InvariantCulture);
+                float wsitFootOutDeg = float.Parse(GetArg(args, "-wsitFootOutDeg", "0.0"), CultureInfo.InvariantCulture);
                 float wsitButtSinkM = float.Parse(GetArg(args, "-wsitButtSinkMm", "2.0"), CultureInfo.InvariantCulture) * 0.001f;
+                float breastForwardStretch = float.Parse(GetArg(args, "-breastForwardStretch", "0.0"), CultureInfo.InvariantCulture);
+                float breastForwardSlideM = float.Parse(GetArg(args, "-breastForwardSlideCm", "0.0"), CultureInfo.InvariantCulture) * 0.01f;
+                float breastDroopPitchDeg = float.Parse(GetArg(args, "-breastDroopPitchDeg", "0.0"), CultureInfo.InvariantCulture);
+                bool conformFingersToBreast = string.Equals(GetArg(args, "-conformFingersToBreast", "false"), "true", StringComparison.OrdinalIgnoreCase);
+                float fingerWristFlexDeg = float.Parse(GetArg(args, "-fingerWristFlexDeg", "-8.0"), CultureInfo.InvariantCulture);
+                float fingerClearM = float.Parse(GetArg(args, "-fingerClearMm", "1.5"), CultureInfo.InvariantCulture) * 0.001f;
                 float partnerMaxPelvisTiltDeg = float.Parse(GetArg(args, "-partnerMaxPelvisTiltDeg", "999.0"), CultureInfo.InvariantCulture);
                 string partnerPlugAnchorMode = GetArg(args, "-partnerPlugAnchorMode", "crotchHeadward3cm");
                 bool isCrotchUpAnchor = string.Equals(partnerPlugAnchorMode, "crotchUp3cm", StringComparison.OrdinalIgnoreCase);
@@ -6986,10 +6992,14 @@ namespace VRGame.Editor.PipelineTools
                     Quaternion ComputeInvRestFoot(Transform ft, Transform toes)
                     {
                         if (ft == null) return Quaternion.identity;
-                        Vector3 fwd0 = toes != null ? Vector3.ProjectOnPlane(toes.position - ft.position, Vector3.up) : Vector3.forward;
+                        // Align frame +Z to true Foot->Toes bone axis so plantarDeg=0 yields an exact 90-deg neutral ankle!
+                        Vector3 fwd0 = toes != null ? (toes.position - ft.position) : Vector3.forward;
                         if (fwd0.sqrMagnitude < 1e-5f) fwd0 = Vector3.forward;
                         else fwd0.Normalize();
-                        return Quaternion.Inverse(Quaternion.LookRotation(fwd0, Vector3.up)) * ft.rotation;
+                        Vector3 up0 = Vector3.ProjectOnPlane(Vector3.up, fwd0);
+                        if (up0.sqrMagnitude < 1e-5f) up0 = Vector3.up;
+                        else up0.Normalize();
+                        return Quaternion.Inverse(Quaternion.LookRotation(fwd0, up0)) * ft.rotation;
                     }
                     Quaternion invRestUL_L = ComputeInvRestLimb(mLUpperLegT, mLKneeT);
                     Quaternion invRestUL_R = ComputeInvRestLimb(mRUpperLegT, mRKneeT);
@@ -7554,6 +7564,10 @@ namespace VRGame.Editor.PipelineTools
                             ctrl.ClearExternalBreastHolds();
                             ctrl.ClearExternalPlugCapsule();
                             ctrl.ClearExternalSupportSurface();
+                            if (!isLegGrab && (breastForwardStretch > 1e-4f || breastForwardSlideM > 1e-5f || Mathf.Abs(breastDroopPitchDeg) > 1e-3f))
+                                ctrl.SetExternalForwardStretch(breastForwardStretch, breastForwardSlideM, breastDroopPitchDeg);
+                            else
+                                ctrl.ClearExternalForwardStretch();
                             ctrl.SetExtraUnderSupportCradle(0f, 0f, 0f, 0f, 1.0f, 0f);
                             SoftBodyContactSource.ClearAllRegistered();
                             ctrl.ResetSimulationState();
@@ -7561,6 +7575,10 @@ namespace VRGame.Editor.PipelineTools
                             if (hasModeOverride) rig.SetContactModeOverride(true, recMode);
                             else rig.ClearContactModeOverride();
                             rig.ClearJointAngleOverrides();
+                            if (!isLegGrab && conformFingersToBreast)
+                                rig.SetLiveFingerBreastConform(true, fingerClearM, fingerWristFlexDeg);
+                            else
+                                rig.ClearLiveFingerBreastConform();
                             rig.ResetWeightsImmediate(fitW, fitW, squeeze, liftGain, fitW, underLift);
                             rig.SetInteractionTargets(fitW, fitW, squeeze, liftGain, 10f, fitW, underLift, CleavageSocketMode.Normal);
 
@@ -7601,8 +7619,8 @@ namespace VRGame.Editor.PipelineTools
                                 float thighSpreadRad = Mathf.Clamp(wsitThighSpreadDeg, -4f, 45f) * Mathf.Deg2Rad;
                                 float thighRollRad = Mathf.Clamp(wsitThighInternalRollDeg, 0f, 85f) * Mathf.Deg2Rad;
                                 float shinOutRad = Mathf.Clamp(wsitShinOutDeg, 5f, 75f) * Mathf.Deg2Rad;
-                                float shinRollRad = Mathf.Clamp(wsitShinRollDeg, 0f, 88f) * Mathf.Deg2Rad;
-                                float plantarRad = Mathf.Clamp(plantarDeg, 15f, 82f) * Mathf.Deg2Rad;
+                                float shinRollRad = Mathf.Clamp(wsitShinRollDeg, 0f, 92f) * Mathf.Deg2Rad;
+                                float plantarRad = Mathf.Clamp(plantarDeg, -15f, 82f) * Mathf.Deg2Rad;
 
                                 void PoseSingleWSitLeg(
                                     Transform uLeg, Transform knee, Transform foot, Transform toes,
@@ -7643,7 +7661,7 @@ namespace VRGame.Editor.PipelineTools
                                     sFwd = Vector3.ProjectOnPlane(sFwd, sDown).normalized;
                                     knee.rotation = Quaternion.LookRotation(sFwd, -sDown) * invLL;
 
-                                    // Pure anatomical plantarflexion in shin plane + optional outward yaw along floor
+                                    // Natural dorsiflexed/relaxed ankle in shin plane + optional outward yaw, keeping toes flush with floor (no floor poke)
                                     Vector3 footFwdRaw = Mathf.Cos(plantarRad) * sFwd + Mathf.Sin(plantarRad) * sDown;
                                     Vector3 footUpRaw  = Mathf.Cos(plantarRad) * (-sDown) + Mathf.Sin(plantarRad) * sFwd;
                                     if (Mathf.Abs(wsitFootOutDeg) > 1e-3f)
@@ -7653,6 +7671,8 @@ namespace VRGame.Editor.PipelineTools
                                         footFwdRaw = qOut * footFwdRaw;
                                         footUpRaw  = qOut * footUpRaw;
                                     }
+                                    if (footFwdRaw.y < -0.04f)
+                                        footFwdRaw.y = -0.04f;
                                     Vector3 footFwd = footFwdRaw.normalized;
                                     Vector3 footUp = Vector3.ProjectOnPlane(footUpRaw, footFwd);
                                     if (footUp.sqrMagnitude < 1e-5f) footUp = sFwd;
@@ -7786,10 +7806,6 @@ namespace VRGame.Editor.PipelineTools
                                             curHipsY  = Mathf.Clamp(curHipsY  + errButt  * 0.85f, 0.055f, 0.165f);
                                             curKneeY  = Mathf.Clamp(curKneeY  + errKnee  * 0.85f, 0.028f, 0.095f);
                                             curAnkleY = Mathf.Clamp(curAnkleY + errAnkle * 0.85f, 0.022f, 0.090f);
-
-                                            // If foot dips noticeably below calf (toes poking floor), relax plantarflexion gently
-                                            if (footMinY < 100f && calfMinY < 100f && footMinY < calfMinY - 0.004f)
-                                                curPlantar = Mathf.Clamp(curPlantar + 4.0f, 35f, 80f);
 
                                             if (Mathf.Abs(errButt) < 0.0012f && Mathf.Abs(errKnee) < 0.0012f && Mathf.Abs(errAnkle) < 0.0015f)
                                                 break;
@@ -8566,13 +8582,95 @@ namespace VRGame.Editor.PipelineTools
 
                                         Vector3 kLp = mLKneeT.position, fLp = mLFootT.position;
                                         Vector3 tLp = mLToesT != null ? mLToesT.position : fLp;
+                                        float ankleAngDeg = mLToesT != null ? Vector3.Angle(kLp - fLp, tLp - fLp) : 0f;
                                         Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                                            "SEIZA_MILLTINA_WSIT[{0}]: MinY(Butt={1:F4} Thigh={2:F4} Calf={3:F4} Foot={4:F4}..{5:F4})m | Solved(HipsY={6:F4} KneeY={7:F4} AnkleY={8:F4} Plantar={9:F1}deg) | LJoints(Knee=({10:F3},{11:F3},{12:F3}) Foot=({13:F3},{14:F3},{15:F3}) Toes=({16:F3},{17:F3},{18:F3})) | SelfCheck(ThighLRGap={19:+0.0;-0.0}mm Pen={20} | ThighCalfClear={21:+0.0;-0.0}mm Pen={22})",
+                                            "SEIZA_MILLTINA_WSIT[{0}]: MinY(Butt={1:F4} Thigh={2:F4} Calf={3:F4} Foot={4:F4}..{5:F4})m | Solved(HipsY={6:F4} KneeY={7:F4} AnkleY={8:F4} Plantar={9:F1}deg AnkleAng={23:F1}deg) | LJoints(Knee=({10:F3},{11:F3},{12:F3}) Foot=({13:F3},{14:F3},{15:F3}) Toes=({16:F3},{17:F3},{18:F3})) | SelfCheck(ThighLRGap={19:+0.0;-0.0}mm Pen={20} | ThighCalfClear={21:+0.0;-0.0}mm Pen={22})",
                                             entry.idLabel,
                                             wButtMinY, wThighMinY, wCalfMinY, wFootMinY, wFootMaxY,
                                             wsitSolvedHipsY, wsitSolvedKneeY, wsitSolvedAnkleY, wsitSolvedPlantarDeg,
                                             kLp.x, kLp.y, kLp.z, fLp.x, fLp.y, fLp.z, tLp.x, tLp.y, tLp.z,
-                                            thighLRMinXGap, thighLRPen, thighCalfMinDistMm, thighCalfPen));
+                                            thighLRMinXGap, thighLRPen, thighCalfMinDistMm, thighCalfPen, ankleAngDeg));
+                                    }
+
+                                    // Exact baked-mesh hand/finger-to-breast contact audit (palm, thumb, all 4 fingers)
+                                    if (!isLegGrab && bodySmr != null && ctrl.breastLeft != null)
+                                    {
+                                        bodySmr.BakeMesh(tmpBake, true);
+                                        tmpBake.RecalculateNormals();
+                                        var bVerts = tmpBake.vertices;
+                                        var bNorms = tmpBake.normals;
+                                        var bL2W = bodySmr.transform.localToWorldMatrix;
+                                        var bBones = bodySmr.bones;
+                                        var bBws = bodySmr.sharedMesh.boneWeights;
+                                        var bLSet = new HashSet<int>();
+                                        var bLTree = new HashSet<Transform>(ctrl.breastLeft.GetComponentsInChildren<Transform>(true));
+                                        for (int bi = 0; bi < bBones.Length; bi++)
+                                            if (bBones[bi] != null && bLTree.Contains(bBones[bi])) bLSet.Add(bi);
+                                        var lBreastPos = new List<Vector3>(512);
+                                        var lBreastNrm = new List<Vector3>(512);
+                                        float breastMaxZ = -999f;
+                                        for (int vi = 0; vi < bBws.Length; vi++)
+                                        {
+                                            var bw = bBws[vi];
+                                            float wb = (bLSet.Contains(bw.boneIndex0) ? bw.weight0 : 0f) +
+                                                       (bLSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f) +
+                                                       (bLSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f) +
+                                                       (bLSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                                            if (wb >= 0.35f)
+                                            {
+                                                Vector3 pw = bL2W.MultiplyPoint3x4(bVerts[vi]);
+                                                Vector3 nw = bL2W.MultiplyVector(bNorms[vi]).normalized;
+                                                lBreastPos.Add(pw);
+                                                lBreastNrm.Add(nw);
+                                                if (pw.z > breastMaxZ) breastMaxZ = pw.z;
+                                            }
+                                        }
+                                        float MeasurePointGapMm(Vector3 ptW, float skinRadM)
+                                        {
+                                            float bestSq = float.MaxValue;
+                                            int bestI = -1;
+                                            for (int i = 0; i < lBreastPos.Count; i++)
+                                            {
+                                                float sq = (ptW - lBreastPos[i]).sqrMagnitude;
+                                                if (sq < bestSq) { bestSq = sq; bestI = i; }
+                                            }
+                                            if (bestI < 0) return 999f;
+                                            Vector3 diff = ptW - lBreastPos[bestI];
+                                            float sDot = Vector3.Dot(diff, lBreastNrm[bestI]);
+                                            float signedM = sDot < 0f ? sDot : Mathf.Sqrt(bestSq);
+                                            return (signedM - skinRadM) * 1000f;
+                                        }
+                                        Transform lh = animator.GetBoneTransform(HumanBodyBones.LeftHand);
+                                        Transform lIdxP = animator.GetBoneTransform(HumanBodyBones.LeftIndexProximal);
+                                        Transform lIdxI = animator.GetBoneTransform(HumanBodyBones.LeftIndexIntermediate);
+                                        Transform lIdxD = animator.GetBoneTransform(HumanBodyBones.LeftIndexDistal);
+                                        Transform lMidP = animator.GetBoneTransform(HumanBodyBones.LeftMiddleProximal);
+                                        Transform lMidI = animator.GetBoneTransform(HumanBodyBones.LeftMiddleIntermediate);
+                                        Transform lMidD = animator.GetBoneTransform(HumanBodyBones.LeftMiddleDistal);
+                                        Transform lRngI = animator.GetBoneTransform(HumanBodyBones.LeftRingIntermediate);
+                                        Transform lRngD = animator.GetBoneTransform(HumanBodyBones.LeftRingDistal);
+                                        Transform lLitI = animator.GetBoneTransform(HumanBodyBones.LeftLittleIntermediate);
+                                        Transform lLitD = animator.GetBoneTransform(HumanBodyBones.LeftLittleDistal);
+                                        Transform lThD  = animator.GetBoneTransform(HumanBodyBones.LeftThumbDistal);
+                                        Vector3 palmMid = (lh != null && lMidP != null) ? Vector3.Lerp(lh.position, lMidP.position, 0.5f) : (lh != null ? lh.position : Vector3.zero);
+                                        float TipGap(Transform iT, Transform dT)
+                                        {
+                                            if (iT == null || dT == null) return 999f;
+                                            Vector3 tip = dT.position + (dT.position - iT.position) * 0.82f;
+                                            return MeasurePointGapMm(tip, 0.0055f);
+                                        }
+                                        float palmGap = MeasurePointGapMm(palmMid, 0.011f);
+                                        float knkGap  = lMidP != null ? MeasurePointGapMm(lMidP.position, 0.009f) : 999f;
+                                        float idxTip  = TipGap(lIdxI, lIdxD);
+                                        float midTip  = TipGap(lMidI, lMidD);
+                                        float rngTip  = TipGap(lRngI, lRngD);
+                                        float litTip  = TipGap(lLitI, lLitD);
+                                        float thmGap  = lThD != null ? MeasurePointGapMm(lThD.position, 0.0065f) : 999f;
+                                        Vector3 bs = ctrl.breastLeft.localScale;
+                                        Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                                            "SEIZA_HAND_BREAST_FIT[{0}]: BreastScale=({1:F3},{2:F3},{3:F3}) Vol={4:F3} BreastMaxZ={5:F4}m | GapsMm(Palm={6:+0.0;-0.0} Knuckle={7:+0.0;-0.0} IdxTip={8:+0.0;-0.0} MidTip={9:+0.0;-0.0} RngTip={10:+0.0;-0.0} LitTip={11:+0.0;-0.0} Thumb={12:+0.0;-0.0})",
+                                            entry.idLabel, bs.x, bs.y, bs.z, bs.x * bs.y * bs.z, breastMaxZ,
+                                            palmGap, knkGap, idxTip, midTip, rngTip, litTip, thmGap));
                                     }
 
                                     // Print sagittal side-profile (Z -> Partner underside Y vs Milltina thigh/knee top Y) and partner spine bone positions
@@ -8905,10 +9003,12 @@ namespace VRGame.Editor.PipelineTools
 
                     rig.ClearContactModeOverride();
                     rig.ClearJointAngleOverrides();
+                    rig.ClearLiveFingerBreastConform();
                     rig.ResetWeightsImmediate(0f, 0f, 0f, 0f, 0f, 0f);
                     ctrl.ClearExternalBreastHolds();
                     ctrl.ClearExternalPlugCapsule();
                     ctrl.ClearExternalSupportSurface();
+                    ctrl.ClearExternalForwardStretch();
                     ctrl.SetExtraUnderSupportCradle(0f, 0f, 0f, 0f, 1.0f, 0f);
                     SoftBodyContactSource.ClearAllRegistered();
                     gpz.worldPlugTransform = null;

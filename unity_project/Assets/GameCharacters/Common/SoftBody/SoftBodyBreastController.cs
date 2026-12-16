@@ -216,6 +216,9 @@ namespace VRGame.SoftBody
         private float _extSupportSurfaceY;
         private float _extSupportLiftShare = 0.45f;
         private float _extSupportSquishGain = 0.85f;
+        private float _extForwardStretch;
+        private float _extForwardSlideMeters;
+        private float _extForwardDroopPitchDeg;
 
         public float LastPlugContactPenL { get; private set; }
         public float LastPlugContactPenR { get; private set; }
@@ -241,6 +244,24 @@ namespace VRGame.SoftBody
             _extSupportSurfaceEnabled = false;
             LastSupportPenL = 0f;
             LastSupportPenR = 0f;
+        }
+
+        /// <summary>
+        /// Optional volume-preserving forward droop/stretch (same mass-preserving axial stretch + radial shrink
+        /// + forward slide formula used in 03-7 ForearmLegGrab). Defaults to 0 -> 100% bit-identical for all existing states.
+        /// </summary>
+        public void SetExternalForwardStretch(float axialStretch = 0f, float forwardSlideMeters = 0f, float droopPitchDeg = 0f)
+        {
+            _extForwardStretch = Mathf.Clamp(axialStretch, 0f, 0.45f);
+            _extForwardSlideMeters = Mathf.Clamp(forwardSlideMeters, 0f, 0.045f);
+            _extForwardDroopPitchDeg = Mathf.Clamp(droopPitchDeg, -15f, 25f);
+        }
+
+        public void ClearExternalForwardStretch()
+        {
+            _extForwardStretch = 0f;
+            _extForwardSlideMeters = 0f;
+            _extForwardDroopPitchDeg = 0f;
         }
 
         /// <summary>
@@ -1464,12 +1485,13 @@ namespace VRGame.SoftBody
                 st.hasExternalHoldWorldAnchor = false;
             }
 
-            totalPosOffsetChest = restPosOffset + parallelOffsetChest + gravityDeltaChest + contactPushChest + selfLimbRootPushChest + st.grabOffsetLocal + selfGrabRootChest + extraCradlePosChest + extHoldPosChest;
+            Vector3 extFwdSlidePosChest = _extForwardSlideMeters > 1e-5f ? (Vector3.forward * _extForwardSlideMeters) : Vector3.zero;
+            totalPosOffsetChest = restPosOffset + parallelOffsetChest + gravityDeltaChest + contactPushChest + selfLimbRootPushChest + st.grabOffsetLocal + selfGrabRootChest + extraCradlePosChest + extHoldPosChest + extFwdSlidePosChest;
             float supinePosAllowance = supineSmooth * gravWeight * (preset.supineBackwardSinkMeters + preset.supineOutwardSlideMeters);
             float pronePosAllowance = proneSmooth * gravWeight * preset.proneInwardSlideMeters;
             float selfLimbPosAllowance = st.smoothedSelfLimbPush.sqrMagnitude > 1e-7f ? Mathf.Max(maxSelfBack, maxSelfLat) : 0f;
             float selfGrabPosAllowance = st.smoothedSelfGrabOffset.sqrMagnitude > 1e-7f ? (0.018f + 0.005f * Mathf.Clamp01((_selfGrabLiftGain - 1.60f) / 0.70f)) : 0f;
-            float extRidePosAllowance = dynamicRideSurface ? (extSupportUpLiftY + extSupportFwdSlide) : 0f;
+            float extRidePosAllowance = (dynamicRideSurface ? (extSupportUpLiftY + extSupportFwdSlide) : 0f) + Mathf.Abs(_extForwardSlideMeters);
             float maxTotalPos = preset.maxTranslationMeters + supinePosAllowance + pronePosAllowance + selfLimbPosAllowance + selfGrabPosAllowance + extRidePosAllowance + Mathf.Abs(_extraCradleLiftMeters) + Mathf.Abs(_extraInwardGatherMeters) + extHoldPosChest.magnitude + (enableGrab ? preset.maxGrabPullMeters : maxLat * 0.5f);
             totalPosOffsetChest = Vector3.ClampMagnitude(totalPosOffsetChest, maxTotalPos);
             // Hard Buffer_Limit guard on backward (-Z) sink during hand/self-limb contact, while allowing smooth supine gravity flattening!
@@ -1502,7 +1524,10 @@ namespace VRGame.SoftBody
             Quaternion extraCradleRotChest = (Mathf.Abs(_extraCradlePitchDeg) > 1e-3f || _extraInwardYawDeg > 1e-3f)
                 ? Quaternion.Euler(-_extraCradlePitchDeg, -outSign * _extraInwardYawDeg, 0f)
                 : Quaternion.identity;
-            totalRotDeltaLocal = primaryPlusInertiaChest * gravityRotChest * contactRotChest * selfLimbRotChest * selfGrabRotChest * extraCradleRotChest * extHoldRotChest * grabRotLocal;
+            Quaternion extFwdDroopRotChest = Mathf.Abs(_extForwardDroopPitchDeg) > 1e-3f
+                ? Quaternion.Euler(_extForwardDroopPitchDeg, 0f, 0f)
+                : Quaternion.identity;
+            totalRotDeltaLocal = extFwdDroopRotChest * primaryPlusInertiaChest * gravityRotChest * contactRotChest * selfLimbRotChest * selfGrabRotChest * extraCradleRotChest * extHoldRotChest * grabRotLocal;
 
             // 6. Optional secondary tip flex (disabled for Milltina because Breast_L.001 weights collarbone skin, not tip)
             tipFlexDeltaChest = Quaternion.identity;
@@ -1583,11 +1608,18 @@ namespace VRGame.SoftBody
                     else if (cow100StretchT > 1e-3f)
                         extRideFwdStretch = Mathf.Clamp01(extSupportRawPen / 0.080f) * 0.068f * cow100StretchT;
                 }
-                float stretch = Mathf.Clamp((motionStretch * stretchFade + grabStretch) * preset.maxStretchScale + extRideFwdStretch, 0f, preset.maxStretchScale + extRideFwdStretch);
-                if (stretch > 1e-4f)
+                float autoStretch = Mathf.Clamp((motionStretch * stretchFade + grabStretch) * preset.maxStretchScale + extRideFwdStretch, 0f, preset.maxStretchScale + extRideFwdStretch);
+                if (autoStretch > 1e-4f)
                 {
-                    float radialShrink = 1f / Mathf.Sqrt(1f + stretch * preset.volumePreserveRatio);
-                    finalScale = ApplyAxisScale(finalScale, st.localForwardAxis, 1f + stretch, radialShrink);
+                    float radialShrink = 1f / Mathf.Sqrt(1f + autoStretch * preset.volumePreserveRatio);
+                    finalScale = ApplyAxisScale(finalScale, st.localForwardAxis, 1f + autoStretch, radialShrink);
+                }
+                // Strict mass/volume-preserving forward droop stretch (V = (1 + s) * (1 / sqrt(1 + s))^2 == 1.000)
+                float extManualFwdStretch = Mathf.Max(0f, _extForwardStretch);
+                if (extManualFwdStretch > 1e-4f)
+                {
+                    float strictRadialShrink = 1f / Mathf.Sqrt(1f + extManualFwdStretch);
+                    finalScale = ApplyAxisScale(finalScale, st.localForwardAxis, 1f + extManualFwdStretch, strictRadialShrink);
                 }
             }
 
@@ -1706,10 +1738,12 @@ namespace VRGame.SoftBody
 
             // Clamp dynamic squish/stretch RELATIVE to st.restLocalScale so bone-scaled body variants
             // (e.g., PlusXL 1.40/1.20/1.40) keep their exact rest proportions during physics!
+            float maxScaleMul = 1.16f + Mathf.Max(0f, _extForwardStretch);
+            float minScaleMul = _extForwardStretch > 1e-4f ? 0.72f : 0.80f;
             breast.localScale = new Vector3(
-                Mathf.Clamp(scale.x, st.restLocalScale.x * 0.80f, st.restLocalScale.x * 1.16f),
-                Mathf.Clamp(scale.y, st.restLocalScale.y * 0.80f, st.restLocalScale.y * 1.16f),
-                Mathf.Clamp(scale.z, st.restLocalScale.z * 0.80f, st.restLocalScale.z * 1.16f)
+                Mathf.Clamp(scale.x, st.restLocalScale.x * minScaleMul, st.restLocalScale.x * maxScaleMul),
+                Mathf.Clamp(scale.y, st.restLocalScale.y * minScaleMul, st.restLocalScale.y * maxScaleMul),
+                Mathf.Clamp(scale.z, st.restLocalScale.z * minScaleMul, st.restLocalScale.z * maxScaleMul)
             );
 
             // Keep child bone scale strictly uniform (1,1,1) so Breast_L and Breast_L.001 share one continuous
