@@ -139,6 +139,26 @@ namespace VRGame.SoftBody
         [Range(0.08f, 0.35f)] public float externalUndersidePlateRadiusMeters = 0.24f;
         public bool externalUndersideOverrideHands = false;
 
+        private bool _extDentOverrideEnabled;
+        private float _extDentRadiusMeters = 0.026f;
+        private float _extDentDepthMeters = 0.015f;
+
+        /// <summary>
+        /// Optional tighter GPZ_Dent radius/depth override so the dent hugs the 17mm plug snugly without
+        /// prying the front cleavage walls apart in front of the plug. Disabled by default -> bit-identical for all existing states.
+        /// </summary>
+        public void SetExternalDentOverride(bool enabled, float radiusMeters = 0.026f, float depthMeters = 0.015f)
+        {
+            _extDentOverrideEnabled = enabled;
+            _extDentRadiusMeters = Mathf.Clamp(radiusMeters, 0.016f, 0.060f);
+            _extDentDepthMeters = Mathf.Clamp(depthMeters, 0.004f, 0.035f);
+        }
+
+        public void ClearExternalDentOverride()
+        {
+            _extDentOverrideEnabled = false;
+        }
+
         public void SetExternalUndersideSquishPlane(
             bool enabled,
             float planeY = 0.20f,
@@ -1207,8 +1227,8 @@ namespace VRGame.SoftBody
             _mpb.SetVector(IdOrigin, new Vector4(originOS.x, originOS.y, originOS.z, 0f));
             _mpb.SetVector(IdAxis, new Vector4(axisOS.x, axisOS.y, axisOS.z, 0f));
             _mpb.SetFloat(IdSegment, activeDentSegment);
-            float baseDentRad = isNipple ? nippleDentRadiusMeters : (isVert ? verticalDentRadiusMeters : (isArmHug ? armNormalDentRadiusMeters : normalDentRadiusMeters));
-            float baseDentDep = isNipple ? nippleDentDepthMeters  : (isVert ? verticalDentDepthMeters  : (isArmHug ? armNormalDentDepthMeters  : normalDentDepthMeters));
+            float baseDentRad = _extDentOverrideEnabled ? _extDentRadiusMeters : (isNipple ? nippleDentRadiusMeters : (isVert ? verticalDentRadiusMeters : (isArmHug ? armNormalDentRadiusMeters : normalDentRadiusMeters)));
+            float baseDentDep = _extDentOverrideEnabled ? _extDentDepthMeters  : (isNipple ? nippleDentDepthMeters  : (isVert ? verticalDentDepthMeters  : (isArmHug ? armNormalDentDepthMeters  : normalDentDepthMeters)));
             _mpb.SetFloat(IdDentRadius, baseDentRad * sizeScale);
             _mpb.SetFloat(IdDentDepth, baseDentDep * sizeScale);
             _mpb.SetFloat(IdDentShape, dentShape);

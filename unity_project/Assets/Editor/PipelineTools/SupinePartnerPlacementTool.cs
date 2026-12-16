@@ -6851,6 +6851,8 @@ namespace VRGame.Editor.PipelineTools
                 float explicitArmElbowPoleDeg = float.Parse(GetArg(args, "-armElbowPoleDeg", "999.0"), CultureInfo.InvariantCulture);
                 bool enableBreastPartnerSquish = string.Equals(GetArg(args, "-enableBreastPartnerSquish", "false"), "true", StringComparison.OrdinalIgnoreCase);
                 float breastPartnerPadM = float.Parse(GetArg(args, "-breastPartnerPadMm", "2.0"), CultureInfo.InvariantCulture) * 0.001f;
+                float dentRadiusMm = float.Parse(GetArg(args, "-dentRadiusMm", "0.0"), CultureInfo.InvariantCulture);
+                float dentDepthMm = float.Parse(GetArg(args, "-dentDepthMm", "0.0"), CultureInfo.InvariantCulture);
                 float partnerMaxPelvisTiltDeg = float.Parse(GetArg(args, "-partnerMaxPelvisTiltDeg", "999.0"), CultureInfo.InvariantCulture);
                 bool partnerFlatSupine = string.Equals(GetArg(args, "-partnerFlatSupine", "false"), "true", StringComparison.OrdinalIgnoreCase);
                 float partnerThighSinkM = float.Parse(GetArg(args, "-partnerThighSinkCm", "0.0"), CultureInfo.InvariantCulture) * 0.01f;
@@ -7638,6 +7640,10 @@ namespace VRGame.Editor.PipelineTools
 
                             gpz.SetExternalTwoHandBreastGrab(false);
                             gpz.SetExternalUndersideSquishPlane(false);
+                            if (dentRadiusMm > 1.0f && dentDepthMm > 1.0f)
+                                gpz.SetExternalDentOverride(true, dentRadiusMm * 0.001f, dentDepthMm * 0.001f);
+                            else
+                                gpz.ClearExternalDentOverride();
                             gpz.activeSocketMode = CleavageSocketMode.Normal;
                             gpz.worldPlugTransform = plugRoot.transform;
                             gpz.enableSoftPlugTilt = false;
@@ -9403,6 +9409,8 @@ namespace VRGame.Editor.PipelineTools
                                 float vBreastZMin = 999f, vBreastZMax = -999f;
                                 float vHeadRotMaxDeg = 0f;
                                 float vPlugMinCenterCoverMm = 999f, vPlugMinFrontMarginMm = 999f, vPlugMinSternumClearMm = 999f;
+                                float vFrontOfPlugGapSumMm = 0f, vFrontOfPlugGapMinMm = 999f;
+                                int vFrontOfPlugSamples = 0, vFrontOfPlugOvlBins = 0;
                                 if (!hasFrame0HeadWorld) ApplyPostPoseForeAftAndHeadStabilize(true);
                                 string sufVid = string.IsNullOrWhiteSpace(fileSuffix) ? "" : ("_" + fileSuffix.Trim().TrimStart('_'));
                                 string mp4FileName = $"{entry.idLabel.Replace('-', '_')}_{clip.name}_{variantTag}{sufVid}.mp4";
@@ -9508,6 +9516,49 @@ namespace VRGame.Editor.PipelineTools
                                                     float stClr = ((plugAtY.z - 0.017f) - innerBackZ) * 1000f;
                                                     if (stClr < vPlugMinSternumClearMm) vPlugMinSternumClearMm = stClr;
                                                 }
+                                                // Measure L<->R breast gap STRICTLY IN FRONT OF THE PLUG (v.z >= plugAtY.z + 0.014m)
+                                                float fopCutZ = plugAtY.z + 0.014f;
+                                                const int FNY = 12, FNZ = 12;
+                                                float[,] fopLX = new float[FNY, FNZ];
+                                                float[,] fopRX = new float[FNY, FNZ];
+                                                for (int a = 0; a < FNY; a++) for (int b = 0; b < FNZ; b++) { fopLX[a, b] = -999f; fopRX[a, b] = 999f; }
+                                                float fopY0 = yMidP - 0.06f;
+                                                float xSignW = (ctrl.breastLeft.position.x < ctrl.breastRight.position.x) ? 1f : -1f;
+                                                for (int bi = 0; bi < millLBreastVertIdxs.Count; bi++)
+                                                {
+                                                    Vector3 bv = fVerts[millLBreastVertIdxs[bi]];
+                                                    if (bv.z < fopCutZ) continue;
+                                                    int iy = Mathf.FloorToInt((bv.y - fopY0) / 0.012f);
+                                                    int iz = Mathf.FloorToInt((bv.z - fopCutZ) / 0.012f);
+                                                    float sx = bv.x * xSignW;
+                                                    if (iy >= 0 && iy < FNY && iz >= 0 && iz < FNZ && sx > fopLX[iy, iz]) fopLX[iy, iz] = sx;
+                                                }
+                                                for (int bi = 0; bi < millRBreastVertIdxs.Count; bi++)
+                                                {
+                                                    Vector3 bv = fVerts[millRBreastVertIdxs[bi]];
+                                                    if (bv.z < fopCutZ) continue;
+                                                    int iy = Mathf.FloorToInt((bv.y - fopY0) / 0.012f);
+                                                    int iz = Mathf.FloorToInt((bv.z - fopCutZ) / 0.012f);
+                                                    float sx = bv.x * xSignW;
+                                                    if (iy >= 0 && iy < FNY && iz >= 0 && iz < FNZ && sx < fopRX[iy, iz]) fopRX[iy, iz] = sx;
+                                                }
+                                                float fopBestMm = 999f;
+                                                int fopOvl = 0;
+                                                for (int a = 0; a < FNY; a++)
+                                                    for (int b = 0; b < FNZ; b++)
+                                                    {
+                                                        if (fopLX[a, b] <= -900f || fopRX[a, b] >= 900f) continue;
+                                                        float gMm = (fopRX[a, b] - fopLX[a, b]) * 1000f;
+                                                        if (gMm < fopBestMm) fopBestMm = gMm;
+                                                        if (gMm < -0.5f) fopOvl++;
+                                                    }
+                                                if (fopBestMm < 900f)
+                                                {
+                                                    vFrontOfPlugGapSumMm += fopBestMm;
+                                                    if (fopBestMm < vFrontOfPlugGapMinMm) vFrontOfPlugGapMinMm = fopBestMm;
+                                                    if (fopOvl > vFrontOfPlugOvlBins) vFrontOfPlugOvlBins = fopOvl;
+                                                    vFrontOfPlugSamples++;
+                                                }
                                             }
 
                                             if (pClosedPos.Count > 0)
@@ -9596,8 +9647,9 @@ namespace VRGame.Editor.PipelineTools
                                     float tipSpanMm = vTipYMax > vTipYMin ? (vTipYMax - vTipYMin) * 1000f : 0f;
                                     float foreAftSpanMm = vTipZMax > vTipZMin ? (vTipZMax - vTipZMin) * 1000f : 0f;
                                     float breastZSpanMm = vBreastZMax > vBreastZMin ? (vBreastZMax - vBreastZMin) * 1000f : 0f;
+                                    float fopAvgMm = vFrontOfPlugSamples > 0 ? vFrontOfPlugGapSumMm / vFrontOfPlugSamples : 999f;
                                     Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                                        "SEIZA_VIDEO_DIAG[{0} {1}]: Frames={2} FPS={3} ThFlex={35:F1}deg Pole={22:+0.0;-0.0}deg VertSpan={23:F1}mm ForeAftSpan(Chest={29:F1}/Breast={31:F1})mm HeadMax={30:F1}deg | PlugContain(MinCtrCov={32:+0.0;-0.0}mm MinFrtMgn={33:+0.0;-0.0}mm MinStClr={34:+0.0;-0.0}mm) | Cleav(WorstMin={4:+0.0;-0.0}mm MidAvg={5:+0.0;-0.0}mm FrontAvg={6:+0.0;-0.0}mm MaxCross={7} MaxOvlBins={8}) | ArmMin={9:+0.0;-0.0}mm(MaxPen={10}) WaistMin={11:+0.0;-0.0}mm(PenF={12}) | BreastPartner(CPU={24:+0.0;-0.0}mm/Pen={25} GPU={26:+0.0;-0.0}mm/Pen={27} PlaneY={28:F3}m) | Dent={13}/{2} LatMax={14:F1}mm Depth=[{15:+0.0;-0.0}..{16:+0.0;-0.0}]mm | Slide(Knee={17:F1}mm Foot={18:F1}mm) MillMinY={19:F4}m | Mp4={20} ({21}B)",
+                                        "SEIZA_VIDEO_DIAG[{0} {1}]: Frames={2} FPS={3} ThFlex={35:F1}deg Pole={22:+0.0;-0.0}deg VertSpan={23:F1}mm ForeAftSpan(Chest={29:F1}/Breast={31:F1})mm HeadMax={30:F1}deg | PlugContain(MinCtrCov={32:+0.0;-0.0}mm MinFrtMgn={33:+0.0;-0.0}mm MinStClr={34:+0.0;-0.0}mm) FrontOfPlug(Min={36:+0.0;-0.0}mm Avg={37:+0.0;-0.0}mm Ovl={38}) | Cleav(WorstMin={4:+0.0;-0.0}mm MidAvg={5:+0.0;-0.0}mm FrontAvg={6:+0.0;-0.0}mm MaxCross={7} MaxOvlBins={8}) | ArmMin={9:+0.0;-0.0}mm(MaxPen={10}) WaistMin={11:+0.0;-0.0}mm(PenF={12}) | BreastPartner(CPU={24:+0.0;-0.0}mm/Pen={25} GPU={26:+0.0;-0.0}mm/Pen={27} PlaneY={28:F3}m) | Dent={13}/{2} LatMax={14:F1}mm Depth=[{15:+0.0;-0.0}..{16:+0.0;-0.0}]mm | Slide(Knee={17:F1}mm Foot={18:F1}mm) MillMinY={19:F4}m | Mp4={20} ({21}B)",
                                         entry.idLabel, clip.name, totalF, vFps,
                                         vCleavWorstMinMm, cMidAvg, cFrtAvg, vCleavMaxCross, vCleavMaxOvlBins,
                                         vArmMinMm, vArmMaxPen, vWaistMinMm, vWaistMaxPen,
@@ -9607,7 +9659,8 @@ namespace VRGame.Editor.PipelineTools
                                         solvedArmpitOpenDeg, tipSpanMm,
                                         vBreastCpuMinMm, vBreastCpuMaxPen, vBreastGpuMinMm, vBreastGpuMaxPen, activeBreastSupportPlaneY,
                                         foreAftSpanMm, vHeadRotMaxDeg, breastZSpanMm,
-                                        vPlugMinCenterCoverMm, vPlugMinFrontMarginMm, vPlugMinSternumClearMm, thoracicFlexDeg));
+                                        vPlugMinCenterCoverMm, vPlugMinFrontMarginMm, vPlugMinSternumClearMm, thoracicFlexDeg,
+                                        vFrontOfPlugGapMinMm, fopAvgMm, vFrontOfPlugOvlBins));
                                 }
                                 finally
                                 {
@@ -9723,6 +9776,7 @@ namespace VRGame.Editor.PipelineTools
                     SoftBodyContactSource.ClearAllRegistered();
                     gpz.worldPlugTransform = null;
                     gpz.activeSocketMode = CleavageSocketMode.None;
+                    gpz.ClearExternalDentOverride();
 
                     for (int i = 0; i < smrs.Length; i++)
                     {
