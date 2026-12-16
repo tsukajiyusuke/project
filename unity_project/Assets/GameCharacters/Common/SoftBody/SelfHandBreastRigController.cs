@@ -233,6 +233,40 @@ namespace VRGame.SoftBody
             _liveFingerWristFlexDeg = -8.0f;
         }
 
+        private bool _extBreastGatherOverrideEnabled;
+        private float _extBreastInwardGatherMeters;
+        private float _extBreastInwardYawDeg;
+        private float _extBreastMinSepScale = 1.0f;
+        private float _extBreastLateralSqueeze;
+
+        /// <summary>
+        /// Optional medial cleavage gather override for BreastSurfaceSocketIK states (e.g. Seiza W-sit with
+        /// volume-preserving forward stretch), routed through SoftBodyBreastController's inter-breast anti-clipping guard.
+        /// Disabled by default -> 100% bit-identical for all existing states.
+        /// </summary>
+        public void SetExternalBreastGatherOverride(
+            bool enabled,
+            float inwardGatherMeters = 0f,
+            float inwardYawDeg = 0f,
+            float minSepScale = 1.0f,
+            float lateralSqueeze = 0f)
+        {
+            _extBreastGatherOverrideEnabled = enabled;
+            _extBreastInwardGatherMeters = Mathf.Clamp(inwardGatherMeters, -0.032f, 0.028f);
+            _extBreastInwardYawDeg = Mathf.Clamp(inwardYawDeg, 0f, 30f);
+            _extBreastMinSepScale = Mathf.Clamp(minSepScale, 0.45f, 1.0f);
+            _extBreastLateralSqueeze = Mathf.Clamp(lateralSqueeze, 0f, 0.16f);
+        }
+
+        public void ClearExternalBreastGatherOverride()
+        {
+            _extBreastGatherOverrideEnabled = false;
+            _extBreastInwardGatherMeters = 0f;
+            _extBreastInwardYawDeg = 0f;
+            _extBreastMinSepScale = 1.0f;
+            _extBreastLateralSqueeze = 0f;
+        }
+
         // Saved unmodified clip wrist positions from Pass 1 for diagnostics
         private Vector3 _rawClipWristWorldL, _rawClipWristWorldR;
         private SupineSpringBoneFloorGuard.Handle _supineFloorGuard;
@@ -1123,6 +1157,14 @@ namespace VRGame.SoftBody
                 armInwardYaw    = Mathf.Lerp(baseYaw, 18.5f, xlT) * CurrentBodyFitWeight;
                 armMinSepScale  = Mathf.Lerp(1.0f, Mathf.Lerp(baseMinSep, 0.69f, xlT), CurrentBodyFitWeight);
                 armLatSqueeze   = Mathf.Lerp(baseLatSq, 0.145f, xlT) * CurrentBodyFitWeight;
+            }
+
+            if (_extBreastGatherOverrideEnabled)
+            {
+                armInwardGather = _extBreastInwardGatherMeters * CurrentBodyFitWeight;
+                armInwardYaw    = _extBreastInwardYawDeg * CurrentBodyFitWeight;
+                armMinSepScale  = Mathf.Lerp(1.0f, _extBreastMinSepScale, CurrentBodyFitWeight);
+                armLatSqueeze   = _extBreastLateralSqueeze * CurrentBodyFitWeight;
             }
 
             softBody.linkedHandRig = this;

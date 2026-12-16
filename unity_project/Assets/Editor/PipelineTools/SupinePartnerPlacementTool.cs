@@ -6830,9 +6830,17 @@ namespace VRGame.Editor.PipelineTools
                 float breastForwardStretch = float.Parse(GetArg(args, "-breastForwardStretch", "0.0"), CultureInfo.InvariantCulture);
                 float breastForwardSlideM = float.Parse(GetArg(args, "-breastForwardSlideCm", "0.0"), CultureInfo.InvariantCulture) * 0.01f;
                 float breastDroopPitchDeg = float.Parse(GetArg(args, "-breastDroopPitchDeg", "0.0"), CultureInfo.InvariantCulture);
+                float breastInwardYawDeg = float.Parse(GetArg(args, "-breastInwardYawDeg", "0.0"), CultureInfo.InvariantCulture);
+                float breastInwardGatherM = float.Parse(GetArg(args, "-breastInwardGatherMm", "0.0"), CultureInfo.InvariantCulture) * 0.001f;
+                float breastMinSepScale = float.Parse(GetArg(args, "-breastMinSepScale", "1.0"), CultureInfo.InvariantCulture);
+                float breastLateralSqueeze = float.Parse(GetArg(args, "-breastLateralSqueeze", "0.0"), CultureInfo.InvariantCulture);
                 bool conformFingersToBreast = string.Equals(GetArg(args, "-conformFingersToBreast", "false"), "true", StringComparison.OrdinalIgnoreCase);
                 float fingerWristFlexDeg = float.Parse(GetArg(args, "-fingerWristFlexDeg", "-8.0"), CultureInfo.InvariantCulture);
                 float fingerClearM = float.Parse(GetArg(args, "-fingerClearMm", "1.5"), CultureInfo.InvariantCulture) * 0.001f;
+                bool recordVideo = string.Equals(GetArg(args, "-recordVideo", "false"), "true", StringComparison.OrdinalIgnoreCase);
+                int videoFrames = int.Parse(GetArg(args, "-videoFrames", "120"), CultureInfo.InvariantCulture);
+                int videoFps = int.Parse(GetArg(args, "-videoFps", "30"), CultureInfo.InvariantCulture);
+                int diagVideoFrames = int.Parse(GetArg(args, "-diagVideoFrames", "0"), CultureInfo.InvariantCulture);
                 float partnerMaxPelvisTiltDeg = float.Parse(GetArg(args, "-partnerMaxPelvisTiltDeg", "999.0"), CultureInfo.InvariantCulture);
                 bool partnerFlatSupine = string.Equals(GetArg(args, "-partnerFlatSupine", "false"), "true", StringComparison.OrdinalIgnoreCase);
                 float partnerThighSinkM = float.Parse(GetArg(args, "-partnerThighSinkCm", "0.0"), CultureInfo.InvariantCulture) * 0.01f;
@@ -7339,6 +7347,8 @@ namespace VRGame.Editor.PipelineTools
                     var millLFootVertIdxs = new List<int>();
                     var millRFootVertIdxs = new List<int>();
                     var millLowerLegVertIdxs = new List<int>();
+                    var millLBreastVertIdxs = new List<int>();
+                    var millRBreastVertIdxs = new List<int>();
                     if (bodySmr != null && bodySmr.sharedMesh != null)
                     {
                         var bones = bodySmr.bones;
@@ -7362,8 +7372,12 @@ namespace VRGame.Editor.PipelineTools
                         AddTreeTo(mRElb, forearmTransforms);
 
                         var breastTransforms = new HashSet<Transform>();
+                        var lBreastTransforms = new HashSet<Transform>();
+                        var rBreastTransforms = new HashSet<Transform>();
                         AddTreeTo(ctrl.breastLeft, breastTransforms);
                         AddTreeTo(ctrl.breastRight, breastTransforms);
+                        AddTreeTo(ctrl.breastLeft, lBreastTransforms);
+                        AddTreeTo(ctrl.breastRight, rBreastTransforms);
 
                         Transform mHipsB = animator.GetBoneTransform(HumanBodyBones.Hips);
                         Transform mSpineB = animator.GetBoneTransform(HumanBodyBones.Spine);
@@ -7409,6 +7423,8 @@ namespace VRGame.Editor.PipelineTools
                         var fullArmBoneSet = new HashSet<int>();
                         var forearmBoneSet = new HashSet<int>();
                         var breastBoneSet = new HashSet<int>();
+                        var lBreastBoneSet = new HashSet<int>();
+                        var rBreastBoneSet = new HashSet<int>();
                         var torsoBoneSet = new HashSet<int>();
                         var hipsBoneSet = new HashSet<int>();
                         var thighBoneSet = new HashSet<int>();
@@ -7426,6 +7442,8 @@ namespace VRGame.Editor.PipelineTools
                             if (fullArmTransforms.Contains(b)) fullArmBoneSet.Add(bi);
                             if (forearmTransforms.Contains(b)) forearmBoneSet.Add(bi);
                             if (breastTransforms.Contains(b)) breastBoneSet.Add(bi);
+                            if (lBreastTransforms.Contains(b)) lBreastBoneSet.Add(bi);
+                            if (rBreastTransforms.Contains(b)) rBreastBoneSet.Add(bi);
                             if (torsoTransforms.Contains(b)) torsoBoneSet.Add(bi);
                             if (b == mHipsB) hipsBoneSet.Add(bi);
                             if (thighTransforms.Contains(b)) thighBoneSet.Add(bi);
@@ -7450,6 +7468,8 @@ namespace VRGame.Editor.PipelineTools
                             float wFullArm = SumSet(fullArmBoneSet);
                             float wForearm = SumSet(forearmBoneSet);
                             float wBreast  = SumSet(breastBoneSet);
+                            float wLBreast = SumSet(lBreastBoneSet);
+                            float wRBreast = SumSet(rBreastBoneSet);
                             float wTorso   = SumSet(torsoBoneSet);
                             float wHips    = SumSet(hipsBoneSet);
                             float wThigh   = SumSet(thighBoneSet);
@@ -7475,6 +7495,8 @@ namespace VRGame.Editor.PipelineTools
                             if (wLFoot >= 0.50f) millLFootVertIdxs.Add(vi);
                             if (wRFoot >= 0.50f) millRFootVertIdxs.Add(vi);
                             if (wLowLeg >= 0.45f || wThigh >= 0.55f) millLowerLegVertIdxs.Add(vi);
+                            if (wLBreast >= 0.35f && wLBreast > wRBreast + 0.05f) millLBreastVertIdxs.Add(vi);
+                            if (wRBreast >= 0.35f && wRBreast > wLBreast + 0.05f) millRBreastVertIdxs.Add(vi);
                         }
                     }
 
@@ -7571,7 +7593,10 @@ namespace VRGame.Editor.PipelineTools
                                 ctrl.SetExternalForwardStretch(breastForwardStretch, breastForwardSlideM, breastDroopPitchDeg);
                             else
                                 ctrl.ClearExternalForwardStretch();
-                            ctrl.SetExtraUnderSupportCradle(0f, 0f, 0f, 0f, 1.0f, 0f);
+                            if (!isLegGrab && (breastInwardYawDeg > 1e-3f || Mathf.Abs(breastInwardGatherM) > 1e-5f || breastMinSepScale < 0.999f || breastLateralSqueeze > 1e-4f))
+                                ctrl.SetExtraUnderSupportCradle(0f, 0f, breastInwardGatherM, breastInwardYawDeg, breastMinSepScale, breastLateralSqueeze);
+                            else
+                                ctrl.SetExtraUnderSupportCradle(0f, 0f, 0f, 0f, 1.0f, 0f);
                             SoftBodyContactSource.ClearAllRegistered();
                             ctrl.ResetSimulationState();
 
@@ -7582,6 +7607,10 @@ namespace VRGame.Editor.PipelineTools
                                 rig.SetLiveFingerBreastConform(true, fingerClearM, fingerWristFlexDeg);
                             else
                                 rig.ClearLiveFingerBreastConform();
+                            if (!isLegGrab && (breastInwardYawDeg > 1e-3f || Mathf.Abs(breastInwardGatherM) > 1e-5f || breastMinSepScale < 0.999f || breastLateralSqueeze > 1e-4f))
+                                rig.SetExternalBreastGatherOverride(true, breastInwardGatherM, breastInwardYawDeg, breastMinSepScale, breastLateralSqueeze);
+                            else
+                                rig.ClearExternalBreastGatherOverride();
                             rig.ResetWeightsImmediate(fitW, fitW, squeeze, liftGain, fitW, underLift);
                             rig.SetInteractionTargets(fitW, fitW, squeeze, liftGain, 10f, fitW, underLift, CleavageSocketMode.Normal);
 
@@ -7599,6 +7628,9 @@ namespace VRGame.Editor.PipelineTools
                             Vector3 seizaHipDelta = Vector3.zero;
                             float seizaKneeDriftMm = 0f, seizaFootDriftMm = 0f;
                             bool wsitCalibrated = false;
+                            bool wsitAnchorLocked = false;
+                            Vector3 wsitAnchorHipsPos = Vector3.zero;
+                            float wsitCachedSignedPitchDeg = 0f;
                             float wsitSolvedHipsY = 0.095f;
                             float wsitSolvedKneeY = 0.052f;
                             float wsitSolvedAnkleY = 0.040f;
@@ -7689,7 +7721,7 @@ namespace VRGame.Editor.PipelineTools
                                 PoseSingleWSitLeg(mRUpperLegT, mRKneeT, mRFootT, mRToesT, invRestUL_R, invRestLL_R, invRestFoot_R, restLocalToes_R, mThighLenR, mShinLenR, -mLeftSideSign);
                             }
 
-                            void ApplyDeepSeizaIfEnabled(bool recordDiag)
+                            void ApplyDeepSeizaIfEnabled(bool recordDiag, bool useLockedWSitAnchor = false)
                             {
                                 if (mHipsT == null || mLUpperLegT == null || mRUpperLegT == null || mLKneeT == null || mRKneeT == null || mLFootT == null || mRFootT == null)
                                     return;
@@ -7723,18 +7755,25 @@ namespace VRGame.Editor.PipelineTools
                                             dropDeg = deepSeizaDropDeg;
                                         dropDeg = Mathf.Clamp(dropDeg, 0f, 45f);
                                     }
-                                    float rawSigned;
-                                    if (targetTorsoLeanDeg < 100f && mChestT != null)
+                                    if (useLockedWSitAnchor && wsitAnchorLocked)
                                     {
-                                        Vector3 origSpineV = mChestT.position - origHipsPos;
-                                        float origLeanDeg = Mathf.Atan2(origSpineV.z, Mathf.Max(1e-4f, origSpineV.y)) * Mathf.Rad2Deg;
-                                        rawSigned = targetTorsoLeanDeg - origLeanDeg;
+                                        signedTorsoPitchDeg = wsitCachedSignedPitchDeg;
                                     }
                                     else
                                     {
-                                        rawSigned = Mathf.Abs(torsoForwardLeanDeg) > 1e-4f ? torsoForwardLeanDeg : -deepSeizaTorsoReclineDeg;
+                                        float rawSigned;
+                                        if (targetTorsoLeanDeg < 100f && mChestT != null)
+                                        {
+                                            Vector3 origSpineV = mChestT.position - origHipsPos;
+                                            float origLeanDeg = Mathf.Atan2(origSpineV.z, Mathf.Max(1e-4f, origSpineV.y)) * Mathf.Rad2Deg;
+                                            rawSigned = targetTorsoLeanDeg - origLeanDeg;
+                                        }
+                                        else
+                                        {
+                                            rawSigned = Mathf.Abs(torsoForwardLeanDeg) > 1e-4f ? torsoForwardLeanDeg : -deepSeizaTorsoReclineDeg;
+                                        }
+                                        signedTorsoPitchDeg = Mathf.Clamp(rawSigned, -25f, 25f);
                                     }
-                                    signedTorsoPitchDeg = Mathf.Clamp(rawSigned, -25f, 25f);
                                 }
 
                                 Vector3 hipDelta = Vector3.zero;
@@ -7818,10 +7857,13 @@ namespace VRGame.Editor.PipelineTools
                                         wsitSolvedKneeY = curKneeY;
                                         wsitSolvedAnkleY = curAnkleY;
                                         wsitSolvedPlantarDeg = curPlantar;
+                                        wsitAnchorHipsPos = origHipsPos;
+                                        wsitCachedSignedPitchDeg = signedTorsoPitchDeg;
+                                        wsitAnchorLocked = true;
                                         wsitCalibrated = true;
                                     }
 
-                                    mHipsT.position = origHipsPos;
+                                    mHipsT.position = (useLockedWSitAnchor && wsitAnchorLocked) ? wsitAnchorHipsPos : origHipsPos;
                                     mHipsT.rotation = origHipsRot;
                                     if (mHeadT != null) mHeadT.rotation = origHeadRot;
                                     ApplyWSitLegPair(wsitSolvedHipsY, wsitSolvedKneeY, wsitSolvedAnkleY, wsitSolvedPlantarDeg, signedTorsoPitchDeg);
@@ -7920,13 +7962,13 @@ namespace VRGame.Editor.PipelineTools
                             Vector3 activePlugTip = refPlugTip;
                             Vector3 activePlugAxis = refPlugAxis;
 
+                            var pWaistPos = new List<Vector3>(1024);
+                            var pWaistNrm = new List<Vector3>(1024);
+                            var pClosedPos = new List<Vector3>(8192);
+                            var pClosedNrm = new List<Vector3>(8192);
+
                             if (useExtendedAvoid && bodySmr != null)
                             {
-                                var pWaistPos = new List<Vector3>(1024);
-                                var pWaistNrm = new List<Vector3>(1024);
-                                var pClosedPos = new List<Vector3>(8192);
-                                var pClosedNrm = new List<Vector3>(8192);
-
                                 Vector3[] mVertsBase = BakeMilltinaWorldVerts(bodySmr, tmpBake);
                                 List<int> activeWaistBlockVertIdxs = millTorsoVertIdxs;
 
@@ -8815,78 +8857,194 @@ namespace VRGame.Editor.PipelineTools
                             Vector3 chestP = mChestT != null ? mChestT.position : Vector3.zero;
                             string outPngNorm = "";
                             long pngBytes = 0;
+                            string outMp4Norm = "";
+                            long mp4Bytes = 0;
 
-                            if (!diagnoseOnly && cam != null)
+                            // Exact baked-mesh L<->R breast cleavage contact & inter-penetration audit (Chest-local 2D YZ grid)
+                            void MeasureBreastCleavage(
+                                Vector3[] mVertsW,
+                                out float worstMinMm,
+                                out float rootMinMm,
+                                out float midMinMm,
+                                out float frontMinMm,
+                                out int crossVerts,
+                                out int adhereBins,
+                                out int overlapBins)
+                            {
+                                worstMinMm = 999f; rootMinMm = 999f; midMinMm = 999f; frontMinMm = 999f;
+                                crossVerts = 0; adhereBins = 0; overlapBins = 0;
+                                if (mVertsW == null || mChestT == null || ctrl.breastLeft == null || ctrl.breastRight == null ||
+                                    millLBreastVertIdxs.Count == 0 || millRBreastVertIdxs.Count == 0)
+                                    return;
+
+                                Vector3 cpLRoot = mChestT.InverseTransformPoint(ctrl.breastLeft.position);
+                                Vector3 cpRRoot = mChestT.InverseTransformPoint(ctrl.breastRight.position);
+                                float bRootZ = 0.5f * (cpLRoot.z + cpRRoot.z);
+                                float bRootY = 0.5f * (cpLRoot.y + cpRRoot.y);
+                                // Normalize X so Left breast is always < 0 and Right breast is always > 0
+                                float xNormSign = (cpLRoot.x < cpRRoot.x) ? 1f : -1f;
+
+                                float bMinZ = float.MaxValue, bMaxZ = float.MinValue;
+                                for (int i = 0; i < millLBreastVertIdxs.Count; i++)
+                                {
+                                    float cz = mChestT.InverseTransformPoint(mVertsW[millLBreastVertIdxs[i]]).z;
+                                    if (cz < bMinZ) bMinZ = cz;
+                                    if (cz > bMaxZ) bMaxZ = cz;
+                                }
+                                float bSpanZ = Mathf.Max(0.06f, bMaxZ - bMinZ);
+                                const int NY = 24;
+                                const int NZ = 24;
+                                const float dy = 0.012f;
+                                const float dz = 0.012f;
+                                float y0 = bRootY - 0.14f;
+                                float z0 = bMinZ - 0.01f;
+                                float[,] maxLX = new float[NY, NZ];
+                                float[,] minRX = new float[NY, NZ];
+                                for (int iy = 0; iy < NY; iy++)
+                                    for (int iz = 0; iz < NZ; iz++)
+                                    {
+                                        maxLX[iy, iz] = -999f;
+                                        minRX[iy, iz] = 999f;
+                                    }
+
+                                float crossZLo = bMinZ + bSpanZ * 0.22f;
+                                float midZLo = bMinZ + bSpanZ * 0.30f;
+                                float midZHi = bMinZ + bSpanZ * 0.65f;
+                                float frontZLo = bMinZ + bSpanZ * 0.65f;
+
+                                for (int i = 0; i < millLBreastVertIdxs.Count; i++)
+                                {
+                                    Vector3 cp = mChestT.InverseTransformPoint(mVertsW[millLBreastVertIdxs[i]]);
+                                    float sx = cp.x * xNormSign;
+                                    if (cp.z >= crossZLo && sx > 0.0005f) crossVerts++;
+                                    int iy = Mathf.FloorToInt((cp.y - y0) / dy);
+                                    int iz = Mathf.FloorToInt((cp.z - z0) / dz);
+                                    if (iy >= 0 && iy < NY && iz >= 0 && iz < NZ && sx > maxLX[iy, iz])
+                                        maxLX[iy, iz] = sx;
+                                }
+                                for (int i = 0; i < millRBreastVertIdxs.Count; i++)
+                                {
+                                    Vector3 cp = mChestT.InverseTransformPoint(mVertsW[millRBreastVertIdxs[i]]);
+                                    float sx = cp.x * xNormSign;
+                                    if (cp.z >= crossZLo && sx < -0.0005f) crossVerts++;
+                                    int iy = Mathf.FloorToInt((cp.y - y0) / dy);
+                                    int iz = Mathf.FloorToInt((cp.z - z0) / dz);
+                                    if (iy >= 0 && iy < NY && iz >= 0 && iz < NZ && sx < minRX[iy, iz])
+                                        minRX[iy, iz] = sx;
+                                }
+
+                                for (int iy = 0; iy < NY; iy++)
+                                {
+                                    for (int iz = 0; iz < NZ; iz++)
+                                    {
+                                        if (maxLX[iy, iz] <= -900f || minRX[iy, iz] >= 900f) continue;
+                                        float binZ = z0 + (iz + 0.5f) * dz;
+                                        float gMm = (minRX[iy, iz] - maxLX[iy, iz]) * 1000f;
+                                        if (binZ >= crossZLo && gMm < worstMinMm) worstMinMm = gMm;
+                                        if (binZ >= bMinZ && binZ < midZLo && gMm < rootMinMm) rootMinMm = gMm;
+                                        if (binZ >= midZLo && binZ < midZHi && gMm < midMinMm) midMinMm = gMm;
+                                        if (binZ >= frontZLo && gMm < frontMinMm) frontMinMm = gMm;
+                                        if (binZ >= crossZLo)
+                                        {
+                                            if (gMm >= -0.3f && gMm <= 4.5f) adhereBins++;
+                                            if (gMm < -0.5f) overlapBins++;
+                                        }
+                                    }
+                                }
+                            }
+
+                            float cleavWorstMm = 999f, cleavRootMm = 999f, cleavMidMm = 999f, cleavFrontMm = 999f;
+                            int cleavCrossVerts = 0, cleavAdhereBins = 0, cleavOverlapBins = 0;
+                            if (bodySmr != null)
+                            {
+                                var mVertsCleav = BakeMilltinaWorldVerts(bodySmr, tmpBake);
+                                MeasureBreastCleavage(mVertsCleav, out cleavWorstMm, out cleavRootMm, out cleavMidMm, out cleavFrontMm,
+                                    out cleavCrossVerts, out cleavAdhereBins, out cleavOverlapBins);
+                                if (diagnoseOnly)
+                                {
+                                    Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                                        "SEIZA_BREAST_CLEAV[{0}]: WorstMin={1:+0.0;-0.0}mm RootMin={2:+0.0;-0.0}mm MidMin={3:+0.0;-0.0}mm FrontMin={4:+0.0;-0.0}mm CrossVerts={5} AdhereBins={6} OverlapBins={7} | Gather(Yaw={8:F1}deg In={9:+0.0;-0.0}mm MinSep={10:F2} LatSq={11:F2})",
+                                        entry.idLabel, cleavWorstMm, cleavRootMm, cleavMidMm, cleavFrontMm,
+                                        cleavCrossVerts, cleavAdhereBins, cleavOverlapBins,
+                                        breastInwardYawDeg, breastInwardGatherM * 1000f, breastMinSepScale, breastLateralSqueeze));
+                                }
+                            }
+
+                            void RenderPanelAt(int gridCol, int gridRowFromTop, Vector3 target, float azDeg, float elDeg, float dist, string badge)
+                            {
+                                if (cam == null) return;
+                                float azR = azDeg * Mathf.Deg2Rad;
+                                float elR = elDeg * Mathf.Deg2Rad;
+                                Vector3 dir = new Vector3(Mathf.Sin(azR) * Mathf.Cos(elR), Mathf.Sin(elR), Mathf.Cos(azR) * Mathf.Cos(elR));
+                                cam.transform.position = target + dir * dist;
+                                cam.transform.LookAt(target, Vector3.up);
+                                cam.Render();
+                                RenderTexture.active = rt;
+                                panelTex.ReadPixels(new Rect(0, 0, panelW, panelH), 0, 0, false);
+                                panelTex.Apply(false);
+                                RenderTexture.active = null;
+                                GL.Flush();
+                                int px = gridCol * panelW;
+                                int pyTop = headerH + gridRowFromTop * panelH;
+                                int pyUnity = combined.height - (pyTop + panelH);
+                                combined.SetPixels(px, pyUnity, panelW, panelH, panelTex.GetPixels());
+
+                                int bx = px + 8;
+                                int byFromTop = pyTop + 8;
+                                int bw = badge.Length * 12 + 14;
+                                int bh = 22;
+                                int byUnity = combined.height - (byFromTop + bh);
+                                LipsyncPipelineTool.FillRect(combined, bx, byUnity, bw, bh, new Color32(16, 20, 28, 220));
+                                LipsyncPipelineTool.DrawPixelTextTopDown(combined, bx + 7, byFromTop + 4, 2, badge, new Color32(170, 235, 255, 255));
+                            }
+
+                            // Compute reusable frame-0 dynamic union AABB framing (shared by PNG & MP4)
+                            Vector3 cachedDynCenter = fullCenter;
+                            float cachedSideDist = 2.60f;
+                            float cachedTopDist = 2.50f;
+                            Vector3 cachedWaistClose = closeCenter;
+                            Vector3 cachedArmClose = closeCenter;
+                            Vector3 cachedCleavClose = sPos + new Vector3(0f, 0.01f, 0.03f);
+                            if (!diagnoseOnly && cam != null && use2x2Layout)
+                            {
+                                Vector3 uMin = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue);
+                                Vector3 uMax = new Vector3(float.MinValue, float.MinValue, float.MinValue);
+                                foreach (var s in smrs)
+                                {
+                                    if (s == null || !s.enabled || s.sharedMesh == null) continue;
+                                    var vv = BakeMilltinaWorldVerts(s, tmpBake);
+                                    for (int vi = 0; vi < vv.Length; vi += 8) { uMin = Vector3.Min(uMin, vv[vi]); uMax = Vector3.Max(uMax, vv[vi]); }
+                                }
+                                foreach (var ps in spawnRes.Renderers)
+                                {
+                                    if (ps == null || !ps.enabled || ps.sharedMesh == null) continue;
+                                    var vv = BakeWorldVerts(ps, tmpBake);
+                                    for (int vi = 0; vi < vv.Length; vi += 4) { uMin = Vector3.Min(uMin, vv[vi]); uMax = Vector3.Max(uMax, vv[vi]); }
+                                }
+                                cachedDynCenter = 0.5f * (uMin + uMax);
+                                Vector3 dynSize = uMax - uMin;
+                                float tanHalf = Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
+                                float sideSpanH = Mathf.Max(dynSize.z, dynSize.y) * 0.55f;
+                                cachedSideDist = Mathf.Clamp(sideSpanH / tanHalf + dynSize.x * 0.45f, 2.30f, 4.10f);
+                                float topSpan = Mathf.Sqrt(dynSize.x * dynSize.x + dynSize.z * dynSize.z) * 0.48f;
+                                cachedTopDist = Mathf.Clamp(Mathf.Max(topSpan, dynSize.y * 0.58f) / tanHalf + 0.35f, 2.25f, 3.90f);
+
+                                Vector3 pHipsPos = pHipsT != null ? pHipsT.position : activePlugBase;
+                                float closeY = Mathf.Clamp(0.5f * (hipsP.y + pHipsPos.y) - 0.02f, 0.12f, 0.27f);
+                                cachedWaistClose = new Vector3(0f, closeY, 0.5f * (hipsP.z + pHipsPos.z) + 0.03f);
+                                cachedArmClose = new Vector3(0f, Mathf.Max(0.10f, closeY - 0.02f), 0.5f * (hipsP.z + pHipsPos.z));
+                            }
+
+                            if (!diagnoseOnly && !recordVideo && cam != null)
                             {
                                 LipsyncPipelineTool.FillRect(combined, 0, 0, combined.width, combined.height, new Color32(22, 25, 32, 255));
 
-                                void RenderPanelAt(int gridCol, int gridRowFromTop, Vector3 target, float azDeg, float elDeg, float dist, string badge)
-                                {
-                                    float azR = azDeg * Mathf.Deg2Rad;
-                                    float elR = elDeg * Mathf.Deg2Rad;
-                                    Vector3 dir = new Vector3(Mathf.Sin(azR) * Mathf.Cos(elR), Mathf.Sin(elR), Mathf.Cos(azR) * Mathf.Cos(elR));
-                                    cam.transform.position = target + dir * dist;
-                                    cam.transform.LookAt(target, Vector3.up);
-                                    cam.Render();
-                                    RenderTexture.active = rt;
-                                    panelTex.ReadPixels(new Rect(0, 0, panelW, panelH), 0, 0, false);
-                                    panelTex.Apply(false);
-                                    RenderTexture.active = null;
-                                    GL.Flush();
-                                    int px = gridCol * panelW;
-                                    int pyTop = headerH + gridRowFromTop * panelH;
-                                    int pyUnity = combined.height - (pyTop + panelH);
-                                    combined.SetPixels(px, pyUnity, panelW, panelH, panelTex.GetPixels());
-
-                                    int bx = px + 8;
-                                    int byFromTop = pyTop + 8;
-                                    int bw = badge.Length * 12 + 14;
-                                    int bh = 22;
-                                    int byUnity = combined.height - (byFromTop + bh);
-                                    LipsyncPipelineTool.FillRect(combined, bx, byUnity, bw, bh, new Color32(16, 20, 28, 220));
-                                    LipsyncPipelineTool.DrawPixelTextTopDown(combined, bx + 7, byFromTop + 4, 2, badge, new Color32(170, 235, 255, 255));
-                                }
-
                                 if (use2x2Layout)
                                 {
-                                    // Dynamic union AABB framing so extended feet (-Z) and upper back (+Z) stay 100% inside frame
-                                    Vector3 uMin = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue);
-                                    Vector3 uMax = new Vector3(float.MinValue, float.MinValue, float.MinValue);
-                                    foreach (var s in smrs)
-                                    {
-                                        if (s == null || !s.enabled || s.sharedMesh == null) continue;
-                                        var vv = BakeMilltinaWorldVerts(s, tmpBake);
-                                        for (int vi = 0; vi < vv.Length; vi += 8) { uMin = Vector3.Min(uMin, vv[vi]); uMax = Vector3.Max(uMax, vv[vi]); }
-                                    }
-                                    foreach (var ps in spawnRes.Renderers)
-                                    {
-                                        if (ps == null || !ps.enabled || ps.sharedMesh == null) continue;
-                                        var vv = BakeWorldVerts(ps, tmpBake);
-                                        for (int vi = 0; vi < vv.Length; vi += 4) { uMin = Vector3.Min(uMin, vv[vi]); uMax = Vector3.Max(uMax, vv[vi]); }
-                                    }
-                                    Vector3 dynCenter = 0.5f * (uMin + uMax);
-                                    Vector3 dynSize = uMax - uMin;
-                                    float tanHalf = Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
-                                    float sideSpanH = Mathf.Max(dynSize.z, dynSize.y) * 0.55f;
-                                    float sideDist = Mathf.Clamp(sideSpanH / tanHalf + dynSize.x * 0.45f, 2.30f, 4.10f);
-                                    float topSpan = Mathf.Sqrt(dynSize.x * dynSize.x + dynSize.z * dynSize.z) * 0.48f;
-                                    float topDist = Mathf.Clamp(Mathf.Max(topSpan, dynSize.y * 0.58f) / tanHalf + 0.35f, 2.25f, 3.90f);
-
-                                    Vector3 pHipsPos = pHipsT != null ? pHipsT.position : activePlugBase;
-                                    float closeY = Mathf.Clamp(0.5f * (hipsP.y + pHipsPos.y) - 0.02f, 0.12f, 0.27f);
-                                    Vector3 waistCloseCenter = new Vector3(
-                                        0f,
-                                        closeY,
-                                        0.5f * (hipsP.z + pHipsPos.z) + 0.03f);
-                                    Vector3 armCloseCenter = new Vector3(
-                                        0f,
-                                        Mathf.Max(0.10f, closeY - 0.02f),
-                                        0.5f * (hipsP.z + pHipsPos.z));
-
-                                    RenderPanelAt(0, 0, dynCenter, 88f, 7f, sideDist, "SIDE FULL");
-                                    RenderPanelAt(1, 0, dynCenter, 36f, 32f, topDist, "TOP-3/4 FULL");
-                                    RenderPanelAt(0, 1, waistCloseCenter, 86f, 6f, 0.92f, "CLOSE-UP SIDE");
-                                    RenderPanelAt(1, 1, armCloseCenter, 40f, 20f, 1.05f, "CLOSE-UP ARM/LEG");
+                                    RenderPanelAt(0, 0, cachedDynCenter, 88f, 7f, cachedSideDist, "SIDE FULL");
+                                    RenderPanelAt(1, 0, cachedDynCenter, 36f, 32f, cachedTopDist, "TOP-3/4 FULL");
+                                    RenderPanelAt(0, 1, cachedWaistClose, 86f, 6f, 0.92f, "CLOSE-UP SIDE");
+                                    RenderPanelAt(1, 1, cachedArmClose, 40f, 20f, 1.05f, "CLOSE-UP ARM/LEG");
 
                                     string armTag = Mathf.Abs(solvedArmpitOpenDeg) > 0.1f
                                         ? $"ARMPIT={Mathf.Abs(solvedArmpitOpenDeg):F0}D"
@@ -8922,6 +9080,158 @@ namespace VRGame.Editor.PipelineTools
                                 File.WriteAllBytes(pngPath, combined.EncodeToPNG());
                                 outPngNorm = pngPath.Replace("\\", "/");
                                 pngBytes = new FileInfo(pngPath).Length;
+                            }
+
+                            // Full-cycle animation diagnostic (-diagVideoFrames > 0) and/or 2x2 H.264 preview MP4 recording (-recordVideo true)
+                            if ((diagnoseOnly && diagVideoFrames > 0) || (!diagnoseOnly && recordVideo && cam != null))
+                            {
+                                bool doRenderMp4 = !diagnoseOnly && recordVideo;
+                                int totalF = doRenderMp4 ? Mathf.Max(1, videoFrames) : Mathf.Max(1, diagVideoFrames);
+                                int vFps = Mathf.Max(1, videoFps);
+                                float vDt = 1f / vFps;
+                                string tempFramesDir = doRenderMp4
+                                    ? Path.Combine(outDirPath, $"_tmp_seiza_frames_{entry.idLabel}_{Guid.NewGuid():N}")
+                                    : null;
+                                if (doRenderMp4) Directory.CreateDirectory(tempFramesDir);
+
+                                Vector3 refKneeL0 = mLKneeT != null ? mLKneeT.position : Vector3.zero;
+                                Vector3 refFootL0 = mLFootT != null ? mLFootT.position : Vector3.zero;
+                                float vCleavWorstMinMm = 999f, vCleavMidSumMm = 0f, vCleavFrontSumMm = 0f;
+                                int vCleavSamples = 0, vCleavMaxCross = 0, vCleavMaxOvlBins = 0;
+                                float vArmMinMm = 999f, vWaistMinMm = 999f;
+                                int vArmMaxPen = 0, vWaistMaxPen = 0;
+                                int vDentFrames = 0;
+                                float vLatMaxMm = 0f, vDepthMinMm = 999f, vDepthMaxMm = -999f;
+                                float vKneeSlideMaxMm = 0f, vFootSlideMaxMm = 0f, vMillMinY = 999f;
+                                string sufVid = string.IsNullOrWhiteSpace(fileSuffix) ? "" : ("_" + fileSuffix.Trim().TrimStart('_'));
+                                string mp4FileName = $"{entry.idLabel.Replace('-', '_')}_{clip.name}_{variantTag}{sufVid}.mp4";
+                                string mp4Path = Path.Combine(outDirPath, mp4FileName);
+
+                                try
+                                {
+                                    // Warm-up at t=0 with locked W-sit anchor for seamless start
+                                    for (int w = 0; w < 12; w++)
+                                    {
+                                        aPlay.SetTime(0.0);
+                                        graph.Evaluate(0f);
+                                        ApplyDeepSeizaIfEnabled(false, true);
+                                        if (!isLegGrab) rig.StepHandFit(vDt);
+                                        foreach (var sp in springBones)
+                                            if (sp != null && sp.isActiveAndEnabled) sp.ManualUpdate(vDt);
+                                        ctrl.StepSoftBody(vDt);
+                                        gpz.ApplyGPZContactsToRenderer();
+                                    }
+
+                                    for (int f = 0; f < totalF; f++)
+                                    {
+                                        double tSec = (clip.length > 1e-4f)
+                                            ? (doRenderMp4 ? ((f * (double)vDt) % clip.length) : ((clip.length * f) / totalF))
+                                            : 0.0;
+                                        aPlay.SetTime(tSec);
+                                        graph.Evaluate(0f);
+                                        ApplyDeepSeizaIfEnabled(false, true);
+                                        if (!isLegGrab) rig.StepHandFit(vDt);
+                                        foreach (var sp in springBones)
+                                            if (sp != null && sp.isActiveAndEnabled) sp.ManualUpdate(vDt);
+                                        ctrl.StepSoftBody(vDt);
+                                        gpz.ApplyGPZContactsToRenderer();
+
+                                        if (gpz.LastDentActive) vDentFrames++;
+                                        gpz.GetLiveCleavageSocketWorld(CleavageSocketMode.Normal, out Vector3 fSPos, out _);
+                                        float fProj = Vector3.Dot(fSPos - activePlugBase, activePlugAxis);
+                                        float fLatMm = Vector3.Distance(fSPos, activePlugBase + activePlugAxis * fProj) * 1000f;
+                                        float fDepthMm = Vector3.Dot(activePlugTip - fSPos, activePlugAxis) * 1000f;
+                                        if (fLatMm > vLatMaxMm) vLatMaxMm = fLatMm;
+                                        if (fDepthMm < vDepthMinMm) vDepthMinMm = fDepthMm;
+                                        if (fDepthMm > vDepthMaxMm) vDepthMaxMm = fDepthMm;
+
+                                        if (mLKneeT != null) vKneeSlideMaxMm = Mathf.Max(vKneeSlideMaxMm, Vector3.Distance(mLKneeT.position, refKneeL0) * 1000f);
+                                        if (mLFootT != null) vFootSlideMaxMm = Mathf.Max(vFootSlideMaxMm, Vector3.Distance(mLFootT.position, refFootL0) * 1000f);
+
+                                        bool sampleDiag = !doRenderMp4 || (f % 4 == 0);
+                                        if (sampleDiag && bodySmr != null)
+                                        {
+                                            var fVerts = BakeMilltinaWorldVerts(bodySmr, tmpBake);
+                                            for (int vi = 0; vi < fVerts.Length; vi += 4)
+                                                if (fVerts[vi].y < vMillMinY) vMillMinY = fVerts[vi].y;
+
+                                            MeasureBreastCleavage(fVerts, out float cW, out _, out float cM, out float cF, out int cCross, out _, out int cOvl);
+                                            if (cW < vCleavWorstMinMm) vCleavWorstMinMm = cW;
+                                            if (cM < 900f) { vCleavMidSumMm += cM; vCleavFrontSumMm += (cF < 900f ? cF : cM); vCleavSamples++; }
+                                            if (cCross > vCleavMaxCross) vCleavMaxCross = cCross;
+                                            if (cOvl > vCleavMaxOvlBins) vCleavMaxOvlBins = cOvl;
+
+                                            if (pClosedPos.Count > 0)
+                                            {
+                                                EvaluateSignedClearanceAgainstPartner(fVerts, millArmVertIdxs, 2, pClosedPos, pClosedNrm, out float faC, out int faP, out _, out _);
+                                                if (faC < vArmMinMm) vArmMinMm = faC;
+                                                if (faP > vArmMaxPen) vArmMaxPen = faP;
+                                            }
+                                            if (pWaistPos.Count > 0)
+                                            {
+                                                float fwG = ComputeWaistToTorsoMinGapZ(fVerts, millTorsoVertIdxs, pWaistPos, out _, out _) * 1000f;
+                                                if (fwG < vWaistMinMm) vWaistMinMm = fwG;
+                                                if (fwG < 0f) vWaistMaxPen++;
+                                            }
+                                        }
+
+                                        if (doRenderMp4)
+                                        {
+                                            LipsyncPipelineTool.FillRect(combined, 0, 0, combined.width, combined.height, new Color32(22, 25, 32, 255));
+                                            RenderPanelAt(0, 0, cachedDynCenter, 88f, 7f, cachedSideDist, "SIDE FULL");
+                                            RenderPanelAt(1, 0, cachedDynCenter, 36f, 32f, cachedTopDist, "TOP-3/4 FULL");
+                                            RenderPanelAt(0, 1, cachedCleavClose, 0f, 16f, 0.66f, "FRONT CLEAVAGE");
+                                            RenderPanelAt(1, 1, cachedArmClose, 40f, 20f, 0.98f, "CLOSE-UP 3/4");
+                                            string vHeader = $"[{entry.idLabel}] {clip.name} | {variantTag.ToUpperInvariant()} | WSIT + MID-ARCH + BREAST-FIT | F={f + 1:D3}/{totalF:D3}";
+                                            LipsyncPipelineTool.DrawPixelTextTopDown(combined, 10, 11, 2, vHeader, new Color32(255, 240, 160, 255));
+                                            combined.Apply(false);
+                                            File.WriteAllBytes(Path.Combine(tempFramesDir, $"frame_{f:D4}.png"), combined.EncodeToPNG());
+                                        }
+                                    }
+
+                                    if (doRenderMp4)
+                                    {
+                                        string ffmpegExe = @"D:\vr-workspace\tools\ffmpeg\bin\ffmpeg.exe";
+                                        if (!File.Exists(ffmpegExe)) throw new FileNotFoundException($"Missing ffmpeg: {ffmpegExe}");
+                                        string inPattern = Path.Combine(tempFramesDir, "frame_%04d.png");
+                                        var psi = new System.Diagnostics.ProcessStartInfo
+                                        {
+                                            FileName = ffmpegExe,
+                                            Arguments = $"-y -framerate {vFps} -i \"{inPattern}\" -c:v libx264 -pix_fmt yuv420p -crf 22 -movflags +faststart \"{mp4Path}\"",
+                                            UseShellExecute = false,
+                                            RedirectStandardError = true,
+                                            RedirectStandardOutput = true,
+                                            CreateNoWindow = true
+                                        };
+                                        using (var proc = System.Diagnostics.Process.Start(psi))
+                                        {
+                                            string stderr = proc.StandardError.ReadToEnd();
+                                            proc.WaitForExit();
+                                            if (proc.ExitCode != 0)
+                                                throw new InvalidOperationException($"ffmpeg failed (exit={proc.ExitCode}): {stderr}");
+                                        }
+                                        outMp4Norm = mp4Path.Replace("\\", "/");
+                                        mp4Bytes = new FileInfo(mp4Path).Length;
+                                    }
+
+                                    float cMidAvg = vCleavSamples > 0 ? vCleavMidSumMm / vCleavSamples : 999f;
+                                    float cFrtAvg = vCleavSamples > 0 ? vCleavFrontSumMm / vCleavSamples : 999f;
+                                    Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                                        "SEIZA_VIDEO_DIAG[{0} {1}]: Frames={2} FPS={3} | Cleav(WorstMin={4:+0.0;-0.0}mm MidAvg={5:+0.0;-0.0}mm FrontAvg={6:+0.0;-0.0}mm MaxCross={7} MaxOvlBins={8}) | ArmMin={9:+0.0;-0.0}mm(MaxPen={10}) WaistMin={11:+0.0;-0.0}mm(PenF={12}) | Dent={13}/{2} LatMax={14:F1}mm Depth=[{15:+0.0;-0.0}..{16:+0.0;-0.0}]mm | Slide(Knee={17:F1}mm Foot={18:F1}mm) MillMinY={19:F4}m | Mp4={20} ({21}B)",
+                                        entry.idLabel, clip.name, totalF, vFps,
+                                        vCleavWorstMinMm, cMidAvg, cFrtAvg, vCleavMaxCross, vCleavMaxOvlBins,
+                                        vArmMinMm, vArmMaxPen, vWaistMinMm, vWaistMaxPen,
+                                        vDentFrames, vLatMaxMm, vDepthMinMm, vDepthMaxMm,
+                                        vKneeSlideMaxMm, vFootSlideMaxMm, vMillMinY,
+                                        string.IsNullOrEmpty(outMp4Norm) ? "DIAG_ONLY" : Path.GetFileName(outMp4Norm), mp4Bytes));
+                                }
+                                finally
+                                {
+                                    if (!string.IsNullOrEmpty(tempFramesDir) && Directory.Exists(tempFramesDir))
+                                    {
+                                        try { Directory.Delete(tempFramesDir, true); } catch { }
+                                    }
+                                }
                             }
 
                             Debug.Log(string.Format(CultureInfo.InvariantCulture,
@@ -8972,8 +9282,14 @@ namespace VRGame.Editor.PipelineTools
                             jsonItems.Append(",\"plug_depth_mm\":" + plugDepthMm.ToString("F1", CultureInfo.InvariantCulture));
                             jsonItems.Append(",\"dent_active\":" + (dentActive ? "true" : "false"));
                             jsonItems.Append(",\"butt_to_thigh_gap_mm\":" + buttToThighGapMm.ToString("F1", CultureInfo.InvariantCulture));
+                            jsonItems.Append(",\"cleav_worst_min_mm\":" + cleavWorstMm.ToString("F1", CultureInfo.InvariantCulture));
+                            jsonItems.Append(",\"cleav_mid_min_mm\":" + cleavMidMm.ToString("F1", CultureInfo.InvariantCulture));
+                            jsonItems.Append(",\"cleav_front_min_mm\":" + cleavFrontMm.ToString("F1", CultureInfo.InvariantCulture));
+                            jsonItems.Append(",\"cleav_cross_verts\":" + cleavCrossVerts.ToString(CultureInfo.InvariantCulture));
                             jsonItems.Append(",\"png_path\":\"" + outPngNorm + "\"");
                             jsonItems.Append(",\"png_bytes\":" + pngBytes.ToString(CultureInfo.InvariantCulture));
+                            jsonItems.Append(",\"mp4_path\":\"" + outMp4Norm + "\"");
+                            jsonItems.Append(",\"mp4_bytes\":" + mp4Bytes.ToString(CultureInfo.InvariantCulture));
                             jsonItems.Append("}");
                         }
                         finally
@@ -9013,6 +9329,7 @@ namespace VRGame.Editor.PipelineTools
                     rig.ClearContactModeOverride();
                     rig.ClearJointAngleOverrides();
                     rig.ClearLiveFingerBreastConform();
+                    rig.ClearExternalBreastGatherOverride();
                     rig.ResetWeightsImmediate(0f, 0f, 0f, 0f, 0f, 0f);
                     ctrl.ClearExternalBreastHolds();
                     ctrl.ClearExternalPlugCapsule();
