@@ -6816,6 +6816,7 @@ namespace VRGame.Editor.PipelineTools
                 float deepSeizaTorsoReclineDeg = float.Parse(GetArg(args, "-deepSeizaTorsoReclineDeg", "0.0"), CultureInfo.InvariantCulture);
                 float torsoForwardLeanDeg = float.Parse(GetArg(args, "-torsoForwardLeanDeg", "0.0"), CultureInfo.InvariantCulture);
                 float targetTorsoLeanDeg = float.Parse(GetArg(args, "-targetTorsoLeanDeg", "999.0"), CultureInfo.InvariantCulture);
+                float lumbarFlexDeg = float.Parse(GetArg(args, "-lumbarFlexDeg", "0.0"), CultureInfo.InvariantCulture);
                 float thoracicFlexDeg = float.Parse(GetArg(args, "-thoracicFlexDeg", "0.0"), CultureInfo.InvariantCulture);
                 string milltinaSitStyle = GetArg(args, "-milltinaSitStyle", "seiza");
                 bool useWSit = string.Equals(milltinaSitStyle, "wsit", StringComparison.OrdinalIgnoreCase)
@@ -6840,6 +6841,8 @@ namespace VRGame.Editor.PipelineTools
                 float fingerClearM = float.Parse(GetArg(args, "-fingerClearMm", "1.5"), CultureInfo.InvariantCulture) * 0.001f;
                 float handSocketAzimuthDeg = float.Parse(GetArg(args, "-handSocketAzimuthDeg", "-1.0"), CultureInfo.InvariantCulture);
                 float handSocketElevationDeg = float.Parse(GetArg(args, "-handSocketElevationDeg", "-999.0"), CultureInfo.InvariantCulture);
+                float forearmCradleLiftM = float.Parse(GetArg(args, "-forearmCradleLiftCm", "0.0"), CultureInfo.InvariantCulture) * 0.01f;
+                float forearmCradleMinYWorld = float.Parse(GetArg(args, "-forearmCradleMinYCm", "-1.0"), CultureInfo.InvariantCulture) * 0.01f;
                 bool recordVideo = string.Equals(GetArg(args, "-recordVideo", "false"), "true", StringComparison.OrdinalIgnoreCase);
                 int videoFrames = int.Parse(GetArg(args, "-videoFrames", "120"), CultureInfo.InvariantCulture);
                 int videoFps = int.Parse(GetArg(args, "-videoFps", "30"), CultureInfo.InvariantCulture);
@@ -7392,6 +7395,10 @@ namespace VRGame.Editor.PipelineTools
                     var millLHandPalmVertIdxs = new List<int>();
                     var millLLitVertIdxs = new List<int>();
                     var millLThmVertIdxs = new List<int>();
+                    var millLHandAllVertIdxs = new List<int>();
+                    var millRHandAllVertIdxs = new List<int>();
+                    var millLArmNoHandVertIdxs = new List<int>();
+                    var millRArmNoHandVertIdxs = new List<int>();
                     if (bodySmr != null && bodySmr.sharedMesh != null)
                     {
                         var bones = bodySmr.bones;
@@ -7481,7 +7488,16 @@ namespace VRGame.Editor.PipelineTools
                         var lHandPalmBoneSet = new HashSet<int>();
                         var lLitFingerBoneSet = new HashSet<int>();
                         var lThmFingerBoneSet = new HashSet<int>();
+                        var lHandAllBoneSet = new HashSet<int>();
+                        var rHandAllBoneSet = new HashSet<int>();
+                        var lArmNoHandBoneSet = new HashSet<int>();
+                        var rArmNoHandBoneSet = new HashSet<int>();
                         Transform mLHandB = animator.GetBoneTransform(HumanBodyBones.LeftHand);
+                        Transform mRHandB = animator.GetBoneTransform(HumanBodyBones.RightHand);
+                        var lHandAllTrans = new HashSet<Transform>();
+                        AddTreeTo(mLHandB, lHandAllTrans);
+                        var rHandAllTrans = new HashSet<Transform>();
+                        AddTreeTo(mRHandB, rHandAllTrans);
                         var lLitFingerTrans = new HashSet<Transform>();
                         AddTreeTo(animator.GetBoneTransform(HumanBodyBones.LeftLittleProximal), lLitFingerTrans);
                         var lThmFingerTrans = new HashSet<Transform>();
@@ -7508,6 +7524,10 @@ namespace VRGame.Editor.PipelineTools
                             if (b == mLHandB) lHandPalmBoneSet.Add(bi);
                             if (lLitFingerTrans.Contains(b)) lLitFingerBoneSet.Add(bi);
                             if (lThmFingerTrans.Contains(b)) lThmFingerBoneSet.Add(bi);
+                            if (lHandAllTrans.Contains(b)) lHandAllBoneSet.Add(bi);
+                            if (rHandAllTrans.Contains(b)) rHandAllBoneSet.Add(bi);
+                            if ((b == mLUA || b == mLElb || (b.parent == mLUA || b.parent == mLElb)) && !lHandAllTrans.Contains(b)) lArmNoHandBoneSet.Add(bi);
+                            if ((b == mRUA || b == mRElb || (b.parent == mRUA || b.parent == mRElb)) && !rHandAllTrans.Contains(b)) rArmNoHandBoneSet.Add(bi);
                         }
 
                         for (int vi = 0; vi < bws.Length; vi++)
@@ -7540,6 +7560,10 @@ namespace VRGame.Editor.PipelineTools
                             if (SumSet(lHandPalmBoneSet) >= 0.50f) millLHandPalmVertIdxs.Add(vi);
                             if (SumSet(lLitFingerBoneSet) >= 0.45f) millLLitVertIdxs.Add(vi);
                             if (SumSet(lThmFingerBoneSet) >= 0.45f) millLThmVertIdxs.Add(vi);
+                            if (SumSet(lHandAllBoneSet) >= 0.50f) millLHandAllVertIdxs.Add(vi);
+                            if (SumSet(rHandAllBoneSet) >= 0.50f) millRHandAllVertIdxs.Add(vi);
+                            if (SumSet(lArmNoHandBoneSet) >= 0.50f) millLArmNoHandVertIdxs.Add(vi);
+                            if (SumSet(rArmNoHandBoneSet) >= 0.50f) millRArmNoHandVertIdxs.Add(vi);
                             if (wTorso >= 0.45f && wBreast < 0.15f && wFullArm < 0.25f && wLowLeg < 0.25f)
                                 millTorsoVertIdxs.Add(vi);
                             if (wHips >= 0.35f && wLowLeg < 0.20f && wBreast < 0.10f)
@@ -7661,6 +7685,10 @@ namespace VRGame.Editor.PipelineTools
 
                             if (hasModeOverride) rig.SetContactModeOverride(true, recMode);
                             else rig.ClearContactModeOverride();
+                            if (recMode == HandContactMode.ForearmCradleHug)
+                                rig.SetForearmCradleSupinePartnerMode(true, forearmCradleMinYWorld > 0f ? forearmCradleMinYWorld : -1f, forearmCradleLiftM);
+                            else
+                                rig.ClearForearmCradleSupinePartnerMode();
                             rig.ClearJointAngleOverrides();
                             if (!isLegGrab && conformFingersToBreast)
                                 rig.SetLiveFingerBreastConform(true, fingerClearM, fingerWristFlexDeg);
@@ -8108,6 +8136,12 @@ namespace VRGame.Editor.PipelineTools
                                     mHipsT.rotation = origHipsRot;
                                     if (mHeadT != null) mHeadT.rotation = origHeadRot;
                                     ApplyWSitLegPair(wsitSolvedHipsY, wsitSolvedKneeY, wsitSolvedAnkleY, wsitSolvedPlantarDeg, signedTorsoPitchDeg);
+                                    if (Mathf.Abs(lumbarFlexDeg) > 1e-3f && mSpineT != null)
+                                    {
+                                        mSpineT.rotation = Quaternion.AngleAxis(lumbarFlexDeg, Vector3.right) * mSpineT.rotation;
+                                        if (mHeadT != null)
+                                            mHeadT.rotation = Quaternion.AngleAxis(-lumbarFlexDeg * 0.72f, Vector3.right) * mHeadT.rotation;
+                                    }
                                     if (Mathf.Abs(thoracicFlexDeg) > 1e-3f && mChestT != null)
                                     {
                                         if (mUChestT != null)
@@ -8514,7 +8548,8 @@ namespace VRGame.Editor.PipelineTools
 
                                 // Stage 3 (Fallback ONLY if legs alone couldn't clear arms!):
                                 // Open Milltina's armpits (shoulderElbowPoleOffsetDeg) while keeping partner's legs clear of her lower body.
-                                if (!clearedAllByLegsAlone && !armAlreadyCleared && !isLegGrab && maxArmpitOpenDeg > 1f)
+                                // Never inject elbow-pole twist into ForearmCradleHug (would break elbow-gripping arm fold!).
+                                if (!clearedAllByLegsAlone && !armAlreadyCleared && !isLegGrab && recMode != HandContactMode.ForearmCradleHug && maxArmpitOpenDeg > 1f)
                                 {
                                     var candidatePoses = new List<(float sp, float flex, float heelY, float sz, SupinePartnerForearmBridgeSolver.GravitySpineAngles angles)>();
                                     candidatePoses.Add((bestSpreadNoArmpit, bestFlexNoArmpit, bestHeelYNoArmpit, bestShiftZNoArmpit, bestAnglesNoArmpit));
@@ -8682,8 +8717,9 @@ namespace VRGame.Editor.PipelineTools
                                             activePlugBase = pHipsT.position + pHipsT.rotation * refPlugLocalInHips;
                                             if (Mathf.Abs(partnerPlugHeadwardShiftM) > 1e-5f)
                                                 activePlugBase += Vector3.forward * partnerPlugHeadwardShiftM;
+                                            bool hasSpineFlex = Mathf.Abs(thoracicFlexDeg) > 1e-3f || Mathf.Abs(lumbarFlexDeg) > 1e-3f;
                                             Vector3 aimTarget = cleavPosW + Vector3.up * 0.055f
-                                                + (Mathf.Abs(thoracicFlexDeg) > 1e-3f ? Vector3.zero : (Vector3.forward * partnerPlugHeadwardShiftM));
+                                                + (hasSpineFlex ? Vector3.zero : (Vector3.forward * partnerPlugHeadwardShiftM));
                                             Vector3 toCleav = aimTarget - activePlugBase;
                                             toCleav.x = 0f;
                                             Vector3 liveAxis = refPlugAxis;
@@ -8692,7 +8728,7 @@ namespace VRGame.Editor.PipelineTools
                                             {
                                                 Vector3 dirN = toCleav.normalized;
                                                 float angFromUp = Vector3.SignedAngle(Vector3.up, dirN, Vector3.right);
-                                                angFromUp = Mathf.Abs(thoracicFlexDeg) > 1e-3f
+                                                angFromUp = hasSpineFlex
                                                     ? Mathf.Clamp(angFromUp, -10f, 10f)
                                                     : Mathf.Clamp(angFromUp, -28f, 12f);
                                                 tiltDeg = angFromUp;
@@ -9288,6 +9324,218 @@ namespace VRGame.Editor.PipelineTools
                                 var mVertsCleav = BakeMilltinaWorldVerts(bodySmr, tmpBake);
                                 MeasureBreastCleavage(mVertsCleav, out cleavWorstMm, out cleavRootMm, out cleavMidMm, out cleavFrontMm,
                                     out cleavCrossVerts, out cleavAdhereBins, out cleavOverlapBins);
+                                if (diagnoseOnly && recMode == HandContactMode.ForearmCradleHug)
+                                {
+                                    Transform lhT = animator.GetBoneTransform(HumanBodyBones.LeftHand);
+                                    Transform rhT = animator.GetBoneTransform(HumanBodyBones.RightHand);
+                                    float rGripCm = (rhT != null && mLLowerArmT != null) ? Vector3.Distance(rhT.position, mLLowerArmT.position) * 100f : 99f;
+                                    float lGripCm = (lhT != null && mRLowerArmT != null) ? Vector3.Distance(lhT.position, mRLowerArmT.position) * 100f : 99f;
+                                    string worstArmStr = "none";
+                                    if (pClosedPos.Count > 0)
+                                    {
+                                        EvaluateSignedClearanceAgainstPartner(mVertsCleav, millArmVertIdxs, 1, pClosedPos, pClosedNrm, out _, out _, out _, out Vector3 wAPos);
+                                        Transform[] aBs = new[] { mLUpperArmT, mLLowerArmT, lhT, mRUpperArmT, mRLowerArmT, rhT };
+                                        float bd = float.MaxValue; string bn = "?";
+                                        for (int ai = 0; ai < aBs.Length; ai++) { if (aBs[ai] == null) continue; float d = Vector3.Distance(wAPos, aBs[ai].position); if (d < bd) { bd = d; bn = aBs[ai].name; } }
+                                        worstArmStr = $"{bn}@{wAPos.x:F3},{wAPos.y:F3},{wAPos.z:F3}";
+                                    }
+                                    float bBotMinY = 999f, bTopMaxY = -999f, bFrontMaxZ = -999f;
+                                    for (int bi = 0; bi < millBreastAllVertIdxs.Count; bi++)
+                                    {
+                                        Vector3 bv = mVertsCleav[millBreastAllVertIdxs[bi]];
+                                        if (bv.y < bBotMinY) bBotMinY = bv.y;
+                                        if (bv.y > bTopMaxY) bTopMaxY = bv.y;
+                                        if (bv.z > bFrontMaxZ) bFrontMaxZ = bv.z;
+                                    }
+                                    // Exact skinned-mesh self-penetration check: Left Hand vs Right Arm, Right Hand vs Left Arm, & Forearms vs Breasts
+                                    float lhToRArmMm = 999f, rhToLArmMm = 999f, foreToBreastMm = 999f;
+                                    int lhToRArmPen = 0, rhToLArmPen = 0, foreToBreastPen = 0;
+                                    {
+                                        bodySmr.BakeMesh(tmpBake, true);
+                                        tmpBake.RecalculateNormals();
+                                        var bvv = tmpBake.vertices;
+                                        var bnn = tmpBake.normals;
+                                        var bl2w = bodySmr.transform.localToWorldMatrix;
+                                        var rArmPos = new List<Vector3>(millRArmNoHandVertIdxs.Count);
+                                        var rArmNrm = new List<Vector3>(millRArmNoHandVertIdxs.Count);
+                                        for (int k = 0; k < millRArmNoHandVertIdxs.Count; k++)
+                                        {
+                                            int vi = millRArmNoHandVertIdxs[k];
+                                            rArmPos.Add(bl2w.MultiplyPoint3x4(bvv[vi]));
+                                            Vector3 wn = bl2w.MultiplyVector(bnn[vi]);
+                                            rArmNrm.Add(wn.sqrMagnitude > 1e-8f ? wn.normalized : Vector3.up);
+                                        }
+                                        var lArmPos = new List<Vector3>(millLArmNoHandVertIdxs.Count);
+                                        var lArmNrm = new List<Vector3>(millLArmNoHandVertIdxs.Count);
+                                        for (int k = 0; k < millLArmNoHandVertIdxs.Count; k++)
+                                        {
+                                            int vi = millLArmNoHandVertIdxs[k];
+                                            lArmPos.Add(bl2w.MultiplyPoint3x4(bvv[vi]));
+                                            Vector3 wn = bl2w.MultiplyVector(bnn[vi]);
+                                            lArmNrm.Add(wn.sqrMagnitude > 1e-8f ? wn.normalized : Vector3.up);
+                                        }
+                                        var brPos = new List<Vector3>(millBreastAllVertIdxs.Count);
+                                        var brNrm = new List<Vector3>(millBreastAllVertIdxs.Count);
+                                        for (int k = 0; k < millBreastAllVertIdxs.Count; k++)
+                                        {
+                                            int vi = millBreastAllVertIdxs[k];
+                                            brPos.Add(bl2w.MultiplyPoint3x4(bvv[vi]));
+                                            Vector3 wn = bl2w.MultiplyVector(bnn[vi]);
+                                            brNrm.Add(wn.sqrMagnitude > 1e-8f ? wn.normalized : Vector3.up);
+                                        }
+                                        EvaluateSignedClearanceAgainstPartner(mVertsCleav, millLHandAllVertIdxs, 1, rArmPos, rArmNrm, out lhToRArmMm, out lhToRArmPen, out int worstLHIdx, out Vector3 worstLHPos);
+                                        EvaluateSignedClearanceAgainstPartner(mVertsCleav, millRHandAllVertIdxs, 1, lArmPos, lArmNrm, out rhToLArmMm, out rhToLArmPen, out int worstRHIdx, out Vector3 worstRHPos);
+                                        EvaluateSignedClearanceAgainstPartner(mVertsCleav, millForearmVertIdxs,  1, brPos,   brNrm,   out foreToBreastMm, out foreToBreastPen, out _, out _);
+
+                                        // Per-bone breakdown (Palm, ThumbDist, 4 Finger Distals) against opposite arm exact baked skin!
+                                        float EvalPtGapMm(Vector3 p, float radM, List<Vector3> oppPos, List<Vector3> oppNrm)
+                                        {
+                                            if (oppPos.Count == 0) return 99f;
+                                            float bestSq = float.MaxValue; int bestI = 0;
+                                            for (int oi = 0; oi < oppPos.Count; oi++)
+                                            {
+                                                float d2 = (p - oppPos[oi]).sqrMagnitude;
+                                                if (d2 < bestSq) { bestSq = d2; bestI = oi; }
+                                            }
+                                            float sDot = Vector3.Dot(p - oppPos[bestI], oppNrm[bestI]);
+                                            float signedM = sDot < 0f ? sDot : Mathf.Sqrt(bestSq);
+                                            return (signedM - radM) * 1000f;
+                                        }
+                                        string EvalHandBreakdown(bool leftHand, List<Vector3> oppPos, List<Vector3> oppNrm)
+                                        {
+                                            Transform pT = animator.GetBoneTransform(leftHand ? HumanBodyBones.LeftHand : HumanBodyBones.RightHand);
+                                            Transform thT = animator.GetBoneTransform(leftHand ? HumanBodyBones.LeftThumbDistal : HumanBodyBones.RightThumbDistal);
+                                            HumanBodyBones[] dBs = leftHand
+                                                ? new[] { HumanBodyBones.LeftIndexDistal, HumanBodyBones.LeftMiddleDistal, HumanBodyBones.LeftRingDistal, HumanBodyBones.LeftLittleDistal }
+                                                : new[] { HumanBodyBones.RightIndexDistal, HumanBodyBones.RightMiddleDistal, HumanBodyBones.RightRingDistal, HumanBodyBones.RightLittleDistal };
+                                            Vector3 palmP = leftHand ? rig.GetLeftPalmWorldPosition() : rig.GetRightPalmWorldPosition();
+                                            float gPalm = EvalPtGapMm(palmP, 0.008f, oppPos, oppNrm);
+                                            float gTh = thT != null ? EvalPtGapMm(thT.position, 0.007f, oppPos, oppNrm) : 99f;
+                                            float[] gF = new float[4];
+                                            for (int fi = 0; fi < 4; fi++)
+                                            {
+                                                Transform bt = animator.GetBoneTransform(dBs[fi]);
+                                                gF[fi] = bt != null ? EvalPtGapMm(bt.position, 0.007f, oppPos, oppNrm) : 99f;
+                                            }
+                                            return string.Format(CultureInfo.InvariantCulture, "Palm={0:+0.0;-0.0} Th={1:+0.0;-0.0} F=({2:+0.0;-0.0},{3:+0.0;-0.0},{4:+0.0;-0.0},{5:+0.0;-0.0})mm",
+                                                gPalm, gTh, gF[0], gF[1], gF[2], gF[3]);
+                                        }
+                                        string lBreak = EvalHandBreakdown(true,  rArmPos, rArmNrm);
+                                        string rBreak = EvalHandBreakdown(false, lArmPos, lArmNrm);
+                                        var dbBones = bodySmr.bones;
+                                        var dbBws = bodySmr.sharedMesh.boneWeights;
+                                        string HandBoneOf(int vi) => (vi >= 0 && vi < dbBws.Length && dbBws[vi].boneIndex0 < dbBones.Length && dbBones[dbBws[vi].boneIndex0] != null) ? dbBones[dbBws[vi].boneIndex0].name : "none";
+                                        string EvalMeshRegionBreakdown(List<int> handAllIdxs, bool leftH, List<Vector3> oppPos, List<Vector3> oppNrm)
+                                        {
+                                            Transform bHand = animator.GetBoneTransform(leftH ? HumanBodyBones.LeftHand : HumanBodyBones.RightHand);
+                                            Transform[] bTh = new[] {
+                                                animator.GetBoneTransform(leftH ? HumanBodyBones.LeftThumbIntermediate : HumanBodyBones.RightThumbIntermediate),
+                                                animator.GetBoneTransform(leftH ? HumanBodyBones.LeftThumbDistal : HumanBodyBones.RightThumbDistal)
+                                            };
+                                            HumanBodyBones[,] fGrid = leftH
+                                                ? new[,] {
+                                                    { HumanBodyBones.LeftIndexProximal, HumanBodyBones.LeftIndexIntermediate, HumanBodyBones.LeftIndexDistal },
+                                                    { HumanBodyBones.LeftMiddleProximal, HumanBodyBones.LeftMiddleIntermediate, HumanBodyBones.LeftMiddleDistal },
+                                                    { HumanBodyBones.LeftRingProximal, HumanBodyBones.LeftRingIntermediate, HumanBodyBones.LeftRingDistal },
+                                                    { HumanBodyBones.LeftLittleProximal, HumanBodyBones.LeftLittleIntermediate, HumanBodyBones.LeftLittleDistal }
+                                                }
+                                                : new[,] {
+                                                    { HumanBodyBones.RightIndexProximal, HumanBodyBones.RightIndexIntermediate, HumanBodyBones.RightIndexDistal },
+                                                    { HumanBodyBones.RightMiddleProximal, HumanBodyBones.RightMiddleIntermediate, HumanBodyBones.RightMiddleDistal },
+                                                    { HumanBodyBones.RightRingProximal, HumanBodyBones.RightRingIntermediate, HumanBodyBones.RightRingDistal },
+                                                    { HumanBodyBones.RightLittleProximal, HumanBodyBones.RightLittleIntermediate, HumanBodyBones.RightLittleDistal }
+                                                };
+                                            var palmV = new List<int>();
+                                            var thV = new List<int>();
+                                            var thDV = new List<int>();
+                                            var fV = new[] { new List<int>(), new List<int>(), new List<int>(), new List<int>() };
+                                            var fDV = new[] { new List<int>(), new List<int>(), new List<int>(), new List<int>() };
+                                            var fSets = new[] { new HashSet<Transform>(), new HashSet<Transform>(), new HashSet<Transform>(), new HashSet<Transform>() };
+                                            var fDistT = new Transform[4];
+                                            for (int fi = 0; fi < 4; fi++)
+                                            {
+                                                fDistT[fi] = animator.GetBoneTransform(fGrid[fi, 2]);
+                                                for (int j = 0; j < 3; j++)
+                                                {
+                                                    Transform t = animator.GetBoneTransform(fGrid[fi, j]);
+                                                    if (t != null) fSets[fi].Add(t);
+                                                }
+                                            }
+                                            Transform thDistOnly = bTh[1];
+                                            var thSet = new HashSet<Transform>();
+                                            foreach (var t in bTh) if (t != null) thSet.Add(t);
+                                            for (int k = 0; k < handAllIdxs.Count; k++)
+                                            {
+                                                int vi = handAllIdxs[k];
+                                                if (vi < 0 || vi >= dbBws.Length) continue;
+                                                int bi0 = dbBws[vi].boneIndex0;
+                                                Transform bt = (bi0 >= 0 && bi0 < dbBones.Length) ? dbBones[bi0] : null;
+                                                if (bt == null) continue;
+                                                if (bt == bHand) palmV.Add(vi);
+                                                else if (thSet.Contains(bt))
+                                                {
+                                                    thV.Add(vi);
+                                                    if (bt == thDistOnly) thDV.Add(vi);
+                                                }
+                                                else
+                                                {
+                                                    for (int fi = 0; fi < 4; fi++)
+                                                        if (fSets[fi].Contains(bt))
+                                                        {
+                                                            fV[fi].Add(vi);
+                                                            if (bt == fDistT[fi]) fDV[fi].Add(vi);
+                                                            break;
+                                                        }
+                                                }
+                                            }
+                                            float M(List<int> idxs)
+                                            {
+                                                if (idxs.Count == 0) return 99f;
+                                                EvaluateSignedClearanceAgainstPartner(mVertsCleav, idxs, 1, oppPos, oppNrm, out float mm, out _, out _, out _);
+                                                return mm;
+                                            }
+                                            return string.Format(CultureInfo.InvariantCulture,
+                                                "Mesh(Palm={0:+0.0;-0.0} ThD={1:+0.0;-0.0} FD=({2:+0.0;-0.0},{3:+0.0;-0.0},{4:+0.0;-0.0},{5:+0.0;-0.0}) AllF=({6:+0.0;-0.0},{7:+0.0;-0.0},{8:+0.0;-0.0},{9:+0.0;-0.0})mm)",
+                                                M(palmV), M(thDV), M(fDV[0]), M(fDV[1]), M(fDV[2]), M(fDV[3]), M(fV[0]), M(fV[1]), M(fV[2]), M(fV[3]));
+                                        }
+                                        lBreak += " " + EvalMeshRegionBreakdown(millLHandAllVertIdxs, true,  rArmPos, rArmNrm);
+                                        rBreak += " " + EvalMeshRegionBreakdown(millRHandAllVertIdxs, false, lArmPos, lArmNrm);
+                                        string worstLHName = HandBoneOf(worstLHIdx);
+                                        string worstRHName = HandBoneOf(worstRHIdx);
+                                        Vector3 pLW = rig.GetLeftPalmWorldPosition();
+                                        float lenL2Diag = (mLLowerArmT != null && lhT != null) ? Vector3.Distance(mLLowerArmT.position, lhT.position) : 0f;
+                                        string lPinchStr = "";
+                                        {
+                                            Transform lThP = animator.GetBoneTransform(HumanBodyBones.LeftThumbProximal);
+                                            Transform lThD = animator.GetBoneTransform(HumanBodyBones.LeftThumbDistal);
+                                            Transform lIdxP = animator.GetBoneTransform(HumanBodyBones.LeftIndexProximal);
+                                            Transform lIdxD = animator.GetBoneTransform(HumanBodyBones.LeftIndexDistal);
+                                            Vector3 rArmC = (mRLowerArmT != null && rhT != null) ? Vector3.Lerp(mRLowerArmT.position, rhT.position, 0.22f) : Vector3.zero;
+                                            if (lThP != null && lIdxP != null && lThD != null && lIdxD != null)
+                                            {
+                                                Vector3 webP = 0.5f * (lThP.position + lIdxP.position);
+                                                float webGap = EvalPtGapMm(webP, 0.008f, rArmPos, rArmNrm);
+                                                Vector3 thRel = (lThD.position - rArmC) * 1000f;
+                                                Vector3 ixRel = (lIdxD.position - rArmC) * 1000f;
+                                                lPinchStr = string.Format(CultureInfo.InvariantCulture,
+                                                    " LPinch(Web={0:+0.0;-0.0}mm ThRel=({1:+0.0;-0.0},{2:+0.0;-0.0},{3:+0.0;-0.0}) IdxRel=({4:+0.0;-0.0},{5:+0.0;-0.0},{6:+0.0;-0.0})mm)",
+                                                    webGap, thRel.x, thRel.y, thRel.z, ixRel.x, ixRel.y, ixRel.z);
+                                            }
+                                        }
+                                        Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                                            "SEIZA_ARM_HUG_DIAG[{0}]: PalmToElb(R->L={1:F1} L->R={2:F1})cm Sep={17:F1}cm SelfHand(L->RArm={18:+0.0;-0.0}mm Pen={19} [{26}] {28}{38} | R->LArm={20:+0.0;-0.0}mm Pen={21} [{27}] {29}) ForeToBr={22:+0.0;-0.0}mm(Pen={23}) | ElL=({30:F3},{3:F3},{4:F3}) ElR=({31:F3},{5:F3},{6:F3}) WrL=({32:F3},{7:F3},{8:F3}) WrR=({33:F3},{9:F3},{10:F3}) PalmL=({34:F3},{35:F3},{36:F3}) lenL2={37:F3} | Breast(Y={16:F3}..{24:F3} MaxZ={25:F3}) PlugBase=({11:F3},{12:F3}) ArmClear={13:+0.0;-0.0}mm(Pen={14} Worst={15})",
+                                            entry.idLabel, rig.LastRightHandToLeftElbowCm, rig.LastLeftHandToRightElbowCm,
+                                            mLLowerArmT != null ? mLLowerArmT.position.y : 0f, mLLowerArmT != null ? mLLowerArmT.position.z : 0f,
+                                            mRLowerArmT != null ? mRLowerArmT.position.y : 0f, mRLowerArmT != null ? mRLowerArmT.position.z : 0f,
+                                            lhT != null ? lhT.position.y : 0f, lhT != null ? lhT.position.z : 0f,
+                                            rhT != null ? rhT.position.y : 0f, rhT != null ? rhT.position.z : 0f,
+                                            activePlugBase.y, activePlugBase.z, armToPartnerMinMm, armInPartnerThighVerts, worstArmStr, bBotMinY, rig.LastForearmSeparationCm,
+                                            lhToRArmMm, lhToRArmPen, rhToLArmMm, rhToLArmPen, foreToBreastMm, foreToBreastPen, bTopMaxY, bFrontMaxZ, worstLHName, worstRHName, lBreak, rBreak,
+                                            mLLowerArmT != null ? mLLowerArmT.position.x : 0f, mRLowerArmT != null ? mRLowerArmT.position.x : 0f,
+                                            lhT != null ? lhT.position.x : 0f, rhT != null ? rhT.position.x : 0f,
+                                            pLW.x, pLW.y, pLW.z, lenL2Diag, lPinchStr));
+                                    }
+                                }
                                 if (diagnoseOnly)
                                 {
                                     Debug.Log(string.Format(CultureInfo.InvariantCulture,
@@ -9464,7 +9712,7 @@ namespace VRGame.Editor.PipelineTools
                                 }
                             }
 
-                            if (!isLegGrab && pClosedPos.Count > 0 && bodySmr != null && (solveArmAngleFullCycle || explicitArmElbowPoleDeg < 100f))
+                            if (!isLegGrab && recMode != HandContactMode.ForearmCradleHug && pClosedPos.Count > 0 && bodySmr != null && (solveArmAngleFullCycle || explicitArmElbowPoleDeg < 100f))
                             {
                                 if (!hasFrame0HeadWorld) ApplyPostPoseForeAftAndHeadStabilize(true);
                                 Transform mLElbT = animator.GetBoneTransform(HumanBodyBones.LeftLowerArm);
