@@ -64,8 +64,9 @@ $sw = [System.Diagnostics.Stopwatch]::StartNew()
 $p = Start-Process -FilePath $unityExe -ArgumentList $argLine -NoNewWindow -Wait -PassThru
 $sw.Stop()
 
-# Default key-line filter + caller-specified prefixes
-$prefixes = @("RESULT_JSON:") + $Pattern
+# Default key-line filter + caller-specified prefixes (accepts both -Pattern A,B array and -Pattern "A,B" comma string)
+$expandedPattern = @($Pattern | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+$prefixes = @("RESULT_JSON:") + $expandedPattern
 $prefixRegex = ($prefixes | ForEach-Object { [regex]::Escape($_) }) -join "|"
 $regex = "^($prefixRegex)|error CS\d+|Scripts have compiler errors|^[A-Z0-9_]+_ERROR|Exception:"
 

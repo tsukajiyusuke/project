@@ -1,782 +1,6 @@
 %YAML 1.1
 %TAG !u! tag:unity3d.com,2011:
---- !u!1101 &-9058402859714731527
-AnimatorStateTransition:
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: 
-  m_Conditions:
-  - m_ConditionMode: 6
-    m_ConditionEvent: PostureMode
-    m_EventTreshold: 1
-  - m_ConditionMode: 6
-    m_ConditionEvent: MotionIndex
-    m_EventTreshold: 7
-  m_DstStateMachine: {fileID: 0}
-  m_DstState: {fileID: 4660015386822735630}
-  m_Solo: 0
-  m_Mute: 0
-  m_IsExit: 0
-  serializedVersion: 3
-  m_TransitionDuration: 0.25
-  m_TransitionOffset: 0
-  m_ExitTime: 0.75
-  m_HasExitTime: 0
-  m_HasFixedDuration: 1
-  m_InterruptionSource: 0
-  m_OrderedInterruption: 1
-  m_CanTransitionToSelf: 0
---- !u!114 &-8800251968123163295
-MonoBehaviour:
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 0}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 715581d5beb836f4297d8d73279cc872, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.SelfHandBreastStateBehaviour
-  enableBodyFit: 0
-  bodyFitWeight: 0
-  enableSelfHandGrab: 0
-  selfGrabWeight: 0
-  underLiftHeightMeters: 0
-  squeezeStrength: 0
-  liftFollowGain: 0
-  palmAdhesionStrength: 0
-  blendSpeed: 10
-  cleavageSocketMode: 3
-  enableExternalBreastGrab: 1
-  externalGrabIsLeft: 0
-  externalGrabEnableFingerDimples: 1
-  oppositeOutwardMeters: 0.013
-  oppositeOutwardYawDeg: 19
-  enableAllFoursPosture: 0
-  supineGroinZOffsetMeters: 0
-  supinePlugFollowCleavage: 0
-  supinePlugMaxYawDeg: 42
-  enableSupineFloorGuard: 0
-  enableSupinePartnerGrabSqueeze: 0
-  supinePartnerBreastRideMeters: 0.003
-  overrideContactMode: 0
-  stateContactMode: 0
-  overrideJointAngles: 0
-  wristDorsiflexOffsetDeg: 6
-  wristYawOffsetDeg: 0
-  wristRollOffsetDeg: 0
-  shoulderElbowPoleOffsetDeg: 0
-  clearOnStateExit: 1
---- !u!1102 &-8739346571375570930
-AnimatorState:
-  serializedVersion: 6
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: PZ1_Supine_003_PartnerGrabThrust
-  m_Speed: 1
-  m_CycleOffset: 0
-  m_Transitions: []
-  m_StateMachineBehaviours:
-  - {fileID: 9169739616943779920}
-  m_Position: {x: 50, y: 50, z: 0}
-  m_IKOnFeet: 0
-  m_WriteDefaultValues: 1
-  m_Mirror: 0
-  m_SpeedParameterActive: 1
-  m_MirrorParameterActive: 0
-  m_CycleOffsetParameterActive: 0
-  m_TimeParameterActive: 0
-  m_Motion: {fileID: 7400000, guid: 669e6c42b81fa9546ab4faac1fb9367b, type: 2}
-  m_Tag: 
-  m_SpeedParameter: MotionSpeed
-  m_MirrorParameter: 
-  m_CycleOffsetParameter: 
-  m_TimeParameter: 
---- !u!1101 &-8455245899555820143
-AnimatorStateTransition:
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: 
-  m_Conditions:
-  - m_ConditionMode: 6
-    m_ConditionEvent: PostureMode
-    m_EventTreshold: 3
-  - m_ConditionMode: 6
-    m_ConditionEvent: MotionIndex
-    m_EventTreshold: 1
-  m_DstStateMachine: {fileID: 0}
-  m_DstState: {fileID: 9172215142509219472}
-  m_Solo: 0
-  m_Mute: 0
-  m_IsExit: 0
-  serializedVersion: 3
-  m_TransitionDuration: 0.25
-  m_TransitionOffset: 0
-  m_ExitTime: 0.75
-  m_HasExitTime: 0
-  m_HasFixedDuration: 1
-  m_InterruptionSource: 0
-  m_OrderedInterruption: 1
-  m_CanTransitionToSelf: 0
---- !u!1101 &-8288296206762954026
-AnimatorStateTransition:
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: 
-  m_Conditions:
-  - m_ConditionMode: 6
-    m_ConditionEvent: PostureMode
-    m_EventTreshold: 2
-  - m_ConditionMode: 6
-    m_ConditionEvent: MotionIndex
-    m_EventTreshold: 0
-  m_DstStateMachine: {fileID: 0}
-  m_DstState: {fileID: 5983868845364494754}
-  m_Solo: 0
-  m_Mute: 0
-  m_IsExit: 0
-  serializedVersion: 3
-  m_TransitionDuration: 0.25
-  m_TransitionOffset: 0
-  m_ExitTime: 0.75
-  m_HasExitTime: 0
-  m_HasFixedDuration: 1
-  m_InterruptionSource: 0
-  m_OrderedInterruption: 1
-  m_CanTransitionToSelf: 0
---- !u!1101 &-7575077474800281408
-AnimatorStateTransition:
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: 
-  m_Conditions:
-  - m_ConditionMode: 6
-    m_ConditionEvent: PostureMode
-    m_EventTreshold: 1
-  - m_ConditionMode: 6
-    m_ConditionEvent: MotionIndex
-    m_EventTreshold: 2
-  m_DstStateMachine: {fileID: 0}
-  m_DstState: {fileID: 8527928581991329977}
-  m_Solo: 0
-  m_Mute: 0
-  m_IsExit: 0
-  serializedVersion: 3
-  m_TransitionDuration: 0.25
-  m_TransitionOffset: 0
-  m_ExitTime: 0.75
-  m_HasExitTime: 0
-  m_HasFixedDuration: 1
-  m_InterruptionSource: 0
-  m_OrderedInterruption: 1
-  m_CanTransitionToSelf: 0
---- !u!114 &-6904973025738325147
-MonoBehaviour:
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 0}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 715581d5beb836f4297d8d73279cc872, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.SelfHandBreastStateBehaviour
-  enableBodyFit: 0
-  bodyFitWeight: 0
-  enableSelfHandGrab: 0
-  selfGrabWeight: 0
-  underLiftHeightMeters: 0
-  squeezeStrength: 0
-  liftFollowGain: 0
-  palmAdhesionStrength: 0
-  blendSpeed: 10
-  cleavageSocketMode: 4
-  enableExternalBreastGrab: 1
-  externalGrabIsLeft: 1
-  externalGrabEnableFingerDimples: 1
-  oppositeOutwardMeters: 0.013
-  oppositeOutwardYawDeg: 19
-  enableAllFoursPosture: 0
-  supineGroinZOffsetMeters: 0
-  supinePlugFollowCleavage: 0
-  supinePlugMaxYawDeg: 42
-  enableSupineFloorGuard: 0
-  enableSupinePartnerGrabSqueeze: 0
-  supinePartnerBreastRideMeters: 0.003
-  overrideContactMode: 0
-  stateContactMode: 0
-  overrideJointAngles: 0
-  wristDorsiflexOffsetDeg: 6
-  wristYawOffsetDeg: 0
-  wristRollOffsetDeg: 0
-  shoulderElbowPoleOffsetDeg: 0
-  clearOnStateExit: 1
---- !u!1102 &-6872744317470563057
-AnimatorState:
-  serializedVersion: 6
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: PZ1_Seiza_002
-  m_Speed: 1
-  m_CycleOffset: 0
-  m_Transitions: []
-  m_StateMachineBehaviours:
-  - {fileID: -5840529259383586113}
-  m_Position: {x: 50, y: 50, z: 0}
-  m_IKOnFeet: 1
-  m_WriteDefaultValues: 1
-  m_Mirror: 0
-  m_SpeedParameterActive: 1
-  m_MirrorParameterActive: 0
-  m_CycleOffsetParameterActive: 0
-  m_TimeParameterActive: 0
-  m_Motion: {fileID: 7400000, guid: 82b7244984737514298cd4fb878a8a77, type: 2}
-  m_Tag: 
-  m_SpeedParameter: MotionSpeed
-  m_MirrorParameter: 
-  m_CycleOffsetParameter: 
-  m_TimeParameter: 
---- !u!1102 &-6848673420548578009
-AnimatorState:
-  serializedVersion: 6
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: PZ1_Kneel_005_Alt03
-  m_Speed: 1
-  m_CycleOffset: 0
-  m_Transitions: []
-  m_StateMachineBehaviours:
-  - {fileID: 6307558640887150863}
-  m_Position: {x: 50, y: 50, z: 0}
-  m_IKOnFeet: 1
-  m_WriteDefaultValues: 1
-  m_Mirror: 0
-  m_SpeedParameterActive: 1
-  m_MirrorParameterActive: 0
-  m_CycleOffsetParameterActive: 0
-  m_TimeParameterActive: 0
-  m_Motion: {fileID: 7400000, guid: e145cad04f204b942a4d82649d23577f, type: 2}
-  m_Tag: 
-  m_SpeedParameter: MotionSpeed
-  m_MirrorParameter: 
-  m_CycleOffsetParameter: 
-  m_TimeParameter: 
---- !u!114 &-6810414358444441277
-MonoBehaviour:
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 0}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 715581d5beb836f4297d8d73279cc872, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.SelfHandBreastStateBehaviour
-  enableBodyFit: 1
-  bodyFitWeight: 1
-  enableSelfHandGrab: 1
-  selfGrabWeight: 1
-  underLiftHeightMeters: 0.018
-  squeezeStrength: 0.7
-  liftFollowGain: 2.2
-  palmAdhesionStrength: 1
-  blendSpeed: 10
-  cleavageSocketMode: 2
-  enableExternalBreastGrab: 0
-  externalGrabIsLeft: 0
-  externalGrabEnableFingerDimples: 1
-  oppositeOutwardMeters: 0.013
-  oppositeOutwardYawDeg: 19
-  enableAllFoursPosture: 0
-  supineGroinZOffsetMeters: 0
-  supinePlugFollowCleavage: 0
-  supinePlugMaxYawDeg: 42
-  enableSupineFloorGuard: 0
-  enableSupinePartnerGrabSqueeze: 0
-  supinePartnerBreastRideMeters: 0.003
-  overrideContactMode: 0
-  stateContactMode: 0
-  overrideJointAngles: 0
-  wristDorsiflexOffsetDeg: 6
-  wristYawOffsetDeg: 0
-  wristRollOffsetDeg: 0
-  shoulderElbowPoleOffsetDeg: 0
-  clearOnStateExit: 1
---- !u!1102 &-6804740741799975306
-AnimatorState:
-  serializedVersion: 6
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: PZ1_Seiza_004
-  m_Speed: 1
-  m_CycleOffset: 0
-  m_Transitions: []
-  m_StateMachineBehaviours:
-  - {fileID: -5372798046958018815}
-  m_Position: {x: 50, y: 50, z: 0}
-  m_IKOnFeet: 1
-  m_WriteDefaultValues: 1
-  m_Mirror: 0
-  m_SpeedParameterActive: 1
-  m_MirrorParameterActive: 0
-  m_CycleOffsetParameterActive: 0
-  m_TimeParameterActive: 0
-  m_Motion: {fileID: 7400000, guid: 5cfc7d45f1df3ad499c79cf67e32950f, type: 2}
-  m_Tag: 
-  m_SpeedParameter: MotionSpeed
-  m_MirrorParameter: 
-  m_CycleOffsetParameter: 
-  m_TimeParameter: 
---- !u!1101 &-6731388137293363203
-AnimatorStateTransition:
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: 
-  m_Conditions:
-  - m_ConditionMode: 6
-    m_ConditionEvent: PostureMode
-    m_EventTreshold: 0
-  - m_ConditionMode: 6
-    m_ConditionEvent: MotionIndex
-    m_EventTreshold: 0
-  m_DstStateMachine: {fileID: 0}
-  m_DstState: {fileID: 4340498246337764111}
-  m_Solo: 0
-  m_Mute: 0
-  m_IsExit: 0
-  serializedVersion: 3
-  m_TransitionDuration: 0.25
-  m_TransitionOffset: 0
-  m_ExitTime: 0.75
-  m_HasExitTime: 0
-  m_HasFixedDuration: 1
-  m_InterruptionSource: 0
-  m_OrderedInterruption: 1
-  m_CanTransitionToSelf: 0
---- !u!1101 &-6667701272708401651
-AnimatorStateTransition:
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: 
-  m_Conditions:
-  - m_ConditionMode: 6
-    m_ConditionEvent: PostureMode
-    m_EventTreshold: 1
-  - m_ConditionMode: 6
-    m_ConditionEvent: MotionIndex
-    m_EventTreshold: 6
-  m_DstStateMachine: {fileID: 0}
-  m_DstState: {fileID: 7772463220177148973}
-  m_Solo: 0
-  m_Mute: 0
-  m_IsExit: 0
-  serializedVersion: 3
-  m_TransitionDuration: 0.25
-  m_TransitionOffset: 0
-  m_ExitTime: 0.75
-  m_HasExitTime: 0
-  m_HasFixedDuration: 1
-  m_InterruptionSource: 0
-  m_OrderedInterruption: 1
-  m_CanTransitionToSelf: 0
---- !u!1101 &-6456297815994516573
-AnimatorStateTransition:
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: 
-  m_Conditions:
-  - m_ConditionMode: 6
-    m_ConditionEvent: PostureMode
-    m_EventTreshold: 0
-  - m_ConditionMode: 6
-    m_ConditionEvent: MotionIndex
-    m_EventTreshold: 2
-  m_DstStateMachine: {fileID: 0}
-  m_DstState: {fileID: -4297274783478364949}
-  m_Solo: 0
-  m_Mute: 0
-  m_IsExit: 0
-  serializedVersion: 3
-  m_TransitionDuration: 0.25
-  m_TransitionOffset: 0
-  m_ExitTime: 0.75
-  m_HasExitTime: 0
-  m_HasFixedDuration: 1
-  m_InterruptionSource: 0
-  m_OrderedInterruption: 1
-  m_CanTransitionToSelf: 0
---- !u!114 &-5840529259383586113
-MonoBehaviour:
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 0}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 715581d5beb836f4297d8d73279cc872, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.SelfHandBreastStateBehaviour
-  enableBodyFit: 1
-  bodyFitWeight: 1
-  enableSelfHandGrab: 1
-  selfGrabWeight: 1
-  underLiftHeightMeters: 0.011
-  squeezeStrength: 0.7
-  liftFollowGain: 0.85
-  palmAdhesionStrength: 1
-  blendSpeed: 10
-  cleavageSocketMode: 2
-  enableExternalBreastGrab: 0
-  externalGrabIsLeft: 0
-  externalGrabEnableFingerDimples: 1
-  oppositeOutwardMeters: 0.013
-  oppositeOutwardYawDeg: 19
-  enableAllFoursPosture: 0
-  supineGroinZOffsetMeters: 0
-  supinePlugFollowCleavage: 0
-  supinePlugMaxYawDeg: 42
-  enableSupineFloorGuard: 0
-  enableSupinePartnerGrabSqueeze: 0
-  supinePartnerBreastRideMeters: 0.003
-  overrideContactMode: 0
-  stateContactMode: 0
-  overrideJointAngles: 0
-  wristDorsiflexOffsetDeg: 6
-  wristYawOffsetDeg: 0
-  wristRollOffsetDeg: 0
-  shoulderElbowPoleOffsetDeg: 0
-  clearOnStateExit: 1
---- !u!114 &-5372798046958018815
-MonoBehaviour:
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 0}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 715581d5beb836f4297d8d73279cc872, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.SelfHandBreastStateBehaviour
-  enableBodyFit: 1
-  bodyFitWeight: 1
-  enableSelfHandGrab: 1
-  selfGrabWeight: 1
-  underLiftHeightMeters: 0.011
-  squeezeStrength: 0.7
-  liftFollowGain: 0.85
-  palmAdhesionStrength: 1
-  blendSpeed: 10
-  cleavageSocketMode: 2
-  enableExternalBreastGrab: 0
-  externalGrabIsLeft: 0
-  externalGrabEnableFingerDimples: 1
-  oppositeOutwardMeters: 0.013
-  oppositeOutwardYawDeg: 19
-  enableAllFoursPosture: 0
-  supineGroinZOffsetMeters: 0
-  supinePlugFollowCleavage: 0
-  supinePlugMaxYawDeg: 42
-  enableSupineFloorGuard: 0
-  enableSupinePartnerGrabSqueeze: 0
-  supinePartnerBreastRideMeters: 0.003
-  overrideContactMode: 0
-  stateContactMode: 0
-  overrideJointAngles: 0
-  wristDorsiflexOffsetDeg: 6
-  wristYawOffsetDeg: 0
-  wristRollOffsetDeg: 0
-  shoulderElbowPoleOffsetDeg: 0
-  clearOnStateExit: 1
---- !u!1101 &-5335752492407055570
-AnimatorStateTransition:
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: 
-  m_Conditions:
-  - m_ConditionMode: 6
-    m_ConditionEvent: PostureMode
-    m_EventTreshold: 0
-  - m_ConditionMode: 6
-    m_ConditionEvent: MotionIndex
-    m_EventTreshold: 3
-  m_DstStateMachine: {fileID: 0}
-  m_DstState: {fileID: -4450703372737071558}
-  m_Solo: 0
-  m_Mute: 0
-  m_IsExit: 0
-  serializedVersion: 3
-  m_TransitionDuration: 0.25
-  m_TransitionOffset: 0
-  m_ExitTime: 0.75
-  m_HasExitTime: 0
-  m_HasFixedDuration: 1
-  m_InterruptionSource: 0
-  m_OrderedInterruption: 1
-  m_CanTransitionToSelf: 0
---- !u!1102 &-4450703372737071558
-AnimatorState:
-  serializedVersion: 6
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: PZ1_Kneel_004
-  m_Speed: 1
-  m_CycleOffset: 0
-  m_Transitions: []
-  m_StateMachineBehaviours:
-  - {fileID: 4955757208557296077}
-  m_Position: {x: 50, y: 50, z: 0}
-  m_IKOnFeet: 1
-  m_WriteDefaultValues: 1
-  m_Mirror: 0
-  m_SpeedParameterActive: 1
-  m_MirrorParameterActive: 0
-  m_CycleOffsetParameterActive: 0
-  m_TimeParameterActive: 0
-  m_Motion: {fileID: 7400000, guid: e13b336d3ee84944ab9bbf90e242853f, type: 2}
-  m_Tag: 
-  m_SpeedParameter: MotionSpeed
-  m_MirrorParameter: 
-  m_CycleOffsetParameter: 
-  m_TimeParameter: 
---- !u!1101 &-4421212596069198202
-AnimatorStateTransition:
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: 
-  m_Conditions:
-  - m_ConditionMode: 6
-    m_ConditionEvent: PostureMode
-    m_EventTreshold: 3
-  - m_ConditionMode: 6
-    m_ConditionEvent: MotionIndex
-    m_EventTreshold: 0
-  m_DstStateMachine: {fileID: 0}
-  m_DstState: {fileID: 6711119197349215924}
-  m_Solo: 0
-  m_Mute: 0
-  m_IsExit: 0
-  serializedVersion: 3
-  m_TransitionDuration: 0.25
-  m_TransitionOffset: 0
-  m_ExitTime: 0.75
-  m_HasExitTime: 0
-  m_HasFixedDuration: 1
-  m_InterruptionSource: 0
-  m_OrderedInterruption: 1
-  m_CanTransitionToSelf: 0
---- !u!1102 &-4297274783478364949
-AnimatorState:
-  serializedVersion: 6
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: PZ1_Kneel_003
-  m_Speed: 1
-  m_CycleOffset: 0
-  m_Transitions: []
-  m_StateMachineBehaviours:
-  - {fileID: -1058930050625495387}
-  m_Position: {x: 50, y: 50, z: 0}
-  m_IKOnFeet: 1
-  m_WriteDefaultValues: 1
-  m_Mirror: 0
-  m_SpeedParameterActive: 1
-  m_MirrorParameterActive: 0
-  m_CycleOffsetParameterActive: 0
-  m_TimeParameterActive: 0
-  m_Motion: {fileID: 7400000, guid: 315d524e8899ffe47a5fbebebc75c928, type: 2}
-  m_Tag: 
-  m_SpeedParameter: MotionSpeed
-  m_MirrorParameter: 
-  m_CycleOffsetParameter: 
-  m_TimeParameter: 
---- !u!1101 &-3546146135581231039
-AnimatorStateTransition:
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: 
-  m_Conditions:
-  - m_ConditionMode: 6
-    m_ConditionEvent: PostureMode
-    m_EventTreshold: 1
-  - m_ConditionMode: 6
-    m_ConditionEvent: MotionIndex
-    m_EventTreshold: 4
-  m_DstStateMachine: {fileID: 0}
-  m_DstState: {fileID: 2411709397649494829}
-  m_Solo: 0
-  m_Mute: 0
-  m_IsExit: 0
-  serializedVersion: 3
-  m_TransitionDuration: 0.25
-  m_TransitionOffset: 0
-  m_ExitTime: 0.75
-  m_HasExitTime: 0
-  m_HasFixedDuration: 1
-  m_InterruptionSource: 0
-  m_OrderedInterruption: 1
-  m_CanTransitionToSelf: 0
---- !u!1101 &-3447226653790935098
-AnimatorStateTransition:
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: 
-  m_Conditions:
-  - m_ConditionMode: 6
-    m_ConditionEvent: PostureMode
-    m_EventTreshold: 1
-  - m_ConditionMode: 6
-    m_ConditionEvent: MotionIndex
-    m_EventTreshold: 0
-  m_DstStateMachine: {fileID: 0}
-  m_DstState: {fileID: 1297843634978607607}
-  m_Solo: 0
-  m_Mute: 0
-  m_IsExit: 0
-  serializedVersion: 3
-  m_TransitionDuration: 0.25
-  m_TransitionOffset: 0
-  m_ExitTime: 0.75
-  m_HasExitTime: 0
-  m_HasFixedDuration: 1
-  m_InterruptionSource: 0
-  m_OrderedInterruption: 1
-  m_CanTransitionToSelf: 0
---- !u!1102 &-3297522057064229171
-AnimatorState:
-  serializedVersion: 6
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: PZ1_Kneel_002
-  m_Speed: 1
-  m_CycleOffset: 0
-  m_Transitions: []
-  m_StateMachineBehaviours:
-  - {fileID: 1395256498155147725}
-  m_Position: {x: 50, y: 50, z: 0}
-  m_IKOnFeet: 1
-  m_WriteDefaultValues: 1
-  m_Mirror: 0
-  m_SpeedParameterActive: 1
-  m_MirrorParameterActive: 0
-  m_CycleOffsetParameterActive: 0
-  m_TimeParameterActive: 0
-  m_Motion: {fileID: 7400000, guid: 1a14b2909e49f594a88a520e8f1a705a, type: 2}
-  m_Tag: 
-  m_SpeedParameter: MotionSpeed
-  m_MirrorParameter: 
-  m_CycleOffsetParameter: 
-  m_TimeParameter: 
---- !u!114 &-2978406690053855980
-MonoBehaviour:
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 0}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 715581d5beb836f4297d8d73279cc872, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.SelfHandBreastStateBehaviour
-  enableBodyFit: 1
-  bodyFitWeight: 1
-  enableSelfHandGrab: 1
-  selfGrabWeight: 1
-  underLiftHeightMeters: 0.014
-  squeezeStrength: 0.92
-  liftFollowGain: 1.25
-  palmAdhesionStrength: 1
-  blendSpeed: 10
-  cleavageSocketMode: 2
-  enableExternalBreastGrab: 0
-  externalGrabIsLeft: 0
-  externalGrabEnableFingerDimples: 1
-  oppositeOutwardMeters: 0.013
-  oppositeOutwardYawDeg: 19
-  enableAllFoursPosture: 0
-  supineGroinZOffsetMeters: 0
-  supinePlugFollowCleavage: 0
-  supinePlugMaxYawDeg: 42
-  enableSupineFloorGuard: 0
-  enableSupinePartnerGrabSqueeze: 0
-  supinePartnerBreastRideMeters: 0.003
-  overrideContactMode: 1
-  stateContactMode: 3
-  overrideJointAngles: 0
-  wristDorsiflexOffsetDeg: 6
-  wristYawOffsetDeg: 0
-  wristRollOffsetDeg: 0
-  shoulderElbowPoleOffsetDeg: 0
-  clearOnStateExit: 1
---- !u!1102 &-2626590528638653550
-AnimatorState:
-  serializedVersion: 6
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: PZ1_Kneel_006_Hasami_ArmSqueeze
-  m_Speed: 1
-  m_CycleOffset: 0
-  m_Transitions: []
-  m_StateMachineBehaviours:
-  - {fileID: -2978406690053855980}
-  m_Position: {x: 50, y: 50, z: 0}
-  m_IKOnFeet: 1
-  m_WriteDefaultValues: 1
-  m_Mirror: 0
-  m_SpeedParameterActive: 1
-  m_MirrorParameterActive: 0
-  m_CycleOffsetParameterActive: 0
-  m_TimeParameterActive: 0
-  m_Motion: {fileID: 7400000, guid: 477e9275dc19cad4284ebb565b61b79d, type: 2}
-  m_Tag: 
-  m_SpeedParameter: MotionSpeed
-  m_MirrorParameter: 
-  m_CycleOffsetParameter: 
-  m_TimeParameter: 
---- !u!1101 &-2599236148689740349
+--- !u!1101 &-8929688115640813209
 AnimatorStateTransition:
   m_ObjectHideFlags: 1
   m_CorrespondingSourceObject: {fileID: 0}
@@ -791,7 +15,7 @@ AnimatorStateTransition:
     m_ConditionEvent: MotionIndex
     m_EventTreshold: 5
   m_DstStateMachine: {fileID: 0}
-  m_DstState: {fileID: -1474989822070492369}
+  m_DstState: {fileID: -1812471327993760284}
   m_Solo: 0
   m_Mute: 0
   m_IsExit: 0
@@ -804,553 +28,7 @@ AnimatorStateTransition:
   m_InterruptionSource: 0
   m_OrderedInterruption: 1
   m_CanTransitionToSelf: 0
---- !u!1107 &-2085846713669335352
-AnimatorStateMachine:
-  serializedVersion: 6
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: Base Layer
-  m_ChildStates:
-  - serializedVersion: 1
-    m_State: {fileID: 4340498246337764111}
-    m_Position: {x: 60, y: 0, z: 0}
-  - serializedVersion: 1
-    m_State: {fileID: -3297522057064229171}
-    m_Position: {x: 60, y: 75, z: 0}
-  - serializedVersion: 1
-    m_State: {fileID: -4297274783478364949}
-    m_Position: {x: 60, y: 150, z: 0}
-  - serializedVersion: 1
-    m_State: {fileID: -4450703372737071558}
-    m_Position: {x: 60, y: 225, z: 0}
-  - serializedVersion: 1
-    m_State: {fileID: -6848673420548578009}
-    m_Position: {x: 60, y: 300, z: 0}
-  - serializedVersion: 1
-    m_State: {fileID: -2626590528638653550}
-    m_Position: {x: 60, y: 375, z: 0}
-  - serializedVersion: 1
-    m_State: {fileID: 7271567654389753895}
-    m_Position: {x: 60, y: 450, z: 0}
-  - serializedVersion: 1
-    m_State: {fileID: 7451211469425370918}
-    m_Position: {x: 60, y: 525, z: 0}
-  - serializedVersion: 1
-    m_State: {fileID: 1297843634978607607}
-    m_Position: {x: 380, y: 0, z: 0}
-  - serializedVersion: 1
-    m_State: {fileID: -6872744317470563057}
-    m_Position: {x: 380, y: 75, z: 0}
-  - serializedVersion: 1
-    m_State: {fileID: 8527928581991329977}
-    m_Position: {x: 380, y: 150, z: 0}
-  - serializedVersion: 1
-    m_State: {fileID: -6804740741799975306}
-    m_Position: {x: 380, y: 225, z: 0}
-  - serializedVersion: 1
-    m_State: {fileID: 2411709397649494829}
-    m_Position: {x: 380, y: 300, z: 0}
-  - serializedVersion: 1
-    m_State: {fileID: -1474989822070492369}
-    m_Position: {x: 380, y: 375, z: 0}
-  - serializedVersion: 1
-    m_State: {fileID: 7772463220177148973}
-    m_Position: {x: 380, y: 450, z: 0}
-  - serializedVersion: 1
-    m_State: {fileID: 4660015386822735630}
-    m_Position: {x: 380, y: 525, z: 0}
-  - serializedVersion: 1
-    m_State: {fileID: 5983868845364494754}
-    m_Position: {x: 700, y: 0, z: 0}
-  - serializedVersion: 1
-    m_State: {fileID: 8752605156416443195}
-    m_Position: {x: 700, y: 75, z: 0}
-  - serializedVersion: 1
-    m_State: {fileID: 6711119197349215924}
-    m_Position: {x: 1020, y: 0, z: 0}
-  - serializedVersion: 1
-    m_State: {fileID: 9172215142509219472}
-    m_Position: {x: 1020, y: 75, z: 0}
-  - serializedVersion: 1
-    m_State: {fileID: -8739346571375570930}
-    m_Position: {x: 1020, y: 150, z: 0}
-  m_ChildStateMachines: []
-  m_AnyStateTransitions:
-  - {fileID: -6731388137293363203}
-  - {fileID: 5988185297612865358}
-  - {fileID: -6456297815994516573}
-  - {fileID: -5335752492407055570}
-  - {fileID: 3477147976035420211}
-  - {fileID: 276714570200906062}
-  - {fileID: 4977403529882916693}
-  - {fileID: 3765225226426975863}
-  - {fileID: -3447226653790935098}
-  - {fileID: 831907526425162059}
-  - {fileID: -7575077474800281408}
-  - {fileID: -1133912015263290901}
-  - {fileID: -3546146135581231039}
-  - {fileID: -2599236148689740349}
-  - {fileID: -6667701272708401651}
-  - {fileID: -9058402859714731527}
-  - {fileID: -8288296206762954026}
-  - {fileID: 6280664479318376052}
-  - {fileID: -4421212596069198202}
-  - {fileID: -8455245899555820143}
-  - {fileID: 5965268579486467884}
-  m_EntryTransitions: []
-  m_StateMachineTransitions: {}
-  m_StateMachineBehaviours: []
-  m_AnyStatePosition: {x: -280, y: 120, z: 0}
-  m_EntryPosition: {x: -280, y: 0, z: 0}
-  m_ExitPosition: {x: -280, y: 240, z: 0}
-  m_ParentStateMachinePosition: {x: 800, y: 20, z: 0}
-  m_DefaultState: {fileID: 4340498246337764111}
---- !u!1102 &-1474989822070492369
-AnimatorState:
-  serializedVersion: 6
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: PZ1_Seiza_006_Girl05_ArmHug
-  m_Speed: 1
-  m_CycleOffset: 0
-  m_Transitions: []
-  m_StateMachineBehaviours:
-  - {fileID: 9029806907910867609}
-  m_Position: {x: 50, y: 50, z: 0}
-  m_IKOnFeet: 1
-  m_WriteDefaultValues: 1
-  m_Mirror: 0
-  m_SpeedParameterActive: 1
-  m_MirrorParameterActive: 0
-  m_CycleOffsetParameterActive: 0
-  m_TimeParameterActive: 0
-  m_Motion: {fileID: 7400000, guid: 52ae1057ce385294f8259c22798cc036, type: 2}
-  m_Tag: 
-  m_SpeedParameter: MotionSpeed
-  m_MirrorParameter: 
-  m_CycleOffsetParameter: 
-  m_TimeParameter: 
---- !u!1101 &-1133912015263290901
-AnimatorStateTransition:
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: 
-  m_Conditions:
-  - m_ConditionMode: 6
-    m_ConditionEvent: PostureMode
-    m_EventTreshold: 1
-  - m_ConditionMode: 6
-    m_ConditionEvent: MotionIndex
-    m_EventTreshold: 3
-  m_DstStateMachine: {fileID: 0}
-  m_DstState: {fileID: -6804740741799975306}
-  m_Solo: 0
-  m_Mute: 0
-  m_IsExit: 0
-  serializedVersion: 3
-  m_TransitionDuration: 0.25
-  m_TransitionOffset: 0
-  m_ExitTime: 0.75
-  m_HasExitTime: 0
-  m_HasFixedDuration: 1
-  m_InterruptionSource: 0
-  m_OrderedInterruption: 1
-  m_CanTransitionToSelf: 0
---- !u!114 &-1058930050625495387
-MonoBehaviour:
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 0}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 715581d5beb836f4297d8d73279cc872, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.SelfHandBreastStateBehaviour
-  enableBodyFit: 1
-  bodyFitWeight: 1
-  enableSelfHandGrab: 1
-  selfGrabWeight: 1
-  underLiftHeightMeters: 0.011
-  squeezeStrength: 0.7
-  liftFollowGain: 0.85
-  palmAdhesionStrength: 1
-  blendSpeed: 10
-  cleavageSocketMode: 2
-  enableExternalBreastGrab: 0
-  externalGrabIsLeft: 0
-  externalGrabEnableFingerDimples: 1
-  oppositeOutwardMeters: 0.013
-  oppositeOutwardYawDeg: 19
-  enableAllFoursPosture: 0
-  supineGroinZOffsetMeters: 0
-  supinePlugFollowCleavage: 0
-  supinePlugMaxYawDeg: 42
-  enableSupineFloorGuard: 0
-  enableSupinePartnerGrabSqueeze: 0
-  supinePartnerBreastRideMeters: 0.003
-  overrideContactMode: 0
-  stateContactMode: 0
-  overrideJointAngles: 0
-  wristDorsiflexOffsetDeg: 6
-  wristYawOffsetDeg: 0
-  wristRollOffsetDeg: 0
-  shoulderElbowPoleOffsetDeg: 0
-  clearOnStateExit: 1
---- !u!91 &9100000
-AnimatorController:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: CharacterMotionController
-  serializedVersion: 5
-  m_AnimatorParameters:
-  - m_Name: MotionSpeed
-    m_Type: 1
-    m_DefaultFloat: 1
-    m_DefaultInt: 0
-    m_DefaultBool: 0
-    m_Controller: {fileID: 9100000}
-  - m_Name: PostureMode
-    m_Type: 3
-    m_DefaultFloat: 0
-    m_DefaultInt: 0
-    m_DefaultBool: 0
-    m_Controller: {fileID: 9100000}
-  - m_Name: MotionIndex
-    m_Type: 3
-    m_DefaultFloat: 0
-    m_DefaultInt: 0
-    m_DefaultBool: 0
-    m_Controller: {fileID: 9100000}
-  m_AnimatorLayers:
-  - serializedVersion: 5
-    m_Name: Base Layer
-    m_StateMachine: {fileID: -2085846713669335352}
-    m_Mask: {fileID: 0}
-    m_Motions: []
-    m_Behaviours: []
-    m_BlendingMode: 0
-    m_SyncedLayerIndex: -1
-    m_DefaultWeight: 0
-    m_IKPass: 0
-    m_SyncedLayerAffectsTiming: 0
-    m_Controller: {fileID: 9100000}
---- !u!1101 &276714570200906062
-AnimatorStateTransition:
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: 
-  m_Conditions:
-  - m_ConditionMode: 6
-    m_ConditionEvent: PostureMode
-    m_EventTreshold: 0
-  - m_ConditionMode: 6
-    m_ConditionEvent: MotionIndex
-    m_EventTreshold: 5
-  m_DstStateMachine: {fileID: 0}
-  m_DstState: {fileID: -2626590528638653550}
-  m_Solo: 0
-  m_Mute: 0
-  m_IsExit: 0
-  serializedVersion: 3
-  m_TransitionDuration: 0.25
-  m_TransitionOffset: 0
-  m_ExitTime: 0.75
-  m_HasExitTime: 0
-  m_HasFixedDuration: 1
-  m_InterruptionSource: 0
-  m_OrderedInterruption: 1
-  m_CanTransitionToSelf: 0
---- !u!114 &314099996760016843
-MonoBehaviour:
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 0}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 715581d5beb836f4297d8d73279cc872, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.SelfHandBreastStateBehaviour
-  enableBodyFit: 1
-  bodyFitWeight: 1
-  enableSelfHandGrab: 1
-  selfGrabWeight: 1
-  underLiftHeightMeters: 0.011
-  squeezeStrength: 0.7
-  liftFollowGain: 1.6
-  palmAdhesionStrength: 1
-  blendSpeed: 10
-  cleavageSocketMode: 2
-  enableExternalBreastGrab: 0
-  externalGrabIsLeft: 0
-  externalGrabEnableFingerDimples: 1
-  oppositeOutwardMeters: 0.013
-  oppositeOutwardYawDeg: 19
-  enableAllFoursPosture: 0
-  supineGroinZOffsetMeters: 0
-  supinePlugFollowCleavage: 0
-  supinePlugMaxYawDeg: 42
-  enableSupineFloorGuard: 1
-  enableSupinePartnerGrabSqueeze: 0
-  supinePartnerBreastRideMeters: 0.003
-  overrideContactMode: 0
-  stateContactMode: 0
-  overrideJointAngles: 0
-  wristDorsiflexOffsetDeg: 6
-  wristYawOffsetDeg: 0
-  wristRollOffsetDeg: 0
-  shoulderElbowPoleOffsetDeg: 0
-  clearOnStateExit: 1
---- !u!1101 &831907526425162059
-AnimatorStateTransition:
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: 
-  m_Conditions:
-  - m_ConditionMode: 6
-    m_ConditionEvent: PostureMode
-    m_EventTreshold: 1
-  - m_ConditionMode: 6
-    m_ConditionEvent: MotionIndex
-    m_EventTreshold: 1
-  m_DstStateMachine: {fileID: 0}
-  m_DstState: {fileID: -6872744317470563057}
-  m_Solo: 0
-  m_Mute: 0
-  m_IsExit: 0
-  serializedVersion: 3
-  m_TransitionDuration: 0.25
-  m_TransitionOffset: 0
-  m_ExitTime: 0.75
-  m_HasExitTime: 0
-  m_HasFixedDuration: 1
-  m_InterruptionSource: 0
-  m_OrderedInterruption: 1
-  m_CanTransitionToSelf: 0
---- !u!114 &875205882437547454
-MonoBehaviour:
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 0}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 715581d5beb836f4297d8d73279cc872, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.SelfHandBreastStateBehaviour
-  enableBodyFit: 1
-  bodyFitWeight: 1
-  enableSelfHandGrab: 1
-  selfGrabWeight: 1
-  underLiftHeightMeters: 0.011
-  squeezeStrength: 0.7
-  liftFollowGain: 0.85
-  palmAdhesionStrength: 1
-  blendSpeed: 10
-  cleavageSocketMode: 2
-  enableExternalBreastGrab: 0
-  externalGrabIsLeft: 0
-  externalGrabEnableFingerDimples: 1
-  oppositeOutwardMeters: 0.013
-  oppositeOutwardYawDeg: 19
-  enableAllFoursPosture: 0
-  supineGroinZOffsetMeters: 0
-  supinePlugFollowCleavage: 0
-  supinePlugMaxYawDeg: 42
-  enableSupineFloorGuard: 0
-  enableSupinePartnerGrabSqueeze: 0
-  supinePartnerBreastRideMeters: 0.003
-  overrideContactMode: 0
-  stateContactMode: 0
-  overrideJointAngles: 0
-  wristDorsiflexOffsetDeg: 6
-  wristYawOffsetDeg: 0
-  wristRollOffsetDeg: 0
-  shoulderElbowPoleOffsetDeg: 0
-  clearOnStateExit: 1
---- !u!1102 &1297843634978607607
-AnimatorState:
-  serializedVersion: 6
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: PZ1_Seiza_001
-  m_Speed: 1
-  m_CycleOffset: 0
-  m_Transitions: []
-  m_StateMachineBehaviours:
-  - {fileID: 875205882437547454}
-  m_Position: {x: 50, y: 50, z: 0}
-  m_IKOnFeet: 1
-  m_WriteDefaultValues: 1
-  m_Mirror: 0
-  m_SpeedParameterActive: 1
-  m_MirrorParameterActive: 0
-  m_CycleOffsetParameterActive: 0
-  m_TimeParameterActive: 0
-  m_Motion: {fileID: 7400000, guid: 524998d12618dbb44a029e5a9d74fa51, type: 2}
-  m_Tag: 
-  m_SpeedParameter: MotionSpeed
-  m_MirrorParameter: 
-  m_CycleOffsetParameter: 
-  m_TimeParameter: 
---- !u!114 &1395256498155147725
-MonoBehaviour:
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 0}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 715581d5beb836f4297d8d73279cc872, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.SelfHandBreastStateBehaviour
-  enableBodyFit: 1
-  bodyFitWeight: 1
-  enableSelfHandGrab: 1
-  selfGrabWeight: 1
-  underLiftHeightMeters: 0.011
-  squeezeStrength: 0.7
-  liftFollowGain: 0.85
-  palmAdhesionStrength: 1
-  blendSpeed: 10
-  cleavageSocketMode: 1
-  enableExternalBreastGrab: 0
-  externalGrabIsLeft: 0
-  externalGrabEnableFingerDimples: 1
-  oppositeOutwardMeters: 0.013
-  oppositeOutwardYawDeg: 19
-  enableAllFoursPosture: 0
-  supineGroinZOffsetMeters: 0
-  supinePlugFollowCleavage: 0
-  supinePlugMaxYawDeg: 42
-  enableSupineFloorGuard: 0
-  enableSupinePartnerGrabSqueeze: 0
-  supinePartnerBreastRideMeters: 0.003
-  overrideContactMode: 0
-  stateContactMode: 0
-  overrideJointAngles: 0
-  wristDorsiflexOffsetDeg: 6
-  wristYawOffsetDeg: 0
-  wristRollOffsetDeg: 0
-  shoulderElbowPoleOffsetDeg: 0
-  clearOnStateExit: 1
---- !u!114 &1407416055309529857
-MonoBehaviour:
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 0}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 715581d5beb836f4297d8d73279cc872, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.SelfHandBreastStateBehaviour
-  enableBodyFit: 0
-  bodyFitWeight: 0
-  enableSelfHandGrab: 0
-  selfGrabWeight: 0
-  underLiftHeightMeters: 0
-  squeezeStrength: 0
-  liftFollowGain: 0
-  palmAdhesionStrength: 0
-  blendSpeed: 10
-  cleavageSocketMode: 1
-  enableExternalBreastGrab: 0
-  externalGrabIsLeft: 0
-  externalGrabEnableFingerDimples: 1
-  oppositeOutwardMeters: 0.013
-  oppositeOutwardYawDeg: 19
-  enableAllFoursPosture: 1
-  supineGroinZOffsetMeters: -0.035
-  supinePlugFollowCleavage: 1
-  supinePlugMaxYawDeg: 42
-  enableSupineFloorGuard: 0
-  enableSupinePartnerGrabSqueeze: 0
-  supinePartnerBreastRideMeters: 0.003
-  overrideContactMode: 0
-  stateContactMode: 0
-  overrideJointAngles: 0
-  wristDorsiflexOffsetDeg: 6
-  wristYawOffsetDeg: 0
-  wristRollOffsetDeg: 0
-  shoulderElbowPoleOffsetDeg: 0
-  clearOnStateExit: 1
---- !u!1102 &2411709397649494829
-AnimatorState:
-  serializedVersion: 6
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: PZ1_Seiza_005_Alt01
-  m_Speed: 1
-  m_CycleOffset: 0
-  m_Transitions: []
-  m_StateMachineBehaviours:
-  - {fileID: -6810414358444441277}
-  m_Position: {x: 50, y: 50, z: 0}
-  m_IKOnFeet: 1
-  m_WriteDefaultValues: 1
-  m_Mirror: 0
-  m_SpeedParameterActive: 1
-  m_MirrorParameterActive: 0
-  m_CycleOffsetParameterActive: 0
-  m_TimeParameterActive: 0
-  m_Motion: {fileID: 7400000, guid: eda81d29c6be29d47a936c19df271406, type: 2}
-  m_Tag: 
-  m_SpeedParameter: MotionSpeed
-  m_MirrorParameter: 
-  m_CycleOffsetParameter: 
-  m_TimeParameter: 
---- !u!1101 &3477147976035420211
-AnimatorStateTransition:
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: 
-  m_Conditions:
-  - m_ConditionMode: 6
-    m_ConditionEvent: PostureMode
-    m_EventTreshold: 0
-  - m_ConditionMode: 6
-    m_ConditionEvent: MotionIndex
-    m_EventTreshold: 4
-  m_DstStateMachine: {fileID: 0}
-  m_DstState: {fileID: -6848673420548578009}
-  m_Solo: 0
-  m_Mute: 0
-  m_IsExit: 0
-  serializedVersion: 3
-  m_TransitionDuration: 0.25
-  m_TransitionOffset: 0
-  m_ExitTime: 0.75
-  m_HasExitTime: 0
-  m_HasFixedDuration: 1
-  m_InterruptionSource: 0
-  m_OrderedInterruption: 1
-  m_CanTransitionToSelf: 0
---- !u!1101 &3765225226426975863
+--- !u!1101 &-8606644350701684037
 AnimatorStateTransition:
   m_ObjectHideFlags: 1
   m_CorrespondingSourceObject: {fileID: 0}
@@ -1365,7 +43,7 @@ AnimatorStateTransition:
     m_ConditionEvent: MotionIndex
     m_EventTreshold: 7
   m_DstStateMachine: {fileID: 0}
-  m_DstState: {fileID: 7451211469425370918}
+  m_DstState: {fileID: 8831257219953381451}
   m_Solo: 0
   m_Mute: 0
   m_IsExit: 0
@@ -1378,173 +56,7 @@ AnimatorStateTransition:
   m_InterruptionSource: 0
   m_OrderedInterruption: 1
   m_CanTransitionToSelf: 0
---- !u!1102 &4340498246337764111
-AnimatorState:
-  serializedVersion: 6
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: PZ1_Kneel_001
-  m_Speed: 1
-  m_CycleOffset: 0
-  m_Transitions: []
-  m_StateMachineBehaviours:
-  - {fileID: 8402611067607334815}
-  m_Position: {x: 50, y: 50, z: 0}
-  m_IKOnFeet: 1
-  m_WriteDefaultValues: 1
-  m_Mirror: 0
-  m_SpeedParameterActive: 1
-  m_MirrorParameterActive: 0
-  m_CycleOffsetParameterActive: 0
-  m_TimeParameterActive: 0
-  m_Motion: {fileID: 7400000, guid: 0039ec443a0fd9a4c859d9e165f15550, type: 2}
-  m_Tag: 
-  m_SpeedParameter: MotionSpeed
-  m_MirrorParameter: 
-  m_CycleOffsetParameter: 
-  m_TimeParameter: 
---- !u!1102 &4660015386822735630
-AnimatorState:
-  serializedVersion: 6
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: PZ1_Seiza_008_ForearmLegGrab
-  m_Speed: 1
-  m_CycleOffset: 0
-  m_Transitions: []
-  m_StateMachineBehaviours:
-  - {fileID: 7555682221125775731}
-  m_Position: {x: 50, y: 50, z: 0}
-  m_IKOnFeet: 1
-  m_WriteDefaultValues: 1
-  m_Mirror: 0
-  m_SpeedParameterActive: 1
-  m_MirrorParameterActive: 0
-  m_CycleOffsetParameterActive: 0
-  m_TimeParameterActive: 0
-  m_Motion: {fileID: 7400000, guid: b052e30b82aa14c4da61a8c5f3dd8c42, type: 2}
-  m_Tag: 
-  m_SpeedParameter: MotionSpeed
-  m_MirrorParameter: 
-  m_CycleOffsetParameter: 
-  m_TimeParameter: 
---- !u!114 &4731532310178085388
-MonoBehaviour:
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 0}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 715581d5beb836f4297d8d73279cc872, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.SelfHandBreastStateBehaviour
-  enableBodyFit: 1
-  bodyFitWeight: 1
-  enableSelfHandGrab: 1
-  selfGrabWeight: 1
-  underLiftHeightMeters: 0.018
-  squeezeStrength: 0.7
-  liftFollowGain: 2.2
-  palmAdhesionStrength: 1
-  blendSpeed: 10
-  cleavageSocketMode: 2
-  enableExternalBreastGrab: 0
-  externalGrabIsLeft: 0
-  externalGrabEnableFingerDimples: 1
-  oppositeOutwardMeters: 0.013
-  oppositeOutwardYawDeg: 19
-  enableAllFoursPosture: 0
-  supineGroinZOffsetMeters: 0
-  supinePlugFollowCleavage: 0
-  supinePlugMaxYawDeg: 42
-  enableSupineFloorGuard: 1
-  enableSupinePartnerGrabSqueeze: 0
-  supinePartnerBreastRideMeters: 0.003
-  overrideContactMode: 0
-  stateContactMode: 0
-  overrideJointAngles: 0
-  wristDorsiflexOffsetDeg: 6
-  wristYawOffsetDeg: 0
-  wristRollOffsetDeg: 0
-  shoulderElbowPoleOffsetDeg: 0
-  clearOnStateExit: 1
---- !u!114 &4955757208557296077
-MonoBehaviour:
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 0}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 715581d5beb836f4297d8d73279cc872, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.SelfHandBreastStateBehaviour
-  enableBodyFit: 1
-  bodyFitWeight: 1
-  enableSelfHandGrab: 1
-  selfGrabWeight: 1
-  underLiftHeightMeters: 0.011
-  squeezeStrength: 0.7
-  liftFollowGain: 0.85
-  palmAdhesionStrength: 1
-  blendSpeed: 10
-  cleavageSocketMode: 2
-  enableExternalBreastGrab: 0
-  externalGrabIsLeft: 0
-  externalGrabEnableFingerDimples: 1
-  oppositeOutwardMeters: 0.013
-  oppositeOutwardYawDeg: 19
-  enableAllFoursPosture: 0
-  supineGroinZOffsetMeters: 0
-  supinePlugFollowCleavage: 0
-  supinePlugMaxYawDeg: 42
-  enableSupineFloorGuard: 0
-  enableSupinePartnerGrabSqueeze: 0
-  supinePartnerBreastRideMeters: 0.003
-  overrideContactMode: 0
-  stateContactMode: 0
-  overrideJointAngles: 0
-  wristDorsiflexOffsetDeg: 6
-  wristYawOffsetDeg: 0
-  wristRollOffsetDeg: 0
-  shoulderElbowPoleOffsetDeg: 0
-  clearOnStateExit: 1
---- !u!1101 &4977403529882916693
-AnimatorStateTransition:
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: 
-  m_Conditions:
-  - m_ConditionMode: 6
-    m_ConditionEvent: PostureMode
-    m_EventTreshold: 0
-  - m_ConditionMode: 6
-    m_ConditionEvent: MotionIndex
-    m_EventTreshold: 6
-  m_DstStateMachine: {fileID: 0}
-  m_DstState: {fileID: 7271567654389753895}
-  m_Solo: 0
-  m_Mute: 0
-  m_IsExit: 0
-  serializedVersion: 3
-  m_TransitionDuration: 0.25
-  m_TransitionOffset: 0
-  m_ExitTime: 0.75
-  m_HasExitTime: 0
-  m_HasFixedDuration: 1
-  m_InterruptionSource: 0
-  m_OrderedInterruption: 1
-  m_CanTransitionToSelf: 0
---- !u!1101 &5965268579486467884
+--- !u!1101 &-8319810657936883326
 AnimatorStateTransition:
   m_ObjectHideFlags: 1
   m_CorrespondingSourceObject: {fileID: 0}
@@ -1559,7 +71,7 @@ AnimatorStateTransition:
     m_ConditionEvent: MotionIndex
     m_EventTreshold: 2
   m_DstStateMachine: {fileID: 0}
-  m_DstState: {fileID: -8739346571375570930}
+  m_DstState: {fileID: 4606837490005798488}
   m_Solo: 0
   m_Mute: 0
   m_IsExit: 0
@@ -1572,504 +84,7 @@ AnimatorStateTransition:
   m_InterruptionSource: 0
   m_OrderedInterruption: 1
   m_CanTransitionToSelf: 0
---- !u!1102 &5983868845364494754
-AnimatorState:
-  serializedVersion: 6
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: PZ1_AllFours_001_Grind
-  m_Speed: 1
-  m_CycleOffset: 0
-  m_Transitions: []
-  m_StateMachineBehaviours:
-  - {fileID: 6068024074285904300}
-  m_Position: {x: 50, y: 50, z: 0}
-  m_IKOnFeet: 1
-  m_WriteDefaultValues: 1
-  m_Mirror: 0
-  m_SpeedParameterActive: 1
-  m_MirrorParameterActive: 0
-  m_CycleOffsetParameterActive: 0
-  m_TimeParameterActive: 0
-  m_Motion: {fileID: 7400000, guid: f35e009dcc41e3141bb0c06b4fbcb061, type: 2}
-  m_Tag: 
-  m_SpeedParameter: MotionSpeed
-  m_MirrorParameter: 
-  m_CycleOffsetParameter: 
-  m_TimeParameter: 
---- !u!1101 &5988185297612865358
-AnimatorStateTransition:
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: 
-  m_Conditions:
-  - m_ConditionMode: 6
-    m_ConditionEvent: PostureMode
-    m_EventTreshold: 0
-  - m_ConditionMode: 6
-    m_ConditionEvent: MotionIndex
-    m_EventTreshold: 1
-  m_DstStateMachine: {fileID: 0}
-  m_DstState: {fileID: -3297522057064229171}
-  m_Solo: 0
-  m_Mute: 0
-  m_IsExit: 0
-  serializedVersion: 3
-  m_TransitionDuration: 0.25
-  m_TransitionOffset: 0
-  m_ExitTime: 0.75
-  m_HasExitTime: 0
-  m_HasFixedDuration: 1
-  m_InterruptionSource: 0
-  m_OrderedInterruption: 1
-  m_CanTransitionToSelf: 0
---- !u!114 &6068024074285904300
-MonoBehaviour:
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 0}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 715581d5beb836f4297d8d73279cc872, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.SelfHandBreastStateBehaviour
-  enableBodyFit: 0
-  bodyFitWeight: 0
-  enableSelfHandGrab: 0
-  selfGrabWeight: 0
-  underLiftHeightMeters: 0
-  squeezeStrength: 0
-  liftFollowGain: 0
-  palmAdhesionStrength: 0
-  blendSpeed: 10
-  cleavageSocketMode: 1
-  enableExternalBreastGrab: 0
-  externalGrabIsLeft: 0
-  externalGrabEnableFingerDimples: 1
-  oppositeOutwardMeters: 0.013
-  oppositeOutwardYawDeg: 19
-  enableAllFoursPosture: 1
-  supineGroinZOffsetMeters: 0
-  supinePlugFollowCleavage: 0
-  supinePlugMaxYawDeg: 42
-  enableSupineFloorGuard: 0
-  enableSupinePartnerGrabSqueeze: 0
-  supinePartnerBreastRideMeters: 0.003
-  overrideContactMode: 0
-  stateContactMode: 0
-  overrideJointAngles: 0
-  wristDorsiflexOffsetDeg: 6
-  wristYawOffsetDeg: 0
-  wristRollOffsetDeg: 0
-  shoulderElbowPoleOffsetDeg: 0
-  clearOnStateExit: 1
---- !u!1101 &6280664479318376052
-AnimatorStateTransition:
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: 
-  m_Conditions:
-  - m_ConditionMode: 6
-    m_ConditionEvent: PostureMode
-    m_EventTreshold: 2
-  - m_ConditionMode: 6
-    m_ConditionEvent: MotionIndex
-    m_EventTreshold: 1
-  m_DstStateMachine: {fileID: 0}
-  m_DstState: {fileID: 8752605156416443195}
-  m_Solo: 0
-  m_Mute: 0
-  m_IsExit: 0
-  serializedVersion: 3
-  m_TransitionDuration: 0.25
-  m_TransitionOffset: 0
-  m_ExitTime: 0.75
-  m_HasExitTime: 0
-  m_HasFixedDuration: 1
-  m_InterruptionSource: 0
-  m_OrderedInterruption: 1
-  m_CanTransitionToSelf: 0
---- !u!114 &6307558640887150863
-MonoBehaviour:
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 0}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 715581d5beb836f4297d8d73279cc872, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.SelfHandBreastStateBehaviour
-  enableBodyFit: 1
-  bodyFitWeight: 1
-  enableSelfHandGrab: 1
-  selfGrabWeight: 1
-  underLiftHeightMeters: 0.018
-  squeezeStrength: 0.7
-  liftFollowGain: 1.95
-  palmAdhesionStrength: 1
-  blendSpeed: 10
-  cleavageSocketMode: 2
-  enableExternalBreastGrab: 0
-  externalGrabIsLeft: 0
-  externalGrabEnableFingerDimples: 1
-  oppositeOutwardMeters: 0.013
-  oppositeOutwardYawDeg: 19
-  enableAllFoursPosture: 0
-  supineGroinZOffsetMeters: 0
-  supinePlugFollowCleavage: 0
-  supinePlugMaxYawDeg: 42
-  enableSupineFloorGuard: 0
-  enableSupinePartnerGrabSqueeze: 0
-  supinePartnerBreastRideMeters: 0.003
-  overrideContactMode: 0
-  stateContactMode: 0
-  overrideJointAngles: 0
-  wristDorsiflexOffsetDeg: 6
-  wristYawOffsetDeg: 0
-  wristRollOffsetDeg: 0
-  shoulderElbowPoleOffsetDeg: 0
-  clearOnStateExit: 1
---- !u!1102 &6711119197349215924
-AnimatorState:
-  serializedVersion: 6
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: PZ1_Supine_001_Alt01
-  m_Speed: 1
-  m_CycleOffset: 0
-  m_Transitions: []
-  m_StateMachineBehaviours:
-  - {fileID: 4731532310178085388}
-  m_Position: {x: 50, y: 50, z: 0}
-  m_IKOnFeet: 0
-  m_WriteDefaultValues: 1
-  m_Mirror: 0
-  m_SpeedParameterActive: 1
-  m_MirrorParameterActive: 0
-  m_CycleOffsetParameterActive: 0
-  m_TimeParameterActive: 0
-  m_Motion: {fileID: 7400000, guid: 0686228f43b200844b8198474eaef36f, type: 2}
-  m_Tag: 
-  m_SpeedParameter: MotionSpeed
-  m_MirrorParameter: 
-  m_CycleOffsetParameter: 
-  m_TimeParameter: 
---- !u!1102 &7271567654389753895
-AnimatorState:
-  serializedVersion: 6
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: PZ1_Kneel_007_Socket_RightBreastGrab
-  m_Speed: 1
-  m_CycleOffset: 0
-  m_Transitions: []
-  m_StateMachineBehaviours:
-  - {fileID: -8800251968123163295}
-  m_Position: {x: 50, y: 50, z: 0}
-  m_IKOnFeet: 1
-  m_WriteDefaultValues: 1
-  m_Mirror: 0
-  m_SpeedParameterActive: 1
-  m_MirrorParameterActive: 0
-  m_CycleOffsetParameterActive: 0
-  m_TimeParameterActive: 0
-  m_Motion: {fileID: 7400000, guid: a05cc078b9f0ef543849a46df303f2aa, type: 2}
-  m_Tag: 
-  m_SpeedParameter: MotionSpeed
-  m_MirrorParameter: 
-  m_CycleOffsetParameter: 
-  m_TimeParameter: 
---- !u!114 &7341397518955213727
-MonoBehaviour:
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 0}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 715581d5beb836f4297d8d73279cc872, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.SelfHandBreastStateBehaviour
-  enableBodyFit: 1
-  bodyFitWeight: 1
-  enableSelfHandGrab: 1
-  selfGrabWeight: 1
-  underLiftHeightMeters: 0.002
-  squeezeStrength: 0.92
-  liftFollowGain: 1.85
-  palmAdhesionStrength: 1
-  blendSpeed: 10
-  cleavageSocketMode: 2
-  enableExternalBreastGrab: 0
-  externalGrabIsLeft: 0
-  externalGrabEnableFingerDimples: 1
-  oppositeOutwardMeters: 0.013
-  oppositeOutwardYawDeg: 19
-  enableAllFoursPosture: 0
-  supineGroinZOffsetMeters: 0
-  supinePlugFollowCleavage: 0
-  supinePlugMaxYawDeg: 42
-  enableSupineFloorGuard: 0
-  enableSupinePartnerGrabSqueeze: 0
-  supinePartnerBreastRideMeters: 0.003
-  overrideContactMode: 1
-  stateContactMode: 3
-  overrideJointAngles: 0
-  wristDorsiflexOffsetDeg: 6
-  wristYawOffsetDeg: 0
-  wristRollOffsetDeg: 0
-  shoulderElbowPoleOffsetDeg: 0
-  clearOnStateExit: 1
---- !u!1102 &7451211469425370918
-AnimatorState:
-  serializedVersion: 6
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: PZ1_Kneel_008_Socket_LeftBreastGrab
-  m_Speed: 1
-  m_CycleOffset: 0
-  m_Transitions: []
-  m_StateMachineBehaviours:
-  - {fileID: -6904973025738325147}
-  m_Position: {x: 50, y: 50, z: 0}
-  m_IKOnFeet: 1
-  m_WriteDefaultValues: 1
-  m_Mirror: 0
-  m_SpeedParameterActive: 1
-  m_MirrorParameterActive: 0
-  m_CycleOffsetParameterActive: 0
-  m_TimeParameterActive: 0
-  m_Motion: {fileID: 7400000, guid: 181d3f1bdcd2f14489556d05284a609c, type: 2}
-  m_Tag: 
-  m_SpeedParameter: MotionSpeed
-  m_MirrorParameter: 
-  m_CycleOffsetParameter: 
-  m_TimeParameter: 
---- !u!114 &7555682221125775731
-MonoBehaviour:
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 0}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 715581d5beb836f4297d8d73279cc872, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.SelfHandBreastStateBehaviour
-  enableBodyFit: 0
-  bodyFitWeight: 0
-  enableSelfHandGrab: 0
-  selfGrabWeight: 0
-  underLiftHeightMeters: 0
-  squeezeStrength: 0
-  liftFollowGain: 0
-  palmAdhesionStrength: 0
-  blendSpeed: 10
-  cleavageSocketMode: 2
-  enableExternalBreastGrab: 0
-  externalGrabIsLeft: 0
-  externalGrabEnableFingerDimples: 1
-  oppositeOutwardMeters: 0.013
-  oppositeOutwardYawDeg: 19
-  enableAllFoursPosture: 0
-  supineGroinZOffsetMeters: 0
-  supinePlugFollowCleavage: 0
-  supinePlugMaxYawDeg: 42
-  enableSupineFloorGuard: 0
-  enableSupinePartnerGrabSqueeze: 0
-  supinePartnerBreastRideMeters: 0.003
-  overrideContactMode: 0
-  stateContactMode: 0
-  overrideJointAngles: 0
-  wristDorsiflexOffsetDeg: 6
-  wristYawOffsetDeg: 0
-  wristRollOffsetDeg: 0
-  shoulderElbowPoleOffsetDeg: 0
-  clearOnStateExit: 1
---- !u!114 &7657759399699260101
-MonoBehaviour:
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 0}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 715581d5beb836f4297d8d73279cc872, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.SelfHandBreastStateBehaviour
-  enableBodyFit: 1
-  bodyFitWeight: 1
-  enableSelfHandGrab: 1
-  selfGrabWeight: 1
-  underLiftHeightMeters: 0.011
-  squeezeStrength: 0.7
-  liftFollowGain: 1.6
-  palmAdhesionStrength: 1
-  blendSpeed: 10
-  cleavageSocketMode: 2
-  enableExternalBreastGrab: 0
-  externalGrabIsLeft: 0
-  externalGrabEnableFingerDimples: 1
-  oppositeOutwardMeters: 0.013
-  oppositeOutwardYawDeg: 19
-  enableAllFoursPosture: 0
-  supineGroinZOffsetMeters: 0
-  supinePlugFollowCleavage: 0
-  supinePlugMaxYawDeg: 42
-  enableSupineFloorGuard: 0
-  enableSupinePartnerGrabSqueeze: 0
-  supinePartnerBreastRideMeters: 0.003
-  overrideContactMode: 0
-  stateContactMode: 0
-  overrideJointAngles: 0
-  wristDorsiflexOffsetDeg: 6
-  wristYawOffsetDeg: 0
-  wristRollOffsetDeg: 0
-  shoulderElbowPoleOffsetDeg: 0
-  clearOnStateExit: 1
---- !u!1102 &7772463220177148973
-AnimatorState:
-  serializedVersion: 6
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: PZ1_Seiza_007_Hasami_ArmSqueeze
-  m_Speed: 1
-  m_CycleOffset: 0
-  m_Transitions: []
-  m_StateMachineBehaviours:
-  - {fileID: 7341397518955213727}
-  m_Position: {x: 50, y: 50, z: 0}
-  m_IKOnFeet: 1
-  m_WriteDefaultValues: 1
-  m_Mirror: 0
-  m_SpeedParameterActive: 1
-  m_MirrorParameterActive: 0
-  m_CycleOffsetParameterActive: 0
-  m_TimeParameterActive: 0
-  m_Motion: {fileID: 7400000, guid: 0fee21771a3afe641b3320989b69f8b1, type: 2}
-  m_Tag: 
-  m_SpeedParameter: MotionSpeed
-  m_MirrorParameter: 
-  m_CycleOffsetParameter: 
-  m_TimeParameter: 
---- !u!114 &8402611067607334815
-MonoBehaviour:
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 0}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 715581d5beb836f4297d8d73279cc872, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.SelfHandBreastStateBehaviour
-  enableBodyFit: 1
-  bodyFitWeight: 1
-  enableSelfHandGrab: 1
-  selfGrabWeight: 1
-  underLiftHeightMeters: 0.011
-  squeezeStrength: 0.7
-  liftFollowGain: 0.85
-  palmAdhesionStrength: 1
-  blendSpeed: 10
-  cleavageSocketMode: 1
-  enableExternalBreastGrab: 0
-  externalGrabIsLeft: 0
-  externalGrabEnableFingerDimples: 1
-  oppositeOutwardMeters: 0.013
-  oppositeOutwardYawDeg: 19
-  enableAllFoursPosture: 0
-  supineGroinZOffsetMeters: 0
-  supinePlugFollowCleavage: 0
-  supinePlugMaxYawDeg: 42
-  enableSupineFloorGuard: 0
-  enableSupinePartnerGrabSqueeze: 0
-  supinePartnerBreastRideMeters: 0.003
-  overrideContactMode: 0
-  stateContactMode: 0
-  overrideJointAngles: 0
-  wristDorsiflexOffsetDeg: 6
-  wristYawOffsetDeg: 0
-  wristRollOffsetDeg: 0
-  shoulderElbowPoleOffsetDeg: 0
-  clearOnStateExit: 1
---- !u!1102 &8527928581991329977
-AnimatorState:
-  serializedVersion: 6
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: PZ1_Seiza_003
-  m_Speed: 1
-  m_CycleOffset: 0
-  m_Transitions: []
-  m_StateMachineBehaviours:
-  - {fileID: 7657759399699260101}
-  m_Position: {x: 50, y: 50, z: 0}
-  m_IKOnFeet: 1
-  m_WriteDefaultValues: 1
-  m_Mirror: 0
-  m_SpeedParameterActive: 1
-  m_MirrorParameterActive: 0
-  m_CycleOffsetParameterActive: 0
-  m_TimeParameterActive: 0
-  m_Motion: {fileID: 7400000, guid: 292a8b78e2d1513489a428f65167d495, type: 2}
-  m_Tag: 
-  m_SpeedParameter: MotionSpeed
-  m_MirrorParameter: 
-  m_CycleOffsetParameter: 
-  m_TimeParameter: 
---- !u!1102 &8752605156416443195
-AnimatorState:
-  serializedVersion: 6
-  m_ObjectHideFlags: 1
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: PZ1_AllFours_002_Twist
-  m_Speed: 1
-  m_CycleOffset: 0
-  m_Transitions: []
-  m_StateMachineBehaviours:
-  - {fileID: 1407416055309529857}
-  m_Position: {x: 50, y: 50, z: 0}
-  m_IKOnFeet: 1
-  m_WriteDefaultValues: 1
-  m_Mirror: 0
-  m_SpeedParameterActive: 1
-  m_MirrorParameterActive: 0
-  m_CycleOffsetParameterActive: 0
-  m_TimeParameterActive: 0
-  m_Motion: {fileID: 7400000, guid: ae51b9db7a494604fa86af45db2ab123, type: 2}
-  m_Tag: 
-  m_SpeedParameter: MotionSpeed
-  m_MirrorParameter: 
-  m_CycleOffsetParameter: 
-  m_TimeParameter: 
---- !u!114 &9029806907910867609
+--- !u!114 &-8111552082421976281
 MonoBehaviour:
   m_ObjectHideFlags: 1
   m_CorrespondingSourceObject: {fileID: 0}
@@ -2103,6 +118,8 @@ MonoBehaviour:
   enableSupineFloorGuard: 0
   enableSupinePartnerGrabSqueeze: 0
   supinePartnerBreastRideMeters: 0.003
+  enableSeizaSupinePartner: 1
+  seizaMotionIndex: 5
   overrideContactMode: 1
   stateContactMode: 2
   overrideJointAngles: 0
@@ -2111,7 +128,63 @@ MonoBehaviour:
   wristRollOffsetDeg: 0
   shoulderElbowPoleOffsetDeg: 0
   clearOnStateExit: 1
---- !u!114 &9169739616943779920
+--- !u!1101 &-7743134897026927540
+AnimatorStateTransition:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: 
+  m_Conditions:
+  - m_ConditionMode: 6
+    m_ConditionEvent: PostureMode
+    m_EventTreshold: 2
+  - m_ConditionMode: 6
+    m_ConditionEvent: MotionIndex
+    m_EventTreshold: 1
+  m_DstStateMachine: {fileID: 0}
+  m_DstState: {fileID: -4016842304439374977}
+  m_Solo: 0
+  m_Mute: 0
+  m_IsExit: 0
+  serializedVersion: 3
+  m_TransitionDuration: 0.25
+  m_TransitionOffset: 0
+  m_ExitTime: 0.75
+  m_HasExitTime: 0
+  m_HasFixedDuration: 1
+  m_InterruptionSource: 0
+  m_OrderedInterruption: 1
+  m_CanTransitionToSelf: 0
+--- !u!1101 &-7570978315198550534
+AnimatorStateTransition:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: 
+  m_Conditions:
+  - m_ConditionMode: 6
+    m_ConditionEvent: PostureMode
+    m_EventTreshold: 2
+  - m_ConditionMode: 6
+    m_ConditionEvent: MotionIndex
+    m_EventTreshold: 0
+  m_DstStateMachine: {fileID: 0}
+  m_DstState: {fileID: -4569883568535819307}
+  m_Solo: 0
+  m_Mute: 0
+  m_IsExit: 0
+  serializedVersion: 3
+  m_TransitionDuration: 0.25
+  m_TransitionOffset: 0
+  m_ExitTime: 0.75
+  m_HasExitTime: 0
+  m_HasFixedDuration: 1
+  m_InterruptionSource: 0
+  m_OrderedInterruption: 1
+  m_CanTransitionToSelf: 0
+--- !u!114 &-6563748708007820898
 MonoBehaviour:
   m_ObjectHideFlags: 1
   m_CorrespondingSourceObject: {fileID: 0}
@@ -2145,6 +218,8 @@ MonoBehaviour:
   enableSupineFloorGuard: 1
   enableSupinePartnerGrabSqueeze: 1
   supinePartnerBreastRideMeters: 0.003
+  enableSeizaSupinePartner: 0
+  seizaMotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -2153,7 +228,232 @@ MonoBehaviour:
   wristRollOffsetDeg: 0
   shoulderElbowPoleOffsetDeg: 0
   clearOnStateExit: 1
---- !u!1102 &9172215142509219472
+--- !u!1101 &-5458016794194392016
+AnimatorStateTransition:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: 
+  m_Conditions:
+  - m_ConditionMode: 6
+    m_ConditionEvent: PostureMode
+    m_EventTreshold: 0
+  - m_ConditionMode: 6
+    m_ConditionEvent: MotionIndex
+    m_EventTreshold: 2
+  m_DstStateMachine: {fileID: 0}
+  m_DstState: {fileID: 2096531670188096164}
+  m_Solo: 0
+  m_Mute: 0
+  m_IsExit: 0
+  serializedVersion: 3
+  m_TransitionDuration: 0.25
+  m_TransitionOffset: 0
+  m_ExitTime: 0.75
+  m_HasExitTime: 0
+  m_HasFixedDuration: 1
+  m_InterruptionSource: 0
+  m_OrderedInterruption: 1
+  m_CanTransitionToSelf: 0
+--- !u!114 &-5398048608433532837
+MonoBehaviour:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 715581d5beb836f4297d8d73279cc872, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.SelfHandBreastStateBehaviour
+  enableBodyFit: 1
+  bodyFitWeight: 1
+  enableSelfHandGrab: 1
+  selfGrabWeight: 1
+  underLiftHeightMeters: 0.011
+  squeezeStrength: 0.7
+  liftFollowGain: 0.85
+  palmAdhesionStrength: 1
+  blendSpeed: 10
+  cleavageSocketMode: 2
+  enableExternalBreastGrab: 0
+  externalGrabIsLeft: 0
+  externalGrabEnableFingerDimples: 1
+  oppositeOutwardMeters: 0.013
+  oppositeOutwardYawDeg: 19
+  enableAllFoursPosture: 0
+  supineGroinZOffsetMeters: 0
+  supinePlugFollowCleavage: 0
+  supinePlugMaxYawDeg: 42
+  enableSupineFloorGuard: 0
+  enableSupinePartnerGrabSqueeze: 0
+  supinePartnerBreastRideMeters: 0.003
+  enableSeizaSupinePartner: 0
+  seizaMotionIndex: 0
+  overrideContactMode: 0
+  stateContactMode: 0
+  overrideJointAngles: 0
+  wristDorsiflexOffsetDeg: 6
+  wristYawOffsetDeg: 0
+  wristRollOffsetDeg: 0
+  shoulderElbowPoleOffsetDeg: 0
+  clearOnStateExit: 1
+--- !u!114 &-4838865274160462896
+MonoBehaviour:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 715581d5beb836f4297d8d73279cc872, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.SelfHandBreastStateBehaviour
+  enableBodyFit: 1
+  bodyFitWeight: 1
+  enableSelfHandGrab: 1
+  selfGrabWeight: 1
+  underLiftHeightMeters: 0.011
+  squeezeStrength: 0.7
+  liftFollowGain: 0.85
+  palmAdhesionStrength: 1
+  blendSpeed: 10
+  cleavageSocketMode: 1
+  enableExternalBreastGrab: 0
+  externalGrabIsLeft: 0
+  externalGrabEnableFingerDimples: 1
+  oppositeOutwardMeters: 0.013
+  oppositeOutwardYawDeg: 19
+  enableAllFoursPosture: 0
+  supineGroinZOffsetMeters: 0
+  supinePlugFollowCleavage: 0
+  supinePlugMaxYawDeg: 42
+  enableSupineFloorGuard: 0
+  enableSupinePartnerGrabSqueeze: 0
+  supinePartnerBreastRideMeters: 0.003
+  enableSeizaSupinePartner: 0
+  seizaMotionIndex: 0
+  overrideContactMode: 0
+  stateContactMode: 0
+  overrideJointAngles: 0
+  wristDorsiflexOffsetDeg: 6
+  wristYawOffsetDeg: 0
+  wristRollOffsetDeg: 0
+  shoulderElbowPoleOffsetDeg: 0
+  clearOnStateExit: 1
+--- !u!1102 &-4569883568535819307
+AnimatorState:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: PZ1_AllFours_001_Grind
+  m_Speed: 1
+  m_CycleOffset: 0
+  m_Transitions: []
+  m_StateMachineBehaviours:
+  - {fileID: 9014577502585267440}
+  m_Position: {x: 50, y: 50, z: 0}
+  m_IKOnFeet: 1
+  m_WriteDefaultValues: 1
+  m_Mirror: 0
+  m_SpeedParameterActive: 1
+  m_MirrorParameterActive: 0
+  m_CycleOffsetParameterActive: 0
+  m_TimeParameterActive: 0
+  m_Motion: {fileID: 7400000, guid: f35e009dcc41e3141bb0c06b4fbcb061, type: 2}
+  m_Tag: 
+  m_SpeedParameter: MotionSpeed
+  m_MirrorParameter: 
+  m_CycleOffsetParameter: 
+  m_TimeParameter: 
+--- !u!1101 &-4380078465660626871
+AnimatorStateTransition:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: 
+  m_Conditions:
+  - m_ConditionMode: 6
+    m_ConditionEvent: PostureMode
+    m_EventTreshold: 1
+  - m_ConditionMode: 6
+    m_ConditionEvent: MotionIndex
+    m_EventTreshold: 1
+  m_DstStateMachine: {fileID: 0}
+  m_DstState: {fileID: -738543198914390682}
+  m_Solo: 0
+  m_Mute: 0
+  m_IsExit: 0
+  serializedVersion: 3
+  m_TransitionDuration: 0.25
+  m_TransitionOffset: 0
+  m_ExitTime: 0.75
+  m_HasExitTime: 0
+  m_HasFixedDuration: 1
+  m_InterruptionSource: 0
+  m_OrderedInterruption: 1
+  m_CanTransitionToSelf: 0
+--- !u!1102 &-4344503940125728236
+AnimatorState:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: PZ1_Seiza_005_Alt01
+  m_Speed: 1
+  m_CycleOffset: 0
+  m_Transitions: []
+  m_StateMachineBehaviours:
+  - {fileID: 976184958462969859}
+  m_Position: {x: 50, y: 50, z: 0}
+  m_IKOnFeet: 0
+  m_WriteDefaultValues: 1
+  m_Mirror: 0
+  m_SpeedParameterActive: 1
+  m_MirrorParameterActive: 0
+  m_CycleOffsetParameterActive: 0
+  m_TimeParameterActive: 0
+  m_Motion: {fileID: 7400000, guid: eda81d29c6be29d47a936c19df271406, type: 2}
+  m_Tag: 
+  m_SpeedParameter: MotionSpeed
+  m_MirrorParameter: 
+  m_CycleOffsetParameter: 
+  m_TimeParameter: 
+--- !u!1102 &-4016842304439374977
+AnimatorState:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: PZ1_AllFours_002_Twist
+  m_Speed: 1
+  m_CycleOffset: 0
+  m_Transitions: []
+  m_StateMachineBehaviours:
+  - {fileID: -2762030525911610321}
+  m_Position: {x: 50, y: 50, z: 0}
+  m_IKOnFeet: 1
+  m_WriteDefaultValues: 1
+  m_Mirror: 0
+  m_SpeedParameterActive: 1
+  m_MirrorParameterActive: 0
+  m_CycleOffsetParameterActive: 0
+  m_TimeParameterActive: 0
+  m_Motion: {fileID: 7400000, guid: ae51b9db7a494604fa86af45db2ab123, type: 2}
+  m_Tag: 
+  m_SpeedParameter: MotionSpeed
+  m_MirrorParameter: 
+  m_CycleOffsetParameter: 
+  m_TimeParameter: 
+--- !u!1102 &-3616807810862163123
 AnimatorState:
   serializedVersion: 6
   m_ObjectHideFlags: 1
@@ -2165,7 +465,7 @@ AnimatorState:
   m_CycleOffset: 0
   m_Transitions: []
   m_StateMachineBehaviours:
-  - {fileID: 314099996760016843}
+  - {fileID: 7093530892500024189}
   m_Position: {x: 50, y: 50, z: 0}
   m_IKOnFeet: 0
   m_WriteDefaultValues: 1
@@ -2180,3 +480,1745 @@ AnimatorState:
   m_MirrorParameter: 
   m_CycleOffsetParameter: 
   m_TimeParameter: 
+--- !u!1102 &-2922485081633873990
+AnimatorState:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: PZ1_Seiza_007_Hasami_ArmSqueeze
+  m_Speed: 1
+  m_CycleOffset: 0
+  m_Transitions: []
+  m_StateMachineBehaviours:
+  - {fileID: 2017729811624159972}
+  m_Position: {x: 50, y: 50, z: 0}
+  m_IKOnFeet: 0
+  m_WriteDefaultValues: 1
+  m_Mirror: 0
+  m_SpeedParameterActive: 1
+  m_MirrorParameterActive: 0
+  m_CycleOffsetParameterActive: 0
+  m_TimeParameterActive: 0
+  m_Motion: {fileID: 7400000, guid: 0fee21771a3afe641b3320989b69f8b1, type: 2}
+  m_Tag: 
+  m_SpeedParameter: MotionSpeed
+  m_MirrorParameter: 
+  m_CycleOffsetParameter: 
+  m_TimeParameter: 
+--- !u!114 &-2762030525911610321
+MonoBehaviour:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 715581d5beb836f4297d8d73279cc872, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.SelfHandBreastStateBehaviour
+  enableBodyFit: 0
+  bodyFitWeight: 0
+  enableSelfHandGrab: 0
+  selfGrabWeight: 0
+  underLiftHeightMeters: 0
+  squeezeStrength: 0
+  liftFollowGain: 0
+  palmAdhesionStrength: 0
+  blendSpeed: 10
+  cleavageSocketMode: 1
+  enableExternalBreastGrab: 0
+  externalGrabIsLeft: 0
+  externalGrabEnableFingerDimples: 1
+  oppositeOutwardMeters: 0.013
+  oppositeOutwardYawDeg: 19
+  enableAllFoursPosture: 1
+  supineGroinZOffsetMeters: -0.035
+  supinePlugFollowCleavage: 1
+  supinePlugMaxYawDeg: 42
+  enableSupineFloorGuard: 0
+  enableSupinePartnerGrabSqueeze: 0
+  supinePartnerBreastRideMeters: 0.003
+  enableSeizaSupinePartner: 0
+  seizaMotionIndex: 0
+  overrideContactMode: 0
+  stateContactMode: 0
+  overrideJointAngles: 0
+  wristDorsiflexOffsetDeg: 6
+  wristYawOffsetDeg: 0
+  wristRollOffsetDeg: 0
+  shoulderElbowPoleOffsetDeg: 0
+  clearOnStateExit: 1
+--- !u!1102 &-2536950309124951746
+AnimatorState:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: PZ1_Kneel_005_Alt03
+  m_Speed: 1
+  m_CycleOffset: 0
+  m_Transitions: []
+  m_StateMachineBehaviours:
+  - {fileID: 1900015159359697696}
+  m_Position: {x: 50, y: 50, z: 0}
+  m_IKOnFeet: 1
+  m_WriteDefaultValues: 1
+  m_Mirror: 0
+  m_SpeedParameterActive: 1
+  m_MirrorParameterActive: 0
+  m_CycleOffsetParameterActive: 0
+  m_TimeParameterActive: 0
+  m_Motion: {fileID: 7400000, guid: e145cad04f204b942a4d82649d23577f, type: 2}
+  m_Tag: 
+  m_SpeedParameter: MotionSpeed
+  m_MirrorParameter: 
+  m_CycleOffsetParameter: 
+  m_TimeParameter: 
+--- !u!1102 &-2449670942578411765
+AnimatorState:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: PZ1_Kneel_001
+  m_Speed: 1
+  m_CycleOffset: 0
+  m_Transitions: []
+  m_StateMachineBehaviours:
+  - {fileID: -4838865274160462896}
+  m_Position: {x: 50, y: 50, z: 0}
+  m_IKOnFeet: 1
+  m_WriteDefaultValues: 1
+  m_Mirror: 0
+  m_SpeedParameterActive: 1
+  m_MirrorParameterActive: 0
+  m_CycleOffsetParameterActive: 0
+  m_TimeParameterActive: 0
+  m_Motion: {fileID: 7400000, guid: 0039ec443a0fd9a4c859d9e165f15550, type: 2}
+  m_Tag: 
+  m_SpeedParameter: MotionSpeed
+  m_MirrorParameter: 
+  m_CycleOffsetParameter: 
+  m_TimeParameter: 
+--- !u!114 &-2382208626580099470
+MonoBehaviour:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 715581d5beb836f4297d8d73279cc872, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.SelfHandBreastStateBehaviour
+  enableBodyFit: 1
+  bodyFitWeight: 1
+  enableSelfHandGrab: 1
+  selfGrabWeight: 1
+  underLiftHeightMeters: 0.011
+  squeezeStrength: 0.7
+  liftFollowGain: 0.85
+  palmAdhesionStrength: 1
+  blendSpeed: 10
+  cleavageSocketMode: 1
+  enableExternalBreastGrab: 0
+  externalGrabIsLeft: 0
+  externalGrabEnableFingerDimples: 1
+  oppositeOutwardMeters: 0.013
+  oppositeOutwardYawDeg: 19
+  enableAllFoursPosture: 0
+  supineGroinZOffsetMeters: 0
+  supinePlugFollowCleavage: 0
+  supinePlugMaxYawDeg: 42
+  enableSupineFloorGuard: 0
+  enableSupinePartnerGrabSqueeze: 0
+  supinePartnerBreastRideMeters: 0.003
+  enableSeizaSupinePartner: 0
+  seizaMotionIndex: 0
+  overrideContactMode: 0
+  stateContactMode: 0
+  overrideJointAngles: 0
+  wristDorsiflexOffsetDeg: 6
+  wristYawOffsetDeg: 0
+  wristRollOffsetDeg: 0
+  shoulderElbowPoleOffsetDeg: 0
+  clearOnStateExit: 1
+--- !u!1102 &-1812471327993760284
+AnimatorState:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: PZ1_Seiza_006_Girl05_ArmHug
+  m_Speed: 1
+  m_CycleOffset: 0
+  m_Transitions: []
+  m_StateMachineBehaviours:
+  - {fileID: -8111552082421976281}
+  m_Position: {x: 50, y: 50, z: 0}
+  m_IKOnFeet: 0
+  m_WriteDefaultValues: 1
+  m_Mirror: 0
+  m_SpeedParameterActive: 1
+  m_MirrorParameterActive: 0
+  m_CycleOffsetParameterActive: 0
+  m_TimeParameterActive: 0
+  m_Motion: {fileID: 7400000, guid: 52ae1057ce385294f8259c22798cc036, type: 2}
+  m_Tag: 
+  m_SpeedParameter: MotionSpeed
+  m_MirrorParameter: 
+  m_CycleOffsetParameter: 
+  m_TimeParameter: 
+--- !u!114 &-1702513157144273690
+MonoBehaviour:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 715581d5beb836f4297d8d73279cc872, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.SelfHandBreastStateBehaviour
+  enableBodyFit: 1
+  bodyFitWeight: 1
+  enableSelfHandGrab: 1
+  selfGrabWeight: 1
+  underLiftHeightMeters: 0.018
+  squeezeStrength: 0.7
+  liftFollowGain: 2.2
+  palmAdhesionStrength: 1
+  blendSpeed: 10
+  cleavageSocketMode: 2
+  enableExternalBreastGrab: 0
+  externalGrabIsLeft: 0
+  externalGrabEnableFingerDimples: 1
+  oppositeOutwardMeters: 0.013
+  oppositeOutwardYawDeg: 19
+  enableAllFoursPosture: 0
+  supineGroinZOffsetMeters: 0
+  supinePlugFollowCleavage: 0
+  supinePlugMaxYawDeg: 42
+  enableSupineFloorGuard: 1
+  enableSupinePartnerGrabSqueeze: 0
+  supinePartnerBreastRideMeters: 0.003
+  enableSeizaSupinePartner: 0
+  seizaMotionIndex: 0
+  overrideContactMode: 0
+  stateContactMode: 0
+  overrideJointAngles: 0
+  wristDorsiflexOffsetDeg: 6
+  wristYawOffsetDeg: 0
+  wristRollOffsetDeg: 0
+  shoulderElbowPoleOffsetDeg: 0
+  clearOnStateExit: 1
+--- !u!114 &-1655992677506135650
+MonoBehaviour:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 715581d5beb836f4297d8d73279cc872, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.SelfHandBreastStateBehaviour
+  enableBodyFit: 1
+  bodyFitWeight: 1
+  enableSelfHandGrab: 1
+  selfGrabWeight: 1
+  underLiftHeightMeters: 0.011
+  squeezeStrength: 0.7
+  liftFollowGain: 0.85
+  palmAdhesionStrength: 1
+  blendSpeed: 10
+  cleavageSocketMode: 2
+  enableExternalBreastGrab: 0
+  externalGrabIsLeft: 0
+  externalGrabEnableFingerDimples: 1
+  oppositeOutwardMeters: 0.013
+  oppositeOutwardYawDeg: 19
+  enableAllFoursPosture: 0
+  supineGroinZOffsetMeters: 0
+  supinePlugFollowCleavage: 0
+  supinePlugMaxYawDeg: 42
+  enableSupineFloorGuard: 0
+  enableSupinePartnerGrabSqueeze: 0
+  supinePartnerBreastRideMeters: 0.003
+  enableSeizaSupinePartner: 1
+  seizaMotionIndex: 1
+  overrideContactMode: 0
+  stateContactMode: 0
+  overrideJointAngles: 0
+  wristDorsiflexOffsetDeg: 6
+  wristYawOffsetDeg: 0
+  wristRollOffsetDeg: 0
+  shoulderElbowPoleOffsetDeg: 0
+  clearOnStateExit: 1
+--- !u!1102 &-1393849775843188189
+AnimatorState:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: PZ1_Seiza_003
+  m_Speed: 1
+  m_CycleOffset: 0
+  m_Transitions: []
+  m_StateMachineBehaviours:
+  - {fileID: 8872655212820148402}
+  m_Position: {x: 50, y: 50, z: 0}
+  m_IKOnFeet: 0
+  m_WriteDefaultValues: 1
+  m_Mirror: 0
+  m_SpeedParameterActive: 1
+  m_MirrorParameterActive: 0
+  m_CycleOffsetParameterActive: 0
+  m_TimeParameterActive: 0
+  m_Motion: {fileID: 7400000, guid: 292a8b78e2d1513489a428f65167d495, type: 2}
+  m_Tag: 
+  m_SpeedParameter: MotionSpeed
+  m_MirrorParameter: 
+  m_CycleOffsetParameter: 
+  m_TimeParameter: 
+--- !u!1101 &-1162613248214107549
+AnimatorStateTransition:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: 
+  m_Conditions:
+  - m_ConditionMode: 6
+    m_ConditionEvent: PostureMode
+    m_EventTreshold: 1
+  - m_ConditionMode: 6
+    m_ConditionEvent: MotionIndex
+    m_EventTreshold: 3
+  m_DstStateMachine: {fileID: 0}
+  m_DstState: {fileID: 5989318543612489321}
+  m_Solo: 0
+  m_Mute: 0
+  m_IsExit: 0
+  serializedVersion: 3
+  m_TransitionDuration: 0.25
+  m_TransitionOffset: 0
+  m_ExitTime: 0.75
+  m_HasExitTime: 0
+  m_HasFixedDuration: 1
+  m_InterruptionSource: 0
+  m_OrderedInterruption: 1
+  m_CanTransitionToSelf: 0
+--- !u!1102 &-738543198914390682
+AnimatorState:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: PZ1_Seiza_002
+  m_Speed: 1
+  m_CycleOffset: 0
+  m_Transitions: []
+  m_StateMachineBehaviours:
+  - {fileID: -1655992677506135650}
+  m_Position: {x: 50, y: 50, z: 0}
+  m_IKOnFeet: 0
+  m_WriteDefaultValues: 1
+  m_Mirror: 0
+  m_SpeedParameterActive: 1
+  m_MirrorParameterActive: 0
+  m_CycleOffsetParameterActive: 0
+  m_TimeParameterActive: 0
+  m_Motion: {fileID: 7400000, guid: 82b7244984737514298cd4fb878a8a77, type: 2}
+  m_Tag: 
+  m_SpeedParameter: MotionSpeed
+  m_MirrorParameter: 
+  m_CycleOffsetParameter: 
+  m_TimeParameter: 
+--- !u!1101 &-312845253269535214
+AnimatorStateTransition:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: 
+  m_Conditions:
+  - m_ConditionMode: 6
+    m_ConditionEvent: PostureMode
+    m_EventTreshold: 1
+  - m_ConditionMode: 6
+    m_ConditionEvent: MotionIndex
+    m_EventTreshold: 6
+  m_DstStateMachine: {fileID: 0}
+  m_DstState: {fileID: -2922485081633873990}
+  m_Solo: 0
+  m_Mute: 0
+  m_IsExit: 0
+  serializedVersion: 3
+  m_TransitionDuration: 0.25
+  m_TransitionOffset: 0
+  m_ExitTime: 0.75
+  m_HasExitTime: 0
+  m_HasFixedDuration: 1
+  m_InterruptionSource: 0
+  m_OrderedInterruption: 1
+  m_CanTransitionToSelf: 0
+--- !u!1101 &-103245193459724989
+AnimatorStateTransition:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: 
+  m_Conditions:
+  - m_ConditionMode: 6
+    m_ConditionEvent: PostureMode
+    m_EventTreshold: 0
+  - m_ConditionMode: 6
+    m_ConditionEvent: MotionIndex
+    m_EventTreshold: 4
+  m_DstStateMachine: {fileID: 0}
+  m_DstState: {fileID: -2536950309124951746}
+  m_Solo: 0
+  m_Mute: 0
+  m_IsExit: 0
+  serializedVersion: 3
+  m_TransitionDuration: 0.25
+  m_TransitionOffset: 0
+  m_ExitTime: 0.75
+  m_HasExitTime: 0
+  m_HasFixedDuration: 1
+  m_InterruptionSource: 0
+  m_OrderedInterruption: 1
+  m_CanTransitionToSelf: 0
+--- !u!91 &9100000
+AnimatorController:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: CharacterMotionController
+  serializedVersion: 5
+  m_AnimatorParameters:
+  - m_Name: MotionSpeed
+    m_Type: 1
+    m_DefaultFloat: 1
+    m_DefaultInt: 0
+    m_DefaultBool: 0
+    m_Controller: {fileID: 9100000}
+  - m_Name: PostureMode
+    m_Type: 3
+    m_DefaultFloat: 0
+    m_DefaultInt: 0
+    m_DefaultBool: 0
+    m_Controller: {fileID: 9100000}
+  - m_Name: MotionIndex
+    m_Type: 3
+    m_DefaultFloat: 0
+    m_DefaultInt: 0
+    m_DefaultBool: 0
+    m_Controller: {fileID: 9100000}
+  m_AnimatorLayers:
+  - serializedVersion: 5
+    m_Name: Base Layer
+    m_StateMachine: {fileID: 7781107717861340201}
+    m_Mask: {fileID: 0}
+    m_Motions: []
+    m_Behaviours: []
+    m_BlendingMode: 0
+    m_SyncedLayerIndex: -1
+    m_DefaultWeight: 0
+    m_IKPass: 0
+    m_SyncedLayerAffectsTiming: 0
+    m_Controller: {fileID: 9100000}
+--- !u!1101 &5971275537903146
+AnimatorStateTransition:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: 
+  m_Conditions:
+  - m_ConditionMode: 6
+    m_ConditionEvent: PostureMode
+    m_EventTreshold: 0
+  - m_ConditionMode: 6
+    m_ConditionEvent: MotionIndex
+    m_EventTreshold: 1
+  m_DstStateMachine: {fileID: 0}
+  m_DstState: {fileID: 6218441708577045913}
+  m_Solo: 0
+  m_Mute: 0
+  m_IsExit: 0
+  serializedVersion: 3
+  m_TransitionDuration: 0.25
+  m_TransitionOffset: 0
+  m_ExitTime: 0.75
+  m_HasExitTime: 0
+  m_HasFixedDuration: 1
+  m_InterruptionSource: 0
+  m_OrderedInterruption: 1
+  m_CanTransitionToSelf: 0
+--- !u!114 &976184958462969859
+MonoBehaviour:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 715581d5beb836f4297d8d73279cc872, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.SelfHandBreastStateBehaviour
+  enableBodyFit: 1
+  bodyFitWeight: 1
+  enableSelfHandGrab: 1
+  selfGrabWeight: 1
+  underLiftHeightMeters: 0.018
+  squeezeStrength: 0.7
+  liftFollowGain: 2.2
+  palmAdhesionStrength: 1
+  blendSpeed: 10
+  cleavageSocketMode: 2
+  enableExternalBreastGrab: 0
+  externalGrabIsLeft: 0
+  externalGrabEnableFingerDimples: 1
+  oppositeOutwardMeters: 0.013
+  oppositeOutwardYawDeg: 19
+  enableAllFoursPosture: 0
+  supineGroinZOffsetMeters: 0
+  supinePlugFollowCleavage: 0
+  supinePlugMaxYawDeg: 42
+  enableSupineFloorGuard: 0
+  enableSupinePartnerGrabSqueeze: 0
+  supinePartnerBreastRideMeters: 0.003
+  enableSeizaSupinePartner: 1
+  seizaMotionIndex: 4
+  overrideContactMode: 0
+  stateContactMode: 0
+  overrideJointAngles: 0
+  wristDorsiflexOffsetDeg: 6
+  wristYawOffsetDeg: 0
+  wristRollOffsetDeg: 0
+  shoulderElbowPoleOffsetDeg: 0
+  clearOnStateExit: 1
+--- !u!114 &1134116871582799750
+MonoBehaviour:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 715581d5beb836f4297d8d73279cc872, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.SelfHandBreastStateBehaviour
+  enableBodyFit: 0
+  bodyFitWeight: 0
+  enableSelfHandGrab: 0
+  selfGrabWeight: 0
+  underLiftHeightMeters: 0
+  squeezeStrength: 0
+  liftFollowGain: 0
+  palmAdhesionStrength: 0
+  blendSpeed: 10
+  cleavageSocketMode: 4
+  enableExternalBreastGrab: 1
+  externalGrabIsLeft: 1
+  externalGrabEnableFingerDimples: 1
+  oppositeOutwardMeters: 0.013
+  oppositeOutwardYawDeg: 19
+  enableAllFoursPosture: 0
+  supineGroinZOffsetMeters: 0
+  supinePlugFollowCleavage: 0
+  supinePlugMaxYawDeg: 42
+  enableSupineFloorGuard: 0
+  enableSupinePartnerGrabSqueeze: 0
+  supinePartnerBreastRideMeters: 0.003
+  enableSeizaSupinePartner: 0
+  seizaMotionIndex: 0
+  overrideContactMode: 0
+  stateContactMode: 0
+  overrideJointAngles: 0
+  wristDorsiflexOffsetDeg: 6
+  wristYawOffsetDeg: 0
+  wristRollOffsetDeg: 0
+  shoulderElbowPoleOffsetDeg: 0
+  clearOnStateExit: 1
+--- !u!114 &1273606854928395954
+MonoBehaviour:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 715581d5beb836f4297d8d73279cc872, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.SelfHandBreastStateBehaviour
+  enableBodyFit: 1
+  bodyFitWeight: 1
+  enableSelfHandGrab: 1
+  selfGrabWeight: 1
+  underLiftHeightMeters: 0.014
+  squeezeStrength: 0.92
+  liftFollowGain: 1.25
+  palmAdhesionStrength: 1
+  blendSpeed: 10
+  cleavageSocketMode: 2
+  enableExternalBreastGrab: 0
+  externalGrabIsLeft: 0
+  externalGrabEnableFingerDimples: 1
+  oppositeOutwardMeters: 0.013
+  oppositeOutwardYawDeg: 19
+  enableAllFoursPosture: 0
+  supineGroinZOffsetMeters: 0
+  supinePlugFollowCleavage: 0
+  supinePlugMaxYawDeg: 42
+  enableSupineFloorGuard: 0
+  enableSupinePartnerGrabSqueeze: 0
+  supinePartnerBreastRideMeters: 0.003
+  enableSeizaSupinePartner: 0
+  seizaMotionIndex: 0
+  overrideContactMode: 1
+  stateContactMode: 3
+  overrideJointAngles: 0
+  wristDorsiflexOffsetDeg: 6
+  wristYawOffsetDeg: 0
+  wristRollOffsetDeg: 0
+  shoulderElbowPoleOffsetDeg: 0
+  clearOnStateExit: 1
+--- !u!1101 &1278498601801965075
+AnimatorStateTransition:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: 
+  m_Conditions:
+  - m_ConditionMode: 6
+    m_ConditionEvent: PostureMode
+    m_EventTreshold: 0
+  - m_ConditionMode: 6
+    m_ConditionEvent: MotionIndex
+    m_EventTreshold: 5
+  m_DstStateMachine: {fileID: 0}
+  m_DstState: {fileID: 7054530471376397763}
+  m_Solo: 0
+  m_Mute: 0
+  m_IsExit: 0
+  serializedVersion: 3
+  m_TransitionDuration: 0.25
+  m_TransitionOffset: 0
+  m_ExitTime: 0.75
+  m_HasExitTime: 0
+  m_HasFixedDuration: 1
+  m_InterruptionSource: 0
+  m_OrderedInterruption: 1
+  m_CanTransitionToSelf: 0
+--- !u!1101 &1812959354218750475
+AnimatorStateTransition:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: 
+  m_Conditions:
+  - m_ConditionMode: 6
+    m_ConditionEvent: PostureMode
+    m_EventTreshold: 1
+  - m_ConditionMode: 6
+    m_ConditionEvent: MotionIndex
+    m_EventTreshold: 7
+  m_DstStateMachine: {fileID: 0}
+  m_DstState: {fileID: 7998629332484211163}
+  m_Solo: 0
+  m_Mute: 0
+  m_IsExit: 0
+  serializedVersion: 3
+  m_TransitionDuration: 0.25
+  m_TransitionOffset: 0
+  m_ExitTime: 0.75
+  m_HasExitTime: 0
+  m_HasFixedDuration: 1
+  m_InterruptionSource: 0
+  m_OrderedInterruption: 1
+  m_CanTransitionToSelf: 0
+--- !u!114 &1900015159359697696
+MonoBehaviour:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 715581d5beb836f4297d8d73279cc872, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.SelfHandBreastStateBehaviour
+  enableBodyFit: 1
+  bodyFitWeight: 1
+  enableSelfHandGrab: 1
+  selfGrabWeight: 1
+  underLiftHeightMeters: 0.018
+  squeezeStrength: 0.7
+  liftFollowGain: 1.95
+  palmAdhesionStrength: 1
+  blendSpeed: 10
+  cleavageSocketMode: 2
+  enableExternalBreastGrab: 0
+  externalGrabIsLeft: 0
+  externalGrabEnableFingerDimples: 1
+  oppositeOutwardMeters: 0.013
+  oppositeOutwardYawDeg: 19
+  enableAllFoursPosture: 0
+  supineGroinZOffsetMeters: 0
+  supinePlugFollowCleavage: 0
+  supinePlugMaxYawDeg: 42
+  enableSupineFloorGuard: 0
+  enableSupinePartnerGrabSqueeze: 0
+  supinePartnerBreastRideMeters: 0.003
+  enableSeizaSupinePartner: 0
+  seizaMotionIndex: 0
+  overrideContactMode: 0
+  stateContactMode: 0
+  overrideJointAngles: 0
+  wristDorsiflexOffsetDeg: 6
+  wristYawOffsetDeg: 0
+  wristRollOffsetDeg: 0
+  shoulderElbowPoleOffsetDeg: 0
+  clearOnStateExit: 1
+--- !u!1101 &2007596356701824034
+AnimatorStateTransition:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: 
+  m_Conditions:
+  - m_ConditionMode: 6
+    m_ConditionEvent: PostureMode
+    m_EventTreshold: 1
+  - m_ConditionMode: 6
+    m_ConditionEvent: MotionIndex
+    m_EventTreshold: 0
+  m_DstStateMachine: {fileID: 0}
+  m_DstState: {fileID: 4577427829254856053}
+  m_Solo: 0
+  m_Mute: 0
+  m_IsExit: 0
+  serializedVersion: 3
+  m_TransitionDuration: 0.25
+  m_TransitionOffset: 0
+  m_ExitTime: 0.75
+  m_HasExitTime: 0
+  m_HasFixedDuration: 1
+  m_InterruptionSource: 0
+  m_OrderedInterruption: 1
+  m_CanTransitionToSelf: 0
+--- !u!114 &2017729811624159972
+MonoBehaviour:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 715581d5beb836f4297d8d73279cc872, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.SelfHandBreastStateBehaviour
+  enableBodyFit: 1
+  bodyFitWeight: 1
+  enableSelfHandGrab: 1
+  selfGrabWeight: 1
+  underLiftHeightMeters: 0.002
+  squeezeStrength: 0.92
+  liftFollowGain: 1.85
+  palmAdhesionStrength: 1
+  blendSpeed: 10
+  cleavageSocketMode: 2
+  enableExternalBreastGrab: 0
+  externalGrabIsLeft: 0
+  externalGrabEnableFingerDimples: 1
+  oppositeOutwardMeters: 0.013
+  oppositeOutwardYawDeg: 19
+  enableAllFoursPosture: 0
+  supineGroinZOffsetMeters: 0
+  supinePlugFollowCleavage: 0
+  supinePlugMaxYawDeg: 42
+  enableSupineFloorGuard: 0
+  enableSupinePartnerGrabSqueeze: 0
+  supinePartnerBreastRideMeters: 0.003
+  enableSeizaSupinePartner: 1
+  seizaMotionIndex: 6
+  overrideContactMode: 1
+  stateContactMode: 3
+  overrideJointAngles: 0
+  wristDorsiflexOffsetDeg: 6
+  wristYawOffsetDeg: 0
+  wristRollOffsetDeg: 0
+  shoulderElbowPoleOffsetDeg: 0
+  clearOnStateExit: 1
+--- !u!1102 &2096531670188096164
+AnimatorState:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: PZ1_Kneel_003
+  m_Speed: 1
+  m_CycleOffset: 0
+  m_Transitions: []
+  m_StateMachineBehaviours:
+  - {fileID: 6786727383747741504}
+  m_Position: {x: 50, y: 50, z: 0}
+  m_IKOnFeet: 1
+  m_WriteDefaultValues: 1
+  m_Mirror: 0
+  m_SpeedParameterActive: 1
+  m_MirrorParameterActive: 0
+  m_CycleOffsetParameterActive: 0
+  m_TimeParameterActive: 0
+  m_Motion: {fileID: 7400000, guid: 315d524e8899ffe47a5fbebebc75c928, type: 2}
+  m_Tag: 
+  m_SpeedParameter: MotionSpeed
+  m_MirrorParameter: 
+  m_CycleOffsetParameter: 
+  m_TimeParameter: 
+--- !u!1101 &2646194364884781206
+AnimatorStateTransition:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: 
+  m_Conditions:
+  - m_ConditionMode: 6
+    m_ConditionEvent: PostureMode
+    m_EventTreshold: 3
+  - m_ConditionMode: 6
+    m_ConditionEvent: MotionIndex
+    m_EventTreshold: 1
+  m_DstStateMachine: {fileID: 0}
+  m_DstState: {fileID: -3616807810862163123}
+  m_Solo: 0
+  m_Mute: 0
+  m_IsExit: 0
+  serializedVersion: 3
+  m_TransitionDuration: 0.25
+  m_TransitionOffset: 0
+  m_ExitTime: 0.75
+  m_HasExitTime: 0
+  m_HasFixedDuration: 1
+  m_InterruptionSource: 0
+  m_OrderedInterruption: 1
+  m_CanTransitionToSelf: 0
+--- !u!1101 &2804238444550104165
+AnimatorStateTransition:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: 
+  m_Conditions:
+  - m_ConditionMode: 6
+    m_ConditionEvent: PostureMode
+    m_EventTreshold: 0
+  - m_ConditionMode: 6
+    m_ConditionEvent: MotionIndex
+    m_EventTreshold: 6
+  m_DstStateMachine: {fileID: 0}
+  m_DstState: {fileID: 6789518915705384313}
+  m_Solo: 0
+  m_Mute: 0
+  m_IsExit: 0
+  serializedVersion: 3
+  m_TransitionDuration: 0.25
+  m_TransitionOffset: 0
+  m_ExitTime: 0.75
+  m_HasExitTime: 0
+  m_HasFixedDuration: 1
+  m_InterruptionSource: 0
+  m_OrderedInterruption: 1
+  m_CanTransitionToSelf: 0
+--- !u!1101 &3719467378773685866
+AnimatorStateTransition:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: 
+  m_Conditions:
+  - m_ConditionMode: 6
+    m_ConditionEvent: PostureMode
+    m_EventTreshold: 1
+  - m_ConditionMode: 6
+    m_ConditionEvent: MotionIndex
+    m_EventTreshold: 2
+  m_DstStateMachine: {fileID: 0}
+  m_DstState: {fileID: -1393849775843188189}
+  m_Solo: 0
+  m_Mute: 0
+  m_IsExit: 0
+  serializedVersion: 3
+  m_TransitionDuration: 0.25
+  m_TransitionOffset: 0
+  m_ExitTime: 0.75
+  m_HasExitTime: 0
+  m_HasFixedDuration: 1
+  m_InterruptionSource: 0
+  m_OrderedInterruption: 1
+  m_CanTransitionToSelf: 0
+--- !u!114 &4160663402855233211
+MonoBehaviour:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 715581d5beb836f4297d8d73279cc872, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.SelfHandBreastStateBehaviour
+  enableBodyFit: 1
+  bodyFitWeight: 1
+  enableSelfHandGrab: 1
+  selfGrabWeight: 1
+  underLiftHeightMeters: 0.011
+  squeezeStrength: 0.7
+  liftFollowGain: 0.85
+  palmAdhesionStrength: 1
+  blendSpeed: 10
+  cleavageSocketMode: 2
+  enableExternalBreastGrab: 0
+  externalGrabIsLeft: 0
+  externalGrabEnableFingerDimples: 1
+  oppositeOutwardMeters: 0.013
+  oppositeOutwardYawDeg: 19
+  enableAllFoursPosture: 0
+  supineGroinZOffsetMeters: 0
+  supinePlugFollowCleavage: 0
+  supinePlugMaxYawDeg: 42
+  enableSupineFloorGuard: 0
+  enableSupinePartnerGrabSqueeze: 0
+  supinePartnerBreastRideMeters: 0.003
+  enableSeizaSupinePartner: 1
+  seizaMotionIndex: 3
+  overrideContactMode: 0
+  stateContactMode: 0
+  overrideJointAngles: 0
+  wristDorsiflexOffsetDeg: 6
+  wristYawOffsetDeg: 0
+  wristRollOffsetDeg: 0
+  shoulderElbowPoleOffsetDeg: 0
+  clearOnStateExit: 1
+--- !u!1102 &4577427829254856053
+AnimatorState:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: PZ1_Seiza_001
+  m_Speed: 1
+  m_CycleOffset: 0
+  m_Transitions: []
+  m_StateMachineBehaviours:
+  - {fileID: 5185228140865355169}
+  m_Position: {x: 50, y: 50, z: 0}
+  m_IKOnFeet: 0
+  m_WriteDefaultValues: 1
+  m_Mirror: 0
+  m_SpeedParameterActive: 1
+  m_MirrorParameterActive: 0
+  m_CycleOffsetParameterActive: 0
+  m_TimeParameterActive: 0
+  m_Motion: {fileID: 7400000, guid: 524998d12618dbb44a029e5a9d74fa51, type: 2}
+  m_Tag: 
+  m_SpeedParameter: MotionSpeed
+  m_MirrorParameter: 
+  m_CycleOffsetParameter: 
+  m_TimeParameter: 
+--- !u!1102 &4606837490005798488
+AnimatorState:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: PZ1_Supine_003_PartnerGrabThrust
+  m_Speed: 1
+  m_CycleOffset: 0
+  m_Transitions: []
+  m_StateMachineBehaviours:
+  - {fileID: -6563748708007820898}
+  m_Position: {x: 50, y: 50, z: 0}
+  m_IKOnFeet: 0
+  m_WriteDefaultValues: 1
+  m_Mirror: 0
+  m_SpeedParameterActive: 1
+  m_MirrorParameterActive: 0
+  m_CycleOffsetParameterActive: 0
+  m_TimeParameterActive: 0
+  m_Motion: {fileID: 7400000, guid: 669e6c42b81fa9546ab4faac1fb9367b, type: 2}
+  m_Tag: 
+  m_SpeedParameter: MotionSpeed
+  m_MirrorParameter: 
+  m_CycleOffsetParameter: 
+  m_TimeParameter: 
+--- !u!114 &4750879694420461846
+MonoBehaviour:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 715581d5beb836f4297d8d73279cc872, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.SelfHandBreastStateBehaviour
+  enableBodyFit: 0
+  bodyFitWeight: 0
+  enableSelfHandGrab: 0
+  selfGrabWeight: 0
+  underLiftHeightMeters: 0
+  squeezeStrength: 0
+  liftFollowGain: 0
+  palmAdhesionStrength: 0
+  blendSpeed: 10
+  cleavageSocketMode: 2
+  enableExternalBreastGrab: 0
+  externalGrabIsLeft: 0
+  externalGrabEnableFingerDimples: 1
+  oppositeOutwardMeters: 0.013
+  oppositeOutwardYawDeg: 19
+  enableAllFoursPosture: 0
+  supineGroinZOffsetMeters: 0
+  supinePlugFollowCleavage: 0
+  supinePlugMaxYawDeg: 42
+  enableSupineFloorGuard: 0
+  enableSupinePartnerGrabSqueeze: 0
+  supinePartnerBreastRideMeters: 0.003
+  enableSeizaSupinePartner: 0
+  seizaMotionIndex: 0
+  overrideContactMode: 0
+  stateContactMode: 0
+  overrideJointAngles: 0
+  wristDorsiflexOffsetDeg: 6
+  wristYawOffsetDeg: 0
+  wristRollOffsetDeg: 0
+  shoulderElbowPoleOffsetDeg: 0
+  clearOnStateExit: 1
+--- !u!1101 &4916104385837589599
+AnimatorStateTransition:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: 
+  m_Conditions:
+  - m_ConditionMode: 6
+    m_ConditionEvent: PostureMode
+    m_EventTreshold: 0
+  - m_ConditionMode: 6
+    m_ConditionEvent: MotionIndex
+    m_EventTreshold: 0
+  m_DstStateMachine: {fileID: 0}
+  m_DstState: {fileID: -2449670942578411765}
+  m_Solo: 0
+  m_Mute: 0
+  m_IsExit: 0
+  serializedVersion: 3
+  m_TransitionDuration: 0.25
+  m_TransitionOffset: 0
+  m_ExitTime: 0.75
+  m_HasExitTime: 0
+  m_HasFixedDuration: 1
+  m_InterruptionSource: 0
+  m_OrderedInterruption: 1
+  m_CanTransitionToSelf: 0
+--- !u!1101 &4960399734502676260
+AnimatorStateTransition:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: 
+  m_Conditions:
+  - m_ConditionMode: 6
+    m_ConditionEvent: PostureMode
+    m_EventTreshold: 3
+  - m_ConditionMode: 6
+    m_ConditionEvent: MotionIndex
+    m_EventTreshold: 0
+  m_DstStateMachine: {fileID: 0}
+  m_DstState: {fileID: 8012075103773632158}
+  m_Solo: 0
+  m_Mute: 0
+  m_IsExit: 0
+  serializedVersion: 3
+  m_TransitionDuration: 0.25
+  m_TransitionOffset: 0
+  m_ExitTime: 0.75
+  m_HasExitTime: 0
+  m_HasFixedDuration: 1
+  m_InterruptionSource: 0
+  m_OrderedInterruption: 1
+  m_CanTransitionToSelf: 0
+--- !u!114 &5185228140865355169
+MonoBehaviour:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 715581d5beb836f4297d8d73279cc872, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.SelfHandBreastStateBehaviour
+  enableBodyFit: 1
+  bodyFitWeight: 1
+  enableSelfHandGrab: 1
+  selfGrabWeight: 1
+  underLiftHeightMeters: 0.011
+  squeezeStrength: 0.7
+  liftFollowGain: 0.85
+  palmAdhesionStrength: 1
+  blendSpeed: 10
+  cleavageSocketMode: 2
+  enableExternalBreastGrab: 0
+  externalGrabIsLeft: 0
+  externalGrabEnableFingerDimples: 1
+  oppositeOutwardMeters: 0.013
+  oppositeOutwardYawDeg: 19
+  enableAllFoursPosture: 0
+  supineGroinZOffsetMeters: 0
+  supinePlugFollowCleavage: 0
+  supinePlugMaxYawDeg: 42
+  enableSupineFloorGuard: 0
+  enableSupinePartnerGrabSqueeze: 0
+  supinePartnerBreastRideMeters: 0.003
+  enableSeizaSupinePartner: 1
+  seizaMotionIndex: 0
+  overrideContactMode: 0
+  stateContactMode: 0
+  overrideJointAngles: 0
+  wristDorsiflexOffsetDeg: 6
+  wristYawOffsetDeg: 0
+  wristRollOffsetDeg: 0
+  shoulderElbowPoleOffsetDeg: 0
+  clearOnStateExit: 1
+--- !u!114 &5890263431586711837
+MonoBehaviour:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 715581d5beb836f4297d8d73279cc872, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.SelfHandBreastStateBehaviour
+  enableBodyFit: 0
+  bodyFitWeight: 0
+  enableSelfHandGrab: 0
+  selfGrabWeight: 0
+  underLiftHeightMeters: 0
+  squeezeStrength: 0
+  liftFollowGain: 0
+  palmAdhesionStrength: 0
+  blendSpeed: 10
+  cleavageSocketMode: 3
+  enableExternalBreastGrab: 1
+  externalGrabIsLeft: 0
+  externalGrabEnableFingerDimples: 1
+  oppositeOutwardMeters: 0.013
+  oppositeOutwardYawDeg: 19
+  enableAllFoursPosture: 0
+  supineGroinZOffsetMeters: 0
+  supinePlugFollowCleavage: 0
+  supinePlugMaxYawDeg: 42
+  enableSupineFloorGuard: 0
+  enableSupinePartnerGrabSqueeze: 0
+  supinePartnerBreastRideMeters: 0.003
+  enableSeizaSupinePartner: 0
+  seizaMotionIndex: 0
+  overrideContactMode: 0
+  stateContactMode: 0
+  overrideJointAngles: 0
+  wristDorsiflexOffsetDeg: 6
+  wristYawOffsetDeg: 0
+  wristRollOffsetDeg: 0
+  shoulderElbowPoleOffsetDeg: 0
+  clearOnStateExit: 1
+--- !u!1102 &5989318543612489321
+AnimatorState:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: PZ1_Seiza_004
+  m_Speed: 1
+  m_CycleOffset: 0
+  m_Transitions: []
+  m_StateMachineBehaviours:
+  - {fileID: 4160663402855233211}
+  m_Position: {x: 50, y: 50, z: 0}
+  m_IKOnFeet: 0
+  m_WriteDefaultValues: 1
+  m_Mirror: 0
+  m_SpeedParameterActive: 1
+  m_MirrorParameterActive: 0
+  m_CycleOffsetParameterActive: 0
+  m_TimeParameterActive: 0
+  m_Motion: {fileID: 7400000, guid: 5cfc7d45f1df3ad499c79cf67e32950f, type: 2}
+  m_Tag: 
+  m_SpeedParameter: MotionSpeed
+  m_MirrorParameter: 
+  m_CycleOffsetParameter: 
+  m_TimeParameter: 
+--- !u!1102 &6218441708577045913
+AnimatorState:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: PZ1_Kneel_002
+  m_Speed: 1
+  m_CycleOffset: 0
+  m_Transitions: []
+  m_StateMachineBehaviours:
+  - {fileID: -2382208626580099470}
+  m_Position: {x: 50, y: 50, z: 0}
+  m_IKOnFeet: 1
+  m_WriteDefaultValues: 1
+  m_Mirror: 0
+  m_SpeedParameterActive: 1
+  m_MirrorParameterActive: 0
+  m_CycleOffsetParameterActive: 0
+  m_TimeParameterActive: 0
+  m_Motion: {fileID: 7400000, guid: 1a14b2909e49f594a88a520e8f1a705a, type: 2}
+  m_Tag: 
+  m_SpeedParameter: MotionSpeed
+  m_MirrorParameter: 
+  m_CycleOffsetParameter: 
+  m_TimeParameter: 
+--- !u!1102 &6576878665280597226
+AnimatorState:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: PZ1_Kneel_004
+  m_Speed: 1
+  m_CycleOffset: 0
+  m_Transitions: []
+  m_StateMachineBehaviours:
+  - {fileID: -5398048608433532837}
+  m_Position: {x: 50, y: 50, z: 0}
+  m_IKOnFeet: 1
+  m_WriteDefaultValues: 1
+  m_Mirror: 0
+  m_SpeedParameterActive: 1
+  m_MirrorParameterActive: 0
+  m_CycleOffsetParameterActive: 0
+  m_TimeParameterActive: 0
+  m_Motion: {fileID: 7400000, guid: e13b336d3ee84944ab9bbf90e242853f, type: 2}
+  m_Tag: 
+  m_SpeedParameter: MotionSpeed
+  m_MirrorParameter: 
+  m_CycleOffsetParameter: 
+  m_TimeParameter: 
+--- !u!114 &6786727383747741504
+MonoBehaviour:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 715581d5beb836f4297d8d73279cc872, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.SelfHandBreastStateBehaviour
+  enableBodyFit: 1
+  bodyFitWeight: 1
+  enableSelfHandGrab: 1
+  selfGrabWeight: 1
+  underLiftHeightMeters: 0.011
+  squeezeStrength: 0.7
+  liftFollowGain: 0.85
+  palmAdhesionStrength: 1
+  blendSpeed: 10
+  cleavageSocketMode: 2
+  enableExternalBreastGrab: 0
+  externalGrabIsLeft: 0
+  externalGrabEnableFingerDimples: 1
+  oppositeOutwardMeters: 0.013
+  oppositeOutwardYawDeg: 19
+  enableAllFoursPosture: 0
+  supineGroinZOffsetMeters: 0
+  supinePlugFollowCleavage: 0
+  supinePlugMaxYawDeg: 42
+  enableSupineFloorGuard: 0
+  enableSupinePartnerGrabSqueeze: 0
+  supinePartnerBreastRideMeters: 0.003
+  enableSeizaSupinePartner: 0
+  seizaMotionIndex: 0
+  overrideContactMode: 0
+  stateContactMode: 0
+  overrideJointAngles: 0
+  wristDorsiflexOffsetDeg: 6
+  wristYawOffsetDeg: 0
+  wristRollOffsetDeg: 0
+  shoulderElbowPoleOffsetDeg: 0
+  clearOnStateExit: 1
+--- !u!1102 &6789518915705384313
+AnimatorState:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: PZ1_Kneel_007_Socket_RightBreastGrab
+  m_Speed: 1
+  m_CycleOffset: 0
+  m_Transitions: []
+  m_StateMachineBehaviours:
+  - {fileID: 5890263431586711837}
+  m_Position: {x: 50, y: 50, z: 0}
+  m_IKOnFeet: 1
+  m_WriteDefaultValues: 1
+  m_Mirror: 0
+  m_SpeedParameterActive: 1
+  m_MirrorParameterActive: 0
+  m_CycleOffsetParameterActive: 0
+  m_TimeParameterActive: 0
+  m_Motion: {fileID: 7400000, guid: a05cc078b9f0ef543849a46df303f2aa, type: 2}
+  m_Tag: 
+  m_SpeedParameter: MotionSpeed
+  m_MirrorParameter: 
+  m_CycleOffsetParameter: 
+  m_TimeParameter: 
+--- !u!1102 &7054530471376397763
+AnimatorState:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: PZ1_Kneel_006_Hasami_ArmSqueeze
+  m_Speed: 1
+  m_CycleOffset: 0
+  m_Transitions: []
+  m_StateMachineBehaviours:
+  - {fileID: 1273606854928395954}
+  m_Position: {x: 50, y: 50, z: 0}
+  m_IKOnFeet: 1
+  m_WriteDefaultValues: 1
+  m_Mirror: 0
+  m_SpeedParameterActive: 1
+  m_MirrorParameterActive: 0
+  m_CycleOffsetParameterActive: 0
+  m_TimeParameterActive: 0
+  m_Motion: {fileID: 7400000, guid: 477e9275dc19cad4284ebb565b61b79d, type: 2}
+  m_Tag: 
+  m_SpeedParameter: MotionSpeed
+  m_MirrorParameter: 
+  m_CycleOffsetParameter: 
+  m_TimeParameter: 
+--- !u!114 &7093530892500024189
+MonoBehaviour:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 715581d5beb836f4297d8d73279cc872, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.SelfHandBreastStateBehaviour
+  enableBodyFit: 1
+  bodyFitWeight: 1
+  enableSelfHandGrab: 1
+  selfGrabWeight: 1
+  underLiftHeightMeters: 0.011
+  squeezeStrength: 0.7
+  liftFollowGain: 1.6
+  palmAdhesionStrength: 1
+  blendSpeed: 10
+  cleavageSocketMode: 2
+  enableExternalBreastGrab: 0
+  externalGrabIsLeft: 0
+  externalGrabEnableFingerDimples: 1
+  oppositeOutwardMeters: 0.013
+  oppositeOutwardYawDeg: 19
+  enableAllFoursPosture: 0
+  supineGroinZOffsetMeters: 0
+  supinePlugFollowCleavage: 0
+  supinePlugMaxYawDeg: 42
+  enableSupineFloorGuard: 1
+  enableSupinePartnerGrabSqueeze: 0
+  supinePartnerBreastRideMeters: 0.003
+  enableSeizaSupinePartner: 0
+  seizaMotionIndex: 0
+  overrideContactMode: 0
+  stateContactMode: 0
+  overrideJointAngles: 0
+  wristDorsiflexOffsetDeg: 6
+  wristYawOffsetDeg: 0
+  wristRollOffsetDeg: 0
+  shoulderElbowPoleOffsetDeg: 0
+  clearOnStateExit: 1
+--- !u!1107 &7781107717861340201
+AnimatorStateMachine:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Base Layer
+  m_ChildStates:
+  - serializedVersion: 1
+    m_State: {fileID: -2449670942578411765}
+    m_Position: {x: 60, y: 0, z: 0}
+  - serializedVersion: 1
+    m_State: {fileID: 6218441708577045913}
+    m_Position: {x: 60, y: 75, z: 0}
+  - serializedVersion: 1
+    m_State: {fileID: 2096531670188096164}
+    m_Position: {x: 60, y: 150, z: 0}
+  - serializedVersion: 1
+    m_State: {fileID: 6576878665280597226}
+    m_Position: {x: 60, y: 225, z: 0}
+  - serializedVersion: 1
+    m_State: {fileID: -2536950309124951746}
+    m_Position: {x: 60, y: 300, z: 0}
+  - serializedVersion: 1
+    m_State: {fileID: 7054530471376397763}
+    m_Position: {x: 60, y: 375, z: 0}
+  - serializedVersion: 1
+    m_State: {fileID: 6789518915705384313}
+    m_Position: {x: 60, y: 450, z: 0}
+  - serializedVersion: 1
+    m_State: {fileID: 8831257219953381451}
+    m_Position: {x: 60, y: 525, z: 0}
+  - serializedVersion: 1
+    m_State: {fileID: 4577427829254856053}
+    m_Position: {x: 380, y: 0, z: 0}
+  - serializedVersion: 1
+    m_State: {fileID: -738543198914390682}
+    m_Position: {x: 380, y: 75, z: 0}
+  - serializedVersion: 1
+    m_State: {fileID: -1393849775843188189}
+    m_Position: {x: 380, y: 150, z: 0}
+  - serializedVersion: 1
+    m_State: {fileID: 5989318543612489321}
+    m_Position: {x: 380, y: 225, z: 0}
+  - serializedVersion: 1
+    m_State: {fileID: -4344503940125728236}
+    m_Position: {x: 380, y: 300, z: 0}
+  - serializedVersion: 1
+    m_State: {fileID: -1812471327993760284}
+    m_Position: {x: 380, y: 375, z: 0}
+  - serializedVersion: 1
+    m_State: {fileID: -2922485081633873990}
+    m_Position: {x: 380, y: 450, z: 0}
+  - serializedVersion: 1
+    m_State: {fileID: 7998629332484211163}
+    m_Position: {x: 380, y: 525, z: 0}
+  - serializedVersion: 1
+    m_State: {fileID: -4569883568535819307}
+    m_Position: {x: 700, y: 0, z: 0}
+  - serializedVersion: 1
+    m_State: {fileID: -4016842304439374977}
+    m_Position: {x: 700, y: 75, z: 0}
+  - serializedVersion: 1
+    m_State: {fileID: 8012075103773632158}
+    m_Position: {x: 1020, y: 0, z: 0}
+  - serializedVersion: 1
+    m_State: {fileID: -3616807810862163123}
+    m_Position: {x: 1020, y: 75, z: 0}
+  - serializedVersion: 1
+    m_State: {fileID: 4606837490005798488}
+    m_Position: {x: 1020, y: 150, z: 0}
+  m_ChildStateMachines: []
+  m_AnyStateTransitions:
+  - {fileID: 4916104385837589599}
+  - {fileID: 5971275537903146}
+  - {fileID: -5458016794194392016}
+  - {fileID: 7908993440371821285}
+  - {fileID: -103245193459724989}
+  - {fileID: 1278498601801965075}
+  - {fileID: 2804238444550104165}
+  - {fileID: -8606644350701684037}
+  - {fileID: 2007596356701824034}
+  - {fileID: -4380078465660626871}
+  - {fileID: 3719467378773685866}
+  - {fileID: -1162613248214107549}
+  - {fileID: 8433809020536477659}
+  - {fileID: -8929688115640813209}
+  - {fileID: -312845253269535214}
+  - {fileID: 1812959354218750475}
+  - {fileID: -7570978315198550534}
+  - {fileID: -7743134897026927540}
+  - {fileID: 4960399734502676260}
+  - {fileID: 2646194364884781206}
+  - {fileID: -8319810657936883326}
+  m_EntryTransitions: []
+  m_StateMachineTransitions: {}
+  m_StateMachineBehaviours: []
+  m_AnyStatePosition: {x: -280, y: 120, z: 0}
+  m_EntryPosition: {x: -280, y: 0, z: 0}
+  m_ExitPosition: {x: -280, y: 240, z: 0}
+  m_ParentStateMachinePosition: {x: 800, y: 20, z: 0}
+  m_DefaultState: {fileID: -2449670942578411765}
+--- !u!1101 &7908993440371821285
+AnimatorStateTransition:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: 
+  m_Conditions:
+  - m_ConditionMode: 6
+    m_ConditionEvent: PostureMode
+    m_EventTreshold: 0
+  - m_ConditionMode: 6
+    m_ConditionEvent: MotionIndex
+    m_EventTreshold: 3
+  m_DstStateMachine: {fileID: 0}
+  m_DstState: {fileID: 6576878665280597226}
+  m_Solo: 0
+  m_Mute: 0
+  m_IsExit: 0
+  serializedVersion: 3
+  m_TransitionDuration: 0.25
+  m_TransitionOffset: 0
+  m_ExitTime: 0.75
+  m_HasExitTime: 0
+  m_HasFixedDuration: 1
+  m_InterruptionSource: 0
+  m_OrderedInterruption: 1
+  m_CanTransitionToSelf: 0
+--- !u!1102 &7998629332484211163
+AnimatorState:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: PZ1_Seiza_008_ForearmLegGrab
+  m_Speed: 1
+  m_CycleOffset: 0
+  m_Transitions: []
+  m_StateMachineBehaviours:
+  - {fileID: 4750879694420461846}
+  m_Position: {x: 50, y: 50, z: 0}
+  m_IKOnFeet: 1
+  m_WriteDefaultValues: 1
+  m_Mirror: 0
+  m_SpeedParameterActive: 1
+  m_MirrorParameterActive: 0
+  m_CycleOffsetParameterActive: 0
+  m_TimeParameterActive: 0
+  m_Motion: {fileID: 7400000, guid: b052e30b82aa14c4da61a8c5f3dd8c42, type: 2}
+  m_Tag: 
+  m_SpeedParameter: MotionSpeed
+  m_MirrorParameter: 
+  m_CycleOffsetParameter: 
+  m_TimeParameter: 
+--- !u!1102 &8012075103773632158
+AnimatorState:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: PZ1_Supine_001_Alt01
+  m_Speed: 1
+  m_CycleOffset: 0
+  m_Transitions: []
+  m_StateMachineBehaviours:
+  - {fileID: -1702513157144273690}
+  m_Position: {x: 50, y: 50, z: 0}
+  m_IKOnFeet: 0
+  m_WriteDefaultValues: 1
+  m_Mirror: 0
+  m_SpeedParameterActive: 1
+  m_MirrorParameterActive: 0
+  m_CycleOffsetParameterActive: 0
+  m_TimeParameterActive: 0
+  m_Motion: {fileID: 7400000, guid: 0686228f43b200844b8198474eaef36f, type: 2}
+  m_Tag: 
+  m_SpeedParameter: MotionSpeed
+  m_MirrorParameter: 
+  m_CycleOffsetParameter: 
+  m_TimeParameter: 
+--- !u!1101 &8433809020536477659
+AnimatorStateTransition:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: 
+  m_Conditions:
+  - m_ConditionMode: 6
+    m_ConditionEvent: PostureMode
+    m_EventTreshold: 1
+  - m_ConditionMode: 6
+    m_ConditionEvent: MotionIndex
+    m_EventTreshold: 4
+  m_DstStateMachine: {fileID: 0}
+  m_DstState: {fileID: -4344503940125728236}
+  m_Solo: 0
+  m_Mute: 0
+  m_IsExit: 0
+  serializedVersion: 3
+  m_TransitionDuration: 0.25
+  m_TransitionOffset: 0
+  m_ExitTime: 0.75
+  m_HasExitTime: 0
+  m_HasFixedDuration: 1
+  m_InterruptionSource: 0
+  m_OrderedInterruption: 1
+  m_CanTransitionToSelf: 0
+--- !u!1102 &8831257219953381451
+AnimatorState:
+  serializedVersion: 6
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: PZ1_Kneel_008_Socket_LeftBreastGrab
+  m_Speed: 1
+  m_CycleOffset: 0
+  m_Transitions: []
+  m_StateMachineBehaviours:
+  - {fileID: 1134116871582799750}
+  m_Position: {x: 50, y: 50, z: 0}
+  m_IKOnFeet: 1
+  m_WriteDefaultValues: 1
+  m_Mirror: 0
+  m_SpeedParameterActive: 1
+  m_MirrorParameterActive: 0
+  m_CycleOffsetParameterActive: 0
+  m_TimeParameterActive: 0
+  m_Motion: {fileID: 7400000, guid: 181d3f1bdcd2f14489556d05284a609c, type: 2}
+  m_Tag: 
+  m_SpeedParameter: MotionSpeed
+  m_MirrorParameter: 
+  m_CycleOffsetParameter: 
+  m_TimeParameter: 
+--- !u!114 &8872655212820148402
+MonoBehaviour:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 715581d5beb836f4297d8d73279cc872, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.SelfHandBreastStateBehaviour
+  enableBodyFit: 1
+  bodyFitWeight: 1
+  enableSelfHandGrab: 1
+  selfGrabWeight: 1
+  underLiftHeightMeters: 0.011
+  squeezeStrength: 0.7
+  liftFollowGain: 1.6
+  palmAdhesionStrength: 1
+  blendSpeed: 10
+  cleavageSocketMode: 2
+  enableExternalBreastGrab: 0
+  externalGrabIsLeft: 0
+  externalGrabEnableFingerDimples: 1
+  oppositeOutwardMeters: 0.013
+  oppositeOutwardYawDeg: 19
+  enableAllFoursPosture: 0
+  supineGroinZOffsetMeters: 0
+  supinePlugFollowCleavage: 0
+  supinePlugMaxYawDeg: 42
+  enableSupineFloorGuard: 0
+  enableSupinePartnerGrabSqueeze: 0
+  supinePartnerBreastRideMeters: 0.003
+  enableSeizaSupinePartner: 1
+  seizaMotionIndex: 2
+  overrideContactMode: 0
+  stateContactMode: 0
+  overrideJointAngles: 0
+  wristDorsiflexOffsetDeg: 6
+  wristYawOffsetDeg: 0
+  wristRollOffsetDeg: 0
+  shoulderElbowPoleOffsetDeg: 0
+  clearOnStateExit: 1
+--- !u!114 &9014577502585267440
+MonoBehaviour:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 715581d5beb836f4297d8d73279cc872, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.SelfHandBreastStateBehaviour
+  enableBodyFit: 0
+  bodyFitWeight: 0
+  enableSelfHandGrab: 0
+  selfGrabWeight: 0
+  underLiftHeightMeters: 0
+  squeezeStrength: 0
+  liftFollowGain: 0
+  palmAdhesionStrength: 0
+  blendSpeed: 10
+  cleavageSocketMode: 1
+  enableExternalBreastGrab: 0
+  externalGrabIsLeft: 0
+  externalGrabEnableFingerDimples: 1
+  oppositeOutwardMeters: 0.013
+  oppositeOutwardYawDeg: 19
+  enableAllFoursPosture: 1
+  supineGroinZOffsetMeters: 0
+  supinePlugFollowCleavage: 0
+  supinePlugMaxYawDeg: 42
+  enableSupineFloorGuard: 0
+  enableSupinePartnerGrabSqueeze: 0
+  supinePartnerBreastRideMeters: 0.003
+  enableSeizaSupinePartner: 0
+  seizaMotionIndex: 0
+  overrideContactMode: 0
+  stateContactMode: 0
+  overrideJointAngles: 0
+  wristDorsiflexOffsetDeg: 6
+  wristYawOffsetDeg: 0
+  wristRollOffsetDeg: 0
+  shoulderElbowPoleOffsetDeg: 0
+  clearOnStateExit: 1

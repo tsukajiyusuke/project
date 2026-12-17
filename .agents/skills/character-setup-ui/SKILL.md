@@ -35,5 +35,16 @@ description: >-
 - **Step 2 (Integrate into Unity)**: Configure `AudioSource` and uLipSync components/baked clips on character prefab in `unity_project/` via reusable Editor tools or concise Inspector steps, sync with body motion, notify, and STOP.
 
 ## Workflow D: Runtime Speed & Derived Transition UI Control *(Mode 1: Step-by-Step)*
-- **Step 1 (UI Asset Selection & Animator Parameters)**: Locate existing free/official World Space UI sample assets in `unity_project/` (or propose commercial-safe paid Asset Store option if unavailable). Configure `MotionSpeed` (float, default `1.0`) bound to state Speed Multipliers and derived motion transitions (`PostureMode`, `MotionIndex`) via reusable Editor tools, notify, and STOP.
-- **Step 2 (Reuse UI & Wire Controls)**: Duplicate/adapt existing UI controls (slider, button/dropdown) without building from scratch, wire them to Animator speed and transitions, notify, and STOP.
+- **Pre-Built Runtime Controllers & 5-Scene Spec (Do NOT Re-scan `.cs` Files to Rediscover)**:
+  - `CharacterMotionController.controller` already defines `MotionSpeed` (`float`, default `1.0`, bound to all 21 states' Speed Multiplier), `PostureMode` (`int` `0..3`), and `MotionIndex` (`int` `0..7`), wired on `Milltina_Base.prefab` alongside:
+    - `SeizaSupinePartnerController` (`PostureMode=1, MotionIndex=0..6` W-sit + unified stationary supine partner & `-ShiftZ` root offset)
+    - `AllFoursUpperBodyPostureController` (`PostureMode=2, MotionIndex=0..1` supine grind & cleavage-follow plug)
+    - `CharacterFaceExpressionController` (`[DefaultExecutionOrder(12700)]`, `SetSceneMode(Normal|NSeries, resetExcitedFlag)`, `SetExcitedFlag`, `PlayCategoryRandom(VoiceCategory)` across 35 uLipSync clips; see `references/cli_tools.md` §6 for exact line numbers).
+  - **Fixed 5-Scene Partition** (use one data-driven World Space UI prefab filtered by per-scene config):
+    1. `Scene_Kneel`: `PostureMode=0`, `MotionIndex=0..5`, `ExpressionSceneMode.Normal`
+    2. `Scene_Kneel_NSeries`: `PostureMode=0`, `MotionIndex=6..7`, `ExpressionSceneMode.NSeries`
+    3. `Scene_Seiza`: `PostureMode=1`, `MotionIndex=0..7`, `ExpressionSceneMode.Normal`
+    4. `Scene_AllFours`: `PostureMode=2`, `MotionIndex=0..1`, `ExpressionSceneMode.Normal`
+    5. `Scene_Supine`: `PostureMode=3`, `MotionIndex=0..2`, `ExpressionSceneMode.Normal`
+- **Step 1 (UI Asset Selection & Scene Config Design)**: Reuse official OpenXR / `XR Interaction Toolkit` World Space UI sample assets already under `Assets/Samples/XR Interaction Toolkit/` (or propose commercial-safe paid Asset Store option if needed). Build/verify parameterized scene & UI setup tool under `Assets/Editor/PipelineTools/`, notify mobile, and STOP.
+- **Step 2 (Wire Controls & Verify)**: Wire World Space UI controls (`MotionSpeed` slider, allowed `MotionIndex` buttons/selector, body-variant / voice-expression triggers if configured) via `PipelineTools`, verify in batchmode (`RESULT_JSON:` + `clean_unity_noise.ps1`), notify mobile, and STOP.

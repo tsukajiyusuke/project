@@ -1015,6 +1015,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
       insertIndex: -1
       addedObject: {fileID: 3180033440258347099}
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 6718327822570156926}
     - targetCorrespondingSourceObject: {fileID: 827075974287967996, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
       insertIndex: -1
       addedObject: {fileID: 1356728079941554701}
@@ -1577,6 +1580,7 @@ MonoBehaviour:
   externalUndersideFalloffMeters: 0.014
   externalUndersideSpreadBulge: 0.62
   externalUndersidePlateRadiusMeters: 0.24
+  externalUndersideOverrideHands: 0
   externalTwoHandGrabEnabled: 0
   externalTwoHandGrabIsLeft: 0
   externalTwoHandGrabWeight: 1
@@ -1638,6 +1642,2541 @@ MonoBehaviour:
   blinkHoldSec: 0.025
   blinkOpenSec: 0.11
   deterministicBlinkSeed: 0
+--- !u!114 &6718327822570156926
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4280309404601117153}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 052f73569f0e3e64ca9fe6057c190472, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.SeizaSupinePartnerController
+  animator: {fileID: 7407659157732387105}
+  softBody: {fileID: 4552472364589445052}
+  handRig: {fileID: 4137362644990067385}
+  gpz: {fileID: 8762750867277383141}
+  partnerPrefab: {fileID: 899464676185811940, guid: bf6a514fa23a61743adc5bea769dc26c, type: 3}
+  autoSpawnPartnerInPlayMode: 1
+  isCalibrated: 1
+  variantPartnerCalibrations:
+  - variantName: cow100
+    partnerRefShiftZMeters: 0.034438796
+    partnerRootLocalPos: {x: -0.0096777575, y: 0.12258806, z: -0.8235754}
+    partnerRootLocalRot: {x: 0.7071068, y: 0.0000000842937, z: 0.00000002247646, w: 0.7071068}
+    partnerHipsLocalPos: {x: 5.1044034e-11, y: -0.000048151614, z: 0.0077566504}
+    bonePoses:
+    - bone: 0
+      localRotation: {x: 0.84511894, y: -0.000000005491205, z: -0.000000004110245, w: 0.5345784}
+    - bone: 1
+      localRotation: {x: 0.79876167, y: -0.46686006, z: 0.1470062, w: 0.34987253}
+    - bone: 2
+      localRotation: {x: 0.7987618, y: 0.4668601, z: -0.14700595, w: 0.34987238}
+    - bone: 3
+      localRotation: {x: 0.3583681, y: -0.00000010244545, z: -0.00000008940694, w: 0.93358034}
+    - bone: 4
+      localRotation: {x: 0.35836804, y: -0.0000001639127, z: 0.000000089406925, w: 0.93358046}
+    - bone: 5
+      localRotation: {x: -0.55164295, y: -0.00000046475859, z: 0.00000040524114, w: 0.8340804}
+    - bone: 6
+      localRotation: {x: -0.55164295, y: 0.00000051521164, z: -0.00000048639, w: 0.8340804}
+    - bone: 7
+      localRotation: {x: -0.35322484, y: 0.00000002280203, z: -0.000000004473136, w: 0.93553853}
+    - bone: 8
+      localRotation: {x: 0.026177133, y: -0.000000005735052, z: 3.5679495e-10, w: 0.9996574}
+    - bone: 9
+      localRotation: {x: 0.25725907, y: 5.329069e-15, z: 4.4408904e-15, w: 0.9663425}
+    - bone: 10
+      localRotation: {x: -0.13206995, y: -4.7803304e-15, z: -2.6648624e-15, w: 0.99124044}
+    - bone: 11
+      localRotation: {x: -0.5287376, y: 0.32910198, z: 0.4138081, w: 0.66399646}
+    - bone: 12
+      localRotation: {x: -0.5287374, y: -0.32910192, z: -0.41380808, w: 0.66399664}
+    - bone: 13
+      localRotation: {x: -0.13877466, y: -0.67913073, z: 0.44622058, w: 0.5660479}
+    - bone: 14
+      localRotation: {x: -0.13877647, y: 0.6791321, z: -0.44621876, w: 0.5660473}
+    - bone: 15
+      localRotation: {x: 0.031068614, y: 0.018887749, z: 0.018347947, w: 0.99917036}
+    - bone: 16
+      localRotation: {x: 0.03106863, y: -0.018888045, z: -0.018348306, w: 0.9991703}
+    - bone: 17
+      localRotation: {x: -0.018827897, y: 0.058046356, z: 0.05626314, w: 0.99654937}
+    - bone: 18
+      localRotation: {x: -0.01882797, y: -0.058045868, z: -0.056262717, w: 0.9965494}
+    - bone: 19
+      localRotation: {x: -0.31301013, y: 0.0000016112833, z: -0.00000014503678, w: 0.9497498}
+    - bone: 20
+      localRotation: {x: -0.31301022, y: 0.00000028637047, z: -0.00000039498025, w: 0.94974977}
+    - bone: 24
+      localRotation: {x: -0.2018879, y: 0.95048875, z: 0.2012224, w: 0.12378209}
+    - bone: 25
+      localRotation: {x: 0.0000006223127, y: -0.0000006245682, z: 0.00000033713877, w: 1}
+    - bone: 26
+      localRotation: {x: -0.00000018165159, y: 0.00003386254, z: -0.0000043269247, w: 1}
+    - bone: 27
+      localRotation: {x: -0.17163831, y: -0.8312362, z: -0.12659757, w: 0.51338065}
+    - bone: 28
+      localRotation: {x: 0.17316991, y: 0.1704851, z: -0.029921552, w: 0.96956265}
+    - bone: 29
+      localRotation: {x: -0.000013109944, y: -0.000007657899, z: 0.00018553638, w: 1}
+    - bone: 30
+      localRotation: {x: -0.15530547, y: -0.82303274, z: -0.11311249, w: 0.5345119}
+    - bone: 31
+      localRotation: {x: 0.15211943, y: 0.14904484, z: -0.02523594, w: 0.97673357}
+    - bone: 32
+      localRotation: {x: -0.000012187422, y: 0.000042877928, z: 0.0014195944, w: 0.999999}
+    - bone: 33
+      localRotation: {x: -0.15211228, y: -0.8270219, z: -0.12653776, w: 0.5261985}
+    - bone: 34
+      localRotation: {x: 0.15782532, y: 0.15919258, z: -0.028155541, w: 0.97414386}
+    - bone: 35
+      localRotation: {x: -0.00000216083, y: 0.00024688782, z: 0.0033874942, w: 0.9999942}
+    - bone: 36
+      localRotation: {x: -0.18093248, y: -0.83181137, z: -0.12276916, w: 0.51017743}
+    - bone: 37
+      localRotation: {x: 0.17819893, y: 0.1721199, z: -0.030193726, w: 0.96835333}
+    - bone: 38
+      localRotation: {x: -0.0000046015507, y: 0.00012971756, z: -0.0004658226, w: 0.9999999}
+    - bone: 39
+      localRotation: {x: 0.2018887, y: 0.95048875, z: 0.20122221, w: -0.12378114}
+    - bone: 40
+      localRotation: {x: 0.00000020021973, y: 0.0000013364769, z: -0.00000086054195, w: 1}
+    - bone: 41
+      localRotation: {x: 0.00000029761577, y: -0.000028838082, z: 0.00000115484, w: 1}
+    - bone: 42
+      localRotation: {x: -0.17163892, y: 0.83123654, z: 0.12659794, w: 0.5133799}
+    - bone: 43
+      localRotation: {x: 0.17316706, y: -0.17048277, z: 0.029922117, w: 0.96956354}
+    - bone: 44
+      localRotation: {x: -0.0000052122177, y: -0.00000008861049, z: -0.0001859511, w: 1}
+    - bone: 45
+      localRotation: {x: -0.15530613, y: 0.82303286, z: 0.11311268, w: 0.53451145}
+    - bone: 46
+      localRotation: {x: 0.15212004, y: -0.14904565, z: 0.025236836, w: 0.9767333}
+    - bone: 47
+      localRotation: {x: -0.000012176777, y: -0.00004292189, z: -0.0014199056, w: 0.999999}
+    - bone: 48
+      localRotation: {x: -0.15211205, y: 0.82702184, z: 0.1265378, w: 0.5261985}
+    - bone: 49
+      localRotation: {x: 0.15782169, y: -0.15918918, z: 0.02815558, w: 0.974145}
+    - bone: 50
+      localRotation: {x: 0.000004831757, y: -0.00025385566, z: -0.0033878067, w: 0.9999942}
+    - bone: 51
+      localRotation: {x: -0.18093313, y: 0.83181167, z: 0.12276967, w: 0.5101766}
+    - bone: 52
+      localRotation: {x: 0.17819642, y: -0.17211758, z: 0.03019358, w: 0.9683542}
+    - bone: 53
+      localRotation: {x: 0.000007883252, y: -0.00014179449, z: 0.0004672021, w: 0.9999999}
+    - bone: 54
+      localRotation: {x: 0.043619417, y: -0.000000014554429, z: -0.0000000014893591, w: 0.9990483}
+    unifiedPlugBaseLocal: {x: -0.009677689, y: 0.19007836, z: -0.061195657}
+    unifiedPlugAxisLocal: {x: 0, y: 0.9848077, z: -0.17364818}
+    plugLengthMeters: 0.135
+    plugRadiusMeters: 0.017
+    legSpreadDeg: 56
+    kneeFlexDeg: 42
+    kneeRollDeg: 24
+  - variantName: cow0
+    partnerRefShiftZMeters: 0.04643754
+    partnerRootLocalPos: {x: -0.009677752, y: 0.12258806, z: -0.83858794}
+    partnerRootLocalRot: {x: 0.7071068, y: 0.0000000842937, z: 0.00000002247646, w: 0.7071068}
+    partnerHipsLocalPos: {x: 6.416833e-11, y: -0.000048151614, z: 0.007906775}
+    bonePoses:
+    - bone: 0
+      localRotation: {x: 0.84511894, y: -0.000000005491205, z: -0.000000004110245, w: 0.5345784}
+    - bone: 1
+      localRotation: {x: 0.7987617, y: -0.46686018, z: 0.14700593, w: 0.34987226}
+    - bone: 2
+      localRotation: {x: 0.7987618, y: 0.46686003, z: -0.14700592, w: 0.34987235}
+    - bone: 3
+      localRotation: {x: 0.358368, y: 0.0000002589076, z: -0.0000002384185, w: 0.9335804}
+    - bone: 4
+      localRotation: {x: 0.35836816, y: -0.00000019371502, z: 0.00000008940694, w: 0.93358034}
+    - bone: 5
+      localRotation: {x: -0.55164295, y: -0.00000046475859, z: 0.00000040524114, w: 0.8340804}
+    - bone: 6
+      localRotation: {x: -0.55164295, y: 0.00000051521164, z: -0.00000048639, w: 0.8340804}
+    - bone: 7
+      localRotation: {x: -0.35322484, y: 0.00000002280203, z: -0.000000004473136, w: 0.93553853}
+    - bone: 8
+      localRotation: {x: 0.026177133, y: -0.000000005735052, z: 3.5679495e-10, w: 0.9996574}
+    - bone: 9
+      localRotation: {x: 0.25725907, y: 5.329069e-15, z: 4.4408904e-15, w: 0.9663425}
+    - bone: 10
+      localRotation: {x: -0.13206995, y: -4.7803304e-15, z: -2.6648624e-15, w: 0.99124044}
+    - bone: 11
+      localRotation: {x: -0.5287376, y: 0.32910198, z: 0.4138081, w: 0.66399646}
+    - bone: 12
+      localRotation: {x: -0.5287374, y: -0.32910192, z: -0.41380808, w: 0.66399664}
+    - bone: 13
+      localRotation: {x: -0.13877466, y: -0.67913073, z: 0.44622058, w: 0.5660479}
+    - bone: 14
+      localRotation: {x: -0.13877647, y: 0.6791321, z: -0.44621876, w: 0.5660473}
+    - bone: 15
+      localRotation: {x: 0.031068614, y: 0.018887749, z: 0.018347947, w: 0.99917036}
+    - bone: 16
+      localRotation: {x: 0.03106863, y: -0.018888045, z: -0.018348306, w: 0.9991703}
+    - bone: 17
+      localRotation: {x: -0.018827897, y: 0.058046356, z: 0.05626314, w: 0.99654937}
+    - bone: 18
+      localRotation: {x: -0.01882797, y: -0.058045868, z: -0.056262717, w: 0.9965494}
+    - bone: 19
+      localRotation: {x: -0.31301013, y: 0.0000016112833, z: -0.00000014503678, w: 0.9497498}
+    - bone: 20
+      localRotation: {x: -0.31301022, y: 0.00000028637047, z: -0.00000039498025, w: 0.94974977}
+    - bone: 24
+      localRotation: {x: -0.2018879, y: 0.95048875, z: 0.2012224, w: 0.12378209}
+    - bone: 25
+      localRotation: {x: 0.0000006223127, y: -0.0000006245682, z: 0.00000033713877, w: 1}
+    - bone: 26
+      localRotation: {x: -0.00000018165159, y: 0.00003386254, z: -0.0000043269247, w: 1}
+    - bone: 27
+      localRotation: {x: -0.17163831, y: -0.8312362, z: -0.12659757, w: 0.51338065}
+    - bone: 28
+      localRotation: {x: 0.17316991, y: 0.1704851, z: -0.029921552, w: 0.96956265}
+    - bone: 29
+      localRotation: {x: -0.000013109944, y: -0.000007657899, z: 0.00018553638, w: 1}
+    - bone: 30
+      localRotation: {x: -0.15530547, y: -0.82303274, z: -0.11311249, w: 0.5345119}
+    - bone: 31
+      localRotation: {x: 0.15211943, y: 0.14904484, z: -0.02523594, w: 0.97673357}
+    - bone: 32
+      localRotation: {x: -0.000012187422, y: 0.000042877928, z: 0.0014195944, w: 0.999999}
+    - bone: 33
+      localRotation: {x: -0.15211228, y: -0.8270219, z: -0.12653776, w: 0.5261985}
+    - bone: 34
+      localRotation: {x: 0.15782532, y: 0.15919258, z: -0.028155541, w: 0.97414386}
+    - bone: 35
+      localRotation: {x: -0.00000216083, y: 0.00024688782, z: 0.0033874942, w: 0.9999942}
+    - bone: 36
+      localRotation: {x: -0.18093248, y: -0.83181137, z: -0.12276916, w: 0.51017743}
+    - bone: 37
+      localRotation: {x: 0.17819893, y: 0.1721199, z: -0.030193726, w: 0.96835333}
+    - bone: 38
+      localRotation: {x: -0.0000046015507, y: 0.00012971756, z: -0.0004658226, w: 0.9999999}
+    - bone: 39
+      localRotation: {x: 0.2018887, y: 0.95048875, z: 0.20122221, w: -0.12378114}
+    - bone: 40
+      localRotation: {x: 0.00000020021973, y: 0.0000013364769, z: -0.00000086054195, w: 1}
+    - bone: 41
+      localRotation: {x: 0.00000029761577, y: -0.000028838082, z: 0.00000115484, w: 1}
+    - bone: 42
+      localRotation: {x: -0.17163892, y: 0.83123654, z: 0.12659794, w: 0.5133799}
+    - bone: 43
+      localRotation: {x: 0.17316706, y: -0.17048277, z: 0.029922117, w: 0.96956354}
+    - bone: 44
+      localRotation: {x: -0.0000052122177, y: -0.00000008861049, z: -0.0001859511, w: 1}
+    - bone: 45
+      localRotation: {x: -0.15530613, y: 0.82303286, z: 0.11311268, w: 0.53451145}
+    - bone: 46
+      localRotation: {x: 0.15212004, y: -0.14904565, z: 0.025236836, w: 0.9767333}
+    - bone: 47
+      localRotation: {x: -0.000012176777, y: -0.00004292189, z: -0.0014199056, w: 0.999999}
+    - bone: 48
+      localRotation: {x: -0.15211205, y: 0.82702184, z: 0.1265378, w: 0.5261985}
+    - bone: 49
+      localRotation: {x: 0.15782169, y: -0.15918918, z: 0.02815558, w: 0.974145}
+    - bone: 50
+      localRotation: {x: 0.000004831757, y: -0.00025385566, z: -0.0033878067, w: 0.9999942}
+    - bone: 51
+      localRotation: {x: -0.18093313, y: 0.83181167, z: 0.12276967, w: 0.5101766}
+    - bone: 52
+      localRotation: {x: 0.17819642, y: -0.17211758, z: 0.03019358, w: 0.9683542}
+    - bone: 53
+      localRotation: {x: 0.000007883252, y: -0.00014179449, z: 0.0004672021, w: 0.9999999}
+    - bone: 54
+      localRotation: {x: 0.043619417, y: -0.000000014554429, z: -0.0000000014893591, w: 0.9990483}
+    unifiedPlugBaseLocal: {x: -0.009677684, y: 0.18461475, z: -0.06423524}
+    unifiedPlugAxisLocal: {x: 0, y: 0.9848077, z: -0.17364818}
+    plugLengthMeters: 0.135
+    plugRadiusMeters: 0.017
+    legSpreadDeg: 56
+    kneeFlexDeg: 42
+    kneeRollDeg: 24
+  - variantName: plusxl
+    partnerRefShiftZMeters: 0.020761058
+    partnerRootLocalPos: {x: -0.009677763, y: 0.12258806, z: -0.8080044}
+    partnerRootLocalRot: {x: 0.7071068, y: 0.0000000842937, z: 0.00000002247646, w: 0.7071068}
+    partnerHipsLocalPos: {x: 3.802694e-11, y: -0.00007908822, z: 0.0076077525}
+    bonePoses:
+    - bone: 0
+      localRotation: {x: 0.8259476, y: -0.000000003052835, z: -0.0000000022850917, w: 0.563747}
+    - bone: 1
+      localRotation: {x: 0.8108379, y: -0.47181964, z: 0.13123599, w: 0.3204765}
+    - bone: 2
+      localRotation: {x: 0.81083804, y: 0.47181958, z: -0.13123602, w: 0.32047653}
+    - bone: 3
+      localRotation: {x: 0.35836795, y: 0.00000012479718, z: 0.000000029802312, w: 0.9335804}
+    - bone: 4
+      localRotation: {x: 0.35836795, y: -0.00000007869672, z: 0.000000089406925, w: 0.93358046}
+    - bone: 5
+      localRotation: {x: -0.55164295, y: -0.00000046475859, z: 0.00000040524114, w: 0.8340804}
+    - bone: 6
+      localRotation: {x: -0.55164295, y: 0.00000051521164, z: -0.00000048639, w: 0.8340804}
+    - bone: 7
+      localRotation: {x: -0.3203598, y: 0.000000019901886, z: -0.0000000039042085, w: 0.947296}
+    - bone: 8
+      localRotation: {x: 0.026177103, y: -0.000000005735052, z: 3.5679495e-10, w: 0.9996574}
+    - bone: 9
+      localRotation: {x: 0.257259, y: 3.552712e-15, z: 3.552712e-15, w: 0.96634245}
+    - bone: 10
+      localRotation: {x: -0.13206995, y: -4.7803304e-15, z: -2.6648624e-15, w: 0.99124044}
+    - bone: 11
+      localRotation: {x: -0.5287376, y: 0.32910198, z: 0.4138081, w: 0.66399646}
+    - bone: 12
+      localRotation: {x: -0.5287374, y: -0.32910192, z: -0.41380808, w: 0.66399664}
+    - bone: 13
+      localRotation: {x: -0.13408943, y: -0.6572929, z: 0.45896998, w: 0.5825227}
+    - bone: 14
+      localRotation: {x: -0.13409124, y: 0.6572942, z: -0.45896825, w: 0.58252215}
+    - bone: 15
+      localRotation: {x: 0.031068614, y: 0.018887749, z: 0.018347947, w: 0.99917036}
+    - bone: 16
+      localRotation: {x: 0.03106863, y: -0.018888045, z: -0.018348306, w: 0.9991703}
+    - bone: 17
+      localRotation: {x: -0.018827897, y: 0.058046356, z: 0.05626314, w: 0.99654937}
+    - bone: 18
+      localRotation: {x: -0.01882797, y: -0.058045868, z: -0.056262717, w: 0.9965494}
+    - bone: 19
+      localRotation: {x: -0.31301013, y: 0.0000016112833, z: -0.00000014503678, w: 0.9497498}
+    - bone: 20
+      localRotation: {x: -0.31301022, y: 0.00000028637047, z: -0.00000039498025, w: 0.94974977}
+    - bone: 24
+      localRotation: {x: -0.2018879, y: 0.95048875, z: 0.2012224, w: 0.12378209}
+    - bone: 25
+      localRotation: {x: 0.0000006223127, y: -0.0000006245682, z: 0.00000033713877, w: 1}
+    - bone: 26
+      localRotation: {x: -0.00000018165159, y: 0.00003386254, z: -0.0000043269247, w: 1}
+    - bone: 27
+      localRotation: {x: -0.17163831, y: -0.8312362, z: -0.12659757, w: 0.51338065}
+    - bone: 28
+      localRotation: {x: 0.17316991, y: 0.1704851, z: -0.029921552, w: 0.96956265}
+    - bone: 29
+      localRotation: {x: -0.000013109944, y: -0.000007657899, z: 0.00018553638, w: 1}
+    - bone: 30
+      localRotation: {x: -0.15530547, y: -0.82303274, z: -0.11311249, w: 0.5345119}
+    - bone: 31
+      localRotation: {x: 0.15211943, y: 0.14904484, z: -0.02523594, w: 0.97673357}
+    - bone: 32
+      localRotation: {x: -0.000012187422, y: 0.000042877928, z: 0.0014195944, w: 0.999999}
+    - bone: 33
+      localRotation: {x: -0.15211228, y: -0.8270219, z: -0.12653776, w: 0.5261985}
+    - bone: 34
+      localRotation: {x: 0.15782532, y: 0.15919258, z: -0.028155541, w: 0.97414386}
+    - bone: 35
+      localRotation: {x: -0.00000216083, y: 0.00024688782, z: 0.0033874942, w: 0.9999942}
+    - bone: 36
+      localRotation: {x: -0.18093248, y: -0.83181137, z: -0.12276916, w: 0.51017743}
+    - bone: 37
+      localRotation: {x: 0.17819893, y: 0.1721199, z: -0.030193726, w: 0.96835333}
+    - bone: 38
+      localRotation: {x: -0.0000046015507, y: 0.00012971756, z: -0.0004658226, w: 0.9999999}
+    - bone: 39
+      localRotation: {x: 0.2018887, y: 0.95048875, z: 0.20122221, w: -0.12378114}
+    - bone: 40
+      localRotation: {x: 0.00000020021973, y: 0.0000013364769, z: -0.00000086054195, w: 1}
+    - bone: 41
+      localRotation: {x: 0.00000029761577, y: -0.000028838082, z: 0.00000115484, w: 1}
+    - bone: 42
+      localRotation: {x: -0.17163892, y: 0.83123654, z: 0.12659794, w: 0.5133799}
+    - bone: 43
+      localRotation: {x: 0.17316706, y: -0.17048277, z: 0.029922117, w: 0.96956354}
+    - bone: 44
+      localRotation: {x: -0.0000052122177, y: -0.00000008861049, z: -0.0001859511, w: 1}
+    - bone: 45
+      localRotation: {x: -0.15530613, y: 0.82303286, z: 0.11311268, w: 0.53451145}
+    - bone: 46
+      localRotation: {x: 0.15212004, y: -0.14904565, z: 0.025236836, w: 0.9767333}
+    - bone: 47
+      localRotation: {x: -0.000012176777, y: -0.00004292189, z: -0.0014199056, w: 0.999999}
+    - bone: 48
+      localRotation: {x: -0.15211205, y: 0.82702184, z: 0.1265378, w: 0.5261985}
+    - bone: 49
+      localRotation: {x: 0.15782169, y: -0.15918918, z: 0.02815558, w: 0.974145}
+    - bone: 50
+      localRotation: {x: 0.000004831757, y: -0.00025385566, z: -0.0033878067, w: 0.9999942}
+    - bone: 51
+      localRotation: {x: -0.18093313, y: 0.83181167, z: 0.12276967, w: 0.5101766}
+    - bone: 52
+      localRotation: {x: 0.17819642, y: -0.17211758, z: 0.03019358, w: 0.9683542}
+    - bone: 53
+      localRotation: {x: 0.000007883252, y: -0.00014179449, z: 0.0004672021, w: 0.9999999}
+    - bone: 54
+      localRotation: {x: 0.074108444, y: -0.000000017166082, z: -0.0000000017566062, w: 0.9972502}
+    unifiedPlugBaseLocal: {x: -0.009677693, y: 0.19912562, z: -0.05389279}
+    unifiedPlugAxisLocal: {x: 0, y: 0.9848077, z: -0.17364818}
+    plugLengthMeters: 0.135
+    plugRadiusMeters: 0.017
+    legSpreadDeg: 56
+    kneeFlexDeg: 42
+    kneeRollDeg: 24
+  motionEntries:
+  - variantIndex: 0
+    motionIndex: 0
+    motionName: PZ1_Seiza_001
+    milltinaRootShiftZMeters: -0.007034604
+    deltaLumbarFlexDeg: 0
+    deltaThoracicFlexDeg: 0
+    breastForwardStretch: 0.14
+    breastForwardSlideMeters: 0.005
+    breastDroopPitchDeg: 3.5
+    foreAftBreastSlideMeters: 0.012999999
+    breastInwardGatherMeters: -0.0085
+    breastInwardYawDeg: 18.5
+    breastMinSepScale: 0.905
+    breastLateralSqueeze: 0.08
+    conformFingersToBreast: 1
+    fingerClearMeters: 0.0005
+    fingerWristFlexDeg: -10
+    handSocketAzimuthDeg: 58
+    handSocketElevationDeg: -32
+    solvedElbowPoleDeg: -10
+    isForearmCradleHug: 0
+    forearmCradleMinYWorld: -1
+    forearmCradleLiftMeters: 0
+    forearmVerticalPumpMeters: 0
+    forearmBreastPressMeters: 0
+    isLateralArmSqueeze: 0
+    lateralSqueezeExtraPressMeters: 0
+    isAlternatingLR: 0
+    altMeanPalmChestL: {x: 0, y: 0, z: 0}
+    altMeanPalmChestR: {x: 0, y: 0, z: 0}
+    dentRadiusMeters: 0.025
+    dentDepthMeters: 0.014
+    supportPlaneYMeters: 0.24732779
+    overrideHandSquishWithPartner: 1
+    legBonePoses:
+    - bone: 1
+      localRotation: {x: 0.92567444, y: -0.19328813, z: 0.234529, w: 0.22530565}
+    - bone: 3
+      localRotation: {x: 0.07742262, y: 0.00000009685751, z: -0.00000004470347, w: 0.9969984}
+    - bone: 5
+      localRotation: {x: -0.55164295, y: -0.00000046475859, z: 0.00000040524114, w: 0.8340804}
+    - bone: 19
+      localRotation: {x: -0.31301013, y: 0.0000016112833, z: -0.00000014503678, w: 0.9497498}
+    - bone: 2
+      localRotation: {x: 0.9256744, y: 0.19328825, z: -0.23452894, w: 0.225306}
+    - bone: 4
+      localRotation: {x: 0.07742342, y: 0.000000027939667, z: 0.00000004470347, w: 0.99699837}
+    - bone: 6
+      localRotation: {x: -0.55164295, y: 0.00000051521164, z: -0.00000048639, w: 0.8340804}
+    - bone: 20
+      localRotation: {x: -0.31301022, y: 0.00000028637047, z: -0.00000039498025, w: 0.94974977}
+    foreAftWaveCurve25:
+    - -1.7295702
+    - -1.5452924
+    - -1.13374
+    - -0.5454905
+    - -0.025357842
+    - 0.25
+    - 0.2170979
+    - -0.22073725
+    - -0.7803459
+    - -1.2601321
+    - -1.5767978
+    - -1.7396194
+    - -1.7433805
+    - -1.5639228
+    - -1.1550792
+    - -0.5664595
+    - -0.04343614
+    - 0.23526713
+    - 0.20592481
+    - -0.22988358
+    - -0.7886933
+    - -1.2683755
+    - -1.5856779
+    - -1.75
+    - -1.7295702
+    upwardPumpCurve25:
+    - 0
+    - 0.6629961
+    - 0.5027204
+    - 0.259886
+    - 0.4705684
+    - 0.7916959
+    - 0.4937316
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0.007114237
+    - 0.78071404
+    - 0.7661003
+    - 0.62586635
+    - 0.81567633
+    - 1
+    - 0.54304576
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+  - variantIndex: 0
+    motionIndex: 1
+    motionName: PZ1_Seiza_002
+    milltinaRootShiftZMeters: -0.0074831885
+    deltaLumbarFlexDeg: 0
+    deltaThoracicFlexDeg: 0
+    breastForwardStretch: 0.14
+    breastForwardSlideMeters: 0.005
+    breastDroopPitchDeg: 3.5
+    foreAftBreastSlideMeters: 0.012999999
+    breastInwardGatherMeters: -0.0085
+    breastInwardYawDeg: 18.5
+    breastMinSepScale: 0.905
+    breastLateralSqueeze: 0.08
+    conformFingersToBreast: 1
+    fingerClearMeters: 0.0005
+    fingerWristFlexDeg: -10
+    handSocketAzimuthDeg: 58
+    handSocketElevationDeg: -32
+    solvedElbowPoleDeg: -20
+    isForearmCradleHug: 0
+    forearmCradleMinYWorld: -1
+    forearmCradleLiftMeters: 0
+    forearmVerticalPumpMeters: 0
+    forearmBreastPressMeters: 0
+    isLateralArmSqueeze: 0
+    lateralSqueezeExtraPressMeters: 0
+    isAlternatingLR: 0
+    altMeanPalmChestL: {x: 0, y: 0, z: 0}
+    altMeanPalmChestR: {x: 0, y: 0, z: 0}
+    dentRadiusMeters: 0.025
+    dentDepthMeters: 0.014
+    supportPlaneYMeters: 0.24590504
+    overrideHandSquishWithPartner: 1
+    legBonePoses:
+    - bone: 1
+      localRotation: {x: 0.92567444, y: -0.19328813, z: 0.234529, w: 0.22530583}
+    - bone: 3
+      localRotation: {x: 0.077422656, y: 0.000000042840817, z: -0.000000014901154, w: 0.99699837}
+    - bone: 5
+      localRotation: {x: -0.55164295, y: -0.00000046475859, z: 0.00000040524114, w: 0.8340804}
+    - bone: 19
+      localRotation: {x: -0.31301013, y: 0.0000016112833, z: -0.00000014503678, w: 0.9497498}
+    - bone: 2
+      localRotation: {x: 0.92567444, y: 0.19328809, z: -0.23452899, w: 0.22530583}
+    - bone: 4
+      localRotation: {x: 0.07742266, y: -0.000000007450578, z: 0.000000014901156, w: 0.99699837}
+    - bone: 6
+      localRotation: {x: -0.55164295, y: 0.00000051521164, z: -0.00000048639, w: 0.8340804}
+    - bone: 20
+      localRotation: {x: -0.31301022, y: 0.00000028637047, z: -0.00000039498025, w: 0.94974977}
+    foreAftWaveCurve25:
+    - -1.7499781
+    - -1.5979522
+    - -1.2298115
+    - -0.6582156
+    - -0.08000061
+    - 0.25
+    - 0.22023624
+    - -0.15673473
+    - -0.7063794
+    - -1.2154166
+    - -1.5611447
+    - -1.7325006
+    - -1.75
+    - -1.5979522
+    - -1.2298409
+    - -0.65820825
+    - -0.07999331
+    - 0.24999268
+    - 0.22017767
+    - -0.15669814
+    - -0.7064161
+    - -1.2155044
+    - -1.561196
+    - -1.7325152
+    - -1.7499781
+    upwardPumpCurve25:
+    - 0
+    - 0.8293358
+    - 0.82653254
+    - 0.5433269
+    - 0.5263629
+    - 0.7976348
+    - 0.7555916
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0.88264203
+    - 1
+    - 0.82176065
+    - 0.82085615
+    - 0.9854773
+    - 0.8004722
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+  - variantIndex: 0
+    motionIndex: 2
+    motionName: PZ1_Seiza_003
+    milltinaRootShiftZMeters: -0.0026856256
+    deltaLumbarFlexDeg: 0
+    deltaThoracicFlexDeg: 0
+    breastForwardStretch: 0.19
+    breastForwardSlideMeters: 0.018
+    breastDroopPitchDeg: 3.5
+    foreAftBreastSlideMeters: 0.004
+    breastInwardGatherMeters: -0.0245
+    breastInwardYawDeg: 32
+    breastMinSepScale: 0.875
+    breastLateralSqueeze: 0.22
+    conformFingersToBreast: 1
+    fingerClearMeters: 0.0005
+    fingerWristFlexDeg: -10
+    handSocketAzimuthDeg: 72
+    handSocketElevationDeg: -6
+    solvedElbowPoleDeg: 0
+    isForearmCradleHug: 0
+    forearmCradleMinYWorld: -1
+    forearmCradleLiftMeters: 0
+    forearmVerticalPumpMeters: 0
+    forearmBreastPressMeters: 0
+    isLateralArmSqueeze: 0
+    lateralSqueezeExtraPressMeters: 0
+    isAlternatingLR: 0
+    altMeanPalmChestL: {x: 0, y: 0, z: 0}
+    altMeanPalmChestR: {x: 0, y: 0, z: 0}
+    dentRadiusMeters: 0.0185
+    dentDepthMeters: 0.008
+    supportPlaneYMeters: 0.24899232
+    overrideHandSquishWithPartner: 1
+    legBonePoses:
+    - bone: 1
+      localRotation: {x: 0.8425656, y: -0.4400486, z: 0.21717757, w: 0.22197835}
+    - bone: 3
+      localRotation: {x: 0.07742336, y: 0.000000007450577, z: -0.000000029802308, w: 0.9969983}
+    - bone: 5
+      localRotation: {x: -0.55164295, y: -0.00000046475859, z: 0.00000040524114, w: 0.8340804}
+    - bone: 19
+      localRotation: {x: -0.31301013, y: 0.0000016112833, z: -0.00000014503678, w: 0.9497498}
+    - bone: 2
+      localRotation: {x: 0.8425656, y: 0.44004855, z: -0.21717758, w: 0.22197835}
+    - bone: 4
+      localRotation: {x: 0.07742344, y: 0.00000008940694, z: 0.00000008940694, w: 0.9969983}
+    - bone: 6
+      localRotation: {x: -0.55164295, y: 0.00000051521164, z: -0.00000048639, w: 0.8340804}
+    - bone: 20
+      localRotation: {x: -0.31301022, y: 0.00000028637047, z: -0.00000039498025, w: 0.94974977}
+    foreAftWaveCurve25:
+    - 0.25
+    - 0.16638121
+    - -0.24638414
+    - -0.85205996
+    - -1.3506608
+    - -1.6730483
+    - -1.75
+    - -1.5980707
+    - -1.3006284
+    - -0.91893995
+    - -0.46800405
+    - -0.0016176403
+    - 0.25
+    - 0.16637284
+    - -0.24640086
+    - -0.8521018
+    - -1.3506525
+    - -1.6730316
+    - -1.7499917
+    - -1.5980374
+    - -1.3005699
+    - -0.91888976
+    - -0.46797895
+    - -0.0015423298
+    - 0.25
+    upwardPumpCurve25:
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0.35942817
+    - 0.76478744
+    - 0.9898712
+    - 1
+    - 0.87285227
+    - 0.6379337
+    - 0.36713943
+    - 0.1810105
+    - 0.000010250378
+    - 0
+    - 0
+    - 0
+    - 0.3594375
+    - 0.764793
+    - 0.9898714
+    - 0.99999833
+    - 0.87284034
+    - 0.637912
+    - 0.36713636
+    - 0.18099646
+    - 0
+  - variantIndex: 0
+    motionIndex: 3
+    motionName: PZ1_Seiza_004
+    milltinaRootShiftZMeters: -0.008652357
+    deltaLumbarFlexDeg: 0
+    deltaThoracicFlexDeg: 0
+    breastForwardStretch: 0.19
+    breastForwardSlideMeters: 0.018
+    breastDroopPitchDeg: 3.5
+    foreAftBreastSlideMeters: 0.004
+    breastInwardGatherMeters: -0.0245
+    breastInwardYawDeg: 32
+    breastMinSepScale: 0.875
+    breastLateralSqueeze: 0.22
+    conformFingersToBreast: 1
+    fingerClearMeters: 0.0005
+    fingerWristFlexDeg: -10
+    handSocketAzimuthDeg: 72
+    handSocketElevationDeg: -18
+    solvedElbowPoleDeg: 15
+    isForearmCradleHug: 0
+    forearmCradleMinYWorld: -1
+    forearmCradleLiftMeters: 0
+    forearmVerticalPumpMeters: 0
+    forearmBreastPressMeters: 0
+    isLateralArmSqueeze: 0
+    lateralSqueezeExtraPressMeters: 0
+    isAlternatingLR: 0
+    altMeanPalmChestL: {x: 0, y: 0, z: 0}
+    altMeanPalmChestR: {x: 0, y: 0, z: 0}
+    dentRadiusMeters: 0.0185
+    dentDepthMeters: 0.008
+    supportPlaneYMeters: 0.24659623
+    overrideHandSquishWithPartner: 1
+    legBonePoses:
+    - bone: 1
+      localRotation: {x: 0.8372515, y: -0.4448979, z: 0.2070077, w: 0.2412956}
+    - bone: 3
+      localRotation: {x: 0.12186957, y: -0.000000029802312, z: -0.00000011920925, w: 0.9925462}
+    - bone: 5
+      localRotation: {x: -0.55164295, y: -0.00000046475859, z: 0.00000040524114, w: 0.8340804}
+    - bone: 19
+      localRotation: {x: -0.31301013, y: 0.0000016112833, z: -0.00000014503678, w: 0.9497498}
+    - bone: 2
+      localRotation: {x: 0.8372516, y: 0.4448978, z: -0.2070078, w: 0.24129543}
+    - bone: 4
+      localRotation: {x: 0.121869154, y: -0.000000022351736, z: -0.000000029802315, w: 0.99254626}
+    - bone: 6
+      localRotation: {x: -0.55164295, y: 0.00000051521164, z: -0.00000048639, w: 0.8340804}
+    - bone: 20
+      localRotation: {x: -0.31301022, y: 0.00000028637047, z: -0.00000039498025, w: 0.94974977}
+    foreAftWaveCurve25:
+    - 0.058448344
+    - 0.25
+    - -0.06273526
+    - -0.43912065
+    - -0.6005986
+    - -0.55583435
+    - -0.30623955
+    - -0.10225847
+    - -0.3518141
+    - -0.7603252
+    - -0.9633522
+    - -0.9377483
+    - -0.6561585
+    - -0.46128714
+    - -0.773016
+    - -1.1505255
+    - -1.312866
+    - -1.2686768
+    - -1.0196309
+    - -0.8144735
+    - -1.0627614
+    - -1.4716123
+    - -1.6749399
+    - -1.75
+    - 0.058448344
+    upwardPumpCurve25:
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0.45851985
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0.047503956
+    - 1
+    - 0.0000070464093
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0.45466194
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0.92872673
+    - 0
+  - variantIndex: 0
+    motionIndex: 4
+    motionName: PZ1_Seiza_005_Alt01
+    milltinaRootShiftZMeters: -0.0015528545
+    deltaLumbarFlexDeg: 0
+    deltaThoracicFlexDeg: 0
+    breastForwardStretch: 0.19
+    breastForwardSlideMeters: 0.018
+    breastDroopPitchDeg: 3.5
+    foreAftBreastSlideMeters: 0.004
+    breastInwardGatherMeters: -0.0245
+    breastInwardYawDeg: 32
+    breastMinSepScale: 0.875
+    breastLateralSqueeze: 0.22
+    conformFingersToBreast: 1
+    fingerClearMeters: 0.0005
+    fingerWristFlexDeg: -10
+    handSocketAzimuthDeg: 72
+    handSocketElevationDeg: -18
+    solvedElbowPoleDeg: 40
+    isForearmCradleHug: 0
+    forearmCradleMinYWorld: -1
+    forearmCradleLiftMeters: 0
+    forearmVerticalPumpMeters: 0
+    forearmBreastPressMeters: 0
+    isLateralArmSqueeze: 0
+    lateralSqueezeExtraPressMeters: 0
+    isAlternatingLR: 1
+    altMeanPalmChestL: {x: -0.055794835, y: 0.05758952, z: 0.1250946}
+    altMeanPalmChestR: {x: 0.05224058, y: 0.068952434, z: 0.13121259}
+    dentRadiusMeters: 0.0185
+    dentDepthMeters: 0.008
+    supportPlaneYMeters: 0.24671121
+    overrideHandSquishWithPartner: 1
+    legBonePoses:
+    - bone: 1
+      localRotation: {x: 0.8425656, y: -0.4400486, z: 0.21717757, w: 0.22197835}
+    - bone: 3
+      localRotation: {x: 0.07742336, y: 0.000000007450577, z: -0.000000029802308, w: 0.9969983}
+    - bone: 5
+      localRotation: {x: -0.55164295, y: -0.00000046475859, z: 0.00000040524114, w: 0.8340804}
+    - bone: 19
+      localRotation: {x: -0.31301013, y: 0.0000016112833, z: -0.00000014503678, w: 0.9497498}
+    - bone: 2
+      localRotation: {x: 0.8425656, y: 0.44004855, z: -0.21717758, w: 0.22197835}
+    - bone: 4
+      localRotation: {x: 0.07742344, y: 0.00000008940694, z: 0.00000008940694, w: 0.9969983}
+    - bone: 6
+      localRotation: {x: -0.55164295, y: 0.00000051521164, z: -0.00000048639, w: 0.8340804}
+    - bone: 20
+      localRotation: {x: -0.31301022, y: 0.00000028637047, z: -0.00000039498025, w: 0.94974977}
+    foreAftWaveCurve25:
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    upwardPumpCurve25:
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+  - variantIndex: 0
+    motionIndex: 5
+    motionName: PZ1_Seiza_006_Girl05_ArmHug
+    milltinaRootShiftZMeters: 0.000000087190145
+    deltaLumbarFlexDeg: 0
+    deltaThoracicFlexDeg: 0
+    breastForwardStretch: 0.04
+    breastForwardSlideMeters: 0.0025
+    breastDroopPitchDeg: -9
+    foreAftBreastSlideMeters: 0
+    breastInwardGatherMeters: -0.018
+    breastInwardYawDeg: 26
+    breastMinSepScale: 0.885
+    breastLateralSqueeze: 0.2
+    conformFingersToBreast: 1
+    fingerClearMeters: 0.0005
+    fingerWristFlexDeg: -10
+    handSocketAzimuthDeg: 72
+    handSocketElevationDeg: -18
+    solvedElbowPoleDeg: 0
+    isForearmCradleHug: 1
+    forearmCradleMinYWorld: 0.2631
+    forearmCradleLiftMeters: 0.0124
+    forearmVerticalPumpMeters: 0.0025
+    forearmBreastPressMeters: 0.0065
+    isLateralArmSqueeze: 0
+    lateralSqueezeExtraPressMeters: 0
+    isAlternatingLR: 0
+    altMeanPalmChestL: {x: 0, y: 0, z: 0}
+    altMeanPalmChestR: {x: 0, y: 0, z: 0}
+    dentRadiusMeters: 0.0185
+    dentDepthMeters: 0.008
+    supportPlaneYMeters: 0.24520034
+    overrideHandSquishWithPartner: 0
+    legBonePoses:
+    - bone: 1
+      localRotation: {x: 0.79876167, y: -0.46686012, z: 0.1470059, w: 0.34987238}
+    - bone: 3
+      localRotation: {x: 0.3583681, y: 0.00000019744034, z: -0.00000005960463, w: 0.9335804}
+    - bone: 5
+      localRotation: {x: -0.55164295, y: -0.00000046475859, z: 0.00000040524114, w: 0.8340804}
+    - bone: 19
+      localRotation: {x: -0.31301013, y: 0.0000016112833, z: -0.00000014503678, w: 0.9497498}
+    - bone: 2
+      localRotation: {x: 0.79876184, y: 0.46685988, z: -0.14700589, w: 0.34987223}
+    - bone: 4
+      localRotation: {x: 0.35836792, y: -0.00000024400643, z: -0, w: 0.93358046}
+    - bone: 6
+      localRotation: {x: -0.55164295, y: 0.00000051521164, z: -0.00000048639, w: 0.8340804}
+    - bone: 20
+      localRotation: {x: -0.31301022, y: 0.00000028637047, z: -0.00000039498025, w: 0.94974977}
+    foreAftWaveCurve25:
+    - 0.2469727
+    - -0.39296734
+    - -1.2355137
+    - -1.7464558
+    - -1.1251028
+    - -0.28514755
+    - 0.25
+    - -0.39111608
+    - -1.234929
+    - -1.7470114
+    - -1.1267731
+    - -0.28798425
+    - 0.2462813
+    - -0.39469582
+    - -1.2382954
+    - -1.75
+    - -1.1285759
+    - -0.2885787
+    - 0.246879
+    - -0.39295763
+    - -1.2355105
+    - -1.7465333
+    - -1.1259655
+    - -0.28753513
+    - 0.2469727
+    upwardPumpCurve25:
+    - 0
+    - 0.2438418
+    - 0.66382533
+    - 0.97487146
+    - 0.6034437
+    - 0.19576608
+    - 0
+    - 0.23470062
+    - 0.660372
+    - 0.978547
+    - 0.61331385
+    - 0.20919274
+    - 0.0025632163
+    - 0.25243583
+    - 0.68047446
+    - 1
+    - 0.6238037
+    - 0.21209846
+    - 0.000035001904
+    - 0.243841
+    - 0.66382474
+    - 0.9749238
+    - 0.6079143
+    - 0.20688453
+    - 0
+  - variantIndex: 0
+    motionIndex: 6
+    motionName: PZ1_Seiza_007_Hasami_ArmSqueeze
+    milltinaRootShiftZMeters: -0.005225469
+    deltaLumbarFlexDeg: 0
+    deltaThoracicFlexDeg: 0
+    breastForwardStretch: 0.19
+    breastForwardSlideMeters: 0.018
+    breastDroopPitchDeg: 3.5
+    foreAftBreastSlideMeters: 0.004
+    breastInwardGatherMeters: -0.0245
+    breastInwardYawDeg: 32
+    breastMinSepScale: 0.875
+    breastLateralSqueeze: 0.22
+    conformFingersToBreast: 1
+    fingerClearMeters: 0.0005
+    fingerWristFlexDeg: -10
+    handSocketAzimuthDeg: 72
+    handSocketElevationDeg: -18
+    solvedElbowPoleDeg: -25
+    isForearmCradleHug: 0
+    forearmCradleMinYWorld: -1
+    forearmCradleLiftMeters: 0
+    forearmVerticalPumpMeters: 0
+    forearmBreastPressMeters: 0
+    isLateralArmSqueeze: 1
+    lateralSqueezeExtraPressMeters: 0
+    isAlternatingLR: 0
+    altMeanPalmChestL: {x: 0, y: 0, z: 0}
+    altMeanPalmChestR: {x: 0, y: 0, z: 0}
+    dentRadiusMeters: 0.0185
+    dentDepthMeters: 0.008
+    supportPlaneYMeters: 0.24671121
+    overrideHandSquishWithPartner: 1
+    legBonePoses:
+    - bone: 1
+      localRotation: {x: 0.8425656, y: -0.4400486, z: 0.21717757, w: 0.22197835}
+    - bone: 3
+      localRotation: {x: 0.07742336, y: 0.000000007450577, z: -0.000000029802308, w: 0.9969983}
+    - bone: 5
+      localRotation: {x: -0.55164295, y: -0.00000046475859, z: 0.00000040524114, w: 0.8340804}
+    - bone: 19
+      localRotation: {x: -0.31301013, y: 0.0000016112833, z: -0.00000014503678, w: 0.9497498}
+    - bone: 2
+      localRotation: {x: 0.8425656, y: 0.44004855, z: -0.21717758, w: 0.22197835}
+    - bone: 4
+      localRotation: {x: 0.07742344, y: 0.00000008940694, z: 0.00000008940694, w: 0.9969983}
+    - bone: 6
+      localRotation: {x: -0.55164295, y: 0.00000051521164, z: -0.00000048639, w: 0.8340804}
+    - bone: 20
+      localRotation: {x: -0.31301022, y: 0.00000028637047, z: -0.00000039498025, w: 0.94974977}
+    foreAftWaveCurve25:
+    - -0.39681935
+    - 0.15517998
+    - -0.3822931
+    - -0.9031646
+    - -1.3988148
+    - -1.75
+    - -1.0618365
+    - -1.6505507
+    - -1.1119603
+    - -0.5907694
+    - -0.1003871
+    - 0.24968074
+    - -0.39681935
+    - 0.15565887
+    - -0.38245273
+    - -0.9031646
+    - -1.3988148
+    - -1.7496808
+    - -1.0618365
+    - -1.6502315
+    - -1.1122795
+    - -0.59092903
+    - -0.1003871
+    - 0.25
+    - -0.39681935
+    upwardPumpCurve25:
+    - 0
+    - 0.020080695
+    - 0.15142663
+    - 0.37700647
+    - 0.6496002
+    - 0.89251983
+    - 0.9996608
+    - 0.92312104
+    - 0.6928722
+    - 0.4236899
+    - 0.19718944
+    - 0.054468527
+    - 0.00018223604
+    - 0.020355003
+    - 0.15178488
+    - 0.37742254
+    - 0.65002644
+    - 0.8929022
+    - 1
+    - 0.92345345
+    - 0.69317484
+    - 0.4239022
+    - 0.1972689
+    - 0.054407343
+    - 0
+  - variantIndex: 1
+    motionIndex: 0
+    motionName: PZ1_Seiza_001
+    milltinaRootShiftZMeters: -0.0070346636
+    deltaLumbarFlexDeg: 0
+    deltaThoracicFlexDeg: 3
+    breastForwardStretch: 0.14
+    breastForwardSlideMeters: 0.005
+    breastDroopPitchDeg: 3.5
+    foreAftBreastSlideMeters: 0.012999999
+    breastInwardGatherMeters: -0.0085
+    breastInwardYawDeg: 18
+    breastMinSepScale: 0.92
+    breastLateralSqueeze: 0.08
+    conformFingersToBreast: 1
+    fingerClearMeters: 0.0005
+    fingerWristFlexDeg: -14
+    handSocketAzimuthDeg: 58
+    handSocketElevationDeg: -32
+    solvedElbowPoleDeg: 0
+    isForearmCradleHug: 0
+    forearmCradleMinYWorld: -1
+    forearmCradleLiftMeters: 0
+    forearmVerticalPumpMeters: 0
+    forearmBreastPressMeters: 0
+    isLateralArmSqueeze: 0
+    lateralSqueezeExtraPressMeters: 0
+    isAlternatingLR: 0
+    altMeanPalmChestL: {x: 0, y: 0, z: 0}
+    altMeanPalmChestR: {x: 0, y: 0, z: 0}
+    dentRadiusMeters: 0.025
+    dentDepthMeters: 0.014
+    supportPlaneYMeters: 0.2473278
+    overrideHandSquishWithPartner: 1
+    legBonePoses:
+    - bone: 1
+      localRotation: {x: 0.92567444, y: -0.19328813, z: 0.234529, w: 0.22530583}
+    - bone: 3
+      localRotation: {x: 0.07742264, y: 0.000000020489088, z: 0.000000014901154, w: 0.99699837}
+    - bone: 5
+      localRotation: {x: -0.55164295, y: -0.00000046475859, z: 0.00000040524114, w: 0.8340804}
+    - bone: 19
+      localRotation: {x: -0.31301013, y: 0.0000016112833, z: -0.00000014503678, w: 0.9497498}
+    - bone: 2
+      localRotation: {x: 0.9256743, y: 0.19328819, z: -0.23452885, w: 0.2253061}
+    - bone: 4
+      localRotation: {x: 0.077423394, y: -0.00000006891785, z: 0.00000008940694, w: 0.99699837}
+    - bone: 6
+      localRotation: {x: -0.55164295, y: 0.00000051521164, z: -0.00000048639, w: 0.8340804}
+    - bone: 20
+      localRotation: {x: -0.31301022, y: 0.00000028637047, z: -0.00000039498025, w: 0.94974977}
+    foreAftWaveCurve25:
+    - -1.7295702
+    - -1.5452924
+    - -1.13374
+    - -0.5454905
+    - -0.025357842
+    - 0.25
+    - 0.2170979
+    - -0.22073725
+    - -0.7803459
+    - -1.2601321
+    - -1.5767978
+    - -1.7396194
+    - -1.7433805
+    - -1.5639228
+    - -1.1550792
+    - -0.5664595
+    - -0.04343614
+    - 0.23526713
+    - 0.20592481
+    - -0.22988358
+    - -0.7886933
+    - -1.2683755
+    - -1.5856779
+    - -1.75
+    - -1.7295702
+    upwardPumpCurve25:
+    - 0
+    - 0.6629961
+    - 0.5027204
+    - 0.259886
+    - 0.4705684
+    - 0.7916959
+    - 0.4937316
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0.007114237
+    - 0.78071404
+    - 0.7661003
+    - 0.62586635
+    - 0.81567633
+    - 1
+    - 0.54304576
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+  - variantIndex: 1
+    motionIndex: 1
+    motionName: PZ1_Seiza_002
+    milltinaRootShiftZMeters: -0.007483293
+    deltaLumbarFlexDeg: 0
+    deltaThoracicFlexDeg: 3
+    breastForwardStretch: 0.14
+    breastForwardSlideMeters: 0.005
+    breastDroopPitchDeg: 3.5
+    foreAftBreastSlideMeters: 0.012999999
+    breastInwardGatherMeters: -0.0085
+    breastInwardYawDeg: 18
+    breastMinSepScale: 0.92
+    breastLateralSqueeze: 0.08
+    conformFingersToBreast: 1
+    fingerClearMeters: 0.0005
+    fingerWristFlexDeg: -14
+    handSocketAzimuthDeg: 58
+    handSocketElevationDeg: -32
+    solvedElbowPoleDeg: 0
+    isForearmCradleHug: 0
+    forearmCradleMinYWorld: -1
+    forearmCradleLiftMeters: 0
+    forearmVerticalPumpMeters: 0
+    forearmBreastPressMeters: 0
+    isLateralArmSqueeze: 0
+    lateralSqueezeExtraPressMeters: 0
+    isAlternatingLR: 0
+    altMeanPalmChestL: {x: 0, y: 0, z: 0}
+    altMeanPalmChestR: {x: 0, y: 0, z: 0}
+    dentRadiusMeters: 0.025
+    dentDepthMeters: 0.014
+    supportPlaneYMeters: 0.24590503
+    overrideHandSquishWithPartner: 1
+    legBonePoses:
+    - bone: 1
+      localRotation: {x: 0.92567444, y: -0.19328813, z: 0.234529, w: 0.22530565}
+    - bone: 3
+      localRotation: {x: 0.07742262, y: 0.00000011362131, z: 0.000000014901156, w: 0.99699837}
+    - bone: 5
+      localRotation: {x: -0.55164295, y: -0.00000046475859, z: 0.00000040524114, w: 0.8340804}
+    - bone: 19
+      localRotation: {x: -0.31301013, y: 0.0000016112833, z: -0.00000014503678, w: 0.9497498}
+    - bone: 2
+      localRotation: {x: 0.9256744, y: 0.19328818, z: -0.23452894, w: 0.225306}
+    - bone: 4
+      localRotation: {x: 0.07742342, y: -0.000000024214378, z: -0.000000014901156, w: 0.9969983}
+    - bone: 6
+      localRotation: {x: -0.55164295, y: 0.00000051521164, z: -0.00000048639, w: 0.8340804}
+    - bone: 20
+      localRotation: {x: -0.31301022, y: 0.00000028637047, z: -0.00000039498025, w: 0.94974977}
+    foreAftWaveCurve25:
+    - -1.7499781
+    - -1.5979522
+    - -1.2298115
+    - -0.6582156
+    - -0.08000061
+    - 0.25
+    - 0.22023624
+    - -0.15673473
+    - -0.7063794
+    - -1.2154166
+    - -1.5611447
+    - -1.7325006
+    - -1.75
+    - -1.5979522
+    - -1.2298409
+    - -0.65820825
+    - -0.07999331
+    - 0.24999268
+    - 0.22017767
+    - -0.15669814
+    - -0.7064161
+    - -1.2155044
+    - -1.561196
+    - -1.7325152
+    - -1.7499781
+    upwardPumpCurve25:
+    - 0
+    - 0.8293358
+    - 0.82653254
+    - 0.5433269
+    - 0.5263629
+    - 0.7976348
+    - 0.7555916
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0.88264203
+    - 1
+    - 0.82176065
+    - 0.82085615
+    - 0.9854773
+    - 0.8004722
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+  - variantIndex: 1
+    motionIndex: 2
+    motionName: PZ1_Seiza_003
+    milltinaRootShiftZMeters: -0.0026857299
+    deltaLumbarFlexDeg: 0
+    deltaThoracicFlexDeg: 3
+    breastForwardStretch: 0.19
+    breastForwardSlideMeters: 0.02
+    breastDroopPitchDeg: 3.5
+    foreAftBreastSlideMeters: 0.004
+    breastInwardGatherMeters: -0.0235
+    breastInwardYawDeg: 33
+    breastMinSepScale: 0.9
+    breastLateralSqueeze: 0.22
+    conformFingersToBreast: 1
+    fingerClearMeters: 0.0005
+    fingerWristFlexDeg: -14
+    handSocketAzimuthDeg: 72
+    handSocketElevationDeg: 2
+    solvedElbowPoleDeg: -10
+    isForearmCradleHug: 0
+    forearmCradleMinYWorld: -1
+    forearmCradleLiftMeters: 0
+    forearmVerticalPumpMeters: 0
+    forearmBreastPressMeters: 0
+    isLateralArmSqueeze: 0
+    lateralSqueezeExtraPressMeters: 0
+    isAlternatingLR: 0
+    altMeanPalmChestL: {x: 0, y: 0, z: 0}
+    altMeanPalmChestR: {x: 0, y: 0, z: 0}
+    dentRadiusMeters: 0.0185
+    dentDepthMeters: 0.008
+    supportPlaneYMeters: 0.24715771
+    overrideHandSquishWithPartner: 1
+    legBonePoses:
+    - bone: 1
+      localRotation: {x: 0.88141716, y: -0.3430712, z: 0.2291761, w: 0.22996593}
+    - bone: 3
+      localRotation: {x: 0.077423394, y: 0.0000000707805, z: 0.000000029802315, w: 0.99699837}
+    - bone: 5
+      localRotation: {x: -0.55164295, y: -0.00000046475859, z: 0.00000040524114, w: 0.8340804}
+    - bone: 19
+      localRotation: {x: -0.31301013, y: 0.0000016112833, z: -0.00000014503678, w: 0.9497498}
+    - bone: 2
+      localRotation: {x: 0.8814172, y: 0.34307107, z: -0.2291761, w: 0.22996596}
+    - bone: 4
+      localRotation: {x: 0.07742338, y: -0.000000033527602, z: -0.000000059604623, w: 0.9969983}
+    - bone: 6
+      localRotation: {x: -0.55164295, y: 0.00000051521164, z: -0.00000048639, w: 0.8340804}
+    - bone: 20
+      localRotation: {x: -0.31301022, y: 0.00000028637047, z: -0.00000039498025, w: 0.94974977}
+    foreAftWaveCurve25:
+    - 0.25
+    - 0.16638121
+    - -0.24638414
+    - -0.85205996
+    - -1.3506608
+    - -1.6730483
+    - -1.75
+    - -1.5980707
+    - -1.3006284
+    - -0.91893995
+    - -0.46800405
+    - -0.0016176403
+    - 0.25
+    - 0.16637284
+    - -0.24640086
+    - -0.8521018
+    - -1.3506525
+    - -1.6730316
+    - -1.7499917
+    - -1.5980374
+    - -1.3005699
+    - -0.91888976
+    - -0.46797895
+    - -0.0015423298
+    - 0.25
+    upwardPumpCurve25:
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0.35942817
+    - 0.76478744
+    - 0.9898712
+    - 1
+    - 0.87285227
+    - 0.6379337
+    - 0.36713943
+    - 0.1810105
+    - 0.000010250378
+    - 0
+    - 0
+    - 0
+    - 0.3594375
+    - 0.764793
+    - 0.9898714
+    - 0.99999833
+    - 0.87284034
+    - 0.637912
+    - 0.36713636
+    - 0.18099646
+    - 0
+  - variantIndex: 1
+    motionIndex: 3
+    motionName: PZ1_Seiza_004
+    milltinaRootShiftZMeters: -0.008652372
+    deltaLumbarFlexDeg: 0
+    deltaThoracicFlexDeg: 3
+    breastForwardStretch: 0.19
+    breastForwardSlideMeters: 0.02
+    breastDroopPitchDeg: 3.5
+    foreAftBreastSlideMeters: 0.004
+    breastInwardGatherMeters: -0.0235
+    breastInwardYawDeg: 33
+    breastMinSepScale: 0.9
+    breastLateralSqueeze: 0.22
+    conformFingersToBreast: 1
+    fingerClearMeters: 0.0005
+    fingerWristFlexDeg: -14
+    handSocketAzimuthDeg: 72
+    handSocketElevationDeg: -18
+    solvedElbowPoleDeg: -10
+    isForearmCradleHug: 0
+    forearmCradleMinYWorld: -1
+    forearmCradleLiftMeters: 0
+    forearmVerticalPumpMeters: 0
+    forearmBreastPressMeters: 0
+    isLateralArmSqueeze: 0
+    lateralSqueezeExtraPressMeters: 0
+    isAlternatingLR: 0
+    altMeanPalmChestL: {x: 0, y: 0, z: 0}
+    altMeanPalmChestR: {x: 0, y: 0, z: 0}
+    dentRadiusMeters: 0.0185
+    dentDepthMeters: 0.008
+    supportPlaneYMeters: 0.24715771
+    overrideHandSquishWithPartner: 1
+    legBonePoses:
+    - bone: 1
+      localRotation: {x: 0.88141716, y: -0.3430712, z: 0.2291761, w: 0.22996593}
+    - bone: 3
+      localRotation: {x: 0.077423394, y: 0.0000000707805, z: 0.000000029802315, w: 0.99699837}
+    - bone: 5
+      localRotation: {x: -0.55164295, y: -0.00000046475859, z: 0.00000040524114, w: 0.8340804}
+    - bone: 19
+      localRotation: {x: -0.31301013, y: 0.0000016112833, z: -0.00000014503678, w: 0.9497498}
+    - bone: 2
+      localRotation: {x: 0.8814172, y: 0.34307107, z: -0.2291761, w: 0.22996596}
+    - bone: 4
+      localRotation: {x: 0.07742338, y: -0.000000033527602, z: -0.000000059604623, w: 0.9969983}
+    - bone: 6
+      localRotation: {x: -0.55164295, y: 0.00000051521164, z: -0.00000048639, w: 0.8340804}
+    - bone: 20
+      localRotation: {x: -0.31301022, y: 0.00000028637047, z: -0.00000039498025, w: 0.94974977}
+    foreAftWaveCurve25:
+    - 0.058448344
+    - 0.25
+    - -0.06273526
+    - -0.43912065
+    - -0.6005986
+    - -0.55583435
+    - -0.30623955
+    - -0.10225847
+    - -0.3518141
+    - -0.7603252
+    - -0.9633522
+    - -0.9377483
+    - -0.6561585
+    - -0.46128714
+    - -0.773016
+    - -1.1505255
+    - -1.312866
+    - -1.2686768
+    - -1.0196309
+    - -0.8144735
+    - -1.0627614
+    - -1.4716123
+    - -1.6749399
+    - -1.75
+    - 0.058448344
+    upwardPumpCurve25:
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0.45851985
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0.047503956
+    - 1
+    - 0.0000070464093
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0.45466194
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0.92872673
+    - 0
+  - variantIndex: 1
+    motionIndex: 4
+    motionName: PZ1_Seiza_005_Alt01
+    milltinaRootShiftZMeters: -0.001552862
+    deltaLumbarFlexDeg: 0
+    deltaThoracicFlexDeg: 3
+    breastForwardStretch: 0.19
+    breastForwardSlideMeters: 0.02
+    breastDroopPitchDeg: 3.5
+    foreAftBreastSlideMeters: 0.004
+    breastInwardGatherMeters: -0.0235
+    breastInwardYawDeg: 33
+    breastMinSepScale: 0.9
+    breastLateralSqueeze: 0.22
+    conformFingersToBreast: 1
+    fingerClearMeters: 0.0005
+    fingerWristFlexDeg: -14
+    handSocketAzimuthDeg: 72
+    handSocketElevationDeg: -18
+    solvedElbowPoleDeg: 0
+    isForearmCradleHug: 0
+    forearmCradleMinYWorld: -1
+    forearmCradleLiftMeters: 0
+    forearmVerticalPumpMeters: 0
+    forearmBreastPressMeters: 0
+    isLateralArmSqueeze: 0
+    lateralSqueezeExtraPressMeters: 0
+    isAlternatingLR: 1
+    altMeanPalmChestL: {x: -0.055794835, y: 0.05758952, z: 0.1250946}
+    altMeanPalmChestR: {x: 0.05224058, y: 0.068952434, z: 0.13121259}
+    dentRadiusMeters: 0.0185
+    dentDepthMeters: 0.008
+    supportPlaneYMeters: 0.24671121
+    overrideHandSquishWithPartner: 1
+    legBonePoses:
+    - bone: 1
+      localRotation: {x: 0.8425657, y: -0.44004858, z: 0.21717766, w: 0.22197779}
+    - bone: 3
+      localRotation: {x: 0.07742256, y: 0.00000023096791, z: -0, w: 0.9969984}
+    - bone: 5
+      localRotation: {x: -0.55164295, y: -0.00000046475859, z: 0.00000040524114, w: 0.8340804}
+    - bone: 19
+      localRotation: {x: -0.31301013, y: 0.0000016112833, z: -0.00000014503678, w: 0.9497498}
+    - bone: 2
+      localRotation: {x: 0.84256566, y: 0.4400485, z: -0.21717755, w: 0.22197826}
+    - bone: 4
+      localRotation: {x: 0.07742338, y: -0.000000022351735, z: -0, w: 0.9969983}
+    - bone: 6
+      localRotation: {x: -0.55164295, y: 0.00000051521164, z: -0.00000048639, w: 0.8340804}
+    - bone: 20
+      localRotation: {x: -0.31301022, y: 0.00000028637047, z: -0.00000039498025, w: 0.94974977}
+    foreAftWaveCurve25:
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    upwardPumpCurve25:
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+  - variantIndex: 1
+    motionIndex: 5
+    motionName: PZ1_Seiza_006_Girl05_ArmHug
+    milltinaRootShiftZMeters: -0.000000032019145
+    deltaLumbarFlexDeg: 0
+    deltaThoracicFlexDeg: 3
+    breastForwardStretch: 0.04
+    breastForwardSlideMeters: 0.0095
+    breastDroopPitchDeg: -5
+    foreAftBreastSlideMeters: 0
+    breastInwardGatherMeters: -0.018
+    breastInwardYawDeg: 29
+    breastMinSepScale: 0.895
+    breastLateralSqueeze: 0.2
+    conformFingersToBreast: 1
+    fingerClearMeters: 0.0005
+    fingerWristFlexDeg: -14
+    handSocketAzimuthDeg: 72
+    handSocketElevationDeg: -18
+    solvedElbowPoleDeg: 0
+    isForearmCradleHug: 1
+    forearmCradleMinYWorld: 0.2648
+    forearmCradleLiftMeters: 0.008
+    forearmVerticalPumpMeters: 0.0025
+    forearmBreastPressMeters: 0.0092
+    isLateralArmSqueeze: 0
+    lateralSqueezeExtraPressMeters: 0
+    isAlternatingLR: 0
+    altMeanPalmChestL: {x: 0, y: 0, z: 0}
+    altMeanPalmChestR: {x: 0, y: 0, z: 0}
+    dentRadiusMeters: 0.0185
+    dentDepthMeters: 0.008
+    supportPlaneYMeters: 0.24520034
+    overrideHandSquishWithPartner: 0
+    legBonePoses:
+    - bone: 1
+      localRotation: {x: 0.79876167, y: -0.46686012, z: 0.1470059, w: 0.34987238}
+    - bone: 3
+      localRotation: {x: 0.3583682, y: 0.00000022910527, z: -0.00000014901156, w: 0.9335804}
+    - bone: 5
+      localRotation: {x: -0.55164295, y: -0.00000046475859, z: 0.00000040524114, w: 0.8340804}
+    - bone: 19
+      localRotation: {x: -0.31301013, y: 0.0000016112833, z: -0.00000014503678, w: 0.9497498}
+    - bone: 2
+      localRotation: {x: 0.7987618, y: 0.46686003, z: -0.14700592, w: 0.34987235}
+    - bone: 4
+      localRotation: {x: 0.35836816, y: -0.00000019371502, z: 0.00000008940694, w: 0.93358034}
+    - bone: 6
+      localRotation: {x: -0.55164295, y: 0.00000051521164, z: -0.00000048639, w: 0.8340804}
+    - bone: 20
+      localRotation: {x: -0.31301022, y: 0.00000028637047, z: -0.00000039498025, w: 0.94974977}
+    foreAftWaveCurve25:
+    - 0.2469727
+    - -0.39296734
+    - -1.2355137
+    - -1.7464558
+    - -1.1251028
+    - -0.28514755
+    - 0.25
+    - -0.39111608
+    - -1.234929
+    - -1.7470114
+    - -1.1267731
+    - -0.28798425
+    - 0.2462813
+    - -0.39469582
+    - -1.2382954
+    - -1.75
+    - -1.1285759
+    - -0.2885787
+    - 0.246879
+    - -0.39295763
+    - -1.2355105
+    - -1.7465333
+    - -1.1259655
+    - -0.28753513
+    - 0.2469727
+    upwardPumpCurve25:
+    - 0
+    - 0.2438418
+    - 0.66382533
+    - 0.97487146
+    - 0.6034437
+    - 0.19576608
+    - 0
+    - 0.23470062
+    - 0.660372
+    - 0.978547
+    - 0.61331385
+    - 0.20919274
+    - 0.0025632163
+    - 0.25243583
+    - 0.68047446
+    - 1
+    - 0.6238037
+    - 0.21209846
+    - 0.000035001904
+    - 0.243841
+    - 0.66382474
+    - 0.9749238
+    - 0.6079143
+    - 0.20688453
+    - 0
+  - variantIndex: 1
+    motionIndex: 6
+    motionName: PZ1_Seiza_007_Hasami_ArmSqueeze
+    milltinaRootShiftZMeters: -0.0052254316
+    deltaLumbarFlexDeg: 0
+    deltaThoracicFlexDeg: 0
+    breastForwardStretch: 0.19
+    breastForwardSlideMeters: 0.02
+    breastDroopPitchDeg: 3.5
+    foreAftBreastSlideMeters: 0.004
+    breastInwardGatherMeters: -0.0241
+    breastInwardYawDeg: 33.7
+    breastMinSepScale: 0.898
+    breastLateralSqueeze: 0.235
+    conformFingersToBreast: 1
+    fingerClearMeters: 0.0005
+    fingerWristFlexDeg: -14
+    handSocketAzimuthDeg: 72
+    handSocketElevationDeg: -18
+    solvedElbowPoleDeg: -25
+    isForearmCradleHug: 0
+    forearmCradleMinYWorld: -1
+    forearmCradleLiftMeters: 0
+    forearmVerticalPumpMeters: 0
+    forearmBreastPressMeters: 0
+    isLateralArmSqueeze: 1
+    lateralSqueezeExtraPressMeters: -0.0026
+    isAlternatingLR: 0
+    altMeanPalmChestL: {x: 0, y: 0, z: 0}
+    altMeanPalmChestR: {x: 0, y: 0, z: 0}
+    dentRadiusMeters: 0.0185
+    dentDepthMeters: 0.008
+    supportPlaneYMeters: 0.24530004
+    overrideHandSquishWithPartner: 0
+    legBonePoses:
+    - bone: 1
+      localRotation: {x: 0.8425657, y: -0.44004858, z: 0.21717766, w: 0.22197779}
+    - bone: 3
+      localRotation: {x: 0.07742256, y: 0.00000023096791, z: -0, w: 0.9969984}
+    - bone: 5
+      localRotation: {x: -0.55164295, y: -0.00000046475859, z: 0.00000040524114, w: 0.8340804}
+    - bone: 19
+      localRotation: {x: -0.31301013, y: 0.0000016112833, z: -0.00000014503678, w: 0.9497498}
+    - bone: 2
+      localRotation: {x: 0.84256566, y: 0.4400485, z: -0.21717755, w: 0.22197826}
+    - bone: 4
+      localRotation: {x: 0.07742338, y: -0.000000022351735, z: -0, w: 0.9969983}
+    - bone: 6
+      localRotation: {x: -0.55164295, y: 0.00000051521164, z: -0.00000048639, w: 0.8340804}
+    - bone: 20
+      localRotation: {x: -0.31301022, y: 0.00000028637047, z: -0.00000039498025, w: 0.94974977}
+    foreAftWaveCurve25:
+    - -0.39681935
+    - 0.15517998
+    - -0.3822931
+    - -0.9031646
+    - -1.3988148
+    - -1.75
+    - -1.0618365
+    - -1.6505507
+    - -1.1119603
+    - -0.5907694
+    - -0.1003871
+    - 0.24968074
+    - -0.39681935
+    - 0.15565887
+    - -0.38245273
+    - -0.9031646
+    - -1.3988148
+    - -1.7496808
+    - -1.0618365
+    - -1.6502315
+    - -1.1122795
+    - -0.59092903
+    - -0.1003871
+    - 0.25
+    - -0.39681935
+    upwardPumpCurve25:
+    - 0
+    - 0.020080695
+    - 0.15142663
+    - 0.37700647
+    - 0.6496002
+    - 0.89251983
+    - 0.9996608
+    - 0.92312104
+    - 0.6928722
+    - 0.4236899
+    - 0.19718944
+    - 0.054468527
+    - 0.00018223604
+    - 0.020355003
+    - 0.15178488
+    - 0.37742254
+    - 0.65002644
+    - 0.8929022
+    - 1
+    - 0.92345345
+    - 0.69317484
+    - 0.4239022
+    - 0.1972689
+    - 0.054407343
+    - 0
+  - variantIndex: 2
+    motionIndex: 0
+    motionName: PZ1_Seiza_001
+    milltinaRootShiftZMeters: -0.006296639
+    deltaLumbarFlexDeg: 0
+    deltaThoracicFlexDeg: 0
+    breastForwardStretch: 0.14
+    breastForwardSlideMeters: 0.005
+    breastDroopPitchDeg: 3.5
+    foreAftBreastSlideMeters: 0.012999999
+    breastInwardGatherMeters: -0.012
+    breastInwardYawDeg: 15.5
+    breastMinSepScale: 0.945
+    breastLateralSqueeze: 0.1
+    conformFingersToBreast: 1
+    fingerClearMeters: 0.0005
+    fingerWristFlexDeg: -10
+    handSocketAzimuthDeg: 58
+    handSocketElevationDeg: -32
+    solvedElbowPoleDeg: -30
+    isForearmCradleHug: 0
+    forearmCradleMinYWorld: -1
+    forearmCradleLiftMeters: 0
+    forearmVerticalPumpMeters: 0
+    forearmBreastPressMeters: 0
+    isLateralArmSqueeze: 0
+    lateralSqueezeExtraPressMeters: 0
+    isAlternatingLR: 0
+    altMeanPalmChestL: {x: 0, y: 0, z: 0}
+    altMeanPalmChestR: {x: 0, y: 0, z: 0}
+    dentRadiusMeters: 0.025
+    dentDepthMeters: 0.014
+    supportPlaneYMeters: 0.24760003
+    overrideHandSquishWithPartner: 1
+    legBonePoses:
+    - bone: 1
+      localRotation: {x: 0.8453309, y: -0.45188, z: 0.19194761, w: 0.21065669}
+    - bone: 3
+      localRotation: {x: 0.121869676, y: 0.000000078231075, z: 0.000000029802315, w: 0.9925462}
+    - bone: 5
+      localRotation: {x: -0.55164295, y: -0.00000046475859, z: 0.00000040524114, w: 0.8340804}
+    - bone: 19
+      localRotation: {x: -0.31301013, y: 0.0000016112833, z: -0.00000014503678, w: 0.9497498}
+    - bone: 2
+      localRotation: {x: 0.845331, y: 0.45187998, z: -0.19194761, w: 0.21065672}
+    - bone: 4
+      localRotation: {x: 0.12186958, y: -0.00000014528626, z: 0.000000029802312, w: 0.9925462}
+    - bone: 6
+      localRotation: {x: -0.55164295, y: 0.00000051521164, z: -0.00000048639, w: 0.8340804}
+    - bone: 20
+      localRotation: {x: -0.31301022, y: 0.00000028637047, z: -0.00000039498025, w: 0.94974977}
+    foreAftWaveCurve25:
+    - -1.7295702
+    - -1.5452924
+    - -1.13374
+    - -0.5454905
+    - -0.025357842
+    - 0.25
+    - 0.2170979
+    - -0.22073725
+    - -0.7803459
+    - -1.2601321
+    - -1.5767978
+    - -1.7396194
+    - -1.7433805
+    - -1.5639228
+    - -1.1550792
+    - -0.5664595
+    - -0.04343614
+    - 0.23526713
+    - 0.20592481
+    - -0.22988358
+    - -0.7886933
+    - -1.2683755
+    - -1.5856779
+    - -1.75
+    - -1.7295702
+    upwardPumpCurve25:
+    - 0
+    - 0.6629961
+    - 0.5027204
+    - 0.259886
+    - 0.4705684
+    - 0.7916959
+    - 0.4937316
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0.007114237
+    - 0.78071404
+    - 0.7661003
+    - 0.62586635
+    - 0.81567633
+    - 1
+    - 0.54304576
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+  - variantIndex: 2
+    motionIndex: 1
+    motionName: PZ1_Seiza_002
+    milltinaRootShiftZMeters: -0.006745268
+    deltaLumbarFlexDeg: 0
+    deltaThoracicFlexDeg: 0
+    breastForwardStretch: 0.14
+    breastForwardSlideMeters: 0.005
+    breastDroopPitchDeg: 3.5
+    foreAftBreastSlideMeters: 0.012999999
+    breastInwardGatherMeters: -0.012
+    breastInwardYawDeg: 15.5
+    breastMinSepScale: 0.945
+    breastLateralSqueeze: 0.1
+    conformFingersToBreast: 1
+    fingerClearMeters: 0.0005
+    fingerWristFlexDeg: -10
+    handSocketAzimuthDeg: 58
+    handSocketElevationDeg: -32
+    solvedElbowPoleDeg: -10
+    isForearmCradleHug: 0
+    forearmCradleMinYWorld: -1
+    forearmCradleLiftMeters: 0
+    forearmVerticalPumpMeters: 0
+    forearmBreastPressMeters: 0
+    isLateralArmSqueeze: 0
+    lateralSqueezeExtraPressMeters: 0
+    isAlternatingLR: 0
+    altMeanPalmChestL: {x: 0, y: 0, z: 0}
+    altMeanPalmChestR: {x: 0, y: 0, z: 0}
+    dentRadiusMeters: 0.025
+    dentDepthMeters: 0.014
+    supportPlaneYMeters: 0.24688523
+    overrideHandSquishWithPartner: 1
+    legBonePoses:
+    - bone: 1
+      localRotation: {x: 0.9309585, y: -0.2765897, z: 0.1579572, w: 0.17850447}
+    - bone: 3
+      localRotation: {x: 0.07742342, y: 0.000000113621326, z: -0.000000029802315, w: 0.9969983}
+    - bone: 5
+      localRotation: {x: -0.55164295, y: -0.00000046475859, z: 0.00000040524114, w: 0.8340804}
+    - bone: 19
+      localRotation: {x: -0.31301013, y: 0.0000016112833, z: -0.00000014503678, w: 0.9497498}
+    - bone: 2
+      localRotation: {x: 0.9309586, y: 0.27658966, z: -0.15795717, w: 0.1785045}
+    - bone: 4
+      localRotation: {x: 0.07742351, y: -0.000000048428756, z: -0, w: 0.9969983}
+    - bone: 6
+      localRotation: {x: -0.55164295, y: 0.00000051521164, z: -0.00000048639, w: 0.8340804}
+    - bone: 20
+      localRotation: {x: -0.31301022, y: 0.00000028637047, z: -0.00000039498025, w: 0.94974977}
+    foreAftWaveCurve25:
+    - -1.7499781
+    - -1.5979522
+    - -1.2298115
+    - -0.6582156
+    - -0.08000061
+    - 0.25
+    - 0.22023624
+    - -0.15673473
+    - -0.7063794
+    - -1.2154166
+    - -1.5611447
+    - -1.7325006
+    - -1.75
+    - -1.5979522
+    - -1.2298409
+    - -0.65820825
+    - -0.07999331
+    - 0.24999268
+    - 0.22017767
+    - -0.15669814
+    - -0.7064161
+    - -1.2155044
+    - -1.561196
+    - -1.7325152
+    - -1.7499781
+    upwardPumpCurve25:
+    - 0
+    - 0.8293358
+    - 0.82653254
+    - 0.5433269
+    - 0.5263629
+    - 0.7976348
+    - 0.7555916
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0.88264203
+    - 1
+    - 0.82176065
+    - 0.82085615
+    - 0.9854773
+    - 0.8004722
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+  - variantIndex: 2
+    motionIndex: 2
+    motionName: PZ1_Seiza_003
+    milltinaRootShiftZMeters: -0.0019477055
+    deltaLumbarFlexDeg: 0
+    deltaThoracicFlexDeg: 0
+    breastForwardStretch: 0.15
+    breastForwardSlideMeters: 0.014
+    breastDroopPitchDeg: 3.5
+    foreAftBreastSlideMeters: 0.004
+    breastInwardGatherMeters: -0.023
+    breastInwardYawDeg: 25.5
+    breastMinSepScale: 0.895
+    breastLateralSqueeze: 0.18
+    conformFingersToBreast: 1
+    fingerClearMeters: 0.0005
+    fingerWristFlexDeg: -10
+    handSocketAzimuthDeg: 66
+    handSocketElevationDeg: -18
+    solvedElbowPoleDeg: -30
+    isForearmCradleHug: 0
+    forearmCradleMinYWorld: -1
+    forearmCradleLiftMeters: 0
+    forearmVerticalPumpMeters: 0
+    forearmBreastPressMeters: 0
+    isLateralArmSqueeze: 0
+    lateralSqueezeExtraPressMeters: 0
+    isAlternatingLR: 0
+    altMeanPalmChestL: {x: 0, y: 0, z: 0}
+    altMeanPalmChestR: {x: 0, y: 0, z: 0}
+    dentRadiusMeters: 0.0185
+    dentDepthMeters: 0.008
+    supportPlaneYMeters: 0.25006944
+    overrideHandSquishWithPartner: 1
+    legBonePoses:
+    - bone: 1
+      localRotation: {x: 0.8499387, y: -0.44737482, z: 0.20228264, w: 0.19115917}
+    - bone: 3
+      localRotation: {x: 0.0774227, y: 0.0000001005828, z: -0.000000029802312, w: 0.9969984}
+    - bone: 5
+      localRotation: {x: -0.55164295, y: -0.00000046475859, z: 0.00000040524114, w: 0.8340804}
+    - bone: 19
+      localRotation: {x: -0.31301013, y: 0.0000016112833, z: -0.00000014503678, w: 0.9497498}
+    - bone: 2
+      localRotation: {x: 0.84993863, y: 0.44737476, z: -0.2022825, w: 0.19115959}
+    - bone: 4
+      localRotation: {x: 0.077423446, y: 0.00000009313222, z: -0.000000059604623, w: 0.9969983}
+    - bone: 6
+      localRotation: {x: -0.55164295, y: 0.00000051521164, z: -0.00000048639, w: 0.8340804}
+    - bone: 20
+      localRotation: {x: -0.31301022, y: 0.00000028637047, z: -0.00000039498025, w: 0.94974977}
+    foreAftWaveCurve25:
+    - 0.25
+    - 0.16638121
+    - -0.24638414
+    - -0.85205996
+    - -1.3506608
+    - -1.6730483
+    - -1.75
+    - -1.5980707
+    - -1.3006284
+    - -0.91893995
+    - -0.46800405
+    - -0.0016176403
+    - 0.25
+    - 0.16637284
+    - -0.24640086
+    - -0.8521018
+    - -1.3506525
+    - -1.6730316
+    - -1.7499917
+    - -1.5980374
+    - -1.3005699
+    - -0.91888976
+    - -0.46797895
+    - -0.0015423298
+    - 0.25
+    upwardPumpCurve25:
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0.35942817
+    - 0.76478744
+    - 0.9898712
+    - 1
+    - 0.87285227
+    - 0.6379337
+    - 0.36713943
+    - 0.1810105
+    - 0.000010250378
+    - 0
+    - 0
+    - 0
+    - 0.3594375
+    - 0.764793
+    - 0.9898714
+    - 0.99999833
+    - 0.87284034
+    - 0.637912
+    - 0.36713636
+    - 0.18099646
+    - 0
+  - variantIndex: 2
+    motionIndex: 3
+    motionName: PZ1_Seiza_004
+    milltinaRootShiftZMeters: -0.007914348
+    deltaLumbarFlexDeg: 0
+    deltaThoracicFlexDeg: 0
+    breastForwardStretch: 0.15
+    breastForwardSlideMeters: 0.014
+    breastDroopPitchDeg: 3.5
+    foreAftBreastSlideMeters: 0.004
+    breastInwardGatherMeters: -0.023
+    breastInwardYawDeg: 25.5
+    breastMinSepScale: 0.895
+    breastLateralSqueeze: 0.18
+    conformFingersToBreast: 1
+    fingerClearMeters: 0.0005
+    fingerWristFlexDeg: -10
+    handSocketAzimuthDeg: 66
+    handSocketElevationDeg: -18
+    solvedElbowPoleDeg: -30
+    isForearmCradleHug: 0
+    forearmCradleMinYWorld: -1
+    forearmCradleLiftMeters: 0
+    forearmVerticalPumpMeters: 0
+    forearmBreastPressMeters: 0
+    isLateralArmSqueeze: 0
+    lateralSqueezeExtraPressMeters: 0
+    isAlternatingLR: 0
+    altMeanPalmChestL: {x: 0, y: 0, z: 0}
+    altMeanPalmChestR: {x: 0, y: 0, z: 0}
+    dentRadiusMeters: 0.0185
+    dentDepthMeters: 0.008
+    supportPlaneYMeters: 0.24844036
+    overrideHandSquishWithPartner: 1
+    legBonePoses:
+    - bone: 1
+      localRotation: {x: 0.8499387, y: -0.44737482, z: 0.20228264, w: 0.19115917}
+    - bone: 3
+      localRotation: {x: 0.0774227, y: 0.0000001005828, z: -0.000000029802312, w: 0.9969984}
+    - bone: 5
+      localRotation: {x: -0.55164295, y: -0.00000046475859, z: 0.00000040524114, w: 0.8340804}
+    - bone: 19
+      localRotation: {x: -0.31301013, y: 0.0000016112833, z: -0.00000014503678, w: 0.9497498}
+    - bone: 2
+      localRotation: {x: 0.84993863, y: 0.44737476, z: -0.2022825, w: 0.19115959}
+    - bone: 4
+      localRotation: {x: 0.077423446, y: 0.00000009313222, z: -0.000000059604623, w: 0.9969983}
+    - bone: 6
+      localRotation: {x: -0.55164295, y: 0.00000051521164, z: -0.00000048639, w: 0.8340804}
+    - bone: 20
+      localRotation: {x: -0.31301022, y: 0.00000028637047, z: -0.00000039498025, w: 0.94974977}
+    foreAftWaveCurve25:
+    - 0.058448344
+    - 0.25
+    - -0.06273526
+    - -0.43912065
+    - -0.6005986
+    - -0.55583435
+    - -0.30623955
+    - -0.10225847
+    - -0.3518141
+    - -0.7603252
+    - -0.9633522
+    - -0.9377483
+    - -0.6561585
+    - -0.46128714
+    - -0.773016
+    - -1.1505255
+    - -1.312866
+    - -1.2686768
+    - -1.0196309
+    - -0.8144735
+    - -1.0627614
+    - -1.4716123
+    - -1.6749399
+    - -1.75
+    - 0.058448344
+    upwardPumpCurve25:
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0.45851985
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0.047503956
+    - 1
+    - 0.0000070464093
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0.45466194
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0.92872673
+    - 0
+  - variantIndex: 2
+    motionIndex: 4
+    motionName: PZ1_Seiza_005_Alt01
+    milltinaRootShiftZMeters: -0.00081488944
+    deltaLumbarFlexDeg: 0
+    deltaThoracicFlexDeg: 0
+    breastForwardStretch: 0.15
+    breastForwardSlideMeters: 0.014
+    breastDroopPitchDeg: 3.5
+    foreAftBreastSlideMeters: 0.004
+    breastInwardGatherMeters: -0.023
+    breastInwardYawDeg: 25.5
+    breastMinSepScale: 0.895
+    breastLateralSqueeze: 0.18
+    conformFingersToBreast: 1
+    fingerClearMeters: 0.0005
+    fingerWristFlexDeg: -10
+    handSocketAzimuthDeg: 66
+    handSocketElevationDeg: -18
+    solvedElbowPoleDeg: -35
+    isForearmCradleHug: 0
+    forearmCradleMinYWorld: -1
+    forearmCradleLiftMeters: 0
+    forearmVerticalPumpMeters: 0
+    forearmBreastPressMeters: 0
+    isLateralArmSqueeze: 0
+    lateralSqueezeExtraPressMeters: 0
+    isAlternatingLR: 1
+    altMeanPalmChestL: {x: -0.055794835, y: 0.05758952, z: 0.1250946}
+    altMeanPalmChestR: {x: 0.05224058, y: 0.068952434, z: 0.13121259}
+    dentRadiusMeters: 0.0185
+    dentDepthMeters: 0.008
+    supportPlaneYMeters: 0.24844036
+    overrideHandSquishWithPartner: 1
+    legBonePoses:
+    - bone: 1
+      localRotation: {x: 0.8499387, y: -0.44737482, z: 0.20228264, w: 0.19115917}
+    - bone: 3
+      localRotation: {x: 0.0774227, y: 0.0000001005828, z: -0.000000029802312, w: 0.9969984}
+    - bone: 5
+      localRotation: {x: -0.55164295, y: -0.00000046475859, z: 0.00000040524114, w: 0.8340804}
+    - bone: 19
+      localRotation: {x: -0.31301013, y: 0.0000016112833, z: -0.00000014503678, w: 0.9497498}
+    - bone: 2
+      localRotation: {x: 0.84993863, y: 0.44737476, z: -0.2022825, w: 0.19115959}
+    - bone: 4
+      localRotation: {x: 0.077423446, y: 0.00000009313222, z: -0.000000059604623, w: 0.9969983}
+    - bone: 6
+      localRotation: {x: -0.55164295, y: 0.00000051521164, z: -0.00000048639, w: 0.8340804}
+    - bone: 20
+      localRotation: {x: -0.31301022, y: 0.00000028637047, z: -0.00000039498025, w: 0.94974977}
+    foreAftWaveCurve25:
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    upwardPumpCurve25:
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+  - variantIndex: 2
+    motionIndex: 5
+    motionName: PZ1_Seiza_006_Girl05_ArmHug
+    milltinaRootShiftZMeters: 0.000000038004668
+    deltaLumbarFlexDeg: -2
+    deltaThoracicFlexDeg: -0.5
+    breastForwardStretch: 0
+    breastForwardSlideMeters: -0.001
+    breastDroopPitchDeg: -8
+    foreAftBreastSlideMeters: 0
+    breastInwardGatherMeters: -0.025
+    breastInwardYawDeg: 22
+    breastMinSepScale: 0.92
+    breastLateralSqueeze: 0.18
+    conformFingersToBreast: 1
+    fingerClearMeters: 0.0005
+    fingerWristFlexDeg: -10
+    handSocketAzimuthDeg: 66
+    handSocketElevationDeg: -18
+    solvedElbowPoleDeg: 0
+    isForearmCradleHug: 1
+    forearmCradleMinYWorld: 0.2647
+    forearmCradleLiftMeters: 0.0225
+    forearmVerticalPumpMeters: 0.0025
+    forearmBreastPressMeters: 0.0065
+    isLateralArmSqueeze: 0
+    lateralSqueezeExtraPressMeters: 0
+    isAlternatingLR: 0
+    altMeanPalmChestL: {x: 0, y: 0, z: 0}
+    altMeanPalmChestR: {x: 0, y: 0, z: 0}
+    dentRadiusMeters: 0.0185
+    dentDepthMeters: 0.008
+    supportPlaneYMeters: 0.24835372
+    overrideHandSquishWithPartner: 0
+    legBonePoses:
+    - bone: 1
+      localRotation: {x: 0.810838, y: -0.47181976, z: 0.13123576, w: 0.32047638}
+    - bone: 3
+      localRotation: {x: 0.35836804, y: 0.00000040885052, z: -0.00000017881389, w: 0.93358046}
+    - bone: 5
+      localRotation: {x: -0.55164295, y: -0.00000046475859, z: 0.00000040524114, w: 0.8340804}
+    - bone: 19
+      localRotation: {x: -0.31301013, y: 0.0000016112833, z: -0.00000014503678, w: 0.9497498}
+    - bone: 2
+      localRotation: {x: 0.81083804, y: 0.47181958, z: -0.13123603, w: 0.3204766}
+    - bone: 4
+      localRotation: {x: 0.35836798, y: -0.00000004889441, z: 0.000000059604616, w: 0.93358046}
+    - bone: 6
+      localRotation: {x: -0.55164295, y: 0.00000051521164, z: -0.00000048639, w: 0.8340804}
+    - bone: 20
+      localRotation: {x: -0.31301022, y: 0.00000028637047, z: -0.00000039498025, w: 0.94974977}
+    foreAftWaveCurve25:
+    - 0.2469727
+    - -0.39296734
+    - -1.2355137
+    - -1.7464558
+    - -1.1251028
+    - -0.28514755
+    - 0.25
+    - -0.39111608
+    - -1.234929
+    - -1.7470114
+    - -1.1267731
+    - -0.28798425
+    - 0.2462813
+    - -0.39469582
+    - -1.2382954
+    - -1.75
+    - -1.1285759
+    - -0.2885787
+    - 0.246879
+    - -0.39295763
+    - -1.2355105
+    - -1.7465333
+    - -1.1259655
+    - -0.28753513
+    - 0.2469727
+    upwardPumpCurve25:
+    - 0
+    - 0.2438418
+    - 0.66382533
+    - 0.97487146
+    - 0.6034437
+    - 0.19576608
+    - 0
+    - 0.23470062
+    - 0.660372
+    - 0.978547
+    - 0.61331385
+    - 0.20919274
+    - 0.0025632163
+    - 0.25243583
+    - 0.68047446
+    - 1
+    - 0.6238037
+    - 0.21209846
+    - 0.000035001904
+    - 0.243841
+    - 0.66382474
+    - 0.9749238
+    - 0.6079143
+    - 0.20688453
+    - 0
+  - variantIndex: 2
+    motionIndex: 6
+    motionName: PZ1_Seiza_007_Hasami_ArmSqueeze
+    milltinaRootShiftZMeters: -0.004487459
+    deltaLumbarFlexDeg: 0
+    deltaThoracicFlexDeg: -6
+    breastForwardStretch: 0.15
+    breastForwardSlideMeters: 0.014
+    breastDroopPitchDeg: 2
+    foreAftBreastSlideMeters: 0.004
+    breastInwardGatherMeters: -0.0251
+    breastInwardYawDeg: 31.2
+    breastMinSepScale: 0.883
+    breastLateralSqueeze: 0.23
+    conformFingersToBreast: 1
+    fingerClearMeters: 0.0005
+    fingerWristFlexDeg: -10
+    handSocketAzimuthDeg: 66
+    handSocketElevationDeg: -18
+    solvedElbowPoleDeg: -20
+    isForearmCradleHug: 0
+    forearmCradleMinYWorld: -1
+    forearmCradleLiftMeters: 0
+    forearmVerticalPumpMeters: 0
+    forearmBreastPressMeters: 0
+    isLateralArmSqueeze: 1
+    lateralSqueezeExtraPressMeters: 0.006
+    isAlternatingLR: 0
+    altMeanPalmChestL: {x: 0, y: 0, z: 0}
+    altMeanPalmChestR: {x: 0, y: 0, z: 0}
+    dentRadiusMeters: 0.0185
+    dentDepthMeters: 0.008
+    supportPlaneYMeters: 0.24780251
+    overrideHandSquishWithPartner: 1
+    legBonePoses:
+    - bone: 1
+      localRotation: {x: 0.8499387, y: -0.44737488, z: 0.20228268, w: 0.19115917}
+    - bone: 3
+      localRotation: {x: 0.077422656, y: 0.00000008940694, z: -0.000000059604623, w: 0.9969984}
+    - bone: 5
+      localRotation: {x: -0.55164295, y: -0.00000046475859, z: 0.00000040524114, w: 0.8340804}
+    - bone: 19
+      localRotation: {x: -0.31301013, y: 0.0000016112833, z: -0.00000014503678, w: 0.9497498}
+    - bone: 2
+      localRotation: {x: 0.8499386, y: 0.4473748, z: -0.20228252, w: 0.1911595}
+    - bone: 4
+      localRotation: {x: 0.077423416, y: 0.000000014901156, z: 0.00000008940694, w: 0.9969983}
+    - bone: 6
+      localRotation: {x: -0.55164295, y: 0.00000051521164, z: -0.00000048639, w: 0.8340804}
+    - bone: 20
+      localRotation: {x: -0.31301022, y: 0.00000028637047, z: -0.00000039498025, w: 0.94974977}
+    foreAftWaveCurve25:
+    - -0.39681935
+    - 0.15517998
+    - -0.3822931
+    - -0.9031646
+    - -1.3988148
+    - -1.75
+    - -1.0618365
+    - -1.6505507
+    - -1.1119603
+    - -0.5907694
+    - -0.1003871
+    - 0.24968074
+    - -0.39681935
+    - 0.15565887
+    - -0.38245273
+    - -0.9031646
+    - -1.3988148
+    - -1.7496808
+    - -1.0618365
+    - -1.6502315
+    - -1.1122795
+    - -0.59092903
+    - -0.1003871
+    - 0.25
+    - -0.39681935
+    upwardPumpCurve25:
+    - 0
+    - 0.020080695
+    - 0.15142663
+    - 0.37700647
+    - 0.6496002
+    - 0.89251983
+    - 0.9996608
+    - 0.92312104
+    - 0.6928722
+    - 0.4236899
+    - 0.19718944
+    - 0.054468527
+    - 0.00018223604
+    - 0.020355003
+    - 0.15178488
+    - 0.37742254
+    - 0.65002644
+    - 0.8929022
+    - 1
+    - 0.92345345
+    - 0.69317484
+    - 0.4239022
+    - 0.1972689
+    - 0.054407343
+    - 0
 --- !u!1 &4385804957261992524 stripped
 GameObject:
   m_CorrespondingSourceObject: {fileID: 827075974287967996, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
