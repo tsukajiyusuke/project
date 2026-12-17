@@ -340,10 +340,10 @@ namespace VRGame.SoftBody
         {
             _extraCradleLiftMeters = Mathf.Clamp(liftMeters, -0.025f, 0.030f);
             _extraCradlePitchDeg = Mathf.Clamp(pitchUpDeg, -12f, 22f);
-            _extraInwardGatherMeters = Mathf.Clamp(inwardGatherMeters, -0.032f, 0.028f);
-            _extraInwardYawDeg = Mathf.Clamp(inwardYawDeg, 0f, 30f);
+            _extraInwardGatherMeters = Mathf.Clamp(inwardGatherMeters, -0.048f, 0.028f);
+            _extraInwardYawDeg = Mathf.Clamp(inwardYawDeg, 0f, 44f);
             _extraMinSepScale = Mathf.Clamp(minSepScale, 0.45f, 1.0f);
-            _extraLateralSqueeze = Mathf.Clamp(lateralSqueeze, 0f, 0.16f);
+            _extraLateralSqueeze = Mathf.Clamp(lateralSqueeze, 0f, 0.28f);
         }
 
         private void Awake()
@@ -466,6 +466,29 @@ namespace VRGame.SoftBody
                 float maxScale = Mathf.Max(0.01f, Mathf.Max(Mathf.Abs(ls.x), Mathf.Max(Mathf.Abs(ls.y), Mathf.Abs(ls.z))));
                 surfaceColliderRight.radius = targetWorldR / maxScale;
             }
+        }
+
+        private bool _hasPreseededPalmAnchor;
+        private Vector3 _preseededPalmAnchorL, _preseededPalmAnchorR;
+
+        /// <summary>
+        /// Pre-seeds the Left/Right self-grab palm anchors to the exact clip cycle-mean in Chest local space
+        /// so alternating L/R motions (e.g. 03-4 Alt01) do not bias toward the frame-0 side peak.
+        /// </summary>
+        public void PreseedSelfGrabPalmAnchors(Vector3 leftPalmChest, Vector3 rightPalmChest)
+        {
+            _hasPreseededPalmAnchor = true;
+            _preseededPalmAnchorL = leftPalmChest;
+            _preseededPalmAnchorR = rightPalmChest;
+            _stateL.selfGrabPalmAnchorChest = leftPalmChest;
+            _stateL.hasSelfGrabPalmAnchor = true;
+            _stateR.selfGrabPalmAnchorChest = rightPalmChest;
+            _stateR.hasSelfGrabPalmAnchor = true;
+        }
+
+        public void ClearPreseededSelfGrabPalmAnchors()
+        {
+            _hasPreseededPalmAnchor = false;
         }
 
         public void ResetSimulationState()
@@ -718,12 +741,58 @@ namespace VRGame.SoftBody
             float minSeparation = baseMinSep * activeMinSepScale;
             Vector3 between = tipWorldL - tipWorldR;
             float sep = between.magnitude;
-            if (sep < minSeparation && sep > 1e-5f)
+            // For tight-cleavage / prone modes (activeMinSepScale < 1), also guard Chest-local horizontal X separation
+            // and per-breast midline wall so alternating left-up/right-down or lateral chest sway (e.g. 03-4 Alt01)
+            // cannot cross the sternum midline x = 0 just because vertical |yL - yR| inflates 3D tip distance!
+            if (activeMinSepScale < 0.999f && chestBone != null)
+            {
+                Vector3 tipChestL = chestBone.InverseTransformPoint(tipWorldL);
+                Vector3 tipChestR = chestBone.InverseTransformPoint(tipWorldR);
+                float outSignL = _stateL.outwardSignX; // -1 for Left (-X), +1 for Right (+X)
+                float outSignR = _stateR.outwardSignX;
+                float halfMinSep = minSeparation * 0.5f;
+                float lenSafe = Mathf.Max(0.06f, rigTuning.springLength * 0.62f);
+
+                // 1) Per-breast midline wall (prevents single-side lateral sway / alternating lift from crossing x = 0)
+                float defL = halfMinSep - (tipChestL.x * outSignL);
+                if (defL > 0f)
+                {
+                    posOffsetL += new Vector3(outSignL * (defL * 0.40f), 0f, 0f);
+                    float yawL = Mathf.Clamp((defL * 0.60f / lenSafe) * Mathf.Rad2Deg, 0f, 26f);
+                    rotDeltaL = Quaternion.Euler(0f, outSignL * yawL, 0f) * rotDeltaL;
+                    scaleL = ApplyVolumeSquish(scaleL, Mathf.Clamp01(defL / minSeparation) * 0.18f);
+                }
+                float defR = halfMinSep - (tipChestR.x * outSignR);
+                if (defR > 0f)
+                {
+                    posOffsetR += new Vector3(outSignR * (defR * 0.40f), 0f, 0f);
+                    float yawR = Mathf.Clamp((defR * 0.60f / lenSafe) * Mathf.Rad2Deg, 0f, 26f);
+                    rotDeltaR = Quaternion.Euler(0f, outSignR * yawR, 0f) * rotDeltaR;
+                    scaleR = ApplyVolumeSquish(scaleR, Mathf.Clamp01(defR / minSeparation) * 0.18f);
+                }
+
+                // 2) Residual pairwise horizontal X separation (handles symmetric cases identically to 3D check)
+                float xSepAfter = ((tipChestL.x + (defL > 0f ? outSignL * defL : 0f)) - (tipChestR.x + (defR > 0f ? outSignR * defR : 0f))) * outSignL;
+                float effSep = Mathf.Min(sep + Mathf.Max(0f, defL) + Mathf.Max(0f, defR), xSepAfter);
+                if (effSep < minSeparation)
+                {
+                    float deficit = minSeparation - effSep;
+                    Vector3 pushDirChest = new Vector3(outSignL, 0f, 0f);
+                    float posSep = deficit * 0.20f;
+                    posOffsetL += pushDirChest * posSep;
+                    posOffsetR -= pushDirChest * posSep;
+                    float yawFixDeg = Mathf.Clamp((deficit * 0.30f / lenSafe) * Mathf.Rad2Deg, 0f, 22f);
+                    rotDeltaL = Quaternion.Euler(0f, outSignL * yawFixDeg, 0f) * rotDeltaL;
+                    rotDeltaR = Quaternion.Euler(0f, -outSignL * yawFixDeg, 0f) * rotDeltaR;
+                    float interSquish = Mathf.Clamp01(deficit / minSeparation) * 0.20f;
+                    scaleL = ApplyVolumeSquish(scaleL, interSquish);
+                    scaleR = ApplyVolumeSquish(scaleR, interSquish);
+                }
+            }
+            else if (sep < minSeparation && sep > 1e-5f)
             {
                 float deficit = minSeparation - sep;
-                Vector3 pushDirChest = activeMinSepScale < 0.999f
-                    ? new Vector3(_stateL.outwardSignX, 0f, 0f)
-                    : chestBone.InverseTransformDirection(between / sep);
+                Vector3 pushDirChest = chestBone.InverseTransformDirection(between / sep);
                 // Guard against midline inversion: always separate Left toward _stateL.outwardSignX (-X) and Right toward +X!
                 if (pushDirChest.x * _stateL.outwardSignX < 0.25f)
                 {
@@ -1282,7 +1351,12 @@ namespace VRGame.SoftBody
                 Vector3 palmWorld = isLeft ? _selfGrabLeftPalmWorld : _selfGrabRightPalmWorld;
                 Vector3 palmChest = chestBone.InverseTransformPoint(palmWorld);
 
-                if (!st.hasSelfGrabPalmAnchor)
+                if (_hasPreseededPalmAnchor)
+                {
+                    st.selfGrabPalmAnchorChest = isLeft ? _preseededPalmAnchorL : _preseededPalmAnchorR;
+                    st.hasSelfGrabPalmAnchor = true;
+                }
+                else if (!st.hasSelfGrabPalmAnchor)
                 {
                     st.selfGrabPalmAnchorChest = palmChest;
                     st.hasSelfGrabPalmAnchor = true;
@@ -1564,7 +1638,9 @@ namespace VRGame.SoftBody
                     Vector3 latLocal = Quaternion.Inverse(st.restLocalRot) * (breast.parent == chestBone
                         ? Vector3.right
                         : breast.parent.InverseTransformDirection(chestBone.right));
-                    finalScale = ApplyAxisScale(finalScale, latLocal, 1f - _extraLateralSqueeze, 1.0f);
+                    // Preserve lush vertical/forward fullness when strong lateral cleavage flattening (>0.14) is requested
+                    float radComp = _extraLateralSqueeze > 0.14f ? (1f + (_extraLateralSqueeze - 0.14f) * 0.55f) : 1.0f;
+                    finalScale = ApplyAxisScale(finalScale, latLocal, 1f - _extraLateralSqueeze, radComp);
                 }
 
                 // 1d. Optional per-side external two-hand cupping squeeze + volume-preserving fullness (extW == 0 on all existing states)
@@ -1706,10 +1782,13 @@ namespace VRGame.SoftBody
             Quaternion tipFlexDeltaChest,
             Vector3 scale)
         {
-            // Apply strict cone angle clamp (default 35 deg) in Chest space so bone can NEVER invert or clip ribcage
+            // Apply strict cone angle clamp (default 35 deg) in Chest space so bone can NEVER invert or clip ribcage.
+            // When tight cleavage gather (inward yaw + minSepScale < 1) is active, lift cone ceiling to 54 deg so
+            // vertical lifting strokes (+-30 deg pitch) do not shave off inward yaw and pry front cleavage apart!
             float baseLimit = rigTuning.limitAngle > 0f ? rigTuning.limitAngle : preset.defaultLimitAngleDeg;
-            bool allowWideCone = _extraMinSepScale < 0.999f || (isLeft ? _externalHoldL.weight : _externalHoldR.weight) > 0.01f;
-            float maxAngle = Mathf.Clamp(allowWideCone ? Mathf.Max(baseLimit, 40f) : baseLimit, 5f, 60f);
+            bool allowWideCone = _extraMinSepScale < 0.999f || _extraInwardYawDeg > 10f || (isLeft ? _externalHoldL.weight : _externalHoldR.weight) > 0.01f;
+            float wideFloor = (_extraMinSepScale < 0.999f && _extraInwardYawDeg > 10f) ? 58f : 40f;
+            float maxAngle = Mathf.Clamp(allowWideCone ? Mathf.Max(baseLimit, wideFloor) : baseLimit, 5f, 62f);
             float angle = Quaternion.Angle(Quaternion.identity, rotDeltaChest);
             if (angle > maxAngle)
             {
