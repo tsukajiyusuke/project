@@ -307,12 +307,36 @@ namespace VRGame.SoftBody
         private bool _forearmCradleSupinePartnerMode;
         private float _forearmCradleMinYWorld = -1f;
         private float _forearmCradleExtraLiftM;
+        private float _forearmCradlePumpLiftM;
+        private float _forearmCradlePumpPhase01;
+        private float _forearmCradlePressInM;
+        private float _forearmCradleBaseMinChestY = -999f;
+        private float _lateralSqueezeExtraPressM;
 
-        public void SetForearmCradleSupinePartnerMode(bool enabled, float minLowerForearmYWorld = -1f, float extraLiftMeters = 0f)
+        public void SetLateralArmSqueezePress(float extraPressMeters)
+        {
+            _lateralSqueezeExtraPressM = Mathf.Clamp(extraPressMeters, -0.010f, 0.018f);
+        }
+
+        public void SetForearmCradleSupinePartnerMode(
+            bool enabled,
+            float minLowerForearmYWorld = -1f,
+            float extraLiftMeters = 0f,
+            float pumpLiftMeters = 0f,
+            float pressInMeters = 0f)
         {
             _forearmCradleSupinePartnerMode = enabled;
             _forearmCradleMinYWorld = minLowerForearmYWorld;
-            _forearmCradleExtraLiftM = Mathf.Clamp(extraLiftMeters, -0.02f, 0.08f);
+            _forearmCradleExtraLiftM = Mathf.Clamp(extraLiftMeters, -0.025f, 0.08f);
+            _forearmCradlePumpLiftM = Mathf.Clamp(pumpLiftMeters, 0f, 0.045f);
+            _forearmCradlePressInM = Mathf.Clamp(pressInMeters, 0f, 0.015f);
+            _forearmCradleBaseMinChestY = -999f;
+            if (!enabled) _forearmCradlePumpPhase01 = 0f;
+        }
+
+        public void SetForearmCradlePumpPhase(float phase01)
+        {
+            _forearmCradlePumpPhase01 = Mathf.Clamp01(phase01);
         }
 
         public void ClearForearmCradleSupinePartnerMode()
@@ -320,6 +344,11 @@ namespace VRGame.SoftBody
             _forearmCradleSupinePartnerMode = false;
             _forearmCradleMinYWorld = -1f;
             _forearmCradleExtraLiftM = 0f;
+            _forearmCradlePumpLiftM = 0f;
+            _forearmCradlePumpPhase01 = 0f;
+            _forearmCradlePressInM = 0f;
+            _forearmCradleBaseMinChestY = -999f;
+            _lateralSqueezeExtraPressM = 0f;
         }
 
         public bool HasExternalUndersideSquishMirror => _extUndersideSquishEnabled;
@@ -1644,9 +1673,14 @@ namespace VRGame.SoftBody
                 if (isArmHug)
                 {
                     // PlusXL only: allow breasts to sit lower inside the widened wrist-grip arm cradle so plug tip
-                    // exposure matches Big100_Cow0 / Big100_Cow100 (Cow0/Cow100 stay 0 -> bit-identical!)
-                    xlCradleLift  = (0.0010f * xlT + (_forearmCradleSupinePartnerMode ? _forearmCradleExtraLiftM : 0f)) * CurrentBodyFitWeight;
-                    xlCradlePitch = 5.0f * xlT * CurrentBodyFitWeight;
+                    // exposure matches Big100_Cow0 / Big100_Cow100 (Cow0/Cow100 stay 0 unless supine-partner lift/pump enabled!)
+                    float nonXl = 1f - xlT;
+                    float pressModeT = (_forearmCradleSupinePartnerMode && _forearmCradlePressInM > 1e-4f) ? 1f : nonXl;
+                    float dynPump01 = (_forearmCradleSupinePartnerMode && pressModeT > 0.01f) ? _forearmCradlePumpPhase01 : 0f;
+                    float dynPumpLiftM = _forearmCradlePumpLiftM * dynPump01 * pressModeT;
+                    float dynPumpPitchDeg = (_forearmCradlePumpLiftM * 420f) * dynPump01 * pressModeT;
+                    xlCradleLift  = (0.0010f * xlT + (_forearmCradleSupinePartnerMode ? (_forearmCradleExtraLiftM + dynPumpLiftM) : 0f)) * CurrentBodyFitWeight;
+                    xlCradlePitch = (5.0f * xlT + dynPumpPitchDeg) * CurrentBodyFitWeight;
                     // Variant-calibrated inward cleavage adhesion (lateral squeeze flattening + strong inward yaw + unlocked minSepScale):
                     //   Flattens lateral equator width & plumps forward fullness while swinging front domes inward into a snug
                     //   ~1..2mm vertical cleavage seam across all 3 variants with ZERO visible overlap!
@@ -1828,13 +1862,25 @@ namespace VRGame.SoftBody
             // Explicitly align collarbones in Chest space (un-shrugging girl.vmd's +25 deg upward shoulder shrug!)
             // On Cow0/Cow100 supine-partner mode (nonXl=1), keep shoulders relaxed back against the chest (fwd=8 deg)
             // so folded arms press snugly into the lower-front breasts; on PlusXL (xlSizeT=1), preserve forward under-shelf cradle!
-            float xlSizeT = softBody != null ? Mathf.Clamp01((softBody.rigTuning.collisionRadius - 0.072f) / 0.008f) : 0f;
+            float rawXlSizeT = softBody != null ? Mathf.Clamp01((softBody.rigTuning.collisionRadius - 0.072f) / 0.008f) : 0f;
+            bool supinePressAllVariants = _forearmCradleSupinePartnerMode && _forearmCradlePressInM > 1e-4f;
+            float xlSizeT = supinePressAllVariants ? 0f : rawXlSizeT;
             float nonXl = 1f - xlSizeT;
-            float clavDownDeg = _forearmCradleSupinePartnerMode ? Mathf.Lerp(10f, 16f, xlSizeT) : Mathf.Lerp(15f, 32f, xlSizeT);
-            float clavFwdDeg  = _forearmCradleSupinePartnerMode ? Mathf.Lerp(12f, 34f, xlSizeT) : Mathf.Lerp(23f, 34f, xlSizeT);
-            void AlignCollarbone(Transform shoulder, Transform upperArm, float outSign, float downDeg, float fwdDeg)
+            float pumpClavLiftDeg = (_forearmCradleSupinePartnerMode && nonXl > 0.01f)
+                ? (_forearmCradlePumpLiftM * 450f) * _forearmCradlePumpPhase01 * nonXl
+                : 0f;
+            float clavDownDeg = _forearmCradleSupinePartnerMode
+                ? Mathf.Lerp(Mathf.Max(2.0f, 10f - pumpClavLiftDeg), 16f, xlSizeT)
+                : Mathf.Lerp(15f, 32f, xlSizeT);
+            float clavFwdDeg  = _forearmCradleSupinePartnerMode
+                ? (supinePressAllVariants ? Mathf.Lerp(4f, 18f, rawXlSizeT) : Mathf.Lerp(_forearmCradlePressInM > 1e-4f ? 4f : 12f, 34f, xlSizeT))
+                : Mathf.Lerp(23f, 34f, xlSizeT);
+            Quaternion origLShRot = _lShoulder != null ? _lShoulder.rotation : Quaternion.identity;
+            Quaternion origRShRot = _rShoulder != null ? _rShoulder.rotation : Quaternion.identity;
+            void AlignCollarbone(Transform shoulder, Transform upperArm, Quaternion origShRot, float outSign, float downDeg, float fwdDeg)
             {
                 if (shoulder == null || upperArm == null) return;
+                shoulder.rotation = origShRot;
                 Vector3 curW = upperArm.position - shoulder.position;
                 if (curW.sqrMagnitude < 1e-6f) return;
                 float dR = downDeg * Mathf.Deg2Rad;
@@ -1846,10 +1892,10 @@ namespace VRGame.SoftBody
                 ).normalized;
                 Vector3 desW = _chest.TransformDirection(desC).normalized;
                 Quaternion delta = Quaternion.FromToRotation(curW.normalized, desW);
-                shoulder.rotation = Quaternion.Slerp(Quaternion.identity, delta, w) * shoulder.rotation;
+                shoulder.rotation = Quaternion.Slerp(Quaternion.identity, delta, w) * origShRot;
             }
-            AlignCollarbone(_lShoulder, _lUpperArm, -1f, clavDownDeg, clavFwdDeg);
-            AlignCollarbone(_rShoulder, _rUpperArm, +1f, clavDownDeg, clavFwdDeg);
+            AlignCollarbone(_lShoulder, _lUpperArm, origLShRot, -1f, clavDownDeg, clavFwdDeg);
+            AlignCollarbone(_rShoulder, _rUpperArm, origRShRot, +1f, clavDownDeg, clavFwdDeg);
 
             Vector3 shC_L = _chest.InverseTransformPoint(_lUpperArm.position);
             Vector3 shC_R = _chest.InverseTransformPoint(_rUpperArm.position);
@@ -1873,7 +1919,7 @@ namespace VRGame.SoftBody
             float indentM = Mathf.Clamp(forearmIndentDepthMeters, 0.003f, 0.007f);
             float cowT_Y = softBody != null ? Mathf.Clamp01(softBody.rigTuning.breastsCowWeight / 100f) : 0f;
             float targetRightArmY = breastBotY + 0.0010f - 0.0120f * cowT_Y - 0.012f * xlSizeT
-                + (_forearmCradleSupinePartnerMode ? (-0.002f * nonXl) : 0f);
+                + (_forearmCradleSupinePartnerMode ? (-0.002f * nonXl - (supinePressAllVariants ? 0.016f * rawXlSizeT : 0f)) : 0f);
 
             // Query live cleavage plug axis in Chest space so BOTH forearms clear the plug at midline (x = 0)
             // WITHOUT ever lifting the forearms upward into the breasts or pushing PlusXL wrists past the elbows!
@@ -1911,8 +1957,12 @@ namespace VRGame.SoftBody
             float targetElbowX = Mathf.Clamp(Mathf.Max(maxBreastOuterX + 0.032f * xlSizeT, avgL2 * Mathf.Lerp(0.625f, 0.85f, xlSizeT)), minElbowX, maxElbowX);
             if (_forearmCradleSupinePartnerMode && nonXl > 0.01f)
             {
-                // Sweet-spot elbow span (~24.6cm): BOTH Palm Center AND all 4 curled fingers + thumb hug opposite elbows!
-                float gripElbowX = Mathf.Clamp(0.5f * (avgL2 + 0.044f), 0.120f, 0.124f);
+                // Cow0/Cow100 (~24.4cm span): palms & fingers hug opposite elbows;
+                // PlusXL (~26.4cm span): elbows widen to make space for lowered PlusXL breasts while both hands grip closer to opposite wrists!
+                float gripElbowX = Mathf.Lerp(
+                    Mathf.Clamp(0.5f * (avgL2 + 0.044f), 0.120f, 0.124f),
+                    0.132f,
+                    rawXlSizeT);
                 targetElbowX = Mathf.Lerp(targetElbowX, gripElbowX, nonXl);
             }
 
@@ -1920,14 +1970,74 @@ namespace VRGame.SoftBody
             float rMinReachY = shC_R.y - lenR1 * (0.875f - 0.025f * xlSizeT);
             float rMaxReachY = _forearmCradleSupinePartnerMode ? (shC_R.y - lenR1 * 0.18f) : (shC_R.y - lenR1 * 0.42f);
             float rElbowY = Mathf.Clamp(targetRightArmY, rMinReachY, rMaxReachY);
-            if (_forearmCradleSupinePartnerMode && _forearmCradleMinYWorld > 0f)
+            if (_forearmCradleSupinePartnerMode)
             {
                 float stackOff = Mathf.Lerp(0.030f, 0.024f, xlSizeT);
-                Vector3 probeW = _chest.TransformPoint(new Vector3(0f, rElbowY - stackOff, Mathf.Max(botC_L.z, botC_R.z)));
-                if (probeW.y < _forearmCradleMinYWorld)
+                bool useDynamicPumpFloor = (nonXl > 0.01f && _forearmCradlePumpLiftM > 1e-5f) || (xlSizeT > 0.5f && _forearmCradleMinYWorld > 0f);
+                if (!useDynamicPumpFloor || _forearmCradleBaseMinChestY < -900f || _forearmCradlePumpPhase01 < 0.002f)
                 {
-                    float liftC = (_forearmCradleMinYWorld - probeW.y) / Mathf.Max(0.45f, _chest.up.y);
-                    rElbowY = Mathf.Clamp(rElbowY + liftC, rMinReachY, rMaxReachY);
+                    if (_forearmCradleMinYWorld > 0f)
+                    {
+                        Vector3 probeW = _chest.TransformPoint(new Vector3(0f, rElbowY - stackOff, Mathf.Max(botC_L.z, botC_R.z)));
+                        if (probeW.y < _forearmCradleMinYWorld)
+                        {
+                            float liftC = (_forearmCradleMinYWorld - probeW.y) / Mathf.Max(0.45f, _chest.up.y);
+                            rElbowY = Mathf.Clamp(rElbowY + liftC, rMinReachY, rMaxReachY);
+                        }
+                    }
+                    if (useDynamicPumpFloor)
+                        _forearmCradleBaseMinChestY = rElbowY;
+                }
+                if (useDynamicPumpFloor && _forearmCradleBaseMinChestY > -900f)
+                {
+                    float pumpArmChestY = _forearmCradlePumpLiftM * 1.05f * _forearmCradlePumpPhase01 * nonXl;
+                    rElbowY = Mathf.Clamp(Mathf.Max(rElbowY, _forearmCradleBaseMinChestY + pumpArmChestY), rMinReachY, rMaxReachY);
+                }
+            }
+
+            // Closed-loop collarbone retraction so both crossed forearms press snugly against the live lower-front breast dome
+            // across the entire vertical pump cycle without stretching arm bones or altering L<->R hand-to-arm relative grip!
+            if (_forearmCradleSupinePartnerMode && nonXl > 0.01f && _forearmCradlePressInM > 1e-4f &&
+                _surfPtsLocalR != null && _surfPtsLocalR.Length > 0 && _rShoulder != null && _rUpperArm != null)
+            {
+                Matrix4x4 rBrToChest = _chest.worldToLocalMatrix * bR.localToWorldMatrix;
+                float rBreastFrontZC = -999f;
+                int brStride = Mathf.Max(1, _surfPtsLocalR.Length / 320);
+                float maxSampleX = Mathf.Lerp(0.085f, 0.115f, rawXlSizeT);
+                for (int bi = 0; bi < _surfPtsLocalR.Length; bi += brStride)
+                {
+                    Vector3 cp = rBrToChest.MultiplyPoint3x4(_surfPtsLocalR[bi]);
+                    if (Mathf.Abs(cp.y - rElbowY) <= 0.024f && Mathf.Abs(cp.x) >= 0.018f && Mathf.Abs(cp.x) <= maxSampleX)
+                    {
+                        if (cp.z > rBreastFrontZC) rBreastFrontZC = cp.z;
+                    }
+                }
+                if (rBreastFrontZC > -900f)
+                {
+                    float clavLen = Mathf.Max(0.055f, Vector3.Distance(_rShoulder.position, _rUpperArm.position));
+                    int maxClavIters = rawXlSizeT > 0.5f ? 4 : 2;
+                    float maxClavFwd = Mathf.Lerp(16f, 34f, rawXlSizeT);
+                    for (int cIt = 0; cIt < maxClavIters; cIt++)
+                    {
+                        float rDyChk = rElbowY - shC_R.y;
+                        float rHorizSqChk = Mathf.Max(0.0004f, lenR1 * lenR1 - rDyChk * rDyChk);
+                        float rHorizRChk = Mathf.Sqrt(rHorizSqChk);
+                        float rDxChk = Mathf.Clamp(targetElbowX - shC_R.x, -rHorizRChk * 0.90f, rHorizRChk * 0.90f);
+                        float rElbZChk = shC_R.z + Mathf.Sqrt(Mathf.Max(0.0004f, rHorizSqChk - rDxChk * rDxChk));
+                        // Right Forearm crosses Right Breast at t ~ 0.36 along ElR -> WrR (WrR.z ~ rElbZChk + 0.016m; forearm back-skin radius ~18.5mm)
+                        float rForeInnerSkinZ = (rElbZChk + 0.0058f) - 0.0185f;
+                        float targetSkinZ = rBreastFrontZC - _forearmCradlePressInM * nonXl;
+                        float errZ = rForeInnerSkinZ - targetSkinZ;
+                        if (Mathf.Abs(errZ) < 0.0004f) break;
+                        clavFwdDeg = Mathf.Clamp(clavFwdDeg - (errZ / clavLen) * Mathf.Rad2Deg, -14f, maxClavFwd);
+                        AlignCollarbone(_lShoulder, _lUpperArm, origLShRot, -1f, clavDownDeg, clavFwdDeg);
+                        AlignCollarbone(_rShoulder, _rUpperArm, origRShRot, +1f, clavDownDeg, clavFwdDeg);
+                        shC_L = _chest.InverseTransformPoint(_lUpperArm.position);
+                        shC_R = _chest.InverseTransformPoint(_rUpperArm.position);
+                        rMinReachY = shC_R.y - lenR1 * (0.875f - 0.025f * xlSizeT);
+                        rMaxReachY = shC_R.y - lenR1 * 0.18f;
+                        rElbowY = Mathf.Clamp(rElbowY, rMinReachY, rMaxReachY);
+                    }
                 }
             }
             float rDx = targetElbowX - shC_R.x;
@@ -1977,19 +2087,40 @@ namespace VRGame.SoftBody
                 elC_L = shC_L + (new Vector3(-targetElbowX, lElbowY, lElbowZ) - shC_L).normalized * lenL1;
             }
 
-            // 3. RIGHT WRIST: Preserves v05's exact lower-front breast-pressing line (ForeToBr ~ -2mm) while
-            //    placing Right Palm flush on the front of Left Elbow/Lower-Bicep for firm 3-joint finger wrap!
+            // 3. RIGHT WRIST & 4. LEFT WRIST:
+            //    Cow0/Cow100 (rawXlSizeT=0): preserves exact approved elbow-hug targets (100% bit-identical!).
+            //    PlusXL supine-press (rawXlSizeT=1): shifts both hands ~26% wrist-ward along opposite forearms so widened arms make room for lowered breasts!
+            float xlForeGripT = supinePressAllVariants ? (0.26f * rawXlSizeT) : 0f;
+            Vector3 lNonXlPrelimGoal = Vector3.Lerp(
+                new Vector3(elC_R.x - 0.048f, elC_R.y - 0.037f, elC_R.z + 0.020f),
+                new Vector3(elC_R.x - 0.088f, elC_R.y - 0.036f, elC_R.z + 0.022f),
+                supinePressAllVariants ? rawXlSizeT : 0f);
+            Vector3 wrC_L_prelimRef = elC_L + (Vector3.Lerp(lNonXlPrelimGoal, new Vector3(+0.016f, elC_R.y - 0.042f, elC_R.z + 0.034f), xlSizeT) - elC_L).normalized * (lenL2 * 0.992f);
+
             Vector3 qArmC_L = elC_L;
             Vector3 rWristGoalC;
             if (_forearmCradleSupinePartnerMode)
             {
-                float rWrYNonXl = elC_R.y - 0.004f;
-                float tArmL = Mathf.Clamp01((rWrYNonXl - elC_L.y) / Mathf.Max(0.02f, shC_L.y - elC_L.y));
-                qArmC_L = Vector3.Lerp(elC_L, shC_L, tArmL);
-                float rWrZNonXl = Mathf.Max(qArmC_L.z + 0.0315f, elC_R.z - 0.002f);
-                Vector3 rNonXlGoal = new Vector3(qArmC_L.x + 0.0465f, rWrYNonXl, rWrZNonXl);
-                Vector3 rXlGoal    = new Vector3(-0.016f, elC_R.y - 0.020f, elC_L.z + 0.040f);
-                rWristGoalC = Vector3.Lerp(rNonXlGoal, rXlGoal, xlSizeT);
+                if (xlForeGripT > 0.01f)
+                {
+                    qArmC_L = Vector3.Lerp(elC_L, wrC_L_prelimRef, xlForeGripT);
+                    Vector3 rForeGripGoal = new Vector3(
+                        qArmC_L.x + 0.046f,
+                        elC_R.y - 0.008f,
+                        Mathf.Max(qArmC_L.z + 0.039f, elC_R.z + 0.006f));
+                    Vector3 rXlGoal = new Vector3(-0.016f, elC_R.y - 0.016f, elC_L.z + 0.046f);
+                    rWristGoalC = Vector3.Lerp(rForeGripGoal, rXlGoal, xlSizeT);
+                }
+                else
+                {
+                    float rWrYNonXl = elC_R.y - 0.004f;
+                    float tArmL = Mathf.Clamp01((rWrYNonXl - elC_L.y) / Mathf.Max(0.02f, shC_L.y - elC_L.y));
+                    qArmC_L = Vector3.Lerp(elC_L, shC_L, tArmL);
+                    float rWrZNonXl = Mathf.Max(qArmC_L.z + 0.0315f, elC_R.z - 0.002f);
+                    Vector3 rNonXlGoal = new Vector3(qArmC_L.x + 0.0465f, rWrYNonXl, rWrZNonXl);
+                    Vector3 rXlGoal    = new Vector3(-0.016f, elC_R.y - 0.016f, elC_L.z + 0.046f);
+                    rWristGoalC = Vector3.Lerp(rNonXlGoal, rXlGoal, xlSizeT);
+                }
             }
             else
             {
@@ -2003,14 +2134,11 @@ namespace VRGame.SoftBody
             Vector3 rForeDirC = (rWristGoalC - elC_R).normalized;
             Vector3 wrC_R = elC_R + rForeDirC * (lenR2 * 0.992f);
 
-            // 4. LEFT WRIST: Start at v09's exact safe position so approved Right Hand (GuardPalmOnlyOnLiveArm) stays 100% bit-identical;
-            //    Stage 1.5 then refines Left Wrist & full-palm circumferential elbow wrap while strictly protecting R->LArm Pen=0!
             Vector3 lWristGoalC;
             if (_forearmCradleSupinePartnerMode)
             {
-                Vector3 lNonXlGoal = new Vector3(elC_R.x - 0.048f, elC_R.y - 0.037f, elC_R.z + 0.020f);
-                Vector3 lXlGoal    = new Vector3(+0.016f, elC_R.y - 0.036f, elC_R.z + 0.036f);
-                lWristGoalC = Vector3.Lerp(lNonXlGoal, lXlGoal, xlSizeT);
+                Vector3 lXlGoal = new Vector3(+0.016f, elC_R.y - 0.042f, elC_R.z + 0.034f);
+                lWristGoalC = Vector3.Lerp(lNonXlPrelimGoal, lXlGoal, xlSizeT);
             }
             else
             {
@@ -2096,9 +2224,10 @@ namespace VRGame.SoftBody
                     }
                 }
                 // Keep Right Wrist reference 100% identical to approved v06/v09 regardless of Left Wrist fine-tuning!
-                Vector3 wrC_L_forRightRef = elC_L + (Vector3.Lerp(new Vector3(elC_R.x - 0.048f, elC_R.y - 0.037f, elC_R.z + 0.020f), new Vector3(+0.016f, elC_R.y - 0.036f, elC_R.z + 0.036f), xlSizeT) - elC_L).normalized * (lenL2 * 0.992f);
-                SnapPalmFlushToOppArm(ref wrC_R, elC_R, lenR2, shC_L, elC_L, wrC_L_forRightRef, qArmC_L, new Vector3(0f, 0.15f, 0.99f), false);
-                SnapPalmFlushToOppArm(ref wrC_L, elC_L, lenL2, shC_R, elC_R, wrC_R, elC_R,   new Vector3(0f, -0.65f, 0.76f), true);
+                Vector3 wrC_L_forRightRef = wrC_L_prelimRef;
+                Vector3 lGripAnchorC = Vector3.Lerp(elC_R, wrC_R, xlForeGripT);
+                SnapPalmFlushToOppArm(ref wrC_R, elC_R, lenR2, shC_L, elC_L, wrC_L_forRightRef, qArmC_L,      new Vector3(0f, 0.15f, 0.99f), false);
+                SnapPalmFlushToOppArm(ref wrC_L, elC_L, lenL2, shC_R, elC_R, wrC_R,             lGripAnchorC, new Vector3(0f, -0.65f, 0.76f), true);
             }
 
             // Convert solved targets to world space
@@ -2115,7 +2244,8 @@ namespace VRGame.SoftBody
             float oppGripT = 0.63f * xlSizeT;
             Vector3 rGripAnchorW = _forearmCradleSupinePartnerMode ? qArmW_L : elW_L;
             Vector3 rGripTargetW = Vector3.Lerp(rGripAnchorW, wrW_L, oppGripT);
-            Vector3 lGripTargetW = Vector3.Lerp(elW_R, wrW_R, oppGripT);
+            Vector3 lGripAnchorW = _forearmCradleSupinePartnerMode ? Vector3.Lerp(elW_R, wrW_R, xlForeGripT) : elW_R;
+            Vector3 lGripTargetW = Vector3.Lerp(lGripAnchorW, wrW_R, oppGripT);
 
             float leftWristSupDeg = 70f;
             float leftWristUlnarDevDeg = 24f;
@@ -2157,8 +2287,16 @@ namespace VRGame.SoftBody
                     }
                     else
                     {
-                        tangFingW = -_chest.right;
-                        tangPalmW = (-_chest.up * 0.47f - _chest.forward * 0.88f).normalized;
+                        if (xlForeGripT > 0.01f)
+                        {
+                            tangFingW = Vector3.Slerp(-_chest.right, (-_chest.right * 0.97f - _chest.up * 0.24f).normalized, rawXlSizeT).normalized;
+                            tangPalmW = Vector3.Slerp((-_chest.up * 0.47f - _chest.forward * 0.88f).normalized, (-_chest.up * 0.46f - _chest.forward * 0.89f).normalized, rawXlSizeT).normalized;
+                        }
+                        else
+                        {
+                            tangFingW = -_chest.right;
+                            tangPalmW = (-_chest.up * 0.47f - _chest.forward * 0.88f).normalized;
+                        }
                     }
                     Vector3 pPerpW = Vector3.ProjectOnPlane(gripTargetW - wrOwnW, fDirW);
                     if (pPerpW.sqrMagnitude < 1e-6f) pPerpW = fallbackPerpW;
@@ -2244,6 +2382,27 @@ namespace VRGame.SoftBody
                     return (cosAng < -0.25f && sDot < -0.0005f && d < 0.040f) ? sDot : d;
                 }
 
+                // Build live Left Breast surface early so Right Hand palm/wrist/fingers/thumb strictly avoid Left Breast penetration!
+                Vector3[] liveLBreastPts = System.Array.Empty<Vector3>();
+                Vector3[] liveLBreastNrms = System.Array.Empty<Vector3>();
+                if (nonXl > 0.01f && softBody != null && softBody.breastLeft != null && _surfPtsLocalL != null && _surfPtsLocalL.Length > 0)
+                {
+                    int bn = _surfPtsLocalL.Length;
+                    int strideB = Mathf.Max(1, bn / 280);
+                    var bPts = new List<Vector3>(300);
+                    var bNrms = new List<Vector3>(300);
+                    Matrix4x4 bL2W = softBody.breastLeft.localToWorldMatrix;
+                    Matrix4x4 bInvT = bL2W.inverse.transpose;
+                    for (int i = 0; i < bn; i += strideB)
+                    {
+                        bPts.Add(bL2W.MultiplyPoint3x4(_surfPtsLocalL[i]));
+                        Vector3 nw = bInvT.MultiplyVector(_surfNrmsLocalL[i]);
+                        bNrms.Add(nw.sqrMagnitude > 1e-8f ? nw.normalized : Vector3.forward);
+                    }
+                    liveLBreastPts = bPts.ToArray();
+                    liveLBreastNrms = bNrms.ToArray();
+                }
+
                 // Stage 1 (Palm-only gentle clearance guard on live arm skin — never runs away from v05's proven forearm line!):
                 // Only nudges wrist outward by <= 8mm if palm center or wrist bone actually penetrates live arm skin.
                 void GuardPalmOnlyOnLiveArm(
@@ -2259,9 +2418,12 @@ namespace VRGame.SoftBody
                     Vector3 initWrW = wrOwnW;
                     Vector3 radialOutW = isLeftHand
                         ? (-_chest.up * 0.32f + _chest.forward * 0.947f).normalized
-                        : (_chest.up * 0.42f + _chest.forward * 0.91f).normalized;
+                        : (rawXlSizeT > 0.5f
+                            ? (-_chest.up * 0.10f + _chest.forward * 0.995f).normalized
+                            : (_chest.up * 0.42f + _chest.forward * 0.91f).normalized);
                     float shiftOut = 0f;
-                    for (int pass = 0; pass < 5; pass++)
+                    int maxPasses = (!isLeftHand && rawXlSizeT > 0.5f) ? 8 : 5;
+                    for (int pass = 0; pass < maxPasses; pass++)
                     {
                         Vector3 pSkinW = handOwn.TransformPoint(palmSkinLoc);
                         Vector3 pMidW  = isLeftHand ? GetLeftPalmWorldPosition() : GetRightPalmWorldPosition();
@@ -2278,18 +2440,32 @@ namespace VRGame.SoftBody
                         }
                         else
                         {
-                            // Right Hand (approved in v06 — bit-identical!)
-                            float cPalm = EvalLiveArmSignedDist(pSkinW, livePts, liveNrms, out _) - 0.0022f;
-                            float cPMid = EvalLiveArmSignedDist(pMidW,  livePts, liveNrms, out _) - 0.0110f;
-                            float cWr   = EvalLiveArmSignedDist(handOwn.position, livePts, liveNrms, out _) - 0.0135f;
+                            // Right Hand (approved in v06 — bit-identical on Cow0/Cow100; on PlusXL also guards against wider Left Breast!)
+                            float armPalmPad = rawXlSizeT > 0.5f ? 0.0054f : 0.0026f;
+                            float cPalm = EvalLiveArmSignedDist(pSkinW, livePts, liveNrms, out _) - armPalmPad;
+                            float cPMid = EvalLiveArmSignedDist(pMidW,  livePts, liveNrms, out _) - (rawXlSizeT > 0.5f ? 0.0135f : 0.0110f);
+                            float cWr   = EvalLiveArmSignedDist(handOwn.position, livePts, liveNrms, out _) - (rawXlSizeT > 0.5f ? 0.0155f : 0.0135f);
                             Vector3 radDirW = handOwn.TransformDirection(_rRadialLocal).normalized;
                             Vector3 fingDirW = handOwn.TransformDirection(fingLoc).normalized;
-                            float cUln = EvalLiveArmSignedDist(handOwn.position + fingDirW * 0.028f - radDirW * 0.030f, livePts, liveNrms, out _) - 0.0125f;
-                            float cUlnH = EvalLiveArmSignedDist(handOwn.position + fingDirW * 0.012f - radDirW * 0.024f, livePts, liveNrms, out _) - 0.0135f;
-                            float cRad = EvalLiveArmSignedDist(handOwn.position + fingDirW * 0.032f + radDirW * 0.024f, livePts, liveNrms, out _) - 0.0110f;
+                            Vector3 ulnPtW  = handOwn.position + fingDirW * 0.028f - radDirW * 0.030f;
+                            Vector3 ulnHPtW = handOwn.position + fingDirW * 0.012f - radDirW * 0.024f;
+                            Vector3 radPtW  = handOwn.position + fingDirW * 0.032f + radDirW * 0.024f;
+                            float cUln  = EvalLiveArmSignedDist(ulnPtW,  livePts, liveNrms, out _) - (rawXlSizeT > 0.5f ? 0.0145f : 0.0125f);
+                            float cUlnH = EvalLiveArmSignedDist(ulnHPtW, livePts, liveNrms, out _) - (rawXlSizeT > 0.5f ? 0.0155f : 0.0135f);
+                            float cRad  = EvalLiveArmSignedDist(radPtW,  livePts, liveNrms, out _) - (rawXlSizeT > 0.5f ? 0.0135f : 0.0110f);
+                            if (rawXlSizeT > 0.5f && liveLBreastPts.Length > 0)
+                            {
+                                cPalm = Mathf.Min(cPalm, EvalLiveArmSignedDist(pSkinW, liveLBreastPts, liveLBreastNrms, out _) - 0.0055f);
+                                cPMid = Mathf.Min(cPMid, EvalLiveArmSignedDist(pMidW,  liveLBreastPts, liveLBreastNrms, out _) - 0.0140f);
+                                cWr   = Mathf.Min(cWr,   EvalLiveArmSignedDist(handOwn.position, liveLBreastPts, liveLBreastNrms, out _) - 0.0160f);
+                                cUln  = Mathf.Min(cUln,  EvalLiveArmSignedDist(ulnPtW,  liveLBreastPts, liveLBreastNrms, out _) - 0.0150f);
+                                cUlnH = Mathf.Min(cUlnH, EvalLiveArmSignedDist(ulnHPtW, liveLBreastPts, liveLBreastNrms, out _) - 0.0160f);
+                                cRad  = Mathf.Min(cRad,  EvalLiveArmSignedDist(radPtW,  liveLBreastPts, liveLBreastNrms, out _) - 0.0140f);
+                            }
                             float worstPen = Mathf.Max(0f, Mathf.Max(Mathf.Max(-cPalm, -cPMid), Mathf.Max(-cWr, Mathf.Max(Mathf.Max(-cUln, -cUlnH), -cRad))));
                             if (worstPen <= 0.0003f) break;
-                            shiftOut = Mathf.Min(0.018f, shiftOut + worstPen + 0.0012f);
+                            float maxRShift = rawXlSizeT > 0.5f ? 0.024f : 0.018f;
+                            shiftOut = Mathf.Min(maxRShift, shiftOut + worstPen + 0.0012f);
                         }
                         float ownForeLen = Vector3.Distance(lowerOwn.position, handOwn.position);
                         wrOwnW = elOwnW + (initWrW + radialOutW * shiftOut - elOwnW).normalized * (ownForeLen * 0.992f);
@@ -2302,6 +2478,7 @@ namespace VRGame.SoftBody
                 if (nonXl <= 0.01f)
                 {
                     GuardPalmOnlyOnLiveArm(_lUpperArm, _lLowerArm, _lHand, ref wrW_L, elW_L, lGripTargetW, _chest.up, lWrap, _lFingerLocal, _lPalmInnerLocal, _lPalmSkinLocal, origRotL, +1f, true, _rUpperArm, _rLowerArm, _rArmPtsUpper, _rArmNrmsUpper, _rArmPtsLower, _rArmNrmsLower, _rArmWUpper);
+                    GuardPalmOnlyOnLiveArm(_rUpperArm, _rLowerArm, _rHand, ref wrW_R, elW_R, rGripTargetW, -_chest.forward, rWrap, _rFingerLocal, _rPalmInnerLocal, _rPalmSkinLocal, origRotR, -1f, false, _lUpperArm, _lLowerArm, _lArmPtsUpper, _lArmNrmsUpper, _lArmPtsLower, _lArmNrmsLower, _lArmWUpper);
                 }
 
                 // Build Right Arm live surface first (Right Arm is already locked!) for exact-mesh Left Hand elbow-hug solving
@@ -2312,7 +2489,7 @@ namespace VRGame.SoftBody
                 Vector3[] nearRArmNrms = liveRArmNrms;
                 if (nonXl > 0.01f && liveRArmPts.Length > 0)
                 {
-                    Vector3 roiCenter = 0.5f * (wrW_L + elW_R);
+                    Vector3 roiCenter = 0.5f * (wrW_L + lGripAnchorW);
                     var nPts = new List<Vector3>(480);
                     var nNrms = new List<Vector3>(480);
                     float maxR2 = 0.22f * 0.22f;
@@ -2340,7 +2517,7 @@ namespace VRGame.SoftBody
                 {
                     float ownForeLenL = Vector3.Distance(_lLowerArm.position, _lHand.position);
                     bool hasHandMesh = _lHandAllLocalPts != null && _lHandAllLocalPts.Length > 0;
-                    Vector3 v09WrLW = _chest.TransformPoint(elC_L + (Vector3.Lerp(new Vector3(elC_R.x - 0.048f, elC_R.y - 0.037f, elC_R.z + 0.020f), new Vector3(+0.016f, elC_R.y - 0.036f, elC_R.z + 0.036f), xlSizeT) - elC_L).normalized * (lenL2 * 0.992f));
+                    Vector3 v09WrLW = _chest.TransformPoint(wrC_L_prelimRef);
                     // v09's exact post-guard safe wrist (0.034, 0.263, +0.021 -> R->LArm=+1.9mm Pen=0) serves as the R->LArm clearance baseline
                     Vector3 v09SafeWrLW = elW_L + (v09WrLW + _chest.forward * 0.0065f - elW_L).normalized * (ownForeLenL * 0.992f);
                     // Search center bends Left Elbow slightly UP (+6mm) & INWARD (-3mm) onto Right Elbow, leaving plenty of -dY headroom for guard!
@@ -2455,7 +2632,7 @@ namespace VRGame.SoftBody
                         // Anchor palm & MCP knuckles directly onto Right Forearm / Right Elbow (elW_R)!
                         Vector3 midKnW = (_lFingerJoints != null && _lFingerJoints.Length > 3 && _lFingerJoints[3] != null)
                             ? _lFingerJoints[3].position : _lHand.TransformPoint(_lPalmSkinLocal);
-                        float knToElb = Vector3.Distance(midKnW, elW_R);
+                        float knToElb = Vector3.Distance(midKnW, lGripAnchorW);
                         float elbCost = Mathf.Max(0f, knToElb - 0.024f) * 24.0f;
                         // Gentle natural preference: front-underside supination ~42 deg, ulnar deviation ~22 deg, neutral-to-mild wrist flexion ~12 deg
                         float reg = 0.0000012f * (supD - 42f) * (supD - 42f)
@@ -2467,8 +2644,11 @@ namespace VRGame.SoftBody
                     // 5-DOF coarse grid spanning front-underside flush wrap (keeps WrR & ForeToBr breast lift preserved while Heel+Mid+MCP hug Right Forearm!)
                     float bestDY = 0.002f, bestDZ = 0.012f, bestSup = 46f, bestUlnar = 22f, bestFlex = 14f;
                     float bestObj = float.MaxValue;
-                    float[] dyGrid    = new[] { -0.006f, 0.000f, 0.006f };
-                    float[] dzGrid    = new[] { 0.006f, 0.012f, 0.018f };
+                    float minLeftDY = rawXlSizeT > 0.5f ? -0.016f : -0.009f;
+                    float maxLeftDZ = rawXlSizeT > 0.5f ? 0.038f : 0.020f;
+                    float guardStepDZ = rawXlSizeT > 0.5f ? 0.0008f : 0.0004f;
+                    float[] dyGrid    = rawXlSizeT > 0.5f ? new[] { -0.010f, -0.003f, 0.004f } : new[] { -0.006f, 0.000f, 0.006f };
+                    float[] dzGrid    = rawXlSizeT > 0.5f ? new[] { 0.010f, 0.018f, 0.026f } : new[] { 0.006f, 0.012f, 0.018f };
                     float[] supGrid   = new[] { 34f, 48f, 62f };
                     float[] ulnarGrid = new[] { 12f, 22f, 32f };
                     float[] flexGrid  = new[] { 6f, 16f, 26f };
@@ -2498,13 +2678,13 @@ namespace VRGame.SoftBody
                         int stride = round == 0 ? 2 : 1;
                         for (int k = -2; k <= 2; k++)
                         {
-                            float cand = Mathf.Clamp(bestDY + k * dPos[round], -0.009f, 0.008f);
+                            float cand = Mathf.Clamp(bestDY + k * dPos[round], minLeftDY, 0.008f);
                             float obj = EvalLeftPalmObjective(cand, bestDZ, bestSup, bestUlnar, bestFlex, out _, stride);
                             if (obj < bestObj) { bestObj = obj; bestDY = cand; }
                         }
                         for (int k = -2; k <= 2; k++)
                         {
-                            float cand = Mathf.Clamp(bestDZ + k * dPos[round], 0.002f, 0.020f);
+                            float cand = Mathf.Clamp(bestDZ + k * dPos[round], 0.002f, maxLeftDZ);
                             float obj = EvalLeftPalmObjective(bestDY, cand, bestSup, bestUlnar, bestFlex, out _, stride);
                             if (obj < bestObj) { bestObj = obj; bestDZ = cand; }
                         }
@@ -2534,8 +2714,8 @@ namespace VRGame.SoftBody
                             float dFlx = k * dAng[round];
                             float candFlx = Mathf.Clamp(bestFlex + dFlx, 0f, 38f);
                             float shift = 0.036f * Mathf.Sin((candFlx - bestFlex) * Mathf.Deg2Rad);
-                            float candDY = Mathf.Clamp(bestDY - shift * Mathf.Sin(supRad), -0.009f, 0.008f);
-                            float candDZ = Mathf.Clamp(bestDZ + shift * Mathf.Cos(supRad), 0.002f, 0.020f);
+                            float candDY = Mathf.Clamp(bestDY - shift * Mathf.Sin(supRad), minLeftDY, 0.008f);
+                            float candDZ = Mathf.Clamp(bestDZ + shift * Mathf.Cos(supRad), 0.002f, maxLeftDZ);
                             float obj = EvalLeftPalmObjective(candDY, candDZ, bestSup, bestUlnar, candFlx, out _, stride);
                             if (obj < bestObj) { bestObj = obj; bestDY = candDY; bestDZ = candDZ; bestFlex = candFlx; }
                         }
@@ -2546,9 +2726,9 @@ namespace VRGame.SoftBody
                     for (int g = 0; g < 44; g++)
                     {
                         float minC = EvalExactLeftHandMinClr(out _, out _, out _, out _, out _, 1);
-                        if (minC >= 0.0009f) break;
-                        bestDY = Mathf.Max(-0.009f, bestDY - 0.0003f);
-                        bestDZ = Mathf.Min(0.020f, bestDZ + 0.0004f);
+                        if (minC >= 0.0011f) break;
+                        bestDY = Mathf.Max(minLeftDY, bestDY - 0.0003f);
+                        bestDZ = Mathf.Min(maxLeftDZ, bestDZ + guardStepDZ);
                         if (g >= 24) bestFlex = Mathf.Max(18f, bestFlex - 0.8f);
                         ApplyLeftUlnarPose(bestDY, bestDZ, bestSup, bestUlnar, bestFlex);
                     }
@@ -2576,13 +2756,13 @@ namespace VRGame.SoftBody
                     bestObj = EvalLeftPalmObjective(bestDY, bestDZ, bestSup, bestUlnar, bestFlex, out _, 1);
                     for (int k = -2; k <= 2; k++)
                     {
-                        float cand = Mathf.Clamp(bestDY + k * 0.0005f, -0.009f, 0.008f);
+                        float cand = Mathf.Clamp(bestDY + k * 0.0005f, minLeftDY, 0.008f);
                         float obj = EvalLeftPalmObjective(cand, bestDZ, bestSup, bestUlnar, bestFlex, out _, 1);
                         if (obj < bestObj) { bestObj = obj; bestDY = cand; }
                     }
                     for (int k = -2; k <= 2; k++)
                     {
-                        float cand = Mathf.Clamp(bestDZ + k * 0.0005f, 0.002f, 0.020f);
+                        float cand = Mathf.Clamp(bestDZ + k * 0.0005f, 0.002f, maxLeftDZ);
                         float obj = EvalLeftPalmObjective(bestDY, cand, bestSup, bestUlnar, bestFlex, out _, 1);
                         if (obj < bestObj) { bestObj = obj; bestDZ = cand; }
                     }
@@ -2593,12 +2773,12 @@ namespace VRGame.SoftBody
                         if (obj < bestObj) { bestObj = obj; bestFlex = cand; }
                     }
                     ApplyLeftUlnarPose(bestDY, bestDZ, bestSup, bestUlnar, bestFlex);
-                    for (int g = 0; g < 24; g++)
+                    for (int g = 0; g < 28; g++)
                     {
                         float minC = EvalExactLeftHandMinClr(out _, out _, out _, out _, out _, 1);
-                        if (minC >= 0.0009f) break;
-                        bestDY = Mathf.Max(-0.009f, bestDY - 0.0003f);
-                        bestDZ = Mathf.Min(0.020f, bestDZ + 0.0004f);
+                        if (minC >= 0.0011f) break;
+                        bestDY = Mathf.Max(minLeftDY, bestDY - 0.0003f);
+                        bestDZ = Mathf.Min(maxLeftDZ, bestDZ + guardStepDZ);
                         ApplyLeftUlnarPose(bestDY, bestDZ, bestSup, bestUlnar, bestFlex);
                     }
                     LastLeftHandSolvedAnglesDiag = string.Format(System.Globalization.CultureInfo.InvariantCulture,
@@ -2640,27 +2820,6 @@ namespace VRGame.SoftBody
 
                 // Build FINAL Left Arm live surface AFTER Left Wrist is settled so Right Hand fingers/thumb see exact Left Arm!
                 BuildLiveArmSurface(_lUpperArm, _lLowerArm, _lArmPtsUpper, _lArmNrmsUpper, _lArmPtsLower, _lArmNrmsLower, _lArmWUpper, out Vector3[] liveLArmPts, out Vector3[] liveLArmNrms);
-
-                // Build live Left Breast surface (Cow0/Cow100) so Right Hand thumb & fingers strictly avoid Left Breast penetration!
-                Vector3[] liveLBreastPts = System.Array.Empty<Vector3>();
-                Vector3[] liveLBreastNrms = System.Array.Empty<Vector3>();
-                if (nonXl > 0.01f && softBody != null && softBody.breastLeft != null && _surfPtsLocalL != null && _surfPtsLocalL.Length > 0)
-                {
-                    int bn = _surfPtsLocalL.Length;
-                    int strideB = Mathf.Max(1, bn / 280);
-                    var bPts = new List<Vector3>(300);
-                    var bNrms = new List<Vector3>(300);
-                    Matrix4x4 bL2W = softBody.breastLeft.localToWorldMatrix;
-                    Matrix4x4 bInvT = bL2W.inverse.transpose;
-                    for (int i = 0; i < bn; i += strideB)
-                    {
-                        bPts.Add(bL2W.MultiplyPoint3x4(_surfPtsLocalL[i]));
-                        Vector3 nw = bInvT.MultiplyVector(_surfNrmsLocalL[i]);
-                        bNrms.Add(nw.sqrMagnitude > 1e-8f ? nw.normalized : Vector3.forward);
-                    }
-                    liveLBreastPts = bPts.ToArray();
-                    liveLBreastNrms = bNrms.ToArray();
-                }
 
                 // Stage 2: Exact Live-Skin Sequential 3-Joint (MCP -> PIP -> DIP) Finger & Opposing-Thumb Elbow Grip!
                 void FitFingersToLiveArmSurface(
@@ -2764,12 +2923,13 @@ namespace VRGame.SoftBody
                         if (isLeftFit || (nonXl > 0.01f && _rFingerVertsLocal != null))
                         {
                             bool guardLBreast = !isLeftFit && liveLBreastPts.Length > 0;
+                            float lBreastMarginM = rawXlSizeT > 0.5f ? 0.0032f : 0.0012f;
                             float EvalArmAndOptionalBreast(Vector3 ptW)
                             {
                                 float dA = EvalLiveArmSignedDist(ptW, oppPts, oppNrms, out _);
                                 if (guardLBreast)
                                 {
-                                    float dB = EvalLiveArmSignedDist(ptW, liveLBreastPts, liveLBreastNrms, out _) - 0.0012f;
+                                    float dB = EvalLiveArmSignedDist(ptW, liveLBreastPts, liveLBreastNrms, out _) - lBreastMarginM;
                                     if (dB < dA) dA = dB;
                                 }
                                 return dA;
@@ -2815,7 +2975,7 @@ namespace VRGame.SoftBody
                                             float dGuard = dArm;
                                             if (guardLBreast)
                                             {
-                                                float dB = EvalLiveArmSignedDist(pw, liveLBreastPts, liveLBreastNrms, out _) - 0.0012f;
+                                                float dB = EvalLiveArmSignedDist(pw, liveLBreastPts, liveLBreastNrms, out _) - lBreastMarginM;
                                                 if (dB < dGuard) dGuard = dB;
                                             }
                                             if (dGuard < ownMin) ownMin = dGuard;
@@ -2837,8 +2997,8 @@ namespace VRGame.SoftBody
                                         if (distGuard < subMin) subMin = distGuard;
                                         return subMin;
                                     }
-                                    const float targetC = 0.0005f;
-                                    const float guardC  = 0.0005f;
+                                    float targetC = isLeftFit ? 0.0010f : 0.0011f;
+                                    float guardC  = targetC;
                                     int steps = Mathf.Max(20, Mathf.CeilToInt((maxD - minD) / 2.5f));
                                     float bestDeg = minD, bestCost = float.MaxValue, effMax = maxD;
                                     bool seenOut = false;
@@ -2938,19 +3098,19 @@ namespace VRGame.SoftBody
                                 () => jD.position + jD.TransformDirection(dAxisL) * (tipLen * 0.80f),
                                 () => jD.position + jD.TransformDirection(dAxisL) * (tipLen * 0.30f));
                             // Consistent distal-first zero-penetration micro-guard clamped strictly >= 0 deg (NEVER hyperextends backward!)
-                            int maxBackP = isLeftFit ? 8 : 40;
-                            for (int fg = 0; fg < 12 && degD > 0f; fg++)
+                            int maxBackP = isLeftFit ? 28 : 40;
+                            for (int fg = 0; fg < 16 && degD > 0f; fg++)
                             {
                                 float mD = EvalSubtreeMin(new[] { jD }, new[] { vDShaft });
-                                if (mD >= 0.0004f) break;
+                                if (mD >= 0.0012f) break;
                                 float step = Mathf.Min(1.5f, degD);
                                 degD -= step;
                                 jD.rotation = Quaternion.AngleAxis(-step, flexAxisW) * jD.rotation;
                             }
-                            for (int fg = 0; fg < 10 && degI > 0f; fg++)
+                            for (int fg = 0; fg < 16 && degI > 0f; fg++)
                             {
                                 float mI = EvalSubtreeMin(new[] { jI, jD }, new[] { vIShaft, vDShaft });
-                                if (mI >= 0.0004f) break;
+                                if (mI >= 0.0012f) break;
                                 float step = Mathf.Min(1.5f, degI);
                                 degI -= step;
                                 jI.rotation = Quaternion.AngleAxis(-step, flexAxisW) * jI.rotation;
@@ -2958,7 +3118,7 @@ namespace VRGame.SoftBody
                             for (int fg = 0; fg < maxBackP && degP > 0f; fg++)
                             {
                                 float mP = EvalSubtreeMin(new[] { jP, jI, jD }, new[] { vPShaft, vIShaft, vDShaft });
-                                if (mP >= 0.0004f) break;
+                                if (mP >= 0.0012f) break;
                                 float step = Mathf.Min(1.5f, degP);
                                 degP -= step;
                                 jP.rotation = Quaternion.AngleAxis(-step, flexAxisW) * jP.rotation;
@@ -3066,8 +3226,8 @@ namespace VRGame.SoftBody
                                         }
                                         return mn;
                                     }
-                                    const float targetC = 0.0010f;
-                                    const float guardC  = 0.0010f;
+                                    float targetC = rawXlSizeT > 0.5f ? 0.0018f : 0.0010f;
+                                    float guardC  = targetC;
                                     int steps = Mathf.Max(18, Mathf.CeilToInt((maxD - minD) / 2.5f));
                                     float bestDeg = prefD, bestCost = float.MaxValue, effMax = maxD;
                                     bool seenOut = false;
@@ -3153,7 +3313,7 @@ namespace VRGame.SoftBody
                                         }
                                         if (shaftList.Count >= 4) thVPShaft = shaftList.ToArray();
                                     }
-                                    FitLeftThumbPhalanxMesh(thProx, swingAxisW.normalized, thVPShaft, null, null, () => thInter.position, 0.0062f, -4f, 32f * gripScale, 16f * gripScale, 0.0076f,
+                                    FitLeftThumbPhalanxMesh(thProx, swingAxisW.normalized, thVPShaft, new[] { thInter, thDist }, new[] { thVI, thVD }, () => thInter.position, 0.0062f, -4f, 32f * gripScale, 16f * gripScale, 0.0076f,
                                         () => thInter.position, () => Vector3.Lerp(thProx.position, thInter.position, 0.67f), () => Vector3.Lerp(thProx.position, thInter.position, 0.38f));
                                 }
 
@@ -3167,7 +3327,7 @@ namespace VRGame.SoftBody
                                     padAlignAppliedDeg = Mathf.Clamp(rawRoll, -24f, 24f);
                                     Quaternion preRoll = thProx.rotation;
                                     thProx.rotation = Quaternion.AngleAxis(padAlignAppliedDeg, thAxisNowW) * preRoll;
-                                    // Ensure bounded roll never causes thVP/thVI penetration
+                                    // Ensure bounded roll never causes thVP/thVI/thVD penetration
                                     for (int rg = 0; rg < 12; rg++)
                                     {
                                         float mnR = float.MaxValue;
@@ -3190,7 +3350,16 @@ namespace VRGame.SoftBody
                                                 if (d < mnR) mnR = d;
                                             }
                                         }
-                                        if (mnR >= 0.0007f) break;
+                                        if (thVD != null)
+                                        {
+                                            Matrix4x4 md = thDist.localToWorldMatrix;
+                                            for (int vi = 0; vi < thVD.Length; vi++)
+                                            {
+                                                float d = EvalLiveArmSignedDist(md.MultiplyPoint3x4(thVD[vi]), oppPts, oppNrms, out _);
+                                                if (d < mnR) mnR = d;
+                                            }
+                                        }
+                                        if (mnR >= 0.0010f) break;
                                         padAlignAppliedDeg *= 0.75f;
                                         thProx.rotation = Quaternion.AngleAxis(padAlignAppliedDeg, thAxisNowW) * preRoll;
                                     }
@@ -3198,7 +3367,7 @@ namespace VRGame.SoftBody
                             }
                             else if (thFlexP.sqrMagnitude > 1e-6f)
                             {
-                                FitLeftThumbPhalanxMesh(thProx, thFlexP.normalized, thVP, null, null, () => thInter.position, 0.0070f, -6f, 26f * gripScale, 12f * gripScale, 0.0076f,
+                                FitLeftThumbPhalanxMesh(thProx, thFlexP.normalized, thVP, new[] { thInter, thDist }, new[] { thVI, thVD }, () => thInter.position, 0.0070f, -6f, 26f * gripScale, 12f * gripScale, 0.0076f,
                                     () => thInter.position, () => Vector3.Lerp(thProx.position, thInter.position, 0.67f), () => Vector3.Lerp(thProx.position, thInter.position, 0.38f));
                             }
 
@@ -3217,7 +3386,7 @@ namespace VRGame.SoftBody
                             Vector3[] thVDShaft = FilterThumbShaft(thVD, thDAxisL, 0.003f);
                             Vector3 thFlexI = Vector3.Cross(thInter.TransformDirection(thIAxisL).normalized, thInter.TransformDirection(thIPadL).normalized);
                             if (thFlexI.sqrMagnitude > 1e-6f)
-                                FitLeftThumbPhalanxMesh(thInter, thFlexI.normalized, thVI, null, null, () => thDist.position, 0.0058f, 0f, 24f * gripScale, 10f * gripScale, 0.0070f,
+                                FitLeftThumbPhalanxMesh(thInter, thFlexI.normalized, thVI, new[] { thDist }, new[] { thVD }, () => thDist.position, 0.0058f, 0f, 24f * gripScale, 10f * gripScale, 0.0070f,
                                     () => thDist.position, () => Vector3.Lerp(thInter.position, thDist.position, 0.67f), () => Vector3.Lerp(thInter.position, thDist.position, 0.34f));
 
                             Vector3 thFlexD = Vector3.Cross(thDist.TransformDirection(thDAxisL).normalized, thDist.TransformDirection(thDPadL).normalized);
@@ -3267,12 +3436,14 @@ namespace VRGame.SoftBody
                                         }
                                     }
                                 }
-                                return Mathf.Min(minArmOut - 0.0008f, minBrOut - 0.0020f);
+                                return Mathf.Min(minArmOut - 0.0008f, minBrOut - (rawXlSizeT > 0.5f ? 0.0042f : 0.0020f));
                             }
 
                             // Extend Right Thumb cleanly UPWARD/OUTWARD above the back of Right Hand (never hidden behind dorsum!),
                             // hugging the front-inner skin of lower Left Upper Arm / Left Elbow while staying clear of Left Breast!
-                            Vector3 lUpRef = ClosestPointOnSegment(_lUpperArm.position, _lLowerArm.position, thProx.position + _chest.up * 0.019f);
+                            Vector3 lUpRef = xlForeGripT > 0.01f
+                                ? ClosestPointOnSegment(_lLowerArm.position, _lHand.position, thProx.position + _chest.up * 0.008f)
+                                : ClosestPointOnSegment(_lUpperArm.position, _lLowerArm.position, thProx.position + _chest.up * 0.019f);
                             Vector3 safeGoalW = lUpRef + _chest.forward * 0.018f + _chest.right * 0.010f + _chest.up * 0.006f;
                             const float kRThArmSafe = 0.0014f;
                             Vector3 thDir0W = (thInter.position - thProx.position);
@@ -3396,35 +3567,102 @@ namespace VRGame.SoftBody
             }
 
             // GPZ BREAST CONTACT FRAMES:
-            //   - Cow0/Cow100 supine-partner mode (nonXl=1): tilts squish normal 20 deg backward (-_chest.forward) + upward (+_chest.up)
-            //     across the lower-front breast slope ("腕で胸を押さえつけながら持ち上げる", >4cm clear of nipples -> TipHitVerts == 0!).
+            //   - Cow0/Cow100 supine-partner mode (nonXl=1): tilts squish normal backward (-_chest.forward) + upward (+_chest.up)
+            //     and locks GPZ_Squish stop-planes directly to the live pressing forearms across the lower-front breast slope
+            //     ("腕で胸を押さえつけながら持ち上げる", zero air gap + soft upward flesh bulge, >3.5cm clear of nipples -> CraterVerts == 0!).
             //   - PlusXL (xlSizeT=1 -> nonXl=0) & non-partner scenes: pure +_chest.up under-shelf support ("腕に胸を乗せて持ち上げる", 100% preserved!).
-            float pressBackDeg = _forearmCradleSupinePartnerMode ? (20f * nonXl) : 0f;
-            float pressBackRad = pressBackDeg * Mathf.Deg2Rad;
-            Vector3 pressUp = (_chest.up * Mathf.Cos(pressBackRad) - _chest.forward * Mathf.Sin(pressBackRad)).normalized;
-            float safePen = (_forearmCradleSupinePartnerMode && nonXl > 0.01f)
-                ? Mathf.Lerp(Mathf.Clamp(indentM, 0.004f, 0.007f), 0.0068f, nonXl)
-                : Mathf.Clamp(indentM, 0.004f, 0.007f);
-            Vector3 contactFwdOff = (_forearmCradleSupinePartnerMode && nonXl > 0.01f)
-                ? (_chest.forward * (0.010f * nonXl))
-                : Vector3.zero;
+            if (_forearmCradleSupinePartnerMode && nonXl > 0.01f && _forearmCradlePressInM > 1e-4f)
+            {
+                float pressBackDeg = 44f * nonXl;
+                float pressBackRad = pressBackDeg * Mathf.Deg2Rad;
+                Vector3 pressUp = (_chest.up * Mathf.Cos(pressBackRad) - _chest.forward * Mathf.Sin(pressBackRad)).normalized;
+                Vector3 rayDirW = -pressUp;
 
-            Vector3 sqCenterC_L = new Vector3(botC_L.x, Mathf.Max(mndC_L.y, botC_L.y + 0.055f), Mathf.Max(botC_L.z, mndC_L.z));
-            Vector3 sqCenterC_R = new Vector3(botC_R.x, Mathf.Max(mndC_R.y, botC_R.y + 0.055f), Mathf.Max(botC_R.z, mndC_R.z));
+                Vector3 sqOffC = Vector3.Lerp(new Vector3(0f, 0.030f, -0.030f), new Vector3(0f, 0.012f, -0.005f), rawXlSizeT);
+                Vector3 sqCenterC_L = mndC_L + sqOffC;
+                Vector3 sqCenterC_R = mndC_R + sqOffC;
+                Vector3 centerW_L = _chest.TransformPoint(sqCenterC_L);
+                Vector3 centerW_R = _chest.TransformPoint(sqCenterC_R);
 
-            LastBreastMoundCenterWorldL = _chest.TransformPoint(sqCenterC_L);
-            LastBreastMoundCenterWorldR = _chest.TransformPoint(sqCenterC_R);
-            LastBreastBottomWorldL = botW_L;
-            LastBreastBottomWorldR = botW_R;
-            LastForearmContactWorldL = botW_L + contactFwdOff + pressUp * safePen;
-            LastForearmPressNormalWorldL = pressUp;
-            LastForearmContactWorldR = botW_R + contactFwdOff + pressUp * safePen;
-            LastForearmPressNormalWorldR = pressUp;
-            LastForearmClearanceMmL = -safePen * 1000f;
-            LastForearmClearanceMmR = -safePen * 1000f;
-            LastLiveContactWorldL = LastForearmContactWorldL;
-            LastLiveNormalWorldL = -pressUp;
-            LastPalmNormalWorldL = pressUp;
+                Vector3 probeR_R = _chest.TransformPoint(new Vector3(mndC_R.x, mndC_R.y - 0.010f, mndC_R.z + 0.042f));
+                Vector3 probeL_R = _chest.TransformPoint(new Vector3(mndC_R.x * 0.65f, mndC_R.y - 0.032f, mndC_R.z + 0.042f));
+                Vector3 skinR_onR = ClosestPointOnSegment(_rLowerArm.position, _rHand.position, probeR_R) + pressUp * 0.0185f;
+                Vector3 skinL_onR = ClosestPointOnSegment(_lLowerArm.position, _lHand.position, probeL_R) + pressUp * 0.0175f;
+                Vector3 bestContactR = Vector3.Dot(skinR_onR - centerW_R, rayDirW) <= Vector3.Dot(skinL_onR - centerW_R, rayDirW)
+                    ? skinR_onR : skinL_onR;
+
+                Vector3 probeL_L = _chest.TransformPoint(new Vector3(mndC_L.x, mndC_L.y - 0.024f, mndC_L.z + 0.042f));
+                Vector3 probeR_L = _chest.TransformPoint(new Vector3(mndC_L.x * 0.75f, mndC_L.y - 0.008f, mndC_L.z + 0.042f));
+                Vector3 skinL_onL = ClosestPointOnSegment(_lLowerArm.position, _lHand.position, probeL_L) + pressUp * 0.0185f;
+                Vector3 skinR_onL = ClosestPointOnSegment(_rLowerArm.position, _rHand.position, probeR_L) + pressUp * 0.0170f;
+                Vector3 bestContactL = Vector3.Dot(skinL_onL - centerW_L, rayDirW) <= Vector3.Dot(skinR_onL - centerW_L, rayDirW)
+                    ? skinL_onL : skinR_onL;
+
+                LastBreastMoundCenterWorldL = centerW_L;
+                LastBreastMoundCenterWorldR = centerW_R;
+                LastBreastBottomWorldL = botW_L;
+                LastBreastBottomWorldR = botW_R;
+                LastForearmContactWorldL = bestContactL;
+                LastForearmPressNormalWorldL = pressUp;
+                LastForearmContactWorldR = bestContactR;
+                LastForearmPressNormalWorldR = pressUp;
+                LastForearmClearanceMmL = -_forearmCradlePressInM * 1000f;
+                LastForearmClearanceMmR = -_forearmCradlePressInM * 1000f;
+                LastLiveContactWorldL = LastForearmContactWorldL;
+                LastLiveNormalWorldL = -pressUp;
+                LastPalmNormalWorldL = pressUp;
+            }
+            else
+            {
+                float pressBackDeg = _forearmCradleSupinePartnerMode ? (20f * nonXl) : 0f;
+                float pressBackRad = pressBackDeg * Mathf.Deg2Rad;
+                Vector3 pressUp = (_chest.up * Mathf.Cos(pressBackRad) - _chest.forward * Mathf.Sin(pressBackRad)).normalized;
+                float safePen = (_forearmCradleSupinePartnerMode && nonXl > 0.01f)
+                    ? Mathf.Lerp(Mathf.Clamp(indentM, 0.004f, 0.007f), 0.0068f, nonXl)
+                    : Mathf.Clamp(indentM, 0.004f, 0.007f);
+                Vector3 contactFwdOff = (_forearmCradleSupinePartnerMode && nonXl > 0.01f)
+                    ? (_chest.forward * (0.010f * nonXl))
+                    : Vector3.zero;
+
+                Vector3 sqCenterC_L = new Vector3(botC_L.x, Mathf.Max(mndC_L.y, botC_L.y + 0.055f), Mathf.Max(botC_L.z, mndC_L.z));
+                Vector3 sqCenterC_R = new Vector3(botC_R.x, Mathf.Max(mndC_R.y, botC_R.y + 0.055f), Mathf.Max(botC_R.z, mndC_R.z));
+                if (_forearmCradleSupinePartnerMode && xlSizeT > 0.5f)
+                {
+                    // Anchor PlusXL underside squish center to the actual breast mound front-bottom so back chest-wall
+                    // vertices never cross the squish cutoff when breasts are pitched upward onto the forearm cradle.
+                    sqCenterC_L = new Vector3(mndC_L.x, mndC_L.y + 0.025f, mndC_L.z + 0.015f);
+                    sqCenterC_R = new Vector3(mndC_R.x, mndC_R.y + 0.025f, mndC_R.z + 0.015f);
+                }
+
+                LastBreastMoundCenterWorldL = _chest.TransformPoint(sqCenterC_L);
+                LastBreastMoundCenterWorldR = _chest.TransformPoint(sqCenterC_R);
+                LastBreastBottomWorldL = botW_L;
+                LastBreastBottomWorldR = botW_R;
+                if (_forearmCradleSupinePartnerMode && xlSizeT > 0.5f)
+                {
+                    Vector3 foreTopL = ClosestPointOnSegment(_rLowerArm.position, _rHand.position, botW_L) + pressUp * 0.017f;
+                    Vector3 foreTopR = ClosestPointOnSegment(_rLowerArm.position, _rHand.position, botW_R) + pressUp * 0.017f;
+                    float xlSafePen = Mathf.Max(0.001f, safePen - 0.0045f);
+                    float capUpL = Vector3.Dot(botW_L + pressUp * xlSafePen - LastBreastMoundCenterWorldL, -pressUp);
+                    float foreUpL = Vector3.Dot(foreTopL - LastBreastMoundCenterWorldL, -pressUp);
+                    LastForearmContactWorldL = (foreUpL >= capUpL) ? foreTopL : (botW_L + pressUp * xlSafePen);
+                    float capUpR = Vector3.Dot(botW_R + pressUp * xlSafePen - LastBreastMoundCenterWorldR, -pressUp);
+                    float foreUpR = Vector3.Dot(foreTopR - LastBreastMoundCenterWorldR, -pressUp);
+                    LastForearmContactWorldR = (foreUpR >= capUpR) ? foreTopR : (botW_R + pressUp * xlSafePen);
+                }
+                else
+                {
+                    LastForearmContactWorldL = botW_L + contactFwdOff + pressUp * safePen;
+                    LastForearmContactWorldR = botW_R + contactFwdOff + pressUp * safePen;
+                }
+                LastForearmPressNormalWorldL = pressUp;
+                LastForearmPressNormalWorldR = pressUp;
+                LastForearmClearanceMmL = -safePen * 1000f;
+                LastForearmClearanceMmR = -safePen * 1000f;
+                LastLiveContactWorldL = LastForearmContactWorldL;
+                LastLiveNormalWorldL = -pressUp;
+                LastPalmNormalWorldL = pressUp;
+            }
             LastAppliedOffsetChestL = _chest.InverseTransformDirection(_lHand.position - origWristL);
             LastAppliedOffsetChestR = _chest.InverseTransformDirection(_rHand.position - origWristR);
             LastAppliedWristDorsiflexDeg = 0f;
@@ -3486,10 +3724,10 @@ namespace VRGame.SoftBody
                 Vector3 wrC = _chest.InverseTransformPoint(hand.position);
                 Vector3 origForeDirW = (hand.position - lowerArm.position).normalized;
 
-                // Forearm skin radius ~2.0cm; tighten effective pressIndent on Cow100/Cow0 so the rounded
-                // breast flank stays firmly cradled against the inner forearm surface (0mm visual gap after GPZ_Squish).
+                // Forearm skin radius ~2.0cm; tighten effective pressIndent on Cow100/Cow0 (and optional extra lateral press)
+                // so the rounded breast flank stays firmly cradled & squished against the inner forearm surface.
                 float armSkinRad = 0.0205f;
-                float pressIndent = Mathf.Lerp(0.0038f, Mathf.Lerp(0.0120f, 0.0075f, cowT), nonXl);
+                float pressIndent = Mathf.Lerp(0.0038f, Mathf.Lerp(0.0120f, 0.0075f, cowT), nonXl) + _lateralSqueezeExtraPressM;
                 float desiredContactX = outC.x + outSign * (armSkinRad - pressIndent);
 
                 // Measure where the forearm crosses the breast mound Z/Y band (t ~ 0.36 along elbow->wrist)
@@ -3530,11 +3768,16 @@ namespace VRGame.SoftBody
                 }
                 float guardBand = Mathf.Lerp(0.008f, 0.004f, nonXl);
                 float wrGuardAdj = nonXl > 1e-4f ? Mathf.Clamp((wrC.y - mndC.y - 0.088f) * 0.15f, -0.005f, 0.006f) * nonXl : 0f;
-                float minElbOutX = Mathf.Abs(outC.x) + Mathf.Lerp(0.022f, Mathf.Lerp(0.011f, 0.015f, cowT), nonXl);
+                float extraTuckM = _lateralSqueezeExtraPressM * 0.85f;
+                float minElbOutX = Mathf.Max(
+                    Mathf.Abs(outC.x) + 0.003f,
+                    Mathf.Abs(outC.x) + Mathf.Lerp(0.022f, Mathf.Lerp(0.011f, 0.015f, cowT), nonXl) - extraTuckM);
                 tgtElC.x = outSign * SoftMinAbs(Mathf.Abs(tgtElC.x), minElbOutX, guardBand);
 
-                float minWrOutX = Mathf.Abs(outC.x) * Mathf.Lerp(0.80f, Mathf.Lerp(0.72f, 0.78f, cowT), nonXl)
-                                + Mathf.Lerp(0.019f, Mathf.Lerp(0.014f, 0.016f, cowT), nonXl) - wrGuardAdj;
+                float minWrOutX = Mathf.Max(
+                    Mathf.Abs(outC.x) * 0.65f + 0.006f,
+                    Mathf.Abs(outC.x) * Mathf.Lerp(0.80f, Mathf.Lerp(0.72f, 0.78f, cowT), nonXl)
+                    + Mathf.Lerp(0.019f, Mathf.Lerp(0.014f, 0.016f, cowT), nonXl) - wrGuardAdj - extraTuckM);
                 tgtWrC.x = outSign * SoftMinAbs(Mathf.Abs(tgtWrC.x), minWrOutX, guardBand);
 
                 // Slightly align forearm Y with the lifted breast flank so the arm visibly moves with the breast mound
@@ -3559,7 +3802,7 @@ namespace VRGame.SoftBody
             // Emit strictly lateral inward GPZ_Squish contact frames (Left pushes +_chest.right, Right pushes -_chest.right)
             Vector3 pressInL = _chest.right;
             Vector3 pressInR = -_chest.right;
-            float sqIndent = 0.0045f;
+            float sqIndent = Mathf.Clamp(0.0045f + _lateralSqueezeExtraPressM, 0.0005f, 0.0180f);
 
             // Anchor squish ray center strictly INWARD of outer breast wall so only outer flanks compress smoothly
             Vector3 sqCenterC_L = new Vector3(Mathf.Max(mndC_L.x, outC_L.x + 0.055f), mndC_L.y, mndC_L.z);

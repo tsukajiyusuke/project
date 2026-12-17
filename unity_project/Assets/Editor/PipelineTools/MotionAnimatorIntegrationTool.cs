@@ -89,6 +89,12 @@ namespace VRGame.Editor.PipelineTools
             return postureMode == 1 && motionIndex == 7;
         }
 
+        public static bool IsSeizaWSitPartnerState(int postureMode, int motionIndex, string stateName = null)
+        {
+            if (IsSeizaForearmLegGrabState(postureMode, motionIndex, stateName)) return false;
+            return postureMode == 1 && motionIndex >= 0 && motionIndex <= 6;
+        }
+
         public static bool IsSupineStraddleState(int postureMode, int motionIndex, string stateName = null)
         {
             if (!string.IsNullOrEmpty(stateName) &&
@@ -316,6 +322,7 @@ namespace VRGame.Editor.PipelineTools
             {
                 var sp = specs[i];
                 bool isSupineState = IsSupineStraddleState(sp.PostureMode, sp.MotionIndex, sp.StateName);
+                bool isSeizaWSitState = IsSeizaWSitPartnerState(sp.PostureMode, sp.MotionIndex, sp.StateName);
                 float colX = sp.PostureMode * 320f + 60f;
                 float rowY = sp.MotionIndex * 75f;
                 AnimatorState st = sm.AddState(sp.StateName, new Vector3(colX, rowY, 0f));
@@ -323,8 +330,8 @@ namespace VRGame.Editor.PipelineTools
                 st.speed = 1.0f;
                 st.speedParameter = "MotionSpeed";
                 st.speedParameterActive = true;
-                // Extended-leg supine clips require FootIK=false to prevent Unity's forced 172.5 deg knee pop; all other 18 states remain true!
-                st.iKOnFeet = !isSupineState;
+                // Extended-leg supine clips & W-sit Seiza clips require FootIK=false so Unity Humanoid FootIK preserves exact floor-grounded legs!
+                st.iKOnFeet = !(isSupineState || isSeizaWSitState);
                 st.writeDefaultValues = true;
                 if (i == 0) sm.defaultState = st;
 
@@ -429,6 +436,8 @@ namespace VRGame.Editor.PipelineTools
                     selfHandBhv.stateContactMode = recMode;
                     selfHandBhv.enableExternalBreastGrab = false;
                     selfHandBhv.enableSupineFloorGuard = isSupineState;
+                    selfHandBhv.enableSeizaSupinePartner = isSeizaWSitState;
+                    selfHandBhv.seizaMotionIndex = isSeizaWSitState ? sp.MotionIndex : 0;
                     // Kneel (PostureMode == 0): Motions 1&2 = Vertical, Motions 3+ = Normal
                     // Seiza (PostureMode == 1) & Supine (PostureMode == 3): All Motions = Normal
                     selfHandBhv.cleavageSocketMode = (sp.PostureMode == 0 && sp.MotionIndex < 2)
@@ -498,6 +507,15 @@ namespace VRGame.Editor.PipelineTools
                 gpzBridge.animator = baseAnim;
                 gpzBridge.softBody = rigCtrl.softBody;
                 gpzBridge.handRig = rigCtrl;
+
+                var seizaPartnerCtrl = prefabRoot.GetComponent<SeizaSupinePartnerController>();
+                if (seizaPartnerCtrl == null) seizaPartnerCtrl = prefabRoot.AddComponent<SeizaSupinePartnerController>();
+                seizaPartnerCtrl.animator = baseAnim;
+                seizaPartnerCtrl.softBody = rigCtrl.softBody;
+                seizaPartnerCtrl.handRig = rigCtrl;
+                seizaPartnerCtrl.gpz = gpzBridge;
+                if (seizaPartnerCtrl.partnerPrefab == null)
+                    seizaPartnerCtrl.partnerPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/GameCharacters/SuperheroMale/Superhero_Male_HeadlessNoShorts_v02.prefab");
                 // Sync GPZOpenXRContactBridge anti-overdent, zero-blotch & cleavage socket defaults onto Milltina_Base.prefab
                 gpzBridge.enableCleavageDent = true;
                 gpzBridge.enableRodShadow = true;
@@ -739,6 +757,7 @@ namespace VRGame.Editor.PipelineTools
             {
                 var sp = specs[i];
                 bool isSupineState = IsSupineStraddleState(sp.PostureMode, sp.MotionIndex, sp.StateName);
+                bool isSeizaWSitState = IsSeizaWSitPartnerState(sp.PostureMode, sp.MotionIndex, sp.StateName);
                 float colX = sp.PostureMode * 320f + 60f;
                 float rowY = sp.MotionIndex * 75f;
                 AnimatorState st = sm.AddState(sp.StateName, new Vector3(colX, rowY, 0f));
@@ -746,7 +765,7 @@ namespace VRGame.Editor.PipelineTools
                 st.speed = 1.0f;
                 st.speedParameter = "MotionSpeed";
                 st.speedParameterActive = true;
-                st.iKOnFeet = !isSupineState;
+                st.iKOnFeet = !(isSupineState || isSeizaWSitState);
                 st.writeDefaultValues = true;
 
                 if (i == 0) sm.defaultState = st;
@@ -852,6 +871,8 @@ namespace VRGame.Editor.PipelineTools
                     selfHandBhv.stateContactMode = recMode;
                     selfHandBhv.enableExternalBreastGrab = false;
                     selfHandBhv.enableSupineFloorGuard = isSupineState;
+                    selfHandBhv.enableSeizaSupinePartner = isSeizaWSitState;
+                    selfHandBhv.seizaMotionIndex = isSeizaWSitState ? sp.MotionIndex : 0;
                     // Kneel (PostureMode == 0): Motions 1&2 = Vertical, Motions 3+ = Normal
                     // Seiza (PostureMode == 1) & Supine (PostureMode == 3): All Motions = Normal
                     selfHandBhv.cleavageSocketMode = (sp.PostureMode == 0 && sp.MotionIndex < 2)
@@ -922,6 +943,15 @@ namespace VRGame.Editor.PipelineTools
                 gpzBridge.animator = baseAnim;
                 gpzBridge.softBody = rigCtrl.softBody;
                 gpzBridge.handRig = rigCtrl;
+
+                var seizaPartnerCtrl = prefabRoot.GetComponent<SeizaSupinePartnerController>();
+                if (seizaPartnerCtrl == null) seizaPartnerCtrl = prefabRoot.AddComponent<SeizaSupinePartnerController>();
+                seizaPartnerCtrl.animator = baseAnim;
+                seizaPartnerCtrl.softBody = rigCtrl.softBody;
+                seizaPartnerCtrl.handRig = rigCtrl;
+                seizaPartnerCtrl.gpz = gpzBridge;
+                if (seizaPartnerCtrl.partnerPrefab == null)
+                    seizaPartnerCtrl.partnerPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/GameCharacters/SuperheroMale/Superhero_Male_HeadlessNoShorts_v02.prefab");
                 // Sync GPZOpenXRContactBridge anti-overdent, zero-blotch & cleavage socket defaults onto Milltina_Base.prefab
                 gpzBridge.enableCleavageDent = true;
                 gpzBridge.enableRodShadow = true;
@@ -1658,6 +1688,12 @@ namespace VRGame.Editor.PipelineTools
                     }
                     sb.ClearExternalBreastHolds();
                     gpz.SetExternalTwoHandBreastGrab(false);
+                    var seizaPartnerCtrl = go.GetComponent<SeizaSupinePartnerController>();
+                    if (seizaPartnerCtrl != null)
+                    {
+                        seizaPartnerCtrl.ForceClearSeizaStates();
+                        seizaPartnerCtrl.ResetBaselineToCurrentTransform();
+                    }
                     bool isLegGrabState = IsSeizaForearmLegGrabState(posture, mIdx);
                     CleavageSocketMode mode = (posture == 0 && mIdx < 2) ? CleavageSocketMode.Vertical : CleavageSocketMode.Normal;
                     HandContactMode recMode = GetRecommendedContactMode(posture, mIdx);
@@ -1751,7 +1787,13 @@ namespace VRGame.Editor.PipelineTools
 
                     Vector3 plugBaseW, plugTipW, plugAxisW = avgInsertDir;
                     float seizaBackClearCm = 0f, seizaTiltFwdDeg = 0f;
-                    if (mode == CleavageSocketMode.Vertical)
+                    if (posture == 1 && !isLegGrabState && seizaPartnerCtrl != null && seizaPartnerCtrl.isCalibrated)
+                    {
+                        seizaPartnerCtrl.GetUnifiedPlugWorldPose(seizaPartnerCtrl.DetectVariantIndex(), out plugBaseW, out plugTipW, out plugAxisW);
+                        seizaTiltFwdDeg = Mathf.Atan2(plugAxisW.z, plugAxisW.y) * Mathf.Rad2Deg;
+                        seizaBackClearCm = 0f;
+                    }
+                    else if (mode == CleavageSocketMode.Vertical)
                     {
                         // Re-step to exact minProjFrame to measure live baked sternum floor Z (zero T-pose compression error!)
                         anim.Rebind();
@@ -2048,6 +2090,7 @@ namespace VRGame.Editor.PipelineTools
                         $"SOCKET_DEPTH_DIAG[{go.name} {postureName}_{(mIdx + 1):D03} Mode={mode} Len={gpz.plugLengthMeters * 100f:F1}cm]: " +
                         $"Axis=({plugAxisW.x:+0.00;-0.00},{plugAxisW.y:+0.00;-0.00},{plugAxisW.z:+0.00;-0.00}) " +
                         $"Travel={travelCm:F2}cm Depth={minDepthCm:F2}..{maxDepthCm:F2}cm Dent={dentFrames}/{cycleFrames} | {clearTag}");
+                    if (seizaPartnerCtrl != null) seizaPartnerCtrl.ForceClearSeizaStates();
                 }
 
                 // Verify PostureMode=2 (AllFours Supine Grind) across all 3 variants with SuperheroMale v02 + Vertical Plug + Underside Squish!

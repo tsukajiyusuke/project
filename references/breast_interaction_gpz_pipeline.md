@@ -167,6 +167,10 @@
        - `PlusXL` 専用ソケット高さ補正（`GetLiveCleavageSocketWorld` の `Normal` かつ `ForearmCradleHug` のみ）: `liftTrackChest.y += 0.042f * xlT` により `13.5cm` 統一プラグの `PlugBaseY` を `0.341m`（`Cow100=0.339m` / `Cow0=0.347m` と同水準）へ揃え、`TipRelTop = +0.6cm` の均一な先端露出を実現。
      - Animator State（`SelfHandBreastStateBehaviour`）設定値:
        - `overrideContactMode = true`, `stateContactMode = HandContactMode.ForearmCradleHug`, `liftFollowGain = 1.15f`, `underLiftHeightMeters = 0.012f`, `squeezeStrength = 0.92f`, `cleavageSocketMode = CleavageSocketMode.Normal`
+4. **`Scene_Seiza` W-sit ＋ 仰向けパートナー配置（`03-0`〜`03-6` / `SeizaSupinePartnerController`）における3体型統一規約**:
+   - **3体型すべて「腕で胸下前面を押さえつけながら持ち上げる」仕様（`03-5`）**: `_forearmCradleSupinePartnerMode && _forearmCradlePressInM > 0` 時は `PlusXL` も旧「腕乗せ」ではなく下前面押し付け＋鎖骨前後角閉ループ（最大 `34°`）＋前腕直結 `44°` デュアル `GPZ_Squish` で駆動し、`PlusXL` のみ両肘を `±13.2cm` へ広げて両手の把持位置を反対肘から手首側へ `26%`（`PalmToElb ≈ 10cm`）寄せることで胸前方にスペースを作り、胸初期位置をパートナー非貫通ギリギリまで下げる。
+   - **`LateralArmSqueeze`（`03-6`）の側面潰れ**: `breastMinY >= supportPlaneY` 時は `overrideHandSquish = false` として左右前腕の外側面内向き `GPZ_Squish` を維持し、`SetLateralArmSqueezePress`（`-forearmBreastPressMm`、負値で緩和）で `Cow0` の潰れ量（`MaxPush ≈ 9mm`）を `Cow100` と揃える。
+   - **プラグ根元座標の体型別完全固定**: `SupinePartnerPlacementTool.BakeSeizaWSitClipsBatch` で `PZ1_Seiza_001..007.anim` を共通 W-sit Z 原点へベイクした上で、体型別にパートナー骨盤・体幹・`UnifiedPlugBase`（`Tilt = -10.0°`）を完全固定（`PlugDrift = 0.00mm`）し、モーション間の腰クリアランス差は Milltina 側のルート Z 補正（`milltinaRootShiftZMeters = -ShiftZ`）で吸収する。
 
 ---
 

@@ -338,8 +338,8 @@ namespace VRGame.SoftBody
             float minSepScale = 1.0f,
             float lateralSqueeze = 0f)
         {
-            _extraCradleLiftMeters = Mathf.Clamp(liftMeters, -0.025f, 0.030f);
-            _extraCradlePitchDeg = Mathf.Clamp(pitchUpDeg, -12f, 22f);
+            _extraCradleLiftMeters = Mathf.Clamp(liftMeters, -0.025f, 0.048f);
+            _extraCradlePitchDeg = Mathf.Clamp(pitchUpDeg, -12f, 26f);
             _extraInwardGatherMeters = Mathf.Clamp(inwardGatherMeters, -0.048f, 0.028f);
             _extraInwardYawDeg = Mathf.Clamp(inwardYawDeg, 0f, 44f);
             _extraMinSepScale = Mathf.Clamp(minSepScale, 0.45f, 1.0f);
