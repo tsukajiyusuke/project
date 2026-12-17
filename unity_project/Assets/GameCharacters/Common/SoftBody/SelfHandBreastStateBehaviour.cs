@@ -50,7 +50,7 @@ namespace VRGame.SoftBody
         public bool enableSupinePartnerGrabSqueeze = false;
         [Range(0f, 0.020f)] public float supinePartnerBreastRideMeters = 0.0030f;
 
-        [Header("Optional Seiza W-Sit + Unified Supine Partner Mode (PostureMode=1, MotionIndex=0..6)")]
+        [Header("Optional Lap (膝上, PostureMode=1, MotionIndex=0..6) W-Sit + Unified Supine Partner Mode")]
         public bool enableSeizaSupinePartner = false;
         [Range(0, 6)] public int seizaMotionIndex = 0;
 

@@ -95,7 +95,7 @@ namespace VRGame.SoftBody
     /// <summary>
     /// Runtime pre-SoftBody controller (DefaultExecutionOrder 11420: runs after Animator, BEFORE
     /// SelfHandBreastRigController [11500], SoftBodyBreastController [12000], and GPZOpenXRContactBridge [12600])
-    /// driving PostureMode=1 (Scene_Seiza) Motions 03-0..03-6:
+    /// driving PostureMode=1 (Scene_Lap / 膝上カテゴリ) Motions 03-0..03-6:
     ///   - Keeps the supine partner & plug root at a single unified world coordinate per body variant across 03-0..03-6
     ///   - Applies Milltina's per-motion root Z offset (-ShiftZ) and per-variant lumbar/thoracic flex delta
     ///   - Pushes approved 3-variant SoftBody/HandIK/GPZ overrides and cleans up 100% on exit so all other 14 states stay bit-identical.
