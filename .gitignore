@@ -87,6 +87,10 @@ unity_project/Assets/GameCharacters/Common/Motions/VMD_Plug*.meta
 unity_project/Assets/GameCharacters/Common/Motions/VMD_Socket*/
 unity_project/Assets/GameCharacters/Common/Motions/VMD_Socket*.meta
 
+# Temporary Unity batchmode backup folders (auto-cleaned on exit; guard against force-kill residue)
+unity_project/Assets/__Temp*/
+unity_project/Assets/__Temp*.meta
+
 # Secrets, environment files & credentials (never commit)
 .env
 .env.*

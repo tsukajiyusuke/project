@@ -1660,6 +1660,8 @@ MonoBehaviour:
   gpz: {fileID: 8762750867277383141}
   partnerPrefab: {fileID: 899464676185811940, guid: bf6a514fa23a61743adc5bea769dc26c, type: 3}
   autoSpawnPartnerInPlayMode: 1
+  showPartnerMeshInPlayMode: 1
+  rootShiftBlendDuration: 0.25
   isCalibrated: 1
   variantPartnerCalibrations:
   - variantName: cow100

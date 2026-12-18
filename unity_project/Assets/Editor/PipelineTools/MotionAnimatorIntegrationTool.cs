@@ -516,6 +516,10 @@ namespace VRGame.Editor.PipelineTools
                 seizaPartnerCtrl.gpz = gpzBridge;
                 if (seizaPartnerCtrl.partnerPrefab == null)
                     seizaPartnerCtrl.partnerPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/GameCharacters/SuperheroMale/Superhero_Male_HeadlessNoShorts_v02.prefab");
+                if (!seizaPartnerCtrl.isCalibrated || seizaPartnerCtrl.motionEntries == null || seizaPartnerCtrl.motionEntries.Length < 21)
+                {
+                    Debug.LogWarning("MOTION_INTEGRATION_WARN: SeizaSupinePartnerController is not calibrated yet; run SupinePartnerPlacementTool.BakeSeizaWSitClipsBatch.");
+                }
                 // Sync GPZOpenXRContactBridge anti-overdent, zero-blotch & cleavage socket defaults onto Milltina_Base.prefab
                 gpzBridge.enableCleavageDent = true;
                 gpzBridge.enableRodShadow = true;
@@ -952,6 +956,10 @@ namespace VRGame.Editor.PipelineTools
                 seizaPartnerCtrl.gpz = gpzBridge;
                 if (seizaPartnerCtrl.partnerPrefab == null)
                     seizaPartnerCtrl.partnerPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/GameCharacters/SuperheroMale/Superhero_Male_HeadlessNoShorts_v02.prefab");
+                if (!seizaPartnerCtrl.isCalibrated || seizaPartnerCtrl.motionEntries == null || seizaPartnerCtrl.motionEntries.Length < 21)
+                {
+                    Debug.LogWarning("MOTION_INTEGRATION_WARN: SeizaSupinePartnerController is not calibrated yet; run SupinePartnerPlacementTool.BakeSeizaWSitClipsBatch.");
+                }
                 // Sync GPZOpenXRContactBridge anti-overdent, zero-blotch & cleavage socket defaults onto Milltina_Base.prefab
                 gpzBridge.enableCleavageDent = true;
                 gpzBridge.enableRodShadow = true;

@@ -6390,7 +6390,7 @@ namespace VRGame.Editor.PipelineTools
                     long fileBytes = 0;
                     if (!diagnoseOnly)
                     {
-                        string ffmpegExe = @"D:\vr-workspace\tools\ffmpeg\bin\ffmpeg.exe";
+                        string ffmpegExe = GetArg(args, "-ffmpegPath", @"D:\vr-workspace\tools\ffmpeg\bin\ffmpeg.exe");
                         if (!File.Exists(ffmpegExe)) throw new FileNotFoundException($"Missing ffmpeg: {ffmpegExe}");
                         string outDir = Path.GetDirectoryName(outMp4Path);
                         if (!string.IsNullOrEmpty(outDir)) Directory.CreateDirectory(outDir);
@@ -10799,7 +10799,7 @@ namespace VRGame.Editor.PipelineTools
 
                                     if (doRenderMp4)
                                     {
-                                        string ffmpegExe = @"D:\vr-workspace\tools\ffmpeg\bin\ffmpeg.exe";
+                                        string ffmpegExe = GetArg(args, "-ffmpegPath", @"D:\vr-workspace\tools\ffmpeg\bin\ffmpeg.exe");
                                         if (!File.Exists(ffmpegExe)) throw new FileNotFoundException($"Missing ffmpeg: {ffmpegExe}");
                                         string inPattern = Path.Combine(tempFramesDir, "frame_%04d.png");
                                         var psi = new System.Diagnostics.ProcessStartInfo
@@ -11201,6 +11201,10 @@ namespace VRGame.Editor.PipelineTools
         /// </summary>
         public static void BakeSeizaWSitClipsBatch()
         {
+            const string tempBackupAssetFolder = "Assets/__TempSeizaPreWSitBackup";
+            Mesh tmpBake = null;
+            AnimationClip[] inMemBakedClips = null;
+            int exitCode = 1;
             try
             {
                 string[] args = Environment.GetCommandLineArgs();
@@ -11214,7 +11218,6 @@ namespace VRGame.Editor.PipelineTools
                 string backupDirDisk = Path.Combine(projectRoot, "work_unity", "backups", "seiza_pre_wsit_bake");
                 Directory.CreateDirectory(backupDirDisk);
 
-                const string tempBackupAssetFolder = "Assets/__TempSeizaPreWSitBackup";
                 EnsureAssetFolder(tempBackupAssetFolder);
 
                 AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
@@ -11284,7 +11287,7 @@ namespace VRGame.Editor.PipelineTools
 
                 // Reset bakeGo to rest bind pose to cache W-sit limb frames & bone vertex sets
                 bakeAnim.enabled = false;
-                var tmpBake = new Mesh();
+                tmpBake = new Mesh();
 
                 Transform mHipsT = bakeAnim.GetBoneTransform(HumanBodyBones.Hips);
                 Transform mSpineT = bakeAnim.GetBoneTransform(HumanBodyBones.Spine);
@@ -11499,7 +11502,7 @@ namespace VRGame.Editor.PipelineTools
                 var bakedIsAlternating = new bool[7];
                 var bakedAltMeanPalmL = new Vector3[7];
                 var bakedAltMeanPalmR = new Vector3[7];
-                var inMemBakedClips = new AnimationClip[7];
+                inMemBakedClips = new AnimationClip[7];
 
                 bakeAnim.enabled = true;
                 bakeAnim.applyRootMotion = false;
@@ -12492,7 +12495,7 @@ namespace VRGame.Editor.PipelineTools
                                 handSocketElevationDeg = sp.HandSocketElevationDeg,
                                 solvedElbowPoleDeg = solvedPoleDeg,
                                 isForearmCradleHug = (m == 5),
-                                forearmCradleMinYWorld = sp.ForearmCradleMinYWorld,
+                                forearmCradleMinYWorld = sp.ForearmCradleMinYWorld > 0f ? (sp.ForearmCradleMinYWorld - baseOriginW.y) : -1f,
                                 forearmCradleLiftMeters = sp.ForearmCradleLiftM,
                                 forearmVerticalPumpMeters = sp.ForearmVerticalPumpM,
                                 forearmBreastPressMeters = (m == 5) ? sp.ForearmBreastPressM : 0f,
@@ -12553,26 +12556,38 @@ namespace VRGame.Editor.PipelineTools
                     AssetDatabase.SaveAssets();
                 }
 
-                // Cleanup temporary AssetDatabase folder & temp mesh
-                for (int m = 0; m < 7; m++)
-                    if (inMemBakedClips[m] != null) UnityEngine.Object.DestroyImmediate(inMemBakedClips[m]);
-                UnityEngine.Object.DestroyImmediate(tmpBake);
-                if (AssetDatabase.IsValidFolder(tempBackupAssetFolder))
-                    AssetDatabase.DeleteAsset(tempBackupAssetFolder);
-                AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
-
                 Debug.Log(string.Format(CultureInfo.InvariantCulture,
                     "RESULT_JSON:{{\"status\":\"ok\",\"diagnose_only\":{0},\"baked_clips\":7,\"verified_variant_motion_pairs\":{1},\"plug_drift_mm\":0.0,\"base_prefab\":\"{2}\"}}",
                     diagnoseOnly ? "true" : "false", totalPairsVerified, basePrefabPath));
-                EditorApplication.Exit(0);
+                exitCode = 0;
             }
             catch (Exception ex)
             {
-                if (AssetDatabase.IsValidFolder("Assets/__TempSeizaPreWSitBackup"))
-                    AssetDatabase.DeleteAsset("Assets/__TempSeizaPreWSitBackup");
                 Debug.LogError("SEIZA_BAKE_WSIT_ERROR: " + ex);
-                EditorApplication.Exit(1);
+                exitCode = 1;
             }
+            finally
+            {
+                if (inMemBakedClips != null)
+                {
+                    for (int m = 0; m < inMemBakedClips.Length; m++)
+                    {
+                        if (inMemBakedClips[m] != null) UnityEngine.Object.DestroyImmediate(inMemBakedClips[m]);
+                        inMemBakedClips[m] = null;
+                    }
+                }
+                if (tmpBake != null)
+                {
+                    UnityEngine.Object.DestroyImmediate(tmpBake);
+                    tmpBake = null;
+                }
+                if (AssetDatabase.IsValidFolder(tempBackupAssetFolder))
+                {
+                    AssetDatabase.DeleteAsset(tempBackupAssetFolder);
+                    AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+                }
+            }
+            EditorApplication.Exit(exitCode);
         }
 
         private static void EnsureAssetFolder(string assetFolderPath)

@@ -111,6 +111,10 @@ namespace VRGame.SoftBody
         [Tooltip("Supine partner prefab (Superhero_Male_HeadlessNoShorts_v02.prefab) auto-spawned in PlayMode when 03-0..03-6 is active.")]
         public GameObject partnerPrefab;
         public bool autoSpawnPartnerInPlayMode = true;
+        [Tooltip("In PlayMode, toggle visual partner mesh visibility (first-person VR mode can set false while keeping unified GPZ plug dent active).")]
+        public bool showPartnerMeshInPlayMode = true;
+        [Tooltip("PlayMode root Z shift blend duration in seconds (matches Animator 0.25s crossfade; EditMode/batch stays immediate).")]
+        public float rootShiftBlendDuration = 0.25f;
 
         public bool isCalibrated = false;
         public SeizaVariantPartnerCalibration[] variantPartnerCalibrations = new SeizaVariantPartnerCalibration[3];
@@ -122,25 +126,48 @@ namespace VRGame.SoftBody
         public Vector3 LastUnifiedPlugBaseWorld { get; private set; }
         public Vector3 LastUnifiedPlugAxisWorld { get; private set; } = Vector3.up;
 
+        private sealed class SharedRuntimeRig
+        {
+            public GameObject partnerInstance;
+            public Animator partnerAnimator;
+            public Transform partnerHips;
+            public readonly Dictionary<HumanBodyBones, Transform> partnerBones = new Dictionary<HumanBodyBones, Transform>(24);
+            public GameObject plugRoot;
+            public int lastAppliedVariant = -1;
+            public int lastAppliedLegMotion = -1;
+            public SeizaSupinePartnerController activeOwner;
+            public readonly HashSet<SeizaSupinePartnerController> owners = new HashSet<SeizaSupinePartnerController>();
+        }
+
+        private static readonly Dictionary<int, SharedRuntimeRig> s_SharedRigs = new Dictionary<int, SharedRuntimeRig>();
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetSharedRigsStatic()
+        {
+            s_SharedRigs.Clear();
+        }
+
         private readonly List<SelfHandBreastStateBehaviour> _activeStates = new List<SelfHandBreastStateBehaviour>(4);
         private bool _hasBaselineTransform;
         private Vector3 _baselineLocalPos;
-        private Vector3 _baselineOriginWorld;
-        private Quaternion _baselineOriginRot = Quaternion.identity;
+        private Quaternion _baselineLocalRot = Quaternion.identity;
+
+        private float _currentAppliedRootShiftZMeters;
+        private float _rootShiftBlendStartZ;
+        private float _rootShiftBlendTargetZ;
+        private float _rootShiftBlendElapsed;
+        private bool _isRootShiftBlending;
 
         private bool _hasSavedRigDefaults;
         private float _savedSocketAzimuthDeg = 58.0f;
         private float _savedSocketElevationDeg = -32.0f;
         private Transform _savedExternalPlugTransform;
 
-        private GameObject _runtimePartnerInstance;
-        private Animator _runtimePartnerAnimator;
-        private Transform _runtimePartnerHips;
-        private readonly Dictionary<HumanBodyBones, Transform> _runtimePartnerBones = new Dictionary<HumanBodyBones, Transform>(24);
-        private GameObject _runtimePlugRoot;
-        private int _lastAppliedVariant = -1;
-        private int _lastAppliedLegMotion = -1;
-        private int _lastPreseededMotion = -1;
+        private int _sharedRigScopeKey;
+        private SharedRuntimeRig _boundSharedRig;
+        private int _lastPreseededAltKey = -1;
+        private int _lastForearmCradleSeedVariant = -1;
+        private float _lastForearmCradleSeedBaselineY = float.NaN;
 
         private Transform _spineT;
         private Transform _chestT;
@@ -155,22 +182,87 @@ namespace VRGame.SoftBody
 
         private void OnDisable()
         {
-            ForceClearSeizaStates();
+            ForceClearSeizaStates(true);
         }
 
         private void OnDestroy()
         {
-            if (_runtimePartnerInstance != null)
+            ReleaseSharedRigOwnership();
+        }
+
+        private int ComputeScopeKey()
+        {
+            if (transform.parent != null) return transform.parent.GetInstanceID();
+            return gameObject.scene.IsValid() ? gameObject.scene.handle : GetInstanceID();
+        }
+
+        private SharedRuntimeRig AcquireSharedRig()
+        {
+            int key = ComputeScopeKey();
+            if (_boundSharedRig != null && _sharedRigScopeKey == key)
             {
-                if (Application.isPlaying) Destroy(_runtimePartnerInstance);
-                else DestroyImmediate(_runtimePartnerInstance);
-                _runtimePartnerInstance = null;
+                _boundSharedRig.owners.Add(this);
+                return _boundSharedRig;
             }
-            if (_runtimePlugRoot != null)
+
+            if (_boundSharedRig != null)
             {
-                if (Application.isPlaying) Destroy(_runtimePlugRoot);
-                else DestroyImmediate(_runtimePlugRoot);
-                _runtimePlugRoot = null;
+                ReleaseSharedRigOwnership();
+            }
+
+            if (!s_SharedRigs.TryGetValue(key, out SharedRuntimeRig rig) || rig == null)
+            {
+                rig = new SharedRuntimeRig();
+                s_SharedRigs[key] = rig;
+            }
+            rig.owners.Add(this);
+            _sharedRigScopeKey = key;
+            _boundSharedRig = rig;
+            return rig;
+        }
+
+        private void ReleaseSharedRigOwnership()
+        {
+            if (_boundSharedRig == null) return;
+
+            SharedRuntimeRig rig = _boundSharedRig;
+            int key = _sharedRigScopeKey;
+            _boundSharedRig = null;
+            _sharedRigScopeKey = 0;
+
+            rig.owners.Remove(this);
+            rig.owners.RemoveWhere(o => o == null);
+            if (rig.activeOwner == this)
+            {
+                rig.activeOwner = null;
+                if (rig.partnerInstance != null) rig.partnerInstance.SetActive(false);
+                if (rig.plugRoot != null) rig.plugRoot.SetActive(false);
+            }
+
+            if (rig.owners.Count == 0)
+            {
+                if (rig.partnerInstance != null)
+                {
+                    if (Application.isPlaying) Destroy(rig.partnerInstance);
+                    else DestroyImmediate(rig.partnerInstance);
+                    rig.partnerInstance = null;
+                }
+                if (rig.plugRoot != null)
+                {
+                    if (Application.isPlaying) Destroy(rig.plugRoot);
+                    else DestroyImmediate(rig.plugRoot);
+                    rig.plugRoot = null;
+                }
+                s_SharedRigs.Remove(key);
+            }
+        }
+
+        public void SetShowPartnerMeshInPlayMode(bool show)
+        {
+            showPartnerMeshInPlayMode = show;
+            if (!show && _boundSharedRig != null && _boundSharedRig.activeOwner == this && _boundSharedRig.partnerInstance != null)
+            {
+                _boundSharedRig.partnerInstance.SetActive(false);
             }
         }
 
@@ -217,17 +309,17 @@ namespace VRGame.SoftBody
 
         public bool GetUnifiedPlugWorldPose(int variantIndex, out Vector3 plugBaseWorld, out Vector3 plugTipWorld, out Vector3 plugAxisWorld)
         {
-            EnsureBaselineCaptured();
+            GetBaselineWorldPose(out Vector3 baselineOriginW, out Quaternion baselineRotW);
             var cal = GetPartnerCalibration(variantIndex);
             if (cal == null || !isCalibrated)
             {
-                plugBaseWorld = _baselineOriginWorld + new Vector3(0f, 0.20f, -0.06f);
-                plugAxisWorld = Vector3.up;
+                plugBaseWorld = baselineOriginW + baselineRotW * new Vector3(0f, 0.20f, -0.06f);
+                plugAxisWorld = baselineRotW * Vector3.up;
                 plugTipWorld = plugBaseWorld + plugAxisWorld * 0.135f;
                 return false;
             }
-            plugBaseWorld = _baselineOriginWorld + _baselineOriginRot * cal.unifiedPlugBaseLocal;
-            Vector3 ax = (_baselineOriginRot * cal.unifiedPlugAxisLocal);
+            plugBaseWorld = baselineOriginW + baselineRotW * cal.unifiedPlugBaseLocal;
+            Vector3 ax = (baselineRotW * cal.unifiedPlugAxisLocal);
             plugAxisWorld = ax.sqrMagnitude > 1e-6f ? ax.normalized : Vector3.up;
             plugTipWorld = plugBaseWorld + plugAxisWorld * Mathf.Max(0.08f, cal.plugLengthMeters);
             return true;
@@ -237,8 +329,7 @@ namespace VRGame.SoftBody
         {
             if (_hasBaselineTransform) return;
             _baselineLocalPos = transform.localPosition;
-            _baselineOriginWorld = transform.position;
-            _baselineOriginRot = transform.rotation;
+            _baselineLocalRot = transform.localRotation;
             _hasBaselineTransform = true;
 
             if (!_hasSavedRigDefaults && handRig != null)
@@ -247,15 +338,84 @@ namespace VRGame.SoftBody
                 _savedSocketElevationDeg = handRig.socketElevationDeg;
                 _hasSavedRigDefaults = true;
             }
-            if (gpz != null && _savedExternalPlugTransform == null && (_runtimePlugRoot == null || gpz.worldPlugTransform != _runtimePlugRoot.transform))
+            if (gpz != null && _savedExternalPlugTransform == null)
             {
-                _savedExternalPlugTransform = gpz.worldPlugTransform;
+                Transform sharedPlugT = (_boundSharedRig != null && _boundSharedRig.plugRoot != null) ? _boundSharedRig.plugRoot.transform : null;
+                if (gpz.worldPlugTransform != sharedPlugT)
+                {
+                    _savedExternalPlugTransform = gpz.worldPlugTransform;
+                }
             }
+        }
+
+        private void GetBaselineWorldPose(out Vector3 originWorld, out Quaternion rotWorld)
+        {
+            EnsureBaselineCaptured();
+            if (transform.parent != null)
+            {
+                originWorld = transform.parent.TransformPoint(_baselineLocalPos);
+                rotWorld = transform.parent.rotation * _baselineLocalRot;
+            }
+            else
+            {
+                originWorld = _baselineLocalPos;
+                rotWorld = _baselineLocalRot;
+            }
+        }
+
+        private void ApplyRootShiftZ(float targetZ, float dt, bool immediate)
+        {
+            EnsureBaselineCaptured();
+            if (!Application.isPlaying || immediate || rootShiftBlendDuration <= 1e-4f)
+            {
+                _currentAppliedRootShiftZMeters = targetZ;
+                _rootShiftBlendStartZ = targetZ;
+                _rootShiftBlendTargetZ = targetZ;
+                _rootShiftBlendElapsed = 0f;
+                _isRootShiftBlending = false;
+            }
+            else
+            {
+                if (Mathf.Abs(targetZ - _rootShiftBlendTargetZ) > 1e-5f)
+                {
+                    _rootShiftBlendStartZ = _currentAppliedRootShiftZMeters;
+                    _rootShiftBlendTargetZ = targetZ;
+                    _rootShiftBlendElapsed = 0f;
+                    _isRootShiftBlending = Mathf.Abs(targetZ - _currentAppliedRootShiftZMeters) > 1e-5f;
+                }
+
+                if (_isRootShiftBlending)
+                {
+                    _rootShiftBlendElapsed += Mathf.Max(0f, dt);
+                    float u = Mathf.Clamp01(_rootShiftBlendElapsed / rootShiftBlendDuration);
+                    float smooth = u * u * (3f - 2f * u);
+                    _currentAppliedRootShiftZMeters = Mathf.Lerp(_rootShiftBlendStartZ, _rootShiftBlendTargetZ, smooth);
+                    if (u >= 1f)
+                    {
+                        _currentAppliedRootShiftZMeters = _rootShiftBlendTargetZ;
+                        _isRootShiftBlending = false;
+                    }
+                }
+            }
+
+            GetBaselineWorldPose(out _, out Quaternion baselineRotW);
+            Vector3 shiftWorld = baselineRotW * new Vector3(0f, 0f, _currentAppliedRootShiftZMeters);
+            if (transform.parent != null)
+                transform.localPosition = _baselineLocalPos + transform.parent.InverseTransformVector(shiftWorld);
+            else
+                transform.localPosition = _baselineLocalPos + shiftWorld;
+            LastAppliedRootShiftZMeters = _currentAppliedRootShiftZMeters;
         }
 
         public void ResetBaselineToCurrentTransform()
         {
             _hasBaselineTransform = false;
+            _currentAppliedRootShiftZMeters = 0f;
+            _rootShiftBlendStartZ = 0f;
+            _rootShiftBlendTargetZ = 0f;
+            _rootShiftBlendElapsed = 0f;
+            _isRootShiftBlending = false;
+            LastAppliedRootShiftZMeters = 0f;
             EnsureBaselineCaptured();
         }
 
@@ -291,29 +451,37 @@ namespace VRGame.SoftBody
         {
             if (state != null) _activeStates.Remove(state);
             if (_activeStates.Count > 0) return false;
-            DeactivateAndClearOverrides();
+            DeactivateAndClearOverrides(false);
             return true;
         }
 
-        public void ForceClearSeizaStates()
+        public void ForceClearSeizaStates(bool immediateRootReset = false)
         {
             _activeStates.Clear();
-            if (SeizaPartnerActive || LastAppliedRootShiftZMeters != 0f || _runtimePartnerInstance != null)
-                DeactivateAndClearOverrides();
+            bool hasSharedActive = _boundSharedRig != null && _boundSharedRig.activeOwner == this;
+            if (SeizaPartnerActive || LastAppliedRootShiftZMeters != 0f || _isRootShiftBlending || hasSharedActive)
+                DeactivateAndClearOverrides(immediateRootReset);
         }
 
-        private void DeactivateAndClearOverrides()
+        private void DeactivateAndClearOverrides(bool immediateRootReset)
         {
             SeizaPartnerActive = false;
             ActiveMotionIndex = -1;
-            _lastPreseededMotion = -1;
-            _lastAppliedVariant = -1;
-            _lastAppliedLegMotion = -1;
+            _lastPreseededAltKey = -1;
+            _lastForearmCradleSeedVariant = -1;
+            _lastForearmCradleSeedBaselineY = float.NaN;
 
             if (_hasBaselineTransform)
             {
-                transform.localPosition = _baselineLocalPos;
-                LastAppliedRootShiftZMeters = 0f;
+                if (!Application.isPlaying || immediateRootReset || rootShiftBlendDuration <= 1e-4f)
+                {
+                    ApplyRootShiftZ(0f, 0f, true);
+                }
+                else
+                {
+                    // Start smooth PlayMode return to baseline Z=0 (stepped in LateUpdate while inactive).
+                    ApplyRootShiftZ(0f, 0f, false);
+                }
             }
 
             if (softBody != null)
@@ -341,26 +509,39 @@ namespace VRGame.SoftBody
             {
                 gpz.ClearExternalDentOverride();
                 gpz.SetExternalUndersideSquishPlane(false);
-                if (_runtimePlugRoot != null && gpz.worldPlugTransform == _runtimePlugRoot.transform)
+                Transform sharedPlugT = (_boundSharedRig != null && _boundSharedRig.plugRoot != null) ? _boundSharedRig.plugRoot.transform : null;
+                if (sharedPlugT != null && gpz.worldPlugTransform == sharedPlugT)
                 {
                     gpz.worldPlugTransform = _savedExternalPlugTransform;
                 }
             }
-            if (_runtimePartnerInstance != null) _runtimePartnerInstance.SetActive(false);
-            if (_runtimePlugRoot != null) _runtimePlugRoot.SetActive(false);
+            if (_boundSharedRig != null && _boundSharedRig.activeOwner == this)
+            {
+                _boundSharedRig.activeOwner = null;
+                _boundSharedRig.lastAppliedVariant = -1;
+                _boundSharedRig.lastAppliedLegMotion = -1;
+                if (_boundSharedRig.partnerInstance != null) _boundSharedRig.partnerInstance.SetActive(false);
+                if (_boundSharedRig.plugRoot != null) _boundSharedRig.plugRoot.SetActive(false);
+            }
         }
 
         private void LateUpdate()
         {
-            if (!SeizaPartnerActive) return;
-            StepPreSoftBody(Time.deltaTime);
+            if (SeizaPartnerActive)
+            {
+                StepPreSoftBody(Time.deltaTime);
+            }
+            else if (_hasBaselineTransform && (_isRootShiftBlending || Mathf.Abs(_currentAppliedRootShiftZMeters) > 1e-5f))
+            {
+                ApplyRootShiftZ(0f, Time.deltaTime, false);
+            }
         }
 
         public void StepPreSoftBody(float dt)
         {
             if (!SeizaPartnerActive || !isCalibrated) return;
             CacheReferences();
-            EnsureBaselineCaptured();
+            GetBaselineWorldPose(out Vector3 baselineOriginW, out Quaternion baselineRotW);
 
             int vIdx = DetectVariantIndex();
             int mIdx = Mathf.Clamp(ActiveMotionIndex, 0, 6);
@@ -369,23 +550,20 @@ namespace VRGame.SoftBody
             if (entry == null || pCal == null) return;
 
             // 1. Shift Milltina along baseline local Z by -(shiftZ - partnerRefShiftZ) so the supine partner & plug stay 100% fixed!
-            Vector3 shiftWorld = _baselineOriginRot * new Vector3(0f, 0f, entry.milltinaRootShiftZMeters);
-            if (transform.parent != null)
-                transform.localPosition = _baselineLocalPos + transform.parent.InverseTransformVector(shiftWorld);
-            else
-                transform.localPosition = _baselineLocalPos + shiftWorld;
-            LastAppliedRootShiftZMeters = entry.milltinaRootShiftZMeters;
+            //    PlayMode smoothly blends across Animator's ~0.25s crossfade; EditMode/batch stays immediate & deterministic.
+            ApplyRootShiftZ(entry.milltinaRootShiftZMeters, dt, false);
 
             // 2. Apply variant-specific Spine / Thoracic flex delta (0 deg on Cow100; approved deltas on Cow0 / PlusXL)
             if (Mathf.Abs(entry.deltaLumbarFlexDeg) > 1e-3f && _spineT != null)
             {
-                _spineT.rotation = Quaternion.AngleAxis(entry.deltaLumbarFlexDeg, _baselineOriginRot * Vector3.right) * _spineT.rotation;
+                Vector3 rightAx = baselineRotW * Vector3.right;
+                _spineT.rotation = Quaternion.AngleAxis(entry.deltaLumbarFlexDeg, rightAx) * _spineT.rotation;
                 if (_headT != null)
-                    _headT.rotation = Quaternion.AngleAxis(-entry.deltaLumbarFlexDeg * 0.72f, _baselineOriginRot * Vector3.right) * _headT.rotation;
+                    _headT.rotation = Quaternion.AngleAxis(-entry.deltaLumbarFlexDeg * 0.72f, rightAx) * _headT.rotation;
             }
             if (Mathf.Abs(entry.deltaThoracicFlexDeg) > 1e-3f && _chestT != null)
             {
-                Vector3 rightAx = _baselineOriginRot * Vector3.right;
+                Vector3 rightAx = baselineRotW * Vector3.right;
                 if (_upperChestT != null)
                 {
                     _chestT.rotation = Quaternion.AngleAxis(entry.deltaThoracicFlexDeg * 0.65f, rightAx) * _chestT.rotation;
@@ -420,16 +598,17 @@ namespace VRGame.SoftBody
 
                 if (entry.isAlternatingLR)
                 {
-                    if (_lastPreseededMotion != (vIdx * 16 + mIdx))
+                    int altKey = vIdx * 16 + mIdx;
+                    if (_lastPreseededAltKey != altKey)
                     {
                         softBody.PreseedSelfGrabPalmAnchors(entry.altMeanPalmChestL, entry.altMeanPalmChestR);
-                        _lastPreseededMotion = vIdx * 16 + mIdx;
+                        _lastPreseededAltKey = altKey;
                     }
                 }
-                else if (_lastPreseededMotion >= 0 && !entry.isForearmCradleHug)
+                else if (_lastPreseededAltKey >= 0)
                 {
                     softBody.ClearPreseededSelfGrabPalmAnchors();
-                    _lastPreseededMotion = -1;
+                    _lastPreseededAltKey = -1;
                 }
             }
 
@@ -450,22 +629,30 @@ namespace VRGame.SoftBody
 
                 if (entry.isForearmCradleHug)
                 {
-                    // Re-seed forearm pump base floor ONLY when entering 03-5 or switching variant!
-                    if (_lastPreseededMotion != (100 + vIdx))
+                    // Re-seed forearm pump base floor ONLY when entering 03-5, switching variant, or parent baseline Y moves!
+                    bool baseYChanged = float.IsNaN(_lastForearmCradleSeedBaselineY) || Mathf.Abs(_lastForearmCradleSeedBaselineY - baselineOriginW.y) > 1e-4f;
+                    if (_lastForearmCradleSeedVariant != vIdx || baseYChanged)
                     {
+                        float minYWorld = entry.forearmCradleMinYWorld > 0f ? (baselineOriginW.y + entry.forearmCradleMinYWorld) : -1f;
                         handRig.SetForearmCradleSupinePartnerMode(
                             true,
-                            entry.forearmCradleMinYWorld > 0f ? entry.forearmCradleMinYWorld : -1f,
+                            minYWorld,
                             entry.forearmCradleLiftMeters,
                             entry.forearmVerticalPumpMeters,
                             entry.forearmBreastPressMeters);
-                        _lastPreseededMotion = 100 + vIdx;
+                        _lastForearmCradleSeedVariant = vIdx;
+                        _lastForearmCradleSeedBaselineY = baselineOriginW.y;
                     }
                     handRig.SetForearmCradlePumpPhase(pump01);
                     handRig.SetLateralArmSqueezePress(0f);
                 }
                 else
                 {
+                    if (_lastForearmCradleSeedVariant >= 0)
+                    {
+                        _lastForearmCradleSeedVariant = -1;
+                        _lastForearmCradleSeedBaselineY = float.NaN;
+                    }
                     handRig.ClearForearmCradleSupinePartnerMode();
                     handRig.SetLateralArmSqueezePress(entry.isLateralArmSqueeze ? entry.lateralSqueezeExtraPressMeters : 0f);
                 }
@@ -487,7 +674,7 @@ namespace VRGame.SoftBody
             // 5. Partner support plane & optional PlayMode supine partner + fixed unified plug placement
             if (entry.supportPlaneYMeters > 0.05f)
             {
-                float worldSupportY = _baselineOriginWorld.y + entry.supportPlaneYMeters;
+                float worldSupportY = baselineOriginW.y + entry.supportPlaneYMeters;
                 if (softBody != null) softBody.SetExternalSupportSurface(worldSupportY, 0.20f, 0.25f);
                 const float kUnderSpreadBulge = 0.36f;
                 bool ovrHands = entry.overrideHandSquishWithPartner;
@@ -507,79 +694,101 @@ namespace VRGame.SoftBody
 
             if (Application.isPlaying && autoSpawnPartnerInPlayMode)
             {
-                EnsureAndPosePlayModePartnerAndPlug(vIdx, mIdx, pCal, entry, plugBaseW, plugAxisW);
+                EnsureAndPosePlayModePartnerAndPlug(vIdx, mIdx, pCal, entry, baselineOriginW, baselineRotW, plugBaseW, plugAxisW);
             }
         }
 
-        private void EnsureAndPosePlayModePartnerAndPlug(int vIdx, int mIdx, SeizaVariantPartnerCalibration pCal, SeizaMotionVariantEntry entry, Vector3 plugBaseW, Vector3 plugAxisW)
+        private void EnsureAndPosePlayModePartnerAndPlug(
+            int vIdx,
+            int mIdx,
+            SeizaVariantPartnerCalibration pCal,
+            SeizaMotionVariantEntry entry,
+            Vector3 baselineOriginW,
+            Quaternion baselineRotW,
+            Vector3 plugBaseW,
+            Vector3 plugAxisW)
         {
-            if (partnerPrefab != null && _runtimePartnerInstance == null)
+            SharedRuntimeRig rig = AcquireSharedRig();
+            rig.activeOwner = this;
+
+            if (showPartnerMeshInPlayMode)
             {
-                _runtimePartnerInstance = Instantiate(partnerPrefab);
-                _runtimePartnerInstance.name = "SeizaSupinePartner_Runtime";
-                _runtimePartnerAnimator = _runtimePartnerInstance.GetComponentInChildren<Animator>(true);
-                if (_runtimePartnerAnimator != null)
+                if (partnerPrefab != null && rig.partnerInstance == null)
                 {
-                    _runtimePartnerAnimator.enabled = false;
-                    _runtimePartnerBones.Clear();
-                    if (_runtimePartnerAnimator.isHuman)
+                    rig.partnerInstance = transform.parent != null
+                        ? Instantiate(partnerPrefab, transform.parent)
+                        : Instantiate(partnerPrefab);
+                    rig.partnerInstance.name = "SeizaSupinePartner_Runtime";
+                    rig.partnerAnimator = rig.partnerInstance.GetComponentInChildren<Animator>(true);
+                    if (rig.partnerAnimator != null)
                     {
-                        _runtimePartnerHips = _runtimePartnerAnimator.GetBoneTransform(HumanBodyBones.Hips);
-                        foreach (HumanBodyBones b in Enum.GetValues(typeof(HumanBodyBones)))
+                        rig.partnerAnimator.enabled = false;
+                        rig.partnerBones.Clear();
+                        if (rig.partnerAnimator.isHuman)
                         {
-                            if (b < 0 || b >= HumanBodyBones.LastBone) continue;
-                            Transform bt = _runtimePartnerAnimator.GetBoneTransform(b);
-                            if (bt != null) _runtimePartnerBones[b] = bt;
+                            rig.partnerHips = rig.partnerAnimator.GetBoneTransform(HumanBodyBones.Hips);
+                            foreach (HumanBodyBones b in Enum.GetValues(typeof(HumanBodyBones)))
+                            {
+                                if (b < 0 || b >= HumanBodyBones.LastBone) continue;
+                                Transform bt = rig.partnerAnimator.GetBoneTransform(b);
+                                if (bt != null) rig.partnerBones[b] = bt;
+                            }
                         }
                     }
+                    rig.lastAppliedVariant = -1;
+                    rig.lastAppliedLegMotion = -1;
                 }
-                _lastAppliedVariant = -1;
-                _lastAppliedLegMotion = -1;
-            }
 
-            if (_runtimePartnerInstance != null)
-            {
-                if (!_runtimePartnerInstance.activeSelf) _runtimePartnerInstance.SetActive(true);
-                if (_lastAppliedVariant != vIdx)
+                if (rig.partnerInstance != null)
                 {
-                    _runtimePartnerInstance.transform.SetPositionAndRotation(
-                        _baselineOriginWorld + _baselineOriginRot * pCal.partnerRootLocalPos,
-                        _baselineOriginRot * pCal.partnerRootLocalRot);
-                    if (_runtimePartnerHips != null)
-                        _runtimePartnerHips.localPosition = pCal.partnerHipsLocalPos;
-                    if (pCal.bonePoses != null)
+                    if (!rig.partnerInstance.activeSelf) rig.partnerInstance.SetActive(true);
+                    rig.partnerInstance.transform.SetPositionAndRotation(
+                        baselineOriginW + baselineRotW * pCal.partnerRootLocalPos,
+                        baselineRotW * pCal.partnerRootLocalRot);
+
+                    if (rig.lastAppliedVariant != vIdx)
                     {
-                        for (int i = 0; i < pCal.bonePoses.Length; i++)
+                        if (rig.partnerHips != null)
+                            rig.partnerHips.localPosition = pCal.partnerHipsLocalPos;
+                        if (pCal.bonePoses != null)
                         {
-                            if (_runtimePartnerBones.TryGetValue(pCal.bonePoses[i].bone, out Transform bt) && bt != null)
-                                bt.localRotation = pCal.bonePoses[i].localRotation;
+                            for (int i = 0; i < pCal.bonePoses.Length; i++)
+                            {
+                                if (rig.partnerBones.TryGetValue(pCal.bonePoses[i].bone, out Transform bt) && bt != null)
+                                    bt.localRotation = pCal.bonePoses[i].localRotation;
+                            }
                         }
+                        rig.lastAppliedVariant = vIdx;
+                        rig.lastAppliedLegMotion = -1;
                     }
-                    _lastAppliedVariant = vIdx;
-                    _lastAppliedLegMotion = -1;
-                }
-                if (_lastAppliedLegMotion != mIdx && entry != null && entry.legBonePoses != null && entry.legBonePoses.Length > 0)
-                {
-                    for (int i = 0; i < entry.legBonePoses.Length; i++)
+                    if (rig.lastAppliedLegMotion != mIdx && entry != null && entry.legBonePoses != null && entry.legBonePoses.Length > 0)
                     {
-                        if (_runtimePartnerBones.TryGetValue(entry.legBonePoses[i].bone, out Transform bt) && bt != null)
-                            bt.localRotation = entry.legBonePoses[i].localRotation;
+                        for (int i = 0; i < entry.legBonePoses.Length; i++)
+                        {
+                            if (rig.partnerBones.TryGetValue(entry.legBonePoses[i].bone, out Transform bt) && bt != null)
+                                bt.localRotation = entry.legBonePoses[i].localRotation;
+                        }
+                        rig.lastAppliedLegMotion = mIdx;
                     }
-                    _lastAppliedLegMotion = mIdx;
                 }
+            }
+            else if (rig.partnerInstance != null && rig.partnerInstance.activeSelf)
+            {
+                rig.partnerInstance.SetActive(false);
             }
 
-            if (_runtimePlugRoot == null)
+            if (rig.plugRoot == null)
             {
-                _runtimePlugRoot = new GameObject("SeizaUnifiedPlug_Runtime");
+                rig.plugRoot = new GameObject("SeizaUnifiedPlug_Runtime");
+                if (transform.parent != null) rig.plugRoot.transform.SetParent(transform.parent, true);
             }
-            if (!_runtimePlugRoot.activeSelf) _runtimePlugRoot.SetActive(true);
-            _runtimePlugRoot.transform.SetPositionAndRotation(plugBaseW, Quaternion.LookRotation(plugAxisW, _baselineOriginRot * Vector3.forward));
+            if (!rig.plugRoot.activeSelf) rig.plugRoot.SetActive(true);
+            rig.plugRoot.transform.SetPositionAndRotation(plugBaseW, Quaternion.LookRotation(plugAxisW, baselineRotW * Vector3.forward));
             if (gpz != null)
             {
-                if (_savedExternalPlugTransform == null && gpz.worldPlugTransform != _runtimePlugRoot.transform)
+                if (_savedExternalPlugTransform == null && gpz.worldPlugTransform != rig.plugRoot.transform)
                     _savedExternalPlugTransform = gpz.worldPlugTransform;
-                gpz.worldPlugTransform = _runtimePlugRoot.transform;
+                gpz.worldPlugTransform = rig.plugRoot.transform;
             }
         }
 
