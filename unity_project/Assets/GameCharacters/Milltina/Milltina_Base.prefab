@@ -1532,6 +1532,13 @@ MonoBehaviour:
   dentShape: 1.5
   dentInside: 0.65
   dentSinkMeters: 0.004
+  useRealDentMode: 1
+  realRadiusScale: 1
+  realMarginMeters: 0.003
+  realSoftnessMeters: 0.02
+  realMaxDepthMeters: 0.05
+  realBreastFadeStartMeters: 0.02
+  realBreastFadeEndMeters: 0.05
   nipplePlugLengthMeters: 0.08
   nipplePlugRadiusMeters: 0.014
   nippleDentReachMeters: 0.125

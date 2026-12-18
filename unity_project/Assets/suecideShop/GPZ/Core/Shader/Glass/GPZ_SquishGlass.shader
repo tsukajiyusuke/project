@@ -1,7 +1,3 @@
-// GPZ_Squish のすりガラス。
-// 後ろの景色を GrabPass で取り、深度テクスチャで「ガラスから後ろの物までの距離」を測って、離れているほど強くボカす。
-// ガラスにくっついた所はくっきり、離れた所はぼんやり見える。深度テクスチャが無い時は、全体を同じだけボカす。
-// GPZ の深度用ライト（GPZ / GPZ_Shadow の「深度用ライトを同梱する」）があれば、深度テクスチャは出る。
 Shader "GPZ Squish/Frosted Glass"
 {
     Properties
@@ -37,7 +33,6 @@ Shader "GPZ Squish/Frosted Glass"
 
             UNITY_DECLARE_SCREENSPACE_TEXTURE(_GPZSquishGlassGrab);
             float4 _GPZSquishGlassGrab_TexelSize;
-            // 深度は実寸（GetDimensions）で読みたいので、D3D11 ではテクスチャとして宣言する
             #if defined(SHADER_API_D3D11)
                 #if defined(UNITY_STEREO_INSTANCING_ENABLED) || defined(UNITY_STEREO_MULTIVIEW_ENABLED)
                     Texture2DArray _CameraDepthTexture;
@@ -100,9 +95,6 @@ Shader "GPZ Squish/Frosted Glass"
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
                 float2 guv = i.grab.xy / i.grab.w;
 
-                // 後ろの物までの距離（m）。深度テクスチャが無い時は一定のボケ
-                // VRChat の VR では、深度テクスチャが左右の目を横に並べた 2 倍幅で、_ScreenParams は片目ぶん。
-                // 画面 UV（片目の 0〜1）で読むと別の場所の深度になるので、SV_Position のピクセル ÷ 深度テクスチャの実寸で読む
                 float2 depthSize = _CameraDepthTexture_TexelSize.zw;
                 #if defined(SHADER_API_D3D11)
                     #if defined(UNITY_STEREO_INSTANCING_ENABLED) || defined(UNITY_STEREO_MULTIVIEW_ENABLED)
@@ -138,11 +130,9 @@ Shader "GPZ Squish/Frosted Glass"
                     t = _NoDepthBlur;
                 }
 
-                // ボケの半径: 1 m 先で _BlurMax（m）相当の広がり → 画面の割合へ（近いほど大きく見える）
                 float radius = t * _BlurMax / max(i.eyeDepth, 0.05) * UNITY_MATRIX_P._m11 * 0.5;
                 float2 aspect = float2(_ScreenParams.y / _ScreenParams.x, 1.0);
 
-                // 12 点のディスク（回転はピクセルごとのノイズで散らす）
                 float rot = Hash(i.pos.xy) * 6.2831853;
                 float2x2 R = float2x2(cos(rot), -sin(rot), sin(rot), cos(rot));
                 static const float2 disk[12] =
@@ -162,11 +152,9 @@ Shader "GPZ Squish/Frosted Glass"
                 }
                 col /= wsum;
 
-                // すりガラスの曇り（色）と細かい粒
                 float grain = (Hash(floor(i.uv * 512.0)) - 0.5) * 0.06 * _Grain;
                 col = lerp(col, _Tint.rgb, _Tint.a * (0.35 + 0.65 * t)) + grain;
 
-                // ふち
                 float2 e = min(i.uv, 1.0 - i.uv);
                 float edge = 1.0 - smoothstep(0.0, max(_EdgeWidth, 1e-4), min(e.x, e.y));
                 col = lerp(col, _EdgeColor.rgb, edge * _EdgeColor.a);

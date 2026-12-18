@@ -27,12 +27,12 @@ namespace lilToon
             ("sGPZSSAO", new[]
             {
                 "_GPZ_AOEnable", "_GPZ_AOIntensity", "_GPZ_AORadius", "_GPZ_AOSamples", "_GPZ_AOBias", "_GPZ_AORange",
-                "_GPZ_AOCone", "_GPZ_AOJitter", "_GPZ_AOPower", "_GPZ_AOSoft",
+                "_GPZ_AOCone", "_GPZ_AOJitter", "_GPZ_AOPower", "_GPZ_AOSoft", "_GPZ_AOMode", "_GPZ_AOWide",
             }),
             ("sGPZContact", new[]
             {
                 "_GPZ_CSEnable", "_GPZ_CSIntensity", "_GPZ_CSLength", "_GPZ_CSSteps", "_GPZ_CSThickness", "_GPZ_CSReject",
-                "_GPZ_CSBias", "_GPZ_CSLightMode", "_GPZ_CSDir", "_GPZ_CSNormalBias", "_GPZ_CSSoft",
+                "_GPZ_CSBias", "_GPZ_CSLightMode", "_GPZ_CSDir", "_GPZ_CSNormalBias", "_GPZ_CSSoft", "_GPZ_CSTipFade",
             }),
             ("sGPZRod", new[]
             {
