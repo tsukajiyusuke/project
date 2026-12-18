@@ -522,6 +522,13 @@ namespace VRGame.Editor.PipelineTools
                 }
                 // Sync GPZOpenXRContactBridge anti-overdent, zero-blotch & cleavage socket defaults onto Milltina_Base.prefab
                 gpzBridge.enableCleavageDent = true;
+                gpzBridge.useRealDentMode = true;
+                gpzBridge.realRadiusScale = 1.0f;
+                gpzBridge.realMarginMeters = 0.003f;
+                gpzBridge.realSoftnessMeters = 0.020f;
+                gpzBridge.realMaxDepthMeters = 0.050f;
+                gpzBridge.realBreastFadeStartMeters = 0.020f;
+                gpzBridge.realBreastFadeEndMeters = 0.050f;
                 gpzBridge.enableRodShadow = true;
                 gpzBridge.enableSoftPlugTilt = false;
                 gpzBridge.plugLengthMeters = 0.135f;
@@ -962,6 +969,13 @@ namespace VRGame.Editor.PipelineTools
                 }
                 // Sync GPZOpenXRContactBridge anti-overdent, zero-blotch & cleavage socket defaults onto Milltina_Base.prefab
                 gpzBridge.enableCleavageDent = true;
+                gpzBridge.useRealDentMode = true;
+                gpzBridge.realRadiusScale = 1.0f;
+                gpzBridge.realMarginMeters = 0.003f;
+                gpzBridge.realSoftnessMeters = 0.020f;
+                gpzBridge.realMaxDepthMeters = 0.050f;
+                gpzBridge.realBreastFadeStartMeters = 0.020f;
+                gpzBridge.realBreastFadeEndMeters = 0.050f;
                 gpzBridge.enableRodShadow = true;
                 gpzBridge.enableSoftPlugTilt = false;
                 gpzBridge.plugLengthMeters = 0.135f;
@@ -2456,8 +2470,10 @@ namespace VRGame.Editor.PipelineTools
                 if (mat.HasProperty("_GPZ_CSNormalBias")) mat.SetFloat("_GPZ_CSNormalBias", 0.4f);
                 if (mat.HasProperty("_GPZ_CSSoft")) mat.SetFloat("_GPZ_CSSoft", 0.70f);
 
-                // Enable Cleavage Dent, Rod Shadow, Touch, Squish, and Occ (SSAO + ContactShadow); keep Light off until needed
+                // Enable Cleavage Dent, GPZ_Real, Rod Shadow, Touch, Squish, and Occ (SSAO + ContactShadow); keep Light off until needed
                 mat.DisableKeyword("GPZ_NO_DENT");
+                mat.DisableKeyword("GPZ_NO_REAL");
+                mat.EnableKeyword("GPZ_REAL");
                 mat.DisableKeyword("GPZ_NO_TOUCH");
                 mat.DisableKeyword("GPZ_NO_SQUISH");
                 mat.DisableKeyword("GPZ_NO_OCC");

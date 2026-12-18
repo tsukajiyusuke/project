@@ -12590,6 +12590,509 @@ namespace VRGame.Editor.PipelineTools
             EditorApplication.Exit(exitCode);
         }
 
+        /// <summary>
+        /// Production-runtime preview & numeric verification for Scene_Lap (03-0..03-6) driven directly by
+        /// Milltina_Base.prefab's calibrated SeizaSupinePartnerController + CharacterMotionController.controller.
+        /// Supports toggling GPZ_Real (-useRealDent true|false) and tuning GPZ_Real parameters via CLI,
+        /// with Verify-First (-diagnoseOnly true) numeric checks before 2x2 H.264 MP4 capture.
+        /// </summary>
+        public static void RecordSeizaRuntimePreviewBatch()
+        {
+            GameObject partnerInst = null;
+            GameObject plugRoot = null;
+            Material plugMat = null;
+            GameObject camGo = null;
+            RenderTexture rt = null;
+            Texture2D panelTex = null;
+            Texture2D combined = null;
+            Mesh tmpBake = null;
+            string tempFramesDir = null;
+            var swappedMats = new List<(Material mat, Shader origSh, int origQ)>();
+            int exitCode = 1;
+
+            try
+            {
+                string[] args = Environment.GetCommandLineArgs();
+                bool diagnoseOnly = string.Equals(GetArg(args, "-diagnoseOnly", "false"), "true", StringComparison.OrdinalIgnoreCase);
+                if (!diagnoseOnly && SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+                    throw new InvalidOperationException("GPU rendering required when -diagnoseOnly is false. Run with -Graphics.");
+
+                string projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, "..", ".."));
+                string scenePath = GetArg(args, "-scenePath", DefaultScenePath);
+                string partnerPrefabPath = GetArg(args, "-partnerPrefab", DefaultPartnerPrefabPath);
+                int variantIndex = Mathf.Clamp(int.Parse(GetArg(args, "-variantIndex", "0"), CultureInfo.InvariantCulture), 0, 2);
+                int motionIndex = Mathf.Clamp(int.Parse(GetArg(args, "-motionIndex", "1"), CultureInfo.InvariantCulture), 0, 6);
+                bool useRealDent = !string.Equals(GetArg(args, "-useRealDent", "true"), "false", StringComparison.OrdinalIgnoreCase);
+                float realRadiusScale = float.Parse(GetArg(args, "-realRadiusScale", "1.0"), CultureInfo.InvariantCulture);
+                float realMarginMm = float.Parse(GetArg(args, "-realMarginMm", "3.0"), CultureInfo.InvariantCulture);
+                float realSoftnessMm = float.Parse(GetArg(args, "-realSoftnessMm", "20.0"), CultureInfo.InvariantCulture);
+                float realMaxDepthMm = float.Parse(GetArg(args, "-realMaxDepthMm", "50.0"), CultureInfo.InvariantCulture);
+                float realFadeStartMm = float.Parse(GetArg(args, "-realFadeStartMm", "20.0"), CultureInfo.InvariantCulture);
+                float realFadeEndMm = float.Parse(GetArg(args, "-realFadeEndMm", "50.0"), CultureInfo.InvariantCulture);
+                bool showPlug = !string.Equals(GetArg(args, "-showPlug", "true"), "false", StringComparison.OrdinalIgnoreCase);
+                int panelW = int.Parse(GetArg(args, "-panelW", "512"), CultureInfo.InvariantCulture);
+                int panelH = int.Parse(GetArg(args, "-panelH", "512"), CultureInfo.InvariantCulture);
+                int headerH = 36;
+                int totalFrames = Mathf.Clamp(int.Parse(GetArg(args, "-videoFrames", "120"), CultureInfo.InvariantCulture), 12, 360);
+                int fps = Mathf.Clamp(int.Parse(GetArg(args, "-videoFps", "30"), CultureInfo.InvariantCulture), 15, 60);
+                string variantTag = variantIndex == 0 ? "cow100" : (variantIndex == 1 ? "cow0" : "plusxl");
+                string outMp4Arg = GetArg(args, "-outputMp4", $"work_unity/previews/seiza_real_dent/03_{motionIndex}_{variantTag}_{(useRealDent ? "gpz_real" : "gpz_legacy")}_v01.mp4");
+                string outMp4Path = Path.IsPathRooted(outMp4Arg) ? outMp4Arg : Path.GetFullPath(Path.Combine(projectRoot, outMp4Arg));
+                string ffmpegExe = GetArg(args, "-ffmpegPath", @"D:\vr-workspace\tools\ffmpeg\bin\ffmpeg.exe");
+
+                EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+                var harness = UnityEngine.Object.FindObjectOfType<SoftBodyTestHarness>();
+                if (harness == null || harness.variantInstances == null || variantIndex >= harness.variantInstances.Length)
+                    throw new InvalidOperationException($"SoftBodyTestHarness or variantIndex={variantIndex} not found in {scenePath}");
+
+                harness.SelectVariant(variantIndex);
+                GameObject charGo = harness.variantInstances[variantIndex];
+                var animator = charGo.GetComponentInChildren<Animator>(true);
+                var sb = charGo.GetComponentInChildren<SoftBodyBreastController>(true);
+                var rig = charGo.GetComponentInChildren<SelfHandBreastRigController>(true);
+                var gpz = charGo.GetComponentInChildren<GPZOpenXRContactBridge>(true);
+                var seizaCtrl = charGo.GetComponent<SeizaSupinePartnerController>();
+                var springs = charGo.GetComponentsInChildren<VRM.VRMSpringBone>(true);
+
+                if (animator == null || sb == null || rig == null || gpz == null || seizaCtrl == null)
+                    throw new InvalidOperationException("Missing required runtime components on Milltina variant.");
+                if (!seizaCtrl.isCalibrated)
+                    throw new InvalidOperationException("SeizaSupinePartnerController is not calibrated. Run BakeSeizaWSitClipsBatch first.");
+
+                var pCal = seizaCtrl.GetPartnerCalibration(variantIndex);
+                var entry = seizaCtrl.GetEntry(variantIndex, motionIndex);
+                if (pCal == null || entry == null)
+                    throw new InvalidOperationException($"Missing calibrated Seiza data for variant={variantIndex}, motion={motionIndex}.");
+
+                // Asset & material completeness gate (Milltina + Partner)
+                var smrs = charGo.GetComponentsInChildren<SkinnedMeshRenderer>(false);
+                var millMatSet = new HashSet<Material>();
+                int errShaders = 0;
+                int gpzRealKwCount = 0;
+                for (int i = 0; i < smrs.Length; i++)
+                {
+                    smrs[i].quality = SkinQuality.Bone4;
+                    smrs[i].forceMatrixRecalculationPerRender = true;
+                    smrs[i].updateWhenOffscreen = true;
+                    foreach (var mat in smrs[i].sharedMaterials)
+                    {
+                        if (mat == null) continue;
+                        millMatSet.Add(mat);
+                        if (mat.shader == null || mat.shader.name.IndexOf("Error", StringComparison.OrdinalIgnoreCase) >= 0) errShaders++;
+                    }
+                }
+                int millMatsWithTex = 0;
+                foreach (var m in millMatSet)
+                {
+                    if ((m.HasProperty("_MainTex") && m.GetTexture("_MainTex") != null) ||
+                        (m.HasProperty("_BaseMap") && m.GetTexture("_BaseMap") != null))
+                        millMatsWithTex++;
+                }
+
+                // Configure GPZ_Real mode BEFORE UpdateShaderDetection so GPZ_REAL keyword is enabled
+                gpz.useRealDentMode = useRealDent;
+                gpz.realRadiusScale = realRadiusScale;
+                gpz.realMarginMeters = realMarginMm * 0.001f;
+                gpz.realSoftnessMeters = realSoftnessMm * 0.001f;
+                gpz.realMaxDepthMeters = realMaxDepthMm * 0.001f;
+                gpz.realBreastFadeStartMeters = realFadeStartMm * 0.001f;
+                gpz.realBreastFadeEndMeters = realFadeEndMm * 0.001f;
+
+                foreach (var sp in springs) { sp.m_updateType = VRM.VRMSpringBone.SpringBoneUpdateType.Manual; sp.Setup(force: true); }
+                sb.EnsurePreset(); sb.ApplyBodyShape(); sb.SyncSpringBoneFromPreset();
+                rig.CacheReferences(); rig.CalibrateSurfaceSockets(true);
+                gpz.CacheReferences(); gpz.CalibrateCleavageSockets(true);
+
+                if (gpz.bodySkinnedMesh != null)
+                {
+                    foreach (var mat in gpz.bodySkinnedMesh.sharedMaterials)
+                    {
+                        if (mat != null && mat.shader != null && mat.shader.name.IndexOf("GPZ", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            if (useRealDent && mat.IsKeywordEnabled("GPZ_REAL") && !mat.IsKeywordEnabled("GPZ_NO_REAL"))
+                                gpzRealKwCount++;
+                        }
+                    }
+                }
+
+                // Spawn stationary calibrated supine partner & unified plug visual
+                var partnerAsset = seizaCtrl.partnerPrefab != null
+                    ? seizaCtrl.partnerPrefab
+                    : AssetDatabase.LoadAssetAtPath<GameObject>(partnerPrefabPath);
+                if (partnerAsset == null) throw new FileNotFoundException($"Missing partner prefab: {partnerPrefabPath}");
+
+                seizaCtrl.ForceClearSeizaStates(true);
+                seizaCtrl.ResetBaselineToCurrentTransform();
+                seizaCtrl.GetUnifiedPlugWorldPose(variantIndex, out Vector3 plugBaseW, out Vector3 plugTipW, out Vector3 plugAxisW);
+                Vector3 baseOriginW = charGo.transform.position;
+                Quaternion baseRotW = charGo.transform.rotation;
+
+                partnerInst = UnityEngine.Object.Instantiate(partnerAsset);
+                partnerInst.name = "__SeizaRuntimePreviewPartner";
+                partnerInst.transform.SetPositionAndRotation(
+                    baseOriginW + baseRotW * pCal.partnerRootLocalPos,
+                    baseRotW * pCal.partnerRootLocalRot);
+                var pAnim = partnerInst.GetComponentInChildren<Animator>(true);
+                if (pAnim != null)
+                {
+                    pAnim.enabled = false;
+                    if (pAnim.isHuman)
+                    {
+                        Transform pHips = pAnim.GetBoneTransform(HumanBodyBones.Hips);
+                        if (pHips != null) pHips.localPosition = pCal.partnerHipsLocalPos;
+                        if (pCal.bonePoses != null)
+                        {
+                            for (int i = 0; i < pCal.bonePoses.Length; i++)
+                            {
+                                Transform bt = pAnim.GetBoneTransform(pCal.bonePoses[i].bone);
+                                if (bt != null) bt.localRotation = pCal.bonePoses[i].localRotation;
+                            }
+                        }
+                        if (entry.legBonePoses != null)
+                        {
+                            for (int i = 0; i < entry.legBonePoses.Length; i++)
+                            {
+                                Transform bt = pAnim.GetBoneTransform(entry.legBonePoses[i].bone);
+                                if (bt != null) bt.localRotation = entry.legBonePoses[i].localRotation;
+                            }
+                        }
+                    }
+                }
+                var partnerSmrs = partnerInst.GetComponentsInChildren<SkinnedMeshRenderer>(false);
+                var partnerMatSet = new HashSet<Material>();
+                for (int i = 0; i < partnerSmrs.Length; i++)
+                {
+                    partnerSmrs[i].quality = SkinQuality.Bone4;
+                    partnerSmrs[i].forceMatrixRecalculationPerRender = true;
+                    partnerSmrs[i].updateWhenOffscreen = true;
+                    foreach (var m in partnerSmrs[i].sharedMaterials)
+                    {
+                        if (m == null) continue;
+                        partnerMatSet.Add(m);
+                        if (m.shader == null || m.shader.name.IndexOf("Error", StringComparison.OrdinalIgnoreCase) >= 0) errShaders++;
+                    }
+                }
+                int partnerMatsWithTex = 0;
+                foreach (var m in partnerMatSet)
+                {
+                    if ((m.HasProperty("_MainTex") && m.GetTexture("_MainTex") != null) ||
+                        (m.HasProperty("_BaseMap") && m.GetTexture("_BaseMap") != null))
+                        partnerMatsWithTex++;
+                }
+
+                var plugInfo = new SupineVerticalPlugResult
+                {
+                    PlugBaseWorld = plugBaseW,
+                    PlugTipWorld = plugTipW,
+                    PlugAxisWorld = plugAxisW,
+                    PlugRotationWorld = Quaternion.LookRotation(plugAxisW, baseRotW * Vector3.forward),
+                    PlugLengthM = pCal.plugLengthMeters,
+                    PlugRadiusM = pCal.plugRadiusMeters
+                };
+                plugRoot = CreateSupineVerticalPlugVisual(plugInfo, out plugMat);
+                if (!showPlug)
+                {
+                    foreach (var r in plugRoot.GetComponentsInChildren<Renderer>(true)) r.enabled = false;
+                }
+                gpz.worldPlugTransform = plugRoot.transform;
+                gpz.activeSocketMode = CleavageSocketMode.Normal;
+
+                Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                    "SEIZA_REAL_MAT_GATE: Milltina={0}/{1} Partner={2}/{3} ErrShaders={4} IsGPZ={5} UseReal={6} GPZRealKW={7} MaskCheck=RGB",
+                    millMatsWithTex, millMatSet.Count, partnerMatsWithTex, partnerMatSet.Count, errShaders,
+                    gpz.IsUsingGPZShader, useRealDent, gpzRealKwCount));
+                if (errShaders > 0 || millMatsWithTex < millMatSet.Count || partnerMatsWithTex < partnerMatSet.Count || !gpz.IsUsingGPZShader)
+                    throw new InvalidOperationException("Pre-Execution Material/Shader Gate FAILED.");
+                if (useRealDent && gpzRealKwCount == 0)
+                    throw new InvalidOperationException("GPZ_REAL shader keyword failed to enable on Milltina_body material.");
+
+                // Cache breast vertex indices for CPU mirror diagnostics of GPZ_RealDent
+                tmpBake = new Mesh();
+                SkinnedMeshRenderer bodySmr = gpz.bodySkinnedMesh;
+                var breastVertIdxs = new List<int>(2048);
+                if (bodySmr != null && bodySmr.sharedMesh != null)
+                {
+                    var bones = bodySmr.bones;
+                    var bws = bodySmr.sharedMesh.boneWeights;
+                    var bSet = new HashSet<int>();
+                    var lTree = new HashSet<Transform>(sb.breastLeft.GetComponentsInChildren<Transform>(true));
+                    var rTree = new HashSet<Transform>(sb.breastRight.GetComponentsInChildren<Transform>(true));
+                    for (int bi = 0; bi < bones.Length; bi++)
+                    {
+                        if (bones[bi] != null && (lTree.Contains(bones[bi]) || rTree.Contains(bones[bi])))
+                            bSet.Add(bi);
+                    }
+                    for (int vi = 0; vi < bws.Length; vi++)
+                    {
+                        var bw = bws[vi];
+                        float wB = (bSet.Contains(bw.boneIndex0) ? bw.weight0 : 0f)
+                                 + (bSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f)
+                                 + (bSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f)
+                                 + (bSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                        if (wB >= 0.35f) breastVertIdxs.Add(vi);
+                    }
+                }
+
+                // Drive exact production CharacterMotionController Animator state (PostureMode=1, MotionIndex=motionIndex)
+                animator.enabled = true;
+                animator.applyRootMotion = false;
+                animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                animator.Rebind();
+                animator.SetInteger("PostureMode", 1);
+                animator.SetInteger("MotionIndex", motionIndex);
+                animator.SetFloat("MotionSpeed", 1.0f);
+
+                float dt = 1f / fps;
+                void StepProductionFrame(float stepDt)
+                {
+                    animator.Update(stepDt);
+                    seizaCtrl.StepPreSoftBody(stepDt);
+                    rig.StepHandFit(stepDt);
+                    for (int si = 0; si < springs.Length; si++) springs[si].ManualUpdate(stepDt);
+                    sb.StepSoftBody(stepDt);
+                    rig.StepPostSoftBodyContactIK();
+                    gpz.ApplyGPZContactsToRenderer();
+                }
+
+                // Warm up past crossfade so state & springs are fully settled
+                for (int w = 0; w < 40; w++) StepProductionFrame(dt);
+
+                Camera cam = null;
+                if (!diagnoseOnly)
+                {
+                    var mSwapped = UnityPreviewRecorderTool.SwapTransparentLilToonForBatchmode(smrs);
+                    if (mSwapped != null) swappedMats.AddRange(mSwapped);
+                    var pSwapped = UnityPreviewRecorderTool.SwapTransparentLilToonForBatchmode(partnerSmrs);
+                    if (pSwapped != null) swappedMats.AddRange(pSwapped);
+
+                    camGo = new GameObject("__SeizaRealPreviewCam");
+                    cam = camGo.AddComponent<Camera>();
+                    cam.clearFlags = CameraClearFlags.SolidColor;
+                    cam.backgroundColor = new Color(0.18f, 0.21f, 0.26f, 1f);
+                    cam.fieldOfView = 32f;
+                    cam.nearClipPlane = 0.04f;
+                    cam.farClipPlane = 30f;
+
+                    rt = new RenderTexture(panelW, panelH, 24, RenderTextureFormat.ARGB32);
+                    panelTex = new Texture2D(panelW, panelH, TextureFormat.RGB24, false);
+                    combined = new Texture2D(panelW * 2, panelH * 2 + headerH, TextureFormat.RGB24, false);
+                    cam.targetTexture = rt;
+
+                    // Progressive GPU warm-up (RTX 50-series TDR guard)
+                    foreach (var s in smrs) s.enabled = false;
+                    foreach (var ps in partnerSmrs) ps.enabled = false;
+                    cam.Render(); RenderTexture.active = rt; panelTex.ReadPixels(new Rect(0, 0, panelW, panelH), 0, 0, false); RenderTexture.active = null; GL.Flush();
+                    foreach (var s in smrs)
+                    {
+                        s.enabled = true;
+                        cam.Render(); RenderTexture.active = rt; panelTex.ReadPixels(new Rect(0, 0, panelW, panelH), 0, 0, false); RenderTexture.active = null; GL.Flush();
+                    }
+                    foreach (var ps in partnerSmrs)
+                    {
+                        ps.enabled = true;
+                        cam.Render(); RenderTexture.active = rt; panelTex.ReadPixels(new Rect(0, 0, panelW, panelH), 0, 0, false); RenderTexture.active = null; GL.Flush();
+                    }
+
+                    tempFramesDir = Path.Combine(projectRoot, "work_unity", "previews", "_tmp_seiza_real_frames_" + Guid.NewGuid().ToString("N").Substring(0, 8));
+                    Directory.CreateDirectory(tempFramesDir);
+                }
+
+                // Frame camera targets once after warm-up (zero camera jitter)
+                Vector3 bMid0 = 0.5f * (sb.breastLeft.position + sb.breastRight.position);
+                Vector3 fullCenter = new Vector3(plugBaseW.x, 0.34f, plugBaseW.z + 0.02f);
+                Vector3 cleavClose = new Vector3(plugBaseW.x, 0.5f * (plugBaseW.y + plugTipW.y) + 0.01f, 0.5f * (plugBaseW.z + bMid0.z));
+                Vector3 close34 = new Vector3(plugBaseW.x, bMid0.y - 0.01f, bMid0.z);
+
+                void RenderPanelAt(int col, int rowFromTop, Vector3 target, float azDeg, float elDeg, float dist, string label)
+                {
+                    float azR = azDeg * Mathf.Deg2Rad;
+                    float elR = elDeg * Mathf.Deg2Rad;
+                    Vector3 offset = new Vector3(
+                        Mathf.Sin(azR) * Mathf.Cos(elR),
+                        Mathf.Sin(elR),
+                        Mathf.Cos(azR) * Mathf.Cos(elR)) * dist;
+                    cam.transform.position = target + offset;
+                    cam.transform.LookAt(target, Vector3.up);
+                    cam.Render();
+                    RenderTexture.active = rt;
+                    panelTex.ReadPixels(new Rect(0, 0, panelW, panelH), 0, 0, false);
+                    panelTex.Apply(false);
+                    RenderTexture.active = null;
+
+                    int dstX = col * panelW;
+                    int dstY = (1 - rowFromTop) * panelH;
+                    combined.SetPixels32(dstX, dstY, panelW, panelH, panelTex.GetPixels32());
+                    LipsyncPipelineTool.FillRect(combined, dstX, rowFromTop * panelH + headerH, panelW, 24, new Color32(16, 18, 24, 220));
+                    LipsyncPipelineTool.DrawPixelTextTopDown(combined, dstX + 8, rowFromTop * panelH + headerH + 6, 2, label, new Color32(235, 245, 255, 255));
+                }
+
+                int dentFrames = 0;
+                int realActiveFrames = 0;
+                float peakRealPushMm = 0f;
+                float sumAvgRealPushMm = 0f;
+                int maxAffectedVerts = 0;
+                int maxInPlugBefore = 0;
+                int maxInPlugAfterGpu = 0;
+                int diagFrames = diagnoseOnly ? Mathf.Min(totalFrames, 30) : totalFrames;
+                float minDepthMm = float.MaxValue, maxDepthMm = float.MinValue;
+                Vector3 capA = plugTipW - plugAxisW * Mathf.Min(pCal.plugRadiusMeters, pCal.plugLengthMeters * 0.5f);
+                Vector3 capAB = plugBaseW - capA;
+                float capInvAB2 = 1f / Mathf.Max(capAB.sqrMagnitude, 1e-8f);
+
+                for (int f = 0; f < diagFrames; f++)
+                {
+                    StepProductionFrame(dt);
+                    if (gpz.LastDentActive) dentFrames++;
+                    if (gpz.LastRealDentActive) realActiveFrames++;
+
+                    gpz.GetLiveCleavageSocketWorld(CleavageSocketMode.Normal, out Vector3 sockW, out _);
+                    float dMm = Vector3.Dot(plugTipW - sockW, plugAxisW) * 1000f;
+                    if (dMm < minDepthMm) minDepthMm = dMm;
+                    if (dMm > maxDepthMm) maxDepthMm = dMm;
+
+                    // Quantitative CPU-mirror check of GPZ_RealDent displacement on breast mesh
+                    if (diagnoseOnly || (f % 4 == 0))
+                    {
+                        bodySmr.BakeMesh(tmpBake);
+                        var verts = tmpBake.vertices;
+                        var norms = tmpBake.normals;
+                        Matrix4x4 l2w = bodySmr.transform.localToWorldMatrix;
+                        float frameMaxPush = 0f;
+                        float frameSumPush = 0f;
+                        int frameAffected = 0;
+                        int frameInBefore = 0;
+                        int frameInAfter = 0;
+                        for (int bi = 0; bi < breastVertIdxs.Count; bi++)
+                        {
+                            int vi = breastVertIdxs[bi];
+                            Vector3 wp = l2w.MultiplyPoint3x4(verts[vi]);
+                            Vector3 wn = l2w.MultiplyVector(norms[vi]).normalized;
+                            Vector3 qBefore = capA + capAB * Mathf.Clamp01(Vector3.Dot(wp - capA, capAB) * capInvAB2);
+                            if ((wp - qBefore).magnitude < pCal.plugRadiusMeters) frameInBefore++;
+
+                            float pushM = useRealDent
+                                ? gpz.EvaluateRealDentPushMeters(wp, wn, plugBaseW, plugAxisW, pCal.plugLengthMeters, pCal.plugRadiusMeters)
+                                : 0f;
+                            if (pushM > 1e-4f)
+                            {
+                                float pushMm = pushM * 1000f;
+                                frameAffected++;
+                                frameSumPush += pushMm;
+                                if (pushMm > frameMaxPush) frameMaxPush = pushMm;
+                            }
+                            Vector3 wpAfter = wp - wn * pushM;
+                            Vector3 qAfter = capA + capAB * Mathf.Clamp01(Vector3.Dot(wpAfter - capA, capAB) * capInvAB2);
+                            if ((wpAfter - qAfter).magnitude < pCal.plugRadiusMeters) frameInAfter++;
+                        }
+                        if (frameMaxPush > peakRealPushMm) peakRealPushMm = frameMaxPush;
+                        if (frameAffected > 0) sumAvgRealPushMm += (frameSumPush / frameAffected);
+                        if (frameAffected > maxAffectedVerts) maxAffectedVerts = frameAffected;
+                        if (frameInBefore > maxInPlugBefore) maxInPlugBefore = frameInBefore;
+                        if (frameInAfter > maxInPlugAfterGpu) maxInPlugAfterGpu = frameInAfter;
+                    }
+
+                    if (!diagnoseOnly)
+                    {
+                        LipsyncPipelineTool.FillRect(combined, 0, 0, combined.width, combined.height, new Color32(22, 25, 32, 255));
+                        RenderPanelAt(0, 0, fullCenter, 86f, 8f, 1.55f, "SIDE FULL");
+                        RenderPanelAt(1, 0, fullCenter, 34f, 30f, 1.55f, "TOP-3/4 FULL");
+                        RenderPanelAt(0, 1, cleavClose, 0f, 14f, 0.56f, "FRONT CLEAVAGE");
+                        RenderPanelAt(1, 1, close34, 38f, 20f, 0.70f, "CLOSE-UP 3/4");
+                        string modeTag = useRealDent ? $"GPZ_REAL (R={pCal.plugRadiusMeters * 1000f:F0}mm M={realMarginMm:F0} S={realSoftnessMm:F0})" : "GPZ_LEGACY";
+                        string header = $"[03-{motionIndex}] {entry.motionName} | {variantTag.ToUpperInvariant()} | {modeTag} | F={f + 1:D3}/{diagFrames:D3}";
+                        LipsyncPipelineTool.DrawPixelTextTopDown(combined, 10, 11, 2, header, new Color32(255, 240, 160, 255));
+                        combined.Apply(false);
+                        File.WriteAllBytes(Path.Combine(tempFramesDir, $"frame_{f:D4}.png"), combined.EncodeToPNG());
+                    }
+                }
+
+                int sampledCount = diagnoseOnly ? diagFrames : ((diagFrames + 3) / 4);
+                float avgRealPushMm = sampledCount > 0 ? (sumAvgRealPushMm / sampledCount) : 0f;
+                Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                    "SEIZA_REAL_DIAG[{0} 03-{1} {2}]: Mode={3} Dent={4}/{5} RealActive={6}/{5} Depth=[{7:+0.0;-0.0}..{8:+0.0;-0.0}]mm | RealPush(Peak={9:F1}mm,Avg={10:F1}mm,Verts={11}) InPlugVerts(Before={12}->AfterGPU={13})",
+                    variantTag, motionIndex, entry.motionName, useRealDent ? "GPZ_Real" : "GPZ_Legacy",
+                    dentFrames, diagFrames, realActiveFrames, minDepthMm, maxDepthMm,
+                    peakRealPushMm, avgRealPushMm, maxAffectedVerts, maxInPlugBefore, maxInPlugAfterGpu));
+
+                long fileBytes = 0;
+                if (!diagnoseOnly)
+                {
+                    if (!File.Exists(ffmpegExe)) throw new FileNotFoundException($"Missing ffmpeg: {ffmpegExe}");
+                    string outDir = Path.GetDirectoryName(outMp4Path);
+                    if (!string.IsNullOrEmpty(outDir)) Directory.CreateDirectory(outDir);
+                    string inPattern = Path.Combine(tempFramesDir, "frame_%04d.png");
+                    var psi = new System.Diagnostics.ProcessStartInfo
+                    {
+                        FileName = ffmpegExe,
+                        Arguments = $"-y -framerate {fps} -i \"{inPattern}\" -c:v libx264 -pix_fmt yuv420p -crf 22 -movflags +faststart \"{outMp4Path}\"",
+                        UseShellExecute = false,
+                        RedirectStandardError = true,
+                        RedirectStandardOutput = true,
+                        CreateNoWindow = true
+                    };
+                    using (var proc = System.Diagnostics.Process.Start(psi))
+                    {
+                        string stderr = proc.StandardError.ReadToEnd();
+                        proc.WaitForExit();
+                        if (proc.ExitCode != 0) throw new InvalidOperationException($"ffmpeg failed (exit={proc.ExitCode}): {stderr}");
+                    }
+                    fileBytes = new FileInfo(outMp4Path).Length;
+                }
+
+                string normMp4 = diagnoseOnly ? "" : outMp4Path.Replace("\\", "/");
+                string peakStr = peakRealPushMm.ToString("F1", CultureInfo.InvariantCulture);
+                string avgStr = avgRealPushMm.ToString("F1", CultureInfo.InvariantCulture);
+                Debug.Log(
+                    "RESULT_JSON:{\"status\":\"ok\",\"diagnose_only\":" + (diagnoseOnly ? "true" : "false")
+                    + ",\"variant\":\"" + variantTag + "\",\"motion_index\":" + motionIndex
+                    + ",\"motion_name\":\"" + entry.motionName + "\",\"use_real_dent\":" + (useRealDent ? "true" : "false")
+                    + ",\"frames\":" + diagFrames + ",\"fps\":" + fps
+                    + ",\"dent_frames\":" + dentFrames + ",\"real_active_frames\":" + realActiveFrames
+                    + ",\"peak_real_push_mm\":" + peakStr + ",\"avg_real_push_mm\":" + avgStr
+                    + ",\"affected_verts\":" + maxAffectedVerts
+                    + ",\"in_plug_before\":" + maxInPlugBefore + ",\"in_plug_after_gpu\":" + maxInPlugAfterGpu
+                    + ",\"mats_milltina\":\"" + millMatsWithTex + "/" + millMatSet.Count + "\""
+                    + ",\"mats_partner\":\"" + partnerMatsWithTex + "/" + partnerMatSet.Count + "\""
+                    + ",\"err_shaders\":" + errShaders
+                    + ",\"file_size_bytes\":" + fileBytes + ",\"output_mp4\":\"" + normMp4 + "\"}");
+                exitCode = 0;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("SEIZA_REAL_PREVIEW_ERROR: " + ex);
+                exitCode = 1;
+            }
+            finally
+            {
+                foreach (var s in swappedMats)
+                {
+                    if (s.mat != null && s.origSh != null)
+                    {
+                        s.mat.shader = s.origSh;
+                        s.mat.renderQueue = s.origQ;
+                    }
+                }
+                if (camGo != null) UnityEngine.Object.DestroyImmediate(camGo);
+                if (rt != null)
+                {
+                    if (RenderTexture.active == rt) RenderTexture.active = null;
+                    rt.Release();
+                    UnityEngine.Object.DestroyImmediate(rt);
+                }
+                if (panelTex != null) UnityEngine.Object.DestroyImmediate(panelTex);
+                if (combined != null) UnityEngine.Object.DestroyImmediate(combined);
+                if (tmpBake != null) UnityEngine.Object.DestroyImmediate(tmpBake);
+                if (plugRoot != null) UnityEngine.Object.DestroyImmediate(plugRoot);
+                if (plugMat != null) UnityEngine.Object.DestroyImmediate(plugMat);
+                if (partnerInst != null) UnityEngine.Object.DestroyImmediate(partnerInst);
+                if (!string.IsNullOrEmpty(tempFramesDir) && Directory.Exists(tempFramesDir))
+                {
+                    try { Directory.Delete(tempFramesDir, true); } catch { }
+                }
+            }
+            EditorApplication.Exit(exitCode);
+        }
+
         private static void EnsureAssetFolder(string assetFolderPath)
         {
             string norm = assetFolderPath.Replace("\\", "/").TrimEnd('/');

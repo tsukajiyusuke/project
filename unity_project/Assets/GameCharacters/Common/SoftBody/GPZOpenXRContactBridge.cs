@@ -67,6 +67,16 @@ namespace VRGame.SoftBody
         [Range(0.0f, 1.0f)] public float dentInside = 0.65f;
         [Range(-0.02f, 0.02f)] public float dentSinkMeters = 0.004f;
 
+        [Header("GPZ_Real (Real-Shape Rod Contact Dent + Pixel Normal — GPZ v2 Real Extension)")]
+        [Tooltip("When enabled, replaces legacy socket-fixed GPZ_Dent with world-space real-rod capsule pushback (GPZ_RealDent + GPZ_RealPixelNormal).")]
+        public bool useRealDentMode = true;
+        [Range(0.5f, 2.0f)] public float realRadiusScale = 1.0f;
+        [Range(0.0f, 0.02f)] public float realMarginMeters = 0.003f;
+        [Range(0.0f, 0.10f)] public float realSoftnessMeters = 0.020f;
+        [Range(0.0f, 0.15f)] public float realMaxDepthMeters = 0.050f;
+        [Range(0.0f, 0.20f)] public float realBreastFadeStartMeters = 0.020f;
+        [Range(0.0f, 0.30f)] public float realBreastFadeEndMeters = 0.050f;
+
         [Header("GPZ Nipple Socket & Plug (Official GPZ Nipple Spec: 8cm Plug / 3cm Dent Radius)")]
         [Range(0.04f, 0.20f)] public float nipplePlugLengthMeters = 0.080f;
         [Range(0.006f, 0.030f)] public float nipplePlugRadiusMeters = 0.014f;
@@ -257,6 +267,7 @@ namespace VRGame.SoftBody
         public float LastDentDepthMeters { get; private set; }
         public float LastDentTipN { get; private set; }
         public bool LastDentActive { get; private set; }
+        public bool LastRealDentActive { get; private set; }
         public bool IsUsingGPZShader { get; private set; }
         public float CalibratedCleavageHeightMeters { get; private set; } = 0.11f;
         public float CalibratedCleavageDepthMeters { get; private set; } = 0.055f;
@@ -287,6 +298,23 @@ namespace VRGame.SoftBody
         private static readonly int IdSqCDat = Shader.PropertyToID("_VRChatContact_Data_GPZ_SqC");
         private static readonly int IdSqHMat = Shader.PropertyToID("_VRChatContact_Transforms_GPZ_SqH");
         private static readonly int IdSqHDat = Shader.PropertyToID("_VRChatContact_Data_GPZ_SqH");
+        private static readonly int IdRealMat = Shader.PropertyToID("_VRChatContact_Transforms_GPZ_Real");
+        private static readonly int IdRealDat = Shader.PropertyToID("_VRChatContact_Data_GPZ_Real");
+
+        private static readonly int IdRealEnable = Shader.PropertyToID("_GPZ_RealEnable");
+        private static readonly int IdRealMode = Shader.PropertyToID("_GPZ_RealMode");
+        private static readonly int IdRealPartB = Shader.PropertyToID("_GPZ_RealPartB");
+        private static readonly int IdRealPartT = Shader.PropertyToID("_GPZ_RealPartT");
+        private static readonly int IdRealPartH = Shader.PropertyToID("_GPZ_RealPartH");
+        private static readonly int IdRealRadius = Shader.PropertyToID("_GPZ_RealRadius");
+        private static readonly int IdRealMargin = Shader.PropertyToID("_GPZ_RealMargin");
+        private static readonly int IdRealSoft = Shader.PropertyToID("_GPZ_RealSoft");
+        private static readonly int IdRealDepth = Shader.PropertyToID("_GPZ_RealDepth");
+        private static readonly int IdRealFade = Shader.PropertyToID("_GPZ_RealFade");
+        private static readonly int IdRealFadeH = Shader.PropertyToID("_GPZ_RealFadeH");
+        private static readonly int IdRealJet = Shader.PropertyToID("_GPZ_RealJet");
+        private static readonly int IdRealFollow = Shader.PropertyToID("_GPZ_RealFollow");
+        private static readonly int IdRealStick = Shader.PropertyToID("_GPZ_RealStick");
 
         private static readonly int IdAvatarScale = Shader.PropertyToID("_GPZ_AvatarScale");
         private static readonly int IdBaseScale = Shader.PropertyToID("_GPZ_BaseScale");
@@ -352,6 +380,8 @@ namespace VRGame.SoftBody
         private readonly Vector4[] _sqCData = new Vector4[9];
         private readonly Matrix4x4[] _sqHMats = new Matrix4x4[9];
         private readonly Vector4[] _sqHData = new Vector4[9];
+        private readonly Matrix4x4[] _realMats = new Matrix4x4[9];
+        private readonly Vector4[] _realData = new Vector4[9];
 
         private Transform _lIdxInter, _lMidInter, _lRngInter, _lLitInter;
         private Transform _rIdxInter, _rMidInter, _rRngInter, _rLitInter;
@@ -917,6 +947,11 @@ namespace VRGame.SoftBody
                 if (m != null && m.shader != null && m.shader.name.IndexOf("GPZ", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
                     IsUsingGPZShader = true;
+                    if (useRealDentMode)
+                    {
+                        if (!m.IsKeywordEnabled("GPZ_REAL")) m.EnableKeyword("GPZ_REAL");
+                        if (m.IsKeywordEnabled("GPZ_NO_REAL")) m.DisableKeyword("GPZ_NO_REAL");
+                    }
                     break;
                 }
             }
@@ -1152,10 +1187,11 @@ namespace VRGame.SoftBody
             LastSquishDistL = squishDistL;
             LastSquishDistR = squishDistR;
 
-            // 4. Populate GPZ_Dent + GPZ_RodShadow from LIVE Moving Socket vs WORLD-FIXED Plug!
+            // 4. Populate GPZ_Dent / GPZ_RealDent + GPZ_RodShadow from LIVE Moving Socket vs WORLD-FIXED Plug!
             //    Plug stays 100% fixed in world space (base -> tip along plugTransform.forward);
             //    insertion depth is determined purely by the relative motion of the cleavage socket!
             bool dentActive = false;
+            bool realActive = false;
             float dentDepthM = 0f;
             float dentTipN = -1f;
             Vector3 originOS = Vector3.zero;
@@ -1163,6 +1199,7 @@ namespace VRGame.SoftBody
             bool isVert = activeSocketMode == CleavageSocketMode.Vertical;
             bool isNipple = activeSocketMode == CleavageSocketMode.NippleRight || activeSocketMode == CleavageSocketMode.NippleLeft;
             float activePlugLen = isNipple ? nipplePlugLengthMeters : plugLengthMeters;
+            float activePlugRad = isNipple ? nipplePlugRadiusMeters : plugRadiusMeters;
             float activeDentReach = isNipple ? nippleDentReachMeters : dentReachMeters;
             float activeDentSegment = isNipple ? nipplePlugLengthMeters : dentSegmentMeters;
             float activeRodRad = isNipple ? nipplePlugRadiusMeters : rodRadiusMeters;
@@ -1193,7 +1230,18 @@ namespace VRGame.SoftBody
                 Vector3 closestOnPlug = plugBaseW + plugAxisW * Mathf.Clamp(Vector3.Dot(socketWorld - plugBaseW, plugAxisW), 0f, activePlugLen);
                 float lateralDist = Vector3.Distance(socketWorld, closestOnPlug);
 
-                if (depthAlongPlug > 0.001f && lateralDist < 0.14f)
+                if (useRealDentMode)
+                {
+                    if (lateralDist < 0.25f)
+                    {
+                        realActive = true;
+                        dentActive = true;
+                        dentDepthM = Mathf.Clamp(depthAlongPlug, 0f, activeDentReach);
+                        dentTipN = dentDepthM / Mathf.Max(0.01f, activeDentReach);
+                        BuildRealRodFrame(_realMats, _realData, plugBaseW, plugAxisW, activePlugLen, activePlugRad);
+                    }
+                }
+                else if (depthAlongPlug > 0.001f && lateralDist < 0.14f)
                 {
                     dentActive = true;
                     dentDepthM = Mathf.Clamp(depthAlongPlug, 0f, activeDentReach);
@@ -1209,7 +1257,13 @@ namespace VRGame.SoftBody
                     axisOS   = (invOsRot * plugAxisW).normalized;
                 }
             }
+            if (!realActive)
+            {
+                _realMats[0] = Matrix4x4.identity;
+                _realData[8] = Vector4.zero;
+            }
             LastDentActive = dentActive;
+            LastRealDentActive = realActive;
             LastDentDepthMeters = dentDepthM;
             LastDentTipN = dentTipN;
 
@@ -1219,9 +1273,9 @@ namespace VRGame.SoftBody
             _mpb.SetFloat(IdBaseScale, 1.0f);
             _mpb.SetFloat(IdSizeScale, 1.0f);
 
-            // GPZ_Dent + GPZ_RodShadow
+            // GPZ_Dent + GPZ_RealDent + GPZ_RodShadow
             _mpb.SetFloat(IdDentEnable, enableCleavageDent ? 1.0f : 0.0f);
-            _mpb.SetFloat(IdDentOn, dentActive ? 1.0f : 0.0f);
+            _mpb.SetFloat(IdDentOn, (dentActive && !realActive) ? 1.0f : 0.0f);
             _mpb.SetFloat(IdTipN, dentTipN);
             _mpb.SetFloat(IdReach, Mathf.Max(0.01f, activeDentReach));
             _mpb.SetVector(IdOrigin, new Vector4(originOS.x, originOS.y, originOS.z, 0f));
@@ -1238,7 +1292,24 @@ namespace VRGame.SoftBody
             _mpb.SetFloat(IdDentNormalEps, 0.004f);
             _mpb.SetFloat(IdDentFadeIn, isNipple ? nippleDentFadeInMeters : dentFadeInMeters);
 
-            bool rodOn = enableRodShadow && dentActive;
+            _mpb.SetMatrixArray(IdRealMat, _realMats);
+            _mpb.SetVectorArray(IdRealDat, _realData);
+            _mpb.SetFloat(IdRealEnable, useRealDentMode ? 1.0f : 0.0f);
+            _mpb.SetFloat(IdRealMode, realActive ? 1.0f : 0.0f);
+            _mpb.SetFloat(IdRealPartB, realActive ? 1.0f : 0.0f);
+            _mpb.SetFloat(IdRealPartT, 0.0f);
+            _mpb.SetFloat(IdRealPartH, 0.0f);
+            _mpb.SetFloat(IdRealRadius, realRadiusScale);
+            _mpb.SetFloat(IdRealMargin, realMarginMeters);
+            _mpb.SetFloat(IdRealSoft, realSoftnessMeters);
+            _mpb.SetFloat(IdRealDepth, realMaxDepthMeters);
+            _mpb.SetVector(IdRealFade, new Vector4(0.03f, 0.10f, realBreastFadeStartMeters, realBreastFadeEndMeters));
+            _mpb.SetVector(IdRealFadeH, new Vector4(0.02f, 0.05f, 0.0f, 0.0f));
+            _mpb.SetFloat(IdRealJet, 0.0f);
+            _mpb.SetFloat(IdRealFollow, 0.0f);
+            _mpb.SetFloat(IdRealStick, 0.0f);
+
+            bool rodOn = enableRodShadow && (dentActive || realActive);
             _mpb.SetFloat(IdRodEnable, rodOn ? 1.0f : 0.0f);
             _mpb.SetFloat(IdRodIntensity, rodCastIntensity);
             _mpb.SetFloat(IdRodAO, rodContactAO);
@@ -1344,6 +1415,74 @@ namespace VRGame.SoftBody
             m.SetColumn(3, new Vector4(originWorld.x, originWorld.y, originWorld.z, 1f));
             mats[8] = m;
             data[8] = new Vector4(0f, IntBitsToFloat(1), 0f, 0f);
+        }
+
+        private static void BuildRealRodFrame(Matrix4x4[] mats, Vector4[] data, Vector3 baseWorld, Vector3 axisWorld, float lengthMeters, float radiusMeters)
+        {
+            Vector3 zDir = axisWorld.sqrMagnitude > 1e-6f ? axisWorld.normalized : Vector3.up;
+            Vector3 refUp = Mathf.Abs(Vector3.Dot(zDir, Vector3.up)) < 0.95f ? Vector3.up : Vector3.right;
+            Vector3 xDir = Vector3.Cross(refUp, zDir).normalized;
+            Vector3 yDir = Vector3.Cross(zDir, xDir).normalized;
+            float r = Mathf.Max(0.002f, radiusMeters);
+            float l = Mathf.Max(0.01f, lengthMeters);
+
+            Matrix4x4 m = Matrix4x4.identity;
+            m.SetColumn(0, new Vector4(xDir.x * r, xDir.y * r, xDir.z * r, 0f));
+            m.SetColumn(1, new Vector4(yDir.x * r, yDir.y * r, yDir.z * r, 0f));
+            m.SetColumn(2, new Vector4(zDir.x * l, zDir.y * l, zDir.z * l, 0f));
+            m.SetColumn(3, new Vector4(baseWorld.x, baseWorld.y, baseWorld.z, 1f));
+            mats[0] = m;
+            data[8] = new Vector4(0f, IntBitsToFloat(1), 0f, 0f);
+        }
+
+        /// <summary>
+        /// Exact CPU mirror of GPZ_RealAmount() in custom_insert.hlsl (for Verify-First numeric diagnostics).
+        /// </summary>
+        public float EvaluateRealDentPushMeters(Vector3 worldPos, Vector3 worldNormal, Vector3 plugBaseW, Vector3 plugAxisW, float plugLen, float plugRad)
+        {
+            Vector3 dir = plugAxisW.sqrMagnitude > 1e-6f ? plugAxisW.normalized : Vector3.up;
+            float cl = Mathf.Min(plugLen, 1.0f);
+            float R = Mathf.Max(Mathf.Min(plugRad, 0.12f) * realRadiusScale, 1e-4f);
+            Vector3 b = plugBaseW;
+            Vector3 tip = b + dir * cl;
+            Vector3 a = tip - dir * Mathf.Min(R, cl * 0.5f);
+            Vector3 ab = b - a;
+            float invAB2 = 1.0f / Mathf.Max(ab.sqrMagnitude, 1e-8f);
+            Vector3 d = worldPos - (a + ab * Mathf.Clamp01(Vector3.Dot(worldPos - a, ab) * invAB2));
+
+            float h = Vector3.Dot(worldNormal, d);
+            float l = Mathf.Sqrt(Mathf.Max(d.sqrMagnitude - h * h, 0f));
+            float Rm = R + realMarginMeters;
+            float Re = Rm + realSoftnessMeters;
+            float x = Mathf.Clamp01(l / Mathf.Max(Re, 1e-5f));
+            float g = 1.0f - x * x;
+            g *= g;
+            float D = Mathf.Max(realMaxDepthMeters, 1e-5f);
+            float kSmooth = D * 0.25f;
+            float SoftMin(float va, float vb, float vk)
+            {
+                float hh = Mathf.Clamp01(0.5f + 0.5f * (vb - va) / Mathf.Max(vk, 1e-6f));
+                return Mathf.Lerp(vb, va, hh) - vk * hh * (1.0f - hh);
+            }
+            float push = h > 0f
+                ? SoftMin(h + Rm, D, kSmooth) * g
+                : SoftMin(Mathf.Max(h + Rm * g, 0f), D, kSmooth);
+            push = Mathf.Max(push, 0f);
+
+            float fs = realBreastFadeStartMeters;
+            float fe = Mathf.Max(realBreastFadeEndMeters, fs + 1e-3f);
+            float ft = Mathf.Clamp01((h - fs) / (fe - fs));
+            float fadeSmooth = ft * ft * (3f - 2f * ft);
+            push *= (1.0f - fadeSmooth);
+
+            Vector3 ax = ab * Mathf.Sqrt(invAB2);
+            float far = Vector3.Dot(d, ax) * Vector3.Dot(ax, worldNormal) / Mathf.Max(d.magnitude, 1e-6f);
+            float tFar = Mathf.Clamp01((far - 0.35f) / 0.35f);
+            float sFar = tFar * tFar * (3f - 2f * tFar);
+            float tH = Mathf.Clamp01(h / Mathf.Max(Rm, 1e-5f));
+            float sH = tH * tH * (3f - 2f * tH);
+            push *= (1.0f - sFar * sH);
+            return push;
         }
 
         private static float IntBitsToFloat(int value)
