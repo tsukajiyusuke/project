@@ -13172,6 +13172,8 @@ namespace VRGame.Editor.PipelineTools
                 solverCfg.ElbowFlexDeg = float.Parse(GetArg(args, "-elbowFlexDeg", "8.0"), CultureInfo.InvariantCulture);
                 solverCfg.BaseEmbedMeters = float.Parse(GetArg(args, "-baseEmbedMeters", "0.0"), CultureInfo.InvariantCulture);
                 solverCfg.CrotchUpOffsetM = float.Parse(GetArg(args, "-crotchUpOffsetCm", "3.0"), CultureInfo.InvariantCulture) * 0.01f;
+                solverCfg.AutoScaleToGround = string.Equals(GetArg(args, "-autoScaleToGround", "false"), "true", StringComparison.OrdinalIgnoreCase);
+                solverCfg.TargetGroundY = float.Parse(GetArg(args, "-targetGroundY", "0.0"), CultureInfo.InvariantCulture);
 
                 string variantTag = variantIndex == 0 ? "cow100" : (variantIndex == 1 ? "cow0" : (variantIndex == 2 ? "plusxl" : $"v{variantIndex}"));
                 string outDirArg = GetArg(args, "-outputDir", $"work_unity/previews/kneel_partner_init_{variantTag}");
@@ -13903,7 +13905,7 @@ namespace VRGame.Editor.PipelineTools
                             RenderPanelAt(1, 1, closeCenter, 54f, 16f, 0.86f, "CLOSE-UP 3/4");
 
                             string sockTag = mode == CleavageSocketMode.Vertical ? "VERT" : "NORM";
-                            string headerText = $"[{entry.idLabel}] {clip.name} | {variantTag.ToUpperInvariant()} | {sockTag} | FOOTY={pDiag.FootMinY * 100f:+0.0;-0.0}CM";
+                            string headerText = $"[{entry.idLabel}] {clip.name} | {variantTag.ToUpperInvariant()} | {sockTag} | S={pDiag.AppliedScale:F3} FOOTY={pDiag.FootMinY * 100f:+0.0;-0.0}CM";
                             LipsyncPipelineTool.DrawPixelTextTopDown(combined, 10, 11, 2, headerText, new Color32(255, 240, 160, 255));
                             combined.Apply(false);
 
@@ -13925,7 +13927,7 @@ namespace VRGame.Editor.PipelineTools
                         }
 
                         Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                            "KNEEL_PARTNER_INIT_DIAG[{0} {1}]: Socket={2} Contact={3} | PlugBase=({4:F4},{5:F4},{6:F4}) Axis=({7:F3},{8:F3},{9:F3}) | CrotchApex=({10:F4},{11:F4},{12:F4}) CrotchPlus3=({13:F4},{14:F4},{15:F4}) Err=({16:+0.00;-0.00},{17:+0.00;-0.00},{18:+0.00;-0.00})mm | PartnerFootMinY={19:+0.0000;-0.0000}m MillMinY={20:F4}m ArmDown={21:F1}deg ArmBodyClr={22:+0.0;-0.0}mm | ClearVsPartner(Breast={23:+0.0;-0.0}mm/P={24} Arm={25:+0.0;-0.0}mm/P={26} Head={27:+0.0;-0.0}mm/P={28} Torso={29:+0.0;-0.0}mm/P={30} Leg={31:+0.0;-0.0}mm/P={32}) | Dent={33} Lat={34:F1}mm Depth={35:+0.0;-0.0}mm | Png={36} ({37}B Luma={38:F1})",
+                            "KNEEL_PARTNER_INIT_DIAG[{0} {1}]: Socket={2} Contact={3} Scale={39:F4} | PlugBase=({4:F4},{5:F4},{6:F4}) Axis=({7:F3},{8:F3},{9:F3}) | CrotchApex=({10:F4},{11:F4},{12:F4}) CrotchPlus3=({13:F4},{14:F4},{15:F4}) Err=({16:+0.00;-0.00},{17:+0.00;-0.00},{18:+0.00;-0.00})mm | PartnerFootMinY={19:+0.0000;-0.0000}m MillMinY={20:F4}m ArmDown={21:F1}deg ArmBodyClr={22:+0.0;-0.0}mm | ClearVsPartner(Breast={23:+0.0;-0.0}mm/P={24} Arm={25:+0.0;-0.0}mm/P={26} Head={27:+0.0;-0.0}mm/P={28} Torso={29:+0.0;-0.0}mm/P={30} Leg={31:+0.0;-0.0}mm/P={32}) | Dent={33} Lat={34:F1}mm Depth={35:+0.0;-0.0}mm | Png={36} ({37}B Luma={38:F1})",
                             entry.idLabel, clip.name, mode, recMode,
                             plugBaseW.x, plugBaseW.y, plugBaseW.z,
                             plugAxisW.x, plugAxisW.y, plugAxisW.z,
@@ -13935,7 +13937,7 @@ namespace VRGame.Editor.PipelineTools
                             pDiag.FootMinY, millMinY, pDiag.AppliedArmDownDeg, pDiag.MinHandToBodyClearMm,
                             breastClearMm, breastPen, armClearMm, armPen, headClearMm, headPen, torsoClearMm, torsoPen, legClearMm, legPen,
                             dentActive, plugLatMm, plugDepthMm,
-                            string.IsNullOrEmpty(outPngNorm) ? "DIAG_ONLY" : Path.GetFileName(outPngNorm), pngBytes, meanLuma));
+                            string.IsNullOrEmpty(outPngNorm) ? "DIAG_ONLY" : Path.GetFileName(outPngNorm), pngBytes, meanLuma, pDiag.AppliedScale));
 
                         if (!firstItem) jsonItems.Append(",");
                         firstItem = false;
@@ -13944,6 +13946,7 @@ namespace VRGame.Editor.PipelineTools
                         jsonItems.Append(",\"clip\":\"" + clip.name + "\"");
                         jsonItems.Append(",\"socket_mode\":\"" + mode + "\"");
                         jsonItems.Append(",\"contact_mode\":\"" + recMode + "\"");
+                        jsonItems.Append(",\"applied_scale\":" + pDiag.AppliedScale.ToString("F4", CultureInfo.InvariantCulture));
                         jsonItems.Append(",\"plug_base_y_m\":" + plugBaseW.y.ToString("F4", CultureInfo.InvariantCulture));
                         jsonItems.Append(",\"plug_base_z_m\":" + plugBaseW.z.ToString("F4", CultureInfo.InvariantCulture));
                         jsonItems.Append(",\"crotch_err_mm\":" + pDiag.ErrorVsPlugBaseMm.magnitude.ToString("F3", CultureInfo.InvariantCulture));

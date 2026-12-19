@@ -24,6 +24,10 @@ namespace VRGame.SoftBody
             public float MinArmBodyClearMm;  // Minimum skin clearance between lowered hands/forearms and own hips/thighs (mm)
             public float BaseEmbedMeters;    // Optional embed along plug axis (0 = exact CrotchApex+3cm at plug base)
             public float CrotchUpOffsetM;    // Headward offset from CrotchApex along pelvisUp (0.030m = +3.0cm)
+            public bool AutoScaleToGround;   // When true, solves uniform PartnerScale so FootMinY == TargetGroundY while CrotchApex+3cm == PlugBase
+            public float TargetGroundY;      // Desired partner FootMinY when AutoScaleToGround is true (0.0m = TestFloor)
+            public float MinAutoScale;       // Lower clamp for AutoScaleToGround
+            public float MaxAutoScale;       // Upper clamp for AutoScaleToGround
 
             public static Config Default => new Config
             {
@@ -36,7 +40,11 @@ namespace VRGame.SoftBody
                 ElbowFlexDeg = 8.0f,
                 MinArmBodyClearMm = 8.0f,
                 BaseEmbedMeters = 0.0f,
-                CrotchUpOffsetM = 0.030f
+                CrotchUpOffsetM = 0.030f,
+                AutoScaleToGround = false,
+                TargetGroundY = 0.0f,
+                MinAutoScale = 0.35f,
+                MaxAutoScale = 1.35f
             };
         }
 
@@ -306,86 +314,116 @@ namespace VRGame.SoftBody
 
             float scale = cfg.PartnerScale > 0.05f ? cfg.PartnerScale : 1.0f;
             float upOffsetM = cfg.CrotchUpOffsetM > 0.001f ? cfg.CrotchUpOffsetM : 0.030f;
+            float minAutoScale = cfg.MinAutoScale > 0.05f ? cfg.MinAutoScale : 0.35f;
+            float maxAutoScale = cfg.MaxAutoScale > minAutoScale ? cfg.MaxAutoScale : 1.35f;
             Vector3 pAxis = plugAxisWorld.sqrMagnitude > 1e-6f ? plugAxisWorld.normalized : Vector3.back;
             Vector3 desiredCrotchPlus3 = targetPlugBaseWorld + pAxis * cfg.BaseEmbedMeters;
 
-            // 1) Reset to clean upright bind pose facing -Z at world origin
-            RestoreBindPose();
-            PartnerRoot.transform.position = Vector3.zero;
-            PartnerRoot.transform.rotation = _facingMinusZRootRot;
-            PartnerRoot.transform.localScale = Vector3.one * scale;
-
-            // 2) Optional torso / pelvic pitch (facing -Z: forward lean rotates around world Vector3.left = -X)
-            if (Mathf.Abs(cfg.PelvisPitchDeg) > 0.01f && _hips != null)
-                _hips.rotation = Quaternion.AngleAxis(cfg.PelvisPitchDeg, Vector3.left) * _hips.rotation;
-            if (Mathf.Abs(cfg.SpinePitchDeg) > 0.01f && _spine != null)
-                _spine.rotation = Quaternion.AngleAxis(cfg.SpinePitchDeg, Vector3.left) * _spine.rotation;
-
-            // 3) Upright legs: straight vertical bind stance by default, with optional spread / knee flex
-            Vector3 pelvisMid = 0.5f * (_lUL.position + _rUL.position);
-            if (Mathf.Abs(cfg.LegSpreadDeg) > 0.01f)
+            void ApplyScaledUprightSkeleton(float curScale, out Quaternion lUABase, out Quaternion lLABase, out Quaternion rUABase, out Quaternion rLABase)
             {
-                ApplyLegAbduction(_lUL, _lLL, _lFoot, pelvisMid, cfg.LegSpreadDeg);
-                ApplyLegAbduction(_rUL, _rLL, _rFoot, pelvisMid, cfg.LegSpreadDeg);
-            }
-            if (Mathf.Abs(cfg.KneeFlexDeg) > 0.01f)
-            {
-                // Slight forward hip flex (-Z = around Vector3.left) + backward knee flex (+Z = around Vector3.right) + ankle level
-                float halfK = 0.5f * cfg.KneeFlexDeg;
-                _lUL.rotation = Quaternion.AngleAxis(halfK, Vector3.left) * _lUL.rotation;
-                _lLL.rotation = Quaternion.AngleAxis(cfg.KneeFlexDeg, Vector3.right) * _lLL.rotation;
-                _lFoot.rotation = Quaternion.AngleAxis(halfK, Vector3.left) * _lFoot.rotation;
+                // 1) Reset to clean upright bind pose facing -Z at world origin
+                RestoreBindPose();
+                PartnerRoot.transform.position = Vector3.zero;
+                PartnerRoot.transform.rotation = _facingMinusZRootRot;
+                PartnerRoot.transform.localScale = Vector3.one * curScale;
 
-                _rUL.rotation = Quaternion.AngleAxis(halfK, Vector3.left) * _rUL.rotation;
-                _rLL.rotation = Quaternion.AngleAxis(cfg.KneeFlexDeg, Vector3.right) * _rLL.rotation;
-                _rFoot.rotation = Quaternion.AngleAxis(halfK, Vector3.left) * _rFoot.rotation;
-            }
+                // 2) Optional torso / pelvic pitch (facing -Z: forward lean rotates around world Vector3.left = -X)
+                if (Mathf.Abs(cfg.PelvisPitchDeg) > 0.01f && _hips != null)
+                    _hips.rotation = Quaternion.AngleAxis(cfg.PelvisPitchDeg, Vector3.left) * _hips.rotation;
+                if (Mathf.Abs(cfg.SpinePitchDeg) > 0.01f && _spine != null)
+                    _spine.rotation = Quaternion.AngleAxis(cfg.SpinePitchDeg, Vector3.left) * _spine.rotation;
 
-            // 4) Lower both arms naturally from T-pose to torso sides, auto-guarding against own hip/thigh clipping
-            Quaternion lUABaseRot = _lUA != null ? _lUA.rotation : Quaternion.identity;
-            Quaternion lLABaseRot = _lLA != null ? _lLA.rotation : Quaternion.identity;
-            Quaternion rUABaseRot = _rUA != null ? _rUA.rotation : Quaternion.identity;
-            Quaternion rLABaseRot = _rLA != null ? _rLA.rotation : Quaternion.identity;
+                // 3) Upright legs: straight vertical bind stance by default, with optional spread / knee flex
+                Vector3 pelvisMid = 0.5f * (_lUL.position + _rUL.position);
+                if (Mathf.Abs(cfg.LegSpreadDeg) > 0.01f)
+                {
+                    ApplyLegAbduction(_lUL, _lLL, _lFoot, pelvisMid, cfg.LegSpreadDeg);
+                    ApplyLegAbduction(_rUL, _rLL, _rFoot, pelvisMid, cfg.LegSpreadDeg);
+                }
+                if (Mathf.Abs(cfg.KneeFlexDeg) > 0.01f)
+                {
+                    float halfK = 0.5f * cfg.KneeFlexDeg;
+                    _lUL.rotation = Quaternion.AngleAxis(halfK, Vector3.left) * _lUL.rotation;
+                    _lLL.rotation = Quaternion.AngleAxis(cfg.KneeFlexDeg, Vector3.right) * _lLL.rotation;
+                    _lFoot.rotation = Quaternion.AngleAxis(halfK, Vector3.left) * _lFoot.rotation;
+
+                    _rUL.rotation = Quaternion.AngleAxis(halfK, Vector3.left) * _rUL.rotation;
+                    _rLL.rotation = Quaternion.AngleAxis(cfg.KneeFlexDeg, Vector3.right) * _rLL.rotation;
+                    _rFoot.rotation = Quaternion.AngleAxis(halfK, Vector3.left) * _rFoot.rotation;
+                }
+
+                lUABase = _lUA != null ? _lUA.rotation : Quaternion.identity;
+                lLABase = _lLA != null ? _lLA.rotation : Quaternion.identity;
+                rUABase = _rUA != null ? _rUA.rotation : Quaternion.identity;
+                rLABase = _rLA != null ? _rLA.rotation : Quaternion.identity;
+            }
 
             float appliedArmDown = cfg.ArmDownDeg;
             float minArmBodyClearMm = 999f;
             var tmpBake = new Mesh();
             try
             {
-                for (int step = 0; step < 9; step++)
-                {
-                    if (_lUA != null) _lUA.rotation = lUABaseRot;
-                    if (_lLA != null) _lLA.rotation = lLABaseRot;
-                    if (_rUA != null) _rUA.rotation = rUABaseRot;
-                    if (_rLA != null) _rLA.rotation = rLABaseRot;
-
-                    PoseArmAtSide(_lUA, _lLA, _lHand, appliedArmDown, cfg.ElbowFlexDeg);
-                    PoseArmAtSide(_rUA, _rLA, _rHand, appliedArmDown, cfg.ElbowFlexDeg);
-
-                    minArmBodyClearMm = MeasureSignedArmToOwnBodyClearanceMm(tmpBake);
-                    if (minArmBodyClearMm >= cfg.MinArmBodyClearMm || appliedArmDown <= 52f)
-                        break;
-                    appliedArmDown -= 2.5f;
-                }
-
-                // 5) Closed-loop world translation so anatomical CrotchApex + 3.0cm locks to desiredCrotchPlus3 with 0.00mm error
                 Vector3 crotchApex = Vector3.zero;
                 Vector3 crotchPlus3 = Vector3.zero;
                 float footMinY = 0f, footFrontMinZ = 0f, pelvisMinY = 0f, handMinY = 0f, headTopMaxY = 0f;
                 Vector3 bMin = Vector3.zero, bMax = Vector3.zero;
 
-                for (int iter = 0; iter < 3; iter++)
+                int scalePasses = cfg.AutoScaleToGround ? 6 : 1;
+                for (int sp = 0; sp < scalePasses; sp++)
                 {
-                    MeasureCrotchPlusOffsetAndBounds(
-                        tmpBake, upOffsetM, cfg.PelvisPitchDeg,
-                        out crotchApex, out crotchPlus3,
-                        out footMinY, out footFrontMinZ, out pelvisMinY, out handMinY, out headTopMaxY,
-                        out bMin, out bMax);
+                    ApplyScaledUprightSkeleton(scale, out Quaternion lUABaseRot, out Quaternion lLABaseRot, out Quaternion rUABaseRot, out Quaternion rLABaseRot);
 
-                    Vector3 err = desiredCrotchPlus3 - crotchPlus3;
-                    if (err.sqrMagnitude <= 1e-9f || iter == 2)
+                    // Lower both arms naturally from T-pose to torso sides, auto-guarding against own hip/thigh clipping
+                    appliedArmDown = cfg.ArmDownDeg;
+                    for (int step = 0; step < 9; step++)
+                    {
+                        if (_lUA != null) _lUA.rotation = lUABaseRot;
+                        if (_lLA != null) _lLA.rotation = lLABaseRot;
+                        if (_rUA != null) _rUA.rotation = rUABaseRot;
+                        if (_rLA != null) _rLA.rotation = rLABaseRot;
+
+                        PoseArmAtSide(_lUA, _lLA, _lHand, appliedArmDown, cfg.ElbowFlexDeg);
+                        PoseArmAtSide(_rUA, _rLA, _rHand, appliedArmDown, cfg.ElbowFlexDeg);
+
+                        minArmBodyClearMm = MeasureSignedArmToOwnBodyClearanceMm(tmpBake);
+                        if (minArmBodyClearMm >= cfg.MinArmBodyClearMm || appliedArmDown <= 52f)
+                            break;
+                        appliedArmDown -= 2.5f;
+                    }
+
+                    // Closed-loop world translation so anatomical CrotchApex + 3.0cm locks to desiredCrotchPlus3 with 0.00mm error
+                    for (int iter = 0; iter < 3; iter++)
+                    {
+                        MeasureCrotchPlusOffsetAndBounds(
+                            tmpBake, upOffsetM, cfg.PelvisPitchDeg,
+                            out crotchApex, out crotchPlus3,
+                            out footMinY, out footFrontMinZ, out pelvisMinY, out handMinY, out headTopMaxY,
+                            out bMin, out bMax);
+
+                        Vector3 err = desiredCrotchPlus3 - crotchPlus3;
+                        if (err.sqrMagnitude <= 1e-9f || iter == 2)
+                            break;
+                        PartnerRoot.transform.position += err;
+                    }
+
+                    if (!cfg.AutoScaleToGround || sp == scalePasses - 1)
                         break;
-                    PartnerRoot.transform.position += err;
+
+                    float groundErr = footMinY - cfg.TargetGroundY;
+                    if (Mathf.Abs(groundErr) <= 0.00025f)
+                        break;
+
+                    // Exact analytical scale update keeping world CrotchApex->CrotchPlus3 = +3.00cm constant:
+                    //   Target: footMinY == TargetGroundY  AND  crotchApex.y == desiredCrotchPlus3.y - upOffsetM
+                    float curApexAboveFoot = crotchApex.y - footMinY;
+                    float desiredApexAboveFoot = (desiredCrotchPlus3.y - upOffsetM) - cfg.TargetGroundY;
+                    if (curApexAboveFoot <= 0.05f || desiredApexAboveFoot <= 0.05f)
+                        break;
+
+                    float nextScale = Mathf.Clamp(scale * (desiredApexAboveFoot / curApexAboveFoot), minAutoScale, maxAutoScale);
+                    if (Mathf.Abs(nextScale - scale) < 1e-5f)
+                        break;
+                    scale = nextScale;
                 }
 
                 float elbowDeg = (_lUA != null && _lLA != null && _lHand != null)
