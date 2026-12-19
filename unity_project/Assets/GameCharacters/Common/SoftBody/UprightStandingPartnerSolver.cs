@@ -658,7 +658,9 @@ namespace VRGame.SoftBody
                     }
                 }
 
-                // Pass 1: Anatomical crotch apex = lowest midline pelvis vertex along pelvisUp
+                // Pass 1: Anatomical crotch apex = lowest vertex on the STRICT sagittal midline seam (|x - midX| < 3.0mm)
+                // NOTE: In an upright closed-leg stance, inner-thigh vertices approach |x - midX| = 6..16mm far below the crotch!
+                // Restricting to the true sagittal seam (<= 3.0mm) isolates the exact perineum / crotch junction cleanly.
                 var pList = _pelvisVertsPerSmr[ri];
                 int pCount = (pList != null && pList.Count > 0) ? pList.Count : worldVerts.Length;
                 for (int k = 0; k < pCount; k++)
@@ -669,11 +671,39 @@ namespace VRGame.SoftBody
                     {
                         if (v.y < pelvisMinY) pelvisMinY = v.y;
                     }
-                    if (Mathf.Abs(v.x - midX) < 0.016f)
+                    if (Mathf.Abs(v.x - midX) < 0.0032f)
                     {
                         float sUp = Vector3.Dot(rel, pelvisUp);
                         float sFr = Vector3.Dot(rel, pelvisFront);
-                        if (sUp < 0.06f && sUp > -0.26f && sFr > -0.15f && sFr < 0.15f)
+                        if (sUp < 0.06f && sUp > -0.18f && sFr > -0.15f && sFr < 0.15f)
+                        {
+                            if (sUp < minAlongUp)
+                            {
+                                minAlongUp = sUp;
+                                crotchApexWorld = v;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Fallback if a custom mesh has no vertices within 3.2mm of sagittal midline
+            if (minAlongUp >= float.PositiveInfinity)
+            {
+                for (int ri = 0; ri < PartnerRenderers.Length; ri++)
+                {
+                    var worldVerts = bakedPerSmr[ri];
+                    if (worldVerts == null) continue;
+                    var pList = _pelvisVertsPerSmr[ri];
+                    int pCount = (pList != null && pList.Count > 0) ? pList.Count : worldVerts.Length;
+                    for (int k = 0; k < pCount; k++)
+                    {
+                        Vector3 v = worldVerts[(pList != null && pList.Count > 0) ? pList[k] : k];
+                        if (Mathf.Abs(v.x - midX) >= 0.0065f) continue;
+                        Vector3 rel = v - hipsPos;
+                        float sUp = Vector3.Dot(rel, pelvisUp);
+                        float sFr = Vector3.Dot(rel, pelvisFront);
+                        if (sUp < 0.06f && sUp > -0.12f && sFr > -0.15f && sFr < 0.15f)
                         {
                             if (sUp < minAlongUp)
                             {
@@ -697,7 +727,7 @@ namespace VRGame.SoftBody
             if (handMinY > 1e5f) handMinY = (_lHand != null ? _lHand.position.y : 0f);
             if (headTopMaxY < -1e5f) headTopMaxY = hipsPos.y + 0.6f;
 
-            // Pass 2: +3.0cm headward along pelvisUp -> ventral/front pubic skin surface (max projection along pelvisFront)
+            // Pass 2: +3.0cm headward along pelvisUp -> ventral/front pubic skin surface (strictly near sagittal midline |x - midX| < 8mm)
             float targetSUp = minAlongUp + upOffsetMeters;
             float maxFrontProj = float.NegativeInfinity;
 
@@ -710,10 +740,10 @@ namespace VRGame.SoftBody
                 for (int k = 0; k < pCount; k++)
                 {
                     Vector3 v = worldVerts[(pList != null && pList.Count > 0) ? pList[k] : k];
-                    if (Mathf.Abs(v.x - midX) >= 0.022f) continue;
+                    if (Mathf.Abs(v.x - midX) >= 0.0085f) continue;
                     Vector3 rel = v - hipsPos;
                     float sUp = Vector3.Dot(rel, pelvisUp);
-                    if (Mathf.Abs(sUp - targetSUp) > 0.016f) continue;
+                    if (Mathf.Abs(sUp - targetSUp) > 0.014f) continue;
                     float sFr = Vector3.Dot(rel, pelvisFront);
                     if (sFr > maxFrontProj)
                     {
