@@ -13174,6 +13174,7 @@ namespace VRGame.Editor.PipelineTools
                 solverCfg.CrotchUpOffsetM = float.Parse(GetArg(args, "-crotchUpOffsetCm", "3.0"), CultureInfo.InvariantCulture) * 0.01f;
                 solverCfg.AutoScaleToGround = string.Equals(GetArg(args, "-autoScaleToGround", "false"), "true", StringComparison.OrdinalIgnoreCase);
                 solverCfg.TargetGroundY = float.Parse(GetArg(args, "-targetGroundY", "0.0"), CultureInfo.InvariantCulture);
+                float plugYOffsetM = float.Parse(GetArg(args, "-plugYOffsetCm", "0.0"), CultureInfo.InvariantCulture) * 0.01f;
 
                 string variantTag = variantIndex == 0 ? "cow100" : (variantIndex == 1 ? "cow0" : (variantIndex == 2 ? "plusxl" : $"v{variantIndex}"));
                 string outDirArg = GetArg(args, "-outputDir", $"work_unity/previews/kneel_partner_init_{variantTag}");
@@ -13754,6 +13755,12 @@ namespace VRGame.Editor.PipelineTools
                             plugTipW = plugBaseW + avgInsertDir * plugLen;
                         }
 
+                        if (Mathf.Abs(plugYOffsetM) > 1e-6f)
+                        {
+                            plugBaseW.y += plugYOffsetM;
+                            plugTipW.y += plugYOffsetM;
+                        }
+
                         Vector3 safeUp = Mathf.Abs(Vector3.Dot(plugAxisW, Vector3.up)) > 0.96f ? Vector3.back : Vector3.up;
                         plugRoot.transform.position = plugBaseW;
                         plugRoot.transform.rotation = Quaternion.LookRotation(plugAxisW, safeUp);
@@ -13905,7 +13912,8 @@ namespace VRGame.Editor.PipelineTools
                             RenderPanelAt(1, 1, closeCenter, 54f, 16f, 0.86f, "CLOSE-UP 3/4");
 
                             string sockTag = mode == CleavageSocketMode.Vertical ? "VERT" : "NORM";
-                            string headerText = $"[{entry.idLabel}] {clip.name} | {variantTag.ToUpperInvariant()} | {sockTag} | S={pDiag.AppliedScale:F3} FOOTY={pDiag.FootMinY * 100f:+0.0;-0.0}CM";
+                            string pyTag = Mathf.Abs(plugYOffsetM) > 1e-5f ? $" PY={plugYOffsetM * 100f:+0.0;-0.0}CM" : "";
+                            string headerText = $"[{entry.idLabel}] {clip.name} | {variantTag.ToUpperInvariant()} | {sockTag}{pyTag} | S={pDiag.AppliedScale:F3} FOOTY={pDiag.FootMinY * 100f:+0.0;-0.0}CM";
                             LipsyncPipelineTool.DrawPixelTextTopDown(combined, 10, 11, 2, headerText, new Color32(255, 240, 160, 255));
                             combined.Apply(false);
 
@@ -13947,6 +13955,7 @@ namespace VRGame.Editor.PipelineTools
                         jsonItems.Append(",\"socket_mode\":\"" + mode + "\"");
                         jsonItems.Append(",\"contact_mode\":\"" + recMode + "\"");
                         jsonItems.Append(",\"applied_scale\":" + pDiag.AppliedScale.ToString("F4", CultureInfo.InvariantCulture));
+                        jsonItems.Append(",\"plug_y_offset_cm\":" + (plugYOffsetM * 100f).ToString("F1", CultureInfo.InvariantCulture));
                         jsonItems.Append(",\"plug_base_y_m\":" + plugBaseW.y.ToString("F4", CultureInfo.InvariantCulture));
                         jsonItems.Append(",\"plug_base_z_m\":" + plugBaseW.z.ToString("F4", CultureInfo.InvariantCulture));
                         jsonItems.Append(",\"crotch_err_mm\":" + pDiag.ErrorVsPlugBaseMm.magnitude.ToString("F3", CultureInfo.InvariantCulture));
