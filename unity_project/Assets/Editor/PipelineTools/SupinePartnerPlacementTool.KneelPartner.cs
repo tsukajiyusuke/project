@@ -110,6 +110,21 @@ namespace VRGame.Editor.PipelineTools
                 float frontWallSpreadBulge = float.Parse(GetArg(args, "-frontWallSpreadBulge", "0.62"), CultureInfo.InvariantCulture);
                 int refPlugPartnerMotionIdx = int.Parse(GetArg(args, "-refPlugPartnerMotionIndex", "-1"), CultureInfo.InvariantCulture);
                 float normalPlugTiltFromBellyDeg = float.Parse(GetArg(args, "-normalPlugTiltFromBellyDeg", "-1.0"), CultureInfo.InvariantCulture);
+                string hipsZShiftMapArg = GetArg(args, "-milltinaHipsZShiftMap", "");
+                var hipsZShiftMapM = new Dictionary<int, float>();
+                if (!string.IsNullOrWhiteSpace(hipsZShiftMapArg))
+                {
+                    foreach (string pair in hipsZShiftMapArg.Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        var kv = pair.Split(':');
+                        if (kv.Length == 2 &&
+                            int.TryParse(kv[0].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int kIdx) &&
+                            float.TryParse(kv[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float shiftCm))
+                        {
+                            hipsZShiftMapM[kIdx] = shiftCm * 0.01f;
+                        }
+                    }
+                }
                 bool recordVideo = string.Equals(GetArg(args, "-recordVideo", "false"), "true", StringComparison.OrdinalIgnoreCase);
                 int videoFrames = int.Parse(GetArg(args, "-videoFrames", "120"), CultureInfo.InvariantCulture);
                 int videoFps = int.Parse(GetArg(args, "-videoFps", "30"), CultureInfo.InvariantCulture);
@@ -752,6 +767,7 @@ namespace VRGame.Editor.PipelineTools
                         double peakBreastTimeSec = 0.0;
                         float peakHipsX = 0f;
                         float activeUnderLift = underLift;
+                        float motionHipsZShiftM = hipsZShiftMapM.TryGetValue(mIdx, out float szm) ? szm : 0f;
 
                         void EvaluateMotionPoseAt(double tSec, bool solveGroundY)
                         {
@@ -765,7 +781,7 @@ namespace VRGame.Editor.PipelineTools
                                 graph.Evaluate(0f);
                                 Vector3 pH = mHipsT.position;
                                 pH.x = peakHipsX;
-                                pH.z = liveHipsZ;
+                                pH.z = liveHipsZ + motionHipsZShiftM;
                                 mHipsT.position = pH;
                                 ApplyUprightKneelIfEnabled(solveGroundY);
                             }
@@ -773,6 +789,12 @@ namespace VRGame.Editor.PipelineTools
                             {
                                 aPlay.SetTime(tSec);
                                 graph.Evaluate(0f);
+                                if (Mathf.Abs(motionHipsZShiftM) > 1e-6f && mHipsT != null)
+                                {
+                                    Vector3 pH = mHipsT.position;
+                                    pH.z += motionHipsZShiftM;
+                                    mHipsT.position = pH;
+                                }
                                 ApplyUprightKneelIfEnabled(solveGroundY);
                             }
                         }
