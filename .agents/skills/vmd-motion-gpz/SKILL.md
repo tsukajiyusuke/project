@@ -11,9 +11,9 @@ description: >-
 
 Follow **Mode 1 (Step-by-Step Human-in-the-Loop Gate)**: execute ONLY ONE step per turn, deliver mobile notification, and STOP for human approval.
 
-## Mandatory References (Load Before Reading Any Large `.cs` File)
-- 1-line CLI wrappers & C# method line index (NEVER scan `2k–6k` line `PipelineTools/*.cs` to guess args): [references/cli_tools.md](../../../references/cli_tools.md)
-- 3-variant Hand IK, `ForearmCradleHug`, SoftBody & OpenXR GPZ socket calibration spec: [references/breast_interaction_gpz_pipeline.md](../../../references/breast_interaction_gpz_pipeline.md)
+## Mandatory References (Partial Read Only — Never Load 34–40 KB Reference or Large `.cs` Files in Full)
+- 1-line CLI wrappers & C# method line index (grep/read only the target `<= 120`-line section; `SupinePartnerPlacementTool` is split into 6 focused `SupinePartnerPlacementTool*.cs` partial files): [references/cli_tools.md](../../../references/cli_tools.md)
+- 3-variant Hand IK, `ForearmCradleHug`, SoftBody & OpenXR GPZ socket calibration spec (grep/read only the matching posture/mode section): [references/breast_interaction_gpz_pipeline.md](../../../references/breast_interaction_gpz_pipeline.md)
 
 ## Workflow C - Step 1: Import / Derive & Fast 3-Variant Tuning
 1. **Inspect raw VMD before importing**:

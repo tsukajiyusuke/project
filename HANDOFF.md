@@ -16,7 +16,7 @@
   - `unity_project/Assets/GameCharacters/Common/Lipsync/CharacterFaceExpressionController.cs`
   - `unity_project/Assets/suecideShop/GPZ/Core/Shader/Shaders/{custom.hlsl,custom_insert.hlsl,gpz_tessellation.hlsl,lilCustomShaderInsert.lilblock,lilCustomShaderProperties.lilblock}`
 - Editor ツール・索引:
-  - `unity_project/Assets/Editor/PipelineTools/SupinePartnerPlacementTool.cs`（`L11202` `BakeSeizaWSitClipsBatch`, `L12599` `RecordSeizaRuntimePreviewBatch`）
+  - `unity_project/Assets/Editor/PipelineTools/SupinePartnerPlacementTool*.cs`（CLI 名互換のまま 6 つの `partial class` ファイルへ分割済み: `SeizaBake.cs` `L192` `BakeSeizaWSitClipsBatch` / `L1589` `RecordSeizaRuntimePreviewBatch`、`KneelPartner.cs` `L34` `CaptureKneelPartnerInitialPreviewsBatch` 等）
   - `unity_project/Assets/Editor/PipelineTools/MotionAnimatorIntegrationTool.cs`（`L230` `WireSelfHandAndRebuildControllerBatch`）
   - `references/cli_tools.md`（全 C# 行番号・CLI 引数同期済み）
 - 本番アセット・カタログ:

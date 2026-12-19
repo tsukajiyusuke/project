@@ -1,9 +1,9 @@
 # 定型 CLI ツール ＆ C# エントリポイント クイックリファレンス (`scripts/`)
 
-コンテキスト消費・ワンライナー書き直し・巨大 `.cs` ファイルの全量読み込みを防ぐためのリファレンスです。**`scripts/*.ps1`・`*.py` や `PipelineTools/*.cs` の全体を読む必要はなく、下の 1 行コマンド例と行番号索引をそのまま使ってください。**
+コンテキスト消費・ワンライナー書き直し・巨大 `.cs` や本リファレンス（約39KB）の全量読み込みを防ぐためのリファレンスです。**`scripts/*.ps1`・`*.py`、`PipelineTools/*.cs`、および `references/*.md` の全体を一括で読む必要はなく、必要な見出し・行番号付近だけを検索／部分読込（120行以内）して使ってください。**
 
-> **シェル呼び出し注意（bash / MSYS 環境の場合）**:
-> `terminal` ツールが git-bash 等の場合は、`powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "& ./scripts/unity_batch.ps1 ..."` のように `powershell.exe` 経由で実行してください（配列引数 `-Pattern A,B` や `-VariantIndices 0,1,2` が正しく渡ります）。**同一 Unity プロジェクトに対するバッチの並列起動は禁止**（`;` で直列実行すること）。
+> **シェル呼び出し注意（`cmd` / bash / MSYS / PowerShell 共通）**:
+> 非 PowerShell シェルの場合は、`powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "& ./scripts/unity_batch.ps1 ..."` のように `powershell.exe` 経由で実行してください。`-Pattern "A,B"` および `-VariantIndices "0,1,2"` は配列・カンマ区切り文字列のどちらでも渡せます。**同一 Unity プロジェクトに対するバッチの並列起動は禁止**（直列実行すること）。
 
 ## 1. Unity バッチモード実行＋ログ抽出 (`scripts/unity_batch.ps1`)
 - `work_unity/last_run.log` へ全ログを退避し、`RESULT_JSON:`・指定プレフィックス・コンパイルエラー（重複除去）・終了コードのみ表示。
@@ -36,7 +36,7 @@
 ./scripts/unity_batch.ps1 -Graphics -Method SupinePartnerPlacementTool.CaptureSupinePlugPreviewImageBatch -MethodArgs "-outputPng","work_unity/previews/supine_plug_placement_nomilltina.png","-variantIndex","2" -Pattern SUPINE_PLUG_IMAGE_DIAG
 ```
 - 主なオプション: `-Project vrc_ref_project`（Unity 2022.3.22f1 自動選択）、`-Graphics`（`-nographics` を外す；`cam.Render()` を使う GPU Squish 検証や静止画出力では必須）、`-DryRun`。
-- 注意: `-Pattern` は必ず配列（`PREFIX1,PREFIX2`）で渡すこと（単一クォート文字列 `'PREFIX1,PREFIX2'` にしない）。
+- 注意: `-Pattern` は配列（`PREFIX1,PREFIX2`）とカンマ区切り文字列（`"PREFIX1,PREFIX2"`）の両方に対応（非 PowerShell シェル経由では `"PREFIX1,PREFIX2"` 推奨）。
 
 ### 新規 PipelineTools バッチメソッド CLI フラグ詳細（全文読込防止用）
 - **`HumanoidFbxMotionImportTool.ImportFbxToHumanoidAnimBatch`**（出力: `RESULT_JSON:`, `FBX_IMPORT_DIAG:`, `FBX_IMPORT_ERROR:`）
@@ -155,7 +155,12 @@ python scripts/anim_curve_stats.py unity_project/Assets/GameCharacters/Common/Mo
 | `SoftBody/GPZOpenXRContactBridge.cs` | ~1,675 | `L12` `CleavageSocketMode`（`Vertical`/`Normal`/`NippleRight`/`NippleLeft`）, `L72` `useRealDentMode`（`GPZ_Real` ワールド空間実棒カプセル押し戻し＋ピクセル法線・既定 ON）, `L80` ニプルソケット＆プラグパラメータ, `L150` `SetExternalDentOverride`, `L162` `SetExternalUndersideSquishPlane`, `L195` `SetExternalFrontWallSquishPlane`（直立パートナー前面 `+Z` 胸押し潰し `GPZ_Squish`）, `L268` `SetExternalTwoHandLiveContacts`, `L564` `CalibrateNippleSockets` / `ComputeNipplePlugPoseForPhase`, `L1013` `ApplyGPZContactsToRenderer`, `L1498` `EvaluateRealDentPushMeters` |
 | `PipelineTools/HumanoidFbxMotionImportTool.cs` | ~435 | `L25` `ImportFbxToHumanoidAnimBatch`（`-fbxSource`, `-outputFolder`, `-clipName`, `-scenePath`, `-variantIndex`, `-loopTime`, `-keepFbxCopy`, `-avatarSetup` → `FBX_IMPORT_DIAG`, `RESULT_JSON:`） |
 | `PipelineTools/HumanoidMotionPolishTool.cs` | ~2,035 | `L40` `PolishHumanoidClipBatch`（`-sourceClip`, `-outputFolder`, `-clipName`, `-diagnoseOnly` → `POLISH_DIAG`, `POLISH_GAZE_JERK`, `RESULT_JSON:`）, `L1890` `AdjustForearmRangeBatch`（`-lowerExtend`, `-upperOffset`, `-armDownBias` → `FOREARM_RANGE_DIAG`, `RESULT_JSON:`） |
-| `PipelineTools/SupinePartnerPlacementTool.cs` | ~14,860 | `L27` `DefaultPartnerPrefabPath` (`_v02.prefab`), `L80` `DiagnoseSupinePartnerBatch`, `L240` `SpawnAndPlaceSupinePartner`, `L722` `SolveSupineGroinVerticalPlug`, `L2496` `CaptureSupinePlugPreviewImageBatch`, `L3368` `DiagnoseSupineForearmBridgeBatch`, `L3945` `CaptureSupineForearmBridgeImageBatch`, `L4262` `BakeLegGrabLiftClipBatch`, `L4531` `DiagnoseKneelingStraddleBatch`, `L5203` `CaptureSupinePartnerGrabPhotoBatch`, `L5798` `CaptureSupinePartnerHipThrustPreviewBatch`, `L6489` `BakeSupinePartnerGrabThrustClipBatch`, `L6772` `CaptureSeizaPartnerInitialPreviewsBatch`, `L11202` `BakeSeizaWSitClipsBatch`, `L12599` `RecordSeizaRuntimePreviewBatch`（本番 `SeizaSupinePartnerController`＋`GPZ_Real` 定量診断＆2×2 H.264 録画）, `L13112` `CaptureKneelPartnerInitialPreviewsBatch`（通常 `01` 系直立パートナー配置・胸最高点ロック・24F前面胸潰れ＆3D手ストップ診断・2×2 PNG/MP4 出力） |
+| `PipelineTools/SupinePartnerPlacementTool.cs` | ~2,824 | *(partial 1/6: Core 仰向けパートナー＆垂直プラグ)* `L27` `DefaultPartnerPrefabPath` (`_v02.prefab`), `L80` `DiagnoseSupinePartnerBatch`, `L240` `SpawnAndPlaceSupinePartner`, `L722` `SolveSupineGroinVerticalPlug`, `L1956` `CreateSupineVerticalPlugVisual`, `L2055` `VerifyGpuUndersideSquishOrtho`, `L2481` `GetArg`, `L2496` `CaptureSupinePlugPreviewImageBatch`, `L2809` `EnsureAssetFolder` |
+| `PipelineTools/SupinePartnerPlacementTool.ForearmBridge.cs` | ~1,788 | *(partial 2/6: 前腕ブリッジ＆脚掴みベイク)* `L38` `SpawnSupineForearmBridgePartner`, `L237` `ComputeSeizaHasamiReferencePlug`, `L503` `SampleMilltinaThighSurfaceVerts`, `L632` `DiagnoseSupineForearmBridgeBatch`, `L1209` `CaptureSupineForearmBridgeImageBatch`, `L1526` `BakeLegGrabLiftClipBatch` |
+| `PipelineTools/SupinePartnerPlacementTool.SupineStraddle.cs` | ~2,249 | *(partial 3/6: 仰向け跨り＆胸掴みスラスト)* `L25` `DiagnoseKneelingStraddleBatch`, `L697` `CaptureSupinePartnerGrabPhotoBatch`, `L1292` `CaptureSupinePartnerHipThrustPreviewBatch`, `L1983` `BakeSupinePartnerGrabThrustClipBatch` |
+| `PipelineTools/SupinePartnerPlacementTool.SeizaPreview.cs` | ~4,291 | *(partial 4/6: 膝上 `03` 系初期位置・全周期診断＆録画)* `L18` `ApprovedSeizaClips`, `L35` `CaptureSeizaPartnerInitialPreviewsBatch` |
+| `PipelineTools/SupinePartnerPlacementTool.SeizaBake.cs` | ~2,086 | *(partial 5/6: 膝上 `03` 系 W-sit ベイク＆`GPZ_Real` 本番録画)* `L53` `GetApprovedSeizaBakeSpec`, `L192` `BakeSeizaWSitClipsBatch`, `L1589` `RecordSeizaRuntimePreviewBatch` |
+| `PipelineTools/SupinePartnerPlacementTool.KneelPartner.cs` | ~1,712 | *(partial 6/6: 膝立ち通常 `01` 系直立パートナー配置・胸最高点ロック・24F前面胸潰れ＆3D手ストップ診断・2×2 PNG/MP4 出力)* `L18` `ApprovedKneelNormalClips`, `L34` `CaptureKneelPartnerInitialPreviewsBatch` |
 | `PipelineTools/MotionAnimatorIntegrationTool.cs` | ~2,710 | `L47` ステート別推奨値ヘルパー（`IsSeizaWSitPartnerState` / `IsSupineStraddleState` / `IsSupinePartnerGrabState`）, `L230` `WireSelfHandAndRebuildControllerBatch` (`-promotePairs`), `L1286` `VerifyThreeVariantsFitAndGrab`, `L1597` `VerifyCleavageSocketsAndFixedPlug`（全 21 ステート × 3 体型統合検証） |
 | `PipelineTools/MotionClipDerivativeTool.cs` | ~8,905 | `L3166` `DeriveVmdWorldUpperOnFixedLowerBatch`, `L5484` `RunExternalBreastGrabDiagnostic`, `L6893` `MirrorHumanoidClipBatch`, `L7236` `DeriveSupineUpperOnFixedLowerBatch`（仰向け伸展脚・骨盤/太もも接地・上半身流用 → `SUPINE_DIAG`） |
 | `PipelineTools/UnityPreviewRecorderTool.cs` | ~7,220 | `L3111` `RecordMotionClipsPreviewBatch`, `L5653` `RecordCustomClipsSocketPreviewBatch`（`-kneelingStraddlePartner`, `-supinePlugBackShiftZ`, `-straddleRefClip`, `-clipFilter`）, `L6515` `RecordThreeVariantsSocketMotionBatch`, `L7168` `SwapTransparentLilToonForBatchmode` |

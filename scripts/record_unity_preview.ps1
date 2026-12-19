@@ -20,7 +20,7 @@ param(
     [string]$SequencePreset = "default",
     [string]$SlotFilter = "all4",
     [int]$VariantIndex = 0,
-    [int[]]$VariantIndices = @(),
+    [string[]]$VariantIndices = @(),
     [int]$PostureMode = 0,
     [int]$MotionIndex = 4,
     [string]$CameraFraming = "closeup",
@@ -57,8 +57,9 @@ $executeMethod = switch ($Mode) {
 }
 
 $variantSuffixes = @{ 0 = "cow100"; 1 = "cow0"; 2 = "plusxl" }
-$runVariants = if ($VariantIndices.Count -gt 0) { $VariantIndices } else { @($VariantIndex) }
-$isMultiVariant = $VariantIndices.Count -gt 0
+$parsedVariantIndices = @($VariantIndices | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | ForEach-Object { [int]$_ })
+$runVariants = if ($parsedVariantIndices.Count -gt 0) { $parsedVariantIndices } else { @($VariantIndex) }
+$isMultiVariant = $parsedVariantIndices.Count -gt 0
 
 foreach ($curVarIdx in $runVariants) {
     $curOutput = $Output

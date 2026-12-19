@@ -12,15 +12,15 @@ description: >-
 Use the 1-line CLI wrappers documented in [references/cli_tools.md](../../../references/cli_tools.md) instead of writing ad-hoc PowerShell commands or reading `UnityPreviewRecorderTool.cs` (`6,200+` lines).
 
 ## Shell & Concurrency Rules (Read First)
-- **Bash / MSYS Terminal Harnesses (OpenCode / Hermes git-bash)**: Always invoke `.ps1` scripts via `powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "& ./scripts/<script>.ps1 ..."` so PowerShell array parameters (`-Pattern`, `-MethodArgs`, `-VariantIndices`) bind properly.
-- **Single Unity Instance Lock & `-Graphics` Timeout Budget**: NEVER run two `unity_batch.ps1` or `record_unity_preview.ps1` commands in parallel against `unity_project/` (Unity will fail on the project lockfile). Set shell timeout to `>= 600s` for `-Graphics` multi-panel MP4 captures — switching from `-nographics` diagnostics to `-Graphics` triggers cold URP/lilToon shader variant compilation plus `480+` `cam.Render()` passes (`~200–260s`), exceeding a `180s` default timeout; if a command ever times out, confirm `Unity.exe` has exited before re-running. From PowerShell, chain sequentially with `;`; from bash/MSYS, chain separate `powershell.exe` invocations with bash `&&` instead of `if ($LASTEXITCODE -eq 0)` inside double-quoted `-Command "..."` (bash expands `$LASTEXITCODE` to empty before PowerShell parses it).
+- **Cross-Shell Invocation (`PowerShell` / `cmd` / bash / MSYS — Antigravity & OpenCode)**: From non-PowerShell shells, always invoke `.ps1` scripts via `powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "& ./scripts/<script>.ps1 ..."`. Both `unity_batch.ps1 -Pattern` and `record_unity_preview.ps1 -VariantIndices` accept either PowerShell arrays (`A,B` / `0,1,2`) or a single comma-separated string (`"A,B"` / `"0,1,2"`), so `"PREFIX1,PREFIX2"` and `"0,1,2"` bind safely across all shells.
+- **Single Unity Instance Lock & `-Graphics` Timeout Budget**: NEVER run two `unity_batch.ps1` or `record_unity_preview.ps1` commands in parallel against `unity_project/` (Unity will fail on the project lockfile). Set shell timeout to `>= 600s` for `-Graphics` multi-panel MP4 captures — switching from `-nographics` diagnostics to `-Graphics` triggers cold URP/lilToon shader variant compilation plus `480+` `cam.Render()` passes (`~200–260s`), exceeding a `180s` default timeout; if a command ever times out, confirm `Unity.exe` has exited before re-running. From PowerShell, chain sequentially with `;`; from `cmd`/bash/MSYS, chain separate `powershell.exe` invocations with `&&` instead of `if ($LASTEXITCODE -eq 0)` inside double-quoted `-Command "..."`.
 
 ## Standard Commands
 - **Non-rendering Unity batchmode** (`scripts/unity_batch.ps1` defaults to `-nographics`; add `-Graphics` whenever the batch method calls `cam.Render()` / `ReadPixels()`, such as GPU orthographic squish checks or diagnostic PNG captures):
   ```powershell
-  .\scripts\unity_batch.ps1 -Method <ToolClass.MethodBatch> -Pattern PREFIX1,PREFIX2
+  .\scripts\unity_batch.ps1 -Method <ToolClass.MethodBatch> -Pattern "PREFIX1,PREFIX2"
   ```
-  Pass `-Pattern` as a PowerShell array (`PREFIX1,PREFIX2` or `'PREFIX1','PREFIX2'`), never a single quoted comma string (`'PREFIX1,PREFIX2'`), or log prefix filtering will match nothing beyond `RESULT_JSON:`. Delete any temporary verification `.png` immediately after confirming `RESULT_JSON:` without loading it into LLM context.
+  Delete any temporary verification `.png` immediately after confirming `RESULT_JSON:` without loading it into LLM context.
 - **Automated GPU Preview MP4 (`< 8 MB`, H.264, `RESULT_JSON:`)**:
   ```powershell
   .\scripts\record_unity_preview.ps1 -Mode <Mode> -Scene <scene_path> -Output work_unity/previews/<name>_preview.mp4 -Fps 30 -Duration 4.0
