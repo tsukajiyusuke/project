@@ -125,6 +125,24 @@ namespace VRGame.Editor.PipelineTools
                         }
                     }
                 }
+                string hipsZAmpScaleMapArg = GetArg(args, "-milltinaHipsZAmpScaleMap", "");
+                var hipsZAmpScaleMap = new Dictionary<int, float>();
+                if (!string.IsNullOrWhiteSpace(hipsZAmpScaleMapArg))
+                {
+                    foreach (string pair in hipsZAmpScaleMapArg.Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        var kv = pair.Split(':');
+                        if (kv.Length == 2 &&
+                            int.TryParse(kv[0].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int kIdx) &&
+                            float.TryParse(kv[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float ampS))
+                        {
+                            hipsZAmpScaleMap[kIdx] = Mathf.Clamp(ampS, 0f, 1.5f);
+                        }
+                    }
+                }
+                float lateralShoulderRetractM = float.Parse(GetArg(args, "-lateralShoulderRetractCm", "0.0"), CultureInfo.InvariantCulture) * 0.01f;
+                float lateralElbowFlexDeg = float.Parse(GetArg(args, "-lateralElbowFlexDeg", "0.0"), CultureInfo.InvariantCulture);
+                bool enableLateralPartnerGuard = Mathf.Abs(lateralShoulderRetractM) > 1e-5f || Mathf.Abs(lateralElbowFlexDeg) > 1e-3f;
                 bool recordVideo = string.Equals(GetArg(args, "-recordVideo", "false"), "true", StringComparison.OrdinalIgnoreCase);
                 int videoFrames = int.Parse(GetArg(args, "-videoFrames", "120"), CultureInfo.InvariantCulture);
                 int videoFps = int.Parse(GetArg(args, "-videoFps", "30"), CultureInfo.InvariantCulture);
@@ -768,6 +786,27 @@ namespace VRGame.Editor.PipelineTools
                         float peakHipsX = 0f;
                         float activeUnderLift = underLift;
                         float motionHipsZShiftM = hipsZShiftMapM.TryGetValue(mIdx, out float szm) ? szm : 0f;
+                        bool hasMotionHipsZAmpScale = hipsZAmpScaleMap.TryGetValue(mIdx, out float motionHipsZAmpScale);
+                        float clipMaxHipsZ = 0f;
+                        if (hasMotionHipsZAmpScale && mHipsT != null)
+                        {
+                            float mxZ = float.NegativeInfinity;
+                            for (int si = 0; si < 32; si++)
+                            {
+                                aPlay.SetTime((clipLen * si) / 32.0);
+                                graph.Evaluate(0f);
+                                if (mHipsT.position.z > mxZ) mxZ = mHipsT.position.z;
+                            }
+                            clipMaxHipsZ = mxZ > -1e5f ? mxZ : 0f;
+                        }
+
+                        float MapMotionHipsZ(float rawZ)
+                        {
+                            float z = hasMotionHipsZAmpScale
+                                ? (clipMaxHipsZ + (rawZ - clipMaxHipsZ) * motionHipsZAmpScale)
+                                : rawZ;
+                            return z + motionHipsZShiftM;
+                        }
 
                         void EvaluateMotionPoseAt(double tSec, bool solveGroundY)
                         {
@@ -781,7 +820,7 @@ namespace VRGame.Editor.PipelineTools
                                 graph.Evaluate(0f);
                                 Vector3 pH = mHipsT.position;
                                 pH.x = peakHipsX;
-                                pH.z = liveHipsZ + motionHipsZShiftM;
+                                pH.z = MapMotionHipsZ(liveHipsZ);
                                 mHipsT.position = pH;
                                 ApplyUprightKneelIfEnabled(solveGroundY);
                             }
@@ -789,10 +828,10 @@ namespace VRGame.Editor.PipelineTools
                             {
                                 aPlay.SetTime(tSec);
                                 graph.Evaluate(0f);
-                                if (Mathf.Abs(motionHipsZShiftM) > 1e-6f && mHipsT != null)
+                                if ((hasMotionHipsZAmpScale || Mathf.Abs(motionHipsZShiftM) > 1e-6f) && mHipsT != null)
                                 {
                                     Vector3 pH = mHipsT.position;
-                                    pH.z += motionHipsZShiftM;
+                                    pH.z = MapMotionHipsZ(pH.z);
                                     mHipsT.position = pH;
                                 }
                                 ApplyUprightKneelIfEnabled(solveGroundY);
@@ -810,8 +849,11 @@ namespace VRGame.Editor.PipelineTools
                             rig.ClearLiveFingerBreastConform();
                             rig.ClearExternalBreastGatherOverride();
                             rig.ClearExternalHandFrontStopZ();
+                            rig.ClearLateralArmSqueezePartnerGuard();
                             if (hasModeOverride) rig.SetContactModeOverride(true, recMode);
                             else rig.ClearContactModeOverride();
+                            if (enableLateralPartnerGuard && recMode == HandContactMode.LateralArmSqueeze)
+                                rig.SetLateralArmSqueezePartnerGuard(true, lateralShoulderRetractM, lateralElbowFlexDeg);
                             rig.ResetWeightsImmediate(1f, 1f, squeeze, liftGain, 1f, activeUnderLift);
                             rig.SetInteractionTargets(1f, 1f, squeeze, liftGain, 10f, 1f, activeUnderLift, mode);
                             gpz.activeSocketMode = mode;
@@ -1291,6 +1333,7 @@ namespace VRGame.Editor.PipelineTools
                         //      before touching the partner's curved 3D body while torso advances & squishes breasts!
                         float activeFrontWallPlaneZ = 999f;
                         float measuredPartnerFrontWallZ = 999f;
+                        bool activeLateralObstacleGuard = enableLateralPartnerGuard && recMode == HandContactMode.LateralArmSqueeze && pClosedPos.Count > 0;
                         if (enableFrontWallBreastSquish && pClosedPos.Count > 0 && bodySmr != null && millBreastVertIdxs.Count > 0)
                         {
                             // Sample 24 evenly-spaced frames across the full motion cycle so the calibrated front wall
@@ -1356,6 +1399,19 @@ namespace VRGame.Editor.PipelineTools
                                 gpz.SetExternalFrontWallSquishPlane(true, activeFrontWallPlaneZ, 1.0f, 0.068f, 0.008f, frontWallSpreadBulge, 0.24f);
                                 rig.SetExternalHandObstacleStop(true, EvalPartnerSignedClearanceM, handStopMarginM, 0.16f);
                             }
+                            for (int w = 0; w < 12; w++)
+                            {
+                                EvaluateMotionPoseAt(0.0, false);
+                                rig.StepHandFit(dt);
+                                foreach (var sp in springBones) if (sp != null && sp.isActiveAndEnabled) sp.ManualUpdate(dt);
+                                ctrl.StepSoftBody(dt);
+                                gpz.ApplyGPZContactsToRenderer();
+                            }
+                        }
+                        else if (activeLateralObstacleGuard)
+                        {
+                            ResetClipStateAtZero();
+                            rig.SetExternalHandObstacleStop(true, EvalPartnerSignedClearanceM, handStopMarginM, 0.16f);
                             for (int w = 0; w < 12; w++)
                             {
                                 EvaluateMotionPoseAt(0.0, false);
@@ -1521,6 +1577,10 @@ namespace VRGame.Editor.PipelineTools
                                 if (activeFrontWallPlaneZ < 900f)
                                 {
                                     gpz.SetExternalFrontWallSquishPlane(true, activeFrontWallPlaneZ, 1.0f, 0.068f, 0.008f, frontWallSpreadBulge, 0.24f);
+                                    rig.SetExternalHandObstacleStop(true, EvalPartnerSignedClearanceM, handStopMarginM, 0.16f);
+                                }
+                                else if (activeLateralObstacleGuard)
+                                {
                                     rig.SetExternalHandObstacleStop(true, EvalPartnerSignedClearanceM, handStopMarginM, 0.16f);
                                 }
                                 for (int w = 0; w < warmSteps; w++)
