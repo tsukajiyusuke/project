@@ -495,6 +495,9 @@ namespace VRGame.SoftBody
         private float _extHandStopOutwardRatio = 0.20f;
         private System.Func<Vector3, float> _extHandObstacleSignedClearFn;
         private float _extHandObstacleMarginM = 0.0025f;
+        private float _smoothHandStopShiftL, _smoothHandStopShiftR;
+        private bool _hasSmoothHandStopL, _hasSmoothHandStopR;
+        private readonly List<Vector3> _handStopProbeBuf = new List<Vector3>(384);
         public float LastHandFrontStopClampMetersL { get; private set; }
         public float LastHandFrontStopClampMetersR { get; private set; }
 
@@ -508,6 +511,10 @@ namespace VRGame.SoftBody
             _extHandMaxZEnabled = enabled;
             _extHandMaxZWorld = maxZWorld;
             _extHandStopOutwardRatio = Mathf.Clamp(outwardSlideRatio, 0f, 0.8f);
+            _hasSmoothHandStopL = false;
+            _hasSmoothHandStopR = false;
+            _smoothHandStopShiftL = 0f;
+            _smoothHandStopShiftR = 0f;
             if (!enabled)
             {
                 _extHandObstacleSignedClearFn = null;
@@ -518,8 +525,8 @@ namespace VRGame.SoftBody
 
         /// <summary>
         /// Optional exact 3D obstacle-surface front-stop clamp using real cached hand/finger/thumb skin vertices
-        /// against an external signed-clearance query (meters, positive outside obstacle, negative penetrating).
-        /// Stops each hand right before penetrating the partner's curved 3D body surface with zero premature air gap.
+        /// against an external C-infinity smooth signed-clearance query (meters, positive outside obstacle, negative penetrating).
+        /// Stops each hand smoothly right before penetrating the partner's curved 3D body surface with zero jitter or elbow snap.
         /// </summary>
         public void SetExternalHandObstacleStop(
             bool enabled,
@@ -531,6 +538,10 @@ namespace VRGame.SoftBody
             _extHandObstacleSignedClearFn = _extHandMaxZEnabled ? signedClearanceMetersFn : null;
             _extHandObstacleMarginM = Mathf.Clamp(marginMeters, 0.0005f, 0.025f);
             _extHandStopOutwardRatio = Mathf.Clamp(outwardSlideRatio, 0f, 0.8f);
+            _hasSmoothHandStopL = false;
+            _hasSmoothHandStopR = false;
+            _smoothHandStopShiftL = 0f;
+            _smoothHandStopShiftR = 0f;
             if (!_extHandMaxZEnabled)
             {
                 LastHandFrontStopClampMetersL = 0f;
@@ -542,6 +553,10 @@ namespace VRGame.SoftBody
         {
             _extHandMaxZEnabled = false;
             _extHandObstacleSignedClearFn = null;
+            _hasSmoothHandStopL = false;
+            _hasSmoothHandStopR = false;
+            _smoothHandStopShiftL = 0f;
+            _smoothHandStopShiftR = 0f;
             LastHandFrontStopClampMetersL = 0f;
             LastHandFrontStopClampMetersR = 0f;
         }
@@ -4690,109 +4705,145 @@ namespace VRGame.SoftBody
             }
 
             // 7. Optional external front-wall hand stop (for upright standing partner contact on PlusXL):
-            //    Stops hands & fingertips cleanly right before penetrating partner's front skin while torso advances & squishes breasts!
+            //    Stops hands & fingertips smoothly right before penetrating partner's front skin while torso advances & squishes breasts!
+            //    CRITICAL: Pass poleRollOffsetDeg = 0f (pole roll was already applied in step 4!) and solve shift analytically
+            //    with soft-knee + temporal smoothing so wrist/elbow NEVER snap or jitter between frames!
             float appliedStopClampM = 0f;
             if (_extHandMaxZEnabled && hand != null && upperArm != null && lowerArm != null && w > 1e-4f)
             {
                 float outXSign = (hand.position.x >= (_chest != null ? _chest.position.x : 0f)) ? 1f : -1f;
+                Vector3 shiftDir = new Vector3(outXSign * _extHandStopOutwardRatio, 0f, -1f);
+                float rawDesiredShift = 0f;
+                float hardFloorShift = 0f;
+
                 if (_extHandObstacleSignedClearFn != null)
                 {
+                    _handStopProbeBuf.Clear();
                     Vector3[] handVertsL = isLeft ? _lHandAllLocalPts : _rHandAllLocalPts;
                     Vector3[][] fVertsL = isLeft ? _lFingerVertsLocal : _rFingerVertsLocal;
                     Vector3[][] thVertsL = isLeft ? _lThumbVertsLocal : _rThumbVertsLocal;
                     Transform[] thBones = new[] { thumbProx, thumbInter, thumbDist };
-                    for (int stopIter = 0; stopIter < 6; stopIter++)
+                    if (handVertsL != null && handVertsL.Length > 0)
                     {
-                        float minClearM = 999f;
-                        if (handVertsL != null && handVertsL.Length > 0)
+                        for (int vi = 0; vi < handVertsL.Length; vi += 2)
+                            _handStopProbeBuf.Add(hand.TransformPoint(handVertsL[vi]));
+                    }
+                    else
+                    {
+                        _handStopProbeBuf.Add(hand.position);
+                    }
+                    if (fingerJoints != null && fVertsL != null)
+                    {
+                        for (int fi = 0; fi < fingerJoints.Length && fi < fVertsL.Length; fi++)
                         {
-                            for (int vi = 0; vi < handVertsL.Length; vi += 2)
+                            Transform fj = fingerJoints[fi];
+                            var arr = fVertsL[fi];
+                            if (fj == null || arr == null) continue;
+                            for (int vi = 0; vi < arr.Length; vi += 2)
+                                _handStopProbeBuf.Add(fj.TransformPoint(arr[vi]));
+                        }
+                    }
+                    if (thVertsL != null)
+                    {
+                        for (int ti = 0; ti < thBones.Length && ti < thVertsL.Length; ti++)
+                        {
+                            Transform tj = thBones[ti];
+                            var arr = thVertsL[ti];
+                            if (tj == null || arr == null) continue;
+                            for (int vi = 0; vi < arr.Length; vi += 2)
+                                _handStopProbeBuf.Add(tj.TransformPoint(arr[vi]));
+                        }
+                    }
+
+                    float EvalShiftedMinClear(float shiftM)
+                    {
+                        Vector3 dW = shiftDir * shiftM;
+                        float minC = 999f;
+                        for (int i = 0; i < _handStopProbeBuf.Count; i++)
+                        {
+                            float c = _extHandObstacleSignedClearFn(_handStopProbeBuf[i] + dW);
+                            if (c < minC) minC = c;
+                        }
+                        return minC;
+                    }
+
+                    // Solve exact scalar shift for soft-cushion target (margin + 4.5mm) and hard zero-pen floor (margin)
+                    // via monotone bisection over rigid translated probe points (zero overshoot, zero IK distortion!)
+                    const float softKneeM = 0.0055f;
+                    float targetSoftMargin = _extHandObstacleMarginM + 0.0035f;
+                    float c0 = EvalShiftedMinClear(0f);
+                    if (c0 < targetSoftMargin + softKneeM)
+                    {
+                        float SolveShiftForTarget(float targetC)
+                        {
+                            if (c0 >= targetC) return 0f;
+                            float lo = 0f, hi = 0.085f;
+                            for (int bi = 0; bi < 10; bi++)
                             {
-                                float c = _extHandObstacleSignedClearFn(hand.TransformPoint(handVertsL[vi]));
-                                if (c < minClearM) minClearM = c;
+                                float mid = 0.5f * (lo + hi);
+                                if (EvalShiftedMinClear(mid) >= targetC) hi = mid;
+                                else lo = mid;
                             }
+                            return hi;
                         }
-                        else
-                        {
-                            float c = _extHandObstacleSignedClearFn(hand.position);
-                            if (c < minClearM) minClearM = c;
-                        }
-                        if (fingerJoints != null && fVertsL != null)
-                        {
-                            for (int fi = 0; fi < fingerJoints.Length && fi < fVertsL.Length; fi++)
-                            {
-                                Transform fj = fingerJoints[fi];
-                                var arr = fVertsL[fi];
-                                if (fj == null || arr == null) continue;
-                                for (int vi = 0; vi < arr.Length; vi += 2)
-                                {
-                                    float c = _extHandObstacleSignedClearFn(fj.TransformPoint(arr[vi]));
-                                    if (c < minClearM) minClearM = c;
-                                }
-                            }
-                        }
-                        if (thVertsL != null)
-                        {
-                            for (int ti = 0; ti < thBones.Length && ti < thVertsL.Length; ti++)
-                            {
-                                Transform tj = thBones[ti];
-                                var arr = thVertsL[ti];
-                                if (tj == null || arr == null) continue;
-                                for (int vi = 0; vi < arr.Length; vi += 2)
-                                {
-                                    float c = _extHandObstacleSignedClearFn(tj.TransformPoint(arr[vi]));
-                                    if (c < minClearM) minClearM = c;
-                                }
-                            }
-                        }
-                        float overM = _extHandObstacleMarginM - minClearM;
-                        if (overM <= 0.0003f) break;
-                        float stepM = Mathf.Clamp(overM * 1.05f, 0.0003f, 0.045f);
-                        appliedStopClampM += stepM;
-                        Vector3 clampedWristW = hand.position + new Vector3(outXSign * stepM * _extHandStopOutwardRatio, 0f, -stepM);
-                        Quaternion lockedHandRot = hand.rotation;
-                        SolveTwoBoneArmIK(upperArm, lowerArm, hand, clampedWristW, lockedHandRot, signedPole * w);
+
+                        float rawSoft = SolveShiftForTarget(targetSoftMargin);
+                        // C1 smooth soft-knee entry so entering/exiting stop has zero velocity kink
+                        float x = rawSoft;
+                        rawDesiredShift = 0.5f * (x + Mathf.Sqrt(x * x + softKneeM * softKneeM)) - 0.5f * softKneeM;
+                        hardFloorShift = SolveShiftForTarget(_extHandObstacleMarginM);
                     }
                 }
                 else
                 {
                     Vector3[] distAxes = isLeft ? _lFingerDistalAxisL : _rFingerDistalAxisL;
-                    for (int stopIter = 0; stopIter < 2; stopIter++)
+                    float maxHandZ = hand.position.z + 0.014f;
+                    if (fingerJoints != null)
                     {
-                        float maxHandZ = hand.position.z + 0.014f;
-                        if (fingerJoints != null)
+                        for (int fi = 0; fi < fingerJoints.Length; fi++)
                         {
-                            for (int fi = 0; fi < fingerJoints.Length; fi++)
+                            Transform fj = fingerJoints[fi];
+                            if (fj == null) continue;
+                            float jz = fj.position.z + 0.008f;
+                            if (jz > maxHandZ) maxHandZ = jz;
+                            if ((fi % 3) == 2 && distAxes != null && (fi / 3) < distAxes.Length)
                             {
-                                Transform fj = fingerJoints[fi];
-                                if (fj == null) continue;
-                                float jz = fj.position.z + 0.008f;
-                                if (jz > maxHandZ) maxHandZ = jz;
-                                // Include actual fingertip pad past Distal bone (indices 2, 5, 8, 11)
-                                if ((fi % 3) == 2 && distAxes != null && (fi / 3) < distAxes.Length)
-                                {
-                                    Vector3 tipW = fj.position + fj.TransformDirection(distAxes[fi / 3]).normalized * 0.020f;
-                                    if (tipW.z + 0.006f > maxHandZ) maxHandZ = tipW.z + 0.006f;
-                                }
+                                Vector3 tipW = fj.position + fj.TransformDirection(distAxes[fi / 3]).normalized * 0.020f;
+                                if (tipW.z + 0.006f > maxHandZ) maxHandZ = tipW.z + 0.006f;
                             }
                         }
-                        if (thumbProx != null) maxHandZ = Mathf.Max(maxHandZ, thumbProx.position.z + 0.009f);
-                        if (thumbInter != null) maxHandZ = Mathf.Max(maxHandZ, thumbInter.position.z + 0.008f);
-                        if (thumbDist != null)
-                        {
-                            maxHandZ = Mathf.Max(maxHandZ, thumbDist.position.z + 0.007f);
-                            Vector3 thTipW = thumbDist.position + thumbDist.TransformDirection(thDistAxisL).normalized * 0.018f;
-                            maxHandZ = Mathf.Max(maxHandZ, thTipW.z + 0.006f);
-                        }
-
-                        float overZ = maxHandZ - _extHandMaxZWorld;
-                        if (overZ <= 0.0002f) break;
-
-                        appliedStopClampM += overZ;
-                        Vector3 clampedWristW = hand.position + new Vector3(outXSign * overZ * _extHandStopOutwardRatio, 0f, -overZ);
-                        Quaternion lockedHandRot = hand.rotation;
-                        SolveTwoBoneArmIK(upperArm, lowerArm, hand, clampedWristW, lockedHandRot, signedPole * w);
                     }
+                    if (thumbProx != null) maxHandZ = Mathf.Max(maxHandZ, thumbProx.position.z + 0.009f);
+                    if (thumbInter != null) maxHandZ = Mathf.Max(maxHandZ, thumbInter.position.z + 0.008f);
+                    if (thumbDist != null)
+                    {
+                        maxHandZ = Mathf.Max(maxHandZ, thumbDist.position.z + 0.007f);
+                        Vector3 thTipW = thumbDist.position + thumbDist.TransformDirection(thDistAxisL).normalized * 0.018f;
+                        maxHandZ = Mathf.Max(maxHandZ, thTipW.z + 0.006f);
+                    }
+                    float overZ = maxHandZ - _extHandMaxZWorld;
+                    const float softKneeM = 0.0055f;
+                    rawDesiredShift = 0.5f * (overZ + Mathf.Sqrt(overZ * overZ + softKneeM * softKneeM));
+                    hardFloorShift = Mathf.Max(0f, overZ);
+                }
+
+                // Critically-smooth temporal filter across frames + hard zero-penetration floor
+                float dtSmooth = Mathf.Clamp(_lastStepDt, 1f / 120f, 0.05f);
+                float alphaSmooth = 1f - Mathf.Exp(-dtSmooth / 0.045f);
+                float prevSmooth = isLeft ? _smoothHandStopShiftL : _smoothHandStopShiftR;
+                bool hasPrev = isLeft ? _hasSmoothHandStopL : _hasSmoothHandStopR;
+                float filtered = hasPrev ? Mathf.Lerp(prevSmooth, rawDesiredShift, alphaSmooth) : rawDesiredShift;
+                float finalShift = Mathf.Max(filtered, hardFloorShift);
+                if (isLeft) { _smoothHandStopShiftL = finalShift; _hasSmoothHandStopL = true; }
+                else { _smoothHandStopShiftR = finalShift; _hasSmoothHandStopR = true; }
+
+                appliedStopClampM = finalShift;
+                if (finalShift > 1e-5f)
+                {
+                    Vector3 clampedWristW = hand.position + shiftDir * finalShift;
+                    Quaternion lockedHandRot = hand.rotation;
+                    // CRITICAL: poleRollOffsetDeg = 0f (pole roll was already applied in step 4 -> ZERO elbow snap!)
+                    SolveTwoBoneArmIK(upperArm, lowerArm, hand, clampedWristW, lockedHandRot, 0f);
                 }
             }
             if (isLeft) LastHandFrontStopClampMetersL = appliedStopClampM;

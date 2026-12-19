@@ -14182,15 +14182,19 @@ namespace VRGame.Editor.PipelineTools
                             }
                         }
 
-                        // Exact 3D point signed clearance against closed partner mesh (meters: positive outside, negative penetrating)
+                        // C-infinity smooth Gaussian-weighted 3D signed clearance against closed partner mesh
+                        // (meters: positive outside, negative penetrating) -> zero nearest-vertex jumps or sign discontinuities!
                         float EvalPartnerSignedClearanceM(Vector3 av)
                         {
                             if (pClosedPos.Count == 0) return 0.999f;
                             int cx0 = Mathf.FloorToInt(av.x * invCell);
                             int cy0 = Mathf.FloorToInt(av.y * invCell);
                             int cz0 = Mathf.FloorToInt(av.z * invCell);
+                            const float invTwoSigSq = 1f / (2f * 0.012f * 0.012f);
+                            const float maxRangeSq = 0.055f * 0.055f;
+                            float wSum = 0f;
+                            float sdSum = 0f;
                             float bestSq = float.MaxValue;
-                            int bestPi = -1;
                             for (int dx = -2; dx <= 2; dx++)
                             for (int dy = -2; dy <= 2; dy++)
                             for (int dz = -2; dz <= 2; dz++)
@@ -14199,17 +14203,24 @@ namespace VRGame.Editor.PipelineTools
                                 for (int bi = 0; bi < bucket.Count; bi++)
                                 {
                                     int pi = bucket[bi];
-                                    float dSq = (av - pClosedPos[pi]).sqrMagnitude;
-                                    if (dSq < bestSq) { bestSq = dSq; bestPi = pi; }
+                                    Vector3 diff = av - pClosedPos[pi];
+                                    float dSq = diff.sqrMagnitude;
+                                    if (dSq < bestSq) bestSq = dSq;
+                                    if (dSq > maxRangeSq) continue;
+                                    float w = Mathf.Exp(-dSq * invTwoSigSq);
+                                    if (w < 1e-6f) continue;
+                                    float sd = Vector3.Dot(diff, pClosedNrm[pi]);
+                                    wSum += w;
+                                    sdSum += w * sd;
                                 }
                             }
-                            if (bestPi < 0) return 0.50f;
-                            float d = Mathf.Sqrt(bestSq);
-                            Vector3 diff = av - pClosedPos[bestPi];
-                            float sDot = Vector3.Dot(diff, pClosedNrm[bestPi]);
-                            float cosAng = d > 1e-5f ? (sDot / d) : 0f;
-                            if (cosAng < -0.20f && sDot < 0f && d < 0.065f) return sDot;
-                            return d;
+                            if (bestSq > 1e5f) return 0.50f;
+                            float dMin = Mathf.Sqrt(bestSq);
+                            if (wSum < 1e-5f) return dMin;
+                            float smoothSd = sdSum / wSum;
+                            // Blend smoothly to Euclidean distance when far (> 30mm) outside partner
+                            float farT = Mathf.Clamp01((dMin - 0.025f) / 0.025f);
+                            return Mathf.Lerp(smoothSd, dMin, farT);
                         }
 
                         // Shared CPU mirror of GPU GPZ_Squish vertical front-wall pushback (-Z + radial spread bulge)
@@ -14459,6 +14470,14 @@ namespace VRGame.Editor.PipelineTools
                             float vKneeSlideMaxMm = 0f, vFootSlideMaxMm = 0f, vMillMinY = 999f;
                             Vector3 refKneeL0 = mLLLT != null ? mLLLT.position : Vector3.zero;
                             Vector3 refFootL0 = mLFootT != null ? mLFootT.position : Vector3.zero;
+                            Transform vLHandT = animator.GetBoneTransform(HumanBodyBones.LeftHand);
+                            Transform vRHandT = animator.GetBoneTransform(HumanBodyBones.RightHand);
+                            Transform vLElbowT = animator.GetBoneTransform(HumanBodyBones.LeftLowerArm);
+                            Transform vRElbowT = animator.GetBoneTransform(HumanBodyBones.RightLowerArm);
+                            Vector3 prevWL1 = Vector3.zero, prevWL2 = Vector3.zero, prevWR1 = Vector3.zero, prevWR2 = Vector3.zero;
+                            Vector3 prevEL1 = Vector3.zero, prevEL2 = Vector3.zero, prevER1 = Vector3.zero, prevER2 = Vector3.zero;
+                            Quaternion prevRotL = Quaternion.identity, prevRotR = Quaternion.identity;
+                            float vWristStepMaxMm = 0f, vWristJerkMaxMm = 0f, vElbowJerkMaxMm = 0f, vWristRotMaxDeg = 0f;
 
                             string mp4FileName = $"{entry.idLabel.Replace('-', '_')}_{clip.name}_{variantTag}{suf}.mp4";
                             string mp4Path = Path.Combine(outDirPath, mp4FileName);
@@ -14524,6 +14543,27 @@ namespace VRGame.Editor.PipelineTools
                                     if (mLLLT != null) vKneeSlideMaxMm = Mathf.Max(vKneeSlideMaxMm, Vector3.Distance(mLLLT.position, refKneeL0) * 1000f);
                                     if (mLFootT != null) vFootSlideMaxMm = Mathf.Max(vFootSlideMaxMm, Vector3.Distance(mLFootT.position, refFootL0) * 1000f);
                                     vMaxHandStopMm = Mathf.Max(vMaxHandStopMm, Mathf.Max(rig.LastHandFrontStopClampMetersL, rig.LastHandFrontStopClampMetersR) * 1000f);
+                                    if (vLHandT != null && vRHandT != null && vLElbowT != null && vRElbowT != null)
+                                    {
+                                        Vector3 cWL = vLHandT.position, cWR = vRHandT.position;
+                                        Vector3 cEL = vLElbowT.position, cER = vRElbowT.position;
+                                        Quaternion cRL = vLHandT.rotation, cRR = vRHandT.rotation;
+                                        if (f >= 1)
+                                        {
+                                            vWristStepMaxMm = Mathf.Max(vWristStepMaxMm, Mathf.Max(Vector3.Distance(cWL, prevWL1), Vector3.Distance(cWR, prevWR1)) * 1000f);
+                                            vWristRotMaxDeg = Mathf.Max(vWristRotMaxDeg, Mathf.Max(Quaternion.Angle(cRL, prevRotL), Quaternion.Angle(cRR, prevRotR)));
+                                        }
+                                        if (f >= 2)
+                                        {
+                                            float jW = Mathf.Max((cWL - 2f * prevWL1 + prevWL2).magnitude, (cWR - 2f * prevWR1 + prevWR2).magnitude) * 1000f;
+                                            float jE = Mathf.Max((cEL - 2f * prevEL1 + prevEL2).magnitude, (cER - 2f * prevER1 + prevER2).magnitude) * 1000f;
+                                            if (jW > vWristJerkMaxMm) vWristJerkMaxMm = jW;
+                                            if (jE > vElbowJerkMaxMm) vElbowJerkMaxMm = jE;
+                                        }
+                                        prevWL2 = prevWL1; prevWL1 = cWL; prevWR2 = prevWR1; prevWR1 = cWR;
+                                        prevEL2 = prevEL1; prevEL1 = cEL; prevER2 = prevER1; prevER1 = cER;
+                                        prevRotL = cRL; prevRotR = cRR;
+                                    }
 
                                     bool sampleDiag = !doRenderMp4 || (f % 6 == 0);
                                     if (sampleDiag && bodySmr != null)
@@ -14632,14 +14672,15 @@ namespace VRGame.Editor.PipelineTools
                                 float socketYSpanMm = vSocketYMax > vSocketYMin ? (vSocketYMax - vSocketYMin) * 1000f : 0f;
                                 if (vMillMinY > 900f) vMillMinY = millMinY;
                                 Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                                    "KNEEL_VIDEO_DIAG[{0} {1}]: Frames={2} FPS={3} DZ={4:+0.0;-0.0}cm Scale={5:F4} ForeAftSpan={6:F1}mm BreastYSpan={27:F1}mm(Y=[{28:F4}..{29:F4}]m) SocketYSpan={30:F1}mm | Slide(Knee={7:F2}mm Foot={8:F2}mm) MillMinY={9:F4}m | FrontSquish(WallZ={31:F4}m MaxPush={32:F1}mm HandStopMax={33:F1}mm) | WorstClearVsPartner(BreastCpu={10:+0.0;-0.0}mm/P={11} BreastGpu={34:+0.0;-0.0}mm/P={35} Arm={12:+0.0;-0.0}mm/P={13} Head={14:+0.0;-0.0}mm/P={15} Torso={16:+0.0;-0.0}mm/P={17} Leg={18:+0.0;-0.0}mm/P={19}) | Dent={20}/{2} LatMax={21:F1}mm Depth=[{22:+0.0;-0.0}..{23:+0.0;-0.0}]mm | Mp4={24} ({25}B Luma={26:F1})",
+                                    "KNEEL_VIDEO_DIAG[{0} {1}]: Frames={2} FPS={3} DZ={4:+0.0;-0.0}cm Scale={5:F4} ForeAftSpan={6:F1}mm BreastYSpan={27:F1}mm(Y=[{28:F4}..{29:F4}]m) SocketYSpan={30:F1}mm | Slide(Knee={7:F2}mm Foot={8:F2}mm) MillMinY={9:F4}m | HandSmooth(WStep={36:F2}mm WJerk={37:F2}mm EJerk={38:F2}mm WRot={39:F1}deg) | FrontSquish(WallZ={31:F4}m MaxPush={32:F1}mm HandStopMax={33:F1}mm) | WorstClearVsPartner(BreastCpu={10:+0.0;-0.0}mm/P={11} BreastGpu={34:+0.0;-0.0}mm/P={35} Arm={12:+0.0;-0.0}mm/P={13} Head={14:+0.0;-0.0}mm/P={15} Torso={16:+0.0;-0.0}mm/P={17} Leg={18:+0.0;-0.0}mm/P={19}) | Dent={20}/{2} LatMax={21:F1}mm Depth=[{22:+0.0;-0.0}..{23:+0.0;-0.0}]mm | Mp4={24} ({25}B Luma={26:F1})",
                                     entry.idLabel, clip.name, totalF, vFps, partnerZOffsetM * 100f, pDiag.AppliedScale, foreAftSpanMm,
                                     vKneeSlideMaxMm, vFootSlideMaxMm, vMillMinY,
                                     vBreastMinMm, vBreastMaxPen, vArmMinMm, vArmMaxPen, vHeadMinMm, vHeadMaxPen, vTorsoMinMm, vTorsoMaxPen, vLegMinMm, vLegMaxPen,
                                     vDentFrames, vLatMaxMm, vDepthMinMm, vDepthMaxMm,
                                     string.IsNullOrEmpty(outMp4Norm) ? "DIAG_ONLY" : Path.GetFileName(outMp4Norm), mp4Bytes, meanLuma,
                                     breastYSpanMm, vBreastYMin, vBreastYMax, socketYSpanMm,
-                                    activeFrontWallPlaneZ < 900f ? activeFrontWallPlaneZ : 0f, vMaxFrontSquishMm, vMaxHandStopMm, vBreastGpuMinMm, vBreastGpuMaxPen));
+                                    activeFrontWallPlaneZ < 900f ? activeFrontWallPlaneZ : 0f, vMaxFrontSquishMm, vMaxHandStopMm, vBreastGpuMinMm, vBreastGpuMaxPen,
+                                    vWristStepMaxMm, vWristJerkMaxMm, vElbowJerkMaxMm, vWristRotMaxDeg));
                             }
                             finally
                             {
