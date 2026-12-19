@@ -13093,6 +13093,980 @@ namespace VRGame.Editor.PipelineTools
             EditorApplication.Exit(exitCode);
         }
 
+        private static readonly (int motionIndex, string idLabel, string clipPath)[] ApprovedKneelNormalClips =
+        {
+            (0, "01-0", "Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_Kneel_001.anim"),
+            (1, "01-1", "Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_Kneel_002.anim"),
+            (2, "01-2", "Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_Kneel_003.anim"),
+            (3, "01-3", "Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_Kneel_004.anim"),
+            (4, "01-4", "Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_Kneel_005_Alt03.anim"),
+            (5, "01-5", "Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_Kneel_006_Hasami_ArmSqueeze.anim"),
+        };
+
+        /// <summary>
+        /// Reusable parameterized diagnostic &amp; initial-pose 2x2 PNG preview capture tool for normal 01-series
+        /// kneeling motions (01-0..01-5, excluding N-series 02-0/02-1), placing the partner character in an
+        /// upright standing posture ("直立姿勢") facing -Z with anatomical CrotchApex + 3.0cm aligned onto
+        /// each motion's GPZ plug base. Supports -diagnoseOnly true for Verify-First numeric validation.
+        /// </summary>
+        public static void CaptureKneelPartnerInitialPreviewsBatch()
+        {
+            int exitCode = 0;
+            string[] args = Environment.GetCommandLineArgs();
+            bool diagnoseOnly = string.Equals(GetArg(args, "-diagnoseOnly", "false"), "true", StringComparison.OrdinalIgnoreCase);
+
+            GameObject partnerGo = null;
+            UprightStandingPartnerSolver solver = null;
+            GameObject plugRoot = null;
+            Material plugMat = null;
+            GameObject camGo = null;
+            RenderTexture rt = null;
+            Texture2D panelTex = null;
+            Texture2D combined = null;
+            Mesh tmpBake = null;
+            var swappedMats = new List<(Material mat, Shader origSh, int origQ)>();
+
+            GameObject floorGo = null;
+            Vector3 savedFloorPos = Vector3.zero;
+            Vector3 savedFloorScale = Vector3.one;
+            bool hasSavedFloor = false;
+
+            SkinnedMeshRenderer[] millSmrs = null;
+            bool[] savedRecalc = null;
+            bool[] savedOff = null;
+            SkinQuality[] savedQuality = null;
+            VRMSpringBone[] springBones = null;
+            VRMSpringBone.SpringBoneUpdateType[] savedSbTypes = null;
+            Animator animator = null;
+            bool prevAnimEnabled = true;
+            bool prevRootMotion = false;
+            AnimatorCullingMode prevCulling = AnimatorCullingMode.AlwaysAnimate;
+            SelfHandBreastRigController rig = null;
+            SoftBodyBreastController ctrl = null;
+            GPZOpenXRContactBridge gpz = null;
+
+            try
+            {
+                if (!diagnoseOnly && SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+                    throw new InvalidOperationException("GPU rendering required when -diagnoseOnly is false. Run with -Graphics.");
+
+                string projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, "..", ".."));
+                string scenePath = GetArg(args, "-scenePath", DefaultScenePath);
+                string partnerPrefabPath = GetArg(args, "-partnerPrefab", DefaultPartnerPrefabPath);
+                int variantIndex = int.Parse(GetArg(args, "-variantIndex", "0"), CultureInfo.InvariantCulture);
+                string motionIndicesArg = GetArg(args, "-motionIndices", "0,1,2,3,4,5");
+                int panelW = int.Parse(GetArg(args, "-panelW", "512"), CultureInfo.InvariantCulture);
+                int panelH = int.Parse(GetArg(args, "-panelH", "512"), CultureInfo.InvariantCulture);
+                int headerH = 36;
+                bool showPlug = !string.Equals(GetArg(args, "-showPlug", "true"), "false", StringComparison.OrdinalIgnoreCase);
+                bool trimFloor = !string.Equals(GetArg(args, "-trimFloorForPartnerFeet", "true"), "false", StringComparison.OrdinalIgnoreCase);
+                string fileSuffix = GetArg(args, "-fileSuffix", "");
+
+                var solverCfg = UprightStandingPartnerSolver.Config.Default;
+                solverCfg.PartnerScale = float.Parse(GetArg(args, "-partnerScale", "1.0"), CultureInfo.InvariantCulture);
+                solverCfg.LegSpreadDeg = float.Parse(GetArg(args, "-legSpreadDeg", "0.0"), CultureInfo.InvariantCulture);
+                solverCfg.KneeFlexDeg = float.Parse(GetArg(args, "-kneeFlexDeg", "0.0"), CultureInfo.InvariantCulture);
+                solverCfg.PelvisPitchDeg = float.Parse(GetArg(args, "-pelvisPitchDeg", "0.0"), CultureInfo.InvariantCulture);
+                solverCfg.SpinePitchDeg = float.Parse(GetArg(args, "-spinePitchDeg", "0.0"), CultureInfo.InvariantCulture);
+                solverCfg.ArmDownDeg = float.Parse(GetArg(args, "-armDownDeg", "76.0"), CultureInfo.InvariantCulture);
+                solverCfg.ElbowFlexDeg = float.Parse(GetArg(args, "-elbowFlexDeg", "8.0"), CultureInfo.InvariantCulture);
+                solverCfg.BaseEmbedMeters = float.Parse(GetArg(args, "-baseEmbedMeters", "0.0"), CultureInfo.InvariantCulture);
+                solverCfg.CrotchUpOffsetM = float.Parse(GetArg(args, "-crotchUpOffsetCm", "3.0"), CultureInfo.InvariantCulture) * 0.01f;
+
+                string variantTag = variantIndex == 0 ? "cow100" : (variantIndex == 1 ? "cow0" : (variantIndex == 2 ? "plusxl" : $"v{variantIndex}"));
+                string outDirArg = GetArg(args, "-outputDir", $"work_unity/previews/kneel_partner_init_{variantTag}");
+                string outDirPath = Path.IsPathRooted(outDirArg) ? outDirArg : Path.GetFullPath(Path.Combine(projectRoot, outDirArg));
+
+                var requestedIndices = new List<int>();
+                foreach (string tok in motionIndicesArg.Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (int.TryParse(tok.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int idx) &&
+                        idx >= 0 && idx < ApprovedKneelNormalClips.Length && !requestedIndices.Contains(idx))
+                    {
+                        requestedIndices.Add(idx);
+                    }
+                }
+                if (requestedIndices.Count == 0)
+                    throw new ArgumentException($"No valid 01-series motion indices parsed from -motionIndices '{motionIndicesArg}'.");
+
+                AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+
+                var motionClips = new Dictionary<int, AnimationClip>();
+                foreach (int idx in requestedIndices)
+                {
+                    var entry = ApprovedKneelNormalClips[idx];
+                    var clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(entry.clipPath);
+                    if (clip == null) throw new FileNotFoundException($"01-series clip not found: {entry.clipPath}");
+                    motionClips[idx] = clip;
+                }
+
+                var partnerPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(partnerPrefabPath);
+                if (partnerPrefab == null)
+                    throw new FileNotFoundException($"Partner prefab not found: {partnerPrefabPath}");
+
+                Scene scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+                if (!scene.IsValid()) throw new InvalidOperationException($"Failed to open scene: {scenePath}");
+
+                floorGo = GameObject.Find("TestFloor");
+                if (floorGo != null)
+                {
+                    savedFloorPos = floorGo.transform.position;
+                    savedFloorScale = floorGo.transform.localScale;
+                    hasSavedFloor = true;
+                }
+
+                var harness = UnityEngine.Object.FindFirstObjectByType<SoftBodyTestHarness>();
+                GameObject charGo = null;
+                if (harness != null)
+                {
+                    harness.PrepareDeterministicDemo();
+                    int safeIdx = Mathf.Clamp(variantIndex, 0, Mathf.Max(0, harness.variantInstances.Length - 1));
+                    harness.SelectVariant(safeIdx);
+                    if (harness.handTargetTransform != null) harness.handTargetTransform.gameObject.SetActive(false);
+                    if (harness.physicsHand != null) harness.physicsHand.gameObject.SetActive(false);
+                    if (harness.variantInstances != null && harness.variantInstances.Length > safeIdx)
+                        charGo = harness.variantInstances[safeIdx];
+                }
+                SoftBodyContactSource.ClearAllRegistered();
+
+                animator = charGo != null
+                    ? charGo.GetComponentInChildren<Animator>(true)
+                    : UnityEngine.Object.FindFirstObjectByType<Animator>();
+                if (animator == null) throw new InvalidOperationException("No Animator found on character.");
+                if (charGo == null) charGo = animator.gameObject;
+
+                ctrl = charGo.GetComponentInChildren<SoftBodyBreastController>(true);
+                rig = charGo.GetComponentInChildren<SelfHandBreastRigController>(true);
+                gpz = charGo.GetComponentInChildren<GPZOpenXRContactBridge>(true);
+                if (ctrl == null || rig == null || gpz == null)
+                    throw new InvalidOperationException("Character missing SoftBodyBreastController / SelfHandBreastRigController / GPZOpenXRContactBridge.");
+
+                var seizaPartnerCtrl = charGo.GetComponent<SeizaSupinePartnerController>();
+                if (seizaPartnerCtrl != null)
+                {
+                    seizaPartnerCtrl.ForceClearSeizaStates();
+                    seizaPartnerCtrl.ResetBaselineToCurrentTransform();
+                }
+
+                // Pre-execution Material/Texture/Shader gate on Milltina
+                millSmrs = charGo.GetComponentsInChildren<SkinnedMeshRenderer>(false);
+                int millTotalMats = 0, millMatsWithTex = 0, millErrShaders = 0;
+                var seenMillMats = new HashSet<Material>();
+                savedRecalc = new bool[millSmrs.Length];
+                savedOff = new bool[millSmrs.Length];
+                savedQuality = new SkinQuality[millSmrs.Length];
+                for (int i = 0; i < millSmrs.Length; i++)
+                {
+                    savedRecalc[i] = millSmrs[i].forceMatrixRecalculationPerRender;
+                    savedOff[i] = millSmrs[i].updateWhenOffscreen;
+                    savedQuality[i] = millSmrs[i].quality;
+                    millSmrs[i].forceMatrixRecalculationPerRender = true;
+                    millSmrs[i].updateWhenOffscreen = true;
+                    millSmrs[i].quality = SkinQuality.Bone4;
+                    foreach (var m in millSmrs[i].sharedMaterials)
+                    {
+                        if (m == null || !seenMillMats.Add(m)) continue;
+                        millTotalMats++;
+                        if (m.shader == null || m.shader.name == "Hidden/InternalErrorShader") millErrShaders++;
+                        if ((m.HasProperty("_BaseMap") && m.GetTexture("_BaseMap") != null) ||
+                            (m.HasProperty("_MainTex") && m.GetTexture("_MainTex") != null))
+                            millMatsWithTex++;
+                    }
+                }
+                if (millErrShaders > 0 || millMatsWithTex < millTotalMats)
+                    throw new InvalidOperationException($"Milltina Material/Texture gate failed: {millMatsWithTex}/{millTotalMats}, ErrShaders={millErrShaders}");
+
+                // Spawn Partner & run Pre-execution Material/Texture/Shader gate on Partner
+                partnerGo = (GameObject)PrefabUtility.InstantiatePrefab(partnerPrefab);
+                partnerGo.name = "__PreviewKneelUprightPartner";
+                var partnerSmrs = partnerGo.GetComponentsInChildren<SkinnedMeshRenderer>(false);
+                int partTotalMats = 0, partMatsWithTex = 0, partErrShaders = 0;
+                var seenPartMats = new HashSet<Material>();
+                foreach (var ps in partnerSmrs)
+                {
+                    foreach (var m in ps.sharedMaterials)
+                    {
+                        if (m == null || !seenPartMats.Add(m)) continue;
+                        partTotalMats++;
+                        if (m.shader == null || m.shader.name == "Hidden/InternalErrorShader") partErrShaders++;
+                        if ((m.HasProperty("_BaseMap") && m.GetTexture("_BaseMap") != null) ||
+                            (m.HasProperty("_MainTex") && m.GetTexture("_MainTex") != null))
+                            partMatsWithTex++;
+                    }
+                }
+                if (partErrShaders > 0 || partMatsWithTex < partTotalMats)
+                    throw new InvalidOperationException($"Partner Material/Texture gate failed: {partMatsWithTex}/{partTotalMats}, ErrShaders={partErrShaders}");
+
+                solver = new UprightStandingPartnerSolver();
+                if (!solver.Initialize(partnerGo))
+                    throw new InvalidOperationException("Failed to initialize UprightStandingPartnerSolver.");
+
+                springBones = charGo.GetComponentsInChildren<VRMSpringBone>(true);
+                savedSbTypes = new VRMSpringBone.SpringBoneUpdateType[springBones.Length];
+                for (int i = 0; i < springBones.Length; i++)
+                {
+                    savedSbTypes[i] = springBones[i].m_updateType;
+                    springBones[i].m_updateType = VRMSpringBone.SpringBoneUpdateType.Manual;
+                    springBones[i].Setup(force: true);
+                }
+
+                prevAnimEnabled = animator.enabled;
+                prevRootMotion = animator.applyRootMotion;
+                prevCulling = animator.cullingMode;
+                animator.enabled = true;
+                animator.applyRootMotion = false;
+                animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+
+                // Calibrate Milltina sockets once in upright rest pose
+                ctrl.EnsurePreset();
+                ctrl.ApplyBodyShape();
+                ctrl.SyncSpringBoneFromPreset();
+                ctrl.ClearExternalBreastHolds();
+                ctrl.ClearExternalPlugCapsule();
+                ctrl.ClearExternalSupportSurface();
+                ctrl.ClearExternalForwardStretch();
+                ctrl.SetExtraUnderSupportCradle(0f, 0f, 0f, 0f, 1.0f, 0f);
+                ctrl.StepSoftBody(1f / 30f);
+                rig.CacheReferences();
+                rig.CalibrateSurfaceSockets(true);
+                gpz.CacheReferences();
+                gpz.CalibrateCleavageSockets(true);
+
+                float plugLen = Mathf.Max(0.10f, gpz.plugLengthMeters);
+                float plugRad = Mathf.Max(0.010f, gpz.plugRadiusMeters);
+                var initPlugInfo = new SupineVerticalPlugResult
+                {
+                    PlugBaseWorld = new Vector3(0f, 0.55f, 0.15f),
+                    PlugTipWorld = new Vector3(0f, 0.55f, 0.015f),
+                    PlugAxisWorld = Vector3.back,
+                    PlugRotationWorld = Quaternion.LookRotation(Vector3.back, Vector3.up),
+                    PlugLengthM = plugLen,
+                    PlugRadiusM = plugRad
+                };
+                plugRoot = CreateSupineVerticalPlugVisual(initPlugInfo, out plugMat);
+                if (!showPlug)
+                {
+                    var mr = plugRoot.GetComponentInChildren<MeshRenderer>(true);
+                    if (mr != null) mr.enabled = false;
+                }
+                gpz.worldPlugTransform = plugRoot.transform;
+                gpz.enableSoftPlugTilt = false;
+
+                tmpBake = new Mesh();
+
+                // Cache Milltina vertex groups on Milltina_body for part-by-part 3D clearance diagnostics
+                SkinnedMeshRenderer bodySmr = gpz.bodySkinnedMesh;
+                if (bodySmr == null)
+                {
+                    foreach (var s in millSmrs)
+                        if (s != null && s.name.IndexOf("body", StringComparison.OrdinalIgnoreCase) >= 0) { bodySmr = s; break; }
+                }
+                var millBreastVertIdxs = new List<int>();
+                var millArmVertIdxs = new List<int>();
+                var millTorsoVertIdxs = new List<int>();
+                var millLegVertIdxs = new List<int>();
+                var millHeadVertIdxs = new List<int>();
+                if (bodySmr != null && bodySmr.sharedMesh != null)
+                {
+                    var bones = bodySmr.bones;
+                    var bws = bodySmr.sharedMesh.boneWeights;
+                    var breastSet = new HashSet<int>();
+                    var armSet = new HashSet<int>();
+                    var torsoSet = new HashSet<int>();
+                    var legSet = new HashSet<int>();
+                    var headSet = new HashSet<int>();
+
+                    var tBL = ctrl.breastLeft != null ? new HashSet<Transform>(ctrl.breastLeft.GetComponentsInChildren<Transform>(true)) : new HashSet<Transform>();
+                    var tBR = ctrl.breastRight != null ? new HashSet<Transform>(ctrl.breastRight.GetComponentsInChildren<Transform>(true)) : new HashSet<Transform>();
+                    var tArm = new HashSet<Transform>();
+                    Transform mLUA = animator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+                    Transform mRUA = animator.GetBoneTransform(HumanBodyBones.RightUpperArm);
+                    if (mLUA != null) foreach (var t in mLUA.GetComponentsInChildren<Transform>(true)) tArm.Add(t);
+                    if (mRUA != null) foreach (var t in mRUA.GetComponentsInChildren<Transform>(true)) tArm.Add(t);
+
+                    var tLeg = new HashSet<Transform>();
+                    Transform mLUL = animator.GetBoneTransform(HumanBodyBones.LeftUpperLeg);
+                    Transform mRUL = animator.GetBoneTransform(HumanBodyBones.RightUpperLeg);
+                    if (mLUL != null) foreach (var t in mLUL.GetComponentsInChildren<Transform>(true)) tLeg.Add(t);
+                    if (mRUL != null) foreach (var t in mRUL.GetComponentsInChildren<Transform>(true)) tLeg.Add(t);
+
+                    var tHead = new HashSet<Transform>();
+                    Transform mNeck = animator.GetBoneTransform(HumanBodyBones.Neck);
+                    if (mNeck != null) foreach (var t in mNeck.GetComponentsInChildren<Transform>(true)) tHead.Add(t);
+
+                    Transform mHips = animator.GetBoneTransform(HumanBodyBones.Hips);
+                    Transform mSpine = animator.GetBoneTransform(HumanBodyBones.Spine);
+                    Transform mChest = animator.GetBoneTransform(HumanBodyBones.Chest);
+                    Transform mUChest = animator.GetBoneTransform(HumanBodyBones.UpperChest);
+
+                    for (int bi = 0; bi < bones.Length; bi++)
+                    {
+                        Transform b = bones[bi];
+                        if (b == null) continue;
+                        if (tBL.Contains(b) || tBR.Contains(b)) breastSet.Add(bi);
+                        else if (tArm.Contains(b)) armSet.Add(bi);
+                        else if (tLeg.Contains(b)) legSet.Add(bi);
+                        else if (tHead.Contains(b)) headSet.Add(bi);
+                        else if (b == mHips || b == mSpine || b == mChest || b == mUChest) torsoSet.Add(bi);
+                    }
+
+                    for (int vi = 0; vi < bws.Length; vi++)
+                    {
+                        var bw = bws[vi];
+                        float Sum(HashSet<int> set) =>
+                            (set.Contains(bw.boneIndex0) ? bw.weight0 : 0f) +
+                            (set.Contains(bw.boneIndex1) ? bw.weight1 : 0f) +
+                            (set.Contains(bw.boneIndex2) ? bw.weight2 : 0f) +
+                            (set.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+
+                        float wB = Sum(breastSet);
+                        float wA = Sum(armSet);
+                        float wL = Sum(legSet);
+                        float wH = Sum(headSet);
+                        float wT = Sum(torsoSet);
+
+                        if (wB >= 0.25f) millBreastVertIdxs.Add(vi);
+                        if (wA >= 0.40f) millArmVertIdxs.Add(vi);
+                        if (wL >= 0.45f) millLegVertIdxs.Add(vi);
+                        if (wH >= 0.45f) millHeadVertIdxs.Add(vi);
+                        if (wT >= 0.45f && wB < 0.15f && wA < 0.20f && wL < 0.20f) millTorsoVertIdxs.Add(vi);
+                    }
+                }
+
+                // Also locate Milltina face/hair SMRs for head-to-partner clearance check
+                var millHeadSmrs = new List<SkinnedMeshRenderer>();
+                foreach (var s in millSmrs)
+                {
+                    if (s == null || s == bodySmr) continue;
+                    string sn = s.name.ToLowerInvariant();
+                    if (sn.Contains("face") || sn.Contains("hair"))
+                        millHeadSmrs.Add(s);
+                }
+
+                Camera cam = null;
+                if (!diagnoseOnly)
+                {
+                    var mSwapped = UnityPreviewRecorderTool.SwapTransparentLilToonForBatchmode(millSmrs);
+                    if (mSwapped != null) swappedMats.AddRange(mSwapped);
+                    var pSwapped = UnityPreviewRecorderTool.SwapTransparentLilToonForBatchmode(partnerSmrs);
+                    if (pSwapped != null) swappedMats.AddRange(pSwapped);
+
+                    camGo = new GameObject("__KneelPartnerInitPreviewCam");
+                    cam = camGo.AddComponent<Camera>();
+                    cam.clearFlags = CameraClearFlags.SolidColor;
+                    cam.backgroundColor = new Color(0.18f, 0.21f, 0.26f, 1f);
+                    cam.fieldOfView = 32f;
+                    cam.nearClipPlane = 0.04f;
+                    cam.farClipPlane = 30f;
+                    cam.depthTextureMode |= DepthTextureMode.Depth;
+                    var uac = camGo.GetComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>();
+                    if (uac == null) uac = camGo.AddComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>();
+                    uac.requiresDepthOption = UnityEngine.Rendering.Universal.CameraOverrideOption.On;
+
+                    rt = new RenderTexture(panelW, panelH, 24, RenderTextureFormat.ARGB32);
+                    panelTex = new Texture2D(panelW, panelH, TextureFormat.RGB24, false);
+                    combined = new Texture2D(panelW * 2, panelH * 2 + headerH, TextureFormat.RGB24, false);
+                    cam.targetTexture = rt;
+
+                    // Progressive GPU warm-up (RTX 50-series TDR guard)
+                    plugRoot.SetActive(false);
+                    foreach (var s in millSmrs) s.enabled = false;
+                    foreach (var ps in partnerSmrs) ps.enabled = false;
+                    cam.Render(); RenderTexture.active = rt; panelTex.ReadPixels(new Rect(0, 0, panelW, panelH), 0, 0, false); RenderTexture.active = null; GL.Flush();
+                    foreach (var s in millSmrs)
+                    {
+                        s.enabled = true;
+                        cam.Render(); RenderTexture.active = rt; panelTex.ReadPixels(new Rect(0, 0, panelW, panelH), 0, 0, false); RenderTexture.active = null; GL.Flush();
+                    }
+                    foreach (var ps in partnerSmrs)
+                    {
+                        ps.enabled = true;
+                        cam.Render(); RenderTexture.active = rt; panelTex.ReadPixels(new Rect(0, 0, panelW, panelH), 0, 0, false); RenderTexture.active = null; GL.Flush();
+                    }
+                    plugRoot.SetActive(true);
+                    Directory.CreateDirectory(outDirPath);
+                }
+
+                Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                    "KNEEL_PARTNER_INIT_BASE: Variant={0}({1}) MillMats={2}/{3} Err={4} | Partner={5} NativeH={6:F3}m Scale={7:F2} PartnerMats={8}/{9} Err={10}",
+                    charGo.name, variantTag, millMatsWithTex, millTotalMats, millErrShaders,
+                    Path.GetFileName(partnerPrefabPath), solver.NativeHeightM, solverCfg.PartnerScale, partMatsWithTex, partTotalMats, partErrShaders));
+
+                void EvalSignedClearance(
+                    IList<Vector3> queryPts,
+                    int queryStride,
+                    List<Vector3> pClosedPos,
+                    List<Vector3> pClosedNrm,
+                    Dictionary<long, List<int>> pGrid,
+                    out float minSignedMm,
+                    out int penCount)
+                {
+                    minSignedMm = 999f;
+                    penCount = 0;
+                    if (queryPts == null || queryPts.Count == 0 || pClosedPos.Count == 0) return;
+                    const float invCell = 1f / 0.035f;
+                    long Pack(int cx, int cy, int cz) => ((long)(cx + 2048) << 24) | ((long)(cy + 2048) << 12) | (long)(cz + 2048);
+
+                    for (int k = 0; k < queryPts.Count; k += queryStride)
+                    {
+                        Vector3 av = queryPts[k];
+                        int cx0 = Mathf.FloorToInt(av.x * invCell);
+                        int cy0 = Mathf.FloorToInt(av.y * invCell);
+                        int cz0 = Mathf.FloorToInt(av.z * invCell);
+                        float bestSq = float.MaxValue;
+                        int bestPi = -1;
+                        for (int dx = -2; dx <= 2; dx++)
+                        for (int dy = -2; dy <= 2; dy++)
+                        for (int dz = -2; dz <= 2; dz++)
+                        {
+                            if (!pGrid.TryGetValue(Pack(cx0 + dx, cy0 + dy, cz0 + dz), out var bucket)) continue;
+                            for (int bi = 0; bi < bucket.Count; bi++)
+                            {
+                                int pi = bucket[bi];
+                                float dSq = (av - pClosedPos[pi]).sqrMagnitude;
+                                if (dSq < bestSq) { bestSq = dSq; bestPi = pi; }
+                            }
+                        }
+                        if (bestPi < 0) continue;
+                        float d = Mathf.Sqrt(bestSq);
+                        Vector3 diff = av - pClosedPos[bestPi];
+                        float sDot = Vector3.Dot(diff, pClosedNrm[bestPi]);
+                        float cosAng = d > 1e-5f ? (sDot / d) : 0f;
+                        float signedMm;
+                        if (cosAng < -0.22f && sDot < -0.0015f && d < 0.065f)
+                        {
+                            penCount++;
+                            signedMm = sDot * 1000f;
+                        }
+                        else
+                        {
+                            signedMm = d * 1000f;
+                        }
+                        if (signedMm < minSignedMm) minSignedMm = signedMm;
+                    }
+                }
+
+                void RenderPanelAt(int gridCol, int gridRowFromTop, Vector3 target, float azDeg, float elDeg, float dist, string badge)
+                {
+                    if (cam == null) return;
+                    float azR = azDeg * Mathf.Deg2Rad;
+                    float elR = elDeg * Mathf.Deg2Rad;
+                    Vector3 dir = new Vector3(Mathf.Sin(azR) * Mathf.Cos(elR), Mathf.Sin(elR), Mathf.Cos(azR) * Mathf.Cos(elR));
+                    cam.transform.position = target + dir * dist;
+                    cam.transform.LookAt(target, Vector3.up);
+                    cam.Render();
+                    RenderTexture.active = rt;
+                    panelTex.ReadPixels(new Rect(0, 0, panelW, panelH), 0, 0, false);
+                    panelTex.Apply(false);
+                    RenderTexture.active = null;
+                    GL.Flush();
+
+                    int px = gridCol * panelW;
+                    int pyTop = headerH + gridRowFromTop * panelH;
+                    int pyUnity = combined.height - (pyTop + panelH);
+                    combined.SetPixels(px, pyUnity, panelW, panelH, panelTex.GetPixels());
+
+                    int bx = px + 8;
+                    int byFromTop = pyTop + 8;
+                    int bw = badge.Length * 12 + 14;
+                    int bh = 22;
+                    int byUnity = combined.height - (byFromTop + bh);
+                    LipsyncPipelineTool.FillRect(combined, bx, byUnity, bw, bh, new Color32(16, 20, 28, 220));
+                    LipsyncPipelineTool.DrawPixelTextTopDown(combined, bx + 7, byFromTop + 4, 2, badge, new Color32(170, 235, 255, 255));
+                }
+
+                float dt = 1f / 30f;
+                int cycleFrames = 120;
+                var jsonItems = new System.Text.StringBuilder();
+                jsonItems.Append("[");
+                bool firstItem = true;
+
+                foreach (int mIdx in requestedIndices)
+                {
+                    var entry = ApprovedKneelNormalClips[mIdx];
+                    AnimationClip clip = motionClips[mIdx];
+                    float clipLen = Mathf.Max(0.1f, clip.length);
+
+                    CleavageSocketMode mode = (mIdx < 2) ? CleavageSocketMode.Vertical : CleavageSocketMode.Normal;
+                    HandContactMode recMode = MotionAnimatorIntegrationTool.GetRecommendedContactMode(0, mIdx, clip.name);
+                    bool hasModeOverride = recMode != HandContactMode.BreastSurfaceSocketIK;
+                    float liftGain = MotionAnimatorIntegrationTool.GetRecommendedLiftFollowGain(0, mIdx);
+                    float underLift = MotionAnimatorIntegrationTool.GetRecommendedUnderLiftHeightMeters(0, mIdx);
+                    float squeeze = MotionAnimatorIntegrationTool.GetRecommendedSqueezeStrength(0, mIdx, clip.name);
+
+                    PlayableGraph graph = PlayableGraph.Create($"KneelPartnerInit_{mIdx}");
+                    try
+                    {
+                        graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+                        var aOut = AnimationPlayableOutput.Create(graph, "Anim", animator);
+                        var aPlay = AnimationClipPlayable.Create(graph, clip);
+                        aPlay.SetApplyFootIK(true);
+                        aPlay.SetApplyPlayableIK(false);
+                        aOut.SetSourcePlayable(aPlay);
+                        graph.Play();
+
+                        void ResetClipStateAtZero()
+                        {
+                            ctrl.ClearExternalBreastHolds();
+                            ctrl.ClearExternalPlugCapsule();
+                            ctrl.ClearExternalSupportSurface();
+                            ctrl.ClearExternalForwardStretch();
+                            ctrl.ClearPreseededSelfGrabPalmAnchors();
+                            rig.ClearJointAngleOverrides();
+                            rig.ClearLiveFingerBreastConform();
+                            rig.ClearExternalBreastGatherOverride();
+                            if (hasModeOverride) rig.SetContactModeOverride(true, recMode);
+                            else rig.ClearContactModeOverride();
+                            rig.ResetWeightsImmediate(1f, 1f, squeeze, liftGain, 1f, underLift);
+                            rig.SetInteractionTargets(1f, 1f, squeeze, liftGain, 10f, 1f, underLift, mode);
+                            gpz.activeSocketMode = mode;
+                            gpz.ClearExternalDentOverride();
+                            aPlay.SetTime(0.0);
+                            graph.Evaluate(0f);
+                            foreach (var sp in springBones) if (sp != null) sp.Setup(force: true);
+                            ctrl.ResetSimulationState();
+                        }
+
+                        // Pass 1: Solve world-fixed 13.5cm GPZ plug base & axis matching approved 01-series calibration
+                        ResetClipStateAtZero();
+                        for (int w = 0; w < 15; w++)
+                        {
+                            aPlay.SetTime(((w + 1) * dt) % clipLen);
+                            graph.Evaluate(0f);
+                            rig.StepHandFit(dt);
+                            foreach (var sp in springBones) if (sp != null && sp.isActiveAndEnabled) sp.ManualUpdate(dt);
+                            ctrl.StepSoftBody(dt);
+                        }
+
+                        Vector3 sumPos = Vector3.zero, sumDir = Vector3.zero;
+                        var sampledPos = new Vector3[cycleFrames];
+                        for (int f = 0; f < cycleFrames; f++)
+                        {
+                            aPlay.SetTime(((15 + f + 1) * dt) % clipLen);
+                            graph.Evaluate(0f);
+                            rig.StepHandFit(dt);
+                            foreach (var sp in springBones) if (sp != null && sp.isActiveAndEnabled) sp.ManualUpdate(dt);
+                            ctrl.StepSoftBody(dt);
+                            gpz.GetLiveCleavageSocketWorld(mode, out Vector3 sP, out Vector3 sD);
+                            sampledPos[f] = sP;
+                            sumPos += sP;
+                            sumDir += sD;
+                        }
+
+                        Vector3 meanPos = sumPos / cycleFrames;
+                        Vector3 avgInsertDir = sumDir.sqrMagnitude > 1e-6f
+                            ? sumDir.normalized
+                            : (mode == CleavageSocketMode.Vertical ? Vector3.back : Vector3.up);
+                        avgInsertDir.x = 0f;
+                        if (avgInsertDir.sqrMagnitude < 1e-6f)
+                            avgInsertDir = (mode == CleavageSocketMode.Vertical) ? Vector3.back : Vector3.up;
+                        avgInsertDir.Normalize();
+
+                        float minProj = 999f, bestFwdZ = -999f, bestBackZ = 999f;
+                        int minProjFrame = 0, maxFwdZFrame = 0, maxBackZFrame = 0;
+                        for (int f = 0; f < cycleFrames; f++)
+                        {
+                            float p = Vector3.Dot(sampledPos[f] - meanPos, avgInsertDir);
+                            if (p < minProj) { minProj = p; minProjFrame = f; }
+                            if (sampledPos[f].z > bestFwdZ) { bestFwdZ = sampledPos[f].z; maxFwdZFrame = f; }
+                            if (sampledPos[f].z < bestBackZ) { bestBackZ = sampledPos[f].z; maxBackZFrame = f; }
+                        }
+
+                        Vector3 plugBaseW, plugTipW, plugAxisW = avgInsertDir;
+                        if (mode == CleavageSocketMode.Vertical)
+                        {
+                            ResetClipStateAtZero();
+                            for (int w = 0; w < 15 + minProjFrame + 1; w++)
+                            {
+                                aPlay.SetTime(((w + 1) * dt) % clipLen);
+                                graph.Evaluate(0f);
+                                rig.StepHandFit(dt);
+                                foreach (var sp in springBones) if (sp != null && sp.isActiveAndEnabled) sp.ManualUpdate(dt);
+                                ctrl.StepSoftBody(dt);
+                            }
+
+                            float liveSternumZ = 999f;
+                            if (bodySmr != null)
+                            {
+                                var vv0 = BakeMilltinaWorldVerts(bodySmr, tmpBake);
+                                for (int i = 0; i < vv0.Length; i++)
+                                {
+                                    Vector3 wp = vv0[i];
+                                    if (Mathf.Abs(wp.x - meanPos.x) < 0.015f && Mathf.Abs(wp.y - meanPos.y) < 0.040f)
+                                    {
+                                        Vector3 cp = ctrl.chestBone.InverseTransformPoint(wp);
+                                        if (cp.z > 0.01f && wp.z < liveSternumZ) liveSternumZ = wp.z;
+                                    }
+                                }
+                            }
+                            float gpuDentComp = gpz.verticalDentDepthMeters + 0.003f;
+                            float targetTipZ = (liveSternumZ < 900f)
+                                ? (liveSternumZ - gpuDentComp)
+                                : (meanPos.z + avgInsertDir.z * (minProj + gpz.CalibratedCleavageDepthMeters + gpuDentComp));
+                            float distAlongAxis = (targetTipZ - meanPos.z) / Mathf.Min(-0.1f, avgInsertDir.z);
+                            plugTipW = meanPos + avgInsertDir * distAlongAxis;
+                            plugBaseW = plugTipW - avgInsertDir * plugLen;
+                        }
+                        else if (recMode == HandContactMode.LateralArmSqueeze)
+                        {
+                            Vector3 nomBase = meanPos + avgInsertDir * (minProj + 0.008f);
+                            float worstBotStZ = -999f, worstMidStZ = -999f, worstTopStZ = -999f, worstBackCleavFrontZ = 999f;
+                            ResetClipStateAtZero();
+                            for (int w = 0; w < 15; w++)
+                            {
+                                aPlay.SetTime(((w + 1) * dt) % clipLen);
+                                graph.Evaluate(0f);
+                                rig.StepHandFit(dt);
+                                foreach (var sp in springBones) if (sp != null && sp.isActiveAndEnabled) sp.ManualUpdate(dt);
+                                ctrl.StepSoftBody(dt);
+                            }
+                            for (int f = 0; f < cycleFrames; f++)
+                            {
+                                aPlay.SetTime(((15 + f + 1) * dt) % clipLen);
+                                graph.Evaluate(0f);
+                                rig.StepHandFit(dt);
+                                foreach (var sp in springBones) if (sp != null && sp.isActiveAndEnabled) sp.ManualUpdate(dt);
+                                ctrl.StepSoftBody(dt);
+                                if (bodySmr != null && (f % 4 == 0 || f == maxFwdZFrame || f == maxBackZFrame))
+                                {
+                                    GPZOpenXRContactBridge.SampleSternumAndLowerCleavageZ(
+                                        bodySmr, tmpBake, ctrl.chestBone, millBreastVertIdxs,
+                                        nomBase.x, nomBase.y, plugLen,
+                                        out float bSt, out float mSt, out float tSt, out float lcFront);
+                                    if (bSt < 900f && bSt > worstBotStZ) worstBotStZ = bSt;
+                                    if (mSt < 900f && mSt > worstMidStZ) worstMidStZ = mSt;
+                                    if (tSt < 900f && tSt > worstTopStZ) worstTopStZ = tSt;
+                                    if (lcFront > -900f && lcFront < worstBackCleavFrontZ) worstBackCleavFrontZ = lcFront;
+                                }
+                            }
+                            bool isShallow = ctrl.rigTuning.breastsCowWeight < 50f;
+                            GPZOpenXRContactBridge.ComputeForwardTiltedNormalPlug(
+                                nomBase.x, nomBase.y, nomBase.z,
+                                plugLen, plugRad,
+                                worstBotStZ, worstMidStZ, worstTopStZ, worstBackCleavFrontZ,
+                                out plugBaseW, out plugTipW, out plugAxisW, 0.012f, isShallow);
+                        }
+                        else
+                        {
+                            plugBaseW = meanPos + avgInsertDir * (minProj + 0.008f);
+                            plugTipW = plugBaseW + avgInsertDir * plugLen;
+                        }
+
+                        Vector3 safeUp = Mathf.Abs(Vector3.Dot(plugAxisW, Vector3.up)) > 0.96f ? Vector3.back : Vector3.up;
+                        plugRoot.transform.position = plugBaseW;
+                        plugRoot.transform.rotation = Quaternion.LookRotation(plugAxisW, safeUp);
+
+                        // Pass 2: Settle Milltina at exact initial pose (t = 0.0) with active GPZ_Real plug dent
+                        ResetClipStateAtZero();
+                        for (int w = 0; w < 24; w++)
+                        {
+                            aPlay.SetTime(0.0);
+                            graph.Evaluate(0f);
+                            rig.StepHandFit(dt);
+                            foreach (var sp in springBones) if (sp != null && sp.isActiveAndEnabled) sp.ManualUpdate(dt);
+                            ctrl.StepSoftBody(dt);
+                            gpz.ApplyGPZContactsToRenderer();
+                        }
+
+                        gpz.GetLiveCleavageSocketWorld(mode, out Vector3 sPos0, out _);
+                        float sProj = Vector3.Dot(sPos0 - plugBaseW, plugAxisW);
+                        float plugLatMm = Vector3.Distance(sPos0, plugBaseW + plugAxisW * sProj) * 1000f;
+                        float plugDepthMm = Vector3.Dot(plugTipW - sPos0, plugAxisW) * 1000f;
+                        bool dentActive = gpz.LastDentActive;
+
+                        // Solve & place upright partner so CrotchApex + 3.0cm coincides with plugBaseW
+                        var pDiag = solver.SolveAndPlace(plugBaseW, plugAxisW, solverCfg);
+
+                        // Trim TestFloor +Z edge slightly in front of partner's feet when FootMinY < 0 so full upright legs remain visible
+                        if (hasSavedFloor && floorGo != null)
+                        {
+                            if (trimFloor && pDiag.FootMinY < -0.005f)
+                            {
+                                float zFrontEdge = Mathf.Clamp(pDiag.FootFrontMinZ - 0.025f, -0.15f, 1.50f);
+                                float zBackEdge = -2.50f;
+                                float depthZ = Mathf.Max(0.50f, zFrontEdge - zBackEdge);
+                                floorGo.transform.position = new Vector3(savedFloorPos.x, savedFloorPos.y, 0.5f * (zBackEdge + zFrontEdge));
+                                floorGo.transform.localScale = new Vector3(savedFloorScale.x, savedFloorScale.y, depthZ / 10f);
+                            }
+                            else
+                            {
+                                floorGo.transform.position = savedFloorPos;
+                                floorGo.transform.localScale = savedFloorScale;
+                            }
+                        }
+
+                        // Build spatial hash of closed partner mesh for part-by-part signed clearance diagnostics
+                        var pClosedPos = new List<Vector3>(8192);
+                        var pClosedNrm = new List<Vector3>(8192);
+                        var pGrid = new Dictionary<long, List<int>>(2048);
+                        const float invCell = 1f / 0.035f;
+                        long PackCell(int cx, int cy, int cz) => ((long)(cx + 2048) << 24) | ((long)(cy + 2048) << 12) | (long)(cz + 2048);
+
+                        foreach (var ps in partnerSmrs)
+                        {
+                            if (ps == null || !ps.enabled || ps.sharedMesh == null) continue;
+                            ps.BakeMesh(tmpBake, true);
+                            tmpBake.RecalculateNormals();
+                            var vv = tmpBake.vertices;
+                            var nn = tmpBake.normals;
+                            var l2w = ps.transform.localToWorldMatrix;
+                            for (int vi = 0; vi < vv.Length; vi += 2)
+                            {
+                                int pi = pClosedPos.Count;
+                                Vector3 pw = l2w.MultiplyPoint3x4(vv[vi]);
+                                Vector3 nw = vi < nn.Length ? l2w.MultiplyVector(nn[vi]) : Vector3.up;
+                                pClosedPos.Add(pw);
+                                pClosedNrm.Add(nw.sqrMagnitude > 1e-8f ? nw.normalized : Vector3.up);
+                                long key = PackCell(Mathf.FloorToInt(pw.x * invCell), Mathf.FloorToInt(pw.y * invCell), Mathf.FloorToInt(pw.z * invCell));
+                                if (!pGrid.TryGetValue(key, out var bkt))
+                                {
+                                    bkt = new List<int>(8);
+                                    pGrid[key] = bkt;
+                                }
+                                bkt.Add(pi);
+                            }
+                        }
+
+                        float breastClearMm = 999f, armClearMm = 999f, torsoClearMm = 999f, legClearMm = 999f, headClearMm = 999f;
+                        int breastPen = 0, armPen = 0, torsoPen = 0, legPen = 0, headPen = 0;
+                        float millMinY = 999f;
+
+                        if (bodySmr != null)
+                        {
+                            var mVerts = BakeMilltinaWorldVerts(bodySmr, tmpBake);
+                            for (int i = 0; i < mVerts.Length; i += 4)
+                                if (mVerts[i].y < millMinY) millMinY = mVerts[i].y;
+
+                            var qPts = new List<Vector3>(2048);
+                            void GatherAndEval(List<int> idxs, int stride, out float minMm, out int pen)
+                            {
+                                qPts.Clear();
+                                for (int k = 0; k < idxs.Count; k += stride) qPts.Add(mVerts[idxs[k]]);
+                                EvalSignedClearance(qPts, 1, pClosedPos, pClosedNrm, pGrid, out minMm, out pen);
+                            }
+
+                            GatherAndEval(millBreastVertIdxs, 2, out breastClearMm, out breastPen);
+                            GatherAndEval(millArmVertIdxs, 2, out armClearMm, out armPen);
+                            GatherAndEval(millTorsoVertIdxs, 2, out torsoClearMm, out torsoPen);
+                            GatherAndEval(millLegVertIdxs, 2, out legClearMm, out legPen);
+                            GatherAndEval(millHeadVertIdxs, 2, out headClearMm, out headPen);
+                        }
+
+                        if (millHeadSmrs.Count > 0)
+                        {
+                            var hPts = new List<Vector3>(2048);
+                            foreach (var hs in millHeadSmrs)
+                            {
+                                var hv = BakeMilltinaWorldVerts(hs, tmpBake);
+                                for (int k = 0; k < hv.Length; k += 6) hPts.Add(hv[k]);
+                            }
+                            EvalSignedClearance(hPts, 1, pClosedPos, pClosedNrm, pGrid, out float hSmrMm, out int hSmrPen);
+                            if (hSmrMm < headClearMm) headClearMm = hSmrMm;
+                            headPen += hSmrPen;
+                        }
+                        if (millMinY > 900f) millMinY = 0f;
+
+                        // Pass 3: Render 2x2 4-angle preview PNG when -diagnoseOnly is false
+                        string outPngNorm = "";
+                        long pngBytes = 0;
+                        float meanLuma = 0f;
+                        if (!diagnoseOnly && cam != null)
+                        {
+                            Vector3 uMin = pDiag.BoundsMin;
+                            Vector3 uMax = pDiag.BoundsMax;
+                            foreach (var ms in millSmrs)
+                            {
+                                if (ms == null || !ms.enabled || ms.sharedMesh == null) continue;
+                                var mv = BakeMilltinaWorldVerts(ms, tmpBake);
+                                for (int vi = 0; vi < mv.Length; vi += 8)
+                                {
+                                    uMin = Vector3.Min(uMin, mv[vi]);
+                                    uMax = Vector3.Max(uMax, mv[vi]);
+                                }
+                            }
+
+                            Vector3 fullCenter = 0.5f * (uMin + uMax);
+                            Vector3 dynSize = uMax - uMin;
+                            float tanHalf = Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
+                            float sideDist = Mathf.Clamp((Mathf.Max(dynSize.y, dynSize.z) * 0.56f) / tanHalf + dynSize.x * 0.50f, 2.40f, 4.60f);
+                            float threeQDist = Mathf.Clamp((Mathf.Max(dynSize.y * 0.58f, Mathf.Sqrt(dynSize.x * dynSize.x + dynSize.z * dynSize.z) * 0.52f)) / tanHalf + 0.45f, 2.50f, 4.70f);
+
+                            Vector3 breastMidW = (ctrl.breastLeft != null && ctrl.breastRight != null)
+                                ? 0.5f * (ctrl.breastLeft.position + ctrl.breastRight.position)
+                                : sPos0;
+                            Vector3 closeCenter = Vector3.Lerp(plugBaseW, breastMidW, 0.45f);
+
+                            LipsyncPipelineTool.FillRect(combined, 0, 0, combined.width, combined.height, new Color32(22, 25, 32, 255));
+                            RenderPanelAt(0, 0, fullCenter, 90f, 6f, sideDist, "SIDE FULL");
+                            RenderPanelAt(1, 0, fullCenter, 62f, 15f, threeQDist, "3/4 FULL");
+                            RenderPanelAt(0, 1, closeCenter, 88f, 5f, 0.78f, "CLOSE-UP SIDE");
+                            RenderPanelAt(1, 1, closeCenter, 54f, 16f, 0.86f, "CLOSE-UP 3/4");
+
+                            string sockTag = mode == CleavageSocketMode.Vertical ? "VERT" : "NORM";
+                            string headerText = $"[{entry.idLabel}] {clip.name} | {variantTag.ToUpperInvariant()} | {sockTag} | FOOTY={pDiag.FootMinY * 100f:+0.0;-0.0}CM";
+                            LipsyncPipelineTool.DrawPixelTextTopDown(combined, 10, 11, 2, headerText, new Color32(255, 240, 160, 255));
+                            combined.Apply(false);
+
+                            var pixels = combined.GetPixels32();
+                            double lumaSum = 0.0;
+                            for (int pi = 0; pi < pixels.Length; pi += 16)
+                            {
+                                var c = pixels[pi];
+                                lumaSum += (0.299 * c.r + 0.587 * c.g + 0.114 * c.b);
+                            }
+                            meanLuma = (float)(lumaSum / Mathf.Max(1, (pixels.Length + 15) / 16));
+
+                            string suf = string.IsNullOrWhiteSpace(fileSuffix) ? "" : ("_" + fileSuffix.Trim().TrimStart('_'));
+                            string fileName = $"{entry.idLabel.Replace('-', '_')}_{clip.name}_{variantTag}_upright_init{suf}.png";
+                            string pngPath = Path.Combine(outDirPath, fileName);
+                            File.WriteAllBytes(pngPath, combined.EncodeToPNG());
+                            outPngNorm = pngPath.Replace("\\", "/");
+                            pngBytes = new FileInfo(pngPath).Length;
+                        }
+
+                        Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                            "KNEEL_PARTNER_INIT_DIAG[{0} {1}]: Socket={2} Contact={3} | PlugBase=({4:F4},{5:F4},{6:F4}) Axis=({7:F3},{8:F3},{9:F3}) | CrotchApex=({10:F4},{11:F4},{12:F4}) CrotchPlus3=({13:F4},{14:F4},{15:F4}) Err=({16:+0.00;-0.00},{17:+0.00;-0.00},{18:+0.00;-0.00})mm | PartnerFootMinY={19:+0.0000;-0.0000}m MillMinY={20:F4}m ArmDown={21:F1}deg ArmBodyClr={22:+0.0;-0.0}mm | ClearVsPartner(Breast={23:+0.0;-0.0}mm/P={24} Arm={25:+0.0;-0.0}mm/P={26} Head={27:+0.0;-0.0}mm/P={28} Torso={29:+0.0;-0.0}mm/P={30} Leg={31:+0.0;-0.0}mm/P={32}) | Dent={33} Lat={34:F1}mm Depth={35:+0.0;-0.0}mm | Png={36} ({37}B Luma={38:F1})",
+                            entry.idLabel, clip.name, mode, recMode,
+                            plugBaseW.x, plugBaseW.y, plugBaseW.z,
+                            plugAxisW.x, plugAxisW.y, plugAxisW.z,
+                            pDiag.CrotchApexWorld.x, pDiag.CrotchApexWorld.y, pDiag.CrotchApexWorld.z,
+                            pDiag.CrotchPlus3World.x, pDiag.CrotchPlus3World.y, pDiag.CrotchPlus3World.z,
+                            pDiag.ErrorVsPlugBaseMm.x, pDiag.ErrorVsPlugBaseMm.y, pDiag.ErrorVsPlugBaseMm.z,
+                            pDiag.FootMinY, millMinY, pDiag.AppliedArmDownDeg, pDiag.MinHandToBodyClearMm,
+                            breastClearMm, breastPen, armClearMm, armPen, headClearMm, headPen, torsoClearMm, torsoPen, legClearMm, legPen,
+                            dentActive, plugLatMm, plugDepthMm,
+                            string.IsNullOrEmpty(outPngNorm) ? "DIAG_ONLY" : Path.GetFileName(outPngNorm), pngBytes, meanLuma));
+
+                        if (!firstItem) jsonItems.Append(",");
+                        firstItem = false;
+                        jsonItems.Append("{");
+                        jsonItems.Append("\"id\":\"" + entry.idLabel + "\"");
+                        jsonItems.Append(",\"clip\":\"" + clip.name + "\"");
+                        jsonItems.Append(",\"socket_mode\":\"" + mode + "\"");
+                        jsonItems.Append(",\"contact_mode\":\"" + recMode + "\"");
+                        jsonItems.Append(",\"plug_base_y_m\":" + plugBaseW.y.ToString("F4", CultureInfo.InvariantCulture));
+                        jsonItems.Append(",\"plug_base_z_m\":" + plugBaseW.z.ToString("F4", CultureInfo.InvariantCulture));
+                        jsonItems.Append(",\"crotch_err_mm\":" + pDiag.ErrorVsPlugBaseMm.magnitude.ToString("F3", CultureInfo.InvariantCulture));
+                        jsonItems.Append(",\"partner_foot_min_y_m\":" + pDiag.FootMinY.ToString("F4", CultureInfo.InvariantCulture));
+                        jsonItems.Append(",\"mill_min_y_m\":" + millMinY.ToString("F4", CultureInfo.InvariantCulture));
+                        jsonItems.Append(",\"arm_down_deg\":" + pDiag.AppliedArmDownDeg.ToString("F1", CultureInfo.InvariantCulture));
+                        jsonItems.Append(",\"arm_body_clear_mm\":" + pDiag.MinHandToBodyClearMm.ToString("F1", CultureInfo.InvariantCulture));
+                        jsonItems.Append(",\"breast_clear_mm\":" + breastClearMm.ToString("F1", CultureInfo.InvariantCulture));
+                        jsonItems.Append(",\"breast_pen_verts\":" + breastPen.ToString(CultureInfo.InvariantCulture));
+                        jsonItems.Append(",\"arm_clear_mm\":" + armClearMm.ToString("F1", CultureInfo.InvariantCulture));
+                        jsonItems.Append(",\"arm_pen_verts\":" + armPen.ToString(CultureInfo.InvariantCulture));
+                        jsonItems.Append(",\"head_clear_mm\":" + headClearMm.ToString("F1", CultureInfo.InvariantCulture));
+                        jsonItems.Append(",\"head_pen_verts\":" + headPen.ToString(CultureInfo.InvariantCulture));
+                        jsonItems.Append(",\"leg_clear_mm\":" + legClearMm.ToString("F1", CultureInfo.InvariantCulture));
+                        jsonItems.Append(",\"leg_pen_verts\":" + legPen.ToString(CultureInfo.InvariantCulture));
+                        jsonItems.Append(",\"dent_active\":" + (dentActive ? "true" : "false"));
+                        jsonItems.Append(",\"plug_lat_mm\":" + plugLatMm.ToString("F1", CultureInfo.InvariantCulture));
+                        jsonItems.Append(",\"plug_depth_mm\":" + plugDepthMm.ToString("F1", CultureInfo.InvariantCulture));
+                        jsonItems.Append(",\"mean_luma\":" + meanLuma.ToString("F1", CultureInfo.InvariantCulture));
+                        jsonItems.Append(",\"png_path\":\"" + outPngNorm + "\"");
+                        jsonItems.Append(",\"png_bytes\":" + pngBytes.ToString(CultureInfo.InvariantCulture));
+                        jsonItems.Append("}");
+                    }
+                    finally
+                    {
+                        if (graph.IsValid()) graph.Destroy();
+                    }
+                }
+                jsonItems.Append("]");
+
+                string normDir = outDirPath.Replace("\\", "/");
+                string json = "{"
+                    + "\"status\":\"ok\""
+                    + ",\"diagnose_only\":" + (diagnoseOnly ? "true" : "false")
+                    + ",\"variant\":\"" + variantTag + "\""
+                    + ",\"milltina_mats_ok\":true"
+                    + ",\"partner_mats_ok\":true"
+                    + ",\"motion_count\":" + requestedIndices.Count.ToString(CultureInfo.InvariantCulture)
+                    + ",\"output_dir\":\"" + normDir + "\""
+                    + ",\"motions\":" + jsonItems.ToString()
+                    + "}";
+                Debug.Log("RESULT_JSON:" + json);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("KNEEL_PARTNER_INIT_ERROR: " + ex);
+                exitCode = 1;
+            }
+            finally
+            {
+                RenderTexture.active = null;
+                UnityPreviewRecorderTool.RestoreSwappedMaterials(swappedMats);
+                if (rt != null)
+                {
+                    rt.Release();
+                    UnityEngine.Object.DestroyImmediate(rt);
+                }
+                if (panelTex != null) UnityEngine.Object.DestroyImmediate(panelTex);
+                if (combined != null) UnityEngine.Object.DestroyImmediate(combined);
+                if (camGo != null) UnityEngine.Object.DestroyImmediate(camGo);
+                if (plugRoot != null) UnityEngine.Object.DestroyImmediate(plugRoot);
+                if (plugMat != null) UnityEngine.Object.DestroyImmediate(plugMat);
+                if (tmpBake != null) UnityEngine.Object.DestroyImmediate(tmpBake);
+                solver?.Dispose();
+                if (partnerGo != null) UnityEngine.Object.DestroyImmediate(partnerGo);
+
+                if (hasSavedFloor && floorGo != null)
+                {
+                    floorGo.transform.position = savedFloorPos;
+                    floorGo.transform.localScale = savedFloorScale;
+                }
+
+                if (rig != null)
+                {
+                    rig.ClearContactModeOverride();
+                    rig.ClearJointAngleOverrides();
+                    rig.ClearLiveFingerBreastConform();
+                    rig.ClearExternalBreastGatherOverride();
+                    rig.ResetWeightsImmediate(0f, 0f, 0f, 0f, 0f, 0f);
+                }
+                if (ctrl != null)
+                {
+                    ctrl.ClearExternalBreastHolds();
+                    ctrl.ClearExternalPlugCapsule();
+                    ctrl.ClearExternalSupportSurface();
+                    ctrl.ClearExternalForwardStretch();
+                    ctrl.SetExtraUnderSupportCradle(0f, 0f, 0f, 0f, 1.0f, 0f);
+                }
+                SoftBodyContactSource.ClearAllRegistered();
+                if (gpz != null)
+                {
+                    gpz.worldPlugTransform = null;
+                    gpz.activeSocketMode = CleavageSocketMode.None;
+                    gpz.ClearExternalDentOverride();
+                }
+
+                if (millSmrs != null && savedRecalc != null)
+                {
+                    for (int i = 0; i < millSmrs.Length; i++)
+                    {
+                        if (millSmrs[i] != null)
+                        {
+                            millSmrs[i].forceMatrixRecalculationPerRender = savedRecalc[i];
+                            millSmrs[i].updateWhenOffscreen = savedOff[i];
+                            millSmrs[i].quality = savedQuality[i];
+                        }
+                    }
+                }
+                if (springBones != null && savedSbTypes != null)
+                {
+                    for (int i = 0; i < springBones.Length; i++)
+                        if (springBones[i] != null) springBones[i].m_updateType = savedSbTypes[i];
+                }
+                if (animator != null)
+                {
+                    animator.enabled = prevAnimEnabled;
+                    animator.applyRootMotion = prevRootMotion;
+                    animator.cullingMode = prevCulling;
+                }
+            }
+            EditorApplication.Exit(exitCode);
+        }
+
         private static void EnsureAssetFolder(string assetFolderPath)
         {
             string norm = assetFolderPath.Replace("\\", "/").TrimEnd('/');
