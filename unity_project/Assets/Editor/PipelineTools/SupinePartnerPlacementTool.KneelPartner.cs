@@ -590,11 +590,13 @@ namespace VRGame.Editor.PipelineTools
                 Vector3 refPlugBaseW = Vector3.zero, refPlugTipW = Vector3.zero, refPlugAxisW = Vector3.back;
                 CleavageSocketMode refSocketMode = CleavageSocketMode.Vertical;
                 float refPartnerScale = 1.0f;
+                float refPartnerLegSpreadDeg = 0.0f;
                 Vector3 refPartnerTargetBaseW = Vector3.zero;
                 float refMillHipsZ0 = 0f;
                 bool hasSolvedNormalRef = false;
                 Vector3 normalRefPlugBaseW = Vector3.zero, normalRefPlugTipW = Vector3.zero, normalRefPlugAxisW = Vector3.up;
                 float normalRefPartnerScale = 1.0f;
+                float normalRefPartnerLegSpreadDeg = 0.0f;
 
                 foreach (int mIdx in execIndices)
                 {
@@ -716,7 +718,7 @@ namespace VRGame.Editor.PipelineTools
                                 // Rigid-thigh circular arc around 100% planted floor knees -> 0.00mm knee/foot ice-skating during fore-aft stroke!
                                 // When lockPeakBreastForeAftOnly is active, keep hips Y strictly horizontal so breast vertical span stays ~0mm!
                                 Vector3 hp = mHipsT.position;
-                                if (lockPeakBreastForeAftOnly)
+                                if (lockPeakBreastForeAftOnly && !isRefOnlyPass)
                                 {
                                     hp.y = cachedUprightKneelHipsY;
                                 }
@@ -800,7 +802,7 @@ namespace VRGame.Editor.PipelineTools
 
                         // Optional Peak Breast Height Detection Pass: locate exact timestamp where breasts reach highest Y,
                         // then solve closed-loop DC underLift so locked fore-aft-only motion holds that exact peak height!
-                        if (lockPeakBreastForeAftOnly)
+                        if (lockPeakBreastForeAftOnly && !isRefOnlyPass)
                         {
                             hasPeakBreastLock = false;
                             activeUnderLift = underLift;
@@ -1105,7 +1107,9 @@ namespace VRGame.Editor.PipelineTools
                         if (useRefPlugPartner && !partnerNeedsAutoScale)
                         {
                             activeSolverCfg.AutoScaleToGround = false;
+                            activeSolverCfg.AutoLegSpreadToGround = false;
                             activeSolverCfg.PartnerScale = (useNormalBellyTilt && hasSolvedNormalRef) ? normalRefPartnerScale : refPartnerScale;
+                            activeSolverCfg.LegSpreadDeg = (useNormalBellyTilt && hasSolvedNormalRef) ? normalRefPartnerLegSpreadDeg : refPartnerLegSpreadDeg;
                         }
                         var pDiag = solver.SolveAndPlace(partnerTargetBaseW, plugAxisW, activeSolverCfg);
                         if (useRefPlugPartner && useNormalBellyTilt && !hasSolvedNormalRef)
@@ -1115,6 +1119,7 @@ namespace VRGame.Editor.PipelineTools
                             normalRefPlugTipW = plugTipW;
                             normalRefPlugAxisW = plugAxisW;
                             normalRefPartnerScale = pDiag.AppliedScale;
+                            normalRefPartnerLegSpreadDeg = pDiag.AppliedLegSpreadDeg;
                         }
                         if (isRefSourcePass)
                         {
@@ -1124,14 +1129,15 @@ namespace VRGame.Editor.PipelineTools
                             refPlugAxisW = plugAxisW;
                             refSocketMode = mode;
                             refPartnerScale = pDiag.AppliedScale;
+                            refPartnerLegSpreadDeg = pDiag.AppliedLegSpreadDeg;
                             refPartnerTargetBaseW = partnerTargetBaseW;
                             refMillHipsZ0 = mHipsT != null ? mHipsT.position.z : 0f;
                             Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                                "KNEEL_REF_LOCK[{0} {1}]: Socket={2} Scale={3:F4} PlugBase=({4:F4},{5:F4},{6:F4}) Axis=({7:F3},{8:F3},{9:F3}) PartnerTarget=({10:F4},{11:F4},{12:F4}) RefHipsZ0={13:F4}",
+                                "KNEEL_REF_LOCK[{0} {1}]: Socket={2} Scale={3:F4} Spread={14:F1}deg PlugBase=({4:F4},{5:F4},{6:F4}) Axis=({7:F3},{8:F3},{9:F3}) PartnerTarget=({10:F4},{11:F4},{12:F4}) RefHipsZ0={13:F4}",
                                 entry.idLabel, clip.name, refSocketMode, refPartnerScale,
                                 refPlugBaseW.x, refPlugBaseW.y, refPlugBaseW.z,
                                 refPlugAxisW.x, refPlugAxisW.y, refPlugAxisW.z,
-                                refPartnerTargetBaseW.x, refPartnerTargetBaseW.y, refPartnerTargetBaseW.z, refMillHipsZ0));
+                                refPartnerTargetBaseW.x, refPartnerTargetBaseW.y, refPartnerTargetBaseW.z, refMillHipsZ0, refPartnerLegSpreadDeg));
                             if (isRefOnlyPass) continue;
                         }
 
