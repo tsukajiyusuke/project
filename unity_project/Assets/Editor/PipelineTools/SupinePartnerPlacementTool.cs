@@ -3092,6 +3092,9 @@ namespace VRGame.Editor.PipelineTools
                 Quaternion restUChestRot = mUChestT != null ? mUChestT.rotation : Quaternion.identity;
                 Quaternion restNeckRot = mNeckT != null ? mNeckT.rotation : Quaternion.identity;
                 Quaternion restHeadRot = mHeadT != null ? mHeadT.rotation : Quaternion.identity;
+                float mThighLenL = (mLULT != null && mLLLT != null) ? Vector3.Distance(mLULT.position, mLLLT.position) : 0.30f;
+                float mThighLenR = (mRULT != null && mRLLT != null) ? Vector3.Distance(mRULT.position, mRLLT.position) : 0.30f;
+                float mThighLenAvg = 0.5f * (mThighLenL + mThighLenR);
 
                 Quaternion ComputeInvRestKneelLimb(Transform a, Transform b)
                 {
@@ -13227,8 +13230,14 @@ namespace VRGame.Editor.PipelineTools
                 solverCfg.AutoScaleToGround = string.Equals(GetArg(args, "-autoScaleToGround", "false"), "true", StringComparison.OrdinalIgnoreCase);
                 solverCfg.TargetGroundY = float.Parse(GetArg(args, "-targetGroundY", "0.0"), CultureInfo.InvariantCulture);
                 float plugYOffsetM = float.Parse(GetArg(args, "-plugYOffsetCm", "0.0"), CultureInfo.InvariantCulture) * 0.01f;
+                float partnerZOffsetM = float.Parse(GetArg(args, "-partnerZOffsetCm", "0.0"), CultureInfo.InvariantCulture) * 0.01f;
                 bool uprightKneelMilltina = string.Equals(GetArg(args, "-uprightKneelMilltina", "false"), "true", StringComparison.OrdinalIgnoreCase);
                 float milltinaHeadPitchDeg = float.Parse(GetArg(args, "-milltinaHeadPitchDeg", "0.0"), CultureInfo.InvariantCulture);
+                bool recordVideo = string.Equals(GetArg(args, "-recordVideo", "false"), "true", StringComparison.OrdinalIgnoreCase);
+                int videoFrames = int.Parse(GetArg(args, "-videoFrames", "120"), CultureInfo.InvariantCulture);
+                int videoFps = int.Parse(GetArg(args, "-videoFps", "30"), CultureInfo.InvariantCulture);
+                int diagVideoFrames = int.Parse(GetArg(args, "-diagVideoFrames", "0"), CultureInfo.InvariantCulture);
+                string ffmpegExe = GetArg(args, "-ffmpegPath", @"D:\vr-workspace\tools\ffmpeg\bin\ffmpeg.exe");
 
                 string variantTag = variantIndex == 0 ? "cow100" : (variantIndex == 1 ? "cow0" : (variantIndex == 2 ? "plusxl" : $"v{variantIndex}"));
                 string outDirArg = GetArg(args, "-outputDir", $"work_unity/previews/kneel_partner_init_{variantTag}");
@@ -13411,6 +13420,9 @@ namespace VRGame.Editor.PipelineTools
                 Quaternion restUChestRot = mUChestT != null ? mUChestT.rotation : Quaternion.identity;
                 Quaternion restNeckRot = mNeckT != null ? mNeckT.rotation : Quaternion.identity;
                 Quaternion restHeadRot = mHeadT != null ? mHeadT.rotation : Quaternion.identity;
+                float mThighLenL = (mLULT != null && mLLLT != null) ? Vector3.Distance(mLULT.position, mLLLT.position) : 0.30f;
+                float mThighLenR = (mRULT != null && mRLLT != null) ? Vector3.Distance(mRULT.position, mRLLT.position) : 0.30f;
+                float mThighLenAvg = 0.5f * (mThighLenL + mThighLenR);
 
                 Quaternion ComputeInvRestKneelLimb(Transform a, Transform b)
                 {
@@ -13715,34 +13727,59 @@ namespace VRGame.Editor.PipelineTools
                         graph.Play();
 
                         float cachedUprightKneelHipsY = float.NaN;
+                        bool hasPlantedKneel = false;
+                        Vector3 plantedKneeL = Vector3.zero, plantedKneeR = Vector3.zero;
+                        Quaternion plantedLLRotL = Quaternion.identity, plantedLLRotR = Quaternion.identity;
+                        Quaternion plantedFootRotL = Quaternion.identity, plantedFootRotR = Quaternion.identity;
+                        Quaternion plantedToesRotL = Quaternion.identity, plantedToesRotR = Quaternion.identity;
+                        float hipsToHipMidOffsetY = 0f;
+
+                        Quaternion ZeroPitchWorld(Quaternion animW, Quaternion restW, float yawScale, float rollScale)
+                        {
+                            Quaternion d = animW * Quaternion.Inverse(restW);
+                            Vector3 e = d.eulerAngles;
+                            float yaw = (e.y > 180f ? e.y - 360f : e.y) * yawScale;
+                            float roll = (e.z > 180f ? e.z - 360f : e.z) * rollScale;
+                            return Quaternion.Euler(0f, yaw, roll) * restW;
+                        }
+
                         void ApplyUprightKneelIfEnabled(bool solveGroundY)
                         {
                             if (!uprightKneelMilltina || mHipsT == null) return;
 
-                            // 1) Remove all forward torso/pelvis lean (pure vertical upright torso) & keep head level
-                            mHipsT.rotation = restHipsRot;
-                            if (mSpineT != null) mSpineT.rotation = restSpineRot;
-                            if (mChestT != null) mChestT.rotation = restChestRot;
-                            if (mUChestT != null) mUChestT.rotation = restUChestRot;
+                            Quaternion animHipsW = mHipsT.rotation;
+                            Quaternion animSpineW = mSpineT != null ? mSpineT.rotation : restSpineRot;
+                            Quaternion animChestW = mChestT != null ? mChestT.rotation : restChestRot;
+                            Quaternion animUChestW = mUChestT != null ? mUChestT.rotation : restUChestRot;
+
+                            // 1) Remove all forward torso/pelvis lean (pitch=0) while preserving natural yaw/roll sway
+                            mHipsT.rotation = ZeroPitchWorld(animHipsW, restHipsRot, 0.70f, 0.70f);
+                            if (mSpineT != null) mSpineT.rotation = ZeroPitchWorld(animSpineW, restSpineRot, 0.80f, 0.80f);
+                            if (mChestT != null) mChestT.rotation = ZeroPitchWorld(animChestW, restChestRot, 0.85f, 0.85f);
+                            if (mUChestT != null) mUChestT.rotation = ZeroPitchWorld(animUChestW, restUChestRot, 0.85f, 0.85f);
                             if (mNeckT != null) mNeckT.rotation = restNeckRot;
                             if (mHeadT != null) mHeadT.rotation = Quaternion.AngleAxis(milltinaHeadPitchDeg, Vector3.right) * restHeadRot;
 
-                            // 2) Exact 90-degree kneeling legs: vertical thighs (down -Y), horizontal shins (back -Z), insteps flat on floor
-                            if (mLULT != null) mLULT.rotation = Quaternion.LookRotation(Vector3.forward, Vector3.up) * invRestUL_L;
-                            if (mRULT != null) mRULT.rotation = Quaternion.LookRotation(Vector3.forward, Vector3.up) * invRestUL_R;
-                            if (mLLLT != null) mLLLT.rotation = Quaternion.LookRotation(Vector3.down, Vector3.forward) * invRestLL_L;
-                            if (mRLLT != null) mRLLT.rotation = Quaternion.LookRotation(Vector3.down, Vector3.forward) * invRestLL_R;
-
-                            Vector3 fFwd = new Vector3(0f, -0.08f, -0.9968f).normalized;
-                            Vector3 fUp = Vector3.Cross(fFwd, Vector3.right).normalized;
-                            if (mLFootT != null) mLFootT.rotation = Quaternion.LookRotation(fFwd, fUp) * invRestFoot_L;
-                            if (mRFootT != null) mRFootT.rotation = Quaternion.LookRotation(fFwd, fUp) * invRestFoot_R;
-                            if (mLToesT != null && mLFootT != null) mLToesT.rotation = mLFootT.rotation * restLocalToes_L;
-                            if (mRToesT != null && mRFootT != null) mRToesT.rotation = mRFootT.rotation * restLocalToes_R;
-
-                            // 3) Ground knee/shin/foot skin strictly flush onto Y = 0.000m
-                            if (solveGroundY || float.IsNaN(cachedUprightKneelHipsY))
+                            // 2) Exact 90-degree kneeling legs at initial grounding, then zero-slide planted knees & shins across full cycle
+                            if (solveGroundY || !hasPlantedKneel || float.IsNaN(cachedUprightKneelHipsY))
                             {
+                                // Pure neutral vertical pose at frame-0 calibration so knees sit strictly 90-deg & symmetric
+                                mHipsT.rotation = restHipsRot;
+                                if (mSpineT != null) mSpineT.rotation = restSpineRot;
+                                if (mChestT != null) mChestT.rotation = restChestRot;
+                                if (mUChestT != null) mUChestT.rotation = restUChestRot;
+                                if (mLULT != null) mLULT.rotation = Quaternion.LookRotation(Vector3.forward, Vector3.up) * invRestUL_L;
+                                if (mRULT != null) mRULT.rotation = Quaternion.LookRotation(Vector3.forward, Vector3.up) * invRestUL_R;
+                                if (mLLLT != null) mLLLT.rotation = Quaternion.LookRotation(Vector3.down, Vector3.forward) * invRestLL_L;
+                                if (mRLLT != null) mRLLT.rotation = Quaternion.LookRotation(Vector3.down, Vector3.forward) * invRestLL_R;
+
+                                Vector3 fFwd = new Vector3(0f, -0.08f, -0.9968f).normalized;
+                                Vector3 fUp = Vector3.Cross(fFwd, Vector3.right).normalized;
+                                if (mLFootT != null) mLFootT.rotation = Quaternion.LookRotation(fFwd, fUp) * invRestFoot_L;
+                                if (mRFootT != null) mRFootT.rotation = Quaternion.LookRotation(fFwd, fUp) * invRestFoot_R;
+                                if (mLToesT != null && mLFootT != null) mLToesT.rotation = mLFootT.rotation * restLocalToes_L;
+                                if (mRToesT != null && mRFootT != null) mRToesT.rotation = mRFootT.rotation * restLocalToes_R;
+
                                 if (bodySmr != null && millLegVertIdxs.Count > 0)
                                 {
                                     for (int gi = 0; gi < 2; gi++)
@@ -13759,12 +13796,44 @@ namespace VRGame.Editor.PipelineTools
                                     }
                                 }
                                 cachedUprightKneelHipsY = mHipsT.position.y;
+                                if (mLULT != null && mRULT != null && mLLLT != null && mRLLT != null && mLFootT != null && mRFootT != null)
+                                {
+                                    plantedKneeL = mLLLT.position;
+                                    plantedKneeR = mRLLT.position;
+                                    plantedLLRotL = mLLLT.rotation;
+                                    plantedLLRotR = mRLLT.rotation;
+                                    plantedFootRotL = mLFootT.rotation;
+                                    plantedFootRotR = mRFootT.rotation;
+                                    if (mLToesT != null) plantedToesRotL = mLToesT.rotation;
+                                    if (mRToesT != null) plantedToesRotR = mRToesT.rotation;
+                                    hipsToHipMidOffsetY = mHipsT.position.y - 0.5f * (mLULT.position.y + mRULT.position.y);
+                                    hasPlantedKneel = true;
+                                }
                             }
-                            else
+                            else if (hasPlantedKneel && mLULT != null && mRULT != null && mLLLT != null && mRLLT != null)
                             {
+                                // Rigid-thigh circular arc around 100% planted floor knees -> 0.00mm knee/foot ice-skating during fore-aft stroke!
                                 Vector3 hp = mHipsT.position;
-                                hp.y = cachedUprightKneelHipsY;
+                                float kneeMidY = 0.5f * (plantedKneeL.y + plantedKneeR.y);
+                                float kneeMidZ = 0.5f * (plantedKneeL.z + plantedKneeR.z);
+                                float dz = Mathf.Clamp(hp.z - kneeMidZ, -mThighLenAvg * 0.55f, mThighLenAvg * 0.55f);
+                                float hipJointY = kneeMidY + Mathf.Sqrt(Mathf.Max(0.01f, mThighLenAvg * mThighLenAvg - dz * dz));
+                                hp.y = hipJointY + hipsToHipMidOffsetY;
                                 mHipsT.position = hp;
+
+                                void AimThighToPlantedKnee(Transform ul, Transform ll, Transform ft, Transform ts, Quaternion invRestUL, Vector3 targetKnee, Quaternion pLLRot, Quaternion pFtRot, Quaternion pTsRot)
+                                {
+                                    Vector3 uDown = (targetKnee - ul.position).normalized;
+                                    Vector3 uFwd = Vector3.Cross(uDown, Vector3.right);
+                                    if (uFwd.sqrMagnitude < 1e-5f) uFwd = Vector3.forward;
+                                    uFwd.Normalize();
+                                    ul.rotation = Quaternion.LookRotation(uFwd, -uDown) * invRestUL;
+                                    ll.rotation = pLLRot;
+                                    if (ft != null) ft.rotation = pFtRot;
+                                    if (ts != null) ts.rotation = pTsRot;
+                                }
+                                AimThighToPlantedKnee(mLULT, mLLLT, mLFootT, mLToesT, invRestUL_L, plantedKneeL, plantedLLRotL, plantedFootRotL, plantedToesRotL);
+                                AimThighToPlantedKnee(mRULT, mRLLT, mRFootT, mRToesT, invRestUL_R, plantedKneeR, plantedLLRotR, plantedFootRotR, plantedToesRotR);
                             }
                         }
 
@@ -13957,8 +14026,9 @@ namespace VRGame.Editor.PipelineTools
                         float plugDepthMm = Vector3.Dot(plugTipW - sPos0, plugAxisW) * 1000f;
                         bool dentActive = gpz.LastDentActive;
 
-                        // Solve & place upright partner so CrotchApex + 3.0cm coincides with plugBaseW
-                        var pDiag = solver.SolveAndPlace(plugBaseW, plugAxisW, solverCfg);
+                        // Solve & place upright partner so CrotchApex + 3.0cm coincides with plugBaseW + horizontal Z shift (e.g. -2cm closer to Milltina)
+                        Vector3 partnerTargetBaseW = plugBaseW + new Vector3(0f, 0f, partnerZOffsetM);
+                        var pDiag = solver.SolveAndPlace(partnerTargetBaseW, plugAxisW, solverCfg);
 
                         // Trim TestFloor +Z edge slightly in front of partner's feet when FootMinY < 0 so full upright legs remain visible
                         if (hasSavedFloor && floorGo != null)
@@ -14049,10 +14119,11 @@ namespace VRGame.Editor.PipelineTools
                         }
                         if (millMinY > 900f) millMinY = 0f;
 
-                        // Pass 3: Render 2x2 4-angle preview PNG when -diagnoseOnly is false
-                        string outPngNorm = "";
-                        long pngBytes = 0;
-                        float meanLuma = 0f;
+                        // Precompute static frame-0 framing shared by PNG & MP4 so camera never jitters during video playback
+                        Vector3 cachedFullCenter = new Vector3(0f, 0.45f, 0.08f);
+                        float cachedSideDist = 2.60f;
+                        float cachedThreeQDist = 2.70f;
+                        Vector3 cachedCloseCenter = plugBaseW;
                         if (!diagnoseOnly && cam != null)
                         {
                             Vector3 uMin = pDiag.BoundsMin;
@@ -14067,28 +14138,39 @@ namespace VRGame.Editor.PipelineTools
                                     uMax = Vector3.Max(uMax, mv[vi]);
                                 }
                             }
-
-                            Vector3 fullCenter = 0.5f * (uMin + uMax);
+                            cachedFullCenter = 0.5f * (uMin + uMax);
                             Vector3 dynSize = uMax - uMin;
                             float tanHalf = Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
-                            float sideDist = Mathf.Clamp((Mathf.Max(dynSize.y, dynSize.z) * 0.56f) / tanHalf + dynSize.x * 0.50f, 2.40f, 4.60f);
-                            float threeQDist = Mathf.Clamp((Mathf.Max(dynSize.y * 0.58f, Mathf.Sqrt(dynSize.x * dynSize.x + dynSize.z * dynSize.z) * 0.52f)) / tanHalf + 0.45f, 2.50f, 4.70f);
-
+                            cachedSideDist = Mathf.Clamp((Mathf.Max(dynSize.y, dynSize.z) * 0.56f) / tanHalf + dynSize.x * 0.50f, 2.40f, 4.60f);
+                            cachedThreeQDist = Mathf.Clamp((Mathf.Max(dynSize.y * 0.58f, Mathf.Sqrt(dynSize.x * dynSize.x + dynSize.z * dynSize.z) * 0.52f)) / tanHalf + 0.45f, 2.50f, 4.70f);
                             Vector3 breastMidW = (ctrl.breastLeft != null && ctrl.breastRight != null)
                                 ? 0.5f * (ctrl.breastLeft.position + ctrl.breastRight.position)
                                 : sPos0;
-                            Vector3 closeCenter = Vector3.Lerp(plugBaseW, breastMidW, 0.45f);
+                            cachedCloseCenter = Vector3.Lerp(plugBaseW, breastMidW, 0.45f);
+                        }
 
+                        // Pass 3A: Render 2x2 4-angle preview PNG when -diagnoseOnly is false and -recordVideo is false
+                        string outPngNorm = "";
+                        long pngBytes = 0;
+                        float meanLuma = 0f;
+                        string outMp4Norm = "";
+                        long mp4Bytes = 0;
+
+                        string sockTag = mode == CleavageSocketMode.Vertical ? "VERT" : "NORM";
+                        string upTag = uprightKneelMilltina ? " K90" : "";
+                        string pyTag = Mathf.Abs(plugYOffsetM) > 1e-5f ? $" PY={plugYOffsetM * 100f:+0.0;-0.0}CM" : "";
+                        string pzTag = Mathf.Abs(partnerZOffsetM) > 1e-5f ? $" DZ={partnerZOffsetM * 100f:+0.0;-0.0}CM" : "";
+                        string suf = string.IsNullOrWhiteSpace(fileSuffix) ? "" : ("_" + fileSuffix.Trim().TrimStart('_'));
+
+                        if (!diagnoseOnly && !recordVideo && cam != null)
+                        {
                             LipsyncPipelineTool.FillRect(combined, 0, 0, combined.width, combined.height, new Color32(22, 25, 32, 255));
-                            RenderPanelAt(0, 0, fullCenter, 90f, 6f, sideDist, "SIDE FULL");
-                            RenderPanelAt(1, 0, fullCenter, 62f, 15f, threeQDist, "3/4 FULL");
-                            RenderPanelAt(0, 1, closeCenter, 88f, 5f, 0.78f, "CLOSE-UP SIDE");
-                            RenderPanelAt(1, 1, closeCenter, 54f, 16f, 0.86f, "CLOSE-UP 3/4");
+                            RenderPanelAt(0, 0, cachedFullCenter, 90f, 6f, cachedSideDist, "SIDE FULL");
+                            RenderPanelAt(1, 0, cachedFullCenter, 62f, 15f, cachedThreeQDist, "3/4 FULL");
+                            RenderPanelAt(0, 1, cachedCloseCenter, 88f, 5f, 0.78f, "CLOSE-UP SIDE");
+                            RenderPanelAt(1, 1, cachedCloseCenter, 54f, 16f, 0.86f, "CLOSE-UP 3/4");
 
-                            string sockTag = mode == CleavageSocketMode.Vertical ? "VERT" : "NORM";
-                            string upTag = uprightKneelMilltina ? " K90" : "";
-                            string pyTag = Mathf.Abs(plugYOffsetM) > 1e-5f ? $" PY={plugYOffsetM * 100f:+0.0;-0.0}CM" : "";
-                            string headerText = $"[{entry.idLabel}] {clip.name} | {variantTag.ToUpperInvariant()} | {sockTag}{upTag}{pyTag} | S={pDiag.AppliedScale:F3} FOOTY={pDiag.FootMinY * 100f:+0.0;-0.0}CM";
+                            string headerText = $"[{entry.idLabel}] {clip.name} | {variantTag.ToUpperInvariant()} | {sockTag}{upTag}{pyTag}{pzTag} | S={pDiag.AppliedScale:F3} FOOTY={pDiag.FootMinY * 100f:+0.0;-0.0}CM";
                             LipsyncPipelineTool.DrawPixelTextTopDown(combined, 10, 11, 2, headerText, new Color32(255, 240, 160, 255));
                             combined.Apply(false);
 
@@ -14101,12 +14183,193 @@ namespace VRGame.Editor.PipelineTools
                             }
                             meanLuma = (float)(lumaSum / Mathf.Max(1, (pixels.Length + 15) / 16));
 
-                            string suf = string.IsNullOrWhiteSpace(fileSuffix) ? "" : ("_" + fileSuffix.Trim().TrimStart('_'));
                             string fileName = $"{entry.idLabel.Replace('-', '_')}_{clip.name}_{variantTag}_upright_init{suf}.png";
                             string pngPath = Path.Combine(outDirPath, fileName);
                             File.WriteAllBytes(pngPath, combined.EncodeToPNG());
                             outPngNorm = pngPath.Replace("\\", "/");
                             pngBytes = new FileInfo(pngPath).Length;
+                        }
+
+                        // Pass 3B: Full-cycle diagnostic scan (-diagVideoFrames N) and/or 2x2 H.264 preview MP4 recording (-recordVideo true)
+                        if ((diagnoseOnly && diagVideoFrames > 0) || (!diagnoseOnly && recordVideo && cam != null))
+                        {
+                            bool doRenderMp4 = !diagnoseOnly && recordVideo;
+                            int totalF = doRenderMp4 ? Mathf.Max(1, videoFrames) : Mathf.Max(1, diagVideoFrames);
+                            int vFps = Mathf.Max(1, videoFps);
+                            float vDt = 1f / vFps;
+                            string tempFramesDir = doRenderMp4
+                                ? Path.Combine(outDirPath, $"_tmp_kneel_frames_{entry.idLabel}_{Guid.NewGuid():N}")
+                                : null;
+                            if (doRenderMp4) Directory.CreateDirectory(tempFramesDir);
+
+                            float vBreastMinMm = 999f, vArmMinMm = 999f, vHeadMinMm = 999f, vTorsoMinMm = 999f, vLegMinMm = 999f;
+                            int vBreastMaxPen = 0, vArmMaxPen = 0, vHeadMaxPen = 0, vTorsoMaxPen = 0, vLegMaxPen = 0;
+                            int vDentFrames = 0;
+                            float vLatMaxMm = 0f, vDepthMinMm = 999f, vDepthMaxMm = -999f;
+                            float vBreastZMin = 999f, vBreastZMax = -999f;
+                            float vKneeSlideMaxMm = 0f, vFootSlideMaxMm = 0f, vMillMinY = 999f;
+                            Vector3 refKneeL0 = mLLLT != null ? mLLLT.position : Vector3.zero;
+                            Vector3 refFootL0 = mLFootT != null ? mLFootT.position : Vector3.zero;
+
+                            string mp4FileName = $"{entry.idLabel.Replace('-', '_')}_{clip.name}_{variantTag}{suf}.mp4";
+                            string mp4Path = Path.Combine(outDirPath, mp4FileName);
+
+                            try
+                            {
+                                // Periodic warm-up ending cleanly right before t = 0
+                                int warmSteps = 24;
+                                ResetClipStateAtZero();
+                                for (int w = 0; w < warmSteps; w++)
+                                {
+                                    double tWarm = (clipLen * w) / warmSteps;
+                                    aPlay.SetTime(tWarm);
+                                    graph.Evaluate(0f);
+                                    ApplyUprightKneelIfEnabled(false);
+                                    rig.StepHandFit(vDt);
+                                    foreach (var sp in springBones) if (sp != null && sp.isActiveAndEnabled) sp.ManualUpdate(vDt);
+                                    ctrl.StepSoftBody(vDt);
+                                    gpz.ApplyGPZContactsToRenderer();
+                                }
+
+                                double lumaAccum = 0.0;
+                                int lumaSamples = 0;
+                                var qPtsV = new List<Vector3>(2048);
+
+                                for (int f = 0; f < totalF; f++)
+                                {
+                                    double tSec = (doRenderMp4 || totalF >= 60)
+                                        ? ((f * (double)vDt) % clipLen)
+                                        : ((clipLen * f) / totalF);
+                                    aPlay.SetTime(tSec);
+                                    graph.Evaluate(0f);
+                                    ApplyUprightKneelIfEnabled(false);
+                                    rig.StepHandFit(vDt);
+                                    foreach (var sp in springBones) if (sp != null && sp.isActiveAndEnabled) sp.ManualUpdate(vDt);
+                                    ctrl.StepSoftBody(vDt);
+                                    gpz.ApplyGPZContactsToRenderer();
+
+                                    if (gpz.LastDentActive) vDentFrames++;
+                                    gpz.GetLiveCleavageSocketWorld(mode, out Vector3 fSPos, out _);
+                                    float fProj = Vector3.Dot(fSPos - plugBaseW, plugAxisW);
+                                    float fLatMm = Vector3.Distance(fSPos, plugBaseW + plugAxisW * fProj) * 1000f;
+                                    float fDepthMm = Vector3.Dot(plugTipW - fSPos, plugAxisW) * 1000f;
+                                    if (fLatMm > vLatMaxMm) vLatMaxMm = fLatMm;
+                                    if (fDepthMm < vDepthMinMm) vDepthMinMm = fDepthMm;
+                                    if (fDepthMm > vDepthMaxMm) vDepthMaxMm = fDepthMm;
+
+                                    if (ctrl.breastLeft != null && ctrl.breastRight != null)
+                                    {
+                                        float bz = 0.5f * (ctrl.breastLeft.position.z + ctrl.breastRight.position.z);
+                                        if (bz < vBreastZMin) vBreastZMin = bz;
+                                        if (bz > vBreastZMax) vBreastZMax = bz;
+                                    }
+                                    if (mLLLT != null) vKneeSlideMaxMm = Mathf.Max(vKneeSlideMaxMm, Vector3.Distance(mLLLT.position, refKneeL0) * 1000f);
+                                    if (mLFootT != null) vFootSlideMaxMm = Mathf.Max(vFootSlideMaxMm, Vector3.Distance(mLFootT.position, refFootL0) * 1000f);
+
+                                    bool sampleDiag = !doRenderMp4 || (f % 6 == 0);
+                                    if (sampleDiag && bodySmr != null)
+                                    {
+                                        var fv = BakeMilltinaWorldVerts(bodySmr, tmpBake);
+                                        for (int vi = 0; vi < fv.Length; vi += 4)
+                                            if (fv[vi].y < vMillMinY) vMillMinY = fv[vi].y;
+
+                                        void EvalPartV(List<int> idxs, int stride, ref float minMm, ref int maxPen)
+                                        {
+                                            qPtsV.Clear();
+                                            for (int k = 0; k < idxs.Count; k += stride) qPtsV.Add(fv[idxs[k]]);
+                                            EvalSignedClearance(qPtsV, 1, pClosedPos, pClosedNrm, pGrid, out float cMm, out int cPen);
+                                            if (cMm < minMm) minMm = cMm;
+                                            if (cPen > maxPen) maxPen = cPen;
+                                        }
+                                        EvalPartV(millBreastVertIdxs, 2, ref vBreastMinMm, ref vBreastMaxPen);
+                                        EvalPartV(millArmVertIdxs, 2, ref vArmMinMm, ref vArmMaxPen);
+                                        EvalPartV(millHeadVertIdxs, 2, ref vHeadMinMm, ref vHeadMaxPen);
+                                        EvalPartV(millTorsoVertIdxs, 2, ref vTorsoMinMm, ref vTorsoMaxPen);
+                                        EvalPartV(millLegVertIdxs, 2, ref vLegMinMm, ref vLegMaxPen);
+
+                                        if (millHeadSmrs.Count > 0)
+                                        {
+                                            qPtsV.Clear();
+                                            foreach (var hs in millHeadSmrs)
+                                            {
+                                                var hv = BakeMilltinaWorldVerts(hs, tmpBake);
+                                                for (int k = 0; k < hv.Length; k += 8) qPtsV.Add(hv[k]);
+                                            }
+                                            EvalSignedClearance(qPtsV, 1, pClosedPos, pClosedNrm, pGrid, out float hMm, out int hPen);
+                                            if (hMm < vHeadMinMm) vHeadMinMm = hMm;
+                                            if (hPen > vHeadMaxPen) vHeadMaxPen = hPen;
+                                        }
+                                    }
+
+                                    if (doRenderMp4)
+                                    {
+                                        LipsyncPipelineTool.FillRect(combined, 0, 0, combined.width, combined.height, new Color32(22, 25, 32, 255));
+                                        RenderPanelAt(0, 0, cachedFullCenter, 90f, 6f, cachedSideDist, "SIDE FULL");
+                                        RenderPanelAt(1, 0, cachedFullCenter, 62f, 15f, cachedThreeQDist, "3/4 FULL");
+                                        RenderPanelAt(0, 1, cachedCloseCenter, 88f, 5f, 0.78f, "CLOSE-UP SIDE");
+                                        RenderPanelAt(1, 1, cachedCloseCenter, 54f, 16f, 0.86f, "CLOSE-UP 3/4");
+
+                                        string vHeader = $"[{entry.idLabel}] {clip.name} | {variantTag.ToUpperInvariant()} | {sockTag}{upTag}{pzTag} S={pDiag.AppliedScale:F3} | F={f + 1:D3}/{totalF:D3}";
+                                        LipsyncPipelineTool.DrawPixelTextTopDown(combined, 10, 11, 2, vHeader, new Color32(255, 240, 160, 255));
+                                        combined.Apply(false);
+                                        if (f % 15 == 0)
+                                        {
+                                            var pxV = combined.GetPixels32();
+                                            double ls = 0.0;
+                                            for (int pi = 0; pi < pxV.Length; pi += 32)
+                                            {
+                                                var c = pxV[pi];
+                                                ls += (0.299 * c.r + 0.587 * c.g + 0.114 * c.b);
+                                            }
+                                            lumaAccum += ls / Mathf.Max(1, (pxV.Length + 31) / 32);
+                                            lumaSamples++;
+                                        }
+                                        File.WriteAllBytes(Path.Combine(tempFramesDir, $"frame_{f:D4}.png"), combined.EncodeToPNG());
+                                    }
+                                }
+
+                                if (doRenderMp4)
+                                {
+                                    if (!File.Exists(ffmpegExe)) throw new FileNotFoundException($"Missing ffmpeg: {ffmpegExe}");
+                                    string inPattern = Path.Combine(tempFramesDir, "frame_%04d.png");
+                                    var psi = new System.Diagnostics.ProcessStartInfo
+                                    {
+                                        FileName = ffmpegExe,
+                                        Arguments = $"-y -framerate {vFps} -i \"{inPattern}\" -c:v libx264 -pix_fmt yuv420p -crf 22 -movflags +faststart \"{mp4Path}\"",
+                                        UseShellExecute = false,
+                                        RedirectStandardError = true,
+                                        RedirectStandardOutput = true,
+                                        CreateNoWindow = true
+                                    };
+                                    using (var proc = System.Diagnostics.Process.Start(psi))
+                                    {
+                                        string stderr = proc.StandardError.ReadToEnd();
+                                        proc.WaitForExit();
+                                        if (proc.ExitCode != 0)
+                                            throw new InvalidOperationException($"ffmpeg failed (exit={proc.ExitCode}): {stderr}");
+                                    }
+                                    outMp4Norm = mp4Path.Replace("\\", "/");
+                                    mp4Bytes = new FileInfo(mp4Path).Length;
+                                    if (lumaSamples > 0) meanLuma = (float)(lumaAccum / lumaSamples);
+                                }
+
+                                float foreAftSpanMm = vBreastZMax > vBreastZMin ? (vBreastZMax - vBreastZMin) * 1000f : 0f;
+                                if (vMillMinY > 900f) vMillMinY = millMinY;
+                                Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                                    "KNEEL_VIDEO_DIAG[{0} {1}]: Frames={2} FPS={3} DZ={4:+0.0;-0.0}cm Scale={5:F4} ForeAftSpan={6:F1}mm | Slide(Knee={7:F2}mm Foot={8:F2}mm) MillMinY={9:F4}m | WorstClearVsPartner(Breast={10:+0.0;-0.0}mm/P={11} Arm={12:+0.0;-0.0}mm/P={13} Head={14:+0.0;-0.0}mm/P={15} Torso={16:+0.0;-0.0}mm/P={17} Leg={18:+0.0;-0.0}mm/P={19}) | Dent={20}/{2} LatMax={21:F1}mm Depth=[{22:+0.0;-0.0}..{23:+0.0;-0.0}]mm | Mp4={24} ({25}B Luma={26:F1})",
+                                    entry.idLabel, clip.name, totalF, vFps, partnerZOffsetM * 100f, pDiag.AppliedScale, foreAftSpanMm,
+                                    vKneeSlideMaxMm, vFootSlideMaxMm, vMillMinY,
+                                    vBreastMinMm, vBreastMaxPen, vArmMinMm, vArmMaxPen, vHeadMinMm, vHeadMaxPen, vTorsoMinMm, vTorsoMaxPen, vLegMinMm, vLegMaxPen,
+                                    vDentFrames, vLatMaxMm, vDepthMinMm, vDepthMaxMm,
+                                    string.IsNullOrEmpty(outMp4Norm) ? "DIAG_ONLY" : Path.GetFileName(outMp4Norm), mp4Bytes, meanLuma));
+                            }
+                            finally
+                            {
+                                if (!string.IsNullOrEmpty(tempFramesDir) && Directory.Exists(tempFramesDir))
+                                {
+                                    try { Directory.Delete(tempFramesDir, true); } catch { }
+                                }
+                            }
                         }
 
                         Debug.Log(string.Format(CultureInfo.InvariantCulture,
@@ -14154,6 +14417,8 @@ namespace VRGame.Editor.PipelineTools
                         jsonItems.Append(",\"mean_luma\":" + meanLuma.ToString("F1", CultureInfo.InvariantCulture));
                         jsonItems.Append(",\"png_path\":\"" + outPngNorm + "\"");
                         jsonItems.Append(",\"png_bytes\":" + pngBytes.ToString(CultureInfo.InvariantCulture));
+                        jsonItems.Append(",\"mp4_path\":\"" + outMp4Norm + "\"");
+                        jsonItems.Append(",\"mp4_bytes\":" + mp4Bytes.ToString(CultureInfo.InvariantCulture));
                         jsonItems.Append("}");
                     }
                     finally
