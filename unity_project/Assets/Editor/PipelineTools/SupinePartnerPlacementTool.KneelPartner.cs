@@ -107,6 +107,7 @@ namespace VRGame.Editor.PipelineTools
                 float handStopMarginM = float.Parse(GetArg(args, "-handStopMarginMm", "2.5"), CultureInfo.InvariantCulture) * 0.001f;
                 float frontWallSpreadBulge = float.Parse(GetArg(args, "-frontWallSpreadBulge", "0.62"), CultureInfo.InvariantCulture);
                 int refPlugPartnerMotionIdx = int.Parse(GetArg(args, "-refPlugPartnerMotionIndex", "-1"), CultureInfo.InvariantCulture);
+                float normalPlugTiltFromBellyDeg = float.Parse(GetArg(args, "-normalPlugTiltFromBellyDeg", "-1.0"), CultureInfo.InvariantCulture);
                 bool recordVideo = string.Equals(GetArg(args, "-recordVideo", "false"), "true", StringComparison.OrdinalIgnoreCase);
                 int videoFrames = int.Parse(GetArg(args, "-videoFrames", "120"), CultureInfo.InvariantCulture);
                 int videoFps = int.Parse(GetArg(args, "-videoFps", "30"), CultureInfo.InvariantCulture);
@@ -589,6 +590,9 @@ namespace VRGame.Editor.PipelineTools
                 float refPartnerScale = 1.0f;
                 Vector3 refPartnerTargetBaseW = Vector3.zero;
                 float refMillHipsZ0 = 0f;
+                bool hasSolvedNormalRef = false;
+                Vector3 normalRefPlugBaseW = Vector3.zero, normalRefPlugTipW = Vector3.zero, normalRefPlugAxisW = Vector3.up;
+                float normalRefPartnerScale = 1.0f;
 
                 foreach (int mIdx in execIndices)
                 {
@@ -600,9 +604,10 @@ namespace VRGame.Editor.PipelineTools
                     AnimationClip clip = motionClips[mIdx];
                     float clipLen = Mathf.Max(0.1f, clip.length);
 
-                    CleavageSocketMode mode = useRefPlugPartner
-                        ? refSocketMode
-                        : ((mIdx < 2) ? CleavageSocketMode.Vertical : CleavageSocketMode.Normal);
+                    bool useNormalBellyTilt = normalPlugTiltFromBellyDeg >= 0f && (!isRefSourcePass || refPlugPartnerMotionIdx >= 2);
+                    CleavageSocketMode mode = useNormalBellyTilt
+                        ? CleavageSocketMode.Normal
+                        : (useRefPlugPartner ? refSocketMode : ((mIdx < 2) ? CleavageSocketMode.Vertical : CleavageSocketMode.Normal));
                     HandContactMode recMode = MotionAnimatorIntegrationTool.GetRecommendedContactMode(0, mIdx, clip.name);
                     bool hasModeOverride = recMode != HandContactMode.BreastSurfaceSocketIK;
                     float liftGain = MotionAnimatorIntegrationTool.GetRecommendedLiftFollowGain(0, mIdx);
@@ -858,11 +863,21 @@ namespace VRGame.Editor.PipelineTools
                         }
 
                         Vector3 plugBaseW, plugTipW, plugAxisW;
-                        if (useRefPlugPartner)
+                        bool partnerNeedsAutoScale = false;
+                        if (useRefPlugPartner && !(useNormalBellyTilt && !hasSolvedNormalRef))
                         {
-                            plugBaseW = refPlugBaseW;
-                            plugTipW = refPlugTipW;
-                            plugAxisW = refPlugAxisW;
+                            if (useNormalBellyTilt && hasSolvedNormalRef)
+                            {
+                                plugBaseW = normalRefPlugBaseW;
+                                plugTipW = normalRefPlugTipW;
+                                plugAxisW = normalRefPlugAxisW;
+                            }
+                            else
+                            {
+                                plugBaseW = refPlugBaseW;
+                                plugTipW = refPlugTipW;
+                                plugAxisW = refPlugAxisW;
+                            }
                         }
                         else
                         {
@@ -980,6 +995,50 @@ namespace VRGame.Editor.PipelineTools
                                     worstBotStZ, worstMidStZ, worstTopStZ, worstBackCleavFrontZ,
                                     out plugBaseW, out plugTipW, out plugAxisW, 0.012f, isShallow);
                             }
+                            else if (useNormalBellyTilt)
+                            {
+                                // Normal upward plug tilted by normalPlugTiltFromBellyDeg from partner's upright belly (+Y) toward Milltina (-Z):
+                                // Keep the safe partner Z proximity from refPartnerTargetBaseW (when ref is active), and project backward
+                                // along plugAxisW from Milltina's live mid-cleavage center so the 13.5cm shaft passes dead-center
+                                // between her breasts while emerging cleanly from partner CrotchPlus3 with ZERO collision!
+                                float tiltRad = normalPlugTiltFromBellyDeg * Mathf.Deg2Rad;
+                                plugAxisW = new Vector3(0f, Mathf.Cos(tiltRad), -Mathf.Sin(tiltRad)).normalized;
+                                if (useRefPlugPartner && Mathf.Abs(plugAxisW.z) > 0.10f)
+                                {
+                                    // Measure true 3D center of Milltina's breast cleavage volume = midpoint of
+                                    // Normal (bottom-back entry) and Vertical (mid-front) sockets across the cycle!
+                                    Vector3 sumMid = Vector3.zero;
+                                    ResetClipStateAtZero();
+                                    for (int f = 0; f < 24; f++)
+                                    {
+                                        EvaluateMotionPoseAt((clipLen * f) / 24.0, false);
+                                        rig.StepHandFit(dt);
+                                        foreach (var sp in springBones) if (sp != null && sp.isActiveAndEnabled) sp.ManualUpdate(dt);
+                                        ctrl.StepSoftBody(dt);
+                                        gpz.GetLiveCleavageSocketWorld(CleavageSocketMode.Normal, out Vector3 nP, out _);
+                                        gpz.GetLiveCleavageSocketWorld(CleavageSocketMode.Vertical, out Vector3 vP, out _);
+                                        sumMid += 0.5f * (nP + vP);
+                                    }
+                                    Vector3 midCleav = sumMid / 24f + Vector3.up * 0.012f;
+                                    float zBase = refPartnerTargetBaseW.z;
+                                    float tToCleav = Mathf.Clamp((midCleav.z - zBase) / plugAxisW.z, 0.045f, plugLen - 0.030f);
+                                    float yBase = midCleav.y - tToCleav * plugAxisW.y;
+                                    plugBaseW = new Vector3(midCleav.x, yBase, zBase);
+                                    plugTipW = plugBaseW + plugAxisW * plugLen;
+                                    partnerNeedsAutoScale = true;
+                                }
+                                else
+                                {
+                                    float minTiltProj = 999f;
+                                    for (int f = 0; f < cycleFrames; f++)
+                                    {
+                                        float tp = Vector3.Dot(sampledPos[f] - meanPos, plugAxisW);
+                                        if (tp < minTiltProj) minTiltProj = tp;
+                                    }
+                                    plugBaseW = meanPos + plugAxisW * (minTiltProj - 0.015f);
+                                    plugTipW = plugBaseW + plugAxisW * plugLen;
+                                }
+                            }
                             else
                             {
                                 plugBaseW = meanPos + avgInsertDir * (minProj + 0.008f);
@@ -1026,17 +1085,35 @@ namespace VRGame.Editor.PipelineTools
                         float plugDepthMm = Vector3.Dot(plugTipW - sPos0, plugAxisW) * 1000f;
                         bool dentActive = gpz.LastDentActive;
 
+                        if (useNormalBellyTilt)
+                        {
+                            Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                                "KNEEL_NORMAL_PLUG[{0} {1}]: TiltFromBelly={2:F1}deg Base=({3:F4},{4:F4},{5:F4}) Tip=({6:F4},{7:F4},{8:F4}) | LiveNormalSocket0=({9:F4},{10:F4},{11:F4}) Lat={12:F1}mm Depth={13:+0.0;-0.0}mm Dent={14}",
+                                entry.idLabel, clip.name, normalPlugTiltFromBellyDeg,
+                                plugBaseW.x, plugBaseW.y, plugBaseW.z,
+                                plugTipW.x, plugTipW.y, plugTipW.z,
+                                sPos0.x, sPos0.y, sPos0.z, plugLatMm, plugDepthMm, dentActive));
+                        }
+
                         // Solve & place upright partner so CrotchApex + 3.0cm coincides with plugBaseW + horizontal Z shift (e.g. -2cm closer to Milltina)
-                        Vector3 partnerTargetBaseW = useRefPlugPartner
+                        Vector3 partnerTargetBaseW = (useRefPlugPartner && !useNormalBellyTilt)
                             ? refPartnerTargetBaseW
-                            : (plugBaseW + new Vector3(0f, 0f, partnerZOffsetM));
+                            : (useNormalBellyTilt ? plugBaseW : (plugBaseW + new Vector3(0f, 0f, partnerZOffsetM)));
                         var activeSolverCfg = solverCfg;
-                        if (useRefPlugPartner)
+                        if (useRefPlugPartner && !partnerNeedsAutoScale)
                         {
                             activeSolverCfg.AutoScaleToGround = false;
-                            activeSolverCfg.PartnerScale = refPartnerScale;
+                            activeSolverCfg.PartnerScale = (useNormalBellyTilt && hasSolvedNormalRef) ? normalRefPartnerScale : refPartnerScale;
                         }
                         var pDiag = solver.SolveAndPlace(partnerTargetBaseW, plugAxisW, activeSolverCfg);
+                        if (useRefPlugPartner && useNormalBellyTilt && !hasSolvedNormalRef)
+                        {
+                            hasSolvedNormalRef = true;
+                            normalRefPlugBaseW = plugBaseW;
+                            normalRefPlugTipW = plugTipW;
+                            normalRefPlugAxisW = plugAxisW;
+                            normalRefPartnerScale = pDiag.AppliedScale;
+                        }
                         if (isRefSourcePass)
                         {
                             hasRefPlugPartner = true;
