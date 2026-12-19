@@ -95,6 +95,8 @@ namespace VRGame.Editor.PipelineTools
                 solverCfg.BaseEmbedMeters = float.Parse(GetArg(args, "-baseEmbedMeters", "0.0"), CultureInfo.InvariantCulture);
                 solverCfg.CrotchUpOffsetM = float.Parse(GetArg(args, "-crotchUpOffsetCm", "3.0"), CultureInfo.InvariantCulture) * 0.01f;
                 solverCfg.AutoScaleToGround = string.Equals(GetArg(args, "-autoScaleToGround", "false"), "true", StringComparison.OrdinalIgnoreCase);
+                solverCfg.AutoLegSpreadToGround = string.Equals(GetArg(args, "-autoLegSpreadToGround", "false"), "true", StringComparison.OrdinalIgnoreCase);
+                solverCfg.MaxAutoLegSpreadDeg = float.Parse(GetArg(args, "-maxAutoLegSpreadDeg", "68.0"), CultureInfo.InvariantCulture);
                 solverCfg.TargetGroundY = float.Parse(GetArg(args, "-targetGroundY", "0.0"), CultureInfo.InvariantCulture);
                 float plugYOffsetM = float.Parse(GetArg(args, "-plugYOffsetCm", "0.0"), CultureInfo.InvariantCulture) * 0.01f;
                 float plugZOffsetM = float.Parse(GetArg(args, "-plugZOffsetCm", "0.0"), CultureInfo.InvariantCulture) * 0.01f;
@@ -1673,7 +1675,7 @@ namespace VRGame.Editor.PipelineTools
                                 float socketYSpanMm = vSocketYMax > vSocketYMin ? (vSocketYMax - vSocketYMin) * 1000f : 0f;
                                 if (vMillMinY > 900f) vMillMinY = millMinY;
                                 Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                                    "KNEEL_VIDEO_DIAG[{0} {1}]: Frames={2} FPS={3} DZ={4:+0.0;-0.0}cm Scale={5:F4} ForeAftSpan={6:F1}mm BreastYSpan={27:F1}mm(Y=[{28:F4}..{29:F4}]m) SocketYSpan={30:F1}mm | Slide(Knee={7:F2}mm Foot={8:F2}mm) MillMinY={9:F4}m | HandSmooth(WStep={36:F2}mm WJerk={37:F2}mm EJerk={38:F2}mm WRot={39:F1}deg) | FrontSquish(WallZ={31:F4}m MaxPush={32:F1}mm HandStopMax={33:F1}mm) | WorstClearVsPartner(BreastCpu={10:+0.0;-0.0}mm/P={11} BreastGpu={34:+0.0;-0.0}mm/P={35} Arm={12:+0.0;-0.0}mm/P={13} Head={14:+0.0;-0.0}mm/P={15} Torso={16:+0.0;-0.0}mm/P={17} Leg={18:+0.0;-0.0}mm/P={19}) | Dent={20}/{2} LatMax={21:F1}mm Depth=[{22:+0.0;-0.0}..{23:+0.0;-0.0}]mm | Mp4={24} ({25}B Luma={26:F1})",
+                                    "KNEEL_VIDEO_DIAG[{0} {1}]: Frames={2} FPS={3} DZ={4:+0.0;-0.0}cm Scale={5:F4} Spread={40:F1}deg ForeAftSpan={6:F1}mm BreastYSpan={27:F1}mm(Y=[{28:F4}..{29:F4}]m) SocketYSpan={30:F1}mm | Slide(Knee={7:F2}mm Foot={8:F2}mm) MillMinY={9:F4}m | HandSmooth(WStep={36:F2}mm WJerk={37:F2}mm EJerk={38:F2}mm WRot={39:F1}deg) | FrontSquish(WallZ={31:F4}m MaxPush={32:F1}mm HandStopMax={33:F1}mm) | WorstClearVsPartner(BreastCpu={10:+0.0;-0.0}mm/P={11} BreastGpu={34:+0.0;-0.0}mm/P={35} Arm={12:+0.0;-0.0}mm/P={13} Head={14:+0.0;-0.0}mm/P={15} Torso={16:+0.0;-0.0}mm/P={17} Leg={18:+0.0;-0.0}mm/P={19}) | Dent={20}/{2} LatMax={21:F1}mm Depth=[{22:+0.0;-0.0}..{23:+0.0;-0.0}]mm | Mp4={24} ({25}B Luma={26:F1})",
                                     entry.idLabel, clip.name, totalF, vFps, partnerZOffsetM * 100f, pDiag.AppliedScale, foreAftSpanMm,
                                     vKneeSlideMaxMm, vFootSlideMaxMm, vMillMinY,
                                     vBreastMinMm, vBreastMaxPen, vArmMinMm, vArmMaxPen, vHeadMinMm, vHeadMaxPen, vTorsoMinMm, vTorsoMaxPen, vLegMinMm, vLegMaxPen,
@@ -1681,7 +1683,7 @@ namespace VRGame.Editor.PipelineTools
                                     string.IsNullOrEmpty(outMp4Norm) ? "DIAG_ONLY" : Path.GetFileName(outMp4Norm), mp4Bytes, meanLuma,
                                     breastYSpanMm, vBreastYMin, vBreastYMax, socketYSpanMm,
                                     activeFrontWallPlaneZ < 900f ? activeFrontWallPlaneZ : 0f, vMaxFrontSquishMm, vMaxHandStopMm, vBreastGpuMinMm, vBreastGpuMaxPen,
-                                    vWristStepMaxMm, vWristJerkMaxMm, vElbowJerkMaxMm, vWristRotMaxDeg));
+                                    vWristStepMaxMm, vWristJerkMaxMm, vElbowJerkMaxMm, vWristRotMaxDeg, pDiag.AppliedLegSpreadDeg));
                             }
                             finally
                             {
@@ -1693,7 +1695,7 @@ namespace VRGame.Editor.PipelineTools
                         }
 
                         Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                            "KNEEL_PARTNER_INIT_DIAG[{0} {1}]: Socket={2} Contact={3} Scale={39:F4} MillPose(Knee={40:F1}deg Lean={41:+0.0;-0.0}deg) | PlugBase=({4:F4},{5:F4},{6:F4}) Axis=({7:F3},{8:F3},{9:F3}) | CrotchApex=({10:F4},{11:F4},{12:F4}) CrotchPlus3=({13:F4},{14:F4},{15:F4}) Err=({16:+0.00;-0.00},{17:+0.00;-0.00},{18:+0.00;-0.00})mm | PartnerFootMinY={19:+0.0000;-0.0000}m MillMinY={20:F4}m ArmDown={21:F1}deg ArmBodyClr={22:+0.0;-0.0}mm | ClearVsPartner(Breast={23:+0.0;-0.0}mm/P={24} Arm={25:+0.0;-0.0}mm/P={26} Head={27:+0.0;-0.0}mm/P={28} Torso={29:+0.0;-0.0}mm/P={30} Leg={31:+0.0;-0.0}mm/P={32}) | Dent={33} Lat={34:F1}mm Depth={35:+0.0;-0.0}mm | Png={36} ({37}B Luma={38:F1})",
+                            "KNEEL_PARTNER_INIT_DIAG[{0} {1}]: Socket={2} Contact={3} Scale={39:F4} Spread={42:F1}deg MillPose(Knee={40:F1}deg Lean={41:+0.0;-0.0}deg) | PlugBase=({4:F4},{5:F4},{6:F4}) Axis=({7:F3},{8:F3},{9:F3}) | CrotchApex=({10:F4},{11:F4},{12:F4}) CrotchPlus3=({13:F4},{14:F4},{15:F4}) Err=({16:+0.00;-0.00},{17:+0.00;-0.00},{18:+0.00;-0.00})mm | PartnerFootMinY={19:+0.0000;-0.0000}m MillMinY={20:F4}m ArmDown={21:F1}deg ArmBodyClr={22:+0.0;-0.0}mm | ClearVsPartner(Breast={23:+0.0;-0.0}mm/P={24} Arm={25:+0.0;-0.0}mm/P={26} Head={27:+0.0;-0.0}mm/P={28} Torso={29:+0.0;-0.0}mm/P={30} Leg={31:+0.0;-0.0}mm/P={32}) | Dent={33} Lat={34:F1}mm Depth={35:+0.0;-0.0}mm | Png={36} ({37}B Luma={38:F1})",
                             entry.idLabel, clip.name, mode, recMode,
                             plugBaseW.x, plugBaseW.y, plugBaseW.z,
                             plugAxisW.x, plugAxisW.y, plugAxisW.z,
@@ -1703,7 +1705,7 @@ namespace VRGame.Editor.PipelineTools
                             pDiag.FootMinY, millMinY, pDiag.AppliedArmDownDeg, pDiag.MinHandToBodyClearMm,
                             breastClearMm, breastPen, armClearMm, armPen, headClearMm, headPen, torsoClearMm, torsoPen, legClearMm, legPen,
                             dentActive, plugLatMm, plugDepthMm,
-                            string.IsNullOrEmpty(outPngNorm) ? "DIAG_ONLY" : Path.GetFileName(outPngNorm), pngBytes, meanLuma, pDiag.AppliedScale, millKneeDeg, millTorsoLeanDeg));
+                            string.IsNullOrEmpty(outPngNorm) ? "DIAG_ONLY" : Path.GetFileName(outPngNorm), pngBytes, meanLuma, pDiag.AppliedScale, millKneeDeg, millTorsoLeanDeg, pDiag.AppliedLegSpreadDeg));
 
                         if (!firstItem) jsonItems.Append(",");
                         firstItem = false;
@@ -1713,6 +1715,7 @@ namespace VRGame.Editor.PipelineTools
                         jsonItems.Append(",\"socket_mode\":\"" + mode + "\"");
                         jsonItems.Append(",\"contact_mode\":\"" + recMode + "\"");
                         jsonItems.Append(",\"applied_scale\":" + pDiag.AppliedScale.ToString("F4", CultureInfo.InvariantCulture));
+                        jsonItems.Append(",\"applied_leg_spread_deg\":" + pDiag.AppliedLegSpreadDeg.ToString("F2", CultureInfo.InvariantCulture));
                         jsonItems.Append(",\"mill_knee_deg\":" + millKneeDeg.ToString("F1", CultureInfo.InvariantCulture));
                         jsonItems.Append(",\"mill_torso_lean_deg\":" + millTorsoLeanDeg.ToString("F1", CultureInfo.InvariantCulture));
                         jsonItems.Append(",\"plug_y_offset_cm\":" + (plugYOffsetM * 100f).ToString("F1", CultureInfo.InvariantCulture));

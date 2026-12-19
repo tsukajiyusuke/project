@@ -24,10 +24,12 @@ namespace VRGame.SoftBody
             public float MinArmBodyClearMm;  // Minimum skin clearance between lowered hands/forearms and own hips/thighs (mm)
             public float BaseEmbedMeters;    // Optional embed along plug axis (0 = exact CrotchApex+3cm at plug base)
             public float CrotchUpOffsetM;    // Headward offset from CrotchApex along pelvisUp (0.030m = +3.0cm)
-            public bool AutoScaleToGround;   // When true, solves uniform PartnerScale so FootMinY == TargetGroundY while CrotchApex+3cm == PlugBase
-            public float TargetGroundY;      // Desired partner FootMinY when AutoScaleToGround is true (0.0m = TestFloor)
-            public float MinAutoScale;       // Lower clamp for AutoScaleToGround
-            public float MaxAutoScale;       // Upper clamp for AutoScaleToGround
+            public bool AutoScaleToGround;     // When true, solves uniform PartnerScale so FootMinY == TargetGroundY while CrotchApex+3cm == PlugBase
+            public bool AutoLegSpreadToGround; // When true, keeps PartnerScale fixed (e.g. 1.0) and solves LegSpreadDeg so FootMinY == TargetGroundY while CrotchApex+3cm == PlugBase
+            public float MaxAutoLegSpreadDeg;  // Upper clamp for AutoLegSpreadToGround (deg per leg)
+            public float TargetGroundY;        // Desired partner FootMinY when AutoScale/AutoLegSpread is true (0.0m = TestFloor)
+            public float MinAutoScale;         // Lower clamp for AutoScaleToGround
+            public float MaxAutoScale;         // Upper clamp for AutoScaleToGround
 
             public static Config Default => new Config
             {
@@ -42,6 +44,8 @@ namespace VRGame.SoftBody
                 BaseEmbedMeters = 0.0f,
                 CrotchUpOffsetM = 0.030f,
                 AutoScaleToGround = false,
+                AutoLegSpreadToGround = false,
+                MaxAutoLegSpreadDeg = 68.0f,
                 TargetGroundY = 0.0f,
                 MinAutoScale = 0.35f,
                 MaxAutoScale = 1.35f
@@ -52,6 +56,7 @@ namespace VRGame.SoftBody
         {
             public float NativeHeightM;
             public float AppliedScale;
+            public float AppliedLegSpreadDeg;
             public Vector3 CrotchApexWorld;
             public Vector3 CrotchPlus3World;
             public Vector3 TargetPlugBaseWorld;
@@ -313,13 +318,15 @@ namespace VRGame.SoftBody
                 throw new InvalidOperationException("UprightStandingPartnerSolver is not initialized.");
 
             float scale = cfg.PartnerScale > 0.05f ? cfg.PartnerScale : 1.0f;
+            float appliedLegSpread = Mathf.Max(0f, cfg.LegSpreadDeg);
+            float maxAutoSpread = cfg.MaxAutoLegSpreadDeg > 5f ? cfg.MaxAutoLegSpreadDeg : 68.0f;
             float upOffsetM = cfg.CrotchUpOffsetM > 0.001f ? cfg.CrotchUpOffsetM : 0.030f;
             float minAutoScale = cfg.MinAutoScale > 0.05f ? cfg.MinAutoScale : 0.35f;
             float maxAutoScale = cfg.MaxAutoScale > minAutoScale ? cfg.MaxAutoScale : 1.35f;
             Vector3 pAxis = plugAxisWorld.sqrMagnitude > 1e-6f ? plugAxisWorld.normalized : Vector3.back;
             Vector3 desiredCrotchPlus3 = targetPlugBaseWorld + pAxis * cfg.BaseEmbedMeters;
 
-            void ApplyScaledUprightSkeleton(float curScale, out Quaternion lUABase, out Quaternion lLABase, out Quaternion rUABase, out Quaternion rLABase)
+            void ApplyScaledUprightSkeleton(float curScale, float curLegSpread, out Quaternion lUABase, out Quaternion lLABase, out Quaternion rUABase, out Quaternion rLABase)
             {
                 // 1) Reset to clean upright bind pose facing -Z at world origin
                 RestoreBindPose();
@@ -335,10 +342,10 @@ namespace VRGame.SoftBody
 
                 // 3) Upright legs: straight vertical bind stance by default, with optional spread / knee flex
                 Vector3 pelvisMid = 0.5f * (_lUL.position + _rUL.position);
-                if (Mathf.Abs(cfg.LegSpreadDeg) > 0.01f)
+                if (Mathf.Abs(curLegSpread) > 0.01f)
                 {
-                    ApplyLegAbduction(_lUL, _lLL, _lFoot, pelvisMid, cfg.LegSpreadDeg);
-                    ApplyLegAbduction(_rUL, _rLL, _rFoot, pelvisMid, cfg.LegSpreadDeg);
+                    ApplyLegAbduction(_lUL, _lLL, _lFoot, pelvisMid, curLegSpread);
+                    ApplyLegAbduction(_rUL, _rLL, _rFoot, pelvisMid, curLegSpread);
                 }
                 if (Mathf.Abs(cfg.KneeFlexDeg) > 0.01f)
                 {
@@ -368,30 +375,8 @@ namespace VRGame.SoftBody
                 float footMinY = 0f, footFrontMinZ = 0f, pelvisMinY = 0f, handMinY = 0f, headTopMaxY = 0f;
                 Vector3 bMin = Vector3.zero, bMax = Vector3.zero;
 
-                int scalePasses = cfg.AutoScaleToGround ? 6 : 1;
-                for (int sp = 0; sp < scalePasses; sp++)
+                void LockCrotchToTarget()
                 {
-                    ApplyScaledUprightSkeleton(scale, out Quaternion lUABaseRot, out Quaternion lLABaseRot, out Quaternion rUABaseRot, out Quaternion rLABaseRot);
-
-                    // Lower both arms naturally from T-pose to torso sides, auto-guarding against own hip/thigh clipping
-                    appliedArmDown = cfg.ArmDownDeg;
-                    for (int step = 0; step < 9; step++)
-                    {
-                        if (_lUA != null) _lUA.rotation = lUABaseRot;
-                        if (_lLA != null) _lLA.rotation = lLABaseRot;
-                        if (_rUA != null) _rUA.rotation = rUABaseRot;
-                        if (_rLA != null) _rLA.rotation = rLABaseRot;
-
-                        PoseArmAtSide(_lUA, _lLA, _lHand, appliedArmDown, cfg.ElbowFlexDeg);
-                        PoseArmAtSide(_rUA, _rLA, _rHand, appliedArmDown, cfg.ElbowFlexDeg);
-
-                        minArmBodyClearMm = MeasureSignedArmToOwnBodyClearanceMm(tmpBake);
-                        if (minArmBodyClearMm >= cfg.MinArmBodyClearMm || appliedArmDown <= 52f)
-                            break;
-                        appliedArmDown -= 2.5f;
-                    }
-
-                    // Closed-loop world translation so anatomical CrotchApex + 3.0cm locks to desiredCrotchPlus3 with 0.00mm error
                     for (int iter = 0; iter < 3; iter++)
                     {
                         MeasureCrotchPlusOffsetAndBounds(
@@ -405,25 +390,89 @@ namespace VRGame.SoftBody
                             break;
                         PartnerRoot.transform.position += err;
                     }
+                }
 
-                    if (!cfg.AutoScaleToGround || sp == scalePasses - 1)
-                        break;
+                void GuardArmsAtSide(Quaternion lUABaseRot, Quaternion lLABaseRot, Quaternion rUABaseRot, Quaternion rLABaseRot)
+                {
+                    appliedArmDown = cfg.ArmDownDeg;
+                    float minArmDown = appliedLegSpread > 15f ? 34f : 52f;
+                    int maxSteps = appliedLegSpread > 15f ? 18 : 9;
+                    for (int step = 0; step < maxSteps; step++)
+                    {
+                        if (_lUA != null) _lUA.rotation = lUABaseRot;
+                        if (_lLA != null) _lLA.rotation = lLABaseRot;
+                        if (_rUA != null) _rUA.rotation = rUABaseRot;
+                        if (_rLA != null) _rLA.rotation = rLABaseRot;
 
-                    float groundErr = footMinY - cfg.TargetGroundY;
-                    if (Mathf.Abs(groundErr) <= 0.00025f)
-                        break;
+                        PoseArmAtSide(_lUA, _lLA, _lHand, appliedArmDown, cfg.ElbowFlexDeg);
+                        PoseArmAtSide(_rUA, _rLA, _rHand, appliedArmDown, cfg.ElbowFlexDeg);
 
-                    // Exact analytical scale update keeping world CrotchApex->CrotchPlus3 = +3.00cm constant:
-                    //   Target: footMinY == TargetGroundY  AND  crotchApex.y == desiredCrotchPlus3.y - upOffsetM
-                    float curApexAboveFoot = crotchApex.y - footMinY;
-                    float desiredApexAboveFoot = (desiredCrotchPlus3.y - upOffsetM) - cfg.TargetGroundY;
-                    if (curApexAboveFoot <= 0.05f || desiredApexAboveFoot <= 0.05f)
-                        break;
+                        minArmBodyClearMm = MeasureSignedArmToOwnBodyClearanceMm(tmpBake);
+                        if (minArmBodyClearMm >= cfg.MinArmBodyClearMm || appliedArmDown <= minArmDown)
+                            break;
+                        appliedArmDown -= 2.5f;
+                    }
+                }
 
-                    float nextScale = Mathf.Clamp(scale * (desiredApexAboveFoot / curApexAboveFoot), minAutoScale, maxAutoScale);
-                    if (Mathf.Abs(nextScale - scale) < 1e-5f)
-                        break;
-                    scale = nextScale;
+                if (cfg.AutoLegSpreadToGround)
+                {
+                    // Closed-loop monotone bisection on leg abduction angle at fixed PartnerScale (e.g. 1.00):
+                    // Increasing LegSpreadDeg lowers (CrotchApex - FootMinY), raising FootMinY up to TargetGroundY
+                    // while keeping CrotchApex + 3.0cm locked onto desiredCrotchPlus3 with 0.00mm error!
+                    float loSpread = Mathf.Clamp(cfg.LegSpreadDeg, 0f, maxAutoSpread);
+                    float hiSpread = maxAutoSpread;
+                    ApplyScaledUprightSkeleton(scale, loSpread, out _, out _, out _, out _);
+                    LockCrotchToTarget();
+                    if (footMinY < cfg.TargetGroundY - 0.00025f)
+                    {
+                        for (int bi = 0; bi < 12; bi++)
+                        {
+                            float midSpread = 0.5f * (loSpread + hiSpread);
+                            ApplyScaledUprightSkeleton(scale, midSpread, out _, out _, out _, out _);
+                            LockCrotchToTarget();
+                            if (footMinY < cfg.TargetGroundY) loSpread = midSpread;
+                            else hiSpread = midSpread;
+                            if (Mathf.Abs(footMinY - cfg.TargetGroundY) <= 0.0002f) break;
+                        }
+                        appliedLegSpread = 0.5f * (loSpread + hiSpread);
+                    }
+                    else
+                    {
+                        appliedLegSpread = loSpread;
+                    }
+
+                    ApplyScaledUprightSkeleton(scale, appliedLegSpread, out Quaternion lUAB, out Quaternion lLAB, out Quaternion rUAB, out Quaternion rLAB);
+                    GuardArmsAtSide(lUAB, lLAB, rUAB, rLAB);
+                    LockCrotchToTarget();
+                }
+                else
+                {
+                    int scalePasses = cfg.AutoScaleToGround ? 6 : 1;
+                    for (int sp = 0; sp < scalePasses; sp++)
+                    {
+                        ApplyScaledUprightSkeleton(scale, appliedLegSpread, out Quaternion lUABaseRot, out Quaternion lLABaseRot, out Quaternion rUABaseRot, out Quaternion rLABaseRot);
+                        GuardArmsAtSide(lUABaseRot, lLABaseRot, rUABaseRot, rLABaseRot);
+                        LockCrotchToTarget();
+
+                        if (!cfg.AutoScaleToGround || sp == scalePasses - 1)
+                            break;
+
+                        float groundErr = footMinY - cfg.TargetGroundY;
+                        if (Mathf.Abs(groundErr) <= 0.00025f)
+                            break;
+
+                        // Exact analytical scale update keeping world CrotchApex->CrotchPlus3 = +3.00cm constant:
+                        //   Target: footMinY == TargetGroundY  AND  crotchApex.y == desiredCrotchPlus3.y - upOffsetM
+                        float curApexAboveFoot = crotchApex.y - footMinY;
+                        float desiredApexAboveFoot = (desiredCrotchPlus3.y - upOffsetM) - cfg.TargetGroundY;
+                        if (curApexAboveFoot <= 0.05f || desiredApexAboveFoot <= 0.05f)
+                            break;
+
+                        float nextScale = Mathf.Clamp(scale * (desiredApexAboveFoot / curApexAboveFoot), minAutoScale, maxAutoScale);
+                        if (Mathf.Abs(nextScale - scale) < 1e-5f)
+                            break;
+                        scale = nextScale;
+                    }
                 }
 
                 float elbowDeg = (_lUA != null && _lLA != null && _lHand != null)
@@ -437,6 +486,7 @@ namespace VRGame.SoftBody
                 {
                     NativeHeightM = NativeHeightM,
                     AppliedScale = scale,
+                    AppliedLegSpreadDeg = appliedLegSpread,
                     CrotchApexWorld = crotchApex,
                     CrotchPlus3World = crotchPlus3,
                     TargetPlugBaseWorld = targetPlugBaseWorld,
