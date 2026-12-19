@@ -13233,6 +13233,7 @@ namespace VRGame.Editor.PipelineTools
                 float partnerZOffsetM = float.Parse(GetArg(args, "-partnerZOffsetCm", "0.0"), CultureInfo.InvariantCulture) * 0.01f;
                 bool uprightKneelMilltina = string.Equals(GetArg(args, "-uprightKneelMilltina", "false"), "true", StringComparison.OrdinalIgnoreCase);
                 float milltinaHeadPitchDeg = float.Parse(GetArg(args, "-milltinaHeadPitchDeg", "0.0"), CultureInfo.InvariantCulture);
+                bool lockPeakBreastForeAftOnly = string.Equals(GetArg(args, "-lockPeakBreastHeightForeAftOnly", "false"), "true", StringComparison.OrdinalIgnoreCase);
                 bool recordVideo = string.Equals(GetArg(args, "-recordVideo", "false"), "true", StringComparison.OrdinalIgnoreCase);
                 int videoFrames = int.Parse(GetArg(args, "-videoFrames", "120"), CultureInfo.InvariantCulture);
                 int videoFps = int.Parse(GetArg(args, "-videoFps", "30"), CultureInfo.InvariantCulture);
@@ -13813,12 +13814,20 @@ namespace VRGame.Editor.PipelineTools
                             else if (hasPlantedKneel && mLULT != null && mRULT != null && mLLLT != null && mRLLT != null)
                             {
                                 // Rigid-thigh circular arc around 100% planted floor knees -> 0.00mm knee/foot ice-skating during fore-aft stroke!
+                                // When lockPeakBreastForeAftOnly is active, keep hips Y strictly horizontal so breast vertical span stays ~0mm!
                                 Vector3 hp = mHipsT.position;
-                                float kneeMidY = 0.5f * (plantedKneeL.y + plantedKneeR.y);
-                                float kneeMidZ = 0.5f * (plantedKneeL.z + plantedKneeR.z);
-                                float dz = Mathf.Clamp(hp.z - kneeMidZ, -mThighLenAvg * 0.55f, mThighLenAvg * 0.55f);
-                                float hipJointY = kneeMidY + Mathf.Sqrt(Mathf.Max(0.01f, mThighLenAvg * mThighLenAvg - dz * dz));
-                                hp.y = hipJointY + hipsToHipMidOffsetY;
+                                if (lockPeakBreastForeAftOnly)
+                                {
+                                    hp.y = cachedUprightKneelHipsY;
+                                }
+                                else
+                                {
+                                    float kneeMidY = 0.5f * (plantedKneeL.y + plantedKneeR.y);
+                                    float kneeMidZ = 0.5f * (plantedKneeL.z + plantedKneeR.z);
+                                    float dz = Mathf.Clamp(hp.z - kneeMidZ, -mThighLenAvg * 0.55f, mThighLenAvg * 0.55f);
+                                    float hipJointY = kneeMidY + Mathf.Sqrt(Mathf.Max(0.01f, mThighLenAvg * mThighLenAvg - dz * dz));
+                                    hp.y = hipJointY + hipsToHipMidOffsetY;
+                                }
                                 mHipsT.position = hp;
 
                                 void AimThighToPlantedKnee(Transform ul, Transform ll, Transform ft, Transform ts, Quaternion invRestUL, Vector3 targetKnee, Quaternion pLLRot, Quaternion pFtRot, Quaternion pTsRot)
@@ -13837,6 +13846,35 @@ namespace VRGame.Editor.PipelineTools
                             }
                         }
 
+                        bool hasPeakBreastLock = false;
+                        double peakBreastTimeSec = 0.0;
+                        float peakHipsX = 0f;
+                        float activeUnderLift = underLift;
+
+                        void EvaluateMotionPoseAt(double tSec, bool solveGroundY)
+                        {
+                            if (lockPeakBreastForeAftOnly && hasPeakBreastLock && mHipsT != null)
+                            {
+                                aPlay.SetTime(tSec);
+                                graph.Evaluate(0f);
+                                float liveHipsZ = mHipsT.position.z;
+
+                                aPlay.SetTime(peakBreastTimeSec);
+                                graph.Evaluate(0f);
+                                Vector3 pH = mHipsT.position;
+                                pH.x = peakHipsX;
+                                pH.z = liveHipsZ;
+                                mHipsT.position = pH;
+                                ApplyUprightKneelIfEnabled(solveGroundY);
+                            }
+                            else
+                            {
+                                aPlay.SetTime(tSec);
+                                graph.Evaluate(0f);
+                                ApplyUprightKneelIfEnabled(solveGroundY);
+                            }
+                        }
+
                         void ResetClipStateAtZero()
                         {
                             ctrl.ClearExternalBreastHolds();
@@ -13849,24 +13887,86 @@ namespace VRGame.Editor.PipelineTools
                             rig.ClearExternalBreastGatherOverride();
                             if (hasModeOverride) rig.SetContactModeOverride(true, recMode);
                             else rig.ClearContactModeOverride();
-                            rig.ResetWeightsImmediate(1f, 1f, squeeze, liftGain, 1f, underLift);
-                            rig.SetInteractionTargets(1f, 1f, squeeze, liftGain, 10f, 1f, underLift, mode);
+                            rig.ResetWeightsImmediate(1f, 1f, squeeze, liftGain, 1f, activeUnderLift);
+                            rig.SetInteractionTargets(1f, 1f, squeeze, liftGain, 10f, 1f, activeUnderLift, mode);
                             gpz.activeSocketMode = mode;
                             gpz.ClearExternalDentOverride();
-                            aPlay.SetTime(0.0);
-                            graph.Evaluate(0f);
-                            ApplyUprightKneelIfEnabled(float.IsNaN(cachedUprightKneelHipsY));
+                            EvaluateMotionPoseAt(0.0, float.IsNaN(cachedUprightKneelHipsY));
                             foreach (var sp in springBones) if (sp != null) sp.Setup(force: true);
                             ctrl.ResetSimulationState();
+                        }
+
+                        // Optional Peak Breast Height Detection Pass: locate exact timestamp where breasts reach highest Y,
+                        // then solve closed-loop DC underLift so locked fore-aft-only motion holds that exact peak height!
+                        if (lockPeakBreastForeAftOnly)
+                        {
+                            hasPeakBreastLock = false;
+                            activeUnderLift = underLift;
+                            ResetClipStateAtZero();
+                            int peakWarm = 24;
+                            for (int w = 0; w < peakWarm; w++)
+                            {
+                                EvaluateMotionPoseAt((clipLen * w) / peakWarm, false);
+                                rig.StepHandFit(dt);
+                                foreach (var sp in springBones) if (sp != null && sp.isActiveAndEnabled) sp.ManualUpdate(dt);
+                                ctrl.StepSoftBody(dt);
+                            }
+                            float bestBreastY = float.NegativeInfinity;
+                            float worstBreastY = float.PositiveInfinity;
+                            int peakSamples = 60;
+                            Transform bLTipT = (ctrl.breastLeft != null && ctrl.breastLeft.childCount > 0) ? ctrl.breastLeft.GetChild(0) : ctrl.breastLeft;
+                            Transform bRTipT = (ctrl.breastRight != null && ctrl.breastRight.childCount > 0) ? ctrl.breastRight.GetChild(0) : ctrl.breastRight;
+                            for (int k = 0; k < peakSamples; k++)
+                            {
+                                double tk = (clipLen * k) / peakSamples;
+                                EvaluateMotionPoseAt(tk, false);
+                                rig.StepHandFit(dt);
+                                foreach (var sp in springBones) if (sp != null && sp.isActiveAndEnabled) sp.ManualUpdate(dt);
+                                ctrl.StepSoftBody(dt);
+                                float bY = (bLTipT != null && bRTipT != null)
+                                    ? 0.5f * (bLTipT.position.y + bRTipT.position.y)
+                                    : 0f;
+                                if (bY < worstBreastY) worstBreastY = bY;
+                                if (bY > bestBreastY)
+                                {
+                                    bestBreastY = bY;
+                                    peakBreastTimeSec = tk;
+                                    peakHipsX = mHipsT != null ? mHipsT.position.x : 0f;
+                                }
+                            }
+                            hasPeakBreastLock = true;
+
+                            // Closed-loop DC underLift calibration so steady-state locked breast height matches exact bestBreastY
+                            float settledLockedY = bestBreastY;
+                            for (int li = 0; li < 5; li++)
+                            {
+                                ResetClipStateAtZero();
+                                for (int w = 0; w < 24; w++)
+                                {
+                                    EvaluateMotionPoseAt(peakBreastTimeSec, false);
+                                    rig.StepHandFit(dt);
+                                    foreach (var sp in springBones) if (sp != null && sp.isActiveAndEnabled) sp.ManualUpdate(dt);
+                                    ctrl.StepSoftBody(dt);
+                                }
+                                settledLockedY = (bLTipT != null && bRTipT != null)
+                                    ? 0.5f * (bLTipT.position.y + bRTipT.position.y)
+                                    : bestBreastY;
+                                float yErr = bestBreastY - settledLockedY;
+                                if (Mathf.Abs(yErr) <= 0.0005f || li == 4) break;
+                                activeUnderLift = Mathf.Clamp(activeUnderLift + yErr * 0.90f, 0f, 0.045f);
+                            }
+
+                            Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                                "KNEEL_PEAK_LOCK[{0} {1}]: PeakTime={2:F3}s/{3:F3}s RawBreastTipY=[{4:F4}..{5:F4}]m (RawYSpan={6:F1}mm) | SolvedUnderLift={7:F1}mm (base={8:F1}mm) LockedTipY={9:F4}m (Err={10:+0.0;-0.0}mm)",
+                                entry.idLabel, clip.name, peakBreastTimeSec, clipLen, worstBreastY, bestBreastY, (bestBreastY - worstBreastY) * 1000f,
+                                activeUnderLift * 1000f, underLift * 1000f, settledLockedY, (settledLockedY - bestBreastY) * 1000f));
                         }
 
                         // Pass 1: Solve world-fixed 13.5cm GPZ plug base & axis matching approved 01-series calibration
                         ResetClipStateAtZero();
                         for (int w = 0; w < 15; w++)
                         {
-                            aPlay.SetTime(((w + 1) * dt) % clipLen);
-                            graph.Evaluate(0f);
-                            ApplyUprightKneelIfEnabled(false);
+                            EvaluateMotionPoseAt(((w + 1) * dt) % clipLen, false);
                             rig.StepHandFit(dt);
                             foreach (var sp in springBones) if (sp != null && sp.isActiveAndEnabled) sp.ManualUpdate(dt);
                             ctrl.StepSoftBody(dt);
@@ -13876,9 +13976,7 @@ namespace VRGame.Editor.PipelineTools
                         var sampledPos = new Vector3[cycleFrames];
                         for (int f = 0; f < cycleFrames; f++)
                         {
-                            aPlay.SetTime(((15 + f + 1) * dt) % clipLen);
-                            graph.Evaluate(0f);
-                            ApplyUprightKneelIfEnabled(false);
+                            EvaluateMotionPoseAt(((15 + f + 1) * dt) % clipLen, false);
                             rig.StepHandFit(dt);
                             foreach (var sp in springBones) if (sp != null && sp.isActiveAndEnabled) sp.ManualUpdate(dt);
                             ctrl.StepSoftBody(dt);
@@ -13913,9 +14011,7 @@ namespace VRGame.Editor.PipelineTools
                             ResetClipStateAtZero();
                             for (int w = 0; w < 15 + minProjFrame + 1; w++)
                             {
-                                aPlay.SetTime(((w + 1) * dt) % clipLen);
-                                graph.Evaluate(0f);
-                                ApplyUprightKneelIfEnabled(false);
+                                EvaluateMotionPoseAt(((w + 1) * dt) % clipLen, false);
                                 rig.StepHandFit(dt);
                                 foreach (var sp in springBones) if (sp != null && sp.isActiveAndEnabled) sp.ManualUpdate(dt);
                                 ctrl.StepSoftBody(dt);
@@ -13950,18 +14046,14 @@ namespace VRGame.Editor.PipelineTools
                             ResetClipStateAtZero();
                             for (int w = 0; w < 15; w++)
                             {
-                                aPlay.SetTime(((w + 1) * dt) % clipLen);
-                                graph.Evaluate(0f);
-                                ApplyUprightKneelIfEnabled(false);
+                                EvaluateMotionPoseAt(((w + 1) * dt) % clipLen, false);
                                 rig.StepHandFit(dt);
                                 foreach (var sp in springBones) if (sp != null && sp.isActiveAndEnabled) sp.ManualUpdate(dt);
                                 ctrl.StepSoftBody(dt);
                             }
                             for (int f = 0; f < cycleFrames; f++)
                             {
-                                aPlay.SetTime(((15 + f + 1) * dt) % clipLen);
-                                graph.Evaluate(0f);
-                                ApplyUprightKneelIfEnabled(false);
+                                EvaluateMotionPoseAt(((15 + f + 1) * dt) % clipLen, false);
                                 rig.StepHandFit(dt);
                                 foreach (var sp in springBones) if (sp != null && sp.isActiveAndEnabled) sp.ManualUpdate(dt);
                                 ctrl.StepSoftBody(dt);
@@ -14004,9 +14096,7 @@ namespace VRGame.Editor.PipelineTools
                         ResetClipStateAtZero();
                         for (int w = 0; w < 24; w++)
                         {
-                            aPlay.SetTime(0.0);
-                            graph.Evaluate(0f);
-                            ApplyUprightKneelIfEnabled(false);
+                            EvaluateMotionPoseAt(0.0, false);
                             rig.StepHandFit(dt);
                             foreach (var sp in springBones) if (sp != null && sp.isActiveAndEnabled) sp.ManualUpdate(dt);
                             ctrl.StepSoftBody(dt);
@@ -14207,6 +14297,10 @@ namespace VRGame.Editor.PipelineTools
                             int vDentFrames = 0;
                             float vLatMaxMm = 0f, vDepthMinMm = 999f, vDepthMaxMm = -999f;
                             float vBreastZMin = 999f, vBreastZMax = -999f;
+                            float vBreastYMin = 999f, vBreastYMax = -999f;
+                            float vSocketYMin = 999f, vSocketYMax = -999f;
+                            Transform vBLTipT = (ctrl.breastLeft != null && ctrl.breastLeft.childCount > 0) ? ctrl.breastLeft.GetChild(0) : ctrl.breastLeft;
+                            Transform vBRTipT = (ctrl.breastRight != null && ctrl.breastRight.childCount > 0) ? ctrl.breastRight.GetChild(0) : ctrl.breastRight;
                             float vKneeSlideMaxMm = 0f, vFootSlideMaxMm = 0f, vMillMinY = 999f;
                             Vector3 refKneeL0 = mLLLT != null ? mLLLT.position : Vector3.zero;
                             Vector3 refFootL0 = mLFootT != null ? mLFootT.position : Vector3.zero;
@@ -14222,9 +14316,7 @@ namespace VRGame.Editor.PipelineTools
                                 for (int w = 0; w < warmSteps; w++)
                                 {
                                     double tWarm = (clipLen * w) / warmSteps;
-                                    aPlay.SetTime(tWarm);
-                                    graph.Evaluate(0f);
-                                    ApplyUprightKneelIfEnabled(false);
+                                    EvaluateMotionPoseAt(tWarm, false);
                                     rig.StepHandFit(vDt);
                                     foreach (var sp in springBones) if (sp != null && sp.isActiveAndEnabled) sp.ManualUpdate(vDt);
                                     ctrl.StepSoftBody(vDt);
@@ -14240,9 +14332,7 @@ namespace VRGame.Editor.PipelineTools
                                     double tSec = (doRenderMp4 || totalF >= 60)
                                         ? ((f * (double)vDt) % clipLen)
                                         : ((clipLen * f) / totalF);
-                                    aPlay.SetTime(tSec);
-                                    graph.Evaluate(0f);
-                                    ApplyUprightKneelIfEnabled(false);
+                                    EvaluateMotionPoseAt(tSec, false);
                                     rig.StepHandFit(vDt);
                                     foreach (var sp in springBones) if (sp != null && sp.isActiveAndEnabled) sp.ManualUpdate(vDt);
                                     ctrl.StepSoftBody(vDt);
@@ -14250,6 +14340,8 @@ namespace VRGame.Editor.PipelineTools
 
                                     if (gpz.LastDentActive) vDentFrames++;
                                     gpz.GetLiveCleavageSocketWorld(mode, out Vector3 fSPos, out _);
+                                    if (fSPos.y < vSocketYMin) vSocketYMin = fSPos.y;
+                                    if (fSPos.y > vSocketYMax) vSocketYMax = fSPos.y;
                                     float fProj = Vector3.Dot(fSPos - plugBaseW, plugAxisW);
                                     float fLatMm = Vector3.Distance(fSPos, plugBaseW + plugAxisW * fProj) * 1000f;
                                     float fDepthMm = Vector3.Dot(plugTipW - fSPos, plugAxisW) * 1000f;
@@ -14262,6 +14354,12 @@ namespace VRGame.Editor.PipelineTools
                                         float bz = 0.5f * (ctrl.breastLeft.position.z + ctrl.breastRight.position.z);
                                         if (bz < vBreastZMin) vBreastZMin = bz;
                                         if (bz > vBreastZMax) vBreastZMax = bz;
+                                    }
+                                    if (vBLTipT != null && vBRTipT != null)
+                                    {
+                                        float by = 0.5f * (vBLTipT.position.y + vBRTipT.position.y);
+                                        if (by < vBreastYMin) vBreastYMin = by;
+                                        if (by > vBreastYMax) vBreastYMax = by;
                                     }
                                     if (mLLLT != null) vKneeSlideMaxMm = Mathf.Max(vKneeSlideMaxMm, Vector3.Distance(mLLLT.position, refKneeL0) * 1000f);
                                     if (mLFootT != null) vFootSlideMaxMm = Mathf.Max(vFootSlideMaxMm, Vector3.Distance(mLFootT.position, refFootL0) * 1000f);
@@ -14354,14 +14452,17 @@ namespace VRGame.Editor.PipelineTools
                                 }
 
                                 float foreAftSpanMm = vBreastZMax > vBreastZMin ? (vBreastZMax - vBreastZMin) * 1000f : 0f;
+                                float breastYSpanMm = vBreastYMax > vBreastYMin ? (vBreastYMax - vBreastYMin) * 1000f : 0f;
+                                float socketYSpanMm = vSocketYMax > vSocketYMin ? (vSocketYMax - vSocketYMin) * 1000f : 0f;
                                 if (vMillMinY > 900f) vMillMinY = millMinY;
                                 Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                                    "KNEEL_VIDEO_DIAG[{0} {1}]: Frames={2} FPS={3} DZ={4:+0.0;-0.0}cm Scale={5:F4} ForeAftSpan={6:F1}mm | Slide(Knee={7:F2}mm Foot={8:F2}mm) MillMinY={9:F4}m | WorstClearVsPartner(Breast={10:+0.0;-0.0}mm/P={11} Arm={12:+0.0;-0.0}mm/P={13} Head={14:+0.0;-0.0}mm/P={15} Torso={16:+0.0;-0.0}mm/P={17} Leg={18:+0.0;-0.0}mm/P={19}) | Dent={20}/{2} LatMax={21:F1}mm Depth=[{22:+0.0;-0.0}..{23:+0.0;-0.0}]mm | Mp4={24} ({25}B Luma={26:F1})",
+                                    "KNEEL_VIDEO_DIAG[{0} {1}]: Frames={2} FPS={3} DZ={4:+0.0;-0.0}cm Scale={5:F4} ForeAftSpan={6:F1}mm BreastYSpan={27:F1}mm(Y=[{28:F4}..{29:F4}]m) SocketYSpan={30:F1}mm | Slide(Knee={7:F2}mm Foot={8:F2}mm) MillMinY={9:F4}m | WorstClearVsPartner(Breast={10:+0.0;-0.0}mm/P={11} Arm={12:+0.0;-0.0}mm/P={13} Head={14:+0.0;-0.0}mm/P={15} Torso={16:+0.0;-0.0}mm/P={17} Leg={18:+0.0;-0.0}mm/P={19}) | Dent={20}/{2} LatMax={21:F1}mm Depth=[{22:+0.0;-0.0}..{23:+0.0;-0.0}]mm | Mp4={24} ({25}B Luma={26:F1})",
                                     entry.idLabel, clip.name, totalF, vFps, partnerZOffsetM * 100f, pDiag.AppliedScale, foreAftSpanMm,
                                     vKneeSlideMaxMm, vFootSlideMaxMm, vMillMinY,
                                     vBreastMinMm, vBreastMaxPen, vArmMinMm, vArmMaxPen, vHeadMinMm, vHeadMaxPen, vTorsoMinMm, vTorsoMaxPen, vLegMinMm, vLegMaxPen,
                                     vDentFrames, vLatMaxMm, vDepthMinMm, vDepthMaxMm,
-                                    string.IsNullOrEmpty(outMp4Norm) ? "DIAG_ONLY" : Path.GetFileName(outMp4Norm), mp4Bytes, meanLuma));
+                                    string.IsNullOrEmpty(outMp4Norm) ? "DIAG_ONLY" : Path.GetFileName(outMp4Norm), mp4Bytes, meanLuma,
+                                    breastYSpanMm, vBreastYMin, vBreastYMax, socketYSpanMm));
                             }
                             finally
                             {
