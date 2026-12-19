@@ -13230,6 +13230,7 @@ namespace VRGame.Editor.PipelineTools
                 solverCfg.AutoScaleToGround = string.Equals(GetArg(args, "-autoScaleToGround", "false"), "true", StringComparison.OrdinalIgnoreCase);
                 solverCfg.TargetGroundY = float.Parse(GetArg(args, "-targetGroundY", "0.0"), CultureInfo.InvariantCulture);
                 float plugYOffsetM = float.Parse(GetArg(args, "-plugYOffsetCm", "0.0"), CultureInfo.InvariantCulture) * 0.01f;
+                float plugZOffsetM = float.Parse(GetArg(args, "-plugZOffsetCm", "0.0"), CultureInfo.InvariantCulture) * 0.01f;
                 float partnerZOffsetM = float.Parse(GetArg(args, "-partnerZOffsetCm", "0.0"), CultureInfo.InvariantCulture) * 0.01f;
                 bool uprightKneelMilltina = string.Equals(GetArg(args, "-uprightKneelMilltina", "false"), "true", StringComparison.OrdinalIgnoreCase);
                 float milltinaHeadPitchDeg = float.Parse(GetArg(args, "-milltinaHeadPitchDeg", "0.0"), CultureInfo.InvariantCulture);
@@ -14086,6 +14087,11 @@ namespace VRGame.Editor.PipelineTools
                         {
                             plugBaseW.y += plugYOffsetM;
                             plugTipW.y += plugYOffsetM;
+                        }
+                        if (Mathf.Abs(plugZOffsetM) > 1e-6f)
+                        {
+                            plugBaseW.z += plugZOffsetM;
+                            plugTipW.z += plugZOffsetM;
                         }
 
                         Vector3 safeUp = Mathf.Abs(Vector3.Dot(plugAxisW, Vector3.up)) > 0.96f ? Vector3.back : Vector3.up;
