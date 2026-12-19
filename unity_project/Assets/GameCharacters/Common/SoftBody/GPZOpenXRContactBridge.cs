@@ -169,6 +169,38 @@ namespace VRGame.SoftBody
             _extDentOverrideEnabled = false;
         }
 
+        [Header("External Front-Wall Breast Squish (Upright Partner Front Contact)")]
+        public bool externalFrontWallSquishEnabled = false;
+        public float externalFrontWallPlaneZ = 0.14f;
+        [Range(0f, 1f)] public float externalFrontWallSquishStrength = 1.0f;
+        [Range(0.010f, 0.090f)] public float externalFrontWallSquishMaxMeters = 0.065f;
+        [Range(0.004f, 0.035f)] public float externalFrontWallFalloffMeters = 0.008f;
+        [Range(0f, 1f)] public float externalFrontWallSpreadBulge = 0.62f;
+        [Range(0.08f, 0.35f)] public float externalFrontWallPlateRadiusMeters = 0.24f;
+
+        public void SetExternalFrontWallSquishPlane(
+            bool enabled,
+            float planeZ = 0.14f,
+            float strength = 1.0f,
+            float squishMaxMeters = 0.065f,
+            float falloffMeters = 0.008f,
+            float spreadBulge = 0.62f,
+            float plateRadiusMeters = 0.24f)
+        {
+            externalFrontWallSquishEnabled = enabled;
+            externalFrontWallPlaneZ = planeZ;
+            externalFrontWallSquishStrength = Mathf.Clamp01(strength);
+            externalFrontWallSquishMaxMeters = Mathf.Clamp(squishMaxMeters, 0.010f, 0.090f);
+            externalFrontWallFalloffMeters = Mathf.Clamp(falloffMeters, 0.004f, 0.035f);
+            externalFrontWallSpreadBulge = Mathf.Clamp01(spreadBulge);
+            externalFrontWallPlateRadiusMeters = Mathf.Clamp(plateRadiusMeters, 0.08f, 0.35f);
+        }
+
+        public void ClearExternalFrontWallSquishPlane()
+        {
+            externalFrontWallSquishEnabled = false;
+        }
+
         public void SetExternalUndersideSquishPlane(
             bool enabled,
             float planeY = 0.20f,
@@ -1069,16 +1101,32 @@ namespace VRGame.SoftBody
             float squishDistR = 1.0f;
             float rayLen = 0.26f;
             float stopMin = 0.012f;
-            bool undersidePlaneActive = enablePalmSquishBulge && externalUndersideSquishEnabled && !extGrabActive && (w <= 0.02f || externalUndersideOverrideHands);
-            float activePlateRad = undersidePlaneActive
-                ? externalUndersidePlateRadiusMeters
-                : (extGrabActive ? externalGrabPlateRadiusMeters : (isArmHug ? armPlateRadiusMeters : basePlateRadiusMeters)) * sizeScale;
+            bool frontWallActive = enablePalmSquishBulge && externalFrontWallSquishEnabled && !extGrabActive;
+            bool undersidePlaneActive = !frontWallActive && enablePalmSquishBulge && externalUndersideSquishEnabled && !extGrabActive && (w <= 0.02f || externalUndersideOverrideHands);
+            float activePlateRad = frontWallActive
+                ? externalFrontWallPlateRadiusMeters
+                : (undersidePlaneActive
+                    ? externalUndersidePlateRadiusMeters
+                    : (extGrabActive ? externalGrabPlateRadiusMeters : (isArmHug ? armPlateRadiusMeters : basePlateRadiusMeters)) * sizeScale);
             float activePressM = extGrabActive ? externalGrabSquishPressMeters : (isArmHug ? armSquishPressMeters : palmSquishPressMeters);
             float plateRad = activePlateRad;
             float farDepthA = 0.14f * sizeScale;
             float farDepthB = 0.14f * sizeScale;
 
-            if (undersidePlaneActive && externalUndersideOverrideHands)
+            if (frontWallActive)
+            {
+                // External upright partner front-wall squish (dir = +Z toward partner, pushes breast front back along -Z
+                // strictly flush to Z = externalFrontWallPlaneZ with natural lateral/vertical flesh spread bulge!).
+                Vector3 planeOriginW = new Vector3(breastMidWorld.x, breastMidWorld.y, Mathf.Min(breastMidWorld.z, externalFrontWallPlaneZ - 0.05f));
+                BuildSquishFrame(_sqCMats, _sqCData, planeOriginW, Vector3.forward);
+                float stopPlane = Mathf.Clamp(externalFrontWallPlaneZ - planeOriginW.z, stopMin, rayLen);
+                squishDistL = Mathf.Clamp01(stopPlane / rayLen);
+                farDepthA = 0.32f;
+                _sqHMats[8] = Matrix4x4.identity;
+                _sqHData[8] = Vector4.zero;
+                squishDistR = 1.0f;
+            }
+            else if (undersidePlaneActive && externalUndersideOverrideHands)
             {
                 // External partner support plane squish takes priority over palm squish when explicitly requested
                 // (prevents breasts from penetrating supine partner's pelvis/belly while GPZ_Touch keeps palm/finger dimples).
@@ -1340,24 +1388,32 @@ namespace VRGame.SoftBody
             _mpb.SetMatrixArray(IdSqHMat, _sqHMats);
             _mpb.SetVectorArray(IdSqHDat, _sqHData);
 
-            bool squishOn = enablePalmSquishBulge && (w > 0.02f || extGrabActive || undersidePlaneActive);
-            float activeSqMax = undersidePlaneActive
-                ? externalUndersideSquishMaxMeters
-                : (extGrabActive ? 0.036f : (isArmHug ? EffectiveArmSquishMaxMeters : squishMaxMeters));
-            float activeSqFall = undersidePlaneActive
-                ? externalUndersideFalloffMeters
-                : (extGrabActive ? 0.018f : (isArmHug ? armSquishFalloffMeters : squishFalloffMeters));
-            float activeSqSpread = undersidePlaneActive
-                ? externalUndersideSpreadBulge
-                : (extGrabActive ? externalGrabSpreadBulge : (isArmHug ? armSquishSpreadBulge : squishSpreadBulge));
-            float activeSqStrength = undersidePlaneActive ? externalUndersideSquishStrength : squishStrength;
-            float activeSqWeight = undersidePlaneActive ? 1.0f : (extGrabActive ? extW : w);
+            bool squishOn = enablePalmSquishBulge && (w > 0.02f || extGrabActive || undersidePlaneActive || frontWallActive);
+            float activeSqMax = frontWallActive
+                ? externalFrontWallSquishMaxMeters
+                : (undersidePlaneActive
+                    ? externalUndersideSquishMaxMeters
+                    : (extGrabActive ? 0.036f : (isArmHug ? EffectiveArmSquishMaxMeters : squishMaxMeters)));
+            float activeSqFall = frontWallActive
+                ? externalFrontWallFalloffMeters
+                : (undersidePlaneActive
+                    ? externalUndersideFalloffMeters
+                    : (extGrabActive ? 0.018f : (isArmHug ? armSquishFalloffMeters : squishFalloffMeters)));
+            float activeSqSpread = frontWallActive
+                ? externalFrontWallSpreadBulge
+                : (undersidePlaneActive
+                    ? externalUndersideSpreadBulge
+                    : (extGrabActive ? externalGrabSpreadBulge : (isArmHug ? armSquishSpreadBulge : squishSpreadBulge)));
+            float activeSqStrength = frontWallActive
+                ? externalFrontWallSquishStrength
+                : (undersidePlaneActive ? externalUndersideSquishStrength : squishStrength);
+            float activeSqWeight = (frontWallActive || undersidePlaneActive) ? 1.0f : (extGrabActive ? extW : w);
             _mpb.SetFloat(IdSquishEnable, squishOn ? 1.0f : 0.0f);
             _mpb.SetFloat(IdSquishUnit, 1.0f);
             _mpb.SetFloat(IdSquishMode, 0.0f);
             _mpb.SetFloat(IdSquishStrength, activeSqStrength * activeSqWeight);
-            _mpb.SetFloat(IdSquishMax, undersidePlaneActive ? activeSqMax : (activeSqMax * sizeScale));
-            _mpb.SetFloat(IdSquishFalloff, undersidePlaneActive ? activeSqFall : (activeSqFall * sizeScale));
+            _mpb.SetFloat(IdSquishMax, (frontWallActive || undersidePlaneActive) ? activeSqMax : (activeSqMax * sizeScale));
+            _mpb.SetFloat(IdSquishFalloff, (frontWallActive || undersidePlaneActive) ? activeSqFall : (activeSqFall * sizeScale));
             _mpb.SetFloat(IdSquishSpread, activeSqSpread);
             _mpb.SetFloat(IdSquishBias, 0.0f);
             _mpb.SetFloat(IdSquishLayer, 0.0f);
