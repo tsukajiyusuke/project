@@ -106,6 +106,7 @@ namespace VRGame.Editor.PipelineTools
                 float frontWallMarginM = float.Parse(GetArg(args, "-frontWallMarginMm", "3.0"), CultureInfo.InvariantCulture) * 0.001f;
                 float handStopMarginM = float.Parse(GetArg(args, "-handStopMarginMm", "2.5"), CultureInfo.InvariantCulture) * 0.001f;
                 float frontWallSpreadBulge = float.Parse(GetArg(args, "-frontWallSpreadBulge", "0.62"), CultureInfo.InvariantCulture);
+                int refPlugPartnerMotionIdx = int.Parse(GetArg(args, "-refPlugPartnerMotionIndex", "-1"), CultureInfo.InvariantCulture);
                 bool recordVideo = string.Equals(GetArg(args, "-recordVideo", "false"), "true", StringComparison.OrdinalIgnoreCase);
                 int videoFrames = int.Parse(GetArg(args, "-videoFrames", "120"), CultureInfo.InvariantCulture);
                 int videoFps = int.Parse(GetArg(args, "-videoFps", "30"), CultureInfo.InvariantCulture);
@@ -131,7 +132,14 @@ namespace VRGame.Editor.PipelineTools
                 AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
 
                 var motionClips = new Dictionary<int, AnimationClip>();
+                var execIndices = new List<int>();
+                if (refPlugPartnerMotionIdx >= 0 && refPlugPartnerMotionIdx < ApprovedKneelNormalClips.Length)
+                    execIndices.Add(refPlugPartnerMotionIdx);
                 foreach (int idx in requestedIndices)
+                {
+                    if (!execIndices.Contains(idx)) execIndices.Add(idx);
+                }
+                foreach (int idx in execIndices)
                 {
                     var entry = ApprovedKneelNormalClips[idx];
                     var clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(entry.clipPath);
@@ -575,13 +583,26 @@ namespace VRGame.Editor.PipelineTools
                 jsonItems.Append("[");
                 bool firstItem = true;
 
-                foreach (int mIdx in requestedIndices)
+                bool hasRefPlugPartner = false;
+                Vector3 refPlugBaseW = Vector3.zero, refPlugTipW = Vector3.zero, refPlugAxisW = Vector3.back;
+                CleavageSocketMode refSocketMode = CleavageSocketMode.Vertical;
+                float refPartnerScale = 1.0f;
+                Vector3 refPartnerTargetBaseW = Vector3.zero;
+                float refMillHipsZ0 = 0f;
+
+                foreach (int mIdx in execIndices)
                 {
+                    bool isRefSourcePass = (refPlugPartnerMotionIdx >= 0 && mIdx == refPlugPartnerMotionIdx);
+                    bool isRefOnlyPass = isRefSourcePass && !requestedIndices.Contains(mIdx);
+                    bool useRefPlugPartner = hasRefPlugPartner && !isRefSourcePass;
+
                     var entry = ApprovedKneelNormalClips[mIdx];
                     AnimationClip clip = motionClips[mIdx];
                     float clipLen = Mathf.Max(0.1f, clip.length);
 
-                    CleavageSocketMode mode = (mIdx < 2) ? CleavageSocketMode.Vertical : CleavageSocketMode.Normal;
+                    CleavageSocketMode mode = useRefPlugPartner
+                        ? refSocketMode
+                        : ((mIdx < 2) ? CleavageSocketMode.Vertical : CleavageSocketMode.Normal);
                     HandContactMode recMode = MotionAnimatorIntegrationTool.GetRecommendedContactMode(0, mIdx, clip.name);
                     bool hasModeOverride = recMode != HandContactMode.BreastSurfaceSocketIK;
                     float liftGain = MotionAnimatorIntegrationTool.GetRecommendedLiftFollowGain(0, mIdx);
@@ -836,87 +857,16 @@ namespace VRGame.Editor.PipelineTools
                                 activeUnderLift * 1000f, underLift * 1000f, settledLockedY, (settledLockedY - bestBreastY) * 1000f));
                         }
 
-                        // Pass 1: Solve world-fixed 13.5cm GPZ plug base & axis matching approved 01-series calibration
-                        ResetClipStateAtZero();
-                        for (int w = 0; w < 15; w++)
+                        Vector3 plugBaseW, plugTipW, plugAxisW;
+                        if (useRefPlugPartner)
                         {
-                            EvaluateMotionPoseAt(((w + 1) * dt) % clipLen, false);
-                            rig.StepHandFit(dt);
-                            foreach (var sp in springBones) if (sp != null && sp.isActiveAndEnabled) sp.ManualUpdate(dt);
-                            ctrl.StepSoftBody(dt);
+                            plugBaseW = refPlugBaseW;
+                            plugTipW = refPlugTipW;
+                            plugAxisW = refPlugAxisW;
                         }
-
-                        Vector3 sumPos = Vector3.zero, sumDir = Vector3.zero;
-                        var sampledPos = new Vector3[cycleFrames];
-                        for (int f = 0; f < cycleFrames; f++)
+                        else
                         {
-                            EvaluateMotionPoseAt(((15 + f + 1) * dt) % clipLen, false);
-                            rig.StepHandFit(dt);
-                            foreach (var sp in springBones) if (sp != null && sp.isActiveAndEnabled) sp.ManualUpdate(dt);
-                            ctrl.StepSoftBody(dt);
-                            gpz.GetLiveCleavageSocketWorld(mode, out Vector3 sP, out Vector3 sD);
-                            sampledPos[f] = sP;
-                            sumPos += sP;
-                            sumDir += sD;
-                        }
-
-                        Vector3 meanPos = sumPos / cycleFrames;
-                        Vector3 avgInsertDir = sumDir.sqrMagnitude > 1e-6f
-                            ? sumDir.normalized
-                            : (mode == CleavageSocketMode.Vertical ? Vector3.back : Vector3.up);
-                        avgInsertDir.x = 0f;
-                        if (avgInsertDir.sqrMagnitude < 1e-6f)
-                            avgInsertDir = (mode == CleavageSocketMode.Vertical) ? Vector3.back : Vector3.up;
-                        avgInsertDir.Normalize();
-
-                        float minProj = 999f, bestFwdZ = -999f, bestBackZ = 999f;
-                        int minProjFrame = 0, maxFwdZFrame = 0, maxBackZFrame = 0;
-                        for (int f = 0; f < cycleFrames; f++)
-                        {
-                            float p = Vector3.Dot(sampledPos[f] - meanPos, avgInsertDir);
-                            if (p < minProj) { minProj = p; minProjFrame = f; }
-                            if (sampledPos[f].z > bestFwdZ) { bestFwdZ = sampledPos[f].z; maxFwdZFrame = f; }
-                            if (sampledPos[f].z < bestBackZ) { bestBackZ = sampledPos[f].z; maxBackZFrame = f; }
-                        }
-
-                        Vector3 plugBaseW, plugTipW, plugAxisW = avgInsertDir;
-                        if (mode == CleavageSocketMode.Vertical)
-                        {
-                            ResetClipStateAtZero();
-                            for (int w = 0; w < 15 + minProjFrame + 1; w++)
-                            {
-                                EvaluateMotionPoseAt(((w + 1) * dt) % clipLen, false);
-                                rig.StepHandFit(dt);
-                                foreach (var sp in springBones) if (sp != null && sp.isActiveAndEnabled) sp.ManualUpdate(dt);
-                                ctrl.StepSoftBody(dt);
-                            }
-
-                            float liveSternumZ = 999f;
-                            if (bodySmr != null)
-                            {
-                                var vv0 = BakeMilltinaWorldVerts(bodySmr, tmpBake);
-                                for (int i = 0; i < vv0.Length; i++)
-                                {
-                                    Vector3 wp = vv0[i];
-                                    if (Mathf.Abs(wp.x - meanPos.x) < 0.015f && Mathf.Abs(wp.y - meanPos.y) < 0.040f)
-                                    {
-                                        Vector3 cp = ctrl.chestBone.InverseTransformPoint(wp);
-                                        if (cp.z > 0.01f && wp.z < liveSternumZ) liveSternumZ = wp.z;
-                                    }
-                                }
-                            }
-                            float gpuDentComp = gpz.verticalDentDepthMeters + 0.003f;
-                            float targetTipZ = (liveSternumZ < 900f)
-                                ? (liveSternumZ - gpuDentComp)
-                                : (meanPos.z + avgInsertDir.z * (minProj + gpz.CalibratedCleavageDepthMeters + gpuDentComp));
-                            float distAlongAxis = (targetTipZ - meanPos.z) / Mathf.Min(-0.1f, avgInsertDir.z);
-                            plugTipW = meanPos + avgInsertDir * distAlongAxis;
-                            plugBaseW = plugTipW - avgInsertDir * plugLen;
-                        }
-                        else if (recMode == HandContactMode.LateralArmSqueeze)
-                        {
-                            Vector3 nomBase = meanPos + avgInsertDir * (minProj + 0.008f);
-                            float worstBotStZ = -999f, worstMidStZ = -999f, worstTopStZ = -999f, worstBackCleavFrontZ = 999f;
+                            // Pass 1: Solve world-fixed 13.5cm GPZ plug base & axis matching approved 01-series calibration
                             ResetClipStateAtZero();
                             for (int w = 0; w < 15; w++)
                             {
@@ -925,46 +875,127 @@ namespace VRGame.Editor.PipelineTools
                                 foreach (var sp in springBones) if (sp != null && sp.isActiveAndEnabled) sp.ManualUpdate(dt);
                                 ctrl.StepSoftBody(dt);
                             }
+
+                            Vector3 sumPos = Vector3.zero, sumDir = Vector3.zero;
+                            var sampledPos = new Vector3[cycleFrames];
                             for (int f = 0; f < cycleFrames; f++)
                             {
                                 EvaluateMotionPoseAt(((15 + f + 1) * dt) % clipLen, false);
                                 rig.StepHandFit(dt);
                                 foreach (var sp in springBones) if (sp != null && sp.isActiveAndEnabled) sp.ManualUpdate(dt);
                                 ctrl.StepSoftBody(dt);
-                                if (bodySmr != null && (f % 4 == 0 || f == maxFwdZFrame || f == maxBackZFrame))
-                                {
-                                    GPZOpenXRContactBridge.SampleSternumAndLowerCleavageZ(
-                                        bodySmr, tmpBake, ctrl.chestBone, millBreastVertIdxs,
-                                        nomBase.x, nomBase.y, plugLen,
-                                        out float bSt, out float mSt, out float tSt, out float lcFront);
-                                    if (bSt < 900f && bSt > worstBotStZ) worstBotStZ = bSt;
-                                    if (mSt < 900f && mSt > worstMidStZ) worstMidStZ = mSt;
-                                    if (tSt < 900f && tSt > worstTopStZ) worstTopStZ = tSt;
-                                    if (lcFront > -900f && lcFront < worstBackCleavFrontZ) worstBackCleavFrontZ = lcFront;
-                                }
+                                gpz.GetLiveCleavageSocketWorld(mode, out Vector3 sP, out Vector3 sD);
+                                sampledPos[f] = sP;
+                                sumPos += sP;
+                                sumDir += sD;
                             }
-                            bool isShallow = ctrl.rigTuning.breastsCowWeight < 50f;
-                            GPZOpenXRContactBridge.ComputeForwardTiltedNormalPlug(
-                                nomBase.x, nomBase.y, nomBase.z,
-                                plugLen, plugRad,
-                                worstBotStZ, worstMidStZ, worstTopStZ, worstBackCleavFrontZ,
-                                out plugBaseW, out plugTipW, out plugAxisW, 0.012f, isShallow);
-                        }
-                        else
-                        {
-                            plugBaseW = meanPos + avgInsertDir * (minProj + 0.008f);
-                            plugTipW = plugBaseW + avgInsertDir * plugLen;
-                        }
 
-                        if (Mathf.Abs(plugYOffsetM) > 1e-6f)
-                        {
-                            plugBaseW.y += plugYOffsetM;
-                            plugTipW.y += plugYOffsetM;
-                        }
-                        if (Mathf.Abs(plugZOffsetM) > 1e-6f)
-                        {
-                            plugBaseW.z += plugZOffsetM;
-                            plugTipW.z += plugZOffsetM;
+                            Vector3 meanPos = sumPos / cycleFrames;
+                            Vector3 avgInsertDir = sumDir.sqrMagnitude > 1e-6f
+                                ? sumDir.normalized
+                                : (mode == CleavageSocketMode.Vertical ? Vector3.back : Vector3.up);
+                            avgInsertDir.x = 0f;
+                            if (avgInsertDir.sqrMagnitude < 1e-6f)
+                                avgInsertDir = (mode == CleavageSocketMode.Vertical) ? Vector3.back : Vector3.up;
+                            avgInsertDir.Normalize();
+
+                            float minProj = 999f, bestFwdZ = -999f, bestBackZ = 999f;
+                            int minProjFrame = 0, maxFwdZFrame = 0, maxBackZFrame = 0;
+                            for (int f = 0; f < cycleFrames; f++)
+                            {
+                                float p = Vector3.Dot(sampledPos[f] - meanPos, avgInsertDir);
+                                if (p < minProj) { minProj = p; minProjFrame = f; }
+                                if (sampledPos[f].z > bestFwdZ) { bestFwdZ = sampledPos[f].z; maxFwdZFrame = f; }
+                                if (sampledPos[f].z < bestBackZ) { bestBackZ = sampledPos[f].z; maxBackZFrame = f; }
+                            }
+
+                            plugAxisW = avgInsertDir;
+                            if (mode == CleavageSocketMode.Vertical)
+                            {
+                                ResetClipStateAtZero();
+                                for (int w = 0; w < 15 + minProjFrame + 1; w++)
+                                {
+                                    EvaluateMotionPoseAt(((w + 1) * dt) % clipLen, false);
+                                    rig.StepHandFit(dt);
+                                    foreach (var sp in springBones) if (sp != null && sp.isActiveAndEnabled) sp.ManualUpdate(dt);
+                                    ctrl.StepSoftBody(dt);
+                                }
+
+                                float liveSternumZ = 999f;
+                                if (bodySmr != null)
+                                {
+                                    var vv0 = BakeMilltinaWorldVerts(bodySmr, tmpBake);
+                                    for (int i = 0; i < vv0.Length; i++)
+                                    {
+                                        Vector3 wp = vv0[i];
+                                        if (Mathf.Abs(wp.x - meanPos.x) < 0.015f && Mathf.Abs(wp.y - meanPos.y) < 0.040f)
+                                        {
+                                            Vector3 cp = ctrl.chestBone.InverseTransformPoint(wp);
+                                            if (cp.z > 0.01f && wp.z < liveSternumZ) liveSternumZ = wp.z;
+                                        }
+                                    }
+                                }
+                                float gpuDentComp = gpz.verticalDentDepthMeters + 0.003f;
+                                float targetTipZ = (liveSternumZ < 900f)
+                                    ? (liveSternumZ - gpuDentComp)
+                                    : (meanPos.z + avgInsertDir.z * (minProj + gpz.CalibratedCleavageDepthMeters + gpuDentComp));
+                                float distAlongAxis = (targetTipZ - meanPos.z) / Mathf.Min(-0.1f, avgInsertDir.z);
+                                plugTipW = meanPos + avgInsertDir * distAlongAxis;
+                                plugBaseW = plugTipW - avgInsertDir * plugLen;
+                            }
+                            else if (recMode == HandContactMode.LateralArmSqueeze)
+                            {
+                                Vector3 nomBase = meanPos + avgInsertDir * (minProj + 0.008f);
+                                float worstBotStZ = -999f, worstMidStZ = -999f, worstTopStZ = -999f, worstBackCleavFrontZ = 999f;
+                                ResetClipStateAtZero();
+                                for (int w = 0; w < 15; w++)
+                                {
+                                    EvaluateMotionPoseAt(((w + 1) * dt) % clipLen, false);
+                                    rig.StepHandFit(dt);
+                                    foreach (var sp in springBones) if (sp != null && sp.isActiveAndEnabled) sp.ManualUpdate(dt);
+                                    ctrl.StepSoftBody(dt);
+                                }
+                                for (int f = 0; f < cycleFrames; f++)
+                                {
+                                    EvaluateMotionPoseAt(((15 + f + 1) * dt) % clipLen, false);
+                                    rig.StepHandFit(dt);
+                                    foreach (var sp in springBones) if (sp != null && sp.isActiveAndEnabled) sp.ManualUpdate(dt);
+                                    ctrl.StepSoftBody(dt);
+                                    if (bodySmr != null && (f % 4 == 0 || f == maxFwdZFrame || f == maxBackZFrame))
+                                    {
+                                        GPZOpenXRContactBridge.SampleSternumAndLowerCleavageZ(
+                                            bodySmr, tmpBake, ctrl.chestBone, millBreastVertIdxs,
+                                            nomBase.x, nomBase.y, plugLen,
+                                            out float bSt, out float mSt, out float tSt, out float lcFront);
+                                        if (bSt < 900f && bSt > worstBotStZ) worstBotStZ = bSt;
+                                        if (mSt < 900f && mSt > worstMidStZ) worstMidStZ = mSt;
+                                        if (tSt < 900f && tSt > worstTopStZ) worstTopStZ = tSt;
+                                        if (lcFront > -900f && lcFront < worstBackCleavFrontZ) worstBackCleavFrontZ = lcFront;
+                                    }
+                                }
+                                bool isShallow = ctrl.rigTuning.breastsCowWeight < 50f;
+                                GPZOpenXRContactBridge.ComputeForwardTiltedNormalPlug(
+                                    nomBase.x, nomBase.y, nomBase.z,
+                                    plugLen, plugRad,
+                                    worstBotStZ, worstMidStZ, worstTopStZ, worstBackCleavFrontZ,
+                                    out plugBaseW, out plugTipW, out plugAxisW, 0.012f, isShallow);
+                            }
+                            else
+                            {
+                                plugBaseW = meanPos + avgInsertDir * (minProj + 0.008f);
+                                plugTipW = plugBaseW + avgInsertDir * plugLen;
+                            }
+
+                            if (Mathf.Abs(plugYOffsetM) > 1e-6f)
+                            {
+                                plugBaseW.y += plugYOffsetM;
+                                plugTipW.y += plugYOffsetM;
+                            }
+                            if (Mathf.Abs(plugZOffsetM) > 1e-6f)
+                            {
+                                plugBaseW.z += plugZOffsetM;
+                                plugTipW.z += plugZOffsetM;
+                            }
                         }
 
                         Vector3 safeUp = Mathf.Abs(Vector3.Dot(plugAxisW, Vector3.up)) > 0.96f ? Vector3.back : Vector3.up;
@@ -996,8 +1027,34 @@ namespace VRGame.Editor.PipelineTools
                         bool dentActive = gpz.LastDentActive;
 
                         // Solve & place upright partner so CrotchApex + 3.0cm coincides with plugBaseW + horizontal Z shift (e.g. -2cm closer to Milltina)
-                        Vector3 partnerTargetBaseW = plugBaseW + new Vector3(0f, 0f, partnerZOffsetM);
-                        var pDiag = solver.SolveAndPlace(partnerTargetBaseW, plugAxisW, solverCfg);
+                        Vector3 partnerTargetBaseW = useRefPlugPartner
+                            ? refPartnerTargetBaseW
+                            : (plugBaseW + new Vector3(0f, 0f, partnerZOffsetM));
+                        var activeSolverCfg = solverCfg;
+                        if (useRefPlugPartner)
+                        {
+                            activeSolverCfg.AutoScaleToGround = false;
+                            activeSolverCfg.PartnerScale = refPartnerScale;
+                        }
+                        var pDiag = solver.SolveAndPlace(partnerTargetBaseW, plugAxisW, activeSolverCfg);
+                        if (isRefSourcePass)
+                        {
+                            hasRefPlugPartner = true;
+                            refPlugBaseW = plugBaseW;
+                            refPlugTipW = plugTipW;
+                            refPlugAxisW = plugAxisW;
+                            refSocketMode = mode;
+                            refPartnerScale = pDiag.AppliedScale;
+                            refPartnerTargetBaseW = partnerTargetBaseW;
+                            refMillHipsZ0 = mHipsT != null ? mHipsT.position.z : 0f;
+                            Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                                "KNEEL_REF_LOCK[{0} {1}]: Socket={2} Scale={3:F4} PlugBase=({4:F4},{5:F4},{6:F4}) Axis=({7:F3},{8:F3},{9:F3}) PartnerTarget=({10:F4},{11:F4},{12:F4}) RefHipsZ0={13:F4}",
+                                entry.idLabel, clip.name, refSocketMode, refPartnerScale,
+                                refPlugBaseW.x, refPlugBaseW.y, refPlugBaseW.z,
+                                refPlugAxisW.x, refPlugAxisW.y, refPlugAxisW.z,
+                                refPartnerTargetBaseW.x, refPartnerTargetBaseW.y, refPartnerTargetBaseW.z, refMillHipsZ0));
+                            if (isRefOnlyPass) continue;
+                        }
 
                         // Trim TestFloor +Z edge slightly in front of partner's feet when FootMinY < 0 so full upright legs remain visible
                         if (hasSavedFloor && floorGo != null)
