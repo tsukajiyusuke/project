@@ -3070,6 +3070,58 @@ namespace VRGame.Editor.PipelineTools
                 gpz.CacheReferences();
                 gpz.CalibrateCleavageSockets(true);
 
+                // Cache Milltina upright rest-pose torso/head orientations & zero-twist leg frames for 90-deg upright kneel
+                Transform mHipsT = animator.GetBoneTransform(HumanBodyBones.Hips);
+                Transform mSpineT = animator.GetBoneTransform(HumanBodyBones.Spine);
+                Transform mChestT = animator.GetBoneTransform(HumanBodyBones.Chest);
+                Transform mUChestT = animator.GetBoneTransform(HumanBodyBones.UpperChest);
+                Transform mNeckT = animator.GetBoneTransform(HumanBodyBones.Neck);
+                Transform mHeadT = animator.GetBoneTransform(HumanBodyBones.Head);
+                Transform mLULT = animator.GetBoneTransform(HumanBodyBones.LeftUpperLeg);
+                Transform mRULT = animator.GetBoneTransform(HumanBodyBones.RightUpperLeg);
+                Transform mLLLT = animator.GetBoneTransform(HumanBodyBones.LeftLowerLeg);
+                Transform mRLLT = animator.GetBoneTransform(HumanBodyBones.RightLowerLeg);
+                Transform mLFootT = animator.GetBoneTransform(HumanBodyBones.LeftFoot);
+                Transform mRFootT = animator.GetBoneTransform(HumanBodyBones.RightFoot);
+                Transform mLToesT = animator.GetBoneTransform(HumanBodyBones.LeftToes);
+                Transform mRToesT = animator.GetBoneTransform(HumanBodyBones.RightToes);
+
+                Quaternion restHipsRot = mHipsT != null ? mHipsT.rotation : Quaternion.identity;
+                Quaternion restSpineRot = mSpineT != null ? mSpineT.rotation : Quaternion.identity;
+                Quaternion restChestRot = mChestT != null ? mChestT.rotation : Quaternion.identity;
+                Quaternion restUChestRot = mUChestT != null ? mUChestT.rotation : Quaternion.identity;
+                Quaternion restNeckRot = mNeckT != null ? mNeckT.rotation : Quaternion.identity;
+                Quaternion restHeadRot = mHeadT != null ? mHeadT.rotation : Quaternion.identity;
+
+                Quaternion ComputeInvRestKneelLimb(Transform a, Transform b)
+                {
+                    if (a == null || b == null) return Quaternion.identity;
+                    Vector3 d = (b.position - a.position).normalized;
+                    Vector3 f = Vector3.Cross(d, Vector3.right).normalized;
+                    if (f.sqrMagnitude < 1e-5f) f = Vector3.forward;
+                    return Quaternion.Inverse(Quaternion.LookRotation(f, -d)) * a.rotation;
+                }
+                Quaternion ComputeInvRestKneelFoot(Transform ft, Transform toes)
+                {
+                    if (ft == null) return Quaternion.identity;
+                    Vector3 fwd0 = toes != null ? (toes.position - ft.position) : Vector3.forward;
+                    if (fwd0.sqrMagnitude < 1e-5f) fwd0 = Vector3.forward;
+                    else fwd0.Normalize();
+                    Vector3 up0 = Vector3.ProjectOnPlane(Vector3.up, fwd0);
+                    if (up0.sqrMagnitude < 1e-5f) up0 = Vector3.up;
+                    else up0.Normalize();
+                    return Quaternion.Inverse(Quaternion.LookRotation(fwd0, up0)) * ft.rotation;
+                }
+
+                Quaternion invRestUL_L = ComputeInvRestKneelLimb(mLULT, mLLLT);
+                Quaternion invRestUL_R = ComputeInvRestKneelLimb(mRULT, mRLLT);
+                Quaternion invRestLL_L = ComputeInvRestKneelLimb(mLLLT, mLFootT);
+                Quaternion invRestLL_R = ComputeInvRestKneelLimb(mRLLT, mRFootT);
+                Quaternion invRestFoot_L = ComputeInvRestKneelFoot(mLFootT, mLToesT);
+                Quaternion invRestFoot_R = ComputeInvRestKneelFoot(mRFootT, mRToesT);
+                Quaternion restLocalToes_L = (mLFootT != null && mLToesT != null) ? Quaternion.Inverse(mLFootT.rotation) * mLToesT.rotation : Quaternion.identity;
+                Quaternion restLocalToes_R = (mRFootT != null && mRToesT != null) ? Quaternion.Inverse(mRFootT.rotation) * mRToesT.rotation : Quaternion.identity;
+
                 float dt = 1f / 30f;
                 int cycleFrames = 120;
                 float clipLen = Mathf.Max(0.05f, hasamiClip.length);
@@ -13175,6 +13227,8 @@ namespace VRGame.Editor.PipelineTools
                 solverCfg.AutoScaleToGround = string.Equals(GetArg(args, "-autoScaleToGround", "false"), "true", StringComparison.OrdinalIgnoreCase);
                 solverCfg.TargetGroundY = float.Parse(GetArg(args, "-targetGroundY", "0.0"), CultureInfo.InvariantCulture);
                 float plugYOffsetM = float.Parse(GetArg(args, "-plugYOffsetCm", "0.0"), CultureInfo.InvariantCulture) * 0.01f;
+                bool uprightKneelMilltina = string.Equals(GetArg(args, "-uprightKneelMilltina", "false"), "true", StringComparison.OrdinalIgnoreCase);
+                float milltinaHeadPitchDeg = float.Parse(GetArg(args, "-milltinaHeadPitchDeg", "0.0"), CultureInfo.InvariantCulture);
 
                 string variantTag = variantIndex == 0 ? "cow100" : (variantIndex == 1 ? "cow0" : (variantIndex == 2 ? "plusxl" : $"v{variantIndex}"));
                 string outDirArg = GetArg(args, "-outputDir", $"work_unity/previews/kneel_partner_init_{variantTag}");
@@ -13334,6 +13388,58 @@ namespace VRGame.Editor.PipelineTools
                 rig.CalibrateSurfaceSockets(true);
                 gpz.CacheReferences();
                 gpz.CalibrateCleavageSockets(true);
+
+                // Cache Milltina upright rest-pose torso/head orientations & zero-twist leg frames for 90-deg upright kneel
+                Transform mHipsT = animator.GetBoneTransform(HumanBodyBones.Hips);
+                Transform mSpineT = animator.GetBoneTransform(HumanBodyBones.Spine);
+                Transform mChestT = animator.GetBoneTransform(HumanBodyBones.Chest);
+                Transform mUChestT = animator.GetBoneTransform(HumanBodyBones.UpperChest);
+                Transform mNeckT = animator.GetBoneTransform(HumanBodyBones.Neck);
+                Transform mHeadT = animator.GetBoneTransform(HumanBodyBones.Head);
+                Transform mLULT = animator.GetBoneTransform(HumanBodyBones.LeftUpperLeg);
+                Transform mRULT = animator.GetBoneTransform(HumanBodyBones.RightUpperLeg);
+                Transform mLLLT = animator.GetBoneTransform(HumanBodyBones.LeftLowerLeg);
+                Transform mRLLT = animator.GetBoneTransform(HumanBodyBones.RightLowerLeg);
+                Transform mLFootT = animator.GetBoneTransform(HumanBodyBones.LeftFoot);
+                Transform mRFootT = animator.GetBoneTransform(HumanBodyBones.RightFoot);
+                Transform mLToesT = animator.GetBoneTransform(HumanBodyBones.LeftToes);
+                Transform mRToesT = animator.GetBoneTransform(HumanBodyBones.RightToes);
+
+                Quaternion restHipsRot = mHipsT != null ? mHipsT.rotation : Quaternion.identity;
+                Quaternion restSpineRot = mSpineT != null ? mSpineT.rotation : Quaternion.identity;
+                Quaternion restChestRot = mChestT != null ? mChestT.rotation : Quaternion.identity;
+                Quaternion restUChestRot = mUChestT != null ? mUChestT.rotation : Quaternion.identity;
+                Quaternion restNeckRot = mNeckT != null ? mNeckT.rotation : Quaternion.identity;
+                Quaternion restHeadRot = mHeadT != null ? mHeadT.rotation : Quaternion.identity;
+
+                Quaternion ComputeInvRestKneelLimb(Transform a, Transform b)
+                {
+                    if (a == null || b == null) return Quaternion.identity;
+                    Vector3 d = (b.position - a.position).normalized;
+                    Vector3 f = Vector3.Cross(d, Vector3.right).normalized;
+                    if (f.sqrMagnitude < 1e-5f) f = Vector3.forward;
+                    return Quaternion.Inverse(Quaternion.LookRotation(f, -d)) * a.rotation;
+                }
+                Quaternion ComputeInvRestKneelFoot(Transform ft, Transform toes)
+                {
+                    if (ft == null) return Quaternion.identity;
+                    Vector3 fwd0 = toes != null ? (toes.position - ft.position) : Vector3.forward;
+                    if (fwd0.sqrMagnitude < 1e-5f) fwd0 = Vector3.forward;
+                    else fwd0.Normalize();
+                    Vector3 up0 = Vector3.ProjectOnPlane(Vector3.up, fwd0);
+                    if (up0.sqrMagnitude < 1e-5f) up0 = Vector3.up;
+                    else up0.Normalize();
+                    return Quaternion.Inverse(Quaternion.LookRotation(fwd0, up0)) * ft.rotation;
+                }
+
+                Quaternion invRestUL_L = ComputeInvRestKneelLimb(mLULT, mLLLT);
+                Quaternion invRestUL_R = ComputeInvRestKneelLimb(mRULT, mRLLT);
+                Quaternion invRestLL_L = ComputeInvRestKneelLimb(mLLLT, mLFootT);
+                Quaternion invRestLL_R = ComputeInvRestKneelLimb(mRLLT, mRFootT);
+                Quaternion invRestFoot_L = ComputeInvRestKneelFoot(mLFootT, mLToesT);
+                Quaternion invRestFoot_R = ComputeInvRestKneelFoot(mRFootT, mRToesT);
+                Quaternion restLocalToes_L = (mLFootT != null && mLToesT != null) ? Quaternion.Inverse(mLFootT.rotation) * mLToesT.rotation : Quaternion.identity;
+                Quaternion restLocalToes_R = (mRFootT != null && mRToesT != null) ? Quaternion.Inverse(mRFootT.rotation) * mRToesT.rotation : Quaternion.identity;
 
                 float plugLen = Mathf.Max(0.10f, gpz.plugLengthMeters);
                 float plugRad = Mathf.Max(0.010f, gpz.plugRadiusMeters);
@@ -13603,10 +13709,64 @@ namespace VRGame.Editor.PipelineTools
                         graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
                         var aOut = AnimationPlayableOutput.Create(graph, "Anim", animator);
                         var aPlay = AnimationClipPlayable.Create(graph, clip);
-                        aPlay.SetApplyFootIK(true);
+                        aPlay.SetApplyFootIK(!uprightKneelMilltina);
                         aPlay.SetApplyPlayableIK(false);
                         aOut.SetSourcePlayable(aPlay);
                         graph.Play();
+
+                        float cachedUprightKneelHipsY = float.NaN;
+                        void ApplyUprightKneelIfEnabled(bool solveGroundY)
+                        {
+                            if (!uprightKneelMilltina || mHipsT == null) return;
+
+                            // 1) Remove all forward torso/pelvis lean (pure vertical upright torso) & keep head level
+                            mHipsT.rotation = restHipsRot;
+                            if (mSpineT != null) mSpineT.rotation = restSpineRot;
+                            if (mChestT != null) mChestT.rotation = restChestRot;
+                            if (mUChestT != null) mUChestT.rotation = restUChestRot;
+                            if (mNeckT != null) mNeckT.rotation = restNeckRot;
+                            if (mHeadT != null) mHeadT.rotation = Quaternion.AngleAxis(milltinaHeadPitchDeg, Vector3.right) * restHeadRot;
+
+                            // 2) Exact 90-degree kneeling legs: vertical thighs (down -Y), horizontal shins (back -Z), insteps flat on floor
+                            if (mLULT != null) mLULT.rotation = Quaternion.LookRotation(Vector3.forward, Vector3.up) * invRestUL_L;
+                            if (mRULT != null) mRULT.rotation = Quaternion.LookRotation(Vector3.forward, Vector3.up) * invRestUL_R;
+                            if (mLLLT != null) mLLLT.rotation = Quaternion.LookRotation(Vector3.down, Vector3.forward) * invRestLL_L;
+                            if (mRLLT != null) mRLLT.rotation = Quaternion.LookRotation(Vector3.down, Vector3.forward) * invRestLL_R;
+
+                            Vector3 fFwd = new Vector3(0f, -0.08f, -0.9968f).normalized;
+                            Vector3 fUp = Vector3.Cross(fFwd, Vector3.right).normalized;
+                            if (mLFootT != null) mLFootT.rotation = Quaternion.LookRotation(fFwd, fUp) * invRestFoot_L;
+                            if (mRFootT != null) mRFootT.rotation = Quaternion.LookRotation(fFwd, fUp) * invRestFoot_R;
+                            if (mLToesT != null && mLFootT != null) mLToesT.rotation = mLFootT.rotation * restLocalToes_L;
+                            if (mRToesT != null && mRFootT != null) mRToesT.rotation = mRFootT.rotation * restLocalToes_R;
+
+                            // 3) Ground knee/shin/foot skin strictly flush onto Y = 0.000m
+                            if (solveGroundY || float.IsNaN(cachedUprightKneelHipsY))
+                            {
+                                if (bodySmr != null && millLegVertIdxs.Count > 0)
+                                {
+                                    for (int gi = 0; gi < 2; gi++)
+                                    {
+                                        var mvG = BakeMilltinaWorldVerts(bodySmr, tmpBake);
+                                        float legMinY = float.MaxValue;
+                                        for (int k = 0; k < millLegVertIdxs.Count; k++)
+                                        {
+                                            float vy = mvG[millLegVertIdxs[k]].y;
+                                            if (vy < legMinY) legMinY = vy;
+                                        }
+                                        if (legMinY < 1e5f)
+                                            mHipsT.position += Vector3.up * (0.0f - legMinY);
+                                    }
+                                }
+                                cachedUprightKneelHipsY = mHipsT.position.y;
+                            }
+                            else
+                            {
+                                Vector3 hp = mHipsT.position;
+                                hp.y = cachedUprightKneelHipsY;
+                                mHipsT.position = hp;
+                            }
+                        }
 
                         void ResetClipStateAtZero()
                         {
@@ -13626,6 +13786,7 @@ namespace VRGame.Editor.PipelineTools
                             gpz.ClearExternalDentOverride();
                             aPlay.SetTime(0.0);
                             graph.Evaluate(0f);
+                            ApplyUprightKneelIfEnabled(float.IsNaN(cachedUprightKneelHipsY));
                             foreach (var sp in springBones) if (sp != null) sp.Setup(force: true);
                             ctrl.ResetSimulationState();
                         }
@@ -13636,6 +13797,7 @@ namespace VRGame.Editor.PipelineTools
                         {
                             aPlay.SetTime(((w + 1) * dt) % clipLen);
                             graph.Evaluate(0f);
+                            ApplyUprightKneelIfEnabled(false);
                             rig.StepHandFit(dt);
                             foreach (var sp in springBones) if (sp != null && sp.isActiveAndEnabled) sp.ManualUpdate(dt);
                             ctrl.StepSoftBody(dt);
@@ -13647,6 +13809,7 @@ namespace VRGame.Editor.PipelineTools
                         {
                             aPlay.SetTime(((15 + f + 1) * dt) % clipLen);
                             graph.Evaluate(0f);
+                            ApplyUprightKneelIfEnabled(false);
                             rig.StepHandFit(dt);
                             foreach (var sp in springBones) if (sp != null && sp.isActiveAndEnabled) sp.ManualUpdate(dt);
                             ctrl.StepSoftBody(dt);
@@ -13683,6 +13846,7 @@ namespace VRGame.Editor.PipelineTools
                             {
                                 aPlay.SetTime(((w + 1) * dt) % clipLen);
                                 graph.Evaluate(0f);
+                                ApplyUprightKneelIfEnabled(false);
                                 rig.StepHandFit(dt);
                                 foreach (var sp in springBones) if (sp != null && sp.isActiveAndEnabled) sp.ManualUpdate(dt);
                                 ctrl.StepSoftBody(dt);
@@ -13719,6 +13883,7 @@ namespace VRGame.Editor.PipelineTools
                             {
                                 aPlay.SetTime(((w + 1) * dt) % clipLen);
                                 graph.Evaluate(0f);
+                                ApplyUprightKneelIfEnabled(false);
                                 rig.StepHandFit(dt);
                                 foreach (var sp in springBones) if (sp != null && sp.isActiveAndEnabled) sp.ManualUpdate(dt);
                                 ctrl.StepSoftBody(dt);
@@ -13727,6 +13892,7 @@ namespace VRGame.Editor.PipelineTools
                             {
                                 aPlay.SetTime(((15 + f + 1) * dt) % clipLen);
                                 graph.Evaluate(0f);
+                                ApplyUprightKneelIfEnabled(false);
                                 rig.StepHandFit(dt);
                                 foreach (var sp in springBones) if (sp != null && sp.isActiveAndEnabled) sp.ManualUpdate(dt);
                                 ctrl.StepSoftBody(dt);
@@ -13771,11 +13937,19 @@ namespace VRGame.Editor.PipelineTools
                         {
                             aPlay.SetTime(0.0);
                             graph.Evaluate(0f);
+                            ApplyUprightKneelIfEnabled(false);
                             rig.StepHandFit(dt);
                             foreach (var sp in springBones) if (sp != null && sp.isActiveAndEnabled) sp.ManualUpdate(dt);
                             ctrl.StepSoftBody(dt);
                             gpz.ApplyGPZContactsToRenderer();
                         }
+
+                        float millKneeDeg = (mLULT != null && mLLLT != null && mLFootT != null)
+                            ? Vector3.Angle(mLULT.position - mLLLT.position, mLFootT.position - mLLLT.position)
+                            : 0f;
+                        float millTorsoLeanDeg = (mHipsT != null && mChestT != null)
+                            ? Mathf.Atan2(mChestT.position.z - mHipsT.position.z, Mathf.Max(1e-4f, mChestT.position.y - mHipsT.position.y)) * Mathf.Rad2Deg
+                            : 0f;
 
                         gpz.GetLiveCleavageSocketWorld(mode, out Vector3 sPos0, out _);
                         float sProj = Vector3.Dot(sPos0 - plugBaseW, plugAxisW);
@@ -13912,8 +14086,9 @@ namespace VRGame.Editor.PipelineTools
                             RenderPanelAt(1, 1, closeCenter, 54f, 16f, 0.86f, "CLOSE-UP 3/4");
 
                             string sockTag = mode == CleavageSocketMode.Vertical ? "VERT" : "NORM";
+                            string upTag = uprightKneelMilltina ? " K90" : "";
                             string pyTag = Mathf.Abs(plugYOffsetM) > 1e-5f ? $" PY={plugYOffsetM * 100f:+0.0;-0.0}CM" : "";
-                            string headerText = $"[{entry.idLabel}] {clip.name} | {variantTag.ToUpperInvariant()} | {sockTag}{pyTag} | S={pDiag.AppliedScale:F3} FOOTY={pDiag.FootMinY * 100f:+0.0;-0.0}CM";
+                            string headerText = $"[{entry.idLabel}] {clip.name} | {variantTag.ToUpperInvariant()} | {sockTag}{upTag}{pyTag} | S={pDiag.AppliedScale:F3} FOOTY={pDiag.FootMinY * 100f:+0.0;-0.0}CM";
                             LipsyncPipelineTool.DrawPixelTextTopDown(combined, 10, 11, 2, headerText, new Color32(255, 240, 160, 255));
                             combined.Apply(false);
 
@@ -13935,7 +14110,7 @@ namespace VRGame.Editor.PipelineTools
                         }
 
                         Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                            "KNEEL_PARTNER_INIT_DIAG[{0} {1}]: Socket={2} Contact={3} Scale={39:F4} | PlugBase=({4:F4},{5:F4},{6:F4}) Axis=({7:F3},{8:F3},{9:F3}) | CrotchApex=({10:F4},{11:F4},{12:F4}) CrotchPlus3=({13:F4},{14:F4},{15:F4}) Err=({16:+0.00;-0.00},{17:+0.00;-0.00},{18:+0.00;-0.00})mm | PartnerFootMinY={19:+0.0000;-0.0000}m MillMinY={20:F4}m ArmDown={21:F1}deg ArmBodyClr={22:+0.0;-0.0}mm | ClearVsPartner(Breast={23:+0.0;-0.0}mm/P={24} Arm={25:+0.0;-0.0}mm/P={26} Head={27:+0.0;-0.0}mm/P={28} Torso={29:+0.0;-0.0}mm/P={30} Leg={31:+0.0;-0.0}mm/P={32}) | Dent={33} Lat={34:F1}mm Depth={35:+0.0;-0.0}mm | Png={36} ({37}B Luma={38:F1})",
+                            "KNEEL_PARTNER_INIT_DIAG[{0} {1}]: Socket={2} Contact={3} Scale={39:F4} MillPose(Knee={40:F1}deg Lean={41:+0.0;-0.0}deg) | PlugBase=({4:F4},{5:F4},{6:F4}) Axis=({7:F3},{8:F3},{9:F3}) | CrotchApex=({10:F4},{11:F4},{12:F4}) CrotchPlus3=({13:F4},{14:F4},{15:F4}) Err=({16:+0.00;-0.00},{17:+0.00;-0.00},{18:+0.00;-0.00})mm | PartnerFootMinY={19:+0.0000;-0.0000}m MillMinY={20:F4}m ArmDown={21:F1}deg ArmBodyClr={22:+0.0;-0.0}mm | ClearVsPartner(Breast={23:+0.0;-0.0}mm/P={24} Arm={25:+0.0;-0.0}mm/P={26} Head={27:+0.0;-0.0}mm/P={28} Torso={29:+0.0;-0.0}mm/P={30} Leg={31:+0.0;-0.0}mm/P={32}) | Dent={33} Lat={34:F1}mm Depth={35:+0.0;-0.0}mm | Png={36} ({37}B Luma={38:F1})",
                             entry.idLabel, clip.name, mode, recMode,
                             plugBaseW.x, plugBaseW.y, plugBaseW.z,
                             plugAxisW.x, plugAxisW.y, plugAxisW.z,
@@ -13945,7 +14120,7 @@ namespace VRGame.Editor.PipelineTools
                             pDiag.FootMinY, millMinY, pDiag.AppliedArmDownDeg, pDiag.MinHandToBodyClearMm,
                             breastClearMm, breastPen, armClearMm, armPen, headClearMm, headPen, torsoClearMm, torsoPen, legClearMm, legPen,
                             dentActive, plugLatMm, plugDepthMm,
-                            string.IsNullOrEmpty(outPngNorm) ? "DIAG_ONLY" : Path.GetFileName(outPngNorm), pngBytes, meanLuma, pDiag.AppliedScale));
+                            string.IsNullOrEmpty(outPngNorm) ? "DIAG_ONLY" : Path.GetFileName(outPngNorm), pngBytes, meanLuma, pDiag.AppliedScale, millKneeDeg, millTorsoLeanDeg));
 
                         if (!firstItem) jsonItems.Append(",");
                         firstItem = false;
@@ -13955,6 +14130,8 @@ namespace VRGame.Editor.PipelineTools
                         jsonItems.Append(",\"socket_mode\":\"" + mode + "\"");
                         jsonItems.Append(",\"contact_mode\":\"" + recMode + "\"");
                         jsonItems.Append(",\"applied_scale\":" + pDiag.AppliedScale.ToString("F4", CultureInfo.InvariantCulture));
+                        jsonItems.Append(",\"mill_knee_deg\":" + millKneeDeg.ToString("F1", CultureInfo.InvariantCulture));
+                        jsonItems.Append(",\"mill_torso_lean_deg\":" + millTorsoLeanDeg.ToString("F1", CultureInfo.InvariantCulture));
                         jsonItems.Append(",\"plug_y_offset_cm\":" + (plugYOffsetM * 100f).ToString("F1", CultureInfo.InvariantCulture));
                         jsonItems.Append(",\"plug_base_y_m\":" + plugBaseW.y.ToString("F4", CultureInfo.InvariantCulture));
                         jsonItems.Append(",\"plug_base_z_m\":" + plugBaseW.z.ToString("F4", CultureInfo.InvariantCulture));
