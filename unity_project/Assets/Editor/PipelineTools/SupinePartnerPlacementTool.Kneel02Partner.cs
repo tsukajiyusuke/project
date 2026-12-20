@@ -124,6 +124,7 @@ namespace VRGame.Editor.PipelineTools
                 bool partnerFollowPlugShift = string.Equals(GetArg(args, "-partnerFollowPlugShift", "false"), "true", StringComparison.OrdinalIgnoreCase);
                 float handScaleOverride = float.Parse(GetArg(args, "-handScaleOverride", "0.0"), CultureInfo.InvariantCulture);
                 bool applySolvedHandScale = !string.Equals(GetArg(args, "-applySolvedHandScale", "true"), "false", StringComparison.OrdinalIgnoreCase);
+                string clipPathOverride = GetArg(args, "-clipPathOverride", "");
 
                 string variantTag = variantIndex == 0 ? "cow100" : (variantIndex == 1 ? "cow0" : "plusxl");
                 string outDirArg = GetArg(args, "-outputDir", $"work_unity/previews/kneel02_partner_init_{variantTag}");
@@ -557,9 +558,10 @@ namespace VRGame.Editor.PipelineTools
                 foreach (int mIdx in requestedIndices)
                 {
                     var entry = ApprovedKneel02Clips[mIdx];
-                    var clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(entry.clipPath);
+                    string resolvedClipPath = !string.IsNullOrWhiteSpace(clipPathOverride) ? clipPathOverride : entry.clipPath;
+                    var clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(resolvedClipPath);
                     if (clip == null)
-                        throw new FileNotFoundException($"02-series clip not found: {entry.clipPath}");
+                        throw new FileNotFoundException($"02-series clip not found: {resolvedClipPath}");
 
                     if (extHandsRig != null) { extHandsRig.Cleanup(); extHandsRig = null; }
                     if (extRigHost != null) { UnityEngine.Object.DestroyImmediate(extRigHost); extRigHost = null; }
