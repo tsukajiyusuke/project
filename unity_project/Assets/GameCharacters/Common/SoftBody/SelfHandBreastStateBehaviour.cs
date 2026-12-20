@@ -37,6 +37,7 @@ namespace VRGame.SoftBody
 
         [Header("Optional All-Fours Supine Grind Posture Adaptation (PostureMode=2)")]
         public bool enableAllFoursPosture = false;
+        [Range(0, 1)] public int allFoursMotionIndex = 0;
         [Tooltip("Relative groin Z offset (meters) for supine partner alignment (e.g., -0.035 shifts Milltina +35mm forward so plug tip stays inside breasts).")]
         public float supineGroinZOffsetMeters = 0.0f;
         [Tooltip("If true, root-fixed supine vertical plug tracks live breast cleavage laterally via SupinePlugCleavageTracker.")]
@@ -229,7 +230,11 @@ namespace VRGame.SoftBody
                 if (_cachedAllFours != null)
                 {
                     _cachedAllFours.SyncAllFoursStateUpdate(
-                        this, supineGroinZOffsetMeters, supinePlugFollowCleavage, supinePlugMaxYawDeg);
+                        this, supineGroinZOffsetMeters, supinePlugFollowCleavage, supinePlugMaxYawDeg, allFoursMotionIndex);
+                    if (!Application.isPlaying)
+                    {
+                        _cachedAllFours.StepAllFoursPosture();
+                    }
                 }
                 if (_cachedSoftBody != null) _cachedSoftBody.ClearExternalBreastHolds();
                 if (_cachedGpz != null)
@@ -337,7 +342,7 @@ namespace VRGame.SoftBody
             if (enableAllFoursPosture && _cachedAllFours != null)
             {
                 _cachedAllFours.RegisterAllFoursStateEnter(
-                    this, supineGroinZOffsetMeters, supinePlugFollowCleavage, supinePlugMaxYawDeg);
+                    this, supineGroinZOffsetMeters, supinePlugFollowCleavage, supinePlugMaxYawDeg, allFoursMotionIndex);
             }
             if (enableSeizaSupinePartner && _cachedSeizaPartner != null)
             {

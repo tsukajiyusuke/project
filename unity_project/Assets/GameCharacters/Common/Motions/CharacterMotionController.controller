@@ -112,6 +112,7 @@ MonoBehaviour:
   oppositeOutwardMeters: 0.013
   oppositeOutwardYawDeg: 19
   enableAllFoursPosture: 0
+  allFoursMotionIndex: 0
   supineGroinZOffsetMeters: 0
   supinePlugFollowCleavage: 0
   supinePlugMaxYawDeg: 42
@@ -216,6 +217,7 @@ MonoBehaviour:
   oppositeOutwardMeters: 0.013
   oppositeOutwardYawDeg: 19
   enableAllFoursPosture: 0
+  allFoursMotionIndex: 0
   supineGroinZOffsetMeters: 0
   supinePlugFollowCleavage: 0
   supinePlugMaxYawDeg: 42
@@ -292,6 +294,7 @@ MonoBehaviour:
   oppositeOutwardMeters: 0.013
   oppositeOutwardYawDeg: 19
   enableAllFoursPosture: 0
+  allFoursMotionIndex: 0
   supineGroinZOffsetMeters: 0
   supinePlugFollowCleavage: 0
   supinePlugMaxYawDeg: 42
@@ -340,6 +343,7 @@ MonoBehaviour:
   oppositeOutwardMeters: 0.013
   oppositeOutwardYawDeg: 19
   enableAllFoursPosture: 0
+  allFoursMotionIndex: 0
   supineGroinZOffsetMeters: 0
   supinePlugFollowCleavage: 0
   supinePlugMaxYawDeg: 42
@@ -551,6 +555,7 @@ MonoBehaviour:
   oppositeOutwardMeters: 0.013
   oppositeOutwardYawDeg: 19
   enableAllFoursPosture: 1
+  allFoursMotionIndex: 1
   supineGroinZOffsetMeters: -0.035
   supinePlugFollowCleavage: 1
   supinePlugMaxYawDeg: 42
@@ -653,6 +658,7 @@ MonoBehaviour:
   oppositeOutwardMeters: 0.013
   oppositeOutwardYawDeg: 19
   enableAllFoursPosture: 0
+  allFoursMotionIndex: 0
   supineGroinZOffsetMeters: 0
   supinePlugFollowCleavage: 0
   supinePlugMaxYawDeg: 42
@@ -728,6 +734,7 @@ MonoBehaviour:
   oppositeOutwardMeters: 0.013
   oppositeOutwardYawDeg: 19
   enableAllFoursPosture: 0
+  allFoursMotionIndex: 0
   supineGroinZOffsetMeters: 0
   supinePlugFollowCleavage: 0
   supinePlugMaxYawDeg: 42
@@ -776,6 +783,7 @@ MonoBehaviour:
   oppositeOutwardMeters: 0.013
   oppositeOutwardYawDeg: 19
   enableAllFoursPosture: 0
+  allFoursMotionIndex: 0
   supineGroinZOffsetMeters: 0
   supinePlugFollowCleavage: 0
   supinePlugMaxYawDeg: 42
@@ -1030,6 +1038,7 @@ MonoBehaviour:
   oppositeOutwardMeters: 0.013
   oppositeOutwardYawDeg: 19
   enableAllFoursPosture: 0
+  allFoursMotionIndex: 0
   supineGroinZOffsetMeters: 0
   supinePlugFollowCleavage: 0
   supinePlugMaxYawDeg: 42
@@ -1078,6 +1087,7 @@ MonoBehaviour:
   oppositeOutwardMeters: 0.017
   oppositeOutwardYawDeg: 22
   enableAllFoursPosture: 0
+  allFoursMotionIndex: 0
   supineGroinZOffsetMeters: 0
   supinePlugFollowCleavage: 0
   supinePlugMaxYawDeg: 42
@@ -1126,6 +1136,7 @@ MonoBehaviour:
   oppositeOutwardMeters: 0.013
   oppositeOutwardYawDeg: 19
   enableAllFoursPosture: 0
+  allFoursMotionIndex: 0
   supineGroinZOffsetMeters: 0
   supinePlugFollowCleavage: 0
   supinePlugMaxYawDeg: 42
@@ -1230,6 +1241,7 @@ MonoBehaviour:
   oppositeOutwardMeters: 0.013
   oppositeOutwardYawDeg: 19
   enableAllFoursPosture: 0
+  allFoursMotionIndex: 0
   supineGroinZOffsetMeters: 0
   supinePlugFollowCleavage: 0
   supinePlugMaxYawDeg: 42
@@ -1306,6 +1318,7 @@ MonoBehaviour:
   oppositeOutwardMeters: 0.013
   oppositeOutwardYawDeg: 19
   enableAllFoursPosture: 0
+  allFoursMotionIndex: 0
   supineGroinZOffsetMeters: 0
   supinePlugFollowCleavage: 0
   supinePlugMaxYawDeg: 42
@@ -1465,6 +1478,7 @@ MonoBehaviour:
   oppositeOutwardMeters: 0.013
   oppositeOutwardYawDeg: 19
   enableAllFoursPosture: 0
+  allFoursMotionIndex: 0
   supineGroinZOffsetMeters: 0
   supinePlugFollowCleavage: 0
   supinePlugMaxYawDeg: 42
@@ -1567,6 +1581,7 @@ MonoBehaviour:
   oppositeOutwardMeters: 0.013
   oppositeOutwardYawDeg: 19
   enableAllFoursPosture: 0
+  allFoursMotionIndex: 0
   supineGroinZOffsetMeters: 0
   supinePlugFollowCleavage: 0
   supinePlugMaxYawDeg: 42
@@ -1671,6 +1686,7 @@ MonoBehaviour:
   oppositeOutwardMeters: 0.013
   oppositeOutwardYawDeg: 19
   enableAllFoursPosture: 0
+  allFoursMotionIndex: 0
   supineGroinZOffsetMeters: 0
   supinePlugFollowCleavage: 0
   supinePlugMaxYawDeg: 42
@@ -1719,6 +1735,7 @@ MonoBehaviour:
   oppositeOutwardMeters: 0.017
   oppositeOutwardYawDeg: 22
   enableAllFoursPosture: 0
+  allFoursMotionIndex: 0
   supineGroinZOffsetMeters: 0
   supinePlugFollowCleavage: 0
   supinePlugMaxYawDeg: 42
@@ -1848,6 +1865,7 @@ MonoBehaviour:
   oppositeOutwardMeters: 0.013
   oppositeOutwardYawDeg: 19
   enableAllFoursPosture: 0
+  allFoursMotionIndex: 0
   supineGroinZOffsetMeters: 0
   supinePlugFollowCleavage: 0
   supinePlugMaxYawDeg: 42
@@ -1950,6 +1968,7 @@ MonoBehaviour:
   oppositeOutwardMeters: 0.013
   oppositeOutwardYawDeg: 19
   enableAllFoursPosture: 0
+  allFoursMotionIndex: 0
   supineGroinZOffsetMeters: 0
   supinePlugFollowCleavage: 0
   supinePlugMaxYawDeg: 42
@@ -2238,6 +2257,7 @@ MonoBehaviour:
   oppositeOutwardMeters: 0.013
   oppositeOutwardYawDeg: 19
   enableAllFoursPosture: 0
+  allFoursMotionIndex: 0
   supineGroinZOffsetMeters: 0
   supinePlugFollowCleavage: 0
   supinePlugMaxYawDeg: 42
@@ -2286,6 +2306,7 @@ MonoBehaviour:
   oppositeOutwardMeters: 0.013
   oppositeOutwardYawDeg: 19
   enableAllFoursPosture: 1
+  allFoursMotionIndex: 0
   supineGroinZOffsetMeters: 0
   supinePlugFollowCleavage: 0
   supinePlugMaxYawDeg: 42

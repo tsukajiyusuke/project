@@ -1625,11 +1625,418 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.AllFoursUpperBodyPostureController
   animator: {fileID: 7407659157732387105}
   softBody: {fileID: 4552472364589445052}
-  gpz: {fileID: 0}
+  gpz: {fileID: 8762750867277383141}
   allFoursActive: 0
   cow0ChestDeltaY: -0.015
   plusXlChestDeltaY: 0.005
   plusXlKneeBackShift: 0.045
+  partnerPrefab: {fileID: 899464676185811940, guid: bf6a514fa23a61743adc5bea769dc26c, type: 3}
+  autoSpawnPartnerInPlayMode: 1
+  showPartnerMeshInPlayMode: 1
+  isCalibrated: 1
+  calibrations:
+  - variantIndex: 0
+    motionIndex: 0
+    motionName: PZ1_AllFours_001_Grind
+    partnerRootLocalPos: {x: -0.0031196706, y: 0.1226003, z: -0.5054927}
+    partnerRootLocalRot: {x: 0.7071068, y: 0.0000000842937, z: 0.00000002247646, w: 0.7071068}
+    partnerRootLocalScale: {x: 1, y: 1, z: 1}
+    bonePoses:
+    - bone: 0
+      localRotation: {x: 0.8005712, y: 4.3470747e-15, z: 2.1529415e-15, w: 0.59923774}
+    - bone: 7
+      localRotation: {x: -0.09185643, y: 1.051948e-15, z: 1.4962631e-15, w: 0.99577224}
+    - bone: 8
+      localRotation: {x: -0.039585236, y: -1.1615028e-15, z: -9.050498e-16, w: 0.9992162}
+    - bone: 54
+      localRotation: {x: -0.1241892, y: 5.846817e-16, z: 3.307736e-16, w: 0.9922586}
+    - bone: 9
+      localRotation: {x: 0.25725907, y: 3.588489e-15, z: 4.559129e-15, w: 0.96634245}
+    - bone: 10
+      localRotation: {x: -0.13206995, y: -4.7803304e-15, z: -2.6648624e-15, w: 0.99124044}
+    - bone: 1
+      localRotation: {x: 0.87295216, y: -0.43660223, z: 0.14130498, w: 0.16542648}
+    - bone: 3
+      localRotation: {x: 0.05717223, y: 0.00000002094042, z: -0.000000020945281, w: 0.9983643}
+    - bone: 5
+      localRotation: {x: -0.55164295, y: -0.00000046475859, z: 0.00000040524114, w: 0.8340804}
+    - bone: 19
+      localRotation: {x: -0.31301013, y: 0.0000016112833, z: -0.00000014503678, w: 0.9497498}
+    - bone: 2
+      localRotation: {x: 0.87295216, y: 0.43660235, z: -0.14130498, w: 0.16542648}
+    - bone: 4
+      localRotation: {x: 0.057172228, y: -2.3737478e-15, z: 3.790204e-16, w: 0.9983643}
+    - bone: 6
+      localRotation: {x: -0.55164295, y: 0.00000051521164, z: -0.00000048639, w: 0.8340804}
+    - bone: 20
+      localRotation: {x: -0.31301022, y: 0.00000028637047, z: -0.00000039498025, w: 0.94974977}
+    - bone: 11
+      localRotation: {x: -0.5287376, y: 0.32910198, z: 0.4138081, w: 0.66399646}
+    - bone: 13
+      localRotation: {x: -0.121571705, y: -0.7137078, z: 0.4071469, w: 0.556842}
+    - bone: 15
+      localRotation: {x: 0.031068614, y: 0.018887749, z: 0.018347947, w: 0.99917036}
+    - bone: 17
+      localRotation: {x: -0.018827897, y: 0.058046356, z: 0.05626314, w: 0.99654937}
+    - bone: 12
+      localRotation: {x: -0.5287374, y: -0.32910192, z: -0.41380808, w: 0.66399664}
+    - bone: 14
+      localRotation: {x: -0.12157346, y: 0.7137091, z: -0.4071448, w: 0.5568415}
+    - bone: 16
+      localRotation: {x: 0.03106863, y: -0.018888045, z: -0.018348306, w: 0.9991703}
+    - bone: 18
+      localRotation: {x: -0.01882797, y: -0.058045868, z: -0.056262717, w: 0.9965494}
+    plugBaseLocal: {x: -0.003119611, y: 0.19312015, z: 0.18224984}
+    plugAxisLocal: {x: 0, y: 0.4694716, z: 0.88294756}
+    plugRotLocal: {x: -0.24192192, y: 0, z: 0, w: 0.9702957}
+    plugLengthMeters: 0.135
+    plugRadiusMeters: 0.017
+    breastPushGain: 0.28
+    breastSquishGain: 0.7
+    supportSurfaceLocalY: 0.20329848
+    undersideSquishStrength: 1
+    undersideSquishMaxMeters: 0.062
+    undersideSquishMarginMeters: 0.008
+    undersideSquishSpreadBulge: 0.65
+    undersideSquishShadeDepth: 0.26
+    followCleavage: 0
+    maxYawDeg: 42
+    groinZOffsetMeters: 0
+  - variantIndex: 0
+    motionIndex: 1
+    motionName: PZ1_AllFours_002_Twist
+    partnerRootLocalPos: {x: -0.0031905808, y: 0.1226003, z: -0.52963704}
+    partnerRootLocalRot: {x: 0.7071068, y: 0.0000000842937, z: 0.00000002247646, w: 0.7071068}
+    partnerRootLocalScale: {x: 1, y: 1, z: 1}
+    bonePoses:
+    - bone: 0
+      localRotation: {x: 0.8005712, y: 4.3470747e-15, z: 2.1529415e-15, w: 0.59923774}
+    - bone: 7
+      localRotation: {x: -0.09185643, y: 1.051948e-15, z: 1.4962631e-15, w: 0.99577224}
+    - bone: 8
+      localRotation: {x: -0.039585236, y: -1.1615028e-15, z: -9.050498e-16, w: 0.9992162}
+    - bone: 54
+      localRotation: {x: -0.1241892, y: 5.846817e-16, z: 3.307736e-16, w: 0.9922586}
+    - bone: 9
+      localRotation: {x: 0.25725907, y: 3.588489e-15, z: 4.559129e-15, w: 0.96634245}
+    - bone: 10
+      localRotation: {x: -0.13206995, y: -4.7803304e-15, z: -2.6648624e-15, w: 0.99124044}
+    - bone: 1
+      localRotation: {x: 0.87295216, y: -0.43660223, z: 0.14130498, w: 0.16542648}
+    - bone: 3
+      localRotation: {x: 0.05717223, y: 0.00000002094042, z: -0.000000020945281, w: 0.9983643}
+    - bone: 5
+      localRotation: {x: -0.55164295, y: -0.00000046475859, z: 0.00000040524114, w: 0.8340804}
+    - bone: 19
+      localRotation: {x: -0.31301013, y: 0.0000016112833, z: -0.00000014503678, w: 0.9497498}
+    - bone: 2
+      localRotation: {x: 0.87295216, y: 0.43660235, z: -0.14130498, w: 0.16542648}
+    - bone: 4
+      localRotation: {x: 0.057172228, y: -2.3737478e-15, z: 3.790204e-16, w: 0.9983643}
+    - bone: 6
+      localRotation: {x: -0.55164295, y: 0.00000051521164, z: -0.00000048639, w: 0.8340804}
+    - bone: 20
+      localRotation: {x: -0.31301022, y: 0.00000028637047, z: -0.00000039498025, w: 0.94974977}
+    - bone: 11
+      localRotation: {x: -0.5287376, y: 0.32910198, z: 0.4138081, w: 0.66399646}
+    - bone: 13
+      localRotation: {x: -0.121571705, y: -0.7137078, z: 0.4071469, w: 0.556842}
+    - bone: 15
+      localRotation: {x: 0.031068614, y: 0.018887749, z: 0.018347947, w: 0.99917036}
+    - bone: 17
+      localRotation: {x: -0.018827897, y: 0.058046356, z: 0.05626314, w: 0.99654937}
+    - bone: 12
+      localRotation: {x: -0.5287374, y: -0.32910192, z: -0.41380808, w: 0.66399664}
+    - bone: 14
+      localRotation: {x: -0.12157346, y: 0.7137091, z: -0.4071448, w: 0.5568415}
+    - bone: 16
+      localRotation: {x: 0.03106863, y: -0.018888045, z: -0.018348306, w: 0.9991703}
+    - bone: 18
+      localRotation: {x: -0.01882797, y: -0.058045868, z: -0.056262717, w: 0.9965494}
+    plugBaseLocal: {x: -0.0031905212, y: 0.19312015, z: 0.1581055}
+    plugAxisLocal: {x: 0, y: 0.57357645, z: 0.81915206}
+    plugRotLocal: {x: -0.3007058, y: 0, z: 0, w: 0.953717}
+    plugLengthMeters: 0.135
+    plugRadiusMeters: 0.017
+    breastPushGain: 0.28
+    breastSquishGain: 0.7
+    supportSurfaceLocalY: 0.20329848
+    undersideSquishStrength: 1
+    undersideSquishMaxMeters: 0.062
+    undersideSquishMarginMeters: 0.008
+    undersideSquishSpreadBulge: 0.65
+    undersideSquishShadeDepth: 0.26
+    followCleavage: 1
+    maxYawDeg: 42
+    groinZOffsetMeters: -0.035
+  - variantIndex: 1
+    motionIndex: 0
+    motionName: PZ1_AllFours_001_Grind
+    partnerRootLocalPos: {x: -0.0031901964, y: 0.1226003, z: -0.50726765}
+    partnerRootLocalRot: {x: 0.7071068, y: 0.0000000842937, z: 0.00000002247646, w: 0.7071068}
+    partnerRootLocalScale: {x: 1, y: 1, z: 1}
+    bonePoses:
+    - bone: 0
+      localRotation: {x: 0.8005712, y: 4.3470747e-15, z: 2.1529415e-15, w: 0.59923774}
+    - bone: 7
+      localRotation: {x: -0.09185643, y: 1.051948e-15, z: 1.4962631e-15, w: 0.99577224}
+    - bone: 8
+      localRotation: {x: -0.039585236, y: -1.1615028e-15, z: -9.050498e-16, w: 0.9992162}
+    - bone: 54
+      localRotation: {x: -0.1241892, y: 5.846817e-16, z: 3.307736e-16, w: 0.9922586}
+    - bone: 9
+      localRotation: {x: 0.25725907, y: 3.588489e-15, z: 4.559129e-15, w: 0.96634245}
+    - bone: 10
+      localRotation: {x: -0.13206995, y: -4.7803304e-15, z: -2.6648624e-15, w: 0.99124044}
+    - bone: 1
+      localRotation: {x: 0.87295216, y: -0.43660223, z: 0.14130498, w: 0.16542648}
+    - bone: 3
+      localRotation: {x: 0.05717223, y: 0.00000002094042, z: -0.000000020945281, w: 0.9983643}
+    - bone: 5
+      localRotation: {x: -0.55164295, y: -0.00000046475859, z: 0.00000040524114, w: 0.8340804}
+    - bone: 19
+      localRotation: {x: -0.31301013, y: 0.0000016112833, z: -0.00000014503678, w: 0.9497498}
+    - bone: 2
+      localRotation: {x: 0.87295216, y: 0.43660235, z: -0.14130498, w: 0.16542648}
+    - bone: 4
+      localRotation: {x: 0.057172228, y: -2.3737478e-15, z: 3.790204e-16, w: 0.9983643}
+    - bone: 6
+      localRotation: {x: -0.55164295, y: 0.00000051521164, z: -0.00000048639, w: 0.8340804}
+    - bone: 20
+      localRotation: {x: -0.31301022, y: 0.00000028637047, z: -0.00000039498025, w: 0.94974977}
+    - bone: 11
+      localRotation: {x: -0.5287376, y: 0.32910198, z: 0.4138081, w: 0.66399646}
+    - bone: 13
+      localRotation: {x: -0.121571705, y: -0.7137078, z: 0.4071469, w: 0.556842}
+    - bone: 15
+      localRotation: {x: 0.031068614, y: 0.018887749, z: 0.018347947, w: 0.99917036}
+    - bone: 17
+      localRotation: {x: -0.018827897, y: 0.058046356, z: 0.05626314, w: 0.99654937}
+    - bone: 12
+      localRotation: {x: -0.5287374, y: -0.32910192, z: -0.41380808, w: 0.66399664}
+    - bone: 14
+      localRotation: {x: -0.12157346, y: 0.7137091, z: -0.4071448, w: 0.5568415}
+    - bone: 16
+      localRotation: {x: 0.03106863, y: -0.018888045, z: -0.018348306, w: 0.9991703}
+    - bone: 18
+      localRotation: {x: -0.01882797, y: -0.058045868, z: -0.056262717, w: 0.9965494}
+    plugBaseLocal: {x: -0.0031901367, y: 0.19312015, z: 0.18047488}
+    plugAxisLocal: {x: 0, y: 0.30070582, z: 0.95371693}
+    plugRotLocal: {x: -0.15212339, y: 0, z: 0, w: 0.98836154}
+    plugLengthMeters: 0.135
+    plugRadiusMeters: 0.017
+    breastPushGain: 0.28
+    breastSquishGain: 0.7
+    supportSurfaceLocalY: 0.20329848
+    undersideSquishStrength: 1
+    undersideSquishMaxMeters: 0.062
+    undersideSquishMarginMeters: 0.008
+    undersideSquishSpreadBulge: 0.65
+    undersideSquishShadeDepth: 0.26
+    followCleavage: 0
+    maxYawDeg: 42
+    groinZOffsetMeters: 0
+  - variantIndex: 1
+    motionIndex: 1
+    motionName: PZ1_AllFours_002_Twist
+    partnerRootLocalPos: {x: -0.0031794782, y: 0.1226003, z: -0.53185284}
+    partnerRootLocalRot: {x: 0.7071068, y: 0.0000000842937, z: 0.00000002247646, w: 0.7071068}
+    partnerRootLocalScale: {x: 1, y: 1, z: 1}
+    bonePoses:
+    - bone: 0
+      localRotation: {x: 0.8005712, y: 4.3470747e-15, z: 2.1529415e-15, w: 0.59923774}
+    - bone: 7
+      localRotation: {x: -0.09185643, y: 1.051948e-15, z: 1.4962631e-15, w: 0.99577224}
+    - bone: 8
+      localRotation: {x: -0.039585236, y: -1.1615028e-15, z: -9.050498e-16, w: 0.9992162}
+    - bone: 54
+      localRotation: {x: -0.1241892, y: 5.846817e-16, z: 3.307736e-16, w: 0.9922586}
+    - bone: 9
+      localRotation: {x: 0.25725907, y: 3.588489e-15, z: 4.559129e-15, w: 0.96634245}
+    - bone: 10
+      localRotation: {x: -0.13206995, y: -4.7803304e-15, z: -2.6648624e-15, w: 0.99124044}
+    - bone: 1
+      localRotation: {x: 0.87295216, y: -0.43660223, z: 0.14130498, w: 0.16542648}
+    - bone: 3
+      localRotation: {x: 0.05717223, y: 0.00000002094042, z: -0.000000020945281, w: 0.9983643}
+    - bone: 5
+      localRotation: {x: -0.55164295, y: -0.00000046475859, z: 0.00000040524114, w: 0.8340804}
+    - bone: 19
+      localRotation: {x: -0.31301013, y: 0.0000016112833, z: -0.00000014503678, w: 0.9497498}
+    - bone: 2
+      localRotation: {x: 0.87295216, y: 0.43660235, z: -0.14130498, w: 0.16542648}
+    - bone: 4
+      localRotation: {x: 0.057172228, y: -2.3737478e-15, z: 3.790204e-16, w: 0.9983643}
+    - bone: 6
+      localRotation: {x: -0.55164295, y: 0.00000051521164, z: -0.00000048639, w: 0.8340804}
+    - bone: 20
+      localRotation: {x: -0.31301022, y: 0.00000028637047, z: -0.00000039498025, w: 0.94974977}
+    - bone: 11
+      localRotation: {x: -0.5287376, y: 0.32910198, z: 0.4138081, w: 0.66399646}
+    - bone: 13
+      localRotation: {x: -0.121571705, y: -0.7137078, z: 0.4071469, w: 0.556842}
+    - bone: 15
+      localRotation: {x: 0.031068614, y: 0.018887749, z: 0.018347947, w: 0.99917036}
+    - bone: 17
+      localRotation: {x: -0.018827897, y: 0.058046356, z: 0.05626314, w: 0.99654937}
+    - bone: 12
+      localRotation: {x: -0.5287374, y: -0.32910192, z: -0.41380808, w: 0.66399664}
+    - bone: 14
+      localRotation: {x: -0.12157346, y: 0.7137091, z: -0.4071448, w: 0.5568415}
+    - bone: 16
+      localRotation: {x: 0.03106863, y: -0.018888045, z: -0.018348306, w: 0.9991703}
+    - bone: 18
+      localRotation: {x: -0.01882797, y: -0.058045868, z: -0.056262717, w: 0.9965494}
+    plugBaseLocal: {x: -0.0031794186, y: 0.19312017, z: 0.15588969}
+    plugAxisLocal: {x: 0, y: 0.4067366, z: 0.9135455}
+    plugRotLocal: {x: -0.20791167, y: 0, z: 0, w: 0.9781476}
+    plugLengthMeters: 0.135
+    plugRadiusMeters: 0.017
+    breastPushGain: 0.28
+    breastSquishGain: 0.7
+    supportSurfaceLocalY: 0.2032985
+    undersideSquishStrength: 1
+    undersideSquishMaxMeters: 0.062
+    undersideSquishMarginMeters: 0.008
+    undersideSquishSpreadBulge: 0.65
+    undersideSquishShadeDepth: 0.26
+    followCleavage: 1
+    maxYawDeg: 42
+    groinZOffsetMeters: -0.035
+  - variantIndex: 2
+    motionIndex: 0
+    motionName: PZ1_AllFours_001_Grind
+    partnerRootLocalPos: {x: -0.0033323069, y: 0.1226003, z: -0.505754}
+    partnerRootLocalRot: {x: 0.7071068, y: 0.0000000842937, z: 0.00000002247646, w: 0.7071068}
+    partnerRootLocalScale: {x: 1, y: 1, z: 1}
+    bonePoses:
+    - bone: 0
+      localRotation: {x: 0.8005712, y: 4.3470747e-15, z: 2.1529415e-15, w: 0.59923774}
+    - bone: 7
+      localRotation: {x: -0.09185643, y: 1.051948e-15, z: 1.4962631e-15, w: 0.99577224}
+    - bone: 8
+      localRotation: {x: -0.039585236, y: -1.1615028e-15, z: -9.050498e-16, w: 0.9992162}
+    - bone: 54
+      localRotation: {x: -0.1241892, y: 5.846817e-16, z: 3.307736e-16, w: 0.9922586}
+    - bone: 9
+      localRotation: {x: 0.25725907, y: 3.588489e-15, z: 4.559129e-15, w: 0.96634245}
+    - bone: 10
+      localRotation: {x: -0.13206995, y: -4.7803304e-15, z: -2.6648624e-15, w: 0.99124044}
+    - bone: 1
+      localRotation: {x: 0.87295216, y: -0.43660223, z: 0.14130498, w: 0.16542648}
+    - bone: 3
+      localRotation: {x: 0.05717223, y: 0.00000002094042, z: -0.000000020945281, w: 0.9983643}
+    - bone: 5
+      localRotation: {x: -0.55164295, y: -0.00000046475859, z: 0.00000040524114, w: 0.8340804}
+    - bone: 19
+      localRotation: {x: -0.31301013, y: 0.0000016112833, z: -0.00000014503678, w: 0.9497498}
+    - bone: 2
+      localRotation: {x: 0.87295216, y: 0.43660235, z: -0.14130498, w: 0.16542648}
+    - bone: 4
+      localRotation: {x: 0.057172228, y: -2.3737478e-15, z: 3.790204e-16, w: 0.9983643}
+    - bone: 6
+      localRotation: {x: -0.55164295, y: 0.00000051521164, z: -0.00000048639, w: 0.8340804}
+    - bone: 20
+      localRotation: {x: -0.31301022, y: 0.00000028637047, z: -0.00000039498025, w: 0.94974977}
+    - bone: 11
+      localRotation: {x: -0.5287376, y: 0.32910198, z: 0.4138081, w: 0.66399646}
+    - bone: 13
+      localRotation: {x: -0.121571705, y: -0.7137078, z: 0.4071469, w: 0.556842}
+    - bone: 15
+      localRotation: {x: 0.031068614, y: 0.018887749, z: 0.018347947, w: 0.99917036}
+    - bone: 17
+      localRotation: {x: -0.018827897, y: 0.058046356, z: 0.05626314, w: 0.99654937}
+    - bone: 12
+      localRotation: {x: -0.5287374, y: -0.32910192, z: -0.41380808, w: 0.66399664}
+    - bone: 14
+      localRotation: {x: -0.12157346, y: 0.7137091, z: -0.4071448, w: 0.5568415}
+    - bone: 16
+      localRotation: {x: 0.03106863, y: -0.018888045, z: -0.018348306, w: 0.9991703}
+    - bone: 18
+      localRotation: {x: -0.01882797, y: -0.058045868, z: -0.056262717, w: 0.9965494}
+    plugBaseLocal: {x: -0.0033322473, y: 0.19312015, z: 0.18198854}
+    plugAxisLocal: {x: 0, y: 0.57357645, z: 0.81915206}
+    plugRotLocal: {x: -0.3007058, y: 0, z: 0, w: 0.953717}
+    plugLengthMeters: 0.135
+    plugRadiusMeters: 0.017
+    breastPushGain: 0.28
+    breastSquishGain: 0.7
+    supportSurfaceLocalY: 0.20329848
+    undersideSquishStrength: 1
+    undersideSquishMaxMeters: 0.062
+    undersideSquishMarginMeters: 0.008
+    undersideSquishSpreadBulge: 0.65
+    undersideSquishShadeDepth: 0.26
+    followCleavage: 0
+    maxYawDeg: 42
+    groinZOffsetMeters: 0
+  - variantIndex: 2
+    motionIndex: 1
+    motionName: PZ1_AllFours_002_Twist
+    partnerRootLocalPos: {x: -0.003510261, y: 0.1226003, z: -0.5273548}
+    partnerRootLocalRot: {x: 0.7071068, y: 0.0000000842937, z: 0.00000002247646, w: 0.7071068}
+    partnerRootLocalScale: {x: 1, y: 1, z: 1}
+    bonePoses:
+    - bone: 0
+      localRotation: {x: 0.8005712, y: 4.3470747e-15, z: 2.1529415e-15, w: 0.59923774}
+    - bone: 7
+      localRotation: {x: -0.09185643, y: 1.051948e-15, z: 1.4962631e-15, w: 0.99577224}
+    - bone: 8
+      localRotation: {x: -0.039585236, y: -1.1615028e-15, z: -9.050498e-16, w: 0.9992162}
+    - bone: 54
+      localRotation: {x: -0.1241892, y: 5.846817e-16, z: 3.307736e-16, w: 0.9922586}
+    - bone: 9
+      localRotation: {x: 0.25725907, y: 3.588489e-15, z: 4.559129e-15, w: 0.96634245}
+    - bone: 10
+      localRotation: {x: -0.13206995, y: -4.7803304e-15, z: -2.6648624e-15, w: 0.99124044}
+    - bone: 1
+      localRotation: {x: 0.87295216, y: -0.43660223, z: 0.14130498, w: 0.16542648}
+    - bone: 3
+      localRotation: {x: 0.05717223, y: 0.00000002094042, z: -0.000000020945281, w: 0.9983643}
+    - bone: 5
+      localRotation: {x: -0.55164295, y: -0.00000046475859, z: 0.00000040524114, w: 0.8340804}
+    - bone: 19
+      localRotation: {x: -0.31301013, y: 0.0000016112833, z: -0.00000014503678, w: 0.9497498}
+    - bone: 2
+      localRotation: {x: 0.87295216, y: 0.43660235, z: -0.14130498, w: 0.16542648}
+    - bone: 4
+      localRotation: {x: 0.057172228, y: -2.3737478e-15, z: 3.790204e-16, w: 0.9983643}
+    - bone: 6
+      localRotation: {x: -0.55164295, y: 0.00000051521164, z: -0.00000048639, w: 0.8340804}
+    - bone: 20
+      localRotation: {x: -0.31301022, y: 0.00000028637047, z: -0.00000039498025, w: 0.94974977}
+    - bone: 11
+      localRotation: {x: -0.5287376, y: 0.32910198, z: 0.4138081, w: 0.66399646}
+    - bone: 13
+      localRotation: {x: -0.121571705, y: -0.7137078, z: 0.4071469, w: 0.556842}
+    - bone: 15
+      localRotation: {x: 0.031068614, y: 0.018887749, z: 0.018347947, w: 0.99917036}
+    - bone: 17
+      localRotation: {x: -0.018827897, y: 0.058046356, z: 0.05626314, w: 0.99654937}
+    - bone: 12
+      localRotation: {x: -0.5287374, y: -0.32910192, z: -0.41380808, w: 0.66399664}
+    - bone: 14
+      localRotation: {x: -0.12157346, y: 0.7137091, z: -0.4071448, w: 0.5568415}
+    - bone: 16
+      localRotation: {x: 0.03106863, y: -0.018888045, z: -0.018348306, w: 0.9991703}
+    - bone: 18
+      localRotation: {x: -0.01882797, y: -0.058045868, z: -0.056262717, w: 0.9965494}
+    plugBaseLocal: {x: -0.0035102013, y: 0.19312015, z: 0.16038775}
+    plugAxisLocal: {x: 0, y: 0.62932044, z: 0.7771459}
+    plugRotLocal: {x: -0.33380693, y: 0, z: 0, w: 0.9426415}
+    plugLengthMeters: 0.135
+    plugRadiusMeters: 0.017
+    breastPushGain: 0.28
+    breastSquishGain: 0.7
+    supportSurfaceLocalY: 0.20329848
+    undersideSquishStrength: 1
+    undersideSquishMaxMeters: 0.062
+    undersideSquishMarginMeters: 0.008
+    undersideSquishSpreadBulge: 0.65
+    undersideSquishShadeDepth: 0.26
+    followCleavage: 1
+    maxYawDeg: 42
+    groinZOffsetMeters: -0.035
 --- !u!114 &3180033440258347099
 MonoBehaviour:
   m_ObjectHideFlags: 0
