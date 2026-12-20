@@ -58,7 +58,8 @@ namespace VRGame.Editor.PipelineTools
                 const float effectiveLiftM = liftCm * 0.01f * strokeCap;
                 const int keyframeCount = 25; // 24 intervals + closing frame (index 0 == index 24)
 
-                float plugHeadwardShiftM = float.Parse(GetArg(args, "-plugHeadwardShiftCm", "7.0"), CultureInfo.InvariantCulture) * 0.01f;
+                float partnerHeadwardShiftM = float.Parse(GetArg(args, "-partnerHeadwardShiftCm", "3.2"), CultureInfo.InvariantCulture) * 0.01f;
+                float plugOnlyHeadwardShiftM = float.Parse(GetArg(args, "-plugOnlyHeadwardShiftCm", "3.0"), CultureInfo.InvariantCulture) * 0.01f;
                 float plugMinAxisZ = float.Parse(GetArg(args, "-plugMinAxisZ", "0.05"), CultureInfo.InvariantCulture);
                 float footSpreadHalfX = float.Parse(GetArg(args, "-footSpreadHalfX", "0.275"), CultureInfo.InvariantCulture);
                 float kneeOutwardDeg = float.Parse(GetArg(args, "-kneeOutwardDeg", "10.0"), CultureInfo.InvariantCulture);
@@ -145,13 +146,13 @@ namespace VRGame.Editor.PipelineTools
                                 charGo, animator,
                                 out refPlugBase, out refPlugTip, out refPlugAxis,
                                 out refPlugRad, out refPlugLen);
-                            // Prevent plug axis from leaning back (-Z) into Milltina's sternum, and shift headward (+Z)
+                            // Prevent plug axis from leaning back (-Z) into Milltina's sternum
                             refPlugAxis.x = 0f;
                             if (refPlugAxis.z < plugMinAxisZ) refPlugAxis.z = plugMinAxisZ;
                             if (refPlugAxis.y < 0.2f) refPlugAxis.y = 1.0f;
                             refPlugAxis.Normalize();
-                            Vector3 headwardShift = new Vector3(0f, 0f, plugHeadwardShiftM);
-                            refPlugBase += headwardShift;
+                            Vector3 partnerShift = new Vector3(0f, 0f, partnerHeadwardShiftM);
+                            refPlugBase += partnerShift;
                             refPlugTip = refPlugBase + refPlugAxis * refPlugLen;
                             if (unifyPartnerAcrossVariants)
                             {
@@ -168,7 +169,7 @@ namespace VRGame.Editor.PipelineTools
                         var cfg = SupinePartnerForearmBridgeSolver.Config.Default;
                         cfg.PlugBaseEmbedMeters = plugBaseEmbed;
                         cfg.FootSpreadHalfX = footSpreadHalfX;
-                        cfg.FootZOffsetFromElbow = -0.045f + plugHeadwardShiftM;
+                        cfg.FootZOffsetFromElbow = -0.045f + partnerHeadwardShiftM;
                         cfg.KneeOutwardDeg = kneeOutwardDeg;
                         cfg.KneeOutwardHighDeg = kneeOutwardHighDeg;
                         cfg.UseTargetPlugAnchor = true;
@@ -185,10 +186,47 @@ namespace VRGame.Editor.PipelineTools
                         if (solver == null || solver.PartnerAnimator == null)
                             throw new InvalidOperationException($"SupinePartnerForearmBridgeSolver failed on {vTag}.");
 
-                        // 3) Anchor plug rigidly to partner's Hips at the calibrated lowest pose
+                        // 3) Anchor plug rigidly to partner's Hips at the calibrated lowest pose,
+                        //    shifting ONLY the plug attachment point headward (+Z) on the fixed partner body!
                         solver.ApplyLowestPose();
+                        Vector3 attachedPlugBase = refPlugBase + new Vector3(0f, 0f, plugOnlyHeadwardShiftM);
+                        if (Mathf.Abs(plugOnlyHeadwardShiftM) > 1e-4f && spawnRes.Renderers != null && spawnRes.Renderers.Length > 0)
+                        {
+                            // Keep plug root flush (embedded by plugBaseEmbed) on the partner's skin at the shifted (x, z)
+                            var pSurfBake = new Mesh { hideFlags = HideFlags.HideAndDontSave };
+                            float bestSurfY = float.NegativeInfinity;
+                            try
+                            {
+                                foreach (var ps in spawnRes.Renderers)
+                                {
+                                    if (ps == null) continue;
+                                    ps.BakeMesh(pSurfBake, true);
+                                    var pv = pSurfBake.vertices;
+                                    Matrix4x4 pL2W = ps.transform.localToWorldMatrix;
+                                    for (int vi = 0; vi < pv.Length; vi++)
+                                    {
+                                        Vector3 wp = pL2W.MultiplyPoint3x4(pv[vi]);
+                                        if (Mathf.Abs(wp.x - attachedPlugBase.x) <= 0.018f &&
+                                            Mathf.Abs(wp.z - attachedPlugBase.z) <= 0.018f &&
+                                            wp.y > 0.10f && wp.y < 0.35f)
+                                        {
+                                            if (wp.y > bestSurfY) bestSurfY = wp.y;
+                                        }
+                                    }
+                                }
+                            }
+                            finally { UnityEngine.Object.DestroyImmediate(pSurfBake); }
+                            if (bestSurfY > 0.10f)
+                            {
+                                attachedPlugBase.y = bestSurfY - plugBaseEmbed;
+                                Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                                    "FOREARM_CALIB_PLUG_ATTACH[{0}]: PartnerRefZ={1:F3} PlugOnlyShift=+{2:F1}cm AttachedBase=({3:F3},{4:F3},{5:F3}) PartnerSurfY={6:F3}",
+                                    vTag, refPlugBase.z, plugOnlyHeadwardShiftM * 100f,
+                                    attachedPlugBase.x, attachedPlugBase.y, attachedPlugBase.z, bestSurfY));
+                            }
+                        }
                         tmpPlugRoot = new GameObject("__CalibForearmBridgePlug");
-                        tmpPlugRoot.transform.position = refPlugBase;
+                        tmpPlugRoot.transform.position = attachedPlugBase;
                         tmpPlugRoot.transform.rotation = Quaternion.LookRotation(refPlugAxis, Vector3.forward);
                         Transform pHips = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.Hips);
                         if (pHips != null)
@@ -1107,12 +1145,11 @@ namespace VRGame.Editor.PipelineTools
                 tempFramesDir = Path.Combine(projectRoot, "work_unity", "previews", "_tmp_seiza008_rt_" + Guid.NewGuid().ToString("N").Substring(0, 8));
                 Directory.CreateDirectory(tempFramesDir);
 
-                // Fixed camera targets
-                Vector3 plugBase0 = flgCtrl.LastPlugBaseWorld;
-                Vector3 plugTip0 = flgCtrl.LastPlugTipWorld;
+                // Fixed camera targets anchored to Milltina root so plug-only shifts remain visually obvious
+                Vector3 millPos0 = charGo.transform.position;
                 Vector3 bMid0 = 0.5f * (ctrl.breastLeft.position + ctrl.breastRight.position);
-                Vector3 fullCenter = new Vector3(plugBase0.x, 0.34f, plugBase0.z + 0.02f);
-                Vector3 cleavClose = new Vector3(plugBase0.x, 0.5f * (plugBase0.y + plugTip0.y) + 0.01f, 0.5f * (plugBase0.z + bMid0.z));
+                Vector3 fullCenter = new Vector3(millPos0.x, 0.34f, millPos0.z - 0.04f);
+                Vector3 cleavClose = new Vector3(millPos0.x, 0.31f, bMid0.z + 0.02f);
 
                 void RenderPanel(int colIdx, int rowFromTop, Vector3 target, float azDeg, float elDeg, float dist, string label)
                 {
