@@ -4,6 +4,7 @@ using System.IO;
 using System.Text;
 using TMPro;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.TextCore.LowLevel;
 using UnityEngine.UI;
@@ -1314,7 +1315,209 @@ namespace VRGame.Editor.PipelineTools
 
         #endregion
 
+        #region 6. Preview Still Capture (-Graphics Required)
+
+        public static void CaptureSettingsUiPreviewImageBatch()
+        {
+            string prefabPath = GetArg("-prefabPath", DefaultPrefabPath);
+            string outputPng = GetArg("-outputPng", "work_unity/previews/settings_ui_tab0_v01.png");
+            int width = ParseIntArg("-width", 1280);
+            int height = ParseIntArg("-height", 720);
+            int tabIndex = ParseIntArg("-tabIndex", 0);
+            int sceneIndex = ParseIntArg("-sceneIndex", 2); // 膝上
+            int motionSlotIndex = ParseIntArg("-motionSlotIndex", 1); // モーション 2
+            float bpm = ParseFloatArg("-bpm", 120f);
+
+            try
+            {
+                string json = CaptureSettingsUiPreviewImage(
+                    prefabPath, outputPng, width, height, tabIndex, sceneIndex, motionSlotIndex, bpm);
+                Debug.Log("RESULT_JSON:" + json);
+                EditorApplication.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"SETTINGS_UI_PREVIEW_ERROR: {ex}");
+                Debug.Log($"RESULT_JSON:{{\"ok\":false,\"error\":\"{EscapeJson(ex.Message)}\"}}");
+                EditorApplication.Exit(1);
+            }
+        }
+
+        private static string CaptureSettingsUiPreviewImage(
+            string prefabPath,
+            string outputPng,
+            int width,
+            int height,
+            int tabIndex,
+            int sceneIndex,
+            int motionSlotIndex,
+            float bpm)
+        {
+            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
+            if (prefab == null)
+                throw new FileNotFoundException($"Prefab not found at '{prefabPath}'.");
+
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+
+            GameObject instance = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
+            instance.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+
+            var ctrl = instance.GetComponent<SettingsMenuController>();
+            if (ctrl == null)
+                throw new InvalidOperationException("SettingsMenuController missing on prefab.");
+
+            ctrl.InitializeState();
+            ctrl.SelectTab(tabIndex);
+            ctrl.SelectScene(sceneIndex, applyDefaultMotion: false);
+            ctrl.SelectMotionSlot(motionSlotIndex);
+            ctrl.SetBpm(bpm);
+
+            // Force all layout groups & dynamic Japanese TMP SDF glyph rasterization before camera render
+            Canvas canvas = instance.GetComponentInChildren<Canvas>(true);
+            if (canvas == null)
+                throw new InvalidOperationException("Canvas missing on prefab.");
+
+            RectTransform[] allRects = instance.GetComponentsInChildren<RectTransform>(true);
+            for (int i = allRects.Length - 1; i >= 0; i--)
+                LayoutRebuilder.ForceRebuildLayoutImmediate(allRects[i]);
+            Canvas.ForceUpdateCanvases();
+
+            TMP_Text[] allTexts = instance.GetComponentsInChildren<TMP_Text>(false);
+            int renderedTmpCount = 0;
+            int totalTmpVerts = 0;
+            int missingTmpChars = 0;
+            for (int i = 0; i < allTexts.Length; i++)
+            {
+                TMP_Text t = allTexts[i];
+                if (t == null || !t.gameObject.activeInHierarchy) continue;
+                t.ForceMeshUpdate(ignoreActiveState: false, forceTextReparsing: true);
+                int chars = t.textInfo != null ? t.textInfo.characterCount : 0;
+                int verts = 0;
+                if (t.textInfo != null && t.textInfo.meshInfo != null)
+                {
+                    for (int m = 0; m < t.textInfo.meshInfo.Length; m++)
+                        verts += t.textInfo.meshInfo[m].vertexCount;
+                }
+                if (chars > 0)
+                {
+                    renderedTmpCount++;
+                    totalTmpVerts += verts;
+                    if (verts == 0) missingTmpChars += chars;
+                }
+            }
+            Canvas.ForceUpdateCanvases();
+
+            // Studio backdrop camera facing the World Space Canvas (+Z)
+            var camGo = new GameObject("UiPreviewCamera");
+            Camera cam = camGo.AddComponent<Camera>();
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            Color bgCol = new Color(0.145f, 0.125f, 0.108f, 1f);
+            cam.backgroundColor = bgCol;
+            cam.orthographic = true;
+            cam.orthographicSize = 0.34f;
+            cam.nearClipPlane = 0.05f;
+            cam.farClipPlane = 10f;
+            cam.transform.SetPositionAndRotation(new Vector3(0f, 0f, -2.0f), Quaternion.identity);
+            canvas.worldCamera = cam;
+
+            var rt = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32);
+            rt.antiAliasing = 4;
+            rt.Create();
+
+            Texture2D tex = null;
+            try
+            {
+                cam.targetTexture = rt;
+                cam.Render();
+
+                RenderTexture prev = RenderTexture.active;
+                RenderTexture.active = rt;
+                tex = new Texture2D(width, height, TextureFormat.RGB24, false);
+                tex.ReadPixels(new Rect(0, 0, width, height), 0, 0);
+                tex.Apply();
+                RenderTexture.active = prev;
+
+                Color32[] px = tex.GetPixels32();
+                double lumaSum = 0.0;
+                int nonBgCount = 0;
+                int goldCount = 0;
+                int brightTextCount = 0;
+                byte bgR = (byte)Mathf.RoundToInt(bgCol.r * 255f);
+                byte bgG = (byte)Mathf.RoundToInt(bgCol.g * 255f);
+                byte bgB = (byte)Mathf.RoundToInt(bgCol.b * 255f);
+
+                for (int i = 0; i < px.Length; i++)
+                {
+                    Color32 c = px[i];
+                    double luma = (0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b) / 255.0;
+                    lumaSum += luma;
+
+                    int diffBg = Math.Abs(c.r - bgR) + Math.Abs(c.g - bgG) + Math.Abs(c.b - bgB);
+                    if (diffBg > 12) nonBgCount++;
+
+                    if (c.r > 175 && c.g > 150 && c.b < 155 && (c.r - c.b) > 40)
+                        goldCount++;
+                    if (luma > 0.65)
+                        brightTextCount++;
+                }
+
+                double meanLuma = lumaSum / Math.Max(1, px.Length);
+                double nonBgRatio = nonBgCount / (double)Math.Max(1, px.Length);
+                double goldRatio = goldCount / (double)Math.Max(1, px.Length);
+                double brightTextRatio = brightTextCount / (double)Math.Max(1, px.Length);
+
+                string fullOutPath = Path.IsPathRooted(outputPng)
+                    ? outputPng
+                    : Path.GetFullPath(Path.Combine(Application.dataPath, "../..", outputPng));
+                Directory.CreateDirectory(Path.GetDirectoryName(fullOutPath) ?? ".");
+                byte[] pngBytes = tex.EncodeToPNG();
+                File.WriteAllBytes(fullOutPath, pngBytes);
+
+                bool ok = renderedTmpCount > 0 && totalTmpVerts > 0 && missingTmpChars == 0 && nonBgRatio > 0.30 && goldRatio > 0.002 && brightTextRatio > 0.005;
+
+                Debug.Log(
+                    $"SETTINGS_UI_PREVIEW_DIAG: ok={ok} out={outputPng} size={width}x{height} bytes={pngBytes.Length} " +
+                    $"tmpTexts={renderedTmpCount} tmpVerts={totalTmpVerts} missingTmpChars={missingTmpChars} " +
+                    $"meanLuma={meanLuma:F3} nonBgRatio={nonBgRatio:F3} goldRatio={goldRatio:F4} brightTextRatio={brightTextRatio:F4}");
+
+                return
+                    $"{{\"ok\":{(ok ? "true" : "false")}," +
+                    $"\"outputPng\":\"{EscapeJson(outputPng)}\"," +
+                    $"\"width\":{width},\"height\":{height}," +
+                    $"\"bytes\":{pngBytes.Length}," +
+                    $"\"renderedTmpCount\":{renderedTmpCount}," +
+                    $"\"totalTmpVerts\":{totalTmpVerts}," +
+                    $"\"missingTmpChars\":{missingTmpChars}," +
+                    $"\"meanLuma\":{meanLuma:F3}," +
+                    $"\"nonBgRatio\":{nonBgRatio:F3}," +
+                    $"\"goldRatio\":{goldRatio:F4}," +
+                    $"\"brightTextRatio\":{brightTextRatio.ToString("F4", System.Globalization.CultureInfo.InvariantCulture)}}}";
+            }
+            finally
+            {
+                cam.targetTexture = null;
+                rt.Release();
+                UnityEngine.Object.DestroyImmediate(rt);
+                if (tex != null) UnityEngine.Object.DestroyImmediate(tex);
+            }
+        }
+
+        #endregion
+
         #region Helpers
+
+        private static int ParseIntArg(string name, int defaultValue)
+        {
+            string s = GetArg(name, null);
+            return int.TryParse(s, out int v) ? v : defaultValue;
+        }
+
+        private static float ParseFloatArg(string name, float defaultValue)
+        {
+            string s = GetArg(name, null);
+            return float.TryParse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float v)
+                ? v : defaultValue;
+        }
 
         private static string GetArg(string name, string defaultValue)
         {
