@@ -110,6 +110,7 @@
     gpz_press = max(gpz_press, GPZ_RealDent(gpzP, input.normalOS, input.uv0)); \
     gpz_press = max(gpz_press, GPZ_RealFollow(gpzP, input.normalOS, input.tangentOS, input.uv6, input.uv7)); \
     gpz_shade = GPZ_Squish(gpzP, input.normalOS, input.uv0); \
+    gpz_shade = max(gpz_shade, GPZ_BodyContourSquish(gpzP, input.normalOS, input.uv0)); \
     gpz_press = max(gpz_press, GPZ_Touch(gpzP, input.normalOS, input.uv0, gpz_touch0, gpz_touch1)); \
     positionOS.xyz = GPZ_Uzumore(gpzP, input.normalOS, uvMain); \
     GPZ_RealSkin(positionOS.xyz, input.normalOS, input.uv6, input.uv7);
@@ -834,8 +835,98 @@ float GPZ_Squish(inout float3 pOS, inout float3 nOS, float2 uv0)
 #endif
     return shade;
 }
+
+float GPZ_BodyCapSMin(float a, float b, float k)
+{
+    float h = saturate(0.5 + 0.5 * (b - a) / max(k, 1e-4));
+    return lerp(b, a, h) - k * h * (1.0 - h);
+}
+
+float GPZ_BodyCapSDF(float3 p, int capCount, float smoothK)
+{
+    float d = 1e4;
+    [loop] for (int i = 0; i < 8; i++)
+    {
+        if (i >= capCount) break;
+        float3 a = _GPZ_BodyCapA[i].xyz;
+        float3 b = _GPZ_BodyCapB[i].xyz;
+        float  r = _GPZ_BodyCapB[i].w;
+        float3 pa = p - a;
+        float3 ba = b - a;
+        float  h = saturate(dot(pa, ba) / max(dot(ba, ba), 1e-6));
+        float  di = length(pa - ba * h) - r;
+        d = (i == 0) ? di : GPZ_BodyCapSMin(d, di, smoothK);
+    }
+    return d;
+}
+
+float GPZ_BodyContourSquish(inout float3 pOS, inout float3 nOS, float2 uv0)
+{
+    int capCount = clamp((int)round(_GPZ_BodyCapParams.x), 0, 8);
+    if (capCount <= 0) return 0;
+
+    float mask = LIL_SAMPLE_2D_LOD(_GPZ_Mask, lil_sampler_linear_repeat, uv0, 0).r;
+    if (mask <= 0.001) return 0;
+
+    float soft = max(_GPZ_BodyCapParams.y, 0.004);
+    float smoothK = max(_GPZ_BodyCapParams.z, 0.005);
+    float maxSpread = max(_GPZ_BodyCapParams.w, 0.0);
+    float spreadGain = _GPZ_BodyCapSpread.x;
+    float normalBlend = saturate(_GPZ_BodyCapSpread.y);
+    float shadeDepth = max(_GPZ_BodyCapSpread.z, 0.005);
+    float breastMidX = _GPZ_BodyCapSpread.w;
+
+    float3 pW = lilTransformOStoWS(pOS);
+    float  d0 = GPZ_BodyCapSDF(pW, capCount, smoothK);
+    float  pen = -d0;
+    float  gate = smoothstep(-soft * 2.2, 0.0, pen);
+    if (gate <= 1e-5) return 0;
+
+    float  e = 0.0025;
+    float3 grad = float3(
+        GPZ_BodyCapSDF(pW + float3(e, 0, 0), capCount, smoothK) - GPZ_BodyCapSDF(pW - float3(e, 0, 0), capCount, smoothK),
+        GPZ_BodyCapSDF(pW + float3(0, e, 0), capCount, smoothK) - GPZ_BodyCapSDF(pW - float3(0, e, 0), capCount, smoothK),
+        GPZ_BodyCapSDF(pW + float3(0, 0, e), capCount, smoothK) - GPZ_BodyCapSDF(pW - float3(0, 0, e), capCount, smoothK));
+    float  gLen = length(grad);
+    float3 N = (gLen > 1e-5) ? (grad / gLen) : float3(0, 0, -1);
+
+    // Monotonic C-infinity contact push (strictly >= pen when pen > 0, never fades out or pops back!)
+    float smoothPen = 0.5 * (pen + sqrt(pen * pen + soft * soft)) * gate;
+    float push = smoothPen * mask;
+    if (push <= 1e-6) return 0;
+
+    // Gentle, anatomically capped per-breast tangent-plane flesh spread wrapping along partner's body contour
+    float3 pNew = pW + N * push;
+    if (maxSpread > 1e-5 && spreadGain > 1e-5)
+    {
+        float dxMid = pW.x - breastMidX;
+        float sideFrac = saturate(abs(dxMid) / 0.045) * (dxMid >= 0.0 ? 1.0 : -1.0);
+        float3 prefDir = float3(sideFrac * 0.88, 0.30, 0.0);
+        float3 tang = prefDir - N * dot(prefDir, N);
+        float  tLen = length(tang);
+        if (tLen > 1e-4)
+        {
+            float spreadMag = maxSpread * tanh((push * spreadGain) / maxSpread) * mask;
+            pNew += (tang / tLen) * spreadMag;
+            // Safety tangent projection so tangential wrap stays strictly outside curved partner surface
+            float d2 = GPZ_BodyCapSDF(pNew, capCount, smoothK);
+            if (d2 < 0.0) pNew += N * (-d2 * mask);
+        }
+    }
+
+    pOS = lilTransformWStoOS(pNew);
+#if defined(GPZ_VERTEX_NORMAL)
+    float  len = max(length(nOS), 1e-6);
+    float3 nW = normalize(mul((float3x3)LIL_MATRIX_M, nOS));
+    float  contact01 = saturate(push / max(soft * 1.6, 1e-4));
+    nW = normalize(lerp(nW, -N, contact01 * normalBlend * mask));
+    nOS = normalize(mul(nW, (float3x3)LIL_MATRIX_M)) * len;
+#endif
+    return saturate(push / shadeDepth) * mask;
+}
 #else
     #define GPZ_Squish(p, n, uv) 0.0
+    #define GPZ_BodyContourSquish(p, n, uv) 0.0
 #endif
 
 #if defined(GPZ_USE_TOUCH)

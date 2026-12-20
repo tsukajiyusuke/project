@@ -201,6 +201,126 @@ namespace VRGame.SoftBody
             externalFrontWallSquishEnabled = false;
         }
 
+        [Header("External 3D Body-Contour Multi-Capsule Breast Squish (Partner Torso/Pelvis/Thighs)")]
+        public bool externalBodyContourEnabled = false;
+        private int _extBodyCapCount = 0;
+        private readonly Vector4[] _extBodyCapA = new Vector4[8];
+        private readonly Vector4[] _extBodyCapB = new Vector4[8];
+        private float _extBodySoftnessM = 0.014f;
+        private float _extBodySmoothK = 0.028f;
+        private float _extBodyMaxSpreadM = 0.012f;
+        private float _extBodySpreadGain = 0.28f;
+        private float _extBodyNormalBlend = 0.65f;
+        private float _extBodyShadeDepthM = 0.032f;
+
+        public void SetExternalBodyContourCapsules(
+            Vector4[] capA,
+            Vector4[] capB,
+            int count,
+            float softnessMeters = 0.014f,
+            float smoothK = 0.028f,
+            float maxSpreadMeters = 0.012f,
+            float spreadGain = 0.28f,
+            float normalBlend = 0.65f,
+            float shadeDepthMeters = 0.032f)
+        {
+            int n = (capA != null && capB != null) ? Mathf.Clamp(Mathf.Min(count, Mathf.Min(capA.Length, capB.Length)), 0, 8) : 0;
+            _extBodyCapCount = n;
+            externalBodyContourEnabled = n > 0;
+            for (int i = 0; i < 8; i++)
+            {
+                _extBodyCapA[i] = i < n ? capA[i] : Vector4.zero;
+                _extBodyCapB[i] = i < n ? capB[i] : Vector4.zero;
+            }
+            _extBodySoftnessM = Mathf.Clamp(softnessMeters, 0.004f, 0.040f);
+            _extBodySmoothK = Mathf.Clamp(smoothK, 0.005f, 0.080f);
+            _extBodyMaxSpreadM = Mathf.Clamp(maxSpreadMeters, 0.0f, 0.025f);
+            _extBodySpreadGain = Mathf.Clamp(spreadGain, 0.0f, 0.60f);
+            _extBodyNormalBlend = Mathf.Clamp01(normalBlend);
+            _extBodyShadeDepthM = Mathf.Clamp(shadeDepthMeters, 0.008f, 0.080f);
+        }
+
+        public void ClearExternalBodyContourCapsules()
+        {
+            externalBodyContourEnabled = false;
+            _extBodyCapCount = 0;
+        }
+
+        public static float EvaluateBodyCapSDF(Vector3 p, Vector4[] capA, Vector4[] capB, int capCount, float smoothK)
+        {
+            float d = 1e4f;
+            float k = Mathf.Max(smoothK, 1e-4f);
+            for (int i = 0; i < capCount; i++)
+            {
+                Vector3 a = new Vector3(capA[i].x, capA[i].y, capA[i].z);
+                Vector3 b = new Vector3(capB[i].x, capB[i].y, capB[i].z);
+                float r = capB[i].w;
+                Vector3 pa = p - a;
+                Vector3 ba = b - a;
+                float h = Mathf.Clamp01(Vector3.Dot(pa, ba) / Mathf.Max(Vector3.Dot(ba, ba), 1e-6f));
+                float di = (pa - ba * h).magnitude - r;
+                if (i == 0) d = di;
+                else
+                {
+                    float s = Mathf.Clamp01(0.5f + 0.5f * (di - d) / k);
+                    d = Mathf.Lerp(di, d, s) - k * s * (1f - s);
+                }
+            }
+            return d;
+        }
+
+        public static Vector3 EvaluateBodyContourSquishWorld(
+            Vector3 pW,
+            Vector4[] capA,
+            Vector4[] capB,
+            int capCount,
+            float softnessM,
+            float smoothK,
+            float maxSpreadM,
+            float spreadGain,
+            float breastMidX,
+            out float outPushMeters)
+        {
+            outPushMeters = 0f;
+            if (capCount <= 0 || capA == null || capB == null) return pW;
+            float soft = Mathf.Max(softnessM, 0.004f);
+            float k = Mathf.Max(smoothK, 0.005f);
+            float d0 = EvaluateBodyCapSDF(pW, capA, capB, capCount, k);
+            float pen = -d0;
+            float tGate = Mathf.Clamp01((pen + soft * 2.2f) / (soft * 2.2f));
+            float gate = tGate * tGate * (3f - 2f * tGate);
+            if (gate <= 1e-5f) return pW;
+
+            const float e = 0.0025f;
+            Vector3 grad = new Vector3(
+                EvaluateBodyCapSDF(pW + new Vector3(e, 0f, 0f), capA, capB, capCount, k) - EvaluateBodyCapSDF(pW - new Vector3(e, 0f, 0f), capA, capB, capCount, k),
+                EvaluateBodyCapSDF(pW + new Vector3(0f, e, 0f), capA, capB, capCount, k) - EvaluateBodyCapSDF(pW - new Vector3(0f, e, 0f), capA, capB, capCount, k),
+                EvaluateBodyCapSDF(pW + new Vector3(0f, 0f, e), capA, capB, capCount, k) - EvaluateBodyCapSDF(pW - new Vector3(0f, 0f, e), capA, capB, capCount, k));
+            Vector3 N = grad.sqrMagnitude > 1e-10f ? grad.normalized : Vector3.back;
+
+            float push = 0.5f * (pen + Mathf.Sqrt(pen * pen + soft * soft)) * gate;
+            if (push <= 1e-6f) return pW;
+            outPushMeters = push;
+
+            Vector3 pNew = pW + N * push;
+            if (maxSpreadM > 1e-5f && spreadGain > 1e-5f)
+            {
+                float dxMid = pW.x - breastMidX;
+                float sideFrac = Mathf.Clamp01(Mathf.Abs(dxMid) / 0.045f) * (dxMid >= 0f ? 1f : -1f);
+                Vector3 prefDir = new Vector3(sideFrac * 0.88f, 0.30f, 0f);
+                Vector3 tang = prefDir - N * Vector3.Dot(prefDir, N);
+                float tLen = tang.magnitude;
+                if (tLen > 1e-4f)
+                {
+                    float spreadMag = maxSpreadM * (float)System.Math.Tanh((push * spreadGain) / maxSpreadM);
+                    pNew += (tang / tLen) * spreadMag;
+                    float d2 = EvaluateBodyCapSDF(pNew, capA, capB, capCount, k);
+                    if (d2 < 0f) pNew += N * (-d2);
+                }
+            }
+            return pNew;
+        }
+
         public void SetExternalUndersideSquishPlane(
             bool enabled,
             float planeY = 0.20f,
@@ -402,6 +522,10 @@ namespace VRGame.SoftBody
         private static readonly int IdSquishLocal = Shader.PropertyToID("_GPZ_SquishLocal");
         private static readonly int IdSquishLocalB = Shader.PropertyToID("_GPZ_SquishLocalB");
         private static readonly int IdSquishLocalD = Shader.PropertyToID("_GPZ_SquishLocalD");
+        private static readonly int IdBodyCapParams = Shader.PropertyToID("_GPZ_BodyCapParams");
+        private static readonly int IdBodyCapSpread = Shader.PropertyToID("_GPZ_BodyCapSpread");
+        private static readonly int IdBodyCapA = Shader.PropertyToID("_GPZ_BodyCapA");
+        private static readonly int IdBodyCapB = Shader.PropertyToID("_GPZ_BodyCapB");
 
         private MaterialPropertyBlock _mpb;
         private readonly Matrix4x4[] _touchSelfMats = new Matrix4x4[9];
@@ -1429,6 +1553,19 @@ namespace VRGame.SoftBody
             _mpb.SetVector(IdSquishLocal, new Vector4(0f, 0f, 0f, farDepthA));
             _mpb.SetVector(IdSquishLocalB, new Vector4(0f, 0f, 0f, farDepthB));
             _mpb.SetVector(IdSquishLocalD, new Vector4(0f, 0f, 0f, 0.14f));
+
+            if (externalBodyContourEnabled && _extBodyCapCount > 0)
+            {
+                _mpb.SetVector(IdBodyCapParams, new Vector4(_extBodyCapCount, _extBodySoftnessM, _extBodySmoothK, _extBodyMaxSpreadM));
+                _mpb.SetVector(IdBodyCapSpread, new Vector4(_extBodySpreadGain, _extBodyNormalBlend, _extBodyShadeDepthM, breastMidWorld.x));
+                _mpb.SetVectorArray(IdBodyCapA, _extBodyCapA);
+                _mpb.SetVectorArray(IdBodyCapB, _extBodyCapB);
+            }
+            else
+            {
+                _mpb.SetVector(IdBodyCapParams, Vector4.zero);
+                _mpb.SetVector(IdBodyCapSpread, Vector4.zero);
+            }
 
             bodySkinnedMesh.SetPropertyBlock(_mpb);
         }

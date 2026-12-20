@@ -193,7 +193,11 @@
     uniform float4x4 _VRChatContact_Transforms_GPZ_RealLHR[9]; \
     uniform float4 _VRChatContact_Data_GPZ_RealLHR[9]; \
     uniform float4x4 _VRChatContact_Transforms_GPZ_RealJ[9]; \
-    uniform float4 _VRChatContact_Data_GPZ_RealJ[9];
+    uniform float4 _VRChatContact_Data_GPZ_RealJ[9]; \
+    uniform float4 _GPZ_BodyCapParams; \
+    uniform float4 _GPZ_BodyCapSpread; \
+    uniform float4 _GPZ_BodyCapA[8]; \
+    uniform float4 _GPZ_BodyCapB[8];
 
 #define LIL_REQUIRE_APP_POSITION
 #define LIL_REQUIRE_APP_TEXCOORD0

@@ -115,6 +115,7 @@ namespace VRGame.Editor.PipelineTools
                     }
                 }
                 bool enableFrontWallBreastSquish = string.Equals(GetArg(args, "-enableFrontWallBreastSquish", "false"), "true", StringComparison.OrdinalIgnoreCase);
+                bool useBodyContourSquish = string.Equals(GetArg(args, "-useBodyContourSquish", "true"), "true", StringComparison.OrdinalIgnoreCase);
                 float frontWallMarginM = float.Parse(GetArg(args, "-frontWallMarginMm", "3.0"), CultureInfo.InvariantCulture) * 0.001f;
                 float handStopMarginM = float.Parse(GetArg(args, "-handStopMarginMm", "2.5"), CultureInfo.InvariantCulture) * 0.001f;
                 float frontWallSpreadBulge = float.Parse(GetArg(args, "-frontWallSpreadBulge", "0.62"), CultureInfo.InvariantCulture);
@@ -894,6 +895,7 @@ namespace VRGame.Editor.PipelineTools
                             gpz.activeSocketMode = mode;
                             gpz.ClearExternalDentOverride();
                             gpz.ClearExternalFrontWallSquishPlane();
+                            gpz.ClearExternalBodyContourCapsules();
                             EvaluateMotionPoseAt(0.0, float.IsNaN(cachedUprightKneelHipsY));
                             foreach (var sp in springBones) if (sp != null) sp.Setup(force: true);
                             ctrl.ResetSimulationState();
@@ -1401,11 +1403,145 @@ namespace VRGame.Editor.PipelineTools
                         //      before touching the partner's curved 3D body while torso advances & squishes breasts!
                         float activeFrontWallPlaneZ = 999f;
                         float measuredPartnerFrontWallZ = 999f;
+                        Vector4[] activeBodyCapA = null;
+                        Vector4[] activeBodyCapB = null;
+                        int activeBodyCapCount = 0;
+                        const float bodyCapSoftM = 0.008f;
+                        const float bodyCapSmoothK = 0.026f;
+                        const float bodyCapMaxSpreadM = 0.012f;
+                        const float bodyCapSpreadGain = 0.28f;
                         bool activeLateralObstacleGuard = enableLateralPartnerGuard && recMode == HandContactMode.LateralArmSqueeze && pClosedPos.Count > 0;
                         if (enableFrontWallBreastSquish && pClosedPos.Count > 0 && bodySmr != null && millBreastVertIdxs.Count > 0)
                         {
-                            // Sample 24 evenly-spaced frames across the full motion cycle so the calibrated front wall
-                            // guarantees P=0 & >=frontWallMarginMm at EVERY breast height/phase (not just max-Z frame).
+                            if (useBodyContourSquish)
+                            {
+                                // Fit 8 anatomical smooth-min 3D capsules (pelvis, left/right abdomen, upper torso, left/right spread thighs)
+                                // directly to the partner's LIVE bones & closed front skin mesh so PlusXL breasts conform organically
+                                // along the partner's curved 3D body with ZERO invisible flat wall & ZERO mesh folding!
+                                var pAnim = partnerGo != null ? partnerGo.GetComponentInChildren<Animator>(true) : null;
+                                Transform pHips = pAnim != null ? pAnim.GetBoneTransform(HumanBodyBones.Hips) : null;
+                                Transform pChest = pAnim != null ? (pAnim.GetBoneTransform(HumanBodyBones.Chest) ?? pAnim.GetBoneTransform(HumanBodyBones.Spine)) : null;
+                                Transform pLUL = pAnim != null ? pAnim.GetBoneTransform(HumanBodyBones.LeftUpperLeg) : null;
+                                Transform pLLL = pAnim != null ? pAnim.GetBoneTransform(HumanBodyBones.LeftLowerLeg) : null;
+                                Transform pRUL = pAnim != null ? pAnim.GetBoneTransform(HumanBodyBones.RightUpperLeg) : null;
+                                Transform pRLL = pAnim != null ? pAnim.GetBoneTransform(HumanBodyBones.RightLowerLeg) : null;
+                                if (pHips != null && pChest != null && pLUL != null && pLLL != null && pRUL != null && pRLL != null)
+                                {
+                                    float cx = pHips.position.x, cz = pHips.position.z, hy = pHips.position.y, cy = pChest.position.y;
+                                    float cLowY = pDiag.CrotchApexWorld.y + 0.005f;
+                                    float abTopY = Mathf.Min(cy + 0.02f, 0.72f);
+                                    float abMidZ = 0.5f * (pHips.position.z + pChest.position.z);
+                                    activeBodyCapA = new Vector4[8];
+                                    activeBodyCapB = new Vector4[8];
+                                    activeBodyCapCount = 8;
+                                    // 0: Center Pelvis/LowerBelly, 1-2: L/R Pelvis/Hips, 3: Center MidBelly, 4-5: L/R Waist, 6-7: L/R Spread Thighs (bone-centered)
+                                    Vector3[] segA = new Vector3[8] {
+                                        new Vector3(cx, cLowY, cz + 0.008f),
+                                        new Vector3(cx - 0.062f, cLowY + 0.010f, cz + 0.014f),
+                                        new Vector3(cx + 0.062f, cLowY + 0.010f, cz + 0.014f),
+                                        new Vector3(cx, hy + 0.06f, abMidZ + 0.008f),
+                                        new Vector3(cx - 0.068f, hy + 0.06f, abMidZ + 0.014f),
+                                        new Vector3(cx + 0.068f, hy + 0.06f, abMidZ + 0.014f),
+                                        pLUL.position + new Vector3(0f, 0f, 0.010f),
+                                        pRUL.position + new Vector3(0f, 0f, 0.010f)
+                                    };
+                                    Vector3[] segB = new Vector3[8] {
+                                        new Vector3(cx, hy + 0.06f, cz + 0.008f),
+                                        new Vector3(cx - 0.066f, hy + 0.06f, cz + 0.014f),
+                                        new Vector3(cx + 0.066f, hy + 0.06f, cz + 0.014f),
+                                        new Vector3(cx, abTopY, abMidZ + 0.008f),
+                                        new Vector3(cx - 0.072f, abTopY, abMidZ + 0.014f),
+                                        new Vector3(cx + 0.072f, abTopY, abMidZ + 0.014f),
+                                        Vector3.Lerp(pLUL.position, pLLL.position, 0.68f) + new Vector3(0f, 0f, 0.010f),
+                                        Vector3.Lerp(pRUL.position, pRLL.position, 0.68f) + new Vector3(0f, 0f, 0.010f)
+                                    };
+                                    float[] capR = new float[8] { 0.036f, 0.036f, 0.036f, 0.036f, 0.036f, 0.036f, 0.036f, 0.036f };
+                                    for (int i = 0; i < 8; i++)
+                                    {
+                                        activeBodyCapA[i] = new Vector4(segA[i].x, segA[i].y, segA[i].z, 0f);
+                                        activeBodyCapB[i] = new Vector4(segB[i].x, segB[i].y, segB[i].z, capR[i]);
+                                    }
+
+                                    // Collect strictly FRONT-hemisphere partner torso/pelvis/thigh vertices in the kneeling breast contact band
+                                    var frontVerts = new List<Vector3>(2048);
+                                    for (int k = 0; k < pClosedPos.Count; k++)
+                                    {
+                                        Vector3 q = pClosedPos[k];
+                                        if (q.y < 0.28f || q.y > 0.72f) continue;
+                                        if (q.z > cz + 0.005f) continue;
+                                        if (pClosedNrm[k].z > 0.15f) continue;
+                                        float minSegD = float.MaxValue;
+                                        for (int ci = 0; ci < 8; ci++)
+                                        {
+                                            Vector3 pa = q - segA[ci], ba = segB[ci] - segA[ci];
+                                            float h = Mathf.Clamp01(Vector3.Dot(pa, ba) / Mathf.Max(Vector3.Dot(ba, ba), 1e-6f));
+                                            float sd = (pa - ba * h).magnitude;
+                                            if (sd < minSegD) minSegD = sd;
+                                        }
+                                        if (minSegD <= 0.115f) frontVerts.Add(q);
+                                    }
+
+                                    // Grow radii monotonically from inside outward (left-right symmetric) so 0-isosurface hugs real partner skin + frontWallMarginM
+                                    float fitMaxExceed = 0f;
+                                    for (int it = 0; it < 16; it++)
+                                    {
+                                        float[] maxEx = new float[8];
+                                        fitMaxExceed = 0f;
+                                        for (int k = 0; k < frontVerts.Count; k++)
+                                        {
+                                            Vector3 q = frontVerts[k];
+                                            float dSdf = GPZOpenXRContactBridge.EvaluateBodyCapSDF(q, activeBodyCapA, activeBodyCapB, 8, bodyCapSmoothK);
+                                            float ex = dSdf + frontWallMarginM;
+                                            if (ex <= 0f) continue;
+                                            if (ex > fitMaxExceed) fitMaxExceed = ex;
+                                            int bestIdx = 0;
+                                            float bestDi = float.MaxValue;
+                                            for (int ci = 0; ci < 8; ci++)
+                                            {
+                                                Vector3 pa = q - segA[ci], ba = segB[ci] - segA[ci];
+                                                float h = Mathf.Clamp01(Vector3.Dot(pa, ba) / Mathf.Max(Vector3.Dot(ba, ba), 1e-6f));
+                                                float di = (pa - ba * h).magnitude - capR[ci];
+                                                if (di < bestDi) { bestDi = di; bestIdx = ci; }
+                                            }
+                                            if (ex > maxEx[bestIdx]) maxEx[bestIdx] = ex;
+                                        }
+                                        for (int ci = 0; ci < 8; ci++)
+                                        {
+                                            if (maxEx[ci] > 0f)
+                                                capR[ci] = Mathf.Clamp(capR[ci] + maxEx[ci] * 0.65f, 0.036f, 0.128f);
+                                        }
+                                        // Enforce exact bilateral anatomical symmetry on L/R capsule pairs
+                                        float rHip = Mathf.Max(capR[1], capR[2]); capR[1] = capR[2] = rHip;
+                                        float rWaist = Mathf.Max(capR[4], capR[5]); capR[4] = capR[5] = rWaist;
+                                        float rThigh = Mathf.Max(capR[6], capR[7]); capR[6] = capR[7] = rThigh;
+                                        for (int ci = 0; ci < 8; ci++) activeBodyCapB[ci].w = capR[ci];
+                                    }
+
+                                    Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                                        "KNEEL_BODY_CAPSULES[{0}]: Count=8 Margin={1:F1}mm FrontVerts={2} FitMaxExceed={3:F2}mm RadiiMm=[{4:F0},{5:F0},{6:F0},{7:F0},{8:F0},{9:F0},{10:F0},{11:F0}]",
+                                        entry.idLabel, frontWallMarginM * 1000f, frontVerts.Count, fitMaxExceed * 1000f,
+                                        capR[0] * 1000f, capR[1] * 1000f, capR[2] * 1000f, capR[3] * 1000f,
+                                        capR[4] * 1000f, capR[5] * 1000f, capR[6] * 1000f, capR[7] * 1000f));
+                                }
+
+                                ResetClipStateAtZero();
+                                if (activeBodyCapCount > 0)
+                                {
+                                    gpz.SetExternalBodyContourCapsules(activeBodyCapA, activeBodyCapB, activeBodyCapCount, bodyCapSoftM, bodyCapSmoothK, bodyCapMaxSpreadM, bodyCapSpreadGain, 0.65f, 0.032f);
+                                    rig.SetExternalHandObstacleStop(true, EvalPartnerSignedClearanceM, handStopMarginM, 0.16f);
+                                }
+                                for (int w = 0; w < 12; w++)
+                                {
+                                    EvaluateMotionPoseAt(0.0, false);
+                                    rig.StepHandFit(dt);
+                                    foreach (var sp in springBones) if (sp != null && sp.isActiveAndEnabled) sp.ManualUpdate(dt);
+                                    ctrl.StepSoftBody(dt);
+                                    gpz.ApplyGPZContactsToRenderer();
+                                }
+                            }
+                            else
+                            {
+                            // Legacy flat-wall calibration path (-useBodyContourSquish false)
                             const int calCount = 24;
                             var calVerts = new List<Vector3[]>(calCount);
                             var calMids = new List<Vector3>(calCount);
@@ -1474,6 +1610,7 @@ namespace VRGame.Editor.PipelineTools
                                 foreach (var sp in springBones) if (sp != null && sp.isActiveAndEnabled) sp.ManualUpdate(dt);
                                 ctrl.StepSoftBody(dt);
                                 gpz.ApplyGPZContactsToRenderer();
+                            }
                             }
                         }
                         else if (activeLateralObstacleGuard)
@@ -1642,7 +1779,12 @@ namespace VRGame.Editor.PipelineTools
                                 // Periodic warm-up ending cleanly right before t = 0
                                 int warmSteps = 24;
                                 ResetClipStateAtZero();
-                                if (activeFrontWallPlaneZ < 900f)
+                                if (activeBodyCapCount > 0)
+                                {
+                                    gpz.SetExternalBodyContourCapsules(activeBodyCapA, activeBodyCapB, activeBodyCapCount, bodyCapSoftM, bodyCapSmoothK, bodyCapMaxSpreadM, bodyCapSpreadGain, 0.65f, 0.032f);
+                                    rig.SetExternalHandObstacleStop(true, EvalPartnerSignedClearanceM, handStopMarginM, 0.16f);
+                                }
+                                else if (activeFrontWallPlaneZ < 900f)
                                 {
                                     gpz.SetExternalFrontWallSquishPlane(true, activeFrontWallPlaneZ, 1.0f, 0.068f, 0.008f, frontWallSpreadBulge, 0.24f);
                                     rig.SetExternalHandObstacleStop(true, EvalPartnerSignedClearanceM, handStopMarginM, 0.16f);
@@ -1740,7 +1882,25 @@ namespace VRGame.Editor.PipelineTools
                                             if (cPen > maxPen) maxPen = cPen;
                                         }
                                         EvalPartV(millBreastVertIdxs, 2, ref vBreastMinMm, ref vBreastMaxPen);
-                                        if (activeFrontWallPlaneZ < 900f)
+                                        if (activeBodyCapCount > 0)
+                                        {
+                                            Vector3 bmW = (ctrl.breastLeft != null && ctrl.breastRight != null)
+                                                ? 0.5f * (ctrl.breastLeft.position + ctrl.breastRight.position)
+                                                : fSPos;
+                                            qPtsV.Clear();
+                                            for (int k = 0; k < millBreastVertIdxs.Count; k += 2)
+                                            {
+                                                Vector3 pDef = GPZOpenXRContactBridge.EvaluateBodyContourSquishWorld(
+                                                    fv[millBreastVertIdxs[k]], activeBodyCapA, activeBodyCapB, activeBodyCapCount,
+                                                    bodyCapSoftM, bodyCapSmoothK, bodyCapMaxSpreadM, bodyCapSpreadGain, bmW.x, out float pM);
+                                                if (pM * 1000f > vMaxFrontSquishMm) vMaxFrontSquishMm = pM * 1000f;
+                                                qPtsV.Add(pDef);
+                                            }
+                                            EvalSignedClearance(qPtsV, 1, pClosedPos, pClosedNrm, pGrid, out float bgMm, out int bgPen);
+                                            if (bgMm < vBreastGpuMinMm) vBreastGpuMinMm = bgMm;
+                                            if (bgPen > vBreastGpuMaxPen) vBreastGpuMaxPen = bgPen;
+                                        }
+                                        else if (activeFrontWallPlaneZ < 900f)
                                         {
                                             Vector3 bmW = (ctrl.breastLeft != null && ctrl.breastRight != null)
                                                 ? 0.5f * (ctrl.breastLeft.position + ctrl.breastRight.position)
@@ -1973,6 +2133,7 @@ namespace VRGame.Editor.PipelineTools
                     gpz.activeSocketMode = CleavageSocketMode.None;
                     gpz.ClearExternalDentOverride();
                     gpz.ClearExternalFrontWallSquishPlane();
+                    gpz.ClearExternalBodyContourCapsules();
                 }
 
                 if (millSmrs != null && savedRecalc != null)
