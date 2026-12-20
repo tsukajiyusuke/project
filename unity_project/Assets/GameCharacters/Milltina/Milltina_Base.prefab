@@ -16674,9 +16674,9 @@ MonoBehaviour:
     breastForwardSlideMeters: 0.014
     breastDroopPitchDeg: 4.5
     breastInwardGatherMeters: 0.011
-    breastInwardYawDeg: 19
-    breastMinSepScale: 0.77
-    breastLateralSqueeze: 0.16
+    breastInwardYawDeg: 25
+    breastMinSepScale: 0.72
+    breastLateralSqueeze: 0.18
     strokeCycles: 3
     frames:
     - partnerRootLocalPos: {x: -0.009403697, y: 0.12258806, z: -0.7660568}
