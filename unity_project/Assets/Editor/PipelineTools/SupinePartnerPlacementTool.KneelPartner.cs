@@ -104,6 +104,16 @@ namespace VRGame.Editor.PipelineTools
                 bool uprightKneelMilltina = string.Equals(GetArg(args, "-uprightKneelMilltina", "false"), "true", StringComparison.OrdinalIgnoreCase);
                 float milltinaHeadPitchDeg = float.Parse(GetArg(args, "-milltinaHeadPitchDeg", "0.0"), CultureInfo.InvariantCulture);
                 bool lockPeakBreastForeAftOnly = string.Equals(GetArg(args, "-lockPeakBreastHeightForeAftOnly", "false"), "true", StringComparison.OrdinalIgnoreCase);
+                string lockPeakIndicesArg = GetArg(args, "-lockPeakBreastMotionIndices", "");
+                var lockPeakIndices = new HashSet<int>();
+                if (!string.IsNullOrWhiteSpace(lockPeakIndicesArg))
+                {
+                    foreach (string tok in lockPeakIndicesArg.Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        if (int.TryParse(tok.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int lpIdx))
+                            lockPeakIndices.Add(lpIdx);
+                    }
+                }
                 bool enableFrontWallBreastSquish = string.Equals(GetArg(args, "-enableFrontWallBreastSquish", "false"), "true", StringComparison.OrdinalIgnoreCase);
                 float frontWallMarginM = float.Parse(GetArg(args, "-frontWallMarginMm", "3.0"), CultureInfo.InvariantCulture) * 0.001f;
                 float handStopMarginM = float.Parse(GetArg(args, "-handStopMarginMm", "2.5"), CultureInfo.InvariantCulture) * 0.001f;
@@ -644,6 +654,7 @@ namespace VRGame.Editor.PipelineTools
                     bool isAlignSourcePass = (alignChestZMotionIdx >= 0 && mIdx == alignChestZMotionIdx);
                     bool isRefOnlyPass = (isRefSourcePass || isAlignSourcePass) && !requestedIndices.Contains(mIdx);
                     bool useRefPlugPartner = hasRefPlugPartner && !isRefSourcePass;
+                    bool motionLockPeak = lockPeakBreastForeAftOnly && (lockPeakIndices.Count > 0 ? lockPeakIndices.Contains(mIdx) : !isRefOnlyPass);
 
                     var entry = ApprovedKneelNormalClips[mIdx];
                     AnimationClip clip = motionClips[mIdx];
@@ -757,9 +768,9 @@ namespace VRGame.Editor.PipelineTools
                             else if (hasPlantedKneel && mLULT != null && mRULT != null && mLLLT != null && mRLLT != null)
                             {
                                 // Rigid-thigh circular arc around 100% planted floor knees -> 0.00mm knee/foot ice-skating during fore-aft stroke!
-                                // When lockPeakBreastForeAftOnly is active, keep hips Y strictly horizontal so breast vertical span stays ~0mm!
+                                // When motionLockPeak is active, keep hips Y strictly horizontal so breast vertical span stays ~0mm!
                                 Vector3 hp = mHipsT.position;
-                                if (lockPeakBreastForeAftOnly && !isRefOnlyPass)
+                                if (motionLockPeak)
                                 {
                                     hp.y = cachedUprightKneelHipsY;
                                 }
@@ -826,7 +837,7 @@ namespace VRGame.Editor.PipelineTools
 
                         void EvaluateMotionPoseAt(double tSec, bool solveGroundY)
                         {
-                            if (lockPeakBreastForeAftOnly && hasPeakBreastLock && mHipsT != null)
+                            if (motionLockPeak && hasPeakBreastLock && mHipsT != null)
                             {
                                 aPlay.SetTime(tSec);
                                 graph.Evaluate(0f);
@@ -862,35 +873,6 @@ namespace VRGame.Editor.PipelineTools
                             }
                         }
 
-                        if (alignChestZMotionIdx >= 0 && !isRefSourcePass && mHipsT != null && mChestT != null)
-                        {
-                            float sumCz = 0f;
-                            for (int si = 0; si < 32; si++)
-                            {
-                                EvaluateMotionPoseAt((clipLen * si) / 32.0, si == 0);
-                                sumCz += mChestT.position.z;
-                            }
-                            float rawMeanCz = sumCz / 32f;
-                            hasPlantedKneel = false;
-                            if (isAlignSourcePass)
-                            {
-                                hasAlignRefChestZ = true;
-                                alignRefMeanChestZ = rawMeanCz;
-                                alignRefIsNormal = useNormalBellyTilt;
-                                Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                                    "KNEEL_ALIGN_Z[{0} {1}]: RefSource MeanChestZ={2:F4}m (HipsZShift={3:+0.0;-0.0}mm)",
-                                    entry.idLabel, clip.name, alignRefMeanChestZ, motionHipsZShiftM * 1000f));
-                            }
-                            else if (hasAlignRefChestZ && useNormalBellyTilt == alignRefIsNormal)
-                            {
-                                float autoShiftM = alignRefMeanChestZ - rawMeanCz;
-                                motionHipsZShiftM += autoShiftM;
-                                Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                                    "KNEEL_ALIGN_Z[{0} {1}]: RefMotion=01-{2} RefMeanChestZ={3:F4}m RawMeanChestZ={4:F4}m AutoShift={5:+0.0;-0.0}mm TotalHipsZShift={6:+0.0;-0.0}mm",
-                                    entry.idLabel, clip.name, alignChestZMotionIdx, alignRefMeanChestZ, rawMeanCz, autoShiftM * 1000f, motionHipsZShiftM * 1000f));
-                            }
-                        }
-
                         void ResetClipStateAtZero()
                         {
                             ctrl.ClearExternalBreastHolds();
@@ -919,7 +901,7 @@ namespace VRGame.Editor.PipelineTools
 
                         // Optional Peak Breast Height Detection Pass: locate exact timestamp where breasts reach highest Y,
                         // then solve closed-loop DC underLift so locked fore-aft-only motion holds that exact peak height!
-                        if (lockPeakBreastForeAftOnly && !isRefOnlyPass)
+                        if (motionLockPeak)
                         {
                             hasPeakBreastLock = false;
                             activeUnderLift = underLift;
@@ -981,6 +963,38 @@ namespace VRGame.Editor.PipelineTools
                                 "KNEEL_PEAK_LOCK[{0} {1}]: PeakTime={2:F3}s/{3:F3}s RawBreastTipY=[{4:F4}..{5:F4}]m (RawYSpan={6:F1}mm) | SolvedUnderLift={7:F1}mm (base={8:F1}mm) LockedTipY={9:F4}m (Err={10:+0.0;-0.0}mm)",
                                 entry.idLabel, clip.name, peakBreastTimeSec, clipLen, worstBreastY, bestBreastY, (bestBreastY - worstBreastY) * 1000f,
                                 activeUnderLift * 1000f, underLift * 1000f, settledLockedY, (settledLockedY - bestBreastY) * 1000f));
+                        }
+
+                        if (alignChestZMotionIdx >= 0 && (!isRefSourcePass || isAlignSourcePass) && mHipsT != null && mChestT != null)
+                        {
+                            hasPlantedKneel = false;
+                            cachedUprightKneelHipsY = float.NaN;
+                            float sumCz = 0f;
+                            for (int si = 0; si < 32; si++)
+                            {
+                                EvaluateMotionPoseAt((clipLen * si) / 32.0, si == 0);
+                                sumCz += mChestT.position.z;
+                            }
+                            float rawMeanCz = sumCz / 32f;
+                            hasPlantedKneel = false;
+                            cachedUprightKneelHipsY = float.NaN;
+                            if (isAlignSourcePass)
+                            {
+                                hasAlignRefChestZ = true;
+                                alignRefMeanChestZ = rawMeanCz;
+                                alignRefIsNormal = useNormalBellyTilt;
+                                Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                                    "KNEEL_ALIGN_Z[{0} {1}]: RefSource MeanChestZ={2:F4}m (HipsZShift={3:+0.0;-0.0}mm)",
+                                    entry.idLabel, clip.name, alignRefMeanChestZ, motionHipsZShiftM * 1000f));
+                            }
+                            else if (hasAlignRefChestZ && useNormalBellyTilt == alignRefIsNormal)
+                            {
+                                float autoShiftM = alignRefMeanChestZ - rawMeanCz;
+                                motionHipsZShiftM += autoShiftM;
+                                Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                                    "KNEEL_ALIGN_Z[{0} {1}]: RefMotion=01-{2} RefMeanChestZ={3:F4}m RawMeanChestZ={4:F4}m AutoShift={5:+0.0;-0.0}mm TotalHipsZShift={6:+0.0;-0.0}mm",
+                                    entry.idLabel, clip.name, alignChestZMotionIdx, alignRefMeanChestZ, rawMeanCz, autoShiftM * 1000f, motionHipsZShiftM * 1000f));
+                            }
                         }
 
                         Vector3 plugBaseW, plugTipW, plugAxisW;
