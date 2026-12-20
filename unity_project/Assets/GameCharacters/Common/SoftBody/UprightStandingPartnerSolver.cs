@@ -20,6 +20,7 @@ namespace VRGame.SoftBody
             public float PelvisPitchDeg;     // Optional forward pelvic tilt toward -Z (0 = upright)
             public float SpinePitchDeg;      // Optional forward spine lean toward -Z (0 = upright)
             public float ChestPitchDeg;      // Optional forward chest lean toward -Z (0 = upright)
+            public float SpineYawDeg;        // Optional pure-Y upper-torso yaw (deg, 0 = straight -Z)
             public float ArmDownDeg;         // Arm lowering angle from horizontal T-pose to torso sides (deg)
             public float ElbowFlexDeg;       // Slight natural forward elbow bend toward -Z (deg)
             public float MinArmBodyClearMm;  // Minimum skin clearance between lowered hands/forearms and own hips/thighs (mm)
@@ -40,6 +41,7 @@ namespace VRGame.SoftBody
                 PelvisPitchDeg = 0.0f,
                 SpinePitchDeg = 0.0f,
                 ChestPitchDeg = 0.0f,
+                SpineYawDeg = 0.0f,
                 ArmDownDeg = 76.0f,
                 ElbowFlexDeg = 8.0f,
                 MinArmBodyClearMm = 8.0f,
@@ -371,6 +373,11 @@ namespace VRGame.SoftBody
                     _spine.rotation = Quaternion.AngleAxis(cfg.SpinePitchDeg, Vector3.left) * _spine.rotation;
                 if (Mathf.Abs(cfg.ChestPitchDeg) > 0.01f && _chest != null)
                     _chest.rotation = Quaternion.AngleAxis(cfg.ChestPitchDeg, Vector3.left) * _chest.rotation;
+                if (Mathf.Abs(cfg.SpineYawDeg) > 0.01f)
+                {
+                    if (_spine != null) _spine.rotation = Quaternion.AngleAxis(cfg.SpineYawDeg * 0.45f, Vector3.up) * _spine.rotation;
+                    if (_chest != null) _chest.rotation = Quaternion.AngleAxis(cfg.SpineYawDeg * 0.55f, Vector3.up) * _chest.rotation;
+                }
 
                 // 3) Upright legs: straight vertical bind stance by default, with optional spread / knee flex
                 Vector3 pelvisMid = 0.5f * (_lUL.position + _rUL.position);
@@ -864,6 +871,8 @@ namespace VRGame.SoftBody
             public float ForearmRollDeg;
             public float ClavicleTiltDeg;
             public float AppliedHandLocalScale;
+            public float AppliedArmLengthScale;
+            public float TotalArmLengthM;
             public Vector3 ShoulderWorld;
             public Vector3 ElbowWorld;
             public Vector3 WristWorld;
@@ -881,8 +890,9 @@ namespace VRGame.SoftBody
             out ArmConnectionResult leftResult,
             out ArmConnectionResult rightResult,
             bool applySolvedHandScale = true,
-            float maxClavicleTiltDeg = 12.0f,
-            Vector3? avoidHeadPosWorld = null)
+            float maxClavicleTiltDeg = 26.0f,
+            Vector3? avoidHeadPosWorld = null,
+            float maxArmReachScale = 1.0f)
         {
             leftResult = default;
             rightResult = default;
@@ -899,6 +909,7 @@ namespace VRGame.SoftBody
                 applySolvedHandScale: applySolvedHandScale,
                 maxClavicleTiltDeg: maxClavicleTiltDeg,
                 avoidHeadPosWorld: avoidHeadPosWorld,
+                maxArmReachScale: maxArmReachScale,
                 out leftResult);
 
             bool okR = SolveSingleArmToTargetHand(
@@ -910,6 +921,7 @@ namespace VRGame.SoftBody
                 applySolvedHandScale: applySolvedHandScale,
                 maxClavicleTiltDeg: maxClavicleTiltDeg,
                 avoidHeadPosWorld: avoidHeadPosWorld,
+                maxArmReachScale: maxArmReachScale,
                 out rightResult);
 
             return okL && okR;
@@ -930,16 +942,19 @@ namespace VRGame.SoftBody
             bool applySolvedHandScale,
             float maxClavicleTiltDeg,
             Vector3? avoidHeadPosWorld,
+            float maxArmReachScale,
             out ArmConnectionResult res)
         {
             res = default;
             if (!target.Valid || upperArm == null || lowerArm == null || hand == null)
                 return false;
 
-            // 1. Restore clean post-torso bind rotations (including hand bind localRotation!) for deterministic re-solving
+            // 1. Restore clean post-torso bind rotations (including hand bind localRotation & arm bind scale!)
             if (shoulder != null) shoulder.rotation = shBaseRot;
             upperArm.rotation = uaBaseRot;
             lowerArm.rotation = laBaseRot;
+            upperArm.localScale = Vector3.one;
+            lowerArm.localScale = Vector3.one;
             hand.localRotation = handBindLocalRot;
             hand.localScale = handBindScale;
 
@@ -950,7 +965,7 @@ namespace VRGame.SoftBody
             // Partner faces -Z: partner's Left is +X, partner's Right is -X
             float outXSign = isPartnerLeft ? 1f : -1f;
 
-            // 2. Subtle anatomical clavicle protraction/depression toward target wrist
+            // 2. Anatomical clavicle depression/protraction toward target wrist
             float clavTiltDeg = 0f;
             if (shoulder != null && maxClavicleTiltDeg > 0.1f)
             {
@@ -960,8 +975,7 @@ namespace VRGame.SoftBody
                 {
                     curClavDir.Normalize();
                     toWrist.Normalize();
-                    // Blend slightly toward wrist direction (capped to maxClavicleTiltDeg)
-                    Vector3 desClavDir = Vector3.Slerp(curClavDir, toWrist, 0.28f).normalized;
+                    Vector3 desClavDir = Vector3.Slerp(curClavDir, toWrist, 0.60f).normalized;
                     float ang = Vector3.Angle(curClavDir, desClavDir);
                     if (ang > maxClavicleTiltDeg)
                     {
@@ -982,6 +996,18 @@ namespace VRGame.SoftBody
             float l1 = Vector3.Distance(upperArm.position, lowerArm.position);
             float l2 = Vector3.Distance(lowerArm.position, hand.position);
             if (l1 < 0.05f || l2 < 0.05f) return false;
+
+            float appliedArmScale = 1.0f;
+            float rawDist0 = Vector3.Distance(targetWristW, S);
+            if (maxArmReachScale > 1.001f && rawDist0 > (l1 + l2) * 0.94f)
+            {
+                float needed = rawDist0 / ((l1 + l2) * 0.94f);
+                appliedArmScale = Mathf.Clamp(needed, 1.0f, maxArmReachScale);
+                // Uniform scale on UpperArm extends both l1 & l2 smoothly while keeping hand compensated to exact target scale
+                upperArm.localScale = Vector3.one * appliedArmScale;
+                l1 = Vector3.Distance(upperArm.position, lowerArm.position);
+                l2 = Vector3.Distance(lowerArm.position, hand.position);
+            }
 
             Vector3 toW = targetWristW - S;
             float rawDist = toW.magnitude;
@@ -1080,9 +1106,9 @@ namespace VRGame.SoftBody
                 residualTwistDeg = Mathf.Abs(rollDeg - foreRoll);
             }
 
-            // 6. Apply exact solved hand rotation, optional uniform scale, and all 15 finger bone local rotations
+            // 6. Apply exact solved hand rotation, optional uniform scale (compensating appliedArmScale), and all 15 finger bone local rotations
             float appliedHScale = applySolvedHandScale ? Mathf.Clamp(target.AppliedScale, 0.50f, 1.10f) : 1.0f;
-            hand.localScale = handBindScale * appliedHScale;
+            hand.localScale = handBindScale * (appliedHScale / Mathf.Max(0.01f, appliedArmScale));
             hand.rotation = target.HandWorldRot;
 
             if (target.FingerLocalRots != null)
@@ -1109,6 +1135,8 @@ namespace VRGame.SoftBody
                 ForearmRollDeg = appliedForeRollDeg,
                 ClavicleTiltDeg = clavTiltDeg,
                 AppliedHandLocalScale = appliedHScale,
+                AppliedArmLengthScale = appliedArmScale,
+                TotalArmLengthM = l1 + l2,
                 ShoulderWorld = upperArm.position,
                 ElbowWorld = lowerArm.position,
                 WristWorld = hand.position

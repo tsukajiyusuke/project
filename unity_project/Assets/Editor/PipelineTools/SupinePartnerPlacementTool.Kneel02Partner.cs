@@ -99,10 +99,13 @@ namespace VRGame.Editor.PipelineTools
                 baseCfg.MaxAutoLegSpreadDeg = float.Parse(GetArg(args, "-maxAutoLegSpreadDeg", "68.0"), CultureInfo.InvariantCulture);
                 baseCfg.TargetGroundY = float.Parse(GetArg(args, "-targetGroundY", "0.0"), CultureInfo.InvariantCulture);
 
-                bool autoTorsoLean = !string.Equals(GetArg(args, "-autoTorsoLean", "true"), "false", StringComparison.OrdinalIgnoreCase);
+                bool autoTorsoLean = string.Equals(GetArg(args, "-autoTorsoLean", "false"), "true", StringComparison.OrdinalIgnoreCase);
+                bool autoTorsoYaw = !string.Equals(GetArg(args, "-autoTorsoYaw", "true"), "false", StringComparison.OrdinalIgnoreCase);
+                float maxAutoYawDeg = float.Parse(GetArg(args, "-maxAutoYawDeg", "16.0"), CultureInfo.InvariantCulture);
                 float targetMaxReach = float.Parse(GetArg(args, "-targetMaxReach", "0.88"), CultureInfo.InvariantCulture);
                 float maxAutoLeanDeg = float.Parse(GetArg(args, "-maxAutoLeanDeg", "54.0"), CultureInfo.InvariantCulture);
-                float maxClavicleTiltDeg = float.Parse(GetArg(args, "-maxClavicleTiltDeg", "14.0"), CultureInfo.InvariantCulture);
+                float maxClavicleTiltDeg = float.Parse(GetArg(args, "-maxClavicleTiltDeg", "26.0"), CultureInfo.InvariantCulture);
+                float maxArmReachScale = float.Parse(GetArg(args, "-maxArmReachScale", "1.12"), CultureInfo.InvariantCulture);
                 float handScaleOverride = float.Parse(GetArg(args, "-handScaleOverride", "0.0"), CultureInfo.InvariantCulture);
                 bool applySolvedHandScale = !string.Equals(GetArg(args, "-applySolvedHandScale", "true"), "false", StringComparison.OrdinalIgnoreCase);
 
@@ -651,15 +654,14 @@ namespace VRGame.Editor.PipelineTools
                                     solvedL, solvedR, out var aL, out var aR,
                                     applySolvedHandScale: applySolvedHandScale,
                                     maxClavicleTiltDeg: maxClavicleTiltDeg,
-                                    avoidHeadPosWorld: millHeadPos);
+                                    avoidHeadPosWorld: millHeadPos,
+                                    maxArmReachScale: 1.0f);
 
                                 float maxReach = Mathf.Max(aL.ReachRatio, aR.ReachRatio);
                                 float maxErrMm = Mathf.Max(aL.WristPosErrMm, aR.WristPosErrMm);
                                 float avgFlex = 0.5f * (aL.WristFlexDeg + aR.WristFlexDeg);
                                 float maxTwist = Mathf.Max(aL.WristTwistDeg, aR.WristTwistDeg);
 
-                                // Strongly enforce exact wrist contact (0mm error) and comfortable bent-elbow reach <= targetMaxReach,
-                                // while preferring minimal natural lean and low wrist flexion angle!
                                 float reachExcess = Mathf.Max(0f, maxReach - targetMaxReach);
                                 float crampedPen = Mathf.Max(0f, 0.58f - Mathf.Min(aL.ReachRatio, aR.ReachRatio)) * 400f;
                                 float score = maxErrMm * 80f + reachExcess * 2400f + crampedPen + avgFlex * 1.1f + maxTwist * 0.35f + lean * 0.55f;
@@ -671,6 +673,36 @@ namespace VRGame.Editor.PipelineTools
                                 }
                             }
                         }
+                        else if (autoTorsoYaw && maxAutoYawDeg > 0.5f)
+                        {
+                            // Strictly upright (Lean = 0 deg): gently optimize pure-Y Spine/Chest yaw so both shoulders
+                            // balance distance to the grabbed breast without any forward torso lean!
+                            float bestScore = float.MaxValue;
+                            int steps = Mathf.Max(2, Mathf.RoundToInt(maxAutoYawDeg));
+                            for (int yi = -steps; yi <= steps; yi++)
+                            {
+                                float yaw = (yi / (float)steps) * maxAutoYawDeg;
+                                var testCfg = baseCfg;
+                                testCfg.SpineYawDeg = yaw;
+                                solver.SolveAndPlace(plugBaseW, plugAxisW, testCfg);
+                                solver.ConnectArmsToTargetHands(
+                                    solvedL, solvedR, out var aL, out var aR,
+                                    applySolvedHandScale: applySolvedHandScale,
+                                    maxClavicleTiltDeg: maxClavicleTiltDeg,
+                                    avoidHeadPosWorld: millHeadPos,
+                                    maxArmReachScale: 1.0f);
+
+                                float maxReach = Mathf.Max(aL.ReachRatio, aR.ReachRatio);
+                                float maxErrMm = Mathf.Max(aL.WristPosErrMm, aR.WristPosErrMm);
+                                float avgFlex = 0.5f * (aL.WristFlexDeg + aR.WristFlexDeg);
+                                float score = maxErrMm * 80f + Mathf.Max(0f, maxReach - 0.94f) * 2400f + avgFlex * 0.8f + Mathf.Abs(yaw) * 0.35f;
+                                if (score < bestScore)
+                                {
+                                    bestScore = score;
+                                    bestCfg = testCfg;
+                                }
+                            }
+                        }
 
                         // Final authoritative placement + arm connection with chosen configuration
                         bestDiag = solver.SolveAndPlace(plugBaseW, plugAxisW, bestCfg);
@@ -678,7 +710,8 @@ namespace VRGame.Editor.PipelineTools
                             solvedL, solvedR, out bestArmL, out bestArmR,
                             applySolvedHandScale: applySolvedHandScale,
                             maxClavicleTiltDeg: maxClavicleTiltDeg,
-                            avoidHeadPosWorld: millHeadPos);
+                            avoidHeadPosWorld: millHeadPos,
+                            maxArmReachScale: maxArmReachScale);
 
                         // Trim TestFloor so feet never clip if partner stands slightly below 0
                         if (trimFloor && floorGo != null)
@@ -774,11 +807,11 @@ namespace VRGame.Editor.PipelineTools
                         }
 
                         Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                            "KNEEL02_PARTNER_DIAG[{0} {1} {2}]: Scale={3:F3} Spread={4:F1}deg Lean={5:F1}deg(Sp={6:F1}/Ch={7:F1}) | " +
+                            "KNEEL02_PARTNER_DIAG[{0} {1} {2}]: Scale={3:F3} Spread={4:F1}deg Lean={5:F1}deg(Sp={6:F1}/Ch={7:F1}/Yaw={54:+0.0;-0.0}) | " +
                             "PlugBase=({8:F4},{9:F4},{10:F4}) CrotchPlus3=({11:F4},{12:F4},{13:F4}) Err={14:F2}mm | " +
                             "PartnerFootMinY={15:+0.0000;-0.0000}m MillMinY={16:F4}m | " +
-                            "ArmL(Reach={17:F3} Elb={18:F1}deg WErr={19:F2}mm WFlex={20:F1}deg WTw={21:F1}deg FRoll={52:+0.0;-0.0}deg Clav={22:F1}deg HScale={23:F3} Strain={24:F2}x) | " +
-                            "ArmR(Reach={25:F3} Elb={26:F1}deg WErr={27:F2}mm WFlex={28:F1}deg WTw={29:F1}deg FRoll={53:+0.0;-0.0}deg Clav={30:F1}deg HScale={31:F3} Strain={32:F2}x) | " +
+                            "ArmL(Reach={17:F3} Elb={18:F1}deg WErr={19:F2}mm WFlex={20:F1}deg WTw={21:F1}deg FRoll={52:+0.0;-0.0}deg Clav={22:F1}deg AScale={55:F3} HScale={23:F3} Strain={24:F2}x) | " +
+                            "ArmR(Reach={25:F3} Elb={26:F1}deg WErr={27:F2}mm WFlex={28:F1}deg WTw={29:F1}deg FRoll={53:+0.0;-0.0}deg Clav={30:F1}deg AScale={56:F3} HScale={31:F3} Strain={32:F2}x) | " +
                             "Hands(NativeLen={33:F1}cm PalmGap={34:+0.0;-0.0}/{35:+0.0;-0.0}mm FingGap={36:+0.0;-0.0}/{37:+0.0;-0.0}mm TipClr={38:F1}mm) | " +
                             "ClearVsPartner(Head={39:+0.0;-0.0}mm/P={40} Torso={41:+0.0;-0.0}mm/P={42} OppBreast={43:+0.0;-0.0}mm/P={44}) | " +
                             "Dent={45} Lat={46:F1}mm Depth={47:+0.0;-0.0}mm TipIn={48:+0.0;-0.0}mm | Png={49} ({50}B Luma={51:F1})",
@@ -797,7 +830,7 @@ namespace VRGame.Editor.PipelineTools
                             headClrMm, headPen, torsoClrMm, torsoPen, oppBreastClrMm, oppBreastPen,
                             gpz.LastDentActive, plugLatMm, plugDepthM * 1000f, tipInGpuM * 1000f,
                             string.IsNullOrEmpty(outPngNorm) ? "DIAG_ONLY" : Path.GetFileName(outPngNorm), pngBytes, meanLuma,
-                            bestArmL.ForearmRollDeg, bestArmR.ForearmRollDeg));
+                            bestArmL.ForearmRollDeg, bestArmR.ForearmRollDeg, bestCfg.SpineYawDeg, bestArmL.AppliedArmLengthScale, bestArmR.AppliedArmLengthScale));
 
                         if (!firstItem) jsonItems.Append(",");
                         firstItem = false;
