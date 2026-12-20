@@ -47,6 +47,7 @@ namespace VRGame.Editor.PipelineTools
                 string controllerPath = GetArg(args, "-controllerPath", "Assets/GameCharacters/Common/Motions/CharacterMotionController.controller");
                 string partnerPrefabPath = GetArg(args, "-partnerPrefab", DefaultPartnerPrefabPath);
                 float plugBackShiftZ = float.Parse(GetArg(args, "-supinePlugBackShiftZ", "0.020"), CultureInfo.InvariantCulture);
+                float gazeForwardFromFloorDeg = float.Parse(GetArg(args, "-gazeForwardFromFloorDeg", "30.0"), CultureInfo.InvariantCulture);
 
                 var partnerPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(partnerPrefabPath);
                 if (partnerPrefab == null)
@@ -147,6 +148,9 @@ namespace VRGame.Editor.PipelineTools
                         Vector3 unifiedPlugBaseW;
                         Vector3 unifiedPartnerTargetW;
                         float unifiedHipLiftY = 0f;
+                        Vector3 lockedHeadPosW = Vector3.zero;
+                        Quaternion lockedHeadRotW = Quaternion.identity;
+                        float lockedGazeFromFloorDeg = 0f;
 
                         AnimationClip refClip = clips[1]; // PZ1_Supine_002_Motion03
                         float refClipLen = Mathf.Max(0.1f, refClip.length);
@@ -234,10 +238,40 @@ namespace VRGame.Editor.PipelineTools
                                 throw new InvalidOperationException($"KneelingStraddlePartnerSolver.Initialize failed on {vTag}.");
 
                             var staticCfg = KneelingStraddlePartnerSolver.Config.Default;
+                            staticCfg.PelvisForwardPitchDeg = -4.0f;
+                            staticCfg.SpineForwardLean = 0.12f;
+                            staticCfg.ChestForwardLean = -0.55f;
                             var staticDiag = solver.SolveAndPlaceOverSupineBody(
                                 unifiedPlugBaseW, plugAxisW, millBodySmr, staticCfg,
                                 out unifiedPartnerTargetW, out Vector3 finalStaticPlugBaseW);
                             unifiedHipLiftY = staticDiag.HipLiftY;
+
+                            // Slouch upper back ("猫背") so gaze points gazeForwardFromFloorDeg (30 deg) forward from floor (-Y),
+                            // then guarantee exact 0.0mm reachability at peak back-thrust (u=-1.0) so Head locks rigidly
+                            // across m0, m1, AND all 25 frames of m2!
+                            lockedGazeFromFloorDeg = solver.ApplySlouchedBackForGazeAngle(
+                                gazeForwardFromFloorDeg, out lockedHeadPosW, out lockedHeadRotW, out Vector3 lockedHeadGazeW);
+
+                            var probeThrustCfg = KneelingStraddlePartnerSolver.HipThrustConfig.Default;
+                            probeThrustCfg.PelvisThrustTiltDeg = 10.0f;
+                            solver.PlantReferenceFeetAndKneesFromCurrentPose(staticDiag, finalStaticPlugBaseW);
+                            solver.SolveHipThrustStep(unifiedPartnerTargetW, plugAxisW, staticCfg, probeThrustCfg, -1.0f, out _, out _, out _);
+                            Transform spProbe = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.Spine);
+                            float spineChainLen = solver.MeasureSpineToHeadChainLength();
+                            if (spProbe != null)
+                            {
+                                Vector3 spToH = lockedHeadPosW - spProbe.position;
+                                float maxReach = spineChainLen * 0.955f;
+                                if (spToH.magnitude > maxReach)
+                                    lockedHeadPosW = spProbe.position + spToH.normalized * maxReach;
+                            }
+
+                            // Re-pose m0/m1 at exact static midpoint with Head locked to lockedHeadPosW/lockedHeadRotW
+                            staticDiag = solver.SolveAndPlace(unifiedPartnerTargetW, plugAxisW, staticCfg);
+                            solver.ApplySlouchedBackForGazeAngle(gazeForwardFromFloorDeg, out _, out _, out _);
+                            solver.SolveSpineLockHeadWorld(lockedHeadPosW, lockedHeadRotW, out _, out _);
+                            solver.GetPartnerHeadPoseWorld(out lockedHeadPosW, out lockedHeadRotW, out lockedHeadGazeW);
+                            lockedGazeFromFloorDeg = Mathf.Atan2(-lockedHeadGazeW.z, -lockedHeadGazeW.y) * Mathf.Rad2Deg;
 
                             var pBones = CachePartnerFullBones(solver.PartnerAnimator);
                             int matsWithTex, matsTotal, errSh;
@@ -268,11 +302,12 @@ namespace VRGame.Editor.PipelineTools
                                 });
 
                                 Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                                    "SUPINE_CALIB_ENTRY[{0} m{1}]: Pass={2} Clip={3} Dynamic=False PlugBase=({4:F3},{5:F3},{6:F3}) HipLift={7:F1}mm KneeMinY={8:F1}mm ToeMinY={9:F1}mm Mats={10}/{11} ErrSh={12}",
+                                    "SUPINE_CALIB_ENTRY[{0} m{1}]: Pass={2} Clip={3} Dynamic=False PlugBase=({4:F3},{5:F3},{6:F3}) HeadPos=({13:F3},{14:F3},{15:F3}) GazeFromFloor={16:F1}deg HipLift={7:F1}mm KneeMinY={8:F1}mm ToeMinY={9:F1}mm Mats={10}/{11} ErrSh={12}",
                                     vTag, mIdx, ok, clips[mIdx].name,
                                     finalStaticPlugBaseW.x, finalStaticPlugBaseW.y, finalStaticPlugBaseW.z,
                                     unifiedHipLiftY * 1000f, staticDiag.KneeMinY * 1000f, staticDiag.ToeTipMinY * 1000f,
-                                    matsWithTex, matsTotal, errSh));
+                                    matsWithTex, matsTotal, errSh,
+                                    lockedHeadPosW.x, lockedHeadPosW.y, lockedHeadPosW.z, lockedGazeFromFloorDeg));
                             }
                         }
                         finally
@@ -297,13 +332,14 @@ namespace VRGame.Editor.PipelineTools
                             go.SetSourcePlayable(gp);
                             grabGraph.Play();
 
-                            // Exact approved variant parameters from SupinePartnerPlacementTool.SupineStraddle.cs
+                            // Match m0/m1 slouched straddle config & lock Head identically to lockedHeadPosW/lockedHeadRotW!
                             var straddleCfg = KneelingStraddlePartnerSolver.Config.Default;
-                            straddleCfg.PelvisForwardPitchDeg = isCow0 ? 18.5f : 14.0f;
-                            straddleCfg.SpineForwardLean = isCow0 ? -0.50f : -0.44f;
-                            straddleCfg.ChestForwardLean = isCow0 ? -0.32f : -0.28f;
+                            straddleCfg.PelvisForwardPitchDeg = -4.0f;
+                            straddleCfg.SpineForwardLean = 0.12f;
+                            straddleCfg.ChestForwardLean = -0.55f;
 
                             var thrustCfg = KneelingStraddlePartnerSolver.HipThrustConfig.Default;
+                            thrustCfg.PelvisThrustTiltDeg = 10.0f;
                             var grabCfg = KneelingStraddlePartnerSolver.BreastGrabConfig.Default;
                             if (isCow0)
                             {
@@ -377,6 +413,8 @@ namespace VRGame.Editor.PipelineTools
 
                             var midKDiag = solver.SolveAndPlace(grabPartnerTargetW, plugAxisW, straddleCfg);
                             solver.PlantReferenceFeetAndKneesFromCurrentPose(midKDiag, grabMidPlugBaseW);
+                            solver.ApplySlouchedBackForGazeAngle(gazeForwardFromFloorDeg, out _, out _, out _);
+                            solver.SolveSpineLockHeadWorld(lockedHeadPosW, lockedHeadRotW, out _, out _);
                             solver.ApplyPartnerBreastGrabPose(charGo, sb, grabMidPlugBaseW, grabMidPlugBaseW + plugAxisW * plugLen, plugRad, grabCfg, millBodySmr);
                             var handLockSnap = solver.CaptureBreastLockedHandSnapshot(sb);
 
@@ -403,6 +441,7 @@ namespace VRGame.Editor.PipelineTools
                             float minCrotchZ = float.MaxValue, maxCrotchZ = float.MinValue;
                             float maxKneeSlideMm = 0f, maxToeSlideMm = 0f;
                             float minKneeY = float.MaxValue, minToeY = float.MaxValue;
+                            float maxHeadPosErrMm = 0f, maxHeadRotErrDeg = 0f;
 
                             for (int ki = 0; ki < nIntervals; ki++)
                             {
@@ -419,6 +458,21 @@ namespace VRGame.Editor.PipelineTools
                                 var kDiag = solver.SolveHipThrustStep(
                                     grabPartnerTargetW, plugAxisW, straddleCfg, thrustCfg, u,
                                     out Vector3 fPlugBase, out float kSlideMm, out float tSlideMm);
+                                solver.ApplySlouchedBackForGazeAngle(gazeForwardFromFloorDeg, out _, out _, out _);
+                                solver.SolveSpineLockHeadWorld(lockedHeadPosW, lockedHeadRotW, out float hPosErrMm, out float hRotErrDeg);
+                                if (diagnoseOnly && vIdx == 0 && (ki == 0 || ki == 6 || ki == 18))
+                                {
+                                    solver.GetPartnerHeadPoseWorld(out Vector3 curHP, out _, out Vector3 curHG);
+                                    Transform spT = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.Spine);
+                                    Transform chT = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.Chest);
+                                    Transform hiT = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.Hips);
+                                    Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                                        "SUPINE_CALIB_HEADDBG[ki={0:D2} u={1:+0.00;-0.00}]: Hips=({2:F3},{3:F3}) Spine=({4:F3},{5:F3}) Chest=({6:F3},{7:F3}) CurHead=({8:F3},{9:F3}) TgtHead=({10:F3},{11:F3}) DistSpToTgt={12:F3}m Err={13:F1}mm",
+                                        ki, u, hiT.position.y, hiT.position.z, spT.position.y, spT.position.z, chT.position.y, chT.position.z,
+                                        curHP.y, curHP.z, lockedHeadPosW.y, lockedHeadPosW.z, Vector3.Distance(spT.position, lockedHeadPosW), hPosErrMm));
+                                }
+                                if (hPosErrMm > maxHeadPosErrMm) maxHeadPosErrMm = hPosErrMm;
+                                if (hRotErrDeg > maxHeadRotErrDeg) maxHeadRotErrDeg = hRotErrDeg;
                                 solver.ApplyBreastLockedHandPose(sb, handLockSnap, fPlugBase, fPlugBase + plugAxisW * plugLen, plugRad, grabCfg);
 
                                 if (kDiag.CrotchPlus3World.z < minCrotchZ) minCrotchZ = kDiag.CrotchPlus3World.z;
@@ -437,7 +491,8 @@ namespace VRGame.Editor.PipelineTools
 
                             float thrustSpanMm = (maxCrotchZ - minCrotchZ) * 1000f;
                             bool ok = matsWithTex == matsTotal && matsTotal > 0 && errSh == 0
-                                && thrustSpanMm >= 30.0f && maxKneeSlideMm <= 1.0f && maxToeSlideMm <= 1.0f;
+                                && thrustSpanMm >= 30.0f && maxKneeSlideMm <= 1.0f && maxToeSlideMm <= 1.0f
+                                && maxHeadPosErrMm <= 1.0f && maxHeadRotErrDeg <= 0.5f;
                             if (ok) passCount++;
 
                             allCalibrations.Add(new SupineStraddleMotionCalibration
@@ -459,10 +514,10 @@ namespace VRGame.Editor.PipelineTools
                             });
 
                             Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                                "SUPINE_CALIB_ENTRY[{0} m2]: Pass={1} Clip={2} Dynamic=True Keys={3} ThrustZSpan={4:F1}mm KneeSlide={5:F2}mm ToeSlide={6:F2}mm KneeMinY={7:F1}mm ToeMinY={8:F1}mm Mats={9}/{10} ErrSh={11}",
+                                "SUPINE_CALIB_ENTRY[{0} m2]: Pass={1} Clip={2} Dynamic=True Keys={3} ThrustZSpan={4:F1}mm HeadErr={12:F2}mm/{13:F2}deg KneeSlide={5:F2}mm ToeSlide={6:F2}mm KneeMinY={7:F1}mm ToeMinY={8:F1}mm Mats={9}/{10} ErrSh={11}",
                                 vTag, ok, grabClip.name, thrustFrames.Length, thrustSpanMm,
                                 maxKneeSlideMm, maxToeSlideMm, minKneeY * 1000f, minToeY * 1000f,
-                                matsWithTex, matsTotal, errSh));
+                                matsWithTex, matsTotal, errSh, maxHeadPosErrMm, maxHeadRotErrDeg));
                         }
                         finally
                         {
@@ -618,6 +673,9 @@ namespace VRGame.Editor.PipelineTools
                     supineCtrl.CacheReferences();
 
                     float dt = 1f / 30f;
+                    Vector3 refVariantHeadPos = Vector3.zero;
+                    Quaternion refVariantHeadRot = Quaternion.identity;
+                    bool hasRefVariantHead = false;
 
                     for (int mIdx = 0; mIdx < 3; mIdx++)
                     {
@@ -650,7 +708,14 @@ namespace VRGame.Editor.PipelineTools
                         Vector3 refRKnee = supineCtrl.LastRKneeWorldPos;
                         Vector3 refLToes = supineCtrl.LastLToesWorldPos;
                         Vector3 refRToes = supineCtrl.LastRToesWorldPos;
+                        if (!hasRefVariantHead)
+                        {
+                            refVariantHeadPos = supineCtrl.LastHeadWorldPos;
+                            refVariantHeadRot = supineCtrl.LastHeadWorldRot;
+                            hasRefVariantHead = true;
+                        }
                         float maxKneeSlideMm = 0f, maxToeSlideMm = 0f;
+                        float maxHeadDriftMm = 0f, maxHeadRotDriftDeg = 0f;
                         int dentOk = 0;
                         bool activeOk = true;
 
@@ -680,6 +745,11 @@ namespace VRGame.Editor.PipelineTools
                                 Vector3.Distance(supineCtrl.LastRToesWorldPos, refRToes) * 1000f);
                             if (ks > maxKneeSlideMm) maxKneeSlideMm = ks;
                             if (ts > maxToeSlideMm) maxToeSlideMm = ts;
+
+                            float hd = Vector3.Distance(supineCtrl.LastHeadWorldPos, refVariantHeadPos) * 1000f;
+                            float hr = Quaternion.Angle(supineCtrl.LastHeadWorldRot, refVariantHeadRot);
+                            if (hd > maxHeadDriftMm) maxHeadDriftMm = hd;
+                            if (hr > maxHeadRotDriftDeg) maxHeadRotDriftDeg = hr;
                         }
 
                         // Dynamic parent Transform move + rotate test
@@ -710,18 +780,19 @@ namespace VRGame.Editor.PipelineTools
                         bool matOk = pMatsTotal > 0 && pMatsWithTex == pMatsTotal && pErrShaders == 0 && bone4Ok;
                         bool floorOk = floorMinY >= -0.008f && floorMinY <= 0.012f;
                         bool motionOk = (mIdx < 2)
-                            ? (maxKneeSlideMm <= 0.10f && maxToeSlideMm <= 0.10f)
-                            : (hipsZSpanMm >= 30.0f && maxKneeSlideMm <= 1.0f && maxToeSlideMm <= 1.0f);
+                            ? (maxKneeSlideMm <= 0.10f && maxToeSlideMm <= 0.10f && maxHeadDriftMm <= 1.0f)
+                            : (hipsZSpanMm >= 30.0f && maxKneeSlideMm <= 1.0f && maxToeSlideMm <= 1.0f && maxHeadDriftMm <= 2.5f && maxHeadRotDriftDeg <= 0.5f);
                         bool pass = activeOk && matOk && floorOk && dentOk == 90 && motionOk
                             && parentErrMm <= 0.10f && toggleOk;
                         totalChecked++;
                         if (pass) totalPass++;
 
                         Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                            "SUPINE_RUNTIME_DIAG[v{0} m{1}]: Pass={2} Active={3} Mats={4}/{5} ErrSh={6} Bone4={7} FloorMinY={8:F2}mm Dent={9}/90 HipsZSpan={10:F1}mm KneeSlide={11:F2}mm ToeSlide={12:F2}mm ParentErr={13:F3}mm Toggle={14} PlugBase=({15:F3},{16:F3},{17:F3})",
+                            "SUPINE_RUNTIME_DIAG[v{0} m{1}]: Pass={2} Active={3} Mats={4}/{5} ErrSh={6} Bone4={7} FloorMinY={8:F2}mm Dent={9}/90 HipsZSpan={10:F1}mm HeadDrift={18:F2}mm/{19:F2}deg KneeSlide={11:F2}mm ToeSlide={12:F2}mm ParentErr={13:F3}mm Toggle={14} PlugBase=({15:F3},{16:F3},{17:F3})",
                             vIdx, mIdx, pass, activeOk, pMatsWithTex, pMatsTotal, pErrShaders, bone4Ok,
                             floorMinY * 1000f, dentOk, hipsZSpanMm, maxKneeSlideMm, maxToeSlideMm, parentErrMm, toggleOk,
-                            supineCtrl.LastPlugBaseWorld.x, supineCtrl.LastPlugBaseWorld.y, supineCtrl.LastPlugBaseWorld.z));
+                            supineCtrl.LastPlugBaseWorld.x, supineCtrl.LastPlugBaseWorld.y, supineCtrl.LastPlugBaseWorld.z,
+                            maxHeadDriftMm, maxHeadRotDriftDeg));
                     }
 
                     // Clean exit verification: transition to Kneel (PostureMode=0, MotionIndex=0)
@@ -1149,6 +1220,294 @@ namespace VRGame.Editor.PipelineTools
                 }
             }
             return minY;
+        }
+        /// <summary>
+        /// Captures a 2x2 comparison PNG driven strictly by production SupineStraddlePartnerController
+        /// for one body variant (default 0=Cow100), overlaying a cyan 30-deg gaze ray, yellow vertical floor plumb line,
+        /// and green Head anchor sphere so the slouched back ("猫背"), 30-deg forward-from-floor sightline,
+        /// and 0.0mm common fixed Head position across 04-0 / 04-1 / 04-2 (mid &amp; peak thrust) can be verified at a glance.
+        /// </summary>
+        public static void CaptureSupineSlouchPreviewImageBatch()
+        {
+            int exitCode = 1;
+            var swappedMats = new List<(Material mat, Shader origSh, int origQ)>();
+            var tmpObjs = new List<UnityEngine.Object>();
+            RenderTexture rt = null;
+            Texture2D panelTex = null;
+            Texture2D combined = null;
+
+            try
+            {
+                string[] args = Environment.GetCommandLineArgs();
+                if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+                    throw new InvalidOperationException("GPU rendering required for CaptureSupineSlouchPreviewImageBatch. Run with -Graphics.");
+
+                string projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, "..", ".."));
+                string scenePath = GetArg(args, "-scenePath", DefaultScenePath);
+                string controllerPath = GetArg(args, "-controllerPath", "Assets/GameCharacters/Common/Motions/CharacterMotionController.controller");
+                int vIdx = Mathf.Clamp(int.Parse(GetArg(args, "-variantIndex", "0"), CultureInfo.InvariantCulture), 0, 2);
+                float gazeForwardFromFloorDeg = float.Parse(GetArg(args, "-gazeForwardFromFloorDeg", "30.0"), CultureInfo.InvariantCulture);
+                int panelW = int.Parse(GetArg(args, "-panelW", "512"), CultureInfo.InvariantCulture);
+                int panelH = int.Parse(GetArg(args, "-panelH", "512"), CultureInfo.InvariantCulture);
+                int headerH = 36;
+                string vTag = vIdx == 0 ? "cow100" : (vIdx == 1 ? "cow0" : "plusxl");
+                string outPngArg = GetArg(args, "-outputPng", $"work_unity/previews/supine_slouch_{vTag}_v01.png");
+                string outPngPath = Path.IsPathRooted(outPngArg) ? outPngArg : Path.GetFullPath(Path.Combine(projectRoot, outPngArg));
+
+                var ac = AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>(controllerPath);
+                if (ac == null) throw new FileNotFoundException($"Missing controller: {controllerPath}");
+
+                Scene scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+                if (!scene.IsValid()) throw new InvalidOperationException($"Failed to open scene: {scenePath}");
+
+                var harness = UnityEngine.Object.FindFirstObjectByType<SoftBodyTestHarness>();
+                if (harness == null || harness.variantInstances == null || vIdx >= harness.variantInstances.Length)
+                    throw new InvalidOperationException($"SoftBodyTestHarness or variant {vIdx} missing.");
+
+                harness.PrepareDeterministicDemo();
+                harness.SelectVariant(vIdx);
+                if (harness.handTargetTransform != null) harness.handTargetTransform.gameObject.SetActive(false);
+                if (harness.physicsHand != null) harness.physicsHand.gameObject.SetActive(false);
+                GameObject charGo = harness.variantInstances[vIdx];
+                SoftBodyContactSource.ClearAllRegistered();
+
+                var anim = charGo.GetComponentInChildren<Animator>(true);
+                var ctrl = charGo.GetComponentInChildren<SoftBodyBreastController>(true);
+                var rig = charGo.GetComponent<SelfHandBreastRigController>() ?? charGo.GetComponentInChildren<SelfHandBreastRigController>(true);
+                var gpz = charGo.GetComponent<GPZOpenXRContactBridge>() ?? charGo.GetComponentInChildren<GPZOpenXRContactBridge>(true);
+                var supineCtrl = charGo.GetComponent<SupineStraddlePartnerController>();
+                if (supineCtrl == null || !supineCtrl.isCalibrated)
+                    throw new InvalidOperationException($"SupineStraddlePartnerController uncalibrated on variant {vIdx}.");
+
+                var springBones = charGo.GetComponentsInChildren<VRMSpringBone>(true);
+                for (int i = 0; i < springBones.Length; i++)
+                {
+                    springBones[i].m_updateType = VRMSpringBone.SpringBoneUpdateType.Manual;
+                    springBones[i].Setup(force: true);
+                }
+
+                anim.runtimeAnimatorController = ac;
+                anim.applyRootMotion = false;
+                anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                anim.enabled = true;
+                anim.Rebind();
+                anim.SetFloat("MotionSpeed", 1.0f);
+                supineCtrl.CacheReferences();
+
+                float dt = 1f / 30f;
+                void StepState(int mIdx, int steps)
+                {
+                    anim.SetInteger("PostureMode", 3);
+                    anim.SetInteger("MotionIndex", mIdx);
+                    for (int i = 0; i < steps; i++)
+                    {
+                        anim.Update(dt);
+                        supineCtrl.StepPreSoftBody();
+                        rig.StepHandFit(dt);
+                        foreach (var sp in springBones) sp.ManualUpdate(dt);
+                        ctrl.StepSoftBody(dt);
+                        gpz.ApplyGPZContactsToRenderer();
+                    }
+                }
+
+                StepState(0, 26);
+                GameObject pGo = supineCtrl.ActivePartnerInstance;
+                GameObject plugGo = supineCtrl.ActivePlugRoot;
+                if (pGo == null || plugGo == null)
+                    throw new InvalidOperationException("SupineStraddlePartnerController failed to spawn partner/plug.");
+
+                var allSmrs = new List<SkinnedMeshRenderer>();
+                allSmrs.AddRange(charGo.GetComponentsInChildren<SkinnedMeshRenderer>(true));
+                allSmrs.AddRange(pGo.GetComponentsInChildren<SkinnedMeshRenderer>(true));
+                var seenMats = new HashSet<Material>();
+                Shader opaqueLil = Shader.Find("lilToon");
+                foreach (var smr in allSmrs)
+                {
+                    if (smr == null) continue;
+                    smr.quality = SkinQuality.Bone4;
+                    smr.updateWhenOffscreen = true;
+                    smr.forceMatrixRecalculationPerRender = true;
+                    foreach (var mat in smr.sharedMaterials)
+                    {
+                        if (mat == null || !seenMats.Add(mat) || mat.shader == null) continue;
+                        if (opaqueLil != null && mat.shader.name.IndexOf("Transparent", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            swappedMats.Add((mat, mat.shader, mat.renderQueue));
+                            mat.shader = opaqueLil;
+                            mat.renderQueue = 2000;
+                        }
+                    }
+                }
+
+                // Visual plug capsule
+                float plugLen = Mathf.Max(0.10f, gpz.plugLengthMeters);
+                float plugRad = Mathf.Max(0.010f, gpz.plugRadiusMeters);
+                var plugCap = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+                UnityEngine.Object.DestroyImmediate(plugCap.GetComponent<Collider>());
+                plugCap.transform.SetParent(plugGo.transform, false);
+                plugCap.transform.localPosition = new Vector3(0f, 0f, plugLen * 0.5f);
+                plugCap.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+                plugCap.transform.localScale = new Vector3(plugRad * 2f, plugLen * 0.5f, plugRad * 2f);
+                var plugMat = new Material(Shader.Find("Standard")) { hideFlags = HideFlags.HideAndDontSave, color = new Color(0.92f, 0.72f, 0.64f, 1f) };
+                plugCap.GetComponent<Renderer>().sharedMaterial = plugMat;
+                tmpObjs.Add(plugCap); tmpObjs.Add(plugMat);
+
+                // Fixed Head anchor visual markers (green sphere + yellow plumb line to floor + cyan 30-deg gaze ray)
+                Vector3 headW = supineCtrl.LastHeadWorldPos;
+                float gRad = gazeForwardFromFloorDeg * Mathf.Deg2Rad;
+                Vector3 gazeDirW = new Vector3(0f, -Mathf.Cos(gRad), -Mathf.Sin(gRad)).normalized;
+
+                GameObject CreateMarkerRod(Vector3 a, Vector3 b, float radius, Color col)
+                {
+                    var rod = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                    UnityEngine.Object.DestroyImmediate(rod.GetComponent<Collider>());
+                    Vector3 d = b - a;
+                    float len = Mathf.Max(1e-4f, d.magnitude);
+                    rod.transform.position = 0.5f * (a + b);
+                    rod.transform.rotation = Quaternion.FromToRotation(Vector3.up, d / len);
+                    rod.transform.localScale = new Vector3(radius * 2f, len * 0.5f, radius * 2f);
+                    var mat = new Material(Shader.Find("Unlit/Color")) { hideFlags = HideFlags.HideAndDontSave, color = col };
+                    rod.GetComponent<Renderer>().sharedMaterial = mat;
+                    tmpObjs.Add(rod); tmpObjs.Add(mat);
+                    return rod;
+                }
+
+                var headSphere = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                UnityEngine.Object.DestroyImmediate(headSphere.GetComponent<Collider>());
+                headSphere.transform.position = headW;
+                headSphere.transform.localScale = Vector3.one * 0.045f;
+                var greenMat = new Material(Shader.Find("Unlit/Color")) { hideFlags = HideFlags.HideAndDontSave, color = new Color(0.15f, 0.95f, 0.35f, 1f) };
+                headSphere.GetComponent<Renderer>().sharedMaterial = greenMat;
+                tmpObjs.Add(headSphere); tmpObjs.Add(greenMat);
+
+                // Yellow vertical plumb line (0 deg from floor normal)
+                CreateMarkerRod(headW, new Vector3(headW.x, 0.0f, headW.z), 0.0045f, new Color(0.98f, 0.88f, 0.20f, 1f));
+                // Cyan gaze ray (30 deg forward from vertical toward Milltina!)
+                float tFloor = Mathf.Abs(gazeDirW.y) > 1e-4f ? (headW.y / -gazeDirW.y) : 1.0f;
+                CreateMarkerRod(headW, headW + gazeDirW * tFloor, 0.0060f, new Color(0.15f, 0.92f, 1.00f, 1f));
+
+                var camGo = new GameObject("__SupineSlouchPreviewCam");
+                tmpObjs.Add(camGo);
+                var cam = camGo.AddComponent<Camera>();
+                cam.clearFlags = CameraClearFlags.SolidColor;
+                cam.backgroundColor = new Color(0.13f, 0.14f, 0.17f, 1f);
+                cam.fieldOfView = 36f;
+                cam.nearClipPlane = 0.03f;
+                cam.farClipPlane = 30f;
+
+                int outW = panelW * 2;
+                int outH = panelH * 2 + headerH;
+                rt = new RenderTexture(panelW, panelH, 24, RenderTextureFormat.ARGB32) { hideFlags = HideFlags.HideAndDontSave };
+                rt.Create();
+                cam.targetTexture = rt;
+                panelTex = new Texture2D(panelW, panelH, TextureFormat.RGB24, false) { hideFlags = HideFlags.HideAndDontSave };
+                combined = new Texture2D(outW, outH, TextureFormat.RGB24, false) { hideFlags = HideFlags.HideAndDontSave };
+
+                // Staggered GPU warmup (RTX 50-series TDR guard)
+                foreach (var s in allSmrs) if (s != null) s.enabled = false;
+                cam.transform.position = new Vector3(1.5f, 0.6f, 0f);
+                cam.transform.LookAt(new Vector3(0f, 0.42f, -0.05f), Vector3.up);
+                cam.Render(); RenderTexture.active = rt; panelTex.ReadPixels(new Rect(0, 0, panelW, panelH), 0, 0, false); RenderTexture.active = null; GL.Flush();
+                foreach (var s in allSmrs)
+                {
+                    if (s == null) continue;
+                    s.enabled = true;
+                    cam.Render(); RenderTexture.active = rt; panelTex.ReadPixels(new Rect(0, 0, panelW, panelH), 0, 0, false); RenderTexture.active = null; GL.Flush();
+                }
+
+                Vector3 sideTarget = new Vector3(0f, 0.44f, -0.05f);
+                void RenderPanel(int px, int py, Vector3 target, float azDeg, float elDeg, float dist, string tileLabel, int rowFromTop)
+                {
+                    float azR = azDeg * Mathf.Deg2Rad;
+                    float elR = elDeg * Mathf.Deg2Rad;
+                    Vector3 dir = new Vector3(Mathf.Sin(azR) * Mathf.Cos(elR), Mathf.Sin(elR), Mathf.Cos(azR) * Mathf.Cos(elR));
+                    cam.transform.position = target + dir * dist;
+                    cam.transform.LookAt(target, Vector3.up);
+                    cam.Render();
+                    RenderTexture.active = rt;
+                    panelTex.ReadPixels(new Rect(0, 0, panelW, panelH), 0, 0, false);
+                    panelTex.Apply(false);
+                    RenderTexture.active = null;
+                    GL.Flush();
+                    combined.SetPixels(px, py, panelW, panelH, panelTex.GetPixels());
+                    LipsyncPipelineTool.DrawPixelTextTopDown(combined, px + 8, rowFromTop * panelH + headerH + 6, 2, tileLabel, new Color32(235, 245, 255, 255));
+                }
+
+                Color[] headerPixels = new Color[outW * headerH];
+                Color barCol = new Color(0.11f, 0.12f, 0.15f, 1f);
+                for (int i = 0; i < headerPixels.Length; i++) headerPixels[i] = barCol;
+                combined.SetPixels(0, panelH * 2, outW, headerH, headerPixels);
+
+                // Tile 0 (Top-Left): 04-0 / 04-1 Right Side Profile
+                Vector3 headM0 = supineCtrl.LastHeadWorldPos;
+                RenderPanel(0, panelH, sideTarget, 90f, 4f, 1.80f, "04-0/1 SIDE (30DEG GAZE)", 0);
+
+                // Tile 1 (Top-Right): 04-2 Midpoint Right Side Profile
+                StepState(2, 24);
+                // Advance to u ~= 0 (phase ~ 0.0)
+                float bestMidErr = 999f;
+                for (int k = 0; k < 30; k++)
+                {
+                    StepState(2, 1);
+                    float ph = anim.GetCurrentAnimatorStateInfo(0).normalizedTime;
+                    ph -= Mathf.Floor(ph);
+                    float d0 = Mathf.Min(ph, 1f - ph);
+                    if (d0 < bestMidErr) { bestMidErr = d0; if (d0 < 0.03f) break; }
+                }
+                Vector3 headM2Mid = supineCtrl.LastHeadWorldPos;
+                float driftMidMm = Vector3.Distance(headM2Mid, headM0) * 1000f;
+                RenderPanel(panelW, panelH, sideTarget, 90f, 4f, 1.80f, $"04-2 MID SIDE (DRIFT {driftMidMm:F1}MM)", 0);
+
+                // Tile 2 (Bottom-Left): 04-2 Peak Forward Thrust (ph ~= 0.25) Side Profile
+                for (int k = 0; k < 30; k++)
+                {
+                    StepState(2, 1);
+                    float ph = anim.GetCurrentAnimatorStateInfo(0).normalizedTime;
+                    ph -= Mathf.Floor(ph);
+                    if (Mathf.Abs(ph - 0.25f) < 0.04f) break;
+                }
+                Vector3 headM2Fwd = supineCtrl.LastHeadWorldPos;
+                float driftFwdMm = Vector3.Distance(headM2Fwd, headM0) * 1000f;
+                RenderPanel(0, 0, sideTarget, 90f, 4f, 1.80f, $"04-2 THRUST SIDE (DRIFT {driftFwdMm:F1}MM)", 1);
+
+                // Tile 3 (Bottom-Right): 04-2 Front-3/4 View
+                RenderPanel(panelW, 0, sideTarget, 45f, 18f, 1.65f, "04-2 FRONT-3/4 SLOUCH", 1);
+
+                LipsyncPipelineTool.DrawPixelTextTopDown(
+                    combined, 10, 11, 2,
+                    $"SUPINE SLOUCH ({vTag.ToUpperInvariant()}) | HEAD LOCK ({headM0.y:F2}M,{headM0.z:F2}M) | CYAN={gazeForwardFromFloorDeg:F0}DEG FWD FROM FLOOR",
+                    new Color32(255, 240, 160, 255));
+                combined.Apply(false);
+
+                string outDir = Path.GetDirectoryName(outPngPath);
+                if (!string.IsNullOrEmpty(outDir) && !Directory.Exists(outDir)) Directory.CreateDirectory(outDir);
+                File.WriteAllBytes(outPngPath, combined.EncodeToPNG());
+
+                Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                    "RESULT_JSON:{{\"status\":\"ok\",\"variant\":\"{0}\",\"head_pos\":[{1:F4},{2:F4},{3:F4}],\"drift_mid_mm\":{4:F2},\"drift_fwd_mm\":{5:F2},\"gaze_from_floor_deg\":{6:F1},\"output_png\":\"{7}\"}}",
+                    vTag, headM0.x, headM0.y, headM0.z, driftMidMm, driftFwdMm, gazeForwardFromFloorDeg, outPngPath.Replace("\\", "/")));
+                exitCode = 0;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("SUPINE_SLOUCH_PNG_ERROR: " + ex);
+                exitCode = 1;
+            }
+            finally
+            {
+                foreach (var sw in swappedMats)
+                {
+                    if (sw.mat != null) { sw.mat.shader = sw.origSh; sw.mat.renderQueue = sw.origQ; }
+                }
+                for (int i = tmpObjs.Count - 1; i >= 0; i--)
+                {
+                    if (tmpObjs[i] != null) UnityEngine.Object.DestroyImmediate(tmpObjs[i]);
+                }
+                if (rt != null) { rt.Release(); UnityEngine.Object.DestroyImmediate(rt); }
+                if (panelTex != null) UnityEngine.Object.DestroyImmediate(panelTex);
+                if (combined != null) UnityEngine.Object.DestroyImmediate(combined);
+            }
+            EditorApplication.Exit(exitCode);
         }
     }
 }

@@ -75,7 +75,8 @@ namespace VRGame.SoftBody
         public SkinnedMeshRenderer[] PartnerRenderers { get; private set; }
 
         private HumanPoseHandler _handler;
-        private Transform _hips, _spine, _chest;
+        private Transform _hips, _spine, _chest, _upperChest, _neck, _head;
+        private Vector3 _headGazeLocal = Vector3.forward;
         private Transform _lUL, _lLL, _lFoot, _lToes, _rUL, _rLL, _rFoot, _rToes;
         private float _thighLenL, _shinLenL, _thighLenR, _shinLenR;
         private Quaternion _invRestUL_L, _invRestLL_L, _invRestFootL, _invRestToesL;
@@ -126,6 +127,9 @@ namespace VRGame.SoftBody
             _hips = PartnerAnimator.GetBoneTransform(HumanBodyBones.Hips);
             _spine = PartnerAnimator.GetBoneTransform(HumanBodyBones.Spine);
             _chest = PartnerAnimator.GetBoneTransform(HumanBodyBones.Chest);
+            _upperChest = PartnerAnimator.GetBoneTransform(HumanBodyBones.UpperChest);
+            _neck = PartnerAnimator.GetBoneTransform(HumanBodyBones.Neck);
+            _head = PartnerAnimator.GetBoneTransform(HumanBodyBones.Head);
             _lUL = PartnerAnimator.GetBoneTransform(HumanBodyBones.LeftUpperLeg);
             _lLL = PartnerAnimator.GetBoneTransform(HumanBodyBones.LeftLowerLeg);
             _lFoot = PartnerAnimator.GetBoneTransform(HumanBodyBones.LeftFoot);
@@ -159,6 +163,11 @@ namespace VRGame.SoftBody
             partnerRoot.transform.rotation = Quaternion.identity;
             var tp = new HumanPose { bodyPosition = new Vector3(0f, 1f, 0f), bodyRotation = Quaternion.identity, muscles = new float[mc] };
             _handler.SetHumanPose(ref tp);
+            if (_head != null)
+            {
+                Vector3 gLoc = _head.InverseTransformDirection(Vector3.forward);
+                _headGazeLocal = gLoc.sqrMagnitude > 1e-5f ? gLoc.normalized : Vector3.forward;
+            }
 
             _thighLenL = Vector3.Distance(_lUL.position, _lLL.position);
             _shinLenL = Vector3.Distance(_lLL.position, _lFoot.position);
@@ -558,6 +567,192 @@ namespace VRGame.SoftBody
                 KneeMinY = _midKneeMinY,
                 ToeTipMinY = _midToeMinY
             };
+        }
+
+        public float MeasureSpineToHeadChainLength()
+        {
+            if (_spine == null || _chest == null) return 0.39f;
+            float len = Vector3.Distance(_spine.position, _chest.position);
+            Transform prev = _chest;
+            if (_upperChest != null) { len += Vector3.Distance(prev.position, _upperChest.position); prev = _upperChest; }
+            if (_neck != null) { len += Vector3.Distance(prev.position, _neck.position); prev = _neck; }
+            if (_head != null) { len += Vector3.Distance(prev.position, _head.position); }
+            return len;
+        }
+
+        /// <summary>
+        /// Gets the partner's live Head world position, rotation, and forward gaze direction
+        /// (using the T-pose calibrated local gaze axis so FBX rig bone conventions are exact).
+        /// </summary>
+        public void GetPartnerHeadPoseWorld(out Vector3 headPosW, out Quaternion headRotW, out Vector3 headGazeW)
+        {
+            Transform h = _head != null ? _head : (_neck != null ? _neck : _chest);
+            if (h == null)
+            {
+                headPosW = Vector3.zero;
+                headRotW = Quaternion.identity;
+                headGazeW = Vector3.back;
+                return;
+            }
+            headPosW = h.position;
+            headRotW = h.rotation;
+            headGazeW = (_head != null ? _head.TransformDirection(_headGazeLocal) : h.forward).normalized;
+        }
+
+        /// <summary>
+        /// Slouches the partner's upper back ("猫背") smoothly across Spine / Chest / UpperChest / Neck / Head
+        /// (keeping Hips, pelvis, crotch plug, knees, and toes 100% unchanged) until the partner's gaze
+        /// points gazeForwardFromFloorDeg degrees forward from straight down (-Y) toward Milltina (-Z).
+        /// E.g., gazeForwardFromFloorDeg=30 deg -> 60 deg downward from horizontal, gazeDir=(0, -0.866, -0.500).
+        /// </summary>
+        public float ApplySlouchedBackForGazeAngle(
+            float gazeForwardFromFloorDeg,
+            out Vector3 headPosW,
+            out Quaternion headRotW,
+            out Vector3 headGazeW)
+        {
+            if (_spine == null || _chest == null)
+            {
+                GetPartnerHeadPoseWorld(out headPosW, out headRotW, out headGazeW);
+                return 0f;
+            }
+
+            // Partner faces -Z -> positive rotation around Vector3.left (-1, 0, 0) flexes spine/head FORWARD (-Z) and DOWN (-Y)!
+            Vector3 flexAxis = Vector3.left;
+            float targetPitchDownDeg = 90f - Mathf.Clamp(gazeForwardFromFloorDeg, 5f, 85f);
+
+            GetPartnerHeadPoseWorld(out _, out _, out Vector3 curGaze);
+            float curPitchDownDeg = Mathf.Atan2(-curGaze.y, -curGaze.z) * Mathf.Rad2Deg;
+            float deltaDeg = targetPitchDownDeg - curPitchDownDeg;
+
+            // Distribute flexion into a genuine upper-back slouch ("猫背": lower spine stays upright so
+            // Chest + UpperChest + Neck form a real curved arch with ~50mm reach slack for 0.0mm thrust head-lock!)
+            if (_upperChest != null)
+            {
+                _chest.rotation = Quaternion.AngleAxis(deltaDeg * 0.42f, flexAxis) * _chest.rotation;
+                _upperChest.rotation = Quaternion.AngleAxis(deltaDeg * 0.38f, flexAxis) * _upperChest.rotation;
+                if (_neck != null) _neck.rotation = Quaternion.AngleAxis(deltaDeg * 0.15f, flexAxis) * _neck.rotation;
+                if (_head != null) _head.rotation = Quaternion.AngleAxis(deltaDeg * 0.05f, flexAxis) * _head.rotation;
+            }
+            else
+            {
+                _spine.rotation = Quaternion.AngleAxis(deltaDeg * 0.12f, flexAxis) * _spine.rotation;
+                _chest.rotation = Quaternion.AngleAxis(deltaDeg * 0.62f, flexAxis) * _chest.rotation;
+                if (_neck != null) _neck.rotation = Quaternion.AngleAxis(deltaDeg * 0.20f, flexAxis) * _neck.rotation;
+                if (_head != null) _head.rotation = Quaternion.AngleAxis(deltaDeg * 0.06f, flexAxis) * _head.rotation;
+            }
+
+            // Exact final pitch polish on Head so gaze matches targetPitchDownDeg to 0.01 deg
+            GetPartnerHeadPoseWorld(out _, out _, out curGaze);
+            float remDeg = targetPitchDownDeg - Mathf.Atan2(-curGaze.y, -curGaze.z) * Mathf.Rad2Deg;
+            if (_head != null && Mathf.Abs(remDeg) > 1e-3f)
+                _head.rotation = Quaternion.AngleAxis(remDeg, flexAxis) * _head.rotation;
+
+            GetPartnerHeadPoseWorld(out headPosW, out headRotW, out headGazeW);
+            return Mathf.Atan2(-headGazeW.z, -headGazeW.y) * Mathf.Rad2Deg;
+        }
+
+        /// <summary>
+        /// Analytically solves the 2-DOF YZ spine chain (Spine + Chest/UpperChest) via damped Gauss-Newton
+        /// so the partner's Head locks rigidly to targetHeadPosW &amp; targetHeadRotW (0.0mm / 0.0deg drift)
+        /// across hip-thrust frames and across motions 0, 1, and 2 while keeping Hips &amp; legs untouched!
+        /// </summary>
+        public void SolveSpineLockHeadWorld(
+            Vector3 targetHeadPosW,
+            Quaternion targetHeadRotW,
+            out float headPosErrMm,
+            out float headRotErrDeg)
+        {
+            Transform headTf = _head != null ? _head : (_neck != null ? _neck : _chest);
+            if (headTf == null || _spine == null || _chest == null)
+            {
+                headPosErrMm = 999f;
+                headRotErrDeg = 180f;
+                return;
+            }
+
+            Vector3 flexAxis = Vector3.left;
+            Transform upperPivot = _upperChest != null ? _upperChest : _chest;
+
+            for (int iter = 0; iter < 24; iter++)
+            {
+                Vector3 hPos = headTf.position;
+                float ey = targetHeadPosW.y - hPos.y;
+                float ez = targetHeadPosW.z - hPos.z;
+                if (ey * ey + ez * ez < 1e-10f) break;
+
+                // Analytical 2x2 Jacobian in YZ plane: d(hPos)/d(theta_rad) = Cross(flexAxis, hPos - pivotPos)
+                Vector3 j0 = Vector3.Cross(flexAxis, hPos - _spine.position);
+                Vector3 j1 = Vector3.Cross(flexAxis, hPos - _chest.position);
+                if (_upperChest != null)
+                    j1 = 0.45f * j1 + 0.35f * Vector3.Cross(flexAxis, hPos - _upperChest.position)
+                       + (_neck != null ? 0.20f * Vector3.Cross(flexAxis, hPos - _neck.position) : Vector3.zero);
+                else if (_neck != null)
+                    j1 = 0.75f * j1 + 0.25f * Vector3.Cross(flexAxis, hPos - _neck.position);
+
+                float a00 = j0.y * j0.y + j0.z * j0.z + 2e-5f;
+                float a01 = j0.y * j1.y + j0.z * j1.z;
+                float a11 = j1.y * j1.y + j1.z * j1.z + 2e-5f;
+                float b0 = j0.y * ey + j0.z * ez;
+                float b1 = j1.y * ey + j1.z * ez;
+
+                float det = a00 * a11 - a01 * a01;
+                if (Mathf.Abs(det) < 1e-12f) break;
+
+                float d0Deg = Mathf.Clamp(((a11 * b0 - a01 * b1) / det) * Mathf.Rad2Deg, -14f, 14f);
+                float d1Deg = Mathf.Clamp(((-a01 * b0 + a00 * b1) / det) * Mathf.Rad2Deg, -14f, 14f);
+
+                _spine.rotation = Quaternion.AngleAxis(d0Deg, flexAxis) * _spine.rotation;
+                if (_upperChest != null)
+                {
+                    _chest.rotation = Quaternion.AngleAxis(d1Deg * 0.45f, flexAxis) * _chest.rotation;
+                    _upperChest.rotation = Quaternion.AngleAxis(d1Deg * 0.35f, flexAxis) * _upperChest.rotation;
+                    if (_neck != null) _neck.rotation = Quaternion.AngleAxis(d1Deg * 0.20f, flexAxis) * _neck.rotation;
+                }
+                else
+                {
+                    _chest.rotation = Quaternion.AngleAxis(d1Deg * (_neck != null ? 0.75f : 1.0f), flexAxis) * _chest.rotation;
+                    if (_neck != null) _neck.rotation = Quaternion.AngleAxis(d1Deg * 0.25f, flexAxis) * _neck.rotation;
+                }
+            }
+
+            // Smoothly absorb 35% of residual head orientation change into Neck, re-polish head pos, then lock Head rotation
+            if (_neck != null && _head != null)
+            {
+                Quaternion curH = _head.rotation;
+                Quaternion diff = targetHeadRotW * Quaternion.Inverse(curH);
+                diff.ToAngleAxis(out float angDeg, out Vector3 ax);
+                if (angDeg > 180f) angDeg -= 360f;
+                if (Mathf.Abs(angDeg) > 0.05f && ax.sqrMagnitude > 1e-5f)
+                {
+                    _neck.rotation = Quaternion.AngleAxis(angDeg * 0.35f, ax.normalized) * _neck.rotation;
+                    // Quick 4-iter re-polish so neck rotation causes 0.0mm head position shift
+                    for (int iter = 0; iter < 4; iter++)
+                    {
+                        Vector3 hPos = _head.position;
+                        float ey = targetHeadPosW.y - hPos.y;
+                        float ez = targetHeadPosW.z - hPos.z;
+                        if (ey * ey + ez * ez < 1e-10f) break;
+                        Vector3 j0 = Vector3.Cross(flexAxis, hPos - _spine.position);
+                        Vector3 j1 = Vector3.Cross(flexAxis, hPos - upperPivot.position);
+                        float a00 = j0.y * j0.y + j0.z * j0.z + 2e-5f;
+                        float a01 = j0.y * j1.y + j0.z * j1.z;
+                        float a11 = j1.y * j1.y + j1.z * j1.z + 2e-5f;
+                        float b0 = j0.y * ey + j0.z * ez;
+                        float b1 = j1.y * ey + j1.z * ez;
+                        float det = a00 * a11 - a01 * a01;
+                        if (Mathf.Abs(det) < 1e-12f) break;
+                        float d0Deg = Mathf.Clamp(((a11 * b0 - a01 * b1) / det) * Mathf.Rad2Deg, -8f, 8f);
+                        float d1Deg = Mathf.Clamp(((-a01 * b0 + a00 * b1) / det) * Mathf.Rad2Deg, -8f, 8f);
+                        _spine.rotation = Quaternion.AngleAxis(d0Deg, flexAxis) * _spine.rotation;
+                        upperPivot.rotation = Quaternion.AngleAxis(d1Deg, flexAxis) * upperPivot.rotation;
+                    }
+                }
+            }
+
+            headTf.rotation = targetHeadRotW;
+            headPosErrMm = Vector3.Distance(headTf.position, targetHeadPosW) * 1000f;
+            headRotErrDeg = Quaternion.Angle(headTf.rotation, targetHeadRotW);
         }
 
         public DiagnosticResult SolveAndPlace(

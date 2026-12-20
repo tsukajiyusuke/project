@@ -117,6 +117,8 @@ namespace VRGame.SoftBody
         public Vector3 LastPartnerWorldPos { get; private set; }
         public Quaternion LastPartnerWorldRot { get; private set; } = Quaternion.identity;
         public Vector3 LastHipsWorldPos { get; private set; }
+        public Vector3 LastHeadWorldPos { get; private set; }
+        public Quaternion LastHeadWorldRot { get; private set; } = Quaternion.identity;
         public Vector3 LastLKneeWorldPos { get; private set; }
         public Vector3 LastRKneeWorldPos { get; private set; }
         public Vector3 LastLToesWorldPos { get; private set; }
@@ -528,6 +530,7 @@ namespace VRGame.SoftBody
             }
 
             if (rig.bones[0] != null) LastHipsWorldPos = rig.bones[0].position;
+            if (rig.bones[5] != null) { LastHeadWorldPos = rig.bones[5].position; LastHeadWorldRot = rig.bones[5].rotation; }
             if (rig.bones[7] != null) LastLKneeWorldPos = rig.bones[7].position;
             if (rig.bones[11] != null) LastRKneeWorldPos = rig.bones[11].position;
             if (rig.bones[9] != null) LastLToesWorldPos = rig.bones[9].position;
