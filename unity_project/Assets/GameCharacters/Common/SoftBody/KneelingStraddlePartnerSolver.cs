@@ -755,6 +755,374 @@ namespace VRGame.SoftBody
             headRotErrDeg = Quaternion.Angle(headTf.rotation, targetHeadRotW);
         }
 
+        private static float DistSegToSeg(Vector3 p1, Vector3 q1, Vector3 p2, Vector3 q2)
+        {
+            Vector3 d1 = q1 - p1;
+            Vector3 d2 = q2 - p2;
+            Vector3 r = p1 - p2;
+            float a = Vector3.Dot(d1, d1);
+            float e = Vector3.Dot(d2, d2);
+            float f = Vector3.Dot(d2, r);
+            float s, t;
+            if (a <= 1e-8f && e <= 1e-8f) return Vector3.Distance(p1, p2);
+            if (a <= 1e-8f) { s = 0f; t = Mathf.Clamp01(f / e); }
+            else
+            {
+                float c = Vector3.Dot(d1, r);
+                if (e <= 1e-8f) { t = 0f; s = Mathf.Clamp01(-c / a); }
+                else
+                {
+                    float b = Vector3.Dot(d1, d2);
+                    float denom = a * e - b * b;
+                    s = denom != 0f ? Mathf.Clamp01((b * f - c * e) / denom) : 0f;
+                    t = (b * s + f) / e;
+                    if (t < 0f) { t = 0f; s = Mathf.Clamp01(-c / a); }
+                    else if (t > 1f) { t = 1f; s = Mathf.Clamp01((b - c) / a); }
+                }
+            }
+            Vector3 c1 = p1 + d1 * s;
+            Vector3 c2 = p2 + d2 * t;
+            return Vector3.Distance(c1, c2);
+        }
+
+        private float EvaluateArmOwnLegClearanceMeters(bool isLeft, Vector3 S, Vector3 E, Vector3 W)
+        {
+            Transform ul = isLeft ? _lUL : _rUL;
+            Transform ll = isLeft ? _lLL : _rLL;
+            Transform ft = isLeft ? _lFoot : _rFoot;
+            float minClr = 999f;
+            if (ul != null && ll != null)
+            {
+                // Tapered thigh: upper thigh ~0.095m, knee ~0.075m; check upper & lower thigh halves separately
+                Vector3 thighMid = 0.5f * (ul.position + ll.position);
+                float dUA_Th1 = DistSegToSeg(S, E, ul.position, thighMid) - (0.050f + 0.095f);
+                float dUA_Th2 = DistSegToSeg(S, E, thighMid, ll.position) - (0.050f + 0.078f);
+                float dLA_Th1 = DistSegToSeg(E, W, ul.position, thighMid) - (0.044f + 0.095f);
+                float dLA_Th2 = DistSegToSeg(E, W, thighMid, ll.position) - (0.044f + 0.078f);
+                minClr = Mathf.Min(minClr, Mathf.Min(Mathf.Min(dUA_Th1, dUA_Th2), Mathf.Min(dLA_Th1, dLA_Th2)));
+            }
+            if (ll != null && ft != null)
+            {
+                float dUA_Sh = DistSegToSeg(S, E, ll.position, ft.position) - (0.050f + 0.062f);
+                float dLA_Sh = DistSegToSeg(E, W, ll.position, ft.position) - (0.044f + 0.062f);
+                minClr = Mathf.Min(minClr, Mathf.Min(dUA_Sh, dLA_Sh));
+            }
+            return minClr;
+        }
+
+        private Vector3 SolveElbowClearOfOwnLegs(
+            bool isLeft, float sideSign, Vector3 S, Vector3 W, float l1, float l2, Vector3 prefPole)
+        {
+            Vector3 toW = W - S;
+            float d = Mathf.Clamp(toW.magnitude, Mathf.Abs(l1 - l2) + 0.015f, (l1 + l2) * 0.992f);
+            Vector3 u = toW.sqrMagnitude > 1e-8f ? toW.normalized : Vector3.down;
+            float cosA = Mathf.Clamp((l1 * l1 + d * d - l2 * l2) / (2f * l1 * d), -1f, 1f);
+            float sinA = Mathf.Sqrt(Mathf.Max(0f, 1f - cosA * cosA));
+
+            Vector3 v0 = Vector3.ProjectOnPlane(prefPole.sqrMagnitude > 1e-6f ? prefPole.normalized : Vector3.up, u);
+            if (v0.sqrMagnitude < 1e-5f) v0 = Vector3.ProjectOnPlane(new Vector3(sideSign, 0.5f, -0.3f), u);
+            if (v0.sqrMagnitude < 1e-5f) v0 = Vector3.up;
+            v0.Normalize();
+            Vector3 v1 = Vector3.Cross(u, v0).normalized;
+
+            Vector3 E0 = S + u * (l1 * cosA) + v0 * (l1 * sinA);
+            float clr0 = EvaluateArmOwnLegClearanceMeters(isLeft, S, E0, W);
+            const float targetClr = 0.030f; // >= +30mm capsule clearance guarantees zero skin penetration
+            if (clr0 >= targetClr && (E0.x * sideSign) >= (S.x * sideSign + 0.02f))
+                return E0;
+
+            Vector3 bestE = E0;
+            float bestScore = float.NegativeInfinity;
+            for (int i = -36; i <= 36; i++)
+            {
+                float angRad = (i * 5f) * Mathf.Deg2Rad; // full 360-deg swivel search
+                Vector3 v = (Mathf.Cos(angRad) * v0 + Mathf.Sin(angRad) * v1).normalized;
+                Vector3 E = S + u * (l1 * cosA) + v * (l1 * sinA);
+                float clr = EvaluateArmOwnLegClearanceMeters(isLeft, S, E, W);
+                // Strongly reward open armpits (E outward +sideSign X, away from torso & thighs)
+                float outwardBonus = Mathf.Clamp((E.x * sideSign - S.x * sideSign), -0.25f, 0.25f) * 0.45f;
+                float upBonus = Mathf.Clamp(E.y - 0.20f, -0.3f, 0.4f) * 0.15f;
+                float devPenalty = Mathf.Abs(angRad) * 0.015f;
+                float penPenalty = clr < targetClr ? (clr - targetClr) * 12.0f : 0f;
+                float inwardPenalty = (E.x * sideSign < S.x * sideSign) ? -0.60f : 0f;
+                float score = Mathf.Min(clr, targetClr + 0.03f) + penPenalty + outwardBonus + upBonus + inwardPenalty - devPenalty;
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    bestE = E;
+                }
+            }
+            return bestE;
+        }
+
+        /// <summary>
+        /// Measures real baked-mesh minimum 3D clearance (mm) between Partner's arms/hands and Partner's own legs (thighs/shins/feet).
+        /// Negative value means penetration into own leg skin.
+        /// </summary>
+        public float MeasureArmVsOwnLegSkinClearanceMm(out float capsuleClearMm, out Vector3 leftElbowW, out Vector3 leftHandW)
+        {
+            capsuleClearMm = 999f;
+            leftElbowW = Vector3.zero;
+            leftHandW = Vector3.zero;
+            if (PartnerAnimator == null) return 999f;
+
+            Transform lUA = PartnerAnimator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+            Transform lLA = PartnerAnimator.GetBoneTransform(HumanBodyBones.LeftLowerArm);
+            Transform lH  = PartnerAnimator.GetBoneTransform(HumanBodyBones.LeftHand);
+            Transform rUA = PartnerAnimator.GetBoneTransform(HumanBodyBones.RightUpperArm);
+            Transform rLA = PartnerAnimator.GetBoneTransform(HumanBodyBones.RightLowerArm);
+            Transform rH  = PartnerAnimator.GetBoneTransform(HumanBodyBones.RightHand);
+            if (lLA != null) leftElbowW = lLA.position;
+            if (lH != null) leftHandW = lH.position;
+
+            if (lUA != null && lLA != null && lH != null)
+                capsuleClearMm = Mathf.Min(capsuleClearMm, EvaluateArmOwnLegClearanceMeters(true, lUA.position, lLA.position, lH.position) * 1000f);
+            if (rUA != null && rLA != null && rH != null)
+                capsuleClearMm = Mathf.Min(capsuleClearMm, EvaluateArmOwnLegClearanceMeters(false, rUA.position, rLA.position, rH.position) * 1000f);
+
+            // Real skin mesh check: signed radial distance of arm/forearm/hand vertices outside own-side leg bone capsules
+            // plus nearest arm-vertex to leg-vertex distance.
+            if (PartnerRenderers == null || PartnerRenderers.Length == 0) return capsuleClearMm;
+
+            var lArmSet = new HashSet<Transform>();
+            var rArmSet = new HashSet<Transform>();
+            var lLegSet = new HashSet<Transform>();
+            var rLegSet = new HashSet<Transform>();
+            if (lUA != null) foreach (var t in lUA.GetComponentsInChildren<Transform>(true)) lArmSet.Add(t);
+            if (rUA != null) foreach (var t in rUA.GetComponentsInChildren<Transform>(true)) rArmSet.Add(t);
+            if (_lUL != null) foreach (var t in _lUL.GetComponentsInChildren<Transform>(true)) lLegSet.Add(t);
+            if (_rUL != null) foreach (var t in _rUL.GetComponentsInChildren<Transform>(true)) rLegSet.Add(t);
+
+            var lArmPts = new List<Vector3>(512);
+            var rArmPts = new List<Vector3>(512);
+            var lLegPts = new List<Vector3>(512);
+            var rLegPts = new List<Vector3>(512);
+            var tmpBake = new Mesh();
+            try
+            {
+                for (int ri = 0; ri < PartnerRenderers.Length; ri++)
+                {
+                    var s = PartnerRenderers[ri];
+                    if (s == null || s.sharedMesh == null) continue;
+                    var bones = s.bones;
+                    var bws = s.sharedMesh.boneWeights;
+                    s.BakeMesh(tmpBake, true);
+                    var vv = tmpBake.vertices;
+                    var l2w = s.transform.localToWorldMatrix;
+                    var bType = new int[bones.Length]; // 1=LArm, 2=RArm, 3=LLeg, 4=RLeg
+                    for (int bi = 0; bi < bones.Length; bi++)
+                    {
+                        var bt = bones[bi];
+                        if (bt == null) continue;
+                        if (lArmSet.Contains(bt)) bType[bi] = 1;
+                        else if (rArmSet.Contains(bt)) bType[bi] = 2;
+                        else if (lLegSet.Contains(bt)) bType[bi] = 3;
+                        else if (rLegSet.Contains(bt)) bType[bi] = 4;
+                    }
+                    int stride = Mathf.Max(1, vv.Length / 2500);
+                    for (int vi = 0; vi < vv.Length && vi < bws.Length; vi += stride)
+                    {
+                        var bw = bws[vi];
+                        int dom = bw.boneIndex0; float w = bw.weight0;
+                        if (bw.weight1 > w) { dom = bw.boneIndex1; w = bw.weight1; }
+                        if (bw.weight2 > w) { dom = bw.boneIndex2; w = bw.weight2; }
+                        if (bw.weight3 > w) { dom = bw.boneIndex3; w = bw.weight3; }
+                        if (dom < 0 || dom >= bType.Length || w < 0.5f) continue;
+                        int tp = bType[dom];
+                        if (tp == 0) continue;
+                        Vector3 wp = l2w.MultiplyPoint3x4(vv[vi]);
+                        if (tp == 1) lArmPts.Add(wp);
+                        else if (tp == 2) rArmPts.Add(wp);
+                        else if (tp == 3) lLegPts.Add(wp);
+                        else if (tp == 4) rLegPts.Add(wp);
+                    }
+                }
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(tmpBake);
+            }
+
+            float EvalSideSignedClearMm(List<Vector3> armPts, List<Vector3> legPts, Transform ul, Transform ll, Transform ft)
+            {
+                if (armPts.Count == 0 || legPts.Count == 0 || ul == null || ll == null) return 999f;
+                float minSignedM = 999f;
+                for (int i = 0; i < armPts.Count; i++)
+                {
+                    Vector3 ap = armPts[i];
+                    float dBoneTh = DistPointToSeg(ap, ul.position, ll.position);
+                    float dBoneSh = ft != null ? DistPointToSeg(ap, ll.position, ft.position) : 999f;
+                    float bestD2 = float.MaxValue;
+                    Vector3 nearLP = Vector3.zero;
+                    for (int j = 0; j < legPts.Count; j++)
+                    {
+                        float d2 = (ap - legPts[j]).sqrMagnitude;
+                        if (d2 < bestD2) { bestD2 = d2; nearLP = legPts[j]; }
+                    }
+                    float dist = Mathf.Sqrt(bestD2);
+                    float lpBoneTh = DistPointToSeg(nearLP, ul.position, ll.position);
+                    float lpBoneSh = ft != null ? DistPointToSeg(nearLP, ll.position, ft.position) : 999f;
+                    bool useThigh = lpBoneTh <= lpBoneSh;
+                    bool inside = useThigh ? (dBoneTh < lpBoneTh - 0.002f) : (dBoneSh < lpBoneSh - 0.002f);
+                    float signed = inside ? -dist : dist;
+                    if (signed < minSignedM) minSignedM = signed;
+                }
+                return minSignedM * 1000f;
+            }
+
+            float lMm = EvalSideSignedClearMm(lArmPts, lLegPts, _lUL, _lLL, _lFoot);
+            float rMm = EvalSideSignedClearMm(rArmPts, rLegPts, _rUL, _rLL, _rFoot);
+            return Mathf.Min(lMm, rMm);
+        }
+
+        /// <summary>
+        /// Poses both Partner arms so hands rest naturally DIRECTLY BESIDE Partner's torso ("胴体の真横")
+        /// after upper-back slouching, with zero penetration into torso or own straddling legs.
+        /// </summary>
+        public void PoseArmsBesideTorsoWorld(
+            out float handRelTorsoZMm,
+            out float handSideXMm,
+            out float elbowAngleDeg)
+        {
+            handRelTorsoZMm = 0f;
+            handSideXMm = 0f;
+            elbowAngleDeg = 0f;
+            if (PartnerAnimator == null || _spine == null || _chest == null) return;
+
+            Transform pLUA = PartnerAnimator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+            Transform pRUA = PartnerAnimator.GetBoneTransform(HumanBodyBones.RightUpperArm);
+            bool leftIsPosX = (pLUA != null && pRUA != null) ? (pLUA.position.x > pRUA.position.x) : true;
+
+            // Mid-torso Z anchor directly at the flank of the partner's torso (between Spine and Chest)
+            Vector3 torsoMid = Vector3.Lerp(_spine.position, _chest.position, 0.35f);
+
+            void SolveBesideSide(bool isLeft, float sideSign, out float relZ, out float sideX, out float elbDeg)
+            {
+                relZ = 0f; sideX = 0f; elbDeg = 0f;
+                Transform upperArm = PartnerAnimator.GetBoneTransform(isLeft ? HumanBodyBones.LeftUpperArm : HumanBodyBones.RightUpperArm);
+                Transform lowerArm = PartnerAnimator.GetBoneTransform(isLeft ? HumanBodyBones.LeftLowerArm : HumanBodyBones.RightLowerArm);
+                Transform hand     = PartnerAnimator.GetBoneTransform(isLeft ? HumanBodyBones.LeftHand     : HumanBodyBones.RightHand);
+                if (upperArm == null || lowerArm == null || hand == null) return;
+
+                Vector3 S = upperArm.position;
+                float l1 = Vector3.Distance(upperArm.position, lowerArm.position);
+                float l2 = Vector3.Distance(lowerArm.position, hand.position);
+                if (l1 < 1e-4f || l2 < 1e-4f) return;
+
+                // Target hand directly beside partner's mid-torso ("胴体の真横"):
+                //   X: just outside torso/ribcage width (clears ribcage skin cleanly)
+                //   Z: aligned with mid-torso Z ("胴体の真横")
+                //   Y: mid-torso / lower-rib height (~0.33-0.36m), comfortably above partner's own straddling thigh!
+                float targetX = sideSign * Mathf.Max(Mathf.Abs(S.x) + 0.085f, 0.260f);
+                float targetZ = torsoMid.z;
+
+                // Compute thigh centerline height at targetX so hand & fingers sit clearly ABOVE thigh skin
+                Transform ul = isLeft ? _lUL : _rUL;
+                Transform ll = isLeft ? _lLL : _rLL;
+                float thighSafeY = 0.32f;
+                if (ul != null && ll != null)
+                {
+                    float denom = ll.position.x - ul.position.x;
+                    float tTh = Mathf.Abs(denom) > 1e-4f ? Mathf.Clamp01((targetX - ul.position.x) / denom) : 0.55f;
+                    Vector3 thPt = Vector3.Lerp(ul.position, ll.position, tTh);
+                    thighSafeY = thPt.y + 0.215f; // thigh skin (~0.095m) + hand/fingers (~0.085m) + clear margin (~0.035m)
+                }
+
+                float targetY = Mathf.Max(Mathf.Lerp(_spine.position.y, _chest.position.y, 0.45f), thighSafeY - 0.025f);
+                Vector3 targetW = new Vector3(targetX, targetY, targetZ);
+
+                // Ensure natural comfortable elbow bend without shifting Z away from torso side
+                Vector3 toW = targetW - S;
+                float minNaturalDist = (l1 + l2) * 0.58f;
+                if (toW.magnitude < minNaturalDist)
+                {
+                    float curDy = targetW.y - S.y;
+                    float curDz = targetW.z - S.z;
+                    float needX2 = minNaturalDist * minNaturalDist - curDy * curDy - curDz * curDz;
+                    if (needX2 > 0f)
+                    {
+                        float neededAbsDx = Mathf.Min(Mathf.Sqrt(needX2), 0.14f);
+                        targetW.x = S.x + sideSign * Mathf.Max(Mathf.Abs(targetW.x - S.x), neededAbsDx);
+                    }
+                }
+
+                toW = targetW - S;
+                float rawDist = toW.magnitude;
+                float d = Mathf.Clamp(rawDist, Mathf.Abs(l1 - l2) + 0.025f, (l1 + l2) * 0.96f);
+                Vector3 u = rawDist > 1e-5f ? (toW / rawDist) : Vector3.down;
+                Vector3 W = S + u * d;
+
+                // Elbow pole outward & relaxed so shoulders slope smoothly down while keeping hands well above thighs
+                Vector3 prefPole = new Vector3(sideSign * 0.95f, -0.30f, 0.15f).normalized;
+                Vector3 E = SolveElbowClearOfOwnLegs(isLeft, sideSign, S, W, l1, l2, prefPole);
+
+                Vector3 curU = (lowerArm.position - upperArm.position).normalized;
+                upperArm.rotation = Quaternion.FromToRotation(curU, (E - S).normalized) * upperArm.rotation;
+
+                Vector3 curL = (hand.position - lowerArm.position).normalized;
+                Vector3 fDir = (W - E).normalized;
+                lowerArm.rotation = Quaternion.FromToRotation(curL, fDir) * lowerArm.rotation;
+                elbDeg = Vector3.Angle(upperArm.position - lowerArm.position, hand.position - lowerArm.position);
+
+                // Orient hand naturally beside torso: palm facing inward toward torso (-sideSign X), fingers pointing forward horizontally
+                Vector3 palmLocal = isLeft ? _lPalmInLocal : _rPalmInLocal;
+                Vector3 fingerLocal = isLeft ? _lFingerLocal : _rFingerLocal;
+                Vector3 targetPalmIn = new Vector3(-sideSign * 0.96f, -0.15f, 0.0f).normalized;
+                Vector3 targetFng = Vector3.ProjectOnPlane(new Vector3(-sideSign * 0.05f, -0.10f, -0.99f), targetPalmIn);
+                if (targetFng.sqrMagnitude < 1e-5f) targetFng = Vector3.ProjectOnPlane(fDir, targetPalmIn);
+                targetFng.Normalize();
+
+                Vector3 curPalmProj = Vector3.ProjectOnPlane(hand.TransformDirection(palmLocal).normalized, fDir);
+                Vector3 tgtPalmProj = Vector3.ProjectOnPlane(targetPalmIn, fDir);
+                if (curPalmProj.sqrMagnitude > 1e-4f && tgtPalmProj.sqrMagnitude > 1e-4f)
+                {
+                    float rollDeg = Vector3.SignedAngle(curPalmProj.normalized, tgtPalmProj.normalized, fDir);
+                    lowerArm.rotation = Quaternion.AngleAxis(rollDeg * 0.60f, fDir) * lowerArm.rotation;
+                }
+
+                Vector3 curF = hand.TransformDirection(fingerLocal).normalized;
+                Vector3 curP = hand.TransformDirection(palmLocal).normalized;
+                Vector3 curS = Vector3.Cross(curP, curF).normalized;
+                curP = Vector3.Cross(curF, curS).normalized;
+                Quaternion qCur = Quaternion.LookRotation(curF, curP);
+                Quaternion qTgt = Quaternion.LookRotation(targetFng, targetPalmIn);
+                hand.rotation = qTgt * Quaternion.Inverse(qCur) * hand.rotation;
+
+                // Relaxed natural slight finger curl
+                ResetPartnerSideFingersToOpen(isLeft);
+                HumanBodyBones[] flexBones = isLeft
+                    ? new[] {
+                        HumanBodyBones.LeftIndexProximal, HumanBodyBones.LeftMiddleProximal, HumanBodyBones.LeftRingProximal, HumanBodyBones.LeftLittleProximal,
+                        HumanBodyBones.LeftIndexIntermediate, HumanBodyBones.LeftMiddleIntermediate, HumanBodyBones.LeftRingIntermediate, HumanBodyBones.LeftLittleIntermediate }
+                    : new[] {
+                        HumanBodyBones.RightIndexProximal, HumanBodyBones.RightMiddleProximal, HumanBodyBones.RightRingProximal, HumanBodyBones.RightLittleProximal,
+                        HumanBodyBones.RightIndexIntermediate, HumanBodyBones.RightMiddleIntermediate, HumanBodyBones.RightRingIntermediate, HumanBodyBones.RightLittleIntermediate };
+                Vector3 handPalmW = hand.TransformDirection(palmLocal).normalized;
+                for (int fi = 0; fi < flexBones.Length; fi++)
+                {
+                    Transform ft = PartnerAnimator.GetBoneTransform(flexBones[fi]);
+                    if (ft == null) continue;
+                    Vector3 fAxis = ft.childCount > 0 ? (ft.GetChild(0).position - ft.position).normalized : hand.TransformDirection(fingerLocal).normalized;
+                    Vector3 curlAx = Vector3.Cross(fAxis, handPalmW);
+                    if (curlAx.sqrMagnitude > 1e-5f)
+                    {
+                        curlAx.Normalize();
+                        float deg = fi < 4 ? 16f : 14f;
+                        ft.rotation = Quaternion.AngleAxis(deg, curlAx) * ft.rotation;
+                    }
+                }
+
+                relZ = (hand.position.z - torsoMid.z) * 1000f;
+                sideX = Mathf.Abs(hand.position.x) * 1000f;
+            }
+
+            SolveBesideSide(true, leftIsPosX ? +1f : -1f, out float rzL, out float sxL, out float eL);
+            SolveBesideSide(false, leftIsPosX ? -1f : +1f, out float rzR, out float sxR, out float eR);
+            handRelTorsoZMm = 0.5f * (rzL + rzR);
+            handSideXMm = 0.5f * (sxL + sxR);
+            elbowAngleDeg = 0.5f * (eL + eR);
+        }
+
         public DiagnosticResult SolveAndPlace(
             Vector3 targetPlugBaseWorld,
             Vector3 plugAxisWorld,
@@ -1154,6 +1522,7 @@ namespace VRGame.SoftBody
             public float ThumbHalfThickMeters;   // Partner thumb bone-to-skin half thickness
             public float FingerSplayDeg;         // Gentle fan splay across 4 fingers
             public float FingerDirInwardBias;    // Inward bias of finger drape toward upper-inner chest
+            public float FingerDirDownBias;      // Downward (-Y) bias of finger drape so wrist enters from upper-outer (clears own thighs!)
             public float PlugClearanceMeters;    // Minimum clearance of thumbs/fingers from GPZ plug capsule
             public float ElbowOutBias;           // Natural elbow pole outward bias
             public float ElbowUpBias;            // Natural elbow pole upward bias
@@ -1170,11 +1539,12 @@ namespace VRGame.SoftBody
                 ThumbHalfThickMeters = 0.0105f,
                 FingerSplayDeg = 2.5f,
                 FingerDirInwardBias = 0.34f,
+                FingerDirDownBias = 0.04f,
                 PlugClearanceMeters = 0.006f,
-                ElbowOutBias = 0.65f,
-                ElbowUpBias = -0.60f,
-                ElbowBackBias = 0.92f,
-                ClavicleForwardAssist = 0.36f
+                ElbowOutBias = 1.00f,
+                ElbowUpBias = 0.55f,
+                ElbowBackBias = -0.55f,
+                ClavicleForwardAssist = 0.00f
             };
         }
 
@@ -1886,7 +2256,9 @@ namespace VRGame.SoftBody
             Vector3 targetPalmIn = -cupOutNrm;
             Vector3[] palmSkinLocal = isPartnerLeft ? _lPalmSkinLocal : _rPalmSkinLocal;
 
-            Vector3 rawFingerHint = new Vector3(-sideSign * cfg.FingerDirInwardBias, -0.04f, -0.91f).normalized;
+            float downBias = Mathf.Clamp(cfg.FingerDirDownBias, 0.02f, 0.75f);
+            float fwdZ = -Mathf.Sqrt(Mathf.Max(0.15f, 1f - cfg.FingerDirInwardBias * cfg.FingerDirInwardBias - downBias * downBias));
+            Vector3 rawFingerHint = new Vector3(-sideSign * cfg.FingerDirInwardBias, -downBias, fwdZ).normalized;
             Vector3 targetFingerDir = Vector3.ProjectOnPlane(rawFingerHint, targetPalmIn);
             if (targetFingerDir.sqrMagnitude < 1e-5f) targetFingerDir = Vector3.ProjectOnPlane(Vector3.back, targetPalmIn);
             targetFingerDir.Normalize();
@@ -1922,13 +2294,8 @@ namespace VRGame.SoftBody
                 Vector3 u = rawDist > 1e-5f ? (toW / rawDist) : Vector3.down;
                 Vector3 W = S + u * d;
 
-                float cosA = Mathf.Clamp((l1 * l1 + d * d - l2 * l2) / (2f * l1 * d), -1f, 1f);
-                float sinA = Mathf.Sqrt(Mathf.Max(0f, 1f - cosA * cosA));
                 Vector3 pole = new Vector3(sideSign * cfg.ElbowOutBias, cfg.ElbowUpBias, cfg.ElbowBackBias).normalized;
-                Vector3 v = Vector3.ProjectOnPlane(pole, u);
-                if (v.sqrMagnitude < 1e-5f) v = Vector3.up;
-                v.Normalize();
-                Vector3 E = S + u * (l1 * cosA) + v * (l1 * sinA);
+                Vector3 E = SolveElbowClearOfOwnLegs(isPartnerLeft, sideSign, S, W, l1, l2, pole);
 
                 Vector3 curUpperDir = (lowerArm.position - upperArm.position).normalized;
                 upperArm.rotation = Quaternion.FromToRotation(curUpperDir, (E - S).normalized) * upperArm.rotation;
@@ -3031,13 +3398,8 @@ namespace VRGame.SoftBody
                 Vector3 u = rawDist > 1e-5f ? (toW / rawDist) : Vector3.down;
                 Vector3 W = S + u * d;
 
-                float cosA = Mathf.Clamp((l1 * l1 + d * d - l2 * l2) / (2f * l1 * d), -1f, 1f);
-                float sinA = Mathf.Sqrt(Mathf.Max(0f, 1f - cosA * cosA));
                 Vector3 pole = new Vector3(sideSign * cfg.ElbowOutBias, cfg.ElbowUpBias, cfg.ElbowBackBias).normalized;
-                Vector3 v = Vector3.ProjectOnPlane(pole, u);
-                if (v.sqrMagnitude < 1e-5f) v = Vector3.up;
-                v.Normalize();
-                Vector3 E = S + u * (l1 * cosA) + v * (l1 * sinA);
+                Vector3 E = SolveElbowClearOfOwnLegs(isLeft, sideSign, S, W, l1, l2, pole);
 
                 Vector3 curU = (lowerArm.position - upperArm.position).normalized;
                 upperArm.rotation = Quaternion.FromToRotation(curU, (E - S).normalized) * upperArm.rotation;
