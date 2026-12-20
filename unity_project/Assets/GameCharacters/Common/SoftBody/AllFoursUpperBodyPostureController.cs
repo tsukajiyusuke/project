@@ -1,20 +1,86 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
 namespace VRGame.SoftBody
 {
+    [Serializable]
+    public class AllFoursPartnerCalibration
+    {
+        public int variantIndex;
+        public int motionIndex;
+        public string motionName;
+
+        // Supine partner root transform relative to Milltina root
+        public Vector3 partnerRootLocalPos;
+        public Quaternion partnerRootLocalRot = Quaternion.identity;
+        public Vector3 partnerRootLocalScale = Vector3.one;
+
+        // Static posed partner Humanoid bone local rotations (leg spread, relaxed arms, etc.)
+        public PartnerBonePose[] bonePoses = Array.Empty<PartnerBonePose>();
+
+        // Root-fixed vertical supine plug baseline relative to Milltina root
+        public Vector3 plugBaseLocal;
+        public Vector3 plugAxisLocal = Vector3.up;
+        public Quaternion plugRotLocal = Quaternion.identity;
+        public float plugLengthMeters = 0.135f;
+        public float plugRadiusMeters = 0.017f;
+        public float breastPushGain = 0.28f;
+        public float breastSquishGain = 0.70f;
+
+        // Supine partner torso underside support & GPU squish plane height relative to Milltina root Y
+        public float supportSurfaceLocalY = 0.197f;
+        public float undersideSquishStrength = 1.0f;
+        public float undersideSquishMaxMeters = 0.062f;
+        public float undersideSquishMarginMeters = 0.008f;
+        public float undersideSquishSpreadBulge = 0.65f;
+        public float undersideSquishShadeDepth = 0.26f;
+
+        // Per-motion cleavage-follow configuration (001_Grind = false, 002_Twist = true)
+        public bool followCleavage;
+        public float maxYawDeg = 42.0f;
+        public float groinZOffsetMeters;
+    }
+
     /// <summary>
     /// Runtime MonoBehaviour driver (DefaultExecutionOrder 11400: runs right after Animator,
-    /// BEFORE VRMSpringBone & SoftBodyBreastController [12000]) that applies 3-variant
+    /// BEFORE VRMSpringBone &amp; SoftBodyBreastController [12000]) that applies 3-variant
     /// all-fours posture adaptation (Cow0 chest lower, PlusXL knee-back shift + chest adjust,
-    /// Cow100 bit-identical no-op) ONLY when enabled by an AllFours Animator state.
-    /// Also tracks active AllFours StateMachineBehaviours across crossfades and drives
-    /// post-SoftBody root-fixed cleavage plug tracking (right after StepSoftBody [12000],
+    /// Cow100 bit-identical no-op) AND drives the calibrated supine partner model, vertical plug,
+    /// breast underside support surface, and GPU underside squish plane ONLY when enabled by
+    /// an AllFours Animator state (PostureMode=2, MotionIndex=0..1).
+    /// Also drives post-SoftBody root-fixed cleavage plug tracking (right after StepSoftBody [12000],
     /// BEFORE GPZOpenXRContactBridge [12600]).
     /// </summary>
     [DefaultExecutionOrder(11400)]
     public class AllFoursUpperBodyPostureController : MonoBehaviour
     {
+        public static readonly HumanBodyBones[] PartnerBoneOrder = new[]
+        {
+            HumanBodyBones.Hips,
+            HumanBodyBones.Spine,
+            HumanBodyBones.Chest,
+            HumanBodyBones.UpperChest,
+            HumanBodyBones.Neck,
+            HumanBodyBones.Head,
+            HumanBodyBones.LeftUpperLeg,
+            HumanBodyBones.LeftLowerLeg,
+            HumanBodyBones.LeftFoot,
+            HumanBodyBones.LeftToes,
+            HumanBodyBones.RightUpperLeg,
+            HumanBodyBones.RightLowerLeg,
+            HumanBodyBones.RightFoot,
+            HumanBodyBones.RightToes,
+            HumanBodyBones.LeftShoulder,
+            HumanBodyBones.LeftUpperArm,
+            HumanBodyBones.LeftLowerArm,
+            HumanBodyBones.LeftHand,
+            HumanBodyBones.RightShoulder,
+            HumanBodyBones.RightUpperArm,
+            HumanBodyBones.RightLowerArm,
+            HumanBodyBones.RightHand
+        };
+
         public Animator animator;
         public SoftBodyBreastController softBody;
         public GPZOpenXRContactBridge gpz;
@@ -27,15 +93,53 @@ namespace VRGame.SoftBody
         public float plusXlChestDeltaY = AllFoursUpperBodyPostureRig.DefaultPlusXlDeltaY;
         public float plusXlKneeBackShift = AllFoursUpperBodyPostureRig.DefaultPlusXlKneeBackShift;
 
+        [Header("Supine Partner & Vertical Plug Runtime (PostureMode=2, MotionIndex=0..1)")]
+        [Tooltip("Supine partner prefab (Superhero_Male_HeadlessNoShorts_v02.prefab) auto-spawned in PlayMode when AllFours is active.")]
+        public GameObject partnerPrefab;
+        public bool autoSpawnPartnerInPlayMode = true;
+        [Tooltip("Toggle visual partner mesh visibility in PlayMode (first-person VR can toggle while keeping GPZ plug & underside squish active).")]
+        public bool showPartnerMeshInPlayMode = true;
+        public bool isCalibrated = false;
+        public AllFoursPartnerCalibration[] calibrations = new AllFoursPartnerCalibration[6];
+
         public float LastAchievedChestDeltaY { get; private set; }
         public float LastMaxArmReachRatio { get; private set; }
 
+        public int ActiveMotionIndex { get; private set; } = -1;
         public float ActiveSupineGroinZOffsetMeters { get; private set; }
         public bool SupinePlugFollowCleavage { get; private set; }
         public float SupinePlugMaxYawDeg { get; private set; } = 42.0f;
         public float LastLivePlugYawDeg { get; private set; }
         public bool HasActiveAllFoursStates => _activeStates.Count > 0;
         public bool HasRegisteredSupinePlug => _hasExplicitBaselinePlug;
+
+        public Vector3 LastPartnerWorldPos { get; private set; }
+        public Quaternion LastPartnerWorldRot { get; private set; } = Quaternion.identity;
+        public Vector3 LastPlugBaseWorld { get; private set; }
+        public Vector3 LastPlugAxisWorld { get; private set; } = Vector3.up;
+        public Vector3 LastPlugTipWorld { get; private set; }
+        public float LastSupportSurfaceWorldY { get; private set; }
+        public GameObject ActivePartnerInstance => (_boundSharedRig != null && _boundSharedRig.activeOwner == this) ? _boundSharedRig.partnerInstance : null;
+        public GameObject ActivePlugRoot => (_boundSharedRig != null && _boundSharedRig.activeOwner == this) ? _boundSharedRig.plugRoot : null;
+
+        private sealed class SharedRuntimeRig
+        {
+            public GameObject partnerInstance;
+            public Animator partnerAnimator;
+            public readonly Dictionary<HumanBodyBones, Transform> partnerBones = new Dictionary<HumanBodyBones, Transform>(24);
+            public GameObject plugRoot;
+            public int lastAppliedEntryKey = -1;
+            public AllFoursUpperBodyPostureController activeOwner;
+            public readonly HashSet<AllFoursUpperBodyPostureController> owners = new HashSet<AllFoursUpperBodyPostureController>();
+        }
+
+        private static readonly Dictionary<int, SharedRuntimeRig> s_SharedRigs = new Dictionary<int, SharedRuntimeRig>();
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetSharedRigsStatic()
+        {
+            s_SharedRigs.Clear();
+        }
 
         private readonly List<SelfHandBreastStateBehaviour> _activeStates = new List<SelfHandBreastStateBehaviour>(4);
 
@@ -45,7 +149,7 @@ namespace VRGame.SoftBody
         private Quaternion _baselinePlugRotW = Quaternion.identity;
         private float _baselinePlugLenM = 0.135f;
         private float _baselinePlugRadM = 0.017f;
-        private float _baselinePushGain = 0.55f;
+        private float _baselinePushGain = 0.28f;
         private float _baselineSquishGain = 0.70f;
 
         private Transform _autoCapturedPlugTransform;
@@ -55,6 +159,12 @@ namespace VRGame.SoftBody
         private bool _wasFollowingCleavage;
         private float _postureBlendWeight;
 
+        private bool _hasSavedGpzParams;
+        private Transform _savedExternalPlugTransform;
+        private bool _savedEnableSoftPlugTilt;
+        private int _sharedRigScopeKey;
+        private SharedRuntimeRig _boundSharedRig;
+
         private void Awake()
         {
             CacheReferences();
@@ -62,11 +172,14 @@ namespace VRGame.SoftBody
 
         private void OnDisable()
         {
-            _activeStates.Clear();
-            _autoCapturedPlugTransform = null;
-            _wasFollowingCleavage = false;
+            ForceClearAllFoursStates();
             _postureBlendWeight = 0f;
-            LastLivePlugYawDeg = 0f;
+        }
+
+        private void OnDestroy()
+        {
+            ForceClearAllFoursStates();
+            ReleaseSharedRigOwnership();
         }
 
         public void CacheReferences()
@@ -76,16 +189,101 @@ namespace VRGame.SoftBody
             if (gpz == null) gpz = GetComponentInChildren<GPZOpenXRContactBridge>(true);
         }
 
+        private int ComputeScopeKey()
+        {
+            if (transform.parent != null) return transform.parent.GetInstanceID();
+            return gameObject.scene.IsValid() ? gameObject.scene.handle : GetInstanceID();
+        }
+
+        private SharedRuntimeRig AcquireSharedRig()
+        {
+            int key = ComputeScopeKey();
+            if (_boundSharedRig != null && _sharedRigScopeKey == key)
+            {
+                _boundSharedRig.owners.Add(this);
+                return _boundSharedRig;
+            }
+
+            if (_boundSharedRig != null)
+            {
+                ReleaseSharedRigOwnership();
+            }
+
+            if (!s_SharedRigs.TryGetValue(key, out SharedRuntimeRig rig) || rig == null)
+            {
+                rig = new SharedRuntimeRig();
+                s_SharedRigs[key] = rig;
+            }
+            rig.owners.Add(this);
+            _sharedRigScopeKey = key;
+            _boundSharedRig = rig;
+            return rig;
+        }
+
+        private void ReleaseSharedRigOwnership()
+        {
+            if (_boundSharedRig == null) return;
+
+            SharedRuntimeRig rig = _boundSharedRig;
+            int key = _sharedRigScopeKey;
+            _boundSharedRig = null;
+            _sharedRigScopeKey = 0;
+
+            rig.owners.Remove(this);
+            rig.owners.RemoveWhere(o => o == null);
+            if (rig.activeOwner == this)
+            {
+                rig.activeOwner = null;
+                if (rig.partnerInstance != null) rig.partnerInstance.SetActive(false);
+                if (rig.plugRoot != null) rig.plugRoot.SetActive(false);
+            }
+
+            if (rig.owners.Count == 0)
+            {
+                if (rig.partnerInstance != null)
+                {
+                    if (Application.isPlaying) Destroy(rig.partnerInstance);
+                    else DestroyImmediate(rig.partnerInstance);
+                    rig.partnerInstance = null;
+                }
+                if (rig.plugRoot != null)
+                {
+                    if (Application.isPlaying) Destroy(rig.plugRoot);
+                    else DestroyImmediate(rig.plugRoot);
+                    rig.plugRoot = null;
+                }
+                s_SharedRigs.Remove(key);
+            }
+        }
+
+        public void SetShowPartnerMeshInPlayMode(bool show)
+        {
+            showPartnerMeshInPlayMode = show;
+            if (_boundSharedRig != null && _boundSharedRig.activeOwner == this && _boundSharedRig.partnerInstance != null)
+            {
+                if (!show)
+                {
+                    _boundSharedRig.partnerInstance.SetActive(false);
+                }
+                else if (allFoursActive && isCalibrated)
+                {
+                    _boundSharedRig.partnerInstance.SetActive(true);
+                }
+            }
+        }
+
         public void SetAllFoursActive(bool active)
         {
             allFoursActive = active;
             if (!active)
             {
+                ActiveMotionIndex = -1;
                 LastAchievedChestDeltaY = 0f;
                 LastMaxArmReachRatio = 0f;
                 LastLivePlugYawDeg = 0f;
                 _autoCapturedPlugTransform = null;
                 _wasFollowingCleavage = false;
+                DeactivatePartnerAndRestoreGpz();
             }
         }
 
@@ -97,13 +295,16 @@ namespace VRGame.SoftBody
             SelfHandBreastStateBehaviour state,
             float groinZOffsetMeters,
             bool plugFollowCleavage,
-            float plugMaxYawDeg)
+            float plugMaxYawDeg,
+            int motionIndex = -1)
         {
             if (state != null)
             {
                 _activeStates.Remove(state);
                 _activeStates.Add(state);
             }
+            int resolvedMotion = motionIndex >= 0 ? Mathf.Clamp(motionIndex, 0, 1) : (plugFollowCleavage ? 1 : 0);
+            ActiveMotionIndex = resolvedMotion;
             ApplyActiveStateParameters(groinZOffsetMeters, plugFollowCleavage, plugMaxYawDeg);
             SetAllFoursActive(true);
         }
@@ -115,7 +316,8 @@ namespace VRGame.SoftBody
             SelfHandBreastStateBehaviour state,
             float groinZOffsetMeters,
             bool plugFollowCleavage,
-            float plugMaxYawDeg)
+            float plugMaxYawDeg,
+            int motionIndex = -1)
         {
             if (state != null)
             {
@@ -129,6 +331,8 @@ namespace VRGame.SoftBody
                     return;
                 }
             }
+            int resolvedMotion = motionIndex >= 0 ? Mathf.Clamp(motionIndex, 0, 1) : (plugFollowCleavage ? 1 : 0);
+            ActiveMotionIndex = resolvedMotion;
             ApplyActiveStateParameters(groinZOffsetMeters, plugFollowCleavage, plugMaxYawDeg);
             SetAllFoursActive(true);
         }
@@ -174,7 +378,7 @@ namespace VRGame.SoftBody
             Quaternion baseRotationWorld,
             float plugLengthMeters = 0.135f,
             float plugRadiusMeters = 0.017f,
-            float breastPushGain = 0.55f,
+            float breastPushGain = 0.28f,
             float breastSquishGain = 0.70f)
         {
             _hasExplicitBaselinePlug = true;
@@ -193,6 +397,43 @@ namespace VRGame.SoftBody
             _autoCapturedPlugTransform = null;
             _wasFollowingCleavage = false;
             LastLivePlugYawDeg = 0f;
+        }
+
+        private void DeactivatePartnerAndRestoreGpz()
+        {
+            if (softBody == null || gpz == null) CacheReferences();
+
+            if (softBody != null)
+            {
+                softBody.ClearExternalPlugCapsule();
+                softBody.ClearExternalSupportSurface();
+            }
+
+            if (gpz != null)
+            {
+                gpz.SetExternalUndersideSquishPlane(false);
+                if (_hasSavedGpzParams)
+                {
+                    Transform sharedPlugT = (_boundSharedRig != null && _boundSharedRig.plugRoot != null)
+                        ? _boundSharedRig.plugRoot.transform
+                        : null;
+                    if (sharedPlugT != null && gpz.worldPlugTransform == sharedPlugT)
+                    {
+                        gpz.worldPlugTransform = _savedExternalPlugTransform;
+                    }
+                    gpz.enableSoftPlugTilt = _savedEnableSoftPlugTilt;
+                    _hasSavedGpzParams = false;
+                }
+            }
+
+            ClearRegisteredSupinePlug();
+
+            if (_boundSharedRig != null && _boundSharedRig.activeOwner == this)
+            {
+                _boundSharedRig.activeOwner = null;
+                if (_boundSharedRig.partnerInstance != null) _boundSharedRig.partnerInstance.SetActive(false);
+                if (_boundSharedRig.plugRoot != null) _boundSharedRig.plugRoot.SetActive(false);
+            }
         }
 
         private void ApplyActiveStateParameters(float groinZOffsetMeters, bool plugFollowCleavage, float plugMaxYawDeg)
@@ -222,9 +463,12 @@ namespace VRGame.SoftBody
             if (_hasExplicitBaselinePlug)
             {
                 if (plugTf != null) plugTf.rotation = _baselinePlugRotW;
+                Vector3 baseTipW = _baselinePlugBaseW + _baselinePlugAxisW * _baselinePlugLenM;
+                LastPlugBaseWorld = _baselinePlugBaseW;
+                LastPlugAxisWorld = _baselinePlugAxisW;
+                LastPlugTipWorld = baseTipW;
                 if (softBody != null)
                 {
-                    Vector3 baseTipW = _baselinePlugBaseW + _baselinePlugAxisW * _baselinePlugLenM;
                     softBody.SetExternalPlugCapsule(_baselinePlugBaseW, baseTipW, _baselinePlugRadM, _baselinePushGain, _baselineSquishGain);
                 }
             }
@@ -239,6 +483,36 @@ namespace VRGame.SoftBody
                 }
             }
             _autoCapturedPlugTransform = null;
+        }
+
+        private int ResolveVariantIndex()
+        {
+            if (softBody == null) CacheReferences();
+            if (softBody != null)
+            {
+                switch (softBody.bodyShape)
+                {
+                    case MilltinaNoBraBodyShape.NoBra_Big100_Cow0:
+                        return 1;
+                    case MilltinaNoBraBodyShape.NoBra_Big100_Cow100_PlusXL:
+                        return 2;
+                    default:
+                        return 0;
+                }
+            }
+            return 0;
+        }
+
+        private AllFoursPartnerCalibration FindCalibration(int variantIndex, int motionIndex)
+        {
+            if (calibrations == null || calibrations.Length == 0) return null;
+            for (int i = 0; i < calibrations.Length; i++)
+            {
+                var c = calibrations[i];
+                if (c != null && c.variantIndex == variantIndex && c.motionIndex == motionIndex)
+                    return c;
+            }
+            return null;
         }
 
         private void LateUpdate()
@@ -268,12 +542,150 @@ namespace VRGame.SoftBody
 
             float deltaY = AllFoursUpperBodyPostureRig.GetRecommendedChestDeltaY(softBody, cow0ChestDeltaY, plusXlChestDeltaY) * _postureBlendWeight;
             float kneeBack = AllFoursUpperBodyPostureRig.GetRecommendedKneeBackShift(softBody, plusXlKneeBackShift) * _postureBlendWeight;
-            if (Mathf.Abs(deltaY) < 1e-5f && Mathf.Abs(kneeBack) < 1e-5f) return;
+            if (Mathf.Abs(deltaY) >= 1e-5f || Mathf.Abs(kneeBack) >= 1e-5f)
+            {
+                AllFoursUpperBodyPostureRig.ApplyUpperBodyHeightDelta(
+                    animator, deltaY, out float achieved, out float reach, kneeBackShiftMeters: kneeBack);
+                LastAchievedChestDeltaY = achieved;
+                LastMaxArmReachRatio = reach;
+            }
 
-            AllFoursUpperBodyPostureRig.ApplyUpperBodyHeightDelta(
-                animator, deltaY, out float achieved, out float reach, kneeBackShiftMeters: kneeBack);
-            LastAchievedChestDeltaY = achieved;
-            LastMaxArmReachRatio = reach;
+            if (allFoursActive && isCalibrated)
+            {
+                StepAllFoursPartnerAndPlug();
+            }
+        }
+
+        /// <summary>
+        /// Spawns/updates the shared supine partner rig, root-fixed vertical plug baseline,
+        /// breast underside support surface, and GPZ underside squish plane relative to Milltina's live root transform.
+        /// </summary>
+        public void StepAllFoursPartnerAndPlug()
+        {
+            if (!allFoursActive || !isCalibrated) return;
+            if (softBody == null || gpz == null) CacheReferences();
+
+            int vIdx = ResolveVariantIndex();
+            int mIdx = ActiveMotionIndex >= 0 ? Mathf.Clamp(ActiveMotionIndex, 0, 1) : (SupinePlugFollowCleavage ? 1 : 0);
+            var cal = FindCalibration(vIdx, mIdx);
+            if (cal == null) return;
+
+            SharedRuntimeRig rig = AcquireSharedRig();
+            rig.activeOwner = this;
+
+            Vector3 baseOrigW = transform.position;
+            Quaternion baseRotW = transform.rotation;
+
+            // 1) Update runtime vertical plug root & baseline
+            if (rig.plugRoot == null)
+            {
+                rig.plugRoot = new GameObject("AllFoursSupinePlugRoot_Runtime");
+                if (Application.isPlaying) rig.plugRoot.hideFlags = HideFlags.DontSave;
+            }
+            if (!rig.plugRoot.activeSelf) rig.plugRoot.SetActive(true);
+
+            Vector3 plugBaseW = baseOrigW + baseRotW * cal.plugBaseLocal;
+            Vector3 plugAxisW = (baseRotW * cal.plugAxisLocal).normalized;
+            Quaternion plugRotW = baseRotW * cal.plugRotLocal;
+            Vector3 plugTipW = plugBaseW + plugAxisW * cal.plugLengthMeters;
+            float supportSurfaceW = baseOrigW.y + cal.supportSurfaceLocalY;
+
+            rig.plugRoot.transform.SetPositionAndRotation(plugBaseW, plugRotW);
+            LastPlugBaseWorld = plugBaseW;
+            LastPlugAxisWorld = plugAxisW;
+            LastPlugTipWorld = plugTipW;
+            LastSupportSurfaceWorldY = supportSurfaceW;
+
+            RegisterSupinePlugBaseline(
+                plugBaseW, plugAxisW, plugRotW,
+                cal.plugLengthMeters, cal.plugRadiusMeters,
+                cal.breastPushGain, cal.breastSquishGain);
+
+            if (softBody != null)
+            {
+                softBody.SetExternalPlugCapsule(
+                    plugBaseW, plugTipW, cal.plugRadiusMeters, cal.breastPushGain, cal.breastSquishGain);
+                softBody.SetExternalSupportSurface(supportSurfaceW, 0.14f, 0.35f);
+            }
+
+            if (gpz != null)
+            {
+                if (!_hasSavedGpzParams)
+                {
+                    if (gpz.worldPlugTransform != rig.plugRoot.transform)
+                        _savedExternalPlugTransform = gpz.worldPlugTransform;
+                    _savedEnableSoftPlugTilt = gpz.enableSoftPlugTilt;
+                    _hasSavedGpzParams = true;
+                }
+                gpz.activeSocketMode = CleavageSocketMode.Vertical;
+                gpz.worldPlugTransform = rig.plugRoot.transform;
+                gpz.enableSoftPlugTilt = false;
+                gpz.enableCleavageDent = true;
+                gpz.enableRodShadow = true;
+                gpz.SetExternalUndersideSquishPlane(
+                    true,
+                    supportSurfaceW,
+                    cal.undersideSquishStrength,
+                    cal.undersideSquishMaxMeters,
+                    cal.undersideSquishMarginMeters,
+                    cal.undersideSquishSpreadBulge,
+                    cal.undersideSquishShadeDepth);
+            }
+
+            // 2) Spawn & pose shared supine partner mesh if enabled
+            bool wantPartner = partnerPrefab != null && showPartnerMeshInPlayMode && (!Application.isPlaying || autoSpawnPartnerInPlayMode);
+            if (!wantPartner)
+            {
+                if (rig.partnerInstance != null && rig.partnerInstance.activeSelf)
+                    rig.partnerInstance.SetActive(false);
+                return;
+            }
+
+            if (rig.partnerInstance == null)
+            {
+                rig.partnerInstance = Instantiate(partnerPrefab);
+                rig.partnerInstance.name = "AllFoursSupinePartner_Runtime";
+                if (Application.isPlaying) rig.partnerInstance.hideFlags = HideFlags.DontSave;
+                rig.partnerAnimator = rig.partnerInstance.GetComponentInChildren<Animator>(true);
+                rig.partnerBones.Clear();
+                if (rig.partnerAnimator != null)
+                {
+                    rig.partnerAnimator.enabled = false;
+                    for (int i = 0; i < PartnerBoneOrder.Length; i++)
+                    {
+                        Transform bt = rig.partnerAnimator.GetBoneTransform(PartnerBoneOrder[i]);
+                        if (bt != null) rig.partnerBones[PartnerBoneOrder[i]] = bt;
+                    }
+                }
+                var smrs = rig.partnerInstance.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+                for (int i = 0; i < smrs.Length; i++)
+                {
+                    if (smrs[i] != null) smrs[i].quality = SkinQuality.Bone4;
+                }
+                rig.lastAppliedEntryKey = -1;
+            }
+
+            if (!rig.partnerInstance.activeSelf) rig.partnerInstance.SetActive(true);
+
+            Vector3 partnerPosW = baseOrigW + baseRotW * cal.partnerRootLocalPos;
+            Quaternion partnerRotW = baseRotW * cal.partnerRootLocalRot;
+            rig.partnerInstance.transform.SetPositionAndRotation(partnerPosW, partnerRotW);
+            rig.partnerInstance.transform.localScale = cal.partnerRootLocalScale;
+            LastPartnerWorldPos = partnerPosW;
+            LastPartnerWorldRot = partnerRotW;
+
+            int entryKey = vIdx * 2 + mIdx;
+            if (rig.lastAppliedEntryKey != entryKey && cal.bonePoses != null)
+            {
+                for (int i = 0; i < cal.bonePoses.Length; i++)
+                {
+                    if (rig.partnerBones.TryGetValue(cal.bonePoses[i].bone, out Transform bt) && bt != null)
+                    {
+                        bt.localRotation = cal.bonePoses[i].localRotation;
+                    }
+                }
+                rig.lastAppliedEntryKey = entryKey;
+            }
         }
 
         /// <summary>
@@ -330,7 +742,7 @@ namespace VRGame.SoftBody
                 baseRotW = _autoCapturedRotW;
                 plugLenM = gpz != null ? Mathf.Max(0.06f, gpz.plugLengthMeters) : 0.135f;
                 plugRadM = gpz != null ? Mathf.Clamp(gpz.plugRadiusMeters, 0.005f, 0.050f) : 0.017f;
-                pushGain = 0.55f;
+                pushGain = 0.28f;
                 squishGain = 0.70f;
             }
             else
@@ -341,13 +753,16 @@ namespace VRGame.SoftBody
 
             SupinePlugCleavageTracker.SolveRootFixedFollowPose(
                 basePosW, baseAxisW, baseRotW, plugLenM, softBody, SupinePlugMaxYawDeg,
-                out _, out Vector3 liveTipW, out Quaternion liveRotW, out float liveYawDeg);
+                out Vector3 liveAxisW, out Vector3 liveTipW, out Quaternion liveRotW, out float liveYawDeg);
 
             if (plugTf != null)
             {
                 plugTf.rotation = liveRotW;
             }
             softBody.SetExternalPlugCapsule(basePosW, liveTipW, plugRadM, pushGain, squishGain);
+            LastPlugBaseWorld = basePosW;
+            LastPlugAxisWorld = liveAxisW;
+            LastPlugTipWorld = liveTipW;
             LastLivePlugYawDeg = liveYawDeg;
             _wasFollowingCleavage = true;
         }

@@ -353,6 +353,7 @@ namespace VRGame.Editor.PipelineTools
                     selfHandBhv.enableExternalBreastGrab = false;
                     bool isTwistFollow = IsAllFoursTwistFollowState(sp.PostureMode, sp.MotionIndex, sp.StateName);
                     selfHandBhv.enableAllFoursPosture = true;
+                    selfHandBhv.allFoursMotionIndex = isTwistFollow ? 1 : 0;
                     selfHandBhv.supineGroinZOffsetMeters = isTwistFollow ? -0.035f : 0.0f;
                     selfHandBhv.supinePlugFollowCleavage = isTwistFollow;
                     selfHandBhv.supinePlugMaxYawDeg = 42.0f;
@@ -505,6 +506,8 @@ namespace VRGame.Editor.PipelineTools
                 allFoursCtrl.cow0ChestDeltaY = AllFoursUpperBodyPostureRig.DefaultCow0DeltaY;
                 allFoursCtrl.plusXlChestDeltaY = AllFoursUpperBodyPostureRig.DefaultPlusXlDeltaY;
                 allFoursCtrl.plusXlKneeBackShift = AllFoursUpperBodyPostureRig.DefaultPlusXlKneeBackShift;
+                if (allFoursCtrl.partnerPrefab == null)
+                    allFoursCtrl.partnerPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/GameCharacters/SuperheroMale/Superhero_Male_HeadlessNoShorts_v02.prefab");
 
                 // Wire GPZOpenXRContactBridge + GPZ/lilToon shader + breast-only UV mask onto Milltina_Base.prefab!
                 var gpzBridge = prefabRoot.GetComponent<GPZOpenXRContactBridge>();
@@ -512,6 +515,7 @@ namespace VRGame.Editor.PipelineTools
                 gpzBridge.animator = baseAnim;
                 gpzBridge.softBody = rigCtrl.softBody;
                 gpzBridge.handRig = rigCtrl;
+                allFoursCtrl.gpz = gpzBridge;
 
                 var seizaPartnerCtrl = prefabRoot.GetComponent<SeizaSupinePartnerController>();
                 if (seizaPartnerCtrl == null) seizaPartnerCtrl = prefabRoot.AddComponent<SeizaSupinePartnerController>();
@@ -817,6 +821,7 @@ namespace VRGame.Editor.PipelineTools
                     selfHandBhv.enableExternalBreastGrab = false;
                     bool isTwistFollow = IsAllFoursTwistFollowState(sp.PostureMode, sp.MotionIndex, sp.StateName);
                     selfHandBhv.enableAllFoursPosture = true;
+                    selfHandBhv.allFoursMotionIndex = isTwistFollow ? 1 : 0;
                     selfHandBhv.supineGroinZOffsetMeters = isTwistFollow ? -0.035f : 0.0f;
                     selfHandBhv.supinePlugFollowCleavage = isTwistFollow;
                     selfHandBhv.supinePlugMaxYawDeg = 42.0f;
@@ -969,6 +974,8 @@ namespace VRGame.Editor.PipelineTools
                 allFoursCtrl.cow0ChestDeltaY = AllFoursUpperBodyPostureRig.DefaultCow0DeltaY;
                 allFoursCtrl.plusXlChestDeltaY = AllFoursUpperBodyPostureRig.DefaultPlusXlDeltaY;
                 allFoursCtrl.plusXlKneeBackShift = AllFoursUpperBodyPostureRig.DefaultPlusXlKneeBackShift;
+                if (allFoursCtrl.partnerPrefab == null)
+                    allFoursCtrl.partnerPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/GameCharacters/SuperheroMale/Superhero_Male_HeadlessNoShorts_v02.prefab");
 
                 // Wire GPZOpenXRContactBridge + GPZ/lilToon shader + breast-only UV mask onto Milltina_Base.prefab!
                 var gpzBridge = prefabRoot.GetComponent<GPZOpenXRContactBridge>();
@@ -976,6 +983,7 @@ namespace VRGame.Editor.PipelineTools
                 gpzBridge.animator = baseAnim;
                 gpzBridge.softBody = rigCtrl.softBody;
                 gpzBridge.handRig = rigCtrl;
+                allFoursCtrl.gpz = gpzBridge;
 
                 var seizaPartnerCtrl = prefabRoot.GetComponent<SeizaSupinePartnerController>();
                 if (seizaPartnerCtrl == null) seizaPartnerCtrl = prefabRoot.AddComponent<SeizaSupinePartnerController>();
