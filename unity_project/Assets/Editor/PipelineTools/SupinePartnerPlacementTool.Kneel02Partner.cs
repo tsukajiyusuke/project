@@ -106,6 +106,7 @@ namespace VRGame.Editor.PipelineTools
                 float maxAutoLeanDeg = float.Parse(GetArg(args, "-maxAutoLeanDeg", "54.0"), CultureInfo.InvariantCulture);
                 float maxClavicleTiltDeg = float.Parse(GetArg(args, "-maxClavicleTiltDeg", "26.0"), CultureInfo.InvariantCulture);
                 float maxArmReachScale = float.Parse(GetArg(args, "-maxArmReachScale", "1.12"), CultureInfo.InvariantCulture);
+                float plugBaseShiftCm = float.Parse(GetArg(args, "-plugBaseShiftCm", "0.0"), CultureInfo.InvariantCulture);
                 float handScaleOverride = float.Parse(GetArg(args, "-handScaleOverride", "0.0"), CultureInfo.InvariantCulture);
                 bool applySolvedHandScale = !string.Equals(GetArg(args, "-applySolvedHandScale", "true"), "false", StringComparison.OrdinalIgnoreCase);
 
@@ -603,9 +604,20 @@ namespace VRGame.Editor.PipelineTools
                             throw new InvalidOperationException($"Failed to query live nipple socket ({nipMode}) for {entry.idLabel}");
 
                         float uFwd = Mathf.Clamp01((liveNipW.z - nipScanMinZ) / Mathf.Max(0.001f, nipScanMaxZ - nipScanMinZ));
+                        float nipSpanMm = Mathf.Max(0f, (nipScanMaxZ - nipScanMinZ) * 1000f);
                         gpz.ComputeNipplePlugPoseForPhase(liveNipW, liveInsDirW, uFwd,
                             out Vector3 plugBaseW, out Vector3 plugTipW, out float plugDepthM, out float tipInGpuM, out float baseInGpuM);
                         Vector3 plugAxisW = liveInsDirW.normalized;
+                        if (Mathf.Abs(plugBaseShiftCm) > 1e-4f)
+                        {
+                            float shiftM = plugBaseShiftCm * 0.01f;
+                            // Positive plugBaseShiftCm shifts the plug toward the root/base side (-plugAxisW)
+                            plugBaseW -= plugAxisW * shiftM;
+                            plugTipW  -= plugAxisW * shiftM;
+                            plugDepthM = Vector3.Dot(plugTipW - liveNipW, plugAxisW);
+                            tipInGpuM -= shiftM;
+                            baseInGpuM -= shiftM;
+                        }
 
                         var plugRes = new SupineVerticalPlugResult
                         {
@@ -814,7 +826,7 @@ namespace VRGame.Editor.PipelineTools
                             "ArmR(Reach={25:F3} Elb={26:F1}deg WErr={27:F2}mm WFlex={28:F1}deg WTw={29:F1}deg FRoll={53:+0.0;-0.0}deg Clav={30:F1}deg AScale={56:F3} HScale={31:F3} Strain={32:F2}x) | " +
                             "Hands(NativeLen={33:F1}cm PalmGap={34:+0.0;-0.0}/{35:+0.0;-0.0}mm FingGap={36:+0.0;-0.0}/{37:+0.0;-0.0}mm TipClr={38:F1}mm) | " +
                             "ClearVsPartner(Head={39:+0.0;-0.0}mm/P={40} Torso={41:+0.0;-0.0}mm/P={42} OppBreast={43:+0.0;-0.0}mm/P={44}) | " +
-                            "Dent={45} Lat={46:F1}mm Depth={47:+0.0;-0.0}mm TipIn={48:+0.0;-0.0}mm | Png={49} ({50}B Luma={51:F1})",
+                            "Dent={45} Lat={46:F1}mm Depth={47:+0.0;-0.0}mm TipIn={48:+0.0;-0.0}mm(u0={57:F2},Span={58:F1}mm,Shift={59:+0.0;-0.0}cm) | Png={49} ({50}B Luma={51:F1})",
                             entry.idLabel, variantTag, clip.name, bestDiag.AppliedScale, bestDiag.AppliedLegSpreadDeg,
                             chosenLeanDeg, bestCfg.SpinePitchDeg, bestCfg.ChestPitchDeg,
                             plugBaseW.x, plugBaseW.y, plugBaseW.z,
@@ -830,7 +842,8 @@ namespace VRGame.Editor.PipelineTools
                             headClrMm, headPen, torsoClrMm, torsoPen, oppBreastClrMm, oppBreastPen,
                             gpz.LastDentActive, plugLatMm, plugDepthM * 1000f, tipInGpuM * 1000f,
                             string.IsNullOrEmpty(outPngNorm) ? "DIAG_ONLY" : Path.GetFileName(outPngNorm), pngBytes, meanLuma,
-                            bestArmL.ForearmRollDeg, bestArmR.ForearmRollDeg, bestCfg.SpineYawDeg, bestArmL.AppliedArmLengthScale, bestArmR.AppliedArmLengthScale));
+                            bestArmL.ForearmRollDeg, bestArmR.ForearmRollDeg, bestCfg.SpineYawDeg, bestArmL.AppliedArmLengthScale, bestArmR.AppliedArmLengthScale,
+                            uFwd, nipSpanMm, plugBaseShiftCm));
 
                         if (!firstItem) jsonItems.Append(",");
                         firstItem = false;
