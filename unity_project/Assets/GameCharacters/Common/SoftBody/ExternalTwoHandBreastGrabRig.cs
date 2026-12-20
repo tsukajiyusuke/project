@@ -1543,17 +1543,24 @@ namespace VRGame.SoftBody
             float moundXChest = chest.InverseTransformPoint(moundCenterWorld).x;
             bool isLittle = (fingerIdx == 3);
 
-            // Little finger keeps strict positive clearance (+0.8mm on PlusXL) so it NEVER sinks in;
-            // On tighter-curvature Cow0/Cow100 breasts, nest fingertips snugly (-2.5mm CPU -> 0.0mm flush on
-            // GPU-squished skin!) and relax side guard from 14mm -> 4mm so inner Right-hand Mid/Rng/Lit curl fully flush!
-            bool tighterCurve = !IsPlusXLVariant() && useExactSkinFingerConformAllVariants;
-            float effSideGuard = tighterCurve ? 0.004f : minFingerSideGuardMeters;
-            float targetDistSd = isLittle ? (tighterCurve ? -0.0012f : +0.0008f) : (tighterCurve ? -0.0025f : -0.0002f);
-            float targetInterMin = isLittle ? (tighterCurve ? -0.0015f : +0.0006f) : (tighterCurve ? -0.0028f : -0.0010f);
-            float maxDeg0 = isLittle ? (tighterCurve ? 46f : 22f) : (tighterCurve ? 62f : 34f);
-            float maxDeg1 = isLittle ? (tighterCurve ? 64f : 34f) : (tighterCurve ? 76f : 48f);
+            // Little finger keeps strict positive clearance (+0.8mm on legacy PlusXL) so it NEVER sinks in;
+            // When useExactSkinFingerConformAllVariants is active (Kneel02Partner), nest fingertips snugly onto
+            // GPU-squished skin on ALL 3 variants (Cow100/Cow0: -2.5mm / Lit -1.2mm; PlusXL: -2.0mm / Lit -0.8mm)
+            // and relax side guard from 14mm -> 4mm/6mm so inner Right-hand Mid/Rng/Lit curl fully flush!
+            bool isPlusXL = IsPlusXLVariant();
+            bool tighterCurve = !isPlusXL && useExactSkinFingerConformAllVariants;
+            bool snugPlusXL = isPlusXL && useExactSkinFingerConformAllVariants;
+            float effSideGuard = tighterCurve ? 0.004f : (snugPlusXL ? 0.006f : minFingerSideGuardMeters);
+            float targetDistSd = isLittle
+                ? (tighterCurve ? -0.0012f : (snugPlusXL ? -0.0008f : +0.0008f))
+                : (tighterCurve ? -0.0025f : (snugPlusXL ? -0.0020f : -0.0002f));
+            float targetInterMin = isLittle
+                ? (tighterCurve ? -0.0015f : (snugPlusXL ? -0.0010f : +0.0006f))
+                : (tighterCurve ? -0.0028f : (snugPlusXL ? -0.0022f : -0.0010f));
+            float maxDeg0 = isLittle ? (tighterCurve ? 46f : (snugPlusXL ? 34f : 22f)) : (tighterCurve ? 62f : (snugPlusXL ? 48f : 34f));
+            float maxDeg1 = isLittle ? (tighterCurve ? 64f : (snugPlusXL ? 50f : 34f)) : (tighterCurve ? 76f : (snugPlusXL ? 64f : 48f));
             float minDeg2 = isLittle ? 12f : 22f;
-            float maxDeg2 = isLittle ? (tighterCurve ? 78f : 52f) : (tighterCurve ? 88f : 72f);
+            float maxDeg2 = isLittle ? (tighterCurve ? 78f : (snugPlusXL ? 66f : 52f)) : (tighterCurve ? 88f : (snugPlusXL ? 80f : 72f));
 
             float ScorePose(float d0, float d1, float d2, out float sdDistOut)
             {
@@ -1842,7 +1849,7 @@ namespace VRGame.SoftBody
             float outerTotalPushed = 0f;
             float innerTotalPushed = 0f;
             float innerOppSlid = 0f;
-            float maxOppSlideBudget = (!isPlusXL && useExactSkinFingerConformAllVariants) ? 0.004f : 0.066f;
+            float maxOppSlideBudget = useExactSkinFingerConformAllVariants ? (isPlusXL ? 0.012f : 0.004f) : 0.066f;
 
             for (int iter = 0; iter < maxIters; iter++)
             {
