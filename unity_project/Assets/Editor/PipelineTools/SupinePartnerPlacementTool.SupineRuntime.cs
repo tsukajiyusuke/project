@@ -96,8 +96,33 @@ namespace VRGame.Editor.PipelineTools
                     var sb = charGo.GetComponentInChildren<SoftBodyBreastController>(true);
                     var rig = charGo.GetComponent<SelfHandBreastRigController>() ?? charGo.GetComponentInChildren<SelfHandBreastRigController>(true);
                     var gpz = charGo.GetComponent<GPZOpenXRContactBridge>() ?? charGo.GetComponentInChildren<GPZOpenXRContactBridge>(true);
+                    var existingSupineCtrl = charGo.GetComponent<SupineStraddlePartnerController>();
+                    bool savedSupineEnabled = existingSupineCtrl != null && existingSupineCtrl.enabled;
+                    if (existingSupineCtrl != null)
+                    {
+                        existingSupineCtrl.SetShowPartnerMeshInPlayMode(false);
+                        existingSupineCtrl.enabled = false;
+                    }
                     if (anim == null || sb == null || rig == null || gpz == null)
                         throw new InvalidOperationException($"Missing required components on variant {vIdx}.");
+
+                    var springBones = charGo.GetComponentsInChildren<VRMSpringBone>(true);
+                    var savedSbTypes = new VRMSpringBone.SpringBoneUpdateType[springBones.Length];
+                    for (int i = 0; i < springBones.Length; i++)
+                    {
+                        savedSbTypes[i] = springBones[i].m_updateType;
+                        springBones[i].m_updateType = VRMSpringBone.SpringBoneUpdateType.Manual;
+                        springBones[i].Setup(force: true);
+                    }
+
+                    var runtimeAc = AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>(controllerPath);
+                    if (runtimeAc == null) throw new FileNotFoundException($"Missing AnimatorController: {controllerPath}");
+                    anim.runtimeAnimatorController = runtimeAc;
+                    anim.enabled = true;
+                    anim.applyRootMotion = false;
+                    anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                    anim.Rebind();
+                    anim.SetFloat("MotionSpeed", 1.0f);
 
                     var millSmrs = charGo.GetComponentsInChildren<SkinnedMeshRenderer>(false);
                     SkinnedMeshRenderer millBodySmr = gpz.bodySkinnedMesh;
@@ -112,19 +137,6 @@ namespace VRGame.Editor.PipelineTools
                         millBodySmr.updateWhenOffscreen = true;
                         millBodySmr.quality = SkinQuality.Bone4;
                     }
-
-                    var springBones = charGo.GetComponentsInChildren<VRMSpringBone>(true);
-                    var savedSbTypes = new VRMSpringBone.SpringBoneUpdateType[springBones.Length];
-                    for (int i = 0; i < springBones.Length; i++)
-                    {
-                        savedSbTypes[i] = springBones[i].m_updateType;
-                        springBones[i].m_updateType = VRMSpringBone.SpringBoneUpdateType.Manual;
-                        springBones[i].Setup(force: true);
-                    }
-
-                    anim.enabled = true;
-                    anim.applyRootMotion = false;
-                    anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
 
                     float plugLen = Mathf.Max(0.10f, gpz.plugLengthMeters);
                     float plugRad = Mathf.Max(0.010f, gpz.plugRadiusMeters);
@@ -143,7 +155,8 @@ namespace VRGame.Editor.PipelineTools
 
                         // =========================================================================
                         // PART A: Unified static kneeling straddle for mIdx=0 (Alt01) & mIdx=1 (Motion03)
-                        //         Reference clip: PZ1_Supine_002_Motion03.anim (exact UnityPreviewRecorderTool spec)
+                        //         Driven via EXACT production CharacterMotionController.controller (PostureMode=3, MotionIndex=1)
+                        //         so FootIK/RootT/SoftBody match PlayMode & VerifySupineRuntimeBatch bit-for-bit!
                         // =========================================================================
                         Vector3 unifiedPlugBaseW;
                         Vector3 unifiedPartnerTargetW;
@@ -152,37 +165,22 @@ namespace VRGame.Editor.PipelineTools
                         Quaternion lockedHeadRotW = Quaternion.identity;
                         float lockedGazeFromFloorDeg = 0f;
 
-                        AnimationClip refClip = clips[1]; // PZ1_Supine_002_Motion03
-                        float refClipLen = Mathf.Max(0.1f, refClip.length);
-                        var refGraph = PlayableGraph.Create("SupineRefScan");
-                        try
                         {
-                            refGraph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
-                            var ro = AnimationPlayableOutput.Create(refGraph, "Anim", anim);
-                            var rp = AnimationClipPlayable.Create(refGraph, refClip);
-                            rp.SetApplyFootIK(false);
-                            rp.SetApplyPlayableIK(false);
-                            ro.SetSourcePlayable(rp);
-                            refGraph.Play();
-
-                            sb.ResetSimulationState();
-                            sb.ClearExternalBreastHolds();
-                            sb.SetExtraUnderSupportCradle(0f, 0f);
-                            rig.SetContactModeOverride(false, HandContactMode.BreastSurfaceSocketIK);
-                            rig.ResetWeightsImmediate(1f, 1f, 0.65f, 1.60f, 1.0f, 0.011f);
-                            rig.SetInteractionTargets(1f, 1f, 0.65f, 1.60f, 10f, 1.0f, 0.011f, CleavageSocketMode.Normal);
                             gpz.activeSocketMode = CleavageSocketMode.Normal;
 
-                            const int refWarmup = 24;
+                            anim.SetInteger("PostureMode", 3);
+                            anim.SetInteger("MotionIndex", 1);
+
+                            const int refWarmup = 30;
                             const int refSamples = 30;
                             float rDt = 1f / 30f;
                             for (int w = 0; w < refWarmup; w++)
                             {
-                                rp.SetTime((w * rDt) % refClipLen);
-                                refGraph.Evaluate(0f);
+                                anim.Update(rDt);
                                 rig.StepHandFit(rDt);
                                 foreach (var sp in springBones) sp.ManualUpdate(rDt);
                                 sb.StepSoftBody(rDt);
+                                gpz.ApplyGPZContactsToRenderer();
                             }
 
                             var sPosArr = new Vector3[refSamples];
@@ -191,12 +189,11 @@ namespace VRGame.Editor.PipelineTools
                             float peakTopY = 0f;
                             for (int si = 0; si < refSamples; si++)
                             {
-                                double st = ((refWarmup + si) * rDt) % refClipLen;
-                                rp.SetTime(st);
-                                refGraph.Evaluate(0f);
+                                anim.Update(rDt);
                                 rig.StepHandFit(rDt);
                                 foreach (var sp in springBones) sp.ManualUpdate(rDt);
                                 sb.StepSoftBody(rDt);
+                                gpz.ApplyGPZContactsToRenderer();
 
                                 gpz.GetLiveCleavageSocketWorld(CleavageSocketMode.Normal, out Vector3 sPos, out Vector3 sDir);
                                 sPosArr[si] = sPos;
@@ -254,6 +251,8 @@ namespace VRGame.Editor.PipelineTools
 
                             var probeThrustCfg = KneelingStraddlePartnerSolver.HipThrustConfig.Default;
                             probeThrustCfg.PelvisThrustTiltDeg = 10.0f;
+                            if (isCow0) probeThrustCfg.HalfHipZMeters = 0.056f;
+                            else if (!isPlusXL) probeThrustCfg.HalfHipZMeters = 0.048f;
                             solver.PlantReferenceFeetAndKneesFromCurrentPose(staticDiag, finalStaticPlugBaseW);
                             solver.SolveHipThrustStep(unifiedPartnerTargetW, plugAxisW, staticCfg, probeThrustCfg, -1.0f, out _, out _, out _);
                             Transform spProbe = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.Spine);
@@ -328,29 +327,16 @@ namespace VRGame.Editor.PipelineTools
                                     m0WaistPalmMm, m0WaistFngMaxMm, m0ArmLegSkinMm));
                             }
                         }
-                        finally
-                        {
-                            if (refGraph.IsValid()) refGraph.Destroy();
-                        }
 
                         // =========================================================================
                         // PART B: Dynamic 25-keyframe C0 periodic Hip-Thrust + Breast-Locked Hands
-                        //         for mIdx=2 (PZ1_Supine_003_PartnerGrabThrust)
+                        //         for mIdx=2 (PZ1_Supine_003_PartnerGrabThrust), driven via EXACT production
+                        //         CharacterMotionController.controller (PostureMode=3, MotionIndex=2) so
+                        //         FootIK/RootT/SelfHandBreastStateBehaviour/SoftBody match runtime 0.000mm!
                         // =========================================================================
                         AnimationClip grabClip = clips[2];
                         float grabClipLen = Mathf.Max(0.1f, grabClip.length);
-                        var grabGraph = PlayableGraph.Create("SupineGrabThrustCalib");
-                        try
                         {
-                            grabGraph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
-                            var go = AnimationPlayableOutput.Create(grabGraph, "Anim", anim);
-                            var gp = AnimationClipPlayable.Create(grabGraph, grabClip);
-                            gp.SetApplyFootIK(false);
-                            gp.SetApplyPlayableIK(false);
-                            go.SetSourcePlayable(gp);
-                            grabGraph.Play();
-
-                            // Match m0/m1 slouched straddle config & lock Head identically to lockedHeadPosW/lockedHeadRotW!
                             var straddleCfg = KneelingStraddlePartnerSolver.Config.Default;
                             straddleCfg.PelvisForwardPitchDeg = -4.0f;
                             straddleCfg.SpineForwardLean = 0.12f;
@@ -359,24 +345,25 @@ namespace VRGame.Editor.PipelineTools
                             var thrustCfg = KneelingStraddlePartnerSolver.HipThrustConfig.Default;
                             thrustCfg.PelvisThrustTiltDeg = 10.0f;
                             var grabCfg = KneelingStraddlePartnerSolver.BreastGrabConfig.Default;
-                            // Open armpits outward-upward + flush tangent palm & ALL 5 fingers wrapped across breast dome + >= +15mm own-leg clearance
+                            // Open armpits outward-upward + flush tangent palm & ALL 5 fingers wrapped across live runtime breast dome + own-leg clearance
                             grabCfg.PalmDirOut = 0.84f;
-                            grabCfg.PalmDirUp = 0.58f;
-                            grabCfg.PalmDirBack = -0.34f;
-                            grabCfg.FingerDirInwardBias = 0.52f;
-                            grabCfg.FingerDirDownBias = 0.54f;
+                            grabCfg.PalmDirUp = 0.64f;
+                            grabCfg.PalmDirBack = -0.42f;
+                            grabCfg.FingerDirInwardBias = 0.54f;
+                            grabCfg.FingerDirDownBias = 0.60f;
                             grabCfg.ElbowOutBias = 1.00f;
                             grabCfg.ElbowUpBias = 0.55f;
                             grabCfg.ElbowBackBias = -0.45f;
                             grabCfg.ClavicleForwardAssist = 0.00f;
+                            thrustCfg.HalfHipZMeters = 0.036f;
                             if (isCow0)
                             {
                                 grabCfg.PalmDirOut = 0.88f;
-                                grabCfg.PalmDirUp = 0.64f;
-                                grabCfg.PalmDirBack = -0.50f;
+                                grabCfg.PalmDirUp = 0.72f;
+                                grabCfg.PalmDirBack = -0.56f;
                                 grabCfg.FingerDirInwardBias = 0.56f;
-                                grabCfg.FingerDirDownBias = 0.68f;
-                                thrustCfg.HalfHipZMeters = 0.038f;
+                                grabCfg.FingerDirDownBias = 0.72f;
+                                thrustCfg.HalfHipZMeters = 0.022f;
                             }
                             else if (isPlusXL)
                             {
@@ -385,30 +372,13 @@ namespace VRGame.Editor.PipelineTools
                                 grabCfg.PalmDirBack = -0.28f;
                                 grabCfg.FingerDirInwardBias = 0.50f;
                                 grabCfg.FingerDirDownBias = 0.46f;
+                                thrustCfg.HalfHipZMeters = 0.044f;
                             }
 
-                            float holdLiftM = isCow0 ? 0.021f : 0.011f;
-                            float holdPitchDeg = 7.0f;
                             float holdGatherM = isPlusXL ? 0.0135f : 0.0185f;
                             float holdYawDeg = isPlusXL ? 17.0f : 20.0f;
                             float holdLatSq = isPlusXL ? 0.105f : 0.090f;
-                            float holdVertFull = 0.065f;
                             float holdMinSepScale = isPlusXL ? 0.62f : 0.52f;
-
-                            ExternalBreastHoldParams BuildHold(float u) => new ExternalBreastHoldParams
-                            {
-                                weight = 1.0f,
-                                liftMeters = holdLiftM + u * breastRideM,
-                                pitchUpDeg = holdPitchDeg + u * 1.0f,
-                                inwardGatherMeters = holdGatherM,
-                                inwardYawDeg = holdYawDeg,
-                                forwardShiftMeters = u * 0.0015f,
-                                lateralSqueeze = holdLatSq,
-                                verticalFullness = holdVertFull,
-                                inertiaDampFactor = 0.72f,
-                                worldHoldCompliance = 0f,
-                                gravitySupportWeight = 1.0f
-                            };
 
                             float EvalThrustU(float ph)
                             {
@@ -416,31 +386,48 @@ namespace VRGame.Editor.PipelineTools
                                 return Mathf.Clamp((Mathf.Sin(ang) + 0.12f * Mathf.Sin(2f * ang)) / 1.045f, -1f, 1f);
                             }
 
-                            sb.ResetSimulationState();
-                            rig.SetContactModeOverride(false, HandContactMode.BreastSurfaceSocketIK);
-                            rig.ResetWeightsImmediate(0f, 0f, 0f, 0f, 0f, 0f);
-                            rig.SetInteractionTargets(0f, 0f, 0f, 0f, 10f, 0f, 0f, CleavageSocketMode.Normal);
-                            var midHold = BuildHold(0f);
-                            sb.SetExternalBreastHold(true, midHold);
-                            sb.SetExternalBreastHold(false, midHold);
-                            sb.SetExtraUnderSupportCradle(0f, 0f, holdGatherM * 0.65f, holdYawDeg * 0.50f, holdMinSepScale, holdLatSq * 0.35f);
+                            rig.SetExternalBreastGatherOverride(
+                                true,
+                                holdGatherM * 0.65f,
+                                holdYawDeg * 0.50f,
+                                holdMinSepScale,
+                                holdLatSq * 0.35f,
+                                ignoreBodyFitWeight: true);
+                            anim.SetInteger("PostureMode", 3);
+                            anim.SetInteger("MotionIndex", 2);
                             gpz.activeSocketMode = CleavageSocketMode.Normal;
 
-                            float dt = 1f / 30f;
-                            // Settle Milltina's baked overhead supine pose & SoftBody at midpoint (u=0)
-                            for (int sIter = 0; sIter < 24; sIter++)
+                            int nIntervals = keyframeCount - 1;
+                            float stepDt = grabClipLen / nIntervals;
+                            // Warm up 30 frames at 1/30s (EXACT match to VerifySupineRuntimeBatch!) then align to ph == 0.000
+                            for (int t = 0; t < 30; t++)
                             {
-                                gp.SetTime((sIter * dt) % grabClipLen);
-                                grabGraph.Evaluate(0f);
-                                foreach (var sp in springBones) sp.ManualUpdate(dt);
-                                sb.StepSoftBody(dt);
+                                anim.Update(1f / 30f);
+                                rig.StepHandFit(1f / 30f);
+                                foreach (var sp in springBones) sp.ManualUpdate(1f / 30f);
+                                sb.StepSoftBody(1f / 30f);
+                                gpz.ApplyGPZContactsToRenderer();
+                            }
+                            int grabStateHash = anim.GetCurrentAnimatorStateInfo(0).fullPathHash;
+                            anim.Play(grabStateHash, 0, 0f);
+                            anim.Update(0f);
+                            for (int wf = 0; wf < nIntervals; wf++)
+                            {
+                                anim.Update(stepDt);
+                                rig.StepHandFit(stepDt);
+                                foreach (var sp in springBones) sp.ManualUpdate(stepDt);
+                                sb.StepSoftBody(stepDt);
+                                gpz.ApplyGPZContactsToRenderer();
                             }
 
-                            // Recompute exact midpoint reference target on PZ1_Supine_003_PartnerGrabThrust
+                            // Recompute exact midpoint reference target on LIVE runtime PZ1_Supine_003_PartnerGrabThrust (ph == 0.000)
                             var refStraddleCfg = KneelingStraddlePartnerSolver.Config.Default;
                             solver.SolveAndPlaceOverSupineBody(
                                 unifiedPlugBaseW, plugAxisW, millBodySmr, refStraddleCfg,
                                 out Vector3 grabPartnerTargetW, out Vector3 grabMidPlugBaseW);
+                            float m2BackClearZ = isCow0 ? 0.032f : (!isPlusXL ? 0.010f : 0.0f);
+                            grabPartnerTargetW.z += m2BackClearZ;
+                            grabMidPlugBaseW.z += m2BackClearZ;
 
                             var midKDiag = solver.SolveAndPlace(grabPartnerTargetW, plugAxisW, straddleCfg);
                             solver.PlantReferenceFeetAndKneesFromCurrentPose(midKDiag, grabMidPlugBaseW);
@@ -452,29 +439,26 @@ namespace VRGame.Editor.PipelineTools
                             float m2ThmGapMaxMm = Mathf.Max(midGrabDiag.LeftThumbGapMm, midGrabDiag.RightThumbGapMm);
                             if (diagnoseOnly)
                             {
+                                Transform cLH = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.LeftHand);
+                                Transform cIdxD = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.LeftIndexDistal);
+                                var stNow = anim.GetCurrentAnimatorStateInfo(0);
+                                var hL = sb.GetExternalBreastHold(true);
                                 Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                                    "SUPINE_GRAB_FLUSH[{0}]: PalmL={1:+0.0;-0.0}mm PalmR={2:+0.0;-0.0}mm FngMaxL={3:+0.0;-0.0}mm FngMaxR={4:+0.0;-0.0}mm ThmL={5:+0.0;-0.0}mm ThmR={6:+0.0;-0.0}mm PlugClr={7:F1}mm | L: {8}",
+                                    "SUPINE_GRAB_FLUSH[{0}]: stHash={15} ph={16:F3} holdW={19:F2} holdLift={20:F4} Chest={17} bL={18} bLLoc={21} bLRot={22} LHand=({9:F3},{10:F3},{11:F3}) IdxD=({12:F3},{13:F3},{14:F3}) PalmL={1:+0.0;-0.0}mm PalmR={2:+0.0;-0.0}mm FngMaxL={3:+0.0;-0.0}mm FngMaxR={4:+0.0;-0.0}mm ThmL={5:+0.0;-0.0}mm ThmR={6:+0.0;-0.0}mm PlugClr={7:F1}mm | L: {8}",
                                     vTag, midGrabDiag.LeftPalmGapMm, midGrabDiag.RightPalmGapMm,
                                     midGrabDiag.LeftFingerMaxGapMm, midGrabDiag.RightFingerMaxGapMm,
                                     midGrabDiag.LeftThumbGapMm, midGrabDiag.RightThumbGapMm,
-                                    midGrabDiag.MinThumbPlugClearMm, midGrabDiag.LeftFingerSummary));
+                                    midGrabDiag.MinThumbPlugClearMm, midGrabDiag.LeftFingerSummary,
+                                    cLH != null ? cLH.position.x : 0f, cLH != null ? cLH.position.y : 0f, cLH != null ? cLH.position.z : 0f,
+                                    cIdxD != null ? cIdxD.position.x : 0f, cIdxD != null ? cIdxD.position.y : 0f, cIdxD != null ? cIdxD.position.z : 0f,
+                                    stNow.fullPathHash, stNow.normalizedTime - Mathf.Floor(stNow.normalizedTime),
+                                    sb.chestBone != null ? sb.chestBone.position.ToString("F3") : "null",
+                                    sb.breastLeft != null ? sb.breastLeft.position.ToString("F3") : "null",
+                                    hL.weight, hL.liftMeters,
+                                    sb.breastLeft != null ? sb.breastLeft.localPosition.ToString("F4") : "null",
+                                    sb.breastLeft != null ? sb.breastLeft.localRotation.eulerAngles.ToString("F1") : "null"));
                             }
                             var handLockSnap = solver.CaptureBreastLockedHandSnapshot(sb);
-
-                            // Warm up 1 full periodic thrust cycle (24 frames) for steady SoftBody inertia
-                            int nIntervals = keyframeCount - 1;
-                            for (int wf = 0; wf < nIntervals; wf++)
-                            {
-                                float ph = (float)wf / nIntervals;
-                                float u = EvalThrustU(ph);
-                                var fHold = BuildHold(u);
-                                sb.SetExternalBreastHold(true, fHold);
-                                sb.SetExternalBreastHold(false, fHold);
-                                gp.SetTime(ph * grabClipLen);
-                                grabGraph.Evaluate(0f);
-                                foreach (var sp in springBones) sp.ManualUpdate(dt);
-                                sb.StepSoftBody(dt);
-                            }
 
                             var pBones = CachePartnerFullBones(solver.PartnerAnimator);
                             int matsWithTex, matsTotal, errSh;
@@ -490,15 +474,9 @@ namespace VRGame.Editor.PipelineTools
 
                             for (int ki = 0; ki < nIntervals; ki++)
                             {
-                                float ph = (float)ki / nIntervals;
-                                float u = EvalThrustU(ph);
-                                var fHold = BuildHold(u);
-                                sb.SetExternalBreastHold(true, fHold);
-                                sb.SetExternalBreastHold(false, fHold);
-                                gp.SetTime(ph * grabClipLen);
-                                grabGraph.Evaluate(0f);
-                                foreach (var sp in springBones) sp.ManualUpdate(dt);
-                                sb.StepSoftBody(dt);
+                                float curPh = anim.GetCurrentAnimatorStateInfo(0).normalizedTime;
+                                curPh -= Mathf.Floor(curPh);
+                                float u = EvalThrustU(curPh);
 
                                 var kDiag = solver.SolveHipThrustStep(
                                     grabPartnerTargetW, plugAxisW, straddleCfg, thrustCfg, u,
@@ -512,7 +490,6 @@ namespace VRGame.Editor.PipelineTools
                                 if (wb > maxM2WristBendDeg) maxM2WristBendDeg = wb;
                                 float elb = Mathf.Min(gDiag.LeftElbowDeg, gDiag.RightElbowDeg);
                                 if (elb < minM2ElbowDeg) minM2ElbowDeg = elb;
-                                // Real mesh arm-vs-own-leg clearance check at key thrust phases (u=0, +1, -1, and intermediate)
                                 if (ki % 3 == 0)
                                 {
                                     float skMm = solver.MeasureArmVsOwnLegSkinClearanceMm(out float cpMm, out Vector3 m2ElbW, out Vector3 m2HndW);
@@ -537,6 +514,11 @@ namespace VRGame.Editor.PipelineTools
                                 thrustFrames[ki] = CapturePartnerFrame(
                                     partnerGo, pBones, baseOrigW, invBaseRotW,
                                     fPlugBase, plugAxisW, plugRotW);
+
+                                anim.Update(stepDt);
+                                rig.StepHandFit(stepDt);
+                                foreach (var sp in springBones) sp.ManualUpdate(stepDt);
+                                sb.StepSoftBody(stepDt);
                             }
                             // Exact C0 periodic closure: frame[24] == frame[0]
                             thrustFrames[keyframeCount - 1] = CloneFrame(thrustFrames[0]);
@@ -575,13 +557,11 @@ namespace VRGame.Editor.PipelineTools
                                 minM2ArmLegSkinMm, minM2ArmLegCapMm, maxM2WristBendDeg,
                                 m2PalmGapMaxAbsMm, m2FngGapMaxMm, m2ThmGapMaxMm));
                         }
-                        finally
-                        {
-                            if (grabGraph.IsValid()) grabGraph.Destroy();
-                        }
                     }
                     finally
                     {
+                        rig.ClearExternalBreastGatherOverride();
+                        if (existingSupineCtrl != null) existingSupineCtrl.enabled = savedSupineEnabled;
                         SupineSpringBoneFloorGuard.Detach(floorGuard);
                         if (solver != null) solver.Dispose();
                         if (partnerGo != null) UnityEngine.Object.DestroyImmediate(partnerGo);
@@ -772,6 +752,7 @@ namespace VRGame.Editor.PipelineTools
                         }
                         float maxKneeSlideMm = 0f, maxToeSlideMm = 0f;
                         float maxHeadDriftMm = 0f, maxHeadRotDriftDeg = 0f;
+                        float rtMaxFingerSkinMinMm = 0f, rtMaxTipSkinMinMm = 0f;
                         int dentOk = 0;
                         bool activeOk = true;
 
@@ -783,6 +764,147 @@ namespace VRGame.Editor.PipelineTools
                             foreach (var sp in springBones) sp.ManualUpdate(dt);
                             ctrl.StepSoftBody(dt);
                             gpz.ApplyGPZContactsToRenderer();
+
+                            if (mIdx == 2 && (f == 0 || f == 8 || f == 22) && pGo != null)
+                            {
+                                // Live runtime audit of EVERY partner finger & fingertip skin vs Milltina's live breast mesh!
+                                SkinnedMeshRenderer mBodySmr = null;
+                                foreach (var s in charGo.GetComponentsInChildren<SkinnedMeshRenderer>(false))
+                                    if (s != null && s.sharedMesh != null && s.name.IndexOf("body", StringComparison.OrdinalIgnoreCase) >= 0 && s.name.IndexOf("Milltina", StringComparison.OrdinalIgnoreCase) >= 0) { mBodySmr = s; break; }
+                                if (mBodySmr == null)
+                                    foreach (var s in charGo.GetComponentsInChildren<SkinnedMeshRenderer>(false))
+                                        if (s != null && s.sharedMesh != null && s.name.IndexOf("body", StringComparison.OrdinalIgnoreCase) >= 0) { mBodySmr = s; break; }
+                                Animator pAnim = pGo.GetComponentInChildren<Animator>(true);
+                                if (mBodySmr != null && pAnim != null && ctrl.breastLeft != null && ctrl.breastRight != null)
+                                {
+                                    var bMesh = new Mesh();
+                                    var pMesh = new Mesh();
+                                    try
+                                    {
+                                        mBodySmr.BakeMesh(bMesh, true);
+                                        var bVerts = bMesh.vertices;
+                                        var bl2w = mBodySmr.transform.localToWorldMatrix;
+                                        var bBones = mBodySmr.bones;
+                                        var bBws = mBodySmr.sharedMesh.boneWeights;
+                                        bool millLeftPosX = ctrl.breastLeft.position.x > ctrl.breastRight.position.x;
+                                        Transform posXBreast = millLeftPosX ? ctrl.breastLeft : ctrl.breastRight;
+                                        var bTree = new HashSet<Transform>(posXBreast.GetComponentsInChildren<Transform>(true));
+                                        var bIdxSet = new HashSet<int>();
+                                        for (int bi = 0; bi < bBones.Length; bi++)
+                                            if (bBones[bi] != null && bTree.Contains(bBones[bi])) bIdxSet.Add(bi);
+                                        var liveBVerts = new List<Vector3>(1024);
+                                        Vector3 lbMin = new Vector3(99, 99, 99), lbMax = new Vector3(-99, -99, -99);
+                                        for (int vi = 0; vi < bVerts.Length && vi < bBws.Length; vi++)
+                                        {
+                                            var bw = bBws[vi];
+                                            float w = (bIdxSet.Contains(bw.boneIndex0) ? bw.weight0 : 0f) + (bIdxSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f)
+                                                    + (bIdxSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f) + (bIdxSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                                            if (w >= 0.40f)
+                                            {
+                                                Vector3 wp = bl2w.MultiplyPoint3x4(bVerts[vi]);
+                                                liveBVerts.Add(wp);
+                                                lbMin = Vector3.Min(lbMin, wp);
+                                                lbMax = Vector3.Max(lbMax, wp);
+                                            }
+                                        }
+
+                                        Transform pLHand = pAnim.GetBoneTransform(HumanBodyBones.LeftHand);
+                                        var fNames = new[] { "Thm", "Idx", "Mid", "Rng", "Lit" };
+                                        var fDist = new[] { HumanBodyBones.LeftThumbDistal, HumanBodyBones.LeftIndexDistal, HumanBodyBones.LeftMiddleDistal, HumanBodyBones.LeftRingDistal, HumanBodyBones.LeftLittleDistal };
+                                        var fInter = new[] { HumanBodyBones.LeftThumbIntermediate, HumanBodyBones.LeftIndexIntermediate, HumanBodyBones.LeftMiddleIntermediate, HumanBodyBones.LeftRingIntermediate, HumanBodyBones.LeftLittleIntermediate };
+                                        var fProx = new[] { HumanBodyBones.LeftThumbProximal, HumanBodyBones.LeftIndexProximal, HumanBodyBones.LeftMiddleProximal, HumanBodyBones.LeftRingProximal, HumanBodyBones.LeftLittleProximal };
+
+                                        float NearestBreastMm(Vector3 pt)
+                                        {
+                                            float bd2 = float.MaxValue;
+                                            for (int bi = 0; bi < liveBVerts.Count; bi++)
+                                            {
+                                                float d2 = (pt - liveBVerts[bi]).sqrMagnitude;
+                                                if (d2 < bd2) bd2 = d2;
+                                            }
+                                            return Mathf.Sqrt(bd2) * 1000f;
+                                        }
+
+                                        var minSkinMm = new float[5]; var minTipMm = new float[5];
+                                        for (int fi = 0; fi < 5; fi++) { minSkinMm[fi] = 999f; minTipMm[fi] = 999f; }
+                                        var boneToFinger = new Dictionary<Transform, int>();
+                                        var distSet = new HashSet<Transform>();
+                                        for (int fi = 0; fi < 5; fi++)
+                                        {
+                                            Transform t0 = pAnim.GetBoneTransform(fProx[fi]);
+                                            Transform t1 = pAnim.GetBoneTransform(fInter[fi]);
+                                            Transform t2 = pAnim.GetBoneTransform(fDist[fi]);
+                                            if (t0 != null) boneToFinger[t0] = fi;
+                                            if (t1 != null) boneToFinger[t1] = fi;
+                                            if (t2 != null) { boneToFinger[t2] = fi; distSet.Add(t2); }
+                                        }
+                                        foreach (var pSmr in pSmrs)
+                                        {
+                                            if (pSmr == null || pSmr.sharedMesh == null) continue;
+                                            pSmr.BakeMesh(pMesh, true);
+                                            var pv = pMesh.vertices;
+                                            var pl2w = pSmr.transform.localToWorldMatrix;
+                                            var pb = pSmr.bones;
+                                            var pbw = pSmr.sharedMesh.boneWeights;
+                                            var bMap = new int[pb.Length];
+                                            var bIsDist = new bool[pb.Length];
+                                            for (int bi = 0; bi < pb.Length; bi++)
+                                            {
+                                                bMap[bi] = (pb[bi] != null && boneToFinger.TryGetValue(pb[bi], out int fi)) ? fi : -1;
+                                                bIsDist[bi] = pb[bi] != null && distSet.Contains(pb[bi]);
+                                            }
+                                            for (int vi = 0; vi < pv.Length && vi < pbw.Length; vi++)
+                                            {
+                                                var bw = pbw[vi];
+                                                int dom = bw.boneIndex0; float w = bw.weight0;
+                                                if (bw.weight1 > w) { dom = bw.boneIndex1; w = bw.weight1; }
+                                                if (bw.weight2 > w) { dom = bw.boneIndex2; w = bw.weight2; }
+                                                if (bw.weight3 > w) { dom = bw.boneIndex3; w = bw.weight3; }
+                                                if (dom < 0 || dom >= bMap.Length || bMap[dom] < 0 || w < 0.5f) continue;
+                                                int fi = bMap[dom];
+                                                float dMm = NearestBreastMm(pl2w.MultiplyPoint3x4(pv[vi]));
+                                                if (dMm < minSkinMm[fi]) minSkinMm[fi] = dMm;
+                                                if (bIsDist[dom] && dMm < minTipMm[fi]) minTipMm[fi] = dMm;
+                                            }
+                                        }
+                                        for (int fi = 0; fi < 5; fi++)
+                                        {
+                                            if (minSkinMm[fi] > rtMaxFingerSkinMinMm) rtMaxFingerSkinMinMm = minSkinMm[fi];
+                                            if (minTipMm[fi] > rtMaxTipSkinMinMm) rtMaxTipSkinMinMm = minTipMm[fi];
+                                        }
+                                        if (f == 0)
+                                        {
+                                            Transform tIdxP = pAnim.GetBoneTransform(HumanBodyBones.LeftIndexProximal);
+                                            Transform tIdxD = pAnim.GetBoneTransform(HumanBodyBones.LeftIndexDistal);
+                                            var stRt = anim.GetCurrentAnimatorStateInfo(0);
+                                            var hRt = ctrl.GetExternalBreastHold(true);
+                                            var sbLog = new System.Text.StringBuilder();
+                                            sbLog.AppendFormat(CultureInfo.InvariantCulture,
+                                                "SUPINE_RT_FINGER_AUDIT[v{0} m2]: stHash={13} ph={14:F3} holdW={17:F2} holdLift={18:F4} Chest={15} bL={16} bLLoc={19} bLRot={20} LiveBBox(X=[{1:F3}..{2:F3}],Y=[{3:F3}..{4:F3}],Z=[{5:F3}..{6:F3}]) LHand=({7:F3},{8:F3},{9:F3}) IdxD=({10:F3},{11:F3},{12:F3}) | ",
+                                                vIdx, lbMin.x, lbMax.x, lbMin.y, lbMax.y, lbMin.z, lbMax.z,
+                                                pLHand != null ? pLHand.position.x : 0f, pLHand != null ? pLHand.position.y : 0f, pLHand != null ? pLHand.position.z : 0f,
+                                                tIdxD != null ? tIdxD.position.x : 0f, tIdxD != null ? tIdxD.position.y : 0f, tIdxD != null ? tIdxD.position.z : 0f,
+                                                stRt.fullPathHash, stRt.normalizedTime - Mathf.Floor(stRt.normalizedTime),
+                                                ctrl.chestBone != null ? ctrl.chestBone.position.ToString("F3") : "null",
+                                                ctrl.breastLeft != null ? ctrl.breastLeft.position.ToString("F3") : "null",
+                                                hRt.weight, hRt.liftMeters,
+                                                ctrl.breastLeft != null ? ctrl.breastLeft.localPosition.ToString("F4") : "null",
+                                                ctrl.breastLeft != null ? ctrl.breastLeft.localRotation.eulerAngles.ToString("F1") : "null");
+                                            for (int fi = 0; fi < 5; fi++)
+                                            {
+                                                sbLog.AppendFormat(CultureInfo.InvariantCulture,
+                                                    "{0}(Skin={1:F1}mm,Tip={2:F1}mm) ", fNames[fi], minSkinMm[fi], minTipMm[fi]);
+                                            }
+                                            Debug.Log(sbLog.ToString());
+                                        }
+                                    }
+                                    finally
+                                    {
+                                        UnityEngine.Object.DestroyImmediate(bMesh);
+                                        UnityEngine.Object.DestroyImmediate(pMesh);
+                                    }
+                                }
+                            }
 
                             if (!supineCtrl.SupineStraddleActive || supineCtrl.ActiveMotionIndex != mIdx
                                 || pGo == null || !pGo.activeSelf || plugGo == null || !plugGo.activeSelf)
@@ -837,7 +959,9 @@ namespace VRGame.Editor.PipelineTools
                         bool floorOk = floorMinY >= -0.008f && floorMinY <= 0.012f;
                         bool motionOk = (mIdx < 2)
                             ? (maxKneeSlideMm <= 0.10f && maxToeSlideMm <= 0.10f && maxHeadDriftMm <= 1.0f)
-                            : (hipsZSpanMm >= 30.0f && maxKneeSlideMm <= 1.0f && maxToeSlideMm <= 1.0f && maxHeadDriftMm <= 2.5f && maxHeadRotDriftDeg <= 0.5f);
+                            : (hipsZSpanMm >= 30.0f && maxKneeSlideMm <= 1.0f && maxToeSlideMm <= 1.0f
+                                && maxHeadDriftMm <= 2.5f && maxHeadRotDriftDeg <= 0.5f
+                                && rtMaxFingerSkinMinMm <= 2.5f && rtMaxTipSkinMinMm <= 3.5f);
                         bool pass = activeOk && matOk && floorOk && dentOk == 90 && motionOk
                             && parentErrMm <= 0.10f && toggleOk;
                         totalChecked++;
