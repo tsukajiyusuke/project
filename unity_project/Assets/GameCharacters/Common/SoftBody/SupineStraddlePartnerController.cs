@@ -32,12 +32,17 @@ namespace VRGame.SoftBody
         public float plugLengthMeters = 0.135f;
         public float plugRadiusMeters = 0.017f;
 
-        // Optional PartnerGrabThrust (mIdx==2) breast gather routed via SelfHandBreastRigController
+        // Optional PartnerGrabThrust (mIdx==2) / Cow0-Cow100 breast gather routed via SelfHandBreastRigController
         public bool useBreastGatherOverride;
         public float breastInwardGatherMeters;
         public float breastInwardYawDeg;
         public float breastMinSepScale = 1.0f;
         public float breastLateralSqueeze;
+
+        // Optional volume-preserving ceiling stretch (Chest +Z == World +Y when supine) so Cow0/Cow100 wrap the plug!
+        public bool useBreastForwardStretch;
+        public float breastForwardStretch;
+        public float breastForwardSlideMeters;
 
         // 1 static frame for mIdx=0..1, or 25 C0 periodic frames (index 0 == index 24) for mIdx=2
         public SupineStraddleSampleFrame[] frames = Array.Empty<SupineStraddleSampleFrame>();
@@ -158,6 +163,7 @@ namespace VRGame.SoftBody
         private bool _savedEnableSoftPlugTilt;
         private CleavageSocketMode _savedSocketMode;
         private bool _appliedBreastGatherOverride;
+        private bool _appliedBreastForwardStretch;
 
         private void Awake()
         {
@@ -302,6 +308,11 @@ namespace VRGame.SoftBody
                 if (softBody != null) softBody.SetExtraUnderSupportCradle(0f, 0f);
                 _appliedBreastGatherOverride = false;
             }
+            if (_appliedBreastForwardStretch)
+            {
+                if (softBody != null) softBody.ClearExternalForwardStretch();
+                _appliedBreastForwardStretch = false;
+            }
 
             if (gpz != null && _hasSavedGpzParams)
             {
@@ -360,7 +371,7 @@ namespace VRGame.SoftBody
 
         public void StepPreSoftBody()
         {
-            if (!SupineStraddleActive || !isCalibrated) return;
+            if (!enabled || !SupineStraddleActive || !isCalibrated) return;
             if (softBody == null || handRig == null || gpz == null) CacheReferences();
 
             int vIdx = ResolveVariantIndex();
@@ -458,6 +469,17 @@ namespace VRGame.SoftBody
             {
                 if (handRig != null) handRig.ClearExternalBreastGatherOverride();
                 _appliedBreastGatherOverride = false;
+            }
+
+            if (cal.useBreastForwardStretch && softBody != null)
+            {
+                softBody.SetExternalForwardStretch(cal.breastForwardStretch, cal.breastForwardSlideMeters, 0f);
+                _appliedBreastForwardStretch = true;
+            }
+            else if (_appliedBreastForwardStretch)
+            {
+                if (softBody != null) softBody.ClearExternalForwardStretch();
+                _appliedBreastForwardStretch = false;
             }
 
             if (gpz != null)

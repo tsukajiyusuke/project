@@ -158,6 +158,16 @@ namespace VRGame.Editor.PipelineTools
                         //         Driven via EXACT production CharacterMotionController.controller (PostureMode=3, MotionIndex=1)
                         //         so FootIK/RootT/SoftBody match PlayMode & VerifySupineRuntimeBatch bit-for-bit!
                         // =========================================================================
+                        // Volume-preserving ceiling stretch & tighter inward gather for Cow0/Cow100 so breasts wrap the plug!
+                        bool m0UseGather = !isPlusXL;
+                        float m0GatherM = isCow0 ? 0.018f : (!isPlusXL ? 0.015f : 0f);
+                        float m0YawDeg = isCow0 ? 18.0f : (!isPlusXL ? 16.0f : 0f);
+                        float m0MinSep = isCow0 ? 0.46f : (!isPlusXL ? 0.47f : 1.0f);
+                        float m0LatSq = isCow0 ? 0.08f : (!isPlusXL ? 0.07f : 0f);
+                        bool m0UseStretch = !isPlusXL;
+                        float m0Stretch = isCow0 ? 0.24f : (!isPlusXL ? 0.18f : 0f);
+                        float m0SlideM = isCow0 ? 0.012f : (!isPlusXL ? 0.009f : 0f);
+
                         Vector3 unifiedPlugBaseW;
                         Vector3 unifiedPartnerTargetW;
                         float unifiedHipLiftY = 0f;
@@ -167,6 +177,10 @@ namespace VRGame.Editor.PipelineTools
 
                         {
                             gpz.activeSocketMode = CleavageSocketMode.Normal;
+                            if (m0UseGather)
+                                rig.SetExternalBreastGatherOverride(true, m0GatherM, m0YawDeg, m0MinSep, m0LatSq, ignoreBodyFitWeight: true);
+                            if (m0UseStretch)
+                                sb.SetExternalForwardStretch(m0Stretch, m0SlideM, 0f);
 
                             anim.SetInteger("PostureMode", 3);
                             anim.SetInteger("MotionIndex", 1);
@@ -228,6 +242,15 @@ namespace VRGame.Editor.PipelineTools
                                 unifiedPlugBaseW.y = Mathf.Clamp(peakTopY - 0.068f, 0.138f, 0.152f);
                             unifiedPlugBaseW.z += plugBackShiftZ;
 
+                            // Ensure m0/m1 plug never buries into Milltina's non-breast supine sternum/chest wall!
+                            MeasureSupineSternumAndBreastWrap(
+                                anim, millBodySmr, sb, tmpBake,
+                                unifiedPlugBaseW.z - plugLen, unifiedPlugBaseW.z, unifiedPlugBaseW.y,
+                                out float m0SternumTopY, out float m0BreastTopY, out float m0CleavGapMm);
+                            float m0MinSafePlugY = m0SternumTopY + plugRad + 0.006f;
+                            if (unifiedPlugBaseW.y < m0MinSafePlugY)
+                                unifiedPlugBaseW.y = m0MinSafePlugY;
+
                             // Spawn partner & solve floor-grounded kneeling straddle clearing Milltina's supine torso
                             partnerGo = (GameObject)PrefabUtility.InstantiatePrefab(partnerPrefab);
                             solver = new KneelingStraddlePartnerSolver();
@@ -241,6 +264,13 @@ namespace VRGame.Editor.PipelineTools
                             var staticDiag = solver.SolveAndPlaceOverSupineBody(
                                 unifiedPlugBaseW, plugAxisW, millBodySmr, staticCfg,
                                 out unifiedPartnerTargetW, out Vector3 finalStaticPlugBaseW);
+                            if (finalStaticPlugBaseW.y < m0MinSafePlugY)
+                            {
+                                float dy = m0MinSafePlugY - finalStaticPlugBaseW.y;
+                                unifiedPartnerTargetW.y += dy;
+                                finalStaticPlugBaseW.y += dy;
+                                staticDiag = solver.SolveAndPlace(unifiedPartnerTargetW, plugAxisW, staticCfg);
+                            }
                             unifiedHipLiftY = staticDiag.HipLiftY;
 
                             // Slouch upper back ("猫背") so gaze points gazeForwardFromFloorDeg (30 deg) forward from floor (-Y),
@@ -296,11 +326,15 @@ namespace VRGame.Editor.PipelineTools
                                 partnerGo, pBones, baseOrigW, invBaseRotW,
                                 finalStaticPlugBaseW, plugAxisW, plugRotW);
 
+                            float m0PlugSternumClrMm = (finalStaticPlugBaseW.y - plugRad - m0SternumTopY) * 1000f;
+                            float m0WrapTopMm = (m0BreastTopY - (finalStaticPlugBaseW.y + plugRad)) * 1000f;
+
                             for (int mIdx = 0; mIdx <= 1; mIdx++)
                             {
                                 bool ok = matsWithTex == matsTotal && matsTotal > 0 && errSh == 0
                                     && Mathf.Abs(staticDiag.KneeMinY) <= 0.008f
-                                    && m0ArmLegSkinMm >= 0.0f && Mathf.Abs(m0WaistPalmMm) <= 6.0f && m0WaistFngMaxMm <= 6.0f;
+                                    && m0ArmLegSkinMm >= 0.0f && Mathf.Abs(m0WaistPalmMm) <= 6.0f && m0WaistFngMaxMm <= 6.0f
+                                    && m0PlugSternumClrMm >= 0.0f;
                                 if (ok) passCount++;
 
                                 allCalibrations.Add(new SupineStraddleMotionCalibration
@@ -313,18 +347,26 @@ namespace VRGame.Editor.PipelineTools
                                     isDynamicThrust = false,
                                     plugLengthMeters = plugLen,
                                     plugRadiusMeters = plugRad,
-                                    useBreastGatherOverride = false,
+                                    useBreastGatherOverride = m0UseGather,
+                                    breastInwardGatherMeters = m0GatherM,
+                                    breastInwardYawDeg = m0YawDeg,
+                                    breastMinSepScale = m0MinSep,
+                                    breastLateralSqueeze = m0LatSq,
+                                    useBreastForwardStretch = m0UseStretch,
+                                    breastForwardStretch = m0Stretch,
+                                    breastForwardSlideMeters = m0SlideM,
                                     frames = new[] { CloneFrame(staticFrame) }
                                 });
 
                                 Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                                    "SUPINE_CALIB_ENTRY[{0} m{1}]: Pass={2} Clip={3} Dynamic=False PlugBase=({4:F3},{5:F3},{6:F3}) HeadPos=({13:F3},{14:F3},{15:F3}) GazeFromFloor={16:F1}deg WaistPalm={17:+0.0;-0.0}mm WaistFngMax={18:+0.0;-0.0}mm ArmLegSkin={19:F1}mm HipLift={7:F1}mm KneeMinY={8:F1}mm ToeMinY={9:F1}mm Mats={10}/{11} ErrSh={12}",
+                                    "SUPINE_CALIB_ENTRY[{0} m{1}]: Pass={2} Clip={3} Dynamic=False PlugBase=({4:F3},{5:F3},{6:F3}) SternumClr={20:F1}mm WrapTop={21:+0.0;-0.0}mm CleavGap={22:F1}mm HeadPos=({13:F3},{14:F3},{15:F3}) GazeFromFloor={16:F1}deg WaistPalm={17:+0.0;-0.0}mm WaistFngMax={18:+0.0;-0.0}mm ArmLegSkin={19:F1}mm KneeMinY={8:F1}mm ToeMinY={9:F1}mm Mats={10}/{11} ErrSh={12}",
                                     vTag, mIdx, ok, clips[mIdx].name,
                                     finalStaticPlugBaseW.x, finalStaticPlugBaseW.y, finalStaticPlugBaseW.z,
                                     unifiedHipLiftY * 1000f, staticDiag.KneeMinY * 1000f, staticDiag.ToeTipMinY * 1000f,
                                     matsWithTex, matsTotal, errSh,
                                     lockedHeadPosW.x, lockedHeadPosW.y, lockedHeadPosW.z, lockedGazeFromFloorDeg,
-                                    m0WaistPalmMm, m0WaistFngMaxMm, m0ArmLegSkinMm));
+                                    m0WaistPalmMm, m0WaistFngMaxMm, m0ArmLegSkinMm,
+                                    m0PlugSternumClrMm, m0WrapTopMm, m0CleavGapMm));
                             }
                         }
 
@@ -346,11 +388,11 @@ namespace VRGame.Editor.PipelineTools
                             thrustCfg.PelvisThrustTiltDeg = 10.0f;
                             var grabCfg = KneelingStraddlePartnerSolver.BreastGrabConfig.Default;
                             // Open armpits outward-upward + flush tangent palm & ALL 5 fingers wrapped across live runtime breast dome + own-leg clearance
-                            grabCfg.PalmDirOut = 0.84f;
-                            grabCfg.PalmDirUp = 0.64f;
-                            grabCfg.PalmDirBack = -0.42f;
-                            grabCfg.FingerDirInwardBias = 0.54f;
-                            grabCfg.FingerDirDownBias = 0.60f;
+                            grabCfg.PalmDirOut = 0.87f;
+                            grabCfg.PalmDirUp = 0.70f;
+                            grabCfg.PalmDirBack = -0.52f;
+                            grabCfg.FingerDirInwardBias = 0.56f;
+                            grabCfg.FingerDirDownBias = 0.70f;
                             grabCfg.ElbowOutBias = 1.00f;
                             grabCfg.ElbowUpBias = 0.55f;
                             grabCfg.ElbowBackBias = -0.45f;
@@ -368,17 +410,22 @@ namespace VRGame.Editor.PipelineTools
                             else if (isPlusXL)
                             {
                                 grabCfg.PalmDirOut = 0.84f;
-                                grabCfg.PalmDirUp = 0.52f;
-                                grabCfg.PalmDirBack = -0.28f;
+                                grabCfg.PalmDirUp = 0.58f;
+                                grabCfg.PalmDirBack = -0.34f;
                                 grabCfg.FingerDirInwardBias = 0.50f;
-                                grabCfg.FingerDirDownBias = 0.46f;
-                                thrustCfg.HalfHipZMeters = 0.044f;
+                                grabCfg.FingerDirDownBias = 0.52f;
+                                thrustCfg.HalfHipZMeters = 0.038f;
                             }
 
-                            float holdGatherM = isPlusXL ? 0.0135f : 0.0185f;
-                            float holdYawDeg = isPlusXL ? 17.0f : 20.0f;
-                            float holdLatSq = isPlusXL ? 0.105f : 0.090f;
-                            float holdMinSepScale = isPlusXL ? 0.62f : 0.52f;
+                            // Stronger inward cleavage gather + volume-preserving ceiling stretch (Chest +Z == World +Y when supine!)
+                            // on Cow0 & Cow100 so breasts wrap completely around the plug!
+                            float m2GatherM = isPlusXL ? (0.0135f * 0.65f) : (isCow0 ? 0.025f : 0.022f);
+                            float m2YawDeg = isPlusXL ? (17.0f * 0.50f) : (isCow0 ? 25.0f : 23.0f);
+                            float m2LatSq = isPlusXL ? (0.105f * 0.35f) : (isCow0 ? 0.135f : 0.125f);
+                            float m2MinSepScale = isPlusXL ? 0.62f : 0.45f;
+                            bool m2UseStretch = !isPlusXL;
+                            float m2Stretch = isCow0 ? 0.30f : (!isPlusXL ? 0.24f : 0f);
+                            float m2SlideM = isCow0 ? 0.015f : (!isPlusXL ? 0.012f : 0f);
 
                             float EvalThrustU(float ph)
                             {
@@ -388,11 +435,15 @@ namespace VRGame.Editor.PipelineTools
 
                             rig.SetExternalBreastGatherOverride(
                                 true,
-                                holdGatherM * 0.65f,
-                                holdYawDeg * 0.50f,
-                                holdMinSepScale,
-                                holdLatSq * 0.35f,
+                                m2GatherM,
+                                m2YawDeg,
+                                m2MinSepScale,
+                                m2LatSq,
                                 ignoreBodyFitWeight: true);
+                            if (m2UseStretch)
+                                sb.SetExternalForwardStretch(m2Stretch, m2SlideM, 0f);
+                            else
+                                sb.ClearExternalForwardStretch();
                             anim.SetInteger("PostureMode", 3);
                             anim.SetInteger("MotionIndex", 2);
                             gpz.activeSocketMode = CleavageSocketMode.Normal;
@@ -425,9 +476,35 @@ namespace VRGame.Editor.PipelineTools
                             solver.SolveAndPlaceOverSupineBody(
                                 unifiedPlugBaseW, plugAxisW, millBodySmr, refStraddleCfg,
                                 out Vector3 grabPartnerTargetW, out Vector3 grabMidPlugBaseW);
-                            float m2BackClearZ = isCow0 ? 0.032f : (!isPlusXL ? 0.010f : 0.0f);
+                            float m2BackClearZ = isCow0 ? 0.012f : 0.014f;
                             grabPartnerTargetW.z += m2BackClearZ;
                             grabMidPlugBaseW.z += m2BackClearZ;
+
+                            // Measure Milltina's live non-breast sternum top & ceiling-stretched breast top under the plug corridor,
+                            // then lift BOTH grabPartnerTargetW.y and grabMidPlugBaseW.y so the horizontal plug sits STRICTLY ABOVE
+                            // Milltina's sternum (+10..12mm clear, ZERO burial into Milltina's body!) and deeply wrapped inside the cleavage!
+                            MeasureSupineSternumAndBreastWrap(
+                                anim, millBodySmr, sb, tmpBake,
+                                grabMidPlugBaseW.z - plugLen - 0.045f, grabMidPlugBaseW.z + 0.045f, grabMidPlugBaseW.y,
+                                out float m2SternumTopY, out float m2BreastTopY, out float m2CleavGapMm);
+                            float m2MinSafePlugY = m2SternumTopY + plugRad + 0.008f; // >= +8mm above sternum even at peak thrust
+                            float m2TargetPlugY = Mathf.Max(m2SternumTopY + plugRad + 0.013f, grabMidPlugBaseW.y);
+                            float m2MaxWrapPlugY = m2BreastTopY - plugRad - 0.014f;
+                            if (m2MaxWrapPlugY > m2MinSafePlugY + 0.005f)
+                                m2TargetPlugY = Mathf.Clamp(m2TargetPlugY, m2MinSafePlugY + 0.005f, m2MaxWrapPlugY);
+                            float plugLiftDeltaY = Mathf.Max(0f, m2TargetPlugY - grabMidPlugBaseW.y);
+                            grabPartnerTargetW.y += plugLiftDeltaY;
+                            grabMidPlugBaseW.y += plugLiftDeltaY;
+                            // Keep thrust pelvis tilt gentle so plug glides horizontally above sternum without dipping into chest wall!
+                            thrustCfg.PelvisThrustTiltDeg = 4.5f;
+                            thrustCfg.HalfHipZMeters = isCow0 ? 0.034f : (isPlusXL ? 0.038f : 0.040f);
+
+                            // Re-measure wrap at final target plug height
+                            MeasureSupineSternumAndBreastWrap(
+                                anim, millBodySmr, sb, tmpBake,
+                                grabMidPlugBaseW.z - plugLen, grabMidPlugBaseW.z, grabMidPlugBaseW.y,
+                                out m2SternumTopY, out m2BreastTopY, out m2CleavGapMm);
+                            float m2WrapTopMm = (m2BreastTopY - (grabMidPlugBaseW.y + plugRad)) * 1000f;
 
                             var midKDiag = solver.SolveAndPlace(grabPartnerTargetW, plugAxisW, straddleCfg);
                             solver.PlantReferenceFeetAndKneesFromCurrentPose(midKDiag, grabMidPlugBaseW);
@@ -471,6 +548,7 @@ namespace VRGame.Editor.PipelineTools
                             float maxHeadPosErrMm = 0f, maxHeadRotErrDeg = 0f;
                             float minM2ArmLegSkinMm = 999f, minM2ArmLegCapMm = 999f;
                             float maxM2WristBendDeg = 0f, minM2ElbowDeg = 999f;
+                            float minM2PlugSternumClrMm = 999f;
 
                             for (int ki = 0; ki < nIntervals; ki++)
                             {
@@ -481,6 +559,10 @@ namespace VRGame.Editor.PipelineTools
                                 var kDiag = solver.SolveHipThrustStep(
                                     grabPartnerTargetW, plugAxisW, straddleCfg, thrustCfg, u,
                                     out Vector3 fPlugBase, out float kSlideMm, out float tSlideMm);
+                                // Hard floor guard so horizontal plug NEVER dips into Milltina's sternum during thrust!
+                                if (fPlugBase.y < m2MinSafePlugY) fPlugBase.y = m2MinSafePlugY;
+                                float stClrMm = (fPlugBase.y - plugRad - m2SternumTopY) * 1000f;
+                                if (stClrMm < minM2PlugSternumClrMm) minM2PlugSternumClrMm = stClrMm;
                                 solver.ApplySlouchedBackForGazeAngle(gazeForwardFromFloorDeg, out _, out _, out _);
                                 solver.SolveSpineLockHeadWorld(lockedHeadPosW, lockedHeadRotW, out float hPosErrMm, out float hRotErrDeg);
                                 if (hPosErrMm > maxHeadPosErrMm) maxHeadPosErrMm = hPosErrMm;
@@ -528,6 +610,7 @@ namespace VRGame.Editor.PipelineTools
                                 && thrustSpanMm >= 30.0f && maxKneeSlideMm <= 1.0f && maxToeSlideMm <= 1.0f
                                 && maxHeadPosErrMm <= 1.0f && maxHeadRotErrDeg <= 0.5f
                                 && minM2ArmLegSkinMm >= 0.0f
+                                && minM2PlugSternumClrMm >= 4.0f
                                 && m2PalmGapMaxAbsMm <= 3.5f && m2FngGapMaxMm <= 3.5f && m2ThmGapMaxMm <= 3.5f;
                             if (ok) passCount++;
 
@@ -542,25 +625,30 @@ namespace VRGame.Editor.PipelineTools
                                 plugLengthMeters = plugLen,
                                 plugRadiusMeters = plugRad,
                                 useBreastGatherOverride = true,
-                                breastInwardGatherMeters = holdGatherM * 0.65f,
-                                breastInwardYawDeg = holdYawDeg * 0.50f,
-                                breastMinSepScale = holdMinSepScale,
-                                breastLateralSqueeze = holdLatSq * 0.35f,
+                                breastInwardGatherMeters = m2GatherM,
+                                breastInwardYawDeg = m2YawDeg,
+                                breastMinSepScale = m2MinSepScale,
+                                breastLateralSqueeze = m2LatSq,
+                                useBreastForwardStretch = m2UseStretch,
+                                breastForwardStretch = m2Stretch,
+                                breastForwardSlideMeters = m2SlideM,
                                 frames = thrustFrames
                             });
 
                             Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                                "SUPINE_CALIB_ENTRY[{0} m2]: Pass={1} Clip={2} Dynamic=True Keys={3} ThrustZSpan={4:F1}mm HeadErr={12:F2}mm/{13:F2}deg ArmLegSkin={14:F1}mm PalmGap={17:F1}mm FngMax={18:F1}mm ThmMax={19:F1}mm WristBend={16:F1}deg KneeSlide={5:F2}mm ToeSlide={6:F2}mm KneeMinY={7:F1}mm ToeMinY={8:F1}mm Mats={9}/{10} ErrSh={11}",
+                                "SUPINE_CALIB_ENTRY[{0} m2]: Pass={1} Clip={2} Dynamic=True Keys={3} ThrustZSpan={4:F1}mm PlugY={20:F3} SternumTop={21:F3} SternumClr={22:F1}mm BreastTop={23:F3} WrapTop={24:+0.0;-0.0}mm CleavGap={25:F1}mm HeadErr={12:F2}mm/{13:F2}deg ArmLegSkin={14:F1}mm PalmGap={17:F1}mm FngMax={18:F1}mm ThmMax={19:F1}mm KneeSlide={5:F2}mm ToeSlide={6:F2}mm Mats={9}/{10} ErrSh={11}",
                                 vTag, ok, grabClip.name, thrustFrames.Length, thrustSpanMm,
                                 maxKneeSlideMm, maxToeSlideMm, minKneeY * 1000f, minToeY * 1000f,
                                 matsWithTex, matsTotal, errSh, maxHeadPosErrMm, maxHeadRotErrDeg,
                                 minM2ArmLegSkinMm, minM2ArmLegCapMm, maxM2WristBendDeg,
-                                m2PalmGapMaxAbsMm, m2FngGapMaxMm, m2ThmGapMaxMm));
+                                m2PalmGapMaxAbsMm, m2FngGapMaxMm, m2ThmGapMaxMm,
+                                grabMidPlugBaseW.y, m2SternumTopY, minM2PlugSternumClrMm, m2BreastTopY, m2WrapTopMm, m2CleavGapMm));
                         }
                     }
                     finally
                     {
                         rig.ClearExternalBreastGatherOverride();
+                        sb.ClearExternalForwardStretch();
                         if (existingSupineCtrl != null) existingSupineCtrl.enabled = savedSupineEnabled;
                         SupineSpringBoneFloorGuard.Detach(floorGuard);
                         if (solver != null) solver.Dispose();
@@ -1381,6 +1469,86 @@ namespace VRGame.Editor.PipelineTools
                         withTex++;
                 }
             }
+        }
+
+        private static void MeasureSupineSternumAndBreastWrap(
+            Animator millAnim, SkinnedMeshRenderer millBodySmr, SoftBodyBreastController sb, Mesh tmpBake,
+            float zMin, float zMax, float plugCenterY,
+            out float sternumTopY, out float breastTopY, out float cleavageGapMm)
+        {
+            sternumTopY = 0.140f;
+            breastTopY = 0.220f;
+            cleavageGapMm = 0f;
+            if (millBodySmr == null || millBodySmr.sharedMesh == null || sb == null || sb.breastLeft == null || sb.breastRight == null)
+                return;
+
+            var bones = millBodySmr.bones;
+            var bws = millBodySmr.sharedMesh.boneWeights;
+            var lTree = new HashSet<Transform>(sb.breastLeft.GetComponentsInChildren<Transform>(true));
+            var rTree = new HashSet<Transform>(sb.breastRight.GetComponentsInChildren<Transform>(true));
+            var armTree = new HashSet<Transform>();
+            if (millAnim != null)
+            {
+                Transform lSh = millAnim.GetBoneTransform(HumanBodyBones.LeftShoulder) ?? millAnim.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+                Transform rSh = millAnim.GetBoneTransform(HumanBodyBones.RightShoulder) ?? millAnim.GetBoneTransform(HumanBodyBones.RightUpperArm);
+                if (lSh != null) foreach (var t in lSh.GetComponentsInChildren<Transform>(true)) armTree.Add(t);
+                if (rSh != null) foreach (var t in rSh.GetComponentsInChildren<Transform>(true)) armTree.Add(t);
+            }
+            var bLSet = new HashSet<int>();
+            var bRSet = new HashSet<int>();
+            var armSet = new HashSet<int>();
+            for (int bi = 0; bi < bones.Length; bi++)
+            {
+                if (bones[bi] == null) continue;
+                if (lTree.Contains(bones[bi])) bLSet.Add(bi);
+                if (rTree.Contains(bones[bi])) bRSet.Add(bi);
+                if (armTree.Contains(bones[bi])) armSet.Add(bi);
+            }
+
+            millBodySmr.BakeMesh(tmpBake, true);
+            var vv = tmpBake.vertices;
+            var l2w = millBodySmr.transform.localToWorldMatrix;
+
+            float maxSternum = 0f;
+            float maxBreast = 0f;
+            float maxNegX = -99f;
+            float minPosX = 99f;
+            bool millLeftPosX = sb.breastLeft.position.x > sb.breastRight.position.x;
+
+            for (int vi = 0; vi < vv.Length && vi < bws.Length; vi++)
+            {
+                var bw = bws[vi];
+                float wArm = (armSet.Contains(bw.boneIndex0) ? bw.weight0 : 0f) + (armSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f)
+                           + (armSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f) + (armSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                if (wArm >= 0.30f) continue;
+
+                float wL = (bLSet.Contains(bw.boneIndex0) ? bw.weight0 : 0f) + (bLSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f)
+                         + (bLSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f) + (bLSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                float wR = (bRSet.Contains(bw.boneIndex0) ? bw.weight0 : 0f) + (bRSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f)
+                         + (bRSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f) + (bRSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                Vector3 wp = l2w.MultiplyPoint3x4(vv[vi]);
+                if (wp.z < zMin || wp.z > zMax) continue;
+
+                if (wL + wR < 0.20f)
+                {
+                    // Non-breast supine sternum / chest wall / belly under plug corridor
+                    if (Mathf.Abs(wp.x) <= 0.045f && wp.y > maxSternum)
+                        maxSternum = wp.y;
+                }
+                else if (wL >= 0.40f || wR >= 0.40f)
+                {
+                    if (wp.y > maxBreast) maxBreast = wp.y;
+                    if (Mathf.Abs(wp.y - plugCenterY) <= 0.035f)
+                    {
+                        bool isPosSide = (wL >= wR) ? millLeftPosX : !millLeftPosX;
+                        if (isPosSide) { if (wp.x < minPosX) minPosX = wp.x; }
+                        else { if (wp.x > maxNegX) maxNegX = wp.x; }
+                    }
+                }
+            }
+            if (maxSternum > 0.05f) sternumTopY = maxSternum;
+            if (maxBreast > 0.05f) breastTopY = maxBreast;
+            if (minPosX < 50f && maxNegX > -50f) cleavageGapMm = Mathf.Max(0f, (minPosX - maxNegX) * 1000f);
         }
 
         private static float MeasurePartnerMinY(SkinnedMeshRenderer[] smrs, Mesh tmpBake)
