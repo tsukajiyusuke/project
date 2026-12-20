@@ -807,10 +807,13 @@ namespace VRGame.SoftBody
                 DestroyImmediate(tmpBake);
             }
 
-            _nippleLeftPosLocal = bL.InverseTransformPoint(nipLW);
-            _nippleLeftOutNrmLocal = bL.InverseTransformDirection(nrmLW).normalized;
-            _nippleRightPosLocal = bR.InverseTransformPoint(nipRW);
-            _nippleRightOutNrmLocal = bR.InverseTransformDirection(nrmRW).normalized;
+            bool useTipAnchor = softBody.bodyShape == MilltinaNoBraBodyShape.NoBra_Big100_Cow100_PlusXL;
+            Transform anchorL = (useTipAnchor && softBody.breastTipLeft != null) ? softBody.breastTipLeft : bL;
+            Transform anchorR = (useTipAnchor && softBody.breastTipRight != null) ? softBody.breastTipRight : bR;
+            _nippleLeftPosLocal = anchorL.InverseTransformPoint(nipLW);
+            _nippleLeftOutNrmLocal = anchorL.InverseTransformDirection(nrmLW).normalized;
+            _nippleRightPosLocal = anchorR.InverseTransformPoint(nipRW);
+            _nippleRightOutNrmLocal = anchorR.InverseTransformDirection(nrmRW).normalized;
             _nipplesCalibrated = true;
             _nipplesCalibratedShape = softBody.bodyShape;
         }
@@ -1046,7 +1049,10 @@ namespace VRGame.SoftBody
             {
                 CalibrateNippleSockets(false);
                 bool isLeftNip = mode == CleavageSocketMode.NippleLeft;
-                Transform b = isLeftNip ? softBody.breastLeft : softBody.breastRight;
+                bool useTipAnchor = softBody.bodyShape == MilltinaNoBraBodyShape.NoBra_Big100_Cow100_PlusXL;
+                Transform bRoot = isLeftNip ? softBody.breastLeft : softBody.breastRight;
+                Transform bTip = isLeftNip ? softBody.breastTipLeft : softBody.breastTipRight;
+                Transform b = (useTipAnchor && bTip != null) ? bTip : bRoot;
                 if (b == null) return false;
                 entranceWorld = b.TransformPoint(isLeftNip ? _nippleLeftPosLocal : _nippleRightPosLocal);
                 Vector3 outNrmW = b.TransformDirection(isLeftNip ? _nippleLeftOutNrmLocal : _nippleRightOutNrmLocal).normalized;

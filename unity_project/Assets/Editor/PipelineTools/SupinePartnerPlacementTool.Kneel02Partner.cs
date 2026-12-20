@@ -606,6 +606,12 @@ namespace VRGame.Editor.PipelineTools
                             for (int si = 0; si < springBones.Length; si++) springBones[si].ManualUpdate(dt);
                             ctrl.StepSoftBody(dt);
                         }
+                        // On PlusXL, re-calibrate nipple sockets AFTER kneeling + ExternalBreastHold SoftBody warmup
+                        // (so Breast_R.001 tip flex & 1.4x/1.2x/1.4x bone scale are settled when locating the true breast tip!)
+                        if (ctrl.bodyShape == MilltinaNoBraBodyShape.NoBra_Big100_Cow100_PlusXL)
+                        {
+                            gpz.CalibrateNippleSockets(true);
+                        }
                         var scanNips = new List<(Vector3 nipW, Vector3 insDirW)>(24);
                         for (int sf = 0; sf < 24; sf++)
                         {
@@ -713,8 +719,8 @@ namespace VRGame.Editor.PipelineTools
                                 if (sAnc.x > maxCycleX) maxCycleX = sAnc.x;
                             }
                             plantedCalibAnchorW = new Vector3(
-                                partnerAnchorBaseW.x,
-                                maxCycleY + 0.009f,
+                                0.5f * (minCycleX + maxCycleX),
+                                maxCycleY + 0.015f,
                                 0.5f * (minCycleZ + maxCycleZ));
                         }
 
@@ -887,18 +893,65 @@ namespace VRGame.Editor.PipelineTools
                             tmpBake.RecalculateNormals();
                             var mNrms = tmpBake.normals;
                             float grabCpuMaxZ = float.MinValue, grabGpuEntryMaxZ = float.MinValue, grabGpuOuterMaxZ = float.MinValue;
+                            Vector3 grabCpuMaxZPos = liveNipW;
+                            float grabChestMaxZ = float.MinValue;
+                            Vector3 grabChestMaxZPos = liveNipW;
+                            int grabCpuMaxZVi = -1;
                             for (int k = 0; k < grabVerts.Count; k++)
                             {
                                 int vi = grabVerts[k];
                                 Vector3 wp = mVertsW[vi];
                                 Vector3 wn = mMat.MultiplyVector(mNrms[vi]).normalized;
-                                if (wp.z > grabCpuMaxZ) grabCpuMaxZ = wp.z;
+                                if (wp.z > grabCpuMaxZ) { grabCpuMaxZ = wp.z; grabCpuMaxZPos = wp; grabCpuMaxZVi = vi; }
+                                float czLoc = ctrl.chestBone.InverseTransformPoint(wp).z;
+                                if (czLoc > grabChestMaxZ) { grabChestMaxZ = czLoc; grabChestMaxZPos = wp; }
                                 float push = gpz.EvaluateRealDentPushMeters(wp, wn, plugBaseW, plugAxisW, gpz.nipplePlugLengthMeters, gpz.nipplePlugRadiusMeters);
                                 Vector3 gpuP = wp - wn * push;
                                 float radFromPlug = Vector3.Cross(wp - liveNipW, plugAxisW).magnitude;
                                 if (radFromPlug >= 0.010f && radFromPlug <= 0.026f && gpuP.z > grabGpuEntryMaxZ) grabGpuEntryMaxZ = gpuP.z;
                                 if (gpuP.z > grabGpuOuterMaxZ) grabGpuOuterMaxZ = gpuP.z;
                             }
+                            // Also compute exact anatomical nipple centroid from (Wear bra)Nipple_ON BlendShape delta vertices
+                            Vector3 anatNipPos = liveNipW;
+                            int anatNipCount = 0;
+                            if (bodySmr.sharedMesh != null)
+                            {
+                                var sm = bodySmr.sharedMesh;
+                                int nipBs = -1;
+                                for (int bsi = 0; bsi < sm.blendShapeCount; bsi++)
+                                {
+                                    if (string.Equals(sm.GetBlendShapeName(bsi), "(Wear bra)Nipple_ON", StringComparison.OrdinalIgnoreCase))
+                                    { nipBs = bsi; break; }
+                                }
+                                if (nipBs >= 0)
+                                {
+                                    var dV = new Vector3[sm.vertexCount];
+                                    sm.GetBlendShapeFrameVertices(nipBs, 0, dV, null, null);
+                                    Vector3 sumNip = Vector3.zero;
+                                    float sumW = 0f;
+                                    for (int k = 0; k < grabVerts.Count; k++)
+                                    {
+                                        int vi = grabVerts[k];
+                                        float mag = dV[vi].magnitude;
+                                        if (mag > 0.0005f) { sumNip += mVertsW[vi] * mag; sumW += mag; anatNipCount++; }
+                                    }
+                                    if (sumW > 1e-6f) anatNipPos = sumNip / sumW;
+                                }
+                            }
+                            Transform gbBone = entry.isLeftBreast ? ctrl.breastLeft : ctrl.breastRight;
+                            Transform gbTip = entry.isLeftBreast ? ctrl.breastTipLeft : ctrl.breastTipRight;
+                            Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                                "KNEEL02_NIPPLE_AUDIT[{0} {1}]: LiveNip=({2:F4},{3:F4},{4:F4}) | WorldMaxZTip=({5:F4},{6:F4},{7:F4}) d=({8:+0.0;-0.0},{9:+0.0;-0.0},{10:+0.0;-0.0})mm | ChestMaxZTip=({11:F4},{12:F4},{13:F4}) d=({14:+0.0;-0.0},{15:+0.0;-0.0},{16:+0.0;-0.0})mm | AnatNip(n={17})=({18:F4},{19:F4},{20:F4}) d=({21:+0.0;-0.0},{22:+0.0;-0.0},{23:+0.0;-0.0})mm | bScale={24} tipRot={25}",
+                                entry.idLabel, variantTag,
+                                liveNipW.x, liveNipW.y, liveNipW.z,
+                                grabCpuMaxZPos.x, grabCpuMaxZPos.y, grabCpuMaxZPos.z,
+                                (grabCpuMaxZPos.x - liveNipW.x) * 1000f, (grabCpuMaxZPos.y - liveNipW.y) * 1000f, (grabCpuMaxZPos.z - liveNipW.z) * 1000f,
+                                grabChestMaxZPos.x, grabChestMaxZPos.y, grabChestMaxZPos.z,
+                                (grabChestMaxZPos.x - liveNipW.x) * 1000f, (grabChestMaxZPos.y - liveNipW.y) * 1000f, (grabChestMaxZPos.z - liveNipW.z) * 1000f,
+                                anatNipCount, anatNipPos.x, anatNipPos.y, anatNipPos.z,
+                                (anatNipPos.x - liveNipW.x) * 1000f, (anatNipPos.y - liveNipW.y) * 1000f, (anatNipPos.z - liveNipW.z) * 1000f,
+                                gbBone != null ? gbBone.localScale.ToString("F3") : "null",
+                                gbTip != null ? gbTip.localRotation.eulerAngles.ToString("F1") : "null"));
                             float pPelvisMinZ = float.MaxValue, pPelvisMaxZ = float.MinValue;
                             for (int k = 0; k < partnerNonHandVertIdxs.Count; k++)
                             {
