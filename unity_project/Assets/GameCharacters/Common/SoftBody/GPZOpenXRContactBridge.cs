@@ -409,6 +409,28 @@ namespace VRGame.SoftBody
             _liveExtFingerPtsW.Clear();
         }
 
+        public bool TryGetExternalTwoHandLiveContacts(
+            out Vector3 moundWorld,
+            out Vector3 outerPalmWorld,
+            out Vector3 outerPalmInnerNormalWorld,
+            out Vector3 innerPalmWorld,
+            out Vector3 innerPalmInnerNormalWorld,
+            List<Vector3> outFingerPointsWorld)
+        {
+            moundWorld = _liveExtMoundW;
+            outerPalmWorld = _liveExtOuterPalmW;
+            outerPalmInnerNormalWorld = _liveExtOuterPalmInnerNrmW;
+            innerPalmWorld = _liveExtInnerPalmW;
+            innerPalmInnerNormalWorld = _liveExtInnerPalmInnerNrmW;
+            if (outFingerPointsWorld != null)
+            {
+                outFingerPointsWorld.Clear();
+                for (int i = 0; i < _liveExtFingerPtsW.Count; i++)
+                    outFingerPointsWorld.Add(_liveExtFingerPtsW[i]);
+            }
+            return _hasLiveExtContacts;
+        }
+
         // Diagnostics (readable by verification tools)
         public int LastActiveSelfTouchCount { get; private set; }
         public int LastActiveOtherTouchCount { get; private set; }

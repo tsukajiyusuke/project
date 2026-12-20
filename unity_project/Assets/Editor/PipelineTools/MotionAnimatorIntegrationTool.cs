@@ -414,8 +414,10 @@ namespace VRGame.Editor.PipelineTools
                     selfHandBhv.enableExternalBreastGrab = true;
                     selfHandBhv.externalGrabIsLeft = extIsLeft;
                     selfHandBhv.externalGrabEnableFingerDimples = true;
-                    selfHandBhv.oppositeOutwardMeters = 0.013f;
-                    selfHandBhv.oppositeOutwardYawDeg = 19.0f;
+                    selfHandBhv.oppositeOutwardMeters = 0.017f;
+                    selfHandBhv.oppositeOutwardYawDeg = 22.0f;
+                    selfHandBhv.enableKneel02Partner = true;
+                    selfHandBhv.kneel02MotionIndex = extIsLeft ? 1 : 0;
                     selfHandBhv.cleavageSocketMode = extIsLeft ? CleavageSocketMode.NippleLeft : CleavageSocketMode.NippleRight;
                 }
                 else
@@ -875,8 +877,10 @@ namespace VRGame.Editor.PipelineTools
                     selfHandBhv.enableExternalBreastGrab = true;
                     selfHandBhv.externalGrabIsLeft = extIsLeft;
                     selfHandBhv.externalGrabEnableFingerDimples = true;
-                    selfHandBhv.oppositeOutwardMeters = 0.013f;
-                    selfHandBhv.oppositeOutwardYawDeg = 19.0f;
+                    selfHandBhv.oppositeOutwardMeters = 0.017f;
+                    selfHandBhv.oppositeOutwardYawDeg = 22.0f;
+                    selfHandBhv.enableKneel02Partner = true;
+                    selfHandBhv.kneel02MotionIndex = extIsLeft ? 1 : 0;
                     selfHandBhv.cleavageSocketMode = extIsLeft ? CleavageSocketMode.NippleLeft : CleavageSocketMode.NippleRight;
                 }
                 else
