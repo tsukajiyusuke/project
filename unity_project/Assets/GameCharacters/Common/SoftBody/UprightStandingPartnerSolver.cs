@@ -98,7 +98,7 @@ namespace VRGame.SoftBody
 
         private CachedTransformState[] _bindStates;
         private Quaternion _facingMinusZRootRot = Quaternion.identity;
-        private Transform _hips, _spine, _chest, _neck;
+        private Transform _hips, _spine, _chest, _upperChest, _neck, _head;
         private Transform _lUL, _lLL, _lFoot, _lToes;
         private Transform _rUL, _rLL, _rFoot, _rToes;
         private Transform _lShoulder, _lUA, _lLA, _lHand;
@@ -117,6 +117,13 @@ namespace VRGame.SoftBody
         private Quaternion _plantedLToesLocalRot0, _plantedRToesLocalRot0;
         private Quaternion _plantedLULRot0, _plantedLLLRot0, _plantedRULRot0, _plantedRLLRot0;
         private float _plantedThighLenL, _plantedShinLenL, _plantedThighLenR, _plantedShinLenR;
+        private Vector3 _plantedNeckPos0;
+        private Quaternion _plantedNeckRot0, _plantedHeadLocalRot0;
+        private Quaternion _plantedSpineRot0, _plantedChestRot0, _plantedUpperChestRot0;
+        private Vector3 _plantedSpineLocalPos0, _plantedChestLocalPos0, _plantedUpperChestLocalPos0, _plantedNeckLocalPos0;
+
+        public Vector3 CurrentNeckWorldPos => _neck != null ? _neck.position : Vector3.zero;
+        public Quaternion CurrentNeckWorldRot => _neck != null ? _neck.rotation : Quaternion.identity;
 
         private List<int>[] _pelvisVertsPerSmr;
         private List<int>[] _footVertsPerSmr;
@@ -174,7 +181,9 @@ namespace VRGame.SoftBody
             _hips = PartnerAnimator.GetBoneTransform(HumanBodyBones.Hips);
             _spine = PartnerAnimator.GetBoneTransform(HumanBodyBones.Spine);
             _chest = PartnerAnimator.GetBoneTransform(HumanBodyBones.Chest);
+            _upperChest = PartnerAnimator.GetBoneTransform(HumanBodyBones.UpperChest);
             _neck = PartnerAnimator.GetBoneTransform(HumanBodyBones.Neck);
+            _head = PartnerAnimator.GetBoneTransform(HumanBodyBones.Head);
             _lUL = PartnerAnimator.GetBoneTransform(HumanBodyBones.LeftUpperLeg);
             _lLL = PartnerAnimator.GetBoneTransform(HumanBodyBones.LeftLowerLeg);
             _lFoot = PartnerAnimator.GetBoneTransform(HumanBodyBones.LeftFoot);
@@ -1223,7 +1232,7 @@ namespace VRGame.SoftBody
         /// so StepHipsFollowTargetWithPlantedFeet() can smoothly drive pelvic thrust tracking a moving plug
         /// while keeping both feet glued flat on the floor (0.00mm foot sliding) via analytical 2-bone Leg IK!
         /// </summary>
-        public void CapturePlantedFeetAnchor(Vector3 initialAnchorWorld)
+        public void CapturePlantedFeetAnchor(Vector3 initialAnchorWorld, Vector3? neckMidAnchorWorld = null)
         {
             if (PartnerRoot == null || _lUL == null || _lLL == null || _lFoot == null ||
                 _rUL == null || _rLL == null || _rFoot == null)
@@ -1247,25 +1256,104 @@ namespace VRGame.SoftBody
             _plantedShinLenL = Vector3.Distance(_lLL.position, _lFoot.position);
             _plantedThighLenR = Vector3.Distance(_rUL.position, _rLL.position);
             _plantedShinLenR = Vector3.Distance(_rLL.position, _rFoot.position);
+            _plantedSpineLocalPos0 = _spine != null ? _spine.localPosition : Vector3.zero;
+            _plantedChestLocalPos0 = _chest != null ? _chest.localPosition : Vector3.zero;
+            _plantedUpperChestLocalPos0 = _upperChest != null ? _upperChest.localPosition : Vector3.zero;
+            _plantedNeckLocalPos0 = _neck != null ? _neck.localPosition : Vector3.zero;
+            _plantedSpineRot0 = _spine != null ? _spine.rotation : Quaternion.identity;
+            _plantedChestRot0 = _chest != null ? _chest.rotation : Quaternion.identity;
+            _plantedUpperChestRot0 = _upperChest != null ? _upperChest.rotation : Quaternion.identity;
+            _plantedNeckRot0 = _neck != null ? _neck.rotation : Quaternion.identity;
+            _plantedHeadLocalRot0 = _head != null ? _head.localRotation : Quaternion.identity;
+            Vector3 neckOffset = neckMidAnchorWorld.HasValue ? (neckMidAnchorWorld.Value - initialAnchorWorld) : Vector3.zero;
+            _plantedNeckPos0 = (_neck != null ? _neck.position : _plantedRootPos0) + neckOffset;
             _hasPlantedFeet = true;
         }
 
         /// <summary>
         /// Translates the upright partner's hips/pelvis by (targetAnchorWorld - initialAnchorWorld) so the crotch
         /// tracks the moving plug with 0.00mm drift while keeping both feet planted flat on the floor via 2-bone Leg IK.
+        /// When lockNeckWorld is true, counter-hinges Spine/Chest and locks Neck (and everything above it, i.e., VR HMD anchor)
+        /// fixed in world position (0.00mm) and world rotation (0.00 deg) without reducing pelvic fore-aft thrust!
         /// Call ConnectArmsToTargetHands() immediately afterward to keep both hands locked onto Milltina's breast.
         /// </summary>
         public bool StepHipsFollowTargetWithPlantedFeet(
             Vector3 targetAnchorWorld,
             out float maxFootSlideMm,
-            out float minKneeAngleDeg)
+            out float minKneeAngleDeg,
+            bool lockNeckWorld = false)
         {
             maxFootSlideMm = 0f;
             minKneeAngleDeg = 180f;
             if (!_hasPlantedFeet || PartnerRoot == null) return false;
 
+            // Restore spine/chest/neck cleanly so repeated calls are 100% idempotent
+            if (_spine != null) { _spine.localPosition = _plantedSpineLocalPos0; _spine.rotation = _plantedSpineRot0; }
+            if (_chest != null) { _chest.localPosition = _plantedChestLocalPos0; _chest.rotation = _plantedChestRot0; }
+            if (_upperChest != null) { _upperChest.localPosition = _plantedUpperChestLocalPos0; _upperChest.rotation = _plantedUpperChestRot0; }
+            if (_neck != null) { _neck.localPosition = _plantedNeckLocalPos0; _neck.rotation = _plantedNeckRot0; }
+            if (_head != null) { _head.localRotation = _plantedHeadLocalRot0; }
+
             Vector3 deltaW = targetAnchorWorld - _plantedAnchor0;
             PartnerRoot.transform.position = _plantedRootPos0 + deltaW;
+
+            if (lockNeckWorld && _spine != null && _neck != null)
+            {
+                // 1) Natural lumbar+thoracic pelvic counter-hinge aiming Neck back onto fixed _plantedNeckPos0
+                static void AimBoneToward(Transform pivot, Transform tip, Vector3 targetPosW, float share, float maxDeg)
+                {
+                    Vector3 cur = tip.position - pivot.position;
+                    Vector3 des = targetPosW - pivot.position;
+                    if (cur.sqrMagnitude < 1e-6f || des.sqrMagnitude < 1e-6f) return;
+                    Quaternion q = Quaternion.FromToRotation(cur.normalized, des.normalized);
+                    q.ToAngleAxis(out float deg, out Vector3 ax);
+                    if (deg > 180f) deg -= 360f;
+                    if (float.IsNaN(ax.x) || ax.sqrMagnitude < 1e-6f || Mathf.Abs(deg) < 1e-4f) return;
+                    float applied = Mathf.Clamp(deg * share, -maxDeg, maxDeg);
+                    pivot.rotation = Quaternion.AngleAxis(applied, ax.normalized) * pivot.rotation;
+                }
+
+                if (_chest != null)
+                {
+                    AimBoneToward(_spine, _neck, _plantedNeckPos0, 0.55f, 18f);
+                    AimBoneToward(_chest, _neck, _plantedNeckPos0, 1.00f, 18f);
+                }
+                else
+                {
+                    AimBoneToward(_spine, _neck, _plantedNeckPos0, 1.00f, 22f);
+                }
+
+                // 2) Absorb tiny residual vertical/axial hip delta (~+-9mm = ~+-2% of torso length) smoothly across torso segments
+                //    so Neck and everything above it stays at EXACT 0.00mm world position and 0.00 deg world rotation!
+                Vector3 remW = _plantedNeckPos0 - _neck.position;
+                float remMag = remW.magnitude;
+                if (remMag > 1e-5f)
+                {
+                    if (remMag > 0.035f) remW = remW * (0.035f / remMag);
+                    if (_chest != null && _upperChest != null)
+                    {
+                        _spine.position += remW * 0.28f;
+                        _chest.position += remW * 0.28f;
+                        _upperChest.position += remW * 0.24f;
+                        _neck.position += remW * 0.20f;
+                    }
+                    else if (_chest != null)
+                    {
+                        _spine.position += remW * 0.35f;
+                        _chest.position += remW * 0.35f;
+                        _neck.position += remW * 0.30f;
+                    }
+                    else
+                    {
+                        _spine.position += remW * 0.50f;
+                        _neck.position += remW * 0.50f;
+                    }
+                }
+
+                // 3) Lock Neck & everything above it to exact world orientation
+                _neck.rotation = _plantedNeckRot0;
+                if (_head != null) _head.localRotation = _plantedHeadLocalRot0;
+            }
 
             float SolveLeg(
                 bool isLeft, Transform ul, Transform ll, Transform ft, Transform toes,

@@ -124,6 +124,7 @@ namespace VRGame.Editor.PipelineTools
                 bool partnerFollowPlugShift = string.Equals(GetArg(args, "-partnerFollowPlugShift", "false"), "true", StringComparison.OrdinalIgnoreCase);
                 float handScaleOverride = float.Parse(GetArg(args, "-handScaleOverride", "0.0"), CultureInfo.InvariantCulture);
                 bool applySolvedHandScale = !string.Equals(GetArg(args, "-applySolvedHandScale", "true"), "false", StringComparison.OrdinalIgnoreCase);
+                bool lockPartnerNeck = !string.Equals(GetArg(args, "-lockPartnerNeck", "true"), "false", StringComparison.OrdinalIgnoreCase);
                 string clipPathOverride = GetArg(args, "-clipPathOverride", "");
 
                 string variantTag = variantIndex == 0 ? "cow100" : (variantIndex == 1 ? "cow0" : "plusxl");
@@ -715,9 +716,10 @@ namespace VRGame.Editor.PipelineTools
                         // Find peak anchor Y & average anchor Z across the full clip so planted feet are calibrated at
                         // peak hip height -> 0.00mm foot slide and smooth knee flex across every frame of the cycle!
                         Vector3 plantedCalibAnchorW = partnerAnchorBaseW;
+                        Vector3 midCycleAnchorW = partnerAnchorBaseW;
                         if (runCycle && scanNips.Count > 0)
                         {
-                            float maxCycleY = partnerAnchorBaseW.y;
+                            float minCycleY = partnerAnchorBaseW.y, maxCycleY = partnerAnchorBaseW.y;
                             float minCycleZ = partnerAnchorBaseW.z, maxCycleZ = partnerAnchorBaseW.z;
                             float minCycleX = partnerAnchorBaseW.x, maxCycleX = partnerAnchorBaseW.x;
                             for (int si = 0; si < scanNips.Count; si++)
@@ -726,6 +728,7 @@ namespace VRGame.Editor.PipelineTools
                                 ComputeCyclePlugAndPartnerAnchor(scanNips[si].nipW, scanNips[si].insDirW, su,
                                     out Vector3 sPlugB, out _, out _, out _, out _, out _);
                                 Vector3 sAnc = sPlugB + initAnchorFromPlug;
+                                if (sAnc.y < minCycleY) minCycleY = sAnc.y;
                                 if (sAnc.y > maxCycleY) maxCycleY = sAnc.y;
                                 if (sAnc.z < minCycleZ) minCycleZ = sAnc.z;
                                 if (sAnc.z > maxCycleZ) maxCycleZ = sAnc.z;
@@ -735,6 +738,10 @@ namespace VRGame.Editor.PipelineTools
                             plantedCalibAnchorW = new Vector3(
                                 0.5f * (minCycleX + maxCycleX),
                                 maxCycleY + 0.015f,
+                                0.5f * (minCycleZ + maxCycleZ));
+                            midCycleAnchorW = new Vector3(
+                                0.5f * (minCycleX + maxCycleX),
+                                0.5f * (minCycleY + maxCycleY),
                                 0.5f * (minCycleZ + maxCycleZ));
                         }
 
@@ -839,8 +846,8 @@ namespace VRGame.Editor.PipelineTools
                         bestDiag = solver.SolveAndPlace(runCycle ? plantedCalibAnchorW : partnerAnchorBaseW, plugAxisW, bestCfg);
                         if (runCycle)
                         {
-                            solver.CapturePlantedFeetAnchor(plantedCalibAnchorW);
-                            solver.StepHipsFollowTargetWithPlantedFeet(partnerAnchorBaseW, out _, out _);
+                            solver.CapturePlantedFeetAnchor(plantedCalibAnchorW, midCycleAnchorW);
+                            solver.StepHipsFollowTargetWithPlantedFeet(partnerAnchorBaseW, out _, out _, lockPartnerNeck);
                         }
                         solver.ConnectArmsToTargetHands(
                             solvedL, solvedR, out bestArmL, out bestArmR,
@@ -1204,7 +1211,7 @@ namespace VRGame.Editor.PipelineTools
                             {
                                 if (smUArr[fi] < minSmU) { minSmU = smUArr[fi]; furthestFrameIdx = fi; }
                             }
-                            solver.StepHipsFollowTargetWithPlantedFeet(smoothPlugBaseArr[furthestFrameIdx] + initAnchorFromPlug, out _, out _);
+                            solver.StepHipsFollowTargetWithPlantedFeet(smoothPlugBaseArr[furthestFrameIdx] + initAnchorFromPlug, out _, out _, lockPartnerNeck);
                             var farHandL = solvedL; farHandL.HandWorldPos = smoothHandPosL[furthestFrameIdx]; farHandL.HandWorldRot = smoothHandRotL[furthestFrameIdx];
                             var farHandR = solvedR; farHandR.HandWorldPos = smoothHandPosR[furthestFrameIdx]; farHandR.HandWorldRot = smoothHandRotR[furthestFrameIdx];
                             solver.ResetArmSwivelContinuity();
@@ -1216,7 +1223,7 @@ namespace VRGame.Editor.PipelineTools
                                 maxArmReachScale: Mathf.Max(maxArmReachScale, 1.18f));
                             fixedArmScaleL = Mathf.Clamp(Mathf.Max(bestArmL.AppliedArmLengthScale, farArmL.AppliedArmLengthScale) + 0.015f, 1.0f, 1.20f);
                             fixedArmScaleR = Mathf.Clamp(Mathf.Max(bestArmR.AppliedArmLengthScale, farArmR.AppliedArmLengthScale) + 0.015f, 1.0f, 1.20f);
-                            solver.StepHipsFollowTargetWithPlantedFeet(partnerAnchorBaseW, out _, out _);
+                            solver.StepHipsFollowTargetWithPlantedFeet(partnerAnchorBaseW, out _, out _, lockPartnerNeck);
                             solver.ResetArmSwivelContinuity();
 
                             // Re-settle Milltina cleanly at t=0 before authoritative playback loop
@@ -1244,6 +1251,9 @@ namespace VRGame.Editor.PipelineTools
                             Vector3 initHipsPos = partnerAnim.GetBoneTransform(HumanBodyBones.Hips).position;
                             Vector3 initPlugToHipOffset = initHipsPos - plugBaseW;
                             float maxHipToPlugDriftMm = 0f;
+                            Vector3 refNeckPos = solver.CurrentNeckWorldPos;
+                            Quaternion refNeckRot = solver.CurrentNeckWorldRot;
+                            float maxNeckPosDriftMm = 0f, maxNeckRotDriftDeg = 0f;
                             double lumaAccum = 0;
                             int lumaSamples = 0;
 
@@ -1274,7 +1284,11 @@ namespace VRGame.Editor.PipelineTools
 
                                     // Keep rigid 0.00mm world offset between partner pelvis anchor and smooth moving plug base
                                     Vector3 fAnchorW = fPlugBaseW + initAnchorFromPlug;
-                                    solver.StepHipsFollowTargetWithPlantedFeet(fAnchorW, out float fSlideMm, out float fKneeDeg);
+                                    solver.StepHipsFollowTargetWithPlantedFeet(fAnchorW, out float fSlideMm, out float fKneeDeg, lockPartnerNeck);
+                                    float fNeckPosMm = Vector3.Distance(solver.CurrentNeckWorldPos, refNeckPos) * 1000f;
+                                    float fNeckRotDeg = Quaternion.Angle(solver.CurrentNeckWorldRot, refNeckRot);
+                                    if (fNeckPosMm > maxNeckPosDriftMm) maxNeckPosDriftMm = fNeckPosMm;
+                                    if (fNeckRotDeg > maxNeckRotDriftDeg) maxNeckRotDriftDeg = fNeckRotDeg;
 
                                     if (extHandsRig.TryGetSolvedHandPose(true, out var fHandL) &&
                                         extHandsRig.TryGetSolvedHandPose(false, out var fHandR))
@@ -1401,7 +1415,7 @@ namespace VRGame.Editor.PipelineTools
                                     if (gMm < minCrotchNipGapMm) minCrotchNipGapMm = gMm;
                                 }
                                 Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                                    "KNEEL02_VIDEO_DIAG[{0} {1}]: Frames={2} FPS={3} ClipLen={24:F2}s PlugLen={20:F1}cm | HipZSpan={4:F1}mm PlugZSpan={5:F1}mm HipPlugDriftMax={6:F2}mm | " +
+                                    "KNEEL02_VIDEO_DIAG[{0} {1}]: Frames={2} FPS={3} ClipLen={24:F2}s PlugLen={20:F1}cm | HipZSpan={4:F1}mm PlugZSpan={5:F1}mm HipPlugDriftMax={6:F2}mm NeckDrift(Pos={29:F2}mm Rot={30:F2}deg) | " +
                                     "CrotchToNipCpu=[{26:+0.0;-0.0}..{27:+0.0;-0.0}]mm(F{28}) | " +
                                     "FootSlideMax={7:F2}mm MinKnee={8:F1}deg | WristErrMax={9:F2}mm ElbL=[{10:F1}..{11:F1}]deg ElbR=[{12:F1}..{13:F1}]deg Smooth(ElbAngStep={21:F2}deg@F{25} ElbPosStep={22:F2}mm ElbJerk={23:F2}mm) | " +
                                     "Dent={14}/{2} MinTipIn={15:+0.0;-0.0}mm MaxDepth={16:+0.0;-0.0}mm | Mp4={17} ({18}B Luma={19:F1})",
@@ -1412,7 +1426,7 @@ namespace VRGame.Editor.PipelineTools
                                     dentCycleFrames, minTipInCycleMm, maxDepthCycleMm,
                                     string.IsNullOrEmpty(outMp4Norm) ? "DIAG_ONLY" : Path.GetFileName(outMp4Norm), mp4Bytes, meanLuma,
                                     gpz.nipplePlugLengthMeters * 100f, maxElbAngleStepDeg, maxElbPosStepMm, maxElbJerkMm, clipLen, worstElbStepFrame,
-                                    minCrotchNipGapMm, maxCrotchNipGapMm, closestFrameIdx));
+                                    minCrotchNipGapMm, maxCrotchNipGapMm, closestFrameIdx, maxNeckPosDriftMm, maxNeckRotDriftDeg));
                             }
                             finally
                             {
