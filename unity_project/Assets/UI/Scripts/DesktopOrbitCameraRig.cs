@@ -40,6 +40,7 @@ namespace VRGame.UI
         private float _distance;
         private Vector3 _panOffset;
         private bool _initialized;
+        private Behaviour[] _trackedPoseDrivers;
 
         private void Awake()
         {
@@ -48,11 +49,15 @@ namespace VRGame.UI
             if (targetCamera == null)
                 targetCamera = Camera.main;
 
+            CacheTrackedPoseDrivers();
+            SyncTrackedPoseDrivers();
             ResetView();
         }
 
         private void LateUpdate()
         {
+            SyncTrackedPoseDrivers();
+
             // Strictly non-invasive in VR: do not override HMD camera pose when XR is active.
             if (XRSettings.isDeviceActive)
                 return;
@@ -152,5 +157,43 @@ namespace VRGame.UI
 
             targetCamera.transform.SetPositionAndRotation(camPos, rot);
         }
+
+        private void CacheTrackedPoseDrivers()
+        {
+            if (targetCamera == null) return;
+            Behaviour[] behaviours = targetCamera.GetComponents<Behaviour>();
+            var list = new System.Collections.Generic.List<Behaviour>();
+            for (int i = 0; i < behaviours.Length; i++)
+            {
+                if (behaviours[i] == null) continue;
+                string typeName = behaviours[i].GetType().Name;
+                if (typeName == "TrackedPoseDriver")
+                    list.Add(behaviours[i]);
+            }
+            _trackedPoseDrivers = list.ToArray();
+        }
+
+        private void SyncTrackedPoseDrivers()
+        {
+            if (_trackedPoseDrivers == null || _trackedPoseDrivers.Length == 0) return;
+            bool vrActive = XRSettings.isDeviceActive;
+            for (int i = 0; i < _trackedPoseDrivers.Length; i++)
+            {
+                if (_trackedPoseDrivers[i] != null && _trackedPoseDrivers[i].enabled != vrActive)
+                    _trackedPoseDrivers[i].enabled = vrActive;
+            }
+        }
+
+#if UNITY_EDITOR
+        public void EditorConfigure(Camera cam, Transform focus, Vector3 offset, float distance = 1.65f, float yawDeg = 180f, float pitchDeg = 10f)
+        {
+            targetCamera = cam;
+            focusTarget = focus;
+            focusOffset = offset;
+            defaultDistance = distance;
+            defaultYawDeg = yawDeg;
+            defaultPitchDeg = pitchDeg;
+        }
+#endif
     }
 }

@@ -20,7 +20,7 @@ namespace VRGame.Editor.PipelineTools
     ///   3. Data-driven 5-scene / 21-state SettingsUiSceneCatalog ScriptableObject
     ///   4. VR (OpenXR XRI) + PC (Mouse/Keyboard) hybrid World Space UI prefab (SettingsMenuUI.prefab)
     /// </summary>
-    public static class SettingsUiSetupTool
+    public static partial class SettingsUiSetupTool
     {
         public const string DefaultFontsFolder = "Assets/UI/Fonts";
         public const string DefaultSpritesFolder = "Assets/UI/Sprites";
