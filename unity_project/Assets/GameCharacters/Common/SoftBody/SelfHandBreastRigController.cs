@@ -315,6 +315,8 @@ namespace VRGame.SoftBody
         private bool _lateralSqueezePartnerGuardEnabled;
         private float _lateralSqueezeShoulderBackM;
         private float _lateralSqueezeElbowFlexDeg;
+        private float _lateralSqueezePumpSpanM;
+        private float _lateralSqueezePumpPhase01 = 0.5f;
 
         public void SetLateralArmSqueezePress(float extraPressMeters)
         {
@@ -338,6 +340,18 @@ namespace VRGame.SoftBody
             _lateralSqueezePartnerGuardEnabled = false;
             _lateralSqueezeShoulderBackM = 0f;
             _lateralSqueezeElbowFlexDeg = 0f;
+            _lateralSqueezePumpSpanM = 0f;
+            _lateralSqueezePumpPhase01 = 0.5f;
+        }
+
+        /// <summary>
+        /// Phase-synchronized vertical breast + forearm pump for LateralArmSqueeze (e.g. 01-5 upright kneeling).
+        /// Disabled when verticalSpanMeters == 0 -> bit-identical for all existing states.
+        /// </summary>
+        public void SetLateralArmSqueezePump(float pumpPhase01, float verticalSpanMeters)
+        {
+            _lateralSqueezePumpPhase01 = Mathf.Clamp01(pumpPhase01);
+            _lateralSqueezePumpSpanM = Mathf.Clamp(verticalSpanMeters, 0f, 0.060f);
         }
 
         public void SetForearmCradleSupinePartnerMode(
@@ -1794,8 +1808,19 @@ namespace VRGame.SoftBody
                 {
                     // LateralArmSqueeze ("hasami"): arms press breasts inward from the outer flanks (no forearm underneath).
                     // Balanced lift + snug lateral inward cleavage adhesion across Cow0 / Cow100 / PlusXL (Strain <= 1.30x, CrossVerts = 0).
-                    xlCradleLift  = Mathf.Lerp(Mathf.Lerp(0.0030f, 0.0020f, cowT), 0.0015f, xlT) * CurrentBodyFitWeight;
-                    xlCradlePitch = Mathf.Lerp(Mathf.Lerp(4.5f, 3.5f, cowT), 5.0f, xlT) * CurrentBodyFitWeight;
+                    float pumpLiftM = 0f;
+                    float pumpPitchDeg = 0f;
+                    if (_lateralSqueezePumpSpanM > 1e-4f)
+                    {
+                        float pumpSigned = Mathf.Lerp(-0.55f, 0.45f, _lateralSqueezePumpPhase01);
+                        pumpLiftM = pumpSigned * _lateralSqueezePumpSpanM;
+                        pumpPitchDeg = pumpSigned * (_lateralSqueezePumpSpanM * 380f);
+                        Vector3 upShift = (_chest != null ? _chest.up : Vector3.up) * (pumpLiftM * 0.70f * CurrentBodyFitWeight);
+                        grabPosL += upShift;
+                        grabPosR += upShift;
+                    }
+                    xlCradleLift  = (Mathf.Lerp(Mathf.Lerp(0.0030f, 0.0020f, cowT), 0.0015f, xlT) + pumpLiftM) * CurrentBodyFitWeight;
+                    xlCradlePitch = (Mathf.Lerp(Mathf.Lerp(4.5f, 3.5f, cowT), 5.0f, xlT) + pumpPitchDeg) * CurrentBodyFitWeight;
                     float baseGather = Mathf.Lerp(-0.0072f, -0.0025f, cowT);
                     float baseYaw    = Mathf.Lerp(19.5f, 16.5f, cowT);
                     float baseMinSep = Mathf.Lerp(0.876f, 0.928f, cowT);
@@ -3879,8 +3904,11 @@ namespace VRGame.SoftBody
 
                 // Slightly align forearm Y with the lifted breast flank so the arm visibly moves with the breast mound
                 float dyBand = (mndC.y - Mathf.Lerp(elC.y, wrC.y, 0.35f)) * 0.25f;
-                tgtElC.y += dyBand;
-                tgtWrC.y += dyBand * 0.75f;
+                float pumpArmDy = (_lateralSqueezePumpSpanM > 1e-4f)
+                    ? (Mathf.Lerp(-0.55f, 0.45f, _lateralSqueezePumpPhase01) * _lateralSqueezePumpSpanM * 0.85f)
+                    : 0f;
+                tgtElC.y += dyBand + pumpArmDy * 0.85f;
+                tgtWrC.y += dyBand * 0.75f + pumpArmDy;
 
                 // Optional shoulder retraction + anatomical elbow flexion for close upright partner clearance (01-5):
                 // Keeps upper arm / elbow pressing breast flank inward while tilting forearm upward & backward (-Z)

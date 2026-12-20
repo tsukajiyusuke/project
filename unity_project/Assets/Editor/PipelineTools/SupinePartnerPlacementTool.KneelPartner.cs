@@ -142,6 +142,7 @@ namespace VRGame.Editor.PipelineTools
                 }
                 float lateralShoulderRetractM = float.Parse(GetArg(args, "-lateralShoulderRetractCm", "0.0"), CultureInfo.InvariantCulture) * 0.01f;
                 float lateralElbowFlexDeg = float.Parse(GetArg(args, "-lateralElbowFlexDeg", "0.0"), CultureInfo.InvariantCulture);
+                float lateralPumpSpanM = float.Parse(GetArg(args, "-lateralPumpSpanCm", "0.0"), CultureInfo.InvariantCulture) * 0.01f;
                 bool enableLateralPartnerGuard = Mathf.Abs(lateralShoulderRetractM) > 1e-5f || Mathf.Abs(lateralElbowFlexDeg) > 1e-3f;
                 int alignChestZMotionIdx = int.Parse(GetArg(args, "-alignMilltinaChestZToMotionIndex", "-1"), CultureInfo.InvariantCulture);
                 bool recordVideo = string.Equals(GetArg(args, "-recordVideo", "false"), "true", StringComparison.OrdinalIgnoreCase);
@@ -795,16 +796,24 @@ namespace VRGame.Editor.PipelineTools
                         float motionHipsZShiftM = hipsZShiftMapM.TryGetValue(mIdx, out float szm) ? szm : 0f;
                         bool hasMotionHipsZAmpScale = hipsZAmpScaleMap.TryGetValue(mIdx, out float motionHipsZAmpScale);
                         float clipMaxHipsZ = 0f;
-                        if (hasMotionHipsZAmpScale && mHipsT != null)
+                        float clipMinRawHipsY = 0f, clipMaxRawHipsY = 0f;
+                        bool enableMotionLateralPump = lateralPumpSpanM > 1e-5f && recMode == HandContactMode.LateralArmSqueeze;
+                        if ((hasMotionHipsZAmpScale || enableMotionLateralPump) && mHipsT != null)
                         {
                             float mxZ = float.NegativeInfinity;
+                            float mnY = float.PositiveInfinity, mxY = float.NegativeInfinity;
                             for (int si = 0; si < 32; si++)
                             {
                                 aPlay.SetTime((clipLen * si) / 32.0);
                                 graph.Evaluate(0f);
-                                if (mHipsT.position.z > mxZ) mxZ = mHipsT.position.z;
+                                Vector3 hpS = mHipsT.position;
+                                if (hpS.z > mxZ) mxZ = hpS.z;
+                                if (hpS.y < mnY) mnY = hpS.y;
+                                if (hpS.y > mxY) mxY = hpS.y;
                             }
                             clipMaxHipsZ = mxZ > -1e5f ? mxZ : 0f;
+                            clipMinRawHipsY = mnY < 1e5f ? mnY : 0f;
+                            clipMaxRawHipsY = mxY > -1e5f ? mxY : 0f;
                         }
 
                         float MapMotionHipsZ(float rawZ)
@@ -835,6 +844,14 @@ namespace VRGame.Editor.PipelineTools
                             {
                                 aPlay.SetTime(tSec);
                                 graph.Evaluate(0f);
+                                if (enableMotionLateralPump && mHipsT != null)
+                                {
+                                    float spanY = clipMaxRawHipsY - clipMinRawHipsY;
+                                    float pump01 = spanY > 1e-4f
+                                        ? Mathf.InverseLerp(clipMinRawHipsY, clipMaxRawHipsY, mHipsT.position.y)
+                                        : (0.5f - 0.5f * Mathf.Cos((float)(tSec / clipLen) * Mathf.PI * 4f));
+                                    rig.SetLateralArmSqueezePump(pump01, lateralPumpSpanM);
+                                }
                                 if ((hasMotionHipsZAmpScale || Mathf.Abs(motionHipsZShiftM) > 1e-6f) && mHipsT != null)
                                 {
                                     Vector3 pH = mHipsT.position;
