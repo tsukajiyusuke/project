@@ -2512,11 +2512,15 @@ namespace VRGame.SoftBody
             Vector3 targetWristPos;
             if (cfg.WrapUpFromUnder)
             {
-                float arcStepDeg = 24f;
+                float arcStepDeg = 22f;
                 float wristWrapRad = (cfg.GrabWrapDeg - arcStepDeg) * Mathf.Deg2Rad;
                 Vector3 wristRadialOut = (Mathf.Cos(wristWrapRad) * downPerp + Mathf.Sin(wristWrapRad) * outPerp).normalized;
                 float rSkinAtWrist = MeasureThighSurfaceRadius(thighA, thighB, thighCenter, wristRadialOut, thighVerts, fallbackR);
-                targetWristPos = thighCenter + wristRadialOut * (rSkinAtWrist + cfg.PalmHalfThicknessM + 0.016f);
+                targetWristPos = thighCenter + wristRadialOut * (rSkinAtWrist + cfg.PalmHalfThicknessM + 0.015f);
+                float wDistU = ComputeSignedDistToThighSurface(targetWristPos, thighA, thighB, thighVerts, fallbackR);
+                float minWristClearU = cfg.PalmHalfThicknessM + 0.014f;
+                if (wDistU < minWristClearU)
+                    targetWristPos += wristRadialOut * (minWristClearU - wDistU);
             }
             else
             {
@@ -2602,7 +2606,7 @@ namespace VRGame.SoftBody
                     if (approachInTangent.sqrMagnitude > 1e-4f)
                     {
                         approachInTangent.Normalize();
-                        float blend = cfg.WrapUpFromUnder ? 0.85f : 0.88f;
+                        float blend = cfg.WrapUpFromUnder ? 0.65f : 0.88f;
                         targetFingerDir = Vector3.Slerp(tangentWrap, approachInTangent, blend).normalized;
                         targetFingerDir = Vector3.ProjectOnPlane(targetFingerDir, targetPalmIn).normalized;
                         if (!cfg.WrapUpFromUnder)
@@ -2753,7 +2757,7 @@ namespace VRGame.SoftBody
             score = float.NegativeInfinity;
 
             if (sideSign * eCand.x < (wrapUpFromUnder ? 0.062f : 0.080f)) return false;
-            if (eCand.y > S.y - (wrapUpFromUnder ? 0.08f : 0.02f)) return false;
+            if (eCand.y > S.y - (wrapUpFromUnder ? 0.05f : 0.02f)) return false;
 
             float minClearMm = float.MaxValue;
             float underThighPenalty = 0f;
@@ -2763,10 +2767,10 @@ namespace VRGame.SoftBody
             float shinLenSq = Mathf.Max(1e-6f, shinSeg.sqrMagnitude);
 
             // Check forearm (E -> W) against partner thigh skin & shin capsule
-            for (int fi = 0; fi <= 5; fi++)
+            for (int fi = 0; fi <= 6; fi++)
             {
-                float tF = fi / 5.5f;
-                float radM = Mathf.Lerp(0.026f, 0.015f, tF);
+                float tF = fi / 6.2f;
+                float radM = Mathf.Lerp(0.030f, 0.017f, tF);
                 Vector3 fp = Vector3.Lerp(eCand, W, tF);
                 float cMm = (ComputeSignedDistToThighSurface(fp, thighA, thighB, thighVerts, fallbackR) - radM) * 1000f;
                 if (cMm < minClearMm) minClearMm = cMm;
@@ -2777,12 +2781,12 @@ namespace VRGame.SoftBody
                 float cShinMm = (Vector3.Distance(fp, onShin) - shinR - radM) * 1000f;
                 if (cShinMm < minClearMm) minClearMm = cShinMm;
 
-                if (wrapUpFromUnder && (fi == 2 || fi == 3))
+                if (wrapUpFromUnder && fi >= 1 && fi <= 4)
                 {
                     float tSeg = Mathf.Clamp01(Vector3.Dot(fp - thighA, seg) / segLenSq);
                     Vector3 onAx = thighA + seg * tSeg;
-                    if (fp.y > onAx.y - 0.008f)
-                        underThighPenalty += (fp.y - (onAx.y - 0.008f)) * 400f;
+                    if (fp.y > onAx.y - 0.006f)
+                        underThighPenalty += (fp.y - (onAx.y - 0.006f)) * 450f;
                 }
             }
 
@@ -2806,10 +2810,13 @@ namespace VRGame.SoftBody
             Vector3 fTan = Vector3.ProjectOnPlane(fDir, targetPalmIn);
             float wbDeg = fTan.sqrMagnitude > 1e-4f ? Vector3.Angle(fDir, fTan.normalized) : 90f;
 
-            float clearTerm = minClearMm < 0f ? (minClearMm * 18.0f) : (Mathf.Min(minClearMm, 12f) * 3.0f);
-            float outwardBonus = wrapUpFromUnder ? 0f : (Mathf.Clamp(sideSign * eCand.x, 0f, 0.35f) * 15f);
-            float highElbowPen = wrapUpFromUnder ? Mathf.Max(0f, eCand.y - 0.28f) * 80f : Mathf.Max(0f, eCand.y - 0.42f) * 40f;
-            score = clearTerm + outwardBonus - underThighPenalty - wbDeg * 0.45f - highElbowPen;
+            float clearTerm = minClearMm < 0f ? (minClearMm * 22.0f) : (Mathf.Min(minClearMm, 12f) * 3.0f);
+            float outwardBonus = wrapUpFromUnder
+                ? -Mathf.Max(0f, sideSign * eCand.x - 0.18f) * 55f
+                : (Mathf.Clamp(sideSign * eCand.x, 0f, 0.35f) * 15f);
+            float highElbowPen = wrapUpFromUnder ? Mathf.Max(0f, eCand.y - 0.335f) * 6000f : Mathf.Max(0f, eCand.y - 0.42f) * 40f;
+            float fwdElbowPen = wrapUpFromUnder ? Mathf.Max(0f, eCand.z - (W.z + 0.005f)) * 6000f : 0f;
+            score = clearTerm + outwardBonus - underThighPenalty - wbDeg * 0.45f - highElbowPen - fwdElbowPen;
             return true;
         }
 
@@ -3097,6 +3104,54 @@ namespace VRGame.SoftBody
             topYL = EvalSmoothUpperSurface(wSumL, wySumL, wy2SumL, fallbackY);
             topYR = EvalSmoothUpperSurface(wSumR, wySumR, wy2SumR, fallbackY);
             return 0.5f * (topYL + topYR);
+        }
+
+        /// <summary>
+        /// Directly measures the true upper skin Y of the partner's TORSO/PELVIS ONLY (strictly excluding thighs/knees/arms)
+        /// within the breast footprint [centerW.x +- halfX, centerW.z +- halfZ], so PlusXL rests directly on the partner's
+        /// actual abdomen/pelvis surface without any phantom floating wall.
+        /// </summary>
+        public float MeasurePartnerTorsoTopYUnderArea(Vector3 centerW, float halfX = 0.095f, float halfZ = 0.065f)
+        {
+            if (!IsInitialized || PartnerRenderers == null || PartnerRenderers.Length == 0 || PartnerAnimator == null)
+                return _hips != null ? (_hips.position.y + 0.065f) : 0.275f;
+
+            if (_runtimeSurfaceBakeMesh == null) _runtimeSurfaceBakeMesh = new Mesh { hideFlags = HideFlags.HideAndDontSave };
+            var torsoSet = new System.Collections.Generic.HashSet<Transform>();
+            if (_hips != null) torsoSet.Add(_hips);
+            if (_spine != null) torsoSet.Add(_spine);
+            if (_chest != null) torsoSet.Add(_chest);
+            if (_upperChest != null) torsoSet.Add(_upperChest);
+
+            float maxY = float.NegativeInfinity;
+            int hits = 0;
+            for (int ri = 0; ri < PartnerRenderers.Length; ri++)
+            {
+                var smr = PartnerRenderers[ri];
+                if (smr == null || smr.sharedMesh == null) continue;
+                var bones = smr.bones;
+                var bIdxSet = new System.Collections.Generic.HashSet<int>();
+                for (int bi = 0; bi < bones.Length; bi++)
+                    if (bones[bi] != null && torsoSet.Contains(bones[bi])) bIdxSet.Add(bi);
+                if (bIdxSet.Count == 0) continue;
+
+                var bws = smr.sharedMesh.boneWeights;
+                var verts = BakeWorldVerts(smr, _runtimeSurfaceBakeMesh);
+                for (int vi = 0; vi < verts.Length && vi < bws.Length; vi++)
+                {
+                    var bw = bws[vi];
+                    float wT = (bIdxSet.Contains(bw.boneIndex0) ? bw.weight0 : 0f) + (bIdxSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f)
+                             + (bIdxSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f) + (bIdxSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                    if (wT < 0.45f) continue;
+                    Vector3 v = verts[vi];
+                    if (Mathf.Abs(v.x - centerW.x) <= halfX && Mathf.Abs(v.z - centerW.z) <= halfZ && v.y > 0.10f)
+                    {
+                        if (v.y > maxY) maxY = v.y;
+                        hits++;
+                    }
+                }
+            }
+            return (hits >= 3 && maxY > 0.12f) ? maxY : (_hips != null ? (_hips.position.y + 0.065f) : 0.275f);
         }
 
         private static float EvalSmoothUpperSurface(float wSum, float wySum, float wy2Sum, float fallback)

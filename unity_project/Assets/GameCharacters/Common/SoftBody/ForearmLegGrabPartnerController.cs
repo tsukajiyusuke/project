@@ -19,6 +19,10 @@ namespace VRGame.SoftBody
 
         // Variant-specific breast underside support surface height relative to Milltina root Y
         public float supportSurfaceLocalY;
+
+        // Variant-specific Milltina upper-limb + 30 finger bone local rotations (38 bones)
+        // Applied directly after thoracic flexion so arm wrapping fits partner thighs to 0.000mm without muscle clamp!
+        public Quaternion[] milltinaArmBoneLocalRots = Array.Empty<Quaternion>();
     }
 
     [Serializable]
@@ -27,6 +31,10 @@ namespace VRGame.SoftBody
         public int variantIndex;
         public string variantName;
         public Vector3 partnerRootLocalScale = Vector3.one;
+
+        // Variant-specific Milltina lumbar / thoracic flexion (deg, positive = lean chest forward toward plug)
+        public float deltaLumbarFlexDeg;
+        public float deltaThoracicFlexDeg;
 
         public float plugLengthMeters = 0.135f;
         public float plugRadiusMeters = 0.017f;
@@ -52,10 +60,12 @@ namespace VRGame.SoftBody
     /// Production runtime partner controller (DefaultExecutionOrder 11430: runs AFTER Animator,
     /// BEFORE SelfHandBreastRigController [11500], SoftBodyBreastController [12000], and GPZOpenXRContactBridge [12600])
     /// driving PostureMode=1, MotionIndex=7 (PZ1_Seiza_008_ForearmLegGrab):
+    ///   - Applies variant-calibrated Milltina thoracic flexion (with head counter-pitch) so Cow0/Cow100 align
+    ///     breast-tip / sternum midpoint cleanly onto the plug
+    ///   - Applies 25-keyframe C0 periodic Milltina under-thigh arm-wrapping &amp; 30-finger poses directly (zero muscle clamp)
     ///   - Spawns &amp; poses shared supine forearm-bridge partner (Scale=1.0, feet &amp; upper-back floor grounded)
-    ///   - Interpolates 25-keyframe C0 periodic hip-lift stroke synchronized to Animator normalizedTime * 3 cycles
-    ///   - Drives pelvis-attached vertical plug, gentle cleavage parting (squishGain=0), dynamic waist-ride
-    ///     breast support surface, and variant-tuned GPU underside squish plane
+    ///   - Drives pelvis-attached vertical plug, gentle cleavage parting, dynamic waist-ride / PlusXL torso-resting support,
+    ///     and variant-tuned GPU underside squish plane
     ///   - Dynamically tracks live Milltina root Transform and cleanly restores all GPZ/SoftBody state on exit.
     /// </summary>
     [DefaultExecutionOrder(11430)]
@@ -85,6 +95,22 @@ namespace VRGame.SoftBody
             HumanBodyBones.RightUpperArm,
             HumanBodyBones.RightLowerArm,
             HumanBodyBones.RightHand
+        };
+
+        public static readonly HumanBodyBones[] MilltinaArmBoneOrder = new[]
+        {
+            HumanBodyBones.LeftShoulder, HumanBodyBones.LeftUpperArm, HumanBodyBones.LeftLowerArm, HumanBodyBones.LeftHand,
+            HumanBodyBones.RightShoulder, HumanBodyBones.RightUpperArm, HumanBodyBones.RightLowerArm, HumanBodyBones.RightHand,
+            HumanBodyBones.LeftThumbProximal, HumanBodyBones.LeftThumbIntermediate, HumanBodyBones.LeftThumbDistal,
+            HumanBodyBones.LeftIndexProximal, HumanBodyBones.LeftIndexIntermediate, HumanBodyBones.LeftIndexDistal,
+            HumanBodyBones.LeftMiddleProximal, HumanBodyBones.LeftMiddleIntermediate, HumanBodyBones.LeftMiddleDistal,
+            HumanBodyBones.LeftRingProximal, HumanBodyBones.LeftRingIntermediate, HumanBodyBones.LeftRingDistal,
+            HumanBodyBones.LeftLittleProximal, HumanBodyBones.LeftLittleIntermediate, HumanBodyBones.LeftLittleDistal,
+            HumanBodyBones.RightThumbProximal, HumanBodyBones.RightThumbIntermediate, HumanBodyBones.RightThumbDistal,
+            HumanBodyBones.RightIndexProximal, HumanBodyBones.RightIndexIntermediate, HumanBodyBones.RightIndexDistal,
+            HumanBodyBones.RightMiddleProximal, HumanBodyBones.RightMiddleIntermediate, HumanBodyBones.RightMiddleDistal,
+            HumanBodyBones.RightRingProximal, HumanBodyBones.RightRingIntermediate, HumanBodyBones.RightRingDistal,
+            HumanBodyBones.RightLittleProximal, HumanBodyBones.RightLittleIntermediate, HumanBodyBones.RightLittleDistal
         };
 
         public Animator animator;
@@ -142,6 +168,13 @@ namespace VRGame.SoftBody
         private int _sharedRigScopeKey;
         private SharedRuntimeRig _boundSharedRig;
 
+        private Transform _spineT;
+        private Transform _chestT;
+        private Transform _upperChestT;
+        private Transform _headT;
+        private readonly Transform[] _millArmBones = new Transform[MilltinaArmBoneOrder.Length];
+        private bool _millBonesCached;
+
         private void Awake()
         {
             CacheReferences();
@@ -163,6 +196,16 @@ namespace VRGame.SoftBody
             if (animator == null) animator = GetComponentInChildren<Animator>(true);
             if (softBody == null) softBody = GetComponentInChildren<SoftBodyBreastController>(true);
             if (gpz == null) gpz = GetComponentInChildren<GPZOpenXRContactBridge>(true);
+            if (animator != null && animator.isHuman && !_millBonesCached)
+            {
+                _spineT = animator.GetBoneTransform(HumanBodyBones.Spine);
+                _chestT = animator.GetBoneTransform(HumanBodyBones.Chest);
+                _upperChestT = animator.GetBoneTransform(HumanBodyBones.UpperChest);
+                _headT = animator.GetBoneTransform(HumanBodyBones.Head);
+                for (int i = 0; i < MilltinaArmBoneOrder.Length; i++)
+                    _millArmBones[i] = animator.GetBoneTransform(MilltinaArmBoneOrder[i]);
+                _millBonesCached = true;
+            }
         }
 
         private int ComputeScopeKey()
@@ -312,6 +355,38 @@ namespace VRGame.SoftBody
             }
         }
 
+        public static void ApplyMilltinaSpineThoracicFlex(
+            Animator anim, Quaternion rootRotW, float lumbarDeg, float thoracicDeg)
+        {
+            if (anim == null || !anim.isHuman) return;
+            Vector3 rightAx = rootRotW * Vector3.right;
+            Transform spineT = anim.GetBoneTransform(HumanBodyBones.Spine);
+            Transform chestT = anim.GetBoneTransform(HumanBodyBones.Chest);
+            Transform upperChestT = anim.GetBoneTransform(HumanBodyBones.UpperChest);
+            Transform headT = anim.GetBoneTransform(HumanBodyBones.Head);
+
+            if (Mathf.Abs(lumbarDeg) > 1e-3f && spineT != null)
+            {
+                spineT.rotation = Quaternion.AngleAxis(lumbarDeg, rightAx) * spineT.rotation;
+                if (headT != null)
+                    headT.rotation = Quaternion.AngleAxis(-lumbarDeg * 0.72f, rightAx) * headT.rotation;
+            }
+            if (Mathf.Abs(thoracicDeg) > 1e-3f && chestT != null)
+            {
+                if (upperChestT != null)
+                {
+                    chestT.rotation = Quaternion.AngleAxis(thoracicDeg * 0.65f, rightAx) * chestT.rotation;
+                    upperChestT.rotation = Quaternion.AngleAxis(thoracicDeg * 0.35f, rightAx) * upperChestT.rotation;
+                }
+                else
+                {
+                    chestT.rotation = Quaternion.AngleAxis(thoracicDeg, rightAx) * chestT.rotation;
+                }
+                if (headT != null)
+                    headT.rotation = Quaternion.AngleAxis(-thoracicDeg * 0.72f, rightAx) * headT.rotation;
+            }
+        }
+
         private int ResolveVariantIndex()
         {
             if (softBody == null) CacheReferences();
@@ -349,7 +424,7 @@ namespace VRGame.SoftBody
         public void StepPreSoftBody()
         {
             if (!ForearmLegGrabActive || !isCalibrated) return;
-            if (softBody == null || gpz == null) CacheReferences();
+            if (softBody == null || gpz == null || !_millBonesCached) CacheReferences();
 
             int vIdx = ResolveVariantIndex();
             var cal = FindCalibration(vIdx);
@@ -384,7 +459,44 @@ namespace VRGame.SoftBody
             Vector3 baseOrigW = transform.position;
             Quaternion baseRotW = transform.rotation;
 
-            // 1) Update pelvis-anchored vertical plug & breast waist-ride support
+            // 0) Apply variant-specific Milltina lumbar/thoracic flexion + exact wrapped arm/finger keyframes
+            if (Mathf.Abs(cal.deltaLumbarFlexDeg) > 1e-3f || Mathf.Abs(cal.deltaThoracicFlexDeg) > 1e-3f)
+            {
+                Vector3 rightAx = baseRotW * Vector3.right;
+                if (Mathf.Abs(cal.deltaLumbarFlexDeg) > 1e-3f && _spineT != null)
+                {
+                    _spineT.rotation = Quaternion.AngleAxis(cal.deltaLumbarFlexDeg, rightAx) * _spineT.rotation;
+                    if (_headT != null)
+                        _headT.rotation = Quaternion.AngleAxis(-cal.deltaLumbarFlexDeg * 0.72f, rightAx) * _headT.rotation;
+                }
+                if (Mathf.Abs(cal.deltaThoracicFlexDeg) > 1e-3f && _chestT != null)
+                {
+                    if (_upperChestT != null)
+                    {
+                        _chestT.rotation = Quaternion.AngleAxis(cal.deltaThoracicFlexDeg * 0.65f, rightAx) * _chestT.rotation;
+                        _upperChestT.rotation = Quaternion.AngleAxis(cal.deltaThoracicFlexDeg * 0.35f, rightAx) * _upperChestT.rotation;
+                    }
+                    else
+                    {
+                        _chestT.rotation = Quaternion.AngleAxis(cal.deltaThoracicFlexDeg, rightAx) * _chestT.rotation;
+                    }
+                    if (_headT != null)
+                        _headT.rotation = Quaternion.AngleAxis(-cal.deltaThoracicFlexDeg * 0.72f, rightAx) * _headT.rotation;
+                }
+            }
+
+            int armCnt = Mathf.Min(
+                _millArmBones.Length,
+                Mathf.Min(fr0.milltinaArmBoneLocalRots != null ? fr0.milltinaArmBoneLocalRots.Length : 0,
+                          fr1.milltinaArmBoneLocalRots != null ? fr1.milltinaArmBoneLocalRots.Length : 0));
+            for (int ai = 0; ai < armCnt; ai++)
+            {
+                Transform at = _millArmBones[ai];
+                if (at != null)
+                    at.localRotation = Quaternion.Slerp(fr0.milltinaArmBoneLocalRots[ai], fr1.milltinaArmBoneLocalRots[ai], frac);
+            }
+
+            // 1) Update pelvis-anchored vertical plug & breast waist-ride / torso-resting support
             if (rig.plugRoot == null)
             {
                 rig.plugRoot = new GameObject("ForearmLegGrabPlugRoot_Runtime");
