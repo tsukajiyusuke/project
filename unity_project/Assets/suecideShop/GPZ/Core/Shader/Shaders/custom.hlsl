@@ -167,7 +167,13 @@
     uniform float4x4 _VRChatContact_Transforms_GPZ_RealT[9]; \
     uniform float4 _VRChatContact_Data_GPZ_RealT[9]; \
     uniform float4x4 _VRChatContact_Transforms_GPZ_RealH[9]; \
-    uniform float4 _VRChatContact_Data_GPZ_RealH[9];     uniform float4x4 _VRChatContact_Transforms_GPZ_RealL[9];     uniform float4 _VRChatContact_Data_GPZ_RealL[9];     uniform float4x4 _VRChatContact_Transforms_GPZ_RealLT[9];     uniform float4 _VRChatContact_Data_GPZ_RealLT[9];     uniform float4x4 _VRChatContact_Transforms_GPZ_RealLH[9];     uniform float4 _VRChatContact_Data_GPZ_RealLH[9]; \
+    uniform float4 _VRChatContact_Data_GPZ_RealH[9]; \
+    uniform float4x4 _VRChatContact_Transforms_GPZ_RealL[9]; \
+    uniform float4 _VRChatContact_Data_GPZ_RealL[9]; \
+    uniform float4x4 _VRChatContact_Transforms_GPZ_RealLT[9]; \
+    uniform float4 _VRChatContact_Data_GPZ_RealLT[9]; \
+    uniform float4x4 _VRChatContact_Transforms_GPZ_RealLH[9]; \
+    uniform float4 _VRChatContact_Data_GPZ_RealLH[9]; \
     uniform float4x4 _VRChatContact_Transforms_GPZ_RealTL[9]; \
     uniform float4 _VRChatContact_Data_GPZ_RealTL[9]; \
     uniform float4x4 _VRChatContact_Transforms_GPZ_RealTR[9]; \

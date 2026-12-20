@@ -240,9 +240,12 @@ namespace VRGame.SoftBody
         public void SetShowPartnerMeshInPlayMode(bool show)
         {
             showPartnerMeshInPlayMode = show;
-            if (!show && _boundSharedRig != null && _boundSharedRig.activeOwner == this && _boundSharedRig.partnerInstance != null)
+            if (_boundSharedRig != null && _boundSharedRig.activeOwner == this && _boundSharedRig.partnerInstance != null)
             {
-                _boundSharedRig.partnerInstance.SetActive(false);
+                if (!show)
+                    _boundSharedRig.partnerInstance.SetActive(false);
+                else if (KneelPartnerActive)
+                    _boundSharedRig.partnerInstance.SetActive(true);
             }
         }
 

@@ -2116,6 +2116,7 @@ namespace VRGame.Editor.PipelineTools
                     rig.ClearLiveFingerBreastConform();
                     rig.ClearExternalBreastGatherOverride();
                     rig.ClearExternalHandFrontStopZ();
+                    rig.ClearLateralArmSqueezePartnerGuard();
                     rig.ResetWeightsImmediate(0f, 0f, 0f, 0f, 0f, 0f);
                 }
                 if (ctrl != null)

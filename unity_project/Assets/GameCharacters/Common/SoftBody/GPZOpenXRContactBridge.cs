@@ -1101,10 +1101,9 @@ namespace VRGame.SoftBody
                 if (m != null && m.shader != null && m.shader.name.IndexOf("GPZ", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
                     IsUsingGPZShader = true;
-                    if (useRealDentMode)
+                    if (useRealDentMode && (!m.IsKeywordEnabled("GPZ_REAL") || m.IsKeywordEnabled("GPZ_NO_REAL")))
                     {
-                        if (!m.IsKeywordEnabled("GPZ_REAL")) m.EnableKeyword("GPZ_REAL");
-                        if (m.IsKeywordEnabled("GPZ_NO_REAL")) m.DisableKeyword("GPZ_NO_REAL");
+                        Debug.LogWarning($"GPZOpenXRContactBridge: Material '{m.name}' does not have GPZ_REAL enabled (or has GPZ_NO_REAL active). Enable GPZ_REAL on the material asset; shared materials are never mutated at runtime.");
                     }
                     break;
                 }
@@ -1409,6 +1408,12 @@ namespace VRGame.SoftBody
                         dentDepthM = Mathf.Clamp(depthAlongPlug, 0f, activeDentReach);
                         dentTipN = dentDepthM / Mathf.Max(0.01f, activeDentReach);
                         BuildRealRodFrame(_realMats, _realData, plugBaseW, plugAxisW, activePlugLen, activePlugRad);
+
+                        Vector3 entryOnPlugW = plugTipW - plugAxisW * dentDepthM;
+                        Transform osSpace = bodySkinnedMesh.rootBone != null ? bodySkinnedMesh.rootBone : bodySkinnedMesh.transform;
+                        Quaternion invOsRot = Quaternion.Inverse(osSpace.rotation);
+                        originOS = invOsRot * (entryOnPlugW - osSpace.position);
+                        axisOS   = (invOsRot * plugAxisW).normalized;
                     }
                 }
                 else if (depthAlongPlug > 0.001f && lateralDist < 0.14f)
@@ -1546,7 +1551,7 @@ namespace VRGame.SoftBody
             _mpb.SetFloat(IdSquishDistB, squishDistR);
             _mpb.SetFloat(IdSquishDistD, 1.0f);
             _mpb.SetVector(IdSquishRay, new Vector4(rayLen, stopMin, plateRad, squishOn ? 1.0f : 0.0f));
-            _mpb.SetVector(IdSquishRayB, new Vector4(rayLen, stopMin, plateRad, (squishOn && !undersidePlaneActive) ? 1.0f : 0.0f));
+            _mpb.SetVector(IdSquishRayB, new Vector4(rayLen, stopMin, plateRad, (squishOn && !undersidePlaneActive && !frontWallActive) ? 1.0f : 0.0f));
             _mpb.SetVector(IdSquishRayD, new Vector4(0.25f, 0.0f, 0.2f, 0.0f));
             _mpb.SetVector(IdSquishLocal, new Vector4(0f, 0f, 0f, farDepthA));
             _mpb.SetVector(IdSquishLocalB, new Vector4(0f, 0f, 0f, farDepthB));

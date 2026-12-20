@@ -1598,6 +1598,27 @@ namespace VRGame.Editor.PipelineTools
             Mesh tmpBake = null;
             string tempFramesDir = null;
             var swappedMats = new List<(Material mat, Shader origSh, int origQ)>();
+            Animator animator = null;
+            bool hasSavedAnim = false;
+            bool prevAnimEnabled = false;
+            bool prevRootMotion = false;
+            AnimatorCullingMode prevCulling = AnimatorCullingMode.AlwaysAnimate;
+            GPZOpenXRContactBridge gpz = null;
+            bool hasSavedGpz = false;
+            bool prevUseRealDent = true;
+            float prevRealRadiusScale = 1f;
+            float prevRealMargin = 0.003f;
+            float prevRealSoftness = 0.020f;
+            float prevRealMaxDepth = 0.050f;
+            float prevRealFadeStart = 0.020f;
+            float prevRealFadeEnd = 0.050f;
+            SeizaSupinePartnerController seizaCtrl = null;
+            SkinnedMeshRenderer[] smrs = null;
+            bool[] savedRecalc = null;
+            bool[] savedOff = null;
+            SkinQuality[] savedQuality = null;
+            VRM.VRMSpringBone[] springs = null;
+            VRM.VRMSpringBone.SpringBoneUpdateType[] savedSbTypes = null;
             int exitCode = 1;
 
             try
@@ -1637,12 +1658,12 @@ namespace VRGame.Editor.PipelineTools
 
                 harness.SelectVariant(variantIndex);
                 GameObject charGo = harness.variantInstances[variantIndex];
-                var animator = charGo.GetComponentInChildren<Animator>(true);
+                animator = charGo.GetComponentInChildren<Animator>(true);
                 var sb = charGo.GetComponentInChildren<SoftBodyBreastController>(true);
                 var rig = charGo.GetComponentInChildren<SelfHandBreastRigController>(true);
-                var gpz = charGo.GetComponentInChildren<GPZOpenXRContactBridge>(true);
-                var seizaCtrl = charGo.GetComponent<SeizaSupinePartnerController>();
-                var springs = charGo.GetComponentsInChildren<VRM.VRMSpringBone>(true);
+                gpz = charGo.GetComponentInChildren<GPZOpenXRContactBridge>(true);
+                seizaCtrl = charGo.GetComponent<SeizaSupinePartnerController>();
+                springs = charGo.GetComponentsInChildren<VRM.VRMSpringBone>(true);
 
                 if (animator == null || sb == null || rig == null || gpz == null || seizaCtrl == null)
                     throw new InvalidOperationException("Missing required runtime components on Milltina variant.");
@@ -1655,12 +1676,18 @@ namespace VRGame.Editor.PipelineTools
                     throw new InvalidOperationException($"Missing calibrated Seiza data for variant={variantIndex}, motion={motionIndex}.");
 
                 // Asset & material completeness gate (Milltina + Partner)
-                var smrs = charGo.GetComponentsInChildren<SkinnedMeshRenderer>(false);
+                smrs = charGo.GetComponentsInChildren<SkinnedMeshRenderer>(false);
+                savedRecalc = new bool[smrs.Length];
+                savedOff = new bool[smrs.Length];
+                savedQuality = new SkinQuality[smrs.Length];
                 var millMatSet = new HashSet<Material>();
                 int errShaders = 0;
                 int gpzRealKwCount = 0;
                 for (int i = 0; i < smrs.Length; i++)
                 {
+                    savedRecalc[i] = smrs[i].forceMatrixRecalculationPerRender;
+                    savedOff[i] = smrs[i].updateWhenOffscreen;
+                    savedQuality[i] = smrs[i].quality;
                     smrs[i].quality = SkinQuality.Bone4;
                     smrs[i].forceMatrixRecalculationPerRender = true;
                     smrs[i].updateWhenOffscreen = true;
@@ -1679,7 +1706,16 @@ namespace VRGame.Editor.PipelineTools
                         millMatsWithTex++;
                 }
 
-                // Configure GPZ_Real mode BEFORE UpdateShaderDetection so GPZ_REAL keyword is enabled
+                // Configure GPZ_Real mode via MaterialPropertyBlock parameters (Milltina_Body.mat already carries GPZ_REAL)
+                prevUseRealDent = gpz.useRealDentMode;
+                prevRealRadiusScale = gpz.realRadiusScale;
+                prevRealMargin = gpz.realMarginMeters;
+                prevRealSoftness = gpz.realSoftnessMeters;
+                prevRealMaxDepth = gpz.realMaxDepthMeters;
+                prevRealFadeStart = gpz.realBreastFadeStartMeters;
+                prevRealFadeEnd = gpz.realBreastFadeEndMeters;
+                hasSavedGpz = true;
+
                 gpz.useRealDentMode = useRealDent;
                 gpz.realRadiusScale = realRadiusScale;
                 gpz.realMarginMeters = realMarginMm * 0.001f;
@@ -1688,7 +1724,13 @@ namespace VRGame.Editor.PipelineTools
                 gpz.realBreastFadeStartMeters = realFadeStartMm * 0.001f;
                 gpz.realBreastFadeEndMeters = realFadeEndMm * 0.001f;
 
-                foreach (var sp in springs) { sp.m_updateType = VRM.VRMSpringBone.SpringBoneUpdateType.Manual; sp.Setup(force: true); }
+                savedSbTypes = new VRM.VRMSpringBone.SpringBoneUpdateType[springs.Length];
+                for (int si = 0; si < springs.Length; si++)
+                {
+                    savedSbTypes[si] = springs[si].m_updateType;
+                    springs[si].m_updateType = VRM.VRMSpringBone.SpringBoneUpdateType.Manual;
+                    springs[si].Setup(force: true);
+                }
                 sb.EnsurePreset(); sb.ApplyBodyShape(); sb.SyncSpringBoneFromPreset();
                 rig.CacheReferences(); rig.CalibrateSurfaceSockets(true);
                 gpz.CacheReferences(); gpz.CalibrateCleavageSockets(true);
@@ -1824,6 +1866,10 @@ namespace VRGame.Editor.PipelineTools
                 }
 
                 // Drive exact production CharacterMotionController Animator state (PostureMode=1, MotionIndex=motionIndex)
+                prevAnimEnabled = animator.enabled;
+                prevRootMotion = animator.applyRootMotion;
+                prevCulling = animator.cullingMode;
+                hasSavedAnim = true;
                 animator.enabled = true;
                 animator.applyRootMotion = false;
                 animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
@@ -2075,6 +2121,45 @@ namespace VRGame.Editor.PipelineTools
                 if (plugRoot != null) UnityEngine.Object.DestroyImmediate(plugRoot);
                 if (plugMat != null) UnityEngine.Object.DestroyImmediate(plugMat);
                 if (partnerInst != null) UnityEngine.Object.DestroyImmediate(partnerInst);
+                seizaCtrl?.ForceClearSeizaStates(true);
+                if (gpz != null)
+                {
+                    gpz.worldPlugTransform = null;
+                    gpz.activeSocketMode = CleavageSocketMode.None;
+                    if (hasSavedGpz)
+                    {
+                        gpz.useRealDentMode = prevUseRealDent;
+                        gpz.realRadiusScale = prevRealRadiusScale;
+                        gpz.realMarginMeters = prevRealMargin;
+                        gpz.realSoftnessMeters = prevRealSoftness;
+                        gpz.realMaxDepthMeters = prevRealMaxDepth;
+                        gpz.realBreastFadeStartMeters = prevRealFadeStart;
+                        gpz.realBreastFadeEndMeters = prevRealFadeEnd;
+                    }
+                }
+                if (smrs != null && savedRecalc != null)
+                {
+                    for (int i = 0; i < smrs.Length; i++)
+                    {
+                        if (smrs[i] != null)
+                        {
+                            smrs[i].forceMatrixRecalculationPerRender = savedRecalc[i];
+                            smrs[i].updateWhenOffscreen = savedOff[i];
+                            smrs[i].quality = savedQuality[i];
+                        }
+                    }
+                }
+                if (springs != null && savedSbTypes != null)
+                {
+                    for (int i = 0; i < springs.Length; i++)
+                        if (springs[i] != null) springs[i].m_updateType = savedSbTypes[i];
+                }
+                if (animator != null && hasSavedAnim)
+                {
+                    animator.enabled = prevAnimEnabled;
+                    animator.applyRootMotion = prevRootMotion;
+                    animator.cullingMode = prevCulling;
+                }
                 if (!string.IsNullOrEmpty(tempFramesDir) && Directory.Exists(tempFramesDir))
                 {
                     try { Directory.Delete(tempFramesDir, true); } catch { }

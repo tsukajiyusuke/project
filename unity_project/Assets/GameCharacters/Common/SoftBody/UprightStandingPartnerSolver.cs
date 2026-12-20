@@ -105,6 +105,14 @@ namespace VRGame.SoftBody
         private List<int>[] _forearmHandVertsPerSmr;
         private List<int>[] _torsoThighVertsPerSmr;
 
+        private bool _hasSavedAnimatorState;
+        private RuntimeAnimatorController _savedAnimatorController;
+        private bool _savedAnimatorApplyRootMotion;
+        private bool _savedAnimatorEnabled;
+        private bool[] _savedSmrRecalc;
+        private bool[] _savedSmrOffscreen;
+        private SkinQuality[] _savedSmrQuality;
+
         public bool Initialize(GameObject partnerRoot)
         {
             PartnerRoot = partnerRoot;
@@ -116,6 +124,10 @@ namespace VRGame.SoftBody
 
             // Disable Animator evaluation so manual upright bind-based posing stays 100% deterministic
             // and never hits Unity HumanPose(muscles=0) ~80-deg bent-knee crouch!
+            _savedAnimatorController = PartnerAnimator.runtimeAnimatorController;
+            _savedAnimatorApplyRootMotion = PartnerAnimator.applyRootMotion;
+            _savedAnimatorEnabled = PartnerAnimator.enabled;
+            _hasSavedAnimatorState = true;
             PartnerAnimator.runtimeAnimatorController = null;
             PartnerAnimator.applyRootMotion = false;
             PartnerAnimator.enabled = false;
@@ -124,10 +136,17 @@ namespace VRGame.SoftBody
             if (PartnerRenderers == null || PartnerRenderers.Length == 0)
                 return false;
 
-            foreach (var smr in PartnerRenderers)
+            _savedSmrRecalc = new bool[PartnerRenderers.Length];
+            _savedSmrOffscreen = new bool[PartnerRenderers.Length];
+            _savedSmrQuality = new SkinQuality[PartnerRenderers.Length];
+            for (int i = 0; i < PartnerRenderers.Length; i++)
             {
+                var smr = PartnerRenderers[i];
                 if (smr != null)
                 {
+                    _savedSmrRecalc[i] = smr.forceMatrixRecalculationPerRender;
+                    _savedSmrOffscreen[i] = smr.updateWhenOffscreen;
+                    _savedSmrQuality[i] = smr.quality;
                     smr.forceMatrixRecalculationPerRender = true;
                     smr.updateWhenOffscreen = true;
                     smr.quality = SkinQuality.Bone4;
@@ -817,6 +836,30 @@ namespace VRGame.SoftBody
 
         public void Dispose()
         {
+            if (PartnerRenderers != null && _savedSmrRecalc != null)
+            {
+                for (int i = 0; i < PartnerRenderers.Length && i < _savedSmrRecalc.Length; i++)
+                {
+                    var smr = PartnerRenderers[i];
+                    if (smr != null)
+                    {
+                        smr.forceMatrixRecalculationPerRender = _savedSmrRecalc[i];
+                        smr.updateWhenOffscreen = _savedSmrOffscreen[i];
+                        smr.quality = _savedSmrQuality[i];
+                    }
+                }
+            }
+            if (PartnerAnimator != null && _hasSavedAnimatorState)
+            {
+                PartnerAnimator.runtimeAnimatorController = _savedAnimatorController;
+                PartnerAnimator.applyRootMotion = _savedAnimatorApplyRootMotion;
+                PartnerAnimator.enabled = _savedAnimatorEnabled;
+            }
+            _hasSavedAnimatorState = false;
+            _savedAnimatorController = null;
+            _savedSmrRecalc = null;
+            _savedSmrOffscreen = null;
+            _savedSmrQuality = null;
             _bindStates = null;
             PartnerRoot = null;
             PartnerAnimator = null;

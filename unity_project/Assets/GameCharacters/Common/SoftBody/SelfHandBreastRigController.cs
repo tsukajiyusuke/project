@@ -3948,14 +3948,16 @@ namespace VRGame.SoftBody
                     Vector3[] hVertsL = isLeftSide ? _lHandAllLocalPts : _rHandAllLocalPts;
                     Vector3[][] fVertsL = isLeftSide ? _lFingerVertsLocal : _rFingerVertsLocal;
                     Transform[] fJoints = isLeftSide ? _lFingerJoints : _rFingerJoints;
+                    Vector3 charFwdXZ = Vector3.ProjectOnPlane(transform.forward, Vector3.up);
+                    charFwdXZ = charFwdXZ.sqrMagnitude > 1e-6f ? charFwdXZ.normalized : Vector3.forward;
                     float EvalArmMinClear()
                     {
                         float minC = 999f;
-                        // Sample forearm shaft from elbow to wrist (account for ~2.2cm forearm skin radius along +Z)
+                        // Sample forearm shaft from elbow to wrist (account for ~2.2cm forearm skin radius along character forward)
                         for (int si = 1; si <= 6; si++)
                         {
                             Vector3 p = Vector3.Lerp(lowerArm.position, hand.position, si / 6f);
-                            float c = _extHandObstacleSignedClearFn(p + Vector3.forward * 0.022f) - 0.004f;
+                            float c = _extHandObstacleSignedClearFn(p + charFwdXZ * 0.022f) - 0.004f;
                             if (c < minC) minC = c;
                         }
                         if (hVertsL != null)
@@ -4851,8 +4853,13 @@ namespace VRGame.SoftBody
             float appliedStopClampM = 0f;
             if (_extHandMaxZEnabled && hand != null && upperArm != null && lowerArm != null && w > 1e-4f)
             {
-                float outXSign = (hand.position.x >= (_chest != null ? _chest.position.x : 0f)) ? 1f : -1f;
-                Vector3 shiftDir = new Vector3(outXSign * _extHandStopOutwardRatio, 0f, -1f);
+                Vector3 charFwdXZ = Vector3.ProjectOnPlane(transform.forward, Vector3.up);
+                charFwdXZ = charFwdXZ.sqrMagnitude > 1e-6f ? charFwdXZ.normalized : Vector3.forward;
+                Vector3 charRightXZ = Vector3.ProjectOnPlane(transform.right, Vector3.up);
+                charRightXZ = charRightXZ.sqrMagnitude > 1e-6f ? charRightXZ.normalized : Vector3.right;
+                Vector3 chestRefPos = _chest != null ? _chest.position : transform.position;
+                float outXSign = (Vector3.Dot(hand.position - chestRefPos, charRightXZ) >= 0f) ? 1f : -1f;
+                Vector3 shiftDir = charRightXZ * (outXSign * _extHandStopOutwardRatio) - charFwdXZ;
                 float rawDesiredShift = 0f;
                 float hardFloorShift = 0f;
 
