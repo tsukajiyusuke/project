@@ -1406,7 +1406,7 @@ namespace VRGame.Editor.PipelineTools
                         Vector4[] activeBodyCapA = null;
                         Vector4[] activeBodyCapB = null;
                         int activeBodyCapCount = 0;
-                        const float bodyCapSoftM = 0.008f;
+                        const float bodyCapSoftM = 0.006f;
                         const float bodyCapSmoothK = 0.026f;
                         const float bodyCapMaxSpreadM = 0.012f;
                         const float bodyCapSpreadGain = 0.28f;

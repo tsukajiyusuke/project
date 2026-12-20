@@ -879,8 +879,7 @@ float GPZ_BodyContourSquish(inout float3 pOS, inout float3 nOS, float2 uv0)
     float3 pW = lilTransformOStoWS(pOS);
     float  d0 = GPZ_BodyCapSDF(pW, capCount, smoothK);
     float  pen = -d0;
-    float  gate = smoothstep(-soft * 2.2, 0.0, pen);
-    if (gate <= 1e-5) return 0;
+    if (pen <= -soft) return 0;
 
     float  e = 0.0025;
     float3 grad = float3(
@@ -890,8 +889,8 @@ float GPZ_BodyContourSquish(inout float3 pOS, inout float3 nOS, float2 uv0)
     float  gLen = length(grad);
     float3 N = (gLen > 1e-5) ? (grad / gLen) : float3(0, 0, -1);
 
-    // Monotonic C-infinity contact push (strictly >= pen when pen > 0, never fades out or pops back!)
-    float smoothPen = 0.5 * (pen + sqrt(pen * pen + soft * soft)) * gate;
+    // Zero-bias C1 monotonic contact hinge: 0 for pen <= -soft, quadratic ramp on [-soft,+soft], exact pen for pen >= +soft (0mm phantom air gap!)
+    float smoothPen = (pen >= soft) ? pen : ((pen + soft) * (pen + soft) / (4.0 * soft));
     float push = smoothPen * mask;
     if (push <= 1e-6) return 0;
 

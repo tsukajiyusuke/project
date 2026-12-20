@@ -287,9 +287,7 @@ namespace VRGame.SoftBody
             float k = Mathf.Max(smoothK, 0.005f);
             float d0 = EvaluateBodyCapSDF(pW, capA, capB, capCount, k);
             float pen = -d0;
-            float tGate = Mathf.Clamp01((pen + soft * 2.2f) / (soft * 2.2f));
-            float gate = tGate * tGate * (3f - 2f * tGate);
-            if (gate <= 1e-5f) return pW;
+            if (pen <= -soft) return pW;
 
             const float e = 0.0025f;
             Vector3 grad = new Vector3(
@@ -298,7 +296,7 @@ namespace VRGame.SoftBody
                 EvaluateBodyCapSDF(pW + new Vector3(0f, 0f, e), capA, capB, capCount, k) - EvaluateBodyCapSDF(pW - new Vector3(0f, 0f, e), capA, capB, capCount, k));
             Vector3 N = grad.sqrMagnitude > 1e-10f ? grad.normalized : Vector3.back;
 
-            float push = 0.5f * (pen + Mathf.Sqrt(pen * pen + soft * soft)) * gate;
+            float push = (pen >= soft) ? pen : ((pen + soft) * (pen + soft) / (4f * soft));
             if (push <= 1e-6f) return pW;
             outPushMeters = push;
 
