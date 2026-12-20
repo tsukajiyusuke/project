@@ -397,6 +397,8 @@ namespace VRGame.Editor.PipelineTools
                     selfHandBhv.enableSupineFloorGuard = true;
                     selfHandBhv.enableSupinePartnerGrabSqueeze = true;
                     selfHandBhv.supinePartnerBreastRideMeters = 0.0030f;
+                    selfHandBhv.enableSupineStraddlePartner = true;
+                    selfHandBhv.supineMotionIndex = sp.MotionIndex;
                     selfHandBhv.cleavageSocketMode = CleavageSocketMode.Normal;
                 }
                 else if (IsExternalBreastGrabState(sp.PostureMode, sp.MotionIndex, sp.StateName, out bool extIsLeft))
@@ -440,6 +442,8 @@ namespace VRGame.Editor.PipelineTools
                     selfHandBhv.stateContactMode = recMode;
                     selfHandBhv.enableExternalBreastGrab = false;
                     selfHandBhv.enableSupineFloorGuard = isSupineState;
+                    selfHandBhv.enableSupineStraddlePartner = isSupineState;
+                    selfHandBhv.supineMotionIndex = isSupineState ? sp.MotionIndex : 0;
                     selfHandBhv.enableSeizaSupinePartner = isSeizaWSitState;
                     selfHandBhv.seizaMotionIndex = isSeizaWSitState ? sp.MotionIndex : 0;
                     bool isKneelNormalState = sp.PostureMode == 0 && sp.MotionIndex >= 0 && sp.MotionIndex <= 5;
@@ -546,9 +550,18 @@ namespace VRGame.Editor.PipelineTools
                 if (forearmLegGrabCtrl == null) forearmLegGrabCtrl = prefabRoot.AddComponent<ForearmLegGrabPartnerController>();
                 forearmLegGrabCtrl.animator = baseAnim;
                 forearmLegGrabCtrl.softBody = rigCtrl.softBody;
+                forearmLegGrabCtrl.handRig = rigCtrl;
                 forearmLegGrabCtrl.gpz = gpzBridge;
                 if (forearmLegGrabCtrl.partnerPrefab == null)
                     forearmLegGrabCtrl.partnerPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/GameCharacters/SuperheroMale/Superhero_Male_HeadlessNoShorts_v02.prefab");
+                var supineStraddleCtrl = prefabRoot.GetComponent<SupineStraddlePartnerController>();
+                if (supineStraddleCtrl == null) supineStraddleCtrl = prefabRoot.AddComponent<SupineStraddlePartnerController>();
+                supineStraddleCtrl.animator = baseAnim;
+                supineStraddleCtrl.softBody = rigCtrl.softBody;
+                supineStraddleCtrl.handRig = rigCtrl;
+                supineStraddleCtrl.gpz = gpzBridge;
+                if (supineStraddleCtrl.partnerPrefab == null)
+                    supineStraddleCtrl.partnerPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/GameCharacters/SuperheroMale/Superhero_Male_HeadlessNoShorts_v02.prefab");
                 // Sync GPZOpenXRContactBridge anti-overdent, zero-blotch & cleavage socket defaults onto Milltina_Base.prefab
                 gpzBridge.enableCleavageDent = true;
                 gpzBridge.useRealDentMode = true;
@@ -871,6 +884,8 @@ namespace VRGame.Editor.PipelineTools
                     selfHandBhv.enableSupineFloorGuard = true;
                     selfHandBhv.enableSupinePartnerGrabSqueeze = true;
                     selfHandBhv.supinePartnerBreastRideMeters = 0.0030f;
+                    selfHandBhv.enableSupineStraddlePartner = true;
+                    selfHandBhv.supineMotionIndex = sp.MotionIndex;
                     selfHandBhv.cleavageSocketMode = CleavageSocketMode.Normal;
                 }
                 else if (IsExternalBreastGrabState(sp.PostureMode, sp.MotionIndex, sp.StateName, out bool extIsLeft))
@@ -914,6 +929,8 @@ namespace VRGame.Editor.PipelineTools
                     selfHandBhv.stateContactMode = recMode;
                     selfHandBhv.enableExternalBreastGrab = false;
                     selfHandBhv.enableSupineFloorGuard = isSupineState;
+                    selfHandBhv.enableSupineStraddlePartner = isSupineState;
+                    selfHandBhv.supineMotionIndex = isSupineState ? sp.MotionIndex : 0;
                     selfHandBhv.enableSeizaSupinePartner = isSeizaWSitState;
                     selfHandBhv.seizaMotionIndex = isSeizaWSitState ? sp.MotionIndex : 0;
                     bool isKneelNormalState = sp.PostureMode == 0 && sp.MotionIndex >= 0 && sp.MotionIndex <= 5;
@@ -1021,9 +1038,18 @@ namespace VRGame.Editor.PipelineTools
                 if (forearmLegGrabCtrl == null) forearmLegGrabCtrl = prefabRoot.AddComponent<ForearmLegGrabPartnerController>();
                 forearmLegGrabCtrl.animator = baseAnim;
                 forearmLegGrabCtrl.softBody = rigCtrl.softBody;
+                forearmLegGrabCtrl.handRig = rigCtrl;
                 forearmLegGrabCtrl.gpz = gpzBridge;
                 if (forearmLegGrabCtrl.partnerPrefab == null)
                     forearmLegGrabCtrl.partnerPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/GameCharacters/SuperheroMale/Superhero_Male_HeadlessNoShorts_v02.prefab");
+                var supineStraddleCtrl = prefabRoot.GetComponent<SupineStraddlePartnerController>();
+                if (supineStraddleCtrl == null) supineStraddleCtrl = prefabRoot.AddComponent<SupineStraddlePartnerController>();
+                supineStraddleCtrl.animator = baseAnim;
+                supineStraddleCtrl.softBody = rigCtrl.softBody;
+                supineStraddleCtrl.handRig = rigCtrl;
+                supineStraddleCtrl.gpz = gpzBridge;
+                if (supineStraddleCtrl.partnerPrefab == null)
+                    supineStraddleCtrl.partnerPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/GameCharacters/SuperheroMale/Superhero_Male_HeadlessNoShorts_v02.prefab");
                 // Sync GPZOpenXRContactBridge anti-overdent, zero-blotch & cleavage socket defaults onto Milltina_Base.prefab
                 gpzBridge.enableCleavageDent = true;
                 gpzBridge.useRealDentMode = true;

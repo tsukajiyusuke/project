@@ -126,6 +126,8 @@ MonoBehaviour:
   enableKneel02Partner: 0
   kneel02MotionIndex: 0
   enableForearmLegGrabPartner: 0
+  enableSupineStraddlePartner: 0
+  supineMotionIndex: 0
   overrideContactMode: 1
   stateContactMode: 2
   overrideJointAngles: 0
@@ -232,6 +234,8 @@ MonoBehaviour:
   enableKneel02Partner: 0
   kneel02MotionIndex: 0
   enableForearmLegGrabPartner: 0
+  enableSupineStraddlePartner: 1
+  supineMotionIndex: 2
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -310,6 +314,8 @@ MonoBehaviour:
   enableKneel02Partner: 0
   kneel02MotionIndex: 0
   enableForearmLegGrabPartner: 0
+  enableSupineStraddlePartner: 0
+  supineMotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -360,6 +366,8 @@ MonoBehaviour:
   enableKneel02Partner: 0
   kneel02MotionIndex: 0
   enableForearmLegGrabPartner: 0
+  enableSupineStraddlePartner: 0
+  supineMotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -573,6 +581,8 @@ MonoBehaviour:
   enableKneel02Partner: 0
   kneel02MotionIndex: 0
   enableForearmLegGrabPartner: 0
+  enableSupineStraddlePartner: 0
+  supineMotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -677,6 +687,8 @@ MonoBehaviour:
   enableKneel02Partner: 0
   kneel02MotionIndex: 0
   enableForearmLegGrabPartner: 0
+  enableSupineStraddlePartner: 0
+  supineMotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -754,6 +766,8 @@ MonoBehaviour:
   enableKneel02Partner: 0
   kneel02MotionIndex: 0
   enableForearmLegGrabPartner: 0
+  enableSupineStraddlePartner: 1
+  supineMotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -804,6 +818,8 @@ MonoBehaviour:
   enableKneel02Partner: 0
   kneel02MotionIndex: 0
   enableForearmLegGrabPartner: 0
+  enableSupineStraddlePartner: 0
+  supineMotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -1060,6 +1076,8 @@ MonoBehaviour:
   enableKneel02Partner: 0
   kneel02MotionIndex: 0
   enableForearmLegGrabPartner: 0
+  enableSupineStraddlePartner: 0
+  supineMotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -1110,6 +1128,8 @@ MonoBehaviour:
   enableKneel02Partner: 1
   kneel02MotionIndex: 1
   enableForearmLegGrabPartner: 0
+  enableSupineStraddlePartner: 0
+  supineMotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -1160,6 +1180,8 @@ MonoBehaviour:
   enableKneel02Partner: 0
   kneel02MotionIndex: 0
   enableForearmLegGrabPartner: 0
+  enableSupineStraddlePartner: 0
+  supineMotionIndex: 0
   overrideContactMode: 1
   stateContactMode: 3
   overrideJointAngles: 0
@@ -1266,6 +1288,8 @@ MonoBehaviour:
   enableKneel02Partner: 0
   kneel02MotionIndex: 0
   enableForearmLegGrabPartner: 0
+  enableSupineStraddlePartner: 0
+  supineMotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -1344,6 +1368,8 @@ MonoBehaviour:
   enableKneel02Partner: 0
   kneel02MotionIndex: 0
   enableForearmLegGrabPartner: 0
+  enableSupineStraddlePartner: 0
+  supineMotionIndex: 0
   overrideContactMode: 1
   stateContactMode: 3
   overrideJointAngles: 0
@@ -1505,6 +1531,8 @@ MonoBehaviour:
   enableKneel02Partner: 0
   kneel02MotionIndex: 0
   enableForearmLegGrabPartner: 0
+  enableSupineStraddlePartner: 0
+  supineMotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -1609,6 +1637,8 @@ MonoBehaviour:
   enableKneel02Partner: 0
   kneel02MotionIndex: 0
   enableForearmLegGrabPartner: 1
+  enableSupineStraddlePartner: 0
+  supineMotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -1715,6 +1745,8 @@ MonoBehaviour:
   enableKneel02Partner: 0
   kneel02MotionIndex: 0
   enableForearmLegGrabPartner: 0
+  enableSupineStraddlePartner: 0
+  supineMotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -1765,6 +1797,8 @@ MonoBehaviour:
   enableKneel02Partner: 1
   kneel02MotionIndex: 0
   enableForearmLegGrabPartner: 0
+  enableSupineStraddlePartner: 0
+  supineMotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -1896,6 +1930,8 @@ MonoBehaviour:
   enableKneel02Partner: 0
   kneel02MotionIndex: 0
   enableForearmLegGrabPartner: 0
+  enableSupineStraddlePartner: 0
+  supineMotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -2000,6 +2036,8 @@ MonoBehaviour:
   enableKneel02Partner: 0
   kneel02MotionIndex: 0
   enableForearmLegGrabPartner: 0
+  enableSupineStraddlePartner: 1
+  supineMotionIndex: 1
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -2290,6 +2328,8 @@ MonoBehaviour:
   enableKneel02Partner: 0
   kneel02MotionIndex: 0
   enableForearmLegGrabPartner: 0
+  enableSupineStraddlePartner: 0
+  supineMotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -2340,6 +2380,8 @@ MonoBehaviour:
   enableKneel02Partner: 0
   kneel02MotionIndex: 0
   enableForearmLegGrabPartner: 0
+  enableSupineStraddlePartner: 0
+  supineMotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
