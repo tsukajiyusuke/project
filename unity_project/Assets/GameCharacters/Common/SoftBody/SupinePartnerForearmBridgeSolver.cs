@@ -2527,9 +2527,9 @@ namespace VRGame.SoftBody
                 float wristWrapRad = (cfg.GrabWrapDeg - arcStepDeg) * Mathf.Deg2Rad;
                 Vector3 wristRadialOut = (Mathf.Cos(wristWrapRad) * downPerp + Mathf.Sin(wristWrapRad) * outPerp).normalized;
                 float rSkinAtWrist = MeasureThighSurfaceRadius(thighA, thighB, thighCenter, wristRadialOut, thighVerts, fallbackR);
-                targetWristPos = thighCenter + wristRadialOut * (rSkinAtWrist + cfg.PalmHalfThicknessM + 0.015f);
+                targetWristPos = thighCenter + wristRadialOut * (rSkinAtWrist + cfg.PalmHalfThicknessM + 0.009f);
                 float wDistU = ComputeSignedDistToThighSurface(targetWristPos, thighA, thighB, thighVerts, fallbackR);
-                float minWristClearU = cfg.PalmHalfThicknessM + 0.014f;
+                float minWristClearU = cfg.PalmHalfThicknessM + 0.008f;
                 if (wDistU < minWristClearU)
                     targetWristPos += wristRadialOut * (minWristClearU - wDistU);
             }

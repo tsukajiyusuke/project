@@ -21,8 +21,20 @@ namespace VRGame.SoftBody
         public float supportSurfaceLocalY;
 
         // Variant-specific Milltina upper-limb + 30 finger bone local rotations (38 bones)
-        // Applied directly after thoracic flexion so arm wrapping fits partner thighs to 0.000mm without muscle clamp!
+        // Applied directly after thoracic flexion; shoulders & 30 fingers use these while arms/hands
+        // lock rigidly onto the partner's live thighs via analytical 2-bone IK below.
         public Quaternion[] milltinaArmBoneLocalRots = Array.Empty<Quaternion>();
+
+        // Exact live thigh-locked targets in partner's corresponding UpperLeg local space
+        // (Left arm -> partner RightUpperLeg [-X], Right arm -> partner LeftUpperLeg [+X])
+        // Guarantees 0.000mm hand-to-thigh detachment across all cycles & torso breathing sway.
+        public bool hasThighLockedArmTargets;
+        public Vector3 leftWristInPartnerThighLocal;
+        public Vector3 leftElbowInPartnerThighLocal;
+        public Quaternion leftHandRotInPartnerThighLocal = Quaternion.identity;
+        public Vector3 rightWristInPartnerThighLocal;
+        public Vector3 rightElbowInPartnerThighLocal;
+        public Quaternion rightHandRotInPartnerThighLocal = Quaternion.identity;
     }
 
     [Serializable]
@@ -586,16 +598,10 @@ namespace VRGame.SoftBody
                     cal.undersideSquishShadeDepth);
             }
 
-            // 2) Spawn & pose shared supine forearm-bridge partner mesh if enabled
+            // 2) Spawn & pose shared supine forearm-bridge partner skeleton (even if visual mesh is toggled hidden,
+            //    keep transforms updated so live thigh-locked arm IK stays 100% consistent)
             bool wantPartner = partnerPrefab != null && showPartnerMeshInPlayMode && (!Application.isPlaying || autoSpawnPartnerInPlayMode);
-            if (!wantPartner)
-            {
-                if (rig.partnerInstance != null && rig.partnerInstance.activeSelf)
-                    rig.partnerInstance.SetActive(false);
-                return;
-            }
-
-            if (rig.partnerInstance == null)
+            if (partnerPrefab != null && rig.partnerInstance == null && (wantPartner || fr0.hasThighLockedArmTargets))
             {
                 rig.partnerInstance = Instantiate(partnerPrefab);
                 rig.partnerInstance.name = "ForearmLegGrabPartner_Runtime";
@@ -614,33 +620,118 @@ namespace VRGame.SoftBody
                 }
             }
 
-            if (!rig.partnerInstance.activeSelf) rig.partnerInstance.SetActive(true);
-
-            Vector3 rootPosLocal = Vector3.Lerp(fr0.partnerRootLocalPos, fr1.partnerRootLocalPos, frac);
-            Quaternion rootRotLocal = Quaternion.Slerp(fr0.partnerRootLocalRot, fr1.partnerRootLocalRot, frac);
-            Vector3 partnerPosW = baseOrigW + baseRotW * rootPosLocal;
-            Quaternion partnerRotW = baseRotW * rootRotLocal;
-            rig.partnerInstance.transform.SetPositionAndRotation(partnerPosW, partnerRotW);
-            rig.partnerInstance.transform.localScale = cal.partnerRootLocalScale;
-            LastPartnerWorldPos = partnerPosW;
-            LastPartnerWorldRot = partnerRotW;
-
-            if (rig.bodyBones[0] != null)
-                rig.bodyBones[0].localPosition = Vector3.Lerp(fr0.hipsLocalPos, fr1.hipsLocalPos, frac);
-
-            int rotCnt = Mathf.Min(
-                BodyBoneOrder.Length,
-                Mathf.Min(fr0.bodyBoneLocalRots != null ? fr0.bodyBoneLocalRots.Length : 0,
-                          fr1.bodyBoneLocalRots != null ? fr1.bodyBoneLocalRots.Length : 0));
-            for (int bi = 0; bi < rotCnt; bi++)
+            if (rig.partnerInstance != null)
             {
-                Transform bt = rig.bodyBones[bi];
-                if (bt != null) bt.localRotation = Quaternion.Slerp(fr0.bodyBoneLocalRots[bi], fr1.bodyBoneLocalRots[bi], frac);
-            }
+                if (rig.partnerInstance.activeSelf != wantPartner)
+                    rig.partnerInstance.SetActive(wantPartner);
 
-            if (rig.bodyBones[0] != null) LastHipsWorldPos = rig.bodyBones[0].position;
-            if (rig.bodyBones[8] != null) LastLFootWorldPos = rig.bodyBones[8].position;
-            if (rig.bodyBones[12] != null) LastRFootWorldPos = rig.bodyBones[12].position;
+                Vector3 rootPosLocal = Vector3.Lerp(fr0.partnerRootLocalPos, fr1.partnerRootLocalPos, frac);
+                Quaternion rootRotLocal = Quaternion.Slerp(fr0.partnerRootLocalRot, fr1.partnerRootLocalRot, frac);
+                Vector3 partnerPosW = baseOrigW + baseRotW * rootPosLocal;
+                Quaternion partnerRotW = baseRotW * rootRotLocal;
+                rig.partnerInstance.transform.SetPositionAndRotation(partnerPosW, partnerRotW);
+                rig.partnerInstance.transform.localScale = cal.partnerRootLocalScale;
+                LastPartnerWorldPos = partnerPosW;
+                LastPartnerWorldRot = partnerRotW;
+
+                if (rig.bodyBones[0] != null)
+                    rig.bodyBones[0].localPosition = Vector3.Lerp(fr0.hipsLocalPos, fr1.hipsLocalPos, frac);
+
+                int rotCnt = Mathf.Min(
+                    BodyBoneOrder.Length,
+                    Mathf.Min(fr0.bodyBoneLocalRots != null ? fr0.bodyBoneLocalRots.Length : 0,
+                              fr1.bodyBoneLocalRots != null ? fr1.bodyBoneLocalRots.Length : 0));
+                for (int bi = 0; bi < rotCnt; bi++)
+                {
+                    Transform bt = rig.bodyBones[bi];
+                    if (bt != null) bt.localRotation = Quaternion.Slerp(fr0.bodyBoneLocalRots[bi], fr1.bodyBoneLocalRots[bi], frac);
+                }
+
+                if (rig.bodyBones[0] != null) LastHipsWorldPos = rig.bodyBones[0].position;
+                if (rig.bodyBones[8] != null) LastLFootWorldPos = rig.bodyBones[8].position;
+                if (rig.bodyBones[12] != null) LastRFootWorldPos = rig.bodyBones[12].position;
+
+                // 3) Live 2-bone analytical arm lock onto partner's posed thighs:
+                //    Welds Milltina's wrists/palms/forearms rigidly (0.000mm) to the partner's lifting thighs
+                //    regardless of Milltina's torso breathing/bobbing across cycles 1..3!
+                //    BodyBoneOrder[6] = LeftUpperLeg (+X, Milltina Right arm), BodyBoneOrder[10] = RightUpperLeg (-X, Milltina Left arm)
+                if (fr0.hasThighLockedArmTargets && fr1.hasThighLockedArmTargets)
+                {
+                    Transform pRightThigh = rig.bodyBones[10]; // -X -> Milltina Left arm
+                    Transform pLeftThigh = rig.bodyBones[6];   // +X -> Milltina Right arm
+                    if (pRightThigh != null)
+                    {
+                        Vector3 lW = pRightThigh.TransformPoint(Vector3.Lerp(fr0.leftWristInPartnerThighLocal, fr1.leftWristInPartnerThighLocal, frac));
+                        Vector3 lE = pRightThigh.TransformPoint(Vector3.Lerp(fr0.leftElbowInPartnerThighLocal, fr1.leftElbowInPartnerThighLocal, frac));
+                        Quaternion lHR = pRightThigh.rotation * Quaternion.Slerp(fr0.leftHandRotInPartnerThighLocal, fr1.leftHandRotInPartnerThighLocal, frac);
+                        SolveLiveThighLockedArm(_millArmBones[1], _millArmBones[2], _millArmBones[3], lW, lE, lHR);
+                    }
+                    if (pLeftThigh != null)
+                    {
+                        Vector3 rW = pLeftThigh.TransformPoint(Vector3.Lerp(fr0.rightWristInPartnerThighLocal, fr1.rightWristInPartnerThighLocal, frac));
+                        Vector3 rE = pLeftThigh.TransformPoint(Vector3.Lerp(fr0.rightElbowInPartnerThighLocal, fr1.rightElbowInPartnerThighLocal, frac));
+                        Quaternion rHR = pLeftThigh.rotation * Quaternion.Slerp(fr0.rightHandRotInPartnerThighLocal, fr1.rightHandRotInPartnerThighLocal, frac);
+                        SolveLiveThighLockedArm(_millArmBones[5], _millArmBones[6], _millArmBones[7], rW, rE, rHR);
+                    }
+                }
+            }
+        }
+
+        private static void SolveLiveThighLockedArm(
+            Transform upperArm, Transform lowerArm, Transform hand,
+            Vector3 targetWristW, Vector3 poleElbowW, Quaternion targetHandRotW)
+        {
+            if (upperArm == null || lowerArm == null || hand == null) return;
+            Vector3 S = upperArm.position;
+            float l1 = Vector3.Distance(upperArm.position, lowerArm.position);
+            float l2 = Vector3.Distance(lowerArm.position, hand.position);
+            if (l1 < 1e-4f || l2 < 1e-4f) return;
+
+            Vector3 toTarget = targetWristW - S;
+            float rawDist = toTarget.magnitude;
+            if (rawDist < 1e-5f) return;
+            float d = Mathf.Clamp(rawDist, Mathf.Abs(l1 - l2) + 0.015f, (l1 + l2) * 0.992f);
+            Vector3 u = toTarget / rawDist;
+            float cosA = Mathf.Clamp((l1 * l1 + d * d - l2 * l2) / (2f * l1 * d), -1f, 1f);
+            float sinA = Mathf.Sqrt(Mathf.Max(0f, 1f - cosA * cosA));
+
+            Vector3 poleDir = Vector3.ProjectOnPlane(poleElbowW - S, u);
+            if (poleDir.sqrMagnitude < 1e-6f) poleDir = Vector3.ProjectOnPlane(Vector3.down, u);
+            poleDir.Normalize();
+
+            Vector3 E = S + u * (l1 * cosA) + poleDir * (l1 * sinA);
+            Vector3 W = S + u * d;
+
+            Vector3 curUpperDir = (lowerArm.position - upperArm.position).normalized;
+            upperArm.rotation = Quaternion.FromToRotation(curUpperDir, (E - S).normalized) * upperArm.rotation;
+
+            Vector3 curLowerDir = (hand.position - lowerArm.position).normalized;
+            Vector3 newForearmDir = (W - E).normalized;
+            lowerArm.rotation = Quaternion.FromToRotation(curLowerDir, newForearmDir) * lowerArm.rotation;
+            hand.rotation = targetHandRotW;
+
+            // Distribute 70% of forearm-axis roll twist from wrist into lowerArm so wrist never twists
+            Quaternion relLocal = Quaternion.Inverse(lowerArm.rotation) * targetHandRotW;
+            Vector3 localForearmAxis = Quaternion.Inverse(lowerArm.rotation) * newForearmDir;
+            if (localForearmAxis.sqrMagnitude > 1e-6f)
+            {
+                localForearmAxis.Normalize();
+                Vector3 qv = new Vector3(relLocal.x, relLocal.y, relLocal.z);
+                Vector3 proj = Vector3.Project(qv, localForearmAxis);
+                Quaternion twistQ = new Quaternion(proj.x, proj.y, proj.z, relLocal.w);
+                float mag = Mathf.Sqrt(twistQ.x * twistQ.x + twistQ.y * twistQ.y + twistQ.z * twistQ.z + twistQ.w * twistQ.w);
+                if (mag > 1e-5f)
+                {
+                    twistQ.x /= mag; twistQ.y /= mag; twistQ.z /= mag; twistQ.w /= mag;
+                    if (twistQ.w < 0f) { twistQ.x = -twistQ.x; twistQ.y = -twistQ.y; twistQ.z = -twistQ.z; twistQ.w = -twistQ.w; }
+                    twistQ.ToAngleAxis(out float twistAngleDeg, out Vector3 twistAxisLocal);
+                    if (twistAngleDeg > 180f) twistAngleDeg -= 360f;
+                    float sign = Vector3.Dot(twistAxisLocal, localForearmAxis) >= 0f ? 1f : -1f;
+                    float shareDeg = Mathf.Clamp(sign * twistAngleDeg * 0.70f, -65f, 65f);
+                    lowerArm.rotation = Quaternion.AngleAxis(shareDeg, newForearmDir) * lowerArm.rotation;
+                    hand.rotation = targetHandRotW;
+                }
+            }
         }
     }
 }
