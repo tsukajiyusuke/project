@@ -50,6 +50,15 @@ namespace VRGame.SoftBody
         public float undersideSquishSpreadBulge = 0.42f;
         public float undersideSquishShadeDepth = 0.24f;
 
+        // Variant-specific gathered forward-drooping breast shaping (volume-preserving forward stretch + inward gather)
+        public float breastForwardStretch = 0.0f;
+        public float breastForwardSlideMeters = 0.0f;
+        public float breastDroopPitchDeg = 0.0f;
+        public float breastInwardGatherMeters = 0.0f;
+        public float breastInwardYawDeg = 0.0f;
+        public float breastMinSepScale = 1.0f;
+        public float breastLateralSqueeze = 0.0f;
+
         public float strokeCycles = 3.0f;
 
         // 25 periodic keyframes over 1 stroke cycle u in [0, 1] (index 0 == index 24 -> C0 continuous)
@@ -329,6 +338,8 @@ namespace VRGame.SoftBody
             {
                 softBody.ClearExternalPlugCapsule();
                 softBody.ClearExternalSupportSurface();
+                softBody.ClearExternalForwardStretch();
+                softBody.SetExtraUnderSupportCradle(0f, 0f);
             }
 
             if (gpz != null)
@@ -526,6 +537,16 @@ namespace VRGame.SoftBody
                     plugBaseW, plugTipW, cal.plugRadiusMeters, cal.plugBreastPushGain, cal.plugBreastSquishGain);
                 softBody.SetExternalSupportSurface(
                     supportSurfaceW, cal.supportLiftShare, cal.supportSquishGain);
+
+                if (cal.breastForwardStretch > 1e-4f || Mathf.Abs(cal.breastForwardSlideMeters) > 1e-5f || Mathf.Abs(cal.breastDroopPitchDeg) > 1e-3f)
+                    softBody.SetExternalForwardStretch(cal.breastForwardStretch, cal.breastForwardSlideMeters, cal.breastDroopPitchDeg);
+                else
+                    softBody.ClearExternalForwardStretch();
+
+                if (cal.breastInwardYawDeg > 1e-3f || Mathf.Abs(cal.breastInwardGatherMeters) > 1e-5f || cal.breastMinSepScale < 0.999f || cal.breastLateralSqueeze > 1e-4f)
+                    softBody.SetExtraUnderSupportCradle(0f, 0f, cal.breastInwardGatherMeters, cal.breastInwardYawDeg, cal.breastMinSepScale, cal.breastLateralSqueeze);
+                else
+                    softBody.SetExtraUnderSupportCradle(0f, 0f);
             }
 
             if (gpz != null)
