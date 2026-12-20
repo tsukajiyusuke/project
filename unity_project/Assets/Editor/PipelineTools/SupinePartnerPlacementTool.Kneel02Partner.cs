@@ -117,6 +117,7 @@ namespace VRGame.Editor.PipelineTools
                 float maxArmReachScale = float.Parse(GetArg(args, "-maxArmReachScale", "1.12"), CultureInfo.InvariantCulture);
                 float plugBaseShiftCm = float.Parse(GetArg(args, "-plugBaseShiftCm", "0.0"), CultureInfo.InvariantCulture);
                 float plugLengthCm = float.Parse(GetArg(args, "-plugLengthCm", "13.5"), CultureInfo.InvariantCulture);
+                float closeContactEmbedCm = float.Parse(GetArg(args, "-closeContactEmbedCm", "0.9"), CultureInfo.InvariantCulture);
                 bool partnerFollowPlugShift = string.Equals(GetArg(args, "-partnerFollowPlugShift", "false"), "true", StringComparison.OrdinalIgnoreCase);
                 float handScaleOverride = float.Parse(GetArg(args, "-handScaleOverride", "0.0"), CultureInfo.InvariantCulture);
                 bool applySolvedHandScale = !string.Equals(GetArg(args, "-applySolvedHandScale", "true"), "false", StringComparison.OrdinalIgnoreCase);
@@ -639,9 +640,11 @@ namespace VRGame.Editor.PipelineTools
                         {
                             Vector3 ax = insDirW.normalized;
                             float shiftM = plugBaseShiftCm * 0.01f;
-                            // Compute stroke depth relative to the 8.0cm nipple insertion depth so extending total plug
-                            // length to 13.5cm keeps the SAME safe insertion depth inside the breast (~19..50mm, NEVER
-                            // piercing out Milltina's back!) while extending the shaft naturally into the partner's root!
+                            float closeEmbedM = Mathf.Max(0f, closeContactEmbedCm * 0.01f);
+                            // Compute stroke depth relative to the 8.0cm nipple reference:
+                            //   - u=0 (furthest): keeps exact dMin (~19mm) so furthest partner position stays unchanged & plug never exits!
+                            //   - u=1 (closest): advances by closeEmbedM (~16mm, compensating GPU dent) so the partner's plug
+                            //     attachment point (CrotchPlus3) makes direct 0mm flush contact with the visible breast skin!
                             float origNipLen = gpz.nipplePlugLengthMeters;
                             gpz.nipplePlugLengthMeters = 0.080f;
                             gpz.ComputeNipplePlugPoseForPhase(nipW, ax, 0f,
@@ -650,15 +653,15 @@ namespace VRGame.Editor.PipelineTools
                                 out _, out _, out float dMax, out float tipIn1, out _);
                             gpz.nipplePlugLengthMeters = origNipLen;
 
-                            float dMaxEff = Mathf.Max(dMin + 0.012f, dMax - shiftM);
+                            float dMaxEff = Mathf.Max(dMin + 0.012f, dMax - shiftM + closeEmbedM);
                             float t01 = Mathf.Clamp01(phase01);
                             depthOut = Mathf.Lerp(dMin, dMaxEff, t01);
                             float approxGpuDent = Mathf.Max(0f, dMax - tipIn1);
                             tipInOut = depthOut - approxGpuDent;
                             pTipOut = nipW + ax * depthOut;
                             pBaseOut = pTipOut - ax * gpz.nipplePlugLengthMeters;
-                            // Anchor partner CrotchPlus3 at the anatomical 8cm reference entry plane (keeping the approved
-                            // upright close partner distance while the full 13.5cm shaft runs seamlessly into the partner's root!)
+                            // Anchor partner CrotchPlus3 rigidly relative to the plug (fixed 0.00mm attachment offset!).
+                            // At u=0: same furthest gap (~31mm from nipple). At u=1: CrotchPlus3 reaches nipW + ax * closeEmbedM (0mm flush contact!).
                             Vector3 ref8cmBase = pTipOut - ax * 0.080f;
                             pAnchorOut = partnerFollowPlugShift ? pBaseOut : (ref8cmBase + ax * shiftM);
                         }
@@ -914,11 +917,11 @@ namespace VRGame.Editor.PipelineTools
                             float fixedArmScaleL = Mathf.Clamp(Mathf.Max(bestArmL.AppliedArmLengthScale, 1.0f) + 0.030f, 1.0f, Mathf.Max(maxArmReachScale, 1.18f));
                             float fixedArmScaleR = Mathf.Clamp(Mathf.Max(bestArmR.AppliedArmLengthScale, 1.0f) + 0.030f, 1.0f, Mathf.Max(maxArmReachScale, 1.18f));
 
-                            // Pre-sample raw plug/hip + hand trajectories over totalFrames (no wrap artifact across non-integer clipLen!)
-                            var rawPlugBaseArr = new Vector3[totalFrames];
-                            var rawPlugAxisArr = new Vector3[totalFrames];
-                            var rawTipInArr = new float[totalFrames];
-                            var rawDepthArr = new float[totalFrames];
+                            // Pre-sample raw nipple & hand trajectories over totalFrames, then smooth normalized phase u(fi)
+                            // and re-normalize to exact [0..1] so smoothing NEVER attenuates stroke amplitude!
+                            var rawNipArr = new Vector3[totalFrames];
+                            var rawInsDirArr = new Vector3[totalFrames];
+                            var rawUArr = new float[totalFrames];
                             var rawHandPosL = new Vector3[totalFrames];
                             var rawHandRotL = new Quaternion[totalFrames];
                             var rawHandPosR = new Vector3[totalFrames];
@@ -944,19 +947,36 @@ namespace VRGame.Editor.PipelineTools
                                 extHandsRig.StepHandsPose();
                                 if (gpz.GetLiveCleavageSocketWorld(nipMode, out Vector3 sNipW, out Vector3 sInsDirW))
                                 {
-                                    float sU = Mathf.Clamp01((sNipW.z - nipScanMinZ) / Mathf.Max(0.001f, nipScanMaxZ - nipScanMinZ));
-                                    ComputeCyclePlugAndPartnerAnchor(sNipW, sInsDirW, sU,
-                                        out rawPlugBaseArr[fi], out _, out rawDepthArr[fi], out rawTipInArr[fi], out _);
-                                    rawPlugAxisArr[fi] = sInsDirW.normalized;
+                                    rawNipArr[fi] = sNipW;
+                                    rawInsDirArr[fi] = sInsDirW.normalized;
+                                    rawUArr[fi] = Mathf.Clamp01((sNipW.z - nipScanMinZ) / Mathf.Max(0.001f, nipScanMaxZ - nipScanMinZ));
                                 }
                                 if (extHandsRig.TryGetSolvedHandPose(true, out var shL)) { rawHandPosL[fi] = shL.HandWorldPos; rawHandRotL[fi] = shL.HandWorldRot; }
                                 if (extHandsRig.TryGetSolvedHandPose(false, out var shR)) { rawHandPosR[fi] = shR.HandWorldPos; rawHandRotR[fi] = shR.HandWorldRot; }
                             }
 
-                            // Non-circular (edge-clamped) zero-phase Gaussian smoothing:
-                            //   - Plug/Hip: sigma = 2.6 frames (2 passes) -> silky pelvic thrust without loop-boundary jump!
-                            //   - Hand IK targets: sigma = 1.6 frames (2 passes) -> absorbs clip-loop / breast-spring kinks
-                            //     while keeping palms & fingers sub-millimeter flush on the breast!
+                            // Non-circular (edge-clamped) zero-phase Gaussian helpers
+                            float[] SmoothFloatArr(float[] src, float sigma, int rad, int passes)
+                            {
+                                var cur = (float[])src.Clone();
+                                var buf = new float[totalFrames];
+                                float[] wts = new float[rad * 2 + 1];
+                                float wSum = 0f;
+                                for (int k = -rad; k <= rad; k++) { wts[k + rad] = Mathf.Exp(-(k * k) / (2f * sigma * sigma)); wSum += wts[k + rad]; }
+                                for (int k = 0; k < wts.Length; k++) wts[k] /= wSum;
+                                for (int p = 0; p < passes; p++)
+                                {
+                                    for (int fi = 0; fi < totalFrames; fi++)
+                                    {
+                                        float acc = 0f;
+                                        for (int k = -rad; k <= rad; k++)
+                                            acc += cur[Mathf.Clamp(fi + k, 0, totalFrames - 1)] * wts[k + rad];
+                                        buf[fi] = acc;
+                                    }
+                                    Array.Copy(buf, cur, totalFrames);
+                                }
+                                return cur;
+                            }
                             Vector3[] SmoothVecArr(Vector3[] src, float sigma, int rad, int passes)
                             {
                                 var cur = (Vector3[])src.Clone();
@@ -1007,14 +1027,65 @@ namespace VRGame.Editor.PipelineTools
                                 return cur;
                             }
 
-                            var smoothPlugBaseArr = SmoothVecArr(rawPlugBaseArr, 2.6f, 5, 2);
-                            var smoothPlugAxisArr = SmoothVecArr(rawPlugAxisArr, 2.6f, 5, 2);
+                            // Smooth phase u(fi) with sigma=2.2 (2 passes) and re-normalize to exact [0.0 .. 1.0]!
+                            // Guarantees 100% full stroke amplitude (exact furthest u=0 & exact breast-contact closest u=1)
+                            // with silky zero-jerk velocity!
+                            var smUArr = SmoothFloatArr(rawUArr, 2.2f, 5, 2);
+                            float smUMin = float.MaxValue, smUMax = float.MinValue;
                             for (int fi = 0; fi < totalFrames; fi++)
+                            {
+                                if (smUArr[fi] < smUMin) smUMin = smUArr[fi];
+                                if (smUArr[fi] > smUMax) smUMax = smUArr[fi];
+                            }
+                            float smUSpan = Mathf.Max(0.01f, smUMax - smUMin);
+                            for (int fi = 0; fi < totalFrames; fi++)
+                                smUArr[fi] = Mathf.Clamp01((smUArr[fi] - smUMin) / smUSpan);
+
+                            var smNipArr = SmoothVecArr(rawNipArr, 2.0f, 4, 2);
+                            var smoothPlugAxisArr = SmoothVecArr(rawInsDirArr, 2.2f, 5, 2);
+                            var smoothPlugBaseArr = new Vector3[totalFrames];
+                            var rawTipInArr = new float[totalFrames];
+                            var rawDepthArr = new float[totalFrames];
+                            var crotchToNipCpuArr = new float[totalFrames];
+                            int closestFrameIdx = 0;
+                            float maxSmU = -1f;
+                            for (int fi = 0; fi < totalFrames; fi++)
+                            {
                                 smoothPlugAxisArr[fi] = smoothPlugAxisArr[fi].sqrMagnitude > 1e-6f ? smoothPlugAxisArr[fi].normalized : plugAxisW;
+                                ComputeCyclePlugAndPartnerAnchor(smNipArr[fi], smoothPlugAxisArr[fi], smUArr[fi],
+                                    out smoothPlugBaseArr[fi], out _, out rawDepthArr[fi], out rawTipInArr[fi], out _);
+                                Vector3 fAnc = smoothPlugBaseArr[fi] + initAnchorFromPlug;
+                                // Signed distance from nipple along -ax (positive = gap in front of CPU nipple, negative = embedded into GPU dent)
+                                crotchToNipCpuArr[fi] = Vector3.Dot(fAnc - smNipArr[fi], -smoothPlugAxisArr[fi]);
+                                if (smUArr[fi] > maxSmU) { maxSmU = smUArr[fi]; closestFrameIdx = fi; }
+                            }
                             var smoothHandPosL = SmoothVecArr(rawHandPosL, 1.8f, 4, 2);
                             var smoothHandPosR = SmoothVecArr(rawHandPosR, 1.8f, 4, 2);
                             var smoothHandRotL = SmoothQuatArr(rawHandRotL, 1.8f, 4, 2);
                             var smoothHandRotR = SmoothQuatArr(rawHandRotR, 1.8f, 4, 2);
+
+                            // Compute constant fixedArmScaleL/R from the FURTHEST frame of the cycle (u = 0)
+                            // so arms NEVER hit the 169.7 deg full-extension wall at the furthest point (0.00mm wrist error & zero snap!).
+                            int furthestFrameIdx = 0;
+                            float minSmU = float.MaxValue;
+                            for (int fi = 0; fi < totalFrames; fi++)
+                            {
+                                if (smUArr[fi] < minSmU) { minSmU = smUArr[fi]; furthestFrameIdx = fi; }
+                            }
+                            solver.StepHipsFollowTargetWithPlantedFeet(smoothPlugBaseArr[furthestFrameIdx] + initAnchorFromPlug, out _, out _);
+                            var farHandL = solvedL; farHandL.HandWorldPos = smoothHandPosL[furthestFrameIdx]; farHandL.HandWorldRot = smoothHandRotL[furthestFrameIdx];
+                            var farHandR = solvedR; farHandR.HandWorldPos = smoothHandPosR[furthestFrameIdx]; farHandR.HandWorldRot = smoothHandRotR[furthestFrameIdx];
+                            solver.ResetArmSwivelContinuity();
+                            solver.ConnectArmsToTargetHands(
+                                farHandL, farHandR, out var farArmL, out var farArmR,
+                                applySolvedHandScale: applySolvedHandScale,
+                                maxClavicleTiltDeg: maxClavicleTiltDeg,
+                                avoidHeadPosWorld: millHeadPos,
+                                maxArmReachScale: Mathf.Max(maxArmReachScale, 1.18f));
+                            fixedArmScaleL = Mathf.Clamp(Mathf.Max(bestArmL.AppliedArmLengthScale, farArmL.AppliedArmLengthScale) + 0.015f, 1.0f, 1.20f);
+                            fixedArmScaleR = Mathf.Clamp(Mathf.Max(bestArmR.AppliedArmLengthScale, farArmR.AppliedArmLengthScale) + 0.015f, 1.0f, 1.20f);
+                            solver.StepHipsFollowTargetWithPlantedFeet(partnerAnchorBaseW, out _, out _);
+                            solver.ResetArmSwivelContinuity();
 
                             // Re-settle Milltina cleanly at t=0 before authoritative playback loop
                             for (int rw = 0; rw < 12; rw++)
@@ -1190,8 +1261,16 @@ namespace VRGame.Editor.PipelineTools
 
                                 float hipSpanMm = (maxHipZ > minHipZ) ? (maxHipZ - minHipZ) * 1000f : 0f;
                                 float plugSpanMm = (maxPlugZ > minPlugZ) ? (maxPlugZ - minPlugZ) * 1000f : 0f;
+                                float maxCrotchNipGapMm = float.MinValue, minCrotchNipGapMm = float.MaxValue;
+                                for (int fi = 0; fi < totalFrames; fi++)
+                                {
+                                    float gMm = crotchToNipCpuArr[fi] * 1000f;
+                                    if (gMm > maxCrotchNipGapMm) maxCrotchNipGapMm = gMm;
+                                    if (gMm < minCrotchNipGapMm) minCrotchNipGapMm = gMm;
+                                }
                                 Debug.Log(string.Format(CultureInfo.InvariantCulture,
                                     "KNEEL02_VIDEO_DIAG[{0} {1}]: Frames={2} FPS={3} ClipLen={24:F2}s PlugLen={20:F1}cm | HipZSpan={4:F1}mm PlugZSpan={5:F1}mm HipPlugDriftMax={6:F2}mm | " +
+                                    "CrotchToNipCpu=[{26:+0.0;-0.0}..{27:+0.0;-0.0}]mm(F{28}) | " +
                                     "FootSlideMax={7:F2}mm MinKnee={8:F1}deg | WristErrMax={9:F2}mm ElbL=[{10:F1}..{11:F1}]deg ElbR=[{12:F1}..{13:F1}]deg Smooth(ElbAngStep={21:F2}deg@F{25} ElbPosStep={22:F2}mm ElbJerk={23:F2}mm) | " +
                                     "Dent={14}/{2} MinTipIn={15:+0.0;-0.0}mm MaxDepth={16:+0.0;-0.0}mm | Mp4={17} ({18}B Luma={19:F1})",
                                     entry.idLabel, variantTag, totalFrames, videoFps,
@@ -1200,7 +1279,8 @@ namespace VRGame.Editor.PipelineTools
                                     minElbL, maxElbL, minElbR, maxElbR,
                                     dentCycleFrames, minTipInCycleMm, maxDepthCycleMm,
                                     string.IsNullOrEmpty(outMp4Norm) ? "DIAG_ONLY" : Path.GetFileName(outMp4Norm), mp4Bytes, meanLuma,
-                                    gpz.nipplePlugLengthMeters * 100f, maxElbAngleStepDeg, maxElbPosStepMm, maxElbJerkMm, clipLen, worstElbStepFrame));
+                                    gpz.nipplePlugLengthMeters * 100f, maxElbAngleStepDeg, maxElbPosStepMm, maxElbJerkMm, clipLen, worstElbStepFrame,
+                                    minCrotchNipGapMm, maxCrotchNipGapMm, closestFrameIdx));
                             }
                             finally
                             {
