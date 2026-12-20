@@ -70,6 +70,7 @@ namespace VRGame.Editor.PipelineTools
             bool hasSavedNipplePlugLen = false;
             float prevNipplePlugLen = 0.080f;
             float prevNippleDentReach = 0.125f;
+            float prevRealMaxDepth = 0.050f, prevRealSoft = 0.020f, prevRealFadeStart = 0.020f, prevRealFadeEnd = 0.050f;
 
             try
             {
@@ -358,11 +359,24 @@ namespace VRGame.Editor.PipelineTools
                 gpz.CalibrateCleavageSockets(true);
                 prevNipplePlugLen = gpz.nipplePlugLengthMeters;
                 prevNippleDentReach = gpz.nippleDentReachMeters;
+                prevRealMaxDepth = gpz.realMaxDepthMeters;
+                prevRealSoft = gpz.realSoftnessMeters;
+                prevRealFadeStart = gpz.realBreastFadeStartMeters;
+                prevRealFadeEnd = gpz.realBreastFadeEndMeters;
                 hasSavedNipplePlugLen = true;
                 if (plugLengthCm > 1.0f)
                 {
                     gpz.nipplePlugLengthMeters = plugLengthCm * 0.01f;
                     gpz.nippleDentReachMeters = Mathf.Max(gpz.nippleDentReachMeters, gpz.nipplePlugLengthMeters + 0.045f);
+                }
+                // On PlusXL, tighten GPZ_Real fade/depth so the nipple entry hole stays crisp while NEVER sucking
+                // the distant lower breast contour upward during deep thrust (keeps PlusXL full big size constant!).
+                if (ctrl.bodyShape == MilltinaNoBraBodyShape.NoBra_Big100_Cow100_PlusXL)
+                {
+                    gpz.realMaxDepthMeters = 0.032f;
+                    gpz.realSoftnessMeters = 0.014f;
+                    gpz.realBreastFadeStartMeters = 0.010f;
+                    gpz.realBreastFadeEndMeters = 0.026f;
                 }
 
                 // Collect Milltina body region vertices for clearance audit (Head, Torso, BreastL, BreastR)
@@ -666,6 +680,12 @@ namespace VRGame.Editor.PipelineTools
                             // For mirrored 02-1 (isLeftBreast), mirror sign automatically so it points diagonally inward toward center chest.
                             float signedYaw = entry.isLeftBreast ? -plugYawRightDeg : plugYawRightDeg;
                             Vector3 ax = (Quaternion.AngleAxis(signedYaw, Vector3.up) * insDirW.normalized).normalized;
+                            // On PlusXL, prevent steep downward plug pitch from diving into the lower breast wall at u=1
+                            if (ctrl.bodyShape == MilltinaNoBraBodyShape.NoBra_Big100_Cow100_PlusXL && ax.y < -0.18f)
+                            {
+                                ax.y = -0.18f;
+                                ax.Normalize();
+                            }
                             tiltedAxisOut = ax;
                             float farGapM = Mathf.Max(0.005f, plugBaseShiftCm * 0.01f);
                             float closeEmbedM = Mathf.Max(0f, closeContactEmbedCm * 0.01f);
@@ -1567,6 +1587,10 @@ namespace VRGame.Editor.PipelineTools
                     {
                         gpz.nipplePlugLengthMeters = prevNipplePlugLen;
                         gpz.nippleDentReachMeters = prevNippleDentReach;
+                        gpz.realMaxDepthMeters = prevRealMaxDepth;
+                        gpz.realSoftnessMeters = prevRealSoft;
+                        gpz.realBreastFadeStartMeters = prevRealFadeStart;
+                        gpz.realBreastFadeEndMeters = prevRealFadeEnd;
                     }
                 }
                 if (millSmrs != null && savedRecalc != null)
