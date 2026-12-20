@@ -120,6 +120,8 @@ MonoBehaviour:
   supinePartnerBreastRideMeters: 0.003
   enableSeizaSupinePartner: 1
   seizaMotionIndex: 5
+  enableKneelUprightPartner: 0
+  kneelMotionIndex: 0
   overrideContactMode: 1
   stateContactMode: 2
   overrideJointAngles: 0
@@ -220,6 +222,8 @@ MonoBehaviour:
   supinePartnerBreastRideMeters: 0.003
   enableSeizaSupinePartner: 0
   seizaMotionIndex: 0
+  enableKneelUprightPartner: 0
+  kneelMotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -292,6 +296,8 @@ MonoBehaviour:
   supinePartnerBreastRideMeters: 0.003
   enableSeizaSupinePartner: 0
   seizaMotionIndex: 0
+  enableKneelUprightPartner: 1
+  kneelMotionIndex: 3
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -336,6 +342,8 @@ MonoBehaviour:
   supinePartnerBreastRideMeters: 0.003
   enableSeizaSupinePartner: 0
   seizaMotionIndex: 0
+  enableKneelUprightPartner: 1
+  kneelMotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -543,6 +551,8 @@ MonoBehaviour:
   supinePartnerBreastRideMeters: 0.003
   enableSeizaSupinePartner: 0
   seizaMotionIndex: 0
+  enableKneelUprightPartner: 0
+  kneelMotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -641,6 +651,8 @@ MonoBehaviour:
   supinePartnerBreastRideMeters: 0.003
   enableSeizaSupinePartner: 0
   seizaMotionIndex: 0
+  enableKneelUprightPartner: 1
+  kneelMotionIndex: 1
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -712,6 +724,8 @@ MonoBehaviour:
   supinePartnerBreastRideMeters: 0.003
   enableSeizaSupinePartner: 0
   seizaMotionIndex: 0
+  enableKneelUprightPartner: 0
+  kneelMotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -756,6 +770,8 @@ MonoBehaviour:
   supinePartnerBreastRideMeters: 0.003
   enableSeizaSupinePartner: 1
   seizaMotionIndex: 1
+  enableKneelUprightPartner: 0
+  kneelMotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -1006,6 +1022,8 @@ MonoBehaviour:
   supinePartnerBreastRideMeters: 0.003
   enableSeizaSupinePartner: 1
   seizaMotionIndex: 4
+  enableKneelUprightPartner: 0
+  kneelMotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -1050,6 +1068,8 @@ MonoBehaviour:
   supinePartnerBreastRideMeters: 0.003
   enableSeizaSupinePartner: 0
   seizaMotionIndex: 0
+  enableKneelUprightPartner: 0
+  kneelMotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -1094,6 +1114,8 @@ MonoBehaviour:
   supinePartnerBreastRideMeters: 0.003
   enableSeizaSupinePartner: 0
   seizaMotionIndex: 0
+  enableKneelUprightPartner: 1
+  kneelMotionIndex: 5
   overrideContactMode: 1
   stateContactMode: 3
   overrideJointAngles: 0
@@ -1194,6 +1216,8 @@ MonoBehaviour:
   supinePartnerBreastRideMeters: 0.003
   enableSeizaSupinePartner: 0
   seizaMotionIndex: 0
+  enableKneelUprightPartner: 1
+  kneelMotionIndex: 4
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -1266,6 +1290,8 @@ MonoBehaviour:
   supinePartnerBreastRideMeters: 0.003
   enableSeizaSupinePartner: 1
   seizaMotionIndex: 6
+  enableKneelUprightPartner: 0
+  kneelMotionIndex: 0
   overrideContactMode: 1
   stateContactMode: 3
   overrideJointAngles: 0
@@ -1421,6 +1447,8 @@ MonoBehaviour:
   supinePartnerBreastRideMeters: 0.003
   enableSeizaSupinePartner: 1
   seizaMotionIndex: 3
+  enableKneelUprightPartner: 0
+  kneelMotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -1519,6 +1547,8 @@ MonoBehaviour:
   supinePartnerBreastRideMeters: 0.003
   enableSeizaSupinePartner: 0
   seizaMotionIndex: 0
+  enableKneelUprightPartner: 0
+  kneelMotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -1619,6 +1649,8 @@ MonoBehaviour:
   supinePartnerBreastRideMeters: 0.003
   enableSeizaSupinePartner: 1
   seizaMotionIndex: 0
+  enableKneelUprightPartner: 0
+  kneelMotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -1663,6 +1695,8 @@ MonoBehaviour:
   supinePartnerBreastRideMeters: 0.003
   enableSeizaSupinePartner: 0
   seizaMotionIndex: 0
+  enableKneelUprightPartner: 0
+  kneelMotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -1788,6 +1822,8 @@ MonoBehaviour:
   supinePartnerBreastRideMeters: 0.003
   enableSeizaSupinePartner: 0
   seizaMotionIndex: 0
+  enableKneelUprightPartner: 1
+  kneelMotionIndex: 2
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -1886,6 +1922,8 @@ MonoBehaviour:
   supinePartnerBreastRideMeters: 0.003
   enableSeizaSupinePartner: 0
   seizaMotionIndex: 0
+  enableKneelUprightPartner: 0
+  kneelMotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -2170,6 +2208,8 @@ MonoBehaviour:
   supinePartnerBreastRideMeters: 0.003
   enableSeizaSupinePartner: 1
   seizaMotionIndex: 2
+  enableKneelUprightPartner: 0
+  kneelMotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -2214,6 +2254,8 @@ MonoBehaviour:
   supinePartnerBreastRideMeters: 0.003
   enableSeizaSupinePartner: 0
   seizaMotionIndex: 0
+  enableKneelUprightPartner: 0
+  kneelMotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0

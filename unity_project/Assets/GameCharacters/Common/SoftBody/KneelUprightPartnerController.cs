@@ -1,0 +1,768 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace VRGame.SoftBody
+{
+    [Serializable]
+    public class KneelVariantGroupCalibration
+    {
+        public string label;
+        public int variantIndex;
+        public int groupIndex; // 0 = 01-0..1 (Vertical), 1 = 01-2..5 (Normal 30deg)
+
+        public Vector3 partnerRootLocalPos;
+        public Quaternion partnerRootLocalRot = Quaternion.identity;
+        public Vector3 partnerHipsLocalPos;
+        public PartnerBonePose[] bonePoses = Array.Empty<PartnerBonePose>();
+
+        public Vector3 unifiedPlugBaseLocal;
+        public Vector3 unifiedPlugAxisLocal = Vector3.back;
+        public float plugLengthMeters = 0.135f;
+        public float plugRadiusMeters = 0.017f;
+        public float legSpreadDeg;
+        public CleavageSocketMode socketMode = CleavageSocketMode.Vertical;
+
+        // 8-capsule smooth-min 3D partner body contour SDF in Milltina baseline local space
+        // (transformed to live world space every frame -> works at any VR PlayMode origin/rotation!)
+        public int bodyCapCount;
+        public Vector4[] bodyCapALocal = new Vector4[8];
+        public Vector4[] bodyCapBLocal = new Vector4[8]; // xyz = segment end, w = radius (m)
+        public float bodyCapSoftnessMeters = 0.006f;
+        public float bodyCapSmoothK = 0.026f;
+        public float bodyCapMaxSpreadMeters = 0.012f;
+        public float bodyCapSpreadGain = 0.28f;
+        public float bodyCapNormalBlend = 0.65f;
+        public float bodyCapShadeDepthMeters = 0.032f;
+    }
+
+    [Serializable]
+    public class KneelMotionEntry
+    {
+        public int variantIndex;
+        public int motionIndex;
+        public int groupIndex; // 0 = 01-0..1, 1 = 01-2..5
+        public string motionName;
+
+        // Milltina upright-kneel Z alignment (01-0 aligned to 01-1; 01-2,4,5 aligned to 01-3)
+        public float hipsZShiftMeters;
+        public float hipsZAmpScale = 1.0f;
+        public float clipMaxHipsZLocal;
+
+        // 01-1 peak breast height fore-aft-only lock (exact upper-body local pose + solved underLift)
+        public bool lockPeakBreastForeAftOnly;
+        public float peakSolvedUnderLiftMeters = 0.011f;
+        public float peakHipsXLocal;
+        public PartnerBonePose[] peakUpperBonePoses = Array.Empty<PartnerBonePose>();
+
+        // 01-5 LateralArmSqueeze shoulder/elbow flexion guard + 25-sample periodic vertical pump
+        public bool enableLateralPartnerGuard;
+        public float lateralShoulderRetractMeters;
+        public float lateralElbowFlexDeg;
+        public float lateralPumpSpanMeters;
+        public float[] lateralPumpWave25 = Array.Empty<float>();
+
+        // 3D body-contour GPU squish & 3D obstacle hand-stop activation
+        public bool enableBodyContourSquish;
+        public float handStopMarginMeters = 0.0045f;
+    }
+
+    /// <summary>
+    /// Runtime pre-SoftBody controller (DefaultExecutionOrder 11425: runs after Animator &amp; SeizaSupinePartnerController,
+    /// BEFORE SelfHandBreastRigController [11500], SoftBodyBreastController [12000], and GPZOpenXRContactBridge [12600])
+    /// driving PostureMode=0 (Scene_Kneel / 通常01系) Motions 01-0..01-5:
+    ///   - Enforces Milltina 90deg upright kneeling posture with rigid-thigh planted knees (zero knee sliding)
+    ///   - Places shared standing partner (Scale=1.00, AutoLegSpreadToGround) &amp; unified plug (Group 0: 01-0..1 Vertical,
+    ///     Group 1: 01-2..5 Normal 30deg) aligned per body variant
+    ///   - Feeds real-time 8-capsule 3D partner body-contour GPU squish (GPZ_BodyContourSquish) &amp; 3D SDF hand-stop
+    ///   - Drives 01-1 peak-height fore-aft lock and 01-5 clip-synced vertical breast/forearm pump
+    ///   - Cleans up 100% on state exit so all other PostureModes remain bit-identical.
+    /// </summary>
+    [DefaultExecutionOrder(11425)]
+    public class KneelUprightPartnerController : MonoBehaviour
+    {
+        public Animator animator;
+        public SoftBodyBreastController softBody;
+        public SelfHandBreastRigController handRig;
+        public GPZOpenXRContactBridge gpz;
+
+        [Tooltip("Upright standing partner prefab (Superhero_Male_HeadlessNoShorts_v02.prefab) auto-spawned in PlayMode when 01-0..01-5 is active.")]
+        public GameObject partnerPrefab;
+        public bool autoSpawnPartnerInPlayMode = true;
+        [Tooltip("Toggle visual partner mesh visibility in PlayMode (first-person VR mode can set false while keeping 3D body-contour squish & GPZ plug dent active).")]
+        public bool showPartnerMeshInPlayMode = true;
+
+        public bool isCalibrated = false;
+        public KneelVariantGroupCalibration[] groupCalibrations = new KneelVariantGroupCalibration[6];
+        public KneelMotionEntry[] motionEntries = new KneelMotionEntry[18];
+
+        public bool KneelPartnerActive { get; private set; }
+        public int ActiveMotionIndex { get; private set; } = -1;
+        public int ActiveBodyCapCount { get; private set; }
+        public Vector3 LastUnifiedPlugBaseWorld { get; private set; }
+        public Vector3 LastUnifiedPlugAxisWorld { get; private set; } = Vector3.back;
+
+        private sealed class SharedRuntimeRig
+        {
+            public GameObject partnerInstance;
+            public Animator partnerAnimator;
+            public Transform partnerHips;
+            public readonly Dictionary<HumanBodyBones, Transform> partnerBones = new Dictionary<HumanBodyBones, Transform>(24);
+            public GameObject plugRoot;
+            public int lastAppliedGroupKey = -1;
+            public KneelUprightPartnerController activeOwner;
+            public readonly HashSet<KneelUprightPartnerController> owners = new HashSet<KneelUprightPartnerController>();
+        }
+
+        private static readonly Dictionary<int, SharedRuntimeRig> s_SharedRigs = new Dictionary<int, SharedRuntimeRig>();
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetSharedRigsStatic()
+        {
+            s_SharedRigs.Clear();
+        }
+
+        private readonly List<SelfHandBreastStateBehaviour> _activeStates = new List<SelfHandBreastStateBehaviour>(4);
+        private bool _hasBaselineTransform;
+        private Vector3 _baselineLocalPos;
+        private Quaternion _baselineLocalRot = Quaternion.identity;
+        private Transform _savedExternalPlugTransform;
+
+        private int _sharedRigScopeKey;
+        private SharedRuntimeRig _boundSharedRig;
+
+        // Cached Milltina humanoid bones & rest-pose calibration for 90-deg upright kneeling
+        private bool _bonesCached;
+        private Transform _mHipsT, _mSpineT, _mChestT, _mUpperChestT;
+        private Transform _mLULT, _mRULT, _mLLLT, _mRLLT, _mLFootT, _mRFootT, _mLToesT, _mRToesT;
+        private readonly Dictionary<HumanBodyBones, Transform> _millBoneMap = new Dictionary<HumanBodyBones, Transform>(24);
+        private Quaternion _invRestUL_L = Quaternion.identity, _invRestUL_R = Quaternion.identity;
+        private Quaternion _invRestLL_L = Quaternion.identity, _invRestLL_R = Quaternion.identity;
+        private Quaternion _invRestFoot_L = Quaternion.identity, _invRestFoot_R = Quaternion.identity;
+        private Quaternion _restLocalToes_L = Quaternion.identity, _restLocalToes_R = Quaternion.identity;
+        private Quaternion _restHipsRotLocal = Quaternion.identity, _restSpineRotLocal = Quaternion.identity;
+        private Quaternion _restChestRotLocal = Quaternion.identity, _restUpperChestRotLocal = Quaternion.identity;
+        private float _mThighLenAvg = 0.34f;
+        private float _millLegSurfaceOffsetY = 0.045f;
+
+        // Per-motion planted-knee cache
+        private int _plantedMotionKey = -1;
+        private bool _hasPlantedKneel;
+        private float _cachedUprightHipsYLocal;
+        private Vector3 _plantedKneeLLocal, _plantedKneeRLocal;
+        private Quaternion _plantedLLRotLLocal, _plantedLLRotRLocal;
+        private Quaternion _plantedFootRotLLocal, _plantedFootRotRLocal;
+        private Quaternion _plantedToesRotLLocal, _plantedToesRotRLocal;
+        private float _hipsToHipMidOffsetY;
+
+        // Live world-space 8-capsule SDF buffers (allocation-free)
+        private readonly Vector4[] _liveCapAW = new Vector4[8];
+        private readonly Vector4[] _liveCapBW = new Vector4[8];
+        private int _liveCapCount;
+        private float _liveCapSmoothK = 0.026f;
+
+        private float _currentStateNormTime;
+
+        private void Awake()
+        {
+            CacheReferences();
+        }
+
+        private void OnDisable()
+        {
+            ForceClearKneelStates(true);
+        }
+
+        private void OnDestroy()
+        {
+            ReleaseSharedRigOwnership();
+        }
+
+        private int ComputeScopeKey()
+        {
+            if (transform.parent != null) return transform.parent.GetInstanceID();
+            return gameObject.scene.IsValid() ? gameObject.scene.handle : GetInstanceID();
+        }
+
+        private SharedRuntimeRig AcquireSharedRig()
+        {
+            int key = ComputeScopeKey();
+            if (_boundSharedRig != null && _sharedRigScopeKey == key)
+            {
+                _boundSharedRig.owners.Add(this);
+                return _boundSharedRig;
+            }
+            if (_boundSharedRig != null) ReleaseSharedRigOwnership();
+
+            if (!s_SharedRigs.TryGetValue(key, out SharedRuntimeRig rig) || rig == null)
+            {
+                rig = new SharedRuntimeRig();
+                s_SharedRigs[key] = rig;
+            }
+            rig.owners.Add(this);
+            _boundSharedRig = rig;
+            _sharedRigScopeKey = key;
+            return rig;
+        }
+
+        private void ReleaseSharedRigOwnership()
+        {
+            if (_boundSharedRig == null) return;
+            SharedRuntimeRig rig = _boundSharedRig;
+            int key = _sharedRigScopeKey;
+            _boundSharedRig = null;
+            _sharedRigScopeKey = 0;
+
+            rig.owners.Remove(this);
+            if (rig.activeOwner == this)
+            {
+                rig.activeOwner = null;
+                if (rig.partnerInstance != null) rig.partnerInstance.SetActive(false);
+            }
+            if (rig.owners.Count == 0)
+            {
+                if (rig.partnerInstance != null)
+                {
+                    if (Application.isPlaying) Destroy(rig.partnerInstance);
+                    else DestroyImmediate(rig.partnerInstance);
+                    rig.partnerInstance = null;
+                }
+                if (rig.plugRoot != null)
+                {
+                    if (Application.isPlaying) Destroy(rig.plugRoot);
+                    else DestroyImmediate(rig.plugRoot);
+                    rig.plugRoot = null;
+                }
+                s_SharedRigs.Remove(key);
+            }
+        }
+
+        public void SetShowPartnerMeshInPlayMode(bool show)
+        {
+            showPartnerMeshInPlayMode = show;
+            if (!show && _boundSharedRig != null && _boundSharedRig.activeOwner == this && _boundSharedRig.partnerInstance != null)
+            {
+                _boundSharedRig.partnerInstance.SetActive(false);
+            }
+        }
+
+        public void CacheReferences()
+        {
+            if (animator == null) animator = GetComponentInChildren<Animator>(true);
+            if (softBody == null) softBody = GetComponentInChildren<SoftBodyBreastController>(true);
+            if (handRig == null) handRig = GetComponent<SelfHandBreastRigController>() ?? GetComponentInChildren<SelfHandBreastRigController>(true);
+            if (gpz == null) gpz = GetComponent<GPZOpenXRContactBridge>() ?? GetComponentInChildren<GPZOpenXRContactBridge>(true);
+
+            if (animator != null && animator.isHuman && !_bonesCached)
+            {
+                _mHipsT = animator.GetBoneTransform(HumanBodyBones.Hips);
+                _mSpineT = animator.GetBoneTransform(HumanBodyBones.Spine);
+                _mChestT = animator.GetBoneTransform(HumanBodyBones.Chest);
+                _mUpperChestT = animator.GetBoneTransform(HumanBodyBones.UpperChest);
+                _mLULT = animator.GetBoneTransform(HumanBodyBones.LeftUpperLeg);
+                _mRULT = animator.GetBoneTransform(HumanBodyBones.RightUpperLeg);
+                _mLLLT = animator.GetBoneTransform(HumanBodyBones.LeftLowerLeg);
+                _mRLLT = animator.GetBoneTransform(HumanBodyBones.RightLowerLeg);
+                _mLFootT = animator.GetBoneTransform(HumanBodyBones.LeftFoot);
+                _mRFootT = animator.GetBoneTransform(HumanBodyBones.RightFoot);
+                _mLToesT = animator.GetBoneTransform(HumanBodyBones.LeftToes);
+                _mRToesT = animator.GetBoneTransform(HumanBodyBones.RightToes);
+
+                _millBoneMap.Clear();
+                foreach (HumanBodyBones hb in Enum.GetValues(typeof(HumanBodyBones)))
+                {
+                    if (hb == HumanBodyBones.LastBone) continue;
+                    Transform bt = animator.GetBoneTransform(hb);
+                    if (bt != null) _millBoneMap[hb] = bt;
+                }
+
+                // Capture rest-pose spine/hips rotations in Milltina root space for exact 0deg upright pitch zeroing
+                Quaternion invRootR = Quaternion.Inverse(transform.rotation);
+                if (_mHipsT != null) _restHipsRotLocal = invRootR * _mHipsT.rotation;
+                if (_mSpineT != null) _restSpineRotLocal = invRootR * _mSpineT.rotation;
+                if (_mChestT != null) _restChestRotLocal = invRootR * _mChestT.rotation;
+                if (_mUpperChestT != null) _restUpperChestRotLocal = invRootR * _mUpperChestT.rotation;
+
+                // Compute T-pose / rest bone axis inverses cleanly from current rest bind pose
+                if (_mLULT != null && _mLLLT != null && _mLFootT != null)
+                {
+                    Vector3 ulDownL = (_mLLLT.position - _mLULT.position).normalized;
+                    Vector3 llDownL = (_mLFootT.position - _mLLLT.position).normalized;
+                    Vector3 footFwdL = _mLToesT != null ? (_mLToesT.position - _mLFootT.position).normalized : transform.forward;
+                    _invRestUL_L = ComputeAxisInverse(_mLULT.rotation, Vector3.Cross(ulDownL, transform.right), -ulDownL);
+                    _invRestLL_L = ComputeAxisInverse(_mLLLT.rotation, Vector3.Cross(llDownL, transform.right), -llDownL);
+                    _invRestFoot_L = ComputeAxisInverse(_mLFootT.rotation, footFwdL, Vector3.Cross(footFwdL, transform.right));
+                    if (_mLToesT != null) _restLocalToes_L = Quaternion.Inverse(_mLFootT.rotation) * _mLToesT.rotation;
+                    _mThighLenAvg = Vector3.Distance(_mLULT.position, _mLLLT.position);
+                }
+                if (_mRULT != null && _mRLLT != null && _mRFootT != null)
+                {
+                    Vector3 ulDownR = (_mRLLT.position - _mRULT.position).normalized;
+                    Vector3 llDownR = (_mRFootT.position - _mRLLT.position).normalized;
+                    Vector3 footFwdR = _mRToesT != null ? (_mRToesT.position - _mRFootT.position).normalized : transform.forward;
+                    _invRestUL_R = ComputeAxisInverse(_mRULT.rotation, Vector3.Cross(ulDownR, transform.right), -ulDownR);
+                    _invRestLL_R = ComputeAxisInverse(_mRLLT.rotation, Vector3.Cross(llDownR, transform.right), -llDownR);
+                    _invRestFoot_R = ComputeAxisInverse(_mRFootT.rotation, footFwdR, Vector3.Cross(footFwdR, transform.right));
+                    if (_mRToesT != null) _restLocalToes_R = Quaternion.Inverse(_mRFootT.rotation) * _mRToesT.rotation;
+                    _mThighLenAvg = 0.5f * (_mThighLenAvg + Vector3.Distance(_mRULT.position, _mRLLT.position));
+                }
+                if (_mLLLT != null && _mRLLT != null)
+                {
+                    float restShinMinY = Mathf.Min(_mLLLT.position.y, _mRLLT.position.y);
+                    // Approximate knee flesh radius below knee joint when lower leg is horizontal along floor (~4.5cm)
+                    _millLegSurfaceOffsetY = Mathf.Clamp(restShinMinY * 0.11f, 0.038f, 0.056f);
+                }
+                _bonesCached = _mHipsT != null && _mChestT != null;
+            }
+        }
+
+        private static Quaternion ComputeAxisInverse(Quaternion boneRotW, Vector3 fwd, Vector3 up)
+        {
+            if (fwd.sqrMagnitude < 1e-6f) fwd = Vector3.forward;
+            if (up.sqrMagnitude < 1e-6f) up = Vector3.up;
+            Quaternion refRot = Quaternion.LookRotation(fwd.normalized, up.normalized);
+            return Quaternion.Inverse(refRot) * boneRotW;
+        }
+
+        public int DetectVariantIndex()
+        {
+            if (softBody == null) CacheReferences();
+            if (softBody == null) return 0;
+            if (softBody.rigTuning.collisionRadius > 0.075f) return 2; // PlusXL
+            if (softBody.rigTuning.breastsCowWeight < 50f) return 1;   // Cow0
+            return 0;                                                  // Cow100
+        }
+
+        public KneelVariantGroupCalibration GetGroupCalibration(int variantIndex, int groupIndex)
+        {
+            if (groupCalibrations == null || variantIndex < 0 || variantIndex > 2 || groupIndex < 0 || groupIndex > 1)
+                return null;
+            int idx = variantIndex * 2 + groupIndex;
+            return (idx >= 0 && idx < groupCalibrations.Length) ? groupCalibrations[idx] : null;
+        }
+
+        public KneelMotionEntry GetMotionEntry(int variantIndex, int motionIndex)
+        {
+            if (motionEntries == null || variantIndex < 0 || variantIndex > 2 || motionIndex < 0 || motionIndex > 5)
+                return null;
+            int idx = variantIndex * 6 + motionIndex;
+            return (idx >= 0 && idx < motionEntries.Length) ? motionEntries[idx] : null;
+        }
+
+        private void EnsureBaselineCaptured()
+        {
+            if (_hasBaselineTransform) return;
+            _baselineLocalPos = transform.localPosition;
+            _baselineLocalRot = transform.localRotation;
+            _hasBaselineTransform = true;
+
+            if (gpz != null && _savedExternalPlugTransform == null)
+            {
+                Transform sharedPlugT = (_boundSharedRig != null && _boundSharedRig.plugRoot != null) ? _boundSharedRig.plugRoot.transform : null;
+                if (gpz.worldPlugTransform != sharedPlugT)
+                    _savedExternalPlugTransform = gpz.worldPlugTransform;
+            }
+        }
+
+        private void GetBaselineWorldPose(out Vector3 originWorld, out Quaternion rotWorld)
+        {
+            EnsureBaselineCaptured();
+            if (transform.parent != null)
+            {
+                originWorld = transform.parent.TransformPoint(_baselineLocalPos);
+                rotWorld = transform.parent.rotation * _baselineLocalRot;
+            }
+            else
+            {
+                originWorld = _baselineLocalPos;
+                rotWorld = _baselineLocalRot;
+            }
+        }
+
+        public void RegisterKneelStateEnter(SelfHandBreastStateBehaviour owner, int motionIndex, float normTime = 0f)
+        {
+            if (owner == null) return;
+            CacheReferences();
+            EnsureBaselineCaptured();
+            if (!_activeStates.Contains(owner)) _activeStates.Add(owner);
+            int clamped = Mathf.Clamp(motionIndex, 0, 5);
+            if (ActiveMotionIndex != clamped)
+            {
+                ActiveMotionIndex = clamped;
+                _hasPlantedKneel = false;
+                _plantedMotionKey = -1;
+            }
+            _currentStateNormTime = normTime;
+            KneelPartnerActive = true;
+        }
+
+        public void SyncKneelStateUpdate(SelfHandBreastStateBehaviour owner, int motionIndex, float normTime)
+        {
+            if (owner == null) return;
+            if (!_activeStates.Contains(owner)) _activeStates.Add(owner);
+            int clamped = Mathf.Clamp(motionIndex, 0, 5);
+            if (ActiveMotionIndex != clamped)
+            {
+                ActiveMotionIndex = clamped;
+                _hasPlantedKneel = false;
+                _plantedMotionKey = -1;
+            }
+            _currentStateNormTime = normTime;
+            KneelPartnerActive = true;
+        }
+
+        public bool UnregisterKneelStateExit(SelfHandBreastStateBehaviour owner)
+        {
+            if (owner != null) _activeStates.Remove(owner);
+            if (_activeStates.Count == 0)
+            {
+                ForceClearKneelStates(false);
+                return true;
+            }
+            return false;
+        }
+
+        public void ForceClearKneelStates(bool immediate)
+        {
+            _activeStates.Clear();
+            bool wasActive = KneelPartnerActive;
+            KneelPartnerActive = false;
+            ActiveMotionIndex = -1;
+            ActiveBodyCapCount = 0;
+            _liveCapCount = 0;
+            _hasPlantedKneel = false;
+            _plantedMotionKey = -1;
+
+            if (!wasActive && !immediate) return;
+
+            if (gpz != null)
+            {
+                gpz.ClearExternalBodyContourCapsules();
+                gpz.ClearExternalFrontWallSquishPlane();
+                if (_boundSharedRig != null && _boundSharedRig.plugRoot != null && gpz.worldPlugTransform == _boundSharedRig.plugRoot.transform)
+                    gpz.worldPlugTransform = _savedExternalPlugTransform;
+            }
+            if (handRig != null)
+            {
+                handRig.ClearExternalHandFrontStopZ();
+                handRig.ClearLateralArmSqueezePartnerGuard();
+            }
+            if (_boundSharedRig != null && _boundSharedRig.activeOwner == this)
+            {
+                _boundSharedRig.activeOwner = null;
+                if (_boundSharedRig.partnerInstance != null)
+                    _boundSharedRig.partnerInstance.SetActive(false);
+            }
+        }
+
+        private float EvalLiveBodyCapClearanceM(Vector3 worldPt)
+        {
+            if (_liveCapCount <= 0) return 999f;
+            return GPZOpenXRContactBridge.EvaluateBodyCapSDF(worldPt, _liveCapAW, _liveCapBW, _liveCapCount, _liveCapSmoothK);
+        }
+
+        private static float SamplePeriodicWave25(float[] wave, float normTime)
+        {
+            if (wave == null || wave.Length < 2) return 0.5f;
+            float ph = normTime - Mathf.Floor(normTime);
+            float fIdx = ph * (wave.Length - 1);
+            int i0 = Mathf.Clamp(Mathf.FloorToInt(fIdx), 0, wave.Length - 1);
+            int i1 = Mathf.Min(i0 + 1, wave.Length - 1);
+            float t = fIdx - i0;
+            return Mathf.Lerp(wave[i0], wave[i1], t);
+        }
+
+        private void LateUpdate()
+        {
+            if (!KneelPartnerActive || !isCalibrated) return;
+            StepPreSoftBody(Time.deltaTime);
+        }
+
+        public void StepPreSoftBody(float dt)
+        {
+            if (!KneelPartnerActive || !isCalibrated) return;
+            CacheReferences();
+            if (!_bonesCached || _mHipsT == null) return;
+
+            int vIdx = DetectVariantIndex();
+            int mIdx = Mathf.Clamp(ActiveMotionIndex, 0, 5);
+            var entry = GetMotionEntry(vIdx, mIdx);
+            if (entry == null) return;
+            var grp = GetGroupCalibration(vIdx, entry.groupIndex);
+            if (grp == null) return;
+
+            GetBaselineWorldPose(out Vector3 baseOrigW, out Quaternion baseRotW);
+            Quaternion invBaseRotW = Quaternion.Inverse(baseRotW);
+
+            // 1. Update live world-space 8-capsule 3D partner body contour SDF
+            int capN = Mathf.Clamp(grp.bodyCapCount, 0, 8);
+            _liveCapCount = capN;
+            _liveCapSmoothK = grp.bodyCapSmoothK;
+            for (int i = 0; i < capN; i++)
+            {
+                Vector3 aL = new Vector3(grp.bodyCapALocal[i].x, grp.bodyCapALocal[i].y, grp.bodyCapALocal[i].z);
+                Vector3 bL = new Vector3(grp.bodyCapBLocal[i].x, grp.bodyCapBLocal[i].y, grp.bodyCapBLocal[i].z);
+                Vector3 aW = baseOrigW + baseRotW * aL;
+                Vector3 bW = baseOrigW + baseRotW * bL;
+                _liveCapAW[i] = new Vector4(aW.x, aW.y, aW.z, 0f);
+                _liveCapBW[i] = new Vector4(bW.x, bW.y, bW.z, grp.bodyCapBLocal[i].w);
+            }
+
+            // 2. Apply Milltina 90deg upright kneeling posture + per-motion Z alignment / 01-1 peak lock
+            Vector3 hipsLocal = invBaseRotW * (_mHipsT.position - baseOrigW);
+            float rawHipsZ = hipsLocal.z;
+            if (entry.lockPeakBreastForeAftOnly && entry.peakUpperBonePoses != null && entry.peakUpperBonePoses.Length > 0)
+            {
+                for (int bi = 0; bi < entry.peakUpperBonePoses.Length; bi++)
+                {
+                    if (_millBoneMap.TryGetValue(entry.peakUpperBonePoses[bi].bone, out Transform bt) && bt != null)
+                        bt.localRotation = entry.peakUpperBonePoses[bi].localRotation;
+                }
+                hipsLocal.x = entry.peakHipsXLocal;
+            }
+
+            float mappedZ = (Mathf.Abs(entry.hipsZAmpScale - 1.0f) > 1e-4f)
+                ? (entry.clipMaxHipsZLocal + (rawHipsZ - entry.clipMaxHipsZLocal) * entry.hipsZAmpScale)
+                : rawHipsZ;
+            hipsLocal.z = mappedZ + entry.hipsZShiftMeters;
+            _mHipsT.position = baseOrigW + baseRotW * hipsLocal;
+
+            ApplyUprightKneelPosture(vIdx, mIdx, entry, baseOrigW, baseRotW, invBaseRotW);
+
+            // 3. Apply shared upright standing partner & unified plug root
+            ApplySharedPartnerAndPlug(vIdx, grp, baseOrigW, baseRotW);
+
+            // 4. Push 3D body-contour GPU squish, 3D SDF hand-stop, 01-1 underLift, and 01-5 vertical pump + arm flexion guard
+            if (gpz != null)
+            {
+                gpz.activeSocketMode = grp.socketMode;
+                if (entry.enableBodyContourSquish && capN > 0)
+                {
+                    gpz.SetExternalBodyContourCapsules(
+                        _liveCapAW, _liveCapBW, capN,
+                        grp.bodyCapSoftnessMeters, grp.bodyCapSmoothK,
+                        grp.bodyCapMaxSpreadMeters, grp.bodyCapSpreadGain,
+                        grp.bodyCapNormalBlend, grp.bodyCapShadeDepthMeters);
+                    ActiveBodyCapCount = capN;
+                }
+                else
+                {
+                    gpz.ClearExternalBodyContourCapsules();
+                    ActiveBodyCapCount = 0;
+                }
+            }
+
+            if (handRig != null)
+            {
+                if (entry.lockPeakBreastForeAftOnly)
+                    handRig.targetUnderLiftMeters = entry.peakSolvedUnderLiftMeters;
+
+                if ((entry.enableBodyContourSquish || entry.enableLateralPartnerGuard) && capN > 0)
+                    handRig.SetExternalHandObstacleStop(true, EvalLiveBodyCapClearanceM, entry.handStopMarginMeters, 0.16f);
+                else
+                    handRig.ClearExternalHandFrontStopZ();
+
+                if (entry.enableLateralPartnerGuard)
+                {
+                    handRig.SetLateralArmSqueezePartnerGuard(true, entry.lateralShoulderRetractMeters, entry.lateralElbowFlexDeg);
+                    if (entry.lateralPumpSpanMeters > 1e-5f)
+                    {
+                        float pump01 = SamplePeriodicWave25(entry.lateralPumpWave25, _currentStateNormTime);
+                        handRig.SetLateralArmSqueezePump(pump01, entry.lateralPumpSpanMeters);
+                    }
+                }
+                else
+                {
+                    handRig.ClearLateralArmSqueezePartnerGuard();
+                }
+            }
+        }
+
+        private void ApplyUprightKneelPosture(
+            int vIdx,
+            int mIdx,
+            KneelMotionEntry entry,
+            Vector3 baseOrigW,
+            Quaternion baseRotW,
+            Quaternion invBaseRotW)
+        {
+            Vector3 upW = baseRotW * Vector3.up;
+            Vector3 fwdW = baseRotW * Vector3.forward;
+            Vector3 rightW = baseRotW * Vector3.right;
+
+            // Remove all forward torso/pelvis lean (pitch=0 on Hips/Spine/Chest/UpperChest) while preserving natural yaw/roll sway
+            Quaternion ZeroPitchBase(Quaternion animW, Quaternion restLocal, float yawScale, float rollScale)
+            {
+                Quaternion restW = baseRotW * restLocal;
+                Quaternion dLocal = invBaseRotW * (animW * Quaternion.Inverse(restW)) * baseRotW;
+                Vector3 e = dLocal.eulerAngles;
+                float yaw = (e.y > 180f ? e.y - 360f : e.y) * yawScale;
+                float roll = (e.z > 180f ? e.z - 360f : e.z) * rollScale;
+                return baseRotW * Quaternion.Euler(0f, yaw, roll) * restLocal;
+            }
+            Quaternion animHipsW = _mHipsT.rotation;
+            Quaternion animSpineW = _mSpineT != null ? _mSpineT.rotation : (baseRotW * _restSpineRotLocal);
+            Quaternion animChestW = _mChestT != null ? _mChestT.rotation : (baseRotW * _restChestRotLocal);
+            Quaternion animUChestW = _mUpperChestT != null ? _mUpperChestT.rotation : (baseRotW * _restUpperChestRotLocal);
+            _mHipsT.rotation = ZeroPitchBase(animHipsW, _restHipsRotLocal, 0.70f, 0.70f);
+            if (_mSpineT != null) _mSpineT.rotation = ZeroPitchBase(animSpineW, _restSpineRotLocal, 0.80f, 0.80f);
+            if (_mChestT != null) _mChestT.rotation = ZeroPitchBase(animChestW, _restChestRotLocal, 0.85f, 0.85f);
+            if (_mUpperChestT != null) _mUpperChestT.rotation = ZeroPitchBase(animUChestW, _restUpperChestRotLocal, 0.85f, 0.85f);
+
+            int motionKey = vIdx * 10 + mIdx;
+            if (!_hasPlantedKneel || _plantedMotionKey != motionKey)
+            {
+                // Initial 90deg knee calibration (vertical thighs, horizontal shins on floor)
+                if (_mLULT != null) _mLULT.rotation = Quaternion.LookRotation(fwdW, upW) * _invRestUL_L;
+                if (_mRULT != null) _mRULT.rotation = Quaternion.LookRotation(fwdW, upW) * _invRestUL_R;
+                if (_mLLLT != null) _mLLLT.rotation = Quaternion.LookRotation(-upW, fwdW) * _invRestLL_L;
+                if (_mRLLT != null) _mRLLT.rotation = Quaternion.LookRotation(-upW, fwdW) * _invRestLL_R;
+
+                Vector3 fFwd = (baseRotW * new Vector3(0f, -0.08f, -0.9968f)).normalized;
+                Vector3 fUp = Vector3.Cross(fFwd, rightW).normalized;
+                if (_mLFootT != null) _mLFootT.rotation = Quaternion.LookRotation(fFwd, fUp) * _invRestFoot_L;
+                if (_mRFootT != null) _mRFootT.rotation = Quaternion.LookRotation(fFwd, fUp) * _invRestFoot_R;
+                if (_mLToesT != null && _mLFootT != null) _mLToesT.rotation = _mLFootT.rotation * _restLocalToes_L;
+                if (_mRToesT != null && _mRFootT != null) _mRToesT.rotation = _mRFootT.rotation * _restLocalToes_R;
+
+                if (_mLLLT != null && _mRLLT != null)
+                {
+                    float kneeMinYLocal = Mathf.Min(
+                        (invBaseRotW * (_mLLLT.position - baseOrigW)).y,
+                        (invBaseRotW * (_mRLLT.position - baseOrigW)).y);
+                    float shiftY = _millLegSurfaceOffsetY - kneeMinYLocal;
+                    _mHipsT.position += upW * shiftY;
+                }
+
+                _cachedUprightHipsYLocal = (invBaseRotW * (_mHipsT.position - baseOrigW)).y;
+                if (_mLULT != null && _mRULT != null && _mLLLT != null && _mRLLT != null && _mLFootT != null && _mRFootT != null)
+                {
+                    _plantedKneeLLocal = invBaseRotW * (_mLLLT.position - baseOrigW);
+                    _plantedKneeRLocal = invBaseRotW * (_mRLLT.position - baseOrigW);
+                    _plantedLLRotLLocal = invBaseRotW * _mLLLT.rotation;
+                    _plantedLLRotRLocal = invBaseRotW * _mRLLT.rotation;
+                    _plantedFootRotLLocal = invBaseRotW * _mLFootT.rotation;
+                    _plantedFootRotRLocal = invBaseRotW * _mRFootT.rotation;
+                    if (_mLToesT != null) _plantedToesRotLLocal = invBaseRotW * _mLToesT.rotation;
+                    if (_mRToesT != null) _plantedToesRotRLocal = invBaseRotW * _mRToesT.rotation;
+                    float hipMidYLocal = 0.5f * ((invBaseRotW * (_mLULT.position - baseOrigW)).y + (invBaseRotW * (_mRULT.position - baseOrigW)).y);
+                    _hipsToHipMidOffsetY = _cachedUprightHipsYLocal - hipMidYLocal;
+                    _hasPlantedKneel = true;
+                    _plantedMotionKey = motionKey;
+                }
+            }
+            else if (_mLULT != null && _mRULT != null && _mLLLT != null && _mRLLT != null)
+            {
+                // Rigid-thigh circular arc around planted knees -> 0mm knee/foot sliding
+                Vector3 hpL = invBaseRotW * (_mHipsT.position - baseOrigW);
+                if (entry.lockPeakBreastForeAftOnly)
+                {
+                    hpL.y = _cachedUprightHipsYLocal;
+                }
+                else
+                {
+                    float kneeMidY = 0.5f * (_plantedKneeLLocal.y + _plantedKneeRLocal.y);
+                    float kneeMidZ = 0.5f * (_plantedKneeLLocal.z + _plantedKneeRLocal.z);
+                    float dz = Mathf.Clamp(hpL.z - kneeMidZ, -_mThighLenAvg * 0.55f, _mThighLenAvg * 0.55f);
+                    float hipJointY = kneeMidY + Mathf.Sqrt(Mathf.Max(0.01f, _mThighLenAvg * _mThighLenAvg - dz * dz));
+                    hpL.y = hipJointY + _hipsToHipMidOffsetY;
+                }
+                _mHipsT.position = baseOrigW + baseRotW * hpL;
+
+                AimThighToPlantedKnee(_mLULT, _mLLLT, _mLFootT, _mLToesT, _invRestUL_L,
+                    baseOrigW + baseRotW * _plantedKneeLLocal, baseRotW * _plantedLLRotLLocal,
+                    baseRotW * _plantedFootRotLLocal, baseRotW * _plantedToesRotLLocal, rightW, fwdW);
+                AimThighToPlantedKnee(_mRULT, _mRLLT, _mRFootT, _mRToesT, _invRestUL_R,
+                    baseOrigW + baseRotW * _plantedKneeRLocal, baseRotW * _plantedLLRotRLocal,
+                    baseRotW * _plantedFootRotRLocal, baseRotW * _plantedToesRotRLocal, rightW, fwdW);
+            }
+        }
+
+        private static void AimThighToPlantedKnee(
+            Transform ul, Transform ll, Transform ft, Transform ts, Quaternion invRestUL,
+            Vector3 targetKneeW, Quaternion pLLRotW, Quaternion pFtRotW, Quaternion pTsRotW,
+            Vector3 rightW, Vector3 fallbackFwdW)
+        {
+            Vector3 uDown = (targetKneeW - ul.position).normalized;
+            Vector3 uFwd = Vector3.Cross(uDown, rightW);
+            if (uFwd.sqrMagnitude < 1e-5f) uFwd = fallbackFwdW;
+            uFwd.Normalize();
+            ul.rotation = Quaternion.LookRotation(uFwd, -uDown) * invRestUL;
+            ll.rotation = pLLRotW;
+            if (ft != null) ft.rotation = pFtRotW;
+            if (ts != null) ts.rotation = pTsRotW;
+        }
+
+        private void ApplySharedPartnerAndPlug(int vIdx, KneelVariantGroupCalibration grp, Vector3 baseOrigW, Quaternion baseRotW)
+        {
+            SharedRuntimeRig rig = AcquireSharedRig();
+            rig.activeOwner = this;
+
+            // Update unified plug transform
+            if (rig.plugRoot == null)
+            {
+                rig.plugRoot = new GameObject("KneelUnifiedPlugRoot_Runtime");
+                if (Application.isPlaying) rig.plugRoot.hideFlags = HideFlags.DontSave;
+            }
+            Vector3 plugBaseW = baseOrigW + baseRotW * grp.unifiedPlugBaseLocal;
+            Vector3 plugAxisW = (baseRotW * grp.unifiedPlugAxisLocal).normalized;
+            Vector3 safeUp = Mathf.Abs(Vector3.Dot(plugAxisW, Vector3.up)) > 0.96f ? Vector3.back : Vector3.up;
+            rig.plugRoot.transform.SetPositionAndRotation(plugBaseW, Quaternion.LookRotation(plugAxisW, safeUp));
+            LastUnifiedPlugBaseWorld = plugBaseW;
+            LastUnifiedPlugAxisWorld = plugAxisW;
+            if (gpz != null) gpz.worldPlugTransform = rig.plugRoot.transform;
+
+            // Spawn & pose shared standing partner mesh if enabled
+            bool wantPartner = partnerPrefab != null && (!Application.isPlaying || (autoSpawnPartnerInPlayMode && showPartnerMeshInPlayMode));
+            if (!wantPartner)
+            {
+                if (rig.partnerInstance != null && rig.partnerInstance.activeSelf)
+                    rig.partnerInstance.SetActive(false);
+                return;
+            }
+
+            if (rig.partnerInstance == null)
+            {
+                rig.partnerInstance = Instantiate(partnerPrefab);
+                rig.partnerInstance.name = "KneelUprightPartner_Runtime";
+                if (Application.isPlaying) rig.partnerInstance.hideFlags = HideFlags.DontSave;
+                rig.partnerAnimator = rig.partnerInstance.GetComponentInChildren<Animator>(true);
+                rig.partnerBones.Clear();
+                if (rig.partnerAnimator != null)
+                {
+                    rig.partnerAnimator.enabled = false;
+                    rig.partnerHips = rig.partnerAnimator.GetBoneTransform(HumanBodyBones.Hips);
+                    foreach (HumanBodyBones hb in Enum.GetValues(typeof(HumanBodyBones)))
+                    {
+                        if (hb == HumanBodyBones.LastBone) continue;
+                        Transform bt = rig.partnerAnimator.GetBoneTransform(hb);
+                        if (bt != null) rig.partnerBones[hb] = bt;
+                    }
+                }
+                rig.lastAppliedGroupKey = -1;
+            }
+
+            if (!rig.partnerInstance.activeSelf) rig.partnerInstance.SetActive(true);
+
+            rig.partnerInstance.transform.SetPositionAndRotation(
+                baseOrigW + baseRotW * grp.partnerRootLocalPos,
+                baseRotW * grp.partnerRootLocalRot);
+            rig.partnerInstance.transform.localScale = Vector3.one;
+
+            int groupKey = vIdx * 2 + grp.groupIndex;
+            if (rig.lastAppliedGroupKey != groupKey)
+            {
+                if (rig.partnerHips != null) rig.partnerHips.localPosition = grp.partnerHipsLocalPos;
+                if (grp.bonePoses != null)
+                {
+                    for (int i = 0; i < grp.bonePoses.Length; i++)
+                    {
+                        if (rig.partnerBones.TryGetValue(grp.bonePoses[i].bone, out Transform bt) && bt != null)
+                            bt.localRotation = grp.bonePoses[i].localRotation;
+                    }
+                }
+                rig.lastAppliedGroupKey = groupKey;
+            }
+        }
+    }
+}

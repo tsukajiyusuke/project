@@ -1018,6 +1018,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
       insertIndex: -1
       addedObject: {fileID: 6718327822570156926}
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 2392670231064535147}
     - targetCorrespondingSourceObject: {fileID: 827075974287967996, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
       insertIndex: -1
       addedObject: {fileID: 1356728079941554701}
@@ -1588,6 +1591,14 @@ MonoBehaviour:
   externalUndersideSpreadBulge: 0.62
   externalUndersidePlateRadiusMeters: 0.24
   externalUndersideOverrideHands: 0
+  externalFrontWallSquishEnabled: 0
+  externalFrontWallPlaneZ: 0.14
+  externalFrontWallSquishStrength: 1
+  externalFrontWallSquishMaxMeters: 0.065
+  externalFrontWallFalloffMeters: 0.008
+  externalFrontWallSpreadBulge: 0.62
+  externalFrontWallPlateRadiusMeters: 0.24
+  externalBodyContourEnabled: 0
   externalTwoHandGrabEnabled: 0
   externalTwoHandGrabIsLeft: 0
   externalTwoHandGrabWeight: 1
@@ -4186,6 +4197,979 @@ MonoBehaviour:
     - 0.1972689
     - 0.054407343
     - 0
+--- !u!114 &2392670231064535147
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4280309404601117153}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 682adfadb17c26a458ee6296bc9c0816, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.KneelUprightPartnerController
+  animator: {fileID: 7407659157732387105}
+  softBody: {fileID: 4552472364589445052}
+  handRig: {fileID: 4137362644990067385}
+  gpz: {fileID: 8762750867277383141}
+  partnerPrefab: {fileID: 899464676185811940, guid: bf6a514fa23a61743adc5bea769dc26c, type: 3}
+  autoSpawnPartnerInPlayMode: 1
+  showPartnerMeshInPlayMode: 1
+  isCalibrated: 1
+  groupCalibrations:
+  - label: Cow100_Group0_Vertical
+    variantIndex: 0
+    groupIndex: 0
+    partnerRootLocalPos: {x: -0.0020056625, y: -0.12507457, z: 0.20250097}
+    partnerRootLocalRot: {x: 0, y: 0.00000013315805, z: 0, w: 1}
+    partnerHipsLocalPos: {x: -3.2159027e-18, y: 0.00032250013, z: 0.00711825}
+    bonePoses:
+    - bone: 0
+      localRotation: {x: 0.8005712, y: 4.3470747e-15, z: 2.1529415e-15, w: 0.59923774}
+    - bone: 7
+      localRotation: {x: -0.09185643, y: 1.051948e-15, z: 1.4962631e-15, w: 0.99577224}
+    - bone: 8
+      localRotation: {x: -0.039585236, y: -1.1615028e-15, z: -9.050498e-16, w: 0.9992162}
+    - bone: 54
+      localRotation: {x: -0.1241892, y: 5.846817e-16, z: 3.307736e-16, w: 0.9922586}
+    - bone: 9
+      localRotation: {x: 0.25725907, y: 3.588489e-15, z: 4.559129e-15, w: 0.96634245}
+    - bone: 1
+      localRotation: {x: 0.94153893, y: -0.30539095, z: 0.043960553, w: 0.13530862}
+    - bone: 3
+      localRotation: {x: 0.05717223, y: 0.00000002094042, z: -0.000000020945281, w: 0.9983643}
+    - bone: 5
+      localRotation: {x: -0.52472955, y: 0.13964793, z: -0.2751259, w: 0.7933871}
+    - bone: 19
+      localRotation: {x: -0.31301013, y: 0.0000016112833, z: -0.00000014503678, w: 0.9497498}
+    - bone: 2
+      localRotation: {x: 0.9415388, y: 0.30539095, z: -0.043960545, w: 0.1353088}
+    - bone: 4
+      localRotation: {x: 0.057172228, y: -2.3737478e-15, z: 3.790204e-16, w: 0.9983643}
+    - bone: 6
+      localRotation: {x: -0.52472943, y: -0.13964792, z: 0.27512586, w: 0.79338723}
+    - bone: 20
+      localRotation: {x: -0.31301022, y: 0.00000028637047, z: -0.00000039498025, w: 0.94974977}
+    - bone: 11
+      localRotation: {x: -0.5287376, y: 0.32910198, z: 0.4138081, w: 0.66399646}
+    - bone: 13
+      localRotation: {x: -0.2685452, y: -0.6696307, z: 0.5266179, w: 0.44961306}
+    - bone: 15
+      localRotation: {x: 0.10069143, y: 0.020121627, z: 0.016986305, w: 0.9945692}
+    - bone: 17
+      localRotation: {x: -0.018827897, y: 0.058046356, z: 0.05626314, w: 0.99654937}
+    - bone: 12
+      localRotation: {x: -0.5287374, y: -0.32910192, z: -0.41380808, w: 0.66399664}
+    - bone: 14
+      localRotation: {x: -0.26854715, y: 0.66962975, z: -0.5266166, w: 0.4496147}
+    - bone: 16
+      localRotation: {x: 0.10069145, y: -0.020121954, z: -0.016987154, w: 0.9945691}
+    - bone: 18
+      localRotation: {x: -0.01882797, y: -0.058045868, z: -0.056262717, w: 0.9965494}
+    unifiedPlugBaseLocal: {x: -0.0020056625, y: 0.5650224, z: 0.15303838}
+    unifiedPlugAxisLocal: {x: 0, y: -0.20927475, z: -0.9778569}
+    plugLengthMeters: 0.135
+    plugRadiusMeters: 0.017
+    legSpreadDeg: 35.942383
+    socketMode: 1
+    bodyCapCount: 8
+    bodyCapALocal:
+    - {x: -0.0020056588, y: 0.54002243, z: 0.2427509, w: 0}
+    - {x: -0.06400566, y: 0.5500224, z: 0.2487509, w: 0}
+    - {x: 0.05999434, y: 0.5500224, z: 0.2487509, w: 0}
+    - {x: -0.0020056588, y: 0.6538827, z: 0.22516333, w: 0}
+    - {x: -0.07000566, y: 0.6538827, z: 0.23116332, w: 0}
+    - {x: 0.065994345, y: 0.6538827, z: 0.23116332, w: 0}
+    - {x: 0.083723195, y: 0.6104577, z: 0.2395009, w: 0}
+    - {x: -0.08773451, y: 0.6104577, z: 0.23950095, w: 0}
+    bodyCapBLocal:
+    - {x: -0.0020056588, y: 0.6538827, z: 0.2427509, w: 0.11264864}
+    - {x: -0.06800566, y: 0.6538827, z: 0.2487509, w: 0.077575095}
+    - {x: 0.06399434, y: 0.6538827, z: 0.2487509, w: 0.077575095}
+    - {x: -0.0020056588, y: 0.72, z: 0.22516333, w: 0.10872422}
+    - {x: -0.074005656, y: 0.72, z: 0.23116332, w: 0.09110052}
+    - {x: 0.06999434, y: 0.72, z: 0.23116332, w: 0.09110052}
+    - {x: 0.2120867, y: 0.4334063, z: 0.23955196, w: 0.11797141}
+    - {x: -0.21609801, y: 0.4334063, z: 0.23955195, w: 0.11797141}
+    bodyCapSoftnessMeters: 0.006
+    bodyCapSmoothK: 0.026
+    bodyCapMaxSpreadMeters: 0.012
+    bodyCapSpreadGain: 0.28
+    bodyCapNormalBlend: 0.65
+    bodyCapShadeDepthMeters: 0.032
+  - label: Cow100_Group1_Normal30
+    variantIndex: 0
+    groupIndex: 1
+    partnerRootLocalPos: {x: 0.00014795118, y: -0.18522733, z: 0.21031675}
+    partnerRootLocalRot: {x: 0, y: 0.00000013315805, z: 0, w: 1}
+    partnerHipsLocalPos: {x: -3.2159027e-18, y: 0.00032250013, z: 0.00711825}
+    bonePoses:
+    - bone: 0
+      localRotation: {x: 0.8005712, y: 4.3470747e-15, z: 2.1529415e-15, w: 0.59923774}
+    - bone: 7
+      localRotation: {x: -0.09185643, y: 1.051948e-15, z: 1.4962631e-15, w: 0.99577224}
+    - bone: 8
+      localRotation: {x: -0.039585236, y: -1.1615028e-15, z: -9.050498e-16, w: 0.9992162}
+    - bone: 54
+      localRotation: {x: -0.1241892, y: 5.846817e-16, z: 3.307736e-16, w: 0.9922586}
+    - bone: 9
+      localRotation: {x: 0.25725907, y: 3.588489e-15, z: 4.559129e-15, w: 0.96634245}
+    - bone: 1
+      localRotation: {x: 0.91739774, y: -0.37166837, z: 0.053501073, w: 0.1318393}
+    - bone: 3
+      localRotation: {x: 0.05717223, y: 0.00000002094042, z: -0.000000020945281, w: 0.9983643}
+    - bone: 5
+      localRotation: {x: -0.51127553, y: 0.16995515, z: -0.3348352, w: 0.77304465}
+    - bone: 19
+      localRotation: {x: -0.31301013, y: 0.0000016112833, z: -0.00000014503678, w: 0.9497498}
+    - bone: 2
+      localRotation: {x: 0.91739774, y: 0.37166837, z: -0.053501073, w: 0.13183951}
+    - bone: 4
+      localRotation: {x: 0.057172228, y: -2.3737478e-15, z: 3.790204e-16, w: 0.9983643}
+    - bone: 6
+      localRotation: {x: -0.51127535, y: -0.16995507, z: 0.33483508, w: 0.77304476}
+    - bone: 20
+      localRotation: {x: -0.31301022, y: 0.00000028637047, z: -0.00000039498025, w: 0.94974977}
+    - bone: 11
+      localRotation: {x: -0.5287376, y: 0.32910198, z: 0.4138081, w: 0.66399646}
+    - bone: 13
+      localRotation: {x: -0.24055019, y: -0.6809676, z: 0.5050705, w: 0.47257003}
+    - bone: 15
+      localRotation: {x: 0.10069147, y: 0.02012151, z: 0.016986277, w: 0.9945692}
+    - bone: 17
+      localRotation: {x: -0.018827897, y: 0.058046356, z: 0.05626314, w: 0.99654937}
+    - bone: 12
+      localRotation: {x: -0.5287374, y: -0.32910192, z: -0.41380808, w: 0.66399664}
+    - bone: 14
+      localRotation: {x: -0.24055219, y: 0.6809668, z: -0.50506914, w: 0.4725717}
+    - bone: 16
+      localRotation: {x: 0.100691475, y: -0.020121926, z: -0.016987126, w: 0.9945692}
+    - bone: 18
+      localRotation: {x: -0.01882797, y: -0.058045868, z: -0.056262717, w: 0.9965494}
+    unifiedPlugBaseLocal: {x: 0.00014795118, y: 0.50273246, z: 0.14085415}
+    unifiedPlugAxisLocal: {x: 0, y: 0.8660254, z: -0.5}
+    plugLengthMeters: 0.135
+    plugRadiusMeters: 0.017
+    legSpreadDeg: 44.11035
+    socketMode: 2
+    bodyCapCount: 8
+    bodyCapALocal:
+    - {x: 0.00014795491, y: 0.4777325, z: 0.25056666, w: 0}
+    - {x: -0.061852045, y: 0.4877325, z: 0.25656667, w: 0}
+    - {x: 0.062147953, y: 0.4877325, z: 0.25656667, w: 0}
+    - {x: 0.00014795491, y: 0.5937299, z: 0.2329791, w: 0}
+    - {x: -0.06785205, y: 0.5937299, z: 0.2389791, w: 0}
+    - {x: 0.06814796, y: 0.5937299, z: 0.2389791, w: 0}
+    - {x: 0.08587681, y: 0.55030495, z: 0.24731667, w: 0}
+    - {x: -0.0855809, y: 0.55030495, z: 0.24731673, w: 0}
+    bodyCapBLocal:
+    - {x: 0.00014795491, y: 0.5937299, z: 0.25056666, w: 0.11267738}
+    - {x: -0.065852046, y: 0.5937299, z: 0.25656667, w: 0.09037878}
+    - {x: 0.06614795, y: 0.5937299, z: 0.25656667, w: 0.09037878}
+    - {x: 0.00014795491, y: 0.72, z: 0.2329791, w: 0.10982714}
+    - {x: -0.07185204, y: 0.72, z: 0.2389791, w: 0.09005111}
+    - {x: 0.07214795, y: 0.72, z: 0.2389791, w: 0.09005111}
+    - {x: 0.23809284, y: 0.3932869, z: 0.24736772, w: 0.117888436}
+    - {x: -0.23779695, y: 0.39328688, z: 0.24736772, w: 0.117888436}
+    bodyCapSoftnessMeters: 0.006
+    bodyCapSmoothK: 0.026
+    bodyCapMaxSpreadMeters: 0.012
+    bodyCapSpreadGain: 0.28
+    bodyCapNormalBlend: 0.65
+    bodyCapShadeDepthMeters: 0.032
+  - label: Cow0_Group0_Vertical
+    variantIndex: 1
+    groupIndex: 0
+    partnerRootLocalPos: {x: -0.002020378, y: -0.114869475, z: 0.20173635}
+    partnerRootLocalRot: {x: 0, y: 0.00000013315805, z: 0, w: 1}
+    partnerHipsLocalPos: {x: -3.2159027e-18, y: 0.00032250013, z: 0.00711825}
+    bonePoses:
+    - bone: 0
+      localRotation: {x: 0.8005712, y: 4.3470747e-15, z: 2.1529415e-15, w: 0.59923774}
+    - bone: 7
+      localRotation: {x: -0.09185643, y: 1.051948e-15, z: 1.4962631e-15, w: 0.99577224}
+    - bone: 8
+      localRotation: {x: -0.039585236, y: -1.1615028e-15, z: -9.050498e-16, w: 0.9992162}
+    - bone: 54
+      localRotation: {x: -0.1241892, y: 5.846817e-16, z: 3.307736e-16, w: 0.9922586}
+    - bone: 9
+      localRotation: {x: 0.25725907, y: 3.588489e-15, z: 4.559129e-15, w: 0.96634245}
+    - bone: 1
+      localRotation: {x: 0.9453984, y: -0.29322615, z: 0.042209443, w: 0.13586329}
+    - bone: 3
+      localRotation: {x: 0.05717223, y: 0.00000002094042, z: -0.000000020945281, w: 0.9983643}
+    - bone: 5
+      localRotation: {x: -0.52688044, y: 0.13408524, z: -0.26416662, w: 0.7966393}
+    - bone: 19
+      localRotation: {x: -0.31301013, y: 0.0000016112833, z: -0.00000014503678, w: 0.9497498}
+    - bone: 2
+      localRotation: {x: 0.94539833, y: 0.29322615, z: -0.042209443, w: 0.13586338}
+    - bone: 4
+      localRotation: {x: 0.057172228, y: -2.3737478e-15, z: 3.790204e-16, w: 0.9983643}
+    - bone: 6
+      localRotation: {x: -0.5268804, y: -0.1340852, z: 0.26416656, w: 0.7966394}
+    - bone: 20
+      localRotation: {x: -0.31301022, y: 0.00000028637047, z: -0.00000039498025, w: 0.94974977}
+    - bone: 11
+      localRotation: {x: -0.5287376, y: 0.32910198, z: 0.4138081, w: 0.66399646}
+    - bone: 13
+      localRotation: {x: -0.2685452, y: -0.6696307, z: 0.5266179, w: 0.44961306}
+    - bone: 15
+      localRotation: {x: 0.10069143, y: 0.020121627, z: 0.016986305, w: 0.9945692}
+    - bone: 17
+      localRotation: {x: -0.018827897, y: 0.058046356, z: 0.05626314, w: 0.99654937}
+    - bone: 12
+      localRotation: {x: -0.5287374, y: -0.32910192, z: -0.41380808, w: 0.66399664}
+    - bone: 14
+      localRotation: {x: -0.26854715, y: 0.66962975, z: -0.5266166, w: 0.4496147}
+    - bone: 16
+      localRotation: {x: 0.10069145, y: -0.020121954, z: -0.016987154, w: 0.9945691}
+    - bone: 18
+      localRotation: {x: -0.01882797, y: -0.058045868, z: -0.056262717, w: 0.9965494}
+    unifiedPlugBaseLocal: {x: -0.002020378, y: 0.5757192, z: 0.15227374}
+    unifiedPlugAxisLocal: {x: 0, y: -0.20927475, z: -0.9778569}
+    plugLengthMeters: 0.135
+    plugRadiusMeters: 0.017
+    legSpreadDeg: 34.464844
+    socketMode: 1
+    bodyCapCount: 8
+    bodyCapALocal:
+    - {x: -0.0020203742, y: 0.5507192, z: 0.24198627, w: 0}
+    - {x: -0.06402037, y: 0.5607192, z: 0.24798627, w: 0}
+    - {x: 0.059979625, y: 0.5607192, z: 0.24798627, w: 0}
+    - {x: -0.0020203742, y: 0.6640878, z: 0.2243987, w: 0}
+    - {x: -0.07002038, y: 0.6640878, z: 0.2303987, w: 0}
+    - {x: 0.06597963, y: 0.6640878, z: 0.2303987, w: 0}
+    - {x: 0.08370847, y: 0.6206628, z: 0.23873629, w: 0}
+    - {x: -0.087749235, y: 0.6206628, z: 0.23873632, w: 0}
+    bodyCapBLocal:
+    - {x: -0.0020203742, y: 0.6640878, z: 0.24198627, w: 0.112660214}
+    - {x: -0.06802037, y: 0.6640878, z: 0.24798627, w: 0.0774801}
+    - {x: 0.063979626, y: 0.6640878, z: 0.24798627, w: 0.0774801}
+    - {x: -0.0020203742, y: 0.72, z: 0.2243987, w: 0.1081674}
+    - {x: -0.07402037, y: 0.72, z: 0.2303987, w: 0.09127526}
+    - {x: 0.06997962, y: 0.72, z: 0.2303987, w: 0.09127526}
+    - {x: 0.20746402, y: 0.44036037, z: 0.23878735, w: 0.11799946}
+    - {x: -0.21150479, y: 0.44036037, z: 0.23878738, w: 0.11799946}
+    bodyCapSoftnessMeters: 0.006
+    bodyCapSmoothK: 0.026
+    bodyCapMaxSpreadMeters: 0.012
+    bodyCapSpreadGain: 0.28
+    bodyCapNormalBlend: 0.65
+    bodyCapShadeDepthMeters: 0.032
+  - label: Cow0_Group1_Normal30
+    variantIndex: 1
+    groupIndex: 1
+    partnerRootLocalPos: {x: 0.0003811105, y: -0.19354308, z: 0.20603144}
+    partnerRootLocalRot: {x: 0, y: 0.00000013315805, z: 0, w: 1}
+    partnerHipsLocalPos: {x: -3.2159027e-18, y: 0.00032250013, z: 0.00711825}
+    bonePoses:
+    - bone: 0
+      localRotation: {x: 0.8005712, y: 4.3470747e-15, z: 2.1529415e-15, w: 0.59923774}
+    - bone: 7
+      localRotation: {x: -0.09185643, y: 1.051948e-15, z: 1.4962631e-15, w: 0.99577224}
+    - bone: 8
+      localRotation: {x: -0.039585236, y: -1.1615028e-15, z: -9.050498e-16, w: 0.9992162}
+    - bone: 54
+      localRotation: {x: -0.1241892, y: 5.846817e-16, z: 3.307736e-16, w: 0.9922586}
+    - bone: 9
+      localRotation: {x: 0.25725907, y: 3.588489e-15, z: 4.559129e-15, w: 0.96634245}
+    - bone: 1
+      localRotation: {x: 0.91484565, y: -0.37790623, z: 0.054398987, w: 0.13147259}
+    - bone: 3
+      localRotation: {x: 0.05717223, y: 0.00000002094042, z: -0.000000020945281, w: 0.9983643}
+    - bone: 5
+      localRotation: {x: -0.5098532, y: 0.17280759, z: -0.34045488, w: 0.7708941}
+    - bone: 19
+      localRotation: {x: -0.31301013, y: 0.0000016112833, z: -0.00000014503678, w: 0.9497498}
+    - bone: 2
+      localRotation: {x: 0.9148456, y: 0.37790626, z: -0.054398987, w: 0.13147269}
+    - bone: 4
+      localRotation: {x: 0.057172228, y: -2.3737478e-15, z: 3.790204e-16, w: 0.9983643}
+    - bone: 6
+      localRotation: {x: -0.5098531, y: -0.17280756, z: 0.34045485, w: 0.7708942}
+    - bone: 20
+      localRotation: {x: -0.31301022, y: 0.00000028637047, z: -0.00000039498025, w: 0.94974977}
+    - bone: 11
+      localRotation: {x: -0.5287376, y: 0.32910198, z: 0.4138081, w: 0.66399646}
+    - bone: 13
+      localRotation: {x: -0.22637759, y: -0.68615127, z: 0.4939338, w: 0.48371392}
+    - bone: 15
+      localRotation: {x: 0.10069144, y: 0.020121597, z: 0.016986335, w: 0.9945692}
+    - bone: 17
+      localRotation: {x: -0.018827897, y: 0.058046356, z: 0.05626314, w: 0.99654937}
+    - bone: 12
+      localRotation: {x: -0.5287374, y: -0.32910192, z: -0.41380808, w: 0.66399664}
+    - bone: 14
+      localRotation: {x: -0.22637959, y: 0.68615043, z: -0.49393237, w: 0.48371547}
+    - bone: 16
+      localRotation: {x: 0.100691594, y: -0.020121926, z: -0.016987067, w: 0.9945691}
+    - bone: 18
+      localRotation: {x: -0.01882797, y: -0.058045868, z: -0.056262717, w: 0.9965494}
+    unifiedPlugBaseLocal: {x: 0.0003811105, y: 0.49426502, z: 0.13656886}
+    unifiedPlugAxisLocal: {x: 0, y: 0.8660254, z: -0.5}
+    plugLengthMeters: 0.135
+    plugRadiusMeters: 0.017
+    legSpreadDeg: 44.890625
+    socketMode: 2
+    bodyCapCount: 8
+    bodyCapALocal:
+    - {x: 0.00038111422, y: 0.46926504, z: 0.24628137, w: 0}
+    - {x: -0.061618883, y: 0.47926503, z: 0.25228137, w: 0}
+    - {x: 0.062381115, y: 0.47926503, z: 0.25228137, w: 0}
+    - {x: 0.00038111422, y: 0.5854142, z: 0.2286938, w: 0}
+    - {x: -0.06761889, y: 0.5854142, z: 0.2346938, w: 0}
+    - {x: 0.068381116, y: 0.5854142, z: 0.2346938, w: 0}
+    - {x: 0.086109966, y: 0.5419892, z: 0.24303137, w: 0}
+    - {x: -0.08534774, y: 0.5419892, z: 0.24303143, w: 0}
+    bodyCapBLocal:
+    - {x: 0.00038111422, y: 0.5854142, z: 0.24628137, w: 0.112683095}
+    - {x: -0.06561889, y: 0.5854142, z: 0.25228137, w: 0.0909871}
+    - {x: 0.06638111, y: 0.5854142, z: 0.25228137, w: 0.0909871}
+    - {x: 0.00038111422, y: 0.7169395, z: 0.2286938, w: 0.10981622}
+    - {x: -0.071618885, y: 0.7169395, z: 0.2346938, w: 0.090228304}
+    - {x: 0.07238111, y: 0.7169395, z: 0.2346938, w: 0.090228304}
+    - {x: 0.24045017, y: 0.38705862, z: 0.24308242, w: 0.115181185}
+    - {x: -0.23968795, y: 0.38705865, z: 0.24308243, w: 0.115181185}
+    bodyCapSoftnessMeters: 0.006
+    bodyCapSmoothK: 0.026
+    bodyCapMaxSpreadMeters: 0.012
+    bodyCapSpreadGain: 0.28
+    bodyCapNormalBlend: 0.65
+    bodyCapShadeDepthMeters: 0.032
+  - label: PlusXL_Group0_Vertical
+    variantIndex: 2
+    groupIndex: 0
+    partnerRootLocalPos: {x: -0.0013578548, y: -0.14795142, z: 0.20246598}
+    partnerRootLocalRot: {x: 0, y: 0.00000013315805, z: 0, w: 1}
+    partnerHipsLocalPos: {x: -3.2159027e-18, y: 0.00032250013, z: 0.00711825}
+    bonePoses:
+    - bone: 0
+      localRotation: {x: 0.8005712, y: 4.3470747e-15, z: 2.1529415e-15, w: 0.59923774}
+    - bone: 7
+      localRotation: {x: -0.09185643, y: 1.051948e-15, z: 1.4962631e-15, w: 0.99577224}
+    - bone: 8
+      localRotation: {x: -0.039585236, y: -1.1615028e-15, z: -9.050498e-16, w: 0.9992162}
+    - bone: 54
+      localRotation: {x: -0.1241892, y: 5.846817e-16, z: 3.307736e-16, w: 0.9922586}
+    - bone: 9
+      localRotation: {x: 0.25725907, y: 3.588489e-15, z: 4.559129e-15, w: 0.96634245}
+    - bone: 1
+      localRotation: {x: 0.9324403, y: -0.33213404, z: 0.047810156, w: 0.1340011}
+    - bone: 3
+      localRotation: {x: 0.05717223, y: 0.00000002094042, z: -0.000000020945281, w: 0.9983643}
+    - bone: 5
+      localRotation: {x: -0.51965886, y: 0.15187699, z: -0.29921874, w: 0.78572017}
+    - bone: 19
+      localRotation: {x: -0.31301013, y: 0.0000016112833, z: -0.00000014503678, w: 0.9497498}
+    - bone: 2
+      localRotation: {x: 0.9324402, y: 0.33213404, z: -0.047810156, w: 0.13400128}
+    - bone: 4
+      localRotation: {x: 0.057172228, y: -2.3737478e-15, z: 3.790204e-16, w: 0.9983643}
+    - bone: 6
+      localRotation: {x: -0.5196587, y: -0.15187694, z: 0.29921865, w: 0.7857204}
+    - bone: 20
+      localRotation: {x: -0.31301022, y: 0.00000028637047, z: -0.00000039498025, w: 0.94974977}
+    - bone: 11
+      localRotation: {x: -0.5287376, y: 0.32910198, z: 0.4138081, w: 0.66399646}
+    - bone: 13
+      localRotation: {x: -0.2546083, y: -0.6754599, z: 0.5159669, w: 0.46120134}
+    - bone: 15
+      localRotation: {x: 0.10069149, y: 0.020121543, z: 0.016986353, w: 0.9945692}
+    - bone: 17
+      localRotation: {x: -0.018827897, y: 0.058046356, z: 0.05626314, w: 0.99654937}
+    - bone: 12
+      localRotation: {x: -0.5287374, y: -0.32910192, z: -0.41380808, w: 0.66399664}
+    - bone: 14
+      localRotation: {x: -0.2546102, y: 0.67545897, z: -0.51596576, w: 0.46120295}
+    - bone: 16
+      localRotation: {x: 0.10069164, y: -0.020121932, z: -0.016987175, w: 0.9945692}
+    - bone: 18
+      localRotation: {x: -0.01882797, y: -0.058045868, z: -0.056262717, w: 0.9965494}
+    unifiedPlugBaseLocal: {x: -0.0013578548, y: 0.54117066, z: 0.16200338}
+    unifiedPlugAxisLocal: {x: 0, y: -0.20928392, z: -0.9778549}
+    plugLengthMeters: 0.135
+    plugRadiusMeters: 0.017
+    legSpreadDeg: 39.21289
+    socketMode: 1
+    bodyCapCount: 8
+    bodyCapALocal:
+    - {x: -0.0013578511, y: 0.5161707, z: 0.24271591, w: 0}
+    - {x: -0.06335785, y: 0.5261707, z: 0.2487159, w: 0}
+    - {x: 0.06064215, y: 0.5261707, z: 0.2487159, w: 0}
+    - {x: -0.0013578511, y: 0.6310058, z: 0.22512834, w: 0}
+    - {x: -0.06935786, y: 0.6310058, z: 0.23112833, w: 0}
+    - {x: 0.06664215, y: 0.6310058, z: 0.23112833, w: 0}
+    - {x: 0.084371, y: 0.58758086, z: 0.2394659, w: 0}
+    - {x: -0.08708671, y: 0.58758086, z: 0.23946597, w: 0}
+    bodyCapBLocal:
+    - {x: -0.0013578511, y: 0.6310058, z: 0.24271591, w: 0.106681705}
+    - {x: -0.06735785, y: 0.6310058, z: 0.2487159, w: 0.07985759}
+    - {x: 0.064642146, y: 0.6310058, z: 0.2487159, w: 0.07985759}
+    - {x: -0.0013578511, y: 0.72, z: 0.22512834, w: 0.10271294}
+    - {x: -0.07335785, y: 0.72, z: 0.23112833, w: 0.08494735}
+    - {x: 0.07064214, y: 0.72, z: 0.23112833, w: 0.08494735}
+    - {x: 0.22262622, y: 0.41814095, z: 0.23951694, w: 0.11178539}
+    - {x: -0.22534193, y: 0.41814095, z: 0.23951696, w: 0.11178539}
+    bodyCapSoftnessMeters: 0.006
+    bodyCapSmoothK: 0.026
+    bodyCapMaxSpreadMeters: 0.012
+    bodyCapSpreadGain: 0.28
+    bodyCapNormalBlend: 0.65
+    bodyCapShadeDepthMeters: 0.032
+  - label: PlusXL_Group1_Normal30
+    variantIndex: 2
+    groupIndex: 1
+    partnerRootLocalPos: {x: -0.00012625895, y: -0.2167578, z: 0.21029195}
+    partnerRootLocalRot: {x: 0, y: 0.00000013315805, z: 0, w: 1}
+    partnerHipsLocalPos: {x: -3.2159027e-18, y: 0.00032250013, z: 0.00711825}
+    bonePoses:
+    - bone: 0
+      localRotation: {x: 0.8005712, y: 4.3470747e-15, z: 2.1529415e-15, w: 0.59923774}
+    - bone: 7
+      localRotation: {x: -0.09185643, y: 1.051948e-15, z: 1.4962631e-15, w: 0.99577224}
+    - bone: 8
+      localRotation: {x: -0.039585236, y: -1.1615028e-15, z: -9.050498e-16, w: 0.9992162}
+    - bone: 54
+      localRotation: {x: -0.1241892, y: 5.846817e-16, z: 3.307736e-16, w: 0.9922586}
+    - bone: 9
+      localRotation: {x: 0.25725907, y: 3.588489e-15, z: 4.559129e-15, w: 0.96634245}
+    - bone: 1
+      localRotation: {x: 0.9042144, y: -0.40267947, z: 0.0579651, w: 0.12994465}
+    - bone: 3
+      localRotation: {x: 0.05717223, y: 0.00000002094042, z: -0.000000020945281, w: 0.9983643}
+    - bone: 5
+      localRotation: {x: -0.50392836, y: 0.18413581, z: -0.36277306, w: 0.76193565}
+    - bone: 19
+      localRotation: {x: -0.31301013, y: 0.0000016112833, z: -0.00000014503678, w: 0.9497498}
+    - bone: 2
+      localRotation: {x: 0.9042144, y: 0.40267947, z: -0.0579651, w: 0.12994483}
+    - bone: 4
+      localRotation: {x: 0.057172228, y: -2.3737478e-15, z: 3.790204e-16, w: 0.9983643}
+    - bone: 6
+      localRotation: {x: -0.50392824, y: -0.18413576, z: 0.362773, w: 0.76193583}
+    - bone: 20
+      localRotation: {x: -0.31301022, y: 0.00000028637047, z: -0.00000039498025, w: 0.94974977}
+    - bone: 11
+      localRotation: {x: -0.5287376, y: 0.32910198, z: 0.4138081, w: 0.66399646}
+    - bone: 13
+      localRotation: {x: -0.22637759, y: -0.68615127, z: 0.4939338, w: 0.48371392}
+    - bone: 15
+      localRotation: {x: 0.10069144, y: 0.020121597, z: 0.016986335, w: 0.9945692}
+    - bone: 17
+      localRotation: {x: -0.018827897, y: 0.058046356, z: 0.05626314, w: 0.99654937}
+    - bone: 12
+      localRotation: {x: -0.5287374, y: -0.32910192, z: -0.41380808, w: 0.66399664}
+    - bone: 14
+      localRotation: {x: -0.22637959, y: 0.68615043, z: -0.49393237, w: 0.48371547}
+    - bone: 16
+      localRotation: {x: 0.100691594, y: -0.020121926, z: -0.016987067, w: 0.9945691}
+    - bone: 18
+      localRotation: {x: -0.01882797, y: -0.058045868, z: -0.056262717, w: 0.9965494}
+    unifiedPlugBaseLocal: {x: -0.00012625895, y: 0.47053632, z: 0.14082937}
+    unifiedPlugAxisLocal: {x: 0, y: 0.8660254, z: -0.5}
+    plugLengthMeters: 0.135
+    plugRadiusMeters: 0.017
+    legSpreadDeg: 48.01172
+    socketMode: 2
+    bodyCapCount: 8
+    bodyCapALocal:
+    - {x: -0.00012625523, y: 0.44553638, z: 0.25054187, w: 0}
+    - {x: -0.062126253, y: 0.45553637, z: 0.25654188, w: 0}
+    - {x: 0.061873745, y: 0.45553637, z: 0.25654188, w: 0}
+    - {x: -0.00012625523, y: 0.5621994, z: 0.23295431, w: 0}
+    - {x: -0.06812626, y: 0.5621994, z: 0.2389543, w: 0}
+    - {x: 0.067873746, y: 0.5621994, z: 0.2389543, w: 0}
+    - {x: 0.0856026, y: 0.5187745, z: 0.24729188, w: 0}
+    - {x: -0.08585511, y: 0.5187745, z: 0.24729194, w: 0}
+    bodyCapBLocal:
+    - {x: -0.00012625523, y: 0.5621994, z: 0.25054187, w: 0.106034175}
+    - {x: -0.06612626, y: 0.5621994, z: 0.25654188, w: 0.08616014}
+    - {x: 0.06587374, y: 0.5621994, z: 0.25654188, w: 0.08616014}
+    - {x: -0.00012625523, y: 0.69372475, z: 0.23295431, w: 0.11036018}
+    - {x: -0.072126254, y: 0.69372475, z: 0.2389543, w: 0.082115985}
+    - {x: 0.07187374, y: 0.69372475, z: 0.2389543, w: 0.082115985}
+    - {x: 0.24814928, y: 0.37247694, z: 0.24734299, w: 0.109181195}
+    - {x: -0.2484018, y: 0.37247694, z: 0.24734299, w: 0.109181195}
+    bodyCapSoftnessMeters: 0.006
+    bodyCapSmoothK: 0.026
+    bodyCapMaxSpreadMeters: 0.012
+    bodyCapSpreadGain: 0.28
+    bodyCapNormalBlend: 0.65
+    bodyCapShadeDepthMeters: 0.032
+  motionEntries:
+  - variantIndex: 0
+    motionIndex: 0
+    groupIndex: 0
+    motionName: PZ1_Kneel_001
+    hipsZShiftMeters: 0.0012586163
+    hipsZAmpScale: 1
+    clipMaxHipsZLocal: 0
+    lockPeakBreastForeAftOnly: 0
+    peakSolvedUnderLiftMeters: 0.011
+    peakHipsXLocal: 0
+    peakUpperBonePoses: []
+    enableLateralPartnerGuard: 0
+    lateralShoulderRetractMeters: 0
+    lateralElbowFlexDeg: 0
+    lateralPumpSpanMeters: 0
+    lateralPumpWave25: []
+    enableBodyContourSquish: 1
+    handStopMarginMeters: 0.0045
+  - variantIndex: 0
+    motionIndex: 1
+    groupIndex: 0
+    motionName: PZ1_Kneel_002
+    hipsZShiftMeters: 0
+    hipsZAmpScale: 1
+    clipMaxHipsZLocal: 0
+    lockPeakBreastForeAftOnly: 1
+    peakSolvedUnderLiftMeters: 0.035852917
+    peakHipsXLocal: -0.0014718686
+    peakUpperBonePoses:
+    - bone: 7
+      localRotation: {x: 0.0531812, y: 0.004102826, z: -0.010845169, w: 0.99851763}
+    - bone: 8
+      localRotation: {x: -0.2311392, y: -0.0025717616, z: -0.0006404519, w: 0.9729171}
+    - bone: 9
+      localRotation: {x: 0.16046757, y: 0.010427505, z: 0.009063676, w: 0.98694444}
+    - bone: 10
+      localRotation: {x: 0.052015185, y: 0.019383162, z: 0.10948384, w: 0.99243736}
+    - bone: 11
+      localRotation: {x: 0.5342034, y: -0.50317955, z: -0.45347235, w: -0.50576675}
+    - bone: 13
+      localRotation: {x: 0.493702, y: 0.3530665, z: 0.24628368, w: -0.7556101}
+    - bone: 15
+      localRotation: {x: -0.12135522, y: 0.056457706, z: 0.92235434, w: 0.3624197}
+    - bone: 17
+      localRotation: {x: 0.14410654, y: 0.11480544, z: 0.027329091, w: 0.98249996}
+    - bone: 12
+      localRotation: {x: 0.5342034, y: 0.50317967, z: 0.45347217, w: -0.50576675}
+    - bone: 14
+      localRotation: {x: 0.48148245, y: -0.36105677, z: -0.26151666, w: -0.7546004}
+    - bone: 16
+      localRotation: {x: 0.1253695, y: 0.053106036, z: 0.9243457, w: -0.35643706}
+    - bone: 18
+      localRotation: {x: 0.1446921, y: -0.11349298, z: -0.027116265, w: 0.98257226}
+    enableLateralPartnerGuard: 0
+    lateralShoulderRetractMeters: 0
+    lateralElbowFlexDeg: 0
+    lateralPumpSpanMeters: 0
+    lateralPumpWave25: []
+    enableBodyContourSquish: 0
+    handStopMarginMeters: 0.0045
+  - variantIndex: 0
+    motionIndex: 2
+    groupIndex: 1
+    motionName: PZ1_Kneel_003
+    hipsZShiftMeters: 0.01195511
+    hipsZAmpScale: 1
+    clipMaxHipsZLocal: -0.0008755326
+    lockPeakBreastForeAftOnly: 0
+    peakSolvedUnderLiftMeters: 0.011
+    peakHipsXLocal: 0
+    peakUpperBonePoses: []
+    enableLateralPartnerGuard: 0
+    lateralShoulderRetractMeters: 0
+    lateralElbowFlexDeg: 0
+    lateralPumpSpanMeters: 0
+    lateralPumpWave25: []
+    enableBodyContourSquish: 0
+    handStopMarginMeters: 0.0045
+  - variantIndex: 0
+    motionIndex: 3
+    groupIndex: 1
+    motionName: PZ1_Kneel_004
+    hipsZShiftMeters: 0
+    hipsZAmpScale: 1
+    clipMaxHipsZLocal: 0.0080764
+    lockPeakBreastForeAftOnly: 0
+    peakSolvedUnderLiftMeters: 0.011
+    peakHipsXLocal: 0
+    peakUpperBonePoses: []
+    enableLateralPartnerGuard: 0
+    lateralShoulderRetractMeters: 0
+    lateralElbowFlexDeg: 0
+    lateralPumpSpanMeters: 0
+    lateralPumpWave25: []
+    enableBodyContourSquish: 0
+    handStopMarginMeters: 0.0045
+  - variantIndex: 0
+    motionIndex: 4
+    groupIndex: 1
+    motionName: PZ1_Kneel_005_Alt03
+    hipsZShiftMeters: 0.04830837
+    hipsZAmpScale: 1
+    clipMaxHipsZLocal: -0.040145844
+    lockPeakBreastForeAftOnly: 0
+    peakSolvedUnderLiftMeters: 0.011
+    peakHipsXLocal: 0
+    peakUpperBonePoses: []
+    enableLateralPartnerGuard: 0
+    lateralShoulderRetractMeters: 0
+    lateralElbowFlexDeg: 0
+    lateralPumpSpanMeters: 0
+    lateralPumpWave25: []
+    enableBodyContourSquish: 1
+    handStopMarginMeters: 0.0045
+  - variantIndex: 0
+    motionIndex: 5
+    groupIndex: 1
+    motionName: PZ1_Kneel_006_Hasami_ArmSqueeze
+    hipsZShiftMeters: 0.056064475
+    hipsZAmpScale: 0.2
+    clipMaxHipsZLocal: -0.041691005
+    lockPeakBreastForeAftOnly: 0
+    peakSolvedUnderLiftMeters: 0.011
+    peakHipsXLocal: 0
+    peakUpperBonePoses: []
+    enableLateralPartnerGuard: 1
+    lateralShoulderRetractMeters: 0.008
+    lateralElbowFlexDeg: 10
+    lateralPumpSpanMeters: 0.019
+    lateralPumpWave25:
+    - 0
+    - 0.10967819
+    - 0.33559817
+    - 0.5624277
+    - 0.768127
+    - 0.93561214
+    - 0.999891
+    - 0.923313
+    - 0.74761456
+    - 0.5394727
+    - 0.31427497
+    - 0.09636882
+    - 0.00018216198
+    - 0.10993861
+    - 0.3358727
+    - 0.562674
+    - 0.76832265
+    - 0.9357571
+    - 1
+    - 0.92343426
+    - 0.7477563
+    - 0.5396016
+    - 0.31433588
+    - 0.09631879
+    - 0
+    enableBodyContourSquish: 0
+    handStopMarginMeters: 0.0045
+  - variantIndex: 1
+    motionIndex: 0
+    groupIndex: 0
+    motionName: PZ1_Kneel_001
+    hipsZShiftMeters: 0.0012586163
+    hipsZAmpScale: 1
+    clipMaxHipsZLocal: 0
+    lockPeakBreastForeAftOnly: 0
+    peakSolvedUnderLiftMeters: 0.011
+    peakHipsXLocal: 0
+    peakUpperBonePoses: []
+    enableLateralPartnerGuard: 0
+    lateralShoulderRetractMeters: 0
+    lateralElbowFlexDeg: 0
+    lateralPumpSpanMeters: 0
+    lateralPumpWave25: []
+    enableBodyContourSquish: 0
+    handStopMarginMeters: 0.0045
+  - variantIndex: 1
+    motionIndex: 1
+    groupIndex: 0
+    motionName: PZ1_Kneel_002
+    hipsZShiftMeters: 0
+    hipsZAmpScale: 1
+    clipMaxHipsZLocal: 0
+    lockPeakBreastForeAftOnly: 1
+    peakSolvedUnderLiftMeters: 0.036692344
+    peakHipsXLocal: -0.0014718686
+    peakUpperBonePoses:
+    - bone: 7
+      localRotation: {x: 0.0531812, y: 0.004102826, z: -0.010845169, w: 0.99851763}
+    - bone: 8
+      localRotation: {x: -0.2311392, y: -0.0025717616, z: -0.0006404519, w: 0.9729171}
+    - bone: 9
+      localRotation: {x: 0.16046757, y: 0.010427505, z: 0.009063676, w: 0.98694444}
+    - bone: 10
+      localRotation: {x: 0.052015185, y: 0.019383162, z: 0.10948384, w: 0.99243736}
+    - bone: 11
+      localRotation: {x: 0.5342034, y: -0.50317955, z: -0.45347235, w: -0.50576675}
+    - bone: 13
+      localRotation: {x: 0.493702, y: 0.3530665, z: 0.24628368, w: -0.7556101}
+    - bone: 15
+      localRotation: {x: -0.12135522, y: 0.056457706, z: 0.92235434, w: 0.3624197}
+    - bone: 17
+      localRotation: {x: 0.14410654, y: 0.11480544, z: 0.027329091, w: 0.98249996}
+    - bone: 12
+      localRotation: {x: 0.5342034, y: 0.50317967, z: 0.45347217, w: -0.50576675}
+    - bone: 14
+      localRotation: {x: 0.48148245, y: -0.36105677, z: -0.26151666, w: -0.7546004}
+    - bone: 16
+      localRotation: {x: 0.1253695, y: 0.053106036, z: 0.9243457, w: -0.35643706}
+    - bone: 18
+      localRotation: {x: 0.1446921, y: -0.11349298, z: -0.027116265, w: 0.98257226}
+    enableLateralPartnerGuard: 0
+    lateralShoulderRetractMeters: 0
+    lateralElbowFlexDeg: 0
+    lateralPumpSpanMeters: 0
+    lateralPumpWave25: []
+    enableBodyContourSquish: 0
+    handStopMarginMeters: 0.0045
+  - variantIndex: 1
+    motionIndex: 2
+    groupIndex: 1
+    motionName: PZ1_Kneel_003
+    hipsZShiftMeters: 0.01195511
+    hipsZAmpScale: 1
+    clipMaxHipsZLocal: -0.0008755326
+    lockPeakBreastForeAftOnly: 0
+    peakSolvedUnderLiftMeters: 0.011
+    peakHipsXLocal: 0
+    peakUpperBonePoses: []
+    enableLateralPartnerGuard: 0
+    lateralShoulderRetractMeters: 0
+    lateralElbowFlexDeg: 0
+    lateralPumpSpanMeters: 0
+    lateralPumpWave25: []
+    enableBodyContourSquish: 0
+    handStopMarginMeters: 0.0045
+  - variantIndex: 1
+    motionIndex: 3
+    groupIndex: 1
+    motionName: PZ1_Kneel_004
+    hipsZShiftMeters: 0
+    hipsZAmpScale: 1
+    clipMaxHipsZLocal: 0.0080764
+    lockPeakBreastForeAftOnly: 0
+    peakSolvedUnderLiftMeters: 0.011
+    peakHipsXLocal: 0
+    peakUpperBonePoses: []
+    enableLateralPartnerGuard: 0
+    lateralShoulderRetractMeters: 0
+    lateralElbowFlexDeg: 0
+    lateralPumpSpanMeters: 0
+    lateralPumpWave25: []
+    enableBodyContourSquish: 0
+    handStopMarginMeters: 0.0045
+  - variantIndex: 1
+    motionIndex: 4
+    groupIndex: 1
+    motionName: PZ1_Kneel_005_Alt03
+    hipsZShiftMeters: 0.04830837
+    hipsZAmpScale: 1
+    clipMaxHipsZLocal: -0.040145844
+    lockPeakBreastForeAftOnly: 0
+    peakSolvedUnderLiftMeters: 0.011
+    peakHipsXLocal: 0
+    peakUpperBonePoses: []
+    enableLateralPartnerGuard: 0
+    lateralShoulderRetractMeters: 0
+    lateralElbowFlexDeg: 0
+    lateralPumpSpanMeters: 0
+    lateralPumpWave25: []
+    enableBodyContourSquish: 0
+    handStopMarginMeters: 0.0045
+  - variantIndex: 1
+    motionIndex: 5
+    groupIndex: 1
+    motionName: PZ1_Kneel_006_Hasami_ArmSqueeze
+    hipsZShiftMeters: 0.056064475
+    hipsZAmpScale: 0.2
+    clipMaxHipsZLocal: -0.041691005
+    lockPeakBreastForeAftOnly: 0
+    peakSolvedUnderLiftMeters: 0.011
+    peakHipsXLocal: 0
+    peakUpperBonePoses: []
+    enableLateralPartnerGuard: 1
+    lateralShoulderRetractMeters: 0.008
+    lateralElbowFlexDeg: 10
+    lateralPumpSpanMeters: 0.019
+    lateralPumpWave25:
+    - 0
+    - 0.10967819
+    - 0.33559817
+    - 0.5624277
+    - 0.768127
+    - 0.93561214
+    - 0.999891
+    - 0.923313
+    - 0.74761456
+    - 0.5394727
+    - 0.31427497
+    - 0.09636882
+    - 0.00018216198
+    - 0.10993861
+    - 0.3358727
+    - 0.562674
+    - 0.76832265
+    - 0.9357571
+    - 1
+    - 0.92343426
+    - 0.7477563
+    - 0.5396016
+    - 0.31433588
+    - 0.09631879
+    - 0
+    enableBodyContourSquish: 0
+    handStopMarginMeters: 0.0045
+  - variantIndex: 2
+    motionIndex: 0
+    groupIndex: 0
+    motionName: PZ1_Kneel_001
+    hipsZShiftMeters: 0.001273389
+    hipsZAmpScale: 1
+    clipMaxHipsZLocal: 0
+    lockPeakBreastForeAftOnly: 0
+    peakSolvedUnderLiftMeters: 0.011
+    peakHipsXLocal: 0
+    peakUpperBonePoses: []
+    enableLateralPartnerGuard: 0
+    lateralShoulderRetractMeters: 0
+    lateralElbowFlexDeg: 0
+    lateralPumpSpanMeters: 0
+    lateralPumpWave25: []
+    enableBodyContourSquish: 1
+    handStopMarginMeters: 0.002
+  - variantIndex: 2
+    motionIndex: 1
+    groupIndex: 0
+    motionName: PZ1_Kneel_002
+    hipsZShiftMeters: 0
+    hipsZAmpScale: 1
+    clipMaxHipsZLocal: 0
+    lockPeakBreastForeAftOnly: 1
+    peakSolvedUnderLiftMeters: 0.03966809
+    peakHipsXLocal: -0.0014602868
+    peakUpperBonePoses:
+    - bone: 7
+      localRotation: {x: 0.0510206, y: 0.009042725, z: -0.01604387, w: 0.99852777}
+    - bone: 8
+      localRotation: {x: -0.23113927, y: -0.0039010942, z: -0.0016379952, w: 0.9729115}
+    - bone: 9
+      localRotation: {x: 0.16075426, y: 0.0074723363, z: 0.007725343, w: 0.986936}
+    - bone: 10
+      localRotation: {x: 0.032306135, y: 0.01537028, z: 0.088053554, w: 0.99547315}
+    - bone: 11
+      localRotation: {x: 0.5342035, y: -0.50317943, z: -0.45347223, w: -0.5057668}
+    - bone: 13
+      localRotation: {x: 0.49278295, y: 0.35012457, z: 0.2525525, w: -0.75550973}
+    - bone: 15
+      localRotation: {x: -0.11381264, y: 0.056047276, z: 0.9266261, w: 0.35393435}
+    - bone: 17
+      localRotation: {x: 0.15061095, y: 0.111644104, z: 0.037245803, w: 0.9815624}
+    - bone: 12
+      localRotation: {x: 0.5342037, y: 0.5031794, z: 0.45347214, w: -0.50576675}
+    - bone: 14
+      localRotation: {x: 0.4806658, y: -0.35845572, z: -0.26745987, w: -0.75427794}
+    - bone: 16
+      localRotation: {x: 0.1181321, y: 0.0526184, z: 0.9283253, w: -0.34855187}
+    - bone: 18
+      localRotation: {x: 0.15155496, y: -0.110219866, z: -0.037316225, w: 0.9815754}
+    enableLateralPartnerGuard: 0
+    lateralShoulderRetractMeters: 0
+    lateralElbowFlexDeg: 0
+    lateralPumpSpanMeters: 0
+    lateralPumpWave25: []
+    enableBodyContourSquish: 1
+    handStopMarginMeters: 0.002
+  - variantIndex: 2
+    motionIndex: 2
+    groupIndex: 1
+    motionName: PZ1_Kneel_003
+    hipsZShiftMeters: 0.01195511
+    hipsZAmpScale: 1
+    clipMaxHipsZLocal: -0.0008755326
+    lockPeakBreastForeAftOnly: 0
+    peakSolvedUnderLiftMeters: 0.011
+    peakHipsXLocal: 0
+    peakUpperBonePoses: []
+    enableLateralPartnerGuard: 0
+    lateralShoulderRetractMeters: 0
+    lateralElbowFlexDeg: 0
+    lateralPumpSpanMeters: 0
+    lateralPumpWave25: []
+    enableBodyContourSquish: 1
+    handStopMarginMeters: 0.0045
+  - variantIndex: 2
+    motionIndex: 3
+    groupIndex: 1
+    motionName: PZ1_Kneel_004
+    hipsZShiftMeters: 0
+    hipsZAmpScale: 1
+    clipMaxHipsZLocal: 0.0080764
+    lockPeakBreastForeAftOnly: 0
+    peakSolvedUnderLiftMeters: 0.011
+    peakHipsXLocal: 0
+    peakUpperBonePoses: []
+    enableLateralPartnerGuard: 0
+    lateralShoulderRetractMeters: 0
+    lateralElbowFlexDeg: 0
+    lateralPumpSpanMeters: 0
+    lateralPumpWave25: []
+    enableBodyContourSquish: 1
+    handStopMarginMeters: 0.0045
+  - variantIndex: 2
+    motionIndex: 4
+    groupIndex: 1
+    motionName: PZ1_Kneel_005_Alt03
+    hipsZShiftMeters: 0.04830837
+    hipsZAmpScale: 1
+    clipMaxHipsZLocal: -0.040145844
+    lockPeakBreastForeAftOnly: 0
+    peakSolvedUnderLiftMeters: 0.011
+    peakHipsXLocal: 0
+    peakUpperBonePoses: []
+    enableLateralPartnerGuard: 0
+    lateralShoulderRetractMeters: 0
+    lateralElbowFlexDeg: 0
+    lateralPumpSpanMeters: 0
+    lateralPumpWave25: []
+    enableBodyContourSquish: 1
+    handStopMarginMeters: 0.0045
+  - variantIndex: 2
+    motionIndex: 5
+    groupIndex: 1
+    motionName: PZ1_Kneel_006_Hasami_ArmSqueeze
+    hipsZShiftMeters: 0.056064475
+    hipsZAmpScale: 0.2
+    clipMaxHipsZLocal: -0.041691005
+    lockPeakBreastForeAftOnly: 0
+    peakSolvedUnderLiftMeters: 0.011
+    peakHipsXLocal: 0
+    peakUpperBonePoses: []
+    enableLateralPartnerGuard: 1
+    lateralShoulderRetractMeters: 0.008
+    lateralElbowFlexDeg: 10
+    lateralPumpSpanMeters: 0.019
+    lateralPumpWave25:
+    - 0
+    - 0.10967819
+    - 0.33559817
+    - 0.5624277
+    - 0.768127
+    - 0.93561214
+    - 0.999891
+    - 0.923313
+    - 0.74761456
+    - 0.5394727
+    - 0.31427497
+    - 0.09636882
+    - 0.00018216198
+    - 0.10993861
+    - 0.3358727
+    - 0.562674
+    - 0.76832265
+    - 0.9357571
+    - 1
+    - 0.92343426
+    - 0.7477563
+    - 0.5396016
+    - 0.31433588
+    - 0.09631879
+    - 0
+    enableBodyContourSquish: 1
+    handStopMarginMeters: 0.0045
 --- !u!1 &4385804957261992524 stripped
 GameObject:
   m_CorrespondingSourceObject: {fileID: 827075974287967996, guid: 8dae3751877050640892fda95bde8d7f, type: 3}

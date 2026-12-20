@@ -438,6 +438,9 @@ namespace VRGame.Editor.PipelineTools
                     selfHandBhv.enableSupineFloorGuard = isSupineState;
                     selfHandBhv.enableSeizaSupinePartner = isSeizaWSitState;
                     selfHandBhv.seizaMotionIndex = isSeizaWSitState ? sp.MotionIndex : 0;
+                    bool isKneelNormalState = sp.PostureMode == 0 && sp.MotionIndex >= 0 && sp.MotionIndex <= 5;
+                    selfHandBhv.enableKneelUprightPartner = isKneelNormalState;
+                    selfHandBhv.kneelMotionIndex = isKneelNormalState ? sp.MotionIndex : 0;
                     // Kneel (PostureMode == 0): Motions 1&2 = Vertical, Motions 3+ = Normal
                     // Seiza (PostureMode == 1) & Supine (PostureMode == 3): All Motions = Normal
                     selfHandBhv.cleavageSocketMode = (sp.PostureMode == 0 && sp.MotionIndex < 2)
@@ -519,6 +522,18 @@ namespace VRGame.Editor.PipelineTools
                 if (!seizaPartnerCtrl.isCalibrated || seizaPartnerCtrl.motionEntries == null || seizaPartnerCtrl.motionEntries.Length < 21)
                 {
                     Debug.LogWarning("MOTION_INTEGRATION_WARN: SeizaSupinePartnerController is not calibrated yet; run SupinePartnerPlacementTool.BakeSeizaWSitClipsBatch.");
+                }
+                var kneelPartnerCtrl = prefabRoot.GetComponent<KneelUprightPartnerController>();
+                if (kneelPartnerCtrl == null) kneelPartnerCtrl = prefabRoot.AddComponent<KneelUprightPartnerController>();
+                kneelPartnerCtrl.animator = baseAnim;
+                kneelPartnerCtrl.softBody = rigCtrl.softBody;
+                kneelPartnerCtrl.handRig = rigCtrl;
+                kneelPartnerCtrl.gpz = gpzBridge;
+                if (kneelPartnerCtrl.partnerPrefab == null)
+                    kneelPartnerCtrl.partnerPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/GameCharacters/SuperheroMale/Superhero_Male_HeadlessNoShorts_v02.prefab");
+                if (!kneelPartnerCtrl.isCalibrated || kneelPartnerCtrl.motionEntries == null || kneelPartnerCtrl.motionEntries.Length < 18)
+                {
+                    Debug.LogWarning("MOTION_INTEGRATION_WARN: KneelUprightPartnerController is not calibrated yet; run SupinePartnerPlacementTool.CalibrateAndWireKneelRuntimeBatch.");
                 }
                 // Sync GPZOpenXRContactBridge anti-overdent, zero-blotch & cleavage socket defaults onto Milltina_Base.prefab
                 gpzBridge.enableCleavageDent = true;
@@ -884,6 +899,9 @@ namespace VRGame.Editor.PipelineTools
                     selfHandBhv.enableSupineFloorGuard = isSupineState;
                     selfHandBhv.enableSeizaSupinePartner = isSeizaWSitState;
                     selfHandBhv.seizaMotionIndex = isSeizaWSitState ? sp.MotionIndex : 0;
+                    bool isKneelNormalState = sp.PostureMode == 0 && sp.MotionIndex >= 0 && sp.MotionIndex <= 5;
+                    selfHandBhv.enableKneelUprightPartner = isKneelNormalState;
+                    selfHandBhv.kneelMotionIndex = isKneelNormalState ? sp.MotionIndex : 0;
                     // Kneel (PostureMode == 0): Motions 1&2 = Vertical, Motions 3+ = Normal
                     // Seiza (PostureMode == 1) & Supine (PostureMode == 3): All Motions = Normal
                     selfHandBhv.cleavageSocketMode = (sp.PostureMode == 0 && sp.MotionIndex < 2)
@@ -966,6 +984,18 @@ namespace VRGame.Editor.PipelineTools
                 if (!seizaPartnerCtrl.isCalibrated || seizaPartnerCtrl.motionEntries == null || seizaPartnerCtrl.motionEntries.Length < 21)
                 {
                     Debug.LogWarning("MOTION_INTEGRATION_WARN: SeizaSupinePartnerController is not calibrated yet; run SupinePartnerPlacementTool.BakeSeizaWSitClipsBatch.");
+                }
+                var kneelPartnerCtrl = prefabRoot.GetComponent<KneelUprightPartnerController>();
+                if (kneelPartnerCtrl == null) kneelPartnerCtrl = prefabRoot.AddComponent<KneelUprightPartnerController>();
+                kneelPartnerCtrl.animator = baseAnim;
+                kneelPartnerCtrl.softBody = rigCtrl.softBody;
+                kneelPartnerCtrl.handRig = rigCtrl;
+                kneelPartnerCtrl.gpz = gpzBridge;
+                if (kneelPartnerCtrl.partnerPrefab == null)
+                    kneelPartnerCtrl.partnerPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/GameCharacters/SuperheroMale/Superhero_Male_HeadlessNoShorts_v02.prefab");
+                if (!kneelPartnerCtrl.isCalibrated || kneelPartnerCtrl.motionEntries == null || kneelPartnerCtrl.motionEntries.Length < 18)
+                {
+                    Debug.LogWarning("MOTION_INTEGRATION_WARN: KneelUprightPartnerController is not calibrated yet; run SupinePartnerPlacementTool.CalibrateAndWireKneelRuntimeBatch.");
                 }
                 // Sync GPZOpenXRContactBridge anti-overdent, zero-blotch & cleavage socket defaults onto Milltina_Base.prefab
                 gpzBridge.enableCleavageDent = true;

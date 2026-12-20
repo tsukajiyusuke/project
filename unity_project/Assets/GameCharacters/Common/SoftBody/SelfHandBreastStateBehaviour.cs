@@ -54,6 +54,10 @@ namespace VRGame.SoftBody
         public bool enableSeizaSupinePartner = false;
         [Range(0, 6)] public int seizaMotionIndex = 0;
 
+        [Header("Optional Kneel (通常01系, PostureMode=0, MotionIndex=0..5) Upright 90deg + 3D Body-Contour Standing Partner Mode")]
+        public bool enableKneelUprightPartner = false;
+        [Range(0, 5)] public int kneelMotionIndex = 0;
+
         [Header("Optional Per-State Hand/Arm Contact Mode Override")]
         public bool overrideContactMode = false;
         public HandContactMode stateContactMode = HandContactMode.BreastSurfaceSocketIK;
@@ -74,6 +78,7 @@ namespace VRGame.SoftBody
         private GPZOpenXRContactBridge _cachedGpz;
         private AllFoursUpperBodyPostureController _cachedAllFours;
         private SeizaSupinePartnerController _cachedSeizaPartner;
+        private KneelUprightPartnerController _cachedKneelPartner;
 
         private SelfHandBreastRigController Resolve(Animator animator)
         {
@@ -102,7 +107,20 @@ namespace VRGame.SoftBody
                 _cachedSeizaPartner = animator.GetComponentInParent<SeizaSupinePartnerController>()
                                    ?? animator.GetComponentInChildren<SeizaSupinePartnerController>(true);
             }
+            if (_cachedKneelPartner == null && animator != null)
+            {
+                _cachedKneelPartner = animator.GetComponentInParent<KneelUprightPartnerController>()
+                                   ?? animator.GetComponentInChildren<KneelUprightPartnerController>(true);
+            }
             return _cachedCtrl;
+        }
+
+        private void ClearActiveKneelPartnerIfNeeded()
+        {
+            if (_cachedKneelPartner != null && _cachedKneelPartner.KneelPartnerActive)
+            {
+                _cachedKneelPartner.ForceClearKneelStates(false);
+            }
         }
 
         private void ClearActiveSeizaPartnerIfNeeded()
@@ -146,7 +164,7 @@ namespace VRGame.SoftBody
 
             if (enableSupinePartnerGrabSqueeze)
             {
-                if (isEnteringOrDestinationState) { ClearActiveAllFoursIfNeeded(); ClearActiveSeizaPartnerIfNeeded(); }
+                if (isEnteringOrDestinationState) { ClearActiveAllFoursIfNeeded(); ClearActiveSeizaPartnerIfNeeded(); ClearActiveKneelPartnerIfNeeded(); }
                 ctrl.SetInteractionTargets(0f, 0f, 0f, 0f, blendSpeed, 0f, 0f, cleavageSocketMode);
                 SyncSupineFloorGuardOwnership(ctrl, animator, layerIndex);
                 ctrl.ClearContactModeOverride();
@@ -189,7 +207,7 @@ namespace VRGame.SoftBody
 
             if (enableAllFoursPosture)
             {
-                if (isEnteringOrDestinationState) ClearActiveSeizaPartnerIfNeeded();
+                if (isEnteringOrDestinationState) { ClearActiveSeizaPartnerIfNeeded(); ClearActiveKneelPartnerIfNeeded(); }
                 if (_cachedAllFours != null)
                 {
                     _cachedAllFours.SyncAllFoursStateUpdate(
@@ -213,6 +231,7 @@ namespace VRGame.SoftBody
             {
                 ClearActiveAllFoursIfNeeded();
                 if (!enableSeizaSupinePartner) ClearActiveSeizaPartnerIfNeeded();
+                if (!enableKneelUprightPartner) ClearActiveKneelPartnerIfNeeded();
             }
 
             if (enableExternalBreastGrab)
@@ -278,6 +297,14 @@ namespace VRGame.SoftBody
                     _cachedSeizaPartner.StepPreSoftBody(0f);
                 }
             }
+            if (enableKneelUprightPartner && _cachedKneelPartner != null)
+            {
+                _cachedKneelPartner.SyncKneelStateUpdate(this, kneelMotionIndex, stateNormTime);
+                if (!Application.isPlaying)
+                {
+                    _cachedKneelPartner.StepPreSoftBody(0f);
+                }
+            }
         }
 
         public override void OnStateEnter(Animator animator, AnimatorStateInfo stateInfo, int layerIndex)
@@ -292,6 +319,10 @@ namespace VRGame.SoftBody
             if (enableSeizaSupinePartner && _cachedSeizaPartner != null)
             {
                 _cachedSeizaPartner.RegisterSeizaStateEnter(this, seizaMotionIndex);
+            }
+            if (enableKneelUprightPartner && _cachedKneelPartner != null)
+            {
+                _cachedKneelPartner.RegisterKneelStateEnter(this, kneelMotionIndex, stateInfo.normalizedTime);
             }
             PushTargets(ctrl, animator, layerIndex, stateInfo.normalizedTime, isEnteringOrDestinationState: true);
         }
@@ -324,6 +355,10 @@ namespace VRGame.SoftBody
             if (enableSeizaSupinePartner && _cachedSeizaPartner != null)
             {
                 _cachedSeizaPartner.UnregisterSeizaStateExit(this);
+            }
+            if (enableKneelUprightPartner && _cachedKneelPartner != null)
+            {
+                _cachedKneelPartner.UnregisterKneelStateExit(this);
             }
             if (enableSupineFloorGuard && ctrl != null)
             {
