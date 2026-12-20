@@ -1249,11 +1249,11 @@ namespace VRGame.Editor.PipelineTools
                         gpz.ApplyGPZContactsToRenderer();
                         if (gpz.LastDentActive) dentFrames++;
 
-                        // 2x2 tiles: Top-Left=Right Side, Top-Right=Front-3/4, Bottom-Left=Head-Side Close, Bottom-Right=Top-Down Cleavage
+                        // 2x2 tiles: Top-Left=Right Side, Top-Right=Front-3/4, Bottom-Left=Right Head-Side Close, Bottom-Right=Left Head-Side High-3/4 Close
                         RenderPanel(0, panelH, tgtSide, 90f, 18f, 1.38f);
                         RenderPanel(panelW, panelH, tgtSide, 42f, 24f, 1.38f);
                         RenderPanel(0, 0, tgtClose, -135f, 24f, 0.92f);
-                        RenderPanel(panelW, 0, tgtClose, 0f, 76f, 0.72f);
+                        RenderPanel(panelW, 0, tgtClose, 145f, 34f, 0.85f);
 
                         combined.SetPixels(0, panelH * 2, outW, headerH, headerPixels);
                         LipsyncPipelineTool.DrawPixelTextTopDown(
