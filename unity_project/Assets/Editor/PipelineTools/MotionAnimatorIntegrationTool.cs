@@ -375,7 +375,8 @@ namespace VRGame.Editor.PipelineTools
                     selfHandBhv.stateContactMode = HandContactMode.BreastSurfaceSocketIK;
                     selfHandBhv.enableExternalBreastGrab = false;
                     selfHandBhv.enableAllFoursPosture = false;
-                    selfHandBhv.cleavageSocketMode = CleavageSocketMode.Normal;
+                    selfHandBhv.enableForearmLegGrabPartner = true;
+                    selfHandBhv.cleavageSocketMode = CleavageSocketMode.Vertical;
                 }
                 else if (IsSupinePartnerGrabState(sp.PostureMode, sp.MotionIndex, sp.StateName))
                 {
@@ -541,6 +542,13 @@ namespace VRGame.Editor.PipelineTools
                 {
                     Debug.LogWarning("MOTION_INTEGRATION_WARN: KneelUprightPartnerController is not calibrated yet; run SupinePartnerPlacementTool.CalibrateAndWireKneelRuntimeBatch.");
                 }
+                var forearmLegGrabCtrl = prefabRoot.GetComponent<ForearmLegGrabPartnerController>();
+                if (forearmLegGrabCtrl == null) forearmLegGrabCtrl = prefabRoot.AddComponent<ForearmLegGrabPartnerController>();
+                forearmLegGrabCtrl.animator = baseAnim;
+                forearmLegGrabCtrl.softBody = rigCtrl.softBody;
+                forearmLegGrabCtrl.gpz = gpzBridge;
+                if (forearmLegGrabCtrl.partnerPrefab == null)
+                    forearmLegGrabCtrl.partnerPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/GameCharacters/SuperheroMale/Superhero_Male_HeadlessNoShorts_v02.prefab");
                 // Sync GPZOpenXRContactBridge anti-overdent, zero-blotch & cleavage socket defaults onto Milltina_Base.prefab
                 gpzBridge.enableCleavageDent = true;
                 gpzBridge.useRealDentMode = true;
@@ -1009,6 +1017,13 @@ namespace VRGame.Editor.PipelineTools
                 {
                     Debug.LogWarning("MOTION_INTEGRATION_WARN: KneelUprightPartnerController is not calibrated yet; run SupinePartnerPlacementTool.CalibrateAndWireKneelRuntimeBatch.");
                 }
+                var forearmLegGrabCtrl = prefabRoot.GetComponent<ForearmLegGrabPartnerController>();
+                if (forearmLegGrabCtrl == null) forearmLegGrabCtrl = prefabRoot.AddComponent<ForearmLegGrabPartnerController>();
+                forearmLegGrabCtrl.animator = baseAnim;
+                forearmLegGrabCtrl.softBody = rigCtrl.softBody;
+                forearmLegGrabCtrl.gpz = gpzBridge;
+                if (forearmLegGrabCtrl.partnerPrefab == null)
+                    forearmLegGrabCtrl.partnerPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/GameCharacters/SuperheroMale/Superhero_Male_HeadlessNoShorts_v02.prefab");
                 // Sync GPZOpenXRContactBridge anti-overdent, zero-blotch & cleavage socket defaults onto Milltina_Base.prefab
                 gpzBridge.enableCleavageDent = true;
                 gpzBridge.useRealDentMode = true;
