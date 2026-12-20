@@ -1,0 +1,1154 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using UnityEditor;
+using UnityEditor.Animations;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.Animations;
+using UnityEngine.Playables;
+using UnityEngine.SceneManagement;
+using VRM;
+using VRGame.SoftBody;
+using Debug = UnityEngine.Debug;
+
+namespace VRGame.Editor.PipelineTools
+{
+    public static partial class SupinePartnerPlacementTool
+    {
+        private static readonly string[] ApprovedSupineClipPaths = new[]
+        {
+            "Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_Supine_001_Alt01.anim",
+            "Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_Supine_002_Motion03.anim",
+            "Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_Supine_003_PartnerGrabThrust.anim"
+        };
+
+        /// <summary>
+        /// Calibrates and wires production runtime SupineStraddlePartnerController for all 9 pairs
+        /// (3 body variants x 3 Supine motions: PostureMode=3, MotionIndex=0..2):
+        ///   - mIdx=0 (PZ1_Supine_001_Alt01) &amp; mIdx=1 (PZ1_Supine_002_Motion03):
+        ///       Unified floor-grounded kneeling straddle partner + horizontal plug (BackShiftZ=+0.020m)
+        ///   - mIdx=2 (PZ1_Supine_003_PartnerGrabThrust):
+        ///       25-keyframe C0 periodic kneeling hip-thrust (0.0mm knee/toe slide) + breast-locked partner hands &amp; 30 fingers
+        ///       + pelvis-riding horizontal plug + variant-calibrated cleavage gather
+        /// Saves calibrations to Milltina_Base.prefab and wires CharacterMotionController.controller.
+        /// </summary>
+        public static void CalibrateAndWireSupineRuntimeBatch()
+        {
+            int exitCode = 1;
+            try
+            {
+                string[] args = Environment.GetCommandLineArgs();
+                bool diagnoseOnly = string.Equals(GetArg(args, "-diagnoseOnly", "false"), "true", StringComparison.OrdinalIgnoreCase);
+                string scenePath = GetArg(args, "-scenePath", DefaultScenePath);
+                string basePrefabPath = GetArg(args, "-basePrefab", "Assets/GameCharacters/Milltina/Milltina_Base.prefab");
+                string controllerPath = GetArg(args, "-controllerPath", "Assets/GameCharacters/Common/Motions/CharacterMotionController.controller");
+                string partnerPrefabPath = GetArg(args, "-partnerPrefab", DefaultPartnerPrefabPath);
+                float plugBackShiftZ = float.Parse(GetArg(args, "-supinePlugBackShiftZ", "0.020"), CultureInfo.InvariantCulture);
+
+                var partnerPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(partnerPrefabPath);
+                if (partnerPrefab == null)
+                    throw new FileNotFoundException($"Partner prefab not found: {partnerPrefabPath}");
+
+                var clips = new AnimationClip[ApprovedSupineClipPaths.Length];
+                for (int i = 0; i < clips.Length; i++)
+                {
+                    clips[i] = AssetDatabase.LoadAssetAtPath<AnimationClip>(ApprovedSupineClipPaths[i]);
+                    if (clips[i] == null)
+                        throw new FileNotFoundException($"Missing Supine clip: {ApprovedSupineClipPaths[i]}");
+                }
+
+                const int keyframeCount = 25; // 24 periodic intervals + closing frame [24] == [0]
+                const float breastRideM = 0.0030f;
+
+                var allCalibrations = new List<SupineStraddleMotionCalibration>(9);
+                int passCount = 0;
+
+                for (int vIdx = 0; vIdx < 3; vIdx++)
+                {
+                    string vTag = vIdx == 0 ? "cow100" : (vIdx == 1 ? "cow0" : "plusxl");
+                    bool isCow0 = vIdx == 1;
+                    bool isPlusXL = vIdx == 2;
+
+                    Scene scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+                    if (!scene.IsValid()) throw new InvalidOperationException($"Failed to open scene: {scenePath}");
+
+                    var harness = UnityEngine.Object.FindFirstObjectByType<SoftBodyTestHarness>();
+                    if (harness == null || harness.variantInstances == null || vIdx >= harness.variantInstances.Length)
+                        throw new InvalidOperationException($"SoftBodyTestHarness or variant {vIdx} missing in {scenePath}");
+
+                    harness.PrepareDeterministicDemo();
+                    harness.SelectVariant(vIdx);
+                    if (harness.handTargetTransform != null) harness.handTargetTransform.gameObject.SetActive(false);
+                    if (harness.physicsHand != null) harness.physicsHand.gameObject.SetActive(false);
+                    GameObject charGo = harness.variantInstances[vIdx];
+                    if (charGo == null) throw new InvalidOperationException($"Variant {vIdx} instance null.");
+                    SoftBodyContactSource.ClearAllRegistered();
+
+                    Vector3 baseOrigW = charGo.transform.position;
+                    Quaternion baseRotW = charGo.transform.rotation;
+                    Quaternion invBaseRotW = Quaternion.Inverse(baseRotW);
+
+                    var anim = charGo.GetComponentInChildren<Animator>(true);
+                    var sb = charGo.GetComponentInChildren<SoftBodyBreastController>(true);
+                    var rig = charGo.GetComponent<SelfHandBreastRigController>() ?? charGo.GetComponentInChildren<SelfHandBreastRigController>(true);
+                    var gpz = charGo.GetComponent<GPZOpenXRContactBridge>() ?? charGo.GetComponentInChildren<GPZOpenXRContactBridge>(true);
+                    if (anim == null || sb == null || rig == null || gpz == null)
+                        throw new InvalidOperationException($"Missing required components on variant {vIdx}.");
+
+                    var millSmrs = charGo.GetComponentsInChildren<SkinnedMeshRenderer>(false);
+                    SkinnedMeshRenderer millBodySmr = gpz.bodySkinnedMesh;
+                    if (millBodySmr == null)
+                    {
+                        foreach (var s in millSmrs)
+                            if (s.name.IndexOf("body", StringComparison.OrdinalIgnoreCase) >= 0) { millBodySmr = s; break; }
+                    }
+                    if (millBodySmr != null)
+                    {
+                        millBodySmr.forceMatrixRecalculationPerRender = true;
+                        millBodySmr.updateWhenOffscreen = true;
+                        millBodySmr.quality = SkinQuality.Bone4;
+                    }
+
+                    var springBones = charGo.GetComponentsInChildren<VRMSpringBone>(true);
+                    var savedSbTypes = new VRMSpringBone.SpringBoneUpdateType[springBones.Length];
+                    for (int i = 0; i < springBones.Length; i++)
+                    {
+                        savedSbTypes[i] = springBones[i].m_updateType;
+                        springBones[i].m_updateType = VRMSpringBone.SpringBoneUpdateType.Manual;
+                        springBones[i].Setup(force: true);
+                    }
+
+                    anim.enabled = true;
+                    anim.applyRootMotion = false;
+                    anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+
+                    float plugLen = Mathf.Max(0.10f, gpz.plugLengthMeters);
+                    float plugRad = Mathf.Max(0.010f, gpz.plugRadiusMeters);
+                    Vector3 plugAxisW = Vector3.back; // (0, 0, -1) toward Milltina's head/cleavage
+                    Quaternion plugRotW = Quaternion.LookRotation(plugAxisW, Vector3.up);
+
+                    GameObject partnerGo = null;
+                    KneelingStraddlePartnerSolver solver = null;
+                    SupineSpringBoneFloorGuard.Handle floorGuard = default;
+                    Mesh tmpBake = new Mesh { hideFlags = HideFlags.HideAndDontSave };
+
+                    try
+                    {
+                        Transform headT = anim.GetBoneTransform(HumanBodyBones.Head);
+                        floorGuard = SupineSpringBoneFloorGuard.Attach(charGo, headT != null ? headT.position : charGo.transform.position, 0.024f);
+
+                        // =========================================================================
+                        // PART A: Unified static kneeling straddle for mIdx=0 (Alt01) & mIdx=1 (Motion03)
+                        //         Reference clip: PZ1_Supine_002_Motion03.anim (exact UnityPreviewRecorderTool spec)
+                        // =========================================================================
+                        Vector3 unifiedPlugBaseW;
+                        Vector3 unifiedPartnerTargetW;
+                        float unifiedHipLiftY = 0f;
+
+                        AnimationClip refClip = clips[1]; // PZ1_Supine_002_Motion03
+                        float refClipLen = Mathf.Max(0.1f, refClip.length);
+                        var refGraph = PlayableGraph.Create("SupineRefScan");
+                        try
+                        {
+                            refGraph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+                            var ro = AnimationPlayableOutput.Create(refGraph, "Anim", anim);
+                            var rp = AnimationClipPlayable.Create(refGraph, refClip);
+                            rp.SetApplyFootIK(false);
+                            rp.SetApplyPlayableIK(false);
+                            ro.SetSourcePlayable(rp);
+                            refGraph.Play();
+
+                            sb.ResetSimulationState();
+                            sb.ClearExternalBreastHolds();
+                            sb.SetExtraUnderSupportCradle(0f, 0f);
+                            rig.SetContactModeOverride(false, HandContactMode.BreastSurfaceSocketIK);
+                            rig.ResetWeightsImmediate(1f, 1f, 0.65f, 1.60f, 1.0f, 0.011f);
+                            rig.SetInteractionTargets(1f, 1f, 0.65f, 1.60f, 10f, 1.0f, 0.011f, CleavageSocketMode.Normal);
+                            gpz.activeSocketMode = CleavageSocketMode.Normal;
+
+                            const int refWarmup = 24;
+                            const int refSamples = 30;
+                            float rDt = 1f / 30f;
+                            for (int w = 0; w < refWarmup; w++)
+                            {
+                                rp.SetTime((w * rDt) % refClipLen);
+                                refGraph.Evaluate(0f);
+                                rig.StepHandFit(rDt);
+                                foreach (var sp in springBones) sp.ManualUpdate(rDt);
+                                sb.StepSoftBody(rDt);
+                            }
+
+                            var sPosArr = new Vector3[refSamples];
+                            Vector3 meanPos = Vector3.zero;
+                            Vector3 avgDir = Vector3.zero;
+                            float peakTopY = 0f;
+                            for (int si = 0; si < refSamples; si++)
+                            {
+                                double st = ((refWarmup + si) * rDt) % refClipLen;
+                                rp.SetTime(st);
+                                refGraph.Evaluate(0f);
+                                rig.StepHandFit(rDt);
+                                foreach (var sp in springBones) sp.ManualUpdate(rDt);
+                                sb.StepSoftBody(rDt);
+
+                                gpz.GetLiveCleavageSocketWorld(CleavageSocketMode.Normal, out Vector3 sPos, out Vector3 sDir);
+                                sPosArr[si] = sPos;
+                                meanPos += sPos;
+                                avgDir += sDir;
+                                if (millBodySmr != null)
+                                {
+                                    millBodySmr.BakeMesh(tmpBake, true);
+                                    var bv = tmpBake.vertices;
+                                    var bl2w = millBodySmr.transform.localToWorldMatrix;
+                                    for (int bi = 0; bi < bv.Length; bi++)
+                                    {
+                                        Vector3 wp = bl2w.MultiplyPoint3x4(bv[bi]);
+                                        if (Mathf.Abs(wp.x) < 0.14f && wp.z >= sPos.z - 0.14f && wp.z <= sPos.z + 0.04f)
+                                            if (wp.y > peakTopY) peakTopY = wp.y;
+                                    }
+                                }
+                            }
+                            meanPos /= refSamples;
+                            avgDir = avgDir.sqrMagnitude > 1e-6f ? avgDir.normalized : Vector3.back;
+                            avgDir.x = 0f;
+                            if (avgDir.sqrMagnitude > 1e-6f) avgDir.Normalize();
+                            else avgDir = Vector3.back;
+                            float minProj = float.MaxValue;
+                            for (int si = 0; si < refSamples; si++)
+                            {
+                                float pr = Vector3.Dot(sPosArr[si] - meanPos, avgDir);
+                                if (pr < minProj) minProj = pr;
+                            }
+                            unifiedPlugBaseW = meanPos + avgDir * (minProj + 0.008f);
+                            if (peakTopY > 0.15f)
+                                unifiedPlugBaseW.y = Mathf.Clamp(peakTopY - 0.068f, 0.138f, 0.152f);
+                            unifiedPlugBaseW.z += plugBackShiftZ;
+
+                            // Spawn partner & solve floor-grounded kneeling straddle clearing Milltina's supine torso
+                            partnerGo = (GameObject)PrefabUtility.InstantiatePrefab(partnerPrefab);
+                            solver = new KneelingStraddlePartnerSolver();
+                            if (!solver.Initialize(partnerGo))
+                                throw new InvalidOperationException($"KneelingStraddlePartnerSolver.Initialize failed on {vTag}.");
+
+                            var staticCfg = KneelingStraddlePartnerSolver.Config.Default;
+                            var staticDiag = solver.SolveAndPlaceOverSupineBody(
+                                unifiedPlugBaseW, plugAxisW, millBodySmr, staticCfg,
+                                out unifiedPartnerTargetW, out Vector3 finalStaticPlugBaseW);
+                            unifiedHipLiftY = staticDiag.HipLiftY;
+
+                            var pBones = CachePartnerFullBones(solver.PartnerAnimator);
+                            int matsWithTex, matsTotal, errSh;
+                            AuditPartnerMaterials(solver.PartnerRenderers, out matsWithTex, out matsTotal, out errSh);
+
+                            var staticFrame = CapturePartnerFrame(
+                                partnerGo, pBones, baseOrigW, invBaseRotW,
+                                finalStaticPlugBaseW, plugAxisW, plugRotW);
+
+                            for (int mIdx = 0; mIdx <= 1; mIdx++)
+                            {
+                                bool ok = matsWithTex == matsTotal && matsTotal > 0 && errSh == 0
+                                    && Mathf.Abs(staticDiag.KneeMinY) <= 0.008f;
+                                if (ok) passCount++;
+
+                                allCalibrations.Add(new SupineStraddleMotionCalibration
+                                {
+                                    variantIndex = vIdx,
+                                    motionIndex = mIdx,
+                                    variantName = vTag,
+                                    motionName = clips[mIdx].name,
+                                    partnerRootLocalScale = partnerGo.transform.localScale,
+                                    isDynamicThrust = false,
+                                    plugLengthMeters = plugLen,
+                                    plugRadiusMeters = plugRad,
+                                    useBreastGatherOverride = false,
+                                    frames = new[] { CloneFrame(staticFrame) }
+                                });
+
+                                Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                                    "SUPINE_CALIB_ENTRY[{0} m{1}]: Pass={2} Clip={3} Dynamic=False PlugBase=({4:F3},{5:F3},{6:F3}) HipLift={7:F1}mm KneeMinY={8:F1}mm ToeMinY={9:F1}mm Mats={10}/{11} ErrSh={12}",
+                                    vTag, mIdx, ok, clips[mIdx].name,
+                                    finalStaticPlugBaseW.x, finalStaticPlugBaseW.y, finalStaticPlugBaseW.z,
+                                    unifiedHipLiftY * 1000f, staticDiag.KneeMinY * 1000f, staticDiag.ToeTipMinY * 1000f,
+                                    matsWithTex, matsTotal, errSh));
+                            }
+                        }
+                        finally
+                        {
+                            if (refGraph.IsValid()) refGraph.Destroy();
+                        }
+
+                        // =========================================================================
+                        // PART B: Dynamic 25-keyframe C0 periodic Hip-Thrust + Breast-Locked Hands
+                        //         for mIdx=2 (PZ1_Supine_003_PartnerGrabThrust)
+                        // =========================================================================
+                        AnimationClip grabClip = clips[2];
+                        float grabClipLen = Mathf.Max(0.1f, grabClip.length);
+                        var grabGraph = PlayableGraph.Create("SupineGrabThrustCalib");
+                        try
+                        {
+                            grabGraph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+                            var go = AnimationPlayableOutput.Create(grabGraph, "Anim", anim);
+                            var gp = AnimationClipPlayable.Create(grabGraph, grabClip);
+                            gp.SetApplyFootIK(false);
+                            gp.SetApplyPlayableIK(false);
+                            go.SetSourcePlayable(gp);
+                            grabGraph.Play();
+
+                            // Exact approved variant parameters from SupinePartnerPlacementTool.SupineStraddle.cs
+                            var straddleCfg = KneelingStraddlePartnerSolver.Config.Default;
+                            straddleCfg.PelvisForwardPitchDeg = isCow0 ? 18.5f : 14.0f;
+                            straddleCfg.SpineForwardLean = isCow0 ? -0.50f : -0.44f;
+                            straddleCfg.ChestForwardLean = isCow0 ? -0.32f : -0.28f;
+
+                            var thrustCfg = KneelingStraddlePartnerSolver.HipThrustConfig.Default;
+                            var grabCfg = KneelingStraddlePartnerSolver.BreastGrabConfig.Default;
+                            if (isCow0)
+                            {
+                                grabCfg.PalmDirOut = 0.88f;
+                                grabCfg.PalmDirUp = 0.30f;
+                                grabCfg.PalmDirBack = 0.14f;
+                                grabCfg.FingerDirInwardBias = 0.38f;
+                            }
+                            else if (isPlusXL)
+                            {
+                                grabCfg.PalmDirOut = 0.92f;
+                                grabCfg.PalmDirUp = 0.26f;
+                                grabCfg.PalmDirBack = -0.14f;
+                                grabCfg.FingerDirInwardBias = 0.30f;
+                            }
+
+                            float holdLiftM = 0.011f;
+                            float holdPitchDeg = 7.0f;
+                            float holdGatherM = isPlusXL ? 0.0135f : 0.0185f;
+                            float holdYawDeg = isPlusXL ? 17.0f : 20.0f;
+                            float holdLatSq = isPlusXL ? 0.105f : 0.090f;
+                            float holdVertFull = 0.065f;
+                            float holdMinSepScale = isPlusXL ? 0.62f : 0.52f;
+
+                            ExternalBreastHoldParams BuildHold(float u) => new ExternalBreastHoldParams
+                            {
+                                weight = 1.0f,
+                                liftMeters = holdLiftM + u * breastRideM,
+                                pitchUpDeg = holdPitchDeg + u * 1.0f,
+                                inwardGatherMeters = holdGatherM,
+                                inwardYawDeg = holdYawDeg,
+                                forwardShiftMeters = u * 0.0015f,
+                                lateralSqueeze = holdLatSq,
+                                verticalFullness = holdVertFull,
+                                inertiaDampFactor = 0.72f,
+                                worldHoldCompliance = 0f,
+                                gravitySupportWeight = 1.0f
+                            };
+
+                            float EvalThrustU(float ph)
+                            {
+                                float ang = ph * Mathf.PI * 2f;
+                                return Mathf.Clamp((Mathf.Sin(ang) + 0.12f * Mathf.Sin(2f * ang)) / 1.045f, -1f, 1f);
+                            }
+
+                            sb.ResetSimulationState();
+                            rig.SetContactModeOverride(false, HandContactMode.BreastSurfaceSocketIK);
+                            rig.ResetWeightsImmediate(0f, 0f, 0f, 0f, 0f, 0f);
+                            rig.SetInteractionTargets(0f, 0f, 0f, 0f, 10f, 0f, 0f, CleavageSocketMode.Normal);
+                            var midHold = BuildHold(0f);
+                            sb.SetExternalBreastHold(true, midHold);
+                            sb.SetExternalBreastHold(false, midHold);
+                            sb.SetExtraUnderSupportCradle(0f, 0f, holdGatherM * 0.65f, holdYawDeg * 0.50f, holdMinSepScale, holdLatSq * 0.35f);
+                            gpz.activeSocketMode = CleavageSocketMode.Normal;
+
+                            float dt = 1f / 30f;
+                            // Settle Milltina's baked overhead supine pose & SoftBody at midpoint (u=0)
+                            for (int sIter = 0; sIter < 24; sIter++)
+                            {
+                                gp.SetTime((sIter * dt) % grabClipLen);
+                                grabGraph.Evaluate(0f);
+                                foreach (var sp in springBones) sp.ManualUpdate(dt);
+                                sb.StepSoftBody(dt);
+                            }
+
+                            // Recompute exact midpoint reference target on PZ1_Supine_003_PartnerGrabThrust
+                            var refStraddleCfg = KneelingStraddlePartnerSolver.Config.Default;
+                            solver.SolveAndPlaceOverSupineBody(
+                                unifiedPlugBaseW, plugAxisW, millBodySmr, refStraddleCfg,
+                                out Vector3 grabPartnerTargetW, out Vector3 grabMidPlugBaseW);
+
+                            var midKDiag = solver.SolveAndPlace(grabPartnerTargetW, plugAxisW, straddleCfg);
+                            solver.PlantReferenceFeetAndKneesFromCurrentPose(midKDiag, grabMidPlugBaseW);
+                            solver.ApplyPartnerBreastGrabPose(charGo, sb, grabMidPlugBaseW, grabMidPlugBaseW + plugAxisW * plugLen, plugRad, grabCfg, millBodySmr);
+                            var handLockSnap = solver.CaptureBreastLockedHandSnapshot(sb);
+
+                            // Warm up 1 full periodic thrust cycle (24 frames) for steady SoftBody inertia
+                            int nIntervals = keyframeCount - 1;
+                            for (int wf = 0; wf < nIntervals; wf++)
+                            {
+                                float ph = (float)wf / nIntervals;
+                                float u = EvalThrustU(ph);
+                                var fHold = BuildHold(u);
+                                sb.SetExternalBreastHold(true, fHold);
+                                sb.SetExternalBreastHold(false, fHold);
+                                gp.SetTime(ph * grabClipLen);
+                                grabGraph.Evaluate(0f);
+                                foreach (var sp in springBones) sp.ManualUpdate(dt);
+                                sb.StepSoftBody(dt);
+                            }
+
+                            var pBones = CachePartnerFullBones(solver.PartnerAnimator);
+                            int matsWithTex, matsTotal, errSh;
+                            AuditPartnerMaterials(solver.PartnerRenderers, out matsWithTex, out matsTotal, out errSh);
+
+                            var thrustFrames = new SupineStraddleSampleFrame[keyframeCount];
+                            float minCrotchZ = float.MaxValue, maxCrotchZ = float.MinValue;
+                            float maxKneeSlideMm = 0f, maxToeSlideMm = 0f;
+                            float minKneeY = float.MaxValue, minToeY = float.MaxValue;
+
+                            for (int ki = 0; ki < nIntervals; ki++)
+                            {
+                                float ph = (float)ki / nIntervals;
+                                float u = EvalThrustU(ph);
+                                var fHold = BuildHold(u);
+                                sb.SetExternalBreastHold(true, fHold);
+                                sb.SetExternalBreastHold(false, fHold);
+                                gp.SetTime(ph * grabClipLen);
+                                grabGraph.Evaluate(0f);
+                                foreach (var sp in springBones) sp.ManualUpdate(dt);
+                                sb.StepSoftBody(dt);
+
+                                var kDiag = solver.SolveHipThrustStep(
+                                    grabPartnerTargetW, plugAxisW, straddleCfg, thrustCfg, u,
+                                    out Vector3 fPlugBase, out float kSlideMm, out float tSlideMm);
+                                solver.ApplyBreastLockedHandPose(sb, handLockSnap, fPlugBase, fPlugBase + plugAxisW * plugLen, plugRad, grabCfg);
+
+                                if (kDiag.CrotchPlus3World.z < minCrotchZ) minCrotchZ = kDiag.CrotchPlus3World.z;
+                                if (kDiag.CrotchPlus3World.z > maxCrotchZ) maxCrotchZ = kDiag.CrotchPlus3World.z;
+                                if (kSlideMm > maxKneeSlideMm) maxKneeSlideMm = kSlideMm;
+                                if (tSlideMm > maxToeSlideMm) maxToeSlideMm = tSlideMm;
+                                if (kDiag.KneeMinY < minKneeY) minKneeY = kDiag.KneeMinY;
+                                if (kDiag.ToeTipMinY < minToeY) minToeY = kDiag.ToeTipMinY;
+
+                                thrustFrames[ki] = CapturePartnerFrame(
+                                    partnerGo, pBones, baseOrigW, invBaseRotW,
+                                    fPlugBase, plugAxisW, plugRotW);
+                            }
+                            // Exact C0 periodic closure: frame[24] == frame[0]
+                            thrustFrames[keyframeCount - 1] = CloneFrame(thrustFrames[0]);
+
+                            float thrustSpanMm = (maxCrotchZ - minCrotchZ) * 1000f;
+                            bool ok = matsWithTex == matsTotal && matsTotal > 0 && errSh == 0
+                                && thrustSpanMm >= 30.0f && maxKneeSlideMm <= 1.0f && maxToeSlideMm <= 1.0f;
+                            if (ok) passCount++;
+
+                            allCalibrations.Add(new SupineStraddleMotionCalibration
+                            {
+                                variantIndex = vIdx,
+                                motionIndex = 2,
+                                variantName = vTag,
+                                motionName = grabClip.name,
+                                partnerRootLocalScale = partnerGo.transform.localScale,
+                                isDynamicThrust = true,
+                                plugLengthMeters = plugLen,
+                                plugRadiusMeters = plugRad,
+                                useBreastGatherOverride = true,
+                                breastInwardGatherMeters = holdGatherM * 0.65f,
+                                breastInwardYawDeg = holdYawDeg * 0.50f,
+                                breastMinSepScale = holdMinSepScale,
+                                breastLateralSqueeze = holdLatSq * 0.35f,
+                                frames = thrustFrames
+                            });
+
+                            Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                                "SUPINE_CALIB_ENTRY[{0} m2]: Pass={1} Clip={2} Dynamic=True Keys={3} ThrustZSpan={4:F1}mm KneeSlide={5:F2}mm ToeSlide={6:F2}mm KneeMinY={7:F1}mm ToeMinY={8:F1}mm Mats={9}/{10} ErrSh={11}",
+                                vTag, ok, grabClip.name, thrustFrames.Length, thrustSpanMm,
+                                maxKneeSlideMm, maxToeSlideMm, minKneeY * 1000f, minToeY * 1000f,
+                                matsWithTex, matsTotal, errSh));
+                        }
+                        finally
+                        {
+                            if (grabGraph.IsValid()) grabGraph.Destroy();
+                        }
+                    }
+                    finally
+                    {
+                        SupineSpringBoneFloorGuard.Detach(floorGuard);
+                        if (solver != null) solver.Dispose();
+                        if (partnerGo != null) UnityEngine.Object.DestroyImmediate(partnerGo);
+                        if (tmpBake != null) UnityEngine.Object.DestroyImmediate(tmpBake);
+                        for (int i = 0; i < springBones.Length; i++)
+                            springBones[i].m_updateType = savedSbTypes[i];
+                    }
+                }
+
+                int wiredStates = 0;
+                if (!diagnoseOnly)
+                {
+                    GameObject prefabRoot = PrefabUtility.LoadPrefabContents(basePrefabPath);
+                    if (prefabRoot == null) throw new FileNotFoundException($"Missing base prefab: {basePrefabPath}");
+                    try
+                    {
+                        var sc = prefabRoot.GetComponent<SupineStraddlePartnerController>();
+                        if (sc == null) sc = prefabRoot.AddComponent<SupineStraddlePartnerController>();
+                        sc.animator = prefabRoot.GetComponentInChildren<Animator>(true);
+                        sc.softBody = prefabRoot.GetComponentInChildren<SoftBodyBreastController>(true);
+                        sc.handRig = prefabRoot.GetComponent<SelfHandBreastRigController>() ?? prefabRoot.GetComponentInChildren<SelfHandBreastRigController>(true);
+                        sc.gpz = prefabRoot.GetComponent<GPZOpenXRContactBridge>() ?? prefabRoot.GetComponentInChildren<GPZOpenXRContactBridge>(true);
+                        sc.partnerPrefab = partnerPrefab;
+                        sc.autoSpawnPartnerInPlayMode = true;
+                        sc.showPartnerMeshInPlayMode = true;
+                        sc.calibrations = allCalibrations.ToArray();
+                        sc.isCalibrated = true;
+                        EditorUtility.SetDirty(sc);
+                        PrefabUtility.SaveAsPrefabAsset(prefabRoot, basePrefabPath);
+                    }
+                    finally
+                    {
+                        PrefabUtility.UnloadPrefabContents(prefabRoot);
+                    }
+
+                    var ac = AssetDatabase.LoadAssetAtPath<AnimatorController>(controllerPath);
+                    if (ac != null && ac.layers != null && ac.layers.Length > 0)
+                    {
+                        var sm = ac.layers[0].stateMachine;
+                        foreach (var cs in sm.states)
+                        {
+                            var st = cs.state;
+                            if (st == null || st.behaviours == null) continue;
+                            int mIdx = -1;
+                            if (st.name.IndexOf("Supine_001", StringComparison.OrdinalIgnoreCase) >= 0) mIdx = 0;
+                            else if (st.name.IndexOf("Supine_002", StringComparison.OrdinalIgnoreCase) >= 0) mIdx = 1;
+                            else if (st.name.IndexOf("Supine_003", StringComparison.OrdinalIgnoreCase) >= 0) mIdx = 2;
+                            if (mIdx < 0) continue;
+
+                            foreach (var b in st.behaviours)
+                            {
+                                if (b is SelfHandBreastStateBehaviour sbBhv)
+                                {
+                                    sbBhv.enableSupineStraddlePartner = true;
+                                    sbBhv.supineMotionIndex = mIdx;
+                                    EditorUtility.SetDirty(sbBhv);
+                                    wiredStates++;
+                                }
+                            }
+                        }
+                        EditorUtility.SetDirty(ac);
+                    }
+                    AssetDatabase.SaveAssets();
+                    AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+                    Debug.Log($"SUPINE_CALIB_WIRED: Prefab={basePrefabPath} Entries={allCalibrations.Count} WiredStates={wiredStates}/3");
+                }
+
+                bool allOk = (passCount == 9) && (diagnoseOnly || wiredStates == 3);
+                Debug.Log(
+                    "RESULT_JSON:{\"status\":\"" + (allOk ? "ok" : "fail") + "\""
+                    + ",\"diagnose_only\":" + (diagnoseOnly ? "true" : "false")
+                    + ",\"calibrated_pairs\":" + allCalibrations.Count
+                    + ",\"passed_pairs\":" + passCount
+                    + ",\"wired_states\":" + wiredStates + "}");
+                exitCode = allOk ? 0 : 1;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("SUPINE_CALIB_ERROR: " + ex);
+                exitCode = 1;
+            }
+            EditorApplication.Exit(exitCode);
+        }
+
+        /// <summary>
+        /// Verifies production runtime SupineStraddlePartnerController across all 9 pairs
+        /// (3 body variants x PostureMode=3, MotionIndex=0..2), dynamic parent Transform move+rotate,
+        /// showPartnerMeshInPlayMode toggle, and clean exit restoration to Kneel (PostureMode=0, MotionIndex=0).
+        /// </summary>
+        public static void VerifySupineRuntimeBatch()
+        {
+            int exitCode = 1;
+            Mesh tmpBake = null;
+            try
+            {
+                string[] args = Environment.GetCommandLineArgs();
+                string scenePath = GetArg(args, "-scenePath", DefaultScenePath);
+                string controllerPath = GetArg(args, "-controllerPath", "Assets/GameCharacters/Common/Motions/CharacterMotionController.controller");
+                var ac = AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>(controllerPath);
+                if (ac == null) throw new FileNotFoundException($"Missing controller: {controllerPath}");
+
+                tmpBake = new Mesh { hideFlags = HideFlags.HideAndDontSave };
+                int totalChecked = 0, totalPass = 0, exitCleanCount = 0;
+
+                for (int vIdx = 0; vIdx < 3; vIdx++)
+                {
+                    Scene scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+                    if (!scene.IsValid()) throw new InvalidOperationException($"Failed to open scene: {scenePath}");
+
+                    var harness = UnityEngine.Object.FindFirstObjectByType<SoftBodyTestHarness>();
+                    if (harness == null || harness.variantInstances == null || vIdx >= harness.variantInstances.Length)
+                        throw new InvalidOperationException($"SoftBodyTestHarness or variant {vIdx} missing.");
+
+                    harness.PrepareDeterministicDemo();
+                    harness.SelectVariant(vIdx);
+                    if (harness.handTargetTransform != null) harness.handTargetTransform.gameObject.SetActive(false);
+                    if (harness.physicsHand != null) harness.physicsHand.gameObject.SetActive(false);
+                    GameObject charGo = harness.variantInstances[vIdx];
+                    SoftBodyContactSource.ClearAllRegistered();
+
+                    var anim = charGo.GetComponentInChildren<Animator>(true);
+                    var ctrl = charGo.GetComponentInChildren<SoftBodyBreastController>(true);
+                    var rig = charGo.GetComponent<SelfHandBreastRigController>() ?? charGo.GetComponentInChildren<SelfHandBreastRigController>(true);
+                    var gpz = charGo.GetComponent<GPZOpenXRContactBridge>() ?? charGo.GetComponentInChildren<GPZOpenXRContactBridge>(true);
+                    var supineCtrl = charGo.GetComponent<SupineStraddlePartnerController>();
+                    if (supineCtrl == null || !supineCtrl.isCalibrated)
+                        throw new InvalidOperationException($"SupineStraddlePartnerController missing or uncalibrated on variant {vIdx}.");
+
+                    Transform origPlugTf = gpz.worldPlugTransform;
+                    bool origSoftTilt = gpz.enableSoftPlugTilt;
+
+                    var springBones = charGo.GetComponentsInChildren<VRMSpringBone>(true);
+                    for (int i = 0; i < springBones.Length; i++)
+                    {
+                        springBones[i].m_updateType = VRMSpringBone.SpringBoneUpdateType.Manual;
+                        springBones[i].Setup(force: true);
+                    }
+
+                    anim.runtimeAnimatorController = ac;
+                    anim.applyRootMotion = false;
+                    anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                    anim.enabled = true;
+                    anim.Rebind();
+                    anim.SetFloat("MotionSpeed", 1.0f);
+                    supineCtrl.CacheReferences();
+
+                    float dt = 1f / 30f;
+
+                    for (int mIdx = 0; mIdx < 3; mIdx++)
+                    {
+                        anim.SetInteger("PostureMode", 3);
+                        anim.SetInteger("MotionIndex", mIdx);
+
+                        for (int w = 0; w < 30; w++)
+                        {
+                            anim.Update(dt);
+                            supineCtrl.StepPreSoftBody();
+                            rig.StepHandFit(dt);
+                            foreach (var sp in springBones) sp.ManualUpdate(dt);
+                            ctrl.StepSoftBody(dt);
+                            gpz.ApplyGPZContactsToRenderer();
+                        }
+
+                        GameObject pGo = supineCtrl.ActivePartnerInstance;
+                        GameObject plugGo = supineCtrl.ActivePlugRoot;
+                        var pSmrs = pGo != null ? pGo.GetComponentsInChildren<SkinnedMeshRenderer>(true) : Array.Empty<SkinnedMeshRenderer>();
+                        AuditPartnerMaterials(pSmrs, out int pMatsWithTex, out int pMatsTotal, out int pErrShaders);
+                        bool bone4Ok = pSmrs.Length > 0;
+                        foreach (var smr in pSmrs)
+                        {
+                            if (smr != null && smr.quality != SkinQuality.Bone4) bone4Ok = false;
+                        }
+
+                        float floorMinY = MeasurePartnerMinY(pSmrs, tmpBake);
+                        float minHipsZ = float.MaxValue, maxHipsZ = float.MinValue;
+                        Vector3 refLKnee = supineCtrl.LastLKneeWorldPos;
+                        Vector3 refRKnee = supineCtrl.LastRKneeWorldPos;
+                        Vector3 refLToes = supineCtrl.LastLToesWorldPos;
+                        Vector3 refRToes = supineCtrl.LastRToesWorldPos;
+                        float maxKneeSlideMm = 0f, maxToeSlideMm = 0f;
+                        int dentOk = 0;
+                        bool activeOk = true;
+
+                        for (int f = 0; f < 90; f++)
+                        {
+                            anim.Update(dt);
+                            supineCtrl.StepPreSoftBody();
+                            rig.StepHandFit(dt);
+                            foreach (var sp in springBones) sp.ManualUpdate(dt);
+                            ctrl.StepSoftBody(dt);
+                            gpz.ApplyGPZContactsToRenderer();
+
+                            if (!supineCtrl.SupineStraddleActive || supineCtrl.ActiveMotionIndex != mIdx
+                                || pGo == null || !pGo.activeSelf || plugGo == null || !plugGo.activeSelf)
+                                activeOk = false;
+                            if (gpz.LastDentActive) dentOk++;
+
+                            float hz = supineCtrl.LastHipsWorldPos.z;
+                            if (hz < minHipsZ) minHipsZ = hz;
+                            if (hz > maxHipsZ) maxHipsZ = hz;
+
+                            float ks = Mathf.Max(
+                                Vector3.Distance(supineCtrl.LastLKneeWorldPos, refLKnee) * 1000f,
+                                Vector3.Distance(supineCtrl.LastRKneeWorldPos, refRKnee) * 1000f);
+                            float ts = Mathf.Max(
+                                Vector3.Distance(supineCtrl.LastLToesWorldPos, refLToes) * 1000f,
+                                Vector3.Distance(supineCtrl.LastRToesWorldPos, refRToes) * 1000f);
+                            if (ks > maxKneeSlideMm) maxKneeSlideMm = ks;
+                            if (ts > maxToeSlideMm) maxToeSlideMm = ts;
+                        }
+
+                        // Dynamic parent Transform move + rotate test
+                        Vector3 savedPos = charGo.transform.position;
+                        Quaternion savedRot = charGo.transform.rotation;
+                        Vector3 relPartnerBefore = Quaternion.Inverse(savedRot) * (supineCtrl.LastPartnerWorldPos - savedPos);
+                        Vector3 relPlugBefore = Quaternion.Inverse(savedRot) * (supineCtrl.LastPlugBaseWorld - savedPos);
+                        Vector3 movedPos = savedPos + new Vector3(1.20f, 0.35f, -0.80f);
+                        Quaternion movedRot = Quaternion.Euler(0f, 45f, 0f) * savedRot;
+                        charGo.transform.SetPositionAndRotation(movedPos, movedRot);
+                        supineCtrl.StepPreSoftBody();
+                        Vector3 expectedPartnerW = movedPos + movedRot * relPartnerBefore;
+                        Vector3 expectedPlugW = movedPos + movedRot * relPlugBefore;
+                        float parentErrMm = Mathf.Max(
+                            Vector3.Distance(supineCtrl.LastPartnerWorldPos, expectedPartnerW),
+                            Vector3.Distance(supineCtrl.LastPlugBaseWorld, expectedPlugW)) * 1000f;
+                        charGo.transform.SetPositionAndRotation(savedPos, savedRot);
+                        supineCtrl.StepPreSoftBody();
+
+                        // Instant showPartnerMeshInPlayMode toggle
+                        supineCtrl.SetShowPartnerMeshInPlayMode(false);
+                        bool hiddenOk = pGo != null && !pGo.activeSelf && plugGo != null && plugGo.activeSelf;
+                        supineCtrl.SetShowPartnerMeshInPlayMode(true);
+                        bool shownOk = pGo != null && pGo.activeSelf;
+                        bool toggleOk = hiddenOk && shownOk;
+
+                        float hipsZSpanMm = (maxHipsZ - minHipsZ) * 1000f;
+                        bool matOk = pMatsTotal > 0 && pMatsWithTex == pMatsTotal && pErrShaders == 0 && bone4Ok;
+                        bool floorOk = floorMinY >= -0.008f && floorMinY <= 0.012f;
+                        bool motionOk = (mIdx < 2)
+                            ? (maxKneeSlideMm <= 0.10f && maxToeSlideMm <= 0.10f)
+                            : (hipsZSpanMm >= 30.0f && maxKneeSlideMm <= 1.0f && maxToeSlideMm <= 1.0f);
+                        bool pass = activeOk && matOk && floorOk && dentOk == 90 && motionOk
+                            && parentErrMm <= 0.10f && toggleOk;
+                        totalChecked++;
+                        if (pass) totalPass++;
+
+                        Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                            "SUPINE_RUNTIME_DIAG[v{0} m{1}]: Pass={2} Active={3} Mats={4}/{5} ErrSh={6} Bone4={7} FloorMinY={8:F2}mm Dent={9}/90 HipsZSpan={10:F1}mm KneeSlide={11:F2}mm ToeSlide={12:F2}mm ParentErr={13:F3}mm Toggle={14} PlugBase=({15:F3},{16:F3},{17:F3})",
+                            vIdx, mIdx, pass, activeOk, pMatsWithTex, pMatsTotal, pErrShaders, bone4Ok,
+                            floorMinY * 1000f, dentOk, hipsZSpanMm, maxKneeSlideMm, maxToeSlideMm, parentErrMm, toggleOk,
+                            supineCtrl.LastPlugBaseWorld.x, supineCtrl.LastPlugBaseWorld.y, supineCtrl.LastPlugBaseWorld.z));
+                    }
+
+                    // Clean exit verification: transition to Kneel (PostureMode=0, MotionIndex=0)
+                    anim.SetInteger("PostureMode", 0);
+                    anim.SetInteger("MotionIndex", 0);
+                    for (int w = 0; w < 20; w++)
+                    {
+                        anim.Update(dt);
+                        supineCtrl.StepPreSoftBody();
+                        rig.StepHandFit(dt);
+                        foreach (var sp in springBones) sp.ManualUpdate(dt);
+                        ctrl.StepSoftBody(dt);
+                        gpz.ApplyGPZContactsToRenderer();
+                    }
+
+                    bool supineInactive = !supineCtrl.SupineStraddleActive && supineCtrl.ActivePartnerInstance == null && supineCtrl.ActivePlugRoot == null;
+                    var kneelCtrl = charGo.GetComponent<KneelUprightPartnerController>();
+                    if (kneelCtrl != null) kneelCtrl.ForceClearKneelStates(true);
+                    supineCtrl.ForceClearSupineStraddleStates(true);
+                    bool gpzClean = gpz.worldPlugTransform == origPlugTf
+                        && gpz.enableSoftPlugTilt == origSoftTilt;
+                    bool exitClean = supineInactive && gpzClean;
+                    if (exitClean) exitCleanCount++;
+
+                    Debug.Log($"SUPINE_RUNTIME_EXIT[v{vIdx}]: Clean={exitClean} Active={supineCtrl.SupineStraddleActive} PlugRestored={gpz.worldPlugTransform == origPlugTf}");
+                    if (!exitClean) throw new InvalidOperationException($"Residual SupineStraddle state after exit on variant {vIdx}.");
+                }
+
+                bool allOk = (totalPass == totalChecked) && (totalChecked == 9) && (exitCleanCount == 3);
+                Debug.Log(
+                    "RESULT_JSON:{\"status\":\"" + (allOk ? "ok" : "fail") + "\""
+                    + ",\"checked_pairs\":" + totalChecked
+                    + ",\"passed_pairs\":" + totalPass
+                    + ",\"exit_clean_variants\":" + exitCleanCount + "}");
+                exitCode = allOk ? 0 : 1;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("SUPINE_RUNTIME_VERIFY_ERROR: " + ex);
+                exitCode = 1;
+            }
+            finally
+            {
+                if (tmpBake != null) UnityEngine.Object.DestroyImmediate(tmpBake);
+            }
+            EditorApplication.Exit(exitCode);
+        }
+
+        /// <summary>
+        /// Records a 2x2 multi-view H.264 preview MP4 driven strictly by the production
+        /// SupineStraddlePartnerController + CharacterMotionController (PostureMode=3, MotionIndex=0..2)
+        /// for one body variant (0=Cow100, 1=Cow0, 2=PlusXL), playing all 3 Supine motions sequentially.
+        /// </summary>
+        public static void RecordSupineRuntimePreviewBatch()
+        {
+            int exitCode = 1;
+            var swappedMats = new List<(Material mat, Shader origSh, int origQ)>();
+            GameObject camGo = null;
+            GameObject visualPlugCapsule = null;
+            Material plugMat = null;
+            RenderTexture rt = null;
+            Texture2D panelTex = null;
+            Texture2D combined = null;
+            string tempFramesDir = null;
+
+            try
+            {
+                string[] args = Environment.GetCommandLineArgs();
+                if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+                    throw new InvalidOperationException("GPU rendering required for RecordSupineRuntimePreviewBatch. Run with -Graphics.");
+
+                string projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, "..", ".."));
+                string scenePath = GetArg(args, "-scenePath", DefaultScenePath);
+                string controllerPath = GetArg(args, "-controllerPath", "Assets/GameCharacters/Common/Motions/CharacterMotionController.controller");
+                int vIdx = Mathf.Clamp(int.Parse(GetArg(args, "-variantIndex", "0"), CultureInfo.InvariantCulture), 0, 2);
+                int framesPerMotion = Mathf.Clamp(int.Parse(GetArg(args, "-framesPerMotion", "60"), CultureInfo.InvariantCulture), 30, 120);
+                int fps = Mathf.Clamp(int.Parse(GetArg(args, "-videoFps", "30"), CultureInfo.InvariantCulture), 15, 60);
+                int panelW = int.Parse(GetArg(args, "-panelW", "512"), CultureInfo.InvariantCulture);
+                int panelH = int.Parse(GetArg(args, "-panelH", "512"), CultureInfo.InvariantCulture);
+                int headerH = 36;
+                string vTag = vIdx == 0 ? "cow100" : (vIdx == 1 ? "cow0" : "plusxl");
+                string outMp4Arg = GetArg(args, "-outputMp4", $"work_unity/previews/supine_runtime_{vTag}_v01.mp4");
+                string outMp4Path = Path.IsPathRooted(outMp4Arg) ? outMp4Arg : Path.GetFullPath(Path.Combine(projectRoot, outMp4Arg));
+                string ffmpegExe = GetArg(args, "-ffmpegPath", @"D:\vr-workspace\tools\ffmpeg\bin\ffmpeg.exe");
+                if (!File.Exists(ffmpegExe)) throw new FileNotFoundException($"Missing ffmpeg: {ffmpegExe}");
+
+                var ac = AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>(controllerPath);
+                if (ac == null) throw new FileNotFoundException($"Missing controller: {controllerPath}");
+
+                Scene scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+                if (!scene.IsValid()) throw new InvalidOperationException($"Failed to open scene: {scenePath}");
+
+                var harness = UnityEngine.Object.FindFirstObjectByType<SoftBodyTestHarness>();
+                if (harness == null || harness.variantInstances == null || vIdx >= harness.variantInstances.Length)
+                    throw new InvalidOperationException($"SoftBodyTestHarness or variant {vIdx} missing.");
+
+                harness.PrepareDeterministicDemo();
+                harness.SelectVariant(vIdx);
+                if (harness.handTargetTransform != null) harness.handTargetTransform.gameObject.SetActive(false);
+                if (harness.physicsHand != null) harness.physicsHand.gameObject.SetActive(false);
+                GameObject charGo = harness.variantInstances[vIdx];
+                SoftBodyContactSource.ClearAllRegistered();
+
+                var anim = charGo.GetComponentInChildren<Animator>(true);
+                var ctrl = charGo.GetComponentInChildren<SoftBodyBreastController>(true);
+                var rig = charGo.GetComponent<SelfHandBreastRigController>() ?? charGo.GetComponentInChildren<SelfHandBreastRigController>(true);
+                var gpz = charGo.GetComponent<GPZOpenXRContactBridge>() ?? charGo.GetComponentInChildren<GPZOpenXRContactBridge>(true);
+                var supineCtrl = charGo.GetComponent<SupineStraddlePartnerController>();
+                if (supineCtrl == null || !supineCtrl.isCalibrated)
+                    throw new InvalidOperationException($"SupineStraddlePartnerController uncalibrated on variant {vIdx}.");
+
+                var springBones = charGo.GetComponentsInChildren<VRMSpringBone>(true);
+                for (int i = 0; i < springBones.Length; i++)
+                {
+                    springBones[i].m_updateType = VRMSpringBone.SpringBoneUpdateType.Manual;
+                    springBones[i].Setup(force: true);
+                }
+
+                anim.runtimeAnimatorController = ac;
+                anim.applyRootMotion = false;
+                anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                anim.enabled = true;
+                anim.Rebind();
+                anim.SetFloat("MotionSpeed", 1.0f);
+                supineCtrl.CacheReferences();
+
+                float dt = 1f / fps;
+                anim.SetInteger("PostureMode", 3);
+                anim.SetInteger("MotionIndex", 0);
+                for (int w = 0; w < 24; w++)
+                {
+                    anim.Update(dt);
+                    supineCtrl.StepPreSoftBody();
+                    rig.StepHandFit(dt);
+                    foreach (var sp in springBones) sp.ManualUpdate(dt);
+                    ctrl.StepSoftBody(dt);
+                    gpz.ApplyGPZContactsToRenderer();
+                }
+
+                GameObject pGo = supineCtrl.ActivePartnerInstance;
+                GameObject plugGo = supineCtrl.ActivePlugRoot;
+                if (pGo == null || plugGo == null)
+                    throw new InvalidOperationException("SupineStraddlePartnerController failed to spawn partner/plug.");
+
+                // Swap transparent lilToon to Opaque for batchmode GPU stability (RTX 50-series)
+                var allSmrs = new List<SkinnedMeshRenderer>();
+                allSmrs.AddRange(charGo.GetComponentsInChildren<SkinnedMeshRenderer>(true));
+                allSmrs.AddRange(pGo.GetComponentsInChildren<SkinnedMeshRenderer>(true));
+                var seenMats = new HashSet<Material>();
+                Shader opaqueLil = Shader.Find("lilToon");
+                foreach (var smr in allSmrs)
+                {
+                    if (smr == null) continue;
+                    smr.quality = SkinQuality.Bone4;
+                    smr.updateWhenOffscreen = true;
+                    smr.forceMatrixRecalculationPerRender = true;
+                    foreach (var mat in smr.sharedMaterials)
+                    {
+                        if (mat == null || !seenMats.Add(mat) || mat.shader == null) continue;
+                        if (opaqueLil != null && mat.shader.name.IndexOf("Transparent", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            swappedMats.Add((mat, mat.shader, mat.renderQueue));
+                            mat.shader = opaqueLil;
+                            mat.renderQueue = 2000;
+                        }
+                    }
+                }
+
+                // Visual plug capsule parented to live runtime plugRoot
+                float plugLen = Mathf.Max(0.10f, gpz.plugLengthMeters);
+                float plugRad = Mathf.Max(0.010f, gpz.plugRadiusMeters);
+                visualPlugCapsule = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+                visualPlugCapsule.name = "__SupineRuntimePreviewPlug";
+                UnityEngine.Object.DestroyImmediate(visualPlugCapsule.GetComponent<Collider>());
+                visualPlugCapsule.transform.SetParent(plugGo.transform, false);
+                visualPlugCapsule.transform.localPosition = new Vector3(0f, 0f, plugLen * 0.5f);
+                visualPlugCapsule.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+                visualPlugCapsule.transform.localScale = new Vector3(plugRad * 2f, plugLen * 0.5f, plugRad * 2f);
+                plugMat = new Material(Shader.Find("Standard")) { hideFlags = HideFlags.HideAndDontSave };
+                plugMat.color = new Color(0.92f, 0.72f, 0.64f, 1.0f);
+                plugMat.SetFloat("_Glossiness", 0.35f);
+                visualPlugCapsule.GetComponent<Renderer>().sharedMaterial = plugMat;
+
+                camGo = new GameObject("__SupineRuntimePreviewCam");
+                var cam = camGo.AddComponent<Camera>();
+                cam.clearFlags = CameraClearFlags.SolidColor;
+                cam.backgroundColor = new Color(0.13f, 0.14f, 0.17f, 1f);
+                cam.fieldOfView = 34f;
+                cam.nearClipPlane = 0.03f;
+                cam.farClipPlane = 30f;
+
+                int outW = panelW * 2;
+                int outH = panelH * 2 + headerH;
+                rt = new RenderTexture(panelW, panelH, 24, RenderTextureFormat.ARGB32) { hideFlags = HideFlags.HideAndDontSave };
+                rt.Create();
+                cam.targetTexture = rt;
+                panelTex = new Texture2D(panelW, panelH, TextureFormat.RGB24, false) { hideFlags = HideFlags.HideAndDontSave };
+                combined = new Texture2D(outW, outH, TextureFormat.RGB24, false) { hideFlags = HideFlags.HideAndDontSave };
+
+                // Staggered GPU warmup (RTX 50-series TDR guard)
+                foreach (var s in allSmrs) if (s != null) s.enabled = false;
+                cam.transform.position = new Vector3(1.1f, 0.75f, 0.5f);
+                cam.transform.LookAt(new Vector3(0f, 0.25f, 0f), Vector3.up);
+                cam.Render();
+                RenderTexture.active = rt;
+                panelTex.ReadPixels(new Rect(0, 0, panelW, panelH), 0, 0, false);
+                RenderTexture.active = null;
+                GL.Flush();
+                foreach (var s in allSmrs)
+                {
+                    if (s == null) continue;
+                    s.enabled = true;
+                    cam.Render();
+                    RenderTexture.active = rt;
+                    panelTex.ReadPixels(new Rect(0, 0, panelW, panelH), 0, 0, false);
+                    RenderTexture.active = null;
+                    GL.Flush();
+                }
+
+                string outDir = Path.GetDirectoryName(outMp4Path);
+                if (!string.IsNullOrEmpty(outDir) && !Directory.Exists(outDir)) Directory.CreateDirectory(outDir);
+                tempFramesDir = Path.Combine(Path.GetTempPath(), $"supine_rt_{vTag}_{Guid.NewGuid():N}");
+                Directory.CreateDirectory(tempFramesDir);
+
+                Vector3 rootW = charGo.transform.position;
+                Vector3 tgtSide = rootW + new Vector3(0f, 0.28f, -0.02f);
+                Vector3 tgtClose = rootW + new Vector3(0f, 0.24f, -0.04f);
+
+                void RenderPanel(int px, int py, Vector3 target, float azDeg, float elDeg, float dist)
+                {
+                    float azR = azDeg * Mathf.Deg2Rad;
+                    float elR = elDeg * Mathf.Deg2Rad;
+                    Vector3 dir = new Vector3(Mathf.Sin(azR) * Mathf.Cos(elR), Mathf.Sin(elR), Mathf.Cos(azR) * Mathf.Cos(elR));
+                    cam.transform.position = target + dir * dist;
+                    cam.transform.LookAt(target, Vector3.up);
+                    cam.Render();
+                    RenderTexture.active = rt;
+                    panelTex.ReadPixels(new Rect(0, 0, panelW, panelH), 0, 0, false);
+                    panelTex.Apply(false);
+                    RenderTexture.active = null;
+                    GL.Flush();
+                    combined.SetPixels(px, py, panelW, panelH, panelTex.GetPixels());
+                }
+
+                Color[] headerPixels = new Color[outW * headerH];
+                Color barCol = new Color(0.11f, 0.12f, 0.15f, 1f);
+                for (int i = 0; i < headerPixels.Length; i++) headerPixels[i] = barCol;
+
+                string[] motionLabels = new[] { "04-0 Alt01", "04-1 Motion03", "04-2 PartnerGrabThrust" };
+                int globalFrame = 0;
+                int dentFrames = 0;
+
+                for (int mIdx = 0; mIdx < 3; mIdx++)
+                {
+                    anim.SetInteger("PostureMode", 3);
+                    anim.SetInteger("MotionIndex", mIdx);
+                    for (int w = 0; w < 24; w++)
+                    {
+                        anim.Update(dt);
+                        supineCtrl.StepPreSoftBody();
+                        rig.StepHandFit(dt);
+                        foreach (var sp in springBones) sp.ManualUpdate(dt);
+                        ctrl.StepSoftBody(dt);
+                        gpz.ApplyGPZContactsToRenderer();
+                    }
+
+                    for (int f = 0; f < framesPerMotion; f++)
+                    {
+                        anim.Update(dt);
+                        supineCtrl.StepPreSoftBody();
+                        rig.StepHandFit(dt);
+                        foreach (var sp in springBones) sp.ManualUpdate(dt);
+                        ctrl.StepSoftBody(dt);
+                        gpz.ApplyGPZContactsToRenderer();
+                        if (gpz.LastDentActive) dentFrames++;
+
+                        // 2x2 tiles: Top-Left=Right Side, Top-Right=Front-3/4, Bottom-Left=Head-Side Close, Bottom-Right=Top-Down Cleavage
+                        RenderPanel(0, panelH, tgtSide, 90f, 18f, 1.38f);
+                        RenderPanel(panelW, panelH, tgtSide, 42f, 24f, 1.38f);
+                        RenderPanel(0, 0, tgtClose, -135f, 24f, 0.92f);
+                        RenderPanel(panelW, 0, tgtClose, 0f, 76f, 0.72f);
+
+                        combined.SetPixels(0, panelH * 2, outW, headerH, headerPixels);
+                        LipsyncPipelineTool.DrawPixelTextTopDown(
+                            combined, 10, 11, 2,
+                            $"SUPINE RUNTIME ({vTag.ToUpperInvariant()}) | {motionLabels[mIdx]} | F{f + 1:D2}/{framesPerMotion:D2}",
+                            new Color32(255, 240, 160, 255));
+                        combined.Apply(false);
+
+                        File.WriteAllBytes(Path.Combine(tempFramesDir, $"frame_{globalFrame:D4}.png"), combined.EncodeToPNG());
+                        globalFrame++;
+                    }
+                }
+
+                string ffArgs = $"-y -framerate {fps} -i \"{Path.Combine(tempFramesDir, "frame_%04d.png")}\" -c:v libx264 -pix_fmt yuv420p -crf 20 -movflags +faststart \"{outMp4Path}\"";
+                var psi = new ProcessStartInfo(ffmpegExe, ffArgs)
+                {
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    CreateNoWindow = true
+                };
+                using (var proc = Process.Start(psi))
+                {
+                    string ffErr = proc.StandardError.ReadToEnd();
+                    proc.WaitForExit();
+                    if (proc.ExitCode != 0)
+                        throw new InvalidOperationException($"ffmpeg failed (exit={proc.ExitCode}): {ffErr}");
+                }
+
+                long bytes = new FileInfo(outMp4Path).Length;
+                Debug.Log(
+                    "RESULT_JSON:{\"status\":\"ok\",\"variant\":\"" + vTag + "\""
+                    + ",\"frames\":" + globalFrame
+                    + ",\"fps\":" + fps
+                    + ",\"duration_sec\":" + ((float)globalFrame / fps).ToString("F2", CultureInfo.InvariantCulture)
+                    + ",\"dent_frames\":" + dentFrames
+                    + ",\"file_size_bytes\":" + bytes
+                    + ",\"output_mp4\":\"" + outMp4Path.Replace("\\", "/") + "\"}");
+                exitCode = 0;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("SUPINE_RUNTIME_PREVIEW_ERROR: " + ex);
+                exitCode = 1;
+            }
+            finally
+            {
+                foreach (var sw in swappedMats)
+                {
+                    if (sw.mat != null) { sw.mat.shader = sw.origSh; sw.mat.renderQueue = sw.origQ; }
+                }
+                if (visualPlugCapsule != null) UnityEngine.Object.DestroyImmediate(visualPlugCapsule);
+                if (plugMat != null) UnityEngine.Object.DestroyImmediate(plugMat);
+                if (camGo != null) UnityEngine.Object.DestroyImmediate(camGo);
+                if (rt != null) { rt.Release(); UnityEngine.Object.DestroyImmediate(rt); }
+                if (panelTex != null) UnityEngine.Object.DestroyImmediate(panelTex);
+                if (combined != null) UnityEngine.Object.DestroyImmediate(combined);
+                if (!string.IsNullOrEmpty(tempFramesDir) && Directory.Exists(tempFramesDir))
+                {
+                    try { Directory.Delete(tempFramesDir, true); } catch { }
+                }
+            }
+            EditorApplication.Exit(exitCode);
+        }
+
+        private static Transform[] CachePartnerFullBones(Animator pAnim)
+        {
+            var arr = new Transform[SupineStraddlePartnerController.FullBoneOrder.Length];
+            if (pAnim == null) return arr;
+            for (int i = 0; i < arr.Length; i++)
+                arr[i] = pAnim.GetBoneTransform(SupineStraddlePartnerController.FullBoneOrder[i]);
+            return arr;
+        }
+
+        private static SupineStraddleSampleFrame CapturePartnerFrame(
+            GameObject partnerGo, Transform[] pBones,
+            Vector3 baseOrigW, Quaternion invBaseRotW,
+            Vector3 plugBaseW, Vector3 plugAxisW, Quaternion plugRotW)
+        {
+            var rots = new Quaternion[pBones.Length];
+            for (int i = 0; i < pBones.Length; i++)
+                rots[i] = pBones[i] != null ? pBones[i].localRotation : Quaternion.identity;
+
+            return new SupineStraddleSampleFrame
+            {
+                partnerRootLocalPos = invBaseRotW * (partnerGo.transform.position - baseOrigW),
+                partnerRootLocalRot = invBaseRotW * partnerGo.transform.rotation,
+                hipsLocalPos = pBones[0] != null ? pBones[0].localPosition : Vector3.zero,
+                boneLocalRots = rots,
+                plugBaseLocal = invBaseRotW * (plugBaseW - baseOrigW),
+                plugAxisLocal = (invBaseRotW * plugAxisW).normalized,
+                plugRotLocal = invBaseRotW * plugRotW
+            };
+        }
+
+        private static SupineStraddleSampleFrame CloneFrame(SupineStraddleSampleFrame src)
+        {
+            return new SupineStraddleSampleFrame
+            {
+                partnerRootLocalPos = src.partnerRootLocalPos,
+                partnerRootLocalRot = src.partnerRootLocalRot,
+                hipsLocalPos = src.hipsLocalPos,
+                boneLocalRots = src.boneLocalRots != null ? (Quaternion[])src.boneLocalRots.Clone() : Array.Empty<Quaternion>(),
+                plugBaseLocal = src.plugBaseLocal,
+                plugAxisLocal = src.plugAxisLocal,
+                plugRotLocal = src.plugRotLocal
+            };
+        }
+
+        private static void AuditPartnerMaterials(SkinnedMeshRenderer[] smrs, out int withTex, out int total, out int errShaders)
+        {
+            withTex = 0; total = 0; errShaders = 0;
+            if (smrs == null) return;
+            var seen = new HashSet<Material>();
+            foreach (var smr in smrs)
+            {
+                if (smr == null) continue;
+                foreach (var m in smr.sharedMaterials)
+                {
+                    if (m == null || !seen.Add(m)) continue;
+                    total++;
+                    if (m.shader == null || m.shader.name.IndexOf("Error", StringComparison.OrdinalIgnoreCase) >= 0) errShaders++;
+                    if ((m.HasProperty("_MainTex") && m.GetTexture("_MainTex") != null)
+                        || (m.HasProperty("_BaseMap") && m.GetTexture("_BaseMap") != null))
+                        withTex++;
+                }
+            }
+        }
+
+        private static float MeasurePartnerMinY(SkinnedMeshRenderer[] smrs, Mesh tmpBake)
+        {
+            float minY = float.MaxValue;
+            if (smrs == null || tmpBake == null) return 999f;
+            foreach (var smr in smrs)
+            {
+                if (smr == null) continue;
+                smr.BakeMesh(tmpBake, true);
+                var verts = tmpBake.vertices;
+                Matrix4x4 l2w = smr.transform.localToWorldMatrix;
+                for (int i = 0; i < verts.Length; i++)
+                {
+                    float y = l2w.MultiplyPoint3x4(verts[i]).y;
+                    if (y < minY) minY = y;
+                }
+            }
+            return minY;
+        }
+    }
+}
