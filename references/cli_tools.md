@@ -95,6 +95,8 @@
   - `CaptureBlendShapeContactSheetsBatch` / `CaptureCustomPresetSheetBatch`（`-Graphics` 必須、全 5 枚 BlendShape 一覧 JPG または任意重み `-items "LABEL:shape=w+...|..."` カスタム一覧 JPG 出力 → `LIPSYNC_SHEET_DIAG`, `RESULT_JSON:`）
   - `IntegrateLipsyncAndExpressionBatch`（Workflow B Step 2: `Milltina_VoiceExpressionLibrary.asset` 生成＋`Milltina_Base.prefab` へ `CharacterFaceExpressionController`＆`Head` 3D `AudioSource`＆`LeftEye`/`RightEye` 配線＋3 体型伝播＆通常／`n_` 系両シーン・30° 目上向き・クロスフェードまばたき・ボディモーション同期・シーン分離／眼球リセット 7 項目定量検証、`-diagnoseOnly true` 対応 → `LIPSYNC_INTEGRATE_DIAG`, `LIPSYNC_INTEGRATE_VARIANT`, `LIPSYNC_INTEGRATE_TEST`, `RESULT_JSON:`）
   - `RecordFaceExpressionSyncPreviewBatch`（`-Graphics` 必須、4 セグメントのボディ＋表情＋まばたき＋uLipSync 同期 2×1 プレビュー MP4＋AAC 音声多重化: `-sceneMode normal|nseries`, `-outputMp4`, `-bodyMotionClip`, `-normalClip`, `-excitedClip`, `-extraClip`, `-ffmpegPath` → `LIPSYNC_SYNC_PREVIEW_DIAG`, `RESULT_JSON:`）
+- **`VRGame.Editor.PipelineTools.SettingsUiSetupTool`（Workflow D 設定 UI 基盤・日本語 TMP SDF・スプライト・プレハブ生成）**
+  - `BuildSettingsUiAssetsAndPrefabBatch`（Step 1: Noto Sans JP OFL 日本語 TMP SDF フォント・11 種アンチエイリアス UI スプライト・5 シーン/21 ステート `SettingsUiSceneCatalog.asset`・VR/PC 両対応 World Space `SettingsMenuUI.prefab` 生成＆4タブ/5シーン/0..240 BPM ゲージ検証 → `SETTINGS_UI_DIAG`, `RESULT_JSON:`）: `-fontsFolder`, `-spritesFolder`, `-configPath`, `-prefabPath`
 
 ## 1.5 プレビュー MP4 録画・3体型一括撮影 (`scripts/record_unity_preview.ps1`)
 - `CustomClipsSocket` の `-VariantIndices 0,1,2` で `cow100` / `cow0` / `plusxl` の 3 体型 MP4（正面＋斜め横 3/4 の `2x1`）を 1 コマンドで順次生成。
@@ -184,3 +186,9 @@ python scripts/anim_curve_stats.py unity_project/Assets/GameCharacters/Common/Mo
 | `PipelineTools/LipsyncPipelineTool.cs` | ~4,585 | `L51` `InspectLipsyncEnvironmentBatch`, `L100` `DumpFaceBlendShapesBatch`, `L158` `InspectFaceLightingNormalsBatch`, `L277` `ConfigureFbxBlendShapeNormalsBatch`, `L374` `CompareProfilesDiagnosticBatch`, `L444` `BakeAudioToLipsyncBatch`, `L709` `BakeAudioFolderToLipsyncBatch`, `L1023` `RecordLipsyncPreviewBatch`, `L1318` `RecordLipsyncReelPreviewBatch`, `L1791` `CaptureBlendShapeContactSheetsBatch`, `L2225` `CaptureCustomPresetSheetBatch`, `L2504` `IntegrateLipsyncAndExpressionBatch`, `L3519` `RecordFaceExpressionSyncPreviewBatch` |
 | `Lipsync/CharacterVoiceExpressionLibrary.cs` | ~290 | `ExpressionSceneMode`（`Normal`/`NSeries`）, `VoiceCategory`（全12種）, `FacialExpressionPreset`（`eyePitchUpDeg` 付）, `CategoryExpressionRule`（`speakingOverlayPresetId` 付）, `VoiceClipEntry`, `CharacterVoiceExpressionLibrary`（シーン別 5 母音マップ付） |
 | `Lipsync/CharacterFaceExpressionController.cs` | ~980 | `[DefaultExecutionOrder(12700)]` ランタイム制御（`SetSceneMode(mode, resetExcitedFlag)`, `SetExcitedFlag`, `PlayClip`, `PlayCategoryRandom`, `StopVoice`, `StepSimulation`, `OnDisable` リセット、目クロスフェードまばたき・5母音合計正規化＆リップシンク優先口フェード・`LeftEye`/`RightEye` 冪等上向き回転） |
+| `PipelineTools/SettingsUiSetupTool.cs` | ~1,363 | `L82` `BuildSettingsUiAssetsAndPrefabBatch`（Workflow D Step 1: 日本語 Noto Sans JP TMP SDF・11種アンチエイリアス UI スプライト・5シーン/21ステート `SettingsUiSceneCatalog.asset`・VR/PC両対応 `SettingsMenuUI.prefab` 生成＆検証 → `SETTINGS_UI_DIAG`, `RESULT_JSON:`） |
+| `UI/Scripts/SettingsMenuController.cs` | ~437 | 4タブ切替＋Tab 0「シーン・モーション」（5シーン切替・2列モーション選択・0..240 BPM ゲージ→`MotionSpeed` 駆動・`CharacterFaceExpressionController.SetSceneMode` 連動） |
+| `UI/Scripts/BpmGaugeControl.cs` | ~203 | VRレイ/ポーク＆PCマウスドラッグ/ホイール両対応 0..240 BPM 半円アナログゲージ＋針回転＋リセット制御 |
+| `UI/Scripts/SettingsMenuInputAndPlacement.cs` | ~179 | OpenXR 左スティック押し込み / PC `Tab`/`Esc` 開閉・カメラ正面配置・VR/PC フッター案内自動切替 |
+| `UI/Scripts/SettingsUiSceneCatalog.cs` | ~172 | 5シーン/21ステート＆BPM→`MotionSpeed` 変換設定 `ScriptableObject` |
+| `UI/Scripts/DesktopOrbitCameraRig.cs` | ~156 | 非VR（通常PC）専用マウスオービット/パン/ズームカメラリグ（VR有効時は自動休止） |
