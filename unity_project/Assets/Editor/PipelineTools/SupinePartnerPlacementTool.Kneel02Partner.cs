@@ -342,6 +342,14 @@ namespace VRGame.Editor.PipelineTools
                 ctrl.ApplyBodyShape();
                 ctrl.SyncSpringBoneFromPreset();
                 ctrl.ClearExternalBreastHolds();
+                Vector3 restBLPos = ctrl.breastLeft != null ? ctrl.breastLeft.localPosition : Vector3.zero;
+                Quaternion restBLRot = ctrl.breastLeft != null ? ctrl.breastLeft.localRotation : Quaternion.identity;
+                Vector3 restBLScale = ctrl.breastLeft != null ? ctrl.breastLeft.localScale : Vector3.one;
+                Vector3 restBRPos = ctrl.breastRight != null ? ctrl.breastRight.localPosition : Vector3.zero;
+                Quaternion restBRRot = ctrl.breastRight != null ? ctrl.breastRight.localRotation : Quaternion.identity;
+                Vector3 restBRScale = ctrl.breastRight != null ? ctrl.breastRight.localScale : Vector3.one;
+                Quaternion restTipLRot = ctrl.breastTipLeft != null ? ctrl.breastTipLeft.localRotation : Quaternion.identity;
+                Quaternion restTipRRot = ctrl.breastTipRight != null ? ctrl.breastTipRight.localRotation : Quaternion.identity;
                 rig.CacheReferences();
                 rig.ResetWeightsImmediate(0f, 0f, 0f, 0f, 0f, 0f);
                 gpz.CacheReferences();
@@ -561,9 +569,13 @@ namespace VRGame.Editor.PipelineTools
                     PlayableGraph graph = default;
                     try
                     {
-                        // Reset Milltina state for this motion
+                        // Reset Milltina state (including non-humanoid breast bones) cleanly in rest pose before calibrating sockets
                         animator.Rebind();
                         ctrl.ClearExternalBreastHolds();
+                        if (ctrl.breastLeft != null) { ctrl.breastLeft.localPosition = restBLPos; ctrl.breastLeft.localRotation = restBLRot; ctrl.breastLeft.localScale = restBLScale; }
+                        if (ctrl.breastRight != null) { ctrl.breastRight.localPosition = restBRPos; ctrl.breastRight.localRotation = restBRRot; ctrl.breastRight.localScale = restBRScale; }
+                        if (ctrl.breastTipLeft != null) ctrl.breastTipLeft.localRotation = restTipLRot;
+                        if (ctrl.breastTipRight != null) ctrl.breastTipRight.localRotation = restTipRRot;
                         var extHoldParams = ExternalBreastHoldParams.CreateTwoHandLiftDefault(1.0f);
                         ctrl.SetExternalBreastHold(entry.isLeftBreast, extHoldParams);
 
