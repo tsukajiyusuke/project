@@ -2023,6 +2023,70 @@ namespace VRGame.SoftBody
             return rots;
         }
 
+        public struct SolvedHandPose
+        {
+            public bool Valid;
+            public bool IsLeft;
+            public Vector3 HandWorldPos;
+            public Quaternion HandWorldRot;
+            public float AppliedScale;
+            public float NativeHandLengthMeters;
+            public Vector3 PalmNormalLocal;
+            public Vector3 FingerAxisLocal;
+            public Vector3 UlnarAxisLocal;
+            public (HumanBodyBones bone, Quaternion localRot)[] FingerLocalRots;
+        }
+
+        public float NativeAvgHandLengthMeters => 0.5f * (_rigL.handLengthMeters + _rigR.handLengthMeters);
+
+        public bool TryGetSolvedHandPose(bool isLeft, out SolvedHandPose pose)
+        {
+            HandBoneRig r = isLeft ? _rigL : _rigR;
+            pose = default;
+            if (!r.valid || r.hand == null) return false;
+
+            var list = new List<(HumanBodyBones, Quaternion)>(15);
+            void AddChain(Transform[] chain, HumanBodyBones b0, HumanBodyBones b1, HumanBodyBones b2)
+            {
+                if (chain == null) return;
+                if (chain.Length > 0 && chain[0] != null) list.Add((b0, chain[0].localRotation));
+                if (chain.Length > 1 && chain[1] != null) list.Add((b1, chain[1].localRotation));
+                if (chain.Length > 2 && chain[2] != null) list.Add((b2, chain[2].localRotation));
+            }
+
+            if (isLeft)
+            {
+                AddChain(r.indexChain, HumanBodyBones.LeftIndexProximal, HumanBodyBones.LeftIndexIntermediate, HumanBodyBones.LeftIndexDistal);
+                AddChain(r.middleChain, HumanBodyBones.LeftMiddleProximal, HumanBodyBones.LeftMiddleIntermediate, HumanBodyBones.LeftMiddleDistal);
+                AddChain(r.ringChain, HumanBodyBones.LeftRingProximal, HumanBodyBones.LeftRingIntermediate, HumanBodyBones.LeftRingDistal);
+                AddChain(r.littleChain, HumanBodyBones.LeftLittleProximal, HumanBodyBones.LeftLittleIntermediate, HumanBodyBones.LeftLittleDistal);
+                AddChain(r.thumbChain, HumanBodyBones.LeftThumbProximal, HumanBodyBones.LeftThumbIntermediate, HumanBodyBones.LeftThumbDistal);
+            }
+            else
+            {
+                AddChain(r.indexChain, HumanBodyBones.RightIndexProximal, HumanBodyBones.RightIndexIntermediate, HumanBodyBones.RightIndexDistal);
+                AddChain(r.middleChain, HumanBodyBones.RightMiddleProximal, HumanBodyBones.RightMiddleIntermediate, HumanBodyBones.RightMiddleDistal);
+                AddChain(r.ringChain, HumanBodyBones.RightRingProximal, HumanBodyBones.RightRingIntermediate, HumanBodyBones.RightRingDistal);
+                AddChain(r.littleChain, HumanBodyBones.RightLittleProximal, HumanBodyBones.RightLittleIntermediate, HumanBodyBones.RightLittleDistal);
+                AddChain(r.thumbChain, HumanBodyBones.RightThumbProximal, HumanBodyBones.RightThumbIntermediate, HumanBodyBones.RightThumbDistal);
+            }
+
+            pose = new SolvedHandPose
+            {
+                Valid = true,
+                IsLeft = isLeft,
+                HandWorldPos = r.hand.position,
+                HandWorldRot = r.hand.rotation,
+                AppliedScale = AppliedHandScale,
+                NativeHandLengthMeters = r.handLengthMeters,
+                PalmNormalLocal = r.palmNormalLocal,
+                FingerAxisLocal = r.fingerAxisLocal,
+                UlnarAxisLocal = r.ulnarAxisLocal,
+                FingerLocalRots = list.ToArray()
+            };
+            return true;
+        }
+
         public void Cleanup()
         {
             if (targetGpzBridge != null)
