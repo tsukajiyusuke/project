@@ -101,6 +101,8 @@ namespace VRGame.Editor.PipelineTools
                 float headTargetYawDeg = float.Parse(GetArg(args, "-headTargetYawDeg", "0.0"), CultureInfo.InvariantCulture);
                 float headNeckShare = float.Parse(GetArg(args, "-headNeckShare", "0.42"), CultureInfo.InvariantCulture);
                 float headKeepMotionRatio = float.Parse(GetArg(args, "-headKeepMotionRatio", "0.15"), CultureInfo.InvariantCulture);
+                bool lockHeadWorldPosition = string.Equals(GetArg(args, "-lockHeadWorldPosition", "false"), "true", StringComparison.OrdinalIgnoreCase);
+                bool lockHandsToHead = string.Equals(GetArg(args, "-lockHandsToHead", "false"), "true", StringComparison.OrdinalIgnoreCase);
 
                 // Grounding & kneeling lower-body refinement
                 bool groundLowestContact = string.Equals(GetArg(args, "-groundLowestContact", "false"), "true", StringComparison.OrdinalIgnoreCase);
@@ -126,7 +128,8 @@ namespace VRGame.Editor.PipelineTools
                     hipsLateralAmpMeters, orbitCycles, orbitPhaseDeg, hipsRollAmpDeg, hipsYawAmpDeg,
                     torsoLateralSwayAmp, torsoTwistAmp, hipsVerticalWaveAmpMeters,
                     freezeBaseAtTimeSec, spineAxisTwistDeg, spineTwistShare, shoulderCounterRollRatio, headRollFollowRatio,
-                    handTargetXScale, cleavagePivotRadiusMeters, cleavagePivotDropGain, autoClavicleReachAssist);
+                    handTargetXScale, cleavagePivotRadiusMeters, cleavagePivotDropGain, autoClavicleReachAssist,
+                    lockHeadWorldPosition, lockHandsToHead);
 
                 EditorApplication.Exit(0);
             }
@@ -214,7 +217,9 @@ namespace VRGame.Editor.PipelineTools
             float handTargetXScale = 1.0f,
             float cleavagePivotRadiusMeters = 0.0f,
             float cleavagePivotDropGain = 0.0f,
-            bool autoClavicleReachAssist = false)
+            bool autoClavicleReachAssist = false,
+            bool lockHeadWorldPosition = false,
+            bool lockHandsToHead = false)
         {
             var srcClip = AssetDatabase.LoadAssetAtPath<AnimationClip>(sourceClipPath);
             if (srcClip == null)
@@ -585,6 +590,12 @@ namespace VRGame.Editor.PipelineTools
             // (eliminates any coordinate-frame offset between PlayableGraph keepOriginalPosition and SetHumanPose!)
             var origHeadPitchRel = new float[numFrames];
             float origHeadPitchMean = 0f;
+            Vector3 meanHeadPos_hp = Vector3.zero;
+            Vector3 meanLHandLocalInHead = Vector3.zero;
+            Vector3 meanRHandLocalInHead = Vector3.zero;
+            Quaternion refLHandRotInHead = Quaternion.identity;
+            Quaternion refRHandRotInHead = Quaternion.identity;
+            bool hasRefHandInHead = false;
             float meanHipZ_hp = 0f;
             float floorYOffsetSum = 0f;
             for (int f = 0; f < numFrames; f++)
@@ -595,6 +606,7 @@ namespace VRGame.Editor.PipelineTools
                 float pitch = Mathf.Asin(Mathf.Clamp(hFwd.y, -1f, 1f)) * Mathf.Rad2Deg;
                 origHeadPitchRel[f] = pitch;
                 origHeadPitchMean += pitch;
+                if (head != null) meanHeadPos_hp += head.position;
 
                 if (lUpperLeg != null && rUpperLeg != null)
                     meanHipZ_hp += 0.5f * (lUpperLeg.position.z + rUpperLeg.position.z);
@@ -606,6 +618,17 @@ namespace VRGame.Editor.PipelineTools
                     rHandPosArr[f] = (didZRemap && hasPreRemapHands) ? preRemapRHandPos[f] : rHand.position;
                     lHandRotArr[f] = lHand.rotation;
                     rHandRotArr[f] = rHand.rotation;
+                    if (head != null)
+                    {
+                        meanLHandLocalInHead += head.InverseTransformPoint(lHand.position);
+                        meanRHandLocalInHead += head.InverseTransformPoint(rHand.position);
+                        if (!hasRefHandInHead)
+                        {
+                            refLHandRotInHead = Quaternion.Inverse(head.rotation) * lHand.rotation;
+                            refRHandRotInHead = Quaternion.Inverse(head.rotation) * rHand.rotation;
+                            hasRefHandInHead = true;
+                        }
+                    }
                     if (lLowerArm != null && lUpperArm != null)
                         lElbowPoleArr[f] = lLowerArm.position - 0.5f * (lUpperArm.position + lHand.position);
                     if (rLowerArm != null && rUpperArm != null)
@@ -613,6 +636,9 @@ namespace VRGame.Editor.PipelineTools
                 }
             }
             origHeadPitchMean /= numFrames;
+            meanHeadPos_hp /= numFrames;
+            meanLHandLocalInHead /= numFrames;
+            meanRHandLocalInHead /= numFrames;
             for (int f = 0; f < numFrames; f++) origHeadPitchRel[f] -= origHeadPitchMean;
             meanHipZ_hp /= numFrames;
             float floorY_hp = floorYOffsetSum / numFrames;
@@ -896,7 +922,7 @@ namespace VRGame.Editor.PipelineTools
                     maxArmReachRatioObserved = Mathf.Max(maxArmReachRatioObserved, Mathf.Max(lRatio, rRatio));
                 }
 
-                // World-space Look-Forward solver on Neck + Head
+                // World-space Look-Forward solver on Neck + Head (with optional world-position lock via Neck pivot!)
                 if (enableLookForward && head != null)
                 {
                     float desiredPitch = headTargetPitchDeg + origHeadPitchRel[f] * headKeepMotionRatio;
@@ -904,28 +930,62 @@ namespace VRGame.Editor.PipelineTools
                     Quaternion desiredCanonRot = Quaternion.Euler(-desiredPitch, headTargetYawDeg, desiredHeadRoll);
                     Quaternion desiredHeadWorldRot = desiredCanonRot * headLocalToCanon;
 
-                    Quaternion curHeadRot = head.rotation;
-                    Quaternion deltaWorld = desiredHeadWorldRot * Quaternion.Inverse(curHeadRot);
-                    deltaWorld.ToAngleAxis(out float angleDeg, out Vector3 axis);
-                    if (angleDeg > 180f) angleDeg -= 360f;
-                    if (!float.IsNaN(axis.x) && axis.sqrMagnitude > 1e-6f && Mathf.Abs(angleDeg) > 1e-3f)
+                    if (lockHeadWorldPosition && neck != null)
                     {
-                        axis.Normalize();
-                        if (neck != null && headNeckShare > 0.01f)
+                        Vector3 curNeckToHead = head.position - neck.position;
+                        Vector3 desNeckToHead = meanHeadPos_hp - neck.position;
+                        if (curNeckToHead.sqrMagnitude > 1e-6f && desNeckToHead.sqrMagnitude > 1e-6f)
                         {
-                            float neckDeg = angleDeg * Mathf.Clamp01(headNeckShare);
-                            neck.rotation = Quaternion.AngleAxis(neckDeg, axis) * neck.rotation;
+                            Quaternion qPos = Quaternion.FromToRotation(curNeckToHead.normalized, desNeckToHead.normalized);
+                            qPos.ToAngleAxis(out float posDeg, out Vector3 posAxis);
+                            if (posDeg > 180f) posDeg -= 360f;
+                            if (!float.IsNaN(posAxis.x) && posAxis.sqrMagnitude > 1e-6f && Mathf.Abs(posDeg) > 1e-3f)
+                            {
+                                float clampedPosDeg = Mathf.Clamp(posDeg, -35f, 35f);
+                                neck.rotation = Quaternion.AngleAxis(clampedPosDeg, posAxis.normalized) * neck.rotation;
+                            }
                         }
-                        // Recompute exact remaining delta for Head
-                        Quaternion remDelta = desiredHeadWorldRot * Quaternion.Inverse(head.rotation);
-                        remDelta.ToAngleAxis(out float remDeg, out Vector3 remAxis);
-                        if (remDeg > 180f) remDeg -= 360f;
-                        if (!float.IsNaN(remAxis.x) && remAxis.sqrMagnitude > 1e-6f)
+                        head.rotation = desiredHeadWorldRot;
+                    }
+                    else
+                    {
+                        Quaternion curHeadRot = head.rotation;
+                        Quaternion deltaWorld = desiredHeadWorldRot * Quaternion.Inverse(curHeadRot);
+                        deltaWorld.ToAngleAxis(out float angleDeg, out Vector3 axis);
+                        if (angleDeg > 180f) angleDeg -= 360f;
+                        if (!float.IsNaN(axis.x) && axis.sqrMagnitude > 1e-6f && Mathf.Abs(angleDeg) > 1e-3f)
                         {
-                            remAxis.Normalize();
-                            head.rotation = Quaternion.AngleAxis(remDeg, remAxis) * head.rotation;
+                            axis.Normalize();
+                            if (neck != null && headNeckShare > 0.01f)
+                            {
+                                float neckDeg = angleDeg * Mathf.Clamp01(headNeckShare);
+                                neck.rotation = Quaternion.AngleAxis(neckDeg, axis) * neck.rotation;
+                            }
+                            // Recompute exact remaining delta for Head
+                            Quaternion remDelta = desiredHeadWorldRot * Quaternion.Inverse(head.rotation);
+                            remDelta.ToAngleAxis(out float remDeg, out Vector3 remAxis);
+                            if (remDeg > 180f) remDeg -= 360f;
+                            if (!float.IsNaN(remAxis.x) && remAxis.sqrMagnitude > 1e-6f)
+                            {
+                                remAxis.Normalize();
+                                head.rotation = Quaternion.AngleAxis(remDeg, remAxis) * head.rotation;
+                            }
                         }
                     }
+                }
+
+                // Optional head-locked hands (for hands-behind-head poses so hands never clip/float when head is fixed!)
+                if (lockHandsToHead && head != null && hasRefHandInHead &&
+                    lUpperArm != null && lLowerArm != null && lHand != null &&
+                    rUpperArm != null && rLowerArm != null && rHand != null)
+                {
+                    Vector3 lTargetH = head.TransformPoint(meanLHandLocalInHead);
+                    Vector3 rTargetH = head.TransformPoint(meanRHandLocalInHead);
+                    Quaternion lRotH = head.rotation * refLHandRotInHead;
+                    Quaternion rRotH = head.rotation * refRHandRotInHead;
+                    float lRatioH = SolveTwoBoneArmIK(lUpperArm, lLowerArm, lHand, lTargetH, lElbowPoleArr[f], lRotH, lArmLen1, lArmLen2, armIKMaxReachRatio);
+                    float rRatioH = SolveTwoBoneArmIK(rUpperArm, rLowerArm, rHand, rTargetH, rElbowPoleArr[f], rRotH, rArmLen1, rArmLen2, armIKMaxReachRatio);
+                    maxArmReachRatioObserved = Mathf.Max(maxArmReachRatioObserved, Mathf.Max(lRatioH, rRatioH));
                 }
 
                 // Re-read exact HumanPose (automatically respects Humanoid muscle limits!)
@@ -1300,10 +1360,24 @@ namespace VRGame.Editor.PipelineTools
                 hipsMaxZ - hipsMinZ, minKneeY, minHandY, maxHandY, minFootY, maxArmReach,
                 (hipsPitchSum - spinePitchSum) / n));
 
+            float headSpanXMm = 0f, headSpanYMm = (headMaxY - headMinY) * 1000f, headSpanZMm = 0f;
+            {
+                float hMinX = float.MaxValue, hMaxX = float.MinValue, hMinZ = float.MaxValue, hMaxZ = float.MinValue;
+                for (int i = 0; i < n; i++)
+                {
+                    if (headPos[i].x < hMinX) hMinX = headPos[i].x;
+                    if (headPos[i].x > hMaxX) hMaxX = headPos[i].x;
+                    if (headPos[i].z < hMinZ) hMinZ = headPos[i].z;
+                    if (headPos[i].z > hMaxZ) hMaxZ = headPos[i].z;
+                }
+                headSpanXMm = (hMaxX - hMinX) * 1000f;
+                headSpanZMm = (hMaxZ - hMinZ) * 1000f;
+            }
             Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                "POLISH_GAZE_JERK[{0}]: HeadPitch={1:+0.0;-0.0}deg[{2:+0.0;-0.0},{3:+0.0;-0.0}] HeadYawAvg={4:+0.0;-0.0}deg(MaxAbs={5:F1}) HeadRollMaxAbs={6:F1}deg | JerkRMS_mm(Hips={7:F2} Chest={8:F2} Head={9:F2} Hand={10:F2}) RotJerkRMS_deg(Chest={11:F2} Head={12:F2}) LoopSeam={13:F2}mm",
+                "POLISH_GAZE_JERK[{0}]: HeadPitch={1:+0.0;-0.0}deg[{2:+0.0;-0.0},{3:+0.0;-0.0}] HeadYawAvg={4:+0.0;-0.0}deg(MaxAbs={5:F1}) HeadRollMaxAbs={6:F1}deg HeadPosSpan=({14:F1},{15:F1},{16:F1})mm | JerkRMS_mm(Hips={7:F2} Chest={8:F2} Head={9:F2} Hand={10:F2}) RotJerkRMS_deg(Chest={11:F2} Head={12:F2}) LoopSeam={13:F2}mm",
                 tag, headPitchSum / n, headPitchMin, headPitchMax, headYawSum / n, headYawAbsMax, headRollAbsMax,
-                hipsJerkMm, chestJerkMm, headJerkMm, handJerkMm, chestRotJerkDeg, headRotJerkDeg, loopSeamMm));
+                hipsJerkMm, chestJerkMm, headJerkMm, handJerkMm, chestRotJerkDeg, headRotJerkDeg, loopSeamMm,
+                headSpanXMm, headSpanYMm, headSpanZMm));
 
             // Lower-body 3D geometry report (mean & Z-range)
             Vector3 mHips = Mean(hipsPos), mLKnee = Mean(lKneePos), mRKnee = Mean(rKneePos);

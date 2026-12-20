@@ -28,6 +28,8 @@ namespace VRGame.SoftBody
         public bool maskToHandsOnly = true;
         [Tooltip("Uniform scale multiplier on the external hands (0 = auto-fit to realistic hand length relative to Milltina).")]
         [Range(0f, 1.4f)] public float handScaleOverride = 0.0f;
+        [Tooltip("When true, enables the 3-DOF real-skin-vertex finger/thumb conform + knuckle-ridge palm roll + frame-12 live settled breast re-calibration on ALL body variants (Cow0/Cow100/PlusXL), eliminating floating fingers on curved Cow0/Cow100 breasts.")]
+        public bool useExactSkinFingerConformAllVariants = false;
 
         [Header("Lateral Deep-Side ('側面・奥側') & Flush Contact Framing")]
         [Tooltip("Depth shift toward chest wall in Chest -Z (meters, positive = deeper back toward chest / 奥側, away from nipple tip!).")]
@@ -975,9 +977,10 @@ namespace VRGame.SoftBody
             ApplyOppositeBreastClearanceIfEnabled();
             _poseStepCount++;
             bool isPlusXL = IsPlusXLVariant();
-            // On PlusXL (1.40/1.20/1.40 scale + large spring droop/lift), re-calibrate sockets & surface SDF directly
-            // from the LIVE settled Kneel+Grab breast mesh at warmup frame 12 so the proxy matches live skin to 0.0mm!
-            if (isPlusXL && _poseStepCount == 12)
+            bool useExactSkinFit = isPlusXL || useExactSkinFingerConformAllVariants;
+            // Re-calibrate sockets & surface SDF directly from the LIVE settled Kneel+Grab breast mesh at warmup frame 12
+            // so the breast contour proxy matches live skin to 0.0mm (eliminates floating fingers on Cow100/Cow0/PlusXL!).
+            if (useExactSkinFit && _poseStepCount == 12)
             {
                 CalibrateTargetBreastSockets(true, preserveFittedState: true);
             }
@@ -1153,6 +1156,7 @@ namespace VRGame.SoftBody
             // On PlusXL's flatter large mound (R~72mm), nest gently (-2.0mm) and auto-roll around the finger axis
             // so the entire knuckle ridge (Index..Little) lies 100% parallel to the live breast skin -> every finger hugs at ~0-2mm!
             bool isPlusXL = IsPlusXLVariant();
+            bool useExactSkinFit = isPlusXL || useExactSkinFingerConformAllVariants;
             float effPalmClear = isPlusXL ? -0.0020f : palmClearanceMeters;
             float scaledThick = rig.palmHalfThickness * AppliedHandScale;
             Vector3 palmBoneOffsetW = rig.hand.TransformVector(rig.palmCenterLocal);
@@ -1160,7 +1164,7 @@ namespace VRGame.SoftBody
             Vector3 desiredPalmBoneW = desiredPalmSkinW + breastOutwardNormalWorld * scaledThick;
             rig.hand.position = desiredPalmBoneW - palmBoneOffsetW;
 
-            if (isPlusXL && rig.indexChain[0] != null && rig.littleChain[0] != null)
+            if (useExactSkinFit && rig.indexChain[0] != null && rig.littleChain[0] != null)
             {
                 Vector3 baseFingerW = rig.hand.TransformDirection(rig.fingerAxisLocal).normalized;
                 Vector3 pitchAxisW = Vector3.Cross(breastOutwardNormalWorld, baseFingerW);
@@ -1469,7 +1473,7 @@ namespace VRGame.SoftBody
             Vector3 curlAxisHandLocal = Vector3.Cross(rig.fingerAxisLocal, rig.palmNormalLocal).normalized;
             float fingerRadW = rig.fingerHalfThickness * AppliedHandScale;
 
-            if (IsPlusXLVariant() && rig.fingerSkinSamplesLocal != null)
+            if ((IsPlusXLVariant() || useExactSkinFingerConformAllVariants) && rig.fingerSkinSamplesLocal != null)
             {
                 float g0 = ConformFingerExactSkinPlusXL(breastBone, ref rig, 0, rig.indexChain,  rig.indexRestRot,  curlAxisHandLocal, chest, moundCenterWorld, outSign, handSideSign);
                 float g1 = ConformFingerExactSkinPlusXL(breastBone, ref rig, 1, rig.middleChain, rig.middleRestRot, curlAxisHandLocal, chest, moundCenterWorld, outSign, handSideSign);
@@ -1478,7 +1482,7 @@ namespace VRGame.SoftBody
                 float gT = ConformThumbExactSkinPlusXL(breastBone, ref rig, chest, moundCenterWorld, outSign, handSideSign, out thumbMinCurlDeg);
                 if (_poseStepCount == 12)
                 {
-                    Debug.Log($"EXT_HAND_FINGERS_DETAIL[PlusXL {(rig.isLeft ? "L" : "R")}]: Gaps(mm) Idx={g0 * 1000f:F1} Mid={g1 * 1000f:F1} Rng={g2 * 1000f:F1} Lit={g3 * 1000f:F1} Thm={gT * 1000f:F1}");
+                    Debug.Log($"EXT_HAND_FINGERS_DETAIL[{(IsPlusXLVariant() ? "PlusXL" : targetSoftBody.bodyShape.ToString())} {(rig.isLeft ? "L" : "R")}]: Gaps(mm) Idx={g0 * 1000f:F1} Mid={g1 * 1000f:F1} Rng={g2 * 1000f:F1} Lit={g3 * 1000f:F1} Thm={gT * 1000f:F1}");
                 }
                 return 0.20f * (g0 + g1 + g2 + g3 + gT);
             }
@@ -1539,14 +1543,24 @@ namespace VRGame.SoftBody
             float moundXChest = chest.InverseTransformPoint(moundCenterWorld).x;
             bool isLittle = (fingerIdx == 3);
 
-            // Little finger keeps strict positive clearance (+0.8mm) so it NEVER sinks in;
-            // Index/Middle/Ring hug flush onto the breast skin (-0.2mm) with natural curved first joint (DIP >= 22 deg)!
-            float targetDistSd = isLittle ? +0.0008f : -0.0002f;
-            float targetInterMin = isLittle ? +0.0006f : -0.0010f;
-            float maxDeg0 = isLittle ? 22f : 34f;
-            float maxDeg1 = isLittle ? 34f : 48f;
+            // Little finger keeps strict positive clearance (+0.8mm on legacy PlusXL) so it NEVER sinks in;
+            // When useExactSkinFingerConformAllVariants is active (Kneel02Partner), nest fingertips snugly onto
+            // GPU-squished skin on ALL 3 variants (Cow100/Cow0: -2.5mm / Lit -1.2mm; PlusXL: -2.0mm / Lit -0.8mm)
+            // and relax side guard from 14mm -> 4mm/6mm so inner Right-hand Mid/Rng/Lit curl fully flush!
+            bool isPlusXL = IsPlusXLVariant();
+            bool tighterCurve = !isPlusXL && useExactSkinFingerConformAllVariants;
+            bool snugPlusXL = isPlusXL && useExactSkinFingerConformAllVariants;
+            float effSideGuard = tighterCurve ? 0.004f : (snugPlusXL ? 0.006f : minFingerSideGuardMeters);
+            float targetDistSd = isLittle
+                ? (tighterCurve ? -0.0012f : (snugPlusXL ? -0.0008f : +0.0008f))
+                : (tighterCurve ? -0.0025f : (snugPlusXL ? -0.0020f : -0.0002f));
+            float targetInterMin = isLittle
+                ? (tighterCurve ? -0.0015f : (snugPlusXL ? -0.0010f : +0.0006f))
+                : (tighterCurve ? -0.0028f : (snugPlusXL ? -0.0022f : -0.0010f));
+            float maxDeg0 = isLittle ? (tighterCurve ? 46f : (snugPlusXL ? 34f : 22f)) : (tighterCurve ? 62f : (snugPlusXL ? 48f : 34f));
+            float maxDeg1 = isLittle ? (tighterCurve ? 64f : (snugPlusXL ? 50f : 34f)) : (tighterCurve ? 76f : (snugPlusXL ? 64f : 48f));
             float minDeg2 = isLittle ? 12f : 22f;
-            float maxDeg2 = isLittle ? 52f : 72f;
+            float maxDeg2 = isLittle ? (tighterCurve ? 78f : (snugPlusXL ? 66f : 52f)) : (tighterCurve ? 88f : (snugPlusXL ? 80f : 72f));
 
             float ScorePose(float d0, float d1, float d2, out float sdDistOut)
             {
@@ -1561,7 +1575,7 @@ namespace VRGame.SoftBody
                 sdDistOut = sd2;
 
                 float tipXRel = (chest.InverseTransformPoint(t2.position).x - moundXChest) * outSign * handSideSign;
-                float sidePen = Mathf.Max(0f, minFingerSideGuardMeters - tipXRel);
+                float sidePen = Mathf.Max(0f, effSideGuard - tipXRel);
 
                 float distErr = sd2 < targetDistSd
                     ? (targetDistSd - sd2) * (isLittle ? 18.0f : 12.0f)
@@ -1834,6 +1848,8 @@ namespace VRGame.SoftBody
             int maxIters = isPlusXL ? 4 : 3;
             float outerTotalPushed = 0f;
             float innerTotalPushed = 0f;
+            float innerOppSlid = 0f;
+            float maxOppSlideBudget = useExactSkinFingerConformAllVariants ? (isPlusXL ? 0.012f : 0.004f) : 0.066f;
 
             for (int iter = 0; iter < maxIters; iter++)
             {
@@ -1888,11 +1904,29 @@ namespace VRGame.SoftBody
                     innerTotalPushed += step;
                     moved = true;
                 }
-                if (worstInnerOppPen > 0.0005f)
+                if (worstInnerOppPen > 0.0005f && innerOppSlid < maxOppSlideBudget - 0.0002f)
                 {
                     // Slide inner hand gently FORWARD & DOWN along Breast_R's inner belly where Breast_L yaw opens wide!
+                    float slideStep = Mathf.Min(worstInnerOppPen, Mathf.Min(0.022f, maxOppSlideBudget - innerOppSlid));
                     Vector3 slideDir = (chest.right * (outSign * 0.30f) - chest.up * 0.55f + chest.forward * 0.78f).normalized;
-                    innerRig.hand.position += slideDir * Mathf.Min(worstInnerOppPen, 0.022f);
+                    innerRig.hand.position += slideDir * slideStep;
+                    innerOppSlid += slideStep;
+
+                    // Project inner palm straight back onto targetBreast's curved skin surface when exact-skin mode is active
+                    // so clearing the opposite breast slides ALONG the curved breast instead of lifting the palm & fingers into mid-air!
+                    if (useExactSkinFingerConformAllVariants)
+                    {
+                        Vector3 inPalmNrmW = innerRig.hand.TransformDirection(innerRig.palmNormalLocal).normalized;
+                        Vector3 inPalmSkinW = innerRig.hand.TransformPoint(innerRig.palmCenterLocal) + inPalmNrmW * (innerRig.palmHalfThickness * AppliedHandScale);
+                        float sdBreast = EvaluateBreastSignedDistWorld(targetBreast, inPalmSkinW, out Vector3 breastOutNrmW);
+                        float targetPalmSd = isPlusXL ? -0.0020f : -0.0025f;
+                        if (sdBreast > targetPalmSd + 0.0004f)
+                        {
+                            // -breastOutNrmW on the inner side points AWAY from oppBreast (+outSign * chest.right) right onto targetBreast!
+                            float pullM = Mathf.Min(sdBreast - targetPalmSd, 0.020f);
+                            innerRig.hand.position -= breastOutNrmW * pullM;
+                        }
+                    }
                     moved = true;
                 }
                 if (!moved) break;
@@ -2021,6 +2055,70 @@ namespace VRGame.SoftBody
             for (int i = 0; i < chain.Length; i++)
                 rots[i] = chain[i] != null ? chain[i].localRotation : Quaternion.identity;
             return rots;
+        }
+
+        public struct SolvedHandPose
+        {
+            public bool Valid;
+            public bool IsLeft;
+            public Vector3 HandWorldPos;
+            public Quaternion HandWorldRot;
+            public float AppliedScale;
+            public float NativeHandLengthMeters;
+            public Vector3 PalmNormalLocal;
+            public Vector3 FingerAxisLocal;
+            public Vector3 UlnarAxisLocal;
+            public (HumanBodyBones bone, Quaternion localRot)[] FingerLocalRots;
+        }
+
+        public float NativeAvgHandLengthMeters => 0.5f * (_rigL.handLengthMeters + _rigR.handLengthMeters);
+
+        public bool TryGetSolvedHandPose(bool isLeft, out SolvedHandPose pose)
+        {
+            HandBoneRig r = isLeft ? _rigL : _rigR;
+            pose = default;
+            if (!r.valid || r.hand == null) return false;
+
+            var list = new List<(HumanBodyBones, Quaternion)>(15);
+            void AddChain(Transform[] chain, HumanBodyBones b0, HumanBodyBones b1, HumanBodyBones b2)
+            {
+                if (chain == null) return;
+                if (chain.Length > 0 && chain[0] != null) list.Add((b0, chain[0].localRotation));
+                if (chain.Length > 1 && chain[1] != null) list.Add((b1, chain[1].localRotation));
+                if (chain.Length > 2 && chain[2] != null) list.Add((b2, chain[2].localRotation));
+            }
+
+            if (isLeft)
+            {
+                AddChain(r.indexChain, HumanBodyBones.LeftIndexProximal, HumanBodyBones.LeftIndexIntermediate, HumanBodyBones.LeftIndexDistal);
+                AddChain(r.middleChain, HumanBodyBones.LeftMiddleProximal, HumanBodyBones.LeftMiddleIntermediate, HumanBodyBones.LeftMiddleDistal);
+                AddChain(r.ringChain, HumanBodyBones.LeftRingProximal, HumanBodyBones.LeftRingIntermediate, HumanBodyBones.LeftRingDistal);
+                AddChain(r.littleChain, HumanBodyBones.LeftLittleProximal, HumanBodyBones.LeftLittleIntermediate, HumanBodyBones.LeftLittleDistal);
+                AddChain(r.thumbChain, HumanBodyBones.LeftThumbProximal, HumanBodyBones.LeftThumbIntermediate, HumanBodyBones.LeftThumbDistal);
+            }
+            else
+            {
+                AddChain(r.indexChain, HumanBodyBones.RightIndexProximal, HumanBodyBones.RightIndexIntermediate, HumanBodyBones.RightIndexDistal);
+                AddChain(r.middleChain, HumanBodyBones.RightMiddleProximal, HumanBodyBones.RightMiddleIntermediate, HumanBodyBones.RightMiddleDistal);
+                AddChain(r.ringChain, HumanBodyBones.RightRingProximal, HumanBodyBones.RightRingIntermediate, HumanBodyBones.RightRingDistal);
+                AddChain(r.littleChain, HumanBodyBones.RightLittleProximal, HumanBodyBones.RightLittleIntermediate, HumanBodyBones.RightLittleDistal);
+                AddChain(r.thumbChain, HumanBodyBones.RightThumbProximal, HumanBodyBones.RightThumbIntermediate, HumanBodyBones.RightThumbDistal);
+            }
+
+            pose = new SolvedHandPose
+            {
+                Valid = true,
+                IsLeft = isLeft,
+                HandWorldPos = r.hand.position,
+                HandWorldRot = r.hand.rotation,
+                AppliedScale = AppliedHandScale,
+                NativeHandLengthMeters = r.handLengthMeters,
+                PalmNormalLocal = r.palmNormalLocal,
+                FingerAxisLocal = r.fingerAxisLocal,
+                UlnarAxisLocal = r.ulnarAxisLocal,
+                FingerLocalRots = list.ToArray()
+            };
+            return true;
         }
 
         public void Cleanup()

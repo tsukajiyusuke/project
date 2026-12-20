@@ -122,6 +122,8 @@ MonoBehaviour:
   seizaMotionIndex: 5
   enableKneelUprightPartner: 0
   kneelMotionIndex: 0
+  enableKneel02Partner: 0
+  kneel02MotionIndex: 0
   overrideContactMode: 1
   stateContactMode: 2
   overrideJointAngles: 0
@@ -224,6 +226,8 @@ MonoBehaviour:
   seizaMotionIndex: 0
   enableKneelUprightPartner: 0
   kneelMotionIndex: 0
+  enableKneel02Partner: 0
+  kneel02MotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -298,6 +302,8 @@ MonoBehaviour:
   seizaMotionIndex: 0
   enableKneelUprightPartner: 1
   kneelMotionIndex: 3
+  enableKneel02Partner: 0
+  kneel02MotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -344,6 +350,8 @@ MonoBehaviour:
   seizaMotionIndex: 0
   enableKneelUprightPartner: 1
   kneelMotionIndex: 0
+  enableKneel02Partner: 0
+  kneel02MotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -553,6 +561,8 @@ MonoBehaviour:
   seizaMotionIndex: 0
   enableKneelUprightPartner: 0
   kneelMotionIndex: 0
+  enableKneel02Partner: 0
+  kneel02MotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -653,6 +663,8 @@ MonoBehaviour:
   seizaMotionIndex: 0
   enableKneelUprightPartner: 1
   kneelMotionIndex: 1
+  enableKneel02Partner: 0
+  kneel02MotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -726,6 +738,8 @@ MonoBehaviour:
   seizaMotionIndex: 0
   enableKneelUprightPartner: 0
   kneelMotionIndex: 0
+  enableKneel02Partner: 0
+  kneel02MotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -772,6 +786,8 @@ MonoBehaviour:
   seizaMotionIndex: 1
   enableKneelUprightPartner: 0
   kneelMotionIndex: 0
+  enableKneel02Partner: 0
+  kneel02MotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -1024,6 +1040,8 @@ MonoBehaviour:
   seizaMotionIndex: 4
   enableKneelUprightPartner: 0
   kneelMotionIndex: 0
+  enableKneel02Partner: 0
+  kneel02MotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -1057,8 +1075,8 @@ MonoBehaviour:
   enableExternalBreastGrab: 1
   externalGrabIsLeft: 1
   externalGrabEnableFingerDimples: 1
-  oppositeOutwardMeters: 0.013
-  oppositeOutwardYawDeg: 19
+  oppositeOutwardMeters: 0.017
+  oppositeOutwardYawDeg: 22
   enableAllFoursPosture: 0
   supineGroinZOffsetMeters: 0
   supinePlugFollowCleavage: 0
@@ -1070,6 +1088,8 @@ MonoBehaviour:
   seizaMotionIndex: 0
   enableKneelUprightPartner: 0
   kneelMotionIndex: 0
+  enableKneel02Partner: 1
+  kneel02MotionIndex: 1
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -1116,6 +1136,8 @@ MonoBehaviour:
   seizaMotionIndex: 0
   enableKneelUprightPartner: 1
   kneelMotionIndex: 5
+  enableKneel02Partner: 0
+  kneel02MotionIndex: 0
   overrideContactMode: 1
   stateContactMode: 3
   overrideJointAngles: 0
@@ -1218,6 +1240,8 @@ MonoBehaviour:
   seizaMotionIndex: 0
   enableKneelUprightPartner: 1
   kneelMotionIndex: 4
+  enableKneel02Partner: 0
+  kneel02MotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -1292,6 +1316,8 @@ MonoBehaviour:
   seizaMotionIndex: 6
   enableKneelUprightPartner: 0
   kneelMotionIndex: 0
+  enableKneel02Partner: 0
+  kneel02MotionIndex: 0
   overrideContactMode: 1
   stateContactMode: 3
   overrideJointAngles: 0
@@ -1449,6 +1475,8 @@ MonoBehaviour:
   seizaMotionIndex: 3
   enableKneelUprightPartner: 0
   kneelMotionIndex: 0
+  enableKneel02Partner: 0
+  kneel02MotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -1549,6 +1577,8 @@ MonoBehaviour:
   seizaMotionIndex: 0
   enableKneelUprightPartner: 0
   kneelMotionIndex: 0
+  enableKneel02Partner: 0
+  kneel02MotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -1651,6 +1681,8 @@ MonoBehaviour:
   seizaMotionIndex: 0
   enableKneelUprightPartner: 0
   kneelMotionIndex: 0
+  enableKneel02Partner: 0
+  kneel02MotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -1684,8 +1716,8 @@ MonoBehaviour:
   enableExternalBreastGrab: 1
   externalGrabIsLeft: 0
   externalGrabEnableFingerDimples: 1
-  oppositeOutwardMeters: 0.013
-  oppositeOutwardYawDeg: 19
+  oppositeOutwardMeters: 0.017
+  oppositeOutwardYawDeg: 22
   enableAllFoursPosture: 0
   supineGroinZOffsetMeters: 0
   supinePlugFollowCleavage: 0
@@ -1697,6 +1729,8 @@ MonoBehaviour:
   seizaMotionIndex: 0
   enableKneelUprightPartner: 0
   kneelMotionIndex: 0
+  enableKneel02Partner: 1
+  kneel02MotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -1824,6 +1858,8 @@ MonoBehaviour:
   seizaMotionIndex: 0
   enableKneelUprightPartner: 1
   kneelMotionIndex: 2
+  enableKneel02Partner: 0
+  kneel02MotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -1924,6 +1960,8 @@ MonoBehaviour:
   seizaMotionIndex: 0
   enableKneelUprightPartner: 0
   kneelMotionIndex: 0
+  enableKneel02Partner: 0
+  kneel02MotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -2210,6 +2248,8 @@ MonoBehaviour:
   seizaMotionIndex: 2
   enableKneelUprightPartner: 0
   kneelMotionIndex: 0
+  enableKneel02Partner: 0
+  kneel02MotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0
@@ -2256,6 +2296,8 @@ MonoBehaviour:
   seizaMotionIndex: 0
   enableKneelUprightPartner: 0
   kneelMotionIndex: 0
+  enableKneel02Partner: 0
+  kneel02MotionIndex: 0
   overrideContactMode: 0
   stateContactMode: 0
   overrideJointAngles: 0

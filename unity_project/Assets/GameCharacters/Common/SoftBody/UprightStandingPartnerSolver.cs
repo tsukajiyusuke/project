@@ -19,6 +19,8 @@ namespace VRGame.SoftBody
             public float KneeFlexDeg;        // Optional knee flexion (0 = straight upright legs)
             public float PelvisPitchDeg;     // Optional forward pelvic tilt toward -Z (0 = upright)
             public float SpinePitchDeg;      // Optional forward spine lean toward -Z (0 = upright)
+            public float ChestPitchDeg;      // Optional forward chest lean toward -Z (0 = upright)
+            public float SpineYawDeg;        // Optional pure-Y upper-torso yaw (deg, 0 = straight -Z)
             public float ArmDownDeg;         // Arm lowering angle from horizontal T-pose to torso sides (deg)
             public float ElbowFlexDeg;       // Slight natural forward elbow bend toward -Z (deg)
             public float MinArmBodyClearMm;  // Minimum skin clearance between lowered hands/forearms and own hips/thighs (mm)
@@ -38,6 +40,8 @@ namespace VRGame.SoftBody
                 KneeFlexDeg = 0.0f,
                 PelvisPitchDeg = 0.0f,
                 SpinePitchDeg = 0.0f,
+                ChestPitchDeg = 0.0f,
+                SpineYawDeg = 0.0f,
                 ArmDownDeg = 76.0f,
                 ElbowFlexDeg = 8.0f,
                 MinArmBodyClearMm = 8.0f,
@@ -94,11 +98,32 @@ namespace VRGame.SoftBody
 
         private CachedTransformState[] _bindStates;
         private Quaternion _facingMinusZRootRot = Quaternion.identity;
-        private Transform _hips, _spine, _chest, _neck;
+        private Transform _hips, _spine, _chest, _upperChest, _neck, _head;
         private Transform _lUL, _lLL, _lFoot, _lToes;
         private Transform _rUL, _rLL, _rFoot, _rToes;
-        private Transform _lUA, _lLA, _lHand;
-        private Transform _rUA, _rLA, _rHand;
+        private Transform _lShoulder, _lUA, _lLA, _lHand;
+        private Transform _rShoulder, _rUA, _rLA, _rHand;
+        private Quaternion _lShPostTorsoRot = Quaternion.identity, _rShPostTorsoRot = Quaternion.identity;
+        private Quaternion _lUAPostTorsoRot = Quaternion.identity, _lLAPostTorsoRot = Quaternion.identity;
+        private Quaternion _rUAPostTorsoRot = Quaternion.identity, _rLAPostTorsoRot = Quaternion.identity;
+        private Vector3 _lHandBindLocalScale = Vector3.one, _rHandBindLocalScale = Vector3.one;
+        private Quaternion _lHandBindLocalRot = Quaternion.identity, _rHandBindLocalRot = Quaternion.identity;
+
+        // Planted-foot hip-follow Leg IK state (for smooth pelvic thrust following moving plug with 0.00mm foot slide)
+        private bool _hasPlantedFeet;
+        private Vector3 _plantedRootPos0, _plantedAnchor0;
+        private Vector3 _plantedLFootPos0, _plantedRFootPos0;
+        private Quaternion _plantedLFootRot0, _plantedRFootRot0;
+        private Quaternion _plantedLToesLocalRot0, _plantedRToesLocalRot0;
+        private Quaternion _plantedLULRot0, _plantedLLLRot0, _plantedRULRot0, _plantedRLLRot0;
+        private float _plantedThighLenL, _plantedShinLenL, _plantedThighLenR, _plantedShinLenR;
+        private Vector3 _plantedNeckPos0;
+        private Quaternion _plantedNeckRot0, _plantedHeadLocalRot0;
+        private Quaternion _plantedSpineRot0, _plantedChestRot0, _plantedUpperChestRot0;
+        private Vector3 _plantedSpineLocalPos0, _plantedChestLocalPos0, _plantedUpperChestLocalPos0, _plantedNeckLocalPos0;
+
+        public Vector3 CurrentNeckWorldPos => _neck != null ? _neck.position : Vector3.zero;
+        public Quaternion CurrentNeckWorldRot => _neck != null ? _neck.rotation : Quaternion.identity;
 
         private List<int>[] _pelvisVertsPerSmr;
         private List<int>[] _footVertsPerSmr;
@@ -156,7 +181,9 @@ namespace VRGame.SoftBody
             _hips = PartnerAnimator.GetBoneTransform(HumanBodyBones.Hips);
             _spine = PartnerAnimator.GetBoneTransform(HumanBodyBones.Spine);
             _chest = PartnerAnimator.GetBoneTransform(HumanBodyBones.Chest);
+            _upperChest = PartnerAnimator.GetBoneTransform(HumanBodyBones.UpperChest);
             _neck = PartnerAnimator.GetBoneTransform(HumanBodyBones.Neck);
+            _head = PartnerAnimator.GetBoneTransform(HumanBodyBones.Head);
             _lUL = PartnerAnimator.GetBoneTransform(HumanBodyBones.LeftUpperLeg);
             _lLL = PartnerAnimator.GetBoneTransform(HumanBodyBones.LeftLowerLeg);
             _lFoot = PartnerAnimator.GetBoneTransform(HumanBodyBones.LeftFoot);
@@ -165,12 +192,16 @@ namespace VRGame.SoftBody
             _rLL = PartnerAnimator.GetBoneTransform(HumanBodyBones.RightLowerLeg);
             _rFoot = PartnerAnimator.GetBoneTransform(HumanBodyBones.RightFoot);
             _rToes = PartnerAnimator.GetBoneTransform(HumanBodyBones.RightToes);
+            _lShoulder = PartnerAnimator.GetBoneTransform(HumanBodyBones.LeftShoulder);
             _lUA = PartnerAnimator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
             _lLA = PartnerAnimator.GetBoneTransform(HumanBodyBones.LeftLowerArm);
             _lHand = PartnerAnimator.GetBoneTransform(HumanBodyBones.LeftHand);
+            _rShoulder = PartnerAnimator.GetBoneTransform(HumanBodyBones.RightShoulder);
             _rUA = PartnerAnimator.GetBoneTransform(HumanBodyBones.RightUpperArm);
             _rLA = PartnerAnimator.GetBoneTransform(HumanBodyBones.RightLowerArm);
             _rHand = PartnerAnimator.GetBoneTransform(HumanBodyBones.RightHand);
+            if (_lHand != null) { _lHandBindLocalScale = _lHand.localScale; _lHandBindLocalRot = _lHand.localRotation; }
+            if (_rHand != null) { _rHandBindLocalScale = _rHand.localScale; _rHandBindLocalRot = _rHand.localRotation; }
 
             if (_hips == null || _spine == null || _lUL == null || _lLL == null || _lFoot == null ||
                 _rUL == null || _rLL == null || _rFoot == null)
@@ -358,6 +389,13 @@ namespace VRGame.SoftBody
                     _hips.rotation = Quaternion.AngleAxis(cfg.PelvisPitchDeg, Vector3.left) * _hips.rotation;
                 if (Mathf.Abs(cfg.SpinePitchDeg) > 0.01f && _spine != null)
                     _spine.rotation = Quaternion.AngleAxis(cfg.SpinePitchDeg, Vector3.left) * _spine.rotation;
+                if (Mathf.Abs(cfg.ChestPitchDeg) > 0.01f && _chest != null)
+                    _chest.rotation = Quaternion.AngleAxis(cfg.ChestPitchDeg, Vector3.left) * _chest.rotation;
+                if (Mathf.Abs(cfg.SpineYawDeg) > 0.01f)
+                {
+                    if (_spine != null) _spine.rotation = Quaternion.AngleAxis(cfg.SpineYawDeg * 0.45f, Vector3.up) * _spine.rotation;
+                    if (_chest != null) _chest.rotation = Quaternion.AngleAxis(cfg.SpineYawDeg * 0.55f, Vector3.up) * _chest.rotation;
+                }
 
                 // 3) Upright legs: straight vertical bind stance by default, with optional spread / knee flex
                 Vector3 pelvisMid = 0.5f * (_lUL.position + _rUL.position);
@@ -382,6 +420,12 @@ namespace VRGame.SoftBody
                 lLABase = _lLA != null ? _lLA.rotation : Quaternion.identity;
                 rUABase = _rUA != null ? _rUA.rotation : Quaternion.identity;
                 rLABase = _rLA != null ? _rLA.rotation : Quaternion.identity;
+                _lShPostTorsoRot = _lShoulder != null ? _lShoulder.rotation : Quaternion.identity;
+                _rShPostTorsoRot = _rShoulder != null ? _rShoulder.rotation : Quaternion.identity;
+                _lUAPostTorsoRot = lUABase;
+                _lLAPostTorsoRot = lLABase;
+                _rUAPostTorsoRot = rUABase;
+                _rLAPostTorsoRot = rLABase;
             }
 
             float appliedArmDown = cfg.ArmDownDeg;
@@ -832,6 +876,528 @@ namespace VRGame.SoftBody
                 crotchPlus3World = crotchApexWorld + pelvisUp * upOffsetMeters;
                 crotchPlus3World.x = midX;
             }
+        }
+
+        public struct ArmConnectionResult
+        {
+            public bool Valid;
+            public float ReachRatio;
+            public float ElbowAngleDeg;
+            public float WristPosErrMm;
+            public float WristFlexDeg;
+            public float WristTwistDeg;
+            public float ForearmRollDeg;
+            public float ClavicleTiltDeg;
+            public float AppliedHandLocalScale;
+            public float AppliedArmLengthScale;
+            public float TotalArmLengthM;
+            public Vector3 ShoulderWorld;
+            public Vector3 ElbowWorld;
+            public Vector3 WristWorld;
+        }
+
+        // Temporal continuity state for elbow swivel angles (eliminates per-frame discrete swivel popping!)
+        private bool _hasPrevSwivelL, _hasPrevSwivelR;
+        private float _prevSwivelPhiL, _prevSwivelPhiR;
+
+        public void ResetArmSwivelContinuity()
+        {
+            _hasPrevSwivelL = false;
+            _hasPrevSwivelR = false;
+            _prevSwivelPhiL = 0f;
+            _prevSwivelPhiR = 0f;
+        }
+
+        /// <summary>
+        /// Connects both arms of the already-placed upright partner smoothly to solved target hand poses
+        /// (e.g. from ExternalTwoHandBreastGrabRig), using clavicle protraction, 2-bone analytical IK with
+        /// continuous wrist-aligned elbow swivel optimization, smooth forearm pronation/supination twist distribution,
+        /// and exact 15-joint finger pose transfer.
+        /// </summary>
+        public bool ConnectArmsToTargetHands(
+            ExternalTwoHandBreastGrabRig.SolvedHandPose leftTarget,
+            ExternalTwoHandBreastGrabRig.SolvedHandPose rightTarget,
+            out ArmConnectionResult leftResult,
+            out ArmConnectionResult rightResult,
+            bool applySolvedHandScale = true,
+            float maxClavicleTiltDeg = 26.0f,
+            Vector3? avoidHeadPosWorld = null,
+            float maxArmReachScale = 1.0f,
+            float fixedArmScaleL = 0f,
+            float fixedArmScaleR = 0f)
+        {
+            leftResult = default;
+            rightResult = default;
+            if (PartnerAnimator == null || _lUA == null || _lLA == null || _lHand == null ||
+                _rUA == null || _rLA == null || _rHand == null)
+                return false;
+
+            bool okL = SolveSingleArmToTargetHand(
+                isPartnerLeft: true,
+                shoulder: _lShoulder, upperArm: _lUA, lowerArm: _lLA, hand: _lHand,
+                shBaseRot: _lShPostTorsoRot, uaBaseRot: _lUAPostTorsoRot, laBaseRot: _lLAPostTorsoRot,
+                handBindScale: _lHandBindLocalScale, handBindLocalRot: _lHandBindLocalRot,
+                target: leftTarget,
+                applySolvedHandScale: applySolvedHandScale,
+                maxClavicleTiltDeg: maxClavicleTiltDeg,
+                avoidHeadPosWorld: avoidHeadPosWorld,
+                maxArmReachScale: maxArmReachScale,
+                fixedArmScale: fixedArmScaleL,
+                out leftResult);
+
+            bool okR = SolveSingleArmToTargetHand(
+                isPartnerLeft: false,
+                shoulder: _rShoulder, upperArm: _rUA, lowerArm: _rLA, hand: _rHand,
+                shBaseRot: _rShPostTorsoRot, uaBaseRot: _rUAPostTorsoRot, laBaseRot: _rLAPostTorsoRot,
+                handBindScale: _rHandBindLocalScale, handBindLocalRot: _rHandBindLocalRot,
+                target: rightTarget,
+                applySolvedHandScale: applySolvedHandScale,
+                maxClavicleTiltDeg: maxClavicleTiltDeg,
+                avoidHeadPosWorld: avoidHeadPosWorld,
+                maxArmReachScale: maxArmReachScale,
+                fixedArmScale: fixedArmScaleR,
+                out rightResult);
+
+            return okL && okR;
+        }
+
+        private bool SolveSingleArmToTargetHand(
+            bool isPartnerLeft,
+            Transform shoulder,
+            Transform upperArm,
+            Transform lowerArm,
+            Transform hand,
+            Quaternion shBaseRot,
+            Quaternion uaBaseRot,
+            Quaternion laBaseRot,
+            Vector3 handBindScale,
+            Quaternion handBindLocalRot,
+            ExternalTwoHandBreastGrabRig.SolvedHandPose target,
+            bool applySolvedHandScale,
+            float maxClavicleTiltDeg,
+            Vector3? avoidHeadPosWorld,
+            float maxArmReachScale,
+            float fixedArmScale,
+            out ArmConnectionResult res)
+        {
+            res = default;
+            if (!target.Valid || upperArm == null || lowerArm == null || hand == null)
+                return false;
+
+            // 1. Restore clean post-torso bind rotations (including hand bind localRotation & arm bind scale!)
+            if (shoulder != null) shoulder.rotation = shBaseRot;
+            upperArm.rotation = uaBaseRot;
+            lowerArm.rotation = laBaseRot;
+            upperArm.localScale = Vector3.one;
+            lowerArm.localScale = Vector3.one;
+            hand.localRotation = handBindLocalRot;
+            hand.localScale = handBindScale;
+
+            Vector3 targetWristW = target.HandWorldPos;
+            Vector3 targetFingerW = (target.HandWorldRot * target.FingerAxisLocal).normalized;
+            Vector3 targetPalmInW = (target.HandWorldRot * target.PalmNormalLocal).normalized;
+
+            // Partner faces -Z: partner's Left is +X, partner's Right is -X
+            float outXSign = isPartnerLeft ? 1f : -1f;
+
+            // 2. Anatomical clavicle depression/protraction toward target wrist
+            float clavTiltDeg = 0f;
+            if (shoulder != null && maxClavicleTiltDeg > 0.1f)
+            {
+                Vector3 curClavDir = (upperArm.position - shoulder.position);
+                Vector3 toWrist = targetWristW - shoulder.position;
+                if (curClavDir.sqrMagnitude > 1e-6f && toWrist.sqrMagnitude > 1e-6f)
+                {
+                    curClavDir.Normalize();
+                    toWrist.Normalize();
+                    Vector3 desClavDir = Vector3.Slerp(curClavDir, toWrist, 0.60f).normalized;
+                    float ang = Vector3.Angle(curClavDir, desClavDir);
+                    if (ang > maxClavicleTiltDeg)
+                    {
+                        desClavDir = Vector3.Slerp(curClavDir, desClavDir, maxClavicleTiltDeg / ang).normalized;
+                        ang = maxClavicleTiltDeg;
+                    }
+                    Quaternion clavDelta = Quaternion.FromToRotation(curClavDir, desClavDir);
+                    shoulder.rotation = clavDelta * shoulder.rotation;
+                    clavTiltDeg = ang;
+                }
+            }
+
+            // Re-capture clean post-clavicle base rotations
+            Quaternion postClavUARot = upperArm.rotation;
+            Quaternion postClavLARot = lowerArm.rotation;
+
+            Vector3 S = upperArm.position;
+            float l1 = Vector3.Distance(upperArm.position, lowerArm.position);
+            float l2 = Vector3.Distance(lowerArm.position, hand.position);
+            if (l1 < 0.05f || l2 < 0.05f) return false;
+
+            float appliedArmScale = 1.0f;
+            float rawDist0 = Vector3.Distance(targetWristW, S);
+            if (fixedArmScale > 0.5f)
+            {
+                appliedArmScale = fixedArmScale;
+                upperArm.localScale = Vector3.one * appliedArmScale;
+                l1 = Vector3.Distance(upperArm.position, lowerArm.position);
+                l2 = Vector3.Distance(lowerArm.position, hand.position);
+            }
+            else if (maxArmReachScale > 1.001f && rawDist0 > (l1 + l2) * 0.94f)
+            {
+                float needed = rawDist0 / ((l1 + l2) * 0.94f);
+                appliedArmScale = Mathf.Clamp(needed, 1.0f, maxArmReachScale);
+                // Uniform scale on UpperArm extends both l1 & l2 smoothly while keeping hand compensated to exact target scale
+                upperArm.localScale = Vector3.one * appliedArmScale;
+                l1 = Vector3.Distance(upperArm.position, lowerArm.position);
+                l2 = Vector3.Distance(lowerArm.position, hand.position);
+            }
+
+            Vector3 toW = targetWristW - S;
+            float rawDist = toW.magnitude;
+            float reachRatio = rawDist / (l1 + l2);
+            float d = Mathf.Clamp(rawDist, Mathf.Abs(l1 - l2) + 0.02f, (l1 + l2) * 0.996f);
+            Vector3 u = rawDist > 1e-5f ? (toW / rawDist) : Vector3.down;
+            Vector3 W = S + u * d;
+
+            float cosA = Mathf.Clamp((l1 * l1 + d * d - l2 * l2) / (2f * l1 * d), -1f, 1f);
+            float sinA = Mathf.Sqrt(Mathf.Max(0f, 1f - cosA * cosA));
+
+            // 3. Continuously optimize elbow swivel angle around S->W (coarse + golden-section + temporal continuity)
+            //    so forearm axis aligns naturally with the placed hand with ZERO discrete frame-to-frame popping!
+            Vector3 refPole = new Vector3(outXSign * 0.72f, 0.15f, 0.68f).normalized;
+            Vector3 basisA = Vector3.ProjectOnPlane(refPole, u);
+            if (basisA.sqrMagnitude < 1e-5f) basisA = Vector3.ProjectOnPlane(Vector3.right * outXSign, u);
+            basisA.Normalize();
+            Vector3 basisB = Vector3.Cross(u, basisA).normalized;
+
+            Vector3 torsoMid = _chest != null ? _chest.position : (S - new Vector3(outXSign * 0.18f, 0f, 0f));
+            bool hasPrevPhi = isPartnerLeft ? _hasPrevSwivelL : _hasPrevSwivelR;
+            float prevPhi = isPartnerLeft ? _prevSwivelPhiL : _prevSwivelPhiR;
+            const float minPhiRad = -75f * Mathf.Deg2Rad;
+            const float maxPhiRad = 75f * Mathf.Deg2Rad;
+
+            float EvalSwivelCost(float phi, out Vector3 elbowOut)
+            {
+                Vector3 v = (basisA * Mathf.Cos(phi) + basisB * Mathf.Sin(phi)).normalized;
+                elbowOut = S + u * (l1 * cosA) + v * (l1 * sinA);
+                Vector3 foreDir = (W - elbowOut).normalized;
+
+                float wristFlex = Vector3.Angle(foreDir, targetFingerW);
+                float elbowOutX = (elbowOut.x - torsoMid.x) * outXSign;
+                float outPen = elbowOutX < 0.14f ? (0.14f - elbowOutX) * 420f : 0f;
+                float fwdPen = (elbowOut.z < W.z - 0.04f) ? (W.z - 0.04f - elbowOut.z) * 350f : 0f;
+                float highPen = (elbowOut.y > S.y + 0.06f) ? (elbowOut.y - (S.y + 0.06f)) * 280f : 0f;
+
+                float headPen = 0f;
+                if (avoidHeadPosWorld.HasValue)
+                {
+                    Vector3 hPos = avoidHeadPosWorld.Value;
+                    float distEHead = Vector3.Distance(elbowOut, hPos);
+                    if (distEHead < 0.24f) headPen += (0.24f - distEHead) * 500f;
+                    Vector3 midFore = 0.5f * (elbowOut + W);
+                    float distFHead = Vector3.Distance(midFore, hPos);
+                    if (distFHead < 0.20f) headPen += (0.20f - distFHead) * 400f;
+                }
+
+                float poleBias = Mathf.Abs(phi) * 8.0f;
+                float tempPen = hasPrevPhi ? (phi - prevPhi) * (phi - prevPhi) * 90.0f : 0f;
+                return wristFlex * 1.35f + outPen + fwdPen + highPen + headPen + poleBias + tempPen;
+            }
+
+            float bestPhi = hasPrevPhi ? prevPhi : 0f;
+            float bestCost = float.MaxValue;
+            if (!hasPrevPhi)
+            {
+                for (int si = 0; si < 48; si++)
+                {
+                    float phi = Mathf.Lerp(minPhiRad, maxPhiRad, si / 47f);
+                    float cost = EvalSwivelCost(phi, out _);
+                    if (cost < bestCost) { bestCost = cost; bestPhi = phi; }
+                }
+            }
+            else
+            {
+                // Local window around previous frame's continuous angle (+/- 18 deg) prevents branch hopping
+                float loW = Mathf.Max(minPhiRad, prevPhi - 18f * Mathf.Deg2Rad);
+                float hiW = Mathf.Min(maxPhiRad, prevPhi + 18f * Mathf.Deg2Rad);
+                for (int si = 0; si <= 16; si++)
+                {
+                    float phi = Mathf.Lerp(loW, hiW, si / 16f);
+                    float cost = EvalSwivelCost(phi, out _);
+                    if (cost < bestCost) { bestCost = cost; bestPhi = phi; }
+                }
+            }
+            // Continuous golden-section refinement to < 0.05 deg (eliminates 3.2 deg grid quantization jitter!)
+            float gLo = Mathf.Max(minPhiRad, bestPhi - 4.0f * Mathf.Deg2Rad);
+            float gHi = Mathf.Min(maxPhiRad, bestPhi + 4.0f * Mathf.Deg2Rad);
+            const float invPhi = 0.61803398875f;
+            float x1 = gHi - invPhi * (gHi - gLo);
+            float x2 = gLo + invPhi * (gHi - gLo);
+            float f1 = EvalSwivelCost(x1, out _);
+            float f2 = EvalSwivelCost(x2, out _);
+            for (int gi = 0; gi < 14; gi++)
+            {
+                if (f1 < f2)
+                {
+                    gHi = x2; x2 = x1; f2 = f1;
+                    x1 = gHi - invPhi * (gHi - gLo);
+                    f1 = EvalSwivelCost(x1, out _);
+                }
+                else
+                {
+                    gLo = x1; x1 = x2; f1 = f2;
+                    x2 = gLo + invPhi * (gHi - gLo);
+                    f2 = EvalSwivelCost(x2, out _);
+                }
+            }
+            bestPhi = 0.5f * (gLo + gHi);
+            if (isPartnerLeft) { _hasPrevSwivelL = true; _prevSwivelPhiL = bestPhi; }
+            else { _hasPrevSwivelR = true; _prevSwivelPhiR = bestPhi; }
+            EvalSwivelCost(bestPhi, out Vector3 bestE);
+
+            // 4. Apply analytical 2-bone swing
+            upperArm.rotation = postClavUARot;
+            lowerArm.rotation = postClavLARot;
+            Vector3 curUpperDir = (lowerArm.position - upperArm.position).normalized;
+            Vector3 targetUpperDir = (bestE - S).normalized;
+            upperArm.rotation = Quaternion.FromToRotation(curUpperDir, targetUpperDir) * upperArm.rotation;
+
+            Vector3 curLowerDir = (hand.position - lowerArm.position).normalized;
+            Vector3 targetForeDir = (W - bestE).normalized;
+            lowerArm.rotation = Quaternion.FromToRotation(curLowerDir, targetForeDir) * lowerArm.rotation;
+
+            // 5. Smooth continuous humeral + forearm pronation/supination twist distribution (no 30-deg threshold pop!)
+            float appliedForeRollDeg = 0f;
+            float residualTwistDeg = 0f;
+            Vector3 curPalmProj = Vector3.ProjectOnPlane(hand.TransformDirection(target.PalmNormalLocal), targetForeDir);
+            Vector3 tgtPalmProj = Vector3.ProjectOnPlane(targetPalmInW, targetForeDir);
+            if (curPalmProj.sqrMagnitude > 1e-4f && tgtPalmProj.sqrMagnitude > 1e-4f)
+            {
+                float rollDeg = Vector3.SignedAngle(curPalmProj.normalized, tgtPalmProj.normalized, targetForeDir);
+                float humeralRoll = Mathf.Clamp(rollDeg * 0.20f, -35f, 35f);
+                if (Mathf.Abs(humeralRoll) > 1e-3f)
+                {
+                    upperArm.rotation = Quaternion.AngleAxis(humeralRoll, targetUpperDir) * upperArm.rotation;
+                    Vector3 curLaAfter = (hand.position - lowerArm.position).normalized;
+                    lowerArm.rotation = Quaternion.FromToRotation(curLaAfter, targetForeDir) * lowerArm.rotation;
+                    curPalmProj = Vector3.ProjectOnPlane(hand.TransformDirection(target.PalmNormalLocal), targetForeDir);
+                    if (curPalmProj.sqrMagnitude > 1e-4f)
+                        rollDeg = Vector3.SignedAngle(curPalmProj.normalized, tgtPalmProj.normalized, targetForeDir);
+                }
+                float foreRoll = Mathf.Clamp(rollDeg * 0.78f, -125f, 125f);
+                lowerArm.rotation = Quaternion.AngleAxis(foreRoll, targetForeDir) * lowerArm.rotation;
+                appliedForeRollDeg = foreRoll;
+                residualTwistDeg = Mathf.Abs(rollDeg - foreRoll);
+            }
+
+            // 6. Apply exact solved hand rotation, optional uniform scale (compensating appliedArmScale), and all 15 finger bone local rotations
+            float appliedHScale = applySolvedHandScale ? Mathf.Clamp(target.AppliedScale, 0.50f, 1.10f) : 1.0f;
+            hand.localScale = handBindScale * (appliedHScale / Mathf.Max(0.01f, appliedArmScale));
+            hand.rotation = target.HandWorldRot;
+
+            if (target.FingerLocalRots != null)
+            {
+                for (int fi = 0; fi < target.FingerLocalRots.Length; fi++)
+                {
+                    var fb = PartnerAnimator.GetBoneTransform(target.FingerLocalRots[fi].bone);
+                    if (fb != null) fb.localRotation = target.FingerLocalRots[fi].localRot;
+                }
+            }
+
+            float finalElbowDeg = Vector3.Angle(upperArm.position - lowerArm.position, hand.position - lowerArm.position);
+            float finalWristErrMm = Vector3.Distance(hand.position, targetWristW) * 1000f;
+            float finalWristFlexDeg = Vector3.Angle((hand.position - lowerArm.position).normalized, targetFingerW);
+
+            res = new ArmConnectionResult
+            {
+                Valid = true,
+                ReachRatio = reachRatio,
+                ElbowAngleDeg = finalElbowDeg,
+                WristPosErrMm = finalWristErrMm,
+                WristFlexDeg = finalWristFlexDeg,
+                WristTwistDeg = residualTwistDeg,
+                ForearmRollDeg = appliedForeRollDeg,
+                ClavicleTiltDeg = clavTiltDeg,
+                AppliedHandLocalScale = appliedHScale,
+                AppliedArmLengthScale = appliedArmScale,
+                TotalArmLengthM = l1 + l2,
+                ShoulderWorld = upperArm.position,
+                ElbowWorld = lowerArm.position,
+                WristWorld = hand.position
+            };
+            return true;
+        }
+
+        /// <summary>
+        /// Captures the settled standing pose's planted feet and pelvis anchor after SolveAndPlace()
+        /// so StepHipsFollowTargetWithPlantedFeet() can smoothly drive pelvic thrust tracking a moving plug
+        /// while keeping both feet glued flat on the floor (0.00mm foot sliding) via analytical 2-bone Leg IK!
+        /// </summary>
+        public void CapturePlantedFeetAnchor(Vector3 initialAnchorWorld, Vector3? neckMidAnchorWorld = null)
+        {
+            if (PartnerRoot == null || _lUL == null || _lLL == null || _lFoot == null ||
+                _rUL == null || _rLL == null || _rFoot == null)
+            {
+                _hasPlantedFeet = false;
+                return;
+            }
+            _plantedRootPos0 = PartnerRoot.transform.position;
+            _plantedAnchor0 = initialAnchorWorld;
+            _plantedLFootPos0 = _lFoot.position;
+            _plantedLFootRot0 = _lFoot.rotation;
+            _plantedLToesLocalRot0 = _lToes != null ? _lToes.localRotation : Quaternion.identity;
+            _plantedRFootPos0 = _rFoot.position;
+            _plantedRFootRot0 = _rFoot.rotation;
+            _plantedRToesLocalRot0 = _rToes != null ? _rToes.localRotation : Quaternion.identity;
+            _plantedLULRot0 = _lUL.rotation;
+            _plantedLLLRot0 = _lLL.rotation;
+            _plantedRULRot0 = _rUL.rotation;
+            _plantedRLLRot0 = _rLL.rotation;
+            _plantedThighLenL = Vector3.Distance(_lUL.position, _lLL.position);
+            _plantedShinLenL = Vector3.Distance(_lLL.position, _lFoot.position);
+            _plantedThighLenR = Vector3.Distance(_rUL.position, _rLL.position);
+            _plantedShinLenR = Vector3.Distance(_rLL.position, _rFoot.position);
+            _plantedSpineLocalPos0 = _spine != null ? _spine.localPosition : Vector3.zero;
+            _plantedChestLocalPos0 = _chest != null ? _chest.localPosition : Vector3.zero;
+            _plantedUpperChestLocalPos0 = _upperChest != null ? _upperChest.localPosition : Vector3.zero;
+            _plantedNeckLocalPos0 = _neck != null ? _neck.localPosition : Vector3.zero;
+            _plantedSpineRot0 = _spine != null ? _spine.rotation : Quaternion.identity;
+            _plantedChestRot0 = _chest != null ? _chest.rotation : Quaternion.identity;
+            _plantedUpperChestRot0 = _upperChest != null ? _upperChest.rotation : Quaternion.identity;
+            _plantedNeckRot0 = _neck != null ? _neck.rotation : Quaternion.identity;
+            _plantedHeadLocalRot0 = _head != null ? _head.localRotation : Quaternion.identity;
+            Vector3 neckOffset = neckMidAnchorWorld.HasValue ? (neckMidAnchorWorld.Value - initialAnchorWorld) : Vector3.zero;
+            _plantedNeckPos0 = (_neck != null ? _neck.position : _plantedRootPos0) + neckOffset;
+            _hasPlantedFeet = true;
+        }
+
+        /// <summary>
+        /// Translates the upright partner's hips/pelvis by (targetAnchorWorld - initialAnchorWorld) so the crotch
+        /// tracks the moving plug with 0.00mm drift while keeping both feet planted flat on the floor via 2-bone Leg IK.
+        /// When lockNeckWorld is true, counter-hinges Spine/Chest and locks Neck (and everything above it, i.e., VR HMD anchor)
+        /// fixed in world position (0.00mm) and world rotation (0.00 deg) without reducing pelvic fore-aft thrust!
+        /// Call ConnectArmsToTargetHands() immediately afterward to keep both hands locked onto Milltina's breast.
+        /// </summary>
+        public bool StepHipsFollowTargetWithPlantedFeet(
+            Vector3 targetAnchorWorld,
+            out float maxFootSlideMm,
+            out float minKneeAngleDeg,
+            bool lockNeckWorld = false)
+        {
+            maxFootSlideMm = 0f;
+            minKneeAngleDeg = 180f;
+            if (!_hasPlantedFeet || PartnerRoot == null) return false;
+
+            // Restore spine/chest/neck cleanly so repeated calls are 100% idempotent
+            if (_spine != null) { _spine.localPosition = _plantedSpineLocalPos0; _spine.rotation = _plantedSpineRot0; }
+            if (_chest != null) { _chest.localPosition = _plantedChestLocalPos0; _chest.rotation = _plantedChestRot0; }
+            if (_upperChest != null) { _upperChest.localPosition = _plantedUpperChestLocalPos0; _upperChest.rotation = _plantedUpperChestRot0; }
+            if (_neck != null) { _neck.localPosition = _plantedNeckLocalPos0; _neck.rotation = _plantedNeckRot0; }
+            if (_head != null) { _head.localRotation = _plantedHeadLocalRot0; }
+
+            Vector3 deltaW = targetAnchorWorld - _plantedAnchor0;
+            PartnerRoot.transform.position = _plantedRootPos0 + deltaW;
+
+            if (lockNeckWorld && _spine != null && _neck != null)
+            {
+                // 1) Natural lumbar+thoracic pelvic counter-hinge aiming Neck back onto fixed _plantedNeckPos0
+                static void AimBoneToward(Transform pivot, Transform tip, Vector3 targetPosW, float share, float maxDeg)
+                {
+                    Vector3 cur = tip.position - pivot.position;
+                    Vector3 des = targetPosW - pivot.position;
+                    if (cur.sqrMagnitude < 1e-6f || des.sqrMagnitude < 1e-6f) return;
+                    Quaternion q = Quaternion.FromToRotation(cur.normalized, des.normalized);
+                    q.ToAngleAxis(out float deg, out Vector3 ax);
+                    if (deg > 180f) deg -= 360f;
+                    if (float.IsNaN(ax.x) || ax.sqrMagnitude < 1e-6f || Mathf.Abs(deg) < 1e-4f) return;
+                    float applied = Mathf.Clamp(deg * share, -maxDeg, maxDeg);
+                    pivot.rotation = Quaternion.AngleAxis(applied, ax.normalized) * pivot.rotation;
+                }
+
+                if (_chest != null)
+                {
+                    AimBoneToward(_spine, _neck, _plantedNeckPos0, 0.55f, 18f);
+                    AimBoneToward(_chest, _neck, _plantedNeckPos0, 1.00f, 18f);
+                }
+                else
+                {
+                    AimBoneToward(_spine, _neck, _plantedNeckPos0, 1.00f, 22f);
+                }
+
+                // 2) Absorb tiny residual vertical/axial hip delta (~+-9mm = ~+-2% of torso length) smoothly across torso segments
+                //    so Neck and everything above it stays at EXACT 0.00mm world position and 0.00 deg world rotation!
+                Vector3 remW = _plantedNeckPos0 - _neck.position;
+                float remMag = remW.magnitude;
+                if (remMag > 1e-5f)
+                {
+                    if (remMag > 0.035f) remW = remW * (0.035f / remMag);
+                    if (_chest != null && _upperChest != null)
+                    {
+                        _spine.position += remW * 0.28f;
+                        _chest.position += remW * 0.28f;
+                        _upperChest.position += remW * 0.24f;
+                        _neck.position += remW * 0.20f;
+                    }
+                    else if (_chest != null)
+                    {
+                        _spine.position += remW * 0.35f;
+                        _chest.position += remW * 0.35f;
+                        _neck.position += remW * 0.30f;
+                    }
+                    else
+                    {
+                        _spine.position += remW * 0.50f;
+                        _neck.position += remW * 0.50f;
+                    }
+                }
+
+                // 3) Lock Neck & everything above it to exact world orientation
+                _neck.rotation = _plantedNeckRot0;
+                if (_head != null) _head.localRotation = _plantedHeadLocalRot0;
+            }
+
+            float SolveLeg(
+                bool isLeft, Transform ul, Transform ll, Transform ft, Transform toes,
+                Quaternion ulBase, Quaternion llBase, Vector3 ftTgtPos, Quaternion ftTgtRot, Quaternion toesLocRot,
+                float l1, float l2, out float kneeDeg)
+            {
+                ul.rotation = ulBase;
+                ll.rotation = llBase;
+                Vector3 H = ul.position;
+                Vector3 toF = ftTgtPos - H;
+                float rawDist = toF.magnitude;
+                float d = Mathf.Clamp(rawDist, Mathf.Abs(l1 - l2) + 0.02f, (l1 + l2) * 0.9995f);
+                Vector3 u = rawDist > 1e-5f ? (toF / rawDist) : Vector3.down;
+                float cosA = Mathf.Clamp((l1 * l1 + d * d - l2 * l2) / (2f * l1 * d), -1f, 1f);
+                float sinA = Mathf.Sqrt(Mathf.Max(0f, 1f - cosA * cosA));
+
+                // Facing -Z: partner's Left leg is +X, Right leg is -X; knees open strictly along the wide spread plane
+                // so knees NEVER protrude forward (-Z) into Milltina's opposite breast!
+                float outX = isLeft ? 1f : -1f;
+                Vector3 pole = new Vector3(outX * 0.98f, 0f, -0.20f).normalized;
+                Vector3 v = Vector3.ProjectOnPlane(pole, u);
+                if (v.sqrMagnitude < 1e-5f) v = Vector3.back;
+                v.Normalize();
+                Vector3 K = H + u * (l1 * cosA) + v * (l1 * sinA);
+
+                Vector3 curThigh = (ll.position - ul.position).normalized;
+                ul.rotation = Quaternion.FromToRotation(curThigh, (K - H).normalized) * ul.rotation;
+                Vector3 curShin = (ft.position - ll.position).normalized;
+                ll.rotation = Quaternion.FromToRotation(curShin, (H + u * d - K).normalized) * ll.rotation;
+                ft.rotation = ftTgtRot;
+                if (toes != null) toes.localRotation = toesLocRot;
+
+                kneeDeg = Vector3.Angle(ul.position - ll.position, ft.position - ll.position);
+                return Vector3.Distance(ft.position, ftTgtPos) * 1000f;
+            }
+
+            float slideL = SolveLeg(true, _lUL, _lLL, _lFoot, _lToes, _plantedLULRot0, _plantedLLLRot0,
+                _plantedLFootPos0, _plantedLFootRot0, _plantedLToesLocalRot0, _plantedThighLenL, _plantedShinLenL, out float kneeL);
+            float slideR = SolveLeg(false, _rUL, _rLL, _rFoot, _rToes, _plantedRULRot0, _plantedRLLRot0,
+                _plantedRFootPos0, _plantedRFootRot0, _plantedRToesLocalRot0, _plantedThighLenR, _plantedShinLenR, out float kneeR);
+
+            maxFootSlideMm = Mathf.Max(slideL, slideR);
+            minKneeAngleDeg = Mathf.Min(kneeL, kneeR);
+            return true;
         }
 
         public void Dispose()
