@@ -267,11 +267,11 @@ namespace VRGame.Editor.PipelineTools
                             }
 
                             // Re-pose m0/m1 at exact static midpoint with Head locked to lockedHeadPosW/lockedHeadRotW,
-                            // then place Partner's hands directly beside Partner's torso ("胴体の真横")!
+                            // then place Partner's hands gripping Partner's OWN waist ("自分の腰を掴む")!
                             staticDiag = solver.SolveAndPlace(unifiedPartnerTargetW, plugAxisW, staticCfg);
                             solver.ApplySlouchedBackForGazeAngle(gazeForwardFromFloorDeg, out _, out _, out _);
                             solver.SolveSpineLockHeadWorld(lockedHeadPosW, lockedHeadRotW, out _, out _);
-                            solver.PoseArmsBesideTorsoWorld(out float m0HandRelZMm, out float m0HandSideXMm, out float m0ElbowDeg);
+                            solver.PoseArmsGrabOwnWaistWorld(out float m0WaistPalmMm, out float m0WaistFngMaxMm, out float m0ElbowDeg);
                             float m0ArmLegSkinMm = solver.MeasureArmVsOwnLegSkinClearanceMm(out float m0ArmLegCapMm, out Vector3 m0ElbW, out Vector3 m0HndW);
                             solver.GetPartnerHeadPoseWorld(out lockedHeadPosW, out lockedHeadRotW, out lockedHeadGazeW);
                             lockedGazeFromFloorDeg = Mathf.Atan2(-lockedHeadGazeW.z, -lockedHeadGazeW.y) * Mathf.Rad2Deg;
@@ -280,16 +280,13 @@ namespace VRGame.Editor.PipelineTools
                                 Transform spT = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.Spine);
                                 Transform chT = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.Chest);
                                 Transform uaT = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
-                                Transform ulT = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.LeftUpperLeg);
-                                Transform llT = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.LeftLowerLeg);
                                 Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                                    "SUPINE_ARM_DIAG[{0} m0/1]: Spine=({1:F3},{2:F3}) Chest=({3:F3},{4:F3}) Sh=({5:F3},{6:F3},{7:F3}) Elb=({8:F3},{9:F3},{10:F3}) Hnd=({11:F3},{12:F3},{13:F3}) Thigh=({14:F3},{15:F3})->({16:F3},{17:F3}) RelZ={18:F1}mm SideX={19:F1}mm ElbAng={20:F1}deg LegSkin={21:F1}mm LegCap={22:F1}mm",
+                                    "SUPINE_ARM_DIAG[{0} m0/1 WAIST]: Spine=({1:F3},{2:F3}) Chest=({3:F3},{4:F3}) Sh=({5:F3},{6:F3},{7:F3}) Elb=({8:F3},{9:F3},{10:F3}) Hnd=({11:F3},{12:F3},{13:F3}) WaistPalm={14:+0.0;-0.0}mm WaistFngMax={15:+0.0;-0.0}mm ElbAng={16:F1}deg LegSkin={17:F1}mm LegCap={18:F1}mm",
                                     vTag, spT.position.y, spT.position.z, chT.position.y, chT.position.z,
                                     uaT.position.x, uaT.position.y, uaT.position.z,
                                     m0ElbW.x, m0ElbW.y, m0ElbW.z,
                                     m0HndW.x, m0HndW.y, m0HndW.z,
-                                    ulT.position.x, ulT.position.y, llT.position.x, llT.position.y,
-                                    m0HandRelZMm, m0HandSideXMm, m0ElbowDeg, m0ArmLegSkinMm, m0ArmLegCapMm));
+                                    m0WaistPalmMm, m0WaistFngMaxMm, m0ElbowDeg, m0ArmLegSkinMm, m0ArmLegCapMm));
                             }
 
                             var pBones = CachePartnerFullBones(solver.PartnerAnimator);
@@ -304,7 +301,7 @@ namespace VRGame.Editor.PipelineTools
                             {
                                 bool ok = matsWithTex == matsTotal && matsTotal > 0 && errSh == 0
                                     && Mathf.Abs(staticDiag.KneeMinY) <= 0.008f
-                                    && m0ArmLegSkinMm >= 0.0f && Mathf.Abs(m0HandRelZMm) <= 25.0f;
+                                    && m0ArmLegSkinMm >= 0.0f && Mathf.Abs(m0WaistPalmMm) <= 6.0f && m0WaistFngMaxMm <= 6.0f;
                                 if (ok) passCount++;
 
                                 allCalibrations.Add(new SupineStraddleMotionCalibration
@@ -322,13 +319,13 @@ namespace VRGame.Editor.PipelineTools
                                 });
 
                                 Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                                    "SUPINE_CALIB_ENTRY[{0} m{1}]: Pass={2} Clip={3} Dynamic=False PlugBase=({4:F3},{5:F3},{6:F3}) HeadPos=({13:F3},{14:F3},{15:F3}) GazeFromFloor={16:F1}deg HandRelZ={17:F1}mm ArmLegSkin={18:F1}mm HipLift={7:F1}mm KneeMinY={8:F1}mm ToeMinY={9:F1}mm Mats={10}/{11} ErrSh={12}",
+                                    "SUPINE_CALIB_ENTRY[{0} m{1}]: Pass={2} Clip={3} Dynamic=False PlugBase=({4:F3},{5:F3},{6:F3}) HeadPos=({13:F3},{14:F3},{15:F3}) GazeFromFloor={16:F1}deg WaistPalm={17:+0.0;-0.0}mm WaistFngMax={18:+0.0;-0.0}mm ArmLegSkin={19:F1}mm HipLift={7:F1}mm KneeMinY={8:F1}mm ToeMinY={9:F1}mm Mats={10}/{11} ErrSh={12}",
                                     vTag, mIdx, ok, clips[mIdx].name,
                                     finalStaticPlugBaseW.x, finalStaticPlugBaseW.y, finalStaticPlugBaseW.z,
                                     unifiedHipLiftY * 1000f, staticDiag.KneeMinY * 1000f, staticDiag.ToeTipMinY * 1000f,
                                     matsWithTex, matsTotal, errSh,
                                     lockedHeadPosW.x, lockedHeadPosW.y, lockedHeadPosW.z, lockedGazeFromFloorDeg,
-                                    m0HandRelZMm, m0ArmLegSkinMm));
+                                    m0WaistPalmMm, m0WaistFngMaxMm, m0ArmLegSkinMm));
                             }
                         }
                         finally
@@ -362,20 +359,20 @@ namespace VRGame.Editor.PipelineTools
                             var thrustCfg = KneelingStraddlePartnerSolver.HipThrustConfig.Default;
                             thrustCfg.PelvisThrustTiltDeg = 10.0f;
                             var grabCfg = KneelingStraddlePartnerSolver.BreastGrabConfig.Default;
-                            // Open armpits outward-upward & grip upper-outer breast dome so wrist/forearm/elbow clear own thighs at peak forward thrust
-                            grabCfg.PalmDirOut = 0.82f;
-                            grabCfg.PalmDirUp = 0.60f;
-                            grabCfg.PalmDirBack = -0.36f;
-                            grabCfg.FingerDirInwardBias = 0.38f;
-                            grabCfg.FingerDirDownBias = 0.52f;
+                            // Open armpits outward-upward + flush tangent palm & ALL 5 fingers wrapped across breast dome + >= +15mm own-leg clearance
+                            grabCfg.PalmDirOut = 0.84f;
+                            grabCfg.PalmDirUp = 0.58f;
+                            grabCfg.PalmDirBack = -0.34f;
+                            grabCfg.FingerDirInwardBias = 0.52f;
+                            grabCfg.FingerDirDownBias = 0.54f;
                             grabCfg.ElbowOutBias = 1.00f;
                             grabCfg.ElbowUpBias = 0.55f;
                             grabCfg.ElbowBackBias = -0.45f;
                             grabCfg.ClavicleForwardAssist = 0.00f;
                             if (isCow0)
                             {
-                                grabCfg.PalmDirOut = 0.92f;
-                                grabCfg.PalmDirUp = 0.62f;
+                                grabCfg.PalmDirOut = 0.88f;
+                                grabCfg.PalmDirUp = 0.64f;
                                 grabCfg.PalmDirBack = -0.50f;
                                 grabCfg.FingerDirInwardBias = 0.56f;
                                 grabCfg.FingerDirDownBias = 0.68f;
@@ -383,14 +380,14 @@ namespace VRGame.Editor.PipelineTools
                             }
                             else if (isPlusXL)
                             {
-                                grabCfg.PalmDirOut = 0.88f;
-                                grabCfg.PalmDirUp = 0.44f;
-                                grabCfg.PalmDirBack = -0.26f;
-                                grabCfg.FingerDirInwardBias = 0.34f;
-                                grabCfg.FingerDirDownBias = 0.38f;
+                                grabCfg.PalmDirOut = 0.84f;
+                                grabCfg.PalmDirUp = 0.52f;
+                                grabCfg.PalmDirBack = -0.28f;
+                                grabCfg.FingerDirInwardBias = 0.50f;
+                                grabCfg.FingerDirDownBias = 0.46f;
                             }
 
-                            float holdLiftM = 0.011f;
+                            float holdLiftM = isCow0 ? 0.021f : 0.011f;
                             float holdPitchDeg = 7.0f;
                             float holdGatherM = isPlusXL ? 0.0135f : 0.0185f;
                             float holdYawDeg = isPlusXL ? 17.0f : 20.0f;
@@ -449,7 +446,19 @@ namespace VRGame.Editor.PipelineTools
                             solver.PlantReferenceFeetAndKneesFromCurrentPose(midKDiag, grabMidPlugBaseW);
                             solver.ApplySlouchedBackForGazeAngle(gazeForwardFromFloorDeg, out _, out _, out _);
                             solver.SolveSpineLockHeadWorld(lockedHeadPosW, lockedHeadRotW, out _, out _);
-                            solver.ApplyPartnerBreastGrabPose(charGo, sb, grabMidPlugBaseW, grabMidPlugBaseW + plugAxisW * plugLen, plugRad, grabCfg, millBodySmr);
+                            var midGrabDiag = solver.ApplyPartnerBreastGrabPose(charGo, sb, grabMidPlugBaseW, grabMidPlugBaseW + plugAxisW * plugLen, plugRad, grabCfg, millBodySmr);
+                            float m2PalmGapMaxAbsMm = Mathf.Max(Mathf.Abs(midGrabDiag.LeftPalmGapMm), Mathf.Abs(midGrabDiag.RightPalmGapMm));
+                            float m2FngGapMaxMm = Mathf.Max(midGrabDiag.LeftFingerMaxGapMm, midGrabDiag.RightFingerMaxGapMm);
+                            float m2ThmGapMaxMm = Mathf.Max(midGrabDiag.LeftThumbGapMm, midGrabDiag.RightThumbGapMm);
+                            if (diagnoseOnly)
+                            {
+                                Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                                    "SUPINE_GRAB_FLUSH[{0}]: PalmL={1:+0.0;-0.0}mm PalmR={2:+0.0;-0.0}mm FngMaxL={3:+0.0;-0.0}mm FngMaxR={4:+0.0;-0.0}mm ThmL={5:+0.0;-0.0}mm ThmR={6:+0.0;-0.0}mm PlugClr={7:F1}mm | L: {8}",
+                                    vTag, midGrabDiag.LeftPalmGapMm, midGrabDiag.RightPalmGapMm,
+                                    midGrabDiag.LeftFingerMaxGapMm, midGrabDiag.RightFingerMaxGapMm,
+                                    midGrabDiag.LeftThumbGapMm, midGrabDiag.RightThumbGapMm,
+                                    midGrabDiag.MinThumbPlugClearMm, midGrabDiag.LeftFingerSummary));
+                            }
                             var handLockSnap = solver.CaptureBreastLockedHandSnapshot(sb);
 
                             // Warm up 1 full periodic thrust cycle (24 frames) for steady SoftBody inertia
@@ -536,7 +545,8 @@ namespace VRGame.Editor.PipelineTools
                             bool ok = matsWithTex == matsTotal && matsTotal > 0 && errSh == 0
                                 && thrustSpanMm >= 30.0f && maxKneeSlideMm <= 1.0f && maxToeSlideMm <= 1.0f
                                 && maxHeadPosErrMm <= 1.0f && maxHeadRotErrDeg <= 0.5f
-                                && minM2ArmLegSkinMm >= 0.0f;
+                                && minM2ArmLegSkinMm >= 0.0f
+                                && m2PalmGapMaxAbsMm <= 3.5f && m2FngGapMaxMm <= 3.5f && m2ThmGapMaxMm <= 3.5f;
                             if (ok) passCount++;
 
                             allCalibrations.Add(new SupineStraddleMotionCalibration
@@ -558,11 +568,12 @@ namespace VRGame.Editor.PipelineTools
                             });
 
                             Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                                "SUPINE_CALIB_ENTRY[{0} m2]: Pass={1} Clip={2} Dynamic=True Keys={3} ThrustZSpan={4:F1}mm HeadErr={12:F2}mm/{13:F2}deg ArmLegSkin={14:F1}mm ArmLegCap={15:F1}mm WristBend={16:F1}deg KneeSlide={5:F2}mm ToeSlide={6:F2}mm KneeMinY={7:F1}mm ToeMinY={8:F1}mm Mats={9}/{10} ErrSh={11}",
+                                "SUPINE_CALIB_ENTRY[{0} m2]: Pass={1} Clip={2} Dynamic=True Keys={3} ThrustZSpan={4:F1}mm HeadErr={12:F2}mm/{13:F2}deg ArmLegSkin={14:F1}mm PalmGap={17:F1}mm FngMax={18:F1}mm ThmMax={19:F1}mm WristBend={16:F1}deg KneeSlide={5:F2}mm ToeSlide={6:F2}mm KneeMinY={7:F1}mm ToeMinY={8:F1}mm Mats={9}/{10} ErrSh={11}",
                                 vTag, ok, grabClip.name, thrustFrames.Length, thrustSpanMm,
                                 maxKneeSlideMm, maxToeSlideMm, minKneeY * 1000f, minToeY * 1000f,
                                 matsWithTex, matsTotal, errSh, maxHeadPosErrMm, maxHeadRotErrDeg,
-                                minM2ArmLegSkinMm, minM2ArmLegCapMm, maxM2WristBendDeg));
+                                minM2ArmLegSkinMm, minM2ArmLegCapMm, maxM2WristBendDeg,
+                                m2PalmGapMaxAbsMm, m2FngGapMaxMm, m2ThmGapMaxMm));
                         }
                         finally
                         {
@@ -1483,12 +1494,12 @@ namespace VRGame.Editor.PipelineTools
                 for (int i = 0; i < headerPixels.Length; i++) headerPixels[i] = barCol;
                 combined.SetPixels(0, panelH * 2, outW, headerH, headerPixels);
 
-                // Tile 0 (Top-Left): 04-0 / 04-1 Right Side Profile (shows hands directly beside torso + 30deg slouch)
+                // Tile 0 (Top-Left): 04-0 / 04-1 Right Side Profile (shows hands gripping own waist + 30deg slouch)
                 Vector3 headM0 = supineCtrl.LastHeadWorldPos;
-                RenderPanel(0, panelH, sideTarget, 90f, 4f, 1.80f, "04-0/1 SIDE (HANDS BESIDE TORSO)", 0);
+                RenderPanel(0, panelH, sideTarget, 90f, 4f, 1.80f, "04-0/1 SIDE (HANDS ON WAIST)", 0);
 
-                // Tile 1 (Top-Right): 04-0 / 04-1 Front-3/4 View (shows torso-side hands & leg clearance)
-                RenderPanel(panelW, panelH, sideTarget, 42f, 18f, 1.65f, "04-0/1 FRONT-3/4 (HANDS BESIDE)", 0);
+                // Tile 1 (Top-Right): 04-0 / 04-1 Front-3/4 View (shows hands gripping own waist)
+                RenderPanel(panelW, panelH, sideTarget, 42f, 18f, 1.65f, "04-0/1 FRONT-3/4 (WAIST GRAB)", 0);
 
                 // Tile 2 (Bottom-Left): 04-2 Peak Forward Thrust (ph ~= 0.25) Side Profile
                 StepState(2, 24);
@@ -1514,8 +1525,8 @@ namespace VRGame.Editor.PipelineTools
                 float driftFwdMm = Vector3.Distance(headM2Fwd, headM0) * 1000f;
                 RenderPanel(0, 0, sideTarget, 90f, 4f, 1.80f, $"04-2 THRUST SIDE (DRIFT {driftFwdMm:F1}MM)", 1);
 
-                // Tile 3 (Bottom-Right): 04-2 Front-3/4 View (shows open armpits clearing own legs)
-                RenderPanel(panelW, 0, sideTarget, 42f, 18f, 1.65f, "04-2 FRONT-3/4 (OPEN ARMPITS)", 1);
+                // Tile 3 (Bottom-Right): 04-2 Close Front-3/4 View (shows flush palm+fingers & open armpits)
+                RenderPanel(panelW, 0, new Vector3(0f, 0.28f, -0.14f), 42f, 24f, 1.05f, "04-2 CLOSEUP (FLUSH FINGERS)", 1);
 
                 LipsyncPipelineTool.DrawPixelTextTopDown(
                     combined, 10, 11, 2,
