@@ -107,6 +107,7 @@ namespace VRGame.Editor.PipelineTools
                 float maxClavicleTiltDeg = float.Parse(GetArg(args, "-maxClavicleTiltDeg", "26.0"), CultureInfo.InvariantCulture);
                 float maxArmReachScale = float.Parse(GetArg(args, "-maxArmReachScale", "1.12"), CultureInfo.InvariantCulture);
                 float plugBaseShiftCm = float.Parse(GetArg(args, "-plugBaseShiftCm", "0.0"), CultureInfo.InvariantCulture);
+                bool partnerFollowPlugShift = string.Equals(GetArg(args, "-partnerFollowPlugShift", "false"), "true", StringComparison.OrdinalIgnoreCase);
                 float handScaleOverride = float.Parse(GetArg(args, "-handScaleOverride", "0.0"), CultureInfo.InvariantCulture);
                 bool applySolvedHandScale = !string.Equals(GetArg(args, "-applySolvedHandScale", "true"), "false", StringComparison.OrdinalIgnoreCase);
 
@@ -608,6 +609,7 @@ namespace VRGame.Editor.PipelineTools
                         gpz.ComputeNipplePlugPoseForPhase(liveNipW, liveInsDirW, uFwd,
                             out Vector3 plugBaseW, out Vector3 plugTipW, out float plugDepthM, out float tipInGpuM, out float baseInGpuM);
                         Vector3 plugAxisW = liveInsDirW.normalized;
+                        Vector3 partnerAnchorBaseW = plugBaseW;
                         if (Mathf.Abs(plugBaseShiftCm) > 1e-4f)
                         {
                             float shiftM = plugBaseShiftCm * 0.01f;
@@ -617,6 +619,8 @@ namespace VRGame.Editor.PipelineTools
                             plugDepthM = Vector3.Dot(plugTipW - liveNipW, plugAxisW);
                             tipInGpuM -= shiftM;
                             baseInGpuM -= shiftM;
+                            if (partnerFollowPlugShift)
+                                partnerAnchorBaseW = plugBaseW;
                         }
 
                         var plugRes = new SupineVerticalPlugResult
@@ -661,7 +665,7 @@ namespace VRGame.Editor.PipelineTools
                                 var testCfg = baseCfg;
                                 testCfg.SpinePitchDeg = lean * 0.55f;
                                 testCfg.ChestPitchDeg = lean * 0.45f;
-                                var dRes = solver.SolveAndPlace(plugBaseW, plugAxisW, testCfg);
+                                var dRes = solver.SolveAndPlace(partnerAnchorBaseW, plugAxisW, testCfg);
                                 solver.ConnectArmsToTargetHands(
                                     solvedL, solvedR, out var aL, out var aR,
                                     applySolvedHandScale: applySolvedHandScale,
@@ -696,7 +700,7 @@ namespace VRGame.Editor.PipelineTools
                                 float yaw = (yi / (float)steps) * maxAutoYawDeg;
                                 var testCfg = baseCfg;
                                 testCfg.SpineYawDeg = yaw;
-                                solver.SolveAndPlace(plugBaseW, plugAxisW, testCfg);
+                                solver.SolveAndPlace(partnerAnchorBaseW, plugAxisW, testCfg);
                                 solver.ConnectArmsToTargetHands(
                                     solvedL, solvedR, out var aL, out var aR,
                                     applySolvedHandScale: applySolvedHandScale,
@@ -717,7 +721,7 @@ namespace VRGame.Editor.PipelineTools
                         }
 
                         // Final authoritative placement + arm connection with chosen configuration
-                        bestDiag = solver.SolveAndPlace(plugBaseW, plugAxisW, bestCfg);
+                        bestDiag = solver.SolveAndPlace(partnerAnchorBaseW, plugAxisW, bestCfg);
                         solver.ConnectArmsToTargetHands(
                             solvedL, solvedR, out bestArmL, out bestArmR,
                             applySolvedHandScale: applySolvedHandScale,
