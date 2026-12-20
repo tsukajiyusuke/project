@@ -117,7 +117,9 @@ namespace VRGame.Editor.PipelineTools
                 float maxArmReachScale = float.Parse(GetArg(args, "-maxArmReachScale", "1.12"), CultureInfo.InvariantCulture);
                 float plugBaseShiftCm = float.Parse(GetArg(args, "-plugBaseShiftCm", "3.2"), CultureInfo.InvariantCulture);
                 float plugLengthCm = float.Parse(GetArg(args, "-plugLengthCm", "13.5"), CultureInfo.InvariantCulture);
-                float closeContactEmbedCm = float.Parse(GetArg(args, "-closeContactEmbedCm", "1.4"), CultureInfo.InvariantCulture);
+                float plugEmbedInPartnerCm = float.Parse(GetArg(args, "-plugEmbedInPartnerCm", "3.0"), CultureInfo.InvariantCulture);
+                float plugYawRightDeg = float.Parse(GetArg(args, "-plugYawRightDeg", "30.0"), CultureInfo.InvariantCulture);
+                float closeContactEmbedCm = float.Parse(GetArg(args, "-closeContactEmbedCm", "1.8"), CultureInfo.InvariantCulture);
                 bool unburiedPlugAtCrotch = !string.Equals(GetArg(args, "-unburiedPlugAtCrotch", "true"), "false", StringComparison.OrdinalIgnoreCase);
                 bool partnerFollowPlugShift = string.Equals(GetArg(args, "-partnerFollowPlugShift", "false"), "true", StringComparison.OrdinalIgnoreCase);
                 float handScaleOverride = float.Parse(GetArg(args, "-handScaleOverride", "0.0"), CultureInfo.InvariantCulture);
@@ -637,28 +639,32 @@ namespace VRGame.Editor.PipelineTools
 
                         void ComputeCyclePlugAndPartnerAnchor(
                             Vector3 nipW, Vector3 insDirW, float phase01,
-                            out Vector3 pBaseOut, out Vector3 pTipOut, out float depthOut, out float tipInOut, out Vector3 pAnchorOut)
+                            out Vector3 pBaseOut, out Vector3 pTipOut, out float depthOut, out float tipInOut, out Vector3 pAnchorOut, out Vector3 tiltedAxisOut)
                         {
-                            Vector3 ax = insDirW.normalized;
+                            // Rotate plug travel axis toward Partner's Right (+Y rotation in Unity left-handed coords turns -Z toward -X = Partner's Right)
+                            // For mirrored 02-1 (isLeftBreast), mirror sign automatically so it points diagonally inward toward center chest.
+                            float signedYaw = entry.isLeftBreast ? -plugYawRightDeg : plugYawRightDeg;
+                            Vector3 ax = (Quaternion.AngleAxis(signedYaw, Vector3.up) * insDirW.normalized).normalized;
+                            tiltedAxisOut = ax;
                             float farGapM = Mathf.Max(0.005f, plugBaseShiftCm * 0.01f);
                             float closeEmbedM = Mathf.Max(0f, closeContactEmbedCm * 0.01f);
+                            float embedPartnerM = Mathf.Max(0f, plugEmbedInPartnerCm * 0.01f);
                             float t01 = Mathf.Clamp01(phase01);
 
                             if (unburiedPlugAtCrotch)
                             {
-                                // Unburied 13.5cm plug anchored directly at CrotchPlus3 (0.0mm buried inside partner!):
-                                //   - u = 0 (furthest): CrotchPlus3 (= PlugBase) sits farGapM (~3.2cm) in front of nipple
-                                //     (same furthest distance as before, clearly showing exposed shaft while tip stays deep inside breast).
-                                //   - u = 1 (closest): CrotchPlus3 (= PlugBase) advances to nipW + ax * closeEmbedM (~2.2cm past CPU nipple
-                                //     tip, making direct 0mm flush contact with the GPU-dented breast surface around the plug!).
-                                Vector3 farBase = nipW - ax * farGapM;
-                                Vector3 closeBase = nipW + ax * closeEmbedM;
-                                pBaseOut = Vector3.Lerp(farBase, closeBase, t01);
+                                // Anchor partner's CrotchPlus3 directly on the stroke line through nipW along tilted ax:
+                                //   - u = 0 (furthest): CrotchPlus3 sits farGapM (~3.2cm) in front of nipple along -ax
+                                //   - u = 1 (closest):  CrotchPlus3 advances to nipW + ax * closeEmbedM (0mm flush breast contact!)
+                                //   - PlugBase is embedded embedPartnerM (~3.0cm) inside partner behind CrotchPlus3 along -ax,
+                                //     with full 13.5cm total plug length extending forward along tilted ax!
+                                Vector3 farAnchor = nipW - ax * farGapM;
+                                Vector3 closeAnchor = nipW + ax * closeEmbedM;
+                                pAnchorOut = Vector3.Lerp(farAnchor, closeAnchor, t01);
+                                pBaseOut = pAnchorOut - ax * embedPartnerM;
                                 pTipOut = pBaseOut + ax * gpz.nipplePlugLengthMeters;
                                 depthOut = Vector3.Dot(pTipOut - nipW, ax);
-                                // Conservative GPU dent estimate (~18mm at nipple tip)
                                 tipInOut = depthOut - 0.018f;
-                                pAnchorOut = pBaseOut;
                                 return;
                             }
 
@@ -683,8 +689,7 @@ namespace VRGame.Editor.PipelineTools
                         float uFwd = Mathf.Clamp01((liveNipW.z - nipScanMinZ) / Mathf.Max(0.001f, nipScanMaxZ - nipScanMinZ));
                         float nipSpanMm = Mathf.Max(0f, (nipScanMaxZ - nipScanMinZ) * 1000f);
                         ComputeCyclePlugAndPartnerAnchor(liveNipW, liveInsDirW, uFwd,
-                            out Vector3 plugBaseW, out Vector3 plugTipW, out float plugDepthM, out float tipInGpuM, out Vector3 partnerAnchorBaseW);
-                        Vector3 plugAxisW = liveInsDirW.normalized;
+                            out Vector3 plugBaseW, out Vector3 plugTipW, out float plugDepthM, out float tipInGpuM, out Vector3 partnerAnchorBaseW, out Vector3 plugAxisW);
                         Vector3 initAnchorFromPlug = partnerAnchorBaseW - plugBaseW;
 
                         // Find peak anchor Y & average anchor Z across the full clip so planted feet are calibrated at
@@ -699,7 +704,7 @@ namespace VRGame.Editor.PipelineTools
                             {
                                 float su = Mathf.Clamp01((scanNips[si].nipW.z - nipScanMinZ) / Mathf.Max(0.001f, nipScanMaxZ - nipScanMinZ));
                                 ComputeCyclePlugAndPartnerAnchor(scanNips[si].nipW, scanNips[si].insDirW, su,
-                                    out Vector3 sPlugB, out _, out _, out _, out _);
+                                    out Vector3 sPlugB, out _, out _, out _, out _, out _);
                                 Vector3 sAnc = sPlugB + initAnchorFromPlug;
                                 if (sAnc.y > maxCycleY) maxCycleY = sAnc.y;
                                 if (sAnc.z < minCycleZ) minCycleZ = sAnc.z;
@@ -905,13 +910,14 @@ namespace VRGame.Editor.PipelineTools
                                 }
                             }
                             Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                                "KNEEL02_GEOM_AUDIT[{0} {1}]: NipZ={2:F4} MillBackZ={3:F4}(ChestThick={4:F1}mm) | GrabBreast(CpuMaxZ={5:F4} GpuEntryZ={6:F4} GpuOuterZ={7:F4}) | PartnerPelvisZ=[{8:F4}..{9:F4}](Thick={10:F1}mm) | PlugBaseZ={11:F4} PlugTipZ={12:F4} | CrotchToGpuEntryGap={13:+0.0;-0.0}mm CrotchToGpuOuterGap={14:+0.0;-0.0}mm | PlugBuriedInPartner={15:F1}mm TipClearToMillBack={16:+0.0;-0.0}mm",
+                                "KNEEL02_GEOM_AUDIT[{0} {1}]: NipZ={2:F4} MillBackZ={3:F4}(ChestThick={4:F1}mm) | GrabBreast(CpuMaxZ={5:F4} GpuEntryZ={6:F4} GpuOuterZ={7:F4}) | PartnerPelvisZ=[{8:F4}..{9:F4}](Thick={10:F1}mm) | PlugBase=({17:F4},{18:F4},{11:F4}) PlugTip=({19:F4},{20:F4},{12:F4}) Axis=({21:F3},{22:F3},{23:F3}) | CrotchToGpuEntryGap={13:+0.0;-0.0}mm CrotchToGpuOuterGap={14:+0.0;-0.0}mm | PlugBuriedInPartner={15:F1}mm TipClearToMillBack={16:+0.0;-0.0}mm",
                                 entry.idLabel, variantTag, liveNipW.z, millBackZ, (liveNipW.z - millBackZ) * 1000f,
                                 grabCpuMaxZ, grabGpuEntryMaxZ, grabGpuOuterMaxZ,
                                 pPelvisMinZ, pPelvisMaxZ, (pPelvisMaxZ - pPelvisMinZ) * 1000f,
                                 plugBaseW.z, plugTipW.z,
                                 (partnerAnchorBaseW.z - grabGpuEntryMaxZ) * 1000f, (partnerAnchorBaseW.z - grabGpuOuterMaxZ) * 1000f,
-                                (plugBaseW.z - partnerAnchorBaseW.z) * 1000f, (plugTipW.z - millBackZ) * 1000f));
+                                Vector3.Dot(partnerAnchorBaseW - plugBaseW, plugAxisW) * 1000f, (plugTipW.z - millBackZ) * 1000f,
+                                plugBaseW.x, plugBaseW.y, plugTipW.x, plugTipW.y, plugAxisW.x, plugAxisW.y, plugAxisW.z));
                         }
 
                         // Compute plug lateral accuracy
@@ -1110,12 +1116,12 @@ namespace VRGame.Editor.PipelineTools
                             float maxSmU = -1f;
                             for (int fi = 0; fi < totalFrames; fi++)
                             {
-                                smoothPlugAxisArr[fi] = smoothPlugAxisArr[fi].sqrMagnitude > 1e-6f ? smoothPlugAxisArr[fi].normalized : plugAxisW;
-                                ComputeCyclePlugAndPartnerAnchor(smNipArr[fi], smoothPlugAxisArr[fi], smUArr[fi],
-                                    out smoothPlugBaseArr[fi], out _, out rawDepthArr[fi], out rawTipInArr[fi], out _);
-                                Vector3 fAnc = smoothPlugBaseArr[fi] + initAnchorFromPlug;
-                                // Signed distance from nipple along -ax (positive = gap in front of CPU nipple, negative = embedded into GPU dent)
-                                crotchToNipCpuArr[fi] = Vector3.Dot(fAnc - smNipArr[fi], -smoothPlugAxisArr[fi]);
+                                Vector3 baseInsDir = smoothPlugAxisArr[fi].sqrMagnitude > 1e-6f ? smoothPlugAxisArr[fi].normalized : liveInsDirW.normalized;
+                                ComputeCyclePlugAndPartnerAnchor(smNipArr[fi], baseInsDir, smUArr[fi],
+                                    out smoothPlugBaseArr[fi], out _, out rawDepthArr[fi], out rawTipInArr[fi], out Vector3 fAnc, out Vector3 tiltedAx);
+                                smoothPlugAxisArr[fi] = tiltedAx;
+                                // Signed distance from nipple along -tiltedAx (positive = gap in front of CPU nipple, negative = embedded into GPU dent)
+                                crotchToNipCpuArr[fi] = Vector3.Dot(fAnc - smNipArr[fi], -tiltedAx);
                                 if (smUArr[fi] > maxSmU) { maxSmU = smUArr[fi]; closestFrameIdx = fi; }
                             }
                             var smoothHandPosL = SmoothVecArr(rawHandPosL, 1.8f, 4, 2);
