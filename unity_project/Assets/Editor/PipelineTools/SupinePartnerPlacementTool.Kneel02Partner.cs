@@ -115,9 +115,10 @@ namespace VRGame.Editor.PipelineTools
                 float maxAutoLeanDeg = float.Parse(GetArg(args, "-maxAutoLeanDeg", "54.0"), CultureInfo.InvariantCulture);
                 float maxClavicleTiltDeg = float.Parse(GetArg(args, "-maxClavicleTiltDeg", "26.0"), CultureInfo.InvariantCulture);
                 float maxArmReachScale = float.Parse(GetArg(args, "-maxArmReachScale", "1.12"), CultureInfo.InvariantCulture);
-                float plugBaseShiftCm = float.Parse(GetArg(args, "-plugBaseShiftCm", "0.0"), CultureInfo.InvariantCulture);
+                float plugBaseShiftCm = float.Parse(GetArg(args, "-plugBaseShiftCm", "3.2"), CultureInfo.InvariantCulture);
                 float plugLengthCm = float.Parse(GetArg(args, "-plugLengthCm", "13.5"), CultureInfo.InvariantCulture);
-                float closeContactEmbedCm = float.Parse(GetArg(args, "-closeContactEmbedCm", "0.9"), CultureInfo.InvariantCulture);
+                float closeContactEmbedCm = float.Parse(GetArg(args, "-closeContactEmbedCm", "1.4"), CultureInfo.InvariantCulture);
+                bool unburiedPlugAtCrotch = !string.Equals(GetArg(args, "-unburiedPlugAtCrotch", "true"), "false", StringComparison.OrdinalIgnoreCase);
                 bool partnerFollowPlugShift = string.Equals(GetArg(args, "-partnerFollowPlugShift", "false"), "true", StringComparison.OrdinalIgnoreCase);
                 float handScaleOverride = float.Parse(GetArg(args, "-handScaleOverride", "0.0"), CultureInfo.InvariantCulture);
                 bool applySolvedHandScale = !string.Equals(GetArg(args, "-applySolvedHandScale", "true"), "false", StringComparison.OrdinalIgnoreCase);
@@ -574,8 +575,8 @@ namespace VRGame.Editor.PipelineTools
                         extHandsRig = extRigHost.AddComponent<ExternalTwoHandBreastGrabRig>();
                         extHandsRig.grabBackDepthMeters = 0.006f;
                         extHandsRig.handScaleOverride = handScaleOverride;
-                        extHandsRig.oppositeOutwardMeters = 0.013f;
-                        extHandsRig.oppositeOutwardYawDeg = 19.0f;
+                        extHandsRig.oppositeOutwardMeters = 0.017f;
+                        extHandsRig.oppositeOutwardYawDeg = 22.0f;
                         extHandsRig.enableOppositeBreastOutwardSpread = true;
                         extHandsRig.useExactSkinFingerConformAllVariants = true;
                         extHandsRig.maskToHandsOnly = true;
@@ -639,12 +640,28 @@ namespace VRGame.Editor.PipelineTools
                             out Vector3 pBaseOut, out Vector3 pTipOut, out float depthOut, out float tipInOut, out Vector3 pAnchorOut)
                         {
                             Vector3 ax = insDirW.normalized;
-                            float shiftM = plugBaseShiftCm * 0.01f;
+                            float farGapM = Mathf.Max(0.005f, plugBaseShiftCm * 0.01f);
                             float closeEmbedM = Mathf.Max(0f, closeContactEmbedCm * 0.01f);
-                            // Compute stroke depth relative to the 8.0cm nipple reference:
-                            //   - u=0 (furthest): keeps exact dMin (~19mm) so furthest partner position stays unchanged & plug never exits!
-                            //   - u=1 (closest): advances by closeEmbedM (~16mm, compensating GPU dent) so the partner's plug
-                            //     attachment point (CrotchPlus3) makes direct 0mm flush contact with the visible breast skin!
+                            float t01 = Mathf.Clamp01(phase01);
+
+                            if (unburiedPlugAtCrotch)
+                            {
+                                // Unburied 13.5cm plug anchored directly at CrotchPlus3 (0.0mm buried inside partner!):
+                                //   - u = 0 (furthest): CrotchPlus3 (= PlugBase) sits farGapM (~3.2cm) in front of nipple
+                                //     (same furthest distance as before, clearly showing exposed shaft while tip stays deep inside breast).
+                                //   - u = 1 (closest): CrotchPlus3 (= PlugBase) advances to nipW + ax * closeEmbedM (~2.2cm past CPU nipple
+                                //     tip, making direct 0mm flush contact with the GPU-dented breast surface around the plug!).
+                                Vector3 farBase = nipW - ax * farGapM;
+                                Vector3 closeBase = nipW + ax * closeEmbedM;
+                                pBaseOut = Vector3.Lerp(farBase, closeBase, t01);
+                                pTipOut = pBaseOut + ax * gpz.nipplePlugLengthMeters;
+                                depthOut = Vector3.Dot(pTipOut - nipW, ax);
+                                // Conservative GPU dent estimate (~18mm at nipple tip)
+                                tipInOut = depthOut - 0.018f;
+                                pAnchorOut = pBaseOut;
+                                return;
+                            }
+
                             float origNipLen = gpz.nipplePlugLengthMeters;
                             gpz.nipplePlugLengthMeters = 0.080f;
                             gpz.ComputeNipplePlugPoseForPhase(nipW, ax, 0f,
@@ -653,17 +670,14 @@ namespace VRGame.Editor.PipelineTools
                                 out _, out _, out float dMax, out float tipIn1, out _);
                             gpz.nipplePlugLengthMeters = origNipLen;
 
-                            float dMaxEff = Mathf.Max(dMin + 0.012f, dMax - shiftM + closeEmbedM);
-                            float t01 = Mathf.Clamp01(phase01);
+                            float dMaxEff = Mathf.Max(dMin + 0.012f, dMax - farGapM + closeEmbedM);
                             depthOut = Mathf.Lerp(dMin, dMaxEff, t01);
                             float approxGpuDent = Mathf.Max(0f, dMax - tipIn1);
                             tipInOut = depthOut - approxGpuDent;
                             pTipOut = nipW + ax * depthOut;
                             pBaseOut = pTipOut - ax * gpz.nipplePlugLengthMeters;
-                            // Anchor partner CrotchPlus3 rigidly relative to the plug (fixed 0.00mm attachment offset!).
-                            // At u=0: same furthest gap (~31mm from nipple). At u=1: CrotchPlus3 reaches nipW + ax * closeEmbedM (0mm flush contact!).
                             Vector3 ref8cmBase = pTipOut - ax * 0.080f;
-                            pAnchorOut = partnerFollowPlugShift ? pBaseOut : (ref8cmBase + ax * shiftM);
+                            pAnchorOut = partnerFollowPlugShift ? pBaseOut : (ref8cmBase + ax * farGapM);
                         }
 
                         float uFwd = Mathf.Clamp01((liveNipW.z - nipScanMinZ) / Mathf.Max(0.001f, nipScanMaxZ - nipScanMinZ));
@@ -853,6 +867,51 @@ namespace VRGame.Editor.PipelineTools
                             MeasureClearanceVsPartnerNonHand(mVertsW, millTorsoVerts, pVertsW, pNrmsW, out torsoClrMm, out torsoPen);
                             var oppVerts = entry.isLeftBreast ? millBreastRVerts : millBreastLVerts;
                             MeasureClearanceVsPartnerNonHand(mVertsW, oppVerts, pVertsW, pNrmsW, out oppBreastClrMm, out oppBreastPen);
+
+                            // Measure Milltina back-of-chest minZ at breast height, grabbed breast CPU/GPU front Z,
+                            // and partner pelvis front/back Z around plug axis so we know exact plug burial & contact gap!
+                            var grabVerts = entry.isLeftBreast ? millBreastLVerts : millBreastRVerts;
+                            float millBackZ = float.MaxValue;
+                            for (int k = 0; k < millTorsoVerts.Count; k++)
+                            {
+                                Vector3 v = mVertsW[millTorsoVerts[k]];
+                                if (Mathf.Abs(v.y - liveNipW.y) < 0.08f && Mathf.Abs(v.x - liveNipW.x) < 0.08f && v.z < millBackZ)
+                                    millBackZ = v.z;
+                            }
+                            bodySmr.BakeMesh(tmpBake, true);
+                            tmpBake.RecalculateNormals();
+                            var mNrms = tmpBake.normals;
+                            float grabCpuMaxZ = float.MinValue, grabGpuEntryMaxZ = float.MinValue, grabGpuOuterMaxZ = float.MinValue;
+                            for (int k = 0; k < grabVerts.Count; k++)
+                            {
+                                int vi = grabVerts[k];
+                                Vector3 wp = mVertsW[vi];
+                                Vector3 wn = mMat.MultiplyVector(mNrms[vi]).normalized;
+                                if (wp.z > grabCpuMaxZ) grabCpuMaxZ = wp.z;
+                                float push = gpz.EvaluateRealDentPushMeters(wp, wn, plugBaseW, plugAxisW, gpz.nipplePlugLengthMeters, gpz.nipplePlugRadiusMeters);
+                                Vector3 gpuP = wp - wn * push;
+                                float radFromPlug = Vector3.Cross(wp - liveNipW, plugAxisW).magnitude;
+                                if (radFromPlug >= 0.010f && radFromPlug <= 0.026f && gpuP.z > grabGpuEntryMaxZ) grabGpuEntryMaxZ = gpuP.z;
+                                if (gpuP.z > grabGpuOuterMaxZ) grabGpuOuterMaxZ = gpuP.z;
+                            }
+                            float pPelvisMinZ = float.MaxValue, pPelvisMaxZ = float.MinValue;
+                            for (int k = 0; k < partnerNonHandVertIdxs.Count; k++)
+                            {
+                                Vector3 v = pVertsW[partnerNonHandVertIdxs[k]];
+                                if (Mathf.Abs(v.y - liveNipW.y) < 0.05f && Mathf.Abs(v.x - liveNipW.x) < 0.04f)
+                                {
+                                    if (v.z < pPelvisMinZ) pPelvisMinZ = v.z;
+                                    if (v.z > pPelvisMaxZ) pPelvisMaxZ = v.z;
+                                }
+                            }
+                            Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                                "KNEEL02_GEOM_AUDIT[{0} {1}]: NipZ={2:F4} MillBackZ={3:F4}(ChestThick={4:F1}mm) | GrabBreast(CpuMaxZ={5:F4} GpuEntryZ={6:F4} GpuOuterZ={7:F4}) | PartnerPelvisZ=[{8:F4}..{9:F4}](Thick={10:F1}mm) | PlugBaseZ={11:F4} PlugTipZ={12:F4} | CrotchToGpuEntryGap={13:+0.0;-0.0}mm CrotchToGpuOuterGap={14:+0.0;-0.0}mm | PlugBuriedInPartner={15:F1}mm TipClearToMillBack={16:+0.0;-0.0}mm",
+                                entry.idLabel, variantTag, liveNipW.z, millBackZ, (liveNipW.z - millBackZ) * 1000f,
+                                grabCpuMaxZ, grabGpuEntryMaxZ, grabGpuOuterMaxZ,
+                                pPelvisMinZ, pPelvisMaxZ, (pPelvisMaxZ - pPelvisMinZ) * 1000f,
+                                plugBaseW.z, plugTipW.z,
+                                (partnerAnchorBaseW.z - grabGpuEntryMaxZ) * 1000f, (partnerAnchorBaseW.z - grabGpuOuterMaxZ) * 1000f,
+                                (plugBaseW.z - partnerAnchorBaseW.z) * 1000f, (plugTipW.z - millBackZ) * 1000f));
                         }
 
                         // Compute plug lateral accuracy

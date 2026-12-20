@@ -1840,6 +1840,8 @@ namespace VRGame.SoftBody
             int maxIters = isPlusXL ? 4 : 3;
             float outerTotalPushed = 0f;
             float innerTotalPushed = 0f;
+            float innerOppSlid = 0f;
+            float maxOppSlideBudget = (!isPlusXL && useExactSkinFingerConformAllVariants) ? 0.008f : 0.066f;
 
             for (int iter = 0; iter < maxIters; iter++)
             {
@@ -1894,11 +1896,29 @@ namespace VRGame.SoftBody
                     innerTotalPushed += step;
                     moved = true;
                 }
-                if (worstInnerOppPen > 0.0005f)
+                if (worstInnerOppPen > 0.0005f && innerOppSlid < maxOppSlideBudget - 0.0002f)
                 {
                     // Slide inner hand gently FORWARD & DOWN along Breast_R's inner belly where Breast_L yaw opens wide!
+                    float slideStep = Mathf.Min(worstInnerOppPen, Mathf.Min(0.022f, maxOppSlideBudget - innerOppSlid));
                     Vector3 slideDir = (chest.right * (outSign * 0.30f) - chest.up * 0.55f + chest.forward * 0.78f).normalized;
-                    innerRig.hand.position += slideDir * Mathf.Min(worstInnerOppPen, 0.022f);
+                    innerRig.hand.position += slideDir * slideStep;
+                    innerOppSlid += slideStep;
+
+                    // Project inner palm straight back onto targetBreast's curved skin surface when exact-skin mode is active
+                    // so clearing the opposite breast slides ALONG the curved breast instead of lifting the palm & fingers into mid-air!
+                    if (useExactSkinFingerConformAllVariants)
+                    {
+                        Vector3 inPalmNrmW = innerRig.hand.TransformDirection(innerRig.palmNormalLocal).normalized;
+                        Vector3 inPalmSkinW = innerRig.hand.TransformPoint(innerRig.palmCenterLocal) + inPalmNrmW * (innerRig.palmHalfThickness * AppliedHandScale);
+                        float sdBreast = EvaluateBreastSignedDistWorld(targetBreast, inPalmSkinW, out Vector3 breastOutNrmW);
+                        float targetPalmSd = isPlusXL ? -0.0020f : -0.0025f;
+                        if (sdBreast > targetPalmSd + 0.0004f)
+                        {
+                            // -breastOutNrmW on the inner side points AWAY from oppBreast (+outSign * chest.right) right onto targetBreast!
+                            float pullM = Mathf.Min(sdBreast - targetPalmSd, 0.020f);
+                            innerRig.hand.position -= breastOutNrmW * pullM;
+                        }
+                    }
                     moved = true;
                 }
                 if (!moved) break;
