@@ -887,10 +887,22 @@ namespace VRGame.SoftBody
             public Vector3 WristWorld;
         }
 
+        // Temporal continuity state for elbow swivel angles (eliminates per-frame discrete swivel popping!)
+        private bool _hasPrevSwivelL, _hasPrevSwivelR;
+        private float _prevSwivelPhiL, _prevSwivelPhiR;
+
+        public void ResetArmSwivelContinuity()
+        {
+            _hasPrevSwivelL = false;
+            _hasPrevSwivelR = false;
+            _prevSwivelPhiL = 0f;
+            _prevSwivelPhiR = 0f;
+        }
+
         /// <summary>
         /// Connects both arms of the already-placed upright partner smoothly to solved target hand poses
         /// (e.g. from ExternalTwoHandBreastGrabRig), using clavicle protraction, 2-bone analytical IK with
-        /// wrist-aligned elbow swivel optimization, forearm pronation/supination twist distribution,
+        /// continuous wrist-aligned elbow swivel optimization, smooth forearm pronation/supination twist distribution,
         /// and exact 15-joint finger pose transfer.
         /// </summary>
         public bool ConnectArmsToTargetHands(
@@ -1040,8 +1052,8 @@ namespace VRGame.SoftBody
             float cosA = Mathf.Clamp((l1 * l1 + d * d - l2 * l2) / (2f * l1 * d), -1f, 1f);
             float sinA = Mathf.Sqrt(Mathf.Max(0f, 1f - cosA * cosA));
 
-            // 3. Optimize elbow swivel angle around S->W so forearm axis aligns naturally with the placed hand
-            //    (-targetFingerW) while keeping elbow comfortably outward/back and clear of torso & Milltina's head.
+            // 3. Continuously optimize elbow swivel angle around S->W (coarse + golden-section + temporal continuity)
+            //    so forearm axis aligns naturally with the placed hand with ZERO discrete frame-to-frame popping!
             Vector3 refPole = new Vector3(outXSign * 0.72f, 0.15f, 0.68f).normalized;
             Vector3 basisA = Vector3.ProjectOnPlane(refPole, u);
             if (basisA.sqrMagnitude < 1e-5f) basisA = Vector3.ProjectOnPlane(Vector3.right * outXSign, u);
@@ -1049,45 +1061,89 @@ namespace VRGame.SoftBody
             Vector3 basisB = Vector3.Cross(u, basisA).normalized;
 
             Vector3 torsoMid = _chest != null ? _chest.position : (S - new Vector3(outXSign * 0.18f, 0f, 0f));
-            Vector3 bestE = S + u * (l1 * cosA) + basisA * (l1 * sinA);
-            float bestCost = float.MaxValue;
+            bool hasPrevPhi = isPartnerLeft ? _hasPrevSwivelL : _hasPrevSwivelR;
+            float prevPhi = isPartnerLeft ? _prevSwivelPhiL : _prevSwivelPhiR;
+            const float minPhiRad = -75f * Mathf.Deg2Rad;
+            const float maxPhiRad = 75f * Mathf.Deg2Rad;
 
-            for (int si = 0; si < 48; si++)
+            float EvalSwivelCost(float phi, out Vector3 elbowOut)
             {
-                float phi = Mathf.Lerp(-75f, 75f, si / 47f) * Mathf.Deg2Rad;
                 Vector3 v = (basisA * Mathf.Cos(phi) + basisB * Mathf.Sin(phi)).normalized;
-                Vector3 E = S + u * (l1 * cosA) + v * (l1 * sinA);
-                Vector3 foreDir = (W - E).normalized;
+                elbowOut = S + u * (l1 * cosA) + v * (l1 * sinA);
+                Vector3 foreDir = (W - elbowOut).normalized;
 
-                // Primary goal: align forearm axis (E -> W) with hand finger axis (low wrist flexion/radial kink!)
                 float wristFlex = Vector3.Angle(foreDir, targetFingerW);
-
-                // Keep elbow naturally outward (on the partner's side of torsoMid) and not pitched forward past wrist
-                float elbowOutX = (E.x - torsoMid.x) * outXSign;
+                float elbowOutX = (elbowOut.x - torsoMid.x) * outXSign;
                 float outPen = elbowOutX < 0.14f ? (0.14f - elbowOutX) * 420f : 0f;
-                float fwdPen = (E.z < W.z - 0.04f) ? (W.z - 0.04f - E.z) * 350f : 0f;
-                float highPen = (E.y > S.y + 0.06f) ? (E.y - (S.y + 0.06f)) * 280f : 0f;
+                float fwdPen = (elbowOut.z < W.z - 0.04f) ? (W.z - 0.04f - elbowOut.z) * 350f : 0f;
+                float highPen = (elbowOut.y > S.y + 0.06f) ? (elbowOut.y - (S.y + 0.06f)) * 280f : 0f;
 
                 float headPen = 0f;
                 if (avoidHeadPosWorld.HasValue)
                 {
                     Vector3 hPos = avoidHeadPosWorld.Value;
-                    float distEHead = Vector3.Distance(E, hPos);
+                    float distEHead = Vector3.Distance(elbowOut, hPos);
                     if (distEHead < 0.24f) headPen += (0.24f - distEHead) * 500f;
-                    Vector3 midFore = 0.5f * (E + W);
+                    Vector3 midFore = 0.5f * (elbowOut + W);
                     float distFHead = Vector3.Distance(midFore, hPos);
                     if (distFHead < 0.20f) headPen += (0.20f - distFHead) * 400f;
                 }
 
-                // Gentle regularization toward neutral anatomical outward-back pole
                 float poleBias = Mathf.Abs(phi) * 8.0f;
-                float cost = wristFlex * 1.35f + outPen + fwdPen + highPen + headPen + poleBias;
-                if (cost < bestCost)
+                float tempPen = hasPrevPhi ? (phi - prevPhi) * (phi - prevPhi) * 90.0f : 0f;
+                return wristFlex * 1.35f + outPen + fwdPen + highPen + headPen + poleBias + tempPen;
+            }
+
+            float bestPhi = hasPrevPhi ? prevPhi : 0f;
+            float bestCost = float.MaxValue;
+            if (!hasPrevPhi)
+            {
+                for (int si = 0; si < 48; si++)
                 {
-                    bestCost = cost;
-                    bestE = E;
+                    float phi = Mathf.Lerp(minPhiRad, maxPhiRad, si / 47f);
+                    float cost = EvalSwivelCost(phi, out _);
+                    if (cost < bestCost) { bestCost = cost; bestPhi = phi; }
                 }
             }
+            else
+            {
+                // Local window around previous frame's continuous angle (+/- 18 deg) prevents branch hopping
+                float loW = Mathf.Max(minPhiRad, prevPhi - 18f * Mathf.Deg2Rad);
+                float hiW = Mathf.Min(maxPhiRad, prevPhi + 18f * Mathf.Deg2Rad);
+                for (int si = 0; si <= 16; si++)
+                {
+                    float phi = Mathf.Lerp(loW, hiW, si / 16f);
+                    float cost = EvalSwivelCost(phi, out _);
+                    if (cost < bestCost) { bestCost = cost; bestPhi = phi; }
+                }
+            }
+            // Continuous golden-section refinement to < 0.05 deg (eliminates 3.2 deg grid quantization jitter!)
+            float gLo = Mathf.Max(minPhiRad, bestPhi - 4.0f * Mathf.Deg2Rad);
+            float gHi = Mathf.Min(maxPhiRad, bestPhi + 4.0f * Mathf.Deg2Rad);
+            const float invPhi = 0.61803398875f;
+            float x1 = gHi - invPhi * (gHi - gLo);
+            float x2 = gLo + invPhi * (gHi - gLo);
+            float f1 = EvalSwivelCost(x1, out _);
+            float f2 = EvalSwivelCost(x2, out _);
+            for (int gi = 0; gi < 14; gi++)
+            {
+                if (f1 < f2)
+                {
+                    gHi = x2; x2 = x1; f2 = f1;
+                    x1 = gHi - invPhi * (gHi - gLo);
+                    f1 = EvalSwivelCost(x1, out _);
+                }
+                else
+                {
+                    gLo = x1; x1 = x2; f1 = f2;
+                    x2 = gLo + invPhi * (gHi - gLo);
+                    f2 = EvalSwivelCost(x2, out _);
+                }
+            }
+            bestPhi = 0.5f * (gLo + gHi);
+            if (isPartnerLeft) { _hasPrevSwivelL = true; _prevSwivelPhiL = bestPhi; }
+            else { _hasPrevSwivelR = true; _prevSwivelPhiR = bestPhi; }
+            EvalSwivelCost(bestPhi, out Vector3 bestE);
 
             // 4. Apply analytical 2-bone swing
             upperArm.rotation = postClavUARot;
@@ -1100,7 +1156,7 @@ namespace VRGame.SoftBody
             Vector3 targetForeDir = (W - bestE).normalized;
             lowerArm.rotation = Quaternion.FromToRotation(curLowerDir, targetForeDir) * lowerArm.rotation;
 
-            // 5. Forearm + gentle upper-arm pronation/supination twist distribution (eliminates candy-wrapper wrist twist!)
+            // 5. Smooth continuous humeral + forearm pronation/supination twist distribution (no 30-deg threshold pop!)
             float appliedForeRollDeg = 0f;
             float residualTwistDeg = 0f;
             Vector3 curPalmProj = Vector3.ProjectOnPlane(hand.TransformDirection(target.PalmNormalLocal), targetForeDir);
@@ -1108,13 +1164,10 @@ namespace VRGame.SoftBody
             if (curPalmProj.sqrMagnitude > 1e-4f && tgtPalmProj.sqrMagnitude > 1e-4f)
             {
                 float rollDeg = Vector3.SignedAngle(curPalmProj.normalized, tgtPalmProj.normalized, targetForeDir);
-                // Share up to 22% gentle humeral roll on UpperArm when twist is large (reduces elbow crease shear),
-                // then apply 78% of remaining pronation/supination onto LowerArm so wrist skinning stays twist-free!
-                if (Mathf.Abs(rollDeg) > 30f)
+                float humeralRoll = Mathf.Clamp(rollDeg * 0.20f, -35f, 35f);
+                if (Mathf.Abs(humeralRoll) > 1e-3f)
                 {
-                    float humeralRoll = Mathf.Clamp(rollDeg * 0.22f, -35f, 35f);
                     upperArm.rotation = Quaternion.AngleAxis(humeralRoll, targetUpperDir) * upperArm.rotation;
-                    // Re-align forearm swing to exact W after humeral roll (keeps wrist 0.00mm locked!)
                     Vector3 curLaAfter = (hand.position - lowerArm.position).normalized;
                     lowerArm.rotation = Quaternion.FromToRotation(curLaAfter, targetForeDir) * lowerArm.rotation;
                     curPalmProj = Vector3.ProjectOnPlane(hand.TransformDirection(target.PalmNormalLocal), targetForeDir);
