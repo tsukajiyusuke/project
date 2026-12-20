@@ -68,8 +68,8 @@ namespace VRGame.Editor.PipelineTools
                 string flexCow100Arg = GetArg(args, "-thoracicFlexCow100", "auto");
                 string flexCow0Arg = GetArg(args, "-thoracicFlexCow0", "auto");
                 string flexPlusXLArg = GetArg(args, "-thoracicFlexPlusXL", "auto");
-                float grabThighTArg = float.Parse(GetArg(args, "-grabThighT", "0.38"), CultureInfo.InvariantCulture);
-                float grabWrapDegArg = float.Parse(GetArg(args, "-grabWrapDeg", "38.0"), CultureInfo.InvariantCulture);
+                float grabThighTArg = float.Parse(GetArg(args, "-grabThighT", "0.40"), CultureInfo.InvariantCulture);
+                float grabWrapDegArg = float.Parse(GetArg(args, "-grabWrapDeg", "35.0"), CultureInfo.InvariantCulture);
                 bool scanArmGrid = string.Equals(GetArg(args, "-scanArmGrid", "false"), "true", StringComparison.OrdinalIgnoreCase);
 
                 Vector3 unifiedRefPlugBase = Vector3.zero;
@@ -259,16 +259,18 @@ namespace VRGame.Editor.PipelineTools
                         aOut.SetSourcePlayable(aPlay);
                         graph.Play();
 
-                        // Variant-specific gathered forward-drooping breast shaping (matching approved Seiza 03-0..03-4 formula)
+                        // Variant-specific tight-cleavage breast gather + forward droop:
+                        //   - All 3 variants: positive inwardGatherM + tight minSepScale + lateralSqueeze so breasts press snugly together
+                        //   - Cow0/Cow100: half forward droop/stretch vs v06; PlusXL: keeps rich forward droop
                         bool isPlusXLShape = ctrl.bodyShape == MilltinaNoBraBodyShape.NoBra_Big100_Cow100_PlusXL;
                         bool isCow0Shape = ctrl.bodyShape == MilltinaNoBraBodyShape.NoBra_Big100_Cow0;
-                        float vFwdStretch = isPlusXLShape ? 0.16f : 0.19f;
-                        float vFwdSlideM = isPlusXLShape ? 0.014f : (isCow0Shape ? 0.018f : 0.016f);
-                        float vDroopPitchDeg = isPlusXLShape ? 4.5f : 5.0f;
-                        float vInwardGatherM = isPlusXLShape ? -0.016f : -0.014f;
-                        float vInwardYawDeg = isPlusXLShape ? 21.0f : (isCow0Shape ? 26.0f : 25.0f);
-                        float vMinSepScale = isPlusXLShape ? 0.915f : (isCow0Shape ? 0.900f : 0.885f);
-                        float vLateralSqueeze = isPlusXLShape ? 0.14f : 0.16f;
+                        float vFwdStretch = isPlusXLShape ? 0.16f : 0.095f;
+                        float vFwdSlideM = isPlusXLShape ? 0.014f : (isCow0Shape ? 0.009f : 0.008f);
+                        float vDroopPitchDeg = isPlusXLShape ? 4.5f : 2.5f;
+                        float vInwardGatherM = isPlusXLShape ? 0.011f : (isCow0Shape ? 0.011f : 0.009f);
+                        float vInwardYawDeg = isPlusXLShape ? 19.0f : (isCow0Shape ? 20.0f : 18.0f);
+                        float vMinSepScale = isPlusXLShape ? 0.77f : (isCow0Shape ? 0.77f : 0.78f);
+                        float vLateralSqueeze = isPlusXLShape ? 0.16f : 0.14f;
                         ctrl.SetExternalForwardStretch(vFwdStretch, vFwdSlideM, vDroopPitchDeg);
                         ctrl.SetExtraUnderSupportCradle(0f, 0f, vInwardGatherM, vInwardYawDeg, vMinSepScale, vLateralSqueeze);
 
@@ -281,13 +283,15 @@ namespace VRGame.Editor.PipelineTools
                         }
                         else if (vIdx == 0 || vIdx == 1)
                         {
-                            // Evaluate plug at mid-stroke (lift01=0.5) so auto-solved thoracic+lumbar flex matches
-                            // runtime cycle-average PlugFrac ~= 0.50 (midway between sternum and breast tip) with zero torso penetration!
+                            // Evaluate plug & partner torso top Y at mid-stroke (lift01=0.5) so auto-solved thoracic+lumbar flex
+                            // hits PlugFrac ~= 0.50 AND lets Cow0/Cow100 breasts rest directly on partner's torso with zero floating wall!
                             solver.StepLegGrabLiftPose(animator, 0.5f, effectiveLiftM, SupinePartnerForearmBridgeSolver.ThighGrabConfig.Default, out _);
                             Vector3 plugBaseMid = tmpPlugRoot.transform.position;
                             Vector3 plugAxisMid = tmpPlugRoot.transform.forward.normalized;
                             Vector3 plugMidW0 = plugBaseMid + plugAxisMid * (refPlugLen * 0.5f);
                             Vector3 plugTipMid = plugBaseMid + plugAxisMid * refPlugLen;
+                            float midPartnerTorsoTopY = solver.MeasurePartnerTorsoTopYUnderArea(
+                                new Vector3(plugBaseMid.x, plugBaseMid.y, plugBaseMid.z + 0.015f), 0.095f, 0.065f);
                             float bestErr = float.MaxValue;
                             float bestDeg = 0f;
                             float bestLumbar = 0f;
@@ -299,7 +303,7 @@ namespace VRGame.Editor.PipelineTools
                                 var scanSternumVerts = new List<int>(2048);
                                 CollectBreastAndTorsoVertIndices(bodySmr, animator, ctrl, scanBreastVerts, scanSternumVerts);
 
-                                float maxLumbar = (vIdx == 1) ? 14.0f : 6.0f;
+                                float maxLumbar = (vIdx == 1) ? 14.0f : 8.0f;
                                 float maxThoracic = 24.0f;
                                 for (float candLumb = 0f; candLumb <= maxLumbar + 0.01f; candLumb += 2.0f)
                                 {
@@ -318,10 +322,19 @@ namespace VRGame.Editor.PipelineTools
                                             bodySmr, scanBake, scanBreastVerts, scanSternumVerts,
                                             plugMidW0, plugBaseMid, plugTipMid, refPlugRad,
                                             out float sternZ, out float tipZ, out float minPlugTorsoMm);
+                                        float breastMinYScan = float.PositiveInfinity;
+                                        var sbVerts = scanBake.vertices;
+                                        Matrix4x4 sbL2W = bodySmr.transform.localToWorldMatrix;
+                                        for (int bi = 0; bi < scanBreastVerts.Count; bi++)
+                                        {
+                                            float wy = sbL2W.MultiplyPoint3x4(sbVerts[scanBreastVerts[bi]]).y;
+                                            if (wy < breastMinYScan) breastMinYScan = wy;
+                                        }
                                         float span = Mathf.Max(0.015f, tipZ - sternZ);
                                         float frac = (plugMidW0.z - sternZ) / span;
                                         float penCost = minPlugTorsoMm < 13.5f ? (13.5f - minPlugTorsoMm) * 2.5f : 0f;
-                                        float err = Mathf.Abs(frac - 0.50f) + penCost + candLumb * 0.002f;
+                                        float restGapErr = Mathf.Max(0f, (breastMinYScan - midPartnerTorsoTopY) - 0.005f) * 3.0f;
+                                        float err = Mathf.Abs(frac - 0.50f) + penCost + restGapErr + candLumb * 0.002f;
                                         if (err < bestErr) { bestErr = err; bestDeg = candThor; bestLumbar = candLumb; }
                                     }
                                 }
@@ -363,7 +376,7 @@ namespace VRGame.Editor.PipelineTools
                         grabCfg.GrabWrapDeg = grabWrapDegArg;
                         grabCfg.PalmHalfThicknessM = 0.016f;
                         grabCfg.FingerRadiusM = 0.012f;
-                        grabCfg.ThumbRadiusM = 0.013f;
+                        grabCfg.ThumbRadiusM = 0.015f;
                         grabCfg.ShoulderOutDeg = 0f;
                         grabCfg.ShoulderDownDeg = 0f;
 
@@ -452,11 +465,10 @@ namespace VRGame.Editor.PipelineTools
                             Quaternion pRotW = tmpPlugRoot.transform.rotation;
                             Vector3 pAxisW = tmpPlugRoot.transform.forward.normalized;
 
-                            // For PlusXL, directly measure partner's true torso/pelvis top Y (strictly excluding thighs)
-                            // so breasts rest visibly on the partner's torso with zero floating air-wall!
-                            float waistTopY = isPlusXL
-                                ? solver.MeasurePartnerTorsoTopYUnderArea(new Vector3(pBaseW.x, pBaseW.y, pBaseW.z + 0.015f), 0.095f, 0.065f)
-                                : solver.MeasurePelvisTopSurfaceYUnderBreasts(moundL, moundR, out _, out _);
+                            // Measure partner's true torso/pelvis top Y (strictly excluding thighs) across ALL 3 variants
+                            // so Cow0, Cow100, and PlusXL all rest visibly directly on partner's torso with zero floating air-wall!
+                            float waistTopY = solver.MeasurePartnerTorsoTopYUnderArea(
+                                new Vector3(pBaseW.x, pBaseW.y, pBaseW.z + 0.015f), 0.095f, 0.065f);
                             rawWaistY[ki] = waistTopY;
 
                             if (pBones[0] != null)
@@ -492,9 +504,9 @@ namespace VRGame.Editor.PipelineTools
                             };
                         }
 
-                        // Circular 3-tap smooth on waistTopY for C0 periodic zero-jerk waist ride / torso rest
+                        // Circular 3-tap smooth on waistTopY for C0 periodic zero-jerk torso rest across all 3 variants
                         int nPer = keyframeCount - 1;
-                        float marginY = isPlusXL ? -0.002f : 0.001f;
+                        float marginY = -0.002f;
                         float minSupY = float.MaxValue, maxSupY = float.MinValue;
                         for (int ki = 0; ki < nPer; ki++)
                         {
@@ -553,15 +565,15 @@ namespace VRGame.Editor.PipelineTools
                             deltaThoracicFlexDeg = solvedThoracicDeg,
                             plugLengthMeters = refPlugLen,
                             plugRadiusMeters = refPlugRad,
-                            plugBreastPushGain = 0.22f,
+                            plugBreastPushGain = 0.02f,
                             plugBreastSquishGain = 0.0f,
-                            supportLiftShare = isPlusXL ? 0.25f : 0.85f,
+                            supportLiftShare = 0.20f,
                             supportSquishGain = 0.0f,
-                            undersideSquishStrength = isPlusXL ? 1.00f : 0.80f,
-                            undersideSquishMaxMeters = isPlusXL ? 0.055f : 0.026f,
-                            undersideSquishMarginMeters = isPlusXL ? 0.002f : 0.012f,
-                            undersideSquishSpreadBulge = isPlusXL ? 0.65f : 0.42f,
-                            undersideSquishShadeDepth = isPlusXL ? 0.28f : 0.24f,
+                            undersideSquishStrength = 1.00f,
+                            undersideSquishMaxMeters = isPlusXL ? 0.055f : 0.042f,
+                            undersideSquishMarginMeters = 0.002f,
+                            undersideSquishSpreadBulge = isPlusXL ? 0.65f : 0.55f,
+                            undersideSquishShadeDepth = 0.28f,
                             breastForwardStretch = vFwdStretch,
                             breastForwardSlideMeters = vFwdSlideM,
                             breastDroopPitchDeg = vDroopPitchDeg,
@@ -784,6 +796,8 @@ namespace VRGame.Editor.PipelineTools
                     var millBodySmr = gpz.bodySkinnedMesh;
                     var millTorsoVerts = new List<int>(2048);
                     var millBreastVerts = new List<int>(2048);
+                    var millBreastLVerts = new List<int>(1024);
+                    var millBreastRVerts = new List<int>(1024);
                     var millArmShaftVerts = new List<int>(1024);
                     var millHandVerts = new List<int>(1024);
                     if (millBodySmr != null && millBodySmr.sharedMesh != null)
@@ -791,6 +805,8 @@ namespace VRGame.Editor.PipelineTools
                         var bones = millBodySmr.bones;
                         var bws = millBodySmr.sharedMesh.boneWeights;
                         var breastSet = new HashSet<int>();
+                        var breastLSet = new HashSet<int>();
+                        var breastRSet = new HashSet<int>();
                         var torsoSet = new HashSet<int>();
                         var armShaftSet = new HashSet<int>();
                         var handSet = new HashSet<int>();
@@ -818,7 +834,8 @@ namespace VRGame.Editor.PipelineTools
                         for (int bi = 0; bi < bones.Length; bi++)
                         {
                             if (bones[bi] == null) continue;
-                            if (lBTree.Contains(bones[bi]) || rBTree.Contains(bones[bi])) breastSet.Add(bi);
+                            if (lBTree.Contains(bones[bi])) { breastSet.Add(bi); breastLSet.Add(bi); }
+                            else if (rBTree.Contains(bones[bi])) { breastSet.Add(bi); breastRSet.Add(bi); }
                             else if (handBones.Contains(bones[bi])) handSet.Add(bi);
                             else if (armShaftBones.Contains(bones[bi])) armShaftSet.Add(bi);
                             else if (torsoBones.Contains(bones[bi])) torsoSet.Add(bi);
@@ -828,6 +845,10 @@ namespace VRGame.Editor.PipelineTools
                             var bw = bws[vi];
                             float wB = (breastSet.Contains(bw.boneIndex0) ? bw.weight0 : 0f) + (breastSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f)
                                      + (breastSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f) + (breastSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                            float wBL = (breastLSet.Contains(bw.boneIndex0) ? bw.weight0 : 0f) + (breastLSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f)
+                                      + (breastLSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f) + (breastLSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                            float wBR = (breastRSet.Contains(bw.boneIndex0) ? bw.weight0 : 0f) + (breastRSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f)
+                                      + (breastRSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f) + (breastRSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
                             float wT = (torsoSet.Contains(bw.boneIndex0) ? bw.weight0 : 0f) + (torsoSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f)
                                      + (torsoSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f) + (torsoSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
                             float wAS = (armShaftSet.Contains(bw.boneIndex0) ? bw.weight0 : 0f) + (armShaftSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f)
@@ -835,6 +856,8 @@ namespace VRGame.Editor.PipelineTools
                             float wH = (handSet.Contains(bw.boneIndex0) ? bw.weight0 : 0f) + (handSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f)
                                      + (handSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f) + (handSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
                             if (wB >= 0.35f) millBreastVerts.Add(vi);
+                            if (wBL >= 0.50f && wBR < 0.05f) millBreastLVerts.Add(vi);
+                            if (wBR >= 0.50f && wBL < 0.05f) millBreastRVerts.Add(vi);
                             if (wT >= 0.45f && wB < 0.10f) millTorsoVerts.Add(vi);
                             if (wAS >= 0.45f && wB < 0.10f && wH < 0.30f) millArmShaftVerts.Add(vi);
                             if (wH >= 0.45f && wB < 0.10f) millHandVerts.Add(vi);
@@ -906,6 +929,8 @@ namespace VRGame.Editor.PipelineTools
                     int plugFracSamples = 0;
                     float sumBreastTorsoGapMm = 0f;
                     int breastTorsoSamples = 0;
+                    float sumCleavageGapMm = 0f;
+                    int cleavageSamples = 0;
                     Transform mLUA = anim.GetBoneTransform(HumanBodyBones.LeftUpperArm);
                     Transform mLLA = anim.GetBoneTransform(HumanBodyBones.LeftLowerArm);
                     Transform mRUA = anim.GetBoneTransform(HumanBodyBones.RightUpperArm);
@@ -1001,6 +1026,26 @@ namespace VRGame.Editor.PipelineTools
                                 // Mirror GPU underside squish floor (y cannot drop below supportSurfaceY)
                                 float effY = Mathf.Max(wp.y, flgCtrl.LastSupportSurfaceWorldY);
                                 if (effY < frameBreastMinY) frameBreastMinY = effY;
+                            }
+                            if (millBreastLVerts.Count > 0 && millBreastRVerts.Count > 0)
+                            {
+                                float lMaxX = float.NegativeInfinity;
+                                float rMinX = float.PositiveInfinity;
+                                for (int bi = 0; bi < millBreastLVerts.Count; bi++)
+                                {
+                                    Vector3 wp = mL2W.MultiplyPoint3x4(mVerts[millBreastLVerts[bi]]);
+                                    if (wp.z > pMid.z - 0.05f && wp.x > lMaxX) lMaxX = wp.x;
+                                }
+                                for (int bi = 0; bi < millBreastRVerts.Count; bi++)
+                                {
+                                    Vector3 wp = mL2W.MultiplyPoint3x4(mVerts[millBreastRVerts[bi]]);
+                                    if (wp.z > pMid.z - 0.05f && wp.x < rMinX) rMinX = wp.x;
+                                }
+                                if (lMaxX > -10f && rMinX < 10f)
+                                {
+                                    sumCleavageGapMm += (rMinX - lMaxX) * 1000f;
+                                    cleavageSamples++;
+                                }
                             }
                             float frameSternZ = float.NegativeInfinity;
                             for (int ti = 0; ti < torsoPosW.Length; ti++)
@@ -1173,6 +1218,7 @@ namespace VRGame.Editor.PipelineTools
 
                     float avgPlugFrac = plugFracSamples > 0 ? (sumPlugFrac / plugFracSamples) : -1f;
                     float avgBreastTorsoGapMm = breastTorsoSamples > 0 ? (sumBreastTorsoGapMm / breastTorsoSamples) : 999f;
+                    float avgCleavageGapMm = cleavageSamples > 0 ? (sumCleavageGapMm / cleavageSamples) : 999f;
                     float hipYSpanMm = (maxHipY - minHipY) * 1000f;
                     bool matOk = pMatsTotal > 0 && pMatsWithTex == pMatsTotal && pErrShaders == 0;
                     bool floorOk = Mathf.Abs(floorMinY) <= 0.005f;
@@ -1185,11 +1231,11 @@ namespace VRGame.Editor.PipelineTools
                     if (pass) totalPass++;
 
                     Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                        "FOREARM_RUNTIME_DIAG[v{0}]: Pass={1} Active={2} Mats={3}/{4} ErrSh={5} FloorMinY={6:F2}mm Dent={7}/120 Squish={8} HipYSpan={9:F1}mm FootSlide={10:F2}mm ParentErr={11:F3}mm Toggle={12} SupportY={13:F4}m | PlugTorso={14:F1}mm(Pen={15}) PlugFrac={20:F2} BreastTorsoGap={21:F1}mm LegTorso={16:F1}mm(Pen={17}) ArmShaft={18:F1}mm(Pen={19}) HandWrap={22:F1}mm(Pen={23}) MaxArmStep={24:F2}deg",
+                        "FOREARM_RUNTIME_DIAG[v{0}]: Pass={1} Active={2} Mats={3}/{4} ErrSh={5} FloorMinY={6:F2}mm Dent={7}/120 Squish={8} HipYSpan={9:F1}mm FootSlide={10:F2}mm ParentErr={11:F3}mm Toggle={12} SupportY={13:F4}m | PlugTorso={14:F1}mm(Pen={15}) PlugFrac={20:F2} BreastTorsoGap={21:F1}mm CleavageGap={25:F1}mm LegTorso={16:F1}mm(Pen={17}) ArmShaft={18:F1}mm(Pen={19}) HandWrap={22:F1}mm(Pen={23}) MaxArmStep={24:F2}deg",
                         vIdx, pass, activeOk, pMatsWithTex, pMatsTotal, pErrShaders,
                         floorMinY * 1000f, dentOk, squishOk, hipYSpanMm, maxFootSlideMm, parentErrMm, toggleOk, flgCtrl.LastSupportSurfaceWorldY,
                         minPlugTorsoClearMm, maxPlugTorsoPenVerts, minLegTorsoClearMm, maxLegTorsoPenVerts,
-                        minArmShaftClearMm, maxArmShaftPenVerts, avgPlugFrac, avgBreastTorsoGapMm, minHandWrapClearMm, maxHandWrapPenVerts, maxArmStepDeg));
+                        minArmShaftClearMm, maxArmShaftPenVerts, avgPlugFrac, avgBreastTorsoGapMm, minHandWrapClearMm, maxHandWrapPenVerts, maxArmStepDeg, avgCleavageGapMm));
                     Debug.Log(string.Format(CultureInfo.InvariantCulture,
                         "FOREARM_RUNTIME_DETAIL[v{0}]: PlugBase=({1:F3},{2:F3},{3:F3}) PlugAxis=({4:F2},{5:F2},{6:F2}) PlugHit=({7:F3},{8:F3},{9:F3})@t={10:F2} | LegTorso={11}@P({12:F3},{13:F3},{14:F3})/M({15:F3},{16:F3},{17:F3}) | LegArm={18}vs{25}@P({19:F3},{20:F3},{21:F3})/M({22:F3},{23:F3},{24:F3})",
                         vIdx,

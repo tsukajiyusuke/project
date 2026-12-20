@@ -2935,26 +2935,28 @@ namespace VRGame.SoftBody
             Transform t2 = anim.GetBoneTransform(isLeftArm ? HumanBodyBones.LeftThumbDistal : HumanBodyBones.RightThumbDistal);
             if (t0 == null || t1 == null) return 0f;
 
-            // Pull thumb proximal toward thigh surface along the exact direction from thumb toward nearest thigh axis
+            // Anatomical thumb flexion toward palmInDir with natural human CMC/MCP/IP joint limits
+            // (prevents backwards hyper-extension or lateral dislocation around the curved thigh)
             Vector3 seg = thighB - thighA;
             float tSeg = Mathf.Clamp01(Vector3.Dot(t0.position - thighA, seg) / Mathf.Max(1e-6f, seg.sqrMagnitude));
             Vector3 toThighAxis = ((thighA + seg * tSeg) - t0.position).normalized;
-            Vector3 thumbInDir = Vector3.Slerp(palmInDir, toThighAxis, 0.65f).normalized;
+            Vector3 cmcInDir = Vector3.Slerp(palmInDir, toThighAxis, 0.25f).normalized;
+            Vector3 jointInDir = palmInDir.sqrMagnitude > 1e-5f ? palmInDir.normalized : cmcInDir;
 
-            ConformPhalanxToSurface(t0, t1, thumbInDir, thighA, thighB, thighVerts, fallbackR, targetPadM, -60f, 65f);
+            ConformPhalanxToSurface(t0, t1, cmcInDir, thighA, thighB, thighVerts, fallbackR, targetPadM, -24f, 22f);
             if (t2 != null)
             {
-                ConformPhalanxToSurface(t1, t2, thumbInDir, thighA, thighB, thighVerts, fallbackR, targetPadM, -50f, 65f);
+                ConformPhalanxToSurface(t1, t2, jointInDir, thighA, thighB, thighVerts, fallbackR, targetPadM, -10f, 22f);
                 Transform tTip = t2.childCount > 0 ? t2.GetChild(0) : null;
                 if (tTip != null)
                 {
-                    ConformPhalanxToSurface(t2, tTip, thumbInDir, thighA, thighB, thighVerts, fallbackR, targetPadM, -45f, 60f);
+                    ConformPhalanxToSurface(t2, tTip, jointInDir, thighA, thighB, thighVerts, fallbackR, targetPadM, -8f, 20f);
                     return (ComputeSignedDistToThighSurface(tTip.position, thighA, thighB, thighVerts, fallbackR) - targetPadM) * 1000f;
                 }
                 else
                 {
                     float estLen = Mathf.Clamp(Vector3.Distance(t1.position, t2.position) * 0.80f, 0.014f, 0.026f);
-                    ConformDistalVirtualTipToSurface(t1, t2, estLen, thumbInDir, thighA, thighB, thighVerts, fallbackR, targetPadM, -45f, 55f, out Vector3 tipW);
+                    ConformDistalVirtualTipToSurface(t1, t2, estLen, jointInDir, thighA, thighB, thighVerts, fallbackR, targetPadM, -8f, 20f, out Vector3 tipW);
                     return (ComputeSignedDistToThighSurface(tipW, thighA, thighB, thighVerts, fallbackR) - targetPadM) * 1000f;
                 }
             }
@@ -2988,8 +2990,8 @@ namespace VRGame.SoftBody
                 float deg = Mathf.Lerp(minDeg, maxDeg, (float)s / steps);
                 bone.rotation = Quaternion.AngleAxis(deg, curlAxis) * baseRot;
                 float err = ComputeSignedDistToThighSurface(child.position, thighA, thighB, thighVerts, fallbackR) - targetPadM;
-                // Slightly prefer non-penetrating (+err) over penetrating (-err)
-                float cost = err < 0f ? (-err * 2.5f) : err;
+                // Slightly prefer non-penetrating (+err) over penetrating (-err) and mild natural curl
+                float cost = (err < 0f ? (-err * 2.5f) : err) + Mathf.Abs(deg) * 0.00010f;
                 if (cost < bestAbsErr) { bestAbsErr = cost; bestDeg = deg; }
             }
             // Refine around bestDeg
@@ -3000,7 +3002,7 @@ namespace VRGame.SoftBody
                 float deg = Mathf.Lerp(lo, hi, (float)r / 8f);
                 bone.rotation = Quaternion.AngleAxis(deg, curlAxis) * baseRot;
                 float err = ComputeSignedDistToThighSurface(child.position, thighA, thighB, thighVerts, fallbackR) - targetPadM;
-                float cost = err < 0f ? (-err * 2.5f) : err;
+                float cost = (err < 0f ? (-err * 2.5f) : err) + Mathf.Abs(deg) * 0.00010f;
                 if (cost < bestAbsErr) { bestAbsErr = cost; bestDeg = deg; }
             }
             bone.rotation = Quaternion.AngleAxis(bestDeg, curlAxis) * baseRot;

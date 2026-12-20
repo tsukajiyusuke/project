@@ -124,6 +124,7 @@ namespace VRGame.SoftBody
 
         public Animator animator;
         public SoftBodyBreastController softBody;
+        public SelfHandBreastRigController handRig;
         public GPZOpenXRContactBridge gpz;
 
         [Tooltip("Supine partner prefab (Superhero_Male_HeadlessNoShorts_v02.prefab) auto-spawned when Seiza_008 is active.")]
@@ -204,6 +205,7 @@ namespace VRGame.SoftBody
         {
             if (animator == null) animator = GetComponentInChildren<Animator>(true);
             if (softBody == null) softBody = GetComponentInChildren<SoftBodyBreastController>(true);
+            if (handRig == null) handRig = GetComponent<SelfHandBreastRigController>() ?? GetComponentInChildren<SelfHandBreastRigController>(true);
             if (gpz == null) gpz = GetComponentInChildren<GPZOpenXRContactBridge>(true);
             if (animator != null && animator.isHuman && !_millBonesCached)
             {
@@ -333,7 +335,9 @@ namespace VRGame.SoftBody
             _activeStates.Clear();
             ForearmLegGrabActive = false;
 
-            if (softBody == null || gpz == null) CacheReferences();
+            if (softBody == null || handRig == null || gpz == null) CacheReferences();
+            if (handRig != null)
+                handRig.ClearExternalBreastGatherOverride();
             if (softBody != null)
             {
                 softBody.ClearExternalPlugCapsule();
@@ -435,7 +439,7 @@ namespace VRGame.SoftBody
         public void StepPreSoftBody()
         {
             if (!ForearmLegGrabActive || !isCalibrated) return;
-            if (softBody == null || gpz == null || !_millBonesCached) CacheReferences();
+            if (softBody == null || handRig == null || gpz == null || !_millBonesCached) CacheReferences();
 
             int vIdx = ResolveVariantIndex();
             var cal = FindCalibration(vIdx);
@@ -543,7 +547,15 @@ namespace VRGame.SoftBody
                 else
                     softBody.ClearExternalForwardStretch();
 
-                if (cal.breastInwardYawDeg > 1e-3f || Mathf.Abs(cal.breastInwardGatherMeters) > 1e-5f || cal.breastMinSepScale < 0.999f || cal.breastLateralSqueeze > 1e-4f)
+                bool hasGather = cal.breastInwardYawDeg > 1e-3f || Mathf.Abs(cal.breastInwardGatherMeters) > 1e-5f || cal.breastMinSepScale < 0.999f || cal.breastLateralSqueeze > 1e-4f;
+                if (handRig != null)
+                {
+                    if (hasGather)
+                        handRig.SetExternalBreastGatherOverride(true, cal.breastInwardGatherMeters, cal.breastInwardYawDeg, cal.breastMinSepScale, cal.breastLateralSqueeze, ignoreBodyFitWeight: true);
+                    else
+                        handRig.ClearExternalBreastGatherOverride();
+                }
+                if (hasGather)
                     softBody.SetExtraUnderSupportCradle(0f, 0f, cal.breastInwardGatherMeters, cal.breastInwardYawDeg, cal.breastMinSepScale, cal.breastLateralSqueeze);
                 else
                     softBody.SetExtraUnderSupportCradle(0f, 0f);
