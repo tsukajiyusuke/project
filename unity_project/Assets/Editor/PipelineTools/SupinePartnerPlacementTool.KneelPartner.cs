@@ -143,6 +143,7 @@ namespace VRGame.Editor.PipelineTools
                 float lateralShoulderRetractM = float.Parse(GetArg(args, "-lateralShoulderRetractCm", "0.0"), CultureInfo.InvariantCulture) * 0.01f;
                 float lateralElbowFlexDeg = float.Parse(GetArg(args, "-lateralElbowFlexDeg", "0.0"), CultureInfo.InvariantCulture);
                 bool enableLateralPartnerGuard = Mathf.Abs(lateralShoulderRetractM) > 1e-5f || Mathf.Abs(lateralElbowFlexDeg) > 1e-3f;
+                int alignChestZMotionIdx = int.Parse(GetArg(args, "-alignMilltinaChestZToMotionIndex", "-1"), CultureInfo.InvariantCulture);
                 bool recordVideo = string.Equals(GetArg(args, "-recordVideo", "false"), "true", StringComparison.OrdinalIgnoreCase);
                 int videoFrames = int.Parse(GetArg(args, "-videoFrames", "120"), CultureInfo.InvariantCulture);
                 int videoFps = int.Parse(GetArg(args, "-videoFps", "30"), CultureInfo.InvariantCulture);
@@ -171,6 +172,8 @@ namespace VRGame.Editor.PipelineTools
                 var execIndices = new List<int>();
                 if (refPlugPartnerMotionIdx >= 0 && refPlugPartnerMotionIdx < ApprovedKneelNormalClips.Length)
                     execIndices.Add(refPlugPartnerMotionIdx);
+                if (alignChestZMotionIdx >= 0 && alignChestZMotionIdx < ApprovedKneelNormalClips.Length && !execIndices.Contains(alignChestZMotionIdx))
+                    execIndices.Add(alignChestZMotionIdx);
                 foreach (int idx in requestedIndices)
                 {
                     if (!execIndices.Contains(idx)) execIndices.Add(idx);
@@ -630,11 +633,15 @@ namespace VRGame.Editor.PipelineTools
                 Vector3 normalRefPlugBaseW = Vector3.zero, normalRefPlugTipW = Vector3.zero, normalRefPlugAxisW = Vector3.up;
                 float normalRefPartnerScale = 1.0f;
                 float normalRefPartnerLegSpreadDeg = 0.0f;
+                bool hasAlignRefChestZ = false;
+                float alignRefMeanChestZ = 0f;
+                bool alignRefIsNormal = false;
 
                 foreach (int mIdx in execIndices)
                 {
                     bool isRefSourcePass = (refPlugPartnerMotionIdx >= 0 && mIdx == refPlugPartnerMotionIdx);
-                    bool isRefOnlyPass = isRefSourcePass && !requestedIndices.Contains(mIdx);
+                    bool isAlignSourcePass = (alignChestZMotionIdx >= 0 && mIdx == alignChestZMotionIdx);
+                    bool isRefOnlyPass = (isRefSourcePass || isAlignSourcePass) && !requestedIndices.Contains(mIdx);
                     bool useRefPlugPartner = hasRefPlugPartner && !isRefSourcePass;
 
                     var entry = ApprovedKneelNormalClips[mIdx];
@@ -835,6 +842,35 @@ namespace VRGame.Editor.PipelineTools
                                     mHipsT.position = pH;
                                 }
                                 ApplyUprightKneelIfEnabled(solveGroundY);
+                            }
+                        }
+
+                        if (alignChestZMotionIdx >= 0 && !isRefSourcePass && mHipsT != null && mChestT != null)
+                        {
+                            float sumCz = 0f;
+                            for (int si = 0; si < 32; si++)
+                            {
+                                EvaluateMotionPoseAt((clipLen * si) / 32.0, si == 0);
+                                sumCz += mChestT.position.z;
+                            }
+                            float rawMeanCz = sumCz / 32f;
+                            hasPlantedKneel = false;
+                            if (isAlignSourcePass)
+                            {
+                                hasAlignRefChestZ = true;
+                                alignRefMeanChestZ = rawMeanCz;
+                                alignRefIsNormal = useNormalBellyTilt;
+                                Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                                    "KNEEL_ALIGN_Z[{0} {1}]: RefSource MeanChestZ={2:F4}m (HipsZShift={3:+0.0;-0.0}mm)",
+                                    entry.idLabel, clip.name, alignRefMeanChestZ, motionHipsZShiftM * 1000f));
+                            }
+                            else if (hasAlignRefChestZ && useNormalBellyTilt == alignRefIsNormal)
+                            {
+                                float autoShiftM = alignRefMeanChestZ - rawMeanCz;
+                                motionHipsZShiftM += autoShiftM;
+                                Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                                    "KNEEL_ALIGN_Z[{0} {1}]: RefMotion=01-{2} RefMeanChestZ={3:F4}m RawMeanChestZ={4:F4}m AutoShift={5:+0.0;-0.0}mm TotalHipsZShift={6:+0.0;-0.0}mm",
+                                    entry.idLabel, clip.name, alignChestZMotionIdx, alignRefMeanChestZ, rawMeanCz, autoShiftM * 1000f, motionHipsZShiftM * 1000f));
                             }
                         }
 
@@ -1204,6 +1240,7 @@ namespace VRGame.Editor.PipelineTools
                                 refPartnerTargetBaseW.x, refPartnerTargetBaseW.y, refPartnerTargetBaseW.z, refMillHipsZ0, refPartnerLegSpreadDeg));
                             if (isRefOnlyPass) continue;
                         }
+                        if (isRefOnlyPass) continue;
 
                         // Trim TestFloor +Z edge slightly in front of partner's feet when FootMinY < 0 so full upright legs remain visible
                         if (hasSavedFloor && floorGo != null)
