@@ -610,7 +610,7 @@ namespace VRGame.Editor.PipelineTools
                 var controller = root.AddComponent<SettingsMenuController>();
                 var inputPlacement = root.AddComponent<SettingsMenuInputAndPlacement>();
 
-                // World Space Canvas (1120 x 700 px @ 0.0008 scale => ~0.90m x 0.56m in VR)
+                // World Space Canvas (1120 x 744 px @ 0.0008 scale => ~0.90m x 0.60m in VR, includes top grip bar)
                 GameObject canvasGo = new GameObject("MenuCanvas", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
                 canvasGo.transform.SetParent(root.transform, false);
 
@@ -622,7 +622,7 @@ namespace VRGame.Editor.PipelineTools
                 scaler.dynamicPixelsPerUnit = 2f;
 
                 RectTransform canvasRt = canvasGo.GetComponent<RectTransform>();
-                canvasRt.sizeDelta = new Vector2(1120f, 700f);
+                canvasRt.sizeDelta = new Vector2(1120f, 744f);
                 canvasRt.localScale = Vector3.one * 0.0008f;
 
                 hasGraphicRaycaster = canvasGo.GetComponent<GraphicRaycaster>() != null;
@@ -653,14 +653,62 @@ namespace VRGame.Editor.PipelineTools
                 panelBorderImg.color = ColPanelBorder;
                 panelBorderImg.raycastTarget = false;
 
-                // === TOP TAB BAR (4 tabs) ===
+                // === TOP GRIP / DRAG HANDLE BAR (VR + PC grab area) ===
+                GameObject gripBarGo = CreateRect("TopGripBar", panelGo.transform);
+                RectTransform gripBarRt = gripBarGo.GetComponent<RectTransform>();
+                gripBarRt.anchorMin = new Vector2(0f, 1f);
+                gripBarRt.anchorMax = new Vector2(1f, 1f);
+                gripBarRt.pivot = new Vector2(0.5f, 1f);
+                gripBarRt.sizeDelta = new Vector2(-12f, 42f);
+                gripBarRt.anchoredPosition = new Vector2(0f, -2f);
+
+                Image gripStripBg = gripBarGo.AddComponent<Image>();
+                gripStripBg.sprite = sprites.buttonFill;
+                gripStripBg.type = Image.Type.Sliced;
+                gripStripBg.color = new Color(1f, 1f, 1f, 0.03f);
+                gripStripBg.raycastTarget = true;
+
+                // Physical collider for optional VR direct-hand grab / ray grab volume
+                BoxCollider gripCollider = gripBarGo.AddComponent<BoxCollider>();
+                gripCollider.center = new Vector3(0f, -21f, 0f);
+                gripCollider.size = new Vector3(1108f, 42f, 24f);
+
+                GameObject gripPillGo = CreateRect("GripHandlePill", gripBarGo.transform);
+                RectTransform gripPillRt = gripPillGo.GetComponent<RectTransform>();
+                gripPillRt.anchorMin = new Vector2(0.5f, 0.5f);
+                gripPillRt.anchorMax = new Vector2(0.5f, 0.5f);
+                gripPillRt.pivot = new Vector2(0.5f, 0.5f);
+                gripPillRt.sizeDelta = new Vector2(136f, 7f);
+                gripPillRt.anchoredPosition = Vector2.zero;
+
+                Image gripPillImg = gripPillGo.AddComponent<Image>();
+                gripPillImg.sprite = sprites.pillFill;
+                gripPillImg.type = Image.Type.Sliced;
+                gripPillImg.color = new Color(0.84f, 0.78f, 0.62f, 0.58f);
+                gripPillImg.raycastTarget = false;
+
+                GameObject gripDiv = CreateRect("GripDivider", gripBarGo.transform);
+                RectTransform gripDivRt = gripDiv.GetComponent<RectTransform>();
+                gripDivRt.anchorMin = new Vector2(0f, 0f);
+                gripDivRt.anchorMax = new Vector2(1f, 0f);
+                gripDivRt.pivot = new Vector2(0.5f, 0f);
+                gripDivRt.sizeDelta = new Vector2(-84f, 1f);
+                gripDivRt.anchoredPosition = Vector2.zero;
+                Image gripDivImg = gripDiv.AddComponent<Image>();
+                gripDivImg.color = new Color(1f, 1f, 1f, 0.07f);
+                gripDivImg.raycastTarget = false;
+
+                var gripHandle = gripBarGo.AddComponent<SettingsMenuGripHandle>();
+                gripHandle.EditorBindReferences(root.transform, gripPillImg, gripStripBg);
+
+                // === TOP TAB BAR (4 tabs only — Border sits outside HorizontalLayoutGroup) ===
                 GameObject tabBarGo = CreateRect("TopTabBar", panelGo.transform);
                 RectTransform tabBarRt = tabBarGo.GetComponent<RectTransform>();
                 tabBarRt.anchorMin = new Vector2(0.5f, 1f);
                 tabBarRt.anchorMax = new Vector2(0.5f, 1f);
                 tabBarRt.pivot = new Vector2(0.5f, 1f);
                 tabBarRt.sizeDelta = new Vector2(1010f, 64f);
-                tabBarRt.anchoredPosition = new Vector2(0f, -26f);
+                tabBarRt.anchoredPosition = new Vector2(0f, -58f);
 
                 Image tabBarBg = tabBarGo.AddComponent<Image>();
                 tabBarBg.sprite = sprites.pillFill;
@@ -675,7 +723,9 @@ namespace VRGame.Editor.PipelineTools
                 tabBarBorderImg.color = ColTabContainerBorder;
                 tabBarBorderImg.raycastTarget = false;
 
-                HorizontalLayoutGroup tabHlg = tabBarGo.AddComponent<HorizontalLayoutGroup>();
+                GameObject tabsRowGo = CreateRect("TabsRow", tabBarGo.transform);
+                StretchFull(tabsRowGo.GetComponent<RectTransform>());
+                HorizontalLayoutGroup tabHlg = tabsRowGo.AddComponent<HorizontalLayoutGroup>();
                 tabHlg.padding = new RectOffset(8, 8, 6, 6);
                 tabHlg.spacing = 10f;
                 tabHlg.childAlignment = TextAnchor.MiddleCenter;
@@ -691,7 +741,7 @@ namespace VRGame.Editor.PipelineTools
                 headerDivRt.anchorMax = new Vector2(0.5f, 1f);
                 headerDivRt.pivot = new Vector2(0.5f, 0.5f);
                 headerDivRt.sizeDelta = new Vector2(1010f, 1.5f);
-                headerDivRt.anchoredPosition = new Vector2(0f, -108f);
+                headerDivRt.anchoredPosition = new Vector2(0f, -138f);
                 Image headerDivImg = headerDiv.AddComponent<Image>();
                 headerDivImg.color = ColDivider;
                 headerDivImg.raycastTarget = false;
@@ -702,7 +752,7 @@ namespace VRGame.Editor.PipelineTools
                 contentRt.anchorMin = new Vector2(0f, 0f);
                 contentRt.anchorMax = new Vector2(1f, 1f);
                 contentRt.offsetMin = new Vector2(55f, 64f);
-                contentRt.offsetMax = new Vector2(-55f, -124f);
+                contentRt.offsetMax = new Vector2(-55f, -154f);
 
                 // Create 4 Tab Pages
                 GameObject[] tabPages = new GameObject[4];
@@ -715,11 +765,11 @@ namespace VRGame.Editor.PipelineTools
                     tabPages[t].SetActive(false);
                 }
 
-                // Wire 4 Top Tab Buttons
+                // Wire 4 Top Tab Buttons (children of TabsRow only!)
                 var tabRefs = new SettingsMenuController.TabSlotRefs[4];
                 for (int t = 0; t < 4; t++)
                 {
-                    GameObject tabBtnGo = CreateRect($"Tab_{t}", tabBarGo.transform);
+                    GameObject tabBtnGo = CreateRect($"Tab_{t}", tabsRowGo.transform);
                     Image bgImg = tabBtnGo.AddComponent<Image>();
                     bgImg.sprite = sprites.pillFill;
                     bgImg.type = Image.Type.Sliced;
@@ -1280,10 +1330,15 @@ namespace VRGame.Editor.PipelineTools
 
                 bool fontsOk = fontMedium != null && fontBold != null && missingMedium == 0 && missingBold == 0;
                 bool raycastersOk = hasTrackedRaycaster && hasGraphicRaycaster;
-                bool allOk = tabsOk && scenesOk && bpmOk && fontsOk && raycastersOk;
+                Transform tabsRow = instance.transform.Find("MenuCanvas/MainPanel/TopTabBar/TabsRow");
+                int tabRowChildCount = tabsRow != null ? tabsRow.childCount : -1;
+                var gripHandleComp = instance.GetComponentInChildren<SettingsMenuGripHandle>(true);
+                bool hasGripHandle = gripHandleComp != null && gripHandleComp.GetComponent<BoxCollider>() != null;
+                bool layoutOk = tabRowChildCount == 4 && hasGripHandle;
+                bool allOk = tabsOk && scenesOk && bpmOk && fontsOk && raycastersOk && layoutOk;
 
                 Debug.Log(
-                    $"SETTINGS_UI_DIAG: VERIFY allOk={allOk} tabsOk={tabsOk} scenesOk={scenesOk} " +
+                    $"SETTINGS_UI_DIAG: VERIFY allOk={allOk} tabsOk={tabsOk} tabRowChildren={tabRowChildCount} hasGripHandle={hasGripHandle} scenesOk={scenesOk} " +
                     $"sceneMotionCounts=[{string.Join(",", actualCounts)}] totalStates={catalog.GetTotalMotionCount()} " +
                     $"bpmSpeeds=(0->{speedAt0:F2},120->{speedAt120:F2},240->{speedAt240:F2},reset->{bpmAfterReset:F0}BPM/{speedAfterReset:F2}x) " +
                     $"fontsOk={fontsOk} raycasters=(VR:{hasTrackedRaycaster},PC:{hasGraphicRaycaster})");
@@ -1292,7 +1347,8 @@ namespace VRGame.Editor.PipelineTools
                     $"{{\"ok\":{(allOk ? "true" : "false")}," +
                     $"\"configPath\":\"{EscapeJson(configPath)}\"," +
                     $"\"prefabPath\":\"{EscapeJson(prefabPath)}\"," +
-                    $"\"tabCount\":4," +
+                    $"\"tabCount\":{tabRowChildCount}," +
+                    $"\"hasGripHandle\":{(hasGripHandle ? "true" : "false")}," +
                     $"\"sceneCount\":{catalog.scenes.Length}," +
                     $"\"totalMotionStates\":{catalog.GetTotalMotionCount()}," +
                     $"\"sceneMotionCounts\":[{string.Join(",", actualCounts)}]," +
@@ -1327,9 +1383,13 @@ namespace VRGame.Editor.PipelineTools
             int sceneIndex = ParseIntArg("-sceneIndex", 2); // 膝上
             int motionSlotIndex = ParseIntArg("-motionSlotIndex", 1); // モーション 2
             float bpm = ParseFloatArg("-bpm", 120f);
+            bool rebuildFirst = string.Equals(GetArg("-rebuildFirst", "false"), "true", StringComparison.OrdinalIgnoreCase);
 
             try
             {
+                if (rebuildFirst)
+                    BuildSettingsUiAssetsAndPrefab(DefaultFontsFolder, DefaultSpritesFolder, DefaultConfigPath, prefabPath);
+
                 string json = CaptureSettingsUiPreviewImage(
                     prefabPath, outputPng, width, height, tabIndex, sceneIndex, motionSlotIndex, bpm);
                 Debug.Log("RESULT_JSON:" + json);
@@ -1414,7 +1474,7 @@ namespace VRGame.Editor.PipelineTools
             Color bgCol = new Color(0.145f, 0.125f, 0.108f, 1f);
             cam.backgroundColor = bgCol;
             cam.orthographic = true;
-            cam.orthographicSize = 0.34f;
+            cam.orthographicSize = 0.365f;
             cam.nearClipPlane = 0.05f;
             cam.farClipPlane = 10f;
             cam.transform.SetPositionAndRotation(new Vector3(0f, 0f, -2.0f), Quaternion.identity);
