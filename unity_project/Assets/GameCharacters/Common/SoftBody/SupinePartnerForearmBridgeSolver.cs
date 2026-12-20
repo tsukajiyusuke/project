@@ -2355,6 +2355,7 @@ namespace VRGame.SoftBody
                 milltinaAnimator, isLeftArm: true,
                 partnerUpperLeg: leftArmIsNegX ? _negXUpperLeg : _posXUpperLeg,
                 partnerKnee:     leftArmIsNegX ? _negXKnee     : _posXKnee,
+                partnerFoot:     leftArmIsNegX ? _negXFoot     : _posXFoot,
                 thighVerts:      leftTargetVerts,
                 sideSign:        leftArmIsNegX ? -1f : +1f,
                 grabCfg,
@@ -2367,6 +2368,7 @@ namespace VRGame.SoftBody
                 milltinaAnimator, isLeftArm: false,
                 partnerUpperLeg: leftArmIsNegX ? _posXUpperLeg : _negXUpperLeg,
                 partnerKnee:     leftArmIsNegX ? _posXKnee     : _negXKnee,
+                partnerFoot:     leftArmIsNegX ? _posXFoot     : _negXFoot,
                 thighVerts:      rightTargetVerts,
                 sideSign:        leftArmIsNegX ? +1f : -1f,
                 grabCfg,
@@ -2383,6 +2385,7 @@ namespace VRGame.SoftBody
             bool isLeftArm,
             Transform partnerUpperLeg,
             Transform partnerKnee,
+            Transform partnerFoot,
             Vector3[] thighVerts,
             float sideSign,
             ThighGrabConfig cfg,
@@ -2518,6 +2521,17 @@ namespace VRGame.SoftBody
             else
             {
                 targetWristPos = targetPalmPos - targetFingerDir * cfg.PalmOffsetFromWristM;
+                // Push wrist strictly outside the curved thigh surface so it never dips inward across the thigh arc
+                float wDist = ComputeSignedDistToThighSurface(targetWristPos, thighA, thighB, thighVerts, fallbackR);
+                float minWristClearM = cfg.PalmHalfThicknessM + 0.012f;
+                if (wDist < minWristClearM)
+                {
+                    Vector3 segW = thighB - thighA;
+                    float tSegW = Mathf.Clamp01(Vector3.Dot(targetWristPos - thighA, segW) / Mathf.Max(1e-6f, segW.sqrMagnitude));
+                    Vector3 outW = targetWristPos - (thighA + segW * tSegW);
+                    if (outW.sqrMagnitude > 1e-6f)
+                        targetWristPos += outW.normalized * (minWristClearM - wDist);
+                }
             }
 
             Vector3 E = Vector3.zero, W = Vector3.zero;
@@ -2533,10 +2547,9 @@ namespace VRGame.SoftBody
                 float sinA = Mathf.Sqrt(Mathf.Max(0f, 1f - cosA * cosA));
                 W = S + u * d;
 
-                if (cfg.WrapUpFromUnder)
                 {
-                    // Globally optimize elbow pole on the exact 360-deg IK elbow circle so the forearm passes
-                    // UNDER the partner's thigh with minimal penetration and minimal wrist bend!
+                    // Globally optimize elbow pole on the exact 360-deg IK elbow circle so BOTH upper arm and forearm
+                    // clear the partner's thigh & shin cleanly with minimal wrist bend!
                     Vector3 b1 = Vector3.ProjectOnPlane(new Vector3(sideSign, 0f, 0f), u);
                     if (b1.sqrMagnitude < 1e-5f) b1 = Vector3.ProjectOnPlane(Vector3.forward, u);
                     b1.Normalize();
@@ -2544,12 +2557,13 @@ namespace VRGame.SoftBody
 
                     float bestScore = float.NegativeInfinity;
                     float bestAng = 0f;
-                    Vector3 bestE = S + u * (l1 * cosA) + Vector3.ProjectOnPlane(Vector3.down, u).normalized * (l1 * sinA);
+                    Vector3 bestE = S + u * (l1 * cosA) + Vector3.ProjectOnPlane(new Vector3(sideSign, -0.5f, 0f), u).normalized * (l1 * sinA);
+                    Vector3 footW = partnerFoot != null ? partnerFoot.position : (thighB + Vector3.down * 0.30f);
                     const int nAngles = 36;
                     for (int ai = 0; ai < nAngles; ai++)
                     {
                         float ang = (ai / (float)nAngles) * Mathf.PI * 2f;
-                        if (EvalElbowCandidate(ang, S, W, u, b1, b2, l1, cosA, sinA, sideSign, thighA, thighB, thighVerts, fallbackR, targetPalmIn, out Vector3 eCand, out float score))
+                        if (EvalElbowCandidate(ang, S, W, u, b1, b2, l1, cosA, sinA, sideSign, thighA, thighB, footW, thighVerts, fallbackR, targetPalmIn, cfg.WrapUpFromUnder, out Vector3 eCand, out float score))
                         {
                             if (score > bestScore)
                             {
@@ -2566,7 +2580,7 @@ namespace VRGame.SoftBody
                         for (int ri = -5; ri <= 5; ri++)
                         {
                             float ang = bestAng + (ri / 5f) * stepRad;
-                            if (EvalElbowCandidate(ang, S, W, u, b1, b2, l1, cosA, sinA, sideSign, thighA, thighB, thighVerts, fallbackR, targetPalmIn, out Vector3 eCand, out float score))
+                            if (EvalElbowCandidate(ang, S, W, u, b1, b2, l1, cosA, sinA, sideSign, thighA, thighB, footW, thighVerts, fallbackR, targetPalmIn, cfg.WrapUpFromUnder, out Vector3 eCand, out float score))
                             {
                                 if (score > bestScore)
                                 {
@@ -2577,15 +2591,6 @@ namespace VRGame.SoftBody
                         }
                     }
                     E = bestE;
-                }
-                else
-                {
-                    float elbOutRad = cfg.ElbowOutDeg * Mathf.Deg2Rad;
-                    Vector3 rawElbowPole = new Vector3(sideSign * Mathf.Sin(elbOutRad), -Mathf.Cos(elbOutRad), cfg.ElbowBackBias).normalized;
-                    Vector3 v = Vector3.ProjectOnPlane(rawElbowPole, u);
-                    if (v.sqrMagnitude < 1e-5f) v = Vector3.down;
-                    v.Normalize();
-                    E = S + u * (l1 * cosA) + v * (l1 * sinA);
                 }
 
                 if (armIter == 0)
@@ -2601,7 +2606,19 @@ namespace VRGame.SoftBody
                         targetFingerDir = Vector3.Slerp(tangentWrap, approachInTangent, blend).normalized;
                         targetFingerDir = Vector3.ProjectOnPlane(targetFingerDir, targetPalmIn).normalized;
                         if (!cfg.WrapUpFromUnder)
+                        {
                             targetWristPos = targetPalmPos - targetFingerDir * cfg.PalmOffsetFromWristM;
+                            float wDist = ComputeSignedDistToThighSurface(targetWristPos, thighA, thighB, thighVerts, fallbackR);
+                            float minWristClearM = cfg.PalmHalfThicknessM + 0.012f;
+                            if (wDist < minWristClearM)
+                            {
+                                Vector3 segW = thighB - thighA;
+                                float tSegW = Mathf.Clamp01(Vector3.Dot(targetWristPos - thighA, segW) / Mathf.Max(1e-6f, segW.sqrMagnitude));
+                                Vector3 outW = targetWristPos - (thighA + segW * tSegW);
+                                if (outW.sqrMagnitude > 1e-6f)
+                                    targetWristPos += outW.normalized * (minWristClearM - wDist);
+                            }
+                        }
                     }
                 }
             }
@@ -2651,7 +2668,8 @@ namespace VRGame.SoftBody
                 // Pull knuckle row (finger roots / MiddleProximal) flush onto the curved thigh skin surface
                 // so the finger roots never float away from the thigh along the flat tangent!
                 Vector3 knuckleInDir = LocalInwardToThighAxis(midProx.position, thighA, thighB, targetPalmIn);
-                ConformPhalanxToSurface(hand, midProx, knuckleInDir, thighA, thighB, thighVerts, fallbackR, 0.0085f, -12f, 48f);
+                float knuckleTargetM = Mathf.Max(0.0085f, cfg.PalmHalfThicknessM * 0.90f);
+                ConformPhalanxToSurface(hand, midProx, knuckleInDir, thighA, thighB, thighVerts, fallbackR, knuckleTargetM, -35f, 48f);
 
                 Vector3 finalHandDir = (midProx.position - hand.position).normalized;
                 wristBendDeg = Vector3.Angle(newForearmDir, finalHandDir);
@@ -2699,40 +2717,72 @@ namespace VRGame.SoftBody
             float ang,
             Vector3 S, Vector3 W, Vector3 u, Vector3 b1, Vector3 b2,
             float l1, float cosA, float sinA, float sideSign,
-            Vector3 thighA, Vector3 thighB, Vector3[] thighVerts, float fallbackR,
-            Vector3 targetPalmIn,
+            Vector3 thighA, Vector3 thighB, Vector3 footW, Vector3[] thighVerts, float fallbackR,
+            Vector3 targetPalmIn, bool wrapUpFromUnder,
             out Vector3 eCand, out float score)
         {
             Vector3 vCand = Mathf.Cos(ang) * b1 + Mathf.Sin(ang) * b2;
             eCand = S + u * (l1 * cosA) + vCand * (l1 * sinA);
             score = float.NegativeInfinity;
 
-            if (sideSign * eCand.x < 0.062f) return false;
-            if (eCand.y > S.y - 0.10f) return false;
+            if (sideSign * eCand.x < 0.080f) return false;
+            if (eCand.y > S.y - 0.02f) return false;
 
             float minClearMm = float.MaxValue;
+            float underThighPenalty = 0f;
+            Vector3 seg = thighB - thighA;
+            float segLenSq = Mathf.Max(1e-6f, seg.sqrMagnitude);
+            Vector3 shinSeg = footW - thighB;
+            float shinLenSq = Mathf.Max(1e-6f, shinSeg.sqrMagnitude);
+
+            // Check forearm (E -> W) against partner thigh skin & shin capsule
             for (int fi = 0; fi <= 5; fi++)
             {
                 float tF = fi / 5.5f;
-                float radM = Mathf.Lerp(0.021f, 0.012f, tF);
+                float radM = Mathf.Lerp(0.026f, 0.015f, tF);
                 Vector3 fp = Vector3.Lerp(eCand, W, tF);
                 float cMm = (ComputeSignedDistToThighSurface(fp, thighA, thighB, thighVerts, fallbackR) - radM) * 1000f;
                 if (cMm < minClearMm) minClearMm = cMm;
-                if (fi == 2 || fi == 3)
+
+                float tSh = Mathf.Clamp01(Vector3.Dot(fp - thighB, shinSeg) / shinLenSq);
+                Vector3 onShin = thighB + shinSeg * tSh;
+                float shinR = Mathf.Lerp(0.052f, 0.036f, tSh);
+                float cShinMm = (Vector3.Distance(fp, onShin) - shinR - radM) * 1000f;
+                if (cShinMm < minClearMm) minClearMm = cShinMm;
+
+                if (wrapUpFromUnder && (fi == 2 || fi == 3))
                 {
-                    Vector3 seg = thighB - thighA;
-                    float tSeg = Mathf.Clamp01(Vector3.Dot(fp - thighA, seg) / Mathf.Max(1e-6f, seg.sqrMagnitude));
+                    float tSeg = Mathf.Clamp01(Vector3.Dot(fp - thighA, seg) / segLenSq);
                     Vector3 onAx = thighA + seg * tSeg;
-                    if (fp.y > onAx.y - 0.010f) return false;
+                    if (fp.y > onAx.y - 0.008f)
+                        underThighPenalty += (fp.y - (onAx.y - 0.008f)) * 400f;
                 }
+            }
+
+            // Also check upper arm (S -> E) against partner thigh skin & shin capsule
+            for (int ui = 1; ui <= 5; ui++)
+            {
+                float tU = ui / 5.0f;
+                float radM = Mathf.Lerp(0.030f, 0.026f, tU);
+                Vector3 up = Vector3.Lerp(S, eCand, tU);
+                float cMm = (ComputeSignedDistToThighSurface(up, thighA, thighB, thighVerts, fallbackR) - radM) * 1000f;
+                if (cMm < minClearMm) minClearMm = cMm;
+
+                float tSh = Mathf.Clamp01(Vector3.Dot(up - thighB, shinSeg) / shinLenSq);
+                Vector3 onShin = thighB + shinSeg * tSh;
+                float shinR = Mathf.Lerp(0.052f, 0.036f, tSh);
+                float cShinMm = (Vector3.Distance(up, onShin) - shinR - radM) * 1000f;
+                if (cShinMm < minClearMm) minClearMm = cShinMm;
             }
 
             Vector3 fDir = (W - eCand).normalized;
             Vector3 fTan = Vector3.ProjectOnPlane(fDir, targetPalmIn);
             float wbDeg = fTan.sqrMagnitude > 1e-4f ? Vector3.Angle(fDir, fTan.normalized) : 90f;
 
-            float clearTerm = minClearMm < 0f ? (minClearMm * 10.0f) : (Mathf.Min(minClearMm, 6f) * 2.0f);
-            score = clearTerm - wbDeg * 0.35f - Mathf.Max(0f, eCand.y - 0.34f) * 60f;
+            float clearTerm = minClearMm < 0f ? (minClearMm * 18.0f) : (Mathf.Min(minClearMm, 12f) * 3.0f);
+            float outwardBonus = Mathf.Clamp(sideSign * eCand.x, 0f, 0.35f) * 15f;
+            float highElbowPen = wrapUpFromUnder ? Mathf.Max(0f, eCand.y - 0.34f) * 60f : Mathf.Max(0f, eCand.y - 0.42f) * 40f;
+            score = clearTerm + outwardBonus - underThighPenalty - wbDeg * 0.25f - highElbowPen;
             return true;
         }
 
@@ -2751,7 +2801,7 @@ namespace VRGame.SoftBody
                 if (Mathf.Abs(along) > 0.030f) continue;
                 Vector3 radVec = rel - thighDir * along;
                 float rLen = radVec.magnitude;
-                if (rLen < 0.02f || rLen > 0.092f) continue;
+                if (rLen < 0.02f || rLen > 0.145f) continue;
                 if (Vector3.Dot(radVec / rLen, radialOutDir) > 0.85f)
                 {
                     hits++;

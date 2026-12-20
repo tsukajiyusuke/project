@@ -58,6 +58,21 @@ namespace VRGame.Editor.PipelineTools
                 const float effectiveLiftM = liftCm * 0.01f * strokeCap;
                 const int keyframeCount = 25; // 24 intervals + closing frame (index 0 == index 24)
 
+                float plugHeadwardShiftM = float.Parse(GetArg(args, "-plugHeadwardShiftCm", "4.0"), CultureInfo.InvariantCulture) * 0.01f;
+                float plugMinAxisZ = float.Parse(GetArg(args, "-plugMinAxisZ", "0.05"), CultureInfo.InvariantCulture);
+                float footSpreadHalfX = float.Parse(GetArg(args, "-footSpreadHalfX", "0.205"), CultureInfo.InvariantCulture);
+                float kneeOutwardDeg = float.Parse(GetArg(args, "-kneeOutwardDeg", "22.0"), CultureInfo.InvariantCulture);
+                float kneeOutwardHighDeg = float.Parse(GetArg(args, "-kneeOutwardHighDeg", "10.0"), CultureInfo.InvariantCulture);
+                bool unifyPartnerAcrossVariants = !string.Equals(GetArg(args, "-unifyPartner", "true"), "false", StringComparison.OrdinalIgnoreCase);
+                bool rebakeClip = !string.Equals(GetArg(args, "-rebakeClip", "true"), "false", StringComparison.OrdinalIgnoreCase);
+
+                Vector3 unifiedRefPlugBase = Vector3.zero;
+                Vector3 unifiedRefPlugTip = Vector3.zero;
+                Vector3 unifiedRefPlugAxis = Vector3.up;
+                float unifiedRefPlugRad = 0.017f;
+                float unifiedRefPlugLen = 0.135f;
+                bool hasUnifiedPlug = false;
+
                 var calibratedAll = new ForearmLegGrabVariantCalibration[3];
                 int passCount = 0;
 
@@ -111,14 +126,48 @@ namespace VRGame.Editor.PipelineTools
                         gpz.CalibrateCleavageSockets(true);
 
                         // 1) Compute Hasami reference plug & seated Milltina thigh vertices
-                        ComputeSeizaHasamiReferencePlug(
-                            charGo, animator,
-                            out Vector3 refPlugBase, out Vector3 refPlugTip, out Vector3 refPlugAxis,
-                            out float refPlugRad, out float refPlugLen);
+                        //    Apply user-requested +Z (partner headward) shift so plug clears Milltina's torso cleanly.
+                        Vector3 refPlugBase, refPlugTip, refPlugAxis;
+                        float refPlugRad, refPlugLen;
+                        if (unifyPartnerAcrossVariants && hasUnifiedPlug)
+                        {
+                            refPlugBase = unifiedRefPlugBase;
+                            refPlugTip = unifiedRefPlugTip;
+                            refPlugAxis = unifiedRefPlugAxis;
+                            refPlugRad = unifiedRefPlugRad;
+                            refPlugLen = unifiedRefPlugLen;
+                        }
+                        else
+                        {
+                            ComputeSeizaHasamiReferencePlug(
+                                charGo, animator,
+                                out refPlugBase, out refPlugTip, out refPlugAxis,
+                                out refPlugRad, out refPlugLen);
+                            // Prevent plug axis from leaning back (-Z) into Milltina's sternum, and shift headward (+Z)
+                            refPlugAxis.x = 0f;
+                            if (refPlugAxis.z < plugMinAxisZ) refPlugAxis.z = plugMinAxisZ;
+                            if (refPlugAxis.y < 0.2f) refPlugAxis.y = 1.0f;
+                            refPlugAxis.Normalize();
+                            Vector3 headwardShift = new Vector3(0f, 0f, plugHeadwardShiftM);
+                            refPlugBase += headwardShift;
+                            refPlugTip = refPlugBase + refPlugAxis * refPlugLen;
+                            if (unifyPartnerAcrossVariants)
+                            {
+                                unifiedRefPlugBase = refPlugBase;
+                                unifiedRefPlugTip = refPlugTip;
+                                unifiedRefPlugAxis = refPlugAxis;
+                                unifiedRefPlugRad = refPlugRad;
+                                unifiedRefPlugLen = refPlugLen;
+                                hasUnifiedPlug = true;
+                            }
+                        }
                         Vector3[] mThighVerts = SampleMilltinaThighSurfaceVerts(charGo, animator, srcClip, out float mThighTopY);
 
                         var cfg = SupinePartnerForearmBridgeSolver.Config.Default;
                         cfg.PlugBaseEmbedMeters = plugBaseEmbed;
+                        cfg.FootSpreadHalfX = footSpreadHalfX;
+                        cfg.KneeOutwardDeg = kneeOutwardDeg;
+                        cfg.KneeOutwardHighDeg = kneeOutwardHighDeg;
                         cfg.UseTargetPlugAnchor = true;
                         cfg.TargetPlugBaseWorld = refPlugBase;
                         cfg.TargetPlugAxisWorld = refPlugAxis;
@@ -176,6 +225,14 @@ namespace VRGame.Editor.PipelineTools
                         var rawWaistY = new float[keyframeCount - 1];
                         var frames = new ForearmLegGrabSampleFrame[keyframeCount];
                         var grabCfg = SupinePartnerForearmBridgeSolver.ThighGrabConfig.Default;
+                        grabCfg.WrapUpFromUnder = false;
+                        grabCfg.GrabThighT = 0.48f;
+                        grabCfg.GrabWrapDeg = 96f;
+                        grabCfg.PalmHalfThicknessM = 0.024f;
+                        grabCfg.FingerRadiusM = 0.014f;
+                        grabCfg.ThumbRadiusM = 0.016f;
+                        grabCfg.ShoulderOutDeg = 0f;
+                        grabCfg.ShoulderDownDeg = 0f;
 
                         float minHipY = float.MaxValue, maxHipY = float.MinValue;
                         Vector3 refLFoot = Vector3.zero, refRFoot = Vector3.zero;
@@ -263,6 +320,14 @@ namespace VRGame.Editor.PipelineTools
                             plugRotLocal = frames[0].plugRotLocal,
                             supportSurfaceLocalY = frames[0].supportSurfaceLocalY
                         };
+
+                        // Optional synchronized re-bake of Milltina's upper-limb muscles in PZ1_Seiza_008_ForearmLegGrab.anim
+                        // on Cow100 (vIdx==0) so Milltina's arms/hands match the adjusted partner thigh positions exactly!
+                        if (!diagnoseOnly && rebakeClip && vIdx == 0)
+                        {
+                            RebakeForearmLegGrabUpperLimbsInPlace(
+                                animator, srcClip, solver, grabCfg, effectiveLiftM, strokeCycles, ApprovedForearmLegGrabClipPath);
+                        }
 
                         calibratedAll[vIdx] = new ForearmLegGrabVariantCalibration
                         {
@@ -490,6 +555,103 @@ namespace VRGame.Editor.PipelineTools
                     Vector3 refRFoot = flgCtrl.LastRFootWorldPos;
                     float maxFootSlideMm = 0f;
 
+                    // Pre-cache Milltina non-breast torso & arm vertex indices + partner leg vertex indices for exact mesh penetration audit
+                    var millBodySmr = gpz.bodySkinnedMesh;
+                    var millTorsoVerts = new List<int>(2048);
+                    var millArmVerts = new List<int>(2048);
+                    if (millBodySmr != null && millBodySmr.sharedMesh != null)
+                    {
+                        var bones = millBodySmr.bones;
+                        var bws = millBodySmr.sharedMesh.boneWeights;
+                        var breastSet = new HashSet<int>();
+                        var torsoSet = new HashSet<int>();
+                        var armSet = new HashSet<int>();
+                        var lBTree = ctrl.breastLeft != null ? new HashSet<Transform>(ctrl.breastLeft.GetComponentsInChildren<Transform>(true)) : new HashSet<Transform>();
+                        var rBTree = ctrl.breastRight != null ? new HashSet<Transform>(ctrl.breastRight.GetComponentsInChildren<Transform>(true)) : new HashSet<Transform>();
+                        var torsoBones = new HashSet<Transform>();
+                        foreach (var hb in new[] { HumanBodyBones.Hips, HumanBodyBones.Spine, HumanBodyBones.Chest, HumanBodyBones.UpperChest, HumanBodyBones.Neck })
+                        {
+                            Transform t = anim.GetBoneTransform(hb);
+                            if (t != null) torsoBones.Add(t);
+                        }
+                        var armBones = new HashSet<Transform>();
+                        foreach (var hb in new[] { HumanBodyBones.LeftUpperArm, HumanBodyBones.LeftLowerArm, HumanBodyBones.LeftHand, HumanBodyBones.RightUpperArm, HumanBodyBones.RightLowerArm, HumanBodyBones.RightHand })
+                        {
+                            Transform t = anim.GetBoneTransform(hb);
+                            if (t != null)
+                            {
+                                foreach (var ch in t.GetComponentsInChildren<Transform>(true)) armBones.Add(ch);
+                            }
+                        }
+                        for (int bi = 0; bi < bones.Length; bi++)
+                        {
+                            if (bones[bi] == null) continue;
+                            if (lBTree.Contains(bones[bi]) || rBTree.Contains(bones[bi])) breastSet.Add(bi);
+                            else if (armBones.Contains(bones[bi])) armSet.Add(bi);
+                            else if (torsoBones.Contains(bones[bi])) torsoSet.Add(bi);
+                        }
+                        for (int vi = 0; vi < bws.Length; vi++)
+                        {
+                            var bw = bws[vi];
+                            float wB = (breastSet.Contains(bw.boneIndex0) ? bw.weight0 : 0f) + (breastSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f)
+                                     + (breastSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f) + (breastSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                            float wT = (torsoSet.Contains(bw.boneIndex0) ? bw.weight0 : 0f) + (torsoSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f)
+                                     + (torsoSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f) + (torsoSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                            float wA = (armSet.Contains(bw.boneIndex0) ? bw.weight0 : 0f) + (armSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f)
+                                     + (armSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f) + (armSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                            if (wT >= 0.45f && wB < 0.10f) millTorsoVerts.Add(vi);
+                            if (wA >= 0.45f && wB < 0.10f) millArmVerts.Add(vi);
+                        }
+                    }
+
+                    Animator pAnim = pGo != null ? pGo.GetComponentInChildren<Animator>(true) : null;
+                    Transform pLUL = pAnim != null ? pAnim.GetBoneTransform(HumanBodyBones.LeftUpperLeg) : null;
+                    Transform pLLL = pAnim != null ? pAnim.GetBoneTransform(HumanBodyBones.LeftLowerLeg) : null;
+                    Transform pLFt = pAnim != null ? pAnim.GetBoneTransform(HumanBodyBones.LeftFoot) : null;
+                    Transform pRUL = pAnim != null ? pAnim.GetBoneTransform(HumanBodyBones.RightUpperLeg) : null;
+                    Transform pRLL = pAnim != null ? pAnim.GetBoneTransform(HumanBodyBones.RightLowerLeg) : null;
+                    Transform pRFt = pAnim != null ? pAnim.GetBoneTransform(HumanBodyBones.RightFoot) : null;
+                    var pSmrs = pGo != null ? pGo.GetComponentsInChildren<SkinnedMeshRenderer>(false) : Array.Empty<SkinnedMeshRenderer>();
+                    var partnerLegVertIdxs = new List<int>[pSmrs.Length];
+                    for (int ri = 0; ri < pSmrs.Length; ri++)
+                    {
+                        partnerLegVertIdxs[ri] = new List<int>(1024);
+                        var smr = pSmrs[ri];
+                        if (smr == null || smr.sharedMesh == null) continue;
+                        var bones = smr.bones;
+                        var legSet = new HashSet<int>();
+                        for (int bi = 0; bi < bones.Length; bi++)
+                        {
+                            Transform b = bones[bi];
+                            if (b != null && (b == pLUL || b == pLLL || b == pLFt || b == pRUL || b == pRLL || b == pRFt))
+                                legSet.Add(bi);
+                        }
+                        var bws = smr.sharedMesh.boneWeights;
+                        for (int vi = 0; vi < bws.Length; vi++)
+                        {
+                            var bw = bws[vi];
+                            float wL = (legSet.Contains(bw.boneIndex0) ? bw.weight0 : 0f) + (legSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f)
+                                     + (legSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f) + (legSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                            if (wL >= 0.45f) partnerLegVertIdxs[ri].Add(vi);
+                        }
+                    }
+
+                    float minPlugTorsoClearMm = float.PositiveInfinity;
+                    int maxPlugTorsoPenVerts = 0;
+                    Vector3 worstPlugTorsoMillPos = Vector3.zero;
+                    float worstPlugTorsoT = 0f;
+                    float minLegTorsoClearMm = float.PositiveInfinity;
+                    int maxLegTorsoPenVerts = 0;
+                    Vector3 worstLegTorsoPartnerPos = Vector3.zero;
+                    Vector3 worstLegTorsoMillPos = Vector3.zero;
+                    string worstLegTorsoPart = "";
+                    float minLegArmClearMm = float.PositiveInfinity;
+                    int maxLegArmPenVerts = 0;
+                    Vector3 worstLegArmPartnerPos = Vector3.zero;
+                    Vector3 worstLegArmMillPos = Vector3.zero;
+                    string worstLegArmPart = "";
+                    string worstLegArmMillPart = "";
+
                     for (int f = 0; f < 120; f++)
                     {
                         anim.Update(dt);
@@ -511,6 +673,145 @@ namespace VRGame.Editor.PipelineTools
                             Vector3.Distance(flgCtrl.LastLFootWorldPos, refLFoot) * 1000f,
                             Vector3.Distance(flgCtrl.LastRFootWorldPos, refRFoot) * 1000f);
                         if (sl > maxFootSlideMm) maxFootSlideMm = sl;
+
+                        // Sample exact 3-item mesh penetration every 6 frames (20 samples across 3 full cycles)
+                        if (f % 6 == 0 && millBodySmr != null && pGo != null)
+                        {
+                            millBodySmr.BakeMesh(tmpBake, true);
+                            var mVerts = tmpBake.vertices;
+                            var mNorms = tmpBake.normals;
+                            Matrix4x4 mL2W = millBodySmr.transform.localToWorldMatrix;
+
+                            Vector3 pBase = flgCtrl.LastPlugBaseWorld;
+                            Vector3 pTip = flgCtrl.LastPlugTipWorld;
+                            float plugRad = 0.017f;
+                            int framePlugPen = 0;
+
+                            // Cache world torso & arm verts/norms for this frame
+                            var torsoPosW = new Vector3[millTorsoVerts.Count];
+                            var torsoNrmW = new Vector3[millTorsoVerts.Count];
+                            for (int ti = 0; ti < millTorsoVerts.Count; ti++)
+                            {
+                                int vi = millTorsoVerts[ti];
+                                Vector3 wp = mL2W.MultiplyPoint3x4(mVerts[vi]);
+                                Vector3 wn = mL2W.MultiplyVector(mNorms[vi]).normalized;
+                                torsoPosW[ti] = wp;
+                                torsoNrmW[ti] = wn;
+
+                                float dMm = (DistPointToSegment(wp, pBase, pTip) - plugRad) * 1000f;
+                                if (dMm < minPlugTorsoClearMm)
+                                {
+                                    minPlugTorsoClearMm = dMm;
+                                    worstPlugTorsoMillPos = wp;
+                                    Vector3 ab = pTip - pBase;
+                                    worstPlugTorsoT = Mathf.Clamp01(Vector3.Dot(wp - pBase, ab) / Mathf.Max(1e-6f, ab.sqrMagnitude));
+                                }
+                                if (dMm < 0f) framePlugPen++;
+                            }
+                            if (framePlugPen > maxPlugTorsoPenVerts) maxPlugTorsoPenVerts = framePlugPen;
+
+                            var armPosW = new Vector3[millArmVerts.Count];
+                            var armNrmW = new Vector3[millArmVerts.Count];
+                            for (int ai = 0; ai < millArmVerts.Count; ai++)
+                            {
+                                int vi = millArmVerts[ai];
+                                armPosW[ai] = mL2W.MultiplyPoint3x4(mVerts[vi]);
+                                armNrmW[ai] = mL2W.MultiplyVector(mNorms[vi]).normalized;
+                            }
+
+                            // Audit partner leg vertices against Milltina torso (strict interior check: dist < 28mm & inward along torso normal AND closer to spine centerline)
+                            Transform mHipsT = anim.GetBoneTransform(HumanBodyBones.Hips);
+                            Transform mChestT = anim.GetBoneTransform(HumanBodyBones.UpperChest) ?? anim.GetBoneTransform(HumanBodyBones.Chest);
+                            Vector3 spineA = mHipsT != null ? mHipsT.position : Vector3.zero;
+                            Vector3 spineB = mChestT != null ? mChestT.position : (spineA + Vector3.up * 0.35f);
+
+                            int frameLegTorsoPen = 0;
+                            int frameLegArmPen = 0;
+                            var partnerLegPosW = new List<Vector3>(2048);
+                            var partnerLegNrmW = new List<Vector3>(2048);
+
+                            for (int ri = 0; ri < pSmrs.Length; ri++)
+                            {
+                                var idxs = partnerLegVertIdxs[ri];
+                                if (idxs.Count == 0) continue;
+                                pSmrs[ri].BakeMesh(tmpBake, true);
+                                var pv = tmpBake.vertices;
+                                var pn = tmpBake.normals;
+                                Matrix4x4 pL2W = pSmrs[ri].transform.localToWorldMatrix;
+                                for (int k = 0; k < idxs.Count; k++)
+                                {
+                                    int pvi = idxs[k];
+                                    Vector3 pwp = pL2W.MultiplyPoint3x4(pv[pvi]);
+                                    Vector3 pwn = pL2W.MultiplyVector(pn[pvi]).normalized;
+                                    partnerLegPosW.Add(pwp);
+                                    partnerLegNrmW.Add(pwn);
+
+                                    // Nearest Milltina torso vertex
+                                    float bestT2 = float.MaxValue;
+                                    int bestTi = -1;
+                                    for (int ti = 0; ti < torsoPosW.Length; ti++)
+                                    {
+                                        float d2 = (pwp - torsoPosW[ti]).sqrMagnitude;
+                                        if (d2 < bestT2) { bestT2 = d2; bestTi = ti; }
+                                    }
+                                    if (bestTi >= 0)
+                                    {
+                                        float dist = Mathf.Sqrt(bestT2);
+                                        Vector3 delta = pwp - torsoPosW[bestTi];
+                                        // Confirm true interior penetration: within 30mm, behind torso outward normal, and closer to spine axis than torso skin
+                                        Vector3 spAB = spineB - spineA;
+                                        float spT = Mathf.Clamp01(Vector3.Dot(torsoPosW[bestTi] - spineA, spAB) / Mathf.Max(1e-6f, spAB.sqrMagnitude));
+                                        Vector3 spPt = spineA + spAB * spT;
+                                        bool insideTorso = dist < 0.030f
+                                            && Vector3.Dot(delta, torsoNrmW[bestTi]) < 0f
+                                            && (pwp - spPt).sqrMagnitude < (torsoPosW[bestTi] - spPt).sqrMagnitude;
+                                        float signedMm = (insideTorso ? -dist : dist) * 1000f;
+                                        if (signedMm < minLegTorsoClearMm)
+                                        {
+                                            minLegTorsoClearMm = signedMm;
+                                            worstLegTorsoPartnerPos = pwp;
+                                            worstLegTorsoMillPos = torsoPosW[bestTi];
+                                            worstLegTorsoPart = ClassifyPartnerLegBone(pwp, pLUL, pLLL, pLFt, pRUL, pRLL, pRFt);
+                                        }
+                                        if (insideTorso && dist > 0.0015f) frameLegTorsoPen++;
+                                    }
+                                }
+                            }
+
+                            // Audit Milltina arm vertices against partner leg skin using partner leg outward normals (zero false-positive!)
+                            for (int ai = 0; ai < armPosW.Length; ai++)
+                            {
+                                Vector3 awp = armPosW[ai];
+                                float bestP2 = float.MaxValue;
+                                int bestPi = -1;
+                                for (int pi = 0; pi < partnerLegPosW.Count; pi++)
+                                {
+                                    float d2 = (awp - partnerLegPosW[pi]).sqrMagnitude;
+                                    if (d2 < bestP2) { bestP2 = d2; bestPi = pi; }
+                                }
+                                if (bestPi >= 0)
+                                {
+                                    float dist = Mathf.Sqrt(bestP2);
+                                    Vector3 pwp = partnerLegPosW[bestPi];
+                                    Vector3 pwn = partnerLegNrmW[bestPi];
+                                    // True arm-into-leg penetration: within 35mm and behind partner leg outward skin normal
+                                    float signedDepthM = Vector3.Dot(awp - pwp, pwn);
+                                    bool insideLeg = dist < 0.035f && signedDepthM < 0f;
+                                    float signedMm = (insideLeg ? signedDepthM : dist) * 1000f;
+                                    if (signedMm < minLegArmClearMm)
+                                    {
+                                        minLegArmClearMm = signedMm;
+                                        worstLegArmPartnerPos = pwp;
+                                        worstLegArmMillPos = awp;
+                                        worstLegArmPart = ClassifyPartnerLegBone(pwp, pLUL, pLLL, pLFt, pRUL, pRLL, pRFt);
+                                        worstLegArmMillPart = ClassifyMilltinaArmBone(awp, anim);
+                                    }
+                                    if (insideLeg && signedDepthM < -0.003f) frameLegArmPen++;
+                                }
+                            }
+                            if (frameLegTorsoPen > maxLegTorsoPenVerts) maxLegTorsoPenVerts = frameLegTorsoPen;
+                            if (frameLegArmPen > maxLegArmPenVerts) maxLegArmPenVerts = frameLegArmPen;
+                        }
                     }
 
                     // Dynamic parent Transform move + rotate test
@@ -540,16 +841,28 @@ namespace VRGame.Editor.PipelineTools
                     float hipYSpanMm = (maxHipY - minHipY) * 1000f;
                     bool matOk = pMatsTotal > 0 && pMatsWithTex == pMatsTotal && pErrShaders == 0;
                     bool floorOk = Mathf.Abs(floorMinY) <= 0.005f;
+                    bool clearOk = maxPlugTorsoPenVerts == 0 && maxLegTorsoPenVerts == 0 && maxLegArmPenVerts == 0;
                     bool pass = activeOk && matOk && floorOk && dentOk == 120 && squishOk
                         && hipYSpanMm >= 20.0f && maxFootSlideMm <= 1.0f
-                        && parentErrMm <= 0.10f && toggleOk;
+                        && parentErrMm <= 0.10f && toggleOk && clearOk;
                     totalChecked++;
                     if (pass) totalPass++;
 
                     Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                        "FOREARM_RUNTIME_DIAG[v{0}]: Pass={1} Active={2} Mats={3}/{4} ErrSh={5} FloorMinY={6:F2}mm Dent={7}/120 Squish={8} HipYSpan={9:F1}mm FootSlide={10:F2}mm ParentErr={11:F3}mm Toggle={12} SupportY={13:F4}m",
+                        "FOREARM_RUNTIME_DIAG[v{0}]: Pass={1} Active={2} Mats={3}/{4} ErrSh={5} FloorMinY={6:F2}mm Dent={7}/120 Squish={8} HipYSpan={9:F1}mm FootSlide={10:F2}mm ParentErr={11:F3}mm Toggle={12} SupportY={13:F4}m | PlugTorso={14:F1}mm(Pen={15}) LegTorso={16:F1}mm(Pen={17}) LegArm={18:F1}mm(Pen={19})",
                         vIdx, pass, activeOk, pMatsWithTex, pMatsTotal, pErrShaders,
-                        floorMinY * 1000f, dentOk, squishOk, hipYSpanMm, maxFootSlideMm, parentErrMm, toggleOk, flgCtrl.LastSupportSurfaceWorldY));
+                        floorMinY * 1000f, dentOk, squishOk, hipYSpanMm, maxFootSlideMm, parentErrMm, toggleOk, flgCtrl.LastSupportSurfaceWorldY,
+                        minPlugTorsoClearMm, maxPlugTorsoPenVerts, minLegTorsoClearMm, maxLegTorsoPenVerts, minLegArmClearMm, maxLegArmPenVerts));
+                    Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                        "FOREARM_RUNTIME_DETAIL[v{0}]: PlugBase=({1:F3},{2:F3},{3:F3}) PlugAxis=({4:F2},{5:F2},{6:F2}) PlugHit=({7:F3},{8:F3},{9:F3})@t={10:F2} | LegTorso={11}@P({12:F3},{13:F3},{14:F3})/M({15:F3},{16:F3},{17:F3}) | LegArm={18}vs{25}@P({19:F3},{20:F3},{21:F3})/M({22:F3},{23:F3},{24:F3})",
+                        vIdx,
+                        flgCtrl.LastPlugBaseWorld.x, flgCtrl.LastPlugBaseWorld.y, flgCtrl.LastPlugBaseWorld.z,
+                        flgCtrl.LastPlugAxisWorld.x, flgCtrl.LastPlugAxisWorld.y, flgCtrl.LastPlugAxisWorld.z,
+                        worstPlugTorsoMillPos.x, worstPlugTorsoMillPos.y, worstPlugTorsoMillPos.z, worstPlugTorsoT,
+                        worstLegTorsoPart, worstLegTorsoPartnerPos.x, worstLegTorsoPartnerPos.y, worstLegTorsoPartnerPos.z,
+                        worstLegTorsoMillPos.x, worstLegTorsoMillPos.y, worstLegTorsoMillPos.z,
+                        worstLegArmPart, worstLegArmPartnerPos.x, worstLegArmPartnerPos.y, worstLegArmPartnerPos.z,
+                        worstLegArmMillPos.x, worstLegArmMillPos.y, worstLegArmMillPos.z, worstLegArmMillPart));
 
                     // Clean exit verification: transition to Kneel (PostureMode=0, MotionIndex=0)
                     anim.SetInteger("PostureMode", 0);
@@ -883,6 +1196,152 @@ namespace VRGame.Editor.PipelineTools
                 }
             }
             EditorApplication.Exit(exitCode);
+        }
+
+        private static void RebakeForearmLegGrabUpperLimbsInPlace(
+            Animator animator,
+            AnimationClip srcClip,
+            SupinePartnerForearmBridgeSolver solver,
+            SupinePartnerForearmBridgeSolver.ThighGrabConfig grabCfg,
+            float effectiveLiftM,
+            float strokeCycles,
+            string dstClipAssetPath)
+        {
+            float fps = Mathf.Max(15f, srcClip.frameRate > 1f ? srcClip.frameRate : 30f);
+            int numIntervals = Mathf.Max(30, Mathf.RoundToInt(srcClip.length * fps));
+            string[] muscleNames = HumanTrait.MuscleName;
+            int muscleCount = muscleNames.Length;
+            bool[] isUpperLimbMuscle = new bool[muscleCount];
+            for (int m = 0; m < muscleCount; m++)
+            {
+                string mn = muscleNames[m];
+                isUpperLimbMuscle[m] =
+                    mn.IndexOf("Shoulder", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    mn.IndexOf("Arm", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    mn.IndexOf("Forearm", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    mn.IndexOf("Hand", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    mn.IndexOf("Thumb", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    mn.IndexOf("Index", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    mn.IndexOf("Middle", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    mn.IndexOf("Ring", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    mn.IndexOf("Little", StringComparison.OrdinalIgnoreCase) >= 0;
+            }
+
+            float[,] sampledMuscles = new float[numIntervals + 1, muscleCount];
+            var poseHandler = new HumanPoseHandler(animator.avatar, animator.transform);
+            var hp = new HumanPose();
+            var graph = PlayableGraph.Create("RebakeForearmLegGrabUpperLimbs");
+            try
+            {
+                graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+                var aOut = AnimationPlayableOutput.Create(graph, "Anim", animator);
+                var aPlay = AnimationClipPlayable.Create(graph, srcClip);
+                // Match production AnimatorState.iKOnFeet = true on PZ1_Seiza_008_ForearmLegGrab so shoulder height matches 100%!
+                aPlay.SetApplyFootIK(true);
+                aPlay.SetApplyPlayableIK(false);
+                aOut.SetSourcePlayable(aPlay);
+                graph.Play();
+
+                float worstForearmClearMm = float.MaxValue;
+                float minPalmClearMm = float.MaxValue;
+                for (int f = 0; f <= numIntervals; f++)
+                {
+                    float u = (float)f / numIntervals;
+                    double sampleT = (f == numIntervals) ? 0.0 : (u * srcClip.length);
+                    aPlay.SetTime(sampleT);
+                    graph.Evaluate(0f);
+
+                    float lift01 = (f == 0 || f == numIntervals)
+                        ? 0f
+                        : (0.5f * (1f - Mathf.Cos(2f * Mathf.PI * strokeCycles * u)));
+                    solver.StepLegGrabLiftPose(animator, lift01, effectiveLiftM, grabCfg, out var gd);
+                    worstForearmClearMm = Mathf.Min(worstForearmClearMm, Mathf.Min(gd.LeftForearmMinClearMm, gd.RightForearmMinClearMm));
+                    minPalmClearMm = Mathf.Min(minPalmClearMm, Mathf.Min(gd.LeftPalmToThighSurfaceMm, gd.RightPalmToThighSurfaceMm));
+
+                    poseHandler.GetHumanPose(ref hp);
+                    for (int m = 0; m < muscleCount; m++)
+                        sampledMuscles[f, m] = hp.muscles[m];
+                }
+                Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                    "FOREARM_CALIB_GRAB_SOLVER: WorstForearmClear={0:F1}mm MinPalmClear={1:F1}mm",
+                    worstForearmClearMm, minPalmClearMm));
+            }
+            finally
+            {
+                if (graph.IsValid()) graph.Destroy();
+                poseHandler.Dispose();
+            }
+
+            // Update curves directly on srcClip asset in place so all GUID references in CharacterMotionController stay 100% intact!
+            for (int m = 0; m < muscleCount; m++)
+            {
+                if (!isUpperLimbMuscle[m]) continue;
+                var keys = new Keyframe[numIntervals + 1];
+                for (int f = 0; f <= numIntervals; f++)
+                {
+                    float t = f / fps;
+                    float val = (f == numIntervals) ? sampledMuscles[0, m] : sampledMuscles[f, m];
+                    keys[f] = new Keyframe(t, val);
+                }
+                var curve = new AnimationCurve(keys);
+                for (int k = 0; k < curve.length; k++)
+                    AnimationUtility.SetKeyBroken(curve, k, false);
+                for (int k = 0; k < curve.length; k++)
+                    curve.SmoothTangents(k, 0f);
+                srcClip.SetCurve("", typeof(Animator), muscleNames[m], curve);
+            }
+            EditorUtility.SetDirty(srcClip);
+            AssetDatabase.SaveAssets();
+            Debug.Log($"FOREARM_CALIB_REBAKE: Updated upper-limb curves in place on {dstClipAssetPath} ({numIntervals + 1} keys @ {fps:F0}fps)");
+        }
+
+        private static string ClassifyPartnerLegBone(
+            Vector3 p, Transform lul, Transform lll, Transform lft, Transform rul, Transform rll, Transform rft)
+        {
+            string best = "Unknown";
+            float bestD = float.MaxValue;
+            void Check(Transform a, Transform b, string name)
+            {
+                if (a == null || b == null) return;
+                float d = DistPointToSegment(p, a.position, b.position);
+                if (d < bestD) { bestD = d; best = name; }
+            }
+            Check(lul, lll, "L_Thigh");
+            Check(lll, lft, "L_Shin");
+            Check(rul, rll, "R_Thigh");
+            Check(rll, rft, "R_Shin");
+            return best;
+        }
+
+        private static string ClassifyMilltinaArmBone(Vector3 p, Animator anim)
+        {
+            if (anim == null) return "Unknown";
+            string best = "Unknown";
+            float bestD = float.MaxValue;
+            void CheckSeg(HumanBodyBones a, HumanBodyBones b, string name)
+            {
+                Transform ta = anim.GetBoneTransform(a);
+                Transform tb = anim.GetBoneTransform(b);
+                if (ta == null || tb == null) return;
+                float d = DistPointToSegment(p, ta.position, tb.position);
+                if (d < bestD) { bestD = d; best = name; }
+            }
+            void CheckPt(HumanBodyBones a, string name)
+            {
+                Transform ta = anim.GetBoneTransform(a);
+                if (ta == null) return;
+                float d = Vector3.Distance(p, ta.position);
+                if (d < bestD) { bestD = d; best = name; }
+            }
+            CheckSeg(HumanBodyBones.LeftUpperArm, HumanBodyBones.LeftLowerArm, "L_UpperArm");
+            CheckSeg(HumanBodyBones.LeftLowerArm, HumanBodyBones.LeftHand, "L_Forearm");
+            CheckPt(HumanBodyBones.LeftHand, "L_Hand");
+            CheckPt(HumanBodyBones.LeftMiddleProximal, "L_Fingers");
+            CheckSeg(HumanBodyBones.RightUpperArm, HumanBodyBones.RightLowerArm, "R_UpperArm");
+            CheckSeg(HumanBodyBones.RightLowerArm, HumanBodyBones.RightHand, "R_Forearm");
+            CheckPt(HumanBodyBones.RightHand, "R_Hand");
+            CheckPt(HumanBodyBones.RightMiddleProximal, "R_Fingers");
+            return best;
         }
     }
 }
