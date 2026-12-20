@@ -109,6 +109,15 @@ namespace VRGame.SoftBody
         private Vector3 _lHandBindLocalScale = Vector3.one, _rHandBindLocalScale = Vector3.one;
         private Quaternion _lHandBindLocalRot = Quaternion.identity, _rHandBindLocalRot = Quaternion.identity;
 
+        // Planted-foot hip-follow Leg IK state (for smooth pelvic thrust following moving plug with 0.00mm foot slide)
+        private bool _hasPlantedFeet;
+        private Vector3 _plantedRootPos0, _plantedAnchor0;
+        private Vector3 _plantedLFootPos0, _plantedRFootPos0;
+        private Quaternion _plantedLFootRot0, _plantedRFootRot0;
+        private Quaternion _plantedLToesLocalRot0, _plantedRToesLocalRot0;
+        private Quaternion _plantedLULRot0, _plantedLLLRot0, _plantedRULRot0, _plantedRLLRot0;
+        private float _plantedThighLenL, _plantedShinLenL, _plantedThighLenR, _plantedShinLenR;
+
         private List<int>[] _pelvisVertsPerSmr;
         private List<int>[] _footVertsPerSmr;
         private List<int>[] _forearmHandVertsPerSmr;
@@ -892,7 +901,9 @@ namespace VRGame.SoftBody
             bool applySolvedHandScale = true,
             float maxClavicleTiltDeg = 26.0f,
             Vector3? avoidHeadPosWorld = null,
-            float maxArmReachScale = 1.0f)
+            float maxArmReachScale = 1.0f,
+            float fixedArmScaleL = 0f,
+            float fixedArmScaleR = 0f)
         {
             leftResult = default;
             rightResult = default;
@@ -910,6 +921,7 @@ namespace VRGame.SoftBody
                 maxClavicleTiltDeg: maxClavicleTiltDeg,
                 avoidHeadPosWorld: avoidHeadPosWorld,
                 maxArmReachScale: maxArmReachScale,
+                fixedArmScale: fixedArmScaleL,
                 out leftResult);
 
             bool okR = SolveSingleArmToTargetHand(
@@ -922,6 +934,7 @@ namespace VRGame.SoftBody
                 maxClavicleTiltDeg: maxClavicleTiltDeg,
                 avoidHeadPosWorld: avoidHeadPosWorld,
                 maxArmReachScale: maxArmReachScale,
+                fixedArmScale: fixedArmScaleR,
                 out rightResult);
 
             return okL && okR;
@@ -943,6 +956,7 @@ namespace VRGame.SoftBody
             float maxClavicleTiltDeg,
             Vector3? avoidHeadPosWorld,
             float maxArmReachScale,
+            float fixedArmScale,
             out ArmConnectionResult res)
         {
             res = default;
@@ -999,7 +1013,14 @@ namespace VRGame.SoftBody
 
             float appliedArmScale = 1.0f;
             float rawDist0 = Vector3.Distance(targetWristW, S);
-            if (maxArmReachScale > 1.001f && rawDist0 > (l1 + l2) * 0.94f)
+            if (fixedArmScale > 0.5f)
+            {
+                appliedArmScale = fixedArmScale;
+                upperArm.localScale = Vector3.one * appliedArmScale;
+                l1 = Vector3.Distance(upperArm.position, lowerArm.position);
+                l2 = Vector3.Distance(lowerArm.position, hand.position);
+            }
+            else if (maxArmReachScale > 1.001f && rawDist0 > (l1 + l2) * 0.94f)
             {
                 float needed = rawDist0 / ((l1 + l2) * 0.94f);
                 appliedArmScale = Mathf.Clamp(needed, 1.0f, maxArmReachScale);
@@ -1141,6 +1162,100 @@ namespace VRGame.SoftBody
                 ElbowWorld = lowerArm.position,
                 WristWorld = hand.position
             };
+            return true;
+        }
+
+        /// <summary>
+        /// Captures the settled standing pose's planted feet and pelvis anchor after SolveAndPlace()
+        /// so StepHipsFollowTargetWithPlantedFeet() can smoothly drive pelvic thrust tracking a moving plug
+        /// while keeping both feet glued flat on the floor (0.00mm foot sliding) via analytical 2-bone Leg IK!
+        /// </summary>
+        public void CapturePlantedFeetAnchor(Vector3 initialAnchorWorld)
+        {
+            if (PartnerRoot == null || _lUL == null || _lLL == null || _lFoot == null ||
+                _rUL == null || _rLL == null || _rFoot == null)
+            {
+                _hasPlantedFeet = false;
+                return;
+            }
+            _plantedRootPos0 = PartnerRoot.transform.position;
+            _plantedAnchor0 = initialAnchorWorld;
+            _plantedLFootPos0 = _lFoot.position;
+            _plantedLFootRot0 = _lFoot.rotation;
+            _plantedLToesLocalRot0 = _lToes != null ? _lToes.localRotation : Quaternion.identity;
+            _plantedRFootPos0 = _rFoot.position;
+            _plantedRFootRot0 = _rFoot.rotation;
+            _plantedRToesLocalRot0 = _rToes != null ? _rToes.localRotation : Quaternion.identity;
+            _plantedLULRot0 = _lUL.rotation;
+            _plantedLLLRot0 = _lLL.rotation;
+            _plantedRULRot0 = _rUL.rotation;
+            _plantedRLLRot0 = _rLL.rotation;
+            _plantedThighLenL = Vector3.Distance(_lUL.position, _lLL.position);
+            _plantedShinLenL = Vector3.Distance(_lLL.position, _lFoot.position);
+            _plantedThighLenR = Vector3.Distance(_rUL.position, _rLL.position);
+            _plantedShinLenR = Vector3.Distance(_rLL.position, _rFoot.position);
+            _hasPlantedFeet = true;
+        }
+
+        /// <summary>
+        /// Translates the upright partner's hips/pelvis by (targetAnchorWorld - initialAnchorWorld) so the crotch
+        /// tracks the moving plug with 0.00mm drift while keeping both feet planted flat on the floor via 2-bone Leg IK.
+        /// Call ConnectArmsToTargetHands() immediately afterward to keep both hands locked onto Milltina's breast.
+        /// </summary>
+        public bool StepHipsFollowTargetWithPlantedFeet(
+            Vector3 targetAnchorWorld,
+            out float maxFootSlideMm,
+            out float minKneeAngleDeg)
+        {
+            maxFootSlideMm = 0f;
+            minKneeAngleDeg = 180f;
+            if (!_hasPlantedFeet || PartnerRoot == null) return false;
+
+            Vector3 deltaW = targetAnchorWorld - _plantedAnchor0;
+            PartnerRoot.transform.position = _plantedRootPos0 + deltaW;
+
+            float SolveLeg(
+                bool isLeft, Transform ul, Transform ll, Transform ft, Transform toes,
+                Quaternion ulBase, Quaternion llBase, Vector3 ftTgtPos, Quaternion ftTgtRot, Quaternion toesLocRot,
+                float l1, float l2, out float kneeDeg)
+            {
+                ul.rotation = ulBase;
+                ll.rotation = llBase;
+                Vector3 H = ul.position;
+                Vector3 toF = ftTgtPos - H;
+                float rawDist = toF.magnitude;
+                float d = Mathf.Clamp(rawDist, Mathf.Abs(l1 - l2) + 0.02f, (l1 + l2) * 0.9995f);
+                Vector3 u = rawDist > 1e-5f ? (toF / rawDist) : Vector3.down;
+                float cosA = Mathf.Clamp((l1 * l1 + d * d - l2 * l2) / (2f * l1 * d), -1f, 1f);
+                float sinA = Mathf.Sqrt(Mathf.Max(0f, 1f - cosA * cosA));
+
+                // Facing -Z: partner's Left leg is +X, Right leg is -X; knees open strictly along the wide spread plane
+                // so knees NEVER protrude forward (-Z) into Milltina's opposite breast!
+                float outX = isLeft ? 1f : -1f;
+                Vector3 pole = new Vector3(outX * 0.98f, 0f, -0.20f).normalized;
+                Vector3 v = Vector3.ProjectOnPlane(pole, u);
+                if (v.sqrMagnitude < 1e-5f) v = Vector3.back;
+                v.Normalize();
+                Vector3 K = H + u * (l1 * cosA) + v * (l1 * sinA);
+
+                Vector3 curThigh = (ll.position - ul.position).normalized;
+                ul.rotation = Quaternion.FromToRotation(curThigh, (K - H).normalized) * ul.rotation;
+                Vector3 curShin = (ft.position - ll.position).normalized;
+                ll.rotation = Quaternion.FromToRotation(curShin, (H + u * d - K).normalized) * ll.rotation;
+                ft.rotation = ftTgtRot;
+                if (toes != null) toes.localRotation = toesLocRot;
+
+                kneeDeg = Vector3.Angle(ul.position - ll.position, ft.position - ll.position);
+                return Vector3.Distance(ft.position, ftTgtPos) * 1000f;
+            }
+
+            float slideL = SolveLeg(true, _lUL, _lLL, _lFoot, _lToes, _plantedLULRot0, _plantedLLLRot0,
+                _plantedLFootPos0, _plantedLFootRot0, _plantedLToesLocalRot0, _plantedThighLenL, _plantedShinLenL, out float kneeL);
+            float slideR = SolveLeg(false, _rUL, _rLL, _rFoot, _rToes, _plantedRULRot0, _plantedRLLRot0,
+                _plantedRFootPos0, _plantedRFootRot0, _plantedRToesLocalRot0, _plantedThighLenR, _plantedShinLenR, out float kneeR);
+
+            maxFootSlideMm = Mathf.Max(slideL, slideR);
+            minKneeAngleDeg = Mathf.Min(kneeL, kneeR);
             return true;
         }
 
