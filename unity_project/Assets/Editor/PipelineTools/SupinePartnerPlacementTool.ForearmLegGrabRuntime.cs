@@ -264,9 +264,9 @@ namespace VRGame.Editor.PipelineTools
                         //   - Cow0/Cow100: half forward droop/stretch vs v06; PlusXL: keeps rich forward droop
                         bool isPlusXLShape = ctrl.bodyShape == MilltinaNoBraBodyShape.NoBra_Big100_Cow100_PlusXL;
                         bool isCow0Shape = ctrl.bodyShape == MilltinaNoBraBodyShape.NoBra_Big100_Cow0;
-                        float vFwdStretch = isPlusXLShape ? 0.16f : 0.095f;
-                        float vFwdSlideM = isPlusXLShape ? 0.014f : (isCow0Shape ? 0.009f : 0.008f);
-                        float vDroopPitchDeg = isPlusXLShape ? 4.5f : 2.5f;
+                        float vFwdStretch = isPlusXLShape ? 0.105f : 0.095f;
+                        float vFwdSlideM = isPlusXLShape ? 0.0095f : (isCow0Shape ? 0.009f : 0.008f);
+                        float vDroopPitchDeg = isPlusXLShape ? 3.0f : 2.5f;
                         float vInwardGatherM = isPlusXLShape ? 0.011f : (isCow0Shape ? 0.011f : 0.009f);
                         float vInwardYawDeg = isPlusXLShape ? 25.0f : (isCow0Shape ? 20.0f : 18.0f);
                         float vMinSepScale = isPlusXLShape ? 0.72f : (isCow0Shape ? 0.77f : 0.78f);

@@ -17020,9 +17020,9 @@ MonoBehaviour:
     undersideSquishMarginMeters: 0.002
     undersideSquishSpreadBulge: 0.65
     undersideSquishShadeDepth: 0.28
-    breastForwardStretch: 0.16
-    breastForwardSlideMeters: 0.014
-    breastDroopPitchDeg: 4.5
+    breastForwardStretch: 0.105
+    breastForwardSlideMeters: 0.0095
+    breastDroopPitchDeg: 3
     breastInwardGatherMeters: 0.011
     breastInwardYawDeg: 25
     breastMinSepScale: 0.72
