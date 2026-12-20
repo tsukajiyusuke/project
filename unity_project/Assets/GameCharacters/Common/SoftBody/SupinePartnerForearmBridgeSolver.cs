@@ -2516,7 +2516,7 @@ namespace VRGame.SoftBody
                 float wristWrapRad = (cfg.GrabWrapDeg - arcStepDeg) * Mathf.Deg2Rad;
                 Vector3 wristRadialOut = (Mathf.Cos(wristWrapRad) * downPerp + Mathf.Sin(wristWrapRad) * outPerp).normalized;
                 float rSkinAtWrist = MeasureThighSurfaceRadius(thighA, thighB, thighCenter, wristRadialOut, thighVerts, fallbackR);
-                targetWristPos = thighCenter + wristRadialOut * (rSkinAtWrist + cfg.PalmHalfThicknessM + 0.007f);
+                targetWristPos = thighCenter + wristRadialOut * (rSkinAtWrist + cfg.PalmHalfThicknessM + 0.016f);
             }
             else
             {
@@ -2663,7 +2663,34 @@ namespace VRGame.SoftBody
 
                 Quaternion curBasis = Quaternion.LookRotation(curFinger, curPalmIn);
                 Quaternion tgtBasis = Quaternion.LookRotation(targetFingerDir, targetPalmIn);
-                hand.rotation = tgtBasis * Quaternion.Inverse(curBasis) * hand.rotation;
+                Quaternion solvedHandWorldRot = tgtBasis * Quaternion.Inverse(curBasis) * hand.rotation;
+                hand.rotation = solvedHandWorldRot;
+
+                // Distribute 70% of forearm-axis roll twist from wrist into lowerArm so wrist never twists like a wrung cloth
+                if (lowerArm != null)
+                {
+                    Quaternion relLocal = Quaternion.Inverse(lowerArm.rotation) * solvedHandWorldRot;
+                    Vector3 localForearmAxis = Quaternion.Inverse(lowerArm.rotation) * newForearmDir;
+                    if (localForearmAxis.sqrMagnitude > 1e-6f)
+                    {
+                        localForearmAxis.Normalize();
+                        Vector3 qv = new Vector3(relLocal.x, relLocal.y, relLocal.z);
+                        Vector3 proj = Vector3.Project(qv, localForearmAxis);
+                        Quaternion twistQ = new Quaternion(proj.x, proj.y, proj.z, relLocal.w);
+                        float mag = Mathf.Sqrt(twistQ.x * twistQ.x + twistQ.y * twistQ.y + twistQ.z * twistQ.z + twistQ.w * twistQ.w);
+                        if (mag > 1e-5f)
+                        {
+                            twistQ.x /= mag; twistQ.y /= mag; twistQ.z /= mag; twistQ.w /= mag;
+                            if (twistQ.w < 0f) { twistQ.x = -twistQ.x; twistQ.y = -twistQ.y; twistQ.z = -twistQ.z; twistQ.w = -twistQ.w; }
+                            twistQ.ToAngleAxis(out float twistAngleDeg, out Vector3 twistAxisLocal);
+                            if (twistAngleDeg > 180f) twistAngleDeg -= 360f;
+                            float sign = Vector3.Dot(twistAxisLocal, localForearmAxis) >= 0f ? 1f : -1f;
+                            float shareDeg = Mathf.Clamp(sign * twistAngleDeg * 0.70f, -65f, 65f);
+                            lowerArm.rotation = Quaternion.AngleAxis(shareDeg, newForearmDir) * lowerArm.rotation;
+                            hand.rotation = solvedHandWorldRot;
+                        }
+                    }
+                }
 
                 // Pull knuckle row (finger roots / MiddleProximal) flush onto the curved thigh skin surface
                 // so the finger roots never float away from the thigh along the flat tangent!
@@ -2725,8 +2752,8 @@ namespace VRGame.SoftBody
             eCand = S + u * (l1 * cosA) + vCand * (l1 * sinA);
             score = float.NegativeInfinity;
 
-            if (sideSign * eCand.x < 0.080f) return false;
-            if (eCand.y > S.y - 0.02f) return false;
+            if (sideSign * eCand.x < (wrapUpFromUnder ? 0.062f : 0.080f)) return false;
+            if (eCand.y > S.y - (wrapUpFromUnder ? 0.08f : 0.02f)) return false;
 
             float minClearMm = float.MaxValue;
             float underThighPenalty = 0f;
@@ -2780,9 +2807,9 @@ namespace VRGame.SoftBody
             float wbDeg = fTan.sqrMagnitude > 1e-4f ? Vector3.Angle(fDir, fTan.normalized) : 90f;
 
             float clearTerm = minClearMm < 0f ? (minClearMm * 18.0f) : (Mathf.Min(minClearMm, 12f) * 3.0f);
-            float outwardBonus = Mathf.Clamp(sideSign * eCand.x, 0f, 0.35f) * 15f;
-            float highElbowPen = wrapUpFromUnder ? Mathf.Max(0f, eCand.y - 0.34f) * 60f : Mathf.Max(0f, eCand.y - 0.42f) * 40f;
-            score = clearTerm + outwardBonus - underThighPenalty - wbDeg * 0.25f - highElbowPen;
+            float outwardBonus = wrapUpFromUnder ? 0f : (Mathf.Clamp(sideSign * eCand.x, 0f, 0.35f) * 15f);
+            float highElbowPen = wrapUpFromUnder ? Mathf.Max(0f, eCand.y - 0.28f) * 80f : Mathf.Max(0f, eCand.y - 0.42f) * 40f;
+            score = clearTerm + outwardBonus - underThighPenalty - wbDeg * 0.45f - highElbowPen;
             return true;
         }
 
@@ -2801,7 +2828,7 @@ namespace VRGame.SoftBody
                 if (Mathf.Abs(along) > 0.030f) continue;
                 Vector3 radVec = rel - thighDir * along;
                 float rLen = radVec.magnitude;
-                if (rLen < 0.02f || rLen > 0.145f) continue;
+                if (rLen < 0.02f || rLen > 0.108f) continue;
                 if (Vector3.Dot(radVec / rLen, radialOutDir) > 0.85f)
                 {
                     hits++;

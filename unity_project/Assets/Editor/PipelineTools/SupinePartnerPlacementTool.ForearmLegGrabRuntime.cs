@@ -58,11 +58,11 @@ namespace VRGame.Editor.PipelineTools
                 const float effectiveLiftM = liftCm * 0.01f * strokeCap;
                 const int keyframeCount = 25; // 24 intervals + closing frame (index 0 == index 24)
 
-                float plugHeadwardShiftM = float.Parse(GetArg(args, "-plugHeadwardShiftCm", "4.0"), CultureInfo.InvariantCulture) * 0.01f;
+                float plugHeadwardShiftM = float.Parse(GetArg(args, "-plugHeadwardShiftCm", "7.0"), CultureInfo.InvariantCulture) * 0.01f;
                 float plugMinAxisZ = float.Parse(GetArg(args, "-plugMinAxisZ", "0.05"), CultureInfo.InvariantCulture);
-                float footSpreadHalfX = float.Parse(GetArg(args, "-footSpreadHalfX", "0.205"), CultureInfo.InvariantCulture);
-                float kneeOutwardDeg = float.Parse(GetArg(args, "-kneeOutwardDeg", "22.0"), CultureInfo.InvariantCulture);
-                float kneeOutwardHighDeg = float.Parse(GetArg(args, "-kneeOutwardHighDeg", "10.0"), CultureInfo.InvariantCulture);
+                float footSpreadHalfX = float.Parse(GetArg(args, "-footSpreadHalfX", "0.275"), CultureInfo.InvariantCulture);
+                float kneeOutwardDeg = float.Parse(GetArg(args, "-kneeOutwardDeg", "10.0"), CultureInfo.InvariantCulture);
+                float kneeOutwardHighDeg = float.Parse(GetArg(args, "-kneeOutwardHighDeg", "2.0"), CultureInfo.InvariantCulture);
                 bool unifyPartnerAcrossVariants = !string.Equals(GetArg(args, "-unifyPartner", "true"), "false", StringComparison.OrdinalIgnoreCase);
                 bool rebakeClip = !string.Equals(GetArg(args, "-rebakeClip", "true"), "false", StringComparison.OrdinalIgnoreCase);
 
@@ -74,6 +74,8 @@ namespace VRGame.Editor.PipelineTools
                 bool hasUnifiedPlug = false;
 
                 var calibratedAll = new ForearmLegGrabVariantCalibration[3];
+                ForearmLegGrabSampleFrame[] unifiedPartnerFrames = null;
+                Vector3 unifiedPartnerScale = Vector3.one;
                 int passCount = 0;
 
                 for (int vIdx = 0; vIdx < 3; vIdx++)
@@ -166,6 +168,7 @@ namespace VRGame.Editor.PipelineTools
                         var cfg = SupinePartnerForearmBridgeSolver.Config.Default;
                         cfg.PlugBaseEmbedMeters = plugBaseEmbed;
                         cfg.FootSpreadHalfX = footSpreadHalfX;
+                        cfg.FootZOffsetFromElbow = -0.045f + plugHeadwardShiftM;
                         cfg.KneeOutwardDeg = kneeOutwardDeg;
                         cfg.KneeOutwardHighDeg = kneeOutwardHighDeg;
                         cfg.UseTargetPlugAnchor = true;
@@ -225,12 +228,12 @@ namespace VRGame.Editor.PipelineTools
                         var rawWaistY = new float[keyframeCount - 1];
                         var frames = new ForearmLegGrabSampleFrame[keyframeCount];
                         var grabCfg = SupinePartnerForearmBridgeSolver.ThighGrabConfig.Default;
-                        grabCfg.WrapUpFromUnder = false;
-                        grabCfg.GrabThighT = 0.48f;
-                        grabCfg.GrabWrapDeg = 96f;
-                        grabCfg.PalmHalfThicknessM = 0.024f;
-                        grabCfg.FingerRadiusM = 0.014f;
-                        grabCfg.ThumbRadiusM = 0.016f;
+                        grabCfg.WrapUpFromUnder = true;
+                        grabCfg.GrabThighT = 0.44f;
+                        grabCfg.GrabWrapDeg = 28f;
+                        grabCfg.PalmHalfThicknessM = 0.026f;
+                        grabCfg.FingerRadiusM = 0.023f;
+                        grabCfg.ThumbRadiusM = 0.024f;
                         grabCfg.ShoulderOutDeg = 0f;
                         grabCfg.ShoulderDownDeg = 0f;
 
@@ -323,17 +326,46 @@ namespace VRGame.Editor.PipelineTools
 
                         // Optional synchronized re-bake of Milltina's upper-limb muscles in PZ1_Seiza_008_ForearmLegGrab.anim
                         // on Cow100 (vIdx==0) so Milltina's arms/hands match the adjusted partner thigh positions exactly!
-                        if (!diagnoseOnly && rebakeClip && vIdx == 0)
+                        if (rebakeClip && vIdx == 0)
                         {
-                            RebakeForearmLegGrabUpperLimbsInPlace(
-                                animator, srcClip, solver, grabCfg, effectiveLiftM, strokeCycles, ApprovedForearmLegGrabClipPath);
+                            if (!diagnoseOnly)
+                                RebakeForearmLegGrabUpperLimbsInPlace(
+                                    animator, srcClip, solver, grabCfg, effectiveLiftM, strokeCycles, ApprovedForearmLegGrabClipPath);
+                            else
+                                DiagnoseForearmLegGrabUpperLimbsOnly(
+                                    animator, srcClip, solver, grabCfg, effectiveLiftM, strokeCycles);
+                        }
+
+                        // When unifying partner across variants, copy v0's exact partner & plug keyframes onto v1/v2
+                        // (keeping each variant's own breast-height supportSurfaceLocalY) so Milltina's shared clip
+                        // matches the partner's legs to 0.000mm across all 3 variants!
+                        if (unifyPartnerAcrossVariants)
+                        {
+                            if (vIdx == 0)
+                            {
+                                unifiedPartnerFrames = frames;
+                                unifiedPartnerScale = spawnRes.Instance.transform.localScale;
+                            }
+                            else if (unifiedPartnerFrames != null && unifiedPartnerFrames.Length == frames.Length)
+                            {
+                                for (int ki = 0; ki < frames.Length; ki++)
+                                {
+                                    frames[ki].partnerRootLocalPos = unifiedPartnerFrames[ki].partnerRootLocalPos;
+                                    frames[ki].partnerRootLocalRot = unifiedPartnerFrames[ki].partnerRootLocalRot;
+                                    frames[ki].hipsLocalPos = unifiedPartnerFrames[ki].hipsLocalPos;
+                                    frames[ki].bodyBoneLocalRots = (Quaternion[])unifiedPartnerFrames[ki].bodyBoneLocalRots.Clone();
+                                    frames[ki].plugBaseLocal = unifiedPartnerFrames[ki].plugBaseLocal;
+                                    frames[ki].plugAxisLocal = unifiedPartnerFrames[ki].plugAxisLocal;
+                                    frames[ki].plugRotLocal = unifiedPartnerFrames[ki].plugRotLocal;
+                                }
+                            }
                         }
 
                         calibratedAll[vIdx] = new ForearmLegGrabVariantCalibration
                         {
                             variantIndex = vIdx,
                             variantName = vTag,
-                            partnerRootLocalScale = spawnRes.Instance.transform.localScale,
+                            partnerRootLocalScale = (unifyPartnerAcrossVariants && vIdx > 0) ? unifiedPartnerScale : spawnRes.Instance.transform.localScale,
                             plugLengthMeters = refPlugLen,
                             plugRadiusMeters = refPlugRad,
                             plugBreastPushGain = 0.22f,
@@ -1244,6 +1276,7 @@ namespace VRGame.Editor.PipelineTools
 
                 float worstForearmClearMm = float.MaxValue;
                 float minPalmClearMm = float.MaxValue;
+                float maxWristBendDeg = 0f;
                 for (int f = 0; f <= numIntervals; f++)
                 {
                     float u = (float)f / numIntervals;
@@ -1255,16 +1288,33 @@ namespace VRGame.Editor.PipelineTools
                         ? 0f
                         : (0.5f * (1f - Mathf.Cos(2f * Mathf.PI * strokeCycles * u)));
                     solver.StepLegGrabLiftPose(animator, lift01, effectiveLiftM, grabCfg, out var gd);
+                    if (f == 0)
+                    {
+                        Transform mLS = animator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+                        Transform pRUL = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.RightUpperLeg);
+                        Transform pRLL = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.RightLowerLeg);
+                        Transform pRFt = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.RightFoot);
+                        Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                            "FOREARM_CALIB_GEOM_F0: S=({0:F3},{1:F3},{2:F3}) E=({3:F3},{4:F3},{5:F3}) W=({6:F3},{7:F3},{8:F3}) | ThighA=({9:F3},{10:F3},{11:F3}) Knee=({12:F3},{13:F3},{14:F3}) Foot=({15:F3},{16:F3},{17:F3}) | LClear={18:F1}mm LWristBend={19:F1}deg",
+                            mLS.position.x, mLS.position.y, mLS.position.z,
+                            gd.LeftElbowWorld.x, gd.LeftElbowWorld.y, gd.LeftElbowWorld.z,
+                            gd.LeftHandWorld.x, gd.LeftHandWorld.y, gd.LeftHandWorld.z,
+                            pRUL.position.x, pRUL.position.y, pRUL.position.z,
+                            pRLL.position.x, pRLL.position.y, pRLL.position.z,
+                            pRFt.position.x, pRFt.position.y, pRFt.position.z,
+                            gd.LeftForearmMinClearMm, gd.LeftWristBendDeg));
+                    }
                     worstForearmClearMm = Mathf.Min(worstForearmClearMm, Mathf.Min(gd.LeftForearmMinClearMm, gd.RightForearmMinClearMm));
                     minPalmClearMm = Mathf.Min(minPalmClearMm, Mathf.Min(gd.LeftPalmToThighSurfaceMm, gd.RightPalmToThighSurfaceMm));
+                    maxWristBendDeg = Mathf.Max(maxWristBendDeg, Mathf.Max(gd.LeftWristBendDeg, gd.RightWristBendDeg));
 
                     poseHandler.GetHumanPose(ref hp);
                     for (int m = 0; m < muscleCount; m++)
                         sampledMuscles[f, m] = hp.muscles[m];
                 }
                 Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                    "FOREARM_CALIB_GRAB_SOLVER: WorstForearmClear={0:F1}mm MinPalmClear={1:F1}mm",
-                    worstForearmClearMm, minPalmClearMm));
+                    "FOREARM_CALIB_GRAB_SOLVER: WorstForearmClear={0:F1}mm MinPalmClear={1:F1}mm MaxWristBend={2:F1}deg",
+                    worstForearmClearMm, minPalmClearMm, maxWristBendDeg));
             }
             finally
             {
@@ -1293,6 +1343,62 @@ namespace VRGame.Editor.PipelineTools
             EditorUtility.SetDirty(srcClip);
             AssetDatabase.SaveAssets();
             Debug.Log($"FOREARM_CALIB_REBAKE: Updated upper-limb curves in place on {dstClipAssetPath} ({numIntervals + 1} keys @ {fps:F0}fps)");
+        }
+
+        private static void DiagnoseForearmLegGrabUpperLimbsOnly(
+            Animator animator,
+            AnimationClip srcClip,
+            SupinePartnerForearmBridgeSolver solver,
+            SupinePartnerForearmBridgeSolver.ThighGrabConfig grabCfg,
+            float effectiveLiftM,
+            float strokeCycles)
+        {
+            var graph = PlayableGraph.Create("DiagForearmLegGrabUpperLimbs");
+            try
+            {
+                graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+                var aOut = AnimationPlayableOutput.Create(graph, "Anim", animator);
+                var aPlay = AnimationClipPlayable.Create(graph, srcClip);
+                aPlay.SetApplyFootIK(true);
+                aPlay.SetApplyPlayableIK(false);
+                aOut.SetSourcePlayable(aPlay);
+                graph.Play();
+                float worstClear = float.MaxValue, minPalm = float.MaxValue, maxWB = 0f;
+                for (int f = 0; f <= 24; f++)
+                {
+                    float u = f / 24f;
+                    aPlay.SetTime((u / strokeCycles) * srcClip.length);
+                    graph.Evaluate(0f);
+                    float lift01 = 0.5f * (1f - Mathf.Cos(2f * Mathf.PI * u));
+                    solver.StepLegGrabLiftPose(animator, lift01, effectiveLiftM, grabCfg, out var gd);
+                    if (f == 0 || f == 12)
+                    {
+                        Transform mLS = animator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+                        Transform pRUL = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.RightUpperLeg);
+                        Transform pRLL = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.RightLowerLeg);
+                        Transform pRFt = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.RightFoot);
+                        Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                            "FOREARM_CALIB_GEOM_F{20}: S=({0:F3},{1:F3},{2:F3}) E=({3:F3},{4:F3},{5:F3}) W=({6:F3},{7:F3},{8:F3}) | ThighA=({9:F3},{10:F3},{11:F3}) Knee=({12:F3},{13:F3},{14:F3}) Foot=({15:F3},{16:F3},{17:F3}) | LClear={18:F1}mm LWristBend={19:F1}deg",
+                            mLS.position.x, mLS.position.y, mLS.position.z,
+                            gd.LeftElbowWorld.x, gd.LeftElbowWorld.y, gd.LeftElbowWorld.z,
+                            gd.LeftHandWorld.x, gd.LeftHandWorld.y, gd.LeftHandWorld.z,
+                            pRUL.position.x, pRUL.position.y, pRUL.position.z,
+                            pRLL.position.x, pRLL.position.y, pRLL.position.z,
+                            pRFt.position.x, pRFt.position.y, pRFt.position.z,
+                            gd.LeftForearmMinClearMm, gd.LeftWristBendDeg, f));
+                    }
+                    worstClear = Mathf.Min(worstClear, Mathf.Min(gd.LeftForearmMinClearMm, gd.RightForearmMinClearMm));
+                    minPalm = Mathf.Min(minPalm, Mathf.Min(gd.LeftPalmToThighSurfaceMm, gd.RightPalmToThighSurfaceMm));
+                    maxWB = Mathf.Max(maxWB, Mathf.Max(gd.LeftWristBendDeg, gd.RightWristBendDeg));
+                }
+                Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                    "FOREARM_CALIB_GRAB_SOLVER: WorstForearmClear={0:F1}mm MinPalmClear={1:F1}mm MaxWristBend={2:F1}deg",
+                    worstClear, minPalm, maxWB));
+            }
+            finally
+            {
+                if (graph.IsValid()) graph.Destroy();
+            }
         }
 
         private static string ClassifyPartnerLegBone(
