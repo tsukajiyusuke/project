@@ -31,11 +31,11 @@ namespace VRGame.UI
         [SerializeField] private float vrCanvasScale = 0.0008f;
         [SerializeField] private bool repositionOnOpenInVr = true;
 
-        [Header("PC Fixed Screen-Space Overlay Layout (No Grip Bar)")]
+        [Header("PC Fixed Screen-Space Overlay Layout (No Grip Bar, Large Left-Docked)")]
         [SerializeField] private bool useFixedOverlayInPcMode = true;
         [SerializeField] private Vector2 pcReferenceResolution = new Vector2(1920f, 1080f);
-        [SerializeField] private float pcPanelScale = 0.62f;
-        [SerializeField] private Vector2 pcRightCenterMargin = new Vector2(-36f, 0f);
+        [SerializeField] private float pcPanelScale = 0.85f;
+        [SerializeField] private Vector2 pcLeftCenterMargin = new Vector2(36f, 0f);
 
         [Header("Footer Hint UI")]
         [SerializeField] private TMP_Text footerBadgeText;
@@ -167,11 +167,11 @@ namespace VRGame.UI
 
                 if (mainPanelRect != null)
                 {
-                    mainPanelRect.anchorMin = new Vector2(1f, 0.5f);
-                    mainPanelRect.anchorMax = new Vector2(1f, 0.5f);
-                    mainPanelRect.pivot = new Vector2(1f, 0.5f);
+                    mainPanelRect.anchorMin = new Vector2(0f, 0.5f);
+                    mainPanelRect.anchorMax = new Vector2(0f, 0.5f);
+                    mainPanelRect.pivot = new Vector2(0f, 0.5f);
                     mainPanelRect.sizeDelta = new Vector2(1120f, 704f);
-                    mainPanelRect.anchoredPosition = pcRightCenterMargin;
+                    mainPanelRect.anchoredPosition = pcLeftCenterMargin;
                     mainPanelRect.localScale = Vector3.one * pcPanelScale;
                     mainPanelRect.localRotation = Quaternion.identity;
                 }

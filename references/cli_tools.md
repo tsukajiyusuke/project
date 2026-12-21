@@ -194,9 +194,9 @@ python scripts/anim_curve_stats.py unity_project/Assets/GameCharacters/Common/Mo
 | `UI/Scripts/SettingsMenuController.cs` | ~501 | 4タブ切替＋Tab 0「シーン・モーション」（5シーン切替時暗転フェード・同シーン内モーション切替時滑らか S 字補間・0..240 実往復 BPM ゲージ→`MotionSpeed` 駆動・`CharacterFaceExpressionController.SetSceneMode` 連動） |
 | `UI/Scripts/SettingsMenuGripHandle.cs` | ~152 | 上部グリップ領域の VR レイ/ポークドラッグ移動・カメラ正対・ホバー/ドラッグ時ゴールドハイライト制御（PC 版は自動非表示） |
 | `UI/Scripts/BpmGaugeControl.cs` | ~203 | VRレイ/ポーク＆PCマウスドラッグ/ホイール両対応 0..240 BPM 半円アナログゲージ＋針回転＋リセット制御 |
-| `UI/Scripts/SettingsMenuInputAndPlacement.cs` | ~276 | OpenXR 左スティック押し込み / PC `Tab`/`Esc` 開閉・VR 時 World Space（上部グリップ有）⇄ PC 時固定 Screen-Space Overlay（グリップ無・右側固定）自動切替＆フッター案内切替 |
+| `UI/Scripts/SettingsMenuInputAndPlacement.cs` | ~276 | OpenXR 左スティック押し込み / PC `Tab`/`Esc` 開閉・VR 時 World Space（上部グリップ有）⇄ PC 時固定 Screen-Space Overlay（グリップ無・左側大型固定 `scale=0.85`）自動切替＆フッター案内切替 |
 | `UI/Scripts/SettingsUiSceneCatalog.cs` | ~179 | 5シーン/21ステート＆実往復数ベース BPM→`MotionSpeed` 変換設定 `ScriptableObject` |
 | `UI/Scripts/DesktopOrbitCameraRig.cs` | ~263 | 非VR（通常PC）専用カメラリグ（初期モード＝新規モデル目線1人称 POV・`1`/`R` で目線復帰、`2`/`3` で3人称オービット切替・VR時は自動休止＆`TrackedPoseDriver`協調） |
 | `UI/Scripts/PartnerEyeViewpointController.cs` | ~281 | `[DefaultExecutionOrder(12800)]` 起動時＆シーン切替（暗転中）に新規モデル `Head`/`Neck` 目線へ VR/PC カメラを配置し、再生中は全モーション完全固定（揺れゼロ） |
-| `UI/Scripts/MotionTransitionPoseBlender.cs` | ~172 | `[DefaultExecutionOrder(12550)]` 同シーン内モーション切替時の最終 IK/SoftBody 後 57 ボーン S 字滑らか補間（`0.45s`・クロスブリードゼロ・GPZ 同期追従） |
+| `UI/Scripts/MotionTransitionPoseBlender.cs` | ~264 | `[DefaultExecutionOrder(12550)]` 同シーン内モーション切替時の Milltina 59 ボーン＋新規モデル全 Humanoid ボーン（コントローラ跨ぎ `Lap M1..7 ↔ M8` 含む）S 字滑らか補間（`0.45s`・クロスブリードゼロ・GPZ 同期追従） |
 | `UI/Scripts/SceneTransitionFader.cs` | ~209 | PC（ScreenSpaceOverlay）＆ VR（HMD 近接 WorldSpace カーテン）両対応のシーン切替暗転フェード制御 |

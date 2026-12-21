@@ -397,6 +397,29 @@ namespace VRGame.Editor.PipelineTools
                 staticCamLockedOk = trackProp != null && !trackProp.boolValue;
             }
 
+            // Verify Lap M1..M7 partner legs locked to Motion 1
+            var seizaPartner = anim.GetComponent<SeizaSupinePartnerController>();
+            bool lapLegsLockedM1Ok = seizaPartner != null && seizaPartner.lockPartnerLegsToMotion1;
+
+            // Verify PC mode places Settings UI large on the left side without TopGripBar
+            bool pcLeftLargeUiOk = false;
+            if (inputPlace != null && uiCanvas != null)
+            {
+                inputPlace.ApplyModeLayout(vrActive: false);
+                var mainPanelRt = uiCanvas.transform.Find("MainPanel") as RectTransform;
+                var gripObj = uiCanvas.transform.Find("MainPanel/TopGripBar")?.gameObject;
+                pcLeftLargeUiOk =
+                    uiCanvas.renderMode == RenderMode.ScreenSpaceOverlay &&
+                    mainPanelRt != null &&
+                    Mathf.Approximately(mainPanelRt.anchorMin.x, 0f) &&
+                    Mathf.Approximately(mainPanelRt.anchorMax.x, 0f) &&
+                    Mathf.Approximately(mainPanelRt.pivot.x, 0f) &&
+                    mainPanelRt.localScale.x >= 0.80f &&
+                    (gripObj == null || !gripObj.activeSelf);
+                // Restore VR WorldSpace state cleanly after check
+                inputPlace.ApplyModeLayout(vrActive: true);
+            }
+
             bool sceneHealthOk =
                 missingScripts == 0 &&
                 errShaders == 0 &&
@@ -405,6 +428,8 @@ namespace VRGame.Editor.PipelineTools
                 staticCamLockedOk &&
                 smoothBlendOk &&
                 faderOk &&
+                lapLegsLockedM1Ok &&
+                pcLeftLargeUiOk &&
                 hasXrUiInputModule &&
                 xrInputEnabled &&
                 mouseInputEnabled &&
@@ -427,7 +452,8 @@ namespace VRGame.Editor.PipelineTools
                 $"SETTINGS_UI_BLEED_CHECK: ok={bleedCheckOk} worstSrc={worstBleedSource} " +
                 $"maxArmDiff={maxBleedArmMm:F2}mm maxHandDiff={maxBleedHandMm:F2}mm maxBreastDiff={maxBleedBreastMm:F2}mm");
             Debug.Log(
-                $"SETTINGS_UI_TRANSITION_CHECK: staticCamLocked={staticCamLockedOk} smoothBlend={smoothBlendOk}(bones={blendedBones}) sceneFader={faderOk}");
+                $"SETTINGS_UI_TRANSITION_CHECK: staticCamLocked={staticCamLockedOk} smoothBlend={smoothBlendOk}(bones={blendedBones}) " +
+                $"sceneFader={faderOk} lapLegsLockedM1={lapLegsLockedM1Ok} pcLeftLargeUi={pcLeftLargeUiOk}");
 
             Debug.Log(
                 $"SETTINGS_UI_WIRE_DIAG: VERIFY allOk={allOk} states={statesPassed}/{totalStates} faceModes={faceModePassed}/5 " +
@@ -465,7 +491,9 @@ namespace VRGame.Editor.PipelineTools
                 $"\"staticCamLockedOk\":{(staticCamLockedOk ? "true" : "false")}," +
                 $"\"smoothBlendOk\":{(smoothBlendOk ? "true" : "false")}," +
                 $"\"blendedBones\":{blendedBones}," +
-                $"\"sceneFaderOk\":{(faderOk ? "true" : "false")}" +
+                $"\"sceneFaderOk\":{(faderOk ? "true" : "false")}," +
+                $"\"lapLegsLockedM1Ok\":{(lapLegsLockedM1Ok ? "true" : "false")}," +
+                $"\"pcLeftLargeUiOk\":{(pcLeftLargeUiOk ? "true" : "false")}" +
                 "}";
         }
 

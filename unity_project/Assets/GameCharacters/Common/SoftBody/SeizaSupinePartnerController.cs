@@ -113,6 +113,8 @@ namespace VRGame.SoftBody
         public bool autoSpawnPartnerInPlayMode = true;
         [Tooltip("In PlayMode, toggle visual partner mesh visibility (first-person VR mode can set false while keeping unified GPZ plug dent active).")]
         public bool showPartnerMeshInPlayMode = true;
+        [Tooltip("When true, locks the supine partner's leg poses across Lap motions 1..7 (mIdx 0..6) to Motion 1 (mIdx 0) while Motion 8 uses ForearmLegGrab.")]
+        public bool lockPartnerLegsToMotion1 = true;
         [Tooltip("PlayMode root Z shift blend duration in seconds (matches Animator 0.25s crossfade; EditMode/batch stays immediate).")]
         public float rootShiftBlendDuration = 0.25f;
 
@@ -767,14 +769,16 @@ namespace VRGame.SoftBody
                         rig.lastAppliedVariant = vIdx;
                         rig.lastAppliedLegMotion = -1;
                     }
-                    if (rig.lastAppliedLegMotion != mIdx && entry != null && entry.legBonePoses != null && entry.legBonePoses.Length > 0)
+                    int targetLegMotion = lockPartnerLegsToMotion1 ? 0 : mIdx;
+                    var legEntry = lockPartnerLegsToMotion1 ? GetEntry(vIdx, 0) : entry;
+                    if (rig.lastAppliedLegMotion != targetLegMotion && legEntry != null && legEntry.legBonePoses != null && legEntry.legBonePoses.Length > 0)
                     {
-                        for (int i = 0; i < entry.legBonePoses.Length; i++)
+                        for (int i = 0; i < legEntry.legBonePoses.Length; i++)
                         {
-                            if (rig.partnerBones.TryGetValue(entry.legBonePoses[i].bone, out Transform bt) && bt != null)
-                                bt.localRotation = entry.legBonePoses[i].localRotation;
+                            if (rig.partnerBones.TryGetValue(legEntry.legBonePoses[i].bone, out Transform bt) && bt != null)
+                                bt.localRotation = legEntry.legBonePoses[i].localRotation;
                         }
-                        rig.lastAppliedLegMotion = mIdx;
+                        rig.lastAppliedLegMotion = targetLegMotion;
                     }
                 }
             }

@@ -1,6 +1,6 @@
 %YAML 1.1
 %TAG !u! tag:unity3d.com,2011:
---- !u!21 &-6941006187111899845
+--- !u!21 &-8068690199678773986
 Material:
   serializedVersion: 8
   m_ObjectHideFlags: 0
@@ -36,7 +36,7 @@ Material:
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _MainTex:
-        m_Texture: {fileID: -3663892952428318364}
+        m_Texture: {fileID: -7637313541287805139}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _OutlineTex:
@@ -109,7 +109,7 @@ Material:
     - _UnderlayColor: {r: 0, g: 0, b: 0, a: 0.5}
   m_BuildTextureStacks: []
   m_AllowLocking: 1
---- !u!28 &-3663892952428318364
+--- !u!28 &-7637313541287805139
 Texture2D:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -190,7 +190,7 @@ MonoBehaviour:
     m_StrikethroughOffset: 12
     m_StrikethroughThickness: 2.7
     m_TabWidth: 12
-  m_Material: {fileID: -6941006187111899845}
+  m_Material: {fileID: -8068690199678773986}
   m_SourceFontFileGUID: 892800e7bdff50647be4b12501e207a1
   m_CreationSettings:
     sourceFontFileName: 
@@ -218,7 +218,7 @@ MonoBehaviour:
   m_GlyphTable: []
   m_CharacterTable: []
   m_AtlasTextures:
-  - {fileID: -3663892952428318364}
+  - {fileID: -7637313541287805139}
   m_AtlasTextureIndex: 0
   m_IsMultiAtlasTexturesEnabled: 1
   m_GetFontFeatures: 1
