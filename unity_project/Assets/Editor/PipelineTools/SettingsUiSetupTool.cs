@@ -231,12 +231,13 @@ namespace VRGame.Editor.PipelineTools
         private static UiSprites GenerateAllUiSprites(string folder)
         {
             var s = new UiSprites();
-            s.panelFill = WriteRoundedRectSprite($"{folder}/UI_PanelFill.png", 128, 128, 26f, 0f, fillOnly: true, borderSlice: 36);
-            s.panelBorder = WriteRoundedRectSprite($"{folder}/UI_PanelBorder.png", 128, 128, 26f, 2.4f, fillOnly: false, borderSlice: 36);
-            s.pillFill = WriteRoundedRectSprite($"{folder}/UI_PillFill.png", 128, 128, 60f, 0f, fillOnly: true, borderSlice: 62);
-            s.pillBorder = WriteRoundedRectSprite($"{folder}/UI_PillBorder.png", 128, 128, 60f, 2.6f, fillOnly: false, borderSlice: 62);
-            s.buttonFill = WriteRoundedRectSprite($"{folder}/UI_ButtonFill.png", 128, 128, 16f, 0f, fillOnly: true, borderSlice: 24);
-            s.buttonBorder = WriteRoundedRectSprite($"{folder}/UI_ButtonBorder.png", 128, 128, 16f, 2.6f, fillOnly: false, borderSlice: 24);
+            s.panelFill = WriteRoundedRectSprite($"{folder}/UI_PanelFill.png", 128, 128, 26f, 0f, fillOnly: true, borderSliceX: 36, borderSliceY: 36);
+            s.panelBorder = WriteRoundedRectSprite($"{folder}/UI_PanelBorder.png", 128, 128, 26f, 2.4f, fillOnly: false, borderSliceX: 36, borderSliceY: 36);
+            // Pill sprite matches 54px tab height with 2px outer inset & 24px vertical 9-slice border (24+24=48 <= 54px) -> zero vertical border clipping!
+            s.pillFill = WriteRoundedRectSprite($"{folder}/UI_PillFill.png", 128, 56, 25f, 0f, fillOnly: true, borderSliceX: 29, borderSliceY: 24, outerInsetPx: 2.0f);
+            s.pillBorder = WriteRoundedRectSprite($"{folder}/UI_PillBorder.png", 128, 56, 25f, 3.0f, fillOnly: false, borderSliceX: 29, borderSliceY: 24, outerInsetPx: 2.0f);
+            s.buttonFill = WriteRoundedRectSprite($"{folder}/UI_ButtonFill.png", 128, 64, 15f, 0f, fillOnly: true, borderSliceX: 22, borderSliceY: 20, outerInsetPx: 1.5f);
+            s.buttonBorder = WriteRoundedRectSprite($"{folder}/UI_ButtonBorder.png", 128, 64, 15f, 2.6f, fillOnly: false, borderSliceX: 22, borderSliceY: 20, outerInsetPx: 1.5f);
             s.playCircle = WritePlayCircleSprite($"{folder}/UI_PlayCircleIcon.png", 64);
             s.folderIcon = WriteFolderIconSprite($"{folder}/UI_FolderIcon.png", 48);
             s.circleBadge = WriteCircleBadgeSprite($"{folder}/UI_CircleBadge.png", 64);
@@ -246,12 +247,12 @@ namespace VRGame.Editor.PipelineTools
         }
 
         private static Sprite WriteRoundedRectSprite(
-            string assetPath, int w, int h, float radius, float strokeWidth, bool fillOnly, int borderSlice)
+            string assetPath, int w, int h, float radius, float strokeWidth, bool fillOnly, int borderSliceX, int borderSliceY, float outerInsetPx = 1.0f)
         {
             var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
             var pixels = new Color[w * h];
-            float halfW = (w - 2f) * 0.5f;
-            float halfH = (h - 2f) * 0.5f;
+            float halfW = (w - 2f * outerInsetPx) * 0.5f;
+            float halfH = (h - 2f * outerInsetPx) * 0.5f;
             float cx = (w - 1f) * 0.5f;
             float cy = (h - 1f) * 0.5f;
             float r = Mathf.Min(radius, Mathf.Min(halfW, halfH));
@@ -284,7 +285,7 @@ namespace VRGame.Editor.PipelineTools
 
             tex.SetPixels(pixels);
             tex.Apply();
-            return SaveTextureAsSprite(tex, assetPath, new Vector4(borderSlice, borderSlice, borderSlice, borderSlice), new Vector2(0.5f, 0.5f));
+            return SaveTextureAsSprite(tex, assetPath, new Vector4(borderSliceX, borderSliceY, borderSliceX, borderSliceY), new Vector2(0.5f, 0.5f));
         }
 
         private static Sprite WritePlayCircleSprite(string assetPath, int size)
@@ -622,7 +623,7 @@ namespace VRGame.Editor.PipelineTools
                 scaler.dynamicPixelsPerUnit = 2f;
 
                 RectTransform canvasRt = canvasGo.GetComponent<RectTransform>();
-                canvasRt.sizeDelta = new Vector2(1120f, 744f);
+                canvasRt.sizeDelta = new Vector2(1120f, 748f);
                 canvasRt.localScale = Vector3.one * 0.0008f;
 
                 hasGraphicRaycaster = canvasGo.GetComponent<GraphicRaycaster>() != null;
@@ -707,7 +708,7 @@ namespace VRGame.Editor.PipelineTools
                 tabBarRt.anchorMin = new Vector2(0.5f, 1f);
                 tabBarRt.anchorMax = new Vector2(0.5f, 1f);
                 tabBarRt.pivot = new Vector2(0.5f, 1f);
-                tabBarRt.sizeDelta = new Vector2(1010f, 64f);
+                tabBarRt.sizeDelta = new Vector2(1010f, 68f);
                 tabBarRt.anchoredPosition = new Vector2(0f, -58f);
 
                 Image tabBarBg = tabBarGo.AddComponent<Image>();
@@ -726,7 +727,7 @@ namespace VRGame.Editor.PipelineTools
                 GameObject tabsRowGo = CreateRect("TabsRow", tabBarGo.transform);
                 StretchFull(tabsRowGo.GetComponent<RectTransform>());
                 HorizontalLayoutGroup tabHlg = tabsRowGo.AddComponent<HorizontalLayoutGroup>();
-                tabHlg.padding = new RectOffset(8, 8, 6, 6);
+                tabHlg.padding = new RectOffset(8, 8, 7, 7);
                 tabHlg.spacing = 10f;
                 tabHlg.childAlignment = TextAnchor.MiddleCenter;
                 tabHlg.childControlWidth = true;
@@ -741,7 +742,7 @@ namespace VRGame.Editor.PipelineTools
                 headerDivRt.anchorMax = new Vector2(0.5f, 1f);
                 headerDivRt.pivot = new Vector2(0.5f, 0.5f);
                 headerDivRt.sizeDelta = new Vector2(1010f, 1.5f);
-                headerDivRt.anchoredPosition = new Vector2(0f, -138f);
+                headerDivRt.anchoredPosition = new Vector2(0f, -142f);
                 Image headerDivImg = headerDiv.AddComponent<Image>();
                 headerDivImg.color = ColDivider;
                 headerDivImg.raycastTarget = false;
@@ -752,7 +753,7 @@ namespace VRGame.Editor.PipelineTools
                 contentRt.anchorMin = new Vector2(0f, 0f);
                 contentRt.anchorMax = new Vector2(1f, 1f);
                 contentRt.offsetMin = new Vector2(55f, 64f);
-                contentRt.offsetMax = new Vector2(-55f, -154f);
+                contentRt.offsetMax = new Vector2(-55f, -158f);
 
                 // Create 4 Tab Pages
                 GameObject[] tabPages = new GameObject[4];
@@ -1177,7 +1178,17 @@ namespace VRGame.Editor.PipelineTools
                 controller.EditorBindReferences(catalog, tabRefs, sceneBtnRefs, motionBtnRefs, bpmGauge);
                 controller.InitializeState();
 
-                inputPlacement.EditorBindReferences(canvasGo, canvas, badgeTxt, hintTxt);
+                inputPlacement.EditorBindReferences(
+                    canvasGo,
+                    canvas,
+                    scaler,
+                    panelGo.GetComponent<RectTransform>(),
+                    gripBarGo,
+                    tabBarRt,
+                    headerDivRt,
+                    contentRt,
+                    badgeTxt,
+                    hintTxt);
 
                 // Save prefab asset
                 GameObject savedPrefab = PrefabUtility.SaveAsPrefabAsset(root, prefabPath);

@@ -122,6 +122,7 @@ namespace VRGame.SoftBody
 
         public bool SeizaPartnerActive { get; private set; }
         public int ActiveMotionIndex { get; private set; } = -1;
+        public GameObject ActivePartnerInstance => (_boundSharedRig != null && _boundSharedRig.activeOwner == this) ? _boundSharedRig.partnerInstance : null;
         public float LastAppliedRootShiftZMeters { get; private set; }
         public Vector3 LastUnifiedPlugBaseWorld { get; private set; }
         public Vector3 LastUnifiedPlugAxisWorld { get; private set; } = Vector3.up;
@@ -660,7 +661,9 @@ namespace VRGame.SoftBody
                     handRig.SetLateralArmSqueezePress(entry.isLateralArmSqueeze ? entry.lateralSqueezeExtraPressMeters : 0f);
                 }
 
-                if (Mathf.Abs(entry.solvedElbowPoleDeg) > 0.05f && !entry.isForearmCradleHug)
+                // LateralArmSqueeze (03-6 / UI Motion 7) solves its own breast-hugging elbow & wrist targets inside
+                // ApplyLateralArmSqueezeIK; passing solvedElbowPoleDeg (-25 deg) would swivel elbows off the breasts!
+                if (Mathf.Abs(entry.solvedElbowPoleDeg) > 0.05f && !entry.isForearmCradleHug && !entry.isLateralArmSqueeze)
                     handRig.SetJointAngleOverrides(true, handRig.wristDorsiflexOffsetDeg, handRig.wristYawOffsetDeg, handRig.wristRollOffsetDeg, entry.solvedElbowPoleDeg);
                 else if (!entry.isForearmCradleHug)
                     handRig.ClearJointAngleOverrides();

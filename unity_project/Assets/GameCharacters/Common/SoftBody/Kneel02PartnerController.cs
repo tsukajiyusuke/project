@@ -133,6 +133,7 @@ namespace VRGame.SoftBody
 
         public bool Kneel02PartnerActive { get; private set; }
         public int ActiveMotionIndex { get; private set; } = -1;
+        public GameObject ActivePartnerInstance => (_boundSharedRig != null && _boundSharedRig.activeOwner == this) ? _boundSharedRig.partnerInstance : null;
         public Vector3 LastPlugBaseWorld { get; private set; }
         public Vector3 LastPlugAxisWorld { get; private set; } = Vector3.back;
         public Vector3 LastNeckWorldPos { get; private set; }

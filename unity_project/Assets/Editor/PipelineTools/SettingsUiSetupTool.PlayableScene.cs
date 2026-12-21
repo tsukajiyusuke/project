@@ -44,9 +44,13 @@ namespace VRGame.Editor.PipelineTools
             string uiPrefab = GetArg("-uiPrefab", DefaultPrefabPath);
             string xrOriginPrefab = GetArg("-xrOriginPrefab", DefaultXrOriginPrefabPath);
             bool diagnoseOnly = string.Equals(GetArg("-diagnoseOnly", "false"), "true", StringComparison.OrdinalIgnoreCase);
+            bool rebuildUi = string.Equals(GetArg("-rebuildUi", "false"), "true", StringComparison.OrdinalIgnoreCase);
 
             try
             {
+                if (rebuildUi && !diagnoseOnly)
+                    BuildSettingsUiAssetsAndPrefab(DefaultFontsFolder, DefaultSpritesFolder, DefaultConfigPath, uiPrefab);
+
                 string json = WirePlayableSceneAndVerify(scenePath, characterPrefab, uiPrefab, xrOriginPrefab, diagnoseOnly);
                 Debug.Log("RESULT_JSON:" + json);
                 EditorApplication.Exit(0);
@@ -183,6 +187,11 @@ namespace VRGame.Editor.PipelineTools
             so.FindProperty("targetFaceController").objectReferenceValue = charFace;
             so.ApplyModifiedPropertiesWithoutUndo();
 
+            // 6. First-Person Partner Eye Viewpoint Controller (initial VR + PC viewpoint = partner's anatomical eyes)
+            var eyeViewGo = new GameObject("PartnerEyeViewpointController");
+            var eyeView = eyeViewGo.AddComponent<PartnerEyeViewpointController>();
+            eyeView.EditorBindReferences(characterGo, menuCtrl, xrRootGo.transform, mainCam, orbitRig);
+
             EditorSceneManager.MarkSceneDirty(scene);
             bool saved = EditorSceneManager.SaveScene(scene, scenePath);
             if (!saved)
@@ -203,6 +212,7 @@ namespace VRGame.Editor.PipelineTools
             var grip = UnityEngine.Object.FindFirstObjectByType<SettingsMenuGripHandle>(FindObjectsInactive.Include);
             var inputPlace = UnityEngine.Object.FindFirstObjectByType<SettingsMenuInputAndPlacement>(FindObjectsInactive.Include);
             var orbitRig = UnityEngine.Object.FindFirstObjectByType<DesktopOrbitCameraRig>(FindObjectsInactive.Include);
+            var eyeView = UnityEngine.Object.FindFirstObjectByType<PartnerEyeViewpointController>(FindObjectsInactive.Include);
             var eventSys = UnityEngine.Object.FindFirstObjectByType<EventSystem>(FindObjectsInactive.Include);
 
             if (menuCtrl == null || gauge == null || grip == null || inputPlace == null)
@@ -322,6 +332,7 @@ namespace VRGame.Editor.PipelineTools
                 missingScripts == 0 &&
                 errShaders == 0 &&
                 orbitRig != null &&
+                eyeView != null &&
                 hasXrUiInputModule &&
                 xrInputEnabled &&
                 mouseInputEnabled &&
@@ -368,7 +379,8 @@ namespace VRGame.Editor.PipelineTools
                 $"\"mouseInputEnabled\":{(mouseInputEnabled ? "true" : "false")}," +
                 $"\"hasVrTrackedRaycaster\":{(hasTrackedRaycaster ? "true" : "false")}," +
                 $"\"hasPcGraphicRaycaster\":{(hasGraphicRaycaster ? "true" : "false")}," +
-                $"\"hasDesktopOrbitRig\":{(orbitRig != null ? "true" : "false")}" +
+                $"\"hasDesktopOrbitRig\":{(orbitRig != null ? "true" : "false")}," +
+                $"\"hasPartnerEyeViewpoint\":{(eyeView != null ? "true" : "false")}" +
                 "}";
         }
 
@@ -706,6 +718,129 @@ namespace VRGame.Editor.PipelineTools
         #endregion
 
         #region Scene Wiring Helpers
+
+        public static void DiagnosePlayableIssuesBatch()
+        {
+            string scenePath = GetArg("-scenePath", DefaultPlayableScenePath);
+            try
+            {
+                EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+                var menuCtrl = UnityEngine.Object.FindFirstObjectByType<SettingsMenuController>(FindObjectsInactive.Include);
+                Animator anim = menuCtrl.TargetAnimator;
+                GameObject charGo = anim.gameObject;
+
+                var seizaCtrl = charGo.GetComponent<SeizaSupinePartnerController>();
+                var forearmCtrl = charGo.GetComponent<ForearmLegGrabPartnerController>();
+                var handRig = charGo.GetComponent<SelfHandBreastRigController>();
+                var softBody = charGo.GetComponent<SoftBodyBreastController>();
+                var gpz = charGo.GetComponent<GPZOpenXRContactBridge>();
+                var springBones = charGo.GetComponentsInChildren<VRMSpringBone>(true);
+                foreach (var sp in springBones)
+                {
+                    if (sp != null)
+                    {
+                        sp.m_updateType = VRMSpringBone.SpringBoneUpdateType.Manual;
+                        sp.Setup();
+                    }
+                }
+
+                menuCtrl.InitializeState();
+                anim.Rebind();
+                anim.Update(0f);
+
+                Transform lArm = anim.GetBoneTransform(HumanBodyBones.LeftLowerArm);
+                Transform rArm = anim.GetBoneTransform(HumanBodyBones.RightLowerArm);
+                Transform lHand = anim.GetBoneTransform(HumanBodyBones.LeftHand);
+                Transform rHand = anim.GetBoneTransform(HumanBodyBones.RightHand);
+                Transform chest = anim.GetBoneTransform(HumanBodyBones.Chest);
+                Transform hips = anim.GetBoneTransform(HumanBodyBones.Hips);
+                Transform bL = softBody.breastLeft;
+                Transform bR = softBody.breastRight;
+
+                // 1) Inspect all 8 motions in Scene_Lap (index 2): CPU ms/frame + M7 arm/breast X diagnostics
+                const float dt = 1f / 60f;
+                menuCtrl.SelectScene(2, applyDefaultMotion: false);
+                menuCtrl.SetBpm(120f);
+
+                for (int slot = 0; slot < 8; slot++)
+                {
+                    menuCtrl.SelectMotionSlot(slot);
+                    for (int w = 0; w < 12; w++)
+                    {
+                        anim.Update(dt);
+                        if (seizaCtrl != null && seizaCtrl.enabled && seizaCtrl.SeizaPartnerActive) seizaCtrl.StepPreSoftBody(dt);
+                        if (forearmCtrl != null && forearmCtrl.enabled && forearmCtrl.ForearmLegGrabActive) forearmCtrl.StepPreSoftBody();
+                        handRig.StepHandFit(dt);
+                        foreach (var sp in springBones) if (sp != null && sp.enabled) sp.ManualUpdate(dt);
+                        softBody.StepSoftBody(dt);
+                        gpz.ApplyGPZContactsToRenderer();
+                    }
+
+                    var clips = anim.GetCurrentAnimatorClipInfo(0);
+                    string clipName = clips != null && clips.Length > 0 && clips[0].clip != null ? clips[0].clip.name : "(none)";
+
+                    const int N = 12;
+                    var sw = Stopwatch.StartNew();
+                    float meanElbX = 0f, meanWrX = 0f, meanFaX = 0f, meanBX = 0f;
+                    for (int f = 0; f < N; f++)
+                    {
+                        anim.Update(dt);
+                        if (seizaCtrl != null && seizaCtrl.enabled && seizaCtrl.SeizaPartnerActive) seizaCtrl.StepPreSoftBody(dt);
+                        if (forearmCtrl != null && forearmCtrl.enabled && forearmCtrl.ForearmLegGrabActive) forearmCtrl.StepPreSoftBody();
+                        handRig.StepHandFit(dt);
+                        foreach (var sp in springBones) if (sp != null && sp.enabled) sp.ManualUpdate(dt);
+                        softBody.StepSoftBody(dt);
+                        gpz.ApplyGPZContactsToRenderer();
+
+                        Vector3 faMidL = Vector3.Lerp(lArm.position, lHand.position, 0.40f);
+                        Vector3 faMidR = Vector3.Lerp(rArm.position, rHand.position, 0.40f);
+                        meanElbX += 0.5f * (Mathf.Abs(chest.InverseTransformPoint(lArm.position).x) + Mathf.Abs(chest.InverseTransformPoint(rArm.position).x)) * 1000f / N;
+                        meanWrX += 0.5f * (Mathf.Abs(chest.InverseTransformPoint(lHand.position).x) + Mathf.Abs(chest.InverseTransformPoint(rHand.position).x)) * 1000f / N;
+                        meanFaX += 0.5f * (Mathf.Abs(chest.InverseTransformPoint(faMidL).x) + Mathf.Abs(chest.InverseTransformPoint(faMidR).x)) * 1000f / N;
+                        meanBX += 0.5f * (Mathf.Abs(chest.InverseTransformPoint(bL.position).x) + Mathf.Abs(chest.InverseTransformPoint(bR.position).x)) * 1000f / N;
+                    }
+                    sw.Stop();
+                    double msPerFrame = sw.Elapsed.TotalMilliseconds / N;
+
+                    string seizaExtra = "";
+                    if (slot < 7 && seizaCtrl != null)
+                    {
+                        var entry = seizaCtrl.GetEntry(0, slot);
+                        if (entry != null)
+                            seizaExtra = $" pole={entry.solvedElbowPoleDeg:F1}deg latSq={entry.isLateralArmSqueeze} latPress={entry.lateralSqueezeExtraPressMeters * 1000f:F1}mm liveFing={entry.conformFingersToBreast} altLR={entry.isAlternatingLR}";
+                    }
+
+                    Debug.Log(
+                        $"LAP_DIAG: UI_M{slot + 1}(MIdx={slot}) clip={clipName} mode={handRig.ActiveContactMode} " +
+                        $"ms/f={msPerFrame:F1}ms elbX={meanElbX:F1}mm faX={meanFaX:F1}mm wrX={meanWrX:F1}mm bX={meanBX:F1}mm{seizaExtra}");
+                }
+
+                // 2) Inspect partner prefab bone hierarchy (Head / Neck local axes & offset)
+                GameObject partnerPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/GameCharacters/SuperheroMale/Superhero_Male_HeadlessNoShorts_v02.prefab");
+                if (partnerPrefab != null)
+                {
+                    GameObject pInst = (GameObject)PrefabUtility.InstantiatePrefab(partnerPrefab);
+                    Animator pAnim = pInst.GetComponentInChildren<Animator>(true);
+                    Transform pNeck = pAnim != null ? pAnim.GetBoneTransform(HumanBodyBones.Neck) : null;
+                    Transform pHead = pAnim != null ? pAnim.GetBoneTransform(HumanBodyBones.Head) : null;
+                    Transform pHips = pAnim != null ? pAnim.GetBoneTransform(HumanBodyBones.Hips) : null;
+                    Debug.Log(
+                        $"PARTNER_EYE_DIAG: prefab={partnerPrefab.name} " +
+                        $"hips={pHips?.position} neck={pNeck?.position} neckFwd={pNeck?.forward} neckUp={pNeck?.up} " +
+                        $"head={pHead?.position} headFwd={pHead?.forward} headUp={pHead?.up}");
+                    UnityEngine.Object.DestroyImmediate(pInst);
+                }
+
+                Debug.Log("RESULT_JSON:{\"ok\":true}");
+                EditorApplication.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"LAP_DIAG_ERROR: {ex}");
+                Debug.Log($"RESULT_JSON:{{\"ok\":false,\"error\":\"{EscapeJson(ex.Message)}\"}}");
+                EditorApplication.Exit(1);
+            }
+        }
 
         private static Material EnsurePlayableFloorMaterial(string matPath)
         {

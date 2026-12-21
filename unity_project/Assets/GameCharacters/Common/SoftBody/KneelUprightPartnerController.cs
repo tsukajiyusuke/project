@@ -98,6 +98,7 @@ namespace VRGame.SoftBody
 
         public bool KneelPartnerActive { get; private set; }
         public int ActiveMotionIndex { get; private set; } = -1;
+        public GameObject ActivePartnerInstance => (_boundSharedRig != null && _boundSharedRig.activeOwner == this) ? _boundSharedRig.partnerInstance : null;
         public int ActiveBodyCapCount { get; private set; }
         public Vector3 LastUnifiedPlugBaseWorld { get; private set; }
         public Vector3 LastUnifiedPlugAxisWorld { get; private set; } = Vector3.back;
