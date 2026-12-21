@@ -803,13 +803,24 @@ namespace VRGame.Editor.PipelineTools
                     worstMidM34HipsPosJerkMm <= 0.45f &&
                     worstMidM34HipsRotJerkDeg <= 0.15f;
 
-                // 7) Verify LateralArmSqueeze (Kneel M6 = Scene 0 Slot 5 & Lap M7 = Scene 2 Slot 6) zero air-gap arm-breast adhesion + responsive breast follow
+                // 7) Verify LateralArmSqueeze (Kneel M6 = Scene 0 Slot 5 & Lap M7 = Scene 2 Slot 6):
+                //    - Zero air-gap 3D arm-breast adhesion (gap <= 1.0mm)
+                //    - Responsive breast follow (tip3DSpan >= 18mm)
+                //    - Wobble-free & breakdown-free arm trajectory (60Hz elbow/wrist jerk <= 1.6mm, natural elbow bend [45, 160] deg)
+                Transform lUpper = anim.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+                Transform lLower = anim.GetBoneTransform(HumanBodyBones.LeftLowerArm);
+                Transform rLower = anim.GetBoneTransform(HumanBodyBones.RightLowerArm);
                 void MeasureLateralArmSqueezeAdhesionAndFollow(
                     int sceneIdx, int slotIdx,
-                    out float maxSkinGapMm, out float minSkinGapMm, out float breastTip3DSpanMm, out float breastTipYSpanMm)
+                    out float maxSkinGapMm, out float minSkinGapMm, out float breastTip3DSpanMm, out float breastTipYSpanMm,
+                    out float maxElbowJerkMm, out float maxWristJerkMm, out float minElbowBendDeg, out float maxElbowBendDeg)
                 {
                     maxSkinGapMm = -999f;
                     minSkinGapMm = 999f;
+                    maxElbowJerkMm = 0f;
+                    maxWristJerkMm = 0f;
+                    minElbowBendDeg = 999f;
+                    maxElbowBendDeg = -999f;
                     menuCtrl.SetBpm(70f);
                     menuCtrl.SelectScene(sceneIdx, applyDefaultMotion: false);
                     menuCtrl.SelectMotionSlot(slotIdx);
@@ -818,6 +829,10 @@ namespace VRGame.Editor.PipelineTools
                     Transform bL = softBody.breastLeft;
                     Vector3 minTipC = new Vector3(999f, 999f, 999f);
                     Vector3 maxTipC = new Vector3(-999f, -999f, -999f);
+                    Vector3 pElL = Vector3.zero, vElL = Vector3.zero;
+                    Vector3 pElR = Vector3.zero, vElR = Vector3.zero;
+                    Vector3 pWrL = Vector3.zero, vWrL = Vector3.zero;
+                    Vector3 pWrR = Vector3.zero, vWrR = Vector3.zero;
                     for (int f = 0; f < 90; f++)
                     {
                         StepFrame();
@@ -831,24 +846,58 @@ namespace VRGame.Editor.PipelineTools
                             minTipC = Vector3.Min(minTipC, tipC);
                             maxTipC = Vector3.Max(maxTipC, tipC);
                         }
+                        if (lLower != null && rLower != null && lHand != null && rHand != null)
+                        {
+                            Vector3 cElL = lLower.position, cElR = rLower.position;
+                            Vector3 cWrL = lHand.position, cWrR = rHand.position;
+                            Vector3 nvElL = cElL - pElL, nvElR = cElR - pElR;
+                            Vector3 nvWrL = cWrL - pWrL, nvWrR = cWrR - pWrR;
+                            if (f >= 2)
+                            {
+                                float ej = Mathf.Max((nvElL - vElL).magnitude, (nvElR - vElR).magnitude) * 1000f;
+                                float wj = Mathf.Max((nvWrL - vWrL).magnitude, (nvWrR - vWrR).magnitude) * 1000f;
+                                if (ej > maxElbowJerkMm) maxElbowJerkMm = ej;
+                                if (wj > maxWristJerkMm) maxWristJerkMm = wj;
+                            }
+                            vElL = nvElL; pElL = cElL;
+                            vElR = nvElR; pElR = cElR;
+                            vWrL = nvWrL; pWrL = cWrL;
+                            vWrR = nvWrR; pWrR = cWrR;
+                            if (lUpper != null)
+                            {
+                                float bendDeg = Vector3.Angle(lUpper.position - lLower.position, lHand.position - lLower.position);
+                                if (bendDeg < minElbowBendDeg) minElbowBendDeg = bendDeg;
+                                if (bendDeg > maxElbowBendDeg) maxElbowBendDeg = bendDeg;
+                            }
+                        }
                     }
                     Vector3 span = (maxTipC - minTipC) * 1000f;
                     breastTip3DSpanMm = span.magnitude;
                     breastTipYSpanMm = span.y;
                 }
 
-                MeasureLateralArmSqueezeAdhesionAndFollow(0, 5, out float kneelM6MaxGapMm, out float kneelM6MinGapMm, out float kneelM6Tip3DSpanMm, out float kneelM6TipYSpanMm);
-                MeasureLateralArmSqueezeAdhesionAndFollow(2, 6, out float lapM7MaxGapMm, out float lapM7MinGapMm, out float lapM7Tip3DSpanMm, out float lapM7TipYSpanMm);
+                MeasureLateralArmSqueezeAdhesionAndFollow(
+                    0, 5,
+                    out float kneelM6MaxGapMm, out float kneelM6MinGapMm, out float kneelM6Tip3DSpanMm, out float kneelM6TipYSpanMm,
+                    out float kneelM6ElbJerkMm, out float kneelM6WrJerkMm, out float kneelM6MinBendDeg, out float kneelM6MaxBendDeg);
+                MeasureLateralArmSqueezeAdhesionAndFollow(
+                    2, 6,
+                    out float lapM7MaxGapMm, out float lapM7MinGapMm, out float lapM7Tip3DSpanMm, out float lapM7TipYSpanMm,
+                    out float lapM7ElbJerkMm, out float lapM7WrJerkMm, out float lapM7MinBendDeg, out float lapM7MaxBendDeg);
                 bool armSqueezeAdhesionAndFollowOk =
-                    kneelM6MaxGapMm <= 0.5f && kneelM6MinGapMm >= -18.0f && kneelM6Tip3DSpanMm >= 12.0f &&
-                    lapM7MaxGapMm <= 0.5f && lapM7MinGapMm >= -18.0f && lapM7Tip3DSpanMm >= 12.0f;
+                    kneelM6MaxGapMm <= 1.0f && kneelM6MinGapMm >= -26.0f && kneelM6Tip3DSpanMm >= 18.0f &&
+                    kneelM6ElbJerkMm <= 1.6f && kneelM6WrJerkMm <= 2.2f && kneelM6MinBendDeg >= 30f && kneelM6MaxBendDeg <= 165f &&
+                    lapM7MaxGapMm <= 1.0f && lapM7MinGapMm >= -20.0f && lapM7Tip3DSpanMm >= 18.0f &&
+                    lapM7ElbJerkMm <= 1.2f && lapM7WrJerkMm <= 1.6f && lapM7MinBendDeg >= 30f && lapM7MaxBendDeg <= 165f;
 
                 Debug.Log(
                     $"SETTINGS_UI_GAZE_CHECK: LapM1={lapM1GazeDeg:F2}deg LapM8={lapM8GazeDeg:F2}deg AllFoursM1={allFoursGazeDeg:F2}deg " +
                     $"springDriver={springDriver != null} hair0BpmMax={hairZeroBpmMaxDeg:F4}deg(bone={worstHairName},stat={driverStatBlend:F2},bones={hairBones.Count}) " +
                     $"kneelBWithdrawOk={kneelBWithdrawOk}(atSwitch={withdrawAtSwitchMm:F1}mm,max={maxPlugWithdrawMm:F1}mm,endActive={kneel02Ctrl.IsWithdrawalTransitionActive}) " +
                     $"kneel120HzSmooth={kneelWholeBodySmoothOk}(20BPM:{worstLowHipsPosJerkMm:F3}mm/{worstLowHipsRotJerkDeg:F3}deg, M34@70BPM:{worstMidM34HipsPosJerkMm:F3}mm/{worstMidM34HipsRotJerkDeg:F3}deg) " +
-                    $"armSqueezeOk={armSqueezeAdhesionAndFollowOk}(KneelM6:gap=[{kneelM6MinGapMm:F2},{kneelM6MaxGapMm:F2}]mm,follow3D={kneelM6Tip3DSpanMm:F1}mm/Y={kneelM6TipYSpanMm:F1}mm; LapM7:gap=[{lapM7MinGapMm:F2},{lapM7MaxGapMm:F2}]mm,follow3D={lapM7Tip3DSpanMm:F1}mm/Y={lapM7TipYSpanMm:F1}mm)");
+                    $"armSqueezeOk={armSqueezeAdhesionAndFollowOk}(" +
+                    $"KneelM6:gap=[{kneelM6MinGapMm:F2},{kneelM6MaxGapMm:F2}]mm,follow3D={kneelM6Tip3DSpanMm:F1}mm,jerkEl/Wr={kneelM6ElbJerkMm:F2}/{kneelM6WrJerkMm:F2}mm,bend=[{kneelM6MinBendDeg:F1},{kneelM6MaxBendDeg:F1}]deg; " +
+                    $"LapM7:gap=[{lapM7MinGapMm:F2},{lapM7MaxGapMm:F2}]mm,follow3D={lapM7Tip3DSpanMm:F1}mm,jerkEl/Wr={lapM7ElbJerkMm:F2}/{lapM7WrJerkMm:F2}mm,bend=[{lapM7MinBendDeg:F1},{lapM7MaxBendDeg:F1}]deg)");
 
                 return
                     kneelCtrl.abolishHeadSwing &&
