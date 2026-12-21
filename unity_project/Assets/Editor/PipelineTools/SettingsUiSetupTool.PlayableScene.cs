@@ -880,15 +880,93 @@ namespace VRGame.Editor.PipelineTools
                     0, 5,
                     out float kneelM6MaxGapMm, out float kneelM6MinGapMm, out float kneelM6Tip3DSpanMm, out float kneelM6TipYSpanMm,
                     out float kneelM6ElbJerkMm, out float kneelM6WrJerkMm, out float kneelM6MinBendDeg, out float kneelM6MaxBendDeg);
+
+                // Measure Kneel M6 wrist height retention relative to the raw animation clip (no excessive downward drop!)
+                float kneelM6ArmDropMm = 0f;
+                {
+                    menuCtrl.SetBpm(70f);
+                    menuCtrl.SelectScene(0, applyDefaultMotion: false);
+                    menuCtrl.SelectMotionSlot(5);
+                    for (int w = 0; w < 30; w++) StepFrame();
+                    float sumDrop = 0f;
+                    const int nSamples = 30;
+                    for (int f = 0; f < nSamples; f++)
+                    {
+                        anim.Update(dt);
+                        if (kneelCtrl.enabled && kneelCtrl.KneelPartnerActive) kneelCtrl.StepPreSoftBody(dt);
+                        float rawWrY = lHand != null ? lHand.position.y : 0f;
+                        handRig.StepHandFit(dt);
+                        foreach (var sp in springBones) if (sp != null && sp.enabled) sp.ManualUpdate(dt);
+                        softBody.StepSoftBody(dt);
+                        if (gpz != null) gpz.ApplyGPZContactsToRenderer();
+                        float solvedWrY = lHand != null ? lHand.position.y : 0f;
+                        sumDrop += (rawWrY - solvedWrY) * 1000f;
+                    }
+                    kneelM6ArmDropMm = sumDrop / nSamples;
+                }
+
                 MeasureLateralArmSqueezeAdhesionAndFollow(
                     2, 6,
                     out float lapM7MaxGapMm, out float lapM7MinGapMm, out float lapM7Tip3DSpanMm, out float lapM7TipYSpanMm,
                     out float lapM7ElbJerkMm, out float lapM7WrJerkMm, out float lapM7MinBendDeg, out float lapM7MaxBendDeg);
+
+                // 8) Verify Lap M6 (Scene 2 Slot 5 = ForearmCradleHug) PlayMode cache finger grip wrap (zero straight-finger cache bug!)
+                float lapM6FingerCurlDeg = 0f;
+                float lapM6TipToArmDistMm = 999f;
+                bool lapM6FingerWrapOk = false;
+                {
+                    bool prevTestCache = handRig.forcePlayModeCacheForTest;
+                    try
+                    {
+                        handRig.forcePlayModeCacheForTest = true;
+                        menuCtrl.SetBpm(70f);
+                        menuCtrl.SelectScene(2, applyDefaultMotion: false);
+                        menuCtrl.SelectMotionSlot(0); // Start from Lap M1 so transition ramps w: 0 -> 1 into Lap M6!
+                        for (int w = 0; w < 15; w++) StepFrame();
+                        menuCtrl.SelectMotionSlot(5); // Enter Lap M6 (ForearmCradleHug)
+                        // Step across the full transition ramp (w: 0 -> 1), cache capture at w=1, and 25 cached replay frames!
+                        for (int f = 0; f < 65; f++) StepFrame();
+
+                        Transform lIdxI = anim.GetBoneTransform(HumanBodyBones.LeftIndexIntermediate);
+                        Transform lMidI = anim.GetBoneTransform(HumanBodyBones.LeftMiddleIntermediate);
+                        Transform rIdxI = anim.GetBoneTransform(HumanBodyBones.RightIndexIntermediate);
+                        Transform rMidI = anim.GetBoneTransform(HumanBodyBones.RightMiddleIntermediate);
+                        Transform lMidD = anim.GetBoneTransform(HumanBodyBones.LeftMiddleDistal);
+                        Transform rMidD = anim.GetBoneTransform(HumanBodyBones.RightMiddleDistal);
+                        Transform rUpper = anim.GetBoneTransform(HumanBodyBones.RightUpperArm);
+
+                        float sumCurl = 0f; int curlN = 0;
+                        foreach (var jt in new[] { lIdxI, lMidI, rIdxI, rMidI })
+                        {
+                            if (jt != null) { sumCurl += Quaternion.Angle(Quaternion.identity, jt.localRotation); curlN++; }
+                        }
+                        lapM6FingerCurlDeg = curlN > 0 ? (sumCurl / curlN) : 0f;
+
+                        float DistPtToSegMm(Vector3 p, Vector3 a, Vector3 b)
+                        {
+                            Vector3 ab = b - a;
+                            float t = ab.sqrMagnitude > 1e-6f ? Mathf.Clamp01(Vector3.Dot(p - a, ab) / ab.sqrMagnitude) : 0f;
+                            return Vector3.Distance(p, a + ab * t) * 1000f;
+                        }
+                        float dL = (lMidD != null && rUpper != null && rLower != null) ? DistPtToSegMm(lMidD.position, rUpper.position, rLower.position) : 999f;
+                        float dR = (rMidD != null && lUpper != null && lLower != null) ? DistPtToSegMm(rMidD.position, lUpper.position, lLower.position) : 999f;
+                        lapM6TipToArmDistMm = Mathf.Max(dL, dR);
+                        // Opposite upper-arm radius is ~30-35mm -> finger distal bone resting on skin is ~30-52mm from bone centerline!
+                        lapM6FingerWrapOk = lapM6FingerCurlDeg >= 25.0f && lapM6TipToArmDistMm <= 58.0f;
+                    }
+                    finally
+                    {
+                        handRig.forcePlayModeCacheForTest = prevTestCache;
+                    }
+                }
+
                 bool armSqueezeAdhesionAndFollowOk =
                     kneelM6MaxGapMm <= 1.0f && kneelM6MinGapMm >= -26.0f && kneelM6Tip3DSpanMm >= 18.0f &&
-                    kneelM6ElbJerkMm <= 1.6f && kneelM6WrJerkMm <= 2.2f && kneelM6MinBendDeg >= 30f && kneelM6MaxBendDeg <= 165f &&
+                    kneelM6ElbJerkMm <= 1.6f && kneelM6WrJerkMm <= 2.2f && kneelM6MinBendDeg >= 22f && kneelM6MaxBendDeg <= 165f &&
+                    kneelM6ArmDropMm <= 25.0f &&
                     lapM7MaxGapMm <= 1.0f && lapM7MinGapMm >= -20.0f && lapM7Tip3DSpanMm >= 18.0f &&
-                    lapM7ElbJerkMm <= 1.2f && lapM7WrJerkMm <= 1.6f && lapM7MinBendDeg >= 30f && lapM7MaxBendDeg <= 165f;
+                    lapM7ElbJerkMm <= 1.2f && lapM7WrJerkMm <= 1.6f && lapM7MinBendDeg >= 30f && lapM7MaxBendDeg <= 165f &&
+                    lapM6FingerWrapOk;
 
                 Debug.Log(
                     $"SETTINGS_UI_GAZE_CHECK: LapM1={lapM1GazeDeg:F2}deg LapM8={lapM8GazeDeg:F2}deg AllFoursM1={allFoursGazeDeg:F2}deg " +
@@ -896,8 +974,9 @@ namespace VRGame.Editor.PipelineTools
                     $"kneelBWithdrawOk={kneelBWithdrawOk}(atSwitch={withdrawAtSwitchMm:F1}mm,max={maxPlugWithdrawMm:F1}mm,endActive={kneel02Ctrl.IsWithdrawalTransitionActive}) " +
                     $"kneel120HzSmooth={kneelWholeBodySmoothOk}(20BPM:{worstLowHipsPosJerkMm:F3}mm/{worstLowHipsRotJerkDeg:F3}deg, M34@70BPM:{worstMidM34HipsPosJerkMm:F3}mm/{worstMidM34HipsRotJerkDeg:F3}deg) " +
                     $"armSqueezeOk={armSqueezeAdhesionAndFollowOk}(" +
-                    $"KneelM6:gap=[{kneelM6MinGapMm:F2},{kneelM6MaxGapMm:F2}]mm,follow3D={kneelM6Tip3DSpanMm:F1}mm,jerkEl/Wr={kneelM6ElbJerkMm:F2}/{kneelM6WrJerkMm:F2}mm,bend=[{kneelM6MinBendDeg:F1},{kneelM6MaxBendDeg:F1}]deg; " +
-                    $"LapM7:gap=[{lapM7MinGapMm:F2},{lapM7MaxGapMm:F2}]mm,follow3D={lapM7Tip3DSpanMm:F1}mm,jerkEl/Wr={lapM7ElbJerkMm:F2}/{lapM7WrJerkMm:F2}mm,bend=[{lapM7MinBendDeg:F1},{lapM7MaxBendDeg:F1}]deg)");
+                    $"KneelM6:gap=[{kneelM6MinGapMm:F2},{kneelM6MaxGapMm:F2}]mm,drop={kneelM6ArmDropMm:F1}mm,follow3D={kneelM6Tip3DSpanMm:F1}mm,jerkEl/Wr={kneelM6ElbJerkMm:F2}/{kneelM6WrJerkMm:F2}mm,bend=[{kneelM6MinBendDeg:F1},{kneelM6MaxBendDeg:F1}]deg; " +
+                    $"LapM7:gap=[{lapM7MinGapMm:F2},{lapM7MaxGapMm:F2}]mm,follow3D={lapM7Tip3DSpanMm:F1}mm,jerkEl/Wr={lapM7ElbJerkMm:F2}/{lapM7WrJerkMm:F2}mm,bend=[{lapM7MinBendDeg:F1},{lapM7MaxBendDeg:F1}]deg; " +
+                    $"LapM6Fingers:ok={lapM6FingerWrapOk},curl={lapM6FingerCurlDeg:F1}deg,tipDist={lapM6TipToArmDistMm:F1}mm)");
 
                 return
                     kneelCtrl.abolishHeadSwing &&

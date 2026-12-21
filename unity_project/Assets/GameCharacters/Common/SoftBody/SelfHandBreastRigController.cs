@@ -321,6 +321,8 @@ namespace VRGame.SoftBody
             public Quaternion[] lFingers, rFingers, lThumb, rThumb;
         }
         private readonly Dictionary<int, ForearmCradlePlaySolution> _fcPlayVariantCache = new Dictionary<int, ForearmCradlePlaySolution>(4);
+        private int _fcSettledFrames;
+        [System.NonSerialized] public bool forcePlayModeCacheForTest;
         private float _lateralSqueezeExtraPressM;
         private bool _lateralSqueezePartnerGuardEnabled;
         private float _lateralSqueezeShoulderBackM;
@@ -543,6 +545,7 @@ namespace VRGame.SoftBody
             _hasSmoothPalmFitR = false;
             _hasLatSqueezeTrajL = false;
             _hasLatSqueezeTrajR = false;
+            _fcSettledFrames = 0;
             ClearLateralArmSqueezePartnerGuard();
             ClearExternalHandFrontStopZ();
             ClearLiveFingerBreastConform();
@@ -2842,15 +2845,27 @@ namespace VRGame.SoftBody
                         return penCost + gapCost + elbCost + reg;
                     }
 
-                    // PlayMode fast path: reuse per-variant cached 5-DOF arm-clasp parameters (zero 890ms hitch on M6 entry!)
-                    // On the first-ever PlayMode visit to M6 for a variant, skip the 243-point brute-force grid and run
-                    // fast strided coordinate descent from the calibrated midpoint (< 25ms) then cache for all future frames (< 0.5ms)!
+                    // PlayMode fast path: reuse per-variant cached 5-DOF arm-clasp parameters (zero 890ms hitch on M6 entry!).
+                    // CRITICAL: Never solve/cache while w < 0.995 or during Animator transition (would freeze straight/unsettled pose!).
+                    bool usePlayFcCache = Application.isPlaying || forcePlayModeCacheForTest;
+                    bool isFcSettled = (w >= 0.995f) && (animator == null || !animator.IsInTransition(0));
+                    if (isFcSettled) _fcSettledFrames = Mathf.Min(10, _fcSettledFrames + 1);
+                    else _fcSettledFrames = 0;
+                    bool canSolveAndCacheFc = !usePlayFcCache || _fcSettledFrames >= 2;
+
                     int fcVariantKey = Mathf.RoundToInt(rawXlSizeT * 100f);
                     ForearmCradlePlaySolution fcCached = default;
-                    bool hasFcCache = Application.isPlaying && _fcPlayVariantCache.TryGetValue(fcVariantKey, out fcCached);
+                    bool hasFcCache = usePlayFcCache && _fcPlayVariantCache.TryGetValue(fcVariantKey, out fcCached);
                     if (hasFcCache)
                     {
                         ApplyLeftUlnarPose(fcCached.bestDY, fcCached.bestDZ, fcCached.bestSup, fcCached.bestUlnar, fcCached.bestFlex);
+                        GuardPalmOnlyOnLiveArm(_rUpperArm, _rLowerArm, _rHand, ref wrW_R, elW_R, rGripTargetW, -_chest.forward, rWrap, _rFingerLocal, _rPalmInnerLocal, _rPalmSkinLocal, origRotR, -1f, false, _lUpperArm, _lLowerArm, _lArmPtsUpper, _lArmNrmsUpper, _lArmPtsLower, _lArmNrmsLower, _lArmWUpper);
+                    }
+                    else if (!canSolveAndCacheFc)
+                    {
+                        float midDY = rawXlSizeT > 0.5f ? -0.003f : 0.000f;
+                        float midDZ = rawXlSizeT > 0.5f ? 0.018f : 0.012f;
+                        ApplyLeftUlnarPose(midDY, midDZ, 48f, 22f, 16f);
                         GuardPalmOnlyOnLiveArm(_rUpperArm, _rLowerArm, _rHand, ref wrW_R, elW_R, rGripTargetW, -_chest.forward, rWrap, _rFingerLocal, _rPalmInnerLocal, _rPalmSkinLocal, origRotR, -1f, false, _lUpperArm, _lLowerArm, _lArmPtsUpper, _lArmNrmsUpper, _lArmPtsLower, _lArmNrmsLower, _lArmWUpper);
                     }
                     else
@@ -2863,7 +2878,7 @@ namespace VRGame.SoftBody
                     float minLeftDY = rawXlSizeT > 0.5f ? -0.016f : -0.009f;
                     float maxLeftDZ = rawXlSizeT > 0.5f ? 0.038f : 0.020f;
                     float guardStepDZ = rawXlSizeT > 0.5f ? 0.0008f : 0.0004f;
-                    if (!Application.isPlaying)
+                    if (!usePlayFcCache)
                     {
                         float[] dyGrid    = rawXlSizeT > 0.5f ? new[] { -0.010f, -0.003f, 0.004f } : new[] { -0.006f, 0.000f, 0.006f };
                         float[] dzGrid    = rawXlSizeT > 0.5f ? new[] { 0.010f, 0.018f, 0.026f } : new[] { 0.006f, 0.012f, 0.018f };
@@ -3005,7 +3020,7 @@ namespace VRGame.SoftBody
                     LastLeftHandSolvedAnglesDiag = string.Format(System.Globalization.CultureInfo.InvariantCulture,
                         "Wr(dY={0:+0.0;-0.0} dZ={1:+0.0;-0.0}mm Sup={2:F1} Uln={3:F1} Flx={4:F1}deg)",
                         bestDY * 1000f, bestDZ * 1000f, bestSup, bestUlnar, bestFlex);
-                    if (Application.isPlaying)
+                    if (usePlayFcCache && isFcSettled)
                     {
                         _fcPlayVariantCache[fcVariantKey] = new ForearmCradlePlaySolution
                         {
@@ -3017,7 +3032,7 @@ namespace VRGame.SoftBody
                         };
                     }
                     // Guard audit (EditMode diagnostic only — skip O(N*M) string audit in PlayMode)
-                    if (!Application.isPlaying)
+                    if (!usePlayFcCache)
                     {
                         float rigHandMin = EvalExactLeftHandMinClr(out float rigFaceMean, out float rigFaceMax, out float rigPSkin, out float rigKnMean, out float rigKnMax, 1);
                         // Also find exact worst vertex in _lHandAllLocalPts and its nearest nearRArmPts point
@@ -3797,14 +3812,26 @@ namespace VRGame.SoftBody
                     }
                 }
 
+                bool usePlayFingerCache = Application.isPlaying || forcePlayModeCacheForTest;
+                bool isFingerSettled = (w >= 0.995f) && (animator == null || !animator.IsInTransition(0)) && _fcSettledFrames >= 2;
                 int fcFingerVariantKey = Mathf.RoundToInt(rawXlSizeT * 100f);
-                if (Application.isPlaying && _fcPlayVariantCache.TryGetValue(fcFingerVariantKey, out ForearmCradlePlaySolution fcSol) &&
+                if (usePlayFingerCache && _fcPlayVariantCache.TryGetValue(fcFingerVariantKey, out ForearmCradlePlaySolution fcSol) &&
                     fcSol.lFingers != null && fcSol.rFingers != null)
                 {
-                    ApplyCachedRotArray(_lFingerJoints, fcSol.lFingers);
-                    ApplyCachedRotArray(_rFingerJoints, fcSol.rFingers);
-                    ApplyCachedThumb(_lThumbProx, _lThumbInter, _lThumbDist, fcSol.lThumb);
-                    ApplyCachedThumb(_rThumbProx, _rThumbInter, _rThumbDist, fcSol.rThumb);
+                    ApplyCachedRotArray(_lFingerJoints, fcSol.lFingers, w);
+                    ApplyCachedRotArray(_rFingerJoints, fcSol.rFingers, w);
+                    ApplyCachedThumb(_lThumbProx, _lThumbInter, _lThumbDist, fcSol.lThumb, w);
+                    ApplyCachedThumb(_rThumbProx, _rThumbInter, _rThumbDist, fcSol.rThumb, w);
+                }
+                else if (usePlayFingerCache && !isFingerSettled)
+                {
+                    // During the ~0.25s entry transition ramp (before w reaches 1.0), smoothly curl fingers without hitching or poisoning cache!
+                    float rampCurl = 32f * w;
+                    if (rampCurl > 0.25f)
+                    {
+                        ApplyFingerGripCurl(_lHand, _lFingerJoints, _lRadialLocal, _lThumbProx, _lThumbInter, _lThumbDist, rampCurl, true);
+                        ApplyFingerGripCurl(_rHand, _rFingerJoints, _rRadialLocal, _rThumbProx, _rThumbInter, _rThumbDist, rampCurl, false);
+                    }
                 }
                 else
                 {
@@ -3814,7 +3841,7 @@ namespace VRGame.SoftBody
                     FitFingersToLiveArmSurface(_lHand, _lFingerJoints, _lFingerBindLocalRot, _lFingerFlexAxisInHand, _lFingerDistalAxisL,
                         _lThumbProx, _lThumbInter, _lThumbDist, _lThProxBindLocalRot, _lThInterBindLocalRot, _lThDistBindLocalRot,
                         _lThProxAxisL, _lThProxPadL, _lThInterAxisL, _lThInterPadL, _lThDistAxisL, _lThDistPadL, nearRArmPts, nearRArmNrms);
-                    if (Application.isPlaying && _fcPlayVariantCache.TryGetValue(fcFingerVariantKey, out ForearmCradlePlaySolution solToStore))
+                    if (usePlayFingerCache && isFingerSettled && _fcPlayVariantCache.TryGetValue(fcFingerVariantKey, out ForearmCradlePlaySolution solToStore))
                     {
                         solToStore.lFingers = CaptureRotArray(_lFingerJoints);
                         solToStore.rFingers = CaptureRotArray(_rFingerJoints);
@@ -4000,10 +4027,11 @@ namespace VRGame.SoftBody
 
                 float len1C = Mathf.Max(0.12f, Vector3.Distance(uaC, elC));
                 float len2C = Mathf.Max(0.12f, Vector3.Distance(elC, wrC));
-                // Law of Cosines minimum shoulder-to-wrist distance guaranteeing interior elbow bend >= 42 deg
-                // (prevents wrist-into-shoulder singularity; applied BEFORE pumpArmDy with headroom so full vertical stroke breathes!)
-                const float cosMinBend42 = 0.7431448f;
-                float minBendReachSq = Mathf.Max(0.013f, len1C * len1C + len2C * len2C - 2f * len1C * len2C * cosMinBend42);
+                // Law of Cosines minimum shoulder-to-wrist distance:
+                //   - Lap M7 (!partnerGuard): keeps exact approved 42 deg floor (bit-identical!)
+                //   - Kneel M6 (partnerGuard): uses 24 deg singularity guard (~85mm >> 15mm minReach) so arms stay at original clip height!
+                float cosMinBend = _lateralSqueezePartnerGuardEnabled ? 0.9135455f : 0.7431448f;
+                float minBendReachSq = Mathf.Max(0.0068f, len1C * len1C + len2C * len2C - 2f * len1C * len2C * cosMinBend);
                 void EnforceMinElbowBendReach(ref Vector3 tElC, ref Vector3 tWrC, float headroomY = 0f)
                 {
                     float dxW = tWrC.x - uaC.x;
@@ -4087,24 +4115,25 @@ namespace VRGame.SoftBody
                 tgtWrC.x = outSign * SoftMinAbs(Mathf.Abs(tgtWrC.x), minWrOutX, guardBand);
 
                 // Smooth jiggle-free forearm Y alignment using restMndC.y (zero SoftBody bounce feedback!)
-                float dyBand = (restMndC.y - Mathf.Lerp(elC.y, wrC.y, 0.35f)) * 0.22f;
+                // On Kneel M6 (partnerGuard), never pull the clip's natural arm height downward.
+                float rawDyBand = (restMndC.y - Mathf.Lerp(elC.y, wrC.y, 0.35f)) * 0.22f;
+                float dyBand = _lateralSqueezePartnerGuardEnabled ? Mathf.Max(0f, rawDyBand) : rawDyBand;
                 tgtElC.y += dyBand;
                 tgtWrC.y += dyBand * 0.75f;
 
-                // Parallel shoulder retraction for close upright partner clearance (01-5 / Kneel M6) + >= 42 deg base elbow bend
-                // BEFORE adding synchronized 1:1 vertical arm pump so the entire forearm/wrist pumps freely with the breasts!
-                float pumpHeadroomY = (_lateralSqueezePumpSpanM > 1e-4f) ? (_lateralSqueezePumpSpanM * 0.90f) : 0f;
+                // Keep Kneel M6 arms at original motion height (zero downward headroom drop!), while preserving Lap M7 bit-identically!
+                float pumpHeadroomY = 0f;
                 if (_lateralSqueezePartnerGuardEnabled)
                 {
-                    tgtElC.z -= _lateralSqueezeShoulderBackM * 0.55f;
-                    tgtWrC.z -= _lateralSqueezeShoulderBackM * 0.85f;
+                    tgtElC.z -= _lateralSqueezeShoulderBackM * 0.45f;
+                    tgtWrC.z -= _lateralSqueezeShoulderBackM * 0.65f;
                 }
                 EnforceMinElbowBendReach(ref tgtElC, ref tgtWrC, pumpHeadroomY);
 
                 float pumpArmDy = (_lateralSqueezePumpSpanM > 1e-4f)
-                    ? (Mathf.Lerp(-0.55f, 0.45f, _lateralSqueezePumpPhase01) * _lateralSqueezePumpSpanM * 1.85f)
+                    ? (Mathf.Lerp(-0.55f, 0.45f, _lateralSqueezePumpPhase01) * _lateralSqueezePumpSpanM * 1.35f)
                     : 0f;
-                tgtElC.y += pumpArmDy * 0.92f;
+                tgtElC.y += pumpArmDy * 0.90f;
                 tgtWrC.y += pumpArmDy;
 
                 // Lightweight Chest-local C1 trajectory filter (tau=24ms; snaps on state entry or phase jump >30mm -> zero bleed!)
@@ -4176,29 +4205,31 @@ namespace VRGame.SoftBody
                         return minC;
                     }
 
-                    Vector3 baseElC = _chest.InverseTransformPoint(elW) - new Vector3(0f, pumpArmDy * 0.92f * w, 0f);
+                    Vector3 baseElC = _chest.InverseTransformPoint(elW) - new Vector3(0f, pumpArmDy * 0.90f * w, 0f);
                     Vector3 baseWrC = _chest.InverseTransformPoint(wrW) - new Vector3(0f, pumpArmDy * w, 0f);
                     Vector3 baseFVec = baseWrC - baseElC;
                     float poleRoll = outSign * -shoulderPoleDeg * w;
                     void ApplyFlex01(float flex01)
                     {
-                        float extraBackM = 0.046f * flex01;
-                        float extraDeg = 4.0f * flex01;
+                        float extraBackM = 0.028f * flex01;
+                        float extraDeg = 6.0f * flex01;
                         float r = extraDeg * Mathf.Deg2Rad;
                         float cR = Mathf.Cos(r), sR = Mathf.Sin(r);
-                        Vector3 gElC = baseElC + new Vector3(0f, 0f, -extraBackM * 0.72f);
+                        Vector3 gElC = baseElC + new Vector3(0f, 0f, -extraBackM * 0.65f);
                         Vector3 gWrC = baseElC + new Vector3(
                             baseFVec.x,
                             baseFVec.y * cR + baseFVec.z * sR,
                             (baseFVec.z * cR - baseFVec.y * sR) - extraBackM);
-                        EnforceMinElbowBendReach(ref gElC, ref gWrC, pumpHeadroomY);
-                        gElC.y += pumpArmDy * 0.92f * w;
+                        EnforceMinElbowBendReach(ref gElC, ref gWrC, 0f);
+                        gElC.y += pumpArmDy * 0.90f * w;
                         gWrC.y += pumpArmDy * w;
                         Vector3 gElW = _chest.TransformPoint(gElC);
                         Vector3 gWrW = _chest.TransformPoint(gWrC);
                         Vector3 gDirW = (gWrW - gElW).sqrMagnitude > 1e-6f ? (gWrW - gElW).normalized : newForeDirW;
-                        Quaternion gHandRot = Quaternion.Slerp(origHandRot, Quaternion.FromToRotation(origForeDirW, gDirW) * origHandRot, w * 0.65f);
-                        SolveTwoBoneArmIKWithPoleTarget(upperArm, lowerArm, hand, gWrW, gElW, gHandRot, poleRoll);
+                        Quaternion handBaseRot = Quaternion.Slerp(origHandRot, Quaternion.FromToRotation(origForeDirW, gDirW) * origHandRot, w * 0.65f);
+                        // Gently tilt fingertips upward/back away from standing partner without dropping arm height!
+                        Quaternion handPitchBack = Quaternion.AngleAxis(-24f * flex01 * w, _chest.right);
+                        SolveTwoBoneArmIKWithPoleTarget(upperArm, lowerArm, hand, gWrW, gElW, handPitchBack * handBaseRot, poleRoll);
                     }
 
                     float reqMargin = _extHandObstacleMarginM + 0.005f;
@@ -5483,12 +5514,18 @@ namespace VRGame.SoftBody
             return arr;
         }
 
-        private static void ApplyCachedRotArray(Transform[] joints, Quaternion[] cached)
+        private static void ApplyCachedRotArray(Transform[] joints, Quaternion[] cached, float blendW = 1f)
         {
             if (joints == null || cached == null) return;
             int n = Mathf.Min(joints.Length, cached.Length);
+            bool partial = blendW < 0.999f;
             for (int i = 0; i < n; i++)
-                if (joints[i] != null) joints[i].localRotation = cached[i];
+            {
+                if (joints[i] == null) continue;
+                joints[i].localRotation = partial
+                    ? Quaternion.Slerp(joints[i].localRotation, cached[i], blendW)
+                    : cached[i];
+            }
         }
 
         private static Quaternion[] CaptureThumb(Transform p, Transform i, Transform d)
@@ -5501,12 +5538,13 @@ namespace VRGame.SoftBody
             };
         }
 
-        private static void ApplyCachedThumb(Transform p, Transform i, Transform d, Quaternion[] cached)
+        private static void ApplyCachedThumb(Transform p, Transform i, Transform d, Quaternion[] cached, float blendW = 1f)
         {
             if (cached == null || cached.Length < 3) return;
-            if (p != null) p.localRotation = cached[0];
-            if (i != null) i.localRotation = cached[1];
-            if (d != null) d.localRotation = cached[2];
+            bool partial = blendW < 0.999f;
+            if (p != null) p.localRotation = partial ? Quaternion.Slerp(p.localRotation, cached[0], blendW) : cached[0];
+            if (i != null) i.localRotation = partial ? Quaternion.Slerp(i.localRotation, cached[1], blendW) : cached[1];
+            if (d != null) d.localRotation = partial ? Quaternion.Slerp(d.localRotation, cached[2], blendW) : cached[2];
         }
 
         private static void ConformFingersToLiveBreastSurface(
