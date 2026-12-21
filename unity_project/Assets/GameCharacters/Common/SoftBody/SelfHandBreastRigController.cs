@@ -518,6 +518,34 @@ namespace VRGame.SoftBody
                 ActiveStateBehaviourOwner = null;
         }
 
+        /// <summary>
+        /// Clears per-motion latched state when entering a new Animator state so overrides/caches from the
+        /// outgoing motion (e.g., ForearmCradleHug clasp cache, Kneel lateral partner guard, palm smoothers,
+        /// or previous state's under-lift/gain targets) never bleed into the incoming motion.
+        /// </summary>
+        public void ResetTransitionLatches()
+        {
+            _hasSmoothPalmFitL = false;
+            _hasSmoothPalmFitR = false;
+            _fcPlayCacheValid = false;
+            _fcPlayCacheVariantKey = -1;
+            ClearLateralArmSqueezePartnerGuard();
+            ClearExternalHandFrontStopZ();
+            ClearLiveFingerBreastConform();
+            ClearForearmCradleSupinePartnerMode();
+            ClearExternalBreastGatherOverride();
+            ClearExternalUndersideSquishMirror();
+            ClearJointAngleOverrides();
+        }
+
+        public void SnapInteractionTargetsNow()
+        {
+            CurrentSqueezeStrength = targetSqueezeStrength;
+            CurrentLiftFollowGain = targetLiftFollowGain;
+            CurrentPalmAdhesion = targetPalmAdhesion;
+            CurrentUnderLiftMeters = targetUnderLiftMeters;
+        }
+
         public void RegisterSupineFloorGuardOwner(UnityEngine.Object owner)
         {
             if (owner != null) _supineFloorGuardOwners.Add(owner);

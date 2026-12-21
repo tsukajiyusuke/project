@@ -284,10 +284,11 @@ namespace VRGame.Editor.PipelineTools
                 }
             }
 
-            // Verify BPM Gauge -> MotionSpeed -> Real Animator normalizedTime advancement + persistence across scene switches
+            // Verify BPM Gauge -> MotionSpeed -> Real strokes-per-minute across clips with DIFFERENT native tempos!
+            // Lap M2 (PZ1_Seiza_002, native 60 BPM = 2 cycles / 2.00s): at 120 BPM -> MotionSpeed = 2.00x -> 2.00 strokes/sec = 120 BPM!
             menuCtrl.SelectScene(2, applyDefaultMotion: false); // 膝上
-            menuCtrl.SelectMotionSlot(1); // モーション 2
-            for (int f = 0; f < 12; f++) anim.Update(stepDt);
+            menuCtrl.SelectMotionSlot(1); // モーション 2 (native 60 BPM, 2 cycles/clip)
+            for (int f = 0; f < 16; f++) anim.Update(stepDt);
 
             float delta0 = MeasureAnimatorAdvanceAtBpm(menuCtrl, anim, 0f, 10, stepDt);
             float speed0 = anim.GetFloat("MotionSpeed");
@@ -301,32 +302,48 @@ namespace VRGame.Editor.PipelineTools
             float delta240 = MeasureAnimatorAdvanceAtBpm(menuCtrl, anim, 240f, 10, stepDt);
             float speed240 = anim.GetFloat("MotionSpeed");
 
-            // Confirm user-chosen BPM persists when switching scenes/motions
+            // Actual strokes/min on Lap M2 (2 cycles per clip) over 10 frames @ 30fps (1/3 sec)
+            float elapsedSec = 10f * stepDt;
+            float realBpmAt60 = (delta60 * 2f / elapsedSec) * 60f;
+            float realBpmAt120 = (delta120 * 2f / elapsedSec) * 60f;
+            float realBpmAt240 = (delta240 * 2f / elapsedSec) * 60f;
+
+            // Confirm user-chosen BPM (180 BPM) persists when switching to Lap M7 (native 90 BPM -> 2.00x) and Kneel M1 (native 30 BPM -> 6.00x)
             menuCtrl.SetBpm(180f);
-            menuCtrl.SelectScene(0, applyDefaultMotion: true); // 膝立ち / モーション 1
+            menuCtrl.SelectScene(2, applyDefaultMotion: false);
+            menuCtrl.SelectMotionSlot(6); // Lap M7 (native 90 BPM -> 180/90 = 2.00x)
+            float lapM7SpeedAt180 = anim.GetFloat("MotionSpeed");
+
+            menuCtrl.SelectScene(0, applyDefaultMotion: true); // Kneel M1 (native 30 BPM -> 180/30 = 6.00x)
             float persistedBpm = menuCtrl.CurrentBpm;
             float persistedSpeed = anim.GetFloat("MotionSpeed");
 
             gauge.ResetToDefault();
             float resetBpm = menuCtrl.CurrentBpm;
-            float resetSpeed = anim.GetFloat("MotionSpeed");
+            float resetSpeed = anim.GetFloat("MotionSpeed"); // Kneel M1 (native 30 BPM) at 120 BPM -> 4.00x
 
             float ratio60To120 = delta120 > 1e-5f ? delta60 / delta120 : 0f;
             float ratio240To120 = delta120 > 1e-5f ? delta240 / delta120 : 0f;
 
             bool speedChecksOk =
                 Mathf.Approximately(speed0, 0f) &&
-                Mathf.Approximately(speed60, 0.5f) &&
-                Mathf.Approximately(speed120, 1.0f) &&
-                Mathf.Approximately(speed240, 2.0f) &&
+                Mathf.Approximately(speed60, 1.0f) &&
+                Mathf.Approximately(speed120, 2.0f) &&
+                Mathf.Approximately(speed240, 4.0f) &&
                 delta0 < 1e-4f &&
-                delta120 > 0.05f &&
+                Mathf.Abs(realBpmAt60 - 60f) <= 1.0f &&
+                Mathf.Abs(realBpmAt120 - 120f) <= 1.5f &&
+                Mathf.Abs(realBpmAt240 - 240f) <= 3.0f &&
                 ratio60To120 >= 0.45f && ratio60To120 <= 0.55f &&
                 ratio240To120 >= 1.90f && ratio240To120 <= 2.10f &&
+                Mathf.Approximately(lapM7SpeedAt180, 2.0f) &&
                 Mathf.Approximately(persistedBpm, 180f) &&
-                Mathf.Approximately(persistedSpeed, 1.5f) &&
+                Mathf.Approximately(persistedSpeed, 6.0f) &&
                 Mathf.Approximately(resetBpm, 120f) &&
-                Mathf.Approximately(resetSpeed, 1.0f);
+                Mathf.Approximately(resetSpeed, 4.0f);
+
+            // Cross-motion state-bleed regression check on Lap M7 (PZ1_Seiza_007_Hasami_ArmSqueeze)
+            bool bleedCheckOk = VerifyLapM7NoCrossMotionBleed(menuCtrl, anim, out float maxBleedHandMm, out float maxBleedArmMm, out float maxBleedBreastMm, out string worstBleedSource);
 
             bool sceneHealthOk =
                 missingScripts == 0 &&
@@ -344,13 +361,16 @@ namespace VRGame.Editor.PipelineTools
                 totalStates == 21 &&
                 faceModePassed == 5 &&
                 speedChecksOk &&
+                bleedCheckOk &&
                 sceneHealthOk;
 
             Debug.Log(
                 $"SETTINGS_UI_SPEED_CHECK: ok={speedChecksOk} " +
-                $"d0={delta0:F4}(spd={speed0:F2}) d60={delta60:F4}(spd={speed60:F2},ratio={ratio60To120:F3}) " +
-                $"d120={delta120:F4}(spd={speed120:F2}) d240={delta240:F4}(spd={speed240:F2},ratio={ratio240To120:F3}) " +
-                $"persist180=({persistedBpm:F0}BPM/{persistedSpeed:F2}x) reset=({resetBpm:F0}BPM/{resetSpeed:F2}x)");
+                $"LapM2_realBPM=(0->{delta0:F4}, 60->{realBpmAt60:F1}BPM, 120->{realBpmAt120:F1}BPM, 240->{realBpmAt240:F1}BPM) " +
+                $"LapM7@180={lapM7SpeedAt180:F2}x KneelM1@180={persistedSpeed:F2}x KneelM1@Reset120={resetSpeed:F2}x");
+            Debug.Log(
+                $"SETTINGS_UI_BLEED_CHECK: ok={bleedCheckOk} worstSrc={worstBleedSource} " +
+                $"maxArmDiff={maxBleedArmMm:F2}mm maxHandDiff={maxBleedHandMm:F2}mm maxBreastDiff={maxBleedBreastMm:F2}mm");
 
             Debug.Log(
                 $"SETTINGS_UI_WIRE_DIAG: VERIFY allOk={allOk} states={statesPassed}/{totalStates} faceModes={faceModePassed}/5 " +
@@ -366,6 +386,10 @@ namespace VRGame.Editor.PipelineTools
                 $"\"totalStates\":{totalStates}," +
                 $"\"faceModesPassed\":{faceModePassed}," +
                 $"\"speedChecksOk\":{(speedChecksOk ? "true" : "false")}," +
+                $"\"bleedCheckOk\":{(bleedCheckOk ? "true" : "false")}," +
+                $"\"maxBleedArmMm\":{F2(maxBleedArmMm)}," +
+                $"\"maxBleedHandMm\":{F2(maxBleedHandMm)}," +
+                $"\"maxBleedBreastMm\":{F2(maxBleedBreastMm)}," +
                 $"\"delta0Bpm\":{F4(delta0)}," +
                 $"\"ratio60To120\":{F3(ratio60To120)}," +
                 $"\"ratio240To120\":{F3(ratio240To120)}," +
@@ -395,6 +419,122 @@ namespace VRGame.Editor.PipelineTools
                 anim.Update(dt);
             float endNorm = anim.GetCurrentAnimatorStateInfo(0).normalizedTime;
             return Mathf.Max(0f, endNorm - startNorm);
+        }
+
+        private static bool VerifyLapM7NoCrossMotionBleed(
+            SettingsMenuController menuCtrl,
+            Animator anim,
+            out float maxHandDiffMm,
+            out float maxArmDiffMm,
+            out float maxBreastDiffMm,
+            out string worstSource)
+        {
+            maxHandDiffMm = 0f;
+            maxArmDiffMm = 0f;
+            maxBreastDiffMm = 0f;
+            worstSource = "none";
+
+            GameObject charGo = anim.gameObject;
+            var seizaCtrl = charGo.GetComponent<SeizaSupinePartnerController>();
+            var kneelCtrl = charGo.GetComponent<KneelUprightPartnerController>();
+            var forearmCtrl = charGo.GetComponent<ForearmLegGrabPartnerController>();
+            var handRig = charGo.GetComponent<SelfHandBreastRigController>();
+            var softBody = charGo.GetComponent<SoftBodyBreastController>();
+            var gpz = charGo.GetComponent<GPZOpenXRContactBridge>();
+            var springBones = charGo.GetComponentsInChildren<VRMSpringBone>(true);
+
+            var spBackups = new List<(VRMSpringBone sp, VRMSpringBone.SpringBoneUpdateType orig)>();
+            foreach (var sp in springBones)
+            {
+                if (sp == null) continue;
+                spBackups.Add((sp, sp.m_updateType));
+                sp.m_updateType = VRMSpringBone.SpringBoneUpdateType.Manual;
+                sp.Setup();
+            }
+
+            Transform lArm = anim.GetBoneTransform(HumanBodyBones.LeftLowerArm);
+            Transform rArm = anim.GetBoneTransform(HumanBodyBones.RightLowerArm);
+            Transform lHand = anim.GetBoneTransform(HumanBodyBones.LeftHand);
+            Transform rHand = anim.GetBoneTransform(HumanBodyBones.RightHand);
+            Transform bL = softBody.breastLeft;
+            Transform bR = softBody.breastRight;
+            const float dt = 1f / 30f;
+
+            void StepAll()
+            {
+                anim.Update(dt);
+                if (seizaCtrl != null && seizaCtrl.enabled && seizaCtrl.SeizaPartnerActive) seizaCtrl.StepPreSoftBody(dt);
+                if (kneelCtrl != null && kneelCtrl.enabled && kneelCtrl.KneelPartnerActive) kneelCtrl.StepPreSoftBody(dt);
+                if (forearmCtrl != null && forearmCtrl.enabled && forearmCtrl.ForearmLegGrabActive) forearmCtrl.StepPreSoftBody();
+                handRig.StepHandFit(dt);
+                foreach (var sp in springBones) if (sp != null && sp.enabled) sp.ManualUpdate(dt);
+                softBody.StepSoftBody(dt);
+                gpz.ApplyGPZContactsToRenderer();
+            }
+
+            void SampleLapM7AtFixedPhase(out Vector3 pLA, out Vector3 pRA, out Vector3 pLH, out Vector3 pRH, out Vector3 pBL, out Vector3 pBR)
+            {
+                menuCtrl.SelectScene(2, applyDefaultMotion: false);
+                menuCtrl.SelectMotionSlot(6); // Lap M7 (PZ1_Seiza_007_Hasami_ArmSqueeze)
+                menuCtrl.SetBpm(90f); // Native 1.0x
+                // Settle past transition & synchronize exact clip phase to 0.25
+                for (int i = 0; i < 16; i++) StepAll();
+                var st = anim.GetCurrentAnimatorStateInfo(0);
+                anim.Play(st.fullPathHash, 0, 0.25f);
+                anim.Update(0f);
+                for (int i = 0; i < 6; i++) StepAll();
+                pLA = lArm.position; pRA = rArm.position;
+                pLH = lHand.position; pRH = rHand.position;
+                pBL = bL.position; pBR = bR.position;
+            }
+
+            try
+            {
+                // Clean baseline entering Lap M7 directly from fresh Rebind
+                anim.Rebind();
+                softBody.ResetSimulationState();
+                softBody.ResetMotionTransitionState(clearPreseeded: true);
+                handRig.ResetTransitionLatches();
+                SampleLapM7AtFixedPhase(out Vector3 bLA, out Vector3 bRA, out Vector3 bLH, out Vector3 bRH, out Vector3 bBL, out Vector3 bBR);
+
+                // Transition into Lap M7 from problematic source motions
+                var sources = new (string name, int sceneIdx, int slotIdx)[]
+                {
+                    ("Lap_M1", 2, 0),
+                    ("Lap_M5_Alt01", 2, 4),
+                    ("Lap_M8_ForearmLegGrab", 2, 7),
+                    ("Kneel_M6_Hasami", 0, 5)
+                };
+
+                for (int s = 0; s < sources.Length; s++)
+                {
+                    var src = sources[s];
+                    menuCtrl.SelectScene(src.sceneIdx, applyDefaultMotion: false);
+                    menuCtrl.SelectMotionSlot(src.slotIdx);
+                    menuCtrl.SetBpm(120f);
+                    for (int i = 0; i < 18; i++) StepAll();
+
+                    SampleLapM7AtFixedPhase(out Vector3 tLA, out Vector3 tRA, out Vector3 tLH, out Vector3 tRH, out Vector3 tBL, out Vector3 tBR);
+                    float dArm = Mathf.Max(Vector3.Distance(bLA, tLA), Vector3.Distance(bRA, tRA)) * 1000f;
+                    float dHand = Mathf.Max(Vector3.Distance(bLH, tLH), Vector3.Distance(bRH, tRH)) * 1000f;
+                    float dBreast = Mathf.Max(Vector3.Distance(bBL, tBL), Vector3.Distance(bBR, tBR)) * 1000f;
+                    float worst = Mathf.Max(dArm, Mathf.Max(dHand, dBreast));
+                    if (worst > Mathf.Max(maxArmDiffMm, Mathf.Max(maxHandDiffMm, maxBreastDiffMm)))
+                        worstSource = src.name;
+                    if (dArm > maxArmDiffMm) maxArmDiffMm = dArm;
+                    if (dHand > maxHandDiffMm) maxHandDiffMm = dHand;
+                    if (dBreast > maxBreastDiffMm) maxBreastDiffMm = dBreast;
+
+                    Debug.Log($"SETTINGS_UI_BLEED_DETAIL: from={src.name} -> Lap_M7 dArm={dArm:F2}mm dHand={dHand:F2}mm dBreast={dBreast:F2}mm");
+                }
+
+                return maxArmDiffMm <= 2.5f && maxHandDiffMm <= 2.5f && maxBreastDiffMm <= 2.0f;
+            }
+            finally
+            {
+                for (int i = 0; i < spBackups.Count; i++)
+                    if (spBackups[i].sp != null) spBackups[i].sp.m_updateType = spBackups[i].orig;
+            }
         }
 
         #region Preview MP4 Recording (Live UI + Character Side-by-Side, -Graphics Required)

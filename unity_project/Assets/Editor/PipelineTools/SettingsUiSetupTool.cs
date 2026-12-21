@@ -1321,7 +1321,9 @@ namespace VRGame.Editor.PipelineTools
                         scenesOk = false;
                 }
 
-                // Verify BPM -> MotionSpeed mapping: 0 -> 0.0, 120 -> 1.0, 240 -> 2.0, Reset -> 120 (1.0)
+                // Verify BPM -> MotionSpeed real-BPM mapping on a 120 BPM native clip (Lap M3 = index 2, slot 2)
+                ctrl.SelectScene(2, applyDefaultMotion: false);
+                ctrl.SelectMotionSlot(2);
                 ctrl.SetBpm(0f);
                 float speedAt0 = ctrl.CurrentMotionSpeed;
                 ctrl.SetBpm(120f);
@@ -1332,12 +1334,17 @@ namespace VRGame.Editor.PipelineTools
                 float bpmAfterReset = ctrl.CurrentBpm;
                 float speedAfterReset = ctrl.CurrentMotionSpeed;
 
+                // Also verify a 60 BPM native clip (Lap M2 = slot 1) scales to 2.00x at 120 BPM
+                ctrl.SelectMotionSlot(1);
+                float speedLapM2At120 = ctrl.CurrentMotionSpeed;
+
                 bool bpmOk =
                     Mathf.Approximately(speedAt0, 0f) &&
                     Mathf.Approximately(speedAt120, 1f) &&
                     Mathf.Approximately(speedAt240, 2f) &&
                     Mathf.Approximately(bpmAfterReset, 120f) &&
-                    Mathf.Approximately(speedAfterReset, 1f);
+                    Mathf.Approximately(speedAfterReset, 1f) &&
+                    Mathf.Approximately(speedLapM2At120, 2f);
 
                 bool fontsOk = fontMedium != null && fontBold != null && missingMedium == 0 && missingBold == 0;
                 bool raycastersOk = hasTrackedRaycaster && hasGraphicRaycaster;

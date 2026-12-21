@@ -99,6 +99,8 @@ namespace VRGame.UI
 
         /// <summary>
         /// Populates the canonical 5-scene / 21-state configuration matching CharacterMotionController.controller.
+        /// Each motion stores its exact measured native stroke cadence (baseBpmOverride = cyclesInClip * 60 / clipDurationSec)
+        /// so the user's selected BPM on the gauge equals exact real strokes per minute across all 21 motions!
         /// </summary>
         public void PopulateDefaultFiveScenes()
         {
@@ -117,7 +119,8 @@ namespace VRGame.UI
                     displayName = "膝立ち",
                     postureMode = 0,
                     expressionSceneMode = ExpressionSceneMode.Normal,
-                    motions = BuildMotionRange(0, 6)
+                    // Exact measured cycles/duration: 001(2/4.00s=30), 002(2/2.00s=60), 003(2/1.00s=120), 004(4/1.00s=240), 005(2/1.30s=92.3), 006(2/1.333s=90)
+                    motions = BuildMotionList(0, new[] { 30.0f, 60.0f, 120.0f, 240.0f, 92.31f, 90.0f })
                 },
                 new SceneEntry
                 {
@@ -125,7 +128,8 @@ namespace VRGame.UI
                     displayName = "膝立ち B",
                     postureMode = 0,
                     expressionSceneMode = ExpressionSceneMode.NSeries,
-                    motions = BuildMotionRange(6, 2)
+                    // Exact measured cycles/duration: 007(2/1.667s=72), 008(2/1.667s=72)
+                    motions = BuildMotionList(6, new[] { 72.0f, 72.0f })
                 },
                 new SceneEntry
                 {
@@ -133,7 +137,8 @@ namespace VRGame.UI
                     displayName = "膝上",
                     postureMode = 1,
                     expressionSceneMode = ExpressionSceneMode.Normal,
-                    motions = BuildMotionRange(0, 8)
+                    // Exact measured cycles/duration: 001(30), 002(60), 003(120), 004(240), 005(2/1.533s=78.26), 006(4/1.333s=180), 007(2/1.333s=90), 008(3/3.967s=45.38)
+                    motions = BuildMotionList(0, new[] { 30.0f, 60.0f, 120.0f, 240.0f, 78.26f, 180.0f, 90.0f, 45.38f })
                 },
                 new SceneEntry
                 {
@@ -141,7 +146,8 @@ namespace VRGame.UI
                     displayName = "四つん這い",
                     postureMode = 2,
                     expressionSceneMode = ExpressionSceneMode.Normal,
-                    motions = BuildMotionRange(0, 2)
+                    // Exact measured cycles/duration: 001(3/7.967s=22.59), 002(3/7.967s=22.59)
+                    motions = BuildMotionList(0, new[] { 22.59f, 22.59f })
                 },
                 new SceneEntry
                 {
@@ -149,21 +155,22 @@ namespace VRGame.UI
                     displayName = "仰向け",
                     postureMode = 3,
                     expressionSceneMode = ExpressionSceneMode.Normal,
-                    motions = BuildMotionRange(0, 3)
+                    // Exact measured cycles/duration: 001(2/1.533s=78.26), 002(2/1.00s=120), 003(1/1.00s=60)
+                    motions = BuildMotionList(0, new[] { 78.26f, 120.0f, 60.0f })
                 }
             };
         }
 
-        private static MotionEntry[] BuildMotionRange(int startMotionIndex, int count)
+        private static MotionEntry[] BuildMotionList(int startMotionIndex, float[] baseBpms)
         {
-            var entries = new MotionEntry[count];
-            for (int i = 0; i < count; i++)
+            var entries = new MotionEntry[baseBpms.Length];
+            for (int i = 0; i < baseBpms.Length; i++)
             {
                 entries[i] = new MotionEntry
                 {
                     motionIndex = startMotionIndex + i,
                     displayName = $"モーション {i + 1}",
-                    baseBpmOverride = 0f
+                    baseBpmOverride = baseBpms[i]
                 };
             }
             return entries;

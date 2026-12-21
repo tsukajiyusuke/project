@@ -470,6 +470,7 @@ namespace VRGame.SoftBody
 
         private bool _hasPreseededPalmAnchor;
         private Vector3 _preseededPalmAnchorL, _preseededPalmAnchorR;
+        private Animator _cachedTransitionAnimator;
 
         /// <summary>
         /// Pre-seeds the Left/Right self-grab palm anchors to the exact clip cycle-mean in Chest local space
@@ -489,6 +490,28 @@ namespace VRGame.SoftBody
         public void ClearPreseededSelfGrabPalmAnchors()
         {
             _hasPreseededPalmAnchor = false;
+            _stateL.hasSelfGrabPalmAnchor = false;
+            _stateR.hasSelfGrabPalmAnchor = false;
+        }
+
+        /// <summary>
+        /// Clears latched palm anchors and residual spring velocities on motion/state switch so the outgoing
+        /// motion's palm height/velocity never bleeds into the incoming motion (e.g. M1..M6 -> M7 Hasami).
+        /// </summary>
+        public void ResetMotionTransitionState(bool clearPreseeded = true)
+        {
+            if (clearPreseeded)
+                _hasPreseededPalmAnchor = false;
+            _stateL.hasSelfGrabPalmAnchor = false;
+            _stateR.hasSelfGrabPalmAnchor = false;
+            _stateL.stage1Velocity = Vector3.zero;
+            _stateR.stage1Velocity = Vector3.zero;
+            _stateL.inertiaVelocity = Vector3.zero;
+            _stateR.inertiaVelocity = Vector3.zero;
+            _stateL.tipLagVelocity = Vector3.zero;
+            _stateR.tipLagVelocity = Vector3.zero;
+            _stateL.smoothedSelfLimbPush = Vector3.zero;
+            _stateR.smoothedSelfLimbPush = Vector3.zero;
         }
 
         public void ResetSimulationState()
@@ -1351,10 +1374,20 @@ namespace VRGame.SoftBody
                 Vector3 palmWorld = isLeft ? _selfGrabLeftPalmWorld : _selfGrabRightPalmWorld;
                 Vector3 palmChest = chestBone.InverseTransformPoint(palmWorld);
 
+                if (_cachedTransitionAnimator == null)
+                    _cachedTransitionAnimator = GetComponent<Animator>() ?? GetComponentInParent<Animator>();
+                bool animatorInTransition = _cachedTransitionAnimator != null && _cachedTransitionAnimator.IsInTransition(0);
+
                 if (_hasPreseededPalmAnchor)
                 {
                     st.selfGrabPalmAnchorChest = isLeft ? _preseededPalmAnchorL : _preseededPalmAnchorR;
                     st.hasSelfGrabPalmAnchor = true;
+                }
+                else if (animatorInTransition)
+                {
+                    // Never latch the outgoing motion's blended pose during an Animator crossfade!
+                    st.selfGrabPalmAnchorChest = palmChest;
+                    st.hasSelfGrabPalmAnchor = false;
                 }
                 else if (!st.hasSelfGrabPalmAnchor)
                 {

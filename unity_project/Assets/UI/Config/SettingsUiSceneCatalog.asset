@@ -26,22 +26,22 @@ MonoBehaviour:
     motions:
     - motionIndex: 0
       displayName: "\u30E2\u30FC\u30B7\u30E7\u30F3 1"
-      baseBpmOverride: 0
+      baseBpmOverride: 30
     - motionIndex: 1
       displayName: "\u30E2\u30FC\u30B7\u30E7\u30F3 2"
-      baseBpmOverride: 0
+      baseBpmOverride: 60
     - motionIndex: 2
       displayName: "\u30E2\u30FC\u30B7\u30E7\u30F3 3"
-      baseBpmOverride: 0
+      baseBpmOverride: 120
     - motionIndex: 3
       displayName: "\u30E2\u30FC\u30B7\u30E7\u30F3 4"
-      baseBpmOverride: 0
+      baseBpmOverride: 240
     - motionIndex: 4
       displayName: "\u30E2\u30FC\u30B7\u30E7\u30F3 5"
-      baseBpmOverride: 0
+      baseBpmOverride: 92.31
     - motionIndex: 5
       displayName: "\u30E2\u30FC\u30B7\u30E7\u30F3 6"
-      baseBpmOverride: 0
+      baseBpmOverride: 90
   - sceneId: Scene_Kneel_NSeries
     displayName: "\u819D\u7ACB\u3061 B"
     postureMode: 0
@@ -49,10 +49,10 @@ MonoBehaviour:
     motions:
     - motionIndex: 6
       displayName: "\u30E2\u30FC\u30B7\u30E7\u30F3 1"
-      baseBpmOverride: 0
+      baseBpmOverride: 72
     - motionIndex: 7
       displayName: "\u30E2\u30FC\u30B7\u30E7\u30F3 2"
-      baseBpmOverride: 0
+      baseBpmOverride: 72
   - sceneId: Scene_Lap
     displayName: "\u819D\u4E0A"
     postureMode: 1
@@ -60,28 +60,28 @@ MonoBehaviour:
     motions:
     - motionIndex: 0
       displayName: "\u30E2\u30FC\u30B7\u30E7\u30F3 1"
-      baseBpmOverride: 0
+      baseBpmOverride: 30
     - motionIndex: 1
       displayName: "\u30E2\u30FC\u30B7\u30E7\u30F3 2"
-      baseBpmOverride: 0
+      baseBpmOverride: 60
     - motionIndex: 2
       displayName: "\u30E2\u30FC\u30B7\u30E7\u30F3 3"
-      baseBpmOverride: 0
+      baseBpmOverride: 120
     - motionIndex: 3
       displayName: "\u30E2\u30FC\u30B7\u30E7\u30F3 4"
-      baseBpmOverride: 0
+      baseBpmOverride: 240
     - motionIndex: 4
       displayName: "\u30E2\u30FC\u30B7\u30E7\u30F3 5"
-      baseBpmOverride: 0
+      baseBpmOverride: 78.26
     - motionIndex: 5
       displayName: "\u30E2\u30FC\u30B7\u30E7\u30F3 6"
-      baseBpmOverride: 0
+      baseBpmOverride: 180
     - motionIndex: 6
       displayName: "\u30E2\u30FC\u30B7\u30E7\u30F3 7"
-      baseBpmOverride: 0
+      baseBpmOverride: 90
     - motionIndex: 7
       displayName: "\u30E2\u30FC\u30B7\u30E7\u30F3 8"
-      baseBpmOverride: 0
+      baseBpmOverride: 45.38
   - sceneId: Scene_AllFours
     displayName: "\u56DB\u3064\u3093\u9019\u3044"
     postureMode: 2
@@ -89,10 +89,10 @@ MonoBehaviour:
     motions:
     - motionIndex: 0
       displayName: "\u30E2\u30FC\u30B7\u30E7\u30F3 1"
-      baseBpmOverride: 0
+      baseBpmOverride: 22.59
     - motionIndex: 1
       displayName: "\u30E2\u30FC\u30B7\u30E7\u30F3 2"
-      baseBpmOverride: 0
+      baseBpmOverride: 22.59
   - sceneId: Scene_Supine
     displayName: "\u4EF0\u5411\u3051"
     postureMode: 3
@@ -100,10 +100,10 @@ MonoBehaviour:
     motions:
     - motionIndex: 0
       displayName: "\u30E2\u30FC\u30B7\u30E7\u30F3 1"
-      baseBpmOverride: 0
+      baseBpmOverride: 78.26
     - motionIndex: 1
       displayName: "\u30E2\u30FC\u30B7\u30E7\u30F3 2"
-      baseBpmOverride: 0
+      baseBpmOverride: 120
     - motionIndex: 2
       displayName: "\u30E2\u30FC\u30B7\u30E7\u30F3 3"
-      baseBpmOverride: 0
+      baseBpmOverride: 60
