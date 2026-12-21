@@ -670,7 +670,85 @@ namespace VRGame.Editor.PipelineTools
                 for (int w = 0; w < 20; w++) StepFrame();
                 float allFoursGazeDeg = allFoursCtrl.LastHeadGazeAngleDeg;
 
-                Debug.Log($"SETTINGS_UI_GAZE_CHECK: LapM1={lapM1GazeDeg:F2}deg LapM8={lapM8GazeDeg:F2}deg AllFoursM1={allFoursGazeDeg:F2}deg springDriver={springDriver != null}");
+                // 4) Verify VrmSpringBoneLateDriver variable-dt 0-BPM hair rest stability (0.000 deg jitter!)
+                menuCtrl.SetBpm(70f);
+                menuCtrl.SelectScene(0, applyDefaultMotion: true); // 膝立ち M1
+                for (int w = 0; w < 20; w++) StepFrame(); // finish crossfade before pausing to 0 BPM
+                menuCtrl.SetBpm(0f);
+                springDriver.CaptureAndSwitchToManual(forceSetup: true);
+                float[] varDts = { 1f / 144f, 1f / 60f, 1f / 90f, 1f / 45f, 1f / 120f, 1f / 60f };
+                // Settle ~1.0s past stationaryDelay + stationaryRamp with fluctuating PlayMode frame times
+                for (int f = 0; f < 90; f++)
+                {
+                    float vdt = varDts[f % varDts.Length];
+                    anim.Update(vdt);
+                    if (kneelCtrl.enabled && kneelCtrl.KneelPartnerActive) kneelCtrl.StepPreSoftBody(vdt);
+                    handRig.StepHandFit(vdt);
+                    springDriver.StepDriver(vdt);
+                    softBody.StepSoftBody(vdt);
+                }
+                var hairBones = new List<Transform>();
+                foreach (var sp in springBones)
+                {
+                    if (sp == null || sp.RootBones == null) continue;
+                    foreach (var rb in sp.RootBones)
+                    {
+                        if (rb == null || rb.name.IndexOf("Breast", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                        foreach (var t in rb.GetComponentsInChildren<Transform>(true)) hairBones.Add(t);
+                    }
+                }
+                var prevHairRots = new Quaternion[hairBones.Count];
+                for (int i = 0; i < hairBones.Count; i++) prevHairRots[i] = hairBones[i].localRotation;
+                float hairZeroBpmMaxDeg = 0f;
+                string worstHairName = "-";
+                for (int f = 0; f < 30; f++)
+                {
+                    float vdt = varDts[f % varDts.Length];
+                    anim.Update(vdt);
+                    if (kneelCtrl.enabled && kneelCtrl.KneelPartnerActive) kneelCtrl.StepPreSoftBody(vdt);
+                    handRig.StepHandFit(vdt);
+                    springDriver.StepDriver(vdt);
+                    softBody.StepSoftBody(vdt);
+                    for (int i = 0; i < hairBones.Count; i++)
+                    {
+                        float d = Quaternion.Angle(hairBones[i].localRotation, prevHairRots[i]);
+                        if (d > hairZeroBpmMaxDeg) { hairZeroBpmMaxDeg = d; worstHairName = hairBones[i].name; }
+                        prevHairRots[i] = hairBones[i].localRotation;
+                    }
+                }
+                float driverStatBlend = springDriver.StationaryBlend01;
+                Debug.Log($"HAIR_DIAG: speedParam={anim.GetFloat("MotionSpeed"):F3} paused={springDriver.LastAnimatorPaused} kinPos={springDriver.LastKinematicsPosDeltaMm:F3}mm kinRot={springDriver.LastKinematicsRotDeltaDeg:F3}deg stat={driverStatBlend:F2} maxDeg={hairZeroBpmMaxDeg:F4} bone={worstHairName}");
+                springDriver.RestoreOriginalSettings();
+                foreach (var sp in springBones) { if (sp != null) sp.m_updateType = VRMSpringBone.SpringBoneUpdateType.Manual; }
+
+                // 5) Verify Kneel B 3-phase plug-withdrawal motion switch (M1 -> pull back 200mm -> switch to M2 -> advance back in)
+                menuCtrl.SetBpm(70f);
+                menuCtrl.SelectScene(1, applyDefaultMotion: true); // 膝立ち B M1
+                for (int w = 0; w < 20; w++) StepFrame();
+                Vector3 basePlugPosW = kneel02Ctrl.LastPlugBaseWorld;
+                bool switchedAtFullWithdraw = false;
+                float withdrawAtSwitchMm = 0f;
+                kneel02Ctrl.BeginWithdrawSwitchTransition(() =>
+                {
+                    withdrawAtSwitchMm = kneel02Ctrl.CurrentWithdrawOffsetMeters * 1000f;
+                    switchedAtFullWithdraw = kneel02Ctrl.CurrentWithdrawFactor01 >= 0.99f;
+                    menuCtrl.SelectMotionSlot(1); // switch to M2 while fully withdrawn!
+                });
+                float maxPlugWithdrawMm = 0f;
+                for (int f = 0; f < 90; f++)
+                {
+                    kneel02Ctrl.StepWithdrawalTransition(dt);
+                    StepFrame();
+                    float wMm = kneel02Ctrl.CurrentWithdrawOffsetMeters * 1000f;
+                    if (wMm > maxPlugWithdrawMm) maxPlugWithdrawMm = wMm;
+                }
+                bool withdrawFinishedClean = !kneel02Ctrl.IsWithdrawalTransitionActive && kneel02Ctrl.CurrentWithdrawOffsetMeters < 0.001f;
+                bool kneelBWithdrawOk = switchedAtFullWithdraw && withdrawAtSwitchMm >= 180f && maxPlugWithdrawMm >= 180f && withdrawFinishedClean && kneel02Ctrl.ActiveMotionIndex == 1;
+
+                Debug.Log(
+                    $"SETTINGS_UI_GAZE_CHECK: LapM1={lapM1GazeDeg:F2}deg LapM8={lapM8GazeDeg:F2}deg AllFoursM1={allFoursGazeDeg:F2}deg " +
+                    $"springDriver={springDriver != null} hair0BpmMax={hairZeroBpmMaxDeg:F4}deg(bone={worstHairName},stat={driverStatBlend:F2},bones={hairBones.Count}) " +
+                    $"kneelBWithdrawOk={kneelBWithdrawOk}(atSwitch={withdrawAtSwitchMm:F1}mm,max={maxPlugWithdrawMm:F1}mm,endActive={kneel02Ctrl.IsWithdrawalTransitionActive})");
 
                 return
                     kneelCtrl.abolishHeadSwing &&
@@ -686,7 +764,9 @@ namespace VRGame.Editor.PipelineTools
                     kneelBPartnerJerkMm <= 0.8f &&
                     lapM1GazeDeg <= 8.0f &&
                     lapM8GazeDeg <= 8.0f &&
-                    allFoursGazeDeg <= 8.0f;
+                    allFoursGazeDeg <= 8.0f &&
+                    hairZeroBpmMaxDeg <= 0.01f &&
+                    kneelBWithdrawOk;
             }
             finally
             {

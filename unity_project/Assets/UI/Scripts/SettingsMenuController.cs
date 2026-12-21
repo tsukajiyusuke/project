@@ -3,6 +3,7 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 using VRGame.Lipsync;
+using VRGame.SoftBody;
 
 namespace VRGame.UI
 {
@@ -94,6 +95,7 @@ namespace VRGame.UI
         private int _motionSpeedHash;
         private bool _listenersBound;
         private bool _isInitializing;
+        private Kneel02PartnerController _cachedKneel02Ctrl;
 
         public int ActiveTabIndex { get; private set; }
         public int ActiveSceneIndex { get; private set; }
@@ -272,6 +274,8 @@ namespace VRGame.UI
 
         private void ApplySceneSelectionImmediate(int targetScene, bool applyDefaultMotion)
         {
+            ResolveKneel02Controller()?.CancelWithdrawTransition();
+
             ActiveSceneIndex = Mathf.Clamp(targetScene, 0, catalog.scenes.Length - 1);
             SettingsUiSceneCatalog.SceneEntry scene = catalog.scenes[ActiveSceneIndex];
 
@@ -295,10 +299,62 @@ namespace VRGame.UI
 
         public void SelectMotionSlot(int motionSlotIndex)
         {
-            ApplyMotionSelectionImmediate(motionSlotIndex, smoothBlend: Application.isPlaying && !_isInitializing);
+            if (catalog == null || catalog.scenes == null || ActiveSceneIndex < 0 || ActiveSceneIndex >= catalog.scenes.Length)
+                return;
+
+            SettingsUiSceneCatalog.SceneEntry scene = catalog.scenes[ActiveSceneIndex];
+            if (scene == null || scene.motions == null || scene.motions.Length == 0)
+                return;
+
+            int targetSlot = Mathf.Clamp(motionSlotIndex, 0, scene.motions.Length - 1);
+            bool canPlayTransition = Application.isPlaying && !_isInitializing;
+
+            // In 膝立ち B (Scene_Kneel_NSeries), pull partner hips back until the plug completely withdraws
+            // before switching to the next motion, then smoothly advance hips forward again!
+            if (canPlayTransition &&
+                string.Equals(scene.sceneId, "Scene_Kneel_NSeries", StringComparison.Ordinal))
+            {
+                Kneel02PartnerController kneel02 = ResolveKneel02Controller();
+                if (kneel02 != null && kneel02.Kneel02PartnerActive &&
+                    (targetSlot != ActiveMotionSlotIndex || kneel02.IsWithdrawalTransitionActive))
+                {
+                    int capturedScene = ActiveSceneIndex;
+                    // Give immediate visual selection highlight on the clicked button while hips pull back
+                    ActiveMotionSlotIndex = targetSlot;
+                    RefreshMotionSelectionVisuals(scene.motions.Length);
+
+                    kneel02.BeginWithdrawSwitchTransition(() =>
+                    {
+                        if (ActiveSceneIndex != capturedScene) return;
+                        ApplyMotionSelectionImmediate(
+                            targetSlot,
+                            smoothBlend: true,
+                            customBlendSec: kneel02.withdrawSwitchHoldSec,
+                            forceBlend: true);
+                    });
+                    return;
+                }
+            }
+
+            ApplyMotionSelectionImmediate(targetSlot, smoothBlend: canPlayTransition);
         }
 
-        private void ApplyMotionSelectionImmediate(int motionSlotIndex, bool smoothBlend)
+        private Kneel02PartnerController ResolveKneel02Controller()
+        {
+            if (_cachedKneel02Ctrl != null) return _cachedKneel02Ctrl;
+            if (targetAnimator != null)
+            {
+                _cachedKneel02Ctrl = targetAnimator.GetComponent<Kneel02PartnerController>()
+                                  ?? targetAnimator.GetComponentInChildren<Kneel02PartnerController>(true);
+            }
+            return _cachedKneel02Ctrl;
+        }
+
+        private void ApplyMotionSelectionImmediate(
+            int motionSlotIndex,
+            bool smoothBlend,
+            float customBlendSec = -1f,
+            bool forceBlend = false)
         {
             if (catalog == null || catalog.scenes == null || ActiveSceneIndex < 0 || ActiveSceneIndex >= catalog.scenes.Length)
                 return;
@@ -308,11 +364,11 @@ namespace VRGame.UI
                 return;
 
             int targetSlot = Mathf.Clamp(motionSlotIndex, 0, scene.motions.Length - 1);
-            bool isDifferentMotion = targetSlot != ActiveMotionSlotIndex;
+            bool isDifferentMotion = forceBlend || targetSlot != ActiveMotionSlotIndex;
 
             // Smooth S-curve post-IK blend across same-scene motion switches (zero snap, zero state bleed!)
             if (smoothBlend && isDifferentMotion && motionPoseBlender != null)
-                motionPoseBlender.BeginSmoothBlend(sameSceneMotionBlendSec);
+                motionPoseBlender.BeginSmoothBlend(customBlendSec > 0.02f ? customBlendSec : sameSceneMotionBlendSec);
 
             ActiveMotionSlotIndex = targetSlot;
             RefreshMotionSelectionVisuals(scene.motions.Length);

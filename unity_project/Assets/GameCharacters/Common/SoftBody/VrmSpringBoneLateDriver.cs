@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using VRM;
 
@@ -7,75 +8,346 @@ namespace VRGame.SoftBody
     /// Runs all UniVRM VRMSpringBone components on this character deterministically at
     /// DefaultExecutionOrder(11800) — AFTER all partner posture controllers [11400..11435]
     /// and SelfHandBreastRigController [11500], and right BEFORE SoftBodyBreastController [12000].
-    /// Eliminates PlayMode 1-frame raw-Animator vs post-controller jump jitter on hair, ears,
-    /// twintails, and breast spring proxies across all scenes and speeds (including 0 BPM).
+    ///
+    /// Eliminates PlayMode hair jitter at all speeds (especially 0 BPM) via:
+    ///   1. Fixed-timestep (60 Hz) Verlet stepping so UniVRM's un-normalized Verlet integrator
+    ///      never pumps energy from variable PlayMode frame times (60/72/90/120/144 Hz).
+    ///   2. Smooth Quaternion.Slerp visual interpolation between previous and current fixed steps.
+    ///   3. Stationary rest-damping on non-breast spring chains (hair/twintails/ears): when Head & Chest
+    ///      stay completely stationary (e.g. 0 BPM), smoothly ramps drag to settle collider micro-bounce
+    ///      to 0.000 deg and restores exact original drag immediately upon any movement.
     /// </summary>
     [DefaultExecutionOrder(11800)]
     public class VrmSpringBoneLateDriver : MonoBehaviour
     {
-        [Tooltip("Maximum per-frame deltaTime passed to VRMSpringBone.ManualUpdate (seconds).")]
-        [SerializeField] private float maxDeltaTime = 1f / 30f;
+        [Tooltip("Fixed simulation timestep for UniVRM Verlet stability (default 1/60s).")]
+        [SerializeField] private float fixedStepSec = 1f / 60f;
+        [Tooltip("Maximum fixed substeps per render frame to prevent spiral-of-death on hitches.")]
+        [SerializeField] private int maxSubStepsPerFrame = 3;
+        [Tooltip("Time (seconds) Head & Chest must stay stationary before ramping hair rest damping (0 BPM).")]
+        [SerializeField] private float stationaryDelaySec = 0.25f;
+        [Tooltip("Time (seconds) to smoothly damp hair micro-bounce to 0 deg once stationary.")]
+        [SerializeField] private float stationaryRampSec = 0.35f;
 
-        private VRMSpringBone[] _springBones;
-        private VRMSpringBone.SpringBoneUpdateType[] _originalTypes;
+        private sealed class ManagedSpring
+        {
+            public VRMSpringBone component;
+            public VRMSpringBone.SpringBoneUpdateType originalType;
+            public float originalDrag;
+            public bool isBreastProxy;
+            public Transform[] chainBones;
+            public Quaternion[] prevLocalRots;
+            public Quaternion[] currLocalRots;
+            public bool hasSnapshots;
+        }
+
+        private readonly List<ManagedSpring> _springs = new List<ManagedSpring>(8);
+        private Animator _animator;
+        private Transform _headT;
+        private Transform _chestT;
+        private bool _hasPrevKinematics;
+        private Vector3 _prevHeadPos;
+        private Quaternion _prevHeadRot = Quaternion.identity;
+        private Vector3 _prevChestPos;
+        private Quaternion _prevChestRot = Quaternion.identity;
+        private float _stationaryElapsedSec;
+        private float _accumulatorSec;
         private bool _captured;
+        private int _motionSpeedHash;
+        private bool _hasMotionSpeedParam;
+
+        public float StationaryBlend01 { get; private set; }
+        public int ManagedHairBoneCount { get; private set; }
+        public float LastKinematicsPosDeltaMm { get; private set; }
+        public float LastKinematicsRotDeltaDeg { get; private set; }
+        public bool LastAnimatorPaused { get; private set; }
 
         private void OnEnable()
         {
             if (!Application.isPlaying) return;
-            CaptureAndSwitchToManual();
+            CaptureAndSwitchToManual(forceSetup: false);
         }
 
         private void OnDisable()
         {
             if (!Application.isPlaying) return;
-            RestoreOriginalUpdateTypes();
+            RestoreOriginalSettings();
         }
 
         private void OnDestroy()
         {
             if (!Application.isPlaying) return;
-            RestoreOriginalUpdateTypes();
+            RestoreOriginalSettings();
         }
 
         private void LateUpdate()
         {
             if (!Application.isPlaying) return;
-            if (!_captured) CaptureAndSwitchToManual();
-            if (_springBones == null) return;
+            StepDriver(Time.deltaTime);
+        }
 
-            float dt = Mathf.Clamp(Time.deltaTime, 1e-4f, Mathf.Max(1f / 120f, maxDeltaTime));
-            for (int i = 0; i < _springBones.Length; i++)
+        /// <summary>
+        /// Deterministic step usable in both PlayMode LateUpdate and batchmode verification.
+        /// </summary>
+        public void StepDriver(float rawDeltaTime, bool forceSetupIfUncaptured = false)
+        {
+            if (!_captured)
+                CaptureAndSwitchToManual(forceSetupIfUncaptured);
+            if (_springs.Count == 0) return;
+
+            float dt = Mathf.Clamp(rawDeltaTime, 0f, 0.05f);
+            float step = Mathf.Clamp(fixedStepSec, 1f / 120f, 1f / 30f);
+
+            // 1. Track Head & Chest stillness (detects 0 BPM / paused pose cleanly without needing UI references)
+            UpdateStationaryState(dt);
+
+            // 2. Step UniVRM Verlet ONLY at exact constant fixedStepSec (eliminates variable-dt energy pumping!)
+            _accumulatorSec += dt;
+            int subSteps = 0;
+            int maxSteps = Mathf.Clamp(maxSubStepsPerFrame, 1, 6);
+
+            // Ensure initial snapshots exist on frame 0
+            bool needInitStep = false;
+            for (int i = 0; i < _springs.Count; i++)
             {
-                VRMSpringBone sp = _springBones[i];
-                if (sp != null && sp.isActiveAndEnabled)
-                    sp.ManualUpdate(dt);
+                if (!_springs[i].hasSnapshots) { needInitStep = true; break; }
+            }
+
+            if (needInitStep)
+            {
+                RunSingleFixedStep(step, captureBothPrevAndCurr: true);
+                _accumulatorSec = Mathf.Repeat(_accumulatorSec, step);
+            }
+            else
+            {
+                while (_accumulatorSec >= step && subSteps < maxSteps)
+                {
+                    _accumulatorSec -= step;
+                    RunSingleFixedStep(step, captureBothPrevAndCurr: false);
+                    subSteps++;
+                }
+                if (_accumulatorSec >= step)
+                    _accumulatorSec = step * 0.999f;
+            }
+
+            // 3. Apply smooth interpolated rotations between prev and curr fixed steps (or exact settled pose at 0 BPM)
+            float alpha = Mathf.Clamp01(_accumulatorSec / step);
+            for (int i = 0; i < _springs.Count; i++)
+            {
+                ManagedSpring ms = _springs[i];
+                if (!ms.hasSnapshots || ms.component == null || !ms.component.isActiveAndEnabled) continue;
+
+                // When fully settled in stationary rest (0 BPM), hold exact settled rotation so hair is 0.000 deg still!
+                float useAlpha = (!ms.isBreastProxy && StationaryBlend01 >= 0.99f) ? 1f : alpha;
+                Transform[] bones = ms.chainBones;
+                for (int bi = 0; bi < bones.Length; bi++)
+                {
+                    Transform bt = bones[bi];
+                    if (bt == null) continue;
+                    bt.localRotation = Quaternion.Slerp(ms.prevLocalRots[bi], ms.currLocalRots[bi], useAlpha);
+                }
             }
         }
 
-        private void CaptureAndSwitchToManual()
+        private void RunSingleFixedStep(float step, bool captureBothPrevAndCurr)
         {
-            _springBones = GetComponentsInChildren<VRMSpringBone>(true);
-            _originalTypes = new VRMSpringBone.SpringBoneUpdateType[_springBones.Length];
-            for (int i = 0; i < _springBones.Length; i++)
+            for (int i = 0; i < _springs.Count; i++)
             {
-                VRMSpringBone sp = _springBones[i];
-                if (sp == null) continue;
-                _originalTypes[i] = sp.m_updateType;
-                sp.m_updateType = VRMSpringBone.SpringBoneUpdateType.Manual;
+                ManagedSpring ms = _springs[i];
+                if (ms.component == null || !ms.component.isActiveAndEnabled) continue;
+
+                Transform[] bones = ms.chainBones;
+                if (ms.hasSnapshots)
+                {
+                    // Shift previous step & restore last simulated pose before stepping Verlet
+                    for (int bi = 0; bi < bones.Length; bi++)
+                    {
+                        ms.prevLocalRots[bi] = ms.currLocalRots[bi];
+                        if (bones[bi] != null)
+                            bones[bi].localRotation = ms.currLocalRots[bi];
+                    }
+                }
+
+                // Freeze hair micro-bounce once fully settled at 0 BPM; otherwise smoothly ramp drag up to rest
+                if (!ms.isBreastProxy && StationaryBlend01 >= 0.99f && ms.hasSnapshots)
+                {
+                    // Hold settled pose (prev == curr) — zero collider micro-chatter while stationary!
+                    continue;
+                }
+
+                if (!ms.isBreastProxy)
+                {
+                    ms.component.m_dragForce = Mathf.Lerp(ms.originalDrag, 0.94f, StationaryBlend01);
+                }
+
+                ms.component.ManualUpdate(step);
+
+                for (int bi = 0; bi < bones.Length; bi++)
+                {
+                    if (bones[bi] == null) continue;
+                    Quaternion r = bones[bi].localRotation;
+                    ms.currLocalRots[bi] = r;
+                    if (captureBothPrevAndCurr)
+                        ms.prevLocalRots[bi] = r;
+                }
+                ms.hasSnapshots = true;
             }
+        }
+
+        private void UpdateStationaryState(float dt)
+        {
+            if (_animator == null)
+            {
+                _animator = GetComponentInChildren<Animator>(true);
+                _motionSpeedHash = Animator.StringToHash("MotionSpeed");
+                _hasMotionSpeedParam = false;
+                if (_animator != null)
+                {
+                    foreach (var p in _animator.parameters)
+                    {
+                        if (p.type == AnimatorControllerParameterType.Float && p.nameHash == _motionSpeedHash)
+                        {
+                            _hasMotionSpeedParam = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (_animator != null && _animator.isHuman)
+            {
+                if (_headT == null) _headT = _animator.GetBoneTransform(HumanBodyBones.Head);
+                if (_chestT == null) _chestT = _animator.GetBoneTransform(HumanBodyBones.Chest);
+            }
+
+            bool animatorPaused = _hasMotionSpeedParam && _animator != null &&
+                                  !_animator.IsInTransition(0) &&
+                                  Mathf.Abs(_animator.GetFloat(_motionSpeedHash)) <= 0.001f;
+            LastAnimatorPaused = animatorPaused;
+
+            if (_headT == null && _chestT == null && !animatorPaused)
+            {
+                StationaryBlend01 = 0f;
+                return;
+            }
+
+            Vector3 hPos = _headT != null ? _headT.position : Vector3.zero;
+            Quaternion hRot = _headT != null ? _headT.rotation : Quaternion.identity;
+            Vector3 cPos = _chestT != null ? _chestT.position : Vector3.zero;
+            Quaternion cRot = _chestT != null ? _chestT.rotation : Quaternion.identity;
+
+            if (_hasPrevKinematics)
+            {
+                float posDelta = Mathf.Max(
+                    Vector3.Distance(hPos, _prevHeadPos),
+                    Vector3.Distance(cPos, _prevChestPos));
+                float rotDelta = Mathf.Max(
+                    Quaternion.Angle(hRot, _prevHeadRot),
+                    Quaternion.Angle(cRot, _prevChestRot));
+                LastKinematicsPosDeltaMm = posDelta * 1000f;
+                LastKinematicsRotDeltaDeg = rotDelta;
+
+                bool isStill = animatorPaused || (posDelta < 0.0004f && rotDelta < 0.15f);
+                if (isStill)
+                {
+                    _stationaryElapsedSec += dt;
+                    float rampIn = Mathf.Max(0.05f, stationaryRampSec);
+                    StationaryBlend01 = Mathf.Clamp01((_stationaryElapsedSec - stationaryDelaySec) / rampIn);
+                }
+                else
+                {
+                    // Instant wake-up the moment any motion resumes!
+                    _stationaryElapsedSec = 0f;
+                    StationaryBlend01 = 0f;
+                    for (int i = 0; i < _springs.Count; i++)
+                    {
+                        ManagedSpring ms = _springs[i];
+                        if (!ms.isBreastProxy && ms.component != null)
+                            ms.component.m_dragForce = ms.originalDrag;
+                    }
+                }
+            }
+
+            _prevHeadPos = hPos;
+            _prevHeadRot = hRot;
+            _prevChestPos = cPos;
+            _prevChestRot = cRot;
+            _hasPrevKinematics = true;
+        }
+
+        public void CaptureAndSwitchToManual(bool forceSetup = false)
+        {
+            if (_captured) return;
+
+            _springs.Clear();
+            int hairCount = 0;
+            VRMSpringBone[] all = GetComponentsInChildren<VRMSpringBone>(true);
+            for (int i = 0; i < all.Length; i++)
+            {
+                VRMSpringBone sp = all[i];
+                if (sp == null) continue;
+
+                var boneList = new List<Transform>(16);
+                bool isBreast = false;
+                if (sp.RootBones != null)
+                {
+                    for (int r = 0; r < sp.RootBones.Count; r++)
+                    {
+                        Transform root = sp.RootBones[r];
+                        if (root == null) continue;
+                        if (root.name.IndexOf("Breast", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                            isBreast = true;
+                        CollectChainRecursive(root, boneList);
+                    }
+                }
+
+                var ms = new ManagedSpring
+                {
+                    component = sp,
+                    originalType = sp.m_updateType,
+                    originalDrag = sp.m_dragForce,
+                    isBreastProxy = isBreast,
+                    chainBones = boneList.ToArray(),
+                    prevLocalRots = new Quaternion[boneList.Count],
+                    currLocalRots = new Quaternion[boneList.Count],
+                    hasSnapshots = false
+                };
+
+                sp.m_updateType = VRMSpringBone.SpringBoneUpdateType.Manual;
+                if (forceSetup) sp.Setup();
+
+                if (!isBreast) hairCount += boneList.Count;
+                _springs.Add(ms);
+            }
+
+            ManagedHairBoneCount = hairCount;
+            _accumulatorSec = 0f;
+            _stationaryElapsedSec = 0f;
+            StationaryBlend01 = 0f;
+            _hasPrevKinematics = false;
             _captured = true;
         }
 
-        private void RestoreOriginalUpdateTypes()
+        public void RestoreOriginalSettings()
         {
-            if (!_captured || _springBones == null || _originalTypes == null) return;
-            for (int i = 0; i < _springBones.Length && i < _originalTypes.Length; i++)
+            if (!_captured) return;
+            for (int i = 0; i < _springs.Count; i++)
             {
-                if (_springBones[i] != null)
-                    _springBones[i].m_updateType = _originalTypes[i];
+                ManagedSpring ms = _springs[i];
+                if (ms.component == null) continue;
+                ms.component.m_updateType = ms.originalType;
+                ms.component.m_dragForce = ms.originalDrag;
             }
+            _springs.Clear();
             _captured = false;
+            StationaryBlend01 = 0f;
+        }
+
+        private static void CollectChainRecursive(Transform t, List<Transform> dest)
+        {
+            if (t == null) return;
+            dest.Add(t);
+            for (int i = 0; i < t.childCount; i++)
+                CollectChainRecursive(t.GetChild(i), dest);
         }
     }
 }

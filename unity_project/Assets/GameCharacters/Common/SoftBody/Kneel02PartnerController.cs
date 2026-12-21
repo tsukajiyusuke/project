@@ -143,10 +143,31 @@ namespace VRGame.SoftBody
         public Vector3 LastRFootWorldPos { get; private set; }
         public Vector3 LastGazeTargetWorld { get; private set; }
         public float LastHeadGazeAngleDeg { get; private set; }
+        public bool IsWithdrawalTransitionActive => _withdrawPhase != WithdrawPhase.None;
+        public float CurrentWithdrawFactor01 { get; private set; }
+        public float CurrentWithdrawOffsetMeters => CurrentWithdrawFactor01 * withdrawDistanceMeters;
 
         [Header("Head Gaze Control")]
         [Tooltip("Aim Milltina's Neck + Head smoothly toward the active camera (fallback to partner eye position).")]
         public bool lookAtCamera = true;
+
+        [Header("Motion Switch Plug-Withdrawal Transition")]
+        [Tooltip("Horizontal hip pull-back distance (meters) so the 13.5cm plug completely clears the breast before switching Kneel B motions.")]
+        [Range(0.14f, 0.32f)] public float withdrawDistanceMeters = 0.20f;
+        [Tooltip("Duration (sec) to pull hips smoothly back until plug fully withdraws.")]
+        [Range(0.15f, 1.00f)] public float withdrawOutDurationSec = 0.38f;
+        [Tooltip("Duration (sec) to remain fully withdrawn while smoothly switching to the next motion.")]
+        [Range(0.15f, 1.00f)] public float withdrawSwitchHoldSec = 0.42f;
+        [Tooltip("Duration (sec) to advance hips smoothly forward back into the target motion.")]
+        [Range(0.15f, 1.00f)] public float withdrawInDurationSec = 0.36f;
+
+        private enum WithdrawPhase
+        {
+            None = 0,
+            WithdrawingOut = 1,
+            SwitchingWhileWithdrawn = 2,
+            AdvancingIn = 3
+        }
 
         private sealed class SharedRuntimeRig
         {
@@ -193,6 +214,18 @@ namespace VRGame.SoftBody
         private Quaternion _restChestRotLocal = Quaternion.identity;
         private Quaternion _restNeckRotLocal = Quaternion.identity;
         private Quaternion _restHeadRotLocal = Quaternion.identity;
+
+        private WithdrawPhase _withdrawPhase = WithdrawPhase.None;
+        private float _withdrawPhaseElapsedSec;
+        private float _withdrawStartFactor;
+        private float _frozenNormTimeDuringWithdraw;
+        private bool _hasFrozenNormTime;
+        private Action _pendingSwitchCallback;
+        private Vector3 _lastAppliedPlugBaseLocal;
+        private Vector3 _lastAppliedPlugAxisLocal = Vector3.back;
+        private Vector3 _switchStartPlugBaseLocal;
+        private Vector3 _switchStartPlugAxisLocal = Vector3.back;
+        private float _switchBlendT;
 
         private void Awake()
         {
@@ -423,8 +456,114 @@ namespace VRGame.SoftBody
             _currentStateNormTime = normTime;
         }
 
+        public void BeginWithdrawSwitchTransition(Action onFullyWithdrawnSwitch)
+        {
+            if (onFullyWithdrawnSwitch == null) return;
+            _pendingSwitchCallback = onFullyWithdrawnSwitch;
+
+            if (_withdrawPhase == WithdrawPhase.SwitchingWhileWithdrawn)
+            {
+                // Already fully withdrawn: execute retarget switch right away and restart hold blend cleanly
+                _switchStartPlugBaseLocal = _lastAppliedPlugBaseLocal;
+                _switchStartPlugAxisLocal = _lastAppliedPlugAxisLocal;
+                _withdrawPhaseElapsedSec = 0f;
+                _switchBlendT = 0f;
+                CurrentWithdrawFactor01 = 1f;
+                Action cb = _pendingSwitchCallback;
+                _pendingSwitchCallback = null;
+                cb?.Invoke();
+                return;
+            }
+
+            _withdrawStartFactor = CurrentWithdrawFactor01;
+            _withdrawPhase = WithdrawPhase.WithdrawingOut;
+            _withdrawPhaseElapsedSec = 0f;
+            _switchBlendT = 0f;
+            if (!_hasFrozenNormTime)
+            {
+                _frozenNormTimeDuringWithdraw = (animator != null && !animator.IsInTransition(0))
+                    ? animator.GetCurrentAnimatorStateInfo(0).normalizedTime
+                    : _currentStateNormTime;
+                _hasFrozenNormTime = true;
+            }
+        }
+
+        public void CancelWithdrawTransition()
+        {
+            _withdrawPhase = WithdrawPhase.None;
+            _withdrawPhaseElapsedSec = 0f;
+            _withdrawStartFactor = 0f;
+            CurrentWithdrawFactor01 = 0f;
+            _pendingSwitchCallback = null;
+            _hasFrozenNormTime = false;
+            _switchBlendT = 0f;
+        }
+
+        public void StepWithdrawalTransition(float dt)
+        {
+            if (_withdrawPhase == WithdrawPhase.None)
+            {
+                CurrentWithdrawFactor01 = 0f;
+                return;
+            }
+
+            float safeDt = Mathf.Max(0f, dt);
+            _withdrawPhaseElapsedSec += safeDt;
+
+            if (_withdrawPhase == WithdrawPhase.WithdrawingOut)
+            {
+                float dur = Mathf.Max(0.05f, withdrawOutDurationSec * Mathf.Max(0.25f, 1f - _withdrawStartFactor));
+                float u = Mathf.Clamp01(_withdrawPhaseElapsedSec / dur);
+                float s = u * u * (3f - 2f * u);
+                CurrentWithdrawFactor01 = Mathf.Lerp(_withdrawStartFactor, 1f, s);
+                if (u >= 1f)
+                {
+                    CurrentWithdrawFactor01 = 1f;
+                    _switchStartPlugBaseLocal = _lastAppliedPlugBaseLocal;
+                    _switchStartPlugAxisLocal = _lastAppliedPlugAxisLocal;
+                    _withdrawPhase = WithdrawPhase.SwitchingWhileWithdrawn;
+                    _withdrawPhaseElapsedSec = 0f;
+                    _switchBlendT = 0f;
+                    _hasFrozenNormTime = false;
+
+                    Action cb = _pendingSwitchCallback;
+                    _pendingSwitchCallback = null;
+                    cb?.Invoke();
+                }
+            }
+            else if (_withdrawPhase == WithdrawPhase.SwitchingWhileWithdrawn)
+            {
+                CurrentWithdrawFactor01 = 1f;
+                float dur = Mathf.Max(0.05f, withdrawSwitchHoldSec);
+                float u = Mathf.Clamp01(_withdrawPhaseElapsedSec / dur);
+                _switchBlendT = u * u * (3f - 2f * u);
+                if (u >= 1f)
+                {
+                    _withdrawPhase = WithdrawPhase.AdvancingIn;
+                    _withdrawPhaseElapsedSec = 0f;
+                    _switchBlendT = 1f;
+                }
+            }
+            else if (_withdrawPhase == WithdrawPhase.AdvancingIn)
+            {
+                float dur = Mathf.Max(0.05f, withdrawInDurationSec);
+                float u = Mathf.Clamp01(_withdrawPhaseElapsedSec / dur);
+                float s = u * u * (3f - 2f * u);
+                CurrentWithdrawFactor01 = 1f - s;
+                if (u >= 1f)
+                {
+                    CurrentWithdrawFactor01 = 0f;
+                    _withdrawPhase = WithdrawPhase.None;
+                    _withdrawPhaseElapsedSec = 0f;
+                    _hasFrozenNormTime = false;
+                    _switchBlendT = 0f;
+                }
+            }
+        }
+
         private void DeactivatePartner(bool resetBaseline)
         {
+            CancelWithdrawTransition();
             bool wasActive = Kneel02PartnerActive;
             Kneel02PartnerActive = false;
             ActiveMotionIndex = -1;
@@ -448,6 +587,7 @@ namespace VRGame.SoftBody
         private void LateUpdate()
         {
             if (!Kneel02PartnerActive || !isCalibrated) return;
+            StepWithdrawalTransition(Time.deltaTime);
             StepPostSoftBody();
         }
 
@@ -473,9 +613,11 @@ namespace VRGame.SoftBody
 
             // C1 periodic Catmull-Rom cubic interpolation over pre-baked cycle samples (eliminates low-speed piecewise-linear stutter)
             int n = cal.frames.Length;
-            float liveNormTime = (animator != null && !animator.IsInTransition(0))
-                ? animator.GetCurrentAnimatorStateInfo(0).normalizedTime
-                : _currentStateNormTime;
+            float liveNormTime = (_withdrawPhase == WithdrawPhase.WithdrawingOut && _hasFrozenNormTime)
+                ? _frozenNormTimeDuringWithdraw
+                : ((animator != null && !animator.IsInTransition(0))
+                    ? animator.GetCurrentAnimatorStateInfo(0).normalizedTime
+                    : _currentStateNormTime);
             float phase = Mathf.Repeat(liveNormTime, 1f);
             float fPos = phase * n;
             int idx0 = Mathf.FloorToInt(fPos) % n;
@@ -493,7 +635,7 @@ namespace VRGame.SoftBody
             SharedRuntimeRig rig = AcquireSharedRig();
             rig.activeOwner = this;
 
-            // 1) Update runtime plug transform & GPZ parameters
+            // 1) Update runtime plug transform & GPZ parameters (applying hip-withdrawal pull-back when switching motions)
             if (rig.plugRoot == null)
             {
                 rig.plugRoot = new GameObject("Kneel02PlugRoot_Runtime");
@@ -501,6 +643,26 @@ namespace VRGame.SoftBody
             }
             Vector3 plugBaseLocal = EvalCatmullRomVec3(frM1.plugBaseLocal, fr0.plugBaseLocal, fr1.plugBaseLocal, fr2.plugBaseLocal, frac);
             Vector3 plugAxisLocal = EvalCatmullRomDir(frM1.plugAxisLocal, fr0.plugAxisLocal, fr1.plugAxisLocal, fr2.plugAxisLocal, frac);
+
+            float wFactor = Mathf.Clamp01(CurrentWithdrawFactor01);
+            Vector3 withdrawOffsetLocal = Vector3.zero;
+            if (wFactor > 1e-4f)
+            {
+                // Withdraw strictly backward along horizontalized opposite of plug axis (+Z away from Milltina)
+                Vector3 wDir = new Vector3(-plugAxisLocal.x, 0f, -plugAxisLocal.z);
+                wDir = wDir.sqrMagnitude > 1e-6f ? wDir.normalized : Vector3.forward;
+                withdrawOffsetLocal = wDir * (withdrawDistanceMeters * wFactor);
+                plugBaseLocal += withdrawOffsetLocal;
+
+                if (_withdrawPhase == WithdrawPhase.SwitchingWhileWithdrawn)
+                {
+                    plugBaseLocal = Vector3.Lerp(_switchStartPlugBaseLocal, plugBaseLocal, _switchBlendT);
+                    plugAxisLocal = Vector3.Slerp(_switchStartPlugAxisLocal.normalized, plugAxisLocal.normalized, _switchBlendT).normalized;
+                }
+            }
+            _lastAppliedPlugBaseLocal = plugBaseLocal;
+            _lastAppliedPlugAxisLocal = plugAxisLocal;
+
             Vector3 plugBaseW = baseOrigW + baseRotW * plugBaseLocal;
             Vector3 plugAxisW = (baseRotW * plugAxisLocal).normalized;
             Vector3 safeUp = Mathf.Abs(Vector3.Dot(plugAxisW, Vector3.up)) > 0.96f ? Vector3.back : Vector3.up;
@@ -513,6 +675,11 @@ namespace VRGame.SoftBody
                 gpz.worldPlugTransform = rig.plugRoot.transform;
                 gpz.nipplePlugLengthMeters = cal.plugLengthMeters;
                 gpz.nippleDentReachMeters = cal.nippleDentReachMeters;
+                if (wFactor > 1e-4f)
+                {
+                    float grabFade = 1f - Mathf.SmoothStep(0.05f, 0.45f, wFactor);
+                    gpz.SetExternalTwoHandBreastGrab(grabFade > 0.01f, cal.isLeftBreast, grabFade, grabFade > 0.25f);
+                }
                 if (cal.overrideRealDentParams)
                 {
                     gpz.realMaxDepthMeters = cal.realMaxDepthMeters;
@@ -630,8 +797,8 @@ namespace VRGame.SoftBody
                 rig.lastStaticEntryKey = entryKey;
             }
 
-            // Apply C1 cubic-interpolated root & body/spine/leg/arm poses
-            Vector3 rootPosLocal = EvalCatmullRomVec3(frM1.partnerRootLocalPos, fr0.partnerRootLocalPos, fr1.partnerRootLocalPos, fr2.partnerRootLocalPos, frac);
+            // Apply C1 cubic-interpolated root & body/spine/leg/arm poses (+ hip withdrawal offset during motion transitions)
+            Vector3 rootPosLocal = EvalCatmullRomVec3(frM1.partnerRootLocalPos, fr0.partnerRootLocalPos, fr1.partnerRootLocalPos, fr2.partnerRootLocalPos, frac) + withdrawOffsetLocal;
             Quaternion rootRotLocal = EvalCatmullRomQuat(frM1.partnerRootLocalRot, fr0.partnerRootLocalRot, fr1.partnerRootLocalRot, fr2.partnerRootLocalRot, frac);
             rig.partnerInstance.transform.SetPositionAndRotation(
                 baseOrigW + baseRotW * rootPosLocal,
