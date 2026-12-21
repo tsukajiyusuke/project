@@ -30,10 +30,11 @@ namespace VRGame.UI
         [Tooltip("Fallback forward offset along Neck.forward if Head bone is absent (meters).")]
         [SerializeField] private float neckEyeForwardMeters = 0.085f;
 
-        [Header("Gaze Framing & Tracking")]
+        [Header("Gaze Framing & Static Lock")]
         [Range(0f, 1f)]
         [SerializeField] private float gazeHeadBlend = 0.35f;
-        [SerializeField] private bool trackLiveEyePositionInPcFirstPerson = true;
+        [Tooltip("Keep FALSE so the camera stays 100% rock-solid static after snapping on scene entry (zero bobbing or wobble across all motions).")]
+        [SerializeField] private bool trackLiveEyePositionInPcFirstPerson = false;
         [SerializeField] private bool snapOnSceneChange = true;
 
         private SeizaSupinePartnerController _seizaCtrl;
@@ -107,6 +108,30 @@ namespace VRGame.UI
         {
             _pendingSnap = true;
             _pendingSettleFrames = Mathf.Max(0, settleFrames);
+        }
+
+        /// <summary>
+        /// Immediately snaps camera / XR Origin to the active partner's anatomical eye pose if ready
+        /// (ideal for calling behind the pure-black scene transition curtain), then locks static.
+        /// </summary>
+        public bool SnapImmediatelyNow()
+        {
+            if (targetCharacter == null) return false;
+            if (_seizaCtrl == null && _kneelCtrl == null && _supineCtrl == null)
+                CacheReferences();
+
+            if (!TryComputePartnerEyePose(out Vector3 eyePosW, out Quaternion lookRotW, out Vector3 lookTargetW))
+            {
+                RequestSnapToPartnerEye(settleFrames: 1);
+                return false;
+            }
+
+            LastEyeWorldPos = eyePosW;
+            LastEyeLookRot = lookRotW;
+            HasValidPartnerEye = true;
+            ApplySnapToPartnerEye(eyePosW, lookRotW, lookTargetW);
+            _pendingSnap = false;
+            return true;
         }
 
         public bool TryComputePartnerEyePose(out Vector3 eyePosW, out Quaternion lookRotW, out Vector3 lookTargetW)

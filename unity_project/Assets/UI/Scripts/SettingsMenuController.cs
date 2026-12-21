@@ -49,7 +49,14 @@ namespace VRGame.UI
         [SerializeField] private SettingsUiSceneCatalog catalog;
         [SerializeField] private Animator targetAnimator;
         [SerializeField] private CharacterFaceExpressionController targetFaceController;
+        [SerializeField] private MotionTransitionPoseBlender motionPoseBlender;
+        [SerializeField] private SceneTransitionFader sceneFader;
+        [SerializeField] private PartnerEyeViewpointController eyeViewpoint;
         [SerializeField] private bool autoBindTargetInScene = true;
+
+        [Header("Transition Feel")]
+        [Range(0.10f, 1.50f)] [SerializeField] private float sameSceneMotionBlendSec = 0.45f;
+        [SerializeField] private bool useBlackoutOnSceneSwitch = true;
 
         [Header("Animator Parameter Names")]
         [SerializeField] private string postureModeParam = "PostureMode";
@@ -86,6 +93,7 @@ namespace VRGame.UI
         private int _motionIndexHash;
         private int _motionSpeedHash;
         private bool _listenersBound;
+        private bool _isInitializing;
 
         public int ActiveTabIndex { get; private set; }
         public int ActiveSceneIndex { get; private set; }
@@ -155,41 +163,57 @@ namespace VRGame.UI
                     }
                 }
             }
+
+            if (motionPoseBlender == null && targetAnimator != null)
+                motionPoseBlender = targetAnimator.GetComponent<MotionTransitionPoseBlender>()
+                    ?? FindFirstObjectByType<MotionTransitionPoseBlender>(FindObjectsInactive.Exclude);
+            if (sceneFader == null)
+                sceneFader = FindFirstObjectByType<SceneTransitionFader>(FindObjectsInactive.Exclude);
+            if (eyeViewpoint == null)
+                eyeViewpoint = FindFirstObjectByType<PartnerEyeViewpointController>(FindObjectsInactive.Exclude);
         }
 
         public void InitializeState()
         {
-            CacheParameterHashes();
-            BindListeners();
-
-            if (catalog != null && bpmGauge != null)
+            _isInitializing = true;
+            try
             {
-                bpmGauge.ConfigureRange(
-                    catalog.minBpm,
-                    catalog.maxBpm,
-                    catalog.defaultBpm,
-                    catalog.snapStepBpm,
-                    catalog.scrollStepBpm);
-                bpmGauge.SetBpm(catalog.defaultBpm, notify: false);
+                CacheParameterHashes();
+                BindListeners();
+
+                if (catalog != null && bpmGauge != null)
+                {
+                    bpmGauge.ConfigureRange(
+                        catalog.minBpm,
+                        catalog.maxBpm,
+                        catalog.defaultBpm,
+                        catalog.snapStepBpm,
+                        catalog.scrollStepBpm);
+                    bpmGauge.SetBpm(catalog.defaultBpm, notify: false);
+                }
+
+                RefreshSceneButtonLabels();
+                SelectTab(Mathf.Clamp(initialTabIndex, 0, Mathf.Max(0, tabs.Length - 1)));
+
+                int sceneCount = catalog != null && catalog.scenes != null ? catalog.scenes.Length : 0;
+                if (sceneCount > 0)
+                {
+                    int clampedScene = Mathf.Clamp(initialSceneIndex, 0, sceneCount - 1);
+                    ApplySceneSelectionImmediate(clampedScene, applyDefaultMotion: false);
+
+                    var scene = catalog.scenes[clampedScene];
+                    int motionCount = scene != null && scene.motions != null ? scene.motions.Length : 0;
+                    int clampedSlot = motionCount > 0 ? Mathf.Clamp(initialMotionSlotIndex, 0, motionCount - 1) : 0;
+                    ApplyMotionSelectionImmediate(clampedSlot, smoothBlend: false);
+                }
+                else
+                {
+                    ApplyCurrentSpeedToAnimator();
+                }
             }
-
-            RefreshSceneButtonLabels();
-            SelectTab(Mathf.Clamp(initialTabIndex, 0, Mathf.Max(0, tabs.Length - 1)));
-
-            int sceneCount = catalog != null && catalog.scenes != null ? catalog.scenes.Length : 0;
-            if (sceneCount > 0)
+            finally
             {
-                int clampedScene = Mathf.Clamp(initialSceneIndex, 0, sceneCount - 1);
-                SelectScene(clampedScene, applyDefaultMotion: false);
-
-                var scene = catalog.scenes[clampedScene];
-                int motionCount = scene != null && scene.motions != null ? scene.motions.Length : 0;
-                int clampedSlot = motionCount > 0 ? Mathf.Clamp(initialMotionSlotIndex, 0, motionCount - 1) : 0;
-                SelectMotionSlot(clampedSlot);
-            }
-            else
-            {
-                ApplyCurrentSpeedToAnimator();
+                _isInitializing = false;
             }
         }
 
@@ -220,7 +244,35 @@ namespace VRGame.UI
             if (catalog == null || catalog.scenes == null || catalog.scenes.Length == 0)
                 return;
 
-            ActiveSceneIndex = Mathf.Clamp(sceneIndex, 0, catalog.scenes.Length - 1);
+            int targetScene = Mathf.Clamp(sceneIndex, 0, catalog.scenes.Length - 1);
+            bool isDifferentScene = targetScene != ActiveSceneIndex;
+
+            if (Application.isPlaying && !_isInitializing && useBlackoutOnSceneSwitch && isDifferentScene && sceneFader != null)
+            {
+                // Highlight the selected scene button right away for crisp click feedback while fading to black
+                ActiveSceneIndex = targetScene;
+                RefreshSceneSelectionVisuals();
+
+                sceneFader.RunBlackoutTransition(
+                    onMidBlackSwitch: () =>
+                    {
+                        if (motionPoseBlender != null) motionPoseBlender.CancelBlend();
+                        ApplySceneSelectionImmediate(targetScene, applyDefaultMotion);
+                    },
+                    settleFramesAtBlack: 3,
+                    onPostSettleAtBlack: () =>
+                    {
+                        if (eyeViewpoint != null) eyeViewpoint.SnapImmediatelyNow();
+                    });
+                return;
+            }
+
+            ApplySceneSelectionImmediate(targetScene, applyDefaultMotion);
+        }
+
+        private void ApplySceneSelectionImmediate(int targetScene, bool applyDefaultMotion)
+        {
+            ActiveSceneIndex = Mathf.Clamp(targetScene, 0, catalog.scenes.Length - 1);
             SettingsUiSceneCatalog.SceneEntry scene = catalog.scenes[ActiveSceneIndex];
 
             RefreshSceneSelectionVisuals();
@@ -231,7 +283,7 @@ namespace VRGame.UI
 
             if (applyDefaultMotion)
             {
-                SelectMotionSlot(0);
+                ApplyMotionSelectionImmediate(0, smoothBlend: false);
             }
             else
             {
@@ -243,6 +295,11 @@ namespace VRGame.UI
 
         public void SelectMotionSlot(int motionSlotIndex)
         {
+            ApplyMotionSelectionImmediate(motionSlotIndex, smoothBlend: Application.isPlaying && !_isInitializing);
+        }
+
+        private void ApplyMotionSelectionImmediate(int motionSlotIndex, bool smoothBlend)
+        {
             if (catalog == null || catalog.scenes == null || ActiveSceneIndex < 0 || ActiveSceneIndex >= catalog.scenes.Length)
                 return;
 
@@ -250,7 +307,14 @@ namespace VRGame.UI
             if (scene == null || scene.motions == null || scene.motions.Length == 0)
                 return;
 
-            ActiveMotionSlotIndex = Mathf.Clamp(motionSlotIndex, 0, scene.motions.Length - 1);
+            int targetSlot = Mathf.Clamp(motionSlotIndex, 0, scene.motions.Length - 1);
+            bool isDifferentMotion = targetSlot != ActiveMotionSlotIndex;
+
+            // Smooth S-curve post-IK blend across same-scene motion switches (zero snap, zero state bleed!)
+            if (smoothBlend && isDifferentMotion && motionPoseBlender != null)
+                motionPoseBlender.BeginSmoothBlend(sameSceneMotionBlendSec);
+
+            ActiveMotionSlotIndex = targetSlot;
             RefreshMotionSelectionVisuals(scene.motions.Length);
             ApplyCurrentStateToTargets();
 

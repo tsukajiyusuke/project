@@ -182,15 +182,32 @@ namespace VRGame.Editor.PipelineTools
             if (menuCtrl == null)
                 throw new InvalidOperationException("SettingsMenuController missing on SettingsMenuUI prefab.");
 
-            var so = new SerializedObject(menuCtrl);
-            so.FindProperty("targetAnimator").objectReferenceValue = charAnim;
-            so.FindProperty("targetFaceController").objectReferenceValue = charFace;
-            so.ApplyModifiedPropertiesWithoutUndo();
+            // 6. Smooth Post-IK Motion Transition Pose Blender on Milltina (silky S-curve same-scene transitions!)
+            var poseBlender = characterGo.GetComponent<MotionTransitionPoseBlender>();
+            if (poseBlender == null)
+                poseBlender = characterGo.AddComponent<MotionTransitionPoseBlender>();
+            poseBlender.EditorBindReferences(
+                charAnim,
+                characterGo.GetComponent<SoftBodyBreastController>(),
+                characterGo.GetComponent<GPZOpenXRContactBridge>());
 
-            // 6. First-Person Partner Eye Viewpoint Controller (initial VR + PC viewpoint = partner's anatomical eyes)
+            // 7. VR + PC Blackout Scene Transition Fader (smooth fade-to-black on cross-scene switches!)
+            var faderGo = new GameObject("SceneTransitionFader");
+            var sceneFader = faderGo.AddComponent<SceneTransitionFader>();
+            sceneFader.EditorBindReferences(mainCam);
+
+            // 8. First-Person Partner Eye Viewpoint Controller (static locked POV at partner's anatomical eyes)
             var eyeViewGo = new GameObject("PartnerEyeViewpointController");
             var eyeView = eyeViewGo.AddComponent<PartnerEyeViewpointController>();
             eyeView.EditorBindReferences(characterGo, menuCtrl, xrRootGo.transform, mainCam, orbitRig);
+
+            var so = new SerializedObject(menuCtrl);
+            so.FindProperty("targetAnimator").objectReferenceValue = charAnim;
+            so.FindProperty("targetFaceController").objectReferenceValue = charFace;
+            so.FindProperty("motionPoseBlender").objectReferenceValue = poseBlender;
+            so.FindProperty("sceneFader").objectReferenceValue = sceneFader;
+            so.FindProperty("eyeViewpoint").objectReferenceValue = eyeView;
+            so.ApplyModifiedPropertiesWithoutUndo();
 
             EditorSceneManager.MarkSceneDirty(scene);
             bool saved = EditorSceneManager.SaveScene(scene, scenePath);
@@ -213,6 +230,8 @@ namespace VRGame.Editor.PipelineTools
             var inputPlace = UnityEngine.Object.FindFirstObjectByType<SettingsMenuInputAndPlacement>(FindObjectsInactive.Include);
             var orbitRig = UnityEngine.Object.FindFirstObjectByType<DesktopOrbitCameraRig>(FindObjectsInactive.Include);
             var eyeView = UnityEngine.Object.FindFirstObjectByType<PartnerEyeViewpointController>(FindObjectsInactive.Include);
+            var poseBlender = UnityEngine.Object.FindFirstObjectByType<MotionTransitionPoseBlender>(FindObjectsInactive.Include);
+            var sceneFader = UnityEngine.Object.FindFirstObjectByType<SceneTransitionFader>(FindObjectsInactive.Include);
             var eventSys = UnityEngine.Object.FindFirstObjectByType<EventSystem>(FindObjectsInactive.Include);
 
             if (menuCtrl == null || gauge == null || grip == null || inputPlace == null)
@@ -345,11 +364,47 @@ namespace VRGame.Editor.PipelineTools
             // Cross-motion state-bleed regression check on Lap M7 (PZ1_Seiza_007_Hasami_ArmSqueeze)
             bool bleedCheckOk = VerifyLapM7NoCrossMotionBleed(menuCtrl, anim, out float maxBleedHandMm, out float maxBleedArmMm, out float maxBleedBreastMm, out string worstBleedSource);
 
+            // Verify smooth same-scene post-IK pose blend (S-curve progress 0 -> ~0.5 -> 1.0, clean auto-finish)
+            bool smoothBlendOk = false;
+            int blendedBones = 0;
+            if (poseBlender != null)
+            {
+                poseBlender.BeginSmoothBlend(0.40f);
+                blendedBones = poseBlender.TrackedBoneCount;
+                poseBlender.StepBlend(0.20f);
+                bool activeMid = poseBlender.IsBlending && Mathf.Abs(poseBlender.BlendProgress01 - 0.5f) < 0.05f;
+                poseBlender.StepBlend(0.25f);
+                bool finishedEnd = !poseBlender.IsBlending;
+                smoothBlendOk = blendedBones >= 40 && activeMid && finishedEnd;
+            }
+
+            // Verify scene fader & static-locked partner eye viewpoint
+            bool faderOk = sceneFader != null;
+            if (faderOk)
+            {
+                sceneFader.SetAlpha(1f);
+                bool blackOk = Mathf.Approximately(sceneFader.CurrentAlpha, 1f);
+                sceneFader.SetAlpha(0f);
+                bool clearOk = Mathf.Approximately(sceneFader.CurrentAlpha, 0f);
+                faderOk = blackOk && clearOk;
+            }
+
+            bool staticCamLockedOk = false;
+            if (eyeView != null)
+            {
+                var eyeSo = new SerializedObject(eyeView);
+                var trackProp = eyeSo.FindProperty("trackLiveEyePositionInPcFirstPerson");
+                staticCamLockedOk = trackProp != null && !trackProp.boolValue;
+            }
+
             bool sceneHealthOk =
                 missingScripts == 0 &&
                 errShaders == 0 &&
                 orbitRig != null &&
                 eyeView != null &&
+                staticCamLockedOk &&
+                smoothBlendOk &&
+                faderOk &&
                 hasXrUiInputModule &&
                 xrInputEnabled &&
                 mouseInputEnabled &&
@@ -371,6 +426,8 @@ namespace VRGame.Editor.PipelineTools
             Debug.Log(
                 $"SETTINGS_UI_BLEED_CHECK: ok={bleedCheckOk} worstSrc={worstBleedSource} " +
                 $"maxArmDiff={maxBleedArmMm:F2}mm maxHandDiff={maxBleedHandMm:F2}mm maxBreastDiff={maxBleedBreastMm:F2}mm");
+            Debug.Log(
+                $"SETTINGS_UI_TRANSITION_CHECK: staticCamLocked={staticCamLockedOk} smoothBlend={smoothBlendOk}(bones={blendedBones}) sceneFader={faderOk}");
 
             Debug.Log(
                 $"SETTINGS_UI_WIRE_DIAG: VERIFY allOk={allOk} states={statesPassed}/{totalStates} faceModes={faceModePassed}/5 " +
@@ -404,7 +461,11 @@ namespace VRGame.Editor.PipelineTools
                 $"\"hasVrTrackedRaycaster\":{(hasTrackedRaycaster ? "true" : "false")}," +
                 $"\"hasPcGraphicRaycaster\":{(hasGraphicRaycaster ? "true" : "false")}," +
                 $"\"hasDesktopOrbitRig\":{(orbitRig != null ? "true" : "false")}," +
-                $"\"hasPartnerEyeViewpoint\":{(eyeView != null ? "true" : "false")}" +
+                $"\"hasPartnerEyeViewpoint\":{(eyeView != null ? "true" : "false")}," +
+                $"\"staticCamLockedOk\":{(staticCamLockedOk ? "true" : "false")}," +
+                $"\"smoothBlendOk\":{(smoothBlendOk ? "true" : "false")}," +
+                $"\"blendedBones\":{blendedBones}," +
+                $"\"sceneFaderOk\":{(faderOk ? "true" : "false")}" +
                 "}";
         }
 
