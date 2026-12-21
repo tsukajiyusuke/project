@@ -141,6 +141,12 @@ namespace VRGame.SoftBody
         public Vector3 LastHipsWorldPos { get; private set; }
         public Vector3 LastLFootWorldPos { get; private set; }
         public Vector3 LastRFootWorldPos { get; private set; }
+        public Vector3 LastGazeTargetWorld { get; private set; }
+        public float LastHeadGazeAngleDeg { get; private set; }
+
+        [Header("Head Gaze Control")]
+        [Tooltip("Aim Milltina's Neck + Head smoothly toward the active camera (fallback to partner eye position).")]
+        public bool lookAtCamera = true;
 
         private sealed class SharedRuntimeRig
         {
@@ -181,6 +187,12 @@ namespace VRGame.SoftBody
         private SharedRuntimeRig _boundSharedRig;
         private float _currentStateNormTime;
         private bool _plusXlNippleRecalibrated;
+
+        private bool _millBonesCached;
+        private Transform _mChestT, _mNeckT, _mHeadT;
+        private Quaternion _restChestRotLocal = Quaternion.identity;
+        private Quaternion _restNeckRotLocal = Quaternion.identity;
+        private Quaternion _restHeadRotLocal = Quaternion.identity;
 
         private void Awake()
         {
@@ -273,6 +285,17 @@ namespace VRGame.SoftBody
             if (animator == null) animator = GetComponentInChildren<Animator>(true);
             if (softBody == null) softBody = GetComponentInChildren<SoftBodyBreastController>(true);
             if (gpz == null) gpz = GetComponent<GPZOpenXRContactBridge>() ?? GetComponentInChildren<GPZOpenXRContactBridge>(true);
+            if (animator != null && animator.isHuman && !_millBonesCached)
+            {
+                _mChestT = animator.GetBoneTransform(HumanBodyBones.Chest);
+                _mNeckT = animator.GetBoneTransform(HumanBodyBones.Neck);
+                _mHeadT = animator.GetBoneTransform(HumanBodyBones.Head);
+                Quaternion invRootR = Quaternion.Inverse(transform.rotation);
+                if (_mChestT != null) _restChestRotLocal = invRootR * _mChestT.rotation;
+                if (_mNeckT != null) _restNeckRotLocal = invRootR * _mNeckT.rotation;
+                if (_mHeadT != null) _restHeadRotLocal = invRootR * _mHeadT.rotation;
+                _millBonesCached = _mHeadT != null;
+            }
         }
 
         private void CaptureBaselineIfNeeded()
@@ -448,17 +471,24 @@ namespace VRGame.SoftBody
 
             GetBaselineFrameWorld(out Vector3 baseOrigW, out Quaternion baseRotW);
 
-            // Smooth periodic interpolation over pre-baked cycle samples
+            // C1 periodic Catmull-Rom cubic interpolation over pre-baked cycle samples (eliminates low-speed piecewise-linear stutter)
             int n = cal.frames.Length;
-            float phase = Mathf.Repeat(_currentStateNormTime, 1f);
+            float liveNormTime = (animator != null && !animator.IsInTransition(0))
+                ? animator.GetCurrentAnimatorStateInfo(0).normalizedTime
+                : _currentStateNormTime;
+            float phase = Mathf.Repeat(liveNormTime, 1f);
             float fPos = phase * n;
             int idx0 = Mathf.FloorToInt(fPos) % n;
             if (idx0 < 0) idx0 += n;
+            int idxM1 = (idx0 - 1 + n) % n;
             int idx1 = (idx0 + 1) % n;
+            int idx2 = (idx0 + 2) % n;
             float frac = fPos - Mathf.Floor(fPos);
 
+            Kneel02SampleFrame frM1 = cal.frames[idxM1];
             Kneel02SampleFrame fr0 = cal.frames[idx0];
             Kneel02SampleFrame fr1 = cal.frames[idx1];
+            Kneel02SampleFrame fr2 = cal.frames[idx2];
 
             SharedRuntimeRig rig = AcquireSharedRig();
             rig.activeOwner = this;
@@ -469,8 +499,8 @@ namespace VRGame.SoftBody
                 rig.plugRoot = new GameObject("Kneel02PlugRoot_Runtime");
                 if (Application.isPlaying) rig.plugRoot.hideFlags = HideFlags.DontSave;
             }
-            Vector3 plugBaseLocal = Vector3.Lerp(fr0.plugBaseLocal, fr1.plugBaseLocal, frac);
-            Vector3 plugAxisLocal = Vector3.Slerp(fr0.plugAxisLocal.normalized, fr1.plugAxisLocal.normalized, frac).normalized;
+            Vector3 plugBaseLocal = EvalCatmullRomVec3(frM1.plugBaseLocal, fr0.plugBaseLocal, fr1.plugBaseLocal, fr2.plugBaseLocal, frac);
+            Vector3 plugAxisLocal = EvalCatmullRomDir(frM1.plugAxisLocal, fr0.plugAxisLocal, fr1.plugAxisLocal, fr2.plugAxisLocal, frac);
             Vector3 plugBaseW = baseOrigW + baseRotW * plugBaseLocal;
             Vector3 plugAxisW = (baseRotW * plugAxisLocal).normalized;
             Vector3 safeUp = Mathf.Abs(Vector3.Dot(plugAxisW, Vector3.up)) > 0.96f ? Vector3.back : Vector3.up;
@@ -500,18 +530,41 @@ namespace VRGame.SoftBody
 
                 if (fr0.hasLiveContacts && fr1.hasLiveContacts)
                 {
-                    Vector3 moundW = baseOrigW + baseRotW * Vector3.Lerp(fr0.liveMoundLocal, fr1.liveMoundLocal, frac);
-                    Vector3 outerPalmW = baseOrigW + baseRotW * Vector3.Lerp(fr0.liveOuterPalmLocal, fr1.liveOuterPalmLocal, frac);
-                    Vector3 outerNrmW = (baseRotW * Vector3.Slerp(fr0.liveOuterPalmNrmLocal, fr1.liveOuterPalmNrmLocal, frac)).normalized;
-                    Vector3 innerPalmW = baseOrigW + baseRotW * Vector3.Lerp(fr0.liveInnerPalmLocal, fr1.liveInnerPalmLocal, frac);
-                    Vector3 innerNrmW = (baseRotW * Vector3.Slerp(fr0.liveInnerPalmNrmLocal, fr1.liveInnerPalmNrmLocal, frac)).normalized;
+                    bool all4Live = frM1.hasLiveContacts && fr2.hasLiveContacts;
+                    Vector3 moundL = all4Live
+                        ? EvalCatmullRomVec3(frM1.liveMoundLocal, fr0.liveMoundLocal, fr1.liveMoundLocal, fr2.liveMoundLocal, frac)
+                        : Vector3.Lerp(fr0.liveMoundLocal, fr1.liveMoundLocal, frac);
+                    Vector3 outerPalmL = all4Live
+                        ? EvalCatmullRomVec3(frM1.liveOuterPalmLocal, fr0.liveOuterPalmLocal, fr1.liveOuterPalmLocal, fr2.liveOuterPalmLocal, frac)
+                        : Vector3.Lerp(fr0.liveOuterPalmLocal, fr1.liveOuterPalmLocal, frac);
+                    Vector3 outerNrmL = all4Live
+                        ? EvalCatmullRomDir(frM1.liveOuterPalmNrmLocal, fr0.liveOuterPalmNrmLocal, fr1.liveOuterPalmNrmLocal, fr2.liveOuterPalmNrmLocal, frac)
+                        : Vector3.Slerp(fr0.liveOuterPalmNrmLocal, fr1.liveOuterPalmNrmLocal, frac).normalized;
+                    Vector3 innerPalmL = all4Live
+                        ? EvalCatmullRomVec3(frM1.liveInnerPalmLocal, fr0.liveInnerPalmLocal, fr1.liveInnerPalmLocal, fr2.liveInnerPalmLocal, frac)
+                        : Vector3.Lerp(fr0.liveInnerPalmLocal, fr1.liveInnerPalmLocal, frac);
+                    Vector3 innerNrmL = all4Live
+                        ? EvalCatmullRomDir(frM1.liveInnerPalmNrmLocal, fr0.liveInnerPalmNrmLocal, fr1.liveInnerPalmNrmLocal, fr2.liveInnerPalmNrmLocal, frac)
+                        : Vector3.Slerp(fr0.liveInnerPalmNrmLocal, fr1.liveInnerPalmNrmLocal, frac).normalized;
+
+                    Vector3 moundW = baseOrigW + baseRotW * moundL;
+                    Vector3 outerPalmW = baseOrigW + baseRotW * outerPalmL;
+                    Vector3 outerNrmW = (baseRotW * outerNrmL).normalized;
+                    Vector3 innerPalmW = baseOrigW + baseRotW * innerPalmL;
+                    Vector3 innerNrmW = (baseRotW * innerNrmL).normalized;
                     _liveFingerBufW.Clear();
                     int fCnt = Mathf.Min(
                         fr0.liveFingerPtsLocal != null ? fr0.liveFingerPtsLocal.Length : 0,
                         fr1.liveFingerPtsLocal != null ? fr1.liveFingerPtsLocal.Length : 0);
+                    bool all4Fingers = all4Live &&
+                        frM1.liveFingerPtsLocal != null && frM1.liveFingerPtsLocal.Length >= fCnt &&
+                        fr2.liveFingerPtsLocal != null && fr2.liveFingerPtsLocal.Length >= fCnt;
                     for (int k = 0; k < fCnt && k < 8; k++)
                     {
-                        _liveFingerBufW.Add(baseOrigW + baseRotW * Vector3.Lerp(fr0.liveFingerPtsLocal[k], fr1.liveFingerPtsLocal[k], frac));
+                        Vector3 fpL = all4Fingers
+                            ? EvalCatmullRomVec3(frM1.liveFingerPtsLocal[k], fr0.liveFingerPtsLocal[k], fr1.liveFingerPtsLocal[k], fr2.liveFingerPtsLocal[k], frac)
+                            : Vector3.Lerp(fr0.liveFingerPtsLocal[k], fr1.liveFingerPtsLocal[k], frac);
+                        _liveFingerBufW.Add(baseOrigW + baseRotW * fpL);
                     }
                     gpz.SetExternalTwoHandLiveContacts(moundW, outerPalmW, outerNrmW, innerPalmW, innerNrmW, _liveFingerBufW);
                 }
@@ -523,6 +576,7 @@ namespace VRGame.SoftBody
             {
                 if (rig.partnerInstance != null && rig.partnerInstance.activeSelf)
                     rig.partnerInstance.SetActive(false);
+                ApplyKneel02HeadGaze(rig, baseOrigW, baseRotW);
                 return;
             }
 
@@ -576,28 +630,33 @@ namespace VRGame.SoftBody
                 rig.lastStaticEntryKey = entryKey;
             }
 
-            // Apply interpolated root & body/spine/leg/arm poses
-            Vector3 rootPosLocal = Vector3.Lerp(fr0.partnerRootLocalPos, fr1.partnerRootLocalPos, frac);
-            Quaternion rootRotLocal = Quaternion.Slerp(fr0.partnerRootLocalRot, fr1.partnerRootLocalRot, frac);
+            // Apply C1 cubic-interpolated root & body/spine/leg/arm poses
+            Vector3 rootPosLocal = EvalCatmullRomVec3(frM1.partnerRootLocalPos, fr0.partnerRootLocalPos, fr1.partnerRootLocalPos, fr2.partnerRootLocalPos, frac);
+            Quaternion rootRotLocal = EvalCatmullRomQuat(frM1.partnerRootLocalRot, fr0.partnerRootLocalRot, fr1.partnerRootLocalRot, fr2.partnerRootLocalRot, frac);
             rig.partnerInstance.transform.SetPositionAndRotation(
                 baseOrigW + baseRotW * rootPosLocal,
                 baseRotW * rootRotLocal);
             rig.partnerInstance.transform.localScale = Vector3.one;
 
-            ApplyLocalPos(rig, 0, Vector3.Lerp(fr0.hipsLocalPos, fr1.hipsLocalPos, frac));
-            ApplyLocalPos(rig, 1, Vector3.Lerp(fr0.spineLocalPos, fr1.spineLocalPos, frac));
-            ApplyLocalPos(rig, 2, Vector3.Lerp(fr0.chestLocalPos, fr1.chestLocalPos, frac));
-            ApplyLocalPos(rig, 3, Vector3.Lerp(fr0.upperChestLocalPos, fr1.upperChestLocalPos, frac));
-            ApplyLocalPos(rig, 4, Vector3.Lerp(fr0.neckLocalPos, fr1.neckLocalPos, frac));
+            ApplyLocalPos(rig, 0, EvalCatmullRomVec3(frM1.hipsLocalPos, fr0.hipsLocalPos, fr1.hipsLocalPos, fr2.hipsLocalPos, frac));
+            ApplyLocalPos(rig, 1, EvalCatmullRomVec3(frM1.spineLocalPos, fr0.spineLocalPos, fr1.spineLocalPos, fr2.spineLocalPos, frac));
+            ApplyLocalPos(rig, 2, EvalCatmullRomVec3(frM1.chestLocalPos, fr0.chestLocalPos, fr1.chestLocalPos, fr2.chestLocalPos, frac));
+            ApplyLocalPos(rig, 3, EvalCatmullRomVec3(frM1.upperChestLocalPos, fr0.upperChestLocalPos, fr1.upperChestLocalPos, fr2.upperChestLocalPos, frac));
+            ApplyLocalPos(rig, 4, EvalCatmullRomVec3(frM1.neckLocalPos, fr0.neckLocalPos, fr1.neckLocalPos, fr2.neckLocalPos, frac));
 
             int rotCnt = Mathf.Min(
                 BodyBoneOrder.Length,
                 Mathf.Min(fr0.bodyBoneLocalRots != null ? fr0.bodyBoneLocalRots.Length : 0,
                           fr1.bodyBoneLocalRots != null ? fr1.bodyBoneLocalRots.Length : 0));
+            bool all4Rots = frM1.bodyBoneLocalRots != null && frM1.bodyBoneLocalRots.Length >= rotCnt &&
+                            fr2.bodyBoneLocalRots != null && fr2.bodyBoneLocalRots.Length >= rotCnt;
             for (int bi = 0; bi < rotCnt; bi++)
             {
                 Transform bt = rig.bodyBones[bi];
-                if (bt != null) bt.localRotation = Quaternion.Slerp(fr0.bodyBoneLocalRots[bi], fr1.bodyBoneLocalRots[bi], frac);
+                if (bt == null) continue;
+                bt.localRotation = all4Rots
+                    ? EvalCatmullRomQuat(frM1.bodyBoneLocalRots[bi], fr0.bodyBoneLocalRots[bi], fr1.bodyBoneLocalRots[bi], fr2.bodyBoneLocalRots[bi], frac)
+                    : Quaternion.Slerp(fr0.bodyBoneLocalRots[bi], fr1.bodyBoneLocalRots[bi], frac);
             }
 
             // Record live diagnostics
@@ -609,6 +668,100 @@ namespace VRGame.SoftBody
             if (neckT != null) { LastNeckWorldPos = neckT.position; LastNeckWorldRot = neckT.rotation; }
             if (lFootT != null) LastLFootWorldPos = lFootT.position;
             if (rFootT != null) LastRFootWorldPos = rFootT.position;
+
+            // 3) Aim Milltina's Neck + Head smoothly toward the active camera (or partner eyes)
+            ApplyKneel02HeadGaze(rig, baseOrigW, baseRotW);
+        }
+
+        private void ApplyKneel02HeadGaze(SharedRuntimeRig rig, Vector3 baseOrigW, Quaternion baseRotW)
+        {
+            if (!lookAtCamera || _mHeadT == null) return;
+
+            Quaternion invBaseRotW = Quaternion.Inverse(baseRotW);
+            Vector3 fallbackEyeW = baseOrigW + baseRotW * new Vector3(0f, 1.32f, 0.36f);
+            if (rig != null && rig.partnerAnimator != null)
+            {
+                Transform pHead = rig.partnerAnimator.GetBoneTransform(HumanBodyBones.Head);
+                if (pHead != null)
+                    fallbackEyeW = pHead.position + pHead.up * 0.085f + pHead.forward * 0.095f;
+                else if (rig.bodyBones != null && rig.bodyBones.Length > 4 && rig.bodyBones[4] != null)
+                    fallbackEyeW = rig.bodyBones[4].position + rig.bodyBones[4].up * 0.145f + rig.bodyBones[4].forward * 0.085f;
+            }
+
+            Vector3 targetW = fallbackEyeW;
+            Camera cam = Camera.main;
+            if (cam != null && cam.isActiveAndEnabled)
+            {
+                Vector3 camPosW = cam.transform.position;
+                Vector3 toCamW = camPosW - _mHeadT.position;
+                float dist = toCamW.magnitude;
+                if (dist >= 0.12f && dist <= 8.0f)
+                {
+                    Vector3 toCamL = invBaseRotW * (toCamW / dist);
+                    if (toCamL.z >= -0.15f)
+                        targetW = camPosW;
+                }
+            }
+
+            Vector3 dirW = targetW - _mHeadT.position;
+            if (dirW.sqrMagnitude < 1e-6f) dirW = baseRotW * Vector3.forward;
+            Vector3 dirL = (invBaseRotW * dirW).normalized;
+
+            float rawYawDeg = Mathf.Atan2(dirL.x, dirL.z) * Mathf.Rad2Deg;
+            float horizLen = Mathf.Sqrt(dirL.x * dirL.x + dirL.z * dirL.z);
+            float rawPitchDeg = -Mathf.Atan2(dirL.y, horizLen) * Mathf.Rad2Deg;
+
+            float clampedYaw = Mathf.Clamp(rawYawDeg, -55f, 55f);
+            float clampedPitch = Mathf.Clamp(rawPitchDeg, -58f, 35f);
+
+            Quaternion chestFrameW = _mChestT != null
+                ? (_mChestT.rotation * Quaternion.Inverse(_restChestRotLocal))
+                : baseRotW;
+            Quaternion targetHeadFrameW = baseRotW * Quaternion.Euler(clampedPitch, clampedYaw, 0f);
+            if (_mNeckT != null)
+                _mNeckT.rotation = Quaternion.Slerp(chestFrameW, targetHeadFrameW, 0.38f) * _restNeckRotLocal;
+            _mHeadT.rotation = targetHeadFrameW * _restHeadRotLocal;
+
+            LastGazeTargetWorld = targetW;
+            LastHeadGazeAngleDeg = Vector3.Angle(targetHeadFrameW * Vector3.forward, dirW.normalized);
+        }
+
+        private static Vector3 EvalCatmullRomVec3(Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3, float t)
+        {
+            float t2 = t * t;
+            float t3 = t2 * t;
+            return 0.5f * (
+                (2f * p1) +
+                (-p0 + p2) * t +
+                (2f * p0 - 5f * p1 + 4f * p2 - p3) * t2 +
+                (-p0 + 3f * p1 - 3f * p2 + p3) * t3);
+        }
+
+        private static Vector3 EvalCatmullRomDir(Vector3 d0, Vector3 d1, Vector3 d2, Vector3 d3, float t)
+        {
+            Vector3 v = EvalCatmullRomVec3(d0.normalized, d1.normalized, d2.normalized, d3.normalized, t);
+            return v.sqrMagnitude > 1e-8f ? v.normalized : d1.normalized;
+        }
+
+        private static Quaternion EvalCatmullRomQuat(Quaternion q0, Quaternion q1, Quaternion q2, Quaternion q3, float t)
+        {
+            if (Quaternion.Dot(q0, q1) < 0f) q0 = new Quaternion(-q0.x, -q0.y, -q0.z, -q0.w);
+            if (Quaternion.Dot(q2, q1) < 0f) q2 = new Quaternion(-q2.x, -q2.y, -q2.z, -q2.w);
+            if (Quaternion.Dot(q3, q2) < 0f) q3 = new Quaternion(-q3.x, -q3.y, -q3.z, -q3.w);
+
+            float t2 = t * t;
+            float t3 = t2 * t;
+            float w0 = 0.5f * (-t + 2f * t2 - t3);
+            float w1 = 0.5f * (2f - 5f * t2 + 3f * t3);
+            float w2 = 0.5f * (t + 4f * t2 - 3f * t3);
+            float w3 = 0.5f * (-t2 + t3);
+
+            float rx = w0 * q0.x + w1 * q1.x + w2 * q2.x + w3 * q3.x;
+            float ry = w0 * q0.y + w1 * q1.y + w2 * q2.y + w3 * q3.y;
+            float rz = w0 * q0.z + w1 * q1.z + w2 * q2.z + w3 * q3.z;
+            float rw = w0 * q0.w + w1 * q1.w + w2 * q2.w + w3 * q3.w;
+            float invLen = 1f / Mathf.Sqrt(Mathf.Max(1e-12f, rx * rx + ry * ry + rz * rz + rw * rw));
+            return new Quaternion(rx * invLen, ry * invLen, rz * invLen, rw * invLen);
         }
 
         private static void ApplyLocalPos(SharedRuntimeRig rig, int boneIdx, Vector3 pos)

@@ -303,7 +303,7 @@ namespace VRGame.Editor.PipelineTools
                 }
             }
 
-            // Verify BPM Gauge -> MotionSpeed -> Real strokes-per-minute across clips with DIFFERENT native tempos!
+            // Verify BPM Gauge (0..140 BPM) -> MotionSpeed -> Real strokes-per-minute across clips with DIFFERENT native tempos!
             // Lap M2 (PZ1_Seiza_002, native 60 BPM = 2 cycles / 2.00s): at 120 BPM -> MotionSpeed = 2.00x -> 2.00 strokes/sec = 120 BPM!
             menuCtrl.SelectScene(2, applyDefaultMotion: false); // 膝上
             menuCtrl.SelectMotionSlot(1); // モーション 2 (native 60 BPM, 2 cycles/clip)
@@ -318,51 +318,60 @@ namespace VRGame.Editor.PipelineTools
             float delta120 = MeasureAnimatorAdvanceAtBpm(menuCtrl, anim, 120f, 10, stepDt);
             float speed120 = anim.GetFloat("MotionSpeed");
 
-            float delta240 = MeasureAnimatorAdvanceAtBpm(menuCtrl, anim, 240f, 10, stepDt);
-            float speed240 = anim.GetFloat("MotionSpeed");
+            // Requesting 240 BPM must clamp cleanly to maxBpm = 140 BPM!
+            float delta140 = MeasureAnimatorAdvanceAtBpm(menuCtrl, anim, 240f, 10, stepDt);
+            float clampedMaxBpm = menuCtrl.CurrentBpm;
+            float speed140 = anim.GetFloat("MotionSpeed");
 
             // Actual strokes/min on Lap M2 (2 cycles per clip) over 10 frames @ 30fps (1/3 sec)
             float elapsedSec = 10f * stepDt;
             float realBpmAt60 = (delta60 * 2f / elapsedSec) * 60f;
             float realBpmAt120 = (delta120 * 2f / elapsedSec) * 60f;
-            float realBpmAt240 = (delta240 * 2f / elapsedSec) * 60f;
+            float realBpmAt140 = (delta140 * 2f / elapsedSec) * 60f;
 
-            // Confirm user-chosen BPM (180 BPM) persists when switching to Lap M7 (native 90 BPM -> 2.00x) and Kneel M1 (native 30 BPM -> 6.00x)
-            menuCtrl.SetBpm(180f);
+            // Confirm user-chosen BPM (90 BPM) persists when switching to Lap M7 (native 90 BPM -> 1.00x) and Kneel M1 (native 30 BPM -> 3.00x)
+            menuCtrl.SetBpm(90f);
             menuCtrl.SelectScene(2, applyDefaultMotion: false);
-            menuCtrl.SelectMotionSlot(6); // Lap M7 (native 90 BPM -> 180/90 = 2.00x)
-            float lapM7SpeedAt180 = anim.GetFloat("MotionSpeed");
+            menuCtrl.SelectMotionSlot(6); // Lap M7 (native 90 BPM -> 90/90 = 1.00x)
+            float lapM7SpeedAt90 = anim.GetFloat("MotionSpeed");
 
-            menuCtrl.SelectScene(0, applyDefaultMotion: true); // Kneel M1 (native 30 BPM -> 180/30 = 6.00x)
+            menuCtrl.SelectScene(0, applyDefaultMotion: true); // Kneel M1 (native 30 BPM -> 90/30 = 3.00x)
             float persistedBpm = menuCtrl.CurrentBpm;
             float persistedSpeed = anim.GetFloat("MotionSpeed");
 
             gauge.ResetToDefault();
             float resetBpm = menuCtrl.CurrentBpm;
-            float resetSpeed = anim.GetFloat("MotionSpeed"); // Kneel M1 (native 30 BPM) at 120 BPM -> 4.00x
+            float resetSpeed = anim.GetFloat("MotionSpeed"); // Kneel M1 (native 30 BPM) at 70 BPM -> 70/30 = 2.333x
 
             float ratio60To120 = delta120 > 1e-5f ? delta60 / delta120 : 0f;
-            float ratio240To120 = delta120 > 1e-5f ? delta240 / delta120 : 0f;
+            float ratio140To120 = delta120 > 1e-5f ? delta140 / delta120 : 0f;
 
             bool speedChecksOk =
                 Mathf.Approximately(speed0, 0f) &&
                 Mathf.Approximately(speed60, 1.0f) &&
                 Mathf.Approximately(speed120, 2.0f) &&
-                Mathf.Approximately(speed240, 4.0f) &&
+                Mathf.Approximately(clampedMaxBpm, 140f) &&
+                Mathf.Abs(speed140 - (140f / 60f)) < 1e-3f &&
                 delta0 < 1e-4f &&
                 Mathf.Abs(realBpmAt60 - 60f) <= 1.0f &&
                 Mathf.Abs(realBpmAt120 - 120f) <= 1.5f &&
-                Mathf.Abs(realBpmAt240 - 240f) <= 3.0f &&
+                Mathf.Abs(realBpmAt140 - 140f) <= 2.0f &&
                 ratio60To120 >= 0.45f && ratio60To120 <= 0.55f &&
-                ratio240To120 >= 1.90f && ratio240To120 <= 2.10f &&
-                Mathf.Approximately(lapM7SpeedAt180, 2.0f) &&
-                Mathf.Approximately(persistedBpm, 180f) &&
-                Mathf.Approximately(persistedSpeed, 6.0f) &&
-                Mathf.Approximately(resetBpm, 120f) &&
-                Mathf.Approximately(resetSpeed, 4.0f);
+                ratio140To120 >= 1.12f && ratio140To120 <= 1.22f &&
+                Mathf.Approximately(lapM7SpeedAt90, 1.0f) &&
+                Mathf.Approximately(persistedBpm, 90f) &&
+                Mathf.Approximately(persistedSpeed, 3.0f) &&
+                Mathf.Approximately(resetBpm, 70f) &&
+                Mathf.Abs(resetSpeed - (70f / 30f)) < 1e-3f;
 
             // Cross-motion state-bleed regression check on Lap M7 (PZ1_Seiza_007_Hasami_ArmSqueeze)
             bool bleedCheckOk = VerifyLapM7NoCrossMotionBleed(menuCtrl, anim, out float maxBleedHandMm, out float maxBleedArmMm, out float maxBleedBreastMm, out string worstBleedSource);
+
+            // Verify Kneel & Kneel B low-speed smoothness (20 BPM), head-swing abolition, and camera gaze
+            bool kneelLowSpeedOk = VerifyKneelAndKneelBLowSpeedAndGaze(
+                menuCtrl, anim,
+                out float kneelGazeMaxDeg, out float kneelRollMaxDeg, out float kneelHandJerkMm,
+                out float kneelBGazeMaxDeg, out float kneelBPartnerJerkMm);
 
             // Verify smooth same-scene post-IK pose blend (S-curve progress 0 -> ~0.5 -> 1.0, clean auto-finish)
             bool smoothBlendOk = false;
@@ -442,22 +451,27 @@ namespace VRGame.Editor.PipelineTools
                 faceModePassed == 5 &&
                 speedChecksOk &&
                 bleedCheckOk &&
+                kneelLowSpeedOk &&
                 sceneHealthOk;
 
             Debug.Log(
                 $"SETTINGS_UI_SPEED_CHECK: ok={speedChecksOk} " +
-                $"LapM2_realBPM=(0->{delta0:F4}, 60->{realBpmAt60:F1}BPM, 120->{realBpmAt120:F1}BPM, 240->{realBpmAt240:F1}BPM) " +
-                $"LapM7@180={lapM7SpeedAt180:F2}x KneelM1@180={persistedSpeed:F2}x KneelM1@Reset120={resetSpeed:F2}x");
+                $"LapM2_realBPM=(0->{delta0:F4}, 60->{realBpmAt60:F1}BPM, 120->{realBpmAt120:F1}BPM, clamp240->{clampedMaxBpm:F0}/{realBpmAt140:F1}BPM) " +
+                $"LapM7@90={lapM7SpeedAt90:F2}x KneelM1@90={persistedSpeed:F2}x KneelM1@Reset70={resetSpeed:F2}x");
             Debug.Log(
                 $"SETTINGS_UI_BLEED_CHECK: ok={bleedCheckOk} worstSrc={worstBleedSource} " +
                 $"maxArmDiff={maxBleedArmMm:F2}mm maxHandDiff={maxBleedHandMm:F2}mm maxBreastDiff={maxBleedBreastMm:F2}mm");
+            Debug.Log(
+                $"SETTINGS_UI_KNEEL_CHECK: ok={kneelLowSpeedOk} " +
+                $"Kneel@20BPM(gazeMax={kneelGazeMaxDeg:F2}deg rollMax={kneelRollMaxDeg:F2}deg handJerk={kneelHandJerkMm:F2}mm) " +
+                $"KneelB@20BPM(gazeMax={kneelBGazeMaxDeg:F2}deg partnerJerk={kneelBPartnerJerkMm:F2}mm)");
             Debug.Log(
                 $"SETTINGS_UI_TRANSITION_CHECK: staticCamLocked={staticCamLockedOk} smoothBlend={smoothBlendOk}(bones={blendedBones}) " +
                 $"sceneFader={faderOk} lapLegsLockedM1={lapLegsLockedM1Ok} pcLeftLargeUi={pcLeftLargeUiOk}");
 
             Debug.Log(
                 $"SETTINGS_UI_WIRE_DIAG: VERIFY allOk={allOk} states={statesPassed}/{totalStates} faceModes={faceModePassed}/5 " +
-                $"speedOk={speedChecksOk} missingScripts={missingScripts} matsTotal={matsTotal} errShaders={errShaders} " +
+                $"speedOk={speedChecksOk} kneelOk={kneelLowSpeedOk} missingScripts={missingScripts} matsTotal={matsTotal} errShaders={errShaders} " +
                 $"xrUiModule={hasXrUiInputModule}(xr:{xrInputEnabled},mouse:{mouseInputEnabled}) " +
                 $"raycasters=(VR:{hasTrackedRaycaster},PC:{hasGraphicRaycaster}) desktopOrbitRig={orbitRig != null}");
 
@@ -470,12 +484,19 @@ namespace VRGame.Editor.PipelineTools
                 $"\"faceModesPassed\":{faceModePassed}," +
                 $"\"speedChecksOk\":{(speedChecksOk ? "true" : "false")}," +
                 $"\"bleedCheckOk\":{(bleedCheckOk ? "true" : "false")}," +
+                $"\"kneelLowSpeedOk\":{(kneelLowSpeedOk ? "true" : "false")}," +
+                $"\"kneelGazeMaxDeg\":{F2(kneelGazeMaxDeg)}," +
+                $"\"kneelRollMaxDeg\":{F2(kneelRollMaxDeg)}," +
+                $"\"kneelHandJerkMm\":{F2(kneelHandJerkMm)}," +
+                $"\"kneelBGazeMaxDeg\":{F2(kneelBGazeMaxDeg)}," +
+                $"\"kneelBPartnerJerkMm\":{F2(kneelBPartnerJerkMm)}," +
                 $"\"maxBleedArmMm\":{F2(maxBleedArmMm)}," +
                 $"\"maxBleedHandMm\":{F2(maxBleedHandMm)}," +
                 $"\"maxBleedBreastMm\":{F2(maxBleedBreastMm)}," +
                 $"\"delta0Bpm\":{F4(delta0)}," +
                 $"\"ratio60To120\":{F3(ratio60To120)}," +
-                $"\"ratio240To120\":{F3(ratio240To120)}," +
+                $"\"ratio140To120\":{F3(ratio140To120)}," +
+                $"\"clampedMaxBpm\":{F0(clampedMaxBpm)}," +
                 $"\"persistedBpmAfterSceneSwitch\":{F0(persistedBpm)}," +
                 $"\"resetBpm\":{F0(resetBpm)}," +
                 $"\"missingScripts\":{missingScripts}," +
@@ -508,6 +529,137 @@ namespace VRGame.Editor.PipelineTools
                 anim.Update(dt);
             float endNorm = anim.GetCurrentAnimatorStateInfo(0).normalizedTime;
             return Mathf.Max(0f, endNorm - startNorm);
+        }
+
+        private static bool VerifyKneelAndKneelBLowSpeedAndGaze(
+            SettingsMenuController menuCtrl,
+            Animator anim,
+            out float kneelGazeMaxDeg,
+            out float kneelRollMaxDeg,
+            out float kneelHandJerkMm,
+            out float kneelBGazeMaxDeg,
+            out float kneelBPartnerJerkMm)
+        {
+            kneelGazeMaxDeg = 999f;
+            kneelRollMaxDeg = 999f;
+            kneelHandJerkMm = 999f;
+            kneelBGazeMaxDeg = 999f;
+            kneelBPartnerJerkMm = 999f;
+
+            GameObject charGo = anim.gameObject;
+            var kneelCtrl = charGo.GetComponent<KneelUprightPartnerController>();
+            var kneel02Ctrl = charGo.GetComponent<Kneel02PartnerController>();
+            var handRig = charGo.GetComponent<SelfHandBreastRigController>();
+            var softBody = charGo.GetComponent<SoftBodyBreastController>();
+            var gpz = charGo.GetComponent<GPZOpenXRContactBridge>();
+            var springBones = charGo.GetComponentsInChildren<VRMSpringBone>(true);
+            if (kneelCtrl == null || kneel02Ctrl == null || handRig == null || softBody == null)
+                return false;
+
+            var spBackups = new List<(VRMSpringBone sp, VRMSpringBone.SpringBoneUpdateType orig)>();
+            foreach (var sp in springBones)
+            {
+                if (sp == null) continue;
+                spBackups.Add((sp, sp.m_updateType));
+                sp.m_updateType = VRMSpringBone.SpringBoneUpdateType.Manual;
+                sp.Setup();
+            }
+
+            try
+            {
+                const float dt = 1f / 60f;
+                Transform lHand = anim.GetBoneTransform(HumanBodyBones.LeftHand);
+                Transform rHand = anim.GetBoneTransform(HumanBodyBones.RightHand);
+
+                void StepFrame()
+                {
+                    anim.Update(dt);
+                    if (kneelCtrl.enabled && kneelCtrl.KneelPartnerActive) kneelCtrl.StepPreSoftBody(dt);
+                    handRig.StepHandFit(dt);
+                    foreach (var sp in springBones) if (sp != null && sp.enabled) sp.ManualUpdate(dt);
+                    softBody.StepSoftBody(dt);
+                    if (kneel02Ctrl.enabled && kneel02Ctrl.Kneel02PartnerActive) kneel02Ctrl.StepPostSoftBody();
+                    if (gpz != null) gpz.ApplyGPZContactsToRenderer();
+                }
+
+                // 1) Kneel (膝立ち M1) at low speed (20 BPM @ 60fps, after 0.75s settle past transition guard)
+                menuCtrl.SetBpm(20f);
+                menuCtrl.SelectScene(0, applyDefaultMotion: true);
+                for (int w = 0; w < 45; w++) StepFrame();
+
+                kneelGazeMaxDeg = 0f;
+                kneelRollMaxDeg = 0f;
+                kneelHandJerkMm = 0f;
+                Vector3 prevL = lHand != null ? lHand.position : Vector3.zero;
+                Vector3 prevR = rHand != null ? rHand.position : Vector3.zero;
+                Vector3 prevVelL = Vector3.zero, prevVelR = Vector3.zero;
+                for (int f = 0; f < 45; f++)
+                {
+                    StepFrame();
+                    if (kneelCtrl.LastHeadGazeAngleDeg > kneelGazeMaxDeg) kneelGazeMaxDeg = kneelCtrl.LastHeadGazeAngleDeg;
+                    if (Mathf.Abs(kneelCtrl.LastHeadRollDeg) > kneelRollMaxDeg) kneelRollMaxDeg = Mathf.Abs(kneelCtrl.LastHeadRollDeg);
+                    Vector3 curL = lHand != null ? lHand.position : Vector3.zero;
+                    Vector3 curR = rHand != null ? rHand.position : Vector3.zero;
+                    Vector3 velL = curL - prevL;
+                    Vector3 velR = curR - prevR;
+                    if (f >= 2)
+                    {
+                        float jL = (velL - prevVelL).magnitude * 1000f;
+                        float jR = (velR - prevVelR).magnitude * 1000f;
+                        if (jL > kneelHandJerkMm) kneelHandJerkMm = jL;
+                        if (jR > kneelHandJerkMm) kneelHandJerkMm = jR;
+                    }
+                    prevVelL = velL; prevVelR = velR;
+                    prevL = curL; prevR = curR;
+                }
+
+                // 2) Kneel B (膝立ち B M1) at low speed (20 BPM @ 60fps — crosses multiple 15Hz keyframe boundaries!)
+                menuCtrl.SetBpm(20f);
+                menuCtrl.SelectScene(1, applyDefaultMotion: true);
+                for (int w = 0; w < 45; w++) StepFrame();
+
+                kneelBGazeMaxDeg = 0f;
+                kneelBPartnerJerkMm = 0f;
+                Vector3 prevHips = kneel02Ctrl.LastHipsWorldPos;
+                Vector3 prevPlug = kneel02Ctrl.LastPlugBaseWorld;
+                Vector3 prevHipsVel = Vector3.zero, prevPlugVel = Vector3.zero;
+                for (int f = 0; f < 60; f++)
+                {
+                    StepFrame();
+                    if (kneel02Ctrl.LastHeadGazeAngleDeg > kneelBGazeMaxDeg) kneelBGazeMaxDeg = kneel02Ctrl.LastHeadGazeAngleDeg;
+                    Vector3 curHips = kneel02Ctrl.LastHipsWorldPos;
+                    Vector3 curPlug = kneel02Ctrl.LastPlugBaseWorld;
+                    Vector3 hVel = curHips - prevHips;
+                    Vector3 pVel = curPlug - prevPlug;
+                    if (f >= 2)
+                    {
+                        float jH = (hVel - prevHipsVel).magnitude * 1000f;
+                        float jP = (pVel - prevPlugVel).magnitude * 1000f;
+                        if (jH > kneelBPartnerJerkMm) kneelBPartnerJerkMm = jH;
+                        if (jP > kneelBPartnerJerkMm) kneelBPartnerJerkMm = jP;
+                    }
+                    prevHipsVel = hVel; prevPlugVel = pVel;
+                    prevHips = curHips; prevPlug = curPlug;
+                }
+
+                return
+                    kneelCtrl.abolishHeadSwing &&
+                    kneelCtrl.lookAtCamera &&
+                    kneel02Ctrl.lookAtCamera &&
+                    kneelGazeMaxDeg <= 8.0f &&
+                    kneelRollMaxDeg <= 0.5f &&
+                    kneelHandJerkMm <= 1.5f &&
+                    kneelBGazeMaxDeg <= 8.0f &&
+                    kneelBPartnerJerkMm <= 0.8f;
+            }
+            finally
+            {
+                foreach (var pair in spBackups)
+                {
+                    if (pair.sp != null) pair.sp.m_updateType = pair.orig;
+                }
+                menuCtrl.SetBpm(70f);
+            }
         }
 
         private static bool VerifyLapM7NoCrossMotionBleed(
@@ -828,18 +980,18 @@ namespace VRGame.Editor.PipelineTools
                     {
                         menuCtrl.SelectScene(2, applyDefaultMotion: false); // 膝上
                         menuCtrl.SelectMotionSlot(1); // モーション 2
-                        menuCtrl.SetBpm(120f);
+                        menuCtrl.SetBpm(70f);
                     }
                     else if (seg == 1)
                     {
-                        // Smoothly sweep BPM gauge from 120 -> 240 BPM across first 18 frames, hold 240 BPM
+                        // Smoothly sweep BPM gauge from 70 -> 140 BPM across first 18 frames, hold 140 BPM
                         float rampT = Mathf.Clamp01(segFrame / 18f);
-                        float bpm = Mathf.Lerp(120f, 240f, rampT);
+                        float bpm = Mathf.Lerp(70f, 140f, rampT);
                         menuCtrl.SetBpm(bpm);
                     }
                     else if (seg == 2 && segFrame == 0)
                     {
-                        gauge.ResetToDefault(); // Back to 120 BPM
+                        gauge.ResetToDefault(); // Back to 70 BPM
                         menuCtrl.SelectScene(0, applyDefaultMotion: true); // 膝立ち / モーション 1
                         for (int settle = 0; settle < 10; settle++) StepCharacterRuntime(dt);
                     }

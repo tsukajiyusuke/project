@@ -102,6 +102,15 @@ namespace VRGame.SoftBody
         public int ActiveBodyCapCount { get; private set; }
         public Vector3 LastUnifiedPlugBaseWorld { get; private set; }
         public Vector3 LastUnifiedPlugAxisWorld { get; private set; } = Vector3.back;
+        public Vector3 LastGazeTargetWorld { get; private set; }
+        public float LastHeadGazeAngleDeg { get; private set; }
+        public float LastHeadRollDeg { get; private set; }
+
+        [Header("Head Gaze & Swing Control")]
+        [Tooltip("Eliminate animation head nodding/swinging during upright kneeling motions.")]
+        public bool abolishHeadSwing = true;
+        [Tooltip("Aim Milltina's Neck + Head smoothly toward the active camera (fallback to partner eye position).")]
+        public bool lookAtCamera = true;
 
         private sealed class SharedRuntimeRig
         {
@@ -134,7 +143,7 @@ namespace VRGame.SoftBody
 
         // Cached Milltina humanoid bones & rest-pose calibration for 90-deg upright kneeling
         private bool _bonesCached;
-        private Transform _mHipsT, _mSpineT, _mChestT, _mUpperChestT;
+        private Transform _mHipsT, _mSpineT, _mChestT, _mUpperChestT, _mNeckT, _mHeadT;
         private Transform _mLULT, _mRULT, _mLLLT, _mRLLT, _mLFootT, _mRFootT, _mLToesT, _mRToesT;
         private readonly Dictionary<HumanBodyBones, Transform> _millBoneMap = new Dictionary<HumanBodyBones, Transform>(24);
         private Quaternion _invRestUL_L = Quaternion.identity, _invRestUL_R = Quaternion.identity;
@@ -143,6 +152,8 @@ namespace VRGame.SoftBody
         private Quaternion _restLocalToes_L = Quaternion.identity, _restLocalToes_R = Quaternion.identity;
         private Quaternion _restHipsRotLocal = Quaternion.identity, _restSpineRotLocal = Quaternion.identity;
         private Quaternion _restChestRotLocal = Quaternion.identity, _restUpperChestRotLocal = Quaternion.identity;
+        private Quaternion _restNeckRotLocal = Quaternion.identity, _restHeadRotLocal = Quaternion.identity;
+        private Func<Vector3, float> _evalLiveBodyCapClearanceFn;
         private float _mThighLenAvg = 0.34f;
         private float _millLegSurfaceOffsetY = 0.045f;
 
@@ -256,6 +267,7 @@ namespace VRGame.SoftBody
             if (softBody == null) softBody = GetComponentInChildren<SoftBodyBreastController>(true);
             if (handRig == null) handRig = GetComponent<SelfHandBreastRigController>() ?? GetComponentInChildren<SelfHandBreastRigController>(true);
             if (gpz == null) gpz = GetComponent<GPZOpenXRContactBridge>() ?? GetComponentInChildren<GPZOpenXRContactBridge>(true);
+            if (_evalLiveBodyCapClearanceFn == null) _evalLiveBodyCapClearanceFn = EvalLiveBodyCapClearanceM;
 
             if (animator != null && animator.isHuman && !_bonesCached)
             {
@@ -263,6 +275,8 @@ namespace VRGame.SoftBody
                 _mSpineT = animator.GetBoneTransform(HumanBodyBones.Spine);
                 _mChestT = animator.GetBoneTransform(HumanBodyBones.Chest);
                 _mUpperChestT = animator.GetBoneTransform(HumanBodyBones.UpperChest);
+                _mNeckT = animator.GetBoneTransform(HumanBodyBones.Neck);
+                _mHeadT = animator.GetBoneTransform(HumanBodyBones.Head);
                 _mLULT = animator.GetBoneTransform(HumanBodyBones.LeftUpperLeg);
                 _mRULT = animator.GetBoneTransform(HumanBodyBones.RightUpperLeg);
                 _mLLLT = animator.GetBoneTransform(HumanBodyBones.LeftLowerLeg);
@@ -280,12 +294,14 @@ namespace VRGame.SoftBody
                     if (bt != null) _millBoneMap[hb] = bt;
                 }
 
-                // Capture rest-pose spine/hips rotations in Milltina root space for exact 0deg upright pitch zeroing
+                // Capture rest-pose spine/hips/neck/head rotations in Milltina root space for exact upright & gaze control
                 Quaternion invRootR = Quaternion.Inverse(transform.rotation);
                 if (_mHipsT != null) _restHipsRotLocal = invRootR * _mHipsT.rotation;
                 if (_mSpineT != null) _restSpineRotLocal = invRootR * _mSpineT.rotation;
                 if (_mChestT != null) _restChestRotLocal = invRootR * _mChestT.rotation;
                 if (_mUpperChestT != null) _restUpperChestRotLocal = invRootR * _mUpperChestT.rotation;
+                if (_mNeckT != null) _restNeckRotLocal = invRootR * _mNeckT.rotation;
+                if (_mHeadT != null) _restHeadRotLocal = invRootR * _mHeadT.rotation;
 
                 // Compute T-pose / rest bone axis inverses cleanly from current rest bind pose
                 if (_mLULT != null && _mLLLT != null && _mLFootT != null)
@@ -468,12 +484,24 @@ namespace VRGame.SoftBody
         private static float SamplePeriodicWave25(float[] wave, float normTime)
         {
             if (wave == null || wave.Length < 2) return 0.5f;
+            int count = wave.Length;
+            int period = count - 1;
             float ph = normTime - Mathf.Floor(normTime);
-            float fIdx = ph * (wave.Length - 1);
-            int i0 = Mathf.Clamp(Mathf.FloorToInt(fIdx), 0, wave.Length - 1);
-            int i1 = Mathf.Min(i0 + 1, wave.Length - 1);
-            float t = fIdx - i0;
-            return Mathf.Lerp(wave[i0], wave[i1], t);
+            float fIdx = ph * period;
+            int i1 = Mathf.FloorToInt(fIdx) % period;
+            if (i1 < 0) i1 += period;
+            int i0 = (i1 - 1 + period) % period;
+            int i2 = (i1 + 1) % period;
+            int i3 = (i1 + 2) % period;
+            float t = fIdx - Mathf.Floor(fIdx);
+            float t2 = t * t;
+            float t3 = t2 * t;
+            float p0 = wave[i0], p1 = wave[i1], p2 = wave[i2], p3 = wave[i3];
+            return 0.5f * (
+                (2f * p1) +
+                (-p0 + p2) * t +
+                (2f * p0 - 5f * p1 + 4f * p2 - p3) * t2 +
+                (-p0 + 3f * p1 - 3f * p2 + p3) * t3);
         }
 
         private void LateUpdate()
@@ -536,6 +564,9 @@ namespace VRGame.SoftBody
             // 3. Apply shared upright standing partner & unified plug root
             ApplySharedPartnerAndPlug(vIdx, grp, baseOrigW, baseRotW);
 
+            // 3b. Abolish clip head swing & aim Milltina toward the active camera (or standing partner eyes)
+            ApplyKneelHeadGaze(baseOrigW, baseRotW, invBaseRotW);
+
             // 4. Push 3D body-contour GPU squish, 3D SDF hand-stop, 01-1 underLift, and 01-5 vertical pump + arm flexion guard
             if (gpz != null)
             {
@@ -562,7 +593,7 @@ namespace VRGame.SoftBody
                     handRig.targetUnderLiftMeters = entry.peakSolvedUnderLiftMeters;
 
                 if ((entry.enableBodyContourSquish || entry.enableLateralPartnerGuard) && capN > 0)
-                    handRig.SetExternalHandObstacleStop(true, EvalLiveBodyCapClearanceM, entry.handStopMarginMeters, 0.16f);
+                    handRig.SetExternalHandObstacleStop(true, _evalLiveBodyCapClearanceFn, entry.handStopMarginMeters, 0.16f);
                 else
                     handRig.ClearExternalHandFrontStopZ();
 
@@ -571,7 +602,10 @@ namespace VRGame.SoftBody
                     handRig.SetLateralArmSqueezePartnerGuard(true, entry.lateralShoulderRetractMeters, entry.lateralElbowFlexDeg);
                     if (entry.lateralPumpSpanMeters > 1e-5f)
                     {
-                        float pump01 = SamplePeriodicWave25(entry.lateralPumpWave25, _currentStateNormTime);
+                        float liveNormTime = (animator != null && !animator.IsInTransition(0))
+                            ? animator.GetCurrentAnimatorStateInfo(0).normalizedTime
+                            : _currentStateNormTime;
+                        float pump01 = SamplePeriodicWave25(entry.lateralPumpWave25, liveNormTime);
                         handRig.SetLateralArmSqueezePump(pump01, entry.lateralPumpSpanMeters);
                     }
                 }
@@ -580,6 +614,79 @@ namespace VRGame.SoftBody
                     handRig.ClearLateralArmSqueezePartnerGuard();
                 }
             }
+        }
+
+        private Vector3 ResolvePartnerEyeFallbackWorld(Vector3 baseOrigW, Quaternion baseRotW)
+        {
+            if (_boundSharedRig != null && _boundSharedRig.activeOwner == this && _boundSharedRig.partnerInstance != null)
+            {
+                if (_boundSharedRig.partnerBones.TryGetValue(HumanBodyBones.Head, out Transform pHead) && pHead != null)
+                    return pHead.position + pHead.up * 0.085f + pHead.forward * 0.095f;
+                if (_boundSharedRig.partnerBones.TryGetValue(HumanBodyBones.Neck, out Transform pNeck) && pNeck != null)
+                    return pNeck.position + pNeck.up * 0.145f + pNeck.forward * 0.085f;
+            }
+            return baseOrigW + baseRotW * new Vector3(0f, 1.32f, 0.36f);
+        }
+
+        private void ApplyKneelHeadGaze(Vector3 baseOrigW, Quaternion baseRotW, Quaternion invBaseRotW)
+        {
+            if ((!abolishHeadSwing && !lookAtCamera) || _mHeadT == null) return;
+
+            Quaternion chestFrameW = _mChestT != null
+                ? (_mChestT.rotation * Quaternion.Inverse(_restChestRotLocal))
+                : baseRotW;
+
+            if (!lookAtCamera)
+            {
+                // Abolish all head nodding/swinging: hold Neck/Head steady upright facing straight forward
+                if (_mNeckT != null)
+                    _mNeckT.rotation = Quaternion.Slerp(chestFrameW, baseRotW, 0.40f) * _restNeckRotLocal;
+                _mHeadT.rotation = baseRotW * _restHeadRotLocal;
+                LastGazeTargetWorld = _mHeadT.position + (baseRotW * Vector3.forward);
+                LastHeadGazeAngleDeg = 0f;
+                LastHeadRollDeg = 0f;
+                return;
+            }
+
+            Vector3 fallbackEyeW = ResolvePartnerEyeFallbackWorld(baseOrigW, baseRotW);
+            Vector3 targetW = fallbackEyeW;
+
+            Camera cam = Camera.main;
+            if (cam != null && cam.isActiveAndEnabled)
+            {
+                Vector3 camPosW = cam.transform.position;
+                Vector3 toCamW = camPosW - _mHeadT.position;
+                float dist = toCamW.magnitude;
+                if (dist >= 0.12f && dist <= 8.0f)
+                {
+                    Vector3 toCamL = invBaseRotW * (toCamW / dist);
+                    // Only track camera when it is in front of Milltina (prevents neck flip when orbiting behind her)
+                    if (toCamL.z >= -0.15f)
+                        targetW = camPosW;
+                }
+            }
+
+            Vector3 dirW = targetW - _mHeadT.position;
+            if (dirW.sqrMagnitude < 1e-6f) dirW = baseRotW * Vector3.forward;
+            Vector3 dirL = (invBaseRotW * dirW).normalized;
+
+            float rawYawDeg = Mathf.Atan2(dirL.x, dirL.z) * Mathf.Rad2Deg;
+            float horizLen = Mathf.Sqrt(dirL.x * dirL.x + dirL.z * dirL.z);
+            float rawPitchDeg = -Mathf.Atan2(dirL.y, horizLen) * Mathf.Rad2Deg;
+
+            float clampedYaw = Mathf.Clamp(rawYawDeg, -55f, 55f);
+            float clampedPitch = Mathf.Clamp(rawPitchDeg, -58f, 35f);
+
+            // 0 deg roll strictly abolishes all clip head-tilt/nod/turn swing while aiming directly at the camera
+            Quaternion targetHeadFrameW = baseRotW * Quaternion.Euler(clampedPitch, clampedYaw, 0f);
+            if (_mNeckT != null)
+                _mNeckT.rotation = Quaternion.Slerp(chestFrameW, targetHeadFrameW, 0.38f) * _restNeckRotLocal;
+            _mHeadT.rotation = targetHeadFrameW * _restHeadRotLocal;
+
+            Vector3 headFwdW = targetHeadFrameW * Vector3.forward;
+            LastGazeTargetWorld = targetW;
+            LastHeadGazeAngleDeg = Vector3.Angle(headFwdW, dirW.normalized);
+            LastHeadRollDeg = 0f;
         }
 
         private void ApplyUprightKneelPosture(

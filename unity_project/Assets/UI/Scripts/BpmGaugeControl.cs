@@ -7,7 +7,7 @@ using UnityEngine.UI;
 namespace VRGame.UI
 {
     /// <summary>
-    /// Interactive semicircular analog BPM gauge (0..240 BPM) supporting both
+    /// Interactive semicircular analog BPM gauge (0..140 BPM) supporting both
     /// VR XR Interaction Toolkit ray/poke pointers and PC desktop mouse click/drag/scroll.
     /// </summary>
     public class BpmGaugeControl : MonoBehaviour,
@@ -18,11 +18,11 @@ namespace VRGame.UI
     {
         [Header("Gauge Bounds")]
         [SerializeField] private float minBpm = 0f;
-        [SerializeField] private float maxBpm = 240f;
-        [SerializeField] private float defaultBpm = 120f;
+        [SerializeField] private float maxBpm = 140f;
+        [SerializeField] private float defaultBpm = 70f;
         [SerializeField] private float snapStepBpm = 1f;
         [SerializeField] private float scrollStepBpm = 5f;
-        [SerializeField] private float currentBpm = 120f;
+        [SerializeField] private float currentBpm = 70f;
 
         [Header("UI References")]
         [Tooltip("RectTransform whose pivot is placed at the semicircular dial center (needle hub).")]
@@ -152,7 +152,7 @@ namespace VRGame.UI
             float t = NormalizedValue;
 
             // Needle sprite points straight UP (+Y) at Z = 0 deg.
-            // +90 deg CCW = left (minBpm = 0), 0 deg = top (mid = 120), -90 deg CW = right (maxBpm = 240).
+            // +90 deg CCW = left (minBpm = 0), 0 deg = top (mid = 70), -90 deg CW = right (maxBpm = 140).
             if (needlePivot != null)
             {
                 float zAngle = Mathf.Lerp(90f, -90f, t);

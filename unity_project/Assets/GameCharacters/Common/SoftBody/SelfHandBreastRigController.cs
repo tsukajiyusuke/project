@@ -581,13 +581,17 @@ namespace VRGame.SoftBody
         /// </summary>
         public void SetExternalHandFrontStopZ(bool enabled, float maxZWorld = 999f, float outwardSlideRatio = 0.20f)
         {
+            bool prevEnabled = _extHandMaxZEnabled;
             _extHandMaxZEnabled = enabled;
             _extHandMaxZWorld = maxZWorld;
             _extHandStopOutwardRatio = Mathf.Clamp(outwardSlideRatio, 0f, 0.8f);
-            _hasSmoothHandStopL = false;
-            _hasSmoothHandStopR = false;
-            _smoothHandStopShiftL = 0f;
-            _smoothHandStopShiftR = 0f;
+            if (!enabled || !prevEnabled)
+            {
+                _hasSmoothHandStopL = false;
+                _hasSmoothHandStopR = false;
+                _smoothHandStopShiftL = 0f;
+                _smoothHandStopShiftR = 0f;
+            }
             if (!enabled)
             {
                 _extHandObstacleSignedClearFn = null;
@@ -607,14 +611,24 @@ namespace VRGame.SoftBody
             float marginMeters = 0.0025f,
             float outwardSlideRatio = 0.16f)
         {
-            _extHandMaxZEnabled = enabled && signedClearanceMetersFn != null;
-            _extHandObstacleSignedClearFn = _extHandMaxZEnabled ? signedClearanceMetersFn : null;
+            bool nextEnabled = enabled && signedClearanceMetersFn != null;
+            bool fnChanged = nextEnabled && (
+                _extHandObstacleSignedClearFn == null ||
+                _extHandObstacleSignedClearFn.Target != signedClearanceMetersFn.Target ||
+                _extHandObstacleSignedClearFn.Method != signedClearanceMetersFn.Method);
+            bool stateChanged = (nextEnabled != _extHandMaxZEnabled) || fnChanged;
+
+            _extHandMaxZEnabled = nextEnabled;
+            _extHandObstacleSignedClearFn = nextEnabled ? signedClearanceMetersFn : null;
             _extHandObstacleMarginM = Mathf.Clamp(marginMeters, 0.0005f, 0.025f);
             _extHandStopOutwardRatio = Mathf.Clamp(outwardSlideRatio, 0f, 0.8f);
-            _hasSmoothHandStopL = false;
-            _hasSmoothHandStopR = false;
-            _smoothHandStopShiftL = 0f;
-            _smoothHandStopShiftR = 0f;
+            if (!nextEnabled || stateChanged)
+            {
+                _hasSmoothHandStopL = false;
+                _hasSmoothHandStopR = false;
+                _smoothHandStopShiftL = 0f;
+                _smoothHandStopShiftR = 0f;
+            }
             if (!_extHandMaxZEnabled)
             {
                 LastHandFrontStopClampMetersL = 0f;
@@ -4102,8 +4116,8 @@ namespace VRGame.SoftBody
                         {
                             float over = (_extHandObstacleMarginM + 0.006f) - minClearNow;
                             if (over <= 0.0005f) break;
-                            extraDeg = Mathf.Min(55f, extraDeg + Mathf.Clamp(over * 340f, 1.5f, 8.0f));
-                            extraBackM = Mathf.Min(0.055f, extraBackM + Mathf.Clamp(over * 0.35f, 0.001f, 0.006f));
+                            extraDeg = Mathf.Min(55f, extraDeg + Mathf.Clamp(over * 340f, 0.15f, 8.0f));
+                            extraBackM = Mathf.Min(0.055f, extraBackM + Mathf.Clamp(over * 0.35f, 0.00015f, 0.006f));
                             float r = extraDeg * Mathf.Deg2Rad;
                             float cR = Mathf.Cos(r), sR = Mathf.Sin(r);
                             Vector3 gElC = baseElC + new Vector3(0f, 0f, -extraBackM);
@@ -4404,34 +4418,31 @@ namespace VRGame.SoftBody
                 int nPts = pPts.Length;
                 float EvalLiveGap(Vector3 ptW, float skinRadM)
                 {
+                    // C-infinity continuous Gaussian MLS patch centered at query ptW (never discrete anchorP -> ZERO Voronoi step jitter!)
+                    const float r2Max = 0.035f * 0.035f;
+                    const float inv2Sig2 = 1f / (2f * 0.015f * 0.015f);
                     float bestSq = float.MaxValue;
                     int bestI = 0;
-                    for (int i = 0; i < nPts; i++)
-                    {
-                        float sq = (ptW - pPts[i]).sqrMagnitude;
-                        if (sq < bestSq) { bestSq = sq; bestI = i; }
-                    }
-                    // C-infinity Gaussian local patch plane (sigma = 11mm) eliminates single-vertex Voronoi step jitter!
-                    const float r2Max = 0.022f * 0.022f;
-                    const float inv2Sig2 = 1f / (2f * 0.011f * 0.011f);
-                    Vector3 anchorP = pPts[bestI];
                     Vector3 wP = Vector3.zero, wN = Vector3.zero;
                     float wSum = 0f;
                     for (int i = 0; i < nPts; i++)
                     {
-                        float d2 = (pPts[i] - anchorP).sqrMagnitude;
+                        float d2 = (pPts[i] - ptW).sqrMagnitude;
+                        if (d2 < bestSq) { bestSq = d2; bestI = i; }
                         if (d2 <= r2Max)
                         {
-                            float gw = Mathf.Exp(-d2 * inv2Sig2);
+                            // C2 compact-support Wendland-like taper * Gaussian -> zero cutoff kink at r2Max!
+                            float tR = 1f - d2 / r2Max;
+                            float gw = tR * tR * Mathf.Exp(-d2 * inv2Sig2);
                             wP += pPts[i] * gw;
                             wN += pNrms[i] * gw;
                             wSum += gw;
                         }
                     }
-                    Vector3 pAvg = wSum > 1e-6f ? (wP / wSum) : anchorP;
+                    Vector3 pAvg = wSum > 1e-6f ? (wP / wSum) : pPts[bestI];
                     Vector3 nAvg = wN.sqrMagnitude > 1e-6f ? wN.normalized : pNrms[bestI];
                     float sDot = Vector3.Dot(ptW - pAvg, nAvg);
-                    float signedM = (bestSq <= 0.028f * 0.028f) ? sDot : (sDot < 0f ? sDot : Mathf.Sqrt(bestSq));
+                    float signedM = (bestSq <= 0.032f * 0.032f) ? sDot : (sDot < 0f ? sDot : Mathf.Sqrt(bestSq));
                     return signedM - skinRadM;
                 }
 
@@ -5070,7 +5081,7 @@ namespace VRGame.SoftBody
                         {
                             if (c0 >= targetC) return 0f;
                             float lo = 0f, hi = 0.085f;
-                            for (int bi = 0; bi < 10; bi++)
+                            for (int bi = 0; bi < 12; bi++)
                             {
                                 float mid = 0.5f * (lo + hi);
                                 if (EvalShiftedMinClear(mid) >= targetC) hi = mid;

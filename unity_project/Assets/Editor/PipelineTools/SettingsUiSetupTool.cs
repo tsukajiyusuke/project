@@ -381,8 +381,8 @@ namespace VRGame.Editor.PipelineTools
             float arcRadius = 266f;
             float arcHalfThick = 2.0f;
 
-            // 24 intervals across 180 deg -> 0..240 BPM in 10 BPM steps; major tick every 4 intervals (40 BPM = 30 deg)
-            const int totalIntervals = 24;
+            // 28 intervals across 180 deg -> 0..140 BPM in 5 BPM steps; major tick every 4 intervals (20 BPM -> 8 major ticks: 0..140)
+            const int totalIntervals = 28;
             Color colArc = new Color(0.75f, 0.68f, 0.49f, 0.72f);
             Color colMajorTick = new Color(0.84f, 0.76f, 0.54f, 0.92f);
             Color colMinorTick = new Color(0.56f, 0.54f, 0.48f, 0.60f);
@@ -976,7 +976,7 @@ namespace VRGame.Editor.PipelineTools
                     };
                 }
 
-                // --- Right Column: 再生速度 (0..240 BPM Semicircular Gauge) ---
+                // --- Right Column: 再生速度 (0..140 BPM Semicircular Gauge) ---
                 GameObject rightCol = CreateRect("SpeedGaugeColumn", lowerArea.transform);
                 RectTransform rightRt = rightCol.GetComponent<RectTransform>();
                 rightRt.anchorMin = new Vector2(1f, 0f);
@@ -1030,25 +1030,24 @@ namespace VRGame.Editor.PipelineTools
                 dialArcImg.sprite = sprites.gaugeDialArc;
                 dialArcImg.raycastTarget = false;
 
-                // 7 Major Tick Labels (0, 40, 80, 120, 160, 200, 240 BPM) placed cleanly outside arc
-                var tickLabels = new TMP_Text[7];
+                // 8 Major Tick Labels (0, 20, 40, 60, 80, 100, 120, 140 BPM) placed cleanly outside arc
+                var tickLabels = new TMP_Text[8];
                 float labelRadius = 186f;
-                for (int i = 0; i < 7; i++)
+                for (int i = 0; i < 8; i++)
                 {
-                    float deg = 180f - i * 30f;
+                    float deg = 180f - i * (180f / 7f);
                     float rad = deg * Mathf.Deg2Rad;
-                    int bpmVal = i * 40;
-                    TMP_Text tLbl = CreateTmpText($"TickLabel_{bpmVal}", dialHubGo.transform, bpmVal.ToString(), fontMedium, 17f, TextAlignmentOptions.Center, ColSubtleText);
+                    int bpmVal = i * 20;
+                    TMP_Text tLbl = CreateTmpText($"TickLabel_{bpmVal}", dialHubGo.transform, bpmVal.ToString(), fontMedium, 16.5f, TextAlignmentOptions.Center, ColSubtleText);
                     RectTransform tRt = tLbl.rectTransform;
                     tRt.anchorMin = new Vector2(0.5f, 0.5f);
                     tRt.anchorMax = new Vector2(0.5f, 0.5f);
                     tRt.pivot = new Vector2(0.5f, 0.5f);
-                    tRt.sizeDelta = new Vector2(48f, 24f);
+                    tRt.sizeDelta = new Vector2(46f, 24f);
                     float xOff = Mathf.Cos(rad) * labelRadius;
                     float yOff = Mathf.Sin(rad) * labelRadius;
                     if (i == 0) xOff -= 6f;
-                    if (i == 6) xOff += 8f;
-                    if (i == 3) yOff += 2f;
+                    if (i == 7) xOff += 8f;
                     tRt.anchoredPosition = new Vector2(xOff, yOff);
                     tLbl.raycastTarget = false;
                     tickLabels[i] = tLbl;
@@ -1066,7 +1065,7 @@ namespace VRGame.Editor.PipelineTools
                 needleImg.sprite = sprites.gaugeNeedle;
                 needleImg.raycastTarget = false;
 
-                // Digital BPM Readout below hub: "120 BPM"
+                // Digital BPM Readout below hub: "70 BPM"
                 GameObject readoutRow = CreateRect("ReadoutRow", dialHubGo.transform);
                 RectTransform readoutRt = readoutRow.GetComponent<RectTransform>();
                 readoutRt.anchorMin = new Vector2(0.5f, 0.5f);
@@ -1083,7 +1082,7 @@ namespace VRGame.Editor.PipelineTools
                 readoutHlg.childForceExpandWidth = false;
                 readoutHlg.childForceExpandHeight = false;
 
-                TMP_Text bpmValueTxt = CreateTmpText("BpmValue", readoutRow.transform, "120", fontBold, 34f, TextAlignmentOptions.BottomRight, ColGoldText);
+                TMP_Text bpmValueTxt = CreateTmpText("BpmValue", readoutRow.transform, "70", fontBold, 34f, TextAlignmentOptions.BottomRight, ColGoldText);
                 bpmValueTxt.rectTransform.sizeDelta = new Vector2(76f, 40f);
                 bpmValueTxt.raycastTarget = false;
 
@@ -1322,29 +1321,32 @@ namespace VRGame.Editor.PipelineTools
                 }
 
                 // Verify BPM -> MotionSpeed real-BPM mapping on a 120 BPM native clip (Lap M3 = index 2, slot 2)
+                // and strict upper clamping at 140 BPM
                 ctrl.SelectScene(2, applyDefaultMotion: false);
                 ctrl.SelectMotionSlot(2);
                 ctrl.SetBpm(0f);
                 float speedAt0 = ctrl.CurrentMotionSpeed;
                 ctrl.SetBpm(120f);
                 float speedAt120 = ctrl.CurrentMotionSpeed;
-                ctrl.SetBpm(240f);
-                float speedAt240 = ctrl.CurrentMotionSpeed;
+                ctrl.SetBpm(240f); // Should clamp strictly to 140 BPM
+                float clampedMaxBpm = ctrl.CurrentBpm;
+                float speedAt140 = ctrl.CurrentMotionSpeed;
                 gauge.ResetToDefault();
                 float bpmAfterReset = ctrl.CurrentBpm;
                 float speedAfterReset = ctrl.CurrentMotionSpeed;
 
-                // Also verify a 60 BPM native clip (Lap M2 = slot 1) scales to 2.00x at 120 BPM
+                // Also verify a 60 BPM native clip (Lap M2 = slot 1) scales to 70/60 at default 70 BPM
                 ctrl.SelectMotionSlot(1);
-                float speedLapM2At120 = ctrl.CurrentMotionSpeed;
+                float speedLapM2At70 = ctrl.CurrentMotionSpeed;
 
                 bool bpmOk =
                     Mathf.Approximately(speedAt0, 0f) &&
                     Mathf.Approximately(speedAt120, 1f) &&
-                    Mathf.Approximately(speedAt240, 2f) &&
-                    Mathf.Approximately(bpmAfterReset, 120f) &&
-                    Mathf.Approximately(speedAfterReset, 1f) &&
-                    Mathf.Approximately(speedLapM2At120, 2f);
+                    Mathf.Approximately(clampedMaxBpm, 140f) &&
+                    Mathf.Abs(speedAt140 - (140f / 120f)) < 1e-4f &&
+                    Mathf.Approximately(bpmAfterReset, 70f) &&
+                    Mathf.Abs(speedAfterReset - (70f / 120f)) < 1e-4f &&
+                    Mathf.Abs(speedLapM2At70 - (70f / 60f)) < 1e-4f;
 
                 bool fontsOk = fontMedium != null && fontBold != null && missingMedium == 0 && missingBold == 0;
                 bool raycastersOk = hasTrackedRaycaster && hasGraphicRaycaster;
@@ -1358,7 +1360,7 @@ namespace VRGame.Editor.PipelineTools
                 Debug.Log(
                     $"SETTINGS_UI_DIAG: VERIFY allOk={allOk} tabsOk={tabsOk} tabRowChildren={tabRowChildCount} hasGripHandle={hasGripHandle} scenesOk={scenesOk} " +
                     $"sceneMotionCounts=[{string.Join(",", actualCounts)}] totalStates={catalog.GetTotalMotionCount()} " +
-                    $"bpmSpeeds=(0->{speedAt0:F2},120->{speedAt120:F2},240->{speedAt240:F2},reset->{bpmAfterReset:F0}BPM/{speedAfterReset:F2}x) " +
+                    $"bpmSpeeds=(0->{speedAt0:F2},120->{speedAt120:F2},clamp240->{clampedMaxBpm:F0}BPM/{speedAt140:F2}x,reset->{bpmAfterReset:F0}BPM/{speedAfterReset:F2}x) " +
                     $"fontsOk={fontsOk} raycasters=(VR:{hasTrackedRaycaster},PC:{hasGraphicRaycaster})");
 
                 return
@@ -1374,7 +1376,8 @@ namespace VRGame.Editor.PipelineTools
                     $"\"defaultBpm\":{catalog.defaultBpm:F0}," +
                     $"\"speedAt0Bpm\":{speedAt0:F2}," +
                     $"\"speedAt120Bpm\":{speedAt120:F2}," +
-                    $"\"speedAt240Bpm\":{speedAt240:F2}," +
+                    $"\"speedAt140Bpm\":{speedAt140:F2}," +
+                    $"\"clampedMaxBpm\":{clampedMaxBpm:F0}," +
                     $"\"bpmAfterReset\":{bpmAfterReset:F0}," +
                     $"\"missingGlyphsMedium\":{missingMedium}," +
                     $"\"missingGlyphsBold\":{missingBold}," +
@@ -1400,7 +1403,7 @@ namespace VRGame.Editor.PipelineTools
             int tabIndex = ParseIntArg("-tabIndex", 0);
             int sceneIndex = ParseIntArg("-sceneIndex", 2); // 膝上
             int motionSlotIndex = ParseIntArg("-motionSlotIndex", 1); // モーション 2
-            float bpm = ParseFloatArg("-bpm", 120f);
+            float bpm = ParseFloatArg("-bpm", 70f);
             bool rebuildFirst = string.Equals(GetArg("-rebuildFirst", "false"), "true", StringComparison.OrdinalIgnoreCase);
 
             try

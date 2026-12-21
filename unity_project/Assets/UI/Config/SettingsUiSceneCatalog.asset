@@ -13,8 +13,8 @@ MonoBehaviour:
   m_Name: SettingsUiSceneCatalog
   m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.SettingsUiSceneCatalog
   minBpm: 0
-  maxBpm: 240
-  defaultBpm: 120
+  maxBpm: 140
+  defaultBpm: 70
   referenceBpmForSpeed1x: 120
   snapStepBpm: 1
   scrollStepBpm: 5

@@ -49,9 +49,9 @@ namespace VRGame.UI
 
         [Header("BPM Speed Gauge Settings")]
         [Min(0f)] public float minBpm = 0f;
-        [Min(1f)] public float maxBpm = 240f;
-        [Min(0f)] public float defaultBpm = 120f;
-        [Tooltip("BPM value that maps to Animator MotionSpeed = 1.0 (default 120 BPM -> 1.0x, 240 BPM -> 2.0x, 0 BPM -> 0.0x).")]
+        [Min(1f)] public float maxBpm = 140f;
+        [Min(0f)] public float defaultBpm = 70f;
+        [Tooltip("Fallback BPM value that maps to Animator MotionSpeed = 1.0 when a motion has no baseBpmOverride.")]
         [Min(1f)] public float referenceBpmForSpeed1x = 120f;
         [Min(0.5f)] public float snapStepBpm = 1f;
         [Min(1f)] public float scrollStepBpm = 5f;
@@ -105,8 +105,8 @@ namespace VRGame.UI
         public void PopulateDefaultFiveScenes()
         {
             minBpm = 0f;
-            maxBpm = 240f;
-            defaultBpm = 120f;
+            maxBpm = 140f;
+            defaultBpm = 70f;
             referenceBpmForSpeed1x = 120f;
             snapStepBpm = 1f;
             scrollStepBpm = 5f;
