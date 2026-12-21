@@ -60,6 +60,45 @@ namespace VRGame.UI
         private void Awake()
         {
             CacheReferences();
+            DisableStationaryXrLocomotionIfPresent();
+        }
+
+        /// <summary>
+        /// Disables XRI locomotion / gravity / character-controller providers on XR Origin so stationary
+        /// partner-eye viewing has zero frame-to-frame camera bounce or drift at any speed (including 0 BPM).
+        /// </summary>
+        public void DisableStationaryXrLocomotionIfPresent()
+        {
+            if (xrOriginRoot == null) return;
+
+            Transform loco = xrOriginRoot.Find("Locomotion");
+            if (loco != null && loco.gameObject.activeSelf)
+                loco.gameObject.SetActive(false);
+
+            var charCtrl = xrOriginRoot.GetComponent<CharacterController>();
+            if (charCtrl != null && charCtrl.enabled)
+                charCtrl.enabled = false;
+
+            Behaviour[] behaviours = xrOriginRoot.GetComponentsInChildren<Behaviour>(true);
+            for (int i = 0; i < behaviours.Length; i++)
+            {
+                Behaviour b = behaviours[i];
+                if (b == null || !b.enabled) continue;
+                string tn = b.GetType().Name;
+                if (tn == "GravityProvider" ||
+                    tn == "XRBodyTransformer" ||
+                    tn == "LocomotionMediator" ||
+                    tn == "DynamicMoveProvider" ||
+                    tn == "SnapTurnProvider" ||
+                    tn == "ContinuousTurnProvider" ||
+                    tn == "JumpProvider" ||
+                    tn == "ClimbProvider" ||
+                    tn == "TeleportationProvider" ||
+                    tn == "CharacterControllerDriver")
+                {
+                    b.enabled = false;
+                }
+            }
         }
 
         private void OnEnable()

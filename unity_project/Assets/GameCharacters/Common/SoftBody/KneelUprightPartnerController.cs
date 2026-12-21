@@ -174,6 +174,10 @@ namespace VRGame.SoftBody
         private float _liveCapSmoothK = 0.026f;
 
         private float _currentStateNormTime;
+        private bool _hasSmoothHipsXZ;
+        private int _smoothHipsMotionKey = -1;
+        private float _smoothHipsXLocal;
+        private float _smoothHipsZLocal;
 
         private void Awake()
         {
@@ -452,6 +456,8 @@ namespace VRGame.SoftBody
             _liveCapCount = 0;
             _hasPlantedKneel = false;
             _plantedMotionKey = -1;
+            _hasSmoothHipsXZ = false;
+            _smoothHipsMotionKey = -1;
 
             if (!wasActive && !immediate) return;
 
@@ -556,7 +562,26 @@ namespace VRGame.SoftBody
             float mappedZ = (Mathf.Abs(entry.hipsZAmpScale - 1.0f) > 1e-4f)
                 ? (entry.clipMaxHipsZLocal + (rawHipsZ - entry.clipMaxHipsZLocal) * entry.hipsZAmpScale)
                 : rawHipsZ;
-            hipsLocal.z = mappedZ + entry.hipsZShiftMeters;
+            float targetHipsZ = mappedZ + entry.hipsZShiftMeters;
+            float targetHipsX = hipsLocal.x;
+
+            // Light continuity filter (tau=24ms) eliminates clip k15 cusp (003) and loop-seam jump (004) without damping stroke amplitude
+            int smoothKey = vIdx * 10 + mIdx;
+            if (dt > 1e-4f && _hasSmoothHipsXZ && _smoothHipsMotionKey == smoothKey)
+            {
+                float alphaH = 1f - Mathf.Exp(-Mathf.Min(dt, 0.05f) / 0.024f);
+                _smoothHipsXLocal = Mathf.Lerp(_smoothHipsXLocal, targetHipsX, alphaH);
+                _smoothHipsZLocal = Mathf.Lerp(_smoothHipsZLocal, targetHipsZ, alphaH);
+            }
+            else
+            {
+                _smoothHipsXLocal = targetHipsX;
+                _smoothHipsZLocal = targetHipsZ;
+                _hasSmoothHipsXZ = true;
+                _smoothHipsMotionKey = smoothKey;
+            }
+            hipsLocal.x = _smoothHipsXLocal;
+            hipsLocal.z = _smoothHipsZLocal;
             _mHipsT.position = baseOrigW + baseRotW * hipsLocal;
 
             ApplyUprightKneelPosture(vIdx, mIdx, entry, baseOrigW, baseRotW, invBaseRotW);

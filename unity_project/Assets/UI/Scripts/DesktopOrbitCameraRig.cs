@@ -11,6 +11,12 @@ namespace VRGame.UI
     ///   - Third-Person Orbit / Pan / Zoom inspection mode (press 2 / 3; press 1 or R to return to Partner Eye POV)
     /// Automatically stays dormant whenever OpenXR HMD rendering is active and manages TrackedPoseDriver cleanly.
     /// </summary>
+    /// <summary>
+    /// Desktop PC hybrid camera controller (non-VR mode).
+    /// Supports initial first-person partner-eye viewpoint (locked static) and optional 3rd-person orbit presets.
+    /// Order 12900: runs strictly after PartnerEyeViewpointController [12800] and all XR/locomotion scripts.
+    /// </summary>
+    [DefaultExecutionOrder(12900)]
     public class DesktopOrbitCameraRig : MonoBehaviour
     {
         public enum DesktopCameraMode

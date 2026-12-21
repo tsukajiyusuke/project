@@ -182,7 +182,11 @@ namespace VRGame.Editor.PipelineTools
             if (menuCtrl == null)
                 throw new InvalidOperationException("SettingsMenuController missing on SettingsMenuUI prefab.");
 
-            // 6. Smooth Post-IK Motion Transition Pose Blender on Milltina (silky S-curve same-scene transitions!)
+            // 6. Deterministic Late SpringBone Driver [11800] (runs AFTER Partner Controllers [11400..11435] & HandRig [11500], BEFORE SoftBody [12000])
+            if (characterGo.GetComponent<VrmSpringBoneLateDriver>() == null)
+                characterGo.AddComponent<VrmSpringBoneLateDriver>();
+
+            // 6b. Smooth Post-IK Motion Transition Pose Blender on Milltina (silky S-curve same-scene transitions!)
             var poseBlender = characterGo.GetComponent<MotionTransitionPoseBlender>();
             if (poseBlender == null)
                 poseBlender = characterGo.AddComponent<MotionTransitionPoseBlender>();
@@ -200,6 +204,8 @@ namespace VRGame.Editor.PipelineTools
             var eyeViewGo = new GameObject("PartnerEyeViewpointController");
             var eyeView = eyeViewGo.AddComponent<PartnerEyeViewpointController>();
             eyeView.EditorBindReferences(characterGo, menuCtrl, xrRootGo.transform, mainCam, orbitRig);
+            // Disable XR gravity/locomotion providers directly in the saved scene so stationary viewing has zero camera bounce at 0 BPM
+            eyeView.DisableStationaryXrLocomotionIfPresent();
 
             var so = new SerializedObject(menuCtrl);
             so.FindProperty("targetAnimator").objectReferenceValue = charAnim;
@@ -549,11 +555,16 @@ namespace VRGame.Editor.PipelineTools
             GameObject charGo = anim.gameObject;
             var kneelCtrl = charGo.GetComponent<KneelUprightPartnerController>();
             var kneel02Ctrl = charGo.GetComponent<Kneel02PartnerController>();
+            var seizaCtrl = charGo.GetComponent<SeizaSupinePartnerController>();
+            var forearmCtrl = charGo.GetComponent<ForearmLegGrabPartnerController>();
+            var allFoursCtrl = charGo.GetComponent<AllFoursUpperBodyPostureController>();
+            var springDriver = charGo.GetComponent<VrmSpringBoneLateDriver>();
             var handRig = charGo.GetComponent<SelfHandBreastRigController>();
             var softBody = charGo.GetComponent<SoftBodyBreastController>();
             var gpz = charGo.GetComponent<GPZOpenXRContactBridge>();
             var springBones = charGo.GetComponentsInChildren<VRMSpringBone>(true);
-            if (kneelCtrl == null || kneel02Ctrl == null || handRig == null || softBody == null)
+            if (kneelCtrl == null || kneel02Ctrl == null || seizaCtrl == null || forearmCtrl == null || allFoursCtrl == null ||
+                springDriver == null || handRig == null || softBody == null)
                 return false;
 
             var spBackups = new List<(VRMSpringBone sp, VRMSpringBone.SpringBoneUpdateType orig)>();
@@ -574,7 +585,10 @@ namespace VRGame.Editor.PipelineTools
                 void StepFrame()
                 {
                     anim.Update(dt);
+                    if (allFoursCtrl.enabled) allFoursCtrl.StepAllFoursPosture();
+                    if (seizaCtrl.enabled && seizaCtrl.SeizaPartnerActive) seizaCtrl.StepPreSoftBody(dt);
                     if (kneelCtrl.enabled && kneelCtrl.KneelPartnerActive) kneelCtrl.StepPreSoftBody(dt);
+                    if (forearmCtrl.enabled && forearmCtrl.ForearmLegGrabActive) forearmCtrl.StepPreSoftBody();
                     handRig.StepHandFit(dt);
                     foreach (var sp in springBones) if (sp != null && sp.enabled) sp.ManualUpdate(dt);
                     softBody.StepSoftBody(dt);
@@ -642,15 +656,37 @@ namespace VRGame.Editor.PipelineTools
                     prevHips = curHips; prevPlug = curPlug;
                 }
 
+                // 3) Verify Lap (M1 & M8) and AllFours (M1) camera gaze angles
+                menuCtrl.SetBpm(70f);
+                menuCtrl.SelectScene(2, applyDefaultMotion: true); // 膝上 M1
+                for (int w = 0; w < 20; w++) StepFrame();
+                float lapM1GazeDeg = seizaCtrl.LastHeadGazeAngleDeg;
+
+                menuCtrl.SelectMotionSlot(7); // 膝上 M8 (ForearmLegGrab)
+                for (int w = 0; w < 20; w++) StepFrame();
+                float lapM8GazeDeg = forearmCtrl.LastHeadGazeAngleDeg;
+
+                menuCtrl.SelectScene(3, applyDefaultMotion: true); // 四つん這い M1
+                for (int w = 0; w < 20; w++) StepFrame();
+                float allFoursGazeDeg = allFoursCtrl.LastHeadGazeAngleDeg;
+
+                Debug.Log($"SETTINGS_UI_GAZE_CHECK: LapM1={lapM1GazeDeg:F2}deg LapM8={lapM8GazeDeg:F2}deg AllFoursM1={allFoursGazeDeg:F2}deg springDriver={springDriver != null}");
+
                 return
                     kneelCtrl.abolishHeadSwing &&
                     kneelCtrl.lookAtCamera &&
                     kneel02Ctrl.lookAtCamera &&
+                    seizaCtrl.lookAtCamera &&
+                    forearmCtrl.lookAtCamera &&
+                    allFoursCtrl.lookAtCamera &&
                     kneelGazeMaxDeg <= 8.0f &&
                     kneelRollMaxDeg <= 0.5f &&
                     kneelHandJerkMm <= 1.5f &&
                     kneelBGazeMaxDeg <= 8.0f &&
-                    kneelBPartnerJerkMm <= 0.8f;
+                    kneelBPartnerJerkMm <= 0.8f &&
+                    lapM1GazeDeg <= 8.0f &&
+                    lapM8GazeDeg <= 8.0f &&
+                    allFoursGazeDeg <= 8.0f;
             }
             finally
             {
@@ -1331,6 +1367,191 @@ namespace VRGame.Editor.PipelineTools
                             errShaders++;
                     }
                 }
+            }
+        }
+
+        public static void DiagnoseZeroBpmJitterBatch()
+        {
+            string scenePath = GetArg("-scenePath", DefaultPlayableScenePath);
+            try
+            {
+                EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+                var menuCtrl = UnityEngine.Object.FindFirstObjectByType<SettingsMenuController>(FindObjectsInactive.Include);
+                Animator anim = menuCtrl.TargetAnimator;
+                GameObject charGo = anim.gameObject;
+
+                var allFours = charGo.GetComponent<AllFoursUpperBodyPostureController>();
+                var seiza = charGo.GetComponent<SeizaSupinePartnerController>();
+                var kneel = charGo.GetComponent<KneelUprightPartnerController>();
+                var forearm = charGo.GetComponent<ForearmLegGrabPartnerController>();
+                var supine = charGo.GetComponent<SupineStraddlePartnerController>();
+                var kneel02 = charGo.GetComponent<Kneel02PartnerController>();
+                var handRig = charGo.GetComponent<SelfHandBreastRigController>();
+                var softBody = charGo.GetComponent<SoftBodyBreastController>();
+                var gpz = charGo.GetComponent<GPZOpenXRContactBridge>();
+                var face = charGo.GetComponent<CharacterFaceExpressionController>();
+                var springBones = charGo.GetComponentsInChildren<VRMSpringBone>(true);
+
+                Debug.Log($"ZERO_BPM_ENV: animUpdateMode={anim.updateMode} culling={anim.cullingMode} rootMotion={anim.applyRootMotion} springBoneCount={springBones.Length}");
+                for (int i = 0; i < springBones.Length; i++)
+                {
+                    var sp = springBones[i];
+                    if (sp == null) continue;
+                    string root0 = (sp.RootBones != null && sp.RootBones.Count > 0 && sp.RootBones[0] != null) ? sp.RootBones[0].name : "(none)";
+                    Debug.Log($"ZERO_BPM_SP: [{i}] go={sp.gameObject.name} enabled={sp.enabled} updateType={sp.m_updateType} root0={root0} roots={sp.RootBones?.Count ?? 0} stiffness={sp.m_stiffnessForce:F2} drag={sp.m_dragForce:F2}");
+                }
+
+                // Dump all enabled MonoBehaviours on XR Origin / Main Camera / Character root
+                var allMbs = UnityEngine.Object.FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+                var mbSummary = new List<string>();
+                foreach (var mb in allMbs)
+                {
+                    if (mb == null || !mb.enabled) continue;
+                    string tn = mb.GetType().Name;
+                    if (tn.Contains("TextMeshPro") || tn == "Image" || tn == "Button" || tn == "CanvasScaler" ||
+                        tn == "GraphicRaycaster" || tn == "HorizontalLayoutGroup" || tn == "VerticalLayoutGroup" ||
+                        tn == "GridLayoutGroup" || tn == "LayoutElement" || tn == "ContentSizeFitter") continue;
+                    mbSummary.Add($"{mb.gameObject.name}:{tn}");
+                }
+                Debug.Log($"ZERO_BPM_MBS({mbSummary.Count}): {string.Join(", ", mbSummary)}");
+
+                // Force ManualUpdate to test PlayMode order (VRMSpringBone at 11000 before PartnerControllers/HandRig)
+                for (int i = 0; i < springBones.Length; i++)
+                {
+                    if (springBones[i] == null) continue;
+                    springBones[i].m_updateType = VRMSpringBone.SpringBoneUpdateType.Manual;
+                    springBones[i].Setup();
+                }
+
+                menuCtrl.InitializeState();
+                anim.Rebind();
+                anim.Update(0f);
+
+                Transform[] allCharTransforms = charGo.GetComponentsInChildren<Transform>(true);
+                const float dt = 1f / 60f;
+                var swAnim = new Stopwatch();
+                var swPartner = new Stopwatch();
+                var swHand = new Stopwatch();
+                var swSp = new Stopwatch();
+                var swSoft = new Stopwatch();
+                var swGpz = new Stopwatch();
+
+                void StepTimed()
+                {
+                    swAnim.Start(); anim.Update(dt); swAnim.Stop();
+                    swSp.Start();
+                    for (int i = 0; i < springBones.Length; i++)
+                        if (springBones[i] != null && springBones[i].enabled) springBones[i].ManualUpdate(dt);
+                    swSp.Stop();
+                    swPartner.Start();
+                    if (allFours != null && allFours.enabled) allFours.StepAllFoursPosture();
+                    if (seiza != null && seiza.enabled && seiza.SeizaPartnerActive) seiza.StepPreSoftBody(dt);
+                    if (kneel != null && kneel.enabled && kneel.KneelPartnerActive) kneel.StepPreSoftBody(dt);
+                    if (forearm != null && forearm.enabled && forearm.ForearmLegGrabActive) forearm.StepPreSoftBody();
+                    if (supine != null && supine.enabled && supine.SupineStraddleActive) supine.StepPreSoftBody();
+                    swPartner.Stop();
+                    swHand.Start(); handRig.StepHandFit(dt); swHand.Stop();
+                    swSoft.Start(); softBody.StepSoftBody(dt); swSoft.Stop();
+                    swPartner.Start();
+                    if (kneel02 != null && kneel02.enabled && kneel02.Kneel02PartnerActive) kneel02.StepPostSoftBody();
+                    swPartner.Stop();
+                    swGpz.Start(); if (gpz != null) gpz.ApplyGPZContactsToRenderer(); swGpz.Stop();
+                    if (face != null) face.StepSimulation(dt);
+                }
+
+                // A) Scan ALL transforms at 0 BPM after 120 frames (2.0s) settle across all 5 scenes
+                var zeroCases = new (string label, int sc, int slot)[]
+                {
+                    ("Kneel_M1", 0, 0), ("Kneel_M2", 0, 1), ("Kneel_M3", 0, 2), ("Kneel_M4", 0, 3), ("Kneel_M5", 0, 4), ("Kneel_M6", 0, 5),
+                    ("KneelB_M1", 1, 0), ("Lap_M1", 2, 0), ("AllFours_M1", 3, 0), ("Supine_M1", 4, 0),
+                };
+
+                var prevPos = new Vector3[allCharTransforms.Length];
+                var prevRot = new Quaternion[allCharTransforms.Length];
+                foreach (var c in zeroCases)
+                {
+                    menuCtrl.SetBpm(70f);
+                    menuCtrl.SelectScene(c.sc, applyDefaultMotion: false);
+                    menuCtrl.SelectMotionSlot(c.slot);
+                    for (int w = 0; w < 20; w++) StepTimed();
+                    menuCtrl.SetBpm(0f);
+                    for (int w = 0; w < 120; w++) StepTimed();
+
+                    swAnim.Reset(); swPartner.Reset(); swHand.Reset(); swSp.Reset(); swSoft.Reset(); swGpz.Reset();
+                    for (int i = 0; i < allCharTransforms.Length; i++)
+                    {
+                        prevPos[i] = allCharTransforms[i].position;
+                        prevRot[i] = allCharTransforms[i].rotation;
+                    }
+                    float worstMm = 0f, worstDeg = 0f;
+                    string worstPosBone = "-", worstRotBone = "-";
+                    int movingCount = 0;
+                    const int N = 30;
+                    for (int f = 0; f < N; f++)
+                    {
+                        StepTimed();
+                        for (int i = 0; i < allCharTransforms.Length; i++)
+                        {
+                            float mm = Vector3.Distance(allCharTransforms[i].position, prevPos[i]) * 1000f;
+                            float deg = Quaternion.Angle(allCharTransforms[i].rotation, prevRot[i]);
+                            if (mm > worstMm) { worstMm = mm; worstPosBone = allCharTransforms[i].name; }
+                            if (deg > worstDeg) { worstDeg = deg; worstRotBone = allCharTransforms[i].name; }
+                            if (f == N - 1 && (mm > 0.05f || deg > 0.05f)) movingCount++;
+                            prevPos[i] = allCharTransforms[i].position;
+                            prevRot[i] = allCharTransforms[i].rotation;
+                        }
+                    }
+                    Debug.Log(
+                        $"ZERO_BPM_ALL[{c.label}@0BPM]: worstPos={worstMm:F3}mm({worstPosBone}) worstRot={worstDeg:F3}deg({worstRotBone}) movingBones={movingCount} " +
+                        $"ms=(anim:{swAnim.Elapsed.TotalMilliseconds / N:F2} sp:{swSp.Elapsed.TotalMilliseconds / N:F2} prt:{swPartner.Elapsed.TotalMilliseconds / N:F2} " +
+                        $"hand:{swHand.Elapsed.TotalMilliseconds / N:F2} soft:{swSoft.Elapsed.TotalMilliseconds / N:F2} gpz:{swGpz.Elapsed.TotalMilliseconds / N:F2})");
+                }
+
+                // B) Full 120-frame cycle check on Kneel M3 & M4 at 70 BPM (check max frame ms, hand/hips/breast jerk!)
+                foreach (var km in new (string label, int slot)[] { ("Kneel_M3", 2), ("Kneel_M4", 3), ("Kneel_M1", 0) })
+                {
+                    menuCtrl.SetBpm(70f);
+                    menuCtrl.SelectScene(0, applyDefaultMotion: false);
+                    menuCtrl.SelectMotionSlot(km.slot);
+                    for (int w = 0; w < 30; w++) StepTimed();
+
+                    Transform lH = anim.GetBoneTransform(HumanBodyBones.LeftHand);
+                    Transform rH = anim.GetBoneTransform(HumanBodyBones.RightHand);
+                    Transform hT = anim.GetBoneTransform(HumanBodyBones.Hips);
+                    Vector3 pL = lH.position, pR = rH.position, pH = hT.position;
+                    Vector3 vL = Vector3.zero, vR = Vector3.zero, vH = Vector3.zero;
+                    float maxHandJerk = 0f, maxHipsJerk = 0f, maxFrameMs = 0f;
+                    int worstFrame = -1;
+                    float worstClampL = 0f, worstClampR = 0f;
+                    var swF = new Stopwatch();
+                    for (int f = 0; f < 120; f++)
+                    {
+                        swF.Restart();
+                        StepTimed();
+                        swF.Stop();
+                        float fMs = (float)swF.Elapsed.TotalMilliseconds;
+                        if (fMs > maxFrameMs) maxFrameMs = fMs;
+                        Vector3 nL = lH.position - pL, nR = rH.position - pR, nH = hT.position - pH;
+                        if (f >= 2)
+                        {
+                            float jHand = Mathf.Max((nL - vL).magnitude, (nR - vR).magnitude) * 1000f;
+                            float jHips = (nH - vH).magnitude * 1000f;
+                            if (jHand > maxHandJerk) { maxHandJerk = jHand; worstFrame = f; worstClampL = handRig.LastHandFrontStopClampMetersL * 1000f; worstClampR = handRig.LastHandFrontStopClampMetersR * 1000f; }
+                            if (jHips > maxHipsJerk) maxHipsJerk = jHips;
+                        }
+                        vL = nL; vR = nR; vH = nH;
+                        pL = lH.position; pR = rH.position; pH = hT.position;
+                    }
+                    Debug.Log($"ZERO_BPM_CYCLE[{km.label}@70BPM]: maxMs={maxFrameMs:F2}ms maxHandJerk={maxHandJerk:F2}mm(f={worstFrame},stopL={worstClampL:F1}mm,stopR={worstClampR:F1}mm) maxHipsJerk={maxHipsJerk:F2}mm");
+                }
+
+                Debug.Log("RESULT_JSON:{\"ok\":true}");
+                EditorApplication.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"ZERO_BPM_ERR: {ex}");
+                EditorApplication.Exit(1);
             }
         }
 

@@ -4841,31 +4841,28 @@ namespace VRGame.SoftBody
 
                     void QueryGaussianSurf(Vector3 cand, out Vector3 pAvg, out Vector3 surfNrm, out float signedDist, out float nearDist)
                     {
+                        // Continuous C2 compact-support Gaussian MLS centered at query cand (zero Voronoi hop at 0 BPM!)
+                        const float r2Max = 0.032f * 0.032f;
+                        const float inv2Sig2 = 1f / (2f * 0.014f * 0.014f);
                         float bestSq = float.MaxValue;
                         int bestI = 0;
-                        for (int i = 0; i < nPts; i++)
-                        {
-                            float sq = (cand - qPts[i]).sqrMagnitude;
-                            if (sq < bestSq) { bestSq = sq; bestI = i; }
-                        }
-                        nearDist = Mathf.Sqrt(bestSq);
-                        const float r2Max = 0.020f * 0.020f;
-                        const float inv2Sig2 = 1f / (2f * 0.010f * 0.010f);
-                        Vector3 anchorP = qPts[bestI];
                         Vector3 sP = Vector3.zero, sN = Vector3.zero;
                         float wSum = 0f;
                         for (int i = 0; i < nPts; i++)
                         {
-                            float d2 = (qPts[i] - anchorP).sqrMagnitude;
+                            float d2 = (qPts[i] - cand).sqrMagnitude;
+                            if (d2 < bestSq) { bestSq = d2; bestI = i; }
                             if (d2 <= r2Max)
                             {
-                                float gw = Mathf.Exp(-d2 * inv2Sig2);
+                                float tR = 1f - d2 / r2Max;
+                                float gw = tR * tR * Mathf.Exp(-d2 * inv2Sig2);
                                 sP += qPts[i] * gw;
                                 sN += qNrms[i] * gw;
                                 wSum += gw;
                             }
                         }
-                        pAvg = wSum > 1e-6f ? (sP / wSum) : anchorP;
+                        nearDist = Mathf.Sqrt(bestSq);
+                        pAvg = wSum > 1e-6f ? (sP / wSum) : qPts[bestI];
                         surfNrm = sN.sqrMagnitude > 1e-6f ? sN.normalized : qNrms[bestI];
                         signedDist = Vector3.Dot(cand - pAvg, surfNrm);
                     }
@@ -5028,7 +5025,8 @@ namespace VRGame.SoftBody
                     Transform[] thBones = new[] { thumbProx, thumbInter, thumbDist };
                     if (handVertsL != null && handVertsL.Length > 0)
                     {
-                        for (int vi = 0; vi < handVertsL.Length; vi += 2)
+                        int hStride = Mathf.Max(1, handVertsL.Length / 16);
+                        for (int vi = 0; vi < handVertsL.Length; vi += hStride)
                             _handStopProbeBuf.Add(hand.TransformPoint(handVertsL[vi]));
                     }
                     else
@@ -5041,8 +5039,9 @@ namespace VRGame.SoftBody
                         {
                             Transform fj = fingerJoints[fi];
                             var arr = fVertsL[fi];
-                            if (fj == null || arr == null) continue;
-                            for (int vi = 0; vi < arr.Length; vi += 2)
+                            if (fj == null || arr == null || arr.Length == 0) continue;
+                            int fStride = Mathf.Max(1, arr.Length / 3);
+                            for (int vi = 0; vi < arr.Length; vi += fStride)
                                 _handStopProbeBuf.Add(fj.TransformPoint(arr[vi]));
                         }
                     }
@@ -5052,8 +5051,9 @@ namespace VRGame.SoftBody
                         {
                             Transform tj = thBones[ti];
                             var arr = thVertsL[ti];
-                            if (tj == null || arr == null) continue;
-                            for (int vi = 0; vi < arr.Length; vi += 2)
+                            if (tj == null || arr == null || arr.Length == 0) continue;
+                            int tStride = Mathf.Max(1, arr.Length / 3);
+                            for (int vi = 0; vi < arr.Length; vi += tStride)
                                 _handStopProbeBuf.Add(tj.TransformPoint(arr[vi]));
                         }
                     }
@@ -5353,34 +5353,31 @@ namespace VRGame.SoftBody
 
             float EvalSignedDist(Vector3 probeW, List<Vector3> pts, List<Vector3> nrms)
             {
+                // Continuous C2 compact-support Gaussian MLS centered at probeW (eliminates 0-BPM discrete finger twitch!)
                 int nPts = pts.Count;
+                const float r2Max = 0.032f * 0.032f;
+                const float inv2Sig2 = 1f / (2f * 0.014f * 0.014f);
                 float bestSq = float.MaxValue;
                 int bestI = 0;
-                for (int i = 0; i < nPts; i++)
-                {
-                    float sq = (probeW - pts[i]).sqrMagnitude;
-                    if (sq < bestSq) { bestSq = sq; bestI = i; }
-                }
-                const float r2Max = 0.020f * 0.020f;
-                const float inv2Sig2 = 1f / (2f * 0.010f * 0.010f);
-                Vector3 anchorP = pts[bestI];
                 Vector3 wP = Vector3.zero, wN = Vector3.zero;
                 float wSum = 0f;
                 for (int i = 0; i < nPts; i++)
                 {
-                    float d2 = (pts[i] - anchorP).sqrMagnitude;
+                    float d2 = (pts[i] - probeW).sqrMagnitude;
+                    if (d2 < bestSq) { bestSq = d2; bestI = i; }
                     if (d2 <= r2Max)
                     {
-                        float gw = Mathf.Exp(-d2 * inv2Sig2);
+                        float tR = 1f - d2 / r2Max;
+                        float gw = tR * tR * Mathf.Exp(-d2 * inv2Sig2);
                         wP += pts[i] * gw;
                         wN += nrms[i] * gw;
                         wSum += gw;
                     }
                 }
-                Vector3 pAvg = wSum > 1e-6f ? (wP / wSum) : anchorP;
+                Vector3 pAvg = wSum > 1e-6f ? (wP / wSum) : pts[bestI];
                 Vector3 nAvg = wN.sqrMagnitude > 1e-6f ? wN.normalized : nrms[bestI];
                 float sDot = Vector3.Dot(probeW - pAvg, nAvg);
-                return (bestSq <= 0.022f * 0.022f) ? sDot : (sDot < 0f ? sDot : Mathf.Sqrt(bestSq));
+                return (bestSq <= 0.030f * 0.030f) ? sDot : (sDot < 0f ? sDot : Mathf.Sqrt(bestSq));
             }
 
             void FitSingleJoint(

@@ -121,6 +121,12 @@ namespace VRGame.SoftBody
         public float LastSupportSurfaceWorldY { get; private set; }
         public GameObject ActivePartnerInstance => (_boundSharedRig != null && _boundSharedRig.activeOwner == this) ? _boundSharedRig.partnerInstance : null;
         public GameObject ActivePlugRoot => (_boundSharedRig != null && _boundSharedRig.activeOwner == this) ? _boundSharedRig.plugRoot : null;
+        public Vector3 LastGazeTargetWorld { get; private set; }
+        public float LastHeadGazeAngleDeg { get; private set; }
+
+        [Header("Head Gaze Control")]
+        [Tooltip("Aim Milltina's Neck + Head smoothly toward the active camera (fallback to supine partner eye position).")]
+        public bool lookAtCamera = true;
 
         private sealed class SharedRuntimeRig
         {
@@ -165,6 +171,14 @@ namespace VRGame.SoftBody
         private int _sharedRigScopeKey;
         private SharedRuntimeRig _boundSharedRig;
 
+        private bool _millHeadCached;
+        private Transform _mChestT;
+        private Transform _mNeckT;
+        private Transform _mHeadT;
+        private Quaternion _restChestRotLocal = Quaternion.identity;
+        private Quaternion _restNeckRotLocal = Quaternion.identity;
+        private Quaternion _restHeadRotLocal = Quaternion.identity;
+
         private void Awake()
         {
             CacheReferences();
@@ -187,6 +201,17 @@ namespace VRGame.SoftBody
             if (animator == null) animator = GetComponentInChildren<Animator>(true);
             if (softBody == null) softBody = GetComponentInChildren<SoftBodyBreastController>(true);
             if (gpz == null) gpz = GetComponentInChildren<GPZOpenXRContactBridge>(true);
+            if (animator != null && animator.isHuman && !_millHeadCached)
+            {
+                _mChestT = animator.GetBoneTransform(HumanBodyBones.Chest);
+                _mNeckT = animator.GetBoneTransform(HumanBodyBones.Neck);
+                _mHeadT = animator.GetBoneTransform(HumanBodyBones.Head);
+                Quaternion invRootR = Quaternion.Inverse(transform.rotation);
+                if (_mChestT != null) _restChestRotLocal = invRootR * _mChestT.rotation;
+                if (_mNeckT != null) _restNeckRotLocal = invRootR * _mNeckT.rotation;
+                if (_mHeadT != null) _restHeadRotLocal = invRootR * _mHeadT.rotation;
+                _millHeadCached = _mHeadT != null;
+            }
         }
 
         private int ComputeScopeKey()
@@ -554,6 +579,66 @@ namespace VRGame.SoftBody
             {
                 StepAllFoursPartnerAndPlug();
             }
+
+            if (allFoursActive)
+            {
+                ApplyAllFoursHeadGaze();
+            }
+        }
+
+        private void ApplyAllFoursHeadGaze()
+        {
+            if (!lookAtCamera || _mHeadT == null) return;
+
+            Vector3 baseOrigW = transform.position;
+            Quaternion baseRotW = transform.rotation;
+            Quaternion invBaseRotW = Quaternion.Inverse(baseRotW);
+
+            Vector3 fallbackEyeW = baseOrigW + baseRotW * new Vector3(0f, 0.22f, 0.62f);
+            if (_boundSharedRig != null && _boundSharedRig.activeOwner == this && _boundSharedRig.partnerInstance != null)
+            {
+                if (_boundSharedRig.partnerBones.TryGetValue(HumanBodyBones.Head, out Transform pHead) && pHead != null)
+                    fallbackEyeW = pHead.position + pHead.up * 0.085f + pHead.forward * 0.095f;
+                else if (_boundSharedRig.partnerBones.TryGetValue(HumanBodyBones.Neck, out Transform pNeck) && pNeck != null)
+                    fallbackEyeW = pNeck.position + pNeck.up * 0.145f + pNeck.forward * 0.085f;
+            }
+
+            Vector3 targetW = fallbackEyeW;
+            Camera cam = Camera.main;
+            if (cam != null && cam.isActiveAndEnabled)
+            {
+                Vector3 camPosW = cam.transform.position;
+                Vector3 toCamW = camPosW - _mHeadT.position;
+                float dist = toCamW.magnitude;
+                if (dist >= 0.12f && dist <= 8.0f)
+                {
+                    Vector3 toCamL = invBaseRotW * (toCamW / dist);
+                    if (toCamL.z >= -0.15f)
+                        targetW = camPosW;
+                }
+            }
+
+            Vector3 dirW = targetW - _mHeadT.position;
+            if (dirW.sqrMagnitude < 1e-6f) dirW = baseRotW * Vector3.forward;
+            Vector3 dirL = (invBaseRotW * dirW).normalized;
+
+            float rawYawDeg = Mathf.Atan2(dirL.x, dirL.z) * Mathf.Rad2Deg;
+            float horizLen = Mathf.Sqrt(dirL.x * dirL.x + dirL.z * dirL.z);
+            float rawPitchDeg = -Mathf.Atan2(dirL.y, horizLen) * Mathf.Rad2Deg;
+
+            float clampedYaw = Mathf.Clamp(rawYawDeg, -55f, 55f);
+            float clampedPitch = Mathf.Clamp(rawPitchDeg, -58f, 55f);
+
+            Quaternion chestFrameW = _mChestT != null
+                ? (_mChestT.rotation * Quaternion.Inverse(_restChestRotLocal))
+                : baseRotW;
+            Quaternion targetHeadFrameW = baseRotW * Quaternion.Euler(clampedPitch, clampedYaw, 0f);
+            if (_mNeckT != null)
+                _mNeckT.rotation = Quaternion.Slerp(chestFrameW, targetHeadFrameW, 0.38f) * _restNeckRotLocal;
+            _mHeadT.rotation = targetHeadFrameW * _restHeadRotLocal;
+
+            LastGazeTargetWorld = targetW;
+            LastHeadGazeAngleDeg = Vector3.Angle(targetHeadFrameW * Vector3.forward, dirW.normalized);
         }
 
         /// <summary>
