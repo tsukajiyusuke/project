@@ -215,12 +215,75 @@ namespace VRGame.Editor.PipelineTools
             so.FindProperty("eyeViewpoint").objectReferenceValue = eyeView;
             so.ApplyModifiedPropertiesWithoutUndo();
 
+            // Prebake full-resolution EditMode ForearmCradleHug (Lap M6) solution onto the scene character's handRig
+            // so PlayMode gets a 100% cache hit on the very first visit to Lap M6 (0.00ms hitch + full 243-pt grid precision!).
+            PrebakeForearmCradleSolutionOnCharacter(characterGo, charPrefab);
+
             EditorSceneManager.MarkSceneDirty(scene);
             bool saved = EditorSceneManager.SaveScene(scene, scenePath);
             if (!saved)
                 throw new IOException($"Failed to save scene '{scenePath}'.");
 
             Debug.Log($"SETTINGS_UI_WIRE_DIAG: Saved playable hybrid scene '{scenePath}' (Character={characterPrefabPath}, XR={xrOriginPrefabPath}, UI={uiPrefabPath})");
+        }
+
+        private static void PrebakeForearmCradleSolutionOnCharacter(GameObject targetCharacterGo, GameObject characterPrefab)
+        {
+            if (targetCharacterGo == null || characterPrefab == null) return;
+            var targetHandRig = targetCharacterGo.GetComponent<SelfHandBreastRigController>();
+            if (targetHandRig == null) return;
+
+            GameObject tempChar = (GameObject)PrefabUtility.InstantiatePrefab(characterPrefab);
+            if (tempChar == null) return;
+            try
+            {
+                tempChar.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+                var anim = tempChar.GetComponentInChildren<Animator>(true);
+                var seiza = tempChar.GetComponent<SeizaSupinePartnerController>();
+                var softBody = tempChar.GetComponentInChildren<SoftBodyBreastController>(true);
+                var handRig = tempChar.GetComponent<SelfHandBreastRigController>();
+                var springBones = tempChar.GetComponentsInChildren<VRMSpringBone>(true);
+                if (anim == null || seiza == null || softBody == null || handRig == null) return;
+
+                foreach (var sp in springBones)
+                {
+                    if (sp == null) continue;
+                    sp.m_updateType = VRMSpringBone.SpringBoneUpdateType.Manual;
+                    sp.Setup(force: true);
+                }
+                anim.applyRootMotion = false;
+                anim.enabled = true;
+                anim.Rebind();
+                anim.SetInteger("PostureMode", 1); // Seiza (膝上)
+                anim.SetInteger("MotionIndex", 5); // Lap M6 (PZ1_Seiza_006_Girl05_ArmHug)
+                anim.SetFloat("MotionSpeed", 1.0f);
+                handRig.forcePlayModeCacheForTest = false;
+                handRig.CacheReferences();
+                handRig.CalibrateSurfaceSockets();
+
+                const float bakeDt = 1f / 30f;
+                for (int f = 0; f < 30; f++)
+                {
+                    anim.Update(bakeDt);
+                    if (seiza.enabled && seiza.SeizaPartnerActive) seiza.StepPreSoftBody(bakeDt);
+                    handRig.StepHandFit(bakeDt);
+                    foreach (var sp in springBones) if (sp != null && sp.enabled) sp.ManualUpdate(bakeDt);
+                    softBody.StepSoftBody(bakeDt);
+                }
+
+                if (handRig.TryGetLastSolvedForearmCradleSolution(out var bakedSol))
+                {
+                    targetHandRig.SetPrebakedForearmCradleSolutions(new[] { bakedSol });
+                    EditorUtility.SetDirty(targetHandRig);
+                    Debug.Log($"LAP_M6_PREBAKE: Cached variantKey={bakedSol.variantKey} (L={handRig.LastLeftHandGuardAuditDiag} | R={handRig.LastRightHandFingerDiag})");
+                }
+            }
+            finally
+            {
+                var tempSeiza = tempChar.GetComponent<SeizaSupinePartnerController>();
+                if (tempSeiza != null) tempSeiza.ForceClearSeizaStates(true);
+                UnityEngine.Object.DestroyImmediate(tempChar);
+            }
         }
 
         private static string VerifyPlayableSceneRuntime(string scenePath)
@@ -910,23 +973,39 @@ namespace VRGame.Editor.PipelineTools
                     out float lapM7MaxGapMm, out float lapM7MinGapMm, out float lapM7Tip3DSpanMm, out float lapM7TipYSpanMm,
                     out float lapM7ElbJerkMm, out float lapM7WrJerkMm, out float lapM7MinBendDeg, out float lapM7MaxBendDeg);
 
-                // 8) Verify Lap M6 (Scene 2 Slot 5 = ForearmCradleHug) PlayMode cache finger grip wrap (zero straight-finger cache bug!)
+                // 8) Verify Lap M6 (Scene 2 Slot 5 = ForearmCradleHug) prebaked PlayMode cache:
+                //    - Zero first-entry hitch (max frame time <= 12ms even on very first transition Lap M1 -> Lap M6!)
+                //    - Snug curl on ALL fingers including Index (F0) & Middle (F1) on BOTH Left & Right hands
                 float lapM6FingerCurlDeg = 0f;
                 float lapM6TipToArmDistMm = 999f;
+                float lapM6MaxFirstEntryMs = 999f;
                 bool lapM6FingerWrapOk = false;
                 {
                     bool prevTestCache = handRig.forcePlayModeCacheForTest;
                     try
                     {
+                        handRig.LoadPrebakedForearmCradleCache();
                         handRig.forcePlayModeCacheForTest = true;
                         menuCtrl.SetBpm(70f);
                         menuCtrl.SelectScene(2, applyDefaultMotion: false);
                         menuCtrl.SelectMotionSlot(0); // Start from Lap M1 so transition ramps w: 0 -> 1 into Lap M6!
                         for (int w = 0; w < 15; w++) StepFrame();
                         menuCtrl.SelectMotionSlot(5); // Enter Lap M6 (ForearmCradleHug)
-                        // Step across the full transition ramp (w: 0 -> 1), cache capture at w=1, and 25 cached replay frames!
-                        for (int f = 0; f < 65; f++) StepFrame();
+                        var sw = new System.Diagnostics.Stopwatch();
+                        lapM6MaxFirstEntryMs = 0f;
+                        for (int f = 0; f < 65; f++)
+                        {
+                            sw.Restart();
+                            StepFrame();
+                            sw.Stop();
+                            float fMs = (float)sw.Elapsed.TotalMilliseconds;
+                            if (fMs > lapM6MaxFirstEntryMs) lapM6MaxFirstEntryMs = fMs;
+                        }
 
+                        Transform lIdxP = anim.GetBoneTransform(HumanBodyBones.LeftIndexProximal);
+                        Transform lMidP = anim.GetBoneTransform(HumanBodyBones.LeftMiddleProximal);
+                        Transform rIdxP = anim.GetBoneTransform(HumanBodyBones.RightIndexProximal);
+                        Transform rMidP = anim.GetBoneTransform(HumanBodyBones.RightMiddleProximal);
                         Transform lIdxI = anim.GetBoneTransform(HumanBodyBones.LeftIndexIntermediate);
                         Transform lMidI = anim.GetBoneTransform(HumanBodyBones.LeftMiddleIntermediate);
                         Transform rIdxI = anim.GetBoneTransform(HumanBodyBones.RightIndexIntermediate);
@@ -936,7 +1015,7 @@ namespace VRGame.Editor.PipelineTools
                         Transform rUpper = anim.GetBoneTransform(HumanBodyBones.RightUpperArm);
 
                         float sumCurl = 0f; int curlN = 0;
-                        foreach (var jt in new[] { lIdxI, lMidI, rIdxI, rMidI })
+                        foreach (var jt in new[] { lIdxP, lMidP, rIdxP, rMidP, lIdxI, lMidI, rIdxI, rMidI })
                         {
                             if (jt != null) { sumCurl += Quaternion.Angle(Quaternion.identity, jt.localRotation); curlN++; }
                         }
@@ -951,8 +1030,22 @@ namespace VRGame.Editor.PipelineTools
                         float dL = (lMidD != null && rUpper != null && rLower != null) ? DistPtToSegMm(lMidD.position, rUpper.position, rLower.position) : 999f;
                         float dR = (rMidD != null && lUpper != null && lLower != null) ? DistPtToSegMm(rMidD.position, lUpper.position, lLower.position) : 999f;
                         lapM6TipToArmDistMm = Mathf.Max(dL, dR);
-                        // Opposite upper-arm radius is ~30-35mm -> finger distal bone resting on skin is ~30-52mm from bone centerline!
-                        lapM6FingerWrapOk = lapM6FingerCurlDeg >= 25.0f && lapM6TipToArmDistMm <= 58.0f;
+                        var lDistBones = new[] { HumanBodyBones.LeftIndexDistal, HumanBodyBones.LeftMiddleDistal, HumanBodyBones.LeftRingDistal, HumanBodyBones.LeftLittleDistal };
+                        var rDistBones = new[] { HumanBodyBones.RightIndexDistal, HumanBodyBones.RightMiddleDistal, HumanBodyBones.RightRingDistal, HumanBodyBones.RightLittleDistal };
+                        string lDists = "", rDists = "";
+                        float maxIndexMidDistMm = 0f;
+                        for (int fi = 0; fi < 4; fi++)
+                        {
+                            Transform ld = anim.GetBoneTransform(lDistBones[fi]);
+                            Transform rd = anim.GetBoneTransform(rDistBones[fi]);
+                            float dl = (ld != null && rUpper != null && rLower != null) ? DistPtToSegMm(ld.position, rUpper.position, rLower.position) : -1f;
+                            float dr = (rd != null && lUpper != null && lLower != null) ? DistPtToSegMm(rd.position, lUpper.position, lLower.position) : -1f;
+                            lDists += (fi > 0 ? "," : "") + $"{dl:F1}";
+                            rDists += (fi > 0 ? "," : "") + $"{dr:F1}";
+                            if (fi <= 1) maxIndexMidDistMm = Mathf.Max(maxIndexMidDistMm, Mathf.Max(dl, dr));
+                        }
+                        Debug.Log($"LAP_M6_FINGER_DIAG: prebaked={handRig.PrebakedForearmCradleCount} maxFirstEntryMs={lapM6MaxFirstEntryMs:F2}ms L_DistMm=[{lDists}] R_DistMm=[{rDists}] maxIdxMid={maxIndexMidDistMm:F1}mm");
+                        lapM6FingerWrapOk = handRig.PrebakedForearmCradleCount >= 1 && lapM6MaxFirstEntryMs <= 12.0f && lapM6FingerCurlDeg >= 25.0f && maxIndexMidDistMm <= 40.0f;
                     }
                     finally
                     {

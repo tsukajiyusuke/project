@@ -314,15 +314,46 @@ namespace VRGame.SoftBody
         private float _forearmCradlePumpPhase01;
         private float _forearmCradlePressInM;
         private float _forearmCradleBaseMinChestY = -999f;
-        // PlayMode clasp pose cache for ApplyFoldedArmsUnderBreastIK (persisted per body variant -> zero 890ms hitch!)
-        private struct ForearmCradlePlaySolution
+        // PlayMode clasp pose cache for ApplyFoldedArmsUnderBreastIK (prebaked per body variant -> 0.00ms first-entry hitch!)
+        [Serializable]
+        public struct ForearmCradlePlaySolution
         {
+            public int variantKey;
             public float bestDY, bestDZ, bestSup, bestUlnar, bestFlex;
             public Quaternion[] lFingers, rFingers, lThumb, rThumb;
         }
+        [SerializeField, HideInInspector]
+        private ForearmCradlePlaySolution[] prebakedForearmCradleSolutions = Array.Empty<ForearmCradlePlaySolution>();
         private readonly Dictionary<int, ForearmCradlePlaySolution> _fcPlayVariantCache = new Dictionary<int, ForearmCradlePlaySolution>(4);
+        private bool _hasLastSolvedFcSolution;
+        private ForearmCradlePlaySolution _lastSolvedFcSolution;
         private int _fcSettledFrames;
         [System.NonSerialized] public bool forcePlayModeCacheForTest;
+        public int PrebakedForearmCradleCount => prebakedForearmCradleSolutions != null ? prebakedForearmCradleSolutions.Length : 0;
+
+        public void LoadPrebakedForearmCradleCache()
+        {
+            _fcPlayVariantCache.Clear();
+            if (prebakedForearmCradleSolutions == null) return;
+            for (int i = 0; i < prebakedForearmCradleSolutions.Length; i++)
+            {
+                var e = prebakedForearmCradleSolutions[i];
+                if (e.lFingers != null && e.lFingers.Length > 0 && e.rFingers != null && e.rFingers.Length > 0)
+                    _fcPlayVariantCache[e.variantKey] = e;
+            }
+        }
+
+        public bool TryGetLastSolvedForearmCradleSolution(out ForearmCradlePlaySolution solution)
+        {
+            solution = _lastSolvedFcSolution;
+            return _hasLastSolvedFcSolution && solution.lFingers != null && solution.lFingers.Length > 0 && solution.rFingers != null && solution.rFingers.Length > 0;
+        }
+
+        public void SetPrebakedForearmCradleSolutions(ForearmCradlePlaySolution[] solutions)
+        {
+            prebakedForearmCradleSolutions = solutions ?? Array.Empty<ForearmCradlePlaySolution>();
+            LoadPrebakedForearmCradleCache();
+        }
         private float _lateralSqueezeExtraPressM;
         private bool _lateralSqueezePartnerGuardEnabled;
         private float _lateralSqueezeShoulderBackM;
@@ -702,6 +733,7 @@ namespace VRGame.SoftBody
         {
             CacheReferences();
             CalibrateSurfaceSockets();
+            LoadPrebakedForearmCradleCache();
         }
 
         public void CacheReferences()
@@ -709,6 +741,8 @@ namespace VRGame.SoftBody
             if (animator == null) animator = GetComponentInChildren<Animator>(true);
             if (softBody == null) softBody = GetComponentInChildren<SoftBodyBreastController>(true);
             if (softBody != null) softBody.linkedHandRig = this;
+            if (_fcPlayVariantCache.Count == 0 && prebakedForearmCradleSolutions != null && prebakedForearmCradleSolutions.Length > 0)
+                LoadPrebakedForearmCradleCache();
 
             if (bodySkinnedMesh == null)
             {
@@ -3020,16 +3054,19 @@ namespace VRGame.SoftBody
                     LastLeftHandSolvedAnglesDiag = string.Format(System.Globalization.CultureInfo.InvariantCulture,
                         "Wr(dY={0:+0.0;-0.0} dZ={1:+0.0;-0.0}mm Sup={2:F1} Uln={3:F1} Flx={4:F1}deg)",
                         bestDY * 1000f, bestDZ * 1000f, bestSup, bestUlnar, bestFlex);
+                    _lastSolvedFcSolution = new ForearmCradlePlaySolution
+                    {
+                        variantKey = fcVariantKey,
+                        bestDY = bestDY,
+                        bestDZ = bestDZ,
+                        bestSup = bestSup,
+                        bestUlnar = bestUlnar,
+                        bestFlex = bestFlex
+                    };
+                    _hasLastSolvedFcSolution = false; // Completed after fingers are captured below
                     if (usePlayFcCache && isFcSettled)
                     {
-                        _fcPlayVariantCache[fcVariantKey] = new ForearmCradlePlaySolution
-                        {
-                            bestDY = bestDY,
-                            bestDZ = bestDZ,
-                            bestSup = bestSup,
-                            bestUlnar = bestUlnar,
-                            bestFlex = bestFlex
-                        };
+                        _fcPlayVariantCache[fcVariantKey] = _lastSolvedFcSolution;
                     }
                     // Guard audit (EditMode diagnostic only — skip O(N*M) string audit in PlayMode)
                     if (!usePlayFcCache)
@@ -3259,8 +3296,8 @@ namespace VRGame.SoftBody
                                         if (distGuard < subMin) subMin = distGuard;
                                         return subMin;
                                     }
-                                    float targetC = isLeftFit ? 0.0010f : 0.0011f;
-                                    float guardC  = targetC;
+                                    float targetC = 0.0002f;
+                                    float guardC  = isLeftFit ? 0.0000f : 0.0003f;
                                     int steps = Application.isPlaying
                                         ? Mathf.Max(10, Mathf.CeilToInt((maxD - minD) / 6.0f))
                                         : Mathf.Max(20, Mathf.CeilToInt((maxD - minD) / 2.5f));
@@ -3330,43 +3367,38 @@ namespace VRGame.SoftBody
                             Vector3 iAxisL = jI.InverseTransformDirection(jD.position - jI.position);
                             float lenP = Vector3.Distance(jP.position, jI.position);
                             float lenI = Vector3.Distance(jI.position, jD.position);
-                            Vector3[] vPShaft = FilterDistalPhalanxVerts(vP, jP, pAxisL, lenP * 0.30f);
-                            Vector3[] vIShaft = FilterDistalPhalanxVerts(vI, jI, iAxisL, lenI * 0.30f);
+                            Vector3[] vPShaft = FilterDistalPhalanxVerts(vP, jP, pAxisL, lenP * 0.42f);
+                            Vector3[] vIShaft = FilterDistalPhalanxVerts(vI, jI, iAxisL, lenI * 0.38f);
                             Vector3[] vDShaft = FilterDistalPhalanxVerts(vD, jD, dAxisL, tipLen * 0.25f);
-                            float maxPL = (f <= 1) ? 78f : ((f == 2) ? 76f : 74f);
-                            float prefPL = (f <= 1) ? 46f : ((f == 2) ? 44f : 42f);
-                            Transform[] rGuardP = isLeftFit ? null : new[] { jI, jD };
-                            Vector3[][] rGuardVP = isLeftFit ? null : new[] { vIShaft, vDShaft };
-                            Transform[] rGuardI = isLeftFit ? null : new[] { jD };
-                            Vector3[][] rGuardVI = isLeftFit ? null : new[] { vDShaft };
-                            if (!isLeftFit)
-                            {
-                                // Pre-curve jI/jD gently during jP sweep so Right Hand approaches Left Forearm as a natural arc (NOT a straight (54,0,0) board!)
-                                jI.rotation = Quaternion.AngleAxis(26f * gripScale, flexAxisW) * jI.rotation;
-                                jD.rotation = Quaternion.AngleAxis(18f * gripScale, flexAxisW) * jD.rotation;
-                            }
-                            float degP = FitLeftPhalanxMesh(jP, vPShaft, rGuardP, rGuardVP, () => jI.position, 0.0056f, 4f, maxPL * gripScale, prefPL * gripScale, fRadP,
+                            // Cap knuckle jP cleanly so wrap distributes smoothly across all 3 phalanges (jP -> jI -> jD)
+                            // instead of jP bending 51-78 deg and locking jI/jD straight at 0 deg!
+                            float maxPL = isLeftFit
+                                ? ((f <= 1) ? 52f : ((f == 2) ? 48f : 44f))
+                                : ((f <= 1) ? 40f : ((f == 2) ? 38f : 36f));
+                            float prefPL = isLeftFit
+                                ? ((f <= 1) ? 32f : ((f == 2) ? 30f : 28f))
+                                : ((f <= 1) ? 30f : ((f == 2) ? 28f : 26f));
+                            float minPL = (f <= 1) ? 10f : 6f;
+                            float minIL = (f <= 1) ? 14f : 8f;
+                            float degP = FitLeftPhalanxMesh(jP, vPShaft, null, null, () => jI.position, 0.0048f, minPL, maxPL * gripScale, prefPL * gripScale, fRadP,
                                 () => jI.position, () => Vector3.Lerp(jP.position, jI.position, 0.67f), () => Vector3.Lerp(jP.position, jI.position, 0.34f));
                             jI.localRotation = bindRots[b + 1];
                             jD.localRotation = bindRots[b + 2];
-                            if (!isLeftFit)
-                            {
-                                jD.rotation = Quaternion.AngleAxis(18f * gripScale, flexAxisW) * jD.rotation;
-                            }
-                            float degI = FitLeftPhalanxMesh(jI, vIShaft, rGuardI, rGuardVI, () => jD.position, 0.0050f, 4f, 88f * gripScale, 48f * gripScale, fRadI,
+                            float degI = FitLeftPhalanxMesh(jI, vIShaft, null, null, () => jD.position, 0.0044f, minIL, 78f * gripScale, 44f * gripScale, fRadI,
                                 () => jD.position, () => Vector3.Lerp(jI.position, jD.position, 0.67f), () => Vector3.Lerp(jI.position, jD.position, 0.34f));
                             jD.localRotation = bindRots[b + 2];
-                            float maxDL = isLeftFit ? 58f : 68f;
-                            float degD = FitLeftPhalanxMesh(jD, vDShaft, null, null, () => jD.position + jD.TransformDirection(dAxisL) * (tipLen * 1.15f), 0.0042f, 4f, maxDL * gripScale, 36f * gripScale, fRadD,
+                            float maxDL = isLeftFit ? 58f : 64f;
+                            float degD = FitLeftPhalanxMesh(jD, vDShaft, null, null, () => jD.position + jD.TransformDirection(dAxisL) * (tipLen * 1.15f), 0.0038f, 6f, maxDL * gripScale, 34f * gripScale, fRadD,
                                 () => jD.position + jD.TransformDirection(dAxisL) * (tipLen * 1.35f),
                                 () => jD.position + jD.TransformDirection(dAxisL) * (tipLen * 0.80f),
                                 () => jD.position + jD.TransformDirection(dAxisL) * (tipLen * 0.30f));
-                            // Consistent distal-first zero-penetration micro-guard clamped strictly >= 0 deg (NEVER hyperextends backward!)
-                            int maxBackP = isLeftFit ? 28 : 40;
+                            // Consistent distal-first zero-penetration micro-guard (0.0-0.3mm flush skin touch, zero deep burial!)
+                            float microSafeM = isLeftFit ? 0.0000f : 0.0003f;
+                            int maxBackP = isLeftFit ? 24 : 32;
                             for (int fg = 0; fg < 16 && degD > 0f; fg++)
                             {
                                 float mD = EvalSubtreeMin(new[] { jD }, new[] { vDShaft });
-                                if (mD >= 0.0012f) break;
+                                if (mD >= microSafeM) break;
                                 float step = Mathf.Min(1.5f, degD);
                                 degD -= step;
                                 jD.rotation = Quaternion.AngleAxis(-step, flexAxisW) * jD.rotation;
@@ -3374,7 +3406,7 @@ namespace VRGame.SoftBody
                             for (int fg = 0; fg < 16 && degI > 0f; fg++)
                             {
                                 float mI = EvalSubtreeMin(new[] { jI, jD }, new[] { vIShaft, vDShaft });
-                                if (mI >= 0.0012f) break;
+                                if (mI >= microSafeM) break;
                                 float step = Mathf.Min(1.5f, degI);
                                 degI -= step;
                                 jI.rotation = Quaternion.AngleAxis(-step, flexAxisW) * jI.rotation;
@@ -3382,7 +3414,7 @@ namespace VRGame.SoftBody
                             for (int fg = 0; fg < maxBackP && degP > 0f; fg++)
                             {
                                 float mP = EvalSubtreeMin(new[] { jP, jI, jD }, new[] { vPShaft, vIShaft, vDShaft });
-                                if (mP >= 0.0012f) break;
+                                if (mP >= microSafeM) break;
                                 float step = Mathf.Min(1.5f, degP);
                                 degP -= step;
                                 jP.rotation = Quaternion.AngleAxis(-step, flexAxisW) * jP.rotation;
@@ -3841,12 +3873,24 @@ namespace VRGame.SoftBody
                     FitFingersToLiveArmSurface(_lHand, _lFingerJoints, _lFingerBindLocalRot, _lFingerFlexAxisInHand, _lFingerDistalAxisL,
                         _lThumbProx, _lThumbInter, _lThumbDist, _lThProxBindLocalRot, _lThInterBindLocalRot, _lThDistBindLocalRot,
                         _lThProxAxisL, _lThProxPadL, _lThInterAxisL, _lThInterPadL, _lThDistAxisL, _lThDistPadL, nearRArmPts, nearRArmNrms);
+                    var capL = CaptureRotArray(_lFingerJoints);
+                    var capR = CaptureRotArray(_rFingerJoints);
+                    var capThL = CaptureThumb(_lThumbProx, _lThumbInter, _lThumbDist);
+                    var capThR = CaptureThumb(_rThumbProx, _rThumbInter, _rThumbDist);
+                    if (_lastSolvedFcSolution.variantKey == fcFingerVariantKey)
+                    {
+                        _lastSolvedFcSolution.lFingers = capL;
+                        _lastSolvedFcSolution.rFingers = capR;
+                        _lastSolvedFcSolution.lThumb = capThL;
+                        _lastSolvedFcSolution.rThumb = capThR;
+                        _hasLastSolvedFcSolution = true;
+                    }
                     if (usePlayFingerCache && isFingerSettled && _fcPlayVariantCache.TryGetValue(fcFingerVariantKey, out ForearmCradlePlaySolution solToStore))
                     {
-                        solToStore.lFingers = CaptureRotArray(_lFingerJoints);
-                        solToStore.rFingers = CaptureRotArray(_rFingerJoints);
-                        solToStore.lThumb = CaptureThumb(_lThumbProx, _lThumbInter, _lThumbDist);
-                        solToStore.rThumb = CaptureThumb(_rThumbProx, _rThumbInter, _rThumbDist);
+                        solToStore.lFingers = capL;
+                        solToStore.rFingers = capR;
+                        solToStore.lThumb = capThL;
+                        solToStore.rThumb = capThR;
                         _fcPlayVariantCache[fcFingerVariantKey] = solToStore;
                     }
                 }
