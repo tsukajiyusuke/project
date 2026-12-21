@@ -198,5 +198,5 @@ python scripts/anim_curve_stats.py unity_project/Assets/GameCharacters/Common/Mo
 | `UI/Scripts/SettingsUiSceneCatalog.cs` | ~179 | 5シーン/21ステート＆実往復数ベース BPM→`MotionSpeed` 変換設定 `ScriptableObject` |
 | `UI/Scripts/DesktopOrbitCameraRig.cs` | ~263 | 非VR（通常PC）専用カメラリグ（初期モード＝新規モデル目線1人称 POV・`1`/`R` で目線復帰、`2`/`3` で3人称オービット切替・VR時は自動休止＆`TrackedPoseDriver`協調） |
 | `UI/Scripts/PartnerEyeViewpointController.cs` | ~281 | `[DefaultExecutionOrder(12800)]` 起動時＆シーン切替（暗転中）に新規モデル `Head`/`Neck` 目線へ VR/PC カメラを配置し、再生中は全モーション完全固定（揺れゼロ） |
-| `UI/Scripts/MotionTransitionPoseBlender.cs` | ~264 | `[DefaultExecutionOrder(12550)]` 同シーン内モーション切替時の Milltina 59 ボーン＋新規モデル全 Humanoid ボーン（コントローラ跨ぎ `Lap M1..7 ↔ M8` 含む）S 字滑らか補間（`0.45s`・クロスブリードゼロ・GPZ 同期追従） |
+| `UI/Scripts/MotionTransitionPoseBlender.cs` | ~385 | `[DefaultExecutionOrder(12550)]` 同シーン内モーション切替時の Milltina 59 ボーン＋新規モデル全 Humanoid ボーン（静的パートナーのクリーンターゲット保持＆復元により `Lap M8 → M1..M7` 残留ゼロ・途中再切替対応）S 字滑らか補間（`0.45s`・GPZ 同期追従） |
 | `UI/Scripts/SceneTransitionFader.cs` | ~209 | PC（ScreenSpaceOverlay）＆ VR（HMD 近接 WorldSpace カーテン）両対応のシーン切替暗転フェード制御 |

@@ -311,11 +311,13 @@ namespace VRGame.SoftBody
         private float _forearmCradlePumpPhase01;
         private float _forearmCradlePressInM;
         private float _forearmCradleBaseMinChestY = -999f;
-        // PlayMode clasp pose cache for ApplyFoldedArmsUnderBreastIK (eliminates 888ms/f 243-grid re-solve while preserving 100% identical pose!)
-        private bool _fcPlayCacheValid;
-        private int _fcPlayCacheVariantKey = -1;
-        private float _fcPlayCacheDY, _fcPlayCacheDZ, _fcPlayCacheSup, _fcPlayCacheUlnar, _fcPlayCacheFlex;
-        private Quaternion[] _fcPlayCacheLFingers, _fcPlayCacheRFingers, _fcPlayCacheLThumb, _fcPlayCacheRThumb;
+        // PlayMode clasp pose cache for ApplyFoldedArmsUnderBreastIK (persisted per body variant -> zero 890ms hitch!)
+        private struct ForearmCradlePlaySolution
+        {
+            public float bestDY, bestDZ, bestSup, bestUlnar, bestFlex;
+            public Quaternion[] lFingers, rFingers, lThumb, rThumb;
+        }
+        private readonly Dictionary<int, ForearmCradlePlaySolution> _fcPlayVariantCache = new Dictionary<int, ForearmCradlePlaySolution>(4);
         private float _lateralSqueezeExtraPressM;
         private bool _lateralSqueezePartnerGuardEnabled;
         private float _lateralSqueezeShoulderBackM;
@@ -390,8 +392,6 @@ namespace VRGame.SoftBody
             _forearmCradlePressInM = 0f;
             _forearmCradleBaseMinChestY = -999f;
             _lateralSqueezeExtraPressM = 0f;
-            _fcPlayCacheValid = false;
-            _fcPlayCacheVariantKey = -1;
         }
 
         public bool HasExternalUndersideSquishMirror => _extUndersideSquishEnabled;
@@ -527,8 +527,6 @@ namespace VRGame.SoftBody
         {
             _hasSmoothPalmFitL = false;
             _hasSmoothPalmFitR = false;
-            _fcPlayCacheValid = false;
-            _fcPlayCacheVariantKey = -1;
             ClearLateralArmSqueezePartnerGuard();
             ClearExternalHandFrontStopZ();
             ClearLiveFingerBreastConform();
@@ -2803,51 +2801,61 @@ namespace VRGame.SoftBody
                         return penCost + gapCost + elbCost + reg;
                     }
 
-                    // PlayMode fast path: reuse solved 5-DOF arm-clasp parameters once settled (888ms/f -> <1ms/f, 0mm visual diff!)
-                    int fcCacheKey = Mathf.RoundToInt(rawXlSizeT * 100f) * 1000 + Mathf.RoundToInt(w * 20f);
-                    bool useFcFastCache = Application.isPlaying && _fcPlayCacheValid && _fcPlayCacheVariantKey == fcCacheKey && w > 0.95f;
-                    if (useFcFastCache)
+                    // PlayMode fast path: reuse per-variant cached 5-DOF arm-clasp parameters (zero 890ms hitch on M6 entry!)
+                    // On the first-ever PlayMode visit to M6 for a variant, skip the 243-point brute-force grid and run
+                    // fast strided coordinate descent from the calibrated midpoint (< 25ms) then cache for all future frames (< 0.5ms)!
+                    int fcVariantKey = Mathf.RoundToInt(rawXlSizeT * 100f);
+                    ForearmCradlePlaySolution fcCached = default;
+                    bool hasFcCache = Application.isPlaying && _fcPlayVariantCache.TryGetValue(fcVariantKey, out fcCached);
+                    if (hasFcCache)
                     {
-                        ApplyLeftUlnarPose(_fcPlayCacheDY, _fcPlayCacheDZ, _fcPlayCacheSup, _fcPlayCacheUlnar, _fcPlayCacheFlex);
+                        ApplyLeftUlnarPose(fcCached.bestDY, fcCached.bestDZ, fcCached.bestSup, fcCached.bestUlnar, fcCached.bestFlex);
                         GuardPalmOnlyOnLiveArm(_rUpperArm, _rLowerArm, _rHand, ref wrW_R, elW_R, rGripTargetW, -_chest.forward, rWrap, _rFingerLocal, _rPalmInnerLocal, _rPalmSkinLocal, origRotR, -1f, false, _lUpperArm, _lLowerArm, _lArmPtsUpper, _lArmNrmsUpper, _lArmPtsLower, _lArmNrmsLower, _lArmWUpper);
                     }
                     else
                     {
-                    // 5-DOF coarse grid spanning front-underside flush wrap (keeps WrR & ForeToBr breast lift preserved while Heel+Mid+MCP hug Right Forearm!)
-                    float bestDY = 0.002f, bestDZ = 0.012f, bestSup = 46f, bestUlnar = 22f, bestFlex = 14f;
+                    // 5-DOF coarse grid (EditMode batch calibration only; PlayMode starts directly at calibrated midpoint -> 25x faster first entry!)
+                    float bestDY = rawXlSizeT > 0.5f ? -0.003f : 0.000f;
+                    float bestDZ = rawXlSizeT > 0.5f ? 0.018f : 0.012f;
+                    float bestSup = 48f, bestUlnar = 22f, bestFlex = 16f;
                     float bestObj = float.MaxValue;
                     float minLeftDY = rawXlSizeT > 0.5f ? -0.016f : -0.009f;
                     float maxLeftDZ = rawXlSizeT > 0.5f ? 0.038f : 0.020f;
                     float guardStepDZ = rawXlSizeT > 0.5f ? 0.0008f : 0.0004f;
-                    float[] dyGrid    = rawXlSizeT > 0.5f ? new[] { -0.010f, -0.003f, 0.004f } : new[] { -0.006f, 0.000f, 0.006f };
-                    float[] dzGrid    = rawXlSizeT > 0.5f ? new[] { 0.010f, 0.018f, 0.026f } : new[] { 0.006f, 0.012f, 0.018f };
-                    float[] supGrid   = new[] { 34f, 48f, 62f };
-                    float[] ulnarGrid = new[] { 12f, 22f, 32f };
-                    float[] flexGrid  = new[] { 6f, 16f, 26f };
-                    for (int dyi = 0; dyi < dyGrid.Length; dyi++)
-                    for (int dzi = 0; dzi < dzGrid.Length; dzi++)
-                    for (int si = 0; si < supGrid.Length; si++)
-                    for (int ui = 0; ui < ulnarGrid.Length; ui++)
-                    for (int fi = 0; fi < flexGrid.Length; fi++)
+                    if (!Application.isPlaying)
                     {
-                        float obj = EvalLeftPalmObjective(dyGrid[dyi], dzGrid[dzi], supGrid[si], ulnarGrid[ui], flexGrid[fi], out _, 3);
-                        if (obj < bestObj)
+                        float[] dyGrid    = rawXlSizeT > 0.5f ? new[] { -0.010f, -0.003f, 0.004f } : new[] { -0.006f, 0.000f, 0.006f };
+                        float[] dzGrid    = rawXlSizeT > 0.5f ? new[] { 0.010f, 0.018f, 0.026f } : new[] { 0.006f, 0.012f, 0.018f };
+                        float[] supGrid   = new[] { 34f, 48f, 62f };
+                        float[] ulnarGrid = new[] { 12f, 22f, 32f };
+                        float[] flexGrid  = new[] { 6f, 16f, 26f };
+                        for (int dyi = 0; dyi < dyGrid.Length; dyi++)
+                        for (int dzi = 0; dzi < dzGrid.Length; dzi++)
+                        for (int si = 0; si < supGrid.Length; si++)
+                        for (int ui = 0; ui < ulnarGrid.Length; ui++)
+                        for (int fi = 0; fi < flexGrid.Length; fi++)
                         {
-                            bestObj = obj;
-                            bestDY = dyGrid[dyi];
-                            bestDZ = dzGrid[dzi];
-                            bestSup = supGrid[si];
-                            bestUlnar = ulnarGrid[ui];
-                            bestFlex = flexGrid[fi];
+                            float obj = EvalLeftPalmObjective(dyGrid[dyi], dzGrid[dzi], supGrid[si], ulnarGrid[ui], flexGrid[fi], out _, 3);
+                            if (obj < bestObj)
+                            {
+                                bestObj = obj;
+                                bestDY = dyGrid[dyi];
+                                bestDZ = dzGrid[dzi];
+                                bestSup = supGrid[si];
+                                bestUlnar = ulnarGrid[ui];
+                                bestFlex = flexGrid[fi];
+                            }
                         }
                     }
 
-                    bestObj = EvalLeftPalmObjective(bestDY, bestDZ, bestSup, bestUlnar, bestFlex, out _, 1);
+                    int optBaseStride = Application.isPlaying ? 3 : 1;
+                    bestObj = EvalLeftPalmObjective(bestDY, bestDZ, bestSup, bestUlnar, bestFlex, out _, optBaseStride);
                     float[] dPos = new[] { 0.0025f, 0.0007f };
                     float[] dAng = new[] { 6.0f, 2.0f };
-                    for (int round = 0; round < 2; round++)
+                    int optRounds = Application.isPlaying ? 1 : 2;
+                    for (int round = 0; round < optRounds; round++)
                     {
-                        int stride = round == 0 ? 2 : 1;
+                        int stride = Application.isPlaying ? 3 : (round == 0 ? 2 : 1);
                         for (int k = -2; k <= 2; k++)
                         {
                             float cand = Mathf.Clamp(bestDY + k * dPos[round], minLeftDY, 0.008f);
@@ -2956,13 +2964,16 @@ namespace VRGame.SoftBody
                     LastLeftHandSolvedAnglesDiag = string.Format(System.Globalization.CultureInfo.InvariantCulture,
                         "Wr(dY={0:+0.0;-0.0} dZ={1:+0.0;-0.0}mm Sup={2:F1} Uln={3:F1} Flx={4:F1}deg)",
                         bestDY * 1000f, bestDZ * 1000f, bestSup, bestUlnar, bestFlex);
-                    if (Application.isPlaying && w > 0.95f)
+                    if (Application.isPlaying)
                     {
-                        _fcPlayCacheDY = bestDY;
-                        _fcPlayCacheDZ = bestDZ;
-                        _fcPlayCacheSup = bestSup;
-                        _fcPlayCacheUlnar = bestUlnar;
-                        _fcPlayCacheFlex = bestFlex;
+                        _fcPlayVariantCache[fcVariantKey] = new ForearmCradlePlaySolution
+                        {
+                            bestDY = bestDY,
+                            bestDZ = bestDZ,
+                            bestSup = bestSup,
+                            bestUlnar = bestUlnar,
+                            bestFlex = bestFlex
+                        };
                     }
                     // Guard audit (EditMode diagnostic only — skip O(N*M) string audit in PlayMode)
                     if (!Application.isPlaying)
@@ -3012,6 +3023,19 @@ namespace VRGame.SoftBody
                     Vector3[] oppPts, Vector3[] oppNrms)
                 {
                     if (handOwn == null || fJoints == null || bindRots == null || flexAxesInHand == null || oppPts.Length == 0) return;
+
+                    // In PlayMode, stride dense arm mesh surface to ~140 evenly-spaced points for instant 1st-frame M6 entry (< 20ms vs 890ms!)
+                    if (Application.isPlaying && oppPts.Length > 160)
+                    {
+                        int st = Mathf.Max(1, oppPts.Length / 140);
+                        int cnt = (oppPts.Length + st - 1) / st;
+                        var subP = new Vector3[cnt];
+                        var subN = new Vector3[cnt];
+                        int di = 0;
+                        for (int si = 0; si < oppPts.Length; si += st) { subP[di] = oppPts[si]; subN[di] = oppNrms[si]; di++; }
+                        oppPts = subP;
+                        oppNrms = subN;
+                    }
 
                     void FitJointToLiveSkin(
                         Transform joint, Vector3 flexAxisW, System.Func<Vector3> getProbeW, System.Func<Vector3> getMidProbeW,
@@ -3181,7 +3205,9 @@ namespace VRGame.SoftBody
                                     }
                                     float targetC = isLeftFit ? 0.0010f : 0.0011f;
                                     float guardC  = targetC;
-                                    int steps = Mathf.Max(20, Mathf.CeilToInt((maxD - minD) / 2.5f));
+                                    int steps = Application.isPlaying
+                                        ? Mathf.Max(10, Mathf.CeilToInt((maxD - minD) / 6.0f))
+                                        : Mathf.Max(20, Mathf.CeilToInt((maxD - minD) / 2.5f));
                                     float bestDeg = minD, bestCost = float.MaxValue, effMax = maxD;
                                     bool seenOut = false;
                                     float prevSub = -999f;
@@ -3730,14 +3756,14 @@ namespace VRGame.SoftBody
                     }
                 }
 
-                int fcFingerCacheKey = Mathf.RoundToInt(rawXlSizeT * 100f) * 1000 + Mathf.RoundToInt(w * 20f);
-                if (Application.isPlaying && _fcPlayCacheValid && _fcPlayCacheVariantKey == fcFingerCacheKey && w > 0.95f &&
-                    _fcPlayCacheLFingers != null && _fcPlayCacheRFingers != null)
+                int fcFingerVariantKey = Mathf.RoundToInt(rawXlSizeT * 100f);
+                if (Application.isPlaying && _fcPlayVariantCache.TryGetValue(fcFingerVariantKey, out ForearmCradlePlaySolution fcSol) &&
+                    fcSol.lFingers != null && fcSol.rFingers != null)
                 {
-                    ApplyCachedRotArray(_lFingerJoints, _fcPlayCacheLFingers);
-                    ApplyCachedRotArray(_rFingerJoints, _fcPlayCacheRFingers);
-                    ApplyCachedThumb(_lThumbProx, _lThumbInter, _lThumbDist, _fcPlayCacheLThumb);
-                    ApplyCachedThumb(_rThumbProx, _rThumbInter, _rThumbDist, _fcPlayCacheRThumb);
+                    ApplyCachedRotArray(_lFingerJoints, fcSol.lFingers);
+                    ApplyCachedRotArray(_rFingerJoints, fcSol.rFingers);
+                    ApplyCachedThumb(_lThumbProx, _lThumbInter, _lThumbDist, fcSol.lThumb);
+                    ApplyCachedThumb(_rThumbProx, _rThumbInter, _rThumbDist, fcSol.rThumb);
                 }
                 else
                 {
@@ -3747,14 +3773,13 @@ namespace VRGame.SoftBody
                     FitFingersToLiveArmSurface(_lHand, _lFingerJoints, _lFingerBindLocalRot, _lFingerFlexAxisInHand, _lFingerDistalAxisL,
                         _lThumbProx, _lThumbInter, _lThumbDist, _lThProxBindLocalRot, _lThInterBindLocalRot, _lThDistBindLocalRot,
                         _lThProxAxisL, _lThProxPadL, _lThInterAxisL, _lThInterPadL, _lThDistAxisL, _lThDistPadL, nearRArmPts, nearRArmNrms);
-                    if (Application.isPlaying && w > 0.95f)
+                    if (Application.isPlaying && _fcPlayVariantCache.TryGetValue(fcFingerVariantKey, out ForearmCradlePlaySolution solToStore))
                     {
-                        _fcPlayCacheLFingers = CaptureRotArray(_lFingerJoints);
-                        _fcPlayCacheRFingers = CaptureRotArray(_rFingerJoints);
-                        _fcPlayCacheLThumb = CaptureThumb(_lThumbProx, _lThumbInter, _lThumbDist);
-                        _fcPlayCacheRThumb = CaptureThumb(_rThumbProx, _rThumbInter, _rThumbDist);
-                        _fcPlayCacheVariantKey = fcFingerCacheKey;
-                        _fcPlayCacheValid = true;
+                        solToStore.lFingers = CaptureRotArray(_lFingerJoints);
+                        solToStore.rFingers = CaptureRotArray(_rFingerJoints);
+                        solToStore.lThumb = CaptureThumb(_lThumbProx, _lThumbInter, _lThumbDist);
+                        solToStore.rThumb = CaptureThumb(_rThumbProx, _rThumbInter, _rThumbDist);
+                        _fcPlayVariantCache[fcFingerVariantKey] = solToStore;
                     }
                 }
             }

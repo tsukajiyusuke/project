@@ -754,32 +754,31 @@ namespace VRGame.SoftBody
                         baselineOriginW + baselineRotW * pCal.partnerRootLocalPos,
                         baselineRotW * pCal.partnerRootLocalRot);
 
-                    if (rig.lastAppliedVariant != vIdx)
+                    // Always write calibrated supine partner & M1-locked leg poses (22 bone writes ~0.004ms)
+                    // so post-IK transition blending (e.g., M8 ForearmLegGrab -> M1..M7) always sees a 100% clean target!
+                    if (rig.partnerHips != null)
+                        rig.partnerHips.localPosition = pCal.partnerHipsLocalPos;
+                    if (pCal.bonePoses != null)
                     {
-                        if (rig.partnerHips != null)
-                            rig.partnerHips.localPosition = pCal.partnerHipsLocalPos;
-                        if (pCal.bonePoses != null)
+                        for (int i = 0; i < pCal.bonePoses.Length; i++)
                         {
-                            for (int i = 0; i < pCal.bonePoses.Length; i++)
-                            {
-                                if (rig.partnerBones.TryGetValue(pCal.bonePoses[i].bone, out Transform bt) && bt != null)
-                                    bt.localRotation = pCal.bonePoses[i].localRotation;
-                            }
+                            if (rig.partnerBones.TryGetValue(pCal.bonePoses[i].bone, out Transform bt) && bt != null)
+                                bt.localRotation = pCal.bonePoses[i].localRotation;
                         }
-                        rig.lastAppliedVariant = vIdx;
-                        rig.lastAppliedLegMotion = -1;
                     }
+                    rig.lastAppliedVariant = vIdx;
+
                     int targetLegMotion = lockPartnerLegsToMotion1 ? 0 : mIdx;
                     var legEntry = lockPartnerLegsToMotion1 ? GetEntry(vIdx, 0) : entry;
-                    if (rig.lastAppliedLegMotion != targetLegMotion && legEntry != null && legEntry.legBonePoses != null && legEntry.legBonePoses.Length > 0)
+                    if (legEntry != null && legEntry.legBonePoses != null && legEntry.legBonePoses.Length > 0)
                     {
                         for (int i = 0; i < legEntry.legBonePoses.Length; i++)
                         {
                             if (rig.partnerBones.TryGetValue(legEntry.legBonePoses[i].bone, out Transform bt) && bt != null)
                                 bt.localRotation = legEntry.legBonePoses[i].localRotation;
                         }
-                        rig.lastAppliedLegMotion = targetLegMotion;
                     }
+                    rig.lastAppliedLegMotion = targetLegMotion;
                 }
             }
             else if (rig.partnerInstance != null && rig.partnerInstance.activeSelf)

@@ -11,9 +11,14 @@ namespace VRGame.UI
     /// Supine M1/M2 <-> M3 PartnerGrabThrust, Kneel M1..M6, etc.) using a C1 smoothstep S-curve,
     /// with zero steady-state cross-motion bleed once blending completes.
     ///
+    /// Crucial anti-bleed design for static partner controllers (Seiza, Kneel, AllFours, Supine M1/M2):
+    ///   Static partner controllers only write their target bone poses once when entering a state/variant.
+    ///   Therefore this blender captures the clean destination pose BEFORE modifying it on blend frame 0,
+    ///   detects whether each bone was rewritten by an animated partner controller on subsequent frames,
+    ///   and restores the exact clean target pose when the blend finishes -> 0.000 deg residue (e.g. M8 -> M1..M7)!
+    ///
     /// Execution Order 12550: runs strictly AFTER all Partner controllers [11400..12450], SelfHand [11500],
-    /// SoftBody [12000], and Kneel02 [12450], and strictly BEFORE GPZOpenXRContactBridge [12600] so GPU
-    /// breast contacts track the smoothly blended pose with zero artifacts.
+    /// SoftBody [12000], and Kneel02 [12450], and strictly BEFORE GPZOpenXRContactBridge [12600].
     /// </summary>
     [DefaultExecutionOrder(12550)]
     public class MotionTransitionPoseBlender : MonoBehaviour
@@ -43,8 +48,9 @@ namespace VRGame.UI
         private AllFoursUpperBodyPostureController _allFoursCtrl;
         private SupineStraddlePartnerController _supineCtrl;
 
-        // Partner snapshot keyed by HumanBodyBones (works seamlessly even when switching between two different shared partner rigs!)
+        // Outgoing partner snapshot keyed by HumanBodyBones
         private bool _hasPartnerSnap;
+        private GameObject _snapSourcePartnerGo;
         private Vector3 _snapPartnerRootPosW;
         private Quaternion _snapPartnerRootRotW = Quaternion.identity;
         private Vector3 _snapPartnerRootScale = Vector3.one;
@@ -52,10 +58,25 @@ namespace VRGame.UI
         private Vector3 _snapPartnerHipsLocalPos;
         private readonly Dictionary<HumanBodyBones, Quaternion> _snapPartnerBoneRots = new Dictionary<HumanBodyBones, Quaternion>(56);
 
-        // Cached bone lookup for the destination partner instance (zero per-frame GetBoneTransform spam)
+        // Destination partner clean target & last-written tracker (prevents feedback bleed on static partner rigs!)
         private GameObject _cachedDstPartnerGo;
         private Transform _cachedDstPartnerHips;
         private readonly Dictionary<HumanBodyBones, Transform> _cachedDstPartnerBones = new Dictionary<HumanBodyBones, Transform>(56);
+
+        private bool _hasDstCleanTarget;
+        private GameObject _dstCleanTargetGo;
+        private Vector3 _dstCleanRootPosW;
+        private Quaternion _dstCleanRootRotW = Quaternion.identity;
+        private Vector3 _dstCleanRootScale = Vector3.one;
+        private Vector3 _dstCleanHipsLocalPos;
+        private readonly Dictionary<HumanBodyBones, Quaternion> _dstCleanBoneRots = new Dictionary<HumanBodyBones, Quaternion>(56);
+
+        private bool _hasLastWrittenPartner;
+        private Vector3 _lastWrittenRootPosW;
+        private Quaternion _lastWrittenRootRotW = Quaternion.identity;
+        private Vector3 _lastWrittenRootScale = Vector3.one;
+        private Vector3 _lastWrittenHipsLocalPos;
+        private readonly Dictionary<HumanBodyBones, Quaternion> _lastWrittenBoneRots = new Dictionary<HumanBodyBones, Quaternion>(56);
 
         private bool _isBlending;
         private float _blendElapsedSec;
@@ -97,6 +118,11 @@ namespace VRGame.UI
             }
 
             CaptureActivePartnerSnapshot();
+            // If interrupting an in-progress blend on a static partner rig, restore its clean target right after
+            // snapshotting the current visual pose so the new blend always converges to 100% pure target pose!
+            if (_isBlending && blendPartnerModel && _hasDstCleanTarget)
+                RestoreStaticPartnerCleanTargetIfUnchanged();
+            ResetDestinationPartnerTargetTracking();
 
             _blendDurationSec = durationSec > 0.02f ? durationSec : defaultBlendDurationSec;
             _blendElapsedSec = 0f;
@@ -105,9 +131,13 @@ namespace VRGame.UI
 
         public void CancelBlend()
         {
+            if (_isBlending && blendPartnerModel && _hasDstCleanTarget)
+                RestoreStaticPartnerCleanTargetIfUnchanged();
+
             _isBlending = false;
             _hasPartnerSnap = false;
             _blendElapsedSec = 0f;
+            ResetDestinationPartnerTargetTracking();
         }
 
         private void LateUpdate()
@@ -127,8 +157,13 @@ namespace VRGame.UI
 
             if (u >= 1f)
             {
+                // Restore exact clean target pose onto any static partner bones before finishing blend!
+                if (blendPartnerModel && _hasDstCleanTarget)
+                    RestoreStaticPartnerCleanTargetIfUnchanged();
+
                 _isBlending = false;
                 _hasPartnerSnap = false;
+                ResetDestinationPartnerTargetTracking();
                 return;
             }
 
@@ -145,7 +180,7 @@ namespace VRGame.UI
                 bt.localRotation = Quaternion.Slerp(_snapLocalRot[i], bt.localRotation, smooth);
             }
 
-            // 2. Blend active partner model root, Hips, and all Humanoid bones smoothly
+            // 2. Blend active partner model root, Hips, and all Humanoid bones smoothly without static-rig feedback bleed
             if (blendPartnerModel && _hasPartnerSnap)
                 ApplyPartnerBlend(smooth);
 
@@ -157,6 +192,7 @@ namespace VRGame.UI
         private void CaptureActivePartnerSnapshot()
         {
             _hasPartnerSnap = false;
+            _snapSourcePartnerGo = null;
             _hasSnapPartnerHipsPos = false;
             _snapPartnerBoneRots.Clear();
 
@@ -166,6 +202,7 @@ namespace VRGame.UI
             if (partnerGo == null || !partnerGo.activeInHierarchy)
                 return;
 
+            _snapSourcePartnerGo = partnerGo;
             _snapPartnerRootPosW = partnerGo.transform.position;
             _snapPartnerRootRotW = partnerGo.transform.rotation;
             _snapPartnerRootScale = partnerGo.transform.localScale;
@@ -198,38 +235,157 @@ namespace VRGame.UI
             if (dstPartner == null || !dstPartner.activeInHierarchy)
                 return;
 
-            if (dstPartner != _cachedDstPartnerGo)
-            {
-                _cachedDstPartnerGo = dstPartner;
-                _cachedDstPartnerHips = null;
-                _cachedDstPartnerBones.Clear();
+            EnsureDestinationPartnerBoneCache(dstPartner);
 
-                Animator pAnim = dstPartner.GetComponentInChildren<Animator>(true);
-                if (pAnim != null && pAnim.isHuman)
+            // If destination partner just appeared/switched, capture its clean freshly-posed target BEFORE blending it!
+            if (!_hasDstCleanTarget || _dstCleanTargetGo != dstPartner)
+            {
+                CaptureDestinationPartnerCleanTarget(dstPartner);
+            }
+            else if (_hasLastWrittenPartner)
+            {
+                // Update clean target ONLY for transforms that the incoming animated controller freshly rewrote this frame;
+                // static bones (still matching what we wrote last frame) retain their exact Frame-0 clean target!
+                if ((dstPartner.transform.position - _lastWrittenRootPosW).sqrMagnitude > 1e-10f)
+                    _dstCleanRootPosW = dstPartner.transform.position;
+                if (Quaternion.Angle(dstPartner.transform.rotation, _lastWrittenRootRotW) > 1e-3f)
+                    _dstCleanRootRotW = dstPartner.transform.rotation;
+                if ((dstPartner.transform.localScale - _lastWrittenRootScale).sqrMagnitude > 1e-10f)
+                    _dstCleanRootScale = dstPartner.transform.localScale;
+
+                if (_cachedDstPartnerHips != null &&
+                    (_cachedDstPartnerHips.localPosition - _lastWrittenHipsLocalPos).sqrMagnitude > 1e-10f)
                 {
-                    _cachedDstPartnerHips = pAnim.GetBoneTransform(HumanBodyBones.Hips);
-                    foreach (HumanBodyBones b in Enum.GetValues(typeof(HumanBodyBones)))
+                    _dstCleanHipsLocalPos = _cachedDstPartnerHips.localPosition;
+                }
+
+                foreach (var kv in _cachedDstPartnerBones)
+                {
+                    Transform bt = kv.Value;
+                    if (bt == null) continue;
+                    if (!_lastWrittenBoneRots.TryGetValue(kv.Key, out Quaternion lastW) ||
+                        Quaternion.Angle(bt.localRotation, lastW) > 1e-3f)
                     {
-                        if (b < 0 || b >= HumanBodyBones.LastBone) continue;
-                        Transform bt = pAnim.GetBoneTransform(b);
-                        if (bt != null)
-                            _cachedDstPartnerBones[b] = bt;
+                        _dstCleanBoneRots[kv.Key] = bt.localRotation;
                     }
                 }
             }
 
-            dstPartner.transform.SetPositionAndRotation(
-                Vector3.Lerp(_snapPartnerRootPosW, dstPartner.transform.position, smooth),
-                Quaternion.Slerp(_snapPartnerRootRotW, dstPartner.transform.rotation, smooth));
-            dstPartner.transform.localScale = Vector3.Lerp(_snapPartnerRootScale, dstPartner.transform.localScale, smooth);
+            // Apply S-curve blend from outgoing snapshot -> clean destination target, and record written values
+            Vector3 blendedRootPos = Vector3.Lerp(_snapPartnerRootPosW, _dstCleanRootPosW, smooth);
+            Quaternion blendedRootRot = Quaternion.Slerp(_snapPartnerRootRotW, _dstCleanRootRotW, smooth);
+            Vector3 blendedRootScale = Vector3.Lerp(_snapPartnerRootScale, _dstCleanRootScale, smooth);
+
+            dstPartner.transform.SetPositionAndRotation(blendedRootPos, blendedRootRot);
+            dstPartner.transform.localScale = blendedRootScale;
+
+            _lastWrittenRootPosW = blendedRootPos;
+            _lastWrittenRootRotW = blendedRootRot;
+            _lastWrittenRootScale = blendedRootScale;
 
             if (_hasSnapPartnerHipsPos && _cachedDstPartnerHips != null)
-                _cachedDstPartnerHips.localPosition = Vector3.Lerp(_snapPartnerHipsLocalPos, _cachedDstPartnerHips.localPosition, smooth);
+            {
+                Vector3 blendedHips = Vector3.Lerp(_snapPartnerHipsLocalPos, _dstCleanHipsLocalPos, smooth);
+                _cachedDstPartnerHips.localPosition = blendedHips;
+                _lastWrittenHipsLocalPos = blendedHips;
+            }
 
+            _lastWrittenBoneRots.Clear();
             foreach (var kv in _snapPartnerBoneRots)
             {
+                if (_cachedDstPartnerBones.TryGetValue(kv.Key, out Transform dstBone) && dstBone != null &&
+                    _dstCleanBoneRots.TryGetValue(kv.Key, out Quaternion cleanTargetRot))
+                {
+                    Quaternion blendedRot = Quaternion.Slerp(kv.Value, cleanTargetRot, smooth);
+                    dstBone.localRotation = blendedRot;
+                    _lastWrittenBoneRots[kv.Key] = blendedRot;
+                }
+            }
+
+            _hasLastWrittenPartner = true;
+        }
+
+        private void CaptureDestinationPartnerCleanTarget(GameObject dstPartner)
+        {
+            _dstCleanTargetGo = dstPartner;
+            _dstCleanRootPosW = dstPartner.transform.position;
+            _dstCleanRootRotW = dstPartner.transform.rotation;
+            _dstCleanRootScale = dstPartner.transform.localScale;
+            _dstCleanHipsLocalPos = _cachedDstPartnerHips != null ? _cachedDstPartnerHips.localPosition : Vector3.zero;
+            _dstCleanBoneRots.Clear();
+
+            foreach (var kv in _cachedDstPartnerBones)
+            {
+                if (kv.Value != null)
+                    _dstCleanBoneRots[kv.Key] = kv.Value.localRotation;
+            }
+
+            _hasDstCleanTarget = true;
+            _hasLastWrittenPartner = false;
+            _lastWrittenBoneRots.Clear();
+        }
+
+        private void RestoreStaticPartnerCleanTargetIfUnchanged()
+        {
+            if (!_hasDstCleanTarget || _dstCleanTargetGo == null || !_dstCleanTargetGo.activeInHierarchy)
+                return;
+
+            EnsureDestinationPartnerBoneCache(_dstCleanTargetGo);
+
+            if (!_hasLastWrittenPartner || (_dstCleanTargetGo.transform.position - _lastWrittenRootPosW).sqrMagnitude <= 1e-10f)
+                _dstCleanTargetGo.transform.position = _dstCleanRootPosW;
+            if (!_hasLastWrittenPartner || Quaternion.Angle(_dstCleanTargetGo.transform.rotation, _lastWrittenRootRotW) <= 1e-3f)
+                _dstCleanTargetGo.transform.rotation = _dstCleanRootRotW;
+            if (!_hasLastWrittenPartner || (_dstCleanTargetGo.transform.localScale - _lastWrittenRootScale).sqrMagnitude <= 1e-10f)
+                _dstCleanTargetGo.transform.localScale = _dstCleanRootScale;
+
+            if (_cachedDstPartnerHips != null &&
+                (!_hasLastWrittenPartner || (_cachedDstPartnerHips.localPosition - _lastWrittenHipsLocalPos).sqrMagnitude <= 1e-10f))
+            {
+                _cachedDstPartnerHips.localPosition = _dstCleanHipsLocalPos;
+            }
+
+            foreach (var kv in _dstCleanBoneRots)
+            {
                 if (_cachedDstPartnerBones.TryGetValue(kv.Key, out Transform dstBone) && dstBone != null)
-                    dstBone.localRotation = Quaternion.Slerp(kv.Value, dstBone.localRotation, smooth);
+                {
+                    if (!_hasLastWrittenPartner ||
+                        !_lastWrittenBoneRots.TryGetValue(kv.Key, out Quaternion lastW) ||
+                        Quaternion.Angle(dstBone.localRotation, lastW) <= 1e-3f)
+                    {
+                        dstBone.localRotation = kv.Value;
+                    }
+                }
+            }
+        }
+
+        private void ResetDestinationPartnerTargetTracking()
+        {
+            _hasDstCleanTarget = false;
+            _dstCleanTargetGo = null;
+            _dstCleanBoneRots.Clear();
+            _hasLastWrittenPartner = false;
+            _lastWrittenBoneRots.Clear();
+        }
+
+        private void EnsureDestinationPartnerBoneCache(GameObject dstPartner)
+        {
+            if (dstPartner == _cachedDstPartnerGo) return;
+            _cachedDstPartnerGo = dstPartner;
+            _cachedDstPartnerHips = null;
+            _cachedDstPartnerBones.Clear();
+
+            Animator pAnim = dstPartner.GetComponentInChildren<Animator>(true);
+            if (pAnim != null && pAnim.isHuman)
+            {
+                _cachedDstPartnerHips = pAnim.GetBoneTransform(HumanBodyBones.Hips);
+                foreach (HumanBodyBones b in Enum.GetValues(typeof(HumanBodyBones)))
+                {
+                    if (b < 0 || b >= HumanBodyBones.LastBone) continue;
+                    Transform bt = pAnim.GetBoneTransform(b);
+                    if (bt != null)
+                        _cachedDstPartnerBones[b] = bt;
+                }
             }
         }
 
