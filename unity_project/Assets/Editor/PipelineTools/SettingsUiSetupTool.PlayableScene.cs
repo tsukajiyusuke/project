@@ -745,10 +745,69 @@ namespace VRGame.Editor.PipelineTools
                 bool withdrawFinishedClean = !kneel02Ctrl.IsWithdrawalTransitionActive && kneel02Ctrl.CurrentWithdrawOffsetMeters < 0.001f;
                 bool kneelBWithdrawOk = switchedAtFullWithdraw && withdrawAtSwitchMm >= 180f && maxPlugWithdrawMm >= 180f && withdrawFinishedClean && kneel02Ctrl.ActiveMotionIndex == 1;
 
+                // 6) 120-FPS sub-keyframe whole-body smoothness gate across Kneel M1..M6 @ 20 BPM + M3/M4 @ 70 BPM
+                Transform hipsT = anim.GetBoneTransform(HumanBodyBones.Hips);
+                Transform chestT = anim.GetBoneTransform(HumanBodyBones.Chest);
+                const float dt120 = 1f / 120f;
+                float worstLowHipsPosJerkMm = 0f, worstLowHipsRotJerkDeg = 0f;
+                float worstMidM34HipsPosJerkMm = 0f, worstMidM34HipsRotJerkDeg = 0f;
+
+                void MeasureKneelWholeBodyJerk120Fps(int slot, float bpm, int frames, out float maxPosJerkMm, out float maxRotJerkDeg)
+                {
+                    maxPosJerkMm = 0f;
+                    maxRotJerkDeg = 0f;
+                    menuCtrl.SetBpm(bpm);
+                    menuCtrl.SelectScene(0, applyDefaultMotion: false);
+                    menuCtrl.SelectMotionSlot(slot);
+                    for (int w = 0; w < 36; w++)
+                    {
+                        anim.Update(dt120);
+                        if (kneelCtrl.enabled && kneelCtrl.KneelPartnerActive) kneelCtrl.StepPreSoftBody(dt120);
+                    }
+                    Vector3 pP = hipsT.position, pV = Vector3.zero;
+                    Quaternion pQ = hipsT.rotation;
+                    float prevAngStep = 0f;
+                    for (int f = 0; f < frames; f++)
+                    {
+                        anim.Update(dt120);
+                        if (kneelCtrl.enabled && kneelCtrl.KneelPartnerActive) kneelCtrl.StepPreSoftBody(dt120);
+                        Vector3 v = hipsT.position - pP;
+                        float angStep = Quaternion.Angle(hipsT.rotation, pQ);
+                        if (f >= 2)
+                        {
+                            float pj = (v - pV).magnitude * 1000f;
+                            float rj = Mathf.Abs(angStep - prevAngStep);
+                            if (pj > maxPosJerkMm) maxPosJerkMm = pj;
+                            if (rj > maxRotJerkDeg) maxRotJerkDeg = rj;
+                        }
+                        pV = v; pP = hipsT.position;
+                        prevAngStep = angStep; pQ = hipsT.rotation;
+                    }
+                }
+
+                for (int slot = 0; slot < 6; slot++)
+                {
+                    MeasureKneelWholeBodyJerk120Fps(slot, 20f, 150, out float pj, out float rj);
+                    if (pj > worstLowHipsPosJerkMm) worstLowHipsPosJerkMm = pj;
+                    if (rj > worstLowHipsRotJerkDeg) worstLowHipsRotJerkDeg = rj;
+                }
+                foreach (int slot in new[] { 2, 3 })
+                {
+                    MeasureKneelWholeBodyJerk120Fps(slot, 70f, 240, out float pj, out float rj);
+                    if (pj > worstMidM34HipsPosJerkMm) worstMidM34HipsPosJerkMm = pj;
+                    if (rj > worstMidM34HipsRotJerkDeg) worstMidM34HipsRotJerkDeg = rj;
+                }
+                bool kneelWholeBodySmoothOk =
+                    worstLowHipsPosJerkMm <= 0.15f &&
+                    worstLowHipsRotJerkDeg <= 0.05f &&
+                    worstMidM34HipsPosJerkMm <= 0.45f &&
+                    worstMidM34HipsRotJerkDeg <= 0.15f;
+
                 Debug.Log(
                     $"SETTINGS_UI_GAZE_CHECK: LapM1={lapM1GazeDeg:F2}deg LapM8={lapM8GazeDeg:F2}deg AllFoursM1={allFoursGazeDeg:F2}deg " +
                     $"springDriver={springDriver != null} hair0BpmMax={hairZeroBpmMaxDeg:F4}deg(bone={worstHairName},stat={driverStatBlend:F2},bones={hairBones.Count}) " +
-                    $"kneelBWithdrawOk={kneelBWithdrawOk}(atSwitch={withdrawAtSwitchMm:F1}mm,max={maxPlugWithdrawMm:F1}mm,endActive={kneel02Ctrl.IsWithdrawalTransitionActive})");
+                    $"kneelBWithdrawOk={kneelBWithdrawOk}(atSwitch={withdrawAtSwitchMm:F1}mm,max={maxPlugWithdrawMm:F1}mm,endActive={kneel02Ctrl.IsWithdrawalTransitionActive}) " +
+                    $"kneel120HzSmooth={kneelWholeBodySmoothOk}(20BPM:{worstLowHipsPosJerkMm:F3}mm/{worstLowHipsRotJerkDeg:F3}deg, M34@70BPM:{worstMidM34HipsPosJerkMm:F3}mm/{worstMidM34HipsRotJerkDeg:F3}deg)");
 
                 return
                     kneelCtrl.abolishHeadSwing &&
@@ -766,7 +825,8 @@ namespace VRGame.Editor.PipelineTools
                     lapM8GazeDeg <= 8.0f &&
                     allFoursGazeDeg <= 8.0f &&
                     hairZeroBpmMaxDeg <= 0.01f &&
-                    kneelBWithdrawOk;
+                    kneelBWithdrawOk &&
+                    kneelWholeBodySmoothOk;
             }
             finally
             {
