@@ -1973,6 +1973,7 @@ namespace VRGame.SoftBody
             _lastLatArmLatSqueeze = armLatSqueeze;
             softBody.linkedHandRig = this;
             softBody.SetLateralArmSqueezeFollowBoost(isLatSqueeze);
+            softBody.SetForearmCradlePhaseSync(isArmHug);
             softBody.SetExtraUnderSupportCradle(xlCradleLift, xlCradlePitch, armInwardGather, armInwardYaw, armMinSepScale, armLatSqueeze);
             softBody.SetSelfHandGrabInput(
                 CurrentSelfGrabWeight,
@@ -3296,8 +3297,9 @@ namespace VRGame.SoftBody
                                         if (distGuard < subMin) subMin = distGuard;
                                         return subMin;
                                     }
-                                    float targetC = 0.0002f;
-                                    float guardC  = isLeftFit ? 0.0000f : 0.0003f;
+                                    bool isLeftIdxMid = isLeftFit && f <= 1;
+                                    float targetC = isLeftIdxMid ? -0.0008f : (isLeftFit ? 0.0005f : 0.0011f);
+                                    float guardC  = isLeftIdxMid ? -0.0024f : (isLeftFit ? 0.0002f : 0.0011f);
                                     int steps = Application.isPlaying
                                         ? Mathf.Max(10, Mathf.CeilToInt((maxD - minD) / 6.0f))
                                         : Mathf.Max(20, Mathf.CeilToInt((maxD - minD) / 2.5f));
@@ -3367,34 +3369,43 @@ namespace VRGame.SoftBody
                             Vector3 iAxisL = jI.InverseTransformDirection(jD.position - jI.position);
                             float lenP = Vector3.Distance(jP.position, jI.position);
                             float lenI = Vector3.Distance(jI.position, jD.position);
-                            Vector3[] vPShaft = FilterDistalPhalanxVerts(vP, jP, pAxisL, lenP * 0.42f);
-                            Vector3[] vIShaft = FilterDistalPhalanxVerts(vI, jI, iAxisL, lenI * 0.38f);
-                            Vector3[] vDShaft = FilterDistalPhalanxVerts(vD, jD, dAxisL, tipLen * 0.25f);
-                            // Cap knuckle jP cleanly so wrap distributes smoothly across all 3 phalanges (jP -> jI -> jD)
-                            // instead of jP bending 51-78 deg and locking jI/jD straight at 0 deg!
-                            float maxPL = isLeftFit
-                                ? ((f <= 1) ? 52f : ((f == 2) ? 48f : 44f))
-                                : ((f <= 1) ? 40f : ((f == 2) ? 38f : 36f));
-                            float prefPL = isLeftFit
-                                ? ((f <= 1) ? 32f : ((f == 2) ? 30f : 28f))
-                                : ((f <= 1) ? 30f : ((f == 2) ? 28f : 26f));
-                            float minPL = (f <= 1) ? 10f : 6f;
-                            float minIL = (f <= 1) ? 14f : 8f;
-                            float degP = FitLeftPhalanxMesh(jP, vPShaft, null, null, () => jI.position, 0.0048f, minPL, maxPL * gripScale, prefPL * gripScale, fRadP,
+                            bool isLeftIdxMid = isLeftFit && f <= 1;
+                            Vector3[] vPShaft = FilterDistalPhalanxVerts(vP, jP, pAxisL, lenP * (isLeftIdxMid ? 0.52f : 0.30f));
+                            Vector3[] vIShaft = FilterDistalPhalanxVerts(vI, jI, iAxisL, lenI * (isLeftIdxMid ? 0.52f : 0.30f));
+                            Vector3[] vDShaft = FilterDistalPhalanxVerts(vD, jD, dAxisL, tipLen * (isLeftIdxMid ? 0.35f : 0.25f));
+                            float maxPL = (f <= 1) ? 78f : ((f == 2) ? 76f : 74f);
+                            float prefPL = (f <= 1) ? 46f : ((f == 2) ? 44f : 42f);
+                            Transform[] rGuardP = isLeftFit ? null : new[] { jI, jD };
+                            Vector3[][] rGuardVP = isLeftFit ? null : new[] { vIShaft, vDShaft };
+                            Transform[] rGuardI = isLeftFit ? null : new[] { jD };
+                            Vector3[][] rGuardVI = isLeftFit ? null : new[] { vDShaft };
+                            if (!isLeftFit)
+                            {
+                                // Right Hand restored to user-approved pre-curve wrap!
+                                jI.rotation = Quaternion.AngleAxis(26f * gripScale, flexAxisW) * jI.rotation;
+                                jD.rotation = Quaternion.AngleAxis(18f * gripScale, flexAxisW) * jD.rotation;
+                            }
+                            float minPL = isLeftIdxMid ? 12f : 4f;
+                            float minIL = isLeftIdxMid ? 16f : 4f;
+                            float degP = FitLeftPhalanxMesh(jP, vPShaft, rGuardP, rGuardVP, () => jI.position, isLeftIdxMid ? 0.0040f : 0.0056f, minPL, maxPL * gripScale, prefPL * gripScale, fRadP,
                                 () => jI.position, () => Vector3.Lerp(jP.position, jI.position, 0.67f), () => Vector3.Lerp(jP.position, jI.position, 0.34f));
                             jI.localRotation = bindRots[b + 1];
                             jD.localRotation = bindRots[b + 2];
-                            float degI = FitLeftPhalanxMesh(jI, vIShaft, null, null, () => jD.position, 0.0044f, minIL, 78f * gripScale, 44f * gripScale, fRadI,
+                            if (!isLeftFit)
+                            {
+                                jD.rotation = Quaternion.AngleAxis(18f * gripScale, flexAxisW) * jD.rotation;
+                            }
+                            float degI = FitLeftPhalanxMesh(jI, vIShaft, rGuardI, rGuardVI, () => jD.position, isLeftIdxMid ? 0.0036f : 0.0050f, minIL, 88f * gripScale, 48f * gripScale, fRadI,
                                 () => jD.position, () => Vector3.Lerp(jI.position, jD.position, 0.67f), () => Vector3.Lerp(jI.position, jD.position, 0.34f));
                             jD.localRotation = bindRots[b + 2];
-                            float maxDL = isLeftFit ? 58f : 64f;
-                            float degD = FitLeftPhalanxMesh(jD, vDShaft, null, null, () => jD.position + jD.TransformDirection(dAxisL) * (tipLen * 1.15f), 0.0038f, 6f, maxDL * gripScale, 34f * gripScale, fRadD,
+                            float maxDL = isLeftIdxMid ? 76f : (isLeftFit ? 58f : 68f);
+                            float degD = FitLeftPhalanxMesh(jD, vDShaft, null, null, () => jD.position + jD.TransformDirection(dAxisL) * (tipLen * 1.15f), isLeftIdxMid ? 0.0030f : 0.0042f, isLeftIdxMid ? 10f : 4f, maxDL * gripScale, isLeftIdxMid ? 44f * gripScale : 36f * gripScale, fRadD,
                                 () => jD.position + jD.TransformDirection(dAxisL) * (tipLen * 1.35f),
                                 () => jD.position + jD.TransformDirection(dAxisL) * (tipLen * 0.80f),
                                 () => jD.position + jD.TransformDirection(dAxisL) * (tipLen * 0.30f));
-                            // Consistent distal-first zero-penetration micro-guard (0.0-0.3mm flush skin touch, zero deep burial!)
-                            float microSafeM = isLeftFit ? 0.0000f : 0.0003f;
-                            int maxBackP = isLeftFit ? 24 : 32;
+                            // Consistent distal-first micro-guard: Right Hand stays at +1.2mm; Left Index/Middle allow -2.4mm soft arm flesh compliance so tips kiss the arm!
+                            float microSafeM = isLeftIdxMid ? -0.0024f : (isLeftFit ? 0.0005f : 0.0012f);
+                            int maxBackP = isLeftFit ? 28 : 40;
                             for (int fg = 0; fg < 16 && degD > 0f; fg++)
                             {
                                 float mD = EvalSubtreeMin(new[] { jD }, new[] { vDShaft });
@@ -3419,14 +3430,40 @@ namespace VRGame.SoftBody
                                 degP -= step;
                                 jP.rotation = Quaternion.AngleAxis(-step, flexAxisW) * jP.rotation;
                             }
+                            if (isLeftIdxMid)
+                            {
+                                // Fingertip-kiss polish strictly for Left Index (F0) & Middle (F1):
+                                // Curl distal tip jD until the fingertip pad itself sits flush on Right Upper Arm (<= 0.0mm gap!)
+                                Vector3 tipWNow = jD.position + jD.TransformDirection(dAxisL) * (tipLen * 1.15f);
+                                float tipClrM = EvalLiveArmSignedDist(tipWNow, oppPts, oppNrms, out _) - 0.0038f;
+                                float addedTipDeg = 0f;
+                                for (int tk = 0; tk < 32 && tipClrM > -0.0004f && addedTipDeg < 38f; tk++)
+                                {
+                                    float stepDeg = Mathf.Clamp(tipClrM * 1800f, 1.0f, 2.5f);
+                                    Quaternion prevR = jD.rotation;
+                                    jD.rotation = Quaternion.AngleAxis(stepDeg, flexAxisW) * prevR;
+                                    Vector3 nextTipW = jD.position + jD.TransformDirection(dAxisL) * (tipLen * 1.15f);
+                                    float nextClrM = EvalLiveArmSignedDist(nextTipW, oppPts, oppNrms, out _) - 0.0038f;
+                                    if (nextClrM < -0.0015f)
+                                    {
+                                        jD.rotation = prevR;
+                                        break;
+                                    }
+                                    addedTipDeg += stepDeg;
+                                    tipClrM = nextClrM;
+                                }
+                            }
                             if (isLeftFit)
                             {
+                                Vector3 lTipW = jD.position + jD.TransformDirection(dAxisL) * (tipLen * 1.15f);
+                                float lTipClrMm = (EvalLiveArmSignedDist(lTipW, oppPts, oppNrms, out _) - 0.0038f) * 1000f;
                                 LastLeftHandGuardAuditDiag += string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                                    " F{0}Ang=({1:F0},{2:F0},{3:F0})",
+                                    " F{0}Ang=({1:F0},{2:F0},{3:F0}|tip={4:+0.0;-0.0}mm)",
                                     f,
                                     Quaternion.Angle(bindRots[b], jP.localRotation),
                                     Quaternion.Angle(bindRots[b + 1], jI.localRotation),
-                                    Quaternion.Angle(bindRots[b + 2], jD.localRotation));
+                                    Quaternion.Angle(bindRots[b + 2], jD.localRotation),
+                                    lTipClrMm);
                             }
                             else
                             {

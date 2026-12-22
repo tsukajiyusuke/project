@@ -204,6 +204,12 @@ namespace VRGame.SoftBody
             _lateralArmSqueezeFollowBoost = active;
         }
 
+        private bool _forearmCradlePhaseSync;
+        public void SetForearmCradlePhaseSync(bool active)
+        {
+            _forearmCradlePhaseSync = active;
+        }
+
         private float _extraCradleLiftMeters;
         private float _extraCradlePitchDeg;
         private float _extraInwardGatherMeters;
@@ -519,6 +525,7 @@ namespace VRGame.SoftBody
             _stateL.smoothedSelfLimbPush = Vector3.zero;
             _stateR.smoothedSelfLimbPush = Vector3.zero;
             _lateralArmSqueezeFollowBoost = false;
+            _forearmCradlePhaseSync = false;
         }
 
         public void ResetSimulationState()
@@ -959,15 +966,19 @@ namespace VRGame.SoftBody
             Vector3 tangentialAccel = Vector3.Cross(chestLocalAngAccel, tipOffsetFromChest);
             Vector3 totalInertialAccel = chestLocalAccel + tangentialAccel;
 
-            // External acceleration force in Chest space (opposite to chest acceleration, scaled by 1-immobile)
+            // External acceleration force in Chest space (opposite to chest acceleration, scaled by 1-immobile).
+            // In ForearmCradleHug (Lap M6), crossed forearms firmly clamp & cradle the breasts against the chest:
+            // suppress opposite-phase inertial recoil and critically damp Stage 1/2 so breasts move IN PHASE WITH the body!
             float extInertiaScale = 1f - extHold.inertiaDampFactor * extW;
+            if (_forearmCradlePhaseSync) extInertiaScale *= 0.06f;
             Vector3 inertialForce = -totalInertialAccel * (mobileFactor * extInertiaScale * preset.bodyAccelImpulseGain * preset.primaryFrequency * preset.primaryFrequency);
 
             // Stage 1 spring (PhysBone_L/R: pull=0.04, momentum=1.0 -> soft, bouncy, low damping)
-            float w1 = preset.primaryFrequency;
+            float w1 = _forearmCradlePhaseSync ? (preset.primaryFrequency * 1.55f) : preset.primaryFrequency;
             float z1 = extW > 1e-4f
                 ? Mathf.Lerp(preset.primaryDamping, Mathf.Max(preset.primaryDamping, 0.60f), extHold.inertiaDampFactor * extW)
                 : preset.primaryDamping;
+            if (_forearmCradlePhaseSync) z1 = Mathf.Max(z1, 0.95f);
             Vector3 stage1Target = gravTipTargetChest + limbCollisionPushChest;
             Vector3 a1 = (stage1Target - st.stage1Offset) * (w1 * w1) - st.stage1Velocity * (2f * z1 * w1) + inertialForce;
             st.stage1Velocity += a1 * dt;
@@ -978,8 +989,8 @@ namespace VRGame.SoftBody
             Vector3 combinedTipDelta = st.stage1Offset * preset.primarySwingGain;
             if (preset.enableInertiaLayer)
             {
-                float w2 = preset.inertiaFrequency;
-                float z2 = preset.inertiaDamping;
+                float w2 = _forearmCradlePhaseSync ? (preset.inertiaFrequency * 1.55f) : preset.inertiaFrequency;
+                float z2 = _forearmCradlePhaseSync ? Mathf.Max(preset.inertiaDamping, 0.95f) : preset.inertiaDamping;
                 Vector3 a2 = (st.stage1Offset - st.inertiaOffset) * (w2 * w2) - st.inertiaVelocity * (2f * z2 * w2);
                 st.inertiaVelocity += a2 * dt;
                 st.inertiaOffset += st.inertiaVelocity * dt;

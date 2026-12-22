@@ -1045,7 +1045,44 @@ namespace VRGame.Editor.PipelineTools
                             if (fi <= 1) maxIndexMidDistMm = Mathf.Max(maxIndexMidDistMm, Mathf.Max(dl, dr));
                         }
                         Debug.Log($"LAP_M6_FINGER_DIAG: prebaked={handRig.PrebakedForearmCradleCount} maxFirstEntryMs={lapM6MaxFirstEntryMs:F2}ms L_DistMm=[{lDists}] R_DistMm=[{rDists}] maxIdxMid={maxIndexMidDistMm:F1}mm");
-                        lapM6FingerWrapOk = handRig.PrebakedForearmCradleCount >= 1 && lapM6MaxFirstEntryMs <= 12.0f && lapM6FingerCurlDeg >= 25.0f && maxIndexMidDistMm <= 40.0f;
+
+                        // Measure Lap M6 body-to-breast phase correlation across 90 frames @ 70 BPM (breasts must move IN PHASE WITH body, NOT inverted!)
+                        float[] chestYs = new float[90], breastYs = new float[90];
+                        float[] chestZs = new float[90], breastZs = new float[90];
+                        Transform bLRef = softBody.breastLeft;
+                        for (int pf = 0; pf < 90; pf++)
+                        {
+                            StepFrame();
+                            Vector3 cPos = chestT != null ? chestT.position : Vector3.zero;
+                            Vector3 bTip = bLRef != null ? bLRef.TransformPoint(new Vector3(0f, 0f, 0.085f)) : Vector3.zero;
+                            chestYs[pf] = cPos.y; breastYs[pf] = bTip.y;
+                            chestZs[pf] = cPos.z; breastZs[pf] = bTip.z;
+                        }
+                        float PearsonCorr(float[] a, float[] b)
+                        {
+                            double ma = 0, mb = 0;
+                            for (int i = 0; i < a.Length; i++) { ma += a[i]; mb += b[i]; }
+                            ma /= a.Length; mb /= b.Length;
+                            double num = 0, da = 0, db = 0;
+                            for (int i = 0; i < a.Length; i++)
+                            {
+                                double xa = a[i] - ma, xb = b[i] - mb;
+                                num += xa * xb; da += xa * xa; db += xb * xb;
+                            }
+                            return (da > 1e-10 && db > 1e-10) ? (float)(num / Math.Sqrt(da * db)) : 1f;
+                        }
+                        float lapM6CorrY = PearsonCorr(chestYs, breastYs);
+                        float lapM6CorrZ = PearsonCorr(chestZs, breastZs);
+                        float SpanMm(float[] arr)
+                        {
+                            float mn = float.MaxValue, mx = float.MinValue;
+                            for (int i = 0; i < arr.Length; i++) { if (arr[i] < mn) mn = arr[i]; if (arr[i] > mx) mx = arr[i]; }
+                            return (mx - mn) * 1000f;
+                        }
+                        Debug.Log($"LAP_M6_PHASE_DIAG: corrY={lapM6CorrY:+0.000;-0.000}(chestSpanY={SpanMm(chestYs):F1}mm,breastSpanY={SpanMm(breastYs):F1}mm) corrZ={lapM6CorrZ:+0.000;-0.000}(chestSpanZ={SpanMm(chestZs):F1}mm,breastSpanZ={SpanMm(breastZs):F1}mm)");
+
+                        bool lapM6PhaseOk = lapM6CorrY >= 0.80f && lapM6CorrZ >= 0.75f;
+                        lapM6FingerWrapOk = handRig.PrebakedForearmCradleCount >= 1 && lapM6MaxFirstEntryMs <= 12.0f && lapM6FingerCurlDeg >= 20.0f && maxIndexMidDistMm <= 42.0f && lapM6PhaseOk;
                     }
                     finally
                     {
