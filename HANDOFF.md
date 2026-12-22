@@ -11,7 +11,7 @@
 - **プレイアブルシーン・UI プレハブ／カタログ**:
   - `unity_project/Assets/Scenes/MilltinaPlayableScene.unity`
   - `unity_project/Assets/UI/Prefabs/SettingsMenuUI.prefab`
-  - `unity_project/Assets/UI/Data/SettingsUiSceneCatalog.asset`
+  - `unity_project/Assets/UI/Config/SettingsUiSceneCatalog.asset`
 - **ランタイム UI・カメラ・遷移スクリプト (`unity_project/Assets/UI/Scripts/`)**:
   - `SettingsMenuController.cs`（4タブ／5シーン／21ステート／0..140 BPM 制御・暗転遷移ガード）
   - `SettingsUiSceneCatalog.cs` / `BpmGaugeControl.cs`
