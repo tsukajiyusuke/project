@@ -74,6 +74,7 @@ namespace VRGame.UI
         [SerializeField] private SceneButtonRefs[] sceneButtons = Array.Empty<SceneButtonRefs>();
         [SerializeField] private MotionButtonRefs[] motionButtons = Array.Empty<MotionButtonRefs>();
         [SerializeField] private BpmGaugeControl bpmGauge;
+        [SerializeField] private CharacterAppearanceController characterAppearance;
 
         [Header("Visual Theme (Dark Frosted Glass + Champagne Gold)")]
         [SerializeField] private Color tabActiveBg = new Color(0.15f, 0.14f, 0.11f, 0.96f);
@@ -106,6 +107,11 @@ namespace VRGame.UI
         public SettingsUiSceneCatalog Catalog => catalog;
         public Animator TargetAnimator => targetAnimator;
         public CharacterFaceExpressionController TargetFaceController => targetFaceController;
+        public CharacterAppearanceController CharacterAppearance => characterAppearance;
+        public SceneTransitionFader SceneFader => sceneFader;
+        public PartnerEyeViewpointController EyeViewpoint => eyeViewpoint;
+        public MotionTransitionPoseBlender MotionPoseBlender => motionPoseBlender;
+        public bool UseBlackoutOnSceneSwitch => useBlackoutOnSceneSwitch;
 
         public event Action<int> OnTabChanged;
         public event Action<int, SettingsUiSceneCatalog.SceneEntry> OnSceneChanged;
@@ -146,6 +152,11 @@ namespace VRGame.UI
                 targetFaceController = animator.GetComponentInParent<CharacterFaceExpressionController>()
                     ?? animator.GetComponentInChildren<CharacterFaceExpressionController>(true);
 
+            if (characterAppearance == null)
+                characterAppearance = GetComponent<CharacterAppearanceController>();
+            if (characterAppearance != null && targetAnimator != null)
+                characterAppearance.BindCharacter(targetAnimator.gameObject);
+
             ApplyCurrentStateToTargets();
         }
 
@@ -179,6 +190,10 @@ namespace VRGame.UI
                 sceneFader = FindFirstObjectByType<SceneTransitionFader>(FindObjectsInactive.Exclude);
             if (eyeViewpoint == null)
                 eyeViewpoint = FindFirstObjectByType<PartnerEyeViewpointController>(FindObjectsInactive.Exclude);
+            if (characterAppearance == null)
+                characterAppearance = GetComponent<CharacterAppearanceController>();
+            if (characterAppearance != null && targetAnimator != null)
+                characterAppearance.BindCharacter(targetAnimator.gameObject);
         }
 
         public void InitializeState()
@@ -188,6 +203,14 @@ namespace VRGame.UI
             {
                 CacheParameterHashes();
                 BindListeners();
+                if (characterAppearance == null)
+                    characterAppearance = GetComponent<CharacterAppearanceController>();
+                if (characterAppearance != null)
+                {
+                    characterAppearance.InitializeState();
+                    if (targetAnimator != null)
+                        characterAppearance.BindCharacter(targetAnimator.gameObject);
+                }
 
                 if (catalog != null && bpmGauge != null)
                 {
@@ -436,6 +459,27 @@ namespace VRGame.UI
                 targetAnimator.SetFloat(_motionSpeedHash, CurrentMotionSpeed);
         }
 
+        /// <summary>
+        /// Re-applies the active scene/motion/speed state cleanly onto a freshly Rebound Animator
+        /// (used after a blackout T-pose body-variant switch so zero residue remains from the old variant).
+        /// </summary>
+        public void ReapplyCurrentStateAfterRebind()
+        {
+            if (motionPoseBlender != null)
+                motionPoseBlender.CancelBlend();
+            ResolveKneel02Controller()?.CancelWithdrawTransition();
+
+            ApplyCurrentStateToTargets();
+
+            if (targetAnimator != null && targetAnimator.isActiveAndEnabled && targetAnimator.runtimeAnimatorController != null)
+            {
+                targetAnimator.Update(0f);
+                var handRig = targetAnimator.GetComponent<SelfHandBreastRigController>();
+                if (handRig != null)
+                    handRig.SnapAllWeightsAndTargetsNow();
+            }
+        }
+
         private void RefreshSceneButtonLabels()
         {
             if (sceneButtons == null) return;
@@ -558,13 +602,15 @@ namespace VRGame.UI
             TabSlotRefs[] tabRefs,
             SceneButtonRefs[] sceneBtnRefs,
             MotionButtonRefs[] motionBtnRefs,
-            BpmGaugeControl gauge)
+            BpmGaugeControl gauge,
+            CharacterAppearanceController appearance = null)
         {
             catalog = sceneCatalog;
             tabs = tabRefs;
             sceneButtons = sceneBtnRefs;
             motionButtons = motionBtnRefs;
             bpmGauge = gauge;
+            characterAppearance = appearance;
         }
 #endif
     }

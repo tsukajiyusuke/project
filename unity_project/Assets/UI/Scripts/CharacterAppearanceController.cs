@@ -1,0 +1,1063 @@
+using System;
+using System.Collections.Generic;
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+using VRM;
+using VRGame.SoftBody;
+
+namespace VRGame.UI
+{
+    /// <summary>
+    /// Runtime driver for Settings UI Tab 2 (キャラクター):
+    ///   - Outfit presets (Default slot 0 + extensible empty slots 1..7) & live outfit part chips
+    ///     (Unequipped slots such as トップス & スカート are completely hidden; equipped parts pack into clean rows)
+    ///   - Hairstyle presets (Default slot 0 + extensible empty slots 1..7) & live hair part chips
+    ///     (Unequipped slots such as アホ毛 are completely hidden; equipped parts pack into clean rows)
+    ///   - 3-Variant Body Shape switching (体型 1 = Cow100, 体型 2 = Cow0, 体型 3 = PlusXL) with Blackout Fade
+    ///     and full T-pose Animator Rebind + clean socket recalibration (0.00mm previous-motion residue!)
+    ///   - Non-destructive HSV Hair Color dyeing on Milltina's 5 hair SkinnedMeshRenderers (excluding cow horns/ears/tail)
+    ///     using HideFlags.DontSave runtime material clones and exact shared-material restoration on Reset / OnDestroy.
+    /// </summary>
+    public class CharacterAppearanceController : MonoBehaviour
+    {
+        [Serializable]
+        public struct PresetSlotRefs
+        {
+            public GameObject root;
+            public Button button;
+            public Image background;
+            public Image border;
+            public TMP_Text label;
+            public bool isPopulated;
+        }
+
+        [Serializable]
+        public struct PartChipRefs
+        {
+            public string partId;
+            public string displayName;
+            public GameObject root;
+            public Button button;
+            public Image background;
+            public Image border;
+            public TMP_Text label;
+        }
+
+        [Serializable]
+        public struct BodyVariantButtonRefs
+        {
+            public GameObject root;
+            public Button button;
+            public Image background;
+            public Image border;
+            public TMP_Text label;
+        }
+
+        private sealed class HairMaterialCloneEntry
+        {
+            public Material originalShared;
+            public Material runtimeClone;
+            public Color origColor = Color.white;
+            public Color origShadowColor = new Color(0.75f, 0.68f, 0.76f, 1f);
+            public Color origShadow2ndColor = new Color(0.79f, 0.87f, 0.93f, 1f);
+            public Color origMatCapColor = new Color(2.0f, 1.9f, 1.8f, 0.4f);
+            public Color origRimColor = new Color(0.44f, 0.47f, 0.72f, 1f);
+            public Color origOutlineColor = new Color(0.38f, 0.38f, 0.38f, 1f);
+        }
+
+        private sealed class HairRendererBinding
+        {
+            public Renderer renderer;
+            public Material[] originalSharedMaterials;
+        }
+
+        private sealed class PartTargetGroup
+        {
+            public string partId = string.Empty;
+            public readonly List<GameObject> targetObjects = new List<GameObject>(4);
+            public bool defaultActive;
+            public bool currentActive;
+        }
+
+        [Header("UI Slot References")]
+        [SerializeField] private PresetSlotRefs[] outfitPresetSlots = Array.Empty<PresetSlotRefs>();
+        [SerializeField] private PartChipRefs[] outfitPartChips = Array.Empty<PartChipRefs>();
+        [SerializeField] private RectTransform outfitChipRow1;
+        [SerializeField] private RectTransform outfitChipRow2;
+        [SerializeField] private PresetSlotRefs[] hairPresetSlots = Array.Empty<PresetSlotRefs>();
+        [SerializeField] private PartChipRefs[] hairPartChips = Array.Empty<PartChipRefs>();
+        [SerializeField] private RectTransform hairChipRow1;
+        [SerializeField] private RectTransform hairChipRow2;
+        [SerializeField] private BodyVariantButtonRefs[] bodyVariantButtons = Array.Empty<BodyVariantButtonRefs>();
+        [SerializeField] private HairColorWheelControl hairColorWheel;
+
+        [Header("Transition Behavior")]
+        [SerializeField] private bool useBlackoutOnVariantSwitch = true;
+        [SerializeField] private float chipMaxRowWidthPx = 496f;
+        [SerializeField] private float chipRowSpacingPx = 8f;
+
+        [Header("Visual Theme (Matches SettingsMenuController)")]
+        [SerializeField] private Color slotActiveBg = new Color(0.17f, 0.16f, 0.13f, 0.96f);
+        [SerializeField] private Color slotInactiveBg = new Color(0.165f, 0.165f, 0.180f, 0.88f);
+        [SerializeField] private Color slotEmptyBg = new Color(0.105f, 0.108f, 0.120f, 0.48f);
+        [SerializeField] private Color slotActiveBorder = new Color(0.89f, 0.78f, 0.49f, 0.98f);
+        [SerializeField] private Color slotInactiveBorder = new Color(0.37f, 0.37f, 0.40f, 0.50f);
+        [SerializeField] private Color slotEmptyBorder = new Color(0.33f, 0.33f, 0.36f, 0.28f);
+        [SerializeField] private Color slotActiveText = new Color(0.95f, 0.87f, 0.61f, 1f);
+        [SerializeField] private Color slotInactiveText = new Color(0.87f, 0.87f, 0.90f, 1f);
+
+        [SerializeField] private Color chipActiveBg = new Color(0.17f, 0.16f, 0.12f, 0.94f);
+        [SerializeField] private Color chipOffBg = new Color(0.155f, 0.158f, 0.172f, 0.86f);
+        [SerializeField] private Color chipActiveBorder = new Color(0.89f, 0.78f, 0.49f, 0.96f);
+        [SerializeField] private Color chipOffBorder = new Color(0.40f, 0.40f, 0.44f, 0.46f);
+        [SerializeField] private Color chipActiveText = new Color(0.96f, 0.88f, 0.62f, 1f);
+        [SerializeField] private Color chipOffText = new Color(0.82f, 0.82f, 0.86f, 1f);
+
+        private static readonly MilltinaNoBraBodyShape[] VariantOrder =
+        {
+            MilltinaNoBraBodyShape.NoBra_Big100_Cow100,        // 体型 1 (Standard Default)
+            MilltinaNoBraBodyShape.NoBra_Big100_Cow0,          // 体型 2 (Slim Chest)
+            MilltinaNoBraBodyShape.NoBra_Big100_Cow100_PlusXL  // 体型 3 (PlusXL)
+        };
+
+        private SettingsMenuController _menuController;
+        private GameObject _targetCharacterRoot;
+        private Animator _animator;
+        private SoftBodyBreastController _softBody;
+        private SelfHandBreastRigController _handRig;
+        private GPZOpenXRContactBridge _gpz;
+        private MotionTransitionPoseBlender _poseBlender;
+        private SeizaSupinePartnerController _seizaCtrl;
+        private ForearmLegGrabPartnerController _forearmCtrl;
+        private KneelUprightPartnerController _kneelCtrl;
+        private Kneel02PartnerController _kneel02Ctrl;
+        private AllFoursUpperBodyPostureController _allFoursCtrl;
+        private SupineStraddlePartnerController _supineCtrl;
+        private VRMSpringBone[] _springBones = Array.Empty<VRMSpringBone>();
+
+        private SkinnedMeshRenderer _bodySmr;
+        private SkinnedMeshRenderer _socksSmr;
+        private SkinnedMeshRenderer _garterSmr;
+        private SkinnedMeshRenderer _hatSmr;
+        private SkinnedMeshRenderer _hairBaseSmr;
+
+        private readonly List<HairRendererBinding> _hairRenderers = new List<HairRendererBinding>(8);
+        private readonly Dictionary<Material, HairMaterialCloneEntry> _hairMatClones = new Dictionary<Material, HairMaterialCloneEntry>(4);
+        private PartTargetGroup[] _outfitPartBindings = Array.Empty<PartTargetGroup>();
+        private PartTargetGroup[] _hairPartBindings = Array.Empty<PartTargetGroup>();
+        private bool _listenersBound;
+        private int _pendingBlackoutVariantIndex = -1;
+
+        public int ActiveOutfitPresetIndex { get; private set; }
+        public int ActiveHairPresetIndex { get; private set; }
+        public int ActiveBodyVariantIndex { get; private set; }
+        public bool IsVariantBlackoutPending => _pendingBlackoutVariantIndex >= 0;
+        public bool IsHairColorDefault { get; private set; } = true;
+        public Color CurrentAppliedHairColor { get; private set; } = Color.white;
+        public GameObject TargetCharacterRoot => _targetCharacterRoot;
+        public HairColorWheelControl ColorWheel => hairColorWheel;
+        public int BoundHairRendererCount => _hairRenderers.Count;
+
+        public event Action<int, MilltinaNoBraBodyShape> OnBodyVariantChanged;
+        public event Action<Color, bool> OnHairColorApplied;
+
+        private void Awake()
+        {
+            _menuController = GetComponent<SettingsMenuController>();
+            BindListeners();
+        }
+
+        private void OnDisable()
+        {
+            _pendingBlackoutVariantIndex = -1;
+        }
+
+        private void OnDestroy()
+        {
+            if (hairColorWheel != null)
+                hairColorWheel.OnHairHsvChanged -= HandleWheelHsvChanged;
+
+            RestoreAndDisposeRuntimeHairClones();
+        }
+
+        public void InitializeState()
+        {
+            if (_menuController == null)
+                _menuController = GetComponent<SettingsMenuController>();
+            BindListeners();
+            ActiveOutfitPresetIndex = 0;
+            ActiveHairPresetIndex = 0;
+            RefreshAllVisuals();
+            if (hairColorWheel != null)
+                hairColorWheel.EnsureSvTextureAndVisuals();
+        }
+
+        public void BindCharacter(GameObject characterRoot)
+        {
+            if (_menuController == null)
+                _menuController = GetComponent<SettingsMenuController>();
+
+            if (_targetCharacterRoot == characterRoot && _hairRenderers.Count > 0)
+            {
+                SyncActiveBodyVariantFromCharacter();
+                RefreshAllVisuals();
+                return;
+            }
+
+            RestoreAndDisposeRuntimeHairClones();
+
+            _targetCharacterRoot = characterRoot;
+            _animator = null;
+            _softBody = null;
+            _handRig = null;
+            _gpz = null;
+            _poseBlender = null;
+            _seizaCtrl = null;
+            _forearmCtrl = null;
+            _kneelCtrl = null;
+            _kneel02Ctrl = null;
+            _allFoursCtrl = null;
+            _supineCtrl = null;
+            _springBones = Array.Empty<VRMSpringBone>();
+            _bodySmr = null;
+            _socksSmr = null;
+            _garterSmr = null;
+            _hatSmr = null;
+            _hairBaseSmr = null;
+            _hairRenderers.Clear();
+
+            int outfitChipLen = outfitPartChips != null ? outfitPartChips.Length : 0;
+            int hairChipLen = hairPartChips != null ? hairPartChips.Length : 0;
+            _outfitPartBindings = new PartTargetGroup[outfitChipLen];
+            _hairPartBindings = new PartTargetGroup[hairChipLen];
+            for (int i = 0; i < outfitChipLen; i++)
+                _outfitPartBindings[i] = new PartTargetGroup { partId = outfitPartChips[i].partId };
+            for (int i = 0; i < hairChipLen; i++)
+                _hairPartBindings[i] = new PartTargetGroup { partId = hairPartChips[i].partId };
+
+            if (_targetCharacterRoot == null)
+            {
+                RefreshAllVisuals();
+                return;
+            }
+
+            _animator = _targetCharacterRoot.GetComponentInChildren<Animator>(true);
+            _softBody = _targetCharacterRoot.GetComponentInChildren<SoftBodyBreastController>(true);
+            _handRig = _targetCharacterRoot.GetComponentInChildren<SelfHandBreastRigController>(true);
+            _gpz = _targetCharacterRoot.GetComponentInChildren<GPZOpenXRContactBridge>(true);
+            _poseBlender = _targetCharacterRoot.GetComponentInChildren<MotionTransitionPoseBlender>(true);
+            _seizaCtrl = _targetCharacterRoot.GetComponentInChildren<SeizaSupinePartnerController>(true);
+            _forearmCtrl = _targetCharacterRoot.GetComponentInChildren<ForearmLegGrabPartnerController>(true);
+            _kneelCtrl = _targetCharacterRoot.GetComponentInChildren<KneelUprightPartnerController>(true);
+            _kneel02Ctrl = _targetCharacterRoot.GetComponentInChildren<Kneel02PartnerController>(true);
+            _allFoursCtrl = _targetCharacterRoot.GetComponentInChildren<AllFoursUpperBodyPostureController>(true);
+            _supineCtrl = _targetCharacterRoot.GetComponentInChildren<SupineStraddlePartnerController>(true);
+            _springBones = _targetCharacterRoot.GetComponentsInChildren<VRMSpringBone>(true);
+
+            if (_softBody != null)
+                _softBody.deactivateBraMeshForNoBra = true;
+
+            Renderer[] allRenderers = _targetCharacterRoot.GetComponentsInChildren<Renderer>(true);
+            for (int i = 0; i < allRenderers.Length; i++)
+            {
+                Renderer r = allRenderers[i];
+                if (r == null) continue;
+                string goName = r.gameObject.name;
+
+                if (string.Equals(goName, "Milltina_body", StringComparison.OrdinalIgnoreCase) && r is SkinnedMeshRenderer bSmr)
+                    _bodySmr = bSmr;
+                else if (string.Equals(goName, "Milltina_cloth_bra", StringComparison.OrdinalIgnoreCase))
+                    r.gameObject.SetActive(false); // トップス is unequipped on this preset
+
+                // Strictly bind hair renderers (Milltina_hair_base/front/front_side/side/twintail),
+                // excluding Milltina_cloth_hair_ribbon, Milltina_cloth_hat, and Milltina_cow_ears/horns/tail!
+                if (goName.IndexOf("Milltina_hair", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                    goName.IndexOf("cloth", StringComparison.OrdinalIgnoreCase) < 0 &&
+                    goName.IndexOf("ribbon", StringComparison.OrdinalIgnoreCase) < 0)
+                {
+                    var shared = r.sharedMaterials;
+                    var copy = new Material[shared.Length];
+                    Array.Copy(shared, copy, shared.Length);
+                    _hairRenderers.Add(new HairRendererBinding
+                    {
+                        renderer = r,
+                        originalSharedMaterials = copy
+                    });
+
+                    if (string.Equals(goName, "Milltina_hair_base", StringComparison.OrdinalIgnoreCase) && r is SkinnedMeshRenderer hSmr)
+                        _hairBaseSmr = hSmr;
+                }
+
+                MapRendererToPartChips(r);
+            }
+
+            FinalizePartBindingDefaults(_outfitPartBindings);
+            FinalizePartBindingDefaults(_hairPartBindings);
+            SyncCoupledPartBlendShapes();
+            SyncActiveBodyVariantFromCharacter();
+
+            if (!IsHairColorDefault && hairColorWheel != null)
+                ApplyHairHsvInternal(hairColorWheel.CurrentHue, hairColorWheel.CurrentSaturation, hairColorWheel.CurrentValue, false);
+
+            RefreshAllVisuals();
+        }
+
+        private void MapRendererToPartChips(Renderer r)
+        {
+            string n = r.gameObject.name;
+            // NOTE: "tops" (トップス) and "skirt" (スカート) and "ahoge" (アホ毛) are intentionally unmapped (unequipped)
+            // so their chips remain hidden from the UI selection!
+            if (string.Equals(n, "Milltina_cloth_panties", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(outfitPartChips, _outfitPartBindings, "inner", r.gameObject);
+            }
+            else if (string.Equals(n, "Milltina_cloth_socks", StringComparison.OrdinalIgnoreCase))
+            {
+                if (r is SkinnedMeshRenderer smr) _socksSmr = smr;
+                AddTargetToChip(outfitPartChips, _outfitPartBindings, "socks", r.gameObject);
+            }
+            else if (string.Equals(n, "Milltina_cloth_shoes", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(outfitPartChips, _outfitPartBindings, "shoes", r.gameObject);
+            }
+            else if (string.Equals(n, "Milltina_cloth_tail_ribbon", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(outfitPartChips, _outfitPartBindings, "ribbon", r.gameObject);
+            }
+            else if (string.Equals(n, "Milltina_cloth_collar", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(n, "Milltina_cloth_neck_ribbon", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(outfitPartChips, _outfitPartBindings, "choker", r.gameObject);
+            }
+            else if (string.Equals(n, "Milltina_cloth_wrist_cuffs", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(outfitPartChips, _outfitPartBindings, "cuffs", r.gameObject);
+            }
+            else if (string.Equals(n, "Milltina_cloth_garterbelt", StringComparison.OrdinalIgnoreCase))
+            {
+                if (r is SkinnedMeshRenderer smr) _garterSmr = smr;
+                AddTargetToChip(outfitPartChips, _outfitPartBindings, "belt", r.gameObject);
+            }
+            else if (string.Equals(n, "Milltina_cow_ears", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(n, "Milltina_cow_horns", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(n, "Milltina_cow_horns_big", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(n, "Milltina_cow_tail", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(outfitPartChips, _outfitPartBindings, "accessory", r.gameObject);
+            }
+            else if (string.Equals(n, "Milltina_hair_front", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(hairPartChips, _hairPartBindings, "bangs", r.gameObject);
+            }
+            else if (string.Equals(n, "Milltina_hair_side", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(hairPartChips, _hairPartBindings, "side", r.gameObject);
+            }
+            else if (string.Equals(n, "Milltina_hair_front_side", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(hairPartChips, _hairPartBindings, "wisp", r.gameObject);
+            }
+            else if (string.Equals(n, "Milltina_hair_twintail", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(hairPartChips, _hairPartBindings, "tail", r.gameObject);
+            }
+            else if (string.Equals(n, "Milltina_cloth_hat", StringComparison.OrdinalIgnoreCase))
+            {
+                if (r is SkinnedMeshRenderer smr) _hatSmr = smr;
+                AddTargetToChip(hairPartChips, _hairPartBindings, "hairpin", r.gameObject);
+            }
+            else if (string.Equals(n, "Milltina_cloth_hair_ribbon", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(hairPartChips, _hairPartBindings, "ornament", r.gameObject);
+            }
+        }
+
+        private static void AddTargetToChip(PartChipRefs[] chips, PartTargetGroup[] groups, string partId, GameObject go)
+        {
+            if (chips == null || groups == null) return;
+            for (int i = 0; i < chips.Length && i < groups.Length; i++)
+            {
+                if (string.Equals(chips[i].partId, partId, StringComparison.OrdinalIgnoreCase))
+                {
+                    groups[i].targetObjects.Add(go);
+                    break;
+                }
+            }
+        }
+
+        private static void FinalizePartBindingDefaults(PartTargetGroup[] groups)
+        {
+            if (groups == null) return;
+            for (int i = 0; i < groups.Length; i++)
+            {
+                PartTargetGroup g = groups[i];
+                if (g.targetObjects.Count == 0) continue;
+                bool anyActive = false;
+                for (int k = 0; k < g.targetObjects.Count; k++)
+                {
+                    if (g.targetObjects[k] != null && g.targetObjects[k].activeSelf)
+                    {
+                        anyActive = true;
+                        break;
+                    }
+                }
+                g.defaultActive = anyActive;
+                g.currentActive = anyActive;
+            }
+        }
+
+        private void SyncActiveBodyVariantFromCharacter()
+        {
+            if (_softBody == null) return;
+            for (int i = 0; i < VariantOrder.Length; i++)
+            {
+                if (_softBody.bodyShape == VariantOrder[i])
+                {
+                    ActiveBodyVariantIndex = i;
+                    return;
+                }
+            }
+        }
+
+        public void SelectOutfitPreset(int slotIndex)
+        {
+            if (outfitPresetSlots == null || slotIndex < 0 || slotIndex >= outfitPresetSlots.Length) return;
+            if (!outfitPresetSlots[slotIndex].isPopulated) return;
+
+            ActiveOutfitPresetIndex = slotIndex;
+            for (int i = 0; i < _outfitPartBindings.Length; i++)
+            {
+                PartTargetGroup g = _outfitPartBindings[i];
+                if (g.targetObjects.Count > 0)
+                    SetPartGroupActiveInternal(g, g.defaultActive);
+            }
+            SyncCoupledPartBlendShapes();
+            RefreshPresetGridVisuals(outfitPresetSlots, ActiveOutfitPresetIndex);
+            RefreshPartChipVisuals(outfitPartChips, _outfitPartBindings, outfitChipRow1, outfitChipRow2);
+        }
+
+        public void SelectHairPreset(int slotIndex)
+        {
+            if (hairPresetSlots == null || slotIndex < 0 || slotIndex >= hairPresetSlots.Length) return;
+            if (!hairPresetSlots[slotIndex].isPopulated) return;
+
+            ActiveHairPresetIndex = slotIndex;
+            for (int i = 0; i < _hairPartBindings.Length; i++)
+            {
+                PartTargetGroup g = _hairPartBindings[i];
+                if (g.targetObjects.Count > 0)
+                    SetPartGroupActiveInternal(g, g.defaultActive);
+            }
+            SyncCoupledPartBlendShapes();
+            RefreshPresetGridVisuals(hairPresetSlots, ActiveHairPresetIndex);
+            RefreshPartChipVisuals(hairPartChips, _hairPartBindings, hairChipRow1, hairChipRow2);
+        }
+
+        public bool IsOutfitPartAvailable(int index) =>
+            _outfitPartBindings != null && index >= 0 && index < _outfitPartBindings.Length && _outfitPartBindings[index].targetObjects.Count > 0;
+
+        public bool IsOutfitPartEnabled(int index) =>
+            IsOutfitPartAvailable(index) && _outfitPartBindings[index].currentActive;
+
+        public bool IsOutfitPartEnabledById(string partId)
+        {
+            if (_outfitPartBindings == null) return false;
+            for (int i = 0; i < _outfitPartBindings.Length; i++)
+            {
+                if (string.Equals(_outfitPartBindings[i].partId, partId, StringComparison.OrdinalIgnoreCase))
+                    return _outfitPartBindings[i].targetObjects.Count > 0 && _outfitPartBindings[i].currentActive;
+            }
+            return false;
+        }
+
+        public bool ToggleOutfitPart(int index)
+        {
+            if (!IsOutfitPartAvailable(index)) return false;
+            PartTargetGroup g = _outfitPartBindings[index];
+            SetPartGroupActiveInternal(g, !g.currentActive);
+            SyncCoupledPartBlendShapes();
+            RefreshPartChipVisuals(outfitPartChips, _outfitPartBindings, outfitChipRow1, outfitChipRow2);
+            return g.currentActive;
+        }
+
+        public bool IsHairPartAvailable(int index) =>
+            _hairPartBindings != null && index >= 0 && index < _hairPartBindings.Length && _hairPartBindings[index].targetObjects.Count > 0;
+
+        public bool IsHairPartEnabled(int index) =>
+            IsHairPartAvailable(index) && _hairPartBindings[index].currentActive;
+
+        public bool IsHairPartEnabledById(string partId)
+        {
+            if (_hairPartBindings == null) return false;
+            for (int i = 0; i < _hairPartBindings.Length; i++)
+            {
+                if (string.Equals(_hairPartBindings[i].partId, partId, StringComparison.OrdinalIgnoreCase))
+                    return _hairPartBindings[i].targetObjects.Count > 0 && _hairPartBindings[i].currentActive;
+            }
+            return false;
+        }
+
+        public bool ToggleHairPart(int index)
+        {
+            if (!IsHairPartAvailable(index)) return false;
+            PartTargetGroup g = _hairPartBindings[index];
+            SetPartGroupActiveInternal(g, !g.currentActive);
+            SyncCoupledPartBlendShapes();
+            RefreshPartChipVisuals(hairPartChips, _hairPartBindings, hairChipRow1, hairChipRow2);
+            return g.currentActive;
+        }
+
+        private static void SetPartGroupActiveInternal(PartTargetGroup g, bool active)
+        {
+            g.currentActive = active;
+            for (int i = 0; i < g.targetObjects.Count; i++)
+            {
+                if (g.targetObjects[i] != null)
+                    g.targetObjects[i].SetActive(active);
+            }
+        }
+
+        private void ReapplyAllCurrentPartStates()
+        {
+            if (_outfitPartBindings != null)
+            {
+                for (int i = 0; i < _outfitPartBindings.Length; i++)
+                    if (_outfitPartBindings[i].targetObjects.Count > 0)
+                        SetPartGroupActiveInternal(_outfitPartBindings[i], _outfitPartBindings[i].currentActive);
+            }
+            if (_hairPartBindings != null)
+            {
+                for (int i = 0; i < _hairPartBindings.Length; i++)
+                    if (_hairPartBindings[i].targetObjects.Count > 0)
+                        SetPartGroupActiveInternal(_hairPartBindings[i], _hairPartBindings[i].currentActive);
+            }
+            SyncCoupledPartBlendShapes();
+        }
+
+        /// <summary>
+        /// Synchronizes creator-authored anti-clipping & flesh-indentation BlendShapes across Milltina_body,
+        /// socks, garterbelt, hair_base, and maid headdress whenever parts or body shapes change.
+        /// </summary>
+        private void SyncCoupledPartBlendShapes()
+        {
+            bool innerOn = IsOutfitPartEnabledById("inner");
+            bool socksOn = IsOutfitPartEnabledById("socks");
+            bool shoesOn = IsOutfitPartEnabledById("shoes");
+            bool beltOn = IsOutfitPartEnabledById("belt");
+            bool accOn = IsOutfitPartEnabledById("accessory");
+            bool tailOn = IsHairPartEnabledById("tail");
+
+            SetNamedBlendShape(_bodySmr, "Panty_squeeze", innerOn ? 100f : 0f);
+            SetNamedBlendShape(_bodySmr, "Shrink_Sock_on", socksOn ? 100f : 0f);
+            SetNamedBlendShape(_bodySmr, "Sock_squeeze", socksOn ? 100f : 0f);
+            SetNamedBlendShape(_bodySmr, "Garters_squeeze", beltOn ? 100f : 0f);
+            SetNamedBlendShape(_bodySmr, "Foot_heel", shoesOn ? 100f : 0f);
+
+            SetNamedBlendShape(_socksSmr, "Panty_squeeze", innerOn ? 100f : 0f);
+            SetNamedBlendShape(_socksSmr, "Sock_squeeze", socksOn ? 100f : 0f);
+            SetNamedBlendShape(_socksSmr, "Garters_squeeze", beltOn ? 100f : 0f);
+            SetNamedBlendShape(_socksSmr, "Foot_heel", shoesOn ? 100f : 0f);
+
+            SetNamedBlendShape(_garterSmr, "Panty_squeeze", innerOn ? 100f : 0f);
+            SetNamedBlendShape(_garterSmr, "Garters_squeeze", beltOn ? 100f : 0f);
+
+            SetNamedBlendShape(_hairBaseSmr, "Ears_off", accOn ? 0f : 100f);
+            SetNamedBlendShape(_hatSmr, "Option_Twin tail", tailOn ? 100f : 0f);
+        }
+
+        private static void SetNamedBlendShape(SkinnedMeshRenderer smr, string bsName, float weight)
+        {
+            if (smr == null || smr.sharedMesh == null) return;
+            int idx = smr.sharedMesh.GetBlendShapeIndex(bsName);
+            if (idx >= 0)
+                smr.SetBlendShapeWeight(idx, weight);
+        }
+
+        /// <summary>
+        /// Switches between 体型 1 (Cow100), 体型 2 (Cow0), and 体型 3 (PlusXL).
+        /// In PlayMode, runs a smooth blackout fade (SceneTransitionFader) and performs a complete
+        /// T-pose Animator Rebind + clean socket recalibration at mid-black so zero previous-motion residue remains!
+        /// </summary>
+        public void SelectBodyVariant(int variantIndex, bool allowBlackout = true)
+        {
+            int clamped = Mathf.Clamp(variantIndex, 0, VariantOrder.Length - 1);
+            if (_pendingBlackoutVariantIndex >= 0 && clamped == _pendingBlackoutVariantIndex)
+                return;
+
+            bool isDifferent = clamped != ActiveBodyVariantIndex || (_softBody != null && _softBody.bodyShape != VariantOrder[clamped]);
+            SceneTransitionFader fader = _menuController != null ? _menuController.SceneFader : null;
+
+            if (Application.isPlaying && allowBlackout && useBlackoutOnVariantSwitch && isDifferent && fader != null)
+            {
+                _pendingBlackoutVariantIndex = clamped;
+                RefreshBodyVariantVisuals();
+
+                fader.RunBlackoutTransition(
+                    onMidBlackSwitch: () =>
+                    {
+                        ApplyBodyVariantCleanImmediate(clamped);
+                    },
+                    settleFramesAtBlack: 3,
+                    onPostSettleAtBlack: () =>
+                    {
+                        if (_menuController != null && _menuController.EyeViewpoint != null)
+                            _menuController.EyeViewpoint.SnapImmediatelyNow();
+                    });
+                return;
+            }
+
+            ApplyBodyVariantCleanImmediate(clamped);
+        }
+
+        private void ApplyBodyVariantCleanImmediate(int clampedVariantIndex)
+        {
+            _pendingBlackoutVariantIndex = -1;
+            bool changed = clampedVariantIndex != ActiveBodyVariantIndex || (_softBody != null && _softBody.bodyShape != VariantOrder[clampedVariantIndex]);
+            ActiveBodyVariantIndex = clampedVariantIndex;
+            MilltinaNoBraBodyShape targetShape = VariantOrder[clampedVariantIndex];
+
+            if (_targetCharacterRoot != null)
+            {
+                // 1) Cancel any in-flight blends & completely clear all 6 partner controllers back to baseline Z=0
+                if (_poseBlender != null) _poseBlender.CancelBlend();
+                if (_kneel02Ctrl != null) _kneel02Ctrl.CancelWithdrawTransition();
+
+                if (_seizaCtrl != null) _seizaCtrl.ForceClearSeizaStates(immediateRootReset: true);
+                if (_forearmCtrl != null) _forearmCtrl.ForceClearForearmLegGrabStates(immediate: true);
+                if (_kneelCtrl != null) _kneelCtrl.ForceClearKneelStates(immediate: true);
+                if (_kneel02Ctrl != null) _kneel02Ctrl.ForceClearKneel02States(resetBaseline: true);
+                if (_allFoursCtrl != null) _allFoursCtrl.ForceClearAllFoursStates();
+                if (_supineCtrl != null) _supineCtrl.ForceClearSupineStraddleStates(immediate: true);
+
+                // 2) Rebind Animator to 100% pure upright T-pose so zero bone/chest/arm residue from old variant survives!
+                if (_animator != null && _animator.isActiveAndEnabled && _animator.runtimeAnimatorController != null)
+                {
+                    _animator.Rebind();
+                    _animator.Update(0f);
+                }
+
+                // 3) Apply exact target body shape (including PlusXL 1.40x1.20x1.40 breast bone scale & droop!) in pure T-pose
+                if (_softBody != null)
+                {
+                    _softBody.deactivateBraMeshForNoBra = true;
+                    _softBody.SetBodyShape(targetShape, reinitializeRest: true);
+                }
+
+                // 4) Clear all HandRig latches and recalibrate surface/cleavage/nipple sockets on the clean T-pose mesh
+                if (_handRig != null)
+                {
+                    _handRig.ResetTransitionLatches();
+                    _handRig.CalibrateSurfaceSockets(forceRecalibrate: true);
+                }
+                if (_gpz != null)
+                {
+                    _gpz.CalibrateCleavageSockets(force: true);
+                    _gpz.CalibrateNippleSockets(force: true);
+                }
+
+                // 5) Restore active outfit/hair part states & coupled anti-clipping BlendShapes
+                ReapplyAllCurrentPartStates();
+
+                // 6) Reset hair/accessory SpringBone velocities so T-pose rebind causes zero hair whip
+                if (_springBones != null)
+                {
+                    for (int i = 0; i < _springBones.Length; i++)
+                    {
+                        VRMSpringBone sp = _springBones[i];
+                        if (sp == null) continue;
+                        sp.Setup(force: false);
+                        sp.ExternalForce = Vector3.zero;
+                        sp.ReinitializeRotation();
+                    }
+                }
+
+                // 7) Re-enter the active scene/motion/BPM cleanly on the rebound Animator
+                if (_menuController != null)
+                    _menuController.ReapplyCurrentStateAfterRebind();
+            }
+
+            RefreshBodyVariantVisuals();
+            if (changed)
+                OnBodyVariantChanged?.Invoke(ActiveBodyVariantIndex, targetShape);
+        }
+
+        public void SetHairColorHsv(float h, float s, float v, bool isDefault = false)
+        {
+            if (hairColorWheel != null)
+                hairColorWheel.SetHsv(h, s, v, isDefault: isDefault, notify: true);
+            else
+                ApplyHairHsvInternal(h, s, v, isDefault);
+        }
+
+        public void ResetHairColor()
+        {
+            if (hairColorWheel != null)
+                hairColorWheel.ResetToDefault();
+            else
+                ApplyHairHsvInternal(0.58f, 0f, 1f, isDefault: true);
+        }
+
+        private void HandleWheelHsvChanged(float h, float s, float v, bool isDefault)
+        {
+            ApplyHairHsvInternal(h, s, v, isDefault);
+        }
+
+        private void ApplyHairHsvInternal(float h, float s, float v, bool isDefault)
+        {
+            IsHairColorDefault = isDefault;
+            if (isDefault)
+            {
+                CurrentAppliedHairColor = Color.white;
+                RestoreAndDisposeRuntimeHairClones();
+                OnHairColorApplied?.Invoke(CurrentAppliedHairColor, true);
+                return;
+            }
+
+            Color baseRgb = Color.HSVToRGB(Mathf.Repeat(h, 1f), Mathf.Clamp01(s), Mathf.Clamp01(v));
+            CurrentAppliedHairColor = baseRgb;
+
+            if (_hairRenderers.Count == 0)
+            {
+                OnHairColorApplied?.Invoke(CurrentAppliedHairColor, false);
+                return;
+            }
+
+            float vividBoost = Mathf.Lerp(1.0f, 1.18f, s * v);
+            Color mainTint = new Color(
+                Mathf.Clamp(baseRgb.r * vividBoost, 0f, 1.15f),
+                Mathf.Clamp(baseRgb.g * vividBoost, 0f, 1.15f),
+                Mathf.Clamp(baseRgb.b * vividBoost, 0f, 1.15f),
+                1f);
+
+            Color shadowHue = Color.HSVToRGB(Mathf.Repeat(h + 0.02f, 1f), Mathf.Clamp01(s * 1.12f), Mathf.Clamp01(v * 0.82f));
+            Color shadow2Hue = Color.HSVToRGB(Mathf.Repeat(h - 0.03f, 1f), Mathf.Clamp01(s * 0.95f), Mathf.Clamp01(v * 0.90f));
+            float matCapGain = Mathf.Lerp(0.22f, 1.0f, v);
+
+            for (int ri = 0; ri < _hairRenderers.Count; ri++)
+            {
+                HairRendererBinding bind = _hairRenderers[ri];
+                if (bind.renderer == null || bind.originalSharedMaterials == null) continue;
+
+                var assigned = new Material[bind.originalSharedMaterials.Length];
+                for (int mi = 0; mi < bind.originalSharedMaterials.Length; mi++)
+                {
+                    Material orig = bind.originalSharedMaterials[mi];
+                    if (orig == null)
+                    {
+                        assigned[mi] = null;
+                        continue;
+                    }
+
+                    if (!_hairMatClones.TryGetValue(orig, out HairMaterialCloneEntry entry) || entry.runtimeClone == null)
+                    {
+                        var clone = new Material(orig)
+                        {
+                            name = orig.name + "_RuntimeHairTint",
+                            hideFlags = HideFlags.DontSave
+                        };
+                        entry = new HairMaterialCloneEntry
+                        {
+                            originalShared = orig,
+                            runtimeClone = clone,
+                            origColor = orig.HasProperty("_Color") ? orig.GetColor("_Color") : Color.white,
+                            origShadowColor = orig.HasProperty("_ShadowColor") ? orig.GetColor("_ShadowColor") : new Color(0.75f, 0.68f, 0.76f, 1f),
+                            origShadow2ndColor = orig.HasProperty("_Shadow2ndColor") ? orig.GetColor("_Shadow2ndColor") : new Color(0.79f, 0.87f, 0.93f, 1f),
+                            origMatCapColor = orig.HasProperty("_MatCapColor") ? orig.GetColor("_MatCapColor") : new Color(2.0f, 1.9f, 1.8f, 0.4f),
+                            origRimColor = orig.HasProperty("_RimColor") ? orig.GetColor("_RimColor") : new Color(0.44f, 0.47f, 0.72f, 1f),
+                            origOutlineColor = orig.HasProperty("_OutlineColor") ? orig.GetColor("_OutlineColor") : new Color(0.38f, 0.38f, 0.38f, 1f)
+                        };
+                        _hairMatClones[orig] = entry;
+                    }
+
+                    Material m = entry.runtimeClone;
+                    Color newCol = new Color(
+                        entry.origColor.r * mainTint.r,
+                        entry.origColor.g * mainTint.g,
+                        entry.origColor.b * mainTint.b,
+                        entry.origColor.a);
+                    if (m.HasProperty("_Color")) m.SetColor("_Color", newCol);
+                    if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", newCol);
+
+                    if (m.HasProperty("_ShadowColor"))
+                    {
+                        Color sh = Color.Lerp(entry.origShadowColor * v, entry.origShadowColor * shadowHue, Mathf.Clamp01(s * 1.15f));
+                        sh.a = entry.origShadowColor.a;
+                        m.SetColor("_ShadowColor", sh);
+                    }
+                    if (m.HasProperty("_Shadow2ndColor"))
+                    {
+                        Color sh2 = Color.Lerp(entry.origShadow2ndColor * v, entry.origShadow2ndColor * shadow2Hue, Mathf.Clamp01(s));
+                        sh2.a = entry.origShadow2ndColor.a;
+                        m.SetColor("_Shadow2ndColor", sh2);
+                    }
+                    if (m.HasProperty("_MatCapColor"))
+                    {
+                        Color mcTint = Color.Lerp(Color.white, baseRgb, 0.50f * s);
+                        Color mc = new Color(
+                            entry.origMatCapColor.r * mcTint.r * matCapGain,
+                            entry.origMatCapColor.g * mcTint.g * matCapGain,
+                            entry.origMatCapColor.b * mcTint.b * matCapGain,
+                            entry.origMatCapColor.a);
+                        m.SetColor("_MatCapColor", mc);
+                    }
+                    if (m.HasProperty("_RimColor"))
+                    {
+                        Color rim = Color.Lerp(entry.origRimColor * Mathf.Lerp(0.35f, 1f, v), baseRgb * 0.72f, 0.55f * s);
+                        rim.a = entry.origRimColor.a;
+                        m.SetColor("_RimColor", rim);
+                    }
+                    if (m.HasProperty("_OutlineColor"))
+                    {
+                        Color ol = Color.Lerp(entry.origOutlineColor * Mathf.Lerp(0.25f, 1f, v), baseRgb * 0.44f, 0.78f);
+                        ol.a = entry.origOutlineColor.a;
+                        m.SetColor("_OutlineColor", ol);
+                    }
+
+                    assigned[mi] = m;
+                }
+
+                bind.renderer.sharedMaterials = assigned;
+            }
+
+            OnHairColorApplied?.Invoke(CurrentAppliedHairColor, false);
+        }
+
+        private void RestoreAndDisposeRuntimeHairClones()
+        {
+            for (int ri = 0; ri < _hairRenderers.Count; ri++)
+            {
+                HairRendererBinding bind = _hairRenderers[ri];
+                if (bind.renderer != null && bind.originalSharedMaterials != null)
+                    bind.renderer.sharedMaterials = bind.originalSharedMaterials;
+            }
+
+            foreach (var kv in _hairMatClones)
+            {
+                Material clone = kv.Value != null ? kv.Value.runtimeClone : null;
+                if (clone != null)
+                {
+                    if (Application.isPlaying)
+                        Destroy(clone);
+                    else
+                        DestroyImmediate(clone);
+                }
+            }
+            _hairMatClones.Clear();
+        }
+
+        private void RefreshAllVisuals()
+        {
+            RefreshPresetGridVisuals(outfitPresetSlots, ActiveOutfitPresetIndex);
+            RefreshPresetGridVisuals(hairPresetSlots, ActiveHairPresetIndex);
+            RefreshPartChipVisuals(outfitPartChips, _outfitPartBindings, outfitChipRow1, outfitChipRow2);
+            RefreshPartChipVisuals(hairPartChips, _hairPartBindings, hairChipRow1, hairChipRow2);
+            RefreshBodyVariantVisuals();
+        }
+
+        private void RefreshPresetGridVisuals(PresetSlotRefs[] slots, int activeIdx)
+        {
+            if (slots == null) return;
+            for (int i = 0; i < slots.Length; i++)
+            {
+                PresetSlotRefs s = slots[i];
+                if (!s.isPopulated)
+                {
+                    if (s.button != null) s.button.interactable = false;
+                    if (s.background != null) s.background.color = slotEmptyBg;
+                    if (s.border != null) s.border.color = slotEmptyBorder;
+                    if (s.label != null) s.label.text = string.Empty;
+                }
+                else
+                {
+                    bool active = i == activeIdx;
+                    if (s.button != null) s.button.interactable = true;
+                    if (s.background != null) s.background.color = active ? slotActiveBg : slotInactiveBg;
+                    if (s.border != null) s.border.color = active ? slotActiveBorder : slotInactiveBorder;
+                    if (s.label != null) s.label.color = active ? slotActiveText : slotInactiveText;
+                }
+            }
+        }
+
+        private void RefreshPartChipVisuals(
+            PartChipRefs[] chips,
+            PartTargetGroup[] bindings,
+            RectTransform row1Rt,
+            RectTransform row2Rt)
+        {
+            if (chips == null) return;
+
+            bool hasCharacterBound = _targetCharacterRoot != null;
+            float usedRow1Width = 0f;
+            int row1Count = 0;
+            int row2Count = 0;
+
+            for (int i = 0; i < chips.Length; i++)
+            {
+                PartChipRefs c = chips[i];
+                if (c.root == null) continue;
+
+                // When unbound in standalone prefab preview, hide explicitly unequipped slots (tops, skirt, ahoge)
+                bool available = hasCharacterBound
+                    ? (bindings != null && i < bindings.Length && bindings[i] != null && bindings[i].targetObjects.Count > 0)
+                    : !IsDefaultUnequippedPartId(c.partId);
+
+                if (!available)
+                {
+                    // Completely hide unequipped part chips so they never appear in selection!
+                    c.root.SetActive(false);
+                    continue;
+                }
+
+                c.root.SetActive(true);
+                if (c.button != null) c.button.interactable = true;
+
+                // Auto-reflow visible chips cleanly across Row 1 and Row 2 without gaps
+                if (row1Rt != null && row2Rt != null)
+                {
+                    RectTransform chipRt = c.root.GetComponent<RectTransform>();
+                    float w = chipRt != null ? chipRt.sizeDelta.x : 84f;
+                    float needed = row1Count == 0 ? w : (usedRow1Width + chipRowSpacingPx + w);
+                    if (needed <= chipMaxRowWidthPx)
+                    {
+                        if (c.root.transform.parent != row1Rt)
+                            c.root.transform.SetParent(row1Rt, worldPositionStays: false);
+                        c.root.transform.SetSiblingIndex(row1Count);
+                        usedRow1Width = needed;
+                        row1Count++;
+                    }
+                    else
+                    {
+                        if (c.root.transform.parent != row2Rt)
+                            c.root.transform.SetParent(row2Rt, worldPositionStays: false);
+                        c.root.transform.SetSiblingIndex(row2Count);
+                        row2Count++;
+                    }
+                }
+
+                bool active = !hasCharacterBound || bindings[i].currentActive;
+                if (active)
+                {
+                    if (c.background != null) c.background.color = chipActiveBg;
+                    if (c.border != null) c.border.color = chipActiveBorder;
+                    if (c.label != null) c.label.color = chipActiveText;
+                }
+                else
+                {
+                    if (c.background != null) c.background.color = chipOffBg;
+                    if (c.border != null) c.border.color = chipOffBorder;
+                    if (c.label != null) c.label.color = chipOffText;
+                }
+            }
+
+            if (row2Rt != null)
+                row2Rt.gameObject.SetActive(row2Count > 0);
+        }
+
+        private static bool IsDefaultUnequippedPartId(string partId)
+        {
+            return string.Equals(partId, "tops", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(partId, "skirt", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(partId, "ahoge", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private void RefreshBodyVariantVisuals()
+        {
+            if (bodyVariantButtons == null) return;
+            int highlighted = _pendingBlackoutVariantIndex >= 0 ? _pendingBlackoutVariantIndex : ActiveBodyVariantIndex;
+            for (int i = 0; i < bodyVariantButtons.Length; i++)
+            {
+                bool active = i == highlighted;
+                BodyVariantButtonRefs b = bodyVariantButtons[i];
+                if (b.background != null) b.background.color = active ? slotActiveBg : slotInactiveBg;
+                if (b.border != null) b.border.color = active ? slotActiveBorder : slotInactiveBorder;
+                if (b.label != null) b.label.color = active ? slotActiveText : slotInactiveText;
+            }
+        }
+
+        private void BindListeners()
+        {
+            if (_listenersBound) return;
+            _listenersBound = true;
+
+            if (outfitPresetSlots != null)
+            {
+                for (int i = 0; i < outfitPresetSlots.Length; i++)
+                {
+                    int idx = i;
+                    if (outfitPresetSlots[i].button != null)
+                        outfitPresetSlots[i].button.onClick.AddListener(() => SelectOutfitPreset(idx));
+                }
+            }
+
+            if (outfitPartChips != null)
+            {
+                for (int i = 0; i < outfitPartChips.Length; i++)
+                {
+                    int idx = i;
+                    if (outfitPartChips[i].button != null)
+                        outfitPartChips[i].button.onClick.AddListener(() => ToggleOutfitPart(idx));
+                }
+            }
+
+            if (hairPresetSlots != null)
+            {
+                for (int i = 0; i < hairPresetSlots.Length; i++)
+                {
+                    int idx = i;
+                    if (hairPresetSlots[i].button != null)
+                        hairPresetSlots[i].button.onClick.AddListener(() => SelectHairPreset(idx));
+                }
+            }
+
+            if (hairPartChips != null)
+            {
+                for (int i = 0; i < hairPartChips.Length; i++)
+                {
+                    int idx = i;
+                    if (hairPartChips[i].button != null)
+                        hairPartChips[i].button.onClick.AddListener(() => ToggleHairPart(idx));
+                }
+            }
+
+            if (bodyVariantButtons != null)
+            {
+                for (int i = 0; i < bodyVariantButtons.Length; i++)
+                {
+                    int idx = i;
+                    if (bodyVariantButtons[i].button != null)
+                        bodyVariantButtons[i].button.onClick.AddListener(() => SelectBodyVariant(idx, allowBlackout: true));
+                }
+            }
+
+            if (hairColorWheel != null)
+                hairColorWheel.OnHairHsvChanged += HandleWheelHsvChanged;
+        }
+
+#if UNITY_EDITOR
+        public void EditorBindReferences(
+            PresetSlotRefs[] outfitSlots,
+            PartChipRefs[] outfitChips,
+            RectTransform outfitRow1,
+            RectTransform outfitRow2,
+            PresetSlotRefs[] hairSlots,
+            PartChipRefs[] hairChips,
+            RectTransform hairRow1,
+            RectTransform hairRow2,
+            BodyVariantButtonRefs[] bodyBtns,
+            HairColorWheelControl wheel)
+        {
+            outfitPresetSlots = outfitSlots;
+            outfitPartChips = outfitChips;
+            outfitChipRow1 = outfitRow1;
+            outfitChipRow2 = outfitRow2;
+            hairPresetSlots = hairSlots;
+            hairPartChips = hairChips;
+            hairChipRow1 = hairRow1;
+            hairChipRow2 = hairRow2;
+            bodyVariantButtons = bodyBtns;
+            hairColorWheel = wheel;
+        }
+#endif
+    }
+}

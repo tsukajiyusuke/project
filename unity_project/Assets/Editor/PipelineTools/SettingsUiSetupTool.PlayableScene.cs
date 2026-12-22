@@ -48,6 +48,8 @@ namespace VRGame.Editor.PipelineTools
 
             try
             {
+                if (!diagnoseOnly)
+                    GraftDefaultCostumePartsToMilltinaBase();
                 if (rebuildUi && !diagnoseOnly)
                     BuildSettingsUiAssetsAndPrefab(DefaultFontsFolder, DefaultSpritesFolder, DefaultConfigPath, uiPrefab);
 
@@ -501,6 +503,7 @@ namespace VRGame.Editor.PipelineTools
             // Verify Lap M1..M7 partner legs locked to Motion 1
             var seizaPartner = anim.GetComponent<SeizaSupinePartnerController>();
             bool lapLegsLockedM1Ok = seizaPartner != null && seizaPartner.lockPartnerLegsToMotion1;
+            bool characterTabRuntimeOk = VerifyCharacterTabRuntimeInScene(menuCtrl, anim.gameObject);
 
             // Verify PC mode places Settings UI large on the left side without TopGripBar
             bool pcLeftLargeUiOk = false;
@@ -530,6 +533,7 @@ namespace VRGame.Editor.PipelineTools
                 smoothBlendOk &&
                 faderOk &&
                 lapLegsLockedM1Ok &&
+                characterTabRuntimeOk &&
                 pcLeftLargeUiOk &&
                 hasXrUiInputModule &&
                 xrInputEnabled &&
@@ -595,6 +599,7 @@ namespace VRGame.Editor.PipelineTools
                 $"\"matsTotal\":{matsTotal}," +
                 $"\"errShaders\":{errShaders}," +
                 $"\"hasXrUiInputModule\":{(hasXrUiInputModule ? "true" : "false")}," +
+                $"\"characterTabRuntimeOk\":{(characterTabRuntimeOk ? "true" : "false")}," +
                 $"\"xrInputEnabled\":{(xrInputEnabled ? "true" : "false")}," +
                 $"\"mouseInputEnabled\":{(mouseInputEnabled ? "true" : "false")}," +
                 $"\"hasVrTrackedRaycaster\":{(hasTrackedRaycaster ? "true" : "false")}," +
@@ -1044,7 +1049,10 @@ namespace VRGame.Editor.PipelineTools
                         handRig.forcePlayModeCacheForTest = true;
                         menuCtrl.SetBpm(70f);
                         menuCtrl.SelectScene(2, applyDefaultMotion: false);
-                        menuCtrl.SelectMotionSlot(0); // Start from Lap M1 so transition ramps w: 0 -> 1 into Lap M6!
+                        // Warm up Mono JIT for both transition and settled branches in cold -diagnoseOnly batchmode
+                        menuCtrl.SelectMotionSlot(5);
+                        for (int j = 0; j < 25; j++) StepFrame();
+                        menuCtrl.SelectMotionSlot(0); // Return to Lap M1 so timed transition ramps w: 0 -> 1 into Lap M6!
                         for (int w = 0; w < 15; w++) StepFrame();
                         menuCtrl.SelectMotionSlot(5); // Enter Lap M6 (ForearmCradleHug)
                         var sw = new System.Diagnostics.Stopwatch();

@@ -37,7 +37,9 @@ namespace VRGame.Editor.PipelineTools
             " !?+-*/=.:,;()[]{}<>%#&@_~|・ー〜「」『』【】（）" +
             "シーンモーション自動遷移キャラクター環境設定選択膝立ち上四つん這い仰向け" +
             "再生速度リセット左スティック押し込みで閉じる準備中デザイン確定後実装予定" +
-            "通常外部掴み標準速一時停止体型表情音声視点操作";
+            "通常外部掴み標準速一時停止体型表情音声視点操作" +
+            "衣装髪色パーツデフォルトトップススカートインナーソックスシューズ" +
+            "リボンチョーカーカフスベルトアクセ前サイド後れ毛テールアホヘアピン飾り";
 
         private static readonly string[] TabLabels =
         {
@@ -72,6 +74,8 @@ namespace VRGame.Editor.PipelineTools
             public Sprite panelBorder;
             public Sprite pillFill;
             public Sprite pillBorder;
+            public Sprite chipFill;
+            public Sprite chipBorder;
             public Sprite buttonFill;
             public Sprite buttonBorder;
             public Sprite playCircle;
@@ -79,12 +83,120 @@ namespace VRGame.Editor.PipelineTools
             public Sprite circleBadge;
             public Sprite gaugeDialArc;
             public Sprite gaugeNeedle;
+            public Sprite colorWheelRing;
+            public Sprite colorPickerCursor;
         }
 
         [MenuItem("Tools/VR Pipeline/Workflow D/Step 1 - Build Settings UI Assets & Prefab")]
         public static void BuildSettingsUiAssetsAndPrefabMenu()
         {
             BuildSettingsUiAssetsAndPrefab(DefaultFontsFolder, DefaultSpritesFolder, DefaultConfigPath, DefaultPrefabPath);
+        }
+
+        public static void InspectCharacterAppearanceAssetsBatch()
+        {
+            string charPath = GetArg("-characterPrefab", "Assets/GameCharacters/Milltina/Milltina_NoBra_Big100_Cow100.prefab");
+            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(charPath);
+            if (prefab == null)
+            {
+                Debug.LogError($"CHAR_INSPECT_ERROR: Missing {charPath}");
+                EditorApplication.Exit(1);
+                return;
+            }
+
+            var renderers = prefab.GetComponentsInChildren<Renderer>(true);
+            var matSeen = new HashSet<Material>();
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                Renderer r = renderers[i];
+                if (r == null) continue;
+                var matNames = new List<string>();
+                foreach (var m in r.sharedMaterials)
+                {
+                    if (m != null)
+                    {
+                        matNames.Add($"{m.name}({(m.shader != null ? m.shader.name : "null")})");
+                        matSeen.Add(m);
+                    }
+                }
+                string bsSummary = "";
+                if (r is SkinnedMeshRenderer smr && smr.sharedMesh != null)
+                {
+                    int bc = smr.sharedMesh.blendShapeCount;
+                    var bsList = new List<string>();
+                    for (int b = 0; b < bc; b++)
+                    {
+                        string bn = smr.sharedMesh.GetBlendShapeName(b);
+                        if (bn.IndexOf("hair", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            bn.IndexOf("cloth", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            bn.IndexOf("bra", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            bn.IndexOf("ear", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            bn.IndexOf("tail", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            bn.IndexOf("off", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            bn.IndexOf("on", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            bsList.Add($"{bn}={smr.GetBlendShapeWeight(b):F0}");
+                        }
+                    }
+                    bsSummary = $"totalBS={bc} filtered=[{string.Join(", ", bsList)}]";
+                }
+                Debug.Log($"CHAR_INSPECT_RENDERER[{i}]: go='{r.gameObject.name}' active={r.gameObject.activeSelf} enabled={r.enabled} type={r.GetType().Name} mats=[{string.Join(", ", matNames)}] {bsSummary}");
+            }
+
+            foreach (var m in matSeen)
+            {
+                if (m == null || m.shader == null) continue;
+                if (m.name.IndexOf("Hair", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                int pc = ShaderUtil.GetPropertyCount(m.shader);
+                var props = new List<string>();
+                for (int p = 0; p < pc; p++)
+                {
+                    var pt = ShaderUtil.GetPropertyType(m.shader, p);
+                    string pn = ShaderUtil.GetPropertyName(m.shader, p);
+                    if (pt == ShaderUtil.ShaderPropertyType.Color ||
+                        pn.IndexOf("HSV", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        pn.IndexOf("Color", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        if (pt == ShaderUtil.ShaderPropertyType.Color)
+                        {
+                            Color c = m.GetColor(pn);
+                            props.Add($"{pn}=({c.r:F3},{c.g:F3},{c.b:F3},{c.a:F3})");
+                        }
+                        else if (pt == ShaderUtil.ShaderPropertyType.Vector)
+                        {
+                            Vector4 v = m.GetVector(pn);
+                            props.Add($"{pn}=({v.x:F3},{v.y:F3},{v.z:F3},{v.w:F3})");
+                        }
+                    }
+                }
+                Texture mainTex = m.HasProperty("_MainTex") ? m.GetTexture("_MainTex") : null;
+                string texPath = mainTex != null ? AssetDatabase.GetAssetPath(mainTex) : "none";
+                string texMean = "";
+                if (mainTex is Texture2D t2d && !string.IsNullOrEmpty(texPath))
+                {
+                    string fullTex = Path.GetFullPath(Path.Combine(Application.dataPath, "..", texPath));
+                    if (File.Exists(fullTex))
+                    {
+                        var raw = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+                        if (raw.LoadImage(File.ReadAllBytes(fullTex)))
+                        {
+                            Color32[] px = raw.GetPixels32();
+                            double sr = 0, sg = 0, sb = 0; int cnt = 0;
+                            for (int k = 0; k < px.Length; k += 16)
+                            {
+                                if (px[k].a < 128) continue;
+                                sr += px[k].r; sg += px[k].g; sb += px[k].b; cnt++;
+                            }
+                            if (cnt > 0)
+                                texMean = $" meanRGB=({sr / (255.0 * cnt):F3},{sg / (255.0 * cnt):F3},{sb / (255.0 * cnt):F3})";
+                        }
+                        UnityEngine.Object.DestroyImmediate(raw);
+                    }
+                }
+                Debug.Log($"CHAR_INSPECT_HAIRMAT: mat='{m.name}' shader='{m.shader.name}' mainTex='{texPath}'{texMean} props=[{string.Join(", ", props)}]");
+            }
+            Debug.Log("RESULT_JSON:{\"ok\":true}");
+            EditorApplication.Exit(0);
         }
 
         public static void BuildSettingsUiAssetsAndPrefabBatch()
@@ -236,6 +348,8 @@ namespace VRGame.Editor.PipelineTools
             // Pill sprite matches 54px tab height with 2px outer inset & 24px vertical 9-slice border (24+24=48 <= 54px) -> zero vertical border clipping!
             s.pillFill = WriteRoundedRectSprite($"{folder}/UI_PillFill.png", 128, 56, 25f, 0f, fillOnly: true, borderSliceX: 29, borderSliceY: 24, outerInsetPx: 2.0f);
             s.pillBorder = WriteRoundedRectSprite($"{folder}/UI_PillBorder.png", 128, 56, 25f, 3.0f, fillOnly: false, borderSliceX: 29, borderSliceY: 24, outerInsetPx: 2.0f);
+            s.chipFill = WriteRoundedRectSprite($"{folder}/UI_ChipFill.png", 96, 34, 15f, 0f, fillOnly: true, borderSliceX: 18, borderSliceY: 14, outerInsetPx: 1.5f);
+            s.chipBorder = WriteRoundedRectSprite($"{folder}/UI_ChipBorder.png", 96, 34, 15f, 2.2f, fillOnly: false, borderSliceX: 18, borderSliceY: 14, outerInsetPx: 1.5f);
             s.buttonFill = WriteRoundedRectSprite($"{folder}/UI_ButtonFill.png", 128, 64, 15f, 0f, fillOnly: true, borderSliceX: 22, borderSliceY: 20, outerInsetPx: 1.5f);
             s.buttonBorder = WriteRoundedRectSprite($"{folder}/UI_ButtonBorder.png", 128, 64, 15f, 2.6f, fillOnly: false, borderSliceX: 22, borderSliceY: 20, outerInsetPx: 1.5f);
             s.playCircle = WritePlayCircleSprite($"{folder}/UI_PlayCircleIcon.png", 64);
@@ -243,6 +357,8 @@ namespace VRGame.Editor.PipelineTools
             s.circleBadge = WriteCircleBadgeSprite($"{folder}/UI_CircleBadge.png", 64);
             s.gaugeDialArc = WriteGaugeDialArcSprite($"{folder}/UI_GaugeDialArc.png", 640, 360);
             s.gaugeNeedle = WriteGaugeNeedleSprite($"{folder}/UI_GaugeNeedle.png", 96, 280);
+            s.colorWheelRing = WriteColorWheelRingSprite($"{folder}/UI_ColorWheelRing.png", 512);
+            s.colorPickerCursor = WriteColorPickerCursorSprite($"{folder}/UI_ColorPickerCursor.png", 48);
             return s;
         }
 
@@ -755,16 +871,19 @@ namespace VRGame.Editor.PipelineTools
                 contentRt.offsetMin = new Vector2(55f, 64f);
                 contentRt.offsetMax = new Vector2(-55f, -158f);
 
-                // Create 4 Tab Pages
+                // Create 4 Tab Pages (Tab 0 = シーン・モーション, Tab 2 = キャラクター, Tabs 1 & 3 = placeholders)
                 GameObject[] tabPages = new GameObject[4];
                 tabPages[0] = CreateRect("Page_SceneMotion", contentGo.transform);
                 StretchFull(tabPages[0].GetComponent<RectTransform>());
 
-                for (int t = 1; t < 4; t++)
-                {
-                    tabPages[t] = CreatePlaceholderTabPage(contentGo.transform, $"Page_Tab{t}", TabLabels[t], fontBold, fontMedium);
-                    tabPages[t].SetActive(false);
-                }
+                tabPages[1] = CreatePlaceholderTabPage(contentGo.transform, "Page_Tab1", TabLabels[1], fontBold, fontMedium);
+                tabPages[1].SetActive(false);
+
+                tabPages[2] = BuildCharacterTabPage(contentGo.transform, root, fontBold, fontMedium, sprites, out CharacterAppearanceController characterAppearance);
+                tabPages[2].SetActive(false);
+
+                tabPages[3] = CreatePlaceholderTabPage(contentGo.transform, "Page_Tab3", TabLabels[3], fontBold, fontMedium);
+                tabPages[3].SetActive(false);
 
                 // Wire 4 Top Tab Buttons (children of TabsRow only!)
                 var tabRefs = new SettingsMenuController.TabSlotRefs[4];
@@ -1174,7 +1293,7 @@ namespace VRGame.Editor.PipelineTools
                 bpmGauge.EditorBindReferences(dialHubRt, needleRt, bpmValueTxt, bpmUnitTxt, resetBtn, tickLabels);
                 bpmGauge.ConfigureRange(catalog.minBpm, catalog.maxBpm, catalog.defaultBpm, catalog.snapStepBpm, catalog.scrollStepBpm);
 
-                controller.EditorBindReferences(catalog, tabRefs, sceneBtnRefs, motionBtnRefs, bpmGauge);
+                controller.EditorBindReferences(catalog, tabRefs, sceneBtnRefs, motionBtnRefs, bpmGauge, characterAppearance);
                 controller.InitializeState();
 
                 inputPlacement.EditorBindReferences(
@@ -1354,11 +1473,12 @@ namespace VRGame.Editor.PipelineTools
                 int tabRowChildCount = tabsRow != null ? tabsRow.childCount : -1;
                 var gripHandleComp = instance.GetComponentInChildren<SettingsMenuGripHandle>(true);
                 bool hasGripHandle = gripHandleComp != null && gripHandleComp.GetComponent<BoxCollider>() != null;
-                bool layoutOk = tabRowChildCount == 4 && hasGripHandle;
+                bool charTabOk = VerifyCharacterTabOnPrefab(instance);
+                bool layoutOk = tabRowChildCount == 4 && hasGripHandle && charTabOk;
                 bool allOk = tabsOk && scenesOk && bpmOk && fontsOk && raycastersOk && layoutOk;
 
                 Debug.Log(
-                    $"SETTINGS_UI_DIAG: VERIFY allOk={allOk} tabsOk={tabsOk} tabRowChildren={tabRowChildCount} hasGripHandle={hasGripHandle} scenesOk={scenesOk} " +
+                    $"SETTINGS_UI_DIAG: VERIFY allOk={allOk} tabsOk={tabsOk} charTabOk={charTabOk} tabRowChildren={tabRowChildCount} hasGripHandle={hasGripHandle} scenesOk={scenesOk} " +
                     $"sceneMotionCounts=[{string.Join(",", actualCounts)}] totalStates={catalog.GetTotalMotionCount()} " +
                     $"bpmSpeeds=(0->{speedAt0:F2},120->{speedAt120:F2},clamp240->{clampedMaxBpm:F0}BPM/{speedAt140:F2}x,reset->{bpmAfterReset:F0}BPM/{speedAfterReset:F2}x) " +
                     $"fontsOk={fontsOk} raycasters=(VR:{hasTrackedRaycaster},PC:{hasGraphicRaycaster})");
@@ -1452,6 +1572,15 @@ namespace VRGame.Editor.PipelineTools
             ctrl.SelectScene(sceneIndex, applyDefaultMotion: false);
             ctrl.SelectMotionSlot(motionSlotIndex);
             ctrl.SetBpm(bpm);
+
+            if (tabIndex == 2 && ctrl.CharacterAppearance != null)
+            {
+                float previewHue = ParseFloatArg("-hairHue", 0.56f);
+                float previewSat = ParseFloatArg("-hairSat", 0.35f);
+                float previewVal = ParseFloatArg("-hairVal", 0.85f);
+                bool previewDef = string.Equals(GetArg("-hairDefault", "false"), "true", StringComparison.OrdinalIgnoreCase);
+                ctrl.CharacterAppearance.SetHairColorHsv(previewHue, previewSat, previewVal, isDefault: previewDef);
+            }
 
             // Force all layout groups & dynamic Japanese TMP SDF glyph rasterization before camera render
             Canvas canvas = instance.GetComponentInChildren<Canvas>(true);

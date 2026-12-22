@@ -600,6 +600,13 @@ namespace VRGame.SoftBody
             CurrentUnderLiftMeters = targetUnderLiftMeters;
         }
 
+        public void SnapAllWeightsAndTargetsNow()
+        {
+            CurrentBodyFitWeight = targetBodyFitWeight;
+            CurrentSelfGrabWeight = targetSelfGrabWeight;
+            SnapInteractionTargetsNow();
+        }
+
         public void RegisterSupineFloorGuardOwner(UnityEngine.Object owner)
         {
             if (owner != null) _supineFloorGuardOwners.Add(owner);

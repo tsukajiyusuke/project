@@ -358,10 +358,16 @@ namespace VRGame.SoftBody
             _extraLateralSqueeze = Mathf.Clamp(lateralSqueeze, 0f, 0.28f);
         }
 
+        private bool _hasCanonicalBaseBreastPose;
+        private Vector3 _canonicalBasePosL, _canonicalBasePosR;
+        private Quaternion _canonicalBaseRotL = Quaternion.identity, _canonicalBaseRotR = Quaternion.identity;
+        private Vector3 _canonicalBaseScaleL = Vector3.one, _canonicalBaseScaleR = Vector3.one;
+
         private void Awake()
         {
             if (characterRoot == null) characterRoot = transform;
             EnsurePreset();
+            EnsureCanonicalBaseBreastPose();
             InitializeState();
             ApplyBodyShape();
         }
@@ -391,16 +397,85 @@ namespace VRGame.SoftBody
             }
         }
 
+        private void EnsureCanonicalBaseBreastPose()
+        {
+            if (_hasCanonicalBaseBreastPose || breastLeft == null || breastRight == null)
+                return;
+
+            Vector3 curPosL = _stateL.initialized ? _stateL.restLocalPos : breastLeft.localPosition;
+            Vector3 curPosR = _stateR.initialized ? _stateR.restLocalPos : breastRight.localPosition;
+            Quaternion curRotL = _stateL.initialized ? _stateL.restLocalRot : breastLeft.localRotation;
+            Quaternion curRotR = _stateR.initialized ? _stateR.restLocalRot : breastRight.localRotation;
+            Vector3 curScaleL = _stateL.initialized ? _stateL.restLocalScale : breastLeft.localScale;
+            Vector3 curScaleR = _stateR.initialized ? _stateR.restLocalScale : breastRight.localScale;
+
+            // Detect if PlusXL (1.40, 1.20, 1.40) transform was already baked onto the prefab bones
+            if (curScaleL.x > 1.25f)
+            {
+                _canonicalBasePosL = curPosL - new Vector3(-0.004f, -0.008f, 0f);
+                _canonicalBasePosR = curPosR - new Vector3(+0.004f, -0.008f, 0f);
+                _canonicalBaseRotL = Quaternion.Inverse(Quaternion.Euler(14.5f, -12.5f, 0f)) * curRotL;
+                _canonicalBaseRotR = Quaternion.Inverse(Quaternion.Euler(14.5f, +12.5f, 0f)) * curRotR;
+                _canonicalBaseScaleL = new Vector3(curScaleL.x / 1.40f, curScaleL.y / 1.20f, curScaleL.z / 1.40f);
+                _canonicalBaseScaleR = new Vector3(curScaleR.x / 1.40f, curScaleR.y / 1.20f, curScaleR.z / 1.40f);
+            }
+            else
+            {
+                _canonicalBasePosL = curPosL;
+                _canonicalBasePosR = curPosR;
+                _canonicalBaseRotL = curRotL;
+                _canonicalBaseRotR = curRotR;
+                _canonicalBaseScaleL = curScaleL;
+                _canonicalBaseScaleR = curScaleR;
+            }
+
+            _hasCanonicalBaseBreastPose = true;
+        }
+
         public void SetBodyShape(MilltinaNoBraBodyShape newShape, bool reinitializeRest = false)
         {
+            EnsureCanonicalBaseBreastPose();
+
+            if (_hasCanonicalBaseBreastPose && breastLeft != null && breastRight != null)
+            {
+                if (newShape == MilltinaNoBraBodyShape.NoBra_Big100_Cow100_PlusXL)
+                {
+                    breastLeft.localPosition = _canonicalBasePosL + new Vector3(-0.004f, -0.008f, 0f);
+                    breastRight.localPosition = _canonicalBasePosR + new Vector3(+0.004f, -0.008f, 0f);
+                    breastLeft.localRotation = Quaternion.Euler(14.5f, -12.5f, 0f) * _canonicalBaseRotL;
+                    breastRight.localRotation = Quaternion.Euler(14.5f, +12.5f, 0f) * _canonicalBaseRotR;
+                    breastLeft.localScale = Vector3.Scale(_canonicalBaseScaleL, new Vector3(1.40f, 1.20f, 1.40f));
+                    breastRight.localScale = Vector3.Scale(_canonicalBaseScaleR, new Vector3(1.40f, 1.20f, 1.40f));
+                    if (springProxyLeft != null && springProxyLeft.childCount > 0)
+                        springProxyLeft.GetChild(0).localPosition = new Vector3(0f, 0f, 0.180f);
+                    if (springProxyRight != null && springProxyRight.childCount > 0)
+                        springProxyRight.GetChild(0).localPosition = new Vector3(0f, 0f, 0.180f);
+                }
+                else
+                {
+                    breastLeft.localPosition = _canonicalBasePosL;
+                    breastRight.localPosition = _canonicalBasePosR;
+                    breastLeft.localRotation = _canonicalBaseRotL;
+                    breastRight.localRotation = _canonicalBaseRotR;
+                    breastLeft.localScale = _canonicalBaseScaleL;
+                    breastRight.localScale = _canonicalBaseScaleR;
+                    if (springProxyLeft != null && springProxyLeft.childCount > 0)
+                        springProxyLeft.GetChild(0).localPosition = new Vector3(0f, 0f, 0.151f);
+                    if (springProxyRight != null && springProxyRight.childCount > 0)
+                        springProxyRight.GetChild(0).localPosition = new Vector3(0f, 0f, 0.151f);
+                }
+            }
+
             bodyShape = newShape;
             rigTuning = BodyShapeRigTuning.CreateDefault(newShape);
+            InitializeState();
             ApplyBodyShape();
             SyncSpringBoneFromPreset();
             SyncSurfaceColliders();
-            if (reinitializeRest && Application.isPlaying)
+            if (reinitializeRest)
             {
                 ResetSimulationState();
+                ResetMotionTransitionState(clearPreseeded: true);
             }
         }
 
