@@ -39,7 +39,8 @@ namespace VRGame.Editor.PipelineTools
             "再生速度リセット左スティック押し込みで閉じる準備中デザイン確定後実装予定" +
             "通常外部掴み標準速一時停止体型表情音声視点操作" +
             "衣装髪色パーツデフォルトトップススカートインナーソックスシューズ" +
-            "リボンチョーカーカフスベルトアクセ前サイド後れ毛テールアホヘアピン飾り";
+            "リボンチョーカーカフスベルトアクセ前サイド後れ毛テールアホヘアピン飾り" +
+            "×プレイリストループシャッフルを追加選択中のなし速度範囲最高への到達時間秒移行ま字カーブ徐々に後半急階段式一定減閉";
 
         private static readonly string[] TabLabels =
         {
@@ -85,6 +86,9 @@ namespace VRGame.Editor.PipelineTools
             public Sprite gaugeNeedle;
             public Sprite colorWheelRing;
             public Sprite colorPickerCursor;
+            public Sprite rangeSliderThumb;
+            public Sprite dashedButtonBorder;
+            public Sprite arrowRightIcon;
         }
 
         [MenuItem("Tools/VR Pipeline/Workflow D/Step 1 - Build Settings UI Assets & Prefab")]
@@ -247,7 +251,7 @@ namespace VRGame.Editor.PipelineTools
 
             // 2. Procedural crisp UI sprites
             UiSprites sprites = GenerateAllUiSprites(spritesFolder);
-            Debug.Log($"SETTINGS_UI_DIAG: Generated 11 procedural anti-aliased UI sprites in {spritesFolder}");
+            Debug.Log($"SETTINGS_UI_DIAG: Generated 18 procedural anti-aliased UI sprites in {spritesFolder}");
 
             // 3. Data-driven 5-scene / 21-state catalog
             SettingsUiSceneCatalog catalog = EnsureSceneCatalog(configPath);
@@ -359,6 +363,9 @@ namespace VRGame.Editor.PipelineTools
             s.gaugeNeedle = WriteGaugeNeedleSprite($"{folder}/UI_GaugeNeedle.png", 96, 280);
             s.colorWheelRing = WriteColorWheelRingSprite($"{folder}/UI_ColorWheelRing.png", 512);
             s.colorPickerCursor = WriteColorPickerCursorSprite($"{folder}/UI_ColorPickerCursor.png", 48);
+            s.rangeSliderThumb = WriteRangeSliderThumbSprite($"{folder}/UI_RangeSliderThumb.png", 48);
+            s.dashedButtonBorder = WriteDashedRoundedBorderSprite($"{folder}/UI_DashedButtonBorder.png", 198, 48, 14f, 2.0f);
+            s.arrowRightIcon = WriteArrowRightIconSprite($"{folder}/UI_ArrowRightIcon.png", 32);
             return s;
         }
 
@@ -871,12 +878,12 @@ namespace VRGame.Editor.PipelineTools
                 contentRt.offsetMin = new Vector2(55f, 64f);
                 contentRt.offsetMax = new Vector2(-55f, -158f);
 
-                // Create 4 Tab Pages (Tab 0 = シーン・モーション, Tab 2 = キャラクター, Tabs 1 & 3 = placeholders)
+                // Create 4 Tab Pages (Tab 0 = シーン・モーション, Tab 1 = 自動遷移, Tab 2 = キャラクター, Tab 3 = placeholder)
                 GameObject[] tabPages = new GameObject[4];
                 tabPages[0] = CreateRect("Page_SceneMotion", contentGo.transform);
                 StretchFull(tabPages[0].GetComponent<RectTransform>());
 
-                tabPages[1] = CreatePlaceholderTabPage(contentGo.transform, "Page_Tab1", TabLabels[1], fontBold, fontMedium);
+                tabPages[1] = BuildAutoTransitionTabPage(contentGo.transform, root, controller, fontBold, fontMedium, sprites, out AutoTransitionController autoTransition);
                 tabPages[1].SetActive(false);
 
                 tabPages[2] = BuildCharacterTabPage(contentGo.transform, root, fontBold, fontMedium, sprites, out CharacterAppearanceController characterAppearance);
@@ -1293,7 +1300,7 @@ namespace VRGame.Editor.PipelineTools
                 bpmGauge.EditorBindReferences(dialHubRt, needleRt, bpmValueTxt, bpmUnitTxt, resetBtn, tickLabels);
                 bpmGauge.ConfigureRange(catalog.minBpm, catalog.maxBpm, catalog.defaultBpm, catalog.snapStepBpm, catalog.scrollStepBpm);
 
-                controller.EditorBindReferences(catalog, tabRefs, sceneBtnRefs, motionBtnRefs, bpmGauge, characterAppearance);
+                controller.EditorBindReferences(catalog, tabRefs, sceneBtnRefs, motionBtnRefs, bpmGauge, characterAppearance, autoTransition);
                 controller.InitializeState();
 
                 inputPlacement.EditorBindReferences(
@@ -1474,11 +1481,12 @@ namespace VRGame.Editor.PipelineTools
                 var gripHandleComp = instance.GetComponentInChildren<SettingsMenuGripHandle>(true);
                 bool hasGripHandle = gripHandleComp != null && gripHandleComp.GetComponent<BoxCollider>() != null;
                 bool charTabOk = VerifyCharacterTabOnPrefab(instance);
-                bool layoutOk = tabRowChildCount == 4 && hasGripHandle && charTabOk;
+                bool autoTabOk = VerifyAutoTransitionTabOnPrefab(instance);
+                bool layoutOk = tabRowChildCount == 4 && hasGripHandle && charTabOk && autoTabOk;
                 bool allOk = tabsOk && scenesOk && bpmOk && fontsOk && raycastersOk && layoutOk;
 
                 Debug.Log(
-                    $"SETTINGS_UI_DIAG: VERIFY allOk={allOk} tabsOk={tabsOk} charTabOk={charTabOk} tabRowChildren={tabRowChildCount} hasGripHandle={hasGripHandle} scenesOk={scenesOk} " +
+                    $"SETTINGS_UI_DIAG: VERIFY allOk={allOk} tabsOk={tabsOk} autoTabOk={autoTabOk} charTabOk={charTabOk} tabRowChildren={tabRowChildCount} hasGripHandle={hasGripHandle} scenesOk={scenesOk} " +
                     $"sceneMotionCounts=[{string.Join(",", actualCounts)}] totalStates={catalog.GetTotalMotionCount()} " +
                     $"bpmSpeeds=(0->{speedAt0:F2},120->{speedAt120:F2},clamp240->{clampedMaxBpm:F0}BPM/{speedAt140:F2}x,reset->{bpmAfterReset:F0}BPM/{speedAfterReset:F2}x) " +
                     $"fontsOk={fontsOk} raycasters=(VR:{hasTrackedRaycaster},PC:{hasGraphicRaycaster})");
@@ -1572,6 +1580,19 @@ namespace VRGame.Editor.PipelineTools
             ctrl.SelectScene(sceneIndex, applyDefaultMotion: false);
             ctrl.SelectMotionSlot(motionSlotIndex);
             ctrl.SetBpm(bpm);
+
+            if (tabIndex == 1 && ctrl.AutoTransition != null)
+            {
+                int previewCurve = ParseIntArg("-curveIndex", 0);
+                bool previewAutoOn = string.Equals(GetArg("-autoOn", "true"), "true", StringComparison.OrdinalIgnoreCase);
+                bool previewDecelOn = string.Equals(GetArg("-decelOn", "true"), "true", StringComparison.OrdinalIgnoreCase);
+                bool previewPicker = string.Equals(GetArg("-pickerOpen", "false"), "true", StringComparison.OrdinalIgnoreCase);
+                ctrl.AutoTransition.SetSelectedCurveType((SpeedCurveType)Mathf.Clamp(previewCurve, 0, SpeedCurveGraphControl.CurveTypeCount - 1));
+                ctrl.AutoTransition.SetSelectedDecelerateAfterPeak(previewDecelOn);
+                ctrl.AutoTransition.SetAutoTransitionEnabled(previewAutoOn, deterministicMidpoint: true);
+                if (previewPicker)
+                    ctrl.AutoTransition.OpenMotionPicker();
+            }
 
             if (tabIndex == 2 && ctrl.CharacterAppearance != null)
             {

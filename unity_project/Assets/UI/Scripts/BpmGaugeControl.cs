@@ -69,14 +69,14 @@ namespace VRGame.UI
             SetBpm(Mathf.Clamp(currentBpm, minBpm, maxBpm), notify: false);
         }
 
-        public void SetBpm(float bpm, bool notify = true)
+        public void SetBpm(float bpm, bool notify = true, bool snap = true)
         {
             float clamped = Mathf.Clamp(bpm, minBpm, maxBpm);
-            if (snapStepBpm > 0.01f)
+            if (snap && snapStepBpm > 0.01f)
                 clamped = Mathf.Round(clamped / snapStepBpm) * snapStepBpm;
             clamped = Mathf.Clamp(clamped, minBpm, maxBpm);
 
-            bool changed = !Mathf.Approximately(currentBpm, clamped);
+            bool changed = Mathf.Abs(currentBpm - clamped) > 1e-4f;
             currentBpm = clamped;
             ApplyVisuals();
 

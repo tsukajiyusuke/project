@@ -75,6 +75,7 @@ namespace VRGame.UI
         [SerializeField] private MotionButtonRefs[] motionButtons = Array.Empty<MotionButtonRefs>();
         [SerializeField] private BpmGaugeControl bpmGauge;
         [SerializeField] private CharacterAppearanceController characterAppearance;
+        [SerializeField] private AutoTransitionController autoTransition;
 
         [Header("Visual Theme (Dark Frosted Glass + Champagne Gold)")]
         [SerializeField] private Color tabActiveBg = new Color(0.15f, 0.14f, 0.11f, 0.96f);
@@ -108,6 +109,7 @@ namespace VRGame.UI
         public Animator TargetAnimator => targetAnimator;
         public CharacterFaceExpressionController TargetFaceController => targetFaceController;
         public CharacterAppearanceController CharacterAppearance => characterAppearance;
+        public AutoTransitionController AutoTransition => autoTransition;
         public SceneTransitionFader SceneFader => sceneFader;
         public PartnerEyeViewpointController EyeViewpoint => eyeViewpoint;
         public MotionTransitionPoseBlender MotionPoseBlender => motionPoseBlender;
@@ -212,6 +214,9 @@ namespace VRGame.UI
                         characterAppearance.BindCharacter(targetAnimator.gameObject);
                 }
 
+                if (autoTransition == null)
+                    autoTransition = GetComponent<AutoTransitionController>();
+
                 if (catalog != null && bpmGauge != null)
                 {
                     bpmGauge.ConfigureRange(
@@ -241,6 +246,9 @@ namespace VRGame.UI
                 {
                     ApplyCurrentSpeedToAnimator();
                 }
+
+                if (autoTransition != null)
+                    autoTransition.InitializeState();
             }
             finally
             {
@@ -417,7 +425,23 @@ namespace VRGame.UI
         {
             if (bpmGauge != null)
             {
-                bpmGauge.SetBpm(bpm, notify: true);
+                bpmGauge.SetBpm(bpm, notify: true, snap: true);
+            }
+            else
+            {
+                HandleBpmChanged(bpm);
+            }
+        }
+
+        /// <summary>
+        /// Updates BPM and Animator MotionSpeed with continuous floating-point precision
+        /// (used by AutoTransitionController so smooth curve acceleration has zero 1-BPM stair-stepping).
+        /// </summary>
+        public void SetBpmContinuous(float bpm)
+        {
+            if (bpmGauge != null)
+            {
+                bpmGauge.SetBpm(bpm, notify: true, snap: false);
             }
             else
             {
@@ -603,7 +627,8 @@ namespace VRGame.UI
             SceneButtonRefs[] sceneBtnRefs,
             MotionButtonRefs[] motionBtnRefs,
             BpmGaugeControl gauge,
-            CharacterAppearanceController appearance = null)
+            CharacterAppearanceController appearance = null,
+            AutoTransitionController autoTrans = null)
         {
             catalog = sceneCatalog;
             tabs = tabRefs;
@@ -611,6 +636,7 @@ namespace VRGame.UI
             motionButtons = motionBtnRefs;
             bpmGauge = gauge;
             characterAppearance = appearance;
+            autoTransition = autoTrans;
         }
 #endif
     }

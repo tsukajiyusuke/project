@@ -1,0 +1,1220 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace VRGame.UI
+{
+    /// <summary>
+    /// Runtime controller for Tab 1 (自動遷移) of the World Space Settings Menu UI.
+    /// Manages per-scene playlists (up to 20 items per scene), independent Loop & Shuffle toggles,
+    /// inline "+ モーションを追加" scene-motion picker popup, per-item dual-range parameters
+    /// (BPM range, reach-peak duration range, transition duration range), 5 velocity curve types
+    /// cycled via left/right graph arrows, post-peak deceleration toggle, and continuous BPM/motion driving.
+    /// </summary>
+    public class AutoTransitionController : MonoBehaviour
+    {
+        public const int MaxPlaylistItems = 20;
+
+        [Serializable]
+        public struct TogglePillRefs
+        {
+            public Button button;
+            public Image background;
+            public Image border;
+            public TMP_Text label;
+        }
+
+        [Serializable]
+        public struct SwitchToggleRefs
+        {
+            public Button button;
+            public Image trackBackground;
+            public Image trackBorder;
+            public RectTransform knobRect;
+        }
+
+        [Serializable]
+        public struct PlaylistChipRefs
+        {
+            public GameObject root;
+            public Button selectButton;
+            public Button removeButton;
+            public Image background;
+            public Image border;
+            public TMP_Text label;
+            public TMP_Text removeLabel;
+        }
+
+        [Serializable]
+        public struct PickerMotionButtonRefs
+        {
+            public GameObject root;
+            public Button button;
+            public Image background;
+            public Image border;
+            public TMP_Text label;
+        }
+
+        [Serializable]
+        public class PlaylistItem
+        {
+            public int motionSlotIndex;
+            public float minBpm = 70f;
+            public float maxBpm = 140f;
+            public float reachMinSec = 10f;
+            public float reachMaxSec = 20f;
+            public float transitionMinSec = 25f;
+            public float transitionMaxSec = 40f;
+            public SpeedCurveType curveType = SpeedCurveType.SCurve;
+            public bool decelerateAfterPeak = true;
+
+            public PlaylistItem Clone()
+            {
+                return new PlaylistItem
+                {
+                    motionSlotIndex = motionSlotIndex,
+                    minBpm = minBpm,
+                    maxBpm = maxBpm,
+                    reachMinSec = reachMinSec,
+                    reachMaxSec = reachMaxSec,
+                    transitionMinSec = transitionMinSec,
+                    transitionMaxSec = transitionMaxSec,
+                    curveType = curveType,
+                    decelerateAfterPeak = decelerateAfterPeak
+                };
+            }
+        }
+
+        [Serializable]
+        public class ScenePlaylistState
+        {
+            public List<PlaylistItem> items = new List<PlaylistItem>();
+            public int selectedIndex;
+        }
+
+        [Header("Core Link")]
+        [SerializeField] private SettingsMenuController menuController;
+
+        [Header("Header Controls")]
+        [SerializeField] private TMP_Text playlistCountText;
+        [SerializeField] private RectTransform sceneBadgeRect;
+        [SerializeField] private TMP_Text sceneBadgeText;
+        [SerializeField] private TogglePillRefs loopPill;
+        [SerializeField] private TogglePillRefs shufflePill;
+        [SerializeField] private TMP_Text autoToggleLabel;
+        [SerializeField] private SwitchToggleRefs autoToggleSwitch;
+
+        [Header("Playlist Strip")]
+        [SerializeField] private ScrollRect playlistScrollRect;
+        [SerializeField] private PlaylistChipRefs[] playlistChips = Array.Empty<PlaylistChipRefs>();
+        [SerializeField] private Button addMotionButton;
+        [SerializeField] private CanvasGroup addMotionCanvasGroup;
+
+        [Header("Selected Item Settings Card")]
+        [SerializeField] private CanvasGroup settingsCardCanvasGroup;
+        [SerializeField] private TMP_Text selectedSettingHeaderText;
+        [SerializeField] private DualRangeSliderControl bpmRangeSlider;
+        [SerializeField] private DualRangeSliderControl reachTimeSlider;
+        [SerializeField] private DualRangeSliderControl transitionTimeSlider;
+        [SerializeField] private TMP_Text curveTitleText;
+        [SerializeField] private Button curvePrevButton;
+        [SerializeField] private Button curveNextButton;
+        [SerializeField] private SpeedCurveGraphControl curveGraph;
+        [SerializeField] private SwitchToggleRefs decelerateSwitch;
+
+        [Header("Add Motion Picker Popup")]
+        [SerializeField] private GameObject pickerPopupRoot;
+        [SerializeField] private Button pickerBackdropCloseButton;
+        [SerializeField] private Button pickerCloseButton;
+        [SerializeField] private TMP_Text pickerTitleText;
+        [SerializeField] private PickerMotionButtonRefs[] pickerMotionButtons = Array.Empty<PickerMotionButtonRefs>();
+
+        [Header("Playback Options")]
+        [SerializeField] private bool loopEnabled = true;
+        [SerializeField] private bool shuffleEnabled = false;
+        [SerializeField] private bool autoTransitionEnabled = false;
+
+        // Theme colors matching Tab 0 & Tab 2
+        private static readonly Color ColActiveBg = new Color(0.17f, 0.16f, 0.13f, 0.96f);
+        private static readonly Color ColInactiveBg = new Color(0.165f, 0.165f, 0.180f, 0.88f);
+        private static readonly Color ColActiveBorder = new Color(0.89f, 0.78f, 0.49f, 0.98f);
+        private static readonly Color ColInactiveBorder = new Color(0.37f, 0.37f, 0.40f, 0.50f);
+        private static readonly Color ColActiveText = new Color(0.95f, 0.87f, 0.61f, 1f);
+        private static readonly Color ColInactiveText = new Color(0.87f, 0.87f, 0.90f, 1f);
+        private static readonly Color ColSubtleText = new Color(0.68f, 0.68f, 0.72f, 1f);
+        private static readonly Color ColSwitchOnBg = new Color(0.87f, 0.73f, 0.38f, 0.98f);
+        private static readonly Color ColSwitchOnBorder = new Color(0.96f, 0.86f, 0.55f, 0.98f);
+        private static readonly Color ColSwitchOffBg = new Color(0.22f, 0.22f, 0.25f, 0.92f);
+        private static readonly Color ColSwitchOffBorder = new Color(0.40f, 0.40f, 0.44f, 0.52f);
+
+        private ScenePlaylistState[] _scenePlaylists = Array.Empty<ScenePlaylistState>();
+        private readonly List<int> _shuffleOrder = new List<int>(MaxPlaylistItems);
+        private int _shuffleCursor;
+        private int _playingItemIndex;
+        private float _elapsedInItemSec;
+        private float _sampledReachSec = 15f;
+        private float _sampledTransitionSec = 30f;
+        private float _lastEvaluatedBpm = 70f;
+        private bool _useDeterministicMidpoint;
+        private bool _listenersBound;
+        private bool _suppressSliderCallbacks;
+        private bool _initialized;
+
+        public bool IsAutoTransitionEnabled => autoTransitionEnabled;
+        public bool IsLoopEnabled => loopEnabled;
+        public bool IsShuffleEnabled => shuffleEnabled;
+        public bool IsPickerOpen => pickerPopupRoot != null && pickerPopupRoot.activeSelf;
+        public int PlayingItemIndex => _playingItemIndex;
+        public float ActiveElapsedSec => _elapsedInItemSec;
+        public float ActiveSampledReachSec => _sampledReachSec;
+        public float ActiveSampledTransitionSec => _sampledTransitionSec;
+        public float LastEvaluatedBpm => _lastEvaluatedBpm;
+
+        public int CurrentPlaylistCount
+        {
+            get
+            {
+                ScenePlaylistState st = GetActiveScenePlaylist();
+                return st != null ? st.items.Count : 0;
+            }
+        }
+
+        public int SelectedPlaylistIndex
+        {
+            get
+            {
+                ScenePlaylistState st = GetActiveScenePlaylist();
+                return st != null ? st.selectedIndex : -1;
+            }
+        }
+
+        private void Awake()
+        {
+            BindListeners();
+        }
+
+        private void OnDestroy()
+        {
+            if (menuController != null)
+                menuController.OnSceneChanged -= HandleMenuSceneChanged;
+
+            if (bpmRangeSlider != null)
+                bpmRangeSlider.OnRangeChanged -= HandleBpmRangeSliderChanged;
+            if (reachTimeSlider != null)
+                reachTimeSlider.OnRangeChanged -= HandleReachSliderChanged;
+            if (transitionTimeSlider != null)
+                transitionTimeSlider.OnRangeChanged -= HandleTransitionSliderChanged;
+        }
+
+        private void Update()
+        {
+            if (!Application.isPlaying || !autoTransitionEnabled)
+                return;
+
+            StepSimulation(Time.deltaTime);
+        }
+
+        public void InitializeState()
+        {
+            if (menuController == null)
+                menuController = GetComponent<SettingsMenuController>();
+
+            BindListeners();
+            ConfigureSliderRanges();
+            EnsureScenePlaylistsInitialized();
+            CloseMotionPicker();
+            RefreshAllVisuals();
+            _initialized = true;
+        }
+
+        private void ConfigureSliderRanges()
+        {
+            float minBpm = 0f;
+            float maxBpm = 140f;
+            if (menuController != null && menuController.Catalog != null)
+            {
+                minBpm = menuController.Catalog.minBpm;
+                maxBpm = menuController.Catalog.maxBpm;
+            }
+
+            if (bpmRangeSlider != null)
+                bpmRangeSlider.ConfigureBounds(minBpm, maxBpm, step: 1f, scrollDelta: 5f, format: "{0} 〜 {1} BPM", minimumGap: 0f);
+
+            if (reachTimeSlider != null)
+                reachTimeSlider.ConfigureBounds(1f, 100f, step: 1f, scrollDelta: 2f, format: "{0} 〜 {1} 秒", minimumGap: 0f);
+
+            if (transitionTimeSlider != null)
+                transitionTimeSlider.ConfigureBounds(3f, 120f, step: 1f, scrollDelta: 5f, format: "{0} 〜 {1} 秒", minimumGap: 0f);
+        }
+
+        private void EnsureScenePlaylistsInitialized()
+        {
+            SettingsUiSceneCatalog catalog = menuController != null ? menuController.Catalog : null;
+            int sceneCount = catalog != null && catalog.scenes != null ? catalog.scenes.Length : 5;
+            if (_scenePlaylists != null && _scenePlaylists.Length == sceneCount && _initialized)
+                return;
+
+            _scenePlaylists = new ScenePlaylistState[sceneCount];
+            for (int s = 0; s < sceneCount; s++)
+            {
+                int motionCount = 1;
+                if (catalog != null && catalog.scenes != null && s < catalog.scenes.Length &&
+                    catalog.scenes[s] != null && catalog.scenes[s].motions != null)
+                {
+                    motionCount = Mathf.Max(1, catalog.scenes[s].motions.Length);
+                }
+
+                // Populate up to 5 initial motions per scene (e.g. 5 / 20 on 膝上 matching mockup default!)
+                int initialCount = Mathf.Min(5, motionCount);
+                var state = new ScenePlaylistState();
+                for (int i = 0; i < initialCount; i++)
+                {
+                    state.items.Add(new PlaylistItem
+                    {
+                        motionSlotIndex = i % motionCount,
+                        minBpm = 70f,
+                        maxBpm = 140f,
+                        reachMinSec = 10f,
+                        reachMaxSec = 20f,
+                        transitionMinSec = 25f,
+                        transitionMaxSec = 40f,
+                        curveType = SpeedCurveType.SCurve,
+                        decelerateAfterPeak = true
+                    });
+                }
+
+                // On scenes with >= 2 items, select item index 1 ("2. モーション 2") initially to match mockup
+                state.selectedIndex = initialCount >= 2 ? 1 : 0;
+                _scenePlaylists[s] = state;
+            }
+        }
+
+        public PlaylistItem GetSelectedItem()
+        {
+            ScenePlaylistState st = GetActiveScenePlaylist();
+            if (st == null || st.items.Count == 0)
+                return null;
+
+            st.selectedIndex = Mathf.Clamp(st.selectedIndex, 0, st.items.Count - 1);
+            return st.items[st.selectedIndex];
+        }
+
+        public PlaylistItem GetPlaylistItem(int index)
+        {
+            ScenePlaylistState st = GetActiveScenePlaylist();
+            if (st == null || index < 0 || index >= st.items.Count)
+                return null;
+            return st.items[index];
+        }
+
+        public void SetLoopEnabled(bool enabled)
+        {
+            loopEnabled = enabled;
+            RefreshHeaderVisuals();
+        }
+
+        public void ToggleLoop()
+        {
+            SetLoopEnabled(!loopEnabled);
+        }
+
+        public void SetShuffleEnabled(bool enabled)
+        {
+            shuffleEnabled = enabled;
+            if (autoTransitionEnabled)
+                RebuildShuffleOrder(keepCurrentFirst: true);
+            RefreshHeaderVisuals();
+        }
+
+        public void ToggleShuffle()
+        {
+            SetShuffleEnabled(!shuffleEnabled);
+        }
+
+        public void SetAutoTransitionEnabled(bool enabled, bool deterministicMidpoint = false)
+        {
+            _useDeterministicMidpoint = deterministicMidpoint;
+            ScenePlaylistState st = GetActiveScenePlaylist();
+            if (enabled && (st == null || st.items.Count == 0))
+                enabled = false;
+
+            autoTransitionEnabled = enabled;
+            if (autoTransitionEnabled)
+            {
+                int startIdx = st != null && st.items.Count > 0
+                    ? Mathf.Clamp(st.selectedIndex, 0, st.items.Count - 1)
+                    : 0;
+
+                if (shuffleEnabled)
+                {
+                    RebuildShuffleOrder(keepCurrentFirst: false);
+                    startIdx = _shuffleOrder.Count > 0 ? _shuffleOrder[0] : 0;
+                    _shuffleCursor = 0;
+                }
+
+                BeginPlayingItem(startIdx, applyMotionSwitch: true);
+            }
+
+            RefreshHeaderVisuals();
+        }
+
+        public void ToggleAutoTransition()
+        {
+            SetAutoTransitionEnabled(!autoTransitionEnabled, _useDeterministicMidpoint);
+        }
+
+        public void SelectPlaylistItem(int index)
+        {
+            ScenePlaylistState st = GetActiveScenePlaylist();
+            if (st == null || index < 0 || index >= st.items.Count)
+                return;
+
+            st.selectedIndex = index;
+            if (autoTransitionEnabled)
+            {
+                if (shuffleEnabled)
+                    RebuildShuffleOrderWithLead(index);
+                BeginPlayingItem(index, applyMotionSwitch: true);
+            }
+
+            RefreshPlaylistStripVisuals();
+            RefreshSelectedCardVisuals();
+        }
+
+        public bool AddPlaylistItem(int motionSlotIndex)
+        {
+            ScenePlaylistState st = GetActiveScenePlaylist();
+            if (st == null || st.items.Count >= MaxPlaylistItems)
+                return false;
+
+            int motionCount = GetActiveSceneMotionCount();
+            int clampedMotion = motionCount > 0 ? Mathf.Clamp(motionSlotIndex, 0, motionCount - 1) : 0;
+
+            var newItem = new PlaylistItem
+            {
+                motionSlotIndex = clampedMotion,
+                minBpm = 70f,
+                maxBpm = 140f,
+                reachMinSec = 10f,
+                reachMaxSec = 20f,
+                transitionMinSec = 25f,
+                transitionMaxSec = 40f,
+                curveType = SpeedCurveType.SCurve,
+                decelerateAfterPeak = true
+            };
+
+            st.items.Add(newItem);
+            st.selectedIndex = st.items.Count - 1;
+
+            if (autoTransitionEnabled && shuffleEnabled)
+                RebuildShuffleOrder(keepCurrentFirst: true);
+
+            CloseMotionPicker();
+            RefreshAllVisuals();
+
+            if (playlistScrollRect != null)
+            {
+                Canvas.ForceUpdateCanvases();
+                playlistScrollRect.horizontalNormalizedPosition = 1f;
+            }
+
+            return true;
+        }
+
+        public bool RemovePlaylistItem(int index)
+        {
+            ScenePlaylistState st = GetActiveScenePlaylist();
+            if (st == null || index < 0 || index >= st.items.Count)
+                return false;
+
+            st.items.RemoveAt(index);
+
+            if (st.items.Count == 0)
+            {
+                st.selectedIndex = 0;
+                _playingItemIndex = 0;
+                if (autoTransitionEnabled)
+                    autoTransitionEnabled = false;
+            }
+            else
+            {
+                if (st.selectedIndex >= st.items.Count)
+                    st.selectedIndex = st.items.Count - 1;
+                else if (index < st.selectedIndex)
+                    st.selectedIndex = Mathf.Max(0, st.selectedIndex - 1);
+
+                if (autoTransitionEnabled)
+                {
+                    if (index == _playingItemIndex)
+                    {
+                        int nextIdx = Mathf.Clamp(_playingItemIndex, 0, st.items.Count - 1);
+                        if (shuffleEnabled)
+                            RebuildShuffleOrderWithLead(nextIdx);
+                        BeginPlayingItem(nextIdx, applyMotionSwitch: true);
+                    }
+                    else
+                    {
+                        if (index < _playingItemIndex)
+                            _playingItemIndex = Mathf.Max(0, _playingItemIndex - 1);
+                        if (shuffleEnabled)
+                            RebuildShuffleOrder(keepCurrentFirst: true);
+                    }
+                }
+            }
+
+            RefreshAllVisuals();
+            return true;
+        }
+
+        public void OpenMotionPicker()
+        {
+            ScenePlaylistState st = GetActiveScenePlaylist();
+            if (st == null || st.items.Count >= MaxPlaylistItems || pickerPopupRoot == null)
+                return;
+
+            RefreshMotionPickerButtons();
+            pickerPopupRoot.SetActive(true);
+            pickerPopupRoot.transform.SetAsLastSibling();
+        }
+
+        public void CloseMotionPicker()
+        {
+            if (pickerPopupRoot != null)
+                pickerPopupRoot.SetActive(false);
+        }
+
+        public void SelectPrevCurve()
+        {
+            PlaylistItem item = GetSelectedItem();
+            if (item == null) return;
+            int next = ((int)item.curveType - 1 + SpeedCurveGraphControl.CurveTypeCount) % SpeedCurveGraphControl.CurveTypeCount;
+            SetSelectedCurveType((SpeedCurveType)next);
+        }
+
+        public void SelectNextCurve()
+        {
+            PlaylistItem item = GetSelectedItem();
+            if (item == null) return;
+            int next = ((int)item.curveType + 1) % SpeedCurveGraphControl.CurveTypeCount;
+            SetSelectedCurveType((SpeedCurveType)next);
+        }
+
+        public void SetSelectedCurveType(SpeedCurveType curveType)
+        {
+            PlaylistItem item = GetSelectedItem();
+            if (item == null) return;
+            item.curveType = curveType;
+            RefreshCurveVisuals(item);
+        }
+
+        public void SetSelectedBpmRange(float minBpm, float maxBpm)
+        {
+            PlaylistItem item = GetSelectedItem();
+            if (item == null) return;
+            float limMin = bpmRangeSlider != null ? bpmRangeSlider.MinLimit : 0f;
+            float limMax = bpmRangeSlider != null ? bpmRangeSlider.MaxLimit : 140f;
+            item.minBpm = Mathf.Clamp(Mathf.Min(minBpm, maxBpm), limMin, limMax);
+            item.maxBpm = Mathf.Clamp(Mathf.Max(minBpm, maxBpm), item.minBpm, limMax);
+            RefreshSelectedCardVisuals();
+        }
+
+        public void SetSelectedReachTimeRange(float minSec, float maxSec)
+        {
+            PlaylistItem item = GetSelectedItem();
+            if (item == null) return;
+            item.reachMinSec = Mathf.Clamp(Mathf.Min(minSec, maxSec), 1f, 100f);
+            item.reachMaxSec = Mathf.Clamp(Mathf.Max(minSec, maxSec), item.reachMinSec, 100f);
+            RefreshSelectedCardVisuals();
+        }
+
+        public void SetSelectedTransitionTimeRange(float minSec, float maxSec)
+        {
+            PlaylistItem item = GetSelectedItem();
+            if (item == null) return;
+            item.transitionMinSec = Mathf.Clamp(Mathf.Min(minSec, maxSec), 3f, 120f);
+            item.transitionMaxSec = Mathf.Clamp(Mathf.Max(minSec, maxSec), item.transitionMinSec, 120f);
+            RefreshSelectedCardVisuals();
+        }
+
+        public void SetSelectedDecelerateAfterPeak(bool decelerate)
+        {
+            PlaylistItem item = GetSelectedItem();
+            if (item == null) return;
+            item.decelerateAfterPeak = decelerate;
+            ApplySwitchVisual(decelerateSwitch, item.decelerateAfterPeak);
+        }
+
+        public void ToggleSelectedDecelerateAfterPeak()
+        {
+            PlaylistItem item = GetSelectedItem();
+            if (item == null) return;
+            SetSelectedDecelerateAfterPeak(!item.decelerateAfterPeak);
+        }
+
+        /// <summary>
+        /// Advances the auto-transition state machine by deltaTime seconds.
+        /// Evaluates the active item's velocity transition curve (including post-peak hold or deceleration)
+        /// and advances to the next playlist entry when the sampled transition duration is reached.
+        /// </summary>
+        public void StepSimulation(float deltaTime)
+        {
+            if (!autoTransitionEnabled || deltaTime < 0f)
+                return;
+
+            ScenePlaylistState st = GetActiveScenePlaylist();
+            if (st == null || st.items.Count == 0)
+            {
+                autoTransitionEnabled = false;
+                RefreshHeaderVisuals();
+                return;
+            }
+
+            _playingItemIndex = Mathf.Clamp(_playingItemIndex, 0, st.items.Count - 1);
+            _elapsedInItemSec += deltaTime;
+
+            // Advance across playlist item boundary if transition duration elapsed
+            int safetySteps = 0;
+            while (_elapsedInItemSec >= _sampledTransitionSec && safetySteps < 8)
+            {
+                safetySteps++;
+                float overshoot = _elapsedInItemSec - _sampledTransitionSec;
+                if (!TryAdvanceToNextPlaylistItem(st, out int nextIndex))
+                {
+                    // Reached end of playlist with Loop OFF -> clamp at final end pose/speed and turn OFF
+                    _elapsedInItemSec = _sampledTransitionSec;
+                    PlaylistItem endItem = st.items[_playingItemIndex];
+                    float finalBpm = EvaluateItemBpmAtTime(endItem, _sampledTransitionSec, _sampledReachSec, _sampledTransitionSec);
+                    ApplyLiveBpm(finalBpm);
+                    autoTransitionEnabled = false;
+                    RefreshHeaderVisuals();
+                    return;
+                }
+
+                BeginPlayingItem(nextIndex, applyMotionSwitch: true);
+                _elapsedInItemSec = Mathf.Min(overshoot, _sampledTransitionSec * 0.5f);
+            }
+
+            PlaylistItem activeItem = st.items[_playingItemIndex];
+            float bpm = EvaluateItemBpmAtTime(activeItem, _elapsedInItemSec, _sampledReachSec, _sampledTransitionSec);
+            ApplyLiveBpm(bpm);
+        }
+
+        public static float EvaluateItemBpmAtTime(
+            PlaylistItem item,
+            float elapsedSec,
+            float reachSec,
+            float transitionSec)
+        {
+            if (item == null)
+                return 70f;
+
+            float effTrans = Mathf.Max(0.2f, transitionSec);
+            float effReach = Mathf.Clamp(reachSec, 0.05f, effTrans);
+            float t = Mathf.Clamp(elapsedSec, 0f, effTrans);
+
+            if (t <= effReach)
+            {
+                float u = Mathf.Clamp01(t / effReach);
+                float k = SpeedCurveGraphControl.EvaluateNormalized(item.curveType, u);
+                return Mathf.Lerp(item.minBpm, item.maxBpm, k);
+            }
+
+            if (!item.decelerateAfterPeak)
+                return item.maxBpm;
+
+            float decelSpan = effTrans - effReach;
+            if (decelSpan <= 1e-3f)
+                return item.minBpm;
+
+            float v = Mathf.Clamp01((t - effReach) / decelSpan);
+            // Symmetric continuous deceleration from maxBpm (at v=0) back to minBpm (at v=1)
+            float decelK = SpeedCurveGraphControl.EvaluateNormalized(item.curveType, 1f - v);
+            return Mathf.Lerp(item.minBpm, item.maxBpm, decelK);
+        }
+
+        private void BeginPlayingItem(int index, bool applyMotionSwitch)
+        {
+            ScenePlaylistState st = GetActiveScenePlaylist();
+            if (st == null || st.items.Count == 0)
+                return;
+
+            _playingItemIndex = Mathf.Clamp(index, 0, st.items.Count - 1);
+            st.selectedIndex = _playingItemIndex;
+            PlaylistItem item = st.items[_playingItemIndex];
+
+            _elapsedInItemSec = 0f;
+            if (_useDeterministicMidpoint)
+            {
+                _sampledReachSec = 0.5f * (item.reachMinSec + item.reachMaxSec);
+                _sampledTransitionSec = 0.5f * (item.transitionMinSec + item.transitionMaxSec);
+            }
+            else
+            {
+                _sampledReachSec = UnityEngine.Random.Range(item.reachMinSec, item.reachMaxSec);
+                _sampledTransitionSec = UnityEngine.Random.Range(item.transitionMinSec, item.transitionMaxSec);
+            }
+
+            _sampledTransitionSec = Mathf.Max(0.5f, _sampledTransitionSec);
+            _sampledReachSec = Mathf.Clamp(_sampledReachSec, 0.1f, _sampledTransitionSec);
+
+            if (applyMotionSwitch && menuController != null)
+            {
+                int motionCount = GetActiveSceneMotionCount();
+                int targetSlot = motionCount > 0 ? Mathf.Clamp(item.motionSlotIndex, 0, motionCount - 1) : 0;
+                if (menuController.ActiveMotionSlotIndex != targetSlot)
+                    menuController.SelectMotionSlot(targetSlot);
+            }
+
+            float startBpm = EvaluateItemBpmAtTime(item, 0f, _sampledReachSec, _sampledTransitionSec);
+            ApplyLiveBpm(startBpm);
+
+            RefreshPlaylistStripVisuals();
+            RefreshSelectedCardVisuals();
+        }
+
+        private bool TryAdvanceToNextPlaylistItem(ScenePlaylistState st, out int nextIndex)
+        {
+            nextIndex = 0;
+            int count = st.items.Count;
+            if (count <= 0)
+                return false;
+
+            if (!shuffleEnabled)
+            {
+                if (_playingItemIndex + 1 < count)
+                {
+                    nextIndex = _playingItemIndex + 1;
+                    return true;
+                }
+
+                if (loopEnabled)
+                {
+                    nextIndex = 0;
+                    return true;
+                }
+
+                return false;
+            }
+
+            // Shuffle mode (Fisher-Yates bag visits all items once per pass)
+            if (_shuffleOrder.Count != count)
+                RebuildShuffleOrder(keepCurrentFirst: true);
+
+            if (_shuffleCursor + 1 < _shuffleOrder.Count)
+            {
+                _shuffleCursor++;
+                nextIndex = _shuffleOrder[_shuffleCursor];
+                return true;
+            }
+
+            if (!loopEnabled)
+                return false;
+
+            int prevLast = _playingItemIndex;
+            RebuildShuffleOrder(keepCurrentFirst: false, avoidFirstIndex: prevLast);
+            _shuffleCursor = 0;
+            nextIndex = _shuffleOrder.Count > 0 ? _shuffleOrder[0] : 0;
+            return true;
+        }
+
+        private void RebuildShuffleOrder(bool keepCurrentFirst, int avoidFirstIndex = -1)
+        {
+            _shuffleOrder.Clear();
+            ScenePlaylistState st = GetActiveScenePlaylist();
+            if (st == null || st.items.Count == 0)
+            {
+                _shuffleCursor = 0;
+                return;
+            }
+
+            int count = st.items.Count;
+            for (int i = 0; i < count; i++)
+                _shuffleOrder.Add(i);
+
+            if (keepCurrentFirst)
+            {
+                int lead = Mathf.Clamp(_playingItemIndex, 0, count - 1);
+                RebuildShuffleOrderWithLead(lead);
+                return;
+            }
+
+            for (int i = count - 1; i > 0; i--)
+            {
+                int j = _useDeterministicMidpoint ? ((i + 1) % (i + 1)) : UnityEngine.Random.Range(0, i + 1);
+                if (_useDeterministicMidpoint)
+                    j = (i * 7 + 3) % (i + 1);
+                int tmp = _shuffleOrder[i];
+                _shuffleOrder[i] = _shuffleOrder[j];
+                _shuffleOrder[j] = tmp;
+            }
+
+            if (count >= 2 && avoidFirstIndex >= 0 && _shuffleOrder[0] == avoidFirstIndex)
+            {
+                int swapIdx = count - 1;
+                int tmp = _shuffleOrder[0];
+                _shuffleOrder[0] = _shuffleOrder[swapIdx];
+                _shuffleOrder[swapIdx] = tmp;
+            }
+
+            _shuffleCursor = 0;
+        }
+
+        private void RebuildShuffleOrderWithLead(int leadIndex)
+        {
+            _shuffleOrder.Clear();
+            ScenePlaylistState st = GetActiveScenePlaylist();
+            if (st == null || st.items.Count == 0)
+            {
+                _shuffleCursor = 0;
+                return;
+            }
+
+            int count = st.items.Count;
+            leadIndex = Mathf.Clamp(leadIndex, 0, count - 1);
+            _shuffleOrder.Add(leadIndex);
+            for (int i = 0; i < count; i++)
+            {
+                if (i != leadIndex)
+                    _shuffleOrder.Add(i);
+            }
+
+            for (int i = count - 1; i > 1; i--)
+            {
+                int j = _useDeterministicMidpoint
+                    ? 1 + ((i * 5 + 1) % i)
+                    : UnityEngine.Random.Range(1, i + 1);
+                int tmp = _shuffleOrder[i];
+                _shuffleOrder[i] = _shuffleOrder[j];
+                _shuffleOrder[j] = tmp;
+            }
+
+            _shuffleCursor = 0;
+        }
+
+        private void ApplyLiveBpm(float bpm)
+        {
+            _lastEvaluatedBpm = bpm;
+            if (menuController != null)
+                menuController.SetBpmContinuous(bpm);
+        }
+
+        private void HandleMenuSceneChanged(int sceneIdx, SettingsUiSceneCatalog.SceneEntry scene)
+        {
+            EnsureScenePlaylistsInitialized();
+            CloseMotionPicker();
+
+            if (autoTransitionEnabled)
+            {
+                ScenePlaylistState st = GetActiveScenePlaylist();
+                if (st != null && st.items.Count > 0)
+                {
+                    if (shuffleEnabled)
+                        RebuildShuffleOrder(keepCurrentFirst: false);
+                    int startIdx = shuffleEnabled && _shuffleOrder.Count > 0 ? _shuffleOrder[0] : 0;
+                    BeginPlayingItem(startIdx, applyMotionSwitch: true);
+                }
+                else
+                {
+                    autoTransitionEnabled = false;
+                }
+            }
+
+            RefreshAllVisuals();
+        }
+
+        private void HandleBpmRangeSliderChanged(float minVal, float maxVal)
+        {
+            if (_suppressSliderCallbacks) return;
+            PlaylistItem item = GetSelectedItem();
+            if (item == null) return;
+            item.minBpm = minVal;
+            item.maxBpm = maxVal;
+            RefreshCurveVisuals(item);
+        }
+
+        private void HandleReachSliderChanged(float minVal, float maxVal)
+        {
+            if (_suppressSliderCallbacks) return;
+            PlaylistItem item = GetSelectedItem();
+            if (item == null) return;
+            item.reachMinSec = minVal;
+            item.reachMaxSec = maxVal;
+        }
+
+        private void HandleTransitionSliderChanged(float minVal, float maxVal)
+        {
+            if (_suppressSliderCallbacks) return;
+            PlaylistItem item = GetSelectedItem();
+            if (item == null) return;
+            item.transitionMinSec = minVal;
+            item.transitionMaxSec = maxVal;
+        }
+
+        public void RefreshAllVisuals()
+        {
+            RefreshHeaderVisuals();
+            RefreshPlaylistStripVisuals();
+            RefreshSelectedCardVisuals();
+        }
+
+        private void RefreshHeaderVisuals()
+        {
+            ScenePlaylistState st = GetActiveScenePlaylist();
+            int count = st != null ? st.items.Count : 0;
+
+            if (playlistCountText != null)
+                playlistCountText.text = $"({count} / {MaxPlaylistItems})";
+
+            string sceneName = GetActiveSceneDisplayName();
+            if (sceneBadgeText != null)
+            {
+                sceneBadgeText.text = sceneName;
+                if (sceneBadgeRect != null)
+                {
+                    float prefW = Mathf.Max(58f, sceneName.Length * 18f + 26f);
+                    sceneBadgeRect.sizeDelta = new Vector2(prefW, sceneBadgeRect.sizeDelta.y);
+                }
+            }
+
+            ApplyPillVisual(loopPill, loopEnabled);
+            ApplyPillVisual(shufflePill, shuffleEnabled);
+
+            if (autoToggleLabel != null)
+            {
+                autoToggleLabel.text = autoTransitionEnabled ? "自動遷移 ON" : "自動遷移 OFF";
+                autoToggleLabel.color = autoTransitionEnabled ? ColInactiveText : ColSubtleText;
+            }
+
+            ApplySwitchVisual(autoToggleSwitch, autoTransitionEnabled);
+        }
+
+        private void RefreshPlaylistStripVisuals()
+        {
+            ScenePlaylistState st = GetActiveScenePlaylist();
+            int count = st != null ? st.items.Count : 0;
+            int selected = st != null ? Mathf.Clamp(st.selectedIndex, 0, Mathf.Max(0, count - 1)) : -1;
+
+            if (playlistChips != null)
+            {
+                for (int i = 0; i < playlistChips.Length; i++)
+                {
+                    bool visible = i < count;
+                    PlaylistChipRefs chip = playlistChips[i];
+                    if (chip.root != null)
+                        chip.root.SetActive(visible);
+
+                    if (!visible)
+                        continue;
+
+                    bool isSel = i == selected;
+                    string motionName = GetMotionDisplayName(st.items[i].motionSlotIndex);
+                    if (chip.label != null)
+                    {
+                        chip.label.text = $"{i + 1}. {motionName}";
+                        chip.label.color = isSel ? ColActiveText : ColInactiveText;
+                    }
+                    if (chip.removeLabel != null)
+                        chip.removeLabel.color = isSel ? ColActiveText : ColSubtleText;
+                    if (chip.background != null)
+                        chip.background.color = isSel ? ColActiveBg : ColInactiveBg;
+                    if (chip.border != null)
+                        chip.border.color = isSel ? ColActiveBorder : ColInactiveBorder;
+                }
+            }
+
+            bool canAdd = count < MaxPlaylistItems;
+            if (addMotionButton != null)
+                addMotionButton.interactable = canAdd;
+            if (addMotionCanvasGroup != null)
+                addMotionCanvasGroup.alpha = canAdd ? 1f : 0.42f;
+        }
+
+        private void RefreshSelectedCardVisuals()
+        {
+            ScenePlaylistState st = GetActiveScenePlaylist();
+            bool hasItems = st != null && st.items.Count > 0;
+
+            if (settingsCardCanvasGroup != null)
+            {
+                settingsCardCanvasGroup.alpha = hasItems ? 1f : 0.45f;
+                settingsCardCanvasGroup.interactable = hasItems;
+                settingsCardCanvasGroup.blocksRaycasts = hasItems;
+            }
+
+            if (!hasItems)
+            {
+                if (selectedSettingHeaderText != null)
+                    selectedSettingHeaderText.text = "選択中の設定 (なし)";
+                return;
+            }
+
+            int selIdx = Mathf.Clamp(st.selectedIndex, 0, st.items.Count - 1);
+            st.selectedIndex = selIdx;
+            PlaylistItem item = st.items[selIdx];
+            string motionName = GetMotionDisplayName(item.motionSlotIndex);
+
+            if (selectedSettingHeaderText != null)
+                selectedSettingHeaderText.text = $"選択中の設定 ({selIdx + 1}. {motionName})";
+
+            _suppressSliderCallbacks = true;
+            try
+            {
+                if (bpmRangeSlider != null)
+                    bpmRangeSlider.SetRange(item.minBpm, item.maxBpm, notify: false);
+                if (reachTimeSlider != null)
+                    reachTimeSlider.SetRange(item.reachMinSec, item.reachMaxSec, notify: false);
+                if (transitionTimeSlider != null)
+                    transitionTimeSlider.SetRange(item.transitionMinSec, item.transitionMaxSec, notify: false);
+            }
+            finally
+            {
+                _suppressSliderCallbacks = false;
+            }
+
+            RefreshCurveVisuals(item);
+            ApplySwitchVisual(decelerateSwitch, item.decelerateAfterPeak);
+        }
+
+        private void RefreshCurveVisuals(PlaylistItem item)
+        {
+            if (item == null) return;
+
+            int curveIdx = (int)item.curveType;
+            string curveName = SpeedCurveGraphControl.GetCurveDisplayName(item.curveType);
+            if (curveTitleText != null)
+            {
+                curveTitleText.text = string.Format(
+                    CultureInfo.InvariantCulture,
+                    "<color=#F2DE9C>{0}</color>  <size=90%><color=#ADADB7>{1} / {2}</color></size>",
+                    curveName,
+                    curveIdx + 1,
+                    SpeedCurveGraphControl.CurveTypeCount);
+            }
+
+            if (curveGraph != null)
+                curveGraph.SetState(item.curveType, item.minBpm, item.maxBpm);
+        }
+
+        private void RefreshMotionPickerButtons()
+        {
+            string sceneName = GetActiveSceneDisplayName();
+            if (pickerTitleText != null)
+                pickerTitleText.text = $"モーションを追加 ({sceneName})";
+
+            int motionCount = GetActiveSceneMotionCount();
+            if (pickerMotionButtons == null)
+                return;
+
+            for (int i = 0; i < pickerMotionButtons.Length; i++)
+            {
+                bool visible = i < motionCount;
+                PickerMotionButtonRefs btnRef = pickerMotionButtons[i];
+                if (btnRef.root != null)
+                    btnRef.root.SetActive(visible);
+                if (visible && btnRef.label != null)
+                    btnRef.label.text = GetMotionDisplayName(i);
+            }
+        }
+
+        private static void ApplyPillVisual(TogglePillRefs pill, bool active)
+        {
+            if (pill.background != null)
+                pill.background.color = active ? ColActiveBg : ColInactiveBg;
+            if (pill.border != null)
+                pill.border.color = active ? ColActiveBorder : ColInactiveBorder;
+            if (pill.label != null)
+                pill.label.color = active ? ColActiveText : ColSubtleText;
+        }
+
+        private static void ApplySwitchVisual(SwitchToggleRefs sw, bool isOn)
+        {
+            if (sw.trackBackground != null)
+                sw.trackBackground.color = isOn ? ColSwitchOnBg : ColSwitchOffBg;
+            if (sw.trackBorder != null)
+                sw.trackBorder.color = isOn ? ColSwitchOnBorder : ColSwitchOffBorder;
+            if (sw.knobRect != null)
+            {
+                float knobOffset = 15.5f;
+                if (sw.trackBackground != null)
+                {
+                    RectTransform tr = sw.trackBackground.rectTransform;
+                    if (tr != null && tr.sizeDelta.x > 20f)
+                        knobOffset = (tr.sizeDelta.x - sw.knobRect.sizeDelta.x) * 0.5f - 4f;
+                }
+                sw.knobRect.anchoredPosition = new Vector2(isOn ? knobOffset : -knobOffset, 0f);
+            }
+        }
+
+        private ScenePlaylistState GetActiveScenePlaylist()
+        {
+            EnsureScenePlaylistsInitialized();
+            if (_scenePlaylists == null || _scenePlaylists.Length == 0)
+                return null;
+
+            int sceneIdx = menuController != null ? menuController.ActiveSceneIndex : 2;
+            sceneIdx = Mathf.Clamp(sceneIdx, 0, _scenePlaylists.Length - 1);
+            return _scenePlaylists[sceneIdx];
+        }
+
+        private int GetActiveSceneMotionCount()
+        {
+            SettingsUiSceneCatalog catalog = menuController != null ? menuController.Catalog : null;
+            if (catalog == null || catalog.scenes == null || catalog.scenes.Length == 0)
+                return 0;
+
+            int sceneIdx = Mathf.Clamp(menuController != null ? menuController.ActiveSceneIndex : 2, 0, catalog.scenes.Length - 1);
+            SettingsUiSceneCatalog.SceneEntry sc = catalog.scenes[sceneIdx];
+            return sc != null && sc.motions != null ? sc.motions.Length : 0;
+        }
+
+        private string GetActiveSceneDisplayName()
+        {
+            SettingsUiSceneCatalog catalog = menuController != null ? menuController.Catalog : null;
+            if (catalog == null || catalog.scenes == null || catalog.scenes.Length == 0)
+                return "膝上";
+
+            int sceneIdx = Mathf.Clamp(menuController != null ? menuController.ActiveSceneIndex : 2, 0, catalog.scenes.Length - 1);
+            SettingsUiSceneCatalog.SceneEntry sc = catalog.scenes[sceneIdx];
+            return sc != null && !string.IsNullOrEmpty(sc.displayName) ? sc.displayName : $"シーン {sceneIdx + 1}";
+        }
+
+        private string GetMotionDisplayName(int motionSlotIndex)
+        {
+            SettingsUiSceneCatalog catalog = menuController != null ? menuController.Catalog : null;
+            if (catalog != null && catalog.scenes != null && catalog.scenes.Length > 0)
+            {
+                int sceneIdx = Mathf.Clamp(menuController != null ? menuController.ActiveSceneIndex : 2, 0, catalog.scenes.Length - 1);
+                SettingsUiSceneCatalog.SceneEntry sc = catalog.scenes[sceneIdx];
+                if (sc != null && sc.motions != null && motionSlotIndex >= 0 && motionSlotIndex < sc.motions.Length)
+                    return sc.motions[motionSlotIndex].displayName;
+            }
+            return $"モーション {motionSlotIndex + 1}";
+        }
+
+        private void BindListeners()
+        {
+            if (_listenersBound) return;
+            _listenersBound = true;
+
+            if (menuController == null)
+                menuController = GetComponent<SettingsMenuController>();
+            if (menuController != null)
+                menuController.OnSceneChanged += HandleMenuSceneChanged;
+
+            if (loopPill.button != null)
+                loopPill.button.onClick.AddListener(ToggleLoop);
+            if (shufflePill.button != null)
+                shufflePill.button.onClick.AddListener(ToggleShuffle);
+            if (autoToggleSwitch.button != null)
+                autoToggleSwitch.button.onClick.AddListener(ToggleAutoTransition);
+
+            if (playlistChips != null)
+            {
+                for (int i = 0; i < playlistChips.Length; i++)
+                {
+                    int idx = i;
+                    if (playlistChips[i].selectButton != null)
+                        playlistChips[i].selectButton.onClick.AddListener(() => SelectPlaylistItem(idx));
+                    if (playlistChips[i].removeButton != null)
+                        playlistChips[i].removeButton.onClick.AddListener(() => RemovePlaylistItem(idx));
+                }
+            }
+
+            if (addMotionButton != null)
+                addMotionButton.onClick.AddListener(OpenMotionPicker);
+
+            if (curvePrevButton != null)
+                curvePrevButton.onClick.AddListener(SelectPrevCurve);
+            if (curveNextButton != null)
+                curveNextButton.onClick.AddListener(SelectNextCurve);
+
+            if (decelerateSwitch.button != null)
+                decelerateSwitch.button.onClick.AddListener(ToggleSelectedDecelerateAfterPeak);
+
+            if (bpmRangeSlider != null)
+                bpmRangeSlider.OnRangeChanged += HandleBpmRangeSliderChanged;
+            if (reachTimeSlider != null)
+                reachTimeSlider.OnRangeChanged += HandleReachSliderChanged;
+            if (transitionTimeSlider != null)
+                transitionTimeSlider.OnRangeChanged += HandleTransitionSliderChanged;
+
+            if (pickerBackdropCloseButton != null)
+                pickerBackdropCloseButton.onClick.AddListener(CloseMotionPicker);
+            if (pickerCloseButton != null)
+                pickerCloseButton.onClick.AddListener(CloseMotionPicker);
+
+            if (pickerMotionButtons != null)
+            {
+                for (int i = 0; i < pickerMotionButtons.Length; i++)
+                {
+                    int mIdx = i;
+                    if (pickerMotionButtons[i].button != null)
+                        pickerMotionButtons[i].button.onClick.AddListener(() => AddPlaylistItem(mIdx));
+                }
+            }
+        }
+
+#if UNITY_EDITOR
+        public void EditorBindReferences(
+            SettingsMenuController menuCtrl,
+            TMP_Text countTxt,
+            RectTransform badgeRt,
+            TMP_Text badgeTxt,
+            TogglePillRefs loopRef,
+            TogglePillRefs shuffleRef,
+            TMP_Text autoLbl,
+            SwitchToggleRefs autoSw,
+            ScrollRect scrollRect,
+            PlaylistChipRefs[] chips,
+            Button addBtn,
+            CanvasGroup addCg,
+            CanvasGroup cardCg,
+            TMP_Text selHdrTxt,
+            DualRangeSliderControl bpmSlider,
+            DualRangeSliderControl reachSlider,
+            DualRangeSliderControl transSlider,
+            TMP_Text curveHdrTxt,
+            Button prevBtn,
+            Button nextBtn,
+            SpeedCurveGraphControl graphCtrl,
+            SwitchToggleRefs decelSw,
+            GameObject popupGo,
+            Button backdropBtn,
+            Button popupCloseBtn,
+            TMP_Text popupTitleTxt,
+            PickerMotionButtonRefs[] popupMotionBtns)
+        {
+            menuController = menuCtrl;
+            playlistCountText = countTxt;
+            sceneBadgeRect = badgeRt;
+            sceneBadgeText = badgeTxt;
+            loopPill = loopRef;
+            shufflePill = shuffleRef;
+            autoToggleLabel = autoLbl;
+            autoToggleSwitch = autoSw;
+            playlistScrollRect = scrollRect;
+            playlistChips = chips;
+            addMotionButton = addBtn;
+            addMotionCanvasGroup = addCg;
+            settingsCardCanvasGroup = cardCg;
+            selectedSettingHeaderText = selHdrTxt;
+            bpmRangeSlider = bpmSlider;
+            reachTimeSlider = reachSlider;
+            transitionTimeSlider = transSlider;
+            curveTitleText = curveHdrTxt;
+            curvePrevButton = prevBtn;
+            curveNextButton = nextBtn;
+            curveGraph = graphCtrl;
+            decelerateSwitch = decelSw;
+            pickerPopupRoot = popupGo;
+            pickerBackdropCloseButton = backdropBtn;
+            pickerCloseButton = popupCloseBtn;
+            pickerTitleText = popupTitleTxt;
+            pickerMotionButtons = popupMotionBtns;
+        }
+#endif
+    }
+}

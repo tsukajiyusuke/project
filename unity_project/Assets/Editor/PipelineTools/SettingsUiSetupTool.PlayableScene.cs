@@ -504,6 +504,7 @@ namespace VRGame.Editor.PipelineTools
             var seizaPartner = anim.GetComponent<SeizaSupinePartnerController>();
             bool lapLegsLockedM1Ok = seizaPartner != null && seizaPartner.lockPartnerLegsToMotion1;
             bool characterTabRuntimeOk = VerifyCharacterTabRuntimeInScene(menuCtrl, anim.gameObject);
+            bool autoTransitionTabRuntimeOk = VerifyAutoTransitionRuntimeInScene(menuCtrl, anim);
 
             // Verify PC mode places Settings UI large on the left side without TopGripBar
             bool pcLeftLargeUiOk = false;
@@ -534,6 +535,7 @@ namespace VRGame.Editor.PipelineTools
                 faderOk &&
                 lapLegsLockedM1Ok &&
                 characterTabRuntimeOk &&
+                autoTransitionTabRuntimeOk &&
                 pcLeftLargeUiOk &&
                 hasXrUiInputModule &&
                 xrInputEnabled &&
@@ -600,6 +602,7 @@ namespace VRGame.Editor.PipelineTools
                 $"\"errShaders\":{errShaders}," +
                 $"\"hasXrUiInputModule\":{(hasXrUiInputModule ? "true" : "false")}," +
                 $"\"characterTabRuntimeOk\":{(characterTabRuntimeOk ? "true" : "false")}," +
+                $"\"autoTransitionTabRuntimeOk\":{(autoTransitionTabRuntimeOk ? "true" : "false")}," +
                 $"\"xrInputEnabled\":{(xrInputEnabled ? "true" : "false")}," +
                 $"\"mouseInputEnabled\":{(mouseInputEnabled ? "true" : "false")}," +
                 $"\"hasVrTrackedRaycaster\":{(hasTrackedRaycaster ? "true" : "false")}," +
