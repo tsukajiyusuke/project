@@ -110,8 +110,16 @@ namespace VRGame.SoftBody
         [Tooltip("Kneeling straddle partner prefab (Superhero_Male_HeadlessNoShorts_v02.prefab) auto-spawned in Supine states.")]
         public GameObject partnerPrefab;
         public bool autoSpawnPartnerInPlayMode = true;
-        [Tooltip("Toggle visual partner mesh visibility in PlayMode while keeping GPZ horizontal plug & cleavage dent active.")]
+        [Tooltip("Toggle visual partner mesh visibility in PlayMode while keeping partner bone tracking & GPZ horizontal plug active.")]
         public bool showPartnerMeshInPlayMode = true;
+
+        [Header("Head Gaze Control")]
+        [Tooltip("Aim Milltina's Neck + Head smoothly toward the active camera (fallback to kneeling straddle partner eye position).")]
+        public bool lookAtCamera = true;
+        private const float MaxHeadGazeYawDeg = 55f;
+        private const float MaxHeadGazePitchUpDeg = 58f;
+        private const float MaxHeadGazePitchDownDeg = 70f;
+        private const float HeadGazeNeckShare = 0.38f;
 
         public bool isCalibrated = false;
         // 3 variants x 3 motions = 9 entries
@@ -133,6 +141,8 @@ namespace VRGame.SoftBody
         public Vector3 LastPlugBaseWorld { get; private set; }
         public Vector3 LastPlugAxisWorld { get; private set; } = Vector3.back;
         public Vector3 LastPlugTipWorld { get; private set; }
+        public Vector3 LastGazeTargetWorld { get; private set; }
+        public float LastHeadGazeAngleDeg { get; private set; }
         public GameObject ActivePartnerInstance => (_boundSharedRig != null && _boundSharedRig.activeOwner == this) ? _boundSharedRig.partnerInstance : null;
         public GameObject ActivePlugRoot => (_boundSharedRig != null && _boundSharedRig.activeOwner == this) ? _boundSharedRig.plugRoot : null;
 
@@ -141,6 +151,8 @@ namespace VRGame.SoftBody
             public GameObject partnerInstance;
             public Animator partnerAnimator;
             public Transform[] bones = new Transform[FullBoneOrder.Length];
+            public Renderer[] partnerRenderers;
+            public int lastAppliedRendererVis = -1;
             public GameObject plugRoot;
             public SupineStraddlePartnerController activeOwner;
             public readonly HashSet<SupineStraddlePartnerController> owners = new HashSet<SupineStraddlePartnerController>();
@@ -165,6 +177,14 @@ namespace VRGame.SoftBody
         private bool _appliedBreastGatherOverride;
         private bool _appliedBreastForwardStretch;
 
+        private Transform _mChestT;
+        private Transform _mNeckT;
+        private Transform _mHeadT;
+        private Quaternion _restChestRotLocal = Quaternion.identity;
+        private Quaternion _restNeckRotLocal = Quaternion.identity;
+        private Quaternion _restHeadRotLocal = Quaternion.identity;
+        private bool _millBonesCached;
+
         private void Awake()
         {
             CacheReferences();
@@ -187,6 +207,19 @@ namespace VRGame.SoftBody
             if (softBody == null) softBody = GetComponentInChildren<SoftBodyBreastController>(true);
             if (handRig == null) handRig = GetComponent<SelfHandBreastRigController>() ?? GetComponentInChildren<SelfHandBreastRigController>(true);
             if (gpz == null) gpz = GetComponent<GPZOpenXRContactBridge>() ?? GetComponentInChildren<GPZOpenXRContactBridge>(true);
+
+            if (animator != null && animator.isHuman && !_millBonesCached)
+            {
+                _mChestT = animator.GetBoneTransform(HumanBodyBones.Chest);
+                _mNeckT = animator.GetBoneTransform(HumanBodyBones.Neck);
+                _mHeadT = animator.GetBoneTransform(HumanBodyBones.Head);
+                Quaternion invRootR = Quaternion.Inverse(transform.rotation);
+                bool looksUprightTpose = _mChestT != null && Vector3.Dot(invRootR * (_mChestT.rotation * Vector3.up), Vector3.up) > 0.7f;
+                _restChestRotLocal = (looksUprightTpose && _mChestT != null) ? (invRootR * _mChestT.rotation) : Quaternion.identity;
+                _restNeckRotLocal = (looksUprightTpose && _mNeckT != null) ? (invRootR * _mNeckT.rotation) : Quaternion.identity;
+                _restHeadRotLocal = (looksUprightTpose && _mHeadT != null) ? (invRootR * _mHeadT.rotation) : Quaternion.identity;
+                _millBonesCached = (_mHeadT != null);
+            }
         }
 
         private int ComputeScopeKey()
@@ -249,15 +282,31 @@ namespace VRGame.SoftBody
             }
         }
 
+        private static void SyncPartnerRenderersVisible(SharedRuntimeRig rig, bool visible)
+        {
+            if (rig == null || rig.partnerInstance == null) return;
+            int want = visible ? 1 : 0;
+            if (rig.partnerRenderers == null || rig.partnerRenderers.Length == 0)
+                rig.partnerRenderers = rig.partnerInstance.GetComponentsInChildren<Renderer>(true);
+            if (rig.lastAppliedRendererVis == want) return;
+            if (rig.partnerRenderers != null)
+            {
+                for (int i = 0; i < rig.partnerRenderers.Length; i++)
+                {
+                    if (rig.partnerRenderers[i] != null)
+                        rig.partnerRenderers[i].enabled = visible;
+                }
+            }
+            rig.lastAppliedRendererVis = want;
+        }
+
         public void SetShowPartnerMeshInPlayMode(bool show)
         {
             showPartnerMeshInPlayMode = show;
             if (_boundSharedRig != null && _boundSharedRig.activeOwner == this && _boundSharedRig.partnerInstance != null)
             {
-                if (!show)
-                    _boundSharedRig.partnerInstance.SetActive(false);
-                else if (SupineStraddleActive && isCalibrated)
-                    _boundSharedRig.partnerInstance.SetActive(true);
+                _boundSharedRig.lastAppliedRendererVis = -1;
+                SyncPartnerRenderersVisible(_boundSharedRig, show);
             }
         }
 
@@ -468,6 +517,7 @@ namespace VRGame.SoftBody
             else if (_appliedBreastGatherOverride)
             {
                 if (handRig != null) handRig.ClearExternalBreastGatherOverride();
+                if (softBody != null) softBody.SetExtraUnderSupportCradle(0f, 0f);
                 _appliedBreastGatherOverride = false;
             }
 
@@ -499,12 +549,14 @@ namespace VRGame.SoftBody
                 gpz.enableRodShadow = true;
             }
 
-            // 3) Spawn & pose shared kneeling straddle partner mesh (52 bones: 22 body + 30 fingers)
-            bool wantPartner = partnerPrefab != null && showPartnerMeshInPlayMode && (!Application.isPlaying || autoSpawnPartnerInPlayMode);
+            // 3) Spawn & pose shared kneeling straddle partner rig (52 bones: 22 body + 30 fingers;
+            //    keep GameObject active for eye POV/bone tracking; toggle visual renderers via showPartnerMeshInPlayMode)
+            bool wantPartner = partnerPrefab != null && (!Application.isPlaying || autoSpawnPartnerInPlayMode);
             if (!wantPartner)
             {
                 if (rig.partnerInstance != null && rig.partnerInstance.activeSelf)
                     rig.partnerInstance.SetActive(false);
+                ApplySupineHeadGaze(rig, baseOrigW, baseRotW);
                 return;
             }
 
@@ -513,6 +565,8 @@ namespace VRGame.SoftBody
                 rig.partnerInstance = Instantiate(partnerPrefab);
                 rig.partnerInstance.name = "SupineStraddlePartner_Runtime";
                 if (Application.isPlaying) rig.partnerInstance.hideFlags = HideFlags.DontSave;
+                rig.partnerRenderers = rig.partnerInstance.GetComponentsInChildren<Renderer>(true);
+                rig.lastAppliedRendererVis = -1;
                 rig.partnerAnimator = rig.partnerInstance.GetComponentInChildren<Animator>(true);
                 if (rig.partnerAnimator != null)
                 {
@@ -528,6 +582,7 @@ namespace VRGame.SoftBody
             }
 
             if (!rig.partnerInstance.activeSelf) rig.partnerInstance.SetActive(true);
+            SyncPartnerRenderersVisible(rig, showPartnerMeshInPlayMode);
 
             Vector3 rootPosLocal = Vector3.Lerp(fr0.partnerRootLocalPos, fr1.partnerRootLocalPos, frac);
             Quaternion rootRotLocal = Quaternion.Slerp(fr0.partnerRootLocalRot, fr1.partnerRootLocalRot, frac);
@@ -559,6 +614,63 @@ namespace VRGame.SoftBody
             if (rig.bones[13] != null) LastRToesWorldPos = rig.bones[13].position;
             if (rig.bones[17] != null) LastLHandWorldPos = rig.bones[17].position;
             if (rig.bones[21] != null) LastRHandWorldPos = rig.bones[21].position;
+
+            ApplySupineHeadGaze(rig, baseOrigW, baseRotW);
+        }
+
+        private void ApplySupineHeadGaze(SharedRuntimeRig rig, Vector3 baseOrigW, Quaternion baseRotW)
+        {
+            if (!lookAtCamera) return;
+            if (!_millBonesCached) CacheReferences();
+            if (_mHeadT == null) return;
+
+            Quaternion chestFrameW = _mChestT != null
+                ? (_mChestT.rotation * Quaternion.Inverse(_restChestRotLocal))
+                : baseRotW;
+            Quaternion invChestFrameW = Quaternion.Inverse(chestFrameW);
+
+            Vector3 fallbackEyeW = baseOrigW + baseRotW * new Vector3(0f, 0.78f, 0.10f);
+            if (rig != null && rig.partnerInstance != null)
+            {
+                if (rig.bones[5] != null)
+                    fallbackEyeW = rig.bones[5].position + rig.bones[5].up * 0.085f + rig.bones[5].forward * 0.095f;
+                else if (rig.bones[4] != null)
+                    fallbackEyeW = rig.bones[4].position + rig.bones[4].up * 0.145f + rig.bones[4].forward * 0.085f;
+            }
+
+            Vector3 targetW = fallbackEyeW;
+            Camera cam = Camera.main;
+            if (cam != null && cam.isActiveAndEnabled)
+            {
+                Vector3 camPosW = cam.transform.position;
+                Vector3 toCamW = camPosW - _mHeadT.position;
+                float dist = toCamW.magnitude;
+                if (dist >= 0.12f && dist <= 8.0f)
+                {
+                    Vector3 toCamC = invChestFrameW * (toCamW / dist);
+                    if (toCamC.z >= -0.15f)
+                        targetW = camPosW;
+                }
+            }
+
+            Vector3 dirW = targetW - _mHeadT.position;
+            if (dirW.sqrMagnitude < 1e-6f) dirW = chestFrameW * Vector3.forward;
+            Vector3 dirC = (invChestFrameW * dirW).normalized;
+
+            float rawYawDeg = Mathf.Atan2(dirC.x, dirC.z) * Mathf.Rad2Deg;
+            float horizLen = Mathf.Sqrt(dirC.x * dirC.x + dirC.z * dirC.z);
+            float rawPitchDeg = -Mathf.Atan2(dirC.y, horizLen) * Mathf.Rad2Deg;
+
+            float clampedYaw = Mathf.Clamp(rawYawDeg, -MaxHeadGazeYawDeg, MaxHeadGazeYawDeg);
+            float clampedPitch = Mathf.Clamp(rawPitchDeg, -MaxHeadGazePitchUpDeg, MaxHeadGazePitchDownDeg);
+
+            Quaternion targetHeadFrameW = chestFrameW * Quaternion.Euler(clampedPitch, clampedYaw, 0f);
+            if (_mNeckT != null)
+                _mNeckT.rotation = Quaternion.Slerp(chestFrameW, targetHeadFrameW, HeadGazeNeckShare) * _restNeckRotLocal;
+            _mHeadT.rotation = targetHeadFrameW * _restHeadRotLocal;
+
+            LastGazeTargetWorld = targetW;
+            LastHeadGazeAngleDeg = Vector3.Angle(targetHeadFrameW * Vector3.forward, dirW.normalized);
         }
     }
 }

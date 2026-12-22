@@ -1576,10 +1576,16 @@ namespace VRGame.Editor.PipelineTools
             }
             finally
             {
-                cam.targetTexture = null;
-                rt.Release();
-                UnityEngine.Object.DestroyImmediate(rt);
+                if (cam != null) cam.targetTexture = null;
+                if (RenderTexture.active == rt) RenderTexture.active = null;
+                if (rt != null)
+                {
+                    rt.Release();
+                    UnityEngine.Object.DestroyImmediate(rt);
+                }
                 if (tex != null) UnityEngine.Object.DestroyImmediate(tex);
+                if (camGo != null) UnityEngine.Object.DestroyImmediate(camGo);
+                if (instance != null) UnityEngine.Object.DestroyImmediate(instance);
             }
         }
 

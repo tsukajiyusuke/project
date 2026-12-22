@@ -10,7 +10,7 @@ namespace VRGame.UI
     /// <summary>
     /// Runtime controller for the 4-tab World Space Settings Menu UI.
     /// Tab 0 (シーン・モーション): Scene selector (5 scenes), dynamic Motion selector (2-column grid),
-    /// and 0..240 BPM analog speed gauge directly driving Animator MotionSpeed.
+    /// and 0..140 BPM analog speed gauge directly driving Animator MotionSpeed.
     /// Tabs 1..3 (自動遷移 / キャラクター / 環境・設定) are wired as ready page containers.
     /// </summary>
     public class SettingsMenuController : MonoBehaviour
@@ -95,12 +95,13 @@ namespace VRGame.UI
         private int _motionSpeedHash;
         private bool _listenersBound;
         private bool _isInitializing;
+        private int _pendingBlackoutSceneIndex = -1;
         private Kneel02PartnerController _cachedKneel02Ctrl;
 
         public int ActiveTabIndex { get; private set; }
         public int ActiveSceneIndex { get; private set; }
         public int ActiveMotionSlotIndex { get; private set; }
-        public float CurrentBpm => bpmGauge != null ? bpmGauge.CurrentBpm : (catalog != null ? catalog.defaultBpm : 120f);
+        public float CurrentBpm => bpmGauge != null ? bpmGauge.CurrentBpm : (catalog != null ? catalog.defaultBpm : 70f);
         public float CurrentMotionSpeed { get; private set; } = 1f;
         public SettingsUiSceneCatalog Catalog => catalog;
         public Animator TargetAnimator => targetAnimator;
@@ -123,6 +124,11 @@ namespace VRGame.UI
                 TryAutoBindCharacterTargets();
 
             InitializeState();
+        }
+
+        private void OnDisable()
+        {
+            _pendingBlackoutSceneIndex = -1;
         }
 
         private void OnDestroy()
@@ -247,12 +253,16 @@ namespace VRGame.UI
                 return;
 
             int targetScene = Mathf.Clamp(sceneIndex, 0, catalog.scenes.Length - 1);
+            if (_pendingBlackoutSceneIndex >= 0 && targetScene == _pendingBlackoutSceneIndex)
+                return;
+
             bool isDifferentScene = targetScene != ActiveSceneIndex;
 
             if (Application.isPlaying && !_isInitializing && useBlackoutOnSceneSwitch && isDifferentScene && sceneFader != null)
             {
-                // Highlight the selected scene button right away for crisp click feedback while fading to black
-                ActiveSceneIndex = targetScene;
+                // Highlight the pending target scene right away for crisp click feedback,
+                // while keeping ActiveSceneIndex bound to the live scene until mid-black switch.
+                _pendingBlackoutSceneIndex = targetScene;
                 RefreshSceneSelectionVisuals();
 
                 sceneFader.RunBlackoutTransition(
@@ -274,6 +284,7 @@ namespace VRGame.UI
 
         private void ApplySceneSelectionImmediate(int targetScene, bool applyDefaultMotion)
         {
+            _pendingBlackoutSceneIndex = -1;
             ResolveKneel02Controller()?.CancelWithdrawTransition();
 
             ActiveSceneIndex = Mathf.Clamp(targetScene, 0, catalog.scenes.Length - 1);
@@ -299,6 +310,8 @@ namespace VRGame.UI
 
         public void SelectMotionSlot(int motionSlotIndex)
         {
+            if (_pendingBlackoutSceneIndex >= 0)
+                return;
             if (catalog == null || catalog.scenes == null || ActiveSceneIndex < 0 || ActiveSceneIndex >= catalog.scenes.Length)
                 return;
 
@@ -417,7 +430,7 @@ namespace VRGame.UI
             float bpm = CurrentBpm;
             CurrentMotionSpeed = catalog != null
                 ? catalog.ComputeMotionSpeed(bpm, ActiveSceneIndex, ActiveMotionSlotIndex)
-                : Mathf.Max(0f, bpm / 120f);
+                : Mathf.Max(0f, bpm / 70f);
 
             if (targetAnimator != null && targetAnimator.runtimeAnimatorController != null)
                 targetAnimator.SetFloat(_motionSpeedHash, CurrentMotionSpeed);
@@ -440,9 +453,10 @@ namespace VRGame.UI
         private void RefreshSceneSelectionVisuals()
         {
             if (sceneButtons == null) return;
+            int highlightedScene = _pendingBlackoutSceneIndex >= 0 ? _pendingBlackoutSceneIndex : ActiveSceneIndex;
             for (int i = 0; i < sceneButtons.Length; i++)
             {
-                bool active = i == ActiveSceneIndex;
+                bool active = i == highlightedScene;
                 SceneButtonRefs s = sceneButtons[i];
                 if (s.background != null) s.background.color = active ? buttonActiveBg : buttonInactiveBg;
                 if (s.border != null) s.border.color = active ? buttonActiveBorder : buttonInactiveBorder;

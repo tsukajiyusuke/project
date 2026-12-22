@@ -1262,11 +1262,11 @@ namespace VRGame.Editor.PipelineTools
                     charGo.transform.SetPositionAndRotation(savedPos, savedRot);
                     flgCtrl.StepPreSoftBody();
 
-                    // Instant showPartnerMeshInPlayMode toggle
+                    // Instant showPartnerMeshInPlayMode toggle (Renderer.enabled only; GameObject stays active for eye POV)
                     flgCtrl.SetShowPartnerMeshInPlayMode(false);
-                    bool hiddenOk = pGo != null && !pGo.activeSelf && plugGo != null && plugGo.activeSelf;
+                    bool hiddenOk = pGo != null && pGo.activeSelf && ArePartnerRenderersInState(pGo, false) && plugGo != null && plugGo.activeSelf;
                     flgCtrl.SetShowPartnerMeshInPlayMode(true);
-                    bool shownOk = pGo != null && pGo.activeSelf;
+                    bool shownOk = pGo != null && pGo.activeSelf && ArePartnerRenderersInState(pGo, true);
                     bool toggleOk = hiddenOk && shownOk;
 
                     float avgPlugFrac = plugFracSamples > 0 ? (sumPlugFrac / plugFracSamples) : -1f;
@@ -1358,6 +1358,9 @@ namespace VRGame.Editor.PipelineTools
         {
             int exitCode = 1;
             var swappedMats = new List<(Material mat, Shader origSh, int origQ)>();
+            var springBackups = new List<(VRMSpringBone sp, VRMSpringBone.SpringBoneUpdateType origType)>();
+            var smrBackups = new List<(SkinnedMeshRenderer smr, SkinQuality origQual, bool origOffscreen, bool origRecalc)>();
+            ForearmLegGrabPartnerController flgCtrlRef = null;
             GameObject camGo = null;
             GameObject visualPlugCapsule = null;
             Material plugMat = null;
@@ -1409,12 +1412,14 @@ namespace VRGame.Editor.PipelineTools
                 var rig = charGo.GetComponent<SelfHandBreastRigController>() ?? charGo.GetComponentInChildren<SelfHandBreastRigController>(true);
                 var gpz = charGo.GetComponent<GPZOpenXRContactBridge>() ?? charGo.GetComponentInChildren<GPZOpenXRContactBridge>(true);
                 var flgCtrl = charGo.GetComponent<ForearmLegGrabPartnerController>();
+                flgCtrlRef = flgCtrl;
                 if (flgCtrl == null || !flgCtrl.isCalibrated)
                     throw new InvalidOperationException($"ForearmLegGrabPartnerController uncalibrated on variant {vIdx}.");
 
                 var springBones = charGo.GetComponentsInChildren<VRMSpringBone>(true);
                 for (int i = 0; i < springBones.Length; i++)
                 {
+                    springBackups.Add((springBones[i], springBones[i].m_updateType));
                     springBones[i].m_updateType = VRMSpringBone.SpringBoneUpdateType.Manual;
                     springBones[i].Setup(force: true);
                 }
@@ -1449,6 +1454,7 @@ namespace VRGame.Editor.PipelineTools
                 var millSmrs = charGo.GetComponentsInChildren<SkinnedMeshRenderer>(false);
                 for (int i = 0; i < millSmrs.Length; i++)
                 {
+                    smrBackups.Add((millSmrs[i], millSmrs[i].quality, millSmrs[i].updateWhenOffscreen, millSmrs[i].forceMatrixRecalculationPerRender));
                     millSmrs[i].quality = SkinQuality.Bone4;
                     millSmrs[i].forceMatrixRecalculationPerRender = true;
                     millSmrs[i].updateWhenOffscreen = true;
@@ -1456,6 +1462,7 @@ namespace VRGame.Editor.PipelineTools
                 var partnerSmrs = pGo.GetComponentsInChildren<SkinnedMeshRenderer>(false);
                 for (int i = 0; i < partnerSmrs.Length; i++)
                 {
+                    smrBackups.Add((partnerSmrs[i], partnerSmrs[i].quality, partnerSmrs[i].updateWhenOffscreen, partnerSmrs[i].forceMatrixRecalculationPerRender));
                     partnerSmrs[i].quality = SkinQuality.Bone4;
                     partnerSmrs[i].forceMatrixRecalculationPerRender = true;
                     partnerSmrs[i].updateWhenOffscreen = true;
@@ -1608,6 +1615,20 @@ namespace VRGame.Editor.PipelineTools
             }
             finally
             {
+                if (flgCtrlRef != null) flgCtrlRef.ForceClearForearmLegGrabStates(true);
+                foreach (var sb in springBackups)
+                {
+                    if (sb.sp != null) sb.sp.m_updateType = sb.origType;
+                }
+                foreach (var smrB in smrBackups)
+                {
+                    if (smrB.smr != null)
+                    {
+                        smrB.smr.quality = smrB.origQual;
+                        smrB.smr.updateWhenOffscreen = smrB.origOffscreen;
+                        smrB.smr.forceMatrixRecalculationPerRender = smrB.origRecalc;
+                    }
+                }
                 foreach (var s in swappedMats)
                 {
                     if (s.mat != null && s.origSh != null)

@@ -246,7 +246,9 @@ namespace VRGame.SoftBody
                 LastKinematicsPosDeltaMm = posDelta * 1000f;
                 LastKinematicsRotDeltaDeg = rotDelta;
 
-                bool isStill = animatorPaused || (posDelta < 0.0004f && rotDelta < 0.15f);
+                bool isStill = animatorPaused
+                    ? (posDelta < 0.0008f && rotDelta < 0.20f)
+                    : (posDelta < 0.0004f && rotDelta < 0.15f);
                 if (isStill)
                 {
                     _stationaryElapsedSec += dt;

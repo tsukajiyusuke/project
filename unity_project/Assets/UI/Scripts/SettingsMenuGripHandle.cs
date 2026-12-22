@@ -1,6 +1,7 @@
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
+using UnityEngine.XR.Interaction.Toolkit.UI;
 
 namespace VRGame.UI
 {
@@ -48,6 +49,13 @@ namespace VRGame.UI
                 Canvas c = GetComponentInParent<Canvas>();
                 panelRoot = c != null && c.transform.parent != null ? c.transform.parent : transform.root;
             }
+            ApplyVisualState();
+        }
+
+        private void OnDisable()
+        {
+            _isDragging = false;
+            _isHovered = false;
             ApplyVisualState();
         }
 
@@ -99,6 +107,9 @@ namespace VRGame.UI
                 : transform.position;
 
             Vector3 planeNormal = -_dragCamera.transform.forward;
+            if (TryBuildPointerRay(eventData, _dragCamera, out Ray downRay))
+                planeNormal = -downRay.direction;
+
             _dragPlane = new Plane(planeNormal, hitWorld);
             _grabOffsetWorld = panelRoot.position - hitWorld;
             _targetWorldPos = panelRoot.position;
@@ -113,8 +124,9 @@ namespace VRGame.UI
             Camera cam = _dragCamera != null ? _dragCamera : Camera.main;
             if (cam == null) return;
 
-            Ray ray = cam.ScreenPointToRay(eventData.position);
-            if (_dragPlane.Raycast(ray, out float enter) && enter > 0.05f && enter < 20f)
+            if (TryBuildPointerRay(eventData, cam, out Ray ray) &&
+                _dragPlane.Raycast(ray, out float enter) &&
+                enter > 0.05f && enter < 20f)
             {
                 Vector3 hitPoint = ray.GetPoint(enter);
                 _targetWorldPos = hitPoint + _grabOffsetWorld;
@@ -123,6 +135,29 @@ namespace VRGame.UI
             {
                 _targetWorldPos = eventData.pointerCurrentRaycast.worldPosition + _grabOffsetWorld;
             }
+        }
+
+        private static bool TryBuildPointerRay(PointerEventData eventData, Camera cam, out Ray ray)
+        {
+            if (eventData is TrackedDeviceEventData tracked && tracked.rayPoints != null && tracked.rayPoints.Count >= 2)
+            {
+                Vector3 p0 = tracked.rayPoints[0];
+                Vector3 dir = tracked.rayPoints[1] - p0;
+                if (dir.sqrMagnitude > 1e-6f)
+                {
+                    ray = new Ray(p0, dir.normalized);
+                    return true;
+                }
+            }
+
+            if (cam != null)
+            {
+                ray = cam.ScreenPointToRay(eventData.position);
+                return true;
+            }
+
+            ray = default;
+            return false;
         }
 
         public void OnPointerUp(PointerEventData eventData)

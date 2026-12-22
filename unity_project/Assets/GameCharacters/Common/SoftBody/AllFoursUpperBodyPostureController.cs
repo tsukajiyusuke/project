@@ -133,6 +133,8 @@ namespace VRGame.SoftBody
             public GameObject partnerInstance;
             public Animator partnerAnimator;
             public readonly Dictionary<HumanBodyBones, Transform> partnerBones = new Dictionary<HumanBodyBones, Transform>(24);
+            public Renderer[] partnerRenderers;
+            public int lastAppliedRendererVis = -1;
             public GameObject plugRoot;
             public int lastAppliedEntryKey = -1;
             public AllFoursUpperBodyPostureController activeOwner;
@@ -281,19 +283,31 @@ namespace VRGame.SoftBody
             }
         }
 
+        private static void SyncPartnerRenderersVisible(SharedRuntimeRig rig, bool visible)
+        {
+            if (rig == null || rig.partnerInstance == null) return;
+            int want = visible ? 1 : 0;
+            if (rig.partnerRenderers == null || rig.partnerRenderers.Length == 0)
+                rig.partnerRenderers = rig.partnerInstance.GetComponentsInChildren<Renderer>(true);
+            if (rig.lastAppliedRendererVis == want) return;
+            if (rig.partnerRenderers != null)
+            {
+                for (int i = 0; i < rig.partnerRenderers.Length; i++)
+                {
+                    if (rig.partnerRenderers[i] != null)
+                        rig.partnerRenderers[i].enabled = visible;
+                }
+            }
+            rig.lastAppliedRendererVis = want;
+        }
+
         public void SetShowPartnerMeshInPlayMode(bool show)
         {
             showPartnerMeshInPlayMode = show;
             if (_boundSharedRig != null && _boundSharedRig.activeOwner == this && _boundSharedRig.partnerInstance != null)
             {
-                if (!show)
-                {
-                    _boundSharedRig.partnerInstance.SetActive(false);
-                }
-                else if (allFoursActive && isCalibrated)
-                {
-                    _boundSharedRig.partnerInstance.SetActive(true);
-                }
+                _boundSharedRig.lastAppliedRendererVis = -1;
+                SyncPartnerRenderersVisible(_boundSharedRig, show);
             }
         }
 
@@ -547,6 +561,7 @@ namespace VRGame.SoftBody
 
         public void StepAllFoursPosture()
         {
+            if (!enabled) return;
             float targetW = allFoursActive ? 1f : 0f;
             if (!Application.isPlaying)
                 _postureBlendWeight = targetW;
@@ -647,7 +662,7 @@ namespace VRGame.SoftBody
         /// </summary>
         public void StepAllFoursPartnerAndPlug()
         {
-            if (!allFoursActive || !isCalibrated) return;
+            if (!enabled || !allFoursActive || !isCalibrated) return;
             if (softBody == null || gpz == null) CacheReferences();
 
             int vIdx = ResolveVariantIndex();
@@ -717,8 +732,8 @@ namespace VRGame.SoftBody
                     cal.undersideSquishShadeDepth);
             }
 
-            // 2) Spawn & pose shared supine partner mesh if enabled
-            bool wantPartner = partnerPrefab != null && showPartnerMeshInPlayMode && (!Application.isPlaying || autoSpawnPartnerInPlayMode);
+            // 2) Spawn & pose shared supine partner rig (keep GameObject active for eye POV/bone tracking; toggle renderers via showPartnerMeshInPlayMode)
+            bool wantPartner = partnerPrefab != null && (!Application.isPlaying || autoSpawnPartnerInPlayMode);
             if (!wantPartner)
             {
                 if (rig.partnerInstance != null && rig.partnerInstance.activeSelf)
@@ -731,6 +746,8 @@ namespace VRGame.SoftBody
                 rig.partnerInstance = Instantiate(partnerPrefab);
                 rig.partnerInstance.name = "AllFoursSupinePartner_Runtime";
                 if (Application.isPlaying) rig.partnerInstance.hideFlags = HideFlags.DontSave;
+                rig.partnerRenderers = rig.partnerInstance.GetComponentsInChildren<Renderer>(true);
+                rig.lastAppliedRendererVis = -1;
                 rig.partnerAnimator = rig.partnerInstance.GetComponentInChildren<Animator>(true);
                 rig.partnerBones.Clear();
                 if (rig.partnerAnimator != null)
@@ -751,6 +768,7 @@ namespace VRGame.SoftBody
             }
 
             if (!rig.partnerInstance.activeSelf) rig.partnerInstance.SetActive(true);
+            SyncPartnerRenderersVisible(rig, showPartnerMeshInPlayMode);
 
             Vector3 partnerPosW = baseOrigW + baseRotW * cal.partnerRootLocalPos;
             Quaternion partnerRotW = baseRotW * cal.partnerRootLocalRot;
@@ -781,7 +799,7 @@ namespace VRGame.SoftBody
         /// </summary>
         public void StepPostSoftBodyPlugTracking()
         {
-            if (!allFoursActive) return;
+            if (!enabled || !allFoursActive) return;
             if (softBody == null || gpz == null) CacheReferences();
             if (softBody == null) return;
 

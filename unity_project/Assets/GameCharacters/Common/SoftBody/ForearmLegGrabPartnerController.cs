@@ -172,6 +172,8 @@ namespace VRGame.SoftBody
             public GameObject partnerInstance;
             public Animator partnerAnimator;
             public Transform[] bodyBones = new Transform[BodyBoneOrder.Length];
+            public Renderer[] partnerRenderers;
+            public int lastAppliedRendererVis = -1;
             public GameObject plugRoot;
             public ForearmLegGrabPartnerController activeOwner;
             public readonly HashSet<ForearmLegGrabPartnerController> owners = new HashSet<ForearmLegGrabPartnerController>();
@@ -313,15 +315,31 @@ namespace VRGame.SoftBody
             }
         }
 
+        private static void SyncPartnerRenderersVisible(SharedRuntimeRig rig, bool visible)
+        {
+            if (rig == null || rig.partnerInstance == null) return;
+            int want = visible ? 1 : 0;
+            if (rig.partnerRenderers == null || rig.partnerRenderers.Length == 0)
+                rig.partnerRenderers = rig.partnerInstance.GetComponentsInChildren<Renderer>(true);
+            if (rig.lastAppliedRendererVis == want) return;
+            if (rig.partnerRenderers != null)
+            {
+                for (int i = 0; i < rig.partnerRenderers.Length; i++)
+                {
+                    if (rig.partnerRenderers[i] != null)
+                        rig.partnerRenderers[i].enabled = visible;
+                }
+            }
+            rig.lastAppliedRendererVis = want;
+        }
+
         public void SetShowPartnerMeshInPlayMode(bool show)
         {
             showPartnerMeshInPlayMode = show;
             if (_boundSharedRig != null && _boundSharedRig.activeOwner == this && _boundSharedRig.partnerInstance != null)
             {
-                if (!show)
-                    _boundSharedRig.partnerInstance.SetActive(false);
-                else if (ForearmLegGrabActive && isCalibrated)
-                    _boundSharedRig.partnerInstance.SetActive(true);
+                _boundSharedRig.lastAppliedRendererVis = -1;
+                SyncPartnerRenderersVisible(_boundSharedRig, show);
             }
         }
 
@@ -465,7 +483,7 @@ namespace VRGame.SoftBody
 
         public void StepPreSoftBody()
         {
-            if (!ForearmLegGrabActive || !isCalibrated) return;
+            if (!enabled || !ForearmLegGrabActive || !isCalibrated) return;
             if (softBody == null || handRig == null || gpz == null || !_millBonesCached) CacheReferences();
 
             int vIdx = ResolveVariantIndex();
@@ -613,14 +631,17 @@ namespace VRGame.SoftBody
                     cal.undersideSquishShadeDepth);
             }
 
-            // 2) Spawn & pose shared supine forearm-bridge partner skeleton (even if visual mesh is toggled hidden,
-            //    keep transforms updated so live thigh-locked arm IK stays 100% consistent)
-            bool wantPartner = partnerPrefab != null && showPartnerMeshInPlayMode && (!Application.isPlaying || autoSpawnPartnerInPlayMode);
-            if (partnerPrefab != null && rig.partnerInstance == null && (wantPartner || fr0.hasThighLockedArmTargets))
+            // 2) Spawn & pose shared supine forearm-bridge partner skeleton (keep GameObject active for eye POV & thigh-locked arm IK;
+            //    toggle visual mesh visibility via Renderer.enabled only)
+            bool wantPartner = partnerPrefab != null && (!Application.isPlaying || autoSpawnPartnerInPlayMode);
+            bool needActivePartner = wantPartner || fr0.hasThighLockedArmTargets;
+            if (partnerPrefab != null && rig.partnerInstance == null && needActivePartner)
             {
                 rig.partnerInstance = Instantiate(partnerPrefab);
                 rig.partnerInstance.name = "ForearmLegGrabPartner_Runtime";
                 if (Application.isPlaying) rig.partnerInstance.hideFlags = HideFlags.DontSave;
+                rig.partnerRenderers = rig.partnerInstance.GetComponentsInChildren<Renderer>(true);
+                rig.lastAppliedRendererVis = -1;
                 rig.partnerAnimator = rig.partnerInstance.GetComponentInChildren<Animator>(true);
                 if (rig.partnerAnimator != null)
                 {
@@ -637,8 +658,10 @@ namespace VRGame.SoftBody
 
             if (rig.partnerInstance != null)
             {
-                if (rig.partnerInstance.activeSelf != wantPartner)
-                    rig.partnerInstance.SetActive(wantPartner);
+                if (rig.partnerInstance.activeSelf != needActivePartner)
+                    rig.partnerInstance.SetActive(needActivePartner);
+                if (needActivePartner)
+                    SyncPartnerRenderersVisible(rig, showPartnerMeshInPlayMode);
 
                 Vector3 rootPosLocal = Vector3.Lerp(fr0.partnerRootLocalPos, fr1.partnerRootLocalPos, frac);
                 Quaternion rootRotLocal = Quaternion.Slerp(fr0.partnerRootLocalRot, fr1.partnerRootLocalRot, frac);

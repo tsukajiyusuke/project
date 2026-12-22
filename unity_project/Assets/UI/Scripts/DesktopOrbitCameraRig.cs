@@ -6,14 +6,9 @@ using UnityEngine.XR;
 namespace VRGame.UI
 {
     /// <summary>
-    /// Non-VR Desktop PC camera controller supporting:
-    ///   - First-Person Partner Eye POV (default initial view anchored at the partner's eyes!)
-    ///   - Third-Person Orbit / Pan / Zoom inspection mode (press 2 / 3; press 1 or R to return to Partner Eye POV)
-    /// Automatically stays dormant whenever OpenXR HMD rendering is active and manages TrackedPoseDriver cleanly.
-    /// </summary>
-    /// <summary>
-    /// Desktop PC hybrid camera controller (non-VR mode).
-    /// Supports initial first-person partner-eye viewpoint (locked static) and optional 3rd-person orbit presets.
+    /// Non-VR Desktop PC hybrid camera controller (dormant whenever OpenXR HMD rendering is active).
+    /// Supports initial First-Person Partner Eye POV (locked static; press 1 or R to return)
+    /// and Third-Person Orbit / Pan / Zoom inspection mode (press 2 / 3), managing TrackedPoseDriver cleanly.
     /// Order 12900: runs strictly after PartnerEyeViewpointController [12800] and all XR/locomotion scripts.
     /// </summary>
     [DefaultExecutionOrder(12900)]

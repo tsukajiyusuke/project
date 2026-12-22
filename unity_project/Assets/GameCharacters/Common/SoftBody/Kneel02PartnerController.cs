@@ -175,6 +175,8 @@ namespace VRGame.SoftBody
             public Animator partnerAnimator;
             public Transform[] bodyBones = new Transform[BodyBoneOrder.Length];
             public readonly Dictionary<HumanBodyBones, Transform> fingerBones = new Dictionary<HumanBodyBones, Transform>(32);
+            public Renderer[] partnerRenderers;
+            public int lastAppliedRendererVis = -1;
             public GameObject plugRoot;
             public int lastStaticEntryKey = -1;
             public Kneel02PartnerController activeOwner;
@@ -301,15 +303,31 @@ namespace VRGame.SoftBody
             }
         }
 
+        private static void SyncPartnerRenderersVisible(SharedRuntimeRig rig, bool visible)
+        {
+            if (rig == null || rig.partnerInstance == null) return;
+            int want = visible ? 1 : 0;
+            if (rig.partnerRenderers == null || rig.partnerRenderers.Length == 0)
+                rig.partnerRenderers = rig.partnerInstance.GetComponentsInChildren<Renderer>(true);
+            if (rig.lastAppliedRendererVis == want) return;
+            if (rig.partnerRenderers != null)
+            {
+                for (int i = 0; i < rig.partnerRenderers.Length; i++)
+                {
+                    if (rig.partnerRenderers[i] != null)
+                        rig.partnerRenderers[i].enabled = visible;
+                }
+            }
+            rig.lastAppliedRendererVis = want;
+        }
+
         public void SetShowPartnerMeshInPlayMode(bool show)
         {
             showPartnerMeshInPlayMode = show;
             if (_boundSharedRig != null && _boundSharedRig.activeOwner == this && _boundSharedRig.partnerInstance != null)
             {
-                if (!show)
-                    _boundSharedRig.partnerInstance.SetActive(false);
-                else if (Kneel02PartnerActive)
-                    _boundSharedRig.partnerInstance.SetActive(true);
+                _boundSharedRig.lastAppliedRendererVis = -1;
+                SyncPartnerRenderersVisible(_boundSharedRig, show);
             }
         }
 
@@ -501,6 +519,7 @@ namespace VRGame.SoftBody
 
         public void StepWithdrawalTransition(float dt)
         {
+            if (!enabled) return;
             if (_withdrawPhase == WithdrawPhase.None)
             {
                 CurrentWithdrawFactor01 = 0f;
@@ -597,7 +616,7 @@ namespace VRGame.SoftBody
         /// </summary>
         public void StepPostSoftBody()
         {
-            if (!Kneel02PartnerActive || !isCalibrated || ActiveMotionIndex < 0) return;
+            if (!enabled || !Kneel02PartnerActive || !isCalibrated || ActiveMotionIndex < 0) return;
             CacheReferences();
             int vIdx = GetCurrentVariantIndex();
             var cal = GetCalibration(vIdx, ActiveMotionIndex);
@@ -737,8 +756,8 @@ namespace VRGame.SoftBody
                 }
             }
 
-            // 2) Spawn & pose shared partner mesh if enabled
-            bool wantPartner = partnerPrefab != null && (!Application.isPlaying || (autoSpawnPartnerInPlayMode && showPartnerMeshInPlayMode));
+            // 2) Spawn & pose shared partner rig (keep GameObject active for eye POV/bone tracking; toggle renderers via showPartnerMeshInPlayMode)
+            bool wantPartner = partnerPrefab != null && (!Application.isPlaying || autoSpawnPartnerInPlayMode);
             if (!wantPartner)
             {
                 if (rig.partnerInstance != null && rig.partnerInstance.activeSelf)
@@ -752,6 +771,8 @@ namespace VRGame.SoftBody
                 rig.partnerInstance = Instantiate(partnerPrefab);
                 rig.partnerInstance.name = "Kneel02Partner_Runtime";
                 if (Application.isPlaying) rig.partnerInstance.hideFlags = HideFlags.DontSave;
+                rig.partnerRenderers = rig.partnerInstance.GetComponentsInChildren<Renderer>(true);
+                rig.lastAppliedRendererVis = -1;
                 rig.partnerAnimator = rig.partnerInstance.GetComponentInChildren<Animator>(true);
                 rig.fingerBones.Clear();
                 if (rig.partnerAnimator != null)
@@ -775,6 +796,7 @@ namespace VRGame.SoftBody
             }
 
             if (!rig.partnerInstance.activeSelf) rig.partnerInstance.SetActive(true);
+            SyncPartnerRenderersVisible(rig, showPartnerMeshInPlayMode);
 
             // Apply static per-entry arm/hand scales & 30 fitted finger poses when variant/motion switches
             int entryKey = vIdx * 2 + ActiveMotionIndex;

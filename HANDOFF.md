@@ -1,47 +1,40 @@
-# HANDOFF
+# HANDOFF（Workflow D: 設定用UI・プレイアブルシーン）
 
 ## 1. 現在の目標と完了したこと
-- **目標**: 全 21 ステート × 3 体型（`Cow100` / `Cow0` / `PlusXL`）における新規モデル（`Superhero_Male_HeadlessNoShorts_v02.prefab`）＆ GPZ プラグの本番ランタイム統合を完了し、`dev` ブランチへ反映すること。
-- **完了したこと（残 3 カテゴリすべての本番ランタイム統合を完了し `dev` へマージ＆プッシュ済み）**:
-  - **全 21 ステートの本番ランタイム新規モデル統合が完了**:
-    - 既存完了分：`Kneel 01系`（`PostureMode=0, MotionIndex=0..5`）、`Kneel 02系`（`PostureMode=0, MotionIndex=6..7`）、`Seiza / Lap 03-0..6`（`PostureMode=1, MotionIndex=0..6`）。
-    - **① `AllFours`（`PostureMode=2, MotionIndex=0..1`: `001_Grind` / `002_Twist`）**（`dev` マージ: `f74a500`）: `AllFoursUpperBodyPostureController` による仰向けパートナー＆垂直プラグ・GPZ スクイッシュ統合、6/6 ペア検証 PASS。
-    - **② `Seiza_008` / `03-7 ForearmLegGrab`（`PostureMode=1, MotionIndex=7`）**（`dev` マージ: `03faccc`）: `ForearmLegGrabPartnerController` による仰向け前腕ブリッジ・脚下通し巻き付け 2ボーン IK 固定（`Hand/Arm` が相手太ももから離れないライブ固定）・プラグ位置調整・胸寄せ＆前側垂れ伸び（`Cow0/100` 半減、`PlusXL` 2/3 ＆ プラグ前側密着）・胴体乗っかり対応、全 3 体型 3/3 検証 PASS。
-    - **③ `Supine` / `04-0..2`（`PostureMode=3, MotionIndex=0..2`: `001_Alt01` / `002_Motion03` / `003_PartnerGrabThrust`）**（`dev` マージ: `9caa190`）:
-      - `SupineStraddlePartnerController` を実装し、`Milltina_Base.prefab`（全 9 エントリ、52 ボーン＋25 点 C0 周期腰スラスト）および `CharacterMotionController.controller`（`WiredStates=3/3`）へ配線完了。
-      - `0/1/2` 共通の猫背（地面から前方 `30.0°` 視線）＆パートナー頭部ワールド固定（`HeadDrift=0.00mm` / `m2 <=0.18mm`）、`0/1` 自分の腰掴み、`2` 脇開き自脚貫通回避（`ArmLegSkin=+20.3..+30.6mm`）＆ライブ実メッシュ 5 本指密着（`Skin 0.6..2.2mm, Tip 0.6..2.2mm`）。
-      - `m2` 水平プラグ胸骨埋没を解消（全 9 ペア `SternumClr=+6.0..+13.7mm`）し、`Cow0`/`Cow100` に体積保存天井方向ストレッチ（`SetExternalForwardStretch`, $V=1.000$）＋谷間寄せ（`CleavGap=0.0mm`, `WrapTop=+46.4..+68.7mm`）を適用。
-      - `CalibrateAndWireSupineRuntimeBatch` **9/9 PASS**・`VerifySupineRuntimeBatch` **9/9 PASS**（`Exit Clean=3/3`, `Dent=90/90`）・3 体型 `v03` プレビュー MP4 自動検証＆承認完了。
+- **現在の目標**: Workflow D（ランタイム設定用 UI・プレイアブルシーン）の実装。4タブ構成（`シーン・モーション` / `自動遷移` / `キャラクター` / `環境・設定`）のうち、残り3タブを順次実装する段階。
+- **完了したこと（`dev` マージ＆プッシュ済み）**:
+  - Tab 0（`シーン・モーション`）の UI 構築・`MilltinaPlayableScene.unity` 配線（OpenXR VR + デスクトップ PC ハイブリッド対応、5シーン×21ステート・表情5モード・`0..140 BPM` 実往復同期アナログゲージ・上部ドラッググリップバー）。
+  - 全5シーンの品質ポリッシュ完了（カメラ完全固定＋初回/シーン切替時のパートナー目線 POV 自動スナップ、シーン切替暗転、同シーン間ポーズ滑らか遷移、膝上 M1..M7 脚固定＆M8独立、膝立ちB 20cm 引き抜き遷移、膝立ち/膝立ちB低速滑らか化、0 BPM 髪完全静止、`Kneel M6` / `Lap M7` 腕胸密着＆追従、`Lap M6` 3体格プリベイク＆指密着＆身体–胸位相同期、全5シーンの `lookAtCamera` 対応）。
+  - `2026-12-22` 日次レビュー指摘 `#1`〜`#7` および仕様確認 (A)(B) を全件反映・検証済み（`WirePlayableSceneAndVerifyBatch` 21/21 PASS、`VerifyKneelRuntimeBatch` 18/18 PASS、`VerifySupineRuntimeBatch` 9/9 PASS、`VerifyAllFoursRuntimeBatch` 6/6 PASS、`reviews/daily_review.txt` は `STATUS: RESOLVED`）。
 
 ## 2. 変更・作成した主なファイルとパス
-- **ランタイム C#（`unity_project/Assets/GameCharacters/Common/SoftBody/`）**:
-  - `SupineStraddlePartnerController.cs`（新規・Order `11435`: `Supine 04-0..2` 本番ランタイム制御、体積保存天井方向ストレッチ・谷間寄せ・水平プラグ・52 ボーン再生・`!enabled` ガード・共有リグ・退場時完全復元）
-  - `ForearmLegGrabPartnerController.cs`（新規・Order `11430`: `Seiza_008` 本番ランタイム制御、ライブ 2 ボーン脚巻き付け IK・胸寄せ/前側垂れ伸び・共有リグ・退場時完全復元）
-  - `AllFoursUpperBodyPostureController.cs`（Order `11400`: `AllFours` 仰向けパートナー＆垂直プラグ本番ランタイム制御）
-  - `KneelingStraddlePartnerSolver.cs`（30° 視線猫背、頭部ワールド固定、腰掴み、脇開き自脚回避 IK、実皮膚 5 指密着）
-  - `SupinePartnerForearmBridgeSolver.cs`（`Seiza_008` 胸椎屈曲、脚下通し巻き付け、実皮膚クリアランス・胴体乗っかり）
-  - `SoftBodyBreastController.cs`（`SetExternalForwardStretch` 厳密体積保存ストレッチ、`SetExternalSupportCollider` / `SetExtraUnderSupportCradle`）
-  - `SelfHandBreastStateBehaviour.cs`（全 6 パートナーコントローラのステート結線・退場クリア）
-- **エディタパイプライン・プレハブ・コントローラ・索引**:
-  - `unity_project/Assets/Editor/PipelineTools/SupinePartnerPlacementTool.SupineRuntime.cs`（新規 partial 12/12: `CalibrateAndWireSupineRuntimeBatch` / `VerifySupineRuntimeBatch` / `RecordSupineRuntimePreviewBatch` / `MeasureSupineSternumAndBreastWrap`）
-  - `unity_project/Assets/Editor/PipelineTools/SupinePartnerPlacementTool.ForearmLegGrabRuntime.cs`（`Seiza_008` キャリブ・検証・録画）
-  - `unity_project/Assets/Editor/PipelineTools/SupinePartnerPlacementTool.AllFoursRuntime.cs`（`AllFours` キャリブ・検証・録画）
-  - `unity_project/Assets/Editor/PipelineTools/MotionAnimatorIntegrationTool.cs`（`IsSupineStraddleState` 等のステート自動結線）
-  - `unity_project/Assets/GameCharacters/Milltina/Milltina_Base.prefab`（全パートナーコントローラ最新キャリブ書込済み）
-  - `unity_project/Assets/GameCharacters/Common/Motions/CharacterMotionController.controller`（全 21 ステート結線済み）
-  - `references/cli_tools.md`（全バッチツール引数・ファイル行数索引同期済み）
+- **プレイアブルシーン・UI プレハブ／カタログ**:
+  - `unity_project/Assets/Scenes/MilltinaPlayableScene.unity`
+  - `unity_project/Assets/UI/Prefabs/SettingsMenuUI.prefab`
+  - `unity_project/Assets/UI/Data/SettingsUiSceneCatalog.asset`
+- **ランタイム UI・カメラ・遷移スクリプト (`unity_project/Assets/UI/Scripts/`)**:
+  - `SettingsMenuController.cs`（4タブ／5シーン／21ステート／0..140 BPM 制御・暗転遷移ガード）
+  - `SettingsUiSceneCatalog.cs` / `BpmGaugeControl.cs`
+  - `SettingsMenuInputAndPlacement.cs`（VR: World Space＋グリップバー／PC: 左側大画面 Screen-Space Overlay 固定＋グリップ非表示）
+  - `SettingsMenuGripHandle.cs`（OpenXR `TrackedDeviceEventData` 3D レイ＋PC マウスドラッグ）
+  - `PartnerEyeViewpointController.cs` / `DesktopOrbitCameraRig.cs` / `SceneTransitionFader.cs` / `MotionTransitionPoseBlender.cs`
+- **キャラクター・パートナー制御 (`unity_project/Assets/GameCharacters/Common/SoftBody/`)**:
+  - `SeizaSupinePartnerController.cs` / `KneelUprightPartnerController.cs` / `Kneel02PartnerController.cs` / `ForearmLegGrabPartnerController.cs` / `AllFoursUpperBodyPostureController.cs` / `SupineStraddlePartnerController.cs`（全6種：`showPartnerMeshInPlayMode` を `Renderer.enabled` 分離・全シーン `lookAtCamera=true`・`!enabled` ガード）
+  - `SelfHandBreastRigController.cs`（`ComputeForearmCradleVariantKey` による 3体格別 `ForearmCradleHug` キャッシュキー＆プリベイク）
+  - `VrmSpringBoneLateDriver.cs`（0 BPM 髪静止＋`lookAtCamera` 頭回転追従）
+- **エディタ自動化ツール・索引**:
+  - `unity_project/Assets/Editor/PipelineTools/SettingsUiSetupTool.cs` / `SettingsUiSetupTool.PlayableScene.cs`
+  - `unity_project/Assets/Editor/PipelineTools/SupinePartnerPlacementTool.{SupineRuntime,ForearmLegGrabRuntime,AllFoursRuntime}.cs`
+  - `references/cli_tools.md`
 
 ## 3. 決定したルールや前提条件（`AGENTS.md` に無い今回の作業固有のもの）
-- **ブランチ状態**: 現在 `dev` ブランチ（`origin/dev` と同期済み）。次の開発作業は `dev` から新規 `feat/...` ブランチを切って実施する。
-- **チャット出力ルール**: クレジット節約のため、チャット返信には動画・プレビュー画像を埋め込まず、`deliver_preview.ps1`（モバイル通知）＋ clickable な `file://` パスリンクで報告する。
-- **本番ランタイム実行順（`DefaultExecutionOrder`）**: `AllFours [11400]` → `Seiza (03-0..6) [11420]` → `Kneel (01-0..5) [11425]` → `ForearmLegGrab (03-7) [11430]` → `SupineStraddle (04-0..2) [11435]` → `SelfHandBreastRigController [11500]` → `SoftBodyBreastController [12000]` → `ExternalTwoHandBreastGrabRig [12400]` → `Kneel02 (02-0..1) [12450]` → `GPZOpenXRContactBridge [12600]`。
-- **キャリブレーションと実機ランタイムの 0.000mm 同期制約**:
-  - 仰向け・膝上等のキャリブレーションは本番 `CharacterMotionController.controller` 直駆動＋実機同一順序（`springBones.Setup` → `anim.Rebind` → `StepPreSoftBody` → `StepHandFit` → `springBones.ManualUpdate` → `StepSoftBody` → `ApplyGPZContactsToRenderer`）で行う。
-  - EditMode で `SelfHandBreastStateBehaviour` が非有効コントローラの `StepPreSoftBody()` を呼ぶため、各ランタイムコントローラは先頭に `!enabled` ガードを維持すること。
-- **仰向け（Supine）の座標軸と体積保存ストレッチ**: 仰向け時は `Chest +Z == World +Y`（天井方向）。`SetExternalForwardStretch(axialStretch, forwardSlideMeters, 0f)` により $V=(1+s)(1/\sqrt{1+s})^2=1.000$ で体積を維持したまま天井方向へストレッチする。
-- **`SupinePartnerPlacementTool` 分割構成**: 計 12 ファイルの `partial class` 構成（詳細は `references/cli_tools.md` 索引を参照）。
+- **BPM 仕様**: 単位は `BPM`、範囲は **`0..140 BPM`**（デフォルト `70 BPM`）。「設定 BPM ＝ 実際の1分あたり往復回数」としてクリップ別基準周期から `MotionSpeed` を算出（全21ステート一律の係数ではない）。
+- **VR / PC UI 動作**: VR は World Space（上部グリップバーで 3D レイドラッグ可能・左スティック押込みで開閉）。PC は画面左側に大きく固定表示（Screen-Space Overlay、グリップバー非表示、`Tab` / `Esc` で開閉）。
+- **視点・遷移・パートナー表示分離**: 初期視点はパートナーの目線位置（全モーションでカメラ固定、シーン切替時は暗転中にスナップ、同シーン間はポーズ補間）。`showPartnerMeshInPlayMode = false` 時は `partnerInstance` GameObject をアクティブ維持したまま `Renderer.enabled` のみ OFF にし、目線 POV・IK・GPZ 接触を維持する。
+- **全5シーン視線追従**: 全6パートナーコントローラーとも `lookAtCamera = true` デフォルト（Inspector で切替可能）。
+- **ローカル除外ファイル**: `unity_project/Assets/XRI/Settings/Resources/XRDeviceSimulatorSettings.asset` はユーザーローカル設定のため変更・ステージ・リバートしない。
 
 ## 4. 次に実行すべき具体的なタスク
-- Unity PlayMode および PCVR / Meta Quest 3（OpenXR）実機で、全 4 ポスチャ（`PostureMode=0..3`・全 21 ステート）の連続遷移、3 体型切替、`MotionSpeed` 変更、`showPartnerMeshInPlayMode` 切替、退場時リセット・1 人称視点描画を通し確認する。
-- `MotionAnimatorIntegrationTool.VerifyCleavageSocketsAndFixedPlug` で全 21 ステート × 3 体型のリグレッション一括検証を実施する（必要に応じて再調整）。
-- 次フェーズのゲーム機能（Workflow D ランタイム World Space UI 仕上げ・Workflow B 日本語 `uLipSync` / 表情・音声連携・シーン演出や実機ビルド最適化等）へ進む。
+1. ユーザーから残り3タブ（`自動遷移` / `キャラクター` / `環境・設定`）のデザインイメージ・要件を受け取り、仕様を確定する。
+2. 新規作業ブランチ（例: `feat/workflow-d-tabs-1-3`）を `dev` から切り、既存 `SettingsMenuUI.prefab` の空きページコンテナ（`tabs[1..3].pageRoot`）および `SettingsUiSetupTool.cs` を再利用・拡張して1タブずつ実装する（Workflow D は Mode 1 ステップ実行・各ステップ後に静止画／定量検証＋モバイル通知）。
+3. 実装後に `.\scripts\unity_batch.ps1 -Method VRGame.Editor.PipelineTools.SettingsUiSetupTool.WirePlayableSceneAndVerifyBatch` 等で `ok=true` を確認し、`.\scripts\clean_unity_noise.ps1` 実行後にコミット＆プッシュする。

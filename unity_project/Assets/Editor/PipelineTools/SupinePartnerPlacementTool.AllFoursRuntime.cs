@@ -474,11 +474,11 @@ namespace VRGame.Editor.PipelineTools
                         charGo.transform.SetPositionAndRotation(savedPos, savedRot);
                         afCtrl.StepAllFoursPosture();
 
-                        // Instant showPartnerMeshInPlayMode toggle check
+                        // Instant showPartnerMeshInPlayMode toggle check (Renderer.enabled only; GameObject stays active for eye POV)
                         afCtrl.SetShowPartnerMeshInPlayMode(false);
-                        bool hiddenOk = pGo != null && !pGo.activeSelf && plugGo != null && plugGo.activeSelf;
+                        bool hiddenOk = pGo != null && pGo.activeSelf && ArePartnerRenderersInState(pGo, false) && plugGo != null && plugGo.activeSelf;
                         afCtrl.SetShowPartnerMeshInPlayMode(true);
-                        bool shownOk = pGo != null && pGo.activeSelf;
+                        bool shownOk = pGo != null && pGo.activeSelf && ArePartnerRenderersInState(pGo, true);
                         bool toggleOk = hiddenOk && shownOk;
 
                         bool yawOk = (mIdx == 0) ? (maxPlugYawAbsDeg <= 0.05f) : (maxPlugYawAbsDeg >= 5.0f);
@@ -557,6 +557,9 @@ namespace VRGame.Editor.PipelineTools
         {
             int exitCode = 1;
             var swappedMats = new List<(Material mat, Shader origSh, int origQ)>();
+            var springBackups = new List<(VRMSpringBone sp, VRMSpringBone.SpringBoneUpdateType origType)>();
+            var smrBackups = new List<(SkinnedMeshRenderer smr, SkinQuality origQual, bool origOffscreen, bool origRecalc)>();
+            AllFoursUpperBodyPostureController afCtrlRef = null;
             GameObject camGo = null;
             GameObject visualPlugCapsule = null;
             Material plugMat = null;
@@ -635,12 +638,14 @@ namespace VRGame.Editor.PipelineTools
                     var rig = charGo.GetComponent<SelfHandBreastRigController>() ?? charGo.GetComponentInChildren<SelfHandBreastRigController>(true);
                     var gpz = charGo.GetComponent<GPZOpenXRContactBridge>() ?? charGo.GetComponentInChildren<GPZOpenXRContactBridge>(true);
                     var afCtrl = charGo.GetComponent<AllFoursUpperBodyPostureController>();
+                    afCtrlRef = afCtrl;
                     if (afCtrl == null || !afCtrl.isCalibrated)
                         throw new InvalidOperationException($"AllFoursUpperBodyPostureController uncalibrated on variant {vIdx}.");
 
                     var springBones = charGo.GetComponentsInChildren<VRMSpringBone>(true);
                     for (int i = 0; i < springBones.Length; i++)
                     {
+                        springBackups.Add((springBones[i], springBones[i].m_updateType));
                         springBones[i].m_updateType = VRMSpringBone.SpringBoneUpdateType.Manual;
                         springBones[i].Setup(force: true);
                     }
@@ -667,6 +672,7 @@ namespace VRGame.Editor.PipelineTools
                     var millSmrs = charGo.GetComponentsInChildren<SkinnedMeshRenderer>(false);
                     for (int i = 0; i < millSmrs.Length; i++)
                     {
+                        smrBackups.Add((millSmrs[i], millSmrs[i].quality, millSmrs[i].updateWhenOffscreen, millSmrs[i].forceMatrixRecalculationPerRender));
                         millSmrs[i].quality = SkinQuality.Bone4;
                         millSmrs[i].forceMatrixRecalculationPerRender = true;
                         millSmrs[i].updateWhenOffscreen = true;
@@ -703,6 +709,7 @@ namespace VRGame.Editor.PipelineTools
                             var partnerSmrs = pGo.GetComponentsInChildren<SkinnedMeshRenderer>(false);
                             for (int i = 0; i < partnerSmrs.Length; i++)
                             {
+                                smrBackups.Add((partnerSmrs[i], partnerSmrs[i].quality, partnerSmrs[i].updateWhenOffscreen, partnerSmrs[i].forceMatrixRecalculationPerRender));
                                 partnerSmrs[i].quality = SkinQuality.Bone4;
                                 partnerSmrs[i].forceMatrixRecalculationPerRender = true;
                                 partnerSmrs[i].updateWhenOffscreen = true;
@@ -852,6 +859,20 @@ namespace VRGame.Editor.PipelineTools
             }
             finally
             {
+                if (afCtrlRef != null) afCtrlRef.ForceClearAllFoursStates();
+                foreach (var sb in springBackups)
+                {
+                    if (sb.sp != null) sb.sp.m_updateType = sb.origType;
+                }
+                foreach (var smrB in smrBackups)
+                {
+                    if (smrB.smr != null)
+                    {
+                        smrB.smr.quality = smrB.origQual;
+                        smrB.smr.updateWhenOffscreen = smrB.origOffscreen;
+                        smrB.smr.forceMatrixRecalculationPerRender = smrB.origRecalc;
+                    }
+                }
                 foreach (var s in swappedMats)
                 {
                     if (s.mat != null && s.origSh != null)

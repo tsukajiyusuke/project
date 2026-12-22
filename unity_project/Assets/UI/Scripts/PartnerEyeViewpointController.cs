@@ -179,6 +179,9 @@ namespace VRGame.UI
             lookRotW = Quaternion.identity;
             lookTargetW = Vector3.zero;
 
+            if (_seizaCtrl == null && _kneelCtrl == null && _supineCtrl == null && targetCharacter != null)
+                CacheReferences();
+
             GameObject partnerGo = ResolveActivePartnerInstance();
             if (partnerGo == null || !partnerGo.activeInHierarchy)
                 return false;

@@ -349,6 +349,12 @@ namespace VRGame.SoftBody
             return _hasLastSolvedFcSolution && solution.lFingers != null && solution.lFingers.Length > 0 && solution.rFingers != null && solution.rFingers.Length > 0;
         }
 
+        public int ComputeForearmCradleVariantKey(float rawXlSizeT)
+        {
+            int cowKey = softBody != null ? Mathf.RoundToInt(softBody.rigTuning.breastsCowWeight) : 100;
+            return Mathf.RoundToInt(rawXlSizeT * 100f) * 1000 + cowKey;
+        }
+
         public void SetPrebakedForearmCradleSolutions(ForearmCradlePlaySolution[] solutions)
         {
             prebakedForearmCradleSolutions = solutions ?? Array.Empty<ForearmCradlePlaySolution>();
@@ -2888,7 +2894,7 @@ namespace VRGame.SoftBody
                     else _fcSettledFrames = 0;
                     bool canSolveAndCacheFc = !usePlayFcCache || _fcSettledFrames >= 2;
 
-                    int fcVariantKey = Mathf.RoundToInt(rawXlSizeT * 100f);
+                    int fcVariantKey = ComputeForearmCradleVariantKey(rawXlSizeT);
                     ForearmCradlePlaySolution fcCached = default;
                     bool hasFcCache = usePlayFcCache && _fcPlayVariantCache.TryGetValue(fcVariantKey, out fcCached);
                     if (hasFcCache)
@@ -3883,7 +3889,7 @@ namespace VRGame.SoftBody
 
                 bool usePlayFingerCache = Application.isPlaying || forcePlayModeCacheForTest;
                 bool isFingerSettled = (w >= 0.995f) && (animator == null || !animator.IsInTransition(0)) && _fcSettledFrames >= 2;
-                int fcFingerVariantKey = Mathf.RoundToInt(rawXlSizeT * 100f);
+                int fcFingerVariantKey = ComputeForearmCradleVariantKey(rawXlSizeT);
                 if (usePlayFingerCache && _fcPlayVariantCache.TryGetValue(fcFingerVariantKey, out ForearmCradlePlaySolution fcSol) &&
                     fcSol.lFingers != null && fcSol.rFingers != null)
                 {

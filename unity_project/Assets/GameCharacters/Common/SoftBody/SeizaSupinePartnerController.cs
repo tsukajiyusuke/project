@@ -141,6 +141,8 @@ namespace VRGame.SoftBody
             public Animator partnerAnimator;
             public Transform partnerHips;
             public readonly Dictionary<HumanBodyBones, Transform> partnerBones = new Dictionary<HumanBodyBones, Transform>(24);
+            public Renderer[] partnerRenderers;
+            public int lastAppliedRendererVis = -1;
             public GameObject plugRoot;
             public int lastAppliedVariant = -1;
             public int lastAppliedLegMotion = -1;
@@ -270,15 +272,31 @@ namespace VRGame.SoftBody
             }
         }
 
+        private static void SyncPartnerRenderersVisible(SharedRuntimeRig rig, bool visible)
+        {
+            if (rig == null || rig.partnerInstance == null) return;
+            int want = visible ? 1 : 0;
+            if (rig.partnerRenderers == null || rig.partnerRenderers.Length == 0)
+                rig.partnerRenderers = rig.partnerInstance.GetComponentsInChildren<Renderer>(true);
+            if (rig.lastAppliedRendererVis == want) return;
+            if (rig.partnerRenderers != null)
+            {
+                for (int i = 0; i < rig.partnerRenderers.Length; i++)
+                {
+                    if (rig.partnerRenderers[i] != null)
+                        rig.partnerRenderers[i].enabled = visible;
+                }
+            }
+            rig.lastAppliedRendererVis = want;
+        }
+
         public void SetShowPartnerMeshInPlayMode(bool show)
         {
             showPartnerMeshInPlayMode = show;
             if (_boundSharedRig != null && _boundSharedRig.activeOwner == this && _boundSharedRig.partnerInstance != null)
             {
-                if (!show)
-                    _boundSharedRig.partnerInstance.SetActive(false);
-                else if (SeizaPartnerActive)
-                    _boundSharedRig.partnerInstance.SetActive(true);
+                _boundSharedRig.lastAppliedRendererVis = -1;
+                SyncPartnerRenderersVisible(_boundSharedRig, show);
             }
         }
 
@@ -560,7 +578,7 @@ namespace VRGame.SoftBody
 
         public void StepPreSoftBody(float dt)
         {
-            if (!SeizaPartnerActive || !isCalibrated) return;
+            if (!enabled || !SeizaPartnerActive || !isCalibrated) return;
             CacheReferences();
             GetBaselineWorldPose(out Vector3 baselineOriginW, out Quaternion baselineRotW);
 
@@ -789,14 +807,17 @@ namespace VRGame.SoftBody
             SharedRuntimeRig rig = AcquireSharedRig();
             rig.activeOwner = this;
 
-            if (showPartnerMeshInPlayMode)
+            bool wantPartner = partnerPrefab != null && (!Application.isPlaying || autoSpawnPartnerInPlayMode);
+            if (wantPartner)
             {
-                if (partnerPrefab != null && rig.partnerInstance == null)
+                if (rig.partnerInstance == null)
                 {
                     rig.partnerInstance = transform.parent != null
                         ? Instantiate(partnerPrefab, transform.parent)
                         : Instantiate(partnerPrefab);
                     rig.partnerInstance.name = "SeizaSupinePartner_Runtime";
+                    rig.partnerRenderers = rig.partnerInstance.GetComponentsInChildren<Renderer>(true);
+                    rig.lastAppliedRendererVis = -1;
                     rig.partnerAnimator = rig.partnerInstance.GetComponentInChildren<Animator>(true);
                     if (rig.partnerAnimator != null)
                     {
@@ -820,6 +841,7 @@ namespace VRGame.SoftBody
                 if (rig.partnerInstance != null)
                 {
                     if (!rig.partnerInstance.activeSelf) rig.partnerInstance.SetActive(true);
+                    SyncPartnerRenderersVisible(rig, showPartnerMeshInPlayMode);
                     rig.partnerInstance.transform.SetPositionAndRotation(
                         baselineOriginW + baselineRotW * pCal.partnerRootLocalPos,
                         baselineRotW * pCal.partnerRootLocalRot);

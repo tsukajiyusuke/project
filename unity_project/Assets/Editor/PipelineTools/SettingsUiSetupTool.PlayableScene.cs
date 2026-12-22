@@ -233,56 +233,79 @@ namespace VRGame.Editor.PipelineTools
             var targetHandRig = targetCharacterGo.GetComponent<SelfHandBreastRigController>();
             if (targetHandRig == null) return;
 
-            GameObject tempChar = (GameObject)PrefabUtility.InstantiatePrefab(characterPrefab);
-            if (tempChar == null) return;
-            try
+            string[] variantPrefabPaths =
             {
-                tempChar.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
-                var anim = tempChar.GetComponentInChildren<Animator>(true);
-                var seiza = tempChar.GetComponent<SeizaSupinePartnerController>();
-                var softBody = tempChar.GetComponentInChildren<SoftBodyBreastController>(true);
-                var handRig = tempChar.GetComponent<SelfHandBreastRigController>();
-                var springBones = tempChar.GetComponentsInChildren<VRMSpringBone>(true);
-                if (anim == null || seiza == null || softBody == null || handRig == null) return;
+                "Assets/GameCharacters/Milltina/Milltina_NoBra_Big100_Cow100.prefab",
+                "Assets/GameCharacters/Milltina/Milltina_NoBra_Big100_Cow0.prefab",
+                "Assets/GameCharacters/Milltina/Milltina_NoBra_Big100_Cow100_PlusXL.prefab"
+            };
 
-                foreach (var sp in springBones)
+            var bakedByKey = new Dictionary<int, SelfHandBreastRigController.ForearmCradlePlaySolution>(3);
+            var keyLogs = new List<string>(3);
+
+            foreach (string vp in variantPrefabPaths)
+            {
+                GameObject srcPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(vp) ?? characterPrefab;
+                GameObject tempChar = (GameObject)PrefabUtility.InstantiatePrefab(srcPrefab);
+                if (tempChar == null) continue;
+                try
                 {
-                    if (sp == null) continue;
-                    sp.m_updateType = VRMSpringBone.SpringBoneUpdateType.Manual;
-                    sp.Setup(force: true);
+                    tempChar.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+                    var anim = tempChar.GetComponentInChildren<Animator>(true);
+                    var seiza = tempChar.GetComponent<SeizaSupinePartnerController>();
+                    var softBody = tempChar.GetComponentInChildren<SoftBodyBreastController>(true);
+                    var handRig = tempChar.GetComponent<SelfHandBreastRigController>();
+                    var springBones = tempChar.GetComponentsInChildren<VRMSpringBone>(true);
+                    if (anim == null || seiza == null || softBody == null || handRig == null) continue;
+
+                    foreach (var sp in springBones)
+                    {
+                        if (sp == null) continue;
+                        sp.m_updateType = VRMSpringBone.SpringBoneUpdateType.Manual;
+                        sp.Setup(force: true);
+                    }
+                    anim.applyRootMotion = false;
+                    anim.enabled = true;
+                    anim.Rebind();
+                    anim.SetInteger("PostureMode", 1); // Seiza (膝上)
+                    anim.SetInteger("MotionIndex", 5); // Lap M6 (PZ1_Seiza_006_Girl05_ArmHug)
+                    anim.SetFloat("MotionSpeed", 1.0f);
+                    handRig.forcePlayModeCacheForTest = false;
+                    handRig.CacheReferences();
+                    handRig.CalibrateSurfaceSockets();
+
+                    const float bakeDt = 1f / 30f;
+                    for (int f = 0; f < 30; f++)
+                    {
+                        anim.Update(bakeDt);
+                        if (seiza.enabled && seiza.SeizaPartnerActive) seiza.StepPreSoftBody(bakeDt);
+                        handRig.StepHandFit(bakeDt);
+                        foreach (var sp in springBones) if (sp != null && sp.enabled) sp.ManualUpdate(bakeDt);
+                        softBody.StepSoftBody(bakeDt);
+                    }
+
+                    if (handRig.TryGetLastSolvedForearmCradleSolution(out var bakedSol))
+                    {
+                        bakedByKey[bakedSol.variantKey] = bakedSol;
+                        keyLogs.Add($"{softBody.bodyShape}:key={bakedSol.variantKey}");
+                    }
                 }
-                anim.applyRootMotion = false;
-                anim.enabled = true;
-                anim.Rebind();
-                anim.SetInteger("PostureMode", 1); // Seiza (膝上)
-                anim.SetInteger("MotionIndex", 5); // Lap M6 (PZ1_Seiza_006_Girl05_ArmHug)
-                anim.SetFloat("MotionSpeed", 1.0f);
-                handRig.forcePlayModeCacheForTest = false;
-                handRig.CacheReferences();
-                handRig.CalibrateSurfaceSockets();
-
-                const float bakeDt = 1f / 30f;
-                for (int f = 0; f < 30; f++)
+                finally
                 {
-                    anim.Update(bakeDt);
-                    if (seiza.enabled && seiza.SeizaPartnerActive) seiza.StepPreSoftBody(bakeDt);
-                    handRig.StepHandFit(bakeDt);
-                    foreach (var sp in springBones) if (sp != null && sp.enabled) sp.ManualUpdate(bakeDt);
-                    softBody.StepSoftBody(bakeDt);
-                }
-
-                if (handRig.TryGetLastSolvedForearmCradleSolution(out var bakedSol))
-                {
-                    targetHandRig.SetPrebakedForearmCradleSolutions(new[] { bakedSol });
-                    EditorUtility.SetDirty(targetHandRig);
-                    Debug.Log($"LAP_M6_PREBAKE: Cached variantKey={bakedSol.variantKey} (L={handRig.LastLeftHandGuardAuditDiag} | R={handRig.LastRightHandFingerDiag})");
+                    var tempSeiza = tempChar.GetComponent<SeizaSupinePartnerController>();
+                    if (tempSeiza != null) tempSeiza.ForceClearSeizaStates(true);
+                    UnityEngine.Object.DestroyImmediate(tempChar);
                 }
             }
-            finally
+
+            if (bakedByKey.Count > 0)
             {
-                var tempSeiza = tempChar.GetComponent<SeizaSupinePartnerController>();
-                if (tempSeiza != null) tempSeiza.ForceClearSeizaStates(true);
-                UnityEngine.Object.DestroyImmediate(tempChar);
+                var allSolutions = new SelfHandBreastRigController.ForearmCradlePlaySolution[bakedByKey.Count];
+                int idx = 0;
+                foreach (var kv in bakedByKey) allSolutions[idx++] = kv.Value;
+                targetHandRig.SetPrebakedForearmCradleSolutions(allSolutions);
+                EditorUtility.SetDirty(targetHandRig);
+                Debug.Log($"LAP_M6_PREBAKE: Cached {allSolutions.Length} variants [{string.Join(", ", keyLogs)}]");
             }
         }
 
@@ -621,13 +644,15 @@ namespace VRGame.Editor.PipelineTools
             var seizaCtrl = charGo.GetComponent<SeizaSupinePartnerController>();
             var forearmCtrl = charGo.GetComponent<ForearmLegGrabPartnerController>();
             var allFoursCtrl = charGo.GetComponent<AllFoursUpperBodyPostureController>();
+            var supineCtrl = charGo.GetComponent<SupineStraddlePartnerController>();
+            var eyeViewpoint = UnityEngine.Object.FindFirstObjectByType<PartnerEyeViewpointController>(FindObjectsInactive.Include);
             var springDriver = charGo.GetComponent<VrmSpringBoneLateDriver>();
             var handRig = charGo.GetComponent<SelfHandBreastRigController>();
             var softBody = charGo.GetComponent<SoftBodyBreastController>();
             var gpz = charGo.GetComponent<GPZOpenXRContactBridge>();
             var springBones = charGo.GetComponentsInChildren<VRMSpringBone>(true);
             if (kneelCtrl == null || kneel02Ctrl == null || seizaCtrl == null || forearmCtrl == null || allFoursCtrl == null ||
-                springDriver == null || handRig == null || softBody == null)
+                supineCtrl == null || springDriver == null || handRig == null || softBody == null)
                 return false;
 
             var spBackups = new List<(VRMSpringBone sp, VRMSpringBone.SpringBoneUpdateType orig)>();
@@ -652,6 +677,7 @@ namespace VRGame.Editor.PipelineTools
                     if (seizaCtrl.enabled && seizaCtrl.SeizaPartnerActive) seizaCtrl.StepPreSoftBody(dt);
                     if (kneelCtrl.enabled && kneelCtrl.KneelPartnerActive) kneelCtrl.StepPreSoftBody(dt);
                     if (forearmCtrl.enabled && forearmCtrl.ForearmLegGrabActive) forearmCtrl.StepPreSoftBody();
+                    if (supineCtrl.enabled && supineCtrl.SupineStraddleActive) supineCtrl.StepPreSoftBody();
                     handRig.StepHandFit(dt);
                     foreach (var sp in springBones) if (sp != null && sp.enabled) sp.ManualUpdate(dt);
                     softBody.StepSoftBody(dt);
@@ -732,6 +758,36 @@ namespace VRGame.Editor.PipelineTools
                 menuCtrl.SelectScene(3, applyDefaultMotion: true); // 四つん這い M1
                 for (int w = 0; w < 20; w++) StepFrame();
                 float allFoursGazeDeg = allFoursCtrl.LastHeadGazeAngleDeg;
+
+                // 3b) Verify Supine (仰向け M1) lookAtCamera gaze AND showPartnerMeshInPlayMode=false eye POV + Renderer.enabled separation (#1 & Spec B)
+                menuCtrl.SelectScene(4, applyDefaultMotion: true); // 仰向け M1
+                for (int w = 0; w < 20; w++) StepFrame();
+                float supineGazeDeg = supineCtrl.LastHeadGazeAngleDeg;
+                bool partnerHideEyePovOk = true;
+                {
+                    supineCtrl.SetShowPartnerMeshInPlayMode(false);
+                    StepFrame();
+                    GameObject pInst = supineCtrl.ActivePartnerInstance;
+                    bool activeWhileHidden = pInst != null && pInst.activeInHierarchy;
+                    bool allRenderersDisabled = true;
+                    if (pInst != null)
+                    {
+                        var rds = pInst.GetComponentsInChildren<Renderer>(true);
+                        for (int ri = 0; ri < rds.Length; ri++)
+                            if (rds[ri] != null && rds[ri].enabled) allRenderersDisabled = false;
+                    }
+                    bool eyeSnapStillWorks = eyeViewpoint == null || eyeViewpoint.TryComputePartnerEyePose(out _, out _, out _);
+                    supineCtrl.SetShowPartnerMeshInPlayMode(true);
+                    StepFrame();
+                    bool allRenderersRestored = true;
+                    if (pInst != null)
+                    {
+                        var rds = pInst.GetComponentsInChildren<Renderer>(true);
+                        for (int ri = 0; ri < rds.Length; ri++)
+                            if (rds[ri] != null && !rds[ri].enabled) allRenderersRestored = false;
+                    }
+                    partnerHideEyePovOk = activeWhileHidden && allRenderersDisabled && eyeSnapStillWorks && allRenderersRestored;
+                }
 
                 // 4) Verify VrmSpringBoneLateDriver variable-dt 0-BPM hair rest stability (0.000 deg jitter!)
                 menuCtrl.SetBpm(70f);
@@ -1082,7 +1138,7 @@ namespace VRGame.Editor.PipelineTools
                         Debug.Log($"LAP_M6_PHASE_DIAG: corrY={lapM6CorrY:+0.000;-0.000}(chestSpanY={SpanMm(chestYs):F1}mm,breastSpanY={SpanMm(breastYs):F1}mm) corrZ={lapM6CorrZ:+0.000;-0.000}(chestSpanZ={SpanMm(chestZs):F1}mm,breastSpanZ={SpanMm(breastZs):F1}mm)");
 
                         bool lapM6PhaseOk = lapM6CorrY >= 0.80f && lapM6CorrZ >= 0.75f;
-                        lapM6FingerWrapOk = handRig.PrebakedForearmCradleCount >= 1 && lapM6MaxFirstEntryMs <= 12.0f && lapM6FingerCurlDeg >= 20.0f && maxIndexMidDistMm <= 42.0f && lapM6PhaseOk;
+                        lapM6FingerWrapOk = handRig.PrebakedForearmCradleCount >= 3 && lapM6MaxFirstEntryMs <= 12.0f && lapM6FingerCurlDeg >= 20.0f && maxIndexMidDistMm <= 42.0f && lapM6PhaseOk;
                     }
                     finally
                     {
@@ -1099,7 +1155,7 @@ namespace VRGame.Editor.PipelineTools
                     lapM6FingerWrapOk;
 
                 Debug.Log(
-                    $"SETTINGS_UI_GAZE_CHECK: LapM1={lapM1GazeDeg:F2}deg LapM8={lapM8GazeDeg:F2}deg AllFoursM1={allFoursGazeDeg:F2}deg " +
+                    $"SETTINGS_UI_GAZE_CHECK: LapM1={lapM1GazeDeg:F2}deg LapM8={lapM8GazeDeg:F2}deg AllFoursM1={allFoursGazeDeg:F2}deg SupineM1={supineGazeDeg:F2}deg partnerHideEyePovOk={partnerHideEyePovOk} " +
                     $"springDriver={springDriver != null} hair0BpmMax={hairZeroBpmMaxDeg:F4}deg(bone={worstHairName},stat={driverStatBlend:F2},bones={hairBones.Count}) " +
                     $"kneelBWithdrawOk={kneelBWithdrawOk}(atSwitch={withdrawAtSwitchMm:F1}mm,max={maxPlugWithdrawMm:F1}mm,endActive={kneel02Ctrl.IsWithdrawalTransitionActive}) " +
                     $"kneel120HzSmooth={kneelWholeBodySmoothOk}(20BPM:{worstLowHipsPosJerkMm:F3}mm/{worstLowHipsRotJerkDeg:F3}deg, M34@70BPM:{worstMidM34HipsPosJerkMm:F3}mm/{worstMidM34HipsRotJerkDeg:F3}deg) " +
@@ -1115,6 +1171,7 @@ namespace VRGame.Editor.PipelineTools
                     seizaCtrl.lookAtCamera &&
                     forearmCtrl.lookAtCamera &&
                     allFoursCtrl.lookAtCamera &&
+                    supineCtrl.lookAtCamera &&
                     kneelGazeMaxDeg <= 8.0f &&
                     kneelRollMaxDeg <= 0.5f &&
                     kneelHandJerkMm <= 1.5f &&
@@ -1123,6 +1180,8 @@ namespace VRGame.Editor.PipelineTools
                     lapM1GazeDeg <= 8.0f &&
                     lapM8GazeDeg <= 8.0f &&
                     allFoursGazeDeg <= 8.0f &&
+                    supineGazeDeg <= 8.0f &&
+                    partnerHideEyePovOk &&
                     hairZeroBpmMaxDeg <= 0.01f &&
                     kneelBWithdrawOk &&
                     kneelWholeBodySmoothOk &&
@@ -1329,11 +1388,16 @@ namespace VRGame.Editor.PipelineTools
             cam.transform.LookAt(new Vector3(0.08f, 0.78f, 0.05f), Vector3.up);
             if (uiCanvas != null) uiCanvas.worldCamera = cam;
 
-            // Hide scene XR cameras so only our preview camera renders
+            // Hide scene XR cameras so only our preview camera renders (remember original enabled states)
             Camera[] sceneCams = UnityEngine.Object.FindObjectsByType<Camera>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+            var sceneCamBackups = new List<(Camera c, bool origEnabled)>(sceneCams.Length);
             foreach (var c in sceneCams)
             {
-                if (c != cam) c.enabled = false;
+                if (c != cam && c != null)
+                {
+                    sceneCamBackups.Add((c, c.enabled));
+                    c.enabled = false;
+                }
             }
 
             // Prepare skinning, SpringBone manual stepping, & RTX 50-series transparent lilToon guards
@@ -1516,10 +1580,20 @@ namespace VRGame.Editor.PipelineTools
             }
             finally
             {
-                cam.targetTexture = null;
-                rt.Release();
-                UnityEngine.Object.DestroyImmediate(rt);
-                UnityEngine.Object.DestroyImmediate(frameTex);
+                if (cam != null) cam.targetTexture = null;
+                if (RenderTexture.active == rt) RenderTexture.active = null;
+                if (rt != null)
+                {
+                    rt.Release();
+                    UnityEngine.Object.DestroyImmediate(rt);
+                }
+                if (frameTex != null) UnityEngine.Object.DestroyImmediate(frameTex);
+                if (camGo != null) UnityEngine.Object.DestroyImmediate(camGo);
+                for (int i = 0; i < sceneCamBackups.Count; i++)
+                {
+                    var cb = sceneCamBackups[i];
+                    if (cb.c != null) cb.c.enabled = cb.origEnabled;
+                }
 
                 UnityPreviewRecorderTool.RestoreSwappedMaterials(matBackups);
                 for (int i = 0; i < springUpdateBackups.Count; i++)

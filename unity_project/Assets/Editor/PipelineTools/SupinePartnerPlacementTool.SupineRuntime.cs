@@ -1035,11 +1035,11 @@ namespace VRGame.Editor.PipelineTools
                         charGo.transform.SetPositionAndRotation(savedPos, savedRot);
                         supineCtrl.StepPreSoftBody();
 
-                        // Instant showPartnerMeshInPlayMode toggle
+                        // Instant showPartnerMeshInPlayMode toggle (Renderer.enabled only; GameObject stays active for eye POV)
                         supineCtrl.SetShowPartnerMeshInPlayMode(false);
-                        bool hiddenOk = pGo != null && !pGo.activeSelf && plugGo != null && plugGo.activeSelf;
+                        bool hiddenOk = pGo != null && pGo.activeSelf && ArePartnerRenderersInState(pGo, false) && plugGo != null && plugGo.activeSelf;
                         supineCtrl.SetShowPartnerMeshInPlayMode(true);
-                        bool shownOk = pGo != null && pGo.activeSelf;
+                        bool shownOk = pGo != null && pGo.activeSelf && ArePartnerRenderersInState(pGo, true);
                         bool toggleOk = hiddenOk && shownOk;
 
                         float hipsZSpanMm = (maxHipsZ - minHipsZ) * 1000f;
@@ -1118,6 +1118,9 @@ namespace VRGame.Editor.PipelineTools
         {
             int exitCode = 1;
             var swappedMats = new List<(Material mat, Shader origSh, int origQ)>();
+            var springBackups = new List<(VRMSpringBone sp, VRMSpringBone.SpringBoneUpdateType origType)>();
+            var smrBackups = new List<(SkinnedMeshRenderer smr, SkinQuality origQual, bool origOffscreen, bool origRecalc)>();
+            SupineStraddlePartnerController supineCtrlRef = null;
             GameObject camGo = null;
             GameObject visualPlugCapsule = null;
             Material plugMat = null;
@@ -1169,12 +1172,14 @@ namespace VRGame.Editor.PipelineTools
                 var rig = charGo.GetComponent<SelfHandBreastRigController>() ?? charGo.GetComponentInChildren<SelfHandBreastRigController>(true);
                 var gpz = charGo.GetComponent<GPZOpenXRContactBridge>() ?? charGo.GetComponentInChildren<GPZOpenXRContactBridge>(true);
                 var supineCtrl = charGo.GetComponent<SupineStraddlePartnerController>();
+                supineCtrlRef = supineCtrl;
                 if (supineCtrl == null || !supineCtrl.isCalibrated)
                     throw new InvalidOperationException($"SupineStraddlePartnerController uncalibrated on variant {vIdx}.");
 
                 var springBones = charGo.GetComponentsInChildren<VRMSpringBone>(true);
                 for (int i = 0; i < springBones.Length; i++)
                 {
+                    springBackups.Add((springBones[i], springBones[i].m_updateType));
                     springBones[i].m_updateType = VRMSpringBone.SpringBoneUpdateType.Manual;
                     springBones[i].Setup(force: true);
                 }
@@ -1214,6 +1219,7 @@ namespace VRGame.Editor.PipelineTools
                 foreach (var smr in allSmrs)
                 {
                     if (smr == null) continue;
+                    smrBackups.Add((smr, smr.quality, smr.updateWhenOffscreen, smr.forceMatrixRecalculationPerRender));
                     smr.quality = SkinQuality.Bone4;
                     smr.updateWhenOffscreen = true;
                     smr.forceMatrixRecalculationPerRender = true;
@@ -1389,6 +1395,20 @@ namespace VRGame.Editor.PipelineTools
             }
             finally
             {
+                if (supineCtrlRef != null) supineCtrlRef.ForceClearSupineStraddleStates(true);
+                foreach (var sb in springBackups)
+                {
+                    if (sb.sp != null) sb.sp.m_updateType = sb.origType;
+                }
+                foreach (var smrB in smrBackups)
+                {
+                    if (smrB.smr != null)
+                    {
+                        smrB.smr.quality = smrB.origQual;
+                        smrB.smr.updateWhenOffscreen = smrB.origOffscreen;
+                        smrB.smr.forceMatrixRecalculationPerRender = smrB.origRecalc;
+                    }
+                }
                 foreach (var sw in swappedMats)
                 {
                     if (sw.mat != null) { sw.mat.shader = sw.origSh; sw.mat.renderQueue = sw.origQ; }
@@ -1396,7 +1416,12 @@ namespace VRGame.Editor.PipelineTools
                 if (visualPlugCapsule != null) UnityEngine.Object.DestroyImmediate(visualPlugCapsule);
                 if (plugMat != null) UnityEngine.Object.DestroyImmediate(plugMat);
                 if (camGo != null) UnityEngine.Object.DestroyImmediate(camGo);
-                if (rt != null) { rt.Release(); UnityEngine.Object.DestroyImmediate(rt); }
+                if (rt != null)
+                {
+                    if (RenderTexture.active == rt) RenderTexture.active = null;
+                    rt.Release();
+                    UnityEngine.Object.DestroyImmediate(rt);
+                }
                 if (panelTex != null) UnityEngine.Object.DestroyImmediate(panelTex);
                 if (combined != null) UnityEngine.Object.DestroyImmediate(combined);
                 if (!string.IsNullOrEmpty(tempFramesDir) && Directory.Exists(tempFramesDir))
@@ -1405,6 +1430,19 @@ namespace VRGame.Editor.PipelineTools
                 }
             }
             EditorApplication.Exit(exitCode);
+        }
+
+        private static bool ArePartnerRenderersInState(GameObject go, bool expectedEnabled)
+        {
+            if (go == null) return false;
+            var rds = go.GetComponentsInChildren<Renderer>(true);
+            if (rds == null || rds.Length == 0) return false;
+            for (int i = 0; i < rds.Length; i++)
+            {
+                if (rds[i] != null && rds[i].enabled != expectedEnabled)
+                    return false;
+            }
+            return true;
         }
 
         private static Transform[] CachePartnerFullBones(Animator pAnim)
@@ -1579,6 +1617,9 @@ namespace VRGame.Editor.PipelineTools
         {
             int exitCode = 1;
             var swappedMats = new List<(Material mat, Shader origSh, int origQ)>();
+            var springBackups = new List<(VRMSpringBone sp, VRMSpringBone.SpringBoneUpdateType origType)>();
+            var smrBackups = new List<(SkinnedMeshRenderer smr, SkinQuality origQual, bool origOffscreen, bool origRecalc)>();
+            SupineStraddlePartnerController supineCtrlRef = null;
             var tmpObjs = new List<UnityEngine.Object>();
             RenderTexture rt = null;
             Texture2D panelTex = null;
@@ -1624,12 +1665,14 @@ namespace VRGame.Editor.PipelineTools
                 var rig = charGo.GetComponent<SelfHandBreastRigController>() ?? charGo.GetComponentInChildren<SelfHandBreastRigController>(true);
                 var gpz = charGo.GetComponent<GPZOpenXRContactBridge>() ?? charGo.GetComponentInChildren<GPZOpenXRContactBridge>(true);
                 var supineCtrl = charGo.GetComponent<SupineStraddlePartnerController>();
+                supineCtrlRef = supineCtrl;
                 if (supineCtrl == null || !supineCtrl.isCalibrated)
                     throw new InvalidOperationException($"SupineStraddlePartnerController uncalibrated on variant {vIdx}.");
 
                 var springBones = charGo.GetComponentsInChildren<VRMSpringBone>(true);
                 for (int i = 0; i < springBones.Length; i++)
                 {
+                    springBackups.Add((springBones[i], springBones[i].m_updateType));
                     springBones[i].m_updateType = VRMSpringBone.SpringBoneUpdateType.Manual;
                     springBones[i].Setup(force: true);
                 }
@@ -1672,6 +1715,7 @@ namespace VRGame.Editor.PipelineTools
                 foreach (var smr in allSmrs)
                 {
                     if (smr == null) continue;
+                    smrBackups.Add((smr, smr.quality, smr.updateWhenOffscreen, smr.forceMatrixRecalculationPerRender));
                     smr.quality = SkinQuality.Bone4;
                     smr.updateWhenOffscreen = true;
                     smr.forceMatrixRecalculationPerRender = true;
@@ -1842,6 +1886,20 @@ namespace VRGame.Editor.PipelineTools
             }
             finally
             {
+                if (supineCtrlRef != null) supineCtrlRef.ForceClearSupineStraddleStates(true);
+                foreach (var sb in springBackups)
+                {
+                    if (sb.sp != null) sb.sp.m_updateType = sb.origType;
+                }
+                foreach (var smrB in smrBackups)
+                {
+                    if (smrB.smr != null)
+                    {
+                        smrB.smr.quality = smrB.origQual;
+                        smrB.smr.updateWhenOffscreen = smrB.origOffscreen;
+                        smrB.smr.forceMatrixRecalculationPerRender = smrB.origRecalc;
+                    }
+                }
                 foreach (var sw in swappedMats)
                 {
                     if (sw.mat != null) { sw.mat.shader = sw.origSh; sw.mat.renderQueue = sw.origQ; }
@@ -1850,7 +1908,12 @@ namespace VRGame.Editor.PipelineTools
                 {
                     if (tmpObjs[i] != null) UnityEngine.Object.DestroyImmediate(tmpObjs[i]);
                 }
-                if (rt != null) { rt.Release(); UnityEngine.Object.DestroyImmediate(rt); }
+                if (rt != null)
+                {
+                    if (RenderTexture.active == rt) RenderTexture.active = null;
+                    rt.Release();
+                    UnityEngine.Object.DestroyImmediate(rt);
+                }
                 if (panelTex != null) UnityEngine.Object.DestroyImmediate(panelTex);
                 if (combined != null) UnityEngine.Object.DestroyImmediate(combined);
             }
