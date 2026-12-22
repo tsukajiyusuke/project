@@ -198,6 +198,18 @@ namespace VRGame.SoftBody
             _selfGrabUnderLiftMeters = Mathf.Clamp(underLiftMeters, 0f, 0.045f);
         }
 
+        private bool _lateralArmSqueezeFollowBoost;
+        public void SetLateralArmSqueezeFollowBoost(bool active)
+        {
+            _lateralArmSqueezeFollowBoost = active;
+        }
+
+        private bool _forearmCradlePhaseSync;
+        public void SetForearmCradlePhaseSync(bool active)
+        {
+            _forearmCradlePhaseSync = active;
+        }
+
         private float _extraCradleLiftMeters;
         private float _extraCradlePitchDeg;
         private float _extraInwardGatherMeters;
@@ -470,6 +482,7 @@ namespace VRGame.SoftBody
 
         private bool _hasPreseededPalmAnchor;
         private Vector3 _preseededPalmAnchorL, _preseededPalmAnchorR;
+        private Animator _cachedTransitionAnimator;
 
         /// <summary>
         /// Pre-seeds the Left/Right self-grab palm anchors to the exact clip cycle-mean in Chest local space
@@ -489,6 +502,30 @@ namespace VRGame.SoftBody
         public void ClearPreseededSelfGrabPalmAnchors()
         {
             _hasPreseededPalmAnchor = false;
+            _stateL.hasSelfGrabPalmAnchor = false;
+            _stateR.hasSelfGrabPalmAnchor = false;
+        }
+
+        /// <summary>
+        /// Clears latched palm anchors and residual spring velocities on motion/state switch so the outgoing
+        /// motion's palm height/velocity never bleeds into the incoming motion (e.g. M1..M6 -> M7 Hasami).
+        /// </summary>
+        public void ResetMotionTransitionState(bool clearPreseeded = true)
+        {
+            if (clearPreseeded)
+                _hasPreseededPalmAnchor = false;
+            _stateL.hasSelfGrabPalmAnchor = false;
+            _stateR.hasSelfGrabPalmAnchor = false;
+            _stateL.stage1Velocity = Vector3.zero;
+            _stateR.stage1Velocity = Vector3.zero;
+            _stateL.inertiaVelocity = Vector3.zero;
+            _stateR.inertiaVelocity = Vector3.zero;
+            _stateL.tipLagVelocity = Vector3.zero;
+            _stateR.tipLagVelocity = Vector3.zero;
+            _stateL.smoothedSelfLimbPush = Vector3.zero;
+            _stateR.smoothedSelfLimbPush = Vector3.zero;
+            _lateralArmSqueezeFollowBoost = false;
+            _forearmCradlePhaseSync = false;
         }
 
         public void ResetSimulationState()
@@ -929,15 +966,19 @@ namespace VRGame.SoftBody
             Vector3 tangentialAccel = Vector3.Cross(chestLocalAngAccel, tipOffsetFromChest);
             Vector3 totalInertialAccel = chestLocalAccel + tangentialAccel;
 
-            // External acceleration force in Chest space (opposite to chest acceleration, scaled by 1-immobile)
+            // External acceleration force in Chest space (opposite to chest acceleration, scaled by 1-immobile).
+            // In ForearmCradleHug (Lap M6), crossed forearms firmly clamp & cradle the breasts against the chest:
+            // suppress opposite-phase inertial recoil and critically damp Stage 1/2 so breasts move IN PHASE WITH the body!
             float extInertiaScale = 1f - extHold.inertiaDampFactor * extW;
+            if (_forearmCradlePhaseSync) extInertiaScale *= 0.06f;
             Vector3 inertialForce = -totalInertialAccel * (mobileFactor * extInertiaScale * preset.bodyAccelImpulseGain * preset.primaryFrequency * preset.primaryFrequency);
 
             // Stage 1 spring (PhysBone_L/R: pull=0.04, momentum=1.0 -> soft, bouncy, low damping)
-            float w1 = preset.primaryFrequency;
+            float w1 = _forearmCradlePhaseSync ? (preset.primaryFrequency * 1.55f) : preset.primaryFrequency;
             float z1 = extW > 1e-4f
                 ? Mathf.Lerp(preset.primaryDamping, Mathf.Max(preset.primaryDamping, 0.60f), extHold.inertiaDampFactor * extW)
                 : preset.primaryDamping;
+            if (_forearmCradlePhaseSync) z1 = Mathf.Max(z1, 0.95f);
             Vector3 stage1Target = gravTipTargetChest + limbCollisionPushChest;
             Vector3 a1 = (stage1Target - st.stage1Offset) * (w1 * w1) - st.stage1Velocity * (2f * z1 * w1) + inertialForce;
             st.stage1Velocity += a1 * dt;
@@ -948,8 +989,8 @@ namespace VRGame.SoftBody
             Vector3 combinedTipDelta = st.stage1Offset * preset.primarySwingGain;
             if (preset.enableInertiaLayer)
             {
-                float w2 = preset.inertiaFrequency;
-                float z2 = preset.inertiaDamping;
+                float w2 = _forearmCradlePhaseSync ? (preset.inertiaFrequency * 1.55f) : preset.inertiaFrequency;
+                float z2 = _forearmCradlePhaseSync ? Mathf.Max(preset.inertiaDamping, 0.95f) : preset.inertiaDamping;
                 Vector3 a2 = (st.stage1Offset - st.inertiaOffset) * (w2 * w2) - st.inertiaVelocity * (2f * z2 * w2);
                 st.inertiaVelocity += a2 * dt;
                 st.inertiaOffset += st.inertiaVelocity * dt;
@@ -1351,10 +1392,20 @@ namespace VRGame.SoftBody
                 Vector3 palmWorld = isLeft ? _selfGrabLeftPalmWorld : _selfGrabRightPalmWorld;
                 Vector3 palmChest = chestBone.InverseTransformPoint(palmWorld);
 
+                if (_cachedTransitionAnimator == null)
+                    _cachedTransitionAnimator = GetComponent<Animator>() ?? GetComponentInParent<Animator>();
+                bool animatorInTransition = _cachedTransitionAnimator != null && _cachedTransitionAnimator.IsInTransition(0);
+
                 if (_hasPreseededPalmAnchor)
                 {
                     st.selfGrabPalmAnchorChest = isLeft ? _preseededPalmAnchorL : _preseededPalmAnchorR;
                     st.hasSelfGrabPalmAnchor = true;
+                }
+                else if (animatorInTransition)
+                {
+                    // Never latch the outgoing motion's blended pose during an Animator crossfade!
+                    st.selfGrabPalmAnchorChest = palmChest;
+                    st.hasSelfGrabPalmAnchor = false;
                 }
                 else if (!st.hasSelfGrabPalmAnchor)
                 {
@@ -1378,7 +1429,25 @@ namespace VRGame.SoftBody
                 float liftEnvScale = Mathf.Clamp(_selfGrabLiftGain / 0.85f, 1.0f, 2.4f);
                 float dcLiftY = _selfGrabUnderLiftMeters * sizeScale * Mathf.Clamp01(_selfGrabPalmAdhesion);
                 float acLiftY, totalLiftY;
-                if (liftEnvScale > 1.01f)
+                float forwardZ, gentleCupInX, strokeLatX;
+                if (_lateralArmSqueezeFollowBoost)
+                {
+                    // High-response 3D arm-to-breast coupling for LateralArmSqueeze (Kneel M6 / Lap M7):
+                    // Breasts tightly track forearm vertical pumping, fore-aft rubbing, and inward lateral squeezing!
+                    float linAcY = strokeDelta.y * 1.42f;
+                    acLiftY = SoftClamp(linAcY, -0.062f * sizeScale, 0.070f * sizeScale);
+                    totalLiftY = SoftClamp(dcLiftY + acLiftY, -0.056f * sizeScale, 0.078f * sizeScale) * w;
+
+                    forwardZ = SoftClamp(strokeDelta.z * 0.98f + Mathf.Max(0f, totalLiftY) * 0.18f, -0.020f * sizeScale, 0.026f * sizeScale) * w;
+
+                    float liftNorm01 = Mathf.Clamp01(totalLiftY / Mathf.Max(0.010f, 0.022f * sizeScale));
+                    float inwardPressBonus = Mathf.Max(0f, -outSign * strokeDelta.x) * 0.35f;
+                    float baseGatherIn = (0.016f + 0.006f * liftNorm01) * sizeScale * _selfGrabSqueezeStrength + inwardPressBonus;
+                    gentleCupInX = -outSign * baseGatherIn * w;
+                    strokeLatX = SoftClamp(strokeDelta.x * 0.90f, -0.016f * sizeScale, 0.014f * sizeScale) * w;
+                    selfGrabSquish = Mathf.Clamp01((0.20f + liftNorm01 * 0.22f + inwardPressBonus * 4.0f) * _selfGrabSqueezeStrength * w);
+                }
+                else if (liftEnvScale > 1.01f)
                 {
                     // Existing Seiza_003 uses liftFollowGain == 1.60 -> extraUp == 0 (bit-for-bit identical!).
                     // Higher liftFollowGain (> 1.60) expands upward (+Y) breast pitch & lift inside wide linear
@@ -1393,40 +1462,46 @@ namespace VRGame.SoftBody
                     float totMaxUp = (0.058f + 0.028f * extraUp) * sizeScale;
                     acLiftY = SoftClamp(linAcY, -0.050f * sizeScale, acMaxUp);
                     totalLiftY = SoftClamp(dcLiftY + acLiftY, -0.044f * sizeScale, totMaxUp) * w;
+
+                    forwardZ = Mathf.Clamp(strokeDelta.z * 0.35f + Mathf.Max(0f, totalLiftY) * 0.12f, -0.004f, 0.008f) * w;
+                    float liftNorm01 = Mathf.Clamp01(totalLiftY / Mathf.Max(0.010f, 0.022f * sizeScale));
+                    float extraUpGather = Mathf.Clamp01((_selfGrabLiftGain - 1.60f) / 0.70f);
+                    float baseGatherIn = (0.015f + (0.003f + 0.004f * extraUpGather) * liftNorm01) * sizeScale * _selfGrabSqueezeStrength;
+                    gentleCupInX = -outSign * baseGatherIn * w;
+                    strokeLatX = Mathf.Clamp(strokeDelta.x * 0.20f, -0.003f, 0.003f) * w;
+                    selfGrabSquish = Mathf.Clamp01((0.18f + liftNorm01 * 0.18f) * _selfGrabSqueezeStrength * w);
                 }
                 else
                 {
                     acLiftY = Mathf.Clamp(strokeDelta.y * _selfGrabLiftGain, -0.013f * sizeScale, 0.016f * sizeScale);
                     totalLiftY = Mathf.Clamp(dcLiftY + acLiftY, -0.010f * sizeScale, 0.023f * sizeScale) * w;
+
+                    forwardZ = Mathf.Clamp(strokeDelta.z * 0.35f + Mathf.Max(0f, totalLiftY) * 0.12f, -0.004f, 0.008f) * w;
+                    float liftNorm01 = Mathf.Clamp01(totalLiftY / Mathf.Max(0.010f, 0.022f * sizeScale));
+                    float baseGatherIn = (0.015f + 0.003f * liftNorm01) * sizeScale * _selfGrabSqueezeStrength;
+                    gentleCupInX = -outSign * baseGatherIn * w;
+                    strokeLatX = Mathf.Clamp(strokeDelta.x * 0.20f, -0.003f, 0.003f) * w;
+                    selfGrabSquish = Mathf.Clamp01((0.18f + liftNorm01 * 0.18f) * _selfGrabSqueezeStrength * w);
                 }
 
-                // 2. Subtle forward-upward arc follow during lifting
-                float forwardZ = Mathf.Clamp(strokeDelta.z * 0.35f + Mathf.Max(0f, totalLiftY) * 0.12f, -0.004f, 0.008f) * w;
-
-                // 3. Smooth inward cleavage gathering from outer-underside cupping (strictly stopped by minSeparation so
-                //    Left & Right breasts kiss closely at the cleavage with ZERO midline penetration!)
-                float liftNorm01 = Mathf.Clamp01(totalLiftY / Mathf.Max(0.010f, 0.022f * sizeScale));
-                float extraUpGather = Mathf.Clamp01((_selfGrabLiftGain - 1.60f) / 0.70f);
-                float baseGatherIn = (0.015f + (0.003f + 0.004f * extraUpGather) * liftNorm01) * sizeScale * _selfGrabSqueezeStrength;
-                float gentleCupInX = -outSign * baseGatherIn * w;
-                float strokeLatX = Mathf.Clamp(strokeDelta.x * 0.20f, -0.003f, 0.003f) * w;
-
                 targetSelfGrabChest = new Vector3(gentleCupInX + strokeLatX, totalLiftY, forwardZ);
-                selfGrabSquish = Mathf.Clamp01((0.18f + liftNorm01 * 0.18f) * _selfGrabSqueezeStrength * w);
             }
             else
             {
                 st.hasSelfGrabPalmAnchor = false;
             }
 
-            st.smoothedSelfGrabOffset = Vector3.Lerp(st.smoothedSelfGrabOffset, targetSelfGrabChest, 1f - Mathf.Exp(-18f * dt));
+            float selfGrabTrackRate = _lateralArmSqueezeFollowBoost ? 28f : 18f;
+            st.smoothedSelfGrabOffset = Vector3.Lerp(st.smoothedSelfGrabOffset, targetSelfGrabChest, 1f - Mathf.Exp(-selfGrabTrackRate * dt));
             Vector3 selfGrabVelDelta = st.smoothedSelfGrabOffset - st.prevSelfGrabOffset;
             float liftEnvOut = Mathf.Clamp(_selfGrabLiftGain / 0.85f, 1.0f, 2.4f);
             if (_selfGrabWeight > 1e-4f && selfGrabVelDelta.sqrMagnitude > 1e-9f)
             {
                 // Feed smooth lifting stroke velocity into primary spring so soft tayuntayun jiggle rides naturally on top!
                 float extraUpVel = Mathf.Clamp01((_selfGrabLiftGain - 1.60f) / 0.70f);
-                float velGain = liftEnvOut > 1.01f ? Mathf.Lerp(4.2f, 2.8f, extraUpVel) : 6.5f;
+                float velGain = _lateralArmSqueezeFollowBoost
+                    ? 5.4f
+                    : (liftEnvOut > 1.01f ? Mathf.Lerp(4.2f, 2.8f, extraUpVel) : 6.5f);
                 st.stage1Velocity += selfGrabVelDelta * velGain;
             }
             st.prevSelfGrabOffset = st.smoothedSelfGrabOffset;
@@ -1436,8 +1511,12 @@ namespace VRGame.SoftBody
             // linear root-Y share (0.28 vs 0.48) + wide SoftClamp so there is ZERO flat-top saturation AND low skin strain!
             // (In Unity left-handed Chest coords: negative X pitch lifts +Z UP; positive Y yaw rotates Left -X inward toward +X!)
             float sizeScaleOut = Mathf.Clamp(rigTuning.collisionRadius / 0.068f, 0.85f, 1.32f);
-            Vector3 selfGrabRootChest = st.smoothedSelfGrabOffset * 0.48f;
-            if (liftEnvOut > 1.01f)
+            Vector3 selfGrabRootChest = st.smoothedSelfGrabOffset * (_lateralArmSqueezeFollowBoost ? 0.56f : 0.48f);
+            if (_lateralArmSqueezeFollowBoost)
+            {
+                selfGrabRootChest.y = SoftClamp(st.smoothedSelfGrabOffset.y * 0.46f, -0.0220f * sizeScaleOut, 0.0260f * sizeScaleOut);
+            }
+            else if (liftEnvOut > 1.01f)
             {
                 float extraUpOut = Mathf.Clamp01((_selfGrabLiftGain - 1.60f) / 0.70f);
                 float rootMaxUp = (0.0160f + 0.0018f * extraUpOut) * sizeScaleOut;
@@ -1446,19 +1525,27 @@ namespace VRGame.SoftBody
             Quaternion selfGrabRotChest = Quaternion.identity;
             if (st.smoothedSelfGrabOffset.sqrMagnitude > 1e-8f)
             {
-                float pitchDeg;
-                if (liftEnvOut > 1.01f)
+                float pitchDeg, yawDeg;
+                if (_lateralArmSqueezeFollowBoost)
+                {
+                    float rawPitchDeg = (-st.smoothedSelfGrabOffset.y / Mathf.Max(0.05f, len)) * Mathf.Rad2Deg * 1.68f;
+                    pitchDeg = SoftClamp(rawPitchDeg, -38f, 28f);
+                    float rawYawDeg = (st.smoothedSelfGrabOffset.x / Mathf.Max(0.05f, len)) * Mathf.Rad2Deg * 1.85f;
+                    yawDeg = SoftClamp(rawYawDeg, -22f, 22f);
+                }
+                else if (liftEnvOut > 1.01f)
                 {
                     float extraUpOut = Mathf.Clamp01((_selfGrabLiftGain - 1.60f) / 0.70f);
                     float rawPitchDeg = (-st.smoothedSelfGrabOffset.y / Mathf.Max(0.05f, len)) * Mathf.Rad2Deg * (1.15f + 0.20f * extraUpOut);
                     float maxPitchUp = -(28f + 7.5f * extraUpOut);
                     pitchDeg = SoftClamp(rawPitchDeg, maxPitchUp, 24f);
+                    yawDeg = Mathf.Clamp(( st.smoothedSelfGrabOffset.x / Mathf.Max(0.05f, len)) * Mathf.Rad2Deg * 1.25f, -12f, 12f);
                 }
                 else
                 {
                     pitchDeg = Mathf.Clamp((-st.smoothedSelfGrabOffset.y / Mathf.Max(0.05f, len)) * Mathf.Rad2Deg * 0.95f, -13f, 10f);
+                    yawDeg = Mathf.Clamp(( st.smoothedSelfGrabOffset.x / Mathf.Max(0.05f, len)) * Mathf.Rad2Deg * 1.25f, -12f, 12f);
                 }
-                float yawDeg = Mathf.Clamp(( st.smoothedSelfGrabOffset.x / Mathf.Max(0.05f, len)) * Mathf.Rad2Deg * 1.25f, -12f, 12f);
                 selfGrabRotChest = Quaternion.Euler(pitchDeg, yawDeg, 0f);
             }
 
@@ -1564,12 +1651,13 @@ namespace VRGame.SoftBody
             float supinePosAllowance = supineSmooth * gravWeight * (preset.supineBackwardSinkMeters + preset.supineOutwardSlideMeters);
             float pronePosAllowance = proneSmooth * gravWeight * preset.proneInwardSlideMeters;
             float selfLimbPosAllowance = st.smoothedSelfLimbPush.sqrMagnitude > 1e-7f ? Mathf.Max(maxSelfBack, maxSelfLat) : 0f;
-            float selfGrabPosAllowance = st.smoothedSelfGrabOffset.sqrMagnitude > 1e-7f ? (0.018f + 0.005f * Mathf.Clamp01((_selfGrabLiftGain - 1.60f) / 0.70f)) : 0f;
+            float latBoostAllow = _lateralArmSqueezeFollowBoost ? 0.014f : 0f;
+            float selfGrabPosAllowance = st.smoothedSelfGrabOffset.sqrMagnitude > 1e-7f ? (0.018f + latBoostAllow + 0.005f * Mathf.Clamp01((_selfGrabLiftGain - 1.60f) / 0.70f)) : 0f;
             float extRidePosAllowance = (dynamicRideSurface ? (extSupportUpLiftY + extSupportFwdSlide) : 0f) + Mathf.Abs(_extForwardSlideMeters);
             float maxTotalPos = preset.maxTranslationMeters + supinePosAllowance + pronePosAllowance + selfLimbPosAllowance + selfGrabPosAllowance + extRidePosAllowance + Mathf.Abs(_extraCradleLiftMeters) + Mathf.Abs(_extraInwardGatherMeters) + extHoldPosChest.magnitude + (enableGrab ? preset.maxGrabPullMeters : maxLat * 0.5f);
             totalPosOffsetChest = Vector3.ClampMagnitude(totalPosOffsetChest, maxTotalPos);
             // Hard Buffer_Limit guard on backward (-Z) sink during hand/self-limb contact, while allowing smooth supine gravity flattening!
-            float maxBackwardZ = Mathf.Max(maxBack * 1.25f, st.smoothedSelfLimbPush.sqrMagnitude > 1e-7f ? maxSelfBack : 0f) + supineSmooth * gravWeight * preset.supineBackwardSinkMeters + Mathf.Max(0f, -_extForwardSlideMeters);
+            float maxBackwardZ = Mathf.Max(maxBack * 1.25f, st.smoothedSelfLimbPush.sqrMagnitude > 1e-7f ? maxSelfBack : 0f) + latBoostAllow + supineSmooth * gravWeight * preset.supineBackwardSinkMeters + Mathf.Max(0f, -_extForwardSlideMeters);
             if (totalPosOffsetChest.z < -maxBackwardZ)
             {
                 totalPosOffsetChest.z = -maxBackwardZ;

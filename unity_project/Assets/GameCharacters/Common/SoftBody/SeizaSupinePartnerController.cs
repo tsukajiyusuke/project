@@ -113,6 +113,8 @@ namespace VRGame.SoftBody
         public bool autoSpawnPartnerInPlayMode = true;
         [Tooltip("In PlayMode, toggle visual partner mesh visibility (first-person VR mode can set false while keeping unified GPZ plug dent active).")]
         public bool showPartnerMeshInPlayMode = true;
+        [Tooltip("When true, locks the supine partner's leg poses across Lap motions 1..7 (mIdx 0..6) to Motion 1 (mIdx 0) while Motion 8 uses ForearmLegGrab.")]
+        public bool lockPartnerLegsToMotion1 = true;
         [Tooltip("PlayMode root Z shift blend duration in seconds (matches Animator 0.25s crossfade; EditMode/batch stays immediate).")]
         public float rootShiftBlendDuration = 0.25f;
 
@@ -122,9 +124,16 @@ namespace VRGame.SoftBody
 
         public bool SeizaPartnerActive { get; private set; }
         public int ActiveMotionIndex { get; private set; } = -1;
+        public GameObject ActivePartnerInstance => (_boundSharedRig != null && _boundSharedRig.activeOwner == this) ? _boundSharedRig.partnerInstance : null;
         public float LastAppliedRootShiftZMeters { get; private set; }
         public Vector3 LastUnifiedPlugBaseWorld { get; private set; }
         public Vector3 LastUnifiedPlugAxisWorld { get; private set; } = Vector3.up;
+        public Vector3 LastGazeTargetWorld { get; private set; }
+        public float LastHeadGazeAngleDeg { get; private set; }
+
+        [Header("Head Gaze Control")]
+        [Tooltip("Aim Milltina's Neck + Head smoothly toward the active camera (fallback to supine partner eye position).")]
+        public bool lookAtCamera = true;
 
         private sealed class SharedRuntimeRig
         {
@@ -132,6 +141,8 @@ namespace VRGame.SoftBody
             public Animator partnerAnimator;
             public Transform partnerHips;
             public readonly Dictionary<HumanBodyBones, Transform> partnerBones = new Dictionary<HumanBodyBones, Transform>(24);
+            public Renderer[] partnerRenderers;
+            public int lastAppliedRendererVis = -1;
             public GameObject plugRoot;
             public int lastAppliedVariant = -1;
             public int lastAppliedLegMotion = -1;
@@ -172,7 +183,11 @@ namespace VRGame.SoftBody
         private Transform _spineT;
         private Transform _chestT;
         private Transform _upperChestT;
+        private Transform _neckT;
         private Transform _headT;
+        private Quaternion _restChestRotLocal = Quaternion.identity;
+        private Quaternion _restNeckRotLocal = Quaternion.identity;
+        private Quaternion _restHeadRotLocal = Quaternion.identity;
         private bool _bonesCached;
 
         private void Awake()
@@ -257,15 +272,31 @@ namespace VRGame.SoftBody
             }
         }
 
+        private static void SyncPartnerRenderersVisible(SharedRuntimeRig rig, bool visible)
+        {
+            if (rig == null || rig.partnerInstance == null) return;
+            int want = visible ? 1 : 0;
+            if (rig.partnerRenderers == null || rig.partnerRenderers.Length == 0)
+                rig.partnerRenderers = rig.partnerInstance.GetComponentsInChildren<Renderer>(true);
+            if (rig.lastAppliedRendererVis == want) return;
+            if (rig.partnerRenderers != null)
+            {
+                for (int i = 0; i < rig.partnerRenderers.Length; i++)
+                {
+                    if (rig.partnerRenderers[i] != null)
+                        rig.partnerRenderers[i].enabled = visible;
+                }
+            }
+            rig.lastAppliedRendererVis = want;
+        }
+
         public void SetShowPartnerMeshInPlayMode(bool show)
         {
             showPartnerMeshInPlayMode = show;
             if (_boundSharedRig != null && _boundSharedRig.activeOwner == this && _boundSharedRig.partnerInstance != null)
             {
-                if (!show)
-                    _boundSharedRig.partnerInstance.SetActive(false);
-                else if (SeizaPartnerActive)
-                    _boundSharedRig.partnerInstance.SetActive(true);
+                _boundSharedRig.lastAppliedRendererVis = -1;
+                SyncPartnerRenderersVisible(_boundSharedRig, show);
             }
         }
 
@@ -281,7 +312,12 @@ namespace VRGame.SoftBody
                 _spineT = animator.GetBoneTransform(HumanBodyBones.Spine);
                 _chestT = animator.GetBoneTransform(HumanBodyBones.Chest);
                 _upperChestT = animator.GetBoneTransform(HumanBodyBones.UpperChest);
+                _neckT = animator.GetBoneTransform(HumanBodyBones.Neck);
                 _headT = animator.GetBoneTransform(HumanBodyBones.Head);
+                Quaternion invRootR = Quaternion.Inverse(transform.rotation);
+                if (_chestT != null) _restChestRotLocal = invRootR * _chestT.rotation;
+                if (_neckT != null) _restNeckRotLocal = invRootR * _neckT.rotation;
+                if (_headT != null) _restHeadRotLocal = invRootR * _headT.rotation;
                 _bonesCached = _chestT != null;
             }
         }
@@ -542,7 +578,7 @@ namespace VRGame.SoftBody
 
         public void StepPreSoftBody(float dt)
         {
-            if (!SeizaPartnerActive || !isCalibrated) return;
+            if (!enabled || !SeizaPartnerActive || !isCalibrated) return;
             CacheReferences();
             GetBaselineWorldPose(out Vector3 baselineOriginW, out Quaternion baselineRotW);
 
@@ -660,7 +696,9 @@ namespace VRGame.SoftBody
                     handRig.SetLateralArmSqueezePress(entry.isLateralArmSqueeze ? entry.lateralSqueezeExtraPressMeters : 0f);
                 }
 
-                if (Mathf.Abs(entry.solvedElbowPoleDeg) > 0.05f && !entry.isForearmCradleHug)
+                // LateralArmSqueeze (03-6 / UI Motion 7) solves its own breast-hugging elbow & wrist targets inside
+                // ApplyLateralArmSqueezeIK; passing solvedElbowPoleDeg (-25 deg) would swivel elbows off the breasts!
+                if (Mathf.Abs(entry.solvedElbowPoleDeg) > 0.05f && !entry.isForearmCradleHug && !entry.isLateralArmSqueeze)
                     handRig.SetJointAngleOverrides(true, handRig.wristDorsiflexOffsetDeg, handRig.wristYawOffsetDeg, handRig.wristRollOffsetDeg, entry.solvedElbowPoleDeg);
                 else if (!entry.isForearmCradleHug)
                     handRig.ClearJointAngleOverrides();
@@ -699,6 +737,61 @@ namespace VRGame.SoftBody
             {
                 EnsureAndPosePlayModePartnerAndPlug(vIdx, mIdx, pCal, entry, baselineOriginW, baselineRotW, plugBaseW, plugAxisW);
             }
+
+            // 6. Aim Milltina's Neck + Head smoothly toward the active camera (or supine partner eyes)
+            ApplyLapHeadGaze(baselineOriginW, baselineRotW);
+        }
+
+        private void ApplyLapHeadGaze(Vector3 baselineOriginW, Quaternion baselineRotW)
+        {
+            if (!lookAtCamera || _headT == null) return;
+
+            Quaternion invBaseRotW = Quaternion.Inverse(baselineRotW);
+            Vector3 fallbackEyeW = baselineOriginW + baselineRotW * new Vector3(0f, 0.24f, 0.62f);
+            if (_boundSharedRig != null && _boundSharedRig.activeOwner == this && _boundSharedRig.partnerInstance != null)
+            {
+                if (_boundSharedRig.partnerBones.TryGetValue(HumanBodyBones.Head, out Transform pHead) && pHead != null)
+                    fallbackEyeW = pHead.position + pHead.up * 0.085f + pHead.forward * 0.095f;
+                else if (_boundSharedRig.partnerBones.TryGetValue(HumanBodyBones.Neck, out Transform pNeck) && pNeck != null)
+                    fallbackEyeW = pNeck.position + pNeck.up * 0.145f + pNeck.forward * 0.085f;
+            }
+
+            Vector3 targetW = fallbackEyeW;
+            Camera cam = Camera.main;
+            if (cam != null && cam.isActiveAndEnabled)
+            {
+                Vector3 camPosW = cam.transform.position;
+                Vector3 toCamW = camPosW - _headT.position;
+                float dist = toCamW.magnitude;
+                if (dist >= 0.12f && dist <= 8.0f)
+                {
+                    Vector3 toCamL = invBaseRotW * (toCamW / dist);
+                    if (toCamL.z >= -0.15f)
+                        targetW = camPosW;
+                }
+            }
+
+            Vector3 dirW = targetW - _headT.position;
+            if (dirW.sqrMagnitude < 1e-6f) dirW = baselineRotW * Vector3.forward;
+            Vector3 dirL = (invBaseRotW * dirW).normalized;
+
+            float rawYawDeg = Mathf.Atan2(dirL.x, dirL.z) * Mathf.Rad2Deg;
+            float horizLen = Mathf.Sqrt(dirL.x * dirL.x + dirL.z * dirL.z);
+            float rawPitchDeg = -Mathf.Atan2(dirL.y, horizLen) * Mathf.Rad2Deg;
+
+            float clampedYaw = Mathf.Clamp(rawYawDeg, -55f, 55f);
+            float clampedPitch = Mathf.Clamp(rawPitchDeg, -58f, 55f);
+
+            Quaternion chestFrameW = _chestT != null
+                ? (_chestT.rotation * Quaternion.Inverse(_restChestRotLocal))
+                : baselineRotW;
+            Quaternion targetHeadFrameW = baselineRotW * Quaternion.Euler(clampedPitch, clampedYaw, 0f);
+            if (_neckT != null)
+                _neckT.rotation = Quaternion.Slerp(chestFrameW, targetHeadFrameW, 0.38f) * _restNeckRotLocal;
+            _headT.rotation = targetHeadFrameW * _restHeadRotLocal;
+
+            LastGazeTargetWorld = targetW;
+            LastHeadGazeAngleDeg = Vector3.Angle(targetHeadFrameW * Vector3.forward, dirW.normalized);
         }
 
         private void EnsureAndPosePlayModePartnerAndPlug(
@@ -714,14 +807,17 @@ namespace VRGame.SoftBody
             SharedRuntimeRig rig = AcquireSharedRig();
             rig.activeOwner = this;
 
-            if (showPartnerMeshInPlayMode)
+            bool wantPartner = partnerPrefab != null && (!Application.isPlaying || autoSpawnPartnerInPlayMode);
+            if (wantPartner)
             {
-                if (partnerPrefab != null && rig.partnerInstance == null)
+                if (rig.partnerInstance == null)
                 {
                     rig.partnerInstance = transform.parent != null
                         ? Instantiate(partnerPrefab, transform.parent)
                         : Instantiate(partnerPrefab);
                     rig.partnerInstance.name = "SeizaSupinePartner_Runtime";
+                    rig.partnerRenderers = rig.partnerInstance.GetComponentsInChildren<Renderer>(true);
+                    rig.lastAppliedRendererVis = -1;
                     rig.partnerAnimator = rig.partnerInstance.GetComponentInChildren<Animator>(true);
                     if (rig.partnerAnimator != null)
                     {
@@ -745,34 +841,36 @@ namespace VRGame.SoftBody
                 if (rig.partnerInstance != null)
                 {
                     if (!rig.partnerInstance.activeSelf) rig.partnerInstance.SetActive(true);
+                    SyncPartnerRenderersVisible(rig, showPartnerMeshInPlayMode);
                     rig.partnerInstance.transform.SetPositionAndRotation(
                         baselineOriginW + baselineRotW * pCal.partnerRootLocalPos,
                         baselineRotW * pCal.partnerRootLocalRot);
 
-                    if (rig.lastAppliedVariant != vIdx)
+                    // Always write calibrated supine partner & M1-locked leg poses (22 bone writes ~0.004ms)
+                    // so post-IK transition blending (e.g., M8 ForearmLegGrab -> M1..M7) always sees a 100% clean target!
+                    if (rig.partnerHips != null)
+                        rig.partnerHips.localPosition = pCal.partnerHipsLocalPos;
+                    if (pCal.bonePoses != null)
                     {
-                        if (rig.partnerHips != null)
-                            rig.partnerHips.localPosition = pCal.partnerHipsLocalPos;
-                        if (pCal.bonePoses != null)
+                        for (int i = 0; i < pCal.bonePoses.Length; i++)
                         {
-                            for (int i = 0; i < pCal.bonePoses.Length; i++)
-                            {
-                                if (rig.partnerBones.TryGetValue(pCal.bonePoses[i].bone, out Transform bt) && bt != null)
-                                    bt.localRotation = pCal.bonePoses[i].localRotation;
-                            }
+                            if (rig.partnerBones.TryGetValue(pCal.bonePoses[i].bone, out Transform bt) && bt != null)
+                                bt.localRotation = pCal.bonePoses[i].localRotation;
                         }
-                        rig.lastAppliedVariant = vIdx;
-                        rig.lastAppliedLegMotion = -1;
                     }
-                    if (rig.lastAppliedLegMotion != mIdx && entry != null && entry.legBonePoses != null && entry.legBonePoses.Length > 0)
+                    rig.lastAppliedVariant = vIdx;
+
+                    int targetLegMotion = lockPartnerLegsToMotion1 ? 0 : mIdx;
+                    var legEntry = lockPartnerLegsToMotion1 ? GetEntry(vIdx, 0) : entry;
+                    if (legEntry != null && legEntry.legBonePoses != null && legEntry.legBonePoses.Length > 0)
                     {
-                        for (int i = 0; i < entry.legBonePoses.Length; i++)
+                        for (int i = 0; i < legEntry.legBonePoses.Length; i++)
                         {
-                            if (rig.partnerBones.TryGetValue(entry.legBonePoses[i].bone, out Transform bt) && bt != null)
-                                bt.localRotation = entry.legBonePoses[i].localRotation;
+                            if (rig.partnerBones.TryGetValue(legEntry.legBonePoses[i].bone, out Transform bt) && bt != null)
+                                bt.localRotation = legEntry.legBonePoses[i].localRotation;
                         }
-                        rig.lastAppliedLegMotion = mIdx;
                     }
+                    rig.lastAppliedLegMotion = targetLegMotion;
                 }
             }
             else if (rig.partnerInstance != null && rig.partnerInstance.activeSelf)

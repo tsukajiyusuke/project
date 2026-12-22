@@ -1,0 +1,571 @@
+using System;
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+using VRGame.Lipsync;
+using VRGame.SoftBody;
+
+namespace VRGame.UI
+{
+    /// <summary>
+    /// Runtime controller for the 4-tab World Space Settings Menu UI.
+    /// Tab 0 (シーン・モーション): Scene selector (5 scenes), dynamic Motion selector (2-column grid),
+    /// and 0..140 BPM analog speed gauge directly driving Animator MotionSpeed.
+    /// Tabs 1..3 (自動遷移 / キャラクター / 環境・設定) are wired as ready page containers.
+    /// </summary>
+    public class SettingsMenuController : MonoBehaviour
+    {
+        [Serializable]
+        public struct TabSlotRefs
+        {
+            public Button button;
+            public Image background;
+            public Image border;
+            public TMP_Text label;
+            public GameObject pageRoot;
+        }
+
+        [Serializable]
+        public struct SceneButtonRefs
+        {
+            public GameObject root;
+            public Button button;
+            public Image background;
+            public Image border;
+            public TMP_Text label;
+        }
+
+        [Serializable]
+        public struct MotionButtonRefs
+        {
+            public GameObject root;
+            public Button button;
+            public Image background;
+            public Image border;
+            public GameObject playIcon;
+            public TMP_Text label;
+        }
+
+        [Header("Data & Runtime Targets")]
+        [SerializeField] private SettingsUiSceneCatalog catalog;
+        [SerializeField] private Animator targetAnimator;
+        [SerializeField] private CharacterFaceExpressionController targetFaceController;
+        [SerializeField] private MotionTransitionPoseBlender motionPoseBlender;
+        [SerializeField] private SceneTransitionFader sceneFader;
+        [SerializeField] private PartnerEyeViewpointController eyeViewpoint;
+        [SerializeField] private bool autoBindTargetInScene = true;
+
+        [Header("Transition Feel")]
+        [Range(0.10f, 1.50f)] [SerializeField] private float sameSceneMotionBlendSec = 0.45f;
+        [SerializeField] private bool useBlackoutOnSceneSwitch = true;
+
+        [Header("Animator Parameter Names")]
+        [SerializeField] private string postureModeParam = "PostureMode";
+        [SerializeField] private string motionIndexParam = "MotionIndex";
+        [SerializeField] private string motionSpeedParam = "MotionSpeed";
+
+        [Header("Initial State")]
+        [SerializeField] private int initialTabIndex = 0;
+        [SerializeField] private int initialSceneIndex = 2; // 膝上 (matches mockup default)
+        [SerializeField] private int initialMotionSlotIndex = 1;
+
+        [Header("UI Slot References")]
+        [SerializeField] private TabSlotRefs[] tabs = Array.Empty<TabSlotRefs>();
+        [SerializeField] private SceneButtonRefs[] sceneButtons = Array.Empty<SceneButtonRefs>();
+        [SerializeField] private MotionButtonRefs[] motionButtons = Array.Empty<MotionButtonRefs>();
+        [SerializeField] private BpmGaugeControl bpmGauge;
+
+        [Header("Visual Theme (Dark Frosted Glass + Champagne Gold)")]
+        [SerializeField] private Color tabActiveBg = new Color(0.15f, 0.14f, 0.11f, 0.96f);
+        [SerializeField] private Color tabInactiveBg = new Color(0f, 0f, 0f, 0f);
+        [SerializeField] private Color tabActiveBorder = new Color(0.89f, 0.78f, 0.49f, 0.96f);
+        [SerializeField] private Color tabInactiveBorder = new Color(0f, 0f, 0f, 0f);
+        [SerializeField] private Color tabActiveText = new Color(0.95f, 0.86f, 0.59f, 1f);
+        [SerializeField] private Color tabInactiveText = new Color(0.76f, 0.76f, 0.79f, 1f);
+
+        [SerializeField] private Color buttonActiveBg = new Color(0.17f, 0.16f, 0.13f, 0.96f);
+        [SerializeField] private Color buttonInactiveBg = new Color(0.165f, 0.165f, 0.180f, 0.88f);
+        [SerializeField] private Color buttonActiveBorder = new Color(0.89f, 0.78f, 0.49f, 0.98f);
+        [SerializeField] private Color buttonInactiveBorder = new Color(0.37f, 0.37f, 0.40f, 0.50f);
+        [SerializeField] private Color buttonActiveText = new Color(0.95f, 0.87f, 0.61f, 1f);
+        [SerializeField] private Color buttonInactiveText = new Color(0.87f, 0.87f, 0.90f, 1f);
+
+        private int _postureModeHash;
+        private int _motionIndexHash;
+        private int _motionSpeedHash;
+        private bool _listenersBound;
+        private bool _isInitializing;
+        private int _pendingBlackoutSceneIndex = -1;
+        private Kneel02PartnerController _cachedKneel02Ctrl;
+
+        public int ActiveTabIndex { get; private set; }
+        public int ActiveSceneIndex { get; private set; }
+        public int ActiveMotionSlotIndex { get; private set; }
+        public float CurrentBpm => bpmGauge != null ? bpmGauge.CurrentBpm : (catalog != null ? catalog.defaultBpm : 70f);
+        public float CurrentMotionSpeed { get; private set; } = 1f;
+        public SettingsUiSceneCatalog Catalog => catalog;
+        public Animator TargetAnimator => targetAnimator;
+        public CharacterFaceExpressionController TargetFaceController => targetFaceController;
+
+        public event Action<int> OnTabChanged;
+        public event Action<int, SettingsUiSceneCatalog.SceneEntry> OnSceneChanged;
+        public event Action<int, SettingsUiSceneCatalog.MotionEntry> OnMotionChanged;
+        public event Action<float, float> OnBpmAndSpeedChanged;
+
+        private void Awake()
+        {
+            CacheParameterHashes();
+            BindListeners();
+        }
+
+        private void Start()
+        {
+            if (autoBindTargetInScene && targetAnimator == null)
+                TryAutoBindCharacterTargets();
+
+            InitializeState();
+        }
+
+        private void OnDisable()
+        {
+            _pendingBlackoutSceneIndex = -1;
+        }
+
+        private void OnDestroy()
+        {
+            if (bpmGauge != null)
+                bpmGauge.OnBpmChanged -= HandleBpmChanged;
+        }
+
+        public void BindCharacterTargets(Animator animator, CharacterFaceExpressionController faceController = null)
+        {
+            targetAnimator = animator;
+            if (faceController != null)
+                targetFaceController = faceController;
+            else if (animator != null && targetFaceController == null)
+                targetFaceController = animator.GetComponentInParent<CharacterFaceExpressionController>()
+                    ?? animator.GetComponentInChildren<CharacterFaceExpressionController>(true);
+
+            ApplyCurrentStateToTargets();
+        }
+
+        public void TryAutoBindCharacterTargets()
+        {
+            if (targetFaceController == null)
+                targetFaceController = FindFirstObjectByType<CharacterFaceExpressionController>(FindObjectsInactive.Exclude);
+
+            if (targetAnimator == null && targetFaceController != null)
+                targetAnimator = targetFaceController.GetComponent<Animator>();
+
+            if (targetAnimator == null)
+            {
+                Animator[] animators = FindObjectsByType<Animator>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+                for (int i = 0; i < animators.Length; i++)
+                {
+                    Animator anim = animators[i];
+                    if (anim == null || anim.runtimeAnimatorController == null) continue;
+                    if (HasParameter(anim, postureModeParam) && HasParameter(anim, motionSpeedParam))
+                    {
+                        targetAnimator = anim;
+                        break;
+                    }
+                }
+            }
+
+            if (motionPoseBlender == null && targetAnimator != null)
+                motionPoseBlender = targetAnimator.GetComponent<MotionTransitionPoseBlender>()
+                    ?? FindFirstObjectByType<MotionTransitionPoseBlender>(FindObjectsInactive.Exclude);
+            if (sceneFader == null)
+                sceneFader = FindFirstObjectByType<SceneTransitionFader>(FindObjectsInactive.Exclude);
+            if (eyeViewpoint == null)
+                eyeViewpoint = FindFirstObjectByType<PartnerEyeViewpointController>(FindObjectsInactive.Exclude);
+        }
+
+        public void InitializeState()
+        {
+            _isInitializing = true;
+            try
+            {
+                CacheParameterHashes();
+                BindListeners();
+
+                if (catalog != null && bpmGauge != null)
+                {
+                    bpmGauge.ConfigureRange(
+                        catalog.minBpm,
+                        catalog.maxBpm,
+                        catalog.defaultBpm,
+                        catalog.snapStepBpm,
+                        catalog.scrollStepBpm);
+                    bpmGauge.SetBpm(catalog.defaultBpm, notify: false);
+                }
+
+                RefreshSceneButtonLabels();
+                SelectTab(Mathf.Clamp(initialTabIndex, 0, Mathf.Max(0, tabs.Length - 1)));
+
+                int sceneCount = catalog != null && catalog.scenes != null ? catalog.scenes.Length : 0;
+                if (sceneCount > 0)
+                {
+                    int clampedScene = Mathf.Clamp(initialSceneIndex, 0, sceneCount - 1);
+                    ApplySceneSelectionImmediate(clampedScene, applyDefaultMotion: false);
+
+                    var scene = catalog.scenes[clampedScene];
+                    int motionCount = scene != null && scene.motions != null ? scene.motions.Length : 0;
+                    int clampedSlot = motionCount > 0 ? Mathf.Clamp(initialMotionSlotIndex, 0, motionCount - 1) : 0;
+                    ApplyMotionSelectionImmediate(clampedSlot, smoothBlend: false);
+                }
+                else
+                {
+                    ApplyCurrentSpeedToAnimator();
+                }
+            }
+            finally
+            {
+                _isInitializing = false;
+            }
+        }
+
+        public void SelectTab(int tabIndex)
+        {
+            if (tabs == null || tabs.Length == 0) return;
+            ActiveTabIndex = Mathf.Clamp(tabIndex, 0, tabs.Length - 1);
+
+            for (int i = 0; i < tabs.Length; i++)
+            {
+                bool active = i == ActiveTabIndex;
+                TabSlotRefs t = tabs[i];
+                if (t.background != null) t.background.color = active ? tabActiveBg : tabInactiveBg;
+                if (t.border != null)
+                {
+                    t.border.enabled = active;
+                    t.border.color = active ? tabActiveBorder : tabInactiveBorder;
+                }
+                if (t.label != null) t.label.color = active ? tabActiveText : tabInactiveText;
+                if (t.pageRoot != null) t.pageRoot.SetActive(active);
+            }
+
+            OnTabChanged?.Invoke(ActiveTabIndex);
+        }
+
+        public void SelectScene(int sceneIndex, bool applyDefaultMotion = true)
+        {
+            if (catalog == null || catalog.scenes == null || catalog.scenes.Length == 0)
+                return;
+
+            int targetScene = Mathf.Clamp(sceneIndex, 0, catalog.scenes.Length - 1);
+            if (_pendingBlackoutSceneIndex >= 0 && targetScene == _pendingBlackoutSceneIndex)
+                return;
+
+            bool isDifferentScene = targetScene != ActiveSceneIndex;
+
+            if (Application.isPlaying && !_isInitializing && useBlackoutOnSceneSwitch && isDifferentScene && sceneFader != null)
+            {
+                // Highlight the pending target scene right away for crisp click feedback,
+                // while keeping ActiveSceneIndex bound to the live scene until mid-black switch.
+                _pendingBlackoutSceneIndex = targetScene;
+                RefreshSceneSelectionVisuals();
+
+                sceneFader.RunBlackoutTransition(
+                    onMidBlackSwitch: () =>
+                    {
+                        if (motionPoseBlender != null) motionPoseBlender.CancelBlend();
+                        ApplySceneSelectionImmediate(targetScene, applyDefaultMotion);
+                    },
+                    settleFramesAtBlack: 3,
+                    onPostSettleAtBlack: () =>
+                    {
+                        if (eyeViewpoint != null) eyeViewpoint.SnapImmediatelyNow();
+                    });
+                return;
+            }
+
+            ApplySceneSelectionImmediate(targetScene, applyDefaultMotion);
+        }
+
+        private void ApplySceneSelectionImmediate(int targetScene, bool applyDefaultMotion)
+        {
+            _pendingBlackoutSceneIndex = -1;
+            ResolveKneel02Controller()?.CancelWithdrawTransition();
+
+            ActiveSceneIndex = Mathf.Clamp(targetScene, 0, catalog.scenes.Length - 1);
+            SettingsUiSceneCatalog.SceneEntry scene = catalog.scenes[ActiveSceneIndex];
+
+            RefreshSceneSelectionVisuals();
+            RebuildMotionButtonsForScene(scene);
+
+            if (targetFaceController != null && scene != null)
+                targetFaceController.SetSceneMode(scene.expressionSceneMode, resetExcitedFlag: true);
+
+            if (applyDefaultMotion)
+            {
+                ApplyMotionSelectionImmediate(0, smoothBlend: false);
+            }
+            else
+            {
+                ApplyCurrentStateToTargets();
+            }
+
+            OnSceneChanged?.Invoke(ActiveSceneIndex, scene);
+        }
+
+        public void SelectMotionSlot(int motionSlotIndex)
+        {
+            if (_pendingBlackoutSceneIndex >= 0)
+                return;
+            if (catalog == null || catalog.scenes == null || ActiveSceneIndex < 0 || ActiveSceneIndex >= catalog.scenes.Length)
+                return;
+
+            SettingsUiSceneCatalog.SceneEntry scene = catalog.scenes[ActiveSceneIndex];
+            if (scene == null || scene.motions == null || scene.motions.Length == 0)
+                return;
+
+            int targetSlot = Mathf.Clamp(motionSlotIndex, 0, scene.motions.Length - 1);
+            bool canPlayTransition = Application.isPlaying && !_isInitializing;
+
+            // In 膝立ち B (Scene_Kneel_NSeries), pull partner hips back until the plug completely withdraws
+            // before switching to the next motion, then smoothly advance hips forward again!
+            if (canPlayTransition &&
+                string.Equals(scene.sceneId, "Scene_Kneel_NSeries", StringComparison.Ordinal))
+            {
+                Kneel02PartnerController kneel02 = ResolveKneel02Controller();
+                if (kneel02 != null && kneel02.Kneel02PartnerActive &&
+                    (targetSlot != ActiveMotionSlotIndex || kneel02.IsWithdrawalTransitionActive))
+                {
+                    int capturedScene = ActiveSceneIndex;
+                    // Give immediate visual selection highlight on the clicked button while hips pull back
+                    ActiveMotionSlotIndex = targetSlot;
+                    RefreshMotionSelectionVisuals(scene.motions.Length);
+
+                    kneel02.BeginWithdrawSwitchTransition(() =>
+                    {
+                        if (ActiveSceneIndex != capturedScene) return;
+                        ApplyMotionSelectionImmediate(
+                            targetSlot,
+                            smoothBlend: true,
+                            customBlendSec: kneel02.withdrawSwitchHoldSec,
+                            forceBlend: true);
+                    });
+                    return;
+                }
+            }
+
+            ApplyMotionSelectionImmediate(targetSlot, smoothBlend: canPlayTransition);
+        }
+
+        private Kneel02PartnerController ResolveKneel02Controller()
+        {
+            if (_cachedKneel02Ctrl != null) return _cachedKneel02Ctrl;
+            if (targetAnimator != null)
+            {
+                _cachedKneel02Ctrl = targetAnimator.GetComponent<Kneel02PartnerController>()
+                                  ?? targetAnimator.GetComponentInChildren<Kneel02PartnerController>(true);
+            }
+            return _cachedKneel02Ctrl;
+        }
+
+        private void ApplyMotionSelectionImmediate(
+            int motionSlotIndex,
+            bool smoothBlend,
+            float customBlendSec = -1f,
+            bool forceBlend = false)
+        {
+            if (catalog == null || catalog.scenes == null || ActiveSceneIndex < 0 || ActiveSceneIndex >= catalog.scenes.Length)
+                return;
+
+            SettingsUiSceneCatalog.SceneEntry scene = catalog.scenes[ActiveSceneIndex];
+            if (scene == null || scene.motions == null || scene.motions.Length == 0)
+                return;
+
+            int targetSlot = Mathf.Clamp(motionSlotIndex, 0, scene.motions.Length - 1);
+            bool isDifferentMotion = forceBlend || targetSlot != ActiveMotionSlotIndex;
+
+            // Smooth S-curve post-IK blend across same-scene motion switches (zero snap, zero state bleed!)
+            if (smoothBlend && isDifferentMotion && motionPoseBlender != null)
+                motionPoseBlender.BeginSmoothBlend(customBlendSec > 0.02f ? customBlendSec : sameSceneMotionBlendSec);
+
+            ActiveMotionSlotIndex = targetSlot;
+            RefreshMotionSelectionVisuals(scene.motions.Length);
+            ApplyCurrentStateToTargets();
+
+            OnMotionChanged?.Invoke(ActiveMotionSlotIndex, scene.motions[ActiveMotionSlotIndex]);
+        }
+
+        public void SetBpm(float bpm)
+        {
+            if (bpmGauge != null)
+            {
+                bpmGauge.SetBpm(bpm, notify: true);
+            }
+            else
+            {
+                HandleBpmChanged(bpm);
+            }
+        }
+
+        private void HandleBpmChanged(float newBpm)
+        {
+            ApplyCurrentSpeedToAnimator();
+            OnBpmAndSpeedChanged?.Invoke(newBpm, CurrentMotionSpeed);
+        }
+
+        private void ApplyCurrentStateToTargets()
+        {
+            if (catalog != null && catalog.scenes != null &&
+                ActiveSceneIndex >= 0 && ActiveSceneIndex < catalog.scenes.Length)
+            {
+                SettingsUiSceneCatalog.SceneEntry scene = catalog.scenes[ActiveSceneIndex];
+                if (scene != null && targetAnimator != null && targetAnimator.runtimeAnimatorController != null)
+                {
+                    targetAnimator.SetInteger(_postureModeHash, scene.postureMode);
+                    if (scene.motions != null && ActiveMotionSlotIndex >= 0 && ActiveMotionSlotIndex < scene.motions.Length)
+                        targetAnimator.SetInteger(_motionIndexHash, scene.motions[ActiveMotionSlotIndex].motionIndex);
+                }
+            }
+
+            ApplyCurrentSpeedToAnimator();
+        }
+
+        private void ApplyCurrentSpeedToAnimator()
+        {
+            float bpm = CurrentBpm;
+            CurrentMotionSpeed = catalog != null
+                ? catalog.ComputeMotionSpeed(bpm, ActiveSceneIndex, ActiveMotionSlotIndex)
+                : Mathf.Max(0f, bpm / 70f);
+
+            if (targetAnimator != null && targetAnimator.runtimeAnimatorController != null)
+                targetAnimator.SetFloat(_motionSpeedHash, CurrentMotionSpeed);
+        }
+
+        private void RefreshSceneButtonLabels()
+        {
+            if (sceneButtons == null) return;
+            int sceneCount = catalog != null && catalog.scenes != null ? catalog.scenes.Length : 0;
+            for (int i = 0; i < sceneButtons.Length; i++)
+            {
+                bool visible = i < sceneCount;
+                if (sceneButtons[i].root != null)
+                    sceneButtons[i].root.SetActive(visible);
+                if (visible && sceneButtons[i].label != null && catalog.scenes[i] != null)
+                    sceneButtons[i].label.text = catalog.scenes[i].displayName;
+            }
+        }
+
+        private void RefreshSceneSelectionVisuals()
+        {
+            if (sceneButtons == null) return;
+            int highlightedScene = _pendingBlackoutSceneIndex >= 0 ? _pendingBlackoutSceneIndex : ActiveSceneIndex;
+            for (int i = 0; i < sceneButtons.Length; i++)
+            {
+                bool active = i == highlightedScene;
+                SceneButtonRefs s = sceneButtons[i];
+                if (s.background != null) s.background.color = active ? buttonActiveBg : buttonInactiveBg;
+                if (s.border != null) s.border.color = active ? buttonActiveBorder : buttonInactiveBorder;
+                if (s.label != null) s.label.color = active ? buttonActiveText : buttonInactiveText;
+            }
+        }
+
+        private void RebuildMotionButtonsForScene(SettingsUiSceneCatalog.SceneEntry scene)
+        {
+            if (motionButtons == null) return;
+            int count = scene != null && scene.motions != null ? scene.motions.Length : 0;
+
+            for (int i = 0; i < motionButtons.Length; i++)
+            {
+                bool visible = i < count;
+                if (motionButtons[i].root != null)
+                    motionButtons[i].root.SetActive(visible);
+
+                if (visible && motionButtons[i].label != null)
+                    motionButtons[i].label.text = scene.motions[i].displayName;
+            }
+        }
+
+        private void RefreshMotionSelectionVisuals(int visibleCount)
+        {
+            if (motionButtons == null) return;
+            for (int i = 0; i < motionButtons.Length; i++)
+            {
+                if (i >= visibleCount) continue;
+                bool active = i == ActiveMotionSlotIndex;
+                MotionButtonRefs m = motionButtons[i];
+                if (m.background != null) m.background.color = active ? buttonActiveBg : buttonInactiveBg;
+                if (m.border != null) m.border.color = active ? buttonActiveBorder : buttonInactiveBorder;
+                if (m.label != null) m.label.color = active ? buttonActiveText : buttonInactiveText;
+                if (m.playIcon != null) m.playIcon.SetActive(active);
+            }
+        }
+
+        private void BindListeners()
+        {
+            if (_listenersBound) return;
+            _listenersBound = true;
+
+            if (tabs != null)
+            {
+                for (int i = 0; i < tabs.Length; i++)
+                {
+                    int idx = i;
+                    if (tabs[i].button != null)
+                        tabs[i].button.onClick.AddListener(() => SelectTab(idx));
+                }
+            }
+
+            if (sceneButtons != null)
+            {
+                for (int i = 0; i < sceneButtons.Length; i++)
+                {
+                    int idx = i;
+                    if (sceneButtons[i].button != null)
+                        sceneButtons[i].button.onClick.AddListener(() => SelectScene(idx, applyDefaultMotion: true));
+                }
+            }
+
+            if (motionButtons != null)
+            {
+                for (int i = 0; i < motionButtons.Length; i++)
+                {
+                    int idx = i;
+                    if (motionButtons[i].button != null)
+                        motionButtons[i].button.onClick.AddListener(() => SelectMotionSlot(idx));
+                }
+            }
+
+            if (bpmGauge != null)
+                bpmGauge.OnBpmChanged += HandleBpmChanged;
+        }
+
+        private void CacheParameterHashes()
+        {
+            _postureModeHash = Animator.StringToHash(postureModeParam);
+            _motionIndexHash = Animator.StringToHash(motionIndexParam);
+            _motionSpeedHash = Animator.StringToHash(motionSpeedParam);
+        }
+
+        private static bool HasParameter(Animator anim, string paramName)
+        {
+            if (anim == null || string.IsNullOrEmpty(paramName)) return false;
+            AnimatorControllerParameter[] ps = anim.parameters;
+            for (int i = 0; i < ps.Length; i++)
+            {
+                if (ps[i].name == paramName) return true;
+            }
+            return false;
+        }
+
+#if UNITY_EDITOR
+        public void EditorBindReferences(
+            SettingsUiSceneCatalog sceneCatalog,
+            TabSlotRefs[] tabRefs,
+            SceneButtonRefs[] sceneBtnRefs,
+            MotionButtonRefs[] motionBtnRefs,
+            BpmGaugeControl gauge)
+        {
+            catalog = sceneCatalog;
+            tabs = tabRefs;
+            sceneButtons = sceneBtnRefs;
+            motionButtons = motionBtnRefs;
+            bpmGauge = gauge;
+        }
+#endif
+    }
+}

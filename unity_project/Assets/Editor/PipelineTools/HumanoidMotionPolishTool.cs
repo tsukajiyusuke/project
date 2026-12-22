@@ -2096,6 +2096,270 @@ namespace VRGame.Editor.PipelineTools
             }
         }
 
+        /// <summary>
+        /// Repairs corrupted/swapped sub-keyframe Hermite tangents and loop-seam jumps in-place (preserving GUIDs
+        /// and exact 30fps keyframe poses) using exact C2 Natural Periodic Cubic Splines + optional 60fps C2 upsampling
+        /// with unit-quaternion renormalization for fast sparse clips (e.g. PZ1_Kneel_003/004).
+        /// </summary>
+        public static void RepairPeriodicLoopTangentsBatch()
+        {
+            string[] args = Environment.GetCommandLineArgs();
+            string defaultClips =
+                "Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_Kneel_001.anim;" +
+                "Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_Kneel_002.anim;" +
+                "Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_Kneel_003.anim;" +
+                "Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_Kneel_004.anim;" +
+                "Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_Kneel_005_Alt03.anim;" +
+                "Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_Kneel_006_Hasami_ArmSqueeze.anim";
+            string clipsArg = GetArg(args, "-clips", defaultClips);
+            int upsampleMaxKeys = int.TryParse(GetArg(args, "-upsampleMaxKeys", "32"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int umk) ? umk : 32;
+
+            try
+            {
+                string[] clipPaths = clipsArg.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
+                int repairedClips = 0;
+                int repairedCurvesTotal = 0;
+                int closedSeamsTotal = 0;
+                int upsampledClips = 0;
+
+                for (int ci = 0; ci < clipPaths.Length; ci++)
+                {
+                    string path = clipPaths[ci].Trim();
+                    if (string.IsNullOrEmpty(path)) continue;
+
+                    AnimationClip clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(path);
+                    if (clip == null)
+                        throw new FileNotFoundException("AnimationClip not found: " + path);
+
+                    EditorCurveBinding[] bindings = AnimationUtility.GetCurveBindings(clip);
+                    if (bindings == null || bindings.Length == 0) continue;
+
+                    // Determine uniform key count M (intervals) & duration T from primary curve
+                    var curvesByBinding = new Dictionary<EditorCurveBinding, AnimationCurve>(bindings.Length);
+                    int primaryN = 0;
+                    float clipDur = clip.length;
+                    for (int bi = 0; bi < bindings.Length; bi++)
+                    {
+                        AnimationCurve c = AnimationUtility.GetEditorCurve(clip, bindings[bi]);
+                        if (c == null) continue;
+                        curvesByBinding[bindings[bi]] = c;
+                        if (c.length > primaryN)
+                        {
+                            primaryN = c.length;
+                            if (c.length >= 2)
+                                clipDur = c.keys[c.length - 1].time;
+                        }
+                    }
+
+                    if (primaryN < 4 || clipDur <= 1e-4f) continue;
+
+                    bool doUpsample2x = primaryN <= upsampleMaxKeys;
+                    if (doUpsample2x)
+                    {
+                        clip.frameRate = Mathf.Round(clip.frameRate * 2f);
+                        upsampledClips++;
+                    }
+
+                    var processedValues = new Dictionary<EditorCurveBinding, float[]>(bindings.Length);
+                    var processedStepH = new Dictionary<EditorCurveBinding, float>(bindings.Length);
+                    int clipSeamsClosed = 0;
+                    int clipCurvesRepaired = 0;
+
+                    for (int bi = 0; bi < bindings.Length; bi++)
+                    {
+                        EditorCurveBinding b = bindings[bi];
+                        if (!curvesByBinding.TryGetValue(b, out AnimationCurve srcCurve) || srcCurve == null)
+                            continue;
+
+                        Keyframe[] keys = srcCurve.keys;
+                        int n = keys.Length;
+                        if (n < 4) continue;
+
+                        int m = n - 1;
+                        float dur = keys[m].time - keys[0].time;
+                        if (dur <= 1e-4f) continue;
+                        float h = dur / m;
+
+                        // Check uniform spacing
+                        bool uniform = true;
+                        for (int k = 0; k <= m; k++)
+                        {
+                            if (Mathf.Abs((keys[k].time - keys[0].time) - k * h) > 0.0025f)
+                            {
+                                uniform = false;
+                                break;
+                            }
+                        }
+                        if (!uniform) continue;
+
+                        float[] vals = new float[m + 1];
+                        for (int k = 0; k <= m; k++) vals[k] = keys[k].value;
+
+                        // Seamless periodic endpoint closure: pick endpoint closer to periodic neighbor midpoint 0.5*(v[1] + v[m-1])
+                        if (Mathf.Abs(vals[m] - vals[0]) > 1e-6f)
+                        {
+                            float pred = 0.5f * (vals[1] + vals[m - 1]);
+                            float closed = (Mathf.Abs(vals[m] - pred) <= Mathf.Abs(vals[0] - pred)) ? vals[m] : vals[0];
+                            vals[0] = closed;
+                            vals[m] = closed;
+                            clipSeamsClosed++;
+                        }
+
+                        float[] slopes = SolvePeriodicC2Slopes(vals, m, h);
+
+                        if (doUpsample2x && n == primaryN)
+                        {
+                            int m2 = m * 2;
+                            float h2 = h * 0.5f;
+                            float[] vals2 = new float[m2 + 1];
+                            for (int k = 0; k < m; k++)
+                            {
+                                float sNext = slopes[(k + 1) % m];
+                                vals2[2 * k] = vals[k];
+                                vals2[2 * k + 1] = 0.5f * (vals[k] + vals[k + 1]) + 0.125f * h * (slopes[k] - sNext);
+                            }
+                            vals2[m2] = vals2[0];
+                            processedValues[b] = vals2;
+                            processedStepH[b] = h2;
+                        }
+                        else
+                        {
+                            processedValues[b] = vals;
+                            processedStepH[b] = h;
+                        }
+                    }
+
+                    // Re-normalize any Humanoid Q curves (RootQ, LeftHandQ, RightHandQ, LeftFootQ, RightFootQ) at every sample
+                    string[] qPrefixes = { "RootQ", "LeftHandQ", "RightHandQ", "LeftFootQ", "RightFootQ" };
+                    for (int qi = 0; qi < qPrefixes.Length; qi++)
+                    {
+                        NormalizeQuaternionCurveGroup(bindings, processedValues, qPrefixes[qi]);
+                    }
+
+                    // Solve final exact periodic C2 slopes and write clean non-weighted cubic Hermite curves back to clip
+                    for (int bi = 0; bi < bindings.Length; bi++)
+                    {
+                        EditorCurveBinding b = bindings[bi];
+                        if (!processedValues.TryGetValue(b, out float[] finalVals)) continue;
+                        float hFinal = processedStepH[b];
+                        int mFinal = finalVals.Length - 1;
+                        float[] finalSlopes = SolvePeriodicC2Slopes(finalVals, mFinal, hFinal);
+
+                        var outKeys = new Keyframe[mFinal + 1];
+                        for (int k = 0; k <= mFinal; k++)
+                        {
+                            float s = finalSlopes[k % mFinal];
+                            var kf = new Keyframe(k * hFinal, finalVals[k], s, s)
+                            {
+                                weightedMode = WeightedMode.None
+                            };
+                            outKeys[k] = kf;
+                        }
+
+                        var outCurve = new AnimationCurve(outKeys);
+                        for (int k = 0; k <= mFinal; k++)
+                        {
+                            AnimationUtility.SetKeyBroken(outCurve, k, false);
+                            AnimationUtility.SetKeyLeftTangentMode(outCurve, k, AnimationUtility.TangentMode.Free);
+                            AnimationUtility.SetKeyRightTangentMode(outCurve, k, AnimationUtility.TangentMode.Free);
+                        }
+                        AnimationUtility.SetEditorCurve(clip, b, outCurve);
+                        clipCurvesRepaired++;
+                    }
+
+                    EditorUtility.SetDirty(clip);
+                    repairedClips++;
+                    repairedCurvesTotal += clipCurvesRepaired;
+                    closedSeamsTotal += clipSeamsClosed;
+
+                    Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                        "REPAIR_TANGENTS_CLIP: path={0} curves={1} seamsClosed={2} upsampled2x={3} fps={4:F0}",
+                        path, clipCurvesRepaired, clipSeamsClosed, doUpsample2x, clip.frameRate));
+                }
+
+                AssetDatabase.SaveAssets();
+                AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+
+                Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                    "RESULT_JSON:{{\"ok\":true,\"repairedClips\":{0},\"repairedCurves\":{1},\"closedSeams\":{2},\"upsampledClips\":{3}}}",
+                    repairedClips, repairedCurvesTotal, closedSeamsTotal, upsampledClips));
+                EditorApplication.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("REPAIR_TANGENTS_ERROR: " + ex);
+                EditorApplication.Exit(1);
+            }
+        }
+
+        private static float[] SolvePeriodicC2Slopes(float[] vals, int m, float h)
+        {
+            // Solves m[(k-1)%m] + 4*m[k] + m[(k+1)%m] = (3/h)*(vals[(k+1)%m] - vals[(k-1)%m])
+            // Strictly diagonally dominant (4 > 2) -> Gauss-Seidel converges by 0.25^iter (30 sweeps < 1e-15).
+            double invH3 = 3.0 / Math.Max(1e-7, (double)h);
+            var rhs = new double[m];
+            var sol = new double[m];
+            for (int k = 0; k < m; k++)
+            {
+                int prev = (k - 1 + m) % m;
+                int next = (k + 1) % m;
+                rhs[k] = invH3 * ((double)vals[next] - (double)vals[prev]);
+                sol[k] = 0.5 * ((double)vals[next] - (double)vals[prev]) / Math.Max(1e-7, (double)h);
+            }
+            for (int iter = 0; iter < 30; iter++)
+            {
+                for (int k = 0; k < m; k++)
+                {
+                    int prev = (k - 1 + m) % m;
+                    int next = (k + 1) % m;
+                    sol[k] = 0.25 * (rhs[k] - sol[prev] - sol[next]);
+                }
+            }
+            var outSlopes = new float[m];
+            for (int k = 0; k < m; k++) outSlopes[k] = (float)sol[k];
+            return outSlopes;
+        }
+
+        private static void NormalizeQuaternionCurveGroup(
+            EditorCurveBinding[] bindings,
+            Dictionary<EditorCurveBinding, float[]> valuesMap,
+            string prefix)
+        {
+            EditorCurveBinding bx = default, by = default, bz = default, bw = default;
+            bool fx = false, fy = false, fz = false, fw = false;
+            for (int i = 0; i < bindings.Length; i++)
+            {
+                EditorCurveBinding b = bindings[i];
+                if (!string.IsNullOrEmpty(b.path) || !valuesMap.ContainsKey(b)) continue;
+                if (b.propertyName == prefix + ".x") { bx = b; fx = true; }
+                else if (b.propertyName == prefix + ".y") { by = b; fy = true; }
+                else if (b.propertyName == prefix + ".z") { bz = b; fz = true; }
+                else if (b.propertyName == prefix + ".w") { bw = b; fw = true; }
+            }
+            if (!fx || !fy || !fz || !fw) return;
+
+            float[] vx = valuesMap[bx], vy = valuesMap[by], vz = valuesMap[bz], vw = valuesMap[bw];
+            int len = vx.Length;
+            if (vy.Length != len || vz.Length != len || vw.Length != len) return;
+
+            for (int k = 0; k < len; k++)
+            {
+                // Enforce hemisphere continuity along loop + unit norm
+                if (k > 0 && (vx[k] * vx[k - 1] + vy[k] * vy[k - 1] + vz[k] * vz[k - 1] + vw[k] * vw[k - 1]) < 0f)
+                {
+                    vx[k] = -vx[k]; vy[k] = -vy[k]; vz[k] = -vz[k]; vw[k] = -vw[k];
+                }
+                float mag = Mathf.Sqrt(vx[k] * vx[k] + vy[k] * vy[k] + vz[k] * vz[k] + vw[k] * vw[k]);
+                if (mag > 1e-6f)
+                {
+                    float inv = 1f / mag;
+                    vx[k] *= inv; vy[k] *= inv; vz[k] *= inv; vw[k] *= inv;
+                }
+            }
+            int last = len - 1;
+            vx[last] = vx[0]; vy[last] = vy[0]; vz[last] = vz[0]; vw[last] = vw[0];
+        }
+
         private static string GetArg(string[] args, string key, string fallback)
         {
             for (int i = 0; i < args.Length - 1; i++)

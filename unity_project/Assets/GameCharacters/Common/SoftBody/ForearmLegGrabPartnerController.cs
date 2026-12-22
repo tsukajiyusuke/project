@@ -160,12 +160,20 @@ namespace VRGame.SoftBody
         public float LastSupportSurfaceWorldY { get; private set; }
         public GameObject ActivePartnerInstance => (_boundSharedRig != null && _boundSharedRig.activeOwner == this) ? _boundSharedRig.partnerInstance : null;
         public GameObject ActivePlugRoot => (_boundSharedRig != null && _boundSharedRig.activeOwner == this) ? _boundSharedRig.plugRoot : null;
+        public Vector3 LastGazeTargetWorld { get; private set; }
+        public float LastHeadGazeAngleDeg { get; private set; }
+
+        [Header("Head Gaze Control")]
+        [Tooltip("Aim Milltina's Neck + Head smoothly toward the active camera (fallback to supine partner eye position).")]
+        public bool lookAtCamera = true;
 
         private sealed class SharedRuntimeRig
         {
             public GameObject partnerInstance;
             public Animator partnerAnimator;
             public Transform[] bodyBones = new Transform[BodyBoneOrder.Length];
+            public Renderer[] partnerRenderers;
+            public int lastAppliedRendererVis = -1;
             public GameObject plugRoot;
             public ForearmLegGrabPartnerController activeOwner;
             public readonly HashSet<ForearmLegGrabPartnerController> owners = new HashSet<ForearmLegGrabPartnerController>();
@@ -193,7 +201,11 @@ namespace VRGame.SoftBody
         private Transform _spineT;
         private Transform _chestT;
         private Transform _upperChestT;
+        private Transform _neckT;
         private Transform _headT;
+        private Quaternion _restChestRotLocal = Quaternion.identity;
+        private Quaternion _restNeckRotLocal = Quaternion.identity;
+        private Quaternion _restHeadRotLocal = Quaternion.identity;
         private readonly Transform[] _millArmBones = new Transform[MilltinaArmBoneOrder.Length];
         private bool _millBonesCached;
 
@@ -224,7 +236,12 @@ namespace VRGame.SoftBody
                 _spineT = animator.GetBoneTransform(HumanBodyBones.Spine);
                 _chestT = animator.GetBoneTransform(HumanBodyBones.Chest);
                 _upperChestT = animator.GetBoneTransform(HumanBodyBones.UpperChest);
+                _neckT = animator.GetBoneTransform(HumanBodyBones.Neck);
                 _headT = animator.GetBoneTransform(HumanBodyBones.Head);
+                Quaternion invRootR = Quaternion.Inverse(transform.rotation);
+                if (_chestT != null) _restChestRotLocal = invRootR * _chestT.rotation;
+                if (_neckT != null) _restNeckRotLocal = invRootR * _neckT.rotation;
+                if (_headT != null) _restHeadRotLocal = invRootR * _headT.rotation;
                 for (int i = 0; i < MilltinaArmBoneOrder.Length; i++)
                     _millArmBones[i] = animator.GetBoneTransform(MilltinaArmBoneOrder[i]);
                 _millBonesCached = true;
@@ -298,15 +315,31 @@ namespace VRGame.SoftBody
             }
         }
 
+        private static void SyncPartnerRenderersVisible(SharedRuntimeRig rig, bool visible)
+        {
+            if (rig == null || rig.partnerInstance == null) return;
+            int want = visible ? 1 : 0;
+            if (rig.partnerRenderers == null || rig.partnerRenderers.Length == 0)
+                rig.partnerRenderers = rig.partnerInstance.GetComponentsInChildren<Renderer>(true);
+            if (rig.lastAppliedRendererVis == want) return;
+            if (rig.partnerRenderers != null)
+            {
+                for (int i = 0; i < rig.partnerRenderers.Length; i++)
+                {
+                    if (rig.partnerRenderers[i] != null)
+                        rig.partnerRenderers[i].enabled = visible;
+                }
+            }
+            rig.lastAppliedRendererVis = want;
+        }
+
         public void SetShowPartnerMeshInPlayMode(bool show)
         {
             showPartnerMeshInPlayMode = show;
             if (_boundSharedRig != null && _boundSharedRig.activeOwner == this && _boundSharedRig.partnerInstance != null)
             {
-                if (!show)
-                    _boundSharedRig.partnerInstance.SetActive(false);
-                else if (ForearmLegGrabActive && isCalibrated)
-                    _boundSharedRig.partnerInstance.SetActive(true);
+                _boundSharedRig.lastAppliedRendererVis = -1;
+                SyncPartnerRenderersVisible(_boundSharedRig, show);
             }
         }
 
@@ -450,7 +483,7 @@ namespace VRGame.SoftBody
 
         public void StepPreSoftBody()
         {
-            if (!ForearmLegGrabActive || !isCalibrated) return;
+            if (!enabled || !ForearmLegGrabActive || !isCalibrated) return;
             if (softBody == null || handRig == null || gpz == null || !_millBonesCached) CacheReferences();
 
             int vIdx = ResolveVariantIndex();
@@ -598,14 +631,17 @@ namespace VRGame.SoftBody
                     cal.undersideSquishShadeDepth);
             }
 
-            // 2) Spawn & pose shared supine forearm-bridge partner skeleton (even if visual mesh is toggled hidden,
-            //    keep transforms updated so live thigh-locked arm IK stays 100% consistent)
-            bool wantPartner = partnerPrefab != null && showPartnerMeshInPlayMode && (!Application.isPlaying || autoSpawnPartnerInPlayMode);
-            if (partnerPrefab != null && rig.partnerInstance == null && (wantPartner || fr0.hasThighLockedArmTargets))
+            // 2) Spawn & pose shared supine forearm-bridge partner skeleton (keep GameObject active for eye POV & thigh-locked arm IK;
+            //    toggle visual mesh visibility via Renderer.enabled only)
+            bool wantPartner = partnerPrefab != null && (!Application.isPlaying || autoSpawnPartnerInPlayMode);
+            bool needActivePartner = wantPartner || fr0.hasThighLockedArmTargets;
+            if (partnerPrefab != null && rig.partnerInstance == null && needActivePartner)
             {
                 rig.partnerInstance = Instantiate(partnerPrefab);
                 rig.partnerInstance.name = "ForearmLegGrabPartner_Runtime";
                 if (Application.isPlaying) rig.partnerInstance.hideFlags = HideFlags.DontSave;
+                rig.partnerRenderers = rig.partnerInstance.GetComponentsInChildren<Renderer>(true);
+                rig.lastAppliedRendererVis = -1;
                 rig.partnerAnimator = rig.partnerInstance.GetComponentInChildren<Animator>(true);
                 if (rig.partnerAnimator != null)
                 {
@@ -622,8 +658,10 @@ namespace VRGame.SoftBody
 
             if (rig.partnerInstance != null)
             {
-                if (rig.partnerInstance.activeSelf != wantPartner)
-                    rig.partnerInstance.SetActive(wantPartner);
+                if (rig.partnerInstance.activeSelf != needActivePartner)
+                    rig.partnerInstance.SetActive(needActivePartner);
+                if (needActivePartner)
+                    SyncPartnerRenderersVisible(rig, showPartnerMeshInPlayMode);
 
                 Vector3 rootPosLocal = Vector3.Lerp(fr0.partnerRootLocalPos, fr1.partnerRootLocalPos, frac);
                 Quaternion rootRotLocal = Quaternion.Slerp(fr0.partnerRootLocalRot, fr1.partnerRootLocalRot, frac);
@@ -675,6 +713,63 @@ namespace VRGame.SoftBody
                     }
                 }
             }
+
+            // 4) Aim Milltina's Neck + Head smoothly toward the active camera (or supine partner eyes)
+            ApplyForearmLapHeadGaze(rig, baseOrigW, baseRotW);
+        }
+
+        private void ApplyForearmLapHeadGaze(SharedRuntimeRig rig, Vector3 baseOrigW, Quaternion baseRotW)
+        {
+            if (!lookAtCamera || _headT == null) return;
+
+            Quaternion invBaseRotW = Quaternion.Inverse(baseRotW);
+            Vector3 fallbackEyeW = baseOrigW + baseRotW * new Vector3(0f, 0.24f, 0.62f);
+            if (rig != null && rig.bodyBones != null)
+            {
+                Transform pHead = rig.bodyBones.Length > 5 ? rig.bodyBones[5] : null;
+                Transform pNeck = rig.bodyBones.Length > 4 ? rig.bodyBones[4] : null;
+                if (pHead != null)
+                    fallbackEyeW = pHead.position + pHead.up * 0.085f + pHead.forward * 0.095f;
+                else if (pNeck != null)
+                    fallbackEyeW = pNeck.position + pNeck.up * 0.145f + pNeck.forward * 0.085f;
+            }
+
+            Vector3 targetW = fallbackEyeW;
+            Camera cam = Camera.main;
+            if (cam != null && cam.isActiveAndEnabled)
+            {
+                Vector3 camPosW = cam.transform.position;
+                Vector3 toCamW = camPosW - _headT.position;
+                float dist = toCamW.magnitude;
+                if (dist >= 0.12f && dist <= 8.0f)
+                {
+                    Vector3 toCamL = invBaseRotW * (toCamW / dist);
+                    if (toCamL.z >= -0.15f)
+                        targetW = camPosW;
+                }
+            }
+
+            Vector3 dirW = targetW - _headT.position;
+            if (dirW.sqrMagnitude < 1e-6f) dirW = baseRotW * Vector3.forward;
+            Vector3 dirL = (invBaseRotW * dirW).normalized;
+
+            float rawYawDeg = Mathf.Atan2(dirL.x, dirL.z) * Mathf.Rad2Deg;
+            float horizLen = Mathf.Sqrt(dirL.x * dirL.x + dirL.z * dirL.z);
+            float rawPitchDeg = -Mathf.Atan2(dirL.y, horizLen) * Mathf.Rad2Deg;
+
+            float clampedYaw = Mathf.Clamp(rawYawDeg, -55f, 55f);
+            float clampedPitch = Mathf.Clamp(rawPitchDeg, -58f, 55f);
+
+            Quaternion chestFrameW = _chestT != null
+                ? (_chestT.rotation * Quaternion.Inverse(_restChestRotLocal))
+                : baseRotW;
+            Quaternion targetHeadFrameW = baseRotW * Quaternion.Euler(clampedPitch, clampedYaw, 0f);
+            if (_neckT != null)
+                _neckT.rotation = Quaternion.Slerp(chestFrameW, targetHeadFrameW, 0.38f) * _restNeckRotLocal;
+            _headT.rotation = targetHeadFrameW * _restHeadRotLocal;
+
+            LastGazeTargetWorld = targetW;
+            LastHeadGazeAngleDeg = Vector3.Angle(targetHeadFrameW * Vector3.forward, dirW.normalized);
         }
 
         private static void SolveLiveThighLockedArm(

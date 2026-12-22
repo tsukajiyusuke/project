@@ -400,6 +400,14 @@ namespace VRGame.SoftBody
         {
             var ctrl = Resolve(animator);
             if (ctrl == null) return;
+            // Clear stale cross-motion latches & palm anchors BEFORE registering/pushing the incoming state
+            // so outgoing motions (e.g. M1..M6, Kneel) never bleed into the incoming motion (e.g. Lap M7 Hasami).
+            bool stateChanged = ctrl.ActiveStateBehaviourOwner != this;
+            if (stateChanged)
+            {
+                if (_cachedSoftBody != null) _cachedSoftBody.ResetMotionTransitionState(clearPreseeded: true);
+                ctrl.ResetTransitionLatches();
+            }
             if (enableAllFoursPosture && _cachedAllFours != null)
             {
                 _cachedAllFours.RegisterAllFoursStateEnter(
@@ -426,6 +434,8 @@ namespace VRGame.SoftBody
                 _cachedSupineStraddlePartner.RegisterSupineStraddleStateEnter(this, supineMotionIndex, stateInfo.normalizedTime);
             }
             PushTargets(ctrl, animator, layerIndex, stateInfo.normalizedTime, isEnteringOrDestinationState: true);
+            if (stateChanged)
+                ctrl.SnapInteractionTargetsNow();
         }
 
         public override void OnStateUpdate(Animator animator, AnimatorStateInfo stateInfo, int layerIndex)

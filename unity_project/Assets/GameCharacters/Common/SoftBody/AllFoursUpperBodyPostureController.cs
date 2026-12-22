@@ -121,12 +121,20 @@ namespace VRGame.SoftBody
         public float LastSupportSurfaceWorldY { get; private set; }
         public GameObject ActivePartnerInstance => (_boundSharedRig != null && _boundSharedRig.activeOwner == this) ? _boundSharedRig.partnerInstance : null;
         public GameObject ActivePlugRoot => (_boundSharedRig != null && _boundSharedRig.activeOwner == this) ? _boundSharedRig.plugRoot : null;
+        public Vector3 LastGazeTargetWorld { get; private set; }
+        public float LastHeadGazeAngleDeg { get; private set; }
+
+        [Header("Head Gaze Control")]
+        [Tooltip("Aim Milltina's Neck + Head smoothly toward the active camera (fallback to supine partner eye position).")]
+        public bool lookAtCamera = true;
 
         private sealed class SharedRuntimeRig
         {
             public GameObject partnerInstance;
             public Animator partnerAnimator;
             public readonly Dictionary<HumanBodyBones, Transform> partnerBones = new Dictionary<HumanBodyBones, Transform>(24);
+            public Renderer[] partnerRenderers;
+            public int lastAppliedRendererVis = -1;
             public GameObject plugRoot;
             public int lastAppliedEntryKey = -1;
             public AllFoursUpperBodyPostureController activeOwner;
@@ -165,6 +173,14 @@ namespace VRGame.SoftBody
         private int _sharedRigScopeKey;
         private SharedRuntimeRig _boundSharedRig;
 
+        private bool _millHeadCached;
+        private Transform _mChestT;
+        private Transform _mNeckT;
+        private Transform _mHeadT;
+        private Quaternion _restChestRotLocal = Quaternion.identity;
+        private Quaternion _restNeckRotLocal = Quaternion.identity;
+        private Quaternion _restHeadRotLocal = Quaternion.identity;
+
         private void Awake()
         {
             CacheReferences();
@@ -187,6 +203,17 @@ namespace VRGame.SoftBody
             if (animator == null) animator = GetComponentInChildren<Animator>(true);
             if (softBody == null) softBody = GetComponentInChildren<SoftBodyBreastController>(true);
             if (gpz == null) gpz = GetComponentInChildren<GPZOpenXRContactBridge>(true);
+            if (animator != null && animator.isHuman && !_millHeadCached)
+            {
+                _mChestT = animator.GetBoneTransform(HumanBodyBones.Chest);
+                _mNeckT = animator.GetBoneTransform(HumanBodyBones.Neck);
+                _mHeadT = animator.GetBoneTransform(HumanBodyBones.Head);
+                Quaternion invRootR = Quaternion.Inverse(transform.rotation);
+                if (_mChestT != null) _restChestRotLocal = invRootR * _mChestT.rotation;
+                if (_mNeckT != null) _restNeckRotLocal = invRootR * _mNeckT.rotation;
+                if (_mHeadT != null) _restHeadRotLocal = invRootR * _mHeadT.rotation;
+                _millHeadCached = _mHeadT != null;
+            }
         }
 
         private int ComputeScopeKey()
@@ -256,19 +283,31 @@ namespace VRGame.SoftBody
             }
         }
 
+        private static void SyncPartnerRenderersVisible(SharedRuntimeRig rig, bool visible)
+        {
+            if (rig == null || rig.partnerInstance == null) return;
+            int want = visible ? 1 : 0;
+            if (rig.partnerRenderers == null || rig.partnerRenderers.Length == 0)
+                rig.partnerRenderers = rig.partnerInstance.GetComponentsInChildren<Renderer>(true);
+            if (rig.lastAppliedRendererVis == want) return;
+            if (rig.partnerRenderers != null)
+            {
+                for (int i = 0; i < rig.partnerRenderers.Length; i++)
+                {
+                    if (rig.partnerRenderers[i] != null)
+                        rig.partnerRenderers[i].enabled = visible;
+                }
+            }
+            rig.lastAppliedRendererVis = want;
+        }
+
         public void SetShowPartnerMeshInPlayMode(bool show)
         {
             showPartnerMeshInPlayMode = show;
             if (_boundSharedRig != null && _boundSharedRig.activeOwner == this && _boundSharedRig.partnerInstance != null)
             {
-                if (!show)
-                {
-                    _boundSharedRig.partnerInstance.SetActive(false);
-                }
-                else if (allFoursActive && isCalibrated)
-                {
-                    _boundSharedRig.partnerInstance.SetActive(true);
-                }
+                _boundSharedRig.lastAppliedRendererVis = -1;
+                SyncPartnerRenderersVisible(_boundSharedRig, show);
             }
         }
 
@@ -522,6 +561,7 @@ namespace VRGame.SoftBody
 
         public void StepAllFoursPosture()
         {
+            if (!enabled) return;
             float targetW = allFoursActive ? 1f : 0f;
             if (!Application.isPlaying)
                 _postureBlendWeight = targetW;
@@ -554,6 +594,66 @@ namespace VRGame.SoftBody
             {
                 StepAllFoursPartnerAndPlug();
             }
+
+            if (allFoursActive)
+            {
+                ApplyAllFoursHeadGaze();
+            }
+        }
+
+        private void ApplyAllFoursHeadGaze()
+        {
+            if (!lookAtCamera || _mHeadT == null) return;
+
+            Vector3 baseOrigW = transform.position;
+            Quaternion baseRotW = transform.rotation;
+            Quaternion invBaseRotW = Quaternion.Inverse(baseRotW);
+
+            Vector3 fallbackEyeW = baseOrigW + baseRotW * new Vector3(0f, 0.22f, 0.62f);
+            if (_boundSharedRig != null && _boundSharedRig.activeOwner == this && _boundSharedRig.partnerInstance != null)
+            {
+                if (_boundSharedRig.partnerBones.TryGetValue(HumanBodyBones.Head, out Transform pHead) && pHead != null)
+                    fallbackEyeW = pHead.position + pHead.up * 0.085f + pHead.forward * 0.095f;
+                else if (_boundSharedRig.partnerBones.TryGetValue(HumanBodyBones.Neck, out Transform pNeck) && pNeck != null)
+                    fallbackEyeW = pNeck.position + pNeck.up * 0.145f + pNeck.forward * 0.085f;
+            }
+
+            Vector3 targetW = fallbackEyeW;
+            Camera cam = Camera.main;
+            if (cam != null && cam.isActiveAndEnabled)
+            {
+                Vector3 camPosW = cam.transform.position;
+                Vector3 toCamW = camPosW - _mHeadT.position;
+                float dist = toCamW.magnitude;
+                if (dist >= 0.12f && dist <= 8.0f)
+                {
+                    Vector3 toCamL = invBaseRotW * (toCamW / dist);
+                    if (toCamL.z >= -0.15f)
+                        targetW = camPosW;
+                }
+            }
+
+            Vector3 dirW = targetW - _mHeadT.position;
+            if (dirW.sqrMagnitude < 1e-6f) dirW = baseRotW * Vector3.forward;
+            Vector3 dirL = (invBaseRotW * dirW).normalized;
+
+            float rawYawDeg = Mathf.Atan2(dirL.x, dirL.z) * Mathf.Rad2Deg;
+            float horizLen = Mathf.Sqrt(dirL.x * dirL.x + dirL.z * dirL.z);
+            float rawPitchDeg = -Mathf.Atan2(dirL.y, horizLen) * Mathf.Rad2Deg;
+
+            float clampedYaw = Mathf.Clamp(rawYawDeg, -55f, 55f);
+            float clampedPitch = Mathf.Clamp(rawPitchDeg, -58f, 55f);
+
+            Quaternion chestFrameW = _mChestT != null
+                ? (_mChestT.rotation * Quaternion.Inverse(_restChestRotLocal))
+                : baseRotW;
+            Quaternion targetHeadFrameW = baseRotW * Quaternion.Euler(clampedPitch, clampedYaw, 0f);
+            if (_mNeckT != null)
+                _mNeckT.rotation = Quaternion.Slerp(chestFrameW, targetHeadFrameW, 0.38f) * _restNeckRotLocal;
+            _mHeadT.rotation = targetHeadFrameW * _restHeadRotLocal;
+
+            LastGazeTargetWorld = targetW;
+            LastHeadGazeAngleDeg = Vector3.Angle(targetHeadFrameW * Vector3.forward, dirW.normalized);
         }
 
         /// <summary>
@@ -562,7 +662,7 @@ namespace VRGame.SoftBody
         /// </summary>
         public void StepAllFoursPartnerAndPlug()
         {
-            if (!allFoursActive || !isCalibrated) return;
+            if (!enabled || !allFoursActive || !isCalibrated) return;
             if (softBody == null || gpz == null) CacheReferences();
 
             int vIdx = ResolveVariantIndex();
@@ -632,8 +732,8 @@ namespace VRGame.SoftBody
                     cal.undersideSquishShadeDepth);
             }
 
-            // 2) Spawn & pose shared supine partner mesh if enabled
-            bool wantPartner = partnerPrefab != null && showPartnerMeshInPlayMode && (!Application.isPlaying || autoSpawnPartnerInPlayMode);
+            // 2) Spawn & pose shared supine partner rig (keep GameObject active for eye POV/bone tracking; toggle renderers via showPartnerMeshInPlayMode)
+            bool wantPartner = partnerPrefab != null && (!Application.isPlaying || autoSpawnPartnerInPlayMode);
             if (!wantPartner)
             {
                 if (rig.partnerInstance != null && rig.partnerInstance.activeSelf)
@@ -646,6 +746,8 @@ namespace VRGame.SoftBody
                 rig.partnerInstance = Instantiate(partnerPrefab);
                 rig.partnerInstance.name = "AllFoursSupinePartner_Runtime";
                 if (Application.isPlaying) rig.partnerInstance.hideFlags = HideFlags.DontSave;
+                rig.partnerRenderers = rig.partnerInstance.GetComponentsInChildren<Renderer>(true);
+                rig.lastAppliedRendererVis = -1;
                 rig.partnerAnimator = rig.partnerInstance.GetComponentInChildren<Animator>(true);
                 rig.partnerBones.Clear();
                 if (rig.partnerAnimator != null)
@@ -666,6 +768,7 @@ namespace VRGame.SoftBody
             }
 
             if (!rig.partnerInstance.activeSelf) rig.partnerInstance.SetActive(true);
+            SyncPartnerRenderersVisible(rig, showPartnerMeshInPlayMode);
 
             Vector3 partnerPosW = baseOrigW + baseRotW * cal.partnerRootLocalPos;
             Quaternion partnerRotW = baseRotW * cal.partnerRootLocalRot;
@@ -696,7 +799,7 @@ namespace VRGame.SoftBody
         /// </summary>
         public void StepPostSoftBodyPlugTracking()
         {
-            if (!allFoursActive) return;
+            if (!enabled || !allFoursActive) return;
             if (softBody == null || gpz == null) CacheReferences();
             if (softBody == null) return;
 

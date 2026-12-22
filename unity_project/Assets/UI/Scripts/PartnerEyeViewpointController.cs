@@ -1,0 +1,329 @@
+using UnityEngine;
+using UnityEngine.XR;
+using VRGame.SoftBody;
+
+namespace VRGame.UI
+{
+    /// <summary>
+    /// Positions the initial VR (XR Origin) and PC (DesktopOrbitCameraRig) camera viewpoint
+    /// at the active partner model's anatomical eye position looking naturally toward Milltina.
+    /// Automatically re-anchors on startup and whenever the active scene changes.
+    /// Order 12800: runs after all partner controllers [11400..12450], GPZ [12600], and Face [12700].
+    /// </summary>
+    [DefaultExecutionOrder(12800)]
+    public class PartnerEyeViewpointController : MonoBehaviour
+    {
+        [Header("Scene References")]
+        [SerializeField] private GameObject targetCharacter;
+        [SerializeField] private SettingsMenuController settingsMenu;
+        [SerializeField] private Transform xrOriginRoot;
+        [SerializeField] private Camera mainCamera;
+        [SerializeField] private DesktopOrbitCameraRig desktopCameraRig;
+
+        [Header("Partner Eye Offset (Superhero_Male_HeadlessNoShorts_v02 Head Local)")]
+        [Tooltip("Eye vertical offset along partner Head.up (meters).")]
+        [SerializeField] private float headEyeUpMeters = 0.085f;
+        [Tooltip("Eye forward offset along partner Head.forward (meters).")]
+        [SerializeField] private float headEyeForwardMeters = 0.095f;
+        [Tooltip("Fallback vertical offset along Neck.up if Head bone is absent (meters).")]
+        [SerializeField] private float neckEyeUpMeters = 0.145f;
+        [Tooltip("Fallback forward offset along Neck.forward if Head bone is absent (meters).")]
+        [SerializeField] private float neckEyeForwardMeters = 0.085f;
+
+        [Header("Gaze Framing & Static Lock")]
+        [Range(0f, 1f)]
+        [SerializeField] private float gazeHeadBlend = 0.35f;
+        [Tooltip("Keep FALSE so the camera stays 100% rock-solid static after snapping on scene entry (zero bobbing or wobble across all motions).")]
+        [SerializeField] private bool trackLiveEyePositionInPcFirstPerson = false;
+        [SerializeField] private bool snapOnSceneChange = true;
+
+        private SeizaSupinePartnerController _seizaCtrl;
+        private ForearmLegGrabPartnerController _forearmCtrl;
+        private KneelUprightPartnerController _kneelCtrl;
+        private Kneel02PartnerController _kneel02Ctrl;
+        private AllFoursUpperBodyPostureController _allFoursCtrl;
+        private SupineStraddlePartnerController _supineCtrl;
+
+        private Transform _charChest;
+        private Transform _charHead;
+
+        private GameObject _lastPartnerInstance;
+        private Transform _cachedPartnerHead;
+        private Transform _cachedPartnerNeck;
+        private bool _pendingSnap = true;
+        private int _pendingSettleFrames = 2;
+
+        public Vector3 LastEyeWorldPos { get; private set; }
+        public Quaternion LastEyeLookRot { get; private set; } = Quaternion.identity;
+        public bool HasValidPartnerEye { get; private set; }
+
+        private void Awake()
+        {
+            CacheReferences();
+            DisableStationaryXrLocomotionIfPresent();
+        }
+
+        /// <summary>
+        /// Disables XRI locomotion / gravity / character-controller providers on XR Origin so stationary
+        /// partner-eye viewing has zero frame-to-frame camera bounce or drift at any speed (including 0 BPM).
+        /// </summary>
+        public void DisableStationaryXrLocomotionIfPresent()
+        {
+            if (xrOriginRoot == null) return;
+
+            Transform loco = xrOriginRoot.Find("Locomotion");
+            if (loco != null && loco.gameObject.activeSelf)
+                loco.gameObject.SetActive(false);
+
+            var charCtrl = xrOriginRoot.GetComponent<CharacterController>();
+            if (charCtrl != null && charCtrl.enabled)
+                charCtrl.enabled = false;
+
+            Behaviour[] behaviours = xrOriginRoot.GetComponentsInChildren<Behaviour>(true);
+            for (int i = 0; i < behaviours.Length; i++)
+            {
+                Behaviour b = behaviours[i];
+                if (b == null || !b.enabled) continue;
+                string tn = b.GetType().Name;
+                if (tn == "GravityProvider" ||
+                    tn == "XRBodyTransformer" ||
+                    tn == "LocomotionMediator" ||
+                    tn == "DynamicMoveProvider" ||
+                    tn == "SnapTurnProvider" ||
+                    tn == "ContinuousTurnProvider" ||
+                    tn == "JumpProvider" ||
+                    tn == "ClimbProvider" ||
+                    tn == "TeleportationProvider" ||
+                    tn == "CharacterControllerDriver")
+                {
+                    b.enabled = false;
+                }
+            }
+        }
+
+        private void OnEnable()
+        {
+            if (settingsMenu != null)
+                settingsMenu.OnSceneChanged += HandleSceneChanged;
+        }
+
+        private void OnDisable()
+        {
+            if (settingsMenu != null)
+                settingsMenu.OnSceneChanged -= HandleSceneChanged;
+        }
+
+        private void LateUpdate()
+        {
+            if (targetCharacter == null) return;
+            if (_seizaCtrl == null && _kneelCtrl == null && _supineCtrl == null)
+                CacheReferences();
+
+            if (!TryComputePartnerEyePose(out Vector3 eyePosW, out Quaternion lookRotW, out Vector3 lookTargetW))
+                return;
+
+            LastEyeWorldPos = eyePosW;
+            LastEyeLookRot = lookRotW;
+            HasValidPartnerEye = true;
+
+            if (_pendingSnap)
+            {
+                if (_pendingSettleFrames > 0)
+                {
+                    _pendingSettleFrames--;
+                    return;
+                }
+
+                ApplySnapToPartnerEye(eyePosW, lookRotW, lookTargetW);
+                _pendingSnap = false;
+            }
+            else if (!XRSettings.isDeviceActive && trackLiveEyePositionInPcFirstPerson && desktopCameraRig != null)
+            {
+                desktopCameraRig.UpdateFirstPersonAnchor(eyePosW, lookRotW);
+            }
+        }
+
+        public void RequestSnapToPartnerEye(int settleFrames = 2)
+        {
+            _pendingSnap = true;
+            _pendingSettleFrames = Mathf.Max(0, settleFrames);
+        }
+
+        /// <summary>
+        /// Immediately snaps camera / XR Origin to the active partner's anatomical eye pose if ready
+        /// (ideal for calling behind the pure-black scene transition curtain), then locks static.
+        /// </summary>
+        public bool SnapImmediatelyNow()
+        {
+            if (targetCharacter == null) return false;
+            if (_seizaCtrl == null && _kneelCtrl == null && _supineCtrl == null)
+                CacheReferences();
+
+            if (!TryComputePartnerEyePose(out Vector3 eyePosW, out Quaternion lookRotW, out Vector3 lookTargetW))
+            {
+                RequestSnapToPartnerEye(settleFrames: 1);
+                return false;
+            }
+
+            LastEyeWorldPos = eyePosW;
+            LastEyeLookRot = lookRotW;
+            HasValidPartnerEye = true;
+            ApplySnapToPartnerEye(eyePosW, lookRotW, lookTargetW);
+            _pendingSnap = false;
+            return true;
+        }
+
+        public bool TryComputePartnerEyePose(out Vector3 eyePosW, out Quaternion lookRotW, out Vector3 lookTargetW)
+        {
+            eyePosW = Vector3.zero;
+            lookRotW = Quaternion.identity;
+            lookTargetW = Vector3.zero;
+
+            if (_seizaCtrl == null && _kneelCtrl == null && _supineCtrl == null && targetCharacter != null)
+                CacheReferences();
+
+            GameObject partnerGo = ResolveActivePartnerInstance();
+            if (partnerGo == null || !partnerGo.activeInHierarchy)
+                return false;
+
+            if (partnerGo != _lastPartnerInstance)
+            {
+                _lastPartnerInstance = partnerGo;
+                _cachedPartnerHead = null;
+                _cachedPartnerNeck = null;
+                Animator pAnim = partnerGo.GetComponentInChildren<Animator>(true);
+                if (pAnim != null && pAnim.isHuman)
+                {
+                    _cachedPartnerHead = pAnim.GetBoneTransform(HumanBodyBones.Head);
+                    _cachedPartnerNeck = pAnim.GetBoneTransform(HumanBodyBones.Neck);
+                }
+            }
+
+            if (_cachedPartnerHead != null)
+            {
+                eyePosW = _cachedPartnerHead.position
+                    + _cachedPartnerHead.up * headEyeUpMeters
+                    + _cachedPartnerHead.forward * headEyeForwardMeters;
+            }
+            else if (_cachedPartnerNeck != null)
+            {
+                eyePosW = _cachedPartnerNeck.position
+                    + _cachedPartnerNeck.up * neckEyeUpMeters
+                    + _cachedPartnerNeck.forward * neckEyeForwardMeters;
+            }
+            else
+            {
+                return false;
+            }
+
+            Vector3 chestW = _charChest != null ? _charChest.position : (targetCharacter.transform.position + Vector3.up * 0.75f);
+            Vector3 headW = _charHead != null ? _charHead.position : (chestW + Vector3.up * 0.25f);
+            lookTargetW = Vector3.Lerp(chestW, headW, gazeHeadBlend);
+
+            Vector3 dir = lookTargetW - eyePosW;
+            if (dir.sqrMagnitude < 1e-5f)
+                dir = _cachedPartnerHead != null ? _cachedPartnerHead.forward : Vector3.forward;
+            dir.Normalize();
+
+            Vector3 upHint = Mathf.Abs(Vector3.Dot(dir, Vector3.up)) > 0.96f ? Vector3.forward : Vector3.up;
+            lookRotW = Quaternion.LookRotation(dir, upHint);
+            return true;
+        }
+
+        private void ApplySnapToPartnerEye(Vector3 eyePosW, Quaternion lookRotW, Vector3 lookTargetW)
+        {
+            if (XRSettings.isDeviceActive)
+            {
+                if (xrOriginRoot != null && mainCamera != null)
+                {
+                    // Align XR Origin yaw toward Milltina, then translate so HMD camera lands directly at partner eye position
+                    Vector3 flatDir = lookTargetW - eyePosW;
+                    flatDir.y = 0f;
+                    if (flatDir.sqrMagnitude > 1e-4f)
+                    {
+                        float targetYaw = Quaternion.LookRotation(flatDir.normalized, Vector3.up).eulerAngles.y;
+                        float camLocalYaw = mainCamera.transform.localEulerAngles.y;
+                        xrOriginRoot.rotation = Quaternion.Euler(0f, targetYaw - camLocalYaw, 0f);
+                    }
+                    Vector3 camWorldNow = mainCamera.transform.position;
+                    xrOriginRoot.position += (eyePosW - camWorldNow);
+                }
+            }
+            else if (desktopCameraRig != null)
+            {
+                desktopCameraRig.SetFirstPersonEyePose(eyePosW, lookRotW, resetLookOffset: true);
+            }
+            else if (mainCamera != null)
+            {
+                mainCamera.transform.SetPositionAndRotation(eyePosW, lookRotW);
+            }
+        }
+
+        private GameObject ResolveActivePartnerInstance()
+        {
+            if (_seizaCtrl != null && _seizaCtrl.SeizaPartnerActive && _seizaCtrl.ActivePartnerInstance != null)
+                return _seizaCtrl.ActivePartnerInstance;
+            if (_forearmCtrl != null && _forearmCtrl.ForearmLegGrabActive && _forearmCtrl.ActivePartnerInstance != null)
+                return _forearmCtrl.ActivePartnerInstance;
+            if (_kneelCtrl != null && _kneelCtrl.KneelPartnerActive && _kneelCtrl.ActivePartnerInstance != null)
+                return _kneelCtrl.ActivePartnerInstance;
+            if (_kneel02Ctrl != null && _kneel02Ctrl.Kneel02PartnerActive && _kneel02Ctrl.ActivePartnerInstance != null)
+                return _kneel02Ctrl.ActivePartnerInstance;
+            if (_allFoursCtrl != null && (_allFoursCtrl.allFoursActive || _allFoursCtrl.HasActiveAllFoursStates) && _allFoursCtrl.ActivePartnerInstance != null)
+                return _allFoursCtrl.ActivePartnerInstance;
+            if (_supineCtrl != null && _supineCtrl.SupineStraddleActive && _supineCtrl.ActivePartnerInstance != null)
+                return _supineCtrl.ActivePartnerInstance;
+            return null;
+        }
+
+        private void HandleSceneChanged(int sceneIdx, SettingsUiSceneCatalog.SceneEntry entry)
+        {
+            if (snapOnSceneChange)
+                RequestSnapToPartnerEye(settleFrames: 3);
+        }
+
+        private void CacheReferences()
+        {
+            if (targetCharacter == null && settingsMenu != null && settingsMenu.TargetAnimator != null)
+                targetCharacter = settingsMenu.TargetAnimator.gameObject;
+
+            if (targetCharacter != null)
+            {
+                _seizaCtrl = targetCharacter.GetComponent<SeizaSupinePartnerController>();
+                _forearmCtrl = targetCharacter.GetComponent<ForearmLegGrabPartnerController>();
+                _kneelCtrl = targetCharacter.GetComponent<KneelUprightPartnerController>();
+                _kneel02Ctrl = targetCharacter.GetComponent<Kneel02PartnerController>();
+                _allFoursCtrl = targetCharacter.GetComponent<AllFoursUpperBodyPostureController>();
+                _supineCtrl = targetCharacter.GetComponent<SupineStraddlePartnerController>();
+
+                Animator anim = targetCharacter.GetComponent<Animator>();
+                if (anim != null && anim.isHuman)
+                {
+                    _charChest = anim.GetBoneTransform(HumanBodyBones.Chest);
+                    _charHead = anim.GetBoneTransform(HumanBodyBones.Head);
+                }
+            }
+
+            if (mainCamera == null)
+                mainCamera = Camera.main;
+            if (desktopCameraRig == null && mainCamera != null)
+                desktopCameraRig = mainCamera.GetComponent<DesktopOrbitCameraRig>();
+        }
+
+#if UNITY_EDITOR
+        public void EditorBindReferences(
+            GameObject character,
+            SettingsMenuController menu,
+            Transform xrOrigin,
+            Camera cam,
+            DesktopOrbitCameraRig orbitRig)
+        {
+            targetCharacter = character;
+            settingsMenu = menu;
+            xrOriginRoot = xrOrigin;
+            mainCamera = cam;
+            desktopCameraRig = orbitRig;
+        }
+#endif
+    }
+}
