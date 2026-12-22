@@ -98,6 +98,13 @@ namespace VRGame.UI
             resetButton.onClick.AddListener(ResetToDefault);
         }
 
+        public void SetDefaultHsv(float h, float s, float v)
+        {
+            defaultHue = Mathf.Repeat(h, 1f);
+            defaultSaturation = Mathf.Clamp01(s);
+            defaultValue = Mathf.Clamp01(v);
+        }
+
         public void ResetToDefault()
         {
             SetHsv(defaultHue, defaultSaturation, defaultValue, isDefault: true, notify: true);

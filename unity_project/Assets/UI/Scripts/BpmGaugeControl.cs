@@ -33,6 +33,8 @@ namespace VRGame.UI
         [SerializeField] private Button resetButton;
         [SerializeField] private TMP_Text[] majorTickLabels;
 
+        private bool _isInputLocked;
+
         public event Action<float> OnBpmChanged;
 
         public float MinBpm => minBpm;
@@ -40,6 +42,14 @@ namespace VRGame.UI
         public float DefaultBpm => defaultBpm;
         public float CurrentBpm => currentBpm;
         public float NormalizedValue => Mathf.InverseLerp(minBpm, maxBpm, currentBpm);
+        public bool IsInputLocked => _isInputLocked;
+
+        public void SetInputLocked(bool locked)
+        {
+            _isInputLocked = locked;
+            if (resetButton != null)
+                resetButton.interactable = !locked;
+        }
 
         private void Awake()
         {
@@ -86,28 +96,32 @@ namespace VRGame.UI
 
         public void ResetToDefault()
         {
+            if (_isInputLocked) return;
             SetBpm(defaultBpm, notify: true);
         }
 
         public void OnPointerDown(PointerEventData eventData)
         {
+            if (_isInputLocked) return;
             UpdateFromPointer(eventData);
         }
 
         public void OnDrag(PointerEventData eventData)
         {
+            if (_isInputLocked) return;
             UpdateFromPointer(eventData);
         }
 
         public void OnPointerUp(PointerEventData eventData)
         {
+            if (_isInputLocked) return;
             // Keep final snapped value cleanly applied.
             ApplyVisuals();
         }
 
         public void OnScroll(PointerEventData eventData)
         {
-            if (Mathf.Approximately(eventData.scrollDelta.y, 0f))
+            if (_isInputLocked || Mathf.Approximately(eventData.scrollDelta.y, 0f))
                 return;
 
             float delta = Mathf.Sign(eventData.scrollDelta.y) * scrollStepBpm;

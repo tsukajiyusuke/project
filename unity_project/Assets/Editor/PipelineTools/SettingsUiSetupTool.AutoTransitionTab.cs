@@ -1196,7 +1196,17 @@ namespace VRGame.Editor.PipelineTools
             menu.SelectTab(1);
             auto.InitializeState();
 
-            bool defaultCountOk = auto.CurrentPlaylistCount == 5 && auto.SelectedPlaylistIndex == 1;
+            // 0) Verify playlist starts EMPTY (0 / 20) and refuses to turn ON while empty
+            bool startsEmptyOk = auto.CurrentPlaylistCount == 0 && !auto.IsAutoTransitionEnabled;
+            auto.SetAutoTransitionEnabled(true, deterministicMidpoint: true);
+            bool cannotStartEmptyOk = !auto.IsAutoTransitionEnabled && !menu.IsManualControlLocked;
+
+            // Populate 3 items to test curves, capacity, locks, and simulation
+            auto.AddPlaylistItem(0);
+            auto.AddPlaylistItem(1);
+            auto.AddPlaylistItem(2);
+            auto.SelectPlaylistItem(1);
+            bool defaultCountOk = startsEmptyOk && cannotStartEmptyOk && auto.CurrentPlaylistCount == 3 && auto.SelectedPlaylistIndex == 1;
 
             // 1) Verify all 5 velocity curves cycle cleanly via Right & Left arrows and exhibit distinct shapes
             bool curvesCycleOk = auto.GetSelectedItem() != null && auto.GetSelectedItem().curveType == SpeedCurveType.SCurve;
@@ -1302,6 +1312,27 @@ namespace VRGame.Editor.PipelineTools
             auto.SetShuffleEnabled(false);
             auto.SetAutoTransitionEnabled(true, deterministicMidpoint: true);
 
+            // Verify Tab 1 & Tab 0 are LOCKED while AutoTransition is ON!
+            bool lockedTab0Ok = menu.IsManualControlLocked;
+            int sceneBeforeBlocked = menu.ActiveSceneIndex;
+            int motionBeforeBlocked = menu.ActiveMotionSlotIndex;
+            float bpmBeforeBlocked = menu.CurrentBpm;
+            menu.SelectScene(0, applyDefaultMotion: true);
+            menu.SelectMotionSlot(4);
+            menu.SetBpm(135f);
+            bool tab0InputsBlockedOk =
+                menu.ActiveSceneIndex == sceneBeforeBlocked &&
+                menu.ActiveMotionSlotIndex == motionBeforeBlocked &&
+                Mathf.Abs(menu.CurrentBpm - bpmBeforeBlocked) < 0.1f;
+
+            auto.SetSelectedBpmRange(10f, 20f);
+            auto.SelectNextCurve();
+            bool tab1EditsBlockedOk =
+                !auto.AddPlaylistItem(0) &&
+                !auto.RemovePlaylistItem(0) &&
+                Mathf.Abs(auto.GetSelectedItem().minBpm - 60f) < 0.1f &&
+                auto.GetSelectedItem().curveType == SpeedCurveType.SCurve;
+
             float bpmAtStart = menu.CurrentBpm;         // Expected 60
             auto.StepSimulation(5.0f);                  // t=5s (half of 10s reach) -> 90 BPM
             float bpmAtHalfReach = menu.CurrentBpm;
@@ -1315,18 +1346,23 @@ namespace VRGame.Editor.PipelineTools
             // Cross 20s boundary into Item 1 (50..130 BPM, reach 8s, trans 16s, Decelerate OFF)
             auto.StepSimulation(0.10f);                 // Now in Item 1 at t=0.05s
             int itemAfterFirstTrans = auto.PlayingItemIndex;
+            bool tab0RealtimeMotionOk = menu.ActiveMotionSlotIndex == 1;
             auto.StepSimulation(7.95f);                 // Item 1 t=8.0s (peak) -> 130 BPM
             float item1PeakBpm = menu.CurrentBpm;
             auto.StepSimulation(5.0f);                  // Item 1 t=13.0s (Decel OFF -> holds 130 BPM!)
             float item1HoldBpm = menu.CurrentBpm;
 
-            // Cross Item 1 (16s) -> Item 2 (12s) -> end of playlist with Loop OFF should auto-stop!
+            // Cross Item 1 (16s) -> Item 2 (12s) -> end of playlist with Loop OFF should auto-stop & UNLOCK!
             auto.StepSimulation(3.5f);                  // Enters Item 2 at t=0.5s
             int itemAfterSecondTrans = auto.PlayingItemIndex;
-            auto.StepSimulation(12.0f);                 // Finishes Item 2 with Loop OFF -> auto-stops
-            bool stoppedAtEndWithLoopOff = !auto.IsAutoTransitionEnabled;
+            auto.StepSimulation(12.0f);                 // Finishes Item 2 with Loop OFF -> auto-stops & unlocks
+            bool stoppedAtEndWithLoopOff = !auto.IsAutoTransitionEnabled && !menu.IsManualControlLocked;
 
             bool simOk =
+                lockedTab0Ok &&
+                tab0InputsBlockedOk &&
+                tab1EditsBlockedOk &&
+                tab0RealtimeMotionOk &&
                 Mathf.Abs(bpmAtStart - 60f) < 0.5f &&
                 Mathf.Abs(bpmAtHalfReach - 90f) < 1.0f &&
                 Mathf.Abs(bpmAtPeak - 120f) < 0.5f &&
@@ -1338,18 +1374,20 @@ namespace VRGame.Editor.PipelineTools
                 itemAfterSecondTrans == 2 &&
                 stoppedAtEndWithLoopOff;
 
-            // Restore clean default state before returning
+            // Restore clean empty state before returning
+            auto.InitializeState();
             menu.SelectTab(0);
 
             bool allOk = defaultCountOk && curvesCycleOk && curveMathOk && pickerOk && cap20Enforced &&
                          removeOk && bothOnOk && indepShuffleOk && bothOffOk && simOk;
 
             Debug.Log(
-                $"SETTINGS_UI_AUTOTAB_CHECK: allOk={allOk} defaultCountOk={defaultCountOk} curvesCycleOk={curvesCycleOk} " +
+                $"SETTINGS_UI_AUTOTAB_CHECK: allOk={allOk} emptyDefaultOk={defaultCountOk} curvesCycleOk={curvesCycleOk} " +
                 $"curveMathOk={curveMathOk} pickerOk={pickerOk} cap20Ok={cap20Enforced} removeOk={removeOk} " +
-                $"togglesOk={(bothOnOk && indepShuffleOk && bothOffOk)} simOk={simOk} " +
+                $"togglesOk={(bothOnOk && indepShuffleOk && bothOffOk)} locksOk={(lockedTab0Ok && tab0InputsBlockedOk && tab1EditsBlockedOk)} " +
+                $"tab0RealtimeOk={tab0RealtimeMotionOk} simOk={simOk} " +
                 $"decelWave=({bpmAtStart:F1}->{bpmAtHalfReach:F1}->{bpmAtPeak:F1}->{bpmAtHalfDecel:F1}->{bpmNearEndDecel:F1}) " +
-                $"holdItem1=({item1PeakBpm:F1}->{item1HoldBpm:F1}) autoStopLoopOff={stoppedAtEndWithLoopOff}");
+                $"holdItem1=({item1PeakBpm:F1}->{item1HoldBpm:F1}) autoStopUnlockOk={stoppedAtEndWithLoopOff}");
 
             return allOk;
         }
@@ -1363,29 +1401,32 @@ namespace VRGame.Editor.PipelineTools
             }
 
             AutoTransitionController auto = menuCtrl.AutoTransition;
-            bool startsOffOk = !auto.IsAutoTransitionEnabled;
+            bool startsOffOk = !auto.IsAutoTransitionEnabled && auto.CurrentPlaylistCount == 0 && !menuCtrl.IsManualControlLocked;
 
             try
             {
-                // 1) Verify per-scene independent playlist persistence across scene switches
-                menuCtrl.SelectScene(2, applyDefaultMotion: true); // 膝上 (8 motions -> default 5)
+                // 1) Verify per-scene independent empty-start playlist persistence across scene switches
+                menuCtrl.SelectScene(2, applyDefaultMotion: true); // 膝上 (starts empty 0/20)
                 menuCtrl.SelectTab(1);
                 int lapInitialCount = auto.CurrentPlaylistCount;
+                bool lapAdd0 = auto.AddPlaylistItem(0);
+                bool lapAdd1 = auto.AddPlaylistItem(1);
 
-                menuCtrl.SelectScene(3, applyDefaultMotion: true); // 四つん這い (2 motions -> default 2)
+                menuCtrl.SelectScene(3, applyDefaultMotion: true); // 四つん這い (starts empty 0/20)
                 int allFoursInitialCount = auto.CurrentPlaylistCount;
                 bool allFoursAdded = auto.AddPlaylistItem(1);
                 int allFoursAfterAdd = auto.CurrentPlaylistCount;
 
-                menuCtrl.SelectScene(2, applyDefaultMotion: true); // Back to 膝上
+                menuCtrl.SelectScene(2, applyDefaultMotion: true); // Back to 膝上 (still 2 items!)
                 bool perSceneIsolatedOk =
-                    lapInitialCount == 5 &&
-                    allFoursInitialCount == 2 &&
+                    lapInitialCount == 0 &&
+                    lapAdd0 && lapAdd1 &&
+                    allFoursInitialCount == 0 &&
                     allFoursAdded &&
-                    allFoursAfterAdd == 3 &&
-                    auto.CurrentPlaylistCount == 5;
+                    allFoursAfterAdd == 1 &&
+                    auto.CurrentPlaylistCount == 2;
 
-                // 2) Verify live Animator MotionSpeed & MotionIndex driving across acceleration, deceleration, hold, and item switch
+                // 2) Verify live Animator MotionSpeed & MotionIndex driving + Tab 0/1 locking & real-time reflection
                 //    Lap M1 (index 0) native = 30 BPM; Lap M2 (index 1) native = 60 BPM
                 auto.SelectPlaylistItem(0);
                 auto.SetSelectedBpmRange(60f, 120f);
@@ -1407,10 +1448,21 @@ namespace VRGame.Editor.PipelineTools
                 auto.SetAutoTransitionEnabled(true, deterministicMidpoint: true);
                 anim.Update(0f);
 
+                // Tab 0 manual attempts must be blocked while AutoTransition is ON
+                menuCtrl.SelectScene(0, applyDefaultMotion: true);
+                menuCtrl.SelectMotionSlot(5);
+                menuCtrl.SetBpm(140f);
+                bool lockedWhileRunningOk =
+                    menuCtrl.IsManualControlLocked &&
+                    menuCtrl.ActiveSceneIndex == 2 &&
+                    menuCtrl.ActiveMotionSlotIndex == 0 &&
+                    Mathf.Abs(menuCtrl.CurrentBpm - 60f) < 0.5f;
+
                 int idx0 = anim.GetInteger("MotionIndex");
                 float spdStart = anim.GetFloat("MotionSpeed");      // 60 / 30 = 2.0
                 auto.StepSimulation(5.0f);
                 float spdMidAccel = anim.GetFloat("MotionSpeed");   // 90 / 30 = 3.0
+                float tab0BpmMid = menuCtrl.CurrentBpm;
                 auto.StepSimulation(5.0f);
                 float spdPeak = anim.GetFloat("MotionSpeed");       // 120 / 30 = 4.0
                 auto.StepSimulation(5.0f);
@@ -1420,12 +1472,15 @@ namespace VRGame.Editor.PipelineTools
                 auto.StepSimulation(5.10f);
                 anim.Update(0f);
                 int idx1 = anim.GetInteger("MotionIndex");
+                bool tab0SlotSyncedOk = menuCtrl.ActiveMotionSlotIndex == 1 && Mathf.Abs(tab0BpmMid - 90f) < 1.0f;
                 auto.StepSimulation(5.90f); // t = 6.0s (peak)
                 float spdItem1Peak = anim.GetFloat("MotionSpeed");  // 120 / 60 = 2.0
                 auto.StepSimulation(3.00f); // t = 9.0s (hold)
                 float spdItem1Hold = anim.GetFloat("MotionSpeed");  // 120 / 60 = 2.0
 
                 bool animatorDriveOk =
+                    lockedWhileRunningOk &&
+                    tab0SlotSyncedOk &&
                     idx0 == 0 &&
                     Mathf.Abs(spdStart - 2.0f) < 0.05f &&
                     Mathf.Abs(spdMidAccel - 3.0f) < 0.08f &&
@@ -1437,8 +1492,8 @@ namespace VRGame.Editor.PipelineTools
 
                 bool allOk = startsOffOk && perSceneIsolatedOk && animatorDriveOk;
                 Debug.Log(
-                    $"SETTINGS_UI_AUTOTAB_RUNTIME_CHECK: ok={allOk} startsOffOk={startsOffOk} perSceneIsolatedOk={perSceneIsolatedOk} " +
-                    $"animatorDriveOk={animatorDriveOk} idx=({idx0}->{idx1}) " +
+                    $"SETTINGS_UI_AUTOTAB_RUNTIME_CHECK: ok={allOk} startsOffEmptyOk={startsOffOk} perSceneIsolatedOk={perSceneIsolatedOk} " +
+                    $"lockedWhileRunningOk={lockedWhileRunningOk} tab0SyncedOk={tab0SlotSyncedOk} animatorDriveOk={animatorDriveOk} idx=({idx0}->{idx1}) " +
                     $"item0Speed=({spdStart:F2}->{spdMidAccel:F2}->{spdPeak:F2}->{spdMidDecel:F2}) " +
                     $"item1Hold=({spdItem1Peak:F2}->{spdItem1Hold:F2})");
                 return allOk;
@@ -1446,6 +1501,7 @@ namespace VRGame.Editor.PipelineTools
             finally
             {
                 auto.SetAutoTransitionEnabled(false);
+                auto.InitializeState();
                 menuCtrl.SelectTab(0);
                 menuCtrl.SelectScene(2, applyDefaultMotion: false);
                 menuCtrl.SelectMotionSlot(1);

@@ -324,7 +324,7 @@ namespace VRGame.Editor.PipelineTools
                 };
             }
 
-            // --- 2) 髪色 Card (HSV Hue Wheel + Inner SV Square + リセット) ---
+            // --- 2) Color Card ([● 髪色] | [● 瞳の色] Segmented Toggle + HSV Wheel + リセット) ---
             GameObject colorCardGo = CreateRect("HairColorCard", rightColGo.transform);
             RectTransform colorCardRt = colorCardGo.GetComponent<RectTransform>();
             colorCardRt.anchorMin = new Vector2(0f, 1f);
@@ -347,13 +347,65 @@ namespace VRGame.Editor.PipelineTools
             cardBdr.color = new Color(0.40f, 0.40f, 0.44f, 0.36f);
             cardBdr.raycastTarget = false;
 
-            TMP_Text hairColorHdr = CreateTmpText("Title", colorCardGo.transform, "髪色", fontBold, 22f, TextAlignmentOptions.MidlineLeft, ColHeaderText);
-            RectTransform hcHdrRt = hairColorHdr.rectTransform;
-            hcHdrRt.anchorMin = new Vector2(0f, 1f);
-            hcHdrRt.anchorMax = new Vector2(1f, 1f);
-            hcHdrRt.pivot = new Vector2(0f, 1f);
-            hcHdrRt.sizeDelta = new Vector2(-44f, 30f);
-            hcHdrRt.anchoredPosition = new Vector2(22f, -16f);
+            // Segmented Toggle Bar: [ ● 髪色 ] | [ ● 瞳の色 ]
+            GameObject segBarGo = CreateRect("ColorTargetToggleBar", colorCardGo.transform);
+            RectTransform segBarRt = segBarGo.GetComponent<RectTransform>();
+            segBarRt.anchorMin = new Vector2(0.5f, 1f);
+            segBarRt.anchorMax = new Vector2(0.5f, 1f);
+            segBarRt.pivot = new Vector2(0.5f, 1f);
+            segBarRt.sizeDelta = new Vector2(324f, 44f);
+            segBarRt.anchoredPosition = new Vector2(0f, -12f);
+
+            Image segBarBg = segBarGo.AddComponent<Image>();
+            segBarBg.sprite = sprites.buttonFill;
+            segBarBg.type = Image.Type.Sliced;
+            segBarBg.color = new Color(0.082f, 0.084f, 0.094f, 0.92f);
+            segBarBg.raycastTarget = false;
+
+            GameObject segBarBdrGo = CreateRect("Border", segBarGo.transform);
+            StretchFull(segBarBdrGo.GetComponent<RectTransform>());
+            Image segBarBdr = segBarBdrGo.AddComponent<Image>();
+            segBarBdr.sprite = sprites.buttonBorder;
+            segBarBdr.type = Image.Type.Sliced;
+            segBarBdr.color = new Color(0.32f, 0.32f, 0.36f, 0.38f);
+            segBarBdr.raycastTarget = false;
+
+            GameObject segRowGo = CreateRect("SegmentsRow", segBarGo.transform);
+            StretchFull(segRowGo.GetComponent<RectTransform>());
+            HorizontalLayoutGroup segHlg = segRowGo.AddComponent<HorizontalLayoutGroup>();
+            segHlg.padding = new RectOffset(4, 4, 4, 4);
+            segHlg.spacing = 4f;
+            segHlg.childAlignment = TextAnchor.MiddleCenter;
+            segHlg.childControlWidth = true;
+            segHlg.childControlHeight = true;
+            segHlg.childForceExpandWidth = true;
+            segHlg.childForceExpandHeight = true;
+
+            // Ensure Milltina iris color mask is built & measured for accurate default eye swatch + HSV pivot
+            Texture2D eyeMaskTex = EnsureMilltinaEyeColorMask(
+                DefaultCharacterPrefabPath,
+                DefaultEyeColorMaskPath,
+                out Color defaultEyeRgb,
+                out Vector3 defaultEyeHsv,
+                out _);
+
+            var hairColorTabRef = BuildColorTargetSegmentButton(
+                segRowGo.transform,
+                "HairColorModeBtn",
+                "髪色",
+                activeDefault: true,
+                swatchColor: new Color(0.86f, 0.85f, 0.88f, 1f),
+                fontBold,
+                sprites);
+
+            var eyeColorTabRef = BuildColorTargetSegmentButton(
+                segRowGo.transform,
+                "EyeColorModeBtn",
+                "瞳の色",
+                activeDefault: false,
+                swatchColor: defaultEyeRgb,
+                fontBold,
+                sprites);
 
             // Interactive Wheel Container (248 x 248 px)
             GameObject wheelGo = CreateRect("HairColorWheel", colorCardGo.transform);
@@ -362,7 +414,7 @@ namespace VRGame.Editor.PipelineTools
             wheelRt.anchorMax = new Vector2(0.5f, 0.5f);
             wheelRt.pivot = new Vector2(0.5f, 0.5f);
             wheelRt.sizeDelta = new Vector2(248f, 248f);
-            wheelRt.anchoredPosition = new Vector2(0f, 12f);
+            wheelRt.anchoredPosition = new Vector2(0f, 2f);
 
             Image wheelHitImg = wheelGo.AddComponent<Image>();
             wheelHitImg.color = new Color(0f, 0f, 0f, 0f);
@@ -469,10 +521,73 @@ namespace VRGame.Editor.PipelineTools
                 hairRow1Rt,
                 hairRow2Rt,
                 bodyBtnRefs,
-                colorWheel);
+                colorWheel,
+                hairTab: hairColorTabRef,
+                eyeTab: eyeColorTabRef,
+                irisMask: eyeMaskTex,
+                defaultEyeRgb: defaultEyeRgb,
+                defaultEyeHsv: defaultEyeHsv);
             appearanceCtrl.InitializeState();
 
             return page;
+        }
+
+        private static CharacterAppearanceController.ColorTargetTabRefs BuildColorTargetSegmentButton(
+            Transform parent,
+            string name,
+            string labelText,
+            bool activeDefault,
+            Color swatchColor,
+            TMP_FontAsset fontBold,
+            UiSprites sprites)
+        {
+            GameObject btnGo = CreateRect(name, parent);
+            Image bg = btnGo.AddComponent<Image>();
+            bg.sprite = sprites.buttonFill;
+            bg.type = Image.Type.Sliced;
+            bg.color = activeDefault ? ColBtnActiveFill : Color.clear;
+
+            Button btn = btnGo.AddComponent<Button>();
+            ConfigureButtonTransition(btn);
+
+            GameObject bdrGo = CreateRect("Border", btnGo.transform);
+            StretchFull(bdrGo.GetComponent<RectTransform>());
+            Image bdr = bdrGo.AddComponent<Image>();
+            bdr.sprite = sprites.buttonBorder;
+            bdr.type = Image.Type.Sliced;
+            bdr.color = activeDefault ? ColGoldBorder : Color.clear;
+            bdr.enabled = activeDefault;
+            bdr.raycastTarget = false;
+
+            GameObject innerRowGo = CreateRect("ContentRow", btnGo.transform);
+            StretchFull(innerRowGo.GetComponent<RectTransform>());
+            HorizontalLayoutGroup hlg = innerRowGo.AddComponent<HorizontalLayoutGroup>();
+            hlg.spacing = 9f;
+            hlg.childAlignment = TextAnchor.MiddleCenter;
+            hlg.childControlWidth = false;
+            hlg.childControlHeight = false;
+            hlg.childForceExpandWidth = false;
+            hlg.childForceExpandHeight = false;
+
+            GameObject dotGo = CreateRect("SwatchDot", innerRowGo.transform);
+            RectTransform dotRt = dotGo.GetComponent<RectTransform>();
+            dotRt.sizeDelta = new Vector2(16f, 16f);
+            Image dotImg = dotGo.AddComponent<Image>();
+            dotImg.sprite = sprites.circleBadge;
+            dotImg.color = swatchColor;
+            dotImg.raycastTarget = false;
+
+            TMP_Text lbl = CreateTmpText("Label", innerRowGo.transform, labelText, fontBold, 18.5f, TextAlignmentOptions.Center, activeDefault ? ColGoldText : ColSubtleText);
+            lbl.rectTransform.sizeDelta = new Vector2(labelText.Length > 2 ? 64f : 46f, 28f);
+
+            return new CharacterAppearanceController.ColorTargetTabRefs
+            {
+                button = btn,
+                background = bg,
+                border = bdr,
+                swatchDot = dotImg,
+                label = lbl
+            };
         }
 
         private static void BuildPresetAndPartsSection(
@@ -895,18 +1010,48 @@ namespace VRGame.Editor.PipelineTools
             ctrl.SelectTab(2);
             if (ctrl.ActiveTabIndex != 2) return false;
 
-            // Test color wheel HSV updates & Reset
-            app.SetHairColorHsv(0.0f, 0.80f, 0.92f, isDefault: false);
-            bool redOk = !app.IsHairColorDefault && app.CurrentAppliedHairColor.r > 0.85f && app.CurrentAppliedHairColor.b < 0.25f;
-
+            // Test Hair & Eye independent HSV updates, non-leaking target switches, & per-target Reset
+            app.SelectColorTarget(CharacterAppearanceController.ColorEditTarget.Hair);
             app.SetHairColorHsv(0.60f, 0.80f, 0.95f, isDefault: false);
-            bool blueOk = !app.IsHairColorDefault && app.CurrentAppliedHairColor.b > 0.85f && app.CurrentAppliedHairColor.r < 0.30f;
+            bool hairBlueOk = !app.IsHairColorDefault && app.CurrentAppliedHairColor.b > 0.85f && app.CurrentAppliedHairColor.r < 0.30f;
+            bool eyeStillDefaultOk = app.IsEyeColorDefault;
 
-            app.ResetHairColor();
-            bool resetOk = app.IsHairColorDefault && wheel.IsAtDefault && Mathf.Approximately(app.CurrentAppliedHairColor.r, 1f);
+            // Switch to Eye mode -> must NOT apply Hair Blue onto Eye, nor change Hair Blue
+            app.SelectColorTarget(CharacterAppearanceController.ColorEditTarget.Eye);
+            bool switchToEyeNoLeakOk = app.ActiveColorTarget == CharacterAppearanceController.ColorEditTarget.Eye &&
+                                       app.IsEyeColorDefault && !app.IsHairColorDefault &&
+                                       app.CurrentAppliedHairColor.b > 0.85f;
 
+            // Pick vivid Emerald Green for Eye via wheel (simulating user drag while in Eye mode!)
+            wheel.SetHsv(0.36f, 0.82f, 0.90f, isDefault: false, notify: true);
+            bool eyeGreenOk = !app.IsEyeColorDefault && app.CurrentAppliedEyeColor.g > 0.80f && app.CurrentAppliedEyeColor.r < 0.35f;
+            bool hairUnchangedAfterEyeEditOk = !app.IsHairColorDefault && app.CurrentAppliedHairColor.b > 0.85f && app.CurrentAppliedHairColor.r < 0.30f;
+
+            // CRITICAL: Switch back from Eye -> Hair -> Eye's Green MUST NOT leak into Hair!
+            app.SelectColorTarget(CharacterAppearanceController.ColorEditTarget.Hair);
+            bool switchBackToHairNoLeakOk =
+                app.ActiveColorTarget == CharacterAppearanceController.ColorEditTarget.Hair &&
+                !app.IsHairColorDefault &&
+                app.CurrentAppliedHairColor.b > 0.85f && app.CurrentAppliedHairColor.r < 0.30f &&
+                Mathf.Abs(wheel.CurrentHue - 0.60f) < 0.02f &&
+                !app.IsEyeColorDefault &&
+                app.CurrentAppliedEyeColor.g > 0.80f;
+
+            // Reset while in Hair mode resets ONLY Hair (Eye stays Green!)
+            wheel.ResetToDefault();
+            bool hairResetIsolatedOk = app.IsHairColorDefault && wheel.IsAtDefault &&
+                                       Mathf.Approximately(app.CurrentAppliedHairColor.r, 1f) &&
+                                       !app.IsEyeColorDefault && app.CurrentAppliedEyeColor.g > 0.80f;
+
+            // Switch to Eye mode and reset Eye
+            app.SelectColorTarget(CharacterAppearanceController.ColorEditTarget.Eye);
+            wheel.ResetToDefault();
+            bool eyeResetOk = app.IsEyeColorDefault && wheel.IsAtDefault;
+
+            app.SelectColorTarget(CharacterAppearanceController.ColorEditTarget.Hair);
             ctrl.SelectTab(0);
-            return redOk && blueOk && resetOk;
+            return hairBlueOk && eyeStillDefaultOk && switchToEyeNoLeakOk && eyeGreenOk &&
+                   hairUnchangedAfterEyeEditOk && switchBackToHairNoLeakOk && hairResetIsolatedOk && eyeResetOk;
         }
 
         private static bool VerifyCharacterTabRuntimeInScene(SettingsMenuController menuCtrl, GameObject charGo)
@@ -1074,20 +1219,47 @@ namespace VRGame.Editor.PipelineTools
             }
             bool zeroResidueOk = maxVariantResidueMm <= 0.50f;
 
-            // 4) Live Hair Color dyeing on 5 hair renderers while keeping cow horns untouched, then exact Reset
+            // 4) Live Hair & Eye Color dyeing with strict cross-isolation (Hair <-> Eye never leak!) and exact Reset
             Transform hairFrontT = FindDescendantByName(charGo.transform, "Milltina_hair_front");
             Transform cowHornsT = FindDescendantByName(charGo.transform, "Milltina_cow_horns");
+            Transform faceBodyT = FindDescendantByName(charGo.transform, "Body");
             Renderer hairFrontR = hairFrontT != null ? hairFrontT.GetComponent<Renderer>() : null;
             Renderer cowHornsR = cowHornsT != null ? cowHornsT.GetComponent<Renderer>() : null;
+            Renderer faceBodyR = faceBodyT != null ? faceBodyT.GetComponent<Renderer>() : null;
             Material origHairFrontMat = hairFrontR != null ? hairFrontR.sharedMaterial : null;
             Material origHornsMat = cowHornsR != null ? cowHornsR.sharedMaterial : null;
+            Material origFaceMat = faceBodyR != null ? faceBodyR.sharedMaterial : null;
 
+            app.SelectColorTarget(CharacterAppearanceController.ColorEditTarget.Hair);
             app.SetHairColorHsv(0.92f, 0.72f, 0.96f, isDefault: false);
-            Material tintedMat = hairFrontR != null ? hairFrontR.sharedMaterial : null;
-            bool tintAppliedOk = tintedMat != null && tintedMat != origHairFrontMat &&
-                                 tintedMat.GetColor("_Color").r > 0.85f && tintedMat.GetColor("_Color").g < 0.45f;
+            Material tintedHairMat = hairFrontR != null ? hairFrontR.sharedMaterial : null;
+            bool tintAppliedOk = tintedHairMat != null && tintedHairMat != origHairFrontMat &&
+                                 tintedHairMat.GetColor("_Color").r > 0.85f && tintedHairMat.GetColor("_Color").g < 0.45f;
             bool hornsUntouchedOk = cowHornsR != null && cowHornsR.sharedMaterial == origHornsMat &&
                                     Mathf.Approximately(cowHornsR.sharedMaterial.GetColor("_Color").g, 1f);
+            bool faceUntouchedByHairOk = faceBodyR != null && faceBodyR.sharedMaterial == origFaceMat && app.IsEyeColorDefault;
+
+            // Switch to Eye mode, tint Eye cyan-blue, then switch back to Hair -> Hair MUST stay Sakura Pink!
+            app.SelectColorTarget(CharacterAppearanceController.ColorEditTarget.Eye);
+            if (app.ColorWheel != null)
+                app.ColorWheel.SetHsv(0.55f, 0.80f, 0.88f, isDefault: false, notify: true);
+            else
+                app.SetEyeColorHsv(0.55f, 0.80f, 0.88f, isDefault: false);
+
+            Material tintedFaceMat = faceBodyR != null ? faceBodyR.sharedMaterial : null;
+            bool eyeTintAppliedOk = app.BoundEyeRendererCount == 1 &&
+                                    tintedFaceMat != null && tintedFaceMat != origFaceMat &&
+                                    tintedFaceMat.GetTexture("_MainColorAdjustMask") != null &&
+                                    Mathf.Abs(tintedFaceMat.GetVector("_MainTexHSVG").x) > 0.15f;
+
+            app.SelectColorTarget(CharacterAppearanceController.ColorEditTarget.Hair);
+            bool eyeToHairNoLeakOk = !app.IsHairColorDefault &&
+                                     hairFrontR != null && hairFrontR.sharedMaterial == tintedHairMat &&
+                                     tintedHairMat.GetColor("_Color").r > 0.85f && tintedHairMat.GetColor("_Color").g < 0.45f &&
+                                     !app.IsEyeColorDefault;
+
+            app.ResetEyeColor();
+            bool eyeResetSharedMatOk = faceBodyR != null && faceBodyR.sharedMaterial == origFaceMat && app.IsEyeColorDefault && !app.IsHairColorDefault;
 
             app.ResetHairColor();
             bool exactSharedMatRestoredOk = hairFrontR != null && hairFrontR.sharedMaterial == origHairFrontMat && app.IsHairColorDefault;
@@ -1097,14 +1269,16 @@ namespace VRGame.Editor.PipelineTools
             bool ok = hairBoundOk && unequippedHiddenOk && equippedVisibleOk && braStaysOffOk &&
                       socksSplitOk && socksRestoreOk && hatOffOk && hatRestoreOk &&
                       distinct3dGeometryOk && zeroResidueOk && blackoutFaderWiredOk &&
-                      tintAppliedOk && hornsUntouchedOk && exactSharedMatRestoredOk;
+                      tintAppliedOk && hornsUntouchedOk && faceUntouchedByHairOk &&
+                      eyeTintAppliedOk && eyeToHairNoLeakOk && eyeResetSharedMatOk && exactSharedMatRestoredOk;
             Debug.Log(
-                $"SETTINGS_UI_CHARACTER_TAB_CHECK: ok={ok} hairRenderers={app.BoundHairRendererCount} " +
+                $"SETTINGS_UI_CHARACTER_TAB_CHECK: ok={ok} hairRenderers={app.BoundHairRendererCount} eyeRenderers={app.BoundEyeRendererCount} " +
                 $"unequippedHidden={unequippedHiddenOk} equippedVisible14={equippedVisibleOk} braOff={braStaysOffOk} blackoutWired={blackoutFaderWiredOk} " +
                 $"socksBeltSplitOk=({socksSplitOk},{socksRestoreOk}) hatToggleOk=({hatOffOk},{hatRestoreOk}) " +
                 $"breastProtrusionMm=(Cow0:{protCow0Mm:F1},Cow100:{protCow100Mm:F1},PlusXL:{protPlusXLMm:F1},ok:{distinct3dGeometryOk}) " +
                 $"variantSwitchMaxResidueMm={maxVariantResidueMm:F3}(ok:{zeroResidueOk}) " +
-                $"hairTintOk={tintAppliedOk} hornsIsolatedOk={hornsUntouchedOk} resetSharedMatOk={exactSharedMatRestoredOk}");
+                $"hairTintOk={tintAppliedOk} hornsIsolatedOk={hornsUntouchedOk} eyeTintOk={eyeTintAppliedOk} eyeToHairNoLeakOk={eyeToHairNoLeakOk} " +
+                $"resetSharedMatOk=({exactSharedMatRestoredOk},{eyeResetSharedMatOk})");
             return ok;
         }
 
@@ -1880,6 +2054,369 @@ namespace VRGame.Editor.PipelineTools
                     if (b.sp != null) b.sp.m_updateType = b.origType;
                 foreach (var b in sceneCamBackups)
                     if (b.c != null) b.c.enabled = b.origEnabled;
+            }
+        }
+
+        public const string DefaultEyeColorMaskPath = "Assets/GameCharacters/Milltina/Materials/Mask/Milltina_Eye_ColorMask.png";
+
+        public static void InspectAndBuildEyeColorMaskBatch()
+        {
+            string charPath = GetArg("-characterPrefab", "Assets/GameCharacters/Milltina/Milltina_NoBra_Big100_Cow100.prefab");
+            string maskOutPath = GetArg("-maskOut", DefaultEyeColorMaskPath);
+            try
+            {
+                Texture2D maskTex = EnsureMilltinaEyeColorMask(charPath, maskOutPath, out Color defaultEyeRgb, out Vector3 defaultEyeHsv, out int irisPixels);
+                bool ok = maskTex != null && irisPixels > 100;
+                Debug.Log($"RESULT_JSON:{{\"ok\":{(ok ? "true" : "false")},\"maskPath\":\"{EscapeJson(maskOutPath)}\",\"irisPixels\":{irisPixels},\"defaultEyeRgb\":[{defaultEyeRgb.r.ToString("F3", CultureInfo.InvariantCulture)},{defaultEyeRgb.g.ToString("F3", CultureInfo.InvariantCulture)},{defaultEyeRgb.b.ToString("F3", CultureInfo.InvariantCulture)}],\"defaultEyeHsv\":[{defaultEyeHsv.x.ToString("F3", CultureInfo.InvariantCulture)},{defaultEyeHsv.y.ToString("F3", CultureInfo.InvariantCulture)},{defaultEyeHsv.z.ToString("F3", CultureInfo.InvariantCulture)}]}}");
+                EditorApplication.Exit(ok ? 0 : 1);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"EYE_MASK_ERROR: {ex}");
+                Debug.Log($"RESULT_JSON:{{\"ok\":false,\"error\":\"{EscapeJson(ex.Message)}\"}}");
+                EditorApplication.Exit(1);
+            }
+        }
+
+        private static Texture2D EnsureMilltinaEyeColorMask(
+            string characterPrefabPath,
+            string maskAssetPath,
+            out Color measuredDefaultEyeRgb,
+            out Vector3 measuredDefaultEyeHsv,
+            out int irisPixelCount)
+        {
+            measuredDefaultEyeRgb = new Color(0.483f, 0.267f, 0.355f, 1f);
+            measuredDefaultEyeHsv = new Vector3(0.911f, 0.536f, 0.485f);
+            irisPixelCount = 0;
+
+            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(characterPrefabPath);
+            if (prefab == null)
+                throw new FileNotFoundException($"Character prefab not found: '{characterPrefabPath}'");
+
+            GameObject inst = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
+            try
+            {
+                Animator anim = inst.GetComponentInChildren<Animator>(true);
+                Transform leftEyeBone = anim != null ? anim.GetBoneTransform(HumanBodyBones.LeftEye) : null;
+                Transform rightEyeBone = anim != null ? anim.GetBoneTransform(HumanBodyBones.RightEye) : null;
+
+                SkinnedMeshRenderer bodySmr = null;
+                var smrs = inst.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+                for (int i = 0; i < smrs.Length; i++)
+                {
+                    if (smrs[i] != null && string.Equals(smrs[i].gameObject.name, "Body", StringComparison.OrdinalIgnoreCase))
+                    {
+                        bodySmr = smrs[i];
+                        break;
+                    }
+                }
+                if (bodySmr == null || bodySmr.sharedMesh == null)
+                    throw new InvalidOperationException("Body SkinnedMeshRenderer missing on character prefab.");
+
+                Transform[] bones = bodySmr.bones;
+                int leftBoneIdx = -1;
+                int rightBoneIdx = -1;
+                for (int i = 0; i < bones.Length; i++)
+                {
+                    if (bones[i] == null) continue;
+                    if (leftEyeBone != null && bones[i] == leftEyeBone) leftBoneIdx = i;
+                    else if (rightEyeBone != null && bones[i] == rightEyeBone) rightBoneIdx = i;
+                    else if (leftBoneIdx < 0 && bones[i].name.IndexOf("Eye_L", StringComparison.OrdinalIgnoreCase) >= 0) leftBoneIdx = i;
+                    else if (rightBoneIdx < 0 && bones[i].name.IndexOf("Eye_R", StringComparison.OrdinalIgnoreCase) >= 0) rightBoneIdx = i;
+                }
+
+                Mesh mesh = bodySmr.sharedMesh;
+                BoneWeight[] bws = mesh.boneWeights;
+                Vector2[] uvs = mesh.uv;
+                var boneCounts = new int[bones.Length];
+                for (int v = 0; v < bws.Length; v++)
+                {
+                    BoneWeight bw = bws[v];
+                    if (bw.weight0 > 0.1f && bw.boneIndex0 >= 0 && bw.boneIndex0 < bones.Length) boneCounts[bw.boneIndex0]++;
+                    if (bw.weight1 > 0.1f && bw.boneIndex1 >= 0 && bw.boneIndex1 < bones.Length) boneCounts[bw.boneIndex1]++;
+                }
+                var nonZeroBones = new List<string>();
+                for (int i = 0; i < bones.Length; i++)
+                {
+                    if (boneCounts[i] > 0)
+                        nonZeroBones.Add($"{i}:{(bones[i] != null ? bones[i].name : "null")}({boneCounts[i]})");
+                }
+                Debug.Log($"EYE_MASK_DIAG: bodyWeightedBones=[{string.Join(", ", nonZeroBones)}]");
+
+                // Extract exact iris/pupil vertices from LeftEye / RightEye bone weights (w > 0.05f;
+                // Milltina uses ~0.15-0.30 eye bone weights on the iris geometry so flat anime eyes track subtly!)
+                var eyeVerts = new bool[mesh.vertexCount];
+                var highlightVerts = new bool[mesh.vertexCount];
+                var deltaV = new Vector3[mesh.vertexCount];
+                int eyeVertCount = 0;
+                int highlightVertCount = 0;
+                float minEyeW = 1f, maxEyeW = 0f;
+
+                for (int i = 0; i < bones.Length; i++)
+                {
+                    if (bones[i] == null || boneCounts[i] == 0) continue;
+                    string bn = bones[i].name;
+                    if (bn.IndexOf("eye", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                        bn.IndexOf("lid", StringComparison.OrdinalIgnoreCase) < 0 &&
+                        bn.IndexOf("lash", StringComparison.OrdinalIgnoreCase) < 0 &&
+                        bn.IndexOf("brow", StringComparison.OrdinalIgnoreCase) < 0)
+                    {
+                        for (int v = 0; v < bws.Length; v++)
+                        {
+                            BoneWeight bw = bws[v];
+                            float w = (bw.boneIndex0 == i ? bw.weight0 : 0f) + (bw.boneIndex1 == i ? bw.weight1 : 0f) +
+                                      (bw.boneIndex2 == i ? bw.weight2 : 0f) + (bw.boneIndex3 == i ? bw.weight3 : 0f);
+                            if (w > 0.05f)
+                            {
+                                if (w < minEyeW) minEyeW = w;
+                                if (w > maxEyeW) maxEyeW = w;
+                                if (!eyeVerts[v]) { eyeVerts[v] = true; eyeVertCount++; }
+                            }
+                        }
+                    }
+                }
+                Debug.Log($"EYE_MASK_DIAG: rawEyeBoneVerts={eyeVertCount} weightRange=[{minEyeW:F3},{maxEyeW:F3}]");
+
+                // Mark highlight vertices from highlight blendshapes so specular catchlights stay pure white
+                for (int b = 0; b < mesh.blendShapeCount; b++)
+                {
+                    string bName = mesh.GetBlendShapeName(b);
+                    if (bName.IndexOf("highlight", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    mesh.GetBlendShapeFrameVertices(b, 0, deltaV, null, null);
+                    for (int v = 0; v < deltaV.Length; v++)
+                    {
+                        if (deltaV[v].sqrMagnitude > 1e-8f && !highlightVerts[v])
+                        {
+                            highlightVerts[v] = true;
+                            highlightVertCount++;
+                        }
+                    }
+                }
+
+                // Exclude highlight vertices from iris vertices
+                eyeVertCount = 0;
+                for (int v = 0; v < eyeVerts.Length; v++)
+                {
+                    if (eyeVerts[v] && highlightVerts[v]) eyeVerts[v] = false;
+                    if (eyeVerts[v]) eyeVertCount++;
+                }
+                Debug.Log($"EYE_MASK_DIAG: finalEyeVerts={eyeVertCount} highlightVerts={highlightVertCount}");
+
+                // Load raw Milltina_Face.png texture for exact iris/highlight/pupil inspection
+                Material faceMat = bodySmr.sharedMaterials != null && bodySmr.sharedMaterials.Length > 0 ? bodySmr.sharedMaterials[0] : null;
+                Texture mainTex = faceMat != null && faceMat.HasProperty("_MainTex") ? faceMat.GetTexture("_MainTex") : null;
+                string faceTexAssetPath = mainTex != null ? AssetDatabase.GetAssetPath(mainTex) : "Assets/GameCharacters/Milltina/Materials/Texture/Milltina_Face.png";
+                string fullFaceTex = Path.GetFullPath(Path.Combine(Application.dataPath, "..", faceTexAssetPath));
+
+                var rawFace = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+                if (!File.Exists(fullFaceTex) || !rawFace.LoadImage(File.ReadAllBytes(fullFaceTex)))
+                    throw new FileNotFoundException($"Failed to load face texture '{fullFaceTex}'");
+
+                const int maskSize = 1024;
+                var triMask = new float[maskSize * maskSize];
+                Color[] facePx = rawFace.GetPixels();
+                int faceW = rawFace.width;
+                int faceH = rawFace.height;
+
+                for (int sm = 0; sm < mesh.subMeshCount; sm++)
+                {
+                    int[] tris = mesh.GetTriangles(sm);
+                    int eyeTris = 0;
+                    Vector2 uvMin = new Vector2(10f, 10f);
+                    Vector2 uvMax = new Vector2(-10f, -10f);
+                    for (int t = 0; t + 2 < tris.Length; t += 3)
+                    {
+                        int i0 = tris[t], i1 = tris[t + 1], i2 = tris[t + 2];
+                        if (!eyeVerts[i0] && !eyeVerts[i1] && !eyeVerts[i2]) continue;
+                        if (!(eyeVerts[i0] && eyeVerts[i1] && eyeVerts[i2])) continue;
+                        eyeTris++;
+                        Vector2 u0 = uvs[i0], u1 = uvs[i1], u2 = uvs[i2];
+                        uvMin = Vector2.Min(uvMin, Vector2.Min(u0, Vector2.Min(u1, u2)));
+                        uvMax = Vector2.Max(uvMax, Vector2.Max(u0, Vector2.Max(u1, u2)));
+
+                        // Rasterize non-highlight eye triangles from BOTH submesh 0 (Milltina_Face) & submesh 1 (Milltina_Face_Alpha iris glaze)
+                        RasterizeUvTriangle(triMask, maskSize, u0, u1, u2);
+                    }
+                    string mName = sm < bodySmr.sharedMaterials.Length && bodySmr.sharedMaterials[sm] != null ? bodySmr.sharedMaterials[sm].name : "null";
+                    Debug.Log($"EYE_MASK_DIAG: submesh[{sm}] mat={mName} eyeTris={eyeTris} uvMin=({uvMin.x:F3},{uvMin.y:F3}) uvMax=({uvMax.x:F3},{uvMax.y:F3}) eyeVerts={eyeVertCount} bones=({leftBoneIdx},{rightBoneIdx})");
+                }
+
+                // Sanity-check UV isolation against Head-only (non-eye) face/skin triangles
+                int headOverlapTris = 0;
+                int headTotalTris = 0;
+                {
+                    int[] sm0Tris = mesh.GetTriangles(0);
+                    for (int t = 0; t + 2 < sm0Tris.Length; t += 3)
+                    {
+                        int i0 = sm0Tris[t], i1 = sm0Tris[t + 1], i2 = sm0Tris[t + 2];
+                        if (eyeVerts[i0] || eyeVerts[i1] || eyeVerts[i2] || highlightVerts[i0] || highlightVerts[i1] || highlightVerts[i2])
+                            continue;
+                        headTotalTris++;
+                        Vector2 uMid = (uvs[i0] + uvs[i1] + uvs[i2]) / 3f;
+                        int mx = Mathf.Clamp(Mathf.FloorToInt(uMid.x * (maskSize - 1)), 0, maskSize - 1);
+                        int my = Mathf.Clamp(Mathf.FloorToInt(uMid.y * (maskSize - 1)), 0, maskSize - 1);
+                        if (triMask[my * maskSize + mx] > 0.5f)
+                            headOverlapTris++;
+                    }
+                    Debug.Log($"EYE_MASK_DIAG: headOnlySkinOverlap={headOverlapTris}/{headTotalTris}");
+                }
+
+                // Dilate UV triangle mask by 2px to prevent mipmap seams along UV island borders
+                var dilated = new float[maskSize * maskSize];
+                for (int y = 0; y < maskSize; y++)
+                {
+                    for (int x = 0; x < maskSize; x++)
+                    {
+                        float best = triMask[y * maskSize + x];
+                        if (best < 1f)
+                        {
+                            for (int dy = -2; dy <= 2; dy++)
+                            {
+                                int ny = y + dy;
+                                if (ny < 0 || ny >= maskSize) continue;
+                                for (int dx = -2; dx <= 2; dx++)
+                                {
+                                    int nx = x + dx;
+                                    if (nx < 0 || nx >= maskSize) continue;
+                                    float v = triMask[ny * maskSize + nx];
+                                    if (v > best) best = v;
+                                }
+                            }
+                        }
+                        dilated[y * maskSize + x] = best;
+                    }
+                }
+
+                // Filter out pure white eye highlights & dark outer sclera/lash edges while keeping full iris gradient!
+                var maskPixels = new Color32[maskSize * maskSize];
+                int rawEyePx = 0;
+                int whiteHighlightPx = 0;
+                int darkPx = 0;
+                double sumR = 0, sumG = 0, sumB = 0;
+                double sumHcos = 0, sumHsin = 0, sumS = 0, sumV = 0;
+
+                for (int y = 0; y < maskSize; y++)
+                {
+                    int fy = Mathf.Clamp(Mathf.FloorToInt((y + 0.5f) / maskSize * faceH), 0, faceH - 1);
+                    for (int x = 0; x < maskSize; x++)
+                    {
+                        int idx = y * maskSize + x;
+                        float inTri = dilated[idx];
+                        if (inTri <= 0.01f)
+                        {
+                            maskPixels[idx] = new Color32(0, 0, 0, 255);
+                            continue;
+                        }
+
+                        rawEyePx++;
+                        int fx = Mathf.Clamp(Mathf.FloorToInt((x + 0.5f) / maskSize * faceW), 0, faceW - 1);
+                        Color fc = facePx[fy * faceW + fx];
+                        Color.RGBToHSV(fc, out float fh, out float fs, out float fv);
+
+                        // Pure bright white specular catchlights (S < 0.14 && V > 0.84) stay bright white untouched
+                        float highlightProtect = 1f;
+                        if (fv > 0.78f && fs < 0.18f)
+                        {
+                            float wV = Mathf.InverseLerp(0.78f, 0.90f, fv);
+                            float wS = 1f - Mathf.InverseLerp(0.06f, 0.18f, fs);
+                            highlightProtect = 1f - Mathf.Clamp01(wV * wS);
+                            if (highlightProtect < 0.5f) whiteHighlightPx++;
+                        }
+                        if (fv < 0.12f) darkPx++;
+
+                        float mVal = Mathf.Clamp01(inTri * highlightProtect);
+                        byte mb = (byte)Mathf.RoundToInt(mVal * 255f);
+                        maskPixels[idx] = new Color32(mb, mb, mb, 255);
+
+                        if (mVal > 0.5f && fs > 0.12f && fv > 0.15f)
+                        {
+                            irisPixelCount++;
+                            sumR += fc.r; sumG += fc.g; sumB += fc.b;
+                            float rad = fh * 2f * Mathf.PI;
+                            sumHcos += Math.Cos(rad) * fs;
+                            sumHsin += Math.Sin(rad) * fs;
+                            sumS += fs;
+                            sumV += fv;
+                        }
+                    }
+                }
+
+                if (irisPixelCount > 0)
+                {
+                    measuredDefaultEyeRgb = new Color(
+                        (float)(sumR / irisPixelCount),
+                        (float)(sumG / irisPixelCount),
+                        (float)(sumB / irisPixelCount),
+                        1f);
+                    float meanH = Mathf.Repeat((float)(Math.Atan2(sumHsin, sumHcos) / (2.0 * Math.PI)), 1f);
+                    float meanS = (float)(sumS / irisPixelCount);
+                    float meanV = (float)(sumV / irisPixelCount);
+                    measuredDefaultEyeHsv = new Vector3(meanH, meanS, meanV);
+                    Debug.Log($"EYE_MASK_DIAG: rawEyePx={rawEyePx} irisPx={irisPixelCount} highlightPx={whiteHighlightPx} darkPx={darkPx} meanRGB=({measuredDefaultEyeRgb.r:F3},{measuredDefaultEyeRgb.g:F3},{measuredDefaultEyeRgb.b:F3}) meanHSV=({meanH:F3},{meanS:F3},{meanV:F3})");
+                }
+                else
+                {
+                    Debug.LogWarning($"EYE_MASK_DIAG: rawEyePx={rawEyePx} irisPx=0 (check eye bone weights / UV mapping!)");
+                }
+
+                UnityEngine.Object.DestroyImmediate(rawFace);
+
+                EnsureAssetFolder(Path.GetDirectoryName(maskAssetPath)?.Replace('\\', '/') ?? "Assets/GameCharacters/Milltina/Materials/Mask");
+                var outTex = new Texture2D(maskSize, maskSize, TextureFormat.RGBA32, false);
+                outTex.SetPixels32(maskPixels);
+                outTex.Apply();
+                string fullMaskPath = Path.GetFullPath(Path.Combine(Application.dataPath, "..", maskAssetPath));
+                File.WriteAllBytes(fullMaskPath, outTex.EncodeToPNG());
+                UnityEngine.Object.DestroyImmediate(outTex);
+
+                AssetDatabase.ImportAsset(maskAssetPath, ImportAssetOptions.ForceUpdate);
+                var importer = AssetImporter.GetAtPath(maskAssetPath) as TextureImporter;
+                if (importer != null)
+                {
+                    importer.textureType = TextureImporterType.Default;
+                    importer.sRGBTexture = false;
+                    importer.mipmapEnabled = true;
+                    importer.wrapMode = TextureWrapMode.Clamp;
+                    importer.filterMode = FilterMode.Bilinear;
+                    importer.textureCompression = TextureImporterCompression.Uncompressed;
+                    importer.SaveAndReimport();
+                }
+
+                return AssetDatabase.LoadAssetAtPath<Texture2D>(maskAssetPath);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(inst);
+            }
+        }
+
+        private static void RasterizeUvTriangle(float[] mask, int size, Vector2 u0, Vector2 u1, Vector2 u2)
+        {
+            Vector2 p0 = u0 * (size - 1);
+            Vector2 p1 = u1 * (size - 1);
+            Vector2 p2 = u2 * (size - 1);
+
+            int minX = Mathf.Clamp(Mathf.FloorToInt(Mathf.Min(p0.x, Mathf.Min(p1.x, p2.x))) - 1, 0, size - 1);
+            int maxX = Mathf.Clamp(Mathf.CeilToInt(Mathf.Max(p0.x, Mathf.Max(p1.x, p2.x))) + 1, 0, size - 1);
+            int minY = Mathf.Clamp(Mathf.FloorToInt(Mathf.Min(p0.y, Mathf.Min(p1.y, p2.y))) - 1, 0, size - 1);
+            int maxY = Mathf.Clamp(Mathf.CeilToInt(Mathf.Max(p0.y, Mathf.Max(p1.y, p2.y))) + 1, 0, size - 1);
+
+            float area = (p1.x - p0.x) * (p2.y - p0.y) - (p2.x - p0.x) * (p1.y - p0.y);
+            if (Mathf.Abs(area) < 1e-4f) return;
+            float invArea = 1f / area;
+
+            for (int y = minY; y <= maxY; y++)
+            {
+                for (int x = minX; x <= maxX; x++)
+                {
+                    float px = x + 0.5f;
+                    float py = y + 0.5f;
+                    float w0 = ((p1.x - px) * (p2.y - py) - (p2.x - px) * (p1.y - py)) * invArea;
+                    float w1 = ((p2.x - px) * (p0.y - py) - (p0.x - px) * (p2.y - py)) * invArea;
+                    float w2 = 1f - w0 - w1;
+                    if (w0 >= -0.01f && w1 >= -0.01f && w2 >= -0.01f)
+                        mask[y * size + x] = 1f;
+                }
             }
         }
 

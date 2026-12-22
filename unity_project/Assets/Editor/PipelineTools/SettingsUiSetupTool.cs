@@ -40,7 +40,7 @@ namespace VRGame.Editor.PipelineTools
             "通常外部掴み標準速一時停止体型表情音声視点操作" +
             "衣装髪色パーツデフォルトトップススカートインナーソックスシューズ" +
             "リボンチョーカーカフスベルトアクセ前サイド後れ毛テールアホヘアピン飾り" +
-            "×プレイリストループシャッフルを追加選択中のなし速度範囲最高への到達時間秒移行ま字カーブ徐々に後半急階段式一定減閉";
+            "×プレイリストループシャッフルを追加選択中のなし速度範囲最高への到達時間秒移行ま字カーブ徐々に後半急階段式一定減閉瞳ロク";
 
         private static readonly string[] TabLabels =
         {
@@ -1583,24 +1583,37 @@ namespace VRGame.Editor.PipelineTools
 
             if (tabIndex == 1 && ctrl.AutoTransition != null)
             {
+                bool demoItems = string.Equals(GetArg("-demoItems", "false"), "true", StringComparison.OrdinalIgnoreCase);
+                if (demoItems && ctrl.AutoTransition.CurrentPlaylistCount == 0)
+                {
+                    ctrl.AutoTransition.AddPlaylistItem(0);
+                    ctrl.AutoTransition.AddPlaylistItem(1);
+                    ctrl.AutoTransition.AddPlaylistItem(0);
+                    ctrl.AutoTransition.SelectPlaylistItem(1);
+                }
                 int previewCurve = ParseIntArg("-curveIndex", 0);
-                bool previewAutoOn = string.Equals(GetArg("-autoOn", "true"), "true", StringComparison.OrdinalIgnoreCase);
+                bool previewAutoOn = string.Equals(GetArg("-autoOn", "false"), "true", StringComparison.OrdinalIgnoreCase);
                 bool previewDecelOn = string.Equals(GetArg("-decelOn", "true"), "true", StringComparison.OrdinalIgnoreCase);
                 bool previewPicker = string.Equals(GetArg("-pickerOpen", "false"), "true", StringComparison.OrdinalIgnoreCase);
                 ctrl.AutoTransition.SetSelectedCurveType((SpeedCurveType)Mathf.Clamp(previewCurve, 0, SpeedCurveGraphControl.CurveTypeCount - 1));
                 ctrl.AutoTransition.SetSelectedDecelerateAfterPeak(previewDecelOn);
                 ctrl.AutoTransition.SetAutoTransitionEnabled(previewAutoOn, deterministicMidpoint: true);
-                if (previewPicker)
+                if (previewPicker && !previewAutoOn)
                     ctrl.AutoTransition.OpenMotionPicker();
             }
 
             if (tabIndex == 2 && ctrl.CharacterAppearance != null)
             {
+                string colorTargetArg = GetArg("-colorTarget", "hair");
                 float previewHue = ParseFloatArg("-hairHue", 0.56f);
                 float previewSat = ParseFloatArg("-hairSat", 0.35f);
                 float previewVal = ParseFloatArg("-hairVal", 0.85f);
                 bool previewDef = string.Equals(GetArg("-hairDefault", "false"), "true", StringComparison.OrdinalIgnoreCase);
                 ctrl.CharacterAppearance.SetHairColorHsv(previewHue, previewSat, previewVal, isDefault: previewDef);
+                if (string.Equals(colorTargetArg, "eye", StringComparison.OrdinalIgnoreCase))
+                    ctrl.CharacterAppearance.SelectColorTarget(CharacterAppearanceController.ColorEditTarget.Eye);
+                else
+                    ctrl.CharacterAppearance.SelectColorTarget(CharacterAppearanceController.ColorEditTarget.Hair);
             }
 
             // Force all layout groups & dynamic Japanese TMP SDF glyph rasterization before camera render

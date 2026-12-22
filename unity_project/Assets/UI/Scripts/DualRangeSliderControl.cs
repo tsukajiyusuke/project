@@ -41,6 +41,7 @@ namespace VRGame.UI
         [SerializeField] private TMP_Text valueLabel;
 
         private ActiveThumb _activeThumb = ActiveThumb.None;
+        private bool _isInteractable = true;
 
         public event Action<float, float> OnRangeChanged;
 
@@ -48,6 +49,14 @@ namespace VRGame.UI
         public float MaxLimit => maxLimit;
         public float CurrentMin => currentMin;
         public float CurrentMax => currentMax;
+        public bool IsInteractable => _isInteractable;
+
+        public void SetInteractable(bool interactable)
+        {
+            _isInteractable = interactable;
+            if (!_isInteractable)
+                _activeThumb = ActiveThumb.None;
+        }
 
         private void Awake()
         {
@@ -103,6 +112,8 @@ namespace VRGame.UI
 
         public void OnPointerDown(PointerEventData eventData)
         {
+            if (!_isInteractable)
+                return;
             if (!TryGetPointerValue(eventData, out float val))
                 return;
 
@@ -133,7 +144,7 @@ namespace VRGame.UI
 
         public void OnDrag(PointerEventData eventData)
         {
-            if (_activeThumb == ActiveThumb.None)
+            if (!_isInteractable || _activeThumb == ActiveThumb.None)
                 return;
 
             if (TryGetPointerValue(eventData, out float val))
@@ -148,7 +159,7 @@ namespace VRGame.UI
 
         public void OnScroll(PointerEventData eventData)
         {
-            if (Mathf.Approximately(eventData.scrollDelta.y, 0f))
+            if (!_isInteractable || Mathf.Approximately(eventData.scrollDelta.y, 0f))
                 return;
 
             float delta = Mathf.Sign(eventData.scrollDelta.y) * scrollStep;

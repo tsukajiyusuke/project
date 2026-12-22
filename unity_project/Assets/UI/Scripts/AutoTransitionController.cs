@@ -225,7 +225,10 @@ namespace VRGame.UI
             BindListeners();
             ConfigureSliderRanges();
             EnsureScenePlaylistsInitialized();
+            autoTransitionEnabled = false;
             CloseMotionPicker();
+            if (menuController != null)
+                menuController.SetManualControlLocked(false);
             RefreshAllVisuals();
             _initialized = true;
         }
@@ -257,38 +260,15 @@ namespace VRGame.UI
             if (_scenePlaylists != null && _scenePlaylists.Length == sceneCount && _initialized)
                 return;
 
+            // Playlists start completely empty (0 / 20) per scene until the user adds motions.
             _scenePlaylists = new ScenePlaylistState[sceneCount];
             for (int s = 0; s < sceneCount; s++)
             {
-                int motionCount = 1;
-                if (catalog != null && catalog.scenes != null && s < catalog.scenes.Length &&
-                    catalog.scenes[s] != null && catalog.scenes[s].motions != null)
+                _scenePlaylists[s] = new ScenePlaylistState
                 {
-                    motionCount = Mathf.Max(1, catalog.scenes[s].motions.Length);
-                }
-
-                // Populate up to 5 initial motions per scene (e.g. 5 / 20 on 膝上 matching mockup default!)
-                int initialCount = Mathf.Min(5, motionCount);
-                var state = new ScenePlaylistState();
-                for (int i = 0; i < initialCount; i++)
-                {
-                    state.items.Add(new PlaylistItem
-                    {
-                        motionSlotIndex = i % motionCount,
-                        minBpm = 70f,
-                        maxBpm = 140f,
-                        reachMinSec = 10f,
-                        reachMaxSec = 20f,
-                        transitionMinSec = 25f,
-                        transitionMaxSec = 40f,
-                        curveType = SpeedCurveType.SCurve,
-                        decelerateAfterPeak = true
-                    });
-                }
-
-                // On scenes with >= 2 items, select item index 1 ("2. モーション 2") initially to match mockup
-                state.selectedIndex = initialCount >= 2 ? 1 : 0;
-                _scenePlaylists[s] = state;
+                    items = new List<PlaylistItem>(),
+                    selectedIndex = 0
+                };
             }
         }
 
@@ -343,6 +323,12 @@ namespace VRGame.UI
 
             autoTransitionEnabled = enabled;
             if (autoTransitionEnabled)
+                CloseMotionPicker();
+
+            if (menuController != null)
+                menuController.SetManualControlLocked(autoTransitionEnabled);
+
+            if (autoTransitionEnabled)
             {
                 int startIdx = st != null && st.items.Count > 0
                     ? Mathf.Clamp(st.selectedIndex, 0, st.items.Count - 1)
@@ -358,7 +344,7 @@ namespace VRGame.UI
                 BeginPlayingItem(startIdx, applyMotionSwitch: true);
             }
 
-            RefreshHeaderVisuals();
+            RefreshAllVisuals();
         }
 
         public void ToggleAutoTransition()
@@ -368,24 +354,23 @@ namespace VRGame.UI
 
         public void SelectPlaylistItem(int index)
         {
+            if (autoTransitionEnabled)
+                return;
+
             ScenePlaylistState st = GetActiveScenePlaylist();
             if (st == null || index < 0 || index >= st.items.Count)
                 return;
 
             st.selectedIndex = index;
-            if (autoTransitionEnabled)
-            {
-                if (shuffleEnabled)
-                    RebuildShuffleOrderWithLead(index);
-                BeginPlayingItem(index, applyMotionSwitch: true);
-            }
-
             RefreshPlaylistStripVisuals();
             RefreshSelectedCardVisuals();
         }
 
         public bool AddPlaylistItem(int motionSlotIndex)
         {
+            if (autoTransitionEnabled)
+                return false;
+
             ScenePlaylistState st = GetActiveScenePlaylist();
             if (st == null || st.items.Count >= MaxPlaylistItems)
                 return false;
@@ -409,9 +394,6 @@ namespace VRGame.UI
             st.items.Add(newItem);
             st.selectedIndex = st.items.Count - 1;
 
-            if (autoTransitionEnabled && shuffleEnabled)
-                RebuildShuffleOrder(keepCurrentFirst: true);
-
             CloseMotionPicker();
             RefreshAllVisuals();
 
@@ -426,6 +408,9 @@ namespace VRGame.UI
 
         public bool RemovePlaylistItem(int index)
         {
+            if (autoTransitionEnabled)
+                return false;
+
             ScenePlaylistState st = GetActiveScenePlaylist();
             if (st == null || index < 0 || index >= st.items.Count)
                 return false;
@@ -436,8 +421,6 @@ namespace VRGame.UI
             {
                 st.selectedIndex = 0;
                 _playingItemIndex = 0;
-                if (autoTransitionEnabled)
-                    autoTransitionEnabled = false;
             }
             else
             {
@@ -445,24 +428,6 @@ namespace VRGame.UI
                     st.selectedIndex = st.items.Count - 1;
                 else if (index < st.selectedIndex)
                     st.selectedIndex = Mathf.Max(0, st.selectedIndex - 1);
-
-                if (autoTransitionEnabled)
-                {
-                    if (index == _playingItemIndex)
-                    {
-                        int nextIdx = Mathf.Clamp(_playingItemIndex, 0, st.items.Count - 1);
-                        if (shuffleEnabled)
-                            RebuildShuffleOrderWithLead(nextIdx);
-                        BeginPlayingItem(nextIdx, applyMotionSwitch: true);
-                    }
-                    else
-                    {
-                        if (index < _playingItemIndex)
-                            _playingItemIndex = Mathf.Max(0, _playingItemIndex - 1);
-                        if (shuffleEnabled)
-                            RebuildShuffleOrder(keepCurrentFirst: true);
-                    }
-                }
             }
 
             RefreshAllVisuals();
@@ -471,6 +436,9 @@ namespace VRGame.UI
 
         public void OpenMotionPicker()
         {
+            if (autoTransitionEnabled)
+                return;
+
             ScenePlaylistState st = GetActiveScenePlaylist();
             if (st == null || st.items.Count >= MaxPlaylistItems || pickerPopupRoot == null)
                 return;
@@ -488,6 +456,7 @@ namespace VRGame.UI
 
         public void SelectPrevCurve()
         {
+            if (autoTransitionEnabled) return;
             PlaylistItem item = GetSelectedItem();
             if (item == null) return;
             int next = ((int)item.curveType - 1 + SpeedCurveGraphControl.CurveTypeCount) % SpeedCurveGraphControl.CurveTypeCount;
@@ -496,6 +465,7 @@ namespace VRGame.UI
 
         public void SelectNextCurve()
         {
+            if (autoTransitionEnabled) return;
             PlaylistItem item = GetSelectedItem();
             if (item == null) return;
             int next = ((int)item.curveType + 1) % SpeedCurveGraphControl.CurveTypeCount;
@@ -504,6 +474,7 @@ namespace VRGame.UI
 
         public void SetSelectedCurveType(SpeedCurveType curveType)
         {
+            if (autoTransitionEnabled) return;
             PlaylistItem item = GetSelectedItem();
             if (item == null) return;
             item.curveType = curveType;
@@ -512,6 +483,7 @@ namespace VRGame.UI
 
         public void SetSelectedBpmRange(float minBpm, float maxBpm)
         {
+            if (autoTransitionEnabled) return;
             PlaylistItem item = GetSelectedItem();
             if (item == null) return;
             float limMin = bpmRangeSlider != null ? bpmRangeSlider.MinLimit : 0f;
@@ -523,6 +495,7 @@ namespace VRGame.UI
 
         public void SetSelectedReachTimeRange(float minSec, float maxSec)
         {
+            if (autoTransitionEnabled) return;
             PlaylistItem item = GetSelectedItem();
             if (item == null) return;
             item.reachMinSec = Mathf.Clamp(Mathf.Min(minSec, maxSec), 1f, 100f);
@@ -532,6 +505,7 @@ namespace VRGame.UI
 
         public void SetSelectedTransitionTimeRange(float minSec, float maxSec)
         {
+            if (autoTransitionEnabled) return;
             PlaylistItem item = GetSelectedItem();
             if (item == null) return;
             item.transitionMinSec = Mathf.Clamp(Mathf.Min(minSec, maxSec), 3f, 120f);
@@ -541,6 +515,7 @@ namespace VRGame.UI
 
         public void SetSelectedDecelerateAfterPeak(bool decelerate)
         {
+            if (autoTransitionEnabled) return;
             PlaylistItem item = GetSelectedItem();
             if (item == null) return;
             item.decelerateAfterPeak = decelerate;
@@ -549,6 +524,7 @@ namespace VRGame.UI
 
         public void ToggleSelectedDecelerateAfterPeak()
         {
+            if (autoTransitionEnabled) return;
             PlaylistItem item = GetSelectedItem();
             if (item == null) return;
             SetSelectedDecelerateAfterPeak(!item.decelerateAfterPeak);
@@ -568,7 +544,9 @@ namespace VRGame.UI
             if (st == null || st.items.Count == 0)
             {
                 autoTransitionEnabled = false;
-                RefreshHeaderVisuals();
+                if (menuController != null)
+                    menuController.SetManualControlLocked(false);
+                RefreshAllVisuals();
                 return;
             }
 
@@ -583,13 +561,15 @@ namespace VRGame.UI
                 float overshoot = _elapsedInItemSec - _sampledTransitionSec;
                 if (!TryAdvanceToNextPlaylistItem(st, out int nextIndex))
                 {
-                    // Reached end of playlist with Loop OFF -> clamp at final end pose/speed and turn OFF
+                    // Reached end of playlist with Loop OFF -> clamp at final end pose/speed and unlock
                     _elapsedInItemSec = _sampledTransitionSec;
                     PlaylistItem endItem = st.items[_playingItemIndex];
                     float finalBpm = EvaluateItemBpmAtTime(endItem, _sampledTransitionSec, _sampledReachSec, _sampledTransitionSec);
                     ApplyLiveBpm(finalBpm);
                     autoTransitionEnabled = false;
-                    RefreshHeaderVisuals();
+                    if (menuController != null)
+                        menuController.SetManualControlLocked(false);
+                    RefreshAllVisuals();
                     return;
                 }
 
@@ -665,7 +645,7 @@ namespace VRGame.UI
                 int motionCount = GetActiveSceneMotionCount();
                 int targetSlot = motionCount > 0 ? Mathf.Clamp(item.motionSlotIndex, 0, motionCount - 1) : 0;
                 if (menuController.ActiveMotionSlotIndex != targetSlot)
-                    menuController.SelectMotionSlot(targetSlot);
+                    menuController.SelectMotionSlotFromAutoTransition(targetSlot);
             }
 
             float startBpm = EvaluateItemBpmAtTime(item, 0f, _sampledReachSec, _sampledTransitionSec);
@@ -798,7 +778,7 @@ namespace VRGame.UI
         {
             _lastEvaluatedBpm = bpm;
             if (menuController != null)
-                menuController.SetBpmContinuous(bpm);
+                menuController.SetBpmContinuous(bpm, fromAutoTransition: true);
         }
 
         private void HandleMenuSceneChanged(int sceneIdx, SettingsUiSceneCatalog.SceneEntry scene)
@@ -827,7 +807,7 @@ namespace VRGame.UI
 
         private void HandleBpmRangeSliderChanged(float minVal, float maxVal)
         {
-            if (_suppressSliderCallbacks) return;
+            if (_suppressSliderCallbacks || autoTransitionEnabled) return;
             PlaylistItem item = GetSelectedItem();
             if (item == null) return;
             item.minBpm = minVal;
@@ -837,7 +817,7 @@ namespace VRGame.UI
 
         private void HandleReachSliderChanged(float minVal, float maxVal)
         {
-            if (_suppressSliderCallbacks) return;
+            if (_suppressSliderCallbacks || autoTransitionEnabled) return;
             PlaylistItem item = GetSelectedItem();
             if (item == null) return;
             item.reachMinSec = minVal;
@@ -846,7 +826,7 @@ namespace VRGame.UI
 
         private void HandleTransitionSliderChanged(float minVal, float maxVal)
         {
-            if (_suppressSliderCallbacks) return;
+            if (_suppressSliderCallbacks || autoTransitionEnabled) return;
             PlaylistItem item = GetSelectedItem();
             if (item == null) return;
             item.transitionMinSec = minVal;
@@ -888,6 +868,8 @@ namespace VRGame.UI
                 autoToggleLabel.color = autoTransitionEnabled ? ColInactiveText : ColSubtleText;
             }
 
+            if (autoToggleSwitch.button != null)
+                autoToggleSwitch.button.interactable = count > 0 || autoTransitionEnabled;
             ApplySwitchVisual(autoToggleSwitch, autoTransitionEnabled);
         }
 
@@ -896,6 +878,7 @@ namespace VRGame.UI
             ScenePlaylistState st = GetActiveScenePlaylist();
             int count = st != null ? st.items.Count : 0;
             int selected = st != null ? Mathf.Clamp(st.selectedIndex, 0, Mathf.Max(0, count - 1)) : -1;
+            bool locked = autoTransitionEnabled;
 
             if (playlistChips != null)
             {
@@ -910,6 +893,16 @@ namespace VRGame.UI
                         continue;
 
                     bool isSel = i == selected;
+                    if (chip.selectButton != null)
+                    {
+                        ColorBlock cb = chip.selectButton.colors;
+                        cb.disabledColor = Color.white;
+                        chip.selectButton.colors = cb;
+                        chip.selectButton.interactable = !locked;
+                    }
+                    if (chip.removeButton != null)
+                        chip.removeButton.interactable = !locked;
+
                     string motionName = GetMotionDisplayName(st.items[i].motionSlotIndex);
                     if (chip.label != null)
                     {
@@ -917,7 +910,11 @@ namespace VRGame.UI
                         chip.label.color = isSel ? ColActiveText : ColInactiveText;
                     }
                     if (chip.removeLabel != null)
-                        chip.removeLabel.color = isSel ? ColActiveText : ColSubtleText;
+                    {
+                        Color rmCol = isSel ? ColActiveText : ColSubtleText;
+                        if (locked) rmCol.a *= 0.35f;
+                        chip.removeLabel.color = rmCol;
+                    }
                     if (chip.background != null)
                         chip.background.color = isSel ? ColActiveBg : ColInactiveBg;
                     if (chip.border != null)
@@ -925,24 +922,32 @@ namespace VRGame.UI
                 }
             }
 
-            bool canAdd = count < MaxPlaylistItems;
+            bool canAdd = !locked && count < MaxPlaylistItems;
             if (addMotionButton != null)
                 addMotionButton.interactable = canAdd;
             if (addMotionCanvasGroup != null)
-                addMotionCanvasGroup.alpha = canAdd ? 1f : 0.42f;
+                addMotionCanvasGroup.alpha = canAdd ? 1f : 0.40f;
         }
 
         private void RefreshSelectedCardVisuals()
         {
             ScenePlaylistState st = GetActiveScenePlaylist();
             bool hasItems = st != null && st.items.Count > 0;
+            bool editable = hasItems && !autoTransitionEnabled;
 
             if (settingsCardCanvasGroup != null)
             {
-                settingsCardCanvasGroup.alpha = hasItems ? 1f : 0.45f;
-                settingsCardCanvasGroup.interactable = hasItems;
-                settingsCardCanvasGroup.blocksRaycasts = hasItems;
+                settingsCardCanvasGroup.alpha = !hasItems ? 0.45f : (autoTransitionEnabled ? 0.68f : 1f);
+                settingsCardCanvasGroup.interactable = editable;
+                settingsCardCanvasGroup.blocksRaycasts = editable;
             }
+
+            if (bpmRangeSlider != null) bpmRangeSlider.SetInteractable(editable);
+            if (reachTimeSlider != null) reachTimeSlider.SetInteractable(editable);
+            if (transitionTimeSlider != null) transitionTimeSlider.SetInteractable(editable);
+            if (curvePrevButton != null) curvePrevButton.interactable = editable;
+            if (curveNextButton != null) curveNextButton.interactable = editable;
+            if (decelerateSwitch.button != null) decelerateSwitch.button.interactable = editable;
 
             if (!hasItems)
             {
@@ -957,7 +962,11 @@ namespace VRGame.UI
             string motionName = GetMotionDisplayName(item.motionSlotIndex);
 
             if (selectedSettingHeaderText != null)
-                selectedSettingHeaderText.text = $"選択中の設定 ({selIdx + 1}. {motionName})";
+            {
+                selectedSettingHeaderText.text = autoTransitionEnabled
+                    ? $"選択中の設定 ({selIdx + 1}. {motionName})  ロック中"
+                    : $"選択中の設定 ({selIdx + 1}. {motionName})";
+            }
 
             _suppressSliderCallbacks = true;
             try

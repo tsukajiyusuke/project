@@ -21,6 +21,22 @@ namespace VRGame.UI
     /// </summary>
     public class CharacterAppearanceController : MonoBehaviour
     {
+        public enum ColorEditTarget
+        {
+            Hair = 0,
+            Eye = 1
+        }
+
+        [Serializable]
+        public struct ColorTargetTabRefs
+        {
+            public Button button;
+            public Image background;
+            public Image border;
+            public Image swatchDot;
+            public TMP_Text label;
+        }
+
         [Serializable]
         public struct PresetSlotRefs
         {
@@ -72,6 +88,14 @@ namespace VRGame.UI
             public Material[] originalSharedMaterials;
         }
 
+        private sealed class EyeMaterialCloneEntry
+        {
+            public Material originalShared;
+            public Material runtimeClone;
+            public Vector4 origHsvg = new Vector4(0f, 1f, 1f, 1f);
+            public Texture origAdjustMask;
+        }
+
         private sealed class PartTargetGroup
         {
             public string partId = string.Empty;
@@ -90,7 +114,17 @@ namespace VRGame.UI
         [SerializeField] private RectTransform hairChipRow1;
         [SerializeField] private RectTransform hairChipRow2;
         [SerializeField] private BodyVariantButtonRefs[] bodyVariantButtons = Array.Empty<BodyVariantButtonRefs>();
+        [SerializeField] private ColorTargetTabRefs hairColorTab;
+        [SerializeField] private ColorTargetTabRefs eyeColorTab;
         [SerializeField] private HairColorWheelControl hairColorWheel;
+
+        [Header("Eye Color Tinting (Non-Destructive Iris Mask)")]
+        [SerializeField] private Texture2D eyeColorMask;
+        [SerializeField] private Color defaultHairPreviewSwatch = new Color(0.86f, 0.85f, 0.88f, 1f);
+        [SerializeField] private Color defaultEyePreviewSwatch = new Color(0.483f, 0.267f, 0.355f, 1f);
+        [SerializeField] private float defaultEyeHue = 0.911f;
+        [SerializeField] private float defaultEyeSat = 0.536f;
+        [SerializeField] private float defaultEyeVal = 0.485f;
 
         [Header("Transition Behavior")]
         [SerializeField] private bool useBlackoutOnVariantSwitch = true;
@@ -144,23 +178,39 @@ namespace VRGame.UI
 
         private readonly List<HairRendererBinding> _hairRenderers = new List<HairRendererBinding>(8);
         private readonly Dictionary<Material, HairMaterialCloneEntry> _hairMatClones = new Dictionary<Material, HairMaterialCloneEntry>(4);
+        private readonly List<HairRendererBinding> _eyeRenderers = new List<HairRendererBinding>(4);
+        private readonly Dictionary<Material, EyeMaterialCloneEntry> _eyeMatClones = new Dictionary<Material, EyeMaterialCloneEntry>(4);
         private PartTargetGroup[] _outfitPartBindings = Array.Empty<PartTargetGroup>();
         private PartTargetGroup[] _hairPartBindings = Array.Empty<PartTargetGroup>();
         private bool _listenersBound;
         private int _pendingBlackoutVariantIndex = -1;
 
+        // Strictly isolated per-target HSV states so switching Hair <-> Eye NEVER leaks colors across targets!
+        private float _hairHue = 0.58f;
+        private float _hairSat = 0f;
+        private float _hairVal = 1f;
+        private float _eyeHue = 0.911f;
+        private float _eyeSat = 0.536f;
+        private float _eyeVal = 0.485f;
+        private bool _suppressWheelCallback;
+
         public int ActiveOutfitPresetIndex { get; private set; }
         public int ActiveHairPresetIndex { get; private set; }
         public int ActiveBodyVariantIndex { get; private set; }
+        public ColorEditTarget ActiveColorTarget { get; private set; } = ColorEditTarget.Hair;
         public bool IsVariantBlackoutPending => _pendingBlackoutVariantIndex >= 0;
         public bool IsHairColorDefault { get; private set; } = true;
         public Color CurrentAppliedHairColor { get; private set; } = Color.white;
+        public bool IsEyeColorDefault { get; private set; } = true;
+        public Color CurrentAppliedEyeColor { get; private set; } = new Color(0.483f, 0.267f, 0.355f, 1f);
         public GameObject TargetCharacterRoot => _targetCharacterRoot;
         public HairColorWheelControl ColorWheel => hairColorWheel;
         public int BoundHairRendererCount => _hairRenderers.Count;
+        public int BoundEyeRendererCount => _eyeRenderers.Count;
 
         public event Action<int, MilltinaNoBraBodyShape> OnBodyVariantChanged;
         public event Action<Color, bool> OnHairColorApplied;
+        public event Action<Color, bool> OnEyeColorApplied;
 
         private void Awake()
         {
@@ -179,6 +229,7 @@ namespace VRGame.UI
                 hairColorWheel.OnHairHsvChanged -= HandleWheelHsvChanged;
 
             RestoreAndDisposeRuntimeHairClones();
+            RestoreAndDisposeRuntimeEyeClones();
         }
 
         public void InitializeState()
@@ -188,6 +239,14 @@ namespace VRGame.UI
             BindListeners();
             ActiveOutfitPresetIndex = 0;
             ActiveHairPresetIndex = 0;
+            if (IsEyeColorDefault)
+            {
+                _eyeHue = defaultEyeHue;
+                _eyeSat = defaultEyeSat;
+                _eyeVal = defaultEyeVal;
+                CurrentAppliedEyeColor = defaultEyePreviewSwatch;
+            }
+            SelectColorTarget(ActiveColorTarget);
             RefreshAllVisuals();
             if (hairColorWheel != null)
                 hairColorWheel.EnsureSvTextureAndVisuals();
@@ -206,6 +265,7 @@ namespace VRGame.UI
             }
 
             RestoreAndDisposeRuntimeHairClones();
+            RestoreAndDisposeRuntimeEyeClones();
 
             _targetCharacterRoot = characterRoot;
             _animator = null;
@@ -226,6 +286,7 @@ namespace VRGame.UI
             _hatSmr = null;
             _hairBaseSmr = null;
             _hairRenderers.Clear();
+            _eyeRenderers.Clear();
 
             int outfitChipLen = outfitPartChips != null ? outfitPartChips.Length : 0;
             int hairChipLen = hairPartChips != null ? hairPartChips.Length : 0;
@@ -289,6 +350,34 @@ namespace VRGame.UI
                         _hairBaseSmr = hSmr;
                 }
 
+                // Bind face/eye renderer (Body with Milltina_Face / Milltina_Face_Alpha) strictly for masked iris tinting
+                if (string.Equals(goName, "Body", StringComparison.OrdinalIgnoreCase) && r.sharedMaterials != null)
+                {
+                    bool hasFaceMat = false;
+                    for (int mi = 0; mi < r.sharedMaterials.Length; mi++)
+                    {
+                        Material m = r.sharedMaterials[mi];
+                        if (m != null && (m.name.IndexOf("Face", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                          m.name.IndexOf("Eye", StringComparison.OrdinalIgnoreCase) >= 0))
+                        {
+                            hasFaceMat = true;
+                            break;
+                        }
+                    }
+
+                    if (hasFaceMat)
+                    {
+                        var shared = r.sharedMaterials;
+                        var copy = new Material[shared.Length];
+                        Array.Copy(shared, copy, shared.Length);
+                        _eyeRenderers.Add(new HairRendererBinding
+                        {
+                            renderer = r,
+                            originalSharedMaterials = copy
+                        });
+                    }
+                }
+
                 MapRendererToPartChips(r);
             }
 
@@ -297,8 +386,10 @@ namespace VRGame.UI
             SyncCoupledPartBlendShapes();
             SyncActiveBodyVariantFromCharacter();
 
-            if (!IsHairColorDefault && hairColorWheel != null)
-                ApplyHairHsvInternal(hairColorWheel.CurrentHue, hairColorWheel.CurrentSaturation, hairColorWheel.CurrentValue, false);
+            if (!IsHairColorDefault)
+                ApplyHairHsvInternal(_hairHue, _hairSat, _hairVal, false);
+            if (!IsEyeColorDefault)
+                ApplyEyeHsvInternal(_eyeHue, _eyeSat, _eyeVal, false);
 
             RefreshAllVisuals();
         }
@@ -682,25 +773,113 @@ namespace VRGame.UI
                 OnBodyVariantChanged?.Invoke(ActiveBodyVariantIndex, targetShape);
         }
 
+        /// <summary>
+        /// Switches the color picker between Hair (髪色) and Eye (瞳の色) without leaking either target's color
+        /// onto the other target's materials or saved HSV state.
+        /// </summary>
+        public void SelectColorTarget(ColorEditTarget target)
+        {
+            ActiveColorTarget = target;
+            if (hairColorWheel != null)
+            {
+                _suppressWheelCallback = true;
+                try
+                {
+                    if (target == ColorEditTarget.Hair)
+                    {
+                        hairColorWheel.SetDefaultHsv(0.58f, 0f, 1f);
+                        hairColorWheel.SetHsv(_hairHue, _hairSat, _hairVal, isDefault: IsHairColorDefault, notify: false);
+                    }
+                    else
+                    {
+                        hairColorWheel.SetDefaultHsv(defaultEyeHue, defaultEyeSat, defaultEyeVal);
+                        hairColorWheel.SetHsv(_eyeHue, _eyeSat, _eyeVal, isDefault: IsEyeColorDefault, notify: false);
+                    }
+                }
+                finally
+                {
+                    _suppressWheelCallback = false;
+                }
+            }
+
+            RefreshColorTargetToggleVisuals();
+        }
+
         public void SetHairColorHsv(float h, float s, float v, bool isDefault = false)
         {
-            if (hairColorWheel != null)
-                hairColorWheel.SetHsv(h, s, v, isDefault: isDefault, notify: true);
-            else
-                ApplyHairHsvInternal(h, s, v, isDefault);
+            _hairHue = Mathf.Repeat(h, 1f);
+            _hairSat = Mathf.Clamp01(s);
+            _hairVal = Mathf.Clamp01(v);
+            ApplyHairHsvInternal(_hairHue, _hairSat, _hairVal, isDefault);
+
+            if (ActiveColorTarget == ColorEditTarget.Hair && hairColorWheel != null)
+            {
+                _suppressWheelCallback = true;
+                try
+                {
+                    hairColorWheel.SetHsv(_hairHue, _hairSat, _hairVal, isDefault: isDefault, notify: false);
+                }
+                finally
+                {
+                    _suppressWheelCallback = false;
+                }
+            }
+            RefreshColorTargetToggleVisuals();
         }
 
         public void ResetHairColor()
         {
-            if (hairColorWheel != null)
-                hairColorWheel.ResetToDefault();
-            else
-                ApplyHairHsvInternal(0.58f, 0f, 1f, isDefault: true);
+            SetHairColorHsv(0.58f, 0f, 1f, isDefault: true);
+        }
+
+        public void SetEyeColorHsv(float h, float s, float v, bool isDefault = false)
+        {
+            _eyeHue = Mathf.Repeat(h, 1f);
+            _eyeSat = Mathf.Clamp01(s);
+            _eyeVal = Mathf.Clamp01(v);
+            ApplyEyeHsvInternal(_eyeHue, _eyeSat, _eyeVal, isDefault);
+
+            if (ActiveColorTarget == ColorEditTarget.Eye && hairColorWheel != null)
+            {
+                _suppressWheelCallback = true;
+                try
+                {
+                    hairColorWheel.SetHsv(_eyeHue, _eyeSat, _eyeVal, isDefault: isDefault, notify: false);
+                }
+                finally
+                {
+                    _suppressWheelCallback = false;
+                }
+            }
+            RefreshColorTargetToggleVisuals();
+        }
+
+        public void ResetEyeColor()
+        {
+            SetEyeColorHsv(defaultEyeHue, defaultEyeSat, defaultEyeVal, isDefault: true);
         }
 
         private void HandleWheelHsvChanged(float h, float s, float v, bool isDefault)
         {
-            ApplyHairHsvInternal(h, s, v, isDefault);
+            if (_suppressWheelCallback)
+                return;
+
+            if (ActiveColorTarget == ColorEditTarget.Hair)
+            {
+                _hairHue = Mathf.Repeat(h, 1f);
+                _hairSat = Mathf.Clamp01(s);
+                _hairVal = Mathf.Clamp01(v);
+                ApplyHairHsvInternal(_hairHue, _hairSat, _hairVal, isDefault);
+            }
+            else
+            {
+                _eyeHue = Mathf.Repeat(h, 1f);
+                _eyeSat = Mathf.Clamp01(s);
+                _eyeVal = Mathf.Clamp01(v);
+                ApplyEyeHsvInternal(_eyeHue, _eyeSat, _eyeVal, isDefault);
+            }
+
+            RefreshColorTargetToggleVisuals();
         }
 
         private void ApplyHairHsvInternal(float h, float s, float v, bool isDefault)
@@ -846,6 +1025,112 @@ namespace VRGame.UI
             _hairMatClones.Clear();
         }
 
+        private void ApplyEyeHsvInternal(float h, float s, float v, bool isDefault)
+        {
+            IsEyeColorDefault = isDefault;
+            if (isDefault)
+            {
+                CurrentAppliedEyeColor = defaultEyePreviewSwatch;
+                RestoreAndDisposeRuntimeEyeClones();
+                OnEyeColorApplied?.Invoke(CurrentAppliedEyeColor, true);
+                return;
+            }
+
+            Color targetRgb = Color.HSVToRGB(Mathf.Repeat(h, 1f), Mathf.Clamp01(s), Mathf.Clamp01(v));
+            CurrentAppliedEyeColor = targetRgb;
+
+            if (_eyeRenderers.Count == 0 || eyeColorMask == null)
+            {
+                OnEyeColorApplied?.Invoke(CurrentAppliedEyeColor, false);
+                return;
+            }
+
+            // Compute exact lilToon _MainTexHSVG offset from Milltina's measured default iris HSV
+            // masked strictly by Milltina_Eye_ColorMask.png so skin, lips, sclera, and highlights stay untouched!
+            float hueDelta = Mathf.DeltaAngle(defaultEyeHue * 360f, Mathf.Repeat(h, 1f) * 360f) / 360f;
+            float satScale = Mathf.Clamp(Mathf.Clamp01(s) / Mathf.Max(0.15f, defaultEyeSat), 0f, 3.0f);
+            float valScale = Mathf.Clamp(Mathf.Clamp01(v) / Mathf.Max(0.18f, defaultEyeVal), 0.15f, 2.1f);
+            var hsvg = new Vector4(hueDelta, satScale, valScale, 1.0f);
+
+            for (int ri = 0; ri < _eyeRenderers.Count; ri++)
+            {
+                HairRendererBinding bind = _eyeRenderers[ri];
+                if (bind.renderer == null || bind.originalSharedMaterials == null) continue;
+
+                var assigned = new Material[bind.originalSharedMaterials.Length];
+                for (int mi = 0; mi < bind.originalSharedMaterials.Length; mi++)
+                {
+                    Material orig = bind.originalSharedMaterials[mi];
+                    if (orig == null)
+                    {
+                        assigned[mi] = null;
+                        continue;
+                    }
+
+                    bool isFaceOrEyeMat =
+                        orig.name.IndexOf("Face", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        orig.name.IndexOf("Eye", StringComparison.OrdinalIgnoreCase) >= 0;
+                    if (!isFaceOrEyeMat)
+                    {
+                        assigned[mi] = orig;
+                        continue;
+                    }
+
+                    if (!_eyeMatClones.TryGetValue(orig, out EyeMaterialCloneEntry entry) || entry.runtimeClone == null)
+                    {
+                        var clone = new Material(orig)
+                        {
+                            name = orig.name + "_RuntimeEyeTint",
+                            hideFlags = HideFlags.DontSave
+                        };
+                        entry = new EyeMaterialCloneEntry
+                        {
+                            originalShared = orig,
+                            runtimeClone = clone,
+                            origHsvg = orig.HasProperty("_MainTexHSVG") ? orig.GetVector("_MainTexHSVG") : new Vector4(0f, 1f, 1f, 1f),
+                            origAdjustMask = orig.HasProperty("_MainColorAdjustMask") ? orig.GetTexture("_MainColorAdjustMask") : null
+                        };
+                        _eyeMatClones[orig] = entry;
+                    }
+
+                    Material m = entry.runtimeClone;
+                    if (m.HasProperty("_MainColorAdjustMask"))
+                        m.SetTexture("_MainColorAdjustMask", eyeColorMask);
+                    if (m.HasProperty("_MainTexHSVG"))
+                        m.SetVector("_MainTexHSVG", hsvg);
+
+                    assigned[mi] = m;
+                }
+
+                bind.renderer.sharedMaterials = assigned;
+            }
+
+            OnEyeColorApplied?.Invoke(CurrentAppliedEyeColor, false);
+        }
+
+        private void RestoreAndDisposeRuntimeEyeClones()
+        {
+            for (int ri = 0; ri < _eyeRenderers.Count; ri++)
+            {
+                HairRendererBinding bind = _eyeRenderers[ri];
+                if (bind.renderer != null && bind.originalSharedMaterials != null)
+                    bind.renderer.sharedMaterials = bind.originalSharedMaterials;
+            }
+
+            foreach (var kv in _eyeMatClones)
+            {
+                Material clone = kv.Value != null ? kv.Value.runtimeClone : null;
+                if (clone != null)
+                {
+                    if (Application.isPlaying)
+                        Destroy(clone);
+                    else
+                        DestroyImmediate(clone);
+                }
+            }
+            _eyeMatClones.Clear();
+        }
+
         private void RefreshAllVisuals()
         {
             RefreshPresetGridVisuals(outfitPresetSlots, ActiveOutfitPresetIndex);
@@ -853,6 +1138,29 @@ namespace VRGame.UI
             RefreshPartChipVisuals(outfitPartChips, _outfitPartBindings, outfitChipRow1, outfitChipRow2);
             RefreshPartChipVisuals(hairPartChips, _hairPartBindings, hairChipRow1, hairChipRow2);
             RefreshBodyVariantVisuals();
+            RefreshColorTargetToggleVisuals();
+        }
+
+        private void RefreshColorTargetToggleVisuals()
+        {
+            bool hairActive = ActiveColorTarget == ColorEditTarget.Hair;
+            ApplyColorTargetTabVisual(hairColorTab, hairActive, IsHairColorDefault ? defaultHairPreviewSwatch : CurrentAppliedHairColor);
+            ApplyColorTargetTabVisual(eyeColorTab, !hairActive, IsEyeColorDefault ? defaultEyePreviewSwatch : CurrentAppliedEyeColor);
+        }
+
+        private void ApplyColorTargetTabVisual(ColorTargetTabRefs tab, bool active, Color swatchColor)
+        {
+            if (tab.background != null)
+                tab.background.color = active ? slotActiveBg : new Color(0f, 0f, 0f, 0f);
+            if (tab.border != null)
+            {
+                tab.border.enabled = active;
+                tab.border.color = active ? slotActiveBorder : Color.clear;
+            }
+            if (tab.label != null)
+                tab.label.color = active ? slotActiveText : new Color(0.68f, 0.68f, 0.72f, 1f);
+            if (tab.swatchDot != null)
+                tab.swatchDot.color = new Color(swatchColor.r, swatchColor.g, swatchColor.b, 1f);
         }
 
         private void RefreshPresetGridVisuals(PresetSlotRefs[] slots, int activeIdx)
@@ -1030,6 +1338,11 @@ namespace VRGame.UI
                 }
             }
 
+            if (hairColorTab.button != null)
+                hairColorTab.button.onClick.AddListener(() => SelectColorTarget(ColorEditTarget.Hair));
+            if (eyeColorTab.button != null)
+                eyeColorTab.button.onClick.AddListener(() => SelectColorTarget(ColorEditTarget.Eye));
+
             if (hairColorWheel != null)
                 hairColorWheel.OnHairHsvChanged += HandleWheelHsvChanged;
         }
@@ -1045,7 +1358,12 @@ namespace VRGame.UI
             RectTransform hairRow1,
             RectTransform hairRow2,
             BodyVariantButtonRefs[] bodyBtns,
-            HairColorWheelControl wheel)
+            HairColorWheelControl wheel,
+            ColorTargetTabRefs hairTab = default,
+            ColorTargetTabRefs eyeTab = default,
+            Texture2D irisMask = null,
+            Color defaultEyeRgb = default,
+            Vector3 defaultEyeHsv = default)
         {
             outfitPresetSlots = outfitSlots;
             outfitPartChips = outfitChips;
@@ -1057,6 +1375,18 @@ namespace VRGame.UI
             hairChipRow2 = hairRow2;
             bodyVariantButtons = bodyBtns;
             hairColorWheel = wheel;
+            hairColorTab = hairTab;
+            eyeColorTab = eyeTab;
+            if (irisMask != null)
+                eyeColorMask = irisMask;
+            if (defaultEyeRgb.a > 0.01f)
+                defaultEyePreviewSwatch = defaultEyeRgb;
+            if (defaultEyeHsv.sqrMagnitude > 1e-4f)
+            {
+                defaultEyeHue = Mathf.Repeat(defaultEyeHsv.x, 1f);
+                defaultEyeSat = Mathf.Clamp01(defaultEyeHsv.y);
+                defaultEyeVal = Mathf.Clamp01(defaultEyeHsv.z);
+            }
         }
 #endif
     }

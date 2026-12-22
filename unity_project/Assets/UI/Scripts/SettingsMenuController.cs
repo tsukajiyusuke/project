@@ -103,6 +103,7 @@ namespace VRGame.UI
         public int ActiveTabIndex { get; private set; }
         public int ActiveSceneIndex { get; private set; }
         public int ActiveMotionSlotIndex { get; private set; }
+        public bool IsManualControlLocked { get; private set; }
         public float CurrentBpm => bpmGauge != null ? bpmGauge.CurrentBpm : (catalog != null ? catalog.defaultBpm : 70f);
         public float CurrentMotionSpeed { get; private set; } = 1f;
         public SettingsUiSceneCatalog Catalog => catalog;
@@ -278,8 +279,27 @@ namespace VRGame.UI
             OnTabChanged?.Invoke(ActiveTabIndex);
         }
 
+        public void SetManualControlLocked(bool locked)
+        {
+            IsManualControlLocked = locked;
+            if (bpmGauge != null)
+                bpmGauge.SetInputLocked(locked);
+
+            RefreshSceneSelectionVisuals();
+            int motionCount = 0;
+            if (catalog != null && catalog.scenes != null &&
+                ActiveSceneIndex >= 0 && ActiveSceneIndex < catalog.scenes.Length &&
+                catalog.scenes[ActiveSceneIndex] != null && catalog.scenes[ActiveSceneIndex].motions != null)
+            {
+                motionCount = catalog.scenes[ActiveSceneIndex].motions.Length;
+            }
+            RefreshMotionSelectionVisuals(motionCount);
+        }
+
         public void SelectScene(int sceneIndex, bool applyDefaultMotion = true)
         {
+            if (IsManualControlLocked)
+                return;
             if (catalog == null || catalog.scenes == null || catalog.scenes.Length == 0)
                 return;
 
@@ -340,6 +360,22 @@ namespace VRGame.UI
         }
 
         public void SelectMotionSlot(int motionSlotIndex)
+        {
+            if (IsManualControlLocked)
+                return;
+            SelectMotionSlotInternal(motionSlotIndex);
+        }
+
+        /// <summary>
+        /// Drives a same-scene motion switch from AutoTransitionController while manual Tab 0 input is locked,
+        /// updating Tab 0's active motion button highlight and Animator smoothly in real time.
+        /// </summary>
+        public void SelectMotionSlotFromAutoTransition(int motionSlotIndex)
+        {
+            SelectMotionSlotInternal(motionSlotIndex);
+        }
+
+        private void SelectMotionSlotInternal(int motionSlotIndex)
         {
             if (_pendingBlackoutSceneIndex >= 0)
                 return;
@@ -423,6 +459,9 @@ namespace VRGame.UI
 
         public void SetBpm(float bpm)
         {
+            if (IsManualControlLocked)
+                return;
+
             if (bpmGauge != null)
             {
                 bpmGauge.SetBpm(bpm, notify: true, snap: true);
@@ -435,10 +474,14 @@ namespace VRGame.UI
 
         /// <summary>
         /// Updates BPM and Animator MotionSpeed with continuous floating-point precision
-        /// (used by AutoTransitionController so smooth curve acceleration has zero 1-BPM stair-stepping).
+        /// (used by AutoTransitionController so smooth curve acceleration has zero 1-BPM stair-stepping
+        /// and updates Tab 0's BPM gauge needle and digital readout in real time even while manual input is locked).
         /// </summary>
-        public void SetBpmContinuous(float bpm)
+        public void SetBpmContinuous(float bpm, bool fromAutoTransition = false)
         {
+            if (IsManualControlLocked && !fromAutoTransition)
+                return;
+
             if (bpmGauge != null)
             {
                 bpmGauge.SetBpm(bpm, notify: true, snap: false);
@@ -522,13 +565,22 @@ namespace VRGame.UI
         {
             if (sceneButtons == null) return;
             int highlightedScene = _pendingBlackoutSceneIndex >= 0 ? _pendingBlackoutSceneIndex : ActiveSceneIndex;
+            bool locked = IsManualControlLocked;
             for (int i = 0; i < sceneButtons.Length; i++)
             {
                 bool active = i == highlightedScene;
                 SceneButtonRefs s = sceneButtons[i];
-                if (s.background != null) s.background.color = active ? buttonActiveBg : buttonInactiveBg;
-                if (s.border != null) s.border.color = active ? buttonActiveBorder : buttonInactiveBorder;
-                if (s.label != null) s.label.color = active ? buttonActiveText : buttonInactiveText;
+                if (s.button != null)
+                {
+                    ColorBlock cb = s.button.colors;
+                    cb.disabledColor = Color.white;
+                    s.button.colors = cb;
+                    s.button.interactable = !locked;
+                }
+                float dim = locked && !active ? 0.52f : 1f;
+                if (s.background != null) s.background.color = ScaleAlpha(active ? buttonActiveBg : buttonInactiveBg, dim);
+                if (s.border != null) s.border.color = ScaleAlpha(active ? buttonActiveBorder : buttonInactiveBorder, dim);
+                if (s.label != null) s.label.color = ScaleAlpha(active ? buttonActiveText : buttonInactiveText, dim);
             }
         }
 
@@ -551,16 +603,31 @@ namespace VRGame.UI
         private void RefreshMotionSelectionVisuals(int visibleCount)
         {
             if (motionButtons == null) return;
+            bool locked = IsManualControlLocked;
             for (int i = 0; i < motionButtons.Length; i++)
             {
                 if (i >= visibleCount) continue;
                 bool active = i == ActiveMotionSlotIndex;
                 MotionButtonRefs m = motionButtons[i];
-                if (m.background != null) m.background.color = active ? buttonActiveBg : buttonInactiveBg;
-                if (m.border != null) m.border.color = active ? buttonActiveBorder : buttonInactiveBorder;
-                if (m.label != null) m.label.color = active ? buttonActiveText : buttonInactiveText;
+                if (m.button != null)
+                {
+                    ColorBlock cb = m.button.colors;
+                    cb.disabledColor = Color.white;
+                    m.button.colors = cb;
+                    m.button.interactable = !locked;
+                }
+                float dim = locked && !active ? 0.52f : 1f;
+                if (m.background != null) m.background.color = ScaleAlpha(active ? buttonActiveBg : buttonInactiveBg, dim);
+                if (m.border != null) m.border.color = ScaleAlpha(active ? buttonActiveBorder : buttonInactiveBorder, dim);
+                if (m.label != null) m.label.color = ScaleAlpha(active ? buttonActiveText : buttonInactiveText, dim);
                 if (m.playIcon != null) m.playIcon.SetActive(active);
             }
+        }
+
+        private static Color ScaleAlpha(Color c, float factor)
+        {
+            c.a *= factor;
+            return c;
         }
 
         private void BindListeners()
