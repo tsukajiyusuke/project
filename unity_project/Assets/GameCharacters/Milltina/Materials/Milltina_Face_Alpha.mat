@@ -8,11 +8,10 @@ Material:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_Name: Milltina_Face_Alpha
-  m_Shader: {fileID: -7482078289662181024, guid: ba28babe03bc1a44e86fb19eb102273c, type: 3}
+  m_Shader: {fileID: 4800000, guid: 165365ab7100a044ca85fc8c33548a62, type: 3}
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
-  m_ValidKeywords:
-  - LILSSRT_FAKE_BOUNCE
+  m_ValidKeywords: []
   m_InvalidKeywords: []
   m_LightmapFlags: 4
   m_EnableInstancingVariants: 0
@@ -826,9 +825,9 @@ Material:
     - _GlitterParams2: {r: 0.25, g: 0, b: 0, a: 0}
     - _Keys: {r: 0, g: 0, b: 0, a: 0}
     - _LightDirectionOverride: {r: 0, g: 0.001, b: 0, a: 0}
-    - _LilSSRTAOColor: {r: 0.55, g: 0.34, b: 0.3, a: 1}
+    - _LilSSRTAOColor: {r: 0.55, g: 0.45, b: 0.44, a: 1}
     - _LilSSRTAOSecondaryColor: {r: 0, g: 0, b: 0, a: 1}
-    - _LilSSRTAOSingleColor: {r: 0.55, g: 0.34, b: 0.3, a: 1}
+    - _LilSSRTAOSingleColor: {r: 0.55, g: 0.45, b: 0.44, a: 1}
     - _LilSSRTAOTertiaryColor: {r: 0, g: 0, b: 0, a: 1}
     - _Main2ndDissolveColor: {r: 1, g: 1, b: 1, a: 1}
     - _Main2ndDissolveNoiseMask_ScrollRotate: {r: 0, g: 0, b: 0, a: 0}

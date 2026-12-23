@@ -1,4 +1,0 @@
-#if defined(LILSSRT_AO_TESSELLATION)
-    #undef LIL_TESSELLATION_INCLUDED
-    #include "../ssrt_tessellation.hlsl"
-#endif

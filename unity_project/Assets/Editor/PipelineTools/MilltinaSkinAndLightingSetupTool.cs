@@ -5,7 +5,6 @@ using System.Linq;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
-using VRProject.Playable;
 
 namespace VRGame.Editor.PipelineTools
 {
@@ -17,7 +16,7 @@ namespace VRGame.Editor.PipelineTools
         private const string LibreBodyMatPath = LibreSkinDir + "/milltina_material/milltina_body.mat";
         private const string LibreFaceMatPath = LibreSkinDir + "/milltina_material/milltina_face.mat";
 
-        private const string OriginalBodyTexPath = MilltinaMatDir + "/Texture/Milltina_Body.png";
+        private const string CompositedBodyTexPath = MilltinaMatDir + "/Texture/Milltina_Body_LibreComposited.png";
         private const string EyeColorMaskPath = MilltinaMatDir + "/Mask/Milltina_Eye_ColorMask.png";
         private const string FaceMatcapMaskPath = MilltinaMatDir + "/Mask/Milltina_Face_Matcap_Mask.png";
         private const string SolidWhiteTexPath = MilltinaMatDir + "/Mask/Milltina_SolidWhite4x4.png";
@@ -25,20 +24,14 @@ namespace VRGame.Editor.PipelineTools
         private const string LibreMatCap1Path = LibreSkinDir + "/matcap1.png";
         private const string LibreMatCap2Path = LibreSkinDir + "/matcap2.png";
 
-        private const string SsrtTexDir = "Assets/MeltzzZ/lilSSRT/Tex";
-        private const string RtPosXPath = SsrtTexDir + "/+X.renderTexture";
-        private const string RtNegXPath = SsrtTexDir + "/-X.renderTexture";
-        private const string RtPosZPath = SsrtTexDir + "/+Z.renderTexture";
-        private const string RtNegZPath = SsrtTexDir + "/-Z.renderTexture";
-        private const string RtNegYPath = SsrtTexDir + "/-Y.renderTexture";
+        // Proven URP-native shaders (eliminates BiRP lilSSRT 2x2 quad / non-MSAA depth jaggies completely)
+        private const string ShaderGpz = "GPZ/lilToon";
+        private const string ShaderLilOpaque = "lilToon";
+        private const string ShaderLilOpaqueOutline = "Hidden/lilToonOutline";
+        private const string ShaderLilTrans = "Hidden/lilToonTransparent";
+        private const string ShaderLilTransOutline = "Hidden/lilToonTransparentOutline";
 
-        private const string ShaderGpzSsrt = "GPZ_lilSSRT/lilToon";
-        private const string ShaderSsrtOpaque = "lilSSRT/RTAO/lilToon";
-        private const string ShaderSsrtOpaqueOutline = "Hidden/lilSSRT/RTAO/OpaqueOutline";
-        private const string ShaderSsrtTrans = "Hidden/lilSSRT/Transparent";
-        private const string ShaderSsrtTransOutline = "Hidden/lilSSRT/TransparentOutline";
-
-        [MenuItem("Tools/VR Pipeline/Apply Milltina LibreSkin + lilSSRT")]
+        [MenuItem("Tools/VR Pipeline/Apply Milltina LibreSkin (URP Clean)")]
         public static void ApplyInteractive()
         {
             ApplyAndVerify(diagnoseOnly: false);
@@ -63,7 +56,7 @@ namespace VRGame.Editor.PipelineTools
             var anim = milltina != null ? milltina.GetComponentInChildren<Animator>() : null;
             Transform head = anim != null && anim.isHuman ? anim.GetBoneTransform(HumanBodyBones.Head) : null;
             Transform neck = anim != null && anim.isHuman ? anim.GetBoneTransform(HumanBodyBones.Neck) : null;
-            Transform chest = anim != null && anim.isHuman ? anim.GetBoneTransform(HumanBodyBones.UpperChest) ?? anim.GetBoneTransform(HumanBodyBones.Chest) : null;
+            Transform chest = anim != null && anim.isHuman ? (anim.GetBoneTransform(HumanBodyBones.UpperChest) ?? anim.GetBoneTransform(HumanBodyBones.Chest)) : null;
 
             var rp = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline as UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset;
             EnsureTmpSdfMipmapsInPlace("Assets/UI/Fonts/NotoSansJP-Medium SDF.asset");
@@ -75,7 +68,7 @@ namespace VRGame.Editor.PipelineTools
                       $"qsAA={QualitySettings.antiAliasing} urp={(rp != null ? rp.name : "null")} urpMSAA={(rp != null ? rp.msaaSampleCount : -1)} " +
                       $"urpScale={(rp != null ? rp.renderScale : -1f):F2} tmpAtlasMips={fontMips} tmpAtlasSize={(medFont != null && medFont.atlasTexture != null ? medFont.atlasTexture.width : -1)}");
 
-            // RTX 50-series batchmode cam.Render() TDR guard + hide outfit/choker renderers temporarily so neck/chest samples bare skin!
+            // RTX 50-series batchmode cam.Render() TDR guard + hide non-skin renderers temporarily so neck/chest samples bare skin!
             float savedScale = rp != null ? rp.renderScale : 1f;
             var swappedMats = new List<(Material mat, Shader orig)>();
             var hiddenRenderers = new List<Renderer>();
@@ -116,12 +109,13 @@ namespace VRGame.Editor.PipelineTools
                 }
             }
 
-            // Render close-up front shot of Face + Neck + Upper Chest at 512x512
+            bool prevAsync = ShaderUtil.allowAsyncCompilation;
             var camGo = new GameObject("__DiagSkinCam");
             var rt = new RenderTexture(512, 512, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
             var tex = new Texture2D(512, 512, TextureFormat.RGBA32, false, false);
             try
             {
+                ShaderUtil.allowAsyncCompilation = false;
                 if (rp != null) rp.renderScale = 1.0f;
                 var cam = camGo.AddComponent<Camera>();
                 cam.clearFlags = CameraClearFlags.SolidColor;
@@ -129,14 +123,19 @@ namespace VRGame.Editor.PipelineTools
                 cam.fieldOfView = 22f;
                 cam.nearClipPlane = 0.05f;
                 cam.farClipPlane = 10f;
-                cam.cullingMask = ~(1 << 5); // exclude UI
+                cam.cullingMask = ~(1 << 5);
                 cam.allowMSAA = false;
 
-                Vector3 headPos = head != null ? head.position : new Vector3(0f, 1.35f, 0f);
-                Vector3 neckPos = neck != null ? neck.position : headPos + new Vector3(0f, -0.07f, 0f);
-                Vector3 chestPos = chest != null ? chest.position : headPos + new Vector3(0f, -0.18f, 0f);
-                Vector3 lookMid = (headPos + chestPos) * 0.5f;
-                camGo.transform.position = lookMid + new Vector3(0f, 0.02f, 0.85f);
+                Vector3 headPos = head != null ? head.position : new Vector3(0f, 1.02f, 0f);
+                Vector3 neckPos = neck != null ? neck.position : headPos + new Vector3(0f, -0.06f, 0f);
+                Vector3 chestPos = chest != null ? chest.position : neckPos + new Vector3(0f, -0.15f, 0f);
+                Vector3 headFwd = head != null ? head.forward : Vector3.forward;
+                headFwd.y = 0f;
+                if (headFwd.sqrMagnitude < 1e-4f) headFwd = Vector3.forward;
+                headFwd.Normalize();
+
+                Vector3 lookMid = Vector3.Lerp(headPos, neckPos, 0.5f);
+                camGo.transform.position = lookMid + headFwd * 0.75f + new Vector3(0f, 0.02f, 0f);
                 camGo.transform.LookAt(lookMid);
 
                 cam.targetTexture = rt;
@@ -149,17 +148,19 @@ namespace VRGame.Editor.PipelineTools
                 tex.Apply();
                 RenderTexture.active = prev;
 
-                SamplePatch(cam, tex, "Face_Forehead", headPos + new Vector3(0f, 0.085f, 0.09f));
-                SamplePatch(cam, tex, "Face_CheekL",   headPos + new Vector3(0.038f, 0.020f, 0.085f));
-                SamplePatch(cam, tex, "Face_Chin",     headPos + new Vector3(0f, -0.012f, 0.09f));
-                SamplePatch(cam, tex, "Body_NeckMid",  Vector3.Lerp(headPos, neckPos, 0.65f) + new Vector3(0f, 0f, 0.05f));
-                SamplePatch(cam, tex, "Body_NeckLow",  neckPos + new Vector3(0f, -0.015f, 0.06f));
-                SamplePatch(cam, tex, "Body_UpperChest", Vector3.Lerp(neckPos, chestPos, 0.55f) + new Vector3(0f, 0f, 0.09f));
+                Debug.Log($"SKIN_POSE_DIAG: headPos={headPos:F3} neckPos={neckPos:F3} chestPos={chestPos:F3} headFwd={headFwd:F3}");
+                SamplePatch(cam, tex, "Face_Forehead",   headPos + new Vector3(0f, 0.085f, 0f) + headFwd * 0.08f);
+                SamplePatch(cam, tex, "Face_CheekL",     headPos + Vector3.Cross(Vector3.up, headFwd) * 0.038f + new Vector3(0f, 0.020f, 0f) + headFwd * 0.075f);
+                SamplePatch(cam, tex, "Face_Chin",       headPos + new Vector3(0f, -0.010f, 0f) + headFwd * 0.085f);
+                SamplePatch(cam, tex, "Body_NeckMid",    Vector3.Lerp(headPos, neckPos, 0.65f) + headFwd * 0.045f);
+                SamplePatch(cam, tex, "Body_NeckLow",    neckPos + new Vector3(0f, -0.015f, 0f) + headFwd * 0.055f);
+                SamplePatch(cam, tex, "Body_UpperChest", Vector3.Lerp(neckPos, chestPos, 0.55f) + headFwd * 0.085f);
 
                 cam.targetTexture = null;
             }
             finally
             {
+                ShaderUtil.allowAsyncCompilation = prevAsync;
                 if (rp != null) rp.renderScale = savedScale;
                 foreach (var (smr, pf, po) in forcedSmrs)
                 {
@@ -187,8 +188,6 @@ namespace VRGame.Editor.PipelineTools
                 if (tex.mipmapCount <= 1)
                 {
                     Color32[] pixels = tex.GetPixels32();
-                    // Unity 6 Alpha8 does not build mipchains in Reinitialize unless RGBA32 or explicit format;
-                    // RGBA32 puts SDF distance in .a (which TextMeshPro/Distance Field samples via tex2D(_MainTex).a) AND generates full 12-level mipchain!
                     tex.Reinitialize(tex.width, tex.height, TextureFormat.RGBA32, hasMipMap: true);
                     tex.SetPixels32(pixels);
                     tex.Apply(updateMipmaps: true, makeNoLongerReadable: false);
@@ -231,49 +230,40 @@ namespace VRGame.Editor.PipelineTools
         private static bool ApplyAndVerify(bool diagnoseOnly)
         {
             var errors = new List<string>();
-            var notes = new List<string>();
 
             if (!diagnoseOnly)
             {
+                AssetDatabase.ImportAsset("Assets/suecideShop/GPZ/Core/Shader/Shaders/ltspass_opaque.lilcontainer", ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
+                AssetDatabase.ImportAsset("Assets/suecideShop/GPZ/Core/Shader/Shaders/lts.lilcontainer", ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
                 EnsureSolidWhiteTextureAsset();
                 ConfigureTextureImporters();
                 AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
             }
 
-            // Verify shaders exist and compile cleanly
-            var shGpzSsrt = Shader.Find(ShaderGpzSsrt);
-            var shSsrtOpaque = Shader.Find(ShaderSsrtOpaque);
-            var shSsrtO = Shader.Find(ShaderSsrtOpaqueOutline);
-            var shSsrtT = Shader.Find(ShaderSsrtTrans);
-            var shSsrtTO = Shader.Find(ShaderSsrtTransOutline);
+            var shGpz = Shader.Find(ShaderGpz);
+            var shLilOpaque = Shader.Find(ShaderLilOpaque);
+            var shLilO = Shader.Find(ShaderLilOpaqueOutline);
+            var shLilT = Shader.Find(ShaderLilTrans);
+            var shLilTO = Shader.Find(ShaderLilTransOutline);
 
-            CheckShader(shGpzSsrt, ShaderGpzSsrt, errors);
-            CheckShader(shSsrtOpaque, ShaderSsrtOpaque, errors);
-            CheckShader(shSsrtO, ShaderSsrtOpaqueOutline, errors);
-            CheckShader(shSsrtT, ShaderSsrtTrans, errors);
-            CheckShader(shSsrtTO, ShaderSsrtTransOutline, errors);
+            CheckShader(shGpz, ShaderGpz, errors);
+            CheckShader(shLilOpaque, ShaderLilOpaque, errors);
+            CheckShader(shLilO, ShaderLilOpaqueOutline, errors);
+            CheckShader(shLilT, ShaderLilTrans, errors);
+            CheckShader(shLilTO, ShaderLilTransOutline, errors);
 
-            // Load original body texture, eye color mask, face matcap mask, LibreSkin matcaps, and bounce RTs
-            var bodyTex = AssetDatabase.LoadAssetAtPath<Texture2D>(OriginalBodyTexPath);
+            var bodyTex = AssetDatabase.LoadAssetAtPath<Texture2D>(CompositedBodyTexPath);
             var eyeColorMask = AssetDatabase.LoadAssetAtPath<Texture2D>(EyeColorMaskPath);
             var faceMatcapMask = AssetDatabase.LoadAssetAtPath<Texture2D>(FaceMatcapMaskPath);
             var solidWhiteTex = AssetDatabase.LoadAssetAtPath<Texture2D>(SolidWhiteTexPath);
             var libreMatCap1 = AssetDatabase.LoadAssetAtPath<Texture2D>(LibreMatCap1Path);
             var libreMatCap2 = AssetDatabase.LoadAssetAtPath<Texture2D>(LibreMatCap2Path);
 
-            var rtPosX = AssetDatabase.LoadAssetAtPath<RenderTexture>(RtPosXPath);
-            var rtNegX = AssetDatabase.LoadAssetAtPath<RenderTexture>(RtNegXPath);
-            var rtPosZ = AssetDatabase.LoadAssetAtPath<RenderTexture>(RtPosZPath);
-            var rtNegZ = AssetDatabase.LoadAssetAtPath<RenderTexture>(RtNegZPath);
-            var rtNegY = AssetDatabase.LoadAssetAtPath<RenderTexture>(RtNegYPath);
-
-            if (bodyTex == null) errors.Add("Missing " + OriginalBodyTexPath);
+            if (bodyTex == null) errors.Add("Missing " + CompositedBodyTexPath);
             if (faceMatcapMask == null) errors.Add("Missing " + FaceMatcapMaskPath);
             if (solidWhiteTex == null) errors.Add("Missing " + SolidWhiteTexPath);
             if (libreMatCap1 == null) errors.Add("Missing " + LibreMatCap1Path);
             if (libreMatCap2 == null) errors.Add("Missing " + LibreMatCap2Path);
-            if (rtPosX == null || rtNegX == null || rtPosZ == null || rtNegZ == null || rtNegY == null)
-                errors.Add("Missing one or more lilSSRT bounce RenderTextures under " + SsrtTexDir);
 
             var libreBodyMat = AssetDatabase.LoadAssetAtPath<Material>(LibreBodyMatPath);
             var libreFaceMat = AssetDatabase.LoadAssetAtPath<Material>(LibreFaceMatPath);
@@ -296,36 +286,39 @@ namespace VRGame.Editor.PipelineTools
 
             if (errors.Count == 0 && !diagnoseOnly)
             {
-                // 1. Milltina_Body: GPZ + lilSSRT merged shader + libre_skinmaterial body + original Milltina_Body.png
-                // Disable GPZ duplicate screen-space AO/CS, disable _ShadowPostAO (prevents ミルティナAO.png from forcing dark 2nd shadow
-                // across sunlit neck/clavicle), soften _ShadowStrength/_Shadow2ndColor, and disable 1px micro-glitter shimmer.
-                matBody.shader = shGpzSsrt;
+                // 1. Milltina_Body: URP-native GPZ/lilToon + libre_skinmaterial + Multiply-composited Milltina_Body_LibreComposited.png
+                // Reduce excess skin redness via _MainTexHSVG saturation=0.56 + neutral-warm shadow/matcap/rim palette.
+                matBody.shader = shGpz;
                 CopyLibreSkinProperties(libreBodyMat, matBody, isFace: false);
                 matBody.SetTexture("_MainTex", bodyTex);
                 if (matBody.HasProperty("_BaseMap")) matBody.SetTexture("_BaseMap", bodyTex);
                 if (matBody.HasProperty("_BaseColorMap")) matBody.SetTexture("_BaseColorMap", bodyTex);
                 SetFloatIfPresent(matBody, "_GPZ_AOEnable", 0f);
                 SetFloatIfPresent(matBody, "_GPZ_CSEnable", 0f);
-                SetFloatIfPresent(matBody, "_ShadowPostAO", 0f);
-                SetFloatIfPresent(matBody, "_ShadowStrength", 0.72f);
-                SetColorIfPresent(matBody, "_ShadowColor", new Color(0.935f, 0.875f, 0.895f, 1f));
-                SetColorIfPresent(matBody, "_Shadow2ndColor", new Color(0.78f, 0.71f, 0.74f, 0.45f));
+                SetFloatIfPresent(matBody, "_BumpScale", 0.28f);
                 SetFloatIfPresent(matBody, "_UseGlitter", 0f);
-                ApplySsrtSettings(matBody, rtPosX, rtNegX, rtPosZ, rtNegZ, rtNegY,
-                    aoTint: new Color(0.58f, 0.38f, 0.35f, 1f),
-                    aoStrength: 0.75f, aoRadius: 0.008f, bounceStrength: 0.45f,
-                    aoMask: null, bounceMask: null);
-                SyncSsrtStandardKeywords(matBody);
+                if (matBody.HasProperty("_MainTexHSVG"))
+                    matBody.SetVector("_MainTexHSVG", new Vector4(0.008f, 0.56f, 1.01f, 1.00f));
+                SetColorIfPresent(matBody, "_Color", new Color(0.965f, 0.992f, 1.000f, 1f));
+                SetFloatIfPresent(matBody, "_ShadowPostAO", 0f);
+                SetFloatIfPresent(matBody, "_ShadowStrength", 0.68f);
+                SetColorIfPresent(matBody, "_ShadowColor", new Color(0.925f, 0.905f, 0.905f, 1f));
+                SetColorIfPresent(matBody, "_Shadow2ndColor", new Color(0.80f, 0.77f, 0.775f, 0.38f));
+                SetColorIfPresent(matBody, "_RimShadeColor", new Color(0.74f, 0.71f, 0.72f, 1f));
+                SetColorIfPresent(matBody, "_RimColor", new Color(0.88f, 0.86f, 0.87f, 1f));
+                SetColorIfPresent(matBody, "_MatCapColor", new Color(0.95f, 0.99f, 1.00f, 0.22f));
+                SetColorIfPresent(matBody, "_MatCap2ndColor", new Color(1.00f, 1.00f, 1.00f, 0.44f));
+                ClearLegacySsrtKeywords(matBody);
                 EditorUtility.SetDirty(matBody);
 
-                // 2. Milltina_Face: lilSSRT/RTAO/lilToon (no outline) + libre_skinmaterial face
-                // Match Body's rosy skin tone strictly on skin pixels using Milltina_Face_Matcap_Mask on _Main2ndBlendMask (Multiply)
-                // and _MatCapBlendMask/_MatCap2ndBlendMask so eyes, sclera, iris, brows, and mouth stay 100% pure & crisp!
+                // 2. Milltina_Face: official URP lilToon (no outline) + libre_skinmaterial face
+                // Match Body's reduced-redness ivory-peach tone strictly on skin pixels using Milltina_Face_Matcap_Mask
+                // while keeping _MainTexHSVG=(0,1,1,1) untouched for Tab 2 Eye Color and _Color=white for pure white sclera!
                 Texture prevFaceTex = matFace.GetTexture("_MainTex");
                 Texture prevEyeMask = matFace.HasProperty("_MainColorAdjustMask") ? matFace.GetTexture("_MainColorAdjustMask") : null;
                 if (prevEyeMask == null) prevEyeMask = eyeColorMask;
 
-                matFace.shader = shSsrtOpaque;
+                matFace.shader = shLilOpaque;
                 CopyLibreSkinProperties(libreFaceMat, matFace, isFace: true);
                 if (prevFaceTex != null)
                 {
@@ -336,21 +329,19 @@ namespace VRGame.Editor.PipelineTools
                 if (prevEyeMask != null && matFace.HasProperty("_MainColorAdjustMask"))
                     matFace.SetTexture("_MainColorAdjustMask", prevEyeMask);
 
-                // Keep _Color pure white so sclera & eye highlights stay 100% white; apply rosy neck-matching tint ONLY to masked face skin via Main2nd Multiply
-                // Use persistent SolidWhite4x4 asset (NEVER runtime Texture2D.whiteTexture, which serializes null/black in -nographics batchmode!)
                 SetColorIfPresent(matFace, "_Color", Color.white);
                 SetFloatIfPresent(matFace, "_UseMain2ndTex", 1f);
                 if (matFace.HasProperty("_Main2ndTex")) matFace.SetTexture("_Main2ndTex", solidWhiteTex);
                 if (matFace.HasProperty("_Main2ndBlendMask")) matFace.SetTexture("_Main2ndBlendMask", faceMatcapMask);
                 SetFloatIfPresent(matFace, "_Main2ndTexBlendMode", 3f); // Multiply
                 SetFloatIfPresent(matFace, "_Main2ndEnableLighting", 1f);
-                SetColorIfPresent(matFace, "_Color2nd", new Color(1.00f, 0.895f, 0.925f, 0.84f));
+                SetColorIfPresent(matFace, "_Color2nd", new Color(0.968f, 0.942f, 0.968f, 0.62f));
 
-                // Match Shadow, RimShade, and MatCap1/2 directly with Body
                 SetFloatIfPresent(matFace, "_ShadowPostAO", 0f);
-                SetFloatIfPresent(matFace, "_ShadowStrength", 0.72f);
-                SetColorIfPresent(matFace, "_ShadowColor", new Color(0.935f, 0.875f, 0.895f, 1f));
-                SetColorIfPresent(matFace, "_Shadow2ndColor", new Color(0.78f, 0.71f, 0.74f, 0.45f));
+                SetFloatIfPresent(matFace, "_ShadowStrength", 0.68f);
+                SetColorIfPresent(matFace, "_ShadowColor", new Color(0.925f, 0.905f, 0.905f, 1f));
+                SetColorIfPresent(matFace, "_Shadow2ndColor", new Color(0.80f, 0.77f, 0.775f, 0.38f));
+                SetColorIfPresent(matFace, "_RimShadeColor", new Color(0.74f, 0.71f, 0.72f, 1f));
                 SetFloatIfPresent(matFace, "_RimShadeBorder", 0.56f);
                 SetFloatIfPresent(matFace, "_RimShadeFresnelPower", 1.45f);
                 SetFloatIfPresent(matFace, "_RimShadeNormalStrength", 1.0f);
@@ -358,7 +349,7 @@ namespace VRGame.Editor.PipelineTools
                 SetFloatIfPresent(matFace, "_UseMatCap", 1f);
                 if (matFace.HasProperty("_MatCapTex")) matFace.SetTexture("_MatCapTex", libreMatCap1);
                 if (matFace.HasProperty("_MatCapBlendMask")) matFace.SetTexture("_MatCapBlendMask", faceMatcapMask);
-                SetColorIfPresent(matFace, "_MatCapColor", new Color(1f, 1f, 1f, 0.332f));
+                SetColorIfPresent(matFace, "_MatCapColor", new Color(0.95f, 0.99f, 1.00f, 0.22f));
                 SetFloatIfPresent(matFace, "_MatCapBlend", 1f);
                 SetFloatIfPresent(matFace, "_MatCapBlendMode", 3f); // Multiply
                 SetFloatIfPresent(matFace, "_MatCapLod", 8.43f);
@@ -371,7 +362,7 @@ namespace VRGame.Editor.PipelineTools
                 SetFloatIfPresent(matFace, "_UseMatCap2nd", 1f);
                 if (matFace.HasProperty("_MatCap2ndTex")) matFace.SetTexture("_MatCap2ndTex", libreMatCap2);
                 if (matFace.HasProperty("_MatCap2ndBlendMask")) matFace.SetTexture("_MatCap2ndBlendMask", faceMatcapMask);
-                SetColorIfPresent(matFace, "_MatCap2ndColor", new Color(1f, 1f, 1f, 0.48f));
+                SetColorIfPresent(matFace, "_MatCap2ndColor", new Color(1.00f, 1.00f, 1.00f, 0.44f));
                 SetFloatIfPresent(matFace, "_MatCap2ndBlend", 1f);
                 SetFloatIfPresent(matFace, "_MatCap2ndBlendMode", 2f); // Screen
                 SetFloatIfPresent(matFace, "_MatCap2ndMainStrength", 1f);
@@ -380,40 +371,23 @@ namespace VRGame.Editor.PipelineTools
                 SetFloatIfPresent(matFace, "_MatCap2ndVRParallaxStrength", 1f);
                 SetFloatIfPresent(matFace, "_MatCap2ndApplyTransparency", 1f);
 
-                ApplySsrtSettings(matFace, rtPosX, rtNegX, rtPosZ, rtNegZ, rtNegY,
-                    aoTint: new Color(0.58f, 0.38f, 0.35f, 1f),
-                    aoStrength: 0.75f, aoRadius: 0.008f, bounceStrength: 0.45f,
-                    aoMask: null, bounceMask: null);
-                SyncSsrtStandardKeywords(matFace);
+                ClearLegacySsrtKeywords(matFace);
                 EditorUtility.SetDirty(matFace);
 
-                // 3. Milltina_Face_Alpha: lilSSRT/Transparent (Fake Bounce only; disable RTAO raymarch on transparent overlays for RTX 50-series safety)
-                matFaceAlpha.shader = shSsrtT;
-                ApplySsrtSettings(matFaceAlpha, rtPosX, rtNegX, rtPosZ, rtNegZ, rtNegY,
-                    aoTint: new Color(0.55f, 0.34f, 0.30f, 1f),
-                    aoStrength: 0.0f, aoRadius: 0.007f, bounceStrength: 0.35f,
-                    aoMask: null, bounceMask: null, enableAo: false);
-                SyncSsrtStandardKeywords(matFaceAlpha);
-                EditorUtility.SetDirty(matFaceAlpha);
-
-                // 4. Hair & Costumes: lilSSRT/RTAO on opaque, Fake Bounce only on transparent hair tips
-                ApplyStandardSsrtMaterial(matHair, shSsrtO, rtPosX, rtNegX, rtPosZ, rtNegZ, rtNegY,
-                    new Color(0.32f, 0.25f, 0.28f, 1f), 0.85f, 0.008f, 0.40f, enableAo: true);
-                ApplyStandardSsrtMaterial(matHairAlpha, shSsrtTO, rtPosX, rtNegX, rtPosZ, rtNegZ, rtNegY,
-                    new Color(0.32f, 0.25f, 0.28f, 1f), 0.0f, 0.008f, 0.35f, enableAo: false);
-                ApplyStandardSsrtMaterial(matCostumeBlack, shSsrtO, rtPosX, rtNegX, rtPosZ, rtNegZ, rtNegY,
-                    new Color(0.18f, 0.18f, 0.20f, 1f), 0.85f, 0.009f, 0.35f);
-                ApplyStandardSsrtMaterial(matCostumeWhite, shSsrtO, rtPosX, rtNegX, rtPosZ, rtNegZ, rtNegY,
-                    new Color(0.45f, 0.45f, 0.50f, 1f), 0.85f, 0.009f, 0.40f);
+                // 3. Face_Alpha, Hair, Hair_Alpha, Costumes -> official URP lilToon shaders
+                RestoreStandardLilToonMaterial(matFaceAlpha, shLilT);
+                RestoreStandardLilToonMaterial(matHair, shLilO);
+                RestoreStandardLilToonMaterial(matHairAlpha, shLilTO);
+                RestoreStandardLilToonMaterial(matCostumeBlack, shLilO);
+                RestoreStandardLilToonMaterial(matCostumeWhite, shLilO);
 
                 AssetDatabase.SaveAssets();
 
-                // 5. Wire VRC-free 5-direction bounce camera rig in MilltinaPlayableScene
-                WireBounceRigInScene(rtPosX, rtNegX, rtPosZ, rtNegZ, rtNegY, errors, notes);
+                // 4. Clean any leftover LilSSRTBounceRig from MilltinaPlayableScene
+                RemoveLegacyBounceRigFromScene();
             }
 
-            // Verification pass (both apply and diagnoseOnly)
-            int rigCamCount = VerifySceneAndMaterials(matBody, matFace, matFaceAlpha, matHair, matHairAlpha, matCostumeBlack, matCostumeWhite, errors);
+            VerifyMaterials(matBody, matFace, matFaceAlpha, matHair, matHairAlpha, matCostumeBlack, matCostumeWhite, errors);
 
             bool ok = errors.Count == 0;
             string diag = $"SKIN_LIGHTING_DIAG: ok={ok} diagnoseOnly={diagnoseOnly} " +
@@ -421,14 +395,45 @@ namespace VRGame.Editor.PipelineTools
                           $"bodyMainTex={(matBody != null && matBody.GetTexture("_MainTex") != null ? matBody.GetTexture("_MainTex").name : "null")} " +
                           $"bodyGpzMask={(matBody != null && matBody.HasProperty("_GPZ_Mask") && matBody.GetTexture("_GPZ_Mask") != null)} " +
                           $"faceShader={(matFace?.shader != null ? matFace.shader.name : "null")} " +
-                          $"faceAoMask={(matFace != null && matFace.HasProperty("_LilSSRTAOMask") && matFace.GetTexture("_LilSSRTAOMask") != null)} " +
-                          $"faceBounceMask={(matFace != null && matFace.HasProperty("_FakeBounceMask") && matFace.GetTexture("_FakeBounceMask") != null)} " +
                           $"faceEyeMask={(matFace != null && matFace.HasProperty("_MainColorAdjustMask") && matFace.GetTexture("_MainColorAdjustMask") != null)} " +
-                          $"bounceRigCams={rigCamCount} errors={errors.Count}";
+                          $"errors={errors.Count}";
             Debug.Log(diag);
             foreach (var e in errors) Debug.LogError("SKIN_LIGHTING_ERR: " + e);
-            Debug.Log("RESULT_JSON: {\"ok\":" + (ok ? "true" : "false") + ",\"bounceRigCams\":" + rigCamCount + ",\"errors\":" + errors.Count + "}");
+            Debug.Log("RESULT_JSON: {\"ok\":" + (ok ? "true" : "false") + ",\"errors\":" + errors.Count + "}");
             return ok;
+        }
+
+        private static void RestoreStandardLilToonMaterial(Material mat, Shader shader)
+        {
+            if (mat == null || shader == null) return;
+            mat.shader = shader;
+            ClearLegacySsrtKeywords(mat);
+            EditorUtility.SetDirty(mat);
+        }
+
+        private static void ClearLegacySsrtKeywords(Material mat)
+        {
+            if (mat == null) return;
+            string[] kws =
+            {
+                "LILSSRT_EVAL_VERTEX", "LILSSRT_DYN_VERTEX_ONLY", "LILSSRT_DYN_ADAPTIVE_ONLY",
+                "LILSSRT_DYN_RTAO_ONLY", "LILSSRT_DYN_GTAO_ONLY", "LILSSRT_DYN_PATCH_ONLY",
+                "LILSSRT_AO_MASK", "LILSSRT_FAKE_BOUNCE", "LILSSRT_AO_DEBUG"
+            };
+            foreach (var kw in kws) mat.DisableKeyword(kw);
+        }
+
+        private static void RemoveLegacyBounceRigFromScene()
+        {
+            var scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            if (!scene.IsValid()) return;
+            var rigGo = GameObject.Find("LilSSRTBounceRig");
+            if (rigGo != null)
+            {
+                UnityEngine.Object.DestroyImmediate(rigGo);
+                EditorSceneManager.MarkSceneDirty(scene);
+                EditorSceneManager.SaveScene(scene);
+            }
         }
 
         private static void EnsureSolidWhiteTextureAsset()
@@ -449,17 +454,14 @@ namespace VRGame.Editor.PipelineTools
         private static void ConfigureTextureImporters()
         {
             ConfigureImporter(LibreNormalPath, TextureImporterType.NormalMap, srgb: false, maxSize: 4096);
+            ConfigureImporter(CompositedBodyTexPath, TextureImporterType.Default, srgb: true, maxSize: 4096);
             ConfigureHighQualityMilltinaTextures();
             EnsureHighQualityRenderingSettings();
         }
 
         private static void ConfigureHighQualityMilltinaTextures()
         {
-            string[] textureDirs =
-            {
-                MilltinaMatDir + "/Texture",
-                LibreSkinDir
-            };
+            string[] textureDirs = { MilltinaMatDir + "/Texture", LibreSkinDir };
             foreach (var dir in textureDirs)
             {
                 if (!AssetDatabase.IsValidFolder(dir)) continue;
@@ -473,7 +475,8 @@ namespace VRGame.Editor.PipelineTools
                     if (importer.filterMode != FilterMode.Trilinear) { importer.filterMode = FilterMode.Trilinear; dirty = true; }
                     if (importer.anisoLevel < 8) { importer.anisoLevel = 8; dirty = true; }
                     bool isSkinPrimary = path.EndsWith("/Milltina_Face.png", StringComparison.OrdinalIgnoreCase) ||
-                                         path.EndsWith("/Milltina_Body.png", StringComparison.OrdinalIgnoreCase);
+                                         path.EndsWith("/Milltina_Body.png", StringComparison.OrdinalIgnoreCase) ||
+                                         path.EndsWith("/Milltina_Body_LibreComposited.png", StringComparison.OrdinalIgnoreCase);
                     if (isSkinPrimary && importer.maxTextureSize < 4096) { importer.maxTextureSize = 4096; dirty = true; }
                     if (dirty) importer.SaveAndReimport();
                 }
@@ -482,13 +485,12 @@ namespace VRGame.Editor.PipelineTools
 
         private static void EnsureHighQualityRenderingSettings()
         {
-            // Upgrade Quality URP Config (PC / Editor Ultra) to 4x MSAA + 1.4x Supersampling (~2x pixel density, RTX 50-series TDR-safe!)
             var qualityUrp = AssetDatabase.LoadAssetAtPath<UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset>(
                 "Assets/Settings/Project Configuration/Quality URP Config.asset");
             if (qualityUrp != null)
             {
-                qualityUrp.msaaSampleCount = 4;
-                qualityUrp.renderScale = 1.4f;
+                qualityUrp.msaaSampleCount = 8;
+                qualityUrp.renderScale = 1.0f;
                 EditorUtility.SetDirty(qualityUrp);
                 UnityEngine.Rendering.GraphicsSettings.defaultRenderPipeline = qualityUrp;
             }
@@ -498,10 +500,10 @@ namespace VRGame.Editor.PipelineTools
             if (perfUrp != null)
             {
                 perfUrp.msaaSampleCount = 4;
+                perfUrp.renderScale = 1.0f;
                 EditorUtility.SetDirty(perfUrp);
             }
 
-            // Keep Editor/Standalone active quality level on Ultra (index 5 = Quality URP Config)
             string[] names = QualitySettings.names;
             for (int i = 0; i < names.Length; i++)
             {
@@ -557,7 +559,6 @@ namespace VRGame.Editor.PipelineTools
             var savedProps = so.FindProperty("m_SavedProperties");
             if (savedProps == null) return;
 
-            // Floats
             var floats = savedProps.FindPropertyRelative("m_Floats");
             if (floats != null)
             {
@@ -571,7 +572,6 @@ namespace VRGame.Editor.PipelineTools
                 }
             }
 
-            // Colors
             var colors = savedProps.FindPropertyRelative("m_Colors");
             if (colors != null)
             {
@@ -585,7 +585,6 @@ namespace VRGame.Editor.PipelineTools
                 }
             }
 
-            // Clear legacy skin/shading texture slots first so old Milltina textures do not linger when libre_skinmaterial leaves them null
             string[] clearableTexSlots =
             {
                 "_BumpMap", "_Bump2ndMap", "_Bump2ndScaleMask",
@@ -603,7 +602,6 @@ namespace VRGame.Editor.PipelineTools
                 if (dst.HasProperty(slot)) dst.SetTexture(slot, null);
             }
 
-            // Textures (explicitly clear stale legacy textures when source leaves them null or disabled)
             var texEnvs = savedProps.FindPropertyRelative("m_TexEnvs");
             if (texEnvs != null)
             {
@@ -645,121 +643,6 @@ namespace VRGame.Editor.PipelineTools
             return false;
         }
 
-        private static void ApplyStandardSsrtMaterial(
-            Material mat, Shader shader,
-            RenderTexture rtPosX, RenderTexture rtNegX, RenderTexture rtPosZ, RenderTexture rtNegZ, RenderTexture rtNegY,
-            Color aoTint, float aoStrength, float aoRadius, float bounceStrength, bool enableAo = true)
-        {
-            mat.shader = shader;
-            ApplySsrtSettings(mat, rtPosX, rtNegX, rtPosZ, rtNegZ, rtNegY, aoTint, aoStrength, aoRadius, bounceStrength, null, null, enableAo);
-            SyncSsrtStandardKeywords(mat);
-            EditorUtility.SetDirty(mat);
-        }
-
-        private static void ApplySsrtSettings(
-            Material mat,
-            RenderTexture rtPosX, RenderTexture rtNegX, RenderTexture rtPosZ, RenderTexture rtNegZ, RenderTexture rtNegY,
-            Color aoTint, float aoStrength, float aoRadius, float bounceStrength,
-            Texture2D aoMask, Texture2D bounceMask, bool enableAo = true)
-        {
-            SetFloatIfPresent(mat, "_LilSSRTAO", enableAo ? 1f : 0f);
-            SetFloatIfPresent(mat, "_LilSSRTAOAlgorithm", 0f); // RTAO
-            SetFloatIfPresent(mat, "_LilSSRTAOQuality", 2f);   // High
-            SetFloatIfPresent(mat, "_LilSSRTAOVertexTwoPhase", 0f);
-            SetFloatIfPresent(mat, "_LilSSRTAOVertexTessellation", 0f);
-            SetFloatIfPresent(mat, "_LilSSRTAOStrength", aoStrength);
-            SetFloatIfPresent(mat, "_LilSSRTAOContrast", 1.0f);
-            SetFloatIfPresent(mat, "_LilSSRTAORadius", aoRadius);
-            SetFloatIfPresent(mat, "_LilSSRTAODenoise", 1.0f);
-            SetFloatIfPresent(mat, "_LilSSRTAOSampleJitter", 0.12f);
-            SetFloatIfPresent(mat, "_LilSSRTAOUseBandColors", 0f);
-            SetColorIfPresent(mat, "_LilSSRTAOSingleColor", aoTint);
-            SetColorIfPresent(mat, "_LilSSRTAOColor", aoTint);
-            SetFloatIfPresent(mat, "_LilSSRTAOInvertMask", 0f);
-            SetFloatIfPresent(mat, "_LilSSRTAOMaskStrength", 1.0f);
-            if (mat.HasProperty("_LilSSRTAOMask"))
-                mat.SetTexture("_LilSSRTAOMask", aoMask);
-
-            SetFloatIfPresent(mat, "_FakeBounceLight", 1f);
-            SetFloatIfPresent(mat, "_FakeBouncePreventBlowout", 1f);
-            SetFloatIfPresent(mat, "_FakeBounceStrength", bounceStrength);
-            SetFloatIfPresent(mat, "_FakeBounceBlur", 2.0f);
-            SetFloatIfPresent(mat, "_FakeBounceBlendMode", 0f); // Add
-            SetFloatIfPresent(mat, "_FakeBouncePower", 1.5f);
-            SetFloatIfPresent(mat, "_FakeBounceNormalBlend", 0.5f);
-            SetColorIfPresent(mat, "_FakeBounceColor", Color.white);
-            SetFloatIfPresent(mat, "_FakeBounceInvertMask", 0f);
-            SetFloatIfPresent(mat, "_FakeBounceMaskStrength", 1.0f);
-            if (mat.HasProperty("_FakeBounceMask"))
-                mat.SetTexture("_FakeBounceMask", bounceMask);
-
-            if (mat.HasProperty("_FakeBounceTexRight")) mat.SetTexture("_FakeBounceTexRight", rtPosX);
-            if (mat.HasProperty("_FakeBounceTexLeft")) mat.SetTexture("_FakeBounceTexLeft", rtNegX);
-            if (mat.HasProperty("_FakeBounceTexFront")) mat.SetTexture("_FakeBounceTexFront", rtPosZ);
-            if (mat.HasProperty("_FakeBounceTexBack")) mat.SetTexture("_FakeBounceTexBack", rtNegZ);
-            if (mat.HasProperty("_FakeBounceTexDown")) mat.SetTexture("_FakeBounceTexDown", rtNegY);
-        }
-
-        private static void SyncSsrtStandardKeywords(Material mat)
-        {
-            if (mat == null) return;
-            bool aoOn = mat.HasProperty("_LilSSRTAO") && Mathf.RoundToInt(mat.GetFloat("_LilSSRTAO")) != 0;
-            bool hasAoMask = mat.HasProperty("_LilSSRTAOMask") && mat.GetTexture("_LilSSRTAOMask") != null;
-            bool bounceOn = mat.HasProperty("_FakeBounceLight") && Mathf.RoundToInt(mat.GetFloat("_FakeBounceLight")) != 0;
-            bool debugOn = mat.HasProperty("_LilSSRTAODebugMode") && Mathf.RoundToInt(mat.GetFloat("_LilSSRTAODebugMode")) != 0;
-            int alg = mat.HasProperty("_LilSSRTAOAlgorithm") ? Mathf.RoundToInt(mat.GetFloat("_LilSSRTAOAlgorithm")) : 0;
-
-            SetKw(mat, "LILSSRT_EVAL_VERTEX", false);
-            SetKw(mat, "LILSSRT_DYN_VERTEX_ONLY", false);
-            SetKw(mat, "LILSSRT_DYN_ADAPTIVE_ONLY", false);
-            SetKw(mat, "LILSSRT_DYN_RTAO_ONLY", aoOn && alg == 0);
-            SetKw(mat, "LILSSRT_DYN_GTAO_ONLY", aoOn && alg == 1);
-            SetKw(mat, "LILSSRT_DYN_PATCH_ONLY", aoOn && alg == 5);
-            SetKw(mat, "LILSSRT_AO_MASK", aoOn && hasAoMask);
-            SetKw(mat, "LILSSRT_FAKE_BOUNCE", bounceOn);
-            SetKw(mat, "LILSSRT_AO_DEBUG", debugOn);
-        }
-
-        private static void SetKw(Material mat, string kw, bool enabled)
-        {
-            if (enabled) mat.EnableKeyword(kw);
-            else mat.DisableKeyword(kw);
-        }
-
-        public static LilSSRTBounceCameraRig EnsureBounceRigInActiveScene(GameObject milltinaRoot)
-        {
-            if (milltinaRoot == null) return null;
-            var rtPosX = AssetDatabase.LoadAssetAtPath<RenderTexture>(RtPosXPath);
-            var rtNegX = AssetDatabase.LoadAssetAtPath<RenderTexture>(RtNegXPath);
-            var rtPosZ = AssetDatabase.LoadAssetAtPath<RenderTexture>(RtPosZPath);
-            var rtNegZ = AssetDatabase.LoadAssetAtPath<RenderTexture>(RtNegZPath);
-            var rtNegY = AssetDatabase.LoadAssetAtPath<RenderTexture>(RtNegYPath);
-            if (rtPosX == null || rtNegX == null || rtPosZ == null || rtNegZ == null || rtNegY == null)
-                return null;
-
-            var existingRig = UnityEngine.Object.FindFirstObjectByType<LilSSRTBounceCameraRig>(FindObjectsInactive.Include);
-            GameObject rigGo = existingRig != null ? existingRig.gameObject : new GameObject("LilSSRTBounceRig");
-            rigGo.name = "LilSSRTBounceRig";
-            var rig = rigGo.GetComponent<LilSSRTBounceCameraRig>();
-            if (rig == null) rig = rigGo.AddComponent<LilSSRTBounceCameraRig>();
-
-            var anim = milltinaRoot.GetComponentInChildren<Animator>();
-            Transform chest = anim != null && anim.isHuman ? anim.GetBoneTransform(HumanBodyBones.Chest) : null;
-            if (chest == null && anim != null && anim.isHuman)
-                chest = anim.GetBoneTransform(HumanBodyBones.Spine);
-            if (chest == null)
-                chest = milltinaRoot.transform;
-
-            rig.anchorTransform = chest;
-            rig.texPosX = rtPosX;
-            rig.texNegX = rtNegX;
-            rig.texPosZ = rtPosZ;
-            rig.texNegZ = rtNegZ;
-            rig.texNegY = rtNegY;
-            rig.EnsureCameras();
-            return rig;
-        }
-
         private static GameObject FindMilltinaRootInScene()
         {
             var go = GameObject.Find("Milltina_Playable") ?? GameObject.Find("Milltina_Base") ?? GameObject.Find("Milltina");
@@ -773,37 +656,7 @@ namespace VRGame.Editor.PipelineTools
             return anims.FirstOrDefault(a => a != null && a.isHuman)?.gameObject;
         }
 
-        private static void WireBounceRigInScene(
-            RenderTexture rtPosX, RenderTexture rtNegX, RenderTexture rtPosZ, RenderTexture rtNegZ, RenderTexture rtNegY,
-            List<string> errors, List<string> notes)
-        {
-            var scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
-            if (!scene.IsValid())
-            {
-                errors.Add("Could not open scene: " + ScenePath);
-                return;
-            }
-
-            var milltina = FindMilltinaRootInScene();
-            if (milltina == null)
-            {
-                errors.Add("Could not find Milltina GameObject in " + ScenePath);
-                return;
-            }
-
-            var rig = EnsureBounceRigInActiveScene(milltina);
-            if (rig == null)
-            {
-                errors.Add("Failed to wire LilSSRTBounceRig in " + ScenePath);
-                return;
-            }
-
-            EditorSceneManager.MarkSceneDirty(scene);
-            EditorSceneManager.SaveScene(scene);
-            notes.Add("Wired LilSSRTBounceRig for " + milltina.name + " anchored to " + (rig.anchorTransform != null ? rig.anchorTransform.name : "null"));
-        }
-
-        private static int VerifySceneAndMaterials(
+        private static void VerifyMaterials(
             Material matBody, Material matFace, Material matFaceAlpha,
             Material matHair, Material matHairAlpha, Material matCostumeBlack, Material matCostumeWhite,
             List<string> errors)
@@ -815,34 +668,23 @@ namespace VRGame.Editor.PipelineTools
                 if (m.shader == null) { errors.Add(m.name + ": shader is null"); continue; }
                 if (!m.shader.isSupported || ShaderUtil.ShaderHasError(m.shader))
                     errors.Add(m.name + ": shader error or unsupported (" + m.shader.name + ")");
-                bool isTransparentOverlay = (m == matFaceAlpha || m == matHairAlpha);
-                if (!isTransparentOverlay && m.GetFloat("_LilSSRTAO") < 0.5f)
-                    errors.Add(m.name + ": _LilSSRTAO not enabled");
-                if (m.GetFloat("_FakeBounceLight") < 0.5f || !m.IsKeywordEnabled("LILSSRT_FAKE_BOUNCE"))
-                    errors.Add(m.name + ": FakeBounce not enabled or keyword missing");
-                if (m.GetTexture("_FakeBounceTexRight") == null || m.GetTexture("_FakeBounceTexDown") == null)
-                    errors.Add(m.name + ": FakeBounce RenderTextures missing");
             }
 
             if (matBody != null)
             {
-                if (matBody.shader == null || matBody.shader.name != ShaderGpzSsrt)
+                if (matBody.shader == null || matBody.shader.name != ShaderGpz)
                     errors.Add("Milltina_Body shader mismatch: " + (matBody.shader != null ? matBody.shader.name : "null"));
-                if (matBody.GetTexture("_MainTex") == null || matBody.GetTexture("_MainTex").name != "Milltina_Body")
-                    errors.Add("Milltina_Body _MainTex is not original Milltina_Body");
+                if (matBody.GetTexture("_MainTex") == null || matBody.GetTexture("_MainTex").name != "Milltina_Body_LibreComposited")
+                    errors.Add("Milltina_Body _MainTex is not Milltina_Body_LibreComposited");
                 if (!matBody.HasProperty("_GPZ_Mask") || matBody.GetTexture("_GPZ_Mask") == null)
                     errors.Add("Milltina_Body lost _GPZ_Mask");
                 if (matBody.GetTexture("_BumpMap") == null || matBody.GetTexture("_MatCapTex") == null || matBody.GetTexture("_ShadowBorderMask") == null)
                     errors.Add("Milltina_Body missing LibreSkin texture (_BumpMap/_MatCapTex/_ShadowBorderMask)");
-                if (matBody.HasProperty("_GPZ_AOEnable") && matBody.GetFloat("_GPZ_AOEnable") > 0.5f)
-                    errors.Add("Milltina_Body still has duplicate _GPZ_AOEnable=1");
-                if (matBody.HasProperty("_GPZ_CSEnable") && matBody.GetFloat("_GPZ_CSEnable") > 0.5f)
-                    errors.Add("Milltina_Body still has duplicate _GPZ_CSEnable=1");
             }
 
             if (matFace != null)
             {
-                if (matFace.shader == null || matFace.shader.name != ShaderSsrtOpaque)
+                if (matFace.shader == null || matFace.shader.name != ShaderLilOpaque)
                     errors.Add("Milltina_Face shader mismatch: " + (matFace.shader != null ? matFace.shader.name : "null"));
                 if (matFace.GetTexture("_SmoothnessTex") == null || matFace.GetTexture("_SmoothnessTex").name != "noiz")
                     errors.Add("Milltina_Face missing LibreSkin _SmoothnessTex (noiz)");
@@ -850,32 +692,9 @@ namespace VRGame.Editor.PipelineTools
                     errors.Add("Milltina_Face missing skin-masked MatCap1");
                 if (matFace.GetFloat("_UseMatCap2nd") < 0.5f || matFace.GetTexture("_MatCap2ndTex") == null || matFace.GetTexture("_MatCap2ndBlendMask") == null)
                     errors.Add("Milltina_Face missing skin-masked MatCap2");
-                if (matFace.GetTexture("_LilSSRTAOMask") != null || matFace.IsKeywordEnabled("LILSSRT_AO_MASK"))
-                    errors.Add("Milltina_Face still has _LilSSRTAOMask or LILSSRT_AO_MASK enabled");
-                if (matFace.GetTexture("_FakeBounceMask") != null)
-                    errors.Add("Milltina_Face still has _FakeBounceMask assigned");
                 if (!matFace.HasProperty("_MainColorAdjustMask") || matFace.GetTexture("_MainColorAdjustMask") == null)
                     errors.Add("Milltina_Face lost Tab 2 Eye Color Mask (_MainColorAdjustMask)");
             }
-
-            var scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
-            int camCount = 0;
-            if (scene.IsValid())
-            {
-                var rigs = UnityEngine.Object.FindObjectsByType<LilSSRTBounceCameraRig>(FindObjectsInactive.Include, FindObjectsSortMode.None);
-                if (rigs.Length != 1)
-                {
-                    errors.Add("Expected 1 LilSSRTBounceCameraRig in scene, found " + rigs.Length);
-                }
-                else
-                {
-                    var rig = rigs[0];
-                    camCount = rig.DirectionCameras != null ? rig.DirectionCameras.Count(c => c != null && c.targetTexture != null) : 0;
-                    if (camCount != 5) errors.Add("LilSSRTBounceCameraRig valid camera count != 5: " + camCount);
-                    if (rig.anchorTransform == null) errors.Add("LilSSRTBounceCameraRig anchorTransform is null");
-                }
-            }
-            return camCount;
         }
 
         private static void SetFloatIfPresent(Material mat, string name, float val)

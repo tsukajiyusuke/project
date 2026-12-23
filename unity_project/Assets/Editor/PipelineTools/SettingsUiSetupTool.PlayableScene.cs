@@ -157,9 +157,6 @@ namespace VRGame.Editor.PipelineTools
                     charSmrs[i].updateWhenOffscreen = true;
             }
 
-            // Wire VRC-free 5-direction 16x16 bounce-light rig for lilSSRT Fake Bounce Light if present
-            MilltinaSkinAndLightingSetupTool.EnsureBounceRigInActiveScene(characterGo);
-
             // 4. Official OpenXR + XRI 3.5.1 Rig (VR + Desktop PC Hybrid)
             GameObject xrRootGo = (GameObject)PrefabUtility.InstantiatePrefab(xrPrefab);
             xrRootGo.name = "XR_Origin_HybridRig";
@@ -180,32 +177,13 @@ namespace VRGame.Editor.PipelineTools
             }
             // Tight near clip plane prevents close-up VR/PC partner POV from slicing nearby hair/face meshes
             mainCam.nearClipPlane = 0.02f;
-            // Enable 4x MSAA + SMAA High post-process AA to eliminate polygon, alpha hair, specular, and UI jaggies
+            // Pure direct-to-backbuffer 8x Hardware MSAA at 1.0x native pixel scale (no intermediate post-process blit or fractional rescale)
             mainCam.allowMSAA = true;
             var urpCamData = mainCam.GetComponent<UniversalAdditionalCameraData>();
             if (urpCamData == null)
                 urpCamData = mainCam.gameObject.AddComponent<UniversalAdditionalCameraData>();
-            urpCamData.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
-            urpCamData.antialiasingQuality = AntialiasingQuality.High;
-            urpCamData.renderPostProcessing = true;
-
-            // Create dedicated URP Overlay Camera for Layer 5 (UI) so PC fixed UI renders inside URP's 1.5x Supersampled + 8x MSAA + SMAA stack!
-            var uiCamGo = new GameObject("UIOverlayCamera");
-            uiCamGo.transform.SetParent(mainCam.transform, false);
-            var uiOverlayCam = uiCamGo.AddComponent<Camera>();
-            uiOverlayCam.orthographic = true;
-            uiOverlayCam.orthographicSize = 5f;
-            uiOverlayCam.nearClipPlane = 0.01f;
-            uiOverlayCam.farClipPlane = 100f;
-            uiOverlayCam.cullingMask = 1 << 5; // UI layer only
-            uiOverlayCam.allowMSAA = true;
-            uiOverlayCam.allowHDR = false;
-            var uiOverlayData = uiCamGo.AddComponent<UniversalAdditionalCameraData>();
-            uiOverlayData.renderType = CameraRenderType.Overlay;
-            uiOverlayData.renderPostProcessing = false;
-            uiOverlayData.renderShadows = false;
-            if (!urpCamData.cameraStack.Contains(uiOverlayCam))
-                urpCamData.cameraStack.Add(uiOverlayCam);
+            urpCamData.antialiasing = AntialiasingMode.None;
+            urpCamData.renderPostProcessing = false;
 
             // Ensure non-VR Desktop PC camera control on Main Camera (auto-dormant when XR is active)
             var orbitRig = mainCam.GetComponent<DesktopOrbitCameraRig>();
@@ -228,9 +206,6 @@ namespace VRGame.Editor.PipelineTools
             var menuCtrl = uiGo.GetComponent<SettingsMenuController>();
             if (menuCtrl == null)
                 throw new InvalidOperationException("SettingsMenuController missing on SettingsMenuUI prefab.");
-            var inputPlaceSetup = uiGo.GetComponent<SettingsMenuInputAndPlacement>();
-            if (inputPlaceSetup != null)
-                inputPlaceSetup.SetUiOverlayCamera(uiOverlayCam);
 
             // 6. Deterministic Late SpringBone Driver [11800] (runs AFTER Partner Controllers [11400..11435] & HandRig [11500], BEFORE SoftBody [12000])
             if (characterGo.GetComponent<VrmSpringBoneLateDriver>() == null)
@@ -860,8 +835,7 @@ namespace VRGame.Editor.PipelineTools
                 var mainPanelRt = uiCanvas.transform.Find("MainPanel") as RectTransform;
                 var gripObj = uiCanvas.transform.Find("MainPanel/TopGripBar")?.gameObject;
                 pcLeftLargeUiOk =
-                    (uiCanvas.renderMode == RenderMode.ScreenSpaceOverlay ||
-                     (uiCanvas.renderMode == RenderMode.ScreenSpaceCamera && uiCanvas.worldCamera != null)) &&
+                    uiCanvas.renderMode == RenderMode.ScreenSpaceOverlay &&
                     mainPanelRt != null &&
                     Mathf.Approximately(mainPanelRt.anchorMin.x, 0f) &&
                     Mathf.Approximately(mainPanelRt.anchorMax.x, 0f) &&
