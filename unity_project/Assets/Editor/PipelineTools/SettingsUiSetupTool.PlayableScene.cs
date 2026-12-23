@@ -9,6 +9,7 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using VRM;
@@ -179,6 +180,14 @@ namespace VRGame.Editor.PipelineTools
             }
             // Tight near clip plane prevents close-up VR/PC partner POV from slicing nearby hair/face meshes
             mainCam.nearClipPlane = 0.02f;
+            // Enable 4x MSAA + SMAA High post-process AA to eliminate polygon, alpha hair, specular, and UI jaggies
+            mainCam.allowMSAA = true;
+            var urpCamData = mainCam.GetComponent<UniversalAdditionalCameraData>();
+            if (urpCamData == null)
+                urpCamData = mainCam.gameObject.AddComponent<UniversalAdditionalCameraData>();
+            urpCamData.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
+            urpCamData.antialiasingQuality = AntialiasingQuality.High;
+            urpCamData.renderPostProcessing = true;
 
             // Ensure non-VR Desktop PC camera control on Main Camera (auto-dormant when XR is active)
             var orbitRig = mainCam.GetComponent<DesktopOrbitCameraRig>();

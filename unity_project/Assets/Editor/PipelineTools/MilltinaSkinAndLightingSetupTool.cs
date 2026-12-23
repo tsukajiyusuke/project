@@ -240,6 +240,50 @@ namespace VRGame.Editor.PipelineTools
         private static void ConfigureTextureImporters()
         {
             ConfigureImporter(LibreNormalPath, TextureImporterType.NormalMap, srgb: false, maxSize: 4096);
+            ConfigureHighQualityMilltinaTextures();
+            EnsureHighQualityRenderingSettings();
+        }
+
+        private static void ConfigureHighQualityMilltinaTextures()
+        {
+            string[] textureDirs =
+            {
+                MilltinaMatDir + "/Texture",
+                LibreSkinDir
+            };
+            foreach (var dir in textureDirs)
+            {
+                if (!AssetDatabase.IsValidFolder(dir)) continue;
+                string[] guids = AssetDatabase.FindAssets("t:Texture2D", new[] { dir });
+                foreach (var g in guids)
+                {
+                    string path = AssetDatabase.GUIDToAssetPath(g);
+                    var importer = AssetImporter.GetAtPath(path) as TextureImporter;
+                    if (importer == null) continue;
+                    bool dirty = false;
+                    if (importer.filterMode != FilterMode.Trilinear) { importer.filterMode = FilterMode.Trilinear; dirty = true; }
+                    if (importer.anisoLevel < 8) { importer.anisoLevel = 8; dirty = true; }
+                    bool isSkinPrimary = path.EndsWith("/Milltina_Face.png", StringComparison.OrdinalIgnoreCase) ||
+                                         path.EndsWith("/Milltina_Body.png", StringComparison.OrdinalIgnoreCase);
+                    if (isSkinPrimary && importer.maxTextureSize < 4096) { importer.maxTextureSize = 4096; dirty = true; }
+                    if (dirty) importer.SaveAndReimport();
+                }
+            }
+        }
+
+        private static void EnsureHighQualityRenderingSettings()
+        {
+            // Keep Editor/Standalone active quality level on Ultra (index 5 = Quality URP Config, 4x MSAA, 10m shadows)
+            string[] names = QualitySettings.names;
+            for (int i = 0; i < names.Length; i++)
+            {
+                if (string.Equals(names[i], "Ultra", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (QualitySettings.GetQualityLevel() != i)
+                        QualitySettings.SetQualityLevel(i, applyExpensiveChanges: true);
+                    break;
+                }
+            }
         }
 
         private static void ConfigureImporter(string path, TextureImporterType type, bool srgb, int maxSize)

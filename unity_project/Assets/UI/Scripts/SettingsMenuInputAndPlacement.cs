@@ -34,8 +34,8 @@ namespace VRGame.UI
         [Header("PC Fixed Screen-Space Overlay Layout (No Grip Bar, Large Left-Docked)")]
         [SerializeField] private bool useFixedOverlayInPcMode = true;
         [SerializeField] private Vector2 pcReferenceResolution = new Vector2(1920f, 1080f);
-        [SerializeField] private float pcPanelScale = 0.85f;
-        [SerializeField] private Vector2 pcLeftCenterMargin = new Vector2(36f, 0f);
+        [SerializeField] private float pcPanelScale = 0.95f;
+        [SerializeField] private Vector2 pcLeftCenterMargin = new Vector2(28f, 0f);
 
         [Header("Footer Hint UI")]
         [SerializeField] private TMP_Text footerBadgeText;
@@ -182,7 +182,7 @@ namespace VRGame.UI
                 if (targetCanvasScaler != null)
                 {
                     targetCanvasScaler.uiScaleMode = CanvasScaler.ScaleMode.ConstantPixelSize;
-                    targetCanvasScaler.dynamicPixelsPerUnit = 2f;
+                    targetCanvasScaler.dynamicPixelsPerUnit = 4f;
                 }
 
                 if (canvasRt != null)

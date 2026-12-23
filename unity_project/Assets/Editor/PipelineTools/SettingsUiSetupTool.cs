@@ -292,8 +292,8 @@ namespace VRGame.Editor.PipelineTools
 
             TMP_FontAsset fontAsset = TMP_FontAsset.CreateFontAsset(
                 srcFont,
-                samplingPointSize: 54,
-                atlasPadding: 6,
+                samplingPointSize: 80,
+                atlasPadding: 8,
                 renderMode: GlyphRenderMode.SDFAA,
                 atlasWidth: 2048,
                 atlasHeight: 2048,
@@ -314,7 +314,11 @@ namespace VRGame.Editor.PipelineTools
                 sdfShader = Shader.Find("TextMeshPro/Mobile/Distance Field");
 
             if (fontAsset.material != null && sdfShader != null)
+            {
                 fontAsset.material.shader = sdfShader;
+                if (fontAsset.material.HasProperty("_Sharpness"))
+                    fontAsset.material.SetFloat("_Sharpness", 0.25f);
+            }
 
             AssetDatabase.CreateAsset(fontAsset, outputAssetPath);
 
@@ -325,6 +329,8 @@ namespace VRGame.Editor.PipelineTools
                     Texture2D tex = fontAsset.atlasTextures[i];
                     if (tex == null) continue;
                     tex.name = $"{fontAsset.name} Atlas {i}";
+                    tex.filterMode = FilterMode.Trilinear;
+                    tex.anisoLevel = 8;
                     AssetDatabase.AddObjectToAsset(tex, fontAsset);
                 }
             }
@@ -633,9 +639,11 @@ namespace VRGame.Editor.PipelineTools
                 importer.spriteImportMode = SpriteImportMode.Single;
                 importer.spritePixelsPerUnit = 100f;
                 importer.spriteBorder = spriteBorder;
-                importer.mipmapEnabled = false;
+                importer.mipmapEnabled = true;
+                importer.mipMapBias = -0.35f;
                 importer.alphaIsTransparency = true;
-                importer.filterMode = FilterMode.Bilinear;
+                importer.filterMode = FilterMode.Trilinear;
+                importer.anisoLevel = 8;
                 importer.textureCompression = TextureImporterCompression.Uncompressed;
 
                 var settings = new TextureImporterSettings();
@@ -743,7 +751,7 @@ namespace VRGame.Editor.PipelineTools
                 canvas.sortingOrder = 50;
 
                 CanvasScaler scaler = canvasGo.GetComponent<CanvasScaler>();
-                scaler.dynamicPixelsPerUnit = 2f;
+                scaler.dynamicPixelsPerUnit = 4f;
 
                 RectTransform canvasRt = canvasGo.GetComponent<RectTransform>();
                 canvasRt.sizeDelta = new Vector2(1120f, 748f);
@@ -1380,6 +1388,7 @@ namespace VRGame.Editor.PipelineTools
             tmp.alignment = alignment;
             tmp.color = color;
             tmp.textWrappingMode = TextWrappingModes.NoWrap;
+            tmp.extraPadding = true;
             tmp.raycastTarget = false;
             return tmp;
         }
