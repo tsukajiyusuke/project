@@ -8,10 +8,13 @@ Material:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_Name: Milltina_Face
-  m_Shader: {fileID: 4800000, guid: efa77a80ca0344749b4f19fdd5891cbe, type: 3}
+  m_Shader: {fileID: -7482078289662181024, guid: 93b26bce99a542e6885d25191928c94c, type: 3}
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
-  m_ValidKeywords: []
+  m_ValidKeywords:
+  - LILSSRT_AO_MASK
+  - LILSSRT_DYN_RTAO_ONLY
+  - LILSSRT_FAKE_BOUNCE
   m_InvalidKeywords: []
   m_LightmapFlags: 4
   m_EnableInstancingVariants: 0
@@ -120,12 +123,40 @@ Material:
         m_Texture: {fileID: 0}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
+    - _FakeBounceMask:
+        m_Texture: {fileID: 2800000, guid: a68c394e247760842b99611fa22818a1, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _FakeBounceTexBack:
+        m_Texture: {fileID: 8400000, guid: 62d8cc838efccb748855d34365c3b7cc, type: 2}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _FakeBounceTexDown:
+        m_Texture: {fileID: 8400000, guid: 1debebdbd9bacb94c951cf452d26ead1, type: 2}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _FakeBounceTexFront:
+        m_Texture: {fileID: 8400000, guid: 66c3609c3bf5d9b418d8f430c2d17593, type: 2}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _FakeBounceTexLeft:
+        m_Texture: {fileID: 8400000, guid: 3963964ab41c015449552af96702f577, type: 2}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _FakeBounceTexRight:
+        m_Texture: {fileID: 8400000, guid: 84d0ca9a7660b54469ade3209b011bce, type: 2}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     - _GlitterColorTex:
         m_Texture: {fileID: 0}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _GlitterShapeTex:
         m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _LilSSRTAOMask:
+        m_Texture: {fileID: 2800000, guid: bcbcbb2755dd4cb4fa86b4001ba6a60f, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _Main2ndBlendMask:
@@ -161,7 +192,7 @@ Material:
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _MainColorAdjustMask:
-        m_Texture: {fileID: 0}
+        m_Texture: {fileID: 2800000, guid: 847afd30ce5c6d146afc52b89b4f8009, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _MainGradationTex:
@@ -265,7 +296,7 @@ Material:
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _SmoothnessTex:
-        m_Texture: {fileID: 0}
+        m_Texture: {fileID: 2800000, guid: 4050ff176218e7748bbd8b5641dc42b4, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _TriMask:
@@ -312,8 +343,8 @@ Material:
     - _AudioLinkVertexUVMode: 1
     - _BackfaceForceShadow: 0
     - _BacklightBackfaceMask: 1
-    - _BacklightBlur: 0.05
-    - _BacklightBorder: 0.35
+    - _BacklightBlur: 0.405
+    - _BacklightBorder: 0.627
     - _BacklightDirectivity: 5
     - _BacklightMainStrength: 0
     - _BacklightNormalStrength: 1
@@ -358,7 +389,7 @@ Material:
     - _BlendOpFA: 4
     - _Bump2ndMap_UVMode: 0
     - _Bump2ndScale: 1
-    - _BumpScale: -1
+    - _BumpScale: 1
     - _ColorMask: 15
     - _Cull: 2
     - _Cutoff: 0.5
@@ -390,7 +421,16 @@ Material:
     - _EmissionUseGrad: 0
     - _EnvRimBlur: 0.35
     - _EnvRimBorder: 3
-    - _FlipNormal: 1
+    - _FakeBounceBlendMode: 0
+    - _FakeBounceBlur: 2
+    - _FakeBounceInvertMask: 0
+    - _FakeBounceLight: 1
+    - _FakeBounceMaskStrength: 1
+    - _FakeBounceNormalBlend: 0.5
+    - _FakeBouncePower: 1.5
+    - _FakeBouncePreventBlowout: 1
+    - _FakeBounceStrength: 0.45
+    - _FlipNormal: 0
     - _GSAAStrength: 0
     - _GlitterAngleRandomize: 0
     - _GlitterApplyShape: 0
@@ -402,10 +442,10 @@ Material:
     - _GlitterNormalStrength: 1
     - _GlitterPostContrast: 1
     - _GlitterScaleRandomize: 0
-    - _GlitterSensitivity: 0.25
+    - _GlitterSensitivity: 249.99998
     - _GlitterShadowMask: 0
     - _GlitterUVMode: 0
-    - _GlitterVRParallaxStrength: 1
+    - _GlitterVRParallaxStrength: 0
     - _GlossMapScale: 1
     - _Glossiness: 0.5
     - _GlossyReflections: 1
@@ -441,11 +481,59 @@ Material:
     - _Invisible: 0
     - _LightMaxLimit: 1
     - _LightMinLimit: 0.05
+    - _LilSSRTAO: 1
+    - _LilSSRTAOAlgorithm: 0
+    - _LilSSRTAOContrast: 1
+    - _LilSSRTAODebugMode: 0
+    - _LilSSRTAODenoise: 1
+    - _LilSSRTAODepthBias: 0.005
+    - _LilSSRTAODepthReject: 0.5
+    - _LilSSRTAODistanceFadeMax: 10
+    - _LilSSRTAODistanceFadeMin: 7
+    - _LilSSRTAODualRadius: 0
+    - _LilSSRTAODynSupport: 0
+    - _LilSSRTAOFOV: 60
+    - _LilSSRTAOFOVAdjust: 1
+    - _LilSSRTAOHitSpread: 0.35
+    - _LilSSRTAOInvertMask: 0
+    - _LilSSRTAOJitter: 0.65
+    - _LilSSRTAOMaskStrength: 1
+    - _LilSSRTAOMenuAlgorithm: 0
+    - _LilSSRTAOMenuOff: 0
+    - _LilSSRTAOMenuQuality: 0
+    - _LilSSRTAOMenuRadius: 0
+    - _LilSSRTAOMenuStrength: 0
+    - _LilSSRTAOMinOccluderHeight: 0.0035
+    - _LilSSRTAONearRadius: 0.005
+    - _LilSSRTAONearStrength: 1
+    - _LilSSRTAONoiseStability: 0.5
+    - _LilSSRTAOQuality: 2
+    - _LilSSRTAORadius: 0.007
+    - _LilSSRTAOSampleJitter: 0.12
+    - _LilSSRTAOSamples: 20
+    - _LilSSRTAOSecondaryRadius: 0.015
+    - _LilSSRTAOSecondaryStrength: 1
+    - _LilSSRTAOSpread: 0.25
+    - _LilSSRTAOStrength: 0.9
+    - _LilSSRTAOTertiaryRadius: 0.04
+    - _LilSSRTAOTertiaryStrength: 1
+    - _LilSSRTAOUseBandColors: 0
+    - _LilSSRTAOVariantVersion: 4
+    - _LilSSRTAOVertexTessellation: 0
+    - _LilSSRTAOVertexTwoPhase: 1
+    - _LilSSRTPatchReferenceMode: 3
+    - _LilSSRTSSRTAOHitMode: 0
+    - _LilSSRTSSRTAOIntensity: 1
+    - _LilSSRTSSRTAORays: 4
+    - _LilSSRTSSRTAOSteps: 6
+    - _LilSSRTSSRTAOThickness: 0.015
+    - _LilSSRTSSRTAOTransparentReduce: 1
+    - _LilSSRTXeGTAOSlices: 2
     - _Main2ndDissolveNoiseStrength: 0.1
     - _Main2ndEnableLighting: 1
     - _Main2ndTexAlphaMode: 0
     - _Main2ndTexAngle: 0
-    - _Main2ndTexBlendMode: 0
+    - _Main2ndTexBlendMode: 3
     - _Main2ndTexIsDecal: 0
     - _Main2ndTexIsLeftOnly: 0
     - _Main2ndTexIsMSDF: 0
@@ -473,12 +561,12 @@ Material:
     - _MatCap2ndApplyTransparency: 1
     - _MatCap2ndBackfaceMask: 0
     - _MatCap2ndBlend: 1
-    - _MatCap2ndBlendMode: 3
+    - _MatCap2ndBlendMode: 2
     - _MatCap2ndBumpScale: 1
     - _MatCap2ndCustomNormal: 0
     - _MatCap2ndEnableLighting: 0
     - _MatCap2ndLod: 0
-    - _MatCap2ndMainStrength: 0
+    - _MatCap2ndMainStrength: 1
     - _MatCap2ndNormalStrength: 1
     - _MatCap2ndPerspective: 1
     - _MatCap2ndShadowMask: 0
@@ -491,12 +579,12 @@ Material:
     - _MatCapBumpScale: 1
     - _MatCapCustomNormal: 0
     - _MatCapEnableLighting: 0
-    - _MatCapLod: 0
+    - _MatCapLod: 8.43
     - _MatCapMainStrength: 0
     - _MatCapMul: 0
     - _MatCapNormalStrength: 1
     - _MatCapPerspective: 1
-    - _MatCapShadowMask: 0
+    - _MatCapShadowMask: 1
     - _MatCapVRParallaxStrength: 1
     - _MatCapZRotCancel: 1
     - _Metallic: 0
@@ -576,43 +664,43 @@ Material:
     - _PreZClip: 1
     - _PreZTest: 4
     - _PreZWrite: 1
-    - _Reflectance: 0.04
+    - _Reflectance: 0.238
     - _ReflectionApplyTransparency: 1
     - _ReflectionBlendMode: 1
     - _ReflectionCubeEnableLighting: 1
     - _ReflectionCubeOverride: 0
     - _ReflectionNormalStrength: 1
     - _RimApplyTransparency: 1
-    - _RimBackfaceMask: 0
+    - _RimBackfaceMask: 1
     - _RimBlendMode: 1
-    - _RimBlur: 0.1
-    - _RimBorder: 0.5
+    - _RimBlur: 1
+    - _RimBorder: 0.0009999871
     - _RimDirRange: 0
     - _RimDirStrength: 0
     - _RimEnableLighting: 1
-    - _RimFresnelPower: 3
+    - _RimFresnelPower: 1.9
     - _RimIndirBlur: 0.1
     - _RimIndirBorder: 0.5
     - _RimIndirRange: 0
     - _RimMainStrength: 0
     - _RimNormalStrength: 1
     - _RimShadeBlur: 1
-    - _RimShadeBorder: 0.5
-    - _RimShadeFresnelPower: 1
-    - _RimShadeNormalStrength: 1
-    - _RimShadowMask: 0
+    - _RimShadeBorder: 0.748
+    - _RimShadeFresnelPower: 0.8
+    - _RimShadeNormalStrength: 0.988
+    - _RimShadowMask: 1
     - _RimVRParallaxStrength: 1
-    - _Shadow2ndBlur: 0.3
-    - _Shadow2ndBorder: 0.45
+    - _Shadow2ndBlur: 0.455
+    - _Shadow2ndBorder: 0.099
     - _Shadow2ndNormalStrength: 1
     - _Shadow2ndReceive: 0
-    - _Shadow3rdBlur: 0.1
-    - _Shadow3rdBorder: 0.25
+    - _Shadow3rdBlur: 0.134
+    - _Shadow3rdBorder: 0.272
     - _Shadow3rdNormalStrength: 1
     - _Shadow3rdReceive: 0
-    - _ShadowBlur: 0.17
-    - _ShadowBlurMaskLOD: 0
-    - _ShadowBorder: 0.5
+    - _ShadowBlur: 0.621
+    - _ShadowBlurMaskLOD: 1
+    - _ShadowBorder: 0.219
     - _ShadowBorderMaskLOD: 0
     - _ShadowBorderRange: 0
     - _ShadowColorType: 0
@@ -622,27 +710,27 @@ Material:
     - _ShadowMainStrength: 0
     - _ShadowMaskType: 0
     - _ShadowNormalStrength: 1
-    - _ShadowPostAO: 0
-    - _ShadowReceive: 1
+    - _ShadowPostAO: 1
+    - _ShadowReceive: 0
     - _ShadowStrength: 1
     - _ShadowStrengthMaskLOD: 0
     - _ShiftBackfaceUV: 0
-    - _Smoothness: 1
+    - _Smoothness: 0.178
     - _SmoothnessTextureChannel: 0
-    - _SpecularBlur: 0
-    - _SpecularBorder: 0.5
+    - _SpecularBlur: 0.371
+    - _SpecularBorder: 0.766
     - _SpecularHighlights: 1
     - _SpecularNormalStrength: 1
-    - _SpecularToon: 1
+    - _SpecularToon: 0
     - _SrcBlend: 1
     - _SrcBlendAlpha: 1
     - _SrcBlendAlphaFA: 0
     - _SrcBlendFA: 1
     - _StencilComp: 8
     - _StencilFail: 0
-    - _StencilPass: 2
+    - _StencilPass: 0
     - _StencilReadMask: 255
-    - _StencilRef: 73
+    - _StencilRef: 0
     - _StencilWriteMask: 255
     - _StencilZFail: 0
     - _SubpassCutoff: 0.5
@@ -683,14 +771,14 @@ Material:
     - _UseGlitter: 0
     - _UseMain2ndTex: 0
     - _UseMain3rdTex: 0
-    - _UseMatCap: 1
+    - _UseMatCap: 0
     - _UseMatCap2nd: 0
     - _UseOutline: 0
     - _UsePOM: 0
     - _UseParallax: 0
-    - _UseReflection: 0
+    - _UseReflection: 1
     - _UseRim: 0
-    - _UseRimShade: 0
+    - _UseRimShade: 1
     - _UseShadow: 1
     - _VertexLightStrength: 0
     - _ZClip: 1
@@ -713,10 +801,10 @@ Material:
     - _AudioLinkVertexStrength: {r: 0, g: 0, b: 0, a: 1}
     - _AudioLinkVertexUVParams: {r: 0.25, g: 0, b: 0, a: 0.125}
     - _BackfaceColor: {r: 0, g: 0, b: 0, a: 0}
-    - _BacklightColor: {r: 0.85, g: 0.8, b: 0.7, a: 1}
+    - _BacklightColor: {r: 1, g: 1, b: 1, a: 1}
     - _BaseColor: {r: 1, g: 1, b: 1, a: 1}
     - _Color: {r: 1, g: 1, b: 1, a: 1}
-    - _Color2nd: {r: 1, g: 1, b: 1, a: 1}
+    - _Color2nd: {r: 1, g: 1, b: 1, a: 0.493}
     - _Color3rd: {r: 1, g: 1, b: 1, a: 1}
     - _DissolveColor: {r: 1, g: 1, b: 1, a: 1}
     - _DissolveNoiseMask_ScrollRotate: {r: 0, g: 0, b: 0, a: 0}
@@ -733,12 +821,17 @@ Material:
     - _EmissionBlink: {r: 0, g: 0, b: 3.141593, a: 0}
     - _EmissionColor: {r: 0, g: 0, b: 0, a: 1}
     - _EmissionMap_ScrollRotate: {r: 0, g: 0, b: 0, a: 0}
+    - _FakeBounceColor: {r: 1, g: 1, b: 1, a: 1}
     - _GlitterAtras: {r: 1, g: 1, b: 0, a: 0}
-    - _GlitterColor: {r: 1, g: 1, b: 1, a: 1}
-    - _GlitterParams1: {r: 256, g: 256, b: 0.16, a: 50}
-    - _GlitterParams2: {r: 0.25, g: 0, b: 0, a: 0}
+    - _GlitterColor: {r: 0.7075472, g: 0.6040851, b: 0.62759924, a: 1}
+    - _GlitterParams1: {r: 2560, g: 2560, b: 0.0676, a: 0.44444445}
+    - _GlitterParams2: {r: 0, g: 23, b: 0, a: 0}
     - _Keys: {r: 0, g: 0, b: 0, a: 0}
-    - _LightDirectionOverride: {r: 0, g: 0.001, b: 0, a: 0}
+    - _LightDirectionOverride: {r: 0.001, g: 0.002, b: 0.001, a: 0}
+    - _LilSSRTAOColor: {r: 0.55, g: 0.34, b: 0.3, a: 1}
+    - _LilSSRTAOSecondaryColor: {r: 0, g: 0, b: 0, a: 1}
+    - _LilSSRTAOSingleColor: {r: 0.55, g: 0.34, b: 0.3, a: 1}
+    - _LilSSRTAOTertiaryColor: {r: 0, g: 0, b: 0, a: 1}
     - _Main2ndDissolveColor: {r: 1, g: 1, b: 1, a: 1}
     - _Main2ndDissolveNoiseMask_ScrollRotate: {r: 0, g: 0, b: 0, a: 0}
     - _Main2ndDissolveParams: {r: 0, g: 0, b: 0.5, a: 0.1}
@@ -758,9 +851,9 @@ Material:
     - _MainTexHSVG: {r: 0, g: 1, b: 1, a: 1}
     - _MainTex_ScrollRotate: {r: 0, g: 0, b: 0, a: 0}
     - _MatCap2ndBlendUV1: {r: 0, g: 0, b: 0, a: 0}
-    - _MatCap2ndColor: {r: 1, g: 1, b: 1, a: 0}
+    - _MatCap2ndColor: {r: 1, g: 1, b: 1, a: 0.531}
     - _MatCapBlendUV1: {r: 0, g: 0, b: 0, a: 0}
-    - _MatCapColor: {r: 1, g: 1, b: 1, a: 0.485}
+    - _MatCapColor: {r: 1, g: 1, b: 1, a: 0.332}
     - _OutlineColor: {r: 0.6226415, g: 0.41933104, b: 0.40824136, a: 1}
     - _OutlineLitColor: {r: 1, g: 0.19999996, b: 0, a: 0}
     - _OutlineTexHSVG: {r: 0, g: 1, b: 1, a: 1}
@@ -768,15 +861,15 @@ Material:
     - _PreColor: {r: 1, g: 1, b: 1, a: 1}
     - _ReflectionColor: {r: 1, g: 1, b: 1, a: 1}
     - _ReflectionCubeColor: {r: 0, g: 0, b: 0, a: 1}
-    - _RimColor: {r: 1, g: 1, b: 1, a: 1}
+    - _RimColor: {r: 0.8490566, g: 0.748932, b: 0.7989943, a: 1}
     - _RimIndirColor: {r: 1, g: 1, b: 1, a: 1}
-    - _RimShadeColor: {r: 0.5, g: 0.5, b: 0.5, a: 1}
-    - _Shadow2ndColor: {r: 0.9622641, g: 0.9123354, b: 0.949125, a: 1}
+    - _RimShadeColor: {r: 0.6886792, g: 0.613964, b: 0.6466519, a: 1}
+    - _Shadow2ndColor: {r: 0.7169812, g: 0.6594874, b: 0.6912603, a: 1}
     - _Shadow3rdColor: {r: 0, g: 0, b: 0, a: 0}
-    - _ShadowAOShift: {r: 1, g: 0, b: 1, a: 0}
-    - _ShadowAOShift2: {r: 1, g: 0, b: 1, a: 0}
-    - _ShadowBorderColor: {r: 1, g: 0.7882353, b: 0.85423166, a: 1}
-    - _ShadowColor: {r: 1, g: 0.9103774, b: 0.9189129, a: 1}
+    - _ShadowAOShift: {r: 1.4306152, g: -0.4449213, b: 1.5772871, a: -0.5930599}
+    - _ShadowAOShift2: {r: 0.98039216, g: 0.009803921, b: 0, a: 0}
+    - _ShadowBorderColor: {r: 1, g: 0.45882356, b: 0.73388773, a: 1}
+    - _ShadowColor: {r: 0.9137255, g: 0.8509804, b: 0.8884718, a: 1}
     - _e2ga0: {r: 1, g: 0, b: 0, a: 0}
     - _e2ga1: {r: 1, g: 0, b: 0, a: 1}
     - _e2ga2: {r: 1, g: 0, b: 0, a: 0}

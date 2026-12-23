@@ -1,0 +1,21 @@
+#pragma shader_feature_local _ GPZ_NO_DENT
+#pragma shader_feature_local _ GPZ_NO_TOUCH
+#pragma shader_feature_local _ GPZ_NO_UZUMORE
+#pragma shader_feature_local _ GPZ_NO_OCC
+#pragma shader_feature_local _ GPZ_NO_LIGHT
+#pragma shader_feature_local _ GPZ_NO_SQUISH
+#pragma shader_feature_local _ GPZ_NO_MASK
+#pragma shader_feature_local _ GPZ_NO_REAL
+#pragma shader_feature_local _ GPZ_REAL
+#pragma shader_feature_local _ LILSSRT_EVAL_VERTEX
+#pragma shader_feature_local _ LILSSRT_AO_MASK
+#pragma shader_feature_local _ LILSSRT_FAKE_BOUNCE
+#pragma shader_feature_local _ LILSSRT_DYN_RTAO_ONLY LILSSRT_DYN_GTAO_ONLY LILSSRT_DYN_PATCH_ONLY
+#pragma shader_feature_local _ LILSSRT_DYN_VERTEX_ONLY LILSSRT_DYN_ADAPTIVE_ONLY
+#pragma shader_feature_local _ LILSSRT_AO_DEBUG
+#pragma target 5.0
+#ifndef LILSSRT_AO_RTAO
+    #define LILSSRT_AO_RTAO
+#endif
+#include "../../../suecideShop/GPZ/Core/Shader/Shaders/custom_insert.hlsl"
+#include "../../../MeltzzZ/lilSSRT/Shaders/custom_insert.hlsl"

@@ -156,6 +156,9 @@ namespace VRGame.Editor.PipelineTools
                     charSmrs[i].updateWhenOffscreen = true;
             }
 
+            // Wire VRC-free 5-direction 16x16 bounce-light rig for lilSSRT Fake Bounce Light if present
+            MilltinaSkinAndLightingSetupTool.EnsureBounceRigInActiveScene(characterGo);
+
             // 4. Official OpenXR + XRI 3.5.1 Rig (VR + Desktop PC Hybrid)
             GameObject xrRootGo = (GameObject)PrefabUtility.InstantiatePrefab(xrPrefab);
             xrRootGo.name = "XR_Origin_HybridRig";

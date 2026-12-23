@@ -1,0 +1,78 @@
+
+        //----------------------------------------------------------------------------------------------------------------------
+        // lilSSRT
+        [lilToggleLeft] _LilSSRTAO                    ("AO", Int) = 0
+                        _LilSSRTAOStrength            ("AO Strength", Range(0, 5)) = 1.0
+                        _LilSSRTAOContrast            ("AO Contrast", Range(0, 2)) = 1.0
+                        _LilSSRTAORadius              ("AO Radius", Range(0.001, 0.04)) = 0.005
+        [HideInInspector] _LilSSRTAOMenuStrength      ("AO Menu Strength Offset", Float) = 0
+        [HideInInspector] _LilSSRTAOMenuRadius        ("AO Menu Radius Offset", Float) = 0
+        [HideInInspector] _LilSSRTAODualRadius          ("Multi-Scale AO", Int) = 0
+        [lilToggleLeft] _LilSSRTAOUseBandColors        ("Multi-Scale AO", Int) = 0
+        [HDR]           _LilSSRTAOSingleColor          ("AO Color", Color) = (0, 0, 0, 1)
+                        _LilSSRTAONearRadius          ("Near AO Radius", Range(0.001, 0.08)) = 0.005
+                        _LilSSRTAONearStrength        ("Near AO Strength", Range(0, 2)) = 1
+                        _LilSSRTAOSecondaryRadius     ("Mid AO Radius", Range(0.001, 0.08)) = 0.015
+                        _LilSSRTAOSecondaryStrength   ("Mid AO Strength", Range(0, 2)) = 1
+        [HDR]           _LilSSRTAOSecondaryColor      ("Mid AO Color", Color) = (0, 0, 0, 1)
+                        _LilSSRTAOTertiaryRadius      ("Far AO Radius", Range(0.001, 0.12)) = 0.04
+                        _LilSSRTAOTertiaryStrength    ("Far AO Strength", Range(0, 2)) = 1
+        [HDR]           _LilSSRTAOTertiaryColor       ("Far AO Color", Color) = (0, 0, 0, 1)
+        [HDR]           _LilSSRTAOColor               ("AO Color", Color) = (0, 0, 0, 1)
+                        _LilSSRTAOMask                ("AO Mask", 2D) = "white" {}
+        [lilToggleLeft] _LilSSRTAOInvertMask          ("Invert AO Mask", Int) = 0
+                        _LilSSRTAOMaskStrength        ("AO Mask Strength", Range(0, 1)) = 1
+                        _LilSSRTAODebugMode           ("AO Debug", Int) = 0
+        [HideInInspector] _LilSSRTPatchReferenceMode ("Patch Strength Reference", Int) = 3
+        [HideInInspector] _LilSSRTAODynSupport ("AO Dynamic Support", Float) = 0
+        [Enum(RTAO,0,GTAO,1,Patch AO,5)] _LilSSRTAOAlgorithm ("AO Algorithm", Int) = 0
+        [Enum(Low,0,Medium,1,High,2,Very High,3,ScreenShot,4)] _LilSSRTAOQuality ("AO Quality", Int) = 2
+                        _LilSSRTAODenoise ("AO Denoise Amount", Range(0, 1)) = 1
+                        _LilSSRTAOSampleJitter ("AO Sample Jitter", Range(0, 1)) = 0.12
+        // Set by the AO menu's animations as value + 1; 0 keeps the values above.
+        [HideInInspector] _LilSSRTAOMenuAlgorithm ("AO Menu Algorithm", Float) = 0
+        [HideInInspector] _LilSSRTAOMenuQuality ("AO Menu Quality", Float) = 0
+        // 1 while the AO menu has AO switched off (for material slots it cannot swap to a copy without AO).
+        [HideInInspector] _LilSSRTAOMenuOff ("AO Menu Off", Float) = 0
+        [Enum(1 Phase,0,2 Phases,1)] _LilSSRTAOVertexTwoPhase ("Vertex AO Phases", Int) = 1
+        [Enum(Auto,0,Off,1,x2,2,x3,3)] _LilSSRTAOVertexTessellation ("Vertex AO Tessellation", Int) = 0
+        // New materials start at the current variant version so no migration runs on them.
+        [HideInInspector] _LilSSRTAOVariantVersion ("AO Variant Version", Float) = 4
+                        _LilSSRTAODistanceFadeMin     ("AO Fade Min", Float) = 7
+                        _LilSSRTAODistanceFadeMax     ("AO Fade Max", Float) = 10
+                        _LilSSRTSSRTAOThickness        ("AO Thickness", Range(0.005, 0.05)) = 0.015
+                        _LilSSRTAOMinOccluderHeight    ("AO Minimum Occluder Height (m)", Range(0, 0.02)) = 0.0035
+        // Compatibility properties. The version 4 evaluators no longer read them, but they
+        // stay declared so existing materials keep the same shader property set.
+        [HideInInspector] _LilSSRTAOSamples             ("AO Samples", Range(4, 32)) = 20
+        [HideInInspector] _LilSSRTAODepthBias           ("AO Depth Bias", Range(0, 1)) = 0.005
+        [HideInInspector] _LilSSRTAOSpread              ("AO Spread", Range(0, 1)) = 0.25
+        [HideInInspector] _LilSSRTAOJitter              ("AO Jitter", Range(0, 1)) = 0.65
+        [HideInInspector] _LilSSRTAOFOV                 ("AO Reference FOV", Range(30, 120)) = 60
+        [HideInInspector] _LilSSRTAOFOVAdjust           ("AO FOV Adjust", Int) = 1
+        [HideInInspector] _LilSSRTSSRTAORays           ("AO Rays", Range(1, 8)) = 4
+        [HideInInspector] _LilSSRTXeGTAOSlices         ("AO Slices", Range(1, 10)) = 2
+        [HideInInspector] _LilSSRTSSRTAOSteps          ("AO Steps", Range(2, 24)) = 6
+        [HideInInspector] _LilSSRTSSRTAOIntensity      ("AO Algorithm Intensity", Range(0, 1)) = 1
+        [HideInInspector] _LilSSRTSSRTAOTransparentReduce ("Alpha Reduce", Int) = 1
+        [HideInInspector] _LilSSRTSSRTAOHitMode        ("AO Hit Mode", Int) = 0
+        [HideInInspector] _LilSSRTAODepthReject         ("AO Depth Reject", Range(0, 1)) = 0.5
+        [HideInInspector] _LilSSRTAONoiseStability      ("AO Noise Stability", Range(0, 1)) = 0.5
+        [HideInInspector] _LilSSRTAOHitSpread           ("AO Hit Spread", Range(0, 1)) = 0.35
+
+        [lilToggleLeft] _FakeBounceLight         ("Fake Bounce Light", Int) = 0
+        [lilToggleLeft] _FakeBouncePreventBlowout ("Prevent Blowout", Int) = 1
+        [NoScaleOffset] _FakeBounceTexDown       ("Fake Bounce Down", 2D) = "black" {}
+        [NoScaleOffset] _FakeBounceTexRight      ("Fake Bounce Right", 2D) = "black" {}
+        [NoScaleOffset] _FakeBounceTexLeft       ("Fake Bounce Left", 2D) = "black" {}
+        [NoScaleOffset] _FakeBounceTexFront      ("Fake Bounce Front", 2D) = "black" {}
+        [NoScaleOffset] _FakeBounceTexBack       ("Fake Bounce Back", 2D) = "black" {}
+        [NoScaleOffset] _FakeBounceMask          ("Fake Bounce Mask", 2D) = "white" {}
+                        _FakeBounceStrength      ("Fake Bounce Strength", Range(0, 4)) = 0.5
+                        _FakeBounceBlur          ("Fake Bounce Blur", Range(0, 5)) = 2
+        [Enum(Add,0,Screen,1,Multiply,2,Replace,3,Color Boost,4)] _FakeBounceBlendMode ("Fake Bounce Blend Mode", Int) = 0
+        [lilToggleLeft] _FakeBounceInvertMask    ("Fake Bounce Invert Mask", Int) = 0
+                        _FakeBounceMaskStrength  ("Fake Bounce Mask Strength", Range(0, 1)) = 1
+                        _FakeBounceColor         ("Fake Bounce Color", Color) = (1, 1, 1, 1)
+                        _FakeBouncePower         ("Fake Bounce Power", Range(0.25, 8)) = 1.5
+                        _FakeBounceNormalBlend   ("Fake Bounce Normal Blend", Range(0, 1)) = 0.5
