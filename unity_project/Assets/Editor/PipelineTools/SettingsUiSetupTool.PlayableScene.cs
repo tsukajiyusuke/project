@@ -25,6 +25,10 @@ namespace VRGame.Editor.PipelineTools
         public const string DefaultCharacterPrefabPath = "Assets/GameCharacters/Milltina/Milltina_NoBra_Big100_Cow100.prefab";
         public const string DefaultXrOriginPrefabPath = "Assets/VRTemplateAssets/Prefabs/Setup/Complete XR Origin Set Up Variant.prefab";
         public const string DefaultFloorMaterialPath = "Assets/UI/Materials/PlayableStudioFloor.mat";
+        public const string DefaultModernBedroomFbxPath = "Assets/GameMaps/ModernBedroom/modern_bedroom_baking_v01.fbx";
+        public const string DefaultModernBedroomMaterialsFolder = "Assets/GameMaps/ModernBedroom/Materials";
+        public const string DefaultModernBedroomBakedTexPath = "Assets/GameMaps/ModernBedroom/Textures/ModernBedroom_Baked.png";
+        public const string DefaultModernBedroomSkyTexPath = "Assets/GameMaps/ModernBedroom/Textures/ModernBedroom_Sky.jpg";
 
         [MenuItem("Tools/VR Pipeline/Workflow D/Step 2 - Wire Playable Scene & Verify")]
         public static void WirePlayableSceneAndVerifyMenu()
@@ -217,6 +221,9 @@ namespace VRGame.Editor.PipelineTools
             so.FindProperty("eyeViewpoint").objectReferenceValue = eyeView;
             so.ApplyModifiedPropertiesWithoutUndo();
 
+            // 8b. Modern Bedroom 3D Map Stage (per-scene auto Bed/Floor switching; headboard at +Z partner side, room & window at -Z behind Milltina)
+            EnsureAndWireModernBedroomMap(floorGo, menuCtrl);
+
             // Prebake full-resolution EditMode ForearmCradleHug (Lap M6) solution onto the scene character's handRig
             // so PlayMode gets a 100% cache hit on the very first visit to Lap M6 (0.00ms hitch + full 243-pt grid precision!).
             PrebakeForearmCradleSolutionOnCharacter(characterGo, charPrefab);
@@ -227,6 +234,250 @@ namespace VRGame.Editor.PipelineTools
                 throw new IOException($"Failed to save scene '{scenePath}'.");
 
             Debug.Log($"SETTINGS_UI_WIRE_DIAG: Saved playable hybrid scene '{scenePath}' (Character={characterPrefabPath}, XR={xrOriginPrefabPath}, UI={uiPrefabPath})");
+        }
+
+        private static void EnsureAndWireModernBedroomMap(GameObject studioFloorGo, SettingsMenuController menuCtrl)
+        {
+            if (!File.Exists(Path.GetFullPath(Path.Combine(Application.dataPath, "..", DefaultModernBedroomFbxPath))))
+                throw new FileNotFoundException($"Modern Bedroom FBX not found at '{DefaultModernBedroomFbxPath}'.");
+
+            // 1. Configure extracted baked & sky textures cleanly (4096 / 1024 sRGB with mipmaps & aniso)
+            ConfigureMapTextureImporter(DefaultModernBedroomBakedTexPath, maxSize: 4096, aniso: 4);
+            ConfigureMapTextureImporter(DefaultModernBedroomSkyTexPath, maxSize: 1024, aniso: 2);
+
+            // 2. Configure FBX model importer (static geometry only, external URP materials)
+            var fbxImporter = AssetImporter.GetAtPath(DefaultModernBedroomFbxPath) as ModelImporter;
+            if (fbxImporter != null)
+            {
+                bool dirty = false;
+                if (fbxImporter.importAnimation) { fbxImporter.importAnimation = false; dirty = true; }
+                if (fbxImporter.importCameras) { fbxImporter.importCameras = false; dirty = true; }
+                if (fbxImporter.importLights) { fbxImporter.importLights = false; dirty = true; }
+                if (fbxImporter.materialImportMode != ModelImporterMaterialImportMode.None)
+                {
+                    fbxImporter.materialImportMode = ModelImporterMaterialImportMode.None;
+                    dirty = true;
+                }
+                if (fbxImporter.globalScale != 1f) { fbxImporter.globalScale = 1f; dirty = true; }
+                if (!fbxImporter.useFileScale) { fbxImporter.useFileScale = true; dirty = true; }
+                if (dirty)
+                    fbxImporter.SaveAndReimport();
+            }
+
+            Texture2D bakedTex = AssetDatabase.LoadAssetAtPath<Texture2D>(DefaultModernBedroomBakedTexPath);
+            Texture2D skyTex = AssetDatabase.LoadAssetAtPath<Texture2D>(DefaultModernBedroomSkyTexPath);
+            if (bakedTex == null || skyTex == null)
+                throw new FileNotFoundException($"Missing Modern Bedroom textures: baked={bakedTex != null}, sky={skyTex != null}");
+
+            // 3. Ensure 4 external URP Unlit materials matching the GLB's baked EMISSION shaders
+            EnsureAssetFolder(DefaultModernBedroomMaterialsFolder);
+            Material roomMat = EnsureUrpUnlitMapMaterial($"{DefaultModernBedroomMaterialsFolder}/ModernBedroom_Room.mat", bakedTex, Color.white);
+            Material skyMat = EnsureUrpUnlitMapMaterial($"{DefaultModernBedroomMaterialsFolder}/ModernBedroom_Sky.mat", skyTex, Color.white);
+            Material lightMat = EnsureUrpUnlitMapMaterial($"{DefaultModernBedroomMaterialsFolder}/ModernBedroom_Light.mat", null, new Color(0.98f, 0.95f, 0.88f, 1f));
+            Material rienMat = EnsureUrpUnlitMapMaterial($"{DefaultModernBedroomMaterialsFolder}/ModernBedroom_Rien.mat", null, new Color(0.03f, 0.03f, 0.04f, 1f));
+
+            GameObject mapFbxPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(DefaultModernBedroomFbxPath);
+            if (mapFbxPrefab == null)
+                throw new InvalidOperationException($"Failed to load Modern Bedroom FBX prefab at '{DefaultModernBedroomFbxPath}'.");
+
+            var stageRootGo = new GameObject("ModernBedroom_StageRoot");
+            stageRootGo.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+
+            GameObject mapInstance = (GameObject)PrefabUtility.InstantiatePrefab(mapFbxPrefab, stageRootGo.transform);
+            mapInstance.name = "ModernBedroom_Map";
+            mapInstance.transform.localPosition = Vector3.zero;
+            mapInstance.transform.localRotation = Quaternion.identity;
+            mapInstance.transform.localScale = Vector3.one;
+
+            MeshRenderer lightMr = null;
+            MeshRenderer roomMr = null;
+            var renderers = mapInstance.GetComponentsInChildren<MeshRenderer>(true);
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                MeshRenderer mr = renderers[i];
+                if (mr == null) continue;
+                string rn = mr.gameObject.name;
+                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                mr.receiveShadows = false;
+
+                if (rn.IndexOf("sky", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    mr.sharedMaterial = skyMat;
+                }
+                else if (rn.IndexOf("light", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    mr.sharedMaterial = lightMat;
+                    lightMr = mr;
+                }
+                else if (rn.IndexOf("rien", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    mr.sharedMaterial = rienMat;
+                }
+                else
+                {
+                    mr.sharedMaterial = roomMat;
+                    roomMr = mr;
+                }
+            }
+
+            // Auto-orient headboard (light-material) strictly to +Z (Partner side), so the room & window extend behind Milltina (-Z)!
+            float rawLightCenterZ = lightMr != null ? lightMr.bounds.center.z : 1f;
+            float mapYawDeg = rawLightCenterZ >= 0f ? 0f : 180f;
+            Vector3 mapEuler = new Vector3(0f, mapYawDeg, 0f);
+
+            // Exact Blender-measured mattress top (0.630m -> offset Y = -0.625m) & open floor (depth 2.387m -> offset Z = +2.20m)
+            Vector3 bedPos = new Vector3(0f, -0.625f, 0.18f);
+            Vector3 floorPos = new Vector3(0f, 0.000f, 2.20f);
+
+            var stageCtrl = stageRootGo.AddComponent<PlayableMapStageController>();
+            stageCtrl.EditorBindReferences(
+                menu: menuCtrl,
+                mapRoot: mapInstance.transform,
+                studioFloor: studioFloorGo,
+                bedPos: bedPos,
+                bedEuler: mapEuler,
+                floorPos: floorPos,
+                floorEuler: mapEuler);
+
+            // Apply initial Bed placement matching initialSceneIndex = 2 (膝上)
+            stageCtrl.ApplyPlacementMode(PlayableMapStageController.StagePlacementMode.Bed);
+
+            Bounds roomBoundsBed = roomMr != null ? roomMr.bounds : new Bounds();
+            Bounds lightBoundsBed = lightMr != null ? lightMr.bounds : new Bounds();
+            Debug.Log(
+                $"SETTINGS_UI_MAP_WIRED: renderers={renderers.Length} rawLightZ={rawLightCenterZ:F3} yaw={mapYawDeg:F0}deg " +
+                $"bedRoomBoundsY=[{roomBoundsBed.min.y:F3},{roomBoundsBed.max.y:F3}] bedLightZ={lightBoundsBed.center.z:F3} " +
+                $"studioFloorActive={(studioFloorGo != null && studioFloorGo.activeSelf)}");
+        }
+
+        private static void ConfigureMapTextureImporter(string assetPath, int maxSize, int aniso)
+        {
+            var imp = AssetImporter.GetAtPath(assetPath) as TextureImporter;
+            if (imp == null) return;
+            bool dirty = false;
+            if (imp.textureType != TextureImporterType.Default) { imp.textureType = TextureImporterType.Default; dirty = true; }
+            if (!imp.sRGBTexture) { imp.sRGBTexture = true; dirty = true; }
+            if (!imp.mipmapEnabled) { imp.mipmapEnabled = true; dirty = true; }
+            if (imp.maxTextureSize != maxSize) { imp.maxTextureSize = maxSize; dirty = true; }
+            if (imp.anisoLevel != aniso) { imp.anisoLevel = aniso; dirty = true; }
+            if (imp.textureCompression != TextureImporterCompression.CompressedHQ) { imp.textureCompression = TextureImporterCompression.CompressedHQ; dirty = true; }
+            if (dirty)
+                imp.SaveAndReimport();
+        }
+
+        private static Material EnsureUrpUnlitMapMaterial(string matPath, Texture2D baseMap, Color baseColor)
+        {
+            Shader unlitShader = Shader.Find("Universal Render Pipeline/Unlit");
+            if (unlitShader == null)
+                unlitShader = Shader.Find("Unlit/Texture") ?? Shader.Find("Unlit/Color");
+            if (unlitShader == null)
+                throw new InvalidOperationException("URP Unlit shader not found for Modern Bedroom map.");
+
+            Material mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+            if (mat == null)
+            {
+                mat = new Material(unlitShader);
+                AssetDatabase.CreateAsset(mat, matPath);
+            }
+            else if (mat.shader != unlitShader)
+            {
+                mat.shader = unlitShader;
+            }
+
+            if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", baseMap);
+            if (mat.HasProperty("_MainTex")) mat.SetTexture("_MainTex", baseMap);
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", baseColor);
+            if (mat.HasProperty("_Color")) mat.SetColor("_Color", baseColor);
+            if (mat.HasProperty("_Surface")) mat.SetFloat("_Surface", 0f); // Opaque
+            if (mat.HasProperty("_Cull")) mat.SetFloat("_Cull", 2f);       // Backface cull
+            EditorUtility.SetDirty(mat);
+            AssetDatabase.SaveAssets();
+            return AssetDatabase.LoadAssetAtPath<Material>(matPath);
+        }
+
+        private static bool VerifyModernBedroomMapStage(SettingsMenuController menuCtrl)
+        {
+            var stageCtrl = UnityEngine.Object.FindFirstObjectByType<PlayableMapStageController>(FindObjectsInactive.Include);
+            if (stageCtrl == null || stageCtrl.MapTransform == null)
+            {
+                Debug.LogError("SETTINGS_UI_MAP_ERROR: PlayableMapStageController or MapTransform missing in scene.");
+                return false;
+            }
+
+            var renderers = stageCtrl.MapTransform.GetComponentsInChildren<MeshRenderer>(true);
+            MeshRenderer roomMr = null;
+            MeshRenderer skyMr = null;
+            MeshRenderer lightMr = null;
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                MeshRenderer mr = renderers[i];
+                if (mr == null) continue;
+                string rn = mr.gameObject.name;
+                if (rn.IndexOf("sky", StringComparison.OrdinalIgnoreCase) >= 0) skyMr = mr;
+                else if (rn.IndexOf("light", StringComparison.OrdinalIgnoreCase) >= 0) lightMr = mr;
+                else if (rn.IndexOf("bed_room", StringComparison.OrdinalIgnoreCase) >= 0) roomMr = mr;
+            }
+
+            bool texOk =
+                roomMr != null && roomMr.sharedMaterial != null && roomMr.sharedMaterial.GetTexture("_BaseMap") != null &&
+                skyMr != null && skyMr.sharedMaterial != null && skyMr.sharedMaterial.GetTexture("_BaseMap") != null &&
+                lightMr != null;
+
+            GameObject studioFloor = GameObject.Find("StudioFloor");
+            bool studioFloorHiddenOk = studioFloor == null || !studioFloor.activeSelf;
+
+            // Verify automatic Bed vs Floor switching across all 5 scenes + headboard strictly on +Z (Partner side)
+            var expectedModes = new[]
+            {
+                PlayableMapStageController.StagePlacementMode.Floor, // 0: Scene_Kneel (膝立ち)
+                PlayableMapStageController.StagePlacementMode.Floor, // 1: Scene_Kneel_NSeries (膝立ち B)
+                PlayableMapStageController.StagePlacementMode.Bed,   // 2: Scene_Lap (膝上)
+                PlayableMapStageController.StagePlacementMode.Bed,   // 3: Scene_AllFours (四つん這い)
+                PlayableMapStageController.StagePlacementMode.Bed    // 4: Scene_Supine (仰向け)
+            };
+
+            bool perSceneSwitchOk = true;
+            float bedLightZ = 0f;
+            float floorLightZ = 0f;
+            float bedMapY = 0f;
+            float floorMapY = 0f;
+
+            for (int s = 0; s < expectedModes.Length; s++)
+            {
+                menuCtrl.SelectScene(s, applyDefaultMotion: false);
+                stageCtrl.ApplyPlacementForSceneIndex(s);
+                if (stageCtrl.CurrentPlacementMode != expectedModes[s])
+                    perSceneSwitchOk = false;
+
+                if (s == 0 && lightMr != null)
+                {
+                    floorLightZ = lightMr.bounds.center.z;
+                    floorMapY = stageCtrl.MapTransform.localPosition.y;
+                }
+                else if (s == 2 && lightMr != null)
+                {
+                    bedLightZ = lightMr.bounds.center.z;
+                    bedMapY = stageCtrl.MapTransform.localPosition.y;
+                }
+            }
+
+            // Headboard must be strictly on +Z (Partner side) in both Bed (> +0.8m) & Floor (> +2.5m) modes!
+            bool orientationAndHeightsOk =
+                bedLightZ > 0.80f &&
+                floorLightZ > 2.50f &&
+                Mathf.Abs(bedMapY - (-0.625f)) < 0.02f &&
+                Mathf.Abs(floorMapY) < 0.01f;
+
+            // Restore default Scene 2 (膝上 -> Bed)
+            menuCtrl.SelectScene(2, applyDefaultMotion: false);
+            stageCtrl.ApplyPlacementForSceneIndex(2);
+
+            bool ok = renderers.Length == 4 && texOk && studioFloorHiddenOk && perSceneSwitchOk && orientationAndHeightsOk;
+            Debug.Log(
+                $"SETTINGS_UI_MAP_CHECK: ok={ok} renderers={renderers.Length} texOk={texOk} studioFloorHidden={studioFloorHiddenOk} " +
+                $"perSceneSwitchOk={perSceneSwitchOk} orientOk={orientationAndHeightsOk} " +
+                $"bed=(Y:{bedMapY:F3},headboardZ:+{bedLightZ:F2}m) floor=(Y:{floorMapY:F3},headboardZ:+{floorLightZ:F2}m)");
+            return ok;
         }
 
         private static void PrebakeForearmCradleSolutionOnCharacter(GameObject targetCharacterGo, GameObject characterPrefab)
@@ -505,6 +756,7 @@ namespace VRGame.Editor.PipelineTools
             bool lapLegsLockedM1Ok = seizaPartner != null && seizaPartner.lockPartnerLegsToMotion1;
             bool characterTabRuntimeOk = VerifyCharacterTabRuntimeInScene(menuCtrl, anim.gameObject);
             bool autoTransitionTabRuntimeOk = VerifyAutoTransitionRuntimeInScene(menuCtrl, anim);
+            bool mapStageOk = VerifyModernBedroomMapStage(menuCtrl);
 
             // Verify PC mode places Settings UI large on the left side without TopGripBar
             bool pcLeftLargeUiOk = false;
@@ -536,6 +788,7 @@ namespace VRGame.Editor.PipelineTools
                 lapLegsLockedM1Ok &&
                 characterTabRuntimeOk &&
                 autoTransitionTabRuntimeOk &&
+                mapStageOk &&
                 pcLeftLargeUiOk &&
                 hasXrUiInputModule &&
                 xrInputEnabled &&
@@ -603,6 +856,7 @@ namespace VRGame.Editor.PipelineTools
                 $"\"hasXrUiInputModule\":{(hasXrUiInputModule ? "true" : "false")}," +
                 $"\"characterTabRuntimeOk\":{(characterTabRuntimeOk ? "true" : "false")}," +
                 $"\"autoTransitionTabRuntimeOk\":{(autoTransitionTabRuntimeOk ? "true" : "false")}," +
+                $"\"mapStageOk\":{(mapStageOk ? "true" : "false")}," +
                 $"\"xrInputEnabled\":{(xrInputEnabled ? "true" : "false")}," +
                 $"\"mouseInputEnabled\":{(mouseInputEnabled ? "true" : "false")}," +
                 $"\"hasVrTrackedRaycaster\":{(hasTrackedRaycaster ? "true" : "false")}," +

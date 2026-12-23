@@ -1,0 +1,43 @@
+{
+  "ok": true,
+  "sourceGlb": "D:\\vr-workspace\\project\\assets_raw\\map\\modern_bedroom_-_baking.glb",
+  "readyFbx": "assets_ready/maps/modern_bedroom_baking_v01.fbx",
+  "unityFbx": "unity_project/Assets/GameMaps/ModernBedroom/modern_bedroom_baking_v01.fbx",
+  "fbxBytes": 2282124,
+  "meshCount": 4,
+  "textures": [
+    {
+      "name": "Image_0",
+      "path": "D:\\vr-workspace\\project\\unity_project\\Assets\\GameMaps\\ModernBedroom\\Textures\\ModernBedroom_Baked.png",
+      "size": [
+        4096,
+        4096
+      ],
+      "bytes": 25206904
+    },
+    {
+      "name": "Image_1",
+      "path": "D:\\vr-workspace\\project\\unity_project\\Assets\\GameMaps\\ModernBedroom\\Textures\\ModernBedroom_Sky.jpg",
+      "size": [
+        1024,
+        1024
+      ],
+      "bytes": 121160
+    }
+  ],
+  "blenderCoords": {
+    "floorZ": 0.0,
+    "mattressZMedian": 0.6303,
+    "mattressZP25": 0.6128,
+    "mattressZP75": 0.6443,
+    "bedMinX": -1.11,
+    "bedMaxX": 1.106,
+    "bedCenterX": -0.002,
+    "bedMinY": -1.213,
+    "bedMaxY": 1.05,
+    "pillowFrontY": 0.635,
+    "headboardWallY": 1.298,
+    "frontWallY": -3.6,
+    "openFloorDepthY": 2.387
+  }
+}

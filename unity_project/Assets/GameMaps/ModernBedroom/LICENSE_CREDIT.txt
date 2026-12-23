@@ -1,0 +1,15 @@
+Third-Party 3D Asset License Attribution (CC BY 4.0)
+====================================================
+
+1. Modern Bedroom - Baking
+   - Author: RaynaudL (@fts_ltx)
+   - Source: https://sketchfab.com/3d-models/modern-bedroom-baking-714b70694e2943c68cfc3ed31234dbce
+   - License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+   - License URL: https://creativecommons.org/licenses/by/4.0/
+   - Modifications: Converted from GLB to FBX with extracted baked textures for Unity 6 URP.
+
+2. Messy bed 2.0 (with wall mounted backboard) [incorporated in Modern Bedroom - Baking]
+   - Author: thethieme
+   - Source: https://sketchfab.com/3d-models/messy-bed-20-with-wall-mounted-backboard-a2b2645701c94fa49e65661806219c6b
+   - License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+   - License URL: https://creativecommons.org/licenses/by/4.0/
