@@ -218,14 +218,39 @@ namespace VRGame.UI
 
             Vector3 chestW = _charChest != null ? _charChest.position : (targetCharacter.transform.position + Vector3.up * 0.75f);
             Vector3 headW = _charHead != null ? _charHead.position : (chestW + Vector3.up * 0.25f);
-            lookTargetW = Vector3.Lerp(chestW, headW, gazeHeadBlend);
+
+            // Partner always faces opposite Milltina's root forward (-Z in world space) across all 5 scenes.
+            Vector3 partnerForwardXZ = targetCharacter != null ? -targetCharacter.transform.forward : Vector3.back;
+            partnerForwardXZ.y = 0f;
+            if (partnerForwardXZ.sqrMagnitude < 1e-4f)
+                partnerForwardXZ = Vector3.back;
+            else
+                partnerForwardXZ.Normalize();
+
+            bool isSupineStraddle = _supineCtrl != null && _supineCtrl.SupineStraddleActive;
+            lookTargetW = isSupineStraddle
+                ? Vector3.Lerp(chestW, headW, 0.85f)
+                : Vector3.Lerp(chestW, headW, gazeHeadBlend);
 
             Vector3 dir = lookTargetW - eyePosW;
+            // In Supine (or steep Kneel), the partner leans directly over Milltina so lookTargetW can sit slightly behind eyePosW.
+            // Ensure a positive forward component along partnerForwardXZ so Yaw NEVER flips 180 deg backwards!
+            float fwdComp = Vector3.Dot(dir, partnerForwardXZ);
+            float minFwdMeters = isSupineStraddle ? 0.16f : 0.08f;
+            if (fwdComp < minFwdMeters)
+            {
+                dir += partnerForwardXZ * (minFwdMeters - fwdComp);
+                lookTargetW = eyePosW + dir;
+            }
+
             if (dir.sqrMagnitude < 1e-5f)
-                dir = _cachedPartnerHead != null ? _cachedPartnerHead.forward : Vector3.forward;
+                dir = partnerForwardXZ;
             dir.Normalize();
 
-            Vector3 upHint = Mathf.Abs(Vector3.Dot(dir, Vector3.up)) > 0.96f ? Vector3.forward : Vector3.up;
+            // When looking nearly straight down, use partnerForwardXZ (NOT world +Z) as upHint so camera Roll stays ~0 deg!
+            Vector3 upHint = Mathf.Abs(Vector3.Dot(dir, Vector3.up)) > 0.96f
+                ? (dir.y <= 0f ? partnerForwardXZ : -partnerForwardXZ)
+                : Vector3.up;
             lookRotW = Quaternion.LookRotation(dir, upHint);
             return true;
         }
@@ -236,8 +261,9 @@ namespace VRGame.UI
             {
                 if (xrOriginRoot != null && mainCamera != null)
                 {
-                    // Align XR Origin yaw toward Milltina, then translate so HMD camera lands directly at partner eye position
-                    Vector3 flatDir = lookTargetW - eyePosW;
+                    // Align XR Origin yaw strictly to the partner's anatomical forward (-Milltina.forward = -Z),
+                    // preventing 180-deg backward flips when leaning directly above Milltina in Supine!
+                    Vector3 flatDir = targetCharacter != null ? -targetCharacter.transform.forward : (lookTargetW - eyePosW);
                     flatDir.y = 0f;
                     if (flatDir.sqrMagnitude > 1e-4f)
                     {

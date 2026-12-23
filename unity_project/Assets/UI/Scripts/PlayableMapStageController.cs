@@ -15,7 +15,8 @@ namespace VRGame.UI
         public enum StagePlacementMode
         {
             Floor = 0,
-            Bed = 1
+            Bed = 1,
+            BedPillowBg = 2
         }
 
         [Header("Links")]
@@ -23,11 +24,13 @@ namespace VRGame.UI
         [SerializeField] private Transform mapTransform;
         [SerializeField] private GameObject fallbackStudioFloor;
 
-        [Header("Per-Scene Map Offsets (Partner at +Z / Headboard Side, Room & Window behind Milltina at -Z)")]
+        [Header("Per-Scene Map Offsets")]
         [SerializeField] private Vector3 bedLocalPosition = new Vector3(0f, -0.625f, 0.18f);
-        [SerializeField] private Vector3 bedLocalEulerAngles = Vector3.zero;
+        [SerializeField] private Vector3 bedLocalEulerAngles = new Vector3(0f, 180f, 0f);
+        [SerializeField] private Vector3 supineBedLocalPosition = new Vector3(0f, -0.625f, 0.18f);
+        [SerializeField] private Vector3 supineBedLocalEulerAngles = Vector3.zero;
         [SerializeField] private Vector3 floorLocalPosition = new Vector3(0f, 0.000f, 2.20f);
-        [SerializeField] private Vector3 floorLocalEulerAngles = Vector3.zero;
+        [SerializeField] private Vector3 floorLocalEulerAngles = new Vector3(0f, 180f, 0f);
 
         [Header("Visual Controls (Ready for Tab 3 Environment Settings)")]
         [SerializeField] private bool mapEnabled = true;
@@ -96,6 +99,11 @@ namespace VRGame.UI
                 mapTransform.localPosition = bedLocalPosition;
                 mapTransform.localEulerAngles = bedLocalEulerAngles;
             }
+            else if (mode == StagePlacementMode.BedPillowBg)
+            {
+                mapTransform.localPosition = supineBedLocalPosition;
+                mapTransform.localEulerAngles = supineBedLocalEulerAngles;
+            }
             else
             {
                 mapTransform.localPosition = floorLocalPosition;
@@ -109,12 +117,19 @@ namespace VRGame.UI
                 return StagePlacementMode.Bed;
 
             // PostureMode 0 = Scene_Kneel (膝立ち) & Scene_Kneel_NSeries (膝立ち B) -> Open Floor in front of bed
-            // PostureMode 1 (膝上), 2 (四つん這い), 3 (仰向け) -> Center of Bed mattress (Y=0)
+            // PostureMode 3 = Scene_Supine (仰向け) -> Bed with pillows/headboard at -Z behind Milltina's head
+            // PostureMode 1 (膝上), 2 (四つん這い) -> Bed with room & window at -Z behind Milltina
             if (scene.postureMode == 0 ||
                 string.Equals(scene.sceneId, "Scene_Kneel", StringComparison.Ordinal) ||
                 string.Equals(scene.sceneId, "Scene_Kneel_NSeries", StringComparison.Ordinal))
             {
                 return StagePlacementMode.Floor;
+            }
+
+            if (scene.postureMode == 3 ||
+                string.Equals(scene.sceneId, "Scene_Supine", StringComparison.Ordinal))
+            {
+                return StagePlacementMode.BedPillowBg;
             }
 
             return StagePlacementMode.Bed;
@@ -148,6 +163,8 @@ namespace VRGame.UI
             GameObject studioFloor,
             Vector3 bedPos,
             Vector3 bedEuler,
+            Vector3 supineBedPos,
+            Vector3 supineBedEuler,
             Vector3 floorPos,
             Vector3 floorEuler)
         {
@@ -156,6 +173,8 @@ namespace VRGame.UI
             fallbackStudioFloor = studioFloor;
             bedLocalPosition = bedPos;
             bedLocalEulerAngles = bedEuler;
+            supineBedLocalPosition = supineBedPos;
+            supineBedLocalEulerAngles = supineBedEuler;
             floorLocalPosition = floorPos;
             floorLocalEulerAngles = floorEuler;
             mapEnabled = true;

@@ -147,6 +147,15 @@ namespace VRGame.Editor.PipelineTools
             if (charAnim == null)
                 throw new InvalidOperationException("Animator missing on Milltina prefab.");
 
+            // Keep updateWhenOffscreen=true on ALL Milltina SkinnedMeshRenderers so outfit/hair/body parts NEVER
+            // disappear due to stale T-pose AABB frustum culling at steep VR/PC first-person camera angles!
+            var charSmrs = characterGo.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+            for (int i = 0; i < charSmrs.Length; i++)
+            {
+                if (charSmrs[i] != null)
+                    charSmrs[i].updateWhenOffscreen = true;
+            }
+
             // 4. Official OpenXR + XRI 3.5.1 Rig (VR + Desktop PC Hybrid)
             GameObject xrRootGo = (GameObject)PrefabUtility.InstantiatePrefab(xrPrefab);
             xrRootGo.name = "XR_Origin_HybridRig";
@@ -165,6 +174,8 @@ namespace VRGame.Editor.PipelineTools
                 mainCam.clearFlags = CameraClearFlags.SolidColor;
                 mainCam.backgroundColor = new Color(0.145f, 0.128f, 0.114f, 1f);
             }
+            // Tight near clip plane prevents close-up VR/PC partner POV from slicing nearby hair/face meshes
+            mainCam.nearClipPlane = 0.02f;
 
             // Ensure non-VR Desktop PC camera control on Main Camera (auto-dormant when XR is active)
             var orbitRig = mainCam.GetComponent<DesktopOrbitCameraRig>();
@@ -320,13 +331,17 @@ namespace VRGame.Editor.PipelineTools
                 }
             }
 
-            // Auto-orient headboard (light-material) strictly to +Z (Partner side), so the room & window extend behind Milltina (-Z)!
+            // Auto-orient headboard (light-material) strictly to +Z (Partner side) for Lap/AllFours/Floor,
+            // and 180-deg rotated (-Z behind Milltina's head) for Scene_Supine (仰向け) so pillows frame her head!
             float rawLightCenterZ = lightMr != null ? lightMr.bounds.center.z : 1f;
             float mapYawDeg = rawLightCenterZ >= 0f ? 0f : 180f;
+            float supineYawDeg = Mathf.Repeat(mapYawDeg + 180f, 360f);
             Vector3 mapEuler = new Vector3(0f, mapYawDeg, 0f);
+            Vector3 supineEuler = new Vector3(0f, supineYawDeg, 0f);
 
             // Exact Blender-measured mattress top (0.630m -> offset Y = -0.625m) & open floor (depth 2.387m -> offset Z = +2.20m)
             Vector3 bedPos = new Vector3(0f, -0.625f, 0.18f);
+            Vector3 supineBedPos = new Vector3(0f, -0.625f, 0.18f);
             Vector3 floorPos = new Vector3(0f, 0.000f, 2.20f);
 
             var stageCtrl = stageRootGo.AddComponent<PlayableMapStageController>();
@@ -336,6 +351,8 @@ namespace VRGame.Editor.PipelineTools
                 studioFloor: studioFloorGo,
                 bedPos: bedPos,
                 bedEuler: mapEuler,
+                supineBedPos: supineBedPos,
+                supineBedEuler: supineEuler,
                 floorPos: floorPos,
                 floorEuler: mapEuler);
 
@@ -426,18 +443,19 @@ namespace VRGame.Editor.PipelineTools
             GameObject studioFloor = GameObject.Find("StudioFloor");
             bool studioFloorHiddenOk = studioFloor == null || !studioFloor.activeSelf;
 
-            // Verify automatic Bed vs Floor switching across all 5 scenes + headboard strictly on +Z (Partner side)
+            // Verify automatic Bed vs BedPillowBg (Supine) vs Floor switching across all 5 scenes
             var expectedModes = new[]
             {
-                PlayableMapStageController.StagePlacementMode.Floor, // 0: Scene_Kneel (膝立ち)
-                PlayableMapStageController.StagePlacementMode.Floor, // 1: Scene_Kneel_NSeries (膝立ち B)
-                PlayableMapStageController.StagePlacementMode.Bed,   // 2: Scene_Lap (膝上)
-                PlayableMapStageController.StagePlacementMode.Bed,   // 3: Scene_AllFours (四つん這い)
-                PlayableMapStageController.StagePlacementMode.Bed    // 4: Scene_Supine (仰向け)
+                PlayableMapStageController.StagePlacementMode.Floor,       // 0: Scene_Kneel (膝立ち)
+                PlayableMapStageController.StagePlacementMode.Floor,       // 1: Scene_Kneel_NSeries (膝立ち B)
+                PlayableMapStageController.StagePlacementMode.Bed,         // 2: Scene_Lap (膝上)
+                PlayableMapStageController.StagePlacementMode.Bed,         // 3: Scene_AllFours (四つん這い)
+                PlayableMapStageController.StagePlacementMode.BedPillowBg  // 4: Scene_Supine (仰向け -> pillow/headboard behind Milltina!)
             };
 
             bool perSceneSwitchOk = true;
             float bedLightZ = 0f;
+            float supineLightZ = 0f;
             float floorLightZ = 0f;
             float bedMapY = 0f;
             float floorMapY = 0f;
@@ -459,24 +477,67 @@ namespace VRGame.Editor.PipelineTools
                     bedLightZ = lightMr.bounds.center.z;
                     bedMapY = stageCtrl.MapTransform.localPosition.y;
                 }
+                else if (s == 4 && lightMr != null)
+                {
+                    supineLightZ = lightMr.bounds.center.z;
+                }
             }
 
-            // Headboard must be strictly on +Z (Partner side) in both Bed (> +0.8m) & Floor (> +2.5m) modes!
+            // Headboard must be +Z (Partner side) for Bed/Floor, and -Z (behind Milltina's head!) for Supine!
             bool orientationAndHeightsOk =
                 bedLightZ > 0.80f &&
+                supineLightZ < -0.80f &&
                 floorLightZ > 2.50f &&
                 Mathf.Abs(bedMapY - (-0.625f)) < 0.02f &&
                 Mathf.Abs(floorMapY) < 0.01f;
+
+            // Verify ALL Milltina SkinnedMeshRenderers have updateWhenOffscreen=true (zero frustum-cull disappearing!)
+            int smrTotal = 0;
+            int smrOffscreenFalse = 0;
+            if (menuCtrl.TargetAnimator != null)
+            {
+                var smrs = menuCtrl.TargetAnimator.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+                smrTotal = smrs.Length;
+                for (int i = 0; i < smrs.Length; i++)
+                    if (smrs[i] != null && !smrs[i].updateWhenOffscreen) smrOffscreenFalse++;
+            }
+            bool smrCullingFixedOk = smrTotal >= 15 && smrOffscreenFalse == 0;
+
+            // Verify Scene_Supine partner camera faces -Z (toward Milltina's face & pillow, NOT flipped backwards to +Z!)
+            bool supineCamOk = false;
+            float supineCamFwdZ = 0f;
+            float supineCamYaw = 0f;
+            var eyeView = UnityEngine.Object.FindFirstObjectByType<PartnerEyeViewpointController>(FindObjectsInactive.Include);
+            var anim = menuCtrl.TargetAnimator;
+            var supineCtrl = anim != null ? anim.GetComponent<SupineStraddlePartnerController>() : null;
+            if (eyeView != null && anim != null && supineCtrl != null)
+            {
+                menuCtrl.SelectScene(4, applyDefaultMotion: true);
+                for (int f = 0; f < 16; f++)
+                {
+                    anim.Update(1f / 30f);
+                    if (supineCtrl.enabled && supineCtrl.SupineStraddleActive) supineCtrl.StepPreSoftBody();
+                }
+                if (eyeView.TryComputePartnerEyePose(out _, out Quaternion supRot, out _))
+                {
+                    Vector3 supFwd = supRot * Vector3.forward;
+                    supineCamFwdZ = supFwd.z;
+                    supineCamYaw = supRot.eulerAngles.y;
+                    supineCamOk = supFwd.z < -0.15f && Mathf.Abs(Mathf.DeltaAngle(supineCamYaw, 180f)) < 15f;
+                }
+            }
 
             // Restore default Scene 2 (膝上 -> Bed)
             menuCtrl.SelectScene(2, applyDefaultMotion: false);
             stageCtrl.ApplyPlacementForSceneIndex(2);
 
-            bool ok = renderers.Length == 4 && texOk && studioFloorHiddenOk && perSceneSwitchOk && orientationAndHeightsOk;
+            bool ok = renderers.Length == 4 && texOk && studioFloorHiddenOk && perSceneSwitchOk &&
+                      orientationAndHeightsOk && smrCullingFixedOk && supineCamOk;
             Debug.Log(
                 $"SETTINGS_UI_MAP_CHECK: ok={ok} renderers={renderers.Length} texOk={texOk} studioFloorHidden={studioFloorHiddenOk} " +
-                $"perSceneSwitchOk={perSceneSwitchOk} orientOk={orientationAndHeightsOk} " +
-                $"bed=(Y:{bedMapY:F3},headboardZ:+{bedLightZ:F2}m) floor=(Y:{floorMapY:F3},headboardZ:+{floorLightZ:F2}m)");
+                $"perSceneSwitchOk={perSceneSwitchOk} orientOk={orientationAndHeightsOk} smrOffscreenOk={smrCullingFixedOk}({smrTotal - smrOffscreenFalse}/{smrTotal}) " +
+                $"supineCamOk={supineCamOk}(fwdZ={supineCamFwdZ:F2},yaw={supineCamYaw:F1}deg) " +
+                $"bed=(Y:{bedMapY:F3},headZ:+{bedLightZ:F2}m) supine=(headZ:{supineLightZ:F2}m) floor=(Y:{floorMapY:F3},headZ:+{floorLightZ:F2}m)");
             return ok;
         }
 
@@ -2330,6 +2391,78 @@ namespace VRGame.Editor.PipelineTools
             catch (Exception ex)
             {
                 Debug.LogError($"ZERO_BPM_ERR: {ex}");
+                EditorApplication.Exit(1);
+            }
+        }
+
+        public static void DiagnoseSceneCamerasBatch()
+        {
+            string scenePath = GetArg("-scenePath", DefaultPlayableScenePath);
+            try
+            {
+                EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+                var menuCtrl = UnityEngine.Object.FindFirstObjectByType<SettingsMenuController>(FindObjectsInactive.Include);
+                var eyeView = UnityEngine.Object.FindFirstObjectByType<PartnerEyeViewpointController>(FindObjectsInactive.Include);
+                Animator anim = menuCtrl.TargetAnimator;
+                GameObject charGo = anim.gameObject;
+
+                var seizaCtrl = charGo.GetComponent<SeizaSupinePartnerController>();
+                var forearmCtrl = charGo.GetComponent<ForearmLegGrabPartnerController>();
+                var kneelCtrl = charGo.GetComponent<KneelUprightPartnerController>();
+                var kneel02Ctrl = charGo.GetComponent<Kneel02PartnerController>();
+                var allFoursCtrl = charGo.GetComponent<AllFoursUpperBodyPostureController>();
+                var supineCtrl = charGo.GetComponent<SupineStraddlePartnerController>();
+
+                var smrs = charGo.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+                int offscreenFalse = 0;
+                for (int i = 0; i < smrs.Length; i++)
+                    if (smrs[i] != null && !smrs[i].updateWhenOffscreen) offscreenFalse++;
+                Debug.Log($"SCENE_CAM_DIAG: smrTotal={smrs.Length} updateWhenOffscreenFalse={offscreenFalse}");
+
+                menuCtrl.InitializeState();
+                anim.Rebind();
+                anim.Update(0f);
+
+                Transform cHips = anim.GetBoneTransform(HumanBodyBones.Hips);
+                Transform cChest = anim.GetBoneTransform(HumanBodyBones.Chest);
+                Transform cHead = anim.GetBoneTransform(HumanBodyBones.Head);
+
+                const float dt = 1f / 30f;
+                for (int s = 0; s < menuCtrl.Catalog.scenes.Length; s++)
+                {
+                    menuCtrl.SelectScene(s, applyDefaultMotion: true);
+                    for (int f = 0; f < 16; f++)
+                    {
+                        anim.Update(dt);
+                        if (seizaCtrl != null && seizaCtrl.enabled && seizaCtrl.SeizaPartnerActive) seizaCtrl.StepPreSoftBody(dt);
+                        if (forearmCtrl != null && forearmCtrl.enabled && forearmCtrl.ForearmLegGrabActive) forearmCtrl.StepPreSoftBody();
+                        if (kneelCtrl != null && kneelCtrl.enabled && kneelCtrl.KneelPartnerActive) kneelCtrl.StepPreSoftBody(dt);
+                        if (kneel02Ctrl != null && kneel02Ctrl.enabled && kneel02Ctrl.Kneel02PartnerActive) kneel02Ctrl.StepPostSoftBody();
+                        if (allFoursCtrl != null && allFoursCtrl.enabled && (allFoursCtrl.allFoursActive || allFoursCtrl.HasActiveAllFoursStates)) allFoursCtrl.StepAllFoursPartnerAndPlug();
+                        if (supineCtrl != null && supineCtrl.enabled && supineCtrl.SupineStraddleActive) supineCtrl.StepPreSoftBody();
+                    }
+
+                    Vector3 eyePos = Vector3.zero, lookTgt = Vector3.zero;
+                    Quaternion lookRot = Quaternion.identity;
+                    bool okEye = eyeView != null && eyeView.TryComputePartnerEyePose(out eyePos, out lookRot, out lookTgt);
+                    Vector3 eu = lookRot.eulerAngles;
+                    Vector3 fwd = lookRot * Vector3.forward;
+                    Vector3 up = lookRot * Vector3.up;
+                    Debug.Log(
+                        $"SCENE_CAM_DIAG[{s}:{menuCtrl.Catalog.scenes[s].sceneId}]: okEye={okEye} " +
+                        $"charHips=({cHips.position.x:F2},{cHips.position.y:F2},{cHips.position.z:F2}) " +
+                        $"charChest=({cChest.position.x:F2},{cChest.position.y:F2},{cChest.position.z:F2}) " +
+                        $"charHead=({cHead.position.x:F2},{cHead.position.y:F2},{cHead.position.z:F2}) " +
+                        $"eyePos=({eyePos.x:F2},{eyePos.y:F2},{eyePos.z:F2}) lookTgt=({lookTgt.x:F2},{lookTgt.y:F2},{lookTgt.z:F2}) " +
+                        $"lookEuler=({eu.x:F1},{eu.y:F1},{eu.z:F1}) fwd=({fwd.x:F2},{fwd.y:F2},{fwd.z:F2}) up=({up.x:F2},{up.y:F2},{up.z:F2})");
+                }
+
+                Debug.Log("RESULT_JSON:{\"ok\":true}");
+                EditorApplication.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"SCENE_CAM_ERR: {ex}");
                 EditorApplication.Exit(1);
             }
         }

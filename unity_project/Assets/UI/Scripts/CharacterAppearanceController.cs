@@ -324,6 +324,10 @@ namespace VRGame.UI
             {
                 Renderer r = allRenderers[i];
                 if (r == null) continue;
+                // Prevent Unity frustum culling from hiding hair, outfit parts, or body in close-up VR/PC POV
+                // when animations displace bones far outside the bind-pose T-pose AABB (especially Supine/Kneel).
+                if (r is SkinnedMeshRenderer anySmr && !anySmr.updateWhenOffscreen)
+                    anySmr.updateWhenOffscreen = true;
                 string goName = r.gameObject.name;
 
                 if (string.Equals(goName, "Milltina_body", StringComparison.OrdinalIgnoreCase) && r is SkinnedMeshRenderer bSmr)
