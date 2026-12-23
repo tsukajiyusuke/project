@@ -450,7 +450,7 @@ Material:
     - _FlipNormal: 0
     - _GPZ_AOBias: 0.0015
     - _GPZ_AOCone: 0.75
-    - _GPZ_AOEnable: 1
+    - _GPZ_AOEnable: 0
     - _GPZ_AOIntensity: 0.42
     - _GPZ_AOJitter: 0.25
     - _GPZ_AOMode: 0
@@ -463,7 +463,7 @@ Material:
     - _GPZ_BaseScale: 1
     - _GPZ_BlushCurve: 1.2
     - _GPZ_CSBias: 0.0015
-    - _GPZ_CSEnable: 1
+    - _GPZ_CSEnable: 0
     - _GPZ_CSIntensity: 0.3
     - _GPZ_CSLength: 0.018
     - _GPZ_CSLightMode: 0
