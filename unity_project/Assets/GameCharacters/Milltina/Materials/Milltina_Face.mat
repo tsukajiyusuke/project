@@ -8,11 +8,10 @@ Material:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_Name: Milltina_Face
-  m_Shader: {fileID: -7482078289662181024, guid: 93b26bce99a542e6885d25191928c94c, type: 3}
+  m_Shader: {fileID: -7482078289662181024, guid: 6e267f2503cd44f1a8455dfb09b37974, type: 3}
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
   m_ValidKeywords:
-  - LILSSRT_AO_MASK
   - LILSSRT_DYN_RTAO_ONLY
   - LILSSRT_FAKE_BOUNCE
   m_InvalidKeywords: []
@@ -72,7 +71,7 @@ Material:
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _BumpMap:
-        m_Texture: {fileID: 2800000, guid: d37e90ca2b21fcd428f1f595ecad7c7b, type: 3}
+        m_Texture: {fileID: 0}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _DetailAlbedoMap:
@@ -124,7 +123,7 @@ Material:
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _FakeBounceMask:
-        m_Texture: {fileID: 2800000, guid: a68c394e247760842b99611fa22818a1, type: 3}
+        m_Texture: {fileID: 0}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _FakeBounceTexBack:
@@ -156,7 +155,7 @@ Material:
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _LilSSRTAOMask:
-        m_Texture: {fileID: 2800000, guid: bcbcbb2755dd4cb4fa86b4001ba6a60f, type: 3}
+        m_Texture: {fileID: 0}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _Main2ndBlendMask:
@@ -216,7 +215,7 @@ Material:
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _MatCapBlendMask:
-        m_Texture: {fileID: 2800000, guid: 0a67066eadaa44a7878dbb81985a2eaf, type: 3}
+        m_Texture: {fileID: 0}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _MatCapBumpMap:
@@ -224,7 +223,7 @@ Material:
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _MatCapTex:
-        m_Texture: {fileID: 2800000, guid: 8ef7960a43114e0cbf0161e024a9bdb4, type: 3}
+        m_Texture: {fileID: 0}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _MetallicGlossMap:
@@ -491,7 +490,7 @@ Material:
     - _LilSSRTAODistanceFadeMax: 10
     - _LilSSRTAODistanceFadeMin: 7
     - _LilSSRTAODualRadius: 0
-    - _LilSSRTAODynSupport: 0
+    - _LilSSRTAODynSupport: 2
     - _LilSSRTAOFOV: 60
     - _LilSSRTAOFOVAdjust: 1
     - _LilSSRTAOHitSpread: 0.35
@@ -520,12 +519,12 @@ Material:
     - _LilSSRTAOUseBandColors: 0
     - _LilSSRTAOVariantVersion: 4
     - _LilSSRTAOVertexTessellation: 0
-    - _LilSSRTAOVertexTwoPhase: 1
+    - _LilSSRTAOVertexTwoPhase: 0
     - _LilSSRTPatchReferenceMode: 3
     - _LilSSRTSSRTAOHitMode: 0
     - _LilSSRTSSRTAOIntensity: 1
     - _LilSSRTSSRTAORays: 4
-    - _LilSSRTSSRTAOSteps: 6
+    - _LilSSRTSSRTAOSteps: 4
     - _LilSSRTSSRTAOThickness: 0.015
     - _LilSSRTSSRTAOTransparentReduce: 1
     - _LilSSRTXeGTAOSlices: 2

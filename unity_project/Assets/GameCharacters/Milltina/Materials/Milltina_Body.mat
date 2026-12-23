@@ -57,11 +57,11 @@ Material:
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _BaseColorMap:
-        m_Texture: {fileID: 2800000, guid: a1ce7746c2f70e948994ea6d96843300, type: 3}
+        m_Texture: {fileID: 2800000, guid: befb42d9236b4a8e98a0f4a9151d8d0b, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _BaseMap:
-        m_Texture: {fileID: 2800000, guid: a1ce7746c2f70e948994ea6d96843300, type: 3}
+        m_Texture: {fileID: 2800000, guid: befb42d9236b4a8e98a0f4a9151d8d0b, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _Bump2ndMap:
@@ -213,7 +213,7 @@ Material:
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _MainTex:
-        m_Texture: {fileID: 2800000, guid: a1ce7746c2f70e948994ea6d96843300, type: 3}
+        m_Texture: {fileID: 2800000, guid: befb42d9236b4a8e98a0f4a9151d8d0b, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _MatCap2ndBlendMask:
@@ -249,7 +249,7 @@ Material:
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _OutlineTex:
-        m_Texture: {fileID: 2800000, guid: befb42d9236b4a8e98a0f4a9151d8d0b, type: 3}
+        m_Texture: {fileID: 0}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _OutlineVectorTex:
@@ -257,7 +257,7 @@ Material:
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _OutlineWidthMask:
-        m_Texture: {fileID: 2800000, guid: 09f315b4507c496281eb1032f1e340ed, type: 3}
+        m_Texture: {fileID: 0}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _ParallaxMap:
@@ -269,7 +269,7 @@ Material:
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _ReflectionColorTex:
-        m_Texture: {fileID: 2800000, guid: dccef504ac3542d6bb33d4cf884ca329, type: 3}
+        m_Texture: {fileID: 0}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _ReflectionCubeTex:
@@ -277,7 +277,7 @@ Material:
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _RimColorTex:
-        m_Texture: {fileID: 2800000, guid: 284d07bf82df4434acd684703c7d0c24, type: 3}
+        m_Texture: {fileID: 0}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _RimShadeMask:
@@ -638,7 +638,7 @@ Material:
     - _LilSSRTAOUseBandColors: 0
     - _LilSSRTAOVariantVersion: 4
     - _LilSSRTAOVertexTessellation: 0
-    - _LilSSRTAOVertexTwoPhase: 1
+    - _LilSSRTAOVertexTwoPhase: 0
     - _LilSSRTPatchReferenceMode: 3
     - _LilSSRTSSRTAOHitMode: 0
     - _LilSSRTSSRTAOIntensity: 1

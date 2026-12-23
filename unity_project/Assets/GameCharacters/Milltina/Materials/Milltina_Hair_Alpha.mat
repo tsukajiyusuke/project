@@ -486,7 +486,7 @@ Material:
     - _LilSSRTAODistanceFadeMax: 10
     - _LilSSRTAODistanceFadeMin: 7
     - _LilSSRTAODualRadius: 0
-    - _LilSSRTAODynSupport: 0
+    - _LilSSRTAODynSupport: 1
     - _LilSSRTAOFOV: 60
     - _LilSSRTAOFOVAdjust: 1
     - _LilSSRTAOHitSpread: 0.35
@@ -515,15 +515,15 @@ Material:
     - _LilSSRTAOUseBandColors: 0
     - _LilSSRTAOVariantVersion: 4
     - _LilSSRTAOVertexTessellation: 0
-    - _LilSSRTAOVertexTwoPhase: 1
+    - _LilSSRTAOVertexTwoPhase: 0
     - _LilSSRTPatchReferenceMode: 3
     - _LilSSRTSSRTAOHitMode: 0
     - _LilSSRTSSRTAOIntensity: 1
-    - _LilSSRTSSRTAORays: 4
-    - _LilSSRTSSRTAOSteps: 6
+    - _LilSSRTSSRTAORays: 6
+    - _LilSSRTSSRTAOSteps: 4
     - _LilSSRTSSRTAOThickness: 0.015
     - _LilSSRTSSRTAOTransparentReduce: 1
-    - _LilSSRTXeGTAOSlices: 2
+    - _LilSSRTXeGTAOSlices: 3
     - _Main2ndDissolveNoiseStrength: 0.1
     - _Main2ndEnableLighting: 1
     - _Main2ndTexAlphaMode: 0
