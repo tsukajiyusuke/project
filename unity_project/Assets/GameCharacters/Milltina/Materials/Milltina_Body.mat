@@ -632,7 +632,7 @@ Material:
     - _LilSSRTAOSecondaryRadius: 0.015
     - _LilSSRTAOSecondaryStrength: 1
     - _LilSSRTAOSpread: 0.25
-    - _LilSSRTAOStrength: 0.9
+    - _LilSSRTAOStrength: 0.75
     - _LilSSRTAOTertiaryRadius: 0.04
     - _LilSSRTAOTertiaryStrength: 1
     - _LilSSRTAOUseBandColors: 0
@@ -828,9 +828,9 @@ Material:
     - _ShadowMainStrength: 0
     - _ShadowMaskType: 0
     - _ShadowNormalStrength: 1
-    - _ShadowPostAO: 1
+    - _ShadowPostAO: 0
     - _ShadowReceive: 0
-    - _ShadowStrength: 1
+    - _ShadowStrength: 0.72
     - _ShadowStrengthMaskLOD: 0
     - _ShiftBackfaceUV: 0
     - _Smoothness: 0.178
@@ -886,7 +886,7 @@ Material:
     - _UseDither: 0
     - _UseEmission: 0
     - _UseEmission2nd: 0
-    - _UseGlitter: 1
+    - _UseGlitter: 0
     - _UseMain2ndTex: 1
     - _UseMain3rdTex: 0
     - _UseMatCap: 1
@@ -992,9 +992,9 @@ Material:
     - _GlitterParams2: {r: 0, g: 23, b: 0, a: 0}
     - _Keys: {r: 0, g: 0, b: 0, a: 0}
     - _LightDirectionOverride: {r: 0.001, g: 0.002, b: 0.001, a: 0}
-    - _LilSSRTAOColor: {r: 0.55, g: 0.34, b: 0.3, a: 1}
+    - _LilSSRTAOColor: {r: 0.58, g: 0.38, b: 0.35, a: 1}
     - _LilSSRTAOSecondaryColor: {r: 0, g: 0, b: 0, a: 1}
-    - _LilSSRTAOSingleColor: {r: 0.55, g: 0.34, b: 0.3, a: 1}
+    - _LilSSRTAOSingleColor: {r: 0.58, g: 0.38, b: 0.35, a: 1}
     - _LilSSRTAOTertiaryColor: {r: 0, g: 0, b: 0, a: 1}
     - _Main2ndDissolveColor: {r: 1, g: 1, b: 1, a: 1}
     - _Main2ndDissolveNoiseMask_ScrollRotate: {r: 0, g: 0, b: 0, a: 0}
@@ -1028,12 +1028,12 @@ Material:
     - _RimColor: {r: 0.8490566, g: 0.748932, b: 0.7989943, a: 1}
     - _RimIndirColor: {r: 1, g: 1, b: 1, a: 1}
     - _RimShadeColor: {r: 0.6886792, g: 0.613964, b: 0.6466519, a: 1}
-    - _Shadow2ndColor: {r: 0.7169812, g: 0.6594874, b: 0.6912603, a: 1}
+    - _Shadow2ndColor: {r: 0.78, g: 0.71, b: 0.74, a: 0.45}
     - _Shadow3rdColor: {r: 0, g: 0, b: 0, a: 0}
     - _ShadowAOShift: {r: 1.0626993, g: -0.073326245, b: 2.0283978, a: -1.0486816}
     - _ShadowAOShift2: {r: 0.98039216, g: 0.009803921, b: 0, a: 0}
     - _ShadowBorderColor: {r: 1, g: 0.45882356, b: 0.73388773, a: 1}
-    - _ShadowColor: {r: 0.9137255, g: 0.8509804, b: 0.8884718, a: 1}
+    - _ShadowColor: {r: 0.935, g: 0.875, b: 0.895, a: 1}
     - _e2ga0: {r: 1, g: 0, b: 0, a: 0}
     - _e2ga1: {r: 1, g: 0, b: 0, a: 1}
     - _e2ga2: {r: 1, g: 0, b: 0, a: 0}

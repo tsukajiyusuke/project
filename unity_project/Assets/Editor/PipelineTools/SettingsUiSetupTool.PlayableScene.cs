@@ -189,6 +189,24 @@ namespace VRGame.Editor.PipelineTools
             urpCamData.antialiasingQuality = AntialiasingQuality.High;
             urpCamData.renderPostProcessing = true;
 
+            // Create dedicated URP Overlay Camera for Layer 5 (UI) so PC fixed UI renders inside URP's 1.5x Supersampled + 8x MSAA + SMAA stack!
+            var uiCamGo = new GameObject("UIOverlayCamera");
+            uiCamGo.transform.SetParent(mainCam.transform, false);
+            var uiOverlayCam = uiCamGo.AddComponent<Camera>();
+            uiOverlayCam.orthographic = true;
+            uiOverlayCam.orthographicSize = 5f;
+            uiOverlayCam.nearClipPlane = 0.01f;
+            uiOverlayCam.farClipPlane = 100f;
+            uiOverlayCam.cullingMask = 1 << 5; // UI layer only
+            uiOverlayCam.allowMSAA = true;
+            uiOverlayCam.allowHDR = false;
+            var uiOverlayData = uiCamGo.AddComponent<UniversalAdditionalCameraData>();
+            uiOverlayData.renderType = CameraRenderType.Overlay;
+            uiOverlayData.renderPostProcessing = false;
+            uiOverlayData.renderShadows = false;
+            if (!urpCamData.cameraStack.Contains(uiOverlayCam))
+                urpCamData.cameraStack.Add(uiOverlayCam);
+
             // Ensure non-VR Desktop PC camera control on Main Camera (auto-dormant when XR is active)
             var orbitRig = mainCam.GetComponent<DesktopOrbitCameraRig>();
             if (orbitRig == null)
@@ -210,6 +228,9 @@ namespace VRGame.Editor.PipelineTools
             var menuCtrl = uiGo.GetComponent<SettingsMenuController>();
             if (menuCtrl == null)
                 throw new InvalidOperationException("SettingsMenuController missing on SettingsMenuUI prefab.");
+            var inputPlaceSetup = uiGo.GetComponent<SettingsMenuInputAndPlacement>();
+            if (inputPlaceSetup != null)
+                inputPlaceSetup.SetUiOverlayCamera(uiOverlayCam);
 
             // 6. Deterministic Late SpringBone Driver [11800] (runs AFTER Partner Controllers [11400..11435] & HandRig [11500], BEFORE SoftBody [12000])
             if (characterGo.GetComponent<VrmSpringBoneLateDriver>() == null)
@@ -839,7 +860,8 @@ namespace VRGame.Editor.PipelineTools
                 var mainPanelRt = uiCanvas.transform.Find("MainPanel") as RectTransform;
                 var gripObj = uiCanvas.transform.Find("MainPanel/TopGripBar")?.gameObject;
                 pcLeftLargeUiOk =
-                    uiCanvas.renderMode == RenderMode.ScreenSpaceOverlay &&
+                    (uiCanvas.renderMode == RenderMode.ScreenSpaceOverlay ||
+                     (uiCanvas.renderMode == RenderMode.ScreenSpaceCamera && uiCanvas.worldCamera != null)) &&
                     mainPanelRt != null &&
                     Mathf.Approximately(mainPanelRt.anchorMin.x, 0f) &&
                     Mathf.Approximately(mainPanelRt.anchorMax.x, 0f) &&

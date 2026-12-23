@@ -31,11 +31,12 @@ namespace VRGame.UI
         [SerializeField] private float vrCanvasScale = 0.0008f;
         [SerializeField] private bool repositionOnOpenInVr = true;
 
-        [Header("PC Fixed Screen-Space Overlay Layout (No Grip Bar, Large Left-Docked)")]
+        [Header("PC Fixed Screen-Space Layout (No Grip Bar, Large Left-Docked, URP Supersampled Overlay Cam)")]
         [SerializeField] private bool useFixedOverlayInPcMode = true;
+        [SerializeField] private Camera pcUiOverlayCamera;
         [SerializeField] private Vector2 pcReferenceResolution = new Vector2(1920f, 1080f);
-        [SerializeField] private float pcPanelScale = 0.95f;
-        [SerializeField] private Vector2 pcLeftCenterMargin = new Vector2(28f, 0f);
+        [SerializeField] private float pcPanelScale = 1.0f;
+        [SerializeField] private Vector2 pcLeftCenterMargin = new Vector2(24f, 0f);
 
         [Header("Footer Hint UI")]
         [SerializeField] private TMP_Text footerBadgeText;
@@ -131,9 +132,34 @@ namespace VRGame.UI
             }
         }
 
+        public void SetUiOverlayCamera(Camera overlayCam)
+        {
+            pcUiOverlayCamera = overlayCam;
+        }
+
+        private Camera ResolvePcUiOverlayCamera()
+        {
+            if (pcUiOverlayCamera != null) return pcUiOverlayCamera;
+            Camera main = Camera.main;
+            if (main != null)
+            {
+                Transform t = main.transform.Find("UIOverlayCamera");
+                if (t != null) pcUiOverlayCamera = t.GetComponent<Camera>();
+            }
+            return pcUiOverlayCamera;
+        }
+
+        private static void SetLayerRecursively(Transform root, int layer)
+        {
+            if (root == null) return;
+            root.gameObject.layer = layer;
+            for (int i = 0; i < root.childCount; i++)
+                SetLayerRecursively(root.GetChild(i), layer);
+        }
+
         /// <summary>
         /// Switches cleanly between VR World Space (with draggable TopGripBar)
-        /// and PC Fixed Screen-Space Overlay (without TopGripBar, fixed cleanly on right-center).
+        /// and PC Fixed Screen-Space (without TopGripBar, routed through URP 1.5x Supersampled + 8x MSAA Overlay Camera when available).
         /// </summary>
         public void ApplyModeLayout(bool vrActive)
         {
@@ -152,11 +178,26 @@ namespace VRGame.UI
 
             if (targetCanvas == null) return;
             RectTransform canvasRt = targetCanvas.GetComponent<RectTransform>();
+            Camera overlayCam = ResolvePcUiOverlayCamera();
+            Camera mainCam = Camera.main;
 
             if (pcFixed)
             {
-                targetCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
-                targetCanvas.worldCamera = null;
+                if (overlayCam != null)
+                {
+                    SetLayerRecursively(targetCanvas.transform, 5); // UI layer
+                    overlayCam.enabled = true;
+                    if (mainCam != null) mainCam.cullingMask &= ~(1 << 5);
+                    targetCanvas.renderMode = RenderMode.ScreenSpaceCamera;
+                    targetCanvas.worldCamera = overlayCam;
+                    targetCanvas.planeDistance = 10f;
+                }
+                else
+                {
+                    targetCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
+                    targetCanvas.worldCamera = null;
+                }
+                targetCanvas.pixelPerfect = false;
                 if (targetCanvasScaler != null)
                 {
                     targetCanvasScaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
@@ -178,6 +219,8 @@ namespace VRGame.UI
             }
             else
             {
+                if (overlayCam != null) overlayCam.enabled = false;
+                if (mainCam != null) mainCam.cullingMask |= (1 << 5);
                 targetCanvas.renderMode = RenderMode.WorldSpace;
                 if (targetCanvasScaler != null)
                 {
