@@ -610,6 +610,9 @@ namespace VRGame.Editor.PipelineTools
                 SetColorIfPresent(matBody, "_RimColor", new Color(0.88f, 0.86f, 0.87f, 1f));
                 SetColorIfPresent(matBody, "_MatCapColor", new Color(0.95f, 0.99f, 1.00f, 0.22f));
                 SetColorIfPresent(matBody, "_MatCap2ndColor", new Color(1.00f, 1.00f, 1.00f, 0.44f));
+                // Attenuate Screen MatCap2nd by scene lighting so Milltina_Body never self-glows in dark scenes (Brightness 1..2)
+                SetFloatIfPresent(matBody, "_MatCap2ndEnableLighting", 1.0f);
+                SetFloatIfPresent(matBody, "_MatCap2ndShadowMask", 0.55f);
                 ApplySsrtSettings(matBody, rtPosX, rtNegX, rtPosZ, rtNegZ, rtNegY,
                     aoTint: new Color(0.56f, 0.50f, 0.51f, 1f),
                     aoStrength: 0.80f, aoRadius: 0.009f, bounceStrength: 0.42f,

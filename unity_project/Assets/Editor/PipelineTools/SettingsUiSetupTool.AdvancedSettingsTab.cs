@@ -1,9 +1,14 @@
 using System;
+using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using TMPro;
+using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.UI;
 using VRGame.UI;
+using VRProject.Playable;
 
 namespace VRGame.Editor.PipelineTools
 {
@@ -1166,6 +1171,242 @@ namespace VRGame.Editor.PipelineTools
                 if (local.y > maxY) maxY = local.y;
                 if (local.y < minY) minY = local.y;
             }
+        }
+
+        /// <summary>
+        /// GPU rendered pixel verification (-Graphics required) for Tab 3 Brightness (1..4) and Shader Quality (0..3):
+        ///   1) Verifies Brightness 1 < 2 < 3 < 4 monotonic darkening on Face, Body, and Room.
+        ///   2) Verifies Body does NOT self-glow brighter than Face at Brightness 1 and 2.
+        ///   3) Verifies Hair color at Brightness <= 3 stays virtually identical across Quality 低(0)/中(1)/高(2)/最高(3)
+        ///      (zero pale washout as quality rises).
+        /// </summary>
+        public static void DiagnoseAdvancedLightingAndQualityBatch()
+        {
+            string scenePath = GetArg("-scenePath", "Assets/Scenes/MilltinaPlayableScene.unity");
+            try
+            {
+                EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+                var menuCtrl = UnityEngine.Object.FindFirstObjectByType<SettingsMenuController>(FindObjectsInactive.Include);
+                var advCtrl = UnityEngine.Object.FindFirstObjectByType<AdvancedSettingsController>(FindObjectsInactive.Include);
+                var charCtrl = UnityEngine.Object.FindFirstObjectByType<CharacterAppearanceController>(FindObjectsInactive.Include);
+                var bounceRig = UnityEngine.Object.FindFirstObjectByType<LilSSRTBounceCameraRig>(FindObjectsInactive.Include);
+                GameObject milltina = GameObject.Find("Milltina_Playable");
+                if (menuCtrl == null || advCtrl == null || milltina == null)
+                    throw new InvalidOperationException("Missing SettingsMenuController, AdvancedSettingsController, or Milltina_Playable in scene.");
+
+                menuCtrl.InitializeState();
+                advCtrl.BindSceneCharacter(milltina);
+
+                // Hide menu UI canvas & partner during pixel sampling
+                Canvas menuCanvas = menuCtrl.GetComponentInChildren<Canvas>(true);
+                bool prevCanvasActive = menuCanvas != null && menuCanvas.gameObject.activeSelf;
+                if (menuCanvas != null) menuCanvas.gameObject.SetActive(false);
+
+                // Sample Milltina in neutral T-pose / standing front view so Head, Chest (Body), and Hair are cleanly framed
+                var anim = milltina.GetComponent<Animator>();
+                Transform headBone = anim != null && anim.isHuman ? anim.GetBoneTransform(HumanBodyBones.Head) : null;
+                Transform chestBone = anim != null && anim.isHuman ? anim.GetBoneTransform(HumanBodyBones.UpperChest) ?? anim.GetBoneTransform(HumanBodyBones.Chest) : null;
+                Vector3 facePt = headBone != null ? headBone.position + new Vector3(0f, 0.045f, 0.085f) : new Vector3(0f, 1.32f, 0.08f);
+                Vector3 bodyPt = chestBone != null ? chestBone.position + new Vector3(0f, 0.03f, 0.11f) : new Vector3(0f, 1.05f, 0.11f);
+                Vector3 hairPt = headBone != null ? headBone.position + new Vector3(0.085f, 0.095f, 0.055f) : new Vector3(0.08f, 1.38f, 0.05f);
+
+                // Force skinning recalculation on all SkinnedMeshRenderers during single-tick batchmode renders
+                var smrs = milltina.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+                var savedSmr = new List<(SkinnedMeshRenderer, bool, bool)>(smrs.Length);
+                foreach (var s in smrs)
+                {
+                    if (s == null) continue;
+                    savedSmr.Add((s, s.forceMatrixRecalculationPerRender, s.updateWhenOffscreen));
+                    s.forceMatrixRecalculationPerRender = true;
+                    s.updateWhenOffscreen = true;
+                }
+
+                // RTX 50 TDR guard: temporarily swap transparent lilToon shaders to cutout in memory
+                var swappedMats = new List<(Material, Shader)>();
+                Shader cutoutShader = Shader.Find("Hidden/lilToonCutout");
+                if (cutoutShader != null)
+                {
+                    foreach (var r in milltina.GetComponentsInChildren<Renderer>(true))
+                    {
+                        if (r == null) continue;
+                        foreach (var m in r.sharedMaterials)
+                        {
+                            if (m != null && m.shader != null && m.shader.name.IndexOf("Transparent", StringComparison.OrdinalIgnoreCase) >= 0)
+                            {
+                                swappedMats.Add((m, m.shader));
+                                m.shader = cutoutShader;
+                            }
+                        }
+                    }
+                }
+
+                var camGo = new GameObject("DiagLightingCam");
+                var cam = camGo.AddComponent<Camera>();
+                cam.fieldOfView = 34f;
+                cam.nearClipPlane = 0.05f;
+                cam.farClipPlane = 30f;
+                cam.allowHDR = false;
+                cam.allowMSAA = false;
+                cam.clearFlags = CameraClearFlags.SolidColor;
+                Vector3 midTarget = 0.5f * (facePt + bodyPt);
+                camGo.transform.position = midTarget + new Vector3(0f, 0.02f, 0.92f);
+                camGo.transform.LookAt(midTarget);
+
+                const int W = 512, H = 512;
+                var rt = new RenderTexture(W, H, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+                var tex = new Texture2D(W, H, TextureFormat.RGB24, false, false);
+                cam.targetTexture = rt;
+
+                void RenderBounceNow()
+                {
+                    if (bounceRig == null || !bounceRig.enabled || bounceRig.DirectionCameras == null) return;
+                    for (int c = 0; c < bounceRig.DirectionCameras.Length; c++)
+                    {
+                        Camera bc = bounceRig.DirectionCameras[c];
+                        if (bc != null && bc.targetTexture != null) bc.Render();
+                    }
+                }
+
+                (Color faceC, Color bodyC, Color hairC) CaptureSample()
+                {
+                    RenderBounceNow();
+                    cam.Render();
+                    RenderTexture prev = RenderTexture.active;
+                    RenderTexture.active = rt;
+                    tex.ReadPixels(new Rect(0, 0, W, H), 0, 0);
+                    tex.Apply(false, false);
+                    RenderTexture.active = prev;
+                    return (
+                        SampleWorldPatch(cam, tex, facePt),
+                        SampleWorldPatch(cam, tex, bodyPt),
+                        SampleWorldPatch(cam, tex, hairPt)
+                    );
+                }
+
+                static float Lum(Color c) => 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b;
+
+                try
+                {
+                    // Warm up GPU once
+                    CaptureSample();
+
+                    // 1) Measure Brightness 1..4 at Quality 高 (2)
+                    advCtrl.SetShaderQualityIndex(2);
+                    float[] faceLum = new float[4];
+                    float[] bodyLum = new float[4];
+                    float[] hairLum = new float[4];
+                    for (int b = 1; b <= 4; b++)
+                    {
+                        advCtrl.SetBrightnessLevel(b);
+                        var (fc, bc, hc) = CaptureSample();
+                        faceLum[b - 1] = Lum(fc);
+                        bodyLum[b - 1] = Lum(bc);
+                        hairLum[b - 1] = Lum(hc);
+                        Debug.Log(
+                            $"ADV_LIGHT_DIAG: B={b} FaceLum={faceLum[b - 1]:F3}({fc.r:F2},{fc.g:F2},{fc.b:F2}) " +
+                            $"BodyLum={bodyLum[b - 1]:F3}({bc.r:F2},{bc.g:F2},{bc.b:F2}) " +
+                            $"BodyMinusFace={(bodyLum[b - 1] - faceLum[b - 1]):+0.000;-0.000} " +
+                            $"HairLum={hairLum[b - 1]:F3} bodyBounce={advCtrl.LastAppliedFakeBounceStrength:F3} hairBounce={advCtrl.LastAppliedHairFakeBounceStrength:F3}");
+                    }
+
+                    bool monotonicOk =
+                        bodyLum[0] < bodyLum[1] - 0.015f &&
+                        bodyLum[1] < bodyLum[2] - 0.015f &&
+                        bodyLum[2] < bodyLum[3] - 0.015f &&
+                        faceLum[0] < faceLum[1] - 0.015f &&
+                        faceLum[1] < faceLum[2] - 0.015f &&
+                        faceLum[2] < faceLum[3] - 0.015f;
+
+                    // Verify Body does NOT glow brighter than Face in dark scenes (B=1, B=2)
+                    bool bodyNoGlowOk =
+                        bodyLum[0] <= 0.30f &&
+                        bodyLum[1] <= 0.48f &&
+                        (bodyLum[0] - faceLum[0]) <= 0.06f &&
+                        (bodyLum[1] - faceLum[1]) <= 0.07f;
+
+                    // 2) Dye hair rich crimson-magenta and verify Quality 低(0)..最高(3) at Brightness 1, 2, 3 produce ZERO pale washout vs Quality 低!
+                    if (charCtrl != null)
+                        charCtrl.SetHairColorHsv(0.95f, 0.78f, 0.72f, isDefault: false);
+
+                    float worstDarkHairDelta = 0f;
+                    for (int b = 1; b <= 3; b++)
+                    {
+                        advCtrl.SetBrightnessLevel(b);
+                        advCtrl.SetShaderQualityIndex(0);
+                        Color baseHair = CaptureSample().hairC;
+                        float baseLum = Lum(baseHair);
+                        float maxRgbDelta = 0f;
+                        Color[] qCols = new Color[4];
+                        qCols[0] = baseHair;
+                        for (int q = 1; q <= 3; q++)
+                        {
+                            advCtrl.SetShaderQualityIndex(q);
+                            Color qHair = CaptureSample().hairC;
+                            qCols[q] = qHair;
+                            float d = Mathf.Max(Mathf.Abs(qHair.r - baseHair.r), Mathf.Max(Mathf.Abs(qHair.g - baseHair.g), Mathf.Abs(qHair.b - baseHair.b)));
+                            if (d > maxRgbDelta) maxRgbDelta = d;
+                        }
+                        if (maxRgbDelta > worstDarkHairDelta) worstDarkHairDelta = maxRgbDelta;
+                        Debug.Log(
+                            $"ADV_HAIR_QUAL_DIAG: B={b} Q0=({qCols[0].r:F3},{qCols[0].g:F3},{qCols[0].b:F3}) " +
+                            $"Q1=({qCols[1].r:F3},{qCols[1].g:F3},{qCols[1].b:F3}) " +
+                            $"Q2=({qCols[2].r:F3},{qCols[2].g:F3},{qCols[2].b:F3}) " +
+                            $"Q3=({qCols[3].r:F3},{qCols[3].g:F3},{qCols[3].b:F3}) " +
+                            $"MaxDeltaAcrossQ1to3={maxRgbDelta:F4} hairBounce={advCtrl.LastAppliedHairFakeBounceStrength:F3}");
+                    }
+
+                    bool hairDirectOk = worstDarkHairDelta <= 0.030f;
+                    bool allOk = monotonicOk && bodyNoGlowOk && hairDirectOk;
+
+                    Debug.Log(
+                        $"RESULT_JSON:{{\"ok\":{(allOk ? "true" : "false")}," +
+                        $"\"monotonicOk\":{(monotonicOk ? "true" : "false")}," +
+                        $"\"bodyNoGlowOk\":{(bodyNoGlowOk ? "true" : "false")}," +
+                        $"\"hairDirectOk\":{(hairDirectOk ? "true" : "false")}," +
+                        $"\"bodyLumB1\":{bodyLum[0].ToString("F3", CultureInfo.InvariantCulture)}," +
+                        $"\"bodyLumB2\":{bodyLum[1].ToString("F3", CultureInfo.InvariantCulture)}," +
+                        $"\"bodyLumB3\":{bodyLum[2].ToString("F3", CultureInfo.InvariantCulture)}," +
+                        $"\"bodyLumB4\":{bodyLum[3].ToString("F3", CultureInfo.InvariantCulture)}," +
+                        $"\"faceLumB1\":{faceLum[0].ToString("F3", CultureInfo.InvariantCulture)}," +
+                        $"\"faceLumB2\":{faceLum[1].ToString("F3", CultureInfo.InvariantCulture)}," +
+                        $"\"worstDarkHairQualityDelta\":{worstDarkHairDelta.ToString("F4", CultureInfo.InvariantCulture)}}}");
+
+                    EditorApplication.Exit(allOk ? 0 : 1);
+                }
+                finally
+                {
+                    foreach (var (m, sh) in swappedMats) if (m != null && sh != null) m.shader = sh;
+                    foreach (var (s, f, u) in savedSmr) if (s != null) { s.forceMatrixRecalculationPerRender = f; s.updateWhenOffscreen = u; }
+                    if (menuCanvas != null) menuCanvas.gameObject.SetActive(prevCanvasActive);
+                    UnityEngine.Object.DestroyImmediate(tex);
+                    UnityEngine.Object.DestroyImmediate(rt);
+                    UnityEngine.Object.DestroyImmediate(camGo);
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"ADV_LIGHT_DIAG_ERROR: {ex}");
+                Debug.Log($"RESULT_JSON:{{\"ok\":false,\"error\":\"{EscapeJson(ex.Message)}\"}}");
+                EditorApplication.Exit(1);
+            }
+        }
+
+        private static Color SampleWorldPatch(Camera cam, Texture2D tex, Vector3 worldPt)
+        {
+            Vector3 vp = cam.WorldToViewportPoint(worldPt);
+            int cx = Mathf.Clamp(Mathf.RoundToInt(vp.x * tex.width), 3, tex.width - 4);
+            int cy = Mathf.Clamp(Mathf.RoundToInt(vp.y * tex.height), 3, tex.height - 4);
+            Color sum = Color.black;
+            int n = 0;
+            for (int dy = -2; dy <= 2; dy++)
+            {
+                for (int dx = -2; dx <= 2; dx++)
+                {
+                    sum += tex.GetPixel(cx + dx, cy + dy);
+                    n++;
+                }
+            }
+            return sum / Mathf.Max(1, n);
         }
     }
 }

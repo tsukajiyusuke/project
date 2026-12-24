@@ -200,11 +200,16 @@ namespace VRGame.UI
         private static readonly int IdSsrtMenuQuality = Shader.PropertyToID("_LilSSRTAOMenuQuality");
         private static readonly int IdSsrtMenuOff = Shader.PropertyToID("_LilSSRTAOMenuOff");
         private static readonly int IdFakeBounceStrength = Shader.PropertyToID("_FakeBounceStrength");
+        private static readonly int IdLightMinLimit = Shader.PropertyToID("_LightMinLimit");
+        private static readonly int IdMatCap2ndEnableLighting = Shader.PropertyToID("_MatCap2ndEnableLighting");
+        private static readonly int IdMatCap2ndShadowMask = Shader.PropertyToID("_MatCap2ndShadowMask");
         private static readonly int IdBaseColor = Shader.PropertyToID("_BaseColor");
         private static readonly int IdLegacyColor = Shader.PropertyToID("_Color");
 
         private readonly SavedSlotRecord[] _slots = new SavedSlotRecord[SaveSlotCount];
         private readonly List<Renderer> _characterSsrtRenderers = new List<Renderer>(40);
+        private readonly List<bool> _characterSsrtIsHair = new List<bool>(40);
+        private readonly List<bool> _characterSsrtIsBody = new List<bool>(40);
         private readonly List<MeshRenderer> _mapRoomRenderers = new List<MeshRenderer>(8);
         private readonly List<MeshRenderer> _mapSkyRenderers = new List<MeshRenderer>(4);
         private readonly List<MeshRenderer> _mapLightRenderers = new List<MeshRenderer>(4);
@@ -253,6 +258,7 @@ namespace VRGame.UI
         public int BoundSsrtRendererCount => _characterSsrtRenderers.Count;
         public float LastAppliedMenuQualityValue { get; private set; } = DefaultShaderQualityIndex + 1f;
         public float LastAppliedFakeBounceStrength { get; private set; } = 0.42f;
+        public float LastAppliedHairFakeBounceStrength { get; private set; } = 0.42f;
         public Color LastAppliedRoomTint { get; private set; } = Color.white;
 
         private void Awake()
@@ -685,6 +691,8 @@ namespace VRGame.UI
         private void CollectCharacterSsrtRenderers()
         {
             _characterSsrtRenderers.Clear();
+            _characterSsrtIsHair.Clear();
+            _characterSsrtIsBody.Clear();
             if (_boundCharacterRoot == null) return;
 
             Renderer[] allRenderers = _boundCharacterRoot.GetComponentsInChildren<Renderer>(true);
@@ -694,17 +702,53 @@ namespace VRGame.UI
                 if (r == null) continue;
                 Material[] mats = r.sharedMaterials;
                 bool hasSsrt = false;
+                bool isHair = false;
+                bool isBody = false;
+                string goName = r.gameObject.name;
+
+                if (goName.IndexOf("hair", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    goName.IndexOf("kiriha", StringComparison.OrdinalIgnoreCase) >= 0)
+                    isHair = true;
+                if (goName.IndexOf("body", StringComparison.OrdinalIgnoreCase) >= 0)
+                    isBody = true;
+
                 for (int m = 0; m < mats.Length; m++)
                 {
                     Material mat = mats[m];
-                    if (mat != null && (mat.HasProperty(IdSsrtMenuQuality) || mat.HasProperty(IdFakeBounceStrength)))
-                    {
+                    if (mat == null) continue;
+                    if (mat.HasProperty(IdSsrtMenuQuality) || mat.HasProperty(IdFakeBounceStrength))
                         hasSsrt = true;
-                        break;
+                    string mn = mat.name;
+                    if (mn.IndexOf("hair", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        mn.IndexOf("kiriha", StringComparison.OrdinalIgnoreCase) >= 0)
+                        isHair = true;
+                    if (mn.IndexOf("body", StringComparison.OrdinalIgnoreCase) >= 0)
+                        isBody = true;
+                }
+
+                // Also walk parent hierarchy for Kiriha hairstyle roots (e.g. Kiriha22_*/Kiriha25_*/Kiriha27_*)
+                if (!isHair)
+                {
+                    Transform p = r.transform.parent;
+                    while (p != null && p != _boundCharacterRoot.transform)
+                    {
+                        string pn = p.name;
+                        if (pn.IndexOf("hair", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            pn.IndexOf("kiriha", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            isHair = true;
+                            break;
+                        }
+                        p = p.parent;
                     }
                 }
+
                 if (hasSsrt)
+                {
                     _characterSsrtRenderers.Add(r);
+                    _characterSsrtIsHair.Add(isHair);
+                    _characterSsrtIsBody.Add(isBody && !isHair);
+                }
             }
         }
 
@@ -753,17 +797,33 @@ namespace VRGame.UI
         {
             AutoResolveSceneEnvironmentIfNeeded();
 
-            // 1: 真夜中に月明かりが少し差し込んでいる程度
-            // 2: 1から月明かりが少し強くなった程度
+            // 1: 真夜中・ごく微かな月明かり (darker than previous Level 1)
+            // 2: 真夜中・少し強めの月明かり (previous Level 1)
             // 3: 夕日が差し込んで少し薄暗いイメージ
             // 4: 昼間というイメージ (Baseline)
             Color keyColor, fillColor, ambSky, ambEq, ambGnd, roomTint, skyTint, lampTint, camBg;
-            float keyIntensity, fillIntensity;
+            float keyIntensity, fillIntensity, reflectionIntensity;
             Vector3 keyEuler;
 
             switch (BrightnessLevel)
             {
                 case 1:
+                    keyColor = new Color(0.42f, 0.54f, 0.84f, 1f);
+                    keyIntensity = 0.13f;
+                    keyEuler = new Vector3(25f, 158f, 0f);
+                    fillColor = new Color(0.15f, 0.21f, 0.38f, 1f);
+                    fillIntensity = 0.05f;
+                    ambSky = new Color(0.050f, 0.068f, 0.130f, 1f);
+                    ambEq = new Color(0.035f, 0.046f, 0.088f, 1f);
+                    ambGnd = new Color(0.015f, 0.020f, 0.040f, 1f);
+                    roomTint = new Color(0.085f, 0.105f, 0.175f, 1f);
+                    skyTint = new Color(0.060f, 0.090f, 0.200f, 1f);
+                    lampTint = new Color(0.075f, 0.090f, 0.140f, 1f);
+                    camBg = new Color(0.012f, 0.016f, 0.032f, 1f);
+                    reflectionIntensity = 0.05f;
+                    break;
+
+                case 2:
                     keyColor = new Color(0.50f, 0.63f, 0.92f, 1f);
                     keyIntensity = 0.28f;
                     keyEuler = new Vector3(26f, 156f, 0f);
@@ -776,21 +836,7 @@ namespace VRGame.UI
                     skyTint = new Color(0.12f, 0.17f, 0.34f, 1f);
                     lampTint = new Color(0.15f, 0.18f, 0.26f, 1f);
                     camBg = new Color(0.03f, 0.04f, 0.07f, 1f);
-                    break;
-
-                case 2:
-                    keyColor = new Color(0.60f, 0.72f, 0.96f, 1f);
-                    keyIntensity = 0.52f;
-                    keyEuler = new Vector3(28f, 154f, 0f);
-                    fillColor = new Color(0.36f, 0.46f, 0.70f, 1f);
-                    fillIntensity = 0.22f;
-                    ambSky = new Color(0.20f, 0.25f, 0.38f, 1f);
-                    ambEq = new Color(0.14f, 0.18f, 0.28f, 1f);
-                    ambGnd = new Color(0.08f, 0.09f, 0.15f, 1f);
-                    roomTint = new Color(0.32f, 0.38f, 0.52f, 1f);
-                    skyTint = new Color(0.25f, 0.34f, 0.58f, 1f);
-                    lampTint = new Color(0.25f, 0.29f, 0.40f, 1f);
-                    camBg = new Color(0.05f, 0.07f, 0.12f, 1f);
+                    reflectionIntensity = 0.14f;
                     break;
 
                 case 3:
@@ -806,6 +852,7 @@ namespace VRGame.UI
                     skyTint = new Color(0.94f, 0.56f, 0.36f, 1f);
                     lampTint = new Color(0.84f, 0.63f, 0.46f, 1f);
                     camBg = new Color(0.13f, 0.09f, 0.08f, 1f);
+                    reflectionIntensity = 0.42f;
                     break;
 
                 default: // 4: 昼間 (Daytime baseline)
@@ -821,6 +868,7 @@ namespace VRGame.UI
                     skyTint = Color.white;
                     lampTint = new Color(0.98f, 0.95f, 0.88f, 1f);
                     camBg = new Color(0.145f, 0.128f, 0.114f, 1f);
+                    reflectionIntensity = 1.00f;
                     break;
             }
 
@@ -845,6 +893,7 @@ namespace VRGame.UI
                 RenderSettings.ambientSkyColor = ambSky;
                 RenderSettings.ambientEquatorColor = ambEq;
                 RenderSettings.ambientGroundColor = ambGnd;
+                RenderSettings.reflectionIntensity = reflectionIntensity;
             }
 
             if (targetMainCamera != null)
@@ -855,8 +904,15 @@ namespace VRGame.UI
             ApplyUnlitTintList(_mapSkyRenderers, skyTint);
             ApplyUnlitTintList(_mapLightRenderers, lampTint);
 
-            if (bounceCameraRig != null && bounceCameraRig.isActiveAndEnabled)
-                bounceCameraRig.TriggerWarmup();
+            if (bounceCameraRig != null)
+            {
+                bounceCameraRig.SetBackgroundColor(camBg);
+                if (bounceCameraRig.isActiveAndEnabled)
+                    bounceCameraRig.TriggerWarmup();
+            }
+
+            // Re-sync per-renderer shader MPB (dark-scene body glow guard & hair FakeBounce suppression for Brightness <= 3)
+            ApplyShaderQualityToScene();
         }
 
         private void ApplyUnlitTintList(List<MeshRenderer> renderers, Color tint)
@@ -884,7 +940,6 @@ namespace VRGame.UI
             float bounceStrength;
             bool enableBounceRig;
             int bounceFramesPerStep;
-            LightShadows shadowMode;
 
             switch (ShaderQualityIndex)
             {
@@ -892,40 +947,56 @@ namespace VRGame.UI
                     bounceStrength = 0.0f;
                     enableBounceRig = false;
                     bounceFramesPerStep = 4;
-                    shadowMode = LightShadows.None;
                     break;
                 case 1: // 中
                     bounceStrength = 0.30f;
                     enableBounceRig = true;
                     bounceFramesPerStep = 4;
-                    shadowMode = LightShadows.Hard;
                     break;
                 case 2: // 高 (Default baseline)
                     bounceStrength = 0.42f;
                     enableBounceRig = true;
                     bounceFramesPerStep = 2;
-                    shadowMode = LightShadows.Soft;
                     break;
                 default: // 3: 最高
                     bounceStrength = 0.46f;
                     enableBounceRig = true;
                     bounceFramesPerStep = 1;
-                    shadowMode = LightShadows.Soft;
                     break;
             }
 
+            // Brightness-aware attenuation:
+            // - At Brightness <= 3, additive FakeBounce on hair would wash out the configured hair color as quality rises,
+            //   so hair FakeBounce is locked to 0.0 (same direct color reflection as Quality 低 across all 4 tiers!).
+            // - At Brightness 1..2, scale body/face FakeBounce down and ensure body Screen MatCap2nd obeys scene lighting
+            //   so Milltina's body never self-glows in dark scenes.
+            float bodyBounceScale = BrightnessLevel == 1 ? 0.10f : (BrightnessLevel == 2 ? 0.22f : (BrightnessLevel == 3 ? 0.55f : 1.00f));
+            float effectiveBodyBounce = bounceStrength * bodyBounceScale;
+            float effectiveHairBounce = BrightnessLevel <= 3 ? 0.0f : bounceStrength;
+            float lightMinLimit = BrightnessLevel == 1 ? 0.015f : (BrightnessLevel == 2 ? 0.025f : (BrightnessLevel == 3 ? 0.04f : 0.05f));
+
             LastAppliedMenuQualityValue = menuQualityVal;
-            LastAppliedFakeBounceStrength = bounceStrength;
+            LastAppliedFakeBounceStrength = effectiveBodyBounce;
+            LastAppliedHairFakeBounceStrength = effectiveHairBounce;
 
             EnsureMpb();
             for (int i = 0; i < _characterSsrtRenderers.Count; i++)
             {
                 Renderer r = _characterSsrtRenderers[i];
                 if (r == null) continue;
+                bool isHair = i < _characterSsrtIsHair.Count && _characterSsrtIsHair[i];
+                bool isBody = i < _characterSsrtIsBody.Count && _characterSsrtIsBody[i];
+
                 r.GetPropertyBlock(_sharedMpb);
                 _sharedMpb.SetFloat(IdSsrtMenuOff, 0f);
                 _sharedMpb.SetFloat(IdSsrtMenuQuality, menuQualityVal);
-                _sharedMpb.SetFloat(IdFakeBounceStrength, bounceStrength);
+                _sharedMpb.SetFloat(IdFakeBounceStrength, isHair ? effectiveHairBounce : effectiveBodyBounce);
+                _sharedMpb.SetFloat(IdLightMinLimit, lightMinLimit);
+                if (isBody)
+                {
+                    _sharedMpb.SetFloat(IdMatCap2ndEnableLighting, 1.0f);
+                    _sharedMpb.SetFloat(IdMatCap2ndShadowMask, 0.55f);
+                }
                 r.SetPropertyBlock(_sharedMpb);
             }
 
@@ -937,9 +1008,6 @@ namespace VRGame.UI
                 if (enableBounceRig)
                     bounceCameraRig.TriggerWarmup();
             }
-
-            if (studioKeyLight != null)
-                studioKeyLight.shadows = shadowMode;
         }
 
         private void EnsureMpb()

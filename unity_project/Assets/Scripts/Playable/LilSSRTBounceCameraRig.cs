@@ -92,7 +92,8 @@ namespace VRProject.Playable
             cam.allowHDR = false;
             cam.useOcclusionCulling = false;
             cam.stereoTargetEye = StereoTargetEyeMask.None;
-            cam.clearFlags = CameraClearFlags.Skybox;
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = new Color(0.145f, 0.128f, 0.114f, 1f);
             cam.targetTexture = rt;
             cam.enabled = initialEnabled && rt != null;
 
@@ -157,6 +158,18 @@ namespace VRProject.Playable
         {
             frameCounter = 0;
             SetAllEnabled(true);
+        }
+
+        public void SetBackgroundColor(Color bgColor)
+        {
+            if (directionCameras == null) return;
+            for (int i = 0; i < directionCameras.Length; i++)
+            {
+                var cam = directionCameras[i];
+                if (cam == null) continue;
+                cam.clearFlags = CameraClearFlags.SolidColor;
+                cam.backgroundColor = bgColor;
+            }
         }
 
         private void SyncPose()

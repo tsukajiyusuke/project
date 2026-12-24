@@ -682,12 +682,12 @@ Material:
     - _MatCap2ndBlendMode: 2
     - _MatCap2ndBumpScale: 1
     - _MatCap2ndCustomNormal: 0
-    - _MatCap2ndEnableLighting: 0
+    - _MatCap2ndEnableLighting: 1
     - _MatCap2ndLod: 0
     - _MatCap2ndMainStrength: 1
     - _MatCap2ndNormalStrength: 1
     - _MatCap2ndPerspective: 1
-    - _MatCap2ndShadowMask: 0
+    - _MatCap2ndShadowMask: 0.55
     - _MatCap2ndVRParallaxStrength: 1
     - _MatCap2ndZRotCancel: 1
     - _MatCapApplyTransparency: 1
