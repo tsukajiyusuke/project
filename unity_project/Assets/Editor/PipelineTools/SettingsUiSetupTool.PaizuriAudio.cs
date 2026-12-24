@@ -237,6 +237,7 @@ namespace VRGame.Editor.PipelineTools
             }
 
             bool zeroBpmSilentOk = false;
+            bool lowBpmSyncOk = false;
             int states70Passed = 0;
             int states120Passed = 0;
             int physicalStates70 = 0;
@@ -274,8 +275,21 @@ namespace VRGame.Editor.PipelineTools
                     audioCtrl.SmashPlayCount == 0 &&
                     !audioCtrl.IsSlideActive;
 
-                // 3b. All 5 scenes x 21 motions at 70 BPM (In + Out + Slide) and 120 BPM (Smash + Out + Slide)
+                // Verify in_01..05 leading silence offset detection (440..1010ms trimmed to 12ms pre-roll)
+                float minInOffsetMs = float.MaxValue;
+                float maxInOffsetMs = 0f;
+                for (int c = 0; c < PaizuriInClipNames.Length; c++)
+                {
+                    AudioClip inClip = AssetDatabase.LoadAssetAtPath<AudioClip>($"{PaizuriAudioFolder}/{PaizuriInClipNames[c]}");
+                    float ms = audioCtrl.ResolveClipStartOffsetSec(inClip) * 1000f;
+                    if (ms < minInOffsetMs) minInOffsetMs = ms;
+                    if (ms > maxInOffsetMs) maxInOffsetMs = ms;
+                }
+                bool inOnsetCompOk = minInOffsetMs >= 400f && maxInOffsetMs <= 1050f;
+
+                // 3b. All 5 scenes x 21 motions at 70 BPM (In + Out) and 120 BPM (Smash + Out) + 30 BPM apex sync check
                 SettingsUiSceneCatalog catalog = menuCtrl.Catalog;
+                bool lowBpmApexOk = false;
                 for (int s = 0; s < catalog.scenes.Length; s++)
                 {
                     SettingsUiSceneCatalog.SceneEntry sceneEntry = catalog.scenes[s];
@@ -287,7 +301,7 @@ namespace VRGame.Editor.PipelineTools
                         SettingsUiSceneCatalog.MotionEntry motionEntry = sceneEntry.motions[m];
                         menuCtrl.SelectMotionSlot(m);
 
-                        // --- 70 BPM (< 100 BPM -> In + Out + Slide, zero Smash) ---
+                        // --- 70 BPM (< 100 BPM -> In + Out, zero Smash) ---
                         menuCtrl.SetBpm(70f);
                         // Brief settle so state transition & partner rig initialize cleanly
                         for (int w = 0; w < 6; w++) StepFullFrame();
@@ -311,6 +325,25 @@ namespace VRGame.Editor.PipelineTools
                         float spanMm70 = audioCtrl.LastDepthSpanMeters * 1000f;
                         var mode70 = audioCtrl.LastTriggerMode;
 
+                        // Low-speed 30 BPM apex-accuracy verification on default Lap M2 (2.0s/stroke)
+                        if (s == 2 && m == 1)
+                        {
+                            menuCtrl.SetBpm(30f);
+                            audioCtrl.ResetDiagnosticsAndTracking(stopAudio: true);
+                            for (int f = 0; f < 165; f++) // 5.50s (~2.75 full strokes at 30 BPM)
+                                StepFullFrame();
+                            lowBpmApexOk =
+                                audioCtrl.LastTriggerMode == PaizuriMotionAudioController.TriggerSourceMode.PhysicalDepth &&
+                                audioCtrl.InPlayCount >= 2 &&
+                                audioCtrl.OutPlayCount >= 2 &&
+                                audioCtrl.SmashPlayCount == 0 &&
+                                audioCtrl.LastInTriggerNorm >= 0.85f &&
+                                audioCtrl.LastOutTriggerNorm <= 0.15f;
+                            Debug.Log(
+                                $"PAIZURI_SE_LOWBPM_CHECK: apexOk={lowBpmApexOk}(mode={audioCtrl.LastTriggerMode},span={audioCtrl.LastDepthSpanMeters * 1000f:F1}mm,in={audioCtrl.InPlayCount},out={audioCtrl.OutPlayCount},inNorm={audioCtrl.LastInTriggerNorm:F3},outNorm={audioCtrl.LastOutTriggerNorm:F3}) " +
+                                $"onsetCompOk={inOnsetCompOk}(inSkipMs=[{minInOffsetMs:F1},{maxInOffsetMs:F1}])");
+                        }
+
                         // --- 120 BPM (>= 100 BPM -> Smash + Out, zero In) ---
                         menuCtrl.SetBpm(120f);
                         audioCtrl.ResetDiagnosticsAndTracking(stopAudio: true);
@@ -331,6 +364,7 @@ namespace VRGame.Editor.PipelineTools
                             $"120BPM(ok={ok120},in={audioCtrl.InPlayCount},out={audioCtrl.OutPlayCount},smash={audioCtrl.SmashPlayCount})");
                     }
                 }
+                lowBpmSyncOk = lowBpmApexOk && inOnsetCompOk;
             }
             finally
             {
@@ -349,13 +383,14 @@ namespace VRGame.Editor.PipelineTools
                 listenerOk &&
                 volumeLinkOk &&
                 zeroBpmSilentOk &&
+                lowBpmSyncOk &&
                 totalStates == 21 &&
                 states70Passed == 21 &&
                 states120Passed == 21;
 
             Debug.Log(
                 $"PAIZURI_SE_VERIFY_SUMMARY: ok={allAudioOk} clips={clipsOk}(17) listener={listenerOk}({enabledListeners}) " +
-                $"slideEnabled={audioCtrl.EnableSlideLoop} volLink={volumeLinkOk} zeroBpmSilent={zeroBpmSilentOk} " +
+                $"slideEnabled={audioCtrl.EnableSlideLoop} volLink={volumeLinkOk} zeroBpmSilent={zeroBpmSilentOk} lowBpmSync={lowBpmSyncOk} " +
                 $"states70={states70Passed}/{totalStates}(physical={physicalStates70}) states120={states120Passed}/{totalStates}");
             return allAudioOk;
         }
