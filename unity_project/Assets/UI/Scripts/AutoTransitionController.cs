@@ -1166,6 +1166,87 @@ namespace VRGame.UI
             }
         }
 
+        [Serializable]
+        public class AutoTransitionSaveSnapshot
+        {
+            public bool loopEnabled = true;
+            public bool shuffleEnabled = false;
+            public bool autoTransitionEnabled = false;
+            public ScenePlaylistState[] scenePlaylists = Array.Empty<ScenePlaylistState>();
+        }
+
+        public AutoTransitionSaveSnapshot CaptureSaveSnapshot()
+        {
+            EnsureScenePlaylistsInitialized();
+            var copyPlaylists = new ScenePlaylistState[_scenePlaylists.Length];
+            for (int s = 0; s < _scenePlaylists.Length; s++)
+            {
+                var src = _scenePlaylists[s];
+                var dst = new ScenePlaylistState
+                {
+                    selectedIndex = src != null ? src.selectedIndex : -1,
+                    items = new List<PlaylistItem>(src != null && src.items != null ? src.items.Count : 0)
+                };
+                if (src != null && src.items != null)
+                {
+                    for (int i = 0; i < src.items.Count; i++)
+                    {
+                        if (src.items[i] != null)
+                            dst.items.Add(src.items[i].Clone());
+                    }
+                }
+                copyPlaylists[s] = dst;
+            }
+
+            return new AutoTransitionSaveSnapshot
+            {
+                loopEnabled = loopEnabled,
+                shuffleEnabled = shuffleEnabled,
+                autoTransitionEnabled = autoTransitionEnabled,
+                scenePlaylists = copyPlaylists
+            };
+        }
+
+        public void ApplySaveSnapshot(AutoTransitionSaveSnapshot snapshot)
+        {
+            if (snapshot == null) return;
+            EnsureScenePlaylistsInitialized();
+            CloseMotionPicker();
+
+            // First stop active auto-transition so Tab 0/1 state unlocks cleanly
+            if (autoTransitionEnabled)
+                SetAutoTransitionEnabled(false);
+
+            loopEnabled = snapshot.loopEnabled;
+            shuffleEnabled = snapshot.shuffleEnabled;
+
+            if (snapshot.scenePlaylists != null)
+            {
+                int count = Mathf.Min(_scenePlaylists.Length, snapshot.scenePlaylists.Length);
+                for (int s = 0; s < count; s++)
+                {
+                    var src = snapshot.scenePlaylists[s];
+                    var dst = _scenePlaylists[s] ?? (_scenePlaylists[s] = new ScenePlaylistState());
+                    dst.items.Clear();
+                    if (src != null && src.items != null)
+                    {
+                        for (int i = 0; i < src.items.Count && dst.items.Count < MaxPlaylistItems; i++)
+                        {
+                            if (src.items[i] != null)
+                                dst.items.Add(src.items[i].Clone());
+                        }
+                    }
+                    dst.selectedIndex = dst.items.Count > 0
+                        ? Mathf.Clamp(src != null ? src.selectedIndex : 0, 0, dst.items.Count - 1)
+                        : -1;
+                }
+            }
+
+            RefreshAllVisuals();
+            if (snapshot.autoTransitionEnabled && CurrentPlaylistCount > 0)
+                SetAutoTransitionEnabled(true);
+        }
+
 #if UNITY_EDITOR
         public void EditorBindReferences(
             SettingsMenuController menuCtrl,

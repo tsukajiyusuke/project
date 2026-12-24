@@ -1,0 +1,1437 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using TMPro;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.UI;
+using VRGame.Lipsync;
+using VRGame.SoftBody;
+using VRProject.Playable;
+
+namespace VRGame.UI
+{
+    /// <summary>
+    /// Runtime controller for Tab 3 (詳細設定):
+    ///   1. セーブ (5 save slots + 保存 / 読込 + 上書きの確認 modal dialog, JSON persistence across Tabs 0–3)
+    ///   2. 視線追従 (ON/OFF eyeball camera gaze on CharacterFaceExpressionController while keeping head fixed to motion)
+    ///   3. 明るさ (4 presets: 1=Midnight faint moonlight, 2=Stronger moonlight, 3=Sunset dim warm, 4=Daytime)
+    ///   4. ボリューム設定 (4 interactive mock sliders: メイン音量 80% / ボイス音量 100% / SE音量 70% / 環境音量 50%)
+    ///   5. 品質 (4 shader quality tiers on lilSSRT / GPZ_lilSSRT via MaterialPropertyBlock: 低 / 中 / 高 / 最高)
+    ///   6. 連動機器 (interactive mock connection/operation toggles + status indicator + -200..+200 ms delay slider)
+    ///   7. 設定をリセット (restores Tab 3 defaults without erasing saved slots)
+    /// </summary>
+    public class AdvancedSettingsController : MonoBehaviour
+    {
+        public const int SaveSlotCount = 5;
+        public const int BrightnessStageCount = 4;
+        public const int QualityStageCount = 4;
+
+        public const int DefaultBrightnessLevel = 4; // 昼間 (matches baseline scene lighting)
+        public const int DefaultShaderQualityIndex = 2; // 高 (_LilSSRTAOQuality = 2 High)
+        public const bool DefaultEyeGazeEnabled = true;
+
+        public const int DefaultMainVolume = 80;
+        public const int DefaultVoiceVolume = 100;
+        public const int DefaultSeVolume = 70;
+        public const int DefaultEnvVolume = 50;
+        public const int DefaultDeviceDelayMs = 0;
+
+        private const string DefaultSaveFileName = "milltina_settings_saves_v1.json";
+
+        [Serializable]
+        public struct SaveSlotButtonRefs
+        {
+            public GameObject root;
+            public Button button;
+            public Image background;
+            public Image border;
+            public TMP_Text titleLabel;
+            public TMP_Text timestampLabel;
+        }
+
+        [Serializable]
+        public struct StageButtonRefs
+        {
+            public GameObject root;
+            public Button button;
+            public Image background;
+            public Image border;
+            public TMP_Text label;
+        }
+
+        [Serializable]
+        public struct SwitchBoxRefs
+        {
+            public Button boxButton;
+            public TMP_Text stateLabel;
+            public Image trackBackground;
+            public Image trackBorder;
+            public RectTransform knobRect;
+        }
+
+        [Serializable]
+        public struct VolumeRowRefs
+        {
+            public Slider slider;
+            public TMP_Text valueLabel;
+        }
+
+        [Serializable]
+        public class SavedSlotRecord
+        {
+            public bool hasData;
+            public string savedAtSingleLine = string.Empty;
+            public string savedAtTwoLine = string.Empty;
+
+            // Tab 0
+            public int sceneIndex = 2;
+            public int motionSlotIndex = 1;
+            public float bpm = 70f;
+
+            // Tab 1
+            public AutoTransitionController.AutoTransitionSaveSnapshot autoTransition;
+
+            // Tab 2
+            public CharacterAppearanceController.CharacterAppearanceSaveSnapshot character;
+
+            // Tab 3
+            public bool eyeGazeEnabled = DefaultEyeGazeEnabled;
+            public int brightnessLevel = DefaultBrightnessLevel;
+            public int shaderQualityIndex = DefaultShaderQualityIndex;
+            public int mainVolumePercent = DefaultMainVolume;
+            public int voiceVolumePercent = DefaultVoiceVolume;
+            public int seVolumePercent = DefaultSeVolume;
+            public int envVolumePercent = DefaultEnvVolume;
+            public bool deviceConnected;
+            public bool deviceRunning;
+            public int deviceDelayMs = DefaultDeviceDelayMs;
+        }
+
+        [Serializable]
+        private class SaveFileContainer
+        {
+            public SavedSlotRecord[] slots = new SavedSlotRecord[SaveSlotCount];
+        }
+
+        [Header("Core Link")]
+        [SerializeField] private SettingsMenuController menuController;
+        [SerializeField] private ScrollRect pageScrollRect;
+        [SerializeField] private RectTransform viewportRect;
+        [SerializeField] private RectTransform scrollContentRect;
+        [SerializeField] private RectTransform saveSectionRect;
+        [SerializeField] private RectTransform gazeSectionRect;
+        [SerializeField] private RectTransform brightnessSectionRect;
+        [SerializeField] private RectTransform volumeSectionRect;
+        [SerializeField] private RectTransform qualitySectionRect;
+        [SerializeField] private RectTransform deviceSectionRect;
+        [SerializeField] private RectTransform resetButtonRect;
+
+        [Header("1. Save / Load & Overwrite Modal")]
+        [SerializeField] private SaveSlotButtonRefs[] saveSlotButtons = Array.Empty<SaveSlotButtonRefs>();
+        [SerializeField] private Button saveActionButton;
+        [SerializeField] private Image saveActionBg;
+        [SerializeField] private Image saveActionBorder;
+        [SerializeField] private TMP_Text saveActionLabel;
+        [SerializeField] private Button loadActionButton;
+        [SerializeField] private Image loadActionBg;
+        [SerializeField] private Image loadActionBorder;
+        [SerializeField] private TMP_Text loadActionLabel;
+
+        [SerializeField] private GameObject overwriteModalRoot;
+        [SerializeField] private Button overwriteBackdropButton;
+        [SerializeField] private TMP_Text overwritePromptText;
+        [SerializeField] private TMP_Text overwriteTimestampText;
+        [SerializeField] private Button overwriteCancelButton;
+        [SerializeField] private Button overwriteConfirmButton;
+
+        [Header("2. Eye Gaze (視線追従)")]
+        [SerializeField] private SwitchBoxRefs eyeGazeSwitch;
+
+        [Header("3. Brightness (明るさ 1..4)")]
+        [SerializeField] private StageButtonRefs[] brightnessButtons = Array.Empty<StageButtonRefs>();
+
+        [Header("4. Volume Mock (ボリューム設定)")]
+        [SerializeField] private VolumeRowRefs mainVolumeRow;
+        [SerializeField] private VolumeRowRefs voiceVolumeRow;
+        [SerializeField] private VolumeRowRefs seVolumeRow;
+        [SerializeField] private VolumeRowRefs envVolumeRow;
+
+        [Header("5. Shader Quality (品質 低/中/高/最高)")]
+        [SerializeField] private StageButtonRefs[] qualityButtons = Array.Empty<StageButtonRefs>();
+
+        [Header("6. Synced Device Mock (連動機器)")]
+        [SerializeField] private StageButtonRefs deviceConnectButton;
+        [SerializeField] private StageButtonRefs deviceRunButton;
+        [SerializeField] private Image deviceStatusDot;
+        [SerializeField] private TMP_Text deviceStatusValueLabel;
+        [SerializeField] private TMP_Text deviceDelayReadoutLabel;
+        [SerializeField] private Slider deviceDelaySlider;
+
+        [Header("7. Reset")]
+        [SerializeField] private Button resetSettingsButton;
+
+        [Header("Optional Scene Targets (Auto-resolved in Playable Scene)")]
+        [SerializeField] private Light studioKeyLight;
+        [SerializeField] private Light studioFillLight;
+        [SerializeField] private PlayableMapStageController mapStageController;
+        [SerializeField] private LilSSRTBounceCameraRig bounceCameraRig;
+        [SerializeField] private Camera targetMainCamera;
+
+        // Visual palette
+        private static readonly Color ColActiveBg = new Color(0.21f, 0.18f, 0.12f, 0.96f);
+        private static readonly Color ColInactiveBg = new Color(0.165f, 0.165f, 0.180f, 0.88f);
+        private static readonly Color ColActiveBorder = new Color(0.89f, 0.78f, 0.49f, 0.98f);
+        private static readonly Color ColInactiveBorder = new Color(0.37f, 0.37f, 0.40f, 0.50f);
+        private static readonly Color ColActiveText = new Color(0.97f, 0.92f, 0.74f, 1f);
+        private static readonly Color ColInactiveText = new Color(0.88f, 0.88f, 0.91f, 1f);
+        private static readonly Color ColSubtleText = new Color(0.66f, 0.66f, 0.70f, 1f);
+        private static readonly Color ColSwitchOnBg = new Color(0.87f, 0.73f, 0.38f, 0.98f);
+        private static readonly Color ColSwitchOnBorder = new Color(0.96f, 0.86f, 0.55f, 0.98f);
+        private static readonly Color ColSwitchOffBg = new Color(0.22f, 0.22f, 0.25f, 0.92f);
+        private static readonly Color ColSwitchOffBorder = new Color(0.40f, 0.40f, 0.44f, 0.52f);
+        private static readonly Color ColKnobCream = new Color(0.99f, 0.96f, 0.82f, 1f);
+        private static readonly Color ColKnobOff = new Color(0.82f, 0.82f, 0.85f, 1f);
+        private static readonly Color ColStatusConnected = new Color(0.95f, 0.84f, 0.48f, 1f);
+        private static readonly Color ColStatusDisconnected = new Color(0.48f, 0.48f, 0.52f, 1f);
+
+        // Shader property IDs (MaterialPropertyBlock only — NEVER mutates .mat assets on disk)
+        private static readonly int IdSsrtMenuQuality = Shader.PropertyToID("_LilSSRTAOMenuQuality");
+        private static readonly int IdSsrtMenuOff = Shader.PropertyToID("_LilSSRTAOMenuOff");
+        private static readonly int IdFakeBounceStrength = Shader.PropertyToID("_FakeBounceStrength");
+        private static readonly int IdLightMinLimit = Shader.PropertyToID("_LightMinLimit");
+        private static readonly int IdMatCap2ndEnableLighting = Shader.PropertyToID("_MatCap2ndEnableLighting");
+        private static readonly int IdMatCap2ndShadowMask = Shader.PropertyToID("_MatCap2ndShadowMask");
+        private static readonly int IdBaseColor = Shader.PropertyToID("_BaseColor");
+        private static readonly int IdLegacyColor = Shader.PropertyToID("_Color");
+
+        private readonly SavedSlotRecord[] _slots = new SavedSlotRecord[SaveSlotCount];
+        private readonly List<Renderer> _characterSsrtRenderers = new List<Renderer>(40);
+        private readonly List<bool> _characterSsrtIsHair = new List<bool>(40);
+        private readonly List<bool> _characterSsrtIsBody = new List<bool>(40);
+        private readonly List<MeshRenderer> _mapRoomRenderers = new List<MeshRenderer>(8);
+        private readonly List<MeshRenderer> _mapSkyRenderers = new List<MeshRenderer>(4);
+        private readonly List<MeshRenderer> _mapLightRenderers = new List<MeshRenderer>(4);
+        private MaterialPropertyBlock _sharedMpb;
+
+        private GameObject _boundCharacterRoot;
+        private CharacterFaceExpressionController _faceController;
+        private KneelUprightPartnerController _kneelCtrl;
+        private Kneel02PartnerController _kneel02Ctrl;
+        private SeizaSupinePartnerController _seizaCtrl;
+        private ForearmLegGrabPartnerController _forearmCtrl;
+        private AllFoursUpperBodyPostureController _allFoursCtrl;
+        private SupineStraddlePartnerController _supineCtrl;
+
+        private string _customSaveFilePath;
+        private Func<DateTime> _clockOverride;
+        private bool _listenersBound;
+        private bool _appearanceEventsBound;
+        private bool _suppressUiCallbacks;
+        private bool _initialized;
+        private int _pendingOverwriteSlotIndex = -1;
+
+        public int SelectedSaveSlotIndex { get; private set; }
+        public bool EyeGazeEnabled { get; private set; } = DefaultEyeGazeEnabled;
+        public int BrightnessLevel { get; private set; } = DefaultBrightnessLevel; // 1..4
+        public int ShaderQualityIndex { get; private set; } = DefaultShaderQualityIndex; // 0..3
+        public int MainVolumePercent { get; private set; } = DefaultMainVolume;
+        public int VoiceVolumePercent { get; private set; } = DefaultVoiceVolume;
+        public int SeVolumePercent { get; private set; } = DefaultSeVolume;
+        public int EnvVolumePercent { get; private set; } = DefaultEnvVolume;
+        public bool IsDeviceConnected { get; private set; }
+        public bool IsDeviceRunning { get; private set; }
+        public int DeviceDelayMs { get; private set; } = DefaultDeviceDelayMs;
+        public bool IsOverwriteModalOpen => overwriteModalRoot != null && overwriteModalRoot.activeSelf;
+
+        public ScrollRect PageScrollRect => pageScrollRect;
+        public RectTransform ViewportRect => viewportRect;
+        public RectTransform ScrollContentRect => scrollContentRect;
+        public RectTransform SaveSectionRect => saveSectionRect;
+        public RectTransform GazeSectionRect => gazeSectionRect;
+        public RectTransform BrightnessSectionRect => brightnessSectionRect;
+        public RectTransform VolumeSectionRect => volumeSectionRect;
+        public RectTransform QualitySectionRect => qualitySectionRect;
+        public RectTransform DeviceSectionRect => deviceSectionRect;
+        public RectTransform ResetButtonRect => resetButtonRect;
+        public int BoundSsrtRendererCount => _characterSsrtRenderers.Count;
+        public float LastAppliedMenuQualityValue { get; private set; } = DefaultShaderQualityIndex + 1f;
+        public float LastAppliedFakeBounceStrength { get; private set; } = 0.42f;
+        public float LastAppliedHairFakeBounceStrength { get; private set; } = 0.42f;
+        public Color LastAppliedRoomTint { get; private set; } = Color.white;
+
+        private void Awake()
+        {
+            BindListeners();
+        }
+
+        private void Start()
+        {
+            if (!_initialized)
+                InitializeState();
+            AutoResolveSceneEnvironmentIfNeeded();
+            ApplyAllEnvironmentSettingsToScene();
+        }
+
+        private void OnEnable()
+        {
+            // Whenever Tab 3 becomes active (or menu opens), reset scroll to top so upper half is shown cleanly
+            if (pageScrollRect != null && !_initialized)
+                pageScrollRect.verticalNormalizedPosition = 1f;
+        }
+
+        private void OnDestroy()
+        {
+            UnbindAppearanceEvents();
+        }
+
+        public void InitializeState()
+        {
+            if (menuController == null)
+                menuController = GetComponent<SettingsMenuController>();
+
+            EnsureSlotArrayAllocated();
+            LoadSaveFileFromDisk();
+            BindListeners();
+            BindAppearanceEventsIfPossible();
+
+            SelectedSaveSlotIndex = 0;
+            CloseOverwriteModal();
+            ApplyDefaultTab3ValuesInternal(applyToScene: true);
+            if (pageScrollRect != null)
+                pageScrollRect.verticalNormalizedPosition = 1f;
+            RefreshAllVisuals();
+            _initialized = true;
+        }
+
+        public void SetCustomSaveFilePathForTesting(string customFilePath, Func<DateTime> clockOverride = null)
+        {
+            _customSaveFilePath = customFilePath;
+            _clockOverride = clockOverride;
+            EnsureSlotArrayAllocated();
+            for (int i = 0; i < SaveSlotCount; i++)
+                _slots[i] = new SavedSlotRecord();
+            LoadSaveFileFromDisk();
+            CloseOverwriteModal();
+            RefreshSaveSlotsVisuals();
+        }
+
+        public bool IsSlotPopulated(int slotIndex)
+        {
+            if (slotIndex < 0 || slotIndex >= SaveSlotCount) return false;
+            EnsureSlotArrayAllocated();
+            return _slots[slotIndex] != null && _slots[slotIndex].hasData;
+        }
+
+        public string GetSlotSavedTimestampSingleLine(int slotIndex)
+        {
+            if (!IsSlotPopulated(slotIndex)) return string.Empty;
+            return _slots[slotIndex].savedAtSingleLine ?? string.Empty;
+        }
+
+        public void SetScrollNormalizedPosition(float verticalNormalizedPos)
+        {
+            if (pageScrollRect == null) return;
+            Canvas.ForceUpdateCanvases();
+            pageScrollRect.verticalNormalizedPosition = Mathf.Clamp01(verticalNormalizedPos);
+            Canvas.ForceUpdateCanvases();
+        }
+
+        // =========================================================================
+        // 1. SAVE / LOAD / OVERWRITE CONFIRMATION MODAL
+        // =========================================================================
+
+        public void SelectSaveSlot(int slotIndex)
+        {
+            if (slotIndex < 0 || slotIndex >= SaveSlotCount) return;
+            SelectedSaveSlotIndex = slotIndex;
+            RefreshSaveSlotsVisuals();
+        }
+
+        public void RequestSaveSelectedSlot()
+        {
+            EnsureSlotArrayAllocated();
+            int idx = Mathf.Clamp(SelectedSaveSlotIndex, 0, SaveSlotCount - 1);
+            SavedSlotRecord existing = _slots[idx];
+
+            if (existing != null && existing.hasData)
+            {
+                OpenOverwriteModal(idx, existing.savedAtSingleLine);
+                return;
+            }
+
+            CommitSaveToSlot(idx);
+        }
+
+        public void ConfirmOverwriteSave()
+        {
+            int targetIdx = _pendingOverwriteSlotIndex >= 0
+                ? Mathf.Clamp(_pendingOverwriteSlotIndex, 0, SaveSlotCount - 1)
+                : Mathf.Clamp(SelectedSaveSlotIndex, 0, SaveSlotCount - 1);
+            CloseOverwriteModal();
+            CommitSaveToSlot(targetIdx);
+        }
+
+        public void CancelOverwriteSave()
+        {
+            CloseOverwriteModal();
+        }
+
+        private void OpenOverwriteModal(int slotIndex, string existingTimestamp)
+        {
+            _pendingOverwriteSlotIndex = slotIndex;
+            if (overwritePromptText != null)
+                overwritePromptText.text = $"スロット {slotIndex + 1} のデータを上書きしますか？";
+            if (overwriteTimestampText != null)
+                overwriteTimestampText.text = $"保存日時: {existingTimestamp}";
+            if (overwriteModalRoot != null)
+                overwriteModalRoot.SetActive(true);
+        }
+
+        public void CloseOverwriteModal()
+        {
+            _pendingOverwriteSlotIndex = -1;
+            if (overwriteModalRoot != null)
+                overwriteModalRoot.SetActive(false);
+        }
+
+        private void CommitSaveToSlot(int slotIndex)
+        {
+            EnsureSlotArrayAllocated();
+            DateTime now = _clockOverride != null ? _clockOverride() : DateTime.Now;
+            string datePart = now.ToString("yyyy/MM/dd", CultureInfo.InvariantCulture);
+            string timePart = now.ToString("HH:mm", CultureInfo.InvariantCulture);
+
+            var rec = new SavedSlotRecord
+            {
+                hasData = true,
+                savedAtSingleLine = $"{datePart} {timePart}",
+                savedAtTwoLine = $"{datePart}\n{timePart}",
+                sceneIndex = menuController != null ? menuController.ActiveSceneIndex : 2,
+                motionSlotIndex = menuController != null ? menuController.ActiveMotionSlotIndex : 1,
+                bpm = menuController != null ? menuController.CurrentBpm : 70f,
+                autoTransition = menuController != null && menuController.AutoTransition != null
+                    ? menuController.AutoTransition.CaptureSaveSnapshot()
+                    : null,
+                character = menuController != null && menuController.CharacterAppearance != null
+                    ? menuController.CharacterAppearance.CaptureSaveSnapshot()
+                    : null,
+                eyeGazeEnabled = EyeGazeEnabled,
+                brightnessLevel = BrightnessLevel,
+                shaderQualityIndex = ShaderQualityIndex,
+                mainVolumePercent = MainVolumePercent,
+                voiceVolumePercent = VoiceVolumePercent,
+                seVolumePercent = SeVolumePercent,
+                envVolumePercent = EnvVolumePercent,
+                deviceConnected = IsDeviceConnected,
+                deviceRunning = IsDeviceRunning,
+                deviceDelayMs = DeviceDelayMs
+            };
+
+            _slots[slotIndex] = rec;
+            WriteSaveFileToDisk();
+            RefreshSaveSlotsVisuals();
+        }
+
+        public bool LoadSelectedSlot()
+        {
+            EnsureSlotArrayAllocated();
+            int idx = Mathf.Clamp(SelectedSaveSlotIndex, 0, SaveSlotCount - 1);
+            SavedSlotRecord rec = _slots[idx];
+            if (rec == null || !rec.hasData)
+                return false;
+
+            CloseOverwriteModal();
+
+            // 1) Stop any active auto-transition first so manual lock doesn't block scene/motion restoration
+            if (menuController != null && menuController.AutoTransition != null && menuController.AutoTransition.IsAutoTransitionEnabled)
+                menuController.AutoTransition.SetAutoTransitionEnabled(false);
+
+            // 2) Restore Tab 2 (character body variant, outfit, hairstyle, parts, hair/eye HSV)
+            if (menuController != null && menuController.CharacterAppearance != null && rec.character != null)
+                menuController.CharacterAppearance.ApplySaveSnapshot(rec.character);
+
+            // 3) Restore Tab 0 (scene, motion slot, BPM)
+            if (menuController != null)
+                menuController.ApplySavedTab0StateImmediate(rec.sceneIndex, rec.motionSlotIndex, rec.bpm);
+
+            // 4) Restore Tab 1 (playlists, loop, shuffle, range sliders, speed curve, and re-enable auto-transition if saved ON)
+            if (menuController != null && menuController.AutoTransition != null && rec.autoTransition != null)
+                menuController.AutoTransition.ApplySaveSnapshot(rec.autoTransition);
+
+            // 5) Restore Tab 3 (eye gaze, brightness, shader quality, mock volumes & device delay)
+            SetEyeGazeEnabled(rec.eyeGazeEnabled);
+            SetBrightnessLevel(rec.brightnessLevel);
+            SetShaderQualityIndex(rec.shaderQualityIndex);
+            SetMainVolumePercent(rec.mainVolumePercent);
+            SetVoiceVolumePercent(rec.voiceVolumePercent);
+            SetSeVolumePercent(rec.seVolumePercent);
+            SetEnvVolumePercent(rec.envVolumePercent);
+            SetDeviceConnected(rec.deviceConnected);
+            SetDeviceRunning(rec.deviceRunning);
+            SetDeviceDelayMs(rec.deviceDelayMs);
+
+            RefreshAllVisuals();
+            return true;
+        }
+
+        // =========================================================================
+        // 2. EYE GAZE (視線追従 ON / OFF — Head stays fixed to current motion)
+        // =========================================================================
+
+        public void ToggleEyeGaze()
+        {
+            SetEyeGazeEnabled(!EyeGazeEnabled);
+        }
+
+        public void SetEyeGazeEnabled(bool enabled)
+        {
+            EyeGazeEnabled = enabled;
+            ApplyEyeGazeToCharacter(snapImmediate: !Application.isPlaying);
+            RefreshEyeGazeVisuals();
+        }
+
+        // =========================================================================
+        // 3. BRIGHTNESS (明るさ 1..4)
+        // =========================================================================
+
+        public void SetBrightnessLevel(int level1To4)
+        {
+            BrightnessLevel = Mathf.Clamp(level1To4, 1, BrightnessStageCount);
+            ApplyBrightnessToScene();
+            RefreshBrightnessVisuals();
+        }
+
+        // =========================================================================
+        // 4. VOLUME SETTINGS (ボリューム設定 — Interactive UI Mock)
+        // =========================================================================
+
+        public void SetMainVolumePercent(int percent)
+        {
+            MainVolumePercent = Mathf.Clamp(percent, 0, 100);
+            RefreshVolumeRowVisual(mainVolumeRow, MainVolumePercent);
+        }
+
+        public void SetVoiceVolumePercent(int percent)
+        {
+            VoiceVolumePercent = Mathf.Clamp(percent, 0, 100);
+            RefreshVolumeRowVisual(voiceVolumeRow, VoiceVolumePercent);
+        }
+
+        public void SetSeVolumePercent(int percent)
+        {
+            SeVolumePercent = Mathf.Clamp(percent, 0, 100);
+            RefreshVolumeRowVisual(seVolumeRow, SeVolumePercent);
+        }
+
+        public void SetEnvVolumePercent(int percent)
+        {
+            EnvVolumePercent = Mathf.Clamp(percent, 0, 100);
+            RefreshVolumeRowVisual(envVolumeRow, EnvVolumePercent);
+        }
+
+        // =========================================================================
+        // 5. SHADER QUALITY (品質 0..3: 低 / 中 / 高 / 最高)
+        // =========================================================================
+
+        public void SetShaderQualityIndex(int qualityIndex)
+        {
+            ShaderQualityIndex = Mathf.Clamp(qualityIndex, 0, QualityStageCount - 1);
+            ApplyShaderQualityToScene();
+            RefreshQualityVisuals();
+        }
+
+        // =========================================================================
+        // 6. SYNCED DEVICE MOCK (連動機器) & 7. RESET (設定をリセット)
+        // =========================================================================
+
+        public void ToggleDeviceConnection()
+        {
+            SetDeviceConnected(!IsDeviceConnected);
+        }
+
+        public void SetDeviceConnected(bool connected)
+        {
+            IsDeviceConnected = connected;
+            if (!IsDeviceConnected)
+                IsDeviceRunning = false;
+            RefreshDeviceVisuals();
+        }
+
+        public void ToggleDeviceRunning()
+        {
+            if (!IsDeviceConnected)
+                IsDeviceConnected = true;
+            SetDeviceRunning(!IsDeviceRunning);
+        }
+
+        public void SetDeviceRunning(bool running)
+        {
+            IsDeviceRunning = IsDeviceConnected && running;
+            RefreshDeviceVisuals();
+        }
+
+        public void SetDeviceDelayMs(int delayMs)
+        {
+            int snapped = Mathf.RoundToInt(Mathf.Clamp(delayMs, -200f, 200f) / 5f) * 5;
+            DeviceDelayMs = Mathf.Clamp(snapped, -200, 200);
+            RefreshDeviceVisuals();
+        }
+
+        public void ResetTab3SettingsToDefaults()
+        {
+            CloseOverwriteModal();
+            ApplyDefaultTab3ValuesInternal(applyToScene: true);
+            RefreshAllVisuals();
+        }
+
+        private void ApplyDefaultTab3ValuesInternal(bool applyToScene)
+        {
+            EyeGazeEnabled = DefaultEyeGazeEnabled;
+            BrightnessLevel = DefaultBrightnessLevel;
+            ShaderQualityIndex = DefaultShaderQualityIndex;
+            MainVolumePercent = DefaultMainVolume;
+            VoiceVolumePercent = DefaultVoiceVolume;
+            SeVolumePercent = DefaultSeVolume;
+            EnvVolumePercent = DefaultEnvVolume;
+            IsDeviceConnected = false;
+            IsDeviceRunning = false;
+            DeviceDelayMs = DefaultDeviceDelayMs;
+
+            if (applyToScene)
+                ApplyAllEnvironmentSettingsToScene();
+        }
+
+        // =========================================================================
+        // SCENE BINDING & LIVE LIGHTING / SHADER / EYE-GAZE EXECUTION
+        // =========================================================================
+
+        public void BindSceneCharacter(GameObject characterRoot)
+        {
+            _boundCharacterRoot = characterRoot;
+            _characterSsrtRenderers.Clear();
+
+            if (_boundCharacterRoot != null)
+            {
+                _faceController = _boundCharacterRoot.GetComponent<CharacterFaceExpressionController>()
+                               ?? _boundCharacterRoot.GetComponentInChildren<CharacterFaceExpressionController>(true);
+                _kneelCtrl = _boundCharacterRoot.GetComponentInChildren<KneelUprightPartnerController>(true);
+                _kneel02Ctrl = _boundCharacterRoot.GetComponentInChildren<Kneel02PartnerController>(true);
+                _seizaCtrl = _boundCharacterRoot.GetComponentInChildren<SeizaSupinePartnerController>(true);
+                _forearmCtrl = _boundCharacterRoot.GetComponentInChildren<ForearmLegGrabPartnerController>(true);
+                _allFoursCtrl = _boundCharacterRoot.GetComponentInChildren<AllFoursUpperBodyPostureController>(true);
+                _supineCtrl = _boundCharacterRoot.GetComponentInChildren<SupineStraddlePartnerController>(true);
+
+                CollectCharacterSsrtRenderers();
+            }
+            else
+            {
+                _faceController = null;
+                _kneelCtrl = null;
+                _kneel02Ctrl = null;
+                _seizaCtrl = null;
+                _forearmCtrl = null;
+                _allFoursCtrl = null;
+                _supineCtrl = null;
+            }
+
+            BindAppearanceEventsIfPossible();
+            AutoResolveSceneEnvironmentIfNeeded();
+            ApplyAllEnvironmentSettingsToScene();
+        }
+
+        public void ApplyAllEnvironmentSettingsToScene()
+        {
+            ApplyEyeGazeToCharacter(snapImmediate: !Application.isPlaying);
+            ApplyBrightnessToScene();
+            ApplyShaderQualityToScene();
+        }
+
+        private void AutoResolveSceneEnvironmentIfNeeded()
+        {
+            if (_boundCharacterRoot == null && menuController != null && menuController.TargetAnimator != null)
+            {
+                _boundCharacterRoot = menuController.TargetAnimator.gameObject;
+                _faceController = _boundCharacterRoot.GetComponentInChildren<CharacterFaceExpressionController>(true);
+                _kneelCtrl = _boundCharacterRoot.GetComponentInChildren<KneelUprightPartnerController>(true);
+                _kneel02Ctrl = _boundCharacterRoot.GetComponentInChildren<Kneel02PartnerController>(true);
+                _seizaCtrl = _boundCharacterRoot.GetComponentInChildren<SeizaSupinePartnerController>(true);
+                _forearmCtrl = _boundCharacterRoot.GetComponentInChildren<ForearmLegGrabPartnerController>(true);
+                _allFoursCtrl = _boundCharacterRoot.GetComponentInChildren<AllFoursUpperBodyPostureController>(true);
+                _supineCtrl = _boundCharacterRoot.GetComponentInChildren<SupineStraddlePartnerController>(true);
+                CollectCharacterSsrtRenderers();
+            }
+
+            if (studioKeyLight == null || studioFillLight == null)
+            {
+                Light[] lights = FindObjectsByType<Light>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+                for (int i = 0; i < lights.Length; i++)
+                {
+                    if (lights[i] == null) continue;
+                    if (studioKeyLight == null && string.Equals(lights[i].gameObject.name, "StudioKeyLight", StringComparison.Ordinal))
+                        studioKeyLight = lights[i];
+                    else if (studioFillLight == null && string.Equals(lights[i].gameObject.name, "StudioFillLight", StringComparison.Ordinal))
+                        studioFillLight = lights[i];
+                }
+            }
+
+            if (mapStageController == null)
+                mapStageController = FindFirstObjectByType<PlayableMapStageController>(FindObjectsInactive.Include);
+
+            if (bounceCameraRig == null)
+                bounceCameraRig = FindFirstObjectByType<LilSSRTBounceCameraRig>(FindObjectsInactive.Include);
+
+            if (targetMainCamera == null)
+                targetMainCamera = Camera.main;
+
+            CacheMapStageRenderers();
+        }
+
+        private void CollectCharacterSsrtRenderers()
+        {
+            _characterSsrtRenderers.Clear();
+            _characterSsrtIsHair.Clear();
+            _characterSsrtIsBody.Clear();
+            if (_boundCharacterRoot == null) return;
+
+            Renderer[] allRenderers = _boundCharacterRoot.GetComponentsInChildren<Renderer>(true);
+            for (int i = 0; i < allRenderers.Length; i++)
+            {
+                Renderer r = allRenderers[i];
+                if (r == null) continue;
+                Material[] mats = r.sharedMaterials;
+                bool hasSsrt = false;
+                bool isHair = false;
+                bool isBody = false;
+                string goName = r.gameObject.name;
+
+                if (goName.IndexOf("hair", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    goName.IndexOf("kiriha", StringComparison.OrdinalIgnoreCase) >= 0)
+                    isHair = true;
+                if (goName.IndexOf("body", StringComparison.OrdinalIgnoreCase) >= 0)
+                    isBody = true;
+
+                for (int m = 0; m < mats.Length; m++)
+                {
+                    Material mat = mats[m];
+                    if (mat == null) continue;
+                    if (mat.HasProperty(IdSsrtMenuQuality) || mat.HasProperty(IdFakeBounceStrength))
+                        hasSsrt = true;
+                    string mn = mat.name;
+                    if (mn.IndexOf("hair", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        mn.IndexOf("kiriha", StringComparison.OrdinalIgnoreCase) >= 0)
+                        isHair = true;
+                    if (mn.IndexOf("body", StringComparison.OrdinalIgnoreCase) >= 0)
+                        isBody = true;
+                }
+
+                // Also walk parent hierarchy for Kiriha hairstyle roots (e.g. Kiriha22_*/Kiriha25_*/Kiriha27_*)
+                if (!isHair)
+                {
+                    Transform p = r.transform.parent;
+                    while (p != null && p != _boundCharacterRoot.transform)
+                    {
+                        string pn = p.name;
+                        if (pn.IndexOf("hair", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            pn.IndexOf("kiriha", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            isHair = true;
+                            break;
+                        }
+                        p = p.parent;
+                    }
+                }
+
+                if (hasSsrt)
+                {
+                    _characterSsrtRenderers.Add(r);
+                    _characterSsrtIsHair.Add(isHair);
+                    _characterSsrtIsBody.Add(isBody && !isHair);
+                }
+            }
+        }
+
+        private void CacheMapStageRenderers()
+        {
+            _mapRoomRenderers.Clear();
+            _mapSkyRenderers.Clear();
+            _mapLightRenderers.Clear();
+
+            if (mapStageController == null || mapStageController.MapTransform == null)
+                return;
+
+            MeshRenderer[] mrs = mapStageController.MapTransform.GetComponentsInChildren<MeshRenderer>(true);
+            for (int i = 0; i < mrs.Length; i++)
+            {
+                MeshRenderer mr = mrs[i];
+                if (mr == null) continue;
+                string rn = mr.gameObject.name;
+                if (rn.IndexOf("sky", StringComparison.OrdinalIgnoreCase) >= 0)
+                    _mapSkyRenderers.Add(mr);
+                else if (rn.IndexOf("light", StringComparison.OrdinalIgnoreCase) >= 0)
+                    _mapLightRenderers.Add(mr);
+                else if (rn.IndexOf("rien", StringComparison.OrdinalIgnoreCase) < 0)
+                    _mapRoomRenderers.Add(mr);
+            }
+        }
+
+        private void ApplyEyeGazeToCharacter(bool snapImmediate)
+        {
+            AutoResolveSceneEnvironmentIfNeeded();
+
+            // Lock Milltina's face/head orientation strictly to the current motion's partner-eye baseline
+            // (never rotating her neck/head to chase live camera movement).
+            if (_kneelCtrl != null) _kneelCtrl.followCameraWithHead = false;
+            if (_kneel02Ctrl != null) _kneel02Ctrl.followCameraWithHead = false;
+            if (_seizaCtrl != null) _seizaCtrl.followCameraWithHead = false;
+            if (_forearmCtrl != null) _forearmCtrl.followCameraWithHead = false;
+            if (_allFoursCtrl != null) _allFoursCtrl.followCameraWithHead = false;
+            if (_supineCtrl != null) _supineCtrl.followCameraWithHead = false;
+
+            if (_faceController != null)
+                _faceController.SetCameraEyeGazeEnabled(EyeGazeEnabled, snapImmediate);
+        }
+
+        private void ApplyBrightnessToScene()
+        {
+            AutoResolveSceneEnvironmentIfNeeded();
+
+            // 1: 真夜中・ごく微かな月明かり (darker than previous Level 1)
+            // 2: 真夜中・少し強めの月明かり (previous Level 1)
+            // 3: 夕日が差し込んで少し薄暗いイメージ
+            // 4: 昼間というイメージ (Baseline)
+            Color keyColor, fillColor, ambSky, ambEq, ambGnd, roomTint, skyTint, lampTint, camBg;
+            float keyIntensity, fillIntensity, reflectionIntensity;
+            Vector3 keyEuler;
+
+            switch (BrightnessLevel)
+            {
+                case 1:
+                    keyColor = new Color(0.42f, 0.54f, 0.84f, 1f);
+                    keyIntensity = 0.13f;
+                    keyEuler = new Vector3(25f, 158f, 0f);
+                    fillColor = new Color(0.15f, 0.21f, 0.38f, 1f);
+                    fillIntensity = 0.05f;
+                    ambSky = new Color(0.050f, 0.068f, 0.130f, 1f);
+                    ambEq = new Color(0.035f, 0.046f, 0.088f, 1f);
+                    ambGnd = new Color(0.015f, 0.020f, 0.040f, 1f);
+                    roomTint = new Color(0.085f, 0.105f, 0.175f, 1f);
+                    skyTint = new Color(0.060f, 0.090f, 0.200f, 1f);
+                    lampTint = new Color(0.075f, 0.090f, 0.140f, 1f);
+                    camBg = new Color(0.012f, 0.016f, 0.032f, 1f);
+                    reflectionIntensity = 0.05f;
+                    break;
+
+                case 2:
+                    keyColor = new Color(0.50f, 0.63f, 0.92f, 1f);
+                    keyIntensity = 0.28f;
+                    keyEuler = new Vector3(26f, 156f, 0f);
+                    fillColor = new Color(0.24f, 0.32f, 0.54f, 1f);
+                    fillIntensity = 0.12f;
+                    ambSky = new Color(0.11f, 0.14f, 0.24f, 1f);
+                    ambEq = new Color(0.08f, 0.10f, 0.17f, 1f);
+                    ambGnd = new Color(0.04f, 0.05f, 0.09f, 1f);
+                    roomTint = new Color(0.17f, 0.21f, 0.32f, 1f);
+                    skyTint = new Color(0.12f, 0.17f, 0.34f, 1f);
+                    lampTint = new Color(0.15f, 0.18f, 0.26f, 1f);
+                    camBg = new Color(0.03f, 0.04f, 0.07f, 1f);
+                    reflectionIntensity = 0.14f;
+                    break;
+
+                case 3:
+                    keyColor = new Color(1.00f, 0.68f, 0.43f, 1f);
+                    keyIntensity = 0.86f;
+                    keyEuler = new Vector3(19f, 142f, 0f);
+                    fillColor = new Color(0.54f, 0.44f, 0.58f, 1f);
+                    fillIntensity = 0.28f;
+                    ambSky = new Color(0.42f, 0.31f, 0.32f, 1f);
+                    ambEq = new Color(0.34f, 0.24f, 0.22f, 1f);
+                    ambGnd = new Color(0.16f, 0.12f, 0.13f, 1f);
+                    roomTint = new Color(0.72f, 0.53f, 0.43f, 1f);
+                    skyTint = new Color(0.94f, 0.56f, 0.36f, 1f);
+                    lampTint = new Color(0.84f, 0.63f, 0.46f, 1f);
+                    camBg = new Color(0.13f, 0.09f, 0.08f, 1f);
+                    reflectionIntensity = 0.42f;
+                    break;
+
+                default: // 4: 昼間 (Daytime baseline)
+                    keyColor = new Color(1.00f, 0.96f, 0.92f, 1f);
+                    keyIntensity = 1.25f;
+                    keyEuler = new Vector3(38f, 150f, 0f);
+                    fillColor = new Color(0.84f, 0.89f, 0.98f, 1f);
+                    fillIntensity = 0.45f;
+                    ambSky = new Color(0.55f, 0.53f, 0.50f, 1f);
+                    ambEq = new Color(0.38f, 0.36f, 0.34f, 1f);
+                    ambGnd = new Color(0.20f, 0.19f, 0.18f, 1f);
+                    roomTint = Color.white;
+                    skyTint = Color.white;
+                    lampTint = new Color(0.98f, 0.95f, 0.88f, 1f);
+                    camBg = new Color(0.145f, 0.128f, 0.114f, 1f);
+                    reflectionIntensity = 1.00f;
+                    break;
+            }
+
+            LastAppliedRoomTint = roomTint;
+
+            if (studioKeyLight != null)
+            {
+                studioKeyLight.color = keyColor;
+                studioKeyLight.intensity = keyIntensity;
+                studioKeyLight.transform.rotation = Quaternion.Euler(keyEuler);
+            }
+
+            if (studioFillLight != null)
+            {
+                studioFillLight.color = fillColor;
+                studioFillLight.intensity = fillIntensity;
+            }
+
+            if (studioKeyLight != null || studioFillLight != null || (_mapRoomRenderers.Count > 0))
+            {
+                RenderSettings.ambientMode = AmbientMode.Trilight;
+                RenderSettings.ambientSkyColor = ambSky;
+                RenderSettings.ambientEquatorColor = ambEq;
+                RenderSettings.ambientGroundColor = ambGnd;
+                RenderSettings.reflectionIntensity = reflectionIntensity;
+            }
+
+            if (targetMainCamera != null)
+                targetMainCamera.backgroundColor = camBg;
+
+            EnsureMpb();
+            ApplyUnlitTintList(_mapRoomRenderers, roomTint);
+            ApplyUnlitTintList(_mapSkyRenderers, skyTint);
+            ApplyUnlitTintList(_mapLightRenderers, lampTint);
+
+            if (bounceCameraRig != null)
+            {
+                bounceCameraRig.SetBackgroundColor(camBg);
+                if (bounceCameraRig.isActiveAndEnabled)
+                    bounceCameraRig.TriggerWarmup();
+            }
+
+            // Re-sync per-renderer shader MPB (dark-scene body glow guard & hair FakeBounce suppression for Brightness <= 3)
+            ApplyShaderQualityToScene();
+        }
+
+        private void ApplyUnlitTintList(List<MeshRenderer> renderers, Color tint)
+        {
+            for (int i = 0; i < renderers.Count; i++)
+            {
+                MeshRenderer mr = renderers[i];
+                if (mr == null) continue;
+                mr.GetPropertyBlock(_sharedMpb);
+                _sharedMpb.SetColor(IdBaseColor, tint);
+                _sharedMpb.SetColor(IdLegacyColor, tint);
+                mr.SetPropertyBlock(_sharedMpb);
+            }
+        }
+
+        private void ApplyShaderQualityToScene()
+        {
+            AutoResolveSceneEnvironmentIfNeeded();
+            if (_boundCharacterRoot != null && _characterSsrtRenderers.Count == 0)
+                CollectCharacterSsrtRenderers();
+
+            // 4 shader quality tiers mapping directly onto lilSSRT / GPZ_lilSSRT runtime quality (0=Low, 1=Medium, 2=High, 3=VeryHigh):
+            // _LilSSRTAOMenuQuality encodes (quality + 1): 1=Low (2x4), 2=Medium (2x6), 3=High (4x4, default), 4=VeryHigh (4x8)
+            float menuQualityVal = Mathf.Clamp(ShaderQualityIndex, 0, 3) + 1f;
+            float bounceStrength;
+            bool enableBounceRig;
+            int bounceFramesPerStep;
+
+            switch (ShaderQualityIndex)
+            {
+                case 0: // 低
+                    bounceStrength = 0.0f;
+                    enableBounceRig = false;
+                    bounceFramesPerStep = 4;
+                    break;
+                case 1: // 中
+                    bounceStrength = 0.30f;
+                    enableBounceRig = true;
+                    bounceFramesPerStep = 4;
+                    break;
+                case 2: // 高 (Default baseline)
+                    bounceStrength = 0.42f;
+                    enableBounceRig = true;
+                    bounceFramesPerStep = 2;
+                    break;
+                default: // 3: 最高
+                    bounceStrength = 0.46f;
+                    enableBounceRig = true;
+                    bounceFramesPerStep = 1;
+                    break;
+            }
+
+            // Brightness-aware attenuation:
+            // - At Brightness <= 3, additive FakeBounce on hair would wash out the configured hair color as quality rises,
+            //   so hair FakeBounce is locked to 0.0 (same direct color reflection as Quality 低 across all 4 tiers!).
+            // - At Brightness 1..2, scale body/face FakeBounce down and ensure body Screen MatCap2nd obeys scene lighting
+            //   so Milltina's body never self-glows in dark scenes.
+            float bodyBounceScale = BrightnessLevel == 1 ? 0.10f : (BrightnessLevel == 2 ? 0.22f : (BrightnessLevel == 3 ? 0.55f : 1.00f));
+            float effectiveBodyBounce = bounceStrength * bodyBounceScale;
+            float effectiveHairBounce = BrightnessLevel <= 3 ? 0.0f : bounceStrength;
+            float lightMinLimit = BrightnessLevel == 1 ? 0.015f : (BrightnessLevel == 2 ? 0.025f : (BrightnessLevel == 3 ? 0.04f : 0.05f));
+
+            LastAppliedMenuQualityValue = menuQualityVal;
+            LastAppliedFakeBounceStrength = effectiveBodyBounce;
+            LastAppliedHairFakeBounceStrength = effectiveHairBounce;
+
+            EnsureMpb();
+            for (int i = 0; i < _characterSsrtRenderers.Count; i++)
+            {
+                Renderer r = _characterSsrtRenderers[i];
+                if (r == null) continue;
+                bool isHair = i < _characterSsrtIsHair.Count && _characterSsrtIsHair[i];
+                bool isBody = i < _characterSsrtIsBody.Count && _characterSsrtIsBody[i];
+
+                r.GetPropertyBlock(_sharedMpb);
+                _sharedMpb.SetFloat(IdSsrtMenuOff, 0f);
+                _sharedMpb.SetFloat(IdSsrtMenuQuality, menuQualityVal);
+                _sharedMpb.SetFloat(IdFakeBounceStrength, isHair ? effectiveHairBounce : effectiveBodyBounce);
+                _sharedMpb.SetFloat(IdLightMinLimit, lightMinLimit);
+                if (isBody)
+                {
+                    _sharedMpb.SetFloat(IdMatCap2ndEnableLighting, 1.0f);
+                    _sharedMpb.SetFloat(IdMatCap2ndShadowMask, 0.55f);
+                }
+                r.SetPropertyBlock(_sharedMpb);
+            }
+
+            if (bounceCameraRig != null)
+            {
+                bounceCameraRig.framesPerStep = bounceFramesPerStep;
+                if (bounceCameraRig.enabled != enableBounceRig)
+                    bounceCameraRig.enabled = enableBounceRig;
+                if (enableBounceRig)
+                    bounceCameraRig.TriggerWarmup();
+            }
+        }
+
+        private void EnsureMpb()
+        {
+            if (_sharedMpb == null)
+                _sharedMpb = new MaterialPropertyBlock();
+        }
+
+        private void BindAppearanceEventsIfPossible()
+        {
+            if (_appearanceEventsBound) return;
+            CharacterAppearanceController app = menuController != null ? menuController.CharacterAppearance : GetComponent<CharacterAppearanceController>();
+            if (app == null) return;
+            app.OnHairPresetChanged += HandleCharacterAppearanceMutated;
+            app.OnBodyVariantChanged += HandleBodyVariantMutated;
+            _appearanceEventsBound = true;
+        }
+
+        private void UnbindAppearanceEvents()
+        {
+            if (!_appearanceEventsBound) return;
+            CharacterAppearanceController app = menuController != null ? menuController.CharacterAppearance : GetComponent<CharacterAppearanceController>();
+            if (app != null)
+            {
+                app.OnHairPresetChanged -= HandleCharacterAppearanceMutated;
+                app.OnBodyVariantChanged -= HandleBodyVariantMutated;
+            }
+            _appearanceEventsBound = false;
+        }
+
+        private void HandleCharacterAppearanceMutated(int _)
+        {
+            CollectCharacterSsrtRenderers();
+            ApplyShaderQualityToScene();
+        }
+
+        private void HandleBodyVariantMutated(int _, MilltinaNoBraBodyShape __)
+        {
+            CollectCharacterSsrtRenderers();
+            ApplyShaderQualityToScene();
+            ApplyEyeGazeToCharacter(snapImmediate: false);
+        }
+
+        // =========================================================================
+        // PERSISTENCE (JSON under Application.persistentDataPath or test override)
+        // =========================================================================
+
+        private string ResolveSaveFilePath()
+        {
+            if (!string.IsNullOrEmpty(_customSaveFilePath))
+                return _customSaveFilePath;
+            return Path.Combine(Application.persistentDataPath, DefaultSaveFileName);
+        }
+
+        private void EnsureSlotArrayAllocated()
+        {
+            for (int i = 0; i < SaveSlotCount; i++)
+            {
+                if (_slots[i] == null)
+                    _slots[i] = new SavedSlotRecord();
+            }
+        }
+
+        private void LoadSaveFileFromDisk()
+        {
+            EnsureSlotArrayAllocated();
+            string path = ResolveSaveFilePath();
+            if (string.IsNullOrEmpty(path) || !File.Exists(path))
+                return;
+
+            try
+            {
+                string json = File.ReadAllText(path);
+                if (string.IsNullOrWhiteSpace(json)) return;
+                SaveFileContainer parsed = JsonUtility.FromJson<SaveFileContainer>(json);
+                if (parsed == null || parsed.slots == null) return;
+                int count = Mathf.Min(SaveSlotCount, parsed.slots.Length);
+                for (int i = 0; i < count; i++)
+                    _slots[i] = parsed.slots[i] ?? new SavedSlotRecord();
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"AdvancedSettingsController: Failed to parse save file '{path}': {ex.Message}");
+            }
+        }
+
+        private void WriteSaveFileToDisk()
+        {
+            string path = ResolveSaveFilePath();
+            if (string.IsNullOrEmpty(path)) return;
+
+            try
+            {
+                string dir = Path.GetDirectoryName(path);
+                if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+                    Directory.CreateDirectory(dir);
+
+                var container = new SaveFileContainer { slots = new SavedSlotRecord[SaveSlotCount] };
+                for (int i = 0; i < SaveSlotCount; i++)
+                    container.slots[i] = _slots[i] ?? new SavedSlotRecord();
+
+                string json = JsonUtility.ToJson(container, prettyPrint: true);
+                File.WriteAllText(path, json);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"AdvancedSettingsController: Failed to write save file '{path}': {ex.Message}");
+            }
+        }
+
+        // =========================================================================
+        // UI VISUAL REFRESH & LISTENER WIRING
+        // =========================================================================
+
+        public void RefreshAllVisuals()
+        {
+            RefreshSaveSlotsVisuals();
+            RefreshEyeGazeVisuals();
+            RefreshBrightnessVisuals();
+            RefreshVolumeRowVisual(mainVolumeRow, MainVolumePercent);
+            RefreshVolumeRowVisual(voiceVolumeRow, VoiceVolumePercent);
+            RefreshVolumeRowVisual(seVolumeRow, SeVolumePercent);
+            RefreshVolumeRowVisual(envVolumeRow, EnvVolumePercent);
+            RefreshQualityVisuals();
+            RefreshDeviceVisuals();
+        }
+
+        private void RefreshSaveSlotsVisuals()
+        {
+            EnsureSlotArrayAllocated();
+            if (saveSlotButtons != null)
+            {
+                for (int i = 0; i < saveSlotButtons.Length && i < SaveSlotCount; i++)
+                {
+                    bool selected = i == SelectedSaveSlotIndex;
+                    SavedSlotRecord rec = _slots[i];
+                    bool hasData = rec != null && rec.hasData;
+                    SaveSlotButtonRefs s = saveSlotButtons[i];
+
+                    if (s.background != null) s.background.color = selected ? ColActiveBg : ColInactiveBg;
+                    if (s.border != null) s.border.color = selected ? ColActiveBorder : ColInactiveBorder;
+                    if (s.titleLabel != null)
+                    {
+                        s.titleLabel.text = $"スロット {i + 1}";
+                        s.titleLabel.color = selected ? Color.white : (hasData ? ColInactiveText : new Color(0.84f, 0.84f, 0.87f, 0.92f));
+                    }
+                    if (s.timestampLabel != null)
+                    {
+                        s.timestampLabel.text = hasData ? rec.savedAtTwoLine : "空きデータ";
+                        s.timestampLabel.color = hasData ? ColSubtleText : new Color(0.56f, 0.56f, 0.60f, 0.88f);
+                    }
+                }
+            }
+
+            bool canLoad = IsSlotPopulated(SelectedSaveSlotIndex);
+            if (loadActionButton != null)
+                loadActionButton.interactable = canLoad;
+            float loadAlpha = canLoad ? 1f : 0.45f;
+            if (loadActionBg != null) loadActionBg.color = ScaleAlpha(ColInactiveBg, loadAlpha);
+            if (loadActionBorder != null) loadActionBorder.color = ScaleAlpha(ColInactiveBorder, loadAlpha);
+            if (loadActionLabel != null) loadActionLabel.color = ScaleAlpha(ColInactiveText, loadAlpha);
+        }
+
+        private void RefreshEyeGazeVisuals()
+        {
+            if (eyeGazeSwitch.stateLabel != null)
+            {
+                eyeGazeSwitch.stateLabel.text = EyeGazeEnabled ? "ON" : "OFF";
+                eyeGazeSwitch.stateLabel.color = EyeGazeEnabled ? Color.white : ColSubtleText;
+            }
+            if (eyeGazeSwitch.trackBackground != null)
+                eyeGazeSwitch.trackBackground.color = EyeGazeEnabled ? ColSwitchOnBg : ColSwitchOffBg;
+            if (eyeGazeSwitch.trackBorder != null)
+                eyeGazeSwitch.trackBorder.color = EyeGazeEnabled ? ColSwitchOnBorder : ColSwitchOffBorder;
+            if (eyeGazeSwitch.knobRect != null && eyeGazeSwitch.trackBackground != null)
+            {
+                RectTransform trackRt = eyeGazeSwitch.trackBackground.rectTransform;
+                float halfTravel = Mathf.Max(8f, (trackRt.rect.width > 1f ? trackRt.rect.width : trackRt.sizeDelta.x) * 0.5f - eyeGazeSwitch.knobRect.sizeDelta.x * 0.5f - 4f);
+                eyeGazeSwitch.knobRect.anchoredPosition = new Vector2(EyeGazeEnabled ? halfTravel : -halfTravel, 0f);
+                Image knobImg = eyeGazeSwitch.knobRect.GetComponent<Image>();
+                if (knobImg != null)
+                    knobImg.color = EyeGazeEnabled ? ColKnobCream : ColKnobOff;
+            }
+        }
+
+        private void RefreshBrightnessVisuals()
+        {
+            if (brightnessButtons == null) return;
+            int activeIdx = Mathf.Clamp(BrightnessLevel - 1, 0, BrightnessStageCount - 1);
+            for (int i = 0; i < brightnessButtons.Length; i++)
+                ApplyStageButtonVisual(brightnessButtons[i], i == activeIdx);
+        }
+
+        private void RefreshVolumeRowVisual(VolumeRowRefs row, int percent)
+        {
+            _suppressUiCallbacks = true;
+            try
+            {
+                if (row.slider != null)
+                    row.slider.SetValueWithoutNotify(percent);
+                if (row.valueLabel != null)
+                    row.valueLabel.text = $"{percent}%";
+            }
+            finally
+            {
+                _suppressUiCallbacks = false;
+            }
+        }
+
+        private void RefreshQualityVisuals()
+        {
+            if (qualityButtons == null) return;
+            int activeIdx = Mathf.Clamp(ShaderQualityIndex, 0, QualityStageCount - 1);
+            for (int i = 0; i < qualityButtons.Length; i++)
+                ApplyStageButtonVisual(qualityButtons[i], i == activeIdx);
+        }
+
+        private void RefreshDeviceVisuals()
+        {
+            ApplyStageButtonVisual(deviceConnectButton, IsDeviceConnected);
+            ApplyStageButtonVisual(deviceRunButton, IsDeviceRunning);
+
+            if (deviceStatusDot != null)
+                deviceStatusDot.color = IsDeviceConnected ? ColStatusConnected : ColStatusDisconnected;
+            if (deviceStatusValueLabel != null)
+            {
+                deviceStatusValueLabel.text = IsDeviceConnected ? (IsDeviceRunning ? "動作中" : "接続中") : "未接続";
+                deviceStatusValueLabel.color = IsDeviceConnected ? Color.white : ColSubtleText;
+            }
+
+            string signedMs = DeviceDelayMs > 0
+                ? $"+{DeviceDelayMs} ms"
+                : $"{DeviceDelayMs} ms";
+            if (deviceDelayReadoutLabel != null)
+                deviceDelayReadoutLabel.text = $"現在のディレイ : {signedMs}";
+
+            if (deviceDelaySlider != null)
+                deviceDelaySlider.SetValueWithoutNotify(DeviceDelayMs);
+        }
+
+        private static void ApplyStageButtonVisual(StageButtonRefs b, bool active)
+        {
+            if (b.background != null) b.background.color = active ? ColActiveBg : ColInactiveBg;
+            if (b.border != null) b.border.color = active ? ColActiveBorder : ColInactiveBorder;
+            if (b.label != null) b.label.color = active ? ColActiveText : ColInactiveText;
+        }
+
+        private static Color ScaleAlpha(Color c, float factor)
+        {
+            c.a *= factor;
+            return c;
+        }
+
+        private void BindListeners()
+        {
+            if (_listenersBound) return;
+            _listenersBound = true;
+
+            if (saveSlotButtons != null)
+            {
+                for (int i = 0; i < saveSlotButtons.Length; i++)
+                {
+                    int idx = i;
+                    if (saveSlotButtons[i].button != null)
+                        saveSlotButtons[i].button.onClick.AddListener(() => SelectSaveSlot(idx));
+                }
+            }
+
+            if (saveActionButton != null)
+                saveActionButton.onClick.AddListener(RequestSaveSelectedSlot);
+            if (loadActionButton != null)
+                loadActionButton.onClick.AddListener(() => LoadSelectedSlot());
+
+            if (overwriteBackdropButton != null)
+                overwriteBackdropButton.onClick.AddListener(CancelOverwriteSave);
+            if (overwriteCancelButton != null)
+                overwriteCancelButton.onClick.AddListener(CancelOverwriteSave);
+            if (overwriteConfirmButton != null)
+                overwriteConfirmButton.onClick.AddListener(ConfirmOverwriteSave);
+
+            if (eyeGazeSwitch.boxButton != null)
+                eyeGazeSwitch.boxButton.onClick.AddListener(ToggleEyeGaze);
+
+            if (brightnessButtons != null)
+            {
+                for (int i = 0; i < brightnessButtons.Length; i++)
+                {
+                    int level = i + 1;
+                    if (brightnessButtons[i].button != null)
+                        brightnessButtons[i].button.onClick.AddListener(() => SetBrightnessLevel(level));
+                }
+            }
+
+            if (mainVolumeRow.slider != null)
+                mainVolumeRow.slider.onValueChanged.AddListener(v => { if (!_suppressUiCallbacks) SetMainVolumePercent(Mathf.RoundToInt(v)); });
+            if (voiceVolumeRow.slider != null)
+                voiceVolumeRow.slider.onValueChanged.AddListener(v => { if (!_suppressUiCallbacks) SetVoiceVolumePercent(Mathf.RoundToInt(v)); });
+            if (seVolumeRow.slider != null)
+                seVolumeRow.slider.onValueChanged.AddListener(v => { if (!_suppressUiCallbacks) SetSeVolumePercent(Mathf.RoundToInt(v)); });
+            if (envVolumeRow.slider != null)
+                envVolumeRow.slider.onValueChanged.AddListener(v => { if (!_suppressUiCallbacks) SetEnvVolumePercent(Mathf.RoundToInt(v)); });
+
+            if (qualityButtons != null)
+            {
+                for (int i = 0; i < qualityButtons.Length; i++)
+                {
+                    int qIdx = i;
+                    if (qualityButtons[i].button != null)
+                        qualityButtons[i].button.onClick.AddListener(() => SetShaderQualityIndex(qIdx));
+                }
+            }
+
+            if (deviceConnectButton.button != null)
+                deviceConnectButton.button.onClick.AddListener(ToggleDeviceConnection);
+            if (deviceRunButton.button != null)
+                deviceRunButton.button.onClick.AddListener(ToggleDeviceRunning);
+            if (deviceDelaySlider != null)
+                deviceDelaySlider.onValueChanged.AddListener(v => { if (!_suppressUiCallbacks) SetDeviceDelayMs(Mathf.RoundToInt(v)); });
+
+            if (resetSettingsButton != null)
+                resetSettingsButton.onClick.AddListener(ResetTab3SettingsToDefaults);
+        }
+
+#if UNITY_EDITOR
+        public void EditorBindReferences(
+            SettingsMenuController menu,
+            ScrollRect scrollRect,
+            RectTransform viewport,
+            RectTransform scrollContent,
+            RectTransform saveSec,
+            RectTransform gazeSec,
+            RectTransform brightSec,
+            RectTransform volSec,
+            RectTransform qualSec,
+            RectTransform devSec,
+            RectTransform resetRect,
+            SaveSlotButtonRefs[] slots,
+            Button saveBtn,
+            Image saveBg,
+            Image saveBdr,
+            TMP_Text saveLbl,
+            Button loadBtn,
+            Image loadBg,
+            Image loadBdr,
+            TMP_Text loadLbl,
+            GameObject modalRoot,
+            Button modalBackdropBtn,
+            TMP_Text modalPromptTxt,
+            TMP_Text modalTimeTxt,
+            Button modalCancelBtn,
+            Button modalConfirmBtn,
+            SwitchBoxRefs gazeSw,
+            StageButtonRefs[] brightBtns,
+            VolumeRowRefs mainVol,
+            VolumeRowRefs voiceVol,
+            VolumeRowRefs seVol,
+            VolumeRowRefs envVol,
+            StageButtonRefs[] qualBtns,
+            StageButtonRefs devConnBtn,
+            StageButtonRefs devRunBtn,
+            Image devDot,
+            TMP_Text devStatusTxt,
+            TMP_Text devDelayTxt,
+            Slider devDelaySld,
+            Button resetBtn)
+        {
+            menuController = menu;
+            pageScrollRect = scrollRect;
+            viewportRect = viewport;
+            scrollContentRect = scrollContent;
+            saveSectionRect = saveSec;
+            gazeSectionRect = gazeSec;
+            brightnessSectionRect = brightSec;
+            volumeSectionRect = volSec;
+            qualitySectionRect = qualSec;
+            deviceSectionRect = devSec;
+            resetButtonRect = resetRect;
+
+            saveSlotButtons = slots;
+            saveActionButton = saveBtn;
+            saveActionBg = saveBg;
+            saveActionBorder = saveBdr;
+            saveActionLabel = saveLbl;
+            loadActionButton = loadBtn;
+            loadActionBg = loadBg;
+            loadActionBorder = loadBdr;
+            loadActionLabel = loadLbl;
+
+            overwriteModalRoot = modalRoot;
+            overwriteBackdropButton = modalBackdropBtn;
+            overwritePromptText = modalPromptTxt;
+            overwriteTimestampText = modalTimeTxt;
+            overwriteCancelButton = modalCancelBtn;
+            overwriteConfirmButton = modalConfirmBtn;
+
+            eyeGazeSwitch = gazeSw;
+            brightnessButtons = brightBtns;
+            mainVolumeRow = mainVol;
+            voiceVolumeRow = voiceVol;
+            seVolumeRow = seVol;
+            envVolumeRow = envVol;
+            qualityButtons = qualBtns;
+            deviceConnectButton = devConnBtn;
+            deviceRunButton = devRunBtn;
+            deviceStatusDot = devDot;
+            deviceStatusValueLabel = devStatusTxt;
+            deviceDelayReadoutLabel = devDelayTxt;
+            deviceDelaySlider = devDelaySld;
+            resetSettingsButton = resetBtn;
+        }
+
+        public void EditorBindSceneEnvironment(
+            Light keyLight,
+            Light fillLight,
+            PlayableMapStageController mapStage,
+            LilSSRTBounceCameraRig bounceRig,
+            Camera mainCam)
+        {
+            studioKeyLight = keyLight;
+            studioFillLight = fillLight;
+            mapStageController = mapStage;
+            bounceCameraRig = bounceRig;
+            targetMainCamera = mainCam;
+        }
+#endif
+    }
+}

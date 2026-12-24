@@ -171,7 +171,7 @@ namespace VRGame.Editor.PipelineTools
             }
 
             // Wire VRC-free 5-direction 16x16 bounce-light rig for lilSSRT Fake Bounce Light
-            MilltinaSkinAndLightingSetupTool.EnsureBounceRigInActiveScene(characterGo);
+            var bounceRig = MilltinaSkinAndLightingSetupTool.EnsureBounceRigInActiveScene(characterGo);
 
             // 4. Official OpenXR + XRI 3.5.1 Rig (VR + Desktop PC Hybrid)
             GameObject xrRootGo = (GameObject)PrefabUtility.InstantiatePrefab(xrPrefab);
@@ -258,6 +258,15 @@ namespace VRGame.Editor.PipelineTools
 
             // 8b. Modern Bedroom 3D Map Stage (per-scene auto Bed/Floor switching; headboard at +Z partner side, room & window at -Z behind Milltina)
             EnsureAndWireModernBedroomMap(floorGo, menuCtrl);
+
+            // 8c. Wire Tab 3 AdvancedSettingsController direct scene environment links (Lights, Map Stage, Bounce Rig, Main Camera)
+            var advSettings = menuCtrl.GetComponent<AdvancedSettingsController>();
+            if (advSettings != null)
+            {
+                var mapStage = UnityEngine.Object.FindFirstObjectByType<PlayableMapStageController>(FindObjectsInactive.Include);
+                advSettings.EditorBindSceneEnvironment(keyLight, fillLight, mapStage, bounceRig, mainCam);
+                EditorUtility.SetDirty(advSettings);
+            }
 
             // Prebake full-resolution EditMode ForearmCradleHug (Lap M6) solution onto the scene character's handRig
             // so PlayMode gets a 100% cache hit on the very first visit to Lap M6 (0.00ms hitch + full 243-pt grid precision!).
@@ -843,6 +852,7 @@ namespace VRGame.Editor.PipelineTools
             bool lapLegsLockedM1Ok = seizaPartner != null && seizaPartner.lockPartnerLegsToMotion1;
             bool characterTabRuntimeOk = VerifyCharacterTabRuntimeInScene(menuCtrl, anim.gameObject);
             bool autoTransitionTabRuntimeOk = VerifyAutoTransitionRuntimeInScene(menuCtrl, anim);
+            bool advancedTabRuntimeOk = VerifyAdvancedSettingsRuntimeInScene(menuCtrl, anim.gameObject);
             bool mapStageOk = VerifyModernBedroomMapStage(menuCtrl);
 
             // Verify PC mode places Settings UI large on the left side without TopGripBar
@@ -875,6 +885,7 @@ namespace VRGame.Editor.PipelineTools
                 lapLegsLockedM1Ok &&
                 characterTabRuntimeOk &&
                 autoTransitionTabRuntimeOk &&
+                advancedTabRuntimeOk &&
                 mapStageOk &&
                 pcLeftLargeUiOk &&
                 hasXrUiInputModule &&
@@ -943,6 +954,7 @@ namespace VRGame.Editor.PipelineTools
                 $"\"hasXrUiInputModule\":{(hasXrUiInputModule ? "true" : "false")}," +
                 $"\"characterTabRuntimeOk\":{(characterTabRuntimeOk ? "true" : "false")}," +
                 $"\"autoTransitionTabRuntimeOk\":{(autoTransitionTabRuntimeOk ? "true" : "false")}," +
+                $"\"advancedTabRuntimeOk\":{(advancedTabRuntimeOk ? "true" : "false")}," +
                 $"\"mapStageOk\":{(mapStageOk ? "true" : "false")}," +
                 $"\"xrInputEnabled\":{(xrInputEnabled ? "true" : "false")}," +
                 $"\"mouseInputEnabled\":{(mouseInputEnabled ? "true" : "false")}," +
@@ -1516,6 +1528,12 @@ namespace VRGame.Editor.PipelineTools
                     $"LapM7:gap=[{lapM7MinGapMm:F2},{lapM7MaxGapMm:F2}]mm,follow3D={lapM7Tip3DSpanMm:F1}mm,jerkEl/Wr={lapM7ElbJerkMm:F2}/{lapM7WrJerkMm:F2}mm,bend=[{lapM7MinBendDeg:F1},{lapM7MaxBendDeg:F1}]deg; " +
                     $"LapM6Fingers:ok={lapM6FingerWrapOk},curl={lapM6FingerCurlDeg:F1}deg,tipDist={lapM6TipToArmDistMm:F1}mm)");
 
+                // When followCameraWithHead=false (Tab 3 eye-only gaze mode), Kneel / KneelB aim the head at the overhead
+                // standing partner's eyes (~68..78 deg up) clamped to the anatomical -58 deg neck-up limit, leaving ~10..21 deg
+                // cleanly covered by LeftEye/RightEye pitch (max +28 deg).
+                float kneelGazeLimit = kneelCtrl.followCameraWithHead ? 8.0f : 25.0f;
+                float kneelBGazeLimit = kneel02Ctrl.followCameraWithHead ? 8.0f : 15.0f;
+
                 return
                     kneelCtrl.abolishHeadSwing &&
                     kneelCtrl.lookAtCamera &&
@@ -1524,10 +1542,10 @@ namespace VRGame.Editor.PipelineTools
                     forearmCtrl.lookAtCamera &&
                     allFoursCtrl.lookAtCamera &&
                     supineCtrl.lookAtCamera &&
-                    kneelGazeMaxDeg <= 8.0f &&
+                    kneelGazeMaxDeg <= kneelGazeLimit &&
                     kneelRollMaxDeg <= 0.5f &&
                     kneelHandJerkMm <= 1.5f &&
-                    kneelBGazeMaxDeg <= 8.0f &&
+                    kneelBGazeMaxDeg <= kneelBGazeLimit &&
                     kneelBPartnerJerkMm <= 0.8f &&
                     lapM1GazeDeg <= 8.0f &&
                     lapM8GazeDeg <= 8.0f &&

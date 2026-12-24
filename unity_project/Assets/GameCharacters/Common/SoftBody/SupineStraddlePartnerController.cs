@@ -114,8 +114,10 @@ namespace VRGame.SoftBody
         public bool showPartnerMeshInPlayMode = true;
 
         [Header("Head Gaze Control")]
-        [Tooltip("Aim Milltina's Neck + Head smoothly toward the active camera (fallback to kneeling straddle partner eye position).")]
+        [Tooltip("Aim Milltina's Neck + Head smoothly toward the kneeling straddle partner eye baseline (or live camera if followCameraWithHead is true).")]
         public bool lookAtCamera = true;
+        [Tooltip("If false, keeps face/head locked to the motion's partner-eye baseline while eyeballs handle live camera gaze.")]
+        public bool followCameraWithHead = true;
         private const float MaxHeadGazeYawDeg = 55f;
         private const float MaxHeadGazePitchUpDeg = 58f;
         private const float MaxHeadGazePitchDownDeg = 70f;
@@ -639,7 +641,7 @@ namespace VRGame.SoftBody
             }
 
             Vector3 targetW = fallbackEyeW;
-            Camera cam = Camera.main;
+            Camera cam = followCameraWithHead ? Camera.main : null;
             if (cam != null && cam.isActiveAndEnabled)
             {
                 Vector3 camPosW = cam.transform.position;

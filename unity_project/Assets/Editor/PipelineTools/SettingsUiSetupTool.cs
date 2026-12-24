@@ -41,14 +41,15 @@ namespace VRGame.Editor.PipelineTools
             "衣装髪色パーツデフォルトトップススカートインナーソックスシューズ" +
             "リボンチョーカーカフスベルトアクセ角小大人牛エルフ耳尻尾前サイド後れ毛テールアホヘアピン飾り" +
             "ハーフツインシルキーロングポニー" +
-            "×プレイリストループシャッフルを追加選択中のなし速度範囲最高への到達時間秒移行ま字カーブ徐々に後半急階段式一定減閉瞳ロク";
+            "×プレイリストループシャッフルを追加選択中のなし速度範囲最高への到達時間秒移行ま字カーブ徐々に後半急階段式一定減閉瞳ロク" +
+            "？●−詳細セーブ保存読込スロット空きデータ視線追従明るさボリュームメイン量品質低中高最連動機器接続開始作状態未現在のディレイ上書き確認しますか日時キャンセル";
 
         private static readonly string[] TabLabels =
         {
             "シーン・モーション",
             "自動遷移",
             "キャラクター",
-            "環境・設定"
+            "詳細設定"
         };
 
         // Dark frosted glass + warm champagne gold palette
@@ -912,7 +913,7 @@ namespace VRGame.Editor.PipelineTools
                 tabPages[2] = BuildCharacterTabPage(contentGo.transform, root, fontBold, fontMedium, sprites, out CharacterAppearanceController characterAppearance);
                 tabPages[2].SetActive(false);
 
-                tabPages[3] = CreatePlaceholderTabPage(contentGo.transform, "Page_Tab3", TabLabels[3], fontBold, fontMedium);
+                tabPages[3] = BuildAdvancedSettingsTabPage(contentGo.transform, root, controller, fontBold, fontMedium, sprites, out AdvancedSettingsController advancedSettings);
                 tabPages[3].SetActive(false);
 
                 // Wire 4 Top Tab Buttons (children of TabsRow only!)
@@ -1323,7 +1324,7 @@ namespace VRGame.Editor.PipelineTools
                 bpmGauge.EditorBindReferences(dialHubRt, needleRt, bpmValueTxt, bpmUnitTxt, resetBtn, tickLabels);
                 bpmGauge.ConfigureRange(catalog.minBpm, catalog.maxBpm, catalog.defaultBpm, catalog.snapStepBpm, catalog.scrollStepBpm);
 
-                controller.EditorBindReferences(catalog, tabRefs, sceneBtnRefs, motionBtnRefs, bpmGauge, characterAppearance, autoTransition);
+                controller.EditorBindReferences(catalog, tabRefs, sceneBtnRefs, motionBtnRefs, bpmGauge, characterAppearance, autoTransition, advancedSettings);
                 controller.InitializeState();
 
                 inputPlacement.EditorBindReferences(
@@ -1506,11 +1507,12 @@ namespace VRGame.Editor.PipelineTools
                 bool hasGripHandle = gripHandleComp != null && gripHandleComp.GetComponent<BoxCollider>() != null;
                 bool charTabOk = VerifyCharacterTabOnPrefab(instance);
                 bool autoTabOk = VerifyAutoTransitionTabOnPrefab(instance);
-                bool layoutOk = tabRowChildCount == 4 && hasGripHandle && charTabOk && autoTabOk;
+                bool advTabOk = VerifyAdvancedSettingsTabOnPrefab(instance);
+                bool layoutOk = tabRowChildCount == 4 && hasGripHandle && charTabOk && autoTabOk && advTabOk;
                 bool allOk = tabsOk && scenesOk && bpmOk && fontsOk && raycastersOk && layoutOk;
 
                 Debug.Log(
-                    $"SETTINGS_UI_DIAG: VERIFY allOk={allOk} tabsOk={tabsOk} autoTabOk={autoTabOk} charTabOk={charTabOk} tabRowChildren={tabRowChildCount} hasGripHandle={hasGripHandle} scenesOk={scenesOk} " +
+                    $"SETTINGS_UI_DIAG: VERIFY allOk={allOk} tabsOk={tabsOk} autoTabOk={autoTabOk} charTabOk={charTabOk} advTabOk={advTabOk} tabRowChildren={tabRowChildCount} hasGripHandle={hasGripHandle} scenesOk={scenesOk} " +
                     $"sceneMotionCounts=[{string.Join(",", actualCounts)}] totalStates={catalog.GetTotalMotionCount()} " +
                     $"bpmSpeeds=(0->{speedAt0:F2},120->{speedAt120:F2},clamp240->{clampedMaxBpm:F0}BPM/{speedAt140:F2}x,reset->{bpmAfterReset:F0}BPM/{speedAfterReset:F2}x) " +
                     $"fontsOk={fontsOk} raycasters=(VR:{hasTrackedRaycaster},PC:{hasGraphicRaycaster})");
@@ -1638,6 +1640,41 @@ namespace VRGame.Editor.PipelineTools
                     ctrl.CharacterAppearance.SelectColorTarget(CharacterAppearanceController.ColorEditTarget.Eye);
                 else
                     ctrl.CharacterAppearance.SelectColorTarget(CharacterAppearanceController.ColorEditTarget.Hair);
+            }
+
+            if (tabIndex == 3 && ctrl.AdvancedSettings != null)
+            {
+                bool demoSlots = string.Equals(GetArg("-demoSlots", "true"), "true", StringComparison.OrdinalIgnoreCase);
+                bool overwriteOpen = string.Equals(GetArg("-overwriteOpen", "false"), "true", StringComparison.OrdinalIgnoreCase);
+                float scrollPos = ParseFloatArg("-scrollPos", 1f);
+                int brightLvl = ParseIntArg("-brightnessLevel", 3);
+                int qualIdx = ParseIntArg("-qualityIndex", 2);
+
+                string tmpPreviewSave = Path.Combine(Path.GetTempPath(), "milltina_preview_tab3_slots.json");
+                if (File.Exists(tmpPreviewSave)) { try { File.Delete(tmpPreviewSave); } catch { } }
+
+                DateTime demoClock = new DateTime(2026, 12, 24, 15, 40, 0);
+                ctrl.AdvancedSettings.SetCustomSaveFilePathForTesting(tmpPreviewSave, () => demoClock);
+                if (demoSlots)
+                {
+                    ctrl.AdvancedSettings.SelectSaveSlot(0);
+                    ctrl.AdvancedSettings.RequestSaveSelectedSlot();
+                    demoClock = new DateTime(2026, 12, 23, 22, 15, 0);
+                    ctrl.AdvancedSettings.SelectSaveSlot(1);
+                    ctrl.AdvancedSettings.RequestSaveSelectedSlot();
+                    demoClock = new DateTime(2026, 12, 20, 21, 5, 0);
+                    ctrl.AdvancedSettings.SelectSaveSlot(2);
+                    ctrl.AdvancedSettings.RequestSaveSelectedSlot();
+                    ctrl.AdvancedSettings.SelectSaveSlot(0);
+                }
+
+                ctrl.AdvancedSettings.SetBrightnessLevel(brightLvl);
+                ctrl.AdvancedSettings.SetShaderQualityIndex(qualIdx);
+                ctrl.AdvancedSettings.SetDeviceConnected(true);
+                ctrl.AdvancedSettings.SetDeviceDelayMs(30);
+                ctrl.AdvancedSettings.SetScrollNormalizedPosition(scrollPos);
+                if (overwriteOpen && demoSlots)
+                    ctrl.AdvancedSettings.RequestSaveSelectedSlot();
             }
 
             // Force all layout groups & dynamic Japanese TMP SDF glyph rasterization before camera render

@@ -1812,6 +1812,130 @@ namespace VRGame.UI
                 hairColorWheel.OnHairHsvChanged += HandleWheelHsvChanged;
         }
 
+        [Serializable]
+        public struct SavedPartStateEntry
+        {
+            public string partId;
+            public bool active;
+        }
+
+        [Serializable]
+        public class CharacterAppearanceSaveSnapshot
+        {
+            public int bodyVariantIndex;
+            public int outfitPresetIndex;
+            public int hairPresetIndex;
+            public int activeColorTarget;
+            public bool isHairColorDefault = true;
+            public float hairHue = 0.58f;
+            public float hairSat = 0f;
+            public float hairVal = 1f;
+            public bool isEyeColorDefault = true;
+            public float eyeHue = 0.911f;
+            public float eyeSat = 0.536f;
+            public float eyeVal = 0.485f;
+            public SavedPartStateEntry[] outfitParts = Array.Empty<SavedPartStateEntry>();
+            public SavedPartStateEntry[] hairParts = Array.Empty<SavedPartStateEntry>();
+        }
+
+        public CharacterAppearanceSaveSnapshot CaptureSaveSnapshot()
+        {
+            var snap = new CharacterAppearanceSaveSnapshot
+            {
+                bodyVariantIndex = ActiveBodyVariantIndex,
+                outfitPresetIndex = ActiveOutfitPresetIndex,
+                hairPresetIndex = ActiveHairPresetIndex,
+                activeColorTarget = (int)ActiveColorTarget,
+                isHairColorDefault = IsHairColorDefault,
+                hairHue = _hairHue,
+                hairSat = _hairSat,
+                hairVal = _hairVal,
+                isEyeColorDefault = IsEyeColorDefault,
+                eyeHue = _eyeHue,
+                eyeSat = _eyeSat,
+                eyeVal = _eyeVal
+            };
+
+            if (_outfitPartBindings != null && _outfitPartBindings.Length > 0)
+            {
+                var list = new List<SavedPartStateEntry>(_outfitPartBindings.Length);
+                for (int i = 0; i < _outfitPartBindings.Length; i++)
+                {
+                    if (!string.IsNullOrEmpty(_outfitPartBindings[i].partId))
+                        list.Add(new SavedPartStateEntry { partId = _outfitPartBindings[i].partId, active = _outfitPartBindings[i].currentActive });
+                }
+                snap.outfitParts = list.ToArray();
+            }
+
+            if (_hairPartBindings != null && _hairPartBindings.Length > 0)
+            {
+                var list = new List<SavedPartStateEntry>(_hairPartBindings.Length);
+                for (int i = 0; i < _hairPartBindings.Length; i++)
+                {
+                    if (!string.IsNullOrEmpty(_hairPartBindings[i].partId))
+                        list.Add(new SavedPartStateEntry { partId = _hairPartBindings[i].partId, active = _hairPartBindings[i].currentActive });
+                }
+                snap.hairParts = list.ToArray();
+            }
+
+            return snap;
+        }
+
+        public void ApplySaveSnapshot(CharacterAppearanceSaveSnapshot snap)
+        {
+            if (snap == null) return;
+
+            SelectBodyVariant(Mathf.Clamp(snap.bodyVariantIndex, 0, VariantOrder.Length - 1), allowBlackout: false);
+            SelectOutfitPreset(Mathf.Max(0, snap.outfitPresetIndex));
+            SelectHairPreset(Mathf.Max(0, snap.hairPresetIndex));
+
+            if (snap.outfitParts != null && _outfitPartBindings != null)
+            {
+                for (int s = 0; s < snap.outfitParts.Length; s++)
+                {
+                    string pid = snap.outfitParts[s].partId;
+                    for (int i = 0; i < _outfitPartBindings.Length; i++)
+                    {
+                        if (string.Equals(_outfitPartBindings[i].partId, pid, StringComparison.OrdinalIgnoreCase) && _outfitPartBindings[i].HasTargets)
+                        {
+                            SetPartGroupActiveInternal(_outfitPartBindings[i], snap.outfitParts[s].active);
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if (snap.hairParts != null && _hairPartBindings != null)
+            {
+                for (int s = 0; s < snap.hairParts.Length; s++)
+                {
+                    string pid = snap.hairParts[s].partId;
+                    for (int i = 0; i < _hairPartBindings.Length; i++)
+                    {
+                        if (string.Equals(_hairPartBindings[i].partId, pid, StringComparison.OrdinalIgnoreCase) && _hairPartBindings[i].targetObjects.Count > 0)
+                        {
+                            SetPartGroupActiveInternal(_hairPartBindings[i], snap.hairParts[s].active);
+                            break;
+                        }
+                    }
+                }
+            }
+
+            ReapplyAllCurrentPartStates();
+            SyncCoupledPartBlendShapes();
+            RefreshPartChipVisuals(outfitPartChips, _outfitPartBindings, outfitChipRow1, outfitChipRow2, outfitChipRow3);
+            RefreshPartChipVisuals(hairPartChips, _hairPartBindings, hairChipRow1, hairChipRow2);
+
+            if (snap.isHairColorDefault) ResetHairColor();
+            else SetHairColorHsv(snap.hairHue, snap.hairSat, snap.hairVal, isDefault: false);
+
+            if (snap.isEyeColorDefault) ResetEyeColor();
+            else SetEyeColorHsv(snap.eyeHue, snap.eyeSat, snap.eyeVal, isDefault: false);
+
+            ColorEditTarget target = snap.activeColorTarget == (int)ColorEditTarget.Eye ? ColorEditTarget.Eye : ColorEditTarget.Hair;
+            SelectColorTarget(target);
+        }
+
 #if UNITY_EDITOR
         public void EditorBindReferences(
             PresetSlotRefs[] outfitSlots,
