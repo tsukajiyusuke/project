@@ -1041,11 +1041,11 @@ namespace VRGame.Editor.PipelineTools
                 sp22 == null || sp25 == null || sp27 == null)
                 return false;
 
-            // 1) Test Preset 1: ハーフツイン (Kiriha22)
+            // 1) Test Preset 1: ハーフツイン (Kiriha22) — ヘアピン (hat) belongs to Outfit so its ON state is preserved across hairstyle switches
             app.SelectHairPreset(1);
             bool p1VisOk = !defFront.gameObject.activeSelf && k22Back.gameObject.activeSelf && k22Front.gameObject.activeSelf &&
                            k22Ribbon.gameObject.activeSelf && !k25Back.gameObject.activeSelf && !k27Base.gameObject.activeSelf &&
-                           hatT != null && !hatT.gameObject.activeSelf &&
+                           hatT != null && hatT.gameObject.activeSelf &&
                            sp22.gameObject.activeSelf && !sp25.gameObject.activeSelf && !sp27.gameObject.activeSelf &&
                            chipAhoge != null && !chipAhoge.gameObject.activeSelf &&
                            chipTail != null && chipTail.gameObject.activeSelf &&
