@@ -36,10 +36,10 @@ namespace VRGame.SoftBody
         public static Handle Attach(
             GameObject characterRoot,
             Vector3 horizontalCenterWorld,
-            float floorSurfaceY = -0.015f,
+            float floorSurfaceY = -0.014f,
             float sphereRadius = 25.0f,
-            float maxHairStiffness = 0.52f,
-            float minHairGravity = 0.80f)
+            float maxHairStiffness = 0.45f,
+            float minHairGravity = 0.76f)
         {
             var handle = new Handle
             {
@@ -69,9 +69,9 @@ namespace VRGame.SoftBody
                 }
             };
 
-            // Guide supine hair firmly downward (-Y) onto the bed with a gentle pull toward the shoulders (+Z, ~20 deg)
-            // so hair neither poofs upward (+Y) nor splays far past the crown of the head (-Z / screen-up from partner POV).
-            Vector3 supineGravityDir = (characterRoot.transform.forward * 0.34f + Vector3.down * 0.94f).normalized;
+            // Guide supine hair downward (-Y) with a moderate pull toward the shoulders (+Z, ~14 deg)
+            // targeting a balanced ~3.5/10 upward spread between loose gravity drape (10) and tight pull (1).
+            Vector3 supineGravityDir = (characterRoot.transform.forward * 0.245f + Vector3.down * 0.970f).normalized;
 
             foreach (var sp in springs)
             {
