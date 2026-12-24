@@ -1291,32 +1291,59 @@ namespace VRGame.Editor.PipelineTools
 
                     if (p >= 1)
                     {
-                        // Audit bone-center penetration against dedicated torso/breast/arm HairCollider_* groups
+                        // Audit bone-center penetration & arm-collider contact proximity against dedicated HairCollider_* groups
                         var bodyHairCols = charGo.GetComponentsInChildren<VRMSpringBoneColliderGroup>(false);
                         float worstPenMm = 0f;
                         string worstColName = "-";
                         string worstPenBone = "-";
-                        for (int ci = 0; ci < bodyHairCols.Length; ci++)
+                        int armLimbNearBones = 0;
+                        int shoulderNearBones = 0;
+                        Transform chestRef = anim.GetBoneTransform(HumanBodyBones.Chest);
+                        double sumRelZ = 0.0;
+                        int backSideCnt = 0;
+                        for (int bi = 0; bi < activeBones.Count; bi++)
                         {
-                            var cg = bodyHairCols[ci];
-                            if (cg == null || cg.Colliders == null) continue;
-                            string cn = cg.gameObject.name;
-                            if (!cn.StartsWith("HairCollider_", StringComparison.OrdinalIgnoreCase) || cn.IndexOf("Head", StringComparison.OrdinalIgnoreCase) >= 0) continue;
-                            float sMax = Mathf.Max(Mathf.Abs(cg.transform.lossyScale.x), Mathf.Max(Mathf.Abs(cg.transform.lossyScale.y), Mathf.Abs(cg.transform.lossyScale.z)));
-                            for (int si = 0; si < cg.Colliders.Length; si++)
+                            bool hitArmLimb = false;
+                            bool hitShoulder = false;
+                            if (chestRef != null)
                             {
-                                Vector3 cW = cg.transform.TransformPoint(cg.Colliders[si].Offset);
-                                float rW = cg.Colliders[si].Radius * sMax;
-                                for (int bi = 0; bi < activeBones.Count; bi++)
+                                string bn = activeBones[bi].name;
+                                if (bn.IndexOf("Front", StringComparison.OrdinalIgnoreCase) < 0 &&
+                                    bn.IndexOf("Ahoge", StringComparison.OrdinalIgnoreCase) < 0 &&
+                                    bn.IndexOf("Ribbon", StringComparison.OrdinalIgnoreCase) < 0)
                                 {
-                                    float penMm = (rW - Vector3.Distance(activeBones[bi].position, cW)) * 1000f;
-                                    if (penMm > worstPenMm) { worstPenMm = penMm; worstColName = cn; worstPenBone = activeBones[bi].name; }
+                                    sumRelZ += Vector3.Dot(activeBones[bi].position - chestRef.position, chestRef.forward);
+                                    backSideCnt++;
                                 }
                             }
+                            for (int ci = 0; ci < bodyHairCols.Length; ci++)
+                            {
+                                var cg = bodyHairCols[ci];
+                                if (cg == null || cg.Colliders == null) continue;
+                                string cn = cg.gameObject.name;
+                                if (!cn.StartsWith("HairCollider_", StringComparison.OrdinalIgnoreCase) || cn.IndexOf("Head", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                                bool isArmLimbCol = cn.IndexOf("Arm", StringComparison.OrdinalIgnoreCase) >= 0;
+                                bool isShoulderCol = cn.IndexOf("Shoulder", StringComparison.OrdinalIgnoreCase) >= 0;
+                                float sMax = Mathf.Max(Mathf.Abs(cg.transform.lossyScale.x), Mathf.Max(Mathf.Abs(cg.transform.lossyScale.y), Mathf.Abs(cg.transform.lossyScale.z)));
+                                for (int si = 0; si < cg.Colliders.Length; si++)
+                                {
+                                    Vector3 cW = cg.transform.TransformPoint(cg.Colliders[si].Offset);
+                                    float rW = cg.Colliders[si].Radius * sMax;
+                                    float dist = Vector3.Distance(activeBones[bi].position, cW);
+                                    float penMm = (rW - dist) * 1000f;
+                                    if (penMm > worstPenMm) { worstPenMm = penMm; worstColName = cn; worstPenBone = activeBones[bi].name; }
+                                    if (isArmLimbCol && dist < rW + 0.022f) hitArmLimb = true;
+                                    if (isShoulderCol && dist < rW + 0.022f) hitShoulder = true;
+                                }
+                            }
+                            if (hitArmLimb) armLimbNearBones++;
+                            if (hitShoulder) shoulderNearBones++;
                         }
+                        float armLimbPct = activeBones.Count > 0 ? (100f * armLimbNearBones / activeBones.Count) : 0f;
+                        float meanRelZCm = backSideCnt > 0 ? (float)(sumRelZ / backSideCnt) * 100f : 0f;
                         Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                            "HAIR_BODY_PEN_DIAG: preset={0} worstBodyPenMm={1:F2}({2} vs {3})",
-                            p, worstPenMm, worstPenBone, worstColName));
+                            "HAIR_BODY_PEN_DIAG: preset={0} worstBodyPenMm={1:F2}({2} vs {3}) movingArmNear={4}/{5}({6:F1}%) shoulderNear={7} meanRelChestFwd={8:F1}cm",
+                            p, worstPenMm, worstPenBone, worstColName, armLimbNearBones, activeBones.Count, armLimbPct, shoulderNearBones, meanRelZCm));
                     }
                     if (p >= 1)
                     {

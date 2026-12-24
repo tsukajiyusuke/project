@@ -555,6 +555,7 @@ namespace VRGame.SoftBody
         private Vector3 _rawClipWristWorldL, _rawClipWristWorldR;
         private SupineSpringBoneFloorGuard.Handle _supineFloorGuard;
         private bool _supineFloorGuardActive;
+        public bool IsSupineFloorGuardActive => _supineFloorGuardActive;
         private readonly System.Collections.Generic.HashSet<UnityEngine.Object> _supineFloorGuardOwners =
             new System.Collections.Generic.HashSet<UnityEngine.Object>();
 

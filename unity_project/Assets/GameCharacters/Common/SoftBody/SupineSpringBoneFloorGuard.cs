@@ -12,6 +12,9 @@ namespace VRGame.SoftBody
     /// </summary>
     public static class SupineSpringBoneFloorGuard
     {
+        private static int _activeGuardCount;
+        public static bool IsActive => _activeGuardCount > 0;
+
         public struct SavedSpringParams
         {
             public VRMSpringBoneColliderGroup[] ColliderGroups;
@@ -114,6 +117,7 @@ namespace VRGame.SoftBody
             }
 
             handle.FloorColliderGo = floorGo;
+            _activeGuardCount++;
             return handle;
         }
 
@@ -133,6 +137,7 @@ namespace VRGame.SoftBody
             }
             if (handle.FloorColliderGo != null)
             {
+                if (_activeGuardCount > 0) _activeGuardCount--;
                 if (Application.isPlaying)
                     Object.Destroy(handle.FloorColliderGo);
                 else
