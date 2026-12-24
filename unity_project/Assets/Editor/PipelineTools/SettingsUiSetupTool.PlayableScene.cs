@@ -268,6 +268,9 @@ namespace VRGame.Editor.PipelineTools
                 EditorUtility.SetDirty(advSettings);
             }
 
+            // 8d. Wire A_Paizuri SE audio controller (17 clips: in/out/smash/slide) + Tab 3 Main x SE volume linkage
+            ConfigureAndWirePaizuriAudio(characterGo, mainCam, menuCtrl, advSettings, sceneFader);
+
             // Prebake full-resolution EditMode ForearmCradleHug (Lap M6) solution onto the scene character's handRig
             // so PlayMode gets a 100% cache hit on the very first visit to Lap M6 (0.00ms hitch + full 243-pt grid precision!).
             PrebakeForearmCradleSolutionOnCharacter(characterGo, charPrefab);
@@ -853,6 +856,7 @@ namespace VRGame.Editor.PipelineTools
             bool characterTabRuntimeOk = VerifyCharacterTabRuntimeInScene(menuCtrl, anim.gameObject);
             bool autoTransitionTabRuntimeOk = VerifyAutoTransitionRuntimeInScene(menuCtrl, anim);
             bool advancedTabRuntimeOk = VerifyAdvancedSettingsRuntimeInScene(menuCtrl, anim.gameObject);
+            bool paizuriAudioRuntimeOk = VerifyPaizuriAudioRuntimeInScene(menuCtrl, anim, anim.gameObject);
             bool mapStageOk = VerifyModernBedroomMapStage(menuCtrl);
 
             // Verify PC mode places Settings UI large on the left side without TopGripBar
@@ -886,6 +890,7 @@ namespace VRGame.Editor.PipelineTools
                 characterTabRuntimeOk &&
                 autoTransitionTabRuntimeOk &&
                 advancedTabRuntimeOk &&
+                paizuriAudioRuntimeOk &&
                 mapStageOk &&
                 pcLeftLargeUiOk &&
                 hasXrUiInputModule &&
@@ -955,6 +960,7 @@ namespace VRGame.Editor.PipelineTools
                 $"\"characterTabRuntimeOk\":{(characterTabRuntimeOk ? "true" : "false")}," +
                 $"\"autoTransitionTabRuntimeOk\":{(autoTransitionTabRuntimeOk ? "true" : "false")}," +
                 $"\"advancedTabRuntimeOk\":{(advancedTabRuntimeOk ? "true" : "false")}," +
+                $"\"paizuriAudioRuntimeOk\":{(paizuriAudioRuntimeOk ? "true" : "false")}," +
                 $"\"mapStageOk\":{(mapStageOk ? "true" : "false")}," +
                 $"\"xrInputEnabled\":{(xrInputEnabled ? "true" : "false")}," +
                 $"\"mouseInputEnabled\":{(mouseInputEnabled ? "true" : "false")}," +
