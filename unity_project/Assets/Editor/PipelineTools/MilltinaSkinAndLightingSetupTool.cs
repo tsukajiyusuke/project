@@ -194,6 +194,9 @@ namespace VRGame.Editor.PipelineTools
                 if (!appliedOk) { EditorApplication.Exit(1); return; }
             }
             bool isNormalCloseup = string.Equals(mode, "normalCloseup", StringComparison.OrdinalIgnoreCase);
+            bool isSsrtCompare = string.Equals(mode, "ssrtCompare", StringComparison.OrdinalIgnoreCase);
+            float testAoStrength = float.TryParse(GetCliArg("-aoStrength", "2.0"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float parsedAo) ? parsedAo : 2.0f;
+            float testBounceStrength = float.TryParse(GetCliArg("-bounceStrength", "1.5"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float parsedFb) ? parsedFb : 1.5f;
 
             var scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
             var milltina = FindMilltinaRootInScene();
@@ -216,6 +219,24 @@ namespace VRGame.Editor.PipelineTools
             float savedScale = rp != null ? rp.renderScale : 1f;
             Texture savedMain = matBody.GetTexture("_MainTex");
             float savedBump = matBody.HasProperty("_BumpScale") ? matBody.GetFloat("_BumpScale") : 0.40f;
+            var allMilltinaMats = new[]
+            {
+                matBody,
+                AssetDatabase.LoadAssetAtPath<Material>(MilltinaMatDir + "/Milltina_Face.mat"),
+                AssetDatabase.LoadAssetAtPath<Material>(MilltinaMatDir + "/Milltina_Face_Alpha.mat"),
+                AssetDatabase.LoadAssetAtPath<Material>(MilltinaMatDir + "/Milltina_Hair.mat"),
+                AssetDatabase.LoadAssetAtPath<Material>(MilltinaMatDir + "/Milltina_Hair_Alpha.mat"),
+                AssetDatabase.LoadAssetAtPath<Material>(MilltinaMatDir + "/Milltina_Costume_Black.mat"),
+                AssetDatabase.LoadAssetAtPath<Material>(MilltinaMatDir + "/Milltina_Costume_white.mat"),
+            };
+            var savedSsrt = new List<(Material mat, float ao, float bounce)>();
+            foreach (var m in allMilltinaMats)
+            {
+                if (m == null) continue;
+                savedSsrt.Add((m,
+                    m.HasProperty("_LilSSRTAOStrength") ? m.GetFloat("_LilSSRTAOStrength") : 0f,
+                    m.HasProperty("_FakeBounceStrength") ? m.GetFloat("_FakeBounceStrength") : 0f));
+            }
             var swappedMats = new List<(Material mat, Shader orig)>();
             var hiddenRenderers = new List<Renderer>();
             var forcedSmrs = new List<(SkinnedMeshRenderer smr, bool prevForce, bool prevOffscreen)>();
@@ -226,12 +247,22 @@ namespace VRGame.Editor.PipelineTools
                 if (r == null) continue;
                 bool isMilltinaChild = milltina != null && r.transform.IsChildOf(milltina.transform);
                 string n = r.gameObject.name;
-                bool keepMesh = isMilltinaChild && (
-                    string.Equals(n, "Body", StringComparison.OrdinalIgnoreCase) ||
-                    n.StartsWith("Milltina_body", StringComparison.OrdinalIgnoreCase) ||
-                    n.IndexOf("Hair", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    n.IndexOf("Ahoge", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    n.IndexOf("Bangs", StringComparison.OrdinalIgnoreCase) >= 0);
+                bool keepMesh;
+                if (isSsrtCompare)
+                {
+                    // Keep Milltina (full outfit + hair + skin) AND Modern Bedroom room; hide only non-Milltina SkinnedMeshRenderers (partner) so camera is unobstructed
+                    bool isOtherCharacter = !isMilltinaChild && (r is SkinnedMeshRenderer);
+                    keepMesh = !isOtherCharacter;
+                }
+                else
+                {
+                    keepMesh = isMilltinaChild && (
+                        string.Equals(n, "Body", StringComparison.OrdinalIgnoreCase) ||
+                        n.StartsWith("Milltina_body", StringComparison.OrdinalIgnoreCase) ||
+                        n.IndexOf("Hair", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        n.IndexOf("Ahoge", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        n.IndexOf("Bangs", StringComparison.OrdinalIgnoreCase) >= 0);
+                }
                 if (!keepMesh && r.enabled)
                 {
                     hiddenRenderers.Add(r);
@@ -260,7 +291,7 @@ namespace VRGame.Editor.PipelineTools
                 }
             }
 
-            int w = isNormalCloseup ? 960 : 768;
+            int w = (isNormalCloseup || isSsrtCompare) ? 960 : 768;
             int h = 960;
             bool prevAsync = ShaderUtil.allowAsyncCompilation;
             var camGo = new GameObject("__CompareBodyCam");
@@ -271,12 +302,27 @@ namespace VRGame.Editor.PipelineTools
             {
                 ShaderUtil.allowAsyncCompilation = false;
                 if (rp != null) rp.renderScale = 1.0f;
+
+                // Warm up 5-direction Fake Bounce RenderTextures with the live bedroom environment!
+                var bounceRig = UnityEngine.Object.FindFirstObjectByType<LilSSRTBounceCameraRig>(FindObjectsInactive.Include);
+                if (isSsrtCompare && bounceRig != null && bounceRig.DirectionCameras != null)
+                {
+                    if (bounceRig.anchorTransform != null)
+                        bounceRig.transform.position = bounceRig.anchorTransform.position;
+                    foreach (var bc in bounceRig.DirectionCameras)
+                    {
+                        if (bc != null && bc.targetTexture != null)
+                            bc.Render();
+                    }
+                    GL.Flush();
+                }
+
                 var cam = camGo.AddComponent<Camera>();
-                cam.clearFlags = CameraClearFlags.SolidColor;
+                cam.clearFlags = isSsrtCompare ? CameraClearFlags.Skybox : CameraClearFlags.SolidColor;
                 cam.backgroundColor = new Color(0.16f, 0.15f, 0.17f, 1f);
-                cam.fieldOfView = isNormalCloseup ? 24f : 30f;
+                cam.fieldOfView = isNormalCloseup ? 24f : (isSsrtCompare ? 28f : 30f);
                 cam.nearClipPlane = 0.05f;
-                cam.farClipPlane = 10f;
+                cam.farClipPlane = 20f;
                 cam.cullingMask = ~(1 << 5);
                 cam.allowMSAA = false;
 
@@ -290,10 +336,14 @@ namespace VRGame.Editor.PipelineTools
 
                 Vector3 lookMid = isNormalCloseup
                     ? Vector3.Lerp(headPos, chestPos, 0.85f) + new Vector3(0f, -0.02f, 0f)
-                    : Vector3.Lerp(headPos, hipsPos, 0.48f);
+                    : (isSsrtCompare
+                        ? Vector3.Lerp(headPos, chestPos, 0.55f)
+                        : Vector3.Lerp(headPos, hipsPos, 0.48f));
                 camGo.transform.position = isNormalCloseup
                     ? lookMid + headFwd * 0.62f + new Vector3(0f, 0.03f, 0f)
-                    : lookMid + headFwd * 1.18f + new Vector3(0f, 0.04f, 0f);
+                    : (isSsrtCompare
+                        ? lookMid + headFwd * 1.05f + new Vector3(0f, 0.04f, 0f)
+                        : lookMid + headFwd * 1.18f + new Vector3(0f, 0.04f, 0f));
                 camGo.transform.LookAt(lookMid);
                 cam.targetTexture = rt;
 
@@ -313,7 +363,20 @@ namespace VRGame.Editor.PipelineTools
                 }
 
                 // Warm-up render to ensure synchronous shader compilation completes
-                if (isNormalCloseup)
+                if (isSsrtCompare)
+                {
+                    RenderTo(texBefore, compTex, savedBump);
+                    RenderTo(texBefore, compTex, savedBump);
+                    foreach (var (m, ao, fb) in savedSsrt)
+                    {
+                        if (m == null) continue;
+                        bool aoEnabled = m.HasProperty("_LilSSRTAO") && m.GetFloat("_LilSSRTAO") > 0.5f;
+                        if (aoEnabled) SetFloatIfPresent(m, "_LilSSRTAOStrength", testAoStrength);
+                        SetFloatIfPresent(m, "_FakeBounceStrength", testBounceStrength);
+                    }
+                    RenderTo(texAfter, compTex, savedBump);
+                }
+                else if (isNormalCloseup)
                 {
                     RenderTo(texBefore, compTex, 0.28f);
                     RenderTo(texBefore, compTex, 0.28f);
@@ -328,8 +391,8 @@ namespace VRGame.Editor.PipelineTools
 
                 string outDir = System.IO.Path.GetFullPath("../work_unity");
                 System.IO.Directory.CreateDirectory(outDir);
-                string beforeOut = System.IO.Path.Combine(outDir, isNormalCloseup ? "model_normal_028_closeup.png" : "model_body_before.png");
-                string afterOut = System.IO.Path.Combine(outDir, isNormalCloseup ? "model_normal_040_closeup.png" : "model_body_after.png");
+                string beforeOut = System.IO.Path.Combine(outDir, isSsrtCompare ? "model_ssrt_current.png" : (isNormalCloseup ? "model_normal_028_closeup.png" : "model_body_before.png"));
+                string afterOut = System.IO.Path.Combine(outDir, isSsrtCompare ? "model_ssrt_test.png" : (isNormalCloseup ? "model_normal_040_closeup.png" : "model_body_after.png"));
                 System.IO.File.WriteAllBytes(beforeOut, texBefore.EncodeToPNG());
                 System.IO.File.WriteAllBytes(afterOut, texAfter.EncodeToPNG());
 
@@ -364,6 +427,12 @@ namespace VRGame.Editor.PipelineTools
                     if (matBody.HasProperty("_BaseColorMap")) matBody.SetTexture("_BaseColorMap", savedMain);
                 }
                 SetFloatIfPresent(matBody, "_BumpScale", savedBump);
+                foreach (var (m, ao, fb) in savedSsrt)
+                {
+                    if (m == null) continue;
+                    SetFloatIfPresent(m, "_LilSSRTAOStrength", ao);
+                    SetFloatIfPresent(m, "_FakeBounceStrength", fb);
+                }
                 foreach (var (smr, pf, po) in forcedSmrs)
                     if (smr != null) { smr.forceMatrixRecalculationPerRender = pf; smr.updateWhenOffscreen = po; }
                 foreach (var r in hiddenRenderers)
