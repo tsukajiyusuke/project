@@ -9,10 +9,10 @@
   - **3D マップ（Modern Bedroom）統合**: `assets_raw/map/modern_bedroom_-_baking.glb`（CC BY 4.0）を URP Unlit 変換し、シーン別自動配置（`膝上`/`四つん這い`＝ベッド中央・部屋背景、`仰向け`＝枕・ヘッドボード背景＆180°反転防止、`膝立ち`/`膝立ち B`＝ベッド前床上）を実装。
   - **Milltina 肌質感・ライティング・描画品質仕上げ（`69d63b9`）**:
     - `assets_raw/texture/body.png` を公式案内通り元テクスチャへ乗算合成した `Milltina_Body_LibreComposited.png`（4096×4096）を適用。
-    - `libre_skinmaterial` を体・顔へ適用（体 `_BumpScale=0.40`・顔ノーマル OFF・`Milltina_Face_Matcap_Mask.png` 肌限定 MatCap1/2＆Main2nd 乗算で顔・体の質感統一＆全体赤み軽減、白目・瞳色変更マスク完全保護）。
-    - `Milltina_Body.mat` は胸の谷間の RTAO 影違和感回避のため一旦 `GPZ/lilToon` へ戻し済み（`_GPZ_AOEnable=0`, `_GPZ_CSEnable=0`, `_BumpScale=0.40`, `Milltina_Body_LibreComposited.png`・LibreSkin 維持）。顔・髪（デフォルト＋Kiriha 3 髪型）・衣装は `lilSSRT`（不透過 `AO Strength = 0.80` / 透過 5 件は RTX 50 安全のため RTAO OFF・`Fake Bounce Strength = 0.42`）＋ VRC 非依存 5 方向疑似バウンスリグ `LilSSRTBounceRig`（5 カメラ）維持。
+    - `libre_skinmaterial` を体・顔へ適用（体 `_BumpScale=0.40`・顔ノーマル OFF・`Milltina_Face_Matcap_Mask.png` 肌限定 MatCap1/2＆Main2nd 乗算で顔・体の質感統一＆全体赤み軽減、顔は身体のマット質感に合わせ `_Smoothness=0.055`, `_Reflectance=0.06`, `_ReflectionColor=(0.45,0.43,0.43)`, `_MatCap2ndLod=7.8`, `_MatCap2ndColor.a=0.08`, `_MatCap2ndEnableLighting=0.50`, `_MatCap2ndShadowMask=0.65`, `_Color2nd=(0.975,0.952,0.975,0.42)` でマット仕上げ・白目・瞳色変更マスク完全保護）。
+    - `Milltina_Body.mat` は `GPZ_lilSSRT/lilToon`（`AO Strength = 0.80`, `aoRadius = 0.009`, `Fake Bounce Strength = 0.42`, `_GPZ_AOEnable=0`, `_GPZ_CSEnable=0`, `_BumpScale=0.40`, `Milltina_Body_LibreComposited.png`・LibreSkin 維持）。顔・髪（デフォルト＋Kiriha 3 髪型）・衣装も `lilSSRT`（不透過 `AO Strength = 0.80` / 透過 5 件は RTX 50 安全のため RTAO OFF・`Fake Bounce Strength = 0.42`）＋ VRC 非依存 5 方向疑似バウンスリグ `LilSSRTBounceRig`（5 カメラ）維持。
     - `QualitySettings`＝`Ultra`・`Quality URP Config`＝`8x MSAA`＆`RenderScale = 1.0`・PC UI `ScreenSpaceOverlay` `scale = 1.0`・TMP SDF 12 段ミップマップ化で 3D/UI ジャギー解消済み。
-    - `WirePlayableSceneAndVerifyBatch`（`allOk=True`, `21/21` ステート, `matsTotal=20`, `errShaders=0`, `missingScripts=0`）および `MilltinaSkinAndLightingSetupTool.ApplyBatch`（`ok=True`, `bounceRigCams=5`, `errors=0`）全項目 PASS。
+    - `WirePlayableSceneAndVerifyBatch`（`allOk=True`, `21/21` ステート, `matsTotal=26`, `errShaders=0`, `missingScripts=0`）および `MilltinaSkinAndLightingSetupTool.ApplyBatch`（`ok=True`, `bounceRigCams=5`, `errors=0`）全項目 PASS。
 
 ## 2. 変更・作成した主なファイルとパス
 - **プレイアブルシーン・UI・設定**:
@@ -42,8 +42,8 @@
   - Tab 1: プレイリスト初期空 `0/20`、速度遷移は 5 種固定、移行時間は設定範囲内ランダム、自動遷移 ON 中は Tab 0/1 操作ロック＆リアルタイム反映。
   - Tab 2: 未装備パーツ枠非表示＆2 段自動詰め、`髪色 / 瞳の色` は独立 HSV 保持で切替時非リーク、`Milltina_Face.mat` の `_Color=white`・`_MainTexHSVG=(0,1,1,1)`・`_MainColorAdjustMask=Milltina_Eye_ColorMask.png` を必ず維持する。
 - **Milltina シェーダー・ライティング確定仕様**:
-  - `Milltina_Body.mat`＝`GPZ/lilToon`（胸の谷間の影違和感回避のため一旦復元、`_GPZ_AOEnable=0`, `_GPZ_CSEnable=0`, `_ShadowPostAO=0`, `_BumpScale=0.40`, `Milltina_Body_LibreComposited.png`）、`Milltina_Face.mat`＝`lilSSRT/RTAO/lilToon`（ノーマルマップ OFF、肌限定マスクで体と質感統一）。
-  - `lilSSRT` 確定値: 不透過 5 件 `AO Strength = 0.80`（RTAO High, ニュートラル寄り `aoTint`）、透過 2 件（`Face_Alpha` / `Hair_Alpha`）は RTX 50 系 TDR 防止のため RTAO OFF（`Hidden/lilSSRT/Transparent*`）、全 7 件 `Fake Bounce Strength = 0.42`。
+  - `Milltina_Body.mat`＝`GPZ_lilSSRT/lilToon`（`_GPZ_AOEnable=0`, `_GPZ_CSEnable=0`, `_ShadowPostAO=0`, `_BumpScale=0.40`, `Milltina_Body_LibreComposited.png`, RTAO `0.80` / `r=0.009` + Fake Bounce `0.42`）、`Milltina_Face.mat`＝`lilSSRT/RTAO/lilToon`（ノーマルマップ OFF、身体のマット質感に合わせ `_Smoothness=0.055`, `_Reflectance=0.06`, `_ReflectionColor=(0.45,0.43,0.43)`, `_MatCap2ndLod=7.8`, `_MatCap2ndColor.a=0.08`, `_MatCap2ndEnableLighting=0.50`, `_MatCap2ndShadowMask=0.65`, `_Color2nd=(0.975,0.952,0.975,0.42)`、肌限定マスクで白目・瞳色変更マスク保護）。
+  - `lilSSRT` 確定値: 不透過全件（体・顔・デフォルト髪＋Kiriha 3 髪型・衣装）`AO Strength = 0.80`（RTAO High, ニュートラル寄り `aoTint`）、透過 5 件（`Face_Alpha` / `Hair_Alpha` / Kiriha `*_Hair_Alpha`）は RTX 50 系 TDR 防止のため RTAO OFF（`Hidden/lilSSRT/Transparent*`）、全件 `Fake Bounce Strength = 0.42`。
   - 描画設定: `Quality URP Config`＝`8x MSAA`・`RenderScale = 1.0`、`Main Camera`＝`allowMSAA = true, antialiasing = None, renderPostProcessing = false`（直接バックバッファ描画）。
 - **Unity ノイズ＆ローカルファイル注意**:
   - `unity_project/Assets/XRI/Settings/Resources/XRDeviceSimulatorSettings.asset` および `unity_project/ProjectSettings/Packages/com.unity.learn.iet-framework/Settings.json` はユーザーローカル設定のため変更・ステージ・リバートしない。
