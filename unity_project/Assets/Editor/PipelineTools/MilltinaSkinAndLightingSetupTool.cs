@@ -16,6 +16,7 @@ namespace VRGame.Editor.PipelineTools
         private const string LibreBodyMatPath = LibreSkinDir + "/milltina_material/milltina_body.mat";
         private const string LibreFaceMatPath = LibreSkinDir + "/milltina_material/milltina_face.mat";
 
+        private const string OriginalBodyTexPath = MilltinaMatDir + "/Texture/Milltina_Body.png";
         private const string CompositedBodyTexPath = MilltinaMatDir + "/Texture/Milltina_Body_LibreComposited.png";
         private const string EyeColorMaskPath = MilltinaMatDir + "/Mask/Milltina_Eye_ColorMask.png";
         private const string FaceMatcapMaskPath = MilltinaMatDir + "/Mask/Milltina_Face_Matcap_Mask.png";
@@ -171,6 +172,174 @@ namespace VRGame.Editor.PipelineTools
                 foreach (var (m, orig) in swappedMats)
                     if (m != null && orig != null) m.shader = orig;
                 UnityEngine.Object.DestroyImmediate(tex);
+                UnityEngine.Object.DestroyImmediate(rt);
+                UnityEngine.Object.DestroyImmediate(camGo);
+            }
+        }
+
+        public static void CaptureBodyTextureCompareBatch()
+        {
+            var scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            var milltina = FindMilltinaRootInScene();
+            var anim = milltina != null ? milltina.GetComponentInChildren<Animator>() : null;
+            Transform head = anim != null && anim.isHuman ? anim.GetBoneTransform(HumanBodyBones.Head) : null;
+            Transform chest = anim != null && anim.isHuman ? (anim.GetBoneTransform(HumanBodyBones.UpperChest) ?? anim.GetBoneTransform(HumanBodyBones.Chest)) : null;
+            Transform hips = anim != null && anim.isHuman ? anim.GetBoneTransform(HumanBodyBones.Hips) : null;
+
+            var matBody = AssetDatabase.LoadAssetAtPath<Material>(MilltinaMatDir + "/Milltina_Body.mat");
+            var origTex = AssetDatabase.LoadAssetAtPath<Texture2D>(OriginalBodyTexPath);
+            var compTex = AssetDatabase.LoadAssetAtPath<Texture2D>(CompositedBodyTexPath);
+            if (matBody == null || origTex == null || compTex == null)
+            {
+                Debug.LogError("MODEL_COMPARE_DIAG: missing Milltina_Body.mat or textures");
+                EditorApplication.Exit(1);
+                return;
+            }
+
+            var rp = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline as UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset;
+            float savedScale = rp != null ? rp.renderScale : 1f;
+            Texture savedMain = matBody.GetTexture("_MainTex");
+            var swappedMats = new List<(Material mat, Shader orig)>();
+            var hiddenRenderers = new List<Renderer>();
+            var forcedSmrs = new List<(SkinnedMeshRenderer smr, bool prevForce, bool prevOffscreen)>();
+            Shader cutoutFallback = Shader.Find("Hidden/lilToonCutout") ?? Shader.Find("Universal Render Pipeline/Lit");
+
+            foreach (var r in UnityEngine.Object.FindObjectsByType<Renderer>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+            {
+                if (r == null) continue;
+                bool isMilltinaChild = milltina != null && r.transform.IsChildOf(milltina.transform);
+                string n = r.gameObject.name;
+                bool keepMesh = isMilltinaChild && (
+                    string.Equals(n, "Body", StringComparison.OrdinalIgnoreCase) ||
+                    n.StartsWith("Milltina_body", StringComparison.OrdinalIgnoreCase) ||
+                    n.IndexOf("Hair", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    n.IndexOf("Ahoge", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    n.IndexOf("Bangs", StringComparison.OrdinalIgnoreCase) >= 0);
+                if (!keepMesh && r.enabled)
+                {
+                    hiddenRenderers.Add(r);
+                    r.enabled = false;
+                    continue;
+                }
+                if (r is SkinnedMeshRenderer smr)
+                {
+                    forcedSmrs.Add((smr, smr.forceMatrixRecalculationPerRender, smr.updateWhenOffscreen));
+                    smr.forceMatrixRecalculationPerRender = true;
+                    smr.updateWhenOffscreen = true;
+                }
+                if (cutoutFallback != null)
+                {
+                    foreach (var m in r.sharedMaterials)
+                    {
+                        if (m != null && m.shader != null && m.shader.name.IndexOf("Transparent", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            if (!swappedMats.Any(x => x.mat == m))
+                            {
+                                swappedMats.Add((m, m.shader));
+                                m.shader = cutoutFallback;
+                            }
+                        }
+                    }
+                }
+            }
+
+            const int w = 768;
+            const int h = 960;
+            bool prevAsync = ShaderUtil.allowAsyncCompilation;
+            var camGo = new GameObject("__CompareBodyCam");
+            var rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+            var texBefore = new Texture2D(w, h, TextureFormat.RGBA32, false, false);
+            var texAfter = new Texture2D(w, h, TextureFormat.RGBA32, false, false);
+            try
+            {
+                ShaderUtil.allowAsyncCompilation = false;
+                if (rp != null) rp.renderScale = 1.0f;
+                var cam = camGo.AddComponent<Camera>();
+                cam.clearFlags = CameraClearFlags.SolidColor;
+                cam.backgroundColor = new Color(0.16f, 0.15f, 0.17f, 1f);
+                cam.fieldOfView = 30f;
+                cam.nearClipPlane = 0.05f;
+                cam.farClipPlane = 10f;
+                cam.cullingMask = ~(1 << 5);
+                cam.allowMSAA = false;
+
+                Vector3 headPos = head != null ? head.position : new Vector3(0f, 1.02f, 0f);
+                Vector3 chestPos = chest != null ? chest.position : headPos + new Vector3(0f, -0.21f, 0f);
+                Vector3 hipsPos = hips != null ? hips.position : chestPos + new Vector3(0f, -0.26f, 0f);
+                Vector3 headFwd = head != null ? head.forward : Vector3.forward;
+                headFwd.y = 0f;
+                if (headFwd.sqrMagnitude < 1e-4f) headFwd = Vector3.forward;
+                headFwd.Normalize();
+
+                Vector3 lookMid = Vector3.Lerp(headPos, hipsPos, 0.48f);
+                camGo.transform.position = lookMid + headFwd * 1.18f + new Vector3(0f, 0.04f, 0f);
+                camGo.transform.LookAt(lookMid);
+                cam.targetTexture = rt;
+
+                void RenderTo(Texture2D dst, Texture2D bodyTex)
+                {
+                    matBody.SetTexture("_MainTex", bodyTex);
+                    if (matBody.HasProperty("_BaseMap")) matBody.SetTexture("_BaseMap", bodyTex);
+                    if (matBody.HasProperty("_BaseColorMap")) matBody.SetTexture("_BaseColorMap", bodyTex);
+                    cam.Render();
+                    GL.Flush();
+                    RenderTexture prev = RenderTexture.active;
+                    RenderTexture.active = rt;
+                    dst.ReadPixels(new Rect(0, 0, w, h), 0, 0);
+                    dst.Apply();
+                    RenderTexture.active = prev;
+                }
+
+                // Warm-up render to ensure synchronous shader compilation completes
+                RenderTo(texBefore, origTex);
+                RenderTo(texBefore, origTex);
+                RenderTo(texAfter, compTex);
+
+                string outDir = System.IO.Path.GetFullPath("../work_unity");
+                System.IO.Directory.CreateDirectory(outDir);
+                string beforeOut = System.IO.Path.Combine(outDir, "model_body_before.png");
+                string afterOut = System.IO.Path.Combine(outDir, "model_body_after.png");
+                System.IO.File.WriteAllBytes(beforeOut, texBefore.EncodeToPNG());
+                System.IO.File.WriteAllBytes(afterOut, texAfter.EncodeToPNG());
+
+                Color32[] pb = texBefore.GetPixels32();
+                Color32[] pa = texAfter.GetPixels32();
+                int changed = 0;
+                double diffSum = 0.0;
+                int maxD = 0;
+                for (int i = 0; i < pb.Length; i++)
+                {
+                    int d = Mathf.Max(Mathf.Abs(pb[i].r - pa[i].r), Mathf.Max(Mathf.Abs(pb[i].g - pa[i].g), Mathf.Abs(pb[i].b - pa[i].b)));
+                    if (d > 1)
+                    {
+                        changed++;
+                        diffSum += d;
+                        if (d > maxD) maxD = d;
+                    }
+                }
+                double meanD = changed > 0 ? diffSum / changed : 0.0;
+                Debug.Log($"MODEL_COMPARE_DIAG: ok=True changedPx={changed} meanDiff={meanD:F2} maxDiff={maxD} before={beforeOut} after={afterOut}");
+                Debug.Log($"RESULT_JSON: {{\"ok\":true,\"changedPx\":{changed},\"meanDiff\":{meanD:F2},\"maxDiff\":{maxD}}}");
+                cam.targetTexture = null;
+            }
+            finally
+            {
+                ShaderUtil.allowAsyncCompilation = prevAsync;
+                if (rp != null) rp.renderScale = savedScale;
+                if (savedMain != null)
+                {
+                    matBody.SetTexture("_MainTex", savedMain);
+                    if (matBody.HasProperty("_BaseMap")) matBody.SetTexture("_BaseMap", savedMain);
+                    if (matBody.HasProperty("_BaseColorMap")) matBody.SetTexture("_BaseColorMap", savedMain);
+                }
+                foreach (var (smr, pf, po) in forcedSmrs)
+                    if (smr != null) { smr.forceMatrixRecalculationPerRender = pf; smr.updateWhenOffscreen = po; }
+                foreach (var r in hiddenRenderers)
+                    if (r != null) r.enabled = true;
+                foreach (var (m, orig) in swappedMats)
+                    if (m != null && orig != null) m.shader = orig;
+                UnityEngine.Object.DestroyImmediate(texBefore);
+                UnityEngine.Object.DestroyImmediate(texAfter);
                 UnityEngine.Object.DestroyImmediate(rt);
                 UnityEngine.Object.DestroyImmediate(camGo);
             }
