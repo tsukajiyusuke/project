@@ -555,6 +555,7 @@ namespace VRGame.SoftBody
         private Vector3 _rawClipWristWorldL, _rawClipWristWorldR;
         private SupineSpringBoneFloorGuard.Handle _supineFloorGuard;
         private bool _supineFloorGuardActive;
+        public bool IsSupineFloorGuardActive => _supineFloorGuardActive;
         private readonly System.Collections.Generic.HashSet<UnityEngine.Object> _supineFloorGuardOwners =
             new System.Collections.Generic.HashSet<UnityEngine.Object>();
 
@@ -720,7 +721,7 @@ namespace VRGame.SoftBody
                 if (!_bonesCached) CacheReferences();
                 Transform headBone = animator != null ? animator.GetBoneTransform(HumanBodyBones.Head) : null;
                 Vector3 floorCenter = headBone != null ? headBone.position : transform.position;
-                float baseFloorY = (animator != null ? animator.transform.position.y : transform.position.y) + 0.024f;
+                float baseFloorY = (animator != null ? animator.transform.position.y : transform.position.y) - 0.014f;
                 _supineFloorGuard = SupineSpringBoneFloorGuard.Attach(gameObject, floorCenter, floorSurfaceY: baseFloorY);
             }
             else

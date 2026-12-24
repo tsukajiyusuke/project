@@ -54,8 +54,21 @@ namespace VRGame.Editor.PipelineTools
             try
             {
                 if (!diagnoseOnly)
+                {
                     GraftDefaultCostumePartsToMilltinaBase();
-                if (rebuildUi && !diagnoseOnly)
+                    GraftKirihaHairstylesToMilltinaBase();
+                }
+
+                bool uiNeedsHairPresetUpgrade = false;
+                if (!diagnoseOnly && !rebuildUi)
+                {
+                    var existingUi = AssetDatabase.LoadAssetAtPath<GameObject>(uiPrefab);
+                    var existingApp = existingUi != null ? existingUi.GetComponent<CharacterAppearanceController>() : null;
+                    if (existingApp == null || existingApp.PopulatedHairPresetCount < DefaultPopulatedHairPresetLabels.Length)
+                        uiNeedsHairPresetUpgrade = true;
+                }
+
+                if ((rebuildUi || uiNeedsHairPresetUpgrade) && !diagnoseOnly)
                     BuildSettingsUiAssetsAndPrefab(DefaultFontsFolder, DefaultSpritesFolder, DefaultConfigPath, uiPrefab);
 
                 string json = WirePlayableSceneAndVerify(scenePath, characterPrefab, uiPrefab, xrOriginPrefab, diagnoseOnly);
@@ -350,9 +363,11 @@ namespace VRGame.Editor.PipelineTools
             Vector3 mapEuler = new Vector3(0f, mapYawDeg, 0f);
             Vector3 supineEuler = new Vector3(0f, supineYawDeg, 0f);
 
-            // Exact Blender-measured mattress top (0.630m -> offset Y = -0.625m) & open floor (depth 2.387m -> offset Z = +2.20m)
+            // Exact Blender-measured mattress top (0.630m -> offset Y = -0.625m) & open floor (depth 2.387m -> offset Z = +2.20m).
+            // In Supine (BedPillowBg), slide the bed -0.28m toward -Z (shifting Milltina +0.28m toward the foot of the bed so her head
+            // clears the pillow cleanly) and lower Y to -0.715m so her head/back rest directly on top of the duvet surface.
             Vector3 bedPos = new Vector3(0f, -0.625f, 0.18f);
-            Vector3 supineBedPos = new Vector3(0f, -0.625f, 0.18f);
+            Vector3 supineBedPos = new Vector3(0f, -0.715f, -0.10f);
             Vector3 floorPos = new Vector3(0f, 0.000f, 2.20f);
 
             var stageCtrl = stageRootGo.AddComponent<PlayableMapStageController>();
@@ -2474,6 +2489,162 @@ namespace VRGame.Editor.PipelineTools
             catch (Exception ex)
             {
                 Debug.LogError($"SCENE_CAM_ERR: {ex}");
+                EditorApplication.Exit(1);
+            }
+        }
+
+        public static void DiagnoseSupineBedAndHairBatch()
+        {
+            string scenePath = GetArg("-scenePath", DefaultPlayableScenePath);
+            try
+            {
+                EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+                var menuCtrl = UnityEngine.Object.FindFirstObjectByType<SettingsMenuController>(FindObjectsInactive.Include);
+                var stageCtrl = UnityEngine.Object.FindFirstObjectByType<PlayableMapStageController>(FindObjectsInactive.Include);
+                var app = menuCtrl.CharacterAppearance ?? menuCtrl.GetComponent<CharacterAppearanceController>();
+                Animator anim = menuCtrl.TargetAnimator;
+                GameObject charGo = anim.gameObject;
+                var handRig = charGo.GetComponent<SelfHandBreastRigController>();
+                var supineCtrl = charGo.GetComponent<SupineStraddlePartnerController>();
+                var springDriver = charGo.GetComponent<VrmSpringBoneLateDriver>();
+                var softBody = charGo.GetComponent<SoftBodyBreastController>();
+
+                menuCtrl.InitializeState();
+                app.BindCharacter(charGo);
+                anim.Rebind();
+                anim.Update(0f);
+
+                // Switch to Scene_Supine (index 4)
+                menuCtrl.SelectScene(4, applyDefaultMotion: true);
+                if (stageCtrl != null) stageCtrl.ApplyPlacementForSceneIndex(4);
+                if (handRig != null) handRig.SetSupineFloorGuardActive(true);
+
+                // 1) Measure ModernBedroomMap Z-height profile along bed centerline |x| <= 0.40m
+                if (stageCtrl != null && stageCtrl.MapTransform != null)
+                {
+                    var mfs = stageCtrl.MapTransform.GetComponentsInChildren<MeshFilter>(false);
+                    var binMaxY = new Dictionary<int, float>();
+                    for (int i = 0; i < mfs.Length; i++)
+                    {
+                        var mf = mfs[i];
+                        if (mf == null || mf.sharedMesh == null) continue;
+                        var mr = mf.GetComponent<MeshRenderer>();
+                        if (mr != null && mr.name.IndexOf("sky", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                        Matrix4x4 l2w = mf.transform.localToWorldMatrix;
+                        Vector3[] vs = mf.sharedMesh.vertices;
+                        for (int vi = 0; vi < vs.Length; vi++)
+                        {
+                            Vector3 wp = l2w.MultiplyPoint3x4(vs[vi]);
+                            if (Mathf.Abs(wp.x) <= 0.40f && wp.y > -0.35f && wp.y < 0.80f && wp.z >= -1.60f && wp.z <= 1.60f)
+                            {
+                                int bin = Mathf.RoundToInt(wp.z * 10f); // 0.10m bins
+                                if (!binMaxY.TryGetValue(bin, out float cur) || wp.y > cur)
+                                    binMaxY[bin] = wp.y;
+                            }
+                        }
+                    }
+                    var keys = new List<int>(binMaxY.Keys);
+                    keys.Sort();
+                    var sb = new System.Text.StringBuilder();
+                    foreach (int b in keys)
+                        sb.AppendFormat(CultureInfo.InvariantCulture, "z={0:+0.0;-0.0;0.0}:y={1:F3} ", b * 0.1f, binMaxY[b]);
+                    Debug.Log($"SUPINE_BED_PROFILE: mapPos={stageCtrl.MapTransform.localPosition:F3} mapEuler={stageCtrl.MapTransform.localEulerAngles:F1} | {sb}");
+                }
+
+                // 2) Step Supine pose and measure Milltina body & head bounds
+                const float dt = 1f / 60f;
+                for (int f = 0; f < 30; f++)
+                {
+                    anim.Update(dt);
+                    if (supineCtrl != null && supineCtrl.enabled && supineCtrl.SupineStraddleActive) supineCtrl.StepPreSoftBody();
+                    if (handRig != null) handRig.StepHandFit(dt);
+                    if (softBody != null) softBody.StepSoftBody(dt);
+                }
+
+                Transform cHead = anim.GetBoneTransform(HumanBodyBones.Head);
+                Transform cHips = anim.GetBoneTransform(HumanBodyBones.Hips);
+                Transform cLFoot = anim.GetBoneTransform(HumanBodyBones.LeftFoot);
+                Transform cRFoot = anim.GetBoneTransform(HumanBodyBones.RightFoot);
+                SkinnedMeshRenderer faceSmr = FindDescendantByName(charGo.transform, "Body")?.GetComponent<SkinnedMeshRenderer>();
+                Bounds headMeshB = default;
+                if (faceSmr != null)
+                {
+                    var tmp = new Mesh();
+                    faceSmr.BakeMesh(tmp, true);
+                    Vector3[] vs = tmp.vertices;
+                    Matrix4x4 l2w = faceSmr.transform.localToWorldMatrix;
+                    Vector3 mn = Vector3.one * 999f, mx = Vector3.one * -999f;
+                    for (int i = 0; i < vs.Length; i++)
+                    {
+                        Vector3 wp = l2w.MultiplyPoint3x4(vs[i]);
+                        mn = Vector3.Min(mn, wp); mx = Vector3.Max(mx, wp);
+                    }
+                    headMeshB.SetMinMax(mn, mx);
+                    UnityEngine.Object.DestroyImmediate(tmp);
+                }
+                Debug.Log(
+                    $"SUPINE_CHAR_DIAG: headBone={cHead.position:F3} hips={cHips.position:F3} feetMaxZ={Mathf.Max(cLFoot.position.z, cRFoot.position.z):F3} " +
+                    $"headMeshMin={headMeshB.min:F3} headMeshMax={headMeshB.max:F3}");
+
+                // 3) Measure all 4 hairstyles hair mesh minY & bone minY in Supine
+                for (int p = 0; p <= 3; p++)
+                {
+                    app.SelectHairPreset(p);
+                    if (springDriver != null) springDriver.ResetHairSpringSnapshots();
+                    for (int f = 0; f < 60; f++)
+                    {
+                        anim.Update(dt);
+                        if (supineCtrl != null && supineCtrl.enabled && supineCtrl.SupineStraddleActive) supineCtrl.StepPreSoftBody();
+                        if (springDriver != null) springDriver.StepDriver(dt, forceSetupIfUncaptured: true);
+                    }
+                    float minHairVertX = 999f, maxHairVertX = -999f;
+                    float minHairVertY = 999f, maxHairVertY = -999f, minHairVertZ = 999f, maxHairVertZ = -999f;
+                    double sumY = 0.0, sumZ = 0.0;
+                    int totalVerts = 0, forwardHighVerts = 0;
+                    string worstMesh = "-";
+                    var smrs = charGo.GetComponentsInChildren<SkinnedMeshRenderer>(false);
+                    var tmp = new Mesh();
+                    for (int si = 0; si < smrs.Length; si++)
+                    {
+                        var s = smrs[si];
+                        if (s == null || !s.gameObject.activeInHierarchy) continue;
+                        string sn = s.gameObject.name;
+                        if (sn.IndexOf("hair", StringComparison.OrdinalIgnoreCase) < 0 || sn.IndexOf("cloth", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                        tmp.Clear();
+                        s.BakeMesh(tmp, true);
+                        Vector3[] vs = tmp.vertices;
+                        Matrix4x4 l2w = s.transform.localToWorldMatrix;
+                        for (int vi = 0; vi < vs.Length; vi++)
+                        {
+                            Vector3 wp = l2w.MultiplyPoint3x4(vs[vi]);
+                            if (wp.x < minHairVertX) minHairVertX = wp.x;
+                            if (wp.x > maxHairVertX) maxHairVertX = wp.x;
+                            if (wp.y < minHairVertY) { minHairVertY = wp.y; worstMesh = sn; }
+                            if (wp.y > maxHairVertY) maxHairVertY = wp.y;
+                            if (wp.z < minHairVertZ) minHairVertZ = wp.z;
+                            if (wp.z > maxHairVertZ) maxHairVertZ = wp.z;
+                            sumY += wp.y;
+                            sumZ += wp.z;
+                            totalVerts++;
+                            if (wp.z > cHead.position.z + 0.08f && wp.y > cHead.position.y + 0.12f)
+                                forwardHighVerts++;
+                        }
+                    }
+                    UnityEngine.Object.DestroyImmediate(tmp);
+                    float meanY = totalVerts > 0 ? (float)(sumY / totalVerts) : 0f;
+                    float meanZ = totalVerts > 0 ? (float)(sumZ / totalVerts) : 0f;
+                    float pctFwdHigh = totalVerts > 0 ? (100f * forwardHighVerts / totalVerts) : 0f;
+                    Debug.Log($"SUPINE_HAIR_DIAG[preset={p}]: X=[{minHairVertX:F3},{maxHairVertX:F3}] Y=[{minHairVertY:F3},{maxHairVertY:F3}](mean={meanY:F3},{worstMesh}) Z=[{minHairVertZ:F3},{maxHairVertZ:F3}](mean={meanZ:F3}) fwdHigh={pctFwdHigh:F1}%");
+                }
+
+                if (springDriver != null) springDriver.RestoreOriginalSettings();
+                if (handRig != null) handRig.SetSupineFloorGuardActive(false);
+                Debug.Log("RESULT_JSON:{\"ok\":true}");
+                EditorApplication.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"SUPINE_DIAG_ERR: {ex}");
                 EditorApplication.Exit(1);
             }
         }

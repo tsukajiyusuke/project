@@ -17,22 +17,33 @@ namespace VRGame.Editor.PipelineTools
 {
     public static partial class SettingsUiSetupTool
     {
+        // Row 1: Persistent character traits (Ears / Horns / Tail) placed first so they stay accessible across future outfits
         private static readonly (string id, string label, float width)[] OutfitRow1Specs =
         {
-            ("tops",    "トップス", 86f),
-            ("skirt",   "スカート", 86f),
-            ("inner",   "インナー", 86f),
-            ("socks",   "ソックス", 86f),
-            ("shoes",   "シューズ", 86f)
+            ("ear_human",  "人耳",     64f),
+            ("ear_cow",    "牛耳",     64f),
+            ("ear_elf",    "エルフ耳", 84f),
+            ("horn_small", "角(小)",   70f),
+            ("horn_big",   "角(大)",   70f),
+            ("cowtail",    "尻尾",     66f)
         };
 
         private static readonly (string id, string label, float width)[] OutfitRow2Specs =
         {
-            ("ribbon",    "リボン",     80f),
-            ("choker",    "チョーカー", 98f),
-            ("cuffs",     "カフス",     74f),
-            ("belt",      "ベルト",     74f),
-            ("accessory", "アクセ",     74f)
+            ("tops",   "トップス",   86f),
+            ("skirt",  "スカート",   86f),
+            ("inner",  "インナー",   84f),
+            ("socks",  "ソックス",   84f),
+            ("shoes",  "シューズ",   84f),
+            ("ribbon", "リボン",     76f),
+            ("choker", "チョーカー", 96f)
+        };
+
+        private static readonly (string id, string label, float width)[] OutfitRow3Specs =
+        {
+            ("cuffs",   "カフス",   72f),
+            ("belt",    "ベルト",   72f),
+            ("hairpin", "ヘアピン", 86f)
         };
 
         private static readonly (string id, string label, float width)[] HairRow1Specs =
@@ -45,9 +56,8 @@ namespace VRGame.Editor.PipelineTools
 
         private static readonly (string id, string label, float width)[] HairRow2Specs =
         {
-            ("ahoge",    "アホ毛",   84f),
-            ("hairpin",  "ヘアピン", 92f),
-            ("ornament", "髪飾り",   84f)
+            ("ahoge",    "アホ毛", 84f),
+            ("ornament", "髪飾り", 84f)
         };
 
         #region Procedural HSV Color Wheel & Cursor Sprites
@@ -182,7 +192,7 @@ namespace VRGame.Editor.PipelineTools
             scrollContentRt.anchorMin = new Vector2(0f, 1f);
             scrollContentRt.anchorMax = new Vector2(1f, 1f);
             scrollContentRt.pivot = new Vector2(0.5f, 1f);
-            scrollContentRt.sizeDelta = new Vector2(0f, 496f);
+            scrollContentRt.sizeDelta = new Vector2(0f, 534f);
             scrollContentRt.anchoredPosition = Vector2.zero;
 
             // Slim vertical scrollbar track along x = 612..618 matching mockup divider/scrollbar
@@ -217,7 +227,7 @@ namespace VRGame.Editor.PipelineTools
             scrollRect.verticalScrollbar = vScrollbar;
             scrollRect.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.Permanent;
 
-            // --- 1) 衣装 Section (Top of Left Column) ---
+            // --- 1) 衣装 Section (Top of Left Column, 3 chip rows for outfit + exclusive horn/ear options) ---
             BuildPresetAndPartsSection(
                 parent: scrollContentGo.transform,
                 sectionName: "OutfitSection",
@@ -228,13 +238,15 @@ namespace VRGame.Editor.PipelineTools
                 totalPresetSlots: 8,
                 row1ChipSpecs: OutfitRow1Specs,
                 row2ChipSpecs: OutfitRow2Specs,
+                row3ChipSpecs: OutfitRow3Specs,
                 fontBold: fontBold,
                 fontMedium: fontMedium,
                 sprites: sprites,
                 out var outfitSlots,
                 out var outfitChips,
                 out var outfitRow1Rt,
-                out var outfitRow2Rt);
+                out var outfitRow2Rt,
+                out var outfitRow3Rt);
 
             // --- 2) 髪型 Section (Below 衣装 in Left Column) ---
             BuildPresetAndPartsSection(
@@ -242,18 +254,20 @@ namespace VRGame.Editor.PipelineTools
                 sectionName: "HairstyleSection",
                 headerTitle: "髪型",
                 partsLabel: "髪型パーツ",
-                topY: -252f,
-                populatedPresetLabels: new[] { "デフォルト" },
+                topY: -290f,
+                populatedPresetLabels: DefaultPopulatedHairPresetLabels,
                 totalPresetSlots: 8,
                 row1ChipSpecs: HairRow1Specs,
                 row2ChipSpecs: HairRow2Specs,
+                row3ChipSpecs: null,
                 fontBold: fontBold,
                 fontMedium: fontMedium,
                 sprites: sprites,
                 out var hairSlots,
                 out var hairChips,
                 out var hairRow1Rt,
-                out var hairRow2Rt);
+                out var hairRow2Rt,
+                out _);
 
             // =========================================================================
             // RIGHT COLUMN (体型 1..3 + 髪色 HSV Color Wheel & Reset Card)
@@ -526,7 +540,8 @@ namespace VRGame.Editor.PipelineTools
                 eyeTab: eyeColorTabRef,
                 irisMask: eyeMaskTex,
                 defaultEyeRgb: defaultEyeRgb,
-                defaultEyeHsv: defaultEyeHsv);
+                defaultEyeHsv: defaultEyeHsv,
+                outfitRow3: outfitRow3Rt);
             appearanceCtrl.InitializeState();
 
             return page;
@@ -600,20 +615,23 @@ namespace VRGame.Editor.PipelineTools
             int totalPresetSlots,
             (string id, string label, float width)[] row1ChipSpecs,
             (string id, string label, float width)[] row2ChipSpecs,
+            (string id, string label, float width)[] row3ChipSpecs,
             TMP_FontAsset fontBold,
             TMP_FontAsset fontMedium,
             UiSprites sprites,
             out CharacterAppearanceController.PresetSlotRefs[] slotRefs,
             out CharacterAppearanceController.PartChipRefs[] chipRefs,
             out RectTransform row1Rt,
-            out RectTransform row2Rt)
+            out RectTransform row2Rt,
+            out RectTransform row3Rt)
         {
+            bool hasRow3 = row3ChipSpecs != null && row3ChipSpecs.Length > 0;
             GameObject secGo = CreateRect(sectionName, parent);
             RectTransform secRt = secGo.GetComponent<RectTransform>();
             secRt.anchorMin = new Vector2(0f, 1f);
             secRt.anchorMax = new Vector2(1f, 1f);
             secRt.pivot = new Vector2(0f, 1f);
-            secRt.sizeDelta = new Vector2(0f, 232f);
+            secRt.sizeDelta = new Vector2(0f, hasRow3 ? 270f : 232f);
             secRt.anchoredPosition = new Vector2(0f, topY);
 
             TMP_Text hdr = CreateTmpText("Title", secGo.transform, headerTitle, fontBold, 23f, TextAlignmentOptions.MidlineLeft, ColHeaderText);
@@ -666,6 +684,11 @@ namespace VRGame.Editor.PipelineTools
                 bdr.raycastTarget = false;
 
                 TMP_Text lbl = CreateTmpText("Label", slotGo.transform, txt, fontMedium, 18.5f, TextAlignmentOptions.Center, i == 0 ? ColGoldText : ColHeaderText);
+                lbl.textWrappingMode = TextWrappingModes.NoWrap;
+                lbl.enableAutoSizing = true;
+                lbl.fontSizeMin = 13.5f;
+                lbl.fontSizeMax = 18.5f;
+                lbl.margin = new Vector4(6f, 0f, 6f, 0f);
                 StretchFull(lbl.rectTransform);
 
                 slotRefs[i] = new CharacterAppearanceController.PresetSlotRefs
@@ -685,7 +708,7 @@ namespace VRGame.Editor.PipelineTools
             partsAreaRt.anchorMin = new Vector2(0f, 1f);
             partsAreaRt.anchorMax = new Vector2(1f, 1f);
             partsAreaRt.pivot = new Vector2(0f, 1f);
-            partsAreaRt.sizeDelta = new Vector2(0f, 74f);
+            partsAreaRt.sizeDelta = new Vector2(0f, hasRow3 ? 112f : 74f);
             partsAreaRt.anchoredPosition = new Vector2(0f, -150f);
 
             TMP_Text partsLbl = CreateTmpText("PartsLabel", partsAreaGo.transform, partsLabel, fontMedium, 15.5f, TextAlignmentOptions.MidlineLeft, ColSubtleText);
@@ -696,9 +719,11 @@ namespace VRGame.Editor.PipelineTools
             pLblRt.sizeDelta = new Vector2(92f, 32f);
             pLblRt.anchoredPosition = new Vector2(2f, 0f);
 
-            var chipsList = new List<CharacterAppearanceController.PartChipRefs>(row1ChipSpecs.Length + row2ChipSpecs.Length);
+            var chipsList = new List<CharacterAppearanceController.PartChipRefs>(
+                row1ChipSpecs.Length + row2ChipSpecs.Length + (hasRow3 ? row3ChipSpecs.Length : 0));
             row1Rt = BuildPartChipRow(partsAreaGo.transform, "ChipRow_1", 0f, row1ChipSpecs, fontMedium, sprites, chipsList);
             row2Rt = BuildPartChipRow(partsAreaGo.transform, "ChipRow_2", -38f, row2ChipSpecs, fontMedium, sprites, chipsList);
+            row3Rt = hasRow3 ? BuildPartChipRow(partsAreaGo.transform, "ChipRow_3", -76f, row3ChipSpecs, fontMedium, sprites, chipsList) : null;
             chipRefs = chipsList.ToArray();
         }
 
@@ -1069,7 +1094,7 @@ namespace VRGame.Editor.PipelineTools
             app.BindCharacter(charGo);
             menuCtrl.SelectTab(2);
 
-            bool hairBoundOk = app.BoundHairRendererCount == 5;
+            bool hairBoundOk = app.BoundHairRendererCount == 25 && app.ActiveHairPresetRendererCount == 5;
 
             // 1) Verify unequipped slots (トップス, スカート, アホ毛) are hidden from UI while all 8 outfit + 6 hair equipped chips are active & toggleable
             Transform chipTops = FindDescendantByName(menuCtrl.transform, "Chip_tops");
@@ -1082,8 +1107,10 @@ namespace VRGame.Editor.PipelineTools
 
             string[] expectedActiveChips =
             {
-                "Chip_inner", "Chip_socks", "Chip_shoes", "Chip_ribbon", "Chip_choker", "Chip_cuffs", "Chip_belt", "Chip_accessory",
-                "Chip_bangs", "Chip_side", "Chip_wisp", "Chip_tail", "Chip_hairpin", "Chip_ornament"
+                "Chip_inner", "Chip_socks", "Chip_shoes", "Chip_ribbon", "Chip_choker", "Chip_cuffs", "Chip_belt",
+                "Chip_hairpin", "Chip_cowtail", "Chip_horn_small", "Chip_horn_big",
+                "Chip_ear_human", "Chip_ear_cow", "Chip_ear_elf",
+                "Chip_bangs", "Chip_side", "Chip_wisp", "Chip_tail", "Chip_ornament"
             };
             bool equippedVisibleOk = true;
             for (int i = 0; i < expectedActiveChips.Length; i++)
@@ -1091,23 +1118,105 @@ namespace VRGame.Editor.PipelineTools
                 Transform ct = FindDescendantByName(menuCtrl.transform, expectedActiveChips[i]);
                 if (ct == null || !ct.gameObject.activeSelf) equippedVisibleOk = false;
             }
+            Transform outfitSecT = FindDescendantByName(menuCtrl.transform, "OutfitSection");
+            Transform chipHairpinInOutfit = outfitSecT != null ? FindDescendantByName(outfitSecT, "Chip_hairpin") : null;
+            Transform legacyAccChip = FindDescendantByName(menuCtrl.transform, "Chip_accessory");
+            Transform outfitRow1T = outfitSecT != null ? FindDescendantByName(outfitSecT, "ChipRow_1") : null;
+            string[] expectedRow1Order = { "Chip_ear_human", "Chip_ear_cow", "Chip_ear_elf", "Chip_horn_small", "Chip_horn_big", "Chip_cowtail" };
+            bool traitRow1OrderOk = outfitRow1T != null && outfitRow1T.childCount == expectedRow1Order.Length;
+            if (traitRow1OrderOk)
+            {
+                for (int ri = 0; ri < expectedRow1Order.Length; ri++)
+                {
+                    if (!string.Equals(outfitRow1T.GetChild(ri).name, expectedRow1Order[ri], StringComparison.OrdinalIgnoreCase))
+                        traitRow1OrderOk = false;
+                }
+            }
+            if (chipHairpinInOutfit == null || legacyAccChip != null || !traitRow1OrderOk) equippedVisibleOk = false;
 
-            // Test independent toggling of ソックス (index 3) and ベルト (index 8) and ヘアピン (index 5)
+            // Test independent toggling of ソックス, ヘアピン, 尻尾, exclusive 角(小/大), and exclusive 人耳/牛耳/エルフ耳
             Transform socksT = FindDescendantByName(charGo.transform, "Milltina_cloth_socks");
             Transform beltT = FindDescendantByName(charGo.transform, "Milltina_cloth_garterbelt");
             Transform hatT = FindDescendantByName(charGo.transform, "Milltina_cloth_hat");
+            Transform hornsT = FindDescendantByName(charGo.transform, "Milltina_cow_horns");
+            Transform hornsBigT = FindDescendantByName(charGo.transform, "Milltina_cow_horns_big");
+            Transform earsT = FindDescendantByName(charGo.transform, "Milltina_cow_ears");
+            Transform cowTailT = FindDescendantByName(charGo.transform, "Milltina_cow_tail");
+            Transform hairBaseT = FindDescendantByName(charGo.transform, "Milltina_hair_base");
+            Transform faceMeshT = FindDescendantByName(charGo.transform, "Body");
+            SkinnedMeshRenderer hairBaseSmr = hairBaseT != null ? hairBaseT.GetComponent<SkinnedMeshRenderer>() : null;
+            SkinnedMeshRenderer faceMeshSmr = faceMeshT != null ? faceMeshT.GetComponent<SkinnedMeshRenderer>() : null;
             Transform braT = FindDescendantByName(charGo.transform, "Milltina_cloth_bra");
             bool braStaysOffOk = braT != null && !braT.gameObject.activeSelf;
 
-            app.ToggleOutfitPart(3); // ソックス OFF while ベルト stays ON
+            app.ToggleOutfitPartById("socks"); // ソックス OFF while ベルト stays ON
             bool socksSplitOk = socksT != null && !socksT.gameObject.activeSelf && beltT != null && beltT.gameObject.activeSelf;
-            app.ToggleOutfitPart(3); // ソックス back ON
+            app.ToggleOutfitPartById("socks"); // ソックス back ON
             bool socksRestoreOk = socksT != null && socksT.gameObject.activeSelf;
 
-            app.ToggleHairPart(5); // ヘアピン (hat) OFF
+            app.ToggleOutfitPartById("hairpin"); // ヘアピン (hat) OFF from Default Costume
             bool hatOffOk = hatT != null && !hatT.gameObject.activeSelf;
-            app.ToggleHairPart(5); // ヘアピン back ON
+            app.ToggleOutfitPartById("hairpin"); // ヘアピン back ON
             bool hatRestoreOk = hatT != null && hatT.gameObject.activeSelf;
+
+            // Exclusive Horns: initial 角(小)=ON, 角(大)=OFF -> switch 角(大) -> toggle OFF (both OFF) -> restore 角(小)
+            bool hornInitOk = app.IsOutfitPartEnabledById("horn_small") && !app.IsOutfitPartEnabledById("horn_big") &&
+                              hornsT != null && hornsT.gameObject.activeSelf &&
+                              hornsBigT != null && !hornsBigT.gameObject.activeSelf;
+            app.ToggleOutfitPartById("horn_big");
+            bool hornSwitchBigOk = !app.IsOutfitPartEnabledById("horn_small") && app.IsOutfitPartEnabledById("horn_big") &&
+                                   hornsT != null && !hornsT.gameObject.activeSelf &&
+                                   hornsBigT != null && hornsBigT.gameObject.activeSelf;
+            app.ToggleOutfitPartById("horn_big"); // turn active horn OFF -> both OFF
+            bool hornBothOffOk = !app.IsOutfitPartEnabledById("horn_small") && !app.IsOutfitPartEnabledById("horn_big") &&
+                                 hornsT != null && !hornsT.gameObject.activeSelf &&
+                                 hornsBigT != null && !hornsBigT.gameObject.activeSelf;
+            app.ToggleOutfitPartById("horn_small"); // restore 角(小)
+            bool hornRestoreOk = app.IsOutfitPartEnabledById("horn_small") && !app.IsOutfitPartEnabledById("horn_big") &&
+                                 hornsT != null && hornsT.gameObject.activeSelf &&
+                                 hornsBigT != null && !hornsBigT.gameObject.activeSelf;
+            bool hornExclusiveOk = hornInitOk && hornSwitchBigOk && hornBothOffOk && hornRestoreOk;
+
+            // Exclusive Ears: initial 牛耳=ON (ear_x=100, elf=0, Ears_off=0) -> 人耳 (ear_x=0, elf=0, Ears_off=100) -> エルフ耳 (ear_x=0, elf=100, Ears_off=100) -> tap active エルフ耳 stays ON -> restore 牛耳
+            int earsOffBsIdx = hairBaseSmr != null && hairBaseSmr.sharedMesh != null ? hairBaseSmr.sharedMesh.GetBlendShapeIndex("Ears_off") : -1;
+            int earXBsIdx = faceMeshSmr != null && faceMeshSmr.sharedMesh != null ? faceMeshSmr.sharedMesh.GetBlendShapeIndex("ear_x") : -1;
+            int earElf2BsIdx = faceMeshSmr != null && faceMeshSmr.sharedMesh != null ? faceMeshSmr.sharedMesh.GetBlendShapeIndex("ear_elf2") : -1;
+            bool earInitOk = app.IsOutfitPartEnabledById("ear_cow") && !app.IsOutfitPartEnabledById("ear_human") && !app.IsOutfitPartEnabledById("ear_elf") &&
+                             earsT != null && earsT.gameObject.activeSelf &&
+                             (earXBsIdx >= 0 && Mathf.Approximately(faceMeshSmr.GetBlendShapeWeight(earXBsIdx), 100f)) &&
+                             (earElf2BsIdx >= 0 && Mathf.Approximately(faceMeshSmr.GetBlendShapeWeight(earElf2BsIdx), 0f)) &&
+                             (earsOffBsIdx < 0 || Mathf.Approximately(hairBaseSmr.GetBlendShapeWeight(earsOffBsIdx), 0f));
+
+            app.ToggleOutfitPartById("ear_human");
+            bool earHumanOk = app.IsOutfitPartEnabledById("ear_human") && !app.IsOutfitPartEnabledById("ear_cow") && !app.IsOutfitPartEnabledById("ear_elf") &&
+                              earsT != null && !earsT.gameObject.activeSelf &&
+                              (earXBsIdx >= 0 && Mathf.Approximately(faceMeshSmr.GetBlendShapeWeight(earXBsIdx), 0f)) &&
+                              (earElf2BsIdx >= 0 && Mathf.Approximately(faceMeshSmr.GetBlendShapeWeight(earElf2BsIdx), 0f)) &&
+                              (earsOffBsIdx < 0 || Mathf.Approximately(hairBaseSmr.GetBlendShapeWeight(earsOffBsIdx), 100f));
+
+            app.ToggleOutfitPartById("ear_elf");
+            bool earElfOk = app.IsOutfitPartEnabledById("ear_elf") && !app.IsOutfitPartEnabledById("ear_human") && !app.IsOutfitPartEnabledById("ear_cow") &&
+                            earsT != null && !earsT.gameObject.activeSelf &&
+                            (earXBsIdx >= 0 && Mathf.Approximately(faceMeshSmr.GetBlendShapeWeight(earXBsIdx), 0f)) &&
+                            (earElf2BsIdx >= 0 && Mathf.Approximately(faceMeshSmr.GetBlendShapeWeight(earElf2BsIdx), 100f)) &&
+                            (earsOffBsIdx < 0 || Mathf.Approximately(hairBaseSmr.GetBlendShapeWeight(earsOffBsIdx), 100f));
+
+            app.ToggleOutfitPartById("ear_elf"); // tapping active ear stays selected (radio)
+            bool earRadioStickyOk = app.IsOutfitPartEnabledById("ear_elf") && !app.IsOutfitPartEnabledById("ear_human") && !app.IsOutfitPartEnabledById("ear_cow");
+
+            app.ToggleOutfitPartById("ear_cow"); // restore default 牛耳
+            bool earRestoreOk = app.IsOutfitPartEnabledById("ear_cow") && !app.IsOutfitPartEnabledById("ear_human") && !app.IsOutfitPartEnabledById("ear_elf") &&
+                                earsT != null && earsT.gameObject.activeSelf &&
+                                (earXBsIdx >= 0 && Mathf.Approximately(faceMeshSmr.GetBlendShapeWeight(earXBsIdx), 100f)) &&
+                                (earElf2BsIdx >= 0 && Mathf.Approximately(faceMeshSmr.GetBlendShapeWeight(earElf2BsIdx), 0f)) &&
+                                (earsOffBsIdx < 0 || Mathf.Approximately(hairBaseSmr.GetBlendShapeWeight(earsOffBsIdx), 0f));
+            bool earExclusiveOk = earInitOk && earHumanOk && earElfOk && earRadioStickyOk && earRestoreOk;
+
+            app.ToggleOutfitPartById("cowtail"); // 尻尾 OFF while 角・耳 stay ON
+            bool cowTailSplitOk = cowTailT != null && !cowTailT.gameObject.activeSelf && hornsT != null && hornsT.gameObject.activeSelf;
+            app.ToggleOutfitPartById("cowtail"); // 尻尾 back ON
+            bool cowTailRestoreOk = cowTailT != null && cowTailT.gameObject.activeSelf;
+            bool hornsEarsSplitOk = hornExclusiveOk && earExclusiveOk && cowTailSplitOk && cowTailRestoreOk;
 
             // 2) Verify genuine visual 3D breast mesh geometry change across 体型 2 (Cow0) < 体型 1 (Cow100) < 体型 3 (PlusXL)
             Transform bodyT = FindDescendantByName(charGo.transform, "Milltina_body");
@@ -1264,21 +1373,24 @@ namespace VRGame.Editor.PipelineTools
             app.ResetHairColor();
             bool exactSharedMatRestoredOk = hairFrontR != null && hairFrontR.sharedMaterial == origHairFrontMat && app.IsHairColorDefault;
 
+            bool kirihaHairstylesOk = VerifyKirihaHairstylesInScene(menuCtrl, charGo);
+
             menuCtrl.SelectTab(0);
 
             bool ok = hairBoundOk && unequippedHiddenOk && equippedVisibleOk && braStaysOffOk &&
-                      socksSplitOk && socksRestoreOk && hatOffOk && hatRestoreOk &&
+                      socksSplitOk && socksRestoreOk && hatOffOk && hatRestoreOk && hornsEarsSplitOk &&
                       distinct3dGeometryOk && zeroResidueOk && blackoutFaderWiredOk &&
                       tintAppliedOk && hornsUntouchedOk && faceUntouchedByHairOk &&
-                      eyeTintAppliedOk && eyeToHairNoLeakOk && eyeResetSharedMatOk && exactSharedMatRestoredOk;
+                      eyeTintAppliedOk && eyeToHairNoLeakOk && eyeResetSharedMatOk && exactSharedMatRestoredOk &&
+                      kirihaHairstylesOk;
             Debug.Log(
-                $"SETTINGS_UI_CHARACTER_TAB_CHECK: ok={ok} hairRenderers={app.BoundHairRendererCount} eyeRenderers={app.BoundEyeRendererCount} " +
-                $"unequippedHidden={unequippedHiddenOk} equippedVisible14={equippedVisibleOk} braOff={braStaysOffOk} blackoutWired={blackoutFaderWiredOk} " +
-                $"socksBeltSplitOk=({socksSplitOk},{socksRestoreOk}) hatToggleOk=({hatOffOk},{hatRestoreOk}) " +
+                $"SETTINGS_UI_CHARACTER_TAB_CHECK: ok={ok} hairRenderers={app.BoundHairRendererCount}(activePreset={app.ActiveHairPresetRendererCount}) eyeRenderers={app.BoundEyeRendererCount} " +
+                $"unequippedHidden={unequippedHiddenOk} equippedVisible19={equippedVisibleOk} braOff={braStaysOffOk} blackoutWired={blackoutFaderWiredOk} " +
+                $"socksBeltSplitOk=({socksSplitOk},{socksRestoreOk}) hatToggleOk=({hatOffOk},{hatRestoreOk}) hornExclOk={hornExclusiveOk} earExclOk={earExclusiveOk} " +
                 $"breastProtrusionMm=(Cow0:{protCow0Mm:F1},Cow100:{protCow100Mm:F1},PlusXL:{protPlusXLMm:F1},ok:{distinct3dGeometryOk}) " +
                 $"variantSwitchMaxResidueMm={maxVariantResidueMm:F3}(ok:{zeroResidueOk}) " +
                 $"hairTintOk={tintAppliedOk} hornsIsolatedOk={hornsUntouchedOk} eyeTintOk={eyeTintAppliedOk} eyeToHairNoLeakOk={eyeToHairNoLeakOk} " +
-                $"resetSharedMatOk=({exactSharedMatRestoredOk},{eyeResetSharedMatOk})");
+                $"resetSharedMatOk=({exactSharedMatRestoredOk},{eyeResetSharedMatOk}) kirihaHairstyles4Ok={kirihaHairstylesOk}");
             return ok;
         }
 
@@ -1574,8 +1686,8 @@ namespace VRGame.Editor.PipelineTools
                         }
                         else if (localF == 32)
                         {
-                            app.ToggleOutfitPart(3); // ソックス OFF briefly to demonstrate live costume part toggle
-                            app.ToggleHairPart(5);   // ヘアピン (カチューシャ) OFF briefly
+                            app.ToggleOutfitPartById("socks");   // ソックス OFF briefly to demonstrate live costume part toggle
+                            app.ToggleOutfitPartById("hairpin"); // ヘアピン (カチューシャ) OFF briefly
                         }
                     }
                     else
@@ -1587,8 +1699,8 @@ namespace VRGame.Editor.PipelineTools
                             blackoutAlpha = 1f - Mathf.Abs(localF - 3f) / 3f;
                             if (localF == 3)
                             {
-                                if (!app.IsOutfitPartEnabled(3)) app.ToggleOutfitPart(3);
-                                if (!app.IsHairPartEnabled(5)) app.ToggleHairPart(5);
+                                if (!app.IsOutfitPartEnabledById("socks")) app.ToggleOutfitPartById("socks");
+                                if (!app.IsOutfitPartEnabledById("hairpin")) app.ToggleOutfitPartById("hairpin");
                                 app.SelectBodyVariant(0, allowBlackout: false);
                                 app.ResetHairColor();
                             }
@@ -1625,8 +1737,8 @@ namespace VRGame.Editor.PipelineTools
             finally
             {
                 app.ResetHairColor();
-                if (!app.IsOutfitPartEnabled(3)) app.ToggleOutfitPart(3);
-                if (!app.IsHairPartEnabled(5)) app.ToggleHairPart(5);
+                if (!app.IsOutfitPartEnabledById("socks")) app.ToggleOutfitPartById("socks");
+                if (!app.IsOutfitPartEnabledById("hairpin")) app.ToggleOutfitPartById("hairpin");
                 app.SelectBodyVariant(0, allowBlackout: false);
                 if (kneelCtrl != null) kneelCtrl.ForceClearKneelStates(true);
 
@@ -1847,43 +1959,53 @@ namespace VRGame.Editor.PipelineTools
 
             var specs = new[]
             {
-                // Outfit parts (8 equipped)
-                new PartSheetSpec("outfit", 2, "inner",     "インナー",   14f,  8f, 1.95f, 0.12f),
-                new PartSheetSpec("outfit", 3, "socks",     "ソックス",   18f,  6f, 1.32f, 0.26f),
-                new PartSheetSpec("outfit", 4, "shoes",     "シューズ",   26f, 18f, 1.75f, 0.10f),
-                new PartSheetSpec("outfit", 5, "ribbon",    "リボン",    152f, 10f, 2.05f, 0.11f),
-                new PartSheetSpec("outfit", 6, "choker",    "チョーカー", 14f,  6f, 1.85f, 0.10f),
-                new PartSheetSpec("outfit", 7, "cuffs",     "カフス",      8f,  6f, 1.38f, 0.18f),
-                new PartSheetSpec("outfit", 8, "belt",      "ベルト",     16f,  6f, 1.65f, 0.14f),
-                new PartSheetSpec("outfit", 9, "accessory", "アクセ",     34f,  6f, 1.24f, 0.35f),
-                // Hair parts (6 equipped)
-                new PartSheetSpec("hair",   0, "bangs",     "前髪",        8f,  4f, 1.95f, 0.12f),
-                new PartSheetSpec("hair",   1, "side",      "サイド髪",   26f,  4f, 1.65f, 0.15f),
-                new PartSheetSpec("hair",   2, "wisp",      "後れ毛",     18f,  4f, 1.95f, 0.12f),
-                new PartSheetSpec("hair",   3, "tail",      "テール",     28f,  5f, 1.45f, 0.21f),
-                new PartSheetSpec("hair",   5, "hairpin",   "ヘアピン",   14f, 20f, 1.60f, 0.12f),
-                new PartSheetSpec("hair",   6, "ornament",  "髪飾り",     52f, 10f, 1.40f, 0.12f)
+                // Outfit parts (14 equipped: persistent traits Row 1 first, then default costume clothing)
+                new PartSheetSpec("outfit", 0,  "ear_human",  "人耳",       32f,  6f, 1.55f, 0.14f),
+                new PartSheetSpec("outfit", 1,  "ear_cow",    "牛耳",       28f, 10f, 1.55f, 0.14f),
+                new PartSheetSpec("outfit", 2,  "ear_elf",    "エルフ耳",   32f,  6f, 1.55f, 0.14f),
+                new PartSheetSpec("outfit", 3,  "horn_small", "角(小)",     20f, 16f, 1.55f, 0.12f),
+                new PartSheetSpec("outfit", 4,  "horn_big",   "角(大)",     20f, 16f, 1.55f, 0.12f),
+                new PartSheetSpec("outfit", 5,  "cowtail",    "尻尾",      145f,  8f, 1.50f, 0.18f),
+                new PartSheetSpec("outfit", 8,  "inner",      "インナー",   14f,  8f, 1.95f, 0.12f),
+                new PartSheetSpec("outfit", 9,  "socks",      "ソックス",   18f,  6f, 1.32f, 0.26f),
+                new PartSheetSpec("outfit", 10, "shoes",      "シューズ",   26f, 18f, 1.75f, 0.10f),
+                new PartSheetSpec("outfit", 11, "ribbon",     "リボン",    152f, 10f, 2.05f, 0.11f),
+                new PartSheetSpec("outfit", 12, "choker",     "チョーカー", 14f,  6f, 1.85f, 0.10f),
+                new PartSheetSpec("outfit", 13, "cuffs",      "カフス",      8f,  6f, 1.38f, 0.18f),
+                new PartSheetSpec("outfit", 14, "belt",       "ベルト",     16f,  6f, 1.65f, 0.14f),
+                new PartSheetSpec("outfit", 15, "hairpin",    "ヘアピン",   14f, 20f, 1.60f, 0.12f),
+                // Hair parts (5 equipped on Default)
+                new PartSheetSpec("hair",   0,  "bangs",      "前髪",        8f,  4f, 1.95f, 0.12f),
+                new PartSheetSpec("hair",   1,  "side",       "サイド髪",   26f,  4f, 1.65f, 0.15f),
+                new PartSheetSpec("hair",   2,  "wisp",       "後れ毛",     18f,  4f, 1.95f, 0.12f),
+                new PartSheetSpec("hair",   3,  "tail",       "テール",     28f,  5f, 1.45f, 0.21f),
+                new PartSheetSpec("hair",   5,  "ornament",   "髪飾り",     52f, 10f, 1.40f, 0.12f)
             };
 
             string[] GetMeshNamesForPart(string partId)
             {
                 switch (partId)
                 {
-                    case "inner":     return new[] { "Milltina_cloth_panties" };
-                    case "socks":     return new[] { "Milltina_cloth_socks" };
-                    case "shoes":     return new[] { "Milltina_cloth_shoes" };
-                    case "ribbon":    return new[] { "Milltina_cloth_tail_ribbon" };
-                    case "choker":    return new[] { "Milltina_cloth_collar", "Milltina_cloth_neck_ribbon" };
-                    case "cuffs":     return new[] { "Milltina_cloth_wrist_cuffs" };
-                    case "belt":      return new[] { "Milltina_cloth_garterbelt" };
-                    case "accessory": return new[] { "Milltina_cow_ears", "Milltina_cow_horns", "Milltina_cow_horns_big", "Milltina_cow_tail" };
-                    case "bangs":     return new[] { "Milltina_hair_front" };
-                    case "side":      return new[] { "Milltina_hair_side" };
-                    case "wisp":      return new[] { "Milltina_hair_front_side" };
-                    case "tail":      return new[] { "Milltina_hair_twintail" };
-                    case "hairpin":   return new[] { "Milltina_cloth_hat" };
-                    case "ornament":  return new[] { "Milltina_cloth_hair_ribbon" };
-                    default:          return Array.Empty<string>();
+                    case "inner":      return new[] { "Milltina_cloth_panties" };
+                    case "socks":      return new[] { "Milltina_cloth_socks" };
+                    case "shoes":      return new[] { "Milltina_cloth_shoes" };
+                    case "ribbon":     return new[] { "Milltina_cloth_tail_ribbon" };
+                    case "choker":     return new[] { "Milltina_cloth_collar", "Milltina_cloth_neck_ribbon" };
+                    case "cuffs":      return new[] { "Milltina_cloth_wrist_cuffs" };
+                    case "belt":       return new[] { "Milltina_cloth_garterbelt" };
+                    case "hairpin":    return new[] { "Milltina_cloth_hat" };
+                    case "cowtail":    return new[] { "Milltina_cow_tail" };
+                    case "horn_small": return new[] { "Milltina_cow_horns" };
+                    case "horn_big":   return new[] { "Milltina_cow_horns_big" };
+                    case "ear_human":  return new[] { "Body" };
+                    case "ear_cow":    return new[] { "Milltina_cow_ears" };
+                    case "ear_elf":    return new[] { "Body" };
+                    case "bangs":      return new[] { "Milltina_hair_front" };
+                    case "side":       return new[] { "Milltina_hair_side" };
+                    case "wisp":       return new[] { "Milltina_hair_front_side" };
+                    case "tail":       return new[] { "Milltina_hair_twintail" };
+                    case "ornament":   return new[] { "Milltina_cloth_hair_ribbon" };
+                    default:           return Array.Empty<string>();
                 }
             }
 
