@@ -179,6 +179,15 @@ namespace VRGame.Editor.PipelineTools
 
         public static void CaptureBodyTextureCompareBatch()
         {
+            string mode = GetCliArg("-mode", "bodyTex");
+            bool applyFirst = string.Equals(GetCliArg("-applyFirst", "false"), "true", StringComparison.OrdinalIgnoreCase);
+            if (applyFirst)
+            {
+                bool appliedOk = ApplyAndVerify(diagnoseOnly: false);
+                if (!appliedOk) { EditorApplication.Exit(1); return; }
+            }
+            bool isNormalCloseup = string.Equals(mode, "normalCloseup", StringComparison.OrdinalIgnoreCase);
+
             var scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
             var milltina = FindMilltinaRootInScene();
             var anim = milltina != null ? milltina.GetComponentInChildren<Animator>() : null;
@@ -199,6 +208,7 @@ namespace VRGame.Editor.PipelineTools
             var rp = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline as UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset;
             float savedScale = rp != null ? rp.renderScale : 1f;
             Texture savedMain = matBody.GetTexture("_MainTex");
+            float savedBump = matBody.HasProperty("_BumpScale") ? matBody.GetFloat("_BumpScale") : 0.40f;
             var swappedMats = new List<(Material mat, Shader orig)>();
             var hiddenRenderers = new List<Renderer>();
             var forcedSmrs = new List<(SkinnedMeshRenderer smr, bool prevForce, bool prevOffscreen)>();
@@ -243,8 +253,8 @@ namespace VRGame.Editor.PipelineTools
                 }
             }
 
-            const int w = 768;
-            const int h = 960;
+            int w = isNormalCloseup ? 960 : 768;
+            int h = 960;
             bool prevAsync = ShaderUtil.allowAsyncCompilation;
             var camGo = new GameObject("__CompareBodyCam");
             var rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
@@ -257,7 +267,7 @@ namespace VRGame.Editor.PipelineTools
                 var cam = camGo.AddComponent<Camera>();
                 cam.clearFlags = CameraClearFlags.SolidColor;
                 cam.backgroundColor = new Color(0.16f, 0.15f, 0.17f, 1f);
-                cam.fieldOfView = 30f;
+                cam.fieldOfView = isNormalCloseup ? 24f : 30f;
                 cam.nearClipPlane = 0.05f;
                 cam.farClipPlane = 10f;
                 cam.cullingMask = ~(1 << 5);
@@ -271,16 +281,21 @@ namespace VRGame.Editor.PipelineTools
                 if (headFwd.sqrMagnitude < 1e-4f) headFwd = Vector3.forward;
                 headFwd.Normalize();
 
-                Vector3 lookMid = Vector3.Lerp(headPos, hipsPos, 0.48f);
-                camGo.transform.position = lookMid + headFwd * 1.18f + new Vector3(0f, 0.04f, 0f);
+                Vector3 lookMid = isNormalCloseup
+                    ? Vector3.Lerp(headPos, chestPos, 0.85f) + new Vector3(0f, -0.02f, 0f)
+                    : Vector3.Lerp(headPos, hipsPos, 0.48f);
+                camGo.transform.position = isNormalCloseup
+                    ? lookMid + headFwd * 0.62f + new Vector3(0f, 0.03f, 0f)
+                    : lookMid + headFwd * 1.18f + new Vector3(0f, 0.04f, 0f);
                 camGo.transform.LookAt(lookMid);
                 cam.targetTexture = rt;
 
-                void RenderTo(Texture2D dst, Texture2D bodyTex)
+                void RenderTo(Texture2D dst, Texture2D bodyTex, float bumpScale)
                 {
                     matBody.SetTexture("_MainTex", bodyTex);
                     if (matBody.HasProperty("_BaseMap")) matBody.SetTexture("_BaseMap", bodyTex);
                     if (matBody.HasProperty("_BaseColorMap")) matBody.SetTexture("_BaseColorMap", bodyTex);
+                    SetFloatIfPresent(matBody, "_BumpScale", bumpScale);
                     cam.Render();
                     GL.Flush();
                     RenderTexture prev = RenderTexture.active;
@@ -291,14 +306,23 @@ namespace VRGame.Editor.PipelineTools
                 }
 
                 // Warm-up render to ensure synchronous shader compilation completes
-                RenderTo(texBefore, origTex);
-                RenderTo(texBefore, origTex);
-                RenderTo(texAfter, compTex);
+                if (isNormalCloseup)
+                {
+                    RenderTo(texBefore, compTex, 0.28f);
+                    RenderTo(texBefore, compTex, 0.28f);
+                    RenderTo(texAfter, compTex, 0.40f);
+                }
+                else
+                {
+                    RenderTo(texBefore, origTex, savedBump);
+                    RenderTo(texBefore, origTex, savedBump);
+                    RenderTo(texAfter, compTex, savedBump);
+                }
 
                 string outDir = System.IO.Path.GetFullPath("../work_unity");
                 System.IO.Directory.CreateDirectory(outDir);
-                string beforeOut = System.IO.Path.Combine(outDir, "model_body_before.png");
-                string afterOut = System.IO.Path.Combine(outDir, "model_body_after.png");
+                string beforeOut = System.IO.Path.Combine(outDir, isNormalCloseup ? "model_normal_028_closeup.png" : "model_body_before.png");
+                string afterOut = System.IO.Path.Combine(outDir, isNormalCloseup ? "model_normal_040_closeup.png" : "model_body_after.png");
                 System.IO.File.WriteAllBytes(beforeOut, texBefore.EncodeToPNG());
                 System.IO.File.WriteAllBytes(afterOut, texAfter.EncodeToPNG());
 
@@ -332,6 +356,7 @@ namespace VRGame.Editor.PipelineTools
                     if (matBody.HasProperty("_BaseMap")) matBody.SetTexture("_BaseMap", savedMain);
                     if (matBody.HasProperty("_BaseColorMap")) matBody.SetTexture("_BaseColorMap", savedMain);
                 }
+                SetFloatIfPresent(matBody, "_BumpScale", savedBump);
                 foreach (var (smr, pf, po) in forcedSmrs)
                     if (smr != null) { smr.forceMatrixRecalculationPerRender = pf; smr.updateWhenOffscreen = po; }
                 foreach (var r in hiddenRenderers)
@@ -343,6 +368,17 @@ namespace VRGame.Editor.PipelineTools
                 UnityEngine.Object.DestroyImmediate(rt);
                 UnityEngine.Object.DestroyImmediate(camGo);
             }
+        }
+
+        private static string GetCliArg(string name, string fallback)
+        {
+            string[] args = Environment.GetCommandLineArgs();
+            for (int i = 0; i < args.Length - 1; i++)
+            {
+                if (string.Equals(args[i], name, StringComparison.OrdinalIgnoreCase))
+                    return args[i + 1];
+            }
+            return fallback;
         }
 
         private static void EnsureTmpSdfMipmapsInPlace(string fontAssetPath)
@@ -464,7 +500,7 @@ namespace VRGame.Editor.PipelineTools
                 if (matBody.HasProperty("_BaseColorMap")) matBody.SetTexture("_BaseColorMap", bodyTex);
                 SetFloatIfPresent(matBody, "_GPZ_AOEnable", 0f);
                 SetFloatIfPresent(matBody, "_GPZ_CSEnable", 0f);
-                SetFloatIfPresent(matBody, "_BumpScale", 0.28f);
+                SetFloatIfPresent(matBody, "_BumpScale", 0.40f);
                 SetFloatIfPresent(matBody, "_UseGlitter", 0f);
                 if (matBody.HasProperty("_MainTexHSVG"))
                     matBody.SetVector("_MainTexHSVG", new Vector4(0.008f, 0.56f, 1.01f, 1.00f));
