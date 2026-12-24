@@ -490,8 +490,8 @@ namespace VRProject.Playable
 
                     if ((rightTurn || leftTurn) && _timeSinceLastPeak >= minTurnGapSec)
                     {
+                        // Turnaround arms the upcoming center crossing without firing In/Smash
                         LastInTriggerNorm = rightTurn ? norm : (1f - norm);
-                        TriggerStrokePeak(useSmash, allowAudioPlayback);
                         if (rightTurn)
                         {
                             _lateralArmedRight = false;
@@ -527,7 +527,7 @@ namespace VRProject.Playable
                 }
             }
 
-            // Calibrated BPM fallback for lateral twist: turnarounds at 0.25/0.75, center crossings at 0.50/1.00
+            // Calibrated BPM fallback for lateral twist: center crossings only (0.50 / 1.00 -> Out)
             float effectiveFallbackDelay = Mathf.Max(fallbackEngageDelaySec, strokePeriodSec * 0.75f);
             if (!hasLateral || _timeSinceMotionStart >= effectiveFallbackDelay)
             {
@@ -536,14 +536,8 @@ namespace VRProject.Playable
                 _fallbackPhase01 += (bpm / 60f) * dt;
                 float wrapped = _fallbackPhase01 >= 1f ? _fallbackPhase01 - Mathf.Floor(_fallbackPhase01) : _fallbackPhase01;
 
-                bool hitTurn = (prevPhase < 0.25f && _fallbackPhase01 >= 0.25f) || (prevPhase < 0.75f && _fallbackPhase01 >= 0.75f);
                 bool hitCenter = (prevPhase < 0.50f && _fallbackPhase01 >= 0.50f) || _fallbackPhase01 >= 1.0f;
-                if (hitTurn && _timeSinceLastPeak >= minTurnGapSec)
-                {
-                    TriggerStrokePeak(useSmash, allowAudioPlayback);
-                    _timeSinceLastPeak = 0f;
-                }
-                else if (hitCenter && _timeSinceLastValley >= minCenterGapSec)
+                if (hitCenter && _timeSinceLastValley >= minCenterGapSec)
                 {
                     TriggerStrokeValley(allowAudioPlayback);
                     _timeSinceLastValley = 0f;

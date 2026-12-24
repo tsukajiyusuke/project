@@ -324,7 +324,7 @@ namespace VRGame.Editor.PipelineTools
                         {
                             ok70 =
                                 audioCtrl.LastTriggerMode == PaizuriMotionAudioController.TriggerSourceMode.PhysicalLateralTwist &&
-                                audioCtrl.InPlayCount >= 2 &&
+                                audioCtrl.InPlayCount == 0 &&
                                 audioCtrl.OutPlayCount >= 2 &&
                                 audioCtrl.SmashPlayCount == 0 &&
                                 audioCtrl.LastOutTriggerNorm >= 0.35f &&
@@ -389,7 +389,7 @@ namespace VRGame.Editor.PipelineTools
                         {
                             ok120 =
                                 audioCtrl.LastTriggerMode == PaizuriMotionAudioController.TriggerSourceMode.PhysicalLateralTwist &&
-                                audioCtrl.SmashPlayCount >= 2 &&
+                                audioCtrl.SmashPlayCount == 0 &&
                                 audioCtrl.InPlayCount == 0 &&
                                 audioCtrl.OutPlayCount >= 2 &&
                                 slideOk120;
