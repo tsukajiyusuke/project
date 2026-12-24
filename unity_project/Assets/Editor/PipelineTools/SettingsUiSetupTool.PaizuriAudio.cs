@@ -295,11 +295,12 @@ namespace VRGame.Editor.PipelineTools
                         for (int f = 0; f < 75; f++) // 2.50s (~2.9 strokes at 70 BPM)
                             StepFullFrame();
 
+                        bool slideOk70 = audioCtrl.EnableSlideLoop ? audioCtrl.IsSlideActive : !audioCtrl.IsSlideActive;
                         bool ok70 =
                             audioCtrl.InPlayCount >= 1 &&
                             audioCtrl.OutPlayCount >= 1 &&
                             audioCtrl.SmashPlayCount == 0 &&
-                            audioCtrl.IsSlideActive;
+                            slideOk70;
                         if (ok70) states70Passed++;
                         if (audioCtrl.LastTriggerMode == PaizuriMotionAudioController.TriggerSourceMode.PhysicalDepth)
                             physicalStates70++;
@@ -310,17 +311,18 @@ namespace VRGame.Editor.PipelineTools
                         float spanMm70 = audioCtrl.LastDepthSpanMeters * 1000f;
                         var mode70 = audioCtrl.LastTriggerMode;
 
-                        // --- 120 BPM (>= 100 BPM -> Smash + Out + Slide, zero In) ---
+                        // --- 120 BPM (>= 100 BPM -> Smash + Out, zero In) ---
                         menuCtrl.SetBpm(120f);
                         audioCtrl.ResetDiagnosticsAndTracking(stopAudio: true);
                         for (int f = 0; f < 48; f++) // 1.60s (~3.2 strokes at 120 BPM)
                             StepFullFrame();
 
+                        bool slideOk120 = audioCtrl.EnableSlideLoop ? audioCtrl.IsSlideActive : !audioCtrl.IsSlideActive;
                         bool ok120 =
                             audioCtrl.SmashPlayCount >= 1 &&
                             audioCtrl.InPlayCount == 0 &&
                             audioCtrl.OutPlayCount >= 1 &&
-                            audioCtrl.IsSlideActive;
+                            slideOk120;
                         if (ok120) states120Passed++;
 
                         Debug.Log(
@@ -353,7 +355,7 @@ namespace VRGame.Editor.PipelineTools
 
             Debug.Log(
                 $"PAIZURI_SE_VERIFY_SUMMARY: ok={allAudioOk} clips={clipsOk}(17) listener={listenerOk}({enabledListeners}) " +
-                $"volLink={volumeLinkOk} zeroBpmSilent={zeroBpmSilentOk} " +
+                $"slideEnabled={audioCtrl.EnableSlideLoop} volLink={volumeLinkOk} zeroBpmSilent={zeroBpmSilentOk} " +
                 $"states70={states70Passed}/{totalStates}(physical={physicalStates70}) states120={states120Passed}/{totalStates}");
             return allAudioOk;
         }

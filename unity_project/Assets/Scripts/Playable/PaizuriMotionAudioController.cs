@@ -53,6 +53,8 @@ namespace VRProject.Playable
         [SerializeField] private Vector2 outPitchRange = new Vector2(1.00f, 1.12f);
         [SerializeField] private Vector2 smashVolumeRange = new Vector2(1.00f, 1.00f);
         [SerializeField] private Vector2 smashPitchRange = new Vector2(0.90f, 1.00f);
+        [Tooltip("Enable continuous slide_01/02 friction loop while stroking (disabled by default until speed-matched slide audio is tuned).")]
+        [SerializeField] private bool enableSlideLoop = false;
         [Range(0f, 1f)] [SerializeField] private float slideBaseVolume = 0.70f;
         [Range(0.5f, 1.5f)] [SerializeField] private float slidePitch = 1.00f;
 
@@ -115,6 +117,7 @@ namespace VRProject.Playable
         public int InPlayCount { get; private set; }
         public int OutPlayCount { get; private set; }
         public int SmashPlayCount { get; private set; }
+        public bool EnableSlideLoop => enableSlideLoop;
         public bool IsSlideActive => _slideEnvelope01 > 0.01f;
         public float SlideEnvelope01 => _slideEnvelope01;
         public float CurrentSlideOutputVolume => _slideSource != null ? _slideSource.volume : (_slideEnvelope01 * slideBaseVolume * EffectiveSeVolume01);
@@ -212,6 +215,20 @@ namespace VRProject.Playable
             ApplyVolumeToActiveSources();
         }
 
+        public void SetSlideLoopEnabled(bool enabled)
+        {
+            enableSlideLoop = enabled;
+            if (!enableSlideLoop)
+            {
+                _slideEnvelope01 = 0f;
+                if (_slideSource != null)
+                {
+                    _slideSource.volume = 0f;
+                    _slideSource.Stop();
+                }
+            }
+        }
+
         /// <summary>
         /// Advances audio phase tracking, peak/valley one-shot triggering, and slide-loop envelope by dt.
         /// Called automatically in PlayMode LateUpdate, and callable directly in EditMode diagnostic verification.
@@ -241,8 +258,8 @@ namespace VRProject.Playable
                 return;
             }
 
-            // Active stroking -> fade in slide loop (respecting effective SE volume)
-            StepSlideEnvelope(targetActive: EffectiveSeVolume01 > 0.0005f, dt, allowAudioPlayback);
+            // Active stroking -> fade in slide loop only when enableSlideLoop is ON
+            StepSlideEnvelope(targetActive: enableSlideLoop && EffectiveSeVolume01 > 0.0005f, dt, allowAudioPlayback);
 
             _timeSinceLastPeak += dt;
             _timeSinceLastValley += dt;
