@@ -28,6 +28,8 @@ namespace VRGame.SoftBody
         [SerializeField] private float stationaryDelaySec = 0.25f;
         [Tooltip("Time (seconds) to smoothly damp hair micro-bounce to 0 deg once stationary.")]
         [SerializeField] private float stationaryRampSec = 0.35f;
+        [Tooltip("Maximum angular change (degrees) per 60Hz fixed step on non-breast hair bones so arm/body collisions glide smoothly instead of snapping/bouncing.")]
+        [SerializeField] private float maxHairStepDeg = 14.0f;
 
         private sealed class ManagedSpring
         {
@@ -35,6 +37,11 @@ namespace VRGame.SoftBody
             public VRMSpringBone.SpringBoneUpdateType originalType;
             public float originalDrag;
             public bool isBreastProxy;
+            public bool isKirihaBackOrTail;
+            public bool allFoursOverrideActive;
+            public float savedAllFoursStiffness;
+            public float savedAllFoursGravity;
+            public Vector3 savedAllFoursGravityDir;
             public Transform[] chainBones;
             public Quaternion[] prevLocalRots;
             public Quaternion[] currLocalRots;
@@ -43,8 +50,10 @@ namespace VRGame.SoftBody
 
         private readonly List<ManagedSpring> _springs = new List<ManagedSpring>(8);
         private Animator _animator;
+        private AllFoursUpperBodyPostureController _allFoursCtrl;
         private Transform _headT;
         private Transform _chestT;
+        private Transform _hipsT;
         private bool _hasPrevKinematics;
         private Vector3 _prevHeadPos;
         private Quaternion _prevHeadRot = Quaternion.identity;
@@ -100,6 +109,7 @@ namespace VRGame.SoftBody
 
             // 1. Track Head & Chest stillness (detects 0 BPM / paused pose cleanly without needing UI references)
             UpdateStationaryState(dt);
+            SyncAllFoursBackHairGravity();
 
             // 2. Step UniVRM Verlet ONLY at exact constant fixedStepSec (eliminates variable-dt energy pumping!)
             _accumulatorSec += dt;
@@ -182,10 +192,20 @@ namespace VRGame.SoftBody
 
                 ms.component.ManualUpdate(step);
 
+                float stepLimitDeg = maxHairStepDeg > 0.1f ? maxHairStepDeg : 14.0f;
                 for (int bi = 0; bi < bones.Length; bi++)
                 {
                     if (bones[bi] == null) continue;
                     Quaternion r = bones[bi].localRotation;
+                    if (!ms.isBreastProxy && !captureBothPrevAndCurr && ms.hasSnapshots)
+                    {
+                        float stepAngle = Quaternion.Angle(ms.currLocalRots[bi], r);
+                        if (stepAngle > stepLimitDeg)
+                        {
+                            r = Quaternion.Slerp(ms.currLocalRots[bi], r, stepLimitDeg / stepAngle);
+                            bones[bi].localRotation = r;
+                        }
+                    }
                     ms.currLocalRots[bi] = r;
                     if (captureBothPrevAndCurr)
                         ms.prevLocalRots[bi] = r;
@@ -217,7 +237,10 @@ namespace VRGame.SoftBody
             {
                 if (_headT == null) _headT = _animator.GetBoneTransform(HumanBodyBones.Head);
                 if (_chestT == null) _chestT = _animator.GetBoneTransform(HumanBodyBones.Chest);
+                if (_hipsT == null) _hipsT = _animator.GetBoneTransform(HumanBodyBones.Hips);
             }
+            if (_allFoursCtrl == null)
+                _allFoursCtrl = GetComponentInChildren<AllFoursUpperBodyPostureController>(true);
 
             bool animatorPaused = _hasMotionSpeedParam && _animator != null &&
                                   !_animator.IsInTransition(0) &&
@@ -276,6 +299,53 @@ namespace VRGame.SoftBody
             _hasPrevKinematics = true;
         }
 
+        private void SyncAllFoursBackHairGravity()
+        {
+            if (_allFoursCtrl == null)
+                _allFoursCtrl = GetComponentInChildren<AllFoursUpperBodyPostureController>(true);
+            bool allFoursNow = _allFoursCtrl != null && (_allFoursCtrl.allFoursActive || _allFoursCtrl.HasActiveAllFoursStates);
+
+            Vector3 allFoursBackGrav = Vector3.down;
+            if (allFoursNow)
+            {
+                Vector3 backDir = (_hipsT != null && _chestT != null)
+                    ? (_hipsT.position - _chestT.position)
+                    : -transform.forward;
+                backDir.y = 0f;
+                if (backDir.sqrMagnitude < 1e-4f) backDir = -transform.forward;
+                backDir.Normalize();
+                // Guide long Kiriha back/tail hair along Milltina's back + downward so it never falls forward over her head/face in All-Fours.
+                allFoursBackGrav = (backDir * 0.78f + Vector3.down * 0.62f).normalized;
+            }
+
+            for (int i = 0; i < _springs.Count; i++)
+            {
+                ManagedSpring ms = _springs[i];
+                if (ms == null || !ms.isKirihaBackOrTail || ms.component == null) continue;
+
+                if (allFoursNow)
+                {
+                    if (!ms.allFoursOverrideActive)
+                    {
+                        ms.savedAllFoursStiffness = ms.component.m_stiffnessForce;
+                        ms.savedAllFoursGravity = ms.component.m_gravityPower;
+                        ms.savedAllFoursGravityDir = ms.component.m_gravityDir;
+                        ms.allFoursOverrideActive = true;
+                    }
+                    ms.component.m_gravityDir = allFoursBackGrav;
+                    ms.component.m_gravityPower = Mathf.Max(ms.savedAllFoursGravity, 0.55f);
+                    ms.component.m_stiffnessForce = Mathf.Max(ms.savedAllFoursStiffness, 0.95f);
+                }
+                else if (ms.allFoursOverrideActive)
+                {
+                    ms.component.m_stiffnessForce = ms.savedAllFoursStiffness;
+                    ms.component.m_gravityPower = ms.savedAllFoursGravity;
+                    ms.component.m_gravityDir = ms.savedAllFoursGravityDir;
+                    ms.allFoursOverrideActive = false;
+                }
+            }
+        }
+
         public void CaptureAndSwitchToManual(bool forceSetup = false)
         {
             if (_captured) return;
@@ -302,12 +372,19 @@ namespace VRGame.SoftBody
                     }
                 }
 
+                string cmt = sp.m_comment ?? string.Empty;
+                bool isKirihaBackTail = !isBreast &&
+                    cmt.IndexOf("Kiriha", System.StringComparison.OrdinalIgnoreCase) >= 0 &&
+                    (cmt.IndexOf("Back", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     cmt.IndexOf("Tail", System.StringComparison.OrdinalIgnoreCase) >= 0);
+
                 var ms = new ManagedSpring
                 {
                     component = sp,
                     originalType = sp.m_updateType,
                     originalDrag = sp.m_dragForce,
                     isBreastProxy = isBreast,
+                    isKirihaBackOrTail = isKirihaBackTail,
                     chainBones = boneList.ToArray(),
                     prevLocalRots = new Quaternion[boneList.Count],
                     currLocalRots = new Quaternion[boneList.Count],
@@ -338,6 +415,13 @@ namespace VRGame.SoftBody
                 if (ms.component == null) continue;
                 ms.component.m_updateType = ms.originalType;
                 ms.component.m_dragForce = ms.originalDrag;
+                if (ms.allFoursOverrideActive)
+                {
+                    ms.component.m_stiffnessForce = ms.savedAllFoursStiffness;
+                    ms.component.m_gravityPower = ms.savedAllFoursGravity;
+                    ms.component.m_gravityDir = ms.savedAllFoursGravityDir;
+                    ms.allFoursOverrideActive = false;
+                }
             }
             _springs.Clear();
             _captured = false;

@@ -43,6 +43,7 @@ namespace VRGame.Editor.PipelineTools
             public float gravityPower;
             public float hitRadius;
             public bool headOnlyCollider;
+            public bool excludeForearmCollider;
         }
 
         private sealed class KirihaHairPackageSpec
@@ -93,10 +94,10 @@ namespace VRGame.Editor.PipelineTools
                 },
                 springGroups = new[]
                 {
-                    new KirihaSpringGroupSpec { comment = "Kiriha22_Front",   hubOrRootBoneNames = new[] { "Front.ROOT" },                      stiffness = 1.45f, drag = 0.42f, gravityPower = 0.04f, hitRadius = 0.008f, headOnlyCollider = true  },
-                    new KirihaSpringGroupSpec { comment = "Kiriha22_TopSub",  hubOrRootBoneNames = new[] { "Ribbon.ROOT", "Ahoge.ROOT" },       stiffness = 1.10f, drag = 0.38f, gravityPower = 0.10f, hitRadius = 0.010f, headOnlyCollider = true  },
-                    new KirihaSpringGroupSpec { comment = "Kiriha22_Side",    hubOrRootBoneNames = new[] { "Side.ROOT", "Side2.ROOT" },         stiffness = 0.88f, drag = 0.42f, gravityPower = 0.20f, hitRadius = 0.020f, headOnlyCollider = false },
-                    new KirihaSpringGroupSpec { comment = "Kiriha22_BackTail",hubOrRootBoneNames = new[] { "Back.ROOT", "Tail.a.L", "Tail.a.R" }, stiffness = 0.82f, drag = 0.40f, gravityPower = 0.22f, hitRadius = 0.024f, headOnlyCollider = false }
+                    new KirihaSpringGroupSpec { comment = "Kiriha22_Front",   hubOrRootBoneNames = new[] { "Front.ROOT" },                      stiffness = 1.45f, drag = 0.44f, gravityPower = 0.04f, hitRadius = 0.008f, headOnlyCollider = true  },
+                    new KirihaSpringGroupSpec { comment = "Kiriha22_TopSub",  hubOrRootBoneNames = new[] { "Ribbon.ROOT", "Ahoge.ROOT" },       stiffness = 1.10f, drag = 0.42f, gravityPower = 0.10f, hitRadius = 0.010f, headOnlyCollider = true  },
+                    new KirihaSpringGroupSpec { comment = "Kiriha22_Side",    hubOrRootBoneNames = new[] { "Side.ROOT", "Side2.ROOT" },         stiffness = 0.88f, drag = 0.54f, gravityPower = 0.20f, hitRadius = 0.016f, headOnlyCollider = false, excludeForearmCollider = true  },
+                    new KirihaSpringGroupSpec { comment = "Kiriha22_BackTail",hubOrRootBoneNames = new[] { "Back.ROOT", "Tail.a.L", "Tail.a.R" }, stiffness = 0.82f, drag = 0.52f, gravityPower = 0.22f, hitRadius = 0.020f, headOnlyCollider = false, excludeForearmCollider = false }
                 }
             },
             new KirihaHairPackageSpec
@@ -125,10 +126,10 @@ namespace VRGame.Editor.PipelineTools
                 },
                 springGroups = new[]
                 {
-                    new KirihaSpringGroupSpec { comment = "Kiriha25_Front", hubOrRootBoneNames = new[] { "Front.ROOT" }, stiffness = 1.45f, drag = 0.42f, gravityPower = 0.04f, hitRadius = 0.008f, headOnlyCollider = true  },
-                    new KirihaSpringGroupSpec { comment = "Kiriha25_Ahoge", hubOrRootBoneNames = new[] { "Ahoge.ROOT" }, stiffness = 1.05f, drag = 0.36f, gravityPower = 0.12f, hitRadius = 0.010f, headOnlyCollider = true  },
-                    new KirihaSpringGroupSpec { comment = "Kiriha25_Side",  hubOrRootBoneNames = new[] { "Side.ROOT" },  stiffness = 0.88f, drag = 0.42f, gravityPower = 0.20f, hitRadius = 0.020f, headOnlyCollider = false },
-                    new KirihaSpringGroupSpec { comment = "Kiriha25_Back",  hubOrRootBoneNames = new[] { "Back.ROOT" },  stiffness = 0.84f, drag = 0.42f, gravityPower = 0.22f, hitRadius = 0.024f, headOnlyCollider = false }
+                    new KirihaSpringGroupSpec { comment = "Kiriha25_Front", hubOrRootBoneNames = new[] { "Front.ROOT" }, stiffness = 1.45f, drag = 0.44f, gravityPower = 0.04f, hitRadius = 0.008f, headOnlyCollider = true  },
+                    new KirihaSpringGroupSpec { comment = "Kiriha25_Ahoge", hubOrRootBoneNames = new[] { "Ahoge.ROOT" }, stiffness = 1.05f, drag = 0.40f, gravityPower = 0.12f, hitRadius = 0.010f, headOnlyCollider = true  },
+                    new KirihaSpringGroupSpec { comment = "Kiriha25_Side",  hubOrRootBoneNames = new[] { "Side.ROOT" },  stiffness = 0.88f, drag = 0.54f, gravityPower = 0.20f, hitRadius = 0.016f, headOnlyCollider = false, excludeForearmCollider = true  },
+                    new KirihaSpringGroupSpec { comment = "Kiriha25_Back",  hubOrRootBoneNames = new[] { "Back.ROOT" },  stiffness = 0.84f, drag = 0.54f, gravityPower = 0.22f, hitRadius = 0.020f, headOnlyCollider = false, excludeForearmCollider = false }
                 }
             },
             new KirihaHairPackageSpec
@@ -158,10 +159,10 @@ namespace VRGame.Editor.PipelineTools
                 },
                 springGroups = new[]
                 {
-                    new KirihaSpringGroupSpec { comment = "Kiriha27_Front",   hubOrRootBoneNames = new[] { "Front.ROOT" },                stiffness = 1.45f, drag = 0.42f, gravityPower = 0.04f, hitRadius = 0.008f, headOnlyCollider = true  },
-                    new KirihaSpringGroupSpec { comment = "Kiriha27_SideSub", hubOrRootBoneNames = new[] { "SideSub.ROOT" },              stiffness = 1.05f, drag = 0.36f, gravityPower = 0.10f, hitRadius = 0.010f, headOnlyCollider = true  },
-                    new KirihaSpringGroupSpec { comment = "Kiriha27_Sides",   hubOrRootBoneNames = new[] { "Side.ROOT", "Side2.ROOT" },   stiffness = 0.92f, drag = 0.44f, gravityPower = 0.18f, hitRadius = 0.020f, headOnlyCollider = false },
-                    new KirihaSpringGroupSpec { comment = "Kiriha27_Tail",    hubOrRootBoneNames = new[] { "Tail1.ROOT", "Tail2.ROOT" },  stiffness = 0.80f, drag = 0.40f, gravityPower = 0.24f, hitRadius = 0.024f, headOnlyCollider = false }
+                    new KirihaSpringGroupSpec { comment = "Kiriha27_Front",   hubOrRootBoneNames = new[] { "Front.ROOT" },                stiffness = 1.45f, drag = 0.44f, gravityPower = 0.04f, hitRadius = 0.008f, headOnlyCollider = true  },
+                    new KirihaSpringGroupSpec { comment = "Kiriha27_SideSub", hubOrRootBoneNames = new[] { "SideSub.ROOT" },              stiffness = 1.05f, drag = 0.40f, gravityPower = 0.10f, hitRadius = 0.010f, headOnlyCollider = true  },
+                    new KirihaSpringGroupSpec { comment = "Kiriha27_Sides",   hubOrRootBoneNames = new[] { "Side.ROOT", "Side2.ROOT" },   stiffness = 0.92f, drag = 0.56f, gravityPower = 0.18f, hitRadius = 0.016f, headOnlyCollider = false, excludeForearmCollider = true  },
+                    new KirihaSpringGroupSpec { comment = "Kiriha27_Tail",    hubOrRootBoneNames = new[] { "Tail1.ROOT", "Tail2.ROOT" },  stiffness = 0.80f, drag = 0.52f, gravityPower = 0.24f, hitRadius = 0.020f, headOnlyCollider = false, excludeForearmCollider = false }
                 }
             }
         };
@@ -260,12 +261,12 @@ namespace VRGame.Editor.PipelineTools
                     })
                     : null;
 
-                VRMSpringBoneColliderGroup shoulderLCg = BuildBoneSegmentHairColliderGroup(shoulderL, upperArmL, "HairCollider_Shoulder_L", radius: 0.044f, count: 3, fallbackLen: 0.09f);
-                VRMSpringBoneColliderGroup shoulderRCg = BuildBoneSegmentHairColliderGroup(shoulderR, upperArmR, "HairCollider_Shoulder_R", radius: 0.044f, count: 3, fallbackLen: 0.09f);
-                VRMSpringBoneColliderGroup upperArmLCg = BuildBoneSegmentHairColliderGroup(upperArmL, lowerArmL, "HairCollider_UpperArm_L", radius: 0.048f, count: 4, fallbackLen: 0.22f);
-                VRMSpringBoneColliderGroup upperArmRCg = BuildBoneSegmentHairColliderGroup(upperArmR, lowerArmR, "HairCollider_UpperArm_R", radius: 0.048f, count: 4, fallbackLen: 0.22f);
-                VRMSpringBoneColliderGroup lowerArmLCg = BuildBoneSegmentHairColliderGroup(lowerArmL, handL, "HairCollider_LowerArm_L", radius: 0.040f, count: 4, fallbackLen: 0.20f);
-                VRMSpringBoneColliderGroup lowerArmRCg = BuildBoneSegmentHairColliderGroup(lowerArmR, handR, "HairCollider_LowerArm_R", radius: 0.040f, count: 4, fallbackLen: 0.20f);
+                VRMSpringBoneColliderGroup shoulderLCg = BuildBoneSegmentHairColliderGroup(shoulderL, upperArmL, "HairCollider_Shoulder_L", radius: 0.032f, count: 3, fallbackLen: 0.09f);
+                VRMSpringBoneColliderGroup shoulderRCg = BuildBoneSegmentHairColliderGroup(shoulderR, upperArmR, "HairCollider_Shoulder_R", radius: 0.032f, count: 3, fallbackLen: 0.09f);
+                VRMSpringBoneColliderGroup upperArmLCg = BuildBoneSegmentHairColliderGroup(upperArmL, lowerArmL, "HairCollider_UpperArm_L", radius: 0.031f, count: 4, fallbackLen: 0.22f);
+                VRMSpringBoneColliderGroup upperArmRCg = BuildBoneSegmentHairColliderGroup(upperArmR, lowerArmR, "HairCollider_UpperArm_R", radius: 0.031f, count: 4, fallbackLen: 0.22f);
+                VRMSpringBoneColliderGroup lowerArmLCg = BuildBoneSegmentHairColliderGroup(lowerArmL, handL, "HairCollider_LowerArm_L", radius: 0.023f, count: 4, fallbackLen: 0.20f);
+                VRMSpringBoneColliderGroup lowerArmRCg = BuildBoneSegmentHairColliderGroup(lowerArmR, handR, "HairCollider_LowerArm_R", radius: 0.023f, count: 4, fallbackLen: 0.20f);
 
                 // Breast hair colliders parented to Breast_L / Breast_R along actual Breast -> Breast.001 forward dome axis
                 // so they cover both base & front dome and automatically track SoftBody jiggle & scale across Cow0 / Cow100 / PlusXL!
@@ -273,18 +274,21 @@ namespace VRGame.Editor.PipelineTools
                 VRMSpringBoneColliderGroup breastRCg = BuildBreastDomeHairColliderGroup(breastR, "HairCollider_Breast_R");
 
                 var headOnlyCols = new[] { headHairCg };
-                var fullBodyHairColsList = new List<VRMSpringBoneColliderGroup>(14) { headHairCg, chestHairCg };
-                if (neckHairCg != null) fullBodyHairColsList.Add(neckHairCg);
-                if (spineHairCg != null) fullBodyHairColsList.Add(spineHairCg);
-                if (hipsHairCg != null) fullBodyHairColsList.Add(hipsHairCg);
-                if (shoulderLCg != null) fullBodyHairColsList.Add(shoulderLCg);
-                if (shoulderRCg != null) fullBodyHairColsList.Add(shoulderRCg);
-                if (upperArmLCg != null) fullBodyHairColsList.Add(upperArmLCg);
-                if (upperArmRCg != null) fullBodyHairColsList.Add(upperArmRCg);
+                var sideHairColsList = new List<VRMSpringBoneColliderGroup>(12) { headHairCg, chestHairCg };
+                if (neckHairCg != null) sideHairColsList.Add(neckHairCg);
+                if (spineHairCg != null) sideHairColsList.Add(spineHairCg);
+                if (hipsHairCg != null) sideHairColsList.Add(hipsHairCg);
+                if (shoulderLCg != null) sideHairColsList.Add(shoulderLCg);
+                if (shoulderRCg != null) sideHairColsList.Add(shoulderRCg);
+                if (upperArmLCg != null) sideHairColsList.Add(upperArmLCg);
+                if (upperArmRCg != null) sideHairColsList.Add(upperArmRCg);
+                if (breastLCg != null) sideHairColsList.Add(breastLCg);
+                if (breastRCg != null) sideHairColsList.Add(breastRCg);
+                VRMSpringBoneColliderGroup[] sideHairCols = sideHairColsList.ToArray();
+
+                var fullBodyHairColsList = new List<VRMSpringBoneColliderGroup>(sideHairColsList);
                 if (lowerArmLCg != null) fullBodyHairColsList.Add(lowerArmLCg);
                 if (lowerArmRCg != null) fullBodyHairColsList.Add(lowerArmRCg);
-                if (breastLCg != null) fullBodyHairColsList.Add(breastLCg);
-                if (breastRCg != null) fullBodyHairColsList.Add(breastRCg);
                 VRMSpringBoneColliderGroup[] fullBodyHairCols = fullBodyHairColsList.ToArray();
 
                 Transform secondaryRoot = prefabRoot.transform.Find("SecondaryMotion_SpringBones");
@@ -437,7 +441,9 @@ namespace VRGame.Editor.PipelineTools
                                 if (strandRoots.Count == 0)
                                     throw new InvalidOperationException($"Zero single-strand spring roots collected for '{gs.comment}'.");
 
-                                VRMSpringBoneColliderGroup[] candidateCols = gs.headOnlyCollider ? headOnlyCols : fullBodyHairCols;
+                                VRMSpringBoneColliderGroup[] candidateCols = gs.headOnlyCollider
+                                    ? headOnlyCols
+                                    : (gs.excludeForearmCollider ? sideHairCols : fullBodyHairCols);
                                 // Filter out any collider group that overlaps rest-pose tail particles (guarantees OVERLAP=False / 0.00 deg rest drift!)
                                 VRMSpringBoneColliderGroup[] cleanCols = FilterRestNonOverlappingColliders(strandRoots, gs.hitRadius, candidateCols, gs.comment);
 
@@ -1336,6 +1342,62 @@ namespace VRGame.Editor.PipelineTools
                     if (maxZeroJitter > worstZeroBpmDeg) worstZeroBpmDeg = maxZeroJitter;
                     if (maxZeroJitter > 0.01f) physicsAllOk = false;
                 }
+
+                // 6) Verify All-Fours (Scene 3) back/tail hair stays behind Milltina's head (never falls forward over her face)
+                var allFoursCtrl = charGo.GetComponent<AllFoursUpperBodyPostureController>();
+                menuCtrl.SelectScene(3, applyDefaultMotion: true); // AllFours M1
+                menuCtrl.SetBpm(70f);
+                for (int w = 0; w < 30; w++)
+                {
+                    anim.Update(1f / 60f);
+                    if (allFoursCtrl != null && allFoursCtrl.enabled && (allFoursCtrl.allFoursActive || allFoursCtrl.HasActiveAllFoursStates))
+                        allFoursCtrl.StepAllFoursPartnerAndPlug();
+                    if (handRig != null) handRig.StepHandFit(1f / 60f);
+                    softBody.StepSoftBody(1f / 60f);
+                }
+                Transform headAf = anim.GetBoneTransform(HumanBodyBones.Head);
+                for (int p = 1; p <= 3; p++)
+                {
+                    app.SelectHairPreset(p);
+                    for (int f = 0; f < 45; f++)
+                    {
+                        anim.Update(1f / 60f);
+                        if (allFoursCtrl != null && allFoursCtrl.enabled && (allFoursCtrl.allFoursActive || allFoursCtrl.HasActiveAllFoursStates))
+                            allFoursCtrl.StepAllFoursPartnerAndPlug();
+                        springDriver.StepDriver(1f / 60f, forceSetupIfUncaptured: true);
+                        softBody.StepSoftBody(1f / 60f);
+                    }
+                    float maxBackZ = -999f;
+                    double sumBackZ = 0.0;
+                    int backCnt = 0, fwdOfHeadCnt = 0;
+                    foreach (var sp in containerByPreset[p].GetComponents<VRMSpringBone>())
+                    {
+                        if (sp == null || sp.RootBones == null) continue;
+                        string c = sp.m_comment ?? "";
+                        if (c.IndexOf("Back", StringComparison.OrdinalIgnoreCase) < 0 && c.IndexOf("Tail", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                        foreach (var rb in sp.RootBones)
+                        {
+                            if (rb == null) continue;
+                            foreach (var bt in rb.GetComponentsInChildren<Transform>(true))
+                            {
+                                if (bt == null || bt.name.EndsWith("_end", StringComparison.OrdinalIgnoreCase)) continue;
+                                float z = bt.position.z;
+                                if (z > maxBackZ) maxBackZ = z;
+                                sumBackZ += z;
+                                backCnt++;
+                                if (headAf != null && z > headAf.position.z + 0.02f) fwdOfHeadCnt++;
+                            }
+                        }
+                    }
+                    float meanBackZ = backCnt > 0 ? (float)(sumBackZ / backCnt) : 0f;
+                    float fwdPct = backCnt > 0 ? (100f * fwdOfHeadCnt / backCnt) : 0f;
+                    Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                        "ALLFOURS_HAIR_DIAG: preset={0} headZ={1:F3} backMeanZ={2:F3} backMaxZ={3:F3} fwdOfHead={4:F1}%",
+                        p, headAf != null ? headAf.position.z : 0f, meanBackZ, maxBackZ, fwdPct));
+                    if (fwdPct > 5.0f) physicsAllOk = false;
+                }
+                if (allFoursCtrl != null) allFoursCtrl.ForceClearAllFoursStates();
+                menuCtrl.SelectScene(0, applyDefaultMotion: true);
                 springDriver.RestoreOriginalSettings();
             }
 
