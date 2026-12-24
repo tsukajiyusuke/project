@@ -15,37 +15,35 @@ namespace VRGame.SoftBody
         public struct SavedSpringParams
         {
             public VRMSpringBoneColliderGroup[] ColliderGroups;
-            public float HitRadius;
             public float StiffnessForce;
             public float GravityPower;
+            public Vector3 GravityDir;
         }
 
         public struct Handle
         {
             public GameObject FloorColliderGo;
-            public GameObject PillowColliderGo;
             public Dictionary<VRMSpringBone, SavedSpringParams> SavedParams;
         }
 
         /// <summary>
-        /// Attaches a flat-plane bed surface collider (large sphere of radius <paramref name="sphereRadius"/>
-        /// whose top sits at y = <paramref name="floorSurfaceY"/>) plus a smooth pillow-slope collider behind the head
-        /// to all non-breast VRMSpringBone components on <paramref name="characterRoot"/> so hair drapes naturally
-        /// on top of the bed and pillow with ZERO mattress penetration. Call <see cref="Detach"/> to restore.
+        /// Attaches a gentle bed-surface floor collider (large sphere of radius <paramref name="sphereRadius"/>
+        /// whose top sits at y = <paramref name="floorSurfaceY"/>, strictly BELOW supine hair roots so roots are
+        /// never ejected forward/upward) to all non-breast VRMSpringBone components on <paramref name="characterRoot"/>,
+        /// and softens standing hair stiffness so hair relaxes naturally downward with gravity onto the bed.
+        /// Call <see cref="Detach"/> to restore exact original spring parameters.
         /// </summary>
         public static Handle Attach(
             GameObject characterRoot,
             Vector3 horizontalCenterWorld,
-            float floorSurfaceY = 0.058f,
+            float floorSurfaceY = -0.012f,
             float sphereRadius = 25.0f,
-            float minHairHitRadius = 0.032f,
-            float maxHairStiffness = 0.55f,
-            float minHairGravity = 0.50f)
+            float maxHairStiffness = 0.28f,
+            float minHairGravity = 0.65f)
         {
             var handle = new Handle
             {
                 FloorColliderGo = null,
-                PillowColliderGo = null,
                 SavedParams = new Dictionary<VRMSpringBone, SavedSpringParams>()
             };
             if (characterRoot == null) return handle;
@@ -71,28 +69,6 @@ namespace VRGame.SoftBody
                 }
             };
 
-            // Smooth pillow ramp behind Milltina's head (z ≈ -0.68..-1.05m in supineBedPos=(0,-0.715,-0.10))
-            // so long back hair / ponytails drape up onto the pillow surface instead of piercing through it.
-            const float pillowRadius = 0.65f;
-            float pillowApexY = floorSurfaceY + 0.145f;
-            var pillowGo = new GameObject("Supine_SpringBonePillowCollider");
-            pillowGo.transform.position = new Vector3(
-                horizontalCenterWorld.x,
-                pillowApexY - pillowRadius,
-                horizontalCenterWorld.z - 0.60f);
-            pillowGo.transform.rotation = Quaternion.identity;
-            pillowGo.transform.localScale = Vector3.one;
-
-            var cgPillow = pillowGo.AddComponent<VRMSpringBoneColliderGroup>();
-            cgPillow.Colliders = new[]
-            {
-                new VRMSpringBoneColliderGroup.SphereCollider
-                {
-                    Offset = Vector3.zero,
-                    Radius = pillowRadius
-                }
-            };
-
             foreach (var sp in springs)
             {
                 if (sp == null) continue;
@@ -105,9 +81,9 @@ namespace VRGame.SoftBody
                 handle.SavedParams[sp] = new SavedSpringParams
                 {
                     ColliderGroups = orig,
-                    HitRadius = sp.m_hitRadius,
                     StiffnessForce = sp.m_stiffnessForce,
-                    GravityPower = sp.m_gravityPower
+                    GravityPower = sp.m_gravityPower,
+                    GravityDir = sp.m_gravityDir
                 };
 
                 var list = new List<VRMSpringBoneColliderGroup>();
@@ -117,28 +93,25 @@ namespace VRGame.SoftBody
                         if (orig[i] != null) list.Add(orig[i]);
                 }
                 list.Add(cgFloor);
-                list.Add(cgPillow);
                 sp.ColliderGroups = list.ToArray();
 
-                // Soften rigid vertical bind-pose stiffness on hair chains & expand collision radius slightly
-                // so hair mesh thickness rests cleanly on top of the duvet and drapes naturally across the bed.
+                // Soften rigid standing bind-pose stiffness & ensure clean downward world gravity so
+                // hair drapes softly downward onto the bed under gravity instead of popping forward/upward.
                 bool isHairChain =
                     (!string.IsNullOrEmpty(sp.m_comment) && sp.m_comment.IndexOf("Hair", System.StringComparison.OrdinalIgnoreCase) >= 0) ||
                     sp.gameObject.name.IndexOf("Kiriha", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
                     sp.gameObject.name.IndexOf("Hair", System.StringComparison.OrdinalIgnoreCase) >= 0;
                 if (isHairChain)
                 {
-                    if (sp.m_hitRadius < minHairHitRadius)
-                        sp.m_hitRadius = minHairHitRadius;
                     if (sp.m_stiffnessForce > maxHairStiffness)
                         sp.m_stiffnessForce = maxHairStiffness;
                     if (sp.m_gravityPower < minHairGravity)
                         sp.m_gravityPower = minHairGravity;
+                    sp.m_gravityDir = Vector3.down;
                 }
             }
 
             handle.FloorColliderGo = floorGo;
-            handle.PillowColliderGo = pillowGo;
             return handle;
         }
 
@@ -150,9 +123,9 @@ namespace VRGame.SoftBody
                 {
                     if (kv.Key == null) continue;
                     kv.Key.ColliderGroups = kv.Value.ColliderGroups;
-                    kv.Key.m_hitRadius = kv.Value.HitRadius;
                     kv.Key.m_stiffnessForce = kv.Value.StiffnessForce;
                     kv.Key.m_gravityPower = kv.Value.GravityPower;
+                    kv.Key.m_gravityDir = kv.Value.GravityDir;
                 }
                 handle.SavedParams.Clear();
             }
@@ -162,13 +135,6 @@ namespace VRGame.SoftBody
                     Object.Destroy(handle.FloorColliderGo);
                 else
                     Object.DestroyImmediate(handle.FloorColliderGo);
-            }
-            if (handle.PillowColliderGo != null)
-            {
-                if (Application.isPlaying)
-                    Object.Destroy(handle.PillowColliderGo);
-                else
-                    Object.DestroyImmediate(handle.PillowColliderGo);
             }
         }
     }

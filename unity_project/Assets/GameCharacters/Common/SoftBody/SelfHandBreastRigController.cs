@@ -720,7 +720,7 @@ namespace VRGame.SoftBody
                 if (!_bonesCached) CacheReferences();
                 Transform headBone = animator != null ? animator.GetBoneTransform(HumanBodyBones.Head) : null;
                 Vector3 floorCenter = headBone != null ? headBone.position : transform.position;
-                float baseFloorY = (animator != null ? animator.transform.position.y : transform.position.y) + 0.058f;
+                float baseFloorY = (animator != null ? animator.transform.position.y : transform.position.y) - 0.012f;
                 _supineFloorGuard = SupineSpringBoneFloorGuard.Attach(gameObject, floorCenter, floorSurfaceY: baseFloorY);
             }
             else

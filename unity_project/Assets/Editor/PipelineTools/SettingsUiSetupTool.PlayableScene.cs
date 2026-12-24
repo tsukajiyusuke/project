@@ -2597,7 +2597,9 @@ namespace VRGame.Editor.PipelineTools
                         if (supineCtrl != null && supineCtrl.enabled && supineCtrl.SupineStraddleActive) supineCtrl.StepPreSoftBody();
                         if (springDriver != null) springDriver.StepDriver(dt, forceSetupIfUncaptured: true);
                     }
-                    float minHairVertY = 999f, minHairVertZ = 999f, maxHairVertZ = -999f;
+                    float minHairVertY = 999f, maxHairVertY = -999f, minHairVertZ = 999f, maxHairVertZ = -999f;
+                    double sumY = 0.0, sumZ = 0.0;
+                    int totalVerts = 0, forwardHighVerts = 0;
                     string worstMesh = "-";
                     var smrs = charGo.GetComponentsInChildren<SkinnedMeshRenderer>(false);
                     var tmp = new Mesh();
@@ -2615,12 +2617,21 @@ namespace VRGame.Editor.PipelineTools
                         {
                             Vector3 wp = l2w.MultiplyPoint3x4(vs[vi]);
                             if (wp.y < minHairVertY) { minHairVertY = wp.y; worstMesh = sn; }
+                            if (wp.y > maxHairVertY) maxHairVertY = wp.y;
                             if (wp.z < minHairVertZ) minHairVertZ = wp.z;
                             if (wp.z > maxHairVertZ) maxHairVertZ = wp.z;
+                            sumY += wp.y;
+                            sumZ += wp.z;
+                            totalVerts++;
+                            if (wp.z > cHead.position.z + 0.08f && wp.y > cHead.position.y + 0.12f)
+                                forwardHighVerts++;
                         }
                     }
                     UnityEngine.Object.DestroyImmediate(tmp);
-                    Debug.Log($"SUPINE_HAIR_DIAG[preset={p}]: minVertY={minHairVertY:F4}({worstMesh}) hairZ=[{minHairVertZ:F3},{maxHairVertZ:F3}]");
+                    float meanY = totalVerts > 0 ? (float)(sumY / totalVerts) : 0f;
+                    float meanZ = totalVerts > 0 ? (float)(sumZ / totalVerts) : 0f;
+                    float pctFwdHigh = totalVerts > 0 ? (100f * forwardHighVerts / totalVerts) : 0f;
+                    Debug.Log($"SUPINE_HAIR_DIAG[preset={p}]: minY={minHairVertY:F4}({worstMesh}) meanY={meanY:F3} maxY={maxHairVertY:F3} meanZ={meanZ:F3} hairZ=[{minHairVertZ:F3},{maxHairVertZ:F3}] fwdHigh={pctFwdHigh:F1}%");
                 }
 
                 if (springDriver != null) springDriver.RestoreOriginalSettings();
