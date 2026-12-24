@@ -632,7 +632,7 @@ Material:
     - _LilSSRTAOSecondaryRadius: 0.015
     - _LilSSRTAOSecondaryStrength: 1
     - _LilSSRTAOSpread: 0.25
-    - _LilSSRTAOStrength: 0.72
+    - _LilSSRTAOStrength: 0.8
     - _LilSSRTAOTertiaryRadius: 0.04
     - _LilSSRTAOTertiaryStrength: 1
     - _LilSSRTAOUseBandColors: 0

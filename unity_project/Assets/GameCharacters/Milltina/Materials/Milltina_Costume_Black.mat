@@ -424,7 +424,7 @@ Material:
     - _FakeBounceNormalBlend: 0.5
     - _FakeBouncePower: 1.5
     - _FakeBouncePreventBlowout: 1
-    - _FakeBounceStrength: 0.35
+    - _FakeBounceStrength: 0.42
     - _FlipNormal: 1
     - _GSAAStrength: 0
     - _GlitterAngleRandomize: 0
@@ -509,7 +509,7 @@ Material:
     - _LilSSRTAOSecondaryRadius: 0.015
     - _LilSSRTAOSecondaryStrength: 1
     - _LilSSRTAOSpread: 0.25
-    - _LilSSRTAOStrength: 0.85
+    - _LilSSRTAOStrength: 0.8
     - _LilSSRTAOTertiaryRadius: 0.04
     - _LilSSRTAOTertiaryStrength: 1
     - _LilSSRTAOUseBandColors: 0

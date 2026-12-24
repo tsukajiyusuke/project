@@ -600,7 +600,7 @@ namespace VRGame.Editor.PipelineTools
                 SetColorIfPresent(matBody, "_MatCap2ndColor", new Color(1.00f, 1.00f, 1.00f, 0.44f));
                 ApplySsrtSettings(matBody, rtPosX, rtNegX, rtPosZ, rtNegZ, rtNegY,
                     aoTint: new Color(0.56f, 0.50f, 0.51f, 1f),
-                    aoStrength: 0.72f, aoRadius: 0.009f, bounceStrength: 0.42f,
+                    aoStrength: 0.80f, aoRadius: 0.009f, bounceStrength: 0.42f,
                     aoMask: null, bounceMask: null, enableAo: true);
                 SyncSsrtStandardKeywords(matBody);
                 EditorUtility.SetDirty(matBody);
@@ -667,22 +667,22 @@ namespace VRGame.Editor.PipelineTools
 
                 ApplySsrtSettings(matFace, rtPosX, rtNegX, rtPosZ, rtNegZ, rtNegY,
                     aoTint: new Color(0.56f, 0.50f, 0.51f, 1f),
-                    aoStrength: 0.72f, aoRadius: 0.008f, bounceStrength: 0.42f,
+                    aoStrength: 0.80f, aoRadius: 0.008f, bounceStrength: 0.42f,
                     aoMask: null, bounceMask: null, enableAo: true);
                 SyncSsrtStandardKeywords(matFace);
                 EditorUtility.SetDirty(matFace);
 
-                // 3. Face_Alpha, Hair, Hair_Alpha, Costumes -> lilSSRT (opaque RTAO + Fake Bounce; transparent Fake Bounce only for RTX 50 safety)
+                // 3. Face_Alpha, Hair, Hair_Alpha, Costumes -> lilSSRT (opaque RTAO=0.80 + Fake Bounce=0.42; transparent Fake Bounce=0.42 only for RTX 50 safety)
                 ApplyStandardSsrtMaterial(matFaceAlpha, shSsrtT, rtPosX, rtNegX, rtPosZ, rtNegZ, rtNegY,
-                    new Color(0.56f, 0.50f, 0.51f, 1f), 0.0f, 0.007f, 0.35f, enableAo: false);
+                    new Color(0.56f, 0.50f, 0.51f, 1f), 0.0f, 0.007f, 0.42f, enableAo: false);
                 ApplyStandardSsrtMaterial(matHair, shSsrtO, rtPosX, rtNegX, rtPosZ, rtNegZ, rtNegY,
-                    new Color(0.32f, 0.25f, 0.28f, 1f), 0.85f, 0.008f, 0.40f, enableAo: true);
+                    new Color(0.32f, 0.25f, 0.28f, 1f), 0.80f, 0.008f, 0.42f, enableAo: true);
                 ApplyStandardSsrtMaterial(matHairAlpha, shSsrtTO, rtPosX, rtNegX, rtPosZ, rtNegZ, rtNegY,
-                    new Color(0.32f, 0.25f, 0.28f, 1f), 0.0f, 0.008f, 0.35f, enableAo: false);
+                    new Color(0.32f, 0.25f, 0.28f, 1f), 0.0f, 0.008f, 0.42f, enableAo: false);
                 ApplyStandardSsrtMaterial(matCostumeBlack, shSsrtO, rtPosX, rtNegX, rtPosZ, rtNegZ, rtNegY,
-                    new Color(0.18f, 0.18f, 0.20f, 1f), 0.85f, 0.009f, 0.35f, enableAo: true);
+                    new Color(0.18f, 0.18f, 0.20f, 1f), 0.80f, 0.009f, 0.42f, enableAo: true);
                 ApplyStandardSsrtMaterial(matCostumeWhite, shSsrtO, rtPosX, rtNegX, rtPosZ, rtNegZ, rtNegY,
-                    new Color(0.45f, 0.45f, 0.50f, 1f), 0.85f, 0.009f, 0.40f, enableAo: true);
+                    new Color(0.45f, 0.45f, 0.50f, 1f), 0.80f, 0.009f, 0.42f, enableAo: true);
 
                 AssetDatabase.SaveAssets();
 
