@@ -742,12 +742,16 @@ namespace VRGame.UI
             if (outfitPresetSlots == null || slotIndex < 0 || slotIndex >= outfitPresetSlots.Length) return;
             if (!outfitPresetSlots[slotIndex].isPopulated) return;
 
+            bool switchingPreset = ActiveOutfitPresetIndex != slotIndex;
             ActiveOutfitPresetIndex = slotIndex;
             for (int i = 0; i < _outfitPartBindings.Length; i++)
             {
                 PartTargetGroup g = _outfitPartBindings[i];
-                if (g.HasTargets)
-                    SetPartGroupActiveInternal(g, g.defaultActive);
+                if (!g.HasTargets) continue;
+                // Keep persistent character traits (ears / horns / tail) intact when switching outfit presets
+                if (switchingPreset && IsPersistentTraitPartId(g.partId))
+                    continue;
+                SetPartGroupActiveInternal(g, g.defaultActive);
             }
             SyncCoupledPartBlendShapes();
             RefreshPresetGridVisuals(outfitPresetSlots, ActiveOutfitPresetIndex);
@@ -887,6 +891,11 @@ namespace VRGame.UI
         private static bool IsHornExclusivePartId(string partId) =>
             string.Equals(partId, "horn_small", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(partId, "horn_big", StringComparison.OrdinalIgnoreCase);
+
+        private static bool IsPersistentTraitPartId(string partId) =>
+            IsEarExclusivePartId(partId) ||
+            IsHornExclusivePartId(partId) ||
+            string.Equals(partId, "cowtail", StringComparison.OrdinalIgnoreCase);
 
         public bool ToggleOutfitPartById(string partId)
         {

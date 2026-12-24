@@ -12,6 +12,7 @@ Material:
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
   m_ValidKeywords:
+  - LILSSRT_AO_MASK
   - LILSSRT_DYN_RTAO_ONLY
   - LILSSRT_FAKE_BOUNCE
   m_InvalidKeywords: []
@@ -123,7 +124,7 @@ Material:
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _FakeBounceMask:
-        m_Texture: {fileID: 0}
+        m_Texture: {fileID: 2800000, guid: 7f1eb657195e5c64a90dfef13dfbcaad, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _FakeBounceTexBack:
@@ -155,7 +156,7 @@ Material:
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _LilSSRTAOMask:
-        m_Texture: {fileID: 0}
+        m_Texture: {fileID: 2800000, guid: 518595826a134e44796a9eba4c650ff5, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _Main2ndBlendMask:

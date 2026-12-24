@@ -17,32 +17,33 @@ namespace VRGame.Editor.PipelineTools
 {
     public static partial class SettingsUiSetupTool
     {
+        // Row 1: Persistent character traits (Ears / Horns / Tail) placed first so they stay accessible across future outfits
         private static readonly (string id, string label, float width)[] OutfitRow1Specs =
         {
-            ("tops",  "トップス", 86f),
-            ("skirt", "スカート", 86f),
-            ("inner", "インナー", 84f),
-            ("socks", "ソックス", 84f),
-            ("shoes", "シューズ", 84f)
+            ("ear_human",  "人耳",     64f),
+            ("ear_cow",    "牛耳",     64f),
+            ("ear_elf",    "エルフ耳", 84f),
+            ("horn_small", "角(小)",   70f),
+            ("horn_big",   "角(大)",   70f),
+            ("cowtail",    "尻尾",     66f)
         };
 
         private static readonly (string id, string label, float width)[] OutfitRow2Specs =
         {
-            ("ribbon",  "リボン",     76f),
-            ("choker",  "チョーカー", 96f),
-            ("cuffs",   "カフス",     72f),
-            ("belt",    "ベルト",     72f),
-            ("hairpin", "ヘアピン",   86f),
-            ("cowtail", "尻尾",       66f)
+            ("tops",   "トップス",   86f),
+            ("skirt",  "スカート",   86f),
+            ("inner",  "インナー",   84f),
+            ("socks",  "ソックス",   84f),
+            ("shoes",  "シューズ",   84f),
+            ("ribbon", "リボン",     76f),
+            ("choker", "チョーカー", 96f)
         };
 
         private static readonly (string id, string label, float width)[] OutfitRow3Specs =
         {
-            ("horn_small", "角(小)",   70f),
-            ("horn_big",   "角(大)",   70f),
-            ("ear_human",  "人耳",     64f),
-            ("ear_cow",    "牛耳",     64f),
-            ("ear_elf",    "エルフ耳", 84f)
+            ("cuffs",   "カフス",   72f),
+            ("belt",    "ベルト",   72f),
+            ("hairpin", "ヘアピン", 86f)
         };
 
         private static readonly (string id, string label, float width)[] HairRow1Specs =
@@ -1120,9 +1121,20 @@ namespace VRGame.Editor.PipelineTools
             Transform outfitSecT = FindDescendantByName(menuCtrl.transform, "OutfitSection");
             Transform chipHairpinInOutfit = outfitSecT != null ? FindDescendantByName(outfitSecT, "Chip_hairpin") : null;
             Transform legacyAccChip = FindDescendantByName(menuCtrl.transform, "Chip_accessory");
-            if (chipHairpinInOutfit == null || legacyAccChip != null) equippedVisibleOk = false;
+            Transform outfitRow1T = outfitSecT != null ? FindDescendantByName(outfitSecT, "ChipRow_1") : null;
+            string[] expectedRow1Order = { "Chip_ear_human", "Chip_ear_cow", "Chip_ear_elf", "Chip_horn_small", "Chip_horn_big", "Chip_cowtail" };
+            bool traitRow1OrderOk = outfitRow1T != null && outfitRow1T.childCount == expectedRow1Order.Length;
+            if (traitRow1OrderOk)
+            {
+                for (int ri = 0; ri < expectedRow1Order.Length; ri++)
+                {
+                    if (!string.Equals(outfitRow1T.GetChild(ri).name, expectedRow1Order[ri], StringComparison.OrdinalIgnoreCase))
+                        traitRow1OrderOk = false;
+                }
+            }
+            if (chipHairpinInOutfit == null || legacyAccChip != null || !traitRow1OrderOk) equippedVisibleOk = false;
 
-            // Test independent toggling of ソックス (3), ヘアピン (9), 尻尾 (10), exclusive 角(小/大), and exclusive 人耳/牛耳/エルフ耳
+            // Test independent toggling of ソックス, ヘアピン, 尻尾, exclusive 角(小/大), and exclusive 人耳/牛耳/エルフ耳
             Transform socksT = FindDescendantByName(charGo.transform, "Milltina_cloth_socks");
             Transform beltT = FindDescendantByName(charGo.transform, "Milltina_cloth_garterbelt");
             Transform hatT = FindDescendantByName(charGo.transform, "Milltina_cloth_hat");
@@ -1137,14 +1149,14 @@ namespace VRGame.Editor.PipelineTools
             Transform braT = FindDescendantByName(charGo.transform, "Milltina_cloth_bra");
             bool braStaysOffOk = braT != null && !braT.gameObject.activeSelf;
 
-            app.ToggleOutfitPart(3); // ソックス OFF while ベルト stays ON
+            app.ToggleOutfitPartById("socks"); // ソックス OFF while ベルト stays ON
             bool socksSplitOk = socksT != null && !socksT.gameObject.activeSelf && beltT != null && beltT.gameObject.activeSelf;
-            app.ToggleOutfitPart(3); // ソックス back ON
+            app.ToggleOutfitPartById("socks"); // ソックス back ON
             bool socksRestoreOk = socksT != null && socksT.gameObject.activeSelf;
 
-            app.ToggleOutfitPart(9); // ヘアピン (hat) OFF from Default Costume
+            app.ToggleOutfitPartById("hairpin"); // ヘアピン (hat) OFF from Default Costume
             bool hatOffOk = hatT != null && !hatT.gameObject.activeSelf;
-            app.ToggleOutfitPart(9); // ヘアピン back ON
+            app.ToggleOutfitPartById("hairpin"); // ヘアピン back ON
             bool hatRestoreOk = hatT != null && hatT.gameObject.activeSelf;
 
             // Exclusive Horns: initial 角(小)=ON, 角(大)=OFF -> switch 角(大) -> toggle OFF (both OFF) -> restore 角(小)
@@ -1674,8 +1686,8 @@ namespace VRGame.Editor.PipelineTools
                         }
                         else if (localF == 32)
                         {
-                            app.ToggleOutfitPart(3); // ソックス OFF briefly to demonstrate live costume part toggle
-                            app.ToggleOutfitPart(9); // ヘアピン (カチューシャ) OFF briefly
+                            app.ToggleOutfitPartById("socks");   // ソックス OFF briefly to demonstrate live costume part toggle
+                            app.ToggleOutfitPartById("hairpin"); // ヘアピン (カチューシャ) OFF briefly
                         }
                     }
                     else
@@ -1687,8 +1699,8 @@ namespace VRGame.Editor.PipelineTools
                             blackoutAlpha = 1f - Mathf.Abs(localF - 3f) / 3f;
                             if (localF == 3)
                             {
-                                if (!app.IsOutfitPartEnabled(3)) app.ToggleOutfitPart(3);
-                                if (!app.IsOutfitPartEnabled(9)) app.ToggleOutfitPart(9);
+                                if (!app.IsOutfitPartEnabledById("socks")) app.ToggleOutfitPartById("socks");
+                                if (!app.IsOutfitPartEnabledById("hairpin")) app.ToggleOutfitPartById("hairpin");
                                 app.SelectBodyVariant(0, allowBlackout: false);
                                 app.ResetHairColor();
                             }
@@ -1725,8 +1737,8 @@ namespace VRGame.Editor.PipelineTools
             finally
             {
                 app.ResetHairColor();
-                if (!app.IsOutfitPartEnabled(3)) app.ToggleOutfitPart(3);
-                if (!app.IsOutfitPartEnabled(9)) app.ToggleOutfitPart(9);
+                if (!app.IsOutfitPartEnabledById("socks")) app.ToggleOutfitPartById("socks");
+                if (!app.IsOutfitPartEnabledById("hairpin")) app.ToggleOutfitPartById("hairpin");
                 app.SelectBodyVariant(0, allowBlackout: false);
                 if (kneelCtrl != null) kneelCtrl.ForceClearKneelStates(true);
 
@@ -1947,21 +1959,21 @@ namespace VRGame.Editor.PipelineTools
 
             var specs = new[]
             {
-                // Outfit parts (14 equipped)
-                new PartSheetSpec("outfit", 2,  "inner",      "インナー",   14f,  8f, 1.95f, 0.12f),
-                new PartSheetSpec("outfit", 3,  "socks",      "ソックス",   18f,  6f, 1.32f, 0.26f),
-                new PartSheetSpec("outfit", 4,  "shoes",      "シューズ",   26f, 18f, 1.75f, 0.10f),
-                new PartSheetSpec("outfit", 5,  "ribbon",     "リボン",    152f, 10f, 2.05f, 0.11f),
-                new PartSheetSpec("outfit", 6,  "choker",     "チョーカー", 14f,  6f, 1.85f, 0.10f),
-                new PartSheetSpec("outfit", 7,  "cuffs",      "カフス",      8f,  6f, 1.38f, 0.18f),
-                new PartSheetSpec("outfit", 8,  "belt",       "ベルト",     16f,  6f, 1.65f, 0.14f),
-                new PartSheetSpec("outfit", 9,  "hairpin",    "ヘアピン",   14f, 20f, 1.60f, 0.12f),
-                new PartSheetSpec("outfit", 10, "cowtail",    "尻尾",      145f,  8f, 1.50f, 0.18f),
-                new PartSheetSpec("outfit", 11, "horn_small", "角(小)",     20f, 16f, 1.55f, 0.12f),
-                new PartSheetSpec("outfit", 12, "horn_big",   "角(大)",     20f, 16f, 1.55f, 0.12f),
-                new PartSheetSpec("outfit", 13, "ear_human",  "人耳",       32f,  6f, 1.55f, 0.14f),
-                new PartSheetSpec("outfit", 14, "ear_cow",    "牛耳",       28f, 10f, 1.55f, 0.14f),
-                new PartSheetSpec("outfit", 15, "ear_elf",    "エルフ耳",   32f,  6f, 1.55f, 0.14f),
+                // Outfit parts (14 equipped: persistent traits Row 1 first, then default costume clothing)
+                new PartSheetSpec("outfit", 0,  "ear_human",  "人耳",       32f,  6f, 1.55f, 0.14f),
+                new PartSheetSpec("outfit", 1,  "ear_cow",    "牛耳",       28f, 10f, 1.55f, 0.14f),
+                new PartSheetSpec("outfit", 2,  "ear_elf",    "エルフ耳",   32f,  6f, 1.55f, 0.14f),
+                new PartSheetSpec("outfit", 3,  "horn_small", "角(小)",     20f, 16f, 1.55f, 0.12f),
+                new PartSheetSpec("outfit", 4,  "horn_big",   "角(大)",     20f, 16f, 1.55f, 0.12f),
+                new PartSheetSpec("outfit", 5,  "cowtail",    "尻尾",      145f,  8f, 1.50f, 0.18f),
+                new PartSheetSpec("outfit", 8,  "inner",      "インナー",   14f,  8f, 1.95f, 0.12f),
+                new PartSheetSpec("outfit", 9,  "socks",      "ソックス",   18f,  6f, 1.32f, 0.26f),
+                new PartSheetSpec("outfit", 10, "shoes",      "シューズ",   26f, 18f, 1.75f, 0.10f),
+                new PartSheetSpec("outfit", 11, "ribbon",     "リボン",    152f, 10f, 2.05f, 0.11f),
+                new PartSheetSpec("outfit", 12, "choker",     "チョーカー", 14f,  6f, 1.85f, 0.10f),
+                new PartSheetSpec("outfit", 13, "cuffs",      "カフス",      8f,  6f, 1.38f, 0.18f),
+                new PartSheetSpec("outfit", 14, "belt",       "ベルト",     16f,  6f, 1.65f, 0.14f),
+                new PartSheetSpec("outfit", 15, "hairpin",    "ヘアピン",   14f, 20f, 1.60f, 0.12f),
                 // Hair parts (5 equipped on Default)
                 new PartSheetSpec("hair",   0,  "bangs",      "前髪",        8f,  4f, 1.95f, 0.12f),
                 new PartSheetSpec("hair",   1,  "side",       "サイド髪",   26f,  4f, 1.65f, 0.15f),
