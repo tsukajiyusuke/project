@@ -36,10 +36,10 @@ namespace VRGame.SoftBody
         public static Handle Attach(
             GameObject characterRoot,
             Vector3 horizontalCenterWorld,
-            float floorSurfaceY = -0.012f,
+            float floorSurfaceY = -0.015f,
             float sphereRadius = 25.0f,
-            float maxHairStiffness = 0.28f,
-            float minHairGravity = 0.65f)
+            float maxHairStiffness = 0.52f,
+            float minHairGravity = 0.80f)
         {
             var handle = new Handle
             {
@@ -69,6 +69,10 @@ namespace VRGame.SoftBody
                 }
             };
 
+            // Guide supine hair firmly downward (-Y) onto the bed with a gentle pull toward the shoulders (+Z, ~20 deg)
+            // so hair neither poofs upward (+Y) nor splays far past the crown of the head (-Z / screen-up from partner POV).
+            Vector3 supineGravityDir = (characterRoot.transform.forward * 0.34f + Vector3.down * 0.94f).normalized;
+
             foreach (var sp in springs)
             {
                 if (sp == null) continue;
@@ -95,8 +99,6 @@ namespace VRGame.SoftBody
                 list.Add(cgFloor);
                 sp.ColliderGroups = list.ToArray();
 
-                // Soften rigid standing bind-pose stiffness & ensure clean downward world gravity so
-                // hair drapes softly downward onto the bed under gravity instead of popping forward/upward.
                 bool isHairChain =
                     (!string.IsNullOrEmpty(sp.m_comment) && sp.m_comment.IndexOf("Hair", System.StringComparison.OrdinalIgnoreCase) >= 0) ||
                     sp.gameObject.name.IndexOf("Kiriha", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
@@ -107,7 +109,7 @@ namespace VRGame.SoftBody
                         sp.m_stiffnessForce = maxHairStiffness;
                     if (sp.m_gravityPower < minHairGravity)
                         sp.m_gravityPower = minHairGravity;
-                    sp.m_gravityDir = Vector3.down;
+                    sp.m_gravityDir = supineGravityDir;
                 }
             }
 

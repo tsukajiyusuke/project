@@ -2597,6 +2597,7 @@ namespace VRGame.Editor.PipelineTools
                         if (supineCtrl != null && supineCtrl.enabled && supineCtrl.SupineStraddleActive) supineCtrl.StepPreSoftBody();
                         if (springDriver != null) springDriver.StepDriver(dt, forceSetupIfUncaptured: true);
                     }
+                    float minHairVertX = 999f, maxHairVertX = -999f;
                     float minHairVertY = 999f, maxHairVertY = -999f, minHairVertZ = 999f, maxHairVertZ = -999f;
                     double sumY = 0.0, sumZ = 0.0;
                     int totalVerts = 0, forwardHighVerts = 0;
@@ -2616,6 +2617,8 @@ namespace VRGame.Editor.PipelineTools
                         for (int vi = 0; vi < vs.Length; vi++)
                         {
                             Vector3 wp = l2w.MultiplyPoint3x4(vs[vi]);
+                            if (wp.x < minHairVertX) minHairVertX = wp.x;
+                            if (wp.x > maxHairVertX) maxHairVertX = wp.x;
                             if (wp.y < minHairVertY) { minHairVertY = wp.y; worstMesh = sn; }
                             if (wp.y > maxHairVertY) maxHairVertY = wp.y;
                             if (wp.z < minHairVertZ) minHairVertZ = wp.z;
@@ -2631,7 +2634,7 @@ namespace VRGame.Editor.PipelineTools
                     float meanY = totalVerts > 0 ? (float)(sumY / totalVerts) : 0f;
                     float meanZ = totalVerts > 0 ? (float)(sumZ / totalVerts) : 0f;
                     float pctFwdHigh = totalVerts > 0 ? (100f * forwardHighVerts / totalVerts) : 0f;
-                    Debug.Log($"SUPINE_HAIR_DIAG[preset={p}]: minY={minHairVertY:F4}({worstMesh}) meanY={meanY:F3} maxY={maxHairVertY:F3} meanZ={meanZ:F3} hairZ=[{minHairVertZ:F3},{maxHairVertZ:F3}] fwdHigh={pctFwdHigh:F1}%");
+                    Debug.Log($"SUPINE_HAIR_DIAG[preset={p}]: X=[{minHairVertX:F3},{maxHairVertX:F3}] Y=[{minHairVertY:F3},{maxHairVertY:F3}](mean={meanY:F3},{worstMesh}) Z=[{minHairVertZ:F3},{maxHairVertZ:F3}](mean={meanZ:F3}) fwdHigh={pctFwdHigh:F1}%");
                 }
 
                 if (springDriver != null) springDriver.RestoreOriginalSettings();
