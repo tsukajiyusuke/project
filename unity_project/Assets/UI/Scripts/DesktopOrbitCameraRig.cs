@@ -28,8 +28,11 @@ namespace VRGame.UI
 
         [Header("First-Person Partner Eye Settings")]
         [SerializeField] private float defaultFirstPersonFov = 58f;
-        [SerializeField] private float minFirstPersonFov = 32f;
-        [SerializeField] private float maxFirstPersonFov = 78f;
+        [SerializeField] private float minFirstPersonFov = 15f;
+        [SerializeField] private float maxFirstPersonFov = 105f;
+        [SerializeField] private float firstPersonMaxYawOffsetDeg = 180f;
+        [SerializeField] private float firstPersonMaxPitchDeg = 89f;
+        [SerializeField] private float firstPersonMaxPanRadius = 3.0f;
         [SerializeField] private float firstPersonLookSensitivity = 0.22f;
         [SerializeField] private float firstPersonFovZoomSensitivity = 0.015f;
 
@@ -40,12 +43,13 @@ namespace VRGame.UI
         [SerializeField] private float defaultDistance = 1.65f;
 
         [Header("Limits & Sensitivity")]
-        [SerializeField] private float minDistance = 0.45f;
-        [SerializeField] private float maxDistance = 4.5f;
-        [SerializeField] private float minPitchDeg = -35f;
-        [SerializeField] private float maxPitchDeg = 75f;
+        [SerializeField] private float minDistance = 0.12f;
+        [SerializeField] private float maxDistance = 10.0f;
+        [SerializeField] private float minPitchDeg = -88f;
+        [SerializeField] private float maxPitchDeg = 89f;
         [SerializeField] private float orbitSensitivity = 0.25f;
         [SerializeField] private float panSensitivity = 0.0018f;
+        [SerializeField] private float keyMoveSpeed = 1.4f;
         [SerializeField] private float zoomSensitivity = 0.0012f;
 
         private DesktopCameraMode _mode;
@@ -54,6 +58,7 @@ namespace VRGame.UI
         private Quaternion _fpBaseRot = Quaternion.identity;
         private float _fpYawOffsetDeg;
         private float _fpPitchOffsetDeg;
+        private Vector3 _fpPosOffset;
         private float _fpFov;
 
         private float _yawDeg;
@@ -101,6 +106,7 @@ namespace VRGame.UI
             _mode = initialMode;
             _fpYawOffsetDeg = 0f;
             _fpPitchOffsetDeg = 0f;
+            _fpPosOffset = Vector3.zero;
             _fpFov = defaultFirstPersonFov;
             _yawDeg = defaultYawDeg;
             _pitchDeg = defaultPitchDeg;
@@ -121,6 +127,7 @@ namespace VRGame.UI
             {
                 _fpYawOffsetDeg = 0f;
                 _fpPitchOffsetDeg = 0f;
+                _fpPosOffset = Vector3.zero;
                 _fpFov = defaultFirstPersonFov;
             }
             if (!XRSettings.isDeviceActive && targetCamera != null)
@@ -148,6 +155,7 @@ namespace VRGame.UI
                     _mode = DesktopCameraMode.FirstPersonPartnerEye;
                     _fpYawOffsetDeg = 0f;
                     _fpPitchOffsetDeg = 0f;
+                    _fpPosOffset = Vector3.zero;
                     _fpFov = defaultFirstPersonFov;
                 }
                 else
@@ -186,11 +194,24 @@ namespace VRGame.UI
 
             if (_mode == DesktopCameraMode.FirstPersonPartnerEye && _hasFirstPersonPose)
             {
-                if (mouse.rightButton.isPressed)
+                if (mouse.rightButton.isPressed && !shiftHeld)
                 {
-                    _fpYawOffsetDeg = Mathf.Clamp(_fpYawOffsetDeg + delta.x * firstPersonLookSensitivity, -85f, 85f);
-                    _fpPitchOffsetDeg = Mathf.Clamp(_fpPitchOffsetDeg - delta.y * firstPersonLookSensitivity, -60f, 60f);
+                    _fpYawOffsetDeg = Mathf.Clamp(_fpYawOffsetDeg + delta.x * firstPersonLookSensitivity, -firstPersonMaxYawOffsetDeg, firstPersonMaxYawOffsetDeg);
+                    _fpPitchOffsetDeg = Mathf.Clamp(_fpPitchOffsetDeg - delta.y * firstPersonLookSensitivity, -firstPersonMaxPitchDeg, firstPersonMaxPitchDeg);
                 }
+                else if (mouse.middleButton.isPressed || (mouse.rightButton.isPressed && shiftHeld))
+                {
+                    Quaternion rot = ComputeFirstPersonRotation();
+                    Vector3 right = rot * Vector3.right;
+                    Vector3 up = rot * Vector3.up;
+                    float scale = panSensitivity * 1.15f;
+                    _fpPosOffset -= right * (delta.x * scale);
+                    _fpPosOffset -= up * (delta.y * scale);
+                    if (_fpPosOffset.sqrMagnitude > firstPersonMaxPanRadius * firstPersonMaxPanRadius)
+                        _fpPosOffset = _fpPosOffset.normalized * firstPersonMaxPanRadius;
+                }
+
+                ApplyKeyboardPan(isFirstPerson: true);
 
                 if (!Mathf.Approximately(scrollY, 0f) && !overUi)
                     _fpFov = Mathf.Clamp(_fpFov - scrollY * firstPersonFovZoomSensitivity, minFirstPersonFov, maxFirstPersonFov);
@@ -207,28 +228,62 @@ namespace VRGame.UI
                     Quaternion rot = Quaternion.Euler(_pitchDeg, _yawDeg, 0f);
                     Vector3 right = rot * Vector3.right;
                     Vector3 up = rot * Vector3.up;
-                    float scale = panSensitivity * _distance;
+                    float scale = panSensitivity * Mathf.Max(_distance, 0.35f);
                     _panOffset -= right * (delta.x * scale);
                     _panOffset -= up * (delta.y * scale);
                 }
+
+                ApplyKeyboardPan(isFirstPerson: false);
 
                 if (!Mathf.Approximately(scrollY, 0f) && !overUi)
                     _distance = Mathf.Clamp(_distance - scrollY * zoomSensitivity, minDistance, maxDistance);
             }
         }
 
+        private void ApplyKeyboardPan(bool isFirstPerson)
+        {
+            Keyboard kb = Keyboard.current;
+            if (kb == null) return;
+            Vector3 moveLocal = Vector3.zero;
+            if (kb.wKey.isPressed) moveLocal.z += 1f;
+            if (kb.sKey.isPressed) moveLocal.z -= 1f;
+            if (kb.dKey.isPressed) moveLocal.x += 1f;
+            if (kb.aKey.isPressed) moveLocal.x -= 1f;
+            if (kb.eKey.isPressed) moveLocal.y += 1f;
+            if (kb.qKey.isPressed) moveLocal.y -= 1f;
+            if (moveLocal.sqrMagnitude < 1e-4f) return;
+
+            float dt = Mathf.Clamp(Time.unscaledDeltaTime, 0f, 0.05f);
+            Quaternion rot = isFirstPerson ? ComputeFirstPersonRotation() : Quaternion.Euler(_pitchDeg, _yawDeg, 0f);
+            Vector3 deltaW = (rot * moveLocal.normalized) * (keyMoveSpeed * dt);
+            if (isFirstPerson)
+            {
+                _fpPosOffset += deltaW;
+                if (_fpPosOffset.sqrMagnitude > firstPersonMaxPanRadius * firstPersonMaxPanRadius)
+                    _fpPosOffset = _fpPosOffset.normalized * firstPersonMaxPanRadius;
+            }
+            else
+            {
+                _panOffset += deltaW;
+            }
+        }
+
+        private Quaternion ComputeFirstPersonRotation()
+        {
+            Vector3 baseEuler = _fpBaseRot.eulerAngles;
+            float basePitch = NormalizeSignedAngle(baseEuler.x);
+            float baseYaw = baseEuler.y;
+            float pitch = Mathf.Clamp(basePitch + _fpPitchOffsetDeg, -firstPersonMaxPitchDeg, firstPersonMaxPitchDeg);
+            return Quaternion.Euler(pitch, baseYaw + _fpYawOffsetDeg, 0f);
+        }
+
         private void ApplyCameraTransform()
         {
             if (_mode == DesktopCameraMode.FirstPersonPartnerEye && _hasFirstPersonPose)
             {
-                Vector3 baseEuler = _fpBaseRot.eulerAngles;
-                float basePitch = NormalizeSignedAngle(baseEuler.x);
-                float baseYaw = baseEuler.y;
-                float pitch = Mathf.Clamp(basePitch + _fpPitchOffsetDeg, -82f, 82f);
-                Quaternion rot = Quaternion.Euler(pitch, baseYaw + _fpYawOffsetDeg, 0f);
-
+                Quaternion rot = ComputeFirstPersonRotation();
                 targetCamera.fieldOfView = _fpFov;
-                targetCamera.transform.SetPositionAndRotation(_fpBasePos, rot);
+                targetCamera.transform.SetPositionAndRotation(_fpBasePos + _fpPosOffset, rot);
                 return;
             }
 
@@ -283,6 +338,15 @@ namespace VRGame.UI
             defaultDistance = distance;
             defaultYawDeg = yawDeg;
             defaultPitchDeg = pitchDeg;
+            minFirstPersonFov = 15f;
+            maxFirstPersonFov = 105f;
+            firstPersonMaxYawOffsetDeg = 180f;
+            firstPersonMaxPitchDeg = 89f;
+            firstPersonMaxPanRadius = 3.0f;
+            minDistance = 0.12f;
+            maxDistance = 10.0f;
+            minPitchDeg = -88f;
+            maxPitchDeg = 89f;
             initialMode = DesktopCameraMode.FirstPersonPartnerEye;
         }
 #endif

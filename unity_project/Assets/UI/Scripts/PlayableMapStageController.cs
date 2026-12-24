@@ -27,7 +27,7 @@ namespace VRGame.UI
         [Header("Per-Scene Map Offsets")]
         [SerializeField] private Vector3 bedLocalPosition = new Vector3(0f, -0.625f, 0.18f);
         [SerializeField] private Vector3 bedLocalEulerAngles = new Vector3(0f, 180f, 0f);
-        [SerializeField] private Vector3 supineBedLocalPosition = new Vector3(0f, -0.625f, 0.18f);
+        [SerializeField] private Vector3 supineBedLocalPosition = new Vector3(0f, -0.715f, -0.10f);
         [SerializeField] private Vector3 supineBedLocalEulerAngles = Vector3.zero;
         [SerializeField] private Vector3 floorLocalPosition = new Vector3(0f, 0.000f, 2.20f);
         [SerializeField] private Vector3 floorLocalEulerAngles = new Vector3(0f, 180f, 0f);
