@@ -101,10 +101,12 @@ namespace VRGame.UI
             public string partId = string.Empty;
             public readonly List<GameObject> targetObjects = new List<GameObject>(4);
             public readonly List<bool> targetDefaultActive = new List<bool>(4);
+            public bool isVirtualBlendShapePart;
             public bool hasExplicitDefault;
             public bool explicitDefaultActive;
             public bool defaultActive;
             public bool currentActive;
+            public bool HasTargets => targetObjects.Count > 0 || isVirtualBlendShapePart;
         }
 
         private sealed class HairPresetRuntimeGroup
@@ -122,6 +124,7 @@ namespace VRGame.UI
         [SerializeField] private PartChipRefs[] outfitPartChips = Array.Empty<PartChipRefs>();
         [SerializeField] private RectTransform outfitChipRow1;
         [SerializeField] private RectTransform outfitChipRow2;
+        [SerializeField] private RectTransform outfitChipRow3;
         [SerializeField] private PresetSlotRefs[] hairPresetSlots = Array.Empty<PresetSlotRefs>();
         [SerializeField] private PartChipRefs[] hairPartChips = Array.Empty<PartChipRefs>();
         [SerializeField] private RectTransform hairChipRow1;
@@ -185,6 +188,7 @@ namespace VRGame.UI
         private VRMSpringBone[] _springBones = Array.Empty<VRMSpringBone>();
 
         private SkinnedMeshRenderer _bodySmr;
+        private SkinnedMeshRenderer _faceSmr;
         private SkinnedMeshRenderer _socksSmr;
         private SkinnedMeshRenderer _garterSmr;
         private SkinnedMeshRenderer _hatSmr;
@@ -314,6 +318,7 @@ namespace VRGame.UI
             _springDriver = null;
             _springBones = Array.Empty<VRMSpringBone>();
             _bodySmr = null;
+            _faceSmr = null;
             _socksSmr = null;
             _garterSmr = null;
             _hatSmr = null;
@@ -457,6 +462,7 @@ namespace VRGame.UI
 
                     if (hasFaceMat)
                     {
+                        if (r is SkinnedMeshRenderer fSmr) _faceSmr = fSmr;
                         var shared = r.sharedMaterials;
                         var copy = new Material[shared.Length];
                         Array.Copy(shared, copy, shared.Length);
@@ -471,7 +477,18 @@ namespace VRGame.UI
                 MapRendererToPartChips(r);
             }
 
+            if (_faceSmr != null)
+            {
+                RegisterVirtualOutfitPart("ear_human", defaultActive: false);
+                RegisterVirtualOutfitPart("ear_elf", defaultActive: false);
+            }
+
             FinalizePartBindingDefaults(_outfitPartBindings);
+            for (int i = 0; i < _outfitPartBindings.Length; i++)
+            {
+                if (_outfitPartBindings[i].HasTargets)
+                    SetPartGroupActiveInternal(_outfitPartBindings[i], _outfitPartBindings[i].defaultActive);
+            }
             for (int p = 0; p < _hairPresetGroups.Length; p++)
                 FinalizePartBindingDefaults(_hairPresetGroups[p].partBindings);
 
@@ -522,14 +539,17 @@ namespace VRGame.UI
                 if (r is SkinnedMeshRenderer smr) _garterSmr = smr;
                 AddTargetToChip(outfitPartChips, _outfitPartBindings, "belt", r.gameObject);
             }
-            else if (string.Equals(n, "Milltina_cow_horns", StringComparison.OrdinalIgnoreCase) ||
-                     string.Equals(n, "Milltina_cow_horns_big", StringComparison.OrdinalIgnoreCase))
+            else if (string.Equals(n, "Milltina_cow_horns", StringComparison.OrdinalIgnoreCase))
             {
-                AddTargetToChip(outfitPartChips, _outfitPartBindings, "horns", r.gameObject);
+                AddTargetToChip(outfitPartChips, _outfitPartBindings, "horn_small", r.gameObject, true);
+            }
+            else if (string.Equals(n, "Milltina_cow_horns_big", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(outfitPartChips, _outfitPartBindings, "horn_big", r.gameObject, false);
             }
             else if (string.Equals(n, "Milltina_cow_ears", StringComparison.OrdinalIgnoreCase))
             {
-                AddTargetToChip(outfitPartChips, _outfitPartBindings, "ears", r.gameObject);
+                AddTargetToChip(outfitPartChips, _outfitPartBindings, "ear_cow", r.gameObject, true);
             }
             else if (string.Equals(n, "Milltina_cow_tail", StringComparison.OrdinalIgnoreCase))
             {
@@ -660,13 +680,28 @@ namespace VRGame.UI
             }
         }
 
+        private void RegisterVirtualOutfitPart(string partId, bool defaultActive)
+        {
+            if (outfitPartChips == null || _outfitPartBindings == null) return;
+            for (int i = 0; i < outfitPartChips.Length && i < _outfitPartBindings.Length; i++)
+            {
+                if (string.Equals(outfitPartChips[i].partId, partId, StringComparison.OrdinalIgnoreCase))
+                {
+                    _outfitPartBindings[i].isVirtualBlendShapePart = true;
+                    _outfitPartBindings[i].hasExplicitDefault = true;
+                    _outfitPartBindings[i].explicitDefaultActive = defaultActive;
+                    break;
+                }
+            }
+        }
+
         private static void FinalizePartBindingDefaults(PartTargetGroup[] groups)
         {
             if (groups == null) return;
             for (int i = 0; i < groups.Length; i++)
             {
                 PartTargetGroup g = groups[i];
-                if (g.targetObjects.Count == 0) continue;
+                if (!g.HasTargets) continue;
                 bool defActive;
                 if (g.hasExplicitDefault)
                 {
@@ -711,12 +746,12 @@ namespace VRGame.UI
             for (int i = 0; i < _outfitPartBindings.Length; i++)
             {
                 PartTargetGroup g = _outfitPartBindings[i];
-                if (g.targetObjects.Count > 0)
+                if (g.HasTargets)
                     SetPartGroupActiveInternal(g, g.defaultActive);
             }
             SyncCoupledPartBlendShapes();
             RefreshPresetGridVisuals(outfitPresetSlots, ActiveOutfitPresetIndex);
-            RefreshPartChipVisuals(outfitPartChips, _outfitPartBindings, outfitChipRow1, outfitChipRow2);
+            RefreshPartChipVisuals(outfitPartChips, _outfitPartBindings, outfitChipRow1, outfitChipRow2, outfitChipRow3);
         }
 
         public void SelectHairPreset(int slotIndex)
@@ -828,7 +863,7 @@ namespace VRGame.UI
         }
 
         public bool IsOutfitPartAvailable(int index) =>
-            _outfitPartBindings != null && index >= 0 && index < _outfitPartBindings.Length && _outfitPartBindings[index].targetObjects.Count > 0;
+            _outfitPartBindings != null && index >= 0 && index < _outfitPartBindings.Length && _outfitPartBindings[index].HasTargets;
 
         public bool IsOutfitPartEnabled(int index) =>
             IsOutfitPartAvailable(index) && _outfitPartBindings[index].currentActive;
@@ -839,7 +874,27 @@ namespace VRGame.UI
             for (int i = 0; i < _outfitPartBindings.Length; i++)
             {
                 if (string.Equals(_outfitPartBindings[i].partId, partId, StringComparison.OrdinalIgnoreCase))
-                    return _outfitPartBindings[i].targetObjects.Count > 0 && _outfitPartBindings[i].currentActive;
+                    return _outfitPartBindings[i].HasTargets && _outfitPartBindings[i].currentActive;
+            }
+            return false;
+        }
+
+        private static bool IsEarExclusivePartId(string partId) =>
+            string.Equals(partId, "ear_human", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(partId, "ear_cow", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(partId, "ear_elf", StringComparison.OrdinalIgnoreCase);
+
+        private static bool IsHornExclusivePartId(string partId) =>
+            string.Equals(partId, "horn_small", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(partId, "horn_big", StringComparison.OrdinalIgnoreCase);
+
+        public bool ToggleOutfitPartById(string partId)
+        {
+            if (_outfitPartBindings == null) return false;
+            for (int i = 0; i < _outfitPartBindings.Length; i++)
+            {
+                if (string.Equals(_outfitPartBindings[i].partId, partId, StringComparison.OrdinalIgnoreCase))
+                    return ToggleOutfitPart(i);
             }
             return false;
         }
@@ -848,9 +903,44 @@ namespace VRGame.UI
         {
             if (!IsOutfitPartAvailable(index)) return false;
             PartTargetGroup g = _outfitPartBindings[index];
-            SetPartGroupActiveInternal(g, !g.currentActive);
+            string pid = g.partId;
+
+            if (IsEarExclusivePartId(pid))
+            {
+                // Radio-select among 人耳 / 牛耳 / エルフ耳 (mutually exclusive; keep one ear style active)
+                if (!g.currentActive)
+                {
+                    for (int i = 0; i < _outfitPartBindings.Length; i++)
+                    {
+                        PartTargetGroup other = _outfitPartBindings[i];
+                        if (other != g && other.HasTargets && IsEarExclusivePartId(other.partId))
+                            SetPartGroupActiveInternal(other, false);
+                    }
+                    SetPartGroupActiveInternal(g, true);
+                }
+            }
+            else if (IsHornExclusivePartId(pid))
+            {
+                // Exclusive-or-none between 角(小) / 角(大): activating one turns the other OFF; tapping active turns it OFF
+                bool nextActive = !g.currentActive;
+                if (nextActive)
+                {
+                    for (int i = 0; i < _outfitPartBindings.Length; i++)
+                    {
+                        PartTargetGroup other = _outfitPartBindings[i];
+                        if (other != g && other.HasTargets && IsHornExclusivePartId(other.partId))
+                            SetPartGroupActiveInternal(other, false);
+                    }
+                }
+                SetPartGroupActiveInternal(g, nextActive);
+            }
+            else
+            {
+                SetPartGroupActiveInternal(g, !g.currentActive);
+            }
+
             SyncCoupledPartBlendShapes();
-            RefreshPartChipVisuals(outfitPartChips, _outfitPartBindings, outfitChipRow1, outfitChipRow2);
+            RefreshPartChipVisuals(outfitPartChips, _outfitPartBindings, outfitChipRow1, outfitChipRow2, outfitChipRow3);
             return g.currentActive;
         }
 
@@ -907,7 +997,7 @@ namespace VRGame.UI
             if (_outfitPartBindings != null)
             {
                 for (int i = 0; i < _outfitPartBindings.Length; i++)
-                    if (_outfitPartBindings[i].targetObjects.Count > 0)
+                    if (_outfitPartBindings[i].HasTargets)
                         SetPartGroupActiveInternal(_outfitPartBindings[i], _outfitPartBindings[i].currentActive);
             }
             if (_hairPresetGroups != null && _hairPresetGroups.Length > 0)
@@ -933,7 +1023,9 @@ namespace VRGame.UI
             bool socksOn = IsOutfitPartEnabledById("socks");
             bool shoesOn = IsOutfitPartEnabledById("shoes");
             bool beltOn = IsOutfitPartEnabledById("belt");
-            bool earsOn = IsOutfitPartEnabledById("ears");
+            bool earHumanOn = IsOutfitPartEnabledById("ear_human");
+            bool earCowOn = IsOutfitPartEnabledById("ear_cow");
+            bool earElfOn = IsOutfitPartEnabledById("ear_elf");
             bool tailOn = IsHairPartEnabledById("tail");
             bool sideOn = IsHairPartEnabledById("side");
 
@@ -951,7 +1043,14 @@ namespace VRGame.UI
             SetNamedBlendShape(_garterSmr, "Panty_squeeze", innerOn ? 100f : 0f);
             SetNamedBlendShape(_garterSmr, "Garters_squeeze", beltOn ? 100f : 0f);
 
-            SetNamedBlendShape(_hairBaseSmr, "Ears_off", earsOn ? 0f : 100f);
+            // Mutually exclusive ears: show head ear mesh only for 人耳 / エルフ耳 (hide via ear_x when 牛耳 is active to avoid 4 ears)
+            bool showHeadEarMesh = earHumanOn || earElfOn;
+            SetNamedBlendShape(_faceSmr, "ear_x", showHeadEarMesh ? 0f : 100f);
+            SetNamedBlendShape(_faceSmr, "ear_elf1", 0f);
+            SetNamedBlendShape(_faceSmr, "ear_elf2", earElfOn ? 100f : 0f);
+            SetNamedBlendShape(_faceSmr, "ear_elf3", 0f);
+
+            SetNamedBlendShape(_hairBaseSmr, "Ears_off", earCowOn ? 0f : 100f);
             SetNamedBlendShape(_hatSmr, "Option_Twin tail", (ActiveHairPresetIndex == 0 && tailOn) ? 100f : 0f);
             SetNamedBlendShape(_kiriha27BaseSmr, "Head.SidePartOFF", (ActiveHairPresetIndex == 3 && !sideOn) ? 100f : 0f);
         }
@@ -1438,7 +1537,7 @@ namespace VRGame.UI
         {
             RefreshPresetGridVisuals(outfitPresetSlots, ActiveOutfitPresetIndex);
             RefreshPresetGridVisuals(hairPresetSlots, ActiveHairPresetIndex);
-            RefreshPartChipVisuals(outfitPartChips, _outfitPartBindings, outfitChipRow1, outfitChipRow2);
+            RefreshPartChipVisuals(outfitPartChips, _outfitPartBindings, outfitChipRow1, outfitChipRow2, outfitChipRow3);
             RefreshPartChipVisuals(hairPartChips, _hairPartBindings, hairChipRow1, hairChipRow2);
             RefreshBodyVariantVisuals();
             RefreshColorTargetToggleVisuals();
@@ -1494,15 +1593,18 @@ namespace VRGame.UI
             PartChipRefs[] chips,
             PartTargetGroup[] bindings,
             RectTransform row1Rt,
-            RectTransform row2Rt)
+            RectTransform row2Rt,
+            RectTransform row3Rt = null)
         {
             if (chips == null) return;
 
             bool hasCharacterBound = _targetCharacterRoot != null;
             float usedRow1Width = 0f;
+            float usedRow2Width = 0f;
             int row1Count = 0;
             int row2Count = 0;
-            bool row1Closed = false;
+            int row3Count = 0;
+            int currentRow = 1;
 
             for (int i = 0; i < chips.Length; i++)
             {
@@ -1512,7 +1614,7 @@ namespace VRGame.UI
                 // When unbound in standalone prefab preview, hide explicitly unequipped slots for the active preset
                 bool isHairChipRow = ReferenceEquals(chips, hairPartChips);
                 bool available = hasCharacterBound
-                    ? (bindings != null && i < bindings.Length && bindings[i] != null && bindings[i].targetObjects.Count > 0)
+                    ? (bindings != null && i < bindings.Length && bindings[i] != null && bindings[i].HasTargets)
                     : !IsPresetUnequippedPartId(c.partId, isHairChipRow, ActiveHairPresetIndex);
 
                 if (!available)
@@ -1525,31 +1627,57 @@ namespace VRGame.UI
                 c.root.SetActive(true);
                 if (c.button != null) c.button.interactable = true;
 
-                // Auto-reflow visible chips cleanly across Row 1 and Row 2 without gaps (preserving exact declared order)
+                // Auto-reflow visible chips cleanly across Row 1..3 without gaps (preserving exact declared order)
                 if (row1Rt != null && row2Rt != null)
                 {
                     RectTransform chipRt = c.root.GetComponent<RectTransform>();
                     float w = chipRt != null ? chipRt.sizeDelta.x : 84f;
-                    float needed = row1Count == 0 ? w : (usedRow1Width + chipRowSpacingPx + w);
-                    if (!row1Closed && needed <= chipMaxRowWidthPx)
+                    if (currentRow == 1)
                     {
-                        if (c.root.transform.parent != row1Rt)
-                            c.root.transform.SetParent(row1Rt, worldPositionStays: false);
-                        c.root.transform.SetSiblingIndex(row1Count);
-                        usedRow1Width = needed;
-                        row1Count++;
+                        float needed1 = row1Count == 0 ? w : (usedRow1Width + chipRowSpacingPx + w);
+                        if (needed1 <= chipMaxRowWidthPx)
+                        {
+                            if (c.root.transform.parent != row1Rt)
+                                c.root.transform.SetParent(row1Rt, worldPositionStays: false);
+                            c.root.transform.SetSiblingIndex(row1Count);
+                            usedRow1Width = needed1;
+                            row1Count++;
+                        }
+                        else
+                        {
+                            currentRow = 2;
+                        }
                     }
-                    else
+
+                    if (currentRow == 2)
                     {
-                        row1Closed = true;
-                        if (c.root.transform.parent != row2Rt)
-                            c.root.transform.SetParent(row2Rt, worldPositionStays: false);
-                        c.root.transform.SetSiblingIndex(row2Count);
-                        row2Count++;
+                        float needed2 = row2Count == 0 ? w : (usedRow2Width + chipRowSpacingPx + w);
+                        if (row3Rt == null || needed2 <= chipMaxRowWidthPx)
+                        {
+                            if (c.root.transform.parent != row2Rt)
+                                c.root.transform.SetParent(row2Rt, worldPositionStays: false);
+                            c.root.transform.SetSiblingIndex(row2Count);
+                            usedRow2Width = needed2;
+                            row2Count++;
+                        }
+                        else
+                        {
+                            currentRow = 3;
+                        }
+                    }
+
+                    if (currentRow == 3 && row3Rt != null)
+                    {
+                        if (c.root.transform.parent != row3Rt)
+                            c.root.transform.SetParent(row3Rt, worldPositionStays: false);
+                        c.root.transform.SetSiblingIndex(row3Count);
+                        row3Count++;
                     }
                 }
 
-                bool active = !hasCharacterBound || bindings[i].currentActive;
+                bool active = hasCharacterBound
+                    ? bindings[i].currentActive
+                    : !IsDefaultOffPreviewPartId(c.partId);
                 if (active)
                 {
                     if (c.background != null) c.background.color = chipActiveBg;
@@ -1566,7 +1694,14 @@ namespace VRGame.UI
 
             if (row2Rt != null)
                 row2Rt.gameObject.SetActive(row2Count > 0);
+            if (row3Rt != null)
+                row3Rt.gameObject.SetActive(row3Count > 0);
         }
+
+        private static bool IsDefaultOffPreviewPartId(string partId) =>
+            string.Equals(partId, "ear_human", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(partId, "ear_elf", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(partId, "horn_big", StringComparison.OrdinalIgnoreCase);
 
         private static bool IsPresetUnequippedPartId(string partId, bool isHairChip, int hairPresetIdx)
         {
@@ -1684,12 +1819,14 @@ namespace VRGame.UI
             ColorTargetTabRefs eyeTab = default,
             Texture2D irisMask = null,
             Color defaultEyeRgb = default,
-            Vector3 defaultEyeHsv = default)
+            Vector3 defaultEyeHsv = default,
+            RectTransform outfitRow3 = null)
         {
             outfitPresetSlots = outfitSlots;
             outfitPartChips = outfitChips;
             outfitChipRow1 = outfitRow1;
             outfitChipRow2 = outfitRow2;
+            outfitChipRow3 = outfitRow3;
             hairPresetSlots = hairSlots;
             hairPartChips = hairChips;
             hairChipRow1 = hairRow1;
