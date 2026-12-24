@@ -565,9 +565,9 @@ namespace VRProject.Playable
             if (string.Equals(sid, "Scene_Kneel", StringComparison.Ordinal))
                 return (mSlot >= 2 && mSlot <= 5) ? MotionAudioMode.OutOnly : MotionAudioMode.Standard;
 
-            // 膝上 モーション 1,2,5 (slots 0,1,4) -> OutOnly
+            // 膝上 モーション 1,2,4,5 (slots 0,1,3,4) -> OutOnly
             if (string.Equals(sid, "Scene_Lap", StringComparison.Ordinal))
-                return (mSlot == 0 || mSlot == 1 || mSlot == 4) ? MotionAudioMode.OutOnly : MotionAudioMode.Standard;
+                return (mSlot == 0 || mSlot == 1 || mSlot == 3 || mSlot == 4) ? MotionAudioMode.OutOnly : MotionAudioMode.Standard;
 
             // 四つん這い モーション 1 (slot 0 -> OutOnly) / モーション 2 (slot 1 -> LateralTwist)
             if (string.Equals(sid, "Scene_AllFours", StringComparison.Ordinal))

@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using TMPro;
 using UnityEditor;
 using UnityEngine;
 using VRM;
+using VRGame.Lipsync;
 using VRGame.SoftBody;
 using VRGame.UI;
 using VRProject.Playable;
@@ -13,6 +15,13 @@ namespace VRGame.Editor.PipelineTools
     public static partial class SettingsUiSetupTool
     {
         private const string PaizuriAudioFolder = "Assets/Audio/SE/GPZ_A_Paizuri";
+        private const string PaizuriCumAudioFolder = "Assets/Audio/SE/GPZ_Cum";
+        private const string CountdownBoldFontPath = "Assets/UI/Fonts/NotoSansJP-Bold SDF.asset";
+
+        private static readonly string[] PaizuriCumClipNames =
+        {
+            "GPZ_Cum_01.ogg", "GPZ_Cum_02.ogg"
+        };
 
         private static readonly string[] PaizuriInClipNames =
         {
@@ -84,17 +93,55 @@ namespace VRGame.Editor.PipelineTools
             audioCtrl.EditorAssignClips(inClips, outClips, smashClips, slideClips);
             EditorUtility.SetDirty(audioCtrl);
 
+            // 4. Configure & load GPZ_Cum_01/02.ogg clips, create ClimaxCountdownHud, and wire PlayableVoiceAndCountdownController
+            AudioClip[] cumClips = LoadAndConfigureClipsFromFolder(PaizuriCumAudioFolder, PaizuriCumClipNames, isLoop: false);
+            TMP_FontAsset boldFont = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(CountdownBoldFontPath);
+
+            ClimaxCountdownHud hud = UnityEngine.Object.FindFirstObjectByType<ClimaxCountdownHud>(FindObjectsInactive.Include);
+            if (hud == null)
+            {
+                var hudGo = new GameObject("ClimaxCountdownHud");
+                hud = hudGo.AddComponent<ClimaxCountdownHud>();
+            }
+            hud.EditorBindReferences(mainCam, boldFont);
+            EditorUtility.SetDirty(hud);
+
+            var faceCtrl = characterGo.GetComponent<CharacterFaceExpressionController>()
+                        ?? characterGo.GetComponentInChildren<CharacterFaceExpressionController>(true);
+            var poseBlender = characterGo.GetComponent<MotionTransitionPoseBlender>()
+                           ?? UnityEngine.Object.FindFirstObjectByType<MotionTransitionPoseBlender>(FindObjectsInactive.Include);
+
+            PlayableVoiceAndCountdownController voiceCtrl = characterGo.GetComponent<PlayableVoiceAndCountdownController>();
+            if (voiceCtrl == null)
+                voiceCtrl = characterGo.AddComponent<PlayableVoiceAndCountdownController>();
+
+            voiceCtrl.EditorBindReferences(
+                faceCtrl,
+                menuCtrl,
+                advSettings,
+                sceneFader,
+                poseBlender,
+                characterGo.GetComponent<SoftBodyBreastController>(),
+                hud);
+            voiceCtrl.EditorAssignCumClips(cumClips);
+            EditorUtility.SetDirty(voiceCtrl);
+
             Debug.Log(
-                $"PAIZURI_SE_WIRE: Wired PaizuriMotionAudioController on '{characterGo.name}' " +
-                $"(in={inClips.Length}, out={outClips.Length}, smash={smashClips.Length}, slide={slideClips.Length}, listener={(mainCam != null)})");
+                $"PAIZURI_SE_WIRE: Wired PaizuriMotionAudioController + PlayableVoiceAndCountdownController + ClimaxCountdownHud on '{characterGo.name}' " +
+                $"(in={inClips.Length}, out={outClips.Length}, smash={smashClips.Length}, slide={slideClips.Length}, cum={cumClips.Length}, font={(boldFont != null)}, listener={(mainCam != null)})");
         }
 
         private static AudioClip[] LoadAndConfigureClips(string[] fileNames, bool isLoop)
         {
+            return LoadAndConfigureClipsFromFolder(PaizuriAudioFolder, fileNames, isLoop);
+        }
+
+        private static AudioClip[] LoadAndConfigureClipsFromFolder(string folder, string[] fileNames, bool isLoop)
+        {
             var clips = new AudioClip[fileNames.Length];
             for (int i = 0; i < fileNames.Length; i++)
             {
-                string assetPath = $"{PaizuriAudioFolder}/{fileNames[i]}";
+                string assetPath = $"{folder}/{fileNames[i]}";
                 AudioImporter importer = AssetImporter.GetAtPath(assetPath) as AudioImporter;
                 if (importer != null)
                 {
@@ -439,6 +486,268 @@ namespace VRGame.Editor.PipelineTools
                 $"slideEnabled={audioCtrl.EnableSlideLoop} volLink={volumeLinkOk} zeroBpmSilent={zeroBpmSilentOk} lowBpmSync={lowBpmSyncOk} " +
                 $"states70={states70Passed}/{totalStates}(physical={physicalStates70}) states120={states120Passed}/{totalStates}");
             return allAudioOk;
+        }
+
+        /// <summary>
+        /// Quantitatively verifies PlayableVoiceAndCountdownController + ClimaxCountdownHud across:
+        ///   - Asset completeness (GPZ_Cum_01/02, 35 baked voice clips, ClimaxCountdownHud)
+        ///   - Tab 3 Voice volume linkage (Main x Voice -> faceController.voiceAudioSource.volume)
+        ///   - Normal / N_Normal 20..80s random playback & suppression during 0 BPM / transitions
+        ///   - Change (manual) / Changed (auto) / N_Change (Kneel B manual + auto)
+        ///   - Single-press 10s Countdown + exact 0.0s Climax alignment + Cum -> Finish -> Unlock -> 5s -> Continue
+        ///   - Double-press Cum -> Outburst -> Unlock (Normal & NSeries)
+        ///   - Control locking (SelectScene / SelectMotionSlot / SelectMotionSlotFromAutoTransition / SetBpm / SetBpmContinuous)
+        /// </summary>
+        private static bool VerifyVoiceAndCountdownRuntimeInScene(
+            SettingsMenuController menuCtrl,
+            GameObject characterGo)
+        {
+            if (menuCtrl == null || characterGo == null)
+                return false;
+
+            var voiceCtrl = characterGo.GetComponent<PlayableVoiceAndCountdownController>();
+            var faceCtrl = characterGo.GetComponent<CharacterFaceExpressionController>()
+                        ?? characterGo.GetComponentInChildren<CharacterFaceExpressionController>(true);
+            var advSettings = menuCtrl.AdvancedSettings ?? menuCtrl.GetComponent<AdvancedSettingsController>();
+            var hud = UnityEngine.Object.FindFirstObjectByType<ClimaxCountdownHud>(FindObjectsInactive.Include);
+
+            if (voiceCtrl == null || faceCtrl == null || advSettings == null || hud == null)
+            {
+                Debug.LogError("VOICE_SEQ_VERIFY: Missing PlayableVoiceAndCountdownController, FaceController, AdvancedSettings, or ClimaxCountdownHud.");
+                return false;
+            }
+
+            bool assetsOk = voiceCtrl.HasCompleteAssets;
+
+            // 1. Tab 3 Voice volume linkage (Main x Voice)
+            advSettings.ResetTab3SettingsToDefaults();
+            voiceCtrl.StepSimulation(0.02f, virtualPlayback: true);
+            bool defVoiceVolOk = Mathf.Abs(voiceCtrl.EffectiveVoiceVolume01 - 0.80f) < 0.005f;
+            advSettings.SetMainVolumePercent(50);
+            advSettings.SetVoiceVolumePercent(60);
+            voiceCtrl.StepSimulation(0.02f, virtualPlayback: true);
+            bool midVoiceVolOk = Mathf.Abs(voiceCtrl.EffectiveVoiceVolume01 - 0.30f) < 0.005f &&
+                                 (faceCtrl.voiceAudioSource == null || Mathf.Abs(faceCtrl.voiceAudioSource.volume - 0.30f) < 0.005f);
+            advSettings.SetVoiceVolumePercent(0);
+            voiceCtrl.StepSimulation(0.02f, virtualPlayback: true);
+            bool muteVoiceVolOk = voiceCtrl.EffectiveVoiceVolume01 < 0.0001f;
+            advSettings.ResetTab3SettingsToDefaults();
+            bool voiceVolLinkOk = defVoiceVolOk && midVoiceVolOk && muteVoiceVolOk;
+
+            // 2. Normal voice 20..80s interval + 0 BPM suppression + Change / Changed / N_Change routing
+            menuCtrl.SetSequenceControlLocked(false);
+            menuCtrl.SetManualControlLocked(false);
+            menuCtrl.SelectScene(2, applyDefaultMotion: false); // Normal scene (Lap)
+            menuCtrl.SelectMotionSlot(1);
+            menuCtrl.SetBpm(70f);
+            voiceCtrl.ResetDiagnosticsAndState(deterministicSeed: 42);
+            faceCtrl.StopVoice();
+
+            bool intervalRangeOk = voiceCtrl.NormalIntervalRemainingSec >= 20f && voiceCtrl.NormalIntervalRemainingSec <= 80f;
+
+            // At 0 BPM, Normal must NEVER fire even after 90s
+            menuCtrl.SetBpm(0f);
+            for (int i = 0; i < 90; i++) voiceCtrl.StepSimulation(1.0f, virtualPlayback: true);
+            bool normalZeroBpmSilentOk = voiceCtrl.NormalPlayCount == 0;
+
+            // At 70 BPM, Normal fires within 85s
+            menuCtrl.SetBpm(70f);
+            for (int i = 0; i < 85; i++) voiceCtrl.StepSimulation(1.0f, virtualPlayback: true);
+            bool normalFiredOk = voiceCtrl.NormalPlayCount >= 1 && voiceCtrl.LastPlayedVoiceCategory == VoiceCategory.Normal;
+            faceCtrl.StopVoice();
+
+            // Manual motion select in Normal scene -> Change
+            menuCtrl.SelectMotionSlot(2);
+            bool manualChangeOk = voiceCtrl.ChangePlayCount >= 1 && voiceCtrl.LastPlayedVoiceCategory == VoiceCategory.Change;
+
+            // Auto-transition motion select in Normal scene -> Changed
+            menuCtrl.SelectMotionSlotFromAutoTransition(3);
+            bool autoChangedOk = voiceCtrl.ChangedPlayCount >= 1 && voiceCtrl.LastPlayedVoiceCategory == VoiceCategory.Changed;
+
+            // Kneel B (NSeries): BOTH manual and auto-transition -> N_Change; Normal timer -> N_Normal
+            menuCtrl.SelectScene(1, applyDefaultMotion: false);
+            voiceCtrl.ResetDiagnosticsAndState(deterministicSeed: 99);
+            faceCtrl.StopVoice();
+            menuCtrl.SelectMotionSlot(1);
+            bool nManualChangeOk = voiceCtrl.LastPlayedVoiceCategory == VoiceCategory.N_Change;
+            menuCtrl.SelectMotionSlotFromAutoTransition(0);
+            bool nAutoChangeOk = voiceCtrl.LastPlayedVoiceCategory == VoiceCategory.N_Change;
+            faceCtrl.StopVoice();
+            for (int i = 0; i < 85; i++) voiceCtrl.StepSimulation(1.0f, virtualPlayback: true);
+            bool nNormalFiredOk = voiceCtrl.NormalPlayCount >= 1 && voiceCtrl.LastPlayedVoiceCategory == VoiceCategory.N_Normal;
+            bool changeAndNormalOk = intervalRangeOk && normalZeroBpmSilentOk && normalFiredOk &&
+                                     manualChangeOk && autoChangedOk && nManualChangeOk && nAutoChangeOk && nNormalFiredOk;
+
+            // 3. Single-Press 10s Climax Countdown -> Aligned Climax -> Cum -> Finish -> Unlock -> 5s -> Continue (Normal scene)
+            menuCtrl.SelectScene(2, applyDefaultMotion: false); // Lap (Normal)
+            menuCtrl.SelectMotionSlot(2);
+            menuCtrl.SetBpm(70f);
+            voiceCtrl.ResetDiagnosticsAndState(deterministicSeed: 123);
+            faceCtrl.StopVoice();
+
+            voiceCtrl.NotifyTriggerInputPress(virtualPlayback: true);
+            // Step past 0.28s double-tap window -> enters CountdownClimax
+            for (int i = 0; i < 8; i++) voiceCtrl.StepSimulation(0.05f, virtualPlayback: true);
+            bool singleEnteredCountdownOk =
+                voiceCtrl.Phase == PlayableVoiceAndCountdownController.SequencePhase.CountdownClimax &&
+                menuCtrl.IsSequenceControlLocked &&
+                hud.IsVisible &&
+                hud.CurrentDisplayedNumber == 10 &&
+                hud.CurrentFillAmount > 0.90f;
+
+            // Verify ALL motion/scene/BPM controls are blocked while locked
+            int lockedSceneBefore = menuCtrl.ActiveSceneIndex;
+            int lockedSlotBefore = menuCtrl.ActiveMotionSlotIndex;
+            float lockedBpmBefore = menuCtrl.CurrentBpm;
+            menuCtrl.SelectScene(0, applyDefaultMotion: true);
+            menuCtrl.SelectMotionSlot(0);
+            menuCtrl.SelectMotionSlotFromAutoTransition(0);
+            menuCtrl.SetBpm(120f);
+            menuCtrl.SetBpmContinuous(130f, fromAutoTransition: true);
+            bool lockBlocksAllOk =
+                menuCtrl.ActiveSceneIndex == lockedSceneBefore &&
+                menuCtrl.ActiveMotionSlotIndex == lockedSlotBefore &&
+                Mathf.Abs(menuCtrl.CurrentBpm - lockedBpmBefore) < 0.01f;
+
+            // Step through 10s countdown at 0.05s steps; track climax start & countdown=0 alignment
+            float climaxStartAtRemaining = -1f;
+            float climaxDuration = 0f;
+            bool hudVanishedAtZero = false;
+            bool cumStartedAtZero = false;
+            for (int i = 0; i < 240; i++) // up to 12s
+            {
+                bool wasStarted = voiceCtrl.ClimaxVoiceStarted;
+                voiceCtrl.StepSimulation(0.05f, virtualPlayback: true);
+                if (!wasStarted && voiceCtrl.ClimaxVoiceStarted && faceCtrl.ActiveClip != null)
+                {
+                    climaxStartAtRemaining = voiceCtrl.CountdownRemainingSec;
+                    climaxDuration = faceCtrl.ActiveClip.durationSec;
+                }
+                if (voiceCtrl.Phase == PlayableVoiceAndCountdownController.SequencePhase.CumBeforeFinish)
+                {
+                    hudVanishedAtZero = !hud.IsVisible && hud.CurrentFillAmount <= 0.001f;
+                    cumStartedAtZero = voiceCtrl.CumPlayCount == 1;
+                    break;
+                }
+            }
+            bool climaxAlignedToZeroOk =
+                climaxStartAtRemaining > 0f &&
+                Mathf.Abs(climaxStartAtRemaining - climaxDuration) <= 0.15f &&
+                hudVanishedAtZero &&
+                cumStartedAtZero;
+
+            // Step through Cum -> PlayingFinish (must stay locked during Cum & Finish)
+            bool finishStartedOk = false;
+            bool stillLockedDuringFinish = false;
+            for (int i = 0; i < 120; i++) // up to 6s
+            {
+                voiceCtrl.StepSimulation(0.05f, virtualPlayback: true);
+                if (voiceCtrl.Phase == PlayableVoiceAndCountdownController.SequencePhase.PlayingFinish)
+                {
+                    finishStartedOk = voiceCtrl.FinishPlayCount == 1 && voiceCtrl.LastPlayedVoiceCategory == VoiceCategory.Finish;
+                    stillLockedDuringFinish = menuCtrl.IsSequenceControlLocked;
+                    break;
+                }
+            }
+
+            // Step through Finish -> WaitingForContinue (must unlock right when Finish ends!)
+            bool unlockedAfterFinishOk = false;
+            for (int i = 0; i < 300; i++) // up to 15s (finish_1 is 10.37s)
+            {
+                voiceCtrl.StepSimulation(0.05f, virtualPlayback: true);
+                if (voiceCtrl.Phase == PlayableVoiceAndCountdownController.SequencePhase.WaitingForContinue)
+                {
+                    unlockedAfterFinishOk = !menuCtrl.IsSequenceControlLocked;
+                    break;
+                }
+            }
+
+            // Verify Continue plays 5.0s after Finish ends, with zero Normal overlap during wait
+            int normalBeforeContinueWait = voiceCtrl.NormalPlayCount;
+            for (int i = 0; i < 90; i++) voiceCtrl.StepSimulation(0.05f, virtualPlayback: true); // 4.5s
+            bool continueNotEarlyOk = voiceCtrl.ContinuePlayCount == 0 && voiceCtrl.NormalPlayCount == normalBeforeContinueWait;
+            for (int i = 0; i < 20; i++) voiceCtrl.StepSimulation(0.05f, virtualPlayback: true); // +1.0s (5.5s total)
+            bool continueFiredAt5sOk =
+                voiceCtrl.ContinuePlayCount == 1 &&
+                voiceCtrl.LastPlayedVoiceCategory == VoiceCategory.Continue &&
+                voiceCtrl.Phase == PlayableVoiceAndCountdownController.SequencePhase.Idle;
+
+            bool singlePressNormalOk =
+                singleEnteredCountdownOk && lockBlocksAllOk && climaxAlignedToZeroOk &&
+                finishStartedOk && stillLockedDuringFinish && unlockedAfterFinishOk &&
+                continueNotEarlyOk && continueFiredAt5sOk;
+
+            // 4. Double-Press Cum -> Outburst -> Unlock (Normal scene)
+            voiceCtrl.ResetDiagnosticsAndState(deterministicSeed: 456);
+            faceCtrl.StopVoice();
+            voiceCtrl.NotifyTriggerInputPress(virtualPlayback: true);
+            voiceCtrl.StepSimulation(0.10f, virtualPlayback: true);
+            voiceCtrl.NotifyTriggerInputPress(virtualPlayback: true);
+            bool doubleEnteredCumOk =
+                voiceCtrl.Phase == PlayableVoiceAndCountdownController.SequencePhase.CumBeforeOutburst &&
+                menuCtrl.IsSequenceControlLocked &&
+                !hud.IsVisible &&
+                voiceCtrl.CumPlayCount == 1;
+
+            bool outburstStartedOk = false;
+            bool unlockedAfterOutburstOk = false;
+            for (int i = 0; i < 300; i++) // up to 15s
+            {
+                voiceCtrl.StepSimulation(0.05f, virtualPlayback: true);
+                if (!outburstStartedOk && voiceCtrl.Phase == PlayableVoiceAndCountdownController.SequencePhase.PlayingOutburst)
+                    outburstStartedOk = voiceCtrl.OutburstPlayCount == 1 && voiceCtrl.LastPlayedVoiceCategory == VoiceCategory.Outburst && menuCtrl.IsSequenceControlLocked;
+                if (outburstStartedOk && voiceCtrl.Phase == PlayableVoiceAndCountdownController.SequencePhase.Idle)
+                {
+                    unlockedAfterOutburstOk = !menuCtrl.IsSequenceControlLocked;
+                    break;
+                }
+            }
+            bool doublePressNormalOk = doubleEnteredCumOk && outburstStartedOk && unlockedAfterOutburstOk;
+
+            // 5. Double-Press in Kneel B (NSeries) -> Cum -> N_Outburst -> Unlock
+            menuCtrl.SelectScene(1, applyDefaultMotion: false);
+            voiceCtrl.ResetDiagnosticsAndState(deterministicSeed: 789);
+            faceCtrl.StopVoice();
+            voiceCtrl.TriggerDoublePressOutburst(virtualPlayback: true);
+            bool nOutburstOk = false;
+            bool nUnlockedOk = false;
+            for (int i = 0; i < 240; i++)
+            {
+                voiceCtrl.StepSimulation(0.05f, virtualPlayback: true);
+                if (!nOutburstOk && voiceCtrl.Phase == PlayableVoiceAndCountdownController.SequencePhase.PlayingOutburst)
+                    nOutburstOk = voiceCtrl.LastPlayedVoiceCategory == VoiceCategory.N_Outburst;
+                if (nOutburstOk && voiceCtrl.Phase == PlayableVoiceAndCountdownController.SequencePhase.Idle)
+                {
+                    nUnlockedOk = !menuCtrl.IsSequenceControlLocked;
+                    break;
+                }
+            }
+            bool nSeriesDoubleOk = nOutburstOk && nUnlockedOk;
+
+            // Restore clean canonical state
+            voiceCtrl.ResetDiagnosticsAndState(deterministicSeed: 20261225);
+            faceCtrl.StopVoice();
+            menuCtrl.SetSequenceControlLocked(false);
+            menuCtrl.SetBpm(70f);
+            menuCtrl.SelectScene(2, applyDefaultMotion: false);
+            menuCtrl.SelectMotionSlot(1);
+            faceCtrl.StopVoice();
+
+            bool allVoiceSeqOk =
+                assetsOk &&
+                voiceVolLinkOk &&
+                changeAndNormalOk &&
+                singlePressNormalOk &&
+                doublePressNormalOk &&
+                nSeriesDoubleOk;
+
+            Debug.Log(
+                $"VOICE_SEQ_VERIFY_SUMMARY: ok={allVoiceSeqOk} assets={assetsOk}(cum={voiceCtrl.CumClipCount}) " +
+                $"voiceVolLink={voiceVolLinkOk} changeAndNormal={changeAndNormalOk}(int={intervalRangeOk},zero={normalZeroBpmSilentOk},norm={normalFiredOk},chg={manualChangeOk},chgd={autoChangedOk},nChg={nManualChangeOk},nAuto={nAutoChangeOk},nNorm={nNormalFiredOk}) " +
+                $"singlePress={singlePressNormalOk}(alignErr={Mathf.Abs(climaxStartAtRemaining - climaxDuration):F3}s,hud0={hudVanishedAtZero},lock={lockBlocksAllOk},cont5s={continueFiredAt5sOk}) " +
+                $"doublePress={doublePressNormalOk} nSeriesDouble={nSeriesDoubleOk}");
+
+            return allVoiceSeqOk;
         }
     }
 }

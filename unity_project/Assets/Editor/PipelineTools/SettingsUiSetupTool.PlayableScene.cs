@@ -857,6 +857,7 @@ namespace VRGame.Editor.PipelineTools
             bool autoTransitionTabRuntimeOk = VerifyAutoTransitionRuntimeInScene(menuCtrl, anim);
             bool advancedTabRuntimeOk = VerifyAdvancedSettingsRuntimeInScene(menuCtrl, anim.gameObject);
             bool paizuriAudioRuntimeOk = VerifyPaizuriAudioRuntimeInScene(menuCtrl, anim, anim.gameObject);
+            bool voiceSequenceRuntimeOk = VerifyVoiceAndCountdownRuntimeInScene(menuCtrl, anim.gameObject);
             bool mapStageOk = VerifyModernBedroomMapStage(menuCtrl);
 
             // Verify PC mode places Settings UI large on the left side without TopGripBar
@@ -891,6 +892,7 @@ namespace VRGame.Editor.PipelineTools
                 autoTransitionTabRuntimeOk &&
                 advancedTabRuntimeOk &&
                 paizuriAudioRuntimeOk &&
+                voiceSequenceRuntimeOk &&
                 mapStageOk &&
                 pcLeftLargeUiOk &&
                 hasXrUiInputModule &&
@@ -961,6 +963,7 @@ namespace VRGame.Editor.PipelineTools
                 $"\"autoTransitionTabRuntimeOk\":{(autoTransitionTabRuntimeOk ? "true" : "false")}," +
                 $"\"advancedTabRuntimeOk\":{(advancedTabRuntimeOk ? "true" : "false")}," +
                 $"\"paizuriAudioRuntimeOk\":{(paizuriAudioRuntimeOk ? "true" : "false")}," +
+                $"\"voiceSequenceRuntimeOk\":{(voiceSequenceRuntimeOk ? "true" : "false")}," +
                 $"\"mapStageOk\":{(mapStageOk ? "true" : "false")}," +
                 $"\"xrInputEnabled\":{(xrInputEnabled ? "true" : "false")}," +
                 $"\"mouseInputEnabled\":{(mouseInputEnabled ? "true" : "false")}," +

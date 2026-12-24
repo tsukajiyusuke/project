@@ -1,0 +1,1046 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
+using UnityEngine.XR;
+using VRGame.Lipsync;
+using VRGame.SoftBody;
+using VRGame.UI;
+
+namespace VRProject.Playable
+{
+    /// <summary>
+    /// Playable scene voice, facial-expression event, GPZ_Cum SE, and 10-second Climax Countdown orchestrator.
+    ///
+    /// Rules:
+    ///   - Normal / N_Normal: random non-repeating playback every 20..80s while motion is active
+    ///     (suppressed during transitions, speaking, Cum SE, Climax/Outburst sequences, and 5s Continue wait).
+    ///   - Change / Changed / N_Change:
+    ///     * Manual motion select -> Normal scenes: VoiceCategory.Change; 膝立ち B (NSeries): VoiceCategory.N_Change.
+    ///     * Auto-transition motion switch -> Normal scenes: VoiceCategory.Changed; 膝立ち B (NSeries): VoiceCategory.N_Change.
+    ///   - Single-press (PC Space / VR Trigger):
+    ///     * Locks all motion/scene transitions & BPM changes (manual + AutoTransition).
+    ///     * Starts 10.0s red radial countdown HUD; starts Climax / N_Climax voice at (10 - clipDuration)s
+    ///       so voice finishes right at countdown == 0.0s.
+    ///     * At 0.0s: HUD disappears, plays random GPZ_Cum_01/02.ogg.
+    ///     * Immediately after Cum SE finishes: plays random Finish / N_Finish.
+    ///     * When Finish finishes: unlocks controls; 5.0s later (in Normal scenes), plays random Continue.
+    ///   - Double-press (PC Space x2 / VR Trigger x2 within doubleTapWindowSec):
+    ///     * Locks all motion/scene transitions & BPM changes (manual + AutoTransition).
+    ///     * Immediately plays random GPZ_Cum_01/02.ogg.
+    ///     * Immediately after Cum SE finishes: plays random Outburst / N_Outburst.
+    ///     * When Outburst finishes: unlocks controls.
+    ///   - Live Tab 3 volume linkage:
+    ///     * Voice AudioSource <- MainVolume x VoiceVolume (EffectiveVoiceVolume01)
+    ///     * Cum SE AudioSource <- MainVolume x SeVolume (EffectiveSeVolume01)
+    /// </summary>
+    [DefaultExecutionOrder(12650)]
+    public class PlayableVoiceAndCountdownController : MonoBehaviour
+    {
+        public enum SequencePhase
+        {
+            Idle = 0,
+            CountdownClimax = 1,
+            CumBeforeFinish = 2,
+            PlayingFinish = 3,
+            WaitingForContinue = 4,
+            CumBeforeOutburst = 5,
+            PlayingOutburst = 6
+        }
+
+        private const float OnsetPeakRatioThreshold = 0.10f;
+        private const float OnsetPreRollSec = 0.012f;
+        private const float MinSkipOnsetSec = 0.025f;
+
+        [Header("Scene References")]
+        [SerializeField] private CharacterFaceExpressionController faceController;
+        [SerializeField] private SettingsMenuController menuController;
+        [SerializeField] private AdvancedSettingsController advancedSettings;
+        [SerializeField] private SceneTransitionFader sceneFader;
+        [SerializeField] private MotionTransitionPoseBlender motionPoseBlender;
+        [SerializeField] private SoftBodyBreastController softBody;
+        [SerializeField] private ClimaxCountdownHud countdownHud;
+
+        [Header("Cum SE Clips (GPZ_Cum_01 / GPZ_Cum_02)")]
+        [SerializeField] private AudioClip[] cumClips = Array.Empty<AudioClip>();
+        [Range(0f, 1f)] [SerializeField] private float cumBaseVolume = 0.95f;
+        [Range(0f, 1f)] [SerializeField] private float cumSpatialBlend = 0.55f;
+
+        [Header("Voice & Timing Parameters")]
+        [Min(1f)] [SerializeField] private float normalIntervalMinSec = 20f;
+        [Min(1f)] [SerializeField] private float normalIntervalMaxSec = 80f;
+        [Min(1f)] [SerializeField] private float climaxCountdownSec = 10f;
+        [Min(0.5f)] [SerializeField] private float continueDelayAfterFinishSec = 5f;
+        [Range(0.15f, 0.50f)] [SerializeField] private float doubleTapWindowSec = 0.28f;
+        [Range(0.1f, 5.0f)] [SerializeField] private float minActiveBpm = 1.0f;
+
+        private InputAction _pcTriggerAction;
+        private InputAction _vrTriggerAction;
+        private AudioSource _cumAudioSource;
+        private Transform _cumAudioAnchor;
+
+        private bool _eventsBound;
+        private bool _volumeEventsBound;
+
+        // Sequence & timer state
+        private SequencePhase _phase = SequencePhase.Idle;
+        private float _normalCountdownSec = 30f;
+        private float _pendingSingleTapSec;
+        private bool _pendingTapVirtualPlayback;
+        private float _climaxCountdownRemainingSec;
+        private float _climaxVoiceStartAtRemainingSec;
+        private VoiceClipEntry _scheduledClimaxEntry;
+        private bool _climaxVoiceStarted;
+        private float _cumRemainingSec;
+        private float _continueDelayRemainingSec;
+        private bool _virtualPlaybackMode;
+        private float _voiceGraceAfterPlaySec;
+
+        // Non-repeating shuffle memory
+        private readonly Dictionary<VoiceCategory, int> _lastVoiceIndexByCategory = new Dictionary<VoiceCategory, int>();
+        private int _lastCumClipIdx = -1;
+        private readonly Dictionary<AudioClip, float> _cumOnsetOffsetCache = new Dictionary<AudioClip, float>(4);
+        private System.Random _rng = new System.Random(20261225);
+
+        // Live volumes
+        public float EffectiveVoiceVolume01 { get; private set; } =
+            (AdvancedSettingsController.DefaultMainVolume / 100f) *
+            (AdvancedSettingsController.DefaultVoiceVolume / 100f);
+        public float EffectiveSeVolume01 { get; private set; } =
+            (AdvancedSettingsController.DefaultMainVolume / 100f) *
+            (AdvancedSettingsController.DefaultSeVolume / 100f);
+
+        // Diagnostic & verification telemetry
+        public SequencePhase Phase => _phase;
+        public bool IsControlLockedBySequence =>
+            _phase == SequencePhase.CountdownClimax ||
+            _phase == SequencePhase.CumBeforeFinish ||
+            _phase == SequencePhase.PlayingFinish ||
+            _phase == SequencePhase.CumBeforeOutburst ||
+            _phase == SequencePhase.PlayingOutburst;
+        public float CountdownRemainingSec => _phase == SequencePhase.CountdownClimax ? _climaxCountdownRemainingSec : 0f;
+        public float NormalIntervalRemainingSec => _normalCountdownSec;
+        public float ScheduledClimaxTriggerAtRemainingSec => _climaxVoiceStartAtRemainingSec;
+        public bool ClimaxVoiceStarted => _climaxVoiceStarted;
+        public string LastPlayedVoiceClipId { get; private set; } = string.Empty;
+        public VoiceCategory LastPlayedVoiceCategory { get; private set; } = VoiceCategory.Normal;
+        public string LastPlayedCumClipName { get; private set; } = string.Empty;
+        public int NormalPlayCount { get; private set; }
+        public int ChangePlayCount { get; private set; }
+        public int ChangedPlayCount { get; private set; }
+        public int ClimaxPlayCount { get; private set; }
+        public int CumPlayCount { get; private set; }
+        public int FinishPlayCount { get; private set; }
+        public int ContinuePlayCount { get; private set; }
+        public int OutburstPlayCount { get; private set; }
+        public int CumClipCount => CountValidClips(cumClips);
+        public bool HasCompleteAssets =>
+            CumClipCount == 2 &&
+            faceController != null &&
+            faceController.library != null &&
+            faceController.library.clips != null &&
+            faceController.library.clips.Count >= 35 &&
+            countdownHud != null;
+
+        private void Awake()
+        {
+            ResolveReferencesIfNeeded();
+            EnsureCumAudioSource();
+            PrewarmCumOnsetCache();
+            SetupInputActions();
+            SyncVolumesFromAdvancedSettings();
+            BindEvents();
+            RollNextNormalInterval();
+        }
+
+        private void OnEnable()
+        {
+            ResolveReferencesIfNeeded();
+            EnsureCumAudioSource();
+            SyncVolumesFromAdvancedSettings();
+            BindEvents();
+            _pcTriggerAction?.Enable();
+            _vrTriggerAction?.Enable();
+        }
+
+        private void OnDisable()
+        {
+            _pcTriggerAction?.Disable();
+            _vrTriggerAction?.Disable();
+            UnbindEvents();
+            CancelActiveSequence(releaseLock: true);
+        }
+
+        private void OnDestroy()
+        {
+            UnbindEvents();
+            if (_pcTriggerAction != null)
+            {
+                _pcTriggerAction.performed -= OnPcSpacePerformed;
+                _pcTriggerAction.Dispose();
+                _pcTriggerAction = null;
+            }
+            if (_vrTriggerAction != null)
+            {
+                _vrTriggerAction.performed -= OnVrTriggerPerformed;
+                _vrTriggerAction.Dispose();
+                _vrTriggerAction = null;
+            }
+        }
+
+        private void Update()
+        {
+            if (!Application.isPlaying)
+                return;
+
+            StepSimulation(Time.deltaTime, virtualPlayback: false);
+        }
+
+        public void EditorBindReferences(
+            CharacterFaceExpressionController face,
+            SettingsMenuController menu,
+            AdvancedSettingsController advanced,
+            SceneTransitionFader fader,
+            MotionTransitionPoseBlender blender,
+            SoftBodyBreastController breastController,
+            ClimaxCountdownHud hud)
+        {
+            faceController = face;
+            menuController = menu;
+            advancedSettings = advanced;
+            sceneFader = fader;
+            motionPoseBlender = blender;
+            softBody = breastController;
+            countdownHud = hud;
+        }
+
+        public void EditorAssignCumClips(AudioClip[] clips)
+        {
+            cumClips = clips ?? Array.Empty<AudioClip>();
+        }
+
+        public void ResetDiagnosticsAndState(int deterministicSeed = 0)
+        {
+            ResolveReferencesIfNeeded();
+            BindEvents();
+            if (deterministicSeed > 0)
+                _rng = new System.Random(deterministicSeed);
+
+            CancelActiveSequence(releaseLock: true);
+            NormalPlayCount = 0;
+            ChangePlayCount = 0;
+            ChangedPlayCount = 0;
+            ClimaxPlayCount = 0;
+            CumPlayCount = 0;
+            FinishPlayCount = 0;
+            ContinuePlayCount = 0;
+            OutburstPlayCount = 0;
+            LastPlayedVoiceClipId = string.Empty;
+            LastPlayedCumClipName = string.Empty;
+            _pendingSingleTapSec = 0f;
+            _lastVoiceIndexByCategory.Clear();
+            _lastCumClipIdx = -1;
+            RollNextNormalInterval();
+        }
+
+        public void SetDeterministicSeedForTesting(int seed)
+        {
+            _rng = new System.Random(seed);
+        }
+
+        /// <summary>
+        /// Simulates a PC Space / VR Trigger button press through the single-vs-double tap classifier.
+        /// </summary>
+        public void NotifyTriggerInputPress(bool virtualPlayback = false)
+        {
+            if (IsControlLockedBySequence)
+                return;
+            if (sceneFader != null && sceneFader.IsFading)
+                return;
+
+            if (_pendingSingleTapSec > 0f)
+            {
+                // Second press within double-tap window -> immediate Outburst sequence!
+                _pendingSingleTapSec = 0f;
+                TriggerDoublePressOutburst(virtualPlayback);
+                return;
+            }
+
+            _pendingSingleTapSec = doubleTapWindowSec;
+            _pendingTapVirtualPlayback = virtualPlayback;
+        }
+
+        /// <summary>
+        /// Immediately starts the Single-Press 10-second Climax Countdown -> Cum -> Finish -> (5s) -> Continue sequence.
+        /// </summary>
+        public bool TriggerSinglePressClimax(bool virtualPlayback = false)
+        {
+            if (IsControlLockedBySequence)
+                return false;
+
+            ResolveReferencesIfNeeded();
+            BindEvents();
+            SyncVolumesFromAdvancedSettings();
+
+            _virtualPlaybackMode = virtualPlayback;
+            _pendingSingleTapSec = 0f;
+            _continueDelayRemainingSec = 0f;
+
+            // Lock all motion/scene switching & BPM changes immediately
+            if (menuController != null)
+                menuController.SetSequenceControlLocked(true);
+
+            if (faceController != null)
+            {
+                faceController.StopVoice();
+                faceController.SetExcitedFlag(true);
+            }
+
+            VoiceCategory climaxCat = IsNSeriesActive() ? VoiceCategory.N_Climax : VoiceCategory.Climax;
+            _scheduledClimaxEntry = PickNonRepeatingVoiceEntry(climaxCat);
+            float clipDur = _scheduledClimaxEntry != null ? Mathf.Max(0.1f, _scheduledClimaxEntry.durationSec) : 0f;
+
+            _climaxCountdownRemainingSec = climaxCountdownSec;
+            _climaxVoiceStartAtRemainingSec = Mathf.Clamp(clipDur, 0.05f, climaxCountdownSec);
+            _climaxVoiceStarted = false;
+            _phase = SequencePhase.CountdownClimax;
+
+            if (countdownHud != null)
+                countdownHud.Show(_climaxCountdownRemainingSec, climaxCountdownSec);
+
+            // If clip duration >= 10s, start climax voice immediately at t=0
+            if (_scheduledClimaxEntry != null && _climaxCountdownRemainingSec <= _climaxVoiceStartAtRemainingSec + 0.001f)
+            {
+                StartScheduledClimaxVoice();
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Immediately starts the Double-Press Cum -> Outburst sequence.
+        /// </summary>
+        public bool TriggerDoublePressOutburst(bool virtualPlayback = false)
+        {
+            if (IsControlLockedBySequence)
+                return false;
+
+            ResolveReferencesIfNeeded();
+            BindEvents();
+            SyncVolumesFromAdvancedSettings();
+
+            _virtualPlaybackMode = virtualPlayback;
+            _pendingSingleTapSec = 0f;
+            _continueDelayRemainingSec = 0f;
+
+            if (menuController != null)
+                menuController.SetSequenceControlLocked(true);
+
+            if (countdownHud != null)
+                countdownHud.Hide();
+
+            if (faceController != null)
+            {
+                faceController.StopVoice();
+                faceController.SetExcitedFlag(true);
+            }
+
+            StartCumAudio(virtualPlayback);
+            _phase = SequencePhase.CumBeforeOutburst;
+            return true;
+        }
+
+        /// <summary>
+        /// Deterministic per-frame simulation step. Called from Update() in PlayMode and callable directly
+        /// in EditMode batch verification (pass virtualPlayback=true to step voice/cum clocks headlessly).
+        /// </summary>
+        public void StepSimulation(float dt, bool virtualPlayback = false)
+        {
+            if (dt <= 0f)
+                return;
+
+            ResolveReferencesIfNeeded();
+            BindEvents();
+            SyncVolumesFromAdvancedSettings();
+            UpdateCumAnchorPosition();
+
+            if (_voiceGraceAfterPlaySec > 0f)
+                _voiceGraceAfterPlaySec = Mathf.Max(0f, _voiceGraceAfterPlaySec - dt);
+
+            // 1. Single-tap vs double-tap disambiguation timer
+            if (_pendingSingleTapSec > 0f)
+            {
+                _pendingSingleTapSec -= dt;
+                if (_pendingSingleTapSec <= 0f)
+                {
+                    _pendingSingleTapSec = 0f;
+                    TriggerSinglePressClimax(_pendingTapVirtualPlayback || virtualPlayback);
+                }
+            }
+
+            // 2. Step virtual voice clock in headless tests (PlayMode advances via CharacterFaceExpressionController.LateUpdate)
+            if (virtualPlayback && faceController != null)
+                faceController.StepSimulation(dt);
+
+            // 3. State machine progression
+            switch (_phase)
+            {
+                case SequencePhase.Idle:
+                    StepIdleNormalScheduler(dt, virtualPlayback);
+                    break;
+
+                case SequencePhase.CountdownClimax:
+                    StepCountdownClimax(dt, virtualPlayback);
+                    break;
+
+                case SequencePhase.CumBeforeFinish:
+                    if (HasCumFinished(dt, virtualPlayback))
+                    {
+                        VoiceCategory finishCat = IsNSeriesActive() ? VoiceCategory.N_Finish : VoiceCategory.Finish;
+                        bool played = PlayCategoryVoice(finishCat, virtualPlayback);
+                        if (played)
+                        {
+                            FinishPlayCount++;
+                            _phase = SequencePhase.PlayingFinish;
+                        }
+                        else
+                        {
+                            FinishClimaxSequenceAndUnlock();
+                        }
+                    }
+                    break;
+
+                case SequencePhase.PlayingFinish:
+                    if (_voiceGraceAfterPlaySec <= 0f && !IsFaceSpeaking())
+                    {
+                        FinishClimaxSequenceAndUnlock();
+                    }
+                    break;
+
+                case SequencePhase.WaitingForContinue:
+                    _continueDelayRemainingSec -= dt;
+                    if (_continueDelayRemainingSec <= 0f)
+                    {
+                        _continueDelayRemainingSec = 0f;
+                        if (!IsNSeriesActive() && !IsTransitionOrFading())
+                        {
+                            if (PlayCategoryVoice(VoiceCategory.Continue, virtualPlayback))
+                                ContinuePlayCount++;
+                        }
+                        RollNextNormalInterval();
+                        _phase = SequencePhase.Idle;
+                    }
+                    break;
+
+                case SequencePhase.CumBeforeOutburst:
+                    if (HasCumFinished(dt, virtualPlayback))
+                    {
+                        VoiceCategory outburstCat = IsNSeriesActive() ? VoiceCategory.N_Outburst : VoiceCategory.Outburst;
+                        bool played = PlayCategoryVoice(outburstCat, virtualPlayback);
+                        if (played)
+                        {
+                            OutburstPlayCount++;
+                            _phase = SequencePhase.PlayingOutburst;
+                        }
+                        else
+                        {
+                            FinishOutburstSequenceAndUnlock();
+                        }
+                    }
+                    break;
+
+                case SequencePhase.PlayingOutburst:
+                    if (_voiceGraceAfterPlaySec <= 0f && !IsFaceSpeaking())
+                    {
+                        FinishOutburstSequenceAndUnlock();
+                    }
+                    break;
+            }
+        }
+
+        private void StepIdleNormalScheduler(float dt, bool virtualPlayback)
+        {
+            // Suppress Normal voice when paused (0 BPM), transitioning, fading, or any voice is already speaking
+            if (!IsMotionActivelyPlaying() || IsTransitionOrFading() || IsFaceSpeaking())
+                return;
+
+            _normalCountdownSec -= dt;
+            if (_normalCountdownSec <= 0f)
+            {
+                VoiceCategory normalCat = IsNSeriesActive() ? VoiceCategory.N_Normal : VoiceCategory.Normal;
+                if (PlayCategoryVoice(normalCat, virtualPlayback))
+                    NormalPlayCount++;
+                RollNextNormalInterval();
+            }
+        }
+
+        private void StepCountdownClimax(float dt, bool virtualPlayback)
+        {
+            _climaxCountdownRemainingSec -= dt;
+
+            if (!_climaxVoiceStarted && _scheduledClimaxEntry != null &&
+                _climaxCountdownRemainingSec <= _climaxVoiceStartAtRemainingSec)
+            {
+                StartScheduledClimaxVoice();
+            }
+
+            if (_climaxCountdownRemainingSec > 0f)
+            {
+                if (countdownHud != null)
+                    countdownHud.UpdateCountdown(_climaxCountdownRemainingSec, climaxCountdownSec);
+                return;
+            }
+
+            // Countdown hit 0.0s -> hide red ring cleanly and fire GPZ_Cum SE!
+            _climaxCountdownRemainingSec = 0f;
+            if (countdownHud != null)
+                countdownHud.Hide();
+
+            StartCumAudio(virtualPlayback || _virtualPlaybackMode);
+            _phase = SequencePhase.CumBeforeFinish;
+        }
+
+        private void StartScheduledClimaxVoice()
+        {
+            _climaxVoiceStarted = true;
+            if (_scheduledClimaxEntry == null)
+                return;
+
+            if (PlaySpecificVoiceEntry(_scheduledClimaxEntry, _virtualPlaybackMode))
+                ClimaxPlayCount++;
+        }
+
+        private void FinishClimaxSequenceAndUnlock()
+        {
+            if (menuController != null)
+                menuController.SetSequenceControlLocked(false);
+
+            RollNextNormalInterval();
+
+            if (!IsNSeriesActive())
+            {
+                _continueDelayRemainingSec = continueDelayAfterFinishSec;
+                _phase = SequencePhase.WaitingForContinue;
+            }
+            else
+            {
+                _phase = SequencePhase.Idle;
+            }
+        }
+
+        private void FinishOutburstSequenceAndUnlock()
+        {
+            if (menuController != null)
+                menuController.SetSequenceControlLocked(false);
+
+            RollNextNormalInterval();
+            _phase = SequencePhase.Idle;
+        }
+
+        private void CancelActiveSequence(bool releaseLock)
+        {
+            _phase = SequencePhase.Idle;
+            _pendingSingleTapSec = 0f;
+            _climaxCountdownRemainingSec = 0f;
+            _climaxVoiceStarted = false;
+            _scheduledClimaxEntry = null;
+            _cumRemainingSec = 0f;
+            _continueDelayRemainingSec = 0f;
+
+            if (countdownHud != null)
+                countdownHud.Hide();
+            if (_cumAudioSource != null && _cumAudioSource.isPlaying)
+                _cumAudioSource.Stop();
+            if (releaseLock && menuController != null)
+                menuController.SetSequenceControlLocked(false);
+        }
+
+        private void HandleMotionSelectionTriggered(
+            int motionSlotIndex,
+            SettingsUiSceneCatalog.MotionEntry motion,
+            bool isAutoTransition)
+        {
+            if (IsControlLockedBySequence)
+                return;
+
+            // Cancel any pending 5s Continue wait and reset Normal interval to prevent overlap
+            if (_phase == SequencePhase.WaitingForContinue)
+            {
+                _continueDelayRemainingSec = 0f;
+                _phase = SequencePhase.Idle;
+            }
+            RollNextNormalInterval();
+
+            VoiceCategory cat;
+            if (IsNSeriesActive())
+            {
+                // 膝立ち B では手動・自動遷移とも N 系 change を再生
+                cat = VoiceCategory.N_Change;
+            }
+            else
+            {
+                cat = isAutoTransition ? VoiceCategory.Changed : VoiceCategory.Change;
+            }
+
+            bool virtualMode = !Application.isPlaying;
+            if (PlayCategoryVoice(cat, virtualMode))
+            {
+                if (cat == VoiceCategory.Changed)
+                    ChangedPlayCount++;
+                else
+                    ChangePlayCount++;
+            }
+        }
+
+        private void HandleSceneChanged(int sceneIndex, SettingsUiSceneCatalog.SceneEntry scene)
+        {
+            if (IsControlLockedBySequence)
+                return;
+
+            if (_phase == SequencePhase.WaitingForContinue)
+            {
+                _continueDelayRemainingSec = 0f;
+                _phase = SequencePhase.Idle;
+            }
+            RollNextNormalInterval();
+        }
+
+        private void StartCumAudio(bool virtualPlayback)
+        {
+            EnsureCumAudioSource();
+            AudioClip clip = PickNonRepeatingCumClip();
+            CumPlayCount++;
+            LastPlayedCumClipName = clip != null ? clip.name : string.Empty;
+
+            if (clip == null)
+            {
+                _cumRemainingSec = 0f;
+                return;
+            }
+
+            float startOffset = ResolveCumOnsetOffsetSec(clip);
+            _cumRemainingSec = Mathf.Max(0.25f, clip.length - startOffset);
+
+            if (!virtualPlayback && Application.isPlaying && _cumAudioSource != null)
+            {
+                _cumAudioSource.Stop();
+                _cumAudioSource.clip = clip;
+                _cumAudioSource.volume = Mathf.Clamp01(cumBaseVolume * EffectiveSeVolume01);
+                _cumAudioSource.pitch = 1f;
+                _cumAudioSource.time = Mathf.Clamp(startOffset, 0f, Mathf.Max(0f, clip.length - 0.05f));
+                _cumAudioSource.Play();
+            }
+        }
+
+        private bool HasCumFinished(float dt, bool virtualPlayback)
+        {
+            _cumRemainingSec -= dt;
+            if (virtualPlayback || !Application.isPlaying || _cumAudioSource == null)
+                return _cumRemainingSec <= 0f;
+
+            return !_cumAudioSource.isPlaying || _cumRemainingSec <= -0.15f;
+        }
+
+        private bool PlayCategoryVoice(VoiceCategory category, bool virtualPlayback)
+        {
+            VoiceClipEntry entry = PickNonRepeatingVoiceEntry(category);
+            return PlaySpecificVoiceEntry(entry, virtualPlayback);
+        }
+
+        private bool PlaySpecificVoiceEntry(VoiceClipEntry entry, bool virtualPlayback)
+        {
+            if (entry == null || faceController == null)
+                return false;
+
+            ApplyVoiceVolumeToFaceAudioSource();
+            bool ok = (virtualPlayback || !Application.isPlaying)
+                ? faceController.StartVirtualClip(entry.clipId)
+                : faceController.PlayClip(entry.clipId, interrupt: true);
+
+            if (ok)
+            {
+                LastPlayedVoiceClipId = entry.clipId;
+                LastPlayedVoiceCategory = entry.category;
+                _voiceGraceAfterPlaySec = 0.05f;
+            }
+            return ok;
+        }
+
+        private VoiceClipEntry PickNonRepeatingVoiceEntry(VoiceCategory category)
+        {
+            if (faceController == null || faceController.library == null)
+                return null;
+
+            List<VoiceClipEntry> candidates = faceController.library.GetClipsByCategory(category);
+            if (candidates == null || candidates.Count == 0)
+                return null;
+
+            if (candidates.Count == 1)
+            {
+                _lastVoiceIndexByCategory[category] = 0;
+                return candidates[0];
+            }
+
+            _lastVoiceIndexByCategory.TryGetValue(category, out int lastIdx);
+            if (!_lastVoiceIndexByCategory.ContainsKey(category))
+                lastIdx = -1;
+
+            int chosen = _rng.Next(0, candidates.Count);
+            if (chosen == lastIdx)
+                chosen = (chosen + 1 + _rng.Next(0, candidates.Count - 1)) % candidates.Count;
+
+            _lastVoiceIndexByCategory[category] = chosen;
+            return candidates[chosen];
+        }
+
+        private AudioClip PickNonRepeatingCumClip()
+        {
+            if (cumClips == null || cumClips.Length == 0)
+                return null;
+
+            int valid = CountValidClips(cumClips);
+            if (valid == 0)
+                return null;
+
+            if (valid == 1)
+            {
+                for (int i = 0; i < cumClips.Length; i++)
+                {
+                    if (cumClips[i] != null)
+                    {
+                        _lastCumClipIdx = i;
+                        return cumClips[i];
+                    }
+                }
+            }
+
+            for (int attempt = 0; attempt < 6; attempt++)
+            {
+                int idx = _rng.Next(0, cumClips.Length);
+                if (cumClips[idx] != null && idx != _lastCumClipIdx)
+                {
+                    _lastCumClipIdx = idx;
+                    return cumClips[idx];
+                }
+            }
+
+            for (int i = 0; i < cumClips.Length; i++)
+            {
+                int idx = (Mathf.Max(0, _lastCumClipIdx) + 1 + i) % cumClips.Length;
+                if (cumClips[idx] != null)
+                {
+                    _lastCumClipIdx = idx;
+                    return cumClips[idx];
+                }
+            }
+            return null;
+        }
+
+        private bool IsNSeriesActive()
+        {
+            if (faceController != null)
+                return faceController.SceneMode == ExpressionSceneMode.NSeries;
+            if (menuController != null && menuController.Catalog != null &&
+                menuController.ActiveSceneIndex >= 0 && menuController.ActiveSceneIndex < menuController.Catalog.scenes.Length)
+            {
+                var sc = menuController.Catalog.scenes[menuController.ActiveSceneIndex];
+                return sc != null && sc.expressionSceneMode == ExpressionSceneMode.NSeries;
+            }
+            return false;
+        }
+
+        private bool IsMotionActivelyPlaying()
+        {
+            if (menuController == null)
+                return false;
+            return menuController.CurrentBpm >= minActiveBpm && menuController.CurrentMotionSpeed > 0.001f;
+        }
+
+        private bool IsTransitionOrFading()
+        {
+            if (sceneFader != null && (sceneFader.IsFading || sceneFader.CurrentAlpha > 0.05f))
+                return true;
+            if (motionPoseBlender != null && motionPoseBlender.IsBlending)
+                return true;
+            return false;
+        }
+
+        private bool IsFaceSpeaking()
+        {
+            return faceController != null && faceController.IsSpeaking;
+        }
+
+        private void RollNextNormalInterval()
+        {
+            float lo = Mathf.Min(normalIntervalMinSec, normalIntervalMaxSec);
+            float hi = Mathf.Max(normalIntervalMinSec, normalIntervalMaxSec);
+            _normalCountdownSec = lo + (float)_rng.NextDouble() * (hi - lo);
+        }
+
+        private void SetupInputActions()
+        {
+            if (_pcTriggerAction == null)
+            {
+                _pcTriggerAction = new InputAction("ClimaxTriggerPC", InputActionType.Button);
+                _pcTriggerAction.AddBinding("<Keyboard>/space");
+                _pcTriggerAction.performed += OnPcSpacePerformed;
+            }
+
+            if (_vrTriggerAction == null)
+            {
+                _vrTriggerAction = new InputAction("ClimaxTriggerVR", InputActionType.Button);
+                _vrTriggerAction.AddBinding("<XRController>{RightHand}/triggerPressed");
+                _vrTriggerAction.AddBinding("<XRController>{LeftHand}/triggerPressed");
+                _vrTriggerAction.performed += OnVrTriggerPerformed;
+            }
+        }
+
+        private void OnPcSpacePerformed(InputAction.CallbackContext ctx)
+        {
+            if (!ctx.performed || !isActiveAndEnabled)
+                return;
+
+            // Prevent Space from re-submitting a previously focused Settings UI Button
+            if (EventSystem.current != null && EventSystem.current.currentSelectedGameObject != null)
+                EventSystem.current.SetSelectedGameObject(null);
+
+            NotifyTriggerInputPress(virtualPlayback: false);
+        }
+
+        private void OnVrTriggerPerformed(InputAction.CallbackContext ctx)
+        {
+            if (!ctx.performed || !isActiveAndEnabled)
+                return;
+
+            // Ignore VR trigger clicks directed at the SettingsMenuUI canvas so UI buttons still work cleanly
+            if (XRSettings.isDeviceActive && IsVrPointerOverSettingsUi())
+                return;
+
+            NotifyTriggerInputPress(virtualPlayback: false);
+        }
+
+        private bool IsVrPointerOverSettingsUi()
+        {
+            if (EventSystem.current == null)
+                return false;
+
+            if (menuController != null)
+            {
+                var inputPlace = menuController.GetComponent<SettingsMenuInputAndPlacement>();
+                if (inputPlace != null && !inputPlace.IsOpen)
+                    return false;
+            }
+
+            return EventSystem.current.IsPointerOverGameObject();
+        }
+
+        private void EnsureCumAudioSource()
+        {
+            if (_cumAudioAnchor == null)
+            {
+                Transform existing = transform.Find("CumAudioAnchor");
+                if (existing != null)
+                {
+                    _cumAudioAnchor = existing;
+                }
+                else
+                {
+                    var go = new GameObject("CumAudioAnchor");
+                    go.transform.SetParent(transform, worldPositionStays: false);
+                    _cumAudioAnchor = go.transform;
+                }
+            }
+
+            if (_cumAudioSource == null)
+            {
+                _cumAudioSource = _cumAudioAnchor.GetComponent<AudioSource>();
+                if (_cumAudioSource == null)
+                    _cumAudioSource = _cumAudioAnchor.gameObject.AddComponent<AudioSource>();
+                _cumAudioSource.playOnAwake = false;
+                _cumAudioSource.loop = false;
+                _cumAudioSource.spatialBlend = cumSpatialBlend;
+                _cumAudioSource.rolloffMode = AudioRolloffMode.Logarithmic;
+                _cumAudioSource.minDistance = 0.35f;
+                _cumAudioSource.maxDistance = 3.5f;
+                _cumAudioSource.dopplerLevel = 0f;
+            }
+        }
+
+        private void UpdateCumAnchorPosition()
+        {
+            if (_cumAudioAnchor == null)
+                return;
+
+            if (softBody != null && softBody.breastLeft != null && softBody.breastRight != null)
+                _cumAudioAnchor.position = 0.5f * (softBody.breastLeft.position + softBody.breastRight.position);
+            else
+                _cumAudioAnchor.position = transform.position + Vector3.up * 0.9f;
+        }
+
+        private void ResolveReferencesIfNeeded()
+        {
+            if (faceController == null)
+                faceController = GetComponent<CharacterFaceExpressionController>() ?? GetComponentInChildren<CharacterFaceExpressionController>(true);
+            if (softBody == null)
+                softBody = GetComponent<SoftBodyBreastController>() ?? GetComponentInChildren<SoftBodyBreastController>(true);
+            if (motionPoseBlender == null)
+                motionPoseBlender = GetComponent<MotionTransitionPoseBlender>() ?? FindFirstObjectByType<MotionTransitionPoseBlender>(FindObjectsInactive.Include);
+            if (menuController == null)
+                menuController = FindFirstObjectByType<SettingsMenuController>(FindObjectsInactive.Include);
+            if (advancedSettings == null)
+                advancedSettings = menuController != null
+                    ? menuController.AdvancedSettings ?? menuController.GetComponent<AdvancedSettingsController>()
+                    : FindFirstObjectByType<AdvancedSettingsController>(FindObjectsInactive.Include);
+            if (sceneFader == null)
+                sceneFader = menuController != null && menuController.SceneFader != null
+                    ? menuController.SceneFader
+                    : FindFirstObjectByType<SceneTransitionFader>(FindObjectsInactive.Include);
+            if (countdownHud == null)
+                countdownHud = FindFirstObjectByType<ClimaxCountdownHud>(FindObjectsInactive.Include);
+        }
+
+        private void BindEvents()
+        {
+            if (!_eventsBound && menuController != null)
+            {
+                menuController.OnMotionSelectionTriggered += HandleMotionSelectionTriggered;
+                menuController.OnSceneChanged += HandleSceneChanged;
+                _eventsBound = true;
+            }
+
+            if (!_volumeEventsBound && advancedSettings != null)
+            {
+                advancedSettings.OnEffectiveVoiceVolumeChanged += HandleEffectiveVoiceVolumeChanged;
+                advancedSettings.OnEffectiveSeVolumeChanged += HandleEffectiveSeVolumeChanged;
+                _volumeEventsBound = true;
+            }
+        }
+
+        private void UnbindEvents()
+        {
+            if (_eventsBound && menuController != null)
+            {
+                menuController.OnMotionSelectionTriggered -= HandleMotionSelectionTriggered;
+                menuController.OnSceneChanged -= HandleSceneChanged;
+            }
+            _eventsBound = false;
+
+            if (_volumeEventsBound && advancedSettings != null)
+            {
+                advancedSettings.OnEffectiveVoiceVolumeChanged -= HandleEffectiveVoiceVolumeChanged;
+                advancedSettings.OnEffectiveSeVolumeChanged -= HandleEffectiveSeVolumeChanged;
+            }
+            _volumeEventsBound = false;
+        }
+
+        private void SyncVolumesFromAdvancedSettings()
+        {
+            if (advancedSettings == null)
+                return;
+
+            float voiceTarget = advancedSettings.EffectiveVoiceVolume01;
+            if (Mathf.Abs(EffectiveVoiceVolume01 - voiceTarget) > 1e-4f)
+            {
+                EffectiveVoiceVolume01 = voiceTarget;
+                ApplyVoiceVolumeToFaceAudioSource();
+            }
+
+            float seTarget = advancedSettings.EffectiveSeVolume01;
+            if (Mathf.Abs(EffectiveSeVolume01 - seTarget) > 1e-4f)
+            {
+                EffectiveSeVolume01 = seTarget;
+                ApplySeVolumeToCumAudioSource();
+            }
+        }
+
+        private void HandleEffectiveVoiceVolumeChanged(float gain01)
+        {
+            EffectiveVoiceVolume01 = Mathf.Clamp01(gain01);
+            ApplyVoiceVolumeToFaceAudioSource();
+        }
+
+        private void HandleEffectiveSeVolumeChanged(float gain01)
+        {
+            EffectiveSeVolume01 = Mathf.Clamp01(gain01);
+            ApplySeVolumeToCumAudioSource();
+        }
+
+        private void ApplyVoiceVolumeToFaceAudioSource()
+        {
+            if (faceController != null && faceController.voiceAudioSource != null)
+                faceController.voiceAudioSource.volume = EffectiveVoiceVolume01;
+        }
+
+        private void ApplySeVolumeToCumAudioSource()
+        {
+            if (_cumAudioSource != null)
+                _cumAudioSource.volume = Mathf.Clamp01(cumBaseVolume * EffectiveSeVolume01);
+        }
+
+        private void PrewarmCumOnsetCache()
+        {
+            if (cumClips == null) return;
+            for (int i = 0; i < cumClips.Length; i++)
+                if (cumClips[i] != null)
+                    ResolveCumOnsetOffsetSec(cumClips[i]);
+        }
+
+        public float ResolveCumOnsetOffsetSec(AudioClip clip)
+        {
+            if (clip == null) return 0f;
+            if (_cumOnsetOffsetCache.TryGetValue(clip, out float cached))
+                return cached;
+            float offset = ComputeLeadingSilenceOffsetSec(clip);
+            _cumOnsetOffsetCache[clip] = offset;
+            return offset;
+        }
+
+        private static float ComputeLeadingSilenceOffsetSec(AudioClip clip)
+        {
+            if (clip == null || clip.samples <= 0 || clip.channels <= 0 || clip.frequency <= 0)
+                return 0f;
+            if (clip.loadState == AudioDataLoadState.Unloaded)
+                clip.LoadAudioData();
+            if (clip.loadState != AudioDataLoadState.Loaded)
+                return 0f;
+
+            float[] data = new float[clip.samples * clip.channels];
+            if (!clip.GetData(data, 0))
+                return 0f;
+
+            float peak = 0f;
+            for (int i = 0; i < data.Length; i++)
+            {
+                float a = Mathf.Abs(data[i]);
+                if (a > peak) peak = a;
+            }
+            if (peak < 1e-4f) return 0f;
+
+            float threshold = peak * OnsetPeakRatioThreshold;
+            int firstIdx = -1;
+            for (int i = 0; i < data.Length; i++)
+            {
+                if (Mathf.Abs(data[i]) >= threshold)
+                {
+                    firstIdx = i / clip.channels;
+                    break;
+                }
+            }
+            if (firstIdx <= 0) return 0f;
+
+            float onsetSec = firstIdx / (float)clip.frequency;
+            if (onsetSec < MinSkipOnsetSec) return 0f;
+            return Mathf.Clamp(onsetSec - OnsetPreRollSec, 0f, Mathf.Max(0f, clip.length - 0.10f));
+        }
+
+        private static int CountValidClips(AudioClip[] clips)
+        {
+            if (clips == null) return 0;
+            int n = 0;
+            for (int i = 0; i < clips.Length; i++)
+                if (clips[i] != null) n++;
+            return n;
+        }
+    }
+}

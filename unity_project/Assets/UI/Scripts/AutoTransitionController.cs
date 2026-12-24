@@ -539,6 +539,8 @@ namespace VRGame.UI
         {
             if (!autoTransitionEnabled || deltaTime < 0f)
                 return;
+            if (menuController != null && menuController.IsSequenceControlLocked)
+                return;
 
             ScenePlaylistState st = GetActiveScenePlaylist();
             if (st == null || st.items.Count == 0)

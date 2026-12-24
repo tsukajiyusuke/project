@@ -240,7 +240,9 @@ namespace VRGame.UI
         public int VoiceVolumePercent { get; private set; } = DefaultVoiceVolume;
         public int SeVolumePercent { get; private set; } = DefaultSeVolume;
         public int EnvVolumePercent { get; private set; } = DefaultEnvVolume;
+        public float EffectiveVoiceVolume01 => Mathf.Clamp01((MainVolumePercent / 100f) * (VoiceVolumePercent / 100f));
         public float EffectiveSeVolume01 => Mathf.Clamp01((MainVolumePercent / 100f) * (SeVolumePercent / 100f));
+        public event Action<float> OnEffectiveVoiceVolumeChanged;
         public event Action<float> OnEffectiveSeVolumeChanged;
         public bool IsDeviceConnected { get; private set; }
         public bool IsDeviceRunning { get; private set; }
@@ -513,6 +515,7 @@ namespace VRGame.UI
         {
             MainVolumePercent = Mathf.Clamp(percent, 0, 100);
             RefreshVolumeRowVisual(mainVolumeRow, MainVolumePercent);
+            NotifyEffectiveVoiceVolumeChanged();
             NotifyEffectiveSeVolumeChanged();
         }
 
@@ -520,6 +523,7 @@ namespace VRGame.UI
         {
             VoiceVolumePercent = Mathf.Clamp(percent, 0, 100);
             RefreshVolumeRowVisual(voiceVolumeRow, VoiceVolumePercent);
+            NotifyEffectiveVoiceVolumeChanged();
         }
 
         public void SetSeVolumePercent(int percent)
@@ -533,6 +537,11 @@ namespace VRGame.UI
         {
             EnvVolumePercent = Mathf.Clamp(percent, 0, 100);
             RefreshVolumeRowVisual(envVolumeRow, EnvVolumePercent);
+        }
+
+        private void NotifyEffectiveVoiceVolumeChanged()
+        {
+            OnEffectiveVoiceVolumeChanged?.Invoke(EffectiveVoiceVolume01);
         }
 
         private void NotifyEffectiveSeVolumeChanged()
@@ -655,6 +664,7 @@ namespace VRGame.UI
             ApplyEyeGazeToCharacter(snapImmediate: !Application.isPlaying);
             ApplyBrightnessToScene();
             ApplyShaderQualityToScene();
+            NotifyEffectiveVoiceVolumeChanged();
             NotifyEffectiveSeVolumeChanged();
         }
 
