@@ -301,7 +301,7 @@ namespace VRGame.Editor.PipelineTools
                         SettingsUiSceneCatalog.MotionEntry motionEntry = sceneEntry.motions[m];
                         menuCtrl.SelectMotionSlot(m);
 
-                        // --- 70 BPM (< 100 BPM -> In + Out, zero Smash) ---
+                        // --- 70 BPM (< 100 BPM) ---
                         menuCtrl.SetBpm(70f);
                         // Brief settle so state transition & partner rig initialize cleanly
                         for (int w = 0; w < 6; w++) StepFullFrame();
@@ -309,14 +309,39 @@ namespace VRGame.Editor.PipelineTools
                         for (int f = 0; f < 75; f++) // 2.50s (~2.9 strokes at 70 BPM)
                             StepFullFrame();
 
+                        var motionMode = audioCtrl.ActiveMotionAudioMode;
                         bool slideOk70 = audioCtrl.EnableSlideLoop ? audioCtrl.IsSlideActive : !audioCtrl.IsSlideActive;
-                        bool ok70 =
-                            audioCtrl.InPlayCount >= 1 &&
-                            audioCtrl.OutPlayCount >= 1 &&
-                            audioCtrl.SmashPlayCount == 0 &&
-                            slideOk70;
+                        bool ok70;
+                        if (motionMode == PaizuriMotionAudioController.MotionAudioMode.OutOnly)
+                        {
+                            ok70 =
+                                audioCtrl.InPlayCount == 0 &&
+                                audioCtrl.SmashPlayCount == 0 &&
+                                audioCtrl.OutPlayCount >= 2 &&
+                                slideOk70;
+                        }
+                        else if (motionMode == PaizuriMotionAudioController.MotionAudioMode.LateralTwist)
+                        {
+                            ok70 =
+                                audioCtrl.LastTriggerMode == PaizuriMotionAudioController.TriggerSourceMode.PhysicalLateralTwist &&
+                                audioCtrl.InPlayCount >= 2 &&
+                                audioCtrl.OutPlayCount >= 2 &&
+                                audioCtrl.SmashPlayCount == 0 &&
+                                audioCtrl.LastOutTriggerNorm >= 0.35f &&
+                                audioCtrl.LastOutTriggerNorm <= 0.65f &&
+                                slideOk70;
+                        }
+                        else
+                        {
+                            ok70 =
+                                audioCtrl.InPlayCount >= 1 &&
+                                audioCtrl.OutPlayCount >= 1 &&
+                                audioCtrl.SmashPlayCount == 0 &&
+                                slideOk70;
+                        }
                         if (ok70) states70Passed++;
-                        if (audioCtrl.LastTriggerMode == PaizuriMotionAudioController.TriggerSourceMode.PhysicalDepth)
+                        if (audioCtrl.LastTriggerMode == PaizuriMotionAudioController.TriggerSourceMode.PhysicalDepth ||
+                            audioCtrl.LastTriggerMode == PaizuriMotionAudioController.TriggerSourceMode.PhysicalLateralTwist)
                             physicalStates70++;
 
                         int in70 = audioCtrl.InPlayCount;
@@ -325,8 +350,8 @@ namespace VRGame.Editor.PipelineTools
                         float spanMm70 = audioCtrl.LastDepthSpanMeters * 1000f;
                         var mode70 = audioCtrl.LastTriggerMode;
 
-                        // Low-speed 30 BPM apex-accuracy verification on default Lap M2 (2.0s/stroke)
-                        if (s == 2 && m == 1)
+                        // Low-speed 30 BPM apex-accuracy verification on Standard Lap M3 (s=2, m=2)
+                        if (s == 2 && m == 2)
                         {
                             menuCtrl.SetBpm(30f);
                             audioCtrl.ResetDiagnosticsAndTracking(stopAudio: true);
@@ -344,22 +369,43 @@ namespace VRGame.Editor.PipelineTools
                                 $"onsetCompOk={inOnsetCompOk}(inSkipMs=[{minInOffsetMs:F1},{maxInOffsetMs:F1}])");
                         }
 
-                        // --- 120 BPM (>= 100 BPM -> Smash + Out, zero In) ---
+                        // --- 120 BPM (>= 100 BPM) ---
                         menuCtrl.SetBpm(120f);
                         audioCtrl.ResetDiagnosticsAndTracking(stopAudio: true);
                         for (int f = 0; f < 48; f++) // 1.60s (~3.2 strokes at 120 BPM)
                             StepFullFrame();
 
                         bool slideOk120 = audioCtrl.EnableSlideLoop ? audioCtrl.IsSlideActive : !audioCtrl.IsSlideActive;
-                        bool ok120 =
-                            audioCtrl.SmashPlayCount >= 1 &&
-                            audioCtrl.InPlayCount == 0 &&
-                            audioCtrl.OutPlayCount >= 1 &&
-                            slideOk120;
+                        bool ok120;
+                        if (motionMode == PaizuriMotionAudioController.MotionAudioMode.OutOnly)
+                        {
+                            ok120 =
+                                audioCtrl.InPlayCount == 0 &&
+                                audioCtrl.SmashPlayCount == 0 &&
+                                audioCtrl.OutPlayCount >= 2 &&
+                                slideOk120;
+                        }
+                        else if (motionMode == PaizuriMotionAudioController.MotionAudioMode.LateralTwist)
+                        {
+                            ok120 =
+                                audioCtrl.LastTriggerMode == PaizuriMotionAudioController.TriggerSourceMode.PhysicalLateralTwist &&
+                                audioCtrl.SmashPlayCount >= 2 &&
+                                audioCtrl.InPlayCount == 0 &&
+                                audioCtrl.OutPlayCount >= 2 &&
+                                slideOk120;
+                        }
+                        else
+                        {
+                            ok120 =
+                                audioCtrl.SmashPlayCount >= 1 &&
+                                audioCtrl.InPlayCount == 0 &&
+                                audioCtrl.OutPlayCount >= 1 &&
+                                slideOk120;
+                        }
                         if (ok120) states120Passed++;
 
                         Debug.Log(
-                            $"PAIZURI_SE_STATE: scene={sceneEntry.sceneId} slot={m}(M{motionEntry.motionIndex}) " +
+                            $"PAIZURI_SE_STATE: scene={sceneEntry.sceneId} slot={m}(M{motionEntry.motionIndex}) rule={motionMode} " +
                             $"70BPM(ok={ok70},mode={mode70},span={spanMm70:F1}mm,in={in70},out={out70},smash={smash70}) " +
                             $"120BPM(ok={ok120},in={audioCtrl.InPlayCount},out={audioCtrl.OutPlayCount},smash={audioCtrl.SmashPlayCount})");
                     }

@@ -29,7 +29,15 @@ namespace VRProject.Playable
         {
             Idle = 0,
             PhysicalDepth = 1,
-            BpmCadenceFallback = 2
+            BpmCadenceFallback = 2,
+            PhysicalLateralTwist = 3
+        }
+
+        public enum MotionAudioMode
+        {
+            Standard = 0,
+            OutOnly = 1,
+            LateralTwist = 2
         }
 
         private const int OneShotPoolSize = 3;
@@ -99,6 +107,10 @@ namespace VRProject.Playable
         private float _envMax;
         private bool _armedForIn = true;
         private bool _armedForOut;
+        private bool _lateralArmedRight = true;
+        private bool _lateralArmedLeft = true;
+        private bool _lateralArmedCenter;
+        private float _prevLateralNorm = 0.5f;
         private float _timeSinceLastPeak = 10f;
         private float _timeSinceLastValley = 10f;
         private float _timeSinceMotionStart;
@@ -139,6 +151,7 @@ namespace VRProject.Playable
         public float CurrentSlideOutputVolume => _slideSource != null ? _slideSource.volume : (_slideEnvelope01 * slideBaseVolume * EffectiveSeVolume01);
         public float LastDepthSpanMeters => _hasDepthSample ? Mathf.Max(0f, _envMax - _envMin) : 0f;
         public TriggerSourceMode LastTriggerMode { get; private set; } = TriggerSourceMode.Idle;
+        public MotionAudioMode ActiveMotionAudioMode { get; private set; } = MotionAudioMode.Standard;
         public SeSlot LastPlayedSlot { get; private set; } = SeSlot.None;
         public string LastPlayedClipName { get; private set; } = string.Empty;
         public float LastInTriggerNorm { get; private set; } = -1f;
@@ -298,9 +311,19 @@ namespace VRProject.Playable
             }
 
             float strokePeriodSec = 60f / Mathf.Max(1f, bpm);
+            bool useSmash = bpm >= smashBpmThreshold;
+            MotionAudioMode audioMode = ResolveActiveMotionAudioMode();
+            ActiveMotionAudioMode = audioMode;
+
+            if (audioMode == MotionAudioMode.LateralTwist)
+            {
+                EvaluateLateralTwistStep(dt, bpm, strokePeriodSec, useSmash, allowAudioPlayback);
+                return;
+            }
+
+            bool peakUsesOut = audioMode == MotionAudioMode.OutOnly;
             float minPeakToPeakSec = Mathf.Clamp(strokePeriodSec * 0.65f, 0.24f, 4.00f);
             float minHalfStrokeGapSec = Mathf.Clamp(strokePeriodSec * 0.22f, 0.09f, 1.20f);
-            bool useSmash = bpm >= smashBpmThreshold;
 
             bool hasLiveDepth = TrySampleUnclampedInsertDepth(out float rawDepth);
             if (hasLiveDepth)
@@ -349,7 +372,10 @@ namespace VRProject.Playable
                         _timeSinceLastValley >= minHalfStrokeGapSec)
                     {
                         LastInTriggerNorm = norm;
-                        TriggerStrokePeak(useSmash, allowAudioPlayback);
+                        if (peakUsesOut)
+                            TriggerStrokeValley(allowAudioPlayback);
+                        else
+                            TriggerStrokePeak(useSmash, allowAudioPlayback);
                         _armedForIn = false;
                         _armedForOut = true;
                         _timeSinceLastPeak = 0f;
@@ -387,7 +413,10 @@ namespace VRProject.Playable
 
                 if (prevPhase < 0.5f && _fallbackPhase01 >= 0.5f && _timeSinceLastPeak >= minPeakToPeakSec)
                 {
-                    TriggerStrokePeak(useSmash, allowAudioPlayback);
+                    if (peakUsesOut)
+                        TriggerStrokeValley(allowAudioPlayback);
+                    else
+                        TriggerStrokePeak(useSmash, allowAudioPlayback);
                     _timeSinceLastPeak = 0f;
                 }
                 if (_fallbackPhase01 >= 1.0f)
@@ -400,6 +429,191 @@ namespace VRProject.Playable
                     }
                 }
             }
+        }
+
+        /// <summary>
+        /// Evaluates Left <-> Right lateral twist motion (e.g. Scene_AllFours Motion 2):
+        ///   - Right-to-Left / Left-to-Right turnaround apex -> In (or Smash at >= smashBpmThreshold)
+        ///   - Passing through lateral center (norm crossing 0.5) -> Out
+        /// </summary>
+        private void EvaluateLateralTwistStep(float dt, float bpm, float strokePeriodSec, bool useSmash, bool allowAudioPlayback)
+        {
+            float minTurnGapSec = Mathf.Clamp(strokePeriodSec * 0.30f, 0.12f, 2.00f);
+            float minCenterGapSec = Mathf.Clamp(strokePeriodSec * 0.30f, 0.12f, 2.00f);
+            float minCrossAfterTurnSec = Mathf.Clamp(strokePeriodSec * 0.10f, 0.05f, 0.60f);
+
+            bool hasLateral = TrySampleLateralCleavageOffset(out float rawLat);
+            if (hasLateral)
+            {
+                float windowSpanSec = Mathf.Clamp(strokePeriodSec * 1.45f, 0.90f, 6.0f);
+                if (!_hasDepthSample)
+                {
+                    _hasDepthSample = true;
+                    _depthSmooth = rawLat;
+                    _prevDepthSmooth = rawLat;
+                    _prevVel = 0f;
+                    _prevLateralNorm = 0.5f;
+                    ClearDepthWindow();
+                    PushDepthWindowSample(_simClockSec, rawLat, windowSpanSec);
+                    _envMin = rawLat;
+                    _envMax = rawLat;
+                }
+                else
+                {
+                    float alpha = 1f - Mathf.Exp(-dt / 0.018f);
+                    _prevDepthSmooth = _depthSmooth;
+                    _depthSmooth = Mathf.Lerp(_depthSmooth, rawLat, alpha);
+
+                    float minSampleStep = Mathf.Max(0.015f, windowSpanSec / (DepthWindowCapacity - 8));
+                    if (_simClockSec - _lastWinPushSec >= minSampleStep)
+                        PushDepthWindowSample(_simClockSec, _depthSmooth, windowSpanSec);
+                    ComputeDepthWindowMinMax(_simClockSec, windowSpanSec, _depthSmooth, out _envMin, out _envMax);
+                }
+
+                float span = _envMax - _envMin;
+                if (span >= minPhysicalSpanMeters)
+                {
+                    LastTriggerMode = TriggerSourceMode.PhysicalLateralTwist;
+                    float norm = Mathf.Clamp01((_depthSmooth - _envMin) / span);
+                    float vel = (_depthSmooth - _prevDepthSmooth) / Mathf.Max(dt, 1e-4f);
+                    float velDeadband = Mathf.Max(0.0002f, (span / Mathf.Max(strokePeriodSec, 0.4f)) * 0.03f);
+
+                    if (norm <= 0.45f) _lateralArmedRight = true;
+                    if (norm >= 0.55f) _lateralArmedLeft = true;
+
+                    bool rightTurn = _lateralArmedRight &&
+                        ((_prevVel > velDeadband && vel <= velDeadband && norm >= 0.68f) ||
+                         (norm >= 0.96f && Mathf.Abs(vel) <= velDeadband * 2.5f && _timeSinceLastPeak >= strokePeriodSec * 0.42f));
+                    bool leftTurn = _lateralArmedLeft &&
+                        ((_prevVel < -velDeadband && vel >= -velDeadband && norm <= 0.32f) ||
+                         (norm <= 0.04f && Mathf.Abs(vel) <= velDeadband * 2.5f && _timeSinceLastPeak >= strokePeriodSec * 0.42f));
+
+                    if ((rightTurn || leftTurn) && _timeSinceLastPeak >= minTurnGapSec)
+                    {
+                        LastInTriggerNorm = rightTurn ? norm : (1f - norm);
+                        TriggerStrokePeak(useSmash, allowAudioPlayback);
+                        if (rightTurn)
+                        {
+                            _lateralArmedRight = false;
+                            _lateralArmedLeft = true;
+                        }
+                        else
+                        {
+                            _lateralArmedLeft = false;
+                            _lateralArmedRight = true;
+                        }
+                        _lateralArmedCenter = true;
+                        _timeSinceLastPeak = 0f;
+                    }
+                    else
+                    {
+                        bool crossedCenter =
+                            (_prevLateralNorm > 0.5f && norm <= 0.5f) ||
+                            (_prevLateralNorm < 0.5f && norm >= 0.5f);
+                        if (_lateralArmedCenter && crossedCenter &&
+                            _timeSinceLastValley >= minCenterGapSec &&
+                            _timeSinceLastPeak >= minCrossAfterTurnSec)
+                        {
+                            LastOutTriggerNorm = norm;
+                            TriggerStrokeValley(allowAudioPlayback);
+                            _lateralArmedCenter = false;
+                            _timeSinceLastValley = 0f;
+                        }
+                    }
+
+                    _prevLateralNorm = norm;
+                    _prevVel = vel;
+                    return;
+                }
+            }
+
+            // Calibrated BPM fallback for lateral twist: turnarounds at 0.25/0.75, center crossings at 0.50/1.00
+            float effectiveFallbackDelay = Mathf.Max(fallbackEngageDelaySec, strokePeriodSec * 0.75f);
+            if (!hasLateral || _timeSinceMotionStart >= effectiveFallbackDelay)
+            {
+                LastTriggerMode = TriggerSourceMode.BpmCadenceFallback;
+                float prevPhase = _fallbackPhase01;
+                _fallbackPhase01 += (bpm / 60f) * dt;
+                float wrapped = _fallbackPhase01 >= 1f ? _fallbackPhase01 - Mathf.Floor(_fallbackPhase01) : _fallbackPhase01;
+
+                bool hitTurn = (prevPhase < 0.25f && _fallbackPhase01 >= 0.25f) || (prevPhase < 0.75f && _fallbackPhase01 >= 0.75f);
+                bool hitCenter = (prevPhase < 0.50f && _fallbackPhase01 >= 0.50f) || _fallbackPhase01 >= 1.0f;
+                if (hitTurn && _timeSinceLastPeak >= minTurnGapSec)
+                {
+                    TriggerStrokePeak(useSmash, allowAudioPlayback);
+                    _timeSinceLastPeak = 0f;
+                }
+                else if (hitCenter && _timeSinceLastValley >= minCenterGapSec)
+                {
+                    TriggerStrokeValley(allowAudioPlayback);
+                    _timeSinceLastValley = 0f;
+                }
+                _fallbackPhase01 = wrapped;
+            }
+        }
+
+        public MotionAudioMode ResolveActiveMotionAudioMode()
+        {
+            if (menuController == null || menuController.Catalog == null || menuController.Catalog.scenes == null)
+                return MotionAudioMode.Standard;
+
+            int sIdx = menuController.ActiveSceneIndex;
+            int mSlot = menuController.ActiveMotionSlotIndex;
+            if (sIdx < 0 || sIdx >= menuController.Catalog.scenes.Length)
+                return MotionAudioMode.Standard;
+
+            var scene = menuController.Catalog.scenes[sIdx];
+            if (scene == null)
+                return MotionAudioMode.Standard;
+
+            string sid = scene.sceneId ?? string.Empty;
+            // 膝立ち モーション 3,4,5,6 (slots 2,3,4,5) -> OutOnly
+            if (string.Equals(sid, "Scene_Kneel", StringComparison.Ordinal))
+                return (mSlot >= 2 && mSlot <= 5) ? MotionAudioMode.OutOnly : MotionAudioMode.Standard;
+
+            // 膝上 モーション 1,2,5 (slots 0,1,4) -> OutOnly
+            if (string.Equals(sid, "Scene_Lap", StringComparison.Ordinal))
+                return (mSlot == 0 || mSlot == 1 || mSlot == 4) ? MotionAudioMode.OutOnly : MotionAudioMode.Standard;
+
+            // 四つん這い モーション 1 (slot 0 -> OutOnly) / モーション 2 (slot 1 -> LateralTwist)
+            if (string.Equals(sid, "Scene_AllFours", StringComparison.Ordinal))
+            {
+                if (mSlot == 0) return MotionAudioMode.OutOnly;
+                if (mSlot == 1) return MotionAudioMode.LateralTwist;
+                return MotionAudioMode.Standard;
+            }
+
+            // 仰向け モーション 1 (slot 0 -> OutOnly)
+            if (string.Equals(sid, "Scene_Supine", StringComparison.Ordinal))
+                return mSlot == 0 ? MotionAudioMode.OutOnly : MotionAudioMode.Standard;
+
+            return MotionAudioMode.Standard;
+        }
+
+        private bool TrySampleLateralCleavageOffset(out float lateralMeters)
+        {
+            lateralMeters = 0f;
+            if (softBody == null || softBody.breastLeft == null || softBody.breastRight == null)
+                return false;
+
+            Vector3 cleavageMid = 0.5f * (softBody.breastLeft.position + softBody.breastRight.position);
+            if (softBody.breastTipLeft != null && softBody.breastTipRight != null)
+            {
+                Vector3 tipMid = 0.5f * (softBody.breastTipLeft.position + softBody.breastTipRight.position);
+                cleavageMid = Vector3.Lerp(cleavageMid, tipMid, 0.5f);
+            }
+
+            Vector3 origin = (gpzBridge != null && gpzBridge.worldPlugTransform != null && gpzBridge.worldPlugTransform.gameObject.activeInHierarchy)
+                ? gpzBridge.worldPlugTransform.position
+                : transform.position;
+            Vector3 rightAxis = transform.right;
+            if (rightAxis.sqrMagnitude < 1e-5f)
+                rightAxis = Vector3.right;
+            else
+                rightAxis.Normalize();
+
+            lateralMeters = Vector3.Dot(cleavageMid - origin, rightAxis);
+            return true;
         }
 
         /// <summary>
@@ -706,6 +920,10 @@ namespace VRProject.Playable
             ClearDepthWindow();
             _armedForIn = true;
             _armedForOut = false;
+            _lateralArmedRight = true;
+            _lateralArmedLeft = true;
+            _lateralArmedCenter = false;
+            _prevLateralNorm = 0.5f;
             _timeSinceLastPeak = 10f;
             _timeSinceLastValley = 10f;
             _timeSinceMotionStart = 0f;
