@@ -1074,14 +1074,35 @@ namespace VRGame.Editor.PipelineTools
             Material matHair, Material matHairAlpha, Material matCostumeBlack, Material matCostumeWhite,
             List<string> errors)
         {
-            var allMats = new[] { matBody, matFace, matFaceAlpha, matHair, matHairAlpha, matCostumeBlack, matCostumeWhite };
+            var allMats = new List<Material> { matBody, matFace, matFaceAlpha, matHair, matHairAlpha, matCostumeBlack, matCostumeWhite };
+            var extraAlphaMats = new HashSet<Material>();
+            string[] kirihaMatPaths =
+            {
+                "Assets/GameCharacters/Milltina/Hairs/Kiriha22_HalfUpTwintail/Materials/Kiriha22_Hair.mat",
+                "Assets/GameCharacters/Milltina/Hairs/Kiriha22_HalfUpTwintail/Materials/Kiriha22_Hair_Alpha.mat",
+                "Assets/GameCharacters/Milltina/Hairs/Kiriha25_SilkyLong/Materials/Kiriha25_Hair.mat",
+                "Assets/GameCharacters/Milltina/Hairs/Kiriha25_SilkyLong/Materials/Kiriha25_Hair_Alpha.mat",
+                "Assets/GameCharacters/Milltina/Hairs/Kiriha27_Ponytail/Materials/Kiriha27_Hair.mat",
+                "Assets/GameCharacters/Milltina/Hairs/Kiriha27_Ponytail/Materials/Kiriha27_Hair_Alpha.mat"
+            };
+            for (int i = 0; i < kirihaMatPaths.Length; i++)
+            {
+                var km = AssetDatabase.LoadAssetAtPath<Material>(kirihaMatPaths[i]);
+                if (km != null)
+                {
+                    allMats.Add(km);
+                    if (kirihaMatPaths[i].EndsWith("_Alpha.mat", StringComparison.OrdinalIgnoreCase))
+                        extraAlphaMats.Add(km);
+                }
+            }
+
             foreach (var m in allMats)
             {
                 if (m == null) continue;
                 if (m.shader == null) { errors.Add(m.name + ": shader is null"); continue; }
                 if (!m.shader.isSupported || ShaderUtil.ShaderHasError(m.shader))
                     errors.Add(m.name + ": shader error or unsupported (" + m.shader.name + ")");
-                bool isTransparentOverlay = (m == matFaceAlpha || m == matHairAlpha);
+                bool isTransparentOverlay = (m == matFaceAlpha || m == matHairAlpha || extraAlphaMats.Contains(m));
                 if (!isTransparentOverlay && m.GetFloat("_LilSSRTAO") < 0.5f)
                     errors.Add(m.name + ": _LilSSRTAO not enabled");
                 if (m.GetFloat("_FakeBounceLight") < 0.5f || !m.IsKeywordEnabled("LILSSRT_FAKE_BOUNCE"))

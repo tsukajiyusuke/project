@@ -344,6 +344,34 @@ namespace VRGame.SoftBody
             StationaryBlend01 = 0f;
         }
 
+        /// <summary>
+        /// Resets Verlet rotation snapshots on active non-breast hair VRMSpringBones whenever the player
+        /// switches hairstyles or body variants at runtime, preventing stale posture snapshots from whipping.
+        /// </summary>
+        public void ResetHairSpringSnapshots()
+        {
+            if (!_captured)
+                CaptureAndSwitchToManual(forceSetup: true);
+
+            for (int i = 0; i < _springs.Count; i++)
+            {
+                ManagedSpring ms = _springs[i];
+                if (ms == null || ms.isBreastProxy || ms.component == null) continue;
+                ms.hasSnapshots = false;
+                ms.component.m_dragForce = ms.originalDrag;
+                if (ms.component.isActiveAndEnabled)
+                {
+                    ms.component.Setup(force: false);
+                    ms.component.ExternalForce = Vector3.zero;
+                    ms.component.ReinitializeRotation();
+                }
+            }
+
+            _stationaryElapsedSec = 0f;
+            StationaryBlend01 = 0f;
+            _hasPrevKinematics = false;
+        }
+
         private static void CollectChainRecursive(Transform t, List<Transform> dest)
         {
             if (t == null) return;

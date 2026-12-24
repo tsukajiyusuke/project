@@ -54,8 +54,21 @@ namespace VRGame.Editor.PipelineTools
             try
             {
                 if (!diagnoseOnly)
+                {
                     GraftDefaultCostumePartsToMilltinaBase();
-                if (rebuildUi && !diagnoseOnly)
+                    GraftKirihaHairstylesToMilltinaBase();
+                }
+
+                bool uiNeedsHairPresetUpgrade = false;
+                if (!diagnoseOnly && !rebuildUi)
+                {
+                    var existingUi = AssetDatabase.LoadAssetAtPath<GameObject>(uiPrefab);
+                    var existingApp = existingUi != null ? existingUi.GetComponent<CharacterAppearanceController>() : null;
+                    if (existingApp == null || existingApp.PopulatedHairPresetCount < DefaultPopulatedHairPresetLabels.Length)
+                        uiNeedsHairPresetUpgrade = true;
+                }
+
+                if ((rebuildUi || uiNeedsHairPresetUpgrade) && !diagnoseOnly)
                     BuildSettingsUiAssetsAndPrefab(DefaultFontsFolder, DefaultSpritesFolder, DefaultConfigPath, uiPrefab);
 
                 string json = WirePlayableSceneAndVerify(scenePath, characterPrefab, uiPrefab, xrOriginPrefab, diagnoseOnly);

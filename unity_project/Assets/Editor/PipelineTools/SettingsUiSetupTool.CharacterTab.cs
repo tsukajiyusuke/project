@@ -243,7 +243,7 @@ namespace VRGame.Editor.PipelineTools
                 headerTitle: "髪型",
                 partsLabel: "髪型パーツ",
                 topY: -252f,
-                populatedPresetLabels: new[] { "デフォルト" },
+                populatedPresetLabels: DefaultPopulatedHairPresetLabels,
                 totalPresetSlots: 8,
                 row1ChipSpecs: HairRow1Specs,
                 row2ChipSpecs: HairRow2Specs,
@@ -666,6 +666,11 @@ namespace VRGame.Editor.PipelineTools
                 bdr.raycastTarget = false;
 
                 TMP_Text lbl = CreateTmpText("Label", slotGo.transform, txt, fontMedium, 18.5f, TextAlignmentOptions.Center, i == 0 ? ColGoldText : ColHeaderText);
+                lbl.textWrappingMode = TextWrappingModes.NoWrap;
+                lbl.enableAutoSizing = true;
+                lbl.fontSizeMin = 13.5f;
+                lbl.fontSizeMax = 18.5f;
+                lbl.margin = new Vector4(6f, 0f, 6f, 0f);
                 StretchFull(lbl.rectTransform);
 
                 slotRefs[i] = new CharacterAppearanceController.PresetSlotRefs
@@ -1069,7 +1074,7 @@ namespace VRGame.Editor.PipelineTools
             app.BindCharacter(charGo);
             menuCtrl.SelectTab(2);
 
-            bool hairBoundOk = app.BoundHairRendererCount == 5;
+            bool hairBoundOk = app.BoundHairRendererCount == 25 && app.ActiveHairPresetRendererCount == 5;
 
             // 1) Verify unequipped slots (トップス, スカート, アホ毛) are hidden from UI while all 8 outfit + 6 hair equipped chips are active & toggleable
             Transform chipTops = FindDescendantByName(menuCtrl.transform, "Chip_tops");
@@ -1264,21 +1269,24 @@ namespace VRGame.Editor.PipelineTools
             app.ResetHairColor();
             bool exactSharedMatRestoredOk = hairFrontR != null && hairFrontR.sharedMaterial == origHairFrontMat && app.IsHairColorDefault;
 
+            bool kirihaHairstylesOk = VerifyKirihaHairstylesInScene(menuCtrl, charGo);
+
             menuCtrl.SelectTab(0);
 
             bool ok = hairBoundOk && unequippedHiddenOk && equippedVisibleOk && braStaysOffOk &&
                       socksSplitOk && socksRestoreOk && hatOffOk && hatRestoreOk &&
                       distinct3dGeometryOk && zeroResidueOk && blackoutFaderWiredOk &&
                       tintAppliedOk && hornsUntouchedOk && faceUntouchedByHairOk &&
-                      eyeTintAppliedOk && eyeToHairNoLeakOk && eyeResetSharedMatOk && exactSharedMatRestoredOk;
+                      eyeTintAppliedOk && eyeToHairNoLeakOk && eyeResetSharedMatOk && exactSharedMatRestoredOk &&
+                      kirihaHairstylesOk;
             Debug.Log(
-                $"SETTINGS_UI_CHARACTER_TAB_CHECK: ok={ok} hairRenderers={app.BoundHairRendererCount} eyeRenderers={app.BoundEyeRendererCount} " +
+                $"SETTINGS_UI_CHARACTER_TAB_CHECK: ok={ok} hairRenderers={app.BoundHairRendererCount}(activePreset={app.ActiveHairPresetRendererCount}) eyeRenderers={app.BoundEyeRendererCount} " +
                 $"unequippedHidden={unequippedHiddenOk} equippedVisible14={equippedVisibleOk} braOff={braStaysOffOk} blackoutWired={blackoutFaderWiredOk} " +
                 $"socksBeltSplitOk=({socksSplitOk},{socksRestoreOk}) hatToggleOk=({hatOffOk},{hatRestoreOk}) " +
                 $"breastProtrusionMm=(Cow0:{protCow0Mm:F1},Cow100:{protCow100Mm:F1},PlusXL:{protPlusXLMm:F1},ok:{distinct3dGeometryOk}) " +
                 $"variantSwitchMaxResidueMm={maxVariantResidueMm:F3}(ok:{zeroResidueOk}) " +
                 $"hairTintOk={tintAppliedOk} hornsIsolatedOk={hornsUntouchedOk} eyeTintOk={eyeTintAppliedOk} eyeToHairNoLeakOk={eyeToHairNoLeakOk} " +
-                $"resetSharedMatOk=({exactSharedMatRestoredOk},{eyeResetSharedMatOk})");
+                $"resetSharedMatOk=({exactSharedMatRestoredOk},{eyeResetSharedMatOk}) kirihaHairstyles4Ok={kirihaHairstylesOk}");
             return ok;
         }
 

@@ -100,8 +100,20 @@ namespace VRGame.UI
         {
             public string partId = string.Empty;
             public readonly List<GameObject> targetObjects = new List<GameObject>(4);
+            public bool hasExplicitDefault;
+            public bool explicitDefaultActive;
             public bool defaultActive;
             public bool currentActive;
+        }
+
+        private sealed class HairPresetRuntimeGroup
+        {
+            public int presetIndex;
+            public readonly List<GameObject> baseObjects = new List<GameObject>(4);
+            public readonly List<Renderer> hairRenderers = new List<Renderer>(8);
+            public PartTargetGroup[] partBindings = Array.Empty<PartTargetGroup>();
+            public GameObject springContainer;
+            public readonly List<VRMSpringBone> directSprings = new List<VRMSpringBone>(4);
         }
 
         [Header("UI Slot References")]
@@ -168,6 +180,7 @@ namespace VRGame.UI
         private Kneel02PartnerController _kneel02Ctrl;
         private AllFoursUpperBodyPostureController _allFoursCtrl;
         private SupineStraddlePartnerController _supineCtrl;
+        private VrmSpringBoneLateDriver _springDriver;
         private VRMSpringBone[] _springBones = Array.Empty<VRMSpringBone>();
 
         private SkinnedMeshRenderer _bodySmr;
@@ -175,13 +188,15 @@ namespace VRGame.UI
         private SkinnedMeshRenderer _garterSmr;
         private SkinnedMeshRenderer _hatSmr;
         private SkinnedMeshRenderer _hairBaseSmr;
+        private SkinnedMeshRenderer _kiriha27BaseSmr;
 
-        private readonly List<HairRendererBinding> _hairRenderers = new List<HairRendererBinding>(8);
-        private readonly Dictionary<Material, HairMaterialCloneEntry> _hairMatClones = new Dictionary<Material, HairMaterialCloneEntry>(4);
+        private readonly List<HairRendererBinding> _hairRenderers = new List<HairRendererBinding>(32);
+        private readonly Dictionary<Material, HairMaterialCloneEntry> _hairMatClones = new Dictionary<Material, HairMaterialCloneEntry>(12);
         private readonly List<HairRendererBinding> _eyeRenderers = new List<HairRendererBinding>(4);
         private readonly Dictionary<Material, EyeMaterialCloneEntry> _eyeMatClones = new Dictionary<Material, EyeMaterialCloneEntry>(4);
         private PartTargetGroup[] _outfitPartBindings = Array.Empty<PartTargetGroup>();
         private PartTargetGroup[] _hairPartBindings = Array.Empty<PartTargetGroup>();
+        private HairPresetRuntimeGroup[] _hairPresetGroups = Array.Empty<HairPresetRuntimeGroup>();
         private bool _listenersBound;
         private int _pendingBlackoutVariantIndex = -1;
 
@@ -206,9 +221,25 @@ namespace VRGame.UI
         public GameObject TargetCharacterRoot => _targetCharacterRoot;
         public HairColorWheelControl ColorWheel => hairColorWheel;
         public int BoundHairRendererCount => _hairRenderers.Count;
+        public int ActiveHairPresetRendererCount =>
+            (_hairPresetGroups != null && ActiveHairPresetIndex >= 0 && ActiveHairPresetIndex < _hairPresetGroups.Length && _hairPresetGroups[ActiveHairPresetIndex] != null)
+                ? _hairPresetGroups[ActiveHairPresetIndex].hairRenderers.Count
+                : _hairRenderers.Count;
+        public int PopulatedHairPresetCount
+        {
+            get
+            {
+                if (hairPresetSlots == null) return 0;
+                int c = 0;
+                for (int i = 0; i < hairPresetSlots.Length; i++)
+                    if (hairPresetSlots[i].isPopulated) c++;
+                return c;
+            }
+        }
         public int BoundEyeRendererCount => _eyeRenderers.Count;
 
         public event Action<int, MilltinaNoBraBodyShape> OnBodyVariantChanged;
+        public event Action<int> OnHairPresetChanged;
         public event Action<Color, bool> OnHairColorApplied;
         public event Action<Color, bool> OnEyeColorApplied;
 
@@ -279,23 +310,38 @@ namespace VRGame.UI
             _kneel02Ctrl = null;
             _allFoursCtrl = null;
             _supineCtrl = null;
+            _springDriver = null;
             _springBones = Array.Empty<VRMSpringBone>();
             _bodySmr = null;
             _socksSmr = null;
             _garterSmr = null;
             _hatSmr = null;
             _hairBaseSmr = null;
+            _kiriha27BaseSmr = null;
             _hairRenderers.Clear();
             _eyeRenderers.Clear();
 
+            const int hairPresetGroupCount = 4;
             int outfitChipLen = outfitPartChips != null ? outfitPartChips.Length : 0;
             int hairChipLen = hairPartChips != null ? hairPartChips.Length : 0;
             _outfitPartBindings = new PartTargetGroup[outfitChipLen];
-            _hairPartBindings = new PartTargetGroup[hairChipLen];
             for (int i = 0; i < outfitChipLen; i++)
                 _outfitPartBindings[i] = new PartTargetGroup { partId = outfitPartChips[i].partId };
-            for (int i = 0; i < hairChipLen; i++)
-                _hairPartBindings[i] = new PartTargetGroup { partId = hairPartChips[i].partId };
+
+            _hairPresetGroups = new HairPresetRuntimeGroup[hairPresetGroupCount];
+            for (int p = 0; p < hairPresetGroupCount; p++)
+            {
+                var grp = new HairPresetRuntimeGroup
+                {
+                    presetIndex = p,
+                    partBindings = new PartTargetGroup[hairChipLen]
+                };
+                for (int i = 0; i < hairChipLen; i++)
+                    grp.partBindings[i] = new PartTargetGroup { partId = hairPartChips[i].partId };
+                _hairPresetGroups[p] = grp;
+            }
+            int initPreset = Mathf.Clamp(ActiveHairPresetIndex, 0, hairPresetGroupCount - 1);
+            _hairPartBindings = _hairPresetGroups[initPreset].partBindings;
 
             if (_targetCharacterRoot == null)
             {
@@ -314,7 +360,32 @@ namespace VRGame.UI
             _kneel02Ctrl = _targetCharacterRoot.GetComponentInChildren<Kneel02PartnerController>(true);
             _allFoursCtrl = _targetCharacterRoot.GetComponentInChildren<AllFoursUpperBodyPostureController>(true);
             _supineCtrl = _targetCharacterRoot.GetComponentInChildren<SupineStraddlePartnerController>(true);
+            _springDriver = _targetCharacterRoot.GetComponentInChildren<VrmSpringBoneLateDriver>(true);
             _springBones = _targetCharacterRoot.GetComponentsInChildren<VRMSpringBone>(true);
+
+            for (int si = 0; si < _springBones.Length; si++)
+            {
+                VRMSpringBone sp = _springBones[si];
+                if (sp == null) continue;
+                string cmt = sp.m_comment ?? string.Empty;
+                if (string.Equals(cmt, "Hair_Front_Bangs", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(cmt, "Hair_TwinTails", StringComparison.OrdinalIgnoreCase))
+                {
+                    _hairPresetGroups[0].directSprings.Add(sp);
+                }
+            }
+            Transform[] allChildTrs = _targetCharacterRoot.GetComponentsInChildren<Transform>(true);
+            for (int ti = 0; ti < allChildTrs.Length; ti++)
+            {
+                Transform t = allChildTrs[ti];
+                if (t == null) continue;
+                if (string.Equals(t.name, "SpringBones_Kiriha22", StringComparison.OrdinalIgnoreCase))
+                    _hairPresetGroups[1].springContainer = t.gameObject;
+                else if (string.Equals(t.name, "SpringBones_Kiriha25", StringComparison.OrdinalIgnoreCase))
+                    _hairPresetGroups[2].springContainer = t.gameObject;
+                else if (string.Equals(t.name, "SpringBones_Kiriha27", StringComparison.OrdinalIgnoreCase))
+                    _hairPresetGroups[3].springContainer = t.gameObject;
+            }
 
             if (_softBody != null)
                 _softBody.deactivateBraMeshForNoBra = true;
@@ -335,11 +406,18 @@ namespace VRGame.UI
                 else if (string.Equals(goName, "Milltina_cloth_bra", StringComparison.OrdinalIgnoreCase))
                     r.gameObject.SetActive(false); // トップス is unequipped on this preset
 
-                // Strictly bind hair renderers (Milltina_hair_base/front/front_side/side/twintail),
+                // Bind hair renderers across Default (Milltina_hair_*) and Kiriha (Kiriha22/25/27_hair_*),
                 // excluding Milltina_cloth_hair_ribbon, Milltina_cloth_hat, and Milltina_cow_ears/horns/tail!
-                if (goName.IndexOf("Milltina_hair", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                // Note: Kiriha22_hair_ribbon is a hair-bow made of hair strands, so it IS dyed with hair color.
+                bool isDefaultHairMesh =
+                    goName.IndexOf("Milltina_hair", StringComparison.OrdinalIgnoreCase) >= 0 &&
                     goName.IndexOf("cloth", StringComparison.OrdinalIgnoreCase) < 0 &&
-                    goName.IndexOf("ribbon", StringComparison.OrdinalIgnoreCase) < 0)
+                    goName.IndexOf("ribbon", StringComparison.OrdinalIgnoreCase) < 0;
+                bool isKiriha22HairMesh = goName.StartsWith("Kiriha22_hair_", StringComparison.OrdinalIgnoreCase);
+                bool isKiriha25HairMesh = goName.StartsWith("Kiriha25_hair_", StringComparison.OrdinalIgnoreCase);
+                bool isKiriha27HairMesh = goName.StartsWith("Kiriha27_hair_", StringComparison.OrdinalIgnoreCase);
+
+                if (isDefaultHairMesh || isKiriha22HairMesh || isKiriha25HairMesh || isKiriha27HairMesh)
                 {
                     var shared = r.sharedMaterials;
                     var copy = new Material[shared.Length];
@@ -350,8 +428,15 @@ namespace VRGame.UI
                         originalSharedMaterials = copy
                     });
 
+                    if (isDefaultHairMesh) _hairPresetGroups[0].hairRenderers.Add(r);
+                    else if (isKiriha22HairMesh) _hairPresetGroups[1].hairRenderers.Add(r);
+                    else if (isKiriha25HairMesh) _hairPresetGroups[2].hairRenderers.Add(r);
+                    else if (isKiriha27HairMesh) _hairPresetGroups[3].hairRenderers.Add(r);
+
                     if (string.Equals(goName, "Milltina_hair_base", StringComparison.OrdinalIgnoreCase) && r is SkinnedMeshRenderer hSmr)
                         _hairBaseSmr = hSmr;
+                    else if (string.Equals(goName, "Kiriha27_hair_base", StringComparison.OrdinalIgnoreCase) && r is SkinnedMeshRenderer k27Smr)
+                        _kiriha27BaseSmr = k27Smr;
                 }
 
                 // Bind face/eye renderer (Body with Milltina_Face / Milltina_Face_Alpha) strictly for masked iris tinting
@@ -386,8 +471,10 @@ namespace VRGame.UI
             }
 
             FinalizePartBindingDefaults(_outfitPartBindings);
-            FinalizePartBindingDefaults(_hairPartBindings);
-            SyncCoupledPartBlendShapes();
+            for (int p = 0; p < _hairPresetGroups.Length; p++)
+                FinalizePartBindingDefaults(_hairPresetGroups[p].partBindings);
+
+            ApplyActiveHairPresetState(resetPartsToDefault: true, resetSprings: false);
             SyncActiveBodyVariantFromCharacter();
 
             if (!IsHairColorDefault)
@@ -441,34 +528,116 @@ namespace VRGame.UI
             {
                 AddTargetToChip(outfitPartChips, _outfitPartBindings, "accessory", r.gameObject);
             }
+            else if (string.Equals(n, "Milltina_hair_base", StringComparison.OrdinalIgnoreCase))
+            {
+                _hairPresetGroups[0].baseObjects.Add(r.gameObject);
+            }
             else if (string.Equals(n, "Milltina_hair_front", StringComparison.OrdinalIgnoreCase))
             {
-                AddTargetToChip(hairPartChips, _hairPartBindings, "bangs", r.gameObject);
+                AddTargetToChip(hairPartChips, _hairPresetGroups[0].partBindings, "bangs", r.gameObject, true);
             }
             else if (string.Equals(n, "Milltina_hair_side", StringComparison.OrdinalIgnoreCase))
             {
-                AddTargetToChip(hairPartChips, _hairPartBindings, "side", r.gameObject);
+                AddTargetToChip(hairPartChips, _hairPresetGroups[0].partBindings, "side", r.gameObject, true);
             }
             else if (string.Equals(n, "Milltina_hair_front_side", StringComparison.OrdinalIgnoreCase))
             {
-                AddTargetToChip(hairPartChips, _hairPartBindings, "wisp", r.gameObject);
+                AddTargetToChip(hairPartChips, _hairPresetGroups[0].partBindings, "wisp", r.gameObject, true);
             }
             else if (string.Equals(n, "Milltina_hair_twintail", StringComparison.OrdinalIgnoreCase))
             {
-                AddTargetToChip(hairPartChips, _hairPartBindings, "tail", r.gameObject);
+                AddTargetToChip(hairPartChips, _hairPresetGroups[0].partBindings, "tail", r.gameObject, true);
             }
             else if (string.Equals(n, "Milltina_cloth_hat", StringComparison.OrdinalIgnoreCase))
             {
                 if (r is SkinnedMeshRenderer smr) _hatSmr = smr;
-                AddTargetToChip(hairPartChips, _hairPartBindings, "hairpin", r.gameObject);
+                // Maid headdress is ON by default on Default hair, and optional (OFF by default) on Kiriha hairstyles
+                AddTargetToChip(hairPartChips, _hairPresetGroups[0].partBindings, "hairpin", r.gameObject, true);
+                AddTargetToChip(hairPartChips, _hairPresetGroups[1].partBindings, "hairpin", r.gameObject, false);
+                AddTargetToChip(hairPartChips, _hairPresetGroups[2].partBindings, "hairpin", r.gameObject, false);
+                AddTargetToChip(hairPartChips, _hairPresetGroups[3].partBindings, "hairpin", r.gameObject, false);
             }
             else if (string.Equals(n, "Milltina_cloth_hair_ribbon", StringComparison.OrdinalIgnoreCase))
             {
-                AddTargetToChip(hairPartChips, _hairPartBindings, "ornament", r.gameObject);
+                AddTargetToChip(hairPartChips, _hairPresetGroups[0].partBindings, "ornament", r.gameObject, true);
+            }
+            // --- Preset 1: ハーフツイン (Kiriha22) ---
+            else if (string.Equals(n, "Kiriha22_hair_back", StringComparison.OrdinalIgnoreCase))
+            {
+                _hairPresetGroups[1].baseObjects.Add(r.gameObject);
+            }
+            else if (string.Equals(n, "Kiriha22_hair_front", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(hairPartChips, _hairPresetGroups[1].partBindings, "bangs", r.gameObject, true);
+            }
+            else if (string.Equals(n, "Kiriha22_hair_side", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(hairPartChips, _hairPresetGroups[1].partBindings, "side", r.gameObject, true);
+            }
+            else if (string.Equals(n, "Kiriha22_hair_wisp", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(hairPartChips, _hairPresetGroups[1].partBindings, "wisp", r.gameObject, true);
+            }
+            else if (string.Equals(n, "Kiriha22_hair_tail_main", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(n, "Kiriha22_hair_tail_sub", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(hairPartChips, _hairPresetGroups[1].partBindings, "tail", r.gameObject, true);
+            }
+            else if (string.Equals(n, "Kiriha22_hair_ribbon", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(hairPartChips, _hairPresetGroups[1].partBindings, "ornament", r.gameObject, true);
+            }
+            // --- Preset 2: シルキーロング (Kiriha25) ---
+            else if (string.Equals(n, "Kiriha25_hair_back", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(n, "Kiriha25_hair_back_option", StringComparison.OrdinalIgnoreCase))
+            {
+                _hairPresetGroups[2].baseObjects.Add(r.gameObject);
+            }
+            else if (string.Equals(n, "Kiriha25_hair_front", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(hairPartChips, _hairPresetGroups[2].partBindings, "bangs", r.gameObject, true);
+            }
+            else if (string.Equals(n, "Kiriha25_hair_side", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(hairPartChips, _hairPresetGroups[2].partBindings, "side", r.gameObject, true);
+            }
+            else if (string.Equals(n, "Kiriha25_hair_wisp", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(hairPartChips, _hairPresetGroups[2].partBindings, "wisp", r.gameObject, true);
+            }
+            else if (string.Equals(n, "Kiriha25_hair_ahoge", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(hairPartChips, _hairPresetGroups[2].partBindings, "ahoge", r.gameObject, true);
+            }
+            // --- Preset 3: ポニーテール (Kiriha27) ---
+            else if (string.Equals(n, "Kiriha27_hair_base", StringComparison.OrdinalIgnoreCase))
+            {
+                _hairPresetGroups[3].baseObjects.Add(r.gameObject);
+            }
+            else if (string.Equals(n, "Kiriha27_hair_front", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(hairPartChips, _hairPresetGroups[3].partBindings, "bangs", r.gameObject, true);
+            }
+            else if (string.Equals(n, "Kiriha27_hair_side", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(hairPartChips, _hairPresetGroups[3].partBindings, "side", r.gameObject, true);
+            }
+            else if (string.Equals(n, "Kiriha27_hair_wisp", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(hairPartChips, _hairPresetGroups[3].partBindings, "wisp", r.gameObject, true);
+            }
+            else if (string.Equals(n, "Kiriha27_hair_ahoge", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(hairPartChips, _hairPresetGroups[3].partBindings, "ahoge", r.gameObject, true);
+            }
+            else if (string.Equals(n, "Kiriha27_hair_tail", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(n, "Kiriha27_hair_tail_core", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(hairPartChips, _hairPresetGroups[3].partBindings, "tail", r.gameObject, true);
             }
         }
 
-        private static void AddTargetToChip(PartChipRefs[] chips, PartTargetGroup[] groups, string partId, GameObject go)
+        private static void AddTargetToChip(PartChipRefs[] chips, PartTargetGroup[] groups, string partId, GameObject go, bool? explicitDefault = null)
         {
             if (chips == null || groups == null) return;
             for (int i = 0; i < chips.Length && i < groups.Length; i++)
@@ -476,6 +645,11 @@ namespace VRGame.UI
                 if (string.Equals(chips[i].partId, partId, StringComparison.OrdinalIgnoreCase))
                 {
                     groups[i].targetObjects.Add(go);
+                    if (explicitDefault.HasValue)
+                    {
+                        groups[i].hasExplicitDefault = true;
+                        groups[i].explicitDefaultActive = explicitDefault.Value;
+                    }
                     break;
                 }
             }
@@ -488,17 +662,25 @@ namespace VRGame.UI
             {
                 PartTargetGroup g = groups[i];
                 if (g.targetObjects.Count == 0) continue;
-                bool anyActive = false;
-                for (int k = 0; k < g.targetObjects.Count; k++)
+                bool defActive;
+                if (g.hasExplicitDefault)
                 {
-                    if (g.targetObjects[k] != null && g.targetObjects[k].activeSelf)
+                    defActive = g.explicitDefaultActive;
+                }
+                else
+                {
+                    defActive = false;
+                    for (int k = 0; k < g.targetObjects.Count; k++)
                     {
-                        anyActive = true;
-                        break;
+                        if (g.targetObjects[k] != null && g.targetObjects[k].activeSelf)
+                        {
+                            defActive = true;
+                            break;
+                        }
                     }
                 }
-                g.defaultActive = anyActive;
-                g.currentActive = anyActive;
+                g.defaultActive = defActive;
+                g.currentActive = defActive;
             }
         }
 
@@ -537,16 +719,107 @@ namespace VRGame.UI
             if (hairPresetSlots == null || slotIndex < 0 || slotIndex >= hairPresetSlots.Length) return;
             if (!hairPresetSlots[slotIndex].isPopulated) return;
 
+            bool changed = ActiveHairPresetIndex != slotIndex;
             ActiveHairPresetIndex = slotIndex;
-            for (int i = 0; i < _hairPartBindings.Length; i++)
+
+            if (_targetCharacterRoot != null)
             {
-                PartTargetGroup g = _hairPartBindings[i];
-                if (g.targetObjects.Count > 0)
-                    SetPartGroupActiveInternal(g, g.defaultActive);
+                ApplyActiveHairPresetState(resetPartsToDefault: true, resetSprings: true);
             }
-            SyncCoupledPartBlendShapes();
+            else if (_hairPresetGroups != null && slotIndex < _hairPresetGroups.Length && _hairPresetGroups[slotIndex] != null)
+            {
+                _hairPartBindings = _hairPresetGroups[slotIndex].partBindings;
+            }
+
             RefreshPresetGridVisuals(hairPresetSlots, ActiveHairPresetIndex);
             RefreshPartChipVisuals(hairPartChips, _hairPartBindings, hairChipRow1, hairChipRow2);
+            if (changed)
+                OnHairPresetChanged?.Invoke(ActiveHairPresetIndex);
+        }
+
+        private void ApplyActiveHairPresetState(bool resetPartsToDefault, bool resetSprings)
+        {
+            if (_hairPresetGroups == null || _hairPresetGroups.Length == 0)
+                return;
+
+            int activeIdx = Mathf.Clamp(ActiveHairPresetIndex, 0, _hairPresetGroups.Length - 1);
+            HairPresetRuntimeGroup activeGrp = _hairPresetGroups[activeIdx];
+            _hairPartBindings = activeGrp.partBindings;
+
+            if (resetPartsToDefault && _hairPartBindings != null)
+            {
+                for (int i = 0; i < _hairPartBindings.Length; i++)
+                {
+                    if (_hairPartBindings[i].targetObjects.Count > 0)
+                        _hairPartBindings[i].currentActive = _hairPartBindings[i].defaultActive;
+                }
+            }
+
+            // 1) Deactivate all inactive hairstyle presets first (meshes + SpringBone containers)
+            for (int p = 0; p < _hairPresetGroups.Length; p++)
+            {
+                if (p == activeIdx) continue;
+                HairPresetRuntimeGroup grp = _hairPresetGroups[p];
+                if (grp == null) continue;
+
+                for (int b = 0; b < grp.baseObjects.Count; b++)
+                    if (grp.baseObjects[b] != null) grp.baseObjects[b].SetActive(false);
+
+                if (grp.partBindings != null)
+                {
+                    for (int i = 0; i < grp.partBindings.Length; i++)
+                    {
+                        var objs = grp.partBindings[i].targetObjects;
+                        for (int k = 0; k < objs.Count; k++)
+                            if (objs[k] != null) objs[k].SetActive(false);
+                    }
+                }
+
+                if (grp.springContainer != null)
+                    grp.springContainer.SetActive(false);
+                for (int s = 0; s < grp.directSprings.Count; s++)
+                    if (grp.directSprings[s] != null) grp.directSprings[s].enabled = false;
+            }
+
+            // 2) Activate the selected hairstyle preset (base scalp/back meshes + part toggles + SpringBones)
+            for (int b = 0; b < activeGrp.baseObjects.Count; b++)
+                if (activeGrp.baseObjects[b] != null) activeGrp.baseObjects[b].SetActive(true);
+
+            if (_hairPartBindings != null)
+            {
+                for (int i = 0; i < _hairPartBindings.Length; i++)
+                {
+                    PartTargetGroup g = _hairPartBindings[i];
+                    if (g.targetObjects.Count > 0)
+                        SetPartGroupActiveInternal(g, g.currentActive);
+                }
+            }
+
+            if (activeGrp.springContainer != null)
+                activeGrp.springContainer.SetActive(true);
+            for (int s = 0; s < activeGrp.directSprings.Count; s++)
+                if (activeGrp.directSprings[s] != null) activeGrp.directSprings[s].enabled = true;
+
+            if (resetSprings)
+            {
+                if (_springDriver != null)
+                {
+                    _springDriver.ResetHairSpringSnapshots();
+                }
+                else if (_springBones != null)
+                {
+                    for (int i = 0; i < _springBones.Length; i++)
+                    {
+                        VRMSpringBone sp = _springBones[i];
+                        if (sp == null || !sp.isActiveAndEnabled) continue;
+                        sp.Setup(force: false);
+                        sp.ExternalForce = Vector3.zero;
+                        sp.ReinitializeRotation();
+                    }
+                }
+            }
+
+            SyncCoupledPartBlendShapes();
         }
 
         public bool IsOutfitPartAvailable(int index) =>
@@ -621,18 +894,22 @@ namespace VRGame.UI
                     if (_outfitPartBindings[i].targetObjects.Count > 0)
                         SetPartGroupActiveInternal(_outfitPartBindings[i], _outfitPartBindings[i].currentActive);
             }
-            if (_hairPartBindings != null)
+            if (_hairPresetGroups != null && _hairPresetGroups.Length > 0)
+            {
+                ApplyActiveHairPresetState(resetPartsToDefault: false, resetSprings: false);
+            }
+            else if (_hairPartBindings != null)
             {
                 for (int i = 0; i < _hairPartBindings.Length; i++)
                     if (_hairPartBindings[i].targetObjects.Count > 0)
                         SetPartGroupActiveInternal(_hairPartBindings[i], _hairPartBindings[i].currentActive);
+                SyncCoupledPartBlendShapes();
             }
-            SyncCoupledPartBlendShapes();
         }
 
         /// <summary>
         /// Synchronizes creator-authored anti-clipping & flesh-indentation BlendShapes across Milltina_body,
-        /// socks, garterbelt, hair_base, and maid headdress whenever parts or body shapes change.
+        /// socks, garterbelt, hair_base, Kiriha27 scalp cap, and maid headdress whenever parts or body shapes change.
         /// </summary>
         private void SyncCoupledPartBlendShapes()
         {
@@ -642,6 +919,7 @@ namespace VRGame.UI
             bool beltOn = IsOutfitPartEnabledById("belt");
             bool accOn = IsOutfitPartEnabledById("accessory");
             bool tailOn = IsHairPartEnabledById("tail");
+            bool sideOn = IsHairPartEnabledById("side");
 
             SetNamedBlendShape(_bodySmr, "Panty_squeeze", innerOn ? 100f : 0f);
             SetNamedBlendShape(_bodySmr, "Shrink_Sock_on", socksOn ? 100f : 0f);
@@ -658,7 +936,8 @@ namespace VRGame.UI
             SetNamedBlendShape(_garterSmr, "Garters_squeeze", beltOn ? 100f : 0f);
 
             SetNamedBlendShape(_hairBaseSmr, "Ears_off", accOn ? 0f : 100f);
-            SetNamedBlendShape(_hatSmr, "Option_Twin tail", tailOn ? 100f : 0f);
+            SetNamedBlendShape(_hatSmr, "Option_Twin tail", (ActiveHairPresetIndex == 0 && tailOn) ? 100f : 0f);
+            SetNamedBlendShape(_kiriha27BaseSmr, "Head.SidePartOFF", (ActiveHairPresetIndex == 3 && !sideOn) ? 100f : 0f);
         }
 
         private static void SetNamedBlendShape(SkinnedMeshRenderer smr, string bsName, float weight)
@@ -755,12 +1034,16 @@ namespace VRGame.UI
                 ReapplyAllCurrentPartStates();
 
                 // 6) Reset hair/accessory SpringBone velocities so T-pose rebind causes zero hair whip
-                if (_springBones != null)
+                if (_springDriver != null)
+                {
+                    _springDriver.ResetHairSpringSnapshots();
+                }
+                else if (_springBones != null)
                 {
                     for (int i = 0; i < _springBones.Length; i++)
                     {
                         VRMSpringBone sp = _springBones[i];
-                        if (sp == null) continue;
+                        if (sp == null || !sp.isActiveAndEnabled) continue;
                         sp.Setup(force: false);
                         sp.ExternalForce = Vector3.zero;
                         sp.ReinitializeRotation();
@@ -1209,10 +1492,11 @@ namespace VRGame.UI
                 PartChipRefs c = chips[i];
                 if (c.root == null) continue;
 
-                // When unbound in standalone prefab preview, hide explicitly unequipped slots (tops, skirt, ahoge)
+                // When unbound in standalone prefab preview, hide explicitly unequipped slots for the active preset
+                bool isHairChipRow = ReferenceEquals(chips, hairPartChips);
                 bool available = hasCharacterBound
                     ? (bindings != null && i < bindings.Length && bindings[i] != null && bindings[i].targetObjects.Count > 0)
-                    : !IsDefaultUnequippedPartId(c.partId);
+                    : !IsPresetUnequippedPartId(c.partId, isHairChipRow, ActiveHairPresetIndex);
 
                 if (!available)
                 {
@@ -1266,11 +1550,26 @@ namespace VRGame.UI
                 row2Rt.gameObject.SetActive(row2Count > 0);
         }
 
-        private static bool IsDefaultUnequippedPartId(string partId)
+        private static bool IsPresetUnequippedPartId(string partId, bool isHairChip, int hairPresetIdx)
         {
-            return string.Equals(partId, "tops", StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(partId, "skirt", StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(partId, "ahoge", StringComparison.OrdinalIgnoreCase);
+            if (!isHairChip)
+            {
+                return string.Equals(partId, "tops", StringComparison.OrdinalIgnoreCase) ||
+                       string.Equals(partId, "skirt", StringComparison.OrdinalIgnoreCase);
+            }
+
+            switch (hairPresetIdx)
+            {
+                case 1: // ハーフツイン (Kiriha22)
+                    return string.Equals(partId, "ahoge", StringComparison.OrdinalIgnoreCase);
+                case 2: // シルキーロング (Kiriha25)
+                    return string.Equals(partId, "tail", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "ornament", StringComparison.OrdinalIgnoreCase);
+                case 3: // ポニーテール (Kiriha27)
+                    return string.Equals(partId, "ornament", StringComparison.OrdinalIgnoreCase);
+                default: // デフォルト (Milltina)
+                    return string.Equals(partId, "ahoge", StringComparison.OrdinalIgnoreCase);
+            }
         }
 
         private void RefreshBodyVariantVisuals()

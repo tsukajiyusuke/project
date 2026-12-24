@@ -7179,7 +7179,7 @@ namespace VRGame.Editor.PipelineTools
                 foreach (var m in smr.sharedMaterials)
                 {
                     if (m == null || m.shader == null || !seen.Add(m)) continue;
-                    if (m.shader.name.Contains("lilToonTransparent"))
+                    if (m.shader.name.Contains("lilToonTransparent") || m.shader.name.Contains("lilSSRT/Transparent"))
                     {
                         backup.Add((m, m.shader, m.renderQueue));
                         m.shader = (m.shader.name.Contains("Outline") && cutoutOSh != null)

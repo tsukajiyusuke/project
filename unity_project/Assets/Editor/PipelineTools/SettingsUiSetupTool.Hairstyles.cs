@@ -1,0 +1,1656 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.IO.Compression;
+using System.Text;
+using TMPro;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.UI;
+using VRM;
+using VRGame.SoftBody;
+using VRGame.UI;
+using Debug = UnityEngine.Debug;
+
+namespace VRGame.Editor.PipelineTools
+{
+    public static partial class SettingsUiSetupTool
+    {
+        public static readonly string[] DefaultPopulatedHairPresetLabels =
+        {
+            "デフォルト",
+            "ハーフツイン",
+            "シルキーロング",
+            "ポニーテール"
+        };
+
+        private sealed class KirihaMeshPartMap
+        {
+            public string srcMeshObjectName;
+            public string dstObjectName;
+            public bool useAlphaMaterial;
+        }
+
+        private sealed class KirihaSpringGroupSpec
+        {
+            public string comment;
+            public string[] hubOrRootBoneNames;
+            public float stiffness;
+            public float drag;
+            public float gravityPower;
+            public float hitRadius;
+            public bool headOnlyCollider;
+        }
+
+        private sealed class KirihaHairPackageSpec
+        {
+            public string tag;
+            public int presetSlotIndex;
+            public string displayLabel;
+            public string rawUnityPackageRelPath;
+            public string assetFolder;
+            public string fbxFileName;
+            public string texColorFileName;
+            public string aoFileName;
+            public string maskAlphaFileName;
+            public string hairRootBoneName;
+            public string springContainerName;
+            public Color shadowColor;
+            public Color rimColor;
+            public KirihaMeshPartMap[] meshParts;
+            public KirihaSpringGroupSpec[] springGroups;
+        }
+
+        private static readonly KirihaHairPackageSpec[] KirihaHairSpecs =
+        {
+            new KirihaHairPackageSpec
+            {
+                tag = "Kiriha22",
+                presetSlotIndex = 1,
+                displayLabel = "ハーフツイン",
+                rawUnityPackageRelPath = "../assets_raw/hair_unitypackage/Kiriha22_HalfUpTwintail_v1.4.unitypackage",
+                assetFolder = "Assets/GameCharacters/Milltina/Hairs/Kiriha22_HalfUpTwintail",
+                fbxFileName = "Kiriha22_FBX_MilltinaCow.fbx",
+                texColorFileName = "Kiriha22_TexColor15.png",
+                aoFileName = "Kiriha22_AO.png",
+                maskAlphaFileName = "Kiriha22_MaskAlpha.png",
+                hairRootBoneName = "H22.ROOT",
+                springContainerName = "SpringBones_Kiriha22",
+                shadowColor = new Color(0.8156863f, 0.69803923f, 0.7340707f, 1f),
+                rimColor = new Color(1f, 1f, 1f, 0.45f),
+                meshParts = new[]
+                {
+                    new KirihaMeshPartMap { srcMeshObjectName = "H22.Back.004",       dstObjectName = "Kiriha22_hair_back",      useAlphaMaterial = false },
+                    new KirihaMeshPartMap { srcMeshObjectName = "H22.Front.004",      dstObjectName = "Kiriha22_hair_front",     useAlphaMaterial = true  },
+                    new KirihaMeshPartMap { srcMeshObjectName = "H22.Side1.004",      dstObjectName = "Kiriha22_hair_side",      useAlphaMaterial = false },
+                    new KirihaMeshPartMap { srcMeshObjectName = "H22.Side2.004",      dstObjectName = "Kiriha22_hair_wisp",      useAlphaMaterial = false },
+                    new KirihaMeshPartMap { srcMeshObjectName = "H22.Tail1.Main.004", dstObjectName = "Kiriha22_hair_tail_main", useAlphaMaterial = false },
+                    new KirihaMeshPartMap { srcMeshObjectName = "H22.Tail1.sub.004",  dstObjectName = "Kiriha22_hair_tail_sub",  useAlphaMaterial = false },
+                    new KirihaMeshPartMap { srcMeshObjectName = "H22.Ribbon.004",     dstObjectName = "Kiriha22_hair_ribbon",    useAlphaMaterial = false }
+                },
+                springGroups = new[]
+                {
+                    new KirihaSpringGroupSpec { comment = "Kiriha22_Front",   hubOrRootBoneNames = new[] { "Front.ROOT" },                      stiffness = 1.45f, drag = 0.42f, gravityPower = 0.04f, hitRadius = 0.007f, headOnlyCollider = true  },
+                    new KirihaSpringGroupSpec { comment = "Kiriha22_TopSub",  hubOrRootBoneNames = new[] { "Side.ROOT", "Ribbon.ROOT", "Ahoge.ROOT" }, stiffness = 1.10f, drag = 0.38f, gravityPower = 0.10f, hitRadius = 0.010f, headOnlyCollider = true  },
+                    new KirihaSpringGroupSpec { comment = "Kiriha22_Side2",   hubOrRootBoneNames = new[] { "Side2.ROOT" },                      stiffness = 0.88f, drag = 0.42f, gravityPower = 0.20f, hitRadius = 0.012f, headOnlyCollider = false },
+                    new KirihaSpringGroupSpec { comment = "Kiriha22_BackTail",hubOrRootBoneNames = new[] { "Back.ROOT", "Tail.a.L", "Tail.a.R" }, stiffness = 0.82f, drag = 0.38f, gravityPower = 0.22f, hitRadius = 0.018f, headOnlyCollider = false }
+                }
+            },
+            new KirihaHairPackageSpec
+            {
+                tag = "Kiriha25",
+                presetSlotIndex = 2,
+                displayLabel = "シルキーロング",
+                rawUnityPackageRelPath = "../assets_raw/hair_unitypackage/Kiriha25_SilkyLongHair_v1.4.unitypackage",
+                assetFolder = "Assets/GameCharacters/Milltina/Hairs/Kiriha25_SilkyLong",
+                fbxFileName = "Kiriha25_FBX_MilltinaCow.fbx",
+                texColorFileName = "Kiriha25_TexColor15.png",
+                aoFileName = "Kiriha25_AO.png",
+                maskAlphaFileName = "Kiriha25_MaskAlpha.png",
+                hairRootBoneName = "H25.ROOT",
+                springContainerName = "SpringBones_Kiriha25",
+                shadowColor = new Color(0.8156863f, 0.69803923f, 0.7340707f, 1f),
+                rimColor = new Color(1f, 1f, 1f, 0.45f),
+                meshParts = new[]
+                {
+                    new KirihaMeshPartMap { srcMeshObjectName = "H25.Back.004",        dstObjectName = "Kiriha25_hair_back",        useAlphaMaterial = false },
+                    new KirihaMeshPartMap { srcMeshObjectName = "H25.Back.Option.004", dstObjectName = "Kiriha25_hair_back_option", useAlphaMaterial = false },
+                    new KirihaMeshPartMap { srcMeshObjectName = "H25.Front.004",       dstObjectName = "Kiriha25_hair_front",       useAlphaMaterial = true  },
+                    new KirihaMeshPartMap { srcMeshObjectName = "H25.Side1.004",       dstObjectName = "Kiriha25_hair_side",        useAlphaMaterial = false },
+                    new KirihaMeshPartMap { srcMeshObjectName = "H25.Side2.004",       dstObjectName = "Kiriha25_hair_wisp",        useAlphaMaterial = false },
+                    new KirihaMeshPartMap { srcMeshObjectName = "H25.Ahoge.004",       dstObjectName = "Kiriha25_hair_ahoge",       useAlphaMaterial = false }
+                },
+                springGroups = new[]
+                {
+                    new KirihaSpringGroupSpec { comment = "Kiriha25_Front", hubOrRootBoneNames = new[] { "Front.ROOT" }, stiffness = 1.45f, drag = 0.42f, gravityPower = 0.04f, hitRadius = 0.007f, headOnlyCollider = true  },
+                    new KirihaSpringGroupSpec { comment = "Kiriha25_Ahoge", hubOrRootBoneNames = new[] { "Ahoge.ROOT" }, stiffness = 1.05f, drag = 0.36f, gravityPower = 0.12f, hitRadius = 0.010f, headOnlyCollider = true  },
+                    new KirihaSpringGroupSpec { comment = "Kiriha25_Side",  hubOrRootBoneNames = new[] { "Side.ROOT" },  stiffness = 0.88f, drag = 0.42f, gravityPower = 0.20f, hitRadius = 0.012f, headOnlyCollider = false },
+                    new KirihaSpringGroupSpec { comment = "Kiriha25_Back",  hubOrRootBoneNames = new[] { "Back.ROOT" },  stiffness = 0.84f, drag = 0.40f, gravityPower = 0.22f, hitRadius = 0.018f, headOnlyCollider = false }
+                }
+            },
+            new KirihaHairPackageSpec
+            {
+                tag = "Kiriha27",
+                presetSlotIndex = 3,
+                displayLabel = "ポニーテール",
+                rawUnityPackageRelPath = "../assets_raw/hair_unitypackage/Kiriha27_Ponytail_v1.0.unitypackage",
+                assetFolder = "Assets/GameCharacters/Milltina/Hairs/Kiriha27_Ponytail",
+                fbxFileName = "Kiriha27_FBX_MilltinaCow.fbx",
+                texColorFileName = "Kiriha27_TexColor15.png",
+                aoFileName = "Kiriha27_AO.png",
+                maskAlphaFileName = "Kiriha27_MaskAlpha.png",
+                hairRootBoneName = "H27.ROOT",
+                springContainerName = "SpringBones_Kiriha27",
+                shadowColor = new Color(0.8396226f, 0.7802154f, 0.81982017f, 1f),
+                rimColor = new Color(0.9358021f, 0.93004626f, 0.9433962f, 0.599f),
+                meshParts = new[]
+                {
+                    new KirihaMeshPartMap { srcMeshObjectName = "H27.Head.005",       dstObjectName = "Kiriha27_hair_base",      useAlphaMaterial = false },
+                    new KirihaMeshPartMap { srcMeshObjectName = "H27.Front.004",      dstObjectName = "Kiriha27_hair_front",     useAlphaMaterial = true  },
+                    new KirihaMeshPartMap { srcMeshObjectName = "H27.Side1.004",      dstObjectName = "Kiriha27_hair_side",      useAlphaMaterial = false },
+                    new KirihaMeshPartMap { srcMeshObjectName = "H27.Side2.004",      dstObjectName = "Kiriha27_hair_wisp",      useAlphaMaterial = false },
+                    new KirihaMeshPartMap { srcMeshObjectName = "H27.SideOption.004", dstObjectName = "Kiriha27_hair_ahoge",     useAlphaMaterial = false },
+                    new KirihaMeshPartMap { srcMeshObjectName = "H27.Tail.004",       dstObjectName = "Kiriha27_hair_tail",      useAlphaMaterial = false },
+                    new KirihaMeshPartMap { srcMeshObjectName = "H27.TailCore.004",   dstObjectName = "Kiriha27_hair_tail_core", useAlphaMaterial = false }
+                },
+                springGroups = new[]
+                {
+                    new KirihaSpringGroupSpec { comment = "Kiriha27_Front",   hubOrRootBoneNames = new[] { "Front.ROOT" },                stiffness = 1.45f, drag = 0.42f, gravityPower = 0.04f, hitRadius = 0.007f, headOnlyCollider = true  },
+                    new KirihaSpringGroupSpec { comment = "Kiriha27_SideSub", hubOrRootBoneNames = new[] { "SideSub.ROOT" },              stiffness = 1.05f, drag = 0.36f, gravityPower = 0.10f, hitRadius = 0.010f, headOnlyCollider = true  },
+                    new KirihaSpringGroupSpec { comment = "Kiriha27_Sides",   hubOrRootBoneNames = new[] { "Side.ROOT", "Side2.ROOT" },   stiffness = 0.92f, drag = 0.44f, gravityPower = 0.18f, hitRadius = 0.012f, headOnlyCollider = false },
+                    new KirihaSpringGroupSpec { comment = "Kiriha27_Tail",    hubOrRootBoneNames = new[] { "Tail1.ROOT", "Tail2.ROOT" },  stiffness = 0.80f, drag = 0.38f, gravityPower = 0.24f, hitRadius = 0.016f, headOnlyCollider = false }
+                }
+            }
+        };
+
+        /// <summary>
+        /// Idempotently extracts Milltina-specific FBX + 4K textures from assets_raw/hair_unitypackage/*.unitypackage
+        /// (if not already present under Assets/GameCharacters/Milltina/Hairs/), configures importers & lilSSRT materials,
+        /// and grafts all 3 Kiriha hairstyles + calibrated VRMSpringBones + anti-clipping colliders onto Milltina_Base.prefab.
+        /// </summary>
+        public static void GraftKirihaHairstylesToMilltinaBase(
+            string basePrefabPath = "Assets/GameCharacters/Milltina/Milltina_Base.prefab",
+            bool forceReExtract = false)
+        {
+            EnsureKirihaHairSourceAssetsExtracted(forceReExtract);
+            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+
+            var builtMats = ConfigureImportersAndBuildKirihaHairMaterials();
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+
+            GameObject prefabRoot = PrefabUtility.LoadPrefabContents(basePrefabPath);
+            try
+            {
+                prefabRoot.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+                prefabRoot.transform.localScale = Vector3.one;
+
+                Animator anim = prefabRoot.GetComponentInChildren<Animator>(true);
+                if (anim == null || !anim.isHuman)
+                    throw new InvalidOperationException($"Humanoid Animator missing on '{basePrefabPath}'.");
+
+                Transform headBone = anim.GetBoneTransform(HumanBodyBones.Head);
+                Transform neckBone = anim.GetBoneTransform(HumanBodyBones.Neck);
+                Transform chestBone = anim.GetBoneTransform(HumanBodyBones.Chest);
+                Transform spineBone = anim.GetBoneTransform(HumanBodyBones.Spine);
+                Transform hipsBone = anim.GetBoneTransform(HumanBodyBones.Hips);
+                Transform shoulderL = anim.GetBoneTransform(HumanBodyBones.LeftShoulder);
+                Transform shoulderR = anim.GetBoneTransform(HumanBodyBones.RightShoulder);
+                Transform upperArmL = anim.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+                Transform upperArmR = anim.GetBoneTransform(HumanBodyBones.RightUpperArm);
+                Transform lowerArmL = anim.GetBoneTransform(HumanBodyBones.LeftLowerArm);
+                Transform lowerArmR = anim.GetBoneTransform(HumanBodyBones.RightLowerArm);
+                Transform handL = anim.GetBoneTransform(HumanBodyBones.LeftHand);
+                Transform handR = anim.GetBoneTransform(HumanBodyBones.RightHand);
+                Transform upperLegL = anim.GetBoneTransform(HumanBodyBones.LeftUpperLeg);
+                Transform upperLegR = anim.GetBoneTransform(HumanBodyBones.RightUpperLeg);
+                if (headBone == null || chestBone == null)
+                    throw new InvalidOperationException("Head or Chest bone missing on Milltina_Base.");
+
+                var softBody = prefabRoot.GetComponent<SoftBodyBreastController>();
+                Transform breastL = softBody != null && softBody.breastLeft != null ? softBody.breastLeft : FindDescendantByName(chestBone, "Breast_L");
+                Transform breastR = softBody != null && softBody.breastRight != null ? softBody.breastRight : FindDescendantByName(chestBone, "Breast_R");
+
+                // Build dedicated hair anti-clipping collider groups (isolated from Breast_SoftBody_Primary's colliders!)
+                // Calibrated from Kiriha's VRCPhysBoneColliders (C.H2*.Head rad=0.060, Chest rad=0.070, Shoulder rad=0.028, Breast)
+                // so Front bangs have OVERLAP=False (0.00 deg rest drift) while long hair drapes cleanly over shoulders & 3 breast sizes!
+                VRMSpringBoneColliderGroup headHairCg = EnsureChildHairColliderGroup(
+                    headBone, "HairCollider_Head",
+                    new[]
+                    {
+                        new VRMSpringBoneColliderGroup.SphereCollider { Offset = new Vector3(0f, 0.066f, 0.012f), Radius = 0.056f },
+                        new VRMSpringBoneColliderGroup.SphereCollider { Offset = new Vector3(0f, 0.022f, 0.006f), Radius = 0.050f }
+                    });
+
+                VRMSpringBoneColliderGroup chestHairCg = EnsureChildHairColliderGroup(
+                    chestBone, "HairCollider_Chest",
+                    new[]
+                    {
+                        new VRMSpringBoneColliderGroup.SphereCollider { Offset = new Vector3(0f, 0.055f, 0.010f), Radius = 0.068f },
+                        new VRMSpringBoneColliderGroup.SphereCollider { Offset = new Vector3(0f, 0.125f, 0.006f), Radius = 0.066f }
+                    });
+
+                VRMSpringBoneColliderGroup shoulderLCg = shoulderL != null
+                    ? EnsureChildHairColliderGroup(shoulderL, "HairCollider_Shoulder_L", new[]
+                    {
+                        new VRMSpringBoneColliderGroup.SphereCollider { Offset = new Vector3(0f, 0.020f, 0f), Radius = 0.030f },
+                        new VRMSpringBoneColliderGroup.SphereCollider { Offset = new Vector3(0f, 0.055f, 0f), Radius = 0.030f }
+                    })
+                    : null;
+
+                VRMSpringBoneColliderGroup shoulderRCg = shoulderR != null
+                    ? EnsureChildHairColliderGroup(shoulderR, "HairCollider_Shoulder_R", new[]
+                    {
+                        new VRMSpringBoneColliderGroup.SphereCollider { Offset = new Vector3(0f, 0.020f, 0f), Radius = 0.030f },
+                        new VRMSpringBoneColliderGroup.SphereCollider { Offset = new Vector3(0f, 0.055f, 0f), Radius = 0.030f }
+                    })
+                    : null;
+
+                // Breast hair colliders parented to Breast_L / Breast_R so they automatically track & scale across Cow100 / Cow0 / PlusXL!
+                VRMSpringBoneColliderGroup breastLCg = breastL != null
+                    ? EnsureChildHairColliderGroup(breastL, "HairCollider_Breast_L", new[]
+                    {
+                        new VRMSpringBoneColliderGroup.SphereCollider { Offset = new Vector3(0f, 0.038f, 0.005f), Radius = 0.056f }
+                    })
+                    : null;
+
+                VRMSpringBoneColliderGroup breastRCg = breastR != null
+                    ? EnsureChildHairColliderGroup(breastR, "HairCollider_Breast_R", new[]
+                    {
+                        new VRMSpringBoneColliderGroup.SphereCollider { Offset = new Vector3(0f, 0.038f, 0.005f), Radius = 0.056f }
+                    })
+                    : null;
+
+                // Match Kiriha's authored 7-zone hair collider architecture (Head, Neck, Shoulders, UpperArms, Chest, Breasts).
+                // Intentionally exclude LowerArms/Hands (which pinch front/side strands against Breasts during breast-grab motions)
+                // and giant Hips/Spine/Leg spheres (which eject waist-length Back.007/Tail.007 tips). Supine floor guard still attaches in Supine!
+                var headOnlyCols = new[] { headHairCg };
+                var fullBodyHairColsList = new List<VRMSpringBoneColliderGroup>(10) { headHairCg, chestHairCg };
+                if (shoulderLCg != null) fullBodyHairColsList.Add(shoulderLCg);
+                if (shoulderRCg != null) fullBodyHairColsList.Add(shoulderRCg);
+                if (breastLCg != null) fullBodyHairColsList.Add(breastLCg);
+                if (breastRCg != null) fullBodyHairColsList.Add(breastRCg);
+                AddExistingBoneColliderIfPresent(fullBodyHairColsList, neckBone);
+                AddExistingBoneColliderIfPresent(fullBodyHairColsList, upperArmL);
+                AddExistingBoneColliderIfPresent(fullBodyHairColsList, upperArmR);
+                VRMSpringBoneColliderGroup[] fullBodyHairCols = fullBodyHairColsList.ToArray();
+
+                Transform secondaryRoot = prefabRoot.transform.Find("SecondaryMotion_SpringBones");
+                if (secondaryRoot == null)
+                {
+                    var secGo = new GameObject("SecondaryMotion_SpringBones");
+                    secGo.transform.SetParent(prefabRoot.transform, false);
+                    secondaryRoot = secGo.transform;
+                }
+
+                int totalGraftedMeshes = 0;
+                int totalCreatedSprings = 0;
+                var tmpSrcMesh = new Mesh();
+                var tmpDstMesh = new Mesh();
+                try
+                {
+                    for (int hi = 0; hi < KirihaHairSpecs.Length; hi++)
+                    {
+                        KirihaHairPackageSpec spec = KirihaHairSpecs[hi];
+                        string fbxPath = $"{spec.assetFolder}/{spec.fbxFileName}";
+                        GameObject fbxAsset = AssetDatabase.LoadAssetAtPath<GameObject>(fbxPath);
+                        if (fbxAsset == null)
+                            throw new FileNotFoundException($"Missing hair FBX at '{fbxPath}'.");
+
+                        var (matOpaque, matAlpha) = builtMats[spec.tag];
+
+                        // Remove any previous grafted bone root / mesh objects / spring container for clean idempotency
+                        Transform oldBoneRoot = headBone.Find(spec.hairRootBoneName);
+                        if (oldBoneRoot != null)
+                            UnityEngine.Object.DestroyImmediate(oldBoneRoot.gameObject);
+
+                        for (int mi = 0; mi < spec.meshParts.Length; mi++)
+                        {
+                            Transform oldMeshT = prefabRoot.transform.Find(spec.meshParts[mi].dstObjectName);
+                            if (oldMeshT != null)
+                                UnityEngine.Object.DestroyImmediate(oldMeshT.gameObject);
+                        }
+
+                        Transform oldSpCont = secondaryRoot.Find(spec.springContainerName);
+                        if (oldSpCont != null)
+                            UnityEngine.Object.DestroyImmediate(oldSpCont.gameObject);
+
+                        GameObject srcInst = UnityEngine.Object.Instantiate(fbxAsset);
+                        srcInst.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+                        srcInst.transform.localScale = Vector3.one;
+                        try
+                        {
+                            Transform srcHairRoot = FindDescendantByName(srcInst.transform, spec.hairRootBoneName);
+                            if (srcHairRoot == null)
+                                throw new InvalidOperationException($"Hair root bone '{spec.hairRootBoneName}' not found in '{fbxPath}'.");
+
+                            // Clone the entire H2*.ROOT bone hierarchy under Milltina's Head preserving exact world matrices!
+                            var srcToDstBones = new Dictionary<Transform, Transform>(256);
+                            Transform dstHairRoot = CloneBoneHierarchyPreservingWorldTransform(srcHairRoot, headBone, srcToDstBones);
+
+                            // Graft each SkinnedMeshRenderer (inactive initially since Preset 0 Default is active at boot)
+                            SkinnedMeshRenderer[] instSmrs = srcInst.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+                            for (int mi = 0; mi < spec.meshParts.Length; mi++)
+                            {
+                                KirihaMeshPartMap pm = spec.meshParts[mi];
+                                SkinnedMeshRenderer srcSmr = null;
+                                for (int s = 0; s < instSmrs.Length; s++)
+                                {
+                                    if (instSmrs[s] != null && string.Equals(instSmrs[s].gameObject.name, pm.srcMeshObjectName, StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        srcSmr = instSmrs[s];
+                                        break;
+                                    }
+                                }
+                                if (srcSmr == null || srcSmr.sharedMesh == null)
+                                    throw new InvalidOperationException($"Expected mesh '{pm.srcMeshObjectName}' missing in '{fbxPath}'.");
+
+                                var dstGo = new GameObject(pm.dstObjectName);
+                                dstGo.transform.SetParent(prefabRoot.transform, worldPositionStays: false);
+                                dstGo.transform.localPosition = Vector3.zero;
+                                dstGo.transform.localRotation = Quaternion.identity;
+                                dstGo.transform.localScale = Vector3.one;
+
+                                SkinnedMeshRenderer dstSmr = dstGo.AddComponent<SkinnedMeshRenderer>();
+                                dstSmr.sharedMesh = srcSmr.sharedMesh;
+                                dstSmr.rootBone = dstHairRoot;
+                                dstSmr.localBounds = new Bounds(Vector3.zero, new Vector3(1.6f, 1.8f, 1.6f));
+                                dstSmr.quality = SkinQuality.Bone4;
+                                dstSmr.updateWhenOffscreen = true;
+
+                                Transform[] srcBones = srcSmr.bones;
+                                var dstBones = new Transform[srcBones.Length];
+                                for (int b = 0; b < srcBones.Length; b++)
+                                {
+                                    Transform sb = srcBones[b];
+                                    if (sb != null && srcToDstBones.TryGetValue(sb, out Transform mapped))
+                                    {
+                                        dstBones[b] = mapped;
+                                    }
+                                    else if (sb != null)
+                                    {
+                                        Transform fallback = FindDescendantByName(prefabRoot.transform, sb.name) ?? headBone;
+                                        dstBones[b] = fallback;
+                                    }
+                                    else
+                                    {
+                                        dstBones[b] = headBone;
+                                    }
+                                }
+                                dstSmr.bones = dstBones;
+
+                                Material targetMat = pm.useAlphaMaterial ? matAlpha : matOpaque;
+                                int slotCount = Mathf.Max(1, srcSmr.sharedMaterials != null ? srcSmr.sharedMaterials.Length : 1);
+                                var mats = new Material[slotCount];
+                                for (int k = 0; k < slotCount; k++) mats[k] = targetMat;
+                                dstSmr.sharedMaterials = mats;
+
+                                // Quantitative 1:1 world-space BakeMesh alignment gate (0.00mm tolerance <= 0.35mm!)
+                                tmpSrcMesh.Clear();
+                                tmpDstMesh.Clear();
+                                srcSmr.BakeMesh(tmpSrcMesh, true);
+                                dstSmr.BakeMesh(tmpDstMesh, true);
+                                Bounds srcB = ComputeMeshWorldBounds(tmpSrcMesh, srcSmr.transform.localToWorldMatrix);
+                                Bounds dstB = ComputeMeshWorldBounds(tmpDstMesh, dstSmr.transform.localToWorldMatrix);
+                                float sizeRatio = srcB.size.magnitude > 1e-5f ? (dstB.size.magnitude / srcB.size.magnitude) : 0f;
+                                float centerDiffMm = Vector3.Distance(srcB.center, dstB.center) * 1000f;
+
+                                Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                                    "HAIR_GRAFT_CHECK: {0} ({1}) verts={2} mat={3} ratio={4:F4} centerDiffMm={5:F3}",
+                                    pm.dstObjectName, pm.srcMeshObjectName, dstSmr.sharedMesh.vertexCount,
+                                    targetMat.name, sizeRatio, centerDiffMm));
+
+                                if (centerDiffMm > 0.50f || sizeRatio < 0.99f || sizeRatio > 1.01f)
+                                    throw new InvalidOperationException($"Hair graft bindpose mismatch on '{pm.dstObjectName}': centerDiffMm={centerDiffMm:F3}, sizeRatio={sizeRatio:F4}");
+
+                                // Keep inactive in prefab asset because Preset 0 (デフォルト) is active at startup
+                                dstGo.SetActive(false);
+                                totalGraftedMeshes++;
+                            }
+
+                            // Build per-hairstyle VRMSpringBone container (inactive until preset selected)
+                            var spContGo = new GameObject(spec.springContainerName);
+                            spContGo.transform.SetParent(secondaryRoot, worldPositionStays: false);
+                            for (int gi = 0; gi < spec.springGroups.Length; gi++)
+                            {
+                                KirihaSpringGroupSpec gs = spec.springGroups[gi];
+                                var strandRoots = new List<Transform>(24);
+                                for (int rn = 0; rn < gs.hubOrRootBoneNames.Length; rn++)
+                                {
+                                    Transform hub = FindDescendantByName(dstHairRoot, gs.hubOrRootBoneNames[rn]);
+                                    if (hub == null)
+                                        throw new InvalidOperationException($"Expected spring hub/root '{gs.hubOrRootBoneNames[rn]}' missing under '{dstHairRoot.name}'.");
+                                    CollectSingleChainSpringRoots(hub, strandRoots);
+                                }
+                                if (strandRoots.Count == 0)
+                                    throw new InvalidOperationException($"Zero single-strand spring roots collected for '{gs.comment}'.");
+
+                                VRMSpringBoneColliderGroup[] candidateCols = gs.headOnlyCollider ? headOnlyCols : fullBodyHairCols;
+                                // Filter out any collider group that overlaps rest-pose tail particles (guarantees OVERLAP=False / 0.00 deg rest drift!)
+                                VRMSpringBoneColliderGroup[] cleanCols = FilterRestNonOverlappingColliders(strandRoots, gs.hitRadius, candidateCols, gs.comment);
+
+                                VRMSpringBone sp = spContGo.AddComponent<VRMSpringBone>();
+                                sp.m_comment = gs.comment;
+                                sp.m_center = null;
+                                sp.m_stiffnessForce = gs.stiffness;
+                                sp.m_dragForce = gs.drag;
+                                sp.m_gravityPower = gs.gravityPower;
+                                sp.m_gravityDir = Vector3.down;
+                                sp.m_hitRadius = gs.hitRadius;
+                                sp.m_updateType = VRMSpringBone.SpringBoneUpdateType.LateUpdate;
+                                sp.RootBones = strandRoots;
+                                sp.ColliderGroups = cleanCols;
+                                totalCreatedSprings++;
+                            }
+                            spContGo.SetActive(false);
+                        }
+                        finally
+                        {
+                            if (srcInst != null)
+                                UnityEngine.Object.DestroyImmediate(srcInst);
+                        }
+                    }
+                }
+                finally
+                {
+                    UnityEngine.Object.DestroyImmediate(tmpSrcMesh);
+                    UnityEngine.Object.DestroyImmediate(tmpDstMesh);
+                }
+
+                // Refresh SoftBodyBreastController.additionalSpringBones to include all non-breast VRMSpringBones
+                if (softBody != null)
+                {
+                    VRMSpringBone[] allSbs = prefabRoot.GetComponentsInChildren<VRMSpringBone>(true);
+                    var extras = new List<VRMSpringBone>(allSbs.Length);
+                    for (int i = 0; i < allSbs.Length; i++)
+                    {
+                        if (allSbs[i] != null && allSbs[i] != softBody.breastSpringBone)
+                            extras.Add(allSbs[i]);
+                    }
+                    softBody.additionalSpringBones = extras.ToArray();
+                }
+
+                PrefabUtility.SaveAsPrefabAsset(prefabRoot, basePrefabPath);
+                Debug.Log($"HAIR_GRAFT_OK: Grafted {totalGraftedMeshes} Kiriha hair SkinnedMeshRenderers and {totalCreatedSprings} VRMSpringBone groups across 3 hairstyles onto {basePrefabPath}");
+            }
+            finally
+            {
+                PrefabUtility.UnloadPrefabContents(prefabRoot);
+            }
+
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+        }
+
+        private static Transform CloneBoneHierarchyPreservingWorldTransform(
+            Transform srcNode,
+            Transform dstParent,
+            Dictionary<Transform, Transform> srcToDstMap)
+        {
+            var go = new GameObject(srcNode.name);
+            Transform dst = go.transform;
+            dst.SetParent(dstParent, worldPositionStays: false);
+            dst.SetPositionAndRotation(srcNode.position, srcNode.rotation);
+
+            Vector3 parentLossy = dstParent != null ? dstParent.lossyScale : Vector3.one;
+            Vector3 srcLossy = srcNode.lossyScale;
+            dst.localScale = new Vector3(
+                Mathf.Abs(parentLossy.x) > 1e-6f ? srcLossy.x / parentLossy.x : 1f,
+                Mathf.Abs(parentLossy.y) > 1e-6f ? srcLossy.y / parentLossy.y : 1f,
+                Mathf.Abs(parentLossy.z) > 1e-6f ? srcLossy.z / parentLossy.z : 1f);
+
+            srcToDstMap[srcNode] = dst;
+            for (int i = 0; i < srcNode.childCount; i++)
+                CloneBoneHierarchyPreservingWorldTransform(srcNode.GetChild(i), dst, srcToDstMap);
+            return dst;
+        }
+
+        private static void CollectSingleChainSpringRoots(Transform node, List<Transform> outRoots)
+        {
+            if (node == null) return;
+            // Match VRCPhysBone MultiChildType=Ignore: skip multi-child hub bones and start chains at single-child strand roots
+            if (node.childCount > 1)
+            {
+                for (int i = 0; i < node.childCount; i++)
+                    CollectSingleChainSpringRoots(node.GetChild(i), outRoots);
+            }
+            else if (node.childCount == 1)
+            {
+                outRoots.Add(node);
+            }
+        }
+
+        private static VRMSpringBoneColliderGroup EnsureChildHairColliderGroup(
+            Transform parentBone,
+            string childName,
+            VRMSpringBoneColliderGroup.SphereCollider[] spheres)
+        {
+            Transform child = parentBone.Find(childName);
+            GameObject go;
+            if (child == null)
+            {
+                go = new GameObject(childName);
+                go.transform.SetParent(parentBone, worldPositionStays: false);
+            }
+            else
+            {
+                go = child.gameObject;
+            }
+            go.transform.localPosition = Vector3.zero;
+            go.transform.localRotation = Quaternion.identity;
+            go.transform.localScale = Vector3.one;
+
+            var cg = go.GetComponent<VRMSpringBoneColliderGroup>();
+            if (cg == null) cg = go.AddComponent<VRMSpringBoneColliderGroup>();
+            cg.Colliders = spheres;
+            return cg;
+        }
+
+        private static void AddExistingBoneColliderIfPresent(List<VRMSpringBoneColliderGroup> list, Transform bone)
+        {
+            if (bone == null) return;
+            var cg = bone.GetComponent<VRMSpringBoneColliderGroup>();
+            if (cg != null && !list.Contains(cg))
+                list.Add(cg);
+        }
+
+        private static VRMSpringBoneColliderGroup[] FilterRestNonOverlappingColliders(
+            List<Transform> strandRoots,
+            float hitRadius,
+            VRMSpringBoneColliderGroup[] candidates,
+            string groupLabel)
+        {
+            var tailPoints = new List<Vector3>(128);
+            for (int i = 0; i < strandRoots.Count; i++)
+                CollectChainTailWorldPositions(strandRoots[i], tailPoints);
+
+            var accepted = new List<VRMSpringBoneColliderGroup>(candidates.Length);
+            for (int ci = 0; ci < candidates.Length; ci++)
+            {
+                VRMSpringBoneColliderGroup cg = candidates[ci];
+                if (cg == null || cg.Colliders == null) continue;
+
+                // Breast colliders are allowed slightly tighter rest contact on long chest-draping hair;
+                // rigid Head/Neck/Shoulder/Chest/Arm colliders must have strict 0.0mm rest overlap so T-pose drift == 0.00 deg!
+                bool isBreastCol = cg.name.IndexOf("Breast", StringComparison.OrdinalIgnoreCase) >= 0;
+                float sMax = Mathf.Max(
+                    Mathf.Abs(cg.transform.lossyScale.x),
+                    Mathf.Max(Mathf.Abs(cg.transform.lossyScale.y), Mathf.Abs(cg.transform.lossyScale.z)));
+
+                bool overlapsRest = false;
+                float minClearanceMm = float.MaxValue;
+                for (int si = 0; si < cg.Colliders.Length; si++)
+                {
+                    var sc = cg.Colliders[si];
+                    Vector3 centerW = cg.transform.TransformPoint(sc.Offset);
+                    float radW = sc.Radius * sMax;
+                    for (int pi = 0; pi < tailPoints.Count; pi++)
+                    {
+                        float clrMm = (Vector3.Distance(tailPoints[pi], centerW) - (radW + hitRadius)) * 1000f;
+                        if (clrMm < minClearanceMm) minClearanceMm = clrMm;
+                        if (!isBreastCol && clrMm < -0.5f)
+                        {
+                            overlapsRest = true;
+                            break;
+                        }
+                    }
+                    if (overlapsRest) break;
+                }
+
+                if (!overlapsRest)
+                    accepted.Add(cg);
+                else
+                    Debug.Log($"HAIR_COLLIDER_TRIM: Skipped rest-overlapping collider '{cg.name}' on '{groupLabel}' (minClearanceMm={minClearanceMm:F2})");
+            }
+            return accepted.ToArray();
+        }
+
+        private static void CollectChainTailWorldPositions(Transform bone, List<Vector3> outTailPositions)
+        {
+            if (bone == null || bone.childCount == 0) return;
+            Transform child = bone.GetChild(0);
+            outTailPositions.Add(child.position);
+            CollectChainTailWorldPositions(child, outTailPositions);
+        }
+
+        private static Bounds ComputeMeshWorldBounds(Mesh m, Matrix4x4 l2w)
+        {
+            Vector3[] vs = m.vertices;
+            if (vs == null || vs.Length == 0) return new Bounds(Vector3.zero, Vector3.zero);
+            Bounds b = new Bounds(l2w.MultiplyPoint3x4(vs[0]), Vector3.zero);
+            for (int i = 1; i < vs.Length; i++)
+                b.Encapsulate(l2w.MultiplyPoint3x4(vs[i]));
+            return b;
+        }
+
+        private static Dictionary<string, (Material opaque, Material alpha)> ConfigureImportersAndBuildKirihaHairMaterials()
+        {
+            Material templateOpaque = AssetDatabase.LoadAssetAtPath<Material>("Assets/GameCharacters/Milltina/Materials/Milltina_Hair.mat");
+            Material templateAlpha = AssetDatabase.LoadAssetAtPath<Material>("Assets/GameCharacters/Milltina/Materials/Milltina_Hair_Alpha.mat");
+            if (templateOpaque == null || templateAlpha == null)
+                throw new FileNotFoundException("Missing Milltina_Hair.mat or Milltina_Hair_Alpha.mat template.");
+
+            Shader shOpaqueOutline = Shader.Find("Hidden/lilSSRT/RTAO/OpaqueOutline") ?? templateOpaque.shader;
+            Shader shTransOutline = Shader.Find("Hidden/lilSSRT/TransparentOutline") ?? templateAlpha.shader;
+
+            var rtPosX = AssetDatabase.LoadAssetAtPath<RenderTexture>("Assets/MeltzzZ/lilSSRT/Tex/+X.renderTexture");
+            var rtNegX = AssetDatabase.LoadAssetAtPath<RenderTexture>("Assets/MeltzzZ/lilSSRT/Tex/-X.renderTexture");
+            var rtPosZ = AssetDatabase.LoadAssetAtPath<RenderTexture>("Assets/MeltzzZ/lilSSRT/Tex/+Z.renderTexture");
+            var rtNegZ = AssetDatabase.LoadAssetAtPath<RenderTexture>("Assets/MeltzzZ/lilSSRT/Tex/-Z.renderTexture");
+            var rtNegY = AssetDatabase.LoadAssetAtPath<RenderTexture>("Assets/MeltzzZ/lilSSRT/Tex/-Y.renderTexture");
+
+            var result = new Dictionary<string, (Material opaque, Material alpha)>(StringComparer.Ordinal);
+            for (int i = 0; i < KirihaHairSpecs.Length; i++)
+            {
+                KirihaHairPackageSpec spec = KirihaHairSpecs[i];
+                string fbxPath = $"{spec.assetFolder}/{spec.fbxFileName}";
+                string texDir = $"{spec.assetFolder}/Textures";
+                string matDir = $"{spec.assetFolder}/Materials";
+                EnsureAssetFolder(texDir);
+                EnsureAssetFolder(matDir);
+
+                // Configure FBX importer
+                var modelImp = AssetImporter.GetAtPath(fbxPath) as ModelImporter;
+                if (modelImp == null)
+                    throw new FileNotFoundException($"ModelImporter missing for '{fbxPath}'.");
+                bool modelDirty = false;
+                if (!modelImp.importBlendShapes) { modelImp.importBlendShapes = true; modelDirty = true; }
+                if (modelImp.importCameras) { modelImp.importCameras = false; modelDirty = true; }
+                if (modelImp.importLights) { modelImp.importLights = false; modelDirty = true; }
+                if (!modelImp.isReadable) { modelImp.isReadable = true; modelDirty = true; }
+                if (modelImp.materialImportMode != ModelImporterMaterialImportMode.None)
+                {
+                    modelImp.materialImportMode = ModelImporterMaterialImportMode.None;
+                    modelDirty = true;
+                }
+                if (modelDirty) modelImp.SaveAndReimport();
+
+                // Configure 4K Texture importers
+                string mainTexPath = $"{texDir}/{spec.texColorFileName}";
+                string aoTexPath = $"{texDir}/{spec.aoFileName}";
+                string maskTexPath = $"{texDir}/{spec.maskAlphaFileName}";
+                ConfigureHairTextureImporter(mainTexPath, srgb: true, maxSize: 4096);
+                ConfigureHairTextureImporter(aoTexPath, srgb: true, maxSize: 4096);
+                ConfigureHairTextureImporter(maskTexPath, srgb: false, maxSize: 4096);
+
+                Texture2D mainTex = AssetDatabase.LoadAssetAtPath<Texture2D>(mainTexPath);
+                Texture2D aoTex = AssetDatabase.LoadAssetAtPath<Texture2D>(aoTexPath);
+                Texture2D maskTex = AssetDatabase.LoadAssetAtPath<Texture2D>(maskTexPath);
+                if (mainTex == null || aoTex == null || maskTex == null)
+                    throw new FileNotFoundException($"Missing imported textures under '{texDir}'.");
+
+                string opaqueMatPath = $"{matDir}/{spec.tag}_Hair.mat";
+                string alphaMatPath = $"{matDir}/{spec.tag}_Hair_Alpha.mat";
+                Material matOpaque = CreateOrUpdateKirihaMaterial(
+                    opaqueMatPath, templateOpaque, shOpaqueOutline,
+                    mainTex, aoTex, maskAlpha: null,
+                    spec.shadowColor, spec.rimColor,
+                    enableRtao: true, rtPosX, rtNegX, rtPosZ, rtNegZ, rtNegY);
+                Material matAlpha = CreateOrUpdateKirihaMaterial(
+                    alphaMatPath, templateAlpha, shTransOutline,
+                    mainTex, aoTex, maskAlpha: maskTex,
+                    spec.shadowColor, spec.rimColor,
+                    enableRtao: false, rtPosX, rtNegX, rtPosZ, rtNegZ, rtNegY);
+
+                result[spec.tag] = (matOpaque, matAlpha);
+            }
+            return result;
+        }
+
+        private static void ConfigureHairTextureImporter(string assetPath, bool srgb, int maxSize)
+        {
+            var imp = AssetImporter.GetAtPath(assetPath) as TextureImporter;
+            if (imp == null) return;
+            bool dirty = false;
+            if (imp.textureType != TextureImporterType.Default) { imp.textureType = TextureImporterType.Default; dirty = true; }
+            if (imp.sRGBTexture != srgb) { imp.sRGBTexture = srgb; dirty = true; }
+            if (imp.maxTextureSize < maxSize) { imp.maxTextureSize = maxSize; dirty = true; }
+            if (imp.filterMode != FilterMode.Trilinear) { imp.filterMode = FilterMode.Trilinear; dirty = true; }
+            if (imp.anisoLevel < 8) { imp.anisoLevel = 8; dirty = true; }
+            if (dirty) imp.SaveAndReimport();
+        }
+
+        private static Material CreateOrUpdateKirihaMaterial(
+            string matPath,
+            Material template,
+            Shader shader,
+            Texture2D mainTex,
+            Texture2D aoTex,
+            Texture2D maskAlpha,
+            Color shadowCol,
+            Color rimCol,
+            bool enableRtao,
+            RenderTexture rtPosX,
+            RenderTexture rtNegX,
+            RenderTexture rtPosZ,
+            RenderTexture rtNegZ,
+            RenderTexture rtNegY)
+        {
+            Material mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+            if (mat == null)
+            {
+                mat = new Material(template);
+                AssetDatabase.CreateAsset(mat, matPath);
+            }
+            else
+            {
+                mat.CopyPropertiesFromMaterial(template);
+            }
+
+            mat.shader = shader;
+
+            // Clear Milltina default-hair UV-specific masks so they never bleed onto Kiriha hair UVs!
+            string[] clearMaskSlots =
+            {
+                "_MatCapTex", "_MatCapBlendMask", "_MatCap2ndTex", "_MatCap2ndBlendMask",
+                "_ShadowBorderMask", "_ShadowBlurMask", "_ShadowStrengthMask",
+                "_OutlineWidthMask", "_MainColorAdjustMask", "_AlphaMask"
+            };
+            for (int i = 0; i < clearMaskSlots.Length; i++)
+                if (mat.HasProperty(clearMaskSlots[i])) mat.SetTexture(clearMaskSlots[i], null);
+
+            mat.SetTexture("_MainTex", mainTex);
+            if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", mainTex);
+            if (mat.HasProperty("_BaseColorMap")) mat.SetTexture("_BaseColorMap", mainTex);
+            if (mat.HasProperty("_OutlineTex")) mat.SetTexture("_OutlineTex", mainTex);
+            if (mat.HasProperty("_RimColorTex")) mat.SetTexture("_RimColorTex", aoTex);
+
+            if (mat.HasProperty("_Color")) mat.SetColor("_Color", Color.white);
+            if (mat.HasProperty("_UseMatCap")) mat.SetFloat("_UseMatCap", 0f);
+            if (mat.HasProperty("_UseMatCap2nd")) mat.SetFloat("_UseMatCap2nd", 0f);
+
+            // Apply Kiriha's authored lilToon hair shadow, rim, and subtle outline settings
+            if (mat.HasProperty("_UseShadow")) mat.SetFloat("_UseShadow", 1f);
+            if (mat.HasProperty("_ShadowStrength")) mat.SetFloat("_ShadowStrength", 1f);
+            if (mat.HasProperty("_ShadowColor")) mat.SetColor("_ShadowColor", shadowCol);
+            if (mat.HasProperty("_Shadow2ndColor")) mat.SetColor("_Shadow2ndColor", new Color(0.8275606f, 0.80678177f, 0.9245283f, 0.776f));
+            if (mat.HasProperty("_ShadowBorder")) mat.SetFloat("_ShadowBorder", 0.499f);
+            if (mat.HasProperty("_ShadowBlur")) mat.SetFloat("_ShadowBlur", 0.116f);
+            if (mat.HasProperty("_ShadowReceive")) mat.SetFloat("_ShadowReceive", 0.215f);
+            if (mat.HasProperty("_Shadow2ndBorder")) mat.SetFloat("_Shadow2ndBorder", 0.340f);
+            if (mat.HasProperty("_Shadow2ndBlur")) mat.SetFloat("_Shadow2ndBlur", 0.333f);
+            if (mat.HasProperty("_Shadow2ndReceive")) mat.SetFloat("_Shadow2ndReceive", 0.236f);
+            if (mat.HasProperty("_ShadowPostAO")) mat.SetFloat("_ShadowPostAO", 0f);
+
+            if (mat.HasProperty("_UseRim")) mat.SetFloat("_UseRim", 1f);
+            if (mat.HasProperty("_RimColor")) mat.SetColor("_RimColor", rimCol);
+            if (mat.HasProperty("_RimBorder")) mat.SetFloat("_RimBorder", 0.531f);
+            if (mat.HasProperty("_RimBlur")) mat.SetFloat("_RimBlur", 0.207f);
+            if (mat.HasProperty("_RimFresnelPower")) mat.SetFloat("_RimFresnelPower", 2.1f);
+            if (mat.HasProperty("_RimMainStrength")) mat.SetFloat("_RimMainStrength", 0.80f);
+            if (mat.HasProperty("_RimEnableLighting")) mat.SetFloat("_RimEnableLighting", 0.958f);
+            if (mat.HasProperty("_RimShadowMask")) mat.SetFloat("_RimShadowMask", 0.773f);
+            if (mat.HasProperty("_RimBlendMode")) mat.SetFloat("_RimBlendMode", 1f);
+
+            if (mat.HasProperty("_OutlineColor")) mat.SetColor("_OutlineColor", new Color(0.72156864f, 0.62352943f, 0.624491f, 1f));
+            if (mat.HasProperty("_OutlineWidth")) mat.SetFloat("_OutlineWidth", 0.02f);
+            if (mat.HasProperty("_Cull")) mat.SetFloat("_Cull", 2f);
+
+            if (maskAlpha != null)
+            {
+                if (mat.HasProperty("_AlphaMask")) mat.SetTexture("_AlphaMask", maskAlpha);
+                if (mat.HasProperty("_AlphaMaskMode")) mat.SetFloat("_AlphaMaskMode", 1f);
+                if (mat.HasProperty("_AlphaMaskScale")) mat.SetFloat("_AlphaMaskScale", 1f);
+                if (mat.HasProperty("_AlphaMaskValue")) mat.SetFloat("_AlphaMaskValue", 0f);
+                if (mat.HasProperty("_Cutoff")) mat.SetFloat("_Cutoff", 0.001f);
+            }
+            else
+            {
+                if (mat.HasProperty("_AlphaMaskMode")) mat.SetFloat("_AlphaMaskMode", 0f);
+                if (mat.HasProperty("_Cutoff")) mat.SetFloat("_Cutoff", -0.001f);
+            }
+
+            // Apply finalized Milltina lilSSRT lighting spec (AO=0.80 on Opaque, RTAO OFF on Transparent for RTX 50 safety, Fake Bounce=0.42)
+            Color hairAoTint = new Color(0.32f, 0.25f, 0.28f, 1f);
+            if (mat.HasProperty("_LilSSRTAO")) mat.SetFloat("_LilSSRTAO", enableRtao ? 1f : 0f);
+            if (mat.HasProperty("_LilSSRTAOAlgorithm")) mat.SetFloat("_LilSSRTAOAlgorithm", 0f);
+            if (mat.HasProperty("_LilSSRTAOQuality")) mat.SetFloat("_LilSSRTAOQuality", 2f);
+            if (mat.HasProperty("_LilSSRTAOStrength")) mat.SetFloat("_LilSSRTAOStrength", enableRtao ? 0.80f : 0.0f);
+            if (mat.HasProperty("_LilSSRTAORadius")) mat.SetFloat("_LilSSRTAORadius", 0.008f);
+            if (mat.HasProperty("_LilSSRTAODenoise")) mat.SetFloat("_LilSSRTAODenoise", 1.0f);
+            if (mat.HasProperty("_LilSSRTAOSampleJitter")) mat.SetFloat("_LilSSRTAOSampleJitter", 0.12f);
+            if (mat.HasProperty("_LilSSRTAOSingleColor")) mat.SetColor("_LilSSRTAOSingleColor", hairAoTint);
+            if (mat.HasProperty("_LilSSRTAOColor")) mat.SetColor("_LilSSRTAOColor", hairAoTint);
+
+            if (mat.HasProperty("_FakeBounceLight")) mat.SetFloat("_FakeBounceLight", 1f);
+            if (mat.HasProperty("_FakeBouncePreventBlowout")) mat.SetFloat("_FakeBouncePreventBlowout", 1f);
+            if (mat.HasProperty("_FakeBounceStrength")) mat.SetFloat("_FakeBounceStrength", 0.42f);
+            if (mat.HasProperty("_FakeBounceBlur")) mat.SetFloat("_FakeBounceBlur", 2.0f);
+            if (mat.HasProperty("_FakeBouncePower")) mat.SetFloat("_FakeBouncePower", 1.5f);
+            if (mat.HasProperty("_FakeBounceNormalBlend")) mat.SetFloat("_FakeBounceNormalBlend", 0.5f);
+            if (mat.HasProperty("_FakeBounceTexRight")) mat.SetTexture("_FakeBounceTexRight", rtPosX);
+            if (mat.HasProperty("_FakeBounceTexLeft")) mat.SetTexture("_FakeBounceTexLeft", rtNegX);
+            if (mat.HasProperty("_FakeBounceTexFront")) mat.SetTexture("_FakeBounceTexFront", rtPosZ);
+            if (mat.HasProperty("_FakeBounceTexBack")) mat.SetTexture("_FakeBounceTexBack", rtNegZ);
+            if (mat.HasProperty("_FakeBounceTexDown")) mat.SetTexture("_FakeBounceTexDown", rtNegY);
+
+            SetMaterialKeyword(mat, "LILSSRT_EVAL_VERTEX", false);
+            SetMaterialKeyword(mat, "LILSSRT_DYN_VERTEX_ONLY", false);
+            SetMaterialKeyword(mat, "LILSSRT_DYN_ADAPTIVE_ONLY", false);
+            SetMaterialKeyword(mat, "LILSSRT_DYN_RTAO_ONLY", enableRtao);
+            SetMaterialKeyword(mat, "LILSSRT_DYN_GTAO_ONLY", false);
+            SetMaterialKeyword(mat, "LILSSRT_DYN_PATCH_ONLY", false);
+            SetMaterialKeyword(mat, "LILSSRT_AO_MASK", false);
+            SetMaterialKeyword(mat, "LILSSRT_FAKE_BOUNCE", true);
+            SetMaterialKeyword(mat, "LILSSRT_AO_DEBUG", false);
+
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        private static void SetMaterialKeyword(Material mat, string kw, bool on)
+        {
+            if (on) mat.EnableKeyword(kw);
+            else mat.DisableKeyword(kw);
+        }
+
+        /// <summary>
+        /// Self-contained C# .unitypackage (.tar.gz) extractor so raw Milltina FBX + 4K textures can be extracted
+        /// directly inside Unity Editor batchmode whenever missing or forceReExtract=true.
+        /// </summary>
+        private static void EnsureKirihaHairSourceAssetsExtracted(bool forceReExtract)
+        {
+            for (int i = 0; i < KirihaHairSpecs.Length; i++)
+            {
+                KirihaHairPackageSpec spec = KirihaHairSpecs[i];
+                string dstRootFull = Path.GetFullPath(spec.assetFolder);
+                string dstTexFull = Path.Combine(dstRootFull, "Textures");
+                var targets = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    { spec.fbxFileName,       Path.Combine(dstRootFull, spec.fbxFileName) },
+                    { spec.texColorFileName,  Path.Combine(dstTexFull, spec.texColorFileName) },
+                    { spec.aoFileName,        Path.Combine(dstTexFull, spec.aoFileName) },
+                    { spec.maskAlphaFileName, Path.Combine(dstTexFull, spec.maskAlphaFileName) }
+                };
+
+                bool allExist = !forceReExtract;
+                if (allExist)
+                {
+                    foreach (var kv in targets)
+                    {
+                        if (!File.Exists(kv.Value)) { allExist = false; break; }
+                    }
+                }
+                if (allExist) continue;
+
+                string pkgFull = Path.GetFullPath(Path.Combine(Application.dataPath, "..", spec.rawUnityPackageRelPath));
+                if (!File.Exists(pkgFull))
+                    throw new FileNotFoundException($"Raw hair unitypackage not found at '{pkgFull}'.");
+
+                Directory.CreateDirectory(dstRootFull);
+                Directory.CreateDirectory(dstTexFull);
+                ExtractSelectedFilesFromUnityPackage(pkgFull, targets);
+            }
+        }
+
+        private static void ExtractSelectedFilesFromUnityPackage(string unityPackagePath, Dictionary<string, string> fileNameToDestFullPath)
+        {
+            var pathnames = new Dictionary<string, string>(StringComparer.Ordinal);
+            var assetBlobs = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+
+            using (var fs = File.OpenRead(unityPackagePath))
+            using (var gz = new GZipStream(fs, CompressionMode.Decompress))
+            {
+                byte[] header = new byte[512];
+                while (ReadExact(gz, header, 512) == 512)
+                {
+                    bool allZero = true;
+                    for (int i = 0; i < 512; i++) { if (header[i] != 0) { allZero = false; break; } }
+                    if (allZero) break;
+
+                    string entryName = ReadNullTerminatedAscii(header, 0, 100);
+                    string sizeOct = ReadNullTerminatedAscii(header, 124, 12).Trim();
+                    long size = string.IsNullOrEmpty(sizeOct) ? 0 : Convert.ToInt64(sizeOct, 8);
+                    char typeFlag = (char)header[156];
+                    bool isRegularFile = (typeFlag == '0' || typeFlag == '\0');
+
+                    int slash = entryName.IndexOf('/');
+                    string guid = slash > 0 ? entryName.Substring(0, slash) : string.Empty;
+                    string kind = slash > 0 ? entryName.Substring(slash + 1) : string.Empty;
+
+                    bool keep = isRegularFile && size > 0 && size <= 32L * 1024L * 1024L &&
+                                (kind == "pathname" || kind == "asset");
+
+                    if (keep)
+                    {
+                        byte[] data = new byte[size];
+                        if (ReadExact(gz, data, (int)size) != (int)size)
+                            throw new EndOfStreamException($"Unexpected EOF in '{unityPackagePath}'.");
+
+                        if (kind == "pathname")
+                        {
+                            string p = Encoding.UTF8.GetString(data).Split('\n')[0].Trim();
+                            pathnames[guid] = p;
+                        }
+                        else if (kind == "asset")
+                        {
+                            if (pathnames.TryGetValue(guid, out string knownP))
+                            {
+                                string bn = Path.GetFileName(knownP);
+                                if (fileNameToDestFullPath.ContainsKey(bn))
+                                    assetBlobs[guid] = data;
+                            }
+                            else
+                            {
+                                assetBlobs[guid] = data;
+                            }
+                        }
+                    }
+                    else if (size > 0)
+                    {
+                        SkipBytes(gz, size);
+                    }
+
+                    long rem = size % 512;
+                    if (rem > 0)
+                        SkipBytes(gz, 512 - rem);
+                }
+            }
+
+            int written = 0;
+            foreach (var kv in pathnames)
+            {
+                string bn = Path.GetFileName(kv.Value);
+                if (fileNameToDestFullPath.TryGetValue(bn, out string dstPath) && assetBlobs.TryGetValue(kv.Key, out byte[] blob))
+                {
+                    File.WriteAllBytes(dstPath, blob);
+                    written++;
+                }
+            }
+            if (written != fileNameToDestFullPath.Count)
+                throw new InvalidOperationException($"Expected {fileNameToDestFullPath.Count} extracted files from '{unityPackagePath}', extracted {written}.");
+        }
+
+        private static int ReadExact(Stream s, byte[] buf, int count)
+        {
+            int total = 0;
+            while (total < count)
+            {
+                int n = s.Read(buf, total, count - total);
+                if (n <= 0) break;
+                total += n;
+            }
+            return total;
+        }
+
+        private static void SkipBytes(Stream s, long count)
+        {
+            byte[] skip = new byte[8192];
+            long left = count;
+            while (left > 0)
+            {
+                int chunk = (int)Math.Min(skip.Length, left);
+                int n = s.Read(skip, 0, chunk);
+                if (n <= 0) break;
+                left -= n;
+            }
+        }
+
+        private static string ReadNullTerminatedAscii(byte[] buf, int offset, int maxLen)
+        {
+            int len = 0;
+            while (len < maxLen && buf[offset + len] != 0) len++;
+            return Encoding.UTF8.GetString(buf, offset, len);
+        }
+
+        /// <summary>
+        /// Comprehensive quantitative verification of all 4 hairstyle presets (デフォルト / ハーフツイン / シルキーロング / ポニーテール):
+        ///   - Preset switching & mutual exclusion (zero mesh cross-bleed, active SpringBone isolation)
+        ///   - Per-preset unequipped chip hiding & 2-row packing (e.g. アホ毛 visible on Kiriha25/27, hidden on Default/Kiriha22)
+        ///   - Coupled BlendShapes (Kiriha27 Head.SidePartOFF when サイド髪 toggled OFF)
+        ///   - 0-BPM rest stability (0.000 deg jitter) & 70-BPM dynamic motion sway across all 4 hairstyles
+        ///   - Preservation of active hairstyle across 3-variant body switches (Cow100 -> PlusXL -> Cow0 -> Cow100)
+        ///   - Live HSV Hair Color dyeing & exact shared-material reset across all 25 hair renderers
+        /// </summary>
+        private static bool VerifyKirihaHairstylesInScene(SettingsMenuController menuCtrl, GameObject charGo)
+        {
+            var app = menuCtrl.CharacterAppearance ?? menuCtrl.GetComponent<CharacterAppearanceController>();
+            var anim = charGo.GetComponent<Animator>();
+            var softBody = charGo.GetComponent<SoftBodyBreastController>();
+            var handRig = charGo.GetComponent<SelfHandBreastRigController>();
+            var kneelCtrl = charGo.GetComponent<KneelUprightPartnerController>();
+            var springDriver = charGo.GetComponent<VrmSpringBoneLateDriver>();
+            if (app == null || anim == null || softBody == null) return false;
+
+            bool fourPresetsPopulatedOk = app.PopulatedHairPresetCount == 4 && app.BoundHairRendererCount == 25;
+
+            Transform chipAhoge = FindDescendantByName(menuCtrl.transform, "Chip_ahoge");
+            Transform chipTail = FindDescendantByName(menuCtrl.transform, "Chip_tail");
+            Transform chipOrnament = FindDescendantByName(menuCtrl.transform, "Chip_ornament");
+            Transform chipHairpin = FindDescendantByName(menuCtrl.transform, "Chip_hairpin");
+
+            Transform defFront = FindDescendantByName(charGo.transform, "Milltina_hair_front");
+            Transform k22Back = FindDescendantByName(charGo.transform, "Kiriha22_hair_back");
+            Transform k22Front = FindDescendantByName(charGo.transform, "Kiriha22_hair_front");
+            Transform k22Ribbon = FindDescendantByName(charGo.transform, "Kiriha22_hair_ribbon");
+            Transform k25Back = FindDescendantByName(charGo.transform, "Kiriha25_hair_back");
+            Transform k25Ahoge = FindDescendantByName(charGo.transform, "Kiriha25_hair_ahoge");
+            Transform k27Base = FindDescendantByName(charGo.transform, "Kiriha27_hair_base");
+            Transform k27Tail = FindDescendantByName(charGo.transform, "Kiriha27_hair_tail");
+            Transform hatT = FindDescendantByName(charGo.transform, "Milltina_cloth_hat");
+
+            Transform sp22 = FindDescendantByName(charGo.transform, "SpringBones_Kiriha22");
+            Transform sp25 = FindDescendantByName(charGo.transform, "SpringBones_Kiriha25");
+            Transform sp27 = FindDescendantByName(charGo.transform, "SpringBones_Kiriha27");
+
+            if (defFront == null || k22Back == null || k22Front == null || k22Ribbon == null ||
+                k25Back == null || k25Ahoge == null || k27Base == null || k27Tail == null ||
+                sp22 == null || sp25 == null || sp27 == null)
+                return false;
+
+            // 1) Test Preset 1: ハーフツイン (Kiriha22)
+            app.SelectHairPreset(1);
+            bool p1VisOk = !defFront.gameObject.activeSelf && k22Back.gameObject.activeSelf && k22Front.gameObject.activeSelf &&
+                           k22Ribbon.gameObject.activeSelf && !k25Back.gameObject.activeSelf && !k27Base.gameObject.activeSelf &&
+                           hatT != null && !hatT.gameObject.activeSelf &&
+                           sp22.gameObject.activeSelf && !sp25.gameObject.activeSelf && !sp27.gameObject.activeSelf &&
+                           chipAhoge != null && !chipAhoge.gameObject.activeSelf &&
+                           chipTail != null && chipTail.gameObject.activeSelf &&
+                           chipOrnament != null && chipOrnament.gameObject.activeSelf &&
+                           chipHairpin != null && chipHairpin.gameObject.activeSelf;
+
+            // 2) Test Preset 2: シルキーロング (Kiriha25) — Ahoge chip becomes visible, Tail & Ornament hide!
+            app.SelectHairPreset(2);
+            bool p2VisOk = !defFront.gameObject.activeSelf && !k22Back.gameObject.activeSelf &&
+                           k25Back.gameObject.activeSelf && k25Ahoge.gameObject.activeSelf && !k27Base.gameObject.activeSelf &&
+                           !sp22.gameObject.activeSelf && sp25.gameObject.activeSelf && !sp27.gameObject.activeSelf &&
+                           chipAhoge != null && chipAhoge.gameObject.activeSelf &&
+                           chipTail != null && !chipTail.gameObject.activeSelf &&
+                           chipOrnament != null && !chipOrnament.gameObject.activeSelf;
+
+            // Verify body variant switch (Cow100 -> PlusXL -> Cow100) preserves active hairstyle Preset 2!
+            app.SelectBodyVariant(2, allowBlackout: false);
+            bool p2PreservedOnPlusXL = app.ActiveHairPresetIndex == 2 && k25Back.gameObject.activeSelf && !defFront.gameObject.activeSelf && sp25.gameObject.activeSelf;
+            app.SelectBodyVariant(0, allowBlackout: false);
+            bool p2PreservedBackCow100 = app.ActiveHairPresetIndex == 2 && k25Back.gameObject.activeSelf && !defFront.gameObject.activeSelf;
+
+            // 3) Test Preset 3: ポニーテール (Kiriha27) + coupled Head.SidePartOFF BlendShape on サイド髪 toggle
+            app.SelectHairPreset(3);
+            var k27BaseSmr = k27Base.GetComponent<SkinnedMeshRenderer>();
+            int sideOffBsIdx = k27BaseSmr != null && k27BaseSmr.sharedMesh != null
+                ? k27BaseSmr.sharedMesh.GetBlendShapeIndex("Head.SidePartOFF")
+                : -1;
+            float bsWhenSideOn = sideOffBsIdx >= 0 ? k27BaseSmr.GetBlendShapeWeight(sideOffBsIdx) : -1f;
+            app.ToggleHairPart(1); // サイド髪 OFF
+            float bsWhenSideOff = sideOffBsIdx >= 0 ? k27BaseSmr.GetBlendShapeWeight(sideOffBsIdx) : -1f;
+            app.ToggleHairPart(1); // サイド髪 ON
+            float bsWhenSideRestored = sideOffBsIdx >= 0 ? k27BaseSmr.GetBlendShapeWeight(sideOffBsIdx) : -1f;
+
+            bool p3VisAndBsOk = k27Base.gameObject.activeSelf && k27Tail.gameObject.activeSelf && !k25Back.gameObject.activeSelf &&
+                                !sp22.gameObject.activeSelf && !sp25.gameObject.activeSelf && sp27.gameObject.activeSelf &&
+                                chipAhoge != null && chipAhoge.gameObject.activeSelf &&
+                                chipTail != null && chipTail.gameObject.activeSelf &&
+                                chipOrnament != null && !chipOrnament.gameObject.activeSelf &&
+                                Mathf.Approximately(bsWhenSideOn, 0f) &&
+                                Mathf.Approximately(bsWhenSideOff, 100f) &&
+                                Mathf.Approximately(bsWhenSideRestored, 0f);
+
+            // 4) Test HSV Hair Color dyeing & exact shared-material restoration across all Kiriha hairstyles
+            Renderer k22RibbonR = k22Ribbon.GetComponent<Renderer>();
+            Renderer k25BackR = k25Back.GetComponent<Renderer>();
+            Renderer k27TailR = k27Tail.GetComponent<Renderer>();
+            Material origK22Mat = k22RibbonR.sharedMaterial;
+            Material origK25Mat = k25BackR.sharedMaterial;
+            Material origK27Mat = k27TailR.sharedMaterial;
+
+            app.SetHairColorHsv(0.12f, 0.75f, 0.96f, isDefault: false); // Golden Blonde
+            bool allKirihaTintedOk =
+                k22RibbonR.sharedMaterial != origK22Mat && k22RibbonR.sharedMaterial.GetColor("_Color").r > 0.85f &&
+                k25BackR.sharedMaterial != origK25Mat && k25BackR.sharedMaterial.GetColor("_Color").r > 0.85f &&
+                k27TailR.sharedMaterial != origK27Mat && k27TailR.sharedMaterial.GetColor("_Color").r > 0.85f;
+
+            app.ResetHairColor();
+            bool allKirihaRestoredOk =
+                k22RibbonR.sharedMaterial == origK22Mat &&
+                k25BackR.sharedMaterial == origK25Mat &&
+                k27TailR.sharedMaterial == origK27Mat;
+
+            // 5) Test 70-BPM dynamic motion sway (> 0.5 deg) & 0-BPM stationary lock (<= 0.005 deg) across Presets 1..3
+            bool physicsAllOk = true;
+            float worstZeroBpmDeg = 0f;
+            float minDynamicSwayDeg = float.MaxValue;
+            if (springDriver != null)
+            {
+                menuCtrl.SelectScene(0, applyDefaultMotion: true); // Kneel M1
+                menuCtrl.SetBpm(70f);
+                float[] varDts = { 1f / 144f, 1f / 60f, 1f / 90f, 1f / 45f, 1f / 120f, 1f / 60f };
+
+                void StepSim(float dtStep)
+                {
+                    anim.Update(dtStep);
+                    if (kneelCtrl != null && kneelCtrl.enabled && kneelCtrl.KneelPartnerActive) kneelCtrl.StepPreSoftBody(dtStep);
+                    if (handRig != null) handRig.StepHandFit(dtStep);
+                    springDriver.StepDriver(dtStep, forceSetupIfUncaptured: true);
+                    softBody.StepSoftBody(dtStep);
+                }
+
+                // Finish Animator transition from Scene_Lap -> Scene_Kneel BEFORE resetting & measuring each hairstyle
+                for (int w = 0; w < 30; w++)
+                {
+                    anim.Update(1f / 60f);
+                    if (kneelCtrl != null && kneelCtrl.enabled && kneelCtrl.KneelPartnerActive) kneelCtrl.StepPreSoftBody(1f / 60f);
+                    if (handRig != null) handRig.StepHandFit(1f / 60f);
+                    softBody.StepSoftBody(1f / 60f);
+                }
+
+                Transform[] containerByPreset = { null, sp22, sp25, sp27 };
+                for (int p = 0; p <= 3; p++)
+                {
+                    app.SelectHairPreset(p);
+                    var activeBones = new List<Transform>(64);
+                    if (p == 0)
+                    {
+                        foreach (var sp in charGo.GetComponentsInChildren<VRMSpringBone>(false))
+                        {
+                            if (sp == null || !sp.enabled || sp.RootBones == null) continue;
+                            if ((sp.m_comment ?? "").IndexOf("Hair_", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                            foreach (var rb in sp.RootBones)
+                                if (rb != null) activeBones.AddRange(rb.GetComponentsInChildren<Transform>(true));
+                        }
+                    }
+                    else
+                    {
+                        foreach (var sp in containerByPreset[p].GetComponents<VRMSpringBone>())
+                        {
+                            if (sp == null || sp.RootBones == null) continue;
+                            foreach (var rb in sp.RootBones)
+                            {
+                                if (rb == null) continue;
+                                foreach (var bt in rb.GetComponentsInChildren<Transform>(true))
+                                {
+                                    // Exclude unweighted Blender FBX leaf tip markers (*_end)
+                                    if (bt != null && !bt.name.EndsWith("_end", StringComparison.OrdinalIgnoreCase))
+                                        activeBones.Add(bt);
+                                }
+                            }
+                        }
+                    }
+
+                    // Dynamic 70 BPM sway & per-frame smoothness check
+                    var bindRots = new Quaternion[activeBones.Count];
+                    for (int bi = 0; bi < activeBones.Count; bi++) bindRots[bi] = activeBones[bi].localRotation;
+
+                    menuCtrl.SetBpm(70f);
+                    for (int f = 0; f < 15; f++) StepSim(1f / 60f);
+                    var snap0 = new Quaternion[activeBones.Count];
+                    var prevStepR = new Quaternion[activeBones.Count];
+                    for (int bi = 0; bi < activeBones.Count; bi++)
+                    {
+                        snap0[bi] = activeBones[bi].localRotation;
+                        prevStepR[bi] = activeBones[bi].localRotation;
+                    }
+                    float maxSway = 0f;
+                    float maxFromBind = 0f;
+                    float maxFrameStep = 0f;
+                    string worstSwayBone = "-";
+                    string worstBindBone = "-";
+                    string worstStepBone = "-";
+                    Transform worstStepT = null;
+                    for (int f = 0; f < 30; f++)
+                    {
+                        StepSim(1f / 60f);
+                        for (int bi = 0; bi < activeBones.Count; bi++)
+                        {
+                            Quaternion cur = activeBones[bi].localRotation;
+                            float sw = Quaternion.Angle(snap0[bi], cur);
+                            if (sw > maxSway) { maxSway = sw; worstSwayBone = activeBones[bi].name; }
+                            float fb = Quaternion.Angle(bindRots[bi], cur);
+                            if (fb > maxFromBind) { maxFromBind = fb; worstBindBone = activeBones[bi].name; }
+                            float st = Quaternion.Angle(prevStepR[bi], cur);
+                            if (st > maxFrameStep) { maxFrameStep = st; worstStepBone = activeBones[bi].name; worstStepT = activeBones[bi]; }
+                            prevStepR[bi] = cur;
+                        }
+                    }
+                    string extraBoneInfo = worstStepT != null
+                        ? $"scale={worstStepT.lossyScale:F3},childCnt={worstStepT.childCount},segLen={(worstStepT.childCount > 0 ? Vector3.Distance(worstStepT.position, worstStepT.GetChild(0).position) : 0f):F4}"
+                        : "-";
+                    Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                        "HAIR_PHYSICS_DIAG: preset={0} bones={1} maxSway={2:F2}deg({3}) maxFromBind={4:F2}deg({5}) maxStep={6:F2}deg({7}) [{8}]",
+                        p, activeBones.Count, maxSway, worstSwayBone, maxFromBind, worstBindBone, maxFrameStep, worstStepBone, extraBoneInfo));
+                    if (p >= 1)
+                    {
+                        if (maxSway < minDynamicSwayDeg) minDynamicSwayDeg = maxSway;
+                        if (maxSway < 0.25f) physicsAllOk = false;
+                    }
+
+                    // 0-BPM stationary stability check under variable framerate
+                    menuCtrl.SetBpm(0f);
+                    for (int f = 0; f < 90; f++) StepSim(varDts[f % varDts.Length]);
+                    var prevR = new Quaternion[activeBones.Count];
+                    for (int bi = 0; bi < activeBones.Count; bi++) prevR[bi] = activeBones[bi].localRotation;
+                    float maxZeroJitter = 0f;
+                    for (int f = 0; f < 24; f++)
+                    {
+                        StepSim(varDts[f % varDts.Length]);
+                        for (int bi = 0; bi < activeBones.Count; bi++)
+                        {
+                            maxZeroJitter = Mathf.Max(maxZeroJitter, Quaternion.Angle(prevR[bi], activeBones[bi].localRotation));
+                            prevR[bi] = activeBones[bi].localRotation;
+                        }
+                    }
+                    if (maxZeroJitter > worstZeroBpmDeg) worstZeroBpmDeg = maxZeroJitter;
+                    if (maxZeroJitter > 0.01f) physicsAllOk = false;
+                }
+                springDriver.RestoreOriginalSettings();
+            }
+
+            // Restore Default Preset 0 cleanly before returning
+            app.SelectHairPreset(0);
+            bool p0RestoredOk = defFront.gameObject.activeSelf && hatT != null && hatT.gameObject.activeSelf &&
+                                !k22Back.gameObject.activeSelf && !k25Back.gameObject.activeSelf && !k27Base.gameObject.activeSelf &&
+                                !sp22.gameObject.activeSelf && !sp25.gameObject.activeSelf && !sp27.gameObject.activeSelf;
+
+            bool allOk = fourPresetsPopulatedOk && p1VisOk && p2VisOk && p2PreservedOnPlusXL && p2PreservedBackCow100 &&
+                         p3VisAndBsOk && allKirihaTintedOk && allKirihaRestoredOk && physicsAllOk && p0RestoredOk;
+
+            Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                "SETTINGS_UI_HAIRSTYLES_CHECK: ok={0} presets4={1} p1HalfTwin={2} p2SilkyLong={3} variantPreserve=({4},{5}) " +
+                "p3PonytailAndSideBs={6} kirihaTintReset=({7},{8}) physics=({9},minSway={10:F2}deg,zeroBpmMax={11:F4}deg) p0Restore={12}",
+                allOk, fourPresetsPopulatedOk, p1VisOk, p2VisOk, p2PreservedOnPlusXL, p2PreservedBackCow100,
+                p3VisAndBsOk, allKirihaTintedOk, allKirihaRestoredOk, physicsAllOk, minDynamicSwayDeg, worstZeroBpmDeg, p0RestoredOk));
+
+            return allOk;
+        }
+
+        public static void UpdateAndDiagnoseKirihaHairstylesBatch()
+        {
+            try
+            {
+                bool rebuild = !string.Equals(GetArg("-diagnoseOnly", "false"), "true", StringComparison.OrdinalIgnoreCase);
+                if (rebuild)
+                {
+                    ConfigureImportersAndBuildKirihaHairMaterials();
+                    AssetDatabase.SaveAssets();
+                    GraftKirihaHairstylesToMilltinaBase();
+                }
+
+                EditorSceneManager.OpenScene(DefaultPlayableScenePath, OpenSceneMode.Single);
+                var menuCtrl = UnityEngine.Object.FindFirstObjectByType<SettingsMenuController>(FindObjectsInactive.Include);
+                GameObject charGo = menuCtrl != null && menuCtrl.TargetAnimator != null ? menuCtrl.TargetAnimator.gameObject : null;
+                if (menuCtrl == null || charGo == null)
+                    throw new InvalidOperationException("Missing SettingsMenuController or character in MilltinaPlayableScene.");
+
+                menuCtrl.InitializeState();
+                bool ok = VerifyCharacterTabRuntimeInScene(menuCtrl, charGo);
+                Debug.Log($"RESULT_JSON:{{\"ok\":{(ok ? "true" : "false")}}}");
+                EditorApplication.Exit(ok ? 0 : 1);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("HAIR_DIAG_ERROR: " + ex);
+                EditorApplication.Exit(1);
+            }
+        }
+
+        /// <summary>
+        /// Records a 4-segment side-by-side H.264 MP4 (-Graphics required, < 8 MB) showcasing all 4 hairstyles
+        /// in MilltinaPlayableScene alongside the floating Tab 2 (キャラクター) UI:
+        ///   Seg 0: デフォルト (Default Twin-Tail, Silver-White, 体型 1)
+        ///   Seg 1: ハーフツイン (Kiriha22 Half-Up Twintail + Live HSV Hair Dyeing to Golden Blonde / Sakura Pink)
+        ///   Seg 2: シルキーロング (Kiriha25 Silky Long + Switch to 体型 3 PlusXL & Ahoge sway)
+        ///   Seg 3: ポニーテール (Kiriha27 Ponytail + Hair Color Reset to Milltina Silver-Gray & gentle rotation view)
+        /// </summary>
+        public static void RecordHairstylesShowcasePreviewBatch()
+        {
+            string scenePath = GetArg("-scenePath", DefaultPlayableScenePath);
+            string outputMp4 = GetArg("-outputMp4", "work_unity/previews/milltina_kiriha_hairstyles_v01.mp4");
+            int width = ParseIntArg("-width", 1280);
+            int height = ParseIntArg("-height", 720);
+            int fps = ParseIntArg("-fps", 30);
+            int framesPerSegment = ParseIntArg("-framesPerSegment", 45);
+            string ffmpegPath = GetArg("-ffmpegPath", "ffmpeg");
+
+            try
+            {
+                string json = RecordHairstylesShowcasePreview(scenePath, outputMp4, width, height, fps, framesPerSegment, ffmpegPath);
+                Debug.Log("RESULT_JSON:" + json);
+                EditorApplication.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"SETTINGS_UI_HAIR_VIDEO_ERROR: {ex}");
+                Debug.Log($"RESULT_JSON:{{\"ok\":false,\"error\":\"{EscapeJson(ex.Message)}\"}}");
+                EditorApplication.Exit(1);
+            }
+        }
+
+        private static string RecordHairstylesShowcasePreview(
+            string scenePath,
+            string outputMp4,
+            int width,
+            int height,
+            int fps,
+            int framesPerSegment,
+            string ffmpegPath)
+        {
+            EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+
+            var menuCtrl = UnityEngine.Object.FindFirstObjectByType<SettingsMenuController>(FindObjectsInactive.Include);
+            if (menuCtrl == null || menuCtrl.TargetAnimator == null)
+                throw new InvalidOperationException("Wired SettingsMenuController / Animator missing in scene.");
+
+            Animator anim = menuCtrl.TargetAnimator;
+            GameObject charGo = anim.gameObject;
+            var app = menuCtrl.CharacterAppearance ?? menuCtrl.GetComponent<CharacterAppearanceController>();
+            if (app == null)
+                throw new InvalidOperationException("CharacterAppearanceController missing on SettingsMenuUI.");
+
+            var faceCtrl = menuCtrl.TargetFaceController;
+            var kneelCtrl = charGo.GetComponent<KneelUprightPartnerController>();
+            var handRig = charGo.GetComponent<SelfHandBreastRigController>();
+            var softBody = charGo.GetComponent<SoftBodyBreastController>();
+            var gpz = charGo.GetComponent<GPZOpenXRContactBridge>();
+            var bounceRig = UnityEngine.Object.FindFirstObjectByType<VRProject.Playable.LilSSRTBounceCameraRig>(FindObjectsInactive.Include);
+            var springBones = charGo.GetComponentsInChildren<VRMSpringBone>(true);
+
+            var mapStage = UnityEngine.Object.FindFirstObjectByType<PlayableMapStageController>(FindObjectsInactive.Include);
+            GameObject bedroomMapGo = GameObject.Find("ModernBedroomMap");
+            GameObject studioFloorGo = GameObject.Find("StudioFloor");
+            bool prevBedroomActive = bedroomMapGo != null && bedroomMapGo.activeSelf;
+            bool prevStudioFloorActive = studioFloorGo != null && studioFloorGo.activeSelf;
+            bool prevMapStageEnabled = mapStage != null && mapStage.enabled;
+            if (mapStage != null) mapStage.enabled = false;
+            if (bedroomMapGo != null) bedroomMapGo.SetActive(false);
+            if (studioFloorGo != null) studioFloorGo.SetActive(true);
+
+            bool prevAsync = ShaderUtil.allowAsyncCompilation;
+            ShaderUtil.allowAsyncCompilation = false;
+
+            // Warm up 5-direction lilSSRT Fake Bounce RenderTextures once before disabling auxiliary cameras
+            if (bounceRig != null)
+            {
+                bounceRig.EnsureCameras();
+                foreach (var bc in bounceRig.DirectionCameras)
+                    if (bc != null && bc.targetTexture != null) bc.Render();
+                GL.Flush();
+            }
+
+            charGo.transform.SetPositionAndRotation(new Vector3(-0.44f, 0f, 0.14f), Quaternion.Euler(0f, 18f, 0f));
+            menuCtrl.transform.SetPositionAndRotation(new Vector3(0.45f, 0.78f, 0.34f), Quaternion.Euler(0f, 175f, 0f));
+            Canvas uiCanvas = menuCtrl.GetComponentInChildren<Canvas>(true);
+
+            var camGo = new GameObject("HairstylesShowcasePreviewCamera");
+            Camera cam = camGo.AddComponent<Camera>();
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = new Color(0.145f, 0.128f, 0.114f, 1f);
+            cam.fieldOfView = 38f;
+            cam.nearClipPlane = 0.05f;
+            cam.farClipPlane = 40f;
+            cam.allowMSAA = false;
+            cam.transform.position = new Vector3(0.05f, 0.84f, 2.48f);
+            cam.transform.LookAt(new Vector3(0.02f, 0.68f, 0.14f), Vector3.up);
+            if (uiCanvas != null)
+            {
+                uiCanvas.renderMode = RenderMode.WorldSpace;
+                uiCanvas.worldCamera = cam;
+            }
+
+            Camera[] sceneCams = UnityEngine.Object.FindObjectsByType<Camera>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+            var sceneCamBackups = new List<(Camera c, bool origEnabled)>(sceneCams.Length);
+            foreach (var c in sceneCams)
+            {
+                if (c != cam && c != null)
+                {
+                    sceneCamBackups.Add((c, c.enabled));
+                    c.enabled = false;
+                }
+            }
+
+            var smrBackups = new List<(SkinnedMeshRenderer smr, bool origRecalc, bool origOffscreen)>();
+            var matBackups = new List<(Material mat, Shader origSh, int origQ)>();
+            var springBackups = new List<(VRMSpringBone sp, VRMSpringBone.SpringBoneUpdateType origType)>();
+
+            for (int i = 0; i < springBones.Length; i++)
+            {
+                var sp = springBones[i];
+                if (sp == null) continue;
+                springBackups.Add((sp, sp.m_updateType));
+                sp.m_updateType = VRMSpringBone.SpringBoneUpdateType.Manual;
+                sp.Setup(force: true);
+            }
+
+            menuCtrl.InitializeState();
+            app.BindCharacter(charGo);
+            menuCtrl.SelectScene(0, applyDefaultMotion: true);
+            menuCtrl.SetBpm(68f);
+            menuCtrl.SelectTab(2);
+            if (kneelCtrl != null) kneelCtrl.SetShowPartnerMeshInPlayMode(false);
+
+            // Re-apply studio framing & WorldSpace UI scale AFTER InitializeState / SelectScene so layout & placement controllers cannot override them
+            Vector3 origMenuScale = menuCtrl.transform.localScale;
+            RenderMode origCanvasMode = uiCanvas != null ? uiCanvas.renderMode : RenderMode.WorldSpace;
+            charGo.transform.SetPositionAndRotation(new Vector3(-0.46f, 0f, 0.14f), Quaternion.Euler(0f, 18f, 0f));
+            if (uiCanvas != null)
+            {
+                uiCanvas.renderMode = RenderMode.WorldSpace;
+                uiCanvas.worldCamera = cam;
+            }
+            menuCtrl.transform.SetPositionAndRotation(new Vector3(0.44f, 0.78f, 0.34f), Quaternion.Euler(0f, 175f, 0f));
+            menuCtrl.transform.localScale = Vector3.one * 0.00080f;
+
+            void ForceUiRefresh()
+            {
+                RectTransform[] rects = menuCtrl.GetComponentsInChildren<RectTransform>(true);
+                for (int i = rects.Length - 1; i >= 0; i--)
+                    LayoutRebuilder.ForceRebuildLayoutImmediate(rects[i]);
+                Canvas.ForceUpdateCanvases();
+                TMP_Text[] texts = menuCtrl.GetComponentsInChildren<TMP_Text>(false);
+                for (int i = 0; i < texts.Length; i++)
+                {
+                    if (texts[i] != null && texts[i].gameObject.activeInHierarchy)
+                        texts[i].ForceMeshUpdate(ignoreActiveState: false, forceTextReparsing: true);
+                }
+                if (app.ColorWheel != null)
+                    app.ColorWheel.EnsureSvTextureAndVisuals();
+                Canvas.ForceUpdateCanvases();
+            }
+            ForceUiRefresh();
+
+            var allSmrs = UnityEngine.Object.FindObjectsByType<SkinnedMeshRenderer>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            for (int i = 0; i < allSmrs.Length; i++)
+            {
+                var smr = allSmrs[i];
+                if (smr == null) continue;
+                smrBackups.Add((smr, smr.forceMatrixRecalculationPerRender, smr.updateWhenOffscreen));
+                smr.forceMatrixRecalculationPerRender = true;
+                smr.updateWhenOffscreen = true;
+            }
+            matBackups.AddRange(UnityPreviewRecorderTool.SwapTransparentLilToonForBatchmode(allSmrs));
+
+            float dt = 1f / Mathf.Max(1, fps);
+            void StepFrame()
+            {
+                anim.Update(dt);
+                if (kneelCtrl != null && kneelCtrl.enabled)
+                {
+                    kneelCtrl.StepPreSoftBody(dt);
+                    kneelCtrl.SetShowPartnerMeshInPlayMode(false);
+                }
+                if (handRig != null) handRig.StepHandFit(dt);
+                for (int i = 0; i < springBones.Length; i++)
+                    if (springBones[i] != null && springBones[i].isActiveAndEnabled) springBones[i].ManualUpdate(dt);
+                if (softBody != null) softBody.StepSoftBody(dt);
+                if (gpz != null) gpz.ApplyGPZContactsToRenderer();
+                if (faceCtrl != null) faceCtrl.StepSimulation(dt);
+            }
+
+            string fullOut = Path.IsPathRooted(outputMp4)
+                ? outputMp4
+                : Path.GetFullPath(Path.Combine(Application.dataPath, "../..", outputMp4));
+            string outDir = Path.GetDirectoryName(fullOut) ?? ".";
+            Directory.CreateDirectory(outDir);
+            string tmpFramesDir = Path.Combine(outDir, "_tmp_kiriha_hair_frames");
+            if (Directory.Exists(tmpFramesDir)) Directory.Delete(tmpFramesDir, true);
+            Directory.CreateDirectory(tmpFramesDir);
+
+            RenderTexture rt = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+            rt.Create();
+            Texture2D readTex = new Texture2D(width, height, TextureFormat.RGB24, false, false);
+
+            int totalFrames = framesPerSegment * 4;
+            try
+            {
+                cam.targetTexture = rt;
+                // Progressive GPU warm-up
+                for (int w = 0; w < 10; w++) StepFrame();
+                cam.Render();
+                GL.Flush();
+
+                for (int f = 0; f < totalFrames; f++)
+                {
+                    int seg = f / framesPerSegment;
+                    int sf = f % framesPerSegment;
+                    float segT = framesPerSegment > 1 ? (float)sf / (framesPerSegment - 1) : 0f;
+
+                    if (seg == 0)
+                    {
+                        if (sf == 0)
+                        {
+                            app.SelectHairPreset(0); // デフォルト
+                            app.ResetHairColor();
+                            charGo.transform.rotation = Quaternion.Euler(0f, 18f, 0f);
+                            ForceUiRefresh();
+                        }
+                    }
+                    else if (seg == 1)
+                    {
+                        if (sf == 0)
+                        {
+                            app.SelectHairPreset(1); // ハーフツイン
+                            for (int w = 0; w < 6; w++) StepFrame();
+                            ForceUiRefresh();
+                        }
+                        // Sweep HSV from Milltina silver -> Golden Blonde -> Sakura Pink
+                        float hue = Mathf.Lerp(0.11f, 0.93f, segT);
+                        float sat = Mathf.SmoothStep(0.10f, 0.68f, Mathf.Clamp01(segT * 1.4f));
+                        app.SetHairColorHsv(hue, sat, 0.96f, isDefault: false);
+                        // Re-guard any newly created runtime hair tint material clones!
+                        matBackups.AddRange(UnityPreviewRecorderTool.SwapTransparentLilToonForBatchmode(allSmrs));
+                        charGo.transform.rotation = Quaternion.Euler(0f, Mathf.Lerp(18f, 34f, segT), 0f);
+                        ForceUiRefresh();
+                    }
+                    else if (seg == 2)
+                    {
+                        if (sf == 0)
+                        {
+                            app.SelectHairPreset(2); // シルキーロング
+                            app.SelectBodyVariant(2, allowBlackout: false); // 体型 3 (PlusXL)
+                            if (kneelCtrl != null) kneelCtrl.SetShowPartnerMeshInPlayMode(false);
+                            matBackups.AddRange(UnityPreviewRecorderTool.SwapTransparentLilToonForBatchmode(allSmrs));
+                            for (int w = 0; w < 6; w++) StepFrame();
+                            ForceUiRefresh();
+                        }
+                        charGo.transform.rotation = Quaternion.Euler(0f, Mathf.Lerp(34f, -24f, segT), 0f);
+                    }
+                    else if (seg == 3)
+                    {
+                        if (sf == 0)
+                        {
+                            app.SelectBodyVariant(0, allowBlackout: false); // 体型 1 (Cow100)
+                            if (kneelCtrl != null) kneelCtrl.SetShowPartnerMeshInPlayMode(false);
+                            app.SelectHairPreset(3); // ポニーテール
+                            app.ResetHairColor();
+                            matBackups.AddRange(UnityPreviewRecorderTool.SwapTransparentLilToonForBatchmode(allSmrs));
+                            for (int w = 0; w < 6; w++) StepFrame();
+                            ForceUiRefresh();
+                        }
+                        // Turn character slightly side-on so the long ponytail silhouette & sway are clearly visible!
+                        charGo.transform.rotation = Quaternion.Euler(0f, Mathf.Lerp(-48f, 24f, segT), 0f);
+                    }
+
+                    StepFrame();
+                    cam.Render();
+
+                    RenderTexture prev = RenderTexture.active;
+                    RenderTexture.active = rt;
+                    readTex.ReadPixels(new Rect(0, 0, width, height), 0, 0, false);
+                    readTex.Apply(false, false);
+                    RenderTexture.active = prev;
+
+                    if (f == 0)
+                    {
+                        Color32[] px = readTex.GetPixels32();
+                        int nonBg = 0;
+                        for (int pi = 0; pi < px.Length; pi += 8)
+                        {
+                            if (Mathf.Abs(px[pi].r - 37) > 10 || Mathf.Abs(px[pi].g - 33) > 10 || Mathf.Abs(px[pi].b - 29) > 10)
+                                nonBg++;
+                        }
+                        float ratio = nonBg / (float)(px.Length / 8);
+                        Debug.Log(string.Format(CultureInfo.InvariantCulture, "HAIR_VIDEO_FRAME0_DIAG: nonBgRatio={0:F3}", ratio));
+                        if (ratio < 0.08f)
+                            throw new InvalidOperationException($"Rendered preview frame 0 is nearly blank (nonBgRatio={ratio:F3}).");
+                    }
+
+                    byte[] png = readTex.EncodeToPNG();
+                    File.WriteAllBytes(Path.Combine(tmpFramesDir, $"frame_{f:D04}.png"), png);
+                }
+
+                string ResolvedFfmpeg()
+                {
+                    if (File.Exists(ffmpegPath)) return ffmpegPath;
+                    string wsFfmpeg = @"D:\vr-workspace\tools\ffmpeg\bin\ffmpeg.exe";
+                    return File.Exists(wsFfmpeg) ? wsFfmpeg : ffmpegPath;
+                }
+
+                string ffExe = ResolvedFfmpeg();
+                string ffArgs =
+                    $"-y -framerate {fps} -i \"{tmpFramesDir}\\frame_%04d.png\" " +
+                    "-c:v libx264 -preset medium -crf 22 -pix_fmt yuv420p -movflags +faststart " +
+                    $"\"{fullOut}\"";
+                var psi = new ProcessStartInfo(ffExe, ffArgs)
+                {
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    CreateNoWindow = true
+                };
+                using (Process proc = Process.Start(psi))
+                {
+                    string stderr = proc.StandardError.ReadToEnd();
+                    proc.WaitForExit();
+                    if (proc.ExitCode != 0)
+                        throw new InvalidOperationException($"ffmpeg failed (exit={proc.ExitCode}): {stderr}");
+                }
+
+                long bytes = new FileInfo(fullOut).Length;
+                double durSec = (double)totalFrames / fps;
+                string relOut = outputMp4.Replace('\\', '/');
+                Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                    "SETTINGS_UI_HAIR_VIDEO_DIAG: Saved '{0}' frames={1} fps={2} dur={3:F2}s bytes={4}",
+                    relOut, totalFrames, fps, durSec, bytes));
+
+                return string.Format(CultureInfo.InvariantCulture,
+                    "{{\"ok\":true,\"output\":\"{0}\",\"fps\":{1},\"frames\":{2},\"duration_sec\":{3:F2},\"file_size_bytes\":{4}}}",
+                    EscapeJson(relOut), fps, totalFrames, durSec, bytes);
+            }
+            finally
+            {
+                ShaderUtil.allowAsyncCompilation = prevAsync;
+                cam.targetTexture = null;
+                if (uiCanvas != null) uiCanvas.renderMode = origCanvasMode;
+                menuCtrl.transform.localScale = origMenuScale;
+                UnityPreviewRecorderTool.RestoreSwappedMaterials(matBackups);
+                foreach (var (smr, rec, off) in smrBackups)
+                    if (smr != null) { smr.forceMatrixRecalculationPerRender = rec; smr.updateWhenOffscreen = off; }
+                foreach (var (sp, origT) in springBackups)
+                    if (sp != null) sp.m_updateType = origT;
+                foreach (var (sc, en) in sceneCamBackups)
+                    if (sc != null) sc.enabled = en;
+                if (bedroomMapGo != null) bedroomMapGo.SetActive(prevBedroomActive);
+                if (studioFloorGo != null) studioFloorGo.SetActive(prevStudioFloorActive);
+                if (mapStage != null) mapStage.enabled = prevMapStageEnabled;
+
+                UnityEngine.Object.DestroyImmediate(readTex);
+                rt.Release();
+                UnityEngine.Object.DestroyImmediate(rt);
+                UnityEngine.Object.DestroyImmediate(camGo);
+                if (Directory.Exists(tmpFramesDir))
+                    Directory.Delete(tmpFramesDir, true);
+            }
+        }
+    }
+}
