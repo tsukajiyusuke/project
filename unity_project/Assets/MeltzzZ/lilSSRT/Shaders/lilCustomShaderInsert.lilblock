@@ -1,0 +1,2 @@
+#pragma shader_feature_local _ LILSSRT_FAKE_BOUNCE
+#include "custom_insert.hlsl"

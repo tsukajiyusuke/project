@@ -1,0 +1,143 @@
+    SubShader
+    {
+        Tags {"RenderType"="Opaque" "Queue"="Geometry"}
+        HLSLINCLUDE
+            *LIL_SHADER_SETTING*
+            #pragma target 5.0
+        ENDHLSL
+        *LIL_INSERT_USEPASS_PRE*
+        Cull [_Cull]
+        ZClip [_ZClip]
+        Offset [_OffsetFactor], [_OffsetUnits]
+        Pass
+        {
+            Name "SSRT_DEPTH_PRIME"
+            Tags {"LightMode"="Always"}
+            ZTest [_ZTest]
+            ZWrite On
+            ColorMask 0
+            Stencil { Ref [_StencilRef] ReadMask [_StencilReadMask] Comp [_StencilComp] }
+            HLSLPROGRAM
+            #if defined(LILSSRT_AO_TESSELLATION)
+                #pragma vertex vertTess
+                #pragma hull hull
+                #pragma domain domain
+                #pragma require tesshw tessellation
+            #else
+                #pragma vertex vert
+            #endif
+            #pragma fragment frag
+            // An Always pass: no light or fog keyword reaches it, and its output never depends on them.
+            // Declaring them (lil_multi_compile_forward) only multiplied the variants, about 6x.
+            #pragma multi_compile_instancing
+            #define LIL_PASS_FORWARD
+            #include "Includes/lil_pipeline_brp.hlsl"
+            #include "Includes/lil_common.hlsl"
+            #define sampler_MainTex lil_sampler_linear_repeat
+            #define LILSSRT_FACE_CAPTURE
+            *LIL_SUBSHADER_INSERT*
+            // Reuse the capture geometry and fragment clipping. A winning depth
+            // lets the GPU reject hidden fragments before their AO ray marches.
+            float _ZTest;
+            #undef LIL_CUSTOM_VERT_COPY
+            #if defined(SHADER_API_D3D11) && defined(LILSSRT_AO_RTAO) && !defined(LILSSRT_AO_TESSELLATION) && (!defined(LILSSRT_VERTEX_ACTIVE) || defined(LILSSRT_ADAPTIVE_ACTIVE))
+                // Strict depth comparisons cannot replay the winning fragment.
+                    #define LIL_CUSTOM_VERT_COPY if(_ZTest != 4.0 || LILSSRT_AO_QUALITY != 2.0 || !lilSSRT_DynDepthPrime()) LIL_V2F_OUT_BASE.positionCS = float4(0,0,-1,1);
+            #else
+                #define LIL_CUSTOM_VERT_COPY LIL_V2F_OUT_BASE.positionCS = float4(0,0,-1,1);
+            #endif
+            #undef BEFORE_FOG
+            #define BEFORE_FOG return 0;
+            #include "Includes/lil_pass_forward.hlsl"
+            *LIL_SUBSHADER_INSERT_POST*
+            ENDHLSL
+        }
+        Pass
+        {
+            Name "FACE_AO"
+            Tags {"LightMode"="Always"}
+            ZTest [_ZTest]
+            ZWrite On
+            Stencil { Ref [_StencilRef] ReadMask [_StencilReadMask] Comp [_StencilComp] }
+            HLSLPROGRAM
+            #if defined(LILSSRT_AO_TESSELLATION)
+                #pragma vertex vertTess
+                #pragma hull hull
+                #pragma domain domain
+                #pragma require tesshw tessellation
+            #else
+                #pragma vertex vert
+            #endif
+            #pragma fragment frag
+            // An Always pass like SSRT_DEPTH_PRIME: no light or fog keywords.
+            #pragma multi_compile_instancing
+            #define LIL_PASS_FORWARD
+            #include "Includes/lil_pipeline_brp.hlsl"
+            #include "Includes/lil_common.hlsl"
+            // AO can use a normal map even when the compiler strips the main colour texture.
+            #define sampler_MainTex lil_sampler_linear_repeat
+            #define LILSSRT_FACE_CAPTURE
+            *LIL_SUBSHADER_INSERT*
+            #undef BEFORE_FOG
+            #define BEFORE_FOG \
+                fd.col.rgb = 0.0; \
+                if(_LilSSRTAO > 0.5) { lilSSRT_ApplyAO(fd, input.ssrtData); } \
+                return float4(fd.col.rgb, 0.375);
+            #include "Includes/lil_pass_forward.hlsl"
+            *LIL_SUBSHADER_INSERT_POST*
+            ENDHLSL
+        }
+        // Each material draw needs its own capture, including when two avatars share the shader.
+        GrabPass { Tags {"LightMode"="Always"} }
+        Pass
+        {
+            Name "FORWARD"
+            Tags {"LightMode"="ForwardBase"}
+            ZTest [_ZTest]
+            ZWrite [_ZWrite]
+            ColorMask [_ColorMask]
+            BlendOp [_BlendOp], [_BlendOpAlpha]
+            Blend [_SrcBlend] [_DstBlend], [_SrcBlendAlpha] [_DstBlendAlpha]
+            AlphaToMask [_AlphaToMask]
+            Stencil
+            {
+                Ref [_StencilRef]
+                ReadMask [_StencilReadMask]
+                WriteMask [_StencilWriteMask]
+                Comp [_StencilComp]
+                Pass [_StencilPass]
+                Fail [_StencilFail]
+                ZFail [_StencilZFail]
+            }
+            HLSLPROGRAM
+            #if defined(LILSSRT_AO_TESSELLATION)
+                #pragma vertex vertTess
+                #pragma hull hull
+                #pragma domain domain
+                #pragma require tesshw tessellation
+            #else
+                #pragma vertex vert
+            #endif
+            #pragma fragment frag
+            #pragma lil_multi_compile_forward
+            #include "Includes/lil_pipeline_brp.hlsl"
+            #include "Includes/lil_common.hlsl"
+            *LIL_SUBSHADER_INSERT*
+            #include "../ssrt_face_denoise.hlsl"
+            #if defined(LILSSRT_VERTEX_ACTIVE) && !defined(LILSSRT_AO_DEBUG)
+                // The capture already holds the vertex AO; this pass only filters it.
+                #undef LIL_CUSTOM_VERT_COPY
+                #define LIL_CUSTOM_VERT_COPY LIL_V2F_OUT_BASE.ssrtData = 0.0;
+            #endif
+            #undef BEFORE_FOG
+            #define BEFORE_FOG ApplySSRTLighting(fd); lilSSRT_ApplyFaceDenoise(fd, input.ssrtData);
+            #include "Includes/lil_pass_forward.hlsl"
+            *LIL_SUBSHADER_INSERT_POST*
+            ENDHLSL
+        }
+        UsePass "*LIL_PASS_SHADER_NAME*/FORWARD_ADD"
+        UsePass "*LIL_PASS_SHADER_NAME*/SHADOW_CASTER"
+        UsePass "*LIL_PASS_SHADER_NAME*/META"
+        *LIL_INSERT_USEPASS_POST*
+    }
+    Fallback "Unlit/Texture"

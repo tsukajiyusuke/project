@@ -8,10 +8,12 @@ Material:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_Name: Milltina_Face
-  m_Shader: {fileID: 4800000, guid: df12117ecd77c31469c224178886498e, type: 3}
+  m_Shader: {fileID: -7482078289662181024, guid: 6e267f2503cd44f1a8455dfb09b37974, type: 3}
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
-  m_ValidKeywords: []
+  m_ValidKeywords:
+  - LILSSRT_DYN_RTAO_ONLY
+  - LILSSRT_FAKE_BOUNCE
   m_InvalidKeywords: []
   m_LightmapFlags: 4
   m_EnableInstancingVariants: 0
@@ -478,7 +480,7 @@ Material:
     - _Invisible: 0
     - _LightMaxLimit: 1
     - _LightMinLimit: 0.05
-    - _LilSSRTAO: 0
+    - _LilSSRTAO: 1
     - _LilSSRTAOAlgorithm: 0
     - _LilSSRTAOContrast: 1
     - _LilSSRTAODebugMode: 0
@@ -511,7 +513,7 @@ Material:
     - _LilSSRTAOSecondaryRadius: 0.015
     - _LilSSRTAOSecondaryStrength: 1
     - _LilSSRTAOSpread: 0.25
-    - _LilSSRTAOStrength: 0
+    - _LilSSRTAOStrength: 0.72
     - _LilSSRTAOTertiaryRadius: 0.04
     - _LilSSRTAOTertiaryStrength: 1
     - _LilSSRTAOUseBandColors: 0
@@ -825,9 +827,9 @@ Material:
     - _GlitterParams2: {r: 0, g: 23, b: 0, a: 0}
     - _Keys: {r: 0, g: 0, b: 0, a: 0}
     - _LightDirectionOverride: {r: 0.001, g: 0.002, b: 0.001, a: 0}
-    - _LilSSRTAOColor: {r: 0.55, g: 0.45, b: 0.44, a: 1}
+    - _LilSSRTAOColor: {r: 0.56, g: 0.5, b: 0.51, a: 1}
     - _LilSSRTAOSecondaryColor: {r: 0, g: 0, b: 0, a: 1}
-    - _LilSSRTAOSingleColor: {r: 0.55, g: 0.45, b: 0.44, a: 1}
+    - _LilSSRTAOSingleColor: {r: 0.56, g: 0.5, b: 0.51, a: 1}
     - _LilSSRTAOTertiaryColor: {r: 0, g: 0, b: 0, a: 1}
     - _Main2ndDissolveColor: {r: 1, g: 1, b: 1, a: 1}
     - _Main2ndDissolveNoiseMask_ScrollRotate: {r: 0, g: 0, b: 0, a: 0}
