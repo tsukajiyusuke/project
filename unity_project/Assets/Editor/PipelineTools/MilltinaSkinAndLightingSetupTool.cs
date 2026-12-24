@@ -633,9 +633,11 @@ namespace VRGame.Editor.PipelineTools
                 SetFloatIfPresent(matFace, "_UseMain2ndTex", 1f);
                 if (matFace.HasProperty("_Main2ndTex")) matFace.SetTexture("_Main2ndTex", solidWhiteTex);
                 if (matFace.HasProperty("_Main2ndBlendMask")) matFace.SetTexture("_Main2ndBlendMask", faceMatcapMask);
-                SetFloatIfPresent(matFace, "_Main2ndTexBlendMode", 3f); // Multiply
+                // Normal alpha-blend toward cool-porcelain white strictly on skin pixels (Milltina_Face_Matcap_Mask excludes eyes/brows/sclera/lips)
+                // to desaturate rosy face skin & match Body's fair ivory-white skin tone (G≈B, zero green/yellow cast).
+                SetFloatIfPresent(matFace, "_Main2ndTexBlendMode", 0f); // Normal
                 SetFloatIfPresent(matFace, "_Main2ndEnableLighting", 1f);
-                SetColorIfPresent(matFace, "_Color2nd", new Color(0.975f, 0.952f, 0.975f, 0.42f));
+                SetColorIfPresent(matFace, "_Color2nd", new Color(0.962f, 0.958f, 1.000f, 0.46f));
 
                 // Matte skin specular attenuation (eliminates glossy/dewy highlight on smooth Face normals to match matte Body skin)
                 SetFloatIfPresent(matFace, "_Smoothness", 0.055f);
