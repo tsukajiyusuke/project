@@ -76,6 +76,7 @@ namespace VRGame.UI
         [SerializeField] private BpmGaugeControl bpmGauge;
         [SerializeField] private CharacterAppearanceController characterAppearance;
         [SerializeField] private AutoTransitionController autoTransition;
+        [SerializeField] private AdvancedSettingsController advancedSettings;
 
         [Header("Visual Theme (Dark Frosted Glass + Champagne Gold)")]
         [SerializeField] private Color tabActiveBg = new Color(0.15f, 0.14f, 0.11f, 0.96f);
@@ -111,6 +112,7 @@ namespace VRGame.UI
         public CharacterFaceExpressionController TargetFaceController => targetFaceController;
         public CharacterAppearanceController CharacterAppearance => characterAppearance;
         public AutoTransitionController AutoTransition => autoTransition;
+        public AdvancedSettingsController AdvancedSettings => advancedSettings;
         public SceneTransitionFader SceneFader => sceneFader;
         public PartnerEyeViewpointController EyeViewpoint => eyeViewpoint;
         public MotionTransitionPoseBlender MotionPoseBlender => motionPoseBlender;
@@ -197,6 +199,10 @@ namespace VRGame.UI
                 characterAppearance = GetComponent<CharacterAppearanceController>();
             if (characterAppearance != null && targetAnimator != null)
                 characterAppearance.BindCharacter(targetAnimator.gameObject);
+            if (advancedSettings == null)
+                advancedSettings = GetComponent<AdvancedSettingsController>();
+            if (advancedSettings != null && targetAnimator != null)
+                advancedSettings.BindSceneCharacter(targetAnimator.gameObject);
         }
 
         public void InitializeState()
@@ -250,6 +256,15 @@ namespace VRGame.UI
 
                 if (autoTransition != null)
                     autoTransition.InitializeState();
+
+                if (advancedSettings == null)
+                    advancedSettings = GetComponent<AdvancedSettingsController>();
+                if (advancedSettings != null)
+                {
+                    advancedSettings.InitializeState();
+                    if (targetAnimator != null)
+                        advancedSettings.BindSceneCharacter(targetAnimator.gameObject);
+                }
             }
             finally
             {
@@ -687,6 +702,46 @@ namespace VRGame.UI
             return false;
         }
 
+        /// <summary>
+        /// Deterministically restores Tab 0 scene, motion slot, and BPM when loading a saved slot from Tab 3,
+        /// bypassing manual-lock guards and async blackout coroutines while snapping camera viewpoint immediately.
+        /// </summary>
+        public void ApplySavedTab0StateImmediate(int sceneIndex, int motionSlotIndex, float bpm)
+        {
+            bool prevLocked = IsManualControlLocked;
+            IsManualControlLocked = false;
+            try
+            {
+                if (motionPoseBlender != null)
+                    motionPoseBlender.CancelBlend();
+
+                if (catalog != null && catalog.scenes != null && catalog.scenes.Length > 0)
+                {
+                    int clampedScene = Mathf.Clamp(sceneIndex, 0, catalog.scenes.Length - 1);
+                    bool sceneChanged = clampedScene != ActiveSceneIndex;
+                    ApplySceneSelectionImmediate(clampedScene, applyDefaultMotion: false);
+
+                    var scene = catalog.scenes[clampedScene];
+                    int motionCount = scene != null && scene.motions != null ? scene.motions.Length : 0;
+                    int clampedSlot = motionCount > 0 ? Mathf.Clamp(motionSlotIndex, 0, motionCount - 1) : 0;
+                    ApplyMotionSelectionImmediate(clampedSlot, smoothBlend: false);
+
+                    if (sceneChanged && eyeViewpoint != null && Application.isPlaying)
+                        eyeViewpoint.SnapImmediatelyNow();
+                }
+
+                if (bpmGauge != null)
+                    bpmGauge.SetBpm(bpm, notify: true, snap: false);
+                else
+                    HandleBpmChanged(bpm);
+            }
+            finally
+            {
+                if (prevLocked)
+                    SetManualControlLocked(true);
+            }
+        }
+
 #if UNITY_EDITOR
         public void EditorBindReferences(
             SettingsUiSceneCatalog sceneCatalog,
@@ -695,7 +750,8 @@ namespace VRGame.UI
             MotionButtonRefs[] motionBtnRefs,
             BpmGaugeControl gauge,
             CharacterAppearanceController appearance = null,
-            AutoTransitionController autoTrans = null)
+            AutoTransitionController autoTrans = null,
+            AdvancedSettingsController advSettings = null)
         {
             catalog = sceneCatalog;
             tabs = tabRefs;
@@ -704,6 +760,7 @@ namespace VRGame.UI
             bpmGauge = gauge;
             characterAppearance = appearance;
             autoTransition = autoTrans;
+            advancedSettings = advSettings;
         }
 #endif
     }

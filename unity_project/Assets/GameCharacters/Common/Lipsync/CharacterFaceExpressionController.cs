@@ -64,6 +64,15 @@ namespace VRGame.Lipsync
         [Tooltip("0 = non-deterministic UnityEngine.Random; >0 = deterministic System.Random for reproducible tests/previews.")]
         public int deterministicBlinkSeed = 0;
 
+        [Header("Camera Eye Gaze (Tab 3 視線追従)")]
+        [Tooltip("When true, rotates LeftEye and RightEye toward the active camera while keeping Head/Neck orientation untouched.")]
+        public bool enableCameraEyeGaze = false;
+        public Camera overrideGazeCamera;
+        [Range(5f, 40f)] public float maxEyeGazeYawDeg = 26f;
+        [Range(5f, 40f)] public float maxEyeGazePitchUpDeg = 28f;
+        [Range(5f, 35f)] public float maxEyeGazePitchDownDeg = 22f;
+        [Range(0.01f, 0.35f)] public float eyeGazeSmoothTimeSec = 0.075f;
+
         private struct ManagedShapeState
         {
             public int blendShapeIndex;
@@ -97,6 +106,31 @@ namespace VRGame.Lipsync
         private float _eyePitchStartDeg = 0f;
         private float _eyePitchTargetDeg = 0f;
         private float _eyePitchProgress = 1f;
+        private Vector3 _headLocalFaceRight = Vector3.right;
+        private Vector3 _headLocalFaceUp = Vector3.up;
+        private Vector3 _headLocalFaceForward = Vector3.forward;
+        private float _smoothedCamLeftYawDeg;
+        private float _smoothedCamRightYawDeg;
+        private float _smoothedCamPitchUpDeg;
+        private float _lastStepDt;
+
+        public float LastEyeGazeToCameraAngleDeg { get; private set; }
+        public float LastAppliedEyeYawDeg { get; private set; }
+        public float LastAppliedEyePitchUpDeg { get; private set; }
+        public Vector3 LastEyeGazeDirectionWorld { get; private set; } = Vector3.forward;
+
+        public void SetCameraEyeGazeEnabled(bool enabled, bool snapImmediate = false)
+        {
+            enableCameraEyeGaze = enabled;
+            if (snapImmediate)
+                SnapEyeGazeNow();
+        }
+
+        public void SnapEyeGazeNow()
+        {
+            EnsureInitialized();
+            ApplyEyeGazeAndPitch(_currentEyePitchUpDeg, dt: 0f, snapImmediate: true);
+        }
 
         // Active voice playback state
         private VoiceClipEntry _activeClip;
@@ -243,6 +277,60 @@ namespace VRGame.Lipsync
             if (leftEyeBone != null) _leftEyeBaseLocalRot = leftEyeBone.localRotation;
             if (rightEyeBone != null) _rightEyeBaseLocalRot = rightEyeBone.localRotation;
             _eyeBaseRotCached = leftEyeBone != null || rightEyeBone != null;
+            CacheHeadAnatomicalAxes();
+        }
+
+        private void CacheHeadAnatomicalAxes()
+        {
+            _headLocalFaceRight = Vector3.right;
+            _headLocalFaceUp = Vector3.up;
+            _headLocalFaceForward = Vector3.forward;
+            if (headBone == null) return;
+
+            var anim = GetComponentInChildren<Animator>(true);
+            if (anim != null && anim.avatar != null && anim.avatar.isHuman)
+            {
+                SkeletonBone[] skel = anim.avatar.humanDescription.skeleton;
+                if (skel != null && skel.Length > 0)
+                {
+                    var chain = new List<Transform>(8);
+                    Transform cur = headBone;
+                    while (cur != null && cur != anim.transform)
+                    {
+                        chain.Add(cur);
+                        cur = cur.parent;
+                    }
+                    Quaternion tPoseHeadRot = Quaternion.identity;
+                    bool allFound = chain.Count > 0;
+                    for (int i = chain.Count - 1; i >= 0; i--)
+                    {
+                        string bn = chain[i].name;
+                        bool found = false;
+                        for (int s = 0; s < skel.Length; s++)
+                        {
+                            if (string.Equals(skel[s].name, bn, StringComparison.Ordinal))
+                            {
+                                tPoseHeadRot = tPoseHeadRot * skel[s].rotation;
+                                found = true;
+                                break;
+                            }
+                        }
+                        if (!found) { allFound = false; break; }
+                    }
+                    if (allFound)
+                    {
+                        Quaternion invHead = Quaternion.Inverse(tPoseHeadRot);
+                        _headLocalFaceRight = (invHead * Vector3.right).normalized;
+                        _headLocalFaceUp = (invHead * Vector3.up).normalized;
+                        _headLocalFaceForward = (invHead * Vector3.forward).normalized;
+                        return;
+                    }
+                }
+            }
+
+            _headLocalFaceRight = headBone.InverseTransformDirection(transform.right).normalized;
+            _headLocalFaceUp = headBone.InverseTransformDirection(transform.up).normalized;
+            _headLocalFaceForward = headBone.InverseTransformDirection(transform.forward).normalized;
         }
 
         private void RestoreCachedEyeBonesToBase()
@@ -254,6 +342,9 @@ namespace VRGame.Lipsync
             _eyePitchStartDeg = 0f;
             _eyePitchTargetDeg = 0f;
             _eyePitchProgress = 1f;
+            _smoothedCamLeftYawDeg = 0f;
+            _smoothedCamRightYawDeg = 0f;
+            _smoothedCamPitchUpDeg = 0f;
         }
 
         private void RebuildBlendShapeCache()
@@ -547,7 +638,6 @@ namespace VRGame.Lipsync
             _eyePitchTargetDeg = 0f;
             _eyePitchProgress = 1f;
             RestoreCachedEyeBonesToBase();
-            ApplyEyeBonePitch(0f);
         }
 
         private void LateUpdate()
@@ -566,6 +656,7 @@ namespace VRGame.Lipsync
                 return;
 
             float safeDt = Mathf.Max(0f, dt);
+            _lastStepDt = safeDt;
 
             // 1. Advance voice state & evaluate 5 Japanese vowels
             float targetA = 0f, targetI = 0f, targetU = 0f, targetE = 0f, targetO = 0f;
@@ -904,43 +995,139 @@ namespace VRGame.Lipsync
                 }
             }
 
-            // 5. Apply idempotent upward eyeball bone rotation (zero accumulation across frames)
-            ApplyEyeBonePitch(_currentEyePitchUpDeg);
+            // 5. Apply idempotent eyeball bone rotation (camera 2D eye gaze + preset upward pitch, zero frame accumulation)
+            ApplyEyeGazeAndPitch(_currentEyePitchUpDeg, _lastStepDt, snapImmediate: false);
         }
 
-        private void ApplyEyeBonePitch(float pitchUpDeg)
+        private void ApplyEyeGazeAndPitch(float presetPitchUpDeg, float dt, bool snapImmediate)
         {
             if (!_eyeBaseRotCached) return;
 
-            // Anatomical head-right axis from LeftEye -> RightEye (immune to FBX Head bone axis conventions).
-            // In Unity's left-handed system, negative angle around anatomical Right pitches face-forward UP.
             Vector3 rightWorld = Vector3.zero;
             if (leftEyeBone != null && rightEyeBone != null)
                 rightWorld = rightEyeBone.position - leftEyeBone.position;
             if (rightWorld.sqrMagnitude < 1e-6f && headBone != null)
-                rightWorld = headBone.right;
+                rightWorld = headBone.TransformDirection(_headLocalFaceRight);
             if (rightWorld.sqrMagnitude < 1e-6f)
                 rightWorld = transform.right;
             rightWorld.Normalize();
 
-            ApplySingleEyePitch(leftEyeBone, _leftEyeBaseLocalRot, rightWorld, pitchUpDeg);
-            ApplySingleEyePitch(rightEyeBone, _rightEyeBaseLocalRot, rightWorld, pitchUpDeg);
+            Vector3 upWorld = headBone != null ? headBone.TransformDirection(_headLocalFaceUp) : transform.up;
+            upWorld = (upWorld - rightWorld * Vector3.Dot(upWorld, rightWorld));
+            if (upWorld.sqrMagnitude < 1e-6f)
+                upWorld = Vector3.up;
+            upWorld.Normalize();
+            Vector3 fwdWorld = Vector3.Cross(rightWorld, upWorld).normalized;
+
+            float targetLYaw = 0f;
+            float targetRYaw = 0f;
+            float targetCamPitchUp = 0f;
+            Vector3 eyeMidW = (leftEyeBone != null && rightEyeBone != null)
+                ? 0.5f * (leftEyeBone.position + rightEyeBone.position)
+                : (headBone != null ? headBone.position : transform.position);
+
+            Camera cam = overrideGazeCamera != null ? overrideGazeCamera : Camera.main;
+            bool validCamTarget = false;
+            Vector3 midToCamNorm = fwdWorld;
+
+            if (enableCameraEyeGaze && cam != null && cam.isActiveAndEnabled)
+            {
+                Vector3 midToCam = cam.transform.position - eyeMidW;
+                float dist = midToCam.magnitude;
+                if (dist >= 0.08f && dist <= 10.0f)
+                {
+                    midToCamNorm = midToCam / dist;
+                    float zMid = Vector3.Dot(midToCamNorm, fwdWorld);
+                    if (zMid >= -0.15f)
+                    {
+                        validCamTarget = true;
+                        Vector3 focusW = eyeMidW + midToCamNorm * Mathf.Max(0.55f, dist);
+                        ComputeSingleEyeAngles(leftEyeBone != null ? leftEyeBone.position : eyeMidW, focusW, rightWorld, upWorld, fwdWorld, out targetLYaw, out float lPitch);
+                        ComputeSingleEyeAngles(rightEyeBone != null ? rightEyeBone.position : eyeMidW, focusW, rightWorld, upWorld, fwdWorld, out targetRYaw, out float rPitch);
+                        targetCamPitchUp = 0.5f * (lPitch + rPitch);
+                    }
+                }
+            }
+
+            float alpha = (snapImmediate || eyeGazeSmoothTimeSec <= 1e-4f || dt <= 0f)
+                ? 1f
+                : (1f - Mathf.Exp(-dt / eyeGazeSmoothTimeSec));
+            if (!snapImmediate && dt <= 0f)
+                alpha = 1f;
+
+            _smoothedCamLeftYawDeg = Mathf.Lerp(_smoothedCamLeftYawDeg, targetLYaw, alpha);
+            _smoothedCamRightYawDeg = Mathf.Lerp(_smoothedCamRightYawDeg, targetRYaw, alpha);
+            _smoothedCamPitchUpDeg = Mathf.Lerp(_smoothedCamPitchUpDeg, targetCamPitchUp, alpha);
+
+            float finalPitchL = Mathf.Clamp(_smoothedCamPitchUpDeg + presetPitchUpDeg, -maxEyeGazePitchDownDeg, Mathf.Max(maxEyeGazePitchUpDeg, presetPitchUpDeg));
+            float finalPitchR = finalPitchL;
+
+            ApplySingleEyeYawPitch(leftEyeBone, _leftEyeBaseLocalRot, rightWorld, upWorld, _smoothedCamLeftYawDeg, finalPitchL);
+            ApplySingleEyeYawPitch(rightEyeBone, _rightEyeBaseLocalRot, rightWorld, upWorld, _smoothedCamRightYawDeg, finalPitchR);
+
+            float avgYaw = 0.5f * (_smoothedCamLeftYawDeg + _smoothedCamRightYawDeg);
+            Quaternion midDeltaW = Quaternion.AngleAxis(avgYaw, upWorld) * Quaternion.AngleAxis(-finalPitchL, rightWorld);
+            LastEyeGazeDirectionWorld = (midDeltaW * fwdWorld).normalized;
+            LastAppliedEyeYawDeg = avgYaw;
+            LastAppliedEyePitchUpDeg = finalPitchL;
+            LastEyeGazeToCameraAngleDeg = validCamTarget
+                ? Vector3.Angle(LastEyeGazeDirectionWorld, midToCamNorm)
+                : Vector3.Angle(LastEyeGazeDirectionWorld, fwdWorld);
         }
 
-        private void ApplySingleEyePitch(Transform eye, Quaternion baseLocalRot, Vector3 rightWorld, float pitchUpDeg)
+        private void ComputeSingleEyeAngles(
+            Vector3 eyePosW,
+            Vector3 focusW,
+            Vector3 rightWorld,
+            Vector3 upWorld,
+            Vector3 fwdWorld,
+            out float clampedYawDeg,
+            out float clampedPitchUpDeg)
+        {
+            Vector3 dir = focusW - eyePosW;
+            if (dir.sqrMagnitude < 1e-6f)
+            {
+                clampedYawDeg = 0f;
+                clampedPitchUpDeg = 0f;
+                return;
+            }
+            dir.Normalize();
+            float x = Vector3.Dot(dir, rightWorld);
+            float y = Vector3.Dot(dir, upWorld);
+            float z = Mathf.Max(0.05f, Vector3.Dot(dir, fwdWorld));
+            float rawYaw = Mathf.Atan2(x, z) * Mathf.Rad2Deg;
+            float horiz = Mathf.Sqrt(x * x + z * z);
+            float rawPitchUp = Mathf.Atan2(y, horiz) * Mathf.Rad2Deg;
+            clampedYawDeg = Mathf.Clamp(rawYaw, -maxEyeGazeYawDeg, maxEyeGazeYawDeg);
+            clampedPitchUpDeg = Mathf.Clamp(rawPitchUp, -maxEyeGazePitchDownDeg, maxEyeGazePitchUpDeg);
+        }
+
+        private static void ApplySingleEyeYawPitch(
+            Transform eye,
+            Quaternion baseLocalRot,
+            Vector3 rightWorld,
+            Vector3 upWorld,
+            float yawDeg,
+            float pitchUpDeg)
         {
             if (eye == null) return;
-            if (Mathf.Abs(pitchUpDeg) < 1e-3f)
+            if (Mathf.Abs(yawDeg) < 1e-3f && Mathf.Abs(pitchUpDeg) < 1e-3f)
             {
                 eye.localRotation = baseLocalRot;
                 return;
             }
 
-            Vector3 pitchAxisLocal = eye.parent != null
-                ? eye.parent.InverseTransformDirection(rightWorld).normalized
-                : rightWorld;
-            if (pitchAxisLocal.sqrMagnitude < 1e-6f) pitchAxisLocal = Vector3.right;
-            eye.localRotation = Quaternion.AngleAxis(-pitchUpDeg, pitchAxisLocal) * baseLocalRot;
+            Quaternion deltaW = Quaternion.AngleAxis(yawDeg, upWorld) * Quaternion.AngleAxis(-pitchUpDeg, rightWorld);
+            if (eye.parent != null)
+            {
+                Quaternion parentRot = eye.parent.rotation;
+                Quaternion deltaLocal = Quaternion.Inverse(parentRot) * deltaW * parentRot;
+                eye.localRotation = deltaLocal * baseLocalRot;
+            }
+            else
+            {
+                eye.localRotation = deltaW * baseLocalRot;
+            }
         }
 
         private SkinnedMeshRenderer FindFaceSmr()

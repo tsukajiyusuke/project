@@ -109,8 +109,10 @@ namespace VRGame.SoftBody
         [Header("Head Gaze & Swing Control")]
         [Tooltip("Eliminate animation head nodding/swinging during upright kneeling motions.")]
         public bool abolishHeadSwing = true;
-        [Tooltip("Aim Milltina's Neck + Head smoothly toward the active camera (fallback to partner eye position).")]
+        [Tooltip("Aim Milltina's Neck + Head smoothly toward the partner eye baseline (or live camera if followCameraWithHead is true).")]
         public bool lookAtCamera = true;
+        [Tooltip("If false, keeps face/head locked to the motion's partner-eye baseline while eyeballs handle live camera gaze.")]
+        public bool followCameraWithHead = true;
 
         private sealed class SharedRuntimeRig
         {
@@ -669,7 +671,7 @@ namespace VRGame.SoftBody
             Vector3 fallbackEyeW = ResolvePartnerEyeFallbackWorld(baseOrigW, baseRotW);
             Vector3 targetW = fallbackEyeW;
 
-            Camera cam = Camera.main;
+            Camera cam = followCameraWithHead ? Camera.main : null;
             if (cam != null && cam.isActiveAndEnabled)
             {
                 Vector3 camPosW = cam.transform.position;
