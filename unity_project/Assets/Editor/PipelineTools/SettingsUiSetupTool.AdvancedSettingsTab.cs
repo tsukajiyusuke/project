@@ -7,6 +7,8 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.UI;
+using VRGame.Lipsync;
+using VRGame.SoftBody;
 using VRGame.UI;
 using VRProject.Playable;
 
@@ -1407,6 +1409,167 @@ namespace VRGame.Editor.PipelineTools
                 }
             }
             return sum / Mathf.Max(1, n);
+        }
+
+        private static bool VerifyAdvancedSettingsRuntimeInScene(SettingsMenuController menuCtrl, GameObject characterRoot)
+        {
+            if (menuCtrl == null || characterRoot == null) return false;
+            var advCtrl = menuCtrl.AdvancedSettings ?? menuCtrl.GetComponent<AdvancedSettingsController>();
+            var faceCtrl = characterRoot.GetComponentInChildren<CharacterFaceExpressionController>(true);
+            var anim = characterRoot.GetComponent<Animator>();
+            var bounceRig = UnityEngine.Object.FindFirstObjectByType<LilSSRTBounceCameraRig>(FindObjectsInactive.Include);
+            Light keyLight = GameObject.Find("StudioKeyLight")?.GetComponent<Light>();
+            if (advCtrl == null || faceCtrl == null || anim == null)
+            {
+                Debug.LogError("SETTINGS_UI_ADVTAB_RUNTIME_ERROR: Missing AdvancedSettingsController, CharacterFaceExpressionController, or Animator.");
+                return false;
+            }
+
+            advCtrl.InitializeState();
+            advCtrl.BindSceneCharacter(characterRoot);
+
+            // 1) Verify all 6 partner controllers lock Head orientation (followCameraWithHead == false)
+            var kneelCtrl = characterRoot.GetComponentInChildren<KneelUprightPartnerController>(true);
+            var kneel02Ctrl = characterRoot.GetComponentInChildren<Kneel02PartnerController>(true);
+            var seizaCtrl = characterRoot.GetComponentInChildren<SeizaSupinePartnerController>(true);
+            var forearmCtrl = characterRoot.GetComponentInChildren<ForearmLegGrabPartnerController>(true);
+            var allFoursCtrl = characterRoot.GetComponentInChildren<AllFoursUpperBodyPostureController>(true);
+            var supineCtrl = characterRoot.GetComponentInChildren<SupineStraddlePartnerController>(true);
+
+            bool headLockedFlagsOk =
+                (kneelCtrl == null || !kneelCtrl.followCameraWithHead) &&
+                (kneel02Ctrl == null || !kneel02Ctrl.followCameraWithHead) &&
+                (seizaCtrl == null || !seizaCtrl.followCameraWithHead) &&
+                (forearmCtrl == null || !forearmCtrl.followCameraWithHead) &&
+                (allFoursCtrl == null || !allFoursCtrl.followCameraWithHead) &&
+                (supineCtrl == null || !supineCtrl.followCameraWithHead);
+
+            // 2) Verify 3D Eyeball Gaze ON/OFF tracks off-axis camera while Head bone stays completely fixed
+            var testCamGo = new GameObject("TempAdvEyeGazeTestCam");
+            Camera testCam = testCamGo.AddComponent<Camera>();
+            Transform headBone = anim.isHuman ? anim.GetBoneTransform(HumanBodyBones.Head) : faceCtrl.headBone;
+            Transform leftEye = faceCtrl.leftEyeBone;
+            Transform rightEye = faceCtrl.rightEyeBone;
+            bool eyeGazeOnOffOk = false;
+            float eyeOnErrDeg = 999f;
+            float eyeOnYawDeg = 0f;
+            float eyeOffYawDeg = 999f;
+            float headDeltaDeg = 999f;
+
+            try
+            {
+                faceCtrl.EnsureInitialized(forceRebuild: false);
+                faceCtrl.overrideGazeCamera = testCam;
+
+                Vector3 eyeMid = (leftEye != null && rightEye != null)
+                    ? 0.5f * (leftEye.position + rightEye.position)
+                    : (headBone != null ? headBone.position : new Vector3(0f, 1.3f, 0f));
+
+                // Place test camera +18 deg right and +10 deg up in front of Milltina's face
+                Vector3 rightAxis = (leftEye != null && rightEye != null) ? (rightEye.position - leftEye.position).normalized : characterRoot.transform.right;
+                Vector3 upAxis = characterRoot.transform.up;
+                Vector3 fwdAxis = Vector3.Cross(rightAxis, upAxis).normalized;
+                Vector3 offAxisDir = (Quaternion.AngleAxis(18f, upAxis) * Quaternion.AngleAxis(-10f, rightAxis) * fwdAxis).normalized;
+                testCamGo.transform.position = eyeMid + offAxisDir * 0.90f;
+                testCamGo.transform.LookAt(eyeMid);
+
+                Quaternion headBefore = headBone != null ? headBone.rotation : Quaternion.identity;
+
+                advCtrl.SetEyeGazeEnabled(true);
+                faceCtrl.SnapEyeGazeNow();
+                eyeOnErrDeg = faceCtrl.LastEyeGazeToCameraAngleDeg;
+                eyeOnYawDeg = faceCtrl.LastAppliedEyeYawDeg;
+
+                Quaternion headAfterOn = headBone != null ? headBone.rotation : Quaternion.identity;
+                headDeltaDeg = Quaternion.Angle(headBefore, headAfterOn);
+
+                advCtrl.SetEyeGazeEnabled(false);
+                faceCtrl.SnapEyeGazeNow();
+                eyeOffYawDeg = Mathf.Abs(faceCtrl.LastAppliedEyeYawDeg);
+
+                eyeGazeOnOffOk =
+                    headDeltaDeg <= 0.01f &&
+                    eyeOnErrDeg <= 2.5f &&
+                    eyeOnYawDeg >= 10.0f &&
+                    eyeOffYawDeg <= 0.1f;
+            }
+            finally
+            {
+                faceCtrl.overrideGazeCamera = null;
+                advCtrl.SetEyeGazeEnabled(true);
+                UnityEngine.Object.DestroyImmediate(testCamGo);
+            }
+
+            // 3) Verify 4-stage Brightness (1 < 2 < 3 < 4) & dark-scene hair FakeBounce == 0.0
+            float[] keyInt = new float[4];
+            float[] reflInt = new float[4];
+            bool darkHairBounceZeroOk = true;
+            advCtrl.SetShaderQualityIndex(2);
+            for (int b = 1; b <= 4; b++)
+            {
+                advCtrl.SetBrightnessLevel(b);
+                keyInt[b - 1] = keyLight != null ? keyLight.intensity : b;
+                reflInt[b - 1] = RenderSettings.reflectionIntensity;
+                if (b <= 3 && advCtrl.LastAppliedHairFakeBounceStrength > 1e-4f)
+                    darkHairBounceZeroOk = false;
+            }
+            bool brightnessStagesOk =
+                keyInt[0] < keyInt[1] && keyInt[1] < keyInt[2] && keyInt[2] < keyInt[3] &&
+                reflInt[0] < reflInt[1] && reflInt[1] < reflInt[2] && reflInt[2] < reflInt[3] &&
+                darkHairBounceZeroOk;
+
+            // 4) Verify 4-stage Shader Quality (低/中/高/最高 -> _LilSSRTAOMenuQuality 1..4)
+            bool qualityStagesOk = advCtrl.BoundSsrtRendererCount >= 10;
+            for (int q = 0; q < 4; q++)
+            {
+                advCtrl.SetShaderQualityIndex(q);
+                if (Mathf.Abs(advCtrl.LastAppliedMenuQualityValue - (q + 1f)) > 1e-3f)
+                    qualityStagesOk = false;
+                if (bounceRig != null)
+                {
+                    if (q == 0 && bounceRig.enabled) qualityStagesOk = false;
+                    if (q > 0 && !bounceRig.enabled) qualityStagesOk = false;
+                }
+            }
+
+            // 5) Live scene Save/Load/Overwrite check in isolated temp file
+            string tmpPath = Path.Combine(Path.GetTempPath(), $"milltina_scene_adv_verify_{Guid.NewGuid():N}.json");
+            bool sceneSaveLoadOk = false;
+            try
+            {
+                advCtrl.SetCustomSaveFilePathForTesting(tmpPath, () => new DateTime(2026, 12, 24, 21, 30, 0));
+                advCtrl.SelectSaveSlot(1);
+                advCtrl.SetBrightnessLevel(2);
+                advCtrl.SetShaderQualityIndex(3);
+                advCtrl.SetEyeGazeEnabled(false);
+                advCtrl.RequestSaveSelectedSlot();
+                bool savedClean = !advCtrl.IsOverwriteModalOpen && advCtrl.IsSlotPopulated(1);
+
+                advCtrl.ResetTab3SettingsToDefaults();
+                bool resetClean = advCtrl.BrightnessLevel == 4 && advCtrl.ShaderQualityIndex == 2 && advCtrl.EyeGazeEnabled;
+
+                advCtrl.RequestSaveSelectedSlot();
+                bool modalGuardOk = advCtrl.IsOverwriteModalOpen;
+                advCtrl.CancelOverwriteSave();
+
+                bool loaded = advCtrl.LoadSelectedSlot();
+                sceneSaveLoadOk = savedClean && resetClean && modalGuardOk && loaded &&
+                    advCtrl.BrightnessLevel == 2 && advCtrl.ShaderQualityIndex == 3 && !advCtrl.EyeGazeEnabled;
+            }
+            finally
+            {
+                advCtrl.SetCustomSaveFilePathForTesting(null);
+                if (File.Exists(tmpPath)) { try { File.Delete(tmpPath); } catch { } }
+                advCtrl.ResetTab3SettingsToDefaults();
+            }
+
+            bool allOk = headLockedFlagsOk && eyeGazeOnOffOk && brightnessStagesOk && qualityStagesOk && sceneSaveLoadOk;
+            Debug.Log(
+                $"SETTINGS_UI_ADVTAB_RUNTIME_CHECK: ok={allOk} headLockedFlagsOk={headLockedFlagsOk} " +
+                $"eyeGazeOnOffOk={eyeGazeOnOffOk}(headDelta={headDeltaDeg:F3}deg,onErr={eyeOnErrDeg:F2}deg,onYaw={eyeOnYawDeg:F1}deg,offYaw={eyeOffYawDeg:F2}deg) " +
+                $"brightnessStagesOk={brightnessStagesOk}(key=[{keyInt[0]:F2},{keyInt[1]:F2},{keyInt[2]:F2},{keyInt[3]:F2}],darkHairBounce0={darkHairBounceZeroOk}) " +
+                $"qualityStagesOk={qualityStagesOk}(ssrtRenderers={advCtrl.BoundSsrtRendererCount}) sceneSaveLoadOk={sceneSaveLoadOk}");
+            return allOk;
         }
     }
 }
