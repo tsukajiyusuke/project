@@ -1,0 +1,18 @@
+    SubShader
+    {
+        Tags {*LIL_SUBSHADER_TAGS*}
+        *LIL_INSERT_USEPASS_PRE*
+        Cull [_Cull]
+        ZClip [_ZClip]
+        Offset [_OffsetFactor], [_OffsetUnits]
+        UsePass "Hidden/*LIL_SHADER_NAME*/AOTessellation/Opaque/FACE_AO"
+        GrabPass { Tags {"LightMode"="Always"} }
+        UsePass "Hidden/*LIL_SHADER_NAME*/AOTessellation/Opaque/FORWARD"
+        UsePass "*LIL_PASS_SHADER_NAME*/FORWARD_OUTLINE"
+        UsePass "*LIL_PASS_SHADER_NAME*/FORWARD_ADD"
+        UsePass "*LIL_PASS_SHADER_NAME*/FORWARD_ADD_OUTLINE"
+        UsePass "*LIL_PASS_SHADER_NAME*/SHADOW_CASTER_OUTLINE"
+        UsePass "*LIL_PASS_SHADER_NAME*/META"
+        *LIL_INSERT_USEPASS_POST*
+    }
+    Fallback "Unlit/Texture"

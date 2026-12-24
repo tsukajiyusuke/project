@@ -292,9 +292,9 @@ namespace VRGame.Editor.PipelineTools
 
             TMP_FontAsset fontAsset = TMP_FontAsset.CreateFontAsset(
                 srcFont,
-                samplingPointSize: 54,
-                atlasPadding: 6,
-                renderMode: GlyphRenderMode.SDFAA,
+                samplingPointSize: 48,
+                atlasPadding: 8,
+                renderMode: GlyphRenderMode.SDFAA_HINTED,
                 atlasWidth: 2048,
                 atlasHeight: 2048,
                 atlasPopulationMode: AtlasPopulationMode.Dynamic,
@@ -314,7 +314,13 @@ namespace VRGame.Editor.PipelineTools
                 sdfShader = Shader.Find("TextMeshPro/Mobile/Distance Field");
 
             if (fontAsset.material != null && sdfShader != null)
+            {
                 fontAsset.material.shader = sdfShader;
+                if (fontAsset.material.HasProperty("_FaceDilate"))
+                    fontAsset.material.SetFloat("_FaceDilate", 0.035f);
+                if (fontAsset.material.HasProperty("_Sharpness"))
+                    fontAsset.material.SetFloat("_Sharpness", 0.15f);
+            }
 
             AssetDatabase.CreateAsset(fontAsset, outputAssetPath);
 
@@ -325,6 +331,18 @@ namespace VRGame.Editor.PipelineTools
                     Texture2D tex = fontAsset.atlasTextures[i];
                     if (tex == null) continue;
                     tex.name = $"{fontAsset.name} Atlas {i}";
+
+                    // Mutate in-place via Reinitialize(hasMipMap: true) so TMP_FontAsset's internal m_AtlasTexture
+                    // reference stays 100% valid while upgrading mipmapCount from 1 -> 12!
+                    Color32[] pixels = tex.GetPixels32();
+                    tex.Reinitialize(tex.width, tex.height, TextureFormat.RGBA32, hasMipMap: true);
+                    tex.SetPixels32(pixels);
+                    tex.Apply(updateMipmaps: true, makeNoLongerReadable: false);
+                    tex.filterMode = FilterMode.Trilinear;
+                    tex.anisoLevel = 8;
+                    tex.mipMapBias = -0.35f;
+                    tex.wrapMode = TextureWrapMode.Clamp;
+
                     AssetDatabase.AddObjectToAsset(tex, fontAsset);
                 }
             }
@@ -633,9 +651,13 @@ namespace VRGame.Editor.PipelineTools
                 importer.spriteImportMode = SpriteImportMode.Single;
                 importer.spritePixelsPerUnit = 100f;
                 importer.spriteBorder = spriteBorder;
-                importer.mipmapEnabled = false;
+                bool isNineSliced = spriteBorder.sqrMagnitude > 0.001f;
+                importer.mipmapEnabled = !isNineSliced;
+                if (!isNineSliced)
+                    importer.mipMapBias = -0.40f;
                 importer.alphaIsTransparency = true;
-                importer.filterMode = FilterMode.Bilinear;
+                importer.filterMode = isNineSliced ? FilterMode.Bilinear : FilterMode.Trilinear;
+                importer.anisoLevel = isNineSliced ? 1 : 8;
                 importer.textureCompression = TextureImporterCompression.Uncompressed;
 
                 var settings = new TextureImporterSettings();
@@ -743,7 +765,7 @@ namespace VRGame.Editor.PipelineTools
                 canvas.sortingOrder = 50;
 
                 CanvasScaler scaler = canvasGo.GetComponent<CanvasScaler>();
-                scaler.dynamicPixelsPerUnit = 2f;
+                scaler.dynamicPixelsPerUnit = 4f;
 
                 RectTransform canvasRt = canvasGo.GetComponent<RectTransform>();
                 canvasRt.sizeDelta = new Vector2(1120f, 748f);
@@ -1376,10 +1398,11 @@ namespace VRGame.Editor.PipelineTools
             var tmp = go.AddComponent<TextMeshProUGUI>();
             tmp.text = text;
             tmp.font = font;
-            tmp.fontSize = fontSize;
+            tmp.fontSize = fontSize < 16.5f ? Mathf.Min(16.5f, fontSize + 1.5f) : fontSize;
             tmp.alignment = alignment;
             tmp.color = color;
             tmp.textWrappingMode = TextWrappingModes.NoWrap;
+            tmp.extraPadding = true;
             tmp.raycastTarget = false;
             return tmp;
         }

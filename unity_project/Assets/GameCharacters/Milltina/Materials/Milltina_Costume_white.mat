@@ -8,10 +8,12 @@ Material:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_Name: Milltina_Costume_white
-  m_Shader: {fileID: 4800000, guid: efa77a80ca0344749b4f19fdd5891cbe, type: 3}
+  m_Shader: {fileID: -7482078289662181024, guid: 93b26bce99a542e6885d25191928c94c, type: 3}
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
-  m_ValidKeywords: []
+  m_ValidKeywords:
+  - LILSSRT_DYN_RTAO_ONLY
+  - LILSSRT_FAKE_BOUNCE
   m_InvalidKeywords: []
   m_LightmapFlags: 4
   m_EnableInstancingVariants: 0
@@ -120,11 +122,39 @@ Material:
         m_Texture: {fileID: 0}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
+    - _FakeBounceMask:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _FakeBounceTexBack:
+        m_Texture: {fileID: 8400000, guid: 62d8cc838efccb748855d34365c3b7cc, type: 2}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _FakeBounceTexDown:
+        m_Texture: {fileID: 8400000, guid: 1debebdbd9bacb94c951cf452d26ead1, type: 2}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _FakeBounceTexFront:
+        m_Texture: {fileID: 8400000, guid: 66c3609c3bf5d9b418d8f430c2d17593, type: 2}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _FakeBounceTexLeft:
+        m_Texture: {fileID: 8400000, guid: 3963964ab41c015449552af96702f577, type: 2}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _FakeBounceTexRight:
+        m_Texture: {fileID: 8400000, guid: 84d0ca9a7660b54469ade3209b011bce, type: 2}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     - _GlitterColorTex:
         m_Texture: {fileID: 0}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _GlitterShapeTex:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _LilSSRTAOMask:
         m_Texture: {fileID: 0}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
@@ -390,6 +420,15 @@ Material:
     - _EmissionUseGrad: 0
     - _EnvRimBlur: 0.35
     - _EnvRimBorder: 3
+    - _FakeBounceBlendMode: 0
+    - _FakeBounceBlur: 2
+    - _FakeBounceInvertMask: 0
+    - _FakeBounceLight: 1
+    - _FakeBounceMaskStrength: 1
+    - _FakeBounceNormalBlend: 0.5
+    - _FakeBouncePower: 1.5
+    - _FakeBouncePreventBlowout: 1
+    - _FakeBounceStrength: 0.42
     - _FlipNormal: 1
     - _GSAAStrength: 0
     - _GlitterAngleRandomize: 0
@@ -441,6 +480,54 @@ Material:
     - _Invisible: 0
     - _LightMaxLimit: 1
     - _LightMinLimit: 0.05
+    - _LilSSRTAO: 1
+    - _LilSSRTAOAlgorithm: 0
+    - _LilSSRTAOContrast: 1
+    - _LilSSRTAODebugMode: 0
+    - _LilSSRTAODenoise: 1
+    - _LilSSRTAODepthBias: 0.005
+    - _LilSSRTAODepthReject: 0.5
+    - _LilSSRTAODistanceFadeMax: 10
+    - _LilSSRTAODistanceFadeMin: 7
+    - _LilSSRTAODualRadius: 0
+    - _LilSSRTAODynSupport: 2
+    - _LilSSRTAOFOV: 60
+    - _LilSSRTAOFOVAdjust: 1
+    - _LilSSRTAOHitSpread: 0.35
+    - _LilSSRTAOInvertMask: 0
+    - _LilSSRTAOJitter: 0.65
+    - _LilSSRTAOMaskStrength: 1
+    - _LilSSRTAOMenuAlgorithm: 0
+    - _LilSSRTAOMenuOff: 0
+    - _LilSSRTAOMenuQuality: 0
+    - _LilSSRTAOMenuRadius: 0
+    - _LilSSRTAOMenuStrength: 0
+    - _LilSSRTAOMinOccluderHeight: 0.0035
+    - _LilSSRTAONearRadius: 0.005
+    - _LilSSRTAONearStrength: 1
+    - _LilSSRTAONoiseStability: 0.5
+    - _LilSSRTAOQuality: 2
+    - _LilSSRTAORadius: 0.009
+    - _LilSSRTAOSampleJitter: 0.12
+    - _LilSSRTAOSamples: 20
+    - _LilSSRTAOSecondaryRadius: 0.015
+    - _LilSSRTAOSecondaryStrength: 1
+    - _LilSSRTAOSpread: 0.25
+    - _LilSSRTAOStrength: 0.8
+    - _LilSSRTAOTertiaryRadius: 0.04
+    - _LilSSRTAOTertiaryStrength: 1
+    - _LilSSRTAOUseBandColors: 0
+    - _LilSSRTAOVariantVersion: 4
+    - _LilSSRTAOVertexTessellation: 0
+    - _LilSSRTAOVertexTwoPhase: 0
+    - _LilSSRTPatchReferenceMode: 3
+    - _LilSSRTSSRTAOHitMode: 0
+    - _LilSSRTSSRTAOIntensity: 1
+    - _LilSSRTSSRTAORays: 4
+    - _LilSSRTSSRTAOSteps: 4
+    - _LilSSRTSSRTAOThickness: 0.015
+    - _LilSSRTSSRTAOTransparentReduce: 1
+    - _LilSSRTXeGTAOSlices: 2
     - _Main2ndDissolveNoiseStrength: 0.1
     - _Main2ndEnableLighting: 1
     - _Main2ndTexAlphaMode: 0
@@ -733,12 +820,17 @@ Material:
     - _EmissionBlink: {r: 0, g: 0, b: 3.141593, a: 0}
     - _EmissionColor: {r: 0, g: 0, b: 0, a: 1}
     - _EmissionMap_ScrollRotate: {r: 0, g: 0, b: 0, a: 0}
+    - _FakeBounceColor: {r: 1, g: 1, b: 1, a: 1}
     - _GlitterAtras: {r: 1, g: 1, b: 0, a: 0}
     - _GlitterColor: {r: 1, g: 1, b: 1, a: 1}
     - _GlitterParams1: {r: 256, g: 256, b: 0.16, a: 50}
     - _GlitterParams2: {r: 0.25, g: 0, b: 0, a: 0}
     - _Keys: {r: 0, g: 0, b: 0, a: 0}
     - _LightDirectionOverride: {r: 0, g: 0.001, b: 0, a: 0}
+    - _LilSSRTAOColor: {r: 0.45, g: 0.45, b: 0.5, a: 1}
+    - _LilSSRTAOSecondaryColor: {r: 0, g: 0, b: 0, a: 1}
+    - _LilSSRTAOSingleColor: {r: 0.45, g: 0.45, b: 0.5, a: 1}
+    - _LilSSRTAOTertiaryColor: {r: 0, g: 0, b: 0, a: 1}
     - _Main2ndDissolveColor: {r: 1, g: 1, b: 1, a: 1}
     - _Main2ndDissolveNoiseMask_ScrollRotate: {r: 0, g: 0, b: 0, a: 0}
     - _Main2ndDissolveParams: {r: 0, g: 0, b: 0.5, a: 0.1}

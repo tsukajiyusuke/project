@@ -31,11 +31,11 @@ namespace VRGame.UI
         [SerializeField] private float vrCanvasScale = 0.0008f;
         [SerializeField] private bool repositionOnOpenInVr = true;
 
-        [Header("PC Fixed Screen-Space Overlay Layout (No Grip Bar, Large Left-Docked)")]
+        [Header("PC Fixed Screen-Space Overlay Layout (No Grip Bar, Large Left-Docked, 1:1 Native Pixels)")]
         [SerializeField] private bool useFixedOverlayInPcMode = true;
         [SerializeField] private Vector2 pcReferenceResolution = new Vector2(1920f, 1080f);
-        [SerializeField] private float pcPanelScale = 0.85f;
-        [SerializeField] private Vector2 pcLeftCenterMargin = new Vector2(36f, 0f);
+        [SerializeField] private float pcPanelScale = 1.0f;
+        [SerializeField] private Vector2 pcLeftCenterMargin = new Vector2(24f, 0f);
 
         [Header("Footer Hint UI")]
         [SerializeField] private TMP_Text footerBadgeText;
@@ -133,7 +133,7 @@ namespace VRGame.UI
 
         /// <summary>
         /// Switches cleanly between VR World Space (with draggable TopGripBar)
-        /// and PC Fixed Screen-Space Overlay (without TopGripBar, fixed cleanly on right-center).
+        /// and PC Fixed Screen-Space Overlay (without TopGripBar, 1:1 native pixel resolution).
         /// </summary>
         public void ApplyModeLayout(bool vrActive)
         {
@@ -157,6 +157,7 @@ namespace VRGame.UI
             {
                 targetCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
                 targetCanvas.worldCamera = null;
+                targetCanvas.pixelPerfect = false;
                 if (targetCanvasScaler != null)
                 {
                     targetCanvasScaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
@@ -182,7 +183,7 @@ namespace VRGame.UI
                 if (targetCanvasScaler != null)
                 {
                     targetCanvasScaler.uiScaleMode = CanvasScaler.ScaleMode.ConstantPixelSize;
-                    targetCanvasScaler.dynamicPixelsPerUnit = 2f;
+                    targetCanvasScaler.dynamicPixelsPerUnit = 4f;
                 }
 
                 if (canvasRt != null)
