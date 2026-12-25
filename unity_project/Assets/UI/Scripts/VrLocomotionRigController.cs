@@ -38,10 +38,14 @@ namespace VRGame.UI
     public class VrLocomotionRigController : MonoBehaviour
     {
         public const string PointerOverlayShaderName = "VRGame/UI/VrPointerOverlay";
+        public const string PointerBeamOpaqueShaderName = "VRGame/UI/VrPointerBeamOpaque";
         public const string ControllerTopmostShaderName = "VRGame/UI/VrControllerTopmost";
-        public const int PointerBeamRenderQueue = 4002;
-        public const int PointerReticleRenderQueue = 4003;
+        public const int PointerBeamRenderQueue = 4005;
+        public const int PointerReticleRenderQueue = 4006;
         public const int ControllerTopmostRenderQueue = 4010;
+        public const int PointerBeamSortingOrder = 5500;
+        public const int PointerReticleSortingOrder = 5600;
+        public const int ControllerTopmostSortingOrder = 5800;
 
         [Header("Scene & XR Rig References")]
         [SerializeField] private XROrigin xrOrigin;
@@ -61,13 +65,14 @@ namespace VRGame.UI
         [SerializeField] private MonoBehaviour rightUiInteractorBehaviour;
 
         [Header("VR Always-On-Top Menu Pointers (Visible Only While Menu Is Open)")]
+        [SerializeField] private Material pointerBeamOpaqueMaterial;
         [SerializeField] private Material pointerOverlayMaterial;
         [SerializeField] private float defaultOffMenuRayLengthMeters = 1.45f;
-        [SerializeField] private float beamWidthStartMeters = 0.0028f;
-        [SerializeField] private float beamWidthEndMeters = 0.0018f;
+        [SerializeField] private float beamWidthStartMeters = 0.0038f;
+        [SerializeField] private float beamWidthEndMeters = 0.0026f;
         [SerializeField] private float reticleDiameterMeters = 0.018f;
         [SerializeField] private Color beamHitColor = new Color(0.98f, 0.90f, 0.65f, 1.00f);
-        [SerializeField] private Color beamIdleColor = new Color(1.00f, 1.00f, 1.00f, 0.85f);
+        [SerializeField] private Color beamIdleColor = new Color(0.95f, 0.97f, 1.00f, 1.00f);
         [SerializeField] private Color reticleHitColor = new Color(1.00f, 0.95f, 0.78f, 1.00f);
 
         [Header("Right-Stick Smooth 2-Axis Camera Rotation (Menu Closed Only)")]
@@ -165,6 +170,10 @@ namespace VRGame.UI
         public int ActivePointerRenderQueue =>
             _rightPointer != null && _rightPointer.line != null && _rightPointer.line.sharedMaterial != null
                 ? _rightPointer.line.sharedMaterial.renderQueue
+                : -1;
+        public int ActivePointerSortingOrder =>
+            _rightPointer != null && _rightPointer.line != null
+                ? _rightPointer.line.sortingOrder
                 : -1;
 
         private void Awake()
@@ -330,7 +339,9 @@ namespace VRGame.UI
                     continue;
                 if (t.name.IndexOf("Reticle", StringComparison.OrdinalIgnoreCase) >= 0 ||
                     t.name.IndexOf("Curve Visual", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    t.name.IndexOf("Line Visual", StringComparison.OrdinalIgnoreCase) >= 0)
+                    t.name.IndexOf("CurveVisual", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    t.name.IndexOf("Line Visual", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    t.name.IndexOf("LineVisual", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
                     if (t.gameObject.activeSelf)
                         t.gameObject.SetActive(false);
@@ -396,8 +407,10 @@ namespace VRGame.UI
             rig.line.SetPosition(0, startPos);
             rig.line.SetPosition(1, endPos);
             Color c = hitMenu ? beamHitColor : beamIdleColor;
+            c.a = 1f;
             rig.line.startColor = c;
-            rig.line.endColor = hitMenu ? new Color(c.r, c.g, c.b, 1f) : new Color(c.r, c.g, c.b, 0.55f);
+            rig.line.endColor = c;
+            rig.line.sortingOrder = PointerBeamSortingOrder;
 
             if (rig.reticleGo != null)
             {
@@ -411,6 +424,8 @@ namespace VRGame.UI
                         endPos + n * 0.002f,
                         Quaternion.LookRotation(-n, Vector3.up));
                     rig.reticleGo.transform.localScale = Vector3.one * reticleDiameterMeters;
+                    if (rig.reticleRenderer != null)
+                        rig.reticleRenderer.sortingOrder = PointerReticleSortingOrder;
                 }
             }
         }
@@ -516,6 +531,7 @@ namespace VRGame.UI
             lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             lr.receiveShadows = false;
             lr.alignment = LineAlignment.View;
+            lr.sortingOrder = PointerBeamSortingOrder;
             if (beamMat != null)
                 lr.sharedMaterial = beamMat;
 
@@ -543,6 +559,7 @@ namespace VRGame.UI
             {
                 retMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 retMr.receiveShadows = false;
+                retMr.sortingOrder = PointerReticleSortingOrder;
                 if (reticleMat != null)
                     retMr.sharedMaterial = reticleMat;
             }
@@ -560,23 +577,25 @@ namespace VRGame.UI
 
         private Material ResolvePointerBeamMaterial()
         {
-            if (pointerOverlayMaterial != null && pointerOverlayMaterial.shader != null &&
-                string.Equals(pointerOverlayMaterial.shader.name, PointerOverlayShaderName, StringComparison.Ordinal))
+            if (pointerBeamOpaqueMaterial != null && pointerBeamOpaqueMaterial.shader != null &&
+                string.Equals(pointerBeamOpaqueMaterial.shader.name, PointerBeamOpaqueShaderName, StringComparison.Ordinal))
             {
-                pointerOverlayMaterial.renderQueue = PointerBeamRenderQueue;
-                return pointerOverlayMaterial;
+                pointerBeamOpaqueMaterial.renderQueue = PointerBeamRenderQueue;
+                return pointerBeamOpaqueMaterial;
             }
 
             if (_runtimeBeamMat != null)
                 return _runtimeBeamMat;
 
-            Shader shader = Shader.Find(PointerOverlayShaderName);
+            Shader shader = Shader.Find(PointerBeamOpaqueShaderName);
+            if (shader == null)
+                shader = Shader.Find(PointerOverlayShaderName);
             if (shader == null)
                 return null;
 
             _runtimeBeamMat = new Material(shader)
             {
-                name = "VrMenuPointer_Beam_Runtime",
+                name = "VrMenuPointer_BeamOpaque_Runtime",
                 renderQueue = PointerBeamRenderQueue
             };
             _runtimeBeamMat.SetColor("_Color", Color.white);
@@ -1038,6 +1057,8 @@ namespace VRGame.UI
 
         private void OnMenuOpenChanged(bool isOpen)
         {
+            if (isOpen)
+                SuppressDefaultXriPointerVisuals();
             SyncLocomotionLockForMenuState();
             UpdateMenuPointers(vrActive: XRSettings.isDeviceActive);
         }
@@ -1318,7 +1339,8 @@ namespace VRGame.UI
             Transform rightCtrl,
             MonoBehaviour leftUiInteractor,
             MonoBehaviour rightUiInteractor,
-            Material pointerOverlayMat)
+            Material pointerOverlayMat,
+            Material pointerBeamOpaqueMat = null)
         {
             xrOrigin = origin;
             xrOriginRoot = originRoot != null ? originRoot : (origin != null ? origin.transform : transform);
@@ -1334,6 +1356,12 @@ namespace VRGame.UI
             leftUiInteractorBehaviour = leftUiInteractor;
             rightUiInteractorBehaviour = rightUiInteractor;
             pointerOverlayMaterial = pointerOverlayMat;
+            if (pointerBeamOpaqueMat != null)
+                pointerBeamOpaqueMaterial = pointerBeamOpaqueMat;
+            beamWidthStartMeters = 0.0038f;
+            beamWidthEndMeters = 0.0026f;
+            beamHitColor = new Color(0.98f, 0.90f, 0.65f, 1.00f);
+            beamIdleColor = new Color(0.95f, 0.97f, 1.00f, 1.00f);
             DisableUnusedControllerUi();
             SuppressDefaultXriPointerVisuals();
             EnforceGrabMoveProviderSettings();

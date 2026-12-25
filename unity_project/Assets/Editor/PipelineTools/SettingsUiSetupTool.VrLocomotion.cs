@@ -200,6 +200,7 @@ namespace VRGame.Editor.PipelineTools
             ApplyTopmostOpaqueMaterialsToControllerVisuals(leftCtrl, rightCtrl);
 
             Material pointerOverlayMat = EnsureVrPointerOverlayMaterialAsset();
+            Material pointerBeamOpaqueMat = EnsureVrPointerBeamOpaqueMaterialAsset();
             VrLocomotionRigController vrLoco = xrRootGo.GetComponent<VrLocomotionRigController>();
             if (vrLoco == null)
                 vrLoco = xrRootGo.AddComponent<VrLocomotionRigController>();
@@ -217,7 +218,8 @@ namespace VRGame.Editor.PipelineTools
                 rightCtrl,
                 leftUiInteractor,
                 rightUiInteractor,
-                pointerOverlayMat);
+                pointerOverlayMat,
+                pointerBeamOpaqueMat);
             vrLoco.DisableUnusedControllerUi();
             vrLoco.SuppressDefaultXriPointerVisuals();
             EditorUtility.SetDirty(vrLoco);
@@ -227,6 +229,7 @@ namespace VRGame.Editor.PipelineTools
 
         private const string VrMenuOverlayMaterialPath = "Assets/UI/Materials/SettingsMenu_VrOverlayDefault.mat";
         private const string VrPointerOverlayMaterialPath = "Assets/UI/Materials/VrMenuPointer_Overlay.mat";
+        private const string VrPointerBeamOpaqueMaterialPath = "Assets/UI/Materials/VrMenuPointer_BeamOpaque.mat";
         private const string VrFaderOverlayMaterialPath = "Assets/UI/Materials/SceneTransitionFader_VrOverlay.mat";
         private const string VrGuideOverlayMaterialPath = "Assets/UI/Materials/VrControllerGuide_Overlay.mat";
 
@@ -370,9 +373,11 @@ namespace VRGame.Editor.PipelineTools
                         anyChanged = true;
                     }
 
-                    if (anyChanged)
+                    if (anyChanged || r.sortingOrder != VrLocomotionRigController.ControllerTopmostSortingOrder)
                     {
-                        r.sharedMaterials = newMats;
+                        if (anyChanged)
+                            r.sharedMaterials = newMats;
+                        r.sortingOrder = VrLocomotionRigController.ControllerTopmostSortingOrder;
                         EditorUtility.SetDirty(r);
                         updatedRenderers++;
                     }
@@ -430,6 +435,35 @@ namespace VRGame.Editor.PipelineTools
             return mat;
         }
 
+        private static Material EnsureVrPointerBeamOpaqueMaterialAsset()
+        {
+            Shader beamShader = Shader.Find(VrLocomotionRigController.PointerBeamOpaqueShaderName);
+            if (beamShader == null)
+                return null;
+
+            EnsureAssetFolder("Assets/UI/Materials");
+            Material mat = AssetDatabase.LoadAssetAtPath<Material>(VrPointerBeamOpaqueMaterialPath);
+            if (mat == null)
+            {
+                mat = new Material(beamShader)
+                {
+                    name = "VrMenuPointer_BeamOpaque",
+                    renderQueue = VrLocomotionRigController.PointerBeamRenderQueue
+                };
+                mat.SetColor("_Color", Color.white);
+                AssetDatabase.CreateAsset(mat, VrPointerBeamOpaqueMaterialPath);
+            }
+            else
+            {
+                if (mat.shader != beamShader)
+                    mat.shader = beamShader;
+                mat.renderQueue = VrLocomotionRigController.PointerBeamRenderQueue;
+                mat.SetColor("_Color", Color.white);
+                EditorUtility.SetDirty(mat);
+            }
+            return mat;
+        }
+
         private static Material EnsureVrPointerOverlayMaterialAsset()
         {
             Shader pointerShader = Shader.Find(VrLocomotionRigController.PointerOverlayShaderName);
@@ -443,7 +477,7 @@ namespace VRGame.Editor.PipelineTools
                 mat = new Material(pointerShader)
                 {
                     name = "VrMenuPointer_Overlay",
-                    renderQueue = VrLocomotionRigController.PointerBeamRenderQueue
+                    renderQueue = VrLocomotionRigController.PointerReticleRenderQueue
                 };
                 mat.SetColor("_Color", Color.white);
                 AssetDatabase.CreateAsset(mat, VrPointerOverlayMaterialPath);
@@ -452,7 +486,7 @@ namespace VRGame.Editor.PipelineTools
             {
                 if (mat.shader != pointerShader)
                     mat.shader = pointerShader;
-                mat.renderQueue = VrLocomotionRigController.PointerBeamRenderQueue;
+                mat.renderQueue = VrLocomotionRigController.PointerReticleRenderQueue;
                 EditorUtility.SetDirty(mat);
             }
             return mat;
@@ -957,8 +991,9 @@ namespace VRGame.Editor.PipelineTools
                         float beamLen = vrLoco.RightPointerLengthMeters;
                         float expectedHitDist = rCtrl != null ? Vector3.Distance(rCtrl.position, menuCtrl.transform.position) : 1.0f;
                         bool shaderOverlayOk =
-                            string.Equals(vrLoco.ActivePointerShaderName, VrLocomotionRigController.PointerOverlayShaderName, StringComparison.Ordinal) &&
-                            vrLoco.ActivePointerRenderQueue >= VrLocomotionRigController.PointerBeamRenderQueue;
+                            string.Equals(vrLoco.ActivePointerShaderName, VrLocomotionRigController.PointerBeamOpaqueShaderName, StringComparison.Ordinal) &&
+                            vrLoco.ActivePointerRenderQueue == VrLocomotionRigController.PointerBeamRenderQueue &&
+                            vrLoco.ActivePointerSortingOrder == VrLocomotionRigController.PointerBeamSortingOrder;
 
                         // Close menu -> pointers MUST be completely hidden
                         inputPlace.SetMenuOpen(false, reposition: false);
@@ -971,7 +1006,7 @@ namespace VRGame.Editor.PipelineTools
                             shaderOverlayOk &&
                             Mathf.Abs(beamLen - expectedHitDist) <= 0.08f &&
                             closedHidden;
-                        pointerDetail = $"open:{openVisible},ret:{reticleHit},len:{beamLen:F2}/{expectedHitDist:F2}m,q:{vrLoco.ActivePointerRenderQueue},closedOff:{closedHidden}";
+                        pointerDetail = $"open:{openVisible},ret:{reticleHit},len:{beamLen:F2}/{expectedHitDist:F2}m,q:{vrLoco.ActivePointerRenderQueue},so:{vrLoco.ActivePointerSortingOrder},closedOff:{closedHidden}";
                     }
                     finally
                     {
@@ -1184,10 +1219,12 @@ namespace VRGame.Editor.PipelineTools
                         bool rowOrderOpenOk =
                             guideUi.GetLeftRowKey(0) == "グリップ" &&
                             guideUi.GetLeftRowKey(1) == "トリガー" &&
-                            guideUi.GetLeftRowKey(2) == "X / Y" &&
+                            guideUi.GetLeftRowKey(2) == "スティック押込" &&
+                            !guideUi.LeftContainsKey("X / Y") &&
                             guideUi.GetRightRowKey(0) == "グリップ" &&
                             guideUi.GetRightRowKey(1) == "トリガー" &&
-                            guideUi.GetRightRowKey(2) == "A / B";
+                            guideUi.GetRightRowKey(2) == "スティック上下" &&
+                            !guideUi.RightContainsKey("A / B");
 
                         bool guideQueueOk = guideUi.GuideGraphicRenderQueue == VrControllerGuideUi.GuideOverlayRenderQueue;
 
@@ -1215,9 +1252,9 @@ namespace VRGame.Editor.PipelineTools
                             if (r == null || r is LineRenderer || !r.gameObject.activeInHierarchy || !r.enabled) continue;
                             if (r.GetComponentInParent<Canvas>(true) != null) continue;
                             totalCtrlRenderers++;
-                            bool allTop = true;
+                            bool allTop = r.sortingOrder == VrLocomotionRigController.ControllerTopmostSortingOrder;
                             var mats = r.sharedMaterials;
-                            for (int mi = 0; mi < mats.Length; mi++)
+                            for (int mi = 0; mi < mats.Length && allTop; mi++)
                             {
                                 if (mats[mi] == null || mats[mi].shader == null ||
                                     !string.Equals(mats[mi].shader.name, VrLocomotionRigController.ControllerTopmostShaderName, StringComparison.Ordinal) ||

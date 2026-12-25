@@ -77,7 +77,24 @@ namespace VRGame.UI
         public string LastRightHeader => _rightCard != null && _rightCard.headerText != null ? _rightCard.headerText.text : string.Empty;
         public string GetLeftRowKey(int i) => _leftCard != null && i >= 0 && i < _leftCard.keyTexts.Length && _leftCard.rowObjects[i].activeSelf ? _leftCard.keyTexts[i].text : string.Empty;
         public string GetRightRowKey(int i) => _rightCard != null && i >= 0 && i < _rightCard.keyTexts.Length && _rightCard.rowObjects[i].activeSelf ? _rightCard.keyTexts[i].text : string.Empty;
+        public bool LeftContainsKey(string key) => CardContainsKey(_leftCard, key);
+        public bool RightContainsKey(string key) => CardContainsKey(_rightCard, key);
         public int GuideGraphicRenderQueue => ResolveGuideGraphicMaterial() != null ? ResolveGuideGraphicMaterial().renderQueue : -1;
+
+        private static bool CardContainsKey(GuideCard card, string key)
+        {
+            if (card == null || card.rowObjects == null || string.IsNullOrEmpty(key))
+                return false;
+            for (int i = 0; i < card.rowObjects.Length; i++)
+            {
+                if (card.rowObjects[i] != null && card.rowObjects[i].activeSelf &&
+                    card.keyTexts[i] != null && string.Equals(card.keyTexts[i].text, key, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
 
         private void Awake()
         {
@@ -162,12 +179,13 @@ namespace VRGame.UI
             if (menuOpen)
             {
                 _leftCard.headerText.text = "左手操作（メニュー中）";
-                // Strict order: 1) グリップ, 2) トリガー, 3) X / Y, 4) スティック押込
+                // While menu is open: hide X/Y row completely, keep 1) グリップ, 2) トリガー, 3) スティック押込
                 SetRow(_leftCard, 0, "グリップ", "メニューを掴んで移動", false);
                 SetRow(_leftCard, 1, "トリガー", "UI ボタン決定", false);
-                SetRow(_leftCard, 2, "X / Y", "メニュー中は無効", true);
-                SetRow(_leftCard, 3, "スティック押込", "メニューを閉じる", false);
+                SetRow(_leftCard, 2, "スティック押込", "メニューを閉じる", false);
+                SetRow(_leftCard, 3, null, null, false);
                 SetRow(_leftCard, 4, null, null, false);
+                ResizeCardHeight(_leftCard, activeRows: 3);
             }
             else
             {
@@ -178,6 +196,7 @@ namespace VRGame.UI
                 SetRow(_leftCard, 2, "X / Y", autoOn ? "自動遷移中は無効" : "次 / 前のモーション", autoOn);
                 SetRow(_leftCard, 3, "スティック押込", "メニューを開く", false);
                 SetRow(_leftCard, 4, "スティック上下", autoOn ? "自動遷移中は無効" : "速度 (BPM) 増減", autoOn);
+                ResizeCardHeight(_leftCard, activeRows: 5);
             }
         }
 
@@ -188,12 +207,13 @@ namespace VRGame.UI
             if (menuOpen)
             {
                 _rightCard.headerText.text = "右手操作（メニュー中）";
-                // Strict order: 1) グリップ, 2) トリガー, 3) A / B, 4) スティック上下, 5) ホーム長押し
+                // While menu is open: hide A/B row completely, keep 1) グリップ, 2) トリガー, 3) スティック上下, 4) ホーム長押し
                 SetRow(_rightCard, 0, "グリップ", "メニューを掴んで移動", false);
                 SetRow(_rightCard, 1, "トリガー", "UI ボタン決定", false);
-                SetRow(_rightCard, 2, "A / B", "メニュー中は無効", true);
-                SetRow(_rightCard, 3, "スティック上下", "UI スクロール", false);
-                SetRow(_rightCard, 4, "ホーム長押し", "初期視点リセット", false);
+                SetRow(_rightCard, 2, "スティック上下", "UI スクロール", false);
+                SetRow(_rightCard, 3, "ホーム長押し", "初期視点リセット", false);
+                SetRow(_rightCard, 4, null, null, false);
+                ResizeCardHeight(_rightCard, activeRows: 4);
             }
             else
             {
@@ -204,7 +224,17 @@ namespace VRGame.UI
                 SetRow(_rightCard, 2, "A / B", autoOn ? "自動遷移中は無効" : "次 / 前のシーン", autoOn);
                 SetRow(_rightCard, 3, "スティック", "カメラ上下・左右回転", false);
                 SetRow(_rightCard, 4, "ホーム長押し", "初期視点リセット", false);
+                ResizeCardHeight(_rightCard, activeRows: 5);
             }
+        }
+
+        private void ResizeCardHeight(GuideCard card, int activeRows)
+        {
+            if (card == null || card.canvasGo == null) return;
+            RectTransform rt = card.canvasGo.GetComponent<RectTransform>();
+            if (rt == null) return;
+            float height = Mathf.Clamp(54f + activeRows * 38f + 8f, 140f, cardSizePx.y);
+            rt.sizeDelta = new Vector2(cardSizePx.x, height);
         }
 
         private void SetRow(GuideCard card, int index, string keyLabel, string descLabel, bool muted)
