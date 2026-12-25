@@ -647,6 +647,9 @@ namespace VRGame.Editor.PipelineTools
                         k02.partnerPrefab = partnerPrefab;
                         k02.autoSpawnPartnerInPlayMode = true;
                         k02.showPartnerMeshInPlayMode = true;
+                        k02.withdrawOutDurationSec = 0.57f;
+                        k02.withdrawSwitchHoldSec = 0.63f;
+                        k02.withdrawInDurationSec = 0.54f;
                         k02.isCalibrated = true;
                         k02.calibrations = calibratedAll;
                         PrefabUtility.SaveAsPrefabAsset(prefabRoot, basePrefabPath);
@@ -759,6 +762,12 @@ namespace VRGame.Editor.PipelineTools
 
                     float origRealMaxDepth = gpz.realMaxDepthMeters;
                     float origPlugLen = gpz.nipplePlugLengthMeters;
+                    Vector3 origCharPos = charGo.transform.position;
+                    Quaternion origCharRot = charGo.transform.rotation;
+                    bool hasM0PartnerRef = false;
+                    Vector3 m0PartnerNeckW = Vector3.zero;
+                    Quaternion m0PartnerNeckRotW = Quaternion.identity;
+                    Vector3 m0PartnerFootMidW = Vector3.zero;
 
                     var springBones = charGo.GetComponentsInChildren<VRMSpringBone>(true);
                     for (int i = 0; i < springBones.Length; i++)
@@ -825,22 +834,53 @@ namespace VRGame.Editor.PipelineTools
                         }
 
                         float hipZSpanMm = (maxHipZ - minHipZ) * 1000f;
+                        float partnerCrossNeckMm = 0f, partnerCrossNeckDeg = 0f, partnerCrossFootMm = 0f;
+                        Vector3 curFootMidW = 0.5f * (k02Ctrl.LastLFootWorldPos + k02Ctrl.LastRFootWorldPos);
+                        if (!hasM0PartnerRef)
+                        {
+                            m0PartnerNeckW = k02Ctrl.LastNeckWorldPos;
+                            m0PartnerNeckRotW = k02Ctrl.LastNeckWorldRot;
+                            m0PartnerFootMidW = curFootMidW;
+                            hasM0PartnerRef = true;
+                        }
+                        else
+                        {
+                            partnerCrossNeckMm = Vector3.Distance(k02Ctrl.LastNeckWorldPos, m0PartnerNeckW) * 1000f;
+                            partnerCrossNeckDeg = Quaternion.Angle(k02Ctrl.LastNeckWorldRot, m0PartnerNeckRotW);
+                            partnerCrossFootMm = Vector3.Distance(curFootMidW, m0PartnerFootMidW) * 1000f;
+                        }
+                        bool partnerFixedAcrossSwitch = partnerCrossNeckMm <= 5.0f && partnerCrossFootMm <= 10.0f && partnerCrossNeckDeg <= 18.0f;
                         bool guardOk = (vIdx != 2) || Mathf.Abs(gpz.realMaxDepthMeters - 0.032f) < 0.001f;
                         bool pass = activeOk && dentOk == 50 && maxNeckMm <= 0.5f && maxNeckDeg <= 0.1f
-                            && maxFootSlideMm <= 1.0f && hipZSpanMm >= 24.0f && guardOk;
+                            && maxFootSlideMm <= 1.0f && hipZSpanMm >= 24.0f && guardOk && partnerFixedAcrossSwitch;
                         totalChecked++;
                         if (pass) totalPass++;
 
                         Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                            "KNEEL02_RUNTIME_DIAG[v{0} 02-{1}]: Pass={2} Active={3} Dent={4}/50 NeckDrift=({5:F2}mm,{6:F2}deg) FootSlide={7:F2}mm HipZSpan={8:F1}mm PlusXLGuard={9} PlugBase=({10:F4},{11:F4},{12:F4})",
+                            "KNEEL02_RUNTIME_DIAG[v{0} 02-{1}]: Pass={2} Active={3} Dent={4}/50 NeckDrift=({5:F2}mm,{6:F2}deg) FootSlide={7:F2}mm HipZSpan={8:F1}mm PartnerFixed=(neck:{13:F2}mm/{14:F2}deg,foot:{15:F2}mm) PlusXLGuard={9} PlugBase=({10:F4},{11:F4},{12:F4})",
                             vIdx, mIdx, pass, activeOk, dentOk, maxNeckMm, maxNeckDeg, maxFootSlideMm, hipZSpanMm, guardOk,
-                            k02Ctrl.LastPlugBaseWorld.x, k02Ctrl.LastPlugBaseWorld.y, k02Ctrl.LastPlugBaseWorld.z));
+                            k02Ctrl.LastPlugBaseWorld.x, k02Ctrl.LastPlugBaseWorld.y, k02Ctrl.LastPlugBaseWorld.z,
+                            partnerCrossNeckMm, partnerCrossNeckDeg, partnerCrossFootMm));
                     }
 
-                    // Clean exit verification: transition to Seiza (PostureMode=1, MotionIndex=0) and confirm 100% restored GPZ state!
+                    // Clean exit verification: transition to Kneel A (PostureMode=0, MotionIndex=0) and Seiza (PostureMode=1, MotionIndex=0)
+                    // and confirm 100% restored Milltina root position & GPZ state!
+                    anim.SetInteger("PostureMode", 0);
+                    anim.SetInteger("MotionIndex", 0);
+                    for (int w = 0; w < 15; w++)
+                    {
+                        anim.Update(dt);
+                        rig.StepHandFit(dt);
+                        foreach (var sp in springBones) sp.ManualUpdate(dt);
+                        ctrl.StepSoftBody(dt);
+                        gpz.ApplyGPZContactsToRenderer();
+                    }
+                    float exitPosErrMm = Vector3.Distance(charGo.transform.position, origCharPos) * 1000f;
+                    float exitRotErrDeg = Quaternion.Angle(charGo.transform.rotation, origCharRot);
+
                     anim.SetInteger("PostureMode", 1);
                     anim.SetInteger("MotionIndex", 0);
-                    for (int w = 0; w < 20; w++)
+                    for (int w = 0; w < 15; w++)
                     {
                         anim.Update(dt);
                         rig.StepHandFit(dt);
@@ -849,9 +889,10 @@ namespace VRGame.Editor.PipelineTools
                         gpz.ApplyGPZContactsToRenderer();
                     }
                     bool exitClean = !k02Ctrl.Kneel02PartnerActive
+                        && exitPosErrMm <= 0.1f && exitRotErrDeg <= 0.1f
                         && Mathf.Abs(gpz.realMaxDepthMeters - origRealMaxDepth) < 0.001f
                         && Mathf.Abs(gpz.nipplePlugLengthMeters - origPlugLen) < 0.001f;
-                    Debug.Log($"KNEEL02_RUNTIME_EXIT[v{vIdx}]: Clean={exitClean} Active={k02Ctrl.Kneel02PartnerActive} RealDepth={gpz.realMaxDepthMeters:F3} PlugLen={gpz.nipplePlugLengthMeters:F3}");
+                    Debug.Log($"KNEEL02_RUNTIME_EXIT[v{vIdx}]: Clean={exitClean} Active={k02Ctrl.Kneel02PartnerActive} ExitMillErr=({exitPosErrMm:F2}mm,{exitRotErrDeg:F2}deg) RealDepth={gpz.realMaxDepthMeters:F3} PlugLen={gpz.nipplePlugLengthMeters:F3}");
                     if (!exitClean) throw new InvalidOperationException($"Residual Kneel02 state after exit on variant {vIdx}.");
                     k02Ctrl.ForceClearKneel02States(true);
                 }

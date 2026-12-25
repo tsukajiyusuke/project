@@ -146,6 +146,8 @@ namespace VRGame.SoftBody
         public bool IsWithdrawalTransitionActive => _withdrawPhase != WithdrawPhase.None;
         public float CurrentWithdrawFactor01 { get; private set; }
         public float CurrentWithdrawOffsetMeters => CurrentWithdrawFactor01 * withdrawDistanceMeters;
+        public Vector3 CurrentMilltinaOffsetLocal => _currentMillOffsetPos;
+        public Quaternion CurrentMilltinaRotOffsetLocal => _currentMillOffsetRot;
 
         [Header("Head Gaze Control")]
         [Tooltip("Aim Milltina's Neck + Head smoothly toward the partner eye baseline (or live camera if followCameraWithHead is true).")]
@@ -154,14 +156,14 @@ namespace VRGame.SoftBody
         public bool followCameraWithHead = true;
 
         [Header("Motion Switch Plug-Withdrawal Transition")]
-        [Tooltip("Horizontal hip pull-back distance (meters) so the 13.5cm plug completely clears the breast before switching Kneel B motions.")]
+        [Tooltip("Horizontal Milltina pull-back distance (meters) so the 13.5cm plug completely clears the breast before switching Kneel B motions while the partner stays fixed.")]
         [Range(0.14f, 0.32f)] public float withdrawDistanceMeters = 0.20f;
-        [Tooltip("Duration (sec) to pull hips smoothly back until plug fully withdraws.")]
-        [Range(0.15f, 1.00f)] public float withdrawOutDurationSec = 0.38f;
-        [Tooltip("Duration (sec) to remain fully withdrawn while smoothly switching to the next motion.")]
-        [Range(0.15f, 1.00f)] public float withdrawSwitchHoldSec = 0.42f;
-        [Tooltip("Duration (sec) to advance hips smoothly forward back into the target motion.")]
-        [Range(0.15f, 1.00f)] public float withdrawInDurationSec = 0.36f;
+        [Tooltip("Duration (sec) for Milltina to pull smoothly back until plug fully withdraws (2/3 speed = 1.5x duration).")]
+        [Range(0.15f, 1.50f)] public float withdrawOutDurationSec = 0.57f;
+        [Tooltip("Duration (sec) to remain fully withdrawn while Milltina smoothly moves to the next motion pose (2/3 speed = 1.5x duration).")]
+        [Range(0.15f, 1.50f)] public float withdrawSwitchHoldSec = 0.63f;
+        [Tooltip("Duration (sec) for Milltina to advance smoothly forward back into the target motion (2/3 speed = 1.5x duration).")]
+        [Range(0.15f, 1.50f)] public float withdrawInDurationSec = 0.54f;
 
         private enum WithdrawPhase
         {
@@ -225,10 +227,29 @@ namespace VRGame.SoftBody
         private float _frozenNormTimeDuringWithdraw;
         private bool _hasFrozenNormTime;
         private Action _pendingSwitchCallback;
-        private Vector3 _lastAppliedPlugBaseLocal;
-        private Vector3 _lastAppliedPlugAxisLocal = Vector3.back;
-        private Vector3 _switchStartPlugBaseLocal;
-        private Vector3 _switchStartPlugAxisLocal = Vector3.back;
+        private int _pendingTargetMotionIndex = -1;
+        private int _lastWithdrawStepFrame = -1;
+
+        // Exact Neck-anchored Milltina offset cache per (variantIdx * 2 + motionIdx) computed once on the live rig
+        private readonly bool[] _hasExactOffsetCache = new bool[6];
+        private readonly Vector3[] _exactOffsetPosCache = new Vector3[6];
+        private readonly Quaternion[] _exactOffsetRotCache = new Quaternion[6];
+
+        // Milltina root offset relative to baseline so the partner stays anchored in world space across M1 <-> M2 switches
+        private Vector3 _currentMillOffsetPos = Vector3.zero;
+        private Quaternion _currentMillOffsetRot = Quaternion.identity;
+        private Vector3 _withdrawStartMillPos = Vector3.zero;
+        private Quaternion _withdrawStartMillRot = Quaternion.identity;
+        private Vector3 _withdrawOutTargetMillPos = Vector3.zero;
+        private Vector3 _switchStartMillPos = Vector3.zero;
+        private Quaternion _switchStartMillRot = Quaternion.identity;
+        private Vector3 _advanceStartMillPos = Vector3.zero;
+        private Quaternion _advanceStartMillRot = Quaternion.identity;
+
+        private Vector3 _lastAppliedPlugBaseInBase;
+        private Vector3 _lastAppliedPlugAxisInBase = Vector3.back;
+        private Vector3 _switchStartPlugBaseInBase;
+        private Vector3 _switchStartPlugAxisInBase = Vector3.back;
         private float _switchBlendT;
 
         private void Awake()
@@ -476,16 +497,159 @@ namespace VRGame.SoftBody
             _currentStateNormTime = normTime;
         }
 
-        public void BeginWithdrawSwitchTransition(Action onFullyWithdrawnSwitch)
+        private static Vector3 ComputeCalibPartnerCenter(Kneel02MotionCalibration cal)
+        {
+            if (cal == null || cal.frames == null || cal.frames.Length == 0)
+                return Vector3.zero;
+            Vector3 minP = cal.frames[0].partnerRootLocalPos;
+            Vector3 maxP = minP;
+            for (int i = 1; i < cal.frames.Length; i++)
+            {
+                Vector3 p = cal.frames[i].partnerRootLocalPos;
+                minP = Vector3.Min(minP, p);
+                maxP = Vector3.Max(maxP, p);
+            }
+            return 0.5f * (minP + maxP);
+        }
+
+        private Vector3 MeasureCalibFrameNeckInBase(SharedRuntimeRig rig, Kneel02MotionCalibration cal)
+        {
+            if (rig == null || rig.partnerInstance == null || cal == null || cal.frames == null || cal.frames.Length == 0)
+                return Vector3.zero;
+            Kneel02SampleFrame fr = cal.frames[0];
+            rig.partnerInstance.transform.SetPositionAndRotation(fr.partnerRootLocalPos, fr.partnerRootLocalRot);
+            rig.partnerInstance.transform.localScale = Vector3.one;
+            ApplyLocalPos(rig, 0, fr.hipsLocalPos);
+            ApplyLocalPos(rig, 1, fr.spineLocalPos);
+            ApplyLocalPos(rig, 2, fr.chestLocalPos);
+            ApplyLocalPos(rig, 3, fr.upperChestLocalPos);
+            ApplyLocalPos(rig, 4, fr.neckLocalPos);
+            int rotCnt = Mathf.Min(BodyBoneOrder.Length, fr.bodyBoneLocalRots != null ? fr.bodyBoneLocalRots.Length : 0);
+            for (int bi = 0; bi < rotCnt; bi++)
+            {
+                if (rig.bodyBones[bi] != null)
+                    rig.bodyBones[bi].localRotation = fr.bodyBoneLocalRots[bi];
+            }
+            Transform neckT = rig.bodyBones[4];
+            return neckT != null ? neckT.position : fr.partnerRootLocalPos;
+        }
+
+        private void EnsureExactPartnerAnchorOffset(SharedRuntimeRig rig, int variantIdx, int motionIdx)
+        {
+            int key = variantIdx * 2 + motionIdx;
+            if (key < 0 || key >= _hasExactOffsetCache.Length || _hasExactOffsetCache[key]) return;
+            if (rig == null || rig.partnerInstance == null) return;
+
+            if (motionIdx == 0)
+            {
+                _exactOffsetPosCache[key] = Vector3.zero;
+                _exactOffsetRotCache[key] = Quaternion.identity;
+                _hasExactOffsetCache[key] = true;
+                return;
+            }
+
+            var cal0 = GetCalibration(variantIdx, 0);
+            var calM = GetCalibration(variantIdx, motionIdx);
+            if (cal0 == null || calM == null || cal0.frames == null || cal0.frames.Length == 0 || calM.frames == null || calM.frames.Length == 0)
+                return;
+
+            // Measure exact Neck world position in Milltina baseline space for M0 vs Mm -> 0.00mm Neck & stance lock!
+            Vector3 neck0 = MeasureCalibFrameNeckInBase(rig, cal0);
+            Vector3 neckM = MeasureCalibFrameNeckInBase(rig, calM);
+            Quaternion r0 = cal0.frames[0].partnerRootLocalRot;
+            Quaternion rm = calM.frames[0].partnerRootLocalRot;
+            Quaternion deltaRot = r0 * Quaternion.Inverse(rm);
+            Vector3 deltaPos = neck0 - (deltaRot * neckM);
+            deltaPos.y = 0f;
+
+            _exactOffsetPosCache[key] = deltaPos;
+            _exactOffsetRotCache[key] = deltaRot;
+            _hasExactOffsetCache[key] = true;
+        }
+
+        private void ComputeSteadyMilltinaOffsetInBase(int variantIdx, int motionIdx, out Vector3 deltaPos, out Quaternion deltaRot)
+        {
+            deltaPos = Vector3.zero;
+            deltaRot = Quaternion.identity;
+
+            int key = variantIdx * 2 + motionIdx;
+            if (key >= 0 && key < _hasExactOffsetCache.Length && _hasExactOffsetCache[key])
+            {
+                deltaPos = _exactOffsetPosCache[key];
+                deltaRot = _exactOffsetRotCache[key];
+                return;
+            }
+
+            var calAnchor = GetCalibration(variantIdx, 0);
+            var calCur = GetCalibration(variantIdx, motionIdx);
+            if (calAnchor == null || calCur == null ||
+                calAnchor.frames == null || calAnchor.frames.Length == 0 ||
+                calCur.frames == null || calCur.frames.Length == 0)
+            {
+                return;
+            }
+            if (calAnchor == calCur)
+                return;
+
+            // Fallback before partner rig is spawned: midpoint of symmetric hip-thrust cycle
+            Vector3 p0 = ComputeCalibPartnerCenter(calAnchor);
+            Quaternion r0 = calAnchor.frames[0].partnerRootLocalRot;
+            Vector3 pm = ComputeCalibPartnerCenter(calCur);
+            Quaternion rm = calCur.frames[0].partnerRootLocalRot;
+
+            deltaRot = r0 * Quaternion.Inverse(rm);
+            deltaPos = p0 - (deltaRot * pm);
+            deltaPos.y = 0f; // Preserve exact floor contact for Milltina's knees
+        }
+
+        private Vector3 ComputeMilltinaWithdrawDirInBase(int variantIdx, int motionIdx, Quaternion steadyMillRot)
+        {
+            var cal = GetCalibration(variantIdx, motionIdx);
+            Vector3 plugAxisLocal = Vector3.back;
+            if (cal != null && cal.frames != null && cal.frames.Length > 0)
+            {
+                Vector3 ax = cal.frames[0].plugAxisLocal;
+                if (ax.sqrMagnitude > 1e-6f) plugAxisLocal = ax.normalized;
+            }
+            // plugAxis points from partner toward Milltina -> Milltina withdraws horizontally along +plugAxis (away from partner)
+            Vector3 axisInBase = steadyMillRot * plugAxisLocal;
+            Vector3 horiz = new Vector3(axisInBase.x, 0f, axisInBase.z);
+            return horiz.sqrMagnitude > 1e-6f ? horiz.normalized : Vector3.back;
+        }
+
+        private void ApplyMilltinaRootTransform()
+        {
+            if (!_hasBaselineTransform) return;
+            transform.localPosition = _baselineLocalPos + _baselineLocalRot * _currentMillOffsetPos;
+            transform.localRotation = _baselineLocalRot * _currentMillOffsetRot;
+        }
+
+        private void SyncSteadyMilltinaOffsetIfIdle()
+        {
+            if (_withdrawPhase != WithdrawPhase.None) return;
+            if (!Kneel02PartnerActive || !isCalibrated || ActiveMotionIndex < 0) return;
+            int vIdx = GetCurrentVariantIndex();
+            ComputeSteadyMilltinaOffsetInBase(vIdx, ActiveMotionIndex, out _currentMillOffsetPos, out _currentMillOffsetRot);
+            ApplyMilltinaRootTransform();
+        }
+
+        public void BeginWithdrawSwitchTransition(Action onFullyWithdrawnSwitch, int targetMotionIndex = -1)
         {
             if (onFullyWithdrawnSwitch == null) return;
+            CaptureBaselineIfNeeded();
             _pendingSwitchCallback = onFullyWithdrawnSwitch;
+            _pendingTargetMotionIndex = targetMotionIndex;
+
+            int vIdx = GetCurrentVariantIndex();
+            int curM = Mathf.Clamp(ActiveMotionIndex >= 0 ? ActiveMotionIndex : 0, 0, 1);
 
             if (_withdrawPhase == WithdrawPhase.SwitchingWhileWithdrawn)
             {
                 // Already fully withdrawn: execute retarget switch right away and restart hold blend cleanly
-                _switchStartPlugBaseLocal = _lastAppliedPlugBaseLocal;
-                _switchStartPlugAxisLocal = _lastAppliedPlugAxisLocal;
+                _switchStartMillPos = _currentMillOffsetPos;
+                _switchStartMillRot = _currentMillOffsetRot;
+                _switchStartPlugBaseInBase = _lastAppliedPlugBaseInBase;
+                _switchStartPlugAxisInBase = _lastAppliedPlugAxisInBase;
                 _withdrawPhaseElapsedSec = 0f;
                 _switchBlendT = 0f;
                 CurrentWithdrawFactor01 = 1f;
@@ -495,7 +659,18 @@ namespace VRGame.SoftBody
                 return;
             }
 
+            if (_withdrawPhase == WithdrawPhase.None)
+            {
+                ComputeSteadyMilltinaOffsetInBase(vIdx, curM, out _currentMillOffsetPos, out _currentMillOffsetRot);
+            }
+
+            ComputeSteadyMilltinaOffsetInBase(vIdx, curM, out Vector3 curSteadyPos, out Quaternion curSteadyRot);
+            Vector3 withdrawDirBase = ComputeMilltinaWithdrawDirInBase(vIdx, curM, curSteadyRot);
+
             _withdrawStartFactor = CurrentWithdrawFactor01;
+            _withdrawStartMillPos = _currentMillOffsetPos;
+            _withdrawStartMillRot = _currentMillOffsetRot;
+            _withdrawOutTargetMillPos = curSteadyPos + withdrawDirBase * withdrawDistanceMeters;
             _withdrawPhase = WithdrawPhase.WithdrawingOut;
             _withdrawPhaseElapsedSec = 0f;
             _switchBlendT = 0f;
@@ -515,8 +690,13 @@ namespace VRGame.SoftBody
             _withdrawStartFactor = 0f;
             CurrentWithdrawFactor01 = 0f;
             _pendingSwitchCallback = null;
+            _pendingTargetMotionIndex = -1;
             _hasFrozenNormTime = false;
             _switchBlendT = 0f;
+            if (Kneel02PartnerActive && isCalibrated && ActiveMotionIndex >= 0)
+            {
+                SyncSteadyMilltinaOffsetIfIdle();
+            }
         }
 
         public void StepWithdrawalTransition(float dt)
@@ -525,11 +705,17 @@ namespace VRGame.SoftBody
             if (_withdrawPhase == WithdrawPhase.None)
             {
                 CurrentWithdrawFactor01 = 0f;
+                SyncSteadyMilltinaOffsetIfIdle();
                 return;
             }
 
             float safeDt = Mathf.Max(0f, dt);
             _withdrawPhaseElapsedSec += safeDt;
+
+            int vIdx = GetCurrentVariantIndex();
+            int dstM = _pendingTargetMotionIndex >= 0
+                ? Mathf.Clamp(_pendingTargetMotionIndex, 0, 1)
+                : Mathf.Clamp(ActiveMotionIndex >= 0 ? ActiveMotionIndex : 0, 0, 1);
 
             if (_withdrawPhase == WithdrawPhase.WithdrawingOut)
             {
@@ -537,11 +723,16 @@ namespace VRGame.SoftBody
                 float u = Mathf.Clamp01(_withdrawPhaseElapsedSec / dur);
                 float s = u * u * (3f - 2f * u);
                 CurrentWithdrawFactor01 = Mathf.Lerp(_withdrawStartFactor, 1f, s);
+                _currentMillOffsetPos = Vector3.Lerp(_withdrawStartMillPos, _withdrawOutTargetMillPos, s);
+                _currentMillOffsetRot = _withdrawStartMillRot;
                 if (u >= 1f)
                 {
                     CurrentWithdrawFactor01 = 1f;
-                    _switchStartPlugBaseLocal = _lastAppliedPlugBaseLocal;
-                    _switchStartPlugAxisLocal = _lastAppliedPlugAxisLocal;
+                    _currentMillOffsetPos = _withdrawOutTargetMillPos;
+                    _switchStartMillPos = _currentMillOffsetPos;
+                    _switchStartMillRot = _currentMillOffsetRot;
+                    _switchStartPlugBaseInBase = _lastAppliedPlugBaseInBase;
+                    _switchStartPlugAxisInBase = _lastAppliedPlugAxisInBase;
                     _withdrawPhase = WithdrawPhase.SwitchingWhileWithdrawn;
                     _withdrawPhaseElapsedSec = 0f;
                     _switchBlendT = 0f;
@@ -558,8 +749,20 @@ namespace VRGame.SoftBody
                 float dur = Mathf.Max(0.05f, withdrawSwitchHoldSec);
                 float u = Mathf.Clamp01(_withdrawPhaseElapsedSec / dur);
                 _switchBlendT = u * u * (3f - 2f * u);
+
+                ComputeSteadyMilltinaOffsetInBase(vIdx, dstM, out Vector3 dstSteadyPos, out Quaternion dstSteadyRot);
+                Vector3 dstWithdrawDir = ComputeMilltinaWithdrawDirInBase(vIdx, dstM, dstSteadyRot);
+                Vector3 dstWithdrawnPos = dstSteadyPos + dstWithdrawDir * withdrawDistanceMeters;
+
+                _currentMillOffsetPos = Vector3.Lerp(_switchStartMillPos, dstWithdrawnPos, _switchBlendT);
+                _currentMillOffsetRot = Quaternion.Slerp(_switchStartMillRot, dstSteadyRot, _switchBlendT);
+
                 if (u >= 1f)
                 {
+                    _currentMillOffsetPos = dstWithdrawnPos;
+                    _currentMillOffsetRot = dstSteadyRot;
+                    _advanceStartMillPos = _currentMillOffsetPos;
+                    _advanceStartMillRot = _currentMillOffsetRot;
                     _withdrawPhase = WithdrawPhase.AdvancingIn;
                     _withdrawPhaseElapsedSec = 0f;
                     _switchBlendT = 1f;
@@ -571,24 +774,42 @@ namespace VRGame.SoftBody
                 float u = Mathf.Clamp01(_withdrawPhaseElapsedSec / dur);
                 float s = u * u * (3f - 2f * u);
                 CurrentWithdrawFactor01 = 1f - s;
+
+                ComputeSteadyMilltinaOffsetInBase(vIdx, dstM, out Vector3 dstSteadyPos, out Quaternion dstSteadyRot);
+                _currentMillOffsetPos = Vector3.Lerp(_advanceStartMillPos, dstSteadyPos, s);
+                _currentMillOffsetRot = Quaternion.Slerp(_advanceStartMillRot, dstSteadyRot, s);
+
                 if (u >= 1f)
                 {
                     CurrentWithdrawFactor01 = 0f;
+                    _currentMillOffsetPos = dstSteadyPos;
+                    _currentMillOffsetRot = dstSteadyRot;
                     _withdrawPhase = WithdrawPhase.None;
                     _withdrawPhaseElapsedSec = 0f;
+                    _pendingTargetMotionIndex = -1;
                     _hasFrozenNormTime = false;
                     _switchBlendT = 0f;
                 }
             }
+
+            ApplyMilltinaRootTransform();
         }
 
         private void DeactivatePartner(bool resetBaseline)
         {
-            CancelWithdrawTransition();
             bool wasActive = Kneel02PartnerActive;
             Kneel02PartnerActive = false;
             ActiveMotionIndex = -1;
             _plusXlNippleRecalibrated = false;
+            CancelWithdrawTransition();
+            _currentMillOffsetPos = Vector3.zero;
+            _currentMillOffsetRot = Quaternion.identity;
+
+            if (_hasBaselineTransform)
+            {
+                transform.localPosition = _baselineLocalPos;
+                transform.localRotation = _baselineLocalRot;
+            }
 
             if (wasActive || _hasSavedGpzParams)
             {
@@ -605,10 +826,21 @@ namespace VRGame.SoftBody
             if (resetBaseline) _hasBaselineTransform = false;
         }
 
+        private void Update()
+        {
+            if (!Kneel02PartnerActive || !isCalibrated) return;
+            _lastWithdrawStepFrame = Time.frameCount;
+            StepWithdrawalTransition(Time.deltaTime);
+        }
+
         private void LateUpdate()
         {
             if (!Kneel02PartnerActive || !isCalibrated) return;
-            StepWithdrawalTransition(Time.deltaTime);
+            if (_lastWithdrawStepFrame != Time.frameCount)
+            {
+                _lastWithdrawStepFrame = Time.frameCount;
+                StepWithdrawalTransition(Time.deltaTime);
+            }
             StepPostSoftBody();
         }
 
@@ -631,6 +863,19 @@ namespace VRGame.SoftBody
             }
 
             GetBaselineFrameWorld(out Vector3 baseOrigW, out Quaternion baseRotW);
+
+            // Sync Milltina's steady offset in idle mode (so batchmode & direct switches immediately move Milltina, not partner)
+            SyncSteadyMilltinaOffsetIfIdle();
+
+            // Compute the steady Milltina world frame (without withdrawal pull-back) so Partner & Plug stay 100% anchored
+            // at the M1 world pose while Milltina withdraws, shifts to M2, and advances back in!
+            ComputeSteadyMilltinaOffsetInBase(vIdx, ActiveMotionIndex, out Vector3 steadyDeltaPos, out Quaternion steadyDeltaRot);
+            Vector3 steadyOrigW = baseOrigW + baseRotW * steadyDeltaPos;
+            Quaternion steadyRotW = baseRotW * steadyDeltaRot;
+
+            // Live Milltina world frame (includes withdrawal/switch offset) for Milltina-local live hand contacts & head gaze
+            Vector3 liveMillOrigW = transform.position;
+            Quaternion liveMillRotW = transform.rotation;
 
             // C1 periodic Catmull-Rom cubic interpolation over pre-baked cycle samples (eliminates low-speed piecewise-linear stutter)
             int n = cal.frames.Length;
@@ -656,7 +901,21 @@ namespace VRGame.SoftBody
             SharedRuntimeRig rig = AcquireSharedRig();
             rig.activeOwner = this;
 
-            // 1) Update runtime plug transform & GPZ parameters (applying hip-withdrawal pull-back when switching motions)
+            // Pre-ensure exact Neck-anchored offset cache once partner rig exists (0.00mm Neck lock across M1 <-> M2!)
+            if (rig.partnerInstance != null)
+            {
+                EnsureExactPartnerAnchorOffset(rig, vIdx, 0);
+                EnsureExactPartnerAnchorOffset(rig, vIdx, 1);
+                // Re-sync Milltina & steady frame if cache was just populated this frame
+                SyncSteadyMilltinaOffsetIfIdle();
+                ComputeSteadyMilltinaOffsetInBase(vIdx, ActiveMotionIndex, out steadyDeltaPos, out steadyDeltaRot);
+                steadyOrigW = baseOrigW + baseRotW * steadyDeltaPos;
+                steadyRotW = baseRotW * steadyDeltaRot;
+                liveMillOrigW = transform.position;
+                liveMillRotW = transform.rotation;
+            }
+
+            // 1) Update runtime plug transform & GPZ parameters (plug stays anchored to stationary partner while Milltina withdraws!)
             if (rig.plugRoot == null)
             {
                 rig.plugRoot = new GameObject("Kneel02PlugRoot_Runtime");
@@ -665,27 +924,20 @@ namespace VRGame.SoftBody
             Vector3 plugBaseLocal = EvalCatmullRomVec3(frM1.plugBaseLocal, fr0.plugBaseLocal, fr1.plugBaseLocal, fr2.plugBaseLocal, frac);
             Vector3 plugAxisLocal = EvalCatmullRomDir(frM1.plugAxisLocal, fr0.plugAxisLocal, fr1.plugAxisLocal, fr2.plugAxisLocal, frac);
 
+            Vector3 plugBaseInBase = steadyDeltaPos + steadyDeltaRot * plugBaseLocal;
+            Vector3 plugAxisInBase = (steadyDeltaRot * plugAxisLocal).normalized;
+
             float wFactor = Mathf.Clamp01(CurrentWithdrawFactor01);
-            Vector3 withdrawOffsetLocal = Vector3.zero;
-            if (wFactor > 1e-4f)
+            if (_withdrawPhase == WithdrawPhase.SwitchingWhileWithdrawn)
             {
-                // Withdraw strictly backward along horizontalized opposite of plug axis (+Z away from Milltina)
-                Vector3 wDir = new Vector3(-plugAxisLocal.x, 0f, -plugAxisLocal.z);
-                wDir = wDir.sqrMagnitude > 1e-6f ? wDir.normalized : Vector3.forward;
-                withdrawOffsetLocal = wDir * (withdrawDistanceMeters * wFactor);
-                plugBaseLocal += withdrawOffsetLocal;
-
-                if (_withdrawPhase == WithdrawPhase.SwitchingWhileWithdrawn)
-                {
-                    plugBaseLocal = Vector3.Lerp(_switchStartPlugBaseLocal, plugBaseLocal, _switchBlendT);
-                    plugAxisLocal = Vector3.Slerp(_switchStartPlugAxisLocal.normalized, plugAxisLocal.normalized, _switchBlendT).normalized;
-                }
+                plugBaseInBase = Vector3.Lerp(_switchStartPlugBaseInBase, plugBaseInBase, _switchBlendT);
+                plugAxisInBase = Vector3.Slerp(_switchStartPlugAxisInBase.normalized, plugAxisInBase, _switchBlendT).normalized;
             }
-            _lastAppliedPlugBaseLocal = plugBaseLocal;
-            _lastAppliedPlugAxisLocal = plugAxisLocal;
+            _lastAppliedPlugBaseInBase = plugBaseInBase;
+            _lastAppliedPlugAxisInBase = plugAxisInBase;
 
-            Vector3 plugBaseW = baseOrigW + baseRotW * plugBaseLocal;
-            Vector3 plugAxisW = (baseRotW * plugAxisLocal).normalized;
+            Vector3 plugBaseW = baseOrigW + baseRotW * plugBaseInBase;
+            Vector3 plugAxisW = (baseRotW * plugAxisInBase).normalized;
             Vector3 safeUp = Mathf.Abs(Vector3.Dot(plugAxisW, Vector3.up)) > 0.96f ? Vector3.back : Vector3.up;
             rig.plugRoot.transform.SetPositionAndRotation(plugBaseW, Quaternion.LookRotation(plugAxisW, safeUp));
             LastPlugBaseWorld = plugBaseW;
@@ -735,11 +987,11 @@ namespace VRGame.SoftBody
                         ? EvalCatmullRomDir(frM1.liveInnerPalmNrmLocal, fr0.liveInnerPalmNrmLocal, fr1.liveInnerPalmNrmLocal, fr2.liveInnerPalmNrmLocal, frac)
                         : Vector3.Slerp(fr0.liveInnerPalmNrmLocal, fr1.liveInnerPalmNrmLocal, frac).normalized;
 
-                    Vector3 moundW = baseOrigW + baseRotW * moundL;
-                    Vector3 outerPalmW = baseOrigW + baseRotW * outerPalmL;
-                    Vector3 outerNrmW = (baseRotW * outerNrmL).normalized;
-                    Vector3 innerPalmW = baseOrigW + baseRotW * innerPalmL;
-                    Vector3 innerNrmW = (baseRotW * innerNrmL).normalized;
+                    Vector3 moundW = liveMillOrigW + liveMillRotW * moundL;
+                    Vector3 outerPalmW = liveMillOrigW + liveMillRotW * outerPalmL;
+                    Vector3 outerNrmW = (liveMillRotW * outerNrmL).normalized;
+                    Vector3 innerPalmW = liveMillOrigW + liveMillRotW * innerPalmL;
+                    Vector3 innerNrmW = (liveMillRotW * innerNrmL).normalized;
                     _liveFingerBufW.Clear();
                     int fCnt = Mathf.Min(
                         fr0.liveFingerPtsLocal != null ? fr0.liveFingerPtsLocal.Length : 0,
@@ -752,7 +1004,7 @@ namespace VRGame.SoftBody
                         Vector3 fpL = all4Fingers
                             ? EvalCatmullRomVec3(frM1.liveFingerPtsLocal[k], fr0.liveFingerPtsLocal[k], fr1.liveFingerPtsLocal[k], fr2.liveFingerPtsLocal[k], frac)
                             : Vector3.Lerp(fr0.liveFingerPtsLocal[k], fr1.liveFingerPtsLocal[k], frac);
-                        _liveFingerBufW.Add(baseOrigW + baseRotW * fpL);
+                        _liveFingerBufW.Add(liveMillOrigW + liveMillRotW * fpL);
                     }
                     gpz.SetExternalTwoHandLiveContacts(moundW, outerPalmW, outerNrmW, innerPalmW, innerNrmW, _liveFingerBufW);
                 }
@@ -764,7 +1016,7 @@ namespace VRGame.SoftBody
             {
                 if (rig.partnerInstance != null && rig.partnerInstance.activeSelf)
                     rig.partnerInstance.SetActive(false);
-                ApplyKneel02HeadGaze(rig, baseOrigW, baseRotW);
+                ApplyKneel02HeadGaze(rig, liveMillOrigW, liveMillRotW);
                 return;
             }
 
@@ -797,6 +1049,19 @@ namespace VRGame.SoftBody
                 rig.lastStaticEntryKey = -1;
             }
 
+            // Populate exact Neck-anchored offset cache immediately on the spawn frame so Frame 0 already matches 0.00mm!
+            if (!_hasExactOffsetCache[vIdx * 2 + ActiveMotionIndex])
+            {
+                EnsureExactPartnerAnchorOffset(rig, vIdx, 0);
+                EnsureExactPartnerAnchorOffset(rig, vIdx, 1);
+                SyncSteadyMilltinaOffsetIfIdle();
+                ComputeSteadyMilltinaOffsetInBase(vIdx, ActiveMotionIndex, out steadyDeltaPos, out steadyDeltaRot);
+                steadyOrigW = baseOrigW + baseRotW * steadyDeltaPos;
+                steadyRotW = baseRotW * steadyDeltaRot;
+                liveMillOrigW = transform.position;
+                liveMillRotW = transform.rotation;
+            }
+
             if (!rig.partnerInstance.activeSelf) rig.partnerInstance.SetActive(true);
             SyncPartnerRenderersVisible(rig, showPartnerMeshInPlayMode);
 
@@ -821,12 +1086,12 @@ namespace VRGame.SoftBody
                 rig.lastStaticEntryKey = entryKey;
             }
 
-            // Apply C1 cubic-interpolated root & body/spine/leg/arm poses (+ hip withdrawal offset during motion transitions)
-            Vector3 rootPosLocal = EvalCatmullRomVec3(frM1.partnerRootLocalPos, fr0.partnerRootLocalPos, fr1.partnerRootLocalPos, fr2.partnerRootLocalPos, frac) + withdrawOffsetLocal;
+            // Apply C1 cubic-interpolated root & body/spine/leg/arm poses in steady frame so Partner stays 100% stationary!
+            Vector3 rootPosLocal = EvalCatmullRomVec3(frM1.partnerRootLocalPos, fr0.partnerRootLocalPos, fr1.partnerRootLocalPos, fr2.partnerRootLocalPos, frac);
             Quaternion rootRotLocal = EvalCatmullRomQuat(frM1.partnerRootLocalRot, fr0.partnerRootLocalRot, fr1.partnerRootLocalRot, fr2.partnerRootLocalRot, frac);
             rig.partnerInstance.transform.SetPositionAndRotation(
-                baseOrigW + baseRotW * rootPosLocal,
-                baseRotW * rootRotLocal);
+                steadyOrigW + steadyRotW * rootPosLocal,
+                steadyRotW * rootRotLocal);
             rig.partnerInstance.transform.localScale = Vector3.one;
 
             ApplyLocalPos(rig, 0, EvalCatmullRomVec3(frM1.hipsLocalPos, fr0.hipsLocalPos, fr1.hipsLocalPos, fr2.hipsLocalPos, frac));
@@ -860,8 +1125,8 @@ namespace VRGame.SoftBody
             if (lFootT != null) LastLFootWorldPos = lFootT.position;
             if (rFootT != null) LastRFootWorldPos = rFootT.position;
 
-            // 3) Aim Milltina's Neck + Head smoothly toward the active camera (or partner eyes)
-            ApplyKneel02HeadGaze(rig, baseOrigW, baseRotW);
+            // 3) Aim Milltina's Neck + Head smoothly toward the active camera (or partner eyes) using Milltina's live root frame
+            ApplyKneel02HeadGaze(rig, liveMillOrigW, liveMillRotW);
         }
 
         private void ApplyKneel02HeadGaze(SharedRuntimeRig rig, Vector3 baseOrigW, Quaternion baseRotW)

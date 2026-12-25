@@ -408,6 +408,12 @@ namespace VRGame.SoftBody
                 if (_cachedSoftBody != null) _cachedSoftBody.ResetMotionTransitionState(clearPreseeded: true);
                 ctrl.ResetTransitionLatches();
             }
+            // If entering any non-Kneel02 state while Kneel02 is still active (before outgoing OnStateExit fires),
+            // immediately restore Milltina's root transform to baseline BEFORE other controllers capture their baseline!
+            if (!enableKneel02Partner && _cachedKneel02Partner != null && _cachedKneel02Partner.Kneel02PartnerActive)
+            {
+                _cachedKneel02Partner.ForceClearKneel02States(resetBaseline: false);
+            }
             if (enableAllFoursPosture && _cachedAllFours != null)
             {
                 _cachedAllFours.RegisterAllFoursStateEnter(
