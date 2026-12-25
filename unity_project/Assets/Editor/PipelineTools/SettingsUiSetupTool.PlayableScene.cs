@@ -294,8 +294,10 @@ namespace VRGame.Editor.PipelineTools
             // 8. First-Person Partner Eye Viewpoint Controller (static locked POV at partner's anatomical eyes)
             var eyeViewGo = new GameObject("PartnerEyeViewpointController");
             var eyeView = eyeViewGo.AddComponent<PartnerEyeViewpointController>();
-            eyeView.EditorBindReferences(characterGo, menuCtrl, xrRootGo.transform, mainCam, orbitRig);
-            // Disable XR gravity/locomotion providers directly in the saved scene so stationary viewing has zero camera bounce at 0 BPM
+            // 8a. Official OpenXR/XRI 3D Space-Grab Locomotion (Left/Right Grip) + Smooth 2-Axis Right-Stick Turn + Quest Home Recenter
+            VrLocomotionRigController vrLocomotion = ConfigureAndWireVrLocomotion(xrRootGo, mainCam, eyeView);
+            eyeView.EditorBindReferences(characterGo, menuCtrl, xrRootGo.transform, mainCam, orbitRig, vrLocomotion);
+            // Disable XR gravity/teleport/legacy-turn providers while preserving official XRI GrabMoveProvider
             eyeView.DisableStationaryXrLocomotionIfPresent();
 
             var so = new SerializedObject(menuCtrl);
@@ -930,11 +932,15 @@ namespace VRGame.Editor.PipelineTools
                 inputPlace.ApplyModeLayout(vrActive: true);
             }
 
+            Camera verifyCam = orbitRig != null ? orbitRig.GetComponent<Camera>() : Camera.main;
+            bool vrLocomotionOk = VerifyVrLocomotionAndRecenterInScene(eyeView, verifyCam);
+
             bool sceneHealthOk =
                 missingScripts == 0 &&
                 errShaders == 0 &&
                 orbitRig != null &&
                 eyeView != null &&
+                vrLocomotionOk &&
                 staticCamLockedOk &&
                 smoothBlendOk &&
                 faderOk &&
@@ -1024,6 +1030,7 @@ namespace VRGame.Editor.PipelineTools
                 $"\"hasPcGraphicRaycaster\":{(hasGraphicRaycaster ? "true" : "false")}," +
                 $"\"hasDesktopOrbitRig\":{(orbitRig != null ? "true" : "false")}," +
                 $"\"hasPartnerEyeViewpoint\":{(eyeView != null ? "true" : "false")}," +
+                $"\"vrLocomotionOk\":{(vrLocomotionOk ? "true" : "false")}," +
                 $"\"staticCamLockedOk\":{(staticCamLockedOk ? "true" : "false")}," +
                 $"\"smoothBlendOk\":{(smoothBlendOk ? "true" : "false")}," +
                 $"\"blendedBones\":{blendedBones}," +
