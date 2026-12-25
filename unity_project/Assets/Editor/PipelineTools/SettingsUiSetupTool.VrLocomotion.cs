@@ -187,9 +187,17 @@ namespace VRGame.Editor.PipelineTools
                 TMPro.TMP_FontAsset medFont = AssetDatabase.LoadAssetAtPath<TMPro.TMP_FontAsset>("Assets/UI/Fonts/NotoSansJP-Medium SDF.asset");
                 Sprite bgSprite = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/UI/Sprites/UI_PanelFill.png");
                 Sprite borderSprite = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/UI/Sprites/UI_PanelBorder.png");
-                guideUi.EditorBindReferences(leftCtrl, rightCtrl, menuCtrl, menuInput, boldFont, medFont, bgSprite, borderSprite);
+                Material guideGraphicMat = EnsureVrGuideOverlayMaterialAsset();
+                Material[] guideTmpMats = EnsureVrGuideTmpOverlayMaterialAssets(boldFont, medFont);
+                guideUi.EditorBindReferences(
+                    leftCtrl, rightCtrl, menuCtrl, menuInput, boldFont, medFont, bgSprite, borderSprite,
+                    guideGraphicMat, guideTmpMats);
                 EditorUtility.SetDirty(guideUi);
             }
+
+            // Convert 3D VR controller visual renderers onto VRGame/UI/VrControllerTopmost (Queue=4010, Opaque,
+            // Near-Z depth-preserving) so controllers render strictly IN FRONT OF SettingsMenuUI (4000) with ZERO bleed-through!
+            ApplyTopmostOpaqueMaterialsToControllerVisuals(leftCtrl, rightCtrl);
 
             Material pointerOverlayMat = EnsureVrPointerOverlayMaterialAsset();
             VrLocomotionRigController vrLoco = xrRootGo.GetComponent<VrLocomotionRigController>();
@@ -220,6 +228,180 @@ namespace VRGame.Editor.PipelineTools
         private const string VrMenuOverlayMaterialPath = "Assets/UI/Materials/SettingsMenu_VrOverlayDefault.mat";
         private const string VrPointerOverlayMaterialPath = "Assets/UI/Materials/VrMenuPointer_Overlay.mat";
         private const string VrFaderOverlayMaterialPath = "Assets/UI/Materials/SceneTransitionFader_VrOverlay.mat";
+        private const string VrGuideOverlayMaterialPath = "Assets/UI/Materials/VrControllerGuide_Overlay.mat";
+
+        private static Material EnsureVrGuideOverlayMaterialAsset()
+        {
+            Shader overlayShader = Shader.Find(SettingsMenuInputAndPlacement.OverlayUiShaderName);
+            if (overlayShader == null)
+                return null;
+
+            EnsureAssetFolder("Assets/UI/Materials");
+            Material mat = AssetDatabase.LoadAssetAtPath<Material>(VrGuideOverlayMaterialPath);
+            if (mat == null)
+            {
+                mat = new Material(overlayShader)
+                {
+                    name = "VrControllerGuide_Overlay",
+                    renderQueue = VrControllerGuideUi.GuideOverlayRenderQueue
+                };
+                AssetDatabase.CreateAsset(mat, VrGuideOverlayMaterialPath);
+            }
+            else
+            {
+                if (mat.shader != overlayShader)
+                    mat.shader = overlayShader;
+                mat.renderQueue = VrControllerGuideUi.GuideOverlayRenderQueue;
+                EditorUtility.SetDirty(mat);
+            }
+            return mat;
+        }
+
+        private static Material[] EnsureVrGuideTmpOverlayMaterialAssets(TMPro.TMP_FontAsset boldFont, TMPro.TMP_FontAsset medFont)
+        {
+            var result = new System.Collections.Generic.List<Material>();
+            Shader tmpShader = Shader.Find(SettingsMenuInputAndPlacement.OverlayTmpShaderName);
+            if (tmpShader == null)
+                return result.ToArray();
+
+            EnsureAssetFolder("Assets/UI/Materials");
+            var fonts = new[] { boldFont, medFont };
+            for (int i = 0; i < fonts.Length; i++)
+            {
+                var f = fonts[i];
+                if (f == null || f.material == null) continue;
+                string safeName = f.name.Replace(" ", "_") + "_GuideOverlay";
+                string path = $"Assets/UI/Materials/{safeName}.mat";
+                Material mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+                if (mat == null)
+                {
+                    mat = new Material(f.material)
+                    {
+                        name = safeName,
+                        shader = tmpShader,
+                        renderQueue = VrControllerGuideUi.GuideOverlayRenderQueue
+                    };
+                    AssetDatabase.CreateAsset(mat, path);
+                }
+                else
+                {
+                    mat.CopyPropertiesFromMaterial(f.material);
+                    mat.shader = tmpShader;
+                    mat.renderQueue = VrControllerGuideUi.GuideOverlayRenderQueue;
+                    EditorUtility.SetDirty(mat);
+                }
+                result.Add(mat);
+            }
+            return result.ToArray();
+        }
+
+        private static int ApplyTopmostOpaqueMaterialsToControllerVisuals(Transform leftCtrl, Transform rightCtrl)
+        {
+            Shader ctrlShader = Shader.Find(VrLocomotionRigController.ControllerTopmostShaderName);
+            if (ctrlShader == null)
+                return 0;
+
+            EnsureAssetFolder("Assets/UI/Materials");
+            var clonedBySource = new System.Collections.Generic.Dictionary<Material, Material>();
+            int updatedRenderers = 0;
+
+            Transform[] ctrls = { leftCtrl, rightCtrl };
+            for (int c = 0; c < ctrls.Length; c++)
+            {
+                Transform root = ctrls[c];
+                if (root == null) continue;
+
+                Renderer[] renderers = root.GetComponentsInChildren<Renderer>(true);
+                for (int ri = 0; ri < renderers.Length; ri++)
+                {
+                    Renderer r = renderers[ri];
+                    if (r == null || r is LineRenderer) continue;
+                    // Only remap actual 3D controller visual meshes (skip inactive tooltips/callouts & UI canvases)
+                    if (!r.gameObject.activeInHierarchy || !r.enabled) continue;
+                    if (r.GetComponentInParent<Canvas>(true) != null) continue;
+
+                    Material[] sharedMats = r.sharedMaterials;
+                    if (sharedMats == null || sharedMats.Length == 0) continue;
+
+                    bool anyChanged = false;
+                    var newMats = new Material[sharedMats.Length];
+                    for (int mi = 0; mi < sharedMats.Length; mi++)
+                    {
+                        Material src = sharedMats[mi];
+                        if (src == null)
+                        {
+                            newMats[mi] = null;
+                            continue;
+                        }
+                        if (src.shader == ctrlShader)
+                        {
+                            src.renderQueue = VrLocomotionRigController.ControllerTopmostRenderQueue;
+                            newMats[mi] = src;
+                            continue;
+                        }
+
+                        if (!clonedBySource.TryGetValue(src, out Material topmostMat) || topmostMat == null)
+                        {
+                            string cleanName = "VrControllerTopmost_" + src.name.Replace(" ", "_").Replace("/", "_");
+                            string assetPath = $"Assets/UI/Materials/{cleanName}.mat";
+                            topmostMat = AssetDatabase.LoadAssetAtPath<Material>(assetPath);
+                            if (topmostMat == null)
+                            {
+                                topmostMat = new Material(ctrlShader)
+                                {
+                                    name = cleanName,
+                                    renderQueue = VrLocomotionRigController.ControllerTopmostRenderQueue
+                                };
+                                CopyColorAndTexToTopmost(src, topmostMat);
+                                AssetDatabase.CreateAsset(topmostMat, assetPath);
+                            }
+                            else
+                            {
+                                if (topmostMat.shader != ctrlShader)
+                                    topmostMat.shader = ctrlShader;
+                                topmostMat.renderQueue = VrLocomotionRigController.ControllerTopmostRenderQueue;
+                                CopyColorAndTexToTopmost(src, topmostMat);
+                                EditorUtility.SetDirty(topmostMat);
+                            }
+                            clonedBySource[src] = topmostMat;
+                        }
+
+                        newMats[mi] = topmostMat;
+                        anyChanged = true;
+                    }
+
+                    if (anyChanged)
+                    {
+                        r.sharedMaterials = newMats;
+                        EditorUtility.SetDirty(r);
+                        updatedRenderers++;
+                    }
+                }
+            }
+
+            return updatedRenderers;
+        }
+
+        private static void CopyColorAndTexToTopmost(Material src, Material dst)
+        {
+            if (src == null || dst == null) return;
+            Color col = Color.white;
+            if (src.HasProperty("_BaseColor"))
+                col = src.GetColor("_BaseColor");
+            else if (src.HasProperty("_Color"))
+                col = src.GetColor("_Color");
+            col.a = 1f;
+            dst.SetColor("_BaseColor", col);
+            dst.SetColor("_Color", Color.white);
+
+            Texture tex = null;
+            if (src.HasProperty("_BaseMap"))
+                tex = src.GetTexture("_BaseMap");
+            else if (src.HasProperty("_MainTex"))
+                tex = src.GetTexture("_MainTex");
+            dst.SetTexture("_BaseMap", tex != null ? tex : Texture2D.whiteTexture);
+            dst.SetTexture("_MainTex", Texture2D.whiteTexture);
+        }
 
         private static Material EnsureVrFaderOverlayMaterialAsset()
         {
@@ -652,6 +834,9 @@ namespace VRGame.Editor.PipelineTools
             bool vrStereoPreservedOk = mainCam.stereoTargetEye == StereoTargetEyeMask.Both;
             bool pcShortcutsAndLockOk = false;
             bool controllerGuideUiOk = false;
+            bool controllerTopmostOk = false;
+            int topmostCtrlRenderers = 0;
+            int totalCtrlRenderers = 0;
             float sphereRadErrMm = 999f;
             float sphereFollowErrMm = 999f;
             string overlayDetail = "-";
@@ -674,9 +859,11 @@ namespace VRGame.Editor.PipelineTools
                     !twoHanded.enabled;
                 bool rightStickBlockedWhenOpen = !vrLoco.ApplyRightStickRotationStep(new Vector2(1f, 1f), 0.1f);
                 bool leftStickBlockedWhenOpen = !vrLoco.ApplyLeftStickSpeedStep(new Vector2(0f, 1f), 0.5f);
+                bool xyMotionBlockedWhenOpen = !vrLoco.HandleMotionCycleButton(+1) && !vrLoco.HandleMotionCycleButton(-1);
                 bool abSceneBlockedWhenOpen = !vrLoco.HandleSceneCycleButton(+1) && !vrLoco.HandleSceneCycleButton(-1);
                 bool vrTriggerBlockedWhenOpen = voiceCtrl == null || !voiceCtrl.HandleVrTriggerInput(virtualPlayback: true);
-                menuOpenLockOk = grabDisabledWhenOpen && rightStickBlockedWhenOpen && leftStickBlockedWhenOpen && abSceneBlockedWhenOpen && vrTriggerBlockedWhenOpen;
+                menuOpenLockOk = grabDisabledWhenOpen && rightStickBlockedWhenOpen && leftStickBlockedWhenOpen &&
+                                 xyMotionBlockedWhenOpen && abSceneBlockedWhenOpen && vrTriggerBlockedWhenOpen;
 
                 // Test VR Grip-drag moving the SettingsMenuUI along the camera-centered sphere + Always-On-Top overlay + Grab-Move follow!
                 if (gripHandle != null)
@@ -971,7 +1158,8 @@ namespace VRGame.Editor.PipelineTools
                     }
                 }
 
-                // 7d. Verify VR Controller Japanese Button Guide UI (Left & Right cards, non-raycasted, live menu-state switch)
+                // 7d. Verify VR Controller Japanese Button Guide UI (1:グリップ, 2:トリガー, 3:X/Y & A/B, Queue=4012)
+                //     AND verify 3D Controller Visual renderers use VRGame/UI/VrControllerTopmost (Queue=4010, Opaque)!
                 {
                     var guideUi = xrRoot.GetComponent<VrControllerGuideUi>();
                     if (guideUi != null)
@@ -982,10 +1170,26 @@ namespace VRGame.Editor.PipelineTools
                         bool cardsExist = guideUi.LeftGuideCanvasObject != null && guideUi.RightGuideCanvasObject != null;
                         bool activeInVr = cardsExist && guideUi.LeftGuideCanvasObject.activeSelf && guideUi.RightGuideCanvasObject.activeSelf;
                         bool closedLabelsOk = guideUi.LastLeftHeader.Contains("左手") && guideUi.LastRightHeader.Contains("右手");
+                        bool rowOrderClosedOk =
+                            guideUi.GetLeftRowKey(0) == "グリップ" &&
+                            guideUi.GetLeftRowKey(1) == "トリガー" &&
+                            guideUi.GetLeftRowKey(2) == "X / Y" &&
+                            guideUi.GetRightRowKey(0) == "グリップ" &&
+                            guideUi.GetRightRowKey(1) == "トリガー" &&
+                            guideUi.GetRightRowKey(2) == "A / B";
 
                         inputPlace.SetMenuOpen(true, reposition: false);
                         guideUi.RefreshVisibilityAndText(force: true, vrActiveOverride: true);
                         bool openLabelsOk = guideUi.LastLeftHeader.Contains("メニュー中") && guideUi.LastRightHeader.Contains("メニュー中");
+                        bool rowOrderOpenOk =
+                            guideUi.GetLeftRowKey(0) == "グリップ" &&
+                            guideUi.GetLeftRowKey(1) == "トリガー" &&
+                            guideUi.GetLeftRowKey(2) == "X / Y" &&
+                            guideUi.GetRightRowKey(0) == "グリップ" &&
+                            guideUi.GetRightRowKey(1) == "トリガー" &&
+                            guideUi.GetRightRowKey(2) == "A / B";
+
+                        bool guideQueueOk = guideUi.GuideGraphicRenderQueue == VrControllerGuideUi.GuideOverlayRenderQueue;
 
                         guideUi.RefreshVisibilityAndText(force: true, vrActiveOverride: false);
                         bool hiddenOnPc = cardsExist && !guideUi.LeftGuideCanvasObject.activeSelf && !guideUi.RightGuideCanvasObject.activeSelf;
@@ -994,8 +1198,39 @@ namespace VRGame.Editor.PipelineTools
                             guideUi.LeftGuideCanvasObject.GetComponent<UnityEngine.UI.GraphicRaycaster>() == null &&
                             guideUi.RightGuideCanvasObject.GetComponent<UnityEngine.UI.GraphicRaycaster>() == null;
 
-                        controllerGuideUiOk = cardsExist && activeInVr && closedLabelsOk && openLabelsOk && hiddenOnPc && noRaycasters;
+                        controllerGuideUiOk = cardsExist && activeInVr && closedLabelsOk && openLabelsOk &&
+                                              rowOrderClosedOk && rowOrderOpenOk && guideQueueOk &&
+                                              hiddenOnPc && noRaycasters;
                     }
+
+                    // Audit 3D controller renderers for VrControllerTopmost (Queue=4010 > SettingsMenuUI 4000)
+                    Transform[] ctrls = { vrLoco.LeftControllerTransform, vrLoco.RightControllerTransform };
+                    for (int ci = 0; ci < ctrls.Length; ci++)
+                    {
+                        if (ctrls[ci] == null) continue;
+                        Renderer[] rs = ctrls[ci].GetComponentsInChildren<Renderer>(true);
+                        for (int ri = 0; ri < rs.Length; ri++)
+                        {
+                            Renderer r = rs[ri];
+                            if (r == null || r is LineRenderer || !r.gameObject.activeInHierarchy || !r.enabled) continue;
+                            if (r.GetComponentInParent<Canvas>(true) != null) continue;
+                            totalCtrlRenderers++;
+                            bool allTop = true;
+                            var mats = r.sharedMaterials;
+                            for (int mi = 0; mi < mats.Length; mi++)
+                            {
+                                if (mats[mi] == null || mats[mi].shader == null ||
+                                    !string.Equals(mats[mi].shader.name, VrLocomotionRigController.ControllerTopmostShaderName, StringComparison.Ordinal) ||
+                                    mats[mi].renderQueue != VrLocomotionRigController.ControllerTopmostRenderQueue)
+                                {
+                                    allTop = false;
+                                    break;
+                                }
+                            }
+                            if (allTop) topmostCtrlRenderers++;
+                        }
+                    }
+                    controllerTopmostOk = totalCtrlRenderers > 0 && topmostCtrlRenderers == totalCtrlRenderers;
                 }
 
                 // 8. Verify Supine (仰向け) initial viewpoint frames Milltina's upper body from INSIDE partner's head!
@@ -1109,6 +1344,7 @@ namespace VRGame.Editor.PipelineTools
                 vrStereoPreservedOk &&
                 pcShortcutsAndLockOk &&
                 controllerGuideUiOk &&
+                controllerTopmostOk &&
                 coreLocoOk &&
                 stationarySafeOk &&
                 menuOpenLockOk &&
@@ -1125,7 +1361,7 @@ namespace VRGame.Editor.PipelineTools
             Debug.Log(
                 $"VR_LOCOMOTION_DIAG: ok={ok} originMode={xrOrigin.RequestedTrackingOriginMode} stereoBoth={vrStereoPreservedOk} " +
                 $"ctrlUiHidden={controllerUiHiddenOk}(canv={activeCtrlCanvases},callouts={activeCtrlCallouts},vignetteOff={vignetteOffOk}) " +
-                $"vrFader={vrBlackoutFaderOk} guideUi={controllerGuideUiOk} pcShortcuts={pcShortcutsAndLockOk} " +
+                $"vrFader={vrBlackoutFaderOk} guideUi={controllerGuideUiOk} ctrlTopmost={controllerTopmostOk}({topmostCtrlRenderers}/{totalCtrlRenderers}) pcShortcuts={pcShortcutsAndLockOk} " +
                 $"grab=(L:{grabLeftOk},R:{grabRightOk},2H:{twoHandedOk},core:{coreLocoOk}) " +
                 $"safe=(charOff:{charCtrlOff},banned:{bannedName},tpOff:{teleportInteractorOff}) " +
                 $"menuLock={menuOpenLockOk} menuGripDrag={menuGripDragOk} sphereOverlay={menuSphereAndOverlayOk}({overlayDetail},radErr={sphereRadErrMm:F2}mm,followErr={sphereFollowErrMm:F2}mm) " +

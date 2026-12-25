@@ -38,8 +38,10 @@ namespace VRGame.UI
     public class VrLocomotionRigController : MonoBehaviour
     {
         public const string PointerOverlayShaderName = "VRGame/UI/VrPointerOverlay";
+        public const string ControllerTopmostShaderName = "VRGame/UI/VrControllerTopmost";
         public const int PointerBeamRenderQueue = 4002;
         public const int PointerReticleRenderQueue = 4003;
+        public const int ControllerTopmostRenderQueue = 4010;
 
         [Header("Scene & XR Rig References")]
         [SerializeField] private XROrigin xrOrigin;
@@ -64,8 +66,8 @@ namespace VRGame.UI
         [SerializeField] private float beamWidthStartMeters = 0.0028f;
         [SerializeField] private float beamWidthEndMeters = 0.0018f;
         [SerializeField] private float reticleDiameterMeters = 0.018f;
-        [SerializeField] private Color beamHitColor = new Color(0.98f, 0.90f, 0.65f, 0.94f);
-        [SerializeField] private Color beamIdleColor = new Color(1.00f, 1.00f, 1.00f, 0.36f);
+        [SerializeField] private Color beamHitColor = new Color(0.98f, 0.90f, 0.65f, 1.00f);
+        [SerializeField] private Color beamIdleColor = new Color(1.00f, 1.00f, 1.00f, 0.85f);
         [SerializeField] private Color reticleHitColor = new Color(1.00f, 0.95f, 0.78f, 1.00f);
 
         [Header("Right-Stick Smooth 2-Axis Camera Rotation (Menu Closed Only)")]
@@ -395,7 +397,7 @@ namespace VRGame.UI
             rig.line.SetPosition(1, endPos);
             Color c = hitMenu ? beamHitColor : beamIdleColor;
             rig.line.startColor = c;
-            rig.line.endColor = hitMenu ? new Color(c.r, c.g, c.b, 1f) : new Color(c.r, c.g, c.b, 0.12f);
+            rig.line.endColor = hitMenu ? new Color(c.r, c.g, c.b, 1f) : new Color(c.r, c.g, c.b, 0.55f);
 
             if (rig.reticleGo != null)
             {
@@ -930,10 +932,13 @@ namespace VRGame.UI
 
         /// <summary>
         /// Cycles active motion slot by delta (+1 for X button / next, -1 for Y button / previous)
-        /// with circular wrap-around (first <-> last). Disabled whenever AutoTransition is enabled or locked.
+        /// with circular wrap-around (first <-> last). Strictly disabled while SettingsMenuUI is open,
+        /// AutoTransition is enabled, or a climax voice sequence lock is held.
         /// </summary>
         public bool HandleMotionCycleButton(int delta)
         {
+            if (IsSettingsMenuOpen())
+                return false;
             if (settingsMenu == null)
                 ResolveMissingReferences();
             if (settingsMenu == null)

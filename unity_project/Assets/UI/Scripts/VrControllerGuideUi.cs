@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -9,14 +10,18 @@ namespace VRGame.UI
     /// <summary>
     /// Attaches sleek, context-aware Japanese button-guide cards directly to the Left & Right VR controllers.
     /// - Strictly hidden on Desktop PC (!XRSettings.isDeviceActive).
-    /// - Non-raycasted (never blocks UI pointer rays or clicks) and standard 3D depth (never occludes SettingsMenuUI).
-    /// - Dynamically reflects live Menu Open/Closed state and AutoTransition ON/OFF state so every listed button
-    ///   matches the exact current controls.
+    /// - Non-raycasted (never blocks UI pointer rays or clicks).
+    /// - Uses ZTest-Always Overlay materials at Queue=4012 (strictly in front of SettingsMenuUI=4000,
+    ///   VrMenuPointer=4002/4003, and 3D Controllers=4010 so menu NEVER bleeds through, while staying behind
+    ///   SceneTransitionFader=4500 during blackout transitions).
+    /// - Row order strictly matches user spec on BOTH hands:
+    ///     1) グリップ, 2) トリガー, 3) Left=X/Y / Right=A/B, 4-5) Stick / Home.
     /// </summary>
     public class VrControllerGuideUi : MonoBehaviour
     {
         public const string LeftGuideCanvasName = "VrControllerGuideCanvas_Left";
         public const string RightGuideCanvasName = "VrControllerGuideCanvas_Right";
+        public const int GuideOverlayRenderQueue = 4012;
 
         [Header("References")]
         [SerializeField] private Transform leftControllerTransform;
@@ -27,6 +32,8 @@ namespace VRGame.UI
         [SerializeField] private TMP_FontAsset regularFont;
         [SerializeField] private Sprite cardBackgroundSprite;
         [SerializeField] private Sprite cardBorderSprite;
+        [SerializeField] private Material guideGraphicOverlayMaterial;
+        [SerializeField] private Material[] guideTmpOverlayMaterials = Array.Empty<Material>();
 
         [Header("Controller Attachment Pose")]
         [SerializeField] private Vector3 leftLocalPos = new Vector3(-0.015f, 0.072f, -0.025f);
@@ -36,14 +43,14 @@ namespace VRGame.UI
         [SerializeField] private float canvasScale = 0.00032f;
         [SerializeField] private Vector2 cardSizePx = new Vector2(360f, 252f);
 
-        [Header("Visual Theme (Dark Frosted Glass + Champagne Gold)")]
-        [SerializeField] private Color panelBgColor = new Color(0.08f, 0.085f, 0.105f, 0.88f);
-        [SerializeField] private Color panelBorderColor = new Color(0.89f, 0.78f, 0.49f, 0.86f);
+        [Header("Visual Theme (Solid Opaque Dark Card + Champagne Gold)")]
+        [SerializeField] private Color panelBgColor = new Color(0.08f, 0.085f, 0.105f, 0.98f);
+        [SerializeField] private Color panelBorderColor = new Color(0.89f, 0.78f, 0.49f, 0.95f);
         [SerializeField] private Color headerTextColor = new Color(0.95f, 0.87f, 0.61f, 1.00f);
-        [SerializeField] private Color keyBadgeBgColor = new Color(0.18f, 0.165f, 0.135f, 0.96f);
+        [SerializeField] private Color keyBadgeBgColor = new Color(0.18f, 0.165f, 0.135f, 1.00f);
         [SerializeField] private Color keyTextColor = new Color(0.95f, 0.88f, 0.66f, 1.00f);
-        [SerializeField] private Color descTextColor = new Color(0.92f, 0.92f, 0.95f, 1.00f);
-        [SerializeField] private Color mutedTextColor = new Color(0.56f, 0.56f, 0.60f, 0.85f);
+        [SerializeField] private Color descTextColor = new Color(0.94f, 0.94f, 0.96f, 1.00f);
+        [SerializeField] private Color mutedTextColor = new Color(0.56f, 0.56f, 0.60f, 0.90f);
 
         private sealed class GuideCard
         {
@@ -56,6 +63,8 @@ namespace VRGame.UI
 
         private GuideCard _leftCard;
         private GuideCard _rightCard;
+        private Material _runtimeGraphicMat;
+        private readonly Dictionary<Material, Material> _runtimeTmpMats = new Dictionary<Material, Material>();
         private bool _lastMenuOpen;
         private bool _lastAutoOn;
         private bool _lastVrActive;
@@ -66,6 +75,9 @@ namespace VRGame.UI
         public GameObject RightGuideCanvasObject => _rightCard != null ? _rightCard.canvasGo : null;
         public string LastLeftHeader => _leftCard != null && _leftCard.headerText != null ? _leftCard.headerText.text : string.Empty;
         public string LastRightHeader => _rightCard != null && _rightCard.headerText != null ? _rightCard.headerText.text : string.Empty;
+        public string GetLeftRowKey(int i) => _leftCard != null && i >= 0 && i < _leftCard.keyTexts.Length && _leftCard.rowObjects[i].activeSelf ? _leftCard.keyTexts[i].text : string.Empty;
+        public string GetRightRowKey(int i) => _rightCard != null && i >= 0 && i < _rightCard.keyTexts.Length && _rightCard.rowObjects[i].activeSelf ? _rightCard.keyTexts[i].text : string.Empty;
+        public int GuideGraphicRenderQueue => ResolveGuideGraphicMaterial() != null ? ResolveGuideGraphicMaterial().renderQueue : -1;
 
         private void Awake()
         {
@@ -83,6 +95,21 @@ namespace VRGame.UI
         private void OnDisable()
         {
             UnbindMenuEvents();
+        }
+
+        private void OnDestroy()
+        {
+            if (_runtimeGraphicMat != null)
+            {
+                Destroy(_runtimeGraphicMat);
+                _runtimeGraphicMat = null;
+            }
+            foreach (var kv in _runtimeTmpMats)
+            {
+                if (kv.Value != null)
+                    Destroy(kv.Value);
+            }
+            _runtimeTmpMats.Clear();
         }
 
         private void LateUpdate()
@@ -135,20 +162,22 @@ namespace VRGame.UI
             if (menuOpen)
             {
                 _leftCard.headerText.text = "左手操作（メニュー中）";
-                SetRow(_leftCard, 0, "スティック押込", "メニューを閉じる", false);
-                SetRow(_leftCard, 1, "グリップ", "メニューを掴んで移動", false);
-                SetRow(_leftCard, 2, "トリガー", "UI ボタン決定", false);
-                SetRow(_leftCard, 3, "X / Y", autoOn ? "自動遷移中は無効" : "次 / 前のモーション", autoOn);
+                // Strict order: 1) グリップ, 2) トリガー, 3) X / Y, 4) スティック押込
+                SetRow(_leftCard, 0, "グリップ", "メニューを掴んで移動", false);
+                SetRow(_leftCard, 1, "トリガー", "UI ボタン決定", false);
+                SetRow(_leftCard, 2, "X / Y", "メニュー中は無効", true);
+                SetRow(_leftCard, 3, "スティック押込", "メニューを閉じる", false);
                 SetRow(_leftCard, 4, null, null, false);
             }
             else
             {
                 _leftCard.headerText.text = "左手操作ガイド";
-                SetRow(_leftCard, 0, "スティック押込", "メニューを開く", false);
-                SetRow(_leftCard, 1, "スティック上下", autoOn ? "自動遷移中は無効" : "速度 (BPM) 増減", autoOn);
-                SetRow(_leftCard, 2, "グリップ", "空間を掴んで移動", false);
-                SetRow(_leftCard, 3, "トリガー", "10秒演出 / 2連で即発射", false);
-                SetRow(_leftCard, 4, "X / Y", autoOn ? "自動遷移中は無効" : "次 / 前のモーション", autoOn);
+                // Strict order: 1) グリップ, 2) トリガー, 3) X / Y, 4) スティック押込, 5) スティック上下
+                SetRow(_leftCard, 0, "グリップ", "空間を掴んで移動", false);
+                SetRow(_leftCard, 1, "トリガー", "10秒演出 / 2連で即発射", false);
+                SetRow(_leftCard, 2, "X / Y", autoOn ? "自動遷移中は無効" : "次 / 前のモーション", autoOn);
+                SetRow(_leftCard, 3, "スティック押込", "メニューを開く", false);
+                SetRow(_leftCard, 4, "スティック上下", autoOn ? "自動遷移中は無効" : "速度 (BPM) 増減", autoOn);
             }
         }
 
@@ -159,19 +188,21 @@ namespace VRGame.UI
             if (menuOpen)
             {
                 _rightCard.headerText.text = "右手操作（メニュー中）";
-                SetRow(_rightCard, 0, "スティック上下", "UI スクロール", false);
-                SetRow(_rightCard, 1, "グリップ", "メニューを掴んで移動", false);
-                SetRow(_rightCard, 2, "トリガー", "UI ボタン決定", false);
-                SetRow(_rightCard, 3, "ホーム長押し", "初期視点リセット", false);
-                SetRow(_rightCard, 4, null, null, false);
+                // Strict order: 1) グリップ, 2) トリガー, 3) A / B, 4) スティック上下, 5) ホーム長押し
+                SetRow(_rightCard, 0, "グリップ", "メニューを掴んで移動", false);
+                SetRow(_rightCard, 1, "トリガー", "UI ボタン決定", false);
+                SetRow(_rightCard, 2, "A / B", "メニュー中は無効", true);
+                SetRow(_rightCard, 3, "スティック上下", "UI スクロール", false);
+                SetRow(_rightCard, 4, "ホーム長押し", "初期視点リセット", false);
             }
             else
             {
                 _rightCard.headerText.text = "右手操作ガイド";
-                SetRow(_rightCard, 0, "スティック", "カメラ上下・左右回転", false);
-                SetRow(_rightCard, 1, "グリップ", "空間を掴んで移動", false);
-                SetRow(_rightCard, 2, "トリガー", "10秒演出 / 2連で即発射", false);
-                SetRow(_rightCard, 3, "A / B", autoOn ? "自動遷移中は無効" : "次 / 前のシーン", autoOn);
+                // Strict order: 1) グリップ, 2) トリガー, 3) A / B, 4) スティック, 5) ホーム長押し
+                SetRow(_rightCard, 0, "グリップ", "空間を掴んで移動", false);
+                SetRow(_rightCard, 1, "トリガー", "10秒演出 / 2連で即発射", false);
+                SetRow(_rightCard, 2, "A / B", autoOn ? "自動遷移中は無効" : "次 / 前のシーン", autoOn);
+                SetRow(_rightCard, 3, "スティック", "カメラ上下・左右回転", false);
                 SetRow(_rightCard, 4, "ホーム長押し", "初期視点リセット", false);
             }
         }
@@ -209,6 +240,8 @@ namespace VRGame.UI
                 else DestroyImmediate(existing.gameObject);
             }
 
+            Material graphicMat = ResolveGuideGraphicMaterial();
+
             var canvasGo = new GameObject(canvasName, typeof(RectTransform), typeof(Canvas));
             canvasGo.transform.SetParent(controllerParent, false);
             canvasGo.transform.localPosition = localPos;
@@ -217,12 +250,12 @@ namespace VRGame.UI
 
             Canvas canvas = canvasGo.GetComponent<Canvas>();
             canvas.renderMode = RenderMode.WorldSpace;
-            canvas.sortingOrder = 100;
+            canvas.sortingOrder = 6000;
 
             RectTransform cRt = canvasGo.GetComponent<RectTransform>();
             cRt.sizeDelta = cardSizePx;
 
-            // Card background (non-raycasted!)
+            // Card background (non-raycasted, topmost Queue=4012)
             var bgGo = new GameObject("CardBg", typeof(RectTransform), typeof(Image));
             bgGo.transform.SetParent(canvasGo.transform, false);
             RectTransform bgRt = bgGo.GetComponent<RectTransform>();
@@ -238,6 +271,7 @@ namespace VRGame.UI
             }
             bgImg.color = panelBgColor;
             bgImg.raycastTarget = false;
+            if (graphicMat != null) bgImg.material = graphicMat;
 
             // Champagne gold border
             var borderGo = new GameObject("CardBorder", typeof(RectTransform), typeof(Image));
@@ -259,6 +293,7 @@ namespace VRGame.UI
                 bdImg.color = new Color(panelBorderColor.r, panelBorderColor.g, panelBorderColor.b, 0.14f);
             }
             bdImg.raycastTarget = false;
+            if (graphicMat != null) bdImg.material = graphicMat;
 
             // Header title
             var headerGo = new GameObject("Header", typeof(RectTransform), typeof(TextMeshProUGUI));
@@ -271,7 +306,7 @@ namespace VRGame.UI
             hRt.sizeDelta = new Vector2(-24f, 30f);
 
             TMP_Text headerTxt = headerGo.GetComponent<TextMeshProUGUI>();
-            if (boldFont != null) headerTxt.font = boldFont;
+            ApplyGuideFontAndOverlay(headerTxt, boldFont);
             headerTxt.fontSize = 20f;
             headerTxt.fontStyle = FontStyles.Bold;
             headerTxt.color = headerTextColor;
@@ -291,6 +326,7 @@ namespace VRGame.UI
             Image divImg = divGo.GetComponent<Image>();
             divImg.color = new Color(panelBorderColor.r, panelBorderColor.g, panelBorderColor.b, 0.45f);
             divImg.raycastTarget = false;
+            if (graphicMat != null) divImg.material = graphicMat;
 
             // 5 compact button rows
             const int rowCount = 5;
@@ -313,7 +349,6 @@ namespace VRGame.UI
                 rRt.anchoredPosition = new Vector2(0f, startY - i * rowStride);
                 rRt.sizeDelta = new Vector2(-24f, rowHeight);
 
-                // Key pill badge on left
                 var badgeGo = new GameObject("KeyBadge", typeof(RectTransform), typeof(Image));
                 badgeGo.transform.SetParent(rowGo.transform, false);
                 RectTransform bRt = badgeGo.GetComponent<RectTransform>();
@@ -330,6 +365,7 @@ namespace VRGame.UI
                 }
                 badgeImg.color = keyBadgeBgColor;
                 badgeImg.raycastTarget = false;
+                if (graphicMat != null) badgeImg.material = graphicMat;
 
                 var keyGo = new GameObject("KeyLabel", typeof(RectTransform), typeof(TextMeshProUGUI));
                 keyGo.transform.SetParent(badgeGo.transform, false);
@@ -339,7 +375,7 @@ namespace VRGame.UI
                 kRt.offsetMin = new Vector2(4f, 0f);
                 kRt.offsetMax = new Vector2(-4f, 0f);
                 TMP_Text kTxt = keyGo.GetComponent<TextMeshProUGUI>();
-                if (boldFont != null) kTxt.font = boldFont;
+                ApplyGuideFontAndOverlay(kTxt, boldFont);
                 kTxt.fontSize = 15.5f;
                 kTxt.fontStyle = FontStyles.Bold;
                 kTxt.color = keyTextColor;
@@ -347,7 +383,6 @@ namespace VRGame.UI
                 kTxt.textWrappingMode = TextWrappingModes.NoWrap;
                 kTxt.raycastTarget = false;
 
-                // Action description on right
                 var descGo = new GameObject("DescLabel", typeof(RectTransform), typeof(TextMeshProUGUI));
                 descGo.transform.SetParent(rowGo.transform, false);
                 RectTransform dsRt = descGo.GetComponent<RectTransform>();
@@ -357,8 +392,7 @@ namespace VRGame.UI
                 dsRt.anchoredPosition = new Vector2(148f, 0f);
                 dsRt.sizeDelta = new Vector2(-150f, 30f);
                 TMP_Text dTxt = descGo.GetComponent<TextMeshProUGUI>();
-                if (regularFont != null) dTxt.font = regularFont;
-                else if (boldFont != null) dTxt.font = boldFont;
+                ApplyGuideFontAndOverlay(dTxt, regularFont != null ? regularFont : boldFont);
                 dTxt.fontSize = 16f;
                 dTxt.color = descTextColor;
                 dTxt.alignment = TextAlignmentOptions.Left;
@@ -380,6 +414,71 @@ namespace VRGame.UI
                 keyTexts = keyTxts,
                 descTexts = descTxts
             };
+        }
+
+        private Material ResolveGuideGraphicMaterial()
+        {
+            if (guideGraphicOverlayMaterial != null)
+            {
+                guideGraphicOverlayMaterial.renderQueue = GuideOverlayRenderQueue;
+                return guideGraphicOverlayMaterial;
+            }
+
+            if (_runtimeGraphicMat != null)
+                return _runtimeGraphicMat;
+
+            Shader shader = Shader.Find(SettingsMenuInputAndPlacement.OverlayUiShaderName);
+            if (shader == null)
+                return null;
+
+            _runtimeGraphicMat = new Material(shader)
+            {
+                name = "VrControllerGuide_Overlay_Runtime",
+                renderQueue = GuideOverlayRenderQueue
+            };
+            return _runtimeGraphicMat;
+        }
+
+        private void ApplyGuideFontAndOverlay(TMP_Text txt, TMP_FontAsset fontAsset)
+        {
+            if (txt == null || fontAsset == null)
+                return;
+
+            txt.font = fontAsset;
+            Material srcMat = fontAsset.material;
+            if (srcMat == null)
+                return;
+
+            Texture srcAtlas = srcMat.HasProperty("_MainTex") ? srcMat.GetTexture("_MainTex") : null;
+            if (guideTmpOverlayMaterials != null && srcAtlas != null)
+            {
+                for (int i = 0; i < guideTmpOverlayMaterials.Length; i++)
+                {
+                    Material preset = guideTmpOverlayMaterials[i];
+                    if (preset != null && preset.HasProperty("_MainTex") && preset.GetTexture("_MainTex") == srcAtlas)
+                    {
+                        preset.renderQueue = GuideOverlayRenderQueue;
+                        txt.fontSharedMaterial = preset;
+                        return;
+                    }
+                }
+            }
+
+            Shader tmpShader = Shader.Find(SettingsMenuInputAndPlacement.OverlayTmpShaderName);
+            if (tmpShader == null)
+                return;
+
+            if (!_runtimeTmpMats.TryGetValue(srcMat, out Material clone) || clone == null)
+            {
+                clone = new Material(srcMat)
+                {
+                    name = srcMat.name + "_GuideOverlay",
+                    shader = tmpShader,
+                    renderQueue = GuideOverlayRenderQueue
+                };
+                _runtimeTmpMats[srcMat] = clone;
+            }
+            txt.fontSharedMaterial = clone;
         }
 
         private void OnMenuOpenChanged(bool isOpen)
@@ -425,7 +524,9 @@ namespace VRGame.UI
             TMP_FontAsset bold,
             TMP_FontAsset regular,
             Sprite bgSprite,
-            Sprite borderSprite)
+            Sprite borderSprite,
+            Material guideGraphicMat = null,
+            Material[] guideTmpMats = null)
         {
             leftControllerTransform = leftCtrl;
             rightControllerTransform = rightCtrl;
@@ -435,6 +536,8 @@ namespace VRGame.UI
             regularFont = regular;
             cardBackgroundSprite = bgSprite;
             cardBorderSprite = borderSprite;
+            if (guideGraphicMat != null) guideGraphicOverlayMaterial = guideGraphicMat;
+            if (guideTmpMats != null) guideTmpOverlayMaterials = guideTmpMats;
         }
 #endif
     }
