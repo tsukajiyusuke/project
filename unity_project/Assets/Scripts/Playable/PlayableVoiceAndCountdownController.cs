@@ -874,6 +874,9 @@ namespace VRProject.Playable
             if (_vrTriggerAction == null)
             {
                 _vrTriggerAction = new InputAction("ClimaxTriggerVR", InputActionType.Button);
+                // OpenXR standard usage tag {TriggerButton} + explicit triggerPressed fallback
+                _vrTriggerAction.AddBinding("<XRController>{RightHand}/{TriggerButton}");
+                _vrTriggerAction.AddBinding("<XRController>{LeftHand}/{TriggerButton}");
                 _vrTriggerAction.AddBinding("<XRController>{RightHand}/triggerPressed");
                 _vrTriggerAction.AddBinding("<XRController>{LeftHand}/triggerPressed");
                 _vrTriggerAction.performed += OnVrTriggerPerformed;
@@ -919,11 +922,23 @@ namespace VRProject.Playable
             if (!ctx.performed || !isActiveAndEnabled)
                 return;
 
-            // Ignore VR trigger clicks directed at the SettingsMenuUI canvas so UI buttons still work cleanly
-            if (XRSettings.isDeviceActive && IsVrPointerOverSettingsUi())
-                return;
+            HandleVrTriggerInput(virtualPlayback: false);
+        }
 
-            NotifyTriggerInputPress(virtualPlayback: false);
+        /// <summary>
+        /// Processes a VR Trigger input with strict Settings-Menu-Open guard:
+        /// while the Settings menu is open, VR triggers NEVER fire climax countdown or outburst anywhere.
+        /// </summary>
+        public bool HandleVrTriggerInput(bool virtualPlayback = false)
+        {
+            if (IsSettingsMenuOpen())
+                return false;
+
+            if (!virtualPlayback && XRSettings.isDeviceActive && IsVrPointerOverSettingsUi())
+                return false;
+
+            NotifyTriggerInputPress(virtualPlayback);
+            return true;
         }
 
         private bool IsVrPointerOverSettingsUi()

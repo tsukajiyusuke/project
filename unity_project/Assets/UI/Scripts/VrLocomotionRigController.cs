@@ -11,14 +11,21 @@ using UnityEngine.XR.Interaction.Toolkit.UI;
 namespace VRGame.UI
 {
     /// <summary>
-    /// Platform-agnostic OpenXR VR locomotion & viewpoint controller (strictly dormant on PC when XR is inactive).
+    /// Platform-agnostic OpenXR VR locomotion, viewpoint, speed & motion-cycling controller
+    /// (strictly dormant on Desktop PC when XR is inactive).
+    /// - Hides unused VR Template controller tooltip/callout/hand-menu UI cleanly.
     /// - Coordinates official Unity XRI 3.5.1 GrabMoveProvider (Left/Right Grip) + TwoHandedGrabMoveProvider
     ///   with full 3D XYZ space-grabbing (including vertical Y) and zero gravity/floor bounce.
-    /// - Smooth 2-axis Right Thumbstick camera rotation (Yaw around World Up + Pitch around the viewer's
-    ///   horizontal Right axis, clamped to +-maxPitchDeg with mathematically guaranteed 0.00 deg horizon Roll
-    ///   and 0.00 mm eye-pivot translation drift even when HMD local yaw is non-zero).
-    /// - OpenXR Recenter reset (Quest Home button long-press -> XRInputSubsystem.trackingOriginUpdated) that
-    ///   resets pitch to 0 deg and snaps XR Origin cleanly back to the active partner's anatomical eye pose.
+    /// - Strictly locks VR space grab-move, right-stick camera rotation, and left-stick speed adjustment
+    ///   whenever SettingsMenuUI is open (while menu is open, Grip moves the menu via SettingsMenuGripHandle).
+    /// - When SettingsMenuUI is closed:
+    ///     * Right Thumbstick: Smooth 2-axis Yaw + Pitch camera rotation (0.00 deg horizon Roll, 0.00 mm pivot drift).
+    ///     * Left Thumbstick Up/Down: Smooth BPM speed increase/decrease.
+    /// - Whenever AutoTransition is OFF (and not climax-locked):
+    ///     * Left X button ({PrimaryButton}): Previous motion (wraps first -> last).
+    ///     * Left Y button ({SecondaryButton}): Next motion (wraps last -> first).
+    /// - OpenXR Recenter reset (Quest Home button long-press -> XRInputSubsystem.trackingOriginUpdated) resets
+    ///   pitch to 0 deg and snaps XR Origin cleanly back to the active partner's anatomical eye pose.
     /// Order 12850: runs strictly after PartnerEyeViewpointController [12800] and before DesktopOrbitCameraRig [12900].
     /// </summary>
     [DefaultExecutionOrder(12850)]
@@ -29,6 +36,8 @@ namespace VRGame.UI
         [SerializeField] private Transform xrOriginRoot;
         [SerializeField] private Camera mainCamera;
         [SerializeField] private PartnerEyeViewpointController partnerEyeViewpoint;
+        [SerializeField] private SettingsMenuController settingsMenu;
+        [SerializeField] private SettingsMenuInputAndPlacement settingsMenuInput;
 
         [Header("Official XRI Grab-Move Providers (3D XYZ Space Grab)")]
         [SerializeField] private GrabMoveProvider leftGrabMoveProvider;
@@ -38,19 +47,23 @@ namespace VRGame.UI
         [SerializeField] private Transform rightControllerTransform;
         [SerializeField] private MonoBehaviour rightUiInteractorBehaviour;
 
-        [Header("Right-Stick Smooth 2-Axis Camera Rotation")]
+        [Header("Right-Stick Smooth 2-Axis Camera Rotation (Menu Closed Only)")]
         [Tooltip("Horizontal yaw turn speed in degrees/sec when pushing the right thumbstick left/right.")]
         [SerializeField] private float yawSpeedDegPerSec = 90f;
         [Tooltip("Vertical pitch turn speed in degrees/sec when pushing the right thumbstick up/down.")]
         [SerializeField] private float pitchSpeedDegPerSec = 65f;
         [Tooltip("Maximum vertical pitch tilt in degrees (prevents upside-down flip while keeping 0 deg roll).")]
         [Range(15f, 85f)] [SerializeField] private float maxPitchDeg = 80f;
-        [Tooltip("Right thumbstick radial deadzone to prevent controller drift.")]
+        [Tooltip("Thumbstick deadzone to prevent controller drift.")]
         [Range(0.05f, 0.40f)] [SerializeField] private float stickDeadzone = 0.15f;
         [Tooltip("False (default): Right Stick UP looks UP, DOWN looks DOWN. True: inverted pitch.")]
         [SerializeField] private bool invertPitch = false;
-        [Tooltip("Pause right-stick camera rotation while the right hand ray is hovering UI so Tab scrolling never turns the camera.")]
+        [Tooltip("Pause right-stick camera rotation while the right hand ray is hovering UI.")]
         [SerializeField] private bool pauseRightStickRotationOverUi = true;
+
+        [Header("Left-Stick Up/Down BPM Speed Control (Menu Closed Only)")]
+        [Tooltip("BPM change rate per second at full left-stick vertical deflection (UP = faster, DOWN = slower).")]
+        [Range(10f, 140f)] [SerializeField] private float leftStickBpmSpeedPerSec = 55f;
 
         [Header("3D Grab-Move Safety Bounds")]
         [SerializeField] private bool clampPlayAreaBounds = true;
@@ -66,6 +79,10 @@ namespace VRGame.UI
         [SerializeField] private float recenterDebounceSec = 0.25f;
 
         private InputAction _rightStickAction;
+        private InputAction _leftStickAction;
+        private InputAction _prevMotionXAction;
+        private InputAction _nextMotionYAction;
+
         private readonly List<XRInputSubsystem> _subscribedSubsystems = new List<XRInputSubsystem>();
         private readonly List<XRInputSubsystem> _tempSubsystems = new List<XRInputSubsystem>();
 
@@ -81,10 +98,13 @@ namespace VRGame.UI
         private float _nextSubsystemScanTime;
         private int _rightUiHoverDepth;
         private bool _uiHoverBound;
+        private bool _menuEventBound;
 
         public GrabMoveProvider LeftGrabMoveProvider => leftGrabMoveProvider;
         public GrabMoveProvider RightGrabMoveProvider => rightGrabMoveProvider;
         public TwoHandedGrabMoveProvider TwoHandedGrabMoveProvider => twoHandedGrabMoveProvider;
+        public Transform LeftControllerTransform => leftControllerTransform;
+        public Transform RightControllerTransform => rightControllerTransform;
         public float CurrentWorldYawDeg => _worldYawDeg;
         public float CurrentPitchDeg => _worldPitchDeg;
         public float MaxPitchDeg => maxPitchDeg;
@@ -94,8 +114,9 @@ namespace VRGame.UI
         private void Awake()
         {
             ResolveMissingReferences();
+            DisableUnusedControllerUi();
             EnforceGrabMoveProviderSettings();
-            SetupRightStickAction();
+            SetupVrInputActions();
             SyncFromCurrentRigPose(resetPitch: true);
         }
 
@@ -103,28 +124,37 @@ namespace VRGame.UI
         {
             _enableTimeUnscaled = Time.unscaledTime;
             _rightStickAction?.Enable();
+            _leftStickAction?.Enable();
+            _prevMotionXAction?.Enable();
+            _nextMotionYAction?.Enable();
+            DisableUnusedControllerUi();
             EnforceGrabMoveProviderSettings();
             BindUiHoverListeners();
+            BindMenuOpenListener();
+            SyncLocomotionLockForMenuState();
             RefreshTrackingOriginSubscriptions();
         }
 
         private void OnDisable()
         {
             _rightStickAction?.Disable();
+            _leftStickAction?.Disable();
+            _prevMotionXAction?.Disable();
+            _nextMotionYAction?.Disable();
             UnbindUiHoverListeners();
+            UnbindMenuOpenListener();
             UnsubscribeAllTrackingOrigins();
         }
 
         private void OnDestroy()
         {
             UnbindUiHoverListeners();
+            UnbindMenuOpenListener();
             UnsubscribeAllTrackingOrigins();
-            if (_rightStickAction != null)
-            {
-                _rightStickAction.Disable();
-                _rightStickAction.Dispose();
-                _rightStickAction = null;
-            }
+            DisposeAction(ref _rightStickAction, null);
+            DisposeAction(ref _leftStickAction, null);
+            DisposeAction(ref _prevMotionXAction, OnPrevMotionXPerformed);
+            DisposeAction(ref _nextMotionYAction, OnNextMotionYPerformed);
         }
 
         private void LateUpdate()
@@ -133,7 +163,7 @@ namespace VRGame.UI
             if (!XRSettings.isDeviceActive)
                 return;
 
-            if (xrOriginRoot == null || mainCamera == null)
+            if (xrOriginRoot == null || mainCamera == null || settingsMenu == null || settingsMenuInput == null)
                 ResolveMissingReferences();
             if (xrOriginRoot == null || mainCamera == null)
                 return;
@@ -154,17 +184,98 @@ namespace VRGame.UI
             if (!_poseStateInitialized)
                 SyncFromCurrentRigPose(resetPitch: true);
 
-            // 2. Smooth 2-axis Right Thumbstick Yaw + Pitch rotation (pivoted around camera eyes, 0 deg roll).
+            // 2. Enforce Menu-Open lock: while SettingsMenuUI is open, NO space grab-move, NO camera rotation, NO left-stick speed.
+            SyncLocomotionLockForMenuState();
+            if (IsSettingsMenuOpen())
+                return;
+
+            float dt = Mathf.Clamp(Time.unscaledDeltaTime, 0f, 0.05f);
+
+            // 3. Menu Closed: Smooth 2-axis Right Thumbstick Yaw + Pitch rotation (pivoted around camera eyes, 0 deg roll).
             if (_rightStickAction != null && (!pauseRightStickRotationOverUi || !IsRightHandOverUi()))
             {
-                Vector2 rawStick = _rightStickAction.ReadValue<Vector2>();
-                float dt = Mathf.Clamp(Time.unscaledDeltaTime, 0f, 0.05f);
-                ApplyRightStickRotationStep(rawStick, dt);
+                Vector2 rawRightStick = _rightStickAction.ReadValue<Vector2>();
+                ApplyRightStickRotationStep(rawRightStick, dt);
             }
 
-            // 3. Gentle spherical play-area clamp so 3D Grab-Move never flings camera out of the room bounds.
+            // 4. Menu Closed: Left Thumbstick Up/Down BPM speed adjustment (UP = faster, DOWN = slower).
+            if (_leftStickAction != null)
+            {
+                Vector2 rawLeftStick = _leftStickAction.ReadValue<Vector2>();
+                ApplyLeftStickSpeedStep(rawLeftStick, dt);
+            }
+
+            // 5. Gentle spherical play-area clamp so 3D Grab-Move never flings camera out of the room bounds.
             if (clampPlayAreaBounds)
                 ClampCameraWithinPlayArea();
+        }
+
+        /// <summary>
+        /// Disables unused VR Template controller UI canvases, tooltips, callouts, and hand menus under XR Origin
+        /// while leaving SettingsMenuUI, ClimaxCountdownHud, and SceneTransitionFader completely untouched.
+        /// </summary>
+        public void DisableUnusedControllerUi()
+        {
+            Transform root = xrOriginRoot != null ? xrOriginRoot : transform;
+            if (root == null) return;
+
+            Behaviour[] behaviours = root.GetComponentsInChildren<Behaviour>(true);
+            for (int i = 0; i < behaviours.Length; i++)
+            {
+                Behaviour b = behaviours[i];
+                if (b == null) continue;
+                string tn = b.GetType().Name;
+                if (tn == "Callout" || tn == "CalloutGazeController" || tn == "HandMenu")
+                {
+                    b.enabled = false;
+                    if (!IsProtectedRigTransform(b.transform, root) && b.gameObject.activeSelf)
+                        b.gameObject.SetActive(false);
+                }
+            }
+
+            Canvas[] canvases = root.GetComponentsInChildren<Canvas>(true);
+            for (int i = 0; i < canvases.Length; i++)
+            {
+                Canvas c = canvases[i];
+                if (c == null) continue;
+                if (c.GetComponentInParent<SettingsMenuController>(true) != null ||
+                    c.GetComponentInParent<ClimaxCountdownHud>(true) != null ||
+                    c.GetComponentInParent<SceneTransitionFader>(true) != null)
+                    continue;
+
+                c.enabled = false;
+                if (!IsProtectedRigTransform(c.transform, root) && c.gameObject.activeSelf)
+                    c.gameObject.SetActive(false);
+            }
+
+            Transform[] transforms = root.GetComponentsInChildren<Transform>(true);
+            for (int i = 0; i < transforms.Length; i++)
+            {
+                Transform t = transforms[i];
+                if (t == null || IsProtectedRigTransform(t, root)) continue;
+                string n = t.name;
+                if (n.IndexOf("Tooltip", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    n.IndexOf("Callout", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    n.IndexOf("HandMenu", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    n.IndexOf("Hand Menu", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    n.IndexOf("ControllerUI", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    n.IndexOf("Controller UI", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    if (t.gameObject.activeSelf)
+                        t.gameObject.SetActive(false);
+                }
+            }
+        }
+
+        private bool IsProtectedRigTransform(Transform t, Transform root)
+        {
+            if (t == null || t == root) return true;
+            if (t == leftControllerTransform || t == rightControllerTransform) return true;
+            if (mainCamera != null && t == mainCamera.transform) return true;
+            string n = t.name;
+            return string.Equals(n, "Camera Offset", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(n, "Left Controller", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(n, "Right Controller", StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>
@@ -173,8 +284,9 @@ namespace VRGame.UI
         /// </summary>
         public void EnforceGrabMoveProviderSettings()
         {
-            ConfigureSingleGrabProvider(leftGrabMoveProvider, leftControllerTransform);
-            ConfigureSingleGrabProvider(rightGrabMoveProvider, rightControllerTransform);
+            bool allowGrab = !IsSettingsMenuOpen();
+            ConfigureSingleGrabProvider(leftGrabMoveProvider, leftControllerTransform, allowGrab);
+            ConfigureSingleGrabProvider(rightGrabMoveProvider, rightControllerTransform, allowGrab);
 
             if (twoHandedGrabMoveProvider != null)
             {
@@ -189,19 +301,55 @@ namespace VRGame.UI
                     twoHandedGrabMoveProvider.leftGrabMoveProvider = leftGrabMoveProvider;
                 if (rightGrabMoveProvider != null)
                     twoHandedGrabMoveProvider.rightGrabMoveProvider = rightGrabMoveProvider;
+                if (twoHandedGrabMoveProvider.enabled != allowGrab)
+                    twoHandedGrabMoveProvider.enabled = allowGrab;
             }
         }
 
-        private static void ConfigureSingleGrabProvider(GrabMoveProvider provider, Transform ctrlTransform)
+        /// <summary>
+        /// Enables official XRI GrabMove locomotion ONLY when the Settings Menu is closed;
+        /// immediately disables it while the Settings Menu is open so gripping moves only the menu.
+        /// </summary>
+        public void SyncLocomotionLockForMenuState()
+        {
+            bool allowLocomotion = !IsSettingsMenuOpen();
+            if (leftGrabMoveProvider != null)
+            {
+                leftGrabMoveProvider.canMove = allowLocomotion;
+                if (leftGrabMoveProvider.enabled != allowLocomotion)
+                    leftGrabMoveProvider.enabled = allowLocomotion;
+            }
+            if (rightGrabMoveProvider != null)
+            {
+                rightGrabMoveProvider.canMove = allowLocomotion;
+                if (rightGrabMoveProvider.enabled != allowLocomotion)
+                    rightGrabMoveProvider.enabled = allowLocomotion;
+            }
+            if (twoHandedGrabMoveProvider != null && twoHandedGrabMoveProvider.enabled != allowLocomotion)
+            {
+                twoHandedGrabMoveProvider.enabled = allowLocomotion;
+            }
+        }
+
+        public bool IsSettingsMenuOpen()
+        {
+            if (settingsMenuInput == null && settingsMenu != null)
+                settingsMenuInput = settingsMenu.GetComponent<SettingsMenuInputAndPlacement>();
+            return settingsMenuInput != null && settingsMenuInput.IsOpen;
+        }
+
+        private static void ConfigureSingleGrabProvider(GrabMoveProvider provider, Transform ctrlTransform, bool allowMove)
         {
             if (provider == null) return;
-            provider.canMove = true;
+            provider.canMove = allowMove;
             provider.enableFreeXMovement = true;
             provider.enableFreeYMovement = true;
             provider.enableFreeZMovement = true;
             provider.useGravity = false;
             if (ctrlTransform != null && provider.controllerTransform == null)
                 provider.controllerTransform = ctrlTransform;
+            if (provider.enabled != allowMove)
+                provider.enabled = allowMove;
         }
 
         /// <summary>
@@ -246,10 +394,12 @@ namespace VRGame.UI
 
         /// <summary>
         /// Applies one frame of smooth 2-axis right-stick rotation (Yaw + Pitch) pivoted around Main Camera's world position.
-        /// Guarantees 0.00 deg horizon Roll and 0.00 mm eye pivot drift even when HMD local yaw is non-zero.
+        /// Blocked whenever SettingsMenuUI is open. Guarantees 0.00 deg horizon Roll and 0.00 mm eye pivot drift.
         /// </summary>
         public bool ApplyRightStickRotationStep(Vector2 stickInput, float dt)
         {
+            if (IsSettingsMenuOpen())
+                return false;
             if (xrOriginRoot == null || mainCamera == null || dt <= 0f)
                 return false;
 
@@ -290,6 +440,47 @@ namespace VRGame.UI
             Vector3 newPos = camPosW - (newRot * camLocalInRig);
             xrOriginRoot.SetPositionAndRotation(newPos, newRot);
             return true;
+        }
+
+        /// <summary>
+        /// Adjusts BPM smoothly from Left Thumbstick vertical deflection (UP = faster, DOWN = slower).
+        /// Strictly active ONLY while SettingsMenuUI is closed and manual speed control is unlocked.
+        /// </summary>
+        public bool ApplyLeftStickSpeedStep(Vector2 leftStickInput, float dt)
+        {
+            if (IsSettingsMenuOpen())
+                return false;
+            if (settingsMenu == null || dt <= 0f)
+                return false;
+            if (settingsMenu.IsManualControlLocked)
+                return false;
+
+            float sy = ApplyDeadzone(leftStickInput.y, stickDeadzone);
+            if (Mathf.Abs(sy) < 1e-4f)
+                return false;
+
+            float minBpm = settingsMenu.Catalog != null ? settingsMenu.Catalog.minBpm : 0f;
+            float maxBpm = settingsMenu.Catalog != null ? settingsMenu.Catalog.maxBpm : 140f;
+            float nextBpm = Mathf.Clamp(settingsMenu.CurrentBpm + sy * leftStickBpmSpeedPerSec * dt, minBpm, maxBpm);
+            if (Mathf.Abs(nextBpm - settingsMenu.CurrentBpm) < 1e-4f)
+                return false;
+
+            settingsMenu.SetBpmContinuous(nextBpm, fromAutoTransition: false);
+            return true;
+        }
+
+        /// <summary>
+        /// Cycles active motion slot by delta (-1 for X button / previous, +1 for Y button / next)
+        /// with circular wrap-around (first <-> last). Disabled whenever AutoTransition is enabled or locked.
+        /// </summary>
+        public bool HandleMotionCycleButton(int delta)
+        {
+            if (settingsMenu == null)
+                ResolveMissingReferences();
+            if (settingsMenu == null)
+                return false;
+
+            return settingsMenu.StepActiveMotionSlotWrapped(delta);
         }
 
         /// <summary>
@@ -339,6 +530,25 @@ namespace VRGame.UI
             SyncFromCurrentRigPose(resetPitch: true);
             RecenterResetCount++;
             return snapped;
+        }
+
+        private void OnPrevMotionXPerformed(InputAction.CallbackContext ctx)
+        {
+            if (!ctx.performed || !isActiveAndEnabled || !XRSettings.isDeviceActive)
+                return;
+            HandleMotionCycleButton(-1);
+        }
+
+        private void OnNextMotionYPerformed(InputAction.CallbackContext ctx)
+        {
+            if (!ctx.performed || !isActiveAndEnabled || !XRSettings.isDeviceActive)
+                return;
+            HandleMotionCycleButton(+1);
+        }
+
+        private void OnMenuOpenChanged(bool isOpen)
+        {
+            SyncLocomotionLockForMenuState();
         }
 
         private void OnTrackingOriginUpdated(XRInputSubsystem subsystem)
@@ -453,6 +663,25 @@ namespace VRGame.UI
             _uiHoverBound = false;
         }
 
+        private void BindMenuOpenListener()
+        {
+            if (_menuEventBound || settingsMenuInput == null)
+                return;
+            settingsMenuInput.OnMenuOpenChanged += OnMenuOpenChanged;
+            _menuEventBound = true;
+        }
+
+        private void UnbindMenuOpenListener()
+        {
+            if (!_menuEventBound || settingsMenuInput == null)
+            {
+                _menuEventBound = false;
+                return;
+            }
+            settingsMenuInput.OnMenuOpenChanged -= OnMenuOpenChanged;
+            _menuEventBound = false;
+        }
+
         private void OnRightUiHoverEntered(UIHoverEventArgs args)
         {
             _rightUiHoverDepth++;
@@ -463,13 +692,50 @@ namespace VRGame.UI
             _rightUiHoverDepth = Mathf.Max(0, _rightUiHoverDepth - 1);
         }
 
-        private void SetupRightStickAction()
+        private void SetupVrInputActions()
         {
-            if (_rightStickAction != null)
-                return;
+            if (_rightStickAction == null)
+            {
+                _rightStickAction = new InputAction("VrCameraTurn2D", InputActionType.Value, expectedControlType: "Vector2");
+                // OpenXR standard usage tag {Primary2DAxis} + Quest Touch control name thumbstick
+                _rightStickAction.AddBinding("<XRController>{RightHand}/{Primary2DAxis}");
+                _rightStickAction.AddBinding("<XRController>{RightHand}/thumbstick");
+            }
 
-            _rightStickAction = new InputAction("VrCameraTurn2D", InputActionType.Value, expectedControlType: "Vector2");
-            _rightStickAction.AddBinding("<XRController>{RightHand}/primary2DAxis");
+            if (_leftStickAction == null)
+            {
+                _leftStickAction = new InputAction("VrBpmSpeed2D", InputActionType.Value, expectedControlType: "Vector2");
+                _leftStickAction.AddBinding("<XRController>{LeftHand}/{Primary2DAxis}");
+                _leftStickAction.AddBinding("<XRController>{LeftHand}/thumbstick");
+            }
+
+            if (_prevMotionXAction == null)
+            {
+                _prevMotionXAction = new InputAction("VrMotionPrevX", InputActionType.Button);
+                // Left Hand PrimaryButton = X on Meta Quest Touch / OpenXR
+                _prevMotionXAction.AddBinding("<XRController>{LeftHand}/{PrimaryButton}");
+                _prevMotionXAction.AddBinding("<XRController>{LeftHand}/primaryButton");
+                _prevMotionXAction.performed += OnPrevMotionXPerformed;
+            }
+
+            if (_nextMotionYAction == null)
+            {
+                _nextMotionYAction = new InputAction("VrMotionNextY", InputActionType.Button);
+                // Left Hand SecondaryButton = Y on Meta Quest Touch / OpenXR
+                _nextMotionYAction.AddBinding("<XRController>{LeftHand}/{SecondaryButton}");
+                _nextMotionYAction.AddBinding("<XRController>{LeftHand}/secondaryButton");
+                _nextMotionYAction.performed += OnNextMotionYPerformed;
+            }
+        }
+
+        private static void DisposeAction(ref InputAction action, Action<InputAction.CallbackContext> callback)
+        {
+            if (action == null) return;
+            if (callback != null)
+                action.performed -= callback;
+            action.Disable();
+            action.Dispose();
+            action = null;
         }
 
         private void RefreshTrackingOriginSubscriptions()
@@ -512,6 +778,12 @@ namespace VRGame.UI
                 mainCamera = Camera.main;
             if (partnerEyeViewpoint == null)
                 partnerEyeViewpoint = FindFirstObjectByType<PartnerEyeViewpointController>(FindObjectsInactive.Include);
+            if (settingsMenu == null)
+                settingsMenu = FindFirstObjectByType<SettingsMenuController>(FindObjectsInactive.Include);
+            if (settingsMenuInput == null && settingsMenu != null)
+                settingsMenuInput = settingsMenu.GetComponent<SettingsMenuInputAndPlacement>();
+            if (settingsMenuInput == null)
+                settingsMenuInput = FindFirstObjectByType<SettingsMenuInputAndPlacement>(FindObjectsInactive.Include);
         }
 
         private static float ApplyDeadzone(float value, float deadzone)
@@ -537,6 +809,8 @@ namespace VRGame.UI
             Transform originRoot,
             Camera cam,
             PartnerEyeViewpointController eyeView,
+            SettingsMenuController menu,
+            SettingsMenuInputAndPlacement menuInput,
             GrabMoveProvider leftGrab,
             GrabMoveProvider rightGrab,
             TwoHandedGrabMoveProvider twoHandedGrab,
@@ -548,12 +822,15 @@ namespace VRGame.UI
             xrOriginRoot = originRoot != null ? originRoot : (origin != null ? origin.transform : transform);
             mainCamera = cam;
             partnerEyeViewpoint = eyeView;
+            settingsMenu = menu;
+            settingsMenuInput = menuInput;
             leftGrabMoveProvider = leftGrab;
             rightGrabMoveProvider = rightGrab;
             twoHandedGrabMoveProvider = twoHandedGrab;
             leftControllerTransform = leftCtrl;
             rightControllerTransform = rightCtrl;
             rightUiInteractorBehaviour = rightUiInteractor;
+            DisableUnusedControllerUi();
             EnforceGrabMoveProviderSettings();
             SyncFromCurrentRigPose(resetPitch: true);
         }

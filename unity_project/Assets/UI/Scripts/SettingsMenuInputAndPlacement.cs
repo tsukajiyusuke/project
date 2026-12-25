@@ -1,3 +1,4 @@
+using System;
 using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -53,16 +54,21 @@ namespace VRGame.UI
         public bool IsOpen => _isOpen;
         public bool IsVrModeActive => XRSettings.isDeviceActive;
 
+        public event Action<bool> OnMenuOpenChanged;
+
         private void Awake()
         {
-            if (menuVisualRoot == null)
-                menuVisualRoot = gameObject;
             if (targetCanvas == null)
                 targetCanvas = GetComponentInChildren<Canvas>(true);
+            if (menuVisualRoot == null || menuVisualRoot == gameObject)
+                menuVisualRoot = targetCanvas != null ? targetCanvas.gameObject : gameObject;
             if (targetCanvasScaler == null && targetCanvas != null)
                 targetCanvasScaler = targetCanvas.GetComponent<CanvasScaler>();
 
             _toggleAction = new InputAction("ToggleSettingsMenu", InputActionType.Button);
+            // OpenXR standard usage tag {Primary2DAxisClick} + Quest Touch control name thumbstickClicked
+            _toggleAction.AddBinding("<XRController>{LeftHand}/{Primary2DAxisClick}");
+            _toggleAction.AddBinding("<XRController>{LeftHand}/thumbstickClicked");
             _toggleAction.AddBinding("<XRController>{LeftHand}/primary2DAxisClick");
             _toggleAction.AddBinding("<Keyboard>/tab");
             _toggleAction.AddBinding("<Keyboard>/escape");
@@ -116,8 +122,9 @@ namespace VRGame.UI
 
         public void SetMenuOpen(bool open, bool reposition = true)
         {
+            bool changed = _isOpen != open;
             _isOpen = open;
-            if (menuVisualRoot != null)
+            if (menuVisualRoot != null && menuVisualRoot != gameObject)
                 menuVisualRoot.SetActive(_isOpen);
 
             if (_isOpen)
@@ -129,6 +136,9 @@ namespace VRGame.UI
                 if (vr && reposition)
                     RepositionInFrontOfCamera();
             }
+
+            if (changed)
+                OnMenuOpenChanged?.Invoke(_isOpen);
         }
 
         /// <summary>
@@ -215,17 +225,27 @@ namespace VRGame.UI
             Camera cam = Camera.main;
             if (cam == null) return;
 
-            Vector3 flatFwd = cam.transform.forward;
-            flatFwd.y = 0f;
-            if (flatFwd.sqrMagnitude < 1e-4f)
-                flatFwd = Vector3.forward;
-            flatFwd.Normalize();
+            Vector3 gazeDir = cam.transform.forward;
+            if (gazeDir.sqrMagnitude < 1e-4f)
+                gazeDir = Vector3.forward;
+            gazeDir.Normalize();
+
+            // Place along live gaze direction (even when user pitched up/down), clamping near-vertical pole to avoid roll flip.
+            Vector3 placementDir = gazeDir;
+            if (Mathf.Abs(placementDir.y) > 0.85f)
+            {
+                Vector3 flat = new Vector3(placementDir.x, 0f, placementDir.z);
+                if (flat.sqrMagnitude < 1e-4f)
+                    flat = Vector3.forward;
+                flat.Normalize();
+                placementDir = (flat * 0.527f + Vector3.up * Mathf.Sign(placementDir.y) * 0.85f).normalized;
+            }
 
             Vector3 pos = cam.transform.position
-                + flatFwd * vrDistanceMeters
+                + placementDir * vrDistanceMeters
                 + Vector3.up * vrVerticalOffsetMeters;
             transform.position = pos;
-            transform.rotation = Quaternion.LookRotation(flatFwd, Vector3.up);
+            transform.rotation = Quaternion.LookRotation(placementDir, Vector3.up);
         }
 
         private void OnTogglePerformed(InputAction.CallbackContext ctx)

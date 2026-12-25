@@ -407,6 +407,34 @@ namespace VRGame.UI
         }
 
         /// <summary>
+        /// Steps the active scene's motion slot by delta (+1 for next / Y button, -1 for previous / X button)
+        /// with circular wrap-around (first -> last on -1, last -> first on +1).
+        /// Strictly disabled while AutoTransition is active or a climax voice sequence lock is held.
+        /// </summary>
+        public bool StepActiveMotionSlotWrapped(int delta)
+        {
+            if (delta == 0)
+                return false;
+            if (IsManualControlLocked)
+                return false;
+            if (autoTransition != null && autoTransition.IsAutoTransitionEnabled)
+                return false;
+            if (_pendingBlackoutSceneIndex >= 0)
+                return false;
+            if (catalog == null || catalog.scenes == null || ActiveSceneIndex < 0 || ActiveSceneIndex >= catalog.scenes.Length)
+                return false;
+
+            SettingsUiSceneCatalog.SceneEntry scene = catalog.scenes[ActiveSceneIndex];
+            if (scene == null || scene.motions == null || scene.motions.Length <= 1)
+                return false;
+
+            int count = scene.motions.Length;
+            int targetSlot = ((ActiveMotionSlotIndex + delta) % count + count) % count;
+            SelectMotionSlotInternal(targetSlot, isAutoTransition: false);
+            return true;
+        }
+
+        /// <summary>
         /// Drives a same-scene motion switch from AutoTransitionController while manual Tab 0 input is locked,
         /// updating Tab 0's active motion button highlight and Animator smoothly in real time.
         /// Blocked while an active Climax/Finish or Outburst sequence lock is held.

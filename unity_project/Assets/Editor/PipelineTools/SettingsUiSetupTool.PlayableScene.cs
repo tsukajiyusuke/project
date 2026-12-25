@@ -294,8 +294,8 @@ namespace VRGame.Editor.PipelineTools
             // 8. First-Person Partner Eye Viewpoint Controller (static locked POV at partner's anatomical eyes)
             var eyeViewGo = new GameObject("PartnerEyeViewpointController");
             var eyeView = eyeViewGo.AddComponent<PartnerEyeViewpointController>();
-            // 8a. Official OpenXR/XRI 3D Space-Grab Locomotion (Left/Right Grip) + Smooth 2-Axis Right-Stick Turn + Quest Home Recenter
-            VrLocomotionRigController vrLocomotion = ConfigureAndWireVrLocomotion(xrRootGo, mainCam, eyeView);
+            // 8a. Official OpenXR/XRI 3D Space-Grab Locomotion (Left/Right Grip) + Smooth 2-Axis Right-Stick Turn + Left-Stick BPM + X/Y Motion Cycle + Quest Home Recenter
+            VrLocomotionRigController vrLocomotion = ConfigureAndWireVrLocomotion(xrRootGo, mainCam, eyeView, menuCtrl);
             eyeView.EditorBindReferences(characterGo, menuCtrl, xrRootGo.transform, mainCam, orbitRig, vrLocomotion);
             // Disable XR gravity/teleport/legacy-turn providers while preserving official XRI GrabMoveProvider
             eyeView.DisableStationaryXrLocomotionIfPresent();
@@ -933,7 +933,7 @@ namespace VRGame.Editor.PipelineTools
             }
 
             Camera verifyCam = orbitRig != null ? orbitRig.GetComponent<Camera>() : Camera.main;
-            bool vrLocomotionOk = VerifyVrLocomotionAndRecenterInScene(eyeView, verifyCam);
+            bool vrLocomotionOk = VerifyVrLocomotionAndRecenterInScene(eyeView, verifyCam, menuCtrl, inputPlace, grip);
 
             bool sceneHealthOk =
                 missingScripts == 0 &&
