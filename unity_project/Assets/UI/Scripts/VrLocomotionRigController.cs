@@ -705,12 +705,15 @@ namespace VRGame.UI
             if (string.Equals(n, "VrBlackoutCurtainCanvas", StringComparison.Ordinal) ||
                 string.Equals(n, "PcBlackoutCurtainCanvas", StringComparison.Ordinal) ||
                 string.Equals(n, "ClimaxCountdownHud_VR", StringComparison.Ordinal) ||
-                string.Equals(n, "ClimaxCountdownHud_PC", StringComparison.Ordinal))
+                string.Equals(n, "ClimaxCountdownHud_PC", StringComparison.Ordinal) ||
+                string.Equals(n, VrControllerGuideUi.LeftGuideCanvasName, StringComparison.Ordinal) ||
+                string.Equals(n, VrControllerGuideUi.RightGuideCanvasName, StringComparison.Ordinal))
                 return true;
 
             return c.GetComponentInParent<SettingsMenuController>(true) != null ||
                    c.GetComponentInParent<ClimaxCountdownHud>(true) != null ||
-                   c.GetComponentInParent<SceneTransitionFader>(true) != null;
+                   c.GetComponentInParent<SceneTransitionFader>(true) != null ||
+                   c.GetComponentInParent<VrControllerGuideUi>(true) != null;
         }
 
         private bool IsProtectedRigTransform(Transform t, Transform root)

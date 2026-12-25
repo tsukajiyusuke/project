@@ -158,13 +158,37 @@ namespace VRGame.Editor.PipelineTools
                 }
             }
 
-            // 7. Wire SceneTransitionFader VR blackout overlay material (Queue=4500, strictly over menu & pointers)
-            //    and VrLocomotionRigController onto XR_Origin_HybridRig.
+            // 7. Wire DesktopOrbitCameraRig menu references (PC menu-open locks & wheel/E/Q/Shift+E/Q shortcuts),
+            //    SceneTransitionFader VR blackout overlay material (Queue=4500), VrControllerGuideUi (Japanese VR
+            //    controller button guide cards), and VrLocomotionRigController onto XR_Origin_HybridRig.
+            if (mainCam != null)
+            {
+                var orbitRig = mainCam.GetComponent<DesktopOrbitCameraRig>();
+                if (orbitRig != null)
+                {
+                    orbitRig.EditorBindMenuReferences(menuCtrl, menuInput);
+                    EditorUtility.SetDirty(orbitRig);
+                }
+            }
+
             if (sceneFader != null)
             {
                 Material faderOverlayMat = EnsureVrFaderOverlayMaterialAsset();
                 sceneFader.EditorBindReferences(mainCam, faderOverlayMat);
                 EditorUtility.SetDirty(sceneFader);
+            }
+
+            {
+                var guideUi = xrRootGo.GetComponent<VrControllerGuideUi>();
+                if (guideUi == null)
+                    guideUi = xrRootGo.AddComponent<VrControllerGuideUi>();
+
+                TMPro.TMP_FontAsset boldFont = AssetDatabase.LoadAssetAtPath<TMPro.TMP_FontAsset>("Assets/UI/Fonts/NotoSansJP-Bold SDF.asset");
+                TMPro.TMP_FontAsset medFont = AssetDatabase.LoadAssetAtPath<TMPro.TMP_FontAsset>("Assets/UI/Fonts/NotoSansJP-Medium SDF.asset");
+                Sprite bgSprite = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/UI/Sprites/UI_PanelFill.png");
+                Sprite borderSprite = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/UI/Sprites/UI_PanelBorder.png");
+                guideUi.EditorBindReferences(leftCtrl, rightCtrl, menuCtrl, menuInput, boldFont, medFont, bgSprite, borderSprite);
+                EditorUtility.SetDirty(guideUi);
             }
 
             Material pointerOverlayMat = EnsureVrPointerOverlayMaterialAsset();
@@ -625,6 +649,9 @@ namespace VRGame.Editor.PipelineTools
             bool leftStickSpeedOk = false;
             bool xyCycleWrapOk = false;
             bool abSceneWrapOk = false;
+            bool vrStereoPreservedOk = mainCam.stereoTargetEye == StereoTargetEyeMask.Both;
+            bool pcShortcutsAndLockOk = false;
+            bool controllerGuideUiOk = false;
             float sphereRadErrMm = 999f;
             float sphereFollowErrMm = 999f;
             string overlayDetail = "-";
@@ -900,6 +927,77 @@ namespace VRGame.Editor.PipelineTools
                     abSceneWrapOk = bWrappedToLastScene && aWrappedToFirstScene && aStepNextScene && bStepPrevScene && abBlockedWhenAutoOn;
                 }
 
+                // 7c. Verify PC controls (Wheel BPM, E/Q motion wrap, Shift+E/Q scene wrap) AND strict PC Menu-Open lock!
+                {
+                    var orbitRig = mainCam.GetComponent<DesktopOrbitCameraRig>();
+                    if (orbitRig != null)
+                    {
+                        // Menu OPEN -> wheel, E/Q, Shift+E/Q, WASD, right-drag look MUST all be blocked!
+                        inputPlace.SetMenuOpen(true, reposition: false);
+                        bool openBlocksAll =
+                            !orbitRig.HandlePcScrollBpm(120f) &&
+                            !orbitRig.HandlePcShortcutKey(isEKey: true, shiftHeld: false) &&
+                            !orbitRig.HandlePcShortcutKey(isEKey: false, shiftHeld: false) &&
+                            !orbitRig.HandlePcShortcutKey(isEKey: true, shiftHeld: true) &&
+                            !orbitRig.HandlePcShortcutKey(isEKey: false, shiftHeld: true) &&
+                            !orbitRig.ApplyPcRightDragLookForTesting(new Vector2(20f, 10f)) &&
+                            !orbitRig.ApplyPcWasdStepForTesting(Vector3.forward, 0.1f);
+
+                        // Menu CLOSED -> wheel changes BPM, E/Q wraps motions, Shift+E/Q wraps scenes, WASD & right-drag work!
+                        inputPlace.SetMenuOpen(false, reposition: false);
+                        menuCtrl.SetBpm(70f);
+                        bool wheelUpOk = orbitRig.HandlePcScrollBpm(120f) && menuCtrl.CurrentBpm > 70.5f;
+                        bool wheelDownOk = orbitRig.HandlePcScrollBpm(-120f) && Mathf.Abs(menuCtrl.CurrentBpm - 70f) < 0.5f;
+
+                        int mCount = menuCtrl.Catalog.scenes[menuCtrl.ActiveSceneIndex].motions.Length;
+                        menuCtrl.SelectMotionSlot(0);
+                        bool qPrevWrap = orbitRig.HandlePcShortcutKey(isEKey: false, shiftHeld: false) && menuCtrl.ActiveMotionSlotIndex == mCount - 1;
+                        bool eNextWrap = orbitRig.HandlePcShortcutKey(isEKey: true, shiftHeld: false) && menuCtrl.ActiveMotionSlotIndex == 0;
+
+                        int sCount = menuCtrl.Catalog.scenes.Length;
+                        menuCtrl.SelectScene(0);
+                        bool shiftQPrevScene = orbitRig.HandlePcShortcutKey(isEKey: false, shiftHeld: true) && menuCtrl.ActiveSceneIndex == sCount - 1;
+                        bool shiftENextScene = orbitRig.HandlePcShortcutKey(isEKey: true, shiftHeld: true) && menuCtrl.ActiveSceneIndex == 0;
+
+                        bool closedLookAndMove =
+                            orbitRig.ApplyPcRightDragLookForTesting(new Vector2(10f, 5f)) &&
+                            orbitRig.ApplyPcWasdStepForTesting(Vector3.forward, 0.1f);
+                        orbitRig.ResetView();
+
+                        pcShortcutsAndLockOk =
+                            openBlocksAll && wheelUpOk && wheelDownOk &&
+                            qPrevWrap && eNextWrap && shiftQPrevScene && shiftENextScene &&
+                            closedLookAndMove;
+                    }
+                }
+
+                // 7d. Verify VR Controller Japanese Button Guide UI (Left & Right cards, non-raycasted, live menu-state switch)
+                {
+                    var guideUi = xrRoot.GetComponent<VrControllerGuideUi>();
+                    if (guideUi != null)
+                    {
+                        inputPlace.SetMenuOpen(false, reposition: false);
+                        guideUi.RefreshVisibilityAndText(force: true, vrActiveOverride: true);
+                        vrLoco.DisableUnusedControllerUi(); // Must NEVER disable guide canvases!
+                        bool cardsExist = guideUi.LeftGuideCanvasObject != null && guideUi.RightGuideCanvasObject != null;
+                        bool activeInVr = cardsExist && guideUi.LeftGuideCanvasObject.activeSelf && guideUi.RightGuideCanvasObject.activeSelf;
+                        bool closedLabelsOk = guideUi.LastLeftHeader.Contains("左手") && guideUi.LastRightHeader.Contains("右手");
+
+                        inputPlace.SetMenuOpen(true, reposition: false);
+                        guideUi.RefreshVisibilityAndText(force: true, vrActiveOverride: true);
+                        bool openLabelsOk = guideUi.LastLeftHeader.Contains("メニュー中") && guideUi.LastRightHeader.Contains("メニュー中");
+
+                        guideUi.RefreshVisibilityAndText(force: true, vrActiveOverride: false);
+                        bool hiddenOnPc = cardsExist && !guideUi.LeftGuideCanvasObject.activeSelf && !guideUi.RightGuideCanvasObject.activeSelf;
+
+                        bool noRaycasters = cardsExist &&
+                            guideUi.LeftGuideCanvasObject.GetComponent<UnityEngine.UI.GraphicRaycaster>() == null &&
+                            guideUi.RightGuideCanvasObject.GetComponent<UnityEngine.UI.GraphicRaycaster>() == null;
+
+                        controllerGuideUiOk = cardsExist && activeInVr && closedLabelsOk && openLabelsOk && hiddenOnPc && noRaycasters;
+                    }
+                }
+
                 // 8. Verify Supine (仰向け) initial viewpoint frames Milltina's upper body from INSIDE partner's head!
                 {
                     int supineSceneIdx = -1;
@@ -1008,6 +1106,9 @@ namespace VRGame.Editor.PipelineTools
                 originModeExplicit &&
                 controllerUiHiddenOk &&
                 vrBlackoutFaderOk &&
+                vrStereoPreservedOk &&
+                pcShortcutsAndLockOk &&
+                controllerGuideUiOk &&
                 coreLocoOk &&
                 stationarySafeOk &&
                 menuOpenLockOk &&
@@ -1022,9 +1123,9 @@ namespace VRGame.Editor.PipelineTools
                 recenterOk;
 
             Debug.Log(
-                $"VR_LOCOMOTION_DIAG: ok={ok} originMode={xrOrigin.RequestedTrackingOriginMode} " +
+                $"VR_LOCOMOTION_DIAG: ok={ok} originMode={xrOrigin.RequestedTrackingOriginMode} stereoBoth={vrStereoPreservedOk} " +
                 $"ctrlUiHidden={controllerUiHiddenOk}(canv={activeCtrlCanvases},callouts={activeCtrlCallouts},vignetteOff={vignetteOffOk}) " +
-                $"vrFader={vrBlackoutFaderOk} " +
+                $"vrFader={vrBlackoutFaderOk} guideUi={controllerGuideUiOk} pcShortcuts={pcShortcutsAndLockOk} " +
                 $"grab=(L:{grabLeftOk},R:{grabRightOk},2H:{twoHandedOk},core:{coreLocoOk}) " +
                 $"safe=(charOff:{charCtrlOff},banned:{bannedName},tpOff:{teleportInteractorOff}) " +
                 $"menuLock={menuOpenLockOk} menuGripDrag={menuGripDragOk} sphereOverlay={menuSphereAndOverlayOk}({overlayDetail},radErr={sphereRadErrMm:F2}mm,followErr={sphereFollowErrMm:F2}mm) " +
