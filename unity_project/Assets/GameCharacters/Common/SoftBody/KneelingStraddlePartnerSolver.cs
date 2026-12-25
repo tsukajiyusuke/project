@@ -2824,13 +2824,14 @@ namespace VRGame.SoftBody
             }
             Vector3 bMean = vSum / breastVerts.Length;
             Vector3 bAnchor = new Vector3(bMean.x, Mathf.Lerp(bMin.y, bMean.y, 0.55f), bMean.z);
+            Vector3 rayAnchor = new Vector3(bMean.x, Mathf.Lerp(bMin.y, bMean.y, 0.55f), 0.5f * (bMin.z + bMax.z));
             breastCenterWorld = bMean;
 
-            // Sample the outer-lower breast equator (knuckle ridge anchor) and orient the cupped palm tangent
-            // to the front-outer hemisphere so the rigid palm plank [Hand -> PalmCenter -> MidP] wraps INWARD (-X)
-            // around the curved breast dome: PalmCenter, Knuckles, Proximal, Middle, Distal & Fingertip Pads ALL flush!
+            // Sample the outer-lower breast equator (knuckle ridge anchor) from the true geometric Z-center of the dome
+            // and orient the cupped palm tangent to the front-outer hemisphere so [Hand -> PalmCenter -> MidP] wraps INWARD (-X)
+            // around the outer breast wall consistently across Cow0, Cow100, and PlusXL!
             Vector3 knuckleRay = new Vector3(sideSign * cfg.PalmDirOut, cfg.PalmDirUp, cfg.PalmDirBack).normalized;
-            SampleBreastSurfaceAlongRay(bAnchor, knuckleRay, breastVerts, out Vector3 knuckleSkinPt, out Vector3 knuckleOutNrm);
+            SampleBreastSurfaceAlongRay(rayAnchor, knuckleRay, breastVerts, out Vector3 knuckleSkinPt, out Vector3 knuckleOutNrm);
 
             // Gentle clavicle protraction toward target breast for natural forward-reaching shoulder silhouette
             if (shoulder != null && cfg.ClavicleForwardAssist > 1e-3f)
@@ -2844,11 +2845,15 @@ namespace VRGame.SoftBody
                 shoulder.rotation = clavDelta * shoulder.rotation;
             }
 
-            // Keep palm smoothly tangent to the real curved breast surface normal so ENTIRE palm + all 5 fingers seat flush!
+            // Keep palm smoothly tangent to the front-outer breast octant:
+            // PlusXL already has knuckleOutNrm.z <= -0.38 (untouched!), while laterally-gathered Cow0/Cow100 blend smoothly to match PlusXL's outer-front wrap!
+            Vector3 frontOuterHint = new Vector3(sideSign * 0.72f, 0.48f, -0.50f).normalized;
+            float hintBlend = Mathf.Clamp01((knuckleOutNrm.z - (-0.38f)) / 0.38f) * 0.62f;
+            Vector3 blendedOutNrm = Vector3.Slerp(knuckleOutNrm, frontOuterHint, hintBlend).normalized;
             Vector3 cupOutNrm = new Vector3(
-                knuckleOutNrm.x,
-                knuckleOutNrm.y,
-                knuckleOutNrm.z - 0.05f).normalized;
+                blendedOutNrm.x,
+                blendedOutNrm.y,
+                Mathf.Min(blendedOutNrm.z - 0.05f, -0.44f)).normalized;
             Vector3 targetPalmIn = -cupOutNrm;
             Vector3[] palmSkinLocal = isPartnerLeft
                 ? (_lBreastPalmSkinLocal != null && _lBreastPalmSkinLocal.Length > 0 ? _lBreastPalmSkinLocal : _lPalmSkinLocal)
@@ -2956,11 +2961,6 @@ namespace VRGame.SoftBody
                             float pSpanR = Mathf.Max(0f, pMeanR - pMinR);
                             palmRollTerm = pSpanR * 1.6f + (pMinR < 0.0004f ? (0.0004f - pMinR) * 24f : 0f);
                         }
-                        if (thmP != null && thmProxAllLocal != null && thmProxAllLocal.Length > 0)
-                        {
-                            EvalRealSkinMinMean(thmP, thmProxAllLocal, bAnchor, skinVerts, skinNormals, out float tMinR, out _);
-                            if (tMinR < 0.0003f) pen += (0.0003f - tMinR) * 18f;
-                        }
                         float cost = Mathf.Abs(sdIdx - sdLit) + Mathf.Abs(sdMid) * 0.45f + palmRollTerm + pen;
                         if (cost < bestRollCost) { bestRollCost = cost; bestRoll = rDeg; }
                     }
@@ -2972,9 +2972,9 @@ namespace VRGame.SoftBody
                     if (Vector3.Dot(Quaternion.AngleAxis(10f, pitchAxisW) * hand.TransformDirection(fingerLocal), hand.TransformDirection(palmInLocal)) < 0f)
                         pitchAxisW = -pitchAxisW;
                     float bestPitch = 0f, bestPitchCost = float.MaxValue;
-                    for (int pi = 0; pi <= 48; pi++)
+                    for (int pi = 0; pi <= 36; pi++)
                     {
-                        float pDeg = Mathf.Lerp(-34f, 26f, pi / 48f);
+                        float pDeg = Mathf.Lerp(-14f, 16f, pi / 36f);
                         hand.rotation = Quaternion.AngleAxis(pDeg, pitchAxisW) * rolledHandRot;
                         float sdIdx = EvalSignedDistToSkinSurface(idxP.position, skinVerts, skinNormals) - knuckleTargetPad;
                         float sdMid = EvalSignedDistToSkinSurface(midP.position, skinVerts, skinNormals) - knuckleTargetPad;
@@ -2982,6 +2982,7 @@ namespace VRGame.SoftBody
                         float minKn = Mathf.Min(sdIdx, Mathf.Min(sdMid, sdLit));
                         float avgKn = (sdIdx + sdMid + sdLit) / 3f;
                         float pen = minKn < 0f ? (-minKn) * 20f : 0f;
+                        float knFloat = Mathf.Max(0f, avgKn - 0.0035f) * 3.5f;
                         float palmTerm = 0f;
                         if (palmSkinLocal != null && palmSkinLocal.Length > 0)
                         {
@@ -2990,28 +2991,17 @@ namespace VRGame.SoftBody
                             float palmTilt = Mathf.Max(0f, pMeanP - pMinP);
                             palmTerm = Mathf.Max(0f, pMinP - 0.0008f) * 1.8f + palmTilt * 2.2f;
                         }
-                        if (thmP != null && thmProxAllLocal != null && thmProxAllLocal.Length > 0)
-                        {
-                            EvalRealSkinMinMean(thmP, thmProxAllLocal, bAnchor, skinVerts, skinNormals, out float tMinP, out _);
-                            if (tMinP < 0.0003f) pen += (0.0003f - tMinP) * 20f;
-                        }
-                        float cost = Mathf.Abs(avgKn) * 0.90f + palmTerm + pen + Mathf.Abs(pDeg) * 0.00006f;
+                        float cost = Mathf.Abs(avgKn) * 0.90f + knFloat + palmTerm + pen + Mathf.Abs(pDeg) * 0.00008f;
                         if (cost < bestPitchCost) { bestPitchCost = cost; bestPitch = pDeg; }
                     }
                     hand.rotation = Quaternion.AngleAxis(bestPitch, pitchAxisW) * rolledHandRot;
                 }
 
-                // Closed-loop non-penetrating palm + thumb-base seating: seat closest contact point strictly at +0.6mm!
+                // Closed-loop non-penetrating palm seating on outer breast wall: seat closest palm contact strictly at +0.6mm!
                 if (seatPass < 4 && palmSkinLocal != null && palmSkinLocal.Length > 0)
                 {
                     EvalRealSkinMinMean(hand, palmSkinLocal, bAnchor, skinVerts, skinNormals, out float pMin0, out _);
-                    float minSeat = pMin0;
-                    if (thmP != null && thmProxAllLocal != null && thmProxAllLocal.Length > 0)
-                    {
-                        EvalRealSkinMinMean(thmP, thmProxAllLocal, bAnchor, skinVerts, skinNormals, out float tMin0, out _);
-                        minSeat = Mathf.Min(minSeat, tMin0);
-                    }
-                    float desiredShift = (0.0006f - minSeat) * 0.92f;
+                    float desiredShift = (0.0006f - pMin0) * 0.92f;
                     palmNormalShiftM = Mathf.Clamp(palmNormalShiftM + desiredShift, -0.020f, 0.045f);
                 }
             }
@@ -3572,10 +3562,10 @@ namespace VRGame.SoftBody
                         float fltT = Mathf.Max(0f, minTipOut - 0.0009f) * 44.0f + Mathf.Max(0f, nearTipOut - 0.0018f) * 22.0f;
                         float plugPen = Mathf.Max(0f, plugClrM - plugMinM) * 35.0f;
 
-                        // Smooth anatomical C-curve prior (PIP/DIP unlocked down to 0 deg so fingertips never hook into flesh!)
+                        // Smooth anatomical C-curve prior (prevents swan-neck PIP=0 / DIP=56 deg kinks!)
                         float hyperExt = Mathf.Max(0f, -d0 - 6f) * 0.0003f + Mathf.Max(0f, -d1) * 0.0006f + Mathf.Max(0f, -d2) * 0.0006f;
-                        float coupling = Mathf.Max(0f, d2 - (d1 + 14f)) * 0.0006f;
-                        float smooth = Mathf.Abs(d1 - d0 * 0.85f) * 0.00010f + Mathf.Abs(d2 - d1 * 0.80f) * 0.00010f + hyperExt + coupling;
+                        float coupling = Mathf.Max(0f, d2 - (d1 + 14f)) * 0.0032f;
+                        float smooth = Mathf.Abs(d1 - d0 * 0.85f) * 0.00014f + Mathf.Abs(d2 - d1 * 0.85f) * 0.00018f + hyperExt + coupling;
 
                         return pen0 + pen1 + pen2 + penT + flt0 + flt1 + flt2 + fltT + plugPen + smooth;
                     }
@@ -3620,8 +3610,8 @@ namespace VRGame.SoftBody
                                 float cFltT = Mathf.Max(0f, cMinTip - 0.0009f) * 44.0f + Mathf.Max(0f, cNearTip - 0.0018f) * 22.0f;
                                 float cPlugPen = Mathf.Max(0f, plugClrM - cPlugM) * 35.0f;
                                 float hyperExt = Mathf.Max(0f, -d0 - 6f) * 0.0003f + Mathf.Max(0f, -d1) * 0.0006f + Mathf.Max(0f, -d2) * 0.0006f;
-                                float coupling = Mathf.Max(0f, d2 - (d1 + 14f)) * 0.0006f;
-                                float smooth = Mathf.Abs(d1 - d0 * 0.85f) * 0.00010f + Mathf.Abs(d2 - d1 * 0.80f) * 0.00010f + hyperExt + coupling;
+                                float coupling = Mathf.Max(0f, d2 - (d1 + 14f)) * 0.0032f;
+                                float smooth = Mathf.Abs(d1 - d0 * 0.85f) * 0.00014f + Mathf.Abs(d2 - d1 * 0.85f) * 0.00018f + hyperExt + coupling;
                                 float c = cPen0 + cPen1 + cPen2 + cPenT + cFlt0 + cFlt1 + cFlt2 + cFltT + cPlugPen + smooth;
                                 if (c < sBestCost) { sBestCost = c; sBestD0 = d0; sBestD1 = d1; sBestD2 = d2; }
                             }
@@ -3836,13 +3826,16 @@ namespace VRGame.SoftBody
 
             if (strictNoPenetration && all0 != null && all1 != null && all2 != null && all0.Length > 0 && all1.Length > 0 && all2.Length > 0)
             {
-                // Anatomical CMC opposition roll axis along the thumb proximal bone shaft (t0 -> t1)
-                // so the thumb pad & MCP/IP flexion plane aligns flush with curved Cow0/Cow100 breast domes!
+                // Mirror-symmetric anatomical CMC pronation roll axis along the thumb proximal bone shaft (t0 -> t1):
+                // Negate on Right hand (!isLeft) because an axial rotation vector is a pseudovector under Left/Right reflection,
+                // guaranteeing +rollDeg ALWAYS pronates the thumb pad naturally toward the breast on BOTH hands!
                 Vector3 rollAx0 = t0.InverseTransformPoint(t1.position);
                 if (rollAx0.sqrMagnitude > 1e-6f) rollAx0.Normalize();
                 else rollAx0 = Vector3.forward;
+                if (!isLeft) rollAx0 = -rollAx0;
+                Transform idxProx = PartnerAnimator.GetBoneTransform(isLeft ? HumanBodyBones.LeftIndexProximal : HumanBodyBones.RightIndexProximal);
 
-                float sBestSp = 0f, sBestRoll = 0f, sBestF0 = 6f, sBestF1 = 14f, sBestF2 = 12f;
+                float sBestSp = -24f, sBestRoll = 20f, sBestF0 = 28f, sBestF1 = 16f, sBestF2 = 18f;
                 float sBestCost = float.MaxValue;
 
                 float EvalThumbAllVertCost(
@@ -3881,33 +3874,35 @@ namespace VRGame.SoftBody
                     float fltT = Mathf.Max(0f, minTipOut - 0.0009f) * 54.0f + Mathf.Max(0f, nearTipOut - 0.0020f) * 30.0f;
                     float plugPen = Mathf.Max(0f, plugClrM - plugMinM) * 35.0f;
 
-                    // Smooth anatomical thumb curve prior (natural opposition + smooth arc without sharp kinks!)
-                    float hyperExtPen =
-                        Mathf.Max(0f, -f0 - 12f) * 0.00025f +
-                        Mathf.Max(0f, -f1 - 2f) * 0.00050f +
-                        Mathf.Max(0f, -f2 - 2f) * 0.00050f;
-                    float naturalPrior =
-                        Mathf.Abs(spDeg) * 0.000020f +
-                        Mathf.Abs(rollDeg) * 0.000020f +
-                        Mathf.Abs(f0 - 10f) * 0.000020f +
-                        Mathf.Abs(f1 - 18f) * 0.000020f +
-                        Mathf.Abs(f2 - 16f) * 0.000020f +
-                        Mathf.Abs(f2 - f1) * 0.000020f +
-                        hyperExtPen;
+                    // Natural V-web separation from Index knuckle (prevents mitten/karate-chop thumb tucked against IdxP!)
+                    float crowdPen = (t2 != null && idxProx != null)
+                        ? Mathf.Max(0f, 0.022f - Vector3.Distance(t2.position, idxProx.position)) * 22.0f
+                        : 0f;
 
-                    return pen0 + pen1 + pen2 + penT + flt0 + flt1 + flt2 + fltT + plugPen + naturalPrior;
+                    // Smooth natural outer-breast opposing V-grip prior (matching Variant 3 natural outer thumb hold, zero straight-MCP / bent-IP kink!)
+                    float couplingPen = Mathf.Max(0f, Mathf.Abs(f2 - f1) - 10f) * 0.0040f;
+                    float naturalPrior =
+                        Mathf.Abs(spDeg - (-25f)) * 0.000060f +
+                        Mathf.Abs(rollDeg - 22f) * 0.000045f +
+                        Mathf.Abs(f0 - 24f) * 0.000040f +
+                        Mathf.Abs(f1 - 20f) * 0.000050f +
+                        Mathf.Abs(f2 - 22f) * 0.000050f +
+                        couplingPen;
+
+                    return pen0 + pen1 + pen2 + penT + flt0 + flt1 + flt2 + fltT + plugPen + crowdPen + naturalPrior;
                 }
 
-                // Hierarchical DP 5D coarse grid: hoist t0 (30x speedup) & t1 (5x speedup) + expanded flexion reserve for arched palms!
-                for (int isp = 0; isp <= 6; isp++)
+                // Hierarchical DP 5D coarse grid strictly within natural opposing outer-breast V-grip anatomical cone:
+                //   sp=[-34..-16] (open V-web opposition), roll=[+4..+32] (pad pronation), f0=[+10..+42], f1=[+10..+36], f2=[+10..+38]
+                for (int isp = 0; isp <= 5; isp++)
                 {
-                    float spDeg = Mathf.Lerp(-42f, 42f, isp / 6f);
+                    float spDeg = Mathf.Lerp(-34f, -16f, isp / 5f);
                     for (int irl = 0; irl <= 4; irl++)
                     {
-                        float rollDeg = Mathf.Lerp(-16f, 68f, irl / 4f);
+                        float rollDeg = Mathf.Lerp(4f, 32f, irl / 4f);
                         for (int i0 = 0; i0 <= 5; i0++)
                         {
-                            float f0 = Mathf.Lerp(-18f, 68f, i0 / 5f);
+                            float f0 = Mathf.Lerp(10f, 42f, i0 / 5f);
                             t0.localRotation = qOpen0
                                 * Quaternion.AngleAxis(spDeg, spAx0)
                                 * Quaternion.AngleAxis(f0, ax0)
@@ -3917,9 +3912,9 @@ namespace VRGame.SoftBody
                             float cPen0 = Mathf.Max(0f, 0.0005f - cMin0) * 420.0f + Mathf.Max(0f, 0.0009f - cMin0) * 40.0f;
                             float cFlt0 = Mathf.Max(0f, cMin0 - 0.0014f) * 18.0f + Mathf.Max(0f, cNear0 - 0.0026f) * 10.0f;
 
-                            for (int i1 = 0; i1 <= 5; i1++)
+                            for (int i1 = 0; i1 <= 4; i1++)
                             {
-                                float f1 = Mathf.Lerp(-2f, 76f, i1 / 5f);
+                                float f1 = Mathf.Lerp(10f, 36f, i1 / 4f);
                                 t1.localRotation = qOpen1 * Quaternion.AngleAxis(f1, ax1);
                                 float cMin1 = EvalAllSkinContactBand(t1, all1, bAnchor, breastVerts, skinNormals, plugBaseW, plugTipW, plugRadM, out float cNear1, out float cP1);
                                 if (cMin1 < -0.004f) continue;
@@ -3928,7 +3923,7 @@ namespace VRGame.SoftBody
 
                                 for (int i2 = 0; i2 <= 4; i2++)
                                 {
-                                    float f2 = Mathf.Lerp(-2f, 70f, i2 / 4f);
+                                    float f2 = Mathf.Lerp(10f, 38f, i2 / 4f);
                                     if (t2 != null) t2.localRotation = qOpen2 * Quaternion.AngleAxis(f2, ax2);
                                     float cP2 = 999f, cPt = 999f;
                                     float cNear2 = cNear1;
@@ -3944,57 +3939,56 @@ namespace VRGame.SoftBody
                                     float cFlt2 = Mathf.Max(0f, cMin2 - 0.0009f) * 56.0f + Mathf.Max(0f, cNear2 - 0.0018f) * 30.0f;
                                     float cFltT = Mathf.Max(0f, cMinTip - 0.0009f) * 54.0f + Mathf.Max(0f, cNearTip - 0.0020f) * 30.0f;
                                     float cPlugPen = Mathf.Max(0f, plugClrM - cPlugM) * 35.0f;
-                                    float hyperExtPen =
-                                        Mathf.Max(0f, -f0 - 12f) * 0.00025f +
-                                        Mathf.Max(0f, -f1 - 2f) * 0.00050f +
-                                        Mathf.Max(0f, -f2 - 2f) * 0.00050f;
+                                    float crowdPen = (t2 != null && idxProx != null)
+                                        ? Mathf.Max(0f, 0.022f - Vector3.Distance(t2.position, idxProx.position)) * 22.0f
+                                        : 0f;
+                                    float couplingPen = Mathf.Max(0f, Mathf.Abs(f2 - f1) - 10f) * 0.0040f;
                                     float naturalPrior =
-                                        Mathf.Abs(spDeg) * 0.000020f +
-                                        Mathf.Abs(rollDeg) * 0.000020f +
-                                        Mathf.Abs(f0 - 10f) * 0.000020f +
-                                        Mathf.Abs(f1 - 18f) * 0.000020f +
-                                        Mathf.Abs(f2 - 16f) * 0.000020f +
-                                        Mathf.Abs(f2 - f1) * 0.000020f +
-                                        hyperExtPen;
-                                    float c = cPen0 + cPen1 + cPen2 + cPenT + cFlt0 + cFlt1 + cFlt2 + cFltT + cPlugPen + naturalPrior;
+                                        Mathf.Abs(spDeg - (-25f)) * 0.000060f +
+                                        Mathf.Abs(rollDeg - 22f) * 0.000045f +
+                                        Mathf.Abs(f0 - 24f) * 0.000040f +
+                                        Mathf.Abs(f1 - 20f) * 0.000050f +
+                                        Mathf.Abs(f2 - 22f) * 0.000050f +
+                                        couplingPen;
+                                    float c = cPen0 + cPen1 + cPen2 + cPenT + cFlt0 + cFlt1 + cFlt2 + cFltT + cPlugPen + crowdPen + naturalPrior;
                                     if (c < sBestCost) { sBestCost = c; sBestSp = spDeg; sBestRoll = rollDeg; sBestF0 = f0; sBestF1 = f1; sBestF2 = f2; }
                                 }
                             }
                         }
                     }
                 }
-                float[] sSpans = { 10.0f, 3.5f, 1.2f, 0.4f };
+                float[] sSpans = { 8.0f, 3.0f, 1.0f, 0.35f };
                 for (int s = 0; s < sSpans.Length; s++)
                 {
                     float h = sSpans[s];
                     float cs = sBestSp, cr = sBestRoll, c0 = sBestF0, c1 = sBestF1, c2 = sBestF2;
                     for (int k = -4; k <= 4; k++)
                     {
-                        float v = Mathf.Clamp(cs + k * (h / 4f), -48f, 48f);
+                        float v = Mathf.Clamp(cs + k * (h / 4f), -38f, -14f);
                         float c = EvalThumbAllVertCost(v, sBestRoll, sBestF0, sBestF1, sBestF2, out _, out _, out _, out _, out _, out _, out _, out _, out _);
                         if (c < sBestCost) { sBestCost = c; sBestSp = v; }
                     }
                     for (int k = -4; k <= 4; k++)
                     {
-                        float v = Mathf.Clamp(cr + k * (h / 4f), -24f, 76f);
+                        float v = Mathf.Clamp(cr + k * (h / 4f), 0f, 36f);
                         float c = EvalThumbAllVertCost(sBestSp, v, sBestF0, sBestF1, sBestF2, out _, out _, out _, out _, out _, out _, out _, out _, out _);
                         if (c < sBestCost) { sBestCost = c; sBestRoll = v; }
                     }
                     for (int k = -4; k <= 4; k++)
                     {
-                        float v = Mathf.Clamp(c0 + k * (h / 4f), -24f, 74f);
+                        float v = Mathf.Clamp(c0 + k * (h / 4f), 6f, 46f);
                         float c = EvalThumbAllVertCost(sBestSp, sBestRoll, v, sBestF1, sBestF2, out _, out _, out _, out _, out _, out _, out _, out _, out _);
                         if (c < sBestCost) { sBestCost = c; sBestF0 = v; }
                     }
                     for (int k = -4; k <= 4; k++)
                     {
-                        float v = Mathf.Clamp(c1 + k * (h / 4f), -4f, 80f);
+                        float v = Mathf.Clamp(c1 + k * (h / 4f), 8f, 40f);
                         float c = EvalThumbAllVertCost(sBestSp, sBestRoll, sBestF0, v, sBestF2, out _, out _, out _, out _, out _, out _, out _, out _, out _);
                         if (c < sBestCost) { sBestCost = c; sBestF1 = v; }
                     }
                     for (int k = -4; k <= 4; k++)
                     {
-                        float v = Mathf.Clamp(c2 + k * (h / 4f), -4f, 74f);
+                        float v = Mathf.Clamp(c2 + k * (h / 4f), 8f, 42f);
                         float c = EvalThumbAllVertCost(sBestSp, sBestRoll, sBestF0, sBestF1, v, out _, out _, out _, out _, out _, out _, out _, out _, out _);
                         if (c < sBestCost) { sBestCost = c; sBestF2 = v; }
                     }

@@ -387,12 +387,12 @@ namespace VRGame.Editor.PipelineTools
                             var thrustCfg = KneelingStraddlePartnerSolver.HipThrustConfig.Default;
                             thrustCfg.PelvisThrustTiltDeg = 10.0f;
                             var grabCfg = KneelingStraddlePartnerSolver.BreastGrabConfig.Default;
-                            // Open armpits outward-upward + flush tangent palm & ALL 5 fingers wrapped across live runtime upper-outer breast dome (clear above ribcage wall!)
-                            grabCfg.PalmDirOut = 0.62f;
-                            grabCfg.PalmDirUp = 0.92f;
+                            // Outer-side breast hold ("胸の外側を持つ") across ALL 3 variants matching Variant 3 (PlusXL) outer-cupping posture & natural opposing V-thumb!
+                            grabCfg.PalmDirOut = 0.84f;
+                            grabCfg.PalmDirUp = 0.58f;
                             grabCfg.PalmDirBack = -0.22f;
-                            grabCfg.FingerDirInwardBias = 0.55f;
-                            grabCfg.FingerDirDownBias = 0.42f;
+                            grabCfg.FingerDirInwardBias = 0.50f;
+                            grabCfg.FingerDirDownBias = 0.50f;
                             grabCfg.ElbowOutBias = 1.00f;
                             grabCfg.ElbowUpBias = 0.55f;
                             grabCfg.ElbowBackBias = -0.45f;
@@ -400,18 +400,18 @@ namespace VRGame.Editor.PipelineTools
                             thrustCfg.HalfHipZMeters = 0.036f;
                             if (isCow0)
                             {
-                                grabCfg.PalmDirOut = 0.62f;
-                                grabCfg.PalmDirUp = 0.92f;
-                                grabCfg.PalmDirBack = -0.20f;
-                                grabCfg.FingerDirInwardBias = 0.55f;
-                                grabCfg.FingerDirDownBias = 0.42f;
+                                grabCfg.PalmDirOut = 0.84f;
+                                grabCfg.PalmDirUp = 0.58f;
+                                grabCfg.PalmDirBack = -0.22f;
+                                grabCfg.FingerDirInwardBias = 0.50f;
+                                grabCfg.FingerDirDownBias = 0.50f;
                                 thrustCfg.HalfHipZMeters = 0.022f;
                             }
                             else if (isPlusXL)
                             {
                                 grabCfg.PalmDirOut = 0.84f;
                                 grabCfg.PalmDirUp = 0.58f;
-                                grabCfg.PalmDirBack = -0.34f;
+                                grabCfg.PalmDirBack = -0.18f;
                                 grabCfg.FingerDirInwardBias = 0.50f;
                                 grabCfg.FingerDirDownBias = 0.52f;
                                 thrustCfg.HalfHipZMeters = 0.038f;
@@ -530,14 +530,18 @@ namespace VRGame.Editor.PipelineTools
                             float m2FngMinSignedMm = Mathf.Min(midGrabDiag.LeftFingerMinSignedMm, midGrabDiag.RightFingerMinSignedMm);
                             float m2ThmGapMaxMm = Mathf.Max(midGrabDiag.LeftThumbGapMm, midGrabDiag.RightThumbGapMm);
                             float m2ThmMinSignedMm = Mathf.Min(midGrabDiag.LeftThumbMinSignedMm, midGrabDiag.RightThumbMinSignedMm);
-                            if (diagnoseOnly)
                             {
                                 Transform cLH = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.LeftHand);
+                                Transform cIdxP = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.LeftIndexProximal);
                                 Transform cIdxD = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.LeftIndexDistal);
+                                Transform cThmP = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.LeftThumbProximal);
+                                Transform cThmD = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.LeftThumbDistal);
+                                Vector3 cThmDir = (cThmP != null && cThmD != null && (cThmD.position - cThmP.position).sqrMagnitude > 1e-6f)
+                                    ? (cThmD.position - cThmP.position).normalized : Vector3.zero;
                                 var stNow = anim.GetCurrentAnimatorStateInfo(0);
                                 var hL = sb.GetExternalBreastHold(true);
                                 Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                                    "SUPINE_GRAB_FLUSH[{0}]: stHash={15} ph={16:F3} holdW={19:F2} holdLift={20:F4} Chest={17} bL={18} bLLoc={21} bLRot={22} LHand=({9:F3},{10:F3},{11:F3}) IdxD=({12:F3},{13:F3},{14:F3}) PalmL={1:+0.0;-0.0}mm PalmR={2:+0.0;-0.0}mm PalmMinSd={24:+0.0;-0.0}mm FngMaxL={3:+0.0;-0.0}mm FngMaxR={4:+0.0;-0.0}mm FngMinSd={25:+0.0;-0.0}mm ThmL={5:+0.0;-0.0}mm ThmR={6:+0.0;-0.0}mm ThmMinSd={23:+0.0;-0.0}mm PlugClr={7:F1}mm | L: {8}",
+                                    "SUPINE_GRAB_FLUSH[{0}]: stHash={15} ph={16:F3} holdW={19:F2} holdLift={20:F4} Chest={17} bL={18} bLLoc={21} bLRot={22} LHand=({9:F3},{10:F3},{11:F3}) IdxP={26} IdxD=({12:F3},{13:F3},{14:F3}) ThmD={27} ThmDir={28} PalmL={1:+0.0;-0.0}mm PalmR={2:+0.0;-0.0}mm PalmMinSd={24:+0.0;-0.0}mm FngMaxL={3:+0.0;-0.0}mm FngMaxR={4:+0.0;-0.0}mm FngMinSd={25:+0.0;-0.0}mm ThmL={5:+0.0;-0.0}mm ThmR={6:+0.0;-0.0}mm ThmMinSd={23:+0.0;-0.0}mm PlugClr={7:F1}mm | L: {8} | R: {29}",
                                     vTag, midGrabDiag.LeftPalmGapMm, midGrabDiag.RightPalmGapMm,
                                     midGrabDiag.LeftFingerMaxGapMm, midGrabDiag.RightFingerMaxGapMm,
                                     midGrabDiag.LeftThumbGapMm, midGrabDiag.RightThumbGapMm,
@@ -550,7 +554,11 @@ namespace VRGame.Editor.PipelineTools
                                     hL.weight, hL.liftMeters,
                                     sb.breastLeft != null ? sb.breastLeft.localPosition.ToString("F4") : "null",
                                     sb.breastLeft != null ? sb.breastLeft.localRotation.eulerAngles.ToString("F1") : "null",
-                                    m2ThmMinSignedMm, m2PalmMinSignedMm, m2FngMinSignedMm));
+                                    m2ThmMinSignedMm, m2PalmMinSignedMm, m2FngMinSignedMm,
+                                    cIdxP != null ? cIdxP.position.ToString("F3") : "null",
+                                    cThmD != null ? cThmD.position.ToString("F3") : "null",
+                                    cThmDir.ToString("F3"),
+                                    midGrabDiag.RightFingerSummary));
                             }
                             var handLockSnap = solver.CaptureBreastLockedHandSnapshot(sb);
 
@@ -1121,12 +1129,20 @@ namespace VRGame.Editor.PipelineTools
 
                                         if (f == 0)
                                         {
+                                            Transform tThmP = pAnim.GetBoneTransform(HumanBodyBones.LeftThumbProximal);
+                                            Transform tThmI = pAnim.GetBoneTransform(HumanBodyBones.LeftThumbIntermediate);
+                                            Transform tThmD = pAnim.GetBoneTransform(HumanBodyBones.LeftThumbDistal);
+                                            Transform tIdxP = pAnim.GetBoneTransform(HumanBodyBones.LeftIndexProximal);
                                             Transform tIdxD = pAnim.GetBoneTransform(HumanBodyBones.LeftIndexDistal);
+                                            Transform tLitP = pAnim.GetBoneTransform(HumanBodyBones.LeftLittleProximal);
+                                            Transform tLitD = pAnim.GetBoneTransform(HumanBodyBones.LeftLittleDistal);
+                                            Vector3 thmDirW = (tThmP != null && tThmD != null && (tThmD.position - tThmP.position).sqrMagnitude > 1e-6f)
+                                                ? (tThmD.position - tThmP.position).normalized : Vector3.zero;
                                             var stRt = anim.GetCurrentAnimatorStateInfo(0);
                                             var hRt = ctrl.GetExternalBreastHold(true);
                                             var sbLog = new System.Text.StringBuilder();
                                             sbLog.AppendFormat(CultureInfo.InvariantCulture,
-                                                "SUPINE_RT_FINGER_AUDIT[v{0} m2]: stHash={13} ph={14:F3} holdW={17:F2} holdLift={18:F4} Chest={15} bL={16} bLLoc={19} bLRot={20} LiveBBox(X=[{1:F3}..{2:F3}],Y=[{3:F3}..{4:F3}],Z=[{5:F3}..{6:F3}]) LHand=({7:F3},{8:F3},{9:F3}) IdxD=({10:F3},{11:F3},{12:F3}) PalmMinSd={21:+0.0;-0.0}mm | ",
+                                                "SUPINE_RT_FINGER_AUDIT[v{0} m2]: stHash={13} ph={14:F3} holdW={17:F2} holdLift={18:F4} Chest={15} bL={16} bLLoc={19} bLRot={20} LiveBBox(X=[{1:F3}..{2:F3}],Y=[{3:F3}..{4:F3}],Z=[{5:F3}..{6:F3}]) LHand=({7:F3},{8:F3},{9:F3}) IdxP={22} IdxD=({10:F3},{11:F3},{12:F3}) LitP={23} LitD={24} ThmP={25} ThmI={26} ThmD={27} ThmDir={28} PalmMinSd={21:+0.0;-0.0}mm | ",
                                                 vIdx, lbMin.x, lbMax.x, lbMin.y, lbMax.y, lbMin.z, lbMax.z,
                                                 pLHand != null ? pLHand.position.x : 0f, pLHand != null ? pLHand.position.y : 0f, pLHand != null ? pLHand.position.z : 0f,
                                                 tIdxD != null ? tIdxD.position.x : 0f, tIdxD != null ? tIdxD.position.y : 0f, tIdxD != null ? tIdxD.position.z : 0f,
@@ -1136,7 +1152,14 @@ namespace VRGame.Editor.PipelineTools
                                                 hRt.weight, hRt.liftMeters,
                                                 ctrl.breastLeft != null ? ctrl.breastLeft.localPosition.ToString("F4") : "null",
                                                 ctrl.breastLeft != null ? ctrl.breastLeft.localRotation.eulerAngles.ToString("F1") : "null",
-                                                framePalmMinMm);
+                                                framePalmMinMm,
+                                                tIdxP != null ? tIdxP.position.ToString("F3") : "null",
+                                                tLitP != null ? tLitP.position.ToString("F3") : "null",
+                                                tLitD != null ? tLitD.position.ToString("F3") : "null",
+                                                tThmP != null ? tThmP.position.ToString("F3") : "null",
+                                                tThmI != null ? tThmI.position.ToString("F3") : "null",
+                                                tThmD != null ? tThmD.position.ToString("F3") : "null",
+                                                thmDirW.ToString("F3"));
                                             for (int fi = 0; fi < 5; fi++)
                                             {
                                                 sbLog.AppendFormat(CultureInfo.InvariantCulture,
