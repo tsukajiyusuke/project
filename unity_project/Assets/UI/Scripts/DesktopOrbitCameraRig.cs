@@ -26,6 +26,12 @@ namespace VRGame.UI
         [SerializeField] private Vector3 focusOffset = new Vector3(0f, 0.85f, 0f);
         [SerializeField] private DesktopCameraMode initialMode = DesktopCameraMode.FirstPersonPartnerEye;
 
+        [Header("Menu & PC Shortcut Integration")]
+        [SerializeField] private SettingsMenuController settingsMenu;
+        [SerializeField] private SettingsMenuInputAndPlacement settingsMenuInput;
+        [Tooltip("BPM change per mouse wheel notch when SettingsMenuUI is closed on PC.")]
+        [Range(1f, 20f)] [SerializeField] private float mouseWheelBpmStep = 5f;
+
         [Header("First-Person Partner Eye Settings")]
         [SerializeField] private float defaultFirstPersonFov = 58f;
         [SerializeField] private float minFirstPersonFov = 15f;
@@ -85,6 +91,7 @@ namespace VRGame.UI
             if (targetCamera == null)
                 targetCamera = Camera.main;
 
+            ResolveMenuReferences();
             CacheTrackedPoseDrivers();
             SyncTrackedPoseDrivers();
             ResetView();
@@ -104,9 +111,35 @@ namespace VRGame.UI
             if (!_initialized)
                 ResetView();
 
-            HandleKeyboardPresets();
-            HandleMouseInput();
+            if (settingsMenu == null || settingsMenuInput == null)
+                ResolveMenuReferences();
+
+            // Strictly block ALL PC camera movement/look, wheel speed, and E/Q/Shift+E/Q shortcuts while menu is open!
+            if (!IsSettingsMenuOpen())
+            {
+                HandleKeyboardPresets();
+                HandlePcShortcuts();
+                HandleMouseInput();
+            }
+
             ApplyCameraTransform();
+        }
+
+        public bool IsSettingsMenuOpen()
+        {
+            if (settingsMenuInput == null && settingsMenu != null)
+                settingsMenuInput = settingsMenu.GetComponent<SettingsMenuInputAndPlacement>();
+            return settingsMenuInput != null && settingsMenuInput.IsOpen;
+        }
+
+        private void ResolveMenuReferences()
+        {
+            if (settingsMenu == null)
+                settingsMenu = FindFirstObjectByType<SettingsMenuController>(FindObjectsInactive.Include);
+            if (settingsMenuInput == null && settingsMenu != null)
+                settingsMenuInput = settingsMenu.GetComponent<SettingsMenuInputAndPlacement>();
+            if (settingsMenuInput == null)
+                settingsMenuInput = FindFirstObjectByType<SettingsMenuInputAndPlacement>(FindObjectsInactive.Include);
         }
 
         public void ResetView()
@@ -228,10 +261,120 @@ namespace VRGame.UI
             }
         }
 
+        private void HandlePcShortcuts()
+        {
+            Keyboard kb = Keyboard.current;
+            if (kb == null) return;
+
+            bool shiftHeld = kb.leftShiftKey.isPressed || kb.rightShiftKey.isPressed;
+            if (kb.eKey.wasPressedThisFrame)
+            {
+                HandlePcShortcutKey(isEKey: true, shiftHeld: shiftHeld);
+            }
+            else if (kb.qKey.wasPressedThisFrame)
+            {
+                HandlePcShortcutKey(isEKey: false, shiftHeld: shiftHeld);
+            }
+        }
+
+        /// <summary>
+        /// PC keyboard motion/scene circular shortcuts (blocked while SettingsMenuUI is open or locked):
+        /// - E: next motion (+1, wraps last -> first)
+        /// - Q: previous motion (-1, wraps first -> last)
+        /// - Shift + E: next scene (+1, wraps last -> first, with blackout fade)
+        /// - Shift + Q: previous scene (-1, wraps first -> last, with blackout fade)
+        /// </summary>
+        public bool HandlePcShortcutKey(bool isEKey, bool shiftHeld)
+        {
+            if (IsSettingsMenuOpen())
+                return false;
+            if (settingsMenu == null)
+                ResolveMenuReferences();
+            if (settingsMenu == null)
+                return false;
+
+            int delta = isEKey ? +1 : -1;
+            return shiftHeld
+                ? settingsMenu.StepActiveSceneWrapped(delta)
+                : settingsMenu.StepActiveMotionSlotWrapped(delta);
+        }
+
+        /// <summary>
+        /// PC mouse wheel BPM speed adjustment (blocked while SettingsMenuUI is open or speed is locked).
+        /// Scroll UP -> faster BPM, Scroll DOWN -> slower BPM.
+        /// </summary>
+        public bool HandlePcScrollBpm(float scrollY)
+        {
+            if (IsSettingsMenuOpen())
+                return false;
+            if (Mathf.Abs(scrollY) < 1e-4f)
+                return false;
+            if (settingsMenu == null)
+                ResolveMenuReferences();
+            if (settingsMenu == null || settingsMenu.IsManualControlLocked)
+                return false;
+
+            float minBpm = settingsMenu.Catalog != null ? settingsMenu.Catalog.minBpm : 0f;
+            float maxBpm = settingsMenu.Catalog != null ? settingsMenu.Catalog.maxBpm : 140f;
+            float step = Mathf.Sign(scrollY) * Mathf.Max(1f, mouseWheelBpmStep);
+            float nextBpm = Mathf.Clamp(settingsMenu.CurrentBpm + step, minBpm, maxBpm);
+            if (Mathf.Abs(nextBpm - settingsMenu.CurrentBpm) < 1e-4f)
+                return false;
+
+            settingsMenu.SetBpm(nextBpm);
+            return true;
+        }
+
+        public bool ApplyPcRightDragLookForTesting(Vector2 delta)
+        {
+            if (IsSettingsMenuOpen())
+                return false;
+
+            if (_mode == DesktopCameraMode.FirstPersonPartnerEye && _hasFirstPersonPose)
+            {
+                _fpYawOffsetDeg = Mathf.Clamp(_fpYawOffsetDeg + delta.x * firstPersonLookSensitivity, -firstPersonMaxYawOffsetDeg, firstPersonMaxYawOffsetDeg);
+                _fpPitchOffsetDeg = Mathf.Clamp(_fpPitchOffsetDeg - delta.y * firstPersonLookSensitivity, -firstPersonMaxPitchDeg, firstPersonMaxPitchDeg);
+            }
+            else
+            {
+                _yawDeg += delta.x * orbitSensitivity;
+                _pitchDeg = Mathf.Clamp(_pitchDeg - delta.y * orbitSensitivity, minPitchDeg, maxPitchDeg);
+            }
+            return true;
+        }
+
+        public bool ApplyPcWasdStepForTesting(Vector3 moveLocal, float dt)
+        {
+            if (IsSettingsMenuOpen() || moveLocal.sqrMagnitude < 1e-4f || dt <= 0f)
+                return false;
+
+            bool isFirstPerson = _mode == DesktopCameraMode.FirstPersonPartnerEye && _hasFirstPersonPose;
+            Quaternion rot = isFirstPerson ? ComputeFirstPersonRotation() : Quaternion.Euler(_pitchDeg, _yawDeg, 0f);
+            Vector3 deltaW = (rot * moveLocal.normalized) * (keyMoveSpeed * Mathf.Clamp(dt, 0f, 0.05f));
+            if (isFirstPerson)
+            {
+                _fpPosOffset += deltaW;
+                if (_fpPosOffset.sqrMagnitude > firstPersonMaxPanRadius * firstPersonMaxPanRadius)
+                    _fpPosOffset = _fpPosOffset.normalized * firstPersonMaxPanRadius;
+            }
+            else
+            {
+                _panOffset += deltaW;
+            }
+            return true;
+        }
+
         private void HandleMouseInput()
         {
+            if (IsSettingsMenuOpen())
+                return;
+
             Mouse mouse = Mouse.current;
-            if (mouse == null) return;
+            if (mouse == null)
+            {
+                ApplyKeyboardPan(isFirstPerson: _mode == DesktopCameraMode.FirstPersonPartnerEye && _hasFirstPersonPose);
+                return;
+            }
 
             Vector2 delta = mouse.delta.ReadValue();
             bool shiftHeld = Keyboard.current != null &&
@@ -261,7 +404,7 @@ namespace VRGame.UI
                 ApplyKeyboardPan(isFirstPerson: true);
 
                 if (!Mathf.Approximately(scrollY, 0f) && !overUi)
-                    _fpFov = Mathf.Clamp(_fpFov - scrollY * firstPersonFovZoomSensitivity, minFirstPersonFov, maxFirstPersonFov);
+                    HandlePcScrollBpm(scrollY);
             }
             else
             {
@@ -283,12 +426,14 @@ namespace VRGame.UI
                 ApplyKeyboardPan(isFirstPerson: false);
 
                 if (!Mathf.Approximately(scrollY, 0f) && !overUi)
-                    _distance = Mathf.Clamp(_distance - scrollY * zoomSensitivity, minDistance, maxDistance);
+                    HandlePcScrollBpm(scrollY);
             }
         }
 
         private void ApplyKeyboardPan(bool isFirstPerson)
         {
+            if (IsSettingsMenuOpen())
+                return;
             Keyboard kb = Keyboard.current;
             if (kb == null) return;
             Vector3 moveLocal = Vector3.zero;
@@ -296,8 +441,7 @@ namespace VRGame.UI
             if (kb.sKey.isPressed) moveLocal.z -= 1f;
             if (kb.dKey.isPressed) moveLocal.x += 1f;
             if (kb.aKey.isPressed) moveLocal.x -= 1f;
-            if (kb.eKey.isPressed) moveLocal.y += 1f;
-            if (kb.qKey.isPressed) moveLocal.y -= 1f;
+            // E / Q are dedicated to PC motion/scene circular cycling (Shift+E / Shift+Q for scene).
             if (moveLocal.sqrMagnitude < 1e-4f) return;
 
             float dt = Mathf.Clamp(Time.unscaledDeltaTime, 0f, 0.05f);
@@ -367,6 +511,16 @@ namespace VRGame.UI
 
         private void SyncTrackedPoseDrivers()
         {
+            // NEVER override targetCamera.stereoTargetEye (keep StereoTargetEyeMask.Both so Virtual Desktop /
+            // Quest Link / SteamVR OpenXR switches into VR seamlessly on startup!).
+            // Only keep TunnelingVignette disabled so PC & VR views are never blacked out.
+            if (targetCamera != null)
+            {
+                Transform vignette = targetCamera.transform.Find("TunnelingVignette");
+                if (vignette != null && vignette.gameObject.activeSelf)
+                    vignette.gameObject.SetActive(false);
+            }
+
             if (_trackedPoseDrivers == null || _trackedPoseDrivers.Length == 0) return;
             bool vrActive = XRSettings.isDeviceActive;
             for (int i = 0; i < _trackedPoseDrivers.Length; i++)
@@ -395,6 +549,12 @@ namespace VRGame.UI
             minPitchDeg = -88f;
             maxPitchDeg = 89f;
             initialMode = DesktopCameraMode.FirstPersonPartnerEye;
+        }
+
+        public void EditorBindMenuReferences(SettingsMenuController menu, SettingsMenuInputAndPlacement menuInput)
+        {
+            settingsMenu = menu;
+            settingsMenuInput = menuInput;
         }
 #endif
     }

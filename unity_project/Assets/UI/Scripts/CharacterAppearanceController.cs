@@ -148,21 +148,21 @@ namespace VRGame.UI
         [SerializeField] private float chipRowSpacingPx = 8f;
 
         [Header("Visual Theme (Matches SettingsMenuController)")]
-        [SerializeField] private Color slotActiveBg = new Color(0.17f, 0.16f, 0.13f, 0.96f);
-        [SerializeField] private Color slotInactiveBg = new Color(0.165f, 0.165f, 0.180f, 0.88f);
-        [SerializeField] private Color slotEmptyBg = new Color(0.105f, 0.108f, 0.120f, 0.48f);
-        [SerializeField] private Color slotActiveBorder = new Color(0.89f, 0.78f, 0.49f, 0.98f);
-        [SerializeField] private Color slotInactiveBorder = new Color(0.37f, 0.37f, 0.40f, 0.50f);
-        [SerializeField] private Color slotEmptyBorder = new Color(0.33f, 0.33f, 0.36f, 0.28f);
-        [SerializeField] private Color slotActiveText = new Color(0.95f, 0.87f, 0.61f, 1f);
-        [SerializeField] private Color slotInactiveText = new Color(0.87f, 0.87f, 0.90f, 1f);
+        [SerializeField] private Color slotActiveBg = new Color(0.185f, 0.168f, 0.125f, 1.00f);
+        [SerializeField] private Color slotInactiveBg = new Color(0.145f, 0.148f, 0.165f, 0.985f);
+        [SerializeField] private Color slotEmptyBg = new Color(0.105f, 0.108f, 0.120f, 0.92f);
+        [SerializeField] private Color slotActiveBorder = new Color(0.91f, 0.80f, 0.51f, 1.00f);
+        [SerializeField] private Color slotInactiveBorder = new Color(0.40f, 0.40f, 0.44f, 0.62f);
+        [SerializeField] private Color slotEmptyBorder = new Color(0.33f, 0.33f, 0.36f, 0.40f);
+        [SerializeField] private Color slotActiveText = new Color(0.97f, 0.89f, 0.63f, 1f);
+        [SerializeField] private Color slotInactiveText = new Color(0.92f, 0.92f, 0.95f, 1f);
 
-        [SerializeField] private Color chipActiveBg = new Color(0.17f, 0.16f, 0.12f, 0.94f);
-        [SerializeField] private Color chipOffBg = new Color(0.155f, 0.158f, 0.172f, 0.86f);
-        [SerializeField] private Color chipActiveBorder = new Color(0.89f, 0.78f, 0.49f, 0.96f);
-        [SerializeField] private Color chipOffBorder = new Color(0.40f, 0.40f, 0.44f, 0.46f);
-        [SerializeField] private Color chipActiveText = new Color(0.96f, 0.88f, 0.62f, 1f);
-        [SerializeField] private Color chipOffText = new Color(0.82f, 0.82f, 0.86f, 1f);
+        [SerializeField] private Color chipActiveBg = new Color(0.185f, 0.168f, 0.125f, 1.00f);
+        [SerializeField] private Color chipOffBg = new Color(0.145f, 0.148f, 0.165f, 0.98f);
+        [SerializeField] private Color chipActiveBorder = new Color(0.91f, 0.80f, 0.51f, 1.00f);
+        [SerializeField] private Color chipOffBorder = new Color(0.40f, 0.40f, 0.44f, 0.56f);
+        [SerializeField] private Color chipActiveText = new Color(0.97f, 0.89f, 0.63f, 1f);
+        [SerializeField] private Color chipOffText = new Color(0.88f, 0.88f, 0.92f, 1f);
 
         private static readonly MilltinaNoBraBodyShape[] VariantOrder =
         {

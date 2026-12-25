@@ -350,7 +350,7 @@ namespace VRGame.Editor.PipelineTools
             Image cardFill = colorCardGo.AddComponent<Image>();
             cardFill.sprite = sprites.panelFill;
             cardFill.type = Image.Type.Sliced;
-            cardFill.color = new Color(0.118f, 0.120f, 0.132f, 0.90f);
+            cardFill.color = new Color(0.112f, 0.115f, 0.128f, 0.985f);
             cardFill.raycastTarget = false;
 
             GameObject cardBdrGo = CreateRect("CardBorder", colorCardGo.transform);
@@ -373,7 +373,7 @@ namespace VRGame.Editor.PipelineTools
             Image segBarBg = segBarGo.AddComponent<Image>();
             segBarBg.sprite = sprites.buttonFill;
             segBarBg.type = Image.Type.Sliced;
-            segBarBg.color = new Color(0.082f, 0.084f, 0.094f, 0.92f);
+            segBarBg.color = new Color(0.078f, 0.080f, 0.092f, 0.985f);
             segBarBg.raycastTarget = false;
 
             GameObject segBarBdrGo = CreateRect("Border", segBarGo.transform);
@@ -669,7 +669,7 @@ namespace VRGame.Editor.PipelineTools
                 Image bg = slotGo.AddComponent<Image>();
                 bg.sprite = sprites.buttonFill;
                 bg.type = Image.Type.Sliced;
-                bg.color = populated ? (i == 0 ? ColBtnActiveFill : ColBtnInactiveFill) : new Color(0.105f, 0.108f, 0.120f, 0.48f);
+                bg.color = populated ? (i == 0 ? ColBtnActiveFill : ColBtnInactiveFill) : new Color(0.105f, 0.108f, 0.120f, 0.92f);
 
                 Button btn = slotGo.AddComponent<Button>();
                 ConfigureButtonTransition(btn);
@@ -762,7 +762,7 @@ namespace VRGame.Editor.PipelineTools
                 Image bg = chipGo.AddComponent<Image>();
                 bg.sprite = sprites.chipFill;
                 bg.type = Image.Type.Sliced;
-                bg.color = new Color(0.135f, 0.138f, 0.150f, 0.56f);
+                bg.color = new Color(0.135f, 0.138f, 0.150f, 0.96f);
 
                 Button btn = chipGo.AddComponent<Button>();
                 ConfigureButtonTransition(btn);

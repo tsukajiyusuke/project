@@ -255,7 +255,7 @@ namespace VRGame.Editor.PipelineTools
             Image badgeBg = badgeGo.AddComponent<Image>();
             badgeBg.sprite = sprites.chipFill;
             badgeBg.type = Image.Type.Sliced;
-            badgeBg.color = new Color(0.24f, 0.19f, 0.10f, 0.92f);
+            badgeBg.color = new Color(0.24f, 0.19f, 0.10f, 0.985f);
             badgeBg.raycastTarget = false;
 
             GameObject badgeBdrGo = CreateRect("Border", badgeGo.transform);
@@ -360,7 +360,7 @@ namespace VRGame.Editor.PipelineTools
             Image addBg = addBtnGo.AddComponent<Image>();
             addBg.sprite = sprites.buttonFill;
             addBg.type = Image.Type.Sliced;
-            addBg.color = new Color(0.11f, 0.11f, 0.125f, 0.56f);
+            addBg.color = new Color(0.11f, 0.11f, 0.125f, 0.96f);
 
             Button addBtn = addBtnGo.AddComponent<Button>();
             ConfigureButtonTransition(addBtn);
@@ -424,7 +424,7 @@ namespace VRGame.Editor.PipelineTools
             Image cardFill = cardGo.AddComponent<Image>();
             cardFill.sprite = sprites.panelFill;
             cardFill.type = Image.Type.Sliced;
-            cardFill.color = new Color(0.110f, 0.112f, 0.124f, 0.90f);
+            cardFill.color = new Color(0.105f, 0.108f, 0.120f, 0.985f);
             cardFill.raycastTarget = false;
 
             GameObject cardBdrGo = CreateRect("Border", cardGo.transform);
@@ -572,7 +572,7 @@ namespace VRGame.Editor.PipelineTools
             Image graphBoxBg = graphBoxGo.AddComponent<Image>();
             graphBoxBg.sprite = sprites.buttonFill;
             graphBoxBg.type = Image.Type.Sliced;
-            graphBoxBg.color = new Color(0.082f, 0.084f, 0.094f, 0.96f);
+            graphBoxBg.color = new Color(0.078f, 0.080f, 0.092f, 0.99f);
             graphBoxBg.raycastTarget = false;
 
             GameObject graphBoxBdrGo = CreateRect("Border", graphBoxGo.transform);
@@ -624,7 +624,7 @@ namespace VRGame.Editor.PipelineTools
             Image decelBarBg = decelBarGo.AddComponent<Image>();
             decelBarBg.sprite = sprites.buttonFill;
             decelBarBg.type = Image.Type.Sliced;
-            decelBarBg.color = new Color(0.138f, 0.140f, 0.152f, 0.80f);
+            decelBarBg.color = new Color(0.135f, 0.138f, 0.152f, 0.98f);
             decelBarBg.raycastTarget = false;
 
             GameObject decelBarBdrGo = CreateRect("Border", decelBarGo.transform);
@@ -1062,7 +1062,7 @@ namespace VRGame.Editor.PipelineTools
             StretchFull(popupRootGo.GetComponent<RectTransform>());
 
             Image backdropImg = popupRootGo.AddComponent<Image>();
-            backdropImg.color = new Color(0.02f, 0.02f, 0.03f, 0.68f);
+            backdropImg.color = new Color(0.02f, 0.02f, 0.03f, 0.84f);
             backdropImg.raycastTarget = true;
 
             backdropBtn = popupRootGo.AddComponent<Button>();
@@ -1079,7 +1079,7 @@ namespace VRGame.Editor.PipelineTools
             Image modalFill = modalGo.AddComponent<Image>();
             modalFill.sprite = sprites.panelFill;
             modalFill.type = Image.Type.Sliced;
-            modalFill.color = new Color(0.095f, 0.096f, 0.108f, 0.98f);
+            modalFill.color = new Color(0.085f, 0.088f, 0.100f, 0.995f);
             modalFill.raycastTarget = true; // Block click-through onto backdrop
 
             GameObject modalBdrGo = CreateRect("Border", modalGo.transform);

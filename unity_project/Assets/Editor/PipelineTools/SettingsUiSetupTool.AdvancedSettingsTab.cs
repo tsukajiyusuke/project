@@ -19,7 +19,7 @@ namespace VRGame.Editor.PipelineTools
         private static readonly string[] BrightnessStageLabels = { "1", "2", "3", "4" };
         private static readonly string[] QualityStageLabels = { "低", "中", "高", "最高" };
 
-        private static readonly Color ColAdvSectionFill = new Color(0.065f, 0.065f, 0.075f, 0.62f);
+        private static readonly Color ColAdvSectionFill = new Color(0.095f, 0.098f, 0.112f, 0.98f);
         private static readonly Color ColAdvSectionBorder = new Color(1f, 1f, 1f, 0.07f);
         private static readonly Color ColSliderTrackDark = new Color(0.16f, 0.16f, 0.18f, 0.96f);
         private static readonly Color ColSliderFillGold = new Color(0.92f, 0.81f, 0.51f, 0.98f);
@@ -423,7 +423,7 @@ namespace VRGame.Editor.PipelineTools
             StretchFull(modalOverlayGo.GetComponent<RectTransform>());
 
             Image backdropImg = modalOverlayGo.AddComponent<Image>();
-            backdropImg.color = new Color(0f, 0f, 0f, 0.56f);
+            backdropImg.color = new Color(0f, 0f, 0f, 0.84f);
             backdropImg.raycastTarget = true;
 
             Button backdropBtn = modalOverlayGo.AddComponent<Button>();
@@ -440,7 +440,7 @@ namespace VRGame.Editor.PipelineTools
             Image dialogBg = dialogGo.AddComponent<Image>();
             dialogBg.sprite = sprites.panelFill;
             dialogBg.type = Image.Type.Sliced;
-            dialogBg.color = new Color(0.075f, 0.075f, 0.085f, 0.985f);
+            dialogBg.color = new Color(0.075f, 0.075f, 0.085f, 0.995f);
             dialogBg.raycastTarget = true;
 
             GameObject dialogBdrGo = CreateRect("Border", dialogGo.transform);

@@ -52,24 +52,24 @@ namespace VRGame.Editor.PipelineTools
             "詳細設定"
         };
 
-        // Dark frosted glass + warm champagne gold palette
-        private static readonly Color ColPanelFill = new Color(0.085f, 0.085f, 0.095f, 0.92f);
-        private static readonly Color ColPanelBorder = new Color(0.48f, 0.48f, 0.52f, 0.42f);
-        private static readonly Color ColTabContainerFill = new Color(0.055f, 0.055f, 0.065f, 0.72f);
-        private static readonly Color ColTabContainerBorder = new Color(0.36f, 0.36f, 0.40f, 0.30f);
-        private static readonly Color ColDivider = new Color(1f, 1f, 1f, 0.12f);
-        private static readonly Color ColHeaderText = new Color(0.93f, 0.93f, 0.95f, 1f);
-        private static readonly Color ColSubtleText = new Color(0.68f, 0.68f, 0.72f, 1f);
-        private static readonly Color ColGoldText = new Color(0.95f, 0.87f, 0.61f, 1f);
-        private static readonly Color ColGoldBorder = new Color(0.89f, 0.78f, 0.49f, 0.98f);
-        private static readonly Color ColBtnInactiveFill = new Color(0.165f, 0.165f, 0.180f, 0.88f);
-        private static readonly Color ColBtnInactiveBorder = new Color(0.37f, 0.37f, 0.40f, 0.50f);
-        private static readonly Color ColBtnActiveFill = new Color(0.17f, 0.16f, 0.13f, 0.96f);
-        private static readonly Color ColFooterFill = new Color(0.05f, 0.05f, 0.06f, 0.42f);
-        private static readonly Color ColBadgeFill = new Color(0.78f, 0.78f, 0.82f, 0.90f);
-        private static readonly Color ColBadgeText = new Color(0.10f, 0.10f, 0.12f, 1f);
-        private static readonly Color ColResetFill = new Color(0.16f, 0.16f, 0.175f, 0.92f);
-        private static readonly Color ColResetBorder = new Color(0.42f, 0.42f, 0.46f, 0.55f);
+        // High-contrast deep obsidian + warm champagne gold palette (near-solid background, 100% opaque text)
+        private static readonly Color ColPanelFill = new Color(0.068f, 0.070f, 0.082f, 0.995f);
+        private static readonly Color ColPanelBorder = new Color(0.52f, 0.52f, 0.58f, 0.62f);
+        private static readonly Color ColTabContainerFill = new Color(0.048f, 0.050f, 0.060f, 0.985f);
+        private static readonly Color ColTabContainerBorder = new Color(0.38f, 0.38f, 0.43f, 0.48f);
+        private static readonly Color ColDivider = new Color(1f, 1f, 1f, 0.16f);
+        private static readonly Color ColHeaderText = new Color(0.96f, 0.96f, 0.98f, 1f);
+        private static readonly Color ColSubtleText = new Color(0.76f, 0.76f, 0.80f, 1f);
+        private static readonly Color ColGoldText = new Color(0.97f, 0.89f, 0.63f, 1f);
+        private static readonly Color ColGoldBorder = new Color(0.91f, 0.80f, 0.51f, 1.00f);
+        private static readonly Color ColBtnInactiveFill = new Color(0.145f, 0.148f, 0.165f, 0.985f);
+        private static readonly Color ColBtnInactiveBorder = new Color(0.40f, 0.40f, 0.44f, 0.62f);
+        private static readonly Color ColBtnActiveFill = new Color(0.185f, 0.168f, 0.125f, 1.00f);
+        private static readonly Color ColFooterFill = new Color(0.045f, 0.047f, 0.056f, 0.98f);
+        private static readonly Color ColBadgeFill = new Color(0.80f, 0.80f, 0.85f, 1.00f);
+        private static readonly Color ColBadgeText = new Color(0.08f, 0.08f, 0.10f, 1f);
+        private static readonly Color ColResetFill = new Color(0.155f, 0.158f, 0.175f, 0.985f);
+        private static readonly Color ColResetBorder = new Color(0.45f, 0.45f, 0.50f, 0.66f);
 
         private struct UiSprites
         {

@@ -138,13 +138,13 @@ namespace VRGame.UI
         [SerializeField] private bool autoTransitionEnabled = false;
 
         // Theme colors matching Tab 0 & Tab 2
-        private static readonly Color ColActiveBg = new Color(0.17f, 0.16f, 0.13f, 0.96f);
-        private static readonly Color ColInactiveBg = new Color(0.165f, 0.165f, 0.180f, 0.88f);
-        private static readonly Color ColActiveBorder = new Color(0.89f, 0.78f, 0.49f, 0.98f);
-        private static readonly Color ColInactiveBorder = new Color(0.37f, 0.37f, 0.40f, 0.50f);
-        private static readonly Color ColActiveText = new Color(0.95f, 0.87f, 0.61f, 1f);
-        private static readonly Color ColInactiveText = new Color(0.87f, 0.87f, 0.90f, 1f);
-        private static readonly Color ColSubtleText = new Color(0.68f, 0.68f, 0.72f, 1f);
+        private static readonly Color ColActiveBg = new Color(0.185f, 0.168f, 0.125f, 1.00f);
+        private static readonly Color ColInactiveBg = new Color(0.145f, 0.148f, 0.165f, 0.985f);
+        private static readonly Color ColActiveBorder = new Color(0.91f, 0.80f, 0.51f, 1.00f);
+        private static readonly Color ColInactiveBorder = new Color(0.40f, 0.40f, 0.44f, 0.62f);
+        private static readonly Color ColActiveText = new Color(0.97f, 0.89f, 0.63f, 1f);
+        private static readonly Color ColInactiveText = new Color(0.92f, 0.92f, 0.95f, 1f);
+        private static readonly Color ColSubtleText = new Color(0.76f, 0.76f, 0.80f, 1f);
         private static readonly Color ColSwitchOnBg = new Color(0.87f, 0.73f, 0.38f, 0.98f);
         private static readonly Color ColSwitchOnBorder = new Color(0.96f, 0.86f, 0.55f, 0.98f);
         private static readonly Color ColSwitchOffBg = new Color(0.22f, 0.22f, 0.25f, 0.92f);
@@ -928,7 +928,7 @@ namespace VRGame.UI
             if (addMotionButton != null)
                 addMotionButton.interactable = canAdd;
             if (addMotionCanvasGroup != null)
-                addMotionCanvasGroup.alpha = canAdd ? 1f : 0.40f;
+                addMotionCanvasGroup.alpha = 1f;
         }
 
         private void RefreshSelectedCardVisuals()
@@ -939,10 +939,13 @@ namespace VRGame.UI
 
             if (settingsCardCanvasGroup != null)
             {
-                settingsCardCanvasGroup.alpha = !hasItems ? 0.45f : (autoTransitionEnabled ? 0.68f : 1f);
+                // Keep CanvasGroup.alpha = 1.0 so text inside never turns see-through
+                settingsCardCanvasGroup.alpha = 1f;
                 settingsCardCanvasGroup.interactable = editable;
                 settingsCardCanvasGroup.blocksRaycasts = editable;
             }
+            if (selectedSettingHeaderText != null)
+                selectedSettingHeaderText.color = editable ? ColActiveText : ColSubtleText;
 
             if (bpmRangeSlider != null) bpmRangeSlider.SetInteractable(editable);
             if (reachTimeSlider != null) reachTimeSlider.SetInteractable(editable);

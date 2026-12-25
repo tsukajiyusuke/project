@@ -15,6 +15,7 @@ namespace VRGame.UI
     {
         [Header("References")]
         [SerializeField] private Camera targetCamera;
+        [SerializeField] private Material vrBlackoutOverlayMaterial;
 
         [Header("Fade Timing")]
         [Range(0.05f, 1.0f)] [SerializeField] private float fadeOutSec = 0.22f;
@@ -23,15 +24,20 @@ namespace VRGame.UI
         [SerializeField] private float vrCurtainDistanceMeters = 0.14f;
 
         private GameObject _pcCanvasGo;
+        private Canvas _pcCanvas;
         private Image _pcFadeImage;
         private GameObject _vrCanvasGo;
+        private Canvas _vrCanvas;
         private Image _vrFadeImage;
+        private Material _vrOverlayMat;
 
         private Coroutine _activeRoutine;
         private float _currentAlpha;
 
         public bool IsFading => _activeRoutine != null;
         public float CurrentAlpha => _currentAlpha;
+        public bool IsVrCurtainCanvasEnabled => _vrCanvas != null && _vrCanvas.enabled;
+        public int VrCurtainRenderQueue => _vrFadeImage != null && _vrFadeImage.material != null ? _vrFadeImage.material.renderQueue : -1;
 
         private void Awake()
         {
@@ -45,6 +51,22 @@ namespace VRGame.UI
         /// Runs a smooth fade-to-black -> invoke switch callback -> wait settle frames -> fade-in sequence.
         /// If another fade is already running, snaps cleanly into the latest switch request.
         /// </summary>
+        private void Start()
+        {
+            // Ensure curtains start strictly transparent & inactive after all Awake() calls finish.
+            if (_activeRoutine == null)
+                SetAlpha(0f);
+        }
+
+        private void OnDestroy()
+        {
+            if (_vrOverlayMat != null)
+            {
+                Destroy(_vrOverlayMat);
+                _vrOverlayMat = null;
+            }
+        }
+
         public void RunBlackoutTransition(Action onMidBlackSwitch, int settleFramesAtBlack = 3, Action onPostSettleAtBlack = null)
         {
             if (!Application.isPlaying || !isActiveAndEnabled)
@@ -64,50 +86,57 @@ namespace VRGame.UI
         {
             EnsureCurtains();
 
-            // 1. Fade out to pure black (from current alpha so rapid re-clicks never pop)
-            float startA = _currentAlpha;
-            float durOut = Mathf.Max(0.02f, fadeOutSec * (1f - startA));
-            float elapsed = 0f;
-            while (elapsed < durOut)
+            try
             {
-                elapsed += Time.unscaledDeltaTime;
-                float u = Mathf.Clamp01(elapsed / durOut);
-                SetAlpha(Mathf.Lerp(startA, 1f, u * u * (3f - 2f * u)));
-                yield return null;
+                // 1. Fade out to pure black (from current alpha so rapid re-clicks never pop)
+                float startA = _currentAlpha;
+                float durOut = Mathf.Max(0.02f, fadeOutSec * (1f - startA));
+                float elapsed = 0f;
+                while (elapsed < durOut)
+                {
+                    elapsed += Time.unscaledDeltaTime;
+                    float u = Mathf.Clamp01(elapsed / durOut);
+                    SetAlpha(Mathf.Lerp(startA, 1f, u * u * (3f - 2f * u)));
+                    yield return null;
+                }
+                SetAlpha(1f);
+
+                // 2. Switch scene / posture / expression behind pure black curtain
+                try { onMidBlackSwitch?.Invoke(); }
+                catch (Exception ex) { Debug.LogException(ex); }
+
+                // 3. Wait a few frames for Animator + Partner rig to spawn & settle cleanly while black
+                for (int f = 0; f < settleFramesAtBlack; f++)
+                    yield return null;
+
+                // Snap camera / XR Origin to the new scene's partner eye pose while still pitch black
+                try { onPostSettleAtBlack?.Invoke(); }
+                catch (Exception ex) { Debug.LogException(ex); }
+
+                // 4. Brief calm hold at black
+                float holdElapsed = 0f;
+                while (holdElapsed < holdBlackSec)
+                {
+                    holdElapsed += Time.unscaledDeltaTime;
+                    yield return null;
+                }
+
+                // 5. Smooth fade in
+                float durIn = Mathf.Max(0.02f, fadeInSec);
+                elapsed = 0f;
+                while (elapsed < durIn)
+                {
+                    elapsed += Time.unscaledDeltaTime;
+                    float u = Mathf.Clamp01(elapsed / durIn);
+                    SetAlpha(1f - u * u * (3f - 2f * u));
+                    yield return null;
+                }
             }
-            SetAlpha(1f);
-
-            // 2. Switch scene / posture / expression behind pure black curtain
-            onMidBlackSwitch?.Invoke();
-
-            // 3. Wait a few frames for Animator + Partner rig to spawn & settle cleanly while black
-            for (int f = 0; f < settleFramesAtBlack; f++)
-                yield return null;
-
-            // Snap camera / XR Origin to the new scene's partner eye pose while still pitch black
-            onPostSettleAtBlack?.Invoke();
-
-            // 4. Brief calm hold at black
-            float holdElapsed = 0f;
-            while (holdElapsed < holdBlackSec)
+            finally
             {
-                holdElapsed += Time.unscaledDeltaTime;
-                yield return null;
+                SetAlpha(0f);
+                _activeRoutine = null;
             }
-
-            // 5. Smooth fade in
-            float durIn = Mathf.Max(0.02f, fadeInSec);
-            elapsed = 0f;
-            while (elapsed < durIn)
-            {
-                elapsed += Time.unscaledDeltaTime;
-                float u = Mathf.Clamp01(elapsed / durIn);
-                SetAlpha(1f - u * u * (3f - 2f * u));
-                yield return null;
-            }
-
-            SetAlpha(0f);
-            _activeRoutine = null;
         }
 
         public void SetAlpha(float alpha)
@@ -119,6 +148,8 @@ namespace VRGame.UI
             if (_pcCanvasGo != null)
             {
                 bool showPc = visible && !vr;
+                if (showPc && _pcCanvas != null && !_pcCanvas.enabled)
+                    _pcCanvas.enabled = true;
                 if (_pcCanvasGo.activeSelf != showPc)
                     _pcCanvasGo.SetActive(showPc);
                 if (showPc && _pcFadeImage != null)
@@ -130,13 +161,16 @@ namespace VRGame.UI
                 bool showVr = visible && vr;
                 if (showVr && targetCamera != null && _vrCanvasGo.transform.parent != targetCamera.transform)
                     AttachVrCurtainToCamera(targetCamera);
-
+                if (showVr && _vrCanvas != null && !_vrCanvas.enabled)
+                    _vrCanvas.enabled = true;
                 if (_vrCanvasGo.activeSelf != showVr)
                     _vrCanvasGo.SetActive(showVr);
                 if (showVr && _vrFadeImage != null)
                     _vrFadeImage.color = new Color(0f, 0f, 0f, _currentAlpha);
             }
         }
+
+        public void EnsureCurtainsForTesting() => EnsureCurtains();
 
         private void EnsureCurtains()
         {
@@ -147,9 +181,9 @@ namespace VRGame.UI
             {
                 _pcCanvasGo = new GameObject("PcBlackoutCurtainCanvas", typeof(RectTransform), typeof(Canvas));
                 _pcCanvasGo.transform.SetParent(transform, false);
-                Canvas c = _pcCanvasGo.GetComponent<Canvas>();
-                c.renderMode = RenderMode.ScreenSpaceOverlay;
-                c.sortingOrder = 32000;
+                _pcCanvas = _pcCanvasGo.GetComponent<Canvas>();
+                _pcCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
+                _pcCanvas.sortingOrder = 32000;
 
                 var imgGo = new GameObject("BlackoutImage", typeof(RectTransform), typeof(Image));
                 imgGo.transform.SetParent(_pcCanvasGo.transform, false);
@@ -168,9 +202,9 @@ namespace VRGame.UI
             if (_vrCanvasGo == null)
             {
                 _vrCanvasGo = new GameObject("VrBlackoutCurtainCanvas", typeof(RectTransform), typeof(Canvas));
-                Canvas c = _vrCanvasGo.GetComponent<Canvas>();
-                c.renderMode = RenderMode.WorldSpace;
-                c.sortingOrder = 32000;
+                _vrCanvas = _vrCanvasGo.GetComponent<Canvas>();
+                _vrCanvas.renderMode = RenderMode.WorldSpace;
+                _vrCanvas.sortingOrder = 32000;
 
                 RectTransform cRt = _vrCanvasGo.GetComponent<RectTransform>();
                 cRt.sizeDelta = new Vector2(1000f, 1000f);
@@ -187,6 +221,24 @@ namespace VRGame.UI
                 _vrFadeImage = imgGo.GetComponent<Image>();
                 _vrFadeImage.color = Color.clear;
                 _vrFadeImage.raycastTarget = false;
+                if (vrBlackoutOverlayMaterial != null)
+                {
+                    vrBlackoutOverlayMaterial.renderQueue = 4500;
+                    _vrFadeImage.material = vrBlackoutOverlayMaterial;
+                }
+                else
+                {
+                    Shader overlayShader = Shader.Find("VRGame/UI/WorldSpaceOverlayDefault");
+                    if (overlayShader != null)
+                    {
+                        _vrOverlayMat = new Material(overlayShader)
+                        {
+                            name = "SceneTransitionFader_VrOverlayMat",
+                            renderQueue = 4500 // Strictly over SettingsMenuUI (4000) & VrMenuPointer (4002/4003)
+                        };
+                        _vrFadeImage.material = _vrOverlayMat;
+                    }
+                }
 
                 if (targetCamera != null)
                     AttachVrCurtainToCamera(targetCamera);
@@ -207,9 +259,11 @@ namespace VRGame.UI
         }
 
 #if UNITY_EDITOR
-        public void EditorBindReferences(Camera cam)
+        public void EditorBindReferences(Camera cam, Material vrOverlayMat = null)
         {
             targetCamera = cam;
+            if (vrOverlayMat != null)
+                vrBlackoutOverlayMaterial = vrOverlayMat;
         }
 #endif
     }
