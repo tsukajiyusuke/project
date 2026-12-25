@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Unity.XR.CoreUtils;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.XR;
 using UnityEngine.XR.Interaction.Toolkit.Interactors;
@@ -11,26 +12,35 @@ using UnityEngine.XR.Interaction.Toolkit.UI;
 namespace VRGame.UI
 {
     /// <summary>
-    /// Platform-agnostic OpenXR VR locomotion, viewpoint, speed & motion-cycling controller
+    /// Platform-agnostic OpenXR VR locomotion, viewpoint, speed, motion/scene cycling, and menu-pointer controller
     /// (strictly dormant on Desktop PC when XR is inactive).
     /// - Hides unused VR Template controller tooltip/callout/hand-menu UI cleanly.
+    /// - Manages VR Menu Pointer Beams & Aiming Reticles (ZTest Always Overlay, Queue=4002/4003):
+    ///     * Menu CLOSED: Pointers completely hidden.
+    ///     * Menu OPEN: Full-length always-on-top beams reaching the exact menu surface hit point + glowing reticle dot.
     /// - Coordinates official Unity XRI 3.5.1 GrabMoveProvider (Left/Right Grip) + TwoHandedGrabMoveProvider
     ///   with full 3D XYZ space-grabbing (including vertical Y) and zero gravity/floor bounce.
     /// - Strictly locks VR space grab-move, right-stick camera rotation, and left-stick speed adjustment
-    ///   whenever SettingsMenuUI is open (while menu is open, Grip moves the menu via SettingsMenuGripHandle).
+    ///   whenever SettingsMenuUI is open (while menu is open, Grip moves the menu along the camera sphere).
     /// - When SettingsMenuUI is closed:
     ///     * Right Thumbstick: Smooth 2-axis Yaw + Pitch camera rotation (0.00 deg horizon Roll, 0.00 mm pivot drift).
     ///     * Left Thumbstick Up/Down: Smooth BPM speed increase/decrease.
     /// - Whenever AutoTransition is OFF (and not climax-locked):
-    ///     * Left X button ({PrimaryButton}): Previous motion (wraps first -> last).
-    ///     * Left Y button ({SecondaryButton}): Next motion (wraps last -> first).
-    /// - OpenXR Recenter reset (Quest Home button long-press -> XRInputSubsystem.trackingOriginUpdated) resets
-    ///   pitch to 0 deg and snaps XR Origin cleanly back to the active partner's anatomical eye pose.
+    ///     * Left X button ({PrimaryButton}): Next motion (wraps last -> first).
+    ///     * Left Y button ({SecondaryButton}): Previous motion (wraps first -> last).
+    ///     * Right A button ({PrimaryButton}): Next scene (wraps last -> first).
+    ///     * Right B button ({SecondaryButton}): Previous scene (wraps first -> last).
+    /// - OpenXR Recenter reset (Quest Home button long-press -> XRInputSubsystem.trackingOriginUpdated) snaps
+    ///   XR Origin cleanly back to the active partner's anatomical eye pose.
     /// Order 12850: runs strictly after PartnerEyeViewpointController [12800] and before DesktopOrbitCameraRig [12900].
     /// </summary>
     [DefaultExecutionOrder(12850)]
     public class VrLocomotionRigController : MonoBehaviour
     {
+        public const string PointerOverlayShaderName = "VRGame/UI/VrPointerOverlay";
+        public const int PointerBeamRenderQueue = 4002;
+        public const int PointerReticleRenderQueue = 4003;
+
         [Header("Scene & XR Rig References")]
         [SerializeField] private XROrigin xrOrigin;
         [SerializeField] private Transform xrOriginRoot;
@@ -45,7 +55,18 @@ namespace VRGame.UI
         [SerializeField] private TwoHandedGrabMoveProvider twoHandedGrabMoveProvider;
         [SerializeField] private Transform leftControllerTransform;
         [SerializeField] private Transform rightControllerTransform;
+        [SerializeField] private MonoBehaviour leftUiInteractorBehaviour;
         [SerializeField] private MonoBehaviour rightUiInteractorBehaviour;
+
+        [Header("VR Always-On-Top Menu Pointers (Visible Only While Menu Is Open)")]
+        [SerializeField] private Material pointerOverlayMaterial;
+        [SerializeField] private float defaultOffMenuRayLengthMeters = 1.45f;
+        [SerializeField] private float beamWidthStartMeters = 0.0028f;
+        [SerializeField] private float beamWidthEndMeters = 0.0018f;
+        [SerializeField] private float reticleDiameterMeters = 0.018f;
+        [SerializeField] private Color beamHitColor = new Color(0.98f, 0.90f, 0.65f, 0.94f);
+        [SerializeField] private Color beamIdleColor = new Color(1.00f, 1.00f, 1.00f, 0.36f);
+        [SerializeField] private Color reticleHitColor = new Color(1.00f, 0.95f, 0.78f, 1.00f);
 
         [Header("Right-Stick Smooth 2-Axis Camera Rotation (Menu Closed Only)")]
         [Tooltip("Horizontal yaw turn speed in degrees/sec when pushing the right thumbstick left/right.")]
@@ -80,11 +101,29 @@ namespace VRGame.UI
 
         private InputAction _rightStickAction;
         private InputAction _leftStickAction;
-        private InputAction _prevMotionXAction;
-        private InputAction _nextMotionYAction;
+        private InputAction _nextMotionXAction;
+        private InputAction _prevMotionYAction;
+        private InputAction _nextSceneAAction;
+        private InputAction _prevSceneBAction;
 
         private readonly List<XRInputSubsystem> _subscribedSubsystems = new List<XRInputSubsystem>();
         private readonly List<XRInputSubsystem> _tempSubsystems = new List<XRInputSubsystem>();
+
+        private sealed class PointerVisualRig
+        {
+            public GameObject root;
+            public LineRenderer line;
+            public GameObject reticleGo;
+            public MeshRenderer reticleRenderer;
+            public bool isHittingMenu;
+            public float currentLengthMeters;
+        }
+
+        private PointerVisualRig _leftPointer;
+        private PointerVisualRig _rightPointer;
+        private Material _runtimeBeamMat;
+        private Material _runtimeReticleMat;
+        private static Texture2D _cachedReticleTexture;
 
         private float _worldYawDeg;
         private float _worldPitchDeg;
@@ -111,10 +150,26 @@ namespace VRGame.UI
         public int RecenterResetCount { get; private set; }
         public bool HasPendingRecenterReset => _pendingRecenterReset;
 
+        public bool IsAnyMenuPointerVisible =>
+            (_leftPointer != null && _leftPointer.root != null && _leftPointer.root.activeSelf) ||
+            (_rightPointer != null && _rightPointer.root != null && _rightPointer.root.activeSelf);
+        public bool IsRightReticleVisible =>
+            _rightPointer != null && _rightPointer.reticleGo != null && _rightPointer.reticleGo.activeInHierarchy;
+        public float RightPointerLengthMeters => _rightPointer != null ? _rightPointer.currentLengthMeters : 0f;
+        public string ActivePointerShaderName =>
+            _rightPointer != null && _rightPointer.line != null && _rightPointer.line.sharedMaterial != null && _rightPointer.line.sharedMaterial.shader != null
+                ? _rightPointer.line.sharedMaterial.shader.name
+                : "none";
+        public int ActivePointerRenderQueue =>
+            _rightPointer != null && _rightPointer.line != null && _rightPointer.line.sharedMaterial != null
+                ? _rightPointer.line.sharedMaterial.renderQueue
+                : -1;
+
         private void Awake()
         {
             ResolveMissingReferences();
             DisableUnusedControllerUi();
+            SuppressDefaultXriPointerVisuals();
             EnforceGrabMoveProviderSettings();
             SetupVrInputActions();
             SyncFromCurrentRigPose(resetPitch: true);
@@ -125,9 +180,12 @@ namespace VRGame.UI
             _enableTimeUnscaled = Time.unscaledTime;
             _rightStickAction?.Enable();
             _leftStickAction?.Enable();
-            _prevMotionXAction?.Enable();
-            _nextMotionYAction?.Enable();
+            _nextMotionXAction?.Enable();
+            _prevMotionYAction?.Enable();
+            _nextSceneAAction?.Enable();
+            _prevSceneBAction?.Enable();
             DisableUnusedControllerUi();
+            SuppressDefaultXriPointerVisuals();
             EnforceGrabMoveProviderSettings();
             BindUiHoverListeners();
             BindMenuOpenListener();
@@ -139,8 +197,11 @@ namespace VRGame.UI
         {
             _rightStickAction?.Disable();
             _leftStickAction?.Disable();
-            _prevMotionXAction?.Disable();
-            _nextMotionYAction?.Disable();
+            _nextMotionXAction?.Disable();
+            _prevMotionYAction?.Disable();
+            _nextSceneAAction?.Disable();
+            _prevSceneBAction?.Disable();
+            SetMenuPointersVisible(false);
             UnbindUiHoverListeners();
             UnbindMenuOpenListener();
             UnsubscribeAllTrackingOrigins();
@@ -153,15 +214,23 @@ namespace VRGame.UI
             UnsubscribeAllTrackingOrigins();
             DisposeAction(ref _rightStickAction, null);
             DisposeAction(ref _leftStickAction, null);
-            DisposeAction(ref _prevMotionXAction, OnPrevMotionXPerformed);
-            DisposeAction(ref _nextMotionYAction, OnNextMotionYPerformed);
+            DisposeAction(ref _nextMotionXAction, OnNextMotionXPerformed);
+            DisposeAction(ref _prevMotionYAction, OnPrevMotionYPerformed);
+            DisposeAction(ref _nextSceneAAction, OnNextSceneAPerformed);
+            DisposeAction(ref _prevSceneBAction, OnPrevSceneBPerformed);
+            if (_runtimeBeamMat != null) { Destroy(_runtimeBeamMat); _runtimeBeamMat = null; }
+            if (_runtimeReticleMat != null) { Destroy(_runtimeReticleMat); _runtimeReticleMat = null; }
         }
 
         private void LateUpdate()
         {
             // Strictly non-invasive on Desktop PC when no OpenXR HMD device is active.
             if (!XRSettings.isDeviceActive)
+            {
+                if (IsAnyMenuPointerVisible)
+                    SetMenuPointersVisible(false);
                 return;
+            }
 
             if (xrOriginRoot == null || mainCamera == null || settingsMenu == null || settingsMenuInput == null)
                 ResolveMissingReferences();
@@ -184,8 +253,10 @@ namespace VRGame.UI
             if (!_poseStateInitialized)
                 SyncFromCurrentRigPose(resetPitch: true);
 
-            // 2. Enforce Menu-Open lock: while SettingsMenuUI is open, NO space grab-move, NO camera rotation, NO left-stick speed.
+            // 2. Enforce Menu-Open lock + update always-on-top VR menu pointers (visible ONLY when menu is open!).
             SyncLocomotionLockForMenuState();
+            UpdateMenuPointers(vrActive: true);
+
             if (IsSettingsMenuOpen())
                 return;
 
@@ -208,6 +279,365 @@ namespace VRGame.UI
             // 5. Gentle spherical play-area clamp so 3D Grab-Move never flings camera out of the room bounds.
             if (clampPlayAreaBounds)
                 ClampCameraWithinPlayArea();
+        }
+
+        /// <summary>
+        /// Disables built-in VR Template truncated/depth-occluded pointer visuals (CurveVisualController,
+        /// XRInteractorLineVisual, LineRenderer, Reticle) under Left/Right Controllers while keeping
+        /// NearFarInteractor itself ENABLED so XRI UI clicks, hover, and scrolling work 100% natively.
+        /// </summary>
+        public void SuppressDefaultXriPointerVisuals()
+        {
+            SuppressDefaultPointersUnder(leftControllerTransform);
+            SuppressDefaultPointersUnder(rightControllerTransform);
+        }
+
+        private void SuppressDefaultPointersUnder(Transform ctrlRoot)
+        {
+            if (ctrlRoot == null) return;
+
+            Behaviour[] behaviours = ctrlRoot.GetComponentsInChildren<Behaviour>(true);
+            for (int i = 0; i < behaviours.Length; i++)
+            {
+                Behaviour b = behaviours[i];
+                if (b == null) continue;
+                string tn = b.GetType().Name;
+                if (tn == "CurveVisualController" ||
+                    tn == "XRInteractorLineVisual" ||
+                    tn == "XRInteractorReticleVisual")
+                {
+                    b.enabled = false;
+                }
+            }
+
+            LineRenderer[] lines = ctrlRoot.GetComponentsInChildren<LineRenderer>(true);
+            for (int i = 0; i < lines.Length; i++)
+            {
+                if (lines[i] == null) continue;
+                if (lines[i].gameObject.name.StartsWith("VrMenuPointer_", StringComparison.Ordinal))
+                    continue;
+                lines[i].enabled = false;
+            }
+
+            Transform[] xforms = ctrlRoot.GetComponentsInChildren<Transform>(true);
+            for (int i = 0; i < xforms.Length; i++)
+            {
+                Transform t = xforms[i];
+                if (t == null || t == ctrlRoot) continue;
+                if (t.name.StartsWith("VrMenuPointer_", StringComparison.Ordinal))
+                    continue;
+                if (t.name.IndexOf("Reticle", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    t.name.IndexOf("Curve Visual", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    t.name.IndexOf("Line Visual", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    if (t.gameObject.activeSelf)
+                        t.gameObject.SetActive(false);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Updates or hides the always-on-top Left/Right VR Menu Pointers (public for deterministic batch verification).
+        /// </summary>
+        public void UpdateMenuPointers(bool vrActive)
+        {
+            bool showPointers = vrActive && IsSettingsMenuOpen();
+            if (!showPointers)
+            {
+                SetMenuPointersVisible(false);
+                return;
+            }
+
+            EnsurePointerRigs();
+            UpdateSinglePointer(_leftPointer, leftControllerTransform, leftUiInteractorBehaviour);
+            UpdateSinglePointer(_rightPointer, rightControllerTransform, rightUiInteractorBehaviour);
+        }
+
+        private void SetMenuPointersVisible(bool visible)
+        {
+            if (_leftPointer != null && _leftPointer.root != null && _leftPointer.root.activeSelf != visible)
+                _leftPointer.root.SetActive(visible);
+            if (_rightPointer != null && _rightPointer.root != null && _rightPointer.root.activeSelf != visible)
+                _rightPointer.root.SetActive(visible);
+        }
+
+        private void UpdateSinglePointer(PointerVisualRig rig, Transform ctrlRoot, MonoBehaviour uiInteractor)
+        {
+            if (rig == null || rig.root == null || rig.line == null)
+                return;
+
+            Transform originTf = ResolvePointerOrigin(ctrlRoot, uiInteractor);
+            if (originTf == null || !originTf.gameObject.activeInHierarchy)
+            {
+                if (rig.root.activeSelf)
+                    rig.root.SetActive(false);
+                return;
+            }
+
+            if (!rig.root.activeSelf)
+                rig.root.SetActive(true);
+
+            Vector3 startPos = originTf.position;
+            Vector3 rayDir = originTf.forward.sqrMagnitude > 1e-5f ? originTf.forward.normalized : Vector3.forward;
+
+            bool hitMenu = TryComputeMenuHitPoint(startPos, rayDir, uiInteractor, out Vector3 endPos, out Vector3 hitNormal);
+            if (!hitMenu)
+            {
+                float fallbackLen = Mathf.Max(defaultOffMenuRayLengthMeters,
+                    settingsMenuInput != null ? settingsMenuInput.VrSphereRadiusMeters + 0.35f : 1.45f);
+                endPos = startPos + rayDir * fallbackLen;
+            }
+
+            rig.isHittingMenu = hitMenu;
+            rig.currentLengthMeters = Vector3.Distance(startPos, endPos);
+
+            rig.line.SetPosition(0, startPos);
+            rig.line.SetPosition(1, endPos);
+            Color c = hitMenu ? beamHitColor : beamIdleColor;
+            rig.line.startColor = c;
+            rig.line.endColor = hitMenu ? new Color(c.r, c.g, c.b, 1f) : new Color(c.r, c.g, c.b, 0.12f);
+
+            if (rig.reticleGo != null)
+            {
+                if (rig.reticleGo.activeSelf != hitMenu)
+                    rig.reticleGo.SetActive(hitMenu);
+
+                if (hitMenu)
+                {
+                    Vector3 n = hitNormal.sqrMagnitude > 1e-5f ? hitNormal.normalized : -rayDir;
+                    rig.reticleGo.transform.SetPositionAndRotation(
+                        endPos + n * 0.002f,
+                        Quaternion.LookRotation(-n, Vector3.up));
+                    rig.reticleGo.transform.localScale = Vector3.one * reticleDiameterMeters;
+                }
+            }
+        }
+
+        private bool TryComputeMenuHitPoint(
+            Vector3 rayOrigin,
+            Vector3 rayDir,
+            MonoBehaviour uiInteractor,
+            out Vector3 hitPos,
+            out Vector3 hitNormal)
+        {
+            hitPos = Vector3.zero;
+            hitNormal = -rayDir;
+
+            // 1. Prefer live XRI UI raycast hit point (exact match with button/slider hover target!)
+            if (uiInteractor is NearFarInteractor nearFar &&
+                nearFar.TryGetCurrentUIRaycastResult(out RaycastResult nfHit) &&
+                nfHit.isValid)
+            {
+                hitPos = nfHit.worldPosition;
+                hitNormal = nfHit.worldNormal.sqrMagnitude > 1e-5f ? nfHit.worldNormal.normalized : -rayDir;
+                return true;
+            }
+
+            if (uiInteractor is XRRayInteractor rayInteractor &&
+                rayInteractor.TryGetCurrentUIRaycastResult(out RaycastResult rayHit) &&
+                rayHit.isValid)
+            {
+                hitPos = rayHit.worldPosition;
+                hitNormal = rayHit.worldNormal.sqrMagnitude > 1e-5f ? rayHit.worldNormal.normalized : -rayDir;
+                return true;
+            }
+
+            // 2. Analytic ray-plane hit against SettingsMenuUI canvas rect (guarantees uninterrupted aiming
+            //    even in batchmode or when 3D geometry lies between the hand and the always-on-top menu!)
+            if (settingsMenu != null)
+            {
+                Canvas c = settingsMenu.GetComponentInChildren<Canvas>(false);
+                if (c != null && c.renderMode == RenderMode.WorldSpace)
+                {
+                    Transform panelTf = c.transform.Find("MainPanel");
+                    RectTransform rt = panelTf != null ? panelTf as RectTransform : c.GetComponent<RectTransform>();
+                    if (rt != null)
+                    {
+                        Plane p = new Plane(-rt.forward, rt.position);
+                        Ray r = new Ray(rayOrigin, rayDir);
+                        if (p.Raycast(r, out float enter) && enter > 0.02f && enter < 8.0f)
+                        {
+                            Vector3 worldHit = r.GetPoint(enter);
+                            Vector3 localHit = rt.InverseTransformPoint(worldHit);
+                            Rect rect = rt.rect;
+                            if (localHit.x >= rect.xMin - 24f && localHit.x <= rect.xMax + 24f &&
+                                localHit.y >= rect.yMin - 24f && localHit.y <= rect.yMax + 24f)
+                            {
+                                hitPos = worldHit;
+                                hitNormal = -rt.forward;
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        private static Transform ResolvePointerOrigin(Transform ctrlRoot, MonoBehaviour uiInteractor)
+        {
+            if (uiInteractor is NearFarInteractor nearFar && nearFar.attachTransform != null)
+                return nearFar.attachTransform;
+            if (uiInteractor is XRRayInteractor rayInteractor && rayInteractor.rayOriginTransform != null)
+                return rayInteractor.rayOriginTransform;
+            return ctrlRoot;
+        }
+
+        private void EnsurePointerRigs()
+        {
+            Material beamMat = ResolvePointerBeamMaterial();
+            Material reticleMat = ResolvePointerReticleMaterial();
+
+            if (_leftPointer == null)
+                _leftPointer = CreatePointerRig("VrMenuPointer_Left", beamMat, reticleMat);
+            if (_rightPointer == null)
+                _rightPointer = CreatePointerRig("VrMenuPointer_Right", beamMat, reticleMat);
+        }
+
+        private PointerVisualRig CreatePointerRig(string rigName, Material beamMat, Material reticleMat)
+        {
+            Transform parent = xrOriginRoot != null ? xrOriginRoot : transform;
+            Transform existing = parent.Find(rigName);
+            GameObject rootGo = existing != null ? existing.gameObject : new GameObject(rigName);
+            if (existing == null)
+                rootGo.transform.SetParent(parent, false);
+
+            LineRenderer lr = rootGo.GetComponent<LineRenderer>();
+            if (lr == null)
+                lr = rootGo.AddComponent<LineRenderer>();
+            lr.useWorldSpace = true;
+            lr.positionCount = 2;
+            lr.startWidth = beamWidthStartMeters;
+            lr.endWidth = beamWidthEndMeters;
+            lr.numCapVertices = 4;
+            lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            lr.receiveShadows = false;
+            lr.alignment = LineAlignment.View;
+            if (beamMat != null)
+                lr.sharedMaterial = beamMat;
+
+            Transform existingRet = rootGo.transform.Find("ReticleDot");
+            GameObject retGo;
+            if (existingRet != null)
+            {
+                retGo = existingRet.gameObject;
+            }
+            else
+            {
+                retGo = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                retGo.name = "ReticleDot";
+                retGo.transform.SetParent(rootGo.transform, false);
+                var col = retGo.GetComponent<Collider>();
+                if (col != null)
+                {
+                    if (Application.isPlaying) Destroy(col);
+                    else DestroyImmediate(col);
+                }
+            }
+
+            MeshRenderer retMr = retGo.GetComponent<MeshRenderer>();
+            if (retMr != null)
+            {
+                retMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                retMr.receiveShadows = false;
+                if (reticleMat != null)
+                    retMr.sharedMaterial = reticleMat;
+            }
+            retGo.SetActive(false);
+            rootGo.SetActive(false);
+
+            return new PointerVisualRig
+            {
+                root = rootGo,
+                line = lr,
+                reticleGo = retGo,
+                reticleRenderer = retMr
+            };
+        }
+
+        private Material ResolvePointerBeamMaterial()
+        {
+            if (pointerOverlayMaterial != null && pointerOverlayMaterial.shader != null &&
+                string.Equals(pointerOverlayMaterial.shader.name, PointerOverlayShaderName, StringComparison.Ordinal))
+            {
+                pointerOverlayMaterial.renderQueue = PointerBeamRenderQueue;
+                return pointerOverlayMaterial;
+            }
+
+            if (_runtimeBeamMat != null)
+                return _runtimeBeamMat;
+
+            Shader shader = Shader.Find(PointerOverlayShaderName);
+            if (shader == null)
+                return null;
+
+            _runtimeBeamMat = new Material(shader)
+            {
+                name = "VrMenuPointer_Beam_Runtime",
+                renderQueue = PointerBeamRenderQueue
+            };
+            _runtimeBeamMat.SetColor("_Color", Color.white);
+            return _runtimeBeamMat;
+        }
+
+        private Material ResolvePointerReticleMaterial()
+        {
+            if (_runtimeReticleMat != null)
+                return _runtimeReticleMat;
+
+            Shader shader = pointerOverlayMaterial != null && pointerOverlayMaterial.shader != null
+                ? pointerOverlayMaterial.shader
+                : Shader.Find(PointerOverlayShaderName);
+            if (shader == null)
+                return null;
+
+            if (_cachedReticleTexture == null)
+                _cachedReticleTexture = CreateReticleTexture(64);
+
+            _runtimeReticleMat = new Material(shader)
+            {
+                name = "VrMenuPointer_Reticle_Runtime",
+                renderQueue = PointerReticleRenderQueue
+            };
+            _runtimeReticleMat.SetTexture("_MainTex", _cachedReticleTexture);
+            _runtimeReticleMat.SetColor("_Color", reticleHitColor);
+            return _runtimeReticleMat;
+        }
+
+        private static Texture2D CreateReticleTexture(int size)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, mipChain: false)
+            {
+                name = "VrMenuPointer_Reticle_Procedural",
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear
+            };
+
+            var pixels = new Color32[size * size];
+            float half = (size - 1) * 0.5f;
+            for (int y = 0; y < size; y++)
+            {
+                float dy = (y - half) / half;
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = (x - half) / half;
+                    float r = Mathf.Sqrt(dx * dx + dy * dy);
+                    // Crisp inner dot + champagne-gold outer ring with dark contrast halo for maximum legibility over any UI element
+                    float outerRing = Mathf.Clamp01(1f - Mathf.Abs(r - 0.78f) / 0.14f);
+                    float innerDot = Mathf.Clamp01((0.36f - r) / 0.12f);
+                    float darkHalo = Mathf.Clamp01((0.98f - r) / 0.12f) * 0.55f;
+
+                    float bright = Mathf.Clamp01(Mathf.Max(outerRing, innerDot));
+                    float alpha = Mathf.Clamp01(Mathf.Max(bright, darkHalo));
+                    byte rgb = (byte)Mathf.RoundToInt(Mathf.Lerp(24f, 255f, bright));
+                    byte a = (byte)Mathf.RoundToInt(alpha * 255f);
+                    pixels[y * size + x] = new Color32(rgb, rgb, rgb, a);
+                }
+            }
+            tex.SetPixels32(pixels);
+            tex.Apply(updateMipmaps: false, makeNoLongerReadable: true);
+            return tex;
         }
 
         /// <summary>
@@ -423,8 +853,6 @@ namespace VRGame.UI
             if (Mathf.Abs(sx) < 1e-4f && Mathf.Abs(sy) < 1e-4f)
                 return false;
 
-            // Whenever pitch starts from level (0 deg), realign the pitch reference yaw to the HMD's live local yaw
-            // so pitching up/down ALWAYS tilts along the exact direction the user is physically facing with 0 deg roll!
             if (Mathf.Abs(sy) > 1e-4f && Mathf.Abs(_worldPitchDeg) < 0.01f)
             {
                 float hmdLocalYaw = ComputeHmdLocalYawDeg();
@@ -482,7 +910,7 @@ namespace VRGame.UI
         }
 
         /// <summary>
-        /// Cycles active motion slot by delta (-1 for X button / previous, +1 for Y button / next)
+        /// Cycles active motion slot by delta (+1 for X button / next, -1 for Y button / previous)
         /// with circular wrap-around (first <-> last). Disabled whenever AutoTransition is enabled or locked.
         /// </summary>
         public bool HandleMotionCycleButton(int delta)
@@ -496,8 +924,19 @@ namespace VRGame.UI
         }
 
         /// <summary>
-        /// Simulates or triggers the OpenXR Quest Home-button long-press recenter event (for batch/automated testing).
+        /// Cycles active scene by delta (+1 for A button / next, -1 for B button / previous)
+        /// with circular wrap-around (first <-> last). Disabled whenever AutoTransition is enabled or locked.
         /// </summary>
+        public bool HandleSceneCycleButton(int delta)
+        {
+            if (settingsMenu == null)
+                ResolveMissingReferences();
+            if (settingsMenu == null)
+                return false;
+
+            return settingsMenu.StepActiveSceneWrapped(delta);
+        }
+
         public void NotifyTrackingOriginUpdatedForTesting(bool bypassGrace = true)
         {
             if (bypassGrace)
@@ -508,10 +947,6 @@ namespace VRGame.UI
             HandleTrackingOriginUpdatedInternal();
         }
 
-        /// <summary>
-        /// Executes the deferred recenter reset once the settle frame count reaches zero.
-        /// Returns true on the frame the viewpoint snap actually ran.
-        /// </summary>
         public bool StepPendingRecenterReset()
         {
             if (!_pendingRecenterReset)
@@ -531,7 +966,10 @@ namespace VRGame.UI
             {
                 snapped = partnerEyeViewpoint.SnapVrOriginImmediatelyNow();
                 if (!snapped)
+                {
+                    SyncFromCurrentRigPose(resetPitch: true);
                     partnerEyeViewpoint.RequestSnapToPartnerEye(settleFrames: 0);
+                }
             }
             else if (xrOriginRoot != null)
             {
@@ -539,28 +977,42 @@ namespace VRGame.UI
                 snapped = true;
             }
 
-            SyncFromCurrentRigPose(resetPitch: true);
             RecenterResetCount++;
             return snapped;
         }
 
-        private void OnPrevMotionXPerformed(InputAction.CallbackContext ctx)
-        {
-            if (!ctx.performed || !isActiveAndEnabled || !XRSettings.isDeviceActive)
-                return;
-            HandleMotionCycleButton(-1);
-        }
-
-        private void OnNextMotionYPerformed(InputAction.CallbackContext ctx)
+        private void OnNextMotionXPerformed(InputAction.CallbackContext ctx)
         {
             if (!ctx.performed || !isActiveAndEnabled || !XRSettings.isDeviceActive)
                 return;
             HandleMotionCycleButton(+1);
         }
 
+        private void OnPrevMotionYPerformed(InputAction.CallbackContext ctx)
+        {
+            if (!ctx.performed || !isActiveAndEnabled || !XRSettings.isDeviceActive)
+                return;
+            HandleMotionCycleButton(-1);
+        }
+
+        private void OnNextSceneAPerformed(InputAction.CallbackContext ctx)
+        {
+            if (!ctx.performed || !isActiveAndEnabled || !XRSettings.isDeviceActive)
+                return;
+            HandleSceneCycleButton(+1);
+        }
+
+        private void OnPrevSceneBPerformed(InputAction.CallbackContext ctx)
+        {
+            if (!ctx.performed || !isActiveAndEnabled || !XRSettings.isDeviceActive)
+                return;
+            HandleSceneCycleButton(-1);
+        }
+
         private void OnMenuOpenChanged(bool isOpen)
         {
             SyncLocomotionLockForMenuState();
+            UpdateMenuPointers(vrActive: XRSettings.isDeviceActive);
         }
 
         private void OnTrackingOriginUpdated(XRInputSubsystem subsystem)
@@ -580,7 +1032,6 @@ namespace VRGame.UI
                 return;
 
             _lastRecenterResetTime = now;
-            // Defer by 1 frame so TrackedPoseDriver applies the newly recentered HMD pose before we align XR Origin.
             _pendingRecenterReset = true;
             _pendingRecenterSettleFrames = 1;
         }
@@ -694,22 +1145,14 @@ namespace VRGame.UI
             _menuEventBound = false;
         }
 
-        private void OnRightUiHoverEntered(UIHoverEventArgs args)
-        {
-            _rightUiHoverDepth++;
-        }
-
-        private void OnRightUiHoverExited(UIHoverEventArgs args)
-        {
-            _rightUiHoverDepth = Mathf.Max(0, _rightUiHoverDepth - 1);
-        }
+        private void OnRightUiHoverEntered(UIHoverEventArgs args) => _rightUiHoverDepth++;
+        private void OnRightUiHoverExited(UIHoverEventArgs args) => _rightUiHoverDepth = Mathf.Max(0, _rightUiHoverDepth - 1);
 
         private void SetupVrInputActions()
         {
             if (_rightStickAction == null)
             {
                 _rightStickAction = new InputAction("VrCameraTurn2D", InputActionType.Value, expectedControlType: "Vector2");
-                // OpenXR standard usage tag {Primary2DAxis} + Quest Touch control name thumbstick
                 _rightStickAction.AddBinding("<XRController>{RightHand}/{Primary2DAxis}");
                 _rightStickAction.AddBinding("<XRController>{RightHand}/thumbstick");
             }
@@ -721,22 +1164,40 @@ namespace VRGame.UI
                 _leftStickAction.AddBinding("<XRController>{LeftHand}/thumbstick");
             }
 
-            if (_prevMotionXAction == null)
+            if (_nextMotionXAction == null)
             {
-                _prevMotionXAction = new InputAction("VrMotionPrevX", InputActionType.Button);
-                // Left Hand PrimaryButton = X on Meta Quest Touch / OpenXR
-                _prevMotionXAction.AddBinding("<XRController>{LeftHand}/{PrimaryButton}");
-                _prevMotionXAction.AddBinding("<XRController>{LeftHand}/primaryButton");
-                _prevMotionXAction.performed += OnPrevMotionXPerformed;
+                _nextMotionXAction = new InputAction("VrMotionNextX", InputActionType.Button);
+                // Left Hand PrimaryButton = X -> Next motion (+1, wraps last -> first)
+                _nextMotionXAction.AddBinding("<XRController>{LeftHand}/{PrimaryButton}");
+                _nextMotionXAction.AddBinding("<XRController>{LeftHand}/primaryButton");
+                _nextMotionXAction.performed += OnNextMotionXPerformed;
             }
 
-            if (_nextMotionYAction == null)
+            if (_prevMotionYAction == null)
             {
-                _nextMotionYAction = new InputAction("VrMotionNextY", InputActionType.Button);
-                // Left Hand SecondaryButton = Y on Meta Quest Touch / OpenXR
-                _nextMotionYAction.AddBinding("<XRController>{LeftHand}/{SecondaryButton}");
-                _nextMotionYAction.AddBinding("<XRController>{LeftHand}/secondaryButton");
-                _nextMotionYAction.performed += OnNextMotionYPerformed;
+                _prevMotionYAction = new InputAction("VrMotionPrevY", InputActionType.Button);
+                // Left Hand SecondaryButton = Y -> Previous motion (-1, wraps first -> last)
+                _prevMotionYAction.AddBinding("<XRController>{LeftHand}/{SecondaryButton}");
+                _prevMotionYAction.AddBinding("<XRController>{LeftHand}/secondaryButton");
+                _prevMotionYAction.performed += OnPrevMotionYPerformed;
+            }
+
+            if (_nextSceneAAction == null)
+            {
+                _nextSceneAAction = new InputAction("VrSceneNextA", InputActionType.Button);
+                // Right Hand PrimaryButton = A -> Next scene (+1, wraps last -> first)
+                _nextSceneAAction.AddBinding("<XRController>{RightHand}/{PrimaryButton}");
+                _nextSceneAAction.AddBinding("<XRController>{RightHand}/primaryButton");
+                _nextSceneAAction.performed += OnNextSceneAPerformed;
+            }
+
+            if (_prevSceneBAction == null)
+            {
+                _prevSceneBAction = new InputAction("VrScenePrevB", InputActionType.Button);
+                // Right Hand SecondaryButton = B -> Previous scene (-1, wraps first -> last)
+                _prevSceneBAction.AddBinding("<XRController>{RightHand}/{SecondaryButton}");
+                _prevSceneBAction.AddBinding("<XRController>{RightHand}/secondaryButton");
+                _prevSceneBAction.performed += OnPrevSceneBPerformed;
             }
         }
 
@@ -828,7 +1289,9 @@ namespace VRGame.UI
             TwoHandedGrabMoveProvider twoHandedGrab,
             Transform leftCtrl,
             Transform rightCtrl,
-            MonoBehaviour rightUiInteractor)
+            MonoBehaviour leftUiInteractor,
+            MonoBehaviour rightUiInteractor,
+            Material pointerOverlayMat)
         {
             xrOrigin = origin;
             xrOriginRoot = originRoot != null ? originRoot : (origin != null ? origin.transform : transform);
@@ -841,8 +1304,11 @@ namespace VRGame.UI
             twoHandedGrabMoveProvider = twoHandedGrab;
             leftControllerTransform = leftCtrl;
             rightControllerTransform = rightCtrl;
+            leftUiInteractorBehaviour = leftUiInteractor;
             rightUiInteractorBehaviour = rightUiInteractor;
+            pointerOverlayMaterial = pointerOverlayMat;
             DisableUnusedControllerUi();
+            SuppressDefaultXriPointerVisuals();
             EnforceGrabMoveProviderSettings();
             SyncFromCurrentRigPose(resetPitch: true);
         }

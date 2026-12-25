@@ -435,6 +435,31 @@ namespace VRGame.UI
         }
 
         /// <summary>
+        /// Steps the active scene by delta (+1 for next / A button, -1 for previous / B button)
+        /// with circular wrap-around (first -> last on -1, last -> first on +1).
+        /// Strictly disabled while AutoTransition is active, a climax voice sequence lock is held,
+        /// or a blackout scene transition is currently fading.
+        /// </summary>
+        public bool StepActiveSceneWrapped(int delta)
+        {
+            if (delta == 0)
+                return false;
+            if (IsManualControlLocked)
+                return false;
+            if (autoTransition != null && autoTransition.IsAutoTransitionEnabled)
+                return false;
+            if (_pendingBlackoutSceneIndex >= 0 || (sceneFader != null && sceneFader.IsFading))
+                return false;
+            if (catalog == null || catalog.scenes == null || catalog.scenes.Length <= 1)
+                return false;
+
+            int count = catalog.scenes.Length;
+            int targetScene = ((ActiveSceneIndex + delta) % count + count) % count;
+            SelectScene(targetScene, applyDefaultMotion: true);
+            return true;
+        }
+
+        /// <summary>
         /// Drives a same-scene motion switch from AutoTransitionController while manual Tab 0 input is locked,
         /// updating Tab 0's active motion button highlight and Animator smoothly in real time.
         /// Blocked while an active Climax/Finish or Outburst sequence lock is held.

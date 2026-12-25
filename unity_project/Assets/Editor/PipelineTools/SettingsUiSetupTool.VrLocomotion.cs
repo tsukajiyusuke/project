@@ -102,7 +102,15 @@ namespace VRGame.Editor.PipelineTools
             twoHanded.overrideSharedSettingsOnInit = true;
             EditorUtility.SetDirty(twoHanded);
 
-            // 6. Find right-hand UI interactor (NearFarInteractor / XRRayInteractor) & wire SettingsMenuGripHandle VR controllers.
+            // 6. Find left/right UI interactors, configure TrackedDeviceGraphicRaycaster (zero 3D occlusion so
+            //    always-on-top VR menu stays 100% clickable through 3D scene geometry), and wire overlay materials.
+            MonoBehaviour leftUiInteractor = null;
+            if (leftCtrl != null)
+            {
+                leftUiInteractor = leftCtrl.GetComponentInChildren<NearFarInteractor>(true);
+                if (leftUiInteractor == null)
+                    leftUiInteractor = leftCtrl.GetComponentInChildren<XRRayInteractor>(true);
+            }
             MonoBehaviour rightUiInteractor = null;
             if (rightCtrl != null)
             {
@@ -114,6 +122,16 @@ namespace VRGame.Editor.PipelineTools
             SettingsMenuInputAndPlacement menuInput = menuCtrl != null
                 ? menuCtrl.GetComponent<SettingsMenuInputAndPlacement>()
                 : null;
+            if (menuCtrl != null)
+            {
+                var trackedRaycaster = menuCtrl.GetComponentInChildren<UnityEngine.XR.Interaction.Toolkit.UI.TrackedDeviceGraphicRaycaster>(true);
+                if (trackedRaycaster != null)
+                {
+                    trackedRaycaster.checkFor3DOcclusion = false;
+                    trackedRaycaster.checkFor2DOcclusion = false;
+                    EditorUtility.SetDirty(trackedRaycaster);
+                }
+            }
             if (menuInput != null)
             {
                 Material overlayMat = EnsureVrMenuOverlayMaterialAsset();
@@ -139,7 +157,9 @@ namespace VRGame.Editor.PipelineTools
                 }
             }
 
-            // 7. Wire VrLocomotionRigController onto XR_Origin_HybridRig and disable unused VR Template controller UI.
+            // 7. Wire VrLocomotionRigController onto XR_Origin_HybridRig, suppress default truncated XRI visuals,
+            //    bind always-on-top pointer overlay material, and disable unused VR Template controller UI.
+            Material pointerOverlayMat = EnsureVrPointerOverlayMaterialAsset();
             VrLocomotionRigController vrLoco = xrRootGo.GetComponent<VrLocomotionRigController>();
             if (vrLoco == null)
                 vrLoco = xrRootGo.AddComponent<VrLocomotionRigController>();
@@ -155,14 +175,46 @@ namespace VRGame.Editor.PipelineTools
                 twoHanded,
                 leftCtrl,
                 rightCtrl,
-                rightUiInteractor);
+                leftUiInteractor,
+                rightUiInteractor,
+                pointerOverlayMat);
             vrLoco.DisableUnusedControllerUi();
+            vrLoco.SuppressDefaultXriPointerVisuals();
             EditorUtility.SetDirty(vrLoco);
 
             return vrLoco;
         }
 
         private const string VrMenuOverlayMaterialPath = "Assets/UI/Materials/SettingsMenu_VrOverlayDefault.mat";
+        private const string VrPointerOverlayMaterialPath = "Assets/UI/Materials/VrMenuPointer_Overlay.mat";
+
+        private static Material EnsureVrPointerOverlayMaterialAsset()
+        {
+            Shader pointerShader = Shader.Find(VrLocomotionRigController.PointerOverlayShaderName);
+            if (pointerShader == null)
+                return null;
+
+            EnsureAssetFolder("Assets/UI/Materials");
+            Material mat = AssetDatabase.LoadAssetAtPath<Material>(VrPointerOverlayMaterialPath);
+            if (mat == null)
+            {
+                mat = new Material(pointerShader)
+                {
+                    name = "VrMenuPointer_Overlay",
+                    renderQueue = VrLocomotionRigController.PointerBeamRenderQueue
+                };
+                mat.SetColor("_Color", Color.white);
+                AssetDatabase.CreateAsset(mat, VrPointerOverlayMaterialPath);
+            }
+            else
+            {
+                if (mat.shader != pointerShader)
+                    mat.shader = pointerShader;
+                mat.renderQueue = VrLocomotionRigController.PointerBeamRenderQueue;
+                EditorUtility.SetDirty(mat);
+            }
+            return mat;
+        }
 
         private static Material EnsureVrMenuOverlayMaterialAsset()
         {
@@ -513,14 +565,18 @@ namespace VRGame.Editor.PipelineTools
             bool menuOpenLockOk = false;
             bool menuGripDragOk = false;
             bool menuSphereAndOverlayOk = false;
+            bool vrPointerOk = false;
             bool supineFramingOk = false;
             bool leftStickSpeedOk = false;
             bool xyCycleWrapOk = false;
+            bool abSceneWrapOk = false;
             float sphereRadErrMm = 999f;
             float sphereFollowErrMm = 999f;
             string overlayDetail = "-";
+            string pointerDetail = "-";
             float supinePcMaxAbsNdc = 999f;
             float supineVrMaxAbsNdc = 999f;
+            float supineHeadDistCm = 999f;
 
             try
             {
@@ -609,6 +665,51 @@ namespace VRGame.Editor.PipelineTools
 
                     menuSphereAndOverlayOk = overlayMatsOk && frontDot > 0.95f && sphereRadErrMm <= 1.5f && sphereFollowErrMm <= 0.5f;
                     overlayDetail = $"img:{imgOverlay}/{imgTotal},tmp:{tmpOverlay}/{tmpTotal},sub:{subOverlay}/{subTotal},dot:{frontDot:F2}";
+
+                    // Verify VR Pointer visibility & always-on-top beam/reticle:
+                    // - Menu OPEN: beam reaches exact menu hit point (not truncated), reticle visible, shader=VrPointerOverlay (Queue=4002)
+                    // - Menu CLOSED: pointers completely hidden!
+                    Transform rCtrl = vrLoco.RightControllerTransform;
+                    Vector3 origRCtrlPos = rCtrl != null ? rCtrl.position : Vector3.zero;
+                    Quaternion origRCtrlRot = rCtrl != null ? rCtrl.rotation : Quaternion.identity;
+                    try
+                    {
+                        inputPlace.RepositionInFrontOfCamera(mainCam, xrRoot);
+                        if (rCtrl != null)
+                        {
+                            rCtrl.position = mainCam.transform.position + Vector3.down * 0.15f;
+                            rCtrl.rotation = Quaternion.LookRotation((menuCtrl.transform.position - rCtrl.position).normalized, Vector3.up);
+                        }
+                        vrLoco.UpdateMenuPointers(vrActive: true);
+                        bool openVisible = vrLoco.IsAnyMenuPointerVisible;
+                        bool reticleHit = vrLoco.IsRightReticleVisible;
+                        float beamLen = vrLoco.RightPointerLengthMeters;
+                        float expectedHitDist = rCtrl != null ? Vector3.Distance(rCtrl.position, menuCtrl.transform.position) : 1.0f;
+                        bool shaderOverlayOk =
+                            string.Equals(vrLoco.ActivePointerShaderName, VrLocomotionRigController.PointerOverlayShaderName, StringComparison.Ordinal) &&
+                            vrLoco.ActivePointerRenderQueue >= VrLocomotionRigController.PointerBeamRenderQueue;
+
+                        // Close menu -> pointers MUST be completely hidden
+                        inputPlace.SetMenuOpen(false, reposition: false);
+                        vrLoco.UpdateMenuPointers(vrActive: true);
+                        bool closedHidden = !vrLoco.IsAnyMenuPointerVisible;
+
+                        vrPointerOk =
+                            openVisible &&
+                            reticleHit &&
+                            shaderOverlayOk &&
+                            Mathf.Abs(beamLen - expectedHitDist) <= 0.08f &&
+                            closedHidden;
+                        pointerDetail = $"open:{openVisible},ret:{reticleHit},len:{beamLen:F2}/{expectedHitDist:F2}m,q:{vrLoco.ActivePointerRenderQueue},closedOff:{closedHidden}";
+                    }
+                    finally
+                    {
+                        if (rCtrl != null)
+                            rCtrl.SetPositionAndRotation(origRCtrlPos, origRCtrlRot);
+                        inputPlace.SetMenuOpen(true, reposition: false);
+                        vrLoco.UpdateMenuPointers(vrActive: false);
+                    }
+
                     menuCtrl.transform.SetPositionAndRotation(origMenuPos, origMenuRot);
                 }
 
@@ -626,7 +727,7 @@ namespace VRGame.Editor.PipelineTools
                 float bpmAfterDown = menuCtrl.CurrentBpm;
                 leftStickSpeedOk = spedUp && slowedDown && (bpmAfterUp > bpmStart + 15f) && (bpmAfterDown < bpmAfterUp - 20f);
 
-                // 5. Test X / Y circular wrap-around motion cycling (AutoTransition OFF -> wraps, AutoTransition ON -> blocked)
+                // 5. Test SWAPPED X / Y circular wrap-around motion cycling (X = next, Y = prev, AutoTransition ON -> blocked).
                 var autoCtrl = menuCtrl.AutoTransition;
                 bool origAutoOn = autoCtrl != null && autoCtrl.IsAutoTransitionEnabled;
                 if (autoCtrl != null && origAutoOn)
@@ -635,10 +736,14 @@ namespace VRGame.Editor.PipelineTools
                 SettingsUiSceneCatalog.SceneEntry activeScene = menuCtrl.Catalog.scenes[menuCtrl.ActiveSceneIndex];
                 int motionCount = activeScene.motions.Length;
                 menuCtrl.SelectMotionSlot(0);
-                bool xWrappedToLast = vrLoco.HandleMotionCycleButton(-1) && menuCtrl.ActiveMotionSlotIndex == motionCount - 1;
-                bool yWrappedToFirst = vrLoco.HandleMotionCycleButton(+1) && menuCtrl.ActiveMotionSlotIndex == 0;
-                bool yStepNext = vrLoco.HandleMotionCycleButton(+1) && menuCtrl.ActiveMotionSlotIndex == 1;
-                bool xStepPrev = vrLoco.HandleMotionCycleButton(-1) && menuCtrl.ActiveMotionSlotIndex == 0;
+                // Y button (-1) wraps first -> last
+                bool yWrappedToLast = vrLoco.HandleMotionCycleButton(-1) && menuCtrl.ActiveMotionSlotIndex == motionCount - 1;
+                // X button (+1) wraps last -> first
+                bool xWrappedToFirst = vrLoco.HandleMotionCycleButton(+1) && menuCtrl.ActiveMotionSlotIndex == 0;
+                // X button (+1) steps next
+                bool xStepNext = vrLoco.HandleMotionCycleButton(+1) && menuCtrl.ActiveMotionSlotIndex == 1;
+                // Y button (-1) steps prev
+                bool yStepPrev = vrLoco.HandleMotionCycleButton(-1) && menuCtrl.ActiveMotionSlotIndex == 0;
 
                 bool blockedWhenAutoOn = true;
                 if (autoCtrl != null)
@@ -650,12 +755,14 @@ namespace VRGame.Editor.PipelineTools
                                         menuCtrl.ActiveMotionSlotIndex == beforeAutoSlot;
                     menuCtrl.SetManualControlLocked(origAutoOn);
                 }
-                xyCycleWrapOk = xWrappedToLast && yWrappedToFirst && yStepNext && xStepPrev && blockedWhenAutoOn;
+                xyCycleWrapOk = yWrappedToLast && xWrappedToFirst && xStepNext && yStepPrev && blockedWhenAutoOn;
+                menuCtrl.SelectMotionSlot(origMotionIdx);
 
                 // 6. Simulate non-zero physical HMD offset & +90 deg local yaw (hardest case for pitch roll stability!).
                 mainCam.transform.localPosition = new Vector3(0.22f, 1.35f, -0.18f);
                 mainCam.transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
                 bool initialSnapOk = eyeView.SnapVrOriginImmediatelyNow();
+                float expectedRecenterPitchDeg = vrLoco.CurrentPitchDeg;
                 vrLoco.SyncFromCurrentRigPose(resetPitch: true);
 
                 Vector3 eyeAnchorPos = mainCam.transform.position;
@@ -704,7 +811,7 @@ namespace VRGame.Editor.PipelineTools
                 bool executedSecondFrame = vrLoco.StepPendingRecenterReset();
 
                 recenterPosErrMm = Vector3.Distance(mainCam.transform.position, eyeView.LastEyeWorldPos) * 1000f;
-                recenterPitchErrDeg = Mathf.Abs(vrLoco.CurrentPitchDeg);
+                recenterPitchErrDeg = Mathf.Abs(vrLoco.CurrentPitchDeg - expectedRecenterPitchDeg);
                 recenterRollErrDeg = ComputeHorizonRollDeg(mainCam.transform);
                 recenterOk =
                     initialSnapOk &&
@@ -715,8 +822,28 @@ namespace VRGame.Editor.PipelineTools
                     recenterPitchErrDeg <= 0.05f &&
                     recenterRollErrDeg <= 0.05f;
 
-                // 8. Verify Supine (仰向け) initial viewpoint frames Milltina's ENTIRE upper body (Hips -> Chest -> Shoulders -> Head -> Crown)
-                //    in BOTH PC (58 deg VFOV 16:9) and VR (90 deg VFOV 1:1) with 0.00 deg horizon roll!
+                // 7b. Test A (+1) / B (-1) circular wrap-around scene cycling (AutoTransition OFF -> wraps, ON -> blocked).
+                {
+                    int sceneCount = menuCtrl.Catalog.scenes.Length;
+                    menuCtrl.SelectScene(0);
+                    bool bWrappedToLastScene = vrLoco.HandleSceneCycleButton(-1) && menuCtrl.ActiveSceneIndex == sceneCount - 1;
+                    bool aWrappedToFirstScene = vrLoco.HandleSceneCycleButton(+1) && menuCtrl.ActiveSceneIndex == 0;
+                    bool aStepNextScene = vrLoco.HandleSceneCycleButton(+1) && menuCtrl.ActiveSceneIndex == 1;
+                    bool bStepPrevScene = vrLoco.HandleSceneCycleButton(-1) && menuCtrl.ActiveSceneIndex == 0;
+                    bool abBlockedWhenAutoOn = true;
+                    if (autoCtrl != null)
+                    {
+                        menuCtrl.SetManualControlLocked(true);
+                        int beforeAutoScene = menuCtrl.ActiveSceneIndex;
+                        abBlockedWhenAutoOn = !vrLoco.HandleSceneCycleButton(+1) &&
+                                              !vrLoco.HandleSceneCycleButton(-1) &&
+                                              menuCtrl.ActiveSceneIndex == beforeAutoScene;
+                        menuCtrl.SetManualControlLocked(origAutoOn);
+                    }
+                    abSceneWrapOk = bWrappedToLastScene && aWrappedToFirstScene && aStepNextScene && bStepPrevScene && abBlockedWhenAutoOn;
+                }
+
+                // 8. Verify Supine (仰向け) initial viewpoint frames Milltina's upper body from INSIDE partner's head!
                 {
                     int supineSceneIdx = -1;
                     for (int si = 0; si < menuCtrl.Catalog.scenes.Length; si++)
@@ -742,13 +869,15 @@ namespace VRGame.Editor.PipelineTools
 
                         if (eyeView.TryComputePartnerEyePose(out Vector3 supEyePos, out Quaternion supLookRot, out _))
                         {
-                            Transform cHips = charAnim.GetBoneTransform(HumanBodyBones.Hips);
                             Transform cChest = charAnim.GetBoneTransform(HumanBodyBones.Chest);
                             Transform cLSh = charAnim.GetBoneTransform(HumanBodyBones.LeftShoulder);
                             Transform cRSh = charAnim.GetBoneTransform(HumanBodyBones.RightShoulder);
                             Transform cHead = charAnim.GetBoneTransform(HumanBodyBones.Head);
-                            Vector3 crown = cHead.position + (-charAnim.transform.forward) * 0.14f + Vector3.up * 0.08f;
-                            Vector3[] pts = { cHips.position, cChest.position, cLSh.position, cRSh.position, cHead.position, crown };
+                            Vector3[] pts = { cChest.position, cLSh.position, cRSh.position, cHead.position };
+
+                            // Verify camera sits strictly INSIDE partner's head volume (<= 10cm from partner Head bone, NOT floating high!)
+                            Vector3 partnerHeadW = eyeView.LastPartnerHeadBoneWorldPos;
+                            supineHeadDistCm = Vector3.Distance(supEyePos, partnerHeadW) * 100f;
 
                             // PC (58 deg VFOV, 16:9)
                             supinePcMaxAbsNdc = EvalMaxAbsNdc(supEyePos, supLookRot, 58f, 16f / 9f, pts);
@@ -762,6 +891,7 @@ namespace VRGame.Editor.PipelineTools
 
                             supineFramingOk =
                                 supVrSnapped &&
+                                supineHeadDistCm <= 10.0f &&
                                 supinePcMaxAbsNdc <= 0.85f &&
                                 supineVrMaxAbsNdc <= 0.85f &&
                                 supVrRoll <= 0.05f;
@@ -778,6 +908,11 @@ namespace VRGame.Editor.PipelineTools
                 if (menuCtrl.ActiveSceneIndex != origSceneIdx)
                     menuCtrl.SelectScene(origSceneIdx);
                 menuCtrl.SelectMotionSlot(origMotionIdx);
+                if (menuCtrl.TargetAnimator != null)
+                {
+                    for (int rf = 0; rf < 4; rf++)
+                        menuCtrl.TargetAnimator.Update(1f / 30f);
+                }
                 menuCtrl.SetBpm(origBpm);
                 inputPlace.SetMenuOpen(origMenuOpen, reposition: false);
                 vrLoco.SyncLocomotionLockForMenuState();
@@ -796,9 +931,11 @@ namespace VRGame.Editor.PipelineTools
                 menuOpenLockOk &&
                 menuGripDragOk &&
                 menuSphereAndOverlayOk &&
+                vrPointerOk &&
                 supineFramingOk &&
                 leftStickSpeedOk &&
                 xyCycleWrapOk &&
+                abSceneWrapOk &&
                 stickTurnOk &&
                 recenterOk;
 
@@ -808,8 +945,9 @@ namespace VRGame.Editor.PipelineTools
                 $"grab=(L:{grabLeftOk},R:{grabRightOk},2H:{twoHandedOk},core:{coreLocoOk}) " +
                 $"safe=(charOff:{charCtrlOff},banned:{bannedName},tpOff:{teleportInteractorOff}) " +
                 $"menuLock={menuOpenLockOk} menuGripDrag={menuGripDragOk} sphereOverlay={menuSphereAndOverlayOk}({overlayDetail},radErr={sphereRadErrMm:F2}mm,followErr={sphereFollowErrMm:F2}mm) " +
-                $"supineFrame={supineFramingOk}(pcNdc={supinePcMaxAbsNdc:F2},vrNdc={supineVrMaxAbsNdc:F2}) " +
-                $"leftStickBpm={leftStickSpeedOk} xyWrap={xyCycleWrapOk} " +
+                $"vrPointer={vrPointerOk}({pointerDetail}) " +
+                $"supineFrame={supineFramingOk}(headDist={supineHeadDistCm:F1}cm,pcNdc={supinePcMaxAbsNdc:F2},vrNdc={supineVrMaxAbsNdc:F2}) " +
+                $"leftStickBpm={leftStickSpeedOk} xyWrap={xyCycleWrapOk} abSceneWrap={abSceneWrapOk} " +
                 $"stick=(up:{pitchUpOk},down:{pitchDownOk},clamp:{pitchClampOk},yaw:{yawTurnOk},pivotDrift={maxPivotDriftMm:F3}mm,roll={maxRollDeg:F3}deg) " +
                 $"recenter=(ok:{recenterOk},posErr={recenterPosErrMm:F3}mm,pitch={recenterPitchErrDeg:F3}deg,roll={recenterRollErrDeg:F3}deg)");
 

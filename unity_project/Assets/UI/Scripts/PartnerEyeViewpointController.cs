@@ -42,13 +42,13 @@ namespace VRGame.UI
         [SerializeField] private bool trackLiveEyePositionInPcFirstPerson = false;
         [SerializeField] private bool snapOnSceneChange = true;
 
-        [Header("Supine Upper-Body Initial Viewpoint (PC + VR)")]
-        [Tooltip("Height above Milltina's lying upper-body center in Supine so Hips -> Chest -> Head Crown all fit comfortably.")]
-        [SerializeField] private float supineEyeHeightAboveCenterMeters = 0.78f;
-        [Tooltip("Offset back toward partner (+Z) from Milltina's upper-body center (stays clear in front of partner torso).")]
-        [SerializeField] private float supineEyeBackFromCenterMeters = 0.12f;
-        [Tooltip("Minimum clearance above partner Head/Neck bone in Supine to avoid near-plane torso/neck clipping.")]
-        [SerializeField] private float supineMinAbovePartnerHeadMeters = 0.24f;
+        [Header("Supine Partner-Head Initial Viewpoint (PC + VR)")]
+        [Tooltip("Upward offset (world +Y) inside the partner's head volume from partner Head bone (meters, <= 0.08m stays inside head).")]
+        [SerializeField] private float supineHeadUpOffsetMeters = 0.055f;
+        [Tooltip("Backward offset along -partnerForwardXZ (+Z) inside the partner's head volume from partner Head bone (meters, <= 0.08m stays inside head).")]
+        [SerializeField] private float supineHeadBackOffsetMeters = 0.055f;
+        [Tooltip("Blend between Milltina Chest (0) and Head (1) for Supine look target so her entire upper body stays framed.")]
+        [Range(0f, 1f)] [SerializeField] private float supineLookChestToHeadBlend = 0.42f;
         [Tooltip("Maximum initial downward pitch applied to XR Origin in Supine VR so full upper body is framed immediately without neck strain.")]
         [Range(0f, 78f)] [SerializeField] private float supineVrMaxInitialPitchDeg = 72f;
 
@@ -71,6 +71,7 @@ namespace VRGame.UI
 
         public Vector3 LastEyeWorldPos { get; private set; }
         public Quaternion LastEyeLookRot { get; private set; } = Quaternion.identity;
+        public Vector3 LastPartnerHeadBoneWorldPos => _cachedPartnerHead != null ? _cachedPartnerHead.position : Vector3.zero;
         public bool HasValidPartnerEye { get; private set; }
 
         private void Awake()
@@ -277,20 +278,19 @@ namespace VRGame.UI
             bool isSupineStraddle = _supineCtrl != null && _supineCtrl.SupineStraddleActive;
             if (isSupineStraddle)
             {
-                // Frame Milltina's ENTIRE lying upper body (Hips/Waist -> Breasts/Chest -> Shoulders/Arms -> Head/Crown)
-                // cleanly in BOTH PC (58 deg VFOV) and VR (90 deg VFOV), elevated clear above the partner's headless neck.
-                Vector3 headCrownW = headW + partnerForwardXZ * 0.14f + Vector3.up * 0.08f;
-                Vector3 upperCenterW = Vector3.Lerp(hipsW, headCrownW, 0.48f) + Vector3.up * 0.02f;
-                float partnerHeadY = _cachedPartnerHead != null
-                    ? _cachedPartnerHead.position.y
-                    : (_cachedPartnerNeck != null ? _cachedPartnerNeck.position.y : upperCenterW.y + 0.45f);
+                // Keep camera strictly inside the kneeling partner model's Head volume (no floating above the head!),
+                // positioned at the upper-back interior of the partner's head looking down at Milltina's Chest..Head center
+                // so both PC and VR frame her upper body naturally from the partner's true head height.
+                Vector3 partnerHeadAnchor = _cachedPartnerHead != null
+                    ? _cachedPartnerHead.position
+                    : (_cachedPartnerNeck != null ? _cachedPartnerNeck.position + Vector3.up * 0.07f : eyePosW);
+                eyePosW = partnerHeadAnchor
+                    + Vector3.up * supineHeadUpOffsetMeters
+                    - partnerForwardXZ * supineHeadBackOffsetMeters;
 
-                float eyeY = Mathf.Max(
-                    upperCenterW.y + supineEyeHeightAboveCenterMeters,
-                    partnerHeadY + supineMinAbovePartnerHeadMeters);
-                Vector3 eyeXZ = upperCenterW - partnerForwardXZ * supineEyeBackFromCenterMeters;
-                eyePosW = new Vector3(eyeXZ.x, eyeY, eyeXZ.z);
-                lookTargetW = upperCenterW;
+                Vector3 chestLookW = chestW + Vector3.up * 0.04f;
+                Vector3 headLookW = headW + Vector3.up * 0.04f;
+                lookTargetW = Vector3.Lerp(chestLookW, headLookW, supineLookChestToHeadBlend);
             }
             else
             {
@@ -300,7 +300,7 @@ namespace VRGame.UI
             Vector3 dir = lookTargetW - eyePosW;
             // Ensure a positive forward component along partnerForwardXZ so Yaw NEVER flips 180 deg backwards!
             float fwdComp = Vector3.Dot(dir, partnerForwardXZ);
-            float minFwdMeters = isSupineStraddle ? 0.08f : 0.08f;
+            float minFwdMeters = isSupineStraddle ? 0.04f : 0.08f;
             if (fwdComp < minFwdMeters)
             {
                 dir += partnerForwardXZ * (minFwdMeters - fwdComp);
