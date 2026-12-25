@@ -367,8 +367,19 @@ namespace VRGame.UI
 
         private void SyncTrackedPoseDrivers()
         {
-            if (_trackedPoseDrivers == null || _trackedPoseDrivers.Length == 0) return;
             bool vrActive = XRSettings.isDeviceActive;
+            if (targetCamera != null)
+            {
+                StereoTargetEyeMask desiredEye = vrActive ? StereoTargetEyeMask.Both : StereoTargetEyeMask.None;
+                if (targetCamera.stereoTargetEye != desiredEye)
+                    targetCamera.stereoTargetEye = desiredEye;
+
+                Transform vignette = targetCamera.transform.Find("TunnelingVignette");
+                if (vignette != null && vignette.gameObject.activeSelf)
+                    vignette.gameObject.SetActive(false);
+            }
+
+            if (_trackedPoseDrivers == null || _trackedPoseDrivers.Length == 0) return;
             for (int i = 0; i < _trackedPoseDrivers.Length; i++)
             {
                 if (_trackedPoseDrivers[i] != null && _trackedPoseDrivers[i].enabled != vrActive)

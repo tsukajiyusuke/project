@@ -28,7 +28,8 @@ namespace VRGame.Editor.PipelineTools
             GameObject xrRootGo,
             Camera mainCam,
             PartnerEyeViewpointController eyeView,
-            SettingsMenuController menuCtrl)
+            SettingsMenuController menuCtrl,
+            SceneTransitionFader sceneFader = null)
         {
             if (xrRootGo == null)
                 return null;
@@ -157,8 +158,15 @@ namespace VRGame.Editor.PipelineTools
                 }
             }
 
-            // 7. Wire VrLocomotionRigController onto XR_Origin_HybridRig, suppress default truncated XRI visuals,
-            //    bind always-on-top pointer overlay material, and disable unused VR Template controller UI.
+            // 7. Wire SceneTransitionFader VR blackout overlay material (Queue=4500, strictly over menu & pointers)
+            //    and VrLocomotionRigController onto XR_Origin_HybridRig.
+            if (sceneFader != null)
+            {
+                Material faderOverlayMat = EnsureVrFaderOverlayMaterialAsset();
+                sceneFader.EditorBindReferences(mainCam, faderOverlayMat);
+                EditorUtility.SetDirty(sceneFader);
+            }
+
             Material pointerOverlayMat = EnsureVrPointerOverlayMaterialAsset();
             VrLocomotionRigController vrLoco = xrRootGo.GetComponent<VrLocomotionRigController>();
             if (vrLoco == null)
@@ -187,6 +195,34 @@ namespace VRGame.Editor.PipelineTools
 
         private const string VrMenuOverlayMaterialPath = "Assets/UI/Materials/SettingsMenu_VrOverlayDefault.mat";
         private const string VrPointerOverlayMaterialPath = "Assets/UI/Materials/VrMenuPointer_Overlay.mat";
+        private const string VrFaderOverlayMaterialPath = "Assets/UI/Materials/SceneTransitionFader_VrOverlay.mat";
+
+        private static Material EnsureVrFaderOverlayMaterialAsset()
+        {
+            Shader overlayShader = Shader.Find(SettingsMenuInputAndPlacement.OverlayUiShaderName);
+            if (overlayShader == null)
+                return null;
+
+            EnsureAssetFolder("Assets/UI/Materials");
+            Material mat = AssetDatabase.LoadAssetAtPath<Material>(VrFaderOverlayMaterialPath);
+            if (mat == null)
+            {
+                mat = new Material(overlayShader)
+                {
+                    name = "SceneTransitionFader_VrOverlay",
+                    renderQueue = 4500
+                };
+                AssetDatabase.CreateAsset(mat, VrFaderOverlayMaterialPath);
+            }
+            else
+            {
+                if (mat.shader != overlayShader)
+                    mat.shader = overlayShader;
+                mat.renderQueue = 4500;
+                EditorUtility.SetDirty(mat);
+            }
+            return mat;
+        }
 
         private static Material EnsureVrPointerOverlayMaterialAsset()
         {
@@ -416,12 +452,15 @@ namespace VRGame.Editor.PipelineTools
             Transform xrRoot = xrOrigin.transform;
             bool originModeExplicit = xrOrigin.RequestedTrackingOriginMode != XROrigin.TrackingOriginMode.NotSpecified;
 
-            // 0. Verify unused controller UI canvases and Callout/HandMenu components under XR Origin are all disabled.
+            // 0. Verify unused controller UI canvases, Callout/HandMenu, and TunnelingVignette under XR Origin are all disabled.
             int activeCtrlCanvases = 0;
             Canvas[] rigCanvases = xrRoot.GetComponentsInChildren<Canvas>(true);
             for (int i = 0; i < rigCanvases.Length; i++)
             {
-                if (rigCanvases[i] != null && rigCanvases[i].gameObject.activeInHierarchy && rigCanvases[i].enabled)
+                if (rigCanvases[i] != null &&
+                    !VrLocomotionRigController.IsRuntimeHudOrFaderCanvas(rigCanvases[i]) &&
+                    rigCanvases[i].gameObject.activeInHierarchy &&
+                    rigCanvases[i].enabled)
                     activeCtrlCanvases++;
             }
             int activeCtrlCallouts = 0;
@@ -431,10 +470,26 @@ namespace VRGame.Editor.PipelineTools
                 Behaviour b = allBehaviours[i];
                 if (b == null || !b.enabled || !b.gameObject.activeInHierarchy) continue;
                 string tn = b.GetType().Name;
-                if (tn == "Callout" || tn == "CalloutGazeController" || tn == "HandMenu")
+                if (tn == "Callout" || tn == "CalloutGazeController" || tn == "HandMenu" || tn == "TunnelingVignetteController")
                     activeCtrlCallouts++;
             }
-            bool controllerUiHiddenOk = activeCtrlCanvases == 0 && activeCtrlCallouts == 0;
+            Transform vignetteTf = mainCam.transform.Find("TunnelingVignette");
+            bool vignetteOffOk = vignetteTf == null || !vignetteTf.gameObject.activeInHierarchy;
+            bool controllerUiHiddenOk = activeCtrlCanvases == 0 && activeCtrlCallouts == 0 && vignetteOffOk;
+
+            // Verify SceneTransitionFader VR blackout canvas survives DisableUnusedControllerUi() and sits at Queue=4500!
+            SceneTransitionFader fader = UnityEngine.Object.FindFirstObjectByType<SceneTransitionFader>(FindObjectsInactive.Include);
+            bool vrBlackoutFaderOk = false;
+            if (fader != null)
+            {
+                fader.EnsureCurtainsForTesting();
+                vrLoco.DisableUnusedControllerUi(); // Must NEVER disable VrBlackoutCurtainCanvas!
+                vrBlackoutFaderOk =
+                    menuCtrl.UseBlackoutOnSceneSwitch &&
+                    menuCtrl.SceneFader == fader &&
+                    fader.IsVrCurtainCanvasEnabled &&
+                    fader.VrCurtainRenderQueue == 4500;
+            }
             var ctrlChildSummary = new System.Text.StringBuilder();
             for (int c = 0; c < 2; c++)
             {
@@ -577,6 +632,7 @@ namespace VRGame.Editor.PipelineTools
             float supinePcMaxAbsNdc = 999f;
             float supineVrMaxAbsNdc = 999f;
             float supineHeadDistCm = 999f;
+            float supineMinSkinDistCm = 999f;
 
             try
             {
@@ -591,8 +647,9 @@ namespace VRGame.Editor.PipelineTools
                     !twoHanded.enabled;
                 bool rightStickBlockedWhenOpen = !vrLoco.ApplyRightStickRotationStep(new Vector2(1f, 1f), 0.1f);
                 bool leftStickBlockedWhenOpen = !vrLoco.ApplyLeftStickSpeedStep(new Vector2(0f, 1f), 0.5f);
+                bool abSceneBlockedWhenOpen = !vrLoco.HandleSceneCycleButton(+1) && !vrLoco.HandleSceneCycleButton(-1);
                 bool vrTriggerBlockedWhenOpen = voiceCtrl == null || !voiceCtrl.HandleVrTriggerInput(virtualPlayback: true);
-                menuOpenLockOk = grabDisabledWhenOpen && rightStickBlockedWhenOpen && leftStickBlockedWhenOpen && vrTriggerBlockedWhenOpen;
+                menuOpenLockOk = grabDisabledWhenOpen && rightStickBlockedWhenOpen && leftStickBlockedWhenOpen && abSceneBlockedWhenOpen && vrTriggerBlockedWhenOpen;
 
                 // Test VR Grip-drag moving the SettingsMenuUI along the camera-centered sphere + Always-On-Top overlay + Grab-Move follow!
                 if (gripHandle != null)
@@ -875,9 +932,32 @@ namespace VRGame.Editor.PipelineTools
                             Transform cHead = charAnim.GetBoneTransform(HumanBodyBones.Head);
                             Vector3[] pts = { cChest.position, cLSh.position, cRSh.position, cHead.position };
 
-                            // Verify camera sits strictly INSIDE partner's head volume (<= 10cm from partner Head bone, NOT floating high!)
+                            // Verify camera sits strictly INSIDE partner's head volume (<= 10cm from Head bone)
+                            // AND maintains >= 7.5cm clearance from ALL partner baked skin vertices (ZERO embedding!).
                             Vector3 partnerHeadW = eyeView.LastPartnerHeadBoneWorldPos;
                             supineHeadDistCm = Vector3.Distance(supEyePos, partnerHeadW) * 100f;
+
+                            GameObject pInst = supineCtrl.ActivePartnerInstance;
+                            if (pInst != null)
+                            {
+                                var pSmrs = pInst.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+                                var tmpSkin = new Mesh();
+                                float minSkinM = 999f;
+                                for (int si = 0; si < pSmrs.Length; si++)
+                                {
+                                    if (pSmrs[si] == null || !pSmrs[si].enabled) continue;
+                                    pSmrs[si].BakeMesh(tmpSkin, true);
+                                    Vector3[] verts = tmpSkin.vertices;
+                                    Matrix4x4 l2w = pSmrs[si].transform.localToWorldMatrix;
+                                    for (int vi = 0; vi < verts.Length; vi++)
+                                    {
+                                        float d = Vector3.Distance(supEyePos, l2w.MultiplyPoint3x4(verts[vi]));
+                                        if (d < minSkinM) minSkinM = d;
+                                    }
+                                }
+                                UnityEngine.Object.DestroyImmediate(tmpSkin);
+                                supineMinSkinDistCm = minSkinM * 100f;
+                            }
 
                             // PC (58 deg VFOV, 16:9)
                             supinePcMaxAbsNdc = EvalMaxAbsNdc(supEyePos, supLookRot, 58f, 16f / 9f, pts);
@@ -892,6 +972,7 @@ namespace VRGame.Editor.PipelineTools
                             supineFramingOk =
                                 supVrSnapped &&
                                 supineHeadDistCm <= 10.0f &&
+                                supineMinSkinDistCm >= 7.5f &&
                                 supinePcMaxAbsNdc <= 0.85f &&
                                 supineVrMaxAbsNdc <= 0.85f &&
                                 supVrRoll <= 0.05f;
@@ -926,6 +1007,7 @@ namespace VRGame.Editor.PipelineTools
             bool ok =
                 originModeExplicit &&
                 controllerUiHiddenOk &&
+                vrBlackoutFaderOk &&
                 coreLocoOk &&
                 stationarySafeOk &&
                 menuOpenLockOk &&
@@ -941,12 +1023,13 @@ namespace VRGame.Editor.PipelineTools
 
             Debug.Log(
                 $"VR_LOCOMOTION_DIAG: ok={ok} originMode={xrOrigin.RequestedTrackingOriginMode} " +
-                $"ctrlUiHidden={controllerUiHiddenOk}(canv={activeCtrlCanvases},callouts={activeCtrlCallouts}) " +
+                $"ctrlUiHidden={controllerUiHiddenOk}(canv={activeCtrlCanvases},callouts={activeCtrlCallouts},vignetteOff={vignetteOffOk}) " +
+                $"vrFader={vrBlackoutFaderOk} " +
                 $"grab=(L:{grabLeftOk},R:{grabRightOk},2H:{twoHandedOk},core:{coreLocoOk}) " +
                 $"safe=(charOff:{charCtrlOff},banned:{bannedName},tpOff:{teleportInteractorOff}) " +
                 $"menuLock={menuOpenLockOk} menuGripDrag={menuGripDragOk} sphereOverlay={menuSphereAndOverlayOk}({overlayDetail},radErr={sphereRadErrMm:F2}mm,followErr={sphereFollowErrMm:F2}mm) " +
                 $"vrPointer={vrPointerOk}({pointerDetail}) " +
-                $"supineFrame={supineFramingOk}(headDist={supineHeadDistCm:F1}cm,pcNdc={supinePcMaxAbsNdc:F2},vrNdc={supineVrMaxAbsNdc:F2}) " +
+                $"supineFrame={supineFramingOk}(headDist={supineHeadDistCm:F1}cm,skinClear={supineMinSkinDistCm:F1}cm,pcNdc={supinePcMaxAbsNdc:F2},vrNdc={supineVrMaxAbsNdc:F2}) " +
                 $"leftStickBpm={leftStickSpeedOk} xyWrap={xyCycleWrapOk} abSceneWrap={abSceneWrapOk} " +
                 $"stick=(up:{pitchUpOk},down:{pitchDownOk},clamp:{pitchClampOk},yaw:{yawTurnOk},pivotDrift={maxPivotDriftMm:F3}mm,roll={maxRollDeg:F3}deg) " +
                 $"recenter=(ok:{recenterOk},posErr={recenterPosErrMm:F3}mm,pitch={recenterPitchErrDeg:F3}deg,roll={recenterRollErrDeg:F3}deg)");
@@ -976,6 +1059,206 @@ namespace VRGame.Editor.PipelineTools
         {
             Vector3 right = camTransform.right;
             return Mathf.Abs(Mathf.Asin(Mathf.Clamp(right.y, -1f, 1f)) * Mathf.Rad2Deg);
+        }
+
+        /// <summary>
+        /// Fast diagnostic (-Graphics) inspecting:
+        /// 1) Why PC PlayMode could show black behind the menu (Main Camera render luma, XR_Origin children,
+        ///    TunnelingVignette, SettingsMenuUI Graphic bounds, SceneTransitionFader state)
+        /// 2) Exact Supine partner bone & baked-skin mesh bounds around partner Head so Supine camera has ZERO clipping.
+        /// </summary>
+        public static void DiagnosePcBlackAndSupineMeshBatch()
+        {
+            string scenePath = GetArg("-scenePath", DefaultPlayableScenePath);
+            try
+            {
+                UnityEditor.SceneManagement.EditorSceneManager.OpenScene(scenePath, UnityEditor.SceneManagement.OpenSceneMode.Single);
+                var menuCtrl = UnityEngine.Object.FindFirstObjectByType<SettingsMenuController>(FindObjectsInactive.Include);
+                var inputPlace = menuCtrl != null ? menuCtrl.GetComponent<SettingsMenuInputAndPlacement>() : null;
+                var eyeView = UnityEngine.Object.FindFirstObjectByType<PartnerEyeViewpointController>(FindObjectsInactive.Include);
+                var xrOrigin = UnityEngine.Object.FindFirstObjectByType<XROrigin>(FindObjectsInactive.Include);
+                var orbitRig = UnityEngine.Object.FindFirstObjectByType<DesktopOrbitCameraRig>(FindObjectsInactive.Include);
+                Camera mainCam = orbitRig != null ? orbitRig.GetComponent<Camera>() : Camera.main;
+
+                // 1. Dump all Renderers & active Behaviours under XR_Origin_HybridRig (catching TunnelingVignette / black quad!)
+                if (xrOrigin != null)
+                {
+                    var rends = xrOrigin.GetComponentsInChildren<Renderer>(true);
+                    var sb = new System.Text.StringBuilder();
+                    for (int i = 0; i < rends.Length; i++)
+                    {
+                        var r = rends[i];
+                        if (r == null) continue;
+                        if (r.gameObject.activeInHierarchy && r.enabled)
+                            sb.Append(r.gameObject.name).Append('(').Append(r.GetType().Name).Append("), ");
+                    }
+                    Debug.Log($"PC_BLACK_DIAG_RIG_RENDS: activeCount={rends.Length} active=[{sb}]");
+
+                    Transform camOff = xrOrigin.transform.Find("Camera Offset");
+                    if (camOff != null && mainCam != null)
+                    {
+                        var csb = new System.Text.StringBuilder();
+                        foreach (Transform ch in mainCam.transform)
+                            csb.Append(ch.name).Append(':').Append(ch.gameObject.activeSelf ? "on" : "off").Append(',');
+                        var bsb = new System.Text.StringBuilder();
+                        foreach (Behaviour b in mainCam.GetComponents<Behaviour>())
+                            if (b != null) bsb.Append(b.GetType().Name).Append(':').Append(b.enabled ? "on" : "off").Append(',');
+                        Debug.Log($"PC_BLACK_DIAG_CAM: active={mainCam.gameObject.activeInHierarchy} enabled={mainCam.enabled} clear={mainCam.clearFlags} mask={mainCam.cullingMask} stereo={mainCam.stereoTargetEye} children=[{csb}] comps=[{bsb}]");
+                    }
+
+                    Transform loco = xrOrigin.transform.Find("Locomotion");
+                    if (loco != null)
+                    {
+                        var lsb = new System.Text.StringBuilder();
+                        foreach (Transform ch in loco)
+                            lsb.Append(ch.name).Append(':').Append(ch.gameObject.activeSelf ? "on" : "off").Append(',');
+                        Debug.Log($"PC_BLACK_DIAG_LOCO: active={loco.gameObject.activeInHierarchy} children=[{lsb}]");
+                    }
+                }
+
+                // 2. Check SettingsMenuUI for any large active Graphic on PC mode
+                if (inputPlace != null && menuCtrl != null)
+                {
+                    inputPlace.ApplyModeLayout(vrActive: false);
+                    var graphics = menuCtrl.GetComponentsInChildren<UnityEngine.UI.Graphic>(false);
+                    var bigSb = new System.Text.StringBuilder();
+                    for (int i = 0; i < graphics.Length; i++)
+                    {
+                        var g = graphics[i];
+                        if (g == null || !g.enabled) continue;
+                        Rect r = g.rectTransform.rect;
+                        if (r.width >= 1000f || r.height >= 680f)
+                            bigSb.Append(g.gameObject.name).Append($"({r.width:F0}x{r.height:F0},a={g.color.a:F2},mat={(g.material != null ? g.material.name : "null")}), ");
+                    }
+                    Debug.Log($"PC_BLACK_DIAG_UI: bigGraphics=[{bigSb}]");
+                }
+
+                // 3. Render Main Camera offscreen to check actual pixel luma on PC!
+                if (mainCam != null)
+                {
+                    var rt = new RenderTexture(256, 144, 24, RenderTextureFormat.ARGB32);
+                    var prevTarget = mainCam.targetTexture;
+                    var prevActive = RenderTexture.active;
+                    try
+                    {
+                        mainCam.targetTexture = rt;
+                        mainCam.Render();
+                        RenderTexture.active = rt;
+                        var tex = new Texture2D(256, 144, TextureFormat.RGBA32, false);
+                        tex.ReadPixels(new Rect(0, 0, 256, 144), 0, 0);
+                        tex.Apply();
+                        Color32[] px = tex.GetPixels32();
+                        double sumLuma = 0;
+                        int nonBlack = 0;
+                        for (int i = 0; i < px.Length; i++)
+                        {
+                            double l = (0.299 * px[i].r + 0.587 * px[i].g + 0.114 * px[i].b) / 255.0;
+                            sumLuma += l;
+                            if (l > 0.02) nonBlack++;
+                        }
+                        Debug.Log($"PC_BLACK_DIAG_RENDER: meanLuma={sumLuma / px.Length:F4} nonBlackPct={100.0 * nonBlack / px.Length:F1}% camPos=({mainCam.transform.position.x:F2},{mainCam.transform.position.y:F2},{mainCam.transform.position.z:F2})");
+                        UnityEngine.Object.DestroyImmediate(tex);
+                    }
+                    finally
+                    {
+                        mainCam.targetTexture = prevTarget;
+                        RenderTexture.active = prevActive;
+                        rt.Release();
+                        UnityEngine.Object.DestroyImmediate(rt);
+                    }
+                }
+
+                // 4. Inspect Supine partner bones & baked mesh min/max around Head/Neck/Chest!
+                if (menuCtrl != null && menuCtrl.TargetAnimator != null)
+                {
+                    menuCtrl.InitializeState();
+                    Animator anim = menuCtrl.TargetAnimator;
+                    var supineCtrl = anim.GetComponent<VRGame.SoftBody.SupineStraddlePartnerController>();
+                    menuCtrl.SelectScene(4, applyDefaultMotion: true); // Scene_Supine M1
+                    for (int f = 0; f < 16; f++)
+                    {
+                        anim.Update(1f / 30f);
+                        if (supineCtrl != null && supineCtrl.enabled && supineCtrl.SupineStraddleActive)
+                            supineCtrl.StepPreSoftBody();
+                    }
+
+                    GameObject pGo = supineCtrl != null ? supineCtrl.ActivePartnerInstance : null;
+                    Animator pAnim = pGo != null ? pGo.GetComponentInChildren<Animator>(true) : null;
+                    if (pGo != null && pAnim != null && pAnim.isHuman)
+                    {
+                        Transform pHips = pAnim.GetBoneTransform(HumanBodyBones.Hips);
+                        Transform pChest = pAnim.GetBoneTransform(HumanBodyBones.Chest);
+                        Transform pUChest = pAnim.GetBoneTransform(HumanBodyBones.UpperChest);
+                        Transform pNeck = pAnim.GetBoneTransform(HumanBodyBones.Neck);
+                        Transform pHead = pAnim.GetBoneTransform(HumanBodyBones.Head);
+                        Transform pLSh = pAnim.GetBoneTransform(HumanBodyBones.LeftShoulder);
+                        Transform pRSh = pAnim.GetBoneTransform(HumanBodyBones.RightShoulder);
+                        string Fmt(Transform t) => t != null ? $"({t.position.x:F3},{t.position.y:F3},{t.position.z:F3})" : "null";
+                        Debug.Log($"SUPINE_PARTNER_BONES: Hips={Fmt(pHips)} Chest={Fmt(pChest)} UChest={Fmt(pUChest)} Neck={Fmt(pNeck)} Head={Fmt(pHead)} LSh={Fmt(pLSh)} RSh={Fmt(pRSh)} HeadFwd=({pHead.forward.x:F2},{pHead.forward.y:F2},{pHead.forward.z:F2}) HeadUp=({pHead.up.x:F2},{pHead.up.y:F2},{pHead.up.z:F2})");
+
+                        // Bake partner SkinnedMeshRenderer to measure exact distance from candidate camera positions to partner skin!
+                        var smrs = pGo.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+                        var allVerts = new System.Collections.Generic.List<Vector3>();
+                        var tmpMesh = new Mesh();
+                        for (int si = 0; si < smrs.Length; si++)
+                        {
+                            if (smrs[si] == null || !smrs[si].enabled) continue;
+                            smrs[si].BakeMesh(tmpMesh, true);
+                            var vs = tmpMesh.vertices;
+                            Matrix4x4 l2w = smrs[si].transform.localToWorldMatrix;
+                            for (int vi = 0; vi < vs.Length; vi++)
+                                allVerts.Add(l2w.MultiplyPoint3x4(vs[vi]));
+                        }
+                        UnityEngine.Object.DestroyImmediate(tmpMesh);
+
+                        // Find min Z (frontmost vertex) and max Y (topmost vertex) of partner mesh near center X (|x| < 0.20)
+                        float minZCenter = 999f, maxYCenter = -999f;
+                        Vector3 frontMostV = Vector3.zero, topMostV = Vector3.zero;
+                        for (int vi = 0; vi < allVerts.Count; vi++)
+                        {
+                            Vector3 v = allVerts[vi];
+                            if (Mathf.Abs(v.x) > 0.20f) continue;
+                            if (v.z < minZCenter) { minZCenter = v.z; frontMostV = v; }
+                            if (v.y > maxYCenter) { maxYCenter = v.y; topMostV = v; }
+                        }
+                        Debug.Log($"SUPINE_PARTNER_MESH: verts={allVerts.Count} frontMostCenter=({frontMostV.x:F3},{frontMostV.y:F3},{frontMostV.z:F3}) topMostCenter=({topMostV.x:F3},{topMostV.y:F3},{topMostV.z:F3})");
+
+                        // Test several candidate camera offsets around pHead.position!
+                        Vector3[] cands =
+                        {
+                            pHead.position + new Vector3(0f, 0.055f, 0.055f),  // current (back +5.5cm -> inside neck/shoulders!)
+                            pHead.position + new Vector3(0f, 0.06f, 0.00f),    // directly above head bone
+                            pHead.position + new Vector3(0f, 0.04f, -0.04f),   // forehead/eyes
+                            pHead.position + new Vector3(0f, 0.08f, -0.04f),   // upper forehead
+                            pHead.position + new Vector3(0f, 0.02f, -0.08f),   // front face/brow
+                            pHead.position + new Vector3(0f, 0.12f, -0.02f),   // top of head
+                            pHead.position + new Vector3(0f, 0.10f, 0.02f),    // crown of head
+                        };
+                        for (int ci = 0; ci < cands.Length; ci++)
+                        {
+                            Vector3 cp = cands[ci];
+                            float minDist = 999f;
+                            int within6cm = 0;
+                            Vector3 nearestV = Vector3.zero;
+                            for (int vi = 0; vi < allVerts.Count; vi++)
+                            {
+                                float d = Vector3.Distance(cp, allVerts[vi]);
+                                if (d < minDist) { minDist = d; nearestV = allVerts[vi]; }
+                                if (d < 0.06f) within6cm++;
+                            }
+                            Debug.Log($"SUPINE_CAM_CAND[{ci}]: pos=({cp.x:F3},{cp.y:F3},{cp.z:F3}) minSkinDist={minDist*100f:F1}cm vertsWithin6cm={within6cm} nearest=({nearestV.x:F3},{nearestV.y:F3},{nearestV.z:F3})");
+                        }
+                    }
+                }
+
+                Debug.Log("RESULT_JSON:{\"ok\":true}");
+                EditorApplication.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"DIAG_ERR: {ex}");
+                EditorApplication.Exit(1);
+            }
         }
     }
 }

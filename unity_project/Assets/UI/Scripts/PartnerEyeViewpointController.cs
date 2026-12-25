@@ -43,12 +43,12 @@ namespace VRGame.UI
         [SerializeField] private bool snapOnSceneChange = true;
 
         [Header("Supine Partner-Head Initial Viewpoint (PC + VR)")]
-        [Tooltip("Upward offset (world +Y) inside the partner's head volume from partner Head bone (meters, <= 0.08m stays inside head).")]
-        [SerializeField] private float supineHeadUpOffsetMeters = 0.055f;
-        [Tooltip("Backward offset along -partnerForwardXZ (+Z) inside the partner's head volume from partner Head bone (meters, <= 0.08m stays inside head).")]
-        [SerializeField] private float supineHeadBackOffsetMeters = 0.055f;
-        [Tooltip("Blend between Milltina Chest (0) and Head (1) for Supine look target so her entire upper body stays framed.")]
-        [Range(0f, 1f)] [SerializeField] private float supineLookChestToHeadBlend = 0.42f;
+        [Tooltip("Upward offset (world +Y) inside the partner's head volume from partner Head bone (meters; +0.08m clears neck top cleanly).")]
+        [SerializeField] private float supineHeadUpOffsetMeters = 0.080f;
+        [Tooltip("Forward offset along +partnerForwardXZ (-Z) toward partner forehead/eyes (meters; keeps >=10cm skin clearance from partner neck/back!).")]
+        [SerializeField] private float supineHeadForwardOffsetMeters = 0.040f;
+        [Tooltip("Blend between Milltina Chest (0) and Head (1) for Supine look target so her upper body & face stay framed with clear forward pitch.")]
+        [Range(0f, 1f)] [SerializeField] private float supineLookChestToHeadBlend = 0.78f;
         [Tooltip("Maximum initial downward pitch applied to XR Origin in Supine VR so full upper body is framed immediately without neck strain.")]
         [Range(0f, 78f)] [SerializeField] private float supineVrMaxInitialPitchDeg = 72f;
 
@@ -107,14 +107,41 @@ namespace VRGame.UI
             if (charCtrl != null && charCtrl.enabled)
                 charCtrl.enabled = false;
 
-            // Disable any Teleport Interactor GameObjects so Right Stick UP never spawns a teleport ray while pitching camera.
+            // Disable Teleport Interactor, TunnelingVignette, and unused Locomotion child GameObjects
+            // (so Right Stick UP never spawns a teleport ray and TunnelingVignette NEVER blacks out PC/VR Main Camera!)
             Transform[] allTransforms = xrOriginRoot.GetComponentsInChildren<Transform>(true);
             for (int i = 0; i < allTransforms.Length; i++)
             {
                 Transform t = allTransforms[i];
                 if (t == null) continue;
-                if (t.name.IndexOf("Teleport Interactor", System.StringComparison.OrdinalIgnoreCase) >= 0 && t.gameObject.activeSelf)
-                    t.gameObject.SetActive(false);
+                string n = t.name;
+                if (n.IndexOf("Teleport Interactor", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    string.Equals(n, "TunnelingVignette", System.StringComparison.OrdinalIgnoreCase))
+                {
+                    if (t.gameObject.activeSelf)
+                        t.gameObject.SetActive(false);
+                }
+            }
+
+            if (preserveVrGrabMoveLocomotion && loco != null)
+            {
+                for (int i = 0; i < loco.childCount; i++)
+                {
+                    Transform ch = loco.GetChild(i);
+                    if (ch == null) continue;
+                    string cn = ch.name;
+                    if (string.Equals(cn, "Turn", System.StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(cn, "Move", System.StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(cn, "Grab Move", System.StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(cn, "Teleportation", System.StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(cn, "Climb", System.StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(cn, "Gravity", System.StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(cn, "Jump", System.StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (ch.gameObject.activeSelf)
+                            ch.gameObject.SetActive(false);
+                    }
+                }
             }
 
             Behaviour[] behaviours = xrOriginRoot.GetComponentsInChildren<Behaviour>(true);
@@ -278,15 +305,15 @@ namespace VRGame.UI
             bool isSupineStraddle = _supineCtrl != null && _supineCtrl.SupineStraddleActive;
             if (isSupineStraddle)
             {
-                // Keep camera strictly inside the kneeling partner model's Head volume (no floating above the head!),
-                // positioned at the upper-back interior of the partner's head looking down at Milltina's Chest..Head center
-                // so both PC and VR frame her upper body naturally from the partner's true head height.
+                // Position at the partner model's anatomical upper-forehead/eyes (+8.0cm Y, +4.0cm forward -Z from Head bone):
+                // strictly inside the partner's head volume (~8.9cm from Head bone) while keeping >= 10cm skin clearance
+                // from the partner's headless neck/shoulders (ZERO mesh clipping/embedding!).
                 Vector3 partnerHeadAnchor = _cachedPartnerHead != null
                     ? _cachedPartnerHead.position
                     : (_cachedPartnerNeck != null ? _cachedPartnerNeck.position + Vector3.up * 0.07f : eyePosW);
                 eyePosW = partnerHeadAnchor
                     + Vector3.up * supineHeadUpOffsetMeters
-                    - partnerForwardXZ * supineHeadBackOffsetMeters;
+                    + partnerForwardXZ * supineHeadForwardOffsetMeters;
 
                 Vector3 chestLookW = chestW + Vector3.up * 0.04f;
                 Vector3 headLookW = headW + Vector3.up * 0.04f;

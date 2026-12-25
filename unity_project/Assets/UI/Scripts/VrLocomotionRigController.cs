@@ -649,42 +649,15 @@ namespace VRGame.UI
             Transform root = xrOriginRoot != null ? xrOriginRoot : transform;
             if (root == null) return;
 
-            Behaviour[] behaviours = root.GetComponentsInChildren<Behaviour>(true);
-            for (int i = 0; i < behaviours.Length; i++)
-            {
-                Behaviour b = behaviours[i];
-                if (b == null) continue;
-                string tn = b.GetType().Name;
-                if (tn == "Callout" || tn == "CalloutGazeController" || tn == "HandMenu")
-                {
-                    b.enabled = false;
-                    if (!IsProtectedRigTransform(b.transform, root) && b.gameObject.activeSelf)
-                        b.gameObject.SetActive(false);
-                }
-            }
-
-            Canvas[] canvases = root.GetComponentsInChildren<Canvas>(true);
-            for (int i = 0; i < canvases.Length; i++)
-            {
-                Canvas c = canvases[i];
-                if (c == null) continue;
-                if (c.GetComponentInParent<SettingsMenuController>(true) != null ||
-                    c.GetComponentInParent<ClimaxCountdownHud>(true) != null ||
-                    c.GetComponentInParent<SceneTransitionFader>(true) != null)
-                    continue;
-
-                c.enabled = false;
-                if (!IsProtectedRigTransform(c.transform, root) && c.gameObject.activeSelf)
-                    c.gameObject.SetActive(false);
-            }
-
+            // Disable TunnelingVignette (black ZTest-Always hemisphere on Main Camera) — never used and can black out PC/VR view!
             Transform[] transforms = root.GetComponentsInChildren<Transform>(true);
             for (int i = 0; i < transforms.Length; i++)
             {
                 Transform t = transforms[i];
                 if (t == null || IsProtectedRigTransform(t, root)) continue;
                 string n = t.name;
-                if (n.IndexOf("Tooltip", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                if (string.Equals(n, "TunnelingVignette", StringComparison.OrdinalIgnoreCase) ||
+                    n.IndexOf("Tooltip", StringComparison.OrdinalIgnoreCase) >= 0 ||
                     n.IndexOf("Callout", StringComparison.OrdinalIgnoreCase) >= 0 ||
                     n.IndexOf("HandMenu", StringComparison.OrdinalIgnoreCase) >= 0 ||
                     n.IndexOf("Hand Menu", StringComparison.OrdinalIgnoreCase) >= 0 ||
@@ -695,6 +668,49 @@ namespace VRGame.UI
                         t.gameObject.SetActive(false);
                 }
             }
+
+            Behaviour[] behaviours = root.GetComponentsInChildren<Behaviour>(true);
+            for (int i = 0; i < behaviours.Length; i++)
+            {
+                Behaviour b = behaviours[i];
+                if (b == null) continue;
+                string tn = b.GetType().Name;
+                if (tn == "Callout" || tn == "CalloutGazeController" || tn == "HandMenu" || tn == "TunnelingVignetteController")
+                {
+                    b.enabled = false;
+                    if (!IsProtectedRigTransform(b.transform, root) && b.gameObject.activeSelf)
+                        b.gameObject.SetActive(false);
+                }
+            }
+
+            // Disable controller-attached UI canvases ONLY (STRICTLY protect SceneTransitionFader & ClimaxCountdownHud canvases under Main Camera!)
+            Canvas[] canvases = root.GetComponentsInChildren<Canvas>(true);
+            for (int i = 0; i < canvases.Length; i++)
+            {
+                Canvas c = canvases[i];
+                if (c == null) continue;
+                if (IsRuntimeHudOrFaderCanvas(c))
+                    continue;
+
+                c.enabled = false;
+                if (!IsProtectedRigTransform(c.transform, root) && c.gameObject.activeSelf)
+                    c.gameObject.SetActive(false);
+            }
+        }
+
+        public static bool IsRuntimeHudOrFaderCanvas(Canvas c)
+        {
+            if (c == null) return false;
+            string n = c.gameObject.name;
+            if (string.Equals(n, "VrBlackoutCurtainCanvas", StringComparison.Ordinal) ||
+                string.Equals(n, "PcBlackoutCurtainCanvas", StringComparison.Ordinal) ||
+                string.Equals(n, "ClimaxCountdownHud_VR", StringComparison.Ordinal) ||
+                string.Equals(n, "ClimaxCountdownHud_PC", StringComparison.Ordinal))
+                return true;
+
+            return c.GetComponentInParent<SettingsMenuController>(true) != null ||
+                   c.GetComponentInParent<ClimaxCountdownHud>(true) != null ||
+                   c.GetComponentInParent<SceneTransitionFader>(true) != null;
         }
 
         private bool IsProtectedRigTransform(Transform t, Transform root)
@@ -925,10 +941,13 @@ namespace VRGame.UI
 
         /// <summary>
         /// Cycles active scene by delta (+1 for A button / next, -1 for B button / previous)
-        /// with circular wrap-around (first <-> last). Disabled whenever AutoTransition is enabled or locked.
+        /// with circular wrap-around (first <-> last). Strictly disabled while SettingsMenuUI is open,
+        /// AutoTransition is enabled, a climax lock is held, or a scene blackout fade is active.
         /// </summary>
         public bool HandleSceneCycleButton(int delta)
         {
+            if (IsSettingsMenuOpen())
+                return false;
             if (settingsMenu == null)
                 ResolveMissingReferences();
             if (settingsMenu == null)
