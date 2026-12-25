@@ -684,7 +684,7 @@ namespace VRGame.Editor.PipelineTools
                 }
             }
 
-            // Step through Finish + 8s 30 BPM slowdown -> WaitingForContinue (must stay locked >= 8.0s AND restore 70 BPM on unlock!)
+            // Step through Finish + 8s 30 BPM slowdown -> WaitingForContinue (must unlock >= 8.0s AND drop to 0 BPM during wait!)
             float finishElapsedSec = 0f;
             bool unlockedAfterFinishAndSlowOk = false;
             for (int i = 0; i < 320; i++) // up to 16s
@@ -696,22 +696,26 @@ namespace VRGame.Editor.PipelineTools
                     unlockedAfterFinishAndSlowOk =
                         !menuCtrl.IsSequenceControlLocked &&
                         finishElapsedSec >= 7.95f &&
-                        Mathf.Abs(menuCtrl.CurrentBpm - 70f) < 0.5f;
+                        Mathf.Abs(menuCtrl.CurrentBpm - 0f) < 0.1f;
                     break;
                 }
             }
 
-            // Verify Continue plays 8.0s after unlock, with zero Normal overlap during wait
+            // Verify Continue plays 8.0s after unlock (holding 0 BPM during wait, restoring 70 BPM when Continue plays)
             int normalBeforeContinueWait = voiceCtrl.NormalPlayCount;
             for (int i = 0; i < 150; i++) voiceCtrl.StepSimulation(0.05f, virtualPlayback: true); // 7.5s
-            bool continueNotEarlyOk = voiceCtrl.ContinuePlayCount == 0 && voiceCtrl.NormalPlayCount == normalBeforeContinueWait;
+            bool continueNotEarlyOk =
+                voiceCtrl.ContinuePlayCount == 0 &&
+                voiceCtrl.NormalPlayCount == normalBeforeContinueWait &&
+                Mathf.Abs(menuCtrl.CurrentBpm - 0f) < 0.1f;
             for (int i = 0; i < 20; i++) voiceCtrl.StepSimulation(0.05f, virtualPlayback: true); // +1.0s (8.5s total)
             bool continueFiredAt8sOk =
                 voiceCtrl.ContinuePlayCount == 1 &&
                 voiceCtrl.LastPlayedVoiceCategory == VoiceCategory.Continue &&
-                voiceCtrl.Phase == PlayableVoiceAndCountdownController.SequencePhase.Idle;
+                voiceCtrl.Phase == PlayableVoiceAndCountdownController.SequencePhase.Idle &&
+                Mathf.Abs(menuCtrl.CurrentBpm - 70f) < 0.5f;
 
-            // Verify changing speed during the 8s Continue interval IS allowed and CANCELS Continue!
+            // Verify changing speed during the 8s 0-BPM Continue interval IS allowed and CANCELS Continue (keeping new BPM)!
             voiceCtrl.ResetDiagnosticsAndState(deterministicSeed: 321);
             faceCtrl.StopVoice();
             voiceCtrl.TriggerSinglePressClimax(virtualPlayback: true);
@@ -721,7 +725,9 @@ namespace VRGame.Editor.PipelineTools
                 if (voiceCtrl.Phase == PlayableVoiceAndCountdownController.SequencePhase.WaitingForContinue)
                     break;
             }
-            bool enteredSecondContinueWait = voiceCtrl.Phase == PlayableVoiceAndCountdownController.SequencePhase.WaitingForContinue;
+            bool enteredSecondContinueWait =
+                voiceCtrl.Phase == PlayableVoiceAndCountdownController.SequencePhase.WaitingForContinue &&
+                Mathf.Abs(menuCtrl.CurrentBpm - 0f) < 0.1f;
             menuCtrl.SetBpm(95f); // User changes speed during 8s interval
             bool speedAllowedInWait = Mathf.Abs(menuCtrl.CurrentBpm - 95f) < 0.5f;
             bool canceledImmediately = voiceCtrl.Phase == PlayableVoiceAndCountdownController.SequencePhase.Idle;
@@ -734,7 +740,7 @@ namespace VRGame.Editor.PipelineTools
                 finishStartedOk && slow30BpmDuringFinishOk && unlockedAfterFinishAndSlowOk &&
                 continueNotEarlyOk && continueFiredAt8sOk && continueCancelOnBpmOk;
 
-            // 4. Double-Press Cum -> 30 BPM 8s + Outburst -> Dual Unlock (Normal scene)
+            // 4. Double-Press Cum -> 30 BPM 8s + Outburst -> Dual Unlock -> 0 BPM 8s -> Continue (Normal scene)
             voiceCtrl.ResetDiagnosticsAndState(deterministicSeed: 456);
             faceCtrl.StopVoice();
             voiceCtrl.NotifyTriggerInputPress(virtualPlayback: true);
@@ -761,17 +767,48 @@ namespace VRGame.Editor.PipelineTools
                 else if (outburstStartedOk)
                 {
                     outburstPostCumElapsed += 0.05f;
-                    if (voiceCtrl.Phase == PlayableVoiceAndCountdownController.SequencePhase.Idle)
+                    if (voiceCtrl.Phase == PlayableVoiceAndCountdownController.SequencePhase.WaitingForContinue)
                     {
                         unlockedAfterOutburstAndSlowOk =
                             !menuCtrl.IsSequenceControlLocked &&
                             outburstPostCumElapsed >= 7.95f &&
-                            Mathf.Abs(menuCtrl.CurrentBpm - 70f) < 0.5f;
+                            Mathf.Abs(menuCtrl.CurrentBpm - 0f) < 0.1f;
                         break;
                     }
                 }
             }
-            bool doublePressNormalOk = doubleEnteredCumOk && outburstStartedOk && outburstSlow30Ok && unlockedAfterOutburstAndSlowOk;
+            for (int i = 0; i < 150; i++) voiceCtrl.StepSimulation(0.05f, virtualPlayback: true); // 7.5s at 0 BPM
+            bool outburstContNotEarlyOk = voiceCtrl.ContinuePlayCount == 0 && Mathf.Abs(menuCtrl.CurrentBpm - 0f) < 0.1f;
+            for (int i = 0; i < 20; i++) voiceCtrl.StepSimulation(0.05f, virtualPlayback: true); // +1.0s (8.5s total)
+            bool outburstContFiredAt8sOk =
+                voiceCtrl.ContinuePlayCount == 1 &&
+                voiceCtrl.LastPlayedVoiceCategory == VoiceCategory.Continue &&
+                voiceCtrl.Phase == PlayableVoiceAndCountdownController.SequencePhase.Idle &&
+                Mathf.Abs(menuCtrl.CurrentBpm - 70f) < 0.5f;
+
+            // Verify motion switch during Outburst's 8s 0-BPM Continue wait cancels Continue and restores 70 BPM
+            voiceCtrl.ResetDiagnosticsAndState(deterministicSeed: 654);
+            faceCtrl.StopVoice();
+            voiceCtrl.TriggerDoublePressOutburst(virtualPlayback: true);
+            for (int i = 0; i < 360; i++)
+            {
+                voiceCtrl.StepSimulation(0.05f, virtualPlayback: true);
+                if (voiceCtrl.Phase == PlayableVoiceAndCountdownController.SequencePhase.WaitingForContinue)
+                    break;
+            }
+            bool outburstWaitEntered = voiceCtrl.Phase == PlayableVoiceAndCountdownController.SequencePhase.WaitingForContinue;
+            menuCtrl.SelectMotionSlot(3);
+            bool outburstCancelOnMotionOk =
+                outburstWaitEntered &&
+                voiceCtrl.Phase == PlayableVoiceAndCountdownController.SequencePhase.Idle &&
+                Mathf.Abs(menuCtrl.CurrentBpm - 70f) < 0.5f;
+            for (int i = 0; i < 180; i++) voiceCtrl.StepSimulation(0.05f, virtualPlayback: true);
+            outburstCancelOnMotionOk = outburstCancelOnMotionOk && voiceCtrl.ContinuePlayCount == 0;
+
+            bool doublePressNormalOk =
+                doubleEnteredCumOk && outburstStartedOk && outburstSlow30Ok &&
+                unlockedAfterOutburstAndSlowOk && outburstContNotEarlyOk &&
+                outburstContFiredAt8sOk && outburstCancelOnMotionOk;
 
             // 5. Double-Press in Kneel B (NSeries) -> Cum -> 30 BPM 8s + N_Outburst -> Dual Unlock
             menuCtrl.SelectScene(1, applyDefaultMotion: false);

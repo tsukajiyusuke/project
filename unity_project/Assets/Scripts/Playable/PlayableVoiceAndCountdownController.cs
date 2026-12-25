@@ -433,6 +433,7 @@ namespace VRProject.Playable
                     if (_continueDelayRemainingSec <= 0f)
                     {
                         _continueDelayRemainingSec = 0f;
+                        RestorePreSequenceBpmIfSaved();
                         if (!IsNSeriesActive() && !IsTransitionOrFading())
                         {
                             if (PlayCategoryVoice(VoiceCategory.Continue, virtualPlayback))
@@ -530,8 +531,6 @@ namespace VRProject.Playable
                 return;
 
             _postCumSlowRemainingSec = Mathf.Max(0f, _postCumSlowRemainingSec - dt);
-            if (_postCumSlowRemainingSec <= 0f)
-                RestorePreSequenceBpmIfSaved();
         }
 
         private void RestorePreSequenceBpmIfSaved()
@@ -546,7 +545,22 @@ namespace VRProject.Playable
 
         private void FinishClimaxSequenceAndUnlock()
         {
-            RestorePreSequenceBpmIfSaved();
+            EnterPostUnlockContinueOrIdle();
+        }
+
+        private void FinishOutburstSequenceAndUnlock()
+        {
+            EnterPostUnlockContinueOrIdle();
+        }
+
+        /// <summary>
+        /// Unlocks controls once both Finish/Outburst voice AND 8s 30 BPM slowdown complete.
+        /// In Normal scenes, holds 0 BPM during the 8-second Continue wait (restoring pre-sequence BPM
+        /// when Continue plays or if the user switches scene/motion; keeping user's BPM if user changes speed).
+        /// In NSeries (no n_continue clips), immediately restores pre-sequence BPM and returns to Idle.
+        /// </summary>
+        private void EnterPostUnlockContinueOrIdle()
+        {
             if (menuController != null)
                 menuController.SetSequenceControlLocked(false);
 
@@ -554,23 +568,16 @@ namespace VRProject.Playable
 
             if (!IsNSeriesActive())
             {
+                if (menuController != null)
+                    menuController.SetBpmFromSequence(0f);
                 _continueDelayRemainingSec = continueDelayAfterFinishSec;
                 _phase = SequencePhase.WaitingForContinue;
             }
             else
             {
+                RestorePreSequenceBpmIfSaved();
                 _phase = SequencePhase.Idle;
             }
-        }
-
-        private void FinishOutburstSequenceAndUnlock()
-        {
-            RestorePreSequenceBpmIfSaved();
-            if (menuController != null)
-                menuController.SetSequenceControlLocked(false);
-
-            RollNextNormalInterval();
-            _phase = SequencePhase.Idle;
         }
 
         private void CancelActiveSequence(bool releaseLock)
@@ -601,12 +608,8 @@ namespace VRProject.Playable
             if (IsControlLockedBySequence)
                 return;
 
-            // Cancel any pending 5s Continue wait and reset Normal interval to prevent overlap
-            if (_phase == SequencePhase.WaitingForContinue)
-            {
-                _continueDelayRemainingSec = 0f;
-                _phase = SequencePhase.Idle;
-            }
+            // Cancel any pending 8s Continue wait and reset Normal interval to prevent overlap
+            CancelPendingContinueIfWaiting(restorePreSequenceBpm: true);
             RollNextNormalInterval();
 
             VoiceCategory cat;
@@ -635,7 +638,7 @@ namespace VRProject.Playable
             if (IsControlLockedBySequence)
                 return;
 
-            CancelPendingContinueIfWaiting();
+            CancelPendingContinueIfWaiting(restorePreSequenceBpm: true);
             RollNextNormalInterval();
 
             if (menuController != null && menuController.IsSuppressingVoiceEvents)
@@ -655,18 +658,22 @@ namespace VRProject.Playable
             if (menuController != null && menuController.IsApplyingSequenceBpm)
                 return;
 
-            // Any user/auto speed change during the 8s Continue wait cancels Continue cleanly
-            CancelPendingContinueIfWaiting();
+            // Any user/auto speed change during the 8s Continue wait cancels Continue and preserves the new BPM
+            CancelPendingContinueIfWaiting(restorePreSequenceBpm: false);
         }
 
-        private void CancelPendingContinueIfWaiting()
+        private void CancelPendingContinueIfWaiting(bool restorePreSequenceBpm)
         {
-            if (_phase == SequencePhase.WaitingForContinue)
-            {
-                _continueDelayRemainingSec = 0f;
-                _phase = SequencePhase.Idle;
-                RollNextNormalInterval();
-            }
+            if (_phase != SequencePhase.WaitingForContinue)
+                return;
+
+            _continueDelayRemainingSec = 0f;
+            _phase = SequencePhase.Idle;
+            if (restorePreSequenceBpm)
+                RestorePreSequenceBpmIfSaved();
+            else
+                _hasSavedPreSequenceBpm = false;
+            RollNextNormalInterval();
         }
 
         private void StartCumAudio(bool virtualPlayback)
