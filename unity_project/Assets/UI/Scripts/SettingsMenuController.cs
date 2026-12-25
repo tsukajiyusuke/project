@@ -456,7 +456,7 @@ namespace VRGame.UI
                             smoothBlend: true,
                             customBlendSec: kneel02.withdrawSwitchHoldSec,
                             forceBlend: true);
-                    });
+                    }, targetMotionIndex: targetSlot);
                     return;
                 }
             }

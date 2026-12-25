@@ -168,9 +168,15 @@ namespace VRGame.UI
             }
 
             // 1. Blend Milltina root & tracked body + finger + breast bones
+            //    (During Kneel B withdrawal transitions, Kneel02PartnerController directly drives Milltina's root S-curve
+            //    while keeping the partner stationary, so avoid double-blending rootT!)
             Transform rootT = targetAnimator.transform;
-            rootT.localPosition = Vector3.Lerp(_snapRootLocalPos, rootT.localPosition, smooth);
-            rootT.localRotation = Quaternion.Slerp(_snapRootLocalRot, rootT.localRotation, smooth);
+            bool kneel02DrivesRoot = _kneel02Ctrl != null && _kneel02Ctrl.Kneel02PartnerActive && _kneel02Ctrl.IsWithdrawalTransitionActive;
+            if (!kneel02DrivesRoot)
+            {
+                rootT.localPosition = Vector3.Lerp(_snapRootLocalPos, rootT.localPosition, smooth);
+                rootT.localRotation = Quaternion.Slerp(_snapRootLocalRot, rootT.localRotation, smooth);
+            }
 
             for (int i = 0; i < _trackedBones.Length; i++)
             {

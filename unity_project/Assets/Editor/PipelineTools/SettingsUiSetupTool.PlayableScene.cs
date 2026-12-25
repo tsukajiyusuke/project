@@ -151,6 +151,32 @@ namespace VRGame.Editor.PipelineTools
             if (floorRenderer != null && floorMat != null)
                 floorRenderer.sharedMaterial = floorMat;
 
+            // Ensure Milltina_Base.prefab's Kneel02PartnerController carries the latest 2/3-speed transition timings
+            // (0.57s / 0.63s / 0.54s = 1.74s total) so prefab-serialized legacy timings never shadow C# defaults!
+            {
+                const string basePrefabPath = "Assets/GameCharacters/Milltina/Milltina_Base.prefab";
+                GameObject baseRoot = PrefabUtility.LoadPrefabContents(basePrefabPath);
+                if (baseRoot != null)
+                {
+                    try
+                    {
+                        var baseK02 = baseRoot.GetComponent<Kneel02PartnerController>();
+                        if (baseK02 != null &&
+                            (Mathf.Abs(baseK02.withdrawOutDurationSec - 0.57f) > 1e-4f ||
+                             Mathf.Abs(baseK02.withdrawSwitchHoldSec - 0.63f) > 1e-4f ||
+                             Mathf.Abs(baseK02.withdrawInDurationSec - 0.54f) > 1e-4f))
+                        {
+                            baseK02.withdrawOutDurationSec = 0.57f;
+                            baseK02.withdrawSwitchHoldSec = 0.63f;
+                            baseK02.withdrawInDurationSec = 0.54f;
+                            EditorUtility.SetDirty(baseK02);
+                            PrefabUtility.SaveAsPrefabAsset(baseRoot, basePrefabPath);
+                        }
+                    }
+                    finally { PrefabUtility.UnloadPrefabContents(baseRoot); }
+                }
+            }
+
             // 3. Playable Character (Milltina Cow100 at world origin facing +Z toward player)
             GameObject characterGo = (GameObject)PrefabUtility.InstantiatePrefab(charPrefab);
             characterGo.name = "Milltina_Playable";
@@ -1210,11 +1236,18 @@ namespace VRGame.Editor.PipelineTools
                 springDriver.RestoreOriginalSettings();
                 foreach (var sp in springBones) { if (sp != null) sp.m_updateType = VRMSpringBone.SpringBoneUpdateType.Manual; }
 
-                // 5) Verify Kneel B 3-phase plug-withdrawal motion switch (M1 -> pull back 200mm -> switch to M2 -> advance back in)
+                // 5) Verify Kneel B 3-phase plug-withdrawal motion switch at 2/3 speed (1.74s total):
+                //    Partner stance (Neck & planted feet) stays anchored in world space while Milltina pulls back 200mm -> moves to M2 -> advances back in!
                 menuCtrl.SetBpm(70f);
                 menuCtrl.SelectScene(1, applyDefaultMotion: true); // 膝立ち B M1
                 for (int w = 0; w < 20; w++) StepFrame();
-                Vector3 basePlugPosW = kneel02Ctrl.LastPlugBaseWorld;
+                Vector3 refPartnerNeckW = kneel02Ctrl.LastNeckWorldPos;
+                Quaternion refPartnerNeckRotW = kneel02Ctrl.LastNeckWorldRot;
+                Vector3 refPartnerFootMidW = 0.5f * (kneel02Ctrl.LastLFootWorldPos + kneel02Ctrl.LastRFootWorldPos);
+                Vector3 refMillPosW = anim.transform.position;
+                Quaternion refMillRotW = anim.transform.rotation;
+                float expectedTotalSec = kneel02Ctrl.withdrawOutDurationSec + kneel02Ctrl.withdrawSwitchHoldSec + kneel02Ctrl.withdrawInDurationSec;
+
                 bool switchedAtFullWithdraw = false;
                 float withdrawAtSwitchMm = 0f;
                 kneel02Ctrl.BeginWithdrawSwitchTransition(() =>
@@ -1222,17 +1255,51 @@ namespace VRGame.Editor.PipelineTools
                     withdrawAtSwitchMm = kneel02Ctrl.CurrentWithdrawOffsetMeters * 1000f;
                     switchedAtFullWithdraw = kneel02Ctrl.CurrentWithdrawFactor01 >= 0.99f;
                     menuCtrl.SelectMotionSlot(1); // switch to M2 while fully withdrawn!
-                });
+                }, targetMotionIndex: 1);
                 float maxPlugWithdrawMm = 0f;
-                for (int f = 0; f < 90; f++)
+                float maxPartnerNeckDriftMm = 0f;
+                float maxPartnerFootDriftMm = 0f;
+                float maxPartnerNeckRotDriftDeg = 0f;
+                float maxMillMoveMm = 0f;
+                int finishedFrame = -1;
+                // 140 frames @ 60fps = 2.33s (> 1.74s 2/3-speed transition)
+                for (int f = 0; f < 140; f++)
                 {
                     kneel02Ctrl.StepWithdrawalTransition(dt);
                     StepFrame();
                     float wMm = kneel02Ctrl.CurrentWithdrawOffsetMeters * 1000f;
                     if (wMm > maxPlugWithdrawMm) maxPlugWithdrawMm = wMm;
+                    float nDriftMm = Vector3.Distance(kneel02Ctrl.LastNeckWorldPos, refPartnerNeckW) * 1000f;
+                    float fDriftMm = Vector3.Distance(0.5f * (kneel02Ctrl.LastLFootWorldPos + kneel02Ctrl.LastRFootWorldPos), refPartnerFootMidW) * 1000f;
+                    float nRotDeg = Quaternion.Angle(kneel02Ctrl.LastNeckWorldRot, refPartnerNeckRotW);
+                    if (nDriftMm > maxPartnerNeckDriftMm) maxPartnerNeckDriftMm = nDriftMm;
+                    if (fDriftMm > maxPartnerFootDriftMm) maxPartnerFootDriftMm = fDriftMm;
+                    if (nRotDeg > maxPartnerNeckRotDriftDeg) maxPartnerNeckRotDriftDeg = nRotDeg;
+                    float mMoveMm = Vector3.Distance(anim.transform.position, refMillPosW) * 1000f;
+                    if (mMoveMm > maxMillMoveMm) maxMillMoveMm = mMoveMm;
+                    if (finishedFrame < 0 && !kneel02Ctrl.IsWithdrawalTransitionActive) finishedFrame = f + 1;
                 }
+                float millM2PosDeltaMm = Vector3.Distance(anim.transform.position, refMillPosW) * 1000f;
+                float millM2YawDeg = Quaternion.Angle(anim.transform.rotation, refMillRotW);
+                float actualDurationSec = finishedFrame > 0 ? finishedFrame * dt : 99f;
                 bool withdrawFinishedClean = !kneel02Ctrl.IsWithdrawalTransitionActive && kneel02Ctrl.CurrentWithdrawOffsetMeters < 0.001f;
-                bool kneelBWithdrawOk = switchedAtFullWithdraw && withdrawAtSwitchMm >= 180f && maxPlugWithdrawMm >= 180f && withdrawFinishedClean && kneel02Ctrl.ActiveMotionIndex == 1;
+                bool partnerStationaryOk = maxPartnerNeckDriftMm <= 5.0f && maxPartnerFootDriftMm <= 10.0f && maxPartnerNeckRotDriftDeg <= 18.0f;
+                bool milltinaMovedOk = maxMillMoveMm >= 180f && (millM2PosDeltaMm >= 50f || millM2YawDeg >= 5f);
+                bool speedTwoThirdsOk = Mathf.Abs(expectedTotalSec - 1.74f) <= 0.05f && actualDurationSec >= 1.60f && actualDurationSec <= 1.95f;
+
+                // Confirm Milltina returns cleanly to baseline origin when exiting Kneel B to another scene
+                menuCtrl.SelectScene(0, applyDefaultMotion: true);
+                for (int w = 0; w < 10; w++) StepFrame();
+                float exitMillPosErrMm = Vector3.Distance(anim.transform.position, refMillPosW) * 1000f;
+                float exitMillRotErrDeg = Quaternion.Angle(anim.transform.rotation, refMillRotW);
+                bool exitRestoreOk = exitMillPosErrMm <= 0.1f && exitMillRotErrDeg <= 0.1f;
+
+                bool kneelBWithdrawOk = switchedAtFullWithdraw && withdrawAtSwitchMm >= 180f && maxPlugWithdrawMm >= 180f
+                    && withdrawFinishedClean && partnerStationaryOk && milltinaMovedOk && speedTwoThirdsOk && exitRestoreOk;
+                Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                    "KNEEL_B_TRANSITION_DIAG: ok={0} partnerDrift=(neck:{1:F2}mm/{2:F2}deg,foot:{10:F2}mm) millMaxMove={3:F1}mm millM2Delta=({4:F1}mm,{5:F1}deg) dur={6:F2}s(cfg={7:F2}s) exitErr=({8:F2}mm,{9:F2}deg)",
+                    kneelBWithdrawOk, maxPartnerNeckDriftMm, maxPartnerNeckRotDriftDeg, maxMillMoveMm, millM2PosDeltaMm, millM2YawDeg,
+                    actualDurationSec, expectedTotalSec, exitMillPosErrMm, exitMillRotErrDeg, maxPartnerFootDriftMm));
 
                 // 6) 120-FPS sub-keyframe whole-body smoothness gate across Kneel M1..M6 @ 20 BPM + M3/M4 @ 70 BPM
                 Transform hipsT = anim.GetBoneTransform(HumanBodyBones.Hips);

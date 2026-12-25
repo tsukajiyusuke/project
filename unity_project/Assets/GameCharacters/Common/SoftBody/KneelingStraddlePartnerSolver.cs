@@ -90,6 +90,8 @@ namespace VRGame.SoftBody
         private readonly Dictionary<HumanBodyBones, Vector3> _fingerLocalSpreadAxis = new Dictionary<HumanBodyBones, Vector3>();
         private readonly Dictionary<HumanBodyBones, Vector3[]> _bonePalmarSkinLocal = new Dictionary<HumanBodyBones, Vector3[]>();
         private readonly Dictionary<HumanBodyBones, Vector3[]> _boneTipPadSkinLocal = new Dictionary<HumanBodyBones, Vector3[]>();
+        private readonly Dictionary<HumanBodyBones, Vector3[]> _boneAllSkinLocal = new Dictionary<HumanBodyBones, Vector3[]>();
+        private readonly Dictionary<HumanBodyBones, Vector3[]> _boneTipAllSkinLocal = new Dictionary<HumanBodyBones, Vector3[]>();
         private Vector3[] _lPalmSkinLocal;
         private Vector3[] _rPalmSkinLocal;
         private List<int>[] _pelvisVertsPerSmr;
@@ -1859,6 +1861,8 @@ namespace VRGame.SoftBody
             public float RightFingerMaxGapMm;
             public float LeftThumbGapMm;
             public float RightThumbGapMm;
+            public float LeftThumbMinSignedMm;
+            public float RightThumbMinSignedMm;
             public float MinThumbPlugClearMm;
             public float PartnerPalmHalfThickMm;
             public float LeftPalmAlignDot;
@@ -1955,6 +1959,8 @@ namespace VRGame.SoftBody
             _fingerLocalSpreadAxis.Clear();
             _bonePalmarSkinLocal.Clear();
             _boneTipPadSkinLocal.Clear();
+            _boneAllSkinLocal.Clear();
+            _boneTipAllSkinLocal.Clear();
 
             // Save current muscles=0 HumanPose so we leave Partner in the exact same state at the end of Initialize()
             var savedHp = new HumanPose();
@@ -2095,7 +2101,12 @@ namespace VRGame.SoftBody
             }
 
             var rawPerBone = new Dictionary<HumanBodyBones, List<(Vector3 lp, float fwdProj, float palProj)>>();
-            foreach (var b in s_AllFingerBones) rawPerBone[b] = new List<(Vector3, float, float)>();
+            var rawAllPerBone = new Dictionary<HumanBodyBones, List<(Vector3 lp, float fwdProj)>>();
+            foreach (var b in s_AllFingerBones)
+            {
+                rawPerBone[b] = new List<(Vector3, float, float)>();
+                rawAllPerBone[b] = new List<(Vector3, float)>();
+            }
             var lPalmRaw = new List<(Vector3 lp, float f, float p)>(64);
             var rPalmRaw = new List<(Vector3 lp, float f, float p)>(64);
             Vector3 lFngW = lHand != null ? lHand.TransformDirection(_lFingerLocal).normalized : Vector3.forward;
@@ -2155,9 +2166,11 @@ namespace VRGame.SoftBody
                             Vector3 rel = wp - info.tr.position;
                             float fwdP = Vector3.Dot(rel, boneForwardW[info.en]);
                             float palP = Vector3.Dot(rel, bonePalmarDirW[info.en]);
+                            Vector3 lp = info.tr.InverseTransformPoint(wp);
+                            rawAllPerBone[info.en].Add((lp, fwdP));
                             if (palP > 0.0005f)
                             {
-                                rawPerBone[info.en].Add((info.tr.InverseTransformPoint(wp), fwdP, palP));
+                                rawPerBone[info.en].Add((lp, fwdP, palP));
                             }
                         }
                     }
@@ -2221,6 +2234,57 @@ namespace VRGame.SoftBody
 
                 _bonePalmarSkinLocal[kv.Key] = palmar.ToArray();
                 _boneTipPadSkinLocal[kv.Key] = tipPad.ToArray();
+            }
+
+            // Also collect full-circumference skin samples for every thumb/finger phalanx so non-palmar
+            // sides (crucial for rotated/opposed thumbs!) are strictly checked against breast penetration.
+            foreach (var kv in rawAllPerBone)
+            {
+                var list = kv.Value;
+                if (list.Count == 0) continue;
+                list.Sort((a, b) => a.fwdProj.CompareTo(b.fwdProj));
+                float minF = list[0].fwdProj;
+                float maxF = list[list.Count - 1].fwdProj;
+                float tipCutF = Mathf.Lerp(minF, maxF, 0.65f);
+
+                var allPts = new List<Vector3>(96);
+                bool isThumbProx = kv.Key == HumanBodyBones.LeftThumbProximal || kv.Key == HumanBodyBones.RightThumbProximal;
+                bool isThumbInterOrDist =
+                    kv.Key == HumanBodyBones.LeftThumbIntermediate || kv.Key == HumanBodyBones.RightThumbIntermediate ||
+                    kv.Key == HumanBodyBones.LeftThumbDistal || kv.Key == HumanBodyBones.RightThumbDistal;
+                if (isThumbProx)
+                {
+                    // Sample distal 35% of ThumbProximal near MCP joint so b0/b1 skin-blended vertices never dip deep into breast
+                    float shaftCutF = Mathf.Lerp(minF, maxF, 0.65f);
+                    var shaftCand = new List<Vector3>(32);
+                    for (int i = 0; i < list.Count; i++)
+                        if (list[i].fwdProj >= shaftCutF) shaftCand.Add(list[i].lp);
+                    int stepShaft = Mathf.Max(1, shaftCand.Count / 28);
+                    for (int i = 0; i < shaftCand.Count && allPts.Count < 28; i += stepShaft) allPts.Add(shaftCand[i]);
+                    if (allPts.Count == 0) allPts.Add(list[list.Count - 1].lp);
+                }
+                else if (isThumbInterOrDist)
+                {
+                    // Include EVERY vertex (up to 96) on ThumbIntermediate & ThumbDistal so zero skinned vertices slip past!
+                    int stepAll = Mathf.Max(1, list.Count / 96);
+                    for (int i = 0; i < list.Count && allPts.Count < 96; i += stepAll) allPts.Add(list[i].lp);
+                }
+                else
+                {
+                    int stepAll = Mathf.Max(1, list.Count / 24);
+                    for (int i = 0; i < list.Count && allPts.Count < 24; i += stepAll) allPts.Add(list[i].lp);
+                }
+
+                var tipCandAll = new List<Vector3>(16);
+                for (int i = 0; i < list.Count; i++)
+                    if (list[i].fwdProj >= tipCutF) tipCandAll.Add(list[i].lp);
+                var tipAllPts = new List<Vector3>(14);
+                int stepTipAll = Mathf.Max(1, tipCandAll.Count / 14);
+                for (int i = 0; i < tipCandAll.Count && tipAllPts.Count < 14; i += stepTipAll) tipAllPts.Add(tipCandAll[i]);
+                if (tipAllPts.Count == 0) tipAllPts.AddRange(allPts);
+
+                _boneAllSkinLocal[kv.Key] = allPts.ToArray();
+                _boneTipAllSkinLocal[kv.Key] = tipAllPts.ToArray();
             }
         }
 
@@ -2429,7 +2493,7 @@ namespace VRGame.SoftBody
                 plugBaseWorld, plugTipWorld, plugRadiusMeters, cfg, useFastCached ? smoothFingerCache : null, !useFastCached,
                 out diag.LeftReachRatio, out diag.LeftElbowDeg, out diag.LeftWristBendDeg,
                 out diag.LeftPalmGapMm, out diag.LeftFingerMinGapMm, out diag.LeftFingerMaxGapMm,
-                out diag.LeftThumbGapMm, out float lPlugClrMm, out diag.LeftPalmAlignDot,
+                out diag.LeftThumbGapMm, out diag.LeftThumbMinSignedMm, out float lPlugClrMm, out diag.LeftPalmAlignDot,
                 out diag.LeftPalmRollDeg, out diag.LeftFingerSummary,
                 out diag.LeftShoulderWorld, out diag.LeftElbowWorld, out diag.LeftHandWorld, out diag.LeftPalmWorld, out diag.LeftBreastCenterWorld);
 
@@ -2439,7 +2503,7 @@ namespace VRGame.SoftBody
                 plugBaseWorld, plugTipWorld, plugRadiusMeters, cfg, useFastCached ? smoothFingerCache : null, !useFastCached,
                 out diag.RightReachRatio, out diag.RightElbowDeg, out diag.RightWristBendDeg,
                 out diag.RightPalmGapMm, out diag.RightFingerMinGapMm, out diag.RightFingerMaxGapMm,
-                out diag.RightThumbGapMm, out float rPlugClrMm, out diag.RightPalmAlignDot,
+                out diag.RightThumbGapMm, out diag.RightThumbMinSignedMm, out float rPlugClrMm, out diag.RightPalmAlignDot,
                 out diag.RightPalmRollDeg, out diag.RightFingerSummary,
                 out _, out _, out _, out diag.RightPalmWorld, out diag.RightBreastCenterWorld);
 
@@ -2485,6 +2549,7 @@ namespace VRGame.SoftBody
             out float fingerMinGapMm,
             out float fingerMaxGapMm,
             out float thumbGapMm,
+            out float thumbMinSignedMm,
             out float minPlugClearMm,
             out float palmAlignDot,
             out float fittedPalmRollDeg,
@@ -2496,7 +2561,7 @@ namespace VRGame.SoftBody
             out Vector3 breastCenterWorld)
         {
             reachRatio = 0f; elbowDeg = 0f; wristBendDeg = 0f;
-            palmGapMm = 0f; fingerMinGapMm = 0f; fingerMaxGapMm = 0f; thumbGapMm = 0f;
+            palmGapMm = 0f; fingerMinGapMm = 0f; fingerMaxGapMm = 0f; thumbGapMm = 0f; thumbMinSignedMm = 0f;
             minPlugClearMm = 999f; palmAlignDot = 0f; fittedPalmRollDeg = 0f; fingerSummary = "";
             shoulderWorld = Vector3.zero; elbowWorld = Vector3.zero; handWorld = Vector3.zero;
             palmWorld = Vector3.zero; breastCenterWorld = Vector3.zero;
@@ -2780,7 +2845,8 @@ namespace VRGame.SoftBody
 
                     thumbGapMm = ConformAnatomicalThumbToBreast(
                         isPartnerLeft, bAnchor, breastVerts, cfg.ThumbHalfThickMeters,
-                        plugBaseW, plugTipW, plugRadiusM, cfg.PlugClearanceMeters, out float clrThm, out string sThm);
+                        plugBaseW, plugTipW, plugRadiusM, cfg.PlugClearanceMeters,
+                        out float clrThm, out string sThm, out thumbMinSignedMm, strictNoPenetration: true);
 
                     minPlugClearMm = Mathf.Min(Mathf.Min(clrIdx, clrMid), Mathf.Min(Mathf.Min(clrRng, clrLit), clrThm));
                     fingerSummary = $"Idx({sIdx}) Mid({sMid}) Rng({sRng}) Lit({sLit}) Thm({sThm})";
@@ -3007,7 +3073,21 @@ namespace VRGame.SoftBody
             Vector3 plugBaseW, Vector3 plugTipW, float plugRadM, float plugClrM,
             out float minPlugClrMm, out string summary)
         {
+            return ConformAnatomicalThumbToBreast(
+                isLeft, bAnchor, breastVerts, targetPadM,
+                plugBaseW, plugTipW, plugRadM, plugClrM,
+                out minPlugClrMm, out summary, out _, strictNoPenetration: false);
+        }
+
+        private float ConformAnatomicalThumbToBreast(
+            bool isLeft, Vector3 bAnchor, Vector3[] breastVerts, float targetPadM,
+            Vector3 plugBaseW, Vector3 plugTipW, float plugRadM, float plugClrM,
+            out float minPlugClrMm, out string summary,
+            out float allVertMinSignedMm,
+            bool strictNoPenetration)
+        {
             minPlugClrMm = 999f;
+            allVertMinSignedMm = 0f;
             summary = "n/a";
             HumanBodyBones b0 = isLeft ? HumanBodyBones.LeftThumbProximal : HumanBodyBones.RightThumbProximal;
             HumanBodyBones b1 = isLeft ? HumanBodyBones.LeftThumbIntermediate : HumanBodyBones.RightThumbIntermediate;
@@ -3029,6 +3109,146 @@ namespace VRGame.SoftBody
             _bonePalmarSkinLocal.TryGetValue(b1, out Vector3[] pal1);
             _bonePalmarSkinLocal.TryGetValue(b2, out Vector3[] pal2);
             _boneTipPadSkinLocal.TryGetValue(b2, out Vector3[] tipPad);
+            _boneAllSkinLocal.TryGetValue(b0, out Vector3[] all0);
+            _boneAllSkinLocal.TryGetValue(b1, out Vector3[] all1);
+            _boneAllSkinLocal.TryGetValue(b2, out Vector3[] all2);
+            _boneTipAllSkinLocal.TryGetValue(b2, out Vector3[] tipAll);
+
+            if (strictNoPenetration && all0 != null && all1 != null && all2 != null && all0.Length > 0 && all1.Length > 0 && all2.Length > 0)
+            {
+                // Anatomical CMC opposition roll axis along the thumb proximal bone shaft (t0 -> t1)
+                // so the thumb pad & MCP/IP flexion plane aligns flush with curved Cow0/Cow100 breast domes!
+                Vector3 rollAx0 = t0.InverseTransformPoint(t1.position);
+                if (rollAx0.sqrMagnitude > 1e-6f) rollAx0.Normalize();
+                else rollAx0 = Vector3.forward;
+
+                float sBestSp = 0f, sBestRoll = 0f, sBestF0 = 6f, sBestF1 = 14f, sBestF2 = 12f;
+                float sBestCost = float.MaxValue;
+
+                float EvalThumbAllVertCost(
+                    float spDeg, float rollDeg, float f0, float f1, float f2,
+                    out float min0Out, out float min1Out, out float min2Out, out float minTipOut,
+                    out float near1Out, out float near2Out, out float nearTipOut, out float plugMinM)
+                {
+                    t0.localRotation = qOpen0
+                        * Quaternion.AngleAxis(spDeg, spAx0)
+                        * Quaternion.AngleAxis(f0, ax0)
+                        * Quaternion.AngleAxis(rollDeg, rollAx0);
+                    t1.localRotation = qOpen1 * Quaternion.AngleAxis(f1, ax1);
+                    if (t2 != null) t2.localRotation = qOpen2 * Quaternion.AngleAxis(f2, ax2);
+
+                    min0Out = EvalAllSkinContactBand(t0, all0, bAnchor, breastVerts, plugBaseW, plugTipW, plugRadM, out _, out float p0);
+                    min1Out = EvalAllSkinContactBand(t1, all1, bAnchor, breastVerts, plugBaseW, plugTipW, plugRadM, out near1Out, out float p1);
+                    float p2 = 999f, pt = 999f;
+                    near2Out = near1Out;
+                    min2Out = t2 != null ? EvalAllSkinContactBand(t2, all2, bAnchor, breastVerts, plugBaseW, plugTipW, plugRadM, out near2Out, out p2) : min1Out;
+                    nearTipOut = near2Out;
+                    minTipOut = (t2 != null && tipAll != null && tipAll.Length > 0)
+                        ? EvalAllSkinContactBand(t2, tipAll, bAnchor, breastVerts, plugBaseW, plugTipW, plugRadM, out nearTipOut, out pt)
+                        : min2Out;
+                    plugMinM = Mathf.Min(Mathf.Min(p0, p1), Mathf.Min(p2, pt));
+
+                    // Strict zero-penetration wall (+0.2mm clearance across EVERY thumb vertex so 4-bone skinned BakeMesh stays clear!)
+                    float pen0 = Mathf.Max(0f, -0.0015f - min0Out) * 35.0f;
+                    float pen1 = Mathf.Max(0f, 0.0002f - min1Out) * 440.0f + Mathf.Max(0f, 0.0006f - min1Out) * 45.0f;
+                    float pen2 = Mathf.Max(0f, 0.0002f - min2Out) * 460.0f + Mathf.Max(0f, 0.0006f - min2Out) * 50.0f;
+                    float penT = Mathf.Max(0f, 0.0002f - minTipOut) * 460.0f + Mathf.Max(0f, 0.0006f - minTipOut) * 50.0f;
+
+                    // Flush contour-hugging attraction: keep the breast-facing contact band at +0.2..+1.5mm (zero penetration, zero visible gap!)
+                    float flt1 = Mathf.Max(0f, min1Out - 0.0005f) * 46.0f + Mathf.Max(0f, near1Out - 0.0016f) * 24.0f;
+                    float flt2 = Mathf.Max(0f, min2Out - 0.0005f) * 58.0f + Mathf.Max(0f, near2Out - 0.0014f) * 30.0f;
+                    float fltT = Mathf.Max(0f, minTipOut - 0.0005f) * 56.0f + Mathf.Max(0f, nearTipOut - 0.0016f) * 30.0f;
+                    float plugPen = Mathf.Max(0f, plugClrM - plugMinM) * 35.0f;
+
+                    // Smooth anatomical thumb curve prior (natural opposition + smooth arc without sharp kinks!)
+                    float hyperExtPen =
+                        Mathf.Max(0f, -f0 - 6f) * 0.00025f +
+                        Mathf.Max(0f, -f1) * 0.00050f +
+                        Mathf.Max(0f, -f2) * 0.00050f;
+                    float naturalPrior =
+                        Mathf.Abs(spDeg) * 0.000020f +
+                        Mathf.Abs(rollDeg) * 0.000020f +
+                        Mathf.Abs(f0 - 12f) * 0.000020f +
+                        Mathf.Abs(f1 - 20f) * 0.000020f +
+                        Mathf.Abs(f2 - 18f) * 0.000020f +
+                        Mathf.Abs(f2 - f1) * 0.000020f +
+                        hyperExtPen;
+
+                    return pen0 + pen1 + pen2 + penT + flt1 + flt2 + fltT + plugPen + naturalPrior;
+                }
+
+                // 5D coarse grid with fine joint resolution (both Left & Right converge cleanly in positive CMC opposition pronation [0..+66])
+                for (int isp = 0; isp <= 6; isp++)
+                {
+                    float spDeg = Mathf.Lerp(-38f, 38f, isp / 6f);
+                    for (int irl = 0; irl <= 4; irl++)
+                    {
+                        float rollDeg = Mathf.Lerp(0f, 66f, irl / 4f);
+                        for (int i0 = 0; i0 <= 5; i0++)
+                        {
+                            float f0 = Mathf.Lerp(-6f, 54f, i0 / 5f);
+                            for (int i1 = 0; i1 <= 5; i1++)
+                            {
+                                float f1 = Mathf.Lerp(0f, 66f, i1 / 5f);
+                                for (int i2 = 0; i2 <= 4; i2++)
+                                {
+                                    float f2 = Mathf.Lerp(0f, 66f, i2 / 4f);
+                                    float c = EvalThumbAllVertCost(spDeg, rollDeg, f0, f1, f2, out _, out _, out _, out _, out _, out _, out _, out _);
+                                    if (c < sBestCost) { sBestCost = c; sBestSp = spDeg; sBestRoll = rollDeg; sBestF0 = f0; sBestF1 = f1; sBestF2 = f2; }
+                                }
+                            }
+                        }
+                    }
+                }
+                float[] sSpans = { 10.0f, 3.5f, 1.2f, 0.4f };
+                for (int s = 0; s < sSpans.Length; s++)
+                {
+                    float h = sSpans[s];
+                    float cs = sBestSp, cr = sBestRoll, c0 = sBestF0, c1 = sBestF1, c2 = sBestF2;
+                    for (int k = -4; k <= 4; k++)
+                    {
+                        float v = Mathf.Clamp(cs + k * (h / 4f), -44f, 44f);
+                        float c = EvalThumbAllVertCost(v, sBestRoll, sBestF0, sBestF1, sBestF2, out _, out _, out _, out _, out _, out _, out _, out _);
+                        if (c < sBestCost) { sBestCost = c; sBestSp = v; }
+                    }
+                    for (int k = -4; k <= 4; k++)
+                    {
+                        float v = Mathf.Clamp(cr + k * (h / 4f), -72f, 72f);
+                        float c = EvalThumbAllVertCost(sBestSp, v, sBestF0, sBestF1, sBestF2, out _, out _, out _, out _, out _, out _, out _, out _);
+                        if (c < sBestCost) { sBestCost = c; sBestRoll = v; }
+                    }
+                    for (int k = -4; k <= 4; k++)
+                    {
+                        float v = Mathf.Clamp(c0 + k * (h / 4f), -12f, 56f);
+                        float c = EvalThumbAllVertCost(sBestSp, sBestRoll, v, sBestF1, sBestF2, out _, out _, out _, out _, out _, out _, out _, out _);
+                        if (c < sBestCost) { sBestCost = c; sBestF0 = v; }
+                    }
+                    for (int k = -4; k <= 4; k++)
+                    {
+                        float v = Mathf.Clamp(c1 + k * (h / 4f), -2f, 68f);
+                        float c = EvalThumbAllVertCost(sBestSp, sBestRoll, sBestF0, v, sBestF2, out _, out _, out _, out _, out _, out _, out _, out _);
+                        if (c < sBestCost) { sBestCost = c; sBestF1 = v; }
+                    }
+                    for (int k = -4; k <= 4; k++)
+                    {
+                        float v = Mathf.Clamp(c2 + k * (h / 4f), -2f, 68f);
+                        float c = EvalThumbAllVertCost(sBestSp, sBestRoll, sBestF0, sBestF1, v, out _, out _, out _, out _, out _, out _, out _, out _);
+                        if (c < sBestCost) { sBestCost = c; sBestF2 = v; }
+                    }
+                }
+
+                EvalThumbAllVertCost(sBestSp, sBestRoll, sBestF0, sBestF1, sBestF2,
+                    out float fMin0, out float fMin1, out float fMin2, out float fMinTip,
+                    out float fNear1, out float fNear2, out float fNearTip, out float fPlugM);
+                minPlugClrMm = fPlugM * 1000f;
+                // Authoritative non-penetration metric over the protruding thumb body (intermediate, distal, tip)
+                allVertMinSignedMm = Mathf.Min(Mathf.Min(fMin1, fMin2), fMinTip) * 1000f;
+                float contactGapMm = Mathf.Max(fMin1, Mathf.Max(fMin2, fMinTip)) * 1000f;
+                summary = string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                    "sp{0:+0;-0}/rl{1:+0;-0}/{2:+0;-0}/{3:+0;-0}/{4:+0;-0}deg,P{5:+0.0;-0.0}/I{6:+0.0;-0.0}/D{7:+0.0;-0.0}/T{8:+0.0;-0.0}(band{9:+0.0;-0.0})mm",
+                    sBestSp, sBestRoll, sBestF0, sBestF1, sBestF2, fMin0 * 1000f, fMin1 * 1000f, fMin2 * 1000f, fMinTip * 1000f, fNearTip * 1000f);
+                return contactGapMm;
+            }
 
             float bestSp = 0f, bestF0 = 14f, bestF1 = 14f, bestF2 = 10f;
             float bestCost = float.MaxValue;
@@ -3164,6 +3384,42 @@ namespace VRGame.SoftBody
             }
             meanSd = sum / localSkinPts.Length;
             return minSd < 1e5f ? minSd : 0f;
+        }
+
+        private static float EvalAllSkinContactBand(
+            Transform bone, Vector3[] localAllPts,
+            Vector3 bAnchor, Vector3[] breastVerts,
+            Vector3 plugBaseW, Vector3 plugTipW, float plugRadM,
+            out float nearBandMeanSd,
+            out float minPlugClrM)
+        {
+            minPlugClrM = 999f;
+            if (localAllPts == null || localAllPts.Length == 0)
+            {
+                nearBandMeanSd = 0f;
+                return 0f;
+            }
+            // Track global minimum (penetration check) + average of the 4 breast-closest vertices (contact band)
+            float m0 = float.MaxValue, m1 = float.MaxValue, m2 = float.MaxValue, m3 = float.MaxValue;
+            for (int i = 0; i < localAllPts.Length; i++)
+            {
+                Vector3 wp = bone.TransformPoint(localAllPts[i]);
+                float sd = EvalSignedDistToBreastMesh(wp, bAnchor, breastVerts);
+                if (sd < m0) { m3 = m2; m2 = m1; m1 = m0; m0 = sd; }
+                else if (sd < m1) { m3 = m2; m2 = m1; m1 = sd; }
+                else if (sd < m2) { m3 = m2; m2 = sd; }
+                else if (sd < m3) { m3 = sd; }
+
+                float pc = DistPointToSeg(wp, plugBaseW, plugTipW) - plugRadM;
+                if (pc < minPlugClrM) minPlugClrM = pc;
+            }
+            int k = Mathf.Min(4, localAllPts.Length);
+            float sum = m0;
+            if (k >= 2) sum += m1;
+            if (k >= 3) sum += m2;
+            if (k >= 4) sum += m3;
+            nearBandMeanSd = sum / k;
+            return m0 < 1e5f ? m0 : 0f;
         }
 
         private static void SampleBreastSurfaceAlongRay(
