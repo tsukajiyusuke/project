@@ -657,7 +657,12 @@ namespace VRGame.Editor.PipelineTools
                 if (voiceCtrl.Phase == PlayableVoiceAndCountdownController.SequencePhase.CumBeforeFinish)
                 {
                     hudVanishedAtZero = !hud.IsVisible && hud.CurrentFillAmount <= 0.001f;
-                    cumStartedAtZero = voiceCtrl.CumPlayCount == 1;
+                    // Finish must start simultaneously with GPZ_Cum at t=0, while BPM stays pre-sequence (70 BPM) until GPZ_Cum ends
+                    cumStartedAtZero =
+                        voiceCtrl.CumPlayCount == 1 &&
+                        voiceCtrl.FinishPlayCount == 1 &&
+                        voiceCtrl.LastPlayedVoiceCategory == VoiceCategory.Finish &&
+                        Mathf.Abs(menuCtrl.CurrentBpm - 70f) < 0.5f;
                     break;
                 }
             }
@@ -765,7 +770,10 @@ namespace VRGame.Editor.PipelineTools
                 voiceCtrl.Phase == PlayableVoiceAndCountdownController.SequencePhase.CumBeforeOutburst &&
                 menuCtrl.IsSequenceControlLocked &&
                 !hud.IsVisible &&
-                voiceCtrl.CumPlayCount == 1;
+                voiceCtrl.CumPlayCount == 1 &&
+                voiceCtrl.OutburstPlayCount == 1 &&
+                voiceCtrl.LastPlayedVoiceCategory == VoiceCategory.Outburst &&
+                Mathf.Abs(menuCtrl.CurrentBpm - 70f) < 0.5f;
 
             bool outburstStartedOk = false;
             bool outburstSlow30Ok = false;
@@ -846,6 +854,11 @@ namespace VRGame.Editor.PipelineTools
             voiceCtrl.ResetDiagnosticsAndState(deterministicSeed: 789);
             faceCtrl.StopVoice();
             voiceCtrl.TriggerDoublePressOutburst(virtualPlayback: true);
+            bool nSimultaneousOutburstOk =
+                voiceCtrl.CumPlayCount == 1 &&
+                voiceCtrl.OutburstPlayCount == 1 &&
+                voiceCtrl.LastPlayedVoiceCategory == VoiceCategory.N_Outburst &&
+                Mathf.Abs(menuCtrl.CurrentBpm - 80f) < 0.5f;
             bool nOutburstOk = false;
             float nPostCumElapsed = 0f;
             bool nUnlockedToZeroBpmOk = false;
@@ -853,7 +866,7 @@ namespace VRGame.Editor.PipelineTools
             {
                 voiceCtrl.StepSimulation(0.05f, virtualPlayback: true);
                 if (!nOutburstOk && voiceCtrl.Phase == PlayableVoiceAndCountdownController.SequencePhase.PlayingOutburst)
-                    nOutburstOk = voiceCtrl.LastPlayedVoiceCategory == VoiceCategory.N_Outburst && Mathf.Abs(menuCtrl.CurrentBpm - 30f) < 0.1f;
+                    nOutburstOk = nSimultaneousOutburstOk && Mathf.Abs(menuCtrl.CurrentBpm - 30f) < 0.1f;
                 else if (nOutburstOk)
                 {
                     nPostCumElapsed += 0.05f;

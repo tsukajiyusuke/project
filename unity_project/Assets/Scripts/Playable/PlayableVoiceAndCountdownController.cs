@@ -362,6 +362,9 @@ namespace VRProject.Playable
             }
 
             StartCumAudio(virtualPlayback);
+            VoiceCategory outburstCat = IsNSeriesActive() ? VoiceCategory.N_Outburst : VoiceCategory.Outburst;
+            if (PlayCategoryVoice(outburstCat, virtualPlayback))
+                OutburstPlayCount++;
             _phase = SequencePhase.CumBeforeOutburst;
             return true;
         }
@@ -413,10 +416,7 @@ namespace VRProject.Playable
                     if (HasCumFinished(dt, virtualPlayback))
                     {
                         BeginPostCumSlowdown();
-                        VoiceCategory finishCat = IsNSeriesActive() ? VoiceCategory.N_Finish : VoiceCategory.Finish;
-                        if (PlayCategoryVoice(finishCat, virtualPlayback))
-                            FinishPlayCount++;
-                        // Always enter PlayingFinish so both Finish voice AND 8s 30 BPM slowdown complete before unlock
+                        // Finish started simultaneously with GPZ_Cum; enter PlayingFinish to wait for both Finish & 8s 30 BPM slowdown
                         _phase = SequencePhase.PlayingFinish;
                     }
                     break;
@@ -458,10 +458,7 @@ namespace VRProject.Playable
                     if (HasCumFinished(dt, virtualPlayback))
                     {
                         BeginPostCumSlowdown();
-                        VoiceCategory outburstCat = IsNSeriesActive() ? VoiceCategory.N_Outburst : VoiceCategory.Outburst;
-                        if (PlayCategoryVoice(outburstCat, virtualPlayback))
-                            OutburstPlayCount++;
-                        // Always enter PlayingOutburst so both Outburst/N_Outburst voice AND 8s 30 BPM slowdown complete before unlock
+                        // Outburst/N_Outburst started simultaneously with GPZ_Cum; wait for both voice & 8s 30 BPM slowdown
                         _phase = SequencePhase.PlayingOutburst;
                     }
                     break;
@@ -509,12 +506,16 @@ namespace VRProject.Playable
                 return;
             }
 
-            // Countdown hit 0.0s -> hide red ring cleanly and fire GPZ_Cum SE!
+            // Countdown hit 0.0s -> hide red ring cleanly and fire GPZ_Cum SE + Finish voice simultaneously!
             _climaxCountdownRemainingSec = 0f;
             if (countdownHud != null)
                 countdownHud.Hide();
 
-            StartCumAudio(virtualPlayback || _virtualPlaybackMode);
+            bool vMode = virtualPlayback || _virtualPlaybackMode;
+            StartCumAudio(vMode);
+            VoiceCategory finishCat = IsNSeriesActive() ? VoiceCategory.N_Finish : VoiceCategory.Finish;
+            if (PlayCategoryVoice(finishCat, vMode))
+                FinishPlayCount++;
             _phase = SequencePhase.CumBeforeFinish;
         }
 
