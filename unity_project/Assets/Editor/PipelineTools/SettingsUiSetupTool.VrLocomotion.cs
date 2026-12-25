@@ -877,6 +877,8 @@ namespace VRGame.Editor.PipelineTools
             string pointerDetail = "-";
             float supinePcMaxAbsNdc = 999f;
             float supineVrMaxAbsNdc = 999f;
+            bool menuOpacityOk = false;
+            string menuOpacityDetail = "";
             float supineHeadDistCm = 999f;
             float supineMinSkinDistCm = 999f;
 
@@ -939,6 +941,33 @@ namespace VRGame.Editor.PipelineTools
                         }
                     }
                     bool overlayMatsOk = imgTotal > 0 && imgOverlay == imgTotal && tmpTotal > 0 && tmpOverlay == tmpTotal && subOverlay == subTotal;
+
+                    // Verify Menu Background Opacity (>= 0.99) & 100% Opaque Text (alpha == 1.0 on all visible TMP_Text & CanvasGroup)
+                    int txtVisible = 0, txtOpaque = 0;
+                    for (int gi = 0; gi < allGraphics.Length; gi++)
+                    {
+                        if (allGraphics[gi] is TMPro.TMP_Text t && t.color.a > 0.01f)
+                        {
+                            txtVisible++;
+                            if (t.color.a >= 0.999f)
+                                txtOpaque++;
+                        }
+                    }
+                    int cgTotal = 0, cgOpaque = 0;
+                    var allCgs = menuCtrl.GetComponentsInChildren<CanvasGroup>(true);
+                    for (int cgi = 0; cgi < allCgs.Length; cgi++)
+                    {
+                        if (allCgs[cgi] == null) continue;
+                        cgTotal++;
+                        if (allCgs[cgi].alpha >= 0.999f)
+                            cgOpaque++;
+                    }
+                    float mainPanelAlpha = 0f;
+                    Transform mpTf = menuCtrl.transform.Find("MenuCanvas/MainPanel");
+                    var mpImg = mpTf != null ? mpTf.GetComponent<UnityEngine.UI.Image>() : null;
+                    if (mpImg != null) mainPanelAlpha = mpImg.color.a;
+                    menuOpacityOk = mainPanelAlpha >= 0.99f && txtVisible > 0 && txtOpaque == txtVisible && cgOpaque == cgTotal;
+                    menuOpacityDetail = $"bgA={mainPanelAlpha:F3},txtOpaque={txtOpaque}/{txtVisible},cgOpaque={cgOpaque}/{cgTotal}";
 
                     // Verify initial front-on-sphere radius & orientation
                     Vector3 camP = mainCam.transform.position;
@@ -1387,6 +1416,7 @@ namespace VRGame.Editor.PipelineTools
                 menuOpenLockOk &&
                 menuGripDragOk &&
                 menuSphereAndOverlayOk &&
+                menuOpacityOk &&
                 vrPointerOk &&
                 supineFramingOk &&
                 leftStickSpeedOk &&
@@ -1401,7 +1431,7 @@ namespace VRGame.Editor.PipelineTools
                 $"vrFader={vrBlackoutFaderOk} guideUi={controllerGuideUiOk} ctrlTopmost={controllerTopmostOk}({topmostCtrlRenderers}/{totalCtrlRenderers}) pcShortcuts={pcShortcutsAndLockOk} " +
                 $"grab=(L:{grabLeftOk},R:{grabRightOk},2H:{twoHandedOk},core:{coreLocoOk}) " +
                 $"safe=(charOff:{charCtrlOff},banned:{bannedName},tpOff:{teleportInteractorOff}) " +
-                $"menuLock={menuOpenLockOk} menuGripDrag={menuGripDragOk} sphereOverlay={menuSphereAndOverlayOk}({overlayDetail},radErr={sphereRadErrMm:F2}mm,followErr={sphereFollowErrMm:F2}mm) " +
+                $"menuLock={menuOpenLockOk} menuGripDrag={menuGripDragOk} sphereOverlay={menuSphereAndOverlayOk}({overlayDetail},radErr={sphereRadErrMm:F2}mm,followErr={sphereFollowErrMm:F2}mm) menuOpacity={menuOpacityOk}({menuOpacityDetail}) " +
                 $"vrPointer={vrPointerOk}({pointerDetail}) " +
                 $"supineFrame={supineFramingOk}(headDist={supineHeadDistCm:F1}cm,skinClear={supineMinSkinDistCm:F1}cm,pcNdc={supinePcMaxAbsNdc:F2},vrNdc={supineVrMaxAbsNdc:F2}) " +
                 $"leftStickBpm={leftStickSpeedOk} xyWrap={xyCycleWrapOk} abSceneWrap={abSceneWrapOk} " +

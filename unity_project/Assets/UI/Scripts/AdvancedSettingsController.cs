@@ -177,13 +177,13 @@ namespace VRGame.UI
         [SerializeField] private Camera targetMainCamera;
 
         // Visual palette
-        private static readonly Color ColActiveBg = new Color(0.21f, 0.18f, 0.12f, 0.96f);
-        private static readonly Color ColInactiveBg = new Color(0.165f, 0.165f, 0.180f, 0.88f);
-        private static readonly Color ColActiveBorder = new Color(0.89f, 0.78f, 0.49f, 0.98f);
-        private static readonly Color ColInactiveBorder = new Color(0.37f, 0.37f, 0.40f, 0.50f);
-        private static readonly Color ColActiveText = new Color(0.97f, 0.92f, 0.74f, 1f);
-        private static readonly Color ColInactiveText = new Color(0.88f, 0.88f, 0.91f, 1f);
-        private static readonly Color ColSubtleText = new Color(0.66f, 0.66f, 0.70f, 1f);
+        private static readonly Color ColActiveBg = new Color(0.21f, 0.18f, 0.12f, 1.00f);
+        private static readonly Color ColInactiveBg = new Color(0.145f, 0.148f, 0.165f, 0.985f);
+        private static readonly Color ColActiveBorder = new Color(0.91f, 0.80f, 0.51f, 1.00f);
+        private static readonly Color ColInactiveBorder = new Color(0.40f, 0.40f, 0.44f, 0.62f);
+        private static readonly Color ColActiveText = new Color(0.98f, 0.93f, 0.76f, 1f);
+        private static readonly Color ColInactiveText = new Color(0.92f, 0.92f, 0.95f, 1f);
+        private static readonly Color ColSubtleText = new Color(0.74f, 0.74f, 0.78f, 1f);
         private static readonly Color ColSwitchOnBg = new Color(0.87f, 0.73f, 0.38f, 0.98f);
         private static readonly Color ColSwitchOnBorder = new Color(0.96f, 0.86f, 0.55f, 0.98f);
         private static readonly Color ColSwitchOffBg = new Color(0.22f, 0.22f, 0.25f, 0.92f);
@@ -1158,12 +1158,12 @@ namespace VRGame.UI
                     if (s.titleLabel != null)
                     {
                         s.titleLabel.text = $"スロット {i + 1}";
-                        s.titleLabel.color = selected ? Color.white : (hasData ? ColInactiveText : new Color(0.84f, 0.84f, 0.87f, 0.92f));
+                        s.titleLabel.color = selected ? Color.white : (hasData ? ColInactiveText : new Color(0.84f, 0.84f, 0.88f, 1f));
                     }
                     if (s.timestampLabel != null)
                     {
                         s.timestampLabel.text = hasData ? rec.savedAtTwoLine : "空きデータ";
-                        s.timestampLabel.color = hasData ? ColSubtleText : new Color(0.56f, 0.56f, 0.60f, 0.88f);
+                        s.timestampLabel.color = hasData ? ColSubtleText : new Color(0.62f, 0.62f, 0.66f, 1f);
                     }
                 }
             }
@@ -1171,10 +1171,10 @@ namespace VRGame.UI
             bool canLoad = IsSlotPopulated(SelectedSaveSlotIndex);
             if (loadActionButton != null)
                 loadActionButton.interactable = canLoad;
-            float loadAlpha = canLoad ? 1f : 0.45f;
-            if (loadActionBg != null) loadActionBg.color = ScaleAlpha(ColInactiveBg, loadAlpha);
-            if (loadActionBorder != null) loadActionBorder.color = ScaleAlpha(ColInactiveBorder, loadAlpha);
-            if (loadActionLabel != null) loadActionLabel.color = ScaleAlpha(ColInactiveText, loadAlpha);
+            float loadDim = canLoad ? 1f : 0.58f;
+            if (loadActionBg != null) loadActionBg.color = ScaleRgbKeepAlpha(ColInactiveBg, canLoad ? 1f : 0.78f);
+            if (loadActionBorder != null) loadActionBorder.color = ScaleRgbKeepAlpha(ColInactiveBorder, loadDim);
+            if (loadActionLabel != null) loadActionLabel.color = ScaleRgbKeepAlpha(ColInactiveText, loadDim, forceOpaqueAlpha: true);
         }
 
         private void RefreshEyeGazeVisuals()
@@ -1261,9 +1261,13 @@ namespace VRGame.UI
             if (b.label != null) b.label.color = active ? ColActiveText : ColInactiveText;
         }
 
-        private static Color ScaleAlpha(Color c, float factor)
+        private static Color ScaleRgbKeepAlpha(Color c, float factor, bool forceOpaqueAlpha = false)
         {
-            c.a *= factor;
+            c.r *= factor;
+            c.g *= factor;
+            c.b *= factor;
+            if (forceOpaqueAlpha)
+                c.a = 1f;
             return c;
         }
 

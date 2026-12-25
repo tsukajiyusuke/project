@@ -299,6 +299,23 @@ namespace VRGame.Editor.PipelineTools
                     secondaryRoot = secGo.transform;
                 }
 
+                // Re-tune Milltina DEFAULT front bangs onto forehead-fitted HairCollider_Head (matching Kiriha*_Front:
+                // stiffness=1.45, drag=0.44, gravity=0.04, hitRadius=0.008m) so default bangs NEVER bulge forward out
+                // from the forehead due to the oversized shared Head collider (0.105m + 0.018m = 12.3cm push-out).
+                foreach (VRMSpringBone defSb in secondaryRoot.GetComponents<VRMSpringBone>())
+                {
+                    if (defSb != null && string.Equals(defSb.m_comment, "Hair_Front_Bangs", StringComparison.Ordinal))
+                    {
+                        defSb.m_stiffnessForce = 1.45f;
+                        defSb.m_dragForce = 0.44f;
+                        defSb.m_gravityPower = 0.04f;
+                        defSb.m_hitRadius = 0.008f;
+                        defSb.ColliderGroups = FilterRestNonOverlappingColliders(
+                            defSb.RootBones, 0.008f, headOnlyCols, "Default_Hair_Front_Bangs");
+                        EditorUtility.SetDirty(defSb);
+                    }
+                }
+
                 int totalGraftedMeshes = 0;
                 int totalCreatedSprings = 0;
                 var tmpSrcMesh = new Mesh();
@@ -1428,20 +1445,88 @@ namespace VRGame.Editor.PipelineTools
                 springDriver.RestoreOriginalSettings();
             }
 
-            // Restore Default Preset 0 cleanly before returning
+            // Restore Default Preset 0 cleanly before returning & verify Default Front Bangs do NOT bulge forward!
             app.SelectHairPreset(0);
             bool p0RestoredOk = defFront.gameObject.activeSelf && hatT != null && hatT.gameObject.activeSelf &&
                                 !k22Back.gameObject.activeSelf && !k25Back.gameObject.activeSelf && !k27Base.gameObject.activeSelf &&
                                 !sp22.gameObject.activeSelf && !sp25.gameObject.activeSelf && !sp27.gameObject.activeSelf;
 
+            bool defaultBangsOk = false;
+            float maxBangsFwdBulgeMm = 999f;
+            float maxBangsAbsZMm = 999f;
+            {
+                Transform headDef = anim != null ? anim.GetBoneTransform(HumanBodyBones.Head) : null;
+                VRMSpringBone defBangsSb = null;
+                foreach (var sb in charGo.GetComponentsInChildren<VRMSpringBone>(true))
+                {
+                    if (sb != null && string.Equals(sb.m_comment, "Hair_Front_Bangs", StringComparison.Ordinal))
+                    {
+                        defBangsSb = sb;
+                        break;
+                    }
+                }
+                if (defBangsSb != null && headDef != null && defBangsSb.RootBones != null && defBangsSb.RootBones.Count > 0)
+                {
+                    if (anim != null)
+                        anim.Update(0f);
+                    var bangBones = new List<Transform>(16);
+                    var restLocalZ = new List<float>(16);
+                    var restLocalRots = new List<Quaternion>(16);
+                    foreach (var rb in defBangsSb.RootBones)
+                    {
+                        if (rb == null) continue;
+                        foreach (var bt in rb.GetComponentsInChildren<Transform>(true))
+                        {
+                            if (bt == null || bt.name.EndsWith("_end", StringComparison.OrdinalIgnoreCase)) continue;
+                            bangBones.Add(bt);
+                            restLocalZ.Add(headDef.InverseTransformPoint(bt.position).z);
+                            restLocalRots.Add(bt.localRotation);
+                        }
+                    }
+
+                    var origUpdateType = defBangsSb.m_updateType;
+                    try
+                    {
+                        defBangsSb.m_updateType = VRMSpringBone.SpringBoneUpdateType.Manual;
+                        defBangsSb.Setup(force: true);
+                        for (int sf = 0; sf < 30; sf++)
+                            defBangsSb.ManualUpdate(1f / 60f);
+
+                        maxBangsFwdBulgeMm = -999f;
+                        maxBangsAbsZMm = 0f;
+                        for (int bi = 0; bi < bangBones.Count; bi++)
+                        {
+                            float curZ = headDef.InverseTransformPoint(bangBones[bi].position).z;
+                            float dzMm = (curZ - restLocalZ[bi]) * 1000f;
+                            if (dzMm > maxBangsFwdBulgeMm) maxBangsFwdBulgeMm = dzMm;
+                            if (Mathf.Abs(dzMm) > maxBangsAbsZMm) maxBangsAbsZMm = Mathf.Abs(dzMm);
+                        }
+                    }
+                    finally
+                    {
+                        for (int bi = 0; bi < bangBones.Count; bi++)
+                            bangBones[bi].localRotation = restLocalRots[bi];
+                        defBangsSb.m_updateType = origUpdateType;
+                        defBangsSb.Setup(force: true);
+                    }
+
+                    int colCount = defBangsSb.ColliderGroups != null ? defBangsSb.ColliderGroups.Length : 0;
+                    defaultBangsOk = defBangsSb.m_hitRadius <= 0.010f && maxBangsFwdBulgeMm <= 4.0f;
+                    Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                        "DEFAULT_BANGS_DIAG: ok={0} bones={1} hitR={2:F3} cols={3} maxFwdBulge={4:+0.00;-0.00}mm maxAbsZ={5:F2}mm",
+                        defaultBangsOk, bangBones.Count, defBangsSb.m_hitRadius, colCount, maxBangsFwdBulgeMm, maxBangsAbsZMm));
+                }
+            }
+
             bool allOk = fourPresetsPopulatedOk && p1VisOk && p2VisOk && p2PreservedOnPlusXL && p2PreservedBackCow100 &&
-                         p3VisAndBsOk && allKirihaTintedOk && allKirihaRestoredOk && physicsAllOk && p0RestoredOk;
+                         p3VisAndBsOk && allKirihaTintedOk && allKirihaRestoredOk && physicsAllOk && p0RestoredOk && defaultBangsOk;
 
             Debug.Log(string.Format(CultureInfo.InvariantCulture,
                 "SETTINGS_UI_HAIRSTYLES_CHECK: ok={0} presets4={1} p1HalfTwin={2} p2SilkyLong={3} variantPreserve=({4},{5}) " +
-                "p3PonytailAndSideBs={6} kirihaTintReset=({7},{8}) physics=({9},minSway={10:F2}deg,zeroBpmMax={11:F4}deg) p0Restore={12}",
+                "p3PonytailAndSideBs={6} kirihaTintReset=({7},{8}) physics=({9},minSway={10:F2}deg,zeroBpmMax={11:F4}deg) p0Restore={12} defaultBangs={13}(fwdBulge={14:+0.00;-0.00}mm)",
                 allOk, fourPresetsPopulatedOk, p1VisOk, p2VisOk, p2PreservedOnPlusXL, p2PreservedBackCow100,
-                p3VisAndBsOk, allKirihaTintedOk, allKirihaRestoredOk, physicsAllOk, minDynamicSwayDeg, worstZeroBpmDeg, p0RestoredOk));
+                p3VisAndBsOk, allKirihaTintedOk, allKirihaRestoredOk, physicsAllOk, minDynamicSwayDeg, worstZeroBpmDeg, p0RestoredOk,
+                defaultBangsOk, maxBangsFwdBulgeMm));
 
             return allOk;
         }

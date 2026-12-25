@@ -391,6 +391,12 @@ namespace VRGame.UI
 
                 if (g is TMP_Text tmp)
                 {
+                    if (tmp.color.a > 0.01f && tmp.color.a < 0.999f)
+                    {
+                        Color tc = tmp.color;
+                        tc.a = 1f;
+                        tmp.color = tc;
+                    }
                     Material baseMat = tmp.fontSharedMaterial != null
                         ? tmp.fontSharedMaterial
                         : (tmp.font != null ? tmp.font.material : null);
@@ -428,6 +434,13 @@ namespace VRGame.UI
                     g.material = graphicOverlayMat;
                     updated++;
                 }
+            }
+
+            CanvasGroup[] cgs = GetComponentsInChildren<CanvasGroup>(true);
+            for (int i = 0; i < cgs.Length; i++)
+            {
+                if (cgs[i] != null && cgs[i].alpha < 0.999f)
+                    cgs[i].alpha = 1f;
             }
 
             _overlayMaterialsApplied = graphicOverlayMat != null;

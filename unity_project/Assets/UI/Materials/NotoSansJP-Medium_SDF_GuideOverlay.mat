@@ -36,7 +36,7 @@ Material:
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _MainTex:
-        m_Texture: {fileID: -7764943863256707078, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
+        m_Texture: {fileID: -7513432731844102527, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _OutlineTex:

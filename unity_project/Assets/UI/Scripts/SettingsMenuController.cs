@@ -79,19 +79,19 @@ namespace VRGame.UI
         [SerializeField] private AdvancedSettingsController advancedSettings;
 
         [Header("Visual Theme (Dark Frosted Glass + Champagne Gold)")]
-        [SerializeField] private Color tabActiveBg = new Color(0.15f, 0.14f, 0.11f, 0.96f);
+        [SerializeField] private Color tabActiveBg = new Color(0.185f, 0.168f, 0.125f, 1.00f);
         [SerializeField] private Color tabInactiveBg = new Color(0f, 0f, 0f, 0f);
-        [SerializeField] private Color tabActiveBorder = new Color(0.89f, 0.78f, 0.49f, 0.96f);
+        [SerializeField] private Color tabActiveBorder = new Color(0.91f, 0.80f, 0.51f, 1.00f);
         [SerializeField] private Color tabInactiveBorder = new Color(0f, 0f, 0f, 0f);
-        [SerializeField] private Color tabActiveText = new Color(0.95f, 0.86f, 0.59f, 1f);
-        [SerializeField] private Color tabInactiveText = new Color(0.76f, 0.76f, 0.79f, 1f);
+        [SerializeField] private Color tabActiveText = new Color(0.97f, 0.89f, 0.63f, 1f);
+        [SerializeField] private Color tabInactiveText = new Color(0.82f, 0.82f, 0.86f, 1f);
 
-        [SerializeField] private Color buttonActiveBg = new Color(0.17f, 0.16f, 0.13f, 0.96f);
-        [SerializeField] private Color buttonInactiveBg = new Color(0.165f, 0.165f, 0.180f, 0.88f);
-        [SerializeField] private Color buttonActiveBorder = new Color(0.89f, 0.78f, 0.49f, 0.98f);
-        [SerializeField] private Color buttonInactiveBorder = new Color(0.37f, 0.37f, 0.40f, 0.50f);
-        [SerializeField] private Color buttonActiveText = new Color(0.95f, 0.87f, 0.61f, 1f);
-        [SerializeField] private Color buttonInactiveText = new Color(0.87f, 0.87f, 0.90f, 1f);
+        [SerializeField] private Color buttonActiveBg = new Color(0.185f, 0.168f, 0.125f, 1.00f);
+        [SerializeField] private Color buttonInactiveBg = new Color(0.145f, 0.148f, 0.165f, 0.985f);
+        [SerializeField] private Color buttonActiveBorder = new Color(0.91f, 0.80f, 0.51f, 1.00f);
+        [SerializeField] private Color buttonInactiveBorder = new Color(0.40f, 0.40f, 0.44f, 0.62f);
+        [SerializeField] private Color buttonActiveText = new Color(0.97f, 0.89f, 0.63f, 1f);
+        [SerializeField] private Color buttonInactiveText = new Color(0.92f, 0.92f, 0.95f, 1f);
 
         private int _postureModeHash;
         private int _motionIndexHash;
@@ -699,10 +699,10 @@ namespace VRGame.UI
                     s.button.colors = cb;
                     s.button.interactable = !locked;
                 }
-                float dim = locked && !active ? 0.52f : 1f;
-                if (s.background != null) s.background.color = ScaleAlpha(active ? buttonActiveBg : buttonInactiveBg, dim);
-                if (s.border != null) s.border.color = ScaleAlpha(active ? buttonActiveBorder : buttonInactiveBorder, dim);
-                if (s.label != null) s.label.color = ScaleAlpha(active ? buttonActiveText : buttonInactiveText, dim);
+                float dim = locked && !active ? 0.58f : 1f;
+                if (s.background != null) s.background.color = ScaleRgbKeepAlpha(active ? buttonActiveBg : buttonInactiveBg, locked && !active ? 0.78f : 1f);
+                if (s.border != null) s.border.color = ScaleRgbKeepAlpha(active ? buttonActiveBorder : buttonInactiveBorder, dim);
+                if (s.label != null) s.label.color = ScaleRgbKeepAlpha(active ? buttonActiveText : buttonInactiveText, dim, forceOpaqueAlpha: true);
             }
         }
 
@@ -738,17 +738,21 @@ namespace VRGame.UI
                     m.button.colors = cb;
                     m.button.interactable = !locked;
                 }
-                float dim = locked && !active ? 0.52f : 1f;
-                if (m.background != null) m.background.color = ScaleAlpha(active ? buttonActiveBg : buttonInactiveBg, dim);
-                if (m.border != null) m.border.color = ScaleAlpha(active ? buttonActiveBorder : buttonInactiveBorder, dim);
-                if (m.label != null) m.label.color = ScaleAlpha(active ? buttonActiveText : buttonInactiveText, dim);
+                float dim = locked && !active ? 0.58f : 1f;
+                if (m.background != null) m.background.color = ScaleRgbKeepAlpha(active ? buttonActiveBg : buttonInactiveBg, locked && !active ? 0.78f : 1f);
+                if (m.border != null) m.border.color = ScaleRgbKeepAlpha(active ? buttonActiveBorder : buttonInactiveBorder, dim);
+                if (m.label != null) m.label.color = ScaleRgbKeepAlpha(active ? buttonActiveText : buttonInactiveText, dim, forceOpaqueAlpha: true);
                 if (m.playIcon != null) m.playIcon.SetActive(active);
             }
         }
 
-        private static Color ScaleAlpha(Color c, float factor)
+        private static Color ScaleRgbKeepAlpha(Color c, float factor, bool forceOpaqueAlpha = false)
         {
-            c.a *= factor;
+            c.r *= factor;
+            c.g *= factor;
+            c.b *= factor;
+            if (forceOpaqueAlpha)
+                c.a = 1f;
             return c;
         }
 

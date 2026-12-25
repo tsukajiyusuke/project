@@ -751,12 +751,20 @@ namespace VRGame.Editor.PipelineTools
 
                 var extraSpringBones = new List<VRMSpringBone>();
 
-                // 4b. Front & Side Bangs (stiffer, anti-face-clipping)
+                // 4b. Front & Side Bangs (forehead-fitted Head collider + tight hitRadius so bangs never bulge forward)
+                var bangsHeadColGo = new GameObject("HairCollider_Head");
+                bangsHeadColGo.transform.SetParent(head, false);
+                var bangsHeadCg = bangsHeadColGo.AddComponent<VRMSpringBoneColliderGroup>();
+                bangsHeadCg.Colliders = new[]
+                {
+                    Sphere(new Vector3(0f, 0.072f, 0.006f), 0.062f),
+                    Sphere(new Vector3(0f, 0.024f, 0.008f), 0.054f)
+                };
                 AddSecondarySpringBoneGroup(
-                    secondaryGo, armature, sharedCollidersArray, extraSpringBones,
+                    secondaryGo, armature, new[] { bangsHeadCg }, extraSpringBones,
                     comment: "Hair_Front_Bangs",
                     rootNames: new[] { "Front hair.001", "Front hair3_L.001", "Front hair3_R.001" },
-                    stiffness: 1.15f, drag: 0.26f, gravityPower: 0.22f, hitRadius: 0.018f);
+                    stiffness: 1.45f, drag: 0.44f, gravityPower: 0.04f, hitRadius: 0.008f);
 
                 // 4c. Twin Tails (soft flowing bounce & gravity sway)
                 AddSecondarySpringBoneGroup(
