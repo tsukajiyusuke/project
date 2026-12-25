@@ -71,7 +71,11 @@ namespace VRProject.Playable
         [Min(1f)] [SerializeField] private float normalIntervalMinSec = 20f;
         [Min(1f)] [SerializeField] private float normalIntervalMaxSec = 80f;
         [Min(1f)] [SerializeField] private float climaxCountdownSec = 10f;
-        [Min(0.5f)] [SerializeField] private float continueDelayAfterFinishSec = 5f;
+        [Tooltip("Target BPM during the post-Cum slowdown window (both single-press and double-press).")]
+        [Range(5f, 140f)] [SerializeField] private float postCumSlowBpm = 30f;
+        [Tooltip("Duration (seconds) of the 30 BPM slowdown after GPZ_Cum finishes playing.")]
+        [Min(0.5f)] [SerializeField] private float postCumSlowDurationSec = 8f;
+        [Min(0.5f)] [SerializeField] private float continueDelayAfterFinishSec = 8f;
         [Range(0.15f, 0.50f)] [SerializeField] private float doubleTapWindowSec = 0.28f;
         [Range(0.1f, 5.0f)] [SerializeField] private float minActiveBpm = 1.0f;
 
@@ -93,6 +97,9 @@ namespace VRProject.Playable
         private VoiceClipEntry _scheduledClimaxEntry;
         private bool _climaxVoiceStarted;
         private float _cumRemainingSec;
+        private float _postCumSlowRemainingSec;
+        private float _savedPreSequenceBpm = 70f;
+        private bool _hasSavedPreSequenceBpm;
         private float _continueDelayRemainingSec;
         private bool _virtualPlaybackMode;
         private float _voiceGraceAfterPlaySec;
@@ -120,6 +127,7 @@ namespace VRProject.Playable
             _phase == SequencePhase.CumBeforeOutburst ||
             _phase == SequencePhase.PlayingOutburst;
         public float CountdownRemainingSec => _phase == SequencePhase.CountdownClimax ? _climaxCountdownRemainingSec : 0f;
+        public float PostCumSlowRemainingSec => _postCumSlowRemainingSec;
         public float NormalIntervalRemainingSec => _normalCountdownSec;
         public float ScheduledClimaxTriggerAtRemainingSec => _climaxVoiceStartAtRemainingSec;
         public bool ClimaxVoiceStarted => _climaxVoiceStarted;
@@ -177,7 +185,7 @@ namespace VRProject.Playable
             UnbindEvents();
             if (_pcTriggerAction != null)
             {
-                _pcTriggerAction.performed -= OnPcSpacePerformed;
+                _pcTriggerAction.performed -= OnPcLeftClickPerformed;
                 _pcTriggerAction.Dispose();
                 _pcTriggerAction = null;
             }
@@ -286,6 +294,9 @@ namespace VRProject.Playable
             _virtualPlaybackMode = virtualPlayback;
             _pendingSingleTapSec = 0f;
             _continueDelayRemainingSec = 0f;
+            _postCumSlowRemainingSec = 0f;
+            _savedPreSequenceBpm = menuController != null ? menuController.CurrentBpm : 70f;
+            _hasSavedPreSequenceBpm = true;
 
             // Lock all motion/scene switching & BPM changes immediately
             if (menuController != null)
@@ -333,6 +344,9 @@ namespace VRProject.Playable
             _virtualPlaybackMode = virtualPlayback;
             _pendingSingleTapSec = 0f;
             _continueDelayRemainingSec = 0f;
+            _postCumSlowRemainingSec = 0f;
+            _savedPreSequenceBpm = menuController != null ? menuController.CurrentBpm : 70f;
+            _hasSavedPreSequenceBpm = true;
 
             if (menuController != null)
                 menuController.SetSequenceControlLocked(true);
@@ -397,22 +411,18 @@ namespace VRProject.Playable
                 case SequencePhase.CumBeforeFinish:
                     if (HasCumFinished(dt, virtualPlayback))
                     {
+                        BeginPostCumSlowdown();
                         VoiceCategory finishCat = IsNSeriesActive() ? VoiceCategory.N_Finish : VoiceCategory.Finish;
-                        bool played = PlayCategoryVoice(finishCat, virtualPlayback);
-                        if (played)
-                        {
+                        if (PlayCategoryVoice(finishCat, virtualPlayback))
                             FinishPlayCount++;
-                            _phase = SequencePhase.PlayingFinish;
-                        }
-                        else
-                        {
-                            FinishClimaxSequenceAndUnlock();
-                        }
+                        // Always enter PlayingFinish so both Finish voice AND 8s 30 BPM slowdown complete before unlock
+                        _phase = SequencePhase.PlayingFinish;
                     }
                     break;
 
                 case SequencePhase.PlayingFinish:
-                    if (_voiceGraceAfterPlaySec <= 0f && !IsFaceSpeaking())
+                    StepPostCumSlowdown(dt);
+                    if (_voiceGraceAfterPlaySec <= 0f && !IsFaceSpeaking() && _postCumSlowRemainingSec <= 0f)
                     {
                         FinishClimaxSequenceAndUnlock();
                     }
@@ -436,22 +446,18 @@ namespace VRProject.Playable
                 case SequencePhase.CumBeforeOutburst:
                     if (HasCumFinished(dt, virtualPlayback))
                     {
+                        BeginPostCumSlowdown();
                         VoiceCategory outburstCat = IsNSeriesActive() ? VoiceCategory.N_Outburst : VoiceCategory.Outburst;
-                        bool played = PlayCategoryVoice(outburstCat, virtualPlayback);
-                        if (played)
-                        {
+                        if (PlayCategoryVoice(outburstCat, virtualPlayback))
                             OutburstPlayCount++;
-                            _phase = SequencePhase.PlayingOutburst;
-                        }
-                        else
-                        {
-                            FinishOutburstSequenceAndUnlock();
-                        }
+                        // Always enter PlayingOutburst so both Outburst/N_Outburst voice AND 8s 30 BPM slowdown complete before unlock
+                        _phase = SequencePhase.PlayingOutburst;
                     }
                     break;
 
                 case SequencePhase.PlayingOutburst:
-                    if (_voiceGraceAfterPlaySec <= 0f && !IsFaceSpeaking())
+                    StepPostCumSlowdown(dt);
+                    if (_voiceGraceAfterPlaySec <= 0f && !IsFaceSpeaking() && _postCumSlowRemainingSec <= 0f)
                     {
                         FinishOutburstSequenceAndUnlock();
                     }
@@ -511,8 +517,36 @@ namespace VRProject.Playable
                 ClimaxPlayCount++;
         }
 
+        private void BeginPostCumSlowdown()
+        {
+            _postCumSlowRemainingSec = postCumSlowDurationSec;
+            if (menuController != null)
+                menuController.SetBpmFromSequence(postCumSlowBpm);
+        }
+
+        private void StepPostCumSlowdown(float dt)
+        {
+            if (_postCumSlowRemainingSec <= 0f)
+                return;
+
+            _postCumSlowRemainingSec = Mathf.Max(0f, _postCumSlowRemainingSec - dt);
+            if (_postCumSlowRemainingSec <= 0f)
+                RestorePreSequenceBpmIfSaved();
+        }
+
+        private void RestorePreSequenceBpmIfSaved()
+        {
+            if (!_hasSavedPreSequenceBpm)
+                return;
+
+            _hasSavedPreSequenceBpm = false;
+            if (menuController != null)
+                menuController.SetBpmFromSequence(_savedPreSequenceBpm);
+        }
+
         private void FinishClimaxSequenceAndUnlock()
         {
+            RestorePreSequenceBpmIfSaved();
             if (menuController != null)
                 menuController.SetSequenceControlLocked(false);
 
@@ -531,6 +565,7 @@ namespace VRProject.Playable
 
         private void FinishOutburstSequenceAndUnlock()
         {
+            RestorePreSequenceBpmIfSaved();
             if (menuController != null)
                 menuController.SetSequenceControlLocked(false);
 
@@ -546,8 +581,10 @@ namespace VRProject.Playable
             _climaxVoiceStarted = false;
             _scheduledClimaxEntry = null;
             _cumRemainingSec = 0f;
+            _postCumSlowRemainingSec = 0f;
             _continueDelayRemainingSec = 0f;
 
+            RestorePreSequenceBpmIfSaved();
             if (countdownHud != null)
                 countdownHud.Hide();
             if (_cumAudioSource != null && _cumAudioSource.isPlaying)
@@ -598,12 +635,38 @@ namespace VRProject.Playable
             if (IsControlLockedBySequence)
                 return;
 
+            CancelPendingContinueIfWaiting();
+            RollNextNormalInterval();
+
+            if (menuController != null && menuController.IsSuppressingVoiceEvents)
+                return;
+
+            // Play Change / N_Change on scene switch (both Normal and N-Series scenes)
+            VoiceCategory cat = (scene != null && scene.expressionSceneMode == ExpressionSceneMode.NSeries) || IsNSeriesActive()
+                ? VoiceCategory.N_Change
+                : VoiceCategory.Change;
+
+            if (PlayCategoryVoice(cat, !Application.isPlaying))
+                ChangePlayCount++;
+        }
+
+        private void HandleBpmAndSpeedChanged(float newBpm, float newSpeed)
+        {
+            if (menuController != null && menuController.IsApplyingSequenceBpm)
+                return;
+
+            // Any user/auto speed change during the 8s Continue wait cancels Continue cleanly
+            CancelPendingContinueIfWaiting();
+        }
+
+        private void CancelPendingContinueIfWaiting()
+        {
             if (_phase == SequencePhase.WaitingForContinue)
             {
                 _continueDelayRemainingSec = 0f;
                 _phase = SequencePhase.Idle;
+                RollNextNormalInterval();
             }
-            RollNextNormalInterval();
         }
 
         private void StartCumAudio(bool virtualPlayback)
@@ -783,8 +846,8 @@ namespace VRProject.Playable
             if (_pcTriggerAction == null)
             {
                 _pcTriggerAction = new InputAction("ClimaxTriggerPC", InputActionType.Button);
-                _pcTriggerAction.AddBinding("<Keyboard>/space");
-                _pcTriggerAction.performed += OnPcSpacePerformed;
+                _pcTriggerAction.AddBinding("<Mouse>/leftButton");
+                _pcTriggerAction.performed += OnPcLeftClickPerformed;
             }
 
             if (_vrTriggerAction == null)
@@ -796,16 +859,38 @@ namespace VRProject.Playable
             }
         }
 
-        private void OnPcSpacePerformed(InputAction.CallbackContext ctx)
+        private void OnPcLeftClickPerformed(InputAction.CallbackContext ctx)
         {
             if (!ctx.performed || !isActiveAndEnabled)
                 return;
 
-            // Prevent Space from re-submitting a previously focused Settings UI Button
-            if (EventSystem.current != null && EventSystem.current.currentSelectedGameObject != null)
-                EventSystem.current.SetSelectedGameObject(null);
+            // PC-only binding (VR uses XR controller trigger)
+            if (XRSettings.isDeviceActive)
+                return;
 
-            NotifyTriggerInputPress(virtualPlayback: false);
+            HandlePcLeftClickInput(virtualPlayback: false);
+        }
+
+        /// <summary>
+        /// Processes a PC Left-Click input with the Settings-Menu-Open guard (ignored whenever Settings menu is open).
+        /// </summary>
+        public bool HandlePcLeftClickInput(bool virtualPlayback = false)
+        {
+            if (IsSettingsMenuOpen())
+                return false;
+            if (!virtualPlayback && EventSystem.current != null && EventSystem.current.IsPointerOverGameObject())
+                return false;
+
+            NotifyTriggerInputPress(virtualPlayback);
+            return true;
+        }
+
+        private bool IsSettingsMenuOpen()
+        {
+            if (menuController == null)
+                return false;
+            var inputPlace = menuController.GetComponent<SettingsMenuInputAndPlacement>();
+            return inputPlace != null && inputPlace.IsOpen;
         }
 
         private void OnVrTriggerPerformed(InputAction.CallbackContext ctx)
@@ -906,6 +991,7 @@ namespace VRProject.Playable
             {
                 menuController.OnMotionSelectionTriggered += HandleMotionSelectionTriggered;
                 menuController.OnSceneChanged += HandleSceneChanged;
+                menuController.OnBpmAndSpeedChanged += HandleBpmAndSpeedChanged;
                 _eventsBound = true;
             }
 
@@ -923,6 +1009,7 @@ namespace VRProject.Playable
             {
                 menuController.OnMotionSelectionTriggered -= HandleMotionSelectionTriggered;
                 menuController.OnSceneChanged -= HandleSceneChanged;
+                menuController.OnBpmAndSpeedChanged -= HandleBpmAndSpeedChanged;
             }
             _eventsBound = false;
 

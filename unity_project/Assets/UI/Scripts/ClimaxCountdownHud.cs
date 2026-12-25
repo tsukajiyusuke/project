@@ -20,7 +20,9 @@ namespace VRGame.UI
 
         [Header("Layout & Visuals")]
         [SerializeField] private float vrDistanceMeters = 0.92f;
+        [SerializeField] private float vrVerticalOffsetMeters = 0.20f;
         [SerializeField] private float vrCanvasScale = 0.00095f;
+        [SerializeField] private float pcTopMarginPx = 48f;
         [SerializeField] private float ringDiameterPx = 196f;
         [SerializeField] private float innerDiscDiameterPx = 148f;
         [SerializeField] private Color ringColor = new Color(0.93f, 0.29f, 0.33f, 0.98f);
@@ -42,6 +44,13 @@ namespace VRGame.UI
         public bool IsVisible { get; private set; }
         public float CurrentFillAmount { get; private set; }
         public int CurrentDisplayedNumber { get; private set; }
+        public bool IsTopCenterAnchored =>
+            _pcCanvasGo != null &&
+            _pcCanvasGo.transform.Find("CountdownRoot") is RectTransform rt &&
+            Mathf.Approximately(rt.anchorMin.x, 0.5f) &&
+            Mathf.Approximately(rt.anchorMin.y, 1.0f) &&
+            Mathf.Approximately(rt.anchorMax.x, 0.5f) &&
+            Mathf.Approximately(rt.anchorMax.y, 1.0f);
 
         private void Awake()
         {
@@ -134,7 +143,7 @@ namespace VRGame.UI
                 scaler.referenceResolution = new Vector2(1920f, 1080f);
                 scaler.matchWidthOrHeight = 0.5f;
 
-                BuildCountdownVisuals(_pcCanvasGo.transform, out _pcRingImage, out _pcNumberText);
+                BuildCountdownVisuals(_pcCanvasGo.transform, isTopAnchored: true, out _pcRingImage, out _pcNumberText);
                 _pcCanvasGo.SetActive(false);
             }
 
@@ -147,7 +156,7 @@ namespace VRGame.UI
                 {
                     _vrCanvasGo = new GameObject("ClimaxCountdownHud_VR");
                     _vrCanvasGo.transform.SetParent(targetCamera.transform, false);
-                    _vrCanvasGo.transform.localPosition = new Vector3(0f, 0f, vrDistanceMeters);
+                    _vrCanvasGo.transform.localPosition = new Vector3(0f, vrVerticalOffsetMeters, vrDistanceMeters);
                     _vrCanvasGo.transform.localRotation = Quaternion.identity;
                     _vrCanvasGo.transform.localScale = Vector3.one * vrCanvasScale;
 
@@ -159,22 +168,32 @@ namespace VRGame.UI
                     RectTransform crt = _vrCanvasGo.GetComponent<RectTransform>();
                     crt.sizeDelta = new Vector2(ringDiameterPx + 32f, ringDiameterPx + 32f);
 
-                    BuildCountdownVisuals(_vrCanvasGo.transform, out _vrRingImage, out _vrNumberText);
+                    BuildCountdownVisuals(_vrCanvasGo.transform, isTopAnchored: false, out _vrRingImage, out _vrNumberText);
                     _vrCanvasGo.SetActive(false);
                 }
             }
         }
 
-        private void BuildCountdownVisuals(Transform parent, out Image ringImg, out TMP_Text numText)
+        private void BuildCountdownVisuals(Transform parent, bool isTopAnchored, out Image ringImg, out TMP_Text numText)
         {
-            // Root container centered in viewport
+            // Root container placed at top-center on PC overlay (and centered inside elevated VR canvas)
             var rootGo = new GameObject("CountdownRoot", typeof(RectTransform));
             rootGo.transform.SetParent(parent, false);
             RectTransform rootRt = rootGo.GetComponent<RectTransform>();
-            rootRt.anchorMin = new Vector2(0.5f, 0.5f);
-            rootRt.anchorMax = new Vector2(0.5f, 0.5f);
-            rootRt.pivot = new Vector2(0.5f, 0.5f);
-            rootRt.anchoredPosition = Vector2.zero;
+            if (isTopAnchored)
+            {
+                rootRt.anchorMin = new Vector2(0.5f, 1.0f);
+                rootRt.anchorMax = new Vector2(0.5f, 1.0f);
+                rootRt.pivot = new Vector2(0.5f, 1.0f);
+                rootRt.anchoredPosition = new Vector2(0f, -pcTopMarginPx);
+            }
+            else
+            {
+                rootRt.anchorMin = new Vector2(0.5f, 0.5f);
+                rootRt.anchorMax = new Vector2(0.5f, 0.5f);
+                rootRt.pivot = new Vector2(0.5f, 0.5f);
+                rootRt.anchoredPosition = Vector2.zero;
+            }
             rootRt.sizeDelta = new Vector2(ringDiameterPx, ringDiameterPx);
 
             // 1. Dark translucent inner circle backdrop

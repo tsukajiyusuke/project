@@ -98,6 +98,8 @@ namespace VRGame.UI
         private int _motionSpeedHash;
         private bool _listenersBound;
         private bool _isInitializing;
+        private bool _isApplyingSavedState;
+        private bool _isApplyingSequenceBpm;
         private int _pendingBlackoutSceneIndex = -1;
         private Kneel02PartnerController _cachedKneel02Ctrl;
         private bool _autoTransitionControlLocked;
@@ -108,6 +110,8 @@ namespace VRGame.UI
         public int ActiveMotionSlotIndex { get; private set; }
         public bool IsSequenceControlLocked => _sequenceControlLocked;
         public bool IsManualControlLocked => _autoTransitionControlLocked || _sequenceControlLocked;
+        public bool IsSuppressingVoiceEvents => _isInitializing || _isApplyingSavedState;
+        public bool IsApplyingSequenceBpm => _isApplyingSequenceBpm;
         public float CurrentBpm => bpmGauge != null ? bpmGauge.CurrentBpm : (catalog != null ? catalog.defaultBpm : 70f);
         public float CurrentMotionSpeed { get; private set; } = 1f;
         public SettingsUiSceneCatalog Catalog => catalog;
@@ -537,6 +541,26 @@ namespace VRGame.UI
             }
         }
 
+        /// <summary>
+        /// Authorized BPM override used by PlayableVoiceAndCountdownController (e.g., 8-second post-Cum 30 BPM
+        /// slowdown and restore) while manual/auto-transition controls remain locked.
+        /// </summary>
+        public void SetBpmFromSequence(float bpm)
+        {
+            _isApplyingSequenceBpm = true;
+            try
+            {
+                if (bpmGauge != null)
+                    bpmGauge.SetBpm(bpm, notify: true, snap: false);
+                else
+                    HandleBpmChanged(bpm);
+            }
+            finally
+            {
+                _isApplyingSequenceBpm = false;
+            }
+        }
+
         private void HandleBpmChanged(float newBpm)
         {
             ApplyCurrentSpeedToAnimator();
@@ -740,6 +764,7 @@ namespace VRGame.UI
         {
             bool prevAutoLocked = _autoTransitionControlLocked;
             bool prevSeqLocked = _sequenceControlLocked;
+            _isApplyingSavedState = true;
             _autoTransitionControlLocked = false;
             _sequenceControlLocked = false;
             try
@@ -769,6 +794,7 @@ namespace VRGame.UI
             }
             finally
             {
+                _isApplyingSavedState = false;
                 _autoTransitionControlLocked = prevAutoLocked;
                 _sequenceControlLocked = prevSeqLocked;
                 if (prevAutoLocked || prevSeqLocked)
