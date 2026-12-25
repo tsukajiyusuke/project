@@ -46,7 +46,8 @@ namespace VRProject.Playable
             PlayingFinish = 3,
             WaitingForContinue = 4,
             CumBeforeOutburst = 5,
-            PlayingOutburst = 6
+            PlayingOutburst = 6,
+            PlayingContinue = 7
         }
 
         private const float OnsetPeakRatioThreshold = 0.10f;
@@ -434,13 +435,22 @@ namespace VRProject.Playable
                     {
                         _continueDelayRemainingSec = 0f;
                         RestorePreSequenceBpmIfSaved();
-                        if (!IsNSeriesActive() && !IsTransitionOrFading())
+                        if (!IsNSeriesActive() && !IsTransitionOrFading() && PlayCategoryVoice(VoiceCategory.Continue, virtualPlayback))
                         {
-                            if (PlayCategoryVoice(VoiceCategory.Continue, virtualPlayback))
-                                ContinuePlayCount++;
+                            ContinuePlayCount++;
+                            _phase = SequencePhase.PlayingContinue;
                         }
-                        RollNextNormalInterval();
-                        _phase = SequencePhase.Idle;
+                        else
+                        {
+                            ReturnToIdleExpression();
+                        }
+                    }
+                    break;
+
+                case SequencePhase.PlayingContinue:
+                    if (_voiceGraceAfterPlaySec <= 0f && !IsFaceSpeaking())
+                    {
+                        ReturnToIdleExpression();
                     }
                     break;
 
@@ -555,9 +565,10 @@ namespace VRProject.Playable
 
         /// <summary>
         /// Unlocks controls once both Finish/Outburst voice AND 8s 30 BPM slowdown complete.
-        /// In Normal scenes, holds 0 BPM during the 8-second Continue wait (restoring pre-sequence BPM
-        /// when Continue plays or if the user switches scene/motion; keeping user's BPM if user changes speed).
-        /// In NSeries (no n_continue clips), immediately restores pre-sequence BPM and returns to Idle.
+        /// Both Normal and NSeries scenes hold 0 BPM during the 8-second post-unlock interval:
+        ///   - Normal scenes play Continue after 8s, restore pre-sequence BPM, and return to DefaultIdle once Continue ends.
+        ///   - NSeries scenes (no n_continue clips) restore pre-sequence BPM after 8s and return to N_Base.
+        ///   - Any user scene/motion/speed change during the 8s interval cancels Continue and returns to Idle expression.
         /// </summary>
         private void EnterPostUnlockContinueOrIdle()
         {
@@ -566,18 +577,18 @@ namespace VRProject.Playable
 
             RollNextNormalInterval();
 
-            if (!IsNSeriesActive())
-            {
-                if (menuController != null)
-                    menuController.SetBpmFromSequence(0f);
-                _continueDelayRemainingSec = continueDelayAfterFinishSec;
-                _phase = SequencePhase.WaitingForContinue;
-            }
-            else
-            {
-                RestorePreSequenceBpmIfSaved();
-                _phase = SequencePhase.Idle;
-            }
+            if (menuController != null)
+                menuController.SetBpmFromSequence(0f);
+            _continueDelayRemainingSec = continueDelayAfterFinishSec;
+            _phase = SequencePhase.WaitingForContinue;
+        }
+
+        private void ReturnToIdleExpression()
+        {
+            if (faceController != null)
+                faceController.SetExcitedFlag(false);
+            RollNextNormalInterval();
+            _phase = SequencePhase.Idle;
         }
 
         private void CancelActiveSequence(bool releaseLock)
@@ -592,6 +603,8 @@ namespace VRProject.Playable
             _continueDelayRemainingSec = 0f;
 
             RestorePreSequenceBpmIfSaved();
+            if (faceController != null)
+                faceController.SetExcitedFlag(false);
             if (countdownHud != null)
                 countdownHud.Hide();
             if (_cumAudioSource != null && _cumAudioSource.isPlaying)
@@ -664,16 +677,16 @@ namespace VRProject.Playable
 
         private void CancelPendingContinueIfWaiting(bool restorePreSequenceBpm)
         {
-            if (_phase != SequencePhase.WaitingForContinue)
+            if (_phase != SequencePhase.WaitingForContinue && _phase != SequencePhase.PlayingContinue)
                 return;
 
             _continueDelayRemainingSec = 0f;
-            _phase = SequencePhase.Idle;
             if (restorePreSequenceBpm)
                 RestorePreSequenceBpmIfSaved();
             else
                 _hasSavedPreSequenceBpm = false;
-            RollNextNormalInterval();
+
+            ReturnToIdleExpression();
         }
 
         private void StartCumAudio(bool virtualPlayback)
