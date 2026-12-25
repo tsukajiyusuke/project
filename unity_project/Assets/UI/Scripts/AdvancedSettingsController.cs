@@ -17,7 +17,7 @@ namespace VRGame.UI
     ///   1. セーブ (5 save slots + 保存 / 読込 + 上書きの確認 modal dialog, JSON persistence across Tabs 0–3)
     ///   2. 視線追従 (ON/OFF eyeball camera gaze on CharacterFaceExpressionController while keeping head fixed to motion)
     ///   3. 明るさ (4 presets: 1=Midnight faint moonlight, 2=Stronger moonlight, 3=Sunset dim warm, 4=Daytime)
-    ///   4. ボリューム設定 (4 interactive mock sliders: メイン音量 80% / ボイス音量 100% / SE音量 70% / 環境音量 50%)
+    ///   4. ボリューム設定 (3 sliders: メイン音量 80% / ボイス音量 100% / SE音量 70%)
     ///   5. 品質 (4 shader quality tiers on lilSSRT / GPZ_lilSSRT via MaterialPropertyBlock: 低 / 中 / 高 / 最高)
     ///   6. 連動機器 (interactive mock connection/operation toggles + status indicator + -200..+200 ms delay slider)
     ///   7. 設定をリセット (restores Tab 3 defaults without erasing saved slots)
@@ -35,7 +35,6 @@ namespace VRGame.UI
         public const int DefaultMainVolume = 80;
         public const int DefaultVoiceVolume = 100;
         public const int DefaultSeVolume = 70;
-        public const int DefaultEnvVolume = 50;
         public const int DefaultDeviceDelayMs = 0;
 
         private const string DefaultSaveFileName = "milltina_settings_saves_v1.json";
@@ -103,7 +102,6 @@ namespace VRGame.UI
             public int mainVolumePercent = DefaultMainVolume;
             public int voiceVolumePercent = DefaultVoiceVolume;
             public int seVolumePercent = DefaultSeVolume;
-            public int envVolumePercent = DefaultEnvVolume;
             public bool deviceConnected;
             public bool deviceRunning;
             public int deviceDelayMs = DefaultDeviceDelayMs;
@@ -152,11 +150,10 @@ namespace VRGame.UI
         [Header("3. Brightness (明るさ 1..4)")]
         [SerializeField] private StageButtonRefs[] brightnessButtons = Array.Empty<StageButtonRefs>();
 
-        [Header("4. Volume Mock (ボリューム設定)")]
+        [Header("4. Volume (ボリューム設定)")]
         [SerializeField] private VolumeRowRefs mainVolumeRow;
         [SerializeField] private VolumeRowRefs voiceVolumeRow;
         [SerializeField] private VolumeRowRefs seVolumeRow;
-        [SerializeField] private VolumeRowRefs envVolumeRow;
 
         [Header("5. Shader Quality (品質 低/中/高/最高)")]
         [SerializeField] private StageButtonRefs[] qualityButtons = Array.Empty<StageButtonRefs>();
@@ -239,7 +236,6 @@ namespace VRGame.UI
         public int MainVolumePercent { get; private set; } = DefaultMainVolume;
         public int VoiceVolumePercent { get; private set; } = DefaultVoiceVolume;
         public int SeVolumePercent { get; private set; } = DefaultSeVolume;
-        public int EnvVolumePercent { get; private set; } = DefaultEnvVolume;
         public float EffectiveVoiceVolume01 => Mathf.Clamp01((MainVolumePercent / 100f) * (VoiceVolumePercent / 100f));
         public float EffectiveSeVolume01 => Mathf.Clamp01((MainVolumePercent / 100f) * (SeVolumePercent / 100f));
         public event Action<float> OnEffectiveVoiceVolumeChanged;
@@ -427,7 +423,6 @@ namespace VRGame.UI
                 mainVolumePercent = MainVolumePercent,
                 voiceVolumePercent = VoiceVolumePercent,
                 seVolumePercent = SeVolumePercent,
-                envVolumePercent = EnvVolumePercent,
                 deviceConnected = IsDeviceConnected,
                 deviceRunning = IsDeviceRunning,
                 deviceDelayMs = DeviceDelayMs
@@ -471,7 +466,6 @@ namespace VRGame.UI
             SetMainVolumePercent(rec.mainVolumePercent);
             SetVoiceVolumePercent(rec.voiceVolumePercent);
             SetSeVolumePercent(rec.seVolumePercent);
-            SetEnvVolumePercent(rec.envVolumePercent);
             SetDeviceConnected(rec.deviceConnected);
             SetDeviceRunning(rec.deviceRunning);
             SetDeviceDelayMs(rec.deviceDelayMs);
@@ -531,12 +525,6 @@ namespace VRGame.UI
             SeVolumePercent = Mathf.Clamp(percent, 0, 100);
             RefreshVolumeRowVisual(seVolumeRow, SeVolumePercent);
             NotifyEffectiveSeVolumeChanged();
-        }
-
-        public void SetEnvVolumePercent(int percent)
-        {
-            EnvVolumePercent = Mathf.Clamp(percent, 0, 100);
-            RefreshVolumeRowVisual(envVolumeRow, EnvVolumePercent);
         }
 
         private void NotifyEffectiveVoiceVolumeChanged()
@@ -612,7 +600,6 @@ namespace VRGame.UI
             MainVolumePercent = DefaultMainVolume;
             VoiceVolumePercent = DefaultVoiceVolume;
             SeVolumePercent = DefaultSeVolume;
-            EnvVolumePercent = DefaultEnvVolume;
             IsDeviceConnected = false;
             IsDeviceRunning = false;
             DeviceDelayMs = DefaultDeviceDelayMs;
@@ -1150,7 +1137,6 @@ namespace VRGame.UI
             RefreshVolumeRowVisual(mainVolumeRow, MainVolumePercent);
             RefreshVolumeRowVisual(voiceVolumeRow, VoiceVolumePercent);
             RefreshVolumeRowVisual(seVolumeRow, SeVolumePercent);
-            RefreshVolumeRowVisual(envVolumeRow, EnvVolumePercent);
             RefreshQualityVisuals();
             RefreshDeviceVisuals();
         }
@@ -1327,8 +1313,6 @@ namespace VRGame.UI
                 voiceVolumeRow.slider.onValueChanged.AddListener(v => { if (!_suppressUiCallbacks) SetVoiceVolumePercent(Mathf.RoundToInt(v)); });
             if (seVolumeRow.slider != null)
                 seVolumeRow.slider.onValueChanged.AddListener(v => { if (!_suppressUiCallbacks) SetSeVolumePercent(Mathf.RoundToInt(v)); });
-            if (envVolumeRow.slider != null)
-                envVolumeRow.slider.onValueChanged.AddListener(v => { if (!_suppressUiCallbacks) SetEnvVolumePercent(Mathf.RoundToInt(v)); });
 
             if (qualityButtons != null)
             {
@@ -1384,7 +1368,6 @@ namespace VRGame.UI
             VolumeRowRefs mainVol,
             VolumeRowRefs voiceVol,
             VolumeRowRefs seVol,
-            VolumeRowRefs envVol,
             StageButtonRefs[] qualBtns,
             StageButtonRefs devConnBtn,
             StageButtonRefs devRunBtn,
@@ -1428,7 +1411,6 @@ namespace VRGame.UI
             mainVolumeRow = mainVol;
             voiceVolumeRow = voiceVol;
             seVolumeRow = seVol;
-            envVolumeRow = envVol;
             qualityButtons = qualBtns;
             deviceConnectButton = devConnBtn;
             deviceRunButton = devRunBtn;

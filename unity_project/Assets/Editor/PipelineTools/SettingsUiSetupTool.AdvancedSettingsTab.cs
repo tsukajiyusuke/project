@@ -72,7 +72,7 @@ namespace VRGame.Editor.PipelineTools
             contentRt.anchorMin = new Vector2(0f, 1f);
             contentRt.anchorMax = new Vector2(1f, 1f);
             contentRt.pivot = new Vector2(0.5f, 1f);
-            contentRt.sizeDelta = new Vector2(0f, 1056f);
+            contentRt.sizeDelta = new Vector2(0f, 1018f);
             contentRt.anchoredPosition = Vector2.zero;
 
             // Slim right-side vertical scrollbar matching mockup
@@ -288,20 +288,19 @@ namespace VRGame.Editor.PipelineTools
 
             // =========================================================================
             // 4) ボリューム設定 SECTION (Starts at y = -530 < -526 viewport bottom -> 100% hidden at top scroll!)
-            //    Spans y = -530 .. -742, height = 212 px
+            //    Spans y = -530 .. -704, height = 174 px (3 sliders: Main / Voice / SE)
             // =========================================================================
-            RectTransform volSecRt = CreateAdvSectionCard(contentGo.transform, "VolumeSection", topY: -530f, height: 212f, sprites);
+            RectTransform volSecRt = CreateAdvSectionCard(contentGo.transform, "VolumeSection", topY: -530f, height: 174f, sprites);
             CreateAdvSectionHeader(volSecRt, "ボリューム設定", fontBold, yOffset: -12f);
 
             var mainVolRefs = CreateAdvVolumeSliderRow(volSecRt, "MainVolumeRow", "メイン音量", AdvancedSettingsController.DefaultMainVolume, topY: -52f, fontMedium, sprites);
             var voiceVolRefs = CreateAdvVolumeSliderRow(volSecRt, "VoiceVolumeRow", "ボイス音量", AdvancedSettingsController.DefaultVoiceVolume, topY: -90f, fontMedium, sprites);
             var seVolRefs = CreateAdvVolumeSliderRow(volSecRt, "SeVolumeRow", "SE音量", AdvancedSettingsController.DefaultSeVolume, topY: -128f, fontMedium, sprites);
-            var envVolRefs = CreateAdvVolumeSliderRow(volSecRt, "EnvVolumeRow", "環境音量", AdvancedSettingsController.DefaultEnvVolume, topY: -166f, fontMedium, sprites);
 
             // =========================================================================
-            // 5) 品質 SECTION (y = -752 .. -858, height = 106 px — 4 shader quality tiers: 低 / 中 / 高 / 最高)
+            // 5) 品質 SECTION (y = -714 .. -820, height = 106 px — 4 shader quality tiers: 低 / 中 / 高 / 最高)
             // =========================================================================
-            RectTransform qualSecRt = CreateAdvSectionCard(contentGo.transform, "QualitySection", topY: -752f, height: 106f, sprites);
+            RectTransform qualSecRt = CreateAdvSectionCard(contentGo.transform, "QualitySection", topY: -714f, height: 106f, sprites);
             CreateAdvSectionHeader(qualSecRt, "品質", fontBold, yOffset: -10f);
 
             var qualBtnRefs = CreateAdvStageButtonRow(
@@ -316,9 +315,9 @@ namespace VRGame.Editor.PipelineTools
                 sprites: sprites);
 
             // =========================================================================
-            // 6) 連動機器 SECTION (y = -868 .. -996, height = 128 px — Interactive UI Mock)
+            // 6) 連動機器 SECTION (y = -830 .. -958, height = 128 px — Interactive UI Mock)
             // =========================================================================
-            RectTransform devSecRt = CreateAdvSectionCard(contentGo.transform, "DeviceSection", topY: -868f, height: 128f, sprites);
+            RectTransform devSecRt = CreateAdvSectionCard(contentGo.transform, "DeviceSection", topY: -830f, height: 128f, sprites);
             CreateAdvSectionHeader(devSecRt, "連動機器", fontBold, yOffset: -10f);
 
             var devConnectRefs = CreateAdvFixedStageButton(devSecRt, "DeviceConnectButton", "接続開始", leftX: 18f, topY: -44f, width: 112f, height: 36f, fontMedium, sprites);
@@ -388,7 +387,7 @@ namespace VRGame.Editor.PipelineTools
             Slider delaySlider = CreateAdvDelaySlider(devSecRt, fontMedium, sprites);
 
             // =========================================================================
-            // 7) 設定をリセット BUTTON (y = -1008 .. -1050, centered at bottom of scroll content)
+            // 7) 設定をリセット BUTTON (y = -970 .. -1012, centered at bottom of scroll content)
             // =========================================================================
             GameObject resetBtnGo = CreateRect("ResetSettingsButton", contentGo.transform);
             RectTransform resetBtnRt = resetBtnGo.GetComponent<RectTransform>();
@@ -396,7 +395,7 @@ namespace VRGame.Editor.PipelineTools
             resetBtnRt.anchorMax = new Vector2(0.5f, 1f);
             resetBtnRt.pivot = new Vector2(0.5f, 1f);
             resetBtnRt.sizeDelta = new Vector2(440f, 42f);
-            resetBtnRt.anchoredPosition = new Vector2(0f, -1008f);
+            resetBtnRt.anchoredPosition = new Vector2(0f, -970f);
 
             Image resetBg = resetBtnGo.AddComponent<Image>();
             resetBg.sprite = sprites.buttonFill;
@@ -531,7 +530,6 @@ namespace VRGame.Editor.PipelineTools
                 mainVol: mainVolRefs,
                 voiceVol: voiceVolRefs,
                 seVol: seVolRefs,
-                envVol: envVolRefs,
                 qualBtns: qualBtnRefs,
                 devConnBtn: devConnectRefs,
                 devRunBtn: devRunRefs,
@@ -1130,8 +1128,16 @@ namespace VRGame.Editor.PipelineTools
                 advCtrl.SetCustomSaveFilePathForTesting(null);
                 menuCtrl.InitializeState();
 
+                bool noEnvVolumeRowOk =
+                    advCtrl.VolumeSectionRect != null &&
+                    advCtrl.VolumeSectionRect.Find("EnvVolumeRow") == null &&
+                    advCtrl.VolumeSectionRect.Find("MainVolumeRow") != null &&
+                    advCtrl.VolumeSectionRect.Find("VoiceVolumeRow") != null &&
+                    advCtrl.VolumeSectionRect.Find("SeVolumeRow") != null;
+
                 bool ok =
                     tabLabelOk &&
+                    noEnvVolumeRowOk &&
                     scrollFoldTopOk &&
                     scrollFoldBottomOk &&
                     initialEmptyOk &&
@@ -1144,7 +1150,7 @@ namespace VRGame.Editor.PipelineTools
                     reloadAfterResetOk;
 
                 Debug.Log(
-                    $"SETTINGS_UI_ADVTAB_CHECK: ok={ok} tabLabelOk={tabLabelOk} scrollFoldTopOk={scrollFoldTopOk}(volHiddenMarginPx={volHiddenMarginPx:F1}) " +
+                    $"SETTINGS_UI_ADVTAB_CHECK: ok={ok} tabLabelOk={tabLabelOk} noEnvVolOk={noEnvVolumeRowOk} scrollFoldTopOk={scrollFoldTopOk}(volHiddenMarginPx={volHiddenMarginPx:F1}) " +
                     $"scrollFoldBottomOk={scrollFoldBottomOk} firstSaveNoModalOk={firstSaveNoModalOk} modalOpenedOnOverwrite={modalOpenedOnOverwrite} " +
                     $"cancelPreservedOldOk={cancelPreservedOldOk} restoreStateAOk={restoreStateAOk} confirmOverwroteOk={confirmOverwroteOk} " +
                     $"resetDefaultsAndKeptSaveOk={resetDefaultsAndKeptSaveOk} reloadAfterResetOk={reloadAfterResetOk}");

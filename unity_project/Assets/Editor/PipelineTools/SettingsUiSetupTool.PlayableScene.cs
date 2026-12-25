@@ -151,8 +151,7 @@ namespace VRGame.Editor.PipelineTools
             if (floorRenderer != null && floorMat != null)
                 floorRenderer.sharedMaterial = floorMat;
 
-            // Ensure Milltina_Base.prefab's Kneel02PartnerController carries the latest 2/3-speed transition timings
-            // (0.57s / 0.63s / 0.54s = 1.74s total) so prefab-serialized legacy timings never shadow C# defaults!
+            // Ensure Milltina_Base.prefab carries the latest 2/3-speed Kneel02 timings AND IdleBreathingController
             {
                 const string basePrefabPath = "Assets/GameCharacters/Milltina/Milltina_Base.prefab";
                 GameObject baseRoot = PrefabUtility.LoadPrefabContents(basePrefabPath);
@@ -160,6 +159,7 @@ namespace VRGame.Editor.PipelineTools
                 {
                     try
                     {
+                        bool baseDirty = false;
                         var baseK02 = baseRoot.GetComponent<Kneel02PartnerController>();
                         if (baseK02 != null &&
                             (Mathf.Abs(baseK02.withdrawOutDurationSec - 0.57f) > 1e-4f ||
@@ -170,8 +170,28 @@ namespace VRGame.Editor.PipelineTools
                             baseK02.withdrawSwitchHoldSec = 0.63f;
                             baseK02.withdrawInDurationSec = 0.54f;
                             EditorUtility.SetDirty(baseK02);
-                            PrefabUtility.SaveAsPrefabAsset(baseRoot, basePrefabPath);
+                            baseDirty = true;
                         }
+                        var baseBreath = baseRoot.GetComponent<IdleBreathingController>();
+                        if (baseBreath == null)
+                        {
+                            baseBreath = baseRoot.AddComponent<IdleBreathingController>();
+                            baseDirty = true;
+                        }
+                        if (Mathf.Abs(baseBreath.shoulderLiftDeg - IdleBreathingController.DefaultShoulderLiftDeg) > 1e-4f ||
+                            Mathf.Abs(baseBreath.supineM3ShoulderLiftDeg - IdleBreathingController.DefaultSupineM3ShoulderLiftDeg) > 1e-4f ||
+                            Mathf.Abs(baseBreath.shoulderRetractDeg - IdleBreathingController.DefaultShoulderRetractDeg) > 1e-4f ||
+                            Mathf.Abs(baseBreath.chestExpansionDeg - IdleBreathingController.DefaultChestExpansionDeg) > 1e-4f)
+                        {
+                            baseBreath.shoulderLiftDeg = IdleBreathingController.DefaultShoulderLiftDeg;
+                            baseBreath.supineM3ShoulderLiftDeg = IdleBreathingController.DefaultSupineM3ShoulderLiftDeg;
+                            baseBreath.shoulderRetractDeg = IdleBreathingController.DefaultShoulderRetractDeg;
+                            baseBreath.chestExpansionDeg = IdleBreathingController.DefaultChestExpansionDeg;
+                            EditorUtility.SetDirty(baseBreath);
+                            baseDirty = true;
+                        }
+                        if (baseDirty)
+                            PrefabUtility.SaveAsPrefabAsset(baseRoot, basePrefabPath);
                     }
                     finally { PrefabUtility.UnloadPrefabContents(baseRoot); }
                 }
@@ -252,6 +272,10 @@ namespace VRGame.Editor.PipelineTools
             // 6. Deterministic Late SpringBone Driver [11800] (runs AFTER Partner Controllers [11400..11435] & HandRig [11500], BEFORE SoftBody [12000])
             if (characterGo.GetComponent<VrmSpringBoneLateDriver>() == null)
                 characterGo.AddComponent<VrmSpringBoneLateDriver>();
+
+            // 6a. 0-BPM-Only Idle Shoulder Breathing [12500] (runs AFTER VrmSpringBoneLateDriver [11800], SoftBody [12000] & Kneel02 [12450])
+            if (characterGo.GetComponent<IdleBreathingController>() == null)
+                characterGo.AddComponent<IdleBreathingController>();
 
             // 6b. Smooth Post-IK Motion Transition Pose Blender on Milltina (silky S-curve same-scene transitions!)
             var poseBlender = characterGo.GetComponent<MotionTransitionPoseBlender>();
@@ -885,6 +909,7 @@ namespace VRGame.Editor.PipelineTools
             bool paizuriAudioRuntimeOk = VerifyPaizuriAudioRuntimeInScene(menuCtrl, anim, anim.gameObject);
             bool voiceSequenceRuntimeOk = VerifyVoiceAndCountdownRuntimeInScene(menuCtrl, anim.gameObject);
             bool mapStageOk = VerifyModernBedroomMapStage(menuCtrl);
+            bool idleBreathingOk = VerifyIdleBreathingAtZeroBpm(menuCtrl, anim);
 
             // Verify PC mode places Settings UI large on the left side without TopGripBar
             bool pcLeftLargeUiOk = false;
@@ -920,6 +945,7 @@ namespace VRGame.Editor.PipelineTools
                 paizuriAudioRuntimeOk &&
                 voiceSequenceRuntimeOk &&
                 mapStageOk &&
+                idleBreathingOk &&
                 pcLeftLargeUiOk &&
                 hasXrUiInputModule &&
                 xrInputEnabled &&
@@ -991,6 +1017,7 @@ namespace VRGame.Editor.PipelineTools
                 $"\"paizuriAudioRuntimeOk\":{(paizuriAudioRuntimeOk ? "true" : "false")}," +
                 $"\"voiceSequenceRuntimeOk\":{(voiceSequenceRuntimeOk ? "true" : "false")}," +
                 $"\"mapStageOk\":{(mapStageOk ? "true" : "false")}," +
+                $"\"idleBreathingOk\":{(idleBreathingOk ? "true" : "false")}," +
                 $"\"xrInputEnabled\":{(xrInputEnabled ? "true" : "false")}," +
                 $"\"mouseInputEnabled\":{(mouseInputEnabled ? "true" : "false")}," +
                 $"\"hasVrTrackedRaycaster\":{(hasTrackedRaycaster ? "true" : "false")}," +
@@ -1043,6 +1070,7 @@ namespace VRGame.Editor.PipelineTools
             var supineCtrl = charGo.GetComponent<SupineStraddlePartnerController>();
             var eyeViewpoint = UnityEngine.Object.FindFirstObjectByType<PartnerEyeViewpointController>(FindObjectsInactive.Include);
             var springDriver = charGo.GetComponent<VrmSpringBoneLateDriver>();
+            var idleBreathing = charGo.GetComponent<IdleBreathingController>();
             var handRig = charGo.GetComponent<SelfHandBreastRigController>();
             var softBody = charGo.GetComponent<SoftBodyBreastController>();
             var gpz = charGo.GetComponent<GPZOpenXRContactBridge>();
@@ -1192,7 +1220,8 @@ namespace VRGame.Editor.PipelineTools
                 menuCtrl.SetBpm(0f);
                 springDriver.CaptureAndSwitchToManual(forceSetup: true);
                 float[] varDts = { 1f / 144f, 1f / 60f, 1f / 90f, 1f / 45f, 1f / 120f, 1f / 60f };
-                // Settle ~1.0s past stationaryDelay + stationaryRamp with fluctuating PlayMode frame times
+                // Settle ~1.0s past stationaryDelay + stationaryRamp with fluctuating PlayMode frame times (WITH 0-BPM IdleBreathing active!)
+                if (idleBreathing != null) idleBreathing.ResetBreathingImmediate();
                 for (int f = 0; f < 90; f++)
                 {
                     float vdt = varDts[f % varDts.Length];
@@ -1201,6 +1230,7 @@ namespace VRGame.Editor.PipelineTools
                     handRig.StepHandFit(vdt);
                     springDriver.StepDriver(vdt);
                     softBody.StepSoftBody(vdt);
+                    if (idleBreathing != null) idleBreathing.StepBreathing(vdt);
                 }
                 var hairBones = new List<Transform>();
                 foreach (var sp in springBones)
@@ -1224,6 +1254,7 @@ namespace VRGame.Editor.PipelineTools
                     handRig.StepHandFit(vdt);
                     springDriver.StepDriver(vdt);
                     softBody.StepSoftBody(vdt);
+                    if (idleBreathing != null) idleBreathing.StepBreathing(vdt);
                     for (int i = 0; i < hairBones.Count; i++)
                     {
                         float d = Quaternion.Angle(hairBones[i].localRotation, prevHairRots[i]);
@@ -1231,6 +1262,7 @@ namespace VRGame.Editor.PipelineTools
                         prevHairRots[i] = hairBones[i].localRotation;
                     }
                 }
+                if (idleBreathing != null) idleBreathing.ResetBreathingImmediate();
                 float driverStatBlend = springDriver.StationaryBlend01;
                 Debug.Log($"HAIR_DIAG: speedParam={anim.GetFloat("MotionSpeed"):F3} paused={springDriver.LastAnimatorPaused} kinPos={springDriver.LastKinematicsPosDeltaMm:F3}mm kinRot={springDriver.LastKinematicsRotDeltaDeg:F3}deg stat={driverStatBlend:F2} maxDeg={hairZeroBpmMaxDeg:F4} bone={worstHairName}");
                 springDriver.RestoreOriginalSettings();
@@ -2741,6 +2773,146 @@ namespace VRGame.Editor.PipelineTools
                 Debug.LogError($"SUPINE_DIAG_ERR: {ex}");
                 EditorApplication.Exit(1);
             }
+        }
+
+        private static bool VerifyIdleBreathingAtZeroBpm(SettingsMenuController menuCtrl, Animator anim)
+        {
+            GameObject charGo = anim != null ? anim.gameObject : null;
+            var breathing = charGo != null ? charGo.GetComponent<IdleBreathingController>() : null;
+            if (breathing == null)
+            {
+                Debug.LogError("IDLE_BREATHING_DIAG: Missing IdleBreathingController on Milltina!");
+                return false;
+            }
+
+            var kneelCtrl = charGo.GetComponent<KneelUprightPartnerController>();
+            var kneel02Ctrl = charGo.GetComponent<Kneel02PartnerController>();
+            var seizaCtrl = charGo.GetComponent<SeizaSupinePartnerController>();
+            var forearmCtrl = charGo.GetComponent<ForearmLegGrabPartnerController>();
+            var allFoursCtrl = charGo.GetComponent<AllFoursUpperBodyPostureController>();
+            var supineCtrl = charGo.GetComponent<SupineStraddlePartnerController>();
+            var handRig = charGo.GetComponent<SelfHandBreastRigController>();
+            var softBody = charGo.GetComponent<SoftBodyBreastController>();
+
+            const float dt = 1f / 60f;
+            void StepSceneFrame(bool runBreathing)
+            {
+                anim.Update(dt);
+                if (allFoursCtrl != null && allFoursCtrl.enabled) allFoursCtrl.StepAllFoursPosture();
+                if (seizaCtrl != null && seizaCtrl.enabled && seizaCtrl.SeizaPartnerActive) seizaCtrl.StepPreSoftBody(dt);
+                if (kneelCtrl != null && kneelCtrl.enabled && kneelCtrl.KneelPartnerActive) kneelCtrl.StepPreSoftBody(dt);
+                if (forearmCtrl != null && forearmCtrl.enabled && forearmCtrl.ForearmLegGrabActive) forearmCtrl.StepPreSoftBody();
+                if (supineCtrl != null && supineCtrl.enabled && supineCtrl.SupineStraddleActive) supineCtrl.StepPreSoftBody();
+                if (handRig != null) handRig.StepHandFit(dt);
+                if (softBody != null) softBody.StepSoftBody(dt);
+                if (kneel02Ctrl != null && kneel02Ctrl.enabled && kneel02Ctrl.Kneel02PartnerActive) kneel02Ctrl.StepPostSoftBody();
+                if (runBreathing) breathing.StepBreathing(dt);
+            }
+
+            // 1) Active BPM > 0 (70 BPM) MUST stay completely inactive (weight==0, rise==0.000mm)
+            breathing.ResetBreathingImmediate();
+            menuCtrl.SetBpm(70f);
+            menuCtrl.SelectScene(0, applyDefaultMotion: true);
+            for (int f = 0; f < 30; f++) StepSceneFrame(runBreathing: true);
+            bool inactiveAtNonZeroBpmOk = breathing.BreathWeight01 <= 1e-4f && Mathf.Abs(breathing.LastShoulderRiseMm) <= 1e-4f;
+
+            // 2) Verify 0-BPM shoulder breathing across ALL 5 scenes (including Supine M3 chest-lock check)
+            Transform breastL = FindChildByNameContains(charGo.transform, "Breast_L");
+            Transform breastR = FindChildByNameContains(charGo.transform, "Breast_R");
+
+            var cases = new (int sceneIdx, int motionSlot, string label)[]
+            {
+                (0, 0, "Kneel_M1"),
+                (1, 0, "KneelB_M1"),
+                (2, 1, "Lap_M2"),
+                (3, 0, "AllFours_M1"),
+                (4, 2, "Supine_M3"),
+            };
+
+            bool allScenesOk = true;
+            float supineM3BreastShiftMaxMm = 0f;
+            var summaryParts = new List<string>(cases.Length);
+
+            foreach (var c in cases)
+            {
+                breathing.ResetBreathingImmediate();
+                menuCtrl.SetBpm(70f);
+                menuCtrl.SelectScene(c.sceneIdx, applyDefaultMotion: false);
+                menuCtrl.SelectMotionSlot(c.motionSlot);
+                for (int w = 0; w < 24; w++) StepSceneFrame(runBreathing: false);
+
+                // Pause to 0 BPM and simulate 3.9s (covers fade-in + full inhale peak + exhale valley)
+                menuCtrl.SetBpm(0f);
+                float maxRiseMm = 0f;
+                float minRiseAfterPeakMm = 999f;
+                bool sawPeak = false;
+                float maxHandDriftMm = 0f;
+                float maxHeadDriftDeg = 0f;
+                bool chestLockedSeen = false;
+
+                for (int f = 0; f < 234; f++)
+                {
+                    StepSceneFrame(runBreathing: false);
+                    Vector3 bLPre = breastL != null ? breastL.position : Vector3.zero;
+                    Vector3 bRPre = breastR != null ? breastR.position : Vector3.zero;
+
+                    breathing.StepBreathing(dt);
+
+                    float rise = breathing.LastShoulderRiseMm;
+                    if (rise > maxRiseMm) maxRiseMm = rise;
+                    if (rise >= 2.0f) sawPeak = true;
+                    if (sawPeak && rise < minRiseAfterPeakMm) minRiseAfterPeakMm = rise;
+                    if (breathing.LastHandPinDriftMm > maxHandDriftMm) maxHandDriftMm = breathing.LastHandPinDriftMm;
+                    if (breathing.LastHeadRotDriftDeg > maxHeadDriftDeg) maxHeadDriftDeg = breathing.LastHeadRotDriftDeg;
+                    if (breathing.LastSupineM3ChestLocked) chestLockedSeen = true;
+
+                    if (c.sceneIdx == 4 && c.motionSlot == 2 && breastL != null && breastR != null)
+                    {
+                        float bShift = Mathf.Max(
+                            Vector3.Distance(breastL.position, bLPre),
+                            Vector3.Distance(breastR.position, bRPre)) * 1000f;
+                        if (bShift > supineM3BreastShiftMaxMm) supineM3BreastShiftMaxMm = bShift;
+                    }
+                }
+
+                bool supineLockOk = (c.sceneIdx != 4 || c.motionSlot != 2) || (chestLockedSeen && supineM3BreastShiftMaxMm <= 0.05f);
+                bool caseOk =
+                    maxRiseMm >= 2.5f && maxRiseMm <= 10.0f &&
+                    minRiseAfterPeakMm <= 1.2f &&
+                    maxHandDriftMm <= 1.5f &&
+                    maxHeadDriftDeg <= 0.15f &&
+                    supineLockOk;
+                if (!caseOk) allScenesOk = false;
+
+                summaryParts.Add($"{c.label}(peak={maxRiseMm:F2}mm,min={minRiseAfterPeakMm:F2}mm,hand={maxHandDriftMm:F2}mm,head={maxHeadDriftDeg:F2}deg,ok={caseOk})");
+            }
+
+            // 3) Resume 70 BPM and verify smooth fade-out back to exact 0.000
+            menuCtrl.SetBpm(70f);
+            for (int f = 0; f < 30; f++) StepSceneFrame(runBreathing: true);
+            bool fadeOutOnResumeOk = breathing.BreathWeight01 <= 1e-4f && Mathf.Abs(breathing.LastShoulderRiseMm) <= 1e-4f;
+
+            // Restore clean default state
+            breathing.ResetBreathingImmediate();
+            menuCtrl.InitializeState();
+
+            bool ok = inactiveAtNonZeroBpmOk && allScenesOk && fadeOutOnResumeOk;
+            Debug.Log(
+                $"IDLE_BREATHING_DIAG: ok={ok} inactiveAt70={inactiveAtNonZeroBpmOk} fadeOutOnResume={fadeOutOnResumeOk} " +
+                $"supineM3BreastShiftMax={supineM3BreastShiftMaxMm:F3}mm | " + string.Join(" ", summaryParts));
+            return ok;
+        }
+
+        private static Transform FindChildByNameContains(Transform root, string token)
+        {
+            if (root == null) return null;
+            var all = root.GetComponentsInChildren<Transform>(true);
+            for (int i = 0; i < all.Length; i++)
+            {
+                if (all[i] != null && all[i].name.IndexOf(token, StringComparison.OrdinalIgnoreCase) >= 0)
+                    return all[i];
+            }
+            return null;
         }
 
         private static string F0(float v) => v.ToString("F0", CultureInfo.InvariantCulture);
