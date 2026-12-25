@@ -1,46 +1,40 @@
-# HANDOFF（Workflow C/D/E: プレイアブルシーン・モーション品質・SE／ボイス演出・設定 UI）
+# HANDOFF（Workflow C/D/E: プレイアブルシーン・OpenXR VR/PC 操作系・UI・髪物理）
 
 ## 1. 現在の目標と完了したこと
-- **現在の目標**: OpenXR VR / PC ハイブリッドプレイアブルシーン（`MilltinaPlayableScene.unity`）の完成・品質仕上げ。設定 UI 全 4 タブ、全 5 シーン×21 モーション、A_Paizuri SE、日本語ボイス演出・10 秒カウントダウン HUD、0 BPM 呼吸演出まで `dev`（`5ebda6c`）へ統合済み。
-- **今回完了したこと（すべて `dev` ブランチ `5ebda6c` へマージ＆プッシュ済み）**:
-  - **仰向け M3（`PostureMode=3, MotionIndex=2`）体型 1〜3 全 5 指＋掌の貫通解消＆外側ホールド統一**: 全 3 体型で体型 3 と同じ前外側壁ホールド＋左右対称の自然なハの字（V 字）親指へ統一し、MLS 符号付き距離による全 5 指全節・掌の非貫通密着を実装（`VerifySupineRuntimeBatch` 9/9 PASS、全 3 体型 `ThmMinSd/FngMinSd/PalmMinSd >= +0.1..+0.6mm`, `LHand.x > LitD.x > IdxP.x > IdxD.x > ThmD.x`）。
-  - **膝立ち B（`PostureMode=0, MotionIndex=6..7`）M1↔M2 遷移改修**: 新規モデルをワールド空間で不動（`Neck` アンカー `0.91mm/0.00°`, 足 `0.60mm`）に保ち、Milltina 側が後退（20cm 引き抜き）→M1↔M2 移動→前進する 3 段階遷移へ変更。遷移速度を従来の 2/3（`0.57/0.63/0.54s`, 計 `1.74s`）へ調整し、他シーン切替時の Milltina 原点復元（`0.00mm/0.00°`）も保証（`KNEEL_B_TRANSITION_DIAG ok=True`）。
-  - **Tab 3「詳細設定」の環境音量項目削除**: 未使用の `環境音量`（`EnvVolumeRow`）を UI・ランタイム・セーブ項目から削除し 3 スライダー構成（メイン／ボイス／SE）へ整理、下側セクション詰め＋上端折り返し境界（`volHiddenMarginPx=4.0px`）維持（`SETTINGS_UI_ADVTAB_CHECK ok=True, noEnvVolOk=True`）。
-  - **全 21 モーション 0 BPM 限定・肩周り呼吸アニメーション**: `IdleBreathingController`（`[DefaultExecutionOrder(12500)]`）を新設し `Milltina_Base.prefab`／`MilltinaPlayableScene.unity` へ配線。`MotionSpeed <= 0.001` のみ周期 `3.8s` で肩上下 `4.4〜5.0mm`、頭視線ドリフト `0.00°`、解析 2 ボーン腕 IK 手固定 `<=0.25mm`、仰向け M3 胸シフト `0.000mm`、0 BPM 髪静止 `0.0000°`、70 BPM 時完全非稼働を確認（`IDLE_BREATHING_DIAG ok=True`, `HAIR_DIAG maxDeg=0.0000`）。
-- **既存完了ベースライン（`dev` 継承済み）**:
-  - Tab 0〜3 設定 UI（5 シーン暗転切替・`0..140 BPM`・自動遷移・Tab 2 14 装備パーツ/4 髪型/3 体型/HSV・Tab 3 5 スロット JSON セーブ/眼球視線追従/明るさ 1..4/シェーダ品質 4 段階/3 音量スライダー/連動機器モック）、全 21 モーション A_Paizuri SE（17 クリップ、`slide` 既定 OFF）、日本語 35 ボイス演出＆10 秒円形カウントダウン HUD＆`GPZ_Cum` SE、PC スペース長押し（`0.45s`）カメラリセット。
-  - `WirePlayableSceneAndVerifyBatch` 全項目 PASS（`allOk=True`, `states=21/21`, `faceModes=5/5`, `missingScripts=0`, `errShaders=0`）。
+- **現在の目標**: OpenXR VR（PCVR / Meta Quest 3）＋ PC ハイブリッドプレイアブルシーン（`MilltinaPlayableScene.unity`）の操作性・視認性・演出仕上げ。
+- **今回完了したこと（すべて `dev` ブランチ `18176e4` へマージ＆プッシュ済み）**:
+  - **OpenXR VR ロコモーション＆操作系完成**: 公式 XRI 3.5.1 `GrabMoveProvider` / `TwoHandedGrabMoveProvider` による左右グリップ 3D XYZ 空間掴み移動、右スティック 2 軸滑らか回転（Yaw/Pitch・ロール `0.000°`）、Quest ホームボタン長押し OpenXR `trackingOriginUpdated` 初期視点リセット、左スティック押し込みメニュー開閉、メニュー閉時の左スティック上下 BPM 速度増減・左 `X/Y` 循環モーション切替（自動遷移無効時）・右 `A/B` 循環シーン切替（暗転フェード付）。メニュー表示中は全移動・トリガー演出・`X/Y`・`A/B` を完全ロックし、メニュー移動はグリップ専用化。
+  - **VR 視認性・最前面描画スタック＆日本語コントローラーガイド UI 完成**: VR メニューをカメラ中心球面（`R=1.05m`）正面配置＆移動追従化、コントローラー付属の不要 Callout/10 枚 Canvas ＆ `TunnelingVignette` を非表示化。左右コントローラー上に日本語ガイドカード（`VrControllerGuideUi`：閉時は 1:グリップ / 2:トリガー / 3:左 `X/Y`・右 `A/B`、メニュー表示中は `X/Y`・`A/B` を非表示＆高さ自動詰め）を追加。全レイヤーの `RenderQueue` / `sortingOrder` を統一し、メニュー背景不透過度 `0.995`・全 199 文字＆全 `CanvasGroup` `alpha=1.0` 完全不透過化、完全不透過レーザー（`Blend Off`）・レティクル・3D コントローラー（全 20 レンダラー `Blend Off`）・ガイド・VR 暗転カーテンの前後順を確立。
+  - **PC 版操作・Virtual Desktop VR 切替・仰向け初期視点修正**: `Main Camera.stereoTargetEye=Both` を維持して Virtual Desktop / OpenXR 起動時の VR 切替を復旧。PC 版メニューは正面中央 Screen-Space Overlay（WASD/視点回転追従）、メニュー表示中は全キーボード/マウス入力をロック、閉時はマウスホイール BPM（`±5`）・`E/Q` モーション循環・`Shift+E/Q` シーン循環を追加。仰向け初期視点を新規モデル頭部前額位置へ調整（`headDist=8.9cm, skinClear=10.4cm, pcNdc=0.63, vrNdc=0.51`）。
+  - **デフォルト髪型前髪の前方膨らみ解消**: `Milltina_Base.prefab` の `Hair_Front_Bangs` を Kiriha 3 髪型と同じ額フィット `HairCollider_Head`＋`hitRadius=0.008m` へ統一（`DEFAULT_BANGS_DIAG ok=True, maxFwdBulge=+0.00mm`）。
+- **既存完了ベースライン（`dev` 継承済み）**: Tab 0〜3 設定 UI、全 5 シーン×21 モーション（仰向け M3 外側ホールド 10 指非貫通・膝立ち B パートナー不動遷移・全 21 モーション 0 BPM 肩呼吸含む）、A_Paizuri SE（17 クリップ）、日本語 35 ボイス演出＆10 秒円形カウントダウン HUD。`WirePlayableSceneAndVerifyBatch` 全項目 PASS（`allOk=True, states=21/21, missingScripts=0, errShaders=0`）。
 
 ## 2. 変更・作成した主なファイルとパス
-- **今回新規・主要更新ファイル**:
-  - `unity_project/Assets/GameCharacters/Common/SoftBody/IdleBreathingController.cs`（新規・0 BPM 限定肩呼吸）
-  - `unity_project/Assets/GameCharacters/Common/SoftBody/KneelingStraddlePartnerSolver.cs`（仰向け M3 外側ホールド＆全 5 指＋掌 MLS 非貫通）
-  - `unity_project/Assets/GameCharacters/Common/SoftBody/Kneel02PartnerController.cs`（膝立ち B パートナー不動・Milltina 移動・2/3 速度遷移）
-  - `unity_project/Assets/UI/Scripts/AdvancedSettingsController.cs`（環境音量削除）
-  - `unity_project/Assets/UI/Scripts/{MotionTransitionPoseBlender,SettingsMenuController}.cs`
-  - `unity_project/Assets/Editor/PipelineTools/SettingsUiSetupTool.{AdvancedSettingsTab,PlayableScene}.cs`
-  - `unity_project/Assets/Editor/PipelineTools/SupinePartnerPlacementTool.{SupineRuntime,Kneel02Runtime}.cs`
-  - `unity_project/Assets/GameCharacters/Milltina/Milltina_Base.prefab` / `unity_project/Assets/UI/Prefabs/SettingsMenuUI.prefab` / `unity_project/Assets/Scenes/MilltinaPlayableScene.unity`
-  - `references/cli_tools.md`
-- **既存主要ファイル（継続参照）**:
-  - `unity_project/Assets/Scripts/Playable/{PaizuriMotionAudioController,PlayableVoiceAndCountdownController,LilSSRTBounceCameraRig}.cs`
-  - `unity_project/Assets/UI/Scripts/{ClimaxCountdownHud,DesktopOrbitCameraRig,AutoTransitionController,CharacterAppearanceController,PartnerEyeViewpointController,PlayableMapStageController}.cs`
-  - `unity_project/Assets/GameCharacters/Common/SoftBody/{VrmSpringBoneLateDriver,SoftBodyBreastController,SelfHandBreastRigController,GPZOpenXRContactBridge}.cs`
+- **今回新規作成**:
+  - `unity_project/Assets/UI/Scripts/VrLocomotionRigController.cs`（VR 専用移動・回転・速度・X/Y・A/B・最前面レーザー/レティクル・リセンター制御）
+  - `unity_project/Assets/UI/Scripts/VrControllerGuideUi.cs`（左右コントローラー日本語ガイド UI）
+  - `unity_project/Assets/Editor/PipelineTools/SettingsUiSetupTool.VrLocomotion.cs`（VR/PC 操作系・最前面マテリアル・ガイド・仰向け視点の自動配線＆定量検証）
+  - `unity_project/Assets/UI/Shaders/{WorldSpaceOverlayDefault,VrPointerOverlay,VrPointerBeamOpaque,VrControllerTopmost}.shader`
+  - `unity_project/Assets/UI/Materials/{SettingsMenu_VrOverlayDefault,VrMenuPointer_BeamOpaque,VrMenuPointer_Overlay,VrControllerTopmost_*,VrControllerGuide_Overlay,SceneTransitionFader_VrOverlay,NotoSansJP-*_Overlay}.mat`
+- **今回主要更新**:
+  - `unity_project/Assets/UI/Scripts/{DesktopOrbitCameraRig,PartnerEyeViewpointController,SceneTransitionFader,SettingsMenuGripHandle,SettingsMenuInputAndPlacement,SettingsMenuController,AutoTransitionController,CharacterAppearanceController,AdvancedSettingsController}.cs`
+  - `unity_project/Assets/Scripts/Playable/PlayableVoiceAndCountdownController.cs`
+  - `unity_project/Assets/Editor/PipelineTools/{SettingsUiSetupTool*.cs,CharacterSoftBodySetupTool.cs}`
+  - `unity_project/Assets/GameCharacters/Milltina/Milltina_Base.prefab` / `unity_project/Assets/UI/Prefabs/SettingsMenuUI.prefab` / `unity_project/Assets/Scenes/MilltinaPlayableScene.unity` / `references/cli_tools.md`
 
 ## 3. 決定したルールや前提条件（`AGENTS.md` に無い今回の作業固有のもの）
-- **実行順序・0 BPM 呼吸仕様**:
-  - `VrmSpringBoneLateDriver [11800]` → `SoftBodyBreastController [12000]` → `Kneel02PartnerController [12450]` → **`IdleBreathingController [12500]`** → `MotionTransitionPoseBlender [12550]` → `GPZOpenXRContactBridge [12600]` → `CharacterFaceExpressionController [12700]`。
-  - 0 BPM 呼吸は `MotionSpeed <= 0.001` かつ非遷移時のみ稼働（`BPM > 0` は `0.000mm`）。仰向け M3 は胸ピッチを `0°` 固定してパートナー 10 指クリアランスを保護し、鎖骨上下（`9.8°`）のみで呼吸させる。未キーボーン累積防止ガードと解析 2 ボーン腕 IK 手固定を維持する。
-- **仰向け M3・膝立ち B 仕様**:
-  - 仰向け M3 のパートナー両手は全 3 体型で胸の前外側壁を保持し、親指はハの字対称（`!isLeft` でロール軸符号反転、`FromToRotation` で貫通防止）とする。
-  - 膝立ち B の M1↔M2 切替はパートナー不動・Milltina 移動、速度 2/3（`0.57/0.63/0.54s`＝`1.74s`）を維持し、`Milltina_Base.prefab` 側にも同期する。
-- **Tab 3 UI・SE／ボイス仕様**:
-  - 環境音は不使用のため Tab 3「ボリューム設定」は 3 スライダー（メイン／ボイス／SE）固定、`VolumeSection` 上端 `y=-530`（上端折り返し `volHiddenMarginPx >= 0`）・`contentHeight=1018` を維持。
-  - A_Paizuri SE（`slide` 既定 OFF、3 ルール `Standard` 10 / `OutOnly` 10 / `LateralTwist` 1）・日本語 35 ボイス演出（PC 左クリックはメニュー閉時のみ、スペース `0.45s` 長押しカメラリセット、10 秒上部中央赤リング HUD、`GPZ_Cum` 後 8 秒 `30 BPM` 減速→ボイス＋減速完了でロック解除＆8 秒 `0 BPM` 待機→元 BPM 復帰＆`Continue`）・Tab 2 永続パーツ保持・眼球のみ視線追従（`followCameraWithHead=false`）を維持。
-- **ローカル設定・バッチノイズ保護**:
-  - `unity_project/Assets/XRI/Settings/Resources/XRDeviceSimulatorSettings.asset` と `unity_project/ProjectSettings/Packages/com.unity.learn.iet-framework/Settings.json` はユーザーローカル設定のため変更・ステージ・リバート禁止。Unity 起動で触られる未変更 `.mat`/`.renderTexture`/`SDF.asset` 等は `.\scripts\clean_unity_noise.ps1` と `git checkout --` で復元してからコミットする。
+- **VR 描画順スタック（奥 → 手前・`RenderQueue` と `sortingOrder` を必ず同一単調順で維持）**:
+  - 3D 世界（`2000..3000 / so=0`）→ `SettingsMenuUI`（`4000 / so=5000`, 背景 `a=0.995`・全文字＆全 `CanvasGroup` `a=1.0`・無効化は RGB 明度減光のみ）→ レーザービーム（`4005 / so=5500`, `Blend Off`）→ レティクル（`4006 / so=5600`）→ 3D コントローラー全 20 レンダラー（`4010 / so=5800`, `Blend Off`＋ニア深度圧縮）→ ガイドカード（`4012 / so=6000`）→ 暗転カーテン（`4500 / so=32000`）。
+- **OpenXR / Virtual Desktop 互換＆操作仕様**:
+  - `Main Camera.stereoTargetEye` は常に `StereoTargetEyeMask.Both` を維持（`None` 禁止）。PC 黒画面対策は `TunnelingVignette` 無効化のみで行う。
+  - OpenXR Input System バインディングは必ず `{Primary2DAxisClick}` 等の中括弧 usage タグ＋Quest Touch 明示パスを併記する。
+  - コントローラー機種別 3D モデル切替は**当面実装しない方針**（現行汎用コントローラーを維持）。
+  - 保護対象 Canvas（`VrBlackoutCurtainCanvas`, `ClimaxCountdownHud_VR`, `VrControllerGuideCanvas_Left/Right`）は `DisableUnusedControllerUi()` で絶対に無効化しない。
+- **デフォルト前髪・ローカル設定保護**:
+  - デフォルト前髪（`Hair_Front_Bangs`）は `HairCollider_Head`＋`hitRadius=0.008m`（`stiffness=1.45, drag=0.44, gravity=0.04`）を維持する。
+  - `unity_project/Assets/XRI/Settings/Resources/XRDeviceSimulatorSettings.asset` と `unity_project/ProjectSettings/Packages/com.unity.learn.iet-framework/Settings.json` はユーザーローカル設定のため変更・ステージ・リバート禁止。Unity バッチ／再生後の未変更ノイズは `.\scripts\clean_unity_noise.ps1` と `git checkout --` で復元してからコミットする。
 
 ## 4. 次に実行すべき具体的なタスク
-1. ユーザーから Unity 実再生確認（環境音量削除・全シーン 0 BPM 呼吸の振幅/テンポ感）のフィードバックおよび次フェーズ優先タスクを確認する（候補: **連動機器（外部デバイス通信・ディレイ同期）**、**追加衣装／髪型プリセット**、**エフェクト演出**、**PCVR / Meta Quest 3 実機ビルド＆動作検証**、またはモーション／呼吸パラメータ微調整）。
-2. `dev`（`5ebda6c` 以降）から新しい機能ブランチを切り、既存の `SettingsUiSetupTool`（partial 構成）およびランタイムコントローラ群を再利用して実装する。
-3. 変更後は `.\scripts\unity_batch.ps1 -Method VRGame.Editor.PipelineTools.SettingsUiSetupTool.WirePlayableSceneAndVerifyBatch`（UI 変更時は先に `BuildSettingsUiAssetsAndPrefabBatch`、仰向け変更時は `SupinePartnerPlacementTool.VerifySupineRuntimeBatch`）で定量回帰検証を通し、ノイズ復元後にコミット＆プッシュする。
+1. ユーザーへ次フェーズの優先タスクを確認する（候補：**連動機器（外部デバイス通信・ディレイ同期）**、**追加衣装／髪型プリセット**、**エフェクト演出**、**PCVR / Meta Quest 3 スタンドアロン実機ビルド＆動作検証**、または UI／モーション微調整）。
+2. `dev`（`18176e4` 以降）から新しい機能ブランチを切り、既存の `SettingsUiSetupTool`（partial 構成）およびランタイムコントローラ群を再利用して実装する。
+3. 変更後は `.\scripts\unity_batch.ps1 -Method VRGame.Editor.PipelineTools.SettingsUiSetupTool.WirePlayableSceneAndVerifyBatch`（UI プレハブ変更時は先に `BuildSettingsUiAssetsAndPrefabBatch`）で定量回帰検証（`allOk=True`, `VR_LOCOMOTION_DIAG ok=True`, `DEFAULT_BANGS_DIAG ok=True`）を通し、ノイズ復元後にコミット＆プッシュする。
