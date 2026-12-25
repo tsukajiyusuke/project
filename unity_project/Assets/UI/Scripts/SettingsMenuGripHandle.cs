@@ -10,9 +10,11 @@ namespace VRGame.UI
 {
     /// <summary>
     /// Handles moving the World Space Settings Menu:
-    /// - VR (OpenXR): Strictly moved by Left or Right GRIP button ({GripButton}) while pointing at or reaching near
-    ///   the menu panel (Trigger NEVER drags the menu in VR so Trigger stays 100% dedicated to UI clicks/sliders).
-    /// - PC Desktop: TopGripBar is hidden in fixed overlay mode; mouse drag remains available if used in World Space.
+    /// - VR (OpenXR): Strictly moved by Left or Right GRIP button ({GripButton}) along the camera-centered sphere
+    ///   (Trigger NEVER drags the menu in VR so Trigger stays 100% dedicated to UI clicks/sliders).
+    ///   Updates SettingsMenuInputAndPlacement's spherical anchor direction so the menu stays on the sphere
+    ///   and continues following camera movement after release.
+    /// - PC Desktop: TopGripBar is hidden in front-centered overlay mode; mouse drag remains available if used in World Space.
     /// Provides hover/active champagne-gold highlight feedback on the pill handle bar.
     /// </summary>
     public class SettingsMenuGripHandle : MonoBehaviour,
@@ -25,6 +27,7 @@ namespace VRGame.UI
         [Header("References")]
         [SerializeField] private Transform panelRoot;
         [SerializeField] private RectTransform panelRectTransform;
+        [SerializeField] private SettingsMenuInputAndPlacement menuPlacement;
         [SerializeField] private Image handlePillImage;
         [SerializeField] private Image gripStripBackground;
         [SerializeField] private Transform leftControllerTransform;
@@ -40,6 +43,7 @@ namespace VRGame.UI
         [SerializeField] private float vrGrabRectMarginPx = 120f;
         [Tooltip("Maximum physical hand distance (meters) for direct near-hand grip grab on the menu.")]
         [SerializeField] private float vrDirectGrabDistanceMeters = 0.35f;
+        [SerializeField] private float maxSphereElevationDeg = 75f;
 
         [Header("Visual Feedback Colors")]
         [SerializeField] private Color pillIdleColor = new Color(0.84f, 0.78f, 0.62f, 0.55f);
@@ -58,9 +62,8 @@ namespace VRGame.UI
         private bool _isDragging;
         private bool _vrGripDragging;
         private bool _vrGripIsLeft;
-        private bool _vrGripDirectMode;
-        private float _vrGripRayDistance = 1.0f;
-        private Vector3 _vrDirectLocalOffset;
+        private Quaternion _vrSphereGrabRotOffset = Quaternion.identity;
+        private Vector3 _vrTargetSphereDir = Vector3.forward;
 
         private Plane _dragPlane;
         private Vector3 _grabOffsetWorld;
@@ -121,7 +124,10 @@ namespace VRGame.UI
             if (!_isDragging || panelRoot == null)
                 return;
 
-            StepSmoothFollow(Time.unscaledDeltaTime);
+            if (_vrGripDragging)
+                StepSmoothSphericalFollow(Time.unscaledDeltaTime);
+            else
+                StepSmoothPlanarFollow(Time.unscaledDeltaTime);
         }
 
         public void OnPointerEnter(PointerEventData eventData)
@@ -195,7 +201,8 @@ namespace VRGame.UI
         }
 
         /// <summary>
-        /// Attempts to start a VR Grip drag from a given controller ray (also used by automated batch verification).
+        /// Attempts to start a VR Grip spherical drag from a given controller ray (also used by batch verification).
+        /// Preserves angular grab offset so grabbing anywhere on the menu has 0.000mm initial jump.
         /// </summary>
         public bool TryBeginVrGripDragFromRay(Ray controllerRay, Camera cam, bool isLeftHand)
         {
@@ -204,6 +211,10 @@ namespace VRGame.UI
                 return false;
 
             _dragCamera = cam != null ? cam : Camera.main;
+            if (_dragCamera == null)
+                return false;
+
+            bool grabbed = false;
 
             // 1. Ray-hit test against the menu panel plane (with generous margin around panel & TopGripBar)
             Plane panelPlane = new Plane(-panelRoot.forward, panelRoot.position);
@@ -211,59 +222,55 @@ namespace VRGame.UI
             {
                 Vector3 hitWorld = controllerRay.GetPoint(enter);
                 if (IsWorldPointWithinExpandedPanelRect(hitWorld))
-                {
-                    _vrGripDragging = true;
-                    _vrGripIsLeft = isLeftHand;
-                    _vrGripDirectMode = false;
-                    _vrGripRayDistance = Mathf.Clamp(enter, 0.25f, 3.5f);
-                    _grabOffsetWorld = panelRoot.position - hitWorld;
-                    _targetWorldPos = panelRoot.position;
-                    _isDragging = true;
-                    ApplyVisualState();
-                    return true;
-                }
+                    grabbed = true;
             }
 
             // 2. Direct near-hand proximity grab test
-            Vector3 closestWorld = ClosestPointOnPanelRectWorld(controllerRay.origin);
-            if (Vector3.Distance(controllerRay.origin, closestWorld) <= vrDirectGrabDistanceMeters)
+            if (!grabbed)
             {
-                Transform ctrl = isLeftHand ? leftControllerTransform : rightControllerTransform;
-                _vrGripDragging = true;
-                _vrGripIsLeft = isLeftHand;
-                _vrGripDirectMode = ctrl != null;
-                if (ctrl != null)
-                    _vrDirectLocalOffset = ctrl.InverseTransformPoint(panelRoot.position);
-                else
-                {
-                    _vrGripRayDistance = Mathf.Clamp(Vector3.Distance(controllerRay.origin, panelRoot.position), 0.25f, 3.5f);
-                    _grabOffsetWorld = panelRoot.position - (controllerRay.origin + controllerRay.direction.normalized * _vrGripRayDistance);
-                }
-                _targetWorldPos = panelRoot.position;
-                _isDragging = true;
-                ApplyVisualState();
-                return true;
+                Vector3 closestWorld = ClosestPointOnPanelRectWorld(controllerRay.origin);
+                if (Vector3.Distance(controllerRay.origin, closestWorld) <= vrDirectGrabDistanceMeters)
+                    grabbed = true;
             }
 
-            return false;
+            if (!grabbed)
+                return false;
+
+            Vector3 camPos = _dragCamera.transform.position;
+            float radius = GetSphereRadius();
+            Vector3 curMenuDir = (panelRoot.position - camPos);
+            curMenuDir = curMenuDir.sqrMagnitude > 1e-5f ? curMenuDir.normalized : _dragCamera.transform.forward;
+
+            Vector3 raySphereDir = ComputeRayDirectionOnCameraSphere(controllerRay, camPos, radius);
+            _vrSphereGrabRotOffset = Quaternion.FromToRotation(raySphereDir, curMenuDir);
+            _vrTargetSphereDir = SettingsMenuInputAndPlacement.ClampElevation(curMenuDir, maxSphereElevationDeg);
+
+            _vrGripDragging = true;
+            _vrGripIsLeft = isLeftHand;
+            _isDragging = true;
+            ApplyVisualState();
+            return true;
         }
 
         /// <summary>
-        /// Updates an active VR Grip drag from a controller ray and steps smooth follow (used at runtime & batch verification).
+        /// Updates an active VR Grip spherical drag from a controller ray and steps smooth spherical follow.
         /// </summary>
         public void StepVrGripDragFromRay(Ray controllerRay, float dt)
         {
             if (!_vrGripDragging || panelRoot == null)
                 return;
 
-            _targetWorldPos = controllerRay.origin + controllerRay.direction.normalized * _vrGripRayDistance + _grabOffsetWorld;
-            StepSmoothFollow(dt);
+            Camera cam = _dragCamera != null ? _dragCamera : Camera.main;
+            if (cam == null) return;
+
+            Vector3 raySphereDir = ComputeRayDirectionOnCameraSphere(controllerRay, cam.transform.position, GetSphereRadius());
+            _vrTargetSphereDir = SettingsMenuInputAndPlacement.ClampElevation(_vrSphereGrabRotOffset * raySphereDir, maxSphereElevationDeg);
+            StepSmoothSphericalFollow(dt);
         }
 
         public void EndVrGripDrag()
         {
             _vrGripDragging = false;
-            _vrGripDirectMode = false;
             _isDragging = false;
             ApplyVisualState();
         }
@@ -291,15 +298,11 @@ namespace VRGame.UI
                     return;
                 }
 
-                if (_vrGripDirectMode)
+                Camera cam = _dragCamera != null ? _dragCamera : Camera.main;
+                if (cam != null && TryGetControllerRay(_vrGripIsLeft, out Ray activeRay))
                 {
-                    Transform ctrl = _vrGripIsLeft ? leftControllerTransform : rightControllerTransform;
-                    if (ctrl != null)
-                        _targetWorldPos = ctrl.TransformPoint(_vrDirectLocalOffset);
-                }
-                else if (TryGetControllerRay(_vrGripIsLeft, out Ray activeRay))
-                {
-                    _targetWorldPos = activeRay.origin + activeRay.direction * _vrGripRayDistance + _grabOffsetWorld;
+                    Vector3 raySphereDir = ComputeRayDirectionOnCameraSphere(activeRay, cam.transform.position, GetSphereRadius());
+                    _vrTargetSphereDir = SettingsMenuInputAndPlacement.ClampElevation(_vrSphereGrabRotOffset * raySphereDir, maxSphereElevationDeg);
                 }
                 return;
             }
@@ -316,7 +319,35 @@ namespace VRGame.UI
             }
         }
 
-        private void StepSmoothFollow(float dt)
+        private void StepSmoothSphericalFollow(float dt)
+        {
+            if (panelRoot == null || dt <= 0f)
+                return;
+            Camera cam = _dragCamera != null ? _dragCamera : Camera.main;
+            if (cam == null) return;
+
+            Vector3 camPos = cam.transform.position;
+            float radius = GetSphereRadius();
+            Vector3 curDir = panelRoot.position - camPos;
+            curDir = curDir.sqrMagnitude > 1e-5f ? curDir.normalized : _vrTargetSphereDir;
+
+            float t = 1f - Mathf.Exp(-followLerpSpeed * Mathf.Clamp(dt, 0f, 0.1f));
+            Vector3 nextDir = Vector3.Slerp(curDir, _vrTargetSphereDir, t).normalized;
+            nextDir = SettingsMenuInputAndPlacement.ClampElevation(nextDir, maxSphereElevationDeg);
+
+            if (menuPlacement != null)
+            {
+                menuPlacement.SetSphericalDirection(nextDir, cam);
+            }
+            else
+            {
+                panelRoot.SetPositionAndRotation(
+                    camPos + nextDir * radius,
+                    Quaternion.LookRotation(nextDir, Vector3.up));
+            }
+        }
+
+        private void StepSmoothPlanarFollow(float dt)
         {
             if (panelRoot == null || dt <= 0f)
                 return;
@@ -335,6 +366,35 @@ namespace VRGame.UI
                     panelRoot.rotation = Quaternion.Slerp(panelRoot.rotation, targetRot, t);
                 }
             }
+        }
+
+        private static Vector3 ComputeRayDirectionOnCameraSphere(Ray ray, Vector3 camPos, float radius)
+        {
+            Vector3 d = ray.direction.sqrMagnitude > 1e-5f ? ray.direction.normalized : Vector3.forward;
+            Vector3 oc = ray.origin - camPos;
+            float b = Vector3.Dot(oc, d);
+            float c = Vector3.Dot(oc, oc) - radius * radius;
+            float disc = b * b - c;
+
+            if (disc >= 0f)
+            {
+                float t = -b + Mathf.Sqrt(disc);
+                if (t > 0.01f)
+                {
+                    Vector3 hitOnSphere = ray.origin + d * t;
+                    Vector3 dir = hitOnSphere - camPos;
+                    if (dir.sqrMagnitude > 1e-5f)
+                        return dir.normalized;
+                }
+            }
+
+            Vector3 fallback = (ray.origin + d * radius) - camPos;
+            return fallback.sqrMagnitude > 1e-5f ? fallback.normalized : d;
+        }
+
+        private float GetSphereRadius()
+        {
+            return menuPlacement != null ? menuPlacement.VrSphereRadiusMeters : 1.05f;
         }
 
         private bool TryGetControllerRay(bool isLeft, out Ray ray)
@@ -397,6 +457,8 @@ namespace VRGame.UI
             Canvas c = GetComponentInParent<Canvas>();
             if (panelRoot == null)
                 panelRoot = c != null && c.transform.parent != null ? c.transform.parent : transform.root;
+            if (menuPlacement == null && panelRoot != null)
+                menuPlacement = panelRoot.GetComponent<SettingsMenuInputAndPlacement>();
             if (panelRectTransform == null && c != null)
             {
                 Transform mp = c.transform.Find("MainPanel");

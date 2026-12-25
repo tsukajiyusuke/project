@@ -42,6 +42,16 @@ namespace VRGame.UI
         [SerializeField] private bool trackLiveEyePositionInPcFirstPerson = false;
         [SerializeField] private bool snapOnSceneChange = true;
 
+        [Header("Supine Upper-Body Initial Viewpoint (PC + VR)")]
+        [Tooltip("Height above Milltina's lying upper-body center in Supine so Hips -> Chest -> Head Crown all fit comfortably.")]
+        [SerializeField] private float supineEyeHeightAboveCenterMeters = 0.78f;
+        [Tooltip("Offset back toward partner (+Z) from Milltina's upper-body center (stays clear in front of partner torso).")]
+        [SerializeField] private float supineEyeBackFromCenterMeters = 0.12f;
+        [Tooltip("Minimum clearance above partner Head/Neck bone in Supine to avoid near-plane torso/neck clipping.")]
+        [SerializeField] private float supineMinAbovePartnerHeadMeters = 0.24f;
+        [Tooltip("Maximum initial downward pitch applied to XR Origin in Supine VR so full upper body is framed immediately without neck strain.")]
+        [Range(0f, 78f)] [SerializeField] private float supineVrMaxInitialPitchDeg = 72f;
+
         private SeizaSupinePartnerController _seizaCtrl;
         private ForearmLegGrabPartnerController _forearmCtrl;
         private KneelUprightPartnerController _kneelCtrl;
@@ -49,6 +59,7 @@ namespace VRGame.UI
         private AllFoursUpperBodyPostureController _allFoursCtrl;
         private SupineStraddlePartnerController _supineCtrl;
 
+        private Transform _charHips;
         private Transform _charChest;
         private Transform _charHead;
 
@@ -251,6 +262,7 @@ namespace VRGame.UI
                 return false;
             }
 
+            Vector3 hipsW = _charHips != null ? _charHips.position : (targetCharacter.transform.position + Vector3.up * 0.55f);
             Vector3 chestW = _charChest != null ? _charChest.position : (targetCharacter.transform.position + Vector3.up * 0.75f);
             Vector3 headW = _charHead != null ? _charHead.position : (chestW + Vector3.up * 0.25f);
 
@@ -263,15 +275,32 @@ namespace VRGame.UI
                 partnerForwardXZ.Normalize();
 
             bool isSupineStraddle = _supineCtrl != null && _supineCtrl.SupineStraddleActive;
-            lookTargetW = isSupineStraddle
-                ? Vector3.Lerp(chestW, headW, 0.85f)
-                : Vector3.Lerp(chestW, headW, gazeHeadBlend);
+            if (isSupineStraddle)
+            {
+                // Frame Milltina's ENTIRE lying upper body (Hips/Waist -> Breasts/Chest -> Shoulders/Arms -> Head/Crown)
+                // cleanly in BOTH PC (58 deg VFOV) and VR (90 deg VFOV), elevated clear above the partner's headless neck.
+                Vector3 headCrownW = headW + partnerForwardXZ * 0.14f + Vector3.up * 0.08f;
+                Vector3 upperCenterW = Vector3.Lerp(hipsW, headCrownW, 0.48f) + Vector3.up * 0.02f;
+                float partnerHeadY = _cachedPartnerHead != null
+                    ? _cachedPartnerHead.position.y
+                    : (_cachedPartnerNeck != null ? _cachedPartnerNeck.position.y : upperCenterW.y + 0.45f);
+
+                float eyeY = Mathf.Max(
+                    upperCenterW.y + supineEyeHeightAboveCenterMeters,
+                    partnerHeadY + supineMinAbovePartnerHeadMeters);
+                Vector3 eyeXZ = upperCenterW - partnerForwardXZ * supineEyeBackFromCenterMeters;
+                eyePosW = new Vector3(eyeXZ.x, eyeY, eyeXZ.z);
+                lookTargetW = upperCenterW;
+            }
+            else
+            {
+                lookTargetW = Vector3.Lerp(chestW, headW, gazeHeadBlend);
+            }
 
             Vector3 dir = lookTargetW - eyePosW;
-            // In Supine (or steep Kneel), the partner leans directly over Milltina so lookTargetW can sit slightly behind eyePosW.
             // Ensure a positive forward component along partnerForwardXZ so Yaw NEVER flips 180 deg backwards!
             float fwdComp = Vector3.Dot(dir, partnerForwardXZ);
-            float minFwdMeters = isSupineStraddle ? 0.16f : 0.08f;
+            float minFwdMeters = isSupineStraddle ? 0.08f : 0.08f;
             if (fwdComp < minFwdMeters)
             {
                 dir += partnerForwardXZ * (minFwdMeters - fwdComp);
@@ -334,28 +363,55 @@ namespace VRGame.UI
                 return;
 
             // Align XR Origin yaw strictly to the partner's anatomical forward (-Milltina.forward = -Z),
-            // resetting any right-stick pitch/roll back to level (0 deg) and preventing 180-deg flips in Supine!
+            // preventing 180-deg flips in Supine!
             Vector3 flatDir = targetCharacter != null ? -targetCharacter.transform.forward : (lookTargetW - eyePosW);
             flatDir.y = 0f;
+            float targetYaw = xrOriginRoot.eulerAngles.y;
+            float camLocalYaw = 0f;
             if (flatDir.sqrMagnitude > 1e-4f)
             {
-                float targetYaw = Quaternion.LookRotation(flatDir.normalized, Vector3.up).eulerAngles.y;
+                targetYaw = Quaternion.LookRotation(flatDir.normalized, Vector3.up).eulerAngles.y;
                 // Compute HMD yaw strictly in XR Origin local space so it stays exact even when XR Origin was previously pitched!
                 Quaternion relRot = Quaternion.Inverse(xrOriginRoot.rotation) * mainCamera.transform.rotation;
                 Vector3 relFwd = relRot * Vector3.forward;
                 relFwd.y = 0f;
-                float camLocalYaw = relFwd.sqrMagnitude > 1e-5f
+                camLocalYaw = relFwd.sqrMagnitude > 1e-5f
                     ? Mathf.Atan2(relFwd.x, relFwd.z) * Mathf.Rad2Deg
                     : mainCamera.transform.localEulerAngles.y;
-                xrOriginRoot.rotation = Quaternion.Euler(0f, targetYaw - camLocalYaw, 0f);
             }
+
+            bool isSupineStraddle = _supineCtrl != null && _supineCtrl.SupineStraddleActive;
+            float initialVrPitchDeg = 0f;
+            if (isSupineStraddle)
+            {
+                Vector3 toTarget = lookTargetW - eyePosW;
+                float horizDist = Mathf.Sqrt(toTarget.x * toTarget.x + toTarget.z * toTarget.z);
+                float lookDownDeg = Mathf.Atan2(-toTarget.y, Mathf.Max(0.01f, horizDist)) * Mathf.Rad2Deg;
+                initialVrPitchDeg = Mathf.Clamp(lookDownDeg, 0f, supineVrMaxInitialPitchDeg);
+            }
+
+            // Compose zero-roll orientation around the user's live HMD yaw so even at non-zero HMD local yaw,
+            // pitching down for Supine keeps Horizon Roll strictly 0.000 deg!
+            Quaternion targetRigRot =
+                Quaternion.Euler(0f, targetYaw, 0f) *
+                Quaternion.Euler(initialVrPitchDeg, 0f, 0f) *
+                Quaternion.Euler(0f, -camLocalYaw, 0f);
+
+            xrOriginRoot.rotation = targetRigRot;
             Vector3 camWorldNow = mainCamera.transform.position;
             xrOriginRoot.position += (eyePosW - camWorldNow);
 
             if (vrLocomotionRig == null)
                 vrLocomotionRig = xrOriginRoot.GetComponent<VrLocomotionRigController>();
             if (vrLocomotionRig != null)
-                vrLocomotionRig.SyncFromCurrentRigPose(resetPitch: true);
+                vrLocomotionRig.SetPoseStateExplicit(targetYaw, initialVrPitchDeg, camLocalYaw);
+
+            if (settingsMenu != null)
+            {
+                var inputPlace = settingsMenu.GetComponent<SettingsMenuInputAndPlacement>();
+                if (inputPlace != null && inputPlace.IsOpen && XRSettings.isDeviceActive)
+                    inputPlace.RepositionInFrontOfCamera(mainCamera, xrOriginRoot);
+            }
         }
 
         private GameObject ResolveActivePartnerInstance()
@@ -398,6 +454,7 @@ namespace VRGame.UI
                 Animator anim = targetCharacter.GetComponent<Animator>();
                 if (anim != null && anim.isHuman)
                 {
+                    _charHips = anim.GetBoneTransform(HumanBodyBones.Hips);
                     _charChest = anim.GetBoneTransform(HumanBodyBones.Chest);
                     _charHead = anim.GetBoneTransform(HumanBodyBones.Head);
                 }

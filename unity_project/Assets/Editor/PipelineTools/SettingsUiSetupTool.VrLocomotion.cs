@@ -114,6 +114,21 @@ namespace VRGame.Editor.PipelineTools
             SettingsMenuInputAndPlacement menuInput = menuCtrl != null
                 ? menuCtrl.GetComponent<SettingsMenuInputAndPlacement>()
                 : null;
+            if (menuInput != null)
+            {
+                Material overlayMat = EnsureVrMenuOverlayMaterialAsset();
+                Material[] tmpOverlayMats = EnsureVrTmpOverlayMaterialAssets(menuCtrl);
+                menuInput.EditorBindOverlayMaterial(overlayMat, tmpOverlayMats);
+                // Ensure vertical offset is 0 so menu sits dead-front on the camera-centered sphere
+                var menuInputSo = new SerializedObject(menuInput);
+                var vertProp = menuInputSo.FindProperty("vrVerticalOffsetMeters");
+                if (vertProp != null) vertProp.floatValue = 0f;
+                var pcOffProp = menuInputSo.FindProperty("pcFrontCenterOffset");
+                if (pcOffProp != null) pcOffProp.vector2Value = Vector2.zero;
+                menuInputSo.ApplyModifiedPropertiesWithoutUndo();
+                menuInput.ApplyAlwaysOnTopMaterials();
+                EditorUtility.SetDirty(menuInput);
+            }
             if (menuCtrl != null)
             {
                 SettingsMenuGripHandle gripHandle = menuCtrl.GetComponentInChildren<SettingsMenuGripHandle>(true);
@@ -145,6 +160,81 @@ namespace VRGame.Editor.PipelineTools
             EditorUtility.SetDirty(vrLoco);
 
             return vrLoco;
+        }
+
+        private const string VrMenuOverlayMaterialPath = "Assets/UI/Materials/SettingsMenu_VrOverlayDefault.mat";
+
+        private static Material EnsureVrMenuOverlayMaterialAsset()
+        {
+            Shader overlayShader = Shader.Find(SettingsMenuInputAndPlacement.OverlayUiShaderName);
+            if (overlayShader == null)
+                return null;
+
+            EnsureAssetFolder("Assets/UI/Materials");
+            Material mat = AssetDatabase.LoadAssetAtPath<Material>(VrMenuOverlayMaterialPath);
+            if (mat == null)
+            {
+                mat = new Material(overlayShader)
+                {
+                    name = "SettingsMenu_VrOverlayDefault",
+                    renderQueue = SettingsMenuInputAndPlacement.VrOverlayRenderQueue
+                };
+                AssetDatabase.CreateAsset(mat, VrMenuOverlayMaterialPath);
+            }
+            else
+            {
+                if (mat.shader != overlayShader)
+                    mat.shader = overlayShader;
+                mat.renderQueue = SettingsMenuInputAndPlacement.VrOverlayRenderQueue;
+                EditorUtility.SetDirty(mat);
+            }
+            return mat;
+        }
+
+        private static Material[] EnsureVrTmpOverlayMaterialAssets(SettingsMenuController menuCtrl)
+        {
+            var result = new System.Collections.Generic.List<Material>();
+            if (menuCtrl == null)
+                return result.ToArray();
+
+            Shader tmpOverlayShader = Shader.Find(SettingsMenuInputAndPlacement.OverlayTmpShaderName);
+            if (tmpOverlayShader == null)
+                return result.ToArray();
+
+            EnsureAssetFolder("Assets/UI/Materials");
+            var seenAtlases = new System.Collections.Generic.HashSet<Texture>();
+            var tmps = menuCtrl.GetComponentsInChildren<TMPro.TMP_Text>(true);
+            for (int i = 0; i < tmps.Length; i++)
+            {
+                var t = tmps[i];
+                if (t == null || t.font == null || t.font.material == null) continue;
+                Material srcMat = t.font.material;
+                Texture atlas = srcMat.HasProperty("_MainTex") ? srcMat.GetTexture("_MainTex") : null;
+                if (atlas == null || !seenAtlases.Add(atlas)) continue;
+
+                string safeName = t.font.name.Replace(" ", "_") + "_VrOverlay";
+                string assetPath = $"Assets/UI/Materials/{safeName}.mat";
+                Material mat = AssetDatabase.LoadAssetAtPath<Material>(assetPath);
+                if (mat == null)
+                {
+                    mat = new Material(srcMat)
+                    {
+                        name = safeName,
+                        shader = tmpOverlayShader,
+                        renderQueue = SettingsMenuInputAndPlacement.VrOverlayRenderQueue
+                    };
+                    AssetDatabase.CreateAsset(mat, assetPath);
+                }
+                else
+                {
+                    mat.CopyPropertiesFromMaterial(srcMat);
+                    mat.shader = tmpOverlayShader;
+                    mat.renderQueue = SettingsMenuInputAndPlacement.VrOverlayRenderQueue;
+                    EditorUtility.SetDirty(mat);
+                }
+                result.Add(mat);
+            }
+            return result.ToArray();
         }
 
         private static GrabMoveProvider EnsureGrabMoveProvider(
@@ -422,8 +512,15 @@ namespace VRGame.Editor.PipelineTools
 
             bool menuOpenLockOk = false;
             bool menuGripDragOk = false;
+            bool menuSphereAndOverlayOk = false;
+            bool supineFramingOk = false;
             bool leftStickSpeedOk = false;
             bool xyCycleWrapOk = false;
+            float sphereRadErrMm = 999f;
+            float sphereFollowErrMm = 999f;
+            string overlayDetail = "-";
+            float supinePcMaxAbsNdc = 999f;
+            float supineVrMaxAbsNdc = 999f;
 
             try
             {
@@ -441,19 +538,77 @@ namespace VRGame.Editor.PipelineTools
                 bool vrTriggerBlockedWhenOpen = voiceCtrl == null || !voiceCtrl.HandleVrTriggerInput(virtualPlayback: true);
                 menuOpenLockOk = grabDisabledWhenOpen && rightStickBlockedWhenOpen && leftStickBlockedWhenOpen && vrTriggerBlockedWhenOpen;
 
-                // Test VR Grip-drag moving the SettingsMenuUI cleanly in 3D
+                // Test VR Grip-drag moving the SettingsMenuUI along the camera-centered sphere + Always-On-Top overlay + Grab-Move follow!
                 if (gripHandle != null)
                 {
+                    inputPlace.ApplyModeLayout(vrActive: true);
+                    inputPlace.RepositionInFrontOfCamera(mainCam, xrRoot);
+                    float expectedR = inputPlace.VrSphereRadiusMeters;
+
+                    // Verify Always-On-Top overlay materials (ZTest Always / Queue=4000) on all Images, TMP_Texts & TMP_SubMeshUIs
+                    int imgTotal = 0, imgOverlay = 0, tmpTotal = 0, tmpOverlay = 0, subTotal = 0, subOverlay = 0;
+                    var allGraphics = menuCtrl.GetComponentsInChildren<UnityEngine.UI.Graphic>(true);
+                    for (int gi = 0; gi < allGraphics.Length; gi++)
+                    {
+                        var g = allGraphics[gi];
+                        if (g == null) continue;
+                        if (g is TMPro.TMP_Text t)
+                        {
+                            tmpTotal++;
+                            if (t.fontSharedMaterial != null && t.fontSharedMaterial.shader != null &&
+                                string.Equals(t.fontSharedMaterial.shader.name, SettingsMenuInputAndPlacement.OverlayTmpShaderName, StringComparison.Ordinal) &&
+                                t.fontSharedMaterial.renderQueue == SettingsMenuInputAndPlacement.VrOverlayRenderQueue)
+                                tmpOverlay++;
+                        }
+                        else if (g is TMPro.TMP_SubMeshUI sub)
+                        {
+                            subTotal++;
+                            if (sub.sharedMaterial != null && sub.sharedMaterial.shader != null &&
+                                string.Equals(sub.sharedMaterial.shader.name, SettingsMenuInputAndPlacement.OverlayTmpShaderName, StringComparison.Ordinal) &&
+                                sub.sharedMaterial.renderQueue == SettingsMenuInputAndPlacement.VrOverlayRenderQueue)
+                                subOverlay++;
+                        }
+                        else
+                        {
+                            imgTotal++;
+                            if (g.material != null && g.material.shader != null &&
+                                string.Equals(g.material.shader.name, SettingsMenuInputAndPlacement.OverlayUiShaderName, StringComparison.Ordinal) &&
+                                g.material.renderQueue == SettingsMenuInputAndPlacement.VrOverlayRenderQueue)
+                                imgOverlay++;
+                        }
+                    }
+                    bool overlayMatsOk = imgTotal > 0 && imgOverlay == imgTotal && tmpTotal > 0 && tmpOverlay == tmpTotal && subOverlay == subTotal;
+
+                    // Verify initial front-on-sphere radius & orientation
+                    Vector3 camP = mainCam.transform.position;
+                    float initRadErrMm = Mathf.Abs(Vector3.Distance(menuCtrl.transform.position, camP) - expectedR) * 1000f;
+                    float frontDot = Vector3.Dot((menuCtrl.transform.position - camP).normalized, mainCam.transform.forward);
+
+                    // Verify VR Grip drag glides smoothly along the sphere around the camera
                     Vector3 menuStart = menuCtrl.transform.position;
-                    Vector3 rayStart = menuStart - menuCtrl.transform.forward * 1.0f;
-                    Ray hitRay = new Ray(rayStart, menuCtrl.transform.forward);
+                    Ray hitRay = new Ray(camP + Vector3.down * 0.15f, (menuStart - (camP + Vector3.down * 0.15f)).normalized);
                     bool began = gripHandle.TryBeginVrGripDragFromRay(hitRay, mainCam, isLeftHand: false);
-                    Ray movedRay = new Ray(rayStart + Vector3.right * 0.30f + Vector3.up * 0.15f, menuCtrl.transform.forward);
-                    for (int f = 0; f < 20; f++)
+                    Vector3 shiftedDir = Quaternion.AngleAxis(28f, Vector3.up) * hitRay.direction;
+                    Ray movedRay = new Ray(hitRay.origin, shiftedDir.normalized);
+                    for (int f = 0; f < 30; f++)
                         gripHandle.StepVrGripDragFromRay(movedRay, 1f / 60f);
                     float movedDist = Vector3.Distance(menuCtrl.transform.position, menuStart);
+                    float dragRadErrMm = Mathf.Abs(Vector3.Distance(menuCtrl.transform.position, camP) - expectedR) * 1000f;
                     gripHandle.EndVrGripDrag();
-                    menuGripDragOk = began && movedDist > 0.20f && !gripHandle.IsVrGripDragging;
+                    menuGripDragOk = began && movedDist > 0.25f && dragRadErrMm <= 1.0f && !gripHandle.IsVrGripDragging;
+
+                    // Verify camera Grab-Move translation follow (menu moves identically with XR Origin / Camera on the sphere!)
+                    Vector3 menuBeforeGrab = menuCtrl.transform.position;
+                    Vector3 grabDelta = new Vector3(0.55f, 0.32f, -0.40f);
+                    xrRoot.position += grabDelta;
+                    inputPlace.SyncSphericalPoseToCamera(mainCam, xrRoot);
+                    sphereFollowErrMm = Vector3.Distance(menuCtrl.transform.position, menuBeforeGrab + grabDelta) * 1000f;
+                    sphereRadErrMm = Mathf.Max(initRadErrMm, dragRadErrMm, Mathf.Abs(Vector3.Distance(menuCtrl.transform.position, mainCam.transform.position) - expectedR) * 1000f);
+                    xrRoot.position -= grabDelta;
+                    inputPlace.SyncSphericalPoseToCamera(mainCam, xrRoot);
+
+                    menuSphereAndOverlayOk = overlayMatsOk && frontDot > 0.95f && sphereRadErrMm <= 1.5f && sphereFollowErrMm <= 0.5f;
+                    overlayDetail = $"img:{imgOverlay}/{imgTotal},tmp:{tmpOverlay}/{tmpTotal},sub:{subOverlay}/{subTotal},dot:{frontDot:F2}";
                     menuCtrl.transform.SetPositionAndRotation(origMenuPos, origMenuRot);
                 }
 
@@ -559,6 +714,60 @@ namespace VRGame.Editor.PipelineTools
                     recenterPosErrMm <= 0.50f &&
                     recenterPitchErrDeg <= 0.05f &&
                     recenterRollErrDeg <= 0.05f;
+
+                // 8. Verify Supine (仰向け) initial viewpoint frames Milltina's ENTIRE upper body (Hips -> Chest -> Shoulders -> Head -> Crown)
+                //    in BOTH PC (58 deg VFOV 16:9) and VR (90 deg VFOV 1:1) with 0.00 deg horizon roll!
+                {
+                    int supineSceneIdx = -1;
+                    for (int si = 0; si < menuCtrl.Catalog.scenes.Length; si++)
+                    {
+                        if (string.Equals(menuCtrl.Catalog.scenes[si].sceneId, "Scene_Supine", StringComparison.Ordinal))
+                        {
+                            supineSceneIdx = si;
+                            break;
+                        }
+                    }
+
+                    Animator charAnim = menuCtrl.TargetAnimator;
+                    var supineCtrl = charAnim != null ? charAnim.GetComponent<VRGame.SoftBody.SupineStraddlePartnerController>() : null;
+                    if (supineSceneIdx >= 0 && charAnim != null && supineCtrl != null)
+                    {
+                        menuCtrl.SelectScene(supineSceneIdx);
+                        for (int sf = 0; sf < 12; sf++)
+                        {
+                            charAnim.Update(1f / 30f);
+                            if (supineCtrl.enabled && supineCtrl.SupineStraddleActive)
+                                supineCtrl.StepPreSoftBody();
+                        }
+
+                        if (eyeView.TryComputePartnerEyePose(out Vector3 supEyePos, out Quaternion supLookRot, out _))
+                        {
+                            Transform cHips = charAnim.GetBoneTransform(HumanBodyBones.Hips);
+                            Transform cChest = charAnim.GetBoneTransform(HumanBodyBones.Chest);
+                            Transform cLSh = charAnim.GetBoneTransform(HumanBodyBones.LeftShoulder);
+                            Transform cRSh = charAnim.GetBoneTransform(HumanBodyBones.RightShoulder);
+                            Transform cHead = charAnim.GetBoneTransform(HumanBodyBones.Head);
+                            Vector3 crown = cHead.position + (-charAnim.transform.forward) * 0.14f + Vector3.up * 0.08f;
+                            Vector3[] pts = { cHips.position, cChest.position, cLSh.position, cRSh.position, cHead.position, crown };
+
+                            // PC (58 deg VFOV, 16:9)
+                            supinePcMaxAbsNdc = EvalMaxAbsNdc(supEyePos, supLookRot, 58f, 16f / 9f, pts);
+
+                            // VR (90 deg VFOV, 1:1) via ApplyVrOriginSnapToPartnerEye with non-zero HMD local yaw (+35 deg)
+                            mainCam.transform.localPosition = new Vector3(0.08f, 1.25f, -0.05f);
+                            mainCam.transform.localRotation = Quaternion.Euler(0f, 35f, 0f);
+                            bool supVrSnapped = eyeView.SnapVrOriginImmediatelyNow();
+                            float supVrRoll = ComputeHorizonRollDeg(mainCam.transform);
+                            supineVrMaxAbsNdc = EvalMaxAbsNdc(mainCam.transform.position, mainCam.transform.rotation, 90f, 1f, pts);
+
+                            supineFramingOk =
+                                supVrSnapped &&
+                                supinePcMaxAbsNdc <= 0.85f &&
+                                supineVrMaxAbsNdc <= 0.85f &&
+                                supVrRoll <= 0.05f;
+                        }
+                    }
+                }
             }
             finally
             {
@@ -586,6 +795,8 @@ namespace VRGame.Editor.PipelineTools
                 stationarySafeOk &&
                 menuOpenLockOk &&
                 menuGripDragOk &&
+                menuSphereAndOverlayOk &&
+                supineFramingOk &&
                 leftStickSpeedOk &&
                 xyCycleWrapOk &&
                 stickTurnOk &&
@@ -596,11 +807,31 @@ namespace VRGame.Editor.PipelineTools
                 $"ctrlUiHidden={controllerUiHiddenOk}(canv={activeCtrlCanvases},callouts={activeCtrlCallouts}) " +
                 $"grab=(L:{grabLeftOk},R:{grabRightOk},2H:{twoHandedOk},core:{coreLocoOk}) " +
                 $"safe=(charOff:{charCtrlOff},banned:{bannedName},tpOff:{teleportInteractorOff}) " +
-                $"menuLock={menuOpenLockOk} menuGripDrag={menuGripDragOk} leftStickBpm={leftStickSpeedOk} xyWrap={xyCycleWrapOk} " +
+                $"menuLock={menuOpenLockOk} menuGripDrag={menuGripDragOk} sphereOverlay={menuSphereAndOverlayOk}({overlayDetail},radErr={sphereRadErrMm:F2}mm,followErr={sphereFollowErrMm:F2}mm) " +
+                $"supineFrame={supineFramingOk}(pcNdc={supinePcMaxAbsNdc:F2},vrNdc={supineVrMaxAbsNdc:F2}) " +
+                $"leftStickBpm={leftStickSpeedOk} xyWrap={xyCycleWrapOk} " +
                 $"stick=(up:{pitchUpOk},down:{pitchDownOk},clamp:{pitchClampOk},yaw:{yawTurnOk},pivotDrift={maxPivotDriftMm:F3}mm,roll={maxRollDeg:F3}deg) " +
                 $"recenter=(ok:{recenterOk},posErr={recenterPosErrMm:F3}mm,pitch={recenterPitchErrDeg:F3}deg,roll={recenterRollErrDeg:F3}deg)");
 
             return ok;
+        }
+
+        private static float EvalMaxAbsNdc(Vector3 camPos, Quaternion camRot, float vfovDeg, float aspect, Vector3[] worldPts)
+        {
+            float tanHalfV = Mathf.Tan(vfovDeg * 0.5f * Mathf.Deg2Rad);
+            float tanHalfH = tanHalfV * aspect;
+            Quaternion invRot = Quaternion.Inverse(camRot);
+            float maxAbs = 0f;
+            for (int i = 0; i < worldPts.Length; i++)
+            {
+                Vector3 local = invRot * (worldPts[i] - camPos);
+                if (local.z <= 0.05f)
+                    return 999f;
+                float ndcX = Mathf.Abs(local.x / (local.z * tanHalfH));
+                float ndcY = Mathf.Abs(local.y / (local.z * tanHalfV));
+                maxAbs = Mathf.Max(maxAbs, Mathf.Max(ndcX, ndcY));
+            }
+            return maxAbs;
         }
 
         private static float ComputeHorizonRollDeg(Transform camTransform)

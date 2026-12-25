@@ -26,6 +26,7 @@ namespace VRGame.UI
         private Image _pcFadeImage;
         private GameObject _vrCanvasGo;
         private Image _vrFadeImage;
+        private Material _vrOverlayMat;
 
         private Coroutine _activeRoutine;
         private float _currentAlpha;
@@ -45,6 +46,15 @@ namespace VRGame.UI
         /// Runs a smooth fade-to-black -> invoke switch callback -> wait settle frames -> fade-in sequence.
         /// If another fade is already running, snaps cleanly into the latest switch request.
         /// </summary>
+        private void OnDestroy()
+        {
+            if (_vrOverlayMat != null)
+            {
+                Destroy(_vrOverlayMat);
+                _vrOverlayMat = null;
+            }
+        }
+
         public void RunBlackoutTransition(Action onMidBlackSwitch, int settleFramesAtBlack = 3, Action onPostSettleAtBlack = null)
         {
             if (!Application.isPlaying || !isActiveAndEnabled)
@@ -187,6 +197,16 @@ namespace VRGame.UI
                 _vrFadeImage = imgGo.GetComponent<Image>();
                 _vrFadeImage.color = Color.clear;
                 _vrFadeImage.raycastTarget = false;
+                Shader overlayShader = Shader.Find("VRGame/UI/WorldSpaceOverlayDefault");
+                if (overlayShader != null)
+                {
+                    _vrOverlayMat = new Material(overlayShader)
+                    {
+                        name = "SceneTransitionFader_VrOverlayMat",
+                        renderQueue = 4500 // Strictly over SettingsMenuUI (4000) during blackout transitions
+                    };
+                    _vrFadeImage.material = _vrOverlayMat;
+                }
 
                 if (targetCamera != null)
                     AttachVrCurtainToCamera(targetCamera);

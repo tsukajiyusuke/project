@@ -393,6 +393,18 @@ namespace VRGame.UI
         }
 
         /// <summary>
+        /// Sets the internal zero-roll Yaw/Pitch/HMD-ref state explicitly (used by PartnerEyeViewpointController
+        /// when snapping into Supine with an initial downward framing pitch or level scenes with pitch=0).
+        /// </summary>
+        public void SetPoseStateExplicit(float worldYawDeg, float worldPitchDeg, float hmdLocalYawDeg)
+        {
+            _worldYawDeg = NormalizeSignedAngle(worldYawDeg);
+            _worldPitchDeg = Mathf.Clamp(worldPitchDeg, -maxPitchDeg, maxPitchDeg);
+            _pitchRefHmdLocalYawDeg = NormalizeSignedAngle(hmdLocalYawDeg);
+            _poseStateInitialized = true;
+        }
+
+        /// <summary>
         /// Applies one frame of smooth 2-axis right-stick rotation (Yaw + Pitch) pivoted around Main Camera's world position.
         /// Blocked whenever SettingsMenuUI is open. Guarantees 0.00 deg horizon Roll and 0.00 mm eye pivot drift.
         /// </summary>

@@ -923,9 +923,9 @@ namespace VRGame.Editor.PipelineTools
                 pcLeftLargeUiOk =
                     uiCanvas.renderMode == RenderMode.ScreenSpaceOverlay &&
                     mainPanelRt != null &&
-                    Mathf.Approximately(mainPanelRt.anchorMin.x, 0f) &&
-                    Mathf.Approximately(mainPanelRt.anchorMax.x, 0f) &&
-                    Mathf.Approximately(mainPanelRt.pivot.x, 0f) &&
+                    Mathf.Approximately(mainPanelRt.anchorMin.x, 0.5f) &&
+                    Mathf.Approximately(mainPanelRt.anchorMax.x, 0.5f) &&
+                    Mathf.Approximately(mainPanelRt.pivot.x, 0.5f) &&
                     mainPanelRt.localScale.x >= 0.80f &&
                     (gripObj == null || !gripObj.activeSelf);
                 // Restore VR WorldSpace state cleanly after check
