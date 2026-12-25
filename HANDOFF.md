@@ -1,48 +1,46 @@
-# HANDOFF（Workflow D/E: プレイアブルシーン・SE／ボイス演出・設定 UI・Milltina ルック開発）
+# HANDOFF（Workflow C/D/E: プレイアブルシーン・モーション品質・SE／ボイス演出・設定 UI）
 
 ## 1. 現在の目標と完了したこと
-- **現在の目標**: OpenXR VR / PC ハイブリッドプレイアブルシーン（`MilltinaPlayableScene.unity`）の完成。設定 UI 全 4/4 タブ、全 21 モーション A_Paizuri SE、全 35 日本語ボイス演出・10 秒カウントダウン HUD・PC カメラ操作まで実装完了。
-- **完了したこと（すべて `dev` ブランチ `a4c2ad9` へマージ＆プッシュ済み）**:
-  - **Tab 0〜3 設定 UI・5 シーン×21 ステート・ルック開発**: Tab 0（5 シーン暗転切替・実往復同期 `0..140 BPM`・POV 固定）、Tab 1（シーン別 0/20 プレイリスト・5 種カーブ自動遷移）、Tab 2（14 装備パーツ 3 段・永続パーツ・4 髪型・3 体型・独立 HSV 髪色/瞳色・13 ゾーン髪コライダー）、Tab 3（5 スロット JSON セーブ/読込＋上書き確認・眼球のみ視線追従・明るさ 1..4・シェーダ品質 4 段階・メイン×ボイス／SE 音量実連動・環境音量/連動機器モック）。
-  - **A_Paizuri パイズリ SE（全 21 モーション）**: `base.unitypackage` から非 VRC 純音声 17 クリップ（`in/out/smash` 各 5＋`slide` 2、`slide` 既定 OFF）を抽出し、`PaizuriMotionAudioController` で実時間 3D プラグ軸/左右軸変位に同期再生。`in_01..05` の先頭無音（443〜990 ms）自動シーク＋1.45 周期スライディング窓頂点検出、100 BPM 以上 `in`→`smash` 切替、モーション別 3 ルール（`Standard` 10 / `OutOnly` 10 / `LateralTwist` 1）、Tab 3 メイン×SE 音量連動・0 BPM/暗転時消音。
-  - **日本語ボイス演出＆10 秒カウントダウン HUD＆`GPZ_Cum` SE**: `GPZ_Cum_01/02.ogg` を抽出し、`PlayableVoiceAndCountdownController`＋`ClimaxCountdownHud` で全 12 ボイスカテゴリ（通常 7＋N 系 5、35 クリップ＋リップシンク＆表情ルール）を統合。
-    - `Normal`/`N_Normal`: モーション再生中 20〜80 秒ランダム（0 BPM・遷移・発声・暗転中は重複抑止）。
-    - `Change`/`Changed`/`N_Change`: 手動モーション選択＆シーン切替で `Change`、自動遷移で `Changed`（膝立ち B はすべて `N_Change`）。
-    - **単押し（PC 左クリック※メニュー閉時のみ／VR トリガー）**: 画面上部中央の赤リング 10 秒カウントダウン開始＆`0秒`終了逆算で `Climax`/`N_Climax` 再生 → `0秒`で赤円消滅＆`GPZ_Cum`＋`Finish`/`N_Finish` 同時再生 → `GPZ_Cum` 完了後から 8 秒間 `30 BPM` 減速 → ボイス＋減速の両方完了でロック解除＆8 秒間 `0 BPM` 待機 → 8 秒後に元 BPM 復帰＆通常系は `Continue` 再生 → 完了後に `ExcitedFlag=false` で無音待機表情（`DefaultIdle`/`N_Base`）へ復帰。
-    - **2 連押し**: 即 `GPZ_Cum`＋`Outburst`/`N_Outburst` 同時再生 → `GPZ_Cum` 完了後から 8 秒間 `30 BPM` 減速 → 同条件でロック解除＆8 秒 `0 BPM` 待機→元 BPM 復帰＆通常系は `Continue` → 無音待機表情へ復帰。
-    - 8 秒 `0 BPM` 待機中はロック解除済みでシーン/モーション/速度変更可能（操作時は `Continue` キャンセル＆無音待機表情復帰）。演出ロック中は手動・自動遷移とも完全ブロック。
-  - **PC カメラリセット**: `DesktopOrbitCameraRig` にスペースキー長押し（`0.45s`）による初期視点リセットを追加。
-  - **定量検証 PASS**: `WirePlayableSceneAndVerifyBatch` で `PAIZURI_SE_VERIFY_SUMMARY ok=True`（21/21 @ 70/120 BPM, 30 BPM `inNorm=0.987/outNorm=0.000`, `volLink=True`）、`VOICE_SEQ_VERIFY_SUMMARY ok=True`（`alignErr=0.037s`, `pcLeftGuard=True`, `topHud=True`, `spaceCamReset=True`, `singlePress=True`, `doublePress=True`, `nSeriesDouble=True`）を確認済み。
+- **現在の目標**: OpenXR VR / PC ハイブリッドプレイアブルシーン（`MilltinaPlayableScene.unity`）の完成・品質仕上げ。設定 UI 全 4 タブ、全 5 シーン×21 モーション、A_Paizuri SE、日本語ボイス演出・10 秒カウントダウン HUD、0 BPM 呼吸演出まで `dev`（`5ebda6c`）へ統合済み。
+- **今回完了したこと（すべて `dev` ブランチ `5ebda6c` へマージ＆プッシュ済み）**:
+  - **仰向け M3（`PostureMode=3, MotionIndex=2`）体型 1〜3 全 5 指＋掌の貫通解消＆外側ホールド統一**: 全 3 体型で体型 3 と同じ前外側壁ホールド＋左右対称の自然なハの字（V 字）親指へ統一し、MLS 符号付き距離による全 5 指全節・掌の非貫通密着を実装（`VerifySupineRuntimeBatch` 9/9 PASS、全 3 体型 `ThmMinSd/FngMinSd/PalmMinSd >= +0.1..+0.6mm`, `LHand.x > LitD.x > IdxP.x > IdxD.x > ThmD.x`）。
+  - **膝立ち B（`PostureMode=0, MotionIndex=6..7`）M1↔M2 遷移改修**: 新規モデルをワールド空間で不動（`Neck` アンカー `0.91mm/0.00°`, 足 `0.60mm`）に保ち、Milltina 側が後退（20cm 引き抜き）→M1↔M2 移動→前進する 3 段階遷移へ変更。遷移速度を従来の 2/3（`0.57/0.63/0.54s`, 計 `1.74s`）へ調整し、他シーン切替時の Milltina 原点復元（`0.00mm/0.00°`）も保証（`KNEEL_B_TRANSITION_DIAG ok=True`）。
+  - **Tab 3「詳細設定」の環境音量項目削除**: 未使用の `環境音量`（`EnvVolumeRow`）を UI・ランタイム・セーブ項目から削除し 3 スライダー構成（メイン／ボイス／SE）へ整理、下側セクション詰め＋上端折り返し境界（`volHiddenMarginPx=4.0px`）維持（`SETTINGS_UI_ADVTAB_CHECK ok=True, noEnvVolOk=True`）。
+  - **全 21 モーション 0 BPM 限定・肩周り呼吸アニメーション**: `IdleBreathingController`（`[DefaultExecutionOrder(12500)]`）を新設し `Milltina_Base.prefab`／`MilltinaPlayableScene.unity` へ配線。`MotionSpeed <= 0.001` のみ周期 `3.8s` で肩上下 `4.4〜5.0mm`、頭視線ドリフト `0.00°`、解析 2 ボーン腕 IK 手固定 `<=0.25mm`、仰向け M3 胸シフト `0.000mm`、0 BPM 髪静止 `0.0000°`、70 BPM 時完全非稼働を確認（`IDLE_BREATHING_DIAG ok=True`, `HAIR_DIAG maxDeg=0.0000`）。
+- **既存完了ベースライン（`dev` 継承済み）**:
+  - Tab 0〜3 設定 UI（5 シーン暗転切替・`0..140 BPM`・自動遷移・Tab 2 14 装備パーツ/4 髪型/3 体型/HSV・Tab 3 5 スロット JSON セーブ/眼球視線追従/明るさ 1..4/シェーダ品質 4 段階/3 音量スライダー/連動機器モック）、全 21 モーション A_Paizuri SE（17 クリップ、`slide` 既定 OFF）、日本語 35 ボイス演出＆10 秒円形カウントダウン HUD＆`GPZ_Cum` SE、PC スペース長押し（`0.45s`）カメラリセット。
+  - `WirePlayableSceneAndVerifyBatch` 全項目 PASS（`allOk=True`, `states=21/21`, `faceModes=5/5`, `missingScripts=0`, `errShaders=0`）。
 
 ## 2. 変更・作成した主なファイルとパス
-- **シーン・SE アセット（Git LFS）**:
-  - `unity_project/Assets/Scenes/MilltinaPlayableScene.unity`
-  - `unity_project/Assets/Audio/SE/GPZ_A_Paizuri/{in,out,smash}_01..05.ogg`, `slide_01..02.ogg`（17 件）
-  - `unity_project/Assets/Audio/SE/GPZ_Cum/GPZ_Cum_01..02.ogg`（2 件）
-- **ランタイム制御・UI・カメラ**:
-  - `unity_project/Assets/Scripts/Playable/{PaizuriMotionAudioController,PlayableVoiceAndCountdownController,LilSSRTBounceCameraRig}.cs`
-  - `unity_project/Assets/UI/Scripts/{ClimaxCountdownHud,DesktopOrbitCameraRig,SettingsMenuController,AutoTransitionController,AdvancedSettingsController,CharacterAppearanceController,PartnerEyeViewpointController,PlayableMapStageController}.cs`
-  - `unity_project/Assets/GameCharacters/Common/Lipsync/{CharacterFaceExpressionController,CharacterVoiceExpressionLibrary}.cs`
-- **エディタ自動化ツール・索引**:
-  - `unity_project/Assets/Editor/PipelineTools/SettingsUiSetupTool.{cs,AutoTransitionTab.cs,PlayableScene.cs,CharacterTab.cs,Hairstyles.cs,AdvancedSettingsTab.cs,PaizuriAudio.cs}`
+- **今回新規・主要更新ファイル**:
+  - `unity_project/Assets/GameCharacters/Common/SoftBody/IdleBreathingController.cs`（新規・0 BPM 限定肩呼吸）
+  - `unity_project/Assets/GameCharacters/Common/SoftBody/KneelingStraddlePartnerSolver.cs`（仰向け M3 外側ホールド＆全 5 指＋掌 MLS 非貫通）
+  - `unity_project/Assets/GameCharacters/Common/SoftBody/Kneel02PartnerController.cs`（膝立ち B パートナー不動・Milltina 移動・2/3 速度遷移）
+  - `unity_project/Assets/UI/Scripts/AdvancedSettingsController.cs`（環境音量削除）
+  - `unity_project/Assets/UI/Scripts/{MotionTransitionPoseBlender,SettingsMenuController}.cs`
+  - `unity_project/Assets/Editor/PipelineTools/SettingsUiSetupTool.{AdvancedSettingsTab,PlayableScene}.cs`
+  - `unity_project/Assets/Editor/PipelineTools/SupinePartnerPlacementTool.{SupineRuntime,Kneel02Runtime}.cs`
+  - `unity_project/Assets/GameCharacters/Milltina/Milltina_Base.prefab` / `unity_project/Assets/UI/Prefabs/SettingsMenuUI.prefab` / `unity_project/Assets/Scenes/MilltinaPlayableScene.unity`
   - `references/cli_tools.md`
+- **既存主要ファイル（継続参照）**:
+  - `unity_project/Assets/Scripts/Playable/{PaizuriMotionAudioController,PlayableVoiceAndCountdownController,LilSSRTBounceCameraRig}.cs`
+  - `unity_project/Assets/UI/Scripts/{ClimaxCountdownHud,DesktopOrbitCameraRig,AutoTransitionController,CharacterAppearanceController,PartnerEyeViewpointController,PlayableMapStageController}.cs`
+  - `unity_project/Assets/GameCharacters/Common/SoftBody/{VrmSpringBoneLateDriver,SoftBodyBreastController,SelfHandBreastRigController,GPZOpenXRContactBridge}.cs`
 
 ## 3. 決定したルールや前提条件（`AGENTS.md` に無い今回の作業固有のもの）
-- **モーション別 A_Paizuri SE ルール（全 21 モーション・`slide` 既定 OFF）**:
-  - `OutOnly`（`in`/`smash` を `out` 置換・10 件）: 膝立ち `3,4,5,6` / 膝上 `1,2,4,5` / 四つん這い `1` / 仰向け `1`
-  - `LateralTwist`（左右切り返し無音・中央通過のみ `out`・1 件）: 四つん這い `2`
-  - `Standard`（最奥 `in`・100 BPM 以上 `smash`・折り返し `out`・10 件）: 膝立ち `1,2` / 膝立ち B `1,2` / 膝上 `3,6,7,8` / 仰向け `2,3`
-  - `in_01..05` と `GPZ_Cum_01/02` は元 `.ogg` 非破壊のまま `AudioClip.GetData` で先頭無音を検出し 12ms プリロールへ自動シーク再生する。
-- **ボイス＆演出タイムライン・入力仕様**:
-  - PC 単押し/2 連押し＝左クリック（`SettingsMenuInputAndPlacement.IsOpen` が true の間は無効）、PC カメラリセット＝スペースキー長押し（`0.45s`）、VR 単押し/2 連押し＝左右トリガー（UI ポインタ重畳時は無効）。
-  - カウントダウン HUD は画面上部中央（PC `y=-48px` / VR 視界上部中央）に 1 つだけ配置し、12 時起点時計回り縮小の赤リング＋白太字 `10..1`、`0秒`で完全消滅。
-  - `Finish`/`N_Finish`・`Outburst`/`N_Outburst` は `GPZ_Cum` 開始と同時に発声開始。減速（`30 BPM` 8 秒）は `GPZ_Cum` 完了直後に開始し、ボイス完了と 8 秒減速の**両方完了**でロック解除。
-  - ロック解除後は通常系・N 系とも 8 秒間 `0 BPM` で待機（ロック解除済み・途中操作で `Continue` キャンセル＆無音待機表情復帰）。8 秒経過で元 BPM 復帰（通常系は `Continue` 再生→終了で `ExcitedFlag=false` / `DefaultIdle`、N 系は `N_Base` へ復帰）。
-- **Tab 2/3・物理・ローカル設定維持事項**:
-  - Tab 2 永続パーツ（耳 3 種排他・角 2 種排他・尻尾）保持、全 6 パートナー `followCameraWithHead=false`（眼球のみ視線追従）、`Milltina_Body.mat` 暗所自発光対策、明るさ 3 以下の髪 `_FakeBounceStrength=0.0`、セーブ検証時は `SetCustomSaveFilePathForTesting` で隔離。
-  - `unity_project/Assets/XRI/Settings/Resources/XRDeviceSimulatorSettings.asset` と `unity_project/ProjectSettings/Packages/com.unity.learn.iet-framework/Settings.json` はユーザーローカル設定のため変更・ステージ・リバート禁止。Unity 起動後に触られる未変更 `.mat`/`.renderTexture`/`SDF.asset` 等はコミット前に復元する。
+- **実行順序・0 BPM 呼吸仕様**:
+  - `VrmSpringBoneLateDriver [11800]` → `SoftBodyBreastController [12000]` → `Kneel02PartnerController [12450]` → **`IdleBreathingController [12500]`** → `MotionTransitionPoseBlender [12550]` → `GPZOpenXRContactBridge [12600]` → `CharacterFaceExpressionController [12700]`。
+  - 0 BPM 呼吸は `MotionSpeed <= 0.001` かつ非遷移時のみ稼働（`BPM > 0` は `0.000mm`）。仰向け M3 は胸ピッチを `0°` 固定してパートナー 10 指クリアランスを保護し、鎖骨上下（`9.8°`）のみで呼吸させる。未キーボーン累積防止ガードと解析 2 ボーン腕 IK 手固定を維持する。
+- **仰向け M3・膝立ち B 仕様**:
+  - 仰向け M3 のパートナー両手は全 3 体型で胸の前外側壁を保持し、親指はハの字対称（`!isLeft` でロール軸符号反転、`FromToRotation` で貫通防止）とする。
+  - 膝立ち B の M1↔M2 切替はパートナー不動・Milltina 移動、速度 2/3（`0.57/0.63/0.54s`＝`1.74s`）を維持し、`Milltina_Base.prefab` 側にも同期する。
+- **Tab 3 UI・SE／ボイス仕様**:
+  - 環境音は不使用のため Tab 3「ボリューム設定」は 3 スライダー（メイン／ボイス／SE）固定、`VolumeSection` 上端 `y=-530`（上端折り返し `volHiddenMarginPx >= 0`）・`contentHeight=1018` を維持。
+  - A_Paizuri SE（`slide` 既定 OFF、3 ルール `Standard` 10 / `OutOnly` 10 / `LateralTwist` 1）・日本語 35 ボイス演出（PC 左クリックはメニュー閉時のみ、スペース `0.45s` 長押しカメラリセット、10 秒上部中央赤リング HUD、`GPZ_Cum` 後 8 秒 `30 BPM` 減速→ボイス＋減速完了でロック解除＆8 秒 `0 BPM` 待機→元 BPM 復帰＆`Continue`）・Tab 2 永続パーツ保持・眼球のみ視線追従（`followCameraWithHead=false`）を維持。
+- **ローカル設定・バッチノイズ保護**:
+  - `unity_project/Assets/XRI/Settings/Resources/XRDeviceSimulatorSettings.asset` と `unity_project/ProjectSettings/Packages/com.unity.learn.iet-framework/Settings.json` はユーザーローカル設定のため変更・ステージ・リバート禁止。Unity 起動で触られる未変更 `.mat`/`.renderTexture`/`SDF.asset` 等は `.\scripts\clean_unity_noise.ps1` と `git checkout --` で復元してからコミットする。
 
 ## 4. 次に実行すべき具体的なタスク
-1. ユーザーから次フェーズの優先タスクを確認して仕様確定する（候補: **環境音（Tab 3 環境音量スライダー本実装）**、**連動機器（外部デバイス通信・ディレイ同期）**、**追加衣装プリセット／髪型追加**、**エフェクト演出（パーティクル／視界演出等）**、または **PCVR / Meta Quest 3 実機ビルド＆動作検証**）。
-2. `dev`（`a4c2ad9` 以降）から新しい機能ブランチを切り、既存 `SettingsUiSetupTool`（partial 構成）および `PlayableVoiceAndCountdownController` / `PaizuriMotionAudioController` / `AdvancedSettingsController` 等を再利用して実装する。
-3. 実装後は `.\scripts\unity_batch.ps1 -Method VRGame.Editor.PipelineTools.SettingsUiSetupTool.WirePlayableSceneAndVerifyBatch -MethodArgs "-diagnoseOnly","true"`（必要に応じて `DiagnoseAdvancedLightingAndQualityBatch -Graphics` / `DiagnoseSupineBedAndHairBatch`）で回帰検証し、ノイズ復元後にコミット＆プッシュする。
+1. ユーザーから Unity 実再生確認（環境音量削除・全シーン 0 BPM 呼吸の振幅/テンポ感）のフィードバックおよび次フェーズ優先タスクを確認する（候補: **連動機器（外部デバイス通信・ディレイ同期）**、**追加衣装／髪型プリセット**、**エフェクト演出**、**PCVR / Meta Quest 3 実機ビルド＆動作検証**、またはモーション／呼吸パラメータ微調整）。
+2. `dev`（`5ebda6c` 以降）から新しい機能ブランチを切り、既存の `SettingsUiSetupTool`（partial 構成）およびランタイムコントローラ群を再利用して実装する。
+3. 変更後は `.\scripts\unity_batch.ps1 -Method VRGame.Editor.PipelineTools.SettingsUiSetupTool.WirePlayableSceneAndVerifyBatch`（UI 変更時は先に `BuildSettingsUiAssetsAndPrefabBatch`、仰向け変更時は `SupinePartnerPlacementTool.VerifySupineRuntimeBatch`）で定量回帰検証を通し、ノイズ復元後にコミット＆プッシュする。
