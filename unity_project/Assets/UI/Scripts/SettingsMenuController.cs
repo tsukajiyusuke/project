@@ -98,13 +98,20 @@ namespace VRGame.UI
         private int _motionSpeedHash;
         private bool _listenersBound;
         private bool _isInitializing;
+        private bool _isApplyingSavedState;
+        private bool _isApplyingSequenceBpm;
         private int _pendingBlackoutSceneIndex = -1;
         private Kneel02PartnerController _cachedKneel02Ctrl;
+        private bool _autoTransitionControlLocked;
+        private bool _sequenceControlLocked;
 
         public int ActiveTabIndex { get; private set; }
         public int ActiveSceneIndex { get; private set; }
         public int ActiveMotionSlotIndex { get; private set; }
-        public bool IsManualControlLocked { get; private set; }
+        public bool IsSequenceControlLocked => _sequenceControlLocked;
+        public bool IsManualControlLocked => _autoTransitionControlLocked || _sequenceControlLocked;
+        public bool IsSuppressingVoiceEvents => _isInitializing || _isApplyingSavedState;
+        public bool IsApplyingSequenceBpm => _isApplyingSequenceBpm;
         public float CurrentBpm => bpmGauge != null ? bpmGauge.CurrentBpm : (catalog != null ? catalog.defaultBpm : 70f);
         public float CurrentMotionSpeed { get; private set; } = 1f;
         public SettingsUiSceneCatalog Catalog => catalog;
@@ -121,6 +128,8 @@ namespace VRGame.UI
         public event Action<int> OnTabChanged;
         public event Action<int, SettingsUiSceneCatalog.SceneEntry> OnSceneChanged;
         public event Action<int, SettingsUiSceneCatalog.MotionEntry> OnMotionChanged;
+        /// <summary>Fired when a motion slot is explicitly chosen (isAutoTransition=false for manual click, true for Tab 1 AutoTransition).</summary>
+        public event Action<int, SettingsUiSceneCatalog.MotionEntry, bool> OnMotionSelectionTriggered;
         public event Action<float, float> OnBpmAndSpeedChanged;
 
         private void Awake()
@@ -296,7 +305,23 @@ namespace VRGame.UI
 
         public void SetManualControlLocked(bool locked)
         {
-            IsManualControlLocked = locked;
+            _autoTransitionControlLocked = locked;
+            RefreshCombinedControlLockVisuals();
+        }
+
+        /// <summary>
+        /// Locks ALL motion/scene transitions and speed changes (both manual input and Tab 1 AutoTransition)
+        /// during an active Climax/Finish or Outburst voice sequence without clobbering AutoTransition's lock flag.
+        /// </summary>
+        public void SetSequenceControlLocked(bool locked)
+        {
+            _sequenceControlLocked = locked;
+            RefreshCombinedControlLockVisuals();
+        }
+
+        private void RefreshCombinedControlLockVisuals()
+        {
+            bool locked = IsManualControlLocked;
             if (bpmGauge != null)
                 bpmGauge.SetInputLocked(locked);
 
@@ -378,19 +403,22 @@ namespace VRGame.UI
         {
             if (IsManualControlLocked)
                 return;
-            SelectMotionSlotInternal(motionSlotIndex);
+            SelectMotionSlotInternal(motionSlotIndex, isAutoTransition: false);
         }
 
         /// <summary>
         /// Drives a same-scene motion switch from AutoTransitionController while manual Tab 0 input is locked,
         /// updating Tab 0's active motion button highlight and Animator smoothly in real time.
+        /// Blocked while an active Climax/Finish or Outburst sequence lock is held.
         /// </summary>
         public void SelectMotionSlotFromAutoTransition(int motionSlotIndex)
         {
-            SelectMotionSlotInternal(motionSlotIndex);
+            if (_sequenceControlLocked)
+                return;
+            SelectMotionSlotInternal(motionSlotIndex, isAutoTransition: true);
         }
 
-        private void SelectMotionSlotInternal(int motionSlotIndex)
+        private void SelectMotionSlotInternal(int motionSlotIndex, bool isAutoTransition)
         {
             if (_pendingBlackoutSceneIndex >= 0)
                 return;
@@ -417,6 +445,8 @@ namespace VRGame.UI
                     // Give immediate visual selection highlight on the clicked button while hips pull back
                     ActiveMotionSlotIndex = targetSlot;
                     RefreshMotionSelectionVisuals(scene.motions.Length);
+                    if (!_isInitializing)
+                        OnMotionSelectionTriggered?.Invoke(targetSlot, scene.motions[targetSlot], isAutoTransition);
 
                     kneel02.BeginWithdrawSwitchTransition(() =>
                     {
@@ -432,6 +462,8 @@ namespace VRGame.UI
             }
 
             ApplyMotionSelectionImmediate(targetSlot, smoothBlend: canPlayTransition);
+            if (!_isInitializing)
+                OnMotionSelectionTriggered?.Invoke(targetSlot, scene.motions[targetSlot], isAutoTransition);
         }
 
         private Kneel02PartnerController ResolveKneel02Controller()
@@ -494,6 +526,8 @@ namespace VRGame.UI
         /// </summary>
         public void SetBpmContinuous(float bpm, bool fromAutoTransition = false)
         {
+            if (_sequenceControlLocked)
+                return;
             if (IsManualControlLocked && !fromAutoTransition)
                 return;
 
@@ -504,6 +538,26 @@ namespace VRGame.UI
             else
             {
                 HandleBpmChanged(bpm);
+            }
+        }
+
+        /// <summary>
+        /// Authorized BPM override used by PlayableVoiceAndCountdownController (e.g., 8-second post-Cum 30 BPM
+        /// slowdown and restore) while manual/auto-transition controls remain locked.
+        /// </summary>
+        public void SetBpmFromSequence(float bpm)
+        {
+            _isApplyingSequenceBpm = true;
+            try
+            {
+                if (bpmGauge != null)
+                    bpmGauge.SetBpm(bpm, notify: true, snap: false);
+                else
+                    HandleBpmChanged(bpm);
+            }
+            finally
+            {
+                _isApplyingSequenceBpm = false;
             }
         }
 
@@ -708,8 +762,11 @@ namespace VRGame.UI
         /// </summary>
         public void ApplySavedTab0StateImmediate(int sceneIndex, int motionSlotIndex, float bpm)
         {
-            bool prevLocked = IsManualControlLocked;
-            IsManualControlLocked = false;
+            bool prevAutoLocked = _autoTransitionControlLocked;
+            bool prevSeqLocked = _sequenceControlLocked;
+            _isApplyingSavedState = true;
+            _autoTransitionControlLocked = false;
+            _sequenceControlLocked = false;
             try
             {
                 if (motionPoseBlender != null)
@@ -737,8 +794,11 @@ namespace VRGame.UI
             }
             finally
             {
-                if (prevLocked)
-                    SetManualControlLocked(true);
+                _isApplyingSavedState = false;
+                _autoTransitionControlLocked = prevAutoLocked;
+                _sequenceControlLocked = prevSeqLocked;
+                if (prevAutoLocked || prevSeqLocked)
+                    RefreshCombinedControlLockVisuals();
             }
         }
 

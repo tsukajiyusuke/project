@@ -240,6 +240,10 @@ namespace VRGame.UI
         public int VoiceVolumePercent { get; private set; } = DefaultVoiceVolume;
         public int SeVolumePercent { get; private set; } = DefaultSeVolume;
         public int EnvVolumePercent { get; private set; } = DefaultEnvVolume;
+        public float EffectiveVoiceVolume01 => Mathf.Clamp01((MainVolumePercent / 100f) * (VoiceVolumePercent / 100f));
+        public float EffectiveSeVolume01 => Mathf.Clamp01((MainVolumePercent / 100f) * (SeVolumePercent / 100f));
+        public event Action<float> OnEffectiveVoiceVolumeChanged;
+        public event Action<float> OnEffectiveSeVolumeChanged;
         public bool IsDeviceConnected { get; private set; }
         public bool IsDeviceRunning { get; private set; }
         public int DeviceDelayMs { get; private set; } = DefaultDeviceDelayMs;
@@ -504,31 +508,45 @@ namespace VRGame.UI
         }
 
         // =========================================================================
-        // 4. VOLUME SETTINGS (ボリューム設定 — Interactive UI Mock)
+        // 4. VOLUME SETTINGS (ボリューム設定 — Main x SE live-linked to Paizuri SE)
         // =========================================================================
 
         public void SetMainVolumePercent(int percent)
         {
             MainVolumePercent = Mathf.Clamp(percent, 0, 100);
             RefreshVolumeRowVisual(mainVolumeRow, MainVolumePercent);
+            NotifyEffectiveVoiceVolumeChanged();
+            NotifyEffectiveSeVolumeChanged();
         }
 
         public void SetVoiceVolumePercent(int percent)
         {
             VoiceVolumePercent = Mathf.Clamp(percent, 0, 100);
             RefreshVolumeRowVisual(voiceVolumeRow, VoiceVolumePercent);
+            NotifyEffectiveVoiceVolumeChanged();
         }
 
         public void SetSeVolumePercent(int percent)
         {
             SeVolumePercent = Mathf.Clamp(percent, 0, 100);
             RefreshVolumeRowVisual(seVolumeRow, SeVolumePercent);
+            NotifyEffectiveSeVolumeChanged();
         }
 
         public void SetEnvVolumePercent(int percent)
         {
             EnvVolumePercent = Mathf.Clamp(percent, 0, 100);
             RefreshVolumeRowVisual(envVolumeRow, EnvVolumePercent);
+        }
+
+        private void NotifyEffectiveVoiceVolumeChanged()
+        {
+            OnEffectiveVoiceVolumeChanged?.Invoke(EffectiveVoiceVolume01);
+        }
+
+        private void NotifyEffectiveSeVolumeChanged()
+        {
+            OnEffectiveSeVolumeChanged?.Invoke(EffectiveSeVolume01);
         }
 
         // =========================================================================
@@ -646,6 +664,8 @@ namespace VRGame.UI
             ApplyEyeGazeToCharacter(snapImmediate: !Application.isPlaying);
             ApplyBrightnessToScene();
             ApplyShaderQualityToScene();
+            NotifyEffectiveVoiceVolumeChanged();
+            NotifyEffectiveSeVolumeChanged();
         }
 
         private void AutoResolveSceneEnvironmentIfNeeded()

@@ -51,6 +51,8 @@ namespace VRGame.UI
         [SerializeField] private float panSensitivity = 0.0018f;
         [SerializeField] private float keyMoveSpeed = 1.4f;
         [SerializeField] private float zoomSensitivity = 0.0012f;
+        [Tooltip("Hold Spacebar for this duration (seconds) on PC to reset camera back to default viewpoint.")]
+        [Range(0.20f, 1.50f)] [SerializeField] private float spaceLongPressResetSec = 0.45f;
 
         private DesktopCameraMode _mode;
         private bool _hasFirstPersonPose;
@@ -67,8 +69,14 @@ namespace VRGame.UI
         private Vector3 _panOffset;
         private bool _initialized;
         private Behaviour[] _trackedPoseDrivers;
+        private float _spaceHoldElapsedSec;
+        private bool _spaceHoldResetFired;
 
         public DesktopCameraMode ActiveMode => _mode;
+        public float SpaceLongPressResetSec => spaceLongPressResetSec;
+        public int SpaceResetCount { get; private set; }
+        public Vector3 CurrentFirstPersonPosOffset => _fpPosOffset;
+        public float CurrentFirstPersonYawOffsetDeg => _fpYawOffsetDeg;
 
         private void Awake()
         {
@@ -143,25 +151,64 @@ namespace VRGame.UI
                 ApplyCameraTransform();
         }
 
+        public void ResetCameraToInitialPose()
+        {
+            if (_hasFirstPersonPose)
+            {
+                _mode = DesktopCameraMode.FirstPersonPartnerEye;
+                _fpYawOffsetDeg = 0f;
+                _fpPitchOffsetDeg = 0f;
+                _fpPosOffset = Vector3.zero;
+                _fpFov = defaultFirstPersonFov;
+                if (!XRSettings.isDeviceActive && targetCamera != null)
+                    ApplyCameraTransform();
+            }
+            else
+            {
+                ResetView();
+            }
+        }
+
+        public bool StepSpaceLongPress(bool isSpacePressed, float dt)
+        {
+            if (isSpacePressed)
+            {
+                _spaceHoldElapsedSec += Mathf.Max(0f, dt);
+                if (!_spaceHoldResetFired && _spaceHoldElapsedSec >= spaceLongPressResetSec)
+                {
+                    _spaceHoldResetFired = true;
+                    if (EventSystem.current != null && EventSystem.current.currentSelectedGameObject != null)
+                        EventSystem.current.SetSelectedGameObject(null);
+                    ResetCameraToInitialPose();
+                    SpaceResetCount++;
+                    return true;
+                }
+            }
+            else
+            {
+                _spaceHoldElapsedSec = 0f;
+                _spaceHoldResetFired = false;
+            }
+            return false;
+        }
+
+        public void SetFirstPersonOffsetsForTesting(float yawDeg, float pitchDeg, Vector3 posOffset)
+        {
+            _fpYawOffsetDeg = yawDeg;
+            _fpPitchOffsetDeg = pitchDeg;
+            _fpPosOffset = posOffset;
+        }
+
         private void HandleKeyboardPresets()
         {
             Keyboard kb = Keyboard.current;
             if (kb == null) return;
 
+            StepSpaceLongPress(kb.spaceKey.isPressed, Time.unscaledDeltaTime);
+
             if (kb.rKey.wasPressedThisFrame || kb.digit1Key.wasPressedThisFrame)
             {
-                if (_hasFirstPersonPose)
-                {
-                    _mode = DesktopCameraMode.FirstPersonPartnerEye;
-                    _fpYawOffsetDeg = 0f;
-                    _fpPitchOffsetDeg = 0f;
-                    _fpPosOffset = Vector3.zero;
-                    _fpFov = defaultFirstPersonFov;
-                }
-                else
-                {
-                    ResetView();
-                }
+                ResetCameraToInitialPose();
             }
             else if (kb.digit2Key.wasPressedThisFrame)
             {
