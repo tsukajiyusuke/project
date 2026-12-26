@@ -834,6 +834,9 @@ namespace VRGame.Editor.PipelineTools
                 }
                 skinnedMeshCount = allSmrs.Length;
 
+                // Apply canonical Milltina base face proportion BlendShapes
+                ApplyMilltinaBaseFaceBlendShapes(instance);
+
                 EnsureAssetFolderExists(Path.GetDirectoryName(basePrefabPath)?.Replace("\\", "/"));
                 PrefabUtility.SaveAsPrefabAsset(instance, basePrefabPath);
             }
@@ -1838,6 +1841,178 @@ namespace VRGame.Editor.PipelineTools
             catch (Exception ex)
             {
                 Debug.LogError("CHAR_TEX_COMPARE_ERROR: " + ex);
+                EditorApplication.Exit(1);
+            }
+        }
+
+        private static readonly (string Name, float Weight)[] MilltinaBaseFaceBlendShapes = new[]
+        {
+            ("eye_position_down", 100.0f),
+            ("eye_size_wide", 14.4f),
+            ("eye_size_top_wide", 15.0f),
+            ("mouth_\u03c9_1", 20.8f),
+            ("mouth_position_up", 32.5f),
+            ("option_contour_small", 100.0f),
+            ("option_morph_maru", 18.1f),
+            ("option_jaw_short", 100.0f),
+            ("option_face_up", 100.0f),
+            ("option_face_otona", 100.0f),
+            ("option_nose_down", 100.0f),
+        };
+
+        public static SkinnedMeshRenderer FindMilltinaFaceSmr(GameObject root)
+        {
+            if (root == null) return null;
+            foreach (var smr in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            {
+                if (smr != null && smr.sharedMesh != null && smr.sharedMesh.blendShapeCount > 500
+                    && (string.Equals(smr.gameObject.name, "Face", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(smr.gameObject.name, "Body", StringComparison.OrdinalIgnoreCase)))
+                {
+                    if (smr.sharedMesh.GetBlendShapeIndex("option_face_otona") >= 0)
+                        return smr;
+                }
+            }
+            return null;
+        }
+
+        public static int ApplyMilltinaBaseFaceBlendShapes(GameObject root)
+        {
+            var faceSmr = FindMilltinaFaceSmr(root);
+            if (faceSmr == null || faceSmr.sharedMesh == null)
+                throw new InvalidOperationException($"Milltina Face SkinnedMeshRenderer not found under '{root?.name}'.");
+
+            int applied = 0;
+            foreach (var entry in MilltinaBaseFaceBlendShapes)
+            {
+                int idx = faceSmr.sharedMesh.GetBlendShapeIndex(entry.Name);
+                if (idx < 0)
+                    throw new InvalidOperationException($"BlendShape '{entry.Name}' not found on '{faceSmr.name}'.");
+                faceSmr.SetBlendShapeWeight(idx, entry.Weight);
+                applied++;
+            }
+            return applied;
+        }
+
+        /// <summary>
+        /// Applies canonical base face BlendShapes cleanly to Milltina_Base.prefab and verifies inheritance
+        /// across all 3 body variants, MilltinaPlayableScene, and CharacterFaceExpressionController modes.
+        /// </summary>
+        public static void ApplyMilltinaBaseFaceBlendShapesBatch()
+        {
+            try
+            {
+                const string basePrefabPath = DefaultMilltinaOutputDir + "/Milltina_Base.prefab";
+                string[] variantPaths = new[]
+                {
+                    basePrefabPath,
+                    DefaultMilltinaOutputDir + "/Milltina_NoBra_Big100_Cow0.prefab",
+                    DefaultMilltinaOutputDir + "/Milltina_NoBra_Big100_Cow100.prefab",
+                    DefaultMilltinaOutputDir + "/Milltina_NoBra_Big100_Cow100_PlusXL.prefab",
+                };
+
+                // 1. Apply exact 11 base face BlendShapes cleanly to Milltina_Base.prefab
+                GameObject contents = PrefabUtility.LoadPrefabContents(basePrefabPath);
+                int appliedCount;
+                try
+                {
+                    appliedCount = ApplyMilltinaBaseFaceBlendShapes(contents);
+                    PrefabUtility.SaveAsPrefabAsset(contents, basePrefabPath);
+                }
+                finally
+                {
+                    PrefabUtility.UnloadPrefabContents(contents);
+                }
+                AssetDatabase.SaveAssets();
+                AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+
+                // 2. Verify inheritance on Base + all 3 body variant prefabs
+                float maxPrefabErr = 0f;
+                int prefabsVerified = 0;
+                foreach (string vp in variantPaths)
+                {
+                    var pf = AssetDatabase.LoadAssetAtPath<GameObject>(vp);
+                    if (pf == null) throw new InvalidOperationException($"Prefab missing: {vp}");
+                    var inst = (GameObject)PrefabUtility.InstantiatePrefab(pf);
+                    try
+                    {
+                        var smr = FindMilltinaFaceSmr(inst);
+                        if (smr == null) throw new InvalidOperationException($"Face SMR missing on {vp}");
+                        foreach (var e in MilltinaBaseFaceBlendShapes)
+                        {
+                            int idx = smr.sharedMesh.GetBlendShapeIndex(e.Name);
+                            float got = smr.GetBlendShapeWeight(idx);
+                            maxPrefabErr = Mathf.Max(maxPrefabErr, Mathf.Abs(got - e.Weight));
+                        }
+                        prefabsVerified++;
+                    }
+                    finally
+                    {
+                        UnityEngine.Object.DestroyImmediate(inst);
+                    }
+                }
+
+                // 3. Verify MilltinaPlayableScene + zero overwrite across CharacterFaceExpressionController modes
+                EditorSceneManager.OpenScene("Assets/Scenes/MilltinaPlayableScene.unity", OpenSceneMode.Single);
+                var exprCtrl = UnityEngine.Object.FindFirstObjectByType<VRGame.Lipsync.CharacterFaceExpressionController>(FindObjectsInactive.Include);
+                if (exprCtrl == null)
+                    throw new InvalidOperationException("CharacterFaceExpressionController not found in MilltinaPlayableScene.");
+
+                var sceneFace = FindMilltinaFaceSmr(exprCtrl.gameObject);
+                if (sceneFace == null)
+                    throw new InvalidOperationException("Face SMR not found under scene Milltina.");
+
+                float MeasureMaxErr(SkinnedMeshRenderer smr)
+                {
+                    float err = 0f;
+                    foreach (var e in MilltinaBaseFaceBlendShapes)
+                    {
+                        int idx = smr.sharedMesh.GetBlendShapeIndex(e.Name);
+                        err = Mathf.Max(err, Mathf.Abs(smr.GetBlendShapeWeight(idx) - e.Weight));
+                    }
+                    return err;
+                }
+
+                float sceneRestErr = MeasureMaxErr(sceneFace);
+                float maxExprErr = sceneRestErr;
+                exprCtrl.EnsureInitialized(forceRebuild: true);
+                exprCtrl.ResetAllManagedBlendShapes();
+                maxExprErr = Mathf.Max(maxExprErr, MeasureMaxErr(sceneFace));
+
+                foreach (var mode in new[] { VRGame.Lipsync.ExpressionSceneMode.Normal, VRGame.Lipsync.ExpressionSceneMode.NSeries })
+                {
+                    foreach (bool excited in new[] { false, true })
+                    {
+                        exprCtrl.SetSceneMode(mode, resetExcitedFlag: false);
+                        exprCtrl.SetExcitedFlag(excited);
+                        exprCtrl.SnapExpressionImmediate();
+                        maxExprErr = Mathf.Max(maxExprErr, MeasureMaxErr(sceneFace));
+                    }
+                }
+
+                bool ok = appliedCount == MilltinaBaseFaceBlendShapes.Length
+                    && prefabsVerified == variantPaths.Length
+                    && maxPrefabErr < 0.01f
+                    && maxExprErr < 0.01f;
+
+                string inv(float v) => v.ToString("F4", System.Globalization.CultureInfo.InvariantCulture);
+                string json = "{"
+                    + $"\"ok\":{(ok ? "true" : "false")},"
+                    + $"\"applied_shapes\":{appliedCount},"
+                    + $"\"prefabs_verified\":{prefabsVerified},"
+                    + $"\"max_prefab_err\":{inv(maxPrefabErr)},"
+                    + $"\"scene_rest_err\":{inv(sceneRestErr)},"
+                    + $"\"max_expr_drift\":{inv(maxExprErr)}"
+                    + "}";
+                Debug.Log("BASE_FACE_DIAG: " + json);
+                Debug.Log("RESULT_JSON:" + json);
+
+                if (!ok) EditorApplication.Exit(1);
+                EditorApplication.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("BASE_FACE_ERROR: " + ex);
                 EditorApplication.Exit(1);
             }
         }
