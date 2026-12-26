@@ -103,7 +103,9 @@ namespace VRGame.Editor.PipelineTools
                 var hudGo = new GameObject("ClimaxCountdownHud");
                 hud = hudGo.AddComponent<ClimaxCountdownHud>();
             }
-            hud.EditorBindReferences(mainCam, boldFont);
+            Material vrGraphicOverlayMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/UI/Materials/SettingsMenu_VrOverlayDefault.mat");
+            Material vrTmpOverlayMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/UI/Materials/NotoSansJP-Bold_SDF_VrOverlay.mat");
+            hud.EditorBindReferences(mainCam, boldFont, vrGraphicOverlayMat, vrTmpOverlayMat);
             EditorUtility.SetDirty(hud);
 
             var faceCtrl = characterGo.GetComponent<CharacterFaceExpressionController>()
@@ -618,11 +620,13 @@ namespace VRGame.Editor.PipelineTools
             // Step past 0.28s double-tap window -> enters CountdownClimax
             for (int i = 0; i < 8; i++) voiceCtrl.StepSimulation(0.05f, virtualPlayback: true);
             bool hudTopCenterOk = hud.IsTopCenterAnchored;
+            bool hudVrOverlayOk = hud.HasVrOverlayAlwaysOnTop;
             bool singleEnteredCountdownOk =
                 voiceCtrl.Phase == PlayableVoiceAndCountdownController.SequencePhase.CountdownClimax &&
                 menuCtrl.IsSequenceControlLocked &&
                 hud.IsVisible &&
                 hudTopCenterOk &&
+                hudVrOverlayOk &&
                 hud.CurrentDisplayedNumber == 10 &&
                 hud.CurrentFillAmount > 0.90f;
 
@@ -657,11 +661,11 @@ namespace VRGame.Editor.PipelineTools
                 if (voiceCtrl.Phase == PlayableVoiceAndCountdownController.SequencePhase.CumBeforeFinish)
                 {
                     hudVanishedAtZero = !hud.IsVisible && hud.CurrentFillAmount <= 0.001f;
-                    // Finish must start simultaneously with GPZ_Cum at t=0, while BPM stays pre-sequence (70 BPM) until GPZ_Cum ends
+                    // Cum starts at t=0 while Finish is delayed by 1.0s; BPM stays pre-sequence (70 BPM) until Cum ends
                     cumStartedAtZero =
                         voiceCtrl.CumPlayCount == 1 &&
-                        voiceCtrl.FinishPlayCount == 1 &&
-                        voiceCtrl.LastPlayedVoiceCategory == VoiceCategory.Finish &&
+                        voiceCtrl.FinishPlayCount == 0 &&
+                        voiceCtrl.HasPendingDelayedVoice &&
                         Mathf.Abs(menuCtrl.CurrentBpm - 70f) < 0.5f;
                     break;
                 }
@@ -672,7 +676,17 @@ namespace VRGame.Editor.PipelineTools
                 hudVanishedAtZero &&
                 cumStartedAtZero;
 
-            // Step through Cum -> PlayingFinish (must drop to 30 BPM & stay locked!)
+            // Verify Finish voice fires 1.0s after Cum SE (silent at 0.90s, fired by 1.05s)
+            for (int i = 0; i < 18; i++) voiceCtrl.StepSimulation(0.05f, virtualPlayback: true); // 0.90s
+            bool finishNotEarlyOk = voiceCtrl.FinishPlayCount == 0 && voiceCtrl.HasPendingDelayedVoice;
+            for (int i = 0; i < 3; i++) voiceCtrl.StepSimulation(0.05f, virtualPlayback: true); // 1.05s
+            bool finishDelayed1sOk =
+                finishNotEarlyOk &&
+                voiceCtrl.FinishPlayCount == 1 &&
+                !voiceCtrl.HasPendingDelayedVoice &&
+                voiceCtrl.LastPlayedVoiceCategory == VoiceCategory.Finish;
+
+            // Step through remaining Cum -> PlayingFinish (must drop to 30 BPM & stay locked!)
             bool finishStartedOk = false;
             bool slow30BpmDuringFinishOk = false;
             for (int i = 0; i < 120; i++) // up to 6s
@@ -680,7 +694,7 @@ namespace VRGame.Editor.PipelineTools
                 voiceCtrl.StepSimulation(0.05f, virtualPlayback: true);
                 if (voiceCtrl.Phase == PlayableVoiceAndCountdownController.SequencePhase.PlayingFinish)
                 {
-                    finishStartedOk = voiceCtrl.FinishPlayCount == 1 && voiceCtrl.LastPlayedVoiceCategory == VoiceCategory.Finish;
+                    finishStartedOk = finishDelayed1sOk && voiceCtrl.FinishPlayCount == 1 && voiceCtrl.LastPlayedVoiceCategory == VoiceCategory.Finish;
                     slow30BpmDuringFinishOk =
                         menuCtrl.IsSequenceControlLocked &&
                         Mathf.Abs(menuCtrl.CurrentBpm - 30f) < 0.1f &&
@@ -771,9 +785,19 @@ namespace VRGame.Editor.PipelineTools
                 menuCtrl.IsSequenceControlLocked &&
                 !hud.IsVisible &&
                 voiceCtrl.CumPlayCount == 1 &&
-                voiceCtrl.OutburstPlayCount == 1 &&
-                voiceCtrl.LastPlayedVoiceCategory == VoiceCategory.Outburst &&
+                voiceCtrl.OutburstPlayCount == 0 &&
+                voiceCtrl.HasPendingDelayedVoice &&
                 Mathf.Abs(menuCtrl.CurrentBpm - 70f) < 0.5f;
+
+            // Verify Outburst fires 1.0s after Cum SE (silent at 0.90s, fired by 1.05s)
+            for (int i = 0; i < 18; i++) voiceCtrl.StepSimulation(0.05f, virtualPlayback: true); // 0.90s
+            bool outburstNotEarlyOk = voiceCtrl.OutburstPlayCount == 0 && voiceCtrl.HasPendingDelayedVoice;
+            for (int i = 0; i < 3; i++) voiceCtrl.StepSimulation(0.05f, virtualPlayback: true); // 1.05s
+            bool outburstDelayed1sOk =
+                outburstNotEarlyOk &&
+                voiceCtrl.OutburstPlayCount == 1 &&
+                !voiceCtrl.HasPendingDelayedVoice &&
+                voiceCtrl.LastPlayedVoiceCategory == VoiceCategory.Outburst;
 
             bool outburstStartedOk = false;
             bool outburstSlow30Ok = false;
@@ -784,7 +808,7 @@ namespace VRGame.Editor.PipelineTools
                 voiceCtrl.StepSimulation(0.05f, virtualPlayback: true);
                 if (!outburstStartedOk && voiceCtrl.Phase == PlayableVoiceAndCountdownController.SequencePhase.PlayingOutburst)
                 {
-                    outburstStartedOk = voiceCtrl.OutburstPlayCount == 1 && voiceCtrl.LastPlayedVoiceCategory == VoiceCategory.Outburst && menuCtrl.IsSequenceControlLocked;
+                    outburstStartedOk = outburstDelayed1sOk && voiceCtrl.OutburstPlayCount == 1 && voiceCtrl.LastPlayedVoiceCategory == VoiceCategory.Outburst && menuCtrl.IsSequenceControlLocked;
                     outburstSlow30Ok = Mathf.Abs(menuCtrl.CurrentBpm - 30f) < 0.1f;
                 }
                 else if (outburstStartedOk)
@@ -854,11 +878,20 @@ namespace VRGame.Editor.PipelineTools
             voiceCtrl.ResetDiagnosticsAndState(deterministicSeed: 789);
             faceCtrl.StopVoice();
             voiceCtrl.TriggerDoublePressOutburst(virtualPlayback: true);
-            bool nSimultaneousOutburstOk =
+            bool nCumAtZeroOk =
                 voiceCtrl.CumPlayCount == 1 &&
-                voiceCtrl.OutburstPlayCount == 1 &&
-                voiceCtrl.LastPlayedVoiceCategory == VoiceCategory.N_Outburst &&
+                voiceCtrl.OutburstPlayCount == 0 &&
+                voiceCtrl.HasPendingDelayedVoice &&
                 Mathf.Abs(menuCtrl.CurrentBpm - 80f) < 0.5f;
+            for (int i = 0; i < 18; i++) voiceCtrl.StepSimulation(0.05f, virtualPlayback: true); // 0.90s
+            bool nOutburstNotEarlyOk = voiceCtrl.OutburstPlayCount == 0 && voiceCtrl.HasPendingDelayedVoice;
+            for (int i = 0; i < 3; i++) voiceCtrl.StepSimulation(0.05f, virtualPlayback: true); // 1.05s
+            bool nDelayedOutburstOk =
+                nCumAtZeroOk &&
+                nOutburstNotEarlyOk &&
+                voiceCtrl.OutburstPlayCount == 1 &&
+                !voiceCtrl.HasPendingDelayedVoice &&
+                voiceCtrl.LastPlayedVoiceCategory == VoiceCategory.N_Outburst;
             bool nOutburstOk = false;
             float nPostCumElapsed = 0f;
             bool nUnlockedToZeroBpmOk = false;
@@ -866,7 +899,7 @@ namespace VRGame.Editor.PipelineTools
             {
                 voiceCtrl.StepSimulation(0.05f, virtualPlayback: true);
                 if (!nOutburstOk && voiceCtrl.Phase == PlayableVoiceAndCountdownController.SequencePhase.PlayingOutburst)
-                    nOutburstOk = nSimultaneousOutburstOk && Mathf.Abs(menuCtrl.CurrentBpm - 30f) < 0.1f;
+                    nOutburstOk = nDelayedOutburstOk && Mathf.Abs(menuCtrl.CurrentBpm - 30f) < 0.1f;
                 else if (nOutburstOk)
                 {
                     nPostCumElapsed += 0.05f;
@@ -927,10 +960,10 @@ namespace VRGame.Editor.PipelineTools
 
             Debug.Log(
                 $"VOICE_SEQ_VERIFY_SUMMARY: ok={allVoiceSeqOk} assets={assetsOk}(cum={voiceCtrl.CumClipCount}) " +
-                $"voiceVolLink={voiceVolLinkOk} pcLeftGuard={pcLeftClickMenuGuardOk} topHud={hudTopCenterOk} spaceCamReset={spaceCamResetOk} " +
+                $"voiceVolLink={voiceVolLinkOk} pcLeftGuard={pcLeftClickMenuGuardOk} topHud={hudTopCenterOk} vrHudOverlay={hudVrOverlayOk} spaceCamReset={spaceCamResetOk} " +
                 $"changeAndNormal={changeAndNormalOk}(scNorm={sceneSwitchNormalChangeOk},scN={sceneSwitchNChangeOk}) " +
-                $"singlePress={singlePressNormalOk}(alignErr={Mathf.Abs(climaxStartAtRemaining - climaxDuration):F3}s,slow30={slow30BpmDuringFinishOk},unlockT={finishElapsedSec:F1}s,cont8s={continueFiredAt8sOk},cancel={continueCancelOnBpmOk}) " +
-                $"doublePress={doublePressNormalOk}(t={outburstPostCumElapsed:F1}s) nSeriesDouble={nSeriesDoubleOk}(t={nPostCumElapsed:F1}s)");
+                $"singlePress={singlePressNormalOk}(alignErr={Mathf.Abs(climaxStartAtRemaining - climaxDuration):F3}s,delay1s={finishDelayed1sOk},slow30={slow30BpmDuringFinishOk},unlockT={finishElapsedSec:F1}s,cont8s={continueFiredAt8sOk},cancel={continueCancelOnBpmOk}) " +
+                $"doublePress={doublePressNormalOk}(delay1s={outburstDelayed1sOk},t={outburstPostCumElapsed:F1}s) nSeriesDouble={nSeriesDoubleOk}(delay1s={nDelayedOutburstOk},t={nPostCumElapsed:F1}s)");
 
             return allVoiceSeqOk;
         }
@@ -957,6 +990,17 @@ namespace VRGame.Editor.PipelineTools
                 AudioClip[] cumClips = LoadAndConfigureClipsFromFolder(PaizuriCumAudioFolder, PaizuriCumClipNames, isLoop: false);
                 voiceCtrl.EditorAssignCumClips(cumClips);
                 EditorUtility.SetDirty(voiceCtrl);
+
+                var hud = UnityEngine.Object.FindFirstObjectByType<ClimaxCountdownHud>(FindObjectsInactive.Include);
+                if (hud != null)
+                {
+                    Camera mainCam = Camera.main ?? UnityEngine.Object.FindFirstObjectByType<Camera>(FindObjectsInactive.Include);
+                    TMP_FontAsset boldFont = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>("Assets/UI/Fonts/NotoSansJP-Bold SDF.asset");
+                    Material vrGraphicOverlayMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/UI/Materials/SettingsMenu_VrOverlayDefault.mat");
+                    Material vrTmpOverlayMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/UI/Materials/NotoSansJP-Bold_SDF_VrOverlay.mat");
+                    hud.EditorBindReferences(mainCam, boldFont, vrGraphicOverlayMat, vrTmpOverlayMat);
+                    EditorUtility.SetDirty(hud);
+                }
 
                 UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(scene);
                 if (!UnityEditor.SceneManagement.EditorSceneManager.SaveScene(scene, DefaultPlayableScenePath))

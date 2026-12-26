@@ -75,6 +75,8 @@ namespace VRProject.Playable
         [Min(1f)] [SerializeField] private float normalIntervalMinSec = 20f;
         [Min(1f)] [SerializeField] private float normalIntervalMaxSec = 80f;
         [Min(1f)] [SerializeField] private float climaxCountdownSec = 10f;
+        [Tooltip("Delay (seconds) after Cum SE starts before Finish / N_Finish or Outburst / N_Outburst voice plays.")]
+        [Range(0f, 5f)] [SerializeField] private float postCumVoiceDelaySec = 1.0f;
         [Tooltip("Target BPM during the post-Cum slowdown window (both single-press and double-press).")]
         [Range(5f, 140f)] [SerializeField] private float postCumSlowBpm = 30f;
         [Tooltip("Duration (seconds) of the 30 BPM slowdown after GPZ_Cum finishes playing.")]
@@ -101,6 +103,10 @@ namespace VRProject.Playable
         private VoiceClipEntry _scheduledClimaxEntry;
         private bool _climaxVoiceStarted;
         private float _cumRemainingSec;
+        private bool _pendingDelayedVoiceActive;
+        private float _pendingDelayedVoiceRemainingSec;
+        private VoiceCategory _pendingDelayedVoiceCategory = VoiceCategory.Finish;
+        private bool _pendingDelayedVoiceIsOutburst;
         private float _postCumSlowRemainingSec;
         private float _savedPreSequenceBpm = 70f;
         private bool _hasSavedPreSequenceBpm;
@@ -131,6 +137,8 @@ namespace VRProject.Playable
             _phase == SequencePhase.CumBeforeOutburst ||
             _phase == SequencePhase.PlayingOutburst;
         public float CountdownRemainingSec => _phase == SequencePhase.CountdownClimax ? _climaxCountdownRemainingSec : 0f;
+        public float PostCumVoiceDelaySec => postCumVoiceDelaySec;
+        public bool HasPendingDelayedVoice => _pendingDelayedVoiceActive;
         public float PostCumSlowRemainingSec => _postCumSlowRemainingSec;
         public float NormalIntervalRemainingSec => _normalCountdownSec;
         public float ScheduledClimaxTriggerAtRemainingSec => _climaxVoiceStartAtRemainingSec;
@@ -381,8 +389,7 @@ namespace VRProject.Playable
 
             StartCumAudio(virtualPlayback);
             VoiceCategory outburstCat = IsNSeriesActive() ? VoiceCategory.N_Outburst : VoiceCategory.Outburst;
-            if (PlayCategoryVoice(outburstCat, virtualPlayback))
-                OutburstPlayCount++;
+            ScheduleDelayedPostCumVoice(outburstCat, isOutburst: true, virtualPlayback: virtualPlayback);
             _phase = SequencePhase.CumBeforeOutburst;
             return true;
         }
@@ -431,17 +438,19 @@ namespace VRProject.Playable
                     break;
 
                 case SequencePhase.CumBeforeFinish:
+                    StepPendingDelayedVoice(dt, virtualPlayback || _virtualPlaybackMode);
                     if (HasCumFinished(dt, virtualPlayback))
                     {
                         BeginPostCumSlowdown();
-                        // Finish started simultaneously with GPZ_Cum; enter PlayingFinish to wait for both Finish & 8s 30 BPM slowdown
+                        // Finish starts postCumVoiceDelaySec (1.0s) after Cum SE; enter PlayingFinish to wait for both Finish & 8s 30 BPM slowdown
                         _phase = SequencePhase.PlayingFinish;
                     }
                     break;
 
                 case SequencePhase.PlayingFinish:
+                    StepPendingDelayedVoice(dt, virtualPlayback || _virtualPlaybackMode);
                     StepPostCumSlowdown(dt);
-                    if (_voiceGraceAfterPlaySec <= 0f && !IsFaceSpeaking() && _postCumSlowRemainingSec <= 0f)
+                    if (!_pendingDelayedVoiceActive && _voiceGraceAfterPlaySec <= 0f && !IsFaceSpeaking() && _postCumSlowRemainingSec <= 0f)
                     {
                         FinishClimaxSequenceAndUnlock();
                     }
@@ -473,17 +482,19 @@ namespace VRProject.Playable
                     break;
 
                 case SequencePhase.CumBeforeOutburst:
+                    StepPendingDelayedVoice(dt, virtualPlayback || _virtualPlaybackMode);
                     if (HasCumFinished(dt, virtualPlayback))
                     {
                         BeginPostCumSlowdown();
-                        // Outburst/N_Outburst started simultaneously with GPZ_Cum; wait for both voice & 8s 30 BPM slowdown
+                        // Outburst/N_Outburst starts postCumVoiceDelaySec (1.0s) after Cum SE; wait for both voice & 8s 30 BPM slowdown
                         _phase = SequencePhase.PlayingOutburst;
                     }
                     break;
 
                 case SequencePhase.PlayingOutburst:
+                    StepPendingDelayedVoice(dt, virtualPlayback || _virtualPlaybackMode);
                     StepPostCumSlowdown(dt);
-                    if (_voiceGraceAfterPlaySec <= 0f && !IsFaceSpeaking() && _postCumSlowRemainingSec <= 0f)
+                    if (!_pendingDelayedVoiceActive && _voiceGraceAfterPlaySec <= 0f && !IsFaceSpeaking() && _postCumSlowRemainingSec <= 0f)
                     {
                         FinishOutburstSequenceAndUnlock();
                     }
@@ -532,9 +543,47 @@ namespace VRProject.Playable
             bool vMode = virtualPlayback || _virtualPlaybackMode;
             StartCumAudio(vMode);
             VoiceCategory finishCat = IsNSeriesActive() ? VoiceCategory.N_Finish : VoiceCategory.Finish;
-            if (PlayCategoryVoice(finishCat, vMode))
-                FinishPlayCount++;
+            ScheduleDelayedPostCumVoice(finishCat, isOutburst: false, virtualPlayback: vMode);
             _phase = SequencePhase.CumBeforeFinish;
+        }
+
+        private void ScheduleDelayedPostCumVoice(VoiceCategory category, bool isOutburst, bool virtualPlayback)
+        {
+            float delay = Mathf.Max(0f, postCumVoiceDelaySec);
+            if (delay <= 0.0001f)
+            {
+                _pendingDelayedVoiceActive = false;
+                _pendingDelayedVoiceRemainingSec = 0f;
+                if (PlayCategoryVoice(category, virtualPlayback))
+                {
+                    if (isOutburst) OutburstPlayCount++;
+                    else FinishPlayCount++;
+                }
+                return;
+            }
+
+            _pendingDelayedVoiceActive = true;
+            _pendingDelayedVoiceRemainingSec = delay;
+            _pendingDelayedVoiceCategory = category;
+            _pendingDelayedVoiceIsOutburst = isOutburst;
+        }
+
+        private void StepPendingDelayedVoice(float dt, bool virtualPlayback)
+        {
+            if (!_pendingDelayedVoiceActive)
+                return;
+
+            _pendingDelayedVoiceRemainingSec -= dt;
+            if (_pendingDelayedVoiceRemainingSec <= 0.0001f)
+            {
+                _pendingDelayedVoiceActive = false;
+                _pendingDelayedVoiceRemainingSec = 0f;
+                if (PlayCategoryVoice(_pendingDelayedVoiceCategory, virtualPlayback))
+                {
+                    if (_pendingDelayedVoiceIsOutburst) OutburstPlayCount++;
+                    else FinishPlayCount++;
+                }
+            }
         }
 
         private void StartScheduledClimaxVoice()
@@ -618,6 +667,8 @@ namespace VRProject.Playable
             _climaxVoiceStarted = false;
             _scheduledClimaxEntry = null;
             _cumRemainingSec = 0f;
+            _pendingDelayedVoiceActive = false;
+            _pendingDelayedVoiceRemainingSec = 0f;
             _postCumSlowRemainingSec = 0f;
             _continueDelayRemainingSec = 0f;
 

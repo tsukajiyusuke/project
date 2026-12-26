@@ -570,6 +570,101 @@ namespace VRGame.SoftBody
             _hasPrevKinematics = false;
         }
 
+        /// <summary>
+        /// Re-synchronizes managed VRMSpringBone components and cached chain bone arrays after
+        /// runtime spring splitting/restoration (e.g. SupineSpringBoneFloorGuard Attach/Detach),
+        /// preserving original baseline parameters for pre-existing components.
+        /// </summary>
+        public void RefreshSpringChains(bool forceSetup = true)
+        {
+            if (!_captured)
+                return;
+
+            var prevByComp = new Dictionary<VRMSpringBone, ManagedSpring>(_springs.Count);
+            for (int i = 0; i < _springs.Count; i++)
+            {
+                ManagedSpring ms = _springs[i];
+                if (ms != null && ms.component != null)
+                    prevByComp[ms.component] = ms;
+            }
+
+            _springs.Clear();
+            int hairCount = 0;
+            VRMSpringBone[] all = GetComponentsInChildren<VRMSpringBone>(true);
+            for (int i = 0; i < all.Length; i++)
+            {
+                VRMSpringBone sp = all[i];
+                if (sp == null) continue;
+
+                var boneList = new List<Transform>(16);
+                bool isBreast = false;
+                if (sp.RootBones != null)
+                {
+                    for (int r = 0; r < sp.RootBones.Count; r++)
+                    {
+                        Transform root = sp.RootBones[r];
+                        if (root == null) continue;
+                        if (root.name.IndexOf("Breast", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                            isBreast = true;
+                        CollectChainRecursive(root, boneList);
+                    }
+                }
+
+                string cmt = sp.m_comment ?? string.Empty;
+                bool isKiriha = !isBreast && cmt.IndexOf("Kiriha", System.StringComparison.OrdinalIgnoreCase) >= 0;
+                bool isKirihaBackTail = isKiriha &&
+                    (cmt.IndexOf("Back", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     cmt.IndexOf("Tail", System.StringComparison.OrdinalIgnoreCase) >= 0);
+                bool isKirihaSide = isKiriha && !isKirihaBackTail &&
+                    cmt.IndexOf("Side", System.StringComparison.OrdinalIgnoreCase) >= 0 &&
+                    cmt.IndexOf("SideSub", System.StringComparison.OrdinalIgnoreCase) < 0;
+                bool isDefaultTwinTails = !isBreast && !isKiriha &&
+                    cmt.IndexOf("Hair_TwinTails", System.StringComparison.OrdinalIgnoreCase) >= 0;
+
+                ManagedSpring ms;
+                if (prevByComp.TryGetValue(sp, out ManagedSpring existing))
+                {
+                    ms = existing;
+                    ms.chainBones = boneList.ToArray();
+                    ms.prevLocalRots = new Quaternion[boneList.Count];
+                    ms.currLocalRots = new Quaternion[boneList.Count];
+                    ms.hasSnapshots = false;
+                }
+                else
+                {
+                    ms = new ManagedSpring
+                    {
+                        component = sp,
+                        originalType = sp.m_updateType,
+                        originalDrag = sp.m_dragForce,
+                        originalStiffness = sp.m_stiffnessForce,
+                        originalGravityPower = sp.m_gravityPower,
+                        originalGravityDir = sp.m_gravityDir,
+                        isBreastProxy = isBreast,
+                        isKirihaBackOrTail = isKirihaBackTail,
+                        isKirihaSide = isKirihaSide,
+                        isDefaultTwinTails = isDefaultTwinTails,
+                        chainBones = boneList.ToArray(),
+                        prevLocalRots = new Quaternion[boneList.Count],
+                        currLocalRots = new Quaternion[boneList.Count],
+                        hasSnapshots = false
+                    };
+                }
+
+                sp.m_updateType = VRMSpringBone.SpringBoneUpdateType.Manual;
+                if (forceSetup && sp.isActiveAndEnabled)
+                    sp.Setup(force: true);
+
+                if (!isBreast) hairCount += boneList.Count;
+                _springs.Add(ms);
+            }
+
+            ManagedHairBoneCount = hairCount;
+            _stationaryElapsedSec = 0f;
+            StationaryBlend01 = 0f;
+            _hasPrevKinematics = false;
+        }
+
         private static void CollectChainRecursive(Transform t, List<Transform> dest)
         {
             if (t == null) return;
