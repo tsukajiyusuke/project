@@ -281,6 +281,18 @@ namespace VRGame.SoftBody
         private float _extUndersidePlateRadM = 0.24f;
         private bool _extUndersideOverrideHands;
 
+        private bool _extHeightMapMirrorEnabled;
+        private PartnerHeightMapAsset _extHeightMapAsset;
+        private Matrix4x4 _extHeightMapW2L = Matrix4x4.identity;
+        private Matrix4x4 _extHeightMapL2W = Matrix4x4.identity;
+        private int _extHeightMapFrame0;
+        private int _extHeightMapFrame1;
+        private float _extHeightMapFrameFrac;
+        private float _extHeightMapSoftM = 0.002f;
+        private float _extHeightMapMaxSpreadM = 0.012f;
+        private float _extHeightMapSpreadGain = 0.28f;
+        private float _extHeightMapNormalBlend = 0.65f;
+
         public void SetExternalUndersideSquishMirror(
             bool enabled,
             float planeY = 0.20f,
@@ -292,6 +304,11 @@ namespace VRGame.SoftBody
             bool overrideHandSquish = true)
         {
             _extUndersideSquishEnabled = enabled;
+            if (enabled)
+            {
+                _extHeightMapMirrorEnabled = false;
+                _extHeightMapAsset = null;
+            }
             _extUndersidePlaneY = planeY;
             _extUndersideStrength = Mathf.Clamp01(strength);
             _extUndersideSquishMaxM = Mathf.Clamp(squishMaxMeters, 0.010f, 0.080f);
@@ -299,6 +316,71 @@ namespace VRGame.SoftBody
             _extUndersideSpreadBulge = Mathf.Clamp01(spreadBulge);
             _extUndersidePlateRadM = Mathf.Clamp(plateRadiusMeters, 0.08f, 0.35f);
             _extUndersideOverrideHands = enabled && overrideHandSquish;
+        }
+
+        public void SetExternalHeightMapMirror(
+            PartnerHeightMapAsset asset,
+            Matrix4x4 worldToLocal,
+            Matrix4x4 localToWorld,
+            int frame0 = 0,
+            int frame1 = 0,
+            float frameFrac = 0f,
+            float softnessMeters = 0.002f,
+            float maxSpreadMeters = 0.012f,
+            float spreadGain = 0.28f,
+            float normalBlend = 0.65f)
+        {
+            bool valid = asset != null && asset.IsValid;
+            _extHeightMapMirrorEnabled = valid;
+            _extHeightMapAsset = valid ? asset : null;
+            if (valid)
+            {
+                _extUndersideSquishEnabled = false;
+                _extUndersideOverrideHands = false;
+            }
+            _extHeightMapW2L = worldToLocal;
+            _extHeightMapL2W = localToWorld;
+            _extHeightMapFrame0 = frame0;
+            _extHeightMapFrame1 = frame1;
+            _extHeightMapFrameFrac = Mathf.Clamp01(frameFrac);
+            _extHeightMapSoftM = Mathf.Clamp(softnessMeters, 0.001f, 0.020f);
+            _extHeightMapMaxSpreadM = Mathf.Clamp(maxSpreadMeters, 0.0f, 0.025f);
+            _extHeightMapSpreadGain = Mathf.Clamp(spreadGain, 0.0f, 0.60f);
+            _extHeightMapNormalBlend = Mathf.Clamp01(normalBlend);
+        }
+
+        public void ClearExternalHeightMapMirror()
+        {
+            _extHeightMapMirrorEnabled = false;
+            _extHeightMapAsset = null;
+            ClearLapScopedClippingGuards();
+        }
+
+        // Strictly scoped stateless adjustments set ONLY by SeizaSupinePartnerController:
+        //   - _lapHandSocketLiftM: PlusXL M3/M5 ONLY (static breast-local socket lift along _surfPtsLocal -> 0.000mm jitter!)
+        //   - _lapM7ElbowAbdomenGuardActive: Cow100/Cow0 M7 ONLY (constant armpit opening + forearm angle; zero range/sync change)
+        //   - _lapM7PlusXLArmBreastGuardActive: PlusXL M7 ONLY (constant outward flank offset matching Cow100/Cow0 press depth)
+        private float _lapHandSocketLiftM;
+        private bool _lapM7ElbowAbdomenGuardActive;
+        private bool _lapM7PlusXLArmBreastGuardActive;
+
+        // Cached static lifted breast-local socket (recomputed O(1) only when lift value or socket calibration changes)
+        private float _cachedLiftValL = -1f, _cachedLiftValR = -1f;
+        private Vector3 _cachedLiftBaseL, _cachedLiftBaseR;
+        private Vector3 _cachedLiftPosL, _cachedLiftNrmL, _cachedLiftPosR, _cachedLiftNrmR;
+
+        public void SetLapScopedClippingGuards(float handSocketLiftMeters, bool m7ElbowAbdomenGuard, bool m7PlusXLArmBreastGuard)
+        {
+            _lapHandSocketLiftM = Mathf.Clamp(handSocketLiftMeters, 0f, 0.08f);
+            _lapM7ElbowAbdomenGuardActive = m7ElbowAbdomenGuard;
+            _lapM7PlusXLArmBreastGuardActive = m7PlusXLArmBreastGuard;
+        }
+
+        public void ClearLapScopedClippingGuards()
+        {
+            _lapHandSocketLiftM = 0f;
+            _lapM7ElbowAbdomenGuardActive = false;
+            _lapM7PlusXLArmBreastGuardActive = false;
         }
 
         public void ClearExternalUndersideSquishMirror()
@@ -447,10 +529,30 @@ namespace VRGame.SoftBody
             _lateralSqueezeExtraPressM = 0f;
         }
 
-        public bool HasExternalUndersideSquishMirror => _extUndersideSquishEnabled;
+        public bool HasExternalUndersideSquishMirror => _extUndersideSquishEnabled || _extHeightMapMirrorEnabled;
 
         public void ApplyExternalUndersideSquishToPoint(Vector3 planeOriginW, ref Vector3 pW, ref Vector3 nW, float normalBlendScale = 1f)
         {
+            if (_extHeightMapMirrorEnabled && _extHeightMapAsset != null && _extHeightMapAsset.IsValid)
+            {
+                pW = GPZOpenXRContactBridge.EvaluateHeightMapSquishWorld(
+                    pW,
+                    ref nW,
+                    _extHeightMapAsset,
+                    _extHeightMapW2L,
+                    _extHeightMapL2W,
+                    _extHeightMapFrame0,
+                    _extHeightMapFrame1,
+                    _extHeightMapFrameFrac,
+                    _extHeightMapSoftM,
+                    _extHeightMapMaxSpreadM,
+                    _extHeightMapSpreadGain,
+                    _extHeightMapNormalBlend,
+                    normalBlendScale,
+                    planeOriginW.x,
+                    out _);
+                return;
+            }
             if (!_extUndersideSquishEnabled) return;
             float fall = Mathf.Max(_extUndersideFalloffM, 0f);
             float over = _extUndersidePlaneY - pW.y;
@@ -590,6 +692,7 @@ namespace VRGame.SoftBody
             ClearForearmCradleSupinePartnerMode();
             ClearExternalBreastGatherOverride();
             ClearExternalUndersideSquishMirror();
+            ClearExternalHeightMapMirror();
             ClearJointAngleOverrides();
         }
 
@@ -4115,6 +4218,20 @@ namespace VRGame.SoftBody
                 ref float smoothedFlex01, ref bool hasTraj, ref Vector3 smoothElC, ref Vector3 smoothWrC, ref Vector3 prevRawWrC)
             {
                 if (upperArm == null || lowerArm == null || hand == null) return;
+                // Lap M7 ONLY: constant chest-local shoulder brace (zero dynamic lag) applied BEFORE reading uaC
+                // so EnforceMinElbowBendReach & 2-bone IK keep the exact original arm bend triangle & natural ~10 deg front angle!
+                if ((_lapM7ElbowAbdomenGuardActive || _lapM7PlusXLArmBreastGuardActive) &&
+                    !_lateralSqueezePartnerGuardEnabled && shoulder != null && w > 1e-4f)
+                {
+                    float braceUpM = _lapM7ElbowAbdomenGuardActive ? 0.029f : 0.024f;
+                    Vector3 curClav = upperArm.position - shoulder.position;
+                    float clavLen = curClav.magnitude;
+                    if (clavLen > 1e-4f)
+                    {
+                        Vector3 desClav = (curClav + _chest.up * (braceUpM * w)).normalized;
+                        shoulder.rotation = Quaternion.FromToRotation(curClav / clavLen, desClav) * shoulder.rotation;
+                    }
+                }
                 Vector3 uaC = _chest.InverseTransformPoint(upperArm.position);
                 Vector3 elC = _chest.InverseTransformPoint(lowerArm.position);
                 Vector3 wrC = _chest.InverseTransformPoint(hand.position);
@@ -4123,9 +4240,13 @@ namespace VRGame.SoftBody
                 float len1C = Mathf.Max(0.12f, Vector3.Distance(uaC, elC));
                 float len2C = Mathf.Max(0.12f, Vector3.Distance(elC, wrC));
                 // Law of Cosines minimum shoulder-to-wrist distance:
-                //   - Lap M7 (!partnerGuard): keeps exact approved 42 deg floor (bit-identical!)
-                //   - Kneel M6 (partnerGuard): uses 24 deg singularity guard (~85mm >> 15mm minReach) so arms stay at original clip height!
-                float cosMinBend = _lateralSqueezePartnerGuardEnabled ? 0.9135455f : 0.7431448f;
+                //   - Kneel M6 (partnerGuard): 24 deg singularity guard (~85mm)
+                //   - Lap M7 Cow100/Cow0 (_lapM7ElbowAbdomenGuardActive ONLY): 33 deg floor (safely >= 30 deg gate; prevents
+                //     EnforceMinElbowBendReach from clamping wrists downward during peak upstroke -> corrY(br,arm) = +0.98!)
+                //   - All other motions: 42 deg floor (100% bit-identical!)
+                float cosMinBend = _lateralSqueezePartnerGuardEnabled
+                    ? 0.9135455f
+                    : (_lapM7ElbowAbdomenGuardActive ? 0.8386706f : 0.7431448f);
                 float minBendReachSq = Mathf.Max(0.0068f, len1C * len1C + len2C * len2C - 2f * len1C * len2C * cosMinBend);
                 void EnforceMinElbowBendReach(ref Vector3 tElC, ref Vector3 tWrC, float headroomY = 0f)
                 {
@@ -4161,6 +4282,12 @@ namespace VRGame.SoftBody
                     ? Mathf.Lerp(0.0335f, 0.0242f, _lateralSqueezePumpPhase01)
                     : 0.0175f);
                 float effOutAbsX = Mathf.Max(minEffFloor, Mathf.Abs(restOutC.x) - flankInwardShift);
+                // Lap M7 ONLY: constant chest-local outward/inward flank offset
+                if (!_lateralSqueezePartnerGuardEnabled)
+                {
+                    if (_lapM7PlusXLArmBreastGuardActive) effOutAbsX += 0.011f;
+                    else if (_lapM7ElbowAbdomenGuardActive) effOutAbsX -= 0.009f;
+                }
                 Vector3 effOutC = new Vector3(outSign * effOutAbsX, restOutC.y, restOutC.z);
 
                 float armSkinRad = 0.0205f;
@@ -4230,6 +4357,13 @@ namespace VRGame.SoftBody
                     : 0f;
                 tgtElC.y += pumpArmDy * 0.90f;
                 tgtWrC.y += pumpArmDy;
+
+                // Lap PlusXL M7 ONLY: align frontal forearm angle cleanly to ~10 deg outward from ground vertical
+                if (!_lateralSqueezePartnerGuardEnabled && _lapM7PlusXLArmBreastGuardActive)
+                {
+                    tgtElC.x -= outSign * 0.006f;
+                    tgtWrC.x += outSign * 0.008f;
+                }
 
                 // Lightweight Chest-local C1 trajectory filter (tau=24ms; snaps on state entry or phase jump >30mm -> zero bleed!)
                 float dt = Mathf.Clamp(_lastStepDt, 1e-4f, 0.05f);
@@ -4601,6 +4735,67 @@ namespace VRGame.SoftBody
             out Vector3 liveSkinWorld,
             out Vector3 liveNormalWorld)
         {
+            // Strictly scoped static breast-local socket elevation shift (PlusXL M3 & M5 ONLY via _lapHandSocketLiftM):
+            // Re-anchors the constant socket position slightly higher up along the static breast-bone-local mesh surface
+            // (_surfPtsLocalL/R), guaranteeing 0.000mm per-frame jitter and 100% skin flushness!
+            if (_lapHandSocketLiftM > 1e-4f)
+            {
+                Vector3[] staticPts = isLeft ? _surfPtsLocalL : _surfPtsLocalR;
+                Vector3[] staticNrms = isLeft ? _surfNrmsLocalL : _surfNrmsLocalR;
+                if (staticPts != null && staticNrms != null && staticPts.Length > 0 && staticPts.Length == staticNrms.Length)
+                {
+                    ref float cVal = ref (isLeft ? ref _cachedLiftValL : ref _cachedLiftValR);
+                    ref Vector3 cBase = ref (isLeft ? ref _cachedLiftBaseL : ref _cachedLiftBaseR);
+                    ref Vector3 cPos = ref (isLeft ? ref _cachedLiftPosL : ref _cachedLiftPosR);
+                    ref Vector3 cNrm = ref (isLeft ? ref _cachedLiftNrmL : ref _cachedLiftNrmR);
+                    if (Mathf.Abs(cVal - _lapHandSocketLiftM) > 1e-5f || (cBase - socketPosLocal).sqrMagnitude > 1e-8f)
+                    {
+                        Vector3 upB = breastBone.InverseTransformDirection(_chest != null ? _chest.up : Vector3.up).normalized;
+                        Vector3 qL = socketPosLocal + upB * _lapHandSocketLiftM;
+                        Vector3 mndL = isLeft ? _moundCenterLocalL : _moundCenterLocalR;
+                        Vector3 outAxisB = breastBone.InverseTransformDirection(_chest != null ? (_chest.right * outSign) : (Vector3.right * outSign)).normalized;
+                        const float inv2S2 = 1f / (2f * 0.018f * 0.018f);
+                        Vector3 accP = Vector3.zero, accN = Vector3.zero;
+                        float wSum = 0f;
+                        int bestIdx = -1;
+                        float bestD2 = float.MaxValue;
+                        for (int i = 0; i < staticPts.Length; i++)
+                        {
+                            Vector3 sp = staticPts[i];
+                            if (Vector3.Dot(sp - mndL, outAxisB) < -0.010f) continue;
+                            float d2 = (sp - qL).sqrMagnitude;
+                            if (d2 < bestD2) { bestD2 = d2; bestIdx = i; }
+                            if (d2 <= 0.045f * 0.045f)
+                            {
+                                float gw = Mathf.Exp(-d2 * inv2S2);
+                                accP += sp * gw;
+                                accN += staticNrms[i] * gw;
+                                wSum += gw;
+                            }
+                        }
+                        if (wSum > 1e-5f)
+                        {
+                            cPos = accP / wSum;
+                            cNrm = accN.sqrMagnitude > 1e-6f ? accN.normalized : socketNormalLocal;
+                        }
+                        else if (bestIdx >= 0)
+                        {
+                            cPos = staticPts[bestIdx];
+                            cNrm = staticNrms[bestIdx];
+                        }
+                        else
+                        {
+                            cPos = socketPosLocal;
+                            cNrm = socketNormalLocal;
+                        }
+                        cVal = _lapHandSocketLiftM;
+                        cBase = socketPosLocal;
+                    }
+                    socketPosLocal = cPos;
+                    socketNormalLocal = cNrm;
+                }
+            }
+
             Matrix4x4 breastL2W = breastBone.localToWorldMatrix;
             Matrix4x4 breastInvT = breastBone.worldToLocalMatrix.transpose;
             liveSkinWorld = breastL2W.MultiplyPoint3x4(socketPosLocal);
@@ -4625,19 +4820,21 @@ namespace VRGame.SoftBody
                 int nPts = (srcN + strideS - 1) / strideS;
                 liveSurfPts = new Vector3[nPts];
                 liveSurfNrms = new Vector3[nPts];
+                bool hmFastActive = _extHeightMapMirrorEnabled && _extHeightMapAsset != null && _extHeightMapAsset.IsValid;
+                float hmFastMaxY = hmFastActive ? (_extHeightMapL2W.m13 + _extHeightMapAsset.CpuMaxTopY + _extHeightMapSoftM + 0.005f) : -999f;
                 int dst = 0;
                 for (int i = 0; i < srcN; i += strideS)
                 {
                     Vector3 pW = breastL2W.MultiplyPoint3x4(sideSurfLocalPts[i]);
                     Vector3 nw = breastInvT.MultiplyVector(sideSurfLocalNrms[i]);
                     Vector3 nW = nw.sqrMagnitude > 1e-8f ? nw.normalized : liveNormalWorld;
-                    if (_extUndersideSquishEnabled)
+                    if (_extUndersideSquishEnabled || (hmFastActive && pW.y <= hmFastMaxY))
                         ApplyExternalUndersideSquishToPoint(squishPlaneOriginW, ref pW, ref nW, 0.15f);
                     liveSurfPts[dst] = pW;
                     liveSurfNrms[dst] = nW;
                     dst++;
                 }
-                if (_extUndersideSquishEnabled)
+                if (_extUndersideSquishEnabled || (hmFastActive && liveSkinWorld.y <= hmFastMaxY))
                     ApplyExternalUndersideSquishToPoint(squishPlaneOriginW, ref liveSkinWorld, ref liveNormalWorld, 0.0f);
             }
 
@@ -4693,9 +4890,9 @@ namespace VRGame.SoftBody
             Quaternion qWorld = Quaternion.LookRotation(targetFinger, targetPalmInner);
             Quaternion targetHandRot = qWorld * Quaternion.Inverse(qLocal);
 
-            // When external underside squish plane overrides palm GPZ_Squish, kiss skin flush at 0.0mm
-            // (zero air gap AND zero ulnar/palm burial!)
-            float effPalmClearM = (_liveFingerConformEnabled && _extUndersideSquishEnabled && _extUndersideOverrideHands)
+            // When external underside squish plane or real-mesh heightmap squish mirrors the live breast surface,
+            // kiss skin flush at 0.0mm (zero air gap AND zero ulnar/palm burial!)
+            float effPalmClearM = (_liveFingerConformEnabled && ((_extUndersideSquishEnabled && _extUndersideOverrideHands) || _extHeightMapMirrorEnabled))
                 ? Mathf.Max(contactSkinClearanceMeters, 0.0000f)
                 : contactSkinClearanceMeters;
 
@@ -5121,7 +5318,8 @@ namespace VRGame.SoftBody
                                 Vector3 nBlend = Vector3.Lerp(nT, nW, bw);
                                 if (nBlend.sqrMagnitude > 1e-8f) nW = nBlend.normalized;
                             }
-                            if (_extUndersideSquishEnabled)
+                            bool thHmFast = _extHeightMapMirrorEnabled && _extHeightMapAsset != null && _extHeightMapAsset.IsValid;
+                            if (_extUndersideSquishEnabled || (thHmFast && pW.y <= _extHeightMapL2W.m13 + _extHeightMapAsset.CpuMaxTopY + _extHeightMapSoftM + 0.005f))
                                 ApplyExternalUndersideSquishToPoint(squishPlaneOriginW, ref pW, ref nW, 0.15f);
                             thSurfPts[dstT] = pW;
                             thSurfNrms[dstT] = nW;

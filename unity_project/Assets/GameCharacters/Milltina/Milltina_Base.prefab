@@ -37640,6 +37640,7 @@ MonoBehaviour:
   externalFrontWallSpreadBulge: 0.62
   externalFrontWallPlateRadiusMeters: 0.24
   externalBodyContourEnabled: 0
+  externalHeightMapEnabled: 0
   externalTwoHandGrabEnabled: 0
   externalTwoHandGrabIsLeft: 0
   externalTwoHandGrabWeight: 1
@@ -38256,6 +38257,12 @@ MonoBehaviour:
     legSpreadDeg: 56
     kneeFlexDeg: 42
     kneeRollDeg: 24
+    heightMapAsset: {fileID: 11400000, guid: 7076aba9ac054f242a2c53054f1cdd7c, type: 2}
+    heightMapSoftnessMeters: 0.0015
+    heightMapMaxSpreadMeters: 0.012
+    heightMapSpreadGain: 0.28
+    heightMapNormalBlend: 0.65
+    heightMapShadeDepthMeters: 0.032
   - variantName: cow0
     partnerRefShiftZMeters: 0.04643754
     partnerRootLocalPos: {x: -0.009677752, y: 0.12258806, z: -0.83858794}
@@ -38373,6 +38380,12 @@ MonoBehaviour:
     legSpreadDeg: 56
     kneeFlexDeg: 42
     kneeRollDeg: 24
+    heightMapAsset: {fileID: 11400000, guid: 403af5d2ea219c64fb771efaba159809, type: 2}
+    heightMapSoftnessMeters: 0.0015
+    heightMapMaxSpreadMeters: 0.012
+    heightMapSpreadGain: 0.28
+    heightMapNormalBlend: 0.65
+    heightMapShadeDepthMeters: 0.032
   - variantName: plusxl
     partnerRefShiftZMeters: 0.020761058
     partnerRootLocalPos: {x: -0.009677763, y: 0.12258806, z: -0.8080044}
@@ -38490,6 +38503,12 @@ MonoBehaviour:
     legSpreadDeg: 56
     kneeFlexDeg: 42
     kneeRollDeg: 24
+    heightMapAsset: {fileID: 11400000, guid: 060bad62ff86f9a448367597b7dbe23d, type: 2}
+    heightMapSoftnessMeters: 0.0015
+    heightMapMaxSpreadMeters: 0.012
+    heightMapSpreadGain: 0.28
+    heightMapNormalBlend: 0.65
+    heightMapShadeDepthMeters: 0.032
   motionEntries:
   - variantIndex: 0
     motionIndex: 0
@@ -49225,6 +49244,12 @@ MonoBehaviour:
     undersideSquishMarginMeters: 0.002
     undersideSquishSpreadBulge: 0.55
     undersideSquishShadeDepth: 0.28
+    heightMapAsset: {fileID: 11400000, guid: ca87614bbb6560b4e8451995d454eafa, type: 2}
+    heightMapSoftnessMeters: 0.0015
+    heightMapMaxSpreadMeters: 0.012
+    heightMapSpreadGain: 0.28
+    heightMapNormalBlend: 0.65
+    heightMapShadeDepthMeters: 0.032
     breastForwardStretch: 0.095
     breastForwardSlideMeters: 0.008
     breastDroopPitchDeg: 2.5
@@ -51150,6 +51175,12 @@ MonoBehaviour:
     undersideSquishMarginMeters: 0.002
     undersideSquishSpreadBulge: 0.55
     undersideSquishShadeDepth: 0.28
+    heightMapAsset: {fileID: 11400000, guid: ca87614bbb6560b4e8451995d454eafa, type: 2}
+    heightMapSoftnessMeters: 0.0015
+    heightMapMaxSpreadMeters: 0.012
+    heightMapSpreadGain: 0.28
+    heightMapNormalBlend: 0.65
+    heightMapShadeDepthMeters: 0.032
     breastForwardStretch: 0.095
     breastForwardSlideMeters: 0.009
     breastDroopPitchDeg: 2.5
@@ -53075,6 +53106,12 @@ MonoBehaviour:
     undersideSquishMarginMeters: 0.002
     undersideSquishSpreadBulge: 0.65
     undersideSquishShadeDepth: 0.28
+    heightMapAsset: {fileID: 11400000, guid: ca87614bbb6560b4e8451995d454eafa, type: 2}
+    heightMapSoftnessMeters: 0.0015
+    heightMapMaxSpreadMeters: 0.012
+    heightMapSpreadGain: 0.28
+    heightMapNormalBlend: 0.65
+    heightMapShadeDepthMeters: 0.032
     breastForwardStretch: 0.105
     breastForwardSlideMeters: 0.0095
     breastDroopPitchDeg: 3

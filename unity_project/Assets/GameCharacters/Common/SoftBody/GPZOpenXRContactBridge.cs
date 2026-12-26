@@ -246,6 +246,210 @@ namespace VRGame.SoftBody
             _extBodyCapCount = 0;
         }
 
+        public bool TryGetExternalBodyContourCapsules(
+            out Vector4[] capA,
+            out Vector4[] capB,
+            out int count,
+            out float softnessMeters,
+            out float smoothK,
+            out float maxSpreadMeters,
+            out float spreadGain)
+        {
+            capA = _extBodyCapA;
+            capB = _extBodyCapB;
+            count = externalBodyContourEnabled ? _extBodyCapCount : 0;
+            softnessMeters = _extBodySoftnessM;
+            smoothK = _extBodySmoothK;
+            maxSpreadMeters = _extBodyMaxSpreadM;
+            spreadGain = _extBodySpreadGain;
+            return externalBodyContourEnabled && _extBodyCapCount > 0;
+        }
+
+        [Header("External Real-Mesh 2D HeightMap Breast Squish (Exact Supine Partner Anatomy — 0mm Air Squish)")]
+        public bool externalHeightMapEnabled = false;
+        private PartnerHeightMapAsset _extHeightMapAsset;
+        private Matrix4x4 _extHeightMapW2L = Matrix4x4.identity;
+        private Matrix4x4 _extHeightMapL2W = Matrix4x4.identity;
+        private int _extHeightMapFrame0;
+        private int _extHeightMapFrame1;
+        private float _extHeightMapFrameFrac;
+        private float _extHeightMapSoftnessM = 0.002f;
+        private float _extHeightMapMaxSpreadM = 0.012f;
+        private float _extHeightMapSpreadGain = 0.28f;
+        private float _extHeightMapNormalBlend = 0.65f;
+        private float _extHeightMapShadeDepthM = 0.032f;
+        private bool _extHeightMapOverrideHands;
+
+        public void SetExternalHeightMapSquish(
+            PartnerHeightMapAsset asset,
+            Matrix4x4 worldToLocal,
+            Matrix4x4 localToWorld,
+            int frame0 = 0,
+            int frame1 = 0,
+            float frameFrac = 0f,
+            float softnessMeters = 0.002f,
+            float maxSpreadMeters = 0.012f,
+            float spreadGain = 0.28f,
+            float normalBlend = 0.65f,
+            float shadeDepthMeters = 0.032f,
+            bool overrideHandSquish = false)
+        {
+            bool valid = asset != null && asset.IsValid;
+            externalHeightMapEnabled = valid;
+            _extHeightMapAsset = valid ? asset : null;
+            _extHeightMapW2L = worldToLocal;
+            _extHeightMapL2W = localToWorld;
+            _extHeightMapFrame0 = frame0;
+            _extHeightMapFrame1 = frame1;
+            _extHeightMapFrameFrac = Mathf.Clamp01(frameFrac);
+            _extHeightMapSoftnessM = Mathf.Clamp(softnessMeters, 0.001f, 0.020f);
+            _extHeightMapMaxSpreadM = Mathf.Clamp(maxSpreadMeters, 0.0f, 0.025f);
+            _extHeightMapSpreadGain = Mathf.Clamp(spreadGain, 0.0f, 0.60f);
+            _extHeightMapNormalBlend = Mathf.Clamp01(normalBlend);
+            _extHeightMapShadeDepthM = Mathf.Clamp(shadeDepthMeters, 0.008f, 0.080f);
+            _extHeightMapOverrideHands = valid && overrideHandSquish;
+        }
+
+        public void ClearExternalHeightMapSquish()
+        {
+            externalHeightMapEnabled = false;
+            _extHeightMapAsset = null;
+            _extHeightMapOverrideHands = false;
+        }
+
+        public bool TryGetExternalHeightMapSquish(
+            out PartnerHeightMapAsset asset,
+            out Matrix4x4 worldToLocal,
+            out Matrix4x4 localToWorld,
+            out int frame0,
+            out int frame1,
+            out float frameFrac,
+            out float softnessMeters,
+            out float maxSpreadMeters,
+            out float spreadGain,
+            out float normalBlend)
+        {
+            asset = _extHeightMapAsset;
+            worldToLocal = _extHeightMapW2L;
+            localToWorld = _extHeightMapL2W;
+            frame0 = _extHeightMapFrame0;
+            frame1 = _extHeightMapFrame1;
+            frameFrac = _extHeightMapFrameFrac;
+            softnessMeters = _extHeightMapSoftnessM;
+            maxSpreadMeters = _extHeightMapMaxSpreadM;
+            spreadGain = _extHeightMapSpreadGain;
+            normalBlend = _extHeightMapNormalBlend;
+            return externalHeightMapEnabled && _extHeightMapAsset != null && _extHeightMapAsset.IsValid;
+        }
+
+        /// <summary>
+        /// Exact CPU mirror of HLSL GPZ_HeightMapSquish. Evaluates zero-bias C1 vertical push +
+        /// heightfield-reprojected tangential flesh bulge + surface normal blend.
+        /// </summary>
+        public static Vector3 EvaluateHeightMapSquishWorld(
+            Vector3 pW,
+            ref Vector3 nW,
+            PartnerHeightMapAsset asset,
+            Matrix4x4 worldToLocal,
+            Matrix4x4 localToWorld,
+            int frame0,
+            int frame1,
+            float frameFrac,
+            float softnessM,
+            float maxSpreadM,
+            float spreadGain,
+            float normalBlend,
+            float normalBlendScale,
+            float breastMidX,
+            out float outPushMeters)
+        {
+            outPushMeters = 0f;
+            if (asset == null || !asset.IsValid) return pW;
+            Vector4 b = asset.boundsXZ;
+            if (b.z <= 1e-5f || b.w <= 1e-5f) return pW;
+
+            Vector3 pL = worldToLocal.MultiplyPoint3x4(pW);
+            float soft = Mathf.Max(softnessM, 0.001f);
+            if (pL.y >= asset.CpuMaxTopY + soft) return pW;
+            float invSX = 1f / b.z;
+            float invSZ = 1f / b.w;
+            float lu = (pL.x - b.x) * invSX;
+            float lv = (pL.z - b.y) * invSZ;
+            if (lu <= 0f || lu >= 1f || lv <= 0f || lv >= 1f) return pW;
+
+            Vector3 s = asset.SamplePremultipliedUV(lu, lv, frame0, frame1, frameFrac);
+            float occ = s.z;
+            float tEdge = Mathf.Clamp01((occ - 0.15f) / 0.70f);
+            float edgeW = tEdge * tEdge * (3f - 2f * tEdge);
+            if (edgeW <= 1e-4f) return pW;
+
+            float topY = s.x / Mathf.Max(occ, 1e-4f);
+            float botY = s.y / Mathf.Max(occ, 1e-4f);
+            if (pL.y < botY - 0.035f) return pW;
+
+            float pen = topY - pL.y;
+            if (pen <= -soft) return pW;
+
+            float smoothPen = (pen >= soft) ? pen : ((pen + soft) * (pen + soft) / (4f * soft));
+            float push = smoothPen * edgeW;
+            if (push <= 1e-6f) return pW;
+            outPushMeters = push;
+
+            float du = 0.012f * invSX;
+            float dv = 0.012f * invSZ;
+            Vector3 sxP = asset.SamplePremultipliedUV(lu + du, lv, frame0, frame1, frameFrac);
+            Vector3 sxM = asset.SamplePremultipliedUV(lu - du, lv, frame0, frame1, frameFrac);
+            Vector3 szP = asset.SamplePremultipliedUV(lu, lv + dv, frame0, frame1, frameFrac);
+            Vector3 szM = asset.SamplePremultipliedUV(lu, lv - dv, frame0, frame1, frameFrac);
+            float hxP = sxP.z > 0.25f ? (sxP.x / sxP.z) : topY;
+            float hxM = sxM.z > 0.25f ? (sxM.x / sxM.z) : topY;
+            float hzP = szP.z > 0.25f ? (szP.x / szP.z) : topY;
+            float hzM = szM.z > 0.25f ? (szM.x / szM.z) : topY;
+            float dhdx = Mathf.Clamp((hxP - hxM) / 0.024f, -1.2f, 1.2f);
+            float dhdz = Mathf.Clamp((hzP - hzM) / 0.024f, -1.2f, 1.2f);
+            Vector3 nL = new Vector3(-dhdx, 1f, -dhdz).normalized;
+
+            Vector3 pNewL = pL;
+            pNewL.y += push;
+
+            if (maxSpreadM > 1e-5f && spreadGain > 1e-5f)
+            {
+                float dxMid = pW.x - breastMidX;
+                float sideFrac = Mathf.Clamp01(Mathf.Abs(dxMid) / 0.045f) * (dxMid >= 0f ? 1f : -1f);
+                Vector3 prefDirL = new Vector3(sideFrac * 0.90f, 0f, 0f);
+                Vector3 tangL = prefDirL - nL * Vector3.Dot(prefDirL, nL);
+                float tLen = tangL.magnitude;
+                if (tLen > 1e-4f)
+                {
+                    float spreadMag = maxSpreadM * (float)Math.Tanh((push * spreadGain) / maxSpreadM) * edgeW;
+                    pNewL += (tangL / tLen) * spreadMag;
+                    float lu2 = (pNewL.x - b.x) * invSX;
+                    float lv2 = (pNewL.z - b.y) * invSZ;
+                    if (lu2 > 0f && lu2 < 1f && lv2 > 0f && lv2 < 1f)
+                    {
+                        Vector3 s2 = asset.SamplePremultipliedUV(lu2, lv2, frame0, frame1, frameFrac);
+                        if (s2.z > 0.25f)
+                        {
+                            float topY2 = s2.x / s2.z;
+                            float w2t = Mathf.Clamp01((s2.z - 0.25f) / 0.45f);
+                            float w2 = w2t * w2t * (3f - 2f * w2t);
+                            if (pNewL.y < topY2) pNewL.y = Mathf.Lerp(pNewL.y, topY2, w2);
+                        }
+                    }
+                }
+            }
+
+            if (normalBlendScale > 1e-4f && normalBlend > 1e-4f)
+            {
+                Vector3 nSurfW = localToWorld.MultiplyVector(nL).normalized;
+                float c01 = Mathf.Clamp01(push / Mathf.Max(soft * 2.0f, 1e-4f));
+                Vector3 nNew = Vector3.Lerp(nW, -nSurfW, c01 * Mathf.Clamp01(normalBlend) * edgeW * Mathf.Clamp01(normalBlendScale));
+                if (nNew.sqrMagnitude > 1e-8f) nW = nNew.normalized;
+            }
+
+            return localToWorld.MultiplyPoint3x4(pNewL);
+        }
+
         public static float EvaluateBodyCapSDF(Vector3 p, Vector4[] capA, Vector4[] capB, int capCount, float smoothK)
         {
             float d = 1e4f;
@@ -546,6 +750,14 @@ namespace VRGame.SoftBody
         private static readonly int IdBodyCapSpread = Shader.PropertyToID("_GPZ_BodyCapSpread");
         private static readonly int IdBodyCapA = Shader.PropertyToID("_GPZ_BodyCapA");
         private static readonly int IdBodyCapB = Shader.PropertyToID("_GPZ_BodyCapB");
+        private static readonly int IdHeightMapTex = Shader.PropertyToID("_GPZ_HeightMapTex");
+        private static readonly int IdHeightMapParams = Shader.PropertyToID("_GPZ_HeightMapParams");
+        private static readonly int IdHeightMapParams2 = Shader.PropertyToID("_GPZ_HeightMapParams2");
+        private static readonly int IdHeightMapBounds = Shader.PropertyToID("_GPZ_HeightMapBounds");
+        private static readonly int IdHeightMapTile = Shader.PropertyToID("_GPZ_HeightMapTile");
+        private static readonly int IdHeightMapTile2 = Shader.PropertyToID("_GPZ_HeightMapTile2");
+        private static readonly int IdHeightMapW2L = Shader.PropertyToID("_GPZ_HeightMapW2L");
+        private static readonly int IdHeightMapL2W = Shader.PropertyToID("_GPZ_HeightMapL2W");
 
         private MaterialPropertyBlock _mpb;
         private readonly Matrix4x4[] _touchSelfMats = new Matrix4x4[9];
@@ -1120,10 +1332,19 @@ namespace VRGame.SoftBody
             }
         }
 
+        private SkinnedMeshRenderer _shaderDetectedRenderer;
+
         private void UpdateShaderDetection()
         {
+            if (bodySkinnedMesh == null)
+            {
+                IsUsingGPZShader = false;
+                _shaderDetectedRenderer = null;
+                return;
+            }
+            if (_shaderDetectedRenderer == bodySkinnedMesh) return;
+            _shaderDetectedRenderer = bodySkinnedMesh;
             IsUsingGPZShader = false;
-            if (bodySkinnedMesh == null) return;
             foreach (var m in bodySkinnedMesh.sharedMaterials)
             {
                 if (m != null && m.shader != null && m.shader.name.IndexOf("GPZ", StringComparison.OrdinalIgnoreCase) >= 0)
@@ -1273,6 +1494,17 @@ namespace VRGame.SoftBody
                 farDepthA = 0.32f;
                 _sqHMats[8] = Matrix4x4.identity;
                 _sqHData[8] = Vector4.zero;
+                squishDistR = 1.0f;
+            }
+            else if (externalHeightMapEnabled && _extHeightMapAsset != null && _extHeightMapAsset.IsValid && _extHeightMapOverrideHands)
+            {
+                // Real-mesh 2D heightmap handles partner underside deformation without flattening over empty air;
+                // suppress palm GPZ_Squish identically to legacy externalUndersideOverrideHands (GPZ_Touch keeps palm/finger dimples).
+                _sqCMats[8] = Matrix4x4.identity;
+                _sqCData[8] = Vector4.zero;
+                _sqHMats[8] = Matrix4x4.identity;
+                _sqHData[8] = Vector4.zero;
+                squishDistL = 1.0f;
                 squishDistR = 1.0f;
             }
             else if (undersidePlaneActive && externalUndersideOverrideHands)
@@ -1596,6 +1828,24 @@ namespace VRGame.SoftBody
             {
                 _mpb.SetVector(IdBodyCapParams, Vector4.zero);
                 _mpb.SetVector(IdBodyCapSpread, Vector4.zero);
+            }
+
+            if (externalHeightMapEnabled && _extHeightMapAsset != null && _extHeightMapAsset.IsValid)
+            {
+                Texture2D hTex = _extHeightMapAsset.heightMapTexture;
+                Vector4 hb = _extHeightMapAsset.boundsXZ;
+                _mpb.SetTexture(IdHeightMapTex, hTex);
+                _mpb.SetVector(IdHeightMapParams, new Vector4(1f, _extHeightMapSoftnessM, _extHeightMapMaxSpreadM, _extHeightMapSpreadGain));
+                _mpb.SetVector(IdHeightMapParams2, new Vector4(_extHeightMapNormalBlend, _extHeightMapShadeDepthM, breastMidWorld.x, 0f));
+                _mpb.SetVector(IdHeightMapBounds, new Vector4(hb.x, hb.y, 1f / Mathf.Max(hb.z, 1e-4f), 1f / Mathf.Max(hb.w, 1e-4f)));
+                _mpb.SetVector(IdHeightMapTile, new Vector4(_extHeightMapAsset.gridCols, _extHeightMapAsset.gridRows, _extHeightMapFrame0, _extHeightMapFrame1));
+                _mpb.SetVector(IdHeightMapTile2, new Vector4(_extHeightMapFrameFrac, 1f / Mathf.Max(hTex.width, 1), 1f / Mathf.Max(hTex.height, 1), 0f));
+                _mpb.SetMatrix(IdHeightMapW2L, _extHeightMapW2L);
+                _mpb.SetMatrix(IdHeightMapL2W, _extHeightMapL2W);
+            }
+            else
+            {
+                _mpb.SetVector(IdHeightMapParams, Vector4.zero);
             }
 
             bodySkinnedMesh.SetPropertyBlock(_mpb);

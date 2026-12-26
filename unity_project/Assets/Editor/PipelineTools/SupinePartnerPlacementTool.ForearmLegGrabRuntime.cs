@@ -1590,7 +1590,7 @@ namespace VRGame.Editor.PipelineTools
 
                         if (!flgCtrl.ForearmLegGrabActive || pGo == null || !pGo.activeSelf || plugGo == null || !plugGo.activeSelf)
                             activeOk = false;
-                        if (!gpz.externalUndersideSquishEnabled) squishOk = false;
+                        if (!gpz.externalUndersideSquishEnabled && !gpz.externalBodyContourEnabled && !gpz.externalHeightMapEnabled) squishOk = false;
                         if (gpz.LastDentActive) dentOk++;
 
                         float hy = flgCtrl.LastHipsWorldPos.y;
@@ -1648,12 +1648,41 @@ namespace VRGame.Editor.PipelineTools
                             Vector3 pMid = 0.5f * (pBase + pTip);
                             float frameBreastMaxZ = float.NegativeInfinity;
                             float frameBreastMinY = float.PositiveInfinity;
+                            bool hasHMapMirror = gpz.TryGetExternalHeightMapSquish(
+                                out PartnerHeightMapAsset vHMap, out Matrix4x4 vHmW2L, out Matrix4x4 vHmL2W,
+                                out int vHmF0, out int vHmF1, out float vHmFrac,
+                                out float vHmSoft, out float vHmMaxSp, out float vHmSpGain, out float vHmNrmBlend);
+                            bool hasBodyCapMirror = gpz.TryGetExternalBodyContourCapsules(
+                                out Vector4[] vCapA, out Vector4[] vCapB, out int vCapN,
+                                out float vCapSoft, out float vCapSmoothK, out float vCapMaxSp, out float vCapSpGain);
+                            if (hasHMapMirror) hasBodyCapMirror = false;
+                            float vBreastMidX = (ctrl != null && ctrl.breastLeft != null && ctrl.breastRight != null)
+                                ? 0.5f * (ctrl.breastLeft.position.x + ctrl.breastRight.position.x)
+                                : pMid.x;
                             for (int bi = 0; bi < millBreastVerts.Count; bi++)
                             {
                                 Vector3 wp = mL2W.MultiplyPoint3x4(mVerts[millBreastVerts[bi]]);
                                 if (wp.z > frameBreastMaxZ) frameBreastMaxZ = wp.z;
-                                // Mirror GPU underside squish floor (y cannot drop below supportSurfaceY)
-                                float effY = Mathf.Max(wp.y, flgCtrl.LastSupportSurfaceWorldY);
+                                // Mirror active GPU underside squish (exact 2D heightmap preferred, 3D capsules/flat plane fallback)
+                                float effY;
+                                if (hasHMapMirror)
+                                {
+                                    Vector3 dummyN = Vector3.down;
+                                    Vector3 pDef = GPZOpenXRContactBridge.EvaluateHeightMapSquishWorld(
+                                        wp, ref dummyN, vHMap, vHmW2L, vHmL2W, vHmF0, vHmF1, vHmFrac,
+                                        vHmSoft, vHmMaxSp, vHmSpGain, vHmNrmBlend, 0f, vBreastMidX, out _);
+                                    effY = pDef.y;
+                                }
+                                else if (hasBodyCapMirror)
+                                {
+                                    Vector3 pDef = GPZOpenXRContactBridge.EvaluateBodyContourSquishWorld(
+                                        wp, vCapA, vCapB, vCapN, vCapSoft, vCapSmoothK, vCapMaxSp, vCapSpGain, vBreastMidX, out _);
+                                    effY = pDef.y;
+                                }
+                                else
+                                {
+                                    effY = Mathf.Max(wp.y, flgCtrl.LastSupportSurfaceWorldY);
+                                }
                                 if (effY < frameBreastMinY) frameBreastMinY = effY;
                             }
                             if (millBreastLVerts.Count > 0 && millBreastRVerts.Count > 0)
@@ -2021,6 +2050,8 @@ namespace VRGame.Editor.PipelineTools
                     if (kneelCtrl != null) kneelCtrl.ForceClearKneelStates(true);
                     flgCtrl.ForceClearForearmLegGrabStates(true);
                     bool gpzClean = !gpz.externalUndersideSquishEnabled
+                        && !gpz.externalBodyContourEnabled
+                        && !gpz.externalHeightMapEnabled
                         && gpz.worldPlugTransform == origPlugTf
                         && gpz.enableSoftPlugTilt == origSoftTilt;
                     bool exitClean = flgInactive && gpzClean;

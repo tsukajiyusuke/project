@@ -111,6 +111,7 @@
     gpz_press = max(gpz_press, GPZ_RealFollow(gpzP, input.normalOS, input.tangentOS, input.uv6, input.uv7)); \
     gpz_shade = GPZ_Squish(gpzP, input.normalOS, input.uv0); \
     gpz_shade = max(gpz_shade, GPZ_BodyContourSquish(gpzP, input.normalOS, input.uv0)); \
+    gpz_shade = max(gpz_shade, GPZ_HeightMapSquish(gpzP, input.normalOS, input.uv0)); \
     gpz_press = max(gpz_press, GPZ_Touch(gpzP, input.normalOS, input.uv0, gpz_touch0, gpz_touch1)); \
     positionOS.xyz = GPZ_Uzumore(gpzP, input.normalOS, uvMain); \
     GPZ_RealSkin(positionOS.xyz, input.normalOS, input.uv6, input.uv7);
@@ -923,9 +924,126 @@ float GPZ_BodyContourSquish(inout float3 pOS, inout float3 nOS, float2 uv0)
 #endif
     return saturate(push / shadeDepth) * mask;
 }
+
+float3 GPZ_SampleHMapTile(float2 localUV, float frameIdx)
+{
+    float cols = max(_GPZ_HeightMapTile.x, 1.0);
+    float rows = max(_GPZ_HeightMapTile.y, 1.0);
+    float fi = floor(frameIdx + 0.5);
+    float col = fmod(fi, cols);
+    float row = floor(fi / cols);
+    float padU = 0.5 * _GPZ_HeightMapTile2.y * cols;
+    float padV = 0.5 * _GPZ_HeightMapTile2.z * rows;
+    float2 uvc = clamp(localUV, float2(padU, padV), float2(1.0 - padU, 1.0 - padV));
+    float2 atlasUV = (float2(col, row) + uvc) / float2(cols, rows);
+    return LIL_SAMPLE_2D_LOD(_GPZ_HeightMapTex, lil_sampler_linear_repeat, atlasUV, 0).rgb;
+}
+
+float3 GPZ_SampleHMap(float2 localUV)
+{
+    float3 s0 = GPZ_SampleHMapTile(localUV, _GPZ_HeightMapTile.z);
+    float frac = _GPZ_HeightMapTile2.x;
+    if (frac > 1e-4)
+    {
+        float3 s1 = GPZ_SampleHMapTile(localUV, _GPZ_HeightMapTile.w);
+        return lerp(s0, s1, frac);
+    }
+    return s0;
+}
+
+float GPZ_HeightMapSquish(inout float3 pOS, inout float3 nOS, float2 uv0)
+{
+    if (_GPZ_HeightMapParams.x < 0.5) return 0;
+
+    float mask = LIL_SAMPLE_2D_LOD(_GPZ_Mask, lil_sampler_linear_repeat, uv0, 0).r;
+    if (mask <= 0.001) return 0;
+
+    float3 pW = lilTransformOStoWS(pOS);
+    float3 pL = mul(_GPZ_HeightMapW2L, float4(pW, 1.0)).xyz;
+
+    float2 luv = float2(
+        (pL.x - _GPZ_HeightMapBounds.x) * _GPZ_HeightMapBounds.z,
+        (pL.z - _GPZ_HeightMapBounds.y) * _GPZ_HeightMapBounds.w);
+    if (luv.x <= 0.0 || luv.x >= 1.0 || luv.y <= 0.0 || luv.y >= 1.0) return 0;
+
+    float3 s = GPZ_SampleHMap(luv);
+    float occ = s.z;
+    float edgeW = smoothstep(0.15, 0.85, occ);
+    if (edgeW <= 1e-4) return 0;
+
+    float topY = s.x / max(occ, 1e-4);
+    float botY = s.y / max(occ, 1e-4);
+    if (pL.y < botY - 0.035) return 0;
+
+    float soft = max(_GPZ_HeightMapParams.y, 0.001);
+    float pen = topY - pL.y;
+    if (pen <= -soft) return 0;
+
+    float smoothPen = (pen >= soft) ? pen : ((pen + soft) * (pen + soft) / (4.0 * soft));
+    float push = smoothPen * edgeW * mask;
+    if (push <= 1e-6) return 0;
+
+    float du = 0.012 * _GPZ_HeightMapBounds.z;
+    float dv = 0.012 * _GPZ_HeightMapBounds.w;
+    float3 sxP = GPZ_SampleHMap(luv + float2(du, 0.0));
+    float3 sxM = GPZ_SampleHMap(luv - float2(du, 0.0));
+    float3 szP = GPZ_SampleHMap(luv + float2(0.0, dv));
+    float3 szM = GPZ_SampleHMap(luv - float2(0.0, dv));
+    float hxP = sxP.z > 0.25 ? (sxP.x / sxP.z) : topY;
+    float hxM = sxM.z > 0.25 ? (sxM.x / sxM.z) : topY;
+    float hzP = szP.z > 0.25 ? (szP.x / szP.z) : topY;
+    float hzM = szM.z > 0.25 ? (szM.x / szM.z) : topY;
+    float dhdx = clamp((hxP - hxM) / 0.024, -1.2, 1.2);
+    float dhdz = clamp((hzP - hzM) / 0.024, -1.2, 1.2);
+    float3 NL = normalize(float3(-dhdx, 1.0, -dhdz));
+
+    float3 pNewL = pL;
+    pNewL.y += push;
+
+    float maxSpread = max(_GPZ_HeightMapParams.z, 0.0);
+    float spreadGain = _GPZ_HeightMapParams.w;
+    if (maxSpread > 1e-5 && spreadGain > 1e-5)
+    {
+        float dxMid = pW.x - _GPZ_HeightMapParams2.z;
+        float sideFrac = saturate(abs(dxMid) / 0.045) * (dxMid >= 0.0 ? 1.0 : -1.0);
+        float3 prefDirL = float3(sideFrac * 0.90, 0.0, 0.0);
+        float3 tangL = prefDirL - NL * dot(prefDirL, NL);
+        float tLen = length(tangL);
+        if (tLen > 1e-4)
+        {
+            float spreadMag = maxSpread * tanh((push * spreadGain) / maxSpread) * edgeW * mask;
+            pNewL += (tangL / tLen) * spreadMag;
+            float2 luv2 = float2(
+                (pNewL.x - _GPZ_HeightMapBounds.x) * _GPZ_HeightMapBounds.z,
+                (pNewL.z - _GPZ_HeightMapBounds.y) * _GPZ_HeightMapBounds.w);
+            if (luv2.x > 0.0 && luv2.x < 1.0 && luv2.y > 0.0 && luv2.y < 1.0)
+            {
+                float3 s2 = GPZ_SampleHMap(luv2);
+                if (s2.z > 0.25)
+                {
+                    float topY2 = s2.x / s2.z;
+                    if (pNewL.y < topY2) pNewL.y = lerp(pNewL.y, topY2, mask * smoothstep(0.25, 0.70, s2.z));
+                }
+            }
+        }
+    }
+
+    float3 pNewW = mul(_GPZ_HeightMapL2W, float4(pNewL, 1.0)).xyz;
+    pOS = lilTransformWStoOS(pNewW);
+#if defined(GPZ_VERTEX_NORMAL)
+    float  len = max(length(nOS), 1e-6);
+    float3 nW = normalize(mul((float3x3)LIL_MATRIX_M, nOS));
+    float3 NW = normalize(mul((float3x3)_GPZ_HeightMapL2W, NL));
+    float  contact01 = saturate(push / max(soft * 2.0, 1e-4));
+    nW = normalize(lerp(nW, -NW, contact01 * saturate(_GPZ_HeightMapParams2.x) * edgeW * mask));
+    nOS = normalize(mul(nW, (float3x3)LIL_MATRIX_M)) * len;
+#endif
+    return saturate(push / max(_GPZ_HeightMapParams2.y, 0.005)) * mask;
+}
 #else
     #define GPZ_Squish(p, n, uv) 0.0
     #define GPZ_BodyContourSquish(p, n, uv) 0.0
+    #define GPZ_HeightMapSquish(p, n, uv) 0.0
 #endif
 
 #if defined(GPZ_USE_TOUCH)

@@ -203,7 +203,15 @@
     uniform float4 _GPZ_BodyCapParams; \
     uniform float4 _GPZ_BodyCapSpread; \
     uniform float4 _GPZ_BodyCapA[8]; \
-    uniform float4 _GPZ_BodyCapB[8];
+    uniform float4 _GPZ_BodyCapB[8]; \
+    TEXTURE2D(_GPZ_HeightMapTex); \
+    uniform float4 _GPZ_HeightMapParams; \
+    uniform float4 _GPZ_HeightMapParams2; \
+    uniform float4 _GPZ_HeightMapBounds; \
+    uniform float4 _GPZ_HeightMapTile; \
+    uniform float4 _GPZ_HeightMapTile2; \
+    uniform float4x4 _GPZ_HeightMapW2L; \
+    uniform float4x4 _GPZ_HeightMapL2W;
 
 #define LIL_REQUIRE_APP_POSITION
 #define LIL_REQUIRE_APP_TEXCOORD0
