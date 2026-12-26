@@ -26,10 +26,11 @@ namespace VRGame.Editor.PipelineTools
         public const string DefaultCharacterPrefabPath = "Assets/GameCharacters/Milltina/Milltina_NoBra_Big100_Cow100.prefab";
         public const string DefaultXrOriginPrefabPath = "Assets/VRTemplateAssets/Prefabs/Setup/Complete XR Origin Set Up Variant.prefab";
         public const string DefaultFloorMaterialPath = "Assets/UI/Materials/PlayableStudioFloor.mat";
-        public const string DefaultModernBedroomFbxPath = "Assets/GameMaps/ModernBedroom/modern_bedroom_baking_v01.fbx";
+        public const string DefaultModernBedroomFbxPath = "Assets/GameMaps/ModernBedroom/modern_bedroom_baking_v02.fbx";
         public const string DefaultModernBedroomMaterialsFolder = "Assets/GameMaps/ModernBedroom/Materials";
         public const string DefaultModernBedroomBakedTexPath = "Assets/GameMaps/ModernBedroom/Textures/ModernBedroom_Baked.png";
         public const string DefaultModernBedroomSkyTexPath = "Assets/GameMaps/ModernBedroom/Textures/ModernBedroom_Sky.jpg";
+        public const string DefaultModernBedroomAddedWallsTexPath = "Assets/GameMaps/ModernBedroom/Textures/ModernBedroom_AddedWalls_v02.png";
 
         [MenuItem("Tools/VR Pipeline/Workflow D/Step 2 - Wire Playable Scene & Verify")]
         public static void WirePlayableSceneAndVerifyMenu()
@@ -340,9 +341,10 @@ namespace VRGame.Editor.PipelineTools
             if (!File.Exists(Path.GetFullPath(Path.Combine(Application.dataPath, "..", DefaultModernBedroomFbxPath))))
                 throw new FileNotFoundException($"Modern Bedroom FBX not found at '{DefaultModernBedroomFbxPath}'.");
 
-            // 1. Configure extracted baked & sky textures cleanly (4096 / 1024 sRGB with mipmaps & aniso)
+            // 1. Configure extracted baked, sky & added-walls textures cleanly (4096 / 1024 / 2048 sRGB with mipmaps & aniso)
             ConfigureMapTextureImporter(DefaultModernBedroomBakedTexPath, maxSize: 4096, aniso: 4);
             ConfigureMapTextureImporter(DefaultModernBedroomSkyTexPath, maxSize: 1024, aniso: 2);
+            ConfigureMapTextureImporter(DefaultModernBedroomAddedWallsTexPath, maxSize: 2048, aniso: 4);
 
             // 2. Configure FBX model importer (static geometry only, external URP materials)
             var fbxImporter = AssetImporter.GetAtPath(DefaultModernBedroomFbxPath) as ModelImporter;
@@ -365,15 +367,17 @@ namespace VRGame.Editor.PipelineTools
 
             Texture2D bakedTex = AssetDatabase.LoadAssetAtPath<Texture2D>(DefaultModernBedroomBakedTexPath);
             Texture2D skyTex = AssetDatabase.LoadAssetAtPath<Texture2D>(DefaultModernBedroomSkyTexPath);
-            if (bakedTex == null || skyTex == null)
-                throw new FileNotFoundException($"Missing Modern Bedroom textures: baked={bakedTex != null}, sky={skyTex != null}");
+            Texture2D addedWallsTex = AssetDatabase.LoadAssetAtPath<Texture2D>(DefaultModernBedroomAddedWallsTexPath);
+            if (bakedTex == null || skyTex == null || addedWallsTex == null)
+                throw new FileNotFoundException($"Missing Modern Bedroom textures: baked={bakedTex != null}, sky={skyTex != null}, addedWalls={addedWallsTex != null}");
 
-            // 3. Ensure 4 external URP Unlit materials matching the GLB's baked EMISSION shaders
+            // 3. Ensure 5 external URP Unlit materials matching the GLB's baked EMISSION shaders + added walls/door
             EnsureAssetFolder(DefaultModernBedroomMaterialsFolder);
             Material roomMat = EnsureUrpUnlitMapMaterial($"{DefaultModernBedroomMaterialsFolder}/ModernBedroom_Room.mat", bakedTex, Color.white);
             Material skyMat = EnsureUrpUnlitMapMaterial($"{DefaultModernBedroomMaterialsFolder}/ModernBedroom_Sky.mat", skyTex, Color.white);
             Material lightMat = EnsureUrpUnlitMapMaterial($"{DefaultModernBedroomMaterialsFolder}/ModernBedroom_Light.mat", null, new Color(0.98f, 0.95f, 0.88f, 1f));
             Material rienMat = EnsureUrpUnlitMapMaterial($"{DefaultModernBedroomMaterialsFolder}/ModernBedroom_Rien.mat", null, new Color(0.03f, 0.03f, 0.04f, 1f));
+            Material addedWallsMat = EnsureUrpUnlitMapMaterial($"{DefaultModernBedroomMaterialsFolder}/ModernBedroom_AddedWalls.mat", addedWallsTex, Color.white);
 
             GameObject mapFbxPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(DefaultModernBedroomFbxPath);
             if (mapFbxPrefab == null)
@@ -411,6 +415,10 @@ namespace VRGame.Editor.PipelineTools
                 else if (rn.IndexOf("rien", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
                     mr.sharedMaterial = rienMat;
+                }
+                else if (rn.IndexOf("added_walls", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    mr.sharedMaterial = addedWallsMat;
                 }
                 else
                 {
@@ -515,6 +523,7 @@ namespace VRGame.Editor.PipelineTools
             MeshRenderer roomMr = null;
             MeshRenderer skyMr = null;
             MeshRenderer lightMr = null;
+            MeshRenderer addedWallsMr = null;
             for (int i = 0; i < renderers.Length; i++)
             {
                 MeshRenderer mr = renderers[i];
@@ -522,12 +531,14 @@ namespace VRGame.Editor.PipelineTools
                 string rn = mr.gameObject.name;
                 if (rn.IndexOf("sky", StringComparison.OrdinalIgnoreCase) >= 0) skyMr = mr;
                 else if (rn.IndexOf("light", StringComparison.OrdinalIgnoreCase) >= 0) lightMr = mr;
+                else if (rn.IndexOf("added_walls", StringComparison.OrdinalIgnoreCase) >= 0) addedWallsMr = mr;
                 else if (rn.IndexOf("bed_room", StringComparison.OrdinalIgnoreCase) >= 0) roomMr = mr;
             }
 
             bool texOk =
                 roomMr != null && roomMr.sharedMaterial != null && roomMr.sharedMaterial.GetTexture("_BaseMap") != null &&
                 skyMr != null && skyMr.sharedMaterial != null && skyMr.sharedMaterial.GetTexture("_BaseMap") != null &&
+                addedWallsMr != null && addedWallsMr.sharedMaterial != null && addedWallsMr.sharedMaterial.GetTexture("_BaseMap") != null &&
                 lightMr != null;
 
             GameObject studioFloor = GameObject.Find("StudioFloor");
@@ -621,7 +632,7 @@ namespace VRGame.Editor.PipelineTools
             menuCtrl.SelectScene(2, applyDefaultMotion: false);
             stageCtrl.ApplyPlacementForSceneIndex(2);
 
-            bool ok = renderers.Length == 4 && texOk && studioFloorHiddenOk && perSceneSwitchOk &&
+            bool ok = renderers.Length == 5 && texOk && studioFloorHiddenOk && perSceneSwitchOk &&
                       orientationAndHeightsOk && smrCullingFixedOk && supineCamOk;
             Debug.Log(
                 $"SETTINGS_UI_MAP_CHECK: ok={ok} renderers={renderers.Length} texOk={texOk} studioFloorHidden={studioFloorHiddenOk} " +
@@ -3873,6 +3884,189 @@ namespace VRGame.Editor.PipelineTools
         private static string F2(float v) => v.ToString("F2", CultureInfo.InvariantCulture);
         private static string F3(float v) => v.ToString("F3", CultureInfo.InvariantCulture);
         private static string F4(float v) => v.ToString("F4", CultureInfo.InvariantCulture);
+
+        /// <summary>
+        /// Targeted batch updater: replaces ONLY ModernBedroom_StageRoot in MilltinaPlayableScene.unity with v02 FBX
+        /// (added Right Wall, Front Wall & 3D Door), re-binds AdvancedSettingsController, verifies map bounds & textures,
+        /// and optionally renders a 2x2 Unity URP interior preview PNG (-outPreviewPng, requires -Graphics).
+        /// </summary>
+        public static void UpdateModernBedroomMapAndVerifyBatch()
+        {
+            try
+            {
+                string outPreview = GetArg("-outPreviewPng", "");
+                bool diagnoseOnly = string.Equals(GetArg("-diagnoseOnly", "false"), "true", StringComparison.OrdinalIgnoreCase);
+
+                AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+                var scene = EditorSceneManager.OpenScene(DefaultPlayableScenePath, OpenSceneMode.Single);
+                var menuCtrl = UnityEngine.Object.FindFirstObjectByType<SettingsMenuController>(FindObjectsInactive.Include);
+                var advSettings = UnityEngine.Object.FindFirstObjectByType<AdvancedSettingsController>(FindObjectsInactive.Include);
+                var studioFloor = GameObject.Find("StudioFloor");
+                if (menuCtrl == null)
+                    throw new InvalidOperationException("SettingsMenuController not found in MilltinaPlayableScene.");
+
+                if (!diagnoseOnly)
+                {
+                    var oldStage = GameObject.Find("ModernBedroom_StageRoot");
+                    if (oldStage != null)
+                        UnityEngine.Object.DestroyImmediate(oldStage);
+
+                    EnsureAndWireModernBedroomMap(studioFloor, menuCtrl);
+
+                    if (advSettings != null)
+                    {
+                        var mapStage = UnityEngine.Object.FindFirstObjectByType<PlayableMapStageController>(FindObjectsInactive.Include);
+                        Light keyLight = null, fillLight = null;
+                        foreach (var l in UnityEngine.Object.FindObjectsByType<Light>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                        {
+                            if (l.type != LightType.Directional) continue;
+                            if (l.gameObject.name.IndexOf("Fill", StringComparison.OrdinalIgnoreCase) >= 0) fillLight = l;
+                            else if (keyLight == null) keyLight = l;
+                        }
+                        var bounceRig = UnityEngine.Object.FindFirstObjectByType<VRProject.Playable.LilSSRTBounceCameraRig>(FindObjectsInactive.Include);
+                        var orbitRig = UnityEngine.Object.FindFirstObjectByType<DesktopOrbitCameraRig>(FindObjectsInactive.Include);
+                        Camera mainCam = orbitRig != null ? orbitRig.GetComponent<Camera>() : Camera.main;
+                        advSettings.EditorBindSceneEnvironment(keyLight, fillLight, mapStage, bounceRig, mainCam);
+                        EditorUtility.SetDirty(advSettings);
+                    }
+
+                    EditorSceneManager.MarkSceneDirty(scene);
+                    if (!EditorSceneManager.SaveScene(scene, DefaultPlayableScenePath))
+                        throw new IOException($"Failed to save '{DefaultPlayableScenePath}'.");
+                }
+
+                bool mapOk = VerifyModernBedroomMapStage(menuCtrl);
+                var stageCtrlNow = UnityEngine.Object.FindFirstObjectByType<PlayableMapStageController>(FindObjectsInactive.Include);
+                stageCtrlNow.ApplyPlacementMode(PlayableMapStageController.StagePlacementMode.Bed);
+
+                Bounds addedBounds = new Bounds();
+                bool hasAdded = false;
+                foreach (var mr in stageCtrlNow.MapTransform.GetComponentsInChildren<MeshRenderer>(true))
+                {
+                    if (mr.gameObject.name.IndexOf("added_walls", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        addedBounds = mr.bounds;
+                        hasAdded = true;
+                        break;
+                    }
+                }
+
+                string previewAbs = "";
+                long previewBytes = 0;
+                float previewLuma = 0f;
+                if (!string.IsNullOrWhiteSpace(outPreview))
+                {
+                    // Render 2x2 URP room preview from inside ModernBedroom (Bed placement, initial camera POV!)
+                    int tw = 800, th = 540;
+                    var hidden = new List<Renderer>();
+                    foreach (var r in UnityEngine.Object.FindObjectsByType<Renderer>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+                    {
+                        if (r is SkinnedMeshRenderer && r.enabled) { hidden.Add(r); r.enabled = false; }
+                    }
+                    var hiddenCanvas = new List<Canvas>();
+                    foreach (var cv in UnityEngine.Object.FindObjectsByType<Canvas>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+                    {
+                        if (cv.enabled) { hiddenCanvas.Add(cv); cv.enabled = false; }
+                    }
+                    var camGo = new GameObject("__MapPreviewCam");
+                    var cam = camGo.AddComponent<Camera>();
+                    cam.clearFlags = CameraClearFlags.SolidColor;
+                    cam.backgroundColor = new Color(0.08f, 0.09f, 0.12f, 1f);
+                    cam.fieldOfView = 62f;
+                    cam.nearClipPlane = 0.05f;
+                    cam.farClipPlane = 30f;
+                    var rt = new RenderTexture(tw, th, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+                    cam.targetTexture = rt;
+                    bool prevAsync = ShaderUtil.allowAsyncCompilation;
+                    try
+                    {
+                        ShaderUtil.allowAsyncCompilation = false;
+                        // Warm-up
+                        cam.transform.position = new Vector3(0.0f, 0.72f, 0.55f);
+                        cam.transform.LookAt(new Vector3(0.0f, 0.75f, -3.53f), Vector3.up);
+                        cam.Render();
+                        GL.Flush();
+
+                        Color32[] Shot(Vector3 pos, Vector3 lookAt, float fov = 62f)
+                        {
+                            cam.fieldOfView = fov;
+                            cam.transform.position = pos;
+                            cam.transform.LookAt(lookAt, Vector3.up);
+                            cam.Render();
+                            GL.Flush();
+                            RenderTexture.active = rt;
+                            var tex = new Texture2D(tw, th, TextureFormat.RGBA32, false, false);
+                            tex.ReadPixels(new Rect(0, 0, tw, th), 0, 0);
+                            tex.Apply();
+                            RenderTexture.active = null;
+                            var px = tex.GetPixels32();
+                            UnityEngine.Object.DestroyImmediate(tex);
+                            return px;
+                        }
+
+                        // Note: in Bed mode (rotY=180, pos=(0,-0.625,0.18)):
+                        //   Right Wall (x_b=-2.586) -> world X = -2.586 (right when facing -Z!)
+                        //   Left Wall  (x_b=+3.105) -> world X = +3.105 (left when facing -Z!)
+                        //   Front Wall (y_b=-3.710) -> world Z = -3.710 + 0.18 = -3.530 (straight ahead!)
+                        //   Door center (x_b=-1.45, z_b=1.05) -> world (-1.45, +0.425, -3.53)
+                        //   Floor -> world Y = -0.625; Flat Ceiling -> world Y = +3.661
+                        var pFront = Shot(new Vector3(0.0f, 0.72f, 0.55f), new Vector3(-0.35f, 0.65f, -3.53f), 64f);
+                        var pRight = Shot(new Vector3(0.20f, 0.80f, 0.40f), new Vector3(-2.58f, 0.70f, -1.80f), 66f);
+                        var pLeft  = Shot(new Vector3(-0.20f, 0.80f, 0.40f), new Vector3(2.40f, 0.85f, -3.20f), 66f);
+                        var pWide  = Shot(new Vector3(2.45f, 1.40f, 0.90f), new Vector3(-1.35f, 0.65f, -2.75f), 70f);
+
+                        previewAbs = Path.GetFullPath(Path.Combine(Application.dataPath, "..", outPreview));
+                        Directory.CreateDirectory(Path.GetDirectoryName(previewAbs));
+                        var grid = new Texture2D(tw * 2, th * 2, TextureFormat.RGBA32, false, false);
+                        grid.SetPixels32(0, th, tw, th, pFront);
+                        grid.SetPixels32(tw, th, tw, th, pRight);
+                        grid.SetPixels32(0, 0, tw, th, pLeft);
+                        grid.SetPixels32(tw, 0, tw, th, pWide);
+                        grid.Apply();
+                        File.WriteAllBytes(previewAbs, grid.EncodeToPNG());
+                        previewBytes = new FileInfo(previewAbs).Length;
+
+                        double lsum = 0;
+                        for (int i = 0; i < pFront.Length; i++)
+                            lsum += (0.299 * pFront[i].r + 0.587 * pFront[i].g + 0.114 * pFront[i].b) / 255.0;
+                        previewLuma = (float)(lsum / pFront.Length);
+                        UnityEngine.Object.DestroyImmediate(grid);
+                    }
+                    finally
+                    {
+                        ShaderUtil.allowAsyncCompilation = prevAsync;
+                        cam.targetTexture = null;
+                        rt.Release();
+                        UnityEngine.Object.DestroyImmediate(rt);
+                        UnityEngine.Object.DestroyImmediate(camGo);
+                        foreach (var r in hidden) if (r != null) r.enabled = true;
+                        foreach (var cv in hiddenCanvas) if (cv != null) cv.enabled = true;
+                    }
+                }
+
+                bool ok = hasAdded && (addedBounds.size.x > 5.0f) && (addedBounds.size.y > 4.0f) && (addedBounds.size.z > 4.0f);
+                string json = "{"
+                    + $"\"ok\":{(ok ? "true" : "false")},"
+                    + $"\"mapOk\":{(mapOk ? "true" : "false")},"
+                    + $"\"hasAddedWalls\":{(hasAdded ? "true" : "false")},"
+                    + $"\"addedBoundsMin\":[{F3(addedBounds.min.x)},{F3(addedBounds.min.y)},{F3(addedBounds.min.z)}],"
+                    + $"\"addedBoundsMax\":[{F3(addedBounds.max.x)},{F3(addedBounds.max.y)},{F3(addedBounds.max.z)}],"
+                    + $"\"previewPng\":\"{previewAbs.Replace("\\", "/")}\","
+                    + $"\"previewBytes\":{previewBytes},"
+                    + $"\"previewLuma\":{F3(previewLuma)}"
+                    + "}";
+                Debug.Log("MAP_V02_DIAG: " + json);
+                Debug.Log("RESULT_JSON:" + json);
+
+                if (!ok) EditorApplication.Exit(1);
+                EditorApplication.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("MAP_V02_ERROR: " + ex);
+                EditorApplication.Exit(1);
+            }
+        }
 
         #endregion
     }
