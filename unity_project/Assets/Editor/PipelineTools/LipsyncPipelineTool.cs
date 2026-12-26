@@ -3153,8 +3153,8 @@ namespace VRGame.Editor.PipelineTools
                 }
 
                 bool allPass = variantsPassed == variantPaths.Length
-                    && normalClipCount == 23
-                    && nClipCount == 12
+                    && normalClipCount == 24
+                    && nClipCount == 11
                     && clipsWithAudio == lib.clips.Count
                     && clipsWithBaked == lib.clips.Count
                     && clipsWithCurves == lib.clips.Count

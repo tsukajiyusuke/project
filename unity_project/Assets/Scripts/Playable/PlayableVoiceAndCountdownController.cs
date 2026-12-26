@@ -66,7 +66,7 @@ namespace VRProject.Playable
         [SerializeField] private SoftBodyBreastController softBody;
         [SerializeField] private ClimaxCountdownHud countdownHud;
 
-        [Header("Cum SE Clips (GPZ_Cum_01 / GPZ_Cum_02)")]
+        [Header("Cum SE Clips (cum_1 / cum_2 / cum_3)")]
         [SerializeField] private AudioClip[] cumClips = Array.Empty<AudioClip>();
         [Range(0f, 1f)] [SerializeField] private float cumBaseVolume = 0.95f;
         [Range(0f, 1f)] [SerializeField] private float cumSpatialBlend = 0.55f;
@@ -148,7 +148,7 @@ namespace VRProject.Playable
         public int OutburstPlayCount { get; private set; }
         public int CumClipCount => CountValidClips(cumClips);
         public bool HasCompleteAssets =>
-            CumClipCount == 2 &&
+            CumClipCount == 3 &&
             faceController != null &&
             faceController.library != null &&
             faceController.library.clips != null &&

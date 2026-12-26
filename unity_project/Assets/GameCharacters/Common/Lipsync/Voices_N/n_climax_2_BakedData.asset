@@ -16,3141 +16,4303 @@ MonoBehaviour:
   audioClip: {fileID: 8300000, guid: 55011dad11d7344468e5f22faf94d297, type: 3}
   bakedProfile: {fileID: 11400000, guid: 0c0785a9f10c6c848b1fecccb0c187c4, type: 2}
   bakedAudioClip: {fileID: 8300000, guid: 55011dad11d7344468e5f22faf94d297, type: 3}
-  duration: 3.73551
+  duration: 5.12
   frames:
-  - volume: 0
+  - volume: 0.00020410339
     phonemes:
     - phoneme: A
-      ratio: 0
+      ratio: 0.0000612157
     - phoneme: I
-      ratio: 0
+      ratio: 1.5730982e-14
     - phoneme: U
-      ratio: 0
+      ratio: 0.00000008791995
     - phoneme: E
-      ratio: 0
+      ratio: 0.0001418621
     - phoneme: O
-      ratio: 0
+      ratio: 7.837024e-16
     - phoneme: '-'
-      ratio: 0
-  - volume: 0
+      ratio: 0.9997968
+  - volume: 0.00031511107
     phonemes:
     - phoneme: A
-      ratio: 0
+      ratio: 0.016740067
     - phoneme: I
-      ratio: 0
+      ratio: 1.2396699e-13
     - phoneme: U
-      ratio: 0
+      ratio: 0.0000016511816
     - phoneme: E
-      ratio: 0
+      ratio: 0.0047966624
     - phoneme: O
-      ratio: 0
+      ratio: 2.3667876e-14
     - phoneme: '-'
-      ratio: 0
-  - volume: 0.000005016242
+      ratio: 0.9784616
+  - volume: 0.00043643775
     phonemes:
     - phoneme: A
-      ratio: 0.0021578097
+      ratio: 0.62608534
     - phoneme: I
-      ratio: 0.82158405
+      ratio: 1.3121218e-13
     - phoneme: U
-      ratio: 0.000000404061
+      ratio: 0.000012358764
     - phoneme: E
-      ratio: 0.09314923
+      ratio: 0.026536182
     - phoneme: O
-      ratio: 3.3647076e-12
+      ratio: 8.8919757e-13
     - phoneme: '-'
-      ratio: 0.0831085
-  - volume: 0.00008042779
+      ratio: 0.34736618
+  - volume: 0.000523584
     phonemes:
     - phoneme: A
-      ratio: 0.019112632
+      ratio: 0.9090292
     - phoneme: I
-      ratio: 0.000018069912
+      ratio: 6.702023e-13
     - phoneme: U
-      ratio: 0.00000008599192
+      ratio: 0.000003755903
     - phoneme: E
-      ratio: 0.8455721
+      ratio: 0.080679774
     - phoneme: O
-      ratio: 0
+      ratio: 3.6750033e-13
     - phoneme: '-'
-      ratio: 0.13529709
-  - volume: 0.00028340713
+      ratio: 0.010287316
+  - volume: 0.00055496255
     phonemes:
     - phoneme: A
-      ratio: 0.9190454
+      ratio: 0.85311204
     - phoneme: I
-      ratio: 0.00000009492711
+      ratio: 2.524127e-12
     - phoneme: U
-      ratio: 0.000000021299112
+      ratio: 0.00000079714187
     - phoneme: E
-      ratio: 0.07034308
+      ratio: 0.14478809
     - phoneme: O
-      ratio: 1.4877724e-13
+      ratio: 8.953035e-14
     - phoneme: '-'
-      ratio: 0.010611385
-  - volume: 0.00029612062
+      ratio: 0.0020990744
+  - volume: 0.000566372
     phonemes:
     - phoneme: A
-      ratio: 0.9984198
+      ratio: 0.7251389
     - phoneme: I
-      ratio: 2.1189508e-10
+      ratio: 4.242036e-11
     - phoneme: U
-      ratio: 0.0000000016224551
+      ratio: 0.00000050388627
     - phoneme: E
-      ratio: 0.0008083409
+      ratio: 0.27409646
     - phoneme: O
-      ratio: 7.08028e-14
+      ratio: 1.11884894e-13
     - phoneme: '-'
-      ratio: 0.00077180954
-  - volume: 0.00036576073
+      ratio: 0.00076419214
+  - volume: 0.0005890641
     phonemes:
     - phoneme: A
-      ratio: 0.9979239
+      ratio: 0.80433214
     - phoneme: I
-      ratio: 9.115211e-10
+      ratio: 0.0000000014420509
     - phoneme: U
-      ratio: 0.0000000024051248
+      ratio: 0.00000009724004
     - phoneme: E
-      ratio: 0.0008944829
+      ratio: 0.19548297
     - phoneme: O
-      ratio: 7.716565e-14
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.0011816227
-  - volume: 0.00081643974
+      ratio: 0.00018478076
+  - volume: 0.0007103805
     phonemes:
     - phoneme: A
-      ratio: 0.9987296
+      ratio: 0.75132906
     - phoneme: I
-      ratio: 0.0000000011927113
+      ratio: 0.00000006997826
     - phoneme: U
-      ratio: 0.0000000074399775
+      ratio: 0.00000014462175
     - phoneme: E
-      ratio: 0.0005076692
+      ratio: 0.24806641
     - phoneme: O
-      ratio: 2.6725048e-14
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.00076276384
-  - volume: 0.0020393445
+      ratio: 0.000604351
+  - volume: 0.0034726746
     phonemes:
     - phoneme: A
-      ratio: 0.7460926
+      ratio: 0.000000082469185
     - phoneme: I
-      ratio: 1.1946736e-12
+      ratio: 4.821723e-13
     - phoneme: U
-      ratio: 0.00000023710069
+      ratio: 0.00000020268934
     - phoneme: E
-      ratio: 0.00014317782
+      ratio: 0.00003160136
     - phoneme: O
-      ratio: 9.0933e-14
+      ratio: 4.2658197e-15
     - phoneme: '-'
-      ratio: 0.25376397
-  - volume: 0.0038690022
+      ratio: 0.9999682
+  - volume: 0.027543562
     phonemes:
     - phoneme: A
-      ratio: 0.9980388
+      ratio: 0.00000000230334
     - phoneme: I
-      ratio: 2.0948007e-12
+      ratio: 4.9576987e-19
     - phoneme: U
-      ratio: 0.00000069445156
+      ratio: 0.0000001548934
     - phoneme: E
-      ratio: 0.000023132043
+      ratio: 7.763482e-10
     - phoneme: O
-      ratio: 6.2844023e-12
+      ratio: 4.001461e-11
     - phoneme: '-'
-      ratio: 0.0019373436
-  - volume: 0.010674358
+      ratio: 0.9999998
+  - volume: 0.046913642
     phonemes:
     - phoneme: A
-      ratio: 0.9976088
+      ratio: 0.001466259
     - phoneme: I
-      ratio: 0
+      ratio: 1.0356998e-15
     - phoneme: U
-      ratio: 0.0000009403352
+      ratio: 0.000002831791
     - phoneme: E
-      ratio: 0.0000064836754
+      ratio: 0.000012986598
     - phoneme: O
-      ratio: 0
+      ratio: 0.00000006073943
     - phoneme: '-'
-      ratio: 0.0023838088
-  - volume: 0.015562466
+      ratio: 0.9985179
+  - volume: 0.06448575
     phonemes:
     - phoneme: A
-      ratio: 0.9942952
+      ratio: 0.0000013417755
     - phoneme: I
-      ratio: 0
+      ratio: 3.9763694e-17
     - phoneme: U
-      ratio: 0.00000014437582
+      ratio: 0.00000041761055
     - phoneme: E
-      ratio: 0.0000007850067
+      ratio: 0.0000025181362
     - phoneme: O
-      ratio: 0
+      ratio: 4.230823e-10
     - phoneme: '-'
-      ratio: 0.0057039373
-  - volume: 0.022183236
+      ratio: 0.9999957
+  - volume: 0.08322578
     phonemes:
     - phoneme: A
-      ratio: 0.72241044
+      ratio: 0.86541367
     - phoneme: I
       ratio: 0
     - phoneme: U
-      ratio: 0.00000030315127
+      ratio: 0
     - phoneme: E
-      ratio: 0.000005549032
+      ratio: 0.10743295
     - phoneme: O
-      ratio: 2.3049997e-12
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.27758372
-  - volume: 0.030312374
+      ratio: 0.027153382
+  - volume: 0.09979791
     phonemes:
     - phoneme: A
-      ratio: 0.98145413
+      ratio: 0.5335821
     - phoneme: I
-      ratio: 4.2915836e-13
+      ratio: 0
     - phoneme: U
-      ratio: 0.00000025464584
+      ratio: 0
     - phoneme: E
-      ratio: 0.000009476947
+      ratio: 0.460661
     - phoneme: O
-      ratio: 2.5749502e-12
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.01853616
-  - volume: 0.03449621
+      ratio: 0.0057569295
+  - volume: 0.113158576
     phonemes:
     - phoneme: A
-      ratio: 0.9999498
+      ratio: 0.18463372
     - phoneme: I
       ratio: 0
     - phoneme: U
-      ratio: 0.0000000040992174
+      ratio: 0
     - phoneme: E
-      ratio: 0.00000059852954
+      ratio: 0.771888
     - phoneme: O
-      ratio: 4.6582015e-13
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.000049572096
-  - volume: 0.03945063
+      ratio: 0.04347826
+  - volume: 0.12156689
     phonemes:
     - phoneme: A
-      ratio: 0.99999654
+      ratio: 0.5171317
     - phoneme: I
       ratio: 0
     - phoneme: U
-      ratio: 3.8988107e-10
+      ratio: 0
     - phoneme: E
-      ratio: 0.0000005651634
+      ratio: 0.23464248
     - phoneme: O
       ratio: 0
     - phoneme: '-'
-      ratio: 0.0000029363382
-  - volume: 0.04450011
+      ratio: 0.24822585
+  - volume: 0.1283772
     phonemes:
     - phoneme: A
-      ratio: 0.99996763
+      ratio: 0.8784497
     - phoneme: I
       ratio: 0
     - phoneme: U
-      ratio: 0.0000000022798332
+      ratio: 0.00000020796428
     - phoneme: E
-      ratio: 0.000027578346
+      ratio: 0.014320629
     - phoneme: O
       ratio: 0
     - phoneme: '-'
-      ratio: 0.000004744459
-  - volume: 0.050922506
+      ratio: 0.1072295
+  - volume: 0.13395138
     phonemes:
     - phoneme: A
-      ratio: 0.99277234
+      ratio: 1
     - phoneme: I
-      ratio: 1.1157478e-12
+      ratio: 0
     - phoneme: U
-      ratio: 0.000000063071894
+      ratio: 0
     - phoneme: E
-      ratio: 0.0043143844
+      ratio: 0
     - phoneme: O
-      ratio: 5.313085e-14
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.0029132583
-  - volume: 0.0685806
+      ratio: 0
+  - volume: 0.14322132
     phonemes:
     - phoneme: A
-      ratio: 0.9120614
+      ratio: 1
     - phoneme: I
-      ratio: 5.3182827e-12
+      ratio: 0
     - phoneme: U
-      ratio: 0.00000055204936
+      ratio: 0
     - phoneme: E
-      ratio: 0.015300041
+      ratio: 0
     - phoneme: O
-      ratio: 5.065031e-13
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.07263807
-  - volume: 0.08881623
+      ratio: 0
+  - volume: 0.15567556
     phonemes:
     - phoneme: A
-      ratio: 0.9996849
+      ratio: 0.9957249
     - phoneme: I
       ratio: 0
     - phoneme: U
-      ratio: 0.0000000030714307
+      ratio: 0
     - phoneme: E
-      ratio: 0.00029038553
+      ratio: 0.00046979234
     - phoneme: O
       ratio: 0
     - phoneme: '-'
-      ratio: 0.000024770154
-  - volume: 0.104845345
+      ratio: 0.0038053181
+  - volume: 0.1542245
     phonemes:
     - phoneme: A
-      ratio: 0.9997237
+      ratio: 0
     - phoneme: I
       ratio: 0
     - phoneme: U
-      ratio: 0.0000000026133895
+      ratio: 0
     - phoneme: E
-      ratio: 0.0002176273
+      ratio: 0
     - phoneme: O
       ratio: 0
     - phoneme: '-'
-      ratio: 0.000058738515
-  - volume: 0.11605265
+      ratio: 0
+  - volume: 0.13953933
     phonemes:
     - phoneme: A
-      ratio: 0.99944323
+      ratio: 0
     - phoneme: I
-      ratio: 3.0363524e-13
+      ratio: 0
     - phoneme: U
-      ratio: 0.0000000029528526
+      ratio: 0
     - phoneme: E
-      ratio: 0.0004790914
+      ratio: 0
     - phoneme: O
       ratio: 0
     - phoneme: '-'
-      ratio: 0.000077687764
-  - volume: 0.115687266
+      ratio: 0
+  - volume: 0.115988106
     phonemes:
     - phoneme: A
-      ratio: 0.9994814
+      ratio: 0.9980247
     - phoneme: I
       ratio: 0
     - phoneme: U
-      ratio: 0.0000000011084839
+      ratio: 0
     - phoneme: E
-      ratio: 0.00051306287
+      ratio: 0.0017283951
     - phoneme: O
       ratio: 0
     - phoneme: '-'
-      ratio: 0.000005586759
-  - volume: 0.104645886
+      ratio: 0.00024691358
+  - volume: 0.072309904
     phonemes:
     - phoneme: A
-      ratio: 0.9815171
+      ratio: 0.99981004
     - phoneme: I
       ratio: 0
     - phoneme: U
-      ratio: 0.000000006247543
+      ratio: 0.0000000034119576
     - phoneme: E
-      ratio: 0.018446064
+      ratio: 0.000097845565
     - phoneme: O
       ratio: 0
     - phoneme: '-'
-      ratio: 0.00003686675
-  - volume: 0.08647209
+      ratio: 0.00009212149
+  - volume: 0.030213336
     phonemes:
     - phoneme: A
-      ratio: 0.96612346
+      ratio: 0.6307682
     - phoneme: I
-      ratio: 0
+      ratio: 5.3381886e-11
     - phoneme: U
-      ratio: 0
+      ratio: 0.0000020766622
     - phoneme: E
-      ratio: 0.033871833
+      ratio: 0.00044688358
     - phoneme: O
-      ratio: 0
+      ratio: 9.3109825e-12
     - phoneme: '-'
-      ratio: 0.000004713587
-  - volume: 0.06327258
+      ratio: 0.3687829
+  - volume: 0.007704291
     phonemes:
     - phoneme: A
-      ratio: 0.97950196
+      ratio: 0.0000036495683
     - phoneme: I
-      ratio: 0
+      ratio: 1.9795519e-13
     - phoneme: U
-      ratio: 0
+      ratio: 0.000000037086735
     - phoneme: E
-      ratio: 0.020498052
+      ratio: 0.000016230213
     - phoneme: O
-      ratio: 0
+      ratio: 2.4125028e-16
     - phoneme: '-'
-      ratio: 0
-  - volume: 0.04016468
+      ratio: 0.9999801
+  - volume: 0.00935732
     phonemes:
     - phoneme: A
-      ratio: 0.9693616
+      ratio: 0.00042603037
     - phoneme: I
-      ratio: 0
+      ratio: 0.00000018515047
     - phoneme: U
-      ratio: 0.00000027692855
+      ratio: 0.0000001194775
     - phoneme: E
-      ratio: 0.030554978
+      ratio: 0.6271661
     - phoneme: O
       ratio: 0
     - phoneme: '-'
-      ratio: 0.000083156105
-  - volume: 0.016101735
+      ratio: 0.37240753
+  - volume: 0.013415653
     phonemes:
     - phoneme: A
-      ratio: 0.05997129
+      ratio: 0.006617681
     - phoneme: I
-      ratio: 0.00000001129618
+      ratio: 0.00000043726843
     - phoneme: U
-      ratio: 0.000027440708
+      ratio: 0.00000005332932
     - phoneme: E
-      ratio: 0.80003923
+      ratio: 0.9837875
     - phoneme: O
-      ratio: 6.610744e-10
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.13996202
-  - volume: 0.0065574693
+      ratio: 0.009594319
+  - volume: 0.01706243
     phonemes:
     - phoneme: A
-      ratio: 0.5304563
+      ratio: 0.14852875
     - phoneme: I
-      ratio: 0.00000013879625
+      ratio: 0.00000040236637
     - phoneme: U
-      ratio: 0.00000019431474
+      ratio: 0.00000004407581
     - phoneme: E
-      ratio: 0.46471316
+      ratio: 0.8505416
     - phoneme: O
       ratio: 0
     - phoneme: '-'
-      ratio: 0.0048303036
-  - volume: 0.016778516
+      ratio: 0.0009292497
+  - volume: 0.018823352
     phonemes:
     - phoneme: A
-      ratio: 0.70835197
+      ratio: 0.046512775
     - phoneme: I
-      ratio: 0.000000003956982
+      ratio: 0.00000022530165
     - phoneme: U
-      ratio: 0.00000015645297
+      ratio: 0.00000004165154
     - phoneme: E
-      ratio: 0.28819162
+      ratio: 0.952663
     - phoneme: O
       ratio: 0
     - phoneme: '-'
-      ratio: 0.003456177
-  - volume: 0.032896407
+      ratio: 0.0008239727
+  - volume: 0.018175444
     phonemes:
     - phoneme: A
-      ratio: 0.81891555
+      ratio: 0.030600214
     - phoneme: I
-      ratio: 7.998501e-10
+      ratio: 0.0000010846978
     - phoneme: U
-      ratio: 0.00000012157722
+      ratio: 0.00000010351401
     - phoneme: E
-      ratio: 0.1799115
+      ratio: 0.9680547
     - phoneme: O
       ratio: 0
     - phoneme: '-'
-      ratio: 0.0011727851
-  - volume: 0.0500257
+      ratio: 0.0013439251
+  - volume: 0.015513146
     phonemes:
     - phoneme: A
-      ratio: 0.96915823
+      ratio: 0.077893
     - phoneme: I
-      ratio: 0
+      ratio: 0.0000019879349
     - phoneme: U
-      ratio: 0
+      ratio: 0.00000028930444
     - phoneme: E
-      ratio: 0.030840306
+      ratio: 0.9201597
     - phoneme: O
       ratio: 0
     - phoneme: '-'
-      ratio: 0.000001461072
-  - volume: 0.0628394
+      ratio: 0.0019450268
+  - volume: 0.011309858
     phonemes:
     - phoneme: A
-      ratio: 0.96316034
+      ratio: 0.04108636
     - phoneme: I
-      ratio: 0.0000000038873544
+      ratio: 0.0000010094913
     - phoneme: U
-      ratio: 0.00000002461991
+      ratio: 0.00000012927572
     - phoneme: E
-      ratio: 0.036833655
+      ratio: 0.9572016
     - phoneme: O
       ratio: 0
     - phoneme: '-'
-      ratio: 0.0000060577936
-  - volume: 0.07042551
+      ratio: 0.0017109261
+  - volume: 0.0066198423
     phonemes:
     - phoneme: A
-      ratio: 0.9933642
+      ratio: 0.017499637
     - phoneme: I
-      ratio: 0.000000004384602
+      ratio: 0.00000026955783
     - phoneme: U
-      ratio: 0.000000013153806
+      ratio: 0.000000056979705
     - phoneme: E
-      ratio: 0.006633973
+      ratio: 0.9791279
     - phoneme: O
       ratio: 0
     - phoneme: '-'
-      ratio: 0.0000017845331
-  - volume: 0.07305134
+      ratio: 0.0033721204
+  - volume: 0.0031570832
     phonemes:
     - phoneme: A
-      ratio: 0.9647094
+      ratio: 0.014077504
     - phoneme: I
-      ratio: 0.000000006275998
+      ratio: 0.000004174576
     - phoneme: U
-      ratio: 0.000000025103992
+      ratio: 0.00000032193316
     - phoneme: E
-      ratio: 0.03525345
+      ratio: 0.9306383
     - phoneme: O
       ratio: 0
     - phoneme: '-'
-      ratio: 0.000037103702
-  - volume: 0.06833405
+      ratio: 0.055279683
+  - volume: 0.00075089646
     phonemes:
     - phoneme: A
-      ratio: 0.9142701
+      ratio: 0.000009690728
     - phoneme: I
-      ratio: 0
+      ratio: 0.00002033197
     - phoneme: U
-      ratio: 0
+      ratio: 0.00000077256885
     - phoneme: E
-      ratio: 0.08571623
+      ratio: 0.33617926
     - phoneme: O
-      ratio: 0
+      ratio: 1.6129037e-14
+    - phoneme: '-'
+      ratio: 0.6637899
+  - volume: 0.0076362295
+    phonemes:
+    - phoneme: A
+      ratio: 0.00000017566377
+    - phoneme: I
+      ratio: 5.222085e-17
+    - phoneme: U
+      ratio: 0.000000004977463
+    - phoneme: E
+      ratio: 0.0000000028972786
+    - phoneme: O
+      ratio: 5.6616734e-10
     - phoneme: '-'
-      ratio: 0.00001368348
-  - volume: 0.060286332
+      ratio: 0.9999998
+  - volume: 0.07008684
     phonemes:
     - phoneme: A
-      ratio: 0.8128421
+      ratio: 0.86210334
     - phoneme: I
       ratio: 0
     - phoneme: U
+      ratio: 0.00000035370869
+    - phoneme: E
+      ratio: 0.008374215
+    - phoneme: O
+      ratio: 6.1676574e-11
+    - phoneme: '-'
+      ratio: 0.12952209
+  - volume: 0.11283855
+    phonemes:
+    - phoneme: A
+      ratio: 0.9264576
+    - phoneme: I
       ratio: 0
+    - phoneme: U
+      ratio: 0.0000004081821
     - phoneme: E
-      ratio: 0.18715793
+      ratio: 0.02292834
     - phoneme: O
       ratio: 0
     - phoneme: '-'
-      ratio: 0
-  - volume: 0.049891874
+      ratio: 0.050613634
+  - volume: 0.14132641
     phonemes:
     - phoneme: A
-      ratio: 0.5281994
+      ratio: 1
     - phoneme: I
       ratio: 0
     - phoneme: U
       ratio: 0
     - phoneme: E
-      ratio: 0.47178966
+      ratio: 0
     - phoneme: O
       ratio: 0
     - phoneme: '-'
-      ratio: 0.000011014674
-  - volume: 0.036720823
+      ratio: 0
+  - volume: 0.16488561
     phonemes:
     - phoneme: A
-      ratio: 0.50745916
+      ratio: 1
     - phoneme: I
-      ratio: 0.000000014479398
+      ratio: 0
     - phoneme: U
-      ratio: 0.000000043438195
+      ratio: 0
     - phoneme: E
-      ratio: 0.4925195
+      ratio: 0
     - phoneme: O
       ratio: 0
     - phoneme: '-'
-      ratio: 0.000021255757
-  - volume: 0.024348695
+      ratio: 0
+  - volume: 0.17264423
     phonemes:
     - phoneme: A
-      ratio: 0.68318623
+      ratio: 0.015715668
     - phoneme: I
       ratio: 0
     - phoneme: U
       ratio: 0
     - phoneme: E
-      ratio: 0.3168044
+      ratio: 0.7197776
     - phoneme: O
       ratio: 0
     - phoneme: '-'
-      ratio: 0.000009360488
-  - volume: 0.011927877
+      ratio: 0.26450676
+  - volume: 0.15739045
     phonemes:
     - phoneme: A
-      ratio: 0.97396123
+      ratio: 0
     - phoneme: I
       ratio: 0
     - phoneme: U
       ratio: 0
     - phoneme: E
-      ratio: 0.02601657
+      ratio: 0
     - phoneme: O
       ratio: 0
     - phoneme: '-'
-      ratio: 0.000022169874
-  - volume: 0.0040856292
+      ratio: 0
+  - volume: 0.13521546
     phonemes:
     - phoneme: A
-      ratio: 0.9498726
+      ratio: 0.1
     - phoneme: I
       ratio: 0
     - phoneme: U
-      ratio: 0.000000095647806
+      ratio: 0
     - phoneme: E
-      ratio: 0.04829638
+      ratio: 0.9
     - phoneme: O
       ratio: 0
     - phoneme: '-'
-      ratio: 0.0018308539
-  - volume: 0.0019822058
+      ratio: 0
+  - volume: 0.10519883
     phonemes:
     - phoneme: A
-      ratio: 0.89761823
+      ratio: 0.72369397
     - phoneme: I
-      ratio: 1.4844027e-10
+      ratio: 0
     - phoneme: U
-      ratio: 0.000000954214
+      ratio: 0
     - phoneme: E
-      ratio: 0.013374601
+      ratio: 0.27366757
     - phoneme: O
-      ratio: 2.8405487e-13
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.08900615
-  - volume: 0.0014239523
+      ratio: 0.0026385228
+  - volume: 0.06708617
     phonemes:
     - phoneme: A
-      ratio: 0.99717784
+      ratio: 0.64630914
     - phoneme: I
-      ratio: 2.717721e-11
+      ratio: 1.1152119e-10
     - phoneme: U
-      ratio: 0.00000016868725
+      ratio: 0.0000053876556
     - phoneme: E
-      ratio: 0.0010909686
+      ratio: 0.08441108
     - phoneme: O
-      ratio: 6.1937e-14
+      ratio: 0.0000000027880298
     - phoneme: '-'
-      ratio: 0.0017310167
-  - volume: 0.0018122371
+      ratio: 0.26927438
+  - volume: 0.026101835
     phonemes:
     - phoneme: A
-      ratio: 0.9822356
+      ratio: 0.00004311782
     - phoneme: I
-      ratio: 1.3401369e-11
+      ratio: 3.0202393e-14
     - phoneme: U
-      ratio: 0.0000002056384
+      ratio: 0.0000001033437
     - phoneme: E
-      ratio: 0.001503233
+      ratio: 0.000031595144
     - phoneme: O
-      ratio: 1.2091471e-14
+      ratio: 7.1481016e-11
     - phoneme: '-'
-      ratio: 0.016260987
-  - volume: 0.015882589
+      ratio: 0.9999252
+  - volume: 0.006159179
     phonemes:
     - phoneme: A
-      ratio: 0.038610164
+      ratio: 0.000000055892887
     - phoneme: I
-      ratio: 2.163499e-14
+      ratio: 1.0474427e-10
     - phoneme: U
-      ratio: 0.0000020362875
+      ratio: 0.00000007737616
     - phoneme: E
-      ratio: 0.0007610142
+      ratio: 0.03504564
     - phoneme: O
-      ratio: 4.8201117e-11
+      ratio: 4.15325e-16
     - phoneme: '-'
-      ratio: 0.96062684
-  - volume: 0.032979976
+      ratio: 0.96495426
+  - volume: 0.007943277
     phonemes:
     - phoneme: A
-      ratio: 0.9793732
+      ratio: 0.0007072835
     - phoneme: I
-      ratio: 8.9013595e-14
+      ratio: 0.000000039529418
     - phoneme: U
-      ratio: 0.0000020953894
+      ratio: 0.000000017825732
     - phoneme: E
-      ratio: 0.009798507
+      ratio: 0.965313
     - phoneme: O
-      ratio: 0.000000003766233
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.010826194
-  - volume: 0.041902397
+      ratio: 0.033979647
+  - volume: 0.01034043
     phonemes:
     - phoneme: A
-      ratio: 0.041629266
+      ratio: 0.2993972
     - phoneme: I
-      ratio: 2.5907464e-13
+      ratio: 0.0000001433852
     - phoneme: U
-      ratio: 0.000041595278
+      ratio: 0.000000017206224
     - phoneme: E
-      ratio: 0.053146422
+      ratio: 0.69806033
     - phoneme: O
-      ratio: 0.00000001264514
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.9051827
-  - volume: 0.045254994
+      ratio: 0.002542315
+  - volume: 0.011932181
     phonemes:
     - phoneme: A
-      ratio: 0.98257416
+      ratio: 0.6238349
     - phoneme: I
-      ratio: 0
+      ratio: 0.000000041206096
     - phoneme: U
-      ratio: 0.0000020448797
+      ratio: 0.00000001177317
     - phoneme: E
-      ratio: 0.0154090915
+      ratio: 0.3750754
     - phoneme: O
-      ratio: 0.0000000037312007
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.0020147476
-  - volume: 0.045871068
+      ratio: 0.001089651
+  - volume: 0.011854996
     phonemes:
     - phoneme: A
-      ratio: 0.9998645
+      ratio: 0.39125422
     - phoneme: I
-      ratio: 0
+      ratio: 0.000000028428461
     - phoneme: U
-      ratio: 0.00000003398451
+      ratio: 0.000000012541968
     - phoneme: E
-      ratio: 0.00012050907
+      ratio: 0.6066182
     - phoneme: O
       ratio: 0
     - phoneme: '-'
-      ratio: 0.0000148767185
-  - volume: 0.039512273
+      ratio: 0.0021275475
+  - volume: 0.010581315
     phonemes:
     - phoneme: A
-      ratio: 0.9997177
+      ratio: 0.24833867
     - phoneme: I
-      ratio: 0
+      ratio: 0.00000003489151
     - phoneme: U
-      ratio: 0.000000036456434
+      ratio: 0.000000011630504
     - phoneme: E
-      ratio: 0.000017704615
+      ratio: 0.7496802
     - phoneme: O
-      ratio: 2.4467406e-10
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.00026455236
-  - volume: 0.03525226
+      ratio: 0.0019810703
+  - volume: 0.008221151
     phonemes:
     - phoneme: A
-      ratio: 0.5770603
+      ratio: 0.8100295
     - phoneme: I
-      ratio: 3.512435e-15
+      ratio: 0.0000000031473417
     - phoneme: U
-      ratio: 0.0000009964189
+      ratio: 0.000000007474936
     - phoneme: E
-      ratio: 0.0000049167197
+      ratio: 0.18794091
     - phoneme: O
-      ratio: 4.764014e-10
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.42293388
-  - volume: 0.037679903
+      ratio: 0.0020295687
+  - volume: 0.0055247713
     phonemes:
     - phoneme: A
-      ratio: 0.9908837
+      ratio: 0.96071064
     - phoneme: I
-      ratio: 2.1131516e-13
+      ratio: 8.875454e-11
     - phoneme: U
-      ratio: 0.00000009603446
+      ratio: 0.0000000049986557
     - phoneme: E
-      ratio: 0.00001471216
+      ratio: 0.038960185
     - phoneme: O
-      ratio: 2.6933902e-10
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.009101473
-  - volume: 0.041588962
+      ratio: 0.000329208
+  - volume: 0.0033713311
     phonemes:
     - phoneme: A
-      ratio: 0.99998325
+      ratio: 0.93759936
     - phoneme: I
-      ratio: 0
+      ratio: 5.7695657e-11
     - phoneme: U
-      ratio: 0.0000000037905874
+      ratio: 0.00000006930324
     - phoneme: E
-      ratio: 0.000012934452
+      ratio: 0.057832852
     - phoneme: O
-      ratio: 7.873624e-11
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.0000038713315
-  - volume: 0.044167995
+      ratio: 0.00456777
+  - volume: 0.0017668768
     phonemes:
     - phoneme: A
-      ratio: 0.98377347
+      ratio: 0.06905887
     - phoneme: I
-      ratio: 2.363821e-12
+      ratio: 6.201151e-12
     - phoneme: U
-      ratio: 0.00000010399206
+      ratio: 0.00000006188092
     - phoneme: E
-      ratio: 0.00025303973
+      ratio: 0.026897134
     - phoneme: O
-      ratio: 1.1858851e-10
+      ratio: 6.462247e-15
     - phoneme: '-'
-      ratio: 0.015973413
-  - volume: 0.042687353
+      ratio: 0.9040439
+  - volume: 0.0008909192
     phonemes:
     - phoneme: A
-      ratio: 0.99954367
+      ratio: 0.0000024099872
     - phoneme: I
-      ratio: 4.458352e-12
+      ratio: 5.9455275e-16
     - phoneme: U
-      ratio: 0.000000028832162
+      ratio: 2.762879e-10
     - phoneme: E
-      ratio: 0.00026218613
+      ratio: 0.000003215958
     - phoneme: O
-      ratio: 3.1208463e-11
+      ratio: 1.6904495e-17
     - phoneme: '-'
-      ratio: 0.00019410998
-  - volume: 0.03837984
+      ratio: 0.9999944
+  - volume: 0.0009255231
     phonemes:
     - phoneme: A
-      ratio: 0.99576014
+      ratio: 0.0019943293
     - phoneme: I
-      ratio: 5.3391454e-11
+      ratio: 2.805113e-13
     - phoneme: U
-      ratio: 0.00000018121061
+      ratio: 0.000000018799524
     - phoneme: E
-      ratio: 0.0030599819
+      ratio: 0.0012158304
     - phoneme: O
-      ratio: 5.3391454e-11
+      ratio: 4.5683155e-16
     - phoneme: '-'
-      ratio: 0.0011796667
-  - volume: 0.03305536
+      ratio: 0.9967899
+  - volume: 0.0010183832
     phonemes:
     - phoneme: A
-      ratio: 0.9668853
+      ratio: 0.2382631
     - phoneme: I
-      ratio: 7.0675327e-10
+      ratio: 0.0000000012502709
     - phoneme: U
-      ratio: 0.00000022951133
+      ratio: 0.00000022741531
     - phoneme: E
-      ratio: 0.032560576
+      ratio: 0.2400339
     - phoneme: O
-      ratio: 4.0774224e-11
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.0005538322
-  - volume: 0.027612315
+      ratio: 0.5217028
+  - volume: 0.0010901359
     phonemes:
     - phoneme: A
-      ratio: 0.7400544
+      ratio: 0.036282323
     - phoneme: I
-      ratio: 0.000000007523226
+      ratio: 0.00000003529199
     - phoneme: U
-      ratio: 0.00000077004256
+      ratio: 0.000000035364163
     - phoneme: E
-      ratio: 0.25699267
+      ratio: 0.9436406
     - phoneme: O
-      ratio: 6.217542e-11
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.0029521575
-  - volume: 0.023869712
+      ratio: 0.020077005
+  - volume: 0.010798615
     phonemes:
     - phoneme: A
-      ratio: 0.6270485
+      ratio: 8.8435275e-12
     - phoneme: I
-      ratio: 0.000000017439783
+      ratio: 1.4738588e-15
     - phoneme: U
-      ratio: 0.00000065650437
+      ratio: 0.00000002273645
     - phoneme: E
-      ratio: 0.3681458
+      ratio: 0.0000026635425
     - phoneme: O
-      ratio: 0
+      ratio: 1.07766755e-13
     - phoneme: '-'
-      ratio: 0.004805121
-  - volume: 0.02069681
+      ratio: 0.9999973
+  - volume: 0.049745463
     phonemes:
     - phoneme: A
-      ratio: 0.7951447
+      ratio: 0.00000001551097
     - phoneme: I
-      ratio: 0.000000012552806
+      ratio: 1.737757e-19
     - phoneme: U
-      ratio: 0.00000039855158
+      ratio: 0.0000013613436
     - phoneme: E
-      ratio: 0.20452726
+      ratio: 0.000000015854928
     - phoneme: O
-      ratio: 0
+      ratio: 0.0000000035067136
     - phoneme: '-'
-      ratio: 0.0003276847
-  - volume: 0.017756553
+      ratio: 0.9999986
+  - volume: 0.08020479
     phonemes:
     - phoneme: A
-      ratio: 0.5516919
+      ratio: 0.86774606
     - phoneme: I
-      ratio: 0.000000016434305
+      ratio: 0
     - phoneme: U
-      ratio: 0.0000049863443
+      ratio: 0.000011720397
     - phoneme: E
-      ratio: 0.4461962
+      ratio: 0.007560318
     - phoneme: O
-      ratio: 9.782324e-11
+      ratio: 0.00000031057203
     - phoneme: '-'
-      ratio: 0.0021069555
-  - volume: 0.013592909
+      ratio: 0.1246816
+  - volume: 0.10621565
     phonemes:
     - phoneme: A
-      ratio: 0.8069548
+      ratio: 0.99009776
     - phoneme: I
-      ratio: 0.0000000024622382
+      ratio: 0
     - phoneme: U
-      ratio: 0.0000088467805
+      ratio: 0
     - phoneme: E
-      ratio: 0.18726863
+      ratio: 0.009275507
     - phoneme: O
-      ratio: 4.5643866e-10
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.005767791
-  - volume: 0.007756378
+      ratio: 0.0006267235
+  - volume: 0.13208169
     phonemes:
     - phoneme: A
-      ratio: 0.9444294
+      ratio: 0.00009993974
     - phoneme: I
-      ratio: 2.8058927e-10
+      ratio: 1.5095301e-13
     - phoneme: U
-      ratio: 0.0000021649155
+      ratio: 0.00001161255
     - phoneme: E
-      ratio: 0.05237398
+      ratio: 0.02214197
     - phoneme: O
-      ratio: 2.858925e-10
+      ratio: 9.0873715e-12
     - phoneme: '-'
-      ratio: 0.003194462
-  - volume: 0.0068175136
+      ratio: 0.9777465
+  - volume: 0.15125395
     phonemes:
     - phoneme: A
-      ratio: 0.075634114
+      ratio: 0.0008514614
     - phoneme: I
-      ratio: 1.1423925e-10
+      ratio: 2.6625975e-13
     - phoneme: U
-      ratio: 0.0000010993648
+      ratio: 0.0000026363205
     - phoneme: E
-      ratio: 0.05490151
+      ratio: 0.017024409
     - phoneme: O
-      ratio: 2.0031676e-12
+      ratio: 1.7306883e-11
     - phoneme: '-'
-      ratio: 0.8694633
-  - volume: 0.0138398735
+      ratio: 0.98212147
+  - volume: 0.16273355
     phonemes:
     - phoneme: A
-      ratio: 0.39490348
+      ratio: 0.0481333
     - phoneme: I
       ratio: 0
     - phoneme: U
-      ratio: 0
+      ratio: 0.0000056194303
     - phoneme: E
-      ratio: 0.6048279
+      ratio: 0.21246427
     - phoneme: O
       ratio: 0
     - phoneme: '-'
-      ratio: 0.00026864183
-  - volume: 0.024590844
+      ratio: 0.7393968
+  - volume: 0.16637792
     phonemes:
     - phoneme: A
-      ratio: 0.72111326
+      ratio: 0.171831
     - phoneme: I
       ratio: 0
     - phoneme: U
       ratio: 0
     - phoneme: E
-      ratio: 0.27888677
+      ratio: 0.81690145
     - phoneme: O
       ratio: 0
     - phoneme: '-'
-      ratio: 0
-  - volume: 0.035722286
+      ratio: 0.011267606
+  - volume: 0.1625895
     phonemes:
     - phoneme: A
-      ratio: 0.49963593
+      ratio: 0.05502243
     - phoneme: I
       ratio: 0
     - phoneme: U
-      ratio: 0
+      ratio: 0.0000067238284
     - phoneme: E
-      ratio: 0.50036407
+      ratio: 0.70880044
     - phoneme: O
       ratio: 0
     - phoneme: '-'
-      ratio: 0
-  - volume: 0.048565403
+      ratio: 0.23617043
+  - volume: 0.15323943
     phonemes:
     - phoneme: A
-      ratio: 0.062238302
+      ratio: 0.9705882
     - phoneme: I
       ratio: 0
     - phoneme: U
       ratio: 0
     - phoneme: E
-      ratio: 0.93772984
+      ratio: 0.025210084
     - phoneme: O
       ratio: 0
     - phoneme: '-'
-      ratio: 0.000031874035
-  - volume: 0.05655921
+      ratio: 0.004201681
+  - volume: 0.14407341
     phonemes:
     - phoneme: A
-      ratio: 0.0065897983
+      ratio: 0.96895397
     - phoneme: I
       ratio: 0
     - phoneme: U
-      ratio: 0
+      ratio: 0.00000076295146
     - phoneme: E
-      ratio: 0.993312
+      ratio: 0.0067919213
     - phoneme: O
       ratio: 0
     - phoneme: '-'
-      ratio: 0.00009820901
-  - volume: 0.06086405
+      ratio: 0.024253337
+  - volume: 0.14223513
     phonemes:
     - phoneme: A
-      ratio: 0.028165111
+      ratio: 0.99568856
     - phoneme: I
       ratio: 0
     - phoneme: U
-      ratio: 0
+      ratio: 0.00000022782251
     - phoneme: E
-      ratio: 0.9718349
+      ratio: 0.0027235204
     - phoneme: O
       ratio: 0
     - phoneme: '-'
-      ratio: 0
-  - volume: 0.05999695
+      ratio: 0.0015877439
+  - volume: 0.14135116
     phonemes:
     - phoneme: A
-      ratio: 0.016200397
+      ratio: 0.9958432
     - phoneme: I
       ratio: 0
     - phoneme: U
       ratio: 0
     - phoneme: E
-      ratio: 0.9837996
+      ratio: 0.004061414
     - phoneme: O
       ratio: 0
     - phoneme: '-'
-      ratio: 0
-  - volume: 0.05363892
+      ratio: 0.00009543877
+  - volume: 0.13599277
     phonemes:
     - phoneme: A
-      ratio: 0.0011196362
+      ratio: 0.8526506
     - phoneme: I
-      ratio: 0.0000000050127427
+      ratio: 0.0000000061312035
     - phoneme: U
-      ratio: 0
+      ratio: 0.00000073574444
     - phoneme: E
-      ratio: 0.9988696
+      ratio: 0.13143808
     - phoneme: O
       ratio: 0
     - phoneme: '-'
-      ratio: 0.000010777397
-  - volume: 0.044648528
+      ratio: 0.01591062
+  - volume: 0.122689866
     phonemes:
     - phoneme: A
-      ratio: 0.0019474851
+      ratio: 0.84677225
     - phoneme: I
       ratio: 0
     - phoneme: U
-      ratio: 0
+      ratio: 0.0000004716946
     - phoneme: E
-      ratio: 0.9980517
+      ratio: 0.15231173
     - phoneme: O
       ratio: 0
     - phoneme: '-'
-      ratio: 0.0000008210308
-  - volume: 0.03388733
+      ratio: 0.00091552146
+  - volume: 0.10345808
     phonemes:
     - phoneme: A
-      ratio: 0.007882967
+      ratio: 0.41625163
     - phoneme: I
-      ratio: 0
+      ratio: 0.000000014695346
     - phoneme: U
-      ratio: 0
+      ratio: 0.00000025955833
     - phoneme: E
-      ratio: 0.992117
+      ratio: 0.58266735
     - phoneme: O
       ratio: 0
     - phoneme: '-'
-      ratio: 0.000000091600626
-  - volume: 0.023675637
+      ratio: 0.001080727
+  - volume: 0.08289337
     phonemes:
     - phoneme: A
-      ratio: 0.058696605
+      ratio: 0.3798645
     - phoneme: I
-      ratio: 0.0000002421617
+      ratio: 0.00000023089086
     - phoneme: U
-      ratio: 0
+      ratio: 0.00000006761203
     - phoneme: E
-      ratio: 0.941303
+      ratio: 0.6201278
     - phoneme: O
       ratio: 0
     - phoneme: '-'
-      ratio: 0.00000016144112
-  - volume: 0.016412003
+      ratio: 0.000007413757
+  - volume: 0.068610735
     phonemes:
     - phoneme: A
-      ratio: 0.20485145
+      ratio: 0.019063268
     - phoneme: I
-      ratio: 0.000000071183095
+      ratio: 0.00000028915858
     - phoneme: U
-      ratio: 0.000000023727699
+      ratio: 0.000000028498906
     - phoneme: E
-      ratio: 0.79514694
+      ratio: 0.9809223
     - phoneme: O
       ratio: 0
     - phoneme: '-'
-      ratio: 0.0000015185727
-  - volume: 0.010484017
+      ratio: 0.000014159219
+  - volume: 0.062170252
     phonemes:
     - phoneme: A
-      ratio: 0.08983137
+      ratio: 0.014592103
     - phoneme: I
-      ratio: 0.000000014874999
+      ratio: 0.00000032625087
     - phoneme: U
-      ratio: 0.000000029749998
+      ratio: 0.000000028038883
     - phoneme: E
-      ratio: 0.9101637
+      ratio: 0.9853996
     - phoneme: O
       ratio: 0
     - phoneme: '-'
-      ratio: 0.0000049236246
-  - volume: 0.0044130217
+      ratio: 0.0000079298925
+  - volume: 0.055333927
     phonemes:
     - phoneme: A
-      ratio: 0.0029262176
+      ratio: 0.010235254
     - phoneme: I
-      ratio: 4.2153656e-10
+      ratio: 0.00000045010492
     - phoneme: U
-      ratio: 0.000000042835882
+      ratio: 0.00000004843621
     - phoneme: E
-      ratio: 0.9921387
+      ratio: 0.989726
     - phoneme: O
       ratio: 0
     - phoneme: '-'
-      ratio: 0.0049349745
-  - volume: 0.0027692823
+      ratio: 0.000038280235
+  - volume: 0.04556311
     phonemes:
     - phoneme: A
-      ratio: 0.00076029036
+      ratio: 0.007700099
     - phoneme: I
-      ratio: 2.872736e-12
+      ratio: 0.00000020830039
     - phoneme: U
-      ratio: 0.00000010877844
+      ratio: 0.000000016549565
     - phoneme: E
-      ratio: 0.1619415
+      ratio: 0.99225384
     - phoneme: O
-      ratio: 6.1507463e-15
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.83729815
-  - volume: 0.0037923262
+      ratio: 0.00004583814
+  - volume: 0.03321187
     phonemes:
     - phoneme: A
-      ratio: 0.16916627
+      ratio: 0.018544035
     - phoneme: I
-      ratio: 1.4536973e-10
+      ratio: 0.0000001696231
     - phoneme: U
-      ratio: 0.00000039806932
+      ratio: 0.000000013657604
     - phoneme: E
-      ratio: 0.46190134
+      ratio: 0.98137957
     - phoneme: O
-      ratio: 1.7344542e-13
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.368932
-  - volume: 0.004511786
+      ratio: 0.000076234755
+  - volume: 0.01928905
     phonemes:
     - phoneme: A
-      ratio: 0.9755885
+      ratio: 0.007980078
     - phoneme: I
-      ratio: 5.2657954e-11
+      ratio: 0.0000005540153
     - phoneme: U
-      ratio: 0.00000007867126
+      ratio: 0.000000018701991
     - phoneme: E
-      ratio: 0.014552334
+      ratio: 0.98903936
     - phoneme: O
-      ratio: 3.8123907e-13
+      ratio: 1.5216665e-13
     - phoneme: '-'
-      ratio: 0.009859129
-  - volume: 0.004984533
+      ratio: 0.002979969
+  - volume: 0.011316674
     phonemes:
     - phoneme: A
-      ratio: 0.91615707
+      ratio: 0.000040647577
     - phoneme: I
-      ratio: 2.248981e-10
+      ratio: 0.0000034010686
     - phoneme: U
-      ratio: 0.0000005111722
+      ratio: 0.00000003827872
     - phoneme: E
-      ratio: 0.036729936
+      ratio: 0.6717958
     - phoneme: O
-      ratio: 6.600452e-13
+      ratio: 3.8656612e-14
     - phoneme: '-'
-      ratio: 0.047112517
-  - volume: 0.0049168607
+      ratio: 0.3281601
+  - volume: 0.020580087
     phonemes:
     - phoneme: A
-      ratio: 0.428824
+      ratio: 0.0000553562
     - phoneme: I
-      ratio: 0.000000004938648
+      ratio: 0.00002149185
     - phoneme: U
-      ratio: 0.0000046374525
+      ratio: 5.895811e-10
     - phoneme: E
-      ratio: 0.40581003
+      ratio: 0.999869
     - phoneme: O
-      ratio: 8.513443e-13
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.16536136
-  - volume: 0.00436516
+      ratio: 0.000054186232
+  - volume: 0.03232739
     phonemes:
     - phoneme: A
-      ratio: 0.2230326
+      ratio: 0.002277022
     - phoneme: I
-      ratio: 0.0000000033447918
+      ratio: 0.000023907125
     - phoneme: U
-      ratio: 0.000006667776
+      ratio: 3.5601425e-10
     - phoneme: E
-      ratio: 0.52175546
+      ratio: 0.9976984
     - phoneme: O
-      ratio: 7.1980545e-13
+      ratio: 1.1593534e-14
     - phoneme: '-'
-      ratio: 0.25520524
-  - volume: 0.0036954642
+      ratio: 0.000000633932
+  - volume: 0.041193314
     phonemes:
     - phoneme: A
-      ratio: 0.39929983
+      ratio: 0.05399114
     - phoneme: I
-      ratio: 0.0000000015404874
+      ratio: 0.000017423155
     - phoneme: U
-      ratio: 0.0000051517854
+      ratio: 4.8571125e-10
     - phoneme: E
-      ratio: 0.24692799
+      ratio: 0.9459912
     - phoneme: O
-      ratio: 1.0673359e-12
+      ratio: 8.732672e-14
     - phoneme: '-'
-      ratio: 0.35376704
-  - volume: 0.00293623
+      ratio: 0.00000022987919
+  - volume: 0.04439862
     phonemes:
     - phoneme: A
-      ratio: 0.810913
+      ratio: 0.109114744
     - phoneme: I
-      ratio: 6.9726586e-11
+      ratio: 0.000047630663
     - phoneme: U
-      ratio: 0.0000004008907
+      ratio: 8.1094853e-10
     - phoneme: E
-      ratio: 0.0112763485
+      ratio: 0.890837
     - phoneme: O
-      ratio: 3.3840034e-13
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.17781022
-  - volume: 0.0025948593
+      ratio: 0.00000060568294
+  - volume: 0.043391977
     phonemes:
     - phoneme: A
-      ratio: 0.847016
+      ratio: 0.16784354
     - phoneme: I
-      ratio: 5.3065624e-10
+      ratio: 0.0013612305
     - phoneme: U
-      ratio: 0.00000063949693
+      ratio: 0.0000000032626246
     - phoneme: E
-      ratio: 0.035406157
+      ratio: 0.83079195
     - phoneme: O
-      ratio: 6.9969806e-13
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.11757713
-  - volume: 0.00498229
+      ratio: 0.0000032914038
+  - volume: 0.036727086
     phonemes:
     - phoneme: A
-      ratio: 0.74756515
+      ratio: 0.2051896
     - phoneme: I
-      ratio: 5.778783e-10
+      ratio: 0.008483521
     - phoneme: U
-      ratio: 0.0000010461539
+      ratio: 0.0000000115757395
     - phoneme: E
-      ratio: 0.0698081
+      ratio: 0.7863108
     - phoneme: O
-      ratio: 2.2719337e-12
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.18262567
-  - volume: 0.018336028
+      ratio: 0.000016084947
+  - volume: 0.02586946
     phonemes:
     - phoneme: A
-      ratio: 0.7618864
+      ratio: 0.19306925
     - phoneme: I
-      ratio: 1.2642517e-11
+      ratio: 0.00639386
     - phoneme: U
-      ratio: 0.000004497056
+      ratio: 0.000000014950857
     - phoneme: E
-      ratio: 0.05557991
+      ratio: 0.80048746
     - phoneme: O
-      ratio: 6.386469e-10
+      ratio: 5.73687e-13
     - phoneme: '-'
-      ratio: 0.18252923
-  - volume: 0.02911187
+      ratio: 0.000049438462
+  - volume: 0.018066633
     phonemes:
     - phoneme: A
-      ratio: 0.80758
+      ratio: 0.1500447
     - phoneme: I
-      ratio: 1.9290411e-11
+      ratio: 0.0039591645
     - phoneme: U
-      ratio: 0.000009492065
+      ratio: 0.00000001299061
     - phoneme: E
-      ratio: 0.07529154
+      ratio: 0.8459117
     - phoneme: O
-      ratio: 0.000000001093898
+      ratio: 1.5089526e-13
     - phoneme: '-'
-      ratio: 0.117119
-  - volume: 0.03379435
+      ratio: 0.000084480154
+  - volume: 0.011817006
     phonemes:
     - phoneme: A
-      ratio: 0.9182113
+      ratio: 0.35229897
     - phoneme: I
-      ratio: 3.988585e-11
+      ratio: 0.003980185
     - phoneme: U
-      ratio: 0.0000040847235
+      ratio: 0.000000025915128
     - phoneme: E
-      ratio: 0.06267232
+      ratio: 0.6435813
     - phoneme: O
-      ratio: 0.0000000014875461
+      ratio: 7.734196e-13
     - phoneme: '-'
-      ratio: 0.01911232
-  - volume: 0.0350551
+      ratio: 0.0001395849
+  - volume: 0.006747587
     phonemes:
     - phoneme: A
-      ratio: 0.9918889
+      ratio: 0.49883258
     - phoneme: I
-      ratio: 3.419671e-11
+      ratio: 0.0012463139
     - phoneme: U
-      ratio: 0.00000077811524
+      ratio: 0.00000030278414
     - phoneme: E
-      ratio: 0.005159228
+      ratio: 0.47057933
     - phoneme: O
-      ratio: 0.0000000030158243
+      ratio: 1.6282751e-11
     - phoneme: '-'
-      ratio: 0.0029511347
-  - volume: 0.03206298
+      ratio: 0.029341493
+  - volume: 0.0050669494
     phonemes:
     - phoneme: A
-      ratio: 0.9961767
+      ratio: 0.0016185573
     - phoneme: I
-      ratio: 5.930305e-12
+      ratio: 0.0000023210127
     - phoneme: U
-      ratio: 0.00000042315096
+      ratio: 0.00000007339751
     - phoneme: E
-      ratio: 0.0018172963
+      ratio: 0.012489111
     - phoneme: O
-      ratio: 0.000000003522601
+      ratio: 6.3496013e-13
     - phoneme: '-'
-      ratio: 0.0020055536
-  - volume: 0.024365196
+      ratio: 0.98589
+  - volume: 0.0061248248
     phonemes:
     - phoneme: A
-      ratio: 0.9731354
+      ratio: 0.7402817
     - phoneme: I
-      ratio: 2.8401876e-11
+      ratio: 0.00064124336
     - phoneme: U
-      ratio: 0.0000032601945
+      ratio: 0.0000011306356
     - phoneme: E
-      ratio: 0.021382658
+      ratio: 0.087587625
     - phoneme: O
-      ratio: 0.000000021045789
+      ratio: 2.0175563e-11
     - phoneme: '-'
-      ratio: 0.005478691
-  - volume: 0.017447984
+      ratio: 0.17148836
+  - volume: 0.0072326036
     phonemes:
     - phoneme: A
-      ratio: 0.8998926
+      ratio: 0.9201598
     - phoneme: I
-      ratio: 1.135881e-10
+      ratio: 0.026014663
     - phoneme: U
-      ratio: 0.00001050191
+      ratio: 0.00000015122197
     - phoneme: E
-      ratio: 0.09785325
+      ratio: 0.053662084
     - phoneme: O
-      ratio: 0.0000004943937
+      ratio: 6.7867977e-12
     - phoneme: '-'
-      ratio: 0.0022431887
-  - volume: 0.01412486
+      ratio: 0.00016329774
+  - volume: 0.0070169456
     phonemes:
     - phoneme: A
-      ratio: 0.7657465
+      ratio: 0.8756734
     - phoneme: I
-      ratio: 0.0000000031592875
+      ratio: 0.042055663
     - phoneme: U
-      ratio: 0.00025700917
+      ratio: 0.00000011308852
     - phoneme: E
-      ratio: 0.21434538
+      ratio: 0.082148165
     - phoneme: O
-      ratio: 0.004026055
+      ratio: 1.08288266e-11
     - phoneme: '-'
-      ratio: 0.015625114
-  - volume: 0.012171538
+      ratio: 0.000122696
+  - volume: 0.0063753775
     phonemes:
     - phoneme: A
-      ratio: 0.24033795
+      ratio: 0.9667492
     - phoneme: I
-      ratio: 0.000000012190627
+      ratio: 0.002601961
     - phoneme: U
-      ratio: 0.0035660088
+      ratio: 0.000000099851746
     - phoneme: E
-      ratio: 0.15722547
+      ratio: 0.030260717
     - phoneme: O
-      ratio: 0.025217839
+      ratio: 2.6983091e-11
     - phoneme: '-'
-      ratio: 0.57365274
-  - volume: 0.011018658
+      ratio: 0.00038791785
+  - volume: 0.0064763785
     phonemes:
     - phoneme: A
-      ratio: 0.03520317
+      ratio: 0.5052033
     - phoneme: I
-      ratio: 0.000049412272
+      ratio: 0.014505832
     - phoneme: U
-      ratio: 0.0000017652169
+      ratio: 0.0000018790853
     - phoneme: E
-      ratio: 0.96458644
+      ratio: 0.38793093
     - phoneme: O
-      ratio: 0.00000466083
+      ratio: 4.6785414e-10
     - phoneme: '-'
-      ratio: 0.00015453415
-  - volume: 0.06027749
+      ratio: 0.092358075
+  - volume: 0.008809788
     phonemes:
     - phoneme: A
-      ratio: 0.000099574994
+      ratio: 0.035991218
     - phoneme: I
-      ratio: 0.00000022619405
+      ratio: 0.005039386
     - phoneme: U
-      ratio: 0.0000000668067
+      ratio: 0.00000009849285
     - phoneme: E
-      ratio: 0.9998736
+      ratio: 0.90151614
     - phoneme: O
-      ratio: 0.0000000014198333
+      ratio: 1.2325957e-11
     - phoneme: '-'
-      ratio: 0.000026526723
-  - volume: 0.08132982
+      ratio: 0.057453156
+  - volume: 0.011669881
     phonemes:
     - phoneme: A
-      ratio: 0.0023177355
+      ratio: 0.020890076
     - phoneme: I
-      ratio: 0.0000000020962119
+      ratio: 0.18921518
     - phoneme: U
-      ratio: 0.00000041121433
+      ratio: 0.000000048774385
     - phoneme: E
-      ratio: 0.9976251
+      ratio: 0.7880407
     - phoneme: O
-      ratio: 0.00000022347308
+      ratio: 2.781226e-12
     - phoneme: '-'
-      ratio: 0.000056533416
-  - volume: 0.08606301
+      ratio: 0.0018539021
+  - volume: 0.01525749
     phonemes:
     - phoneme: A
-      ratio: 0.88181007
+      ratio: 0.028467907
     - phoneme: I
-      ratio: 9.544362e-11
+      ratio: 0.46310782
     - phoneme: U
-      ratio: 0.0000008056751
+      ratio: 0.00000002392704
     - phoneme: E
-      ratio: 0.11814567
+      ratio: 0.5083153
     - phoneme: O
-      ratio: 0.0000014267127
+      ratio: 1.4052204e-12
     - phoneme: '-'
-      ratio: 0.000041904317
-  - volume: 0.08812072
+      ratio: 0.00010895161
+  - volume: 0.017585289
     phonemes:
     - phoneme: A
-      ratio: 0.9960099
+      ratio: 0.06321993
     - phoneme: I
-      ratio: 1.1451421e-11
+      ratio: 0.67666256
     - phoneme: U
-      ratio: 0.000000035566206
+      ratio: 0.000000012699766
     - phoneme: E
-      ratio: 0.003982171
+      ratio: 0.26006007
     - phoneme: O
-      ratio: 0.000000012648095
+      ratio: 2.7668334e-12
     - phoneme: '-'
-      ratio: 0.000007881582
-  - volume: 0.07486455
+      ratio: 0.00005742364
+  - volume: 0.018483026
     phonemes:
     - phoneme: A
-      ratio: 0.5940754
+      ratio: 0.27480665
     - phoneme: I
-      ratio: 0.0000000014004432
+      ratio: 0.534642
     - phoneme: U
-      ratio: 0.000001157218
+      ratio: 0.000000014998205
     - phoneme: E
-      ratio: 0.40171295
+      ratio: 0.19049092
     - phoneme: O
-      ratio: 0.0000000013630198
+      ratio: 1.3844496e-11
     - phoneme: '-'
-      ratio: 0.004210522
-  - volume: 0.054359574
+      ratio: 0.00006049143
+  - volume: 0.017676666
     phonemes:
     - phoneme: A
-      ratio: 0.95807916
+      ratio: 0.40687433
     - phoneme: I
-      ratio: 1.7863085e-10
+      ratio: 0.29191035
     - phoneme: U
-      ratio: 0.000000024586335
+      ratio: 0.000000016545258
     - phoneme: E
-      ratio: 0.04190766
+      ratio: 0.3011905
     - phoneme: O
-      ratio: 1.812197e-11
+      ratio: 1.5030565e-11
     - phoneme: '-'
-      ratio: 0.0000132284085
-  - volume: 0.051884677
+      ratio: 0.000024794821
+  - volume: 0.01565715
     phonemes:
     - phoneme: A
-      ratio: 0.99204713
+      ratio: 0.09071501
     - phoneme: I
-      ratio: 1.4784047e-11
+      ratio: 0.7185297
     - phoneme: U
-      ratio: 0.000000007288535
+      ratio: 0.000000008467306
     - phoneme: E
-      ratio: 0.007944774
+      ratio: 0.19074957
     - phoneme: O
-      ratio: 2.217607e-11
+      ratio: 8.0173715e-12
     - phoneme: '-'
-      ratio: 0.000008137154
-  - volume: 0.048635785
+      ratio: 0.00000573459
+  - volume: 0.014126615
     phonemes:
     - phoneme: A
-      ratio: 0.72302204
+      ratio: 0.049716134
     - phoneme: I
-      ratio: 0.0000000013478402
+      ratio: 0.8160824
     - phoneme: U
-      ratio: 0.000000074046085
+      ratio: 0.0000000063152474
     - phoneme: E
-      ratio: 0.27694163
+      ratio: 0.1341806
     - phoneme: O
-      ratio: 4.2563375e-10
+      ratio: 9.513553e-12
     - phoneme: '-'
-      ratio: 0.000036274905
-  - volume: 0.045375664
+      ratio: 0.000020838625
+  - volume: 0.011857571
     phonemes:
     - phoneme: A
-      ratio: 0.000422796
+      ratio: 0.27797762
     - phoneme: I
-      ratio: 0.000000015722913
+      ratio: 0.37319818
     - phoneme: U
-      ratio: 0.000000092934634
+      ratio: 0.0000000165317
     - phoneme: E
-      ratio: 0.9993761
+      ratio: 0.34623998
     - phoneme: O
-      ratio: 1.6266709e-10
+      ratio: 1.3730999e-11
     - phoneme: '-'
-      ratio: 0.00020096544
-  - volume: 0.03646402
+      ratio: 0.0025842157
+  - volume: 0.010118288
     phonemes:
     - phoneme: A
-      ratio: 0.00001850976
+      ratio: 0.004392936
     - phoneme: I
-      ratio: 0.000000021412506
+      ratio: 0.0076373294
     - phoneme: U
-      ratio: 0.000000087928555
+      ratio: 0.000000035390336
     - phoneme: E
-      ratio: 0.9947786
+      ratio: 0.14218703
     - phoneme: O
-      ratio: 3.8496446e-12
+      ratio: 1.9957816e-10
     - phoneme: '-'
-      ratio: 0.0052028564
-  - volume: 0.023867136
+      ratio: 0.8457827
+  - volume: 0.009022781
     phonemes:
     - phoneme: A
-      ratio: 0.00056835375
+      ratio: 0.009127382
     - phoneme: I
-      ratio: 0.0000000069945845
+      ratio: 0.84974927
     - phoneme: U
-      ratio: 0.0000027599538
+      ratio: 0.000000039947718
     - phoneme: E
-      ratio: 0.1262484
+      ratio: 0.12173057
     - phoneme: O
-      ratio: 1.1854106e-12
+      ratio: 0.000000018069915
     - phoneme: '-'
-      ratio: 0.87318045
-  - volume: 0.023574704
+      ratio: 0.01939276
+  - volume: 0.0063152704
     phonemes:
     - phoneme: A
-      ratio: 0.07731341
+      ratio: 0.000078927646
     - phoneme: I
-      ratio: 0.000000077079136
+      ratio: 0.99817675
     - phoneme: U
-      ratio: 0.00006327331
+      ratio: 9.1924107e-10
     - phoneme: E
-      ratio: 0.56312317
+      ratio: 0.0017408284
     - phoneme: O
-      ratio: 2.6732103e-11
+      ratio: 3.0556294e-10
     - phoneme: '-'
-      ratio: 0.3595001
-  - volume: 0.037743006
+      ratio: 0.00000351516
+  - volume: 0.0036428503
     phonemes:
     - phoneme: A
-      ratio: 0.0028077478
+      ratio: 0.00000076633194
     - phoneme: I
-      ratio: 0.000000016243142
+      ratio: 0.9998252
     - phoneme: U
-      ratio: 0.00000010631714
+      ratio: 6.815929e-11
     - phoneme: E
-      ratio: 0.9954988
+      ratio: 0.00017399703
     - phoneme: O
-      ratio: 1.3163834e-12
+      ratio: 1.4225113e-12
     - phoneme: '-'
-      ratio: 0.0016933917
-  - volume: 0.109998114
+      ratio: 0.000000049470884
+  - volume: 0.004027236
     phonemes:
     - phoneme: A
-      ratio: 0.000008726762
+      ratio: 0.000000040992916
     - phoneme: I
-      ratio: 1.6429914e-10
+      ratio: 0.9999555
     - phoneme: U
-      ratio: 0.000000021652324
+      ratio: 1.2349238e-11
     - phoneme: E
-      ratio: 0.999776
+      ratio: 0.00004449912
     - phoneme: O
-      ratio: 6.22323e-10
+      ratio: 4.840329e-14
     - phoneme: '-'
-      ratio: 0.00021523477
-  - volume: 0.14175455
+      ratio: 0.0000000039943306
+  - volume: 0.004711814
     phonemes:
     - phoneme: A
-      ratio: 0.0037450716
+      ratio: 0.00014765299
     - phoneme: I
-      ratio: 0.0000000042458077
+      ratio: 0.99549836
     - phoneme: U
-      ratio: 0.00000022214775
+      ratio: 2.3200791e-10
     - phoneme: E
-      ratio: 0.9961526
+      ratio: 0.0043526646
     - phoneme: O
-      ratio: 0.000000007587192
+      ratio: 3.7991874e-11
     - phoneme: '-'
-      ratio: 0.00010213057
-  - volume: 0.14401917
+      ratio: 0.0000013656071
+  - volume: 0.005261728
     phonemes:
     - phoneme: A
-      ratio: 0.0015678217
+      ratio: 0.00034705095
     - phoneme: I
-      ratio: 0.000000040435715
+      ratio: 0.9939912
     - phoneme: U
-      ratio: 0.00000005757276
+      ratio: 5.0725313e-10
     - phoneme: E
-      ratio: 0.998419
+      ratio: 0.0056553055
     - phoneme: O
-      ratio: 3.8510206e-10
+      ratio: 2.7812727e-10
     - phoneme: '-'
-      ratio: 0.000013120234
-  - volume: 0.145326
+      ratio: 0.00000644324
+  - volume: 0.008319382
     phonemes:
     - phoneme: A
-      ratio: 0.052160513
+      ratio: 0.000003078405
     - phoneme: I
-      ratio: 0
+      ratio: 0.9994658
     - phoneme: U
-      ratio: 0
+      ratio: 8.3402574e-10
     - phoneme: E
-      ratio: 0.94781655
+      ratio: 0.0005274763
     - phoneme: O
-      ratio: 0
+      ratio: 2.1203665e-10
     - phoneme: '-'
-      ratio: 0.00002297217
-  - volume: 0.114892945
+      ratio: 0.0000035300561
+  - volume: 0.037529435
     phonemes:
     - phoneme: A
-      ratio: 0.16204475
+      ratio: 0.00000056659565
     - phoneme: I
-      ratio: 0.000000018855271
+      ratio: 0.9996799
     - phoneme: U
-      ratio: 0.00000047946264
+      ratio: 0.000000083443524
     - phoneme: E
-      ratio: 0.8375854
+      ratio: 0.00011529684
     - phoneme: O
-      ratio: 0.0000000053872204
+      ratio: 0.000005206196
     - phoneme: '-'
-      ratio: 0.00036938017
-  - volume: 0.0558243
+      ratio: 0.00019898954
+  - volume: 0.062210105
     phonemes:
     - phoneme: A
-      ratio: 0.07019121
+      ratio: 0.00011326866
     - phoneme: I
-      ratio: 0.0000049118426
+      ratio: 0.9989294
     - phoneme: U
-      ratio: 0.0000026196494
+      ratio: 0.00000024074203
     - phoneme: E
-      ratio: 0.91389316
+      ratio: 0.0004133228
     - phoneme: O
-      ratio: 0
+      ratio: 0.00037905577
     - phoneme: '-'
-      ratio: 0.01590815
-  - volume: 0.048415788
+      ratio: 0.00016479785
+  - volume: 0.08238361
     phonemes:
     - phoneme: A
-      ratio: 0.0047540646
+      ratio: 0.0000594389
     - phoneme: I
-      ratio: 0.0000026149487
+      ratio: 0.99962246
     - phoneme: U
-      ratio: 0.000005089954
+      ratio: 0.00000003963441
     - phoneme: E
-      ratio: 0.9723137
+      ratio: 0.00027255816
     - phoneme: O
-      ratio: 0.000000011995177
+      ratio: 0.000036470614
     - phoneme: '-'
-      ratio: 0.022924516
-  - volume: 0.06304496
+      ratio: 0.000009001666
+  - volume: 0.10109319
     phonemes:
     - phoneme: A
-      ratio: 0.0000000028439047
+      ratio: 0.00000006404852
     - phoneme: I
-      ratio: 0.0000022282197
+      ratio: 0.9999695
     - phoneme: U
-      ratio: 0.00042318666
+      ratio: 0.000000028194655
     - phoneme: E
-      ratio: 0.18154727
+      ratio: 0.000018573932
     - phoneme: O
-      ratio: 0.000000006152497
+      ratio: 0.0000007494565
     - phoneme: '-'
-      ratio: 0.8180273
-  - volume: 0.09486244
+      ratio: 0.0000111107665
+  - volume: 0.11690702
     phonemes:
     - phoneme: A
-      ratio: 0.0000000027212246
+      ratio: 0.000000012332237
     - phoneme: I
-      ratio: 0.028176919
+      ratio: 0.99998784
     - phoneme: U
-      ratio: 0.00000012825596
+      ratio: 0.000000027323201
     - phoneme: E
-      ratio: 0.97182155
+      ratio: 0.000008159499
     - phoneme: O
-      ratio: 3.7716635e-12
+      ratio: 0.00000009219975
     - phoneme: '-'
-      ratio: 0.0000014105821
-  - volume: 0.12713717
+      ratio: 0.0000038859143
+  - volume: 0.12951946
     phonemes:
     - phoneme: A
-      ratio: 0.0000004937035
+      ratio: 0.000000004525837
     - phoneme: I
-      ratio: 0.36180466
+      ratio: 0.99998736
     - phoneme: U
-      ratio: 0.000000021320126
+      ratio: 0.0000000068559016
     - phoneme: E
-      ratio: 0.63819474
+      ratio: 0.000012347573
     - phoneme: O
-      ratio: 7.46503e-12
+      ratio: 0.000000020001758
     - phoneme: '-'
-      ratio: 0.00000004871679
-  - volume: 0.16593462
+      ratio: 0.00000032360518
+  - volume: 0.1319548
     phonemes:
     - phoneme: A
-      ratio: 0.000000070906424
+      ratio: 0.000000056458905
     - phoneme: I
-      ratio: 0.47733817
+      ratio: 0.99997807
     - phoneme: U
-      ratio: 0.0000000127595285
+      ratio: 0.0000000036425098
     - phoneme: E
-      ratio: 0.5226615
+      ratio: 0.000021585514
     - phoneme: O
-      ratio: 4.94335e-13
+      ratio: 0.0000000018212549
     - phoneme: '-'
-      ratio: 0.0000002491923
-  - volume: 0.20995346
+      ratio: 0.00000026226073
+  - volume: 0.11923294
     phonemes:
     - phoneme: A
-      ratio: 0.00000001765926
+      ratio: 0.0000016895402
     - phoneme: I
-      ratio: 0.032818932
+      ratio: 0.9999687
     - phoneme: U
-      ratio: 0.000000008675237
+      ratio: 0
     - phoneme: E
-      ratio: 0.9671808
+      ratio: 0.000029533163
     - phoneme: O
       ratio: 0
     - phoneme: '-'
-      ratio: 0.00000023432544
-  - volume: 0.22436321
+      ratio: 0.00000013516322
+  - volume: 0.09961815
     phonemes:
     - phoneme: A
-      ratio: 0.00000022438003
+      ratio: 0.010838205
     - phoneme: I
-      ratio: 0.0005234064
+      ratio: 0.9889023
     - phoneme: U
-      ratio: 0.00000001800459
+      ratio: 0
     - phoneme: E
-      ratio: 0.9994761
+      ratio: 0.00025950634
     - phoneme: O
-      ratio: 5.6211646e-12
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.00000030730908
-  - volume: 0.20959277
+      ratio: 0
+  - volume: 0.06736422
     phonemes:
     - phoneme: A
-      ratio: 0.00000076723614
+      ratio: 0.20955633
     - phoneme: I
-      ratio: 0.0005241675
+      ratio: 0.77062476
     - phoneme: U
-      ratio: 0.00000038688106
+      ratio: 0.00005760752
     - phoneme: E
-      ratio: 0.999471
+      ratio: 0.0010231188
     - phoneme: O
-      ratio: 0.0000000017072008
+      ratio: 0.0016923607
     - phoneme: '-'
-      ratio: 0.0000036722545
-  - volume: 0.18218811
+      ratio: 0.017045943
+  - volume: 0.01741565
     phonemes:
     - phoneme: A
-      ratio: 0.0000030602143
+      ratio: 0.00034886575
     - phoneme: I
-      ratio: 0.00055361236
+      ratio: 0.00000008139171
     - phoneme: U
-      ratio: 0.0000013844859
+      ratio: 0.00017166231
     - phoneme: E
-      ratio: 0.99942434
+      ratio: 0.00000033867695
     - phoneme: O
-      ratio: 0.000000032440607
+      ratio: 0.008205678
     - phoneme: '-'
-      ratio: 0.000017507376
-  - volume: 0.12875153
+      ratio: 0.99127334
+  - volume: 0.0042274417
     phonemes:
     - phoneme: A
-      ratio: 0.00021673807
+      ratio: 0.0001571401
     - phoneme: I
-      ratio: 0.000009792036
+      ratio: 0.00008800735
     - phoneme: U
-      ratio: 0.0000037629857
+      ratio: 0.00066075084
     - phoneme: E
-      ratio: 0.9996479
+      ratio: 0.0015328547
     - phoneme: O
-      ratio: 0.0000005684318
+      ratio: 0.0059714136
     - phoneme: '-'
-      ratio: 0.00012111986
-  - volume: 0.043114964
+      ratio: 0.99158984
+  - volume: 0.0010948798
     phonemes:
     - phoneme: A
-      ratio: 0.00042052244
+      ratio: 0.00000007718636
     - phoneme: I
-      ratio: 0.0000022980173
+      ratio: 0.9988844
     - phoneme: U
-      ratio: 0.0002906445
+      ratio: 0.000000025411756
     - phoneme: E
-      ratio: 0.9734808
+      ratio: 0.0011077917
     - phoneme: O
-      ratio: 0.0006654256
+      ratio: 3.7675106e-11
     - phoneme: '-'
-      ratio: 0.025140274
-  - volume: 0.00795906
+      ratio: 0.000007706712
+  - volume: 0.0008687612
     phonemes:
     - phoneme: A
-      ratio: 0.0008515467
+      ratio: 0.000016527814
     - phoneme: I
-      ratio: 0.0028637946
+      ratio: 0.9815673
     - phoneme: U
-      ratio: 0.000016501226
+      ratio: 0.0000000017346937
     - phoneme: E
-      ratio: 0.9960864
+      ratio: 0.018414147
     - phoneme: O
-      ratio: 0.00006101772
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.00012071644
-  - volume: 0.004662805
+      ratio: 0.0000020014897
+  - volume: 0.0022114022
     phonemes:
     - phoneme: A
-      ratio: 0.0000008433658
+      ratio: 0.86825025
     - phoneme: I
-      ratio: 0.0023843134
+      ratio: 0.026107395
     - phoneme: U
-      ratio: 0.0000000026713292
+      ratio: 0
     - phoneme: E
-      ratio: 0.99761397
+      ratio: 0.10533863
     - phoneme: O
-      ratio: 8.6487764e-15
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.00000086910404
-  - volume: 0.018899374
+      ratio: 0.00030372667
+  - volume: 0.00652831
     phonemes:
     - phoneme: A
-      ratio: 0.00006932285
+      ratio: 0.83518636
     - phoneme: I
-      ratio: 0.00018461322
+      ratio: 0.015744615
     - phoneme: U
-      ratio: 0.0000013286833
+      ratio: 0.00000021547028
     - phoneme: E
-      ratio: 0.9792061
+      ratio: 0.1386872
     - phoneme: O
-      ratio: 2.2446931e-13
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.020538624
-  - volume: 0.025077203
+      ratio: 0.010381636
+  - volume: 0.0093194125
     phonemes:
     - phoneme: A
-      ratio: 0.007883192
+      ratio: 0.15100154
     - phoneme: I
-      ratio: 0.000032373762
+      ratio: 0.8274268
     - phoneme: U
-      ratio: 0.0000050318004
+      ratio: 0
     - phoneme: E
-      ratio: 0.67891
+      ratio: 0.02157165
     - phoneme: O
-      ratio: 6.465562e-11
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.31316942
-  - volume: 0.028573655
+      ratio: 0
+  - volume: 0.061892647
     phonemes:
     - phoneme: A
-      ratio: 0.033507265
+      ratio: 0.0000000045316986
     - phoneme: I
-      ratio: 0.000049744278
+      ratio: 0.99968284
     - phoneme: U
-      ratio: 0.0000017519927
+      ratio: 0.000000057683387
     - phoneme: E
-      ratio: 0.68068624
+      ratio: 0.000059962702
     - phoneme: O
-      ratio: 5.408445e-11
+      ratio: 4.794081e-11
     - phoneme: '-'
-      ratio: 0.285755
-  - volume: 0.06006644
+      ratio: 0.0002571341
+  - volume: 0.14185229
     phonemes:
     - phoneme: A
-      ratio: 0.003503081
+      ratio: 0.00012554163
     - phoneme: I
-      ratio: 0.00020208041
+      ratio: 0.11527613
     - phoneme: U
-      ratio: 0.0000029970204
+      ratio: 0.00007785514
     - phoneme: E
-      ratio: 0.884583
+      ratio: 0.008881236
     - phoneme: O
-      ratio: 5.181551e-10
+      ratio: 0.00010610231
     - phoneme: '-'
-      ratio: 0.11170882
-  - volume: 0.07092112
+      ratio: 0.87553316
+  - volume: 0.16948368
     phonemes:
     - phoneme: A
-      ratio: 0.000032926753
+      ratio: 0.18946044
     - phoneme: I
-      ratio: 0.0017041793
+      ratio: 0.005481874
     - phoneme: U
-      ratio: 0.00001600654
+      ratio: 0.0000037261946
     - phoneme: E
-      ratio: 0.97793514
+      ratio: 0.80247873
     - phoneme: O
-      ratio: 0.00000006109375
+      ratio: 0.00007935069
     - phoneme: '-'
-      ratio: 0.0203117
-  - volume: 0.072107606
+      ratio: 0.0024959021
+  - volume: 0.19476698
     phonemes:
     - phoneme: A
-      ratio: 0.00040151298
+      ratio: 0.005775473
     - phoneme: I
-      ratio: 0.00082382193
+      ratio: 0.0005913458
     - phoneme: U
-      ratio: 0.000004207428
+      ratio: 0.000000015552835
     - phoneme: E
-      ratio: 0.9977471
+      ratio: 0.99362254
     - phoneme: O
-      ratio: 0.0000001296485
+      ratio: 0.0000002893162
     - phoneme: '-'
-      ratio: 0.0010232282
-  - volume: 0.07274585
+      ratio: 0.000010343305
+  - volume: 0.2087806
     phonemes:
     - phoneme: A
-      ratio: 0.0016421109
+      ratio: 0.032464337
     - phoneme: I
-      ratio: 0.00020986653
+      ratio: 0
     - phoneme: U
-      ratio: 0.0000006718693
+      ratio: 0
     - phoneme: E
-      ratio: 0.9978982
+      ratio: 0.9675357
     - phoneme: O
-      ratio: 0.000000020539197
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.00024913606
-  - volume: 0.05747452
+      ratio: 0
+  - volume: 0.17321645
     phonemes:
     - phoneme: A
-      ratio: 0.016905516
+      ratio: 0.2731859
     - phoneme: I
-      ratio: 0.00001443096
+      ratio: 0
     - phoneme: U
-      ratio: 0.0000009805368
+      ratio: 0
     - phoneme: E
-      ratio: 0.9827007
+      ratio: 0.7267973
     - phoneme: O
-      ratio: 0.0000000014214478
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.00037837628
-  - volume: 0.043143313
+      ratio: 0.000016816615
+  - volume: 0.15106332
     phonemes:
     - phoneme: A
-      ratio: 0.014860014
+      ratio: 0.8967736
     - phoneme: I
-      ratio: 0.0000012867904
+      ratio: 0
     - phoneme: U
-      ratio: 0.0000012010642
+      ratio: 0
     - phoneme: E
-      ratio: 0.9802224
+      ratio: 0.10244509
     - phoneme: O
-      ratio: 1.2155559e-10
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.0049150893
-  - volume: 0.046982672
+      ratio: 0.0007813372
+  - volume: 0.12474105
     phonemes:
     - phoneme: A
-      ratio: 0.18265082
+      ratio: 0.15179214
     - phoneme: I
-      ratio: 0.0000015389602
+      ratio: 2.4353767e-11
     - phoneme: U
-      ratio: 0.0000034634047
+      ratio: 0.00000025408184
     - phoneme: E
-      ratio: 0.81311256
+      ratio: 0.0056830696
     - phoneme: O
-      ratio: 3.9201997e-10
+      ratio: 0.00000010045638
     - phoneme: '-'
-      ratio: 0.0042316415
-  - volume: 0.059098184
+      ratio: 0.8425244
+  - volume: 0.10097679
     phonemes:
     - phoneme: A
-      ratio: 0.113731295
+      ratio: 0.011276019
     - phoneme: I
-      ratio: 0.00000007747141
+      ratio: 1.2019193e-12
     - phoneme: U
-      ratio: 0.0000038372077
+      ratio: 0.00000013555682
     - phoneme: E
-      ratio: 0.75071543
+      ratio: 0.00009626752
     - phoneme: O
-      ratio: 4.884545e-10
+      ratio: 0.00000030508446
     - phoneme: '-'
-      ratio: 0.13554941
-  - volume: 0.070420876
+      ratio: 0.9886273
+  - volume: 0.09700523
     phonemes:
     - phoneme: A
-      ratio: 0.24240187
+      ratio: 0.00019452695
     - phoneme: I
-      ratio: 0.0000000645332
+      ratio: 5.74611e-13
     - phoneme: U
-      ratio: 0.000004036473
+      ratio: 0.00000011080728
     - phoneme: E
-      ratio: 0.23616102
+      ratio: 0.0001625619
     - phoneme: O
-      ratio: 0.0000000022713083
+      ratio: 0.0000001740975
     - phoneme: '-'
-      ratio: 0.521433
-  - volume: 0.07397554
+      ratio: 0.99964267
+  - volume: 0.11315651
     phonemes:
     - phoneme: A
-      ratio: 0.993725
+      ratio: 0.00000012415754
     - phoneme: I
-      ratio: 0.000000004458967
+      ratio: 7.802723e-15
     - phoneme: U
-      ratio: 0.000000158141
+      ratio: 0.00000067217167
     - phoneme: E
-      ratio: 0.005142965
+      ratio: 0.00000360475
     - phoneme: O
-      ratio: 4.5697487e-10
+      ratio: 0.00000024238096
     - phoneme: '-'
-      ratio: 0.0011317797
-  - volume: 0.06789202
+      ratio: 0.99999535
+  - volume: 0.14945765
     phonemes:
     - phoneme: A
-      ratio: 0.9977776
+      ratio: 0.0003480492
     - phoneme: I
-      ratio: 0.0000000020846527
+      ratio: 2.9449318e-15
     - phoneme: U
-      ratio: 0.000000117435434
+      ratio: 0.0000046960968
     - phoneme: E
-      ratio: 0.0015814013
+      ratio: 0.000008337486
     - phoneme: O
-      ratio: 0.0000000011581404
+      ratio: 0.000022407066
     - phoneme: '-'
-      ratio: 0.0006408746
-  - volume: 0.05636181
+      ratio: 0.9996165
+  - volume: 0.19222412
     phonemes:
     - phoneme: A
-      ratio: 0.99742734
+      ratio: 0.00006822761
     - phoneme: I
-      ratio: 0.0000000049185123
+      ratio: 9.739703e-16
     - phoneme: U
-      ratio: 0.0000005557919
+      ratio: 0.0000107746355
     - phoneme: E
-      ratio: 0.0016594717
+      ratio: 0.000001865767
     - phoneme: O
-      ratio: 0.0000000073777686
+      ratio: 0.0000013815303
     - phoneme: '-'
-      ratio: 0.00091264717
-  - volume: 0.03757346
+      ratio: 0.9999178
+  - volume: 0.22711736
     phonemes:
     - phoneme: A
-      ratio: 0.9466947
+      ratio: 0.00076117576
     - phoneme: I
-      ratio: 0.00000000438904
+      ratio: 1.1197732e-13
     - phoneme: U
-      ratio: 0.000004085115
+      ratio: 0.0001985416
     - phoneme: E
-      ratio: 0.010010685
+      ratio: 0.00012366613
     - phoneme: O
-      ratio: 0.000000014119863
+      ratio: 0.0000008555835
     - phoneme: '-'
-      ratio: 0.04329053
-  - volume: 0.015008112
+      ratio: 0.99891573
+  - volume: 0.23910289
     phonemes:
     - phoneme: A
-      ratio: 0.04402373
+      ratio: 0.3630191
     - phoneme: I
-      ratio: 0.00000024873626
+      ratio: 0.0000000032619694
     - phoneme: U
-      ratio: 0.000003412016
+      ratio: 0.00013285209
     - phoneme: E
-      ratio: 0.87290347
+      ratio: 0.6106683
     - phoneme: O
-      ratio: 8.055703e-11
+      ratio: 0.00000043896787
     - phoneme: '-'
-      ratio: 0.08306917
-  - volume: 0.025547137
+      ratio: 0.026179293
+  - volume: 0.2239782
     phonemes:
     - phoneme: A
-      ratio: 0.0000052790424
+      ratio: 0.76610136
     - phoneme: I
-      ratio: 0.0000000024128592
+      ratio: 0
     - phoneme: U
-      ratio: 0.0000000029944431
+      ratio: 0
     - phoneme: E
-      ratio: 0.99879295
+      ratio: 0.2338021
     - phoneme: O
       ratio: 0
     - phoneme: '-'
-      ratio: 0.0012017996
-  - volume: 0.033894885
+      ratio: 0.00009654063
+  - volume: 0.18751119
     phonemes:
     - phoneme: A
-      ratio: 0.00006571414
+      ratio: 0.7061372
     - phoneme: I
-      ratio: 0.0000000015727614
+      ratio: 0.00000070546406
     - phoneme: U
-      ratio: 0.000000002302972
+      ratio: 0.000025320927
     - phoneme: E
-      ratio: 0.9992482
+      ratio: 0.2919355
     - phoneme: O
-      ratio: 0
+      ratio: 0.0000056557833
     - phoneme: '-'
-      ratio: 0.00068607245
-  - volume: 0.04523099
+      ratio: 0.0018956421
+  - volume: 0.13730387
     phonemes:
     - phoneme: A
-      ratio: 0.000388662
+      ratio: 0.05930445
     - phoneme: I
-      ratio: 0.000000007275154
+      ratio: 0.00003191527
     - phoneme: U
-      ratio: 0.0000000029100615
+      ratio: 0.000023304308
     - phoneme: E
-      ratio: 0.99898016
+      ratio: 0.9354169
     - phoneme: O
-      ratio: 0
+      ratio: 0.0000022651436
     - phoneme: '-'
-      ratio: 0.00063114293
-  - volume: 0.05395474
+      ratio: 0.0052212
+  - volume: 0.094101444
     phonemes:
     - phoneme: A
-      ratio: 0.022559544
+      ratio: 0.004798727
     - phoneme: I
-      ratio: 0
+      ratio: 0.00023434636
     - phoneme: U
-      ratio: 0
+      ratio: 0.000004014738
     - phoneme: E
-      ratio: 0.97732466
+      ratio: 0.99409825
     - phoneme: O
-      ratio: 0
+      ratio: 0.000000031012203
     - phoneme: '-'
-      ratio: 0.00011579554
-  - volume: 0.060388528
+      ratio: 0.00086465024
+  - volume: 0.086938694
     phonemes:
     - phoneme: A
-      ratio: 0.05246613
+      ratio: 0.005590561
     - phoneme: I
-      ratio: 0.00000006437088
+      ratio: 0.0011841584
     - phoneme: U
-      ratio: 0
+      ratio: 0.0000008860463
     - phoneme: E
-      ratio: 0.93464303
+      ratio: 0.99317163
     - phoneme: O
-      ratio: 0
+      ratio: 0.0000000028413227
     - phoneme: '-'
-      ratio: 0.012890784
-  - volume: 0.06443226
+      ratio: 0.000052774867
+  - volume: 0.0890519
     phonemes:
     - phoneme: A
-      ratio: 0.21037535
+      ratio: 0.012271605
     - phoneme: I
-      ratio: 0
+      ratio: 0.0012048275
     - phoneme: U
-      ratio: 0
+      ratio: 0.0000007643042
     - phoneme: E
-      ratio: 0.7842067
+      ratio: 0.986408
     - phoneme: O
-      ratio: 0
+      ratio: 4.72887e-10
     - phoneme: '-'
-      ratio: 0.0054179844
-  - volume: 0.064527154
+      ratio: 0.00011483283
+  - volume: 0.083429605
     phonemes:
     - phoneme: A
-      ratio: 0.06075009
+      ratio: 0.116496585
     - phoneme: I
-      ratio: 0.000000062863435
+      ratio: 0.0020756056
     - phoneme: U
-      ratio: 0
+      ratio: 0.0000013116769
     - phoneme: E
-      ratio: 0.9359836
+      ratio: 0.8812465
     - phoneme: O
-      ratio: 0
+      ratio: 6.826356e-10
     - phoneme: '-'
-      ratio: 0.0032662582
-  - volume: 0.064274445
+      ratio: 0.00017998807
+  - volume: 0.07233774
     phonemes:
     - phoneme: A
-      ratio: 0.14296202
+      ratio: 0.7727932
     - phoneme: I
-      ratio: 0.000000016414223
+      ratio: 0.0004426834
     - phoneme: U
-      ratio: 0.000000012310667
+      ratio: 0.00000016239905
     - phoneme: E
-      ratio: 0.8561937
+      ratio: 0.22675373
     - phoneme: O
-      ratio: 0
+      ratio: 3.2878217e-10
     - phoneme: '-'
-      ratio: 0.000844245
-  - volume: 0.06326959
+      ratio: 0.0000101454825
+  - volume: 0.056806542
     phonemes:
     - phoneme: A
-      ratio: 0.20855647
+      ratio: 0.8545009
     - phoneme: I
-      ratio: 0.000000015007645
+      ratio: 0.00006421263
     - phoneme: U
-      ratio: 0.000000012698776
+      ratio: 0.00000002101246
     - phoneme: E
-      ratio: 0.78905696
+      ratio: 0.14543138
     - phoneme: O
-      ratio: 0
+      ratio: 4.7419953e-11
     - phoneme: '-'
-      ratio: 0.0023865988
-  - volume: 0.05842929
+      ratio: 0.0000035561104
+  - volume: 0.03808342
     phonemes:
     - phoneme: A
-      ratio: 0.15890472
+      ratio: 0.51696444
     - phoneme: I
-      ratio: 0
+      ratio: 0.000033528875
     - phoneme: U
-      ratio: 0
+      ratio: 0.000000013557688
     - phoneme: E
-      ratio: 0.8409552
+      ratio: 0.4829949
     - phoneme: O
-      ratio: 0
+      ratio: 1.0778446e-11
     - phoneme: '-'
-      ratio: 0.00014013427
-  - volume: 0.0554163
+      ratio: 0.0000071260633
+  - volume: 0.021556765
     phonemes:
     - phoneme: A
-      ratio: 0.27366996
+      ratio: 0.010870031
     - phoneme: I
-      ratio: 0
+      ratio: 0.00008581401
     - phoneme: U
-      ratio: 0
+      ratio: 0.000000020145896
     - phoneme: E
-      ratio: 0.7261268
+      ratio: 0.98896915
     - phoneme: O
-      ratio: 0
+      ratio: 1.3223774e-12
     - phoneme: '-'
-      ratio: 0.00020332092
-  - volume: 0.04768911
+      ratio: 0.00007499054
+  - volume: 0.014015755
     phonemes:
     - phoneme: A
-      ratio: 0.20779221
+      ratio: 0.0000067482324
     - phoneme: I
-      ratio: 0
+      ratio: 0.00007375523
     - phoneme: U
-      ratio: 0
+      ratio: 0.000000034574825
     - phoneme: E
-      ratio: 0.7922078
+      ratio: 0.97870296
     - phoneme: O
-      ratio: 0
+      ratio: 4.51099e-14
     - phoneme: '-'
-      ratio: 0
-  - volume: 0.03731262
+      ratio: 0.021216525
+  - volume: 0.022326797
     phonemes:
     - phoneme: A
-      ratio: 0.37037036
+      ratio: 0.000032888012
     - phoneme: I
-      ratio: 0
+      ratio: 0.00023181224
     - phoneme: U
-      ratio: 0
+      ratio: 7.194234e-10
     - phoneme: E
-      ratio: 0.6296296
+      ratio: 0.99970406
     - phoneme: O
-      ratio: 0
+      ratio: 8.7660405e-15
     - phoneme: '-'
-      ratio: 0
-  - volume: 0.025880858
+      ratio: 0.000031231983
+  - volume: 0.03349008
     phonemes:
     - phoneme: A
-      ratio: 0.25
+      ratio: 0.0010978872
     - phoneme: I
-      ratio: 0
+      ratio: 0.00040241238
     - phoneme: U
-      ratio: 0
+      ratio: 4.83489e-10
     - phoneme: E
-      ratio: 0.75
+      ratio: 0.99849874
     - phoneme: O
       ratio: 0
     - phoneme: '-'
-      ratio: 0
-  - volume: 0.011390405
+      ratio: 0.0000010097441
+  - volume: 0.04020212
     phonemes:
     - phoneme: A
-      ratio: 0.056682028
+      ratio: 0.0016809547
     - phoneme: I
-      ratio: 0
+      ratio: 0.0005985023
     - phoneme: U
-      ratio: 0
+      ratio: 4.4374876e-10
     - phoneme: E
-      ratio: 0.94285715
+      ratio: 0.9977202
     - phoneme: O
       ratio: 0
     - phoneme: '-'
-      ratio: 0.0004608295
-  - volume: 0.005159279
+      ratio: 0.00000038085747
+  - volume: 0.04256993
     phonemes:
     - phoneme: A
-      ratio: 0.000015824542
+      ratio: 0.045681544
     - phoneme: I
-      ratio: 0.000000010013929
+      ratio: 0.0005820459
     - phoneme: U
-      ratio: 0.00000026801058
+      ratio: 0
     - phoneme: E
-      ratio: 0.42926794
+      ratio: 0.9537348
     - phoneme: O
-      ratio: 2.2931823e-14
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.57071596
-  - volume: 0.02997965
+      ratio: 0.0000016228896
+  - volume: 0.039879832
     phonemes:
     - phoneme: A
-      ratio: 0.00000019791696
+      ratio: 0.049314503
     - phoneme: I
-      ratio: 3.2196433e-11
+      ratio: 0.0020272543
     - phoneme: U
-      ratio: 0.0000008079135
+      ratio: 0.000000005048274
     - phoneme: E
-      ratio: 0.9455285
+      ratio: 0.94864726
     - phoneme: O
-      ratio: 4.004758e-11
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.054470483
-  - volume: 0.055964183
+      ratio: 0.00001094592
+  - volume: 0.031241383
     phonemes:
     - phoneme: A
-      ratio: 0.0001509225
+      ratio: 0.0057142125
     - phoneme: I
-      ratio: 0.000000001817434
+      ratio: 0.0154549
     - phoneme: U
-      ratio: 0.00000015152156
+      ratio: 0.000000024298062
     - phoneme: E
-      ratio: 0.9998049
+      ratio: 0.97878367
     - phoneme: O
-      ratio: 1.8279446e-10
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.000044013155
-  - volume: 0.08859747
+      ratio: 0.000047246762
+  - volume: 0.02348764
     phonemes:
     - phoneme: A
-      ratio: 0.000006737349
+      ratio: 0.004981029
     - phoneme: I
-      ratio: 0.0000000031730576
+      ratio: 0.057232756
     - phoneme: U
-      ratio: 0.00000022881446
+      ratio: 0.00000004899287
     - phoneme: E
-      ratio: 0.99961305
+      ratio: 0.9377435
     - phoneme: O
-      ratio: 5.217084e-11
+      ratio: 4.3215594e-13
     - phoneme: '-'
-      ratio: 0.0003800038
-  - volume: 0.1174749
+      ratio: 0.00004265656
+  - volume: 0.013302224
     phonemes:
     - phoneme: A
-      ratio: 0.0000043811765
+      ratio: 0.001296961
     - phoneme: I
-      ratio: 0.0000000040198187
+      ratio: 0.17800236
     - phoneme: U
-      ratio: 0.000000020168107
+      ratio: 0.00000006222553
     - phoneme: E
-      ratio: 0.9999662
+      ratio: 0.8205244
     - phoneme: O
-      ratio: 5.8236515e-12
+      ratio: 2.3550817e-13
     - phoneme: '-'
-      ratio: 0.000029412324
-  - volume: 0.13910954
+      ratio: 0.00017614604
+  - volume: 0.009744258
     phonemes:
     - phoneme: A
-      ratio: 0.00000017377577
+      ratio: 0.0002698624
     - phoneme: I
-      ratio: 1.4589822e-10
+      ratio: 0.061967965
     - phoneme: U
-      ratio: 0.00000034680377
+      ratio: 0.0000004983562
     - phoneme: E
-      ratio: 0.9967573
+      ratio: 0.56204945
     - phoneme: O
-      ratio: 3.022595e-11
+      ratio: 3.538413e-12
     - phoneme: '-'
-      ratio: 0.0032421472
-  - volume: 0.151378
+      ratio: 0.37571225
+  - volume: 0.0085393125
     phonemes:
     - phoneme: A
-      ratio: 0.00038781657
+      ratio: 0.000030814474
     - phoneme: I
-      ratio: 0.0000000024823756
+      ratio: 0.0010318919
     - phoneme: U
-      ratio: 0.00000018369579
+      ratio: 0.00000010377775
     - phoneme: E
-      ratio: 0.9994996
+      ratio: 0.013917428
     - phoneme: O
-      ratio: 0
+      ratio: 1.9258425e-11
     - phoneme: '-'
-      ratio: 0.00011232005
-  - volume: 0.15549526
+      ratio: 0.98501974
+  - volume: 0.0077406126
     phonemes:
     - phoneme: A
-      ratio: 0.00013516704
+      ratio: 0.005137893
     - phoneme: I
-      ratio: 0.000000005024984
+      ratio: 0.61337966
     - phoneme: U
-      ratio: 0.00000004689985
+      ratio: 0.0000010226379
     - phoneme: E
-      ratio: 0.9997949
+      ratio: 0.28052247
     - phoneme: O
-      ratio: 0
+      ratio: 4.823784e-10
     - phoneme: '-'
-      ratio: 0.000069813774
-  - volume: 0.17080626
+      ratio: 0.10095894
+  - volume: 0.0083305165
     phonemes:
     - phoneme: A
-      ratio: 0.0000418152
+      ratio: 0.0040709344
     - phoneme: I
-      ratio: 0.000000007745093
+      ratio: 0.93883246
     - phoneme: U
-      ratio: 0.0000023703747
+      ratio: 0.00000018120322
     - phoneme: E
-      ratio: 0.9916556
+      ratio: 0.054262225
     - phoneme: O
-      ratio: 3.0345285e-10
+      ratio: 1.2812282e-10
     - phoneme: '-'
-      ratio: 0.008300235
-  - volume: 0.19382559
+      ratio: 0.00283423
+  - volume: 0.0111981705
     phonemes:
     - phoneme: A
-      ratio: 0.014718255
+      ratio: 0.07923383
     - phoneme: I
-      ratio: 0.00000014762377
+      ratio: 0.87682164
     - phoneme: U
-      ratio: 0.0000071493905
+      ratio: 0.00000010062561
     - phoneme: E
-      ratio: 0.9817452
+      ratio: 0.04118007
     - phoneme: O
-      ratio: 0.000000018590953
+      ratio: 7.169296e-11
     - phoneme: '-'
-      ratio: 0.0035292772
-  - volume: 0.23484696
+      ratio: 0.0027643396
+  - volume: 0.011730841
     phonemes:
     - phoneme: A
-      ratio: 0.5214122
+      ratio: 0.06351272
     - phoneme: I
-      ratio: 7.0323236e-10
+      ratio: 0.8848998
     - phoneme: U
-      ratio: 0.0000019170113
+      ratio: 0.000000016813896
     - phoneme: E
-      ratio: 0.47635195
+      ratio: 0.05038369
     - phoneme: O
-      ratio: 0.000000009845253
+      ratio: 4.2847913e-11
     - phoneme: '-'
-      ratio: 0.0022339942
-  - volume: 0.27858925
+      ratio: 0.0012037659
+  - volume: 0.011459743
     phonemes:
     - phoneme: A
-      ratio: 0.5545348
+      ratio: 0.027623048
     - phoneme: I
-      ratio: 0
+      ratio: 0.9273751
     - phoneme: U
-      ratio: 0
+      ratio: 0.0000000015713668
     - phoneme: E
-      ratio: 0.44450697
+      ratio: 0.04483113
     - phoneme: O
-      ratio: 0
+      ratio: 2.3728373e-11
     - phoneme: '-'
-      ratio: 0.0009582442
-  - volume: 0.30538532
+      ratio: 0.00017075412
+  - volume: 0.010461508
     phonemes:
     - phoneme: A
-      ratio: 0.82809824
+      ratio: 0.0014569977
     - phoneme: I
-      ratio: 0
+      ratio: 0.99634624
     - phoneme: U
-      ratio: 0
+      ratio: 1.9896337e-10
     - phoneme: E
-      ratio: 0.17190178
+      ratio: 0.002194417
     - phoneme: O
-      ratio: 0
+      ratio: 5.9477345e-12
     - phoneme: '-'
-      ratio: 0
-  - volume: 0.3008518
+      ratio: 0.000002359132
+  - volume: 0.006779533
     phonemes:
     - phoneme: A
-      ratio: 0.9285714
+      ratio: 0.000035486606
     - phoneme: I
-      ratio: 0
+      ratio: 0.99966717
     - phoneme: U
-      ratio: 0
+      ratio: 4.9774292e-11
     - phoneme: E
-      ratio: 0.071428575
+      ratio: 0.00029721094
     - phoneme: O
-      ratio: 0
+      ratio: 5.2064966e-13
     - phoneme: '-'
-      ratio: 0
-  - volume: 0.2937242
+      ratio: 0.00000015877399
+  - volume: 0.0054199584
     phonemes:
     - phoneme: A
-      ratio: 0.997908
+      ratio: 0.00000041168016
     - phoneme: I
-      ratio: 0
+      ratio: 0.99995786
     - phoneme: U
-      ratio: 0.0000000017852236
+      ratio: 3.6140372e-12
     - phoneme: E
-      ratio: 0.0020787786
+      ratio: 0.000041740037
     - phoneme: O
-      ratio: 0
+      ratio: 2.6215338e-14
     - phoneme: '-'
-      ratio: 0.000013239218
-  - volume: 0.27539626
+      ratio: 0.0000000028792466
+  - volume: 0.0060559786
     phonemes:
     - phoneme: A
-      ratio: 0.9980824
+      ratio: 0.00000050837525
     - phoneme: I
-      ratio: 0
+      ratio: 0.9998376
     - phoneme: U
-      ratio: 0.0000000073411126
+      ratio: 2.8522124e-12
     - phoneme: E
-      ratio: 0.0019043592
+      ratio: 0.00016188464
     - phoneme: O
-      ratio: 0
+      ratio: 2.2449743e-14
     - phoneme: '-'
-      ratio: 0.00001326539
-  - volume: 0.23645899
+      ratio: 0.0000000023196642
+  - volume: 0.006580616
     phonemes:
     - phoneme: A
-      ratio: 0.9791363
+      ratio: 0.0000007617134
     - phoneme: I
-      ratio: 7.910844e-11
+      ratio: 0.9998057
     - phoneme: U
-      ratio: 0.000000014951496
+      ratio: 5.4042036e-12
     - phoneme: E
-      ratio: 0.020153312
+      ratio: 0.00019357086
     - phoneme: O
-      ratio: 0
+      ratio: 4.2833846e-14
     - phoneme: '-'
-      ratio: 0.0007104387
-  - volume: 0.20703529
+      ratio: 0.000000019383114
+  - volume: 0.0068680416
     phonemes:
     - phoneme: A
-      ratio: 0.92597896
+      ratio: 0.000000023951358
     - phoneme: I
-      ratio: 0
+      ratio: 0.9999571
     - phoneme: U
-      ratio: 0
+      ratio: 2.1277188e-12
     - phoneme: E
-      ratio: 0.07401412
+      ratio: 0.00004288991
     - phoneme: O
-      ratio: 0
+      ratio: 8.279062e-15
     - phoneme: '-'
-      ratio: 0.000006931577
-  - volume: 0.17318946
+      ratio: 0.000000004143174
+  - volume: 0.007428687
     phonemes:
     - phoneme: A
-      ratio: 0.72370136
+      ratio: 1.9767529e-10
     - phoneme: I
-      ratio: 0
+      ratio: 0.99998784
     - phoneme: U
-      ratio: 0
+      ratio: 1.9535714e-12
     - phoneme: E
-      ratio: 0.2762535
+      ratio: 0.00001216174
     - phoneme: O
-      ratio: 0
+      ratio: 4.530896e-16
     - phoneme: '-'
-      ratio: 0.00004520183
-  - volume: 0.10900074
+      ratio: 0.0000000018784696
+  - volume: 0.04709627
     phonemes:
     - phoneme: A
-      ratio: 0.79296887
+      ratio: 7.136869e-10
     - phoneme: I
-      ratio: 0
+      ratio: 0.9998413
     - phoneme: U
-      ratio: 0.00000009737944
+      ratio: 0.000000007813281
     - phoneme: E
-      ratio: 0.20633717
+      ratio: 0.0001581724
     - phoneme: O
-      ratio: 0
+      ratio: 0.00000002686811
     - phoneme: '-'
-      ratio: 0.0006938863
-  - volume: 0.061665695
+      ratio: 0.0000005294782
+  - volume: 0.08624109
     phonemes:
     - phoneme: A
-      ratio: 0.9971617
+      ratio: 0.00003458574
     - phoneme: I
-      ratio: 0
+      ratio: 0.9834377
     - phoneme: U
-      ratio: 0
+      ratio: 0.00001034701
     - phoneme: E
-      ratio: 0.0028355203
+      ratio: 0.00658258
     - phoneme: O
-      ratio: 0
+      ratio: 0.009842242
     - phoneme: '-'
-      ratio: 0.0000027886847
-  - volume: 0.04676259
+      ratio: 0.000092553135
+  - volume: 0.12573671
     phonemes:
     - phoneme: A
-      ratio: 0.9991685
+      ratio: 0.03583416
     - phoneme: I
-      ratio: 0
+      ratio: 0.8552206
     - phoneme: U
-      ratio: 0
+      ratio: 0.000017995022
     - phoneme: E
-      ratio: 0.0008309207
+      ratio: 0.060635243
     - phoneme: O
-      ratio: 0
+      ratio: 0.048168268
     - phoneme: '-'
-      ratio: 0.00000059351476
-  - volume: 0.025539696
+      ratio: 0.00012378971
+  - volume: 0.16217993
     phonemes:
     - phoneme: A
-      ratio: 0.9991472
+      ratio: 0.0028756114
     - phoneme: I
-      ratio: 0
+      ratio: 0.8931833
     - phoneme: U
-      ratio: 0.0000000026906857
+      ratio: 0.003352532
     - phoneme: E
-      ratio: 0.0008489732
+      ratio: 0.03857764
     - phoneme: O
-      ratio: 0
+      ratio: 0.020051742
     - phoneme: '-'
-      ratio: 0.0000039149477
-  - volume: 0.01877741
+      ratio: 0.04195918
+  - volume: 0.18611066
     phonemes:
     - phoneme: A
-      ratio: 0.46472394
+      ratio: 0.92583627
     - phoneme: I
-      ratio: 3.595757e-10
+      ratio: 0.035828628
     - phoneme: U
-      ratio: 0.000000118456654
+      ratio: 0.000062747575
     - phoneme: E
-      ratio: 0.023153115
+      ratio: 0.03471555
     - phoneme: O
-      ratio: 3.169294e-11
+      ratio: 0.00028479568
     - phoneme: '-'
-      ratio: 0.5121228
-  - volume: 0.037274495
+      ratio: 0.003272032
+  - volume: 0.19862273
     phonemes:
     - phoneme: A
-      ratio: 0.82271016
+      ratio: 0.9784513
     - phoneme: I
-      ratio: 5.398501e-10
+      ratio: 0.014786465
     - phoneme: U
-      ratio: 0.000000010931965
+      ratio: 0.0000008069105
     - phoneme: E
-      ratio: 0.16526742
+      ratio: 0.0067444765
     - phoneme: O
-      ratio: 0
+      ratio: 0.000006922443
     - phoneme: '-'
-      ratio: 0.012022323
-  - volume: 0.0520875
+      ratio: 0.000009916506
+  - volume: 0.20619118
     phonemes:
     - phoneme: A
-      ratio: 0.91961056
+      ratio: 0.0016525313
     - phoneme: I
-      ratio: 0
+      ratio: 0.98711586
     - phoneme: U
-      ratio: 0
+      ratio: 0.000021200867
     - phoneme: E
-      ratio: 0.0803412
+      ratio: 0.010705533
     - phoneme: O
-      ratio: 0
+      ratio: 0.0000011261287
     - phoneme: '-'
-      ratio: 0.00004826022
-  - volume: 0.072712906
+      ratio: 0.0005037154
+  - volume: 0.20960286
     phonemes:
     - phoneme: A
-      ratio: 0.66386217
+      ratio: 0.007513967
     - phoneme: I
-      ratio: 0
+      ratio: 0.99139816
     - phoneme: U
-      ratio: 0
+      ratio: 0.00000017442702
     - phoneme: E
-      ratio: 0.33517057
+      ratio: 0.0010872035
     - phoneme: O
-      ratio: 0
+      ratio: 0.00000017442702
     - phoneme: '-'
-      ratio: 0.00096720754
-  - volume: 0.090284556
+      ratio: 0.00000034885403
+  - volume: 0.20061563
     phonemes:
     - phoneme: A
-      ratio: 0.8913044
-    - phoneme: I
       ratio: 0
+    - phoneme: I
+      ratio: 1
     - phoneme: U
       ratio: 0
     - phoneme: E
-      ratio: 0.10869565
+      ratio: 0
     - phoneme: O
       ratio: 0
     - phoneme: '-'
       ratio: 0
-  - volume: 0.09847833
+  - volume: 0.17717882
     phonemes:
     - phoneme: A
-      ratio: 0.8035174
-    - phoneme: I
       ratio: 0
+    - phoneme: I
+      ratio: 1
     - phoneme: U
       ratio: 0
     - phoneme: E
-      ratio: 0.19544804
+      ratio: 0
     - phoneme: O
       ratio: 0
     - phoneme: '-'
-      ratio: 0.0010345377
-  - volume: 0.10339137
+      ratio: 0
+  - volume: 0.14509577
     phonemes:
     - phoneme: A
-      ratio: 0.8068723
+      ratio: 0.00041388153
     - phoneme: I
-      ratio: 0
+      ratio: 0.9989077
     - phoneme: U
-      ratio: 0
+      ratio: 0.000000053817065
     - phoneme: E
-      ratio: 0.15906622
+      ratio: 0.00065129413
     - phoneme: O
-      ratio: 0
+      ratio: 0.000026359032
     - phoneme: '-'
-      ratio: 0.034061413
-  - volume: 0.09970823
+      ratio: 0.0000007109517
+  - volume: 0.09499154
     phonemes:
     - phoneme: A
-      ratio: 0.98273396
+      ratio: 0.89430034
     - phoneme: I
-      ratio: 0
+      ratio: 0.0037805198
     - phoneme: U
-      ratio: 0
+      ratio: 0.000007642127
     - phoneme: E
-      ratio: 0.016412307
+      ratio: 0.04006725
     - phoneme: O
-      ratio: 0
+      ratio: 0.06130949
     - phoneme: '-'
-      ratio: 0.00085370766
-  - volume: 0.08892808
+      ratio: 0.0005347045
+  - volume: 0.037353635
     phonemes:
     - phoneme: A
-      ratio: 0.9927593
+      ratio: 0.25612772
     - phoneme: I
-      ratio: 0
+      ratio: 0.0000018115834
     - phoneme: U
-      ratio: 0
+      ratio: 0.000037181715
     - phoneme: E
-      ratio: 0.0072092013
+      ratio: 0.01958473
     - phoneme: O
-      ratio: 0
+      ratio: 0.7218007
     - phoneme: '-'
-      ratio: 0.00003155875
-  - volume: 0.074781656
+      ratio: 0.0024478897
+  - volume: 0.0107830595
     phonemes:
     - phoneme: A
-      ratio: 0.9930785
+      ratio: 0.029084528
     - phoneme: I
-      ratio: 0
+      ratio: 0.00000095348884
     - phoneme: U
-      ratio: 0
+      ratio: 0.00028665666
     - phoneme: E
-      ratio: 0.0069130487
+      ratio: 0.11466375
     - phoneme: O
-      ratio: 0
+      ratio: 0.7884032
     - phoneme: '-'
-      ratio: 0.00000847049
-  - volume: 0.05847377
+      ratio: 0.06756092
+  - volume: 0.0012916062
     phonemes:
     - phoneme: A
-      ratio: 0.99733055
+      ratio: 0.0002577686
     - phoneme: I
-      ratio: 0
+      ratio: 0.0036641748
     - phoneme: U
-      ratio: 0
+      ratio: 0.0001543915
     - phoneme: E
-      ratio: 0.0026694522
+      ratio: 0.9108919
     - phoneme: O
-      ratio: 0
+      ratio: 0.0028373147
     - phoneme: '-'
-      ratio: 0
-  - volume: 0.041277695
+      ratio: 0.082194455
+  - volume: 0.00057162467
     phonemes:
     - phoneme: A
-      ratio: 0.997891
+      ratio: 0.000019199593
     - phoneme: I
+      ratio: 0.045453284
+    - phoneme: U
+      ratio: 0.00006281902
+    - phoneme: E
+      ratio: 0.17978927
+    - phoneme: O
+      ratio: 0.00000081132015
+    - phoneme: '-'
+      ratio: 0.77467465
+  - volume: 0.00033042533
+    phonemes:
+    - phoneme: A
+      ratio: 0.013151769
+    - phoneme: I
+      ratio: 0.14373551
+    - phoneme: U
+      ratio: 0.00003617803
+    - phoneme: E
+      ratio: 0.07806013
+    - phoneme: O
+      ratio: 7.199774e-10
+    - phoneme: '-'
+      ratio: 0.7650164
+  - volume: 0.0027276713
+    phonemes:
+    - phoneme: A
+      ratio: 0.9327061
+    - phoneme: I
+      ratio: 0.015958028
+    - phoneme: U
+      ratio: 0.00000052396945
+    - phoneme: E
+      ratio: 0.049818505
+    - phoneme: O
+      ratio: 6.3314983e-12
+    - phoneme: '-'
+      ratio: 0.0015167935
+  - volume: 0.0075162007
+    phonemes:
+    - phoneme: A
+      ratio: 0.57374597
+    - phoneme: I
+      ratio: 0.3984549
+    - phoneme: U
+      ratio: 0.0000010079708
+    - phoneme: E
+      ratio: 0.02531382
+    - phoneme: O
+      ratio: 0
+    - phoneme: '-'
+      ratio: 0.002484396
+  - volume: 0.009426846
+    phonemes:
+    - phoneme: A
+      ratio: 0.004317751
+    - phoneme: I
+      ratio: 0.9943323
+    - phoneme: U
+      ratio: 0.00000003331007
+    - phoneme: E
+      ratio: 0.001224778
+    - phoneme: O
+      ratio: 0
+    - phoneme: '-'
+      ratio: 0.00012511262
+  - volume: 0.08300959
+    phonemes:
+    - phoneme: A
+      ratio: 0.0000006981347
+    - phoneme: I
+      ratio: 0.9543342
+    - phoneme: U
+      ratio: 0.0000011339614
+    - phoneme: E
+      ratio: 0.0027301363
+    - phoneme: O
+      ratio: 0.00000000852168
+    - phoneme: '-'
+      ratio: 0.04293382
+  - volume: 0.20316528
+    phonemes:
+    - phoneme: A
+      ratio: 0.000000046590607
+    - phoneme: I
+      ratio: 0.1230879
+    - phoneme: U
+      ratio: 0.0000013085676
+    - phoneme: E
+      ratio: 0.87667054
+    - phoneme: O
+      ratio: 0.0000000014959625
+    - phoneme: '-'
+      ratio: 0.00024021366
+  - volume: 0.23237741
+    phonemes:
+    - phoneme: A
+      ratio: 0.0000063274138
+    - phoneme: I
+      ratio: 0.0025229638
+    - phoneme: U
+      ratio: 0.0000000046904476
+    - phoneme: E
+      ratio: 0.9974706
+    - phoneme: O
+      ratio: 0
+    - phoneme: '-'
+      ratio: 0.00000004690448
+  - volume: 0.25484362
+    phonemes:
+    - phoneme: A
+      ratio: 0.000033818178
+    - phoneme: I
+      ratio: 0.00051287445
+    - phoneme: U
+      ratio: 0
+    - phoneme: E
+      ratio: 0.9994531
+    - phoneme: O
+      ratio: 0
+    - phoneme: '-'
+      ratio: 0.00000020747349
+  - volume: 0.270335
+    phonemes:
+    - phoneme: A
+      ratio: 0.010888482
+    - phoneme: I
+      ratio: 0.00008924986
+    - phoneme: U
+      ratio: 0
+    - phoneme: E
+      ratio: 0.9889777
+    - phoneme: O
+      ratio: 0
+    - phoneme: '-'
+      ratio: 0.00004462493
+  - volume: 0.21974124
+    phonemes:
+    - phoneme: A
+      ratio: 0.71653974
+    - phoneme: I
+      ratio: 0
+    - phoneme: U
+      ratio: 0
+    - phoneme: E
+      ratio: 0.2834603
+    - phoneme: O
+      ratio: 0
+    - phoneme: '-'
+      ratio: 0
+  - volume: 0.21875197
+    phonemes:
+    - phoneme: A
+      ratio: 0.033534896
+    - phoneme: I
+      ratio: 0.000000009718438
+    - phoneme: U
+      ratio: 0.00001085221
+    - phoneme: E
+      ratio: 0.7818221
+    - phoneme: O
+      ratio: 4.84253e-10
+    - phoneme: '-'
+      ratio: 0.18463217
+  - volume: 0.22770223
+    phonemes:
+    - phoneme: A
+      ratio: 0.12596491
+    - phoneme: I
+      ratio: 3.649023e-10
+    - phoneme: U
+      ratio: 0.0000022698628
+    - phoneme: E
+      ratio: 0.84928524
+    - phoneme: O
+      ratio: 4.865364e-11
+    - phoneme: '-'
+      ratio: 0.024747489
+  - volume: 0.23987988
+    phonemes:
+    - phoneme: A
+      ratio: 0.7421665
+    - phoneme: I
+      ratio: 0
+    - phoneme: U
+      ratio: 0
+    - phoneme: E
+      ratio: 0.2577995
+    - phoneme: O
+      ratio: 0
+    - phoneme: '-'
+      ratio: 0.00003394779
+  - volume: 0.25563157
+    phonemes:
+    - phoneme: A
+      ratio: 0.051414784
+    - phoneme: I
+      ratio: 0.0000000015483529
+    - phoneme: U
+      ratio: 0.000009974154
+    - phoneme: E
+      ratio: 0.8669191
+    - phoneme: O
+      ratio: 2.5805882e-11
+    - phoneme: '-'
+      ratio: 0.08165618
+  - volume: 0.2710349
+    phonemes:
+    - phoneme: A
+      ratio: 0.59002715
+    - phoneme: I
+      ratio: 0.000000014724908
+    - phoneme: U
+      ratio: 0.000008898051
+    - phoneme: E
+      ratio: 0.37960526
+    - phoneme: O
+      ratio: 0
+    - phoneme: '-'
+      ratio: 0.030358655
+  - volume: 0.2914354
+    phonemes:
+    - phoneme: A
+      ratio: 0.75323707
+    - phoneme: I
+      ratio: 0
+    - phoneme: U
+      ratio: 0.0000023765022
+    - phoneme: E
+      ratio: 0.24146213
+    - phoneme: O
+      ratio: 0
+    - phoneme: '-'
+      ratio: 0.0052984115
+  - volume: 0.3147972
+    phonemes:
+    - phoneme: A
+      ratio: 0.35125834
+    - phoneme: I
+      ratio: 0
+    - phoneme: U
+      ratio: 0
+    - phoneme: E
+      ratio: 0.64634115
+    - phoneme: O
+      ratio: 0
+    - phoneme: '-'
+      ratio: 0.0024005242
+  - volume: 0.32814762
+    phonemes:
+    - phoneme: A
+      ratio: 0.0019648047
+    - phoneme: I
+      ratio: 0.00000015666303
+    - phoneme: U
+      ratio: 0.0000014256099
+    - phoneme: E
+      ratio: 0.9972275
+    - phoneme: O
+      ratio: 3.1057233e-11
+    - phoneme: '-'
+      ratio: 0.00080611766
+  - volume: 0.3353516
+    phonemes:
+    - phoneme: A
+      ratio: 0.002167129
+    - phoneme: I
+      ratio: 0
+    - phoneme: U
+      ratio: 0
+    - phoneme: E
+      ratio: 0.9978329
+    - phoneme: O
+      ratio: 0
+    - phoneme: '-'
+      ratio: 0
+  - volume: 0.33424252
+    phonemes:
+    - phoneme: A
+      ratio: 0.000011841954
+    - phoneme: I
+      ratio: 0.000000070711984
+    - phoneme: U
+      ratio: 0.000000056717557
+    - phoneme: E
+      ratio: 0.9999648
+    - phoneme: O
+      ratio: 2.4593838e-12
+    - phoneme: '-'
+      ratio: 0.000023255498
+  - volume: 0.31981295
+    phonemes:
+    - phoneme: A
+      ratio: 0.000005235607
+    - phoneme: I
+      ratio: 0.0000007848632
+    - phoneme: U
+      ratio: 0.000000020180456
+    - phoneme: E
+      ratio: 0.9999904
+    - phoneme: O
+      ratio: 2.5887868e-12
+    - phoneme: '-'
+      ratio: 0.000003620598
+  - volume: 0.31065243
+    phonemes:
+    - phoneme: A
+      ratio: 0.0000001087439
+    - phoneme: I
+      ratio: 0.0000067826472
+    - phoneme: U
+      ratio: 0.00000018230105
+    - phoneme: E
+      ratio: 0.9999852
+    - phoneme: O
+      ratio: 5.1834956e-12
+    - phoneme: '-'
+      ratio: 0.000007729891
+  - volume: 0.30223835
+    phonemes:
+    - phoneme: A
+      ratio: 0.00058941473
+    - phoneme: I
+      ratio: 0.000022616068
+    - phoneme: U
+      ratio: 0.00000021075907
+    - phoneme: E
+      ratio: 0.9993612
+    - phoneme: O
+      ratio: 0
+    - phoneme: '-'
+      ratio: 0.000026528622
+  - volume: 0.2941677
+    phonemes:
+    - phoneme: A
+      ratio: 0.0002382143
+    - phoneme: I
+      ratio: 0.00016328394
+    - phoneme: U
+      ratio: 0.0000016623709
+    - phoneme: E
+      ratio: 0.99957716
+    - phoneme: O
+      ratio: 0.0000000017670783
+    - phoneme: '-'
+      ratio: 0.00001966514
+  - volume: 0.29408255
+    phonemes:
+    - phoneme: A
+      ratio: 0.00007964351
+    - phoneme: I
+      ratio: 0.000108897475
+    - phoneme: U
+      ratio: 0.00000004407838
+    - phoneme: E
+      ratio: 0.99980843
+    - phoneme: O
+      ratio: 0
+    - phoneme: '-'
+      ratio: 0.000003009574
+  - volume: 0.29584125
+    phonemes:
+    - phoneme: A
+      ratio: 0.00000017755649
+    - phoneme: I
+      ratio: 0.000016841
+    - phoneme: U
+      ratio: 0.0000000065355077
+    - phoneme: E
+      ratio: 0.99998224
+    - phoneme: O
+      ratio: 1.4201451e-12
+    - phoneme: '-'
+      ratio: 0.00000074490447
+  - volume: 0.2951266
+    phonemes:
+    - phoneme: A
+      ratio: 2.4905916e-11
+    - phoneme: I
+      ratio: 0.000002185544
+    - phoneme: U
+      ratio: 2.8226704e-10
+    - phoneme: E
+      ratio: 0.99999756
+    - phoneme: O
+      ratio: 0
+    - phoneme: '-'
+      ratio: 0.00000024045002
+  - volume: 0.2847709
+    phonemes:
+    - phoneme: A
+      ratio: 0
+    - phoneme: I
+      ratio: 0.0000067588485
+    - phoneme: U
+      ratio: 0
+    - phoneme: E
+      ratio: 0.99999315
+    - phoneme: O
+      ratio: 0
+    - phoneme: '-'
+      ratio: 0.00000011549397
+  - volume: 0.27017087
+    phonemes:
+    - phoneme: A
+      ratio: 0
+    - phoneme: I
+      ratio: 0.000027522468
+    - phoneme: U
+      ratio: 0
+    - phoneme: E
+      ratio: 0.99997234
+    - phoneme: O
+      ratio: 0
+    - phoneme: '-'
+      ratio: 0.00000010140924
+  - volume: 0.25575963
+    phonemes:
+    - phoneme: A
+      ratio: 0
+    - phoneme: I
+      ratio: 0.000059445352
+    - phoneme: U
+      ratio: 0
+    - phoneme: E
+      ratio: 0.9999405
+    - phoneme: O
+      ratio: 0
+    - phoneme: '-'
+      ratio: 0.000000072273984
+  - volume: 0.25808698
+    phonemes:
+    - phoneme: A
+      ratio: 0
+    - phoneme: I
+      ratio: 0
+    - phoneme: U
+      ratio: 0
+    - phoneme: E
+      ratio: 0
+    - phoneme: O
+      ratio: 0
+    - phoneme: '-'
+      ratio: 0
+  - volume: 0.27979767
+    phonemes:
+    - phoneme: A
+      ratio: 0
+    - phoneme: I
+      ratio: 0
+    - phoneme: U
+      ratio: 0
+    - phoneme: E
+      ratio: 0
+    - phoneme: O
+      ratio: 0
+    - phoneme: '-'
+      ratio: 0
+  - volume: 0.30439532
+    phonemes:
+    - phoneme: A
+      ratio: 0.000001737041
+    - phoneme: I
+      ratio: 0.000056627538
+    - phoneme: U
+      ratio: 0
+    - phoneme: E
+      ratio: 0.99993354
+    - phoneme: O
+      ratio: 0
+    - phoneme: '-'
+      ratio: 0.000008077241
+  - volume: 0.3287162
+    phonemes:
+    - phoneme: A
+      ratio: 0.000013941927
+    - phoneme: I
+      ratio: 0.00007029055
+    - phoneme: U
+      ratio: 0
+    - phoneme: E
+      ratio: 0.99989915
+    - phoneme: O
+      ratio: 0
+    - phoneme: '-'
+      ratio: 0.000016628654
+  - volume: 0.34906584
+    phonemes:
+    - phoneme: A
+      ratio: 0.000041700187
+    - phoneme: I
+      ratio: 0.00012307847
+    - phoneme: U
+      ratio: 0.00000009405082
+    - phoneme: E
+      ratio: 0.99881464
+    - phoneme: O
+      ratio: 0
+    - phoneme: '-'
+      ratio: 0.0010205065
+  - volume: 0.36096168
+    phonemes:
+    - phoneme: A
+      ratio: 0.000022068047
+    - phoneme: I
+      ratio: 0.00006674165
+    - phoneme: U
+      ratio: 0.00000113362
+    - phoneme: E
+      ratio: 0.97721386
+    - phoneme: O
+      ratio: 0
+    - phoneme: '-'
+      ratio: 0.022696171
+  - volume: 0.37321338
+    phonemes:
+    - phoneme: A
+      ratio: 0.000012726848
+    - phoneme: I
+      ratio: 0.00003206527
+    - phoneme: U
+      ratio: 0.000016412352
+    - phoneme: E
+      ratio: 0.8078405
+    - phoneme: O
+      ratio: 1.922136e-10
+    - phoneme: '-'
+      ratio: 0.19209827
+  - volume: 0.38083765
+    phonemes:
+    - phoneme: A
+      ratio: 0.00019280707
+    - phoneme: I
+      ratio: 0.000010205532
+    - phoneme: U
+      ratio: 0.0000054002844
+    - phoneme: E
+      ratio: 0.92356336
+    - phoneme: O
+      ratio: 0
+    - phoneme: '-'
+      ratio: 0.07622818
+  - volume: 0.37937394
+    phonemes:
+    - phoneme: A
+      ratio: 0
+    - phoneme: I
+      ratio: 0
+    - phoneme: U
+      ratio: 0
+    - phoneme: E
+      ratio: 0
+    - phoneme: O
+      ratio: 0
+    - phoneme: '-'
+      ratio: 0
+  - volume: 0.37508088
+    phonemes:
+    - phoneme: A
+      ratio: 0
+    - phoneme: I
+      ratio: 0
+    - phoneme: U
+      ratio: 0
+    - phoneme: E
+      ratio: 1
+    - phoneme: O
+      ratio: 0
+    - phoneme: '-'
+      ratio: 0
+  - volume: 0.3771419
+    phonemes:
+    - phoneme: A
+      ratio: 0.0002776694
+    - phoneme: I
+      ratio: 0.000057385856
+    - phoneme: U
+      ratio: 0.0000005546746
+    - phoneme: E
+      ratio: 0.9568482
+    - phoneme: O
+      ratio: 0
+    - phoneme: '-'
+      ratio: 0.04281614
+  - volume: 0.37322167
+    phonemes:
+    - phoneme: A
+      ratio: 0.0025773195
+    - phoneme: I
+      ratio: 0
+    - phoneme: U
+      ratio: 0
+    - phoneme: E
+      ratio: 0.9974227
+    - phoneme: O
+      ratio: 0
+    - phoneme: '-'
+      ratio: 0
+  - volume: 0.37502328
+    phonemes:
+    - phoneme: A
+      ratio: 0
+    - phoneme: I
+      ratio: 0
+    - phoneme: U
+      ratio: 0
+    - phoneme: E
+      ratio: 0.9988492
+    - phoneme: O
+      ratio: 0
+    - phoneme: '-'
+      ratio: 0.0011508003
+  - volume: 0.37391275
+    phonemes:
+    - phoneme: A
+      ratio: 0
+    - phoneme: I
+      ratio: 0.00000013520399
+    - phoneme: U
+      ratio: 0.000000045067996
+    - phoneme: E
+      ratio: 0.9992055
+    - phoneme: O
+      ratio: 0
+    - phoneme: '-'
+      ratio: 0.0007942333
+  - volume: 0.35109648
+    phonemes:
+    - phoneme: A
+      ratio: 0
+    - phoneme: I
+      ratio: 0.00000004835458
+    - phoneme: U
+      ratio: 0
+    - phoneme: E
+      ratio: 0.99978995
+    - phoneme: O
+      ratio: 0
+    - phoneme: '-'
+      ratio: 0.00020995559
+  - volume: 0.32797202
+    phonemes:
+    - phoneme: A
+      ratio: 0.00008067119
+    - phoneme: I
+      ratio: 0
+    - phoneme: U
+      ratio: 0
+    - phoneme: E
+      ratio: 0.9998387
+    - phoneme: O
+      ratio: 0
+    - phoneme: '-'
+      ratio: 0.00008067119
+  - volume: 0.2995947
+    phonemes:
+    - phoneme: A
+      ratio: 0.0013445413
+    - phoneme: I
+      ratio: 0.00000704247
+    - phoneme: U
+      ratio: 0.0000060332686
+    - phoneme: E
+      ratio: 0.9797045
+    - phoneme: O
+      ratio: 0.000000021939158
+    - phoneme: '-'
+      ratio: 0.01893786
+  - volume: 0.26868758
+    phonemes:
+    - phoneme: A
+      ratio: 0.4589829
+    - phoneme: I
+      ratio: 0
+    - phoneme: U
+      ratio: 0
+    - phoneme: E
+      ratio: 0.5059391
+    - phoneme: O
+      ratio: 0
+    - phoneme: '-'
+      ratio: 0.03507795
+  - volume: 0.25636837
+    phonemes:
+    - phoneme: A
+      ratio: 0.003443027
+    - phoneme: I
+      ratio: 0.0000002690978
+    - phoneme: U
+      ratio: 0.000044674784
+    - phoneme: E
+      ratio: 0.06402781
+    - phoneme: O
+      ratio: 0.00000001137033
+    - phoneme: '-'
+      ratio: 0.9324842
+  - volume: 0.25207782
+    phonemes:
+    - phoneme: A
+      ratio: 0.030494673
+    - phoneme: I
+      ratio: 0.0000021819926
+    - phoneme: U
+      ratio: 0.000030981057
+    - phoneme: E
+      ratio: 0.58110833
+    - phoneme: O
+      ratio: 0.000000040482238
+    - phoneme: '-'
+      ratio: 0.3883638
+  - volume: 0.24912623
+    phonemes:
+    - phoneme: A
+      ratio: 0.0039206846
+    - phoneme: I
+      ratio: 0.000009552409
+    - phoneme: U
+      ratio: 0.0000025272152
+    - phoneme: E
+      ratio: 0.994429
+    - phoneme: O
       ratio: 0
+    - phoneme: '-'
+      ratio: 0.001638215
+  - volume: 0.25256
+    phonemes:
+    - phoneme: A
+      ratio: 0.000000039074017
+    - phoneme: I
+      ratio: 0.0000072910766
+    - phoneme: U
+      ratio: 0.00000008162443
+    - phoneme: E
+      ratio: 0.99987423
+    - phoneme: O
+      ratio: 8.3366794e-12
+    - phoneme: '-'
+      ratio: 0.00011835942
+  - volume: 0.2730526
+    phonemes:
+    - phoneme: A
+      ratio: 1.0303355e-10
+    - phoneme: I
+      ratio: 0.0000038457274
+    - phoneme: U
+      ratio: 0.000000023285583
+    - phoneme: E
+      ratio: 0.99996614
+    - phoneme: O
+      ratio: 0
+    - phoneme: '-'
+      ratio: 0.000030001
+  - volume: 0.33998325
+    phonemes:
+    - phoneme: A
+      ratio: 0
+    - phoneme: I
+      ratio: 0
+    - phoneme: U
+      ratio: 0
+    - phoneme: E
+      ratio: 1
+    - phoneme: O
+      ratio: 0
+    - phoneme: '-'
+      ratio: 0
+  - volume: 0.3724246
+    phonemes:
+    - phoneme: A
+      ratio: 0
+    - phoneme: I
+      ratio: 0
     - phoneme: U
       ratio: 0
     - phoneme: E
-      ratio: 0.0021090095
+      ratio: 1
     - phoneme: O
       ratio: 0
     - phoneme: '-'
       ratio: 0
-  - volume: 0.020613372
+  - volume: 0.35945404
     phonemes:
     - phoneme: A
-      ratio: 0.98900163
+      ratio: 0.011080836
     - phoneme: I
       ratio: 0
     - phoneme: U
       ratio: 0
     - phoneme: E
-      ratio: 0.01083526
+      ratio: 0.988777
     - phoneme: O
       ratio: 0
     - phoneme: '-'
-      ratio: 0.00016315746
-  - volume: 0.006375863
+      ratio: 0.00014216325
+  - volume: 0.33174336
     phonemes:
     - phoneme: A
-      ratio: 0.92730415
+      ratio: 0.20443228
     - phoneme: I
       ratio: 0
     - phoneme: U
-      ratio: 0.000000015934894
+      ratio: 0.000000041545153
     - phoneme: E
-      ratio: 0.034088958
+      ratio: 0.7954599
     - phoneme: O
       ratio: 0
+    - phoneme: '-'
+      ratio: 0.00010775032
+  - volume: 0.24724983
+    phonemes:
+    - phoneme: A
+      ratio: 0.20493087
+    - phoneme: I
+      ratio: 0.000000035613176
+    - phoneme: U
+      ratio: 0.00000025768998
+    - phoneme: E
+      ratio: 0.7949383
+    - phoneme: O
+      ratio: 2.80861e-11
+    - phoneme: '-'
+      ratio: 0.00013052339
+  - volume: 0.14516667
+    phonemes:
+    - phoneme: A
+      ratio: 0.0037564298
+    - phoneme: I
+      ratio: 0.000000046183963
+    - phoneme: U
+      ratio: 0.0000002990894
+    - phoneme: E
+      ratio: 0.9913844
+    - phoneme: O
+      ratio: 6.285962e-13
+    - phoneme: '-'
+      ratio: 0.0048588607
+  - volume: 0.12901413
+    phonemes:
+    - phoneme: A
+      ratio: 0.003588588
+    - phoneme: I
+      ratio: 0.0000000122795765
+    - phoneme: U
+      ratio: 0.00000010569423
+    - phoneme: E
+      ratio: 0.9943846
+    - phoneme: O
+      ratio: 7.3860774e-13
+    - phoneme: '-'
+      ratio: 0.0020267868
+  - volume: 0.12969416
+    phonemes:
+    - phoneme: A
+      ratio: 0.005729814
+    - phoneme: I
+      ratio: 0.000000053449938
+    - phoneme: U
+      ratio: 0.000000025879743
+    - phoneme: E
+      ratio: 0.99423254
+    - phoneme: O
+      ratio: 2.7049012e-12
+    - phoneme: '-'
+      ratio: 0.000037589747
+  - volume: 0.13164037
+    phonemes:
+    - phoneme: A
+      ratio: 0.00021178355
+    - phoneme: I
+      ratio: 0.00000029920844
+    - phoneme: U
+      ratio: 0.000000006891727
+    - phoneme: E
+      ratio: 0.9997821
+    - phoneme: O
+      ratio: 2.8798001e-12
+    - phoneme: '-'
+      ratio: 0.000005837495
+  - volume: 0.13131344
+    phonemes:
+    - phoneme: A
+      ratio: 0.0000075979037
+    - phoneme: I
+      ratio: 0.00000025823795
+    - phoneme: U
+      ratio: 0.000000017526862
+    - phoneme: E
+      ratio: 0.9998559
+    - phoneme: O
+      ratio: 8.203067e-12
+    - phoneme: '-'
+      ratio: 0.00013627882
+  - volume: 0.13141543
+    phonemes:
+    - phoneme: A
+      ratio: 0.0038052301
+    - phoneme: I
+      ratio: 0.000009397833
+    - phoneme: U
+      ratio: 0.00000011521578
+    - phoneme: E
+      ratio: 0.99617225
+    - phoneme: O
+      ratio: 2.8529407e-10
+    - phoneme: '-'
+      ratio: 0.000012936417
+  - volume: 0.13738757
+    phonemes:
+    - phoneme: A
+      ratio: 0.00040526123
+    - phoneme: I
+      ratio: 0.000018392842
+    - phoneme: U
+      ratio: 0.0000002540008
+    - phoneme: E
+      ratio: 0.99932915
+    - phoneme: O
+      ratio: 7.471333e-11
+    - phoneme: '-'
+      ratio: 0.0002469305
+  - volume: 0.14446208
+    phonemes:
+    - phoneme: A
+      ratio: 0.04377822
+    - phoneme: I
+      ratio: 0.000089223904
+    - phoneme: U
+      ratio: 0.00000030636033
+    - phoneme: E
+      ratio: 0.95612425
+    - phoneme: O
+      ratio: 0.0000000017507248
+    - phoneme: '-'
+      ratio: 0.000007959161
+  - volume: 0.15269436
+    phonemes:
+    - phoneme: A
+      ratio: 0.004017849
+    - phoneme: I
+      ratio: 0.00015329602
+    - phoneme: U
+      ratio: 0.00000070202844
+    - phoneme: E
+      ratio: 0.9957298
+    - phoneme: O
+      ratio: 0.0000000027210316
+    - phoneme: '-'
+      ratio: 0.00009832491
+  - volume: 0.1514952
+    phonemes:
+    - phoneme: A
+      ratio: 0.007597727
+    - phoneme: I
+      ratio: 0.00036234307
+    - phoneme: U
+      ratio: 0.00000029548994
+    - phoneme: E
+      ratio: 0.99202955
+    - phoneme: O
+      ratio: 0.000000003778769
+    - phoneme: '-'
+      ratio: 0.000010082283
+  - volume: 0.13509749
+    phonemes:
+    - phoneme: A
+      ratio: 0.0068142465
+    - phoneme: I
+      ratio: 0.00021815735
+    - phoneme: U
+      ratio: 0.00000019680893
+    - phoneme: E
+      ratio: 0.992967
+    - phoneme: O
+      ratio: 0.000000012018218
+    - phoneme: '-'
+      ratio: 0.00000043810627
+  - volume: 0.112521194
+    phonemes:
+    - phoneme: A
+      ratio: 0.0024723674
+    - phoneme: I
+      ratio: 0.000043390508
+    - phoneme: U
+      ratio: 0.000000027422953
+    - phoneme: E
+      ratio: 0.9974841
+    - phoneme: O
+      ratio: 0.000000002318625
+    - phoneme: '-'
+      ratio: 0.00000010341972
+  - volume: 0.07827092
+    phonemes:
+    - phoneme: A
+      ratio: 0.00032551005
+    - phoneme: I
+      ratio: 0.00011565755
+    - phoneme: U
+      ratio: 0.000000062045196
+    - phoneme: E
+      ratio: 0.9995582
+    - phoneme: O
+      ratio: 0.0000000022739444
+    - phoneme: '-'
+      ratio: 0.0000005874375
+  - volume: 0.03618284
+    phonemes:
+    - phoneme: A
+      ratio: 0.000029648287
+    - phoneme: I
+      ratio: 0.00008393812
+    - phoneme: U
+      ratio: 0.0000019352663
+    - phoneme: E
+      ratio: 0.9984496
+    - phoneme: O
+      ratio: 0.000000029509936
     - phoneme: '-'
-      ratio: 0.03860683
-  - volume: 0.0026060238
+      ratio: 0.0014348623
+  - volume: 0.008266609
     phonemes:
     - phoneme: A
-      ratio: 0.8083861
+      ratio: 0.000000016812546
     - phoneme: I
-      ratio: 2.1534293e-14
+      ratio: 0.0000011234115
     - phoneme: U
-      ratio: 0.00000014094296
+      ratio: 0.00000045816313
     - phoneme: E
-      ratio: 0.0053372686
+      ratio: 0.060490955
     - phoneme: O
-      ratio: 8.628202e-14
+      ratio: 5.684545e-10
     - phoneme: '-'
-      ratio: 0.18627653
-  - volume: 0.0025316128
+      ratio: 0.9395075
+  - volume: 0.02180965
     phonemes:
     - phoneme: A
-      ratio: 0.9984755
+      ratio: 0.000022914208
     - phoneme: I
-      ratio: 1.6534852e-14
+      ratio: 0.028161563
     - phoneme: U
-      ratio: 0.000000018343423
+      ratio: 0.000005241286
     - phoneme: E
-      ratio: 0.0004351459
+      ratio: 0.058118954
     - phoneme: O
-      ratio: 5.721697e-14
+      ratio: 0.0000000010769117
     - phoneme: '-'
-      ratio: 0.0010893412
-  - volume: 0.002726851
+      ratio: 0.91369134
+  - volume: 0.07349416
     phonemes:
     - phoneme: A
-      ratio: 0.99971205
+      ratio: 0.000706558
     - phoneme: I
-      ratio: 3.1907592e-14
+      ratio: 0.05439697
     - phoneme: U
-      ratio: 0.000000010597294
+      ratio: 0.00000036824215
     - phoneme: E
-      ratio: 0.0001578723
+      ratio: 0.890294
     - phoneme: O
-      ratio: 5.779488e-14
+      ratio: 0.00000001851675
     - phoneme: '-'
-      ratio: 0.00013003215
-  - volume: 0.0023762018
+      ratio: 0.054602098
+  - volume: 0.094807826
     phonemes:
     - phoneme: A
-      ratio: 0.9981924
+      ratio: 0.29075778
     - phoneme: I
-      ratio: 1.8460519e-13
+      ratio: 0.0005454435
     - phoneme: U
-      ratio: 0.00000003512993
+      ratio: 0
     - phoneme: E
-      ratio: 0.00090189197
+      ratio: 0.7086927
     - phoneme: O
-      ratio: 1.4030262e-13
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.0009056865
-  - volume: 0.0022383586
+      ratio: 0.0000040403224
+  - volume: 0.11053529
     phonemes:
     - phoneme: A
-      ratio: 0.9978475
+      ratio: 0.4173981
     - phoneme: I
-      ratio: 2.6179133e-12
+      ratio: 0.001243737
     - phoneme: U
-      ratio: 0.000000021759508
+      ratio: 0
     - phoneme: E
-      ratio: 0.0011192916
+      ratio: 0.58135813
     - phoneme: O
-      ratio: 1.1425736e-13
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.0010332437
-  - volume: 0.0016001066
+      ratio: 0
+  - volume: 0.12596092
     phonemes:
     - phoneme: A
-      ratio: 0.999548
+      ratio: 0.51123595
     - phoneme: I
-      ratio: 3.6108868e-12
+      ratio: 0.056179777
     - phoneme: U
-      ratio: 0.000000002431562
+      ratio: 0
     - phoneme: E
-      ratio: 0.00014898532
+      ratio: 0.43258426
     - phoneme: O
-      ratio: 1.7222037e-14
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.00030301127
-  - volume: 0.0011724905
+      ratio: 0
+  - volume: 0.12180278
     phonemes:
     - phoneme: A
-      ratio: 0.99962926
+      ratio: 0.011146012
     - phoneme: I
-      ratio: 1.436859e-13
+      ratio: 0.91275364
     - phoneme: U
-      ratio: 5.982087e-10
+      ratio: 0
     - phoneme: E
-      ratio: 0.00006441455
+      ratio: 0.07610036
     - phoneme: O
-      ratio: 1.5884407e-14
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.000306333
-  - volume: 0.0009961231
+      ratio: 0
+  - volume: 0.11778397
     phonemes:
     - phoneme: A
-      ratio: 0.9995892
+      ratio: 0.00012831709
     - phoneme: I
-      ratio: 4.716207e-13
+      ratio: 0.9981044
     - phoneme: U
-      ratio: 0.0000000022720983
+      ratio: 0
     - phoneme: E
-      ratio: 0.00021338103
+      ratio: 0.0017673031
     - phoneme: O
-      ratio: 8.504679e-14
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.00019742557
-  - volume: 0.0013554207
+      ratio: 0
+  - volume: 0.1125617
     phonemes:
     - phoneme: A
-      ratio: 0.9995909
+      ratio: 0.00020278063
     - phoneme: I
-      ratio: 4.5260898e-13
+      ratio: 0.9963984
     - phoneme: U
-      ratio: 0.0000000068764736
+      ratio: 0
     - phoneme: E
-      ratio: 0.00008507942
+      ratio: 0.003397915
     - phoneme: O
-      ratio: 3.7100887e-14
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.00032408285
-  - volume: 0.0027565875
+      ratio: 0.00000087996204
+  - volume: 0.10335469
     phonemes:
     - phoneme: A
-      ratio: 0.8351763
+      ratio: 0.00597426
     - phoneme: I
-      ratio: 6.5969114e-12
+      ratio: 0.9834098
     - phoneme: U
-      ratio: 0.00000029452772
+      ratio: 0
     - phoneme: E
-      ratio: 0.00013764427
+      ratio: 0.010615972
     - phoneme: O
-      ratio: 3.2510268e-13
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.1646858
-  - volume: 0.004750633
+      ratio: 0
+  - volume: 0.09285571
     phonemes:
     - phoneme: A
-      ratio: 0.9990329
+      ratio: 0.35920826
     - phoneme: I
-      ratio: 4.681864e-11
+      ratio: 0.5674699
     - phoneme: U
-      ratio: 0.000000055158306
+      ratio: 0
     - phoneme: E
-      ratio: 0.00020360289
+      ratio: 0.07332186
     - phoneme: O
-      ratio: 1.908169e-13
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.0007634246
-  - volume: 0.006880153
+      ratio: 0
+  - volume: 0.083294645
     phonemes:
     - phoneme: A
-      ratio: 0.9997231
+      ratio: 0.7644537
     - phoneme: I
-      ratio: 2.7495993e-11
+      ratio: 0.06975084
     - phoneme: U
-      ratio: 0.000000010324163
+      ratio: 0
     - phoneme: E
-      ratio: 0.00018192618
+      ratio: 0.16551265
     - phoneme: O
-      ratio: 7.960128e-14
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.00009499716
-  - volume: 0.018190926
+      ratio: 0.0002827888
+  - volume: 0.07344025
     phonemes:
     - phoneme: A
-      ratio: 0.9986514
+      ratio: 0.32663757
     - phoneme: I
-      ratio: 3.0713057e-11
+      ratio: 0.29956332
     - phoneme: U
-      ratio: 0.000000008011937
+      ratio: 0
     - phoneme: E
-      ratio: 0.0006342143
+      ratio: 0.37379912
     - phoneme: O
-      ratio: 1.7183951e-13
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.0007144423
-  - volume: 0.063609175
+      ratio: 0
+  - volume: 0.061943855
     phonemes:
     - phoneme: A
-      ratio: 0.9341379
+      ratio: 0.09090909
     - phoneme: I
-      ratio: 1.8054832e-12
+      ratio: 0.41414142
     - phoneme: U
-      ratio: 0.000000013138655
+      ratio: 0
     - phoneme: E
-      ratio: 0.005239771
+      ratio: 0.4949495
     - phoneme: O
-      ratio: 6.382942e-13
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.060622312
-  - volume: 0.085696824
+      ratio: 0
+  - volume: 0.04907096
     phonemes:
     - phoneme: A
-      ratio: 0.99824554
+      ratio: 0
     - phoneme: I
-      ratio: 8.868871e-13
+      ratio: 0
     - phoneme: U
-      ratio: 7.78764e-10
+      ratio: 0
     - phoneme: E
-      ratio: 0.0016233899
+      ratio: 1
     - phoneme: O
-      ratio: 1.5424123e-13
+      ratio: 0
     - phoneme: '-'
-      ratio: 0.00013109914
-  - volume: 0.102348946
+      ratio: 0
+  - volume: 0.036263693
     phonemes:
     - phoneme: A
-      ratio: 0.9899631
+      ratio: 0.09090909
     - phoneme: I
+      ratio: 0.13636364
+    - phoneme: U
+      ratio: 0
+    - phoneme: E
+      ratio: 0.77272725
+    - phoneme: O
+      ratio: 0
+    - phoneme: '-'
       ratio: 0
+  - volume: 0.024285214
+    phonemes:
+    - phoneme: A
+      ratio: 0.044444446
+    - phoneme: I
+      ratio: 0.17037037
     - phoneme: U
-      ratio: 5.797964e-10
+      ratio: 0
     - phoneme: E
-      ratio: 0.010029253
+      ratio: 0.78518516
     - phoneme: O
       ratio: 0
     - phoneme: '-'
-      ratio: 0.0000076324395
-  - volume: 0.11503923
+      ratio: 0
+  - volume: 0.013837686
     phonemes:
     - phoneme: A
-      ratio: 0.9860485
+      ratio: 0.042924102
     - phoneme: I
-      ratio: 1.9764173e-11
+      ratio: 0.10166379
     - phoneme: U
-      ratio: 4.842223e-10
+      ratio: 0
     - phoneme: E
-      ratio: 0.013739648
+      ratio: 0.8553573
     - phoneme: O
       ratio: 0
     - phoneme: '-'
-      ratio: 0.0002118371
-  - volume: 0.11833991
+      ratio: 0.00005482005
+  - volume: 0.0074262465
     phonemes:
     - phoneme: A
-      ratio: 0.9976697
+      ratio: 0.063309446
     - phoneme: I
+      ratio: 0.019667706
+    - phoneme: U
+      ratio: 0
+    - phoneme: E
+      ratio: 0.9165729
+    - phoneme: O
       ratio: 0
+    - phoneme: '-'
+      ratio: 0.00044991483
+  - volume: 0.0029162366
+    phonemes:
+    - phoneme: A
+      ratio: 0.0677316
+    - phoneme: I
+      ratio: 0.01276864
     - phoneme: U
-      ratio: 1.7678481e-10
+      ratio: 0
     - phoneme: E
-      ratio: 0.0023200796
+      ratio: 0.91768694
     - phoneme: O
       ratio: 0
     - phoneme: '-'
-      ratio: 0.000010261828
-  - volume: 0.12541167
+      ratio: 0.0018128317
+  - volume: 0.0010359774
     phonemes:
     - phoneme: A
-      ratio: 0.8921476
+      ratio: 0.052109662
     - phoneme: I
-      ratio: 8.224319e-11
+      ratio: 0.0096202
     - phoneme: U
-      ratio: 0.0000000069722588
+      ratio: 0.0000022486913
     - phoneme: E
-      ratio: 0.10633618
+      ratio: 0.86178184
     - phoneme: O
       ratio: 0
+    - phoneme: '-'
+      ratio: 0.07648607
+  - volume: 0.0005366953
+    phonemes:
+    - phoneme: A
+      ratio: 0.005968647
+    - phoneme: I
+      ratio: 0.0007677847
+    - phoneme: U
+      ratio: 0.000003072206
+    - phoneme: E
+      ratio: 0.57880473
+    - phoneme: O
+      ratio: 1.6889134e-11
+    - phoneme: '-'
+      ratio: 0.4144558
+  - volume: 0.00027572297
+    phonemes:
+    - phoneme: A
+      ratio: 0.0011126831
+    - phoneme: I
+      ratio: 0.00007164761
+    - phoneme: U
+      ratio: 0.0000006809431
+    - phoneme: E
+      ratio: 0.6025791
+    - phoneme: O
+      ratio: 1.4969202e-12
+    - phoneme: '-'
+      ratio: 0.39623588
+  - volume: 0.00016417146
+    phonemes:
+    - phoneme: A
+      ratio: 0.015367334
+    - phoneme: I
+      ratio: 0.00083270454
+    - phoneme: U
+      ratio: 0.0000011194096
+    - phoneme: E
+      ratio: 0.28219965
+    - phoneme: O
+      ratio: 1.7275013e-11
+    - phoneme: '-'
+      ratio: 0.7015992
+  - volume: 0.00014081478
+    phonemes:
+    - phoneme: A
+      ratio: 0.004855859
+    - phoneme: I
+      ratio: 0.00022471164
+    - phoneme: U
+      ratio: 0.0000005768979
+    - phoneme: E
+      ratio: 0.5390896
+    - phoneme: O
+      ratio: 4.486452e-12
+    - phoneme: '-'
+      ratio: 0.45582917
+  - volume: 0.0001163626
+    phonemes:
+    - phoneme: A
+      ratio: 0.011865758
+    - phoneme: I
+      ratio: 0.00003879009
+    - phoneme: U
+      ratio: 0.00000050121724
+    - phoneme: E
+      ratio: 0.162042
+    - phoneme: O
+      ratio: 2.1974616e-12
+    - phoneme: '-'
+      ratio: 0.82605296
+  - volume: 0.00009640605
+    phonemes:
+    - phoneme: A
+      ratio: 0.104565606
+    - phoneme: I
+      ratio: 0.000009513134
+    - phoneme: U
+      ratio: 0.0000001515793
+    - phoneme: E
+      ratio: 0.059910465
+    - phoneme: O
+      ratio: 1.9574776e-12
+    - phoneme: '-'
+      ratio: 0.83551425
+  - volume: 0.000083141225
+    phonemes:
+    - phoneme: A
+      ratio: 0.00087785284
+    - phoneme: I
+      ratio: 0.0000017518668
+    - phoneme: U
+      ratio: 0.000000060246975
+    - phoneme: E
+      ratio: 0.004762436
+    - phoneme: O
+      ratio: 1.6043154e-13
+    - phoneme: '-'
+      ratio: 0.9943579
+  - volume: 0.00008164366
+    phonemes:
+    - phoneme: A
+      ratio: 0.0000000015179362
+    - phoneme: I
+      ratio: 0.000000017409324
+    - phoneme: U
+      ratio: 0.000000005514725
+    - phoneme: E
+      ratio: 0.0000041303238
+    - phoneme: O
+      ratio: 3.8877375e-16
+    - phoneme: '-'
+      ratio: 0.9999958
+  - volume: 0.00009779077
+    phonemes:
+    - phoneme: A
+      ratio: 8.5232255e-10
+    - phoneme: I
+      ratio: 0.0000038264084
+    - phoneme: U
+      ratio: 0.000000014431208
+    - phoneme: E
+      ratio: 0.000033543547
+    - phoneme: O
+      ratio: 1.7547132e-15
     - phoneme: '-'
-      ratio: 0.001516214
-  - volume: 0.14292893
+      ratio: 0.9999626
+  - volume: 0.000113662085
     phonemes:
     - phoneme: A
-      ratio: 0.28249478
+      ratio: 0.0000007082702
     - phoneme: I
-      ratio: 1.8176188e-10
+      ratio: 0.0013649921
     - phoneme: U
-      ratio: 0.00000012026359
+      ratio: 0.00000004808409
     - phoneme: E
-      ratio: 0.65439576
+      ratio: 0.0016025703
     - phoneme: O
-      ratio: 8.463758e-11
+      ratio: 2.0223601e-14
     - phoneme: '-'
-      ratio: 0.06310931
-  - volume: 0.16591448
+      ratio: 0.9970317
+  - volume: 0.00012246952
     phonemes:
     - phoneme: A
-      ratio: 0.10106665
+      ratio: 0.0000006429513
     - phoneme: I
-      ratio: 5.0475973e-10
+      ratio: 0.014338188
     - phoneme: U
-      ratio: 0.0000005846658
+      ratio: 0.00000017309526
     - phoneme: E
-      ratio: 0.89079016
+      ratio: 0.0036268884
     - phoneme: O
-      ratio: 6.0571165e-10
+      ratio: 3.333182e-14
     - phoneme: '-'
-      ratio: 0.008142589
-  - volume: 0.15370193
+      ratio: 0.98203415
+  - volume: 0.00012260681
     phonemes:
     - phoneme: A
-      ratio: 0.0036708994
+      ratio: 6.0497074e-10
     - phoneme: I
-      ratio: 6.154884e-11
+      ratio: 0.00007688089
     - phoneme: U
-      ratio: 0.000010929104
+      ratio: 0.00000001992054
     - phoneme: E
-      ratio: 0.8804581
+      ratio: 0.000116470874
     - phoneme: O
-      ratio: 0.000000090473776
+      ratio: 4.3870047e-15
     - phoneme: '-'
-      ratio: 0.115859926
-  - volume: 0.13703762
+      ratio: 0.99980664
+  - volume: 0.00012581274
     phonemes:
     - phoneme: A
-      ratio: 0.0008212961
+      ratio: 1.6152957e-10
     - phoneme: I
-      ratio: 8.706567e-13
+      ratio: 0.0000010949456
     - phoneme: U
-      ratio: 0.000039888855
+      ratio: 0.0000000144793
     - phoneme: E
-      ratio: 0.15256436
+      ratio: 0.000055885022
     - phoneme: O
-      ratio: 0.0000054756088
+      ratio: 2.9320652e-16
     - phoneme: '-'
-      ratio: 0.846569
-  - volume: 0.1071526
+      ratio: 0.999943
+  - volume: 0.0001222589
     phonemes:
     - phoneme: A
-      ratio: 0.0015932615
+      ratio: 1.2416022e-10
     - phoneme: I
-      ratio: 2.5296808e-14
+      ratio: 0.0000006105357
     - phoneme: U
-      ratio: 0.000017672137
+      ratio: 0.000000030988
     - phoneme: E
-      ratio: 0.017410824
+      ratio: 0.00012719081
     - phoneme: O
-      ratio: 0.00007938172
+      ratio: 4.543778e-16
     - phoneme: '-'
-      ratio: 0.98089886
+      ratio: 0.9998722

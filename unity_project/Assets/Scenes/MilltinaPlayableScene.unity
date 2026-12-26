@@ -9007,8 +9007,9 @@ MonoBehaviour:
   softBody: {fileID: 2056728238}
   countdownHud: {fileID: 1766728379}
   cumClips:
-  - {fileID: 8300000, guid: faa57967bc454a14d851e386cfef7306, type: 3}
-  - {fileID: 8300000, guid: e223ef382b9248b48b90120e7d1cafa0, type: 3}
+  - {fileID: 8300000, guid: f9c57afcb416478489a5336c44b81d6b, type: 3}
+  - {fileID: 8300000, guid: 5bea425695971e3448222cca79dd8e7f, type: 3}
+  - {fileID: 8300000, guid: 0f0d219e5e640174da0e27890a3b3a15, type: 3}
   cumBaseVolume: 0.95
   cumSpatialBlend: 0.55
   normalIntervalMinSec: 20
