@@ -15,12 +15,12 @@ namespace VRGame.Editor.PipelineTools
     public static partial class SettingsUiSetupTool
     {
         private const string PaizuriAudioFolder = "Assets/Audio/SE/GPZ_A_Paizuri";
-        private const string PaizuriCumAudioFolder = "Assets/Audio/SE/GPZ_Cum";
+        private const string PaizuriCumAudioFolder = "Assets/Audio/SE/Cum";
         private const string CountdownBoldFontPath = "Assets/UI/Fonts/NotoSansJP-Bold SDF.asset";
 
         private static readonly string[] PaizuriCumClipNames =
         {
-            "GPZ_Cum_01.ogg", "GPZ_Cum_02.ogg"
+            "cum_1.wav", "cum_2.wav", "cum_3.wav"
         };
 
         private static readonly string[] PaizuriInClipNames =
@@ -933,6 +933,90 @@ namespace VRGame.Editor.PipelineTools
                 $"doublePress={doublePressNormalOk}(t={outburstPostCumElapsed:F1}s) nSeriesDouble={nSeriesDoubleOk}(t={nPostCumElapsed:F1}s)");
 
             return allVoiceSeqOk;
+        }
+
+        /// <summary>
+        /// Targeted batch updater: imports Assets/Audio/SE/Cum/cum_1..3.wav, wires them into
+        /// PlayableVoiceAndCountdownController in MilltinaPlayableScene.unity, saves the scene,
+        /// and verifies 3-clip non-repeating random selection + full Voice/Countdown sequence checks.
+        /// </summary>
+        public static void UpdateCumAudioAndVerifyBatch()
+        {
+            try
+            {
+                AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+                var scene = UnityEditor.SceneManagement.EditorSceneManager.OpenScene(
+                    DefaultPlayableScenePath,
+                    UnityEditor.SceneManagement.OpenSceneMode.Single);
+
+                var menuCtrl = UnityEngine.Object.FindFirstObjectByType<SettingsMenuController>(FindObjectsInactive.Include);
+                var voiceCtrl = UnityEngine.Object.FindFirstObjectByType<PlayableVoiceAndCountdownController>(FindObjectsInactive.Include);
+                if (menuCtrl == null || voiceCtrl == null)
+                    throw new InvalidOperationException("SettingsMenuController or PlayableVoiceAndCountdownController not found.");
+
+                AudioClip[] cumClips = LoadAndConfigureClipsFromFolder(PaizuriCumAudioFolder, PaizuriCumClipNames, isLoop: false);
+                voiceCtrl.EditorAssignCumClips(cumClips);
+                EditorUtility.SetDirty(voiceCtrl);
+
+                UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(scene);
+                if (!UnityEditor.SceneManagement.EditorSceneManager.SaveScene(scene, DefaultPlayableScenePath))
+                    throw new IOException($"Failed to save '{DefaultPlayableScenePath}'.");
+
+                // Verify random selection hits all 3 clips with zero consecutive duplicates across 24 double-press triggers
+                menuCtrl.InitializeState();
+                var faceCtrl = voiceCtrl.GetComponent<CharacterFaceExpressionController>()
+                            ?? voiceCtrl.GetComponentInChildren<CharacterFaceExpressionController>(true);
+                var seenCumNames = new HashSet<string>();
+                string prevCum = "";
+                bool noConsecDup = true;
+                voiceCtrl.ResetDiagnosticsAndState(deterministicSeed: 20261226);
+                if (faceCtrl != null) faceCtrl.StopVoice();
+                menuCtrl.SetSequenceControlLocked(false);
+                menuCtrl.SelectScene(2, applyDefaultMotion: false);
+                menuCtrl.SetBpm(70f);
+                for (int i = 0; i < 24; i++)
+                {
+                    voiceCtrl.TriggerDoublePressOutburst(virtualPlayback: true);
+                    string cur = voiceCtrl.LastPlayedCumClipName;
+                    if (!string.IsNullOrEmpty(cur))
+                    {
+                        seenCumNames.Add(cur);
+                        if (i > 0 && cur == prevCum) noConsecDup = false;
+                        prevCum = cur;
+                    }
+                    for (int s = 0; s < 120 && voiceCtrl.Phase != PlayableVoiceAndCountdownController.SequencePhase.WaitingForContinue
+                                            && voiceCtrl.Phase != PlayableVoiceAndCountdownController.SequencePhase.Idle; s++)
+                    {
+                        voiceCtrl.StepSimulation(0.25f, virtualPlayback: true);
+                    }
+                    if (faceCtrl != null) faceCtrl.StopVoice();
+                    menuCtrl.SetBpm(70f); // cancels WaitingForContinue -> Idle while preserving _lastCumClipIdx
+                }
+
+                bool voiceSeqOk = VerifyVoiceAndCountdownRuntimeInScene(menuCtrl, voiceCtrl.gameObject);
+                bool allThreeHit = seenCumNames.Count == 3 && seenCumNames.Contains("cum_1") && seenCumNames.Contains("cum_2") && seenCumNames.Contains("cum_3");
+                bool ok = voiceSeqOk && voiceCtrl.CumClipCount == 3 && allThreeHit && noConsecDup;
+
+                string seenJson = "[\"" + string.Join("\",\"", seenCumNames) + "\"]";
+                string json = "{"
+                    + $"\"ok\":{(ok ? "true" : "false")},"
+                    + $"\"cumClipCount\":{voiceCtrl.CumClipCount},"
+                    + $"\"allThreeHit\":{(allThreeHit ? "true" : "false")},"
+                    + $"\"noConsecDup\":{(noConsecDup ? "true" : "false")},"
+                    + $"\"seenCumClips\":{seenJson},"
+                    + $"\"voiceSeqOk\":{(voiceSeqOk ? "true" : "false")}"
+                    + "}";
+                Debug.Log("CUM_SE_UPDATE_DIAG: " + json);
+                Debug.Log("RESULT_JSON:" + json);
+
+                if (!ok) EditorApplication.Exit(1);
+                EditorApplication.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("CUM_SE_UPDATE_ERROR: " + ex);
+                EditorApplication.Exit(1);
+            }
         }
     }
 }
