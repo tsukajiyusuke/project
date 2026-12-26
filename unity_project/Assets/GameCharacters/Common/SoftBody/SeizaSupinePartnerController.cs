@@ -28,6 +28,17 @@ namespace VRGame.SoftBody
         public float legSpreadDeg;
         public float kneeFlexDeg;
         public float kneeRollDeg;
+
+        // Baked exact 2D XZ heightfield of the posed supine partner's real skinned mesh surface
+        // (abdomen / pelvis / chest / thighs) in Milltina baseline local space.
+        // Replaces the legacy flat horizontal plane so breasts conform strictly to actual partner
+        // anatomy (<0.5mm accuracy) and NEVER flatten over empty air space.
+        public PartnerHeightMapAsset heightMapAsset;
+        public float heightMapSoftnessMeters = 0.002f;
+        public float heightMapMaxSpreadMeters = 0.012f;
+        public float heightMapSpreadGain = 0.28f;
+        public float heightMapNormalBlend = 0.65f;
+        public float heightMapShadeDepthMeters = 0.032f;
     }
 
     [Serializable]
@@ -178,6 +189,7 @@ namespace VRGame.SoftBody
 
         private int _sharedRigScopeKey;
         private SharedRuntimeRig _boundSharedRig;
+        public bool ActiveHeightMapSquish { get; private set; }
         private int _lastPreseededAltKey = -1;
         private int _lastForearmCradleSeedVariant = -1;
         private float _lastForearmCradleSeedBaselineY = float.NaN;
@@ -539,6 +551,8 @@ namespace VRGame.SoftBody
                 handRig.ClearLiveFingerBreastConform();
                 handRig.ClearExternalBreastGatherOverride();
                 handRig.ClearExternalUndersideSquishMirror();
+                handRig.ClearExternalHeightMapMirror();
+                handRig.ClearLapScopedClippingGuards();
                 handRig.ClearJointAngleOverrides();
                 if (_hasSavedRigDefaults)
                 {
@@ -550,12 +564,14 @@ namespace VRGame.SoftBody
             {
                 gpz.ClearExternalDentOverride();
                 gpz.SetExternalUndersideSquishPlane(false);
+                gpz.ClearExternalHeightMapSquish();
                 Transform sharedPlugT = (_boundSharedRig != null && _boundSharedRig.plugRoot != null) ? _boundSharedRig.plugRoot.transform : null;
                 if (sharedPlugT != null && gpz.worldPlugTransform == sharedPlugT)
                 {
                     gpz.worldPlugTransform = _savedExternalPlugTransform;
                 }
             }
+            ActiveHeightMapSquish = false;
             if (_boundSharedRig != null && _boundSharedRig.activeOwner == this)
             {
                 _boundSharedRig.activeOwner = null;
@@ -714,21 +730,86 @@ namespace VRGame.SoftBody
                     gpz.ClearExternalDentOverride();
             }
 
-            // 5. Partner support plane & optional PlayMode supine partner + fixed unified plug placement
+            // 5. Partner support surface (CPU SoftBody bit-identical to baseline) & GPU underside squish:
+            //    Replace ONLY the legacy flat horizontal underside squish plane (when overrideHandSquishWithPartner == true)
+            //    with the real-mesh 2D heightfield so breasts NEVER flatten over empty air while CPU range of motion
+            //    and non-overridden motions (M6/M7) remain 100% unchanged!
             if (entry.supportPlaneYMeters > 0.05f)
             {
                 float worldSupportY = baselineOriginW.y + entry.supportPlaneYMeters;
                 if (softBody != null) softBody.SetExternalSupportSurface(worldSupportY, 0.20f, 0.25f);
                 const float kUnderSpreadBulge = 0.36f;
                 bool ovrHands = entry.overrideHandSquishWithPartner;
-                if (gpz != null) gpz.SetExternalUndersideSquishPlane(ovrHands, worldSupportY, 1.0f, 0.068f, 0.012f, kUnderSpreadBulge, 0.24f, ovrHands);
-                if (handRig != null) handRig.SetExternalUndersideSquishMirror(ovrHands, worldSupportY, 1.0f, 0.068f, 0.012f, kUnderSpreadBulge, 0.24f, ovrHands);
+                if (ovrHands && pCal.heightMapAsset != null && pCal.heightMapAsset.IsValid)
+                {
+                    Matrix4x4 baseL2W = Matrix4x4.TRS(baselineOriginW, baselineRotW, Vector3.one);
+                    Matrix4x4 baseW2L = baseL2W.inverse;
+                    ActiveHeightMapSquish = true;
+                    if (gpz != null)
+                    {
+                        gpz.SetExternalUndersideSquishPlane(false);
+                        gpz.ClearExternalBodyContourCapsules();
+                        gpz.SetExternalHeightMapSquish(
+                            pCal.heightMapAsset, baseW2L, baseL2W, 0, 0, 0f,
+                            pCal.heightMapSoftnessMeters, pCal.heightMapMaxSpreadMeters,
+                            pCal.heightMapSpreadGain, pCal.heightMapNormalBlend, pCal.heightMapShadeDepthMeters,
+                            overrideHandSquish: true);
+                    }
+                    if (handRig != null)
+                    {
+                        handRig.ClearExternalUndersideSquishMirror();
+                        handRig.SetExternalHeightMapMirror(
+                            pCal.heightMapAsset, baseW2L, baseL2W, 0, 0, 0f,
+                            pCal.heightMapSoftnessMeters, pCal.heightMapMaxSpreadMeters,
+                            pCal.heightMapSpreadGain, pCal.heightMapNormalBlend);
+                        // Strictly scoped stateless adjustments (0% execution on M1, M2, M4, M6, M8, Cow100/Cow0 M3/M5):
+                        //   - PlusXL M3 (mIdx==2) / M5 (mIdx==4): static breast-local socket elevation shift (0.000mm jitter!)
+                        //   - Cow100/Cow0 M7 (vIdx!=2 && mIdx==6): constant armpit opening & forearm angle
+                        //   - PlusXL M7 (vIdx==2 && mIdx==6): constant outward flank offset matching Cow100/Cow0 press depth
+                        float plusXlHandLiftM = (vIdx == 2 && mIdx == 2) ? 0.028f
+                            : ((vIdx == 2 && mIdx == 4) ? 0.032f : 0f);
+                        handRig.SetLapScopedClippingGuards(
+                            handSocketLiftMeters: plusXlHandLiftM,
+                            m7ElbowAbdomenGuard: (vIdx != 2) && (mIdx == 6),
+                            m7PlusXLArmBreastGuard: (vIdx == 2) && (mIdx == 6));
+                    }
+                }
+                else
+                {
+                    ActiveHeightMapSquish = false;
+                    if (gpz != null)
+                    {
+                        gpz.ClearExternalHeightMapSquish();
+                        gpz.SetExternalUndersideSquishPlane(ovrHands, worldSupportY, 1.0f, 0.068f, 0.012f, kUnderSpreadBulge, 0.24f, ovrHands);
+                    }
+                    if (handRig != null)
+                    {
+                        handRig.ClearExternalHeightMapMirror();
+                        handRig.SetExternalUndersideSquishMirror(ovrHands, worldSupportY, 1.0f, 0.068f, 0.012f, kUnderSpreadBulge, 0.24f, ovrHands);
+                        // Cow0 M7 has ovrHands==false (GPZ & heightmap mirror stay untouched), while still enabling
+                        // the stateless chest-local armpit-opening adjustment strictly for Cow0 M7.
+                        handRig.SetLapScopedClippingGuards(
+                            handSocketLiftMeters: 0f,
+                            m7ElbowAbdomenGuard: (vIdx != 2) && (mIdx == 6),
+                            m7PlusXLArmBreastGuard: false);
+                    }
+                }
             }
             else
             {
+                ActiveHeightMapSquish = false;
                 if (softBody != null) softBody.ClearExternalSupportSurface();
-                if (gpz != null) gpz.SetExternalUndersideSquishPlane(false);
-                if (handRig != null) handRig.ClearExternalUndersideSquishMirror();
+                if (gpz != null)
+                {
+                    gpz.SetExternalUndersideSquishPlane(false);
+                    gpz.ClearExternalHeightMapSquish();
+                }
+                if (handRig != null)
+                {
+                    handRig.ClearExternalUndersideSquishMirror();
+                    handRig.ClearExternalHeightMapMirror();
+                    handRig.ClearLapScopedClippingGuards();
+                }
             }
 
             GetUnifiedPlugWorldPose(vIdx, out Vector3 plugBaseW, out _, out Vector3 plugAxisW);

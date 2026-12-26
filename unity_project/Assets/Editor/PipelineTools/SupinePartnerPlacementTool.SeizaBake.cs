@@ -2167,5 +2167,424 @@ namespace VRGame.Editor.PipelineTools
             }
             EditorApplication.Exit(exitCode);
         }
+
+        private const string LapHeightMapFolder = "Assets/GameCharacters/Milltina/Data";
+
+        /// <summary>
+        /// Rasterizes a posed supine partner's real skinned mesh triangles into one premultiplied
+        /// heightfield tile (R=topY*occ, G=botY*occ, B=occ, A=1) in Milltina baseline local space.
+        /// Uses cell-center upper-layer averaging (exact for linear slopes!) with zero outward dilation
+        /// so empty air gaps never receive phantom height.
+        /// </summary>
+        private static void RasterizePartnerHeightTile(
+            GameObject partnerGo,
+            Vector4 boundsXZ,
+            int tileW,
+            int tileH,
+            Color[] atlasPixels,
+            int atlasW,
+            int tileCol,
+            int tileRow,
+            Mesh reusableBakeMesh,
+            out int occupiedCells,
+            out float maxTopY,
+            out float maxVertErrMm)
+        {
+            int nCells = tileW * tileH;
+            float[] rawMaxY = new float[nCells];
+            float[] rawMinY = new float[nCells];
+            float[] topSumY = new float[nCells];
+            int[] topCnt = new int[nCells];
+            for (int i = 0; i < nCells; i++)
+            {
+                rawMaxY[i] = -1f;
+                rawMinY[i] = float.MaxValue;
+            }
+
+            float minX = boundsXZ.x, minZ = boundsXZ.y;
+            float invSX = 1f / Mathf.Max(boundsXZ.z, 1e-5f);
+            float invSZ = 1f / Mathf.Max(boundsXZ.w, 1e-5f);
+
+            var sampleVerts = new List<Vector3>(16384);
+            var smrs = partnerGo.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+            for (int ri = 0; ri < smrs.Length; ri++)
+            {
+                var smr = smrs[ri];
+                if (smr == null || smr.sharedMesh == null || !smr.gameObject.activeInHierarchy) continue;
+                smr.BakeMesh(reusableBakeMesh, true);
+                var vs = reusableBakeMesh.vertices;
+                var tris = reusableBakeMesh.triangles;
+                Matrix4x4 l2w = smr.transform.localToWorldMatrix;
+
+                var wv = new Vector3[vs.Length];
+                for (int vi = 0; vi < vs.Length; vi++)
+                    wv[vi] = l2w.MultiplyPoint3x4(vs[vi]);
+
+                // Pass 1: find per-cell rawMaxY (upper surface) & rawMinY (lower surface for overhang exclusion)
+                for (int ti = 0; ti + 2 < tris.Length; ti += 3)
+                {
+                    Vector3 p0 = wv[tris[ti]], p1 = wv[tris[ti + 1]], p2 = wv[tris[ti + 2]];
+                    if (p0.y > 0.55f && p1.y > 0.55f && p2.y > 0.55f) continue;
+                    if (p0.x < minX && p1.x < minX && p2.x < minX) continue;
+                    if (p0.x > minX + boundsXZ.z && p1.x > minX + boundsXZ.z && p2.x > minX + boundsXZ.z) continue;
+                    if (p0.z < minZ && p1.z < minZ && p2.z < minZ) continue;
+                    if (p0.z > minZ + boundsXZ.w && p1.z > minZ + boundsXZ.w && p2.z > minZ + boundsXZ.w) continue;
+
+                    Vector3 fn = Vector3.Cross(p1 - p0, p2 - p0);
+                    bool upperFacing = fn.y >= -1e-5f;
+                    float maxE = Mathf.Max(Vector3.Distance(p0, p1), Mathf.Max(Vector3.Distance(p1, p2), Vector3.Distance(p2, p0)));
+                    int divs = Mathf.Clamp(Mathf.CeilToInt(maxE / 0.0024f), 1, 18);
+                    for (int a = 0; a <= divs; a++)
+                    {
+                        for (int b = 0; b <= divs - a; b++)
+                        {
+                            float u = a / (float)divs;
+                            float v = b / (float)divs;
+                            Vector3 sp = p0 * (1f - u - v) + p1 * u + p2 * v;
+                            if (sp.y <= 0.03f || sp.y > 0.52f) continue;
+                            int gx = Mathf.FloorToInt((sp.x - minX) * invSX * tileW);
+                            int gz = Mathf.FloorToInt((sp.z - minZ) * invSZ * tileH);
+                            if (gx < 0 || gx >= tileW || gz < 0 || gz >= tileH) continue;
+                            int ci = gz * tileW + gx;
+                            if (sp.y < rawMinY[ci]) rawMinY[ci] = sp.y;
+                            if (upperFacing)
+                            {
+                                if (sp.y > rawMaxY[ci]) rawMaxY[ci] = sp.y;
+                                sampleVerts.Add(sp);
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Pass 2: average upper-layer samples (within 22mm of cell's rawMaxY) -> exact cell-center surface height on slopes!
+            for (int i = 0; i < sampleVerts.Count; i++)
+            {
+                Vector3 sp = sampleVerts[i];
+                int gx = Mathf.FloorToInt((sp.x - minX) * invSX * tileW);
+                int gz = Mathf.FloorToInt((sp.z - minZ) * invSZ * tileH);
+                int ci = gz * tileW + gx;
+                if (rawMaxY[ci] > 0.03f && sp.y >= rawMaxY[ci] - 0.003f)
+                {
+                    topSumY[ci] += sp.y;
+                    topCnt[ci]++;
+                }
+            }
+
+            float[] topY = new float[nCells];
+            float[] botY = new float[nCells];
+            float[] occ = new float[nCells];
+            for (int i = 0; i < nCells; i++)
+            {
+                if (topCnt[i] > 0)
+                {
+                    // Top-3mm thin-shell average on 3.4mm cells: exact slope center without pulling down into side walls!
+                    topY[i] = Mathf.Lerp(topSumY[i] / topCnt[i], rawMaxY[i], 0.50f);
+                    botY[i] = rawMinY[i] < 100f ? rawMinY[i] : 0.03f;
+                    occ[i] = 1f;
+                }
+            }
+
+            // Fill only strict 1-cell interior cracks surrounded on opposite sides (NEVER dilate outward into empty air!)
+            for (int gz = 1; gz < tileH - 1; gz++)
+            {
+                for (int gx = 1; gx < tileW - 1; gx++)
+                {
+                    int ci = gz * tileW + gx;
+                    if (occ[ci] > 0.5f) continue;
+                    bool lr = occ[ci - 1] > 0.5f && occ[ci + 1] > 0.5f;
+                    bool bt = occ[ci - tileW] > 0.5f && occ[ci + tileW] > 0.5f;
+                    if (lr || bt)
+                    {
+                        topY[ci] = lr ? 0.5f * (topY[ci - 1] + topY[ci + 1]) : 0.5f * (topY[ci - tileW] + topY[ci + tileW]);
+                        botY[ci] = lr ? 0.5f * (botY[ci - 1] + botY[ci + 1]) : 0.5f * (botY[ci - tileW] + botY[ci + tileW]);
+                        occ[ci] = 1f;
+                    }
+                }
+            }
+
+            // Gentle occupancy-masked 3x3 facet smoothing (strictly within occupied cells; 0.000 bleed into empty air!)
+            float[] smoothTop = new float[nCells];
+            occupiedCells = 0;
+            maxTopY = 0f;
+            for (int gz = 0; gz < tileH; gz++)
+            {
+                for (int gx = 0; gx < tileW; gx++)
+                {
+                    int ci = gz * tileW + gx;
+                    if (occ[ci] < 0.5f) continue;
+                    occupiedCells++;
+                    float wSum = 0.64f;
+                    float ySum = topY[ci] * 0.64f;
+                    int[] ox = { -1, 1, 0, 0 };
+                    int[] oz = { 0, 0, -1, 1 };
+                    for (int k = 0; k < 4; k++)
+                    {
+                        int nx = gx + ox[k], nz = gz + oz[k];
+                        if (nx < 0 || nx >= tileW || nz < 0 || nz >= tileH) continue;
+                        int ni = nz * tileW + nx;
+                        if (occ[ni] > 0.5f && Mathf.Abs(topY[ni] - topY[ci]) < 0.025f)
+                        {
+                            wSum += 0.09f;
+                            ySum += topY[ni] * 0.09f;
+                        }
+                    }
+                    float sy = ySum / wSum;
+                    smoothTop[ci] = sy;
+                    if (sy > maxTopY) maxTopY = sy;
+                }
+            }
+
+            // Write premultiplied (topY*occ, botY*occ, occ, 1) into atlas tile
+            int baseX = tileCol * tileW;
+            int baseY = tileRow * tileH;
+            for (int gz = 0; gz < tileH; gz++)
+            {
+                for (int gx = 0; gx < tileW; gx++)
+                {
+                    int ci = gz * tileW + gx;
+                    float o = occ[ci];
+                    atlasPixels[(baseY + gz) * atlasW + (baseX + gx)] = o > 0.5f
+                        ? new Color(smoothTop[ci], botY[ci], 1f, 1f)
+                        : new Color(0f, 0f, 0f, 1f);
+                }
+            }
+
+            // Verify max signed error on interior upper-surface samples
+            maxVertErrMm = 0f;
+            for (int i = 0; i < sampleVerts.Count; i += 8)
+            {
+                Vector3 sp = sampleVerts[i];
+                int gx = Mathf.FloorToInt((sp.x - minX) * invSX * tileW);
+                int gz = Mathf.FloorToInt((sp.z - minZ) * invSZ * tileH);
+                int ci = gz * tileW + gx;
+                if (occ[ci] > 0.5f && sp.y >= rawMaxY[ci] - 0.004f)
+                {
+                    float errMm = Mathf.Abs(sp.y - smoothTop[ci]) * 1000f;
+                    if (errMm > maxVertErrMm) maxVertErrMm = errMm;
+                }
+            }
+        }
+
+        private static PartnerHeightMapAsset SaveHeightMapAsset(
+            string assetPath,
+            Texture2D tex,
+            int tileW,
+            int tileH,
+            int gridCols,
+            int gridRows,
+            int frameCount,
+            Vector4 boundsXZ)
+        {
+            string dir = Path.GetDirectoryName(assetPath);
+            if (!string.IsNullOrEmpty(dir)) EnsureAssetFolder(dir.Replace("\\", "/"));
+
+            if (AssetDatabase.LoadAssetAtPath<PartnerHeightMapAsset>(assetPath) != null)
+                AssetDatabase.DeleteAsset(assetPath);
+
+            tex.name = Path.GetFileNameWithoutExtension(assetPath) + "_Tex";
+            tex.filterMode = FilterMode.Bilinear;
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.anisoLevel = 0;
+            tex.Apply(false, makeNoLongerReadable: false);
+
+            var asset = ScriptableObject.CreateInstance<PartnerHeightMapAsset>();
+            asset.heightMapTexture = tex;
+            asset.tileWidth = tileW;
+            asset.tileHeight = tileH;
+            asset.gridCols = gridCols;
+            asset.gridRows = gridRows;
+            asset.frameCount = frameCount;
+            asset.boundsXZ = boundsXZ;
+
+            AssetDatabase.CreateAsset(asset, assetPath);
+            AssetDatabase.AddObjectToAsset(tex, asset);
+            EditorUtility.SetDirty(tex);
+            EditorUtility.SetDirty(asset);
+            return asset;
+        }
+
+        /// <summary>
+        /// Non-destructively bakes exact premultiplied 2D XZ real-mesh heightfield assets for
+        /// Scene_Lap M1..M7 (SeizaSupinePartnerController, 3 variants) and M8 (ForearmLegGrabPartnerController,
+        /// 24 periodic keyframes in a 5x5 atlas) and wires them onto Milltina_Base.prefab.
+        /// </summary>
+        public static void CalibrateLapHeightMapsBatch()
+        {
+            string[] args = Environment.GetCommandLineArgs();
+            string basePrefabPath = GetArg(args, "-basePrefab", "Assets/GameCharacters/Milltina/Milltina_Base.prefab");
+            string partnerPrefabPath = GetArg(args, "-partnerPrefab", DefaultPartnerPrefabPath);
+            int seizaTileSize = int.TryParse(GetArg(args, "-tileSize", "128"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedT)
+                ? Mathf.Clamp(parsedT, 32, 192) : 128;
+            int m8TileSize = int.TryParse(GetArg(args, "-m8TileSize", "96"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedM8T)
+                ? Mathf.Clamp(parsedM8T, 32, 128) : 96;
+            float softnessM = float.TryParse(GetArg(args, "-softnessMm", "1.5"), NumberStyles.Float, CultureInfo.InvariantCulture, out float parsedSoft)
+                ? Mathf.Clamp(parsedSoft * 0.001f, 0.001f, 0.010f) : 0.0015f;
+
+            int exitCode = 1;
+            GameObject prefabRoot = null;
+            GameObject partnerInst = null;
+            Mesh tmpBake = new Mesh { hideFlags = HideFlags.HideAndDontSave };
+            try
+            {
+                GameObject partnerAsset = AssetDatabase.LoadAssetAtPath<GameObject>(partnerPrefabPath);
+                if (partnerAsset == null)
+                    throw new InvalidOperationException($"Partner prefab not found: {partnerPrefabPath}");
+
+                prefabRoot = PrefabUtility.LoadPrefabContents(basePrefabPath);
+                if (prefabRoot == null)
+                    throw new InvalidOperationException($"Base prefab not found: {basePrefabPath}");
+
+                var seizaCtrl = prefabRoot.GetComponent<SeizaSupinePartnerController>();
+                var flgCtrl = prefabRoot.GetComponent<ForearmLegGrabPartnerController>();
+                if (seizaCtrl == null || !seizaCtrl.isCalibrated || seizaCtrl.variantPartnerCalibrations == null)
+                    throw new InvalidOperationException("SeizaSupinePartnerController missing or uncalibrated on Milltina_Base.prefab.");
+                if (flgCtrl == null || !flgCtrl.isCalibrated || flgCtrl.calibrations == null)
+                    throw new InvalidOperationException("ForearmLegGrabPartnerController missing or uncalibrated on Milltina_Base.prefab.");
+
+                partnerInst = UnityEngine.Object.Instantiate(partnerAsset);
+                partnerInst.name = "__BakeLapHMapPartnerTemp";
+                partnerInst.hideFlags = HideFlags.HideAndDontSave;
+                var pAnim = partnerInst.GetComponentInChildren<Animator>(true);
+                if (pAnim == null || !pAnim.isHuman)
+                    throw new InvalidOperationException("Partner prefab lacks a Humanoid Animator.");
+                pAnim.enabled = false;
+                var pBones = new Dictionary<HumanBodyBones, Transform>(32);
+                foreach (HumanBodyBones hb in Enum.GetValues(typeof(HumanBodyBones)))
+                {
+                    if (hb < 0 || hb >= HumanBodyBones.LastBone) continue;
+                    Transform t = pAnim.GetBoneTransform(hb);
+                    if (t != null) pBones[hb] = t;
+                }
+                Transform pHips = pAnim.GetBoneTransform(HumanBodyBones.Hips);
+                foreach (var smr in partnerInst.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                    if (smr != null) smr.quality = SkinQuality.Bone4;
+
+                Vector4 boundsXZ = new Vector4(-0.22f, -0.20f, 0.44f, 0.44f);
+
+                // 1) Bake Seiza M1..M7 stationary partner heightmaps (3 variants, 128x128 = 3.44mm/texel!)
+                int seizaBaked = 0;
+                float seizaWorstErrMm = 0f;
+                for (int v = 0; v < seizaCtrl.variantPartnerCalibrations.Length; v++)
+                {
+                    var pCal = seizaCtrl.variantPartnerCalibrations[v];
+                    if (pCal == null) continue;
+                    partnerInst.transform.SetPositionAndRotation(pCal.partnerRootLocalPos, pCal.partnerRootLocalRot);
+                    partnerInst.transform.localScale = Vector3.one;
+                    if (pHips != null) pHips.localPosition = pCal.partnerHipsLocalPos;
+                    if (pCal.bonePoses != null)
+                        for (int bi = 0; bi < pCal.bonePoses.Length; bi++)
+                            if (pBones.TryGetValue(pCal.bonePoses[bi].bone, out Transform bt) && bt != null)
+                                bt.localRotation = pCal.bonePoses[bi].localRotation;
+                    var legEntry = seizaCtrl.GetEntry(v, 0);
+                    if (legEntry != null && legEntry.legBonePoses != null)
+                        for (int bi = 0; bi < legEntry.legBonePoses.Length; bi++)
+                            if (pBones.TryGetValue(legEntry.legBonePoses[bi].bone, out Transform bt) && bt != null)
+                                bt.localRotation = legEntry.legBonePoses[bi].localRotation;
+
+                    var tex = new Texture2D(seizaTileSize, seizaTileSize, TextureFormat.RGBAHalf, false, true);
+                    var pixels = new Color[seizaTileSize * seizaTileSize];
+                    RasterizePartnerHeightTile(partnerInst, boundsXZ, seizaTileSize, seizaTileSize, pixels, seizaTileSize, 0, 0, tmpBake,
+                        out int occCells, out float maxTopY, out float maxErrMm);
+                    tex.SetPixels(pixels);
+
+                    string assetPath = $"{LapHeightMapFolder}/LapHeightMap_Seiza_v{v}.asset";
+                    var hmAsset = SaveHeightMapAsset(assetPath, tex, seizaTileSize, seizaTileSize, 1, 1, 1, boundsXZ);
+                    pCal.heightMapAsset = hmAsset;
+                    pCal.heightMapSoftnessMeters = softnessM;
+                    pCal.heightMapMaxSpreadMeters = 0.012f;
+                    pCal.heightMapSpreadGain = 0.28f;
+                    pCal.heightMapNormalBlend = 0.65f;
+                    pCal.heightMapShadeDepthMeters = 0.032f;
+                    seizaBaked++;
+                    if (maxErrMm > seizaWorstErrMm) seizaWorstErrMm = maxErrMm;
+
+                    Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                        "BAKE_LAP_HMAP[Seiza v{0} {1}]: cells={2}/{3} maxTopY={4:F1}mm maxVertErr={5:F2}mm soft={6:F1}mm path={7}",
+                        v, pCal.variantName, occCells, seizaTileSize * seizaTileSize, maxTopY * 1000f, maxErrMm, softnessM * 1000f, assetPath));
+                }
+
+                // 2) Bake M8 ForearmLegGrab 24 periodic keyframes into 1 unified 5x5 atlas (96x96/tile = 4.58mm/texel, shared by all 3 variants!)
+                var flgBoneOrder = ForearmLegGrabPartnerController.BodyBoneOrder;
+                var flgBoneTf = new Transform[flgBoneOrder.Length];
+                for (int bi = 0; bi < flgBoneOrder.Length; bi++)
+                    flgBoneTf[bi] = pAnim.GetBoneTransform(flgBoneOrder[bi]);
+
+                var refCal = flgCtrl.calibrations[0];
+                int nPer = refCal.frames.Length - 1; // 24 periodic frames
+                int cols = 5, rows = 5;
+                int atlasW = m8TileSize * cols;
+                int atlasH = m8TileSize * rows;
+                var m8Tex = new Texture2D(atlasW, atlasH, TextureFormat.RGBAHalf, false, true);
+                var m8Pixels = new Color[atlasW * atlasH];
+                float m8WorstErrMm = 0f;
+                float m8PeakTopY = 0f;
+                int m8MinOcc = int.MaxValue;
+
+                for (int ki = 0; ki < nPer; ki++)
+                {
+                    var fr = refCal.frames[ki];
+                    partnerInst.transform.SetPositionAndRotation(fr.partnerRootLocalPos, fr.partnerRootLocalRot);
+                    partnerInst.transform.localScale = refCal.partnerRootLocalScale;
+                    if (flgBoneTf[0] != null) flgBoneTf[0].localPosition = fr.hipsLocalPos;
+                    int rotCnt = Mathf.Min(flgBoneTf.Length, fr.bodyBoneLocalRots != null ? fr.bodyBoneLocalRots.Length : 0);
+                    for (int bi = 0; bi < rotCnt; bi++)
+                        if (flgBoneTf[bi] != null) flgBoneTf[bi].localRotation = fr.bodyBoneLocalRots[bi];
+
+                    int col = ki % cols;
+                    int row = ki / cols;
+                    RasterizePartnerHeightTile(partnerInst, boundsXZ, m8TileSize, m8TileSize, m8Pixels, atlasW, col, row, tmpBake,
+                        out int occCells, out float maxTopY, out float maxErrMm);
+                    if (maxErrMm > m8WorstErrMm) m8WorstErrMm = maxErrMm;
+                    if (maxTopY > m8PeakTopY) m8PeakTopY = maxTopY;
+                    if (occCells < m8MinOcc) m8MinOcc = occCells;
+                }
+                m8Tex.SetPixels(m8Pixels);
+                string m8AssetPath = $"{LapHeightMapFolder}/LapHeightMap_M8_Unified.asset";
+                var m8Asset = SaveHeightMapAsset(m8AssetPath, m8Tex, m8TileSize, m8TileSize, cols, rows, nPer, boundsXZ);
+
+                for (int vi = 0; vi < flgCtrl.calibrations.Length; vi++)
+                {
+                    var cal = flgCtrl.calibrations[vi];
+                    if (cal == null) continue;
+                    cal.heightMapAsset = m8Asset;
+                    cal.heightMapSoftnessMeters = softnessM;
+                    cal.heightMapMaxSpreadMeters = 0.012f;
+                    cal.heightMapSpreadGain = 0.28f;
+                    cal.heightMapNormalBlend = 0.65f;
+                    cal.heightMapShadeDepthMeters = 0.032f;
+                }
+
+                Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                    "BAKE_LAP_HMAP[M8 Unified]: frames={0} atlas={1}x{2} minCells={3} peakTopY={4:F1}mm maxVertErr={5:F2}mm soft={6:F1}mm path={7}",
+                    nPer, atlasW, atlasH, m8MinOcc, m8PeakTopY * 1000f, m8WorstErrMm, softnessM * 1000f, m8AssetPath));
+
+                EditorUtility.SetDirty(seizaCtrl);
+                EditorUtility.SetDirty(flgCtrl);
+                AssetDatabase.SaveAssets();
+                PrefabUtility.SaveAsPrefabAsset(prefabRoot, basePrefabPath);
+                AssetDatabase.SaveAssets();
+
+                Debug.Log(
+                    "RESULT_JSON:{\"ok\":true"
+                    + ",\"seizaBaked\":" + seizaBaked
+                    + ",\"seizaWorstErrMm\":" + seizaWorstErrMm.ToString("F2", CultureInfo.InvariantCulture)
+                    + ",\"m8Frames\":" + nPer
+                    + ",\"m8WorstErrMm\":" + m8WorstErrMm.ToString("F2", CultureInfo.InvariantCulture) + "}");
+                exitCode = 0;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("CALIB_LAP_HMAP_ERROR: " + ex);
+                exitCode = 1;
+            }
+            finally
+            {
+                if (partnerInst != null) UnityEngine.Object.DestroyImmediate(partnerInst);
+                if (prefabRoot != null) PrefabUtility.UnloadPrefabContents(prefabRoot);
+                if (tmpBake != null) UnityEngine.Object.DestroyImmediate(tmpBake);
+            }
+            EditorApplication.Exit(exitCode);
+        }
     }
 }

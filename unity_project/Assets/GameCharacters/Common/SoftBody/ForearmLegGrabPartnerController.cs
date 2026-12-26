@@ -62,6 +62,14 @@ namespace VRGame.SoftBody
         public float undersideSquishSpreadBulge = 0.42f;
         public float undersideSquishShadeDepth = 0.24f;
 
+        // Baked exact 2D XZ heightfield atlas (25 periodic keyframes) replacing the legacy flat horizontal plane
+        public PartnerHeightMapAsset heightMapAsset;
+        public float heightMapSoftnessMeters = 0.002f;
+        public float heightMapMaxSpreadMeters = 0.012f;
+        public float heightMapSpreadGain = 0.28f;
+        public float heightMapNormalBlend = 0.65f;
+        public float heightMapShadeDepthMeters = 0.032f;
+
         // Variant-specific gathered forward-drooping breast shaping (volume-preserving forward stretch + inward gather)
         public float breastForwardStretch = 0.0f;
         public float breastForwardSlideMeters = 0.0f;
@@ -158,6 +166,7 @@ namespace VRGame.SoftBody
         public Vector3 LastPlugAxisWorld { get; private set; } = Vector3.up;
         public Vector3 LastPlugTipWorld { get; private set; }
         public float LastSupportSurfaceWorldY { get; private set; }
+        public bool ActiveHeightMapSquish { get; private set; }
         public GameObject ActivePartnerInstance => (_boundSharedRig != null && _boundSharedRig.activeOwner == this) ? _boundSharedRig.partnerInstance : null;
         public GameObject ActivePlugRoot => (_boundSharedRig != null && _boundSharedRig.activeOwner == this) ? _boundSharedRig.plugRoot : null;
         public Vector3 LastGazeTargetWorld { get; private set; }
@@ -396,6 +405,7 @@ namespace VRGame.SoftBody
             if (gpz != null)
             {
                 gpz.SetExternalUndersideSquishPlane(false);
+                gpz.ClearExternalHeightMapSquish();
                 if (_hasSavedGpzParams)
                 {
                     Transform sharedPlugT = (_boundSharedRig != null && _boundSharedRig.plugRoot != null)
@@ -408,6 +418,7 @@ namespace VRGame.SoftBody
                     _hasSavedGpzParams = false;
                 }
             }
+            ActiveHeightMapSquish = false;
 
             if (_boundSharedRig != null && _boundSharedRig.activeOwner == this)
             {
@@ -596,6 +607,13 @@ namespace VRGame.SoftBody
             LastPlugTipWorld = plugTipW;
             LastSupportSurfaceWorldY = supportSurfaceW;
 
+            bool hasHMap = cal.heightMapAsset != null && cal.heightMapAsset.IsValid;
+            ActiveHeightMapSquish = hasHMap;
+            Matrix4x4 baseL2W = hasHMap ? Matrix4x4.TRS(baseOrigW, baseRotW, Vector3.one) : Matrix4x4.identity;
+            Matrix4x4 baseW2L = hasHMap ? baseL2W.inverse : Matrix4x4.identity;
+            int hmFrame0 = hasHMap ? (idx0 % cal.heightMapAsset.frameCount) : 0;
+            int hmFrame1 = hasHMap ? (idx1 % cal.heightMapAsset.frameCount) : 0;
+
             if (softBody != null)
             {
                 softBody.SetExternalPlugCapsule(
@@ -637,14 +655,27 @@ namespace VRGame.SoftBody
                 gpz.enableSoftPlugTilt = false;
                 gpz.enableCleavageDent = true;
                 gpz.enableRodShadow = true;
-                gpz.SetExternalUndersideSquishPlane(
-                    true,
-                    supportSurfaceW,
-                    cal.undersideSquishStrength,
-                    cal.undersideSquishMaxMeters,
-                    cal.undersideSquishMarginMeters,
-                    cal.undersideSquishSpreadBulge,
-                    cal.undersideSquishShadeDepth);
+                if (hasHMap)
+                {
+                    gpz.SetExternalUndersideSquishPlane(false);
+                    gpz.ClearExternalBodyContourCapsules();
+                    gpz.SetExternalHeightMapSquish(
+                        cal.heightMapAsset, baseW2L, baseL2W, hmFrame0, hmFrame1, frac,
+                        cal.heightMapSoftnessMeters, cal.heightMapMaxSpreadMeters,
+                        cal.heightMapSpreadGain, cal.heightMapNormalBlend, cal.heightMapShadeDepthMeters);
+                }
+                else
+                {
+                    gpz.ClearExternalHeightMapSquish();
+                    gpz.SetExternalUndersideSquishPlane(
+                        true,
+                        supportSurfaceW,
+                        cal.undersideSquishStrength,
+                        cal.undersideSquishMaxMeters,
+                        cal.undersideSquishMarginMeters,
+                        cal.undersideSquishSpreadBulge,
+                        cal.undersideSquishShadeDepth);
+                }
             }
 
             // 2) Spawn & pose shared supine forearm-bridge partner skeleton (keep GameObject active for eye POV & thigh-locked arm IK;
