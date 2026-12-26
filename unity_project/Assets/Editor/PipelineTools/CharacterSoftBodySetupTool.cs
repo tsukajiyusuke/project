@@ -1602,5 +1602,244 @@ namespace VRGame.Editor.PipelineTools
                 EditorApplication.Exit(1);
             }
         }
+
+        /// <summary>
+        /// Reusable GPU batchmode capture comparing Before vs After textures on any Humanoid character prefab
+        /// under URP studio lighting (2x2 Front/Back close-up compare + 4-panel After multi-angle strip).
+        /// </summary>
+        public static void CaptureCharacterTextureCompareBatch()
+        {
+            try
+            {
+                string[] args = Environment.GetCommandLineArgs();
+                string prefabPath = GetBatchArg(args, "-prefabPath", "Assets/GameCharacters/SuperheroMale/Superhero_Male_HeadlessNoShorts_v02.prefab");
+                string matPath = GetBatchArg(args, "-matPath", "Assets/GameCharacters/SuperheroMale/Materials/MI_Superhero_Male.mat");
+                string beforeBase = GetBatchArg(args, "-beforeBaseMap", "");
+                string beforeNrm = GetBatchArg(args, "-beforeNormalMap", "");
+                string afterBase = GetBatchArg(args, "-afterBaseMap", "");
+                string afterNrm = GetBatchArg(args, "-afterNormalMap", "");
+                string outCompare = GetBatchArg(args, "-outComparePng", "../work_unity/previews/character_tex_compare.png");
+                string outMulti = GetBatchArg(args, "-outMultiPng", "../work_unity/previews/character_tex_multiview.png");
+                float focusYFrac = float.TryParse(GetBatchArg(args, "-focusYFrac", "0.60"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float fy) ? fy : 0.60f;
+
+                var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
+                var mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+                if (prefab == null || mat == null)
+                    throw new InvalidOperationException($"Missing prefab ({prefabPath}) or material ({matPath}).");
+
+                Texture origBase = mat.HasProperty("_BaseMap") ? mat.GetTexture("_BaseMap") : null;
+                Texture origMain = mat.HasProperty("_MainTex") ? mat.GetTexture("_MainTex") : null;
+                Texture origBump = mat.HasProperty("_BumpMap") ? mat.GetTexture("_BumpMap") : null;
+                Texture2D texBeforeBase = !string.IsNullOrEmpty(beforeBase) ? AssetDatabase.LoadAssetAtPath<Texture2D>(beforeBase) : origBase as Texture2D;
+                Texture2D texBeforeNrm = !string.IsNullOrEmpty(beforeNrm) ? AssetDatabase.LoadAssetAtPath<Texture2D>(beforeNrm) : origBump as Texture2D;
+                Texture2D texAfterBase = !string.IsNullOrEmpty(afterBase) ? AssetDatabase.LoadAssetAtPath<Texture2D>(afterBase) : origBase as Texture2D;
+                Texture2D texAfterNrm = !string.IsNullOrEmpty(afterNrm) ? AssetDatabase.LoadAssetAtPath<Texture2D>(afterNrm) : origBump as Texture2D;
+                if (texBeforeBase == null || texAfterBase == null)
+                    throw new InvalidOperationException("Before or After BaseMap texture could not be loaded.");
+
+                EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+                RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
+                RenderSettings.ambientLight = new Color(0.28f, 0.27f, 0.29f, 1f);
+
+                GameObject inst = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
+                inst.transform.position = Vector3.zero;
+                inst.transform.rotation = Quaternion.identity;
+
+                var smrs = inst.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+                Bounds wb = new Bounds(Vector3.zero, Vector3.zero);
+                bool hasBounds = false;
+                foreach (var smr in smrs)
+                {
+                    smr.forceMatrixRecalculationPerRender = true;
+                    smr.updateWhenOffscreen = true;
+                    smr.quality = SkinQuality.Bone4;
+                    var b = smr.bounds;
+                    if (!hasBounds) { wb = b; hasBounds = true; } else wb.Encapsulate(b);
+                }
+
+                // Determine anatomical front direction from Left/Right UpperLeg (falls back to +Z)
+                Vector3 frontDir = Vector3.forward;
+                var anim = inst.GetComponentInChildren<Animator>();
+                if (anim != null && anim.isHuman)
+                {
+                    var lu = anim.GetBoneTransform(HumanBodyBones.LeftUpperLeg);
+                    var ru = anim.GetBoneTransform(HumanBodyBones.RightUpperLeg);
+                    if (lu != null && ru != null)
+                    {
+                        Vector3 lr = ru.position - lu.position;
+                        lr.y = 0f;
+                        if (lr.sqrMagnitude > 1e-5f)
+                            frontDir = Vector3.Cross(lr.normalized, Vector3.up).normalized;
+                    }
+                }
+                Vector3 rightDir = Vector3.Cross(Vector3.up, frontDir).normalized;
+
+                // Create 3-point studio lighting (angled grazing lights to reveal any bump/step honestly)
+                void AddDirLight(string name, Vector3 dir, float intensity, Color col)
+                {
+                    var go = new GameObject(name);
+                    var l = go.AddComponent<Light>();
+                    l.type = LightType.Directional;
+                    l.intensity = intensity;
+                    l.color = col;
+                    l.shadows = LightShadows.None;
+                    go.transform.rotation = Quaternion.LookRotation(dir.normalized, Vector3.up);
+                }
+                AddDirLight("KeyFront", (-frontDir * 0.78f - rightDir * 0.45f - Vector3.up * 0.42f), 1.35f, new Color(1.0f, 0.98f, 0.95f));
+                AddDirLight("FillFront", (-frontDir * 0.55f + rightDir * 0.72f - Vector3.up * 0.15f), 0.55f, new Color(0.90f, 0.94f, 1.0f));
+                AddDirLight("KeyBack", (frontDir * 0.78f + rightDir * 0.45f - Vector3.up * 0.42f), 1.25f, new Color(1.0f, 0.98f, 0.95f));
+
+                int tileW = 720, tileH = 720;
+                var camGo = new GameObject("__CharCompareCam");
+                var cam = camGo.AddComponent<Camera>();
+                cam.clearFlags = CameraClearFlags.SolidColor;
+                cam.backgroundColor = new Color(0.14f, 0.15f, 0.18f, 1f);
+                cam.fieldOfView = 28f;
+                cam.nearClipPlane = 0.05f;
+                cam.farClipPlane = 20f;
+                var rt = new RenderTexture(tileW, tileH, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+                cam.targetTexture = rt;
+
+                bool prevAsync = ShaderUtil.allowAsyncCompilation;
+                try
+                {
+                    ShaderUtil.allowAsyncCompilation = false;
+                    void SetMatTex(Texture2D bm, Texture2D nm)
+                    {
+                        if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", bm);
+                        if (mat.HasProperty("_MainTex")) mat.SetTexture("_MainTex", bm);
+                        if (nm != null && mat.HasProperty("_BumpMap")) { mat.SetTexture("_BumpMap", nm); mat.EnableKeyword("_NORMALMAP"); }
+                    }
+
+                    Texture2D RenderView(Vector3 target, Vector3 dirFromTarget, float dist)
+                    {
+                        cam.transform.position = target + dirFromTarget.normalized * dist;
+                        cam.transform.LookAt(target, Vector3.up);
+                        cam.Render();
+                        GL.Flush();
+                        RenderTexture.active = rt;
+                        var t = new Texture2D(tileW, tileH, TextureFormat.RGBA32, false, false);
+                        t.ReadPixels(new Rect(0, 0, tileW, tileH), 0, 0);
+                        t.Apply();
+                        RenderTexture.active = null;
+                        return t;
+                    }
+
+                    Vector3 focusCenter = new Vector3(wb.center.x, wb.min.y + wb.size.y * focusYFrac, wb.center.z);
+                    Vector3 fullCenter = wb.center;
+                    float closeDist = Mathf.Max(0.85f, wb.size.y * 0.82f);
+                    float fullDist = Mathf.Max(2.0f, wb.size.y * 2.15f);
+
+                    // Warm-up render
+                    SetMatTex(texBeforeBase, texBeforeNrm);
+                    cam.transform.position = focusCenter + frontDir * closeDist;
+                    cam.transform.LookAt(focusCenter, Vector3.up);
+                    cam.Render();
+                    GL.Flush();
+
+                    // Capture BEFORE (v01) front & back close-ups
+                    var tBefFront = RenderView(focusCenter, frontDir + Vector3.up * 0.04f, closeDist);
+                    var tBefBack = RenderView(focusCenter, -frontDir + Vector3.up * 0.04f, closeDist);
+
+                    // Capture AFTER (v02) front, back, front-3/4, side, and full body
+                    SetMatTex(texAfterBase, texAfterNrm);
+                    var tAftFront = RenderView(focusCenter, frontDir + Vector3.up * 0.04f, closeDist);
+                    var tAftBack = RenderView(focusCenter, -frontDir + Vector3.up * 0.04f, closeDist);
+                    var tAftFull = RenderView(fullCenter, frontDir * 0.96f + rightDir * 0.28f + Vector3.up * 0.05f, fullDist);
+                    var tAftFront34 = RenderView(focusCenter, frontDir * 0.78f + rightDir * 0.62f + Vector3.up * 0.05f, closeDist);
+                    var tAftSide = RenderView(focusCenter, rightDir + Vector3.up * 0.04f, closeDist);
+
+                    // Compute rendered pixel metrics (mean luma & Before vs After RMS diff on front/back)
+                    float MeanLuma(Color32[] px)
+                    {
+                        double s = 0;
+                        for (int i = 0; i < px.Length; i++) s += (0.299 * px[i].r + 0.587 * px[i].g + 0.114 * px[i].b) / 255.0;
+                        return (float)(s / px.Length);
+                    }
+                    float MeanDiff(Color32[] a, Color32[] b)
+                    {
+                        double s = 0; int cnt = 0;
+                        for (int i = 0; i < a.Length; i++)
+                        {
+                            double d = Math.Abs(a[i].r - b[i].r) + Math.Abs(a[i].g - b[i].g) + Math.Abs(a[i].b - b[i].b);
+                            if (d > 2.0) { s += d / 3.0; cnt++; }
+                        }
+                        return cnt > 0 ? (float)(s / cnt) : 0f;
+                    }
+
+                    var cBefF = tBefFront.GetPixels32();
+                    var cAftF = tAftFront.GetPixels32();
+                    var cBefB = tBefBack.GetPixels32();
+                    var cAftB = tAftBack.GetPixels32();
+
+                    // Save 2x2 Compare PNG (Top: Front Before|After, Bottom: Back Before|After)
+                    string absCompare = Path.GetFullPath(Path.Combine(Application.dataPath, "..", outCompare));
+                    Directory.CreateDirectory(Path.GetDirectoryName(absCompare));
+                    var grid = new Texture2D(tileW * 2, tileH * 2, TextureFormat.RGBA32, false, false);
+                    grid.SetPixels32(0, tileH, tileW, tileH, cBefF);
+                    grid.SetPixels32(tileW, tileH, tileW, tileH, cAftF);
+                    grid.SetPixels32(0, 0, tileW, tileH, cBefB);
+                    grid.SetPixels32(tileW, 0, tileW, tileH, cAftB);
+                    grid.Apply();
+                    File.WriteAllBytes(absCompare, grid.EncodeToPNG());
+
+                    // Save 4x1 Multi-view PNG (Full | Front34 | Side | Back)
+                    string absMulti = Path.GetFullPath(Path.Combine(Application.dataPath, "..", outMulti));
+                    Directory.CreateDirectory(Path.GetDirectoryName(absMulti));
+                    var strip = new Texture2D(tileW * 4, tileH, TextureFormat.RGBA32, false, false);
+                    strip.SetPixels32(0, 0, tileW, tileH, tAftFull.GetPixels32());
+                    strip.SetPixels32(tileW, 0, tileW, tileH, tAftFront34.GetPixels32());
+                    strip.SetPixels32(tileW * 2, 0, tileW, tileH, tAftSide.GetPixels32());
+                    strip.SetPixels32(tileW * 3, 0, tileW, tileH, cAftB);
+                    strip.Apply();
+                    File.WriteAllBytes(absMulti, strip.EncodeToPNG());
+
+                    string inv(float v) => v.ToString("F3", System.Globalization.CultureInfo.InvariantCulture);
+                    string json = "{"
+                        + $"\"status\":\"ok\","
+                        + $"\"compare_png\":\"{absCompare.Replace("\\", "/")}\","
+                        + $"\"multiview_png\":\"{absMulti.Replace("\\", "/")}\","
+                        + $"\"compare_bytes\":{new FileInfo(absCompare).Length},"
+                        + $"\"multiview_bytes\":{new FileInfo(absMulti).Length},"
+                        + $"\"luma_before_front\":{inv(MeanLuma(cBefF))},"
+                        + $"\"luma_after_front\":{inv(MeanLuma(cAftF))},"
+                        + $"\"luma_after_back\":{inv(MeanLuma(cAftB))},"
+                        + $"\"changed_px_mean_diff_front\":{inv(MeanDiff(cBefF, cAftF))},"
+                        + $"\"changed_px_mean_diff_back\":{inv(MeanDiff(cBefB, cAftB))}"
+                        + "}";
+                    Debug.Log("CHAR_TEX_COMPARE_DIAG: " + json);
+                    Debug.Log("RESULT_JSON:" + json);
+
+                    UnityEngine.Object.DestroyImmediate(tBefFront);
+                    UnityEngine.Object.DestroyImmediate(tBefBack);
+                    UnityEngine.Object.DestroyImmediate(tAftFront);
+                    UnityEngine.Object.DestroyImmediate(tAftBack);
+                    UnityEngine.Object.DestroyImmediate(tAftFull);
+                    UnityEngine.Object.DestroyImmediate(tAftFront34);
+                    UnityEngine.Object.DestroyImmediate(tAftSide);
+                    UnityEngine.Object.DestroyImmediate(grid);
+                    UnityEngine.Object.DestroyImmediate(strip);
+                }
+                finally
+                {
+                    ShaderUtil.allowAsyncCompilation = prevAsync;
+                    if (mat.HasProperty("_BaseMap") && origBase != null) mat.SetTexture("_BaseMap", origBase);
+                    if (mat.HasProperty("_MainTex") && origMain != null) mat.SetTexture("_MainTex", origMain);
+                    if (mat.HasProperty("_BumpMap") && origBump != null) mat.SetTexture("_BumpMap", origBump);
+                    cam.targetTexture = null;
+                    rt.Release();
+                    UnityEngine.Object.DestroyImmediate(rt);
+                    UnityEngine.Object.DestroyImmediate(camGo);
+                    UnityEngine.Object.DestroyImmediate(inst);
+                }
+
+                EditorApplication.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("CHAR_TEX_COMPARE_ERROR: " + ex);
+                EditorApplication.Exit(1);
+            }
+        }
     }
 }
