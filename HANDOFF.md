@@ -37,4 +37,4 @@
 ## 4. 次に実行すべき具体的なタスク
 1. ユーザーへ次フェーズの優先タスクを確認する（候補：**連動機器（外部デバイス通信・ディレイ同期）**、**追加衣装／髪型プリセット**、**エフェクト演出**、**PCVR / Meta Quest 3 スタンドアロン実機ビルド＆動作検証**、または UI／モーション微調整）。
 2. `dev`（`18176e4` 以降）から新しい機能ブランチを切り、既存の `SettingsUiSetupTool`（partial 構成）およびランタイムコントローラ群を再利用して実装する。
-3. 変更後は `.\scripts\unity_batch.ps1 -Method VRGame.Editor.PipelineTools.SettingsUiSetupTool.WirePlayableSceneAndVerifyBatch`（UI プレハブ変更時は先に `BuildSettingsUiAssetsAndPrefabBatch`）で定量回帰検証（`allOk=True`, `VR_LOCOMOTION_DIAG ok=True`, `DEFAULT_BANGS_DIAG ok=True`）を通し、ノイズ復元後にコミット＆プッシュする。
+3. 反復調整中は `references/cli_tools.md` §0 の対象別高速診断（`~15–35s`）を使い、完了時の最終回帰ゲートとして `.\scripts\unity_batch.ps1 -Method VRGame.Editor.PipelineTools.SettingsUiSetupTool.WirePlayableSceneAndVerifyBatch -MethodArgs "-diagnoseOnly","true"`（シーン/プレハブ再配線が必要な変更時のみ `-diagnoseOnly` を外す；UI プレハブ変更時は先に `BuildSettingsUiAssetsAndPrefabBatch`）で定量回帰検証（`allOk=True`, `VR_LOCOMOTION_DIAG ok=True`, `DEFAULT_BANGS_DIAG ok=True`）を通し、ノイズ復元後にコミット＆プッシュする。

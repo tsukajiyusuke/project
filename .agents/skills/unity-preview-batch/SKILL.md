@@ -35,7 +35,7 @@ Use the 1-line CLI wrappers documented in [references/cli_tools.md](../../../ref
   ```powershell
   .\scripts\clean_unity_noise.ps1
   ```
-  Also check `git diff --numstat`: if Unity touched `.mat`/`.unity`/`.meta`/`.prefab`/`.controller` files with `0 0` changed lines (LF/CRLF-only touch) or regenerated `.controller`/`.prefab`/`.unity` fileIDs during a verification-only `WireSelfHandAndRebuildControllerBatch` run where only C# scripts changed, `git checkout -- <files>` them before staging.
+  Also check `git status --short` / `git diff --numstat`: revert unintended batchmode touches on `Assets/UI/Fonts/NotoSansJP-*.asset`, `Assets/MeltzzZ/lilSSRT/Tex/*.renderTexture`, or `0 0` LF/CRLF-only `.mat`/`.unity`/`.prefab`/`.controller` files via `git checkout -- <files>` (tip: always pass `-MethodArgs "-diagnoseOnly","true"` to `SettingsUiSetupTool.WirePlayableSceneAndVerifyBatch` when only C#/shaders changed so prefabs/scenes are not re-saved). **NEVER stage, modify, or revert the 2 protected user-local files**: `unity_project/Assets/XRI/Settings/Resources/XRDeviceSimulatorSettings.asset` and `unity_project/ProjectSettings/Packages/com.unity.learn.iet-framework/Settings.json`.
 
 ## Critical Batchmode Physics & GPU Reliability Rules
 1. **Force Skinning Recalculation**: Any batchmode loop calling `cam.Render()` repeatedly inside one PlayerLoop tick MUST set `SkinnedMeshRenderer.forceMatrixRecalculationPerRender = true` and `updateWhenOffscreen = true` (restoring originals in `finally`); otherwise Unity caches Frame-0 skinning matrices (`PixelDiff = 0`).

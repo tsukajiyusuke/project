@@ -34,17 +34,24 @@ description: >-
 - **Step 1 (Prepare & Bake)**: Verify face mesh has Japanese vowel BlendShapes (`あ, い, う, え, お`). Generate/bake uLipSync profile or AnimationClip from `assets_raw/audio_jp/` into `assets_ready/lipsync/`, notify, and STOP.
 - **Step 2 (Integrate into Unity)**: Configure `AudioSource` and uLipSync components/baked clips on character prefab in `unity_project/` via reusable Editor tools or concise Inspector steps, sync with body motion, notify, and STOP.
 
-## Workflow D: Runtime Speed & Derived Transition UI Control *(Mode 1: Step-by-Step)*
-- **Pre-Built Runtime Controllers & 5-Scene Spec (Do NOT Re-scan `.cs` Files to Rediscover)**:
-  - `CharacterMotionController.controller` already defines `MotionSpeed` (`float`, default `1.0`, bound to all 21 states' Speed Multiplier), `PostureMode` (`int` `0..3`), and `MotionIndex` (`int` `0..7`), wired on `Milltina_Base.prefab` alongside:
-    - `SeizaSupinePartnerController` (`PostureMode=1` 膝上カテゴリ `Scene_Lap`, `MotionIndex=0..6` W-sit + unified stationary supine partner & `-ShiftZ` root offset)
-    - `AllFoursUpperBodyPostureController` (`PostureMode=2, MotionIndex=0..1` supine grind & cleavage-follow plug)
-    - `CharacterFaceExpressionController` (`[DefaultExecutionOrder(12700)]`, `SetSceneMode(Normal|NSeries, resetExcitedFlag)`, `SetExcitedFlag`, `PlayCategoryRandom(VoiceCategory)` across 35 uLipSync clips; see `references/cli_tools.md` §6 for exact line numbers).
-  - **Fixed 5-Scene Partition** (use one data-driven World Space UI prefab filtered by per-scene config):
-    1. `Scene_Kneel`（膝立ち・通常）: `PostureMode=0`, `MotionIndex=0..5`, `ExpressionSceneMode.Normal`
-    2. `Scene_Kneel_NSeries`（膝立ち・外部掴み/n_系）: `PostureMode=0`, `MotionIndex=6..7`, `ExpressionSceneMode.NSeries`
-    3. `Scene_Lap`（膝上 ※旧正座 `03` 系、内部クリップ名 `PZ1_Seiza_001..008` は維持）: `PostureMode=1`, `MotionIndex=0..7`, `ExpressionSceneMode.Normal`
+## Workflow D: Playable 4-Tab Settings UI & OpenXR/PC Controls *(Mode 1: Step-by-Step)*
+- **Production Architecture Already Wired (Do NOT Rebuild from Scratch or Re-scan All `.cs` Files)**:
+  - **Scene & UI Prefab**: `Assets/Scenes/MilltinaPlayableScene.unity` + `Assets/UI/Prefabs/SettingsMenuUI.prefab` (built/wired via 8 partials `Assets/Editor/PipelineTools/SettingsUiSetupTool*.cs`; see `references/cli_tools.md` §0 & §6 for `Lxxx` offsets).
+  - **4 Tabs & Runtime Controllers**:
+    - Tab 0 `SettingsMenuController` (`0..140 BPM` -> `MotionSpeed`, 5 scenes × 21 states, blackout scene fader `SceneTransitionFader`, intra-scene 0.45s S-curve `MotionTransitionPoseBlender`)
+    - Tab 1 `AutoTransitionController` (20-slot playlist, loop/shuffle, 3 dual-range sliders, 5 speed curves)
+    - Tab 2 `CharacterAppearanceController` (14 costume/body chips, 4 hairstyles incl. Kiriha 3 presets, 3 body variants `Cow100`/`Cow0`/`PlusXL`, non-destructive `HideFlags.DontSave` hair/eye HSV)
+    - Tab 3 `AdvancedSettingsController` (5-slot JSON save, camera eye gaze, 4-tier lighting & `lilSSRT` MPB shader quality, Main/Voice/SE volumes linked to `PaizuriMotionAudioController` & `PlayableVoiceAndCountdownController` + `ClimaxCountdownHud`)
+    - VR/PC Rig: `SettingsMenuInputAndPlacement`, `SettingsMenuGripHandle`, `VrLocomotionRigController` (official XRI 3.5.1 `GrabMoveProvider`, right-stick Yaw/Pitch, Quest Home recenter, topmost opaque pointer/controllers), `VrControllerGuideUi`, `DesktopOrbitCameraRig` (`stereoTargetEye = Both` always preserved), `PartnerEyeViewpointController`, and 6 partner controllers (`KneelUpright`, `Kneel02`, `SeizaSupine`, `ForearmLegGrab`, `AllFoursUpperBodyPosture`, `SupineStraddle`).
+  - **Fixed 5-Scene Partition (`SettingsUiSceneCatalog.asset`)**:
+    1. `Scene_Kneel`（膝立ち）: `PostureMode=0`, `MotionIndex=0..5`, `ExpressionSceneMode.Normal`
+    2. `Scene_Kneel_NSeries`（膝立ち B）: `PostureMode=0`, `MotionIndex=6..7`, `ExpressionSceneMode.NSeries`
+    3. `Scene_Lap`（膝上 ※内部クリップ名 `PZ1_Seiza_001..008`）: `PostureMode=1`, `MotionIndex=0..7`, `ExpressionSceneMode.Normal`
     4. `Scene_AllFours`（四つん這い）: `PostureMode=2`, `MotionIndex=0..1`, `ExpressionSceneMode.Normal`
     5. `Scene_Supine`（仰向け）: `PostureMode=3`, `MotionIndex=0..2`, `ExpressionSceneMode.Normal`
-- **Step 1 (UI Asset Selection & Scene Config Design)**: Reuse official OpenXR / `XR Interaction Toolkit` World Space UI sample assets already under `Assets/Samples/XR Interaction Toolkit/` (or propose commercial-safe paid Asset Store option if needed). Build/verify parameterized scene & UI setup tool under `Assets/Editor/PipelineTools/`, notify mobile, and STOP.
-- **Step 2 (Wire Controls & Verify)**: Wire World Space UI controls (`MotionSpeed` slider, allowed `MotionIndex` buttons/selector, body-variant / voice-expression triggers if configured) via `PipelineTools`, verify in batchmode (`RESULT_JSON:` + `clean_unity_noise.ps1`), notify mobile, and STOP.
+  - **VR Monotonic RenderQueue / sortingOrder & Non-Destructive `.mat` Invariants**:
+    - Keep strict back-to-front order: 3D World (`2000..3000/so=0`) -> `SettingsMenuUI` (`4000/so=5000`, `bgA=0.995`, text/CanvasGroup `alpha=1.0`) -> Laser (`4005/so=5500`, `Blend Off`) -> Reticle (`4006/so=5600`) -> 3D Controllers (`4010/so=5800`, `Blend Off` + `UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX`) -> Guide Cards (`4012/so=6000`) -> Blackout Curtain (`4500/so=32000`).
+    - Never assign `.renderQueue` directly on serialized shared `.mat` assets at runtime; clone with `HideFlags.DontSave` only when `mat.renderQueue != targetQueue` and destroy in `OnDestroy`.
+- **Verification**:
+  - If editing `SettingsMenuUI.prefab` layout/assets, run `SettingsUiSetupTool.BuildSettingsUiAssetsAndPrefabBatch` first.
+  - For C#/shader-only verification, pass `-MethodArgs "-diagnoseOnly","true"` to `SettingsUiSetupTool.WirePlayableSceneAndVerifyBatch` (omit `-diagnoseOnly` ONLY when intentionally re-wiring/saving `MilltinaPlayableScene.unity` or `Milltina_Base.prefab`), clean Unity noise, notify mobile, and STOP.
