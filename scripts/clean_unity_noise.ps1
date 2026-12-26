@@ -16,13 +16,25 @@ param(
 $ErrorActionPreference = "Stop"
 Set-Location "D:\vr-workspace\project"
 
+$protectedLocal = @(
+    "unity_project/Assets/XRI/Settings/Resources/XRDeviceSimulatorSettings.asset",
+    "unity_project/ProjectSettings/Packages/com.unity.learn.iet-framework/Settings.json"
+)
+
 $noise = @(
     "unity_project/Assets/GameCharacters/Milltina/Materials/Milltina_Face_Alpha.mat",
     "unity_project/Assets/GameCharacters/Milltina/Materials/Milltina_Hair_Alpha.mat",
     "unity_project/Assets/Scenes/MilltinaMotionTest.unity.meta",
     "unity_project/Assets/XR/Settings/OpenXRPackageSettings.asset",
-    "unity_project/ProjectSettings/lilToonSetting.json"
-) + $Extra
+    "unity_project/ProjectSettings/lilToonSetting.json",
+    "unity_project/Assets/UI/Fonts/NotoSansJP-Bold SDF.asset",
+    "unity_project/Assets/UI/Fonts/NotoSansJP-Medium SDF.asset",
+    "unity_project/Assets/MeltzzZ/lilSSRT/Tex/+X.renderTexture",
+    "unity_project/Assets/MeltzzZ/lilSSRT/Tex/+Z.renderTexture",
+    "unity_project/Assets/MeltzzZ/lilSSRT/Tex/-X.renderTexture",
+    "unity_project/Assets/MeltzzZ/lilSSRT/Tex/-Y.renderTexture",
+    "unity_project/Assets/MeltzzZ/lilSSRT/Tex/-Z.renderTexture"
+) + $Extra | Where-Object { $protectedLocal -notcontains ($_ -replace '\\', '/') }
 
 $modified = @()
 foreach ($f in $noise) {
@@ -40,6 +52,6 @@ if ($List) {
     exit 0
 }
 
-git checkout -- @modified 2>$null
+git checkout -- $modified 2>$null
 $modified | ForEach-Object { Write-Output "NOISE_REVERTED: $_" }
 exit 0
