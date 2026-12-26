@@ -86,9 +86,13 @@ def main():
     # Normalize tile median to 1.0 so we apply exact room-matched baked lighting smoothly
     fw_grain = fw_tex / np.maximum(w1_med[None, None, :], 1e-4)
 
-    # Normalized local coords inside the wall rect [0..1] (lx=0 left/window -> lx=1 right corner, lz=0 floor -> lz=1 ceiling)
-    gx = np.linspace(-0.02, 1.02, rw, dtype=np.float32)[None, :]
-    gz = np.linspace(1.02, -0.02, rh, dtype=np.float32)[:, None]
+    # Normalized local coords matching exact FBX wall UV mapping:
+    #   Front wall u in [0.02, 0.54] -> lx in [0, 1] (x_b: +3.105 -> -2.586, span 5.691m)
+    #   Front wall v in [0.52, 0.98] -> lz in [0, 1] (z_b: 0.000 -> 4.296, span 4.296m)
+    u_px = (np.arange(x0, x1, dtype=np.float32) + 0.5) / float(W)
+    v_px = 1.0 - (np.arange(y0, y1, dtype=np.float32) + 0.5) / float(H)
+    gx = ((u_px - 0.02) / 0.52)[None, :]
+    gz = ((v_px - 0.52) / 0.46)[:, None]
 
     # Baked daylight gradient matching left white wall [192,206,222] -> right corner [164,175,196]
     # and matching flat ceiling [124,134,162] at top edge!
@@ -110,15 +114,14 @@ def main():
     )
 
     # Baked soft contact shadow around the 3D door casing on Front Wall!
-    # Front wall spans x_b in [+3.105 .. -2.591] (width 5.696m), z_b in [0 .. 4.296m]
-    # Door outer casing: x_b in [-1.97 .. -0.93] -> lx in [(3.105-(-0.93))/5.696, (3.105-(-1.97))/5.696] = [0.7084, 0.8910]
-    # Door outer height: z_b in [0 .. 2.17] -> lz in [0.0, 2.17/4.296] = [0.0, 0.5051]
-    d_x0, d_x1 = (3.105 - (-0.93)) / 5.696, (3.105 - (-1.97)) / 5.696
-    d_z1 = 2.17 / 4.296
+    # Front wall spans x_b in [+3.105 .. -2.586] (width 5.691m), z_b in [0 .. 4.296m]
+    # Door outer casing: x_b in [-1.970 .. -0.930], z_b in [0 .. 2.170]
+    d_x0, d_x1 = (3.105 - (-0.930)) / 5.691, (3.105 - (-1.970)) / 5.691
+    d_z1 = 2.170 / 4.296
     dx_door = np.maximum(0.0, np.maximum(d_x0 - gx, gx - d_x1))
     dz_door = np.maximum(0.0, gz - d_z1)
-    dist_door = np.hypot(dx_door * 5.696, dz_door * 4.296)  # meters from casing edge
-    door_ao = 0.78 + 0.22 * smoothstep(0.0, 0.16, dist_door)
+    dist_door = np.hypot(dx_door * 5.691, dz_door * 4.296)  # meters from casing edge
+    door_ao = 0.84 + 0.16 * smoothstep(0.0, 0.12, dist_door)
     ao *= door_ao
 
     atlas[y0:y1, x0:x1, :] = np.clip(wall_col * fw_grain * ao[:, :, None], 0.0, 1.0)
@@ -204,17 +207,18 @@ def main():
     atlas[y0:y1, x0:x1, :] = np.clip(door_col, 0.0, 1.0)
 
     # =========================================================================
-    # REGION 4A: DOOR FRAME / CASING (u in [0.81, 0.97], v in [0.04, 0.48])
-    #   Crisp architectural off-white / warm-dark-trim casing matching door
+    # REGION 4A: DOOR FRAME / CASING (u in [0.80, 0.98], v in [0.03, 0.49])
+    #   Split cleanly into TWO uniform architectural tones (zero curved-tube or corner step mismatch!):
+    #     - Left half  u in [0.80, 0.89]: Front casing face (+Y), crisp flat dark-walnut trim
+    #     - Right half u in [0.89, 0.98]: Inner jamb reveal & outer side returns (+X/-X/-Z/+Z), darker depth shade
     # =========================================================================
-    x0, x1, y0, y1 = uv_to_px_rect(0.80, 0.98, 0.03, 0.49)
-    rh, rw = y1 - y0, x1 - x0
-    fu = np.linspace(0.0, 1.0, rw, dtype=np.float32)[None, :]
-    fv = np.linspace(1.0, 0.0, rh, dtype=np.float32)[:, None]
-    # Rich dark-walnut/espresso door frame matching the door leaf (gives crisp architectural definition on white wall!)
-    frame_base = np.array([76.0, 64.0, 58.0], dtype=np.float32) / 255.0
-    frame_shade = (0.86 + 0.18 * fv) * (0.90 + 0.10 * np.sin(fu * np.pi))
-    atlas[y0:y1, x0:x1, :] = np.clip(frame_base[None, None, :] * frame_shade[:, :, None], 0.0, 1.0)
+    x0, x1, y0, y1 = uv_to_px_rect(0.80, 0.89, 0.03, 0.49)
+    frame_front = np.array([76.0, 64.0, 58.0], dtype=np.float32) / 255.0
+    atlas[y0:y1, x0:x1, :] = frame_front[None, None, :]
+
+    x0, x1, y0, y1 = uv_to_px_rect(0.89, 0.98, 0.03, 0.49)
+    frame_side = np.array([54.0, 45.0, 41.0], dtype=np.float32) / 255.0
+    atlas[y0:y1, x0:x1, :] = frame_side[None, None, :]
 
     # =========================================================================
     # REGION 4B: BASEBOARD / SKIRTING (u in [0.58, 0.78], v in [0.54, 0.72])

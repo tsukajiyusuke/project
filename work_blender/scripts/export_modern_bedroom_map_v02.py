@@ -39,17 +39,18 @@ def add_quad(bm, uv_layer, pts, uvs):
     return f
 
 
-def add_box(bm, uv_layer, x0, x1, y0, y1, z0, z1, uv_rect, skip_faces=()):
-    """Create an axis-aligned 3D box with outward normals and uniform UV rect mapping."""
+def add_box(bm, uv_layer, x0, x1, y0, y1, z0, z1, uv_rect, skip_faces=(), side_uv_rect=None):
+    """Create an axis-aligned 3D box with outward normals and clean UV rect mapping (+Y uses uv_rect, returns use side_uv_rect)."""
     u0, u1, v0, v1 = uv_rect
+    su0, su1, sv0, sv1 = side_uv_rect if side_uv_rect is not None else uv_rect
     # 6 faces with outward CCW winding
     faces = {
         "+Y": ([(x1, y1, z0), (x0, y1, z0), (x0, y1, z1), (x1, y1, z1)], [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]),
-        "-Y": ([(x0, y0, z0), (x1, y0, z0), (x1, y0, z1), (x0, y0, z1)], [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]),
-        "+X": ([(x1, y0, z0), (x1, y1, z0), (x1, y1, z1), (x1, y0, z1)], [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]),
-        "-X": ([(x0, y1, z0), (x0, y0, z0), (x0, y0, z1), (x0, y1, z1)], [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]),
-        "+Z": ([(x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)], [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]),
-        "-Z": ([(x0, y1, z0), (x1, y1, z0), (x1, y0, z0), (x0, y0, z0)], [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]),
+        "-Y": ([(x0, y0, z0), (x1, y0, z0), (x1, y0, z1), (x0, y0, z1)], [(su0, sv0), (su1, sv0), (su1, sv1), (su0, sv1)]),
+        "+X": ([(x1, y0, z0), (x1, y1, z0), (x1, y1, z1), (x1, y0, z1)], [(su0, sv0), (su1, sv0), (su1, sv1), (su0, sv1)]),
+        "-X": ([(x0, y1, z0), (x0, y0, z0), (x0, y0, z1), (x0, y1, z1)], [(su0, sv0), (su1, sv0), (su1, sv1), (su0, sv1)]),
+        "+Z": ([(x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)], [(su0, sv0), (su1, sv0), (su1, sv1), (su0, sv1)]),
+        "-Z": ([(x0, y1, z0), (x1, y1, z0), (x1, y0, z0), (x0, y0, z0)], [(su0, sv0), (su1, sv0), (su1, sv1), (su0, sv1)]),
     }
     for key, (pts, uvs) in faces.items():
         if key not in skip_faces:
@@ -132,42 +133,81 @@ def build_added_walls_and_door_mesh():
         uvs = [fw_uv(xb, za), fw_uv(xa, za), fw_uv(xa, z_a1), fw_uv(xb, z_b1)]
         add_quad(bm, uv_layer, pts, uvs)
 
-    # 2a. Right strip beside door: x in [X_RIGHT, D_X0], z in [Z_FLOOR, Z_CEIL]
-    add_fw_quad(X_RIGHT, D_X0, Z_FLOOR, D_Z1)
-    add_fw_quad(X_RIGHT, D_X0, D_Z1, Z_CEIL)
-    # 2b. Above door header: x in [D_X0, D_X1], z in [D_Z1, Z_CEIL]
-    add_fw_quad(D_X0, D_X1, D_Z1, Z_CEIL)
-    # 2c. Center-left section up to slope start: x in [D_X1, X_SLOPE_START]
-    xm = 0.5 * (D_X1 + X_SLOPE_START)
-    add_fw_quad(D_X1, xm, Z_FLOOR, D_Z1)
-    add_fw_quad(D_X1, xm, D_Z1, Z_CEIL)
-    add_fw_quad(xm, X_SLOPE_START, Z_FLOOR, D_Z1)
-    add_fw_quad(xm, X_SLOPE_START, D_Z1, Z_CEIL)
+    # 2a..2d: Cut the Front Wall opening strictly BEHIND the outer door casing (tucked 10mm inside casing!)
+    #         so the white wall NEVER touches or Z-fights with the inner jamb faces (D_X0, D_X1, D_Z1)!
+    CUT_X0 = D_X0 - F_W + 0.010   # -1.960 (60mm outside right inner jamb -1.900!)
+    CUT_X1 = D_X1 + F_W - 0.010   # -0.940 (60mm outside left inner jamb -1.000!)
+    CUT_Z1 = D_Z1 + F_W - 0.010   # +2.160 (60mm above top inner header +2.100!)
+
+    # 2a. Right strip beside door: x in [X_RIGHT, CUT_X0], z in [Z_FLOOR, Z_CEIL]
+    add_fw_quad(X_RIGHT, CUT_X0, Z_FLOOR, CUT_Z1)
+    add_fw_quad(X_RIGHT, CUT_X0, CUT_Z1, Z_CEIL)
+    # 2b. Above door header: x in [CUT_X0, CUT_X1], z in [CUT_Z1, Z_CEIL]
+    add_fw_quad(CUT_X0, CUT_X1, CUT_Z1, Z_CEIL)
+    # 2c. Center-left section up to slope start: x in [CUT_X1, X_SLOPE_START]
+    xm = 0.5 * (CUT_X1 + X_SLOPE_START)
+    add_fw_quad(CUT_X1, xm, Z_FLOOR, CUT_Z1)
+    add_fw_quad(CUT_X1, xm, CUT_Z1, Z_CEIL)
+    add_fw_quad(xm, X_SLOPE_START, Z_FLOOR, CUT_Z1)
+    add_fw_quad(xm, X_SLOPE_START, CUT_Z1, Z_CEIL)
     # 2d. Sloped left section under skylight: x in [X_SLOPE_START, X_LEFT]
-    add_fw_quad(X_SLOPE_START, X_LEFT, Z_FLOOR, D_Z1)
-    add_fw_quad(X_SLOPE_START, X_LEFT, D_Z1, Z_CEIL, za_top=front_ceil_z(X_SLOPE_START), zb_top=front_ceil_z(X_LEFT))
+    add_fw_quad(X_SLOPE_START, X_LEFT, Z_FLOOR, CUT_Z1)
+    add_fw_quad(X_SLOPE_START, X_LEFT, CUT_Z1, Z_CEIL, za_top=front_ceil_z(X_SLOPE_START), zb_top=front_ceil_z(X_LEFT))
 
     # =========================================================================
-    # 3. 3D ARCHITECTURAL DOOR (Recessed Leaf + Casing/Jambs + Lever Handle + Hinges)
+    # 3. 3D ARCHITECTURAL DOOR (Recessed Leaf + Seamless Casing/Jambs + Lever Handle + Hinges)
     # =========================================================================
     UV_DOOR = (0.58, 0.78, 0.04, 0.50)
-    UV_FRAME = (0.81, 0.97, 0.04, 0.48)
-    UV_BASE = (0.58, 0.78, 0.54, 0.72)
-    UV_METAL = (0.80, 0.98, 0.53, 0.97)
+    # Pinpoint UV boxes (0.002 x 0.002 = 4 texels) in the dead center of each solid-color atlas patch
+    # so grazing-angle 4cm jamb/header return faces NEVER trigger high mip levels or bleed into white wall/metal!
+    UV_FRAME_FRONT = (0.844, 0.846, 0.259, 0.261)
+    UV_FRAME_SIDE = (0.934, 0.936, 0.259, 0.261)
+    UV_BASE = (0.678, 0.682, 0.55, 0.71)
+    UV_METAL = (0.888, 0.892, 0.74, 0.76)
 
-    # 3a. Recessed Door Leaf (facing +Y inward at D_Y_LEAF, thickness 1.2cm behind)
-    #     Leave 2mm reveal gap inside jambs so door reads crisply
-    add_box(bm, uv_layer, D_X0 + 0.002, D_X1 - 0.002, D_Y_LEAF - 0.012, D_Y_LEAF, D_Z0 + 0.004, D_Z1 - 0.002, UV_DOOR, skip_faces=("-Y",))
+    # 3a. Recessed Door Leaf: overlaps 6mm cleanly behind jambs/header so ZERO open air gap or white bleed!
+    add_box(
+        bm, uv_layer,
+        D_X0 - 0.006, D_X1 + 0.006,
+        D_Y_LEAF - 0.010, D_Y_LEAF,
+        Z_FLOOR, D_Z1 + 0.006,
+        UV_DOOR, skip_faces=("-Y", "-Z", "+Z", "+X", "-X"),
+    )
 
-    # 3b. Inner Door Jambs (recess lining from D_Y_LEAF to F_Y_PROUD) & Outer Casing Trim (7cm wide)
-    #     Right jamb & casing (x in [D_X0 - F_W, D_X0])
-    add_box(bm, uv_layer, D_X0 - F_W, D_X0, D_Y_LEAF - 0.004, F_Y_PROUD, Z_FLOOR, D_Z1 + F_W, UV_FRAME, skip_faces=("-Y", "-Z"))
-    #     Left jamb & casing (x in [D_X1, D_X1 + F_W])
-    add_box(bm, uv_layer, D_X1, D_X1 + F_W, D_Y_LEAF - 0.004, F_Y_PROUD, Z_FLOOR, D_Z1 + F_W, UV_FRAME, skip_faces=("-Y", "-Z"))
-    #     Top header lintel & casing (x in [D_X0, D_X1], z in [D_Z1, D_Z1 + F_W])
-    add_box(bm, uv_layer, D_X0, D_X1, D_Y_LEAF - 0.004, F_Y_PROUD, D_Z1, D_Z1 + F_W, UV_FRAME, skip_faces=("-Y",))
+    # 3b. Clean non-overlapping 3D Door Frame & Jambs (full-width top header resting squarely on left & right jambs!)
+    #     Front face (+Y) uses uniform UV_FRAME_FRONT; side returns & inner reveal faces use darker UV_FRAME_SIDE!
+    #     Right jamb (x in [D_X0 - F_W, D_X0], z in [Z_FLOOR, D_Z1])
+    add_box(
+        bm, uv_layer,
+        D_X0 - F_W, D_X0,
+        D_Y_LEAF - 0.002, F_Y_PROUD,
+        Z_FLOOR, D_Z1,
+        UV_FRAME_FRONT, skip_faces=("-Y", "-Z", "+Z"), side_uv_rect=UV_FRAME_SIDE,
+    )
+    #     Left jamb (x in [D_X1, D_X1 + F_W], z in [Z_FLOOR, D_Z1])
+    add_box(
+        bm, uv_layer,
+        D_X1, D_X1 + F_W,
+        D_Y_LEAF - 0.002, F_Y_PROUD,
+        Z_FLOOR, D_Z1,
+        UV_FRAME_FRONT, skip_faces=("-Y", "-Z", "+Z"), side_uv_rect=UV_FRAME_SIDE,
+    )
+    #     Full-width top header (x in [D_X0 - F_W, D_X1 + F_W], z in [D_Z1, D_Z1 + F_W]) — zero corner step/Z-fight!
+    add_box(
+        bm, uv_layer,
+        D_X0 - F_W, D_X1 + F_W,
+        D_Y_LEAF - 0.002, F_Y_PROUD,
+        D_Z1, D_Z1 + F_W,
+        UV_FRAME_FRONT, skip_faces=("-Y",), side_uv_rect=UV_FRAME_SIDE,
+    )
     #     Subtle threshold strip at floor under door (z in [0, 0.006])
-    add_box(bm, uv_layer, D_X0, D_X1, D_Y_LEAF - 0.004, Y_FRONT + 0.008, Z_FLOOR, 0.006, UV_FRAME, skip_faces=("-Y", "-Z"))
+    add_box(
+        bm, uv_layer,
+        D_X0, D_X1,
+        D_Y_LEAF - 0.002, Y_FRONT + 0.008,
+        Z_FLOOR, 0.006,
+        UV_FRAME_SIDE, skip_faces=("-Y", "-Z"), side_uv_rect=UV_FRAME_SIDE,
+    )
 
     # 3c. Sleek Modern Lever Handle + Rose Plate + Keyhole Escutcheon (on left edge D_X1 - 0.075, z = 1.00m)
     hx = D_X1 - 0.075
@@ -190,12 +230,13 @@ def build_added_walls_and_door_mesh():
     # =========================================================================
     BB_H = 0.080
     BB_T = 0.012
+    UV_BASE_SIDE = (0.678, 0.682, 0.628, 0.632)
     # Right Wall baseboard
-    add_box(bm, uv_layer, X_RIGHT, X_RIGHT + BB_T, Y_FRONT, Y_BACK, Z_FLOOR, BB_H, UV_BASE, skip_faces=("-X", "-Z"))
+    add_box(bm, uv_layer, X_RIGHT, X_RIGHT + BB_T, Y_FRONT, Y_BACK, Z_FLOOR, BB_H, UV_BASE_SIDE, skip_faces=("-X", "-Z"), side_uv_rect=UV_BASE_SIDE)
     # Front Wall baseboard (right of door)
-    add_box(bm, uv_layer, X_RIGHT + BB_T, D_X0 - F_W, Y_FRONT, Y_FRONT + BB_T, Z_FLOOR, BB_H, UV_BASE, skip_faces=("-Y", "-Z"))
+    add_box(bm, uv_layer, X_RIGHT + BB_T, D_X0 - F_W, Y_FRONT, Y_FRONT + BB_T, Z_FLOOR, BB_H, UV_BASE, skip_faces=("-Y", "-Z"), side_uv_rect=UV_BASE_SIDE)
     # Front Wall baseboard (left of door)
-    add_box(bm, uv_layer, D_X1 + F_W, X_LEFT, Y_FRONT, Y_FRONT + BB_T, Z_FLOOR, BB_H, UV_BASE, skip_faces=("-Y", "-Z"))
+    add_box(bm, uv_layer, D_X1 + F_W, X_LEFT, Y_FRONT, Y_FRONT + BB_T, Z_FLOOR, BB_H, UV_BASE, skip_faces=("-Y", "-Z"), side_uv_rect=UV_BASE_SIDE)
 
     bm.to_mesh(me)
     me.update()
