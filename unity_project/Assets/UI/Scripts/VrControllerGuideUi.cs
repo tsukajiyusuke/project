@@ -450,8 +450,19 @@ namespace VRGame.UI
         {
             if (guideGraphicOverlayMaterial != null)
             {
-                guideGraphicOverlayMaterial.renderQueue = GuideOverlayRenderQueue;
-                return guideGraphicOverlayMaterial;
+                if (guideGraphicOverlayMaterial.renderQueue == GuideOverlayRenderQueue)
+                    return guideGraphicOverlayMaterial;
+
+                if (_runtimeGraphicMat != null)
+                    return _runtimeGraphicMat;
+
+                _runtimeGraphicMat = new Material(guideGraphicOverlayMaterial)
+                {
+                    name = guideGraphicOverlayMaterial.name + "_Runtime",
+                    hideFlags = HideFlags.DontSave,
+                    renderQueue = GuideOverlayRenderQueue
+                };
+                return _runtimeGraphicMat;
             }
 
             if (_runtimeGraphicMat != null)
@@ -464,6 +475,7 @@ namespace VRGame.UI
             _runtimeGraphicMat = new Material(shader)
             {
                 name = "VrControllerGuide_Overlay_Runtime",
+                hideFlags = HideFlags.DontSave,
                 renderQueue = GuideOverlayRenderQueue
             };
             return _runtimeGraphicMat;
@@ -479,6 +491,7 @@ namespace VRGame.UI
             if (srcMat == null)
                 return;
 
+            Material templateMat = null;
             Texture srcAtlas = srcMat.HasProperty("_MainTex") ? srcMat.GetTexture("_MainTex") : null;
             if (guideTmpOverlayMaterials != null && srcAtlas != null)
             {
@@ -487,25 +500,42 @@ namespace VRGame.UI
                     Material preset = guideTmpOverlayMaterials[i];
                     if (preset != null && preset.HasProperty("_MainTex") && preset.GetTexture("_MainTex") == srcAtlas)
                     {
-                        preset.renderQueue = GuideOverlayRenderQueue;
-                        txt.fontSharedMaterial = preset;
-                        return;
+                        if (preset.renderQueue == GuideOverlayRenderQueue)
+                        {
+                            txt.fontSharedMaterial = preset;
+                            return;
+                        }
+                        templateMat = preset;
+                        break;
                     }
                 }
             }
 
-            Shader tmpShader = Shader.Find(SettingsMenuInputAndPlacement.OverlayTmpShaderName);
-            if (tmpShader == null)
-                return;
-
             if (!_runtimeTmpMats.TryGetValue(srcMat, out Material clone) || clone == null)
             {
-                clone = new Material(srcMat)
+                if (templateMat != null)
                 {
-                    name = srcMat.name + "_GuideOverlay",
-                    shader = tmpShader,
-                    renderQueue = GuideOverlayRenderQueue
-                };
+                    clone = new Material(templateMat)
+                    {
+                        name = templateMat.name + "_GuideOverlay_Runtime",
+                        hideFlags = HideFlags.DontSave,
+                        renderQueue = GuideOverlayRenderQueue
+                    };
+                }
+                else
+                {
+                    Shader tmpShader = Shader.Find(SettingsMenuInputAndPlacement.OverlayTmpShaderName);
+                    if (tmpShader == null)
+                        return;
+
+                    clone = new Material(srcMat)
+                    {
+                        name = srcMat.name + "_GuideOverlay",
+                        shader = tmpShader,
+                        hideFlags = HideFlags.DontSave,
+                        renderQueue = GuideOverlayRenderQueue
+                    };
+                }
                 _runtimeTmpMats[srcMat] = clone;
             }
             txt.fontSharedMaterial = clone;

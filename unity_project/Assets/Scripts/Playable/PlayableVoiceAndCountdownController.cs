@@ -15,22 +15,25 @@ namespace VRProject.Playable
     ///
     /// Rules:
     ///   - Normal / N_Normal: random non-repeating playback every 20..80s while motion is active
-    ///     (suppressed during transitions, speaking, Cum SE, Climax/Outburst sequences, and 5s Continue wait).
+    ///     (suppressed during transitions, speaking, Cum SE, Climax/Outburst sequences, and 8s Continue wait).
     ///   - Change / Changed / N_Change:
     ///     * Manual motion select -> Normal scenes: VoiceCategory.Change; 膝立ち B (NSeries): VoiceCategory.N_Change.
     ///     * Auto-transition motion switch -> Normal scenes: VoiceCategory.Changed; 膝立ち B (NSeries): VoiceCategory.N_Change.
-    ///   - Single-press (PC Space / VR Trigger):
+    ///   - Single-press (PC Left Click / VR Trigger):
     ///     * Locks all motion/scene transitions & BPM changes (manual + AutoTransition).
     ///     * Starts 10.0s red radial countdown HUD; starts Climax / N_Climax voice at (10 - clipDuration)s
     ///       so voice finishes right at countdown == 0.0s.
-    ///     * At 0.0s: HUD disappears, plays random GPZ_Cum_01/02.ogg.
-    ///     * Immediately after Cum SE finishes: plays random Finish / N_Finish.
-    ///     * When Finish finishes: unlocks controls; 5.0s later (in Normal scenes), plays random Continue.
-    ///   - Double-press (PC Space x2 / VR Trigger x2 within doubleTapWindowSec):
+    ///     * At 0.0s: HUD disappears, plays random GPZ_Cum_01/02.ogg simultaneously with random Finish / N_Finish.
+    ///     * After Cum SE finishes: slows to 30 BPM for 8.0s while waiting for Finish voice.
+    ///     * When both Finish voice and 8.0s 30 BPM slowdown complete: unlocks controls and holds 0 BPM for 8.0s
+    ///       (WaitingForContinue); after 8.0s restores pre-sequence BPM and plays random Continue (in Normal scenes).
+    ///     * Re-triggering during the 8.0s WaitingForContinue pause preserves pre-sequence BPM and immediately
+    ///       resumes it during the new 10.0s countdown.
+    ///   - Double-press (PC Left Click x2 / VR Trigger x2 within doubleTapWindowSec):
     ///     * Locks all motion/scene transitions & BPM changes (manual + AutoTransition).
-    ///     * Immediately plays random GPZ_Cum_01/02.ogg.
-    ///     * Immediately after Cum SE finishes: plays random Outburst / N_Outburst.
-    ///     * When Outburst finishes: unlocks controls.
+    ///     * Immediately plays random GPZ_Cum_01/02.ogg simultaneously with random Outburst / N_Outburst.
+    ///     * After Cum SE finishes: slows to 30 BPM for 8.0s while waiting for Outburst voice, then unlocks
+    ///       controls and enters the same 8.0s 0 BPM WaitingForContinue interval before restoring pre-sequence BPM.
     ///   - Live Tab 3 volume linkage:
     ///     * Voice AudioSource <- MainVolume x VoiceVolume (EffectiveVoiceVolume01)
     ///     * Cum SE AudioSource <- MainVolume x SeVolume (EffectiveSeVolume01)
@@ -259,7 +262,7 @@ namespace VRProject.Playable
         }
 
         /// <summary>
-        /// Simulates a PC Space / VR Trigger button press through the single-vs-double tap classifier.
+        /// Simulates a PC Left Click / VR Trigger press through the single-vs-double tap classifier.
         /// </summary>
         public void NotifyTriggerInputPress(bool virtualPlayback = false)
         {
@@ -281,7 +284,8 @@ namespace VRProject.Playable
         }
 
         /// <summary>
-        /// Immediately starts the Single-Press 10-second Climax Countdown -> Cum -> Finish -> (5s) -> Continue sequence.
+        /// Immediately starts the Single-Press 10-second Climax Countdown -> simultaneous Cum + Finish
+        /// -> 8s 30 BPM slowdown -> 8s 0 BPM WaitingForContinue -> Continue sequence.
         /// </summary>
         public bool TriggerSinglePressClimax(bool virtualPlayback = false)
         {
@@ -292,12 +296,21 @@ namespace VRProject.Playable
             BindEvents();
             SyncVolumesFromAdvancedSettings();
 
+            bool preserveSavedBpm = _phase == SequencePhase.WaitingForContinue && _hasSavedPreSequenceBpm;
             _virtualPlaybackMode = virtualPlayback;
             _pendingSingleTapSec = 0f;
             _continueDelayRemainingSec = 0f;
             _postCumSlowRemainingSec = 0f;
-            _savedPreSequenceBpm = menuController != null ? menuController.CurrentBpm : 70f;
-            _hasSavedPreSequenceBpm = true;
+            if (!preserveSavedBpm)
+            {
+                _savedPreSequenceBpm = menuController != null ? menuController.CurrentBpm : 70f;
+                _hasSavedPreSequenceBpm = true;
+            }
+            else if (menuController != null)
+            {
+                // Resume pre-sequence BPM immediately so the 10s countdown plays at the user's original speed.
+                menuController.SetBpmFromSequence(_savedPreSequenceBpm);
+            }
 
             // Lock all motion/scene switching & BPM changes immediately
             if (menuController != null)
@@ -331,7 +344,8 @@ namespace VRProject.Playable
         }
 
         /// <summary>
-        /// Immediately starts the Double-Press Cum -> Outburst sequence.
+        /// Immediately starts the Double-Press simultaneous Cum + Outburst -> 8s 30 BPM slowdown
+        /// -> 8s 0 BPM WaitingForContinue -> Continue sequence.
         /// </summary>
         public bool TriggerDoublePressOutburst(bool virtualPlayback = false)
         {
@@ -342,12 +356,16 @@ namespace VRProject.Playable
             BindEvents();
             SyncVolumesFromAdvancedSettings();
 
+            bool preserveSavedBpm = _phase == SequencePhase.WaitingForContinue && _hasSavedPreSequenceBpm;
             _virtualPlaybackMode = virtualPlayback;
             _pendingSingleTapSec = 0f;
             _continueDelayRemainingSec = 0f;
             _postCumSlowRemainingSec = 0f;
-            _savedPreSequenceBpm = menuController != null ? menuController.CurrentBpm : 70f;
-            _hasSavedPreSequenceBpm = true;
+            if (!preserveSavedBpm)
+            {
+                _savedPreSequenceBpm = menuController != null ? menuController.CurrentBpm : 70f;
+                _hasSavedPreSequenceBpm = true;
+            }
 
             if (menuController != null)
                 menuController.SetSequenceControlLocked(true);

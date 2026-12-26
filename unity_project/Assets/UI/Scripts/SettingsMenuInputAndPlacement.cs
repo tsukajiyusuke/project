@@ -460,8 +460,19 @@ namespace VRGame.UI
             if (vrOverlayGraphicMaterial != null && vrOverlayGraphicMaterial.shader != null &&
                 string.Equals(vrOverlayGraphicMaterial.shader.name, OverlayUiShaderName, StringComparison.Ordinal))
             {
-                vrOverlayGraphicMaterial.renderQueue = VrOverlayRenderQueue;
-                return vrOverlayGraphicMaterial;
+                if (vrOverlayGraphicMaterial.renderQueue == VrOverlayRenderQueue)
+                    return vrOverlayGraphicMaterial;
+
+                if (_runtimeGraphicOverlayMat != null)
+                    return _runtimeGraphicOverlayMat;
+
+                _runtimeGraphicOverlayMat = new Material(vrOverlayGraphicMaterial)
+                {
+                    name = vrOverlayGraphicMaterial.name + "_Runtime",
+                    hideFlags = HideFlags.DontSave,
+                    renderQueue = VrOverlayRenderQueue
+                };
+                return _runtimeGraphicOverlayMat;
             }
 
             if (_runtimeGraphicOverlayMat != null)
@@ -474,6 +485,7 @@ namespace VRGame.UI
             _runtimeGraphicOverlayMat = new Material(shader)
             {
                 name = "SettingsMenu_VrOverlayDefault_Runtime",
+                hideFlags = HideFlags.DontSave,
                 renderQueue = VrOverlayRenderQueue
             };
             return _runtimeGraphicOverlayMat;
@@ -484,12 +496,10 @@ namespace VRGame.UI
             if (sourceMat == null || overlayShader == null)
                 return null;
 
-            if (sourceMat.shader == overlayShader)
-            {
-                sourceMat.renderQueue = VrOverlayRenderQueue;
+            if (sourceMat.shader == overlayShader && sourceMat.renderQueue == VrOverlayRenderQueue)
                 return sourceMat;
-            }
 
+            Material templateMat = sourceMat;
             Texture srcAtlas = sourceMat.HasProperty("_MainTex") ? sourceMat.GetTexture("_MainTex") : null;
             if (vrOverlayTmpMaterials != null && srcAtlas != null)
             {
@@ -499,8 +509,10 @@ namespace VRGame.UI
                     if (preset != null && preset.shader == overlayShader &&
                         preset.HasProperty("_MainTex") && preset.GetTexture("_MainTex") == srcAtlas)
                     {
-                        preset.renderQueue = VrOverlayRenderQueue;
-                        return preset;
+                        if (preset.renderQueue == VrOverlayRenderQueue)
+                            return preset;
+                        templateMat = preset;
+                        break;
                     }
                 }
             }
@@ -508,10 +520,11 @@ namespace VRGame.UI
             if (_runtimeTmpOverlayMats.TryGetValue(sourceMat, out Material cached) && cached != null)
                 return cached;
 
-            var clone = new Material(sourceMat)
+            var clone = new Material(templateMat)
             {
-                name = sourceMat.name + "_VrOverlay",
+                name = templateMat.name + "_VrOverlay",
                 shader = overlayShader,
+                hideFlags = HideFlags.DontSave,
                 renderQueue = VrOverlayRenderQueue
             };
             _runtimeTmpOverlayMats[sourceMat] = clone;

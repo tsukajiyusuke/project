@@ -15,6 +15,12 @@ namespace VRGame.SoftBody
         private static int _activeGuardCount;
         public static bool IsActive => _activeGuardCount > 0;
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            _activeGuardCount = 0;
+        }
+
         public struct SavedSpringParams
         {
             public VRMSpringBoneColliderGroup[] ColliderGroups;
@@ -53,6 +59,12 @@ namespace VRGame.SoftBody
 
             var springs = characterRoot.GetComponentsInChildren<VRMSpringBone>(true);
             if (springs == null || springs.Length == 0) return handle;
+
+            // Restore any active non-Supine posture hair overrides (AllFours/Kneel/Lap) to prefab baseline
+            // before snapshotting SavedSpringParams, since callers ([11435]/[11500]) run before LateDriver ([11800]).
+            var lateDriver = characterRoot.GetComponentInChildren<VrmSpringBoneLateDriver>(true);
+            if (lateDriver != null)
+                lateDriver.RestorePostureHairOverrides();
 
             var floorGo = new GameObject("Supine_SpringBoneFloorCollider");
             floorGo.transform.position = new Vector3(

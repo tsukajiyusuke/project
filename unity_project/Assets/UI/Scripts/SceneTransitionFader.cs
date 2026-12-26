@@ -223,8 +223,23 @@ namespace VRGame.UI
                 _vrFadeImage.raycastTarget = false;
                 if (vrBlackoutOverlayMaterial != null)
                 {
-                    vrBlackoutOverlayMaterial.renderQueue = 4500;
-                    _vrFadeImage.material = vrBlackoutOverlayMaterial;
+                    if (vrBlackoutOverlayMaterial.renderQueue == 4500)
+                    {
+                        _vrFadeImage.material = vrBlackoutOverlayMaterial;
+                    }
+                    else
+                    {
+                        if (_vrOverlayMat == null)
+                        {
+                            _vrOverlayMat = new Material(vrBlackoutOverlayMaterial)
+                            {
+                                name = vrBlackoutOverlayMaterial.name + "_Runtime",
+                                hideFlags = HideFlags.DontSave,
+                                renderQueue = 4500
+                            };
+                        }
+                        _vrFadeImage.material = _vrOverlayMat;
+                    }
                 }
                 else
                 {
@@ -234,6 +249,7 @@ namespace VRGame.UI
                         _vrOverlayMat = new Material(overlayShader)
                         {
                             name = "SceneTransitionFader_VrOverlayMat",
+                            hideFlags = HideFlags.DontSave,
                             renderQueue = 4500 // Strictly over SettingsMenuUI (4000) & VrMenuPointer (4002/4003)
                         };
                         _vrFadeImage.material = _vrOverlayMat;

@@ -580,8 +580,19 @@ namespace VRGame.UI
             if (pointerBeamOpaqueMaterial != null && pointerBeamOpaqueMaterial.shader != null &&
                 string.Equals(pointerBeamOpaqueMaterial.shader.name, PointerBeamOpaqueShaderName, StringComparison.Ordinal))
             {
-                pointerBeamOpaqueMaterial.renderQueue = PointerBeamRenderQueue;
-                return pointerBeamOpaqueMaterial;
+                if (pointerBeamOpaqueMaterial.renderQueue == PointerBeamRenderQueue)
+                    return pointerBeamOpaqueMaterial;
+
+                if (_runtimeBeamMat != null)
+                    return _runtimeBeamMat;
+
+                _runtimeBeamMat = new Material(pointerBeamOpaqueMaterial)
+                {
+                    name = pointerBeamOpaqueMaterial.name + "_Runtime",
+                    hideFlags = HideFlags.DontSave,
+                    renderQueue = PointerBeamRenderQueue
+                };
+                return _runtimeBeamMat;
             }
 
             if (_runtimeBeamMat != null)
@@ -596,6 +607,7 @@ namespace VRGame.UI
             _runtimeBeamMat = new Material(shader)
             {
                 name = "VrMenuPointer_BeamOpaque_Runtime",
+                hideFlags = HideFlags.DontSave,
                 renderQueue = PointerBeamRenderQueue
             };
             _runtimeBeamMat.SetColor("_Color", Color.white);

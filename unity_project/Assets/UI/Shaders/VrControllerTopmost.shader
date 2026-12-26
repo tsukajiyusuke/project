@@ -86,6 +86,7 @@ Shader "VRGame/UI/VrControllerTopmost"
 
             fixed4 frag(v2f i) : SV_Target
             {
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
                 float3 N = normalize(i.worldN);
                 float3 V = normalize(_WorldSpaceCameraPos - i.worldPos);
 

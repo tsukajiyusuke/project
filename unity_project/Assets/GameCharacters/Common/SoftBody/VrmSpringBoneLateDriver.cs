@@ -335,10 +335,17 @@ namespace VRGame.SoftBody
                             (_handRig != null && _handRig.IsSupineFloorGuardActive);
             if (isSupine)
             {
-                for (int i = 0; i < _springs.Count; i++)
+                if (!SupineSpringBoneFloorGuard.IsActive)
                 {
-                    ManagedSpring ms = _springs[i];
-                    if (ms != null) ms.postureOverrideActive = false;
+                    RestorePostureHairOverrides();
+                }
+                else
+                {
+                    for (int i = 0; i < _springs.Count; i++)
+                    {
+                        ManagedSpring ms = _springs[i];
+                        if (ms != null) ms.postureOverrideActive = false;
+                    }
                 }
                 return;
             }
@@ -421,6 +428,25 @@ namespace VRGame.SoftBody
                         ms.component.m_stiffnessForce = ms.originalStiffness;
                     }
                 }
+            }
+        }
+
+        /// <summary>
+        /// Immediately restores prefab-baseline gravity and stiffness on any hair SpringBones currently
+        /// overridden by posture-specific gravity rules. Call before SupineSpringBoneFloorGuard.Attach
+        /// snapshots SavedSpringParams so non-Supine overrides are never captured as original values.
+        /// </summary>
+        public void RestorePostureHairOverrides()
+        {
+            if (!_captured) return;
+            for (int i = 0; i < _springs.Count; i++)
+            {
+                ManagedSpring ms = _springs[i];
+                if (ms == null || ms.component == null || !ms.postureOverrideActive) continue;
+                ms.component.m_stiffnessForce = ms.originalStiffness;
+                ms.component.m_gravityPower = ms.originalGravityPower;
+                ms.component.m_gravityDir = ms.originalGravityDir;
+                ms.postureOverrideActive = false;
             }
         }
 
