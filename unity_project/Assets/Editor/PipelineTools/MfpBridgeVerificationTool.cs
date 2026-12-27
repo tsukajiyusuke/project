@@ -105,6 +105,7 @@ namespace VRGame.Editor.PipelineTools
                 bool wsClientMaskedCommandOk = false;
                 bool wsForceSyncOk = false;
                 bool wsTiledLoopAndLapM1R2Ok = false;
+                bool wsTransitionRamp2sOk = false;
                 bool wsNullResetOk = false;
                 bool wsPingPongAndSubprotoOk = false;
 
@@ -262,6 +263,45 @@ namespace VRGame.Editor.PipelineTools
                                     m2R0Neutral = true;
                             }
                             wsTiledLoopAndLapM1R2Ok = wsTiledLoopAndLapM1R2Ok && m2Dur20 && m2L0 && m2R2 && m2R0Neutral;
+
+                            // Test 2.0s synchronized transition ramp (from mid-stroke M1 {L0=55, R0=89, R2=11} -> M2 initial {L0=0, R0=50, R2=50})
+                            int[] midStrokePos = { 55, 50, 50, 89, 50, 11 };
+                            wsServer.SetActivePack(
+                                lapM2Pack,
+                                durationOverrideSec: 2.0f,
+                                loopRepeats: 10,
+                                initialTimeSec: 0.0,
+                                initialSpeed: 1.0,
+                                initialPlaying: true,
+                                rampDurationSec: 2.0f,
+                                rampStartPos0100: midStrokePos);
+                            bool rampDur22 = false, rampL0 = false, rampR0 = false, rampR2 = false, rampInitSpd1 = false;
+                            var rampAll = new StringBuilder();
+                            for (int m = 0; m < 12; m++)
+                            {
+                                string msg = ReceiveWsText(client, cts.Token);
+                                rampAll.Append(msg);
+                                if (msg.Contains("\"duration\":22.0000"))
+                                    rampDur22 = true;
+                                if (msg.Contains("\"name\":\"PZ1_Seiza_002.funscript\"") &&
+                                    msg.Contains("{\"at\":0,\"pos\":55},{\"at\":2000,\"pos\":0},{\"at\":2467,\"pos\":70}"))
+                                    rampL0 = true;
+                                if (msg.Contains("\"name\":\"PZ1_Seiza_002.twist.funscript\"") &&
+                                    msg.Contains("{\"at\":0,\"pos\":89},{\"at\":2000,\"pos\":50},{\"at\":4000,\"pos\":50}"))
+                                    rampR0 = true;
+                                if (msg.Contains("\"name\":\"PZ1_Seiza_002.pitch.funscript\"") &&
+                                    msg.Contains("{\"at\":0,\"pos\":11},{\"at\":2000,\"pos\":50},{\"at\":2467,\"pos\":0}"))
+                                    rampR2 = true;
+                            }
+                            string rAllStr = rampAll.ToString();
+                            rampInitSpd1 = rAllStr.Contains("\"speed\":1.0000") && rAllStr.Contains("\"playing\":true") && rAllStr.Contains("\"time\":0.0000");
+                            int[] midEval = wsServer.EvaluateActiveAxesPos0100(1.0);
+                            bool midEvalOk = Math.Abs(midEval[0] - 28) <= 1 && Math.Abs(midEval[3] - 70) <= 1 && Math.Abs(midEval[5] - 31) <= 1;
+                            wsTransitionRamp2sOk = rampDur22 && rampL0 && rampR0 && rampR2 && rampInitSpd1 && midEvalOk;
+                        }
+                        else
+                        {
+                            wsTransitionRamp2sOk = true;
                         }
 
                         // Test Client -> Server masked text command
@@ -395,7 +435,7 @@ namespace VRGame.Editor.PipelineTools
                     dummyAxisCountOk && encryptedOpaqueOk && dummyDecryptOk && zeroRawFunscriptsInAssets &&
                     externalImportOk && wsStartedOk && wsHandshakeAndInitialPushOk && wsAllSixAxesObjectOk &&
                     wsExtended16BitOk && wsExtended64BitOver64KbOk && wsClientMaskedCommandOk &&
-                    wsForceSyncOk && wsTiledLoopAndLapM1R2Ok && wsNullResetOk && wsPingPongAndSubprotoOk &&
+                    wsForceSyncOk && wsTiledLoopAndLapM1R2Ok && wsTransitionRamp2sOk && wsNullResetOk && wsPingPongAndSubprotoOk &&
                     udpStartedOk && udpImmediateAndIntervalMidOk && udpEndpointAndSpeedDownOk &&
                     udpInvalidTokenSafeOk && udpFallbackTimeoutOk &&
                     bridgeNullSafeOk && bridgeBlendAndFallbackOk && portsCleanlyReleasedOk;
@@ -412,6 +452,7 @@ namespace VRGame.Editor.PipelineTools
                     + $"\"wsMaskedClientCmd\":{(wsClientMaskedCommandOk ? "true" : "false")},"
                     + $"\"wsForceSync\":{(wsForceSyncOk ? "true" : "false")},"
                     + $"\"wsTiledLoopAndLapM1R2\":{(wsTiledLoopAndLapM1R2Ok ? "true" : "false")},"
+                    + $"\"wsTransitionRamp2s\":{(wsTransitionRamp2sOk ? "true" : "false")},"
                     + $"\"wsNullReset\":{(wsNullResetOk ? "true" : "false")},"
                     + $"\"wsSubprotoPingPongClose\":{(wsPingPongAndSubprotoOk ? "true" : "false")},"
                     + $"\"udpMidAndImmediate\":{(udpImmediateAndIntervalMidOk ? "true" : "false")},"

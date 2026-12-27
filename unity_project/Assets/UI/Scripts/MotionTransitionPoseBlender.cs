@@ -29,8 +29,8 @@ namespace VRGame.UI
         [SerializeField] private GPZOpenXRContactBridge targetGpz;
 
         [Header("Transition Timing")]
-        [Range(0.10f, 1.50f)]
-        [SerializeField] private float defaultBlendDurationSec = 0.45f;
+        [Range(0.10f, 5.00f)]
+        [SerializeField] private float defaultBlendDurationSec = 2.0f;
         [SerializeField] private bool blendPartnerModel = true;
 
         // Character bone snapshot
@@ -80,7 +80,7 @@ namespace VRGame.UI
 
         private bool _isBlending;
         private float _blendElapsedSec;
-        private float _blendDurationSec = 0.45f;
+        private float _blendDurationSec = 2.0f;
 
         public bool IsBlending => _isBlending;
         public bool HasPartnerSnapshot => _hasPartnerSnap;

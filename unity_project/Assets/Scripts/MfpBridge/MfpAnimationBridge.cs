@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using VRGame.UI;
 
 namespace VRProject.MfpBridge
 {
@@ -60,6 +61,7 @@ namespace VRProject.MfpBridge
         [SerializeField] private int animatorLayerIndex = 0;
         [SerializeField] private MfpOfsWebSocketServer webSocketServer;
         [SerializeField] private MfpTCodeUdpReceiver udpReceiver;
+        [SerializeField] private SettingsMenuController settingsMenuController;
 
         [Header("Outbound: Animator State -> EncryptedFunscriptPack")]
         [SerializeField] private List<StateFunscriptMapping> stateMappings = new List<StateFunscriptMapping>();
@@ -71,6 +73,8 @@ namespace VRProject.MfpBridge
         [SerializeField] private bool motionOutputEnabled = true;
         [Tooltip("Real-time delay offset in milliseconds (-200..+200 ms). -1ms sends motion 1ms earlier (past); +1ms sends motion 1ms later (future).")]
         [Range(-200, 200)] [SerializeField] private int delayOffsetMs = 0;
+        [Tooltip("Duration (seconds) to gently glide all 6 stroker axes from their current pose to the incoming motion's exact initial pose during motion switches.")]
+        [Range(0.25f, 5.00f)] [SerializeField] private float motionTransitionRampSec = 2.0f;
 
         [Header("Inbound: Transform Offset Target (Optional)")]
         [Tooltip("Target Transform driven by MFP 6-axis values when UDP reception is active.")]
@@ -116,8 +120,17 @@ namespace VRProject.MfpBridge
         private int _stateBaseLoopCycle;
         private int _activeLoopRepeats = 1;
         private int _activeLeadInLoops;
+        private double _activeTimelineOffsetSec;
         private bool _delayDirty;
         private bool _lastMotionOutputEnabled;
+        private bool _menuEventsBound;
+        private bool _waitingForTransitionTarget;
+        private int _transitionWaitFrames;
+        private float _pendingTransitionRampSec;
+        private bool _inTransitionRamp;
+        private bool _rampIsNeutralOnly;
+        private double _rampDurationSec;
+        private double _rampElapsedSec;
         private EncryptedFunscriptPack _activePack;
         private double _activeDurationSec;
         private double _lastValidSpeed = 1.0;
@@ -133,6 +146,7 @@ namespace VRProject.MfpBridge
         public bool MotionOutputEnabled => motionOutputEnabled;
         public int DelayOffsetMs => delayOffsetMs;
         public double LastSentTimeSec { get; private set; }
+        public bool IsInTransitionRamp => _inTransitionRamp;
 
         private void Awake()
         {
@@ -144,11 +158,15 @@ namespace VRProject.MfpBridge
         private void OnEnable()
         {
             ResolveComponentReferences();
+            BindMenuEvents();
             RebuildMappingLookup();
             CacheAnimatorFloatParameters();
             CaptureStaticBasePoseIfNeeded();
             _hasLastState = false;
             _activePack = null;
+            _inTransitionRamp = false;
+            _waitingForTransitionTarget = false;
+            _activeTimelineOffsetSec = 0.0;
             BlendWeight = 0f;
         }
 
@@ -164,6 +182,9 @@ namespace VRProject.MfpBridge
 
         private void OnDisable()
         {
+            UnbindMenuEvents();
+            _inTransitionRamp = false;
+            _waitingForTransitionTarget = false;
             if (!_basePoseCaptured || additiveOverAnimatedPose || targetTransform == null)
             {
                 BlendWeight = 0f;
@@ -297,8 +318,45 @@ namespace VRProject.MfpBridge
             return Math.Max(0.0, baseSec + delayClipOffsetSec);
         }
 
+        private void HandleMotionTransitionStarted(float durationSec)
+        {
+            _pendingTransitionRampSec = durationSec > 0.05f ? durationSec : motionTransitionRampSec;
+            _waitingForTransitionTarget = true;
+            _transitionWaitFrames = 0;
+        }
+
+        private void HandleMotionTransitionCompleted()
+        {
+            // If our ramp elapsed slightly behind SettingsMenuController, let StepOutboundSync hand off cleanly next frame.
+            if (_inTransitionRamp && _rampElapsedSec < _rampDurationSec)
+                _rampElapsedSec = _rampDurationSec;
+        }
+
+        private int[] SampleCurrentStrokerPos0100()
+        {
+            if (udpReceiver != null && udpReceiver.IsReceivingActive)
+            {
+                return new[]
+                {
+                    Mathf.Clamp(Mathf.RoundToInt(udpReceiver.L0 * 100f), 0, 100),
+                    Mathf.Clamp(Mathf.RoundToInt(udpReceiver.L1 * 100f), 0, 100),
+                    Mathf.Clamp(Mathf.RoundToInt(udpReceiver.L2 * 100f), 0, 100),
+                    Mathf.Clamp(Mathf.RoundToInt(udpReceiver.R0 * 100f), 0, 100),
+                    Mathf.Clamp(Mathf.RoundToInt(udpReceiver.R1 * 100f), 0, 100),
+                    Mathf.Clamp(Mathf.RoundToInt(udpReceiver.R2 * 100f), 0, 100)
+                };
+            }
+
+            if (webSocketServer != null && webSocketServer.HasActivePack)
+                return webSocketServer.EvaluateActiveAxesPos0100(LastSentTimeSec);
+
+            return new[] { 50, 50, 50, 50, 50, 50 };
+        }
+
         /// <summary>
         /// Outbound Unity -> MFP sync step. Completely safe when mappings are empty or packs are null.
+        /// Supports 2.0s synchronized motion-switch transitions where all 6 stroker axes glide smoothly
+        /// from their current position to the incoming motion's exact initial pose before starting.
         /// </summary>
         public void StepOutboundSync()
         {
@@ -314,19 +372,31 @@ namespace VRProject.MfpBridge
             // Gate outbound motion playback when Tab 3 動作開始 is OFF
             if (!motionOutputEnabled)
             {
-                if (_lastMotionOutputEnabled && _activePack != null)
+                if (_lastMotionOutputEnabled && webSocketServer.HasActivePack)
                 {
                     webSocketServer.ForceSync(LastSentTimeSec, Math.Max(0.01, _lastValidSpeed), isPlaying: false);
                     ForceSyncCount++;
                 }
                 _lastMotionOutputEnabled = false;
+                _inTransitionRamp = false;
+                _waitingForTransitionTarget = false;
                 return;
             }
 
             bool outputJustEnabled = !_lastMotionOutputEnabled;
             _lastMotionOutputEnabled = true;
 
-            AnimatorStateInfo st = targetAnimator.GetCurrentAnimatorStateInfo(animatorLayerIndex);
+            bool animInTrans = targetAnimator.IsInTransition(animatorLayerIndex);
+            AnimatorStateInfo st = animInTrans
+                ? targetAnimator.GetNextAnimatorStateInfo(animatorLayerIndex)
+                : targetAnimator.GetCurrentAnimatorStateInfo(animatorLayerIndex);
+
+            // Wait up to 2 frames after OnMotionTransitionStarted so Animator has populated GetNextAnimatorStateInfo
+            if (_waitingForTransitionTarget && !animInTrans && _hasLastState && st.fullPathHash == _lastFullPathHash && _transitionWaitFrames < 2)
+            {
+                _transitionWaitFrames++;
+                return;
+            }
 
             StateFunscriptMapping mapping = null;
             if (_mappingByHash.Count > 0)
@@ -339,95 +409,211 @@ namespace VRProject.MfpBridge
                 ? mapping.funscriptPack
                 : null;
 
-            bool stateChanged = outputJustEnabled || !_hasLastState || (st.fullPathHash != _lastFullPathHash) || (desiredPack != _activePack);
-
-            if (desiredPack == null)
-            {
-                // Unmapped state or null pack: safely stay in fallback with zero errors/exceptions.
-                if (_activePack != null)
-                {
-                    _activePack = null;
-                    _activeDurationSec = 0.0;
-                    webSocketServer.SetActivePack(null);
-                }
-                _hasLastState = true;
-                _lastFullPathHash = st.fullPathHash;
-                _lastNormalizedWrapped = Mathf.Repeat(st.normalizedTime, 1.0f);
-                _lastLoopCycle = Mathf.FloorToInt(st.normalizedTime);
-                return;
-            }
-
-            double effectiveSpeed = Math.Abs(targetAnimator.speed * st.speed * st.speedMultiplier);
-            bool isPlaying = targetAnimator.enabled && targetAnimator.gameObject.activeInHierarchy && effectiveSpeed > 0.001;
-            if (effectiveSpeed > 0.001)
-                _lastValidSpeed = effectiveSpeed;
-            double syncSpeed = Math.Max(0.01, _lastValidSpeed);
-            double clipDuration = ResolveUnscaledClipDuration(mapping, desiredPack, st, effectiveSpeed);
-            float normWrapped = Mathf.Repeat(st.normalizedTime, 1.0f);
-            int loopCycle = Mathf.FloorToInt(st.normalizedTime);
+            bool isExplicitTransition = _waitingForTransitionTarget;
+            bool stateChanged = outputJustEnabled || isExplicitTransition || !_hasLastState || (st.fullPathHash != _lastFullPathHash) || (desiredPack != _activePack);
 
             if (stateChanged)
             {
+                int[] curPos = SampleCurrentStrokerPos0100();
+                float rampSec = isExplicitTransition
+                    ? (_pendingTransitionRampSec > 0.05f ? _pendingTransitionRampSec : motionTransitionRampSec)
+                    : 0f;
+                bool useTransitionRamp = isExplicitTransition && rampSec > 0.05f;
+                _waitingForTransitionTarget = false;
+                _transitionWaitFrames = 0;
+
+                if (desiredPack == null)
+                {
+                    _activePack = null;
+                    _activeDurationSec = 0.0;
+                    _activeTimelineOffsetSec = 0.0;
+
+                    if (useTransitionRamp && webSocketServer.HasActivePack)
+                    {
+                        // Gently glide stroker back to 50% neutral over 2.0s instead of snapping when leaving a mapped motion
+                        webSocketServer.SetNeutralRampPack("neutral_idle", rampSec, curPos);
+                        _inTransitionRamp = true;
+                        _rampIsNeutralOnly = true;
+                        _rampDurationSec = rampSec;
+                        _rampElapsedSec = 0.0;
+                        LastSentTimeSec = 0.0;
+                        ForceSyncCount++;
+                    }
+                    else
+                    {
+                        _inTransitionRamp = false;
+                        _rampIsNeutralOnly = false;
+                        webSocketServer.SetActivePack(null);
+                    }
+
+                    _hasLastState = true;
+                    _lastFullPathHash = st.fullPathHash;
+                    _lastNormalizedWrapped = Mathf.Repeat(st.normalizedTime, 1.0f);
+                    _lastLoopCycle = Mathf.FloorToInt(st.normalizedTime);
+                    return;
+                }
+
+                double effectiveSpeed = Math.Abs(targetAnimator.speed * st.speed * st.speedMultiplier);
+                bool isPlaying = targetAnimator.enabled && targetAnimator.gameObject.activeInHierarchy && effectiveSpeed > 0.001;
+                if (effectiveSpeed > 0.001)
+                    _lastValidSpeed = effectiveSpeed;
+                double syncSpeed = Math.Max(0.01, _lastValidSpeed);
+                double clipDuration = ResolveUnscaledClipDuration(mapping, desiredPack, st, effectiveSpeed);
+                float normWrapped = Mathf.Repeat(st.normalizedTime, 1.0f);
+                int loopCycle = Mathf.FloorToInt(st.normalizedTime);
+
                 _activePack = desiredPack;
                 _activeDurationSec = clipDuration;
                 int requestedRepeats = Mathf.Clamp(virtualLoopRepeats, 1, 1200);
                 _stateBaseLoopCycle = loopCycle;
-                _activeLeadInLoops = requestedRepeats > 4 ? Mathf.Clamp(monotonicLeadInLoops, 0, Math.Max(0, requestedRepeats / 4)) : 0;
 
-                double currentTimeSec = ComputeDelayedScriptTimeSec(normWrapped, clipDuration, syncSpeed, _activeLeadInLoops, delayOffsetMs);
-                LastSentTimeSec = currentTimeSec;
-                webSocketServer.SetActivePack(
-                    desiredPack,
-                    (float)clipDuration,
-                    loopRepeats: requestedRepeats,
-                    initialTimeSec: currentTimeSec,
-                    initialSpeed: syncSpeed,
-                    initialPlaying: isPlaying);
-                _activeLoopRepeats = Math.Max(1, webSocketServer.ActiveLoopRepeats);
-                if (_activeLeadInLoops >= _activeLoopRepeats - 1)
+                if (useTransitionRamp)
                 {
+                    // Synchronized 2.0s ramp: all 6 axes glide from curPos (t=0ms) to incoming initial pose (t=2000ms)
+                    // at speed=1.0 while Milltina blends to normalizedTime=0, then seamlessly enter Motion B at t=2000ms!
+                    _inTransitionRamp = true;
+                    _rampIsNeutralOnly = false;
+                    _rampDurationSec = rampSec;
+                    _rampElapsedSec = 0.0;
                     _activeLeadInLoops = 0;
-                    currentTimeSec = ComputeDelayedScriptTimeSec(normWrapped, clipDuration, syncSpeed, 0, delayOffsetMs);
-                    LastSentTimeSec = currentTimeSec;
-                    webSocketServer.ForceSync(currentTimeSec, syncSpeed, isPlaying);
-                }
-                _delayDirty = false;
-                ForceSyncCount++;
-            }
-            else
-            {
-                double unwrappedLoops = st.normalizedTime - _stateBaseLoopCycle;
-                bool needsHorizonWrap = (unwrappedLoops + _activeLeadInLoops) < 0.0 ||
-                                        (unwrappedLoops + _activeLeadInLoops) >= (_activeLoopRepeats - 1);
-                if (needsHorizonWrap)
-                {
-                    _stateBaseLoopCycle = loopCycle;
-                    double currentTimeSec = ComputeDelayedScriptTimeSec(normWrapped, clipDuration, syncSpeed, _activeLeadInLoops, delayOffsetMs);
-                    LastSentTimeSec = currentTimeSec;
-                    webSocketServer.ForceSync(currentTimeSec, syncSpeed, isPlaying);
+                    _activeTimelineOffsetSec = rampSec;
+                    LastSentTimeSec = 0.0;
+
+                    webSocketServer.SetActivePack(
+                        desiredPack,
+                        (float)clipDuration,
+                        loopRepeats: requestedRepeats,
+                        initialTimeSec: 0.0,
+                        initialSpeed: 1.0,
+                        initialPlaying: true,
+                        rampDurationSec: rampSec,
+                        rampStartPos0100: curPos);
+                    _activeLoopRepeats = Math.Max(1, webSocketServer.ActiveLoopRepeats);
                     _delayDirty = false;
                     ForceSyncCount++;
                 }
                 else
                 {
-                    double currentTimeSec = ComputeDelayedScriptTimeSec(unwrappedLoops, clipDuration, syncSpeed, _activeLeadInLoops, delayOffsetMs);
+                    _inTransitionRamp = false;
+                    _rampIsNeutralOnly = false;
+                    _activeTimelineOffsetSec = 0.0;
+                    _activeLeadInLoops = requestedRepeats > 4 ? Mathf.Clamp(monotonicLeadInLoops, 0, Math.Max(0, requestedRepeats / 4)) : 0;
+
+                    double currentTimeSec = ComputeDelayedScriptTimeSec(normWrapped, clipDuration, syncSpeed, _activeLeadInLoops, delayOffsetMs);
                     LastSentTimeSec = currentTimeSec;
-                    if (_delayDirty)
+                    webSocketServer.SetActivePack(
+                        desiredPack,
+                        (float)clipDuration,
+                        loopRepeats: requestedRepeats,
+                        initialTimeSec: currentTimeSec,
+                        initialSpeed: syncSpeed,
+                        initialPlaying: isPlaying);
+                    _activeLoopRepeats = Math.Max(1, webSocketServer.ActiveLoopRepeats);
+                    if (_activeLeadInLoops >= _activeLoopRepeats - 1)
                     {
-                        webSocketServer.PushTimeUpdateImmediate(currentTimeSec, syncSpeed, isPlaying);
-                        _delayDirty = false;
+                        _activeLeadInLoops = 0;
+                        currentTimeSec = ComputeDelayedScriptTimeSec(normWrapped, clipDuration, syncSpeed, 0, delayOffsetMs);
+                        LastSentTimeSec = currentTimeSec;
+                        webSocketServer.ForceSync(currentTimeSec, syncSpeed, isPlaying);
                     }
-                    else
-                    {
-                        webSocketServer.UpdatePlaybackState(currentTimeSec, syncSpeed, isPlaying);
-                    }
+                    _delayDirty = false;
+                    ForceSyncCount++;
+                }
+
+                _hasLastState = true;
+                _lastFullPathHash = st.fullPathHash;
+                _lastNormalizedWrapped = normWrapped;
+                _lastLoopCycle = loopCycle;
+                return;
+            }
+
+            // Advance active 2.0s transition ramp until both ramp duration and SettingsMenuController hold complete
+            if (_inTransitionRamp)
+            {
+                _rampElapsedSec += Mathf.Max(0f, Time.deltaTime);
+                bool menuStillHolding = settingsMenuController != null && settingsMenuController.IsMotionTransitionHoldActive;
+                bool rampDone = _rampElapsedSec >= _rampDurationSec && !menuStillHolding;
+
+                if (!rampDone)
+                {
+                    double tRamp = Math.Min(_rampElapsedSec, _rampDurationSec);
+                    LastSentTimeSec = tRamp;
+                    webSocketServer.UpdatePlaybackState(tRamp, speed: 1.0, isPlaying: true);
+                    return;
+                }
+
+                _inTransitionRamp = false;
+                if (_rampIsNeutralOnly || _activePack == null)
+                {
+                    _rampIsNeutralOnly = false;
+                    LastSentTimeSec = _rampDurationSec;
+                    webSocketServer.ForceSync(_rampDurationSec, speed: 1.0, isPlaying: false);
+                    return;
+                }
+
+                // Handoff at exact t = rampDurationSec (incoming motion normalizedTime == 0.0) -> ZERO jump!
+                AnimatorStateInfo liveSt = targetAnimator.GetCurrentAnimatorStateInfo(animatorLayerIndex);
+                double handoffSpeed = Math.Abs(targetAnimator.speed * liveSt.speed * liveSt.speedMultiplier);
+                bool handoffPlaying = targetAnimator.enabled && targetAnimator.gameObject.activeInHierarchy && handoffSpeed > 0.001;
+                if (handoffSpeed > 0.001)
+                    _lastValidSpeed = handoffSpeed;
+                double syncSpd = Math.Max(0.01, _lastValidSpeed);
+                _stateBaseLoopCycle = Mathf.FloorToInt(liveSt.normalizedTime);
+                double unwrap0 = Math.Max(0.0, liveSt.normalizedTime - _stateBaseLoopCycle);
+                double handoffTimeSec = Math.Max(0.0, _activeTimelineOffsetSec + ComputeDelayedScriptTimeSec(unwrap0, _activeDurationSec, syncSpd, 0, delayOffsetMs));
+                LastSentTimeSec = handoffTimeSec;
+                webSocketServer.PushTimeUpdateImmediate(handoffTimeSec, syncSpd, handoffPlaying);
+                _delayDirty = false;
+                _lastFullPathHash = liveSt.fullPathHash;
+                _lastNormalizedWrapped = Mathf.Repeat(liveSt.normalizedTime, 1.0f);
+                _lastLoopCycle = _stateBaseLoopCycle;
+                return;
+            }
+
+            if (_activePack == null)
+                return;
+
+            // Steady-state monotonic tracking
+            double steadyEffSpeed = Math.Abs(targetAnimator.speed * st.speed * st.speedMultiplier);
+            bool steadyPlaying = targetAnimator.enabled && targetAnimator.gameObject.activeInHierarchy && steadyEffSpeed > 0.001;
+            if (steadyEffSpeed > 0.001)
+                _lastValidSpeed = steadyEffSpeed;
+            double steadySyncSpeed = Math.Max(0.01, _lastValidSpeed);
+            double steadyClipDur = ResolveUnscaledClipDuration(mapping, _activePack, st, steadyEffSpeed);
+            float steadyNormWrapped = Mathf.Repeat(st.normalizedTime, 1.0f);
+            int steadyLoopCycle = Mathf.FloorToInt(st.normalizedTime);
+
+            double unwrappedLoops = st.normalizedTime - _stateBaseLoopCycle;
+            bool needsHorizonWrap = (unwrappedLoops + _activeLeadInLoops) < 0.0 ||
+                                    (unwrappedLoops + _activeLeadInLoops) >= (_activeLoopRepeats - 1);
+            if (needsHorizonWrap)
+            {
+                _stateBaseLoopCycle = steadyLoopCycle;
+                double currentTimeSec = Math.Max(0.0, _activeTimelineOffsetSec + ComputeDelayedScriptTimeSec(steadyNormWrapped, steadyClipDur, steadySyncSpeed, _activeLeadInLoops, delayOffsetMs));
+                LastSentTimeSec = currentTimeSec;
+                webSocketServer.ForceSync(currentTimeSec, steadySyncSpeed, steadyPlaying);
+                _delayDirty = false;
+                ForceSyncCount++;
+            }
+            else
+            {
+                double currentTimeSec = Math.Max(0.0, _activeTimelineOffsetSec + ComputeDelayedScriptTimeSec(unwrappedLoops, steadyClipDur, steadySyncSpeed, _activeLeadInLoops, delayOffsetMs));
+                LastSentTimeSec = currentTimeSec;
+                if (_delayDirty)
+                {
+                    webSocketServer.PushTimeUpdateImmediate(currentTimeSec, steadySyncSpeed, steadyPlaying);
+                    _delayDirty = false;
+                }
+                else
+                {
+                    webSocketServer.UpdatePlaybackState(currentTimeSec, steadySyncSpeed, steadyPlaying);
                 }
             }
 
             _hasLastState = true;
             _lastFullPathHash = st.fullPathHash;
-            _lastNormalizedWrapped = normWrapped;
-            _lastLoopCycle = loopCycle;
+            _lastNormalizedWrapped = steadyNormWrapped;
+            _lastLoopCycle = steadyLoopCycle;
         }
 
         /// <summary>
@@ -543,6 +729,26 @@ namespace VRProject.MfpBridge
                 webSocketServer = GetComponent<MfpOfsWebSocketServer>() ?? FindFirstObjectByType<MfpOfsWebSocketServer>(FindObjectsInactive.Include);
             if (udpReceiver == null)
                 udpReceiver = GetComponent<MfpTCodeUdpReceiver>() ?? FindFirstObjectByType<MfpTCodeUdpReceiver>(FindObjectsInactive.Include);
+            if (settingsMenuController == null)
+                settingsMenuController = FindFirstObjectByType<SettingsMenuController>(FindObjectsInactive.Include);
+        }
+
+        private void BindMenuEvents()
+        {
+            if (_menuEventsBound || settingsMenuController == null)
+                return;
+            settingsMenuController.OnMotionTransitionStarted += HandleMotionTransitionStarted;
+            settingsMenuController.OnMotionTransitionCompleted += HandleMotionTransitionCompleted;
+            _menuEventsBound = true;
+        }
+
+        private void UnbindMenuEvents()
+        {
+            if (!_menuEventsBound || settingsMenuController == null)
+                return;
+            settingsMenuController.OnMotionTransitionStarted -= HandleMotionTransitionStarted;
+            settingsMenuController.OnMotionTransitionCompleted -= HandleMotionTransitionCompleted;
+            _menuEventsBound = false;
         }
 
         private void CaptureStaticBasePoseIfNeeded()

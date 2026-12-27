@@ -56,7 +56,7 @@ namespace VRGame.UI
         [SerializeField] private bool autoBindTargetInScene = true;
 
         [Header("Transition Feel")]
-        [Range(0.10f, 1.50f)] [SerializeField] private float sameSceneMotionBlendSec = 0.45f;
+        [Range(0.10f, 5.00f)] [SerializeField] private float sameSceneMotionBlendSec = 2.0f;
         [SerializeField] private bool useBlackoutOnSceneSwitch = true;
 
         [Header("Animator Parameter Names")]
@@ -101,6 +101,9 @@ namespace VRGame.UI
         private bool _isApplyingSavedState;
         private bool _isApplyingSequenceBpm;
         private int _pendingBlackoutSceneIndex = -1;
+        private bool _isMotionTransitionHoldActive;
+        private float _motionTransitionHoldRemainingSec;
+        private bool _motionTransitionInitialPoseSnapped;
         private Kneel02PartnerController _cachedKneel02Ctrl;
         private bool _autoTransitionControlLocked;
         private bool _sequenceControlLocked;
@@ -124,6 +127,8 @@ namespace VRGame.UI
         public PartnerEyeViewpointController EyeViewpoint => eyeViewpoint;
         public MotionTransitionPoseBlender MotionPoseBlender => motionPoseBlender;
         public bool UseBlackoutOnSceneSwitch => useBlackoutOnSceneSwitch;
+        public bool IsMotionTransitionHoldActive => _isMotionTransitionHoldActive;
+        public float SameSceneMotionBlendSec => sameSceneMotionBlendSec;
 
         public event Action<int> OnTabChanged;
         public event Action<int, SettingsUiSceneCatalog.SceneEntry> OnSceneChanged;
@@ -131,6 +136,10 @@ namespace VRGame.UI
         /// <summary>Fired when a motion slot is explicitly chosen (isAutoTransition=false for manual click, true for Tab 1 AutoTransition).</summary>
         public event Action<int, SettingsUiSceneCatalog.MotionEntry, bool> OnMotionSelectionTriggered;
         public event Action<float, float> OnBpmAndSpeedChanged;
+        /// <summary>Fired right when a smooth same-scene motion transition starts (arg = durationSec, e.g. 2.0s).</summary>
+        public event Action<float> OnMotionTransitionStarted;
+        /// <summary>Fired when the smooth motion transition finishes and the incoming motion resumes from normalizedTime=0.</summary>
+        public event Action OnMotionTransitionCompleted;
 
         private void Awake()
         {
@@ -146,9 +155,44 @@ namespace VRGame.UI
             InitializeState();
         }
 
+        private void Update()
+        {
+            if (!_isMotionTransitionHoldActive)
+                return;
+
+            if (targetAnimator != null && targetAnimator.runtimeAnimatorController != null)
+            {
+                targetAnimator.SetFloat(_motionSpeedHash, 0f);
+                if (!_motionTransitionInitialPoseSnapped && !targetAnimator.IsInTransition(0))
+                {
+                    AnimatorStateInfo cur = targetAnimator.GetCurrentAnimatorStateInfo(0);
+                    targetAnimator.Play(cur.fullPathHash, 0, 0f);
+                    _motionTransitionInitialPoseSnapped = true;
+                }
+            }
+
+            _motionTransitionHoldRemainingSec -= Time.deltaTime;
+            bool blenderDone = motionPoseBlender != null && !motionPoseBlender.IsBlending;
+            if (_motionTransitionHoldRemainingSec <= 0f || blenderDone)
+            {
+                _isMotionTransitionHoldActive = false;
+                _motionTransitionHoldRemainingSec = 0f;
+                if (targetAnimator != null && targetAnimator.runtimeAnimatorController != null && !targetAnimator.IsInTransition(0))
+                {
+                    AnimatorStateInfo cur = targetAnimator.GetCurrentAnimatorStateInfo(0);
+                    targetAnimator.Play(cur.fullPathHash, 0, 0f);
+                }
+                ApplyCurrentSpeedToAnimator();
+                OnMotionTransitionCompleted?.Invoke();
+            }
+        }
+
         private void OnDisable()
         {
             _pendingBlackoutSceneIndex = -1;
+            _isMotionTransitionHoldActive = false;
+            _motionTransitionHoldRemainingSec = 0f;
+            _motionTransitionInitialPoseSnapped = false;
         }
 
         private void OnDestroy()
@@ -376,6 +420,9 @@ namespace VRGame.UI
         private void ApplySceneSelectionImmediate(int targetScene, bool applyDefaultMotion)
         {
             _pendingBlackoutSceneIndex = -1;
+            _isMotionTransitionHoldActive = false;
+            _motionTransitionHoldRemainingSec = 0f;
+            _motionTransitionInitialPoseSnapped = false;
             ResolveKneel02Controller()?.CancelWithdrawTransition();
 
             ActiveSceneIndex = Mathf.Clamp(targetScene, 0, catalog.scenes.Length - 1);
@@ -389,7 +436,8 @@ namespace VRGame.UI
 
             if (applyDefaultMotion)
             {
-                ApplyMotionSelectionImmediate(0, smoothBlend: false);
+                bool useInitialHold = Application.isPlaying && !_isInitializing;
+                ApplyMotionSelectionImmediate(0, smoothBlend: useInitialHold, forceBlend: useInitialHold);
             }
             else
             {
@@ -546,9 +594,24 @@ namespace VRGame.UI
             int targetSlot = Mathf.Clamp(motionSlotIndex, 0, scene.motions.Length - 1);
             bool isDifferentMotion = forceBlend || targetSlot != ActiveMotionSlotIndex;
 
-            // Smooth S-curve post-IK blend across same-scene motion switches (zero snap, zero state bleed!)
+            // Smooth S-curve post-IK blend across same-scene motion switches (2.0s default):
+            // hold incoming motion frozen at normalizedTime=0 while blending character/partner poses
+            // so the next motion always starts cleanly from its exact initial pose!
             if (smoothBlend && isDifferentMotion && motionPoseBlender != null)
-                motionPoseBlender.BeginSmoothBlend(customBlendSec > 0.02f ? customBlendSec : sameSceneMotionBlendSec);
+            {
+                float blendSec = customBlendSec > 0.02f ? customBlendSec : sameSceneMotionBlendSec;
+                motionPoseBlender.BeginSmoothBlend(blendSec);
+                _isMotionTransitionHoldActive = true;
+                _motionTransitionHoldRemainingSec = blendSec;
+                _motionTransitionInitialPoseSnapped = false;
+                OnMotionTransitionStarted?.Invoke(blendSec);
+            }
+            else if (!smoothBlend)
+            {
+                _isMotionTransitionHoldActive = false;
+                _motionTransitionHoldRemainingSec = 0f;
+                _motionTransitionInitialPoseSnapped = false;
+            }
 
             ActiveMotionSlotIndex = targetSlot;
             RefreshMotionSelectionVisuals(scene.motions.Length);
@@ -645,7 +708,10 @@ namespace VRGame.UI
                 : Mathf.Max(0f, bpm / 70f);
 
             if (targetAnimator != null && targetAnimator.runtimeAnimatorController != null)
-                targetAnimator.SetFloat(_motionSpeedHash, CurrentMotionSpeed);
+            {
+                float appliedSpeed = _isMotionTransitionHoldActive ? 0f : CurrentMotionSpeed;
+                targetAnimator.SetFloat(_motionSpeedHash, appliedSpeed);
+            }
         }
 
         /// <summary>
@@ -654,6 +720,9 @@ namespace VRGame.UI
         /// </summary>
         public void ReapplyCurrentStateAfterRebind()
         {
+            _isMotionTransitionHoldActive = false;
+            _motionTransitionHoldRemainingSec = 0f;
+            _motionTransitionInitialPoseSnapped = false;
             if (motionPoseBlender != null)
                 motionPoseBlender.CancelBlend();
             ResolveKneel02Controller()?.CancelWithdrawTransition();

@@ -895,6 +895,7 @@ MonoBehaviour:
   animatorLayerIndex: 0
   webSocketServer: {fileID: 361586370}
   udpReceiver: {fileID: 361586369}
+  settingsMenuController: {fileID: 1797744636}
   stateMappings:
   - stateName: PZ1_Seiza_001
     funscriptPack: {fileID: 11400000, guid: a09432a95c8e7054d870d0c5cefe9165, type: 2}
@@ -906,6 +907,7 @@ MonoBehaviour:
   monotonicLeadInLoops: 2
   motionOutputEnabled: 0
   delayOffsetMs: 0
+  motionTransitionRampSec: 2
   targetTransform: {fileID: 0}
   additiveOverAnimatedPose: 1
   strokeAmplitudeMeters: 0.05
@@ -9239,7 +9241,7 @@ MonoBehaviour:
   targetAnimator: {fileID: 2056728240}
   targetSoftBody: {fileID: 2056728238}
   targetGpz: {fileID: 2056728239}
-  defaultBlendDurationSec: 0.45
+  defaultBlendDurationSec: 2
   blendPartnerModel: 1
 --- !u!1 &2060333735
 GameObject:

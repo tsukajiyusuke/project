@@ -237,11 +237,15 @@ namespace VRGame.Editor.PipelineTools
             discoveredPacks.Sort((a, b) => string.CompareOrdinal(a.stateName, b.stateName));
 
             // Wire MfpAnimationBridge cleanly (targetTransform=null so character animation stays untouched)
+            SettingsMenuController menuCtrl = UnityEngine.Object.FindFirstObjectByType<SettingsMenuController>(FindObjectsInactive.Include);
             var brSo = new SerializedObject(bridge);
             brSo.FindProperty("targetAnimator").objectReferenceValue = targetAnimator;
             brSo.FindProperty("animatorLayerIndex").intValue = 0;
             brSo.FindProperty("webSocketServer").objectReferenceValue = wsServer;
             brSo.FindProperty("udpReceiver").objectReferenceValue = udpReceiver;
+            SerializedProperty menuProp = brSo.FindProperty("settingsMenuController");
+            if (menuProp != null)
+                menuProp.objectReferenceValue = menuCtrl;
             brSo.FindProperty("targetTransform").objectReferenceValue = null;
             brSo.FindProperty("writeAnimatorParameters").boolValue = false;
             SerializedProperty repeatsProp = brSo.FindProperty("virtualLoopRepeats");
@@ -256,6 +260,9 @@ namespace VRGame.Editor.PipelineTools
             SerializedProperty delayProp = brSo.FindProperty("delayOffsetMs");
             if (delayProp != null)
                 delayProp.intValue = 0;
+            SerializedProperty rampProp = brSo.FindProperty("motionTransitionRampSec");
+            if (rampProp != null)
+                rampProp.floatValue = 2.0f;
 
             SerializedProperty mappingsProp = brSo.FindProperty("stateMappings");
             mappingsProp.arraySize = discoveredPacks.Count;
@@ -269,6 +276,25 @@ namespace VRGame.Editor.PipelineTools
             brSo.ApplyModifiedPropertiesWithoutUndo();
             EditorUtility.SetDirty(bridge);
             EditorUtility.SetDirty(rigGo);
+
+            // Ensure 2.0s motion transition duration is synced on MotionTransitionPoseBlender & SettingsMenuController
+            MotionTransitionPoseBlender poseBlender = UnityEngine.Object.FindFirstObjectByType<MotionTransitionPoseBlender>(FindObjectsInactive.Include);
+            if (poseBlender != null)
+            {
+                var pbSo = new SerializedObject(poseBlender);
+                SerializedProperty pbDur = pbSo.FindProperty("defaultBlendDurationSec");
+                if (pbDur != null) pbDur.floatValue = 2.0f;
+                pbSo.ApplyModifiedPropertiesWithoutUndo();
+                EditorUtility.SetDirty(poseBlender);
+            }
+            if (menuCtrl != null)
+            {
+                var mcSo = new SerializedObject(menuCtrl);
+                SerializedProperty mcDur = mcSo.FindProperty("sameSceneMotionBlendSec");
+                if (mcDur != null) mcDur.floatValue = 2.0f;
+                mcSo.ApplyModifiedPropertiesWithoutUndo();
+                EditorUtility.SetDirty(menuCtrl);
+            }
 
             // Bind Tab 3 AdvancedSettingsController (詳細設定 -> 連動機器) directly to MfpBridgeRig
             AdvancedSettingsController advCtrl = UnityEngine.Object.FindFirstObjectByType<AdvancedSettingsController>(FindObjectsInactive.Include);

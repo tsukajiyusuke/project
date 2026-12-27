@@ -86,6 +86,7 @@ namespace VRProject.MfpBridge
         private double _activeDurationSec;
         private int _activeLoopRepeats = 1;
         private readonly Dictionary<MfpAxis, string> _activeAxesJson = new Dictionary<MfpAxis, string>(MfpAxisUtility.AxisCount);
+        private readonly Dictionary<MfpAxis, List<(long atMs, int pos)>> _activeAxesKeyframes = new Dictionary<MfpAxis, List<(long atMs, int pos)>>(MfpAxisUtility.AxisCount);
         private double _lastTimeSec;
         private double _lastSpeed = 1.0;
         private bool _lastPlaying;
@@ -229,10 +230,10 @@ namespace VRProject.MfpBridge
 
         /// <summary>
         /// Decrypts the given EncryptedFunscriptPack strictly in memory and broadcasts all present axes
-        /// (plus funscript_remove for absent axes) to all connected MultiFunPlayer clients.
-        /// When loopRepeats &gt; 1, tiles each axis's periodic actions seamlessly in memory so MFP plays
-        /// continuously along a monotonic timeline without triggering SyncOnSeek every loop wrap.
-        /// Passing null safely resets media/scripts on MFP without logging errors.
+        /// (plus 50% neutral-lock or funscript_remove for absent axes) to all connected MultiFunPlayer clients.
+        /// When rampDurationSec &gt; 0 and rampStartPos0100 != null, prepends a smooth ramp from each axis's
+        /// current position (t=0ms) to the incoming motion's exact initial position (t=rampMs) followed by
+        /// seamless tiled repetitions, so the stroker glides gently to the new initial pose with zero jerk.
         /// </summary>
         public void SetActivePack(
             EncryptedFunscriptPack pack,
@@ -240,10 +241,13 @@ namespace VRProject.MfpBridge
             int loopRepeats = 1,
             double initialTimeSec = -1.0,
             double initialSpeed = -1.0,
-            bool? initialPlaying = null)
+            bool? initialPlaying = null,
+            float rampDurationSec = 0f,
+            int[] rampStartPos0100 = null)
         {
             List<string> outgoingEvents;
             int safeRepeats = Mathf.Clamp(loopRepeats, 1, 1200);
+            double safeRampSec = rampDurationSec > 0.01f ? rampDurationSec : 0.0;
 
             lock (_stateLock)
             {
@@ -255,6 +259,7 @@ namespace VRProject.MfpBridge
                     _activeDurationSec = 0.0;
                     _activeLoopRepeats = 1;
                     _activeAxesJson.Clear();
+                    _activeAxesKeyframes.Clear();
                     _lastPlaying = false;
                     _hasSentPlaybackState = false;
 
@@ -292,16 +297,35 @@ namespace VRProject.MfpBridge
                             effectiveRepeats = cap;
                     }
 
+                    double totalDurationSec = safeRampSec + singleLoopDuration * effectiveRepeats;
                     _hasActivePack = decrypted.Count > 0;
                     _activeMediaId = newMediaId;
                     _activeLoopRepeats = effectiveRepeats;
-                    _activeDurationSec = Math.Max(0.0, singleLoopDuration * effectiveRepeats);
+                    _activeDurationSec = Math.Max(0.0, totalDurationSec);
                     _activeAxesJson.Clear();
-                    foreach (var kv in decrypted)
+                    _activeAxesKeyframes.Clear();
+
+                    for (int i = 0; i < MfpAxisUtility.AllAxes.Length; i++)
                     {
-                        _activeAxesJson[kv.Key] = effectiveRepeats > 1
-                            ? TileFunscriptJsonInMemory(kv.Value, singleLoopDuration, effectiveRepeats)
-                            : kv.Value;
+                        MfpAxis axis = MfpAxisUtility.AllAxes[i];
+                        int startPos = (rampStartPos0100 != null && i < rampStartPos0100.Length)
+                            ? Mathf.Clamp(rampStartPos0100[i], 0, 100)
+                            : 50;
+
+                        if (decrypted.TryGetValue(axis, out string rawJson) && !string.IsNullOrWhiteSpace(rawJson))
+                        {
+                            string finalJson = (effectiveRepeats > 1 || safeRampSec > 0.001)
+                                ? TileFunscriptWithRampInMemory(rawJson, singleLoopDuration, effectiveRepeats, safeRampSec, startPos, out List<(long atMs, int pos)> kfs)
+                                : ParseAndPassThrough(rawJson, out kfs);
+                            _activeAxesJson[axis] = finalJson;
+                            _activeAxesKeyframes[axis] = kfs;
+                        }
+                        else if (lockUnusedAxesAtNeutral)
+                        {
+                            string holdJson = BuildNeutralRampAndHoldFunscriptJson(totalDurationSec, safeRampSec, startPos, stepMs: 2000, out List<(long atMs, int pos)> kfs);
+                            _activeAxesJson[axis] = holdJson;
+                            _activeAxesKeyframes[axis] = kfs;
+                        }
                     }
 
                     if (initialTimeSec >= 0.0)
@@ -318,6 +342,71 @@ namespace VRProject.MfpBridge
             }
 
             BroadcastTextBatch(outgoingEvents);
+        }
+
+        /// <summary>
+        /// Streams a smooth 6-axis ramp from rampStartPos0100 back to 50% neutral over rampDurationSec
+        /// (used when switching to an unmapped motion so the stroker glides gently to neutral instead of snapping).
+        /// </summary>
+        public void SetNeutralRampPack(
+            string mediaId,
+            float rampDurationSec,
+            int[] rampStartPos0100)
+        {
+            double safeRamp = Math.Max(0.25, rampDurationSec);
+            List<string> outgoingEvents;
+            lock (_stateLock)
+            {
+                _hasActivePack = true;
+                _activeMediaId = MfpAxisUtility.SanitizeMediaStem(string.IsNullOrWhiteSpace(mediaId) ? "neutral_transition" : mediaId);
+                _activeLoopRepeats = 1;
+                _activeDurationSec = safeRamp + 2.0;
+                _activeAxesJson.Clear();
+                _activeAxesKeyframes.Clear();
+
+                for (int i = 0; i < MfpAxisUtility.AllAxes.Length; i++)
+                {
+                    MfpAxis axis = MfpAxisUtility.AllAxes[i];
+                    int startPos = (rampStartPos0100 != null && i < rampStartPos0100.Length)
+                        ? Mathf.Clamp(rampStartPos0100[i], 0, 100)
+                        : 50;
+                    string json = BuildNeutralRampAndHoldFunscriptJson(_activeDurationSec, safeRamp, startPos, stepMs: 2000, out List<(long atMs, int pos)> kfs);
+                    _activeAxesJson[axis] = json;
+                    _activeAxesKeyframes[axis] = kfs;
+                }
+
+                _lastTimeSec = 0.0;
+                _lastSpeed = 1.0;
+                _lastPlaying = true;
+                _lastTimeBroadcastTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+                _hasSentPlaybackState = true;
+                outgoingEvents = BuildFullStateEventBatchLocked(includeProjectReset: true);
+            }
+
+            BroadcastTextBatch(outgoingEvents);
+        }
+
+        /// <summary>
+        /// Evaluates the exact current 6-axis positions (0..100) on the active streamed Funscripts at timeSec
+        /// so any motion switch (even interrupting mid-ramp!) begins seamlessly from the stroker's live position.
+        /// </summary>
+        public int[] EvaluateActiveAxesPos0100(double timeSec)
+        {
+            int[] result = { 50, 50, 50, 50, 50, 50 };
+            long queryMs = Math.Max(0L, (long)Math.Round(Math.Max(0.0, timeSec) * 1000.0));
+            lock (_stateLock)
+            {
+                if (!_hasActivePack)
+                    return result;
+
+                for (int i = 0; i < MfpAxisUtility.AllAxes.Length; i++)
+                {
+                    MfpAxis axis = MfpAxisUtility.AllAxes[i];
+                    if (_activeAxesKeyframes.TryGetValue(axis, out List<(long atMs, int pos)> kfs) && kfs != null && kfs.Count > 0)
+                        result[i] = EvaluateKeyframesAtMs(kfs, queryMs);
+                }
+            }
+            return result;
         }
 
         /// <summary>
@@ -1202,45 +1291,175 @@ namespace VRProject.MfpBridge
         /// </summary>
         public static string TileFunscriptJsonInMemory(string singleLoopJson, double loopDurationSec, int repeatCount)
         {
-            if (string.IsNullOrWhiteSpace(singleLoopJson) || repeatCount <= 1 || loopDurationSec <= 0.001)
+            return TileFunscriptWithRampInMemory(singleLoopJson, loopDurationSec, repeatCount, rampDurationSec: 0.0, rampStartPos: 50, out _);
+        }
+
+        /// <summary>
+        /// Prepends an optional smooth ramp (0ms = rampStartPos -> rampMs = incoming initial pos)
+        /// and tiles the single-loop Funscript across repeatCount seamless loops strictly in memory.
+        /// </summary>
+        public static string TileFunscriptWithRampInMemory(
+            string singleLoopJson,
+            double loopDurationSec,
+            int repeatCount,
+            double rampDurationSec,
+            int rampStartPos,
+            out List<(long atMs, int pos)> emittedKeyframes)
+        {
+            var kfsList = new List<(long atMs, int pos)>(64);
+            emittedKeyframes = kfsList;
+            if (string.IsNullOrWhiteSpace(singleLoopJson))
                 return singleLoopJson;
 
             var parsed = ParseFunscriptActions(singleLoopJson);
             if (parsed.Count == 0)
                 return singleLoopJson;
 
-            long periodMs = (long)Math.Round(loopDurationSec * 1000.0);
-            if (periodMs <= 0)
-                return singleLoopJson;
+            int safeRepeats = Math.Max(1, repeatCount);
+            long periodMs = Math.Max(1L, (long)Math.Round(Math.Max(0.001, loopDurationSec) * 1000.0));
+            long rampMs = rampDurationSec > 0.001 ? Math.Max(10L, (long)Math.Round(rampDurationSec * 1000.0)) : 0L;
 
             bool skipZeroOnSubsequent = parsed.Count > 1 && parsed[0].atMs == 0 && parsed[parsed.Count - 1].atMs >= periodMs - 2;
-            int approxCount = parsed.Count + (repeatCount - 1) * (skipZeroOnSubsequent ? parsed.Count - 1 : parsed.Count);
+            int approxCount = (rampMs > 0 ? 1 : 0) + parsed.Count + (safeRepeats - 1) * (skipZeroOnSubsequent ? parsed.Count - 1 : parsed.Count);
+            kfsList.Capacity = approxCount;
+
             var sb = new StringBuilder(approxCount * 24 + 96);
             sb.Append("{\"version\":\"1.0\",\"inverted\":false,\"range\":100,\"actions\":[");
 
             bool first = true;
             long lastEmittedAt = -1;
-            for (int cycle = 0; cycle < repeatCount; cycle++)
-            {
-                long offsetMs = cycle * periodMs;
-                int startIdx = (cycle > 0 && skipZeroOnSubsequent) ? 1 : 0;
-                for (int i = startIdx; i < parsed.Count; i++)
-                {
-                    long atMs = offsetMs + parsed[i].atMs;
-                    if (atMs <= lastEmittedAt)
-                        continue;
 
-                    if (!first) sb.Append(',');
-                    first = false;
-                    sb.Append("{\"at\":");
-                    sb.Append(atMs.ToString(CultureInfo.InvariantCulture));
-                    sb.Append(",\"pos\":");
-                    sb.Append(parsed[i].pos.ToString(CultureInfo.InvariantCulture));
-                    sb.Append('}');
-                    lastEmittedAt = atMs;
-                }
+            void Emit(long atMs, int pos)
+            {
+                if (atMs <= lastEmittedAt)
+                    return;
+                int clampedPos = Math.Max(0, Math.Min(100, pos));
+                if (!first) sb.Append(',');
+                first = false;
+                sb.Append("{\"at\":");
+                sb.Append(atMs.ToString(CultureInfo.InvariantCulture));
+                sb.Append(",\"pos\":");
+                sb.Append(clampedPos.ToString(CultureInfo.InvariantCulture));
+                sb.Append('}');
+                lastEmittedAt = atMs;
+                kfsList.Add((atMs, clampedPos));
             }
 
+            if (rampMs > 0)
+            {
+                Emit(0L, rampStartPos);
+                // If the first action in the clip isn't at 0ms, explicitly anchor the initial pose at rampMs
+                if (parsed[0].atMs > 0)
+                    Emit(rampMs, parsed[0].pos);
+            }
+
+            for (int cycle = 0; cycle < safeRepeats; cycle++)
+            {
+                long offsetMs = rampMs + cycle * periodMs;
+                int startIdx = (cycle > 0 && skipZeroOnSubsequent) ? 1 : 0;
+                for (int i = startIdx; i < parsed.Count; i++)
+                    Emit(offsetMs + parsed[i].atMs, parsed[i].pos);
+            }
+
+            sb.Append("]}");
+            return sb.ToString();
+        }
+
+        private static string ParseAndPassThrough(string rawJson, out List<(long atMs, int pos)> kfs)
+        {
+            kfs = ParseFunscriptActions(rawJson);
+            return rawJson;
+        }
+
+        private static int EvaluateKeyframesAtMs(List<(long atMs, int pos)> kfs, long queryMs)
+        {
+            if (kfs == null || kfs.Count == 0) return 50;
+            if (queryMs <= kfs[0].atMs) return kfs[0].pos;
+            int last = kfs.Count - 1;
+            if (queryMs >= kfs[last].atMs) return kfs[last].pos;
+
+            int lo = 0, hi = last;
+            while (lo + 1 < hi)
+            {
+                int mid = (lo + hi) >> 1;
+                if (kfs[mid].atMs <= queryMs) lo = mid;
+                else hi = mid;
+            }
+
+            long t0 = kfs[lo].atMs;
+            long t1 = kfs[hi].atMs;
+            if (t1 <= t0) return kfs[hi].pos;
+            double u = (queryMs - t0) / (double)(t1 - t0);
+            return (int)Math.Round(kfs[lo].pos + (kfs[hi].pos - kfs[lo].pos) * u);
+        }
+
+        /// <summary>
+        /// Builds a flat 50% neutral Funscript JSON spanning totalDurationSec with periodic anchor
+        /// points every stepMs (<= 2000ms) so MultiFunPlayer never treats the span as a gap and
+        /// keeps unspecified axes 100% stationary.
+        /// </summary>
+        public static string BuildNeutralHoldFunscriptJson(double totalDurationSec, int stepMs = 2000)
+        {
+            return BuildNeutralRampAndHoldFunscriptJson(totalDurationSec, rampDurationSec: 0.0, rampStartPos: 50, stepMs: stepMs, out _);
+        }
+
+        /// <summary>
+        /// Builds a neutral-hold Funscript with an optional smooth initial ramp from rampStartPos (0ms)
+        /// to 50% neutral (rampMs), followed by periodic 50% anchors every stepMs through totalDurationSec.
+        /// </summary>
+        public static string BuildNeutralRampAndHoldFunscriptJson(
+            double totalDurationSec,
+            double rampDurationSec,
+            int rampStartPos,
+            int stepMs,
+            out List<(long atMs, int pos)> emittedKeyframes)
+        {
+            long totalMs = Math.Max(1000L, (long)Math.Round(Math.Max(0.0, totalDurationSec) * 1000.0));
+            long rampMs = rampDurationSec > 0.001 ? Math.Min(totalMs, Math.Max(10L, (long)Math.Round(rampDurationSec * 1000.0))) : 0L;
+            int safeStep = Math.Max(250, stepMs);
+            int maxPoints = 2400;
+            if ((totalMs - rampMs) / safeStep > maxPoints)
+                safeStep = (int)Math.Ceiling((double)(totalMs - rampMs) / maxPoints);
+
+            var kfsList = new List<(long atMs, int pos)>((int)((totalMs - rampMs) / safeStep + 4));
+            emittedKeyframes = kfsList;
+            var sb = new StringBuilder(kfsList.Capacity * 22 + 96);
+            sb.Append("{\"version\":\"1.0\",\"inverted\":false,\"range\":100,\"actions\":[");
+
+            bool first = true;
+            long lastAt = -1;
+            void Emit(long atMs, int pos)
+            {
+                if (atMs <= lastAt) return;
+                int cp = Math.Max(0, Math.Min(100, pos));
+                if (!first) sb.Append(',');
+                first = false;
+                sb.Append("{\"at\":");
+                sb.Append(atMs.ToString(CultureInfo.InvariantCulture));
+                sb.Append(",\"pos\":");
+                sb.Append(cp.ToString(CultureInfo.InvariantCulture));
+                sb.Append('}');
+                lastAt = atMs;
+                kfsList.Add((atMs, cp));
+            }
+
+            if (rampMs > 0)
+            {
+                Emit(0L, rampStartPos);
+                Emit(rampMs, 50);
+            }
+            else
+            {
+                Emit(0L, 50);
+            }
+
+            long t = rampMs + safeStep;
+            while (t < totalMs)
+            {
+                Emit(t, 50);
+                t += safeStep;
+            }
+            Emit(totalMs, 50);
             sb.Append("]}");
             return sb.ToString();
         }
@@ -1307,39 +1526,6 @@ namespace VRProject.MfpBridge
                 return true;
             }
             return false;
-        }
-
-        /// <summary>
-        /// Builds a flat 50% neutral Funscript JSON spanning totalDurationSec with periodic anchor
-        /// points every stepMs (<= 2000ms) so MultiFunPlayer never treats the span as a gap and
-        /// keeps unspecified axes 100% stationary.
-        /// </summary>
-        public static string BuildNeutralHoldFunscriptJson(double totalDurationSec, int stepMs = 2000)
-        {
-            long totalMs = Math.Max(1000L, (long)Math.Round(Math.Max(0.0, totalDurationSec) * 1000.0));
-            int safeStep = Math.Max(250, stepMs);
-            int maxPoints = 2400;
-            if (totalMs / safeStep > maxPoints)
-                safeStep = (int)Math.Ceiling((double)totalMs / maxPoints);
-
-            var sb = new StringBuilder((int)(totalMs / safeStep + 2) * 22 + 96);
-            sb.Append("{\"version\":\"1.0\",\"inverted\":false,\"range\":100,\"actions\":[");
-            long t = 0;
-            bool first = true;
-            while (t < totalMs)
-            {
-                if (!first) sb.Append(',');
-                first = false;
-                sb.Append("{\"at\":");
-                sb.Append(t.ToString(CultureInfo.InvariantCulture));
-                sb.Append(",\"pos\":50}");
-                t += safeStep;
-            }
-            if (!first) sb.Append(',');
-            sb.Append("{\"at\":");
-            sb.Append(totalMs.ToString(CultureInfo.InvariantCulture));
-            sb.Append(",\"pos\":50}]}");
-            return sb.ToString();
         }
 
         private static string EscapeJson(string s)
