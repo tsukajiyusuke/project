@@ -231,6 +231,7 @@ namespace VRGame.UI
         private bool _appearanceEventsBound;
         private bool _suppressUiCallbacks;
         private bool _initialized;
+        private bool _lastLiveMfpConnected;
         private int _pendingOverwriteSlotIndex = -1;
 
         public int SelectedSaveSlotIndex { get; private set; }
@@ -276,6 +277,13 @@ namespace VRGame.UI
                 InitializeState();
             AutoResolveSceneEnvironmentIfNeeded();
             ApplyAllEnvironmentSettingsToScene();
+            SyncLiveMfpConnectionStatus(forceRefresh: true);
+        }
+
+        private void Update()
+        {
+            if (Application.isPlaying)
+                SyncLiveMfpConnectionStatus(forceRefresh: false);
         }
 
         private void OnEnable()
@@ -463,14 +471,13 @@ namespace VRGame.UI
             if (menuController != null && menuController.AutoTransition != null && rec.autoTransition != null)
                 menuController.AutoTransition.ApplySaveSnapshot(rec.autoTransition);
 
-            // 5) Restore Tab 3 (eye gaze, brightness, shader quality, mock volumes & device delay)
+            // 5) Restore Tab 3 (eye gaze, brightness, shader quality, volumes & device run/delay)
             SetEyeGazeEnabled(rec.eyeGazeEnabled);
             SetBrightnessLevel(rec.brightnessLevel);
             SetShaderQualityIndex(rec.shaderQualityIndex);
             SetMainVolumePercent(rec.mainVolumePercent);
             SetVoiceVolumePercent(rec.voiceVolumePercent);
             SetSeVolumePercent(rec.seVolumePercent);
-            SetDeviceConnected(rec.deviceConnected);
             SetDeviceRunning(rec.deviceRunning);
             SetDeviceDelayMs(rec.deviceDelayMs);
 
@@ -553,7 +560,7 @@ namespace VRGame.UI
         }
 
         // =========================================================================
-        // 6. SYNCED DEVICE CONTROL (連動機器 — MultiFunPlayer Bridge) & 7. RESET
+        // 6. SYNCED DEVICE CONTROL (連動機器 — Always-Listening MultiFunPlayer Bridge) & 7. RESET
         // =========================================================================
 
         public void ToggleDeviceConnection()
@@ -564,22 +571,18 @@ namespace VRGame.UI
         public void SetDeviceConnected(bool connected)
         {
             IsDeviceConnected = connected;
-            if (!IsDeviceConnected)
-                IsDeviceRunning = false;
             ApplyDeviceSyncSettingsToScene();
             RefreshDeviceVisuals();
         }
 
         public void ToggleDeviceRunning()
         {
-            if (!IsDeviceConnected)
-                IsDeviceConnected = true;
             SetDeviceRunning(!IsDeviceRunning);
         }
 
         public void SetDeviceRunning(bool running)
         {
-            IsDeviceRunning = IsDeviceConnected && running;
+            IsDeviceRunning = running;
             ApplyDeviceSyncSettingsToScene();
             RefreshDeviceVisuals();
         }
@@ -599,26 +602,29 @@ namespace VRGame.UI
             if (mfpAnimationBridge != null)
             {
                 mfpAnimationBridge.SetDelayOffsetMs(DeviceDelayMs);
-                mfpAnimationBridge.SetMotionOutputEnabled(IsDeviceConnected && IsDeviceRunning);
+                mfpAnimationBridge.SetMotionOutputEnabled(IsDeviceRunning);
             }
 
-            // Only open/close real TCP/UDP sockets in PlayMode so EditMode verification never binds ports.
+            // Always keep MFP WebSocket + UDP listening in PlayMode so MultiFunPlayer can connect anytime
+            // without a manual connect button. Never open sockets during EditMode verification.
             if (!Application.isPlaying)
                 return;
 
-            if (IsDeviceConnected)
+            if (mfpWebSocketServer != null && !mfpWebSocketServer.IsRunning)
+                mfpWebSocketServer.StartServer();
+            if (mfpUdpReceiver != null && !mfpUdpReceiver.IsRunning)
+                mfpUdpReceiver.StartReceiver();
+        }
+
+        private void SyncLiveMfpConnectionStatus(bool forceRefresh)
+        {
+            AutoResolveMfpBridgeIfNeeded();
+            bool liveConnected = mfpWebSocketServer != null && mfpWebSocketServer.ConnectedClientCount > 0;
+            if (forceRefresh || liveConnected != _lastLiveMfpConnected || IsDeviceConnected != liveConnected)
             {
-                if (mfpWebSocketServer != null && !mfpWebSocketServer.IsRunning)
-                    mfpWebSocketServer.StartServer();
-                if (mfpUdpReceiver != null && !mfpUdpReceiver.IsRunning)
-                    mfpUdpReceiver.StartReceiver();
-            }
-            else
-            {
-                if (mfpWebSocketServer != null && mfpWebSocketServer.IsRunning)
-                    mfpWebSocketServer.StopServer();
-                if (mfpUdpReceiver != null && mfpUdpReceiver.IsRunning)
-                    mfpUdpReceiver.StopReceiver();
+                _lastLiveMfpConnected = liveConnected;
+                IsDeviceConnected = liveConnected;
+                RefreshDeviceVisuals();
             }
         }
 
@@ -647,7 +653,7 @@ namespace VRGame.UI
             MainVolumePercent = DefaultMainVolume;
             VoiceVolumePercent = DefaultVoiceVolume;
             SeVolumePercent = DefaultSeVolume;
-            IsDeviceConnected = false;
+            IsDeviceConnected = Application.isPlaying && mfpWebSocketServer != null && mfpWebSocketServer.ConnectedClientCount > 0;
             IsDeviceRunning = false;
             DeviceDelayMs = DefaultDeviceDelayMs;
 
@@ -1285,8 +1291,6 @@ namespace VRGame.UI
             ApplyStageButtonVisual(deviceConnectButton, IsDeviceConnected);
             ApplyStageButtonVisual(deviceRunButton, IsDeviceRunning);
 
-            if (deviceConnectButton.label != null)
-                deviceConnectButton.label.text = IsDeviceConnected ? "接続解除" : "接続開始";
             if (deviceRunButton.label != null)
                 deviceRunButton.label.text = IsDeviceRunning ? "動作停止" : "動作開始";
 

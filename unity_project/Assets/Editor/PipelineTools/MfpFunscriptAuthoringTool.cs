@@ -58,13 +58,33 @@ namespace VRGame.Editor.PipelineTools
                 wireScene: true);
         }
 
+        [MenuItem("Tools/MFP Bridge/Build Lap Motion 2 (PZ1_Seiza_002) Pack & Wire Scene")]
+        public static void MenuBuildLapMotion2PackAndWire()
+        {
+            BuildMotionFunscriptPack(
+                scenePath: DefaultPlayableScenePath,
+                sceneIndex: 2,
+                motionSlot: 1,
+                outputAssetPath: DefaultFunscriptFolder + "/PZ1_Seiza_002_FunscriptPack.asset",
+                sampleRateHz: 30,
+                signalSource: "breastRootZ",
+                invertSignal: false,
+                keyframeMode: "extrema",
+                axisSpecs: new List<AxisRangeSpec>
+                {
+                    new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 0f, PeakPos = 70f },
+                    new AxisRangeSpec { Axis = MfpAxis.R2, StartPos = 50f, PeakPos = 0f }
+                },
+                wireScene: true);
+        }
+
         /// <summary>
         /// Batch entry point for authoring a motion-synchronized EncryptedFunscriptPack for any
         /// scene/motion slot in MilltinaPlayableScene.unity.
         ///
         /// Example:
         ///   -Method MfpFunscriptAuthoringTool.BuildMotionFunscriptPackBatch
-        ///   -MethodArgs "-sceneIndex","2","-motionSlot","0","-keyframeMode","extrema","-l0Start","0","-l0Peak","70","-r0Start","50","-r0Peak","100","-r2Start","50","-r2Peak","0","-wireScene","true"
+        ///   -MethodArgs "-sceneIndex","2","-motionSlot","1","-keyframeMode","extrema","-l0Start","0","-l0Peak","70","-r2Start","50","-r2Peak","0","-wireScene","true"
         /// </summary>
         public static void BuildMotionFunscriptPackBatch()
         {
@@ -82,7 +102,7 @@ namespace VRGame.Editor.PipelineTools
             TryAddAxisSpec(axisSpecs, MfpAxis.L0, "-l0Start", "-l0Peak", defaultStart: "0", defaultPeak: "70");
             TryAddAxisSpec(axisSpecs, MfpAxis.L1, "-l1Start", "-l1Peak", defaultStart: string.Empty, defaultPeak: string.Empty);
             TryAddAxisSpec(axisSpecs, MfpAxis.L2, "-l2Start", "-l2Peak", defaultStart: string.Empty, defaultPeak: string.Empty);
-            TryAddAxisSpec(axisSpecs, MfpAxis.R0, "-r0Start", "-r0Peak", defaultStart: "50", defaultPeak: "100");
+            TryAddAxisSpec(axisSpecs, MfpAxis.R0, "-r0Start", "-r0Peak", defaultStart: string.Empty, defaultPeak: string.Empty);
             TryAddAxisSpec(axisSpecs, MfpAxis.R1, "-r1Start", "-r1Peak", defaultStart: string.Empty, defaultPeak: string.Empty);
             TryAddAxisSpec(axisSpecs, MfpAxis.R2, "-r2Start", "-r2Peak", defaultStart: "50", defaultPeak: "0");
 
@@ -170,23 +190,23 @@ namespace VRGame.Editor.PipelineTools
             if (bridge == null)
                 bridge = rigGo.AddComponent<MfpAnimationBridge>();
 
-            // Configure WebSocket Server defaults (ws://127.0.0.1:8080/ofs — connection gated by Tab 3 接続開始)
+            // Configure WebSocket Server defaults (ws://127.0.0.1:8080/ofs — always listening in PlayMode!)
             var wsSo = new SerializedObject(wsServer);
             wsSo.FindProperty("bindAddress").stringValue = "127.0.0.1";
             wsSo.FindProperty("port").intValue = 8080;
             wsSo.FindProperty("endpointPath").stringValue = "/ofs";
             wsSo.FindProperty("timeSyncIntervalSec").floatValue = 0.15f;
-            wsSo.FindProperty("autoStartOnEnable").boolValue = false;
+            wsSo.FindProperty("autoStartOnEnable").boolValue = true;
             SerializedProperty lockUnusedProp = wsSo.FindProperty("lockUnusedAxesAtNeutral");
             if (lockUnusedProp != null)
                 lockUnusedProp.boolValue = true;
             wsSo.ApplyModifiedPropertiesWithoutUndo();
             EditorUtility.SetDirty(wsServer);
 
-            // Configure UDP TCode Receiver defaults (UDP 8889 — connection gated by Tab 3 接続開始)
+            // Configure UDP TCode Receiver defaults (UDP 8889 — always listening in PlayMode!)
             var udpSo = new SerializedObject(udpReceiver);
             udpSo.FindProperty("listenPort").intValue = 8889;
-            udpSo.FindProperty("autoStartOnEnable").boolValue = false;
+            udpSo.FindProperty("autoStartOnEnable").boolValue = true;
             udpSo.FindProperty("fallbackTimeout").floatValue = 0.5f;
             udpSo.ApplyModifiedPropertiesWithoutUndo();
             EditorUtility.SetDirty(udpReceiver);

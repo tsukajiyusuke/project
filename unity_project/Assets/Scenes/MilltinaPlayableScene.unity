@@ -899,6 +899,9 @@ MonoBehaviour:
   - stateName: PZ1_Seiza_001
     funscriptPack: {fileID: 11400000, guid: a09432a95c8e7054d870d0c5cefe9165, type: 2}
     durationOverrideSec: 0
+  - stateName: PZ1_Seiza_002
+    funscriptPack: {fileID: 11400000, guid: 4dc8d4670bb231b44bd69832177caa6a, type: 2}
+    durationOverrideSec: 0
   virtualLoopRepeats: 600
   monotonicLeadInLoops: 2
   motionOutputEnabled: 0
@@ -933,7 +936,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::VRProject.MfpBridge.MfpTCodeUdpReceiver
   listenPort: 8889
-  autoStartOnEnable: 0
+  autoStartOnEnable: 1
   fallbackTimeout: 0.5
   speedModifierDivisor: 1000
   verboseLogging: 0
@@ -954,7 +957,7 @@ MonoBehaviour:
   endpointPath: /ofs
   preferredSubProtocol: 
   timeSyncIntervalSec: 0.15
-  autoStartOnEnable: 0
+  autoStartOnEnable: 1
   lockUnusedAxesAtNeutral: 1
   verboseLogging: 0
 --- !u!4 &361586371

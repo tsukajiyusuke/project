@@ -237,6 +237,33 @@ namespace VRGame.Editor.PipelineTools
                             wsTiledLoopAndLapM1R2Ok = true;
                         }
 
+                        // Also verify Lap Motion 2 (PZ1_Seiza_002: L0 0->70->0, R2 50->0->50, R0/L1/L2/R1 locked at 50%)
+                        EncryptedFunscriptPack lapM2Pack = AssetDatabase.LoadAssetAtPath<EncryptedFunscriptPack>("Assets/Data/MfpFunscripts/PZ1_Seiza_002_FunscriptPack.asset");
+                        if (lapM2Pack != null && lapM2Pack.HasAnyValidAxis)
+                        {
+                            wsServer.LockUnusedAxesAtNeutral = true;
+                            wsServer.SetActivePack(lapM2Pack, durationOverrideSec: 2.0f, loopRepeats: 10, initialTimeSec: 4.0, initialSpeed: 1.1667, initialPlaying: true);
+                            bool m2Dur20 = false, m2L0 = false, m2R2 = false, m2R0Neutral = false;
+                            for (int m = 0; m < 12; m++)
+                            {
+                                string msg = ReceiveWsText(client, cts.Token);
+                                if (msg.Contains("\"duration\":20.0000"))
+                                    m2Dur20 = true;
+                                if (msg.Contains("\"name\":\"PZ1_Seiza_002.funscript\"") &&
+                                    msg.Contains("{\"at\":0,\"pos\":0}") &&
+                                    msg.Contains("\"pos\":70}"))
+                                    m2L0 = true;
+                                if (msg.Contains("\"name\":\"PZ1_Seiza_002.pitch.funscript\"") &&
+                                    msg.Contains("{\"at\":0,\"pos\":50}") &&
+                                    msg.Contains("\"pos\":0}"))
+                                    m2R2 = true;
+                                if (msg.Contains("\"name\":\"PZ1_Seiza_002.twist.funscript\"") &&
+                                    msg.Contains("{\"at\":0,\"pos\":50}") && msg.Contains("{\"at\":20000,\"pos\":50}") && !msg.Contains("\"pos\":100"))
+                                    m2R0Neutral = true;
+                            }
+                            wsTiledLoopAndLapM1R2Ok = wsTiledLoopAndLapM1R2Ok && m2Dur20 && m2L0 && m2R2 && m2R0Neutral;
+                        }
+
                         // Test Client -> Server masked text command
                         string clientCmd = "{\"type\":\"command\",\"name\":\"change_play\",\"data\":{\"playing\":false}}";
                         byte[] cmdBytes = Encoding.UTF8.GetBytes(clientCmd);

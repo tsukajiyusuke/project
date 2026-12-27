@@ -315,13 +315,14 @@ namespace VRGame.Editor.PipelineTools
                 sprites: sprites);
 
             // =========================================================================
-            // 6) 連動機器 SECTION (y = -830 .. -958, height = 128 px — Interactive UI Mock)
+            // 6) 連動機器 SECTION (y = -830 .. -958, height = 128 px — Always-Listening MFP Bridge)
             // =========================================================================
             RectTransform devSecRt = CreateAdvSectionCard(contentGo.transform, "DeviceSection", topY: -830f, height: 128f, sprites);
             CreateAdvSectionHeader(devSecRt, "連動機器", fontBold, yOffset: -10f);
 
-            var devConnectRefs = CreateAdvFixedStageButton(devSecRt, "DeviceConnectButton", "接続開始", leftX: 18f, topY: -44f, width: 112f, height: 36f, fontMedium, sprites);
-            var devRunRefs = CreateAdvFixedStageButton(devSecRt, "DeviceRunButton", "動作開始", leftX: 142f, topY: -44f, width: 112f, height: 36f, fontMedium, sprites);
+            // Always-listening mode: no manual Connect button; Run button shifted cleanly to the left edge (x = 18f)
+            var devConnectRefs = default(AdvancedSettingsController.StageButtonRefs);
+            var devRunRefs = CreateAdvFixedStageButton(devSecRt, "DeviceRunButton", "動作開始", leftX: 18f, topY: -44f, width: 112f, height: 36f, fontMedium, sprites);
 
             TMP_Text statusTitleTxt = CreateTmpText("StatusPrefix", devSecRt, "接続状態 :", fontMedium, 17.5f, TextAlignmentOptions.MidlineLeft, ColHeaderText);
             RectTransform stPrefixRt = statusTitleTxt.rectTransform;
@@ -329,7 +330,7 @@ namespace VRGame.Editor.PipelineTools
             stPrefixRt.anchorMax = new Vector2(0f, 1f);
             stPrefixRt.pivot = new Vector2(0f, 0.5f);
             stPrefixRt.sizeDelta = new Vector2(96f, 32f);
-            stPrefixRt.anchoredPosition = new Vector2(344f, -62f);
+            stPrefixRt.anchoredPosition = new Vector2(160f, -62f);
 
             GameObject dotGo = CreateRect("StatusDot", devSecRt);
             RectTransform dotRt = dotGo.GetComponent<RectTransform>();
@@ -337,7 +338,7 @@ namespace VRGame.Editor.PipelineTools
             dotRt.anchorMax = new Vector2(0f, 1f);
             dotRt.pivot = new Vector2(0.5f, 0.5f);
             dotRt.sizeDelta = new Vector2(14f, 14f);
-            dotRt.anchoredPosition = new Vector2(452f, -62f);
+            dotRt.anchoredPosition = new Vector2(268f, -62f);
             Image dotImg = dotGo.AddComponent<Image>();
             dotImg.sprite = sprites.circleBadge;
             dotImg.color = new Color(0.48f, 0.48f, 0.52f, 1f);
@@ -349,7 +350,7 @@ namespace VRGame.Editor.PipelineTools
             stValRt.anchorMax = new Vector2(0f, 1f);
             stValRt.pivot = new Vector2(0f, 0.5f);
             stValRt.sizeDelta = new Vector2(110f, 32f);
-            stValRt.anchoredPosition = new Vector2(468f, -62f);
+            stValRt.anchoredPosition = new Vector2(284f, -62f);
 
             TMP_Text delayReadoutTxt = CreateTmpText("DelayReadout", devSecRt, "現在のディレイ : 0 ms", fontMedium, 17.5f, TextAlignmentOptions.MidlineRight, ColHeaderText);
             RectTransform dlyReadRt = delayReadoutTxt.rectTransform;
@@ -1157,12 +1158,21 @@ namespace VRGame.Editor.PipelineTools
 
                 Transform delaySliderT = advCtrl.DeviceSectionRect != null ? advCtrl.DeviceSectionRect.Find("DelaySlider") : null;
                 Transform tickMarksT = delaySliderT != null ? delaySliderT.Find("TickMarks") : null;
+                Transform devRunBtnT = advCtrl.DeviceSectionRect != null ? advCtrl.DeviceSectionRect.Find("DeviceRunButton") : null;
+                RectTransform devRunBtnRt = devRunBtnT != null ? devRunBtnT.GetComponent<RectTransform>() : null;
+                bool devConnectRemovedAndRunLeftOk =
+                    advCtrl.DeviceSectionRect != null &&
+                    advCtrl.DeviceSectionRect.Find("DeviceConnectButton") == null &&
+                    devRunBtnRt != null &&
+                    Mathf.Abs(devRunBtnRt.anchoredPosition.x - 18f) < 0.5f &&
+                    !advCtrl.IsDeviceConnected;
                 advCtrl.SetDeviceDelayMs(-1);
                 bool minus1MsOk = advCtrl.DeviceDelayMs == -1;
                 advCtrl.SetDeviceDelayMs(1);
                 bool plus1MsOk = advCtrl.DeviceDelayMs == 1;
                 advCtrl.SetDeviceDelayMs(AdvancedSettingsController.DefaultDeviceDelayMs);
                 bool delayTicksAnd1MsPrecisionOk =
+                    devConnectRemovedAndRunLeftOk &&
                     delaySliderT != null &&
                     delaySliderT.Find("ZeroMarkLabel") == null &&
                     tickMarksT != null &&
