@@ -865,11 +865,9 @@ namespace VRProject.MfpBridge
             events.Add(BuildDurationChangeEvent(_activeDurationSec));
 
             // Push all present axes as raw JSON objects inside funscript_change.
-            // For unused axes: either send a flat 50% neutral-lock script (prevents MFP MotionProviders/LinkAxis
+            // For unused axes: either send a compact 50% neutral-lock script (prevents MFP MotionProviders/LinkAxis
             // from moving unspecified axes) or funscript_remove if lockUnusedAxesAtNeutral is disabled.
-            string neutralHoldJson = lockUnusedAxesAtNeutral
-                ? BuildNeutralHoldFunscriptJson(_activeDurationSec, stepMs: 2000)
-                : null;
+            string lazyNeutralHoldJson = null;
 
             for (int i = 0; i < MfpAxisUtility.AllAxes.Length; i++)
             {
@@ -879,9 +877,11 @@ namespace VRProject.MfpBridge
                 {
                     events.Add(BuildFunscriptChangeEvent(scriptName, axisJson));
                 }
-                else if (lockUnusedAxesAtNeutral && !string.IsNullOrEmpty(neutralHoldJson))
+                else if (lockUnusedAxesAtNeutral)
                 {
-                    events.Add(BuildFunscriptChangeEvent(scriptName, neutralHoldJson));
+                    if (lazyNeutralHoldJson == null)
+                        lazyNeutralHoldJson = BuildSeamlessConstantMorphFunscriptInMemory(_activeDurationSec, 0.0, 0.0, 50, 50, out _);
+                    events.Add(BuildFunscriptChangeEvent(scriptName, lazyNeutralHoldJson));
                 }
                 else
                 {
@@ -1779,8 +1779,8 @@ namespace VRProject.MfpBridge
             int clampedCur = Math.Max(0, Math.Min(100, curPos));
 
             bool skipZeroOnSubsequent = parsed.Count > 1 && parsed[0].atMs == 0 && parsed[parsed.Count - 1].atMs >= periodMs - 2;
-            const int morphSteps = 4;
-            int approxCount = 4 + (blendMs > 0 ? morphSteps : 1) + safeRepeats * (skipZeroOnSubsequent ? parsed.Count - 1 : parsed.Count);
+            int morphSteps = blendMs > 0 ? Math.Max(4, Math.Min(12, (int)Math.Ceiling(blendMs / 100.0))) : 0;
+            int approxCount = 16 + morphSteps + (safeRepeats + 2) * (skipZeroOnSubsequent ? parsed.Count - 1 : parsed.Count);
             kfsList.Capacity = approxCount;
 
             var sb = new StringBuilder(approxCount * 24 + 96);
@@ -1808,15 +1808,15 @@ namespace VRProject.MfpBridge
             int startLivePos = EvaluatePeriodicKeyframesAtMs(parsed, clipStartMs, periodMs);
             int anchorPos = blendMs > 0 ? clampedCur : startLivePos;
 
-            // Minimal pre-anchor context (just 0ms and anchorMs) so payload stays tiny while keeping continuous pos
-            if (anchorMs > 0)
-                Emit(0L, anchorPos);
-            Emit(anchorMs, anchorPos);
-
             long blendEndMs = anchorMs + blendMs;
             if (blendMs > 0)
             {
-                // Clean 4-point C1 cubic Hermite S-curve morph directly onto the LIVE moving incoming wave
+                // Minimal pre-anchor context for live switch (keep curPos continuous up to anchorMs)
+                if (anchorMs > 0)
+                    Emit(0L, anchorPos);
+                Emit(anchorMs, anchorPos);
+
+                // Clean C1 cubic Hermite S-curve morph (~100ms spacing) directly onto the LIVE moving incoming wave
                 for (int s = 1; s <= morphSteps; s++)
                 {
                     double u = s / (double)morphSteps;
@@ -1829,6 +1829,50 @@ namespace VRProject.MfpBridge
                     Emit(tStream, blendedPos);
                 }
             }
+            else if (anchorMs > 0)
+            {
+                // Initial start or horizon extend: tile up to 2 pre-anchor periodic cycles before anchorMs so
+                // MultiFunPlayer NEVER sees a flat 0..anchorMs gap (even with negative Delay or GlobalOffset)!
+                long preStartMs = Math.Max(0L, anchorMs - 2 * periodMs);
+                long preStartClipMs = ((clipStartMs - (anchorMs - preStartMs)) % periodMs + periodMs) % periodMs;
+                int preStartPos = EvaluatePeriodicKeyframesAtMs(parsed, preStartClipMs, periodMs);
+                if (preStartMs > 0)
+                    Emit(0L, preStartPos);
+                Emit(preStartMs, preStartPos);
+
+                for (int preCycle = -2; preCycle <= 0; preCycle++)
+                {
+                    long offsetMs = anchorMs + preCycle * periodMs - clipStartMs;
+                    for (int i = 0; i < parsed.Count; i++)
+                    {
+                        long t = offsetMs + parsed[i].atMs;
+                        if (t <= preStartMs || t >= anchorMs)
+                            continue;
+                        Emit(t, parsed[i].pos);
+                    }
+                }
+                // Only emit an explicit point at anchorMs if a real keyframe sits near it (preserves smooth R1 center pass!)
+                long distToLast = anchorMs - lastEmittedAt;
+                if (distToLast > 0)
+                {
+                    // Check if any parsed keyframe lands on anchorMs; if not, let the periodic segment bridge cleanly
+                    bool hasExactAnchorKf = false;
+                    for (int i = 0; i < parsed.Count; i++)
+                    {
+                        if (Math.Abs(parsed[i].atMs - clipStartMs) <= 2)
+                        {
+                            hasExactAnchorKf = true;
+                            break;
+                        }
+                    }
+                    if (hasExactAnchorKf)
+                        Emit(anchorMs, anchorPos);
+                }
+            }
+            else
+            {
+                Emit(0L, anchorPos);
+            }
 
             // Seamless sparse extrema continuation strictly after blendEndMs
             for (int cycle = 0; cycle < safeRepeats; cycle++)
@@ -1838,7 +1882,7 @@ namespace VRProject.MfpBridge
                 for (int i = startIdx; i < parsed.Count; i++)
                 {
                     long t = offsetMs + parsed[i].atMs;
-                    if (t <= blendEndMs)
+                    if (t < blendEndMs || (blendMs > 0 && t == blendEndMs))
                         continue;
                     Emit(t, parsed[i].pos);
                 }
