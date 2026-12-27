@@ -11421,7 +11421,7 @@ SkinnedMeshRenderer:
   m_Quality: 4
   m_UpdateWhenOffscreen: 1
   m_SkinnedMotionVectors: 1
-  m_Mesh: {fileID: 6971418975899992422, guid: d724229759742ac4db2545453fe8db28, type: 3}
+  m_Mesh: {fileID: 6971418975899992422, guid: 257dbb3ab68d8254e919d8358602392f, type: 3}
   m_Bones:
   - {fileID: 308614709378138134}
   - {fileID: 3999073061005797437}
@@ -12996,10 +12996,10 @@ MonoBehaviour:
   m_dragForce: 0.14
   m_center: {fileID: 0}
   RootBones:
-  - {fileID: 8108645480099760375}
-  - {fileID: 8140980048131628328}
-  - {fileID: 1668854463734695504}
-  - {fileID: 6223633598703889786}
+  - {fileID: 8257661689874496454}
+  - {fileID: 1229237232332209241}
+  - {fileID: 4790225864016422833}
+  - {fileID: 4637328529697106236}
   m_hitRadius: 0.028
   ColliderGroups:
   - {fileID: 30151364081132581}
@@ -17310,7 +17310,7 @@ SkinnedMeshRenderer:
   m_Quality: 4
   m_UpdateWhenOffscreen: 1
   m_SkinnedMotionVectors: 1
-  m_Mesh: {fileID: -4787154063135023556, guid: d724229759742ac4db2545453fe8db28, type: 3}
+  m_Mesh: {fileID: -4787154063135023556, guid: 257dbb3ab68d8254e919d8358602392f, type: 3}
   m_Bones:
   - {fileID: 308614709378138134}
   - {fileID: 3999073061005797437}
@@ -20258,7 +20258,7 @@ SkinnedMeshRenderer:
   m_Quality: 4
   m_UpdateWhenOffscreen: 1
   m_SkinnedMotionVectors: 1
-  m_Mesh: {fileID: 1296722030607502097, guid: d724229759742ac4db2545453fe8db28, type: 3}
+  m_Mesh: {fileID: 1296722030607502097, guid: 257dbb3ab68d8254e919d8358602392f, type: 3}
   m_Bones:
   - {fileID: 308614709378138134}
   - {fileID: 3999073061005797437}
@@ -20568,8 +20568,8 @@ SkinnedMeshRenderer:
   - 0
   m_RootBone: {fileID: 308614709378138134}
   m_AABB:
-    m_Center: {x: 0.000000007450581, y: -0.07339221, z: -0.014311299}
-    m_Extent: {x: 0.09325136, y: 0.17338017, z: 0.09268728}
+    m_Center: {x: -0.0023561716, y: -0.07339221, z: -0.020444129}
+    m_Extent: {x: 0.09814662, y: 0.17338017, z: 0.098820105}
   m_DirtyAABB: 0
 --- !u!1 &5093229097791074829
 GameObject:
@@ -22016,7 +22016,7 @@ SkinnedMeshRenderer:
   m_Quality: 4
   m_UpdateWhenOffscreen: 1
   m_SkinnedMotionVectors: 1
-  m_Mesh: {fileID: -7410817199525645317, guid: d724229759742ac4db2545453fe8db28, type: 3}
+  m_Mesh: {fileID: -7410817199525645317, guid: 257dbb3ab68d8254e919d8358602392f, type: 3}
   m_Bones:
   - {fileID: 308614709378138134}
   - {fileID: 3999073061005797437}
@@ -27140,7 +27140,7 @@ SkinnedMeshRenderer:
   m_Quality: 4
   m_UpdateWhenOffscreen: 1
   m_SkinnedMotionVectors: 1
-  m_Mesh: {fileID: 3891286271927038438, guid: d724229759742ac4db2545453fe8db28, type: 3}
+  m_Mesh: {fileID: 3891286271927038438, guid: 257dbb3ab68d8254e919d8358602392f, type: 3}
   m_Bones:
   - {fileID: 308614709378138134}
   - {fileID: 3999073061005797437}
@@ -33261,7 +33261,7 @@ SkinnedMeshRenderer:
   m_Quality: 4
   m_UpdateWhenOffscreen: 1
   m_SkinnedMotionVectors: 1
-  m_Mesh: {fileID: -5726193298201878429, guid: d724229759742ac4db2545453fe8db28, type: 3}
+  m_Mesh: {fileID: -5726193298201878429, guid: 257dbb3ab68d8254e919d8358602392f, type: 3}
   m_Bones:
   - {fileID: 308614709378138134}
   - {fileID: 3999073061005797437}
@@ -33571,8 +33571,8 @@ SkinnedMeshRenderer:
   - 0
   m_RootBone: {fileID: 308614709378138134}
   m_AABB:
-    m_Center: {x: 0, y: -0.4378794, z: 0.013966896}
-    m_Extent: {x: 0.12366272, y: 0.2596219, z: 0.087793194}
+    m_Center: {x: -0.000000007450581, y: -0.45579472, z: 0.0008273199}
+    m_Extent: {x: 0.12366276, y: 0.27842942, z: 0.11094225}
   m_DirtyAABB: 0
 --- !u!1 &8632577532704258174
 GameObject:
@@ -35488,7 +35488,7 @@ SkinnedMeshRenderer:
   m_Quality: 4
   m_UpdateWhenOffscreen: 1
   m_SkinnedMotionVectors: 1
-  m_Mesh: {fileID: -3668905025250129132, guid: d724229759742ac4db2545453fe8db28, type: 3}
+  m_Mesh: {fileID: -3668905025250129132, guid: 257dbb3ab68d8254e919d8358602392f, type: 3}
   m_Bones:
   - {fileID: 308614709378138134}
   - {fileID: 3999073061005797437}
@@ -38161,6 +38161,7 @@ MonoBehaviour:
   maxEyeGazePitchUpDeg: 28
   maxEyeGazePitchDownDeg: 22
   eyeGazeSmoothTimeSec: 0.075
+  splitInnerMouthSubmeshForMsaa: 1
 --- !u!114 &6718327822570156926
 MonoBehaviour:
   m_ObjectHideFlags: 0

@@ -797,10 +797,10 @@ namespace VRGame.Editor.PipelineTools
         /// Non-destructively grafts the 7 default costume & headwear SkinnedMeshRenderers
         /// (Milltina_cloth_socks, Milltina_cloth_garterbelt, Milltina_cloth_shoes, Milltina_cloth_collar,
         /// Milltina_cloth_neck_ribbon, Milltina_cloth_wrist_cuffs, Milltina_cloth_hat) from
-        /// Milltina_DefaultCostumeParts_v01.fbx onto Milltina_Base.prefab (preserving 100% of calibrated components!).
+        /// Milltina_DefaultCostumeParts_v02.fbx onto Milltina_Base.prefab (preserving 100% of calibrated components!).
         /// </summary>
         public static void GraftDefaultCostumePartsToMilltinaBase(
-            string costumeFbxPath = "Assets/GameCharacters/Milltina/Milltina_DefaultCostumeParts_v01.fbx",
+            string costumeFbxPath = "Assets/GameCharacters/Milltina/Milltina_DefaultCostumeParts_v02.fbx",
             string basePrefabPath = "Assets/GameCharacters/Milltina/Milltina_Base.prefab",
             string materialsDir = "Assets/GameCharacters/Milltina/Materials")
         {
@@ -998,6 +998,10 @@ namespace VRGame.Editor.PipelineTools
 
                 SetBlendShapeIfPresent(prefabRoot, "Milltina_cloth_hat", "Option_Twin tail", 100f);
 
+                // Keep default Hair_TwinTails spring roots at .002 so .001 stays anchored at artist rest pose
+                // inside Milltina_cloth_hair_ribbon (eliminates twintail clipping/burial of the hair ribbons!).
+                EnsureDefaultTwinTailRootsClearRibbon(prefabRoot);
+
                 PrefabUtility.SaveAsPrefabAsset(prefabRoot, basePrefabPath);
                 Debug.Log($"COSTUME_GRAFT_OK: Grafted {graftedCount}/7 default costume SkinnedMeshRenderers onto {basePrefabPath}");
             }
@@ -1008,6 +1012,55 @@ namespace VRGame.Editor.PipelineTools
 
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+        }
+
+        public static void FixDefaultCostumeSocksAndTwinTailRibbonBatch()
+        {
+            try
+            {
+                GraftDefaultCostumePartsToMilltinaBase();
+                Debug.Log("RESULT_JSON:{\"ok\":true,\"costumeFbx\":\"Milltina_DefaultCostumeParts_v02.fbx\",\"twinTailRoots\":\".002\"}");
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("COSTUME_RIBBON_FIX_ERROR: " + ex);
+                Debug.Log("RESULT_JSON:{\"ok\":false,\"error\":\"" + ex.Message.Replace("\"", "'") + "\"}");
+                EditorApplication.Exit(1);
+            }
+        }
+
+        private static void EnsureDefaultTwinTailRootsClearRibbon(GameObject prefabRoot)
+        {
+            var springs = prefabRoot.GetComponentsInChildren<VRM.VRMSpringBone>(true);
+            for (int i = 0; i < springs.Length; i++)
+            {
+                var sp = springs[i];
+                if (sp == null || string.IsNullOrEmpty(sp.m_comment)) continue;
+                if (sp.m_comment.IndexOf("Hair_TwinTails", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                if (sp.RootBones == null || sp.RootBones.Count == 0) continue;
+
+                var updated = new List<Transform>(sp.RootBones.Count);
+                bool changed = false;
+                for (int r = 0; r < sp.RootBones.Count; r++)
+                {
+                    Transform rb = sp.RootBones[r];
+                    if (rb != null && rb.name.EndsWith(".001", StringComparison.OrdinalIgnoreCase) && rb.childCount > 0)
+                    {
+                        Transform child002 = rb.GetChild(0);
+                        updated.Add(child002);
+                        changed = true;
+                    }
+                    else
+                    {
+                        updated.Add(rb);
+                    }
+                }
+                if (changed)
+                {
+                    sp.RootBones = updated;
+                    Debug.Log($"TWINTAIL_RIBBON_ROOTS_UPDATED: [{string.Join(", ", updated.ConvertAll(t => t != null ? t.name : "null"))}]");
+                }
+            }
         }
 
         private static void SetBlendShapeIfPresent(GameObject root, string childName, string bsName, float weight)
