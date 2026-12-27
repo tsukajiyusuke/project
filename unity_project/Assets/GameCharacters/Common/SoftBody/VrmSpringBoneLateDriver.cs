@@ -404,15 +404,14 @@ namespace VRGame.SoftBody
             if (backDir.sqrMagnitude < 1e-4f) backDir = Vector3.back;
             backDir.Normalize();
 
-            // Precompute posture-specific backward-draping gravity vectors for Kiriha long hair so it rests naturally
-            // behind Milltina's shoulders/back. Default Milltina TwinTails stay naturally vertical (0 deg backward push
-            // in upright Lap/Kneel, and only a subtle 7 deg drape in AllFours so it never flies excessively backward!).
-            Vector3 afBackGrav = (backDir * 0.80f + Vector3.down * 0.60f).normalized;
-            Vector3 afSideGrav = (backDir * 0.62f + Vector3.down * 0.785f).normalized;
+            // Posture-aware gravity vectors:
+            //   - Upright (Lap / Kneel / Kneel B): PURE vertical Vector3.down (0 deg backward lift!) so back hair
+            //     and side hair tips hang naturally downward instead of flaring/standing up unnaturally behind the head.
+            //   - AllFours (leaning ~90 deg forward): gentle downward-back vector (~32 deg back on back/tail, ~22 deg
+            //     on side) so long hair clears Milltina's face without floating horizontally upward.
+            Vector3 afBackGrav = (backDir * 0.54f + Vector3.down * 0.842f).normalized;
+            Vector3 afSideGrav = (backDir * 0.36f + Vector3.down * 0.933f).normalized;
             Vector3 afTwinGrav = (backDir * 0.12f + Vector3.down * 0.993f).normalized;
-
-            Vector3 upBackGrav = (backDir * 0.72f + Vector3.down * 0.694f).normalized;
-            Vector3 upSideGrav = (backDir * 0.68f + Vector3.down * 0.733f).normalized;
 
             for (int i = 0; i < _springs.Count; i++)
             {
@@ -426,13 +425,13 @@ namespace VRGame.SoftBody
                     if (ms.isKirihaBackOrTail)
                     {
                         ms.component.m_gravityDir = afBackGrav;
-                        ms.component.m_gravityPower = Mathf.Max(ms.originalGravityPower, 0.58f);
-                        ms.component.m_stiffnessForce = Mathf.Max(ms.originalStiffness, 0.95f);
+                        ms.component.m_gravityPower = Mathf.Max(ms.originalGravityPower, 0.50f);
+                        ms.component.m_stiffnessForce = Mathf.Max(ms.originalStiffness, 0.85f);
                     }
                     else if (ms.isKirihaSide)
                     {
                         ms.component.m_gravityDir = afSideGrav;
-                        ms.component.m_gravityPower = Mathf.Max(ms.originalGravityPower, 0.52f);
+                        ms.component.m_gravityPower = Mathf.Max(ms.originalGravityPower, 0.42f);
                         ms.component.m_stiffnessForce = ms.originalStiffness;
                     }
                     else // Default Hair_TwinTails: gentle downward hang without excessive backward push
@@ -446,17 +445,17 @@ namespace VRGame.SoftBody
                 {
                     if (ms.isKirihaBackOrTail)
                     {
-                        ms.component.m_gravityDir = upBackGrav;
-                        ms.component.m_gravityPower = Mathf.Max(ms.originalGravityPower, 0.70f);
-                        ms.component.m_stiffnessForce = ms.originalStiffness;
+                        ms.component.m_gravityDir = Vector3.down;
+                        ms.component.m_gravityPower = Mathf.Max(ms.originalGravityPower, 0.55f);
+                        ms.component.m_stiffnessForce = Mathf.Min(ms.originalStiffness, 0.45f);
                     }
                     else if (ms.isKirihaSide)
                     {
-                        ms.component.m_gravityDir = upSideGrav;
-                        ms.component.m_gravityPower = Mathf.Max(ms.originalGravityPower, 0.62f);
-                        ms.component.m_stiffnessForce = ms.originalStiffness;
+                        ms.component.m_gravityDir = Vector3.down;
+                        ms.component.m_gravityPower = Mathf.Max(ms.originalGravityPower, 0.45f);
+                        ms.component.m_stiffnessForce = Mathf.Min(ms.originalStiffness, 0.52f);
                     }
-                    else // Default Hair_TwinTails: straight-down gravity strong enough to overcome tilted-head T-pose stiffness in Kneel/Lap (no 48 deg backward stick-out!)
+                    else // Default Hair_TwinTails: straight-down gravity strong enough to overcome tilted-head T-pose stiffness in Kneel/Lap (no backward stick-out!)
                     {
                         ms.component.m_gravityDir = Vector3.down;
                         ms.component.m_gravityPower = Mathf.Max(ms.originalGravityPower, 0.68f);

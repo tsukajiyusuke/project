@@ -48,14 +48,16 @@ namespace VRGame.Editor.PipelineTools
 
         private static readonly (string id, string label, float width)[] HairRow1Specs =
         {
-            ("bangs", "前髪",     76f),
-            ("side",  "サイド髪", 94f),
-            ("wisp",  "後れ毛",   84f),
-            ("tail",  "テール",   84f)
+            ("bangs",     "前髪",     76f),
+            ("side",      "サイド髪", 94f),
+            ("wisp",      "後れ毛",   84f),
+            ("back_hair", "後ろ髪",   84f),
+            ("tail",      "テール",   84f)
         };
 
         private static readonly (string id, string label, float width)[] HairRow2Specs =
         {
+            ("bun",          "お団子",   84f),
             ("ahoge",        "アホ毛",   84f),
             ("ornament",     "髪飾り",   84f),
             ("hair_hairpin", "ヘアピン", 86f),
@@ -1304,12 +1306,16 @@ namespace VRGame.Editor.PipelineTools
             Transform chipTops = FindDescendantByName(menuCtrl.transform, "Chip_tops");
             Transform chipSkirt = FindDescendantByName(menuCtrl.transform, "Chip_skirt");
             Transform chipAhoge = FindDescendantByName(menuCtrl.transform, "Chip_ahoge");
+            Transform chipBackHair = FindDescendantByName(menuCtrl.transform, "Chip_back_hair");
+            Transform chipBun = FindDescendantByName(menuCtrl.transform, "Chip_bun");
             Transform chipHairHairpin = FindDescendantByName(menuCtrl.transform, "Chip_hair_hairpin");
             Transform chipHairEar = FindDescendantByName(menuCtrl.transform, "Chip_hair_ear");
             bool unequippedHiddenOk =
                 chipTops != null && !chipTops.gameObject.activeSelf &&
                 chipSkirt != null && !chipSkirt.gameObject.activeSelf &&
                 chipAhoge != null && !chipAhoge.gameObject.activeSelf &&
+                chipBackHair != null && !chipBackHair.gameObject.activeSelf &&
+                chipBun != null && !chipBun.gameObject.activeSelf &&
                 chipHairHairpin != null && !chipHairHairpin.gameObject.activeSelf &&
                 chipHairEar != null && !chipHairEar.gameObject.activeSelf;
 

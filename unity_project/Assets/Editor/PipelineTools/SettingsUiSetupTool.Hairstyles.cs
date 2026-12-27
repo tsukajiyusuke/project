@@ -1604,6 +1604,8 @@ namespace VRGame.Editor.PipelineTools
 
             Transform chipAhoge = FindDescendantByName(menuCtrl.transform, "Chip_ahoge");
             Transform chipTail = FindDescendantByName(menuCtrl.transform, "Chip_tail");
+            Transform chipBackHair = FindDescendantByName(menuCtrl.transform, "Chip_back_hair");
+            Transform chipBun = FindDescendantByName(menuCtrl.transform, "Chip_bun");
             Transform chipOrnament = FindDescendantByName(menuCtrl.transform, "Chip_ornament");
             Transform chipHairpin = FindDescendantByName(menuCtrl.transform, "Chip_hairpin");
             Transform chipHairHairpin = FindDescendantByName(menuCtrl.transform, "Chip_hair_hairpin");
@@ -1617,8 +1619,11 @@ namespace VRGame.Editor.PipelineTools
             Transform k25Ahoge = FindDescendantByName(charGo.transform, "Kiriha25_hair_ahoge");
             Transform k27Base = FindDescendantByName(charGo.transform, "Kiriha27_hair_base");
             Transform k27Tail = FindDescendantByName(charGo.transform, "Kiriha27_hair_tail");
+            Transform odBase = FindDescendantByName(charGo.transform, "Odango_hair_base");
             Transform odBack = FindDescendantByName(charGo.transform, "Odango_hair_back");
+            Transform odFront = FindDescendantByName(charGo.transform, "Odango_hair_front");
             Transform odBun = FindDescendantByName(charGo.transform, "Odango_hair_bun");
+            Transform odTail = FindDescendantByName(charGo.transform, "Odango_hair_tail");
             Transform kuBack = FindDescendantByName(charGo.transform, "Kurage_hair_back");
             Transform kuEar = FindDescendantByName(charGo.transform, "Kurage_hair_ear");
             Transform ksBack = FindDescendantByName(charGo.transform, "Kusekke_hair_back");
@@ -1697,12 +1702,31 @@ namespace VRGame.Editor.PipelineTools
                                 Mathf.Approximately(bsWhenSideRestored, 0f);
 
             // 3b) Test Presets 4..7 (お団子ポニー / クラゲロング / くせ毛ボブ / さらさらショート) + Ear Enforcement & Accessories
-            app.SelectHairPreset(4); // お団子ポニー
+            app.SelectHairPreset(4); // お団子ポニー — 7 fine-grained chips (前髪/サイド髪/後れ毛/後ろ髪/お団子/テール/アホ毛)
+            var odBaseSmr = odBase != null ? odBase.GetComponent<SkinnedMeshRenderer>() : null;
+            var odFrontSmr = odFront != null ? odFront.GetComponent<SkinnedMeshRenderer>() : null;
+            int odBackOnIdx = odBaseSmr != null && odBaseSmr.sharedMesh != null ? odBaseSmr.sharedMesh.GetBlendShapeIndex("Back_on") : -1;
+            int odAhogeXIdx = odFrontSmr != null && odFrontSmr.sharedMesh != null ? odFrontSmr.sharedMesh.GetBlendShapeIndex("Ahoge_×") : -1;
+            app.ToggleHairPartById("back_hair");
+            bool odBackOffOk = !odBack.gameObject.activeSelf && (odBackOnIdx >= 0 && Mathf.Approximately(odBaseSmr.GetBlendShapeWeight(odBackOnIdx), 0f));
+            app.ToggleHairPartById("back_hair");
+            bool odBackRestoredOk = odBack.gameObject.activeSelf && (odBackOnIdx >= 0 && Mathf.Approximately(odBaseSmr.GetBlendShapeWeight(odBackOnIdx), 100f));
+            app.ToggleHairPartById("bun");
+            bool odBunSplitOk = !odBun.gameObject.activeSelf && odTail != null && odTail.gameObject.activeSelf;
+            app.ToggleHairPartById("bun");
+            app.ToggleHairPartById("ahoge");
+            bool odAhogeOffOk = odAhogeXIdx >= 0 && Mathf.Approximately(odFrontSmr.GetBlendShapeWeight(odAhogeXIdx), 100f);
+            app.ToggleHairPartById("ahoge");
+            bool odAhogeRestoredOk = odAhogeXIdx >= 0 && Mathf.Approximately(odFrontSmr.GetBlendShapeWeight(odAhogeXIdx), 0f);
             bool p4OdangoOk = odBack.gameObject.activeSelf && odBun.gameObject.activeSelf && !k27Base.gameObject.activeSelf &&
                               spOd.gameObject.activeSelf && !sp27.gameObject.activeSelf &&
                               chipTail != null && chipTail.gameObject.activeSelf &&
+                              chipBackHair != null && chipBackHair.gameObject.activeSelf &&
+                              chipBun != null && chipBun.gameObject.activeSelf &&
+                              chipAhoge != null && chipAhoge.gameObject.activeSelf &&
                               chipHairEar != null && !chipHairEar.gameObject.activeSelf &&
-                              chipHairHairpin != null && !chipHairHairpin.gameObject.activeSelf;
+                              chipHairHairpin != null && !chipHairHairpin.gameObject.activeSelf &&
+                              odBackOffOk && odBackRestoredOk && odBunSplitOk && odAhogeOffOk && odAhogeRestoredOk;
 
             app.SelectHairPreset(5); // クラゲロング -> must force Outfit ear to 人耳 (ear_human=ON, cow_ears=OFF, ear_x=0)
             var faceSmrChk = faceBodyT != null ? faceBodyT.GetComponent<SkinnedMeshRenderer>() : null;
@@ -1947,9 +1971,42 @@ namespace VRGame.Editor.PipelineTools
                         }
                         float armLimbPct = activeBones.Count > 0 ? (100f * armLimbNearBones / activeBones.Count) : 0f;
                         float meanRelZCm = backSideCnt > 0 ? (float)(sumRelZ / backSideCnt) * 100f : 0f;
+                        // Measure tip-segment world Y direction (negative = hanging down naturally, positive = lifted upward!)
+                        float maxBackTipUpY = -1f, maxSideTipUpY = -1f;
+                        string worstBackTip = "-", worstSideTip = "-";
+                        foreach (var sp in containerByPreset[p].GetComponents<VRMSpringBone>())
+                        {
+                            if (sp == null || sp.RootBones == null) continue;
+                            string c = sp.m_comment ?? "";
+                            bool isBackT = c.IndexOf("Back", StringComparison.OrdinalIgnoreCase) >= 0 || c.IndexOf("Tail", StringComparison.OrdinalIgnoreCase) >= 0;
+                            bool isSideT = !isBackT && c.IndexOf("Side", StringComparison.OrdinalIgnoreCase) >= 0 && c.IndexOf("SideSub", StringComparison.OrdinalIgnoreCase) < 0;
+                            if (!isBackT && !isSideT) continue;
+                            foreach (var rb in sp.RootBones)
+                            {
+                                if (rb == null) continue;
+                                Transform cur = rb;
+                                while (cur != null && cur.childCount > 0)
+                                {
+                                    Transform nxt = cur.GetChild(0);
+                                    if (nxt.childCount == 0 || nxt.name.EndsWith("_end", StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        Vector3 seg = nxt.position - cur.position;
+                                        if (seg.sqrMagnitude > 1e-6f)
+                                        {
+                                            float upY = seg.normalized.y;
+                                            if (isBackT && upY > maxBackTipUpY) { maxBackTipUpY = upY; worstBackTip = cur.name; }
+                                            if (isSideT && upY > maxSideTipUpY) { maxSideTipUpY = upY; worstSideTip = cur.name; }
+                                        }
+                                        break;
+                                    }
+                                    cur = nxt;
+                                }
+                            }
+                        }
                         Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                            "HAIR_BODY_PEN_DIAG: preset={0} worstBodyPenMm={1:F2}({2} vs {3}) movingArmNear={4}/{5}({6:F1}%) shoulderNear={7} meanRelChestFwd={8:F1}cm",
-                            p, worstPenMm, worstPenBone, worstColName, armLimbNearBones, activeBones.Count, armLimbPct, shoulderNearBones, meanRelZCm));
+                            "HAIR_BODY_PEN_DIAG: preset={0} worstBodyPenMm={1:F2}({2} vs {3}) movingArmNear={4}/{5}({6:F1}%) shoulderNear={7} meanRelChestFwd={8:F1}cm tipUpY=(back:{9:+0.00;-0.00}[{10}],side:{11:+0.00;-0.00}[{12}])",
+                            p, worstPenMm, worstPenBone, worstColName, armLimbNearBones, activeBones.Count, armLimbPct, shoulderNearBones, meanRelZCm,
+                            maxBackTipUpY, worstBackTip, maxSideTipUpY, worstSideTip));
                     }
                     if (p >= 1)
                     {

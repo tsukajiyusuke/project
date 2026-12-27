@@ -194,6 +194,10 @@ namespace VRGame.UI
         private SkinnedMeshRenderer _hatSmr;
         private SkinnedMeshRenderer _hairBaseSmr;
         private SkinnedMeshRenderer _kiriha27BaseSmr;
+        private SkinnedMeshRenderer _odangoBaseSmr;
+        private SkinnedMeshRenderer _odangoFrontSmr;
+        private SkinnedMeshRenderer _odangoSideSmr;
+        private SkinnedMeshRenderer _odangoTailSmr;
 
         private readonly List<HairRendererBinding> _hairRenderers = new List<HairRendererBinding>(32);
         private readonly Dictionary<Material, HairMaterialCloneEntry> _hairMatClones = new Dictionary<Material, HairMaterialCloneEntry>(12);
@@ -324,6 +328,10 @@ namespace VRGame.UI
             _hatSmr = null;
             _hairBaseSmr = null;
             _kiriha27BaseSmr = null;
+            _odangoBaseSmr = null;
+            _odangoFrontSmr = null;
+            _odangoSideSmr = null;
+            _odangoTailSmr = null;
             _hairRenderers.Clear();
             _eyeRenderers.Clear();
 
@@ -461,6 +469,14 @@ namespace VRGame.UI
                         _hairBaseSmr = hSmr;
                     else if (string.Equals(goName, "Kiriha27_hair_base", StringComparison.OrdinalIgnoreCase) && r is SkinnedMeshRenderer k27Smr)
                         _kiriha27BaseSmr = k27Smr;
+                    else if (string.Equals(goName, "Odango_hair_base", StringComparison.OrdinalIgnoreCase) && r is SkinnedMeshRenderer odBaseSmr)
+                        _odangoBaseSmr = odBaseSmr;
+                    else if (string.Equals(goName, "Odango_hair_front", StringComparison.OrdinalIgnoreCase) && r is SkinnedMeshRenderer odFrontSmr)
+                        _odangoFrontSmr = odFrontSmr;
+                    else if (string.Equals(goName, "Odango_hair_side", StringComparison.OrdinalIgnoreCase) && r is SkinnedMeshRenderer odSideSmr)
+                        _odangoSideSmr = odSideSmr;
+                    else if (string.Equals(goName, "Odango_hair_tail", StringComparison.OrdinalIgnoreCase) && r is SkinnedMeshRenderer odTailSmr)
+                        _odangoTailSmr = odTailSmr;
                 }
 
                 // Bind face/eye renderer (Body with Milltina_Face / Milltina_Face_Alpha) strictly for masked iris tinting
@@ -510,6 +526,11 @@ namespace VRGame.UI
             {
                 RegisterVirtualOutfitPart("ear_human", defaultActive: false);
                 RegisterVirtualOutfitPart("ear_elf", defaultActive: false);
+            }
+            if (_odangoFrontSmr != null && _odangoFrontSmr.sharedMesh != null &&
+                _odangoFrontSmr.sharedMesh.GetBlendShapeIndex("Ahoge_×") >= 0)
+            {
+                RegisterVirtualHairPart(4, "ahoge", defaultActive: true);
             }
 
             FinalizePartBindingDefaults(_outfitPartBindings);
@@ -688,11 +709,14 @@ namespace VRGame.UI
             {
                 AddTargetToChip(hairPartChips, _hairPresetGroups[3].partBindings, "tail", r.gameObject, true);
             }
-            // --- Preset 4: お団子ポニー (Odango) ---
-            else if (string.Equals(n, "Odango_hair_base", StringComparison.OrdinalIgnoreCase) ||
-                     string.Equals(n, "Odango_hair_back", StringComparison.OrdinalIgnoreCase))
+            // --- Preset 4: お団子ポニー (Odango) — fine-grained 7-part control (前髪 / サイド髪 / 後れ毛 / 後ろ髪 / お団子 / テール / アホ毛) ---
+            else if (string.Equals(n, "Odango_hair_base", StringComparison.OrdinalIgnoreCase))
             {
                 _hairPresetGroups[4].baseObjects.Add(r.gameObject);
+            }
+            else if (string.Equals(n, "Odango_hair_back", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(hairPartChips, _hairPresetGroups[4].partBindings, "back_hair", r.gameObject, true);
             }
             else if (string.Equals(n, "Odango_hair_front", StringComparison.OrdinalIgnoreCase))
             {
@@ -706,8 +730,11 @@ namespace VRGame.UI
             {
                 AddTargetToChip(hairPartChips, _hairPresetGroups[4].partBindings, "wisp", r.gameObject, true);
             }
-            else if (string.Equals(n, "Odango_hair_bun", StringComparison.OrdinalIgnoreCase) ||
-                     string.Equals(n, "Odango_hair_tail", StringComparison.OrdinalIgnoreCase))
+            else if (string.Equals(n, "Odango_hair_bun", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(hairPartChips, _hairPresetGroups[4].partBindings, "bun", r.gameObject, true);
+            }
+            else if (string.Equals(n, "Odango_hair_tail", StringComparison.OrdinalIgnoreCase))
             {
                 AddTargetToChip(hairPartChips, _hairPresetGroups[4].partBindings, "tail", r.gameObject, true);
             }
@@ -803,6 +830,24 @@ namespace VRGame.UI
                     _outfitPartBindings[i].isVirtualBlendShapePart = true;
                     _outfitPartBindings[i].hasExplicitDefault = true;
                     _outfitPartBindings[i].explicitDefaultActive = defaultActive;
+                    break;
+                }
+            }
+        }
+
+        private void RegisterVirtualHairPart(int presetIndex, string partId, bool defaultActive)
+        {
+            if (hairPartChips == null || _hairPresetGroups == null || presetIndex < 0 || presetIndex >= _hairPresetGroups.Length)
+                return;
+            var bindings = _hairPresetGroups[presetIndex].partBindings;
+            if (bindings == null) return;
+            for (int i = 0; i < hairPartChips.Length && i < bindings.Length; i++)
+            {
+                if (string.Equals(hairPartChips[i].partId, partId, StringComparison.OrdinalIgnoreCase))
+                {
+                    bindings[i].isVirtualBlendShapePart = true;
+                    bindings[i].hasExplicitDefault = true;
+                    bindings[i].explicitDefaultActive = defaultActive;
                     break;
                 }
             }
@@ -908,7 +953,7 @@ namespace VRGame.UI
             {
                 for (int i = 0; i < _hairPartBindings.Length; i++)
                 {
-                    if (_hairPartBindings[i].targetObjects.Count > 0)
+                    if (_hairPartBindings[i].HasTargets)
                         _hairPartBindings[i].currentActive = _hairPartBindings[i].defaultActive;
                 }
             }
@@ -948,7 +993,7 @@ namespace VRGame.UI
                 for (int i = 0; i < _hairPartBindings.Length; i++)
                 {
                     PartTargetGroup g = _hairPartBindings[i];
-                    if (g.targetObjects.Count > 0)
+                    if (g.HasTargets)
                         SetPartGroupActiveInternal(g, g.currentActive);
                 }
             }
@@ -1079,7 +1124,7 @@ namespace VRGame.UI
         }
 
         public bool IsHairPartAvailable(int index) =>
-            _hairPartBindings != null && index >= 0 && index < _hairPartBindings.Length && _hairPartBindings[index].targetObjects.Count > 0;
+            _hairPartBindings != null && index >= 0 && index < _hairPartBindings.Length && _hairPartBindings[index].HasTargets;
 
         public bool IsHairPartEnabled(int index) =>
             IsHairPartAvailable(index) && _hairPartBindings[index].currentActive;
@@ -1090,7 +1135,7 @@ namespace VRGame.UI
             for (int i = 0; i < _hairPartBindings.Length; i++)
             {
                 if (string.Equals(_hairPartBindings[i].partId, partId, StringComparison.OrdinalIgnoreCase))
-                    return _hairPartBindings[i].targetObjects.Count > 0 && _hairPartBindings[i].currentActive;
+                    return _hairPartBindings[i].HasTargets && _hairPartBindings[i].currentActive;
             }
             return false;
         }
@@ -1144,7 +1189,7 @@ namespace VRGame.UI
             for (int i = 0; i < _hairPartBindings.Length; i++)
             {
                 if (string.Equals(_hairPartBindings[i].partId, partId, StringComparison.OrdinalIgnoreCase) &&
-                    _hairPartBindings[i].targetObjects.Count > 0)
+                    _hairPartBindings[i].HasTargets)
                 {
                     SetPartGroupActiveInternal(_hairPartBindings[i], active);
                     break;
@@ -1188,7 +1233,7 @@ namespace VRGame.UI
             else if (_hairPartBindings != null)
             {
                 for (int i = 0; i < _hairPartBindings.Length; i++)
-                    if (_hairPartBindings[i].targetObjects.Count > 0)
+                    if (_hairPartBindings[i].HasTargets)
                         SetPartGroupActiveInternal(_hairPartBindings[i], _hairPartBindings[i].currentActive);
                 SyncCoupledPartBlendShapes();
             }
@@ -1234,6 +1279,16 @@ namespace VRGame.UI
             SetNamedBlendShape(_hairBaseSmr, "Ears_off", earCowOn ? 0f : 100f);
             SetNamedBlendShape(_hatSmr, "Option_Twin tail", (ActiveHairPresetIndex == 0 && tailOn) ? 100f : 0f);
             SetNamedBlendShape(_kiriha27BaseSmr, "Head.SidePartOFF", (ActiveHairPresetIndex == 3 && !sideOn) ? 100f : 0f);
+            if (ActiveHairPresetIndex == 4)
+            {
+                bool odBackOn = IsHairPartEnabledById("back_hair");
+                bool odAhogeOn = IsHairPartEnabledById("ahoge");
+                float backOnWeight = odBackOn ? 100f : 0f;
+                SetNamedBlendShape(_odangoBaseSmr, "Back_on", backOnWeight);
+                SetNamedBlendShape(_odangoSideSmr, "Back_on", backOnWeight);
+                SetNamedBlendShape(_odangoTailSmr, "Back_on", backOnWeight);
+                SetNamedBlendShape(_odangoFrontSmr, "Ahoge_×", odAhogeOn ? 0f : 100f);
+            }
         }
 
         private static void SetNamedBlendShape(SkinnedMeshRenderer smr, string bsName, float weight)
@@ -2123,7 +2178,7 @@ namespace VRGame.UI
                     string pid = snap.hairParts[s].partId;
                     for (int i = 0; i < _hairPartBindings.Length; i++)
                     {
-                        if (string.Equals(_hairPartBindings[i].partId, pid, StringComparison.OrdinalIgnoreCase) && _hairPartBindings[i].targetObjects.Count > 0)
+                        if (string.Equals(_hairPartBindings[i].partId, pid, StringComparison.OrdinalIgnoreCase) && _hairPartBindings[i].HasTargets)
                         {
                             SetPartGroupActiveInternal(_hairPartBindings[i], snap.hairParts[s].active);
                             break;
