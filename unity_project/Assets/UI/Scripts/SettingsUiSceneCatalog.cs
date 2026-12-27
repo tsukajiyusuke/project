@@ -26,6 +26,12 @@ namespace VRGame.UI
 
             [Tooltip("Optional clip-specific reference BPM for MotionSpeed = 1.0. If <= 0, uses catalog referenceBpmForSpeed1x.")]
             public float baseBpmOverride;
+
+            [Tooltip("Auto-populated Animator state name for direct zero-flicker Play() jumps.")]
+            public string animatorStateName;
+
+            [Tooltip("Auto-populated unscaled AnimationClip duration (seconds) for exact cycle-phase calculation.")]
+            public float clipDurationSec;
         }
 
         [Serializable]

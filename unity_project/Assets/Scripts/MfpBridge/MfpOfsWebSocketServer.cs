@@ -90,7 +90,9 @@ namespace VRProject.MfpBridge
         private int _activeLoopRepeats = 1;
         private readonly Dictionary<MfpAxis, string> _activeAxesJson = new Dictionary<MfpAxis, string>(MfpAxisUtility.AxisCount);
         private readonly Dictionary<MfpAxis, List<(long atMs, int pos)>> _activeAxesKeyframes = new Dictionary<MfpAxis, List<(long atMs, int pos)>>(MfpAxisUtility.AxisCount);
+        private readonly int[] _axisConstantHoldValue = { -1, -1, -1, -1, -1, -1 };
         private double _lastTimeSec;
+        private double _lastBroadcastTimeSec;
         private double _lastSpeed = 1.0;
         private bool _lastPlaying;
         private long _lastTimeBroadcastTicks;
@@ -267,6 +269,7 @@ namespace VRProject.MfpBridge
                     _activeLoopRepeats = 1;
                     _activeAxesJson.Clear();
                     _activeAxesKeyframes.Clear();
+                    ResetConstantHoldTrackingLocked();
                     _lastPlaying = false;
                     _hasSentPlaybackState = false;
 
@@ -312,6 +315,7 @@ namespace VRProject.MfpBridge
                     _activeDurationSec = Math.Max(0.0, totalDurationSec);
                     _activeAxesJson.Clear();
                     _activeAxesKeyframes.Clear();
+                    ResetConstantHoldTrackingLocked();
 
                     for (int i = 0; i < MfpAxisUtility.AllAxes.Length; i++)
                     {
@@ -337,7 +341,10 @@ namespace VRProject.MfpBridge
                     }
 
                     if (initialTimeSec >= 0.0)
+                    {
                         _lastTimeSec = initialTimeSec;
+                        _lastBroadcastTimeSec = initialTimeSec;
+                    }
                     if (initialSpeed > 0.001)
                         _lastSpeed = Math.Max(0.01, initialSpeed);
                     if (initialPlaying.HasValue)
@@ -356,10 +363,10 @@ namespace VRProject.MfpBridge
         /// Continuously transitions the active MultiFunPlayer OFS stream to a new pack IN-PLACE at monotonic
         /// stream timestamp anchorTimeSec without sending project_change, media_change, or seeking backward!
         ///
-        /// When blendScriptSpanSec &gt; 0, emits a smooth C1 cubic Hermite S-curve morph from curPos0100 at
-        /// anchorTimeSec directly onto the incoming motion's LIVE playing waveform at
-        /// (clipStartOffsetSec + blendScriptSpanSec), followed by seamless sparse extrema tiling across
-        /// loopRepeats loops. Eliminates MFP's SyncOnMediaResource / SyncOnSeek 4s brake and uncommanded strokes.
+        /// Keeps each burst ultra-compact (&lt; ~6 KB: caps live window to &lt;= 30 loops, emits &lt;= 6 points for
+        /// constant/neutral axes, skips unchanged neutral axes, and sends active animated axes FIRST) so
+        /// MultiFunPlayer parses all axes in &lt; 1 ms with zero secondary-axis lag.
+        /// Supports optional virtualLoopDurationSec scaling (e.g., 1.0s/cycle) so all motions stream near speed ~1.0.
         /// </summary>
         public void TransitionToPackInPlace(
             EncryptedFunscriptPack pack,
@@ -373,7 +380,8 @@ namespace VRProject.MfpBridge
             double clipStartOffsetSec,
             bool forceFullSessionReset = false,
             string streamMediaId = "milltina_live",
-            double virtualDurationSec = 86400.0)
+            double virtualDurationSec = 86400.0,
+            double virtualLoopDurationSec = -1.0)
         {
             if (pack == null || !pack.HasAnyValidAxis)
             {
@@ -382,33 +390,25 @@ namespace VRProject.MfpBridge
             }
 
             string stableMediaId = MfpAxisUtility.SanitizeMediaStem(string.IsNullOrWhiteSpace(streamMediaId) ? "milltina_live" : streamMediaId);
-            double safeSingleDur = singleLoopDurationSec > 0.001 ? singleLoopDurationSec : Math.Max(0.001, pack.DurationSec);
+            double rawSingleDur = singleLoopDurationSec > 0.001 ? singleLoopDurationSec : Math.Max(0.001, pack.DurationSec);
+            double streamSingleDur = virtualLoopDurationSec > 0.001 ? virtualLoopDurationSec : rawSingleDur;
             double safeAnchorSec = Math.Max(0.0, anchorTimeSec);
             double safeSpeed = Math.Max(0.01, playbackSpeed);
             double safeBlendSpanSec = Math.Max(0.0, blendScriptSpanSec);
-            double safeClipStartSec = Math.Max(0.0, clipStartOffsetSec) % safeSingleDur;
-            int safeRepeats = Mathf.Clamp(loopRepeats, 1, 1200);
-            double safeTotalDur = Math.Max(virtualDurationSec, safeAnchorSec + safeBlendSpanSec + safeSingleDur * safeRepeats + 60.0);
+            double safeClipStartSec = Math.Max(0.0, clipStartOffsetSec) % streamSingleDur;
+            // Keep live streaming bursts lean (<= 30 loops ~= 60-90s; MfpAnimationBridge extends seamlessly in-place)
+            int safeRepeats = Mathf.Clamp(loopRepeats, 1, 30);
+            double safeTotalDur = Math.Max(virtualDurationSec, safeAnchorSec + safeBlendSpanSec + streamSingleDur * safeRepeats + 60.0);
 
             List<string> outgoingEvents;
             lock (_stateLock)
             {
                 bool needFullSessionInit = forceFullSessionReset || !_hasActivePack || !string.Equals(_activeMediaId, stableMediaId, StringComparison.Ordinal);
+                if (needFullSessionInit)
+                    ResetConstantHoldTrackingLocked();
 
                 Dictionary<MfpAxis, string> decrypted = pack.DecryptAllAxesToMemory();
                 int effectiveRepeats = safeRepeats;
-                if (effectiveRepeats > 1)
-                {
-                    int maxLoopActions = 1;
-                    foreach (var kv in decrypted)
-                    {
-                        if (EncryptedFunscriptPack.ValidateFunscriptJson(kv.Value, out int cnt, out _, out _) && cnt > maxLoopActions)
-                            maxLoopActions = cnt;
-                    }
-                    int cap = Math.Max(1, 10000 / Math.Max(1, maxLoopActions));
-                    if (effectiveRepeats > cap)
-                        effectiveRepeats = cap;
-                }
 
                 _hasActivePack = decrypted.Count > 0;
                 _activeMediaId = stableMediaId;
@@ -417,45 +417,79 @@ namespace VRProject.MfpBridge
                 _activeAxesJson.Clear();
                 _activeAxesKeyframes.Clear();
 
+                var activeAnimatedAxes = new List<MfpAxis>(MfpAxisUtility.AxisCount);
+                var changedConstantAxes = new List<MfpAxis>(MfpAxisUtility.AxisCount);
+
                 for (int i = 0; i < MfpAxisUtility.AllAxes.Length; i++)
                 {
                     MfpAxis axis = MfpAxisUtility.AllAxes[i];
                     int startPos = (curPos0100 != null && i < curPos0100.Length)
                         ? Mathf.Clamp(curPos0100[i], 0, 100)
-                        : 50;
+                        : (_axisConstantHoldValue[i] >= 0 ? _axisConstantHoldValue[i] : 50);
 
                     if (decrypted.TryGetValue(axis, out string rawJson) && !string.IsNullOrWhiteSpace(rawJson))
                     {
-                        string morphedJson = BuildSeamlessMorphFunscriptInMemory(
-                            rawJson,
-                            safeSingleDur,
-                            effectiveRepeats,
-                            safeAnchorSec,
-                            safeBlendSpanSec,
-                            startPos,
-                            safeClipStartSec,
-                            out List<(long atMs, int pos)> kfs);
-                        _activeAxesJson[axis] = morphedJson;
-                        _activeAxesKeyframes[axis] = kfs;
+                        if (TryDetectConstantFunscriptPos(rawJson, out int constPos))
+                        {
+                            bool alreadySameConst = !needFullSessionInit && _axisConstantHoldValue[i] == constPos && startPos == constPos;
+                            string constJson = BuildSeamlessConstantMorphFunscriptInMemory(
+                                safeTotalDur,
+                                safeAnchorSec,
+                                alreadySameConst ? 0.0 : safeBlendSpanSec,
+                                startPos,
+                                constPos,
+                                out List<(long atMs, int pos)> kfs);
+                            _activeAxesJson[axis] = constJson;
+                            _activeAxesKeyframes[axis] = kfs;
+                            _axisConstantHoldValue[i] = constPos;
+                            if (!alreadySameConst)
+                                changedConstantAxes.Add(axis);
+                        }
+                        else
+                        {
+                            string morphedJson = BuildSeamlessMorphFunscriptInMemory(
+                                rawJson,
+                                rawSingleDur,
+                                effectiveRepeats,
+                                safeAnchorSec,
+                                safeBlendSpanSec,
+                                startPos,
+                                safeClipStartSec,
+                                out List<(long atMs, int pos)> kfs,
+                                virtualLoopDurationSec: streamSingleDur);
+                            _activeAxesJson[axis] = morphedJson;
+                            _activeAxesKeyframes[axis] = kfs;
+                            _axisConstantHoldValue[i] = -1;
+                            activeAnimatedAxes.Add(axis);
+                        }
                     }
                     else if (lockUnusedAxesAtNeutral)
                     {
-                        double horizonSec = Math.Min(safeTotalDur, safeAnchorSec + safeBlendSpanSec + safeSingleDur * effectiveRepeats + 30.0);
-                        string holdJson = BuildSeamlessNeutralMorphFunscriptInMemory(
-                            horizonSec,
+                        bool alreadySameNeutral = !needFullSessionInit && _axisConstantHoldValue[i] == 50 && startPos == 50;
+                        string holdJson = BuildSeamlessConstantMorphFunscriptInMemory(
+                            safeTotalDur,
                             safeAnchorSec,
-                            safeBlendSpanSec,
+                            alreadySameNeutral ? 0.0 : safeBlendSpanSec,
                             startPos,
-                            stepMs: 2000,
+                            targetPos: 50,
                             out List<(long atMs, int pos)> kfs);
                         _activeAxesJson[axis] = holdJson;
                         _activeAxesKeyframes[axis] = kfs;
+                        _axisConstantHoldValue[i] = 50;
+                        if (!alreadySameNeutral)
+                            changedConstantAxes.Add(axis);
+                    }
+                    else
+                    {
+                        _axisConstantHoldValue[i] = -1;
+                        changedConstantAxes.Add(axis);
                     }
                 }
 
                 bool speedChanged = needFullSessionInit || !_hasSentPlaybackState || Math.Abs(_lastSpeed - safeSpeed) > 0.005;
                 bool playChanged = needFullSessionInit || !_hasSentPlaybackState || _lastPlaying != isPlaying;
                 _lastTimeSec = safeAnchorSec;
+                _lastBroadcastTimeSec = safeAnchorSec;
                 _lastSpeed = safeSpeed;
                 _lastPlaying = isPlaying;
                 _lastTimeBroadcastTicks = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -467,12 +501,18 @@ namespace VRProject.MfpBridge
                 }
                 else
                 {
-                    // IN-PLACE update: ZERO project_change, ZERO media_change, ZERO backward seek!
-                    // Every axis starts at (safeAnchorSec, curPos), so even sub-ms arrival skew produces zero jerk.
-                    outgoingEvents = new List<string>(9);
-                    for (int i = 0; i < MfpAxisUtility.AllAxes.Length; i++)
+                    // Ultra-compact IN-PLACE update: ZERO project_change, ZERO media_change, ZERO backward seek!
+                    // Send ACTIVE animated axes FIRST, then only constant axes whose target/state actually changed.
+                    outgoingEvents = new List<string>(activeAnimatedAxes.Count + changedConstantAxes.Count + 3);
+                    for (int ai = 0; ai < activeAnimatedAxes.Count; ai++)
                     {
-                        MfpAxis axis = MfpAxisUtility.AllAxes[i];
+                        MfpAxis axis = activeAnimatedAxes[ai];
+                        string scriptName = MfpAxisUtility.GetOfsScriptName(_activeMediaId, axis);
+                        outgoingEvents.Add(BuildFunscriptChangeEvent(scriptName, _activeAxesJson[axis]));
+                    }
+                    for (int ci = 0; ci < changedConstantAxes.Count; ci++)
+                    {
+                        MfpAxis axis = changedConstantAxes[ci];
                         string scriptName = MfpAxisUtility.GetOfsScriptName(_activeMediaId, axis);
                         if (_activeAxesJson.TryGetValue(axis, out string axisJson) && !string.IsNullOrWhiteSpace(axisJson))
                             outgoingEvents.Add(BuildFunscriptChangeEvent(scriptName, axisJson));
@@ -514,6 +554,8 @@ namespace VRProject.MfpBridge
             lock (_stateLock)
             {
                 bool needFullSessionInit = forceFullSessionReset || !_hasActivePack || !string.Equals(_activeMediaId, stableMediaId, StringComparison.Ordinal);
+                if (needFullSessionInit)
+                    ResetConstantHoldTrackingLocked();
 
                 _hasActivePack = true;
                 _activeMediaId = stableMediaId;
@@ -522,27 +564,32 @@ namespace VRProject.MfpBridge
                 _activeAxesJson.Clear();
                 _activeAxesKeyframes.Clear();
 
-                double horizonSec = Math.Min(safeTotalDur, safeAnchorSec + safeBlendSpanSec + 180.0);
+                var changedAxes = new List<MfpAxis>(MfpAxisUtility.AxisCount);
                 for (int i = 0; i < MfpAxisUtility.AllAxes.Length; i++)
                 {
                     MfpAxis axis = MfpAxisUtility.AllAxes[i];
                     int startPos = (curPos0100 != null && i < curPos0100.Length)
                         ? Mathf.Clamp(curPos0100[i], 0, 100)
-                        : 50;
-                    string holdJson = BuildSeamlessNeutralMorphFunscriptInMemory(
-                        horizonSec,
+                        : (_axisConstantHoldValue[i] >= 0 ? _axisConstantHoldValue[i] : 50);
+                    bool alreadyNeutral = !needFullSessionInit && _axisConstantHoldValue[i] == 50 && startPos == 50;
+                    string holdJson = BuildSeamlessConstantMorphFunscriptInMemory(
+                        safeTotalDur,
                         safeAnchorSec,
-                        safeBlendSpanSec,
+                        alreadyNeutral ? 0.0 : safeBlendSpanSec,
                         startPos,
-                        stepMs: 2000,
+                        targetPos: 50,
                         out List<(long atMs, int pos)> kfs);
                     _activeAxesJson[axis] = holdJson;
                     _activeAxesKeyframes[axis] = kfs;
+                    _axisConstantHoldValue[i] = 50;
+                    if (!alreadyNeutral)
+                        changedAxes.Add(axis);
                 }
 
                 bool speedChanged = needFullSessionInit || !_hasSentPlaybackState || Math.Abs(_lastSpeed - safeSpeed) > 0.005;
                 bool playChanged = needFullSessionInit || !_hasSentPlaybackState || _lastPlaying != isPlaying;
                 _lastTimeSec = safeAnchorSec;
+                _lastBroadcastTimeSec = safeAnchorSec;
                 _lastSpeed = safeSpeed;
                 _lastPlaying = isPlaying;
                 _lastTimeBroadcastTicks = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -554,10 +601,10 @@ namespace VRProject.MfpBridge
                 }
                 else
                 {
-                    outgoingEvents = new List<string>(9);
-                    for (int i = 0; i < MfpAxisUtility.AllAxes.Length; i++)
+                    outgoingEvents = new List<string>(changedAxes.Count + 3);
+                    for (int ci = 0; ci < changedAxes.Count; ci++)
                     {
-                        MfpAxis axis = MfpAxisUtility.AllAxes[i];
+                        MfpAxis axis = changedAxes[ci];
                         string scriptName = MfpAxisUtility.GetOfsScriptName(_activeMediaId, axis);
                         outgoingEvents.Add(BuildFunscriptChangeEvent(scriptName, _activeAxesJson[axis]));
                     }
@@ -570,6 +617,28 @@ namespace VRProject.MfpBridge
             }
 
             BroadcastTextBatch(outgoingEvents);
+        }
+
+        private void ResetConstantHoldTrackingLocked()
+        {
+            for (int i = 0; i < _axisConstantHoldValue.Length; i++)
+                _axisConstantHoldValue[i] = -1;
+        }
+
+        private static bool TryDetectConstantFunscriptPos(string rawJson, out int constantPos)
+        {
+            constantPos = 50;
+            var parsed = ParseFunscriptActions(rawJson);
+            if (parsed.Count == 0)
+                return false;
+            int p0 = parsed[0].pos;
+            for (int i = 1; i < parsed.Count; i++)
+            {
+                if (parsed[i].pos != p0)
+                    return false;
+            }
+            constantPos = p0;
+            return true;
         }
 
         /// <summary>
@@ -591,6 +660,7 @@ namespace VRProject.MfpBridge
                 _activeDurationSec = safeRamp + 2.0;
                 _activeAxesJson.Clear();
                 _activeAxesKeyframes.Clear();
+                ResetConstantHoldTrackingLocked();
 
                 for (int i = 0; i < MfpAxisUtility.AllAxes.Length; i++)
                 {
@@ -604,6 +674,7 @@ namespace VRProject.MfpBridge
                 }
 
                 _lastTimeSec = 0.0;
+                _lastBroadcastTimeSec = 0.0;
                 _lastSpeed = 1.0;
                 _lastPlaying = true;
                 _lastTimeBroadcastTicks = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -660,7 +731,14 @@ namespace VRProject.MfpBridge
                 double elapsedSinceTimeSync = _lastTimeBroadcastTicks > 0
                     ? (nowTicks - _lastTimeBroadcastTicks) / (double)System.Diagnostics.Stopwatch.Frequency
                     : double.MaxValue;
-                bool timeDue = !_hasSentPlaybackState || (isPlaying && elapsedSinceTimeSync >= timeSyncIntervalSec);
+                // Drift-gated steady sync: let MultiFunPlayer's jitter-free internal clock run smoothly between
+                // corrections (eliminates micro-stutter on fast strokes like Lap M2!), only emitting time_change
+                // when drift >= 35ms, speed/play changes, or on a relaxed 1.5s heartbeat.
+                double predictedMfpTime = _lastBroadcastTimeSec + (isPlaying ? elapsedSinceTimeSync * _lastSpeed : 0.0);
+                double driftSec = Math.Abs(clampedTime - predictedMfpTime);
+                bool timeDue = !_hasSentPlaybackState ||
+                               (isPlaying && elapsedSinceTimeSync >= Math.Max(0.25, timeSyncIntervalSec) && driftSec >= 0.035) ||
+                               (isPlaying && elapsedSinceTimeSync >= 1.5);
 
                 _lastTimeSec = clampedTime;
                 _lastSpeed = clampedSpeed;
@@ -674,9 +752,10 @@ namespace VRProject.MfpBridge
                     toSend.Add(BuildPlaybackSpeedEvent(clampedSpeed));
                 if (playingChanged)
                     toSend.Add(BuildPlayChangeEvent(isPlaying));
-                if (timeDue || playingChanged)
+                if (timeDue || playingChanged || speedChanged)
                 {
                     toSend.Add(BuildTimeChangeEvent(clampedTime));
+                    _lastBroadcastTimeSec = clampedTime;
                     _lastTimeBroadcastTicks = nowTicks;
                 }
                 _hasSentPlaybackState = true;
@@ -706,6 +785,7 @@ namespace VRProject.MfpBridge
                 bool speedChanged = !_hasSentPlaybackState || Math.Abs(_lastSpeed - clampedSpeed) > 0.005;
 
                 _lastTimeSec = clampedTime;
+                _lastBroadcastTimeSec = clampedTime;
                 _lastSpeed = clampedSpeed;
                 _lastPlaying = isPlaying;
                 _lastTimeBroadcastTicks = nowTicks;
@@ -742,6 +822,7 @@ namespace VRProject.MfpBridge
                 if (!_hasActivePack)
                     return;
 
+                _lastBroadcastTimeSec = clampedTime;
                 _lastTimeBroadcastTicks = nowTicks;
                 _hasSentPlaybackState = true;
                 toSend = new List<string>(3)
@@ -1662,26 +1743,43 @@ namespace VRProject.MfpBridge
             double blendScriptSpanSec,
             int curPos,
             double clipStartOffsetSec,
-            out List<(long atMs, int pos)> emittedKeyframes)
+            out List<(long atMs, int pos)> emittedKeyframes,
+            double virtualLoopDurationSec = -1.0)
         {
             var kfsList = new List<(long atMs, int pos)>(64);
             emittedKeyframes = kfsList;
             if (string.IsNullOrWhiteSpace(singleLoopJson))
                 return singleLoopJson;
 
-            var parsed = ParseFunscriptActions(singleLoopJson);
-            if (parsed.Count == 0)
+            var rawParsed = ParseFunscriptActions(singleLoopJson);
+            if (rawParsed.Count == 0)
                 return singleLoopJson;
 
             int safeRepeats = Math.Max(1, repeatCount);
-            long periodMs = Math.Max(1L, (long)Math.Round(Math.Max(0.001, loopDurationSec) * 1000.0));
+            double rawDurSec = Math.Max(0.001, loopDurationSec);
+            double outDurSec = virtualLoopDurationSec > 0.001 ? virtualLoopDurationSec : rawDurSec;
+            double timeScale = outDurSec / rawDurSec;
+
+            List<(long atMs, int pos)> parsed;
+            if (Math.Abs(timeScale - 1.0) > 1e-4)
+            {
+                parsed = new List<(long atMs, int pos)>(rawParsed.Count);
+                for (int i = 0; i < rawParsed.Count; i++)
+                    parsed.Add(((long)Math.Round(rawParsed[i].atMs * timeScale), rawParsed[i].pos));
+            }
+            else
+            {
+                parsed = rawParsed;
+            }
+
+            long periodMs = Math.Max(1L, (long)Math.Round(outDurSec * 1000.0));
             long anchorMs = Math.Max(0L, (long)Math.Round(Math.Max(0.0, anchorSec) * 1000.0));
             long blendMs = blendScriptSpanSec > 0.005 ? Math.Max(20L, (long)Math.Round(blendScriptSpanSec * 1000.0)) : 0L;
             long clipStartMs = ((long)Math.Round(Math.Max(0.0, clipStartOffsetSec) * 1000.0)) % periodMs;
             int clampedCur = Math.Max(0, Math.Min(100, curPos));
 
             bool skipZeroOnSubsequent = parsed.Count > 1 && parsed[0].atMs == 0 && parsed[parsed.Count - 1].atMs >= periodMs - 2;
-            const int morphSteps = 12;
+            const int morphSteps = 4;
             int approxCount = 4 + (blendMs > 0 ? morphSteps : 1) + safeRepeats * (skipZeroOnSubsequent ? parsed.Count - 1 : parsed.Count);
             kfsList.Capacity = approxCount;
 
@@ -1707,22 +1805,18 @@ namespace VRProject.MfpBridge
                 kfsList.Add((atMs, clampedPos));
             }
 
-            int startLivePos = EvaluateKeyframesAtMs(parsed, clipStartMs);
+            int startLivePos = EvaluatePeriodicKeyframesAtMs(parsed, clipStartMs, periodMs);
             int anchorPos = blendMs > 0 ? clampedCur : startLivePos;
 
-            // Pre-anchor context so MFP has exact continuous position even with negative delay or slight clock lead/lag
+            // Minimal pre-anchor context (just 0ms and anchorMs) so payload stays tiny while keeping continuous pos
             if (anchorMs > 0)
-            {
                 Emit(0L, anchorPos);
-                if (anchorMs > 2000L)
-                    Emit(anchorMs - 2000L, anchorPos);
-            }
             Emit(anchorMs, anchorPos);
 
             long blendEndMs = anchorMs + blendMs;
             if (blendMs > 0)
             {
-                // Cubic Hermite S-curve morph directly onto the LIVE moving incoming wave (no freeze, no initial-pose detour!)
+                // Clean 4-point C1 cubic Hermite S-curve morph directly onto the LIVE moving incoming wave
                 for (int s = 1; s <= morphSteps; s++)
                 {
                     double u = s / (double)morphSteps;
@@ -1730,7 +1824,7 @@ namespace VRProject.MfpBridge
                     long dtMs = (long)Math.Round(u * blendMs);
                     long tStream = anchorMs + dtMs;
                     long tClip = (clipStartMs + dtMs) % periodMs;
-                    int liveWavePos = EvaluateKeyframesAtMs(parsed, tClip);
+                    int liveWavePos = EvaluatePeriodicKeyframesAtMs(parsed, tClip, periodMs);
                     int blendedPos = (int)Math.Round(clampedCur + (liveWavePos - clampedCur) * smooth);
                     Emit(tStream, blendedPos);
                 }
@@ -1748,6 +1842,106 @@ namespace VRProject.MfpBridge
                         continue;
                     Emit(t, parsed[i].pos);
                 }
+            }
+
+            sb.Append("]}");
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Evaluates a periodic single-loop keyframe list at queryMs in [0..periodMs), properly wrapping
+        /// across the loop seam (lastKeyframe - periodMs) &lt;-&gt; (firstKeyframe) even when the loop has
+        /// no explicit midpoint keyframe at at=0 / at=periodMs (e.g., smooth continuous R1 roll!).
+        /// </summary>
+        private static int EvaluatePeriodicKeyframesAtMs(List<(long atMs, int pos)> kfs, long queryMs, long periodMs)
+        {
+            if (kfs == null || kfs.Count == 0) return 50;
+            if (kfs.Count == 1) return kfs[0].pos;
+            long q = ((queryMs % periodMs) + periodMs) % periodMs;
+
+            int last = kfs.Count - 1;
+            if (q < kfs[0].atMs)
+            {
+                long t0 = kfs[last].atMs - periodMs;
+                long t1 = kfs[0].atMs;
+                if (t1 <= t0) return kfs[0].pos;
+                double u = (q - t0) / (double)(t1 - t0);
+                return (int)Math.Round(kfs[last].pos + (kfs[0].pos - kfs[last].pos) * u);
+            }
+            if (q > kfs[last].atMs)
+            {
+                long t0 = kfs[last].atMs;
+                long t1 = kfs[0].atMs + periodMs;
+                if (t1 <= t0) return kfs[last].pos;
+                double u = (q - t0) / (double)(t1 - t0);
+                return (int)Math.Round(kfs[last].pos + (kfs[0].pos - kfs[last].pos) * u);
+            }
+            return EvaluateKeyframesAtMs(kfs, q);
+        }
+
+        /// <summary>
+        /// Ultra-compact constant/neutral morph Funscript (&lt;= 6 keyframes, ~160 bytes) replacing
+        /// multi-thousand-point neutral holds so secondary axes parse instantaneously in MultiFunPlayer.
+        /// </summary>
+        public static string BuildSeamlessConstantMorphFunscriptInMemory(
+            double horizonSec,
+            double anchorSec,
+            double blendScriptSpanSec,
+            int curPos,
+            int targetPos,
+            out List<(long atMs, int pos)> emittedKeyframes)
+        {
+            var kfsList = new List<(long atMs, int pos)>(8);
+            emittedKeyframes = kfsList;
+
+            long anchorMs = Math.Max(0L, (long)Math.Round(Math.Max(0.0, anchorSec) * 1000.0));
+            long blendMs = blendScriptSpanSec > 0.005 ? Math.Max(20L, (long)Math.Round(blendScriptSpanSec * 1000.0)) : 0L;
+            long endMs = Math.Max(anchorMs + blendMs + 10000L, (long)Math.Round(Math.Max(1.0, horizonSec) * 1000.0));
+            int clampedCur = Math.Max(0, Math.Min(100, curPos));
+            int clampedTarget = Math.Max(0, Math.Min(100, targetPos));
+
+            var sb = new StringBuilder(220);
+            sb.Append("{\"version\":\"1.0\",\"inverted\":false,\"range\":100,\"actions\":[");
+
+            bool first = true;
+            long lastEmittedAt = -1;
+
+            void Emit(long atMs, int pos)
+            {
+                if (atMs <= lastEmittedAt)
+                    return;
+                int clampedPos = Math.Max(0, Math.Min(100, pos));
+                if (!first) sb.Append(',');
+                first = false;
+                sb.Append("{\"at\":");
+                sb.Append(atMs.ToString(CultureInfo.InvariantCulture));
+                sb.Append(",\"pos\":");
+                sb.Append(clampedPos.ToString(CultureInfo.InvariantCulture));
+                sb.Append('}');
+                lastEmittedAt = atMs;
+                kfsList.Add((atMs, clampedPos));
+            }
+
+            if (blendMs > 0 && clampedCur != clampedTarget)
+            {
+                if (anchorMs > 0)
+                    Emit(0L, clampedCur);
+                Emit(anchorMs, clampedCur);
+                const int morphSteps = 3;
+                for (int s = 1; s <= morphSteps; s++)
+                {
+                    double u = s / (double)morphSteps;
+                    double smooth = u * u * (3.0 - 2.0 * u);
+                    long tStream = anchorMs + (long)Math.Round(u * blendMs);
+                    int blendedPos = (int)Math.Round(clampedCur + (clampedTarget - clampedCur) * smooth);
+                    Emit(tStream, blendedPos);
+                }
+                Emit(endMs, clampedTarget);
+            }
+            else
+            {
+                Emit(0L, clampedTarget);
+                Emit(endMs, clampedTarget);
             }
 
             sb.Append("]}");

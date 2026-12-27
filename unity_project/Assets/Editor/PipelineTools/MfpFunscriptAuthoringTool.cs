@@ -5,6 +5,7 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 using UnityEditor;
+using UnityEditor.Animations;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -37,6 +38,8 @@ namespace VRGame.Editor.PipelineTools
             public float PeakPos;   // Unipolar: p==1 (peak);    Bipolar: s==+1 (positive/right extreme)
             public float NegPos;    // Bipolar only: s==-1 (negative/left extreme)
             public bool IsBipolar;
+            public bool SkipCenterCrossings; // True for smooth full-sweep axes like R1 (0 <-> 100) so MFP never pauses at 50%!
+            public bool IsConstant;          // True for fixed hold axes (e.g., AllFours M2 R2 = 0% fixed)
         }
 
         [MenuItem("Tools/MFP Bridge/Build AllFours Motion 1 (PZ1_AllFours_001_Grind) Pack & Wire Scene")]
@@ -64,7 +67,8 @@ namespace VRGame.Editor.PipelineTools
         public static void MenuBuildAllFoursMotion2PackAndWire()
         {
             // Viewer POV looks -Z toward Milltina -> Viewer Right == -X (invertSignal=true on breastTipX)
-            // Right extreme (s=+1): L0=50, R1=100; Center (s=0): L0=0, R1=50; Left extreme (s=-1): L0=50, R1=0
+            // Right extreme (s=+1): L0=50, R1=100; Center (s=0): L0=0, R1 passes smoothly through 50 (NO center stop!);
+            // Left extreme (s=-1): L0=50, R1=0; R2 fixed continuously at 0%!
             BuildMotionFunscriptPack(
                 scenePath: DefaultPlayableScenePath,
                 sceneIndex: 3,
@@ -77,7 +81,8 @@ namespace VRGame.Editor.PipelineTools
                 axisSpecs: new List<AxisRangeSpec>
                 {
                     new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 0f, PeakPos = 50f, NegPos = 50f, IsBipolar = true },
-                    new AxisRangeSpec { Axis = MfpAxis.R1, StartPos = 50f, PeakPos = 100f, NegPos = 0f, IsBipolar = true }
+                    new AxisRangeSpec { Axis = MfpAxis.R1, StartPos = 50f, PeakPos = 100f, NegPos = 0f, IsBipolar = true, SkipCenterCrossings = true },
+                    new AxisRangeSpec { Axis = MfpAxis.R2, StartPos = 0f, PeakPos = 0f, NegPos = 0f, IsConstant = true }
                 },
                 wireScene: true);
         }
@@ -371,6 +376,11 @@ namespace VRGame.Editor.PipelineTools
                 if (mcDur != null) mcDur.floatValue = 1.0f;
                 mcSo.ApplyModifiedPropertiesWithoutUndo();
                 EditorUtility.SetDirty(menuCtrl);
+
+                // Populate animatorStateName & clipDurationSec on all 21 motions in SettingsUiSceneCatalog
+                // so PlayMode direct Play() transitions never need a probe Update(0f) (eliminates 1-frame flicker!).
+                if (menuCtrl.Catalog != null)
+                    SyncCatalogAnimatorStateMetadata(menuCtrl.Catalog, targetAnimator);
             }
 
             // Bind Tab 3 AdvancedSettingsController (詳細設定 -> 連動機器) directly to MfpBridgeRig
@@ -632,11 +642,31 @@ namespace VRGame.Editor.PipelineTools
             for (int ai = 0; ai < axisSpecs.Count; ai++)
             {
                 AxisRangeSpec spec = axisSpecs[ai];
-                string json = BuildFunscriptJsonFromKeyframes(keyframes, spec, out int minPos, out int maxPos, out int startPosOut, out int peakPosOut, out int peakAtMs);
+                List<(int atMs, float val)> axisKeyframes = keyframes;
+                if (spec.IsConstant)
+                {
+                    int endMs = Mathf.RoundToInt(clipLenSec * 1000f);
+                    axisKeyframes = new List<(int atMs, float val)>(2) { (0, 0f), (endMs, 0f) };
+                }
+                else if (spec.SkipCenterCrossings)
+                {
+                    // Emit ONLY true turnaround extrema (+1 / -1) so MultiFunPlayer's S-curve/PCHIP sweeps
+                    // continuously through 50% center at peak velocity with ZERO pause (even across loop seams)!
+                    var extOnly = new List<(int atMs, float val)>(keyframes.Count);
+                    for (int ki = 0; ki < keyframes.Count; ki++)
+                    {
+                        if (Mathf.Abs(keyframes[ki].val) >= 0.5f)
+                            extOnly.Add(keyframes[ki]);
+                    }
+                    if (extOnly.Count >= 2)
+                        axisKeyframes = extOnly;
+                }
+
+                string json = BuildFunscriptJsonFromKeyframes(axisKeyframes, spec, out int minPos, out int maxPos, out int startPosOut, out int peakPosOut, out int peakAtMs);
                 axisJsonMap[spec.Axis] = json;
 
                 if (ai > 0) axisDiagSummary.Append("; ");
-                axisDiagSummary.Append($"{spec.Axis}:pts={keyframes.Count},start={startPosOut},peak={peakPosOut}@{peakAtMs}ms,range=[{minPos}..{maxPos}]");
+                axisDiagSummary.Append($"{spec.Axis}:pts={axisKeyframes.Count},start={startPosOut},peak={peakPosOut}@{peakAtMs}ms,range=[{minPos}..{maxPos}]");
             }
 
             // Log every generated keyframe in extrema / bipolarExtrema mode (compact & exact!)
@@ -932,6 +962,9 @@ namespace VRGame.Editor.PipelineTools
 
         private static int EvalAxisSpecPos(AxisRangeSpec spec, float v)
         {
+            if (spec.IsConstant)
+                return Mathf.Clamp(Mathf.RoundToInt(spec.StartPos), 0, 100);
+
             float raw;
             if (spec.IsBipolar)
             {
@@ -1011,6 +1044,140 @@ namespace VRGame.Editor.PipelineTools
                     StartPos = Mathf.Clamp(sVal, 0f, 100f),
                     PeakPos = Mathf.Clamp(pVal, 0f, 100f)
                 });
+            }
+        }
+
+        public static void DiagnoseLiveSyncAndTransitionsBatch()
+        {
+            MfpOfsWebSocketServer ws = null;
+            try
+            {
+                Scene scene = EditorSceneManager.OpenScene(DefaultPlayableScenePath, OpenSceneMode.Single);
+                var menuCtrl = UnityEngine.Object.FindFirstObjectByType<SettingsMenuController>(FindObjectsInactive.Include);
+                var bridge = UnityEngine.Object.FindFirstObjectByType<MfpAnimationBridge>(FindObjectsInactive.Include);
+                ws = UnityEngine.Object.FindFirstObjectByType<MfpOfsWebSocketServer>(FindObjectsInactive.Include);
+                var poseBlender = UnityEngine.Object.FindFirstObjectByType<MotionTransitionPoseBlender>(FindObjectsInactive.Include);
+                Animator anim = menuCtrl.TargetAnimator;
+                GameObject charGo = anim.gameObject;
+                var seizaCtrl = charGo.GetComponent<SeizaSupinePartnerController>();
+                var allFoursCtrl = charGo.GetComponent<AllFoursUpperBodyPostureController>();
+                var handRig = charGo.GetComponent<SelfHandBreastRigController>();
+                var softBody = charGo.GetComponent<SoftBodyBreastController>();
+                var springBones = charGo.GetComponentsInChildren<VRMSpringBone>(true);
+                foreach (var sp in springBones) if (sp != null) { sp.m_updateType = VRMSpringBone.SpringBoneUpdateType.Manual; sp.Setup(); }
+
+                ws.ConfigureEndpoint("127.0.0.1", listenPort: 0, path: "/ofs", syncInterval: 0.15f);
+                ws.StartServer();
+
+                menuCtrl.InitializeState();
+                menuCtrl.SetBpm(70f);
+                bridge.SetMotionOutputEnabled(true);
+
+                const float dt = 1f / 60f;
+                void StepFrame()
+                {
+                    anim.Update(dt);
+                    if (seizaCtrl != null && seizaCtrl.enabled && seizaCtrl.SeizaPartnerActive) seizaCtrl.StepPreSoftBody(dt);
+                    if (allFoursCtrl != null && allFoursCtrl.enabled && allFoursCtrl.allFoursActive) allFoursCtrl.StepAllFoursPosture();
+                    if (handRig != null) handRig.StepHandFit(dt);
+                    for (int si = 0; si < springBones.Length; si++) if (springBones[si] != null && springBones[si].enabled) springBones[si].ManualUpdate(dt);
+                    if (softBody != null) softBody.StepSoftBody(dt);
+                    if (poseBlender != null && poseBlender.IsBlending) poseBlender.StepBlend(dt);
+                    bridge.StepOutboundSync();
+                }
+
+                void MeasureCorrelation(string label, int warmFrames, int measureFrames)
+                {
+                    for (int i = 0; i < warmFrames; i++) StepFrame();
+                    var zs = new List<float>(measureFrames);
+                    var l0s = new List<float>(measureFrames);
+                    var r2s = new List<float>(measureFrames);
+                    float minZ = float.MaxValue, maxZ = float.MinValue;
+                    int l0AtMinZ = -1, l0AtMaxZ = -1, r2AtMinZ = -1, r2AtMaxZ = -1;
+                    double minT = double.MaxValue, maxT = double.MinValue;
+                    int backJumps = 0;
+                    double prevT = -1.0;
+
+                    for (int i = 0; i < measureFrames; i++)
+                    {
+                        StepFrame();
+                        Vector3 rootMid = 0.5f * (softBody.breastLeft.position + softBody.breastRight.position);
+                        double t = bridge.LastSentTimeSec;
+                        if (prevT >= 0 && t < prevT - 0.005) backJumps++;
+                        prevT = t;
+                        if (t < minT) minT = t;
+                        if (t > maxT) maxT = t;
+                        int[] pos = ws.EvaluateActiveAxesPos0100(t);
+                        zs.Add(rootMid.z);
+                        l0s.Add(pos[0]);
+                        r2s.Add(pos[5]);
+                        if (rootMid.z < minZ) { minZ = rootMid.z; l0AtMinZ = pos[0]; r2AtMinZ = pos[5]; }
+                        if (rootMid.z > maxZ) { maxZ = rootMid.z; l0AtMaxZ = pos[0]; r2AtMaxZ = pos[5]; }
+                    }
+
+                    // Pearson correlation between rootMid.z and L0
+                    double meanZ = 0, meanL0 = 0;
+                    for (int i = 0; i < zs.Count; i++) { meanZ += zs[i]; meanL0 += l0s[i]; }
+                    meanZ /= zs.Count; meanL0 /= zs.Count;
+                    double num = 0, dZ = 0, dL = 0;
+                    for (int i = 0; i < zs.Count; i++)
+                    {
+                        double dz = zs[i] - meanZ, dl = l0s[i] - meanL0;
+                        num += dz * dl; dZ += dz * dz; dL += dl * dl;
+                    }
+                    double corr = (dZ > 1e-12 && dL > 1e-12) ? num / Math.Sqrt(dZ * dL) : 0.0;
+                    AnimatorStateInfo st = anim.GetCurrentAnimatorStateInfo(0);
+                    Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                        "LIVE_SYNC_DIAG[{0}]: corr(rootZ,L0)={1:+0.000;-0.000} atMinZ(back):L0={2},R2={3} atMaxZ(front):L0={4},R2={5} tRange=[{6:F2}..{7:F2}] backJumps={8} norm={9:F3} spd={10:F3}",
+                        label, corr, l0AtMinZ, r2AtMinZ, l0AtMaxZ, r2AtMaxZ, minT, maxT, backJumps, st.normalizedTime, menuCtrl.CurrentMotionSpeed));
+                }
+
+                // 1) Enter Lap M1
+                menuCtrl.SelectScene(2, applyDefaultMotion: true);
+                for (int i = 0; i < 30; i++) StepFrame();
+                MeasureCorrelation("Lap_M1_Steady", warmFrames: 10, measureFrames: 120);
+
+                // 2) Switch Lap M1 -> Lap M2 via direct Jump test (check flicker!)
+                var mJump = typeof(SettingsMenuController).GetMethod("JumpAnimatorToDestinationAtCyclePhase", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                float phaseBeforeM2 = menuCtrl.CaptureCurrentCyclePhase01();
+                if (poseBlender != null) poseBlender.BeginSmoothBlend(1.0f);
+                menuCtrl.SelectMotionSlot(1);
+                bool jumpOk = (bool)mJump.Invoke(menuCtrl, new object[] { 2, 1, phaseBeforeM2 });
+                bool seizaActiveImmediatelyAfterJump = seizaCtrl != null && seizaCtrl.SeizaPartnerActive;
+                bool partnerGoActiveAfterJump = seizaCtrl != null && seizaCtrl.ActivePartnerInstance != null && seizaCtrl.ActivePartnerInstance.activeSelf;
+                Debug.Log($"LIVE_SYNC_FLICKER[Lap_M1->M2]: jumpOk={jumpOk} seizaActive={seizaActiveImmediatelyAfterJump} partnerGoActive={partnerGoActiveAfterJump}");
+                MeasureCorrelation("Lap_M2_AfterSwitch", warmFrames: 70, measureFrames: 120);
+
+                // 3) Switch Lap M2 -> Lap M1
+                float phaseBeforeM1 = menuCtrl.CaptureCurrentCyclePhase01();
+                if (poseBlender != null) poseBlender.BeginSmoothBlend(1.0f);
+                menuCtrl.SelectMotionSlot(0);
+                mJump.Invoke(menuCtrl, new object[] { 2, 0, phaseBeforeM1 });
+                MeasureCorrelation("Lap_M1_AfterReturn", warmFrames: 70, measureFrames: 120);
+
+                // 4) Switch to AllFours M1
+                menuCtrl.SelectScene(3, applyDefaultMotion: true);
+                for (int i = 0; i < 30; i++) StepFrame();
+                MeasureCorrelation("AllFours_M1_Steady", warmFrames: 10, measureFrames: 120);
+
+                // 5) Switch AllFours M1 -> AllFours M2 (check flicker!)
+                float phaseBeforeAf2 = menuCtrl.CaptureCurrentCyclePhase01();
+                if (poseBlender != null) poseBlender.BeginSmoothBlend(1.0f);
+                menuCtrl.SelectMotionSlot(1);
+                mJump.Invoke(menuCtrl, new object[] { 3, 1, phaseBeforeAf2 });
+                bool afActiveImmediatelyAfterJump = allFoursCtrl != null && allFoursCtrl.allFoursActive;
+                bool afPartnerActiveAfterJump = allFoursCtrl != null && allFoursCtrl.ActivePartnerInstance != null && allFoursCtrl.ActivePartnerInstance.activeSelf;
+                Debug.Log($"LIVE_SYNC_FLICKER[AllFours_M1->M2]: afActive={afActiveImmediatelyAfterJump} partnerGoActive={afPartnerActiveAfterJump}");
+
+                ws.StopServer();
+                Debug.Log("RESULT_JSON:{\"ok\":true}");
+            }
+            catch (Exception ex)
+            {
+                if (ws != null) ws.StopServer();
+                Debug.LogError($"LIVE_SYNC_DIAG_ERROR: {ex}");
+                Debug.Log($"RESULT_JSON:{{\"ok\":false,\"error\":\"{EscapeJson(ex.Message)}\"}}");
+                EditorApplication.Exit(1);
             }
         }
 
@@ -1135,6 +1302,64 @@ namespace VRGame.Editor.PipelineTools
                 Debug.Log($"RESULT_JSON:{{\"ok\":false,\"error\":\"{EscapeJson(ex.Message)}\"}}");
                 EditorApplication.Exit(1);
             }
+        }
+
+        private static void SyncCatalogAnimatorStateMetadata(SettingsUiSceneCatalog catalog, Animator targetAnimator)
+        {
+            if (catalog == null || catalog.scenes == null || targetAnimator == null)
+                return;
+            var ac = targetAnimator.runtimeAnimatorController as AnimatorController;
+            if (ac == null || ac.layers == null || ac.layers.Length == 0)
+                return;
+
+            var sm = ac.layers[0].stateMachine;
+            if (sm == null || sm.anyStateTransitions == null)
+                return;
+
+            var byPair = new Dictionary<(int posture, int motion), (string stateName, float dur)>();
+            for (int ti = 0; ti < sm.anyStateTransitions.Length; ti++)
+            {
+                var tr = sm.anyStateTransitions[ti];
+                if (tr == null || tr.destinationState == null || tr.conditions == null)
+                    continue;
+                int pVal = -1, mVal = -1;
+                for (int ci = 0; ci < tr.conditions.Length; ci++)
+                {
+                    var cond = tr.conditions[ci];
+                    if (cond.mode != AnimatorConditionMode.Equals) continue;
+                    if (string.Equals(cond.parameter, "PostureMode", StringComparison.Ordinal))
+                        pVal = Mathf.RoundToInt(cond.threshold);
+                    else if (string.Equals(cond.parameter, "MotionIndex", StringComparison.Ordinal))
+                        mVal = Mathf.RoundToInt(cond.threshold);
+                }
+                if (pVal >= 0 && mVal >= 0)
+                {
+                    var clip = tr.destinationState.motion as AnimationClip;
+                    float len = clip != null ? clip.length : 0f;
+                    byPair[(pVal, mVal)] = (tr.destinationState.name, len);
+                }
+            }
+
+            int updated = 0;
+            for (int si = 0; si < catalog.scenes.Length; si++)
+            {
+                var sc = catalog.scenes[si];
+                if (sc == null || sc.motions == null) continue;
+                for (int mi = 0; mi < sc.motions.Length; mi++)
+                {
+                    var entry = sc.motions[mi];
+                    if (byPair.TryGetValue((sc.postureMode, entry.motionIndex), out var info))
+                    {
+                        entry.animatorStateName = info.stateName;
+                        entry.clipDurationSec = info.dur;
+                        sc.motions[mi] = entry;
+                        updated++;
+                    }
+                }
+            }
+            EditorUtility.SetDirty(catalog);
+            AssetDatabase.SaveAssets();
+            Debug.Log($"MFP_CATALOG_SYNC: populated animatorStateName & clipDurationSec for {updated} motions in SettingsUiSceneCatalog.");
         }
 
         private static void EnsureUnityAssetFolderExists(string assetFolder)

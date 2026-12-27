@@ -132,6 +132,7 @@ namespace VRProject.MfpBridge
         private bool _menuEventsBound;
         private EncryptedFunscriptPack _activePack;
         private double _activeDurationSec;
+        private double _activeVirtualDurationSec;
         private double _lastValidSpeed = 1.0;
 
         private bool _basePoseCaptured;
@@ -477,14 +478,17 @@ namespace VRProject.MfpBridge
                 }
 
                 double clipDuration = ResolveUnscaledClipDuration(mapping, desiredPack, st, effectiveSpeed);
-                int requestedRepeats = Mathf.Clamp(virtualLoopRepeats, 1, 1200);
-                double delayClipOffsetSec = (delayOffsetMs * 0.001) * syncSpeed;
-                double liveClipSec = normWrapped * clipDuration;
-                double targetClipStartSec = WrapPositiveMod(liveClipSec + delayClipOffsetSec, clipDuration);
-                double blendScriptSpanSec = blendWallSec > 0.02 ? (blendWallSec * syncSpeed) : 0.0;
+                double virtualLoopDuration = ResolveNormalizedVirtualLoopDuration(clipDuration);
+                double mfpSpeed = Math.Max(0.01, syncSpeed * (virtualLoopDuration / Math.Max(0.001, clipDuration)));
+                int requestedRepeats = Mathf.Clamp(virtualLoopRepeats, 1, 30);
+                double delayClipOffsetSec = (delayOffsetMs * 0.001) * mfpSpeed;
+                double liveVirtualSec = normWrapped * virtualLoopDuration;
+                double targetClipStartSec = WrapPositiveMod(liveVirtualSec + delayClipOffsetSec, virtualLoopDuration);
+                double blendScriptSpanSec = blendWallSec > 0.02 ? (blendWallSec * mfpSpeed) : 0.0;
 
                 _activePack = desiredPack;
                 _activeDurationSec = clipDuration;
+                _activeVirtualDurationSec = virtualLoopDuration;
                 _stateBaseNormTime = st.normalizedTime;
                 _streamAnchorSec = anchorTimeSec - delayClipOffsetSec;
                 LastSentTimeSec = anchorTimeSec;
@@ -494,13 +498,14 @@ namespace VRProject.MfpBridge
                     singleLoopDurationSec: clipDuration,
                     loopRepeats: requestedRepeats,
                     anchorTimeSec: anchorTimeSec,
-                    playbackSpeed: syncSpeed,
+                    playbackSpeed: mfpSpeed,
                     isPlaying: isPlaying,
                     blendScriptSpanSec: blendScriptSpanSec,
                     curPos0100: curPos,
                     clipStartOffsetSec: targetClipStartSec,
                     forceFullSessionReset: needHardReset,
-                    streamMediaId: LiveStreamMediaId);
+                    streamMediaId: LiveStreamMediaId,
+                    virtualLoopDurationSec: virtualLoopDuration);
 
                 _streamInitialized = true;
                 _activeLoopRepeats = Math.Max(1, webSocketServer.ActiveLoopRepeats);
@@ -532,19 +537,21 @@ namespace VRProject.MfpBridge
                 _lastValidSpeed = steadyEffSpeed;
             double steadySyncSpeed = Math.Max(0.01, _lastValidSpeed);
             double steadyClipDur = ResolveUnscaledClipDuration(mapping, _activePack, st, steadyEffSpeed);
+            double steadyVirtualDur = _activeVirtualDurationSec > 0.001 ? _activeVirtualDurationSec : ResolveNormalizedVirtualLoopDuration(steadyClipDur);
+            double steadyMfpSpeed = Math.Max(0.01, steadySyncSpeed * (steadyVirtualDur / Math.Max(0.001, steadyClipDur)));
             float steadyNormWrapped = Mathf.Repeat(st.normalizedTime, 1.0f);
             int steadyLoopCycle = Mathf.FloorToInt(st.normalizedTime);
 
             double unwrappedLoops = st.normalizedTime - _stateBaseNormTime;
-            bool needsHorizonExtend = unwrappedLoops < -0.05 || unwrappedLoops >= (_activeLoopRepeats - 2) || LastSentTimeSec > MaxMonotonicStreamSec;
+            bool needsHorizonExtend = unwrappedLoops < -0.05 || unwrappedLoops >= Math.Max(1, _activeLoopRepeats - 4) || LastSentTimeSec > MaxMonotonicStreamSec;
             if (needsHorizonExtend)
             {
                 bool wrapToStart = LastSentTimeSec > MaxMonotonicStreamSec;
                 double extendAnchorSec = wrapToStart ? InitialStreamTimeSec : Math.Max(InitialStreamTimeSec, LastSentTimeSec);
-                double delayOff = (delayOffsetMs * 0.001) * steadySyncSpeed;
-                double liveClipSec = steadyNormWrapped * steadyClipDur;
-                double targetClipStartSec = WrapPositiveMod(liveClipSec + delayOff, steadyClipDur);
-                int requestedRepeats = Mathf.Clamp(virtualLoopRepeats, 1, 1200);
+                double delayOff = (delayOffsetMs * 0.001) * steadyMfpSpeed;
+                double liveVirtualSec = steadyNormWrapped * steadyVirtualDur;
+                double targetClipStartSec = WrapPositiveMod(liveVirtualSec + delayOff, steadyVirtualDur);
+                int requestedRepeats = Mathf.Clamp(virtualLoopRepeats, 1, 30);
 
                 _stateBaseNormTime = st.normalizedTime;
                 _streamAnchorSec = extendAnchorSec - delayOff;
@@ -555,30 +562,31 @@ namespace VRProject.MfpBridge
                     singleLoopDurationSec: steadyClipDur,
                     loopRepeats: requestedRepeats,
                     anchorTimeSec: extendAnchorSec,
-                    playbackSpeed: steadySyncSpeed,
+                    playbackSpeed: steadyMfpSpeed,
                     isPlaying: steadyPlaying,
                     blendScriptSpanSec: 0.0,
                     curPos0100: null,
                     clipStartOffsetSec: targetClipStartSec,
                     forceFullSessionReset: wrapToStart,
-                    streamMediaId: LiveStreamMediaId);
+                    streamMediaId: LiveStreamMediaId,
+                    virtualLoopDurationSec: steadyVirtualDur);
                 _activeLoopRepeats = Math.Max(1, webSocketServer.ActiveLoopRepeats);
                 _delayDirty = false;
                 ForceSyncCount++;
             }
             else
             {
-                double delayClipOffsetSec = (delayOffsetMs * 0.001) * steadySyncSpeed;
-                double currentTimeSec = Math.Max(0.0, _streamAnchorSec + Math.Max(0.0, unwrappedLoops) * steadyClipDur + delayClipOffsetSec);
+                double delayClipOffsetSec = (delayOffsetMs * 0.001) * steadyMfpSpeed;
+                double currentTimeSec = Math.Max(0.0, _streamAnchorSec + Math.Max(0.0, unwrappedLoops) * steadyVirtualDur + delayClipOffsetSec);
                 LastSentTimeSec = currentTimeSec;
                 if (_delayDirty)
                 {
-                    webSocketServer.PushTimeUpdateImmediate(currentTimeSec, steadySyncSpeed, steadyPlaying);
+                    webSocketServer.PushTimeUpdateImmediate(currentTimeSec, steadyMfpSpeed, steadyPlaying);
                     _delayDirty = false;
                 }
                 else
                 {
-                    webSocketServer.UpdatePlaybackState(currentTimeSec, steadySyncSpeed, steadyPlaying);
+                    webSocketServer.UpdatePlaybackState(currentTimeSec, steadyMfpSpeed, steadyPlaying);
                 }
             }
 
@@ -672,6 +680,25 @@ namespace VRProject.MfpBridge
         /// CRITICAL: Unity's AnimatorStateInfo.length returns (clipLength / speedMultiplier) when
         /// speedParameterActive is enabled, so pack.DurationSec MUST take precedence over raw st.length!
         /// </summary>
+        /// <summary>
+        /// Normalizes each clip's virtual OFS loop duration to 1.0s per stroke cycle (60 BPM = speed 1.0)
+        /// so ALL motions stream at identical mfpSpeed = CurrentBpm / 60.0 (e.g., 1.1667 at 70 BPM, <= 2.333
+        /// even at 140 BPM — never exceeding OFS's 3.0x speed limit and never changing speed across switches!).
+        /// </summary>
+        private double ResolveNormalizedVirtualLoopDuration(double rawClipDurationSec)
+        {
+            if (settingsMenuController != null)
+            {
+                int cycles = settingsMenuController.ResolveCyclesForClipLength(
+                    settingsMenuController.ActiveSceneIndex,
+                    settingsMenuController.ActiveMotionSlotIndex,
+                    (float)rawClipDurationSec);
+                if (cycles >= 1)
+                    return cycles * 1.0;
+            }
+            return Math.Max(0.001, rawClipDurationSec);
+        }
+
         private static double ResolveUnscaledClipDuration(
             StateFunscriptMapping mapping,
             EncryptedFunscriptPack pack,

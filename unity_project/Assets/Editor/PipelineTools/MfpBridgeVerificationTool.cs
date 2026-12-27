@@ -266,21 +266,23 @@ namespace VRGame.Editor.PipelineTools
                             wsTiledLoopAndLapM1R2Ok = wsTiledLoopAndLapM1R2Ok && m2Dur20 && m2L0 && m2R2 && m2R0Neutral;
 
                             // Test continuous IN-PLACE seamless stream morph (ZERO project_change, ZERO media_change, ZERO backward seek!)
-                            // 1) Start continuous stream on Lap M1 at T=5.0s
+                            // 1) Start continuous stream on Lap M1 (normalized 2.0s/2 cycles -> mfpSpeed = 1.1667 at 70 BPM!) at T=5.0s
                             wsServer.TransitionToPackInPlace(
                                 lapM1Pack,
                                 singleLoopDurationSec: 4.0,
                                 loopRepeats: 20,
                                 anchorTimeSec: 5.0,
-                                playbackSpeed: 2.3333,
+                                playbackSpeed: 1.1667,
                                 isPlaying: true,
                                 blendScriptSpanSec: 0.0,
                                 curPos0100: null,
                                 clipStartOffsetSec: 0.0,
-                                forceFullSessionReset: true);
+                                forceFullSessionReset: true,
+                                virtualLoopDurationSec: 2.0);
                             for (int m = 0; m < 11; m++) ReceiveWsText(client, cts.Token);
 
-                            // 2) Switch IN-PLACE to Lap M2 at monotonic T=18.5s with 1.0s morph (blendScriptSpanSec=1.1667 at speed=1.1667)
+                            // 2) Switch IN-PLACE to Lap M2 at monotonic T=18.5s with SAME mfpSpeed=1.1667 (ZERO speed change, skips 3 unchanged neutral axes!)
+                            //    Expect ONLY 4 frames: L0, R2, R0(morph->50), time_change(18.5000) — total burst < 8 KB!
                             int[] midStrokePos = { 55, 50, 50, 89, 50, 11 };
                             wsServer.TransitionToPackInPlace(
                                 lapM2Pack,
@@ -292,14 +294,20 @@ namespace VRGame.Editor.PipelineTools
                                 blendScriptSpanSec: 1.1667,
                                 curPos0100: midStrokePos,
                                 clipStartOffsetSec: 0.500,
-                                forceFullSessionReset: false);
+                                forceFullSessionReset: false,
+                                virtualLoopDurationSec: 2.0);
                             var inPlaceAll = new StringBuilder();
-                            // Expect 6 funscript_change + 1 playbackspeed_change + 1 time_change = 8 frames (NO project_change, NO media_change!)
-                            for (int m = 0; m < 8; m++)
-                                inPlaceAll.Append(ReceiveWsText(client, cts.Token));
+                            int inPlaceTotalBytes = 0;
+                            for (int m = 0; m < 4; m++)
+                            {
+                                string msg = ReceiveWsText(client, cts.Token);
+                                inPlaceTotalBytes += Encoding.UTF8.GetByteCount(msg);
+                                inPlaceAll.Append(msg);
+                            }
                             string ipStr = inPlaceAll.ToString();
                             bool noProjectOrMediaReset = !ipStr.Contains("\"name\":\"project_change\"") && !ipStr.Contains("\"name\":\"media_change\"");
-                            bool monotonicTimeOk = ipStr.Contains("\"time\":18.5000") && ipStr.Contains("\"speed\":1.1667");
+                            bool monotonicTimeOk = ipStr.Contains("\"time\":18.5000");
+                            bool compactPayloadOk = inPlaceTotalBytes < 8192;
                             bool anchoredAtCurPosOk =
                                 ipStr.Contains("\"name\":\"milltina_live.funscript\"") && ipStr.Contains("{\"at\":18500,\"pos\":55}") &&
                                 ipStr.Contains("\"name\":\"milltina_live.twist.funscript\"") && ipStr.Contains("{\"at\":18500,\"pos\":89}") &&
@@ -307,14 +315,14 @@ namespace VRGame.Editor.PipelineTools
                             int[] atAnchor = wsServer.EvaluateActiveAxesPos0100(18.5);
                             int[] afterBlend = wsServer.EvaluateActiveAxesPos0100(18.5 + 1.1667);
                             bool evalSeamlessOk = atAnchor[0] == 55 && atAnchor[3] == 89 && atAnchor[5] == 11 && afterBlend[3] == 50;
-                            wsTransitionRamp2sOk = noProjectOrMediaReset && monotonicTimeOk && anchoredAtCurPosOk && evalSeamlessOk;
+                            wsTransitionRamp2sOk = noProjectOrMediaReset && monotonicTimeOk && compactPayloadOk && anchoredAtCurPosOk && evalSeamlessOk;
                         }
                         else
                         {
                             wsTransitionRamp2sOk = true;
                         }
 
-                        // Verify AllFours M1 (L0 0->100, R2 50->0) & AllFours M2 (Right L0=50/R1=100, Center L0=0/R1=50, Left L0=50/R1=0)
+                        // Verify AllFours M1 (L0 0->100, R2 50->0) & AllFours M2 (smooth continuous R1 0<->100 with NO center 50 stop, L0 0<->50, R2 fixed 0%)
                         EncryptedFunscriptPack af1Pack = AssetDatabase.LoadAssetAtPath<EncryptedFunscriptPack>("Assets/Data/MfpFunscripts/PZ1_AllFours_001_Grind_FunscriptPack.asset");
                         EncryptedFunscriptPack af2Pack = AssetDatabase.LoadAssetAtPath<EncryptedFunscriptPack>("Assets/Data/MfpFunscripts/PZ1_AllFours_002_Twist_FunscriptPack.asset");
                         if (af1Pack != null && af2Pack != null && af1Pack.HasAnyValidAxis && af2Pack.HasAnyValidAxis)
@@ -330,16 +338,18 @@ namespace VRGame.Editor.PipelineTools
                                     af1R2 = true;
                             }
                             wsServer.SetActivePack(af2Pack, durationOverrideSec: af2Pack.DurationSec, loopRepeats: 4, initialTimeSec: 0.0, initialSpeed: 1.0, initialPlaying: true);
-                            bool af2L0 = false, af2R1 = false;
+                            bool af2L0 = false, af2R1 = false, af2R2Fixed0 = false;
                             for (int m = 0; m < 12; m++)
                             {
                                 string msg = ReceiveWsText(client, cts.Token);
                                 if (msg.Contains("\"name\":\"PZ1_AllFours_002_Twist.funscript\"") && msg.Contains("\"pos\":0}") && msg.Contains("\"pos\":50}") && !msg.Contains("\"pos\":100}"))
                                     af2L0 = true;
-                                if (msg.Contains("\"name\":\"PZ1_AllFours_002_Twist.roll.funscript\"") && msg.Contains("\"pos\":0}") && msg.Contains("\"pos\":50}") && msg.Contains("\"pos\":100}"))
+                                if (msg.Contains("\"name\":\"PZ1_AllFours_002_Twist.roll.funscript\"") && msg.Contains("\"pos\":0}") && msg.Contains("\"pos\":100}") && !msg.Contains("\"pos\":50}"))
                                     af2R1 = true;
+                                if (msg.Contains("\"name\":\"PZ1_AllFours_002_Twist.pitch.funscript\"") && msg.Contains("{\"at\":0,\"pos\":0}") && !msg.Contains("\"pos\":50}") && !msg.Contains("\"pos\":100}"))
+                                    af2R2Fixed0 = true;
                             }
-                            wsTransitionRamp2sOk = wsTransitionRamp2sOk && af1L0 && af1R2 && af2L0 && af2R1;
+                            wsTransitionRamp2sOk = wsTransitionRamp2sOk && af1L0 && af1R2 && af2L0 && af2R1 && af2R2Fixed0;
                         }
 
                         // Test Client -> Server masked text command

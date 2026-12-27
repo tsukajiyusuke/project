@@ -244,38 +244,73 @@ namespace VRGame.UI
         /// Immediately switches targetAnimator into the destination state matching current PostureMode/MotionIndex
         /// at the exact normalizedTime corresponding to cyclePhase01 (computed strictly from the destination clip's
         /// own length!), bypassing Unity's 0.25s crossfade through t=0 and keeping MotionSpeed live (zero stutter).
+        /// Uses catalog.animatorStateName + clipDurationSec directly when available to avoid any probe Update(0f)
+        /// that would abort an AnyState transition and cause a 1-frame partner/mesh flicker.
         /// </summary>
         private bool JumpAnimatorToDestinationAtCyclePhase(int sceneIndex, int motionSlotIndex, float cyclePhase01)
         {
             if (targetAnimator == null || targetAnimator.runtimeAnimatorController == null || !targetAnimator.isActiveAndEnabled)
                 return false;
 
-            int prevHash = targetAnimator.GetCurrentAnimatorStateInfo(0).fullPathHash;
-            targetAnimator.Update(0f);
-            if (!targetAnimator.IsInTransition(0) && targetAnimator.GetCurrentAnimatorStateInfo(0).fullPathHash == prevHash)
-                targetAnimator.Update(1e-4f);
+            int destHash = 0;
+            float destClipLen = 0f;
 
-            bool inTrans = targetAnimator.IsInTransition(0);
-            AnimatorStateInfo destInfo = inTrans
-                ? targetAnimator.GetNextAnimatorStateInfo(0)
-                : targetAnimator.GetCurrentAnimatorStateInfo(0);
-            AnimatorClipInfo[] destClips = inTrans
-                ? targetAnimator.GetNextAnimatorClipInfo(0)
-                : targetAnimator.GetCurrentAnimatorClipInfo(0);
+            if (catalog != null && catalog.scenes != null && sceneIndex >= 0 && sceneIndex < catalog.scenes.Length)
+            {
+                var sc = catalog.scenes[sceneIndex];
+                if (sc != null && sc.motions != null && motionSlotIndex >= 0 && motionSlotIndex < sc.motions.Length)
+                {
+                    var m = sc.motions[motionSlotIndex];
+                    if (!string.IsNullOrWhiteSpace(m.animatorStateName))
+                    {
+                        destHash = Animator.StringToHash(m.animatorStateName);
+                        destClipLen = m.clipDurationSec;
+                    }
+                }
+            }
 
-            if (destInfo.fullPathHash == 0)
+            // Fallback only if catalog metadata was not yet populated
+            if (destHash == 0)
+            {
+                int prevHash = targetAnimator.GetCurrentAnimatorStateInfo(0).fullPathHash;
+                targetAnimator.Update(0f);
+                if (!targetAnimator.IsInTransition(0) && targetAnimator.GetCurrentAnimatorStateInfo(0).fullPathHash == prevHash)
+                    targetAnimator.Update(1e-4f);
+
+                bool inTrans = targetAnimator.IsInTransition(0);
+                AnimatorStateInfo destInfo = inTrans
+                    ? targetAnimator.GetNextAnimatorStateInfo(0)
+                    : targetAnimator.GetCurrentAnimatorStateInfo(0);
+                AnimatorClipInfo[] destClips = inTrans
+                    ? targetAnimator.GetNextAnimatorClipInfo(0)
+                    : targetAnimator.GetCurrentAnimatorClipInfo(0);
+
+                destHash = destInfo.fullPathHash;
+                destClipLen = (destClips != null && destClips.Length > 0 && destClips[0].clip != null)
+                    ? destClips[0].clip.length
+                    : 0f;
+            }
+
+            if (destHash == 0)
                 return false;
 
-            float destClipLen = (destClips != null && destClips.Length > 0 && destClips[0].clip != null)
-                ? destClips[0].clip.length
-                : 0f;
             float targetNorm = ComputeNormalizedTimeForCyclePhase(cyclePhase01, sceneIndex, motionSlotIndex, destClipLen);
             _pendingResolvedTargetNormTime = targetNorm;
             _hasResolvedTargetNormTime = true;
             _motionTransitionPhaseSnapped = true;
 
-            targetAnimator.Play(destInfo.fullPathHash, 0, targetNorm);
+            targetAnimator.Play(destHash, 0, targetNorm);
             targetAnimator.Update(0f);
+
+            // Re-affirm active partner GameObject immediately if OnStateExit(old) ran before OnStateEnter(new)
+            // so zero 1-frame partner disappearance flicker can occur before LateUpdate renders!
+            var seizaCtrl = targetAnimator.GetComponent<SeizaSupinePartnerController>();
+            if (seizaCtrl != null && seizaCtrl.enabled && seizaCtrl.SeizaPartnerActive)
+                seizaCtrl.StepPreSoftBody(0f);
+            var afCtrl = targetAnimator.GetComponent<AllFoursUpperBodyPostureController>();
+            if (afCtrl != null && afCtrl.enabled && afCtrl.allFoursActive)
+                afCtrl.StepAllFoursPosture();
+
             return true;
         }
 
