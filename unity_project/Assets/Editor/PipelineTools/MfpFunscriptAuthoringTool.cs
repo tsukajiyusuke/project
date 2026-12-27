@@ -48,6 +48,7 @@ namespace VRGame.Editor.PipelineTools
                 sampleRateHz: 30,
                 signalSource: "breastRootZ",
                 invertSignal: false,
+                keyframeMode: "extrema",
                 axisSpecs: new List<AxisRangeSpec>
                 {
                     new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 0f, PeakPos = 70f },
@@ -62,7 +63,7 @@ namespace VRGame.Editor.PipelineTools
         ///
         /// Example:
         ///   -Method MfpFunscriptAuthoringTool.BuildMotionFunscriptPackBatch
-        ///   -MethodArgs "-sceneIndex","2","-motionSlot","0","-l0Start","0","-l0Peak","70","-r2Start","50","-r2Peak","0","-wireScene","true"
+        ///   -MethodArgs "-sceneIndex","2","-motionSlot","0","-keyframeMode","extrema","-l0Start","0","-l0Peak","70","-r2Start","50","-r2Peak","0","-wireScene","true"
         /// </summary>
         public static void BuildMotionFunscriptPackBatch()
         {
@@ -73,6 +74,7 @@ namespace VRGame.Editor.PipelineTools
             int sampleRateHz = Mathf.Clamp(ParseIntArg("-sampleRateHz", 30), 10, 120);
             string signalSource = GetArg("-signalSource", "breastRootZ");
             bool invertSignal = ParseBoolArg("-invertSignal", false);
+            string keyframeMode = GetArg("-keyframeMode", "extrema");
             bool wireScene = ParseBoolArg("-wireScene", true);
 
             var axisSpecs = new List<AxisRangeSpec>(MfpAxisUtility.AxisCount);
@@ -93,6 +95,7 @@ namespace VRGame.Editor.PipelineTools
                     sampleRateHz,
                     signalSource,
                     invertSignal,
+                    keyframeMode,
                     axisSpecs,
                     wireScene);
             }
@@ -217,6 +220,9 @@ namespace VRGame.Editor.PipelineTools
             brSo.FindProperty("udpReceiver").objectReferenceValue = udpReceiver;
             brSo.FindProperty("targetTransform").objectReferenceValue = null;
             brSo.FindProperty("writeAnimatorParameters").boolValue = false;
+            SerializedProperty repeatsProp = brSo.FindProperty("virtualLoopRepeats");
+            if (repeatsProp != null)
+                repeatsProp.intValue = 600;
 
             SerializedProperty mappingsProp = brSo.FindProperty("stateMappings");
             mappingsProp.arraySize = discoveredPacks.Count;
@@ -242,6 +248,7 @@ namespace VRGame.Editor.PipelineTools
             int sampleRateHz,
             string signalSource,
             bool invertSignal,
+            string keyframeMode,
             List<AxisRangeSpec> axisSpecs,
             bool wireScene)
         {
@@ -443,17 +450,36 @@ namespace VRGame.Editor.PipelineTools
                 $"p0={progress01[0]:F4}");
 
             // Build Funscript JSON per requested axis (strictly in memory — zero disk plaintext!)
+            bool useExtrema = !string.Equals(keyframeMode, "dense", StringComparison.OrdinalIgnoreCase);
+            List<(int atMs, float p01)> keyframes = useExtrema
+                ? ExtractTurnaroundExtremaKeyframes(sampleTimes, progress01, clipLenSec)
+                : BuildDenseKeyframes(sampleTimes, progress01);
+
             var axisJsonMap = new Dictionary<MfpAxis, string>(axisSpecs.Count);
             var axisDiagSummary = new StringBuilder();
 
             for (int ai = 0; ai < axisSpecs.Count; ai++)
             {
                 AxisRangeSpec spec = axisSpecs[ai];
-                string json = BuildFunscriptJsonFromProgress(sampleTimes, progress01, spec.StartPos, spec.PeakPos, out int minPos, out int maxPos, out int startPosOut, out int peakPosOut, out int peakAtMs);
+                string json = BuildFunscriptJsonFromKeyframes(keyframes, spec.StartPos, spec.PeakPos, out int minPos, out int maxPos, out int startPosOut, out int peakPosOut, out int peakAtMs);
                 axisJsonMap[spec.Axis] = json;
 
                 if (ai > 0) axisDiagSummary.Append("; ");
-                axisDiagSummary.Append($"{spec.Axis}:start={startPosOut},peak={peakPosOut}@{peakAtMs}ms,range=[{minPos}..{maxPos}]");
+                axisDiagSummary.Append($"{spec.Axis}:pts={keyframes.Count},start={startPosOut},peak={peakPosOut}@{peakAtMs}ms,range=[{minPos}..{maxPos}]");
+            }
+
+            // Log every generated keyframe in extrema mode (compact & exact!)
+            for (int ki = 0; ki < keyframes.Count; ki++)
+            {
+                var kf = keyframes[ki];
+                var kfLine = new StringBuilder(128);
+                kfLine.Append($"MFP_FUNSCRIPT_KF: k={ki:D2} at={kf.atMs}ms norm={kf.atMs / (clipLenSec * 1000f):F3} p={kf.p01:F3}");
+                for (int ai = 0; ai < axisSpecs.Count; ai++)
+                {
+                    int axVal = Mathf.Clamp(Mathf.RoundToInt(Mathf.Lerp(axisSpecs[ai].StartPos, axisSpecs[ai].PeakPos, kf.p01)), 0, 100);
+                    kfLine.Append($" {axisSpecs[ai].Axis}={axVal}");
+                }
+                Debug.Log(kfLine.ToString());
             }
 
             // Print compact 25-point trajectory table for human/agent verification
@@ -534,9 +560,105 @@ namespace VRGame.Editor.PipelineTools
                 EditorApplication.Exit(1);
         }
 
-        private static string BuildFunscriptJsonFromProgress(
+        /// <summary>
+        /// Extracts clean sparse turnaround extrema (peaks and troughs) from the normalized motion
+        /// signal so MultiFunPlayer's PCHIP/Smooth interpolation generates a silky continuous stroke
+        /// with zero quantization micro-jitter and exact start/peak targets on every stroke cycle.
+        /// </summary>
+        private static List<(int atMs, float p01)> ExtractTurnaroundExtremaKeyframes(
             float[] timesSec,
             float[] progress01,
+            float clipLenSec)
+        {
+            const float prominenceThreshold = 0.25f;
+            int n = timesSec.Length;
+            int endMs = Mathf.RoundToInt(clipLenSec * 1000f);
+
+            var result = new List<(int atMs, float p01)>(8);
+            if (n < 3)
+            {
+                result.Add((0, progress01[0]));
+                result.Add((endMs, progress01[n - 1]));
+                return result;
+            }
+
+            float pStart = progress01[0] <= 0.15f ? 0f : (progress01[0] >= 0.85f ? 1f : progress01[0]);
+            result.Add((0, pStart));
+
+            // Hysteresis state machine: +1 searching for local peak, -1 searching for local trough
+            int mode = (pStart <= 0.5f) ? +1 : -1;
+            int extremeIdx = 0;
+            float extremeVal = progress01[0];
+
+            for (int i = 1; i < n - 1; i++)
+            {
+                float v = progress01[i];
+                if (mode > 0)
+                {
+                    if (v >= extremeVal)
+                    {
+                        extremeVal = v;
+                        extremeIdx = i;
+                    }
+                    else if (extremeVal - v >= prominenceThreshold)
+                    {
+                        int atMs = Mathf.RoundToInt(timesSec[extremeIdx] * 1000f);
+                        if (atMs > result[result.Count - 1].atMs && atMs < endMs)
+                            result.Add((atMs, 1f));
+
+                        mode = -1;
+                        extremeIdx = i;
+                        extremeVal = v;
+                    }
+                }
+                else
+                {
+                    if (v <= extremeVal)
+                    {
+                        extremeVal = v;
+                        extremeIdx = i;
+                    }
+                    else if (v - extremeVal >= prominenceThreshold)
+                    {
+                        int atMs = Mathf.RoundToInt(timesSec[extremeIdx] * 1000f);
+                        if (atMs > result[result.Count - 1].atMs && atMs < endMs)
+                            result.Add((atMs, 0f));
+
+                        mode = +1;
+                        extremeIdx = i;
+                        extremeVal = v;
+                    }
+                }
+            }
+
+            // Emit final pending extremum if it is distinct from start/end boundary
+            if (extremeIdx > 0 && extremeIdx < n - 1)
+            {
+                int atMs = Mathf.RoundToInt(timesSec[extremeIdx] * 1000f);
+                float snapped = mode > 0 ? 1f : 0f;
+                bool distinctFromLast = atMs > result[result.Count - 1].atMs && Mathf.Abs(snapped - result[result.Count - 1].p01) > 0.5f;
+                bool distinctFromEnd = (endMs - atMs) >= 100 && Mathf.Abs(snapped - pStart) > 0.5f;
+                if (distinctFromLast && distinctFromEnd)
+                    result.Add((atMs, snapped));
+            }
+
+            // Close loop identically to t=0 for seamless C0 periodic tiling
+            if (result[result.Count - 1].atMs < endMs)
+                result.Add((endMs, pStart));
+
+            return result;
+        }
+
+        private static List<(int atMs, float p01)> BuildDenseKeyframes(float[] timesSec, float[] progress01)
+        {
+            var result = new List<(int atMs, float p01)>(timesSec.Length);
+            for (int i = 0; i < timesSec.Length; i++)
+                result.Add((Mathf.RoundToInt(timesSec[i] * 1000f), progress01[i]));
+            return result;
+        }
+
+        private static string BuildFunscriptJsonFromKeyframes(
+            List<(int atMs, float p01)> keyframes,
             float startPos,
             float peakPos,
             out int minPos,
@@ -545,10 +667,10 @@ namespace VRGame.Editor.PipelineTools
             out int peakPosOut,
             out int peakAtMs)
         {
-            int n = timesSec.Length;
+            int n = keyframes.Count;
             minPos = 100;
             maxPos = 0;
-            startPosOut = Mathf.Clamp(Mathf.RoundToInt(Mathf.Lerp(startPos, peakPos, progress01[0])), 0, 100);
+            startPosOut = Mathf.Clamp(Mathf.RoundToInt(Mathf.Lerp(startPos, peakPos, keyframes[0].p01)), 0, 100);
             peakPosOut = startPosOut;
             peakAtMs = 0;
             float bestP = -1f;
@@ -557,13 +679,13 @@ namespace VRGame.Editor.PipelineTools
             sb.Append("{\"version\":\"1.0\",\"inverted\":false,\"range\":100,\"actions\":[");
             for (int i = 0; i < n; i++)
             {
-                int atMs = Mathf.RoundToInt(timesSec[i] * 1000f);
-                int pos = Mathf.Clamp(Mathf.RoundToInt(Mathf.Lerp(startPos, peakPos, progress01[i])), 0, 100);
+                int atMs = keyframes[i].atMs;
+                int pos = Mathf.Clamp(Mathf.RoundToInt(Mathf.Lerp(startPos, peakPos, keyframes[i].p01)), 0, 100);
                 if (pos < minPos) minPos = pos;
                 if (pos > maxPos) maxPos = pos;
-                if (progress01[i] > bestP)
+                if (keyframes[i].p01 > bestP)
                 {
-                    bestP = progress01[i];
+                    bestP = keyframes[i].p01;
                     peakPosOut = pos;
                     peakAtMs = atMs;
                 }

@@ -899,6 +899,7 @@ MonoBehaviour:
   - stateName: PZ1_Seiza_001
     funscriptPack: {fileID: 11400000, guid: a09432a95c8e7054d870d0c5cefe9165, type: 2}
     durationOverrideSec: 0
+  virtualLoopRepeats: 600
   targetTransform: {fileID: 0}
   additiveOverAnimatedPose: 1
   strokeAmplitudeMeters: 0.05

@@ -82,6 +82,7 @@ namespace VRProject.MfpBridge
         private bool _hasActivePack;
         private string _activeMediaId = string.Empty;
         private double _activeDurationSec;
+        private int _activeLoopRepeats = 1;
         private readonly Dictionary<MfpAxis, string> _activeAxesJson = new Dictionary<MfpAxis, string>(MfpAxisUtility.AxisCount);
         private double _lastTimeSec;
         private double _lastSpeed = 1.0;
@@ -94,6 +95,7 @@ namespace VRProject.MfpBridge
         public string EndpointPath => NormalizeEndpointPath(endpointPath);
         public string ActiveMediaId { get { lock (_stateLock) return _activeMediaId; } }
         public bool HasActivePack { get { lock (_stateLock) return _hasActivePack; } }
+        public int ActiveLoopRepeats { get { lock (_stateLock) return _activeLoopRepeats; } }
         public int ConnectedClientCount
         {
             get { lock (_clientsLock) return _clients.Count; }
@@ -225,11 +227,20 @@ namespace VRProject.MfpBridge
         /// <summary>
         /// Decrypts the given EncryptedFunscriptPack strictly in memory and broadcasts all present axes
         /// (plus funscript_remove for absent axes) to all connected MultiFunPlayer clients.
+        /// When loopRepeats &gt; 1, tiles each axis's periodic actions seamlessly in memory so MFP plays
+        /// continuously along a monotonic timeline without triggering SyncOnSeek every loop wrap.
         /// Passing null safely resets media/scripts on MFP without logging errors.
         /// </summary>
-        public void SetActivePack(EncryptedFunscriptPack pack, float durationOverrideSec = -1f)
+        public void SetActivePack(
+            EncryptedFunscriptPack pack,
+            float durationOverrideSec = -1f,
+            int loopRepeats = 1,
+            double initialTimeSec = -1.0,
+            double initialSpeed = -1.0,
+            bool? initialPlaying = null)
         {
             List<string> outgoingEvents;
+            int safeRepeats = Mathf.Clamp(loopRepeats, 1, 1200);
 
             lock (_stateLock)
             {
@@ -239,6 +250,7 @@ namespace VRProject.MfpBridge
                     _hasActivePack = false;
                     _activeMediaId = string.Empty;
                     _activeDurationSec = 0.0;
+                    _activeLoopRepeats = 1;
                     _activeAxesJson.Clear();
                     _lastPlaying = false;
                     _hasSentPlaybackState = false;
@@ -258,14 +270,45 @@ namespace VRProject.MfpBridge
                     // Decrypt purely in memory — never touch disk.
                     Dictionary<MfpAxis, string> decrypted = pack.DecryptAllAxesToMemory();
                     string newMediaId = pack.MediaId;
-                    double newDuration = durationOverrideSec > 0.001f ? durationOverrideSec : pack.DurationSec;
+                    double singleLoopDuration = durationOverrideSec > 0.001f ? durationOverrideSec : pack.DurationSec;
+                    if (singleLoopDuration <= 0.001)
+                        singleLoopDuration = 1.0;
+
+                    int effectiveRepeats = safeRepeats;
+                    if (effectiveRepeats > 1)
+                    {
+                        // Cap tiled action count per axis (~12,000 actions max) so dense packs stay lightweight.
+                        int maxLoopActions = 1;
+                        foreach (var kv in decrypted)
+                        {
+                            if (EncryptedFunscriptPack.ValidateFunscriptJson(kv.Value, out int cnt, out _, out _) && cnt > maxLoopActions)
+                                maxLoopActions = cnt;
+                        }
+                        int cap = Math.Max(1, 12000 / Math.Max(1, maxLoopActions));
+                        if (effectiveRepeats > cap)
+                            effectiveRepeats = cap;
+                    }
 
                     _hasActivePack = decrypted.Count > 0;
                     _activeMediaId = newMediaId;
-                    _activeDurationSec = Math.Max(0.0, newDuration);
+                    _activeLoopRepeats = effectiveRepeats;
+                    _activeDurationSec = Math.Max(0.0, singleLoopDuration * effectiveRepeats);
                     _activeAxesJson.Clear();
                     foreach (var kv in decrypted)
-                        _activeAxesJson[kv.Key] = kv.Value;
+                    {
+                        _activeAxesJson[kv.Key] = effectiveRepeats > 1
+                            ? TileFunscriptJsonInMemory(kv.Value, singleLoopDuration, effectiveRepeats)
+                            : kv.Value;
+                    }
+
+                    if (initialTimeSec >= 0.0)
+                        _lastTimeSec = initialTimeSec;
+                    if (initialSpeed > 0.001)
+                        _lastSpeed = Math.Max(0.01, initialSpeed);
+                    if (initialPlaying.HasValue)
+                        _lastPlaying = initialPlaying.Value;
+                    _lastTimeBroadcastTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+                    _hasSentPlaybackState = true;
 
                     outgoingEvents = BuildFullStateEventBatchLocked(includeProjectReset: true);
                 }
@@ -1101,6 +1144,120 @@ namespace VRProject.MfpBridge
             return "{\"type\":\"event\",\"name\":\"funscript_remove\",\"data\":{\"name\":\""
                 + EscapeJson(scriptName)
                 + "\"}}";
+        }
+
+        /// <summary>
+        /// Tiles a single-loop Funscript JSON's "actions" array seamlessly across repeatCount loops
+        /// strictly in memory (zero disk I/O), skipping duplicate boundary points at cycle seams so
+        /// timestamps stay strictly monotonic for MultiFunPlayer.
+        /// </summary>
+        public static string TileFunscriptJsonInMemory(string singleLoopJson, double loopDurationSec, int repeatCount)
+        {
+            if (string.IsNullOrWhiteSpace(singleLoopJson) || repeatCount <= 1 || loopDurationSec <= 0.001)
+                return singleLoopJson;
+
+            var parsed = ParseFunscriptActions(singleLoopJson);
+            if (parsed.Count == 0)
+                return singleLoopJson;
+
+            long periodMs = (long)Math.Round(loopDurationSec * 1000.0);
+            if (periodMs <= 0)
+                return singleLoopJson;
+
+            bool skipZeroOnSubsequent = parsed.Count > 1 && parsed[0].atMs == 0 && parsed[parsed.Count - 1].atMs >= periodMs - 2;
+            int approxCount = parsed.Count + (repeatCount - 1) * (skipZeroOnSubsequent ? parsed.Count - 1 : parsed.Count);
+            var sb = new StringBuilder(approxCount * 24 + 96);
+            sb.Append("{\"version\":\"1.0\",\"inverted\":false,\"range\":100,\"actions\":[");
+
+            bool first = true;
+            long lastEmittedAt = -1;
+            for (int cycle = 0; cycle < repeatCount; cycle++)
+            {
+                long offsetMs = cycle * periodMs;
+                int startIdx = (cycle > 0 && skipZeroOnSubsequent) ? 1 : 0;
+                for (int i = startIdx; i < parsed.Count; i++)
+                {
+                    long atMs = offsetMs + parsed[i].atMs;
+                    if (atMs <= lastEmittedAt)
+                        continue;
+
+                    if (!first) sb.Append(',');
+                    first = false;
+                    sb.Append("{\"at\":");
+                    sb.Append(atMs.ToString(CultureInfo.InvariantCulture));
+                    sb.Append(",\"pos\":");
+                    sb.Append(parsed[i].pos.ToString(CultureInfo.InvariantCulture));
+                    sb.Append('}');
+                    lastEmittedAt = atMs;
+                }
+            }
+
+            sb.Append("]}");
+            return sb.ToString();
+        }
+
+        private static List<(long atMs, int pos)> ParseFunscriptActions(string json)
+        {
+            var result = new List<(long atMs, int pos)>(16);
+            int actionsKey = json.IndexOf("\"actions\"", StringComparison.OrdinalIgnoreCase);
+            if (actionsKey < 0)
+                return result;
+
+            int arrStart = json.IndexOf('[', actionsKey);
+            if (arrStart < 0)
+                return result;
+            int arrEnd = json.IndexOf(']', arrStart);
+            if (arrEnd < 0)
+                arrEnd = json.Length;
+
+            int idx = arrStart;
+            while (idx < arrEnd)
+            {
+                int objStart = json.IndexOf('{', idx);
+                if (objStart < 0 || objStart >= arrEnd)
+                    break;
+                int objEnd = json.IndexOf('}', objStart);
+                if (objEnd < 0 || objEnd > arrEnd)
+                    break;
+
+                if (TryExtractLongField(json, objStart, objEnd, "\"at\"", out long atVal) &&
+                    TryExtractLongField(json, objStart, objEnd, "\"pos\"", out long posVal))
+                {
+                    result.Add((Math.Max(0L, atVal), (int)Math.Max(0L, Math.Min(100L, posVal))));
+                }
+                idx = objEnd + 1;
+            }
+            return result;
+        }
+
+        private static bool TryExtractLongField(string s, int start, int end, string key, out long value)
+        {
+            value = 0;
+            int found = s.IndexOf(key, start, end - start, StringComparison.OrdinalIgnoreCase);
+            if (found < 0)
+                return false;
+
+            int p = found + key.Length;
+            while (p < end && (s[p] == ' ' || s[p] == '\t' || s[p] == '\r' || s[p] == '\n'))
+                p++;
+            if (p >= end || s[p] != ':')
+                return false;
+            p++;
+            while (p < end && (s[p] == ' ' || s[p] == '\t' || s[p] == '\r' || s[p] == '\n'))
+                p++;
+
+            int numStart = p;
+            while (p < end && ((s[p] >= '0' && s[p] <= '9') || s[p] == '.' || s[p] == '-'))
+                p++;
+            if (p <= numStart)
+                return false;
+
+            if (double.TryParse(s.Substring(numStart, p - numStart), NumberStyles.Float, CultureInfo.InvariantCulture, out double d))
+            {
+                value = (long)Math.Round(d);
+                return true;
+            }
+            return false;
         }
 
         private static string EscapeJson(string s)

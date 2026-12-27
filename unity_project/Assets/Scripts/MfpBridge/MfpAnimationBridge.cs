@@ -63,6 +63,8 @@ namespace VRProject.MfpBridge
 
         [Header("Outbound: Animator State -> EncryptedFunscriptPack")]
         [SerializeField] private List<StateFunscriptMapping> stateMappings = new List<StateFunscriptMapping>();
+        [Tooltip("Number of seamless in-memory loop repetitions streamed to MultiFunPlayer so looping motions stay monotonic and never trigger MFP's 4-second SyncOnSeek brake.")]
+        [Range(1, 1200)] [SerializeField] private int virtualLoopRepeats = 600;
 
         [Header("Inbound: Transform Offset Target (Optional)")]
         [Tooltip("Target Transform driven by MFP 6-axis values when UDP reception is active.")]
@@ -105,6 +107,8 @@ namespace VRProject.MfpBridge
         private int _lastFullPathHash;
         private float _lastNormalizedWrapped;
         private int _lastLoopCycle;
+        private int _stateBaseLoopCycle;
+        private int _activeLoopRepeats = 1;
         private EncryptedFunscriptPack _activePack;
         private double _activeDurationSec;
         private double _lastValidSpeed = 1.0;
@@ -273,34 +277,47 @@ namespace VRProject.MfpBridge
                 return;
             }
 
-            double clipDuration = ResolveClipDuration(mapping, desiredPack, st);
             double effectiveSpeed = Math.Abs(targetAnimator.speed * st.speed * st.speedMultiplier);
             bool isPlaying = targetAnimator.enabled && targetAnimator.gameObject.activeInHierarchy && effectiveSpeed > 0.001;
             if (effectiveSpeed > 0.001)
                 _lastValidSpeed = effectiveSpeed;
             double syncSpeed = Math.Max(0.01, _lastValidSpeed);
+            double clipDuration = ResolveUnscaledClipDuration(mapping, desiredPack, st, effectiveSpeed);
             float normWrapped = Mathf.Repeat(st.normalizedTime, 1.0f);
             int loopCycle = Mathf.FloorToInt(st.normalizedTime);
-            double currentTimeSec = normWrapped * clipDuration;
 
             if (stateChanged)
             {
                 _activePack = desiredPack;
                 _activeDurationSec = clipDuration;
-                webSocketServer.SetActivePack(desiredPack, (float)clipDuration);
-                webSocketServer.ForceSync(currentTimeSec, syncSpeed, isPlaying);
+                _activeLoopRepeats = Mathf.Clamp(virtualLoopRepeats, 1, 1200);
+                _stateBaseLoopCycle = loopCycle;
+
+                double currentTimeSec = normWrapped * clipDuration;
+                webSocketServer.SetActivePack(
+                    desiredPack,
+                    (float)clipDuration,
+                    loopRepeats: _activeLoopRepeats,
+                    initialTimeSec: currentTimeSec,
+                    initialSpeed: syncSpeed,
+                    initialPlaying: isPlaying);
+                _activeLoopRepeats = Math.Max(1, webSocketServer.ActiveLoopRepeats);
                 ForceSyncCount++;
             }
             else
             {
-                bool loopRewound = (loopCycle != _lastLoopCycle) || (normWrapped < _lastNormalizedWrapped - 0.25f);
-                if (loopRewound)
+                double unwrappedLoops = st.normalizedTime - _stateBaseLoopCycle;
+                bool needsHorizonWrap = unwrappedLoops < -0.05 || unwrappedLoops >= (_activeLoopRepeats - 1);
+                if (needsHorizonWrap)
                 {
+                    _stateBaseLoopCycle = loopCycle;
+                    double currentTimeSec = normWrapped * clipDuration;
                     webSocketServer.ForceSync(currentTimeSec, syncSpeed, isPlaying);
                     ForceSyncCount++;
                 }
                 else
                 {
+                    double currentTimeSec = Math.Max(0.0, unwrappedLoops * clipDuration);
                     webSocketServer.UpdatePlaybackState(currentTimeSec, syncSpeed, isPlaying);
                 }
             }
@@ -390,16 +407,28 @@ namespace VRProject.MfpBridge
             }
         }
 
-        private static double ResolveClipDuration(StateFunscriptMapping mapping, EncryptedFunscriptPack pack, AnimatorStateInfo st)
+        /// <summary>
+        /// Resolves the UNSCALED single-loop clip duration (seconds) matching the Funscript's at-timestamps.
+        /// CRITICAL: Unity's AnimatorStateInfo.length returns (clipLength / speedMultiplier) when
+        /// speedParameterActive is enabled, so pack.DurationSec MUST take precedence over raw st.length!
+        /// </summary>
+        private static double ResolveUnscaledClipDuration(
+            StateFunscriptMapping mapping,
+            EncryptedFunscriptPack pack,
+            AnimatorStateInfo st,
+            double effectiveSpeed)
         {
             if (mapping != null && mapping.durationOverrideSec > 0.001f)
                 return mapping.durationOverrideSec;
 
-            if (st.length > 0.001f && !float.IsInfinity(st.length) && !float.IsNaN(st.length))
-                return st.length;
-
             if (pack != null && pack.DurationSec > 0.001f)
                 return pack.DurationSec;
+
+            if (st.length > 0.001f && !float.IsInfinity(st.length) && !float.IsNaN(st.length))
+            {
+                double unscaleFactor = effectiveSpeed > 0.001 ? effectiveSpeed : 1.0;
+                return st.length * unscaleFactor;
+            }
 
             return 1.0;
         }
