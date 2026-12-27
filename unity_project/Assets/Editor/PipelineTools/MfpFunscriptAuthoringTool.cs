@@ -292,7 +292,7 @@ namespace VRGame.Editor.PipelineTools
                     SceneIndex = 4, MotionSlot = 1,
                     OutputFileName = "PZ1_Supine_002_Motion03_FunscriptPack.asset",
                     SignalSource = "plugAlong", InvertSignal = false, KeyframeMode = "extrema",
-                    Axes = new List<AxisRangeSpec> { new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 100f, PeakPos = 0f } }
+                    Axes = new List<AxisRangeSpec> { new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 0f, PeakPos = 100f } }
                 },
                 new PackAuthoringSpec
                 {
