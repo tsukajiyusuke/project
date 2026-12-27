@@ -1,0 +1,1133 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using UnityEngine;
+
+namespace VRProject.MfpBridge
+{
+    /// <summary>
+    /// Lightweight RFC 6455 WebSocket server emulating the OpenFunscripter (OFS) WebSocket API
+    /// (MultiFunPlayer OfsMediaSource compatible: default ws://127.0.0.1:8080/ofs).
+    ///
+    /// Streams decrypted multi-axis Funscript JSON objects (L0..R2) and playback state strictly
+    /// from memory without ever writing raw .funscript files to disk. Uses only standard C# BCL
+    /// APIs (TcpListener, SHA1, NetworkStream, Thread) with full RFC 6455 7-bit, 16-bit (126),
+    /// and 64-bit (127) payload framing, client unmasking, and Ping/Pong/Close handling.
+    /// </summary>
+    public class MfpOfsWebSocketServer : MonoBehaviour
+    {
+        private const string WebSocketMagicGuid = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+        private const int MaxHandshakeHeaderBytes = 16 * 1024;
+        private const int MaxIncomingFrameBytes = 4 * 1024 * 1024;
+        private const int ClientReadPollTimeoutMs = 250;
+        private const int ClientSendTimeoutMs = 1500;
+
+        public const byte OpcodeContinuation = 0x0;
+        public const byte OpcodeText = 0x1;
+        public const byte OpcodeBinary = 0x2;
+        public const byte OpcodeClose = 0x8;
+        public const byte OpcodePing = 0x9;
+        public const byte OpcodePong = 0xA;
+
+        [Header("Server Endpoint (Matches MFP OfsMediaSource Default)")]
+        [SerializeField] private string bindAddress = "127.0.0.1";
+        [SerializeField] private int port = 8080;
+        [SerializeField] private string endpointPath = "/ofs";
+        [Tooltip("Optional preferred subprotocol. Only echoed when the client requests Sec-WebSocket-Protocol.")]
+        [SerializeField] private string preferredSubProtocol = string.Empty;
+
+        [Header("Sync & Lifecycle")]
+        [Range(0.05f, 0.50f)]
+        [SerializeField] private float timeSyncIntervalSec = 0.15f;
+        [SerializeField] private bool autoStartOnEnable = true;
+        [SerializeField] private bool verboseLogging = false;
+
+        /// <summary>Optional callback invoked on background thread when MFP sends a JSON command frame.</summary>
+        public event Action<string> OnClientCommandReceived;
+
+        private sealed class ClientSession
+        {
+            public readonly int Id;
+            public readonly TcpClient Tcp;
+            public readonly NetworkStream Stream;
+            public readonly object SendLock = new object();
+            public Thread ReadThread;
+            public volatile bool Closed;
+
+            public ClientSession(int id, TcpClient tcp, NetworkStream stream)
+            {
+                Id = id;
+                Tcp = tcp;
+                Stream = stream;
+            }
+        }
+
+        private readonly object _lifecycleLock = new object();
+        private readonly object _clientsLock = new object();
+        private readonly object _stateLock = new object();
+        private readonly List<ClientSession> _clients = new List<ClientSession>(4);
+
+        private TcpListener _listener;
+        private Thread _acceptThread;
+        private volatile bool _running;
+        private int _nextClientId;
+
+        // Cached in-memory active pack & playback state (sent immediately on new client connection)
+        private bool _hasActivePack;
+        private string _activeMediaId = string.Empty;
+        private double _activeDurationSec;
+        private readonly Dictionary<MfpAxis, string> _activeAxesJson = new Dictionary<MfpAxis, string>(MfpAxisUtility.AxisCount);
+        private double _lastTimeSec;
+        private double _lastSpeed = 1.0;
+        private bool _lastPlaying;
+        private long _lastTimeBroadcastTicks;
+        private bool _hasSentPlaybackState;
+
+        public bool IsRunning => _running;
+        public int BoundPort { get; private set; }
+        public string EndpointPath => NormalizeEndpointPath(endpointPath);
+        public string ActiveMediaId { get { lock (_stateLock) return _activeMediaId; } }
+        public bool HasActivePack { get { lock (_stateLock) return _hasActivePack; } }
+        public int ConnectedClientCount
+        {
+            get { lock (_clientsLock) return _clients.Count; }
+        }
+
+        private void OnEnable()
+        {
+            if (autoStartOnEnable)
+                StartServer();
+        }
+
+        private void OnDisable()
+        {
+            StopServer();
+        }
+
+        private void OnApplicationQuit()
+        {
+            StopServer();
+        }
+
+        private void OnDestroy()
+        {
+            StopServer();
+        }
+
+        /// <summary>
+        /// Configures endpoint parameters before calling StartServer() (useful for tests or runtime config).
+        /// </summary>
+        public void ConfigureEndpoint(string address, int listenPort, string path = "/ofs", float syncInterval = 0.15f)
+        {
+            bindAddress = string.IsNullOrWhiteSpace(address) ? "127.0.0.1" : address.Trim();
+            port = Mathf.Clamp(listenPort, 0, 65535);
+            endpointPath = string.IsNullOrWhiteSpace(path) ? "/ofs" : path.Trim();
+            timeSyncIntervalSec = Mathf.Clamp(syncInterval, 0.05f, 0.50f);
+        }
+
+        public bool StartServer()
+        {
+            lock (_lifecycleLock)
+            {
+                if (_running)
+                    return true;
+
+                try
+                {
+                    if (!IPAddress.TryParse(bindAddress, out IPAddress ip))
+                        ip = IPAddress.Loopback;
+
+                    _listener = new TcpListener(ip, port);
+                    _listener.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+                    _listener.Start();
+
+                    BoundPort = ((IPEndPoint)_listener.LocalEndpoint).Port;
+                    _running = true;
+
+                    _acceptThread = new Thread(AcceptLoop)
+                    {
+                        Name = "MfpOfsWebSocketServer_Accept",
+                        IsBackground = true
+                    };
+                    _acceptThread.Start();
+
+                    if (verboseLogging)
+                        Debug.Log($"[MfpOfsWebSocketServer] Listening on ws://{ip}:{BoundPort}{EndpointPath}");
+
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogError($"[MfpOfsWebSocketServer] Failed to start on {bindAddress}:{port}: {ex.Message}");
+                    StopServerInternal();
+                    return false;
+                }
+            }
+        }
+
+        public void StopServer()
+        {
+            lock (_lifecycleLock)
+            {
+                StopServerInternal();
+            }
+        }
+
+        private void StopServerInternal()
+        {
+            _running = false;
+
+            TcpListener listenerToStop = _listener;
+            _listener = null;
+            if (listenerToStop != null)
+            {
+                try { listenerToStop.Stop(); }
+                catch { }
+            }
+
+            List<ClientSession> snapshot;
+            lock (_clientsLock)
+            {
+                snapshot = new List<ClientSession>(_clients);
+                _clients.Clear();
+            }
+
+            for (int i = 0; i < snapshot.Count; i++)
+                CloseClientSession(snapshot[i], sendCloseFrame: true);
+
+            Thread acceptT = _acceptThread;
+            _acceptThread = null;
+            if (acceptT != null && acceptT.IsAlive && acceptT != Thread.CurrentThread)
+            {
+                try { acceptT.Join(300); }
+                catch { }
+            }
+
+            for (int i = 0; i < snapshot.Count; i++)
+            {
+                Thread rt = snapshot[i].ReadThread;
+                if (rt != null && rt.IsAlive && rt != Thread.CurrentThread)
+                {
+                    try { rt.Join(300); }
+                    catch { }
+                }
+            }
+
+            BoundPort = 0;
+        }
+
+        /// <summary>
+        /// Decrypts the given EncryptedFunscriptPack strictly in memory and broadcasts all present axes
+        /// (plus funscript_remove for absent axes) to all connected MultiFunPlayer clients.
+        /// Passing null safely resets media/scripts on MFP without logging errors.
+        /// </summary>
+        public void SetActivePack(EncryptedFunscriptPack pack, float durationOverrideSec = -1f)
+        {
+            List<string> outgoingEvents;
+
+            lock (_stateLock)
+            {
+                if (pack == null || !pack.HasAnyValidAxis)
+                {
+                    bool hadPack = _hasActivePack;
+                    _hasActivePack = false;
+                    _activeMediaId = string.Empty;
+                    _activeDurationSec = 0.0;
+                    _activeAxesJson.Clear();
+                    _lastPlaying = false;
+                    _hasSentPlaybackState = false;
+
+                    if (!hadPack)
+                        return;
+
+                    outgoingEvents = new List<string>(3)
+                    {
+                        BuildEventJson("play_change", "{\"playing\":false}"),
+                        BuildEventJson("project_change", "{}"),
+                        BuildEventJson("media_change", "{\"path\":\"\"}")
+                    };
+                }
+                else
+                {
+                    // Decrypt purely in memory — never touch disk.
+                    Dictionary<MfpAxis, string> decrypted = pack.DecryptAllAxesToMemory();
+                    string newMediaId = pack.MediaId;
+                    double newDuration = durationOverrideSec > 0.001f ? durationOverrideSec : pack.DurationSec;
+
+                    _hasActivePack = decrypted.Count > 0;
+                    _activeMediaId = newMediaId;
+                    _activeDurationSec = Math.Max(0.0, newDuration);
+                    _activeAxesJson.Clear();
+                    foreach (var kv in decrypted)
+                        _activeAxesJson[kv.Key] = kv.Value;
+
+                    outgoingEvents = BuildFullStateEventBatchLocked(includeProjectReset: true);
+                }
+            }
+
+            BroadcastTextBatch(outgoingEvents);
+        }
+
+        /// <summary>
+        /// Updates playback state (time, speed, play/pause) and streams changes to MFP.
+        /// play_change and playbackspeed_change emit immediately on delta; time_change is throttled
+        /// to timeSyncIntervalSec (0.1..0.25s). Call ForceSync() on seek or animation loop rewind.
+        /// </summary>
+        public void UpdatePlaybackState(double timeSec, double speed, bool isPlaying)
+        {
+            double clampedTime = Math.Max(0.0, timeSec);
+            double clampedSpeed = Math.Max(0.01, speed);
+            long nowTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+
+            List<string> toSend = null;
+
+            lock (_stateLock)
+            {
+                if (!_hasActivePack)
+                    return;
+
+                bool playingChanged = !_hasSentPlaybackState || (_lastPlaying != isPlaying);
+                bool speedChanged = !_hasSentPlaybackState || Math.Abs(_lastSpeed - clampedSpeed) > 0.005;
+                double elapsedSinceTimeSync = _lastTimeBroadcastTicks > 0
+                    ? (nowTicks - _lastTimeBroadcastTicks) / (double)System.Diagnostics.Stopwatch.Frequency
+                    : double.MaxValue;
+                bool timeDue = !_hasSentPlaybackState || (isPlaying && elapsedSinceTimeSync >= timeSyncIntervalSec);
+
+                _lastTimeSec = clampedTime;
+                _lastSpeed = clampedSpeed;
+                _lastPlaying = isPlaying;
+
+                if (!playingChanged && !speedChanged && !timeDue)
+                    return;
+
+                toSend = new List<string>(3);
+                if (speedChanged)
+                    toSend.Add(BuildPlaybackSpeedEvent(clampedSpeed));
+                if (playingChanged)
+                    toSend.Add(BuildPlayChangeEvent(isPlaying));
+                if (timeDue || playingChanged)
+                {
+                    toSend.Add(BuildTimeChangeEvent(clampedTime));
+                    _lastTimeBroadcastTicks = nowTicks;
+                }
+                _hasSentPlaybackState = true;
+            }
+
+            if (toSend != null)
+                BroadcastTextBatch(toSend);
+        }
+
+        /// <summary>
+        /// Immediately pushes current time, speed, and play state (bypassing periodic throttling).
+        /// Call on seek, clip change, or animation loop wrap-around.
+        /// </summary>
+        public void ForceSync(double timeSec, double speed, bool isPlaying)
+        {
+            double clampedTime = Math.Max(0.0, timeSec);
+            double clampedSpeed = Math.Max(0.01, speed);
+            long nowTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+
+            List<string> toSend;
+            lock (_stateLock)
+            {
+                _lastTimeSec = clampedTime;
+                _lastSpeed = clampedSpeed;
+                _lastPlaying = isPlaying;
+
+                if (!_hasActivePack)
+                    return;
+
+                _lastTimeBroadcastTicks = nowTicks;
+                _hasSentPlaybackState = true;
+                toSend = new List<string>(3)
+                {
+                    BuildPlaybackSpeedEvent(clampedSpeed),
+                    BuildPlayChangeEvent(isPlaying),
+                    BuildTimeChangeEvent(clampedTime)
+                };
+            }
+
+            BroadcastTextBatch(toSend);
+        }
+
+        /// <summary>
+        /// Immediately re-syncs using the last recorded playback state.
+        /// </summary>
+        public void ForceSync()
+        {
+            double t, s;
+            bool p;
+            lock (_stateLock)
+            {
+                t = _lastTimeSec;
+                s = _lastSpeed;
+                p = _lastPlaying;
+            }
+            ForceSync(t, s, p);
+        }
+
+        private List<string> BuildFullStateEventBatchLocked(bool includeProjectReset)
+        {
+            var events = new List<string>(12);
+            if (includeProjectReset)
+                events.Add(BuildEventJson("project_change", "{}"));
+
+            if (!_hasActivePack)
+                return events;
+
+            events.Add(BuildMediaChangeEvent(_activeMediaId));
+            events.Add(BuildDurationChangeEvent(_activeDurationSec));
+
+            // Push all present axes as raw JSON objects inside funscript_change, and remove any unused axes.
+            for (int i = 0; i < MfpAxisUtility.AllAxes.Length; i++)
+            {
+                MfpAxis axis = MfpAxisUtility.AllAxes[i];
+                string scriptName = MfpAxisUtility.GetOfsScriptName(_activeMediaId, axis);
+                if (_activeAxesJson.TryGetValue(axis, out string axisJson) && !string.IsNullOrWhiteSpace(axisJson))
+                {
+                    events.Add(BuildFunscriptChangeEvent(scriptName, axisJson));
+                }
+                else
+                {
+                    events.Add(BuildFunscriptRemoveEvent(scriptName));
+                }
+            }
+
+            events.Add(BuildPlaybackSpeedEvent(Math.Max(0.01, _lastSpeed)));
+            events.Add(BuildPlayChangeEvent(_lastPlaying));
+            events.Add(BuildTimeChangeEvent(Math.Max(0.0, _lastTimeSec)));
+            return events;
+        }
+
+        private void AcceptLoop()
+        {
+            while (_running)
+            {
+                TcpClient tcp = null;
+                try
+                {
+                    TcpListener listener = _listener;
+                    if (listener == null)
+                        break;
+
+                    tcp = listener.AcceptTcpClient();
+                }
+                catch (SocketException)
+                {
+                    if (!_running) break;
+                    continue;
+                }
+                catch (ObjectDisposedException)
+                {
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    if (_running && verboseLogging)
+                        Debug.LogWarning($"[MfpOfsWebSocketServer] Accept error: {ex.Message}");
+                    continue;
+                }
+
+                if (!_running)
+                {
+                    try { tcp.Close(); } catch { }
+                    break;
+                }
+
+                HandleNewTcpConnection(tcp);
+            }
+        }
+
+        private void HandleNewTcpConnection(TcpClient tcp)
+        {
+            try
+            {
+                tcp.NoDelay = true;
+                tcp.ReceiveTimeout = 2000;
+                tcp.SendTimeout = ClientSendTimeoutMs;
+                NetworkStream stream = tcp.GetStream();
+
+                if (!PerformServerHandshake(stream, out string rejectReason))
+                {
+                    if (verboseLogging)
+                        Debug.LogWarning($"[MfpOfsWebSocketServer] Rejected connection: {rejectReason}");
+                    try { tcp.Close(); } catch { }
+                    return;
+                }
+
+                // Switch to bounded poll read timeout so StopServer() exits immediately without blocking.
+                tcp.ReceiveTimeout = ClientReadPollTimeoutMs;
+
+                int id = Interlocked.Increment(ref _nextClientId);
+                var session = new ClientSession(id, tcp, stream);
+
+                lock (_clientsLock)
+                {
+                    if (!_running)
+                    {
+                        CloseClientSession(session, sendCloseFrame: false);
+                        return;
+                    }
+                    _clients.Add(session);
+                }
+
+                // Push full active media + multi-axis scripts + playback state immediately upon connect.
+                List<string> initialEvents;
+                lock (_stateLock)
+                {
+                    initialEvents = BuildFullStateEventBatchLocked(includeProjectReset: false);
+                }
+                SendTextBatchToSession(session, initialEvents);
+
+                session.ReadThread = new Thread(() => ClientReadLoop(session))
+                {
+                    Name = $"MfpOfsWebSocketServer_Client_{id}",
+                    IsBackground = true
+                };
+                session.ReadThread.Start();
+            }
+            catch (Exception ex)
+            {
+                if (verboseLogging && _running)
+                    Debug.LogWarning($"[MfpOfsWebSocketServer] Client handshake exception: {ex.Message}");
+                try { tcp.Close(); } catch { }
+            }
+        }
+
+        private bool PerformServerHandshake(NetworkStream stream, out string rejectReason)
+        {
+            rejectReason = null;
+            byte[] headerBuf = new byte[MaxHandshakeHeaderBytes];
+            int totalRead = 0;
+            int headerEndIndex = -1;
+
+            while (totalRead < MaxHandshakeHeaderBytes)
+            {
+                int n;
+                try
+                {
+                    n = stream.Read(headerBuf, totalRead, MaxHandshakeHeaderBytes - totalRead);
+                }
+                catch
+                {
+                    rejectReason = "Timed out or disconnected while reading HTTP Upgrade header.";
+                    return false;
+                }
+
+                if (n <= 0)
+                {
+                    rejectReason = "EOF before HTTP Upgrade header completed.";
+                    return false;
+                }
+
+                int searchStart = Math.Max(0, totalRead - 3);
+                totalRead += n;
+                for (int i = searchStart; i <= totalRead - 4; i++)
+                {
+                    if (headerBuf[i] == '\r' && headerBuf[i + 1] == '\n' &&
+                        headerBuf[i + 2] == '\r' && headerBuf[i + 3] == '\n')
+                    {
+                        headerEndIndex = i + 4;
+                        break;
+                    }
+                }
+                if (headerEndIndex > 0)
+                    break;
+            }
+
+            if (headerEndIndex <= 0)
+            {
+                WriteSimpleHttpResponse(stream, "400 Bad Request");
+                rejectReason = "Malformed HTTP Upgrade header.";
+                return false;
+            }
+
+            string headerText = Encoding.ASCII.GetString(headerBuf, 0, headerEndIndex);
+            string[] lines = headerText.Split(new[] { "\r\n" }, StringSplitOptions.RemoveEmptyEntries);
+            if (lines.Length == 0)
+            {
+                WriteSimpleHttpResponse(stream, "400 Bad Request");
+                rejectReason = "Empty HTTP request line.";
+                return false;
+            }
+
+            // Parse request line: GET /ofs HTTP/1.1
+            string[] reqParts = lines[0].Split(' ');
+            if (reqParts.Length < 2 || !string.Equals(reqParts[0], "GET", StringComparison.OrdinalIgnoreCase))
+            {
+                WriteSimpleHttpResponse(stream, "405 Method Not Allowed");
+                rejectReason = $"Unsupported HTTP method '{lines[0]}'.";
+                return false;
+            }
+
+            string reqPath = NormalizeEndpointPath(reqParts[1]);
+            string expectedPath = NormalizeEndpointPath(endpointPath);
+            if (!string.Equals(reqPath, expectedPath, StringComparison.OrdinalIgnoreCase))
+            {
+                WriteSimpleHttpResponse(stream, "404 Not Found");
+                rejectReason = $"Path mismatch: requested '{reqPath}', expected '{expectedPath}'.";
+                return false;
+            }
+
+            string secWebSocketKey = null;
+            string secWebSocketProtocol = null;
+            for (int i = 1; i < lines.Length; i++)
+            {
+                int colon = lines[i].IndexOf(':');
+                if (colon <= 0) continue;
+
+                string hName = lines[i].Substring(0, colon).Trim();
+                string hVal = lines[i].Substring(colon + 1).Trim();
+                if (string.Equals(hName, "Sec-WebSocket-Key", StringComparison.OrdinalIgnoreCase))
+                    secWebSocketKey = hVal;
+                else if (string.Equals(hName, "Sec-WebSocket-Protocol", StringComparison.OrdinalIgnoreCase))
+                    secWebSocketProtocol = hVal;
+            }
+
+            if (string.IsNullOrWhiteSpace(secWebSocketKey))
+            {
+                WriteSimpleHttpResponse(stream, "400 Bad Request");
+                rejectReason = "Missing Sec-WebSocket-Key header.";
+                return false;
+            }
+
+            string acceptKey = ComputeWebSocketAcceptKey(secWebSocketKey);
+            var resp = new StringBuilder(256);
+            resp.Append("HTTP/1.1 101 Switching Protocols\r\n");
+            resp.Append("Upgrade: websocket\r\n");
+            resp.Append("Connection: Upgrade\r\n");
+            resp.Append("Sec-WebSocket-Accept: ").Append(acceptKey).Append("\r\n");
+
+            // RFC 6455: Only include Sec-WebSocket-Protocol if the client requested one.
+            if (!string.IsNullOrWhiteSpace(secWebSocketProtocol))
+            {
+                string negotiated = SelectSubProtocol(secWebSocketProtocol, preferredSubProtocol);
+                if (!string.IsNullOrEmpty(negotiated))
+                    resp.Append("Sec-WebSocket-Protocol: ").Append(negotiated).Append("\r\n");
+            }
+            resp.Append("\r\n");
+
+            byte[] respBytes = Encoding.ASCII.GetBytes(resp.ToString());
+            stream.Write(respBytes, 0, respBytes.Length);
+            stream.Flush();
+            return true;
+        }
+
+        private void ClientReadLoop(ClientSession session)
+        {
+            byte[] header2 = new byte[2];
+            byte[] extLenBuf = new byte[8];
+            byte[] maskKey = new byte[4];
+            MemoryStream fragmentedMsg = null;
+
+            try
+            {
+                while (_running && !session.Closed)
+                {
+                    if (!ReadExact(session.Stream, header2, 2))
+                        break;
+
+                    bool fin = (header2[0] & 0x80) != 0;
+                    byte opcode = (byte)(header2[0] & 0x0F);
+                    bool masked = (header2[1] & 0x80) != 0;
+                    ulong payloadLen = (ulong)(header2[1] & 0x7F);
+
+                    if (payloadLen == 126)
+                    {
+                        if (!ReadExact(session.Stream, extLenBuf, 2))
+                            break;
+                        payloadLen = ((ulong)extLenBuf[0] << 8) | extLenBuf[1];
+                    }
+                    else if (payloadLen == 127)
+                    {
+                        if (!ReadExact(session.Stream, extLenBuf, 8))
+                            break;
+                        payloadLen =
+                            ((ulong)extLenBuf[0] << 56) |
+                            ((ulong)extLenBuf[1] << 48) |
+                            ((ulong)extLenBuf[2] << 40) |
+                            ((ulong)extLenBuf[3] << 32) |
+                            ((ulong)extLenBuf[4] << 24) |
+                            ((ulong)extLenBuf[5] << 16) |
+                            ((ulong)extLenBuf[6] << 8) |
+                            extLenBuf[7];
+                    }
+
+                    if (payloadLen > MaxIncomingFrameBytes)
+                    {
+                        SendFrameToSession(session, OpcodeClose, BuildClosePayload(1009));
+                        break;
+                    }
+
+                    if (masked)
+                    {
+                        if (!ReadExact(session.Stream, maskKey, 4))
+                            break;
+                    }
+
+                    int lenInt = (int)payloadLen;
+                    byte[] payload = lenInt > 0 ? new byte[lenInt] : Array.Empty<byte>();
+                    if (lenInt > 0)
+                    {
+                        if (!ReadExact(session.Stream, payload, lenInt))
+                            break;
+
+                        if (masked)
+                        {
+                            for (int i = 0; i < lenInt; i++)
+                                payload[i] ^= maskKey[i & 3];
+                        }
+                    }
+
+                    switch (opcode)
+                    {
+                        case OpcodeClose:
+                            SendFrameToSession(session, OpcodeClose, BuildClosePayload(1000));
+                            return;
+
+                        case OpcodePing:
+                            // RFC 6455 §5.5.3: Respond immediately with Pong carrying identical payload.
+                            SendFrameToSession(session, OpcodePong, payload);
+                            break;
+
+                        case OpcodePong:
+                            break;
+
+                        case OpcodeText:
+                            if (fin)
+                            {
+                                DispatchIncomingText(Encoding.UTF8.GetString(payload));
+                            }
+                            else
+                            {
+                                fragmentedMsg?.Dispose();
+                                fragmentedMsg = new MemoryStream(lenInt);
+                                fragmentedMsg.Write(payload, 0, lenInt);
+                            }
+                            break;
+
+                        case OpcodeContinuation:
+                            if (fragmentedMsg != null)
+                            {
+                                if (fragmentedMsg.Length + lenInt > MaxIncomingFrameBytes)
+                                {
+                                    SendFrameToSession(session, OpcodeClose, BuildClosePayload(1009));
+                                    return;
+                                }
+                                fragmentedMsg.Write(payload, 0, lenInt);
+                                if (fin)
+                                {
+                                    string text = Encoding.UTF8.GetString(fragmentedMsg.GetBuffer(), 0, (int)fragmentedMsg.Length);
+                                    fragmentedMsg.Dispose();
+                                    fragmentedMsg = null;
+                                    DispatchIncomingText(text);
+                                }
+                            }
+                            break;
+
+                        case OpcodeBinary:
+                            break;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                if (_running && !session.Closed && verboseLogging)
+                    Debug.LogWarning($"[MfpOfsWebSocketServer] Client #{session.Id} read loop ended: {ex.Message}");
+            }
+            finally
+            {
+                fragmentedMsg?.Dispose();
+                RemoveAndCloseSession(session);
+            }
+        }
+
+        private void DispatchIncomingText(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+                return;
+
+            if (verboseLogging)
+                Debug.Log($"[MfpOfsWebSocketServer] Received command from MFP: {text}");
+
+            try
+            {
+                OnClientCommandReceived?.Invoke(text);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[MfpOfsWebSocketServer] OnClientCommandReceived listener threw: {ex.Message}");
+            }
+        }
+
+        private bool ReadExact(NetworkStream stream, byte[] buffer, int count)
+        {
+            int offset = 0;
+            while (offset < count)
+            {
+                if (!_running)
+                    return false;
+
+                try
+                {
+                    int n = stream.Read(buffer, offset, count - offset);
+                    if (n <= 0)
+                        return false;
+                    offset += n;
+                }
+                catch (IOException ioEx) when (ioEx.InnerException is SocketException sockEx && sockEx.SocketErrorCode == SocketError.TimedOut)
+                {
+                    // Normal poll timeout so we re-check _running promptly on shutdown.
+                    continue;
+                }
+                catch (SocketException sockEx) when (sockEx.SocketErrorCode == SocketError.TimedOut)
+                {
+                    continue;
+                }
+                catch
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private void BroadcastTextBatch(List<string> messages)
+        {
+            if (!_running || messages == null || messages.Count == 0)
+                return;
+
+            ClientSession[] snapshot;
+            lock (_clientsLock)
+            {
+                if (_clients.Count == 0)
+                    return;
+                snapshot = _clients.ToArray();
+            }
+
+            // Encode each RFC 6455 frame once and send to all connected clients.
+            var frames = new byte[messages.Count][];
+            for (int i = 0; i < messages.Count; i++)
+            {
+                byte[] utf8 = Encoding.UTF8.GetBytes(messages[i]);
+                frames[i] = BuildServerFrame(OpcodeText, utf8);
+            }
+
+            for (int ci = 0; ci < snapshot.Length; ci++)
+            {
+                ClientSession session = snapshot[ci];
+                if (session == null || session.Closed)
+                    continue;
+
+                bool ok = true;
+                lock (session.SendLock)
+                {
+                    if (session.Closed) continue;
+                    try
+                    {
+                        for (int fi = 0; fi < frames.Length; fi++)
+                            session.Stream.Write(frames[fi], 0, frames[fi].Length);
+                        session.Stream.Flush();
+                    }
+                    catch
+                    {
+                        ok = false;
+                    }
+                }
+
+                if (!ok)
+                    RemoveAndCloseSession(session);
+            }
+        }
+
+        private void SendTextBatchToSession(ClientSession session, List<string> messages)
+        {
+            if (session == null || session.Closed || messages == null || messages.Count == 0)
+                return;
+
+            bool ok = true;
+            lock (session.SendLock)
+            {
+                if (session.Closed) return;
+                try
+                {
+                    for (int i = 0; i < messages.Count; i++)
+                    {
+                        byte[] utf8 = Encoding.UTF8.GetBytes(messages[i]);
+                        byte[] frame = BuildServerFrame(OpcodeText, utf8);
+                        session.Stream.Write(frame, 0, frame.Length);
+                    }
+                    session.Stream.Flush();
+                }
+                catch
+                {
+                    ok = false;
+                }
+            }
+
+            if (!ok)
+                RemoveAndCloseSession(session);
+        }
+
+        private void SendFrameToSession(ClientSession session, byte opcode, byte[] payload)
+        {
+            if (session == null || session.Closed)
+                return;
+
+            byte[] frame = BuildServerFrame(opcode, payload ?? Array.Empty<byte>());
+            bool ok = true;
+            lock (session.SendLock)
+            {
+                if (session.Closed) return;
+                try
+                {
+                    session.Stream.Write(frame, 0, frame.Length);
+                    session.Stream.Flush();
+                }
+                catch
+                {
+                    ok = false;
+                }
+            }
+
+            if (!ok)
+                RemoveAndCloseSession(session);
+        }
+
+        private void RemoveAndCloseSession(ClientSession session)
+        {
+            if (session == null)
+                return;
+
+            lock (_clientsLock)
+            {
+                _clients.Remove(session);
+            }
+            CloseClientSession(session, sendCloseFrame: false);
+        }
+
+        private static void CloseClientSession(ClientSession session, bool sendCloseFrame)
+        {
+            if (session == null)
+                return;
+
+            bool shouldClose = false;
+            lock (session.SendLock)
+            {
+                if (!session.Closed)
+                {
+                    shouldClose = true;
+                    if (sendCloseFrame)
+                    {
+                        try
+                        {
+                            byte[] closeFrame = BuildServerFrame(OpcodeClose, BuildClosePayload(1000));
+                            session.Stream.Write(closeFrame, 0, closeFrame.Length);
+                            session.Stream.Flush();
+                        }
+                        catch { }
+                    }
+                    session.Closed = true;
+                }
+            }
+
+            if (shouldClose)
+            {
+                try { session.Stream.Close(); } catch { }
+                try { session.Tcp.Close(); } catch { }
+            }
+        }
+
+        /// <summary>
+        /// Builds an unmasked RFC 6455 server-to-client frame with complete 7-bit (&lt;=125),
+        /// 16-bit (126: 126..65535), and 64-bit (127: &gt;=65536) payload length encoding.
+        /// </summary>
+        public static byte[] BuildServerFrame(byte opcode, byte[] payload)
+        {
+            int len = payload != null ? payload.Length : 0;
+            int headerLen;
+            if (len <= 125)
+                headerLen = 2;
+            else if (len <= 65535)
+                headerLen = 4;
+            else
+                headerLen = 10;
+
+            byte[] frame = new byte[headerLen + len];
+            frame[0] = (byte)(0x80 | (opcode & 0x0F));
+
+            if (len <= 125)
+            {
+                frame[1] = (byte)len;
+            }
+            else if (len <= 65535)
+            {
+                frame[1] = 126;
+                frame[2] = (byte)((len >> 8) & 0xFF);
+                frame[3] = (byte)(len & 0xFF);
+            }
+            else
+            {
+                ulong ulen = (ulong)len;
+                frame[1] = 127;
+                frame[2] = (byte)((ulen >> 56) & 0xFF);
+                frame[3] = (byte)((ulen >> 48) & 0xFF);
+                frame[4] = (byte)((ulen >> 40) & 0xFF);
+                frame[5] = (byte)((ulen >> 32) & 0xFF);
+                frame[6] = (byte)((ulen >> 24) & 0xFF);
+                frame[7] = (byte)((ulen >> 16) & 0xFF);
+                frame[8] = (byte)((ulen >> 8) & 0xFF);
+                frame[9] = (byte)(ulen & 0xFF);
+            }
+
+            if (len > 0)
+                Buffer.BlockCopy(payload, 0, frame, headerLen, len);
+
+            return frame;
+        }
+
+        public static string ComputeWebSocketAcceptKey(string secWebSocketKey)
+        {
+            byte[] combined = Encoding.ASCII.GetBytes(secWebSocketKey.Trim() + WebSocketMagicGuid);
+            using (var sha1 = SHA1.Create())
+            {
+                return Convert.ToBase64String(sha1.ComputeHash(combined));
+            }
+        }
+
+        private static byte[] BuildClosePayload(ushort statusCode)
+        {
+            return new[]
+            {
+                (byte)((statusCode >> 8) & 0xFF),
+                (byte)(statusCode & 0xFF)
+            };
+        }
+
+        private static void WriteSimpleHttpResponse(NetworkStream stream, string statusLine)
+        {
+            try
+            {
+                byte[] bytes = Encoding.ASCII.GetBytes($"HTTP/1.1 {statusLine}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+                stream.Write(bytes, 0, bytes.Length);
+                stream.Flush();
+            }
+            catch { }
+        }
+
+        private static string SelectSubProtocol(string clientHeader, string preferred)
+        {
+            string[] requested = clientHeader.Split(',');
+            string firstValid = null;
+            for (int i = 0; i < requested.Length; i++)
+            {
+                string tok = requested[i].Trim();
+                if (string.IsNullOrEmpty(tok)) continue;
+                if (firstValid == null) firstValid = tok;
+                if (!string.IsNullOrWhiteSpace(preferred) &&
+                    string.Equals(tok, preferred.Trim(), StringComparison.OrdinalIgnoreCase))
+                    return tok;
+            }
+            return firstValid;
+        }
+
+        private static string NormalizeEndpointPath(string rawPath)
+        {
+            if (string.IsNullOrWhiteSpace(rawPath))
+                return "/ofs";
+
+            string p = rawPath.Trim();
+            int qIdx = p.IndexOf('?');
+            if (qIdx >= 0)
+                p = p.Substring(0, qIdx);
+
+            if (!p.StartsWith("/"))
+                p = "/" + p;
+            if (p.Length > 1 && p.EndsWith("/"))
+                p = p.TrimEnd('/');
+            return p;
+        }
+
+        // --- OFS JSON Event Builders (Exact MultiFunPlayer OfsMediaSource.cs Schema) ---
+
+        private static string BuildEventJson(string eventName, string rawDataJson)
+        {
+            return "{\"type\":\"event\",\"name\":\"" + eventName + "\",\"data\":" + rawDataJson + "}";
+        }
+
+        private static string BuildMediaChangeEvent(string virtualPath)
+        {
+            return BuildEventJson("media_change", "{\"path\":\"" + EscapeJson(virtualPath) + "\"}");
+        }
+
+        private static string BuildDurationChangeEvent(double durationSec)
+        {
+            return BuildEventJson("duration_change", "{\"duration\":" + durationSec.ToString("F4", CultureInfo.InvariantCulture) + "}");
+        }
+
+        private static string BuildTimeChangeEvent(double timeSec)
+        {
+            return BuildEventJson("time_change", "{\"time\":" + timeSec.ToString("F4", CultureInfo.InvariantCulture) + "}");
+        }
+
+        private static string BuildPlayChangeEvent(bool playing)
+        {
+            return BuildEventJson("play_change", playing ? "{\"playing\":true}" : "{\"playing\":false}");
+        }
+
+        private static string BuildPlaybackSpeedEvent(double speed)
+        {
+            return BuildEventJson("playbackspeed_change", "{\"speed\":" + speed.ToString("F4", CultureInfo.InvariantCulture) + "}");
+        }
+
+        private static string BuildFunscriptChangeEvent(string scriptName, string rawFunscriptJsonObject)
+        {
+            // OfsMediaSource.cs requires data.funscript to be a nested JSON object (TryGetObject("funscript")), NOT a string.
+            return "{\"type\":\"event\",\"name\":\"funscript_change\",\"data\":{\"name\":\""
+                + EscapeJson(scriptName)
+                + "\",\"funscript\":"
+                + rawFunscriptJsonObject
+                + "}}";
+        }
+
+        private static string BuildFunscriptRemoveEvent(string scriptName)
+        {
+            return "{\"type\":\"event\",\"name\":\"funscript_remove\",\"data\":{\"name\":\""
+                + EscapeJson(scriptName)
+                + "\"}}";
+        }
+
+        private static string EscapeJson(string s)
+        {
+            if (string.IsNullOrEmpty(s))
+                return string.Empty;
+
+            var sb = new StringBuilder(s.Length + 8);
+            for (int i = 0; i < s.Length; i++)
+            {
+                char c = s[i];
+                switch (c)
+                {
+                    case '\\': sb.Append("\\\\"); break;
+                    case '"': sb.Append("\\\""); break;
+                    case '\r': sb.Append("\\r"); break;
+                    case '\n': sb.Append("\\n"); break;
+                    case '\t': sb.Append("\\t"); break;
+                    default:
+                        if (c < 0x20)
+                            sb.Append("\\u").Append(((int)c).ToString("x4", CultureInfo.InvariantCulture));
+                        else
+                            sb.Append(c);
+                        break;
+                }
+            }
+            return sb.ToString();
+        }
+    }
+}
