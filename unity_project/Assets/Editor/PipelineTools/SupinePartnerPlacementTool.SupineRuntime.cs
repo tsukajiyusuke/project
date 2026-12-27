@@ -29,7 +29,7 @@ namespace VRGame.Editor.PipelineTools
         /// Calibrates and wires production runtime SupineStraddlePartnerController for all 9 pairs
         /// (3 body variants x 3 Supine motions: PostureMode=3, MotionIndex=0..2):
         ///   - mIdx=0 (PZ1_Supine_001_Alt01) &amp; mIdx=1 (PZ1_Supine_002_Motion03):
-        ///       Unified floor-grounded kneeling straddle partner + horizontal plug (BackShiftZ=+0.020m)
+        ///       Unified floor-grounded kneeling straddle partner + horizontal plug (BackShiftZ=-0.008m, PlusXL extra -0.006m)
         ///   - mIdx=2 (PZ1_Supine_003_PartnerGrabThrust):
         ///       25-keyframe C0 periodic kneeling hip-thrust (0.0mm knee/toe slide) + breast-locked partner hands &amp; 30 fingers
         ///       + pelvis-riding horizontal plug + variant-calibrated cleavage gather
@@ -46,7 +46,9 @@ namespace VRGame.Editor.PipelineTools
                 string basePrefabPath = GetArg(args, "-basePrefab", "Assets/GameCharacters/Milltina/Milltina_Base.prefab");
                 string controllerPath = GetArg(args, "-controllerPath", "Assets/GameCharacters/Common/Motions/CharacterMotionController.controller");
                 string partnerPrefabPath = GetArg(args, "-partnerPrefab", DefaultPartnerPrefabPath);
-                float plugBackShiftZ = float.Parse(GetArg(args, "-supinePlugBackShiftZ", "0.020"), CultureInfo.InvariantCulture);
+                float plugBackShiftZ = float.Parse(GetArg(args, "-supinePlugBackShiftZ", "-0.008"), CultureInfo.InvariantCulture);
+                float plusXlExtraShiftZ = float.Parse(GetArg(args, "-supinePlusXlExtraShiftZ", "-0.006"), CultureInfo.InvariantCulture);
+                string m2BackClearArg = GetArg(args, "-supineM2BackClearZ", "");
                 float gazeForwardFromFloorDeg = float.Parse(GetArg(args, "-gazeForwardFromFloorDeg", "30.0"), CultureInfo.InvariantCulture);
 
                 var partnerPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(partnerPrefabPath);
@@ -240,7 +242,7 @@ namespace VRGame.Editor.PipelineTools
                             unifiedPlugBaseW = meanPos + avgDir * (minProj + 0.008f);
                             if (peakTopY > 0.15f)
                                 unifiedPlugBaseW.y = Mathf.Clamp(peakTopY - 0.068f, 0.138f, 0.152f);
-                            unifiedPlugBaseW.z += plugBackShiftZ;
+                            unifiedPlugBaseW.z += plugBackShiftZ + (isPlusXL ? plusXlExtraShiftZ : 0f);
 
                             // Ensure m0/m1 plug never buries into Milltina's non-breast supine sternum/chest wall!
                             MeasureSupineSternumAndBreastWrap(
@@ -306,6 +308,14 @@ namespace VRGame.Editor.PipelineTools
                             lockedGazeFromFloorDeg = Mathf.Atan2(-lockedHeadGazeW.z, -lockedHeadGazeW.y) * Mathf.Rad2Deg;
                             if (diagnoseOnly)
                             {
+                                MeasureSupineWaistBreastGap(
+                                    anim, millBodySmr, sb, solver.PartnerAnimator, solver.PartnerRenderers, tmpBake,
+                                    finalStaticPlugBaseW.z - plugLen,
+                                    out float bMinZ, out float bMaxZ, out float pWaistMinZ, out float neckZ, out float gapMm, out float tipToNeckMm, out float waistBreastPenMm);
+                                Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                                    "SUPINE_GAP_DIAG[{0} m0/1]: PlugZ={1:F3} PlugTipZ={2:F3} MillBreastZ=[{3:F3}..{4:F3}] PartnerWaistMinZ={5:F3} Gap={6:+0.0;-0.0}mm WaistPen={10:F1}mm NeckZ={7:F3} TipToNeck={8:+0.0;-0.0}mm HeadZ={9:F3}",
+                                    vTag, finalStaticPlugBaseW.z, finalStaticPlugBaseW.z - plugLen,
+                                    bMinZ, bMaxZ, pWaistMinZ, gapMm, neckZ, tipToNeckMm, lockedHeadPosW.z, waistBreastPenMm));
                                 Transform spT = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.Spine);
                                 Transform chT = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.Chest);
                                 Transform uaT = solver.PartnerAnimator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
@@ -489,7 +499,9 @@ namespace VRGame.Editor.PipelineTools
                             solver.SolveAndPlaceOverSupineBody(
                                 unifiedPlugBaseW, plugAxisW, millBodySmr, refStraddleCfg,
                                 out Vector3 grabPartnerTargetW, out Vector3 grabMidPlugBaseW);
-                            float m2BackClearZ = isCow0 ? 0.012f : 0.014f;
+                            float m2BackClearZ = !string.IsNullOrEmpty(m2BackClearArg)
+                                ? float.Parse(m2BackClearArg, CultureInfo.InvariantCulture)
+                                : (isPlusXL ? 0.006f : 0.010f);
                             grabPartnerTargetW.z += m2BackClearZ;
                             grabMidPlugBaseW.z += m2BackClearZ;
 
@@ -524,6 +536,17 @@ namespace VRGame.Editor.PipelineTools
                             solver.ApplySlouchedBackForGazeAngle(gazeForwardFromFloorDeg, out _, out _, out _);
                             solver.SolveSpineLockHeadWorld(lockedHeadPosW, lockedHeadRotW, out _, out _);
                             var midGrabDiag = solver.ApplyPartnerBreastGrabPose(charGo, sb, grabMidPlugBaseW, grabMidPlugBaseW + plugAxisW * plugLen, plugRad, grabCfg, millBodySmr);
+                            if (diagnoseOnly)
+                            {
+                                MeasureSupineWaistBreastGap(
+                                    anim, millBodySmr, sb, solver.PartnerAnimator, solver.PartnerRenderers, tmpBake,
+                                    grabMidPlugBaseW.z - plugLen,
+                                    out float bMinZ, out float bMaxZ, out float pWaistMinZ, out float neckZ, out float gapMm, out float tipToNeckMm, out float waistBreastPenMm);
+                                Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                                    "SUPINE_GAP_DIAG[{0} m2_mid]: PlugZ={1:F3} PlugTipZ={2:F3} MillBreastZ=[{3:F3}..{4:F3}] PartnerWaistMinZ={5:F3} Gap={6:+0.0;-0.0}mm WaistPen={9:F1}mm NeckZ={7:F3} TipToNeck={8:+0.0;-0.0}mm",
+                                    vTag, grabMidPlugBaseW.z, grabMidPlugBaseW.z - plugLen,
+                                    bMinZ, bMaxZ, pWaistMinZ, gapMm, neckZ, tipToNeckMm, waistBreastPenMm));
+                            }
                             float m2PalmGapMaxAbsMm = Mathf.Max(Mathf.Abs(midGrabDiag.LeftPalmGapMm), Mathf.Abs(midGrabDiag.RightPalmGapMm));
                             float m2PalmMinSignedMm = Mathf.Min(midGrabDiag.LeftPalmMinSignedMm, midGrabDiag.RightPalmMinSignedMm);
                             float m2FngGapMaxMm = Mathf.Max(midGrabDiag.LeftFingerMaxGapMm, midGrabDiag.RightFingerMaxGapMm);
@@ -692,6 +715,13 @@ namespace VRGame.Editor.PipelineTools
                                     if (cpMm < minM2ArmLegCapMm) minM2ArmLegCapMm = cpMm;
                                     if (diagnoseOnly && (ki == 0 || ki == 6 || ki == 18))
                                     {
+                                        MeasureSupineWaistBreastGap(
+                                            anim, millBodySmr, sb, solver.PartnerAnimator, solver.PartnerRenderers, tmpBake,
+                                            fPlugBase.z - plugLen,
+                                            out float kbMinZ, out float kbMaxZ, out float kpWaistMinZ, out float kNeckZ, out float kGapMm, out float kTipNeckMm, out float kWaistPenMm);
+                                        Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                                            "SUPINE_GAP_DIAG[{0} m2 ki={1:D2} u={2:+0.00;-0.00}]: PlugZ={3:F3} MillBreastZ=[{4:F3}..{5:F3}] PartnerWaistMinZ={6:F3} Gap={7:+0.0;-0.0}mm WaistPen={8:F1}mm TipToNeck={9:+0.0;-0.0}mm",
+                                            vTag, ki, u, fPlugBase.z, kbMinZ, kbMaxZ, kpWaistMinZ, kGapMm, kWaistPenMm, kTipNeckMm));
                                         Debug.Log(string.Format(CultureInfo.InvariantCulture,
                                             "SUPINE_ARM_DIAG[{0} m2 ki={1:D2} u={2:+0.00;-0.00}]: Elb=({3:F3},{4:F3},{5:F3}) Hnd=({6:F3},{7:F3},{8:F3}) ElbAng={9:F1}deg WristBend={10:F1}deg LegSkin={11:F1}mm LegCap={12:F1}mm",
                                             vTag, ki, u, m2ElbW.x, m2ElbW.y, m2ElbW.z, m2HndW.x, m2HndW.y, m2HndW.z,
@@ -1791,6 +1821,100 @@ namespace VRGame.Editor.PipelineTools
             if (maxSternum > 0.05f) sternumTopY = maxSternum;
             if (maxBreast > 0.05f) breastTopY = maxBreast;
             if (minPosX < 50f && maxNegX > -50f) cleavageGapMm = Mathf.Max(0f, (minPosX - maxNegX) * 1000f);
+        }
+
+        private static void MeasureSupineWaistBreastGap(
+            Animator millAnim, SkinnedMeshRenderer millBodySmr, SoftBodyBreastController sb,
+            Animator partnerAnim, SkinnedMeshRenderer[] partnerSmrs, Mesh tmpBake, float plugTipZ,
+            out float breastMinZ, out float breastMaxZ, out float partnerWaistMinZ,
+            out float millNeckZ, out float gapMm, out float tipToNeckMm, out float waistBreastPenMm)
+        {
+            breastMinZ = 0f; breastMaxZ = 0f; partnerWaistMinZ = 0f; millNeckZ = -0.25f; gapMm = 0f; tipToNeckMm = 0f; waistBreastPenMm = 0f;
+            if (millAnim != null)
+            {
+                Transform neckT = millAnim.GetBoneTransform(HumanBodyBones.Neck) ?? millAnim.GetBoneTransform(HumanBodyBones.Head);
+                if (neckT != null) millNeckZ = neckT.position.z;
+            }
+            var breastVerts = new List<Vector3>(512);
+            if (millBodySmr != null && millBodySmr.sharedMesh != null && sb != null && sb.breastLeft != null && sb.breastRight != null)
+            {
+                var bones = millBodySmr.bones;
+                var bws = millBodySmr.sharedMesh.boneWeights;
+                var bSet = new HashSet<int>();
+                var bTree = new HashSet<Transform>(sb.breastLeft.GetComponentsInChildren<Transform>(true));
+                foreach (var t in sb.breastRight.GetComponentsInChildren<Transform>(true)) bTree.Add(t);
+                for (int bi = 0; bi < bones.Length; bi++)
+                    if (bones[bi] != null && bTree.Contains(bones[bi])) bSet.Add(bi);
+                millBodySmr.BakeMesh(tmpBake, true);
+                var vv = tmpBake.vertices;
+                var l2w = millBodySmr.transform.localToWorldMatrix;
+                float bMn = float.MaxValue, bMx = float.MinValue;
+                for (int vi = 0; vi < vv.Length && vi < bws.Length; vi++)
+                {
+                    var bw = bws[vi];
+                    float wB = (bSet.Contains(bw.boneIndex0) ? bw.weight0 : 0f) + (bSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f)
+                             + (bSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f) + (bSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                    if (wB < 0.40f) continue;
+                    Vector3 wp = l2w.MultiplyPoint3x4(vv[vi]);
+                    breastVerts.Add(wp);
+                    if (wp.z < bMn) bMn = wp.z;
+                    if (wp.z > bMx) bMx = wp.z;
+                }
+                if (bMn < 1e5f) { breastMinZ = bMn; breastMaxZ = bMx; }
+            }
+            var pArmTree = new HashSet<Transform>();
+            if (partnerAnim != null)
+            {
+                Transform lSh = partnerAnim.GetBoneTransform(HumanBodyBones.LeftShoulder) ?? partnerAnim.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+                Transform rSh = partnerAnim.GetBoneTransform(HumanBodyBones.RightShoulder) ?? partnerAnim.GetBoneTransform(HumanBodyBones.RightUpperArm);
+                if (lSh != null) foreach (var t in lSh.GetComponentsInChildren<Transform>(true)) pArmTree.Add(t);
+                if (rSh != null) foreach (var t in rSh.GetComponentsInChildren<Transform>(true)) pArmTree.Add(t);
+            }
+            if (partnerSmrs != null)
+            {
+                float pMn = float.MaxValue;
+                float maxOverlapZ = 0f;
+                const float xyRadSq = 0.020f * 0.020f;
+                foreach (var smr in partnerSmrs)
+                {
+                    if (smr == null || smr.sharedMesh == null) continue;
+                    var pBones = smr.bones;
+                    var pBws = smr.sharedMesh.boneWeights;
+                    var pArmSet = new HashSet<int>();
+                    for (int bi = 0; bi < pBones.Length; bi++)
+                        if (pBones[bi] != null && pArmTree.Contains(pBones[bi])) pArmSet.Add(bi);
+                    smr.BakeMesh(tmpBake, true);
+                    var vv = tmpBake.vertices;
+                    var l2w = smr.transform.localToWorldMatrix;
+                    for (int vi = 0; vi < vv.Length && vi < pBws.Length; vi++)
+                    {
+                        var bw = pBws[vi];
+                        float wArm = (pArmSet.Contains(bw.boneIndex0) ? bw.weight0 : 0f) + (pArmSet.Contains(bw.boneIndex1) ? bw.weight1 : 0f)
+                                   + (pArmSet.Contains(bw.boneIndex2) ? bw.weight2 : 0f) + (pArmSet.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                        if (wArm >= 0.25f) continue;
+                        Vector3 wp = l2w.MultiplyPoint3x4(vv[vi]);
+                        if (Mathf.Abs(wp.x) <= 0.14f && wp.y >= 0.12f && wp.y <= 0.34f)
+                        {
+                            if (wp.z < pMn) pMn = wp.z;
+                            for (int bi = 0; bi < breastVerts.Count; bi++)
+                            {
+                                Vector3 bv = breastVerts[bi];
+                                float dx = wp.x - bv.x;
+                                float dy = wp.y - bv.y;
+                                if (dx * dx + dy * dy <= xyRadSq)
+                                {
+                                    float ov = bv.z - wp.z; // >0 means partner waist skin passed headward past breast back surface at same (x,y)!
+                                    if (ov > maxOverlapZ) maxOverlapZ = ov;
+                                }
+                            }
+                        }
+                    }
+                }
+                if (pMn < 1e5f) partnerWaistMinZ = pMn;
+                waistBreastPenMm = maxOverlapZ * 1000f;
+            }
+            gapMm = (partnerWaistMinZ - breastMaxZ) * 1000f;
+            tipToNeckMm = (plugTipZ - millNeckZ) * 1000f;
         }
 
         private static float MeasurePartnerMinY(SkinnedMeshRenderer[] smrs, Mesh tmpBake)
