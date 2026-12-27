@@ -1,0 +1,657 @@
+#if UNITY_EDITOR
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using VRM;
+using VRGame.SoftBody;
+using VRGame.UI;
+using VRProject.MfpBridge;
+
+namespace VRGame.Editor.PipelineTools
+{
+    /// <summary>
+    /// Reusable motion-synchronized Funscript authoring & PlayableScene MFP Bridge wiring tool.
+    ///
+    /// Samples the live Milltina rig (Animator + SeizaSupinePartnerController + SelfHandBreastRigController
+    /// + SoftBodyBreastController) over 1 exact full animation loop, normalizes the selected physical
+    /// chest/breast trajectory to [0..1] (0 = initial/retracted pose, 1 = peak forward pose), generates
+    /// smooth multi-axis Funscript JSON strictly in memory, encrypts into an EncryptedFunscriptPack
+    /// (zero plaintext .funscript files on disk), and optionally wires MfpBridgeRig into the scene.
+    /// </summary>
+    public static class MfpFunscriptAuthoringTool
+    {
+        public const string DefaultPlayableScenePath = "Assets/Scenes/MilltinaPlayableScene.unity";
+        public const string DefaultFunscriptFolder = "Assets/Data/MfpFunscripts";
+        private const string BridgeRigObjectName = "MfpBridgeRig";
+
+        private struct AxisRangeSpec
+        {
+            public MfpAxis Axis;
+            public float StartPos; // 0..100 when signal p == 0 (initial pose)
+            public float PeakPos;  // 0..100 when signal p == 1 (peak forward pose)
+        }
+
+        [MenuItem("Tools/MFP Bridge/Build Lap Motion 1 (PZ1_Seiza_001) Pack & Wire Scene")]
+        public static void MenuBuildLapMotion1PackAndWire()
+        {
+            BuildMotionFunscriptPack(
+                scenePath: DefaultPlayableScenePath,
+                sceneIndex: 2,
+                motionSlot: 0,
+                outputAssetPath: DefaultFunscriptFolder + "/PZ1_Seiza_001_FunscriptPack.asset",
+                sampleRateHz: 30,
+                signalSource: "breastRootZ",
+                invertSignal: false,
+                axisSpecs: new List<AxisRangeSpec>
+                {
+                    new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 0f, PeakPos = 70f },
+                    new AxisRangeSpec { Axis = MfpAxis.R2, StartPos = 50f, PeakPos = 0f }
+                },
+                wireScene: true);
+        }
+
+        /// <summary>
+        /// Batch entry point for authoring a motion-synchronized EncryptedFunscriptPack for any
+        /// scene/motion slot in MilltinaPlayableScene.unity.
+        ///
+        /// Example:
+        ///   -Method MfpFunscriptAuthoringTool.BuildMotionFunscriptPackBatch
+        ///   -MethodArgs "-sceneIndex","2","-motionSlot","0","-l0Start","0","-l0Peak","70","-r2Start","50","-r2Peak","0","-wireScene","true"
+        /// </summary>
+        public static void BuildMotionFunscriptPackBatch()
+        {
+            string scenePath = GetArg("-scenePath", DefaultPlayableScenePath);
+            int sceneIndex = ParseIntArg("-sceneIndex", 2);
+            int motionSlot = ParseIntArg("-motionSlot", 0);
+            string outputAssetPath = GetArg("-outputAssetPath", string.Empty);
+            int sampleRateHz = Mathf.Clamp(ParseIntArg("-sampleRateHz", 30), 10, 120);
+            string signalSource = GetArg("-signalSource", "breastRootZ");
+            bool invertSignal = ParseBoolArg("-invertSignal", false);
+            bool wireScene = ParseBoolArg("-wireScene", true);
+
+            var axisSpecs = new List<AxisRangeSpec>(MfpAxisUtility.AxisCount);
+            TryAddAxisSpec(axisSpecs, MfpAxis.L0, "-l0Start", "-l0Peak", defaultStart: "0", defaultPeak: "70");
+            TryAddAxisSpec(axisSpecs, MfpAxis.L1, "-l1Start", "-l1Peak", defaultStart: string.Empty, defaultPeak: string.Empty);
+            TryAddAxisSpec(axisSpecs, MfpAxis.L2, "-l2Start", "-l2Peak", defaultStart: string.Empty, defaultPeak: string.Empty);
+            TryAddAxisSpec(axisSpecs, MfpAxis.R0, "-r0Start", "-r0Peak", defaultStart: string.Empty, defaultPeak: string.Empty);
+            TryAddAxisSpec(axisSpecs, MfpAxis.R1, "-r1Start", "-r1Peak", defaultStart: string.Empty, defaultPeak: string.Empty);
+            TryAddAxisSpec(axisSpecs, MfpAxis.R2, "-r2Start", "-r2Peak", defaultStart: "50", defaultPeak: "0");
+
+            try
+            {
+                BuildMotionFunscriptPack(
+                    scenePath,
+                    sceneIndex,
+                    motionSlot,
+                    outputAssetPath,
+                    sampleRateHz,
+                    signalSource,
+                    invertSignal,
+                    axisSpecs,
+                    wireScene);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"MFP_FUNSCRIPT_ERROR: {ex}");
+                Debug.Log($"RESULT_JSON:{{\"ok\":false,\"error\":\"{EscapeJson(ex.Message)}\"}}");
+                EditorApplication.Exit(1);
+            }
+        }
+
+        /// <summary>
+        /// Surgical batch entry point that wires MfpBridgeRig into MilltinaPlayableScene.unity
+        /// without rebuilding prefabs or dirtying unrelated material/renderTexture assets.
+        /// </summary>
+        public static void WireMfpBridgeInPlayableSceneBatch()
+        {
+            string scenePath = GetArg("-scenePath", DefaultPlayableScenePath);
+            string funscriptFolder = GetArg("-funscriptFolder", DefaultFunscriptFolder);
+
+            try
+            {
+                Scene scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+                var menuCtrl = UnityEngine.Object.FindFirstObjectByType<SettingsMenuController>(FindObjectsInactive.Include);
+                Animator targetAnim = menuCtrl != null ? menuCtrl.TargetAnimator : null;
+                if (targetAnim == null)
+                    throw new InvalidOperationException("Target Animator not found via SettingsMenuController in scene.");
+
+                int mappedCount = ConfigureAndWireMfpBridgeInActiveScene(targetAnim, funscriptFolder);
+                EditorSceneManager.MarkSceneDirty(scene);
+                if (!EditorSceneManager.SaveScene(scene, scenePath))
+                    throw new IOException($"Failed to save scene '{scenePath}'.");
+
+                Debug.Log($"MFP_SCENE_WIRE_DIAG: scene={scenePath} mappedStates={mappedCount}");
+                Debug.Log($"RESULT_JSON:{{\"ok\":true,\"scene\":\"{EscapeJson(scenePath)}\",\"mappedStates\":{mappedCount}}}");
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"MFP_SCENE_WIRE_ERROR: {ex}");
+                Debug.Log($"RESULT_JSON:{{\"ok\":false,\"error\":\"{EscapeJson(ex.Message)}\"}}");
+                EditorApplication.Exit(1);
+            }
+        }
+
+        /// <summary>
+        /// Ensures MfpBridgeRig (MfpOfsWebSocketServer + MfpTCodeUdpReceiver + MfpAnimationBridge)
+        /// exists in the currently active scene and binds all *_FunscriptPack.asset files under
+        /// funscriptFolder to their matching Animator state names (MediaId).
+        /// Safe to call from both SettingsUiSetupTool.BuildAndSavePlayableScene and standalone batch wiring.
+        /// </summary>
+        public static int ConfigureAndWireMfpBridgeInActiveScene(
+            Animator targetAnimator,
+            string funscriptFolder = DefaultFunscriptFolder)
+        {
+            if (targetAnimator == null)
+                throw new ArgumentNullException(nameof(targetAnimator));
+
+            GameObject rigGo = GameObject.Find(BridgeRigObjectName);
+            if (rigGo == null)
+                rigGo = new GameObject(BridgeRigObjectName);
+
+            MfpOfsWebSocketServer wsServer = rigGo.GetComponent<MfpOfsWebSocketServer>();
+            if (wsServer == null)
+                wsServer = rigGo.AddComponent<MfpOfsWebSocketServer>();
+
+            MfpTCodeUdpReceiver udpReceiver = rigGo.GetComponent<MfpTCodeUdpReceiver>();
+            if (udpReceiver == null)
+                udpReceiver = rigGo.AddComponent<MfpTCodeUdpReceiver>();
+
+            MfpAnimationBridge bridge = rigGo.GetComponent<MfpAnimationBridge>();
+            if (bridge == null)
+                bridge = rigGo.AddComponent<MfpAnimationBridge>();
+
+            // Configure WebSocket Server defaults (ws://127.0.0.1:8080/ofs)
+            var wsSo = new SerializedObject(wsServer);
+            wsSo.FindProperty("bindAddress").stringValue = "127.0.0.1";
+            wsSo.FindProperty("port").intValue = 8080;
+            wsSo.FindProperty("endpointPath").stringValue = "/ofs";
+            wsSo.FindProperty("timeSyncIntervalSec").floatValue = 0.15f;
+            wsSo.FindProperty("autoStartOnEnable").boolValue = true;
+            wsSo.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(wsServer);
+
+            // Configure UDP TCode Receiver defaults (UDP 8889)
+            var udpSo = new SerializedObject(udpReceiver);
+            udpSo.FindProperty("listenPort").intValue = 8889;
+            udpSo.FindProperty("autoStartOnEnable").boolValue = true;
+            udpSo.FindProperty("fallbackTimeout").floatValue = 0.5f;
+            udpSo.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(udpReceiver);
+
+            // Collect all production *_FunscriptPack.asset packs (excludes Dummy_Sine2s_Pack.asset)
+            var discoveredPacks = new List<(string stateName, EncryptedFunscriptPack pack)>();
+            if (AssetDatabase.IsValidFolder(funscriptFolder))
+            {
+                string[] guids = AssetDatabase.FindAssets("t:EncryptedFunscriptPack", new[] { funscriptFolder });
+                for (int i = 0; i < guids.Length; i++)
+                {
+                    string assetPath = AssetDatabase.GUIDToAssetPath(guids[i]);
+                    if (string.IsNullOrEmpty(assetPath))
+                        continue;
+                    string fileName = Path.GetFileName(assetPath);
+                    if (!fileName.EndsWith("_FunscriptPack.asset", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    var pack = AssetDatabase.LoadAssetAtPath<EncryptedFunscriptPack>(assetPath);
+                    if (pack == null || !pack.HasAnyValidAxis)
+                        continue;
+
+                    string stateName = pack.MediaId;
+                    if (!string.IsNullOrWhiteSpace(stateName))
+                        discoveredPacks.Add((stateName, pack));
+                }
+            }
+            discoveredPacks.Sort((a, b) => string.CompareOrdinal(a.stateName, b.stateName));
+
+            // Wire MfpAnimationBridge cleanly (targetTransform=null so character animation stays untouched)
+            var brSo = new SerializedObject(bridge);
+            brSo.FindProperty("targetAnimator").objectReferenceValue = targetAnimator;
+            brSo.FindProperty("animatorLayerIndex").intValue = 0;
+            brSo.FindProperty("webSocketServer").objectReferenceValue = wsServer;
+            brSo.FindProperty("udpReceiver").objectReferenceValue = udpReceiver;
+            brSo.FindProperty("targetTransform").objectReferenceValue = null;
+            brSo.FindProperty("writeAnimatorParameters").boolValue = false;
+
+            SerializedProperty mappingsProp = brSo.FindProperty("stateMappings");
+            mappingsProp.arraySize = discoveredPacks.Count;
+            for (int i = 0; i < discoveredPacks.Count; i++)
+            {
+                SerializedProperty elem = mappingsProp.GetArrayElementAtIndex(i);
+                elem.FindPropertyRelative("stateName").stringValue = discoveredPacks[i].stateName;
+                elem.FindPropertyRelative("funscriptPack").objectReferenceValue = discoveredPacks[i].pack;
+                elem.FindPropertyRelative("durationOverrideSec").floatValue = 0f;
+            }
+            brSo.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(bridge);
+            EditorUtility.SetDirty(rigGo);
+
+            return discoveredPacks.Count;
+        }
+
+        private static void BuildMotionFunscriptPack(
+            string scenePath,
+            int sceneIndex,
+            int motionSlot,
+            string outputAssetPath,
+            int sampleRateHz,
+            string signalSource,
+            bool invertSignal,
+            List<AxisRangeSpec> axisSpecs,
+            bool wireScene)
+        {
+            if (axisSpecs == null || axisSpecs.Count == 0)
+                throw new InvalidOperationException("At least one axis range specification (e.g. -l0Start/-l0Peak) is required.");
+
+            Scene scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+            var menuCtrl = UnityEngine.Object.FindFirstObjectByType<SettingsMenuController>(FindObjectsInactive.Include);
+            if (menuCtrl == null || menuCtrl.TargetAnimator == null)
+                throw new InvalidOperationException("SettingsMenuController or TargetAnimator not found in playable scene.");
+
+            Animator anim = menuCtrl.TargetAnimator;
+            GameObject charGo = anim.gameObject;
+            var seizaCtrl = charGo.GetComponent<SeizaSupinePartnerController>();
+            var forearmCtrl = charGo.GetComponent<ForearmLegGrabPartnerController>();
+            var handRig = charGo.GetComponent<SelfHandBreastRigController>();
+            var softBody = charGo.GetComponent<SoftBodyBreastController>();
+            var gpz = charGo.GetComponent<GPZOpenXRContactBridge>();
+            var springBones = charGo.GetComponentsInChildren<VRMSpringBone>(true);
+
+            foreach (var sp in springBones)
+            {
+                if (sp != null)
+                {
+                    sp.m_updateType = VRMSpringBone.SpringBoneUpdateType.Manual;
+                    sp.Setup();
+                }
+            }
+
+            // Initialize rig deterministically on Cow100 baseline
+            menuCtrl.InitializeState();
+            if (seizaCtrl != null) seizaCtrl.ForceClearSeizaStates(immediateRootReset: true);
+            if (forearmCtrl != null) forearmCtrl.ForceClearForearmLegGrabStates(immediate: true);
+            anim.Rebind();
+            anim.Update(0f);
+            if (softBody != null)
+            {
+                softBody.deactivateBraMeshForNoBra = true;
+                softBody.SetBodyShape(MilltinaNoBraBodyShape.NoBra_Big100_Cow100, reinitializeRest: true);
+            }
+            if (handRig != null)
+            {
+                handRig.ResetTransitionLatches();
+                handRig.CalibrateSurfaceSockets(forceRecalibrate: true);
+            }
+            if (gpz != null)
+            {
+                gpz.CalibrateCleavageSockets(force: true);
+                gpz.CalibrateNippleSockets(force: true);
+            }
+            foreach (var sp in springBones)
+                if (sp != null) sp.Setup();
+
+            // Select target scene & motion slot at native speed (MotionSpeed = 1.0f)
+            menuCtrl.SelectScene(sceneIndex, applyDefaultMotion: false);
+            menuCtrl.SelectMotionSlot(motionSlot);
+            anim.SetFloat("MotionSpeed", 1.0f);
+
+            const float warmDt = 1f / 60f;
+            void StepAllControllers(float stepDt)
+            {
+                anim.Update(stepDt);
+                if (seizaCtrl != null && seizaCtrl.enabled && seizaCtrl.SeizaPartnerActive)
+                    seizaCtrl.StepPreSoftBody(stepDt);
+                if (forearmCtrl != null && forearmCtrl.enabled && forearmCtrl.ForearmLegGrabActive)
+                    forearmCtrl.StepPreSoftBody();
+                if (handRig != null)
+                    handRig.StepHandFit(stepDt);
+                for (int si = 0; si < springBones.Length; si++)
+                    if (springBones[si] != null && springBones[si].enabled)
+                        springBones[si].ManualUpdate(stepDt);
+                if (softBody != null)
+                    softBody.StepSoftBody(stepDt);
+                if (gpz != null)
+                    gpz.ApplyGPZContactsToRenderer();
+            }
+
+            // Complete Animator crossfade (0.25s) so target state is 100% active
+            for (int w = 0; w < 30; w++)
+                StepAllControllers(warmDt);
+
+            AnimatorStateInfo stInfo = anim.GetCurrentAnimatorStateInfo(0);
+            var clips = anim.GetCurrentAnimatorClipInfo(0);
+            if (clips == null || clips.Length == 0 || clips[0].clip == null)
+                throw new InvalidOperationException($"No active AnimationClip found for sceneIndex={sceneIndex}, motionSlot={motionSlot}.");
+
+            AnimationClip activeClip = clips[0].clip;
+            string stateName = activeClip.name;
+            float clipLenSec = activeClip.length;
+            if (clipLenSec <= 0.01f)
+                throw new InvalidOperationException($"Invalid clip duration {clipLenSec:F4}s for '{stateName}'.");
+
+            // Snap to exact normalizedTime = 0.0 and warm up 1 full periodic loop so SoftBody/SpringBone settle
+            anim.Play(stInfo.fullPathHash, 0, 0f);
+            StepAllControllers(0f);
+
+            int totalIntervals = Mathf.Max(8, Mathf.RoundToInt(clipLenSec * sampleRateHz));
+            float sampleDt = clipLenSec / totalIntervals;
+
+            for (int i = 0; i < totalIntervals; i++)
+                StepAllControllers(sampleDt);
+
+            // Re-lock exactly at normalizedTime = 0.0 for deterministic sample 0
+            anim.Play(stInfo.fullPathHash, 0, 0f);
+            StepAllControllers(0f);
+
+            Transform chestBone = softBody != null && softBody.chestBone != null
+                ? softBody.chestBone
+                : anim.GetBoneTransform(HumanBodyBones.Chest);
+
+            float[] rawSignal = new float[totalIntervals + 1];
+            float[] breastRootZArr = new float[totalIntervals + 1];
+            float[] breastTipZArr = new float[totalIntervals + 1];
+            float[] chestZArr = new float[totalIntervals + 1];
+            float[] sampleTimes = new float[totalIntervals + 1];
+
+            for (int i = 0; i <= totalIntervals; i++)
+            {
+                if (i > 0)
+                    StepAllControllers(sampleDt);
+
+                float tSec = (i == totalIntervals) ? clipLenSec : (i * sampleDt);
+                sampleTimes[i] = tSec;
+
+                Vector3 rootMid = (softBody != null && softBody.breastLeft != null && softBody.breastRight != null)
+                    ? 0.5f * (softBody.breastLeft.position + softBody.breastRight.position)
+                    : (chestBone != null ? chestBone.position : Vector3.zero);
+
+                Vector3 tipMid = (softBody != null && softBody.breastTipLeft != null && softBody.breastTipRight != null)
+                    ? 0.5f * (softBody.breastTipLeft.position + softBody.breastTipRight.position)
+                    : rootMid;
+
+                Vector3 chestPos = chestBone != null ? chestBone.position : rootMid;
+
+                breastRootZArr[i] = rootMid.z;
+                breastTipZArr[i] = tipMid.z;
+                chestZArr[i] = chestPos.z;
+
+                float v;
+                switch (signalSource.Trim().ToLowerInvariant())
+                {
+                    case "breasttipz":
+                        v = tipMid.z;
+                        break;
+                    case "chestz":
+                        v = chestPos.z;
+                        break;
+                    case "breastrooty":
+                        v = rootMid.y;
+                        break;
+                    case "breasttipy":
+                        v = tipMid.y;
+                        break;
+                    case "breastrootz":
+                    default:
+                        v = rootMid.z;
+                        break;
+                }
+                rawSignal[i] = invertSignal ? -v : v;
+            }
+
+            // Enforce exact C0 periodic closure at loop end (sample N == sample 0)
+            rawSignal[totalIntervals] = rawSignal[0];
+            breastRootZArr[totalIntervals] = breastRootZArr[0];
+            breastTipZArr[totalIntervals] = breastTipZArr[0];
+            chestZArr[totalIntervals] = chestZArr[0];
+
+            float sigMin = float.MaxValue;
+            float sigMax = float.MinValue;
+            for (int i = 0; i < totalIntervals; i++)
+            {
+                if (rawSignal[i] < sigMin) sigMin = rawSignal[i];
+                if (rawSignal[i] > sigMax) sigMax = rawSignal[i];
+            }
+            float sigSpan = sigMax - sigMin;
+            if (sigSpan < 1e-5f)
+                throw new InvalidOperationException($"Measured signal '{signalSource}' span is near zero ({sigSpan:E3}) on '{stateName}'.");
+
+            float[] progress01 = new float[totalIntervals + 1];
+            for (int i = 0; i <= totalIntervals; i++)
+                progress01[i] = Mathf.Clamp01((rawSignal[i] - sigMin) / sigSpan);
+
+            // Log key phase diagnostics (every 5 frames + extrema)
+            float rootMinZ = float.MaxValue, rootMaxZ = float.MinValue;
+            float tipMinZ = float.MaxValue, tipMaxZ = float.MinValue;
+            int tipPeakIdx = 0, rootPeakIdx = 0;
+            for (int i = 0; i < totalIntervals; i++)
+            {
+                if (breastRootZArr[i] < rootMinZ) rootMinZ = breastRootZArr[i];
+                if (breastRootZArr[i] > rootMaxZ) { rootMaxZ = breastRootZArr[i]; rootPeakIdx = i; }
+                if (breastTipZArr[i] < tipMinZ) tipMinZ = breastTipZArr[i];
+                if (breastTipZArr[i] > tipMaxZ) { tipMaxZ = breastTipZArr[i]; tipPeakIdx = i; }
+            }
+
+            Debug.Log(
+                $"MFP_FUNSCRIPT_SIGNAL: state={stateName} dur={clipLenSec:F3}s samples={totalIntervals + 1} source={signalSource} " +
+                $"rootZ=[{rootMinZ:F4}..{rootMaxZ:F4}] (span={(rootMaxZ - rootMinZ) * 1000f:F1}mm, peakT={sampleTimes[rootPeakIdx]:F3}s) " +
+                $"tipZ=[{tipMinZ:F4}..{tipMaxZ:F4}] (span={(tipMaxZ - tipMinZ) * 1000f:F1}mm, peakT={sampleTimes[tipPeakIdx]:F3}s) " +
+                $"p0={progress01[0]:F4}");
+
+            // Build Funscript JSON per requested axis (strictly in memory — zero disk plaintext!)
+            var axisJsonMap = new Dictionary<MfpAxis, string>(axisSpecs.Count);
+            var axisDiagSummary = new StringBuilder();
+
+            for (int ai = 0; ai < axisSpecs.Count; ai++)
+            {
+                AxisRangeSpec spec = axisSpecs[ai];
+                string json = BuildFunscriptJsonFromProgress(sampleTimes, progress01, spec.StartPos, spec.PeakPos, out int minPos, out int maxPos, out int startPosOut, out int peakPosOut, out int peakAtMs);
+                axisJsonMap[spec.Axis] = json;
+
+                if (ai > 0) axisDiagSummary.Append("; ");
+                axisDiagSummary.Append($"{spec.Axis}:start={startPosOut},peak={peakPosOut}@{peakAtMs}ms,range=[{minPos}..{maxPos}]");
+            }
+
+            // Print compact 25-point trajectory table for human/agent verification
+            int logStride = Mathf.Max(1, totalIntervals / 24);
+            var curveLine = new StringBuilder(128);
+            for (int i = 0; i <= totalIntervals; i += logStride)
+            {
+                int atMs = Mathf.RoundToInt(sampleTimes[i] * 1000f);
+                curveLine.Clear();
+                curveLine.Append($"MFP_FUNSCRIPT_CURVE: i={i:D3} t={sampleTimes[i]:F3}s at={atMs}ms norm={sampleTimes[i] / clipLenSec:F3} ");
+                curveLine.Append($"rootZ={breastRootZArr[i]:F4} tipZ={breastTipZArr[i]:F4} p={progress01[i]:F3}");
+                for (int ai = 0; ai < axisSpecs.Count; ai++)
+                {
+                    int axVal = Mathf.Clamp(Mathf.RoundToInt(Mathf.Lerp(axisSpecs[ai].StartPos, axisSpecs[ai].PeakPos, progress01[i])), 0, 100);
+                    curveLine.Append($" {axisSpecs[ai].Axis}={axVal}");
+                }
+                Debug.Log(curveLine.ToString());
+            }
+
+            string finalAssetPath = string.IsNullOrWhiteSpace(outputAssetPath)
+                ? $"{DefaultFunscriptFolder}/{MfpAxisUtility.SanitizeMediaStem(stateName)}_FunscriptPack.asset"
+                : outputAssetPath.Replace('\\', '/');
+
+            EnsureUnityAssetFolderExists(Path.GetDirectoryName(finalAssetPath)?.Replace('\\', '/'));
+
+            EncryptedFunscriptPack pack = AssetDatabase.LoadAssetAtPath<EncryptedFunscriptPack>(finalAssetPath);
+            if (pack == null)
+            {
+                pack = ScriptableObject.CreateInstance<EncryptedFunscriptPack>();
+                pack.SetEncryptedAxes(stateName, axisJsonMap, explicitDurationSec: clipLenSec);
+                AssetDatabase.CreateAsset(pack, finalAssetPath);
+            }
+            else
+            {
+                pack.SetEncryptedAxes(stateName, axisJsonMap, explicitDurationSec: clipLenSec);
+                EditorUtility.SetDirty(pack);
+            }
+
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+
+            // Self-verify in-memory decryption and zero plaintext .funscript files in Assets/
+            Dictionary<MfpAxis, string> decrypted = pack.DecryptAllAxesToMemory();
+            bool decryptOk = decrypted.Count == axisSpecs.Count;
+            string[] leaked = Directory.GetFiles(Application.dataPath, "*.funscript", SearchOption.AllDirectories);
+            bool zeroLeaksOk = leaked.Length == 0;
+
+            // IMPORTANT: Re-open clean scene before wiring so temporary EditMode posing/SoftBody runtime
+            // transforms from sampling NEVER pollute saved MilltinaPlayableScene.unity!
+            int mappedStates = 0;
+            if (wireScene)
+            {
+                Scene cleanScene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+                var cleanMenu = UnityEngine.Object.FindFirstObjectByType<SettingsMenuController>(FindObjectsInactive.Include);
+                if (cleanMenu == null || cleanMenu.TargetAnimator == null)
+                    throw new InvalidOperationException("SettingsMenuController/TargetAnimator missing after clean reopen.");
+
+                mappedStates = ConfigureAndWireMfpBridgeInActiveScene(cleanMenu.TargetAnimator, DefaultFunscriptFolder);
+                EditorSceneManager.MarkSceneDirty(cleanScene);
+                if (!EditorSceneManager.SaveScene(cleanScene, scenePath))
+                    throw new IOException($"Failed to save wired scene '{scenePath}'.");
+            }
+
+            bool allOk = decryptOk && zeroLeaksOk && (!wireScene || mappedStates > 0);
+            Debug.Log(
+                $"MFP_FUNSCRIPT_SUMMARY: ok={allOk} state={stateName} asset={finalAssetPath} " +
+                $"axes={pack.AxisEntryCount} dur={pack.DurationSec:F3}s decryptOk={decryptOk} zeroLeaks={zeroLeaksOk} " +
+                $"wiredScene={wireScene} mappedStates={mappedStates} [{axisDiagSummary}]");
+
+            Debug.Log(
+                $"RESULT_JSON:{{\"ok\":{(allOk ? "true" : "false")},\"state\":\"{EscapeJson(stateName)}\"," +
+                $"\"asset\":\"{EscapeJson(finalAssetPath)}\",\"durationSec\":{pack.DurationSec.ToString("F4", CultureInfo.InvariantCulture)}," +
+                $"\"axes\":{pack.AxisEntryCount},\"samples\":{totalIntervals + 1},\"signalSource\":\"{EscapeJson(signalSource)}\"," +
+                $"\"wiredScene\":{(wireScene ? "true" : "false")},\"mappedStates\":{mappedStates}," +
+                $"\"zeroLeaks\":{(zeroLeaksOk ? "true" : "false")}}}");
+
+            if (!allOk)
+                EditorApplication.Exit(1);
+        }
+
+        private static string BuildFunscriptJsonFromProgress(
+            float[] timesSec,
+            float[] progress01,
+            float startPos,
+            float peakPos,
+            out int minPos,
+            out int maxPos,
+            out int startPosOut,
+            out int peakPosOut,
+            out int peakAtMs)
+        {
+            int n = timesSec.Length;
+            minPos = 100;
+            maxPos = 0;
+            startPosOut = Mathf.Clamp(Mathf.RoundToInt(Mathf.Lerp(startPos, peakPos, progress01[0])), 0, 100);
+            peakPosOut = startPosOut;
+            peakAtMs = 0;
+            float bestP = -1f;
+
+            var sb = new StringBuilder(n * 24 + 96);
+            sb.Append("{\"version\":\"1.0\",\"inverted\":false,\"range\":100,\"actions\":[");
+            for (int i = 0; i < n; i++)
+            {
+                int atMs = Mathf.RoundToInt(timesSec[i] * 1000f);
+                int pos = Mathf.Clamp(Mathf.RoundToInt(Mathf.Lerp(startPos, peakPos, progress01[i])), 0, 100);
+                if (pos < minPos) minPos = pos;
+                if (pos > maxPos) maxPos = pos;
+                if (progress01[i] > bestP)
+                {
+                    bestP = progress01[i];
+                    peakPosOut = pos;
+                    peakAtMs = atMs;
+                }
+
+                if (i > 0) sb.Append(',');
+                sb.Append("{\"at\":");
+                sb.Append(atMs.ToString(CultureInfo.InvariantCulture));
+                sb.Append(",\"pos\":");
+                sb.Append(pos.ToString(CultureInfo.InvariantCulture));
+                sb.Append('}');
+            }
+            sb.Append("]}");
+            return sb.ToString();
+        }
+
+        private static void TryAddAxisSpec(
+            List<AxisRangeSpec> list,
+            MfpAxis axis,
+            string startFlag,
+            string peakFlag,
+            string defaultStart,
+            string defaultPeak)
+        {
+            string sStr = GetArg(startFlag, defaultStart);
+            string pStr = GetArg(peakFlag, defaultPeak);
+            if (string.IsNullOrWhiteSpace(sStr) || string.IsNullOrWhiteSpace(pStr))
+                return;
+
+            if (float.TryParse(sStr, NumberStyles.Float, CultureInfo.InvariantCulture, out float sVal) &&
+                float.TryParse(pStr, NumberStyles.Float, CultureInfo.InvariantCulture, out float pVal))
+            {
+                list.Add(new AxisRangeSpec
+                {
+                    Axis = axis,
+                    StartPos = Mathf.Clamp(sVal, 0f, 100f),
+                    PeakPos = Mathf.Clamp(pVal, 0f, 100f)
+                });
+            }
+        }
+
+        private static void EnsureUnityAssetFolderExists(string assetFolder)
+        {
+            if (string.IsNullOrWhiteSpace(assetFolder) || AssetDatabase.IsValidFolder(assetFolder))
+                return;
+
+            string[] parts = assetFolder.Split('/');
+            string current = parts[0];
+            for (int i = 1; i < parts.Length; i++)
+            {
+                string next = current + "/" + parts[i];
+                if (!AssetDatabase.IsValidFolder(next))
+                    AssetDatabase.CreateFolder(current, parts[i]);
+                current = next;
+            }
+        }
+
+        private static string GetArg(string name, string fallback)
+        {
+            string[] args = Environment.GetCommandLineArgs();
+            for (int i = 0; i < args.Length - 1; i++)
+            {
+                if (string.Equals(args[i], name, StringComparison.OrdinalIgnoreCase))
+                    return args[i + 1];
+            }
+            return fallback;
+        }
+
+        private static int ParseIntArg(string name, int fallback)
+        {
+            string raw = GetArg(name, null);
+            return (!string.IsNullOrWhiteSpace(raw) && int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int v))
+                ? v
+                : fallback;
+        }
+
+        private static bool ParseBoolArg(string name, bool fallback)
+        {
+            string raw = GetArg(name, null);
+            if (string.IsNullOrWhiteSpace(raw)) return fallback;
+            if (bool.TryParse(raw, out bool b)) return b;
+            return raw == "1";
+        }
+
+        private static string EscapeJson(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return string.Empty;
+            return s.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\r", "").Replace("\n", " ");
+        }
+    }
+}
+#endif

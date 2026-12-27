@@ -860,6 +860,113 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &361586367
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 361586371}
+  - component: {fileID: 361586370}
+  - component: {fileID: 361586369}
+  - component: {fileID: 361586368}
+  m_Layer: 0
+  m_Name: MfpBridgeRig
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &361586368
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 361586367}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d21c1d514806c32468e746d25973079c, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRProject.MfpBridge.MfpAnimationBridge
+  targetAnimator: {fileID: 2056728240}
+  animatorLayerIndex: 0
+  webSocketServer: {fileID: 361586370}
+  udpReceiver: {fileID: 361586369}
+  stateMappings:
+  - stateName: PZ1_Seiza_001
+    funscriptPack: {fileID: 11400000, guid: a09432a95c8e7054d870d0c5cefe9165, type: 2}
+    durationOverrideSec: 0
+  targetTransform: {fileID: 0}
+  additiveOverAnimatedPose: 1
+  strokeAmplitudeMeters: 0.05
+  surgeAmplitudeMeters: 0.03
+  swayAmplitudeMeters: 0.03
+  twistAmplitudeDeg: 12
+  rollAmplitudeDeg: 10
+  pitchAmplitudeDeg: 12
+  writeAnimatorParameters: 0
+  paramL0: Mfp_L0
+  paramL1: Mfp_L1
+  paramL2: Mfp_L2
+  paramR0: Mfp_R0
+  paramR1: Mfp_R1
+  paramR2: Mfp_R2
+  paramBlendWeight: Mfp_BlendWeight
+  fallbackBlendDurationSec: 0.2
+--- !u!114 &361586369
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 361586367}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bdae4e16ebd3b3140a2056bd9763a016, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRProject.MfpBridge.MfpTCodeUdpReceiver
+  listenPort: 8889
+  autoStartOnEnable: 1
+  fallbackTimeout: 0.5
+  speedModifierDivisor: 1000
+  verboseLogging: 0
+--- !u!114 &361586370
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 361586367}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9ddc6ea78da378c44a1078283c646065, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRProject.MfpBridge.MfpOfsWebSocketServer
+  bindAddress: 127.0.0.1
+  port: 8080
+  endpointPath: /ofs
+  preferredSubProtocol: 
+  timeSyncIntervalSec: 0.15
+  autoStartOnEnable: 1
+  verboseLogging: 0
+--- !u!4 &361586371
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 361586367}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &435399734
 GameObject:
   m_ObjectHideFlags: 0
@@ -9449,3 +9556,4 @@ SceneRoots:
   - {fileID: 709254521}
   - {fileID: 1050186137}
   - {fileID: 1822370395}
+  - {fileID: 361586371}

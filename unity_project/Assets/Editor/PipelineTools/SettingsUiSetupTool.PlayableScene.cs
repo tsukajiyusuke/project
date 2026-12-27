@@ -324,6 +324,9 @@ namespace VRGame.Editor.PipelineTools
             // 8d. Wire A_Paizuri SE audio controller (17 clips: in/out/smash/slide) + Tab 3 Main x SE volume linkage
             ConfigureAndWirePaizuriAudio(characterGo, mainCam, menuCtrl, advSettings, sceneFader);
 
+            // 8e. Wire MultiFunPlayer bidirectional bridge (ws://127.0.0.1:8080/ofs + UDP 8889 + production Funscript packs)
+            MfpFunscriptAuthoringTool.ConfigureAndWireMfpBridgeInActiveScene(charAnim);
+
             // Prebake full-resolution EditMode ForearmCradleHug (Lap M6) solution onto the scene character's handRig
             // so PlayMode gets a 100% cache hit on the very first visit to Lap M6 (0.00ms hitch + full 243-pt grid precision!).
             PrebakeForearmCradleSolutionOnCharacter(characterGo, charPrefab);
