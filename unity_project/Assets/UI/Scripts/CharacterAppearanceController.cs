@@ -462,7 +462,18 @@ namespace VRGame.UI
 
                     if (hasFaceMat)
                     {
-                        if (r is SkinnedMeshRenderer fSmr) _faceSmr = fSmr;
+                        if (r is SkinnedMeshRenderer fSmr)
+                        {
+                            _faceSmr = fSmr;
+                            // Ensure PlayMode MSAA 4x/8x inner-mouth SubMesh split (2 -> 3 slots) runs BEFORE
+                            // snapshotting originalSharedMaterials so eye-color tinting & reset preserve SubMesh 2!
+                            if (Application.isPlaying)
+                            {
+                                var faceExprCtrl = fSmr.GetComponentInParent<VRGame.Lipsync.CharacterFaceExpressionController>(true);
+                                if (faceExprCtrl != null)
+                                    faceExprCtrl.EnsureRuntimeFaceMsaaSubmeshSplit();
+                            }
+                        }
                         var shared = r.sharedMaterials;
                         var copy = new Material[shared.Length];
                         Array.Copy(shared, copy, shared.Length);

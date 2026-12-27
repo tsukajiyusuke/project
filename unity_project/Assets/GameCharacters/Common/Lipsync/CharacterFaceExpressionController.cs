@@ -93,8 +93,17 @@ namespace VRGame.Lipsync
         private readonly float[] _currentVowels = new float[5];
         private readonly Dictionary<VoiceCategory, int> _lastPlayedIndexByCategory = new Dictionary<VoiceCategory, int>();
 
+        [Header("MSAA 4x/8x Face Overdraw Guard")]
+        [Tooltip("At runtime (PlayMode), splits inner mouth/teeth/tongue triangles out of Body SubMesh 0 into SubMesh 2 " +
+                 "(keeping the identical Milltina_Face material & all BlendShapes) to eliminate GPU intra-draw-call MSAA 4x/8x UV-leak lines on the philtrum/cheek.")]
+        [SerializeField] private bool splitInnerMouthSubmeshForMsaa = true;
+
         private bool _initialized;
         private System.Random _detRng;
+        private Mesh _runtimeMsaaSplitMesh;
+        private Mesh _origFaceMeshBeforeSplit;
+        private Material[] _origFaceMatsBeforeSplit;
+        public bool IsRuntimeFaceMsaaSubmeshSplitActive => _runtimeMsaaSplitMesh != null && faceSmr != null && faceSmr.sharedMesh == _runtimeMsaaSplitMesh;
 
         // Cached rest local rotations for idempotent eyeball pitching (zero frame accumulation)
         private bool _eyeBaseRotCached;
@@ -216,13 +225,136 @@ namespace VRGame.Lipsync
                 ResetAllManagedBlendShapes();
         }
 
-        public void EnsureInitialized(bool forceRebuild = false)
+        private void OnDestroy()
         {
-            if (_initialized && !forceRebuild && faceSmr != null && faceSmr.sharedMesh != null)
-                return;
+            DisposeRuntimeFaceMsaaSubmeshSplit();
+        }
+
+        /// <summary>
+        /// Idempotently splits inner-mouth / teeth / tongue triangles from Body SubMesh 0 into SubMesh 2
+        /// in PlayMode while preserving all 737+ BlendShapes, bone weights, and identical Milltina_Face material.
+        /// Eliminates intra-draw-call MSAA 4x/8x sub-sample UV-leak lines below the nose without lowering MSAA.
+        /// </summary>
+        public bool EnsureRuntimeFaceMsaaSubmeshSplit()
+        {
+            if (!Application.isPlaying || !splitInnerMouthSubmeshForMsaa)
+                return false;
 
             if (faceSmr == null)
                 faceSmr = FindFaceSmr();
+            if (faceSmr == null || faceSmr.sharedMesh == null)
+                return false;
+
+            if (_runtimeMsaaSplitMesh != null && faceSmr.sharedMesh == _runtimeMsaaSplitMesh)
+                return true;
+
+            Mesh srcMesh = faceSmr.sharedMesh;
+            Material[] srcMats = faceSmr.sharedMaterials;
+            if (srcMesh.subMeshCount != 2 || srcMats == null || srcMats.Length != 2)
+                return false;
+            if (srcMesh.blendShapeCount <= 500 || srcMats[0] == null)
+                return false;
+            if (srcMats[0].name.IndexOf("Face", StringComparison.OrdinalIgnoreCase) < 0)
+                return false;
+
+            Vector2[] uvs = srcMesh.uv;
+            int[] tris0 = srcMesh.GetTriangles(0);
+            if (uvs == null || uvs.Length == 0 || tris0 == null || tris0.Length < 3)
+                return false;
+
+            var outerTris = new List<int>(tris0.Length);
+            var innerTris = new List<int>(tris0.Length / 4);
+            for (int i = 0; i < tris0.Length; i += 3)
+            {
+                int a = tris0[i];
+                int b = tris0[i + 1];
+                int c = tris0[i + 2];
+                if (IsInnerMouthOrTeethUv(uvs[a]) || IsInnerMouthOrTeethUv(uvs[b]) || IsInnerMouthOrTeethUv(uvs[c]))
+                {
+                    innerTris.Add(a);
+                    innerTris.Add(b);
+                    innerTris.Add(c);
+                }
+                else
+                {
+                    outerTris.Add(a);
+                    outerTris.Add(b);
+                    outerTris.Add(c);
+                }
+            }
+
+            if (innerTris.Count == 0 || outerTris.Count == 0)
+                return false;
+
+            // Snapshot every BlendShape weight so assigning the cloned mesh preserves exact facial morphs (12 base shapes + any active expression).
+            int bsCount = srcMesh.blendShapeCount;
+            float[] savedWeights = new float[bsCount];
+            for (int i = 0; i < bsCount; i++)
+                savedWeights[i] = faceSmr.GetBlendShapeWeight(i);
+
+            int[] tris1 = srcMesh.GetTriangles(1);
+            Mesh splitMesh = Instantiate(srcMesh);
+            splitMesh.name = srcMesh.name + "_RuntimeMsaaSplit";
+            splitMesh.hideFlags = HideFlags.DontSave;
+            splitMesh.subMeshCount = 3;
+            splitMesh.SetTriangles(outerTris, 0);
+            splitMesh.SetTriangles(tris1, 1);
+            splitMesh.SetTriangles(innerTris, 2);
+
+            _origFaceMeshBeforeSplit = srcMesh;
+            _origFaceMatsBeforeSplit = (Material[])srcMats.Clone();
+            _runtimeMsaaSplitMesh = splitMesh;
+
+            faceSmr.sharedMesh = splitMesh;
+            faceSmr.sharedMaterials = new[] { srcMats[0], srcMats[1], srcMats[0] };
+            for (int i = 0; i < bsCount; i++)
+                faceSmr.SetBlendShapeWeight(i, savedWeights[i]);
+
+            return true;
+        }
+
+        private static bool IsInnerMouthOrTeethUv(Vector2 uv)
+        {
+            // Milltina_Face UV islands for tongue (u=0.10..0.23, v=0.71..0.80), upper/lower teeth (u=0.02..0.07, v=0.68..0.73),
+            // and inner mouth cavity (u=0.03..0.10, v=0.75..0.80).
+            return uv.x < 0.24f && uv.y > 0.67f && uv.y < 0.81f;
+        }
+
+        private void DisposeRuntimeFaceMsaaSubmeshSplit()
+        {
+            if (_runtimeMsaaSplitMesh == null)
+                return;
+
+            if (faceSmr != null && faceSmr.sharedMesh == _runtimeMsaaSplitMesh)
+            {
+                if (_origFaceMeshBeforeSplit != null)
+                    faceSmr.sharedMesh = _origFaceMeshBeforeSplit;
+                if (_origFaceMatsBeforeSplit != null)
+                    faceSmr.sharedMaterials = _origFaceMatsBeforeSplit;
+            }
+
+            if (Application.isPlaying)
+                Destroy(_runtimeMsaaSplitMesh);
+            else
+                DestroyImmediate(_runtimeMsaaSplitMesh);
+
+            _runtimeMsaaSplitMesh = null;
+            _origFaceMeshBeforeSplit = null;
+            _origFaceMatsBeforeSplit = null;
+        }
+
+        public void EnsureInitialized(bool forceRebuild = false)
+        {
+            if (_initialized && !forceRebuild && faceSmr != null && faceSmr.sharedMesh != null)
+            {
+                EnsureRuntimeFaceMsaaSubmeshSplit();
+                return;
+            }
+
+            if (faceSmr == null)
+                faceSmr = FindFaceSmr();
+
+            EnsureRuntimeFaceMsaaSubmeshSplit();
 
             if (voiceAudioSource == null)
                 voiceAudioSource = GetComponentInChildren<AudioSource>(true);

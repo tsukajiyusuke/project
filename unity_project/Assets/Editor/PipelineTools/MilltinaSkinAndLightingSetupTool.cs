@@ -1191,6 +1191,258 @@ namespace VRGame.Editor.PipelineTools
             return camCount;
         }
 
+        [InitializeOnLoadMethod]
+        private static void ResumeVerifyLapFaceMsaa8FixIfArmed()
+        {
+            if (!SessionState.GetBool("VERIFY_LAP_FACE_MSAA8_ARMED", false)) return;
+            EditorApplication.update -= TickVerifyLapFaceMsaa8Fix;
+            EditorApplication.update += TickVerifyLapFaceMsaa8Fix;
+        }
+
+        private static int _verifyM8Frames;
+        private static bool _verifyM8Done;
+
+        /// <summary>
+        /// Real PlayMode MSAA 8x regression verifier for Milltina's runtime inner-mouth SubMesh split:
+        /// checks 20x Lap M0 MSAA 8x frames, Eye Color tint/reset, open-mouth lipsync, and all 3 Body Variants.
+        /// Run via Unity.exe -batchmode (without -quit/-nographics) -executeMethod ...VerifyLapFaceMsaa8FixBatch.
+        /// </summary>
+        public static void VerifyLapFaceMsaa8FixBatch()
+        {
+            try
+            {
+                EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+                SessionState.SetBool("VERIFY_LAP_FACE_MSAA8_ARMED", true);
+                SessionState.SetInt("VERIFY_LAP_FACE_MSAA8_STEP", 0);
+                _verifyM8Frames = 0;
+                _verifyM8Done = false;
+                EditorApplication.update -= TickVerifyLapFaceMsaa8Fix;
+                EditorApplication.update += TickVerifyLapFaceMsaa8Fix;
+                EditorApplication.isPlaying = true;
+            }
+            catch (Exception ex)
+            {
+                SessionState.SetBool("VERIFY_LAP_FACE_MSAA8_ARMED", false);
+                Debug.LogError("MSAA8_VERIFY_ERROR: " + ex);
+                Debug.Log("RESULT_JSON:{\"ok\":false,\"error\":\"" + ex.Message.Replace("\"", "'") + "\"}");
+                EditorApplication.Exit(1);
+            }
+        }
+
+        private static void TickVerifyLapFaceMsaa8Fix()
+        {
+            if (_verifyM8Done) return;
+            if (!EditorApplication.isPlaying)
+            {
+                if (SessionState.GetInt("VERIFY_LAP_FACE_MSAA8_STEP", 0) == 2)
+                {
+                    _verifyM8Done = true;
+                    SessionState.SetBool("VERIFY_LAP_FACE_MSAA8_ARMED", false);
+                    EditorApplication.update -= TickVerifyLapFaceMsaa8Fix;
+                    EditorApplication.Exit(SessionState.GetInt("VERIFY_LAP_FACE_MSAA8_EXIT", 0));
+                }
+                return;
+            }
+            if (EditorApplication.isPaused) return;
+            if (++_verifyM8Frames < 35) return;
+
+            SessionState.SetInt("VERIFY_LAP_FACE_MSAA8_STEP", 2);
+            try
+            {
+                bool ok = RunVerifyLapFaceMsaa8Fix();
+                SessionState.SetInt("VERIFY_LAP_FACE_MSAA8_EXIT", ok ? 0 : 1);
+            }
+            catch (Exception ex)
+            {
+                SessionState.SetInt("VERIFY_LAP_FACE_MSAA8_EXIT", 1);
+                Debug.LogError("MSAA8_VERIFY_ERROR: " + ex);
+                Debug.Log("RESULT_JSON:{\"ok\":false,\"error\":\"" + ex.Message.Replace("\"", "'") + "\"}");
+            }
+            EditorApplication.isPlaying = false;
+        }
+
+        private static bool RunVerifyLapFaceMsaa8Fix()
+        {
+            var menuCtrl = UnityEngine.Object.FindFirstObjectByType<VRGame.UI.SettingsMenuController>(FindObjectsInactive.Include);
+            var appCtrl = UnityEngine.Object.FindFirstObjectByType<VRGame.UI.CharacterAppearanceController>(FindObjectsInactive.Include);
+            var anim = menuCtrl != null ? menuCtrl.TargetAnimator : null;
+            var charGo = anim != null ? anim.gameObject : null;
+            var faceCtrl = charGo != null ? charGo.GetComponentInChildren<VRGame.Lipsync.CharacterFaceExpressionController>(true) : null;
+            var faceSmr = charGo != null ? CharacterSoftBodySetupTool.FindMilltinaFaceSmr(charGo) : null;
+            Camera cam = Camera.main;
+            if (cam == null || faceSmr == null || faceCtrl == null || anim == null)
+                throw new InvalidOperationException("Missing scene references in PlayMode.");
+
+            var headT = anim.GetBoneTransform(HumanBodyBones.Head);
+            bool splitActive = faceCtrl.IsRuntimeFaceMsaaSubmeshSplitActive;
+            int subMeshes = faceSmr.sharedMesh != null ? faceSmr.sharedMesh.subMeshCount : 0;
+            int matSlots = faceSmr.sharedMaterials != null ? faceSmr.sharedMaterials.Length : 0;
+            int bsCount = faceSmr.sharedMesh != null ? faceSmr.sharedMesh.blendShapeCount : 0;
+            var nzBs = new List<string>();
+            for (int i = 0; i < bsCount; i++)
+            {
+                float w = faceSmr.GetBlendShapeWeight(i);
+                if (w > 0.01f) nzBs.Add($"{faceSmr.sharedMesh.GetBlendShapeName(i)}={w:F1}");
+            }
+            Debug.Log($"MSAA8_VERIFY_STATE: splitActive={splitActive} subMeshes={subMeshes} matSlots={matSlots} bsTotal={bsCount} activeBs={nzBs.Count} [{string.Join(", ", nzBs)}]");
+
+            bool origForce = faceSmr.forceMatrixRecalculationPerRender;
+            bool origOff = faceSmr.updateWhenOffscreen;
+            faceSmr.forceMatrixRecalculationPerRender = true;
+            faceSmr.updateWhenOffscreen = true;
+            var prevRt = cam.targetTexture;
+
+            (int hits, int totPx, float peak, int mouthDark) MeasureMsaa8(string tag, int repeats, int mouthTopExcl = -1, int mouthBotExcl = -3)
+            {
+                faceSmr.enabled = false; faceSmr.enabled = true;
+                var tmpM = new Mesh();
+                faceSmr.BakeMesh(tmpM, true);
+                var bverts = tmpM.vertices;
+                var fl2w = faceSmr.transform.localToWorldMatrix;
+                Vector3 noseW = headT.position + headT.up * 0.035f + headT.forward * 0.075f;
+                float bestFront = -999f;
+                for (int vi = 0; vi < bverts.Length; vi++)
+                {
+                    Vector3 wp = fl2w.MultiplyPoint3x4(bverts[vi]);
+                    Vector3 hl = headT.InverseTransformPoint(wp);
+                    if (Mathf.Abs(hl.x) < 0.005f && hl.y > 0.015f && hl.y < 0.065f && hl.z > bestFront) { bestFront = hl.z; noseW = wp; }
+                }
+                UnityEngine.Object.DestroyImmediate(tmpM);
+                Vector3 spNose = cam.WorldToViewportPoint(noseW);
+                Vector3 spMouth = cam.WorldToViewportPoint(noseW - headT.up * 0.014f);
+
+                int rw = 960, rh = 540;
+                int cx = Mathf.Clamp(Mathf.RoundToInt(spNose.x * rw), 40, rw - 41);
+                int cy = Mathf.Clamp(Mathf.RoundToInt(spMouth.y * rh), 40, rh - 41);
+                int yn = Mathf.Clamp(Mathf.RoundToInt(spNose.y * rh), 40, rh - 41);
+                int hits = 0, totPx = 0, mouthDark = 0; float peak = 0f;
+                for (int r = 0; r < repeats; r++)
+                {
+                    var rt = new RenderTexture(rw, rh, 24, RenderTextureFormat.ARGB32) { antiAliasing = 8 };
+                    rt.Create();
+                    var tex = new Texture2D(rw, rh, TextureFormat.RGB24, false);
+                    try
+                    {
+                        cam.targetTexture = rt;
+                        cam.Render();
+                        RenderTexture.active = rt;
+                        tex.ReadPixels(new Rect(0, 0, rw, rh), 0, 0);
+                        tex.Apply();
+                        RenderTexture.active = null;
+                        cam.targetTexture = prevRt;
+
+                        var skinL = new List<float>();
+                        for (int y = cy + 2; y <= yn - 2; y++)
+                            for (int x = cx + 4; x <= cx + 14; x++)
+                            { Color c = tex.GetPixel(x, y); skinL.Add(0.299f * c.r + 0.587f * c.g + 0.114f * c.b); }
+                        skinL.Sort();
+                        float med = skinL.Count > 0 ? skinL[skinL.Count / 2] : 0.95f;
+
+                        int n = 0;
+                        for (int y = cy - 4; y <= yn + 1; y++)
+                            for (int x = cx - 18; x <= cx + 10; x++)
+                            {
+                                int rx = x - cx, ry = y - cy;
+                                Color c = tex.GetPixel(x, y);
+                                float d = med - (0.299f * c.r + 0.587f * c.g + 0.114f * c.b);
+                                if (ry >= mouthBotExcl && ry <= mouthTopExcl && rx >= -10 && rx <= 10)
+                                {
+                                    if (r == 0 && d >= 0.12f) mouthDark++;
+                                    continue;
+                                }
+                                if (y >= yn - 2 && y <= yn + 1 && rx >= -2 && rx <= 2) continue;
+                                if (d >= 0.03f) n++;
+                                if (d > peak) peak = d;
+                            }
+                        if (n > 0) hits++;
+                        totPx += n;
+                    }
+                    finally
+                    {
+                        cam.targetTexture = prevRt;
+                        UnityEngine.Object.DestroyImmediate(rt);
+                        UnityEngine.Object.DestroyImmediate(tex);
+                    }
+                }
+                Debug.Log(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                    "MSAA8_VERIFY_CASE[{0,-20}]: hits={1:D2}/{2:D2} totPx={3:D3} peak={4:F3} mouthDark={5:D2} mats={6}",
+                    tag, hits, repeats, totPx, peak, mouthDark, faceSmr.sharedMaterials.Length));
+                return (hits, totPx, peak, mouthDark);
+            }
+
+            void SettleVariantPose()
+            {
+                var seizaCtrl = charGo.GetComponent<VRGame.SoftBody.SeizaSupinePartnerController>();
+                var handRig = charGo.GetComponent<VRGame.SoftBody.SelfHandBreastRigController>();
+                var springDrv = charGo.GetComponent<VRGame.SoftBody.VrmSpringBoneLateDriver>();
+                var eyeCtrl = UnityEngine.Object.FindFirstObjectByType<VRGame.UI.PartnerEyeViewpointController>(FindObjectsInactive.Include);
+                for (int s = 0; s < 15; s++)
+                {
+                    anim.Update(1f / 60f);
+                    if (seizaCtrl != null && seizaCtrl.SeizaPartnerActive) seizaCtrl.StepPreSoftBody(1f / 60f);
+                    if (handRig != null) handRig.StepHandFit(1f / 60f);
+                    if (springDrv != null) springDrv.StepDriver(1f / 60f);
+                }
+                if (eyeCtrl != null) eyeCtrl.SnapImmediatelyNow();
+            }
+
+            try
+            {
+                var rBase = MeasureMsaa8("LAP_V0_M8_20X", 20);
+
+                // Check Eye Color tint + reset preserves 3 material slots & 0 hits!
+                int eyeTintedMats = matSlots, eyeResetMats = matSlots;
+                (int hits, int totPx, float peak, int mouthDark) rEyeTint = (0, 0, 0f, 0);
+                if (appCtrl != null)
+                {
+                    appCtrl.SetEyeColorHsv(0.55f, 0.85f, 0.85f, isDefault: false);
+                    eyeTintedMats = faceSmr.sharedMaterials.Length;
+                    rEyeTint = MeasureMsaa8("EYE_TINT_M8_10X", 10);
+                    appCtrl.ResetEyeColor();
+                    eyeResetMats = faceSmr.sharedMaterials.Length;
+                }
+
+                // Check open mouth (mouth_a_1 = 100): SubMesh 2 renders dark mouth interior (>= 15px) AND cheek/philtrum has 0 hits!
+                int mouthAIdx = faceSmr.sharedMesh.GetBlendShapeIndex("mouth_a_1");
+                float origMouthA = mouthAIdx >= 0 ? faceSmr.GetBlendShapeWeight(mouthAIdx) : 0f;
+                if (mouthAIdx >= 0) faceSmr.SetBlendShapeWeight(mouthAIdx, 100f);
+                var rOpenMouth = MeasureMsaa8("OPEN_MOUTH_M8_10X", 10, mouthTopExcl: 5, mouthBotExcl: -8);
+                if (mouthAIdx >= 0) faceSmr.SetBlendShapeWeight(mouthAIdx, origMouthA);
+
+                // Check Body Variants 1 & 2 (settle pose after Animator rebind)
+                (int hits, int totPx, float peak, int mouthDark) rV1 = (0, 0, 0f, 0), rV2 = (0, 0, 0f, 0);
+                int v1Mats = matSlots, v2Mats = matSlots;
+                if (appCtrl != null)
+                {
+                    appCtrl.SelectBodyVariant(1, allowBlackout: false);
+                    SettleVariantPose();
+                    v1Mats = faceSmr.sharedMaterials.Length;
+                    rV1 = MeasureMsaa8("LAP_V1_M8_10X", 10);
+                    appCtrl.SelectBodyVariant(2, allowBlackout: false);
+                    SettleVariantPose();
+                    v2Mats = faceSmr.sharedMaterials.Length;
+                    rV2 = MeasureMsaa8("LAP_V2_M8_10X", 10);
+                    appCtrl.SelectBodyVariant(0, allowBlackout: false);
+                    SettleVariantPose();
+                }
+
+                bool ok = splitActive && subMeshes == 3 && matSlots == 3 && bsCount >= 700 && nzBs.Count >= 12
+                    && eyeTintedMats == 3 && eyeResetMats == 3 && v1Mats == 3 && v2Mats == 3
+                    && rBase.hits == 0 && rEyeTint.hits == 0 && rOpenMouth.hits == 0 && rOpenMouth.mouthDark >= 15
+                    && rV1.hits == 0 && rV2.hits == 0;
+                Debug.Log(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                    "RESULT_JSON:{{\"ok\":{0},\"splitActive\":{1},\"subMeshes\":{2},\"matSlots\":{3},\"eyeTintedMats\":{4},\"eyeResetMats\":{5},\"v0Hits\":{6},\"eyeHits\":{7},\"openMouthHits\":{8},\"openMouthInteriorPx\":{9},\"v1Hits\":{10},\"v2Hits\":{11}}}",
+                    ok ? "true" : "false", splitActive ? "true" : "false", subMeshes, matSlots, eyeTintedMats, eyeResetMats,
+                    rBase.hits, rEyeTint.hits, rOpenMouth.hits, rOpenMouth.mouthDark, rV1.hits, rV2.hits));
+                return ok;
+            }
+            finally
+            {
+                faceSmr.forceMatrixRecalculationPerRender = origForce;
+                faceSmr.updateWhenOffscreen = origOff;
+            }
+        }
+
         private static void SetFloatIfPresent(Material mat, string name, float val)
         {
             if (mat.HasProperty(name)) mat.SetFloat(name, val);
