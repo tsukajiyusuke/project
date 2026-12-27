@@ -97,6 +97,19 @@ namespace VRGame.UI
             ResetView();
         }
 
+        private void Update()
+        {
+            if (XRSettings.isDeviceActive || targetCamera == null)
+                return;
+            if (settingsMenu == null || settingsMenuInput == null)
+                ResolveMenuReferences();
+
+            // Process PC E/Q/Shift+E/Q motion & scene shortcuts in Update() (strictly BEFORE Animator &
+            // MotionTransitionPoseBlender [12550]) so keyboard switching matches UI clicks with ZERO 1-frame flicker!
+            if (!IsSettingsMenuOpen())
+                HandlePcShortcuts();
+        }
+
         private void LateUpdate()
         {
             SyncTrackedPoseDrivers();
@@ -114,11 +127,10 @@ namespace VRGame.UI
             if (settingsMenu == null || settingsMenuInput == null)
                 ResolveMenuReferences();
 
-            // Strictly block ALL PC camera movement/look, wheel speed, and E/Q/Shift+E/Q shortcuts while menu is open!
+            // Strictly block ALL PC camera movement/look & wheel speed while menu is open!
             if (!IsSettingsMenuOpen())
             {
                 HandleKeyboardPresets();
-                HandlePcShortcuts();
                 HandleMouseInput();
             }
 

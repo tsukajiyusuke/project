@@ -799,6 +799,9 @@ namespace VRGame.UI
 
                 ApplyCurrentStateToTargets();
                 JumpAnimatorToDestinationAtCyclePhase(ActiveSceneIndex, ActiveMotionSlotIndex, outgoingCyclePhase);
+                // Immediately apply smooth=0 snapshot restoration so even LateUpdate() callers
+                // (PC E/Q keyboard shortcuts or VR controller shortcuts after [12550]) NEVER render 1 unblended frame!
+                motionPoseBlender.StepBlend(0f);
 
                 OnMotionTransitionStarted?.Invoke(blendSec, outgoingCyclePhase);
                 OnMotionChanged?.Invoke(ActiveMotionSlotIndex, scene.motions[ActiveMotionSlotIndex]);

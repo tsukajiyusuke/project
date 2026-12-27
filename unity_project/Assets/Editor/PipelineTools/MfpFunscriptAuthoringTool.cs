@@ -259,8 +259,8 @@ namespace VRGame.Editor.PipelineTools
                     SignalSource = "breastDiffZ", InvertSignal = true, KeyframeMode = "extrema",
                     Axes = new List<AxisRangeSpec>
                     {
-                        new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 100f, PeakPos = 0f },
-                        new AxisRangeSpec { Axis = MfpAxis.R1, StartPos = 0f, PeakPos = 50f }
+                        new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 0f, PeakPos = 100f },
+                        new AxisRangeSpec { Axis = MfpAxis.R1, StartPos = 100f, PeakPos = 50f }
                     }
                 },
                 new PackAuthoringSpec
@@ -270,8 +270,8 @@ namespace VRGame.Editor.PipelineTools
                     SignalSource = "breastDiffZ", InvertSignal = false, KeyframeMode = "extrema",
                     Axes = new List<AxisRangeSpec>
                     {
-                        new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 100f, PeakPos = 0f },
-                        new AxisRangeSpec { Axis = MfpAxis.R1, StartPos = 100f, PeakPos = 50f }
+                        new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 0f, PeakPos = 100f },
+                        new AxisRangeSpec { Axis = MfpAxis.R1, StartPos = 0f, PeakPos = 50f }
                     }
                 },
 
@@ -281,18 +281,18 @@ namespace VRGame.Editor.PipelineTools
                     SceneIndex = 4, MotionSlot = 0,
                     OutputFileName = "PZ1_Supine_001_Alt01_FunscriptPack.asset",
                     SignalSource = "breastDiffZ", InvertSignal = true, KeyframeMode = "extrema",
-                    Axes = new List<AxisRangeSpec> { new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 0f, PeakPos = 100f } }
+                    Axes = new List<AxisRangeSpec>
+                    {
+                        new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 100f, PeakPos = 0f },
+                        new AxisRangeSpec { Axis = MfpAxis.R0, StartPos = 50f, PeakPos = 100f }
+                    }
                 },
                 new PackAuthoringSpec
                 {
                     SceneIndex = 4, MotionSlot = 1,
                     OutputFileName = "PZ1_Supine_002_Motion03_FunscriptPack.asset",
                     SignalSource = "plugAlong", InvertSignal = false, KeyframeMode = "extrema",
-                    Axes = new List<AxisRangeSpec>
-                    {
-                        new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 0f, PeakPos = 100f },
-                        new AxisRangeSpec { Axis = MfpAxis.R0, StartPos = 50f, PeakPos = 100f }
-                    }
+                    Axes = new List<AxisRangeSpec> { new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 100f, PeakPos = 0f } }
                 },
                 new PackAuthoringSpec
                 {
