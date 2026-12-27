@@ -766,24 +766,33 @@ namespace VRGame.Editor.PipelineTools
                     rootNames: new[] { "Front hair.001", "Front hair3_L.001", "Front hair3_R.001" },
                     stiffness: 1.45f, drag: 0.44f, gravityPower: 0.04f, hitRadius: 0.008f);
 
-                // 4c. Twin Tails (soft flowing bounce & gravity sway)
+                // 4c. Twin Tails (root at .002 so .001 stays anchored inside Milltina_cloth_hair_ribbon)
                 AddSecondarySpringBoneGroup(
                     secondaryGo, armature, sharedCollidersArray, extraSpringBones,
                     comment: "Hair_TwinTails",
-                    rootNames: new[] { "twin tail1_L.001", "twin tail1_R.001", "twin tail2_L.001", "twin tail2_R.001" },
+                    rootNames: new[] { "twin tail1_L.002", "twin tail1_R.002", "twin tail2_L.002", "twin tail2_R.002" },
                     stiffness: 0.45f, drag: 0.14f, gravityPower: 0.36f, hitRadius: 0.028f);
 
-                // 4d. Cow Ears, Hair Ribbons & Cow Tail (shared hips/leg/head anti-clipping)
+                // 4d. Twin Tail Hair Ribbons (fitted HairCollider_Head + tight hitRadius so ribbons never flare sideways into twintails)
+                AddSecondarySpringBoneGroup(
+                    secondaryGo, armature, new[] { bangsHeadCg }, extraSpringBones,
+                    comment: "Hair_TwinTail_Ribbons",
+                    rootNames: new[]
+                    {
+                        "Twin tail ribbonA1_L.001", "Twin tail ribbonA2_L.001",
+                        "Twin tail ribbonB1_L.001", "Twin tail ribbonB2_L.001",
+                        "Twin tail ribbonA1_R.001", "Twin tail ribbonA2_R.001",
+                        "Twin tail ribbonB1_R.001", "Twin tail ribbonB2_R.001"
+                    },
+                    stiffness: 1.15f, drag: 0.42f, gravityPower: 0.12f, hitRadius: 0.006f);
+
+                // 4e. Cow Ears & Cow Tail (shared hips/leg/head anti-clipping)
                 AddSecondarySpringBoneGroup(
                     secondaryGo, armature, sharedCollidersArray, extraSpringBones,
                     comment: "CowEars_Ribbons_And_CowTail",
                     rootNames: new[]
                     {
                         "Cow ear_L.001", "Cow ear_R.001",
-                        "Twin tail ribbonA1_L.001", "Twin tail ribbonA2_L.001",
-                        "Twin tail ribbonB1_L.001", "Twin tail ribbonB2_L.001",
-                        "Twin tail ribbonA1_R.001", "Twin tail ribbonA2_R.001",
-                        "Twin tail ribbonB1_R.001", "Twin tail ribbonB2_R.001",
                         "tail.001"
                     },
                     stiffness: 0.55f, drag: 0.16f, gravityPower: 0.28f, hitRadius: 0.022f);

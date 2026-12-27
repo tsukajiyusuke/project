@@ -12886,6 +12886,7 @@ GameObject:
   - component: {fileID: 1768008106719303960}
   - component: {fileID: 525939152855931056}
   - component: {fileID: 3097065792053066675}
+  - component: {fileID: 2684191572682252333}
   m_Layer: 0
   m_Name: SecondaryMotion_SpringBones
   m_TagString: Untagged
@@ -13038,14 +13039,6 @@ MonoBehaviour:
   RootBones:
   - {fileID: 3150818478567684534}
   - {fileID: 5097227996491385966}
-  - {fileID: 1383729190735129327}
-  - {fileID: 8965190149155786153}
-  - {fileID: 3022301144970464376}
-  - {fileID: 3037413570631424689}
-  - {fileID: 2855298671609803866}
-  - {fileID: 4508917548718826334}
-  - {fileID: 509292947157199402}
-  - {fileID: 5139750246440604246}
   - {fileID: 2300587862928381426}
   m_hitRadius: 0.022
   ColliderGroups:
@@ -13062,6 +13055,38 @@ MonoBehaviour:
   - {fileID: 1664933015789151391}
   - {fileID: 3162791268905139366}
   - {fileID: 6402128674930784671}
+  m_updateType: 0
+--- !u!114 &2684191572682252333
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3903250577271823074}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 00ea06e1753e16f4ca870c39c067c86b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: VRM::VRM.VRMSpringBone
+  m_comment: Hair_TwinTail_Ribbons
+  m_gizmoColor: {r: 1, g: 0.92156863, b: 0.015686275, a: 1}
+  m_stiffnessForce: 1.15
+  m_gravityPower: 0.12
+  m_gravityDir: {x: 0, y: -1, z: 0}
+  m_dragForce: 0.42
+  m_center: {fileID: 0}
+  RootBones:
+  - {fileID: 1383729190735129327}
+  - {fileID: 8965190149155786153}
+  - {fileID: 3022301144970464376}
+  - {fileID: 3037413570631424689}
+  - {fileID: 2855298671609803866}
+  - {fileID: 4508917548718826334}
+  - {fileID: 509292947157199402}
+  - {fileID: 5139750246440604246}
+  m_hitRadius: 0.006
+  ColliderGroups:
+  - {fileID: 5123878700952357600}
   m_updateType: 0
 --- !u!1 &3924266964564291627
 GameObject:
@@ -37470,6 +37495,7 @@ MonoBehaviour:
   - {fileID: 203604137196432511}
   - {fileID: 2896249142106427079}
   - {fileID: 7513354810867221063}
+  - {fileID: 2684191572682252333}
   surfaceColliderLeft: {fileID: 124732060472018818}
   surfaceColliderRight: {fileID: 5960548199029553939}
   selfLimbColliders:

@@ -1019,7 +1019,74 @@ namespace VRGame.Editor.PipelineTools
             try
             {
                 GraftDefaultCostumePartsToMilltinaBase();
-                Debug.Log("RESULT_JSON:{\"ok\":true,\"costumeFbx\":\"Milltina_DefaultCostumeParts_v02.fbx\",\"twinTailRoots\":\".002\"}");
+
+                // Verify settled default Hair_TwinTail_Ribbons pose (60Hz x 60 frames) so ribbons stay
+                // close to rest pose without flaring sideways into Milltina_hair_twintail.
+                const string basePrefabPath = "Assets/GameCharacters/Milltina/Milltina_Base.prefab";
+                GameObject prefabAsset = AssetDatabase.LoadAssetAtPath<GameObject>(basePrefabPath);
+                GameObject testInst = (GameObject)PrefabUtility.InstantiatePrefab(prefabAsset);
+                float maxRibbonAngleDeg = 0f;
+                float maxRibbonDeltaXMm = 0f;
+                string worstRibbonBone = "";
+                int ribbonRootCount = 0;
+                int ribbonColCount = 0;
+                float ribbonHitRadius = -1f;
+                try
+                {
+                    VRM.VRMSpringBone ribbonSp = null;
+                    foreach (var sp in testInst.GetComponentsInChildren<VRM.VRMSpringBone>(true))
+                    {
+                        if (sp != null && string.Equals(sp.m_comment, "Hair_TwinTail_Ribbons", StringComparison.Ordinal))
+                        {
+                            ribbonSp = sp;
+                            break;
+                        }
+                    }
+                    if (ribbonSp == null)
+                        throw new InvalidOperationException("Hair_TwinTail_Ribbons VRMSpringBone not found on Milltina_Base.prefab.");
+
+                    ribbonRootCount = ribbonSp.RootBones != null ? ribbonSp.RootBones.Count : 0;
+                    ribbonColCount = ribbonSp.ColliderGroups != null ? ribbonSp.ColliderGroups.Length : 0;
+                    ribbonHitRadius = ribbonSp.m_hitRadius;
+
+                    var tracked = new List<Transform>();
+                    var restRots = new List<Quaternion>();
+                    var restPos = new List<Vector3>();
+                    foreach (Transform rb in ribbonSp.RootBones)
+                    {
+                        if (rb == null) continue;
+                        foreach (Transform t in rb.GetComponentsInChildren<Transform>(true))
+                        {
+                            tracked.Add(t);
+                            restRots.Add(t.localRotation);
+                            restPos.Add(t.position);
+                        }
+                    }
+
+                    ribbonSp.m_updateType = VRM.VRMSpringBone.SpringBoneUpdateType.Manual;
+                    ribbonSp.Setup(force: true);
+                    for (int f = 0; f < 60; f++)
+                        ribbonSp.ManualUpdate(1f / 60f);
+
+                    for (int i = 0; i < tracked.Count; i++)
+                    {
+                        float ang = Quaternion.Angle(restRots[i], tracked[i].localRotation);
+                        float dxMm = Mathf.Abs(tracked[i].position.x - restPos[i].x) * 1000f;
+                        if (ang > maxRibbonAngleDeg) { maxRibbonAngleDeg = ang; worstRibbonBone = tracked[i].name; }
+                        if (dxMm > maxRibbonDeltaXMm) maxRibbonDeltaXMm = dxMm;
+                    }
+                    Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                        "RIBBON_SPRING_VERIFY: roots={0} cols={1} hitR={2:F3} maxAngleDeg={3:F2}({4}) maxAbsDeltaXMm={5:F2}",
+                        ribbonRootCount, ribbonColCount, ribbonHitRadius, maxRibbonAngleDeg, worstRibbonBone, maxRibbonDeltaXMm));
+                }
+                finally
+                {
+                    if (testInst != null) UnityEngine.Object.DestroyImmediate(testInst);
+                }
+
+                Debug.Log("RESULT_JSON:" + string.Format(CultureInfo.InvariantCulture,
+                    "{{\"ok\":true,\"costumeFbx\":\"Milltina_DefaultCostumeParts_v02.fbx\",\"twinTailRoots\":\".002\",\"ribbonRoots\":{0},\"ribbonCols\":{1},\"ribbonHitRadius\":{2:F3},\"maxRibbonAngleDeg\":{3:F2},\"maxRibbonDeltaXMm\":{4:F2}",
+                    ribbonRootCount, ribbonColCount, ribbonHitRadius, maxRibbonAngleDeg, maxRibbonDeltaXMm) + "}");
             }
             catch (Exception ex)
             {
@@ -1032,33 +1099,115 @@ namespace VRGame.Editor.PipelineTools
         private static void EnsureDefaultTwinTailRootsClearRibbon(GameObject prefabRoot)
         {
             var springs = prefabRoot.GetComponentsInChildren<VRM.VRMSpringBone>(true);
+            VRM.VRMSpringBone cowGroup = null;
+            VRM.VRMSpringBone ribbonGroup = null;
+            GameObject secondaryGo = null;
+            VRM.VRMSpringBoneColliderGroup hairHeadCg = null;
+
+            foreach (var cg in prefabRoot.GetComponentsInChildren<VRM.VRMSpringBoneColliderGroup>(true))
+            {
+                if (cg != null && string.Equals(cg.gameObject.name, "HairCollider_Head", StringComparison.Ordinal))
+                {
+                    hairHeadCg = cg;
+                    break;
+                }
+            }
+
             for (int i = 0; i < springs.Length; i++)
             {
                 var sp = springs[i];
                 if (sp == null || string.IsNullOrEmpty(sp.m_comment)) continue;
-                if (sp.m_comment.IndexOf("Hair_TwinTails", StringComparison.OrdinalIgnoreCase) < 0) continue;
-                if (sp.RootBones == null || sp.RootBones.Count == 0) continue;
-
-                var updated = new List<Transform>(sp.RootBones.Count);
-                bool changed = false;
-                for (int r = 0; r < sp.RootBones.Count; r++)
+                if (sp.m_comment.IndexOf("CowEars_Ribbons_And_CowTail", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
-                    Transform rb = sp.RootBones[r];
-                    if (rb != null && rb.name.EndsWith(".001", StringComparison.OrdinalIgnoreCase) && rb.childCount > 0)
+                    cowGroup = sp;
+                    secondaryGo = sp.gameObject;
+                }
+                else if (string.Equals(sp.m_comment, "Hair_TwinTail_Ribbons", StringComparison.Ordinal))
+                {
+                    ribbonGroup = sp;
+                }
+                else if (sp.m_comment.IndexOf("Hair_TwinTails", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                         sp.RootBones != null && sp.RootBones.Count > 0)
+                {
+                    var updated = new List<Transform>(sp.RootBones.Count);
+                    bool changed = false;
+                    for (int r = 0; r < sp.RootBones.Count; r++)
                     {
-                        Transform child002 = rb.GetChild(0);
-                        updated.Add(child002);
-                        changed = true;
+                        Transform rb = sp.RootBones[r];
+                        if (rb != null && rb.name.EndsWith(".001", StringComparison.OrdinalIgnoreCase) && rb.childCount > 0)
+                        {
+                            updated.Add(rb.GetChild(0));
+                            changed = true;
+                        }
+                        else
+                        {
+                            updated.Add(rb);
+                        }
                     }
-                    else
+                    if (changed)
                     {
-                        updated.Add(rb);
+                        sp.RootBones = updated;
+                        Debug.Log($"TWINTAIL_RIBBON_ROOTS_UPDATED: [{string.Join(", ", updated.ConvertAll(t => t != null ? t.name : "null"))}]");
                     }
                 }
-                if (changed)
+            }
+
+            // Split Twin tail ribbonA1/A2/B1/B2 out of CowEars_Ribbons_And_CowTail (which uses the large
+            // shared Head collider r=0.105 + hitRadius=0.022 = 0.127m that violently pushes ribbon roots
+            // +3.8cm sideways into the twintails!) into dedicated Hair_TwinTail_Ribbons using HairCollider_Head.
+            if (cowGroup != null && secondaryGo != null && hairHeadCg != null)
+            {
+                var ribbonRoots = new List<Transform>(8);
+                var remainingCowRoots = new List<Transform>(4);
+                if (cowGroup.RootBones != null)
                 {
-                    sp.RootBones = updated;
-                    Debug.Log($"TWINTAIL_RIBBON_ROOTS_UPDATED: [{string.Join(", ", updated.ConvertAll(t => t != null ? t.name : "null"))}]");
+                    for (int r = 0; r < cowGroup.RootBones.Count; r++)
+                    {
+                        Transform rb = cowGroup.RootBones[r];
+                        if (rb == null) continue;
+                        if (rb.name.IndexOf("Twin tail ribbon", StringComparison.OrdinalIgnoreCase) >= 0)
+                            ribbonRoots.Add(rb);
+                        else
+                            remainingCowRoots.Add(rb);
+                    }
+                }
+
+                if (ribbonGroup == null && ribbonRoots.Count > 0)
+                {
+                    ribbonGroup = secondaryGo.AddComponent<VRM.VRMSpringBone>();
+                }
+                if (ribbonGroup != null)
+                {
+                    ribbonGroup.m_comment = "Hair_TwinTail_Ribbons";
+                    ribbonGroup.m_center = cowGroup.m_center;
+                    ribbonGroup.m_stiffnessForce = 1.15f;
+                    ribbonGroup.m_dragForce = 0.42f;
+                    ribbonGroup.m_gravityPower = 0.12f;
+                    ribbonGroup.m_gravityDir = Vector3.down;
+                    ribbonGroup.m_hitRadius = 0.006f;
+                    ribbonGroup.m_updateType = VRM.VRMSpringBone.SpringBoneUpdateType.LateUpdate;
+                    ribbonGroup.ColliderGroups = new[] { hairHeadCg };
+                    if (ribbonRoots.Count > 0)
+                    {
+                        ribbonGroup.RootBones = ribbonRoots;
+                        cowGroup.RootBones = remainingCowRoots;
+                    }
+
+                    // Keep SoftBodyBreastController.additionalSpringBones in sync
+                    var sbc = prefabRoot.GetComponent<VRGame.SoftBody.SoftBodyBreastController>();
+                    if (sbc != null)
+                    {
+                        var extras = sbc.additionalSpringBones != null
+                            ? new List<VRM.VRMSpringBone>(sbc.additionalSpringBones)
+                            : new List<VRM.VRMSpringBone>();
+                        if (!extras.Contains(ribbonGroup))
+                        {
+                            extras.Add(ribbonGroup);
+                            sbc.additionalSpringBones = extras.ToArray();
+                        }
+                    }
+
+                    Debug.Log($"RIBBON_SPRING_SPLIT_OK: Hair_TwinTail_Ribbons roots={ribbonGroup.RootBones.Count} col=HairCollider_Head hitR={ribbonGroup.m_hitRadius:F3}; CowEars_Ribbons_And_CowTail roots={cowGroup.RootBones.Count}");
                 }
             }
         }

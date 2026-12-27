@@ -140,6 +140,7 @@ namespace VRGame.SoftBody
                 string cmt = sp.m_comment ?? string.Empty;
                 bool isDefaultFrontBangs = string.Equals(cmt, "Hair_Front_Bangs", System.StringComparison.Ordinal);
                 bool isDefaultTwinTails = string.Equals(cmt, "Hair_TwinTails", System.StringComparison.Ordinal);
+                bool isDefaultTwinTailRibbons = string.Equals(cmt, "Hair_TwinTail_Ribbons", System.StringComparison.Ordinal);
                 bool isDefaultRibbons = string.Equals(cmt, "CowEars_Ribbons_And_CowTail", System.StringComparison.Ordinal);
 
                 var list = new List<VRMSpringBoneColliderGroup>();
@@ -220,6 +221,18 @@ namespace VRGame.SoftBody
                     sp.m_gravityPower = 0.28f;
                     sp.m_gravityDir = supineBackGravityDir;
                     sp.m_hitRadius = 0.014f;
+                    sp.Setup(force: true);
+                    continue;
+                }
+
+                if (isDefaultTwinTailRibbons)
+                {
+                    sp.ColliderGroups = FilterHeadAndFloorOnly(list, cgFloor).ToArray();
+                    sp.m_stiffnessForce = Mathf.Max(sp.m_stiffnessForce, 1.25f);
+                    sp.m_dragForce = Mathf.Max(sp.m_dragForce, 0.72f);
+                    sp.m_gravityPower = 0.08f;
+                    sp.m_gravityDir = supineBackGravityDir;
+                    sp.m_hitRadius = 0.006f;
                     sp.Setup(force: true);
                     continue;
                 }
