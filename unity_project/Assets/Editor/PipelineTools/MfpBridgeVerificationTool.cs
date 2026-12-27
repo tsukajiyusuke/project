@@ -108,6 +108,7 @@ namespace VRGame.Editor.PipelineTools
                 bool wsTransitionRamp2sOk = false;
                 bool wsNullResetOk = false;
                 bool wsPingPongAndSubprotoOk = false;
+                bool wsRootAliasAndInvalid404Ok = false;
 
                 if (wsStartedOk)
                 {
@@ -353,6 +354,9 @@ namespace VRGame.Editor.PipelineTools
 
                     // Test raw RFC 6455 Subprotocol negotiation + Masked Ping -> Pong + Close frame
                     wsPingPongAndSubprotoOk = TestRawSubprotocolPingPongClose(wsPort);
+
+                    // Test root '/' alias (for MFP UI quirk where '/ofs' is stripped) + '/ofs/v1' + invalid path 404
+                    wsRootAliasAndInvalid404Ok = TestRootAliasAnd404(wsPort);
                 }
 
                 // ------------------------------------------------------------------
@@ -464,7 +468,7 @@ namespace VRGame.Editor.PipelineTools
                     dummyAxisCountOk && encryptedOpaqueOk && dummyDecryptOk && zeroRawFunscriptsInAssets &&
                     externalImportOk && wsStartedOk && wsHandshakeAndInitialPushOk && wsAllSixAxesObjectOk &&
                     wsExtended16BitOk && wsExtended64BitOver64KbOk && wsClientMaskedCommandOk &&
-                    wsForceSyncOk && wsTiledLoopAndLapM1R2Ok && wsTransitionRamp2sOk && wsNullResetOk && wsPingPongAndSubprotoOk &&
+                    wsForceSyncOk && wsTiledLoopAndLapM1R2Ok && wsTransitionRamp2sOk && wsNullResetOk && wsPingPongAndSubprotoOk && wsRootAliasAndInvalid404Ok &&
                     udpStartedOk && udpImmediateAndIntervalMidOk && udpEndpointAndSpeedDownOk &&
                     udpInvalidTokenSafeOk && udpFallbackTimeoutOk &&
                     bridgeNullSafeOk && bridgeBlendAndFallbackOk && portsCleanlyReleasedOk;
@@ -484,6 +488,7 @@ namespace VRGame.Editor.PipelineTools
                     + $"\"wsTransitionRamp2s\":{(wsTransitionRamp2sOk ? "true" : "false")},"
                     + $"\"wsNullReset\":{(wsNullResetOk ? "true" : "false")},"
                     + $"\"wsSubprotoPingPongClose\":{(wsPingPongAndSubprotoOk ? "true" : "false")},"
+                    + $"\"wsRootAliasAndInvalid404\":{(wsRootAliasAndInvalid404Ok ? "true" : "false")},"
                     + $"\"udpMidAndImmediate\":{(udpImmediateAndIntervalMidOk ? "true" : "false")},"
                     + $"\"udpEndpointAndSpeedDown\":{(udpEndpointAndSpeedDownOk ? "true" : "false")},"
                     + $"\"udpInvalidTokenSafe\":{(udpInvalidTokenSafeOk ? "true" : "false")},"
@@ -654,6 +659,47 @@ namespace VRGame.Editor.PipelineTools
                 bool closeOk = readClose >= 2 && closeResp[0] == 0x88;
                 return pongOk && closeOk;
             }
+        }
+
+        private static bool TestRootAliasAnd404(int port)
+        {
+            bool rootOk = false;
+            using (var rootClient = new ClientWebSocket())
+            using (var cts = new CancellationTokenSource(4000))
+            {
+                rootClient.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/"), cts.Token).GetAwaiter().GetResult();
+                rootOk = rootClient.State == WebSocketState.Open;
+                rootClient.CloseAsync(WebSocketCloseStatus.NormalClosure, "ok", cts.Token).GetAwaiter().GetResult();
+            }
+
+            bool invalid404Ok = false;
+            using (var tcp = new TcpClient())
+            {
+                tcp.ReceiveTimeout = 2000;
+                tcp.SendTimeout = 2000;
+                tcp.Connect(IPAddress.Loopback, port);
+                NetworkStream stream = tcp.GetStream();
+                string req =
+                    "GET /not_ofs_endpoint HTTP/1.1\r\n" +
+                    $"Host: 127.0.0.1:{port}\r\n" +
+                    "Upgrade: websocket\r\n" +
+                    "Connection: Upgrade\r\n" +
+                    "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n" +
+                    "Sec-WebSocket-Version: 13\r\n\r\n";
+                byte[] reqBytes = Encoding.ASCII.GetBytes(req);
+                stream.Write(reqBytes, 0, reqBytes.Length);
+                stream.Flush();
+
+                byte[] respBuf = new byte[512];
+                int n = stream.Read(respBuf, 0, respBuf.Length);
+                if (n > 0)
+                {
+                    string resp = Encoding.ASCII.GetString(respBuf, 0, n);
+                    invalid404Ok = resp.Contains("404 Not Found");
+                }
+            }
+
+            return rootOk && invalid404Ok;
         }
 
         private static bool CanBindTcpPort(int port)

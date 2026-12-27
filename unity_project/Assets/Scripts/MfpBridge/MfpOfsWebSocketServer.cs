@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
@@ -39,6 +40,8 @@ namespace VRProject.MfpBridge
         [SerializeField] private string bindAddress = "127.0.0.1";
         [SerializeField] private int port = 8080;
         [SerializeField] private string endpointPath = "/ofs";
+        [Tooltip("Also accept WebSocket connections to '/' (MultiFunPlayer UI sometimes strips '/ofs' when editing the OFS URI).")]
+        [SerializeField] private bool acceptRootPathAlias = true;
         [Tooltip("Optional preferred subprotocol. Only echoed when the client requests Sec-WebSocket-Protocol.")]
         [SerializeField] private string preferredSubProtocol = string.Empty;
 
@@ -149,6 +152,9 @@ namespace VRProject.MfpBridge
                     if (!IPAddress.TryParse(bindAddress, out IPAddress ip))
                         ip = IPAddress.Loopback;
 
+                    if (port > 0)
+                        WarnIfPortAlreadyHasActiveListener(port);
+
                     _listener = new TcpListener(ip, port);
                     _listener.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
                     _listener.Start();
@@ -163,8 +169,7 @@ namespace VRProject.MfpBridge
                     };
                     _acceptThread.Start();
 
-                    if (verboseLogging)
-                        Debug.Log($"[MfpOfsWebSocketServer] Listening on ws://{ip}:{BoundPort}{EndpointPath}");
+                    Debug.Log($"[MfpOfsWebSocketServer] Listening on ws://{ip}:{BoundPort}{EndpointPath} (rootAlias={(acceptRootPathAlias ? "on" : "off")})");
 
                     return true;
                 }
@@ -639,8 +644,7 @@ namespace VRProject.MfpBridge
 
                 if (!PerformServerHandshake(stream, out string rejectReason))
                 {
-                    if (verboseLogging)
-                        Debug.LogWarning($"[MfpOfsWebSocketServer] Rejected connection: {rejectReason}");
+                    Debug.LogWarning($"[MfpOfsWebSocketServer] Rejected connection: {rejectReason}");
                     try { tcp.Close(); } catch { }
                     return;
                 }
@@ -752,10 +756,10 @@ namespace VRProject.MfpBridge
 
             string reqPath = NormalizeEndpointPath(reqParts[1]);
             string expectedPath = NormalizeEndpointPath(endpointPath);
-            if (!string.Equals(reqPath, expectedPath, StringComparison.OrdinalIgnoreCase))
+            if (!IsAcceptedEndpointPath(reqPath, expectedPath, acceptRootPathAlias))
             {
                 WriteSimpleHttpResponse(stream, "404 Not Found");
-                rejectReason = $"Path mismatch: requested '{reqPath}', expected '{expectedPath}'.";
+                rejectReason = $"Path mismatch: requested '{reqPath}' (raw '{reqParts[1]}'), expected '{expectedPath}'{(acceptRootPathAlias ? " or '/'" : string.Empty)}.";
                 return false;
             }
 
@@ -1221,15 +1225,59 @@ namespace VRProject.MfpBridge
             return firstValid;
         }
 
+        private static bool IsAcceptedEndpointPath(string reqPath, string expectedPath, bool allowRootAlias)
+        {
+            if (string.Equals(reqPath, expectedPath, StringComparison.OrdinalIgnoreCase))
+                return true;
+            if (allowRootAlias && string.Equals(reqPath, "/", StringComparison.Ordinal))
+                return true;
+            if (!string.IsNullOrEmpty(expectedPath) && expectedPath != "/" &&
+                reqPath.StartsWith(expectedPath + "/", StringComparison.OrdinalIgnoreCase))
+                return true;
+            return false;
+        }
+
+        private static void WarnIfPortAlreadyHasActiveListener(int targetPort)
+        {
+            try
+            {
+                IPEndPoint[] listeners = IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners();
+                for (int i = 0; i < listeners.Length; i++)
+                {
+                    if (listeners[i].Port == targetPort)
+                    {
+                        Debug.LogWarning(
+                            $"[MfpOfsWebSocketServer] TCP port {targetPort} already has an active listener ({listeners[i]}). " +
+                            "If MultiFunPlayer receives HTTP 404, another application is occupying port " + targetPort + ".");
+                        break;
+                    }
+                }
+            }
+            catch
+            {
+                // Best-effort diagnostic only; never block server startup.
+            }
+        }
+
         private static string NormalizeEndpointPath(string rawPath)
         {
             if (string.IsNullOrWhiteSpace(rawPath))
                 return "/ofs";
 
             string p = rawPath.Trim();
+            if (p.IndexOf("://", StringComparison.Ordinal) > 0 && Uri.TryCreate(p, UriKind.Absolute, out Uri parsedUri))
+                p = parsedUri.AbsolutePath;
+
+            int hashIdx = p.IndexOf('#');
+            if (hashIdx >= 0)
+                p = p.Substring(0, hashIdx);
+
             int qIdx = p.IndexOf('?');
             if (qIdx >= 0)
                 p = p.Substring(0, qIdx);
+
+            if (string.IsNullOrEmpty(p))
+                return "/";
 
             if (!p.StartsWith("/"))
                 p = "/" + p;

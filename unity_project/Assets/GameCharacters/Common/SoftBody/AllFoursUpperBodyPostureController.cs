@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using VRGame.UI;
 
 namespace VRGame.SoftBody
 {
@@ -179,6 +180,10 @@ namespace VRGame.SoftBody
         private Vector3 _baselineRootLocalPos;
         private Quaternion _baselineRootLocalRot = Quaternion.identity;
         private Vector3 _appliedAllFoursRootShiftLocal = Vector3.zero;
+        private Vector3 _lastWrittenRootLocalPos;
+        private Quaternion _lastWrittenRootLocalRot = Quaternion.identity;
+        private bool _wasPoseBlendingLastFrame;
+        private MotionTransitionPoseBlender _poseBlender;
 
         private bool _millHeadCached;
         private Transform _mChestT;
@@ -210,6 +215,7 @@ namespace VRGame.SoftBody
             if (animator == null) animator = GetComponentInChildren<Animator>(true);
             if (softBody == null) softBody = GetComponentInChildren<SoftBodyBreastController>(true);
             if (gpz == null) gpz = GetComponentInChildren<GPZOpenXRContactBridge>(true);
+            if (_poseBlender == null) _poseBlender = GetComponent<MotionTransitionPoseBlender>() ?? GetComponentInChildren<MotionTransitionPoseBlender>(true);
             if (animator != null && animator.isHuman && !_millHeadCached)
             {
                 _mChestT = animator.GetBoneTransform(HumanBodyBones.Chest);
@@ -481,12 +487,16 @@ namespace VRGame.SoftBody
                 if (_boundSharedRig.plugRoot != null) _boundSharedRig.plugRoot.SetActive(false);
             }
 
-            if (_hasBaselineRoot && _appliedAllFoursRootShiftLocal.sqrMagnitude > 1e-10f)
+            if (_hasBaselineRoot)
             {
-                transform.localPosition -= _appliedAllFoursRootShiftLocal;
+                if (_appliedAllFoursRootShiftLocal.sqrMagnitude > 1e-10f || _wasPoseBlendingLastFrame)
+                {
+                    transform.localPosition = _baselineRootLocalPos;
+                }
                 _appliedAllFoursRootShiftLocal = Vector3.zero;
             }
             _hasBaselineRoot = false;
+            _wasPoseBlendingLastFrame = false;
         }
 
         private void ApplyActiveStateParameters(float groinZOffsetMeters, bool plugFollowCleavage, float plugMaxYawDeg)
@@ -594,6 +604,11 @@ namespace VRGame.SoftBody
             if (animator == null || softBody == null) CacheReferences();
             if (animator == null || !animator.isHuman || softBody == null) return;
 
+            if (allFoursActive && isCalibrated)
+            {
+                StepAllFoursPartnerAndPlug();
+            }
+
             float deltaY = AllFoursUpperBodyPostureRig.GetRecommendedChestDeltaY(softBody, cow0ChestDeltaY, plusXlChestDeltaY) * _postureBlendWeight;
             float kneeBack = AllFoursUpperBodyPostureRig.GetRecommendedKneeBackShift(softBody, plusXlKneeBackShift) * _postureBlendWeight;
             if (Mathf.Abs(deltaY) >= 1e-5f || Mathf.Abs(kneeBack) >= 1e-5f)
@@ -602,11 +617,6 @@ namespace VRGame.SoftBody
                     animator, deltaY, out float achieved, out float reach, kneeBackShiftMeters: kneeBack);
                 LastAchievedChestDeltaY = achieved;
                 LastMaxArmReachRatio = reach;
-            }
-
-            if (allFoursActive && isCalibrated)
-            {
-                StepAllFoursPartnerAndPlug();
             }
 
             if (allFoursActive)
@@ -688,25 +698,44 @@ namespace VRGame.SoftBody
             rig.activeOwner = this;
 
             // Keep the AllFours supine partner 100% stationary at Motion 0's calibrated position across
-            // AllFours M1 <-> M2 transitions: shift ONLY Milltina's root by -(cal - refCal) so relative
-            // Milltina/partner/plug alignment stays bit-identical while the partner model never moves!
-            if (!_hasBaselineRoot)
+            // AllFours M1 <-> M2 transitions: shift ONLY Milltina's root by -(cal - refCal) every frame
+            // so MotionTransitionPoseBlender (Order 12550) smoothly blends Milltina while the partner
+            // stays mathematically immovable (0.000mm drift). Still tracks intentional external root moves
+            // (e.g. bed/scene placement) whenever pose blending is NOT active.
+            AllFoursPartnerCalibration refCal = FindCalibration(vIdx, 0) ?? cal;
+            Vector3 partnerDeltaLocal = cal.partnerRootLocalPos - refCal.partnerRootLocalPos;
+
+            if (_poseBlender == null)
+                _poseBlender = GetComponent<MotionTransitionPoseBlender>() ?? GetComponentInChildren<MotionTransitionPoseBlender>(true);
+            bool isPoseBlending = _poseBlender != null && _poseBlender.IsBlending;
+
+            Transform parentT = transform.parent;
+            bool externalRootMoved = _hasBaselineRoot && !isPoseBlending && !_wasPoseBlendingLastFrame &&
+                ((transform.localPosition - _lastWrittenRootLocalPos).sqrMagnitude > 1e-8f ||
+                 Quaternion.Angle(transform.localRotation, _lastWrittenRootLocalRot) > 1e-3f);
+
+            if (!_hasBaselineRoot || externalRootMoved)
             {
-                _baselineRootLocalPos = transform.localPosition - _appliedAllFoursRootShiftLocal;
+                Vector3 currentBaseOrigW = transform.position + transform.rotation * partnerDeltaLocal;
+                _baselineRootLocalPos = parentT != null ? parentT.InverseTransformPoint(currentBaseOrigW) : currentBaseOrigW;
                 _baselineRootLocalRot = transform.localRotation;
                 _hasBaselineRoot = true;
             }
-            AllFoursPartnerCalibration refCal = FindCalibration(vIdx, 0) ?? cal;
-            Vector3 partnerDeltaLocal = cal.partnerRootLocalPos - refCal.partnerRootLocalPos;
-            Vector3 desiredShiftLocal = -(transform.localRotation * partnerDeltaLocal);
-            if ((desiredShiftLocal - _appliedAllFoursRootShiftLocal).sqrMagnitude > 1e-10f)
-            {
-                transform.localPosition = _baselineRootLocalPos + desiredShiftLocal;
-                _appliedAllFoursRootShiftLocal = desiredShiftLocal;
-            }
+            _wasPoseBlendingLastFrame = isPoseBlending;
 
-            Vector3 baseOrigW = transform.position;
-            Quaternion baseRotW = transform.rotation;
+            Vector3 baselineOrigW = parentT != null ? parentT.TransformPoint(_baselineRootLocalPos) : _baselineRootLocalPos;
+            Quaternion baselineRotW = parentT != null ? parentT.rotation * _baselineRootLocalRot : _baselineRootLocalRot;
+
+            Vector3 targetOrigW = baselineOrigW - baselineRotW * partnerDeltaLocal;
+            Vector3 targetRootLocalPos = parentT != null ? parentT.InverseTransformPoint(targetOrigW) : targetOrigW;
+
+            transform.localPosition = targetRootLocalPos;
+            _appliedAllFoursRootShiftLocal = targetRootLocalPos - _baselineRootLocalPos;
+            _lastWrittenRootLocalPos = targetRootLocalPos;
+            _lastWrittenRootLocalRot = transform.localRotation;
+
+            Vector3 baseOrigW = targetOrigW;
+            Quaternion baseRotW = baselineRotW;
 
             // 1) Update runtime vertical plug root & baseline
             if (rig.plugRoot == null)
@@ -802,21 +831,23 @@ namespace VRGame.SoftBody
             if (!rig.partnerInstance.activeSelf) rig.partnerInstance.SetActive(true);
             SyncPartnerRenderersVisible(rig, showPartnerMeshInPlayMode);
 
-            Vector3 partnerPosW = baseOrigW + baseRotW * cal.partnerRootLocalPos;
-            Quaternion partnerRotW = baseRotW * cal.partnerRootLocalRot;
+            // Always anchor the supine partner to the fixed Motion 0 baseline (refCal) so the partner
+            // never translates, rotates, scales, or shifts limbs during AllFours M1 <-> M2 transitions.
+            Vector3 partnerPosW = baselineOrigW + baselineRotW * refCal.partnerRootLocalPos;
+            Quaternion partnerRotW = baselineRotW * refCal.partnerRootLocalRot;
             rig.partnerInstance.transform.SetPositionAndRotation(partnerPosW, partnerRotW);
-            rig.partnerInstance.transform.localScale = cal.partnerRootLocalScale;
+            rig.partnerInstance.transform.localScale = refCal.partnerRootLocalScale;
             LastPartnerWorldPos = partnerPosW;
             LastPartnerWorldRot = partnerRotW;
 
-            int entryKey = vIdx * 2 + mIdx;
-            if (rig.lastAppliedEntryKey != entryKey && cal.bonePoses != null)
+            int entryKey = vIdx * 2;
+            if (rig.lastAppliedEntryKey != entryKey && refCal.bonePoses != null)
             {
-                for (int i = 0; i < cal.bonePoses.Length; i++)
+                for (int i = 0; i < refCal.bonePoses.Length; i++)
                 {
-                    if (rig.partnerBones.TryGetValue(cal.bonePoses[i].bone, out Transform bt) && bt != null)
+                    if (rig.partnerBones.TryGetValue(refCal.bonePoses[i].bone, out Transform bt) && bt != null)
                     {
-                        bt.localRotation = cal.bonePoses[i].localRotation;
+                        bt.localRotation = refCal.bonePoses[i].localRotation;
                     }
                 }
                 rig.lastAppliedEntryKey = entryKey;

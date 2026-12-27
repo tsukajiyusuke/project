@@ -9,6 +9,7 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 using VRM;
 using VRGame.SoftBody;
+using VRGame.UI;
 
 namespace VRGame.Editor.PipelineTools
 {
@@ -494,6 +495,70 @@ namespace VRGame.Editor.PipelineTools
                             vIdx, mIdx, pass, activeOk, pMatsWithTex, pMatsTotal, pErrShaders,
                             floorMinY * 1000f, dentOk, squishOk, maxPlugYawAbsDeg, parentErrMm, toggleOk, afCtrl.LastSupportSurfaceWorldY));
                     }
+
+                    // Transition check: AllFours M1 -> M2 -> M1 with 1.0s MotionTransitionPoseBlender
+                    // Proves the supine partner stays 100% stationary (<= 0.05mm drift) across every blend frame
+                    // while Milltina's root smoothly shifts to M2 and back to M1.
+                    var poseBlender = charGo.GetComponent<MotionTransitionPoseBlender>();
+                    if (poseBlender == null)
+                        poseBlender = charGo.AddComponent<MotionTransitionPoseBlender>();
+                    poseBlender.EditorBindReferences(anim, ctrl, gpz);
+
+                    anim.SetInteger("PostureMode", 2);
+                    anim.SetInteger("MotionIndex", 0);
+                    for (int w = 0; w < 10; w++)
+                    {
+                        anim.Update(dt);
+                        afCtrl.StepAllFoursPosture();
+                        ctrl.StepSoftBody(dt);
+                    }
+                    Vector3 m1PartnerPos = afCtrl.LastPartnerWorldPos;
+                    Quaternion m1PartnerRot = afCtrl.LastPartnerWorldRot;
+                    Vector3 m1MilltinaRootPos = charGo.transform.position;
+
+                    poseBlender.BeginSmoothBlend(1.0f);
+                    anim.SetInteger("MotionIndex", 1);
+                    float maxPartnerPosDriftMm = 0f;
+                    float maxPartnerRotDriftDeg = 0f;
+                    float maxMilltinaMidShiftMm = 0f;
+                    for (int bf = 0; bf < 36; bf++)
+                    {
+                        anim.Update(dt);
+                        afCtrl.StepAllFoursPosture();
+                        ctrl.StepSoftBody(dt);
+                        poseBlender.StepBlend(dt);
+                        gpz.ApplyGPZContactsToRenderer();
+
+                        float pPosMm = Vector3.Distance(afCtrl.LastPartnerWorldPos, m1PartnerPos) * 1000f;
+                        float pRotDeg = Quaternion.Angle(afCtrl.LastPartnerWorldRot, m1PartnerRot);
+                        if (pPosMm > maxPartnerPosDriftMm) maxPartnerPosDriftMm = pPosMm;
+                        if (pRotDeg > maxPartnerRotDriftDeg) maxPartnerRotDriftDeg = pRotDeg;
+                        float mShiftMm = Vector3.Distance(charGo.transform.position, m1MilltinaRootPos) * 1000f;
+                        if (mShiftMm > maxMilltinaMidShiftMm) maxMilltinaMidShiftMm = mShiftMm;
+                    }
+                    // Also blend M2 -> M1 back
+                    poseBlender.BeginSmoothBlend(1.0f);
+                    anim.SetInteger("MotionIndex", 0);
+                    for (int bf = 0; bf < 36; bf++)
+                    {
+                        anim.Update(dt);
+                        afCtrl.StepAllFoursPosture();
+                        ctrl.StepSoftBody(dt);
+                        poseBlender.StepBlend(dt);
+                        gpz.ApplyGPZContactsToRenderer();
+
+                        float pPosMm = Vector3.Distance(afCtrl.LastPartnerWorldPos, m1PartnerPos) * 1000f;
+                        float pRotDeg = Quaternion.Angle(afCtrl.LastPartnerWorldRot, m1PartnerRot);
+                        if (pPosMm > maxPartnerPosDriftMm) maxPartnerPosDriftMm = pPosMm;
+                        if (pRotDeg > maxPartnerRotDriftDeg) maxPartnerRotDriftDeg = pRotDeg;
+                    }
+                    float returnErrMm = Vector3.Distance(charGo.transform.position, m1MilltinaRootPos) * 1000f;
+                    bool stationaryPartnerBlendOk = maxPartnerPosDriftMm <= 0.05f && maxPartnerRotDriftDeg <= 0.01f && returnErrMm <= 0.05f;
+                    Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                        "ALLFOURS_RUNTIME_DIAG[v{0} M1<->M2_BLEND]: Pass={1} PartnerPosDriftMax={2:F4}mm PartnerRotDriftMax={3:F4}deg MilltinaShiftMax={4:F2}mm ReturnErr={5:F4}mm",
+                        vIdx, stationaryPartnerBlendOk, maxPartnerPosDriftMm, maxPartnerRotDriftDeg, maxMilltinaMidShiftMm, returnErrMm));
+                    totalChecked++;
+                    if (stationaryPartnerBlendOk) totalPass++;
 
                     // Clean exit verification: transition to Seiza (PostureMode=1, MotionIndex=0)
                     anim.SetInteger("PostureMode", 1);
