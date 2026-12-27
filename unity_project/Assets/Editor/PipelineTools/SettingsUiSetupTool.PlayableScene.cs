@@ -2787,6 +2787,8 @@ namespace VRGame.Editor.PipelineTools
                         s.BakeMesh(tmp, true);
                         Vector3[] vs = tmp.vertices;
                         Matrix4x4 l2w = s.transform.localToWorldMatrix;
+                        float mMinY = 999f, mMaxY = -999f, mMinZ = 999f, mMaxZ = -999f;
+                        int belowBed0 = 0;
                         for (int vi = 0; vi < vs.Length; vi++)
                         {
                             Vector3 wp = l2w.MultiplyPoint3x4(vs[vi]);
@@ -2796,11 +2798,99 @@ namespace VRGame.Editor.PipelineTools
                             if (wp.y > maxHairVertY) maxHairVertY = wp.y;
                             if (wp.z < minHairVertZ) minHairVertZ = wp.z;
                             if (wp.z > maxHairVertZ) maxHairVertZ = wp.z;
+                            if (wp.y < mMinY) mMinY = wp.y;
+                            if (wp.y > mMaxY) mMaxY = wp.y;
+                            if (wp.z < mMinZ) mMinZ = wp.z;
+                            if (wp.z > mMaxZ) mMaxZ = wp.z;
+                            if (wp.y < -0.025f) belowBed0++;
                             sumY += wp.y;
                             sumZ += wp.z;
                             totalVerts++;
                             if (wp.z > cHead.position.z + 0.08f && wp.y > cHead.position.y + 0.12f)
                                 forwardHighVerts++;
+                        }
+                        if (p == 0)
+                        {
+                            var bNames = new HashSet<string>();
+                            var bones = s.bones;
+                            if (bones != null)
+                            {
+                                var bws = s.sharedMesh != null ? s.sharedMesh.boneWeights : null;
+                                if (bws != null)
+                                {
+                                    for (int bi = 0; bi < bws.Length; bi++)
+                                    {
+                                        var bw = bws[bi];
+                                        if (bw.weight0 > 0.05f && bw.boneIndex0 < bones.Length && bones[bw.boneIndex0] != null) bNames.Add(bones[bw.boneIndex0].name);
+                                        if (bw.weight1 > 0.05f && bw.boneIndex1 < bones.Length && bones[bw.boneIndex1] != null) bNames.Add(bones[bw.boneIndex1].name);
+                                    }
+                                }
+                            }
+                            int bsCount = s.sharedMesh != null ? s.sharedMesh.blendShapeCount : 0;
+                            Debug.Log($"SUPINE_HAIR_MESH[p=0,{sn}]: verts={vs.Length} bs={bsCount} Y=[{mMinY:F3},{mMaxY:F3}] Z=[{mMinZ:F3},{mMaxZ:F3}] below(-0.025)={belowBed0}({(vs.Length > 0 ? 100f * belowBed0 / vs.Length : 0f):F1}%) bones={string.Join(",", bNames)}");
+                        }
+                    }
+                    if (p == 0 && cHead != null)
+                    {
+                        Debug.Log($"SUPINE_HEAD_AXES: pos={cHead.position:F3} fwd={cHead.forward:F3} up={cHead.up:F3} right={cHead.right:F3}");
+                        string[] probeBones = { "Front hair.001", "Front hair.002", "Front hair.003", "Front hair3_L.001", "Front hair3_L.002", "Front hair3_L.003", "Front hair3_L.004", "twin tail1_L.001", "twin tail1_L.002", "twin tail1_L.003", "twin tail1_L.004", "twin tail2_L.001", "twin tail2_L.002", "twin tail2_L.003", "twin tail2_L.004" };
+                        var boneInfo = new List<string>();
+                        foreach (string bn in probeBones)
+                        {
+                            Transform bt = FindDescendantByName(cHead, bn);
+                            if (bt != null) boneInfo.Add($"{bn}={bt.position:F3}");
+                        }
+                        Debug.Log($"SUPINE_HAIR_BONES: {string.Join(" | ", boneInfo)}");
+
+                        // Dump BlendShape names on default hair meshes & exact bed surface Y directly under head/hair (|x|<=0.18)
+                        string[] defNames = { "Milltina_hair_base", "Milltina_hair_front", "Milltina_hair_front_side", "Milltina_hair_side", "Milltina_hair_twintail" };
+                        foreach (string dn in defNames)
+                        {
+                            var smr = FindDescendantByName(charGo.transform, dn)?.GetComponent<SkinnedMeshRenderer>();
+                            if (smr == null || smr.sharedMesh == null) continue;
+                            var bsNames = new List<string>();
+                            for (int bi = 0; bi < smr.sharedMesh.blendShapeCount; bi++)
+                                bsNames.Add($"{smr.sharedMesh.GetBlendShapeName(bi)}={smr.GetBlendShapeWeight(bi):F0}");
+                            Debug.Log($"SUPINE_HAIR_BS[{dn}]: [{string.Join(", ", bsNames)}]");
+                        }
+
+                        if (stageCtrl != null && stageCtrl.MapTransform != null)
+                        {
+                            // Measure actual bed surface Y at narrow head/side bands: |x|<=0.15 and 0.15<|x|<=0.35
+                            var centerMax = new Dictionary<int, float>();
+                            var sideMax = new Dictionary<int, float>();
+                            var mfs2 = stageCtrl.MapTransform.GetComponentsInChildren<MeshFilter>(false);
+                            foreach (var mf in mfs2)
+                            {
+                                if (mf == null || mf.sharedMesh == null) continue;
+                                var mr = mf.GetComponent<MeshRenderer>();
+                                if (mr != null && mr.name.IndexOf("sky", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                                Matrix4x4 l2w2 = mf.transform.localToWorldMatrix;
+                                Vector3[] vs2 = mf.sharedMesh.vertices;
+                                for (int vi = 0; vi < vs2.Length; vi++)
+                                {
+                                    Vector3 wp = l2w2.MultiplyPoint3x4(vs2[vi]);
+                                    if (wp.y <= -0.35f || wp.y >= 0.40f || wp.z < -0.60f || wp.z > 0.30f) continue;
+                                    int bin = Mathf.RoundToInt(wp.z * 20f); // 0.05m bins
+                                    float ax = Mathf.Abs(wp.x);
+                                    if (ax <= 0.15f)
+                                    {
+                                        if (!centerMax.TryGetValue(bin, out float c) || wp.y > c) centerMax[bin] = wp.y;
+                                    }
+                                    else if (ax <= 0.35f)
+                                    {
+                                        if (!sideMax.TryGetValue(bin, out float c) || wp.y > c) sideMax[bin] = wp.y;
+                                    }
+                                }
+                            }
+                            var sbC = new System.Text.StringBuilder();
+                            var sbS = new System.Text.StringBuilder();
+                            var kC = new List<int>(centerMax.Keys); kC.Sort();
+                            foreach (int b in kC) sbC.AppendFormat(CultureInfo.InvariantCulture, "z={0:F2}:{1:F3} ", b * 0.05f, centerMax[b]);
+                            var kS = new List<int>(sideMax.Keys); kS.Sort();
+                            foreach (int b in kS) sbS.AppendFormat(CultureInfo.InvariantCulture, "z={0:F2}:{1:F3} ", b * 0.05f, sideMax[b]);
+                            Debug.Log($"SUPINE_BED_FINE_CENTER(|x|<=0.15): {sbC}");
+                            Debug.Log($"SUPINE_BED_FINE_SIDE(0.15<|x|<=0.35): {sbS}");
                         }
                     }
                     UnityEngine.Object.DestroyImmediate(tmp);

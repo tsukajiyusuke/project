@@ -3410,6 +3410,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.ClimaxCountdownHud
   targetCamera: {fileID: 1850747660}
   countdownFont: {fileID: 11400000, guid: 4d3fa1eb93625244b8592f3f38f98c61, type: 2}
+  vrOverlayGraphicMaterial: {fileID: 2100000, guid: 82d824b255fe63e48b04419d38c342ec, type: 2}
+  vrOverlayTmpMaterial: {fileID: 2100000, guid: b1fc8d96d0f0dc54fa5ab1e6c5b92bda, type: 2}
   vrDistanceMeters: 0.92
   vrVerticalOffsetMeters: 0.2
   vrCanvasScale: 0.00095
@@ -9015,6 +9017,7 @@ MonoBehaviour:
   normalIntervalMinSec: 20
   normalIntervalMaxSec: 80
   climaxCountdownSec: 10
+  postCumVoiceDelaySec: 1
   postCumSlowBpm: 30
   postCumSlowDurationSec: 8
   continueDelayAfterFinishSec: 8

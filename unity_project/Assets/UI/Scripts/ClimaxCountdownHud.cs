@@ -14,9 +14,18 @@ namespace VRGame.UI
     /// </summary>
     public class ClimaxCountdownHud : MonoBehaviour
     {
+        public const string OverlayUiShaderName = "VRGame/UI/WorldSpaceOverlayDefault";
+        public const string OverlayTmpShaderName = "TextMeshPro/Distance Field Overlay";
+        public const int VrOverlayGraphicRenderQueue = 4100; // Strictly above all 3D models & SettingsMenuUI (4000), below SceneTransitionFader (4500)
+        public const int VrOverlayTmpRenderQueue = 4101;
+
         [Header("References")]
         [SerializeField] private Camera targetCamera;
         [SerializeField] private TMP_FontAsset countdownFont;
+        [Tooltip("Serialized ZTest-Always UI overlay material (SettingsMenu_VrOverlayDefault) so Unity builds never strip VRGame/UI/WorldSpaceOverlayDefault.")]
+        [SerializeField] private Material vrOverlayGraphicMaterial;
+        [Tooltip("Serialized ZTest-Always TMP overlay material (NotoSansJP-Bold_SDF_VrOverlay) so Unity builds never strip TextMeshPro/Distance Field Overlay.")]
+        [SerializeField] private Material vrOverlayTmpMaterial;
 
         [Header("Layout & Visuals")]
         [SerializeField] private float vrDistanceMeters = 0.92f;
@@ -35,8 +44,11 @@ namespace VRGame.UI
         private TMP_Text _pcNumberText;
 
         private GameObject _vrCanvasGo;
+        private Image _vrDiscImage;
         private Image _vrRingImage;
         private TMP_Text _vrNumberText;
+        private Material _runtimeVrGraphicOverlayMat;
+        private Material _runtimeVrTmpOverlayMat;
 
         private static Sprite _cachedRingSprite;
         private static Sprite _cachedDiscSprite;
@@ -52,6 +64,29 @@ namespace VRGame.UI
             Mathf.Approximately(rt.anchorMax.x, 0.5f) &&
             Mathf.Approximately(rt.anchorMax.y, 1.0f);
 
+        public bool HasVrOverlayAlwaysOnTop
+        {
+            get
+            {
+                if (_vrCanvasGo == null || _vrDiscImage == null || _vrRingImage == null || _vrNumberText == null)
+                    return false;
+
+                Material dMat = _vrDiscImage.material;
+                Material rMat = _vrRingImage.material;
+                Material tMat = _vrNumberText.fontSharedMaterial;
+                bool discOk = dMat != null && dMat.shader != null &&
+                    string.Equals(dMat.shader.name, OverlayUiShaderName, System.StringComparison.Ordinal) &&
+                    dMat.renderQueue >= 4000;
+                bool ringOk = rMat != null && rMat.shader != null &&
+                    string.Equals(rMat.shader.name, OverlayUiShaderName, System.StringComparison.Ordinal) &&
+                    rMat.renderQueue >= 4000;
+                bool textOk = tMat != null && tMat.shader != null &&
+                    string.Equals(tMat.shader.name, OverlayTmpShaderName, System.StringComparison.Ordinal) &&
+                    tMat.renderQueue >= 4000;
+                return discOk && ringOk && textOk;
+            }
+        }
+
         private void Awake()
         {
             if (targetCamera == null)
@@ -65,10 +100,34 @@ namespace VRGame.UI
             Hide();
         }
 
-        public void EditorBindReferences(Camera cam, TMP_FontAsset fontAsset)
+        private void OnDestroy()
+        {
+            if (_runtimeVrGraphicOverlayMat != null)
+            {
+                if (Application.isPlaying) Destroy(_runtimeVrGraphicOverlayMat);
+                else DestroyImmediate(_runtimeVrGraphicOverlayMat);
+                _runtimeVrGraphicOverlayMat = null;
+            }
+            if (_runtimeVrTmpOverlayMat != null)
+            {
+                if (Application.isPlaying) Destroy(_runtimeVrTmpOverlayMat);
+                else DestroyImmediate(_runtimeVrTmpOverlayMat);
+                _runtimeVrTmpOverlayMat = null;
+            }
+        }
+
+        public void EditorBindReferences(
+            Camera cam,
+            TMP_FontAsset fontAsset,
+            Material overlayGraphicMat = null,
+            Material overlayTmpMat = null)
         {
             targetCamera = cam;
             countdownFont = fontAsset;
+            if (overlayGraphicMat != null)
+                vrOverlayGraphicMaterial = overlayGraphicMat;
+            if (overlayTmpMat != null)
+                vrOverlayTmpMaterial = overlayTmpMat;
         }
 
         public void Show(float remainingSec, float totalSec)
@@ -143,7 +202,7 @@ namespace VRGame.UI
                 scaler.referenceResolution = new Vector2(1920f, 1080f);
                 scaler.matchWidthOrHeight = 0.5f;
 
-                BuildCountdownVisuals(_pcCanvasGo.transform, isTopAnchored: true, out _pcRingImage, out _pcNumberText);
+                BuildCountdownVisuals(_pcCanvasGo.transform, isTopAnchored: true, applyVrOverlay: false, out _, out _pcRingImage, out _pcNumberText);
                 _pcCanvasGo.SetActive(false);
             }
 
@@ -168,13 +227,13 @@ namespace VRGame.UI
                     RectTransform crt = _vrCanvasGo.GetComponent<RectTransform>();
                     crt.sizeDelta = new Vector2(ringDiameterPx + 32f, ringDiameterPx + 32f);
 
-                    BuildCountdownVisuals(_vrCanvasGo.transform, isTopAnchored: false, out _vrRingImage, out _vrNumberText);
+                    BuildCountdownVisuals(_vrCanvasGo.transform, isTopAnchored: false, applyVrOverlay: true, out _vrDiscImage, out _vrRingImage, out _vrNumberText);
                     _vrCanvasGo.SetActive(false);
                 }
             }
         }
 
-        private void BuildCountdownVisuals(Transform parent, bool isTopAnchored, out Image ringImg, out TMP_Text numText)
+        private void BuildCountdownVisuals(Transform parent, bool isTopAnchored, bool applyVrOverlay, out Image discImg, out Image ringImg, out TMP_Text numText)
         {
             // Root container placed at top-center on PC overlay (and centered inside elevated VR canvas)
             var rootGo = new GameObject("CountdownRoot", typeof(RectTransform));
@@ -206,7 +265,7 @@ namespace VRGame.UI
             discRt.anchoredPosition = Vector2.zero;
             discRt.sizeDelta = new Vector2(innerDiscDiameterPx, innerDiscDiameterPx);
 
-            Image discImg = discGo.GetComponent<Image>();
+            discImg = discGo.GetComponent<Image>();
             discImg.sprite = _cachedDiscSprite;
             discImg.color = discColor;
             discImg.raycastTarget = false;
@@ -250,6 +309,86 @@ namespace VRGame.UI
             numText.alignment = TextAlignmentOptions.Center;
             numText.textWrappingMode = TextWrappingModes.NoWrap;
             numText.raycastTarget = false;
+
+            if (applyVrOverlay)
+            {
+                Material graphicMat = ResolveVrGraphicOverlayMaterial();
+                if (graphicMat != null)
+                {
+                    discImg.material = graphicMat;
+                    ringImg.material = graphicMat;
+                }
+
+                Material tmpMat = ResolveVrTmpOverlayMaterial(numText);
+                if (tmpMat != null)
+                {
+                    numText.fontSharedMaterial = tmpMat;
+                }
+            }
+        }
+
+        private Material ResolveVrGraphicOverlayMaterial()
+        {
+            if (_runtimeVrGraphicOverlayMat != null)
+                return _runtimeVrGraphicOverlayMat;
+
+            if (vrOverlayGraphicMaterial != null && vrOverlayGraphicMaterial.shader != null &&
+                string.Equals(vrOverlayGraphicMaterial.shader.name, OverlayUiShaderName, System.StringComparison.Ordinal))
+            {
+                _runtimeVrGraphicOverlayMat = new Material(vrOverlayGraphicMaterial)
+                {
+                    name = "ClimaxCountdownHud_VrOverlayGraphic_Runtime",
+                    hideFlags = HideFlags.DontSave,
+                    renderQueue = VrOverlayGraphicRenderQueue
+                };
+                return _runtimeVrGraphicOverlayMat;
+            }
+
+            Shader shader = Shader.Find(OverlayUiShaderName);
+            if (shader == null)
+                return null;
+
+            _runtimeVrGraphicOverlayMat = new Material(shader)
+            {
+                name = "ClimaxCountdownHud_VrOverlayGraphic_Runtime",
+                hideFlags = HideFlags.DontSave,
+                renderQueue = VrOverlayGraphicRenderQueue
+            };
+            return _runtimeVrGraphicOverlayMat;
+        }
+
+        private Material ResolveVrTmpOverlayMaterial(TMP_Text tmp)
+        {
+            if (_runtimeVrTmpOverlayMat != null)
+                return _runtimeVrTmpOverlayMat;
+
+            if (vrOverlayTmpMaterial != null && vrOverlayTmpMaterial.shader != null &&
+                string.Equals(vrOverlayTmpMaterial.shader.name, OverlayTmpShaderName, System.StringComparison.Ordinal))
+            {
+                _runtimeVrTmpOverlayMat = new Material(vrOverlayTmpMaterial)
+                {
+                    name = "ClimaxCountdownHud_VrOverlayTmp_Runtime",
+                    hideFlags = HideFlags.DontSave,
+                    renderQueue = VrOverlayTmpRenderQueue
+                };
+                return _runtimeVrTmpOverlayMat;
+            }
+
+            Shader overlayShader = Shader.Find(OverlayTmpShaderName);
+            Material baseMat = tmp != null
+                ? (tmp.fontSharedMaterial != null ? tmp.fontSharedMaterial : (tmp.font != null ? tmp.font.material : null))
+                : null;
+            if (overlayShader == null || baseMat == null)
+                return null;
+
+            _runtimeVrTmpOverlayMat = new Material(baseMat)
+            {
+                name = "ClimaxCountdownHud_VrOverlayTmp_Runtime",
+                hideFlags = HideFlags.DontSave,
+                shader = overlayShader,
+                renderQueue = VrOverlayTmpRenderQueue
+            };
+            return _runtimeVrTmpOverlayMat;
         }
 
         private static void EnsureProceduralSprites()
