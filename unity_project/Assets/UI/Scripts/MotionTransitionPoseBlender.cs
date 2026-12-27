@@ -47,6 +47,7 @@ namespace VRGame.UI
         private Kneel02PartnerController _kneel02Ctrl;
         private AllFoursUpperBodyPostureController _allFoursCtrl;
         private SupineStraddlePartnerController _supineCtrl;
+        private VrmSpringBoneLateDriver _springDriver;
 
         // Outgoing partner snapshot keyed by HumanBodyBones
         private bool _hasPartnerSnap;
@@ -127,6 +128,7 @@ namespace VRGame.UI
             _blendDurationSec = durationSec > 0.02f ? durationSec : defaultBlendDurationSec;
             _blendElapsedSec = 0f;
             _isBlending = true;
+            if (_springDriver != null) _springDriver.DeferHairStepToPostBlend = true;
         }
 
         public void CancelBlend()
@@ -138,6 +140,7 @@ namespace VRGame.UI
             _hasPartnerSnap = false;
             _blendElapsedSec = 0f;
             ResetDestinationPartnerTargetTracking();
+            if (_springDriver != null) _springDriver.DeferHairStepToPostBlend = false;
         }
 
         private void LateUpdate()
@@ -164,6 +167,12 @@ namespace VRGame.UI
                 _isBlending = false;
                 _hasPartnerSnap = false;
                 ResetDestinationPartnerTargetTracking();
+                if (_springDriver != null)
+                {
+                    _springDriver.DeferHairStepToPostBlend = false;
+                    if (_springDriver.isActiveAndEnabled)
+                        _springDriver.StepHairPostBlend(dt);
+                }
                 return;
             }
 
@@ -192,7 +201,12 @@ namespace VRGame.UI
             if (blendPartnerModel && _hasPartnerSnap && !isAllFoursStationaryPartner)
                 ApplyPartnerBlend(smooth);
 
-            // 3. Re-sync GPZ breast contacts onto the blended pose (zero 1-frame shader lag)
+            // 3. Step deferred hair SpringBones strictly ON the smoothly blended Head/Chest/Arm pose
+            //    so hair never sees a 1-frame unblended Head/Chest teleport jump!
+            if (_springDriver != null && _springDriver.isActiveAndEnabled)
+                _springDriver.StepHairPostBlend(dt);
+
+            // 4. Re-sync GPZ breast contacts onto the blended pose (zero 1-frame shader lag)
             if (targetGpz != null && targetGpz.isActiveAndEnabled)
                 targetGpz.ApplyGPZContactsToRenderer();
         }
@@ -430,6 +444,7 @@ namespace VRGame.UI
             _kneel02Ctrl = go.GetComponent<Kneel02PartnerController>();
             _allFoursCtrl = go.GetComponent<AllFoursUpperBodyPostureController>();
             _supineCtrl = go.GetComponent<SupineStraddlePartnerController>();
+            _springDriver = go.GetComponent<VrmSpringBoneLateDriver>();
 
             var seen = new HashSet<Transform>();
             var list = new List<Transform>(64);

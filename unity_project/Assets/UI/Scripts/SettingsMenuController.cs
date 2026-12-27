@@ -300,16 +300,36 @@ namespace VRGame.UI
             _motionTransitionPhaseSnapped = true;
 
             targetAnimator.Play(destHash, 0, targetNorm);
-            targetAnimator.Update(0f);
+            bool suppressTeardown = motionPoseBlender != null && motionPoseBlender.IsBlending;
+            if (suppressTeardown)
+                SelfHandBreastStateBehaviour.SuppressSameScenePartnerTeardown = true;
+            try
+            {
+                targetAnimator.Update(0f);
+            }
+            finally
+            {
+                if (suppressTeardown)
+                    SelfHandBreastStateBehaviour.SuppressSameScenePartnerTeardown = false;
+            }
 
-            // Re-affirm active partner GameObject immediately if OnStateExit(old) ran before OnStateEnter(new)
-            // so zero 1-frame partner disappearance flicker can occur before LateUpdate renders!
+            // Re-affirm active partner GameObject immediately across ALL 6 partner controllers
+            // so zero 1-frame partner disappearance/pose flicker can occur before LateUpdate renders!
             var seizaCtrl = targetAnimator.GetComponent<SeizaSupinePartnerController>();
             if (seizaCtrl != null && seizaCtrl.enabled && seizaCtrl.SeizaPartnerActive)
                 seizaCtrl.StepPreSoftBody(0f);
+            var forearmCtrl = targetAnimator.GetComponent<ForearmLegGrabPartnerController>();
+            if (forearmCtrl != null && forearmCtrl.enabled && forearmCtrl.ForearmLegGrabActive)
+                forearmCtrl.StepPreSoftBody();
+            var kneelCtrl = targetAnimator.GetComponent<KneelUprightPartnerController>();
+            if (kneelCtrl != null && kneelCtrl.enabled && kneelCtrl.KneelPartnerActive)
+                kneelCtrl.StepPreSoftBody(0f);
             var afCtrl = targetAnimator.GetComponent<AllFoursUpperBodyPostureController>();
             if (afCtrl != null && afCtrl.enabled && afCtrl.allFoursActive)
                 afCtrl.StepAllFoursPosture();
+            var supineCtrl = targetAnimator.GetComponent<SupineStraddlePartnerController>();
+            if (supineCtrl != null && supineCtrl.enabled && supineCtrl.SupineStraddleActive)
+                supineCtrl.StepPreSoftBody();
 
             return true;
         }
@@ -587,10 +607,25 @@ namespace VRGame.UI
                     JumpAnimatorToDestinationAtCyclePhase(ActiveSceneIndex, 0, phase);
                     OnMotionTransitionStarted?.Invoke(sameSceneMotionBlendSec, phase);
                 }
+                else if (!_isInitializing)
+                {
+                    // Even on non-phase-preserving scene entries, snap Animator to the destination pose before
+                    // resetting hair SpringBone world-space tails so hair initializes at the NEW Head position!
+                    JumpAnimatorToDestinationAtCyclePhase(ActiveSceneIndex, 0, 0f);
+                }
             }
             else
             {
                 ApplyCurrentStateToTargets();
+            }
+
+            // Reset hair VRMSpringBone world-space Verlet tails AFTER Animator has jumped to the new scene pose
+            // (e.g. Lap Y=0.70m -> Supine Y=0.03m) so hair initializes cleanly at the destination Head position!
+            if (targetAnimator != null)
+            {
+                var springDriver = targetAnimator.GetComponent<VrmSpringBoneLateDriver>();
+                if (springDriver != null && springDriver.enabled)
+                    springDriver.ResetHairSpringSnapshots();
             }
 
             OnSceneChanged?.Invoke(ActiveSceneIndex, scene);
@@ -895,7 +930,11 @@ namespace VRGame.UI
 
             if (targetAnimator != null && targetAnimator.isActiveAndEnabled && targetAnimator.runtimeAnimatorController != null)
             {
-                targetAnimator.Update(0f);
+                // Jump straight into the active scene/motion destination state (bypassing the 0.25s AnyState
+                // crossfade from upright T-pose/entry state) so partner poses & Supine camera snap immediately
+                // on the exact destination posture across all 3 body variants!
+                if (!JumpAnimatorToDestinationAtCyclePhase(ActiveSceneIndex, ActiveMotionSlotIndex, 0f))
+                    targetAnimator.Update(0f);
                 var handRig = targetAnimator.GetComponent<SelfHandBreastRigController>();
                 if (handRig != null)
                     handRig.SnapAllWeightsAndTargetsNow();

@@ -85,6 +85,19 @@ namespace VRGame.SoftBody
         [Tooltip("If true, smoothly ramps weights back to 0 when leaving this state (unless next state sets new values).")]
         public bool clearOnStateExit = true;
 
+        /// <summary>
+        /// Set strictly around direct same-scene Animator.Play + Update(0f) jumps so OnStateExit(old)
+        /// never flashes partnerInstance.SetActive(false) or tears down SupineSpringBoneFloorGuard for 1 frame
+        /// before OnStateEnter(new) runs in the same Update(0f) tick.
+        /// </summary>
+        public static bool SuppressSameScenePartnerTeardown { get; set; }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticFlags()
+        {
+            SuppressSameScenePartnerTeardown = false;
+        }
+
         private SelfHandBreastRigController _cachedCtrl;
         private SoftBodyBreastController _cachedSoftBody;
         private GPZOpenXRContactBridge _cachedGpz;
@@ -405,7 +418,8 @@ namespace VRGame.SoftBody
             bool stateChanged = ctrl.ActiveStateBehaviourOwner != this;
             if (stateChanged)
             {
-                if (_cachedSoftBody != null) _cachedSoftBody.ResetMotionTransitionState(clearPreseeded: true);
+                if (_cachedSoftBody != null)
+                    _cachedSoftBody.ResetMotionTransitionState(clearPreseeded: !SuppressSameScenePartnerTeardown);
                 ctrl.ResetTransitionLatches();
             }
             // If entering any non-Kneel02 state while Kneel02 is still active (before outgoing OnStateExit fires),
@@ -464,6 +478,12 @@ namespace VRGame.SoftBody
         public override void OnStateExit(Animator animator, AnimatorStateInfo stateInfo, int layerIndex)
         {
             var ctrl = Resolve(animator);
+            if (SuppressSameScenePartnerTeardown)
+            {
+                // Same-scene direct motion jump: OnStateEnter(new) handles any cross-controller cleanup in the same
+                // tick, so skip partner SetActive(false) / FloorGuard teardown / HandRig zeroing to eliminate 1-frame flicker!
+                return;
+            }
             bool isLastAllFoursState = true;
             if (enableAllFoursPosture && _cachedAllFours != null)
             {

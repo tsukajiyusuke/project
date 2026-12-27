@@ -1127,6 +1127,7 @@ namespace VRGame.UI
                 if (_kneel02Ctrl != null) _kneel02Ctrl.ForceClearKneel02States(resetBaseline: true);
                 if (_allFoursCtrl != null) _allFoursCtrl.ForceClearAllFoursStates();
                 if (_supineCtrl != null) _supineCtrl.ForceClearSupineStraddleStates(immediate: true);
+                if (_handRig != null) _handRig.ClearAllSupineFloorGuardOwners();
 
                 // 2) Rebind Animator to 100% pure upright T-pose so zero bone/chest/arm residue from old variant survives!
                 if (_animator != null && _animator.isActiveAndEnabled && _animator.runtimeAnimatorController != null)

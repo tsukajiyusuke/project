@@ -76,16 +76,24 @@ namespace VRGame.SoftBody
             var springs = characterRoot.GetComponentsInChildren<VRMSpringBone>(true);
             if (springs == null || springs.Length == 0) return handle;
 
-            // Restore any active non-Supine posture hair overrides (AllFours/Kneel/Lap) to prefab baseline
-            // before snapshotting SavedSpringParams, since callers ([11435]/[11500]) run before LateDriver ([11800]).
+            // Restore any active non-Supine posture hair overrides (AllFours/Kneel/Lap) AND clean prefab rest
+            // rotations BEFORE snapshotting SavedSpringParams / calling Setup(force:true) so bent upright poses
+            // are NEVER baked into UniVRM's initialLocalRotationMap!
             var lateDriver = characterRoot.GetComponentInChildren<VrmSpringBoneLateDriver>(true);
             if (lateDriver != null)
+            {
                 lateDriver.RestorePostureHairOverrides();
+                lateDriver.RestoreChainRestRotations();
+            }
+
+            // Place the bed floor collider strictly BELOW the supine skull/hair roots (headY - 0.092m ≈ -0.064m)
+            // so NO hair root is ever embedded inside the 25m sphere collider (eliminating 110..122 deg upward root-ejection kinks!).
+            float safeFloorY = Mathf.Min(floorSurfaceY, horizontalCenterWorld.y - 0.092f);
 
             var floorGo = new GameObject("Supine_SpringBoneFloorCollider");
             floorGo.transform.position = new Vector3(
                 horizontalCenterWorld.x,
-                floorSurfaceY - sphereRadius,
+                safeFloorY - sphereRadius,
                 horizontalCenterWorld.z);
             floorGo.transform.rotation = Quaternion.identity;
             floorGo.transform.localScale = Vector3.one;
@@ -100,80 +108,14 @@ namespace VRGame.SoftBody
                 }
             };
 
-            // Dedicated bed-top collider for Default Milltina twin tails & ribbons (hitRadius=0.030m):
-            // Collider top at floorSurfaceY + 0.034m (+0.020m) rests twin-tail bone centers at y ≈ +0.046..+0.050m
-            // so the full ~25mm strand radius clears the +0.022m duvet fold cleanly without floating.
-            float defaultBedTopY = floorSurfaceY + 0.034f;
-            var defaultBedGo = new GameObject("Supine_DefaultHairBedCollider");
-            defaultBedGo.transform.position = new Vector3(
-                horizontalCenterWorld.x,
-                defaultBedTopY - sphereRadius,
-                horizontalCenterWorld.z);
-            defaultBedGo.transform.rotation = Quaternion.identity;
-            defaultBedGo.transform.localScale = Vector3.one;
-
-            var cgDefaultBedTop = defaultBedGo.AddComponent<VRMSpringBoneColliderGroup>();
-            cgDefaultBedTop.Colliders = new[]
-            {
-                new VRMSpringBoneColliderGroup.SphereCollider
-                {
-                    Offset = Vector3.zero,
-                    Radius = sphereRadius
-                }
-            };
-
-            // Dedicated bed-top collider for Default Milltina side hair (Front hair3_L/R, hitRadius=0.008m to stay
-            // compatible with HairCollider_Head): collider top at defaultBedTopY + 0.010m (+0.030m) rests side lock
-            // bone centers cleanly at y ≈ +0.038m so the full strand width sits above the +0.022m duvet fold!
-            var cgDefaultSideBedTop = defaultBedGo.AddComponent<VRMSpringBoneColliderGroup>();
-            cgDefaultSideBedTop.Colliders = new[]
-            {
-                new VRMSpringBoneColliderGroup.SphereCollider
-                {
-                    Offset = new Vector3(0f, 0.010f, 0f),
-                    Radius = sphereRadius
-                }
-            };
-
-            // Guide supine hair downward (-Y) with a moderate pull toward the shoulders (+Z, ~14 deg)
-            // targeting a balanced ~3.5/10 upward spread between loose gravity drape (10) and tight pull (1).
-            Vector3 supineGravityDir = (characterRoot.transform.forward * 0.245f + Vector3.down * 0.970f).normalized;
-            // Default center bangs: gentle shoulder-ward (+Z) pull, ZERO -Y pull into the forehead.
-            Vector3 defaultFrontGravityDir = (characterRoot.transform.forward * 0.92f + Vector3.up * 0.39f).normalized;
-            // Default side locks: natural drape along cheeks toward shoulders (+Z) resting on the bed-top collider.
-            Vector3 defaultSideGravityDir = (characterRoot.transform.forward * 0.58f + Vector3.down * 0.815f).normalized;
-            // Default twin tails: smooth horizontal-leaning drape along the bed surface toward shoulders (+Z).
-            Vector3 defaultTwinTailGravityDir = (characterRoot.transform.forward * 0.62f + Vector3.down * 0.785f).normalized;
-
-            // Lift Default twin-tail + ribbon roots in Head-local space (frame-independent: in Supine Head.fwd≈(0,+0.702,-0.712)
-            // and Head.up≈(0,-0.712,-0.702), so Head-local (0,-0.712,+0.702) == exact World +Y and (±1,0,0) == World ±X).
-            // Lifts twin-tail & ribbon roots +52mm in World +Y and +18mm outward ±X so they emerge cleanly at mattress level!
-            string[] twinAndRibbonRoots =
-            {
-                "twin tail1_L.001", "twin tail2_L.001",
-                "Twin tail ribbonA1_L.001", "Twin tail ribbonA2_L.001",
-                "Twin tail ribbonB1_L.001", "Twin tail ribbonB2_L.001",
-                "twin tail1_R.001", "twin tail2_R.001",
-                "Twin tail ribbonA1_R.001", "Twin tail ribbonA2_R.001",
-                "Twin tail ribbonB1_R.001", "Twin tail ribbonB2_R.001"
-            };
-            var allTransforms = characterRoot.GetComponentsInChildren<Transform>(true);
-            var nameToTransform = new Dictionary<string, Transform>(allTransforms.Length);
-            for (int ti = 0; ti < allTransforms.Length; ti++)
-            {
-                if (allTransforms[ti] != null && !nameToTransform.ContainsKey(allTransforms[ti].name))
-                    nameToTransform[allTransforms[ti].name] = allTransforms[ti];
-            }
-            for (int ri = 0; ri < twinAndRibbonRoots.Length; ri++)
-            {
-                string rName = twinAndRibbonRoots[ri];
-                if (!nameToTransform.TryGetValue(rName, out Transform rt) || rt == null || rt.parent == null)
-                    continue;
-                handle.SavedLocalPositions[rt] = rt.localPosition;
-                float signX = rName.IndexOf("_L.", System.StringComparison.Ordinal) >= 0 ? -1f : 1f;
-                Vector3 headLocalDelta = new Vector3(0.018f * signX, -0.712f * 0.052f, 0.702f * 0.052f);
-                rt.localPosition += headLocalDelta;
-            }
+            // Calm, groomed Supine gravity directions across ALL 4 hairstyles (Default + Kiriha 22/25/27):
+            // In Supine, Milltina's shoulders/neck/chest/arms lie at +Z (characterRoot.forward) while the empty
+            // pillow/headboard bed surface lies at -Z (-characterRoot.forward)!
+            // Draping Back/Tail/TwinTails & Side locks gently toward -Z (pillow) and -Y (bed) keeps ALL long hair
+            // 100% clear of her neck/shoulder/chest/arm colliders (eliminating 110..143 deg kinks & +52cm sideways explosions!).
+            Vector3 supineBackGravityDir = (-characterRoot.transform.forward * 0.68f + Vector3.down * 0.733f).normalized;
+            Vector3 supineSideGravityDir = (-characterRoot.transform.forward * 0.42f + Vector3.down * 0.908f).normalized;
+            Vector3 supineFrontGravityDir = (characterRoot.transform.forward * 0.60f + Vector3.up * 0.80f).normalized;
 
             foreach (var sp in springs)
             {
@@ -195,9 +137,10 @@ namespace VRGame.SoftBody
                     HitRadius = sp.m_hitRadius
                 };
 
-                bool isDefaultFrontBangs = string.Equals(sp.m_comment, "Hair_Front_Bangs", System.StringComparison.Ordinal);
-                bool isDefaultTwinTails = string.Equals(sp.m_comment, "Hair_TwinTails", System.StringComparison.Ordinal);
-                bool isDefaultRibbons = string.Equals(sp.m_comment, "CowEars_Ribbons_And_CowTail", System.StringComparison.Ordinal);
+                string cmt = sp.m_comment ?? string.Empty;
+                bool isDefaultFrontBangs = string.Equals(cmt, "Hair_Front_Bangs", System.StringComparison.Ordinal);
+                bool isDefaultTwinTails = string.Equals(cmt, "Hair_TwinTails", System.StringComparison.Ordinal);
+                bool isDefaultRibbons = string.Equals(cmt, "CowEars_Ribbons_And_CowTail", System.StringComparison.Ordinal);
 
                 var list = new List<VRMSpringBoneColliderGroup>();
                 if (orig != null)
@@ -206,11 +149,28 @@ namespace VRGame.SoftBody
                         if (orig[i] != null) list.Add(orig[i]);
                 }
 
+                // Helper to filter out torso/arm/hand colliders for Supine long hair chains so hair resting on the pillow
+                // behind her head is never violently flung sideways by supine shoulder/chest/arm collider spheres!
+                List<VRMSpringBoneColliderGroup> FilterHeadAndFloorOnly(List<VRMSpringBoneColliderGroup> src, VRMSpringBoneColliderGroup floorCg)
+                {
+                    var filtered = new List<VRMSpringBoneColliderGroup>(4);
+                    for (int i = 0; i < src.Count; i++)
+                    {
+                        var cg = src[i];
+                        if (cg == null) continue;
+                        string gn = cg.gameObject.name;
+                        if (gn.IndexOf("Head", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                            filtered.Add(cg);
+                    }
+                    if (floorCg != null) filtered.Add(floorCg);
+                    return filtered;
+                }
+
                 if (isDefaultFrontBangs)
                 {
                     // Separate center front bangs (Front hair.001) from side locks (Front hair3_L/R.001):
-                    //  - Center bangs stay stiff on the forehead (zero head penetration!)
-                    //  - Side locks drape naturally downward onto the bed-top collider (zero bed penetration, zero floating!)
+                    //  - Center bangs stay firm on the forehead (zero skull clipping, zero tangling!)
+                    //  - Side locks drape cleanly with groomed stiffness & high drag toward the pillow/bed.
                     var centerRoots = new List<Transform>(2);
                     var sideRoots = new List<Transform>(2);
                     if (sp.RootBones != null)
@@ -227,25 +187,25 @@ namespace VRGame.SoftBody
                     }
 
                     sp.RootBones = centerRoots;
-                    sp.ColliderGroups = list.ToArray();
-                    sp.m_stiffnessForce = Mathf.Max(sp.m_stiffnessForce, 1.65f);
-                    sp.m_gravityPower = 0.04f;
-                    sp.m_gravityDir = defaultFrontGravityDir;
+                    sp.ColliderGroups = FilterHeadAndFloorOnly(list, null).ToArray();
+                    sp.m_stiffnessForce = Mathf.Max(sp.m_stiffnessForce, 1.75f);
+                    sp.m_dragForce = Mathf.Max(sp.m_dragForce, 0.65f);
+                    sp.m_gravityPower = 0.03f;
+                    sp.m_gravityDir = supineFrontGravityDir;
                     sp.Setup(force: true);
 
                     if (sideRoots.Count > 0)
                     {
                         var sideSp = sp.gameObject.AddComponent<VRMSpringBone>();
                         sideSp.m_comment = "Supine_DefaultSideHair_Temp";
-                        sideSp.m_stiffnessForce = 0.55f;
-                        sideSp.m_dragForce = 0.28f;
-                        sideSp.m_gravityPower = 0.60f;
-                        sideSp.m_gravityDir = defaultSideGravityDir;
-                        sideSp.m_hitRadius = 0.008f; // Matches HairCollider_Head rest clearance (no cheek/forehead ejection!)
+                        sideSp.m_stiffnessForce = 1.05f;
+                        sideSp.m_dragForce = 0.78f;
+                        sideSp.m_gravityPower = 0.20f;
+                        sideSp.m_gravityDir = supineSideGravityDir;
+                        sideSp.m_hitRadius = 0.008f;
                         sideSp.m_updateType = sp.m_updateType;
                         sideSp.RootBones = sideRoots;
-                        var sideCols = new List<VRMSpringBoneColliderGroup>(list) { cgDefaultSideBedTop };
-                        sideSp.ColliderGroups = sideCols.ToArray();
+                        sideSp.ColliderGroups = FilterHeadAndFloorOnly(list, cgFloor).ToArray();
                         sideSp.Setup(force: true);
                         handle.TempDefaultSideSpring = sideSp;
                     }
@@ -254,38 +214,83 @@ namespace VRGame.SoftBody
 
                 if (isDefaultTwinTails)
                 {
-                    list.Add(cgDefaultBedTop);
-                    sp.ColliderGroups = list.ToArray();
-                    sp.m_stiffnessForce = 0.35f;
-                    sp.m_gravityPower = 0.62f;
-                    sp.m_gravityDir = defaultTwinTailGravityDir;
-                    sp.m_hitRadius = 0.030f;
+                    sp.ColliderGroups = FilterHeadAndFloorOnly(list, cgFloor).ToArray();
+                    sp.m_stiffnessForce = 0.85f;
+                    sp.m_dragForce = 0.78f;
+                    sp.m_gravityPower = 0.28f;
+                    sp.m_gravityDir = supineBackGravityDir;
+                    sp.m_hitRadius = 0.014f;
                     sp.Setup(force: true);
                     continue;
                 }
 
                 if (isDefaultRibbons)
                 {
-                    list.Add(cgDefaultBedTop);
+                    list.Add(cgFloor);
                     sp.ColliderGroups = list.ToArray();
+                    sp.m_stiffnessForce = Mathf.Max(sp.m_stiffnessForce, 0.90f);
+                    sp.m_dragForce = Mathf.Max(sp.m_dragForce, 0.75f);
+                    sp.m_gravityPower = 0.16f;
+                    sp.m_gravityDir = supineBackGravityDir;
+                    sp.m_hitRadius = 0.012f;
                     sp.Setup(force: true);
                     continue;
                 }
 
-                list.Add(cgFloor);
-                sp.ColliderGroups = list.ToArray();
+                bool isFrontOrTop =
+                    cmt.IndexOf("Front", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    cmt.IndexOf("TopSub", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    cmt.IndexOf("Ahoge", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    cmt.IndexOf("SideSub", System.StringComparison.OrdinalIgnoreCase) >= 0;
+
+                if (isFrontOrTop)
+                {
+                    // Keep bangs / ahoge / ribbons groomed & firm on forehead (Head collider only, NO body/floor collisions!)
+                    sp.ColliderGroups = FilterHeadAndFloorOnly(list, null).ToArray();
+                    sp.m_stiffnessForce = Mathf.Max(sp.m_stiffnessForce, 1.65f);
+                    sp.m_dragForce = Mathf.Max(sp.m_dragForce, 0.68f);
+                    sp.m_gravityPower = Mathf.Min(sp.m_gravityPower, 0.03f);
+                    sp.m_gravityDir = supineFrontGravityDir;
+                    if (sp.isActiveAndEnabled) sp.Setup(force: true);
+                    continue;
+                }
+
+                bool isKirihaSide =
+                    cmt.IndexOf("Side", System.StringComparison.OrdinalIgnoreCase) >= 0 &&
+                    cmt.IndexOf("Back", System.StringComparison.OrdinalIgnoreCase) < 0 &&
+                    cmt.IndexOf("Tail", System.StringComparison.OrdinalIgnoreCase) < 0;
 
                 bool isHairChain =
-                    (!string.IsNullOrEmpty(sp.m_comment) && sp.m_comment.IndexOf("Hair", System.StringComparison.OrdinalIgnoreCase) >= 0) ||
+                    cmt.IndexOf("Hair", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    cmt.IndexOf("Kiriha", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
                     sp.gameObject.name.IndexOf("Kiriha", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
                     sp.gameObject.name.IndexOf("Hair", System.StringComparison.OrdinalIgnoreCase) >= 0;
                 if (isHairChain)
                 {
-                    if (sp.m_stiffnessForce > maxHairStiffness)
-                        sp.m_stiffnessForce = maxHairStiffness;
-                    if (sp.m_gravityPower < minHairGravity)
-                        sp.m_gravityPower = minHairGravity;
-                    sp.m_gravityDir = supineGravityDir;
+                    // Head + Floor colliders ONLY in Supine so chest/shoulder/overhead-arm colliders never shred or fling hair!
+                    sp.ColliderGroups = FilterHeadAndFloorOnly(list, cgFloor).ToArray();
+                    if (isKirihaSide)
+                    {
+                        sp.m_stiffnessForce = Mathf.Max(sp.m_stiffnessForce, 1.05f);
+                        sp.m_dragForce = Mathf.Max(sp.m_dragForce, 0.78f);
+                        sp.m_gravityPower = 0.22f;
+                        sp.m_gravityDir = supineSideGravityDir;
+                        sp.m_hitRadius = Mathf.Min(sp.m_hitRadius, 0.010f);
+                    }
+                    else
+                    {
+                        sp.m_stiffnessForce = Mathf.Max(sp.m_stiffnessForce, 0.90f);
+                        sp.m_dragForce = Mathf.Max(sp.m_dragForce, 0.78f);
+                        sp.m_gravityPower = 0.28f;
+                        sp.m_gravityDir = supineBackGravityDir;
+                        sp.m_hitRadius = Mathf.Min(sp.m_hitRadius, 0.012f);
+                    }
+                    if (sp.isActiveAndEnabled) sp.Setup(force: true);
+                }
+                else
+                {
+                    list.Add(cgFloor);
+                    sp.ColliderGroups = list.ToArray();
                 }
             }
 
@@ -293,13 +298,19 @@ namespace VRGame.SoftBody
                 lateDriver.RefreshSpringChains(forceSetup: true);
 
             handle.FloorColliderGo = floorGo;
-            handle.DefaultHairBedColliderGo = defaultBedGo;
+            handle.DefaultHairBedColliderGo = null;
             _activeGuardCount++;
             return handle;
         }
 
         public static void Detach(Handle handle)
         {
+            if (handle.CharacterRoot != null)
+            {
+                var preDriver = handle.CharacterRoot.GetComponentInChildren<VrmSpringBoneLateDriver>(true);
+                if (preDriver != null)
+                    preDriver.RestoreChainRestRotations();
+            }
             if (handle.TempDefaultSideSpring != null)
             {
                 if (Application.isPlaying)

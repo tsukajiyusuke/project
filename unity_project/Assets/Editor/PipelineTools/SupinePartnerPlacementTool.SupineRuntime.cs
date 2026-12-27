@@ -608,21 +608,32 @@ namespace VRGame.Editor.PipelineTools
                                 sb.StepSoftBody(stepDt);
                                 gpz.ApplyGPZContactsToRenderer();
                             }
-                            var smoothLiftL = (float[])rawLiftL.Clone();
-                            var smoothLiftR = (float[])rawLiftR.Clone();
-                            for (int spPass = 0; spPass < 2; spPass++)
+                            // Smooth 3D outward lift vectors periodically (both direction AND magnitude) so hand/elbow
+                            // trajectories stay silky C1 smooth with zero 1-frame skin-normal flips!
+                            var smoothVecL = new Vector3[nIntervals];
+                            var smoothVecR = new Vector3[nIntervals];
+                            for (int i = 0; i < nIntervals; i++)
                             {
-                                var nxtL = new float[nIntervals];
-                                var nxtR = new float[nIntervals];
+                                smoothVecL[i] = outDirL[i] * rawLiftL[i];
+                                smoothVecR[i] = outDirR[i] * rawLiftR[i];
+                            }
+                            for (int spPass = 0; spPass < 3; spPass++)
+                            {
+                                var nxtVL = new Vector3[nIntervals];
+                                var nxtVR = new Vector3[nIntervals];
                                 for (int i = 0; i < nIntervals; i++)
                                 {
                                     int im = (i - 1 + nIntervals) % nIntervals;
                                     int ip = (i + 1) % nIntervals;
-                                    nxtL[i] = Mathf.Max(smoothLiftL[i], 0.25f * smoothLiftL[im] + 0.50f * smoothLiftL[i] + 0.25f * smoothLiftL[ip]);
-                                    nxtR[i] = Mathf.Max(smoothLiftR[i], 0.25f * smoothLiftR[im] + 0.50f * smoothLiftR[i] + 0.25f * smoothLiftR[ip]);
+                                    Vector3 avgL = 0.25f * smoothVecL[im] + 0.50f * smoothVecL[i] + 0.25f * smoothVecL[ip];
+                                    Vector3 avgR = 0.25f * smoothVecR[im] + 0.50f * smoothVecR[i] + 0.25f * smoothVecR[ip];
+                                    float reqL = Mathf.Max(rawLiftL[i], avgL.magnitude);
+                                    float reqR = Mathf.Max(rawLiftR[i], avgR.magnitude);
+                                    nxtVL[i] = avgL.sqrMagnitude > 1e-8f ? avgL.normalized * reqL : smoothVecL[i];
+                                    nxtVR[i] = avgR.sqrMagnitude > 1e-8f ? avgR.normalized * reqR : smoothVecR[i];
                                 }
-                                smoothLiftL = nxtL;
-                                smoothLiftR = nxtR;
+                                smoothVecL = nxtVL;
+                                smoothVecR = nxtVR;
                             }
 
                             var pBones = CachePartnerFullBones(solver.PartnerAnimator);
@@ -639,6 +650,8 @@ namespace VRGame.Editor.PipelineTools
                             float minM2PlugSternumClrMm = 999f;
                             float minCycleHandSdMm = 999f;
 
+                            Quaternion bakeBaseLSh = pLSh != null ? pLSh.localRotation : Quaternion.identity;
+                            Quaternion bakeBaseRSh = pRSh != null ? pRSh.localRotation : Quaternion.identity;
                             for (int ki = 0; ki < nIntervals; ki++)
                             {
                                 float curPh = anim.GetCurrentAnimatorStateInfo(0).normalizedTime;
@@ -656,9 +669,12 @@ namespace VRGame.Editor.PipelineTools
                                 solver.SolveSpineLockHeadWorld(lockedHeadPosW, lockedHeadRotW, out float hPosErrMm, out float hRotErrDeg);
                                 if (hPosErrMm > maxHeadPosErrMm) maxHeadPosErrMm = hPosErrMm;
                                 if (hRotErrDeg > maxHeadRotErrDeg) maxHeadRotErrDeg = hRotErrDeg;
+                                // Reset shoulder clavicle rotations before each stateless frame solve
+                                if (pLSh != null) pLSh.localRotation = bakeBaseLSh;
+                                if (pRSh != null) pRSh.localRotation = bakeBaseRSh;
                                 var gDiag = solver.ApplyBreastLockedHandPose(
                                     sb, handLockSnap, fPlugBase, fPlugBase + plugAxisW * plugLen, plugRad, grabCfg,
-                                    outDirL[ki] * smoothLiftL[ki], outDirR[ki] * smoothLiftR[ki]);
+                                    smoothVecL[ki], smoothVecR[ki]);
                                 if (ki % 4 == 0)
                                 {
                                     solver.MeasureSkinnedHandsMinSignedDist(charGo, sb, millBodySmr, handLockSnap.IsPartnerLeftOnMilltinaLeft, out float cycLSdM, out float cycRSdM, out _, out _);

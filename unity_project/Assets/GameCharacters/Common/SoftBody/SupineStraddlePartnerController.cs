@@ -415,6 +415,76 @@ namespace VRGame.SoftBody
             return null;
         }
 
+        /// <summary>
+        /// Computes Variant 1 (v0, Cow100)'s exact canonical partner Head bone world position in Supine
+        /// via direct FK along the 6-bone spine chain (Hips..Head) so Variant 2 &amp; Variant 3 initial camera
+        /// orientation matches Variant 1 identically (0.00 deg pitch/yaw discrepancy!).
+        /// </summary>
+        public bool TryGetVariant0HeadWorldPos(out Vector3 headWorldPos)
+        {
+            headWorldPos = Vector3.zero;
+            if (!SupineStraddleActive || _boundSharedRig == null || _boundSharedRig.partnerInstance == null)
+                return false;
+
+            if (ResolveVariantIndex() == 0 && _boundSharedRig.bones[5] != null)
+            {
+                headWorldPos = _boundSharedRig.bones[5].position;
+                return true;
+            }
+
+            var cal0 = FindCalibration(0, 0);
+            if (cal0 == null || cal0.frames == null || cal0.frames.Length == 0 || _boundSharedRig.bones[0] == null || _boundSharedRig.bones[5] == null)
+                return false;
+
+            var fr0 = cal0.frames[0];
+            if (fr0.boneLocalRots == null || fr0.boneLocalRots.Length < 6)
+                return false;
+
+            Transform partnerRoot = _boundSharedRig.partnerInstance.transform;
+            Vector3 v0RootPosW = transform.position + transform.rotation * fr0.partnerRootLocalPos;
+            Quaternion v0RootRotW = transform.rotation * fr0.partnerRootLocalRot;
+            Matrix4x4 m = Matrix4x4.TRS(v0RootPosW, v0RootRotW, cal0.partnerRootLocalScale);
+
+            // Walk any intermediate transforms between partnerRoot and Hips (e.g. Armature)
+            var preChain = new List<Transform>(4);
+            Transform p = _boundSharedRig.bones[0].parent;
+            while (p != null && p != partnerRoot)
+            {
+                preChain.Add(p);
+                p = p.parent;
+            }
+            for (int i = preChain.Count - 1; i >= 0; i--)
+                m *= Matrix4x4.TRS(preChain[i].localPosition, preChain[i].localRotation, preChain[i].localScale);
+
+            // Walk Hips(0) -> Spine(1) -> Chest(2) -> UpperChest(3) -> Neck(4) -> Head(5)
+            // (handling any optional missing UpperChest by traversing exact Transform parents)
+            var rotByTf = new Dictionary<Transform, Quaternion>(6);
+            for (int bi = 0; bi <= 5; bi++)
+            {
+                if (_boundSharedRig.bones[bi] != null)
+                    rotByTf[_boundSharedRig.bones[bi]] = fr0.boneLocalRots[bi];
+            }
+
+            var headChain = new List<Transform>(8);
+            Transform cur = _boundSharedRig.bones[5];
+            while (cur != null && cur != _boundSharedRig.bones[0])
+            {
+                headChain.Add(cur);
+                cur = cur.parent;
+            }
+            Transform hipsT = _boundSharedRig.bones[0];
+            m *= Matrix4x4.TRS(fr0.hipsLocalPos, fr0.boneLocalRots[0], hipsT.localScale);
+            for (int i = headChain.Count - 1; i >= 0; i--)
+            {
+                Transform bt = headChain[i];
+                Quaternion r = rotByTf.TryGetValue(bt, out Quaternion ov) ? ov : bt.localRotation;
+                m *= Matrix4x4.TRS(bt.localPosition, r, bt.localScale);
+            }
+
+            headWorldPos = m.MultiplyPoint3x4(Vector3.zero);
+            return true;
+        }
+
         private void LateUpdate()
         {
             StepPreSoftBody();

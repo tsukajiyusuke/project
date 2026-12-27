@@ -318,6 +318,27 @@ namespace VRGame.UI
                 Vector3 chestLookW = chestW + Vector3.up * 0.04f;
                 Vector3 headLookW = headW + Vector3.up * 0.04f;
                 lookTargetW = Vector3.Lerp(chestLookW, headLookW, supineLookChestToHeadBlend);
+
+                // Match initial Supine camera orientation (pitch/yaw) across ALL 3 body variants strictly to Variant 1 (v0):
+                // Variant 3 (PlusXL) seats the partner slightly farther back (+4.7cm Z) to clear larger breasts, which
+                // would otherwise flatten the initial look-down angle by ~4.4 deg vs Variant 1. Use Variant 1's canonical
+                // head anchor offset for computing the gaze direction while keeping eyePosW safely inside the active partner head!
+                Vector3 dirEyeAnchorW = eyePosW;
+                if (targetCharacter != null && _supineCtrl != null && _supineCtrl.TryGetVariant0HeadWorldPos(out Vector3 v0HeadW))
+                {
+                    dirEyeAnchorW = v0HeadW
+                        + Vector3.up * supineHeadUpOffsetMeters
+                        + partnerForwardXZ * supineHeadForwardOffsetMeters;
+                }
+                Vector3 v0Dir = lookTargetW - dirEyeAnchorW;
+                float v0Fwd = Vector3.Dot(v0Dir, partnerForwardXZ);
+                if (v0Fwd < 0.04f)
+                    v0Dir += partnerForwardXZ * (0.04f - v0Fwd);
+                if (v0Dir.sqrMagnitude > 1e-5f)
+                {
+                    float dist = Mathf.Max(0.25f, (lookTargetW - eyePosW).magnitude);
+                    lookTargetW = eyePosW + v0Dir.normalized * dist;
+                }
             }
             else
             {

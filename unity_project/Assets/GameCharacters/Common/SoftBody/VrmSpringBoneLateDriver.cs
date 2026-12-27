@@ -45,6 +45,7 @@ namespace VRGame.SoftBody
             public bool isDefaultTwinTails;
             public bool postureOverrideActive;
             public Transform[] chainBones;
+            public Quaternion[] restLocalRots;
             public Quaternion[] prevLocalRots;
             public Quaternion[] currLocalRots;
             public bool hasSnapshots;
@@ -74,6 +75,12 @@ namespace VRGame.SoftBody
         public float LastKinematicsPosDeltaMm { get; private set; }
         public float LastKinematicsRotDeltaDeg { get; private set; }
         public bool LastAnimatorPaused { get; private set; }
+        /// <summary>
+        /// When true (set by MotionTransitionPoseBlender during same-scene blends), StepDriver steps only
+        /// breast SoftBody proxies at [11800] and defers non-breast hair stepping to StepHairPostBlend()
+        /// after MotionTransitionPoseBlender [12550] blends Head/Chest/Arms so hair never whips or flickers!
+        /// </summary>
+        public bool DeferHairStepToPostBlend { get; set; }
 
         private void OnEnable()
         {
@@ -126,6 +133,26 @@ namespace VRGame.SoftBody
                 }
             }
 
+            if (DeferHairStepToPostBlend)
+                return;
+
+            StepHairInternal(dt, step);
+        }
+
+        /// <summary>
+        /// Steps non-breast hair VRMSpringBones strictly AFTER MotionTransitionPoseBlender [12550] finishes
+        /// smoothly blending Milltina's Head/Chest/Arms so hair sees smooth motion with zero 1-frame flicker.
+        /// </summary>
+        public void StepHairPostBlend(float rawDeltaTime)
+        {
+            if (!_captured || _springs.Count == 0) return;
+            float dt = Mathf.Clamp(rawDeltaTime, 0f, 0.05f);
+            float step = Mathf.Clamp(fixedStepSec, 1f / 120f, 1f / 30f);
+            StepHairInternal(dt, step);
+        }
+
+        private void StepHairInternal(float dt, float step)
+        {
             // 2b. Step non-breast hair UniVRM Verlet ONLY at exact constant fixedStepSec (eliminates variable-dt energy pumping!)
             _accumulatorSec += dt;
             int subSteps = 0;
@@ -207,7 +234,12 @@ namespace VRGame.SoftBody
                     continue;
                 }
 
-                ms.component.m_dragForce = Mathf.Lerp(ms.originalDrag, 0.94f, StationaryBlend01);
+                // Preserve SupineSpringBoneFloorGuard's elevated drag (>= 0.65) in Supine so high-damping bed drape
+                // is never overwritten back down to standing drag (e.g. 0.14 on Default TwinTails)!
+                float baseDrag = SupineSpringBoneFloorGuard.IsActive
+                    ? Mathf.Max(ms.originalDrag, ms.component.m_dragForce)
+                    : ms.originalDrag;
+                ms.component.m_dragForce = Mathf.Lerp(baseDrag, 0.94f, StationaryBlend01);
                 ms.component.ManualUpdate(step);
 
                 for (int bi = 0; bi < bones.Length; bi++)
@@ -304,11 +336,14 @@ namespace VRGame.SoftBody
                     // Instant wake-up the moment any motion resumes!
                     _stationaryElapsedSec = 0f;
                     StationaryBlend01 = 0f;
-                    for (int i = 0; i < _springs.Count; i++)
+                    if (!SupineSpringBoneFloorGuard.IsActive)
                     {
-                        ManagedSpring ms = _springs[i];
-                        if (!ms.isBreastProxy && ms.component != null)
-                            ms.component.m_dragForce = ms.originalDrag;
+                        for (int i = 0; i < _springs.Count; i++)
+                        {
+                            ManagedSpring ms = _springs[i];
+                            if (!ms.isBreastProxy && ms.component != null)
+                                ms.component.m_dragForce = ms.originalDrag;
+                        }
                     }
                 }
             }
@@ -369,15 +404,15 @@ namespace VRGame.SoftBody
             if (backDir.sqrMagnitude < 1e-4f) backDir = Vector3.back;
             backDir.Normalize();
 
-            // Precompute posture-specific backward-draping gravity vectors so hair rests naturally behind
-            // Milltina's shoulders/back and stays clear of moving arms in Kneel/Kneel B/Lap/AllFours.
+            // Precompute posture-specific backward-draping gravity vectors for Kiriha long hair so it rests naturally
+            // behind Milltina's shoulders/back. Default Milltina TwinTails stay naturally vertical (0 deg backward push
+            // in upright Lap/Kneel, and only a subtle 7 deg drape in AllFours so it never flies excessively backward!).
             Vector3 afBackGrav = (backDir * 0.80f + Vector3.down * 0.60f).normalized;
             Vector3 afSideGrav = (backDir * 0.62f + Vector3.down * 0.785f).normalized;
-            Vector3 afTwinGrav = (backDir * 0.65f + Vector3.down * 0.76f).normalized;
+            Vector3 afTwinGrav = (backDir * 0.12f + Vector3.down * 0.993f).normalized;
 
             Vector3 upBackGrav = (backDir * 0.72f + Vector3.down * 0.694f).normalized;
             Vector3 upSideGrav = (backDir * 0.68f + Vector3.down * 0.733f).normalized;
-            Vector3 upTwinGrav = (backDir * 0.48f + Vector3.down * 0.877f).normalized;
 
             for (int i = 0; i < _springs.Count; i++)
             {
@@ -400,11 +435,11 @@ namespace VRGame.SoftBody
                         ms.component.m_gravityPower = Mathf.Max(ms.originalGravityPower, 0.52f);
                         ms.component.m_stiffnessForce = ms.originalStiffness;
                     }
-                    else // Default Hair_TwinTails
+                    else // Default Hair_TwinTails: gentle downward hang without excessive backward push
                     {
                         ms.component.m_gravityDir = afTwinGrav;
-                        ms.component.m_gravityPower = Mathf.Max(ms.originalGravityPower, 0.45f);
-                        ms.component.m_stiffnessForce = ms.originalStiffness;
+                        ms.component.m_gravityPower = Mathf.Max(ms.originalGravityPower, 0.58f);
+                        ms.component.m_stiffnessForce = Mathf.Min(ms.originalStiffness, 0.30f);
                     }
                 }
                 else
@@ -421,11 +456,11 @@ namespace VRGame.SoftBody
                         ms.component.m_gravityPower = Mathf.Max(ms.originalGravityPower, 0.62f);
                         ms.component.m_stiffnessForce = ms.originalStiffness;
                     }
-                    else // Default Hair_TwinTails
+                    else // Default Hair_TwinTails: straight-down gravity strong enough to overcome tilted-head T-pose stiffness in Kneel/Lap (no 48 deg backward stick-out!)
                     {
-                        ms.component.m_gravityDir = upTwinGrav;
-                        ms.component.m_gravityPower = Mathf.Max(ms.originalGravityPower, 0.42f);
-                        ms.component.m_stiffnessForce = ms.originalStiffness;
+                        ms.component.m_gravityDir = Vector3.down;
+                        ms.component.m_gravityPower = Mathf.Max(ms.originalGravityPower, 0.68f);
+                        ms.component.m_stiffnessForce = Mathf.Min(ms.originalStiffness, 0.24f);
                     }
                 }
             }
@@ -436,6 +471,27 @@ namespace VRGame.SoftBody
         /// overridden by posture-specific gravity rules. Call before SupineSpringBoneFloorGuard.Attach
         /// snapshots SavedSpringParams so non-Supine overrides are never captured as original values.
         /// </summary>
+        /// <summary>
+        /// Restores every non-breast hair chain bone's localRotation back to its clean prefab rest rotation
+        /// captured on initial startup so SupineSpringBoneFloorGuard Attach/Detach never calls Setup(force:true)
+        /// on bent/gravity-dragged hair bones!
+        /// </summary>
+        public void RestoreChainRestRotations()
+        {
+            if (!_captured) return;
+            for (int i = 0; i < _springs.Count; i++)
+            {
+                ManagedSpring ms = _springs[i];
+                if (ms == null || ms.isBreastProxy || ms.chainBones == null || ms.restLocalRots == null) continue;
+                int n = Mathf.Min(ms.chainBones.Length, ms.restLocalRots.Length);
+                for (int bi = 0; bi < n; bi++)
+                {
+                    if (ms.chainBones[bi] != null)
+                        ms.chainBones[bi].localRotation = ms.restLocalRots[bi];
+                }
+            }
+        }
+
         public void RestorePostureHairOverrides()
         {
             if (!_captured) return;
@@ -487,6 +543,10 @@ namespace VRGame.SoftBody
                 bool isDefaultTwinTails = !isBreast && !isKiriha &&
                     cmt.IndexOf("Hair_TwinTails", System.StringComparison.OrdinalIgnoreCase) >= 0;
 
+                var restRots = new Quaternion[boneList.Count];
+                for (int bi = 0; bi < boneList.Count; bi++)
+                    restRots[bi] = boneList[bi] != null ? boneList[bi].localRotation : Quaternion.identity;
+
                 var ms = new ManagedSpring
                 {
                     component = sp,
@@ -500,6 +560,7 @@ namespace VRGame.SoftBody
                     isKirihaSide = isKirihaSide,
                     isDefaultTwinTails = isDefaultTwinTails,
                     chainBones = boneList.ToArray(),
+                    restLocalRots = restRots,
                     prevLocalRots = new Quaternion[boneList.Count],
                     currLocalRots = new Quaternion[boneList.Count],
                     hasSnapshots = false
@@ -551,14 +612,19 @@ namespace VRGame.SoftBody
             if (!_captured)
                 CaptureAndSwitchToManual(forceSetup: true);
 
+            RestoreChainRestRotations();
+
             for (int i = 0; i < _springs.Count; i++)
             {
                 ManagedSpring ms = _springs[i];
                 if (ms == null || ms.isBreastProxy || ms.component == null) continue;
                 ms.hasSnapshots = false;
-                ms.component.m_dragForce = ms.originalDrag;
+                if (!SupineSpringBoneFloorGuard.IsActive)
+                    ms.component.m_dragForce = ms.originalDrag;
                 if (ms.component.isActiveAndEnabled)
                 {
+                    // Setup(force: false) preserves the clean prefab m_initialLocalRotationMap while initializing any
+                    // newly activated hairstyle; ReinitializeRotation() resets world-space Verlet tails to the live Head!
                     ms.component.Setup(force: false);
                     ms.component.ExternalForce = Vector3.zero;
                     ms.component.ReinitializeRotation();
@@ -581,11 +647,21 @@ namespace VRGame.SoftBody
                 return;
 
             var prevByComp = new Dictionary<VRMSpringBone, ManagedSpring>(_springs.Count);
+            var restRotByBone = new Dictionary<Transform, Quaternion>(128);
             for (int i = 0; i < _springs.Count; i++)
             {
                 ManagedSpring ms = _springs[i];
                 if (ms != null && ms.component != null)
                     prevByComp[ms.component] = ms;
+                if (ms != null && ms.chainBones != null && ms.restLocalRots != null)
+                {
+                    int rn = Mathf.Min(ms.chainBones.Length, ms.restLocalRots.Length);
+                    for (int bi = 0; bi < rn; bi++)
+                    {
+                        if (ms.chainBones[bi] != null && !restRotByBone.ContainsKey(ms.chainBones[bi]))
+                            restRotByBone[ms.chainBones[bi]] = ms.restLocalRots[bi];
+                    }
+                }
             }
 
             _springs.Clear();
@@ -621,11 +697,22 @@ namespace VRGame.SoftBody
                 bool isDefaultTwinTails = !isBreast && !isKiriha &&
                     cmt.IndexOf("Hair_TwinTails", System.StringComparison.OrdinalIgnoreCase) >= 0;
 
+                var newRestRots = new Quaternion[boneList.Count];
+                for (int bi = 0; bi < boneList.Count; bi++)
+                {
+                    Transform bt = boneList[bi];
+                    if (bt != null && restRotByBone.TryGetValue(bt, out Quaternion rr))
+                        newRestRots[bi] = rr;
+                    else
+                        newRestRots[bi] = bt != null ? bt.localRotation : Quaternion.identity;
+                }
+
                 ManagedSpring ms;
                 if (prevByComp.TryGetValue(sp, out ManagedSpring existing))
                 {
                     ms = existing;
                     ms.chainBones = boneList.ToArray();
+                    ms.restLocalRots = newRestRots;
                     ms.prevLocalRots = new Quaternion[boneList.Count];
                     ms.currLocalRots = new Quaternion[boneList.Count];
                     ms.hasSnapshots = false;
@@ -645,6 +732,7 @@ namespace VRGame.SoftBody
                         isKirihaSide = isKirihaSide,
                         isDefaultTwinTails = isDefaultTwinTails,
                         chainBones = boneList.ToArray(),
+                        restLocalRots = newRestRots,
                         prevLocalRots = new Quaternion[boneList.Count],
                         currLocalRots = new Quaternion[boneList.Count],
                         hasSnapshots = false

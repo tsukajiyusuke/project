@@ -897,31 +897,84 @@ namespace VRGame.SoftBody
             Vector3 E0 = S + u * (l1 * cosA) + v0 * (l1 * sinA);
             float clr0 = EvaluateArmOwnLegClearanceMeters(isLeft, S, E0, W);
             const float targetClr = 0.030f; // >= +30mm capsule clearance guarantees zero skin penetration
-            if (clr0 >= targetClr && (E0.x * sideSign) >= (S.x * sideSign + 0.02f))
+            float minOutX = S.x * sideSign + 0.02f;
+            if (clr0 >= targetClr && (E0.x * sideSign) >= minOutX)
                 return E0;
 
-            Vector3 bestE = E0;
-            float bestScore = float.NegativeInfinity;
-            for (int i = -36; i <= 36; i++)
+            // Continuous minimum-deviation swivel solver: walks outward symmetrically from 0 deg in 1-deg steps
+            // (with 0.1-deg binary refinement at the exact feasibility boundary) so swivel angle transitions
+            // smoothly from 0 deg -> 0.2 deg -> 1 deg -> ... with ZERO discontinuous 12..15 deg elbow jumps!
+            Vector3 EvalElbowAtDeg(float deg)
             {
-                float angRad = (i * 5f) * Mathf.Deg2Rad; // full 360-deg swivel search
-                Vector3 v = (Mathf.Cos(angRad) * v0 + Mathf.Sin(angRad) * v1).normalized;
-                Vector3 E = S + u * (l1 * cosA) + v * (l1 * sinA);
+                float rad = deg * Mathf.Deg2Rad;
+                Vector3 v = (Mathf.Cos(rad) * v0 + Mathf.Sin(rad) * v1).normalized;
+                return S + u * (l1 * cosA) + v * (l1 * sinA);
+            }
+
+            bool IsFeasible(float deg, out Vector3 E, out float clr)
+            {
+                E = EvalElbowAtDeg(deg);
+                clr = EvaluateArmOwnLegClearanceMeters(isLeft, S, E, W);
+                return clr >= targetClr && (E.x * sideSign) >= minOutX;
+            }
+
+            // Expand outward from 0 deg in small 1-deg increments to find the strictly closest feasible swivel angle
+            for (int step = 1; step <= 120; step++)
+            {
+                float dPlus = step;
+                float dMinus = -step;
+                bool okPlus = IsFeasible(dPlus, out Vector3 ePlus, out float cPlus);
+                bool okMinus = IsFeasible(dMinus, out Vector3 eMinus, out float cMinus);
+                if (okPlus || okMinus)
+                {
+                    float chosenSign;
+                    if (okPlus && okMinus)
+                    {
+                        // Prefer whichever direction opens the armpit more cleanly
+                        chosenSign = (ePlus.x * sideSign >= eMinus.x * sideSign) ? 1f : -1f;
+                    }
+                    else
+                    {
+                        chosenSign = okPlus ? 1f : -1f;
+                    }
+
+                    // Binary-refine between (step - 1) and step to 0.1-deg precision for C1 frame-to-frame smoothness
+                    float lo = (step - 1) * chosenSign;
+                    float hi = step * chosenSign;
+                    Vector3 bestE = okPlus && chosenSign > 0f ? ePlus : eMinus;
+                    for (int it = 0; it < 4; it++)
+                    {
+                        float mid = 0.5f * (lo + hi);
+                        if (IsFeasible(mid, out Vector3 eMid, out _))
+                        {
+                            bestE = eMid;
+                            hi = mid;
+                        }
+                        else
+                        {
+                            lo = mid;
+                        }
+                    }
+                    return bestE;
+                }
+            }
+
+            // Fallback if no angle reaches full targetClr: pick highest clearance with gentle deviation tie-breaker
+            Vector3 fallbackE = E0;
+            float bestScore = float.NegativeInfinity;
+            for (int deg = -180; deg <= 180; deg += 2)
+            {
+                Vector3 E = EvalElbowAtDeg(deg);
                 float clr = EvaluateArmOwnLegClearanceMeters(isLeft, S, E, W);
-                // Strongly reward open armpits (E outward +sideSign X, away from torso & thighs)
-                float outwardBonus = Mathf.Clamp((E.x * sideSign - S.x * sideSign), -0.25f, 0.25f) * 0.45f;
-                float upBonus = Mathf.Clamp(E.y - 0.20f, -0.3f, 0.4f) * 0.15f;
-                float devPenalty = Mathf.Abs(angRad) * 0.015f;
-                float penPenalty = clr < targetClr ? (clr - targetClr) * 12.0f : 0f;
-                float inwardPenalty = (E.x * sideSign < S.x * sideSign) ? -0.60f : 0f;
-                float score = Mathf.Min(clr, targetClr + 0.03f) + penPenalty + outwardBonus + upBonus + inwardPenalty - devPenalty;
+                float inwardPen = (E.x * sideSign < minOutX) ? (E.x * sideSign - minOutX) * 4.0f : 0f;
+                float score = clr + inwardPen - Mathf.Abs(deg) * 0.0001f;
                 if (score > bestScore)
                 {
                     bestScore = score;
-                    bestE = E;
+                    fallbackE = E;
                 }
             }
-            return bestE;
+            return fallbackE;
         }
 
         /// <summary>

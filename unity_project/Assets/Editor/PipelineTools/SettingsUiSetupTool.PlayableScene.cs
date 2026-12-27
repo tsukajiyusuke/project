@@ -2915,6 +2915,318 @@ namespace VRGame.Editor.PipelineTools
             }
         }
 
+        public static void DiagnosePlayablePolishFiveIssuesBatch()
+        {
+            string scenePath = GetArg("-scenePath", DefaultPlayableScenePath);
+            try
+            {
+                EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+                var menuCtrl = UnityEngine.Object.FindFirstObjectByType<SettingsMenuController>(FindObjectsInactive.Include);
+                var stageCtrl = UnityEngine.Object.FindFirstObjectByType<PlayableMapStageController>(FindObjectsInactive.Include);
+                var app = menuCtrl.CharacterAppearance ?? menuCtrl.GetComponent<CharacterAppearanceController>();
+                var eyeCtrl = menuCtrl.EyeViewpoint ?? UnityEngine.Object.FindFirstObjectByType<PartnerEyeViewpointController>(FindObjectsInactive.Include);
+                var blender = UnityEngine.Object.FindFirstObjectByType<MotionTransitionPoseBlender>(FindObjectsInactive.Include);
+                Animator anim = menuCtrl.TargetAnimator;
+                GameObject charGo = anim.gameObject;
+                var handRig = charGo.GetComponent<SelfHandBreastRigController>();
+                var softBody = charGo.GetComponent<SoftBodyBreastController>();
+                var gpz = charGo.GetComponent<GPZOpenXRContactBridge>();
+                var springDriver = charGo.GetComponent<VrmSpringBoneLateDriver>();
+                var seizaCtrl = charGo.GetComponent<SeizaSupinePartnerController>();
+                var forearmCtrl = charGo.GetComponent<ForearmLegGrabPartnerController>();
+                var kneelCtrl = charGo.GetComponent<KneelUprightPartnerController>();
+                var kneel02Ctrl = charGo.GetComponent<Kneel02PartnerController>();
+                var allFoursCtrl = charGo.GetComponent<AllFoursUpperBodyPostureController>();
+                var supineCtrl = charGo.GetComponent<SupineStraddlePartnerController>();
+
+                // 0) Dump prefab baseline VRMSpringBone params BEFORE driver captures
+                var allSps = charGo.GetComponentsInChildren<VRM.VRMSpringBone>(true);
+                foreach (var sp in allSps)
+                {
+                    if (sp == null) continue;
+                    string r0 = (sp.RootBones != null && sp.RootBones.Count > 0 && sp.RootBones[0] != null) ? sp.RootBones[0].name : "none";
+                    Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                        "POLISH_SB_BASE: go={0} cmt='{1}' active={2} roots={3}({4}) stiff={5:F2} drag={6:F2} grav={7:F2} dir=({8:F2},{9:F2},{10:F2}) hitR={11:F3}",
+                        sp.gameObject.name, sp.m_comment, sp.gameObject.activeInHierarchy,
+                        sp.RootBones != null ? sp.RootBones.Count : 0, r0,
+                        sp.m_stiffnessForce, sp.m_dragForce, sp.m_gravityPower,
+                        sp.m_gravityDir.x, sp.m_gravityDir.y, sp.m_gravityDir.z, sp.m_hitRadius));
+                }
+
+                // 4) Inspect Supine M3 (mIdx=2) baked arm frames across Variants 0, 1, 2
+                if (supineCtrl != null && supineCtrl.calibrations != null)
+                {
+                    int[] armIndices = { 14, 15, 16, 17, 18, 19, 20, 21 }; // L/R Shoulder, UpperArm, LowerArm, Hand
+                    for (int v = 0; v < 3; v++)
+                    {
+                        SupineStraddleMotionCalibration cal0 = null, cal2 = null;
+                        foreach (var c in supineCtrl.calibrations)
+                        {
+                            if (c == null || c.variantIndex != v) continue;
+                            if (c.motionIndex == 0) cal0 = c;
+                            if (c.motionIndex == 2) cal2 = c;
+                        }
+                        if (cal0 != null && cal0.frames != null && cal0.frames.Length > 0)
+                        {
+                            var f0 = cal0.frames[0];
+                            Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                                "POLISH_SUPINE_M0[v{0}]: rootPos={1:F4} rootRot={2:F1} scale={3:F3} hips={4:F4} plugBase={5:F4}",
+                                v, f0.partnerRootLocalPos, f0.partnerRootLocalRot.eulerAngles, cal0.partnerRootLocalScale, f0.hipsLocalPos, f0.plugBaseLocal));
+                        }
+                        if (cal2 != null && cal2.frames != null && cal2.frames.Length >= 2)
+                        {
+                            float maxStepDeg = 0f, maxSecondDiffDeg = 0f;
+                            string worstInfo = "";
+                            var perBoneMax = new Dictionary<int, float>();
+                            var frameStepSummary = new System.Text.StringBuilder();
+                            int nF = cal2.frames.Length;
+                            for (int fi = 0; fi < nF - 1; fi++)
+                            {
+                                var a = cal2.frames[fi];
+                                var b = cal2.frames[fi + 1];
+                                float fMax = 0f;
+                                int fBone = -1;
+                                foreach (int bi in armIndices)
+                                {
+                                    if (bi >= a.boneLocalRots.Length || bi >= b.boneLocalRots.Length) continue;
+                                    float ang = Quaternion.Angle(a.boneLocalRots[bi], b.boneLocalRots[bi]);
+                                    if (!perBoneMax.TryGetValue(bi, out float cur) || ang > cur) perBoneMax[bi] = ang;
+                                    if (ang > fMax) { fMax = ang; fBone = bi; }
+                                    if (ang > maxStepDeg) { maxStepDeg = ang; worstInfo = $"f{fi}->{fi + 1} {SupineStraddlePartnerController.FullBoneOrder[bi]}={ang:F2}deg"; }
+                                }
+                                if (fi > 0)
+                                {
+                                    var prev = cal2.frames[fi - 1];
+                                    foreach (int bi in armIndices)
+                                    {
+                                        if (bi >= prev.boneLocalRots.Length || bi >= a.boneLocalRots.Length || bi >= b.boneLocalRots.Length) continue;
+                                        Quaternion d1 = Quaternion.Inverse(prev.boneLocalRots[bi]) * a.boneLocalRots[bi];
+                                        Quaternion d2 = Quaternion.Inverse(a.boneLocalRots[bi]) * b.boneLocalRots[bi];
+                                        float accel = Quaternion.Angle(d1, d2);
+                                        if (accel > maxSecondDiffDeg) maxSecondDiffDeg = accel;
+                                    }
+                                }
+                                frameStepSummary.AppendFormat(CultureInfo.InvariantCulture, "f{0}:{1:F1} ", fi, fMax);
+                            }
+                            var boneStr = new System.Text.StringBuilder();
+                            foreach (int bi in armIndices)
+                            {
+                                perBoneMax.TryGetValue(bi, out float mx);
+                                boneStr.AppendFormat(CultureInfo.InvariantCulture, "{0}={1:F1} ", SupineStraddlePartnerController.FullBoneOrder[bi], mx);
+                            }
+                            Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                                "POLISH_SUPINE_M3_ARMS[v{0}]: frames={1} maxStep={2:F2}deg({3}) maxAccel={4:F2}deg | {5} | perFrame: {6}",
+                                v, nF, maxStepDeg, worstInfo, maxSecondDiffDeg, boneStr, frameStepSummary));
+                        }
+                    }
+                }
+
+                // Initialize playable systems
+                menuCtrl.InitializeState();
+                app.BindCharacter(charGo);
+                if (springDriver != null) springDriver.CaptureAndSwitchToManual(forceSetup: true);
+
+                const float dt = 1f / 60f;
+                void StepFullFrame()
+                {
+                    anim.Update(dt);
+                    if (allFoursCtrl != null && allFoursCtrl.enabled && (allFoursCtrl.allFoursActive || allFoursCtrl.HasActiveAllFoursStates)) allFoursCtrl.StepAllFoursPosture();
+                    if (seizaCtrl != null && seizaCtrl.enabled && seizaCtrl.SeizaPartnerActive) seizaCtrl.StepPreSoftBody(dt);
+                    if (kneelCtrl != null && kneelCtrl.enabled && kneelCtrl.KneelPartnerActive) kneelCtrl.StepPreSoftBody(dt);
+                    if (forearmCtrl != null && forearmCtrl.enabled && forearmCtrl.ForearmLegGrabActive) forearmCtrl.StepPreSoftBody();
+                    if (supineCtrl != null && supineCtrl.enabled && supineCtrl.SupineStraddleActive) supineCtrl.StepPreSoftBody();
+                    if (handRig != null && handRig.enabled) handRig.StepHandFit(dt);
+                    if (springDriver != null && springDriver.enabled) springDriver.StepDriver(dt, forceSetupIfUncaptured: true);
+                    if (softBody != null && softBody.enabled) softBody.StepSoftBody(dt);
+                    if (blender != null && blender.IsBlending) blender.StepBlend(dt);
+                    if (gpz != null && gpz.isActiveAndEnabled) gpz.ApplyGPZContactsToRenderer();
+                }
+
+                // 2) Default hair backward position in Lap M1, Kneel M1, AllFours M1
+                Transform cHead = anim.GetBoneTransform(HumanBodyBones.Head);
+                Transform cChest = anim.GetBoneTransform(HumanBodyBones.Chest);
+                Transform tw1 = FindDescendantByName(charGo.transform, "twin tail1_L.001");
+                Transform tw4 = FindDescendantByName(charGo.transform, "twin tail1_L.004");
+                Transform fh1 = FindDescendantByName(charGo.transform, "Front hair3_L.001");
+                Transform fh4 = FindDescendantByName(charGo.transform, "Front hair3_L.004");
+
+                int[] testScenes = { 0, 1, 3 };
+                string[] sceneTags = { "Lap_M1", "Kneel_M1", "AllFours_M1" };
+                for (int si = 0; si < testScenes.Length; si++)
+                {
+                    menuCtrl.SelectScene(testScenes[si], applyDefaultMotion: true);
+                    if (stageCtrl != null) stageCtrl.ApplyPlacementForSceneIndex(testScenes[si]);
+                    for (int f = 0; f < 60; f++) StepFullFrame();
+                    Vector3 headP = cHead != null ? cHead.position : Vector3.zero;
+                    Vector3 tw1P = tw1 != null ? tw1.position : Vector3.zero;
+                    Vector3 tw4P = tw4 != null ? tw4.position : Vector3.zero;
+                    Vector3 twVec = tw4P - tw1P;
+                    float backAngleDeg = Mathf.Atan2(-twVec.z, Mathf.Max(1e-4f, -twVec.y)) * Mathf.Rad2Deg;
+                    Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                        "POLISH_DEF_HAIR[{0}]: head={1:F3} tw1={2:F3} tw4={3:F3} dZ={4:+0.000;-0.000} dY={5:+0.000;-0.000} backTilt={6:F1}deg fh4={7:F3}",
+                        sceneTags[si], headP, tw1P, tw4P, twVec.z, twVec.y, backAngleDeg, fh4 != null ? fh4.position : Vector3.zero));
+                }
+
+                // 1) Measure flicker on motion change (Lap M1 -> M2, AllFours M1 -> M2, Supine M1 -> M2)
+                void ProbeMotionSwitch(string tag, int scIdx, int fromSlot, int toSlot)
+                {
+                    menuCtrl.SelectScene(scIdx, applyDefaultMotion: true);
+                    if (stageCtrl != null) stageCtrl.ApplyPlacementForSceneIndex(scIdx);
+                    if (fromSlot != 0) menuCtrl.SelectMotionSlot(fromSlot);
+                    for (int f = 0; f < 45; f++) StepFullFrame();
+
+                    Vector3 prevHead = cHead != null ? cHead.position : Vector3.zero;
+                    Vector3 prevChest = cChest != null ? cChest.position : Vector3.zero;
+                    Vector3 prevBrL = softBody != null && softBody.breastLeft != null ? softBody.breastLeft.position : Vector3.zero;
+                    Vector3 prevTw4 = tw4 != null ? tw4.position : Vector3.zero;
+                    GameObject prevPartner = ResolveAnyActivePartner(seizaCtrl, forearmCtrl, kneelCtrl, kneel02Ctrl, allFoursCtrl, supineCtrl);
+                    Vector3 prevPartnerP = prevPartner != null ? prevPartner.transform.position : Vector3.zero;
+
+                    // Trigger PlayMode-equivalent smooth switch (BeginSmoothBlend + direct JumpAnimatorToDestinationAtCyclePhase)
+                    // so we directly verify zero 1-frame flicker on Head/Chest/Breast/Hair/Partner!
+                    if (blender != null) blender.BeginSmoothBlend(1.0f);
+                    menuCtrl.SelectMotionSlot(toSlot);
+                    var jumpMethod = typeof(SettingsMenuController).GetMethod("JumpAnimatorToDestinationAtCyclePhase", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                    if (jumpMethod != null) jumpMethod.Invoke(menuCtrl, new object[] { scIdx, toSlot, 0.25f });
+                    for (int f = 0; f < 4; f++)
+                    {
+                        StepFullFrame();
+                        Vector3 hP = cHead != null ? cHead.position : Vector3.zero;
+                        Vector3 cP = cChest != null ? cChest.position : Vector3.zero;
+                        Vector3 bP = softBody != null && softBody.breastLeft != null ? softBody.breastLeft.position : Vector3.zero;
+                        Vector3 tP = tw4 != null ? tw4.position : Vector3.zero;
+                        GameObject curP = ResolveAnyActivePartner(seizaCtrl, forearmCtrl, kneelCtrl, kneel02Ctrl, allFoursCtrl, supineCtrl);
+                        bool pAct = curP != null && curP.activeInHierarchy;
+                        float pJumpMm = curP != null ? Vector3.Distance(prevPartnerP, curP.transform.position) * 1000f : -1f;
+                        var st = anim.GetCurrentAnimatorStateInfo(0);
+                        Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                            "POLISH_SWITCH[{0} f{1}]: inTrans={2} norm={3:F3} dHead={4:F1}mm dChest={5:F1}mm dBrL={6:F1}mm dTw4={7:F1}mm partnerAct={8} dPartner={9:F1}mm",
+                            tag, f, anim.IsInTransition(0), st.normalizedTime,
+                            Vector3.Distance(prevHead, hP) * 1000f, Vector3.Distance(prevChest, cP) * 1000f,
+                            Vector3.Distance(prevBrL, bP) * 1000f, Vector3.Distance(prevTw4, tP) * 1000f,
+                            pAct, pJumpMm));
+                        prevHead = hP; prevChest = cP; prevBrL = bP; prevTw4 = tP;
+                        if (curP != null) prevPartnerP = curP.transform.position;
+                    }
+                }
+                ProbeMotionSwitch("Lap_M1->M2", 0, 0, 1);
+                ProbeMotionSwitch("AllFours_M1->M2", 3, 0, 1);
+                ProbeMotionSwitch("Supine_M1->M2", 4, 0, 1);
+                ProbeMotionSwitch("Supine_M2->M3", 4, 1, 2);
+
+                // 5) Supine initial camera orientation across Body Variants 0, 1, 2 (both M1 and M3)
+                for (int v = 0; v < 3; v++)
+                {
+                    app.SelectBodyVariant(v, allowBlackout: false);
+                    menuCtrl.SelectScene(4, applyDefaultMotion: true);
+                    if (stageCtrl != null) stageCtrl.ApplyPlacementForSceneIndex(4);
+                    for (int mSlot = 0; mSlot <= 2; mSlot += 2)
+                    {
+                        if (mSlot > 0) menuCtrl.SelectMotionSlot(mSlot);
+                        for (int f = 0; f < 30; f++) StepFullFrame();
+                        Vector3 eyeP = Vector3.zero, lookT = Vector3.zero;
+                        Quaternion lookR = Quaternion.identity;
+                        bool okEye = eyeCtrl != null && eyeCtrl.TryComputePartnerEyePose(out eyeP, out lookR, out lookT);
+                        Vector3 pHead = supineCtrl != null ? supineCtrl.LastHeadWorldPos : Vector3.zero;
+                        Vector3 cChP = cChest != null ? cChest.position : Vector3.zero;
+                        Vector3 cHdP = cHead != null ? cHead.position : Vector3.zero;
+                        Vector3 dir = (lookT - eyeP);
+                        float fwdComp = Vector3.Dot(dir, -charGo.transform.forward);
+                        Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                            "POLISH_SUPINE_CAM[v{0} m{1}]: ok={2} eye={3:F4} lookT={4:F4} euler={5:F2} fwd={6:F3} partnerHead={7:F4} millChest={8:F4} millHead={9:F4}",
+                            v, mSlot, okEye, eyeP, lookT, lookR.eulerAngles, fwdComp, pHead, cChP, cHdP));
+                    }
+                }
+
+                // 3) Supine hair kink / bone chaos measurement across ALL 4 hairstyles AFTER switching from Lap -> Supine
+                app.SelectBodyVariant(0, allowBlackout: false);
+                for (int p = 0; p <= 3; p++)
+                {
+                    if (handRig != null) handRig.SetSupineFloorGuardActive(false);
+                    app.SelectHairPreset(p);
+                    menuCtrl.SelectScene(0, applyDefaultMotion: true);
+                    for (int f = 0; f < 30; f++) StepFullFrame();
+                    menuCtrl.SelectScene(4, applyDefaultMotion: true);
+                    if (stageCtrl != null) stageCtrl.ApplyPlacementForSceneIndex(4);
+                    if (handRig != null) handRig.SetSupineFloorGuardActive(true);
+                    if (springDriver != null) springDriver.ResetHairSpringSnapshots();
+                    for (int f = 0; f < 60; f++) StepFullFrame();
+
+                    float maxKinkDeg = 0f;
+                    string worstKinkBone = "-";
+                    float minY = 999f, maxY = -999f, minX = 999f, maxX = -999f;
+                    var curSps = charGo.GetComponentsInChildren<VRM.VRMSpringBone>(false);
+                    foreach (var sp in curSps)
+                    {
+                        if (sp == null || !sp.isActiveAndEnabled) continue;
+                        if (!string.IsNullOrEmpty(sp.m_comment) &&
+                            (sp.m_comment.IndexOf("Breast", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                             sp.m_comment.IndexOf("CowEars", StringComparison.OrdinalIgnoreCase) >= 0)) continue;
+                        if (sp.RootBones == null) continue;
+                        foreach (var rb in sp.RootBones)
+                        {
+                            if (rb == null) continue;
+                            var chain = new List<Transform>();
+                            Transform cur = rb;
+                            while (cur != null)
+                            {
+                                chain.Add(cur);
+                                cur = cur.childCount > 0 ? cur.GetChild(0) : null;
+                            }
+                            for (int ci = 0; ci < chain.Count; ci++)
+                            {
+                                Vector3 wp = chain[ci].position;
+                                if (wp.y < minY) minY = wp.y;
+                                if (wp.y > maxY) maxY = wp.y;
+                                if (wp.x < minX) minX = wp.x;
+                                if (wp.x > maxX) maxX = wp.x;
+                                if (ci >= 1 && ci + 1 < chain.Count)
+                                {
+                                    Vector3 v0 = chain[ci].position - chain[ci - 1].position;
+                                    Vector3 v1 = chain[ci + 1].position - chain[ci].position;
+                                    if (v0.sqrMagnitude > 1e-6f && v1.sqrMagnitude > 1e-6f)
+                                    {
+                                        float kink = Vector3.Angle(v0, v1);
+                                        if (kink > maxKinkDeg) { maxKinkDeg = kink; worstKinkBone = $"{sp.m_comment}/{chain[ci].name}"; }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                        "POLISH_SUPINE_HAIR_CHAOS[p={0}]: maxKink={1:F1}deg({2}) boneX=[{3:F3},{4:F3}] boneY=[{5:F3},{6:F3}]",
+                        p, maxKinkDeg, worstKinkBone, minX, maxX, minY, maxY));
+                }
+
+                if (springDriver != null) springDriver.RestoreOriginalSettings();
+                if (handRig != null) handRig.SetSupineFloorGuardActive(false);
+                Debug.Log("RESULT_JSON:{\"ok\":true}");
+                EditorApplication.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"POLISH_DIAG_ERR: {ex}");
+                EditorApplication.Exit(1);
+            }
+        }
+
+        private static GameObject ResolveAnyActivePartner(
+            SeizaSupinePartnerController seiza,
+            ForearmLegGrabPartnerController forearm,
+            KneelUprightPartnerController kneel,
+            Kneel02PartnerController kneel02,
+            AllFoursUpperBodyPostureController allFours,
+            SupineStraddlePartnerController supine)
+        {
+            if (seiza != null && seiza.SeizaPartnerActive && seiza.ActivePartnerInstance != null) return seiza.ActivePartnerInstance;
+            if (forearm != null && forearm.ForearmLegGrabActive && forearm.ActivePartnerInstance != null) return forearm.ActivePartnerInstance;
+            if (kneel != null && kneel.KneelPartnerActive && kneel.ActivePartnerInstance != null) return kneel.ActivePartnerInstance;
+            if (kneel02 != null && kneel02.Kneel02PartnerActive && kneel02.ActivePartnerInstance != null) return kneel02.ActivePartnerInstance;
+            if (allFours != null && (allFours.allFoursActive || allFours.HasActiveAllFoursStates) && allFours.ActivePartnerInstance != null) return allFours.ActivePartnerInstance;
+            if (supine != null && supine.SupineStraddleActive && supine.ActivePartnerInstance != null) return supine.ActivePartnerInstance;
+            return null;
+        }
+
         private static bool VerifyIdleBreathingAtZeroBpm(SettingsMenuController menuCtrl, Animator anim)
         {
             GameObject charGo = anim != null ? anim.gameObject : null;
