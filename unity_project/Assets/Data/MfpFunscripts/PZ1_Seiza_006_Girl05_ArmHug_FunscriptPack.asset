@@ -1,0 +1,22 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 30d11a89c6593bd44a801f8152553194, type: 3}
+  m_Name: PZ1_Seiza_006_Girl05_ArmHug_FunscriptPack
+  m_EditorClassIdentifier: Assembly-CSharp::VRProject.MfpBridge.EncryptedFunscriptPack
+  mediaId: PZ1_Seiza_006_Girl05_ArmHug
+  durationSec: 1.3333334
+  axisEntries:
+  - axis: 0
+    encryptedPayload: 4d465350018f63a49b3d653fec895449133d248dbe2d862c4bad57b1fe0f89bcf7fb4e3a81ff6fd8f4455cf0b80f6700aab047a2d2309c962053a921414e34a1a2602a8ed4a77e59501f6d2521506f3d4f4544a849ef388551e9fe00cfd204d8cfffe448aab590598c0cecd528873af0a0b219f741c942fca162da2117344b1509c892276021840741736daca2ec011dd09522554600ed01c21449e59b4123113646a4236d
+    originalUtf8Bytes: 238
+    actionCount: 9
+    axisDurationSec: 1.333

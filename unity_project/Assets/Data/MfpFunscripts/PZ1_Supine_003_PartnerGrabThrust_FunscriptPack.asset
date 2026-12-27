@@ -1,0 +1,22 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 30d11a89c6593bd44a801f8152553194, type: 3}
+  m_Name: PZ1_Supine_003_PartnerGrabThrust_FunscriptPack
+  m_EditorClassIdentifier: Assembly-CSharp::VRProject.MfpBridge.EncryptedFunscriptPack
+  mediaId: PZ1_Supine_003_PartnerGrabThrust
+  durationSec: 1
+  axisEntries:
+  - axis: 0
+    encryptedPayload: 4d46535001553a8a4b8d9c14254867ac4c494ebafdf39cec9a83ca4051bb27ecea63497bdcdc808977c9bb016bce0ee91997a908caa2243635c950351c871d09316e25ee1fd7c5ed52577a5bcaab691fb4d556b1aff8ea055df23c4c9ec8b63f304e33a3565363d531549baf2404a605528ab08307e66a1efb29883e4a3f69062346da5cdf
+    originalUtf8Bytes: 98
+    actionCount: 2
+    axisDurationSec: 0.783

@@ -1,0 +1,27 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 30d11a89c6593bd44a801f8152553194, type: 3}
+  m_Name: PZ1_Kneel_007_Socket_RightBreastGrab_FunscriptPack
+  m_EditorClassIdentifier: Assembly-CSharp::VRProject.MfpBridge.EncryptedFunscriptPack
+  mediaId: PZ1_Kneel_007_Socket_RightBreastGrab
+  durationSec: 1.6666667
+  axisEntries:
+  - axis: 0
+    encryptedPayload: 4d465350018755fc1987b77fe437b3c4fd4a4d25887c3da31f6236c850838701e6faab73d82f9fd95b48b03213d1d49661c9239b42a302a4f3eba1d3e944fd2d1df7e682bfa2234ce8323af9372ad455943b6193e61bc677e28db8d7fb348f90712f1c79b09199ae2c70c2878b1b7d6fbb1cfe51f95c2854ced7d9732830be8a9269f8c8d40f99c480fb243b62123ddecee9eba8a6
+    originalUtf8Bytes: 159
+    actionCount: 5
+    axisDurationSec: 1.667
+  - axis: 5
+    encryptedPayload: 4d46535001834fb847dc26a3bb9f6f975655486da63923c6c68801e237cc083a6bf123b9d8408bda061c176e7c6f73dc4ee2ead663e5478704028e55ebacbdbec3a6b6f9ee8c23438838d43d605868a6b6d0a942b57d6bf26007db15c38011dcdca22f20aaa1a1f113549859e15fed263f69737fc9716b852ab43578815ca955e201e63569339061b91103afc4387d50605ebd29e7
+    originalUtf8Bytes: 155
+    actionCount: 5
+    axisDurationSec: 1.667

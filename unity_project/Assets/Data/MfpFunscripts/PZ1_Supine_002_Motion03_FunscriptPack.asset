@@ -1,0 +1,27 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 30d11a89c6593bd44a801f8152553194, type: 3}
+  m_Name: PZ1_Supine_002_Motion03_FunscriptPack
+  m_EditorClassIdentifier: Assembly-CSharp::VRProject.MfpBridge.EncryptedFunscriptPack
+  mediaId: PZ1_Supine_002_Motion03
+  durationSec: 1
+  axisEntries:
+  - axis: 0
+    encryptedPayload: 4d46535001974d33ea507b4e4843ed137e8f12beeee1f97c13de8383e86d4c250a8bb0a82597e4b2a8ed7f787f3126714a7637ebf91d739bc72fdc62c8cbf7c6160b004fb6d97416ec6a0fb18a7de9445fb0cfa7ad162f1640413f40b6d84edc2c6274b466bb3c05ef826331113df58e355078be720c7d732e3ddae8144a7be78dff505ed2958b0155a3a69460a96f7faa28d68da0
+    originalUtf8Bytes: 158
+    actionCount: 5
+    axisDurationSec: 1
+  - axis: 3
+    encryptedPayload: 4d46535001aa34de17573b1d625adc5bc709cf65f9ac08508e3a5a00a20da117ec1510517315cbe9551c00e9f03b873b0afb5955bf3537e0b1e53bd5b5324f0063da4ed66aca9b9a397d1d68cb4128cac7de2d8fb015083c4571a5989aad4987ebbd3fe9f49b1d11b257d2dd00e5d069754d88b15937b9f4e7a5d06f9b30e3b61fead3e18477682a3541bc3a8db08d6aa5755086e4
+    originalUtf8Bytes: 159
+    actionCount: 5
+    axisDurationSec: 1

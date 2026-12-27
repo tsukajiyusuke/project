@@ -1,0 +1,27 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 30d11a89c6593bd44a801f8152553194, type: 3}
+  m_Name: PZ1_Kneel_006_Hasami_ArmSqueeze_FunscriptPack
+  m_EditorClassIdentifier: Assembly-CSharp::VRProject.MfpBridge.EncryptedFunscriptPack
+  mediaId: PZ1_Kneel_006_Hasami_ArmSqueeze
+  durationSec: 1.3333334
+  axisEntries:
+  - axis: 0
+    encryptedPayload: 4d4653500102fc5f5e8529cb29ce039274294b8fd18c0e9db247c0442bef1aba11725a7d911b56be30e39c419ff2958c516850f099a2a5d34fcc9f90ca073960f100e8bbb1d1f8aac232088db2ad8ef7b5224b98031b92f50f3f78b30c9f3bce448db80a26caf197d4e39c972ec0cfdee80287c516a6d814cf4b20628c0fdfa0e75dc79f9be070606252906b28ae2487218244975f
+    originalUtf8Bytes: 156
+    actionCount: 5
+    axisDurationSec: 1.333
+  - axis: 5
+    encryptedPayload: 4d465350018752cd9da7c17ab2c67c1168b5e1ea3859840e2cb8d042b1b54e3d89578e704d4aa3707fb360ac48b1de474d13bbb79382b97fe1e8a1cf21434043dcf7a536209240dbd3aaef0d8d796ed9d5d776b2f87210c90ed21a175efb2a32f669a85403603357e5b8f1dcb5559bf5cbc50f92149dc1b928065696e637684a08fb18f32b
+    originalUtf8Bytes: 97
+    actionCount: 2
+    axisDurationSec: 1.333

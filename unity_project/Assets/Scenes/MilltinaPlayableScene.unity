@@ -903,11 +903,62 @@ MonoBehaviour:
   - stateName: PZ1_AllFours_002_Twist
     funscriptPack: {fileID: 11400000, guid: d359b7c969f3ff349bc67e61ff9764cf, type: 2}
     durationOverrideSec: 0
+  - stateName: PZ1_Kneel_001
+    funscriptPack: {fileID: 11400000, guid: cea06ede72c5b324e96c7a36a88fb4f3, type: 2}
+    durationOverrideSec: 0
+  - stateName: PZ1_Kneel_002
+    funscriptPack: {fileID: 11400000, guid: 00906e1186ffd534b8fd1c599cc5db65, type: 2}
+    durationOverrideSec: 0
+  - stateName: PZ1_Kneel_003
+    funscriptPack: {fileID: 11400000, guid: 6b6ebbe84ad85d4488d5fe775cf23ec0, type: 2}
+    durationOverrideSec: 0
+  - stateName: PZ1_Kneel_004
+    funscriptPack: {fileID: 11400000, guid: 32430c3358bf15144be81409d055e822, type: 2}
+    durationOverrideSec: 0
+  - stateName: PZ1_Kneel_005_Alt03
+    funscriptPack: {fileID: 11400000, guid: 29fdd030ea7c41a45bb0dfddb2a8bf5b, type: 2}
+    durationOverrideSec: 0
+  - stateName: PZ1_Kneel_006_Hasami_ArmSqueeze
+    funscriptPack: {fileID: 11400000, guid: 4f7c1b83f3d080f479a00ce023e5a183, type: 2}
+    durationOverrideSec: 0
+  - stateName: PZ1_Kneel_007_Socket_RightBreastGrab
+    funscriptPack: {fileID: 11400000, guid: a828b4977912e6f4e84f9b4a8b1ca35c, type: 2}
+    durationOverrideSec: 0
+  - stateName: PZ1_Kneel_008_Socket_LeftBreastGrab
+    funscriptPack: {fileID: 11400000, guid: 796b1fe8596b6234db71841ffe77b4cf, type: 2}
+    durationOverrideSec: 0
   - stateName: PZ1_Seiza_001
     funscriptPack: {fileID: 11400000, guid: a09432a95c8e7054d870d0c5cefe9165, type: 2}
     durationOverrideSec: 0
   - stateName: PZ1_Seiza_002
     funscriptPack: {fileID: 11400000, guid: 4dc8d4670bb231b44bd69832177caa6a, type: 2}
+    durationOverrideSec: 0
+  - stateName: PZ1_Seiza_003
+    funscriptPack: {fileID: 11400000, guid: 33c80a3488f05b742bb618f49b67e61a, type: 2}
+    durationOverrideSec: 0
+  - stateName: PZ1_Seiza_004
+    funscriptPack: {fileID: 11400000, guid: 969653f982e65f7499ebbad624c767d2, type: 2}
+    durationOverrideSec: 0
+  - stateName: PZ1_Seiza_005_Alt01
+    funscriptPack: {fileID: 11400000, guid: 817b7fd2b0500cd469ffc72e91976c14, type: 2}
+    durationOverrideSec: 0
+  - stateName: PZ1_Seiza_006_Girl05_ArmHug
+    funscriptPack: {fileID: 11400000, guid: 3a751923ce090124c9cc3db5fe9754cd, type: 2}
+    durationOverrideSec: 0
+  - stateName: PZ1_Seiza_007_Hasami_ArmSqueeze
+    funscriptPack: {fileID: 11400000, guid: 9c8908e77c5ea9f4fa56828a179aa3cd, type: 2}
+    durationOverrideSec: 0
+  - stateName: PZ1_Seiza_008_ForearmLegGrab
+    funscriptPack: {fileID: 11400000, guid: 6aa68176ee192154091cf5e554be1852, type: 2}
+    durationOverrideSec: 0
+  - stateName: PZ1_Supine_001_Alt01
+    funscriptPack: {fileID: 11400000, guid: 02e72450ee1c8004085bd747d80cf193, type: 2}
+    durationOverrideSec: 0
+  - stateName: PZ1_Supine_002_Motion03
+    funscriptPack: {fileID: 11400000, guid: c3544b8dc90f3514aa5046b184794444, type: 2}
+    durationOverrideSec: 0
+  - stateName: PZ1_Supine_003_PartnerGrabThrust
+    funscriptPack: {fileID: 11400000, guid: ddbce10f4cfafbc4abd993ac48cc4d92, type: 2}
     durationOverrideSec: 0
   virtualLoopRepeats: 600
   monotonicLeadInLoops: 2

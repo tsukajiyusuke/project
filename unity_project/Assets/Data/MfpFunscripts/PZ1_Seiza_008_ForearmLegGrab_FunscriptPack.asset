@@ -1,0 +1,27 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 30d11a89c6593bd44a801f8152553194, type: 3}
+  m_Name: PZ1_Seiza_008_ForearmLegGrab_FunscriptPack
+  m_EditorClassIdentifier: Assembly-CSharp::VRProject.MfpBridge.EncryptedFunscriptPack
+  mediaId: PZ1_Seiza_008_ForearmLegGrab
+  durationSec: 3.966667
+  axisEntries:
+  - axis: 0
+    encryptedPayload: 4d465350017f7f370b6dfb22972dab3d4e78f35139ac623da6b37e32d9d80b403110f300629561d2f70839ea2ac25cd6696c9a1f574c6bcc0b3721f0562be83ae1552ce2b55536c7eefc71a38881aea14089dc96bc8f680a85e770811e0f412ca682eb028915c965b1b90d897a5c316f3a99f7b74603edd76f0f4feac5bdf6bbdf82c60d50d9e84efee7bfd61abc4f948041bb1914
+    originalUtf8Bytes: 202
+    actionCount: 7
+    axisDurationSec: 3.967
+  - axis: 5
+    encryptedPayload: 4d46535001cb24c98ce3ee9e375a15730779a7c5e56c0f37eba521bb57fd97c336c0524cdd0b355ed4e03a3d0383efb83cb5a9413d925ce3408a72bca371c3991d8d729e71cc63e1df07f895bf9e70b03f8ab42f93ea45e4733536104ef1bbe1a046f8869ea6ab40c3b4f8198531abb18614a95c2d7ffd9af1249eb1175c65c40e57365a98d79d95c22fa9615661c79074e8131d26
+    originalUtf8Bytes: 201
+    actionCount: 7
+    axisDurationSec: 3.967

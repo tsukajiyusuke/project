@@ -1,0 +1,22 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 30d11a89c6593bd44a801f8152553194, type: 3}
+  m_Name: PZ1_Seiza_003_FunscriptPack
+  m_EditorClassIdentifier: Assembly-CSharp::VRProject.MfpBridge.EncryptedFunscriptPack
+  mediaId: PZ1_Seiza_003
+  durationSec: 1
+  axisEntries:
+  - axis: 0
+    encryptedPayload: 4d465350018269ad5499e3ed3ed2a474c5e22eafa51384b131b754891de7fe82d5ea4abb182897615aa2f148d31353519e848c881903317cdf21679afbd89141ec3c6ae6c65c1ed170581cbccc19db10c772dd6bbbde65c5952ccf1164923647d45a085d31323e9d7990c1ac96b6e002dceadb558b76d7d6c18becc2ae3d3fa04b8edcf255c9153f95a768c6a93481102b571bd8ea
+    originalUtf8Bytes: 156
+    actionCount: 5
+    axisDurationSec: 1

@@ -1,0 +1,27 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 30d11a89c6593bd44a801f8152553194, type: 3}
+  m_Name: PZ1_Kneel_004_FunscriptPack
+  m_EditorClassIdentifier: Assembly-CSharp::VRProject.MfpBridge.EncryptedFunscriptPack
+  mediaId: PZ1_Kneel_004
+  durationSec: 1
+  axisEntries:
+  - axis: 0
+    encryptedPayload: 4d46535001e755618d4ad6045e57836946e8db3d6465995e52921856d1f67c85aacc41c1ec307d376ecea0454ead3a9410dda81946c86b84e53ff8b9f029610c951c2c0e54eb127be179a7fff269cdcfde776ee8ee90c4bf12913d46ca1702eca7ec0264e875acc26d29dd7b2c796a91b06475b914ece22c5aca2a99aa01173dc4bb88fb78ae3185e451ed525bf56ec2a2d2a6a47da943784b148a334dd8daa520efd26e42
+    originalUtf8Bytes: 232
+    actionCount: 9
+    axisDurationSec: 1
+  - axis: 5
+    encryptedPayload: 4d4653500195b71f05be37858de4ae32de8632d12965a6b38222cf0749fcb598b3cc507e24d671a966c4f739af83c63a668b82f95c4854fd1dee11bf542cb89e2ab9374a1e24662f0b45fdc90851ba38e3f75a84e062b3be65721baeaec230b5565a5bfe54c1a2830b0059a7f5ec0b085cc7a7f798249e36b956ef35675feefe48845d0a86
+    originalUtf8Bytes: 97
+    actionCount: 2
+    axisDurationSec: 1

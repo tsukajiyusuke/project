@@ -119,6 +119,239 @@ namespace VRGame.Editor.PipelineTools
             }
         }
 
+        private struct PackAuthoringSpec
+        {
+            public int SceneIndex;
+            public int MotionSlot;
+            public string OutputFileName;
+            public string SignalSource;
+            public bool InvertSignal;
+            public string KeyframeMode;
+            public List<AxisRangeSpec> Axes;
+        }
+
+        private static List<PackAuthoringSpec> GetRemaining17MotionSpecs()
+        {
+            return new List<PackAuthoringSpec>
+            {
+                // --- 膝上 (Scene 2: Scene_Lap, M3..M8) ---
+                new PackAuthoringSpec
+                {
+                    SceneIndex = 2, MotionSlot = 2,
+                    OutputFileName = "PZ1_Seiza_003_FunscriptPack.asset",
+                    SignalSource = "breastRootY", InvertSignal = false, KeyframeMode = "extrema",
+                    Axes = new List<AxisRangeSpec> { new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 0f, PeakPos = 100f } }
+                },
+                new PackAuthoringSpec
+                {
+                    SceneIndex = 2, MotionSlot = 3,
+                    OutputFileName = "PZ1_Seiza_004_FunscriptPack.asset",
+                    SignalSource = "breastRootY", InvertSignal = false, KeyframeMode = "extrema",
+                    Axes = new List<AxisRangeSpec> { new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 65f, PeakPos = 100f } }
+                },
+                new PackAuthoringSpec
+                {
+                    SceneIndex = 2, MotionSlot = 4,
+                    OutputFileName = "PZ1_Seiza_005_Alt01_FunscriptPack.asset",
+                    SignalSource = "breastDiffY", InvertSignal = false, KeyframeMode = "extrema",
+                    Axes = new List<AxisRangeSpec>
+                    {
+                        new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 0f, PeakPos = 100f },
+                        new AxisRangeSpec { Axis = MfpAxis.R0, StartPos = 50f, PeakPos = 100f }
+                    }
+                },
+                new PackAuthoringSpec
+                {
+                    SceneIndex = 2, MotionSlot = 5,
+                    OutputFileName = "PZ1_Seiza_006_Girl05_ArmHug_FunscriptPack.asset",
+                    SignalSource = "breastRootY", InvertSignal = false, KeyframeMode = "extrema",
+                    Axes = new List<AxisRangeSpec> { new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 0f, PeakPos = 100f } }
+                },
+                new PackAuthoringSpec
+                {
+                    SceneIndex = 2, MotionSlot = 6,
+                    OutputFileName = "PZ1_Seiza_007_Hasami_ArmSqueeze_FunscriptPack.asset",
+                    SignalSource = "breastRootY", InvertSignal = false, KeyframeMode = "extrema",
+                    Axes = new List<AxisRangeSpec> { new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 0f, PeakPos = 80f } }
+                },
+                new PackAuthoringSpec
+                {
+                    SceneIndex = 2, MotionSlot = 7,
+                    OutputFileName = "PZ1_Seiza_008_ForearmLegGrab_FunscriptPack.asset",
+                    SignalSource = "plugAlong", InvertSignal = true, KeyframeMode = "extrema",
+                    Axes = new List<AxisRangeSpec>
+                    {
+                        new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 100f, PeakPos = 0f },
+                        new AxisRangeSpec { Axis = MfpAxis.R2, StartPos = 50f, PeakPos = 80f }
+                    }
+                },
+
+                // --- 膝立ち (Scene 0: Scene_Kneel, M1..M6) ---
+                new PackAuthoringSpec
+                {
+                    SceneIndex = 0, MotionSlot = 0,
+                    OutputFileName = "PZ1_Kneel_001_FunscriptPack.asset",
+                    SignalSource = "breastRootZ", InvertSignal = false, KeyframeMode = "extrema",
+                    Axes = new List<AxisRangeSpec>
+                    {
+                        new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 100f, PeakPos = 0f },
+                        new AxisRangeSpec { Axis = MfpAxis.R1, StartPos = 0f, PeakPos = 100f }
+                    }
+                },
+                new PackAuthoringSpec
+                {
+                    SceneIndex = 0, MotionSlot = 1,
+                    OutputFileName = "PZ1_Kneel_002_FunscriptPack.asset",
+                    SignalSource = "breastRootZ", InvertSignal = false, KeyframeMode = "extrema",
+                    Axes = new List<AxisRangeSpec> { new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 100f, PeakPos = 0f } }
+                },
+                new PackAuthoringSpec
+                {
+                    SceneIndex = 0, MotionSlot = 2,
+                    OutputFileName = "PZ1_Kneel_003_FunscriptPack.asset",
+                    SignalSource = "breastRootY", InvertSignal = false, KeyframeMode = "extrema",
+                    Axes = new List<AxisRangeSpec>
+                    {
+                        new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 0f, PeakPos = 100f },
+                        new AxisRangeSpec { Axis = MfpAxis.R2, StartPos = 85f, PeakPos = 85f, IsConstant = true }
+                    }
+                },
+                new PackAuthoringSpec
+                {
+                    SceneIndex = 0, MotionSlot = 3,
+                    OutputFileName = "PZ1_Kneel_004_FunscriptPack.asset",
+                    SignalSource = "breastRootY", InvertSignal = false, KeyframeMode = "extrema",
+                    Axes = new List<AxisRangeSpec>
+                    {
+                        new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 0f, PeakPos = 80f },
+                        new AxisRangeSpec { Axis = MfpAxis.R2, StartPos = 85f, PeakPos = 85f, IsConstant = true }
+                    }
+                },
+                new PackAuthoringSpec
+                {
+                    SceneIndex = 0, MotionSlot = 4,
+                    OutputFileName = "PZ1_Kneel_005_Alt03_FunscriptPack.asset",
+                    SignalSource = "breastDiffY", InvertSignal = false, KeyframeMode = "extrema",
+                    Axes = new List<AxisRangeSpec>
+                    {
+                        new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 0f, PeakPos = 100f },
+                        new AxisRangeSpec { Axis = MfpAxis.R0, StartPos = 50f, PeakPos = 100f },
+                        new AxisRangeSpec { Axis = MfpAxis.R2, StartPos = 85f, PeakPos = 85f, IsConstant = true }
+                    }
+                },
+                new PackAuthoringSpec
+                {
+                    SceneIndex = 0, MotionSlot = 5,
+                    OutputFileName = "PZ1_Kneel_006_Hasami_ArmSqueeze_FunscriptPack.asset",
+                    SignalSource = "breastRootY", InvertSignal = false, KeyframeMode = "extrema",
+                    Axes = new List<AxisRangeSpec>
+                    {
+                        new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 0f, PeakPos = 100f },
+                        new AxisRangeSpec { Axis = MfpAxis.R2, StartPos = 85f, PeakPos = 85f, IsConstant = true }
+                    }
+                },
+
+                // --- 膝立ち B (Scene 1: Scene_Kneel_NSeries, M1..M2) ---
+                new PackAuthoringSpec
+                {
+                    SceneIndex = 1, MotionSlot = 0,
+                    OutputFileName = "PZ1_Kneel_007_Socket_RightBreastGrab_FunscriptPack.asset",
+                    SignalSource = "breastDiffZ", InvertSignal = true, KeyframeMode = "extrema",
+                    Axes = new List<AxisRangeSpec>
+                    {
+                        new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 100f, PeakPos = 0f },
+                        new AxisRangeSpec { Axis = MfpAxis.R2, StartPos = 0f, PeakPos = 50f }
+                    }
+                },
+                new PackAuthoringSpec
+                {
+                    SceneIndex = 1, MotionSlot = 1,
+                    OutputFileName = "PZ1_Kneel_008_Socket_LeftBreastGrab_FunscriptPack.asset",
+                    SignalSource = "breastDiffZ", InvertSignal = false, KeyframeMode = "extrema",
+                    Axes = new List<AxisRangeSpec>
+                    {
+                        new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 100f, PeakPos = 0f },
+                        new AxisRangeSpec { Axis = MfpAxis.R2, StartPos = 100f, PeakPos = 50f }
+                    }
+                },
+
+                // --- 仰向け (Scene 4: Scene_Supine, M1..M3) ---
+                new PackAuthoringSpec
+                {
+                    SceneIndex = 4, MotionSlot = 0,
+                    OutputFileName = "PZ1_Supine_001_Alt01_FunscriptPack.asset",
+                    SignalSource = "breastDiffZ", InvertSignal = true, KeyframeMode = "extrema",
+                    Axes = new List<AxisRangeSpec> { new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 100f, PeakPos = 0f } }
+                },
+                new PackAuthoringSpec
+                {
+                    SceneIndex = 4, MotionSlot = 1,
+                    OutputFileName = "PZ1_Supine_002_Motion03_FunscriptPack.asset",
+                    SignalSource = "plugAlong", InvertSignal = false, KeyframeMode = "extrema",
+                    Axes = new List<AxisRangeSpec>
+                    {
+                        new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 100f, PeakPos = 0f },
+                        new AxisRangeSpec { Axis = MfpAxis.R0, StartPos = 50f, PeakPos = 100f }
+                    }
+                },
+                new PackAuthoringSpec
+                {
+                    SceneIndex = 4, MotionSlot = 2,
+                    OutputFileName = "PZ1_Supine_003_PartnerGrabThrust_FunscriptPack.asset",
+                    SignalSource = "plugBaseZ", InvertSignal = false, KeyframeMode = "extrema",
+                    Axes = new List<AxisRangeSpec> { new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 100f, PeakPos = 0f } }
+                }
+            };
+        }
+
+        [MenuItem("Tools/MFP Bridge/Build Remaining 17 Motion Packs & Wire All 21 in Playable Scene")]
+        public static void BuildAll17RemainingPacksAndWireBatch()
+        {
+            try
+            {
+                var specs = GetRemaining17MotionSpecs();
+                for (int i = 0; i < specs.Count; i++)
+                {
+                    var s = specs[i];
+                    BuildMotionFunscriptPack(
+                        scenePath: DefaultPlayableScenePath,
+                        sceneIndex: s.SceneIndex,
+                        motionSlot: s.MotionSlot,
+                        outputAssetPath: DefaultFunscriptFolder + "/" + s.OutputFileName,
+                        sampleRateHz: 60,
+                        signalSource: s.SignalSource,
+                        invertSignal: s.InvertSignal,
+                        keyframeMode: s.KeyframeMode,
+                        axisSpecs: s.Axes,
+                        wireScene: false);
+                }
+
+                // Wire all 21 packs cleanly into a freshly opened MilltinaPlayableScene.unity
+                Scene cleanScene = EditorSceneManager.OpenScene(DefaultPlayableScenePath, OpenSceneMode.Single);
+                var cleanMenu = UnityEngine.Object.FindFirstObjectByType<SettingsMenuController>(FindObjectsInactive.Include);
+                if (cleanMenu == null || cleanMenu.TargetAnimator == null)
+                    throw new InvalidOperationException("SettingsMenuController/TargetAnimator missing when wiring all 21 packs.");
+
+                int mappedStates = ConfigureAndWireMfpBridgeInActiveScene(cleanMenu.TargetAnimator, DefaultFunscriptFolder);
+                EditorSceneManager.MarkSceneDirty(cleanScene);
+                if (!EditorSceneManager.SaveScene(cleanScene, DefaultPlayableScenePath))
+                    throw new IOException($"Failed to save wired scene '{DefaultPlayableScenePath}'.");
+
+                string[] leaked = Directory.GetFiles(Application.dataPath, "*.funscript", SearchOption.AllDirectories);
+                bool ok = mappedStates == 21 && leaked.Length == 0;
+                Debug.Log($"MFP_ALL21_WIRE: ok={ok} builtNew={specs.Count} mappedStates={mappedStates}/21 zeroLeaks={leaked.Length == 0}");
+                Debug.Log($"RESULT_JSON:{{\"ok\":{(ok ? "true" : "false")},\"builtNew\":{specs.Count},\"mappedStates\":{mappedStates},\"zeroLeaks\":{(leaked.Length == 0 ? "true" : "false")}}}");
+                if (!ok)
+                    EditorApplication.Exit(1);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"MFP_FUNSCRIPT_ERROR: {ex}");
+                Debug.Log($"RESULT_JSON:{{\"ok\":false,\"error\":\"{EscapeJson(ex.Message)}\"}}");
+                EditorApplication.Exit(1);
+            }
+        }
+
         [MenuItem("Tools/MFP Bridge/Build Lap Motion 1 (PZ1_Seiza_001) Pack & Wire Scene")]
         public static void MenuBuildLapMotion1PackAndWire()
         {
@@ -418,7 +651,10 @@ namespace VRGame.Editor.PipelineTools
             GameObject charGo = anim.gameObject;
             var seizaCtrl = charGo.GetComponent<SeizaSupinePartnerController>();
             var forearmCtrl = charGo.GetComponent<ForearmLegGrabPartnerController>();
+            var kneelCtrl = charGo.GetComponent<KneelUprightPartnerController>();
+            var kneel02Ctrl = charGo.GetComponent<Kneel02PartnerController>();
             var allFoursCtrl = charGo.GetComponent<AllFoursUpperBodyPostureController>();
+            var supineCtrl = charGo.GetComponent<SupineStraddlePartnerController>();
             var handRig = charGo.GetComponent<SelfHandBreastRigController>();
             var softBody = charGo.GetComponent<SoftBodyBreastController>();
             var gpz = charGo.GetComponent<GPZOpenXRContactBridge>();
@@ -437,7 +673,10 @@ namespace VRGame.Editor.PipelineTools
             menuCtrl.InitializeState();
             if (seizaCtrl != null) seizaCtrl.ForceClearSeizaStates(immediateRootReset: true);
             if (forearmCtrl != null) forearmCtrl.ForceClearForearmLegGrabStates(immediate: true);
+            if (kneelCtrl != null) kneelCtrl.ForceClearKneelStates(immediate: true);
+            if (kneel02Ctrl != null) kneel02Ctrl.ForceClearKneel02States(resetBaseline: true);
             if (allFoursCtrl != null) allFoursCtrl.ForceClearAllFoursStates();
+            if (supineCtrl != null) supineCtrl.ForceClearSupineStraddleStates(immediate: true);
             anim.Rebind();
             anim.Update(0f);
             if (softBody != null)
@@ -471,8 +710,12 @@ namespace VRGame.Editor.PipelineTools
                     seizaCtrl.StepPreSoftBody(stepDt);
                 if (forearmCtrl != null && forearmCtrl.enabled && forearmCtrl.ForearmLegGrabActive)
                     forearmCtrl.StepPreSoftBody();
+                if (kneelCtrl != null && kneelCtrl.enabled && kneelCtrl.KneelPartnerActive)
+                    kneelCtrl.StepPreSoftBody(stepDt);
                 if (allFoursCtrl != null && allFoursCtrl.enabled && allFoursCtrl.allFoursActive)
                     allFoursCtrl.StepAllFoursPosture();
+                if (supineCtrl != null && supineCtrl.enabled && supineCtrl.SupineStraddleActive)
+                    supineCtrl.StepPreSoftBody();
                 if (handRig != null)
                     handRig.StepHandFit(stepDt);
                 for (int si = 0; si < springBones.Length; si++)
@@ -480,6 +723,8 @@ namespace VRGame.Editor.PipelineTools
                         springBones[si].ManualUpdate(stepDt);
                 if (softBody != null)
                     softBody.StepSoftBody(stepDt);
+                if (kneel02Ctrl != null && kneel02Ctrl.enabled && kneel02Ctrl.Kneel02PartnerActive)
+                    kneel02Ctrl.StepPostSoftBody();
                 if (gpz != null)
                     gpz.ApplyGPZContactsToRenderer();
             }
@@ -545,6 +790,9 @@ namespace VRGame.Editor.PipelineTools
                 breastTipZArr[i] = tipMid.z;
                 chestZArr[i] = chestPos.z;
 
+                Vector3 plugBase = gpz != null && gpz.worldPlugTransform != null ? gpz.worldPlugTransform.position : Vector3.zero;
+                Vector3 plugFwd = gpz != null && gpz.worldPlugTransform != null ? gpz.worldPlugTransform.forward : Vector3.up;
+
                 float v;
                 switch (signalSource.Trim().ToLowerInvariant())
                 {
@@ -553,6 +801,9 @@ namespace VRGame.Editor.PipelineTools
                         break;
                     case "chestz":
                         v = chestPos.z;
+                        break;
+                    case "chesty":
+                        v = chestPos.y;
                         break;
                     case "breastrooty":
                         v = rootMid.y;
@@ -565,6 +816,34 @@ namespace VRGame.Editor.PipelineTools
                         break;
                     case "breasttipx":
                         v = tipMid.x;
+                        break;
+                    case "plugalong":
+                        v = Vector3.Dot(rootMid - plugBase, plugFwd);
+                        break;
+                    case "plugbasez":
+                        v = plugBase.z;
+                        break;
+                    case "breastdiffy":
+                        v = (softBody != null && softBody.breastLeft != null && softBody.breastRight != null)
+                            ? (softBody.breastLeft.position.y - softBody.breastRight.position.y) : 0f;
+                        break;
+                    case "breastdiffz":
+                        v = (softBody != null && softBody.breastLeft != null && softBody.breastRight != null)
+                            ? (softBody.breastLeft.position.z - softBody.breastRight.position.z) : 0f;
+                        break;
+                    case "handdiffy":
+                        {
+                            Transform lh = anim.GetBoneTransform(HumanBodyBones.LeftHand);
+                            Transform rh = anim.GetBoneTransform(HumanBodyBones.RightHand);
+                            v = (lh != null && rh != null) ? (lh.position.y - rh.position.y) : 0f;
+                        }
+                        break;
+                    case "handdiffz":
+                        {
+                            Transform lh = anim.GetBoneTransform(HumanBodyBones.LeftHand);
+                            Transform rh = anim.GetBoneTransform(HumanBodyBones.RightHand);
+                            v = (lh != null && rh != null) ? (lh.position.z - rh.position.z) : 0f;
+                        }
                         break;
                     case "breastrootz":
                     default:
@@ -783,8 +1062,10 @@ namespace VRGame.Editor.PipelineTools
                 return result;
             }
 
-            float pStart = progress01[0] <= 0.15f ? 0f : (progress01[0] >= 0.85f ? 1f : progress01[0]);
-            result.Add((0, pStart));
+            bool midCycleStart = progress01[0] > 0.22f && progress01[0] < 0.78f;
+            float pStart = progress01[0] <= 0.22f ? 0f : (progress01[0] >= 0.78f ? 1f : progress01[0]);
+            if (!midCycleStart)
+                result.Add((0, pStart));
 
             // Helper: compute exact midpoint of near-extremum plateau (within 1.5% of extremeVal)
             // so flat turnarounds emit the true geometric center of the turnaround rather than its leading edge!
@@ -802,9 +1083,28 @@ namespace VRGame.Editor.PipelineTools
             }
 
             // Hysteresis state machine: +1 searching for local peak, -1 searching for local trough
-            int mode = (pStart <= 0.5f) ? +1 : -1;
+            int mode;
+            if (!midCycleStart)
+            {
+                mode = (pStart <= 0.5f) ? +1 : -1;
+            }
+            else
+            {
+                // Detect true initial slope direction for mid-cycle starts (e.g. Supine M3 sine-like thrust)
+                mode = +1;
+                for (int k = 1; k < n; k++)
+                {
+                    float dv = progress01[k] - progress01[0];
+                    if (Mathf.Abs(dv) >= 0.08f)
+                    {
+                        mode = dv > 0f ? +1 : -1;
+                        break;
+                    }
+                }
+            }
             int extremeIdx = 0;
             float extremeVal = progress01[0];
+            int minEndGapMs = Mathf.Min(100, Mathf.Max(40, endMs / 16));
 
             for (int i = 1; i < n - 1; i++)
             {
@@ -819,7 +1119,8 @@ namespace VRGame.Editor.PipelineTools
                     else if (extremeVal - v >= prominenceThreshold)
                     {
                         int atMs = ResolvePlateauCenterMs(extremeIdx, isPeak: true);
-                        if (atMs > result[result.Count - 1].atMs && atMs < endMs)
+                        bool afterPrev = result.Count == 0 || atMs > result[result.Count - 1].atMs;
+                        if (afterPrev && atMs < endMs)
                             result.Add((atMs, 1f));
 
                         mode = -1;
@@ -837,7 +1138,8 @@ namespace VRGame.Editor.PipelineTools
                     else if (v - extremeVal >= prominenceThreshold)
                     {
                         int atMs = ResolvePlateauCenterMs(extremeIdx, isPeak: false);
-                        if (atMs > result[result.Count - 1].atMs && atMs < endMs)
+                        bool afterPrev = result.Count == 0 || atMs > result[result.Count - 1].atMs;
+                        if (afterPrev && atMs < endMs)
                             result.Add((atMs, 0f));
 
                         mode = +1;
@@ -847,20 +1149,31 @@ namespace VRGame.Editor.PipelineTools
                 }
             }
 
-            // Emit final pending extremum if it is distinct from start/end boundary
+            // Emit final pending extremum ONLY if it truly reached near an extreme (prevents mid-slope snaps like 0.52 -> 0.00 at end of mid-cycle clips!)
             if (extremeIdx > 0 && extremeIdx < n - 1)
             {
+                bool reachedTrueExtreme = mode > 0 ? (extremeVal >= 0.78f) : (extremeVal <= 0.22f);
                 int atMs = ResolvePlateauCenterMs(extremeIdx, isPeak: mode > 0);
                 float snapped = mode > 0 ? 1f : 0f;
-                bool distinctFromLast = atMs > result[result.Count - 1].atMs && Mathf.Abs(snapped - result[result.Count - 1].p01) > 0.5f;
-                bool distinctFromEnd = (endMs - atMs) >= 100 && Mathf.Abs(snapped - pStart) > 0.5f;
-                if (distinctFromLast && distinctFromEnd)
+                bool distinctFromLast = result.Count == 0
+                    || (atMs > result[result.Count - 1].atMs && Mathf.Abs(snapped - result[result.Count - 1].p01) > 0.5f);
+                bool distinctFromEnd = midCycleStart
+                    ? (atMs < endMs)
+                    : ((endMs - atMs) >= minEndGapMs && Mathf.Abs(snapped - pStart) > 0.5f);
+                if (reachedTrueExtreme && distinctFromLast && distinctFromEnd)
                     result.Add((atMs, snapped));
             }
 
-            // Close loop identically to t=0 for seamless C0 periodic tiling
-            if (result[result.Count - 1].atMs < endMs)
+            // Close loop identically to t=0 for boundary-extremum clips; mid-cycle clips omit 0/endMs
+            // so tiled looping glides continuously through the seam with zero pause!
+            if (!midCycleStart && (result.Count == 0 || result[result.Count - 1].atMs < endMs))
                 result.Add((endMs, pStart));
+            else if (result.Count < 2)
+            {
+                result.Clear();
+                result.Add((0, pStart));
+                result.Add((endMs, pStart));
+            }
 
             return result;
         }
@@ -1299,6 +1612,138 @@ namespace VRGame.Editor.PipelineTools
             catch (Exception ex)
             {
                 Debug.LogError($"MFP_DIAG_ERROR: {ex}");
+                Debug.Log($"RESULT_JSON:{{\"ok\":false,\"error\":\"{EscapeJson(ex.Message)}\"}}");
+                EditorApplication.Exit(1);
+            }
+        }
+
+        public static void DiagnoseAll21MotionSignalsBatch()
+        {
+            try
+            {
+                Scene scene = EditorSceneManager.OpenScene(DefaultPlayableScenePath, OpenSceneMode.Single);
+                var menuCtrl = UnityEngine.Object.FindFirstObjectByType<SettingsMenuController>(FindObjectsInactive.Include);
+                Animator anim = menuCtrl.TargetAnimator;
+                GameObject charGo = anim.gameObject;
+                var seizaCtrl = charGo.GetComponent<SeizaSupinePartnerController>();
+                var forearmCtrl = charGo.GetComponent<ForearmLegGrabPartnerController>();
+                var kneelCtrl = charGo.GetComponent<KneelUprightPartnerController>();
+                var kneel02Ctrl = charGo.GetComponent<Kneel02PartnerController>();
+                var allFoursCtrl = charGo.GetComponent<AllFoursUpperBodyPostureController>();
+                var supineCtrl = charGo.GetComponent<SupineStraddlePartnerController>();
+                var handRig = charGo.GetComponent<SelfHandBreastRigController>();
+                var softBody = charGo.GetComponent<SoftBodyBreastController>();
+                var gpz = charGo.GetComponent<GPZOpenXRContactBridge>();
+                var springBones = charGo.GetComponentsInChildren<VRMSpringBone>(true);
+                foreach (var sp in springBones) if (sp != null) { sp.m_updateType = VRMSpringBone.SpringBoneUpdateType.Manual; sp.Setup(); }
+
+                void StepAll(float dt)
+                {
+                    anim.Update(dt);
+                    if (seizaCtrl != null && seizaCtrl.enabled && seizaCtrl.SeizaPartnerActive) seizaCtrl.StepPreSoftBody(dt);
+                    if (forearmCtrl != null && forearmCtrl.enabled && forearmCtrl.ForearmLegGrabActive) forearmCtrl.StepPreSoftBody();
+                    if (kneelCtrl != null && kneelCtrl.enabled && kneelCtrl.KneelPartnerActive) kneelCtrl.StepPreSoftBody(dt);
+                    if (allFoursCtrl != null && allFoursCtrl.enabled && allFoursCtrl.allFoursActive) allFoursCtrl.StepAllFoursPosture();
+                    if (supineCtrl != null && supineCtrl.enabled && supineCtrl.SupineStraddleActive) supineCtrl.StepPreSoftBody();
+                    if (handRig != null) handRig.StepHandFit(dt);
+                    for (int si = 0; si < springBones.Length; si++) if (springBones[si] != null && springBones[si].enabled) springBones[si].ManualUpdate(dt);
+                    if (softBody != null) softBody.StepSoftBody(dt);
+                    if (kneel02Ctrl != null && kneel02Ctrl.enabled && kneel02Ctrl.Kneel02PartnerActive) kneel02Ctrl.StepPostSoftBody();
+                    if (gpz != null) gpz.ApplyGPZContactsToRenderer();
+                }
+
+                menuCtrl.InitializeState();
+                bool onlyNuanced = ParseBoolArg("-onlyNuanced", false);
+                var catalog = menuCtrl.Catalog;
+                for (int si = 0; si < catalog.scenes.Length; si++)
+                {
+                    var sc = catalog.scenes[si];
+                    for (int mi = 0; mi < sc.motions.Length; mi++)
+                    {
+                        if (onlyNuanced)
+                        {
+                            bool want = (si == 0 && (mi == 3 || mi == 4))
+                                || (si == 1 && (mi == 0 || mi == 1))
+                                || (si == 2 && (mi == 3 || mi == 4 || mi == 7))
+                                || (si == 4 && (mi == 0 || mi == 2));
+                            if (!want) continue;
+                        }
+                        if (seizaCtrl != null) seizaCtrl.ForceClearSeizaStates(immediateRootReset: true);
+                        if (forearmCtrl != null) forearmCtrl.ForceClearForearmLegGrabStates(immediate: true);
+                        if (kneelCtrl != null) kneelCtrl.ForceClearKneelStates(immediate: true);
+                        if (kneel02Ctrl != null) kneel02Ctrl.ForceClearKneel02States(resetBaseline: true);
+                        if (allFoursCtrl != null) allFoursCtrl.ForceClearAllFoursStates();
+                        if (supineCtrl != null) supineCtrl.ForceClearSupineStraddleStates(immediate: true);
+                        anim.Rebind(); anim.Update(0f);
+                        if (softBody != null) { softBody.deactivateBraMeshForNoBra = true; softBody.SetBodyShape(MilltinaNoBraBodyShape.NoBra_Big100_Cow100, reinitializeRest: true); }
+                        if (handRig != null) { handRig.ResetTransitionLatches(); handRig.CalibrateSurfaceSockets(forceRecalibrate: true); }
+                        if (gpz != null) { gpz.CalibrateCleavageSockets(force: true); gpz.CalibrateNippleSockets(force: true); }
+
+                        menuCtrl.SelectScene(si, applyDefaultMotion: false);
+                        menuCtrl.SelectMotionSlot(mi);
+                        anim.SetFloat("MotionSpeed", 1.0f);
+                        for (int w = 0; w < 30; w++) StepAll(1f / 60f);
+
+                        AnimatorStateInfo st = anim.GetCurrentAnimatorStateInfo(0);
+                        var clips = anim.GetCurrentAnimatorClipInfo(0);
+                        string clipName = (clips != null && clips.Length > 0 && clips[0].clip != null) ? clips[0].clip.name : "NONE";
+                        float dur = (clips != null && clips.Length > 0 && clips[0].clip != null) ? clips[0].clip.length : 1f;
+                        int cycles = menuCtrl.ResolveCyclesInCurrentClip(si, mi);
+
+                        int n = 48;
+                        float dt = dur / n;
+                        anim.Play(st.fullPathHash, 0, 0f); StepAll(0f);
+                        for (int k = 0; k < n; k++) StepAll(dt);
+                        anim.Play(st.fullPathHash, 0, 0f); StepAll(0f);
+
+                        var rx = new float[n + 1]; var ry = new float[n + 1]; var rz = new float[n + 1];
+                        var pa = new float[n + 1]; var pz = new float[n + 1];
+                        var bdy = new float[n + 1]; var bdz = new float[n + 1];
+                        var hdy = new float[n + 1]; var hdz = new float[n + 1];
+                        Transform lhT = anim.GetBoneTransform(HumanBodyBones.LeftHand);
+                        Transform rhT = anim.GetBoneTransform(HumanBodyBones.RightHand);
+                        Vector3 pFwd0 = gpz != null && gpz.worldPlugTransform != null ? gpz.worldPlugTransform.forward : Vector3.up;
+                        for (int k = 0; k <= n; k++)
+                        {
+                            if (k > 0) StepAll(dt);
+                            Vector3 rootMid = 0.5f * (softBody.breastLeft.position + softBody.breastRight.position);
+                            Vector3 pBase = gpz != null && gpz.worldPlugTransform != null ? gpz.worldPlugTransform.position : Vector3.zero;
+                            Vector3 pFwd = gpz != null && gpz.worldPlugTransform != null ? gpz.worldPlugTransform.forward : Vector3.up;
+                            rx[k] = rootMid.x; ry[k] = rootMid.y; rz[k] = rootMid.z;
+                            pa[k] = Vector3.Dot(rootMid - pBase, pFwd);
+                            pz[k] = pBase.z;
+                            bdy[k] = softBody.breastLeft.position.y - softBody.breastRight.position.y;
+                            bdz[k] = softBody.breastLeft.position.z - softBody.breastRight.position.z;
+                            hdy[k] = (lhT != null && rhT != null) ? (lhT.position.y - rhT.position.y) : 0f;
+                            hdz[k] = (lhT != null && rhT != null) ? (lhT.position.z - rhT.position.z) : 0f;
+                        }
+
+                        string Stat(string name, float[] arr)
+                        {
+                            float mn = float.MaxValue, mx = float.MinValue;
+                            int iMn = 0, iMx = 0;
+                            for (int k = 0; k < n; k++)
+                            {
+                                if (arr[k] < mn) { mn = arr[k]; iMn = k; }
+                                if (arr[k] > mx) { mx = arr[k]; iMx = k; }
+                            }
+                            float spanMm = (mx - mn) * 1000f;
+                            float p0 = (mx - mn) > 1e-5f ? (arr[0] - mn) / (mx - mn) : 0f;
+                            return $"{name}={spanMm:F1}mm(p0={p0:F2},mn@{iMn / (float)n:F2},mx@{iMx / (float)n:F2})";
+                        }
+
+                        Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                            "MFP_21_SIG[s={0} m={1} {2}]: dur={3:F3}s cyc={4} plugFwd=({5:F2},{6:F2},{7:F2}) | {8} | {9} | {10} | {11} | {12} | {13} | {14} | {15} | {16}",
+                            si, mi, clipName, dur, cycles, pFwd0.x, pFwd0.y, pFwd0.z,
+                            Stat("rX", rx), Stat("rY", ry), Stat("rZ", rz), Stat("plugAlong", pa), Stat("plugZ", pz),
+                            Stat("bDiffY", bdy), Stat("bDiffZ", bdz), Stat("hDiffY", hdy), Stat("hDiffZ", hdz)));
+                    }
+                }
+                Debug.Log("RESULT_JSON:{\"ok\":true}");
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"MFP_21_SIG_ERROR: {ex}");
                 Debug.Log($"RESULT_JSON:{{\"ok\":false,\"error\":\"{EscapeJson(ex.Message)}\"}}");
                 EditorApplication.Exit(1);
             }
