@@ -254,11 +254,13 @@ namespace VRGame.SoftBody
                     cmt.IndexOf("Front", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
                     cmt.IndexOf("TopSub", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
                     cmt.IndexOf("Ahoge", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    cmt.IndexOf("SideSub", System.StringComparison.OrdinalIgnoreCase) >= 0;
+                    cmt.IndexOf("SideSub", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    cmt.IndexOf("Bun", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    cmt.IndexOf("_Ear", System.StringComparison.OrdinalIgnoreCase) >= 0;
 
                 if (isFrontOrTop)
                 {
-                    // Keep bangs / ahoge / ribbons groomed & firm on forehead (Head collider only, NO body/floor collisions!)
+                    // Keep bangs / ahoge / ribbons / buns / hair-ears groomed & firm (Head collider only, NO body/floor collisions!)
                     sp.ColliderGroups = FilterHeadAndFloorOnly(list, null).ToArray();
                     sp.m_stiffnessForce = Mathf.Max(sp.m_stiffnessForce, 1.65f);
                     sp.m_dragForce = Mathf.Max(sp.m_dragForce, 0.68f);
@@ -276,7 +278,15 @@ namespace VRGame.SoftBody
                 bool isHairChain =
                     cmt.IndexOf("Hair", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
                     cmt.IndexOf("Kiriha", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    cmt.IndexOf("Odango", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    cmt.IndexOf("Kurage", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    cmt.IndexOf("Kusekke", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    cmt.IndexOf("Sarasara", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
                     sp.gameObject.name.IndexOf("Kiriha", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    sp.gameObject.name.IndexOf("Odango", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    sp.gameObject.name.IndexOf("Kurage", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    sp.gameObject.name.IndexOf("Kusekke", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    sp.gameObject.name.IndexOf("Sarasara", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
                     sp.gameObject.name.IndexOf("Hair", System.StringComparison.OrdinalIgnoreCase) >= 0;
                 if (isHairChain)
                 {

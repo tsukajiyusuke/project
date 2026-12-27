@@ -685,6 +685,13 @@ namespace VRGame.SoftBody
             _hasSmoothPalmFitR = false;
             _hasLatSqueezeTrajL = false;
             _hasLatSqueezeTrajR = false;
+            _hasSmoothHandStopL = false;
+            _hasSmoothHandStopR = false;
+            _smoothHandStopShiftL = 0f;
+            _smoothHandStopShiftR = 0f;
+            _cachedLiftValL = -1f;
+            _cachedLiftValR = -1f;
+            _hasRestBreastChestCache = false;
             _fcSettledFrames = 0;
             ClearLateralArmSqueezePartnerGuard();
             ClearExternalHandFrontStopZ();
@@ -1130,8 +1137,8 @@ namespace VRGame.SoftBody
             if (!_bonesCached || softBody == null || _chest == null) CacheReferences();
             if (softBody == null || _chest == null || softBody.breastLeft == null || softBody.breastRight == null) return;
 
-            // Update palm thickness offset in case Inspector value changed
-            if (_bonesCached) CacheAnatomicalPalmFrames();
+            // Cache anatomical palm/finger frames once from clean bind pose (hand anatomy is invariant across breast variants)
+            if (_bonesCached && !_palmFrameCached) CacheAnatomicalPalmFrames();
 
             bool okL = false, okR = false;
             if (bodySkinnedMesh != null && bodySkinnedMesh.sharedMesh != null)

@@ -56,8 +56,10 @@ namespace VRGame.Editor.PipelineTools
 
         private static readonly (string id, string label, float width)[] HairRow2Specs =
         {
-            ("ahoge",    "アホ毛", 84f),
-            ("ornament", "髪飾り", 84f)
+            ("ahoge",        "アホ毛",   84f),
+            ("ornament",     "髪飾り",   84f),
+            ("hair_hairpin", "ヘアピン", 86f),
+            ("hair_ear",     "耳",       64f)
         };
 
         #region Procedural HSV Color Wheel & Cursor Sprites
@@ -1296,16 +1298,20 @@ namespace VRGame.Editor.PipelineTools
             app.BindCharacter(charGo);
             menuCtrl.SelectTab(2);
 
-            bool hairBoundOk = app.BoundHairRendererCount == 25 && app.ActiveHairPresetRendererCount == 5;
+            bool hairBoundOk = app.BoundHairRendererCount == 45 && app.ActiveHairPresetRendererCount == 5;
 
-            // 1) Verify unequipped slots (トップス, スカート, アホ毛) are hidden from UI while all 8 outfit + 6 hair equipped chips are active & toggleable
+            // 1) Verify unequipped slots (トップス, スカート, アホ毛, 髪ヘアピン, 髪耳) are hidden on Preset 0 Default
             Transform chipTops = FindDescendantByName(menuCtrl.transform, "Chip_tops");
             Transform chipSkirt = FindDescendantByName(menuCtrl.transform, "Chip_skirt");
             Transform chipAhoge = FindDescendantByName(menuCtrl.transform, "Chip_ahoge");
+            Transform chipHairHairpin = FindDescendantByName(menuCtrl.transform, "Chip_hair_hairpin");
+            Transform chipHairEar = FindDescendantByName(menuCtrl.transform, "Chip_hair_ear");
             bool unequippedHiddenOk =
                 chipTops != null && !chipTops.gameObject.activeSelf &&
                 chipSkirt != null && !chipSkirt.gameObject.activeSelf &&
-                chipAhoge != null && !chipAhoge.gameObject.activeSelf;
+                chipAhoge != null && !chipAhoge.gameObject.activeSelf &&
+                chipHairHairpin != null && !chipHairHairpin.gameObject.activeSelf &&
+                chipHairEar != null && !chipHairEar.gameObject.activeSelf;
 
             string[] expectedActiveChips =
             {
@@ -1489,7 +1495,7 @@ namespace VRGame.Editor.PipelineTools
                         if (seizaCtrl != null && seizaCtrl.enabled) seizaCtrl.StepPreSoftBody(dt);
                         if (handRig != null) handRig.StepHandFit(dt);
                         for (int i = 0; i < springBones.Length; i++)
-                            if (springBones[i] != null && springBones[i].enabled) springBones[i].ManualUpdate(dt);
+                            if (springBones[i] != null && springBones[i].isActiveAndEnabled) springBones[i].ManualUpdate(dt);
                         softBody.StepSoftBody(dt);
                         if (gpz != null) gpz.ApplyGPZContactsToRenderer();
                     }
@@ -1498,6 +1504,7 @@ namespace VRGame.Editor.PipelineTools
                 menuCtrl.SelectScene(2, applyDefaultMotion: false); // 膝上
                 menuCtrl.SelectMotionSlot(1); // モーション 2
                 menuCtrl.SetBpm(90f);
+                StepLap(1); // Enter Scene_Lap M2 StateBehaviour before taking baseline
 
                 // Clean baseline on 体型 1 (Cow100)
                 app.SelectBodyVariant(0, allowBlackout: false);

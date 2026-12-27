@@ -397,6 +397,10 @@ namespace VRGame.SoftBody
             }
         }
 
+        private Quaternion _canonicalBaseTipRotL = Quaternion.identity;
+        private Quaternion _canonicalBaseTipRotR = Quaternion.identity;
+        private bool _hasCanonicalBaseTipRot;
+
         private void EnsureCanonicalBaseBreastPose()
         {
             if (_hasCanonicalBaseBreastPose || breastLeft == null || breastRight == null)
@@ -408,6 +412,12 @@ namespace VRGame.SoftBody
             Quaternion curRotR = _stateR.initialized ? _stateR.restLocalRot : breastRight.localRotation;
             Vector3 curScaleL = _stateL.initialized ? _stateL.restLocalScale : breastLeft.localScale;
             Vector3 curScaleR = _stateR.initialized ? _stateR.restLocalScale : breastRight.localScale;
+            if (breastTipLeft != null && breastTipRight != null)
+            {
+                _canonicalBaseTipRotL = _stateL.initialized ? _stateL.restTipLocalRot : breastTipLeft.localRotation;
+                _canonicalBaseTipRotR = _stateR.initialized ? _stateR.restTipLocalRot : breastTipRight.localRotation;
+                _hasCanonicalBaseTipRot = true;
+            }
 
             // Detect if PlusXL (1.40, 1.20, 1.40) transform was already baked onto the prefab bones
             if (curScaleL.x > 1.25f)
@@ -464,6 +474,13 @@ namespace VRGame.SoftBody
                     if (springProxyRight != null && springProxyRight.childCount > 0)
                         springProxyRight.GetChild(0).localPosition = new Vector3(0f, 0f, 0.151f);
                 }
+                if (_hasCanonicalBaseTipRot && breastTipLeft != null && breastTipRight != null)
+                {
+                    breastTipLeft.localRotation = _canonicalBaseTipRotL;
+                    breastTipRight.localRotation = _canonicalBaseTipRotR;
+                }
+                if (springProxyLeft != null) springProxyLeft.localRotation = Quaternion.identity;
+                if (springProxyRight != null) springProxyRight.localRotation = Quaternion.identity;
             }
 
             bodyShape = newShape;

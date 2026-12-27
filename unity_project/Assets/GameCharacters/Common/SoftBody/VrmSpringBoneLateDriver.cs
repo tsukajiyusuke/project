@@ -533,14 +533,17 @@ namespace VRGame.SoftBody
                 }
 
                 string cmt = sp.m_comment ?? string.Empty;
-                bool isKiriha = !isBreast && cmt.IndexOf("Kiriha", System.StringComparison.OrdinalIgnoreCase) >= 0;
-                bool isKirihaBackTail = isKiriha &&
+                bool isLongAddedHair = !isBreast &&
+                    (cmt.IndexOf("Kiriha", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     cmt.IndexOf("Odango", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     cmt.IndexOf("Kurage", System.StringComparison.OrdinalIgnoreCase) >= 0);
+                bool isKirihaBackTail = isLongAddedHair &&
                     (cmt.IndexOf("Back", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
                      cmt.IndexOf("Tail", System.StringComparison.OrdinalIgnoreCase) >= 0);
-                bool isKirihaSide = isKiriha && !isKirihaBackTail &&
+                bool isKirihaSide = isLongAddedHair && !isKirihaBackTail &&
                     cmt.IndexOf("Side", System.StringComparison.OrdinalIgnoreCase) >= 0 &&
                     cmt.IndexOf("SideSub", System.StringComparison.OrdinalIgnoreCase) < 0;
-                bool isDefaultTwinTails = !isBreast && !isKiriha &&
+                bool isDefaultTwinTails = !isBreast && !isLongAddedHair &&
                     cmt.IndexOf("Hair_TwinTails", System.StringComparison.OrdinalIgnoreCase) >= 0;
 
                 var restRots = new Quaternion[boneList.Count];
@@ -687,14 +690,17 @@ namespace VRGame.SoftBody
                 }
 
                 string cmt = sp.m_comment ?? string.Empty;
-                bool isKiriha = !isBreast && cmt.IndexOf("Kiriha", System.StringComparison.OrdinalIgnoreCase) >= 0;
-                bool isKirihaBackTail = isKiriha &&
+                bool isLongAddedHair = !isBreast &&
+                    (cmt.IndexOf("Kiriha", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     cmt.IndexOf("Odango", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     cmt.IndexOf("Kurage", System.StringComparison.OrdinalIgnoreCase) >= 0);
+                bool isKirihaBackTail = isLongAddedHair &&
                     (cmt.IndexOf("Back", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
                      cmt.IndexOf("Tail", System.StringComparison.OrdinalIgnoreCase) >= 0);
-                bool isKirihaSide = isKiriha && !isKirihaBackTail &&
+                bool isKirihaSide = isLongAddedHair && !isKirihaBackTail &&
                     cmt.IndexOf("Side", System.StringComparison.OrdinalIgnoreCase) >= 0 &&
                     cmt.IndexOf("SideSub", System.StringComparison.OrdinalIgnoreCase) < 0;
-                bool isDefaultTwinTails = !isBreast && !isKiriha &&
+                bool isDefaultTwinTails = !isBreast && !isLongAddedHair &&
                     cmt.IndexOf("Hair_TwinTails", System.StringComparison.OrdinalIgnoreCase) >= 0;
 
                 var newRestRots = new Quaternion[boneList.Count];
