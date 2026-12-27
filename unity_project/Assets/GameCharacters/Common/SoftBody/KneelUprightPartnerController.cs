@@ -424,6 +424,8 @@ namespace VRGame.SoftBody
             if (owner == null) return;
             CacheReferences();
             EnsureBaselineCaptured();
+            if (SelfHandBreastStateBehaviour.SuppressSameScenePartnerTeardown)
+                _activeStates.Clear();
             if (!_activeStates.Contains(owner)) _activeStates.Add(owner);
             int clamped = Mathf.Clamp(motionIndex, 0, 5);
             if (ActiveMotionIndex != clamped)
@@ -439,6 +441,8 @@ namespace VRGame.SoftBody
         public void SyncKneelStateUpdate(SelfHandBreastStateBehaviour owner, int motionIndex, float normTime)
         {
             if (owner == null) return;
+            if (SelfHandBreastStateBehaviour.SuppressSameScenePartnerTeardown)
+                _activeStates.Clear();
             if (!_activeStates.Contains(owner)) _activeStates.Add(owner);
             int clamped = Mathf.Clamp(motionIndex, 0, 5);
             if (ActiveMotionIndex != clamped)

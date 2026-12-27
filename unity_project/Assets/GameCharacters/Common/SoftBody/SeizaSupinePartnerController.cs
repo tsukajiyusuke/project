@@ -478,7 +478,10 @@ namespace VRGame.SoftBody
             EnsureBaselineCaptured();
             if (state != null)
             {
-                _activeStates.Remove(state);
+                if (SelfHandBreastStateBehaviour.SuppressSameScenePartnerTeardown)
+                    _activeStates.Clear();
+                else
+                    _activeStates.Remove(state);
                 _activeStates.Add(state);
             }
             ActiveMotionIndex = Mathf.Clamp(motionIndex, 0, 6);

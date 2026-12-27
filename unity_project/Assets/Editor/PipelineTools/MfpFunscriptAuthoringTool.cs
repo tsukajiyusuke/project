@@ -260,7 +260,7 @@ namespace VRGame.Editor.PipelineTools
                     Axes = new List<AxisRangeSpec>
                     {
                         new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 100f, PeakPos = 0f },
-                        new AxisRangeSpec { Axis = MfpAxis.R2, StartPos = 0f, PeakPos = 50f }
+                        new AxisRangeSpec { Axis = MfpAxis.R1, StartPos = 0f, PeakPos = 50f }
                     }
                 },
                 new PackAuthoringSpec
@@ -271,7 +271,7 @@ namespace VRGame.Editor.PipelineTools
                     Axes = new List<AxisRangeSpec>
                     {
                         new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 100f, PeakPos = 0f },
-                        new AxisRangeSpec { Axis = MfpAxis.R2, StartPos = 100f, PeakPos = 50f }
+                        new AxisRangeSpec { Axis = MfpAxis.R1, StartPos = 100f, PeakPos = 50f }
                     }
                 },
 
@@ -281,7 +281,7 @@ namespace VRGame.Editor.PipelineTools
                     SceneIndex = 4, MotionSlot = 0,
                     OutputFileName = "PZ1_Supine_001_Alt01_FunscriptPack.asset",
                     SignalSource = "breastDiffZ", InvertSignal = true, KeyframeMode = "extrema",
-                    Axes = new List<AxisRangeSpec> { new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 100f, PeakPos = 0f } }
+                    Axes = new List<AxisRangeSpec> { new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 0f, PeakPos = 100f } }
                 },
                 new PackAuthoringSpec
                 {
@@ -290,7 +290,7 @@ namespace VRGame.Editor.PipelineTools
                     SignalSource = "plugAlong", InvertSignal = false, KeyframeMode = "extrema",
                     Axes = new List<AxisRangeSpec>
                     {
-                        new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 100f, PeakPos = 0f },
+                        new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 0f, PeakPos = 100f },
                         new AxisRangeSpec { Axis = MfpAxis.R0, StartPos = 50f, PeakPos = 100f }
                     }
                 },
@@ -299,9 +299,65 @@ namespace VRGame.Editor.PipelineTools
                     SceneIndex = 4, MotionSlot = 2,
                     OutputFileName = "PZ1_Supine_003_PartnerGrabThrust_FunscriptPack.asset",
                     SignalSource = "plugBaseZ", InvertSignal = false, KeyframeMode = "extrema",
-                    Axes = new List<AxisRangeSpec> { new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 100f, PeakPos = 0f } }
+                    Axes = new List<AxisRangeSpec> { new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 0f, PeakPos = 100f } }
                 }
             };
+        }
+
+        public static void RebuildFiveUpdatedPacksAndWireBatch()
+        {
+            try
+            {
+                var all = GetRemaining17MotionSpecs();
+                var targetFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    "PZ1_Kneel_007_Socket_RightBreastGrab_FunscriptPack.asset",
+                    "PZ1_Kneel_008_Socket_LeftBreastGrab_FunscriptPack.asset",
+                    "PZ1_Supine_001_Alt01_FunscriptPack.asset",
+                    "PZ1_Supine_002_Motion03_FunscriptPack.asset",
+                    "PZ1_Supine_003_PartnerGrabThrust_FunscriptPack.asset"
+                };
+                int rebuilt = 0;
+                for (int i = 0; i < all.Count; i++)
+                {
+                    var s = all[i];
+                    if (!targetFiles.Contains(s.OutputFileName)) continue;
+                    BuildMotionFunscriptPack(
+                        scenePath: DefaultPlayableScenePath,
+                        sceneIndex: s.SceneIndex,
+                        motionSlot: s.MotionSlot,
+                        outputAssetPath: DefaultFunscriptFolder + "/" + s.OutputFileName,
+                        sampleRateHz: 60,
+                        signalSource: s.SignalSource,
+                        invertSignal: s.InvertSignal,
+                        keyframeMode: s.KeyframeMode,
+                        axisSpecs: s.Axes,
+                        wireScene: false);
+                    rebuilt++;
+                }
+
+                Scene cleanScene = EditorSceneManager.OpenScene(DefaultPlayableScenePath, OpenSceneMode.Single);
+                var cleanMenu = UnityEngine.Object.FindFirstObjectByType<SettingsMenuController>(FindObjectsInactive.Include);
+                if (cleanMenu == null || cleanMenu.TargetAnimator == null)
+                    throw new InvalidOperationException("SettingsMenuController/TargetAnimator missing when wiring.");
+
+                int mappedStates = ConfigureAndWireMfpBridgeInActiveScene(cleanMenu.TargetAnimator, DefaultFunscriptFolder);
+                EditorSceneManager.MarkSceneDirty(cleanScene);
+                if (!EditorSceneManager.SaveScene(cleanScene, DefaultPlayableScenePath))
+                    throw new IOException($"Failed to save wired scene '{DefaultPlayableScenePath}'.");
+
+                string[] leaked = Directory.GetFiles(Application.dataPath, "*.funscript", SearchOption.AllDirectories);
+                bool ok = rebuilt == 5 && mappedStates == 21 && leaked.Length == 0;
+                Debug.Log($"MFP_FIVE_REBUILD: ok={ok} rebuilt={rebuilt} mappedStates={mappedStates}/21 zeroLeaks={leaked.Length == 0}");
+                Debug.Log($"RESULT_JSON:{{\"ok\":{(ok ? "true" : "false")},\"rebuilt\":{rebuilt},\"mappedStates\":{mappedStates},\"zeroLeaks\":{(leaked.Length == 0 ? "true" : "false")}}}");
+                if (!ok) EditorApplication.Exit(1);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"MFP_FUNSCRIPT_ERROR: {ex}");
+                Debug.Log($"RESULT_JSON:{{\"ok\":false,\"error\":\"{EscapeJson(ex.Message)}\"}}");
+                EditorApplication.Exit(1);
+            }
         }
 
         [MenuItem("Tools/MFP Bridge/Build Remaining 17 Motion Packs & Wire All 21 in Playable Scene")]
@@ -1744,6 +1800,153 @@ namespace VRGame.Editor.PipelineTools
             catch (Exception ex)
             {
                 Debug.LogError($"MFP_21_SIG_ERROR: {ex}");
+                Debug.Log($"RESULT_JSON:{{\"ok\":false,\"error\":\"{EscapeJson(ex.Message)}\"}}");
+                EditorApplication.Exit(1);
+            }
+        }
+
+        public static void DiagnoseMotionSwitchFlickerBatch()
+        {
+            try
+            {
+                Scene scene = EditorSceneManager.OpenScene(DefaultPlayableScenePath, OpenSceneMode.Single);
+                var menuCtrl = UnityEngine.Object.FindFirstObjectByType<SettingsMenuController>(FindObjectsInactive.Include);
+                var poseBlender = UnityEngine.Object.FindFirstObjectByType<MotionTransitionPoseBlender>(FindObjectsInactive.Include);
+                Animator anim = menuCtrl.TargetAnimator;
+                GameObject charGo = anim.gameObject;
+                var seizaCtrl = charGo.GetComponent<SeizaSupinePartnerController>();
+                var forearmCtrl = charGo.GetComponent<ForearmLegGrabPartnerController>();
+                var kneelCtrl = charGo.GetComponent<KneelUprightPartnerController>();
+                var kneel02Ctrl = charGo.GetComponent<Kneel02PartnerController>();
+                var allFoursCtrl = charGo.GetComponent<AllFoursUpperBodyPostureController>();
+                var supineCtrl = charGo.GetComponent<SupineStraddlePartnerController>();
+                var handRig = charGo.GetComponent<SelfHandBreastRigController>();
+                var softBody = charGo.GetComponent<SoftBodyBreastController>();
+                var springDriver = charGo.GetComponent<VrmSpringBoneLateDriver>();
+                var gpz = charGo.GetComponent<GPZOpenXRContactBridge>();
+
+                if (springDriver != null) springDriver.CaptureAndSwitchToManual(forceSetup: true);
+                menuCtrl.InitializeState();
+                menuCtrl.SetBpm(70f);
+
+                var mJump = typeof(SettingsMenuController).GetMethod("JumpAnimatorToDestinationAtCyclePhase",
+                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                var mApply = typeof(SettingsMenuController).GetMethod("ApplyMotionSelectionImmediate",
+                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+
+                const float dt = 1f / 60f;
+                void StepFullFrame()
+                {
+                    anim.Update(dt);
+                    if (seizaCtrl != null && seizaCtrl.enabled && seizaCtrl.SeizaPartnerActive) seizaCtrl.StepPreSoftBody(dt);
+                    if (kneelCtrl != null && kneelCtrl.enabled && kneelCtrl.KneelPartnerActive) kneelCtrl.StepPreSoftBody(dt);
+                    if (forearmCtrl != null && forearmCtrl.enabled && forearmCtrl.ForearmLegGrabActive) forearmCtrl.StepPreSoftBody();
+                    if (supineCtrl != null && supineCtrl.enabled && supineCtrl.SupineStraddleActive) supineCtrl.StepPreSoftBody();
+                    if (allFoursCtrl != null && allFoursCtrl.enabled && allFoursCtrl.allFoursActive) allFoursCtrl.StepAllFoursPosture();
+                    if (handRig != null) handRig.StepHandFit(dt);
+                    if (springDriver != null) springDriver.StepDriver(dt);
+                    if (softBody != null) softBody.StepSoftBody(dt);
+                    if (kneel02Ctrl != null && kneel02Ctrl.enabled && kneel02Ctrl.Kneel02PartnerActive) kneel02Ctrl.StepPostSoftBody();
+                    if (poseBlender != null && poseBlender.IsBlending) poseBlender.StepBlend(dt);
+                    if (gpz != null) gpz.ApplyGPZContactsToRenderer();
+                }
+
+                string CountActivePartnerRigs(out int activeCount, out Vector3 partnerPos, out Quaternion partnerRot)
+                {
+                    int cnt = 0; Vector3 pPos = Vector3.zero; Quaternion pRot = Quaternion.identity;
+                    var names = new List<string>();
+                    void Check(string tag, bool active, GameObject go)
+                    {
+                        if (active)
+                        {
+                            bool vis = go != null && go.activeInHierarchy;
+                            names.Add($"{tag}(vis={vis})");
+                            if (vis) { cnt++; pPos = go.transform.position; pRot = go.transform.rotation; }
+                        }
+                    }
+                    Check("Seiza", seizaCtrl != null && seizaCtrl.SeizaPartnerActive, seizaCtrl?.ActivePartnerInstance);
+                    Check("Forearm", forearmCtrl != null && forearmCtrl.ForearmLegGrabActive, forearmCtrl?.ActivePartnerInstance);
+                    Check("Kneel", kneelCtrl != null && kneelCtrl.KneelPartnerActive, kneelCtrl?.ActivePartnerInstance);
+                    Check("Kneel02", kneel02Ctrl != null && kneel02Ctrl.Kneel02PartnerActive, kneel02Ctrl?.ActivePartnerInstance);
+                    Check("AllFours", allFoursCtrl != null && allFoursCtrl.allFoursActive, allFoursCtrl?.ActivePartnerInstance);
+                    Check("Supine", supineCtrl != null && supineCtrl.SupineStraddleActive, supineCtrl?.ActivePartnerInstance);
+                    activeCount = cnt; partnerPos = pPos; partnerRot = pRot;
+                    return string.Join("+", names);
+                }
+
+                var testPairs = new[]
+                {
+                    (sc: 2, fromM: 0, toM: 1, tag: "Lap_M1->M2"),
+                    (sc: 2, fromM: 1, toM: 2, tag: "Lap_M2->M3"),
+                    (sc: 2, fromM: 6, toM: 7, tag: "Lap_M7->M8"),
+                    (sc: 2, fromM: 7, toM: 0, tag: "Lap_M8->M1"),
+                    (sc: 0, fromM: 0, toM: 1, tag: "Kneel_M1->M2"),
+                    (sc: 0, fromM: 1, toM: 2, tag: "Kneel_M2->M3"),
+                    (sc: 3, fromM: 0, toM: 1, tag: "AllFours_M1->M2"),
+                    (sc: 4, fromM: 0, toM: 1, tag: "Supine_M1->M2"),
+                    (sc: 4, fromM: 1, toM: 2, tag: "Supine_M2->M3"),
+                    (sc: 4, fromM: 2, toM: 0, tag: "Supine_M3->M1"),
+                };
+
+                var bodyBones = new List<(string name, Transform t)>();
+                foreach (HumanBodyBones b in Enum.GetValues(typeof(HumanBodyBones)))
+                {
+                    if (b < 0 || b >= HumanBodyBones.LastBone) continue;
+                    Transform bt = anim.GetBoneTransform(b);
+                    if (bt != null) bodyBones.Add((b.ToString(), bt));
+                }
+
+                foreach (var tp in testPairs)
+                {
+                    if (poseBlender != null) poseBlender.CancelBlend();
+                    menuCtrl.SelectScene(tp.sc, applyDefaultMotion: false);
+                    menuCtrl.SelectMotionSlot(tp.fromM);
+                    mJump.Invoke(menuCtrl, new object[] { tp.sc, tp.fromM, 0.25f });
+                    for (int w = 0; w < 30; w++) StepFullFrame();
+
+                    // Snapshot BEFORE switch (end of Frame N-1)
+                    Vector3 prevRoot = charGo.transform.position;
+                    var prevRots = new Quaternion[bodyBones.Count];
+                    for (int i = 0; i < bodyBones.Count; i++) prevRots[i] = bodyBones[i].t.localRotation;
+                    Vector3 prevBreastL = softBody.breastLeft.position;
+                    Vector3 prevPlugP = gpz.worldPlugTransform != null ? gpz.worldPlugTransform.position : Vector3.zero;
+                    Quaternion prevPlugR = gpz.worldPlugTransform != null ? gpz.worldPlugTransform.rotation : Quaternion.identity;
+                    string preRigs = CountActivePartnerRigs(out int preVis, out Vector3 prevPartP, out Quaternion prevPartR);
+
+                    // Execute exact PlayMode smooth switch path (ApplyMotionSelectionImmediate smoothBlend=true)
+                    mApply.Invoke(menuCtrl, new object[] { tp.toM, true, 1.0f, true });
+
+                    // Immediately AFTER Update() jump (before LateUpdate) & AFTER Frame 0 LateUpdate & Frame 1 LateUpdate
+                    string postJumpRigs = CountActivePartnerRigs(out int postJumpVis, out _, out _);
+
+                    StepFullFrame(); // Frame 0 (first rendered frame after click!)
+                    string f0Rigs = CountActivePartnerRigs(out int f0Vis, out Vector3 f0PartP, out Quaternion f0PartR);
+                    float f0RootMm = Vector3.Distance(prevRoot, charGo.transform.position) * 1000f;
+                    float f0MaxBoneDeg = 0f; string f0WorstBone = "";
+                    for (int i = 0; i < bodyBones.Count; i++)
+                    {
+                        float d = Quaternion.Angle(prevRots[i], bodyBones[i].t.localRotation);
+                        if (d > f0MaxBoneDeg) { f0MaxBoneDeg = d; f0WorstBone = bodyBones[i].name; }
+                    }
+                    float f0BreastMm = Vector3.Distance(prevBreastL, softBody.breastLeft.position) * 1000f;
+                    Vector3 f0PlugP = gpz.worldPlugTransform != null ? gpz.worldPlugTransform.position : Vector3.zero;
+                    Quaternion f0PlugR = gpz.worldPlugTransform != null ? gpz.worldPlugTransform.rotation : Quaternion.identity;
+                    float f0PlugMm = Vector3.Distance(prevPlugP, f0PlugP) * 1000f;
+                    float f0PlugDeg = Quaternion.Angle(prevPlugR, f0PlugR);
+                    float f0PartMm = Vector3.Distance(prevPartP, f0PartP) * 1000f;
+                    float f0PartDeg = Quaternion.Angle(prevPartR, f0PartR);
+
+                    Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                        "FLICKER_DIAG[{0}]: rigs=[{1} -> {2} -> {3}] vis={4}->{5}->{6} | F0: root={7:F1}mm bone={8:F1}deg({9}) breast={10:F1}mm partner={11:F1}mm/{12:F1}deg plug={13:F1}mm/{14:F1}deg",
+                        tp.tag, preRigs, postJumpRigs, f0Rigs, preVis, postJumpVis, f0Vis,
+                        f0RootMm, f0MaxBoneDeg, f0WorstBone, f0BreastMm, f0PartMm, f0PartDeg, f0PlugMm, f0PlugDeg));
+                }
+
+                Debug.Log("RESULT_JSON:{\"ok\":true}");
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"FLICKER_DIAG_ERROR: {ex}");
                 Debug.Log($"RESULT_JSON:{{\"ok\":false,\"error\":\"{EscapeJson(ex.Message)}\"}}");
                 EditorApplication.Exit(1);
             }

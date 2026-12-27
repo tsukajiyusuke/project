@@ -355,7 +355,10 @@ namespace VRGame.SoftBody
         {
             if (state != null)
             {
-                _activeStates.Remove(state);
+                if (SelfHandBreastStateBehaviour.SuppressSameScenePartnerTeardown)
+                    _activeStates.Clear();
+                else
+                    _activeStates.Remove(state);
                 _activeStates.Add(state);
             }
             int resolvedMotion = motionIndex >= 0 ? Mathf.Clamp(motionIndex, 0, 1) : (plugFollowCleavage ? 1 : 0);

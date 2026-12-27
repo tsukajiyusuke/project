@@ -37,8 +37,21 @@ namespace VRGame.UI
         private Transform[] _trackedBones = Array.Empty<Transform>();
         private Vector3[] _snapLocalPos = Array.Empty<Vector3>();
         private Quaternion[] _snapLocalRot = Array.Empty<Quaternion>();
+        private Vector3[] _snapLocalScale = Array.Empty<Vector3>();
         private Vector3 _snapRootLocalPos;
         private Quaternion _snapRootLocalRot = Quaternion.identity;
+
+        // GPZ worldPlugTransform snapshot + anti-bleed clean-target tracking (eliminates Frame-0 plug/dent teleport flicker!)
+        private bool _hasPlugSnap;
+        private Vector3 _snapPlugPosW;
+        private Quaternion _snapPlugRotW = Quaternion.identity;
+        private bool _hasDstCleanPlug;
+        private Transform _dstCleanPlugT;
+        private Vector3 _dstCleanPlugPosW;
+        private Quaternion _dstCleanPlugRotW = Quaternion.identity;
+        private bool _hasLastWrittenPlug;
+        private Vector3 _lastWrittenPlugPosW;
+        private Quaternion _lastWrittenPlugRotW = Quaternion.identity;
 
         // Active partner controller references for cross-controller partner pose handoff
         private SeizaSupinePartnerController _seizaCtrl;
@@ -116,7 +129,13 @@ namespace VRGame.UI
                 if (bt == null) continue;
                 _snapLocalPos[i] = bt.localPosition;
                 _snapLocalRot[i] = bt.localRotation;
+                _snapLocalScale[i] = bt.localScale;
             }
+
+            CaptureActivePlugSnapshot();
+            if (_isBlending && _hasDstCleanPlug)
+                RestoreStaticPlugCleanTargetIfUnchanged();
+            ResetDestinationPlugTargetTracking();
 
             CaptureActivePartnerSnapshot();
             // If interrupting an in-progress blend on a static partner rig, restore its clean target right after
@@ -135,11 +154,15 @@ namespace VRGame.UI
         {
             if (_isBlending && blendPartnerModel && _hasDstCleanTarget)
                 RestoreStaticPartnerCleanTargetIfUnchanged();
+            if (_isBlending && _hasDstCleanPlug)
+                RestoreStaticPlugCleanTargetIfUnchanged();
 
             _isBlending = false;
             _hasPartnerSnap = false;
+            _hasPlugSnap = false;
             _blendElapsedSec = 0f;
             ResetDestinationPartnerTargetTracking();
+            ResetDestinationPlugTargetTracking();
             if (_springDriver != null) _springDriver.DeferHairStepToPostBlend = false;
         }
 
@@ -153,30 +176,37 @@ namespace VRGame.UI
         {
             if (!_isBlending || targetAnimator == null) return;
 
-            _blendElapsedSec += Mathf.Max(0f, dt);
+            float safeDt = Mathf.Clamp(dt, 0f, 0.05f);
+            _blendElapsedSec += safeDt;
             float u = Mathf.Clamp01(_blendElapsedSec / Mathf.Max(0.02f, _blendDurationSec));
             // Cubic Hermite S-curve: zero velocity at start and end for silky-smooth motion handoff
             float smooth = u * u * (3f - 2f * u);
 
             if (u >= 1f)
             {
-                // Restore exact clean target pose onto any static partner bones before finishing blend!
+                // Restore exact clean target pose onto any static partner bones & GPZ plug before finishing blend!
                 if (blendPartnerModel && _hasDstCleanTarget)
                     RestoreStaticPartnerCleanTargetIfUnchanged();
+                if (_hasDstCleanPlug)
+                    RestoreStaticPlugCleanTargetIfUnchanged();
 
                 _isBlending = false;
                 _hasPartnerSnap = false;
+                _hasPlugSnap = false;
                 ResetDestinationPartnerTargetTracking();
+                ResetDestinationPlugTargetTracking();
                 if (_springDriver != null)
                 {
                     _springDriver.DeferHairStepToPostBlend = false;
                     if (_springDriver.isActiveAndEnabled)
-                        _springDriver.StepHairPostBlend(dt);
+                        _springDriver.StepHairPostBlend(safeDt);
                 }
+                if (targetGpz != null && targetGpz.isActiveAndEnabled)
+                    targetGpz.ApplyGPZContactsToRenderer();
                 return;
             }
 
-            // 1. Blend Milltina root & tracked body + finger + breast bones
+            // 1. Blend Milltina root & tracked body + finger + breast bones (position, rotation, AND scale!)
             //    (During Kneel B withdrawal transitions, Kneel02PartnerController directly drives Milltina's root S-curve
             //    while keeping the partner stationary, so avoid double-blending rootT!)
             Transform rootT = targetAnimator.transform;
@@ -193,6 +223,7 @@ namespace VRGame.UI
                 if (bt == null) continue;
                 bt.localPosition = Vector3.Lerp(_snapLocalPos[i], bt.localPosition, smooth);
                 bt.localRotation = Quaternion.Slerp(_snapLocalRot[i], bt.localRotation, smooth);
+                bt.localScale = Vector3.Lerp(_snapLocalScale[i], bt.localScale, smooth);
             }
 
             // 2. Blend active partner model root, Hips, and all Humanoid bones smoothly without static-rig feedback bleed.
@@ -201,14 +232,74 @@ namespace VRGame.UI
             if (blendPartnerModel && _hasPartnerSnap && !isAllFoursStationaryPartner)
                 ApplyPartnerBlend(smooth);
 
+            // 2b. Blend GPZ worldPlugTransform smoothly so breast dent/squish never teleports on Frame 0!
+            if (_hasPlugSnap)
+                ApplyPlugBlend(smooth);
+
             // 3. Step deferred hair SpringBones strictly ON the smoothly blended Head/Chest/Arm pose
             //    so hair never sees a 1-frame unblended Head/Chest teleport jump!
             if (_springDriver != null && _springDriver.isActiveAndEnabled)
-                _springDriver.StepHairPostBlend(dt);
+                _springDriver.StepHairPostBlend(safeDt);
 
             // 4. Re-sync GPZ breast contacts onto the blended pose (zero 1-frame shader lag)
             if (targetGpz != null && targetGpz.isActiveAndEnabled)
                 targetGpz.ApplyGPZContactsToRenderer();
+        }
+
+        private void CaptureActivePlugSnapshot()
+        {
+            _hasPlugSnap = false;
+            if (targetGpz == null || targetGpz.worldPlugTransform == null)
+                return;
+            _snapPlugPosW = targetGpz.worldPlugTransform.position;
+            _snapPlugRotW = targetGpz.worldPlugTransform.rotation;
+            _hasPlugSnap = true;
+        }
+
+        private void ApplyPlugBlend(float smooth)
+        {
+            if (targetGpz == null || targetGpz.worldPlugTransform == null)
+                return;
+            Transform plugT = targetGpz.worldPlugTransform;
+            if (!_hasDstCleanPlug || _dstCleanPlugT != plugT)
+            {
+                _dstCleanPlugT = plugT;
+                _dstCleanPlugPosW = plugT.position;
+                _dstCleanPlugRotW = plugT.rotation;
+                _hasDstCleanPlug = true;
+                _hasLastWrittenPlug = false;
+            }
+            else if (_hasLastWrittenPlug)
+            {
+                if ((plugT.position - _lastWrittenPlugPosW).sqrMagnitude > 1e-10f)
+                    _dstCleanPlugPosW = plugT.position;
+                if (Quaternion.Angle(plugT.rotation, _lastWrittenPlugRotW) > 1e-3f)
+                    _dstCleanPlugRotW = plugT.rotation;
+            }
+
+            Vector3 blendedPos = Vector3.Lerp(_snapPlugPosW, _dstCleanPlugPosW, smooth);
+            Quaternion blendedRot = Quaternion.Slerp(_snapPlugRotW, _dstCleanPlugRotW, smooth);
+            plugT.SetPositionAndRotation(blendedPos, blendedRot);
+            _lastWrittenPlugPosW = blendedPos;
+            _lastWrittenPlugRotW = blendedRot;
+            _hasLastWrittenPlug = true;
+        }
+
+        private void RestoreStaticPlugCleanTargetIfUnchanged()
+        {
+            if (!_hasDstCleanPlug || _dstCleanPlugT == null)
+                return;
+            if (!_hasLastWrittenPlug || (_dstCleanPlugT.position - _lastWrittenPlugPosW).sqrMagnitude <= 1e-10f)
+                _dstCleanPlugT.position = _dstCleanPlugPosW;
+            if (!_hasLastWrittenPlug || Quaternion.Angle(_dstCleanPlugT.rotation, _lastWrittenPlugRotW) <= 1e-3f)
+                _dstCleanPlugT.rotation = _dstCleanPlugRotW;
+        }
+
+        private void ResetDestinationPlugTargetTracking()
+        {
+            _hasDstCleanPlug = false;
+            _dstCleanPlugT = null;
+            _hasLastWrittenPlug = false;
         }
 
         private void CaptureActivePartnerSnapshot()
@@ -451,6 +542,10 @@ namespace VRGame.UI
 
             if (targetAnimator.isHuman)
             {
+                Transform hipsT = targetAnimator.GetBoneTransform(HumanBodyBones.Hips);
+                if (hipsT != null && hipsT.parent != null && hipsT.parent != targetAnimator.transform && seen.Add(hipsT.parent))
+                    list.Add(hipsT.parent);
+
                 foreach (HumanBodyBones b in Enum.GetValues(typeof(HumanBodyBones)))
                 {
                     if (b < 0 || b >= HumanBodyBones.LastBone) continue;
@@ -472,6 +567,7 @@ namespace VRGame.UI
             _trackedBones = list.ToArray();
             _snapLocalPos = new Vector3[_trackedBones.Length];
             _snapLocalRot = new Quaternion[_trackedBones.Length];
+            _snapLocalScale = new Vector3[_trackedBones.Length];
         }
 
         private static void AddBoneAndChildren(Transform root, HashSet<Transform> seen, List<Transform> list)

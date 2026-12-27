@@ -452,6 +452,8 @@ namespace VRGame.SoftBody
 
         public void RegisterKneel02StateEnter(SelfHandBreastStateBehaviour owner, int motionIndex, float normTime = 0f)
         {
+            if (SelfHandBreastStateBehaviour.SuppressSameScenePartnerTeardown)
+                _activeStates.Clear();
             if (owner != null && !_activeStates.Contains(owner)) _activeStates.Add(owner);
             ActivateMotion(motionIndex, normTime);
         }

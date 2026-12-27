@@ -422,12 +422,20 @@ namespace VRGame.SoftBody
                     _cachedSoftBody.ResetMotionTransitionState(clearPreseeded: !SuppressSameScenePartnerTeardown);
                 ctrl.ResetTransitionLatches();
             }
-            // If entering any non-Kneel02 state while Kneel02 is still active (before outgoing OnStateExit fires),
-            // immediately restore Milltina's root transform to baseline BEFORE other controllers capture their baseline!
+            // Immediately clear any OTHER partner controller that does NOT belong to the incoming state
+            // (crucial when SuppressSameScenePartnerTeardown skips OnStateExit, e.g. Lap M1..M7 <-> M8 ForearmLegGrab!).
             if (!enableKneel02Partner && _cachedKneel02Partner != null && _cachedKneel02Partner.Kneel02PartnerActive)
-            {
                 _cachedKneel02Partner.ForceClearKneel02States(resetBaseline: false);
-            }
+            if (!enableSeizaSupinePartner && _cachedSeizaPartner != null && _cachedSeizaPartner.SeizaPartnerActive)
+                _cachedSeizaPartner.ForceClearSeizaStates(immediateRootReset: false);
+            if (!enableForearmLegGrabPartner && _cachedForearmLegGrabPartner != null && _cachedForearmLegGrabPartner.ForearmLegGrabActive)
+                _cachedForearmLegGrabPartner.ForceClearForearmLegGrabStates(immediate: false);
+            if (!enableKneelUprightPartner && _cachedKneelPartner != null && _cachedKneelPartner.KneelPartnerActive)
+                _cachedKneelPartner.ForceClearKneelStates(immediate: false);
+            if (!enableAllFoursPosture && _cachedAllFours != null && (_cachedAllFours.allFoursActive || _cachedAllFours.HasActiveAllFoursStates))
+                _cachedAllFours.ForceClearAllFoursStates();
+            if (!enableSupineStraddlePartner && _cachedSupineStraddlePartner != null && _cachedSupineStraddlePartner.SupineStraddleActive)
+                _cachedSupineStraddlePartner.ForceClearSupineStraddleStates(immediate: false);
             if (enableAllFoursPosture && _cachedAllFours != null)
             {
                 _cachedAllFours.RegisterAllFoursStateEnter(
