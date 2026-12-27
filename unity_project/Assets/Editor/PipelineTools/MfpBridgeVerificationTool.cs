@@ -177,12 +177,14 @@ namespace VRGame.Editor.PipelineTools
                         string fsCombined = fs1 + fs2 + fs3;
                         wsForceSyncOk = fsCombined.Contains("\"speed\":1.5000") && fsCombined.Contains("\"playing\":true") && fsCombined.Contains("\"time\":1.2345");
 
-                        // Test seamless monotonic loop tiling + Lap Motion 1 (L0 + R2 pitch) delivery
+                        // Test seamless monotonic loop tiling + Lap Motion 1 (L0 + R0 + R2) + unused axes neutral lock (L1/L2/R1 = 50%)
                         EncryptedFunscriptPack lapM1Pack = AssetDatabase.LoadAssetAtPath<EncryptedFunscriptPack>("Assets/Data/MfpFunscripts/PZ1_Seiza_001_FunscriptPack.asset");
                         if (lapM1Pack != null && lapM1Pack.HasAnyValidAxis)
                         {
-                            wsServer.SetActivePack(lapM1Pack, durationOverrideSec: 4.0f, loopRepeats: 10, initialTimeSec: 0.580, initialSpeed: 2.3333, initialPlaying: true);
-                            bool gotDur40 = false, gotL0Tiled = false, gotR2Tiled = false, gotInitState = false;
+                            wsServer.LockUnusedAxesAtNeutral = true;
+                            wsServer.SetActivePack(lapM1Pack, durationOverrideSec: 4.0f, loopRepeats: 10, initialTimeSec: 8.580, initialSpeed: 2.3333, initialPlaying: true);
+                            bool gotDur40 = false, gotL0Tiled = false, gotR0Tiled = false, gotR2Tiled = false;
+                            bool gotL1Neutral = false, gotL2Neutral = false, gotR1Neutral = false, gotInitState = false;
                             var lapMsgs = new StringBuilder();
                             for (int m = 0; m < 12; m++)
                             {
@@ -196,16 +198,39 @@ namespace VRGame.Editor.PipelineTools
                                     msg.Contains("{\"at\":4900,\"pos\":70}") &&
                                     !msg.Contains("{\"at\":4000,\"pos\":0},{\"at\":4000,\"pos\":0}"))
                                     gotL0Tiled = true;
+                                if (msg.Contains("\"name\":\"PZ1_Seiza_001.twist.funscript\"") &&
+                                    msg.Contains("{\"at\":0,\"pos\":50}") &&
+                                    msg.Contains("{\"at\":900,\"pos\":100}") &&
+                                    msg.Contains("{\"at\":4900,\"pos\":100}"))
+                                    gotR0Tiled = true;
                                 if (msg.Contains("\"name\":\"PZ1_Seiza_001.pitch.funscript\"") &&
                                     msg.Contains("{\"at\":0,\"pos\":50}") &&
                                     msg.Contains("{\"at\":900,\"pos\":0}") &&
                                     msg.Contains("{\"at\":4900,\"pos\":0}") &&
                                     !msg.Contains("{\"at\":4000,\"pos\":50},{\"at\":4000,\"pos\":50}"))
                                     gotR2Tiled = true;
+                                if (msg.Contains("\"name\":\"PZ1_Seiza_001.surge.funscript\"") &&
+                                    msg.Contains("{\"at\":0,\"pos\":50}") && msg.Contains("{\"at\":40000,\"pos\":50}") && !msg.Contains("\"pos\":0"))
+                                    gotL1Neutral = true;
+                                if (msg.Contains("\"name\":\"PZ1_Seiza_001.sway.funscript\"") &&
+                                    msg.Contains("{\"at\":0,\"pos\":50}") && msg.Contains("{\"at\":40000,\"pos\":50}") && !msg.Contains("\"pos\":0"))
+                                    gotL2Neutral = true;
+                                if (msg.Contains("\"name\":\"PZ1_Seiza_001.roll.funscript\"") &&
+                                    msg.Contains("{\"at\":0,\"pos\":50}") && msg.Contains("{\"at\":40000,\"pos\":50}") && !msg.Contains("\"pos\":0"))
+                                    gotR1Neutral = true;
                             }
                             string lmAll = lapMsgs.ToString();
-                            gotInitState = lmAll.Contains("\"speed\":2.3333") && lmAll.Contains("\"playing\":true") && lmAll.Contains("\"time\":0.5800");
-                            wsTiledLoopAndLapM1R2Ok = gotDur40 && gotL0Tiled && gotR2Tiled && gotInitState && wsServer.ActiveLoopRepeats == 10;
+                            gotInitState = lmAll.Contains("\"speed\":2.3333") && lmAll.Contains("\"playing\":true") && lmAll.Contains("\"time\":8.5800");
+                            // Verify real-time delay offset sign: -1ms -> earlier, +1ms -> later (scaled by syncSpeed, no 0-clamp with leadInLoops=2)
+                            double tZero = MfpAnimationBridge.ComputeDelayedScriptTimeSec(0.0, 4.0, 2.0, leadInLoops: 2, delayMs: 0);
+                            double tMinus1 = MfpAnimationBridge.ComputeDelayedScriptTimeSec(0.0, 4.0, 2.0, leadInLoops: 2, delayMs: -1);
+                            double tPlus1 = MfpAnimationBridge.ComputeDelayedScriptTimeSec(0.0, 4.0, 2.0, leadInLoops: 2, delayMs: 1);
+                            bool delaySignOk = Math.Abs(tZero - 8.0) < 1e-6 &&
+                                               Math.Abs((tMinus1 - tZero) - (-0.002)) < 1e-6 &&
+                                               Math.Abs((tPlus1 - tZero) - (+0.002)) < 1e-6;
+                            wsTiledLoopAndLapM1R2Ok = gotDur40 && gotL0Tiled && gotR0Tiled && gotR2Tiled &&
+                                                      gotL1Neutral && gotL2Neutral && gotR1Neutral &&
+                                                      gotInitState && delaySignOk && wsServer.ActiveLoopRepeats == 10;
                         }
                         else
                         {

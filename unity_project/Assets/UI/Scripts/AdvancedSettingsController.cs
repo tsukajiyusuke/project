@@ -8,6 +8,7 @@ using UnityEngine.Rendering;
 using UnityEngine.UI;
 using VRGame.Lipsync;
 using VRGame.SoftBody;
+using VRProject.MfpBridge;
 using VRProject.Playable;
 
 namespace VRGame.UI
@@ -175,6 +176,9 @@ namespace VRGame.UI
         [SerializeField] private PlayableMapStageController mapStageController;
         [SerializeField] private LilSSRTBounceCameraRig bounceCameraRig;
         [SerializeField] private Camera targetMainCamera;
+        [SerializeField] private MfpOfsWebSocketServer mfpWebSocketServer;
+        [SerializeField] private MfpTCodeUdpReceiver mfpUdpReceiver;
+        [SerializeField] private MfpAnimationBridge mfpAnimationBridge;
 
         // Visual palette
         private static readonly Color ColActiveBg = new Color(0.21f, 0.18f, 0.12f, 1.00f);
@@ -549,7 +553,7 @@ namespace VRGame.UI
         }
 
         // =========================================================================
-        // 6. SYNCED DEVICE MOCK (連動機器) & 7. RESET (設定をリセット)
+        // 6. SYNCED DEVICE CONTROL (連動機器 — MultiFunPlayer Bridge) & 7. RESET
         // =========================================================================
 
         public void ToggleDeviceConnection()
@@ -562,6 +566,7 @@ namespace VRGame.UI
             IsDeviceConnected = connected;
             if (!IsDeviceConnected)
                 IsDeviceRunning = false;
+            ApplyDeviceSyncSettingsToScene();
             RefreshDeviceVisuals();
         }
 
@@ -575,14 +580,56 @@ namespace VRGame.UI
         public void SetDeviceRunning(bool running)
         {
             IsDeviceRunning = IsDeviceConnected && running;
+            ApplyDeviceSyncSettingsToScene();
             RefreshDeviceVisuals();
         }
 
         public void SetDeviceDelayMs(int delayMs)
         {
-            int snapped = Mathf.RoundToInt(Mathf.Clamp(delayMs, -200f, 200f) / 5f) * 5;
-            DeviceDelayMs = Mathf.Clamp(snapped, -200, 200);
+            // 1 ms precision (-200..+200 ms): -1ms sends motion 1ms earlier, +1ms sends motion 1ms later.
+            DeviceDelayMs = Mathf.Clamp(delayMs, -200, 200);
+            ApplyDeviceSyncSettingsToScene();
             RefreshDeviceVisuals();
+        }
+
+        public void ApplyDeviceSyncSettingsToScene()
+        {
+            AutoResolveMfpBridgeIfNeeded();
+
+            if (mfpAnimationBridge != null)
+            {
+                mfpAnimationBridge.SetDelayOffsetMs(DeviceDelayMs);
+                mfpAnimationBridge.SetMotionOutputEnabled(IsDeviceConnected && IsDeviceRunning);
+            }
+
+            // Only open/close real TCP/UDP sockets in PlayMode so EditMode verification never binds ports.
+            if (!Application.isPlaying)
+                return;
+
+            if (IsDeviceConnected)
+            {
+                if (mfpWebSocketServer != null && !mfpWebSocketServer.IsRunning)
+                    mfpWebSocketServer.StartServer();
+                if (mfpUdpReceiver != null && !mfpUdpReceiver.IsRunning)
+                    mfpUdpReceiver.StartReceiver();
+            }
+            else
+            {
+                if (mfpWebSocketServer != null && mfpWebSocketServer.IsRunning)
+                    mfpWebSocketServer.StopServer();
+                if (mfpUdpReceiver != null && mfpUdpReceiver.IsRunning)
+                    mfpUdpReceiver.StopReceiver();
+            }
+        }
+
+        private void AutoResolveMfpBridgeIfNeeded()
+        {
+            if (mfpWebSocketServer == null)
+                mfpWebSocketServer = FindFirstObjectByType<MfpOfsWebSocketServer>(FindObjectsInactive.Include);
+            if (mfpUdpReceiver == null)
+                mfpUdpReceiver = FindFirstObjectByType<MfpTCodeUdpReceiver>(FindObjectsInactive.Include);
+            if (mfpAnimationBridge == null)
+                mfpAnimationBridge = FindFirstObjectByType<MfpAnimationBridge>(FindObjectsInactive.Include);
         }
 
         public void ResetTab3SettingsToDefaults()
@@ -653,6 +700,7 @@ namespace VRGame.UI
             ApplyShaderQualityToScene();
             NotifyEffectiveVoiceVolumeChanged();
             NotifyEffectiveSeVolumeChanged();
+            ApplyDeviceSyncSettingsToScene();
         }
 
         private void AutoResolveSceneEnvironmentIfNeeded()
@@ -692,6 +740,7 @@ namespace VRGame.UI
             if (targetMainCamera == null)
                 targetMainCamera = Camera.main;
 
+            AutoResolveMfpBridgeIfNeeded();
             CacheMapStageRenderers();
         }
 
@@ -1236,6 +1285,11 @@ namespace VRGame.UI
             ApplyStageButtonVisual(deviceConnectButton, IsDeviceConnected);
             ApplyStageButtonVisual(deviceRunButton, IsDeviceRunning);
 
+            if (deviceConnectButton.label != null)
+                deviceConnectButton.label.text = IsDeviceConnected ? "接続解除" : "接続開始";
+            if (deviceRunButton.label != null)
+                deviceRunButton.label.text = IsDeviceRunning ? "動作停止" : "動作開始";
+
             if (deviceStatusDot != null)
                 deviceStatusDot.color = IsDeviceConnected ? ColStatusConnected : ColStatusDisconnected;
             if (deviceStatusValueLabel != null)
@@ -1437,6 +1491,16 @@ namespace VRGame.UI
             mapStageController = mapStage;
             bounceCameraRig = bounceRig;
             targetMainCamera = mainCam;
+        }
+
+        public void EditorBindMfpBridge(
+            MfpOfsWebSocketServer wsServer,
+            MfpTCodeUdpReceiver udpReceiver,
+            MfpAnimationBridge bridge)
+        {
+            mfpWebSocketServer = wsServer;
+            mfpUdpReceiver = udpReceiver;
+            mfpAnimationBridge = bridge;
         }
 #endif
     }

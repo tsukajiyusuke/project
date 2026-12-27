@@ -900,6 +900,9 @@ MonoBehaviour:
     funscriptPack: {fileID: 11400000, guid: a09432a95c8e7054d870d0c5cefe9165, type: 2}
     durationOverrideSec: 0
   virtualLoopRepeats: 600
+  monotonicLeadInLoops: 2
+  motionOutputEnabled: 0
+  delayOffsetMs: 0
   targetTransform: {fileID: 0}
   additiveOverAnimatedPose: 1
   strokeAmplitudeMeters: 0.05
@@ -930,7 +933,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::VRProject.MfpBridge.MfpTCodeUdpReceiver
   listenPort: 8889
-  autoStartOnEnable: 1
+  autoStartOnEnable: 0
   fallbackTimeout: 0.5
   speedModifierDivisor: 1000
   verboseLogging: 0
@@ -951,7 +954,8 @@ MonoBehaviour:
   endpointPath: /ofs
   preferredSubProtocol: 
   timeSyncIntervalSec: 0.15
-  autoStartOnEnable: 1
+  autoStartOnEnable: 0
+  lockUnusedAxesAtNeutral: 1
   verboseLogging: 0
 --- !u!4 &361586371
 Transform:
@@ -5042,6 +5046,10 @@ PrefabInstance:
       value: 
       objectReference: {fileID: 2100000, guid: bce2f3cba4e637f44bccc64bd96c7dab, type: 2}
     - target: {fileID: 5666507917192921850, guid: 0d13795b24353684ca8d31f9a3cda77d, type: 3}
+      propertyPath: mfpUdpReceiver
+      value: 
+      objectReference: {fileID: 361586369}
+    - target: {fileID: 5666507917192921850, guid: 0d13795b24353684ca8d31f9a3cda77d, type: 3}
       propertyPath: studioKeyLight
       value: 
       objectReference: {fileID: 703348894}
@@ -5061,6 +5069,14 @@ PrefabInstance:
       propertyPath: mapStageController
       value: 
       objectReference: {fileID: 1822370394}
+    - target: {fileID: 5666507917192921850, guid: 0d13795b24353684ca8d31f9a3cda77d, type: 3}
+      propertyPath: mfpAnimationBridge
+      value: 
+      objectReference: {fileID: 361586368}
+    - target: {fileID: 5666507917192921850, guid: 0d13795b24353684ca8d31f9a3cda77d, type: 3}
+      propertyPath: mfpWebSocketServer
+      value: 
+      objectReference: {fileID: 361586370}
     - target: {fileID: 5698250511772138049, guid: 0d13795b24353684ca8d31f9a3cda77d, type: 3}
       propertyPath: m_Material
       value: 

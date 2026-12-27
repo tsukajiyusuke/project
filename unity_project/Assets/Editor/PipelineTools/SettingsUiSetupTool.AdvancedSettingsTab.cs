@@ -885,13 +885,33 @@ namespace VRGame.Editor.PipelineTools
             bgTrackImg.color = ColSliderTrackDark;
             bgTrackImg.raycastTarget = false;
 
-            TMP_Text zeroLbl = CreateTmpText("ZeroMarkLabel", sldGo.transform, "0", fontMedium, 15.5f, TextAlignmentOptions.Center, ColSubtleText);
-            RectTransform zeroRt = zeroLbl.rectTransform;
-            zeroRt.anchorMin = new Vector2(0.5f, 0.5f);
-            zeroRt.anchorMax = new Vector2(0.5f, 0.5f);
-            zeroRt.pivot = new Vector2(0.5f, 0.5f);
-            zeroRt.sizeDelta = new Vector2(24f, 24f);
-            zeroRt.anchoredPosition = new Vector2(-24f, 0f);
+            // Replace legacy off-center "0" text with crisp graduated tick marks (-200..+200 ms, every 50 ms)
+            GameObject tickRootGo = CreateRect("TickMarks", sldGo.transform);
+            StretchFull(tickRootGo.GetComponent<RectTransform>());
+            int[] tickMs = { -200, -150, -100, -50, 0, 50, 100, 150, 200 };
+            for (int ti = 0; ti < tickMs.Length; ti++)
+            {
+                int ms = tickMs[ti];
+                float normX = (ms + 200f) / 400f;
+                bool isCenter = ms == 0;
+                bool isMajor = (ms % 100) == 0;
+
+                GameObject tickGo = CreateRect($"Tick_{(ms >= 0 ? $"P{ms}" : $"M{-ms}")}ms", tickRootGo.transform);
+                RectTransform tRt = tickGo.GetComponent<RectTransform>();
+                tRt.anchorMin = new Vector2(normX, 0.5f);
+                tRt.anchorMax = new Vector2(normX, 0.5f);
+                tRt.pivot = new Vector2(0.5f, 0.5f);
+                tRt.anchoredPosition = Vector2.zero;
+                tRt.sizeDelta = isCenter
+                    ? new Vector2(2.6f, 18f)
+                    : (isMajor ? new Vector2(2.0f, 13f) : new Vector2(1.5f, 8f));
+
+                Image tImg = tickGo.AddComponent<Image>();
+                tImg.color = isCenter
+                    ? new Color(ColSliderFillGold.r, ColSliderFillGold.g, ColSliderFillGold.b, 0.90f)
+                    : (isMajor ? new Color(0.78f, 0.76f, 0.70f, 0.72f) : new Color(0.56f, 0.56f, 0.60f, 0.55f));
+                tImg.raycastTarget = false;
+            }
 
             GameObject handleSlideGo = CreateRect("HandleSlideArea", sldGo.transform);
             StretchFull(handleSlideGo.GetComponent<RectTransform>());
@@ -1135,9 +1155,25 @@ namespace VRGame.Editor.PipelineTools
                     advCtrl.VolumeSectionRect.Find("VoiceVolumeRow") != null &&
                     advCtrl.VolumeSectionRect.Find("SeVolumeRow") != null;
 
+                Transform delaySliderT = advCtrl.DeviceSectionRect != null ? advCtrl.DeviceSectionRect.Find("DelaySlider") : null;
+                Transform tickMarksT = delaySliderT != null ? delaySliderT.Find("TickMarks") : null;
+                advCtrl.SetDeviceDelayMs(-1);
+                bool minus1MsOk = advCtrl.DeviceDelayMs == -1;
+                advCtrl.SetDeviceDelayMs(1);
+                bool plus1MsOk = advCtrl.DeviceDelayMs == 1;
+                advCtrl.SetDeviceDelayMs(AdvancedSettingsController.DefaultDeviceDelayMs);
+                bool delayTicksAnd1MsPrecisionOk =
+                    delaySliderT != null &&
+                    delaySliderT.Find("ZeroMarkLabel") == null &&
+                    tickMarksT != null &&
+                    tickMarksT.childCount == 9 &&
+                    minus1MsOk &&
+                    plus1MsOk;
+
                 bool ok =
                     tabLabelOk &&
                     noEnvVolumeRowOk &&
+                    delayTicksAnd1MsPrecisionOk &&
                     scrollFoldTopOk &&
                     scrollFoldBottomOk &&
                     initialEmptyOk &&
@@ -1150,7 +1186,7 @@ namespace VRGame.Editor.PipelineTools
                     reloadAfterResetOk;
 
                 Debug.Log(
-                    $"SETTINGS_UI_ADVTAB_CHECK: ok={ok} tabLabelOk={tabLabelOk} noEnvVolOk={noEnvVolumeRowOk} scrollFoldTopOk={scrollFoldTopOk}(volHiddenMarginPx={volHiddenMarginPx:F1}) " +
+                    $"SETTINGS_UI_ADVTAB_CHECK: ok={ok} tabLabelOk={tabLabelOk} noEnvVolOk={noEnvVolumeRowOk} delayTicksOk={delayTicksAnd1MsPrecisionOk} scrollFoldTopOk={scrollFoldTopOk}(volHiddenMarginPx={volHiddenMarginPx:F1}) " +
                     $"scrollFoldBottomOk={scrollFoldBottomOk} firstSaveNoModalOk={firstSaveNoModalOk} modalOpenedOnOverwrite={modalOpenedOnOverwrite} " +
                     $"cancelPreservedOldOk={cancelPreservedOldOk} restoreStateAOk={restoreStateAOk} confirmOverwroteOk={confirmOverwroteOk} " +
                     $"resetDefaultsAndKeptSaveOk={resetDefaultsAndKeptSaveOk} reloadAfterResetOk={reloadAfterResetOk}");

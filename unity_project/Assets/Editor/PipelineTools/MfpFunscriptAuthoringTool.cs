@@ -52,6 +52,7 @@ namespace VRGame.Editor.PipelineTools
                 axisSpecs: new List<AxisRangeSpec>
                 {
                     new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 0f, PeakPos = 70f },
+                    new AxisRangeSpec { Axis = MfpAxis.R0, StartPos = 50f, PeakPos = 100f },
                     new AxisRangeSpec { Axis = MfpAxis.R2, StartPos = 50f, PeakPos = 0f }
                 },
                 wireScene: true);
@@ -63,7 +64,7 @@ namespace VRGame.Editor.PipelineTools
         ///
         /// Example:
         ///   -Method MfpFunscriptAuthoringTool.BuildMotionFunscriptPackBatch
-        ///   -MethodArgs "-sceneIndex","2","-motionSlot","0","-keyframeMode","extrema","-l0Start","0","-l0Peak","70","-r2Start","50","-r2Peak","0","-wireScene","true"
+        ///   -MethodArgs "-sceneIndex","2","-motionSlot","0","-keyframeMode","extrema","-l0Start","0","-l0Peak","70","-r0Start","50","-r0Peak","100","-r2Start","50","-r2Peak","0","-wireScene","true"
         /// </summary>
         public static void BuildMotionFunscriptPackBatch()
         {
@@ -81,7 +82,7 @@ namespace VRGame.Editor.PipelineTools
             TryAddAxisSpec(axisSpecs, MfpAxis.L0, "-l0Start", "-l0Peak", defaultStart: "0", defaultPeak: "70");
             TryAddAxisSpec(axisSpecs, MfpAxis.L1, "-l1Start", "-l1Peak", defaultStart: string.Empty, defaultPeak: string.Empty);
             TryAddAxisSpec(axisSpecs, MfpAxis.L2, "-l2Start", "-l2Peak", defaultStart: string.Empty, defaultPeak: string.Empty);
-            TryAddAxisSpec(axisSpecs, MfpAxis.R0, "-r0Start", "-r0Peak", defaultStart: string.Empty, defaultPeak: string.Empty);
+            TryAddAxisSpec(axisSpecs, MfpAxis.R0, "-r0Start", "-r0Peak", defaultStart: "50", defaultPeak: "100");
             TryAddAxisSpec(axisSpecs, MfpAxis.R1, "-r1Start", "-r1Peak", defaultStart: string.Empty, defaultPeak: string.Empty);
             TryAddAxisSpec(axisSpecs, MfpAxis.R2, "-r2Start", "-r2Peak", defaultStart: "50", defaultPeak: "0");
 
@@ -169,20 +170,23 @@ namespace VRGame.Editor.PipelineTools
             if (bridge == null)
                 bridge = rigGo.AddComponent<MfpAnimationBridge>();
 
-            // Configure WebSocket Server defaults (ws://127.0.0.1:8080/ofs)
+            // Configure WebSocket Server defaults (ws://127.0.0.1:8080/ofs — connection gated by Tab 3 接続開始)
             var wsSo = new SerializedObject(wsServer);
             wsSo.FindProperty("bindAddress").stringValue = "127.0.0.1";
             wsSo.FindProperty("port").intValue = 8080;
             wsSo.FindProperty("endpointPath").stringValue = "/ofs";
             wsSo.FindProperty("timeSyncIntervalSec").floatValue = 0.15f;
-            wsSo.FindProperty("autoStartOnEnable").boolValue = true;
+            wsSo.FindProperty("autoStartOnEnable").boolValue = false;
+            SerializedProperty lockUnusedProp = wsSo.FindProperty("lockUnusedAxesAtNeutral");
+            if (lockUnusedProp != null)
+                lockUnusedProp.boolValue = true;
             wsSo.ApplyModifiedPropertiesWithoutUndo();
             EditorUtility.SetDirty(wsServer);
 
-            // Configure UDP TCode Receiver defaults (UDP 8889)
+            // Configure UDP TCode Receiver defaults (UDP 8889 — connection gated by Tab 3 接続開始)
             var udpSo = new SerializedObject(udpReceiver);
             udpSo.FindProperty("listenPort").intValue = 8889;
-            udpSo.FindProperty("autoStartOnEnable").boolValue = true;
+            udpSo.FindProperty("autoStartOnEnable").boolValue = false;
             udpSo.FindProperty("fallbackTimeout").floatValue = 0.5f;
             udpSo.ApplyModifiedPropertiesWithoutUndo();
             EditorUtility.SetDirty(udpReceiver);
@@ -223,6 +227,15 @@ namespace VRGame.Editor.PipelineTools
             SerializedProperty repeatsProp = brSo.FindProperty("virtualLoopRepeats");
             if (repeatsProp != null)
                 repeatsProp.intValue = 600;
+            SerializedProperty leadInProp = brSo.FindProperty("monotonicLeadInLoops");
+            if (leadInProp != null)
+                leadInProp.intValue = 2;
+            SerializedProperty outputEnProp = brSo.FindProperty("motionOutputEnabled");
+            if (outputEnProp != null)
+                outputEnProp.boolValue = false;
+            SerializedProperty delayProp = brSo.FindProperty("delayOffsetMs");
+            if (delayProp != null)
+                delayProp.intValue = 0;
 
             SerializedProperty mappingsProp = brSo.FindProperty("stateMappings");
             mappingsProp.arraySize = discoveredPacks.Count;
@@ -236,6 +249,14 @@ namespace VRGame.Editor.PipelineTools
             brSo.ApplyModifiedPropertiesWithoutUndo();
             EditorUtility.SetDirty(bridge);
             EditorUtility.SetDirty(rigGo);
+
+            // Bind Tab 3 AdvancedSettingsController (詳細設定 -> 連動機器) directly to MfpBridgeRig
+            AdvancedSettingsController advCtrl = UnityEngine.Object.FindFirstObjectByType<AdvancedSettingsController>(FindObjectsInactive.Include);
+            if (advCtrl != null)
+            {
+                advCtrl.EditorBindMfpBridge(wsServer, udpReceiver, bridge);
+                EditorUtility.SetDirty(advCtrl);
+            }
 
             return discoveredPacks.Count;
         }

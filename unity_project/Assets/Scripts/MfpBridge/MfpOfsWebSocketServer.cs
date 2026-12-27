@@ -46,6 +46,8 @@ namespace VRProject.MfpBridge
         [Range(0.05f, 0.50f)]
         [SerializeField] private float timeSyncIntervalSec = 0.15f;
         [SerializeField] private bool autoStartOnEnable = true;
+        [Tooltip("When true, sends a flat 50% neutral hold Funscript for axes not included in the active pack so MultiFunPlayer MotionProviders / LinkAxis cannot move unused axes.")]
+        [SerializeField] private bool lockUnusedAxesAtNeutral = true;
         [SerializeField] private bool verboseLogging = false;
 
         /// <summary>Optional callback invoked on background thread when MFP sends a JSON command frame.</summary>
@@ -96,6 +98,7 @@ namespace VRProject.MfpBridge
         public string ActiveMediaId { get { lock (_stateLock) return _activeMediaId; } }
         public bool HasActivePack { get { lock (_stateLock) return _hasActivePack; } }
         public int ActiveLoopRepeats { get { lock (_stateLock) return _activeLoopRepeats; } }
+        public bool LockUnusedAxesAtNeutral { get => lockUnusedAxesAtNeutral; set => lockUnusedAxesAtNeutral = value; }
         public int ConnectedClientCount
         {
             get { lock (_clientsLock) return _clients.Count; }
@@ -367,6 +370,42 @@ namespace VRProject.MfpBridge
         }
 
         /// <summary>
+        /// Immediately pushes a time update (plus any play/speed delta) without waiting for
+        /// timeSyncIntervalSec. Useful for live delay slider adjustments without resending unchanged speed/play.
+        /// </summary>
+        public void PushTimeUpdateImmediate(double timeSec, double speed, bool isPlaying)
+        {
+            double clampedTime = Math.Max(0.0, timeSec);
+            double clampedSpeed = Math.Max(0.01, speed);
+            long nowTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+
+            List<string> toSend;
+            lock (_stateLock)
+            {
+                if (!_hasActivePack)
+                    return;
+
+                bool playingChanged = !_hasSentPlaybackState || (_lastPlaying != isPlaying);
+                bool speedChanged = !_hasSentPlaybackState || Math.Abs(_lastSpeed - clampedSpeed) > 0.005;
+
+                _lastTimeSec = clampedTime;
+                _lastSpeed = clampedSpeed;
+                _lastPlaying = isPlaying;
+                _lastTimeBroadcastTicks = nowTicks;
+                _hasSentPlaybackState = true;
+
+                toSend = new List<string>(3);
+                if (speedChanged)
+                    toSend.Add(BuildPlaybackSpeedEvent(clampedSpeed));
+                if (playingChanged)
+                    toSend.Add(BuildPlayChangeEvent(isPlaying));
+                toSend.Add(BuildTimeChangeEvent(clampedTime));
+            }
+
+            BroadcastTextBatch(toSend);
+        }
+
+        /// <summary>
         /// Immediately pushes current time, speed, and play state (bypassing periodic throttling).
         /// Call on seek, clip change, or animation loop wrap-around.
         /// </summary>
@@ -427,7 +466,13 @@ namespace VRProject.MfpBridge
             events.Add(BuildMediaChangeEvent(_activeMediaId));
             events.Add(BuildDurationChangeEvent(_activeDurationSec));
 
-            // Push all present axes as raw JSON objects inside funscript_change, and remove any unused axes.
+            // Push all present axes as raw JSON objects inside funscript_change.
+            // For unused axes: either send a flat 50% neutral-lock script (prevents MFP MotionProviders/LinkAxis
+            // from moving unspecified axes) or funscript_remove if lockUnusedAxesAtNeutral is disabled.
+            string neutralHoldJson = lockUnusedAxesAtNeutral
+                ? BuildNeutralHoldFunscriptJson(_activeDurationSec, stepMs: 2000)
+                : null;
+
             for (int i = 0; i < MfpAxisUtility.AllAxes.Length; i++)
             {
                 MfpAxis axis = MfpAxisUtility.AllAxes[i];
@@ -435,6 +480,10 @@ namespace VRProject.MfpBridge
                 if (_activeAxesJson.TryGetValue(axis, out string axisJson) && !string.IsNullOrWhiteSpace(axisJson))
                 {
                     events.Add(BuildFunscriptChangeEvent(scriptName, axisJson));
+                }
+                else if (lockUnusedAxesAtNeutral && !string.IsNullOrEmpty(neutralHoldJson))
+                {
+                    events.Add(BuildFunscriptChangeEvent(scriptName, neutralHoldJson));
                 }
                 else
                 {
@@ -1258,6 +1307,39 @@ namespace VRProject.MfpBridge
                 return true;
             }
             return false;
+        }
+
+        /// <summary>
+        /// Builds a flat 50% neutral Funscript JSON spanning totalDurationSec with periodic anchor
+        /// points every stepMs (<= 2000ms) so MultiFunPlayer never treats the span as a gap and
+        /// keeps unspecified axes 100% stationary.
+        /// </summary>
+        public static string BuildNeutralHoldFunscriptJson(double totalDurationSec, int stepMs = 2000)
+        {
+            long totalMs = Math.Max(1000L, (long)Math.Round(Math.Max(0.0, totalDurationSec) * 1000.0));
+            int safeStep = Math.Max(250, stepMs);
+            int maxPoints = 2400;
+            if (totalMs / safeStep > maxPoints)
+                safeStep = (int)Math.Ceiling((double)totalMs / maxPoints);
+
+            var sb = new StringBuilder((int)(totalMs / safeStep + 2) * 22 + 96);
+            sb.Append("{\"version\":\"1.0\",\"inverted\":false,\"range\":100,\"actions\":[");
+            long t = 0;
+            bool first = true;
+            while (t < totalMs)
+            {
+                if (!first) sb.Append(',');
+                first = false;
+                sb.Append("{\"at\":");
+                sb.Append(t.ToString(CultureInfo.InvariantCulture));
+                sb.Append(",\"pos\":50}");
+                t += safeStep;
+            }
+            if (!first) sb.Append(',');
+            sb.Append("{\"at\":");
+            sb.Append(totalMs.ToString(CultureInfo.InvariantCulture));
+            sb.Append(",\"pos\":50}]}");
+            return sb.ToString();
         }
 
         private static string EscapeJson(string s)

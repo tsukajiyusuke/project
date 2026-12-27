@@ -65,6 +65,12 @@ namespace VRProject.MfpBridge
         [SerializeField] private List<StateFunscriptMapping> stateMappings = new List<StateFunscriptMapping>();
         [Tooltip("Number of seamless in-memory loop repetitions streamed to MultiFunPlayer so looping motions stay monotonic and never trigger MFP's 4-second SyncOnSeek brake.")]
         [Range(1, 1200)] [SerializeField] private int virtualLoopRepeats = 600;
+        [Tooltip("Lead-in loop offset inside the tiled timeline so negative delay offsets (e.g. -200ms) at t=0 never clamp at 0.0s.")]
+        [Range(0, 10)] [SerializeField] private int monotonicLeadInLoops = 2;
+        [Tooltip("Gates outbound motion playback to MultiFunPlayer (controlled by Tab 3 動作開始). When false, MFP stays paused while connection remains open.")]
+        [SerializeField] private bool motionOutputEnabled = true;
+        [Tooltip("Real-time delay offset in milliseconds (-200..+200 ms). -1ms sends motion 1ms earlier (past); +1ms sends motion 1ms later (future).")]
+        [Range(-200, 200)] [SerializeField] private int delayOffsetMs = 0;
 
         [Header("Inbound: Transform Offset Target (Optional)")]
         [Tooltip("Target Transform driven by MFP 6-axis values when UDP reception is active.")]
@@ -109,6 +115,9 @@ namespace VRProject.MfpBridge
         private int _lastLoopCycle;
         private int _stateBaseLoopCycle;
         private int _activeLoopRepeats = 1;
+        private int _activeLeadInLoops;
+        private bool _delayDirty;
+        private bool _lastMotionOutputEnabled;
         private EncryptedFunscriptPack _activePack;
         private double _activeDurationSec;
         private double _lastValidSpeed = 1.0;
@@ -121,6 +130,9 @@ namespace VRProject.MfpBridge
         public bool IsMfpControlActive => udpReceiver != null && udpReceiver.IsReceivingActive;
         public EncryptedFunscriptPack ActivePack => _activePack;
         public int ForceSyncCount { get; private set; }
+        public bool MotionOutputEnabled => motionOutputEnabled;
+        public int DelayOffsetMs => delayOffsetMs;
+        public double LastSentTimeSec { get; private set; }
 
         private void Awake()
         {
@@ -233,6 +245,59 @@ namespace VRProject.MfpBridge
         }
 
         /// <summary>
+        /// Enables or disables motion playback transmission to MultiFunPlayer (wired to Tab 3 動作開始).
+        /// Keeps the WebSocket connection open while pausing device output immediately when disabled.
+        /// </summary>
+        public void SetMotionOutputEnabled(bool enabled)
+        {
+            if (motionOutputEnabled == enabled)
+                return;
+
+            motionOutputEnabled = enabled;
+            if (!motionOutputEnabled && webSocketServer != null && webSocketServer.IsRunning && _activePack != null)
+            {
+                webSocketServer.ForceSync(LastSentTimeSec, Math.Max(0.01, _lastValidSpeed), isPlaying: false);
+                ForceSyncCount++;
+            }
+            else if (motionOutputEnabled)
+            {
+                // Force immediate re-sync on next Update when starting motion output.
+                _hasLastState = false;
+            }
+        }
+
+        /// <summary>
+        /// Sets the real-time delay offset in milliseconds (-200..+200 ms, 1 ms precision).
+        /// -1 ms sends the motion from 1 ms earlier (past); +1 ms sends the motion from 1 ms later (future).
+        /// </summary>
+        public void SetDelayOffsetMs(int delayMs)
+        {
+            int clamped = Mathf.Clamp(delayMs, -200, 200);
+            if (delayOffsetMs == clamped)
+                return;
+
+            delayOffsetMs = clamped;
+            _delayDirty = true;
+        }
+
+        /// <summary>
+        /// Computes the exact MFP playback timestamp (in script-seconds) for a given unwrapped loop
+        /// position, unscaled clip duration, effective playback speed, lead-in loops, and real-time delay (ms).
+        /// </summary>
+        public static double ComputeDelayedScriptTimeSec(
+            double unwrappedLoops,
+            double unscaledClipDurationSec,
+            double effectiveSpeed,
+            int leadInLoops,
+            int delayMs)
+        {
+            double baseSec = (unwrappedLoops + Math.Max(0, leadInLoops)) * Math.Max(0.001, unscaledClipDurationSec);
+            double speed = Math.Max(0.01, effectiveSpeed);
+            double delayClipOffsetSec = (delayMs * 0.001) * speed;
+            return Math.Max(0.0, baseSec + delayClipOffsetSec);
+        }
+
+        /// <summary>
         /// Outbound Unity -> MFP sync step. Completely safe when mappings are empty or packs are null.
         /// </summary>
         public void StepOutboundSync()
@@ -245,6 +310,21 @@ namespace VRProject.MfpBridge
                 return;
             if (!_mappingsBuilt)
                 RebuildMappingLookup();
+
+            // Gate outbound motion playback when Tab 3 動作開始 is OFF
+            if (!motionOutputEnabled)
+            {
+                if (_lastMotionOutputEnabled && _activePack != null)
+                {
+                    webSocketServer.ForceSync(LastSentTimeSec, Math.Max(0.01, _lastValidSpeed), isPlaying: false);
+                    ForceSyncCount++;
+                }
+                _lastMotionOutputEnabled = false;
+                return;
+            }
+
+            bool outputJustEnabled = !_lastMotionOutputEnabled;
+            _lastMotionOutputEnabled = true;
 
             AnimatorStateInfo st = targetAnimator.GetCurrentAnimatorStateInfo(animatorLayerIndex);
 
@@ -259,7 +339,7 @@ namespace VRProject.MfpBridge
                 ? mapping.funscriptPack
                 : null;
 
-            bool stateChanged = !_hasLastState || (st.fullPathHash != _lastFullPathHash) || (desiredPack != _activePack);
+            bool stateChanged = outputJustEnabled || !_hasLastState || (st.fullPathHash != _lastFullPathHash) || (desiredPack != _activePack);
 
             if (desiredPack == null)
             {
@@ -290,35 +370,57 @@ namespace VRProject.MfpBridge
             {
                 _activePack = desiredPack;
                 _activeDurationSec = clipDuration;
-                _activeLoopRepeats = Mathf.Clamp(virtualLoopRepeats, 1, 1200);
+                int requestedRepeats = Mathf.Clamp(virtualLoopRepeats, 1, 1200);
                 _stateBaseLoopCycle = loopCycle;
+                _activeLeadInLoops = requestedRepeats > 4 ? Mathf.Clamp(monotonicLeadInLoops, 0, Math.Max(0, requestedRepeats / 4)) : 0;
 
-                double currentTimeSec = normWrapped * clipDuration;
+                double currentTimeSec = ComputeDelayedScriptTimeSec(normWrapped, clipDuration, syncSpeed, _activeLeadInLoops, delayOffsetMs);
+                LastSentTimeSec = currentTimeSec;
                 webSocketServer.SetActivePack(
                     desiredPack,
                     (float)clipDuration,
-                    loopRepeats: _activeLoopRepeats,
+                    loopRepeats: requestedRepeats,
                     initialTimeSec: currentTimeSec,
                     initialSpeed: syncSpeed,
                     initialPlaying: isPlaying);
                 _activeLoopRepeats = Math.Max(1, webSocketServer.ActiveLoopRepeats);
+                if (_activeLeadInLoops >= _activeLoopRepeats - 1)
+                {
+                    _activeLeadInLoops = 0;
+                    currentTimeSec = ComputeDelayedScriptTimeSec(normWrapped, clipDuration, syncSpeed, 0, delayOffsetMs);
+                    LastSentTimeSec = currentTimeSec;
+                    webSocketServer.ForceSync(currentTimeSec, syncSpeed, isPlaying);
+                }
+                _delayDirty = false;
                 ForceSyncCount++;
             }
             else
             {
                 double unwrappedLoops = st.normalizedTime - _stateBaseLoopCycle;
-                bool needsHorizonWrap = unwrappedLoops < -0.05 || unwrappedLoops >= (_activeLoopRepeats - 1);
+                bool needsHorizonWrap = (unwrappedLoops + _activeLeadInLoops) < 0.0 ||
+                                        (unwrappedLoops + _activeLeadInLoops) >= (_activeLoopRepeats - 1);
                 if (needsHorizonWrap)
                 {
                     _stateBaseLoopCycle = loopCycle;
-                    double currentTimeSec = normWrapped * clipDuration;
+                    double currentTimeSec = ComputeDelayedScriptTimeSec(normWrapped, clipDuration, syncSpeed, _activeLeadInLoops, delayOffsetMs);
+                    LastSentTimeSec = currentTimeSec;
                     webSocketServer.ForceSync(currentTimeSec, syncSpeed, isPlaying);
+                    _delayDirty = false;
                     ForceSyncCount++;
                 }
                 else
                 {
-                    double currentTimeSec = Math.Max(0.0, unwrappedLoops * clipDuration);
-                    webSocketServer.UpdatePlaybackState(currentTimeSec, syncSpeed, isPlaying);
+                    double currentTimeSec = ComputeDelayedScriptTimeSec(unwrappedLoops, clipDuration, syncSpeed, _activeLeadInLoops, delayOffsetMs);
+                    LastSentTimeSec = currentTimeSec;
+                    if (_delayDirty)
+                    {
+                        webSocketServer.PushTimeUpdateImmediate(currentTimeSec, syncSpeed, isPlaying);
+                        _delayDirty = false;
+                    }
+                    else
+                    {
+                        webSocketServer.UpdatePlaybackState(currentTimeSec, syncSpeed, isPlaying);
+                    }
                 }
             }
 
