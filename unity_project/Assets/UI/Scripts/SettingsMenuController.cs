@@ -56,7 +56,7 @@ namespace VRGame.UI
         [SerializeField] private bool autoBindTargetInScene = true;
 
         [Header("Transition Feel")]
-        [Range(0.10f, 5.00f)] [SerializeField] private float sameSceneMotionBlendSec = 2.0f;
+        [Range(0.10f, 5.00f)] [SerializeField] private float sameSceneMotionBlendSec = 1.0f;
         [SerializeField] private bool useBlackoutOnSceneSwitch = true;
 
         [Header("Animator Parameter Names")]
@@ -103,7 +103,10 @@ namespace VRGame.UI
         private int _pendingBlackoutSceneIndex = -1;
         private bool _isMotionTransitionHoldActive;
         private float _motionTransitionHoldRemainingSec;
-        private bool _motionTransitionInitialPoseSnapped;
+        private bool _motionTransitionPhaseSnapped;
+        private float _pendingTargetCyclePhase01;
+        private float _pendingResolvedTargetNormTime;
+        private bool _hasResolvedTargetNormTime;
         private Kneel02PartnerController _cachedKneel02Ctrl;
         private bool _autoTransitionControlLocked;
         private bool _sequenceControlLocked;
@@ -129,6 +132,7 @@ namespace VRGame.UI
         public bool UseBlackoutOnSceneSwitch => useBlackoutOnSceneSwitch;
         public bool IsMotionTransitionHoldActive => _isMotionTransitionHoldActive;
         public float SameSceneMotionBlendSec => sameSceneMotionBlendSec;
+        public float PendingTargetCyclePhase01 => _pendingTargetCyclePhase01;
 
         public event Action<int> OnTabChanged;
         public event Action<int, SettingsUiSceneCatalog.SceneEntry> OnSceneChanged;
@@ -136,9 +140,9 @@ namespace VRGame.UI
         /// <summary>Fired when a motion slot is explicitly chosen (isAutoTransition=false for manual click, true for Tab 1 AutoTransition).</summary>
         public event Action<int, SettingsUiSceneCatalog.MotionEntry, bool> OnMotionSelectionTriggered;
         public event Action<float, float> OnBpmAndSpeedChanged;
-        /// <summary>Fired right when a smooth same-scene motion transition starts (arg = durationSec, e.g. 2.0s).</summary>
-        public event Action<float> OnMotionTransitionStarted;
-        /// <summary>Fired when the smooth motion transition finishes and the incoming motion resumes from normalizedTime=0.</summary>
+        /// <summary>Fired right when a smooth motion transition starts: (durationSec, targetCyclePhase01 in [0..1)).</summary>
+        public event Action<float, float> OnMotionTransitionStarted;
+        /// <summary>Fired when the smooth motion transition finishes and the incoming motion resumes at targetCyclePhase01.</summary>
         public event Action OnMotionTransitionCompleted;
 
         private void Awake()
@@ -163,16 +167,21 @@ namespace VRGame.UI
             if (targetAnimator != null && targetAnimator.runtimeAnimatorController != null)
             {
                 targetAnimator.SetFloat(_motionSpeedHash, 0f);
-                if (!_motionTransitionInitialPoseSnapped && !targetAnimator.IsInTransition(0))
+                if (!targetAnimator.IsInTransition(0))
                 {
                     AnimatorStateInfo cur = targetAnimator.GetCurrentAnimatorStateInfo(0);
-                    targetAnimator.Play(cur.fullPathHash, 0, 0f);
-                    _motionTransitionInitialPoseSnapped = true;
+                    if (!_motionTransitionPhaseSnapped)
+                    {
+                        _pendingResolvedTargetNormTime = ComputeNormalizedTimeForCyclePhase(_pendingTargetCyclePhase01, ActiveSceneIndex, ActiveMotionSlotIndex);
+                        _hasResolvedTargetNormTime = true;
+                        targetAnimator.Play(cur.fullPathHash, 0, _pendingResolvedTargetNormTime);
+                        _motionTransitionPhaseSnapped = true;
+                    }
                 }
             }
 
             _motionTransitionHoldRemainingSec -= Time.deltaTime;
-            bool blenderDone = motionPoseBlender != null && !motionPoseBlender.IsBlending;
+            bool blenderDone = motionPoseBlender != null && motionPoseBlender.IsBlending == false && _motionTransitionHoldRemainingSec <= 0f;
             if (_motionTransitionHoldRemainingSec <= 0f || blenderDone)
             {
                 _isMotionTransitionHoldActive = false;
@@ -180,11 +189,67 @@ namespace VRGame.UI
                 if (targetAnimator != null && targetAnimator.runtimeAnimatorController != null && !targetAnimator.IsInTransition(0))
                 {
                     AnimatorStateInfo cur = targetAnimator.GetCurrentAnimatorStateInfo(0);
-                    targetAnimator.Play(cur.fullPathHash, 0, 0f);
+                    float snapNorm = _hasResolvedTargetNormTime
+                        ? _pendingResolvedTargetNormTime
+                        : ComputeNormalizedTimeForCyclePhase(_pendingTargetCyclePhase01, ActiveSceneIndex, ActiveMotionSlotIndex);
+                    targetAnimator.Play(cur.fullPathHash, 0, snapNorm);
                 }
+                _hasResolvedTargetNormTime = false;
                 ApplyCurrentSpeedToAnimator();
                 OnMotionTransitionCompleted?.Invoke();
             }
+        }
+
+        /// <summary>
+        /// Captures the outgoing motion's exact position within a single round-trip stroke cycle [0..1)
+        /// so the incoming motion continues from the same point within its own cycle.
+        /// </summary>
+        public float CaptureCurrentCyclePhase01()
+        {
+            if (_isMotionTransitionHoldActive)
+                return Mathf.Repeat(_pendingTargetCyclePhase01, 1f);
+
+            if (targetAnimator == null || targetAnimator.runtimeAnimatorController == null)
+                return 0f;
+
+            AnimatorStateInfo st = targetAnimator.GetCurrentAnimatorStateInfo(0);
+            int cycles = ResolveCyclesInCurrentClip(ActiveSceneIndex, ActiveMotionSlotIndex);
+            return Mathf.Repeat(st.normalizedTime * cycles, 1f);
+        }
+
+        /// <summary>
+        /// Converts a within-1-cycle phase [0..1) into the destination clip's normalizedTime [0..1/cycles).
+        /// </summary>
+        public float ComputeNormalizedTimeForCyclePhase(float cyclePhase01, int sceneIndex, int motionSlotIndex)
+        {
+            int cycles = ResolveCyclesInCurrentClip(sceneIndex, motionSlotIndex);
+            return Mathf.Repeat(cyclePhase01, 1f) / Mathf.Max(1, cycles);
+        }
+
+        public int ResolveCyclesInCurrentClip(int sceneIndex, int motionSlotIndex)
+        {
+            float baseBpm = 0f;
+            if (catalog != null && catalog.scenes != null && sceneIndex >= 0 && sceneIndex < catalog.scenes.Length)
+            {
+                var sc = catalog.scenes[sceneIndex];
+                if (sc != null && sc.motions != null && motionSlotIndex >= 0 && motionSlotIndex < sc.motions.Length)
+                    baseBpm = sc.motions[motionSlotIndex].baseBpmOverride;
+            }
+
+            float clipLen = 0f;
+            if (targetAnimator != null && targetAnimator.runtimeAnimatorController != null)
+            {
+                AnimatorClipInfo[] clips = targetAnimator.IsInTransition(0)
+                    ? targetAnimator.GetNextAnimatorClipInfo(0)
+                    : targetAnimator.GetCurrentAnimatorClipInfo(0);
+                if (clips != null && clips.Length > 0 && clips[0].clip != null)
+                    clipLen = clips[0].clip.length;
+            }
+
+            if (baseBpm > 0.1f && clipLen > 0.05f)
+                return Mathf.Max(1, Mathf.RoundToInt(baseBpm * clipLen / 60f));
+
+            return 1;
         }
 
         private void OnDisable()
@@ -192,7 +257,8 @@ namespace VRGame.UI
             _pendingBlackoutSceneIndex = -1;
             _isMotionTransitionHoldActive = false;
             _motionTransitionHoldRemainingSec = 0f;
-            _motionTransitionInitialPoseSnapped = false;
+            _motionTransitionPhaseSnapped = false;
+            _hasResolvedTargetNormTime = false;
         }
 
         private void OnDestroy()
@@ -395,6 +461,10 @@ namespace VRGame.UI
 
             if (Application.isPlaying && !_isInitializing && useBlackoutOnSceneSwitch && isDifferentScene && sceneFader != null)
             {
+                // Capture outgoing single-cycle stroke phase BEFORE switching scene so the new scene's
+                // motion and stroker continue smoothly from the matching position inside 1 round-trip!
+                float outgoingCyclePhase = CaptureCurrentCyclePhase01();
+
                 // Highlight the pending target scene right away for crisp click feedback,
                 // while keeping ActiveSceneIndex bound to the live scene until mid-black switch.
                 _pendingBlackoutSceneIndex = targetScene;
@@ -404,7 +474,7 @@ namespace VRGame.UI
                     onMidBlackSwitch: () =>
                     {
                         if (motionPoseBlender != null) motionPoseBlender.CancelBlend();
-                        ApplySceneSelectionImmediate(targetScene, applyDefaultMotion);
+                        ApplySceneSelectionImmediate(targetScene, applyDefaultMotion, preserveCyclePhase: true, inheritedCyclePhase01: outgoingCyclePhase);
                     },
                     settleFramesAtBlack: 3,
                     onPostSettleAtBlack: () =>
@@ -414,15 +484,20 @@ namespace VRGame.UI
                 return;
             }
 
-            ApplySceneSelectionImmediate(targetScene, applyDefaultMotion);
+            ApplySceneSelectionImmediate(targetScene, applyDefaultMotion, preserveCyclePhase: false, inheritedCyclePhase01: 0f);
         }
 
-        private void ApplySceneSelectionImmediate(int targetScene, bool applyDefaultMotion)
+        private void ApplySceneSelectionImmediate(
+            int targetScene,
+            bool applyDefaultMotion,
+            bool preserveCyclePhase = false,
+            float inheritedCyclePhase01 = 0f)
         {
             _pendingBlackoutSceneIndex = -1;
             _isMotionTransitionHoldActive = false;
             _motionTransitionHoldRemainingSec = 0f;
-            _motionTransitionInitialPoseSnapped = false;
+            _motionTransitionPhaseSnapped = false;
+            _hasResolvedTargetNormTime = false;
             ResolveKneel02Controller()?.CancelWithdrawTransition();
 
             ActiveSceneIndex = Mathf.Clamp(targetScene, 0, catalog.scenes.Length - 1);
@@ -436,8 +511,20 @@ namespace VRGame.UI
 
             if (applyDefaultMotion)
             {
-                bool useInitialHold = Application.isPlaying && !_isInitializing;
-                ApplyMotionSelectionImmediate(0, smoothBlend: useInitialHold, forceBlend: useInitialHold);
+                // CRITICAL: NEVER invoke MotionTransitionPoseBlender across scenes (would blend old scene legs
+                // into AllFours and hold partner at old scene position during camera eye-snap!).
+                // Instead, snap cleanly to the new scene pose and apply ONLY the 1.0s phase-matched hold + MFP ramp.
+                ApplyMotionSelectionImmediate(0, smoothBlend: false);
+                if (preserveCyclePhase && Application.isPlaying && !_isInitializing)
+                {
+                    _pendingTargetCyclePhase01 = Mathf.Repeat(inheritedCyclePhase01, 1f);
+                    _isMotionTransitionHoldActive = true;
+                    _motionTransitionHoldRemainingSec = sameSceneMotionBlendSec;
+                    _motionTransitionPhaseSnapped = false;
+                    _hasResolvedTargetNormTime = false;
+                    ApplyCurrentSpeedToAnimator();
+                    OnMotionTransitionStarted?.Invoke(sameSceneMotionBlendSec, _pendingTargetCyclePhase01);
+                }
             }
             else
             {
@@ -594,23 +681,27 @@ namespace VRGame.UI
             int targetSlot = Mathf.Clamp(motionSlotIndex, 0, scene.motions.Length - 1);
             bool isDifferentMotion = forceBlend || targetSlot != ActiveMotionSlotIndex;
 
-            // Smooth S-curve post-IK blend across same-scene motion switches (2.0s default):
-            // hold incoming motion frozen at normalizedTime=0 while blending character/partner poses
-            // so the next motion always starts cleanly from its exact initial pose!
+            // Smooth S-curve post-IK blend across same-scene motion switches (1.0s default):
+            // capture outgoing single-cycle stroke phase [0..1) and hold incoming motion at the exact
+            // matching phase within its own cycle while Milltina and stroker glide smoothly over 1.0s!
             if (smoothBlend && isDifferentMotion && motionPoseBlender != null)
             {
+                float outgoingCyclePhase = CaptureCurrentCyclePhase01();
                 float blendSec = customBlendSec > 0.02f ? customBlendSec : sameSceneMotionBlendSec;
                 motionPoseBlender.BeginSmoothBlend(blendSec);
+                _pendingTargetCyclePhase01 = outgoingCyclePhase;
                 _isMotionTransitionHoldActive = true;
                 _motionTransitionHoldRemainingSec = blendSec;
-                _motionTransitionInitialPoseSnapped = false;
-                OnMotionTransitionStarted?.Invoke(blendSec);
+                _motionTransitionPhaseSnapped = false;
+                _hasResolvedTargetNormTime = false;
+                OnMotionTransitionStarted?.Invoke(blendSec, outgoingCyclePhase);
             }
             else if (!smoothBlend)
             {
                 _isMotionTransitionHoldActive = false;
                 _motionTransitionHoldRemainingSec = 0f;
-                _motionTransitionInitialPoseSnapped = false;
+                _motionTransitionPhaseSnapped = false;
+                _hasResolvedTargetNormTime = false;
             }
 
             ActiveMotionSlotIndex = targetSlot;
@@ -722,7 +813,8 @@ namespace VRGame.UI
         {
             _isMotionTransitionHoldActive = false;
             _motionTransitionHoldRemainingSec = 0f;
-            _motionTransitionInitialPoseSnapped = false;
+            _motionTransitionPhaseSnapped = false;
+            _hasResolvedTargetNormTime = false;
             if (motionPoseBlender != null)
                 motionPoseBlender.CancelBlend();
             ResolveKneel02Controller()?.CancelWithdrawTransition();

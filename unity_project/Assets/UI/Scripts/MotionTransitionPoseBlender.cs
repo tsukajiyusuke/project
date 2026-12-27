@@ -30,7 +30,7 @@ namespace VRGame.UI
 
         [Header("Transition Timing")]
         [Range(0.10f, 5.00f)]
-        [SerializeField] private float defaultBlendDurationSec = 2.0f;
+        [SerializeField] private float defaultBlendDurationSec = 1.0f;
         [SerializeField] private bool blendPartnerModel = true;
 
         // Character bone snapshot
@@ -80,7 +80,7 @@ namespace VRGame.UI
 
         private bool _isBlending;
         private float _blendElapsedSec;
-        private float _blendDurationSec = 2.0f;
+        private float _blendDurationSec = 1.0f;
 
         public bool IsBlending => _isBlending;
         public bool HasPartnerSnapshot => _hasPartnerSnap;
@@ -186,8 +186,10 @@ namespace VRGame.UI
                 bt.localRotation = Quaternion.Slerp(_snapLocalRot[i], bt.localRotation, smooth);
             }
 
-            // 2. Blend active partner model root, Hips, and all Humanoid bones smoothly without static-rig feedback bleed
-            if (blendPartnerModel && _hasPartnerSnap)
+            // 2. Blend active partner model root, Hips, and all Humanoid bones smoothly without static-rig feedback bleed.
+            //    In Scene_AllFours, the partner stays 100% stationary while only Milltina shifts, so skip partner blending!
+            bool isAllFoursStationaryPartner = _allFoursCtrl != null && (_allFoursCtrl.allFoursActive || _allFoursCtrl.HasActiveAllFoursStates);
+            if (blendPartnerModel && _hasPartnerSnap && !isAllFoursStationaryPartner)
                 ApplyPartnerBlend(smooth);
 
             // 3. Re-sync GPZ breast contacts onto the blended pose (zero 1-frame shader lag)

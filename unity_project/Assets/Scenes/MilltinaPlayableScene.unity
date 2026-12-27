@@ -897,6 +897,12 @@ MonoBehaviour:
   udpReceiver: {fileID: 361586369}
   settingsMenuController: {fileID: 1797744636}
   stateMappings:
+  - stateName: PZ1_AllFours_001_Grind
+    funscriptPack: {fileID: 11400000, guid: 32576a5212c17554e9d57a2058245a23, type: 2}
+    durationOverrideSec: 0
+  - stateName: PZ1_AllFours_002_Twist
+    funscriptPack: {fileID: 11400000, guid: d359b7c969f3ff349bc67e61ff9764cf, type: 2}
+    durationOverrideSec: 0
   - stateName: PZ1_Seiza_001
     funscriptPack: {fileID: 11400000, guid: a09432a95c8e7054d870d0c5cefe9165, type: 2}
     durationOverrideSec: 0
@@ -907,7 +913,7 @@ MonoBehaviour:
   monotonicLeadInLoops: 2
   motionOutputEnabled: 0
   delayOffsetMs: 0
-  motionTransitionRampSec: 2
+  motionTransitionRampSec: 1
   targetTransform: {fileID: 0}
   additiveOverAnimatedPose: 1
   strokeAmplitudeMeters: 0.05
@@ -9241,7 +9247,7 @@ MonoBehaviour:
   targetAnimator: {fileID: 2056728240}
   targetSoftBody: {fileID: 2056728238}
   targetGpz: {fileID: 2056728239}
-  defaultBlendDurationSec: 2
+  defaultBlendDurationSec: 1
   blendPartnerModel: 1
 --- !u!1 &2060333735
 GameObject:

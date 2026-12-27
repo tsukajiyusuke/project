@@ -243,11 +243,13 @@ namespace VRProject.MfpBridge
             double initialSpeed = -1.0,
             bool? initialPlaying = null,
             float rampDurationSec = 0f,
-            int[] rampStartPos0100 = null)
+            int[] rampStartPos0100 = null,
+            double startOffsetSec = 0.0)
         {
             List<string> outgoingEvents;
             int safeRepeats = Mathf.Clamp(loopRepeats, 1, 1200);
             double safeRampSec = rampDurationSec > 0.01f ? rampDurationSec : 0.0;
+            double safeStartOffsetSec = Math.Max(0.0, startOffsetSec);
 
             lock (_stateLock)
             {
@@ -297,7 +299,8 @@ namespace VRProject.MfpBridge
                             effectiveRepeats = cap;
                     }
 
-                    double totalDurationSec = safeRampSec + singleLoopDuration * effectiveRepeats;
+                    double clampedStartOffset = safeStartOffsetSec % singleLoopDuration;
+                    double totalDurationSec = safeRampSec + Math.Max(singleLoopDuration, singleLoopDuration * effectiveRepeats - clampedStartOffset);
                     _hasActivePack = decrypted.Count > 0;
                     _activeMediaId = newMediaId;
                     _activeLoopRepeats = effectiveRepeats;
@@ -314,8 +317,8 @@ namespace VRProject.MfpBridge
 
                         if (decrypted.TryGetValue(axis, out string rawJson) && !string.IsNullOrWhiteSpace(rawJson))
                         {
-                            string finalJson = (effectiveRepeats > 1 || safeRampSec > 0.001)
-                                ? TileFunscriptWithRampInMemory(rawJson, singleLoopDuration, effectiveRepeats, safeRampSec, startPos, out List<(long atMs, int pos)> kfs)
+                            string finalJson = (effectiveRepeats > 1 || safeRampSec > 0.001 || clampedStartOffset > 0.001)
+                                ? TileFunscriptWithRampInMemory(rawJson, singleLoopDuration, effectiveRepeats, safeRampSec, startPos, out List<(long atMs, int pos)> kfs, clampedStartOffset)
                                 : ParseAndPassThrough(rawJson, out kfs);
                             _activeAxesJson[axis] = finalJson;
                             _activeAxesKeyframes[axis] = kfs;
@@ -1295,8 +1298,9 @@ namespace VRProject.MfpBridge
         }
 
         /// <summary>
-        /// Prepends an optional smooth ramp (0ms = rampStartPos -> rampMs = incoming initial pos)
-        /// and tiles the single-loop Funscript across repeatCount seamless loops strictly in memory.
+        /// Prepends an optional smooth ramp (0ms = rampStartPos -> rampMs = incoming pose at startOffsetSec)
+        /// and tiles the single-loop Funscript starting from startOffsetSec across repeatCount seamless loops
+        /// strictly in memory.
         /// </summary>
         public static string TileFunscriptWithRampInMemory(
             string singleLoopJson,
@@ -1304,7 +1308,8 @@ namespace VRProject.MfpBridge
             int repeatCount,
             double rampDurationSec,
             int rampStartPos,
-            out List<(long atMs, int pos)> emittedKeyframes)
+            out List<(long atMs, int pos)> emittedKeyframes,
+            double startOffsetSec = 0.0)
         {
             var kfsList = new List<(long atMs, int pos)>(64);
             emittedKeyframes = kfsList;
@@ -1318,9 +1323,10 @@ namespace VRProject.MfpBridge
             int safeRepeats = Math.Max(1, repeatCount);
             long periodMs = Math.Max(1L, (long)Math.Round(Math.Max(0.001, loopDurationSec) * 1000.0));
             long rampMs = rampDurationSec > 0.001 ? Math.Max(10L, (long)Math.Round(rampDurationSec * 1000.0)) : 0L;
+            long startOffMs = Math.Max(0L, (long)Math.Round(Math.Max(0.0, startOffsetSec) * 1000.0)) % periodMs;
 
             bool skipZeroOnSubsequent = parsed.Count > 1 && parsed[0].atMs == 0 && parsed[parsed.Count - 1].atMs >= periodMs - 2;
-            int approxCount = (rampMs > 0 ? 1 : 0) + parsed.Count + (safeRepeats - 1) * (skipZeroOnSubsequent ? parsed.Count - 1 : parsed.Count);
+            int approxCount = (rampMs > 0 ? 2 : 1) + parsed.Count + (safeRepeats - 1) * (skipZeroOnSubsequent ? parsed.Count - 1 : parsed.Count);
             kfsList.Capacity = approxCount;
 
             var sb = new StringBuilder(approxCount * 24 + 96);
@@ -1348,17 +1354,26 @@ namespace VRProject.MfpBridge
             if (rampMs > 0)
             {
                 Emit(0L, rampStartPos);
-                // If the first action in the clip isn't at 0ms, explicitly anchor the initial pose at rampMs
-                if (parsed[0].atMs > 0)
-                    Emit(rampMs, parsed[0].pos);
+                int targetStartPos = EvaluateKeyframesAtMs(parsed, startOffMs);
+                Emit(rampMs, targetStartPos);
+            }
+            else if (startOffMs > 0)
+            {
+                int targetStartPos = EvaluateKeyframesAtMs(parsed, startOffMs);
+                Emit(0L, targetStartPos);
             }
 
             for (int cycle = 0; cycle < safeRepeats; cycle++)
             {
-                long offsetMs = rampMs + cycle * periodMs;
+                long offsetMs = rampMs + cycle * periodMs - startOffMs;
                 int startIdx = (cycle > 0 && skipZeroOnSubsequent) ? 1 : 0;
                 for (int i = startIdx; i < parsed.Count; i++)
-                    Emit(offsetMs + parsed[i].atMs, parsed[i].pos);
+                {
+                    long t = offsetMs + parsed[i].atMs;
+                    if (t < rampMs)
+                        continue;
+                    Emit(t, parsed[i].pos);
+                }
             }
 
             sb.Append("]}");

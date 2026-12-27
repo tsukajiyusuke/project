@@ -33,8 +33,67 @@ namespace VRGame.Editor.PipelineTools
         private struct AxisRangeSpec
         {
             public MfpAxis Axis;
-            public float StartPos; // 0..100 when signal p == 0 (initial pose)
-            public float PeakPos;  // 0..100 when signal p == 1 (peak forward pose)
+            public float StartPos;  // Unipolar: p==0 (initial); Bipolar: s==0 (center)
+            public float PeakPos;   // Unipolar: p==1 (peak);    Bipolar: s==+1 (positive/right extreme)
+            public float NegPos;    // Bipolar only: s==-1 (negative/left extreme)
+            public bool IsBipolar;
+        }
+
+        [MenuItem("Tools/MFP Bridge/Build AllFours Motion 1 (PZ1_AllFours_001_Grind) Pack & Wire Scene")]
+        public static void MenuBuildAllFoursMotion1PackAndWire()
+        {
+            BuildMotionFunscriptPack(
+                scenePath: DefaultPlayableScenePath,
+                sceneIndex: 3,
+                motionSlot: 0,
+                outputAssetPath: DefaultFunscriptFolder + "/PZ1_AllFours_001_Grind_FunscriptPack.asset",
+                sampleRateHz: 30,
+                signalSource: "breastRootZ",
+                invertSignal: false,
+                keyframeMode: "extrema",
+                axisSpecs: new List<AxisRangeSpec>
+                {
+                    new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 0f, PeakPos = 100f },
+                    new AxisRangeSpec { Axis = MfpAxis.R2, StartPos = 50f, PeakPos = 100f }
+                },
+                wireScene: true);
+        }
+
+        [MenuItem("Tools/MFP Bridge/Build AllFours Motion 2 (PZ1_AllFours_002_Twist) Pack & Wire Scene")]
+        public static void MenuBuildAllFoursMotion2PackAndWire()
+        {
+            // Viewer POV looks -Z toward Milltina -> Viewer Right == -X (invertSignal=true on breastTipX)
+            // Right extreme (s=+1): L0=50, R1=100; Center (s=0): L0=0, R1=50; Left extreme (s=-1): L0=50, R1=0
+            BuildMotionFunscriptPack(
+                scenePath: DefaultPlayableScenePath,
+                sceneIndex: 3,
+                motionSlot: 1,
+                outputAssetPath: DefaultFunscriptFolder + "/PZ1_AllFours_002_Twist_FunscriptPack.asset",
+                sampleRateHz: 30,
+                signalSource: "breastTipX",
+                invertSignal: true,
+                keyframeMode: "bipolarExtrema",
+                axisSpecs: new List<AxisRangeSpec>
+                {
+                    new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 0f, PeakPos = 50f, NegPos = 50f, IsBipolar = true },
+                    new AxisRangeSpec { Axis = MfpAxis.R1, StartPos = 50f, PeakPos = 100f, NegPos = 0f, IsBipolar = true }
+                },
+                wireScene: true);
+        }
+
+        public static void BuildAllFoursPacksBatch()
+        {
+            try
+            {
+                MenuBuildAllFoursMotion1PackAndWire();
+                MenuBuildAllFoursMotion2PackAndWire();
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"MFP_FUNSCRIPT_ERROR: {ex}");
+                Debug.Log($"RESULT_JSON:{{\"ok\":false,\"error\":\"{EscapeJson(ex.Message)}\"}}");
+                EditorApplication.Exit(1);
+            }
         }
 
         [MenuItem("Tools/MFP Bridge/Build Lap Motion 1 (PZ1_Seiza_001) Pack & Wire Scene")]
@@ -262,7 +321,7 @@ namespace VRGame.Editor.PipelineTools
                 delayProp.intValue = 0;
             SerializedProperty rampProp = brSo.FindProperty("motionTransitionRampSec");
             if (rampProp != null)
-                rampProp.floatValue = 2.0f;
+                rampProp.floatValue = 1.0f;
 
             SerializedProperty mappingsProp = brSo.FindProperty("stateMappings");
             mappingsProp.arraySize = discoveredPacks.Count;
@@ -277,13 +336,13 @@ namespace VRGame.Editor.PipelineTools
             EditorUtility.SetDirty(bridge);
             EditorUtility.SetDirty(rigGo);
 
-            // Ensure 2.0s motion transition duration is synced on MotionTransitionPoseBlender & SettingsMenuController
+            // Ensure 1.0s motion transition duration is synced on MotionTransitionPoseBlender & SettingsMenuController
             MotionTransitionPoseBlender poseBlender = UnityEngine.Object.FindFirstObjectByType<MotionTransitionPoseBlender>(FindObjectsInactive.Include);
             if (poseBlender != null)
             {
                 var pbSo = new SerializedObject(poseBlender);
                 SerializedProperty pbDur = pbSo.FindProperty("defaultBlendDurationSec");
-                if (pbDur != null) pbDur.floatValue = 2.0f;
+                if (pbDur != null) pbDur.floatValue = 1.0f;
                 pbSo.ApplyModifiedPropertiesWithoutUndo();
                 EditorUtility.SetDirty(poseBlender);
             }
@@ -291,7 +350,7 @@ namespace VRGame.Editor.PipelineTools
             {
                 var mcSo = new SerializedObject(menuCtrl);
                 SerializedProperty mcDur = mcSo.FindProperty("sameSceneMotionBlendSec");
-                if (mcDur != null) mcDur.floatValue = 2.0f;
+                if (mcDur != null) mcDur.floatValue = 1.0f;
                 mcSo.ApplyModifiedPropertiesWithoutUndo();
                 EditorUtility.SetDirty(menuCtrl);
             }
@@ -331,6 +390,7 @@ namespace VRGame.Editor.PipelineTools
             GameObject charGo = anim.gameObject;
             var seizaCtrl = charGo.GetComponent<SeizaSupinePartnerController>();
             var forearmCtrl = charGo.GetComponent<ForearmLegGrabPartnerController>();
+            var allFoursCtrl = charGo.GetComponent<AllFoursUpperBodyPostureController>();
             var handRig = charGo.GetComponent<SelfHandBreastRigController>();
             var softBody = charGo.GetComponent<SoftBodyBreastController>();
             var gpz = charGo.GetComponent<GPZOpenXRContactBridge>();
@@ -349,6 +409,7 @@ namespace VRGame.Editor.PipelineTools
             menuCtrl.InitializeState();
             if (seizaCtrl != null) seizaCtrl.ForceClearSeizaStates(immediateRootReset: true);
             if (forearmCtrl != null) forearmCtrl.ForceClearForearmLegGrabStates(immediate: true);
+            if (allFoursCtrl != null) allFoursCtrl.ForceClearAllFoursStates();
             anim.Rebind();
             anim.Update(0f);
             if (softBody != null)
@@ -382,6 +443,8 @@ namespace VRGame.Editor.PipelineTools
                     seizaCtrl.StepPreSoftBody(stepDt);
                 if (forearmCtrl != null && forearmCtrl.enabled && forearmCtrl.ForearmLegGrabActive)
                     forearmCtrl.StepPreSoftBody();
+                if (allFoursCtrl != null && allFoursCtrl.enabled && allFoursCtrl.allFoursActive)
+                    allFoursCtrl.StepAllFoursPosture();
                 if (handRig != null)
                     handRig.StepHandFit(stepDt);
                 for (int si = 0; si < springBones.Length; si++)
@@ -469,6 +532,12 @@ namespace VRGame.Editor.PipelineTools
                     case "breasttipy":
                         v = tipMid.y;
                         break;
+                    case "breastrootx":
+                        v = rootMid.x;
+                        break;
+                    case "breasttipx":
+                        v = tipMid.x;
+                        break;
                     case "breastrootz":
                     default:
                         v = rootMid.z;
@@ -517,10 +586,27 @@ namespace VRGame.Editor.PipelineTools
                 $"p0={progress01[0]:F4}");
 
             // Build Funscript JSON per requested axis (strictly in memory — zero disk plaintext!)
+            bool isBipolarMode = string.Equals(keyframeMode, "bipolarExtrema", StringComparison.OrdinalIgnoreCase);
             bool useExtrema = !string.Equals(keyframeMode, "dense", StringComparison.OrdinalIgnoreCase);
-            List<(int atMs, float p01)> keyframes = useExtrema
-                ? ExtractTurnaroundExtremaKeyframes(sampleTimes, progress01, clipLenSec)
-                : BuildDenseKeyframes(sampleTimes, progress01);
+
+            List<(int atMs, float val)> keyframes;
+            if (isBipolarMode)
+            {
+                float sigMid = 0.5f * (sigMin + sigMax);
+                float halfSpan = Mathf.Max(1e-5f, 0.5f * sigSpan);
+                float[] signedArr = new float[totalIntervals + 1];
+                for (int i = 0; i <= totalIntervals; i++)
+                    signedArr[i] = Mathf.Clamp((rawSignal[i] - sigMid) / halfSpan, -1f, 1f);
+                keyframes = ExtractBipolarExtremaAndCenterKeyframes(sampleTimes, signedArr, clipLenSec);
+            }
+            else if (useExtrema)
+            {
+                keyframes = ExtractTurnaroundExtremaKeyframes(sampleTimes, progress01, clipLenSec);
+            }
+            else
+            {
+                keyframes = BuildDenseKeyframes(sampleTimes, progress01);
+            }
 
             var axisJsonMap = new Dictionary<MfpAxis, string>(axisSpecs.Count);
             var axisDiagSummary = new StringBuilder();
@@ -528,22 +614,22 @@ namespace VRGame.Editor.PipelineTools
             for (int ai = 0; ai < axisSpecs.Count; ai++)
             {
                 AxisRangeSpec spec = axisSpecs[ai];
-                string json = BuildFunscriptJsonFromKeyframes(keyframes, spec.StartPos, spec.PeakPos, out int minPos, out int maxPos, out int startPosOut, out int peakPosOut, out int peakAtMs);
+                string json = BuildFunscriptJsonFromKeyframes(keyframes, spec, out int minPos, out int maxPos, out int startPosOut, out int peakPosOut, out int peakAtMs);
                 axisJsonMap[spec.Axis] = json;
 
                 if (ai > 0) axisDiagSummary.Append("; ");
                 axisDiagSummary.Append($"{spec.Axis}:pts={keyframes.Count},start={startPosOut},peak={peakPosOut}@{peakAtMs}ms,range=[{minPos}..{maxPos}]");
             }
 
-            // Log every generated keyframe in extrema mode (compact & exact!)
+            // Log every generated keyframe in extrema / bipolarExtrema mode (compact & exact!)
             for (int ki = 0; ki < keyframes.Count; ki++)
             {
                 var kf = keyframes[ki];
                 var kfLine = new StringBuilder(128);
-                kfLine.Append($"MFP_FUNSCRIPT_KF: k={ki:D2} at={kf.atMs}ms norm={kf.atMs / (clipLenSec * 1000f):F3} p={kf.p01:F3}");
+                kfLine.Append($"MFP_FUNSCRIPT_KF: k={ki:D2} at={kf.atMs}ms norm={kf.atMs / (clipLenSec * 1000f):F3} s={kf.val:+0.000;-0.000;0.000}");
                 for (int ai = 0; ai < axisSpecs.Count; ai++)
                 {
-                    int axVal = Mathf.Clamp(Mathf.RoundToInt(Mathf.Lerp(axisSpecs[ai].StartPos, axisSpecs[ai].PeakPos, kf.p01)), 0, 100);
+                    int axVal = EvalAxisSpecPos(axisSpecs[ai], kf.val);
                     kfLine.Append($" {axisSpecs[ai].Axis}={axVal}");
                 }
                 Debug.Log(kfLine.ToString());
@@ -724,10 +810,112 @@ namespace VRGame.Editor.PipelineTools
             return result;
         }
 
+        /// <summary>
+        /// Extracts bipolar extrema (+1 positive/right peak, 0 center crossing, -1 negative/left peak)
+        /// for lateral sway/twist motions (e.g. AllFours M2: Right L0=50/R1=100, Center L0=0/R1=50, Left L0=50/R1=0).
+        /// </summary>
+        private static List<(int atMs, float val)> ExtractBipolarExtremaAndCenterKeyframes(
+            float[] timesSec,
+            float[] signedArr,
+            float clipLenSec)
+        {
+            const float prominence = 0.45f;
+            int n = timesSec.Length;
+            int endMs = Mathf.RoundToInt(clipLenSec * 1000f);
+
+            // 1. First extract raw +1 / -1 turnaround extrema indices
+            var extrema = new List<(int idx, float sign)>(12);
+            int mode = signedArr[0] <= 0f ? +1 : -1;
+            int extIdx = 0;
+            float extVal = signedArr[0];
+
+            for (int i = 1; i < n - 1; i++)
+            {
+                float v = signedArr[i];
+                if (mode > 0)
+                {
+                    if (v >= extVal) { extVal = v; extIdx = i; }
+                    else if (extVal - v >= prominence)
+                    {
+                        if (extVal > 0.35f) extrema.Add((extIdx, +1f));
+                        mode = -1; extIdx = i; extVal = v;
+                    }
+                }
+                else
+                {
+                    if (v <= extVal) { extVal = v; extIdx = i; }
+                    else if (v - extVal >= prominence)
+                    {
+                        if (extVal < -0.35f) extrema.Add((extIdx, -1f));
+                        mode = +1; extIdx = i; extVal = v;
+                    }
+                }
+            }
+            if (extIdx > 0 && extIdx < n - 1)
+            {
+                if (mode > 0 && extVal > 0.35f) extrema.Add((extIdx, +1f));
+                else if (mode < 0 && extVal < -0.35f) extrema.Add((extIdx, -1f));
+            }
+
+            // 2. Build ordered keyframes: start (t=0) + alternating extrema with exact interpolated center crossings (s=0) between every +1 <-> -1 pair!
+            float s0 = Mathf.Abs(signedArr[0]) <= 0.25f ? 0f : (signedArr[0] > 0f ? +1f : -1f);
+            var result = new List<(int atMs, float val)>(extrema.Count * 2 + 2);
+            result.Add((0, s0));
+
+            int FindZeroCrossMs(int idxA, int idxB)
+            {
+                for (int k = idxA; k < idxB; k++)
+                {
+                    float a = signedArr[k];
+                    float b = signedArr[k + 1];
+                    if ((a <= 0f && b >= 0f) || (a >= 0f && b <= 0f))
+                    {
+                        float denom = b - a;
+                        float frac = Mathf.Abs(denom) > 1e-6f ? Mathf.Clamp01((0f - a) / denom) : 0.5f;
+                        float tCross = Mathf.Lerp(timesSec[k], timesSec[k + 1], frac);
+                        return Mathf.RoundToInt(tCross * 1000f);
+                    }
+                }
+                return Mathf.RoundToInt(0.5f * (timesSec[idxA] + timesSec[idxB]) * 1000f);
+            }
+
+            for (int ei = 0; ei < extrema.Count; ei++)
+            {
+                if (ei > 0 && extrema[ei].sign * extrema[ei - 1].sign < 0f)
+                {
+                    int crossMs = FindZeroCrossMs(extrema[ei - 1].idx, extrema[ei].idx);
+                    if (crossMs > result[result.Count - 1].atMs && crossMs < endMs)
+                        result.Add((crossMs, 0f));
+                }
+                int extMs = Mathf.RoundToInt(timesSec[extrema[ei].idx] * 1000f);
+                if (extMs > result[result.Count - 1].atMs && extMs < endMs)
+                    result.Add((extMs, extrema[ei].sign));
+            }
+
+            if (result[result.Count - 1].atMs < endMs)
+                result.Add((endMs, s0));
+            return result;
+        }
+
+        private static int EvalAxisSpecPos(AxisRangeSpec spec, float v)
+        {
+            float raw;
+            if (spec.IsBipolar)
+            {
+                raw = v >= 0f
+                    ? Mathf.Lerp(spec.StartPos, spec.PeakPos, Mathf.Clamp01(v))
+                    : Mathf.Lerp(spec.StartPos, spec.NegPos, Mathf.Clamp01(-v));
+            }
+            else
+            {
+                raw = Mathf.Lerp(spec.StartPos, spec.PeakPos, Mathf.Clamp01(v));
+            }
+            return Mathf.Clamp(Mathf.RoundToInt(raw), 0, 100);
+        }
+
         private static string BuildFunscriptJsonFromKeyframes(
-            List<(int atMs, float p01)> keyframes,
-            float startPos,
-            float peakPos,
+            List<(int atMs, float val)> keyframes,
+            AxisRangeSpec spec,
             out int minPos,
             out int maxPos,
             out int startPosOut,
@@ -737,22 +925,22 @@ namespace VRGame.Editor.PipelineTools
             int n = keyframes.Count;
             minPos = 100;
             maxPos = 0;
-            startPosOut = Mathf.Clamp(Mathf.RoundToInt(Mathf.Lerp(startPos, peakPos, keyframes[0].p01)), 0, 100);
+            startPosOut = EvalAxisSpecPos(spec, keyframes[0].val);
             peakPosOut = startPosOut;
             peakAtMs = 0;
-            float bestP = -1f;
+            float bestP = -2f;
 
             var sb = new StringBuilder(n * 24 + 96);
             sb.Append("{\"version\":\"1.0\",\"inverted\":false,\"range\":100,\"actions\":[");
             for (int i = 0; i < n; i++)
             {
                 int atMs = keyframes[i].atMs;
-                int pos = Mathf.Clamp(Mathf.RoundToInt(Mathf.Lerp(startPos, peakPos, keyframes[i].p01)), 0, 100);
+                int pos = EvalAxisSpecPos(spec, keyframes[i].val);
                 if (pos < minPos) minPos = pos;
                 if (pos > maxPos) maxPos = pos;
-                if (keyframes[i].p01 > bestP)
+                if (keyframes[i].val > bestP)
                 {
-                    bestP = keyframes[i].p01;
+                    bestP = keyframes[i].val;
                     peakPosOut = pos;
                     peakAtMs = atMs;
                 }

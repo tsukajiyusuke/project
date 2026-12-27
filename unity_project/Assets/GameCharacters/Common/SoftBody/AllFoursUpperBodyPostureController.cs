@@ -175,6 +175,11 @@ namespace VRGame.SoftBody
         private int _sharedRigScopeKey;
         private SharedRuntimeRig _boundSharedRig;
 
+        private bool _hasBaselineRoot;
+        private Vector3 _baselineRootLocalPos;
+        private Quaternion _baselineRootLocalRot = Quaternion.identity;
+        private Vector3 _appliedAllFoursRootShiftLocal = Vector3.zero;
+
         private bool _millHeadCached;
         private Transform _mChestT;
         private Transform _mNeckT;
@@ -475,6 +480,13 @@ namespace VRGame.SoftBody
                 if (_boundSharedRig.partnerInstance != null) _boundSharedRig.partnerInstance.SetActive(false);
                 if (_boundSharedRig.plugRoot != null) _boundSharedRig.plugRoot.SetActive(false);
             }
+
+            if (_hasBaselineRoot && _appliedAllFoursRootShiftLocal.sqrMagnitude > 1e-10f)
+            {
+                transform.localPosition -= _appliedAllFoursRootShiftLocal;
+                _appliedAllFoursRootShiftLocal = Vector3.zero;
+            }
+            _hasBaselineRoot = false;
         }
 
         private void ApplyActiveStateParameters(float groinZOffsetMeters, bool plugFollowCleavage, float plugMaxYawDeg)
@@ -674,6 +686,24 @@ namespace VRGame.SoftBody
 
             SharedRuntimeRig rig = AcquireSharedRig();
             rig.activeOwner = this;
+
+            // Keep the AllFours supine partner 100% stationary at Motion 0's calibrated position across
+            // AllFours M1 <-> M2 transitions: shift ONLY Milltina's root by -(cal - refCal) so relative
+            // Milltina/partner/plug alignment stays bit-identical while the partner model never moves!
+            if (!_hasBaselineRoot)
+            {
+                _baselineRootLocalPos = transform.localPosition - _appliedAllFoursRootShiftLocal;
+                _baselineRootLocalRot = transform.localRotation;
+                _hasBaselineRoot = true;
+            }
+            AllFoursPartnerCalibration refCal = FindCalibration(vIdx, 0) ?? cal;
+            Vector3 partnerDeltaLocal = cal.partnerRootLocalPos - refCal.partnerRootLocalPos;
+            Vector3 desiredShiftLocal = -(transform.localRotation * partnerDeltaLocal);
+            if ((desiredShiftLocal - _appliedAllFoursRootShiftLocal).sqrMagnitude > 1e-10f)
+            {
+                transform.localPosition = _baselineRootLocalPos + desiredShiftLocal;
+                _appliedAllFoursRootShiftLocal = desiredShiftLocal;
+            }
 
             Vector3 baseOrigW = transform.position;
             Quaternion baseRotW = transform.rotation;

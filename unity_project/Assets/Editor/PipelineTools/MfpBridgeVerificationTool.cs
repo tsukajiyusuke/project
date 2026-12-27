@@ -264,7 +264,7 @@ namespace VRGame.Editor.PipelineTools
                             }
                             wsTiledLoopAndLapM1R2Ok = wsTiledLoopAndLapM1R2Ok && m2Dur20 && m2L0 && m2R2 && m2R0Neutral;
 
-                            // Test 2.0s synchronized transition ramp (from mid-stroke M1 {L0=55, R0=89, R2=11} -> M2 initial {L0=0, R0=50, R2=50})
+                            // Test 1.0s synchronized phase-matched transition ramp (from mid-stroke M1 {L0=55, R0=89, R2=11} -> M2 at startOffsetSec=0.467s peak {L0=70, R0=50, R2=0})
                             int[] midStrokePos = { 55, 50, 50, 89, 50, 11 };
                             wsServer.SetActivePack(
                                 lapM2Pack,
@@ -273,35 +273,64 @@ namespace VRGame.Editor.PipelineTools
                                 initialTimeSec: 0.0,
                                 initialSpeed: 1.0,
                                 initialPlaying: true,
-                                rampDurationSec: 2.0f,
-                                rampStartPos0100: midStrokePos);
-                            bool rampDur22 = false, rampL0 = false, rampR0 = false, rampR2 = false, rampInitSpd1 = false;
+                                rampDurationSec: 1.0f,
+                                rampStartPos0100: midStrokePos,
+                                startOffsetSec: 0.467);
+                            bool rampDurOk = false, rampL0 = false, rampR0 = false, rampR2 = false, rampInitSpd1 = false;
                             var rampAll = new StringBuilder();
                             for (int m = 0; m < 12; m++)
                             {
                                 string msg = ReceiveWsText(client, cts.Token);
                                 rampAll.Append(msg);
-                                if (msg.Contains("\"duration\":22.0000"))
-                                    rampDur22 = true;
+                                if (msg.Contains("\"duration\":20.5330"))
+                                    rampDurOk = true;
                                 if (msg.Contains("\"name\":\"PZ1_Seiza_002.funscript\"") &&
-                                    msg.Contains("{\"at\":0,\"pos\":55},{\"at\":2000,\"pos\":0},{\"at\":2467,\"pos\":70}"))
+                                    msg.Contains("{\"at\":0,\"pos\":55},{\"at\":1000,\"pos\":70},{\"at\":1533,\"pos\":0}"))
                                     rampL0 = true;
                                 if (msg.Contains("\"name\":\"PZ1_Seiza_002.twist.funscript\"") &&
-                                    msg.Contains("{\"at\":0,\"pos\":89},{\"at\":2000,\"pos\":50},{\"at\":4000,\"pos\":50}"))
+                                    msg.Contains("{\"at\":0,\"pos\":89},{\"at\":1000,\"pos\":50},{\"at\":3000,\"pos\":50}"))
                                     rampR0 = true;
                                 if (msg.Contains("\"name\":\"PZ1_Seiza_002.pitch.funscript\"") &&
-                                    msg.Contains("{\"at\":0,\"pos\":11},{\"at\":2000,\"pos\":50},{\"at\":2467,\"pos\":0}"))
+                                    msg.Contains("{\"at\":0,\"pos\":11},{\"at\":1000,\"pos\":0},{\"at\":1533,\"pos\":50}"))
                                     rampR2 = true;
                             }
                             string rAllStr = rampAll.ToString();
                             rampInitSpd1 = rAllStr.Contains("\"speed\":1.0000") && rAllStr.Contains("\"playing\":true") && rAllStr.Contains("\"time\":0.0000");
-                            int[] midEval = wsServer.EvaluateActiveAxesPos0100(1.0);
-                            bool midEvalOk = Math.Abs(midEval[0] - 28) <= 1 && Math.Abs(midEval[3] - 70) <= 1 && Math.Abs(midEval[5] - 31) <= 1;
-                            wsTransitionRamp2sOk = rampDur22 && rampL0 && rampR0 && rampR2 && rampInitSpd1 && midEvalOk;
+                            int[] midEval = wsServer.EvaluateActiveAxesPos0100(0.5);
+                            bool midEvalOk = Math.Abs(midEval[0] - 63) <= 1 && Math.Abs(midEval[3] - 70) <= 1 && Math.Abs(midEval[5] - 6) <= 1;
+                            wsTransitionRamp2sOk = rampDurOk && rampL0 && rampR0 && rampR2 && rampInitSpd1 && midEvalOk;
                         }
                         else
                         {
                             wsTransitionRamp2sOk = true;
+                        }
+
+                        // Verify AllFours M1 (L0 0->100, R2 50->100) & AllFours M2 (Right L0=50/R1=100, Center L0=0/R1=50, Left L0=50/R1=0)
+                        EncryptedFunscriptPack af1Pack = AssetDatabase.LoadAssetAtPath<EncryptedFunscriptPack>("Assets/Data/MfpFunscripts/PZ1_AllFours_001_Grind_FunscriptPack.asset");
+                        EncryptedFunscriptPack af2Pack = AssetDatabase.LoadAssetAtPath<EncryptedFunscriptPack>("Assets/Data/MfpFunscripts/PZ1_AllFours_002_Twist_FunscriptPack.asset");
+                        if (af1Pack != null && af2Pack != null && af1Pack.HasAnyValidAxis && af2Pack.HasAnyValidAxis)
+                        {
+                            wsServer.SetActivePack(af1Pack, durationOverrideSec: af1Pack.DurationSec, loopRepeats: 4, initialTimeSec: 0.0, initialSpeed: 1.0, initialPlaying: true);
+                            bool af1L0 = false, af1R2 = false;
+                            for (int m = 0; m < 12; m++)
+                            {
+                                string msg = ReceiveWsText(client, cts.Token);
+                                if (msg.Contains("\"name\":\"PZ1_AllFours_001_Grind.funscript\"") && msg.Contains("{\"at\":0,\"pos\":0}") && msg.Contains("\"pos\":100}"))
+                                    af1L0 = true;
+                                if (msg.Contains("\"name\":\"PZ1_AllFours_001_Grind.pitch.funscript\"") && msg.Contains("{\"at\":0,\"pos\":50}") && msg.Contains("\"pos\":100}"))
+                                    af1R2 = true;
+                            }
+                            wsServer.SetActivePack(af2Pack, durationOverrideSec: af2Pack.DurationSec, loopRepeats: 4, initialTimeSec: 0.0, initialSpeed: 1.0, initialPlaying: true);
+                            bool af2L0 = false, af2R1 = false;
+                            for (int m = 0; m < 12; m++)
+                            {
+                                string msg = ReceiveWsText(client, cts.Token);
+                                if (msg.Contains("\"name\":\"PZ1_AllFours_002_Twist.funscript\"") && msg.Contains("\"pos\":0}") && msg.Contains("\"pos\":50}") && !msg.Contains("\"pos\":100}"))
+                                    af2L0 = true;
+                                if (msg.Contains("\"name\":\"PZ1_AllFours_002_Twist.roll.funscript\"") && msg.Contains("\"pos\":0}") && msg.Contains("\"pos\":50}") && msg.Contains("\"pos\":100}"))
+                                    af2R1 = true;
+                            }
+                            wsTransitionRamp2sOk = wsTransitionRamp2sOk && af1L0 && af1R2 && af2L0 && af2R1;
                         }
 
                         // Test Client -> Server masked text command
