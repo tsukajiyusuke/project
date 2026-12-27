@@ -194,3 +194,4 @@ python scripts/anim_curve_stats.py unity_project/Assets/GameCharacters/Common/Mo
 | `PipelineTools/SettingsUiSetupTool.PaizuriAudio.cs` | ~1,066 | *(7/8)* `L46` `ConfigureAndWirePaizuriAudio`, `L178` `VerifyPaizuriAudioRuntimeInScene`, `L503` `VerifyVoiceAndCountdownRuntimeInScene`, `L976` `UpdateCumAudioAndVerifyBatch` |
 | `PipelineTools/SettingsUiSetupTool.VrLocomotion.cs` | ~1,668 | *(8/8)* `ConfigureAndWireVrLocomotion`, `VerifyVrLocomotionAndRecenterInScene`, `DiagnosePcBlackAndSupineMeshBatch` |
 | `PipelineTools/MilltinaSkinAndLightingSetupTool.cs` | ~1,202 | `L51` `ApplyBatch`, `L57` `DiagnoseBatch`, `L63` `DiagnoseRenderedSkinAndQualityBatch`, `L192` `CaptureBodyTextureCompareBatch`, `L814` `EnsureBounceRigInActiveScene` |
+| `PipelineTools/MfpBridgeVerificationTool.cs` | ~528 | `L30` `RunLoopbackVerificationBatch` (end-to-end RFC 6455 OFS WebSocket + TCode v0.3 UDP + EncryptedFunscriptPack + MfpAnimationBridge loopback verifier) |
