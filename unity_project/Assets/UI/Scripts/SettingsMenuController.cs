@@ -164,69 +164,52 @@ namespace VRGame.UI
             if (!_isMotionTransitionHoldActive)
                 return;
 
-            if (targetAnimator != null && targetAnimator.runtimeAnimatorController != null)
-            {
-                targetAnimator.SetFloat(_motionSpeedHash, 0f);
-                if (!targetAnimator.IsInTransition(0))
-                {
-                    AnimatorStateInfo cur = targetAnimator.GetCurrentAnimatorStateInfo(0);
-                    if (!_motionTransitionPhaseSnapped)
-                    {
-                        _pendingResolvedTargetNormTime = ComputeNormalizedTimeForCyclePhase(_pendingTargetCyclePhase01, ActiveSceneIndex, ActiveMotionSlotIndex);
-                        _hasResolvedTargetNormTime = true;
-                        targetAnimator.Play(cur.fullPathHash, 0, _pendingResolvedTargetNormTime);
-                        _motionTransitionPhaseSnapped = true;
-                    }
-                }
-            }
-
             _motionTransitionHoldRemainingSec -= Time.deltaTime;
-            bool blenderDone = motionPoseBlender != null && motionPoseBlender.IsBlending == false && _motionTransitionHoldRemainingSec <= 0f;
+            bool blenderDone = motionPoseBlender != null && !motionPoseBlender.IsBlending && _motionTransitionHoldRemainingSec <= 0f;
             if (_motionTransitionHoldRemainingSec <= 0f || blenderDone)
             {
                 _isMotionTransitionHoldActive = false;
                 _motionTransitionHoldRemainingSec = 0f;
-                if (targetAnimator != null && targetAnimator.runtimeAnimatorController != null && !targetAnimator.IsInTransition(0))
-                {
-                    AnimatorStateInfo cur = targetAnimator.GetCurrentAnimatorStateInfo(0);
-                    float snapNorm = _hasResolvedTargetNormTime
-                        ? _pendingResolvedTargetNormTime
-                        : ComputeNormalizedTimeForCyclePhase(_pendingTargetCyclePhase01, ActiveSceneIndex, ActiveMotionSlotIndex);
-                    targetAnimator.Play(cur.fullPathHash, 0, snapNorm);
-                }
                 _hasResolvedTargetNormTime = false;
-                ApplyCurrentSpeedToAnimator();
                 OnMotionTransitionCompleted?.Invoke();
             }
         }
 
         /// <summary>
-        /// Captures the outgoing motion's exact position within a single round-trip stroke cycle [0..1)
-        /// so the incoming motion continues from the same point within its own cycle.
+        /// Captures the outgoing motion's exact live position within a single round-trip stroke cycle [0..1)
+        /// using the currently active Animator clip's own length so the incoming motion continues smoothly
+        /// from the exact same cycle phase without ever passing through the initial pose.
         /// </summary>
         public float CaptureCurrentCyclePhase01()
         {
-            if (_isMotionTransitionHoldActive)
-                return Mathf.Repeat(_pendingTargetCyclePhase01, 1f);
-
             if (targetAnimator == null || targetAnimator.runtimeAnimatorController == null)
                 return 0f;
 
-            AnimatorStateInfo st = targetAnimator.GetCurrentAnimatorStateInfo(0);
-            int cycles = ResolveCyclesInCurrentClip(ActiveSceneIndex, ActiveMotionSlotIndex);
+            bool inTrans = targetAnimator.IsInTransition(0);
+            AnimatorStateInfo st = inTrans
+                ? targetAnimator.GetNextAnimatorStateInfo(0)
+                : targetAnimator.GetCurrentAnimatorStateInfo(0);
+            AnimatorClipInfo[] clips = inTrans
+                ? targetAnimator.GetNextAnimatorClipInfo(0)
+                : targetAnimator.GetCurrentAnimatorClipInfo(0);
+            float clipLen = (clips != null && clips.Length > 0 && clips[0].clip != null) ? clips[0].clip.length : 0f;
+            int cycles = ResolveCyclesForClipLength(ActiveSceneIndex, ActiveMotionSlotIndex, clipLen);
             return Mathf.Repeat(st.normalizedTime * cycles, 1f);
         }
 
         /// <summary>
         /// Converts a within-1-cycle phase [0..1) into the destination clip's normalizedTime [0..1/cycles).
+        /// Pass explicitClipLenSec &gt; 0 whenever known to avoid ever reading an outgoing clip's length.
         /// </summary>
-        public float ComputeNormalizedTimeForCyclePhase(float cyclePhase01, int sceneIndex, int motionSlotIndex)
+        public float ComputeNormalizedTimeForCyclePhase(float cyclePhase01, int sceneIndex, int motionSlotIndex, float explicitClipLenSec = 0f)
         {
-            int cycles = ResolveCyclesInCurrentClip(sceneIndex, motionSlotIndex);
+            int cycles = explicitClipLenSec > 0.05f
+                ? ResolveCyclesForClipLength(sceneIndex, motionSlotIndex, explicitClipLenSec)
+                : ResolveCyclesInCurrentClip(sceneIndex, motionSlotIndex);
             return Mathf.Repeat(cyclePhase01, 1f) / Mathf.Max(1, cycles);
         }
 
-        public int ResolveCyclesInCurrentClip(int sceneIndex, int motionSlotIndex)
+        public int ResolveCyclesForClipLength(int sceneIndex, int motionSlotIndex, float clipLenSec)
         {
             float baseBpm = 0f;
             if (catalog != null && catalog.scenes != null && sceneIndex >= 0 && sceneIndex < catalog.scenes.Length)
@@ -236,6 +219,14 @@ namespace VRGame.UI
                     baseBpm = sc.motions[motionSlotIndex].baseBpmOverride;
             }
 
+            if (baseBpm > 0.1f && clipLenSec > 0.05f)
+                return Mathf.Max(1, Mathf.RoundToInt(baseBpm * clipLenSec / 60f));
+
+            return 1;
+        }
+
+        public int ResolveCyclesInCurrentClip(int sceneIndex, int motionSlotIndex)
+        {
             float clipLen = 0f;
             if (targetAnimator != null && targetAnimator.runtimeAnimatorController != null)
             {
@@ -246,10 +237,46 @@ namespace VRGame.UI
                     clipLen = clips[0].clip.length;
             }
 
-            if (baseBpm > 0.1f && clipLen > 0.05f)
-                return Mathf.Max(1, Mathf.RoundToInt(baseBpm * clipLen / 60f));
+            return ResolveCyclesForClipLength(sceneIndex, motionSlotIndex, clipLen);
+        }
 
-            return 1;
+        /// <summary>
+        /// Immediately switches targetAnimator into the destination state matching current PostureMode/MotionIndex
+        /// at the exact normalizedTime corresponding to cyclePhase01 (computed strictly from the destination clip's
+        /// own length!), bypassing Unity's 0.25s crossfade through t=0 and keeping MotionSpeed live (zero stutter).
+        /// </summary>
+        private bool JumpAnimatorToDestinationAtCyclePhase(int sceneIndex, int motionSlotIndex, float cyclePhase01)
+        {
+            if (targetAnimator == null || targetAnimator.runtimeAnimatorController == null || !targetAnimator.isActiveAndEnabled)
+                return false;
+
+            int prevHash = targetAnimator.GetCurrentAnimatorStateInfo(0).fullPathHash;
+            targetAnimator.Update(0f);
+            if (!targetAnimator.IsInTransition(0) && targetAnimator.GetCurrentAnimatorStateInfo(0).fullPathHash == prevHash)
+                targetAnimator.Update(1e-4f);
+
+            bool inTrans = targetAnimator.IsInTransition(0);
+            AnimatorStateInfo destInfo = inTrans
+                ? targetAnimator.GetNextAnimatorStateInfo(0)
+                : targetAnimator.GetCurrentAnimatorStateInfo(0);
+            AnimatorClipInfo[] destClips = inTrans
+                ? targetAnimator.GetNextAnimatorClipInfo(0)
+                : targetAnimator.GetCurrentAnimatorClipInfo(0);
+
+            if (destInfo.fullPathHash == 0)
+                return false;
+
+            float destClipLen = (destClips != null && destClips.Length > 0 && destClips[0].clip != null)
+                ? destClips[0].clip.length
+                : 0f;
+            float targetNorm = ComputeNormalizedTimeForCyclePhase(cyclePhase01, sceneIndex, motionSlotIndex, destClipLen);
+            _pendingResolvedTargetNormTime = targetNorm;
+            _hasResolvedTargetNormTime = true;
+            _motionTransitionPhaseSnapped = true;
+
+            targetAnimator.Play(destInfo.fullPathHash, 0, targetNorm);
+            targetAnimator.Update(0f);
+            return true;
         }
 
         private void OnDisable()
@@ -513,17 +540,17 @@ namespace VRGame.UI
             {
                 // CRITICAL: NEVER invoke MotionTransitionPoseBlender across scenes (would blend old scene legs
                 // into AllFours and hold partner at old scene position during camera eye-snap!).
-                // Instead, snap cleanly to the new scene pose and apply ONLY the 1.0s phase-matched hold + MFP ramp.
+                // Instead, jump directly to the incoming scene's Motion 0 at the inherited within-1-cycle phase
+                // with live BPM (zero freeze / zero initial-pose detour) and let MFP morph smoothly over 1.0s!
                 ApplyMotionSelectionImmediate(0, smoothBlend: false);
                 if (preserveCyclePhase && Application.isPlaying && !_isInitializing)
                 {
-                    _pendingTargetCyclePhase01 = Mathf.Repeat(inheritedCyclePhase01, 1f);
+                    float phase = Mathf.Repeat(inheritedCyclePhase01, 1f);
+                    _pendingTargetCyclePhase01 = phase;
                     _isMotionTransitionHoldActive = true;
                     _motionTransitionHoldRemainingSec = sameSceneMotionBlendSec;
-                    _motionTransitionPhaseSnapped = false;
-                    _hasResolvedTargetNormTime = false;
-                    ApplyCurrentSpeedToAnimator();
-                    OnMotionTransitionStarted?.Invoke(sameSceneMotionBlendSec, _pendingTargetCyclePhase01);
+                    JumpAnimatorToDestinationAtCyclePhase(ActiveSceneIndex, 0, phase);
+                    OnMotionTransitionStarted?.Invoke(sameSceneMotionBlendSec, phase);
                 }
             }
             else
@@ -682,19 +709,30 @@ namespace VRGame.UI
             bool isDifferentMotion = forceBlend || targetSlot != ActiveMotionSlotIndex;
 
             // Smooth S-curve post-IK blend across same-scene motion switches (1.0s default):
-            // capture outgoing single-cycle stroke phase [0..1) and hold incoming motion at the exact
-            // matching phase within its own cycle while Milltina and stroker glide smoothly over 1.0s!
+            // 1) Snapshot outgoing live pose BEFORE changing Animator.
+            // 2) Immediately jump Animator into destination state at the exact matching cycle phase
+            //    with LIVE BPM (zero MotionSpeed=0 freeze, zero 0.25s detour through initial pose t=0!).
+            // 3) MotionTransitionPoseBlender smoothly blends into the live playing destination over 1.0s,
+            //    and MfpAnimationBridge morphs the stroker in-place over 1.0s without backward seek!
             if (smoothBlend && isDifferentMotion && motionPoseBlender != null)
             {
                 float outgoingCyclePhase = CaptureCurrentCyclePhase01();
                 float blendSec = customBlendSec > 0.02f ? customBlendSec : sameSceneMotionBlendSec;
                 motionPoseBlender.BeginSmoothBlend(blendSec);
+
+                ActiveMotionSlotIndex = targetSlot;
+                RefreshMotionSelectionVisuals(scene.motions.Length);
+
                 _pendingTargetCyclePhase01 = outgoingCyclePhase;
                 _isMotionTransitionHoldActive = true;
                 _motionTransitionHoldRemainingSec = blendSec;
-                _motionTransitionPhaseSnapped = false;
-                _hasResolvedTargetNormTime = false;
+
+                ApplyCurrentStateToTargets();
+                JumpAnimatorToDestinationAtCyclePhase(ActiveSceneIndex, ActiveMotionSlotIndex, outgoingCyclePhase);
+
                 OnMotionTransitionStarted?.Invoke(blendSec, outgoingCyclePhase);
+                OnMotionChanged?.Invoke(ActiveMotionSlotIndex, scene.motions[ActiveMotionSlotIndex]);
+                return;
             }
             else if (!smoothBlend)
             {
@@ -800,8 +838,7 @@ namespace VRGame.UI
 
             if (targetAnimator != null && targetAnimator.runtimeAnimatorController != null)
             {
-                float appliedSpeed = _isMotionTransitionHoldActive ? 0f : CurrentMotionSpeed;
-                targetAnimator.SetFloat(_motionSpeedHash, appliedSpeed);
+                targetAnimator.SetFloat(_motionSpeedHash, CurrentMotionSpeed);
             }
         }
 

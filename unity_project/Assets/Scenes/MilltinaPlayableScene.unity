@@ -963,6 +963,7 @@ MonoBehaviour:
   bindAddress: 127.0.0.1
   port: 8080
   endpointPath: /ofs
+  acceptRootPathAlias: 1
   preferredSubProtocol: 
   timeSyncIntervalSec: 0.15
   autoStartOnEnable: 1

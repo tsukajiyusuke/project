@@ -42,19 +42,20 @@ namespace VRGame.Editor.PipelineTools
         [MenuItem("Tools/MFP Bridge/Build AllFours Motion 1 (PZ1_AllFours_001_Grind) Pack & Wire Scene")]
         public static void MenuBuildAllFoursMotion1PackAndWire()
         {
+            // Initial (back): L0=0%, R2=50%; Turnaround (closest/forward): L0=100%, R2=0%
             BuildMotionFunscriptPack(
                 scenePath: DefaultPlayableScenePath,
                 sceneIndex: 3,
                 motionSlot: 0,
                 outputAssetPath: DefaultFunscriptFolder + "/PZ1_AllFours_001_Grind_FunscriptPack.asset",
-                sampleRateHz: 30,
+                sampleRateHz: 60,
                 signalSource: "breastRootZ",
                 invertSignal: false,
                 keyframeMode: "extrema",
                 axisSpecs: new List<AxisRangeSpec>
                 {
                     new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 0f, PeakPos = 100f },
-                    new AxisRangeSpec { Axis = MfpAxis.R2, StartPos = 50f, PeakPos = 100f }
+                    new AxisRangeSpec { Axis = MfpAxis.R2, StartPos = 50f, PeakPos = 0f }
                 },
                 wireScene: true);
         }
@@ -69,7 +70,7 @@ namespace VRGame.Editor.PipelineTools
                 sceneIndex: 3,
                 motionSlot: 1,
                 outputAssetPath: DefaultFunscriptFolder + "/PZ1_AllFours_002_Twist_FunscriptPack.asset",
-                sampleRateHz: 30,
+                sampleRateHz: 60,
                 signalSource: "breastTipX",
                 invertSignal: true,
                 keyframeMode: "bipolarExtrema",
@@ -96,6 +97,23 @@ namespace VRGame.Editor.PipelineTools
             }
         }
 
+        public static void RebuildAllFourProductionPacksBatch()
+        {
+            try
+            {
+                MenuBuildLapMotion1PackAndWire();
+                MenuBuildLapMotion2PackAndWire();
+                MenuBuildAllFoursMotion1PackAndWire();
+                MenuBuildAllFoursMotion2PackAndWire();
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"MFP_FUNSCRIPT_ERROR: {ex}");
+                Debug.Log($"RESULT_JSON:{{\"ok\":false,\"error\":\"{EscapeJson(ex.Message)}\"}}");
+                EditorApplication.Exit(1);
+            }
+        }
+
         [MenuItem("Tools/MFP Bridge/Build Lap Motion 1 (PZ1_Seiza_001) Pack & Wire Scene")]
         public static void MenuBuildLapMotion1PackAndWire()
         {
@@ -104,7 +122,7 @@ namespace VRGame.Editor.PipelineTools
                 sceneIndex: 2,
                 motionSlot: 0,
                 outputAssetPath: DefaultFunscriptFolder + "/PZ1_Seiza_001_FunscriptPack.asset",
-                sampleRateHz: 30,
+                sampleRateHz: 60,
                 signalSource: "breastRootZ",
                 invertSignal: false,
                 keyframeMode: "extrema",
@@ -125,7 +143,7 @@ namespace VRGame.Editor.PipelineTools
                 sceneIndex: 2,
                 motionSlot: 1,
                 outputAssetPath: DefaultFunscriptFolder + "/PZ1_Seiza_002_FunscriptPack.asset",
-                sampleRateHz: 30,
+                sampleRateHz: 60,
                 signalSource: "breastRootZ",
                 invertSignal: false,
                 keyframeMode: "extrema",
@@ -738,6 +756,21 @@ namespace VRGame.Editor.PipelineTools
             float pStart = progress01[0] <= 0.15f ? 0f : (progress01[0] >= 0.85f ? 1f : progress01[0]);
             result.Add((0, pStart));
 
+            // Helper: compute exact midpoint of near-extremum plateau (within 1.5% of extremeVal)
+            // so flat turnarounds emit the true geometric center of the turnaround rather than its leading edge!
+            int ResolvePlateauCenterMs(int centerIdx, bool isPeak)
+            {
+                float refVal = progress01[centerIdx];
+                const float tol = 0.015f;
+                int lo = centerIdx;
+                while (lo > 1 && (isPeak ? (refVal - progress01[lo - 1] <= tol) : (progress01[lo - 1] - refVal <= tol)))
+                    lo--;
+                int hi = centerIdx;
+                while (hi < n - 2 && (isPeak ? (refVal - progress01[hi + 1] <= tol) : (progress01[hi + 1] - refVal <= tol)))
+                    hi++;
+                return Mathf.RoundToInt(0.5f * (timesSec[lo] + timesSec[hi]) * 1000f);
+            }
+
             // Hysteresis state machine: +1 searching for local peak, -1 searching for local trough
             int mode = (pStart <= 0.5f) ? +1 : -1;
             int extremeIdx = 0;
@@ -755,7 +788,7 @@ namespace VRGame.Editor.PipelineTools
                     }
                     else if (extremeVal - v >= prominenceThreshold)
                     {
-                        int atMs = Mathf.RoundToInt(timesSec[extremeIdx] * 1000f);
+                        int atMs = ResolvePlateauCenterMs(extremeIdx, isPeak: true);
                         if (atMs > result[result.Count - 1].atMs && atMs < endMs)
                             result.Add((atMs, 1f));
 
@@ -773,7 +806,7 @@ namespace VRGame.Editor.PipelineTools
                     }
                     else if (v - extremeVal >= prominenceThreshold)
                     {
-                        int atMs = Mathf.RoundToInt(timesSec[extremeIdx] * 1000f);
+                        int atMs = ResolvePlateauCenterMs(extremeIdx, isPeak: false);
                         if (atMs > result[result.Count - 1].atMs && atMs < endMs)
                             result.Add((atMs, 0f));
 
@@ -787,7 +820,7 @@ namespace VRGame.Editor.PipelineTools
             // Emit final pending extremum if it is distinct from start/end boundary
             if (extremeIdx > 0 && extremeIdx < n - 1)
             {
-                int atMs = Mathf.RoundToInt(timesSec[extremeIdx] * 1000f);
+                int atMs = ResolvePlateauCenterMs(extremeIdx, isPeak: mode > 0);
                 float snapped = mode > 0 ? 1f : 0f;
                 bool distinctFromLast = atMs > result[result.Count - 1].atMs && Mathf.Abs(snapped - result[result.Count - 1].p01) > 0.5f;
                 bool distinctFromEnd = (endMs - atMs) >= 100 && Mathf.Abs(snapped - pStart) > 0.5f;
@@ -978,6 +1011,129 @@ namespace VRGame.Editor.PipelineTools
                     StartPos = Mathf.Clamp(sVal, 0f, 100f),
                     PeakPos = Mathf.Clamp(pVal, 0f, 100f)
                 });
+            }
+        }
+
+        public static void DiagnoseAllAuthoredPacksAndClipsBatch()
+        {
+            try
+            {
+                // 1) Dump every decrypted Funscript currently stored in all 4 production packs
+                string[] packPaths =
+                {
+                    DefaultFunscriptFolder + "/PZ1_Seiza_001_FunscriptPack.asset",
+                    DefaultFunscriptFolder + "/PZ1_Seiza_002_FunscriptPack.asset",
+                    DefaultFunscriptFolder + "/PZ1_AllFours_001_Grind_FunscriptPack.asset",
+                    DefaultFunscriptFolder + "/PZ1_AllFours_002_Twist_FunscriptPack.asset"
+                };
+                for (int pi = 0; pi < packPaths.Length; pi++)
+                {
+                    var pk = AssetDatabase.LoadAssetAtPath<EncryptedFunscriptPack>(packPaths[pi]);
+                    if (pk == null) { Debug.Log($"MFP_DIAG_PACK: MISSING {packPaths[pi]}"); continue; }
+                    var dec = pk.DecryptAllAxesToMemory();
+                    foreach (var kv in dec)
+                        Debug.Log($"MFP_DIAG_PACK: {pk.MediaId} dur={pk.DurationSec:F3}s {kv.Key} => {kv.Value}");
+                }
+
+                // 2) Sample actual live 3D chest/breast + camera-relative trajectory for each of the 4 motions
+                var targets = new[]
+                {
+                    (sceneIdx: 2, slot: 0, label: "Lap_M1"),
+                    (sceneIdx: 2, slot: 1, label: "Lap_M2"),
+                    (sceneIdx: 3, slot: 0, label: "AllFours_M1"),
+                    (sceneIdx: 3, slot: 1, label: "AllFours_M2")
+                };
+
+                foreach (var tgt in targets)
+                {
+                    Scene scene = EditorSceneManager.OpenScene(DefaultPlayableScenePath, OpenSceneMode.Single);
+                    var menuCtrl = UnityEngine.Object.FindFirstObjectByType<SettingsMenuController>(FindObjectsInactive.Include);
+                    var eyeCtrl = UnityEngine.Object.FindFirstObjectByType<PartnerEyeViewpointController>(FindObjectsInactive.Include);
+                    Animator anim = menuCtrl.TargetAnimator;
+                    GameObject charGo = anim.gameObject;
+                    var seizaCtrl = charGo.GetComponent<SeizaSupinePartnerController>();
+                    var forearmCtrl = charGo.GetComponent<ForearmLegGrabPartnerController>();
+                    var allFoursCtrl = charGo.GetComponent<AllFoursUpperBodyPostureController>();
+                    var handRig = charGo.GetComponent<SelfHandBreastRigController>();
+                    var softBody = charGo.GetComponent<SoftBodyBreastController>();
+                    var gpz = charGo.GetComponent<GPZOpenXRContactBridge>();
+                    var springBones = charGo.GetComponentsInChildren<VRMSpringBone>(true);
+                    foreach (var sp in springBones) if (sp != null) { sp.m_updateType = VRMSpringBone.SpringBoneUpdateType.Manual; sp.Setup(); }
+
+                    menuCtrl.InitializeState();
+                    if (seizaCtrl != null) seizaCtrl.ForceClearSeizaStates(immediateRootReset: true);
+                    if (forearmCtrl != null) forearmCtrl.ForceClearForearmLegGrabStates(immediate: true);
+                    if (allFoursCtrl != null) allFoursCtrl.ForceClearAllFoursStates();
+                    anim.Rebind(); anim.Update(0f);
+                    if (softBody != null) { softBody.deactivateBraMeshForNoBra = true; softBody.SetBodyShape(MilltinaNoBraBodyShape.NoBra_Big100_Cow100, reinitializeRest: true); }
+                    if (handRig != null) { handRig.ResetTransitionLatches(); handRig.CalibrateSurfaceSockets(forceRecalibrate: true); }
+                    if (gpz != null) { gpz.CalibrateCleavageSockets(force: true); gpz.CalibrateNippleSockets(force: true); }
+                    foreach (var sp in springBones) if (sp != null) sp.Setup();
+
+                    menuCtrl.SelectScene(tgt.sceneIdx, applyDefaultMotion: false);
+                    menuCtrl.SelectMotionSlot(tgt.slot);
+                    anim.SetFloat("MotionSpeed", 1.0f);
+
+                    void StepAll(float dt)
+                    {
+                        anim.Update(dt);
+                        if (seizaCtrl != null && seizaCtrl.enabled && seizaCtrl.SeizaPartnerActive) seizaCtrl.StepPreSoftBody(dt);
+                        if (forearmCtrl != null && forearmCtrl.enabled && forearmCtrl.ForearmLegGrabActive) forearmCtrl.StepPreSoftBody();
+                        if (allFoursCtrl != null && allFoursCtrl.enabled && allFoursCtrl.allFoursActive) allFoursCtrl.StepAllFoursPosture();
+                        if (handRig != null) handRig.StepHandFit(dt);
+                        for (int si = 0; si < springBones.Length; si++) if (springBones[si] != null && springBones[si].enabled) springBones[si].ManualUpdate(dt);
+                        if (softBody != null) softBody.StepSoftBody(dt);
+                        if (gpz != null) gpz.ApplyGPZContactsToRenderer();
+                    }
+
+                    for (int w = 0; w < 30; w++) StepAll(1f / 60f);
+                    if (eyeCtrl != null) eyeCtrl.SnapImmediatelyNow();
+
+                    Camera cam = Camera.main;
+                    Vector3 camPos = cam != null ? cam.transform.position : Vector3.zero;
+                    Vector3 camFwd = cam != null ? cam.transform.forward : Vector3.forward;
+                    Vector3 camRight = cam != null ? cam.transform.right : Vector3.right;
+                    Vector3 plugBase = gpz != null && gpz.worldPlugTransform != null ? gpz.worldPlugTransform.position : Vector3.zero;
+                    Vector3 plugFwd = gpz != null && gpz.worldPlugTransform != null ? gpz.worldPlugTransform.forward : Vector3.up;
+
+                    AnimatorStateInfo st = anim.GetCurrentAnimatorStateInfo(0);
+                    var clips = anim.GetCurrentAnimatorClipInfo(0);
+                    string clipName = clips[0].clip.name;
+                    float dur = clips[0].clip.length;
+                    int cycles = menuCtrl.ResolveCyclesInCurrentClip(tgt.sceneIdx, tgt.slot);
+
+                    Debug.Log($"MFP_DIAG_CAM[{tgt.label}]: clip={clipName} dur={dur:F3}s cycles={cycles} charFwd={charGo.transform.forward} camPos={camPos} camFwd={camFwd} camRight={camRight} plugBase={plugBase} plugFwd={plugFwd}");
+
+                    anim.Play(st.fullPathHash, 0, 0f); StepAll(0f);
+                    int steps = 24;
+                    float dtLoop = dur / steps;
+                    for (int i = 0; i < steps; i++) StepAll(dtLoop);
+                    anim.Play(st.fullPathHash, 0, 0f); StepAll(0f);
+
+                    for (int i = 0; i <= steps; i++)
+                    {
+                        if (i > 0) StepAll(dtLoop);
+                        Vector3 rootMid = 0.5f * (softBody.breastLeft.position + softBody.breastRight.position);
+                        Vector3 tipMid = 0.5f * (softBody.breastTipLeft.position + softBody.breastTipRight.position);
+                        float distCamRoot = Vector3.Dot(rootMid - camPos, camFwd);
+                        float rightCamRoot = Vector3.Dot(rootMid - camPos, camRight);
+                        float rightCamTip = Vector3.Dot(tipMid - camPos, camRight);
+                        float plugAlongRoot = Vector3.Dot(rootMid - plugBase, plugFwd);
+                        Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                            "MFP_DIAG_TRAJ[{0}]: i={1:D2} t={2:F3}s norm={3:F3} rootXYZ=({4:F4},{5:F4},{6:F4}) tipX={7:F4} distCam={8:F4} camRightRoot={9:F4} camRightTip={10:F4} plugAlong={11:F4}",
+                            tgt.label, i, i * dtLoop, i / (float)steps,
+                            rootMid.x, rootMid.y, rootMid.z, tipMid.x,
+                            distCamRoot, rightCamRoot, rightCamTip, plugAlongRoot));
+                    }
+                }
+
+                Debug.Log("RESULT_JSON:{\"ok\":true}");
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"MFP_DIAG_ERROR: {ex}");
+                Debug.Log($"RESULT_JSON:{{\"ok\":false,\"error\":\"{EscapeJson(ex.Message)}\"}}");
+                EditorApplication.Exit(1);
             }
         }
 

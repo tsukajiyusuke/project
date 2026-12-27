@@ -196,19 +196,19 @@ namespace VRGame.Editor.PipelineTools
                                     gotDur40 = true;
                                 if (msg.Contains("\"name\":\"PZ1_Seiza_001.funscript\"") &&
                                     msg.Contains("{\"at\":0,\"pos\":0}") &&
-                                    msg.Contains("{\"at\":900,\"pos\":70}") &&
-                                    msg.Contains("{\"at\":4900,\"pos\":70}") &&
+                                    msg.Contains("\"pos\":70}") &&
+                                    msg.Contains("{\"at\":4000,\"pos\":0}") &&
                                     !msg.Contains("{\"at\":4000,\"pos\":0},{\"at\":4000,\"pos\":0}"))
                                     gotL0Tiled = true;
                                 if (msg.Contains("\"name\":\"PZ1_Seiza_001.twist.funscript\"") &&
                                     msg.Contains("{\"at\":0,\"pos\":50}") &&
-                                    msg.Contains("{\"at\":900,\"pos\":100}") &&
-                                    msg.Contains("{\"at\":4900,\"pos\":100}"))
+                                    msg.Contains("\"pos\":100}") &&
+                                    msg.Contains("{\"at\":4000,\"pos\":50}"))
                                     gotR0Tiled = true;
                                 if (msg.Contains("\"name\":\"PZ1_Seiza_001.pitch.funscript\"") &&
                                     msg.Contains("{\"at\":0,\"pos\":50}") &&
-                                    msg.Contains("{\"at\":900,\"pos\":0}") &&
-                                    msg.Contains("{\"at\":4900,\"pos\":0}") &&
+                                    msg.Contains("\"pos\":0}") &&
+                                    msg.Contains("{\"at\":4000,\"pos\":50}") &&
                                     !msg.Contains("{\"at\":4000,\"pos\":50},{\"at\":4000,\"pos\":50}"))
                                     gotR2Tiled = true;
                                 if (msg.Contains("\"name\":\"PZ1_Seiza_001.surge.funscript\"") &&
@@ -265,48 +265,56 @@ namespace VRGame.Editor.PipelineTools
                             }
                             wsTiledLoopAndLapM1R2Ok = wsTiledLoopAndLapM1R2Ok && m2Dur20 && m2L0 && m2R2 && m2R0Neutral;
 
-                            // Test 1.0s synchronized phase-matched transition ramp (from mid-stroke M1 {L0=55, R0=89, R2=11} -> M2 at startOffsetSec=0.467s peak {L0=70, R0=50, R2=0})
+                            // Test continuous IN-PLACE seamless stream morph (ZERO project_change, ZERO media_change, ZERO backward seek!)
+                            // 1) Start continuous stream on Lap M1 at T=5.0s
+                            wsServer.TransitionToPackInPlace(
+                                lapM1Pack,
+                                singleLoopDurationSec: 4.0,
+                                loopRepeats: 20,
+                                anchorTimeSec: 5.0,
+                                playbackSpeed: 2.3333,
+                                isPlaying: true,
+                                blendScriptSpanSec: 0.0,
+                                curPos0100: null,
+                                clipStartOffsetSec: 0.0,
+                                forceFullSessionReset: true);
+                            for (int m = 0; m < 11; m++) ReceiveWsText(client, cts.Token);
+
+                            // 2) Switch IN-PLACE to Lap M2 at monotonic T=18.5s with 1.0s morph (blendScriptSpanSec=1.1667 at speed=1.1667)
                             int[] midStrokePos = { 55, 50, 50, 89, 50, 11 };
-                            wsServer.SetActivePack(
+                            wsServer.TransitionToPackInPlace(
                                 lapM2Pack,
-                                durationOverrideSec: 2.0f,
-                                loopRepeats: 10,
-                                initialTimeSec: 0.0,
-                                initialSpeed: 1.0,
-                                initialPlaying: true,
-                                rampDurationSec: 1.0f,
-                                rampStartPos0100: midStrokePos,
-                                startOffsetSec: 0.467);
-                            bool rampDurOk = false, rampL0 = false, rampR0 = false, rampR2 = false, rampInitSpd1 = false;
-                            var rampAll = new StringBuilder();
-                            for (int m = 0; m < 12; m++)
-                            {
-                                string msg = ReceiveWsText(client, cts.Token);
-                                rampAll.Append(msg);
-                                if (msg.Contains("\"duration\":20.5330"))
-                                    rampDurOk = true;
-                                if (msg.Contains("\"name\":\"PZ1_Seiza_002.funscript\"") &&
-                                    msg.Contains("{\"at\":0,\"pos\":55},{\"at\":1000,\"pos\":70},{\"at\":1533,\"pos\":0}"))
-                                    rampL0 = true;
-                                if (msg.Contains("\"name\":\"PZ1_Seiza_002.twist.funscript\"") &&
-                                    msg.Contains("{\"at\":0,\"pos\":89},{\"at\":1000,\"pos\":50},{\"at\":3000,\"pos\":50}"))
-                                    rampR0 = true;
-                                if (msg.Contains("\"name\":\"PZ1_Seiza_002.pitch.funscript\"") &&
-                                    msg.Contains("{\"at\":0,\"pos\":11},{\"at\":1000,\"pos\":0},{\"at\":1533,\"pos\":50}"))
-                                    rampR2 = true;
-                            }
-                            string rAllStr = rampAll.ToString();
-                            rampInitSpd1 = rAllStr.Contains("\"speed\":1.0000") && rAllStr.Contains("\"playing\":true") && rAllStr.Contains("\"time\":0.0000");
-                            int[] midEval = wsServer.EvaluateActiveAxesPos0100(0.5);
-                            bool midEvalOk = Math.Abs(midEval[0] - 63) <= 1 && Math.Abs(midEval[3] - 70) <= 1 && Math.Abs(midEval[5] - 6) <= 1;
-                            wsTransitionRamp2sOk = rampDurOk && rampL0 && rampR0 && rampR2 && rampInitSpd1 && midEvalOk;
+                                singleLoopDurationSec: 2.0,
+                                loopRepeats: 20,
+                                anchorTimeSec: 18.5,
+                                playbackSpeed: 1.1667,
+                                isPlaying: true,
+                                blendScriptSpanSec: 1.1667,
+                                curPos0100: midStrokePos,
+                                clipStartOffsetSec: 0.500,
+                                forceFullSessionReset: false);
+                            var inPlaceAll = new StringBuilder();
+                            // Expect 6 funscript_change + 1 playbackspeed_change + 1 time_change = 8 frames (NO project_change, NO media_change!)
+                            for (int m = 0; m < 8; m++)
+                                inPlaceAll.Append(ReceiveWsText(client, cts.Token));
+                            string ipStr = inPlaceAll.ToString();
+                            bool noProjectOrMediaReset = !ipStr.Contains("\"name\":\"project_change\"") && !ipStr.Contains("\"name\":\"media_change\"");
+                            bool monotonicTimeOk = ipStr.Contains("\"time\":18.5000") && ipStr.Contains("\"speed\":1.1667");
+                            bool anchoredAtCurPosOk =
+                                ipStr.Contains("\"name\":\"milltina_live.funscript\"") && ipStr.Contains("{\"at\":18500,\"pos\":55}") &&
+                                ipStr.Contains("\"name\":\"milltina_live.twist.funscript\"") && ipStr.Contains("{\"at\":18500,\"pos\":89}") &&
+                                ipStr.Contains("\"name\":\"milltina_live.pitch.funscript\"") && ipStr.Contains("{\"at\":18500,\"pos\":11}");
+                            int[] atAnchor = wsServer.EvaluateActiveAxesPos0100(18.5);
+                            int[] afterBlend = wsServer.EvaluateActiveAxesPos0100(18.5 + 1.1667);
+                            bool evalSeamlessOk = atAnchor[0] == 55 && atAnchor[3] == 89 && atAnchor[5] == 11 && afterBlend[3] == 50;
+                            wsTransitionRamp2sOk = noProjectOrMediaReset && monotonicTimeOk && anchoredAtCurPosOk && evalSeamlessOk;
                         }
                         else
                         {
                             wsTransitionRamp2sOk = true;
                         }
 
-                        // Verify AllFours M1 (L0 0->100, R2 50->100) & AllFours M2 (Right L0=50/R1=100, Center L0=0/R1=50, Left L0=50/R1=0)
+                        // Verify AllFours M1 (L0 0->100, R2 50->0) & AllFours M2 (Right L0=50/R1=100, Center L0=0/R1=50, Left L0=50/R1=0)
                         EncryptedFunscriptPack af1Pack = AssetDatabase.LoadAssetAtPath<EncryptedFunscriptPack>("Assets/Data/MfpFunscripts/PZ1_AllFours_001_Grind_FunscriptPack.asset");
                         EncryptedFunscriptPack af2Pack = AssetDatabase.LoadAssetAtPath<EncryptedFunscriptPack>("Assets/Data/MfpFunscripts/PZ1_AllFours_002_Twist_FunscriptPack.asset");
                         if (af1Pack != null && af2Pack != null && af1Pack.HasAnyValidAxis && af2Pack.HasAnyValidAxis)
@@ -318,7 +326,7 @@ namespace VRGame.Editor.PipelineTools
                                 string msg = ReceiveWsText(client, cts.Token);
                                 if (msg.Contains("\"name\":\"PZ1_AllFours_001_Grind.funscript\"") && msg.Contains("{\"at\":0,\"pos\":0}") && msg.Contains("\"pos\":100}"))
                                     af1L0 = true;
-                                if (msg.Contains("\"name\":\"PZ1_AllFours_001_Grind.pitch.funscript\"") && msg.Contains("{\"at\":0,\"pos\":50}") && msg.Contains("\"pos\":100}"))
+                                if (msg.Contains("\"name\":\"PZ1_AllFours_001_Grind.pitch.funscript\"") && msg.Contains("{\"at\":0,\"pos\":50}") && msg.Contains("\"pos\":0}") && !msg.Contains("\"pos\":100}"))
                                     af1R2 = true;
                             }
                             wsServer.SetActivePack(af2Pack, durationOverrideSec: af2Pack.DurationSec, loopRepeats: 4, initialTimeSec: 0.0, initialSpeed: 1.0, initialPlaying: true);

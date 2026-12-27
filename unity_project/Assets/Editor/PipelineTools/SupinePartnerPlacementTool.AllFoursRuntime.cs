@@ -536,21 +536,42 @@ namespace VRGame.Editor.PipelineTools
                         float mShiftMm = Vector3.Distance(charGo.transform.position, m1MilltinaRootPos) * 1000f;
                         if (mShiftMm > maxMilltinaMidShiftMm) maxMilltinaMidShiftMm = mShiftMm;
                     }
-                    // Also blend M2 -> M1 back
-                    poseBlender.BeginSmoothBlend(1.0f);
-                    anim.SetInteger("MotionIndex", 0);
-                    for (int bf = 0; bf < 36; bf++)
+                    // Also blend M2 -> M1 back AND test repeated M1 Play() mid-blend (must have 0.000mm cumulative drift!)
+                    int m1Hash = anim.GetCurrentAnimatorStateInfo(0).fullPathHash;
+                    for (int rep = 0; rep < 3; rep++)
                     {
-                        anim.Update(dt);
-                        afCtrl.StepAllFoursPosture();
-                        ctrl.StepSoftBody(dt);
-                        poseBlender.StepBlend(dt);
-                        gpz.ApplyGPZContactsToRenderer();
+                        poseBlender.BeginSmoothBlend(1.0f);
+                        anim.SetInteger("MotionIndex", 1);
+                        for (int bf = 0; bf < 12; bf++)
+                        {
+                            anim.Update(dt);
+                            afCtrl.StepAllFoursPosture();
+                            ctrl.StepSoftBody(dt);
+                            poseBlender.StepBlend(dt);
+                            gpz.ApplyGPZContactsToRenderer();
+                        }
 
-                        float pPosMm = Vector3.Distance(afCtrl.LastPartnerWorldPos, m1PartnerPos) * 1000f;
-                        float pRotDeg = Quaternion.Angle(afCtrl.LastPartnerWorldRot, m1PartnerRot);
-                        if (pPosMm > maxPartnerPosDriftMm) maxPartnerPosDriftMm = pPosMm;
-                        if (pRotDeg > maxPartnerRotDriftDeg) maxPartnerRotDriftDeg = pRotDeg;
+                        // Interrupt mid-blend back to M1 via direct Play() (exercises OnStateExit -> OnStateEnter mid-blend!)
+                        poseBlender.BeginSmoothBlend(1.0f);
+                        anim.SetInteger("MotionIndex", 0);
+                        anim.Update(0f);
+                        AnimatorStateInfo dSt = anim.IsInTransition(0) ? anim.GetNextAnimatorStateInfo(0) : anim.GetCurrentAnimatorStateInfo(0);
+                        anim.Play(dSt.fullPathHash != 0 ? dSt.fullPathHash : m1Hash, 0, 0.15f);
+                        anim.Update(0f);
+
+                        for (int bf = 0; bf < 36; bf++)
+                        {
+                            anim.Update(dt);
+                            afCtrl.StepAllFoursPosture();
+                            ctrl.StepSoftBody(dt);
+                            poseBlender.StepBlend(dt);
+                            gpz.ApplyGPZContactsToRenderer();
+
+                            float pPosMm = Vector3.Distance(afCtrl.LastPartnerWorldPos, m1PartnerPos) * 1000f;
+                            float pRotDeg = Quaternion.Angle(afCtrl.LastPartnerWorldRot, m1PartnerRot);
+                            if (pPosMm > maxPartnerPosDriftMm) maxPartnerPosDriftMm = pPosMm;
+                            if (pRotDeg > maxPartnerRotDriftDeg) maxPartnerRotDriftDeg = pRotDeg;
+                        }
                     }
                     float returnErrMm = Vector3.Distance(charGo.transform.position, m1MilltinaRootPos) * 1000f;
                     bool stationaryPartnerBlendOk = maxPartnerPosDriftMm <= 0.05f && maxPartnerRotDriftDeg <= 0.01f && returnErrMm <= 0.05f;

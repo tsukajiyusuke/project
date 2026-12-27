@@ -179,6 +179,9 @@ namespace VRGame.SoftBody
         private bool _hasBaselineRoot;
         private Vector3 _baselineRootLocalPos;
         private Quaternion _baselineRootLocalRot = Quaternion.identity;
+        private bool _hasPersistedBlendBaseline;
+        private Vector3 _persistedBlendBaselinePos;
+        private Quaternion _persistedBlendBaselineRot = Quaternion.identity;
         private Vector3 _appliedAllFoursRootShiftLocal = Vector3.zero;
         private Vector3 _lastWrittenRootLocalPos;
         private Quaternion _lastWrittenRootLocalRot = Quaternion.identity;
@@ -489,10 +492,20 @@ namespace VRGame.SoftBody
 
             if (_hasBaselineRoot)
             {
-                if (_appliedAllFoursRootShiftLocal.sqrMagnitude > 1e-10f || _wasPoseBlendingLastFrame)
+                // Preserve clean baseline across same-frame Animator.Play() OnStateExit -> OnStateEnter during pose blend,
+                // and ALWAYS restore Milltina's root back to _baselineRootLocalPos so mid-blend offsets never accumulate!
+                if (_poseBlender != null && _poseBlender.IsBlending)
                 {
-                    transform.localPosition = _baselineRootLocalPos;
+                    _persistedBlendBaselinePos = _baselineRootLocalPos;
+                    _persistedBlendBaselineRot = _baselineRootLocalRot;
+                    _hasPersistedBlendBaseline = true;
                 }
+                else
+                {
+                    _hasPersistedBlendBaseline = false;
+                }
+
+                transform.localPosition = _baselineRootLocalPos;
                 _appliedAllFoursRootShiftLocal = Vector3.zero;
             }
             _hasBaselineRoot = false;
@@ -714,13 +727,29 @@ namespace VRGame.SoftBody
                 ((transform.localPosition - _lastWrittenRootLocalPos).sqrMagnitude > 1e-8f ||
                  Quaternion.Angle(transform.localRotation, _lastWrittenRootLocalRot) > 1e-3f);
 
-            if (!_hasBaselineRoot || externalRootMoved)
+            if (!_hasBaselineRoot)
+            {
+                if ((isPoseBlending || _wasPoseBlendingLastFrame) && _hasPersistedBlendBaseline)
+                {
+                    _baselineRootLocalPos = _persistedBlendBaselinePos;
+                    _baselineRootLocalRot = _persistedBlendBaselineRot;
+                }
+                else
+                {
+                    Vector3 currentBaseOrigW = transform.position + transform.rotation * partnerDeltaLocal;
+                    _baselineRootLocalPos = parentT != null ? parentT.InverseTransformPoint(currentBaseOrigW) : currentBaseOrigW;
+                    _baselineRootLocalRot = transform.localRotation;
+                }
+                _hasBaselineRoot = true;
+            }
+            else if (externalRootMoved)
             {
                 Vector3 currentBaseOrigW = transform.position + transform.rotation * partnerDeltaLocal;
                 _baselineRootLocalPos = parentT != null ? parentT.InverseTransformPoint(currentBaseOrigW) : currentBaseOrigW;
                 _baselineRootLocalRot = transform.localRotation;
-                _hasBaselineRoot = true;
             }
+            if (!isPoseBlending)
+                _hasPersistedBlendBaseline = false;
             _wasPoseBlendingLastFrame = isPoseBlending;
 
             Vector3 baselineOrigW = parentT != null ? parentT.TransformPoint(_baselineRootLocalPos) : _baselineRootLocalPos;
