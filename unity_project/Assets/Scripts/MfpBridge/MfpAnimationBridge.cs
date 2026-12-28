@@ -70,9 +70,11 @@ namespace VRProject.MfpBridge
         [Range(0f, 1f)] [SerializeField] private float intifaceMinRange = 0.0f;
         [Range(0f, 1f)] [SerializeField] private float intifaceMaxRange = 1.0f;
         [SerializeField] private bool intifaceInvertL0 = false;
-        [Tooltip("BLE-safe LinearCmd send interval in seconds (0.05s=20Hz .. 0.0667s=15Hz; default 0.06s ~= 16.7Hz).")]
+        [Tooltip("BLE-safe minimum LinearCmd interval in seconds (0.05s=20Hz .. 0.0667s=15Hz; default 0.06s ~= 16.7Hz).")]
         [Range(0.05f, 0.10f)] [SerializeField] private float intifaceSendIntervalSec = 0.06f;
-        [Tooltip("Smooth crossfade duration (seconds) after motion switches to prevent sudden stroker jumps.")]
+        [Tooltip("Keyframe-driven LinearCmd mode (Recommended for The Handy FW4+ / Intiface Central): sends one smooth hardware-interpolated stroke per Funscript turnaround instead of choppy 60ms micro-steps. Dense curves still respect intifaceSendIntervalSec.")]
+        [SerializeField] private bool intifaceKeyframeDrivenMode = true;
+        [Tooltip("Smooth transition duration (seconds) after motion switches to prevent sudden stroker jumps.")]
         [Range(0.05f, 1.50f)] [SerializeField] private float intifaceTransitionFadeSec = 0.35f;
 
         [Header("Outbound: Animator State -> EncryptedFunscriptPack")]
@@ -151,13 +153,25 @@ namespace VRProject.MfpBridge
         private Vector3 _baseLocalPosition;
         private Quaternion _baseLocalRotation = Quaternion.identity;
 
-        // Intiface Direct Look-Ahead & Transition Crossfade state (zero-GC)
+        // Intiface Direct Keyframe/Look-Ahead & Smooth Transition state (zero-GC)
         private float _intifaceSendAccumSec;
+        private float _intifaceTimeSinceLastSendSec = 10f;
         private bool _intifaceTransitionActive;
         private float _intifaceTransitionElapsedSec;
         private float _intifaceTransitionStartPos01 = 0.5f;
+        private float _intifaceTransitionTargetPos01 = 0.5f;
+        private float _intifaceTransitionDurationSec = 0.35f;
         private float _lastIntifaceSentPos01 = 0.5f;
         private bool _hasSentIntifaceOnce;
+        private bool _intifaceStrokeInFlight;
+        private float _intifaceStrokeRemainingWallSec;
+        private int _intifaceLastKeyframeIndex = -1;
+        private double _intifaceLastDispatchedSpeed = -1.0;
+        private float _intifaceLastDispatchedMinRange = -1f;
+        private float _intifaceLastDispatchedMaxRange = -1f;
+        private bool _intifaceLastDispatchedInvert;
+        private bool _intifaceWasPlaying;
+        private bool _intifaceNeedsSmoothEntry;
         private double _lastCycleTimeSec;
         private double _lastCycleDurationSec;
         private double _lastCycleSpeed = 1.0;
@@ -207,11 +221,23 @@ namespace VRProject.MfpBridge
             LastSentTimeSec = 0.0;
             BlendWeight = 0f;
             _intifaceSendAccumSec = 0f;
+            _intifaceTimeSinceLastSendSec = 10f;
             _intifaceTransitionActive = false;
             _intifaceTransitionElapsedSec = 0f;
             _intifaceTransitionStartPos01 = 0.5f;
+            _intifaceTransitionTargetPos01 = 0.5f;
+            _intifaceTransitionDurationSec = 0.35f;
             _lastIntifaceSentPos01 = 0.5f;
             _hasSentIntifaceOnce = false;
+            _intifaceStrokeInFlight = false;
+            _intifaceStrokeRemainingWallSec = 0f;
+            _intifaceLastKeyframeIndex = -1;
+            _intifaceLastDispatchedSpeed = -1.0;
+            _intifaceLastDispatchedMinRange = -1f;
+            _intifaceLastDispatchedMaxRange = -1f;
+            _intifaceLastDispatchedInvert = false;
+            _intifaceWasPlaying = false;
+            _intifaceNeedsSmoothEntry = false;
             IsIntifaceDirectDriving = false;
             LastIntifaceL0 = 0.5f;
             SyncIntifaceClientPriorityState();
@@ -700,7 +726,29 @@ namespace VRProject.MfpBridge
         {
             _intifaceTransitionActive = true;
             _intifaceTransitionElapsedSec = 0f;
-            _intifaceTransitionStartPos01 = _hasSentIntifaceOnce ? _lastIntifaceSentPos01 : 0.5f;
+            _intifaceTransitionStartPos01 = _hasSentIntifaceOnce ? LastIntifaceL0 : 0.5f;
+            _intifaceTransitionTargetPos01 = _intifaceTransitionStartPos01;
+            _intifaceTransitionDurationSec = Mathf.Max(0.05f, intifaceTransitionFadeSec);
+            _intifaceNeedsSmoothEntry = true;
+            _intifaceStrokeInFlight = false;
+            _intifaceStrokeRemainingWallSec = 0f;
+            _intifaceLastKeyframeIndex = -1;
+        }
+
+        private float ApplyIntifaceRangeAndInvert(float rawL0)
+        {
+            float pol = intifaceInvertL0 ? (1.0f - rawL0) : rawL0;
+            float minR = Mathf.Clamp01(Mathf.Min(intifaceMinRange, intifaceMaxRange));
+            float maxR = Mathf.Clamp01(Mathf.Max(intifaceMinRange, intifaceMaxRange));
+            return Mathf.Lerp(minR, maxR, Mathf.Clamp01(pol));
+        }
+
+        private void ResetIntifaceInFlightState()
+        {
+            _intifaceStrokeInFlight = false;
+            _intifaceStrokeRemainingWallSec = 0f;
+            _intifaceLastKeyframeIndex = -1;
+            _intifaceWasPlaying = false;
         }
 
         private void SyncIntifaceClientPriorityState()
@@ -758,6 +806,7 @@ namespace VRProject.MfpBridge
             if (!enableIntifaceDirect || IsMfpPriorityActive || intifaceClient == null ||
                 !intifaceClient.IsHandshakeComplete || !intifaceClient.HasLinearDevice)
             {
+                ResetIntifaceInFlightState();
                 IsIntifaceDirectDriving = false;
                 return false;
             }
@@ -765,6 +814,212 @@ namespace VRProject.MfpBridge
             if (stateJustChanged)
                 BeginIntifaceMotionTransition();
 
+            if (intifaceKeyframeDrivenMode)
+                return StepIntifaceKeyframeDriven(deltaTime, cycleTimeSec, effectiveSpeed, isPlaying);
+
+            return StepIntifaceFixedRateLookAhead(deltaTime, cycleTimeSec, effectiveSpeed, isPlaying);
+        }
+
+        /// <summary>
+        /// Keyframe-driven Buttplug v3 LinearCmd dispatcher (default, ideal for The Handy FW4+ / Intiface Central).
+        /// Sends ONE smooth hardware-interpolated LinearCmd per Funscript turnaround segment (e.g. 1500ms on Lap M2)
+        /// eliminating 60ms BLE micro-stepping/chatter, while automatically decimating dense curves (>= 20Hz) to
+        /// intifaceSendIntervalSec and reacting cleanly to live BPM/range/invert changes, motion switches, and pause.
+        /// </summary>
+        private bool StepIntifaceKeyframeDriven(
+            float deltaTime,
+            double cycleTimeSec,
+            double effectiveSpeed,
+            bool isPlaying)
+        {
+            float dt = Mathf.Max(0f, deltaTime);
+            float sendInterval = Mathf.Clamp(intifaceSendIntervalSec, 0.05f, 0.10f);
+            _intifaceTimeSinceLastSendSec += dt;
+
+            float minR = Mathf.Clamp01(Mathf.Min(intifaceMinRange, intifaceMaxRange));
+            float maxR = Mathf.Clamp01(Mathf.Max(intifaceMinRange, intifaceMaxRange));
+
+            // Keep internal loopback LastIntifaceL0 continuously smooth every frame even between sparse hardware strokes
+            float liveRaw01 = 0.5f;
+            bool hasLiveWave = isPlaying && webSocketServer != null && webSocketServer.HasActivePack &&
+                               webSocketServer.TrySampleNormalizedCycleL0(cycleTimeSec, out liveRaw01, out double liveDur) &&
+                               liveDur > 1e-6;
+            if (hasLiveWave)
+            {
+                float liveMapped01 = ApplyIntifaceRangeAndInvert(liveRaw01);
+                if (_intifaceTransitionActive)
+                {
+                    _intifaceTransitionElapsedSec += dt;
+                    float fadeDur = Mathf.Max(0.05f, _intifaceTransitionDurationSec);
+                    float u = Mathf.Clamp01(_intifaceTransitionElapsedSec / fadeDur);
+                    float smoothU = u * u * (3f - 2f * u);
+                    LastIntifaceL0 = Mathf.Lerp(_intifaceTransitionStartPos01, liveMapped01, smoothU);
+                    if (u >= 1f)
+                        _intifaceTransitionActive = false;
+                }
+                else
+                {
+                    LastIntifaceL0 = liveMapped01;
+                }
+            }
+
+            // Stopped / Paused: send at most one short hold command on play->pause transition, then zero BLE traffic
+            if (!isPlaying)
+            {
+                if (_intifaceWasPlaying)
+                {
+                    ResetIntifaceInFlightState();
+                    float holdPos01 = LastIntifaceL0;
+                    if (_hasSentIntifaceOnce && Mathf.Abs(holdPos01 - _lastIntifaceSentPos01) >= 0.003f)
+                    {
+                        bool holdSent = intifaceClient.TrySendLinearCmd(holdPos01, Mathf.Clamp(Mathf.RoundToInt(sendInterval * 1000f), 50, 120));
+                        if (holdSent)
+                        {
+                            _lastIntifaceSentPos01 = holdPos01;
+                            _intifaceTimeSinceLastSendSec = 0f;
+                            IsIntifaceDirectDriving = true;
+                        }
+                        return holdSent;
+                    }
+                }
+                if (_hasSentIntifaceOnce)
+                    IsIntifaceDirectDriving = true;
+                return false;
+            }
+
+            if (webSocketServer == null || !webSocketServer.HasActivePack)
+            {
+                ResetIntifaceInFlightState();
+                return false;
+            }
+
+            if (_intifaceStrokeInFlight)
+                _intifaceStrokeRemainingWallSec -= dt;
+
+            double v = Math.Max(0.01, effectiveSpeed);
+            bool justResumed = !_intifaceWasPlaying;
+            bool speedChanged = _intifaceLastDispatchedSpeed > 0.0 &&
+                                Math.Abs(v - _intifaceLastDispatchedSpeed) / Math.Max(0.01, _intifaceLastDispatchedSpeed) > 0.05;
+            bool rangeChanged = _hasSentIntifaceOnce &&
+                                (Mathf.Abs(minR - _intifaceLastDispatchedMinRange) > 0.005f ||
+                                 Mathf.Abs(maxR - _intifaceLastDispatchedMaxRange) > 0.005f ||
+                                 intifaceInvertL0 != _intifaceLastDispatchedInvert);
+            bool strokeFinished = !_intifaceStrokeInFlight || _intifaceStrokeRemainingWallSec <= 0.005f;
+            bool rateReady = _intifaceTimeSinceLastSendSec + 1e-4f >= sendInterval;
+
+            bool shouldDispatch =
+                strokeFinished ||
+                justResumed ||
+                _intifaceNeedsSmoothEntry ||
+                ((speedChanged || rangeChanged) && rateReady);
+
+            if (!shouldDispatch)
+            {
+                _intifaceWasPlaying = true;
+                if (_hasSentIntifaceOnce)
+                    IsIntifaceDirectDriving = true;
+                return false;
+            }
+
+            // Enforce BLE ceiling even on rapid consecutive re-triggers
+            if (_hasSentIntifaceOnce && !rateReady && !justResumed && !_intifaceNeedsSmoothEntry)
+            {
+                _intifaceWasPlaying = true;
+                return false;
+            }
+
+            double minDeltaCycle = (double)sendInterval * v;
+            int excludeIdx = (strokeFinished && !justResumed && !_intifaceNeedsSmoothEntry && !speedChanged && !rangeChanged)
+                ? _intifaceLastKeyframeIndex
+                : -1;
+
+            if (!webSocketServer.TryGetNextNormalizedL0Keyframe(
+                    cycleTimeSec,
+                    minDeltaCycle,
+                    excludeIdx,
+                    out double deltaCycleSec,
+                    out float rawTarget01,
+                    out int kfIdx,
+                    out int uniqueKfCount))
+            {
+                ResetIntifaceInFlightState();
+                return false;
+            }
+
+            float targetPos01 = ApplyIntifaceRangeAndInvert(rawTarget01);
+            double wallDurSec = deltaCycleSec / v;
+
+            // Cap ultra-slow segments (> 4.5s) into smooth 2.0s sub-strokes so Handy HDSP duration stays within safe bounds
+            if (wallDurSec > 4.5 && webSocketServer.TrySampleNormalizedCycleL0(cycleTimeSec + 2.0 * v, out float midRaw01, out _))
+            {
+                targetPos01 = ApplyIntifaceRangeAndInvert(midRaw01);
+                wallDurSec = 2.0;
+                kfIdx = -1;
+            }
+
+            // Smooth entry glide on motion switch (or initial connect) if the next turnaround would jump abruptly (>15% stroke faster than fadeDur)
+            if (_intifaceNeedsSmoothEntry || !_hasSentIntifaceOnce)
+            {
+                float startPos01 = _hasSentIntifaceOnce ? _intifaceTransitionStartPos01 : 0.5f;
+                float fadeDur = Mathf.Max(0.05f, intifaceTransitionFadeSec);
+                if (Mathf.Abs(targetPos01 - startPos01) > 0.15f && wallDurSec < fadeDur)
+                {
+                    if (webSocketServer.TrySampleNormalizedCycleL0(cycleTimeSec + fadeDur * v, out float entryRaw01, out _))
+                    {
+                        targetPos01 = ApplyIntifaceRangeAndInvert(entryRaw01);
+                        wallDurSec = fadeDur;
+                        kfIdx = -1;
+                    }
+                    else
+                    {
+                        wallDurSec = fadeDur;
+                    }
+                }
+                _intifaceTransitionDurationSec = Mathf.Clamp((float)wallDurSec, 0.05f, fadeDur);
+                _intifaceTransitionTargetPos01 = targetPos01;
+                _intifaceNeedsSmoothEntry = false;
+            }
+
+            int durationMs = Mathf.Clamp(Mathf.RoundToInt((float)(wallDurSec * 1000.0)), Mathf.RoundToInt(sendInterval * 1000f), 5000);
+
+            // Avoid redundant BLE packets on constant-hold L0 packs
+            if (uniqueKfCount <= 1 && _hasSentIntifaceOnce && Mathf.Abs(targetPos01 - _lastIntifaceSentPos01) < 0.003f)
+            {
+                _intifaceStrokeInFlight = true;
+                _intifaceStrokeRemainingWallSec = durationMs * 0.001f;
+                _intifaceLastKeyframeIndex = kfIdx;
+                _intifaceWasPlaying = true;
+                IsIntifaceDirectDriving = true;
+                return false;
+            }
+
+            bool sent = intifaceClient.TrySendLinearCmd(targetPos01, durationMs);
+            if (sent)
+            {
+                _lastIntifaceSentPos01 = targetPos01;
+                _hasSentIntifaceOnce = true;
+                _intifaceStrokeInFlight = true;
+                _intifaceStrokeRemainingWallSec = durationMs * 0.001f;
+                _intifaceLastKeyframeIndex = kfIdx;
+                _intifaceLastDispatchedSpeed = v;
+                _intifaceLastDispatchedMinRange = minR;
+                _intifaceLastDispatchedMaxRange = maxR;
+                _intifaceLastDispatchedInvert = intifaceInvertL0;
+                _intifaceTimeSinceLastSendSec = 0f;
+                _intifaceWasPlaying = true;
+                if (!hasLiveWave)
+                    LastIntifaceL0 = targetPos01;
+                IsIntifaceDirectDriving = true;
+            }
+            return sent;
+        }
+
+        private bool StepIntifaceFixedRateLookAhead(
+            float deltaTime,
+            double cycleTimeSec,
+            double effectiveSpeed,
+            bool isPlaying)
+        {
             float dt = Mathf.Max(0f, deltaTime);
             float sendInterval = Mathf.Clamp(intifaceSendIntervalSec, 0.05f, 0.10f);
             _intifaceSendAccumSec += dt;
@@ -799,18 +1054,9 @@ namespace VRProject.MfpBridge
                 rawL0 = 0.5f;
             }
 
-            float targetPos01;
-            if (sampledActiveWave || !_hasSentIntifaceOnce)
-            {
-                float pol = intifaceInvertL0 ? (1.0f - rawL0) : rawL0;
-                float minR = Mathf.Clamp01(Mathf.Min(intifaceMinRange, intifaceMaxRange));
-                float maxR = Mathf.Clamp01(Mathf.Max(intifaceMinRange, intifaceMaxRange));
-                targetPos01 = Mathf.Lerp(minR, maxR, Mathf.Clamp01(pol));
-            }
-            else
-            {
-                targetPos01 = _lastIntifaceSentPos01;
-            }
+            float targetPos01 = (sampledActiveWave || !_hasSentIntifaceOnce)
+                ? ApplyIntifaceRangeAndInvert(rawL0)
+                : _lastIntifaceSentPos01;
 
             // Smooth crossfade (~0.35s) immediately after motion switch to prevent sudden physical jumps
             float finalPos01 = targetPos01;

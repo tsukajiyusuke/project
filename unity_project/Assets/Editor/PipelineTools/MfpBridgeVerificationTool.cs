@@ -521,7 +521,8 @@ namespace VRGame.Editor.PipelineTools
 
                     if (intifaceHandshakeAndMixedDevicesOk)
                     {
-                        // 6a) Step at 66.7Hz (0.015s) over 1.20s -> verify 15..20Hz BLE throttling, [0.20..0.80] range, Duration=60, DeviceIndex=0 only
+                        // 6a) Dense 30Hz sine wave (Dummy_Sine2s_Pack): verify BLE-safe rate cap (<= 20Hz), [0.20..0.80] range,
+                        //     Duration >= 60ms, DeviceIndex=0 & Actuator Index=0 ONLY (never Index >= 1 even on 3-actuator mock device!)
                         int sentTriggers = 0;
                         double simT = 0.0;
                         for (int s = 0; s < 80; s++)
@@ -537,23 +538,71 @@ namespace VRGame.Editor.PipelineTools
 
                         var cmds = mockIntiface.SnapshotLinearCommands();
                         float minPos = float.MaxValue, maxPos = float.MinValue;
-                        bool allIdx0AndDur60 = cmds.Count >= 18;
+                        bool allIdx0AndBleSafeDur = cmds.Count >= 12;
                         for (int c = 0; c < cmds.Count; c++)
                         {
-                            if (cmds[c].DeviceIndex != 0 || cmds[c].DurationMs != 60)
-                                allIdx0AndDur60 = false;
+                            if (cmds[c].DeviceIndex != 0 || cmds[c].DurationMs < 55 || cmds[c].DurationMs > 200)
+                                allIdx0AndBleSafeDur = false;
                             if (cmds[c].Position < minPos) minPos = cmds[c].Position;
                             if (cmds[c].Position > maxPos) maxPos = cmds[c].Position;
                         }
-                        // Expected 20 cmds in 1.20s at 0.06s interval (16.67Hz -> strictly within 15..20Hz)
                         float rateHz = sentTriggers / 1.20f;
-                        // Verify look-ahead sampled ahead of tNow=0.045s (at tTarget=0.105s, sine > 0.50 -> mapped > 0.54)
+                        // Verify look-ahead target is strictly ahead of t=0.0 (sine rising > 0.50 -> mapped > 0.54)
                         bool lookAheadAheadOfNowOk = cmds.Count > 0 && cmds[0].Position > 0.54f;
-                        // Verify strictly Index 0 ONLY (never Index >= 1 even when mock device exposes 3 linear actuators!)
                         bool indexZeroOnlyOk = !mockIntiface.SawNonZeroActuatorIndex;
-                        UnityEngine.Debug.Log($"INTIFACE_VERIFY_DIAG: triggers={sentTriggers} cmds={cmds.Count} rateHz={rateHz:F2} minPos={minPos:F3} maxPos={maxPos:F3} firstPos={(cmds.Count > 0 ? cmds[0].Position : -1f):F3} allIdx0Dur60={allIdx0AndDur60} idxZeroOnly={indexZeroOnlyOk}");
 
-                        // Verify multi-axis pack (AllFours M2: L0 is strictly 0..50 while R1 sweeps 0..100!) sends ONLY L0 (<= 0.505)!
+                        // 6a-2) Lap M2 (PZ1_Seiza_002_FunscriptPack.asset) Keyframe-Driven Smooth Stroke Test:
+                        //       Over 3.0s at 66.7Hz (200 frames), an extrema pack MUST emit ONLY ~2..4 long smooth strokes
+                        //       (Duration >= 400ms, ZERO 60ms micro-stepping staircase!), plus react to mid-stroke speed change!
+                        bool lapM2SmoothKeyframeOk = true;
+                        int lapM2CmdCount = 0;
+                        int lapM2MinDurMs = int.MaxValue;
+                        int lapM2MaxDurMs = 0;
+                        bool lapM2SpeedChangeTriggered = false;
+                        EncryptedFunscriptPack lapM2Pack = AssetDatabase.LoadAssetAtPath<EncryptedFunscriptPack>("Assets/Data/MfpFunscripts/PZ1_Seiza_002_FunscriptPack.asset");
+                        if (lapM2Pack != null && lapM2Pack.HasAnyValidAxis)
+                        {
+                            double lapDur = Math.Max(0.5, lapM2Pack.DurationSec);
+                            wsServer.SetActivePack(lapM2Pack);
+                            bridge.SetIntifaceRange(0.0f, 1.0f);
+                            int beforeLapCount = mockIntiface.SnapshotLinearCommands().Count;
+                            double lapT = 0.0;
+                            // Simulate 1 full cycle of Lap M2 at 66.7Hz
+                            int totalFrames = Mathf.RoundToInt((float)(lapDur / 0.015));
+                            for (int f = 0; f < totalFrames; f++)
+                            {
+                                if (bridge.StepIntifaceDirectForTest(0.015f, lapT, lapDur, effectiveSpeed: 1.0, isPlaying: true, stateJustChanged: f == 0))
+                                    Thread.Sleep(12);
+                                lapT += 0.015;
+                            }
+                            Thread.Sleep(60);
+                            var afterLap = mockIntiface.SnapshotLinearCommands();
+                            lapM2CmdCount = afterLap.Count - beforeLapCount;
+                            float lapMinP = float.MaxValue, lapMaxP = float.MinValue;
+                            for (int c = beforeLapCount; c < afterLap.Count; c++)
+                            {
+                                if (afterLap[c].DurationMs < lapM2MinDurMs) lapM2MinDurMs = afterLap[c].DurationMs;
+                                if (afterLap[c].DurationMs > lapM2MaxDurMs) lapM2MaxDurMs = afterLap[c].DurationMs;
+                                if (afterLap[c].Position < lapMinP) lapMinP = afterLap[c].Position;
+                                if (afterLap[c].Position > lapMaxP) lapMaxP = afterLap[c].Position;
+                            }
+                            // Mid-stroke BPM speed change (1.0 -> 2.0) after >= 0.08s must emit 1 clean re-timed LinearCmd
+                            for (int f = 0; f < 6; f++)
+                            {
+                                lapT += 0.015;
+                                bridge.StepIntifaceDirectForTest(0.015f, lapT, lapDur, effectiveSpeed: 1.0, isPlaying: true, stateJustChanged: false);
+                            }
+                            lapM2SpeedChangeTriggered = bridge.StepIntifaceDirectForTest(0.015f, lapT + 0.015, lapDur, effectiveSpeed: 2.0, isPlaying: true, stateJustChanged: false);
+                            Thread.Sleep(25);
+
+                            lapM2SmoothKeyframeOk =
+                                lapM2CmdCount >= 2 && lapM2CmdCount <= 4 &&
+                                lapM2MinDurMs >= 300 &&
+                                lapMinP <= 0.05f && lapMaxP >= 0.65f && lapMaxP <= 0.75f &&
+                                lapM2SpeedChangeTriggered;
+                        }
+
+                        // 6a-3) Multi-axis pack isolation (AllFours M2: L0 is strictly 0..50 while R1 sweeps 0..100!) sends ONLY L0 (<= 0.505)!
                         bool l0AxisIsolationOk = true;
                         EncryptedFunscriptPack af2IsoPack = AssetDatabase.LoadAssetAtPath<EncryptedFunscriptPack>("Assets/Data/MfpFunscripts/PZ1_AllFours_002_Twist_FunscriptPack.asset");
                         if (af2IsoPack != null && af2IsoPack.HasAnyValidAxis)
@@ -561,10 +610,10 @@ namespace VRGame.Editor.PipelineTools
                             wsServer.SetActivePack(af2IsoPack);
                             bridge.SetIntifaceRange(0.0f, 1.0f);
                             int beforeIsoCount = mockIntiface.SnapshotLinearCommands().Count;
-                            for (int k = 0; k < 20; k++)
+                            for (int k = 0; k < 25; k++)
                             {
-                                bridge.StepIntifaceDirectForTest(0.06f, k * 0.06, af2IsoPack.DurationSec, effectiveSpeed: 1.0, isPlaying: true, stateJustChanged: false);
-                                Thread.Sleep(10);
+                                if (bridge.StepIntifaceDirectForTest(0.06f, k * 0.06, af2IsoPack.DurationSec, effectiveSpeed: 1.0, isPlaying: true, stateJustChanged: k == 0))
+                                    Thread.Sleep(10);
                             }
                             Thread.Sleep(60);
                             var allAfterIso = mockIntiface.SnapshotLinearCommands();
@@ -572,32 +621,39 @@ namespace VRGame.Editor.PipelineTools
                             for (int c = beforeIsoCount; c < allAfterIso.Count; c++)
                                 if (allAfterIso[c].Position > isoMaxPos) isoMaxPos = allAfterIso[c].Position;
                             l0AxisIsolationOk = (allAfterIso.Count > beforeIsoCount) && isoMaxPos <= 0.505f;
-                            // Restore dummyPack & [0.20..0.80] range for subsequent tests
-                            wsServer.SetActivePack(dummyPack);
-                            bridge.SetIntifaceRange(0.20f, 0.80f);
                         }
 
+                        // Restore dummyPack & [0.20..0.80] range for subsequent tests
+                        wsServer.SetActivePack(dummyPack);
+                        bridge.SetIntifaceRange(0.20f, 0.80f);
+                        UnityEngine.Debug.Log($"INTIFACE_VERIFY_DIAG: denseTriggers={sentTriggers} denseCmds={cmds.Count} denseRateHz={rateHz:F2} minPos={minPos:F3} maxPos={maxPos:F3} firstPos={(cmds.Count > 0 ? cmds[0].Position : -1f):F3} bleSafeDur={allIdx0AndBleSafeDur} idxZeroOnly={indexZeroOnlyOk} lapM2Cmds={lapM2CmdCount} lapM2Dur=[{lapM2MinDurMs}..{lapM2MaxDurMs}]ms lapM2SpeedResync={lapM2SpeedChangeTriggered} lapM2Ok={lapM2SmoothKeyframeOk} l0IsoOk={l0AxisIsolationOk}");
+
                         intifaceRateRangeLookAheadOk =
-                            allIdx0AndDur60 &&
+                            allIdx0AndBleSafeDur &&
                             indexZeroOnlyOk &&
+                            lapM2SmoothKeyframeOk &&
                             l0AxisIsolationOk &&
                             lookAheadAheadOfNowOk &&
-                            rateHz >= 15.0f && rateHz <= 20.0f &&
+                            rateHz >= 10.0f && rateHz <= 20.0f &&
                             minPos >= 0.199f && maxPos <= 0.801f &&
                             (maxPos - minPos) > 0.40f;
 
-                        // 6b) Transition crossfade (0.35s) + Stopped tiny-delta suppression (< 0.003f)
+                        // 6b) Smooth entry on abrupt motion switch (>= 0.35s fade) + Stopped zero-spam suppression
+                        bridge.StepIntifaceDirectForTest(0.06f, 0.5, 2.0, effectiveSpeed: 1.0, isPlaying: true, stateJustChanged: false);
                         float posBeforeSwitch = bridge.LastIntifaceL0;
-                        // Trigger switch while target is far away (invert temporarily so target jumps to opposite side)
+                        int cmdsBeforeSwitch = mockIntiface.SnapshotLinearCommands().Count;
+                        // Trigger switch while target is on opposite side (invert temporarily so jump > 0.15)
                         bridge.SetIntifaceInvertL0(true);
                         bridge.StepIntifaceDirectForTest(0.06f, 0.5, 2.0, effectiveSpeed: 1.0, isPlaying: true, stateJustChanged: true);
+                        Thread.Sleep(25);
                         float posFirstFadeStep = bridge.LastIntifaceL0;
-                        // Expect first 0.06s/0.35s smoothstep blend (~7.9%) to stay close to posBeforeSwitch (no sudden jump!)
-                        bool fadeSmoothOk = Mathf.Abs(posFirstFadeStep - posBeforeSwitch) < 0.12f;
+                        var cmdsAfterSwitch = mockIntiface.SnapshotLinearCommands();
+                        int switchEntryDurMs = cmdsAfterSwitch.Count > cmdsBeforeSwitch ? cmdsAfterSwitch[cmdsAfterSwitch.Count - 1].DurationMs : 0;
+                        // Smooth entry must both ease LastIntifaceL0 AND send a gentle hardware duration (>= 300ms)!
+                        bool fadeSmoothOk = Mathf.Abs(posFirstFadeStep - posBeforeSwitch) < 0.15f && switchEntryDurMs >= 300;
                         bridge.SetIntifaceInvertL0(false);
-                        // Finish fade & verify stopped tiny-delta suppression
-                        for (int k = 0; k < 8; k++)
-                            bridge.StepIntifaceDirectForTest(0.06f, 0.5, 2.0, effectiveSpeed: 1.0, isPlaying: true, stateJustChanged: false);
+                        // First pause tick may send 1 clean hold command; all subsequent paused frames MUST send 0!
+                        bridge.StepIntifaceDirectForTest(0.06f, 0.5, 2.0, effectiveSpeed: 0.0, isPlaying: false, stateJustChanged: false);
                         Thread.Sleep(40);
                         int stoppedCountBefore = mockIntiface.SnapshotLinearCommands().Count;
                         int stoppedTriggered = 0;

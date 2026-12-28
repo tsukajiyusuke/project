@@ -788,6 +788,94 @@ namespace VRProject.MfpBridge
             }
         }
 
+        /// <summary>
+        /// Zero-GC lookup of the next upcoming L0 keyframe/turnaround strictly ahead of cycleTimeSec
+        /// (wrapping periodically modulo _activeNormalizedL0CycleDurSec).
+        /// Enables keyframe-driven LinearCmd transmission for Intiface Central / The Handy (FW4+) so
+        /// sparse extrema strokes execute as single smooth hardware-interpolated strokes instead of
+        /// choppy 60ms micro-steps, while dense curves are automatically decimated to minDeltaCycleSec.
+        /// </summary>
+        public bool TryGetNextNormalizedL0Keyframe(
+            double cycleTimeSec,
+            double minDeltaCycleSec,
+            int excludeKeyframeIndex,
+            out double deltaCycleSec,
+            out float targetPos01,
+            out int keyframeIndex,
+            out int uniqueKeyframeCount)
+        {
+            deltaCycleSec = 0.0;
+            targetPos01 = 0.5f;
+            keyframeIndex = -1;
+            uniqueKeyframeCount = 0;
+
+            lock (_stateLock)
+            {
+                int n = _activeNormalizedL0Cycle.Count;
+                double T = _activeNormalizedL0CycleDurSec;
+                if (!_hasActivePack || n == 0 || T <= 1e-6)
+                    return false;
+
+                bool dupEndWrap = n >= 2
+                    && _activeNormalizedL0Cycle[0].timeSec <= 1e-4
+                    && Math.Abs(_activeNormalizedL0Cycle[n - 1].timeSec - T) <= 1e-4
+                    && Math.Abs(_activeNormalizedL0Cycle[n - 1].pos01 - _activeNormalizedL0Cycle[0].pos01) <= 0.005f;
+                int uCount = dupEndWrap ? (n - 1) : n;
+                uniqueKeyframeCount = uCount;
+
+                if (uCount <= 1)
+                {
+                    deltaCycleSec = Math.Max(Math.Max(1e-3, minDeltaCycleSec), T);
+                    targetPos01 = _activeNormalizedL0Cycle[0].pos01;
+                    keyframeIndex = 0;
+                    return true;
+                }
+
+                double t = cycleTimeSec % T;
+                if (t < 0.0) t += T;
+                double minDelta = Math.Max(1e-4, Math.Min(minDeltaCycleSec, T * 0.45));
+
+                int startIdx = 0;
+                for (int i = 0; i < uCount; i++)
+                {
+                    if (_activeNormalizedL0Cycle[i].timeSec > t + 1e-5)
+                    {
+                        startIdx = i;
+                        break;
+                    }
+                }
+
+                int fallbackIdx = startIdx;
+                double fallbackDt = T;
+                for (int step = 0; step < uCount; step++)
+                {
+                    int idx = (startIdx + step) % uCount;
+                    double dt = _activeNormalizedL0Cycle[idx].timeSec - t;
+                    if (dt <= 1e-5) dt += T;
+
+                    fallbackIdx = idx;
+                    fallbackDt = dt;
+
+                    // Skip the exact keyframe we just finished gliding to if cycleTimeSec is still a hair before it
+                    if (idx == excludeKeyframeIndex && dt < Math.Max(minDelta, T * 0.15))
+                        continue;
+
+                    if (dt >= minDelta)
+                    {
+                        deltaCycleSec = dt;
+                        targetPos01 = _activeNormalizedL0Cycle[idx].pos01;
+                        keyframeIndex = idx;
+                        return true;
+                    }
+                }
+
+                deltaCycleSec = Math.Max(1e-3, fallbackDt);
+                targetPos01 = _activeNormalizedL0Cycle[fallbackIdx].pos01;
+                keyframeIndex = fallbackIdx;
+                return true;
+            }
+        }
+
         private void CacheNormalizedL0CycleLocked(string rawL0Json, double rawDurationSec, double normalizedDurationSec)
         {
             _activeNormalizedL0Cycle.Clear();
