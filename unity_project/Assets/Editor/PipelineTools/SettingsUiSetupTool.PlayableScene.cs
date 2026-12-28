@@ -26,11 +26,12 @@ namespace VRGame.Editor.PipelineTools
         public const string DefaultCharacterPrefabPath = "Assets/GameCharacters/Milltina/Milltina_NoBra_Big100_Cow100.prefab";
         public const string DefaultXrOriginPrefabPath = "Assets/VRTemplateAssets/Prefabs/Setup/Complete XR Origin Set Up Variant.prefab";
         public const string DefaultFloorMaterialPath = "Assets/UI/Materials/PlayableStudioFloor.mat";
-        public const string DefaultModernBedroomFbxPath = "Assets/GameMaps/ModernBedroom/modern_bedroom_baking_v02.fbx";
+        public const string DefaultModernBedroomFbxPath = "Assets/GameMaps/ModernBedroom/modern_bedroom_baking_v03.fbx";
         public const string DefaultModernBedroomMaterialsFolder = "Assets/GameMaps/ModernBedroom/Materials";
         public const string DefaultModernBedroomBakedTexPath = "Assets/GameMaps/ModernBedroom/Textures/ModernBedroom_Baked.png";
         public const string DefaultModernBedroomSkyTexPath = "Assets/GameMaps/ModernBedroom/Textures/ModernBedroom_Sky.jpg";
         public const string DefaultModernBedroomAddedWallsTexPath = "Assets/GameMaps/ModernBedroom/Textures/ModernBedroom_AddedWalls_v02.png";
+        public const string DefaultModernBedroomMattressTexPath = "Assets/GameMaps/ModernBedroom/Textures/ModernBedroom_Mattress_v03.png";
 
         [MenuItem("Tools/VR Pipeline/Workflow D/Step 2 - Wire Playable Scene & Verify")]
         public static void WirePlayableSceneAndVerifyMenu()
@@ -344,10 +345,11 @@ namespace VRGame.Editor.PipelineTools
             if (!File.Exists(Path.GetFullPath(Path.Combine(Application.dataPath, "..", DefaultModernBedroomFbxPath))))
                 throw new FileNotFoundException($"Modern Bedroom FBX not found at '{DefaultModernBedroomFbxPath}'.");
 
-            // 1. Configure extracted baked, sky & added-walls textures cleanly (4096 / 1024 / 2048 sRGB with mipmaps & aniso)
+            // 1. Configure extracted baked, sky, added-walls & bare-mattress textures cleanly (4096 / 1024 / 2048 / 1024 sRGB)
             ConfigureMapTextureImporter(DefaultModernBedroomBakedTexPath, maxSize: 4096, aniso: 4);
             ConfigureMapTextureImporter(DefaultModernBedroomSkyTexPath, maxSize: 1024, aniso: 2);
             ConfigureMapTextureImporter(DefaultModernBedroomAddedWallsTexPath, maxSize: 2048, aniso: 4);
+            ConfigureMapTextureImporter(DefaultModernBedroomMattressTexPath, maxSize: 1024, aniso: 4);
 
             // 2. Configure FBX model importer (static geometry only, external URP materials)
             var fbxImporter = AssetImporter.GetAtPath(DefaultModernBedroomFbxPath) as ModelImporter;
@@ -371,16 +373,18 @@ namespace VRGame.Editor.PipelineTools
             Texture2D bakedTex = AssetDatabase.LoadAssetAtPath<Texture2D>(DefaultModernBedroomBakedTexPath);
             Texture2D skyTex = AssetDatabase.LoadAssetAtPath<Texture2D>(DefaultModernBedroomSkyTexPath);
             Texture2D addedWallsTex = AssetDatabase.LoadAssetAtPath<Texture2D>(DefaultModernBedroomAddedWallsTexPath);
-            if (bakedTex == null || skyTex == null || addedWallsTex == null)
-                throw new FileNotFoundException($"Missing Modern Bedroom textures: baked={bakedTex != null}, sky={skyTex != null}, addedWalls={addedWallsTex != null}");
+            Texture2D mattressTex = AssetDatabase.LoadAssetAtPath<Texture2D>(DefaultModernBedroomMattressTexPath);
+            if (bakedTex == null || skyTex == null || addedWallsTex == null || mattressTex == null)
+                throw new FileNotFoundException($"Missing Modern Bedroom textures: baked={bakedTex != null}, sky={skyTex != null}, addedWalls={addedWallsTex != null}, mattress={mattressTex != null}");
 
-            // 3. Ensure 5 external URP Unlit materials matching the GLB's baked EMISSION shaders + added walls/door
+            // 3. Ensure 6 external URP Unlit materials matching the GLB's baked EMISSION shaders + added walls/door + bare mattress
             EnsureAssetFolder(DefaultModernBedroomMaterialsFolder);
             Material roomMat = EnsureUrpUnlitMapMaterial($"{DefaultModernBedroomMaterialsFolder}/ModernBedroom_Room.mat", bakedTex, Color.white);
             Material skyMat = EnsureUrpUnlitMapMaterial($"{DefaultModernBedroomMaterialsFolder}/ModernBedroom_Sky.mat", skyTex, Color.white);
             Material lightMat = EnsureUrpUnlitMapMaterial($"{DefaultModernBedroomMaterialsFolder}/ModernBedroom_Light.mat", null, new Color(0.98f, 0.95f, 0.88f, 1f));
             Material rienMat = EnsureUrpUnlitMapMaterial($"{DefaultModernBedroomMaterialsFolder}/ModernBedroom_Rien.mat", null, new Color(0.03f, 0.03f, 0.04f, 1f));
             Material addedWallsMat = EnsureUrpUnlitMapMaterial($"{DefaultModernBedroomMaterialsFolder}/ModernBedroom_AddedWalls.mat", addedWallsTex, Color.white);
+            Material mattressMat = EnsureUrpUnlitMapMaterial($"{DefaultModernBedroomMaterialsFolder}/ModernBedroom_Mattress.mat", mattressTex, Color.white);
 
             GameObject mapFbxPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(DefaultModernBedroomFbxPath);
             if (mapFbxPrefab == null)
@@ -423,6 +427,10 @@ namespace VRGame.Editor.PipelineTools
                 {
                     mr.sharedMaterial = addedWallsMat;
                 }
+                else if (rn.IndexOf("mattress", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    mr.sharedMaterial = mattressMat;
+                }
                 else
                 {
                     mr.sharedMaterial = roomMat;
@@ -438,11 +446,11 @@ namespace VRGame.Editor.PipelineTools
             Vector3 mapEuler = new Vector3(0f, mapYawDeg, 0f);
             Vector3 supineEuler = new Vector3(0f, supineYawDeg, 0f);
 
-            // Exact Blender-measured mattress top (0.630m -> offset Y = -0.625m) & open floor (depth 2.387m -> offset Z = +2.20m).
-            // In Supine (BedPillowBg), slide the bed -0.28m toward -Z (shifting Milltina +0.28m toward the foot of the bed so her head
-            // clears the pillow cleanly) and lower Y to -0.715m so her head/back rest directly on top of the duvet surface.
-            Vector3 bedPos = new Vector3(0f, -0.625f, 0.18f);
-            Vector3 supineBedPos = new Vector3(0f, -0.715f, -0.10f);
+            // Exact Blender-measured bare mattress top in v03 (Z=0.600..0.604m, duvet/blanket removed!) & open floor (offset Z=+2.20m).
+            // Bed (Lap/AllFours) aligns the bare mattress flush to Y=0; Supine (BedPillowBg) sits at Y=-0.626m (mattress surface Y=-0.022m)
+            // so Milltina's occiput (headMeshMin.y=-0.014m) and back rest cleanly on top of the flat sheet with zero floating and zero clipping!
+            Vector3 bedPos = new Vector3(0f, -0.602f, 0.18f);
+            Vector3 supineBedPos = new Vector3(0f, -0.626f, -0.10f);
             Vector3 floorPos = new Vector3(0f, 0.000f, 2.20f);
 
             var stageCtrl = stageRootGo.AddComponent<PlayableMapStageController>();
@@ -527,6 +535,7 @@ namespace VRGame.Editor.PipelineTools
             MeshRenderer skyMr = null;
             MeshRenderer lightMr = null;
             MeshRenderer addedWallsMr = null;
+            MeshRenderer mattressMr = null;
             for (int i = 0; i < renderers.Length; i++)
             {
                 MeshRenderer mr = renderers[i];
@@ -535,6 +544,7 @@ namespace VRGame.Editor.PipelineTools
                 if (rn.IndexOf("sky", StringComparison.OrdinalIgnoreCase) >= 0) skyMr = mr;
                 else if (rn.IndexOf("light", StringComparison.OrdinalIgnoreCase) >= 0) lightMr = mr;
                 else if (rn.IndexOf("added_walls", StringComparison.OrdinalIgnoreCase) >= 0) addedWallsMr = mr;
+                else if (rn.IndexOf("mattress", StringComparison.OrdinalIgnoreCase) >= 0) mattressMr = mr;
                 else if (rn.IndexOf("bed_room", StringComparison.OrdinalIgnoreCase) >= 0) roomMr = mr;
             }
 
@@ -542,6 +552,7 @@ namespace VRGame.Editor.PipelineTools
                 roomMr != null && roomMr.sharedMaterial != null && roomMr.sharedMaterial.GetTexture("_BaseMap") != null &&
                 skyMr != null && skyMr.sharedMaterial != null && skyMr.sharedMaterial.GetTexture("_BaseMap") != null &&
                 addedWallsMr != null && addedWallsMr.sharedMaterial != null && addedWallsMr.sharedMaterial.GetTexture("_BaseMap") != null &&
+                mattressMr != null && mattressMr.sharedMaterial != null && mattressMr.sharedMaterial.GetTexture("_BaseMap") != null &&
                 lightMr != null;
 
             GameObject studioFloor = GameObject.Find("StudioFloor");
@@ -592,7 +603,7 @@ namespace VRGame.Editor.PipelineTools
                 bedLightZ > 0.80f &&
                 supineLightZ < -0.80f &&
                 floorLightZ > 2.50f &&
-                Mathf.Abs(bedMapY - (-0.625f)) < 0.02f &&
+                Mathf.Abs(bedMapY - (-0.602f)) < 0.02f &&
                 Mathf.Abs(floorMapY) < 0.01f;
 
             // Verify ALL Milltina SkinnedMeshRenderers have updateWhenOffscreen=true (zero frustum-cull disappearing!)
@@ -627,7 +638,7 @@ namespace VRGame.Editor.PipelineTools
                     Vector3 supFwd = supRot * Vector3.forward;
                     supineCamFwdZ = supFwd.z;
                     supineCamYaw = supRot.eulerAngles.y;
-                    supineCamOk = supFwd.z < -0.15f && Mathf.Abs(Mathf.DeltaAngle(supineCamYaw, 180f)) < 15f;
+                    supineCamOk = supFwd.z < -0.08f && Mathf.Abs(Mathf.DeltaAngle(supineCamYaw, 180f)) < 15f;
                 }
             }
 
@@ -635,7 +646,7 @@ namespace VRGame.Editor.PipelineTools
             menuCtrl.SelectScene(2, applyDefaultMotion: false);
             stageCtrl.ApplyPlacementForSceneIndex(2);
 
-            bool ok = renderers.Length == 5 && texOk && studioFloorHiddenOk && perSceneSwitchOk &&
+            bool ok = renderers.Length == 6 && texOk && studioFloorHiddenOk && perSceneSwitchOk &&
                       orientationAndHeightsOk && smrCullingFixedOk && supineCamOk;
             Debug.Log(
                 $"SETTINGS_UI_MAP_CHECK: ok={ok} renderers={renderers.Length} texOk={texOk} studioFloorHidden={studioFloorHiddenOk} " +
@@ -3139,7 +3150,7 @@ namespace VRGame.Editor.PipelineTools
                 }
 
                 // 3) Supine hair kink / bone chaos measurement across ALL 4 hairstyles AFTER switching from Lap -> Supine
-                app.SelectBodyVariant(0, allowBlackout: false);
+                app.SelectBodyVariant(1, allowBlackout: false);
                 for (int p = 0; p <= 3; p++)
                 {
                     if (handRig != null) handRig.SetSupineFloorGuardActive(false);

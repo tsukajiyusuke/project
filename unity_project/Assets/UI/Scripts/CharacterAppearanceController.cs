@@ -14,7 +14,7 @@ namespace VRGame.UI
     ///     (Unequipped slots such as トップス & スカート are completely hidden; equipped parts pack into clean rows)
     ///   - Hairstyle presets (Default slot 0 + extensible empty slots 1..7) & live hair part chips
     ///     (Unequipped slots such as アホ毛 are completely hidden; equipped parts pack into clean rows)
-    ///   - 3-Variant Body Shape switching (体型 1 = Cow100, 体型 2 = Cow0, 体型 3 = PlusXL) with Blackout Fade
+    ///   - 3-Variant Body Shape switching (体型 1 = Cow0, 体型 2 = Cow100, 体型 3 = PlusXL) with Blackout Fade
     ///     and full T-pose Animator Rebind + clean socket recalibration (0.00mm previous-motion residue!)
     ///   - Non-destructive HSV Hair Color dyeing on Milltina's 5 hair SkinnedMeshRenderers (excluding cow horns/ears/tail)
     ///     using HideFlags.DontSave runtime material clones and exact shared-material restoration on Reset / OnDestroy.
@@ -166,8 +166,8 @@ namespace VRGame.UI
 
         private static readonly MilltinaNoBraBodyShape[] VariantOrder =
         {
-            MilltinaNoBraBodyShape.NoBra_Big100_Cow100,        // 体型 1 (Standard Default)
-            MilltinaNoBraBodyShape.NoBra_Big100_Cow0,          // 体型 2 (Slim Chest)
+            MilltinaNoBraBodyShape.NoBra_Big100_Cow0,          // 体型 1 (Cow0)
+            MilltinaNoBraBodyShape.NoBra_Big100_Cow100,        // 体型 2 (Cow100)
             MilltinaNoBraBodyShape.NoBra_Big100_Cow100_PlusXL  // 体型 3 (PlusXL)
         };
 
@@ -1145,10 +1145,19 @@ namespace VRGame.UI
             return false;
         }
 
+        public bool IsHairPartLockedDisabled(string partId)
+        {
+            // On さらさらショート (Preset 7), ear-mounted earrings ("ornament") are disabled unless hairstyle ears ("hair_ear") are ON.
+            return ActiveHairPresetIndex == 7 &&
+                   string.Equals(partId, "ornament", StringComparison.OrdinalIgnoreCase) &&
+                   !IsHairPartEnabledById("hair_ear");
+        }
+
         public bool ToggleHairPart(int index)
         {
             if (!IsHairPartAvailable(index)) return false;
             PartTargetGroup g = _hairPartBindings[index];
+            if (IsHairPartLockedDisabled(g.partId)) return false;
             SetPartGroupActiveInternal(g, !g.currentActive);
             if (string.Equals(g.partId, "hair_ear", StringComparison.OrdinalIgnoreCase))
             {
@@ -1159,18 +1168,9 @@ namespace VRGame.UI
                 }
                 else if (ActiveHairPresetIndex == 7)
                 {
-                    // On さらさらショート, hide ear-mounted earrings when the hairstyle ears are turned OFF
+                    // On さらさらショート, hide ear-mounted earrings and lock the 髪飾り chip while hairstyle ears are OFF
                     SetHairPartByIdInternal("ornament", false);
                 }
-            }
-            else if (ActiveHairPresetIndex == 7 &&
-                     string.Equals(g.partId, "ornament", StringComparison.OrdinalIgnoreCase) &&
-                     g.currentActive && !IsHairPartEnabledById("hair_ear"))
-            {
-                // Enabling ear-mounted earrings on さらさらショート also turns on the hairstyle ears (+ 人耳/角OFF)
-                SetHairPartByIdInternal("hair_ear", true);
-                ForceOutfitEarToHumanInternal();
-                RefreshPartChipVisuals(outfitPartChips, _outfitPartBindings, outfitChipRow1, outfitChipRow2, outfitChipRow3);
             }
             SyncCoupledPartBlendShapes();
             RefreshPartChipVisuals(hairPartChips, _hairPartBindings, hairChipRow1, hairChipRow2);
@@ -1330,7 +1330,7 @@ namespace VRGame.UI
         }
 
         /// <summary>
-        /// Switches between 体型 1 (Cow100), 体型 2 (Cow0), and 体型 3 (PlusXL).
+        /// Switches between 体型 1 (Cow0), 体型 2 (Cow100), and 体型 3 (PlusXL).
         /// In PlayMode, runs a smooth blackout fade (SceneTransitionFader) and performs a complete
         /// T-pose Animator Rebind + clean socket recalibration at mid-black so zero previous-motion residue remains!
         /// </summary>
@@ -1930,7 +1930,8 @@ namespace VRGame.UI
                 }
 
                 c.root.SetActive(true);
-                if (c.button != null) c.button.interactable = true;
+                bool lockedDisabled = isHairChipRow && hasCharacterBound && IsHairPartLockedDisabled(c.partId);
+                if (c.button != null) c.button.interactable = !lockedDisabled;
 
                 // Auto-reflow visible chips cleanly across Row 1..3 without gaps (preserving exact declared order)
                 if (row1Rt != null && row2Rt != null)
@@ -1983,7 +1984,13 @@ namespace VRGame.UI
                 bool active = hasCharacterBound
                     ? bindings[i].currentActive
                     : !IsDefaultOffPreviewPartId(c.partId);
-                if (active)
+                if (lockedDisabled)
+                {
+                    if (c.background != null) c.background.color = new Color(0.14f, 0.14f, 0.17f, 0.45f);
+                    if (c.border != null) c.border.color = new Color(0.28f, 0.28f, 0.34f, 0.40f);
+                    if (c.label != null) c.label.color = new Color(0.42f, 0.43f, 0.48f, 0.55f);
+                }
+                else if (active)
                 {
                     if (c.background != null) c.background.color = chipActiveBg;
                     if (c.border != null) c.border.color = chipActiveBorder;

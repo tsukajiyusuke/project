@@ -1414,7 +1414,7 @@ namespace VRGame.Editor.PipelineTools
                 int v1Mats = matSlots, v2Mats = matSlots;
                 if (appCtrl != null)
                 {
-                    appCtrl.SelectBodyVariant(1, allowBlackout: false);
+                    appCtrl.SelectBodyVariant(0, allowBlackout: false);
                     SettleVariantPose();
                     v1Mats = faceSmr.sharedMaterials.Length;
                     rV1 = MeasureMsaa8("LAP_V1_M8_10X", 10);
@@ -1422,7 +1422,7 @@ namespace VRGame.Editor.PipelineTools
                     SettleVariantPose();
                     v2Mats = faceSmr.sharedMaterials.Length;
                     rV2 = MeasureMsaa8("LAP_V2_M8_10X", 10);
-                    appCtrl.SelectBodyVariant(0, allowBlackout: false);
+                    appCtrl.SelectBodyVariant(1, allowBlackout: false);
                     SettleVariantPose();
                 }
 

@@ -1432,7 +1432,7 @@ namespace VRGame.Editor.PipelineTools
             bool cowTailRestoreOk = cowTailT != null && cowTailT.gameObject.activeSelf;
             bool hornsEarsSplitOk = hornExclusiveOk && earExclusiveOk && cowTailSplitOk && cowTailRestoreOk;
 
-            // 2) Verify genuine visual 3D breast mesh geometry change across 体型 2 (Cow0) < 体型 1 (Cow100) < 体型 3 (PlusXL)
+            // 2) Verify genuine visual 3D breast mesh geometry change across 体型 1 (Cow0) < 体型 2 (Cow100) < 体型 3 (PlusXL)
             Transform bodyT = FindDescendantByName(charGo.transform, "Milltina_body");
             SkinnedMeshRenderer bodySmr = bodyT != null ? bodyT.GetComponent<SkinnedMeshRenderer>() : null;
             Transform chestT = anim.GetBoneTransform(HumanBodyBones.Chest);
@@ -1469,8 +1469,8 @@ namespace VRGame.Editor.PipelineTools
                 }
             }
 
-            float protCow0Mm = MeasureBreastForwardProtrusionMm(1);   // 体型 2 (Cow0)
-            float protCow100Mm = MeasureBreastForwardProtrusionMm(0); // 体型 1 (Cow100)
+            float protCow0Mm = MeasureBreastForwardProtrusionMm(0);   // 体型 1 (Cow0)
+            float protCow100Mm = MeasureBreastForwardProtrusionMm(1); // 体型 2 (Cow100)
             float protPlusXLMm = MeasureBreastForwardProtrusionMm(2); // 体型 3 (PlusXL)
             bool distinct3dGeometryOk =
                 (protCow100Mm - protCow0Mm) >= 4.0f &&
@@ -1512,8 +1512,8 @@ namespace VRGame.Editor.PipelineTools
                 menuCtrl.SetBpm(90f);
                 StepLap(1); // Enter Scene_Lap M2 StateBehaviour before taking baseline
 
-                // Clean baseline on 体型 1 (Cow100)
-                app.SelectBodyVariant(0, allowBlackout: false);
+                // Clean baseline on 体型 2 (Cow100)
+                app.SelectBodyVariant(1, allowBlackout: false);
                 StepLap(24);
                 Vector3 baseRoot = charGo.transform.position;
                 Vector3 baseBL = softBody.breastLeft.position;
@@ -1523,12 +1523,12 @@ namespace VRGame.Editor.PipelineTools
                 Vector3 baseLH = lHand.position;
                 Vector3 baseRH = rHand.position;
 
-                // Exercise heavy motion on 体型 3 (PlusXL) and 体型 2 (Cow0), then switch back to 体型 1 (Cow100)
+                // Exercise heavy motion on 体型 3 (PlusXL) and 体型 1 (Cow0), then switch back to 体型 2 (Cow100)
                 app.SelectBodyVariant(2, allowBlackout: false);
                 StepLap(20);
-                app.SelectBodyVariant(1, allowBlackout: false);
-                StepLap(20);
                 app.SelectBodyVariant(0, allowBlackout: false);
+                StepLap(20);
+                app.SelectBodyVariant(1, allowBlackout: false);
                 StepLap(24);
 
                 float dRoot = Vector3.Distance(baseRoot, charGo.transform.position) * 1000f;
