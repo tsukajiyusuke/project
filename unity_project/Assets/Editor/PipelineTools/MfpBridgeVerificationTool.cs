@@ -706,16 +706,31 @@ namespace VRGame.Editor.PipelineTools
                                 m4NoTopStallOk = false;
                         }
 
+                        // 6a-5) Kneel B (007/008) mid-cycle wrap & exact MFP phase parity check (must NOT be shifted early by >0.56 guard!)
+                        bool kneelBPhaseMatchOk = true;
+                        var kbPack = AssetDatabase.LoadAssetAtPath<EncryptedFunscriptPack>("Assets/Data/MfpFunscripts/PZ1_Kneel_007_Socket_RightBreastGrab_FunscriptPack.asset");
+                        if (kbPack != null && kbPack.HasAnyValidAxis)
+                        {
+                            wsServer.TransitionToPackInPlace(kbPack, singleLoopDurationSec: kbPack.DurationSec, loopRepeats: 4, anchorTimeSec: 5.0, playbackSpeed: 1.0, isPlaying: true, blendScriptSpanSec: 0.0, curPos0100: null, clipStartOffsetSec: 0.0, virtualLoopDurationSec: 2.0);
+                            // Verify smooth wrap interpolation at t=0.0 (mid-cycle between k3=1.77s(1.0) and k0=0.24s(0.0) -> ~0.50, NOT clamped to 0.0!)
+                            bool wrapSampleOk = wsServer.TrySampleNormalizedCycleL0(0.0, out float posAtZero, out _) && posAtZero > 0.35f && posAtZero < 0.70f;
+                            // Verify k1 peak remains unshifted at exact 650ms * (2.0/1.6667) = 0.780s (dt from 0.25s = 0.530s)
+                            bool unshiftedPeakOk = wsServer.TryGetNextNormalizedL0Keyframe(0.25, 0.06, 0, out double dtToK1, out float k1Pos, out _, out _)
+                                                   && k1Pos > 0.99f && Math.Abs((0.25 + dtToK1) - 0.780) < 0.015;
+                            kneelBPhaseMatchOk = wrapSampleOk && unshiftedPeakOk;
+                        }
+
                         // Restore dummyPack & [0.20..0.80] range for subsequent tests
                         wsServer.SetActivePack(dummyPack);
                         bridge.SetIntifaceRange(0.20f, 0.80f);
-                        UnityEngine.Debug.Log($"INTIFACE_VERIFY_DIAG: denseTriggers={sentTriggers} denseCmds={cmds.Count} denseRateHz={rateHz:F2} minPos={minPos:F3} maxPos={maxPos:F3} firstPos={(cmds.Count > 0 ? cmds[0].Position : -1f):F3} bleSafeDur={allIdx0AndBleSafeDur} idxZeroOnly={indexZeroOnlyOk} lapM2Cmds={lapM2CmdCount} lapM2Dur=[{lapM2MinDurMs}..{lapM2MaxDurMs}]ms lapM2SpeedResync={lapM2SpeedChangeTriggered} lapM2Ok={lapM2SmoothKeyframeOk} m4NoStallOk={m4NoTopStallOk} l0IsoOk={l0AxisIsolationOk}");
+                        UnityEngine.Debug.Log($"INTIFACE_VERIFY_DIAG: denseTriggers={sentTriggers} denseCmds={cmds.Count} denseRateHz={rateHz:F2} minPos={minPos:F3} maxPos={maxPos:F3} firstPos={(cmds.Count > 0 ? cmds[0].Position : -1f):F3} bleSafeDur={allIdx0AndBleSafeDur} idxZeroOnly={indexZeroOnlyOk} lapM2Cmds={lapM2CmdCount} lapM2Dur=[{lapM2MinDurMs}..{lapM2MaxDurMs}]ms lapM2SpeedResync={lapM2SpeedChangeTriggered} lapM2Ok={lapM2SmoothKeyframeOk} m4NoStallOk={m4NoTopStallOk} kneelBPhaseOk={kneelBPhaseMatchOk} l0IsoOk={l0AxisIsolationOk}");
 
                         intifaceRateRangeLookAheadOk =
                             allIdx0AndBleSafeDur &&
                             indexZeroOnlyOk &&
                             lapM2SmoothKeyframeOk &&
                             m4NoTopStallOk &&
+                            kneelBPhaseMatchOk &&
                             l0AxisIsolationOk &&
                             lookAheadAheadOfNowOk &&
                             rateHz >= 10.0f && rateHz <= 20.0f &&

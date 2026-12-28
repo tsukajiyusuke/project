@@ -744,16 +744,33 @@ namespace VRProject.MfpBridge
                 double t = cycleTimeSec % cycleDurationSec;
                 if (t < 0.0) t += cycleDurationSec;
 
-                if (count == 1 || t <= _activeNormalizedL0Cycle[0].timeSec)
+                if (count == 1)
                 {
                     pos01 = _activeNormalizedL0Cycle[0].pos01;
                     return true;
                 }
                 int last = count - 1;
+                if (t <= _activeNormalizedL0Cycle[0].timeSec)
+                {
+                    // Mid-cycle start clips (e.g. Kneel B 007/008 starting at 200ms) wrap smoothly across t=0 from last keyframe
+                    double tPrev = _activeNormalizedL0Cycle[last].timeSec - cycleDurationSec;
+                    double tNext = _activeNormalizedL0Cycle[0].timeSec;
+                    if (tNext > tPrev + 1e-6 && _activeNormalizedL0Cycle[0].timeSec > 1e-4)
+                    {
+                        double uWrap0 = (t - tPrev) / (tNext - tPrev);
+                        pos01 = (float)(_activeNormalizedL0Cycle[last].pos01 +
+                                        (_activeNormalizedL0Cycle[0].pos01 - _activeNormalizedL0Cycle[last].pos01) * uWrap0);
+                    }
+                    else
+                    {
+                        pos01 = _activeNormalizedL0Cycle[0].pos01;
+                    }
+                    return true;
+                }
                 if (t >= _activeNormalizedL0Cycle[last].timeSec)
                 {
                     double t0 = _activeNormalizedL0Cycle[last].timeSec;
-                    double t1 = cycleDurationSec;
+                    double t1 = _activeNormalizedL0Cycle[0].timeSec + cycleDurationSec;
                     if (t1 > t0 + 1e-6)
                     {
                         double uWrap = (t - t0) / (t1 - t0);
@@ -955,8 +972,8 @@ namespace VRProject.MfpBridge
                 }
             }
 
-            // 2) Re-center asymmetric slow-rise peaks (upFrac > 0.52 -> 0.46) so rising strokes stay brisk (>= 32mm/s)
-            //    and never linger at the top on The Handy FW4+ (Intiface Central stop_on_target:true).
+            // 2) Re-center strongly asymmetric slow-rise peaks ONLY (upFrac > 0.545 -> 0.46, e.g. all 4 cycles of Lap M4 & Kneel M4)
+            //    so near-symmetric motions like Kneel B (51.5..54.0%) & Supine M2 (49.1..54.3%) stay 100% phase-identical to MFP!
             for (int idx = 1; idx < uCount; idx++)
             {
                 int prevIdx = (idx + uCount - 1) % uCount;
@@ -978,7 +995,7 @@ namespace VRProject.MfpBridge
                     continue;
 
                 double upFrac = (tPeak - tPrev) / segSpan;
-                if (upFrac > 0.52)
+                if (upFrac > 0.545)
                 {
                     double balancedT = tPrev + segSpan * 0.46;
                     if (balancedT > 0.001 && balancedT < T - 0.001)
