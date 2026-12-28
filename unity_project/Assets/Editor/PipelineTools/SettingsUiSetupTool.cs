@@ -42,7 +42,8 @@ namespace VRGame.Editor.PipelineTools
             "リボンチョーカーカフスベルトアクセ角小大人牛エルフ耳尻尾前サイド後れ毛テールアホヘアピン飾り" +
             "ハーフツインシルキーロングポニー" +
             "×プレイリストループシャッフルを追加選択中のなし速度範囲最高への到達時間秒移行ま字カーブ徐々に後半急階段式一定減閉瞳ロク" +
-            "？●−詳細セーブ保存読込スロット空きデータ視線追従明るさボリュームメイン量品質低中高最連動機器接続開始作状態未現在のディレイ上書き確認しますか日時キャンセル";
+            "？●−詳細セーブ保存読込スロット空きデータ視線追従明るさボリュームメイン量品質低中高最連動機器接続開始作状態未現在のディレイ上書き確認しますか日時キャンセル" +
+            "ゲーム終了間隔";
 
         private static readonly string[] TabLabels =
         {
@@ -70,6 +71,9 @@ namespace VRGame.Editor.PipelineTools
         private static readonly Color ColBadgeText = new Color(0.08f, 0.08f, 0.10f, 1f);
         private static readonly Color ColResetFill = new Color(0.155f, 0.158f, 0.175f, 0.985f);
         private static readonly Color ColResetBorder = new Color(0.45f, 0.45f, 0.50f, 0.66f);
+        private static readonly Color ColQuitAccent = new Color(0.92f, 0.44f, 0.40f, 1.00f);
+        private static readonly Color ColQuitConfirmFill = new Color(0.28f, 0.12f, 0.12f, 0.99f);
+        private static readonly Color ColQuitConfirmBorder = new Color(0.92f, 0.46f, 0.42f, 0.95f);
 
         private struct UiSprites
         {
@@ -91,6 +95,7 @@ namespace VRGame.Editor.PipelineTools
             public Sprite rangeSliderThumb;
             public Sprite dashedButtonBorder;
             public Sprite arrowRightIcon;
+            public Sprite powerIcon;
         }
 
         [MenuItem("Tools/VR Pipeline/Workflow D/Step 1 - Build Settings UI Assets & Prefab")]
@@ -386,6 +391,7 @@ namespace VRGame.Editor.PipelineTools
             s.rangeSliderThumb = WriteRangeSliderThumbSprite($"{folder}/UI_RangeSliderThumb.png", 48);
             s.dashedButtonBorder = WriteDashedRoundedBorderSprite($"{folder}/UI_DashedButtonBorder.png", 198, 48, 14f, 2.0f);
             s.arrowRightIcon = WriteArrowRightIconSprite($"{folder}/UI_ArrowRightIcon.png", 32);
+            s.powerIcon = WritePowerIconSprite($"{folder}/UI_PowerIcon.png", 64);
             return s;
         }
 
@@ -505,6 +511,51 @@ namespace VRGame.Editor.PipelineTools
                 {
                     float d = Vector2.Distance(new Vector2(x, y), new Vector2(c, c)) - rad;
                     float a = Mathf.Clamp01(0.5f - d);
+                    pixels[y * size + x] = new Color(1f, 1f, 1f, a);
+                }
+            }
+
+            tex.SetPixels(pixels);
+            tex.Apply();
+            return SaveTextureAsSprite(tex, assetPath, Vector4.zero, new Vector2(0.5f, 0.5f));
+        }
+
+        private static Sprite WritePowerIconSprite(string assetPath, int size)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            var pixels = new Color[size * size];
+            float c = (size - 1f) * 0.5f;
+            float cy = c - size * 0.03f;
+            float rad = size * 0.31f;
+            float halfStroke = size * 0.046f;
+
+            // Open circular arc with top gap [50..130 deg] + rounded end-caps
+            float gapHalfRad = 40f * Mathf.Deg2Rad; // 90 +/- 40 deg => 50..130 deg open
+            Vector2 capR = new Vector2(Mathf.Sin(gapHalfRad) * rad, Mathf.Cos(gapHalfRad) * rad);
+            Vector2 capL = new Vector2(-capR.x, capR.y);
+            Vector2 stemBot = new Vector2(0f, size * 0.05f);
+            Vector2 stemTop = new Vector2(0f, size * 0.38f);
+
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    Vector2 p = new Vector2(x - c, y - cy);
+                    float angDeg = Mathf.Atan2(p.y, p.x) * Mathf.Rad2Deg; // -180..180, top = +90
+
+                    float dArc;
+                    if (angDeg > 50f && angDeg < 130f)
+                    {
+                        dArc = Mathf.Min(Vector2.Distance(p, capR), Vector2.Distance(p, capL)) - halfStroke;
+                    }
+                    else
+                    {
+                        dArc = Mathf.Abs(p.magnitude - rad) - halfStroke;
+                    }
+
+                    float dStem = SegmentSdf(p, stemBot, stemTop) - halfStroke;
+                    float sdf = Mathf.Min(dArc, dStem);
+                    float a = Mathf.Clamp01(0.5f - sdf);
                     pixels[y * size + x] = new Color(1f, 1f, 1f, a);
                 }
             }
@@ -1320,11 +1371,195 @@ namespace VRGame.Editor.PipelineTools
                 hintTxt.rectTransform.sizeDelta = new Vector2(260f, 28f);
                 hintTxt.raycastTarget = false;
 
+                // === TOP-RIGHT DETACHED QUIT GAME CARD (aligned with top edge, outside right of MainPanel) ===
+                GameObject quitCardGo = CreateRect("QuitCard", panelGo.transform);
+                RectTransform quitCardRt = quitCardGo.GetComponent<RectTransform>();
+                quitCardRt.anchorMin = new Vector2(1f, 1f);
+                quitCardRt.anchorMax = new Vector2(1f, 1f);
+                quitCardRt.pivot = new Vector2(0f, 1f);
+                quitCardRt.sizeDelta = new Vector2(236f, 104f);
+                quitCardRt.anchoredPosition = new Vector2(20f, 0f);
+
+                Image quitCardBg = quitCardGo.AddComponent<Image>();
+                quitCardBg.sprite = sprites.panelFill;
+                quitCardBg.type = Image.Type.Sliced;
+                quitCardBg.color = ColPanelFill;
+                quitCardBg.raycastTarget = false;
+
+                GameObject quitCardBdrGo = CreateRect("Border", quitCardGo.transform);
+                StretchFull(quitCardBdrGo.GetComponent<RectTransform>());
+                Image quitCardBdr = quitCardBdrGo.AddComponent<Image>();
+                quitCardBdr.sprite = sprites.panelBorder;
+                quitCardBdr.type = Image.Type.Sliced;
+                quitCardBdr.color = ColPanelBorder;
+                quitCardBdr.raycastTarget = false;
+
+                GameObject quitBtnGo = CreateRect("QuitGameButton", quitCardGo.transform);
+                RectTransform quitBtnRt = quitBtnGo.GetComponent<RectTransform>();
+                quitBtnRt.anchorMin = new Vector2(0.5f, 0.5f);
+                quitBtnRt.anchorMax = new Vector2(0.5f, 0.5f);
+                quitBtnRt.pivot = new Vector2(0.5f, 0.5f);
+                quitBtnRt.sizeDelta = new Vector2(196f, 62f);
+                quitBtnRt.anchoredPosition = Vector2.zero;
+
+                Image quitBtnBg = quitBtnGo.AddComponent<Image>();
+                quitBtnBg.sprite = sprites.buttonFill;
+                quitBtnBg.type = Image.Type.Sliced;
+                quitBtnBg.color = ColBtnInactiveFill;
+
+                Button quitBtn = quitBtnGo.AddComponent<Button>();
+                ConfigureButtonTransition(quitBtn);
+                ColorBlock quitCb = quitBtn.colors;
+                quitCb.highlightedColor = new Color(1.16f, 1.04f, 1.02f, 1f);
+                quitCb.pressedColor = new Color(0.88f, 0.78f, 0.76f, 1f);
+                quitBtn.colors = quitCb;
+
+                GameObject quitBtnBdrGo = CreateRect("Border", quitBtnGo.transform);
+                StretchFull(quitBtnBdrGo.GetComponent<RectTransform>());
+                Image quitBtnBdr = quitBtnBdrGo.AddComponent<Image>();
+                quitBtnBdr.sprite = sprites.buttonBorder;
+                quitBtnBdr.type = Image.Type.Sliced;
+                quitBtnBdr.color = ColBtnInactiveBorder;
+                quitBtnBdr.raycastTarget = false;
+
+                GameObject quitRowGo = CreateRect("ContentRow", quitBtnGo.transform);
+                StretchFull(quitRowGo.GetComponent<RectTransform>());
+                HorizontalLayoutGroup quitHlg = quitRowGo.AddComponent<HorizontalLayoutGroup>();
+                quitHlg.spacing = 10f;
+                quitHlg.childAlignment = TextAnchor.MiddleCenter;
+                quitHlg.childControlWidth = false;
+                quitHlg.childControlHeight = false;
+                quitHlg.childForceExpandWidth = false;
+                quitHlg.childForceExpandHeight = false;
+
+                GameObject powerIconGo = CreateRect("PowerIcon", quitRowGo.transform);
+                RectTransform powerIconRt = powerIconGo.GetComponent<RectTransform>();
+                powerIconRt.sizeDelta = new Vector2(24f, 24f);
+                Image powerIconImg = powerIconGo.AddComponent<Image>();
+                powerIconImg.sprite = sprites.powerIcon;
+                powerIconImg.color = ColQuitAccent;
+                powerIconImg.raycastTarget = false;
+
+                TMP_Text quitLbl = CreateTmpText("Label", quitRowGo.transform, "ゲーム終了", fontBold, 20.5f, TextAlignmentOptions.MidlineLeft, ColHeaderText);
+                quitLbl.rectTransform.sizeDelta = new Vector2(108f, 36f);
+                quitLbl.raycastTarget = false;
+
+                // === QUIT CONFIRMATION MODAL (Last sibling on MainPanel — overlays all 4 tabs cleanly) ===
+                GameObject quitModalOverlayGo = CreateRect("QuitConfirmModal", panelGo.transform);
+                StretchFull(quitModalOverlayGo.GetComponent<RectTransform>());
+                Image quitBackdropImg = quitModalOverlayGo.AddComponent<Image>();
+                quitBackdropImg.color = new Color(0f, 0f, 0f, 0.84f);
+                quitBackdropImg.raycastTarget = true;
+                Button quitBackdropBtn = quitModalOverlayGo.AddComponent<Button>();
+                quitBackdropBtn.transition = Selectable.Transition.None;
+
+                GameObject quitDialogGo = CreateRect("DialogCard", quitModalOverlayGo.transform);
+                RectTransform quitDialogRt = quitDialogGo.GetComponent<RectTransform>();
+                quitDialogRt.anchorMin = new Vector2(0.5f, 0.5f);
+                quitDialogRt.anchorMax = new Vector2(0.5f, 0.5f);
+                quitDialogRt.pivot = new Vector2(0.5f, 0.5f);
+                quitDialogRt.sizeDelta = new Vector2(520f, 248f);
+                quitDialogRt.anchoredPosition = Vector2.zero;
+
+                Image quitDialogBg = quitDialogGo.AddComponent<Image>();
+                quitDialogBg.sprite = sprites.panelFill;
+                quitDialogBg.type = Image.Type.Sliced;
+                quitDialogBg.color = new Color(0.075f, 0.075f, 0.085f, 0.995f);
+                quitDialogBg.raycastTarget = true;
+
+                GameObject quitDialogBdrGo = CreateRect("Border", quitDialogGo.transform);
+                StretchFull(quitDialogBdrGo.GetComponent<RectTransform>());
+                Image quitDialogBdr = quitDialogBdrGo.AddComponent<Image>();
+                quitDialogBdr.sprite = sprites.panelBorder;
+                quitDialogBdr.type = Image.Type.Sliced;
+                quitDialogBdr.color = ColGoldBorder;
+                quitDialogBdr.raycastTarget = false;
+
+                TMP_Text quitModalTitle = CreateTmpText("ModalTitle", quitDialogGo.transform, "ゲーム終了の確認", fontBold, 25f, TextAlignmentOptions.Center, ColGoldText);
+                RectTransform qmTitleRt = quitModalTitle.rectTransform;
+                qmTitleRt.anchorMin = new Vector2(0f, 1f);
+                qmTitleRt.anchorMax = new Vector2(1f, 1f);
+                qmTitleRt.pivot = new Vector2(0.5f, 1f);
+                qmTitleRt.sizeDelta = new Vector2(-40f, 40f);
+                qmTitleRt.anchoredPosition = new Vector2(0f, -22f);
+
+                GameObject quitModalDivGo = CreateRect("Divider", quitDialogGo.transform);
+                RectTransform qmDivRt = quitModalDivGo.GetComponent<RectTransform>();
+                qmDivRt.anchorMin = new Vector2(0.5f, 1f);
+                qmDivRt.anchorMax = new Vector2(0.5f, 1f);
+                qmDivRt.pivot = new Vector2(0.5f, 0.5f);
+                qmDivRt.sizeDelta = new Vector2(456f, 1.5f);
+                qmDivRt.anchoredPosition = new Vector2(0f, -74f);
+                Image qmDivImg = quitModalDivGo.AddComponent<Image>();
+                qmDivImg.color = ColDivider;
+                qmDivImg.raycastTarget = false;
+
+                TMP_Text quitModalPrompt = CreateTmpText("PromptText", quitDialogGo.transform, "ゲームを終了しますか？", fontMedium, 21f, TextAlignmentOptions.Center, ColHeaderText);
+                RectTransform qmPromptRt = quitModalPrompt.rectTransform;
+                qmPromptRt.anchorMin = new Vector2(0f, 1f);
+                qmPromptRt.anchorMax = new Vector2(1f, 1f);
+                qmPromptRt.pivot = new Vector2(0.5f, 1f);
+                qmPromptRt.sizeDelta = new Vector2(-40f, 38f);
+                qmPromptRt.anchoredPosition = new Vector2(0f, -104f);
+
+                // Cancel button (left)
+                GameObject quitCancelGo = CreateRect("CancelQuitButton", quitDialogGo.transform);
+                RectTransform qcRt = quitCancelGo.GetComponent<RectTransform>();
+                qcRt.anchorMin = new Vector2(0.5f, 0f);
+                qcRt.anchorMax = new Vector2(0.5f, 0f);
+                qcRt.pivot = new Vector2(0.5f, 0f);
+                qcRt.sizeDelta = new Vector2(210f, 48f);
+                qcRt.anchoredPosition = new Vector2(-116f, 24f);
+                Image qcBg = quitCancelGo.AddComponent<Image>();
+                qcBg.sprite = sprites.buttonFill;
+                qcBg.type = Image.Type.Sliced;
+                qcBg.color = ColBtnInactiveFill;
+                Button quitCancelBtn = quitCancelGo.AddComponent<Button>();
+                ConfigureButtonTransition(quitCancelBtn);
+                GameObject qcBdrGo = CreateRect("Border", quitCancelGo.transform);
+                StretchFull(qcBdrGo.GetComponent<RectTransform>());
+                Image qcBdr = qcBdrGo.AddComponent<Image>();
+                qcBdr.sprite = sprites.buttonBorder;
+                qcBdr.type = Image.Type.Sliced;
+                qcBdr.color = ColBtnInactiveBorder;
+                qcBdr.raycastTarget = false;
+                TMP_Text qcLbl = CreateTmpText("Label", quitCancelGo.transform, "キャンセル", fontMedium, 19.5f, TextAlignmentOptions.Center, ColHeaderText);
+                StretchFull(qcLbl.rectTransform);
+
+                // Confirm Quit button (right)
+                GameObject quitConfirmGo = CreateRect("ConfirmQuitButton", quitDialogGo.transform);
+                RectTransform qfRt = quitConfirmGo.GetComponent<RectTransform>();
+                qfRt.anchorMin = new Vector2(0.5f, 0f);
+                qfRt.anchorMax = new Vector2(0.5f, 0f);
+                qfRt.pivot = new Vector2(0.5f, 0f);
+                qfRt.sizeDelta = new Vector2(210f, 48f);
+                qfRt.anchoredPosition = new Vector2(116f, 24f);
+                Image qfBg = quitConfirmGo.AddComponent<Image>();
+                qfBg.sprite = sprites.buttonFill;
+                qfBg.type = Image.Type.Sliced;
+                qfBg.color = ColQuitConfirmFill;
+                Button quitConfirmBtn = quitConfirmGo.AddComponent<Button>();
+                ConfigureButtonTransition(quitConfirmBtn);
+                GameObject qfBdrGo = CreateRect("Border", quitConfirmGo.transform);
+                StretchFull(qfBdrGo.GetComponent<RectTransform>());
+                Image qfBdr = qfBdrGo.AddComponent<Image>();
+                qfBdr.sprite = sprites.buttonBorder;
+                qfBdr.type = Image.Type.Sliced;
+                qfBdr.color = ColQuitConfirmBorder;
+                qfBdr.raycastTarget = false;
+                TMP_Text qfLbl = CreateTmpText("Label", quitConfirmGo.transform, "終了する", fontBold, 19.5f, TextAlignmentOptions.Center, ColHeaderText);
+                StretchFull(qfLbl.rectTransform);
+
+                quitModalOverlayGo.SetActive(false);
+
                 // Bind serialized component references cleanly
                 bpmGauge.EditorBindReferences(dialHubRt, needleRt, bpmValueTxt, bpmUnitTxt, resetBtn, tickLabels);
                 bpmGauge.ConfigureRange(catalog.minBpm, catalog.maxBpm, catalog.defaultBpm, catalog.snapStepBpm, catalog.scrollStepBpm);
 
-                controller.EditorBindReferences(catalog, tabRefs, sceneBtnRefs, motionBtnRefs, bpmGauge, characterAppearance, autoTransition, advancedSettings);
+                controller.EditorBindReferences(
+                    catalog, tabRefs, sceneBtnRefs, motionBtnRefs, bpmGauge,
+                    characterAppearance, autoTransition, advancedSettings,
+                    quitCardRt, quitBtn, quitModalOverlayGo, quitBackdropBtn, quitCancelBtn, quitConfirmBtn);
                 controller.InitializeState();
 
                 inputPlacement.EditorBindReferences(
@@ -1505,14 +1740,50 @@ namespace VRGame.Editor.PipelineTools
                 int tabRowChildCount = tabsRow != null ? tabsRow.childCount : -1;
                 var gripHandleComp = instance.GetComponentInChildren<SettingsMenuGripHandle>(true);
                 bool hasGripHandle = gripHandleComp != null && gripHandleComp.GetComponent<BoxCollider>() != null;
+
+                // Verify top-right detached QuitCard + QuitConfirmModal flow safely via test quit hook
+                bool quitButtonOk = false;
+                if (ctrl.QuitCardRect != null && ctrl.QuitGameButton != null && !ctrl.IsQuitConfirmModalOpen)
+                {
+                    int quitInvokedCount = 0;
+                    ctrl.SetQuitHandlerForTesting(() => quitInvokedCount++);
+                    try
+                    {
+                        Transform pwrTf = ctrl.QuitGameButton.transform.Find("ContentRow/PowerIcon");
+                        Image pwrImg = pwrTf != null ? pwrTf.GetComponent<Image>() : null;
+                        TMP_Text qLbl = ctrl.QuitGameButton.transform.Find("ContentRow/Label")?.GetComponent<TMP_Text>();
+                        bool geomOk =
+                            Mathf.Approximately(ctrl.QuitCardRect.anchorMin.x, 1f) &&
+                            Mathf.Approximately(ctrl.QuitCardRect.anchorMin.y, 1f) &&
+                            ctrl.QuitCardRect.anchoredPosition.x >= 16f &&
+                            Mathf.Abs(ctrl.QuitCardRect.anchoredPosition.y) <= 1f &&
+                            pwrImg != null && pwrImg.sprite != null &&
+                            qLbl != null && string.Equals(qLbl.text, "ゲーム終了", StringComparison.Ordinal);
+
+                        ctrl.RequestQuitGame();
+                        bool modalOpenOk = ctrl.IsQuitConfirmModalOpen && quitInvokedCount == 0;
+                        ctrl.CancelQuitGame();
+                        bool modalCancelOk = !ctrl.IsQuitConfirmModalOpen && quitInvokedCount == 0;
+                        ctrl.RequestQuitGame();
+                        ctrl.ConfirmQuitGame();
+                        bool modalConfirmOk = !ctrl.IsQuitConfirmModalOpen && quitInvokedCount == 1;
+
+                        quitButtonOk = geomOk && modalOpenOk && modalCancelOk && modalConfirmOk;
+                    }
+                    finally
+                    {
+                        ctrl.SetQuitHandlerForTesting(null);
+                    }
+                }
+
                 bool charTabOk = VerifyCharacterTabOnPrefab(instance);
                 bool autoTabOk = VerifyAutoTransitionTabOnPrefab(instance);
                 bool advTabOk = VerifyAdvancedSettingsTabOnPrefab(instance);
-                bool layoutOk = tabRowChildCount == 4 && hasGripHandle && charTabOk && autoTabOk && advTabOk;
+                bool layoutOk = tabRowChildCount == 4 && hasGripHandle && quitButtonOk && charTabOk && autoTabOk && advTabOk;
                 bool allOk = tabsOk && scenesOk && bpmOk && fontsOk && raycastersOk && layoutOk;
 
                 Debug.Log(
-                    $"SETTINGS_UI_DIAG: VERIFY allOk={allOk} tabsOk={tabsOk} autoTabOk={autoTabOk} charTabOk={charTabOk} advTabOk={advTabOk} tabRowChildren={tabRowChildCount} hasGripHandle={hasGripHandle} scenesOk={scenesOk} " +
+                    $"SETTINGS_UI_DIAG: VERIFY allOk={allOk} tabsOk={tabsOk} autoTabOk={autoTabOk} charTabOk={charTabOk} advTabOk={advTabOk} quitButtonOk={quitButtonOk} tabRowChildren={tabRowChildCount} hasGripHandle={hasGripHandle} scenesOk={scenesOk} " +
                     $"sceneMotionCounts=[{string.Join(",", actualCounts)}] totalStates={catalog.GetTotalMotionCount()} " +
                     $"bpmSpeeds=(0->{speedAt0:F2},120->{speedAt120:F2},clamp240->{clampedMaxBpm:F0}BPM/{speedAt140:F2}x,reset->{bpmAfterReset:F0}BPM/{speedAfterReset:F2}x) " +
                     $"fontsOk={fontsOk} raycasters=(VR:{hasTrackedRaycaster},PC:{hasGraphicRaycaster})");
@@ -1523,6 +1794,7 @@ namespace VRGame.Editor.PipelineTools
                     $"\"prefabPath\":\"{EscapeJson(prefabPath)}\"," +
                     $"\"tabCount\":{tabRowChildCount}," +
                     $"\"hasGripHandle\":{(hasGripHandle ? "true" : "false")}," +
+                    $"\"hasQuitButton\":{(quitButtonOk ? "true" : "false")}," +
                     $"\"sceneCount\":{catalog.scenes.Length}," +
                     $"\"totalMotionStates\":{catalog.GetTotalMotionCount()}," +
                     $"\"sceneMotionCounts\":[{string.Join(",", actualCounts)}]," +
