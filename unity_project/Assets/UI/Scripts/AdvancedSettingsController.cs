@@ -1189,6 +1189,7 @@ namespace VRGame.UI
             if (_appearanceEventsBound) return;
             CharacterAppearanceController app = menuController != null ? menuController.CharacterAppearance : GetComponent<CharacterAppearanceController>();
             if (app == null) return;
+            app.OnOutfitPresetChanged += HandleCharacterAppearanceMutated;
             app.OnHairPresetChanged += HandleCharacterAppearanceMutated;
             app.OnBodyVariantChanged += HandleBodyVariantMutated;
             _appearanceEventsBound = true;
@@ -1200,6 +1201,7 @@ namespace VRGame.UI
             CharacterAppearanceController app = menuController != null ? menuController.CharacterAppearance : GetComponent<CharacterAppearanceController>();
             if (app != null)
             {
+                app.OnOutfitPresetChanged -= HandleCharacterAppearanceMutated;
                 app.OnHairPresetChanged -= HandleCharacterAppearanceMutated;
                 app.OnBodyVariantChanged -= HandleBodyVariantMutated;
             }

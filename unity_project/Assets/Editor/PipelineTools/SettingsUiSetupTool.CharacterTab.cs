@@ -17,33 +17,42 @@ namespace VRGame.Editor.PipelineTools
 {
     public static partial class SettingsUiSetupTool
     {
-        // Row 1: Persistent character traits (Ears / Horns / Tail) placed first so they stay accessible across future outfits
+        // Row 1: Persistent character traits (Ears / Horns / Tails) — shared across all outfits
         private static readonly (string id, string label, float width)[] OutfitRow1Specs =
         {
-            ("ear_human",  "人耳",     64f),
-            ("ear_cow",    "牛耳",     64f),
-            ("ear_elf",    "エルフ耳", 84f),
-            ("horn_small", "角(小)",   70f),
-            ("horn_big",   "角(大)",   70f),
-            ("cowtail",    "尻尾",     66f)
+            ("ear_human",  "人耳",     58f),
+            ("ear_cow",    "牛耳",     58f),
+            ("ear_elf",    "エルフ耳", 80f),
+            ("ear_cat",    "猫耳",     58f),
+            ("horn_small", "角(小)",   68f),
+            ("horn_big",   "角(大)",   68f),
+            ("cowtail",    "牛尻尾",   70f),
+            ("cattail",    "猫尻尾",   70f)
         };
 
         private static readonly (string id, string label, float width)[] OutfitRow2Specs =
         {
-            ("tops",   "トップス",   86f),
-            ("skirt",  "スカート",   86f),
-            ("inner",  "インナー",   84f),
-            ("socks",  "ソックス",   84f),
-            ("shoes",  "シューズ",   84f),
-            ("ribbon", "リボン",     76f),
-            ("choker", "チョーカー", 96f)
+            ("bolero", "ボレロ",   76f),
+            ("tops",   "トップス", 84f),
+            ("apron",  "エプロン", 84f),
+            ("skirt",  "スカート", 84f),
+            ("inner",  "インナー", 84f),
+            ("socks",  "ソックス", 84f)
         };
 
         private static readonly (string id, string label, float width)[] OutfitRow3Specs =
         {
-            ("cuffs",   "カフス",   72f),
-            ("belt",    "ベルト",   72f),
-            ("hairpin", "ヘアピン", 86f)
+            ("shoes",   "シューズ",   84f),
+            ("ribbon",  "リボン",     74f),
+            ("choker",  "チョーカー", 94f),
+            ("cuffs",   "カフス",     72f),
+            ("belt",    "ベルト",     72f),
+            ("hairpin", "ヘアピン",   84f)
+        };
+
+        private static readonly (string id, string label, float width)[] OutfitRow4Specs =
+        {
+            ("glasses", "メガネ", 76f)
         };
 
         private static readonly (string id, string label, float width)[] HairRow1Specs =
@@ -196,7 +205,7 @@ namespace VRGame.Editor.PipelineTools
             scrollContentRt.anchorMin = new Vector2(0f, 1f);
             scrollContentRt.anchorMax = new Vector2(1f, 1f);
             scrollContentRt.pivot = new Vector2(0.5f, 1f);
-            scrollContentRt.sizeDelta = new Vector2(0f, 534f);
+            scrollContentRt.sizeDelta = new Vector2(0f, 574f);
             scrollContentRt.anchoredPosition = Vector2.zero;
 
             // Slim vertical scrollbar track along x = 612..618 matching mockup divider/scrollbar
@@ -231,18 +240,19 @@ namespace VRGame.Editor.PipelineTools
             scrollRect.verticalScrollbar = vScrollbar;
             scrollRect.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.Permanent;
 
-            // --- 1) 衣装 Section (Top of Left Column, 3 chip rows for outfit + exclusive horn/ear options) ---
+            // --- 1) 衣装 Section (Top of Left Column, up to 4 chip rows for traits + outfit parts) ---
             BuildPresetAndPartsSection(
                 parent: scrollContentGo.transform,
                 sectionName: "OutfitSection",
                 headerTitle: "衣装",
                 partsLabel: "衣装パーツ",
                 topY: -2f,
-                populatedPresetLabels: new[] { "デフォルト" },
+                populatedPresetLabels: DefaultPopulatedOutfitPresetLabels,
                 totalPresetSlots: 8,
                 row1ChipSpecs: OutfitRow1Specs,
                 row2ChipSpecs: OutfitRow2Specs,
                 row3ChipSpecs: OutfitRow3Specs,
+                row4ChipSpecs: OutfitRow4Specs,
                 fontBold: fontBold,
                 fontMedium: fontMedium,
                 sprites: sprites,
@@ -250,7 +260,8 @@ namespace VRGame.Editor.PipelineTools
                 out var outfitChips,
                 out var outfitRow1Rt,
                 out var outfitRow2Rt,
-                out var outfitRow3Rt);
+                out var outfitRow3Rt,
+                out var outfitRow4Rt);
 
             // --- 2) 髪型 Section (Below 衣装 in Left Column) ---
             BuildPresetAndPartsSection(
@@ -258,12 +269,13 @@ namespace VRGame.Editor.PipelineTools
                 sectionName: "HairstyleSection",
                 headerTitle: "髪型",
                 partsLabel: "髪型パーツ",
-                topY: -290f,
+                topY: -330f,
                 populatedPresetLabels: DefaultPopulatedHairPresetLabels,
                 totalPresetSlots: 8,
                 row1ChipSpecs: HairRow1Specs,
                 row2ChipSpecs: HairRow2Specs,
                 row3ChipSpecs: null,
+                row4ChipSpecs: null,
                 fontBold: fontBold,
                 fontMedium: fontMedium,
                 sprites: sprites,
@@ -271,6 +283,7 @@ namespace VRGame.Editor.PipelineTools
                 out var hairChips,
                 out var hairRow1Rt,
                 out var hairRow2Rt,
+                out _,
                 out _);
 
             // =========================================================================
@@ -545,7 +558,8 @@ namespace VRGame.Editor.PipelineTools
                 irisMask: eyeMaskTex,
                 defaultEyeRgb: defaultEyeRgb,
                 defaultEyeHsv: defaultEyeHsv,
-                outfitRow3: outfitRow3Rt);
+                outfitRow3: outfitRow3Rt,
+                outfitRow4: outfitRow4Rt);
             appearanceCtrl.InitializeState();
 
             return page;
@@ -620,6 +634,7 @@ namespace VRGame.Editor.PipelineTools
             (string id, string label, float width)[] row1ChipSpecs,
             (string id, string label, float width)[] row2ChipSpecs,
             (string id, string label, float width)[] row3ChipSpecs,
+            (string id, string label, float width)[] row4ChipSpecs,
             TMP_FontAsset fontBold,
             TMP_FontAsset fontMedium,
             UiSprites sprites,
@@ -627,15 +642,18 @@ namespace VRGame.Editor.PipelineTools
             out CharacterAppearanceController.PartChipRefs[] chipRefs,
             out RectTransform row1Rt,
             out RectTransform row2Rt,
-            out RectTransform row3Rt)
+            out RectTransform row3Rt,
+            out RectTransform row4Rt)
         {
             bool hasRow3 = row3ChipSpecs != null && row3ChipSpecs.Length > 0;
+            bool hasRow4 = row4ChipSpecs != null && row4ChipSpecs.Length > 0;
+            int rowCount = hasRow4 ? 4 : (hasRow3 ? 3 : 2);
             GameObject secGo = CreateRect(sectionName, parent);
             RectTransform secRt = secGo.GetComponent<RectTransform>();
             secRt.anchorMin = new Vector2(0f, 1f);
             secRt.anchorMax = new Vector2(1f, 1f);
             secRt.pivot = new Vector2(0f, 1f);
-            secRt.sizeDelta = new Vector2(0f, hasRow3 ? 270f : 232f);
+            secRt.sizeDelta = new Vector2(0f, rowCount == 4 ? 308f : (rowCount == 3 ? 270f : 232f));
             secRt.anchoredPosition = new Vector2(0f, topY);
 
             TMP_Text hdr = CreateTmpText("Title", secGo.transform, headerTitle, fontBold, 23f, TextAlignmentOptions.MidlineLeft, ColHeaderText);
@@ -712,7 +730,7 @@ namespace VRGame.Editor.PipelineTools
             partsAreaRt.anchorMin = new Vector2(0f, 1f);
             partsAreaRt.anchorMax = new Vector2(1f, 1f);
             partsAreaRt.pivot = new Vector2(0f, 1f);
-            partsAreaRt.sizeDelta = new Vector2(0f, hasRow3 ? 112f : 74f);
+            partsAreaRt.sizeDelta = new Vector2(0f, rowCount == 4 ? 150f : (rowCount == 3 ? 112f : 74f));
             partsAreaRt.anchoredPosition = new Vector2(0f, -150f);
 
             TMP_Text partsLbl = CreateTmpText("PartsLabel", partsAreaGo.transform, partsLabel, fontMedium, 15.5f, TextAlignmentOptions.MidlineLeft, ColSubtleText);
@@ -724,10 +742,11 @@ namespace VRGame.Editor.PipelineTools
             pLblRt.anchoredPosition = new Vector2(2f, 0f);
 
             var chipsList = new List<CharacterAppearanceController.PartChipRefs>(
-                row1ChipSpecs.Length + row2ChipSpecs.Length + (hasRow3 ? row3ChipSpecs.Length : 0));
+                row1ChipSpecs.Length + row2ChipSpecs.Length + (hasRow3 ? row3ChipSpecs.Length : 0) + (hasRow4 ? row4ChipSpecs.Length : 0));
             row1Rt = BuildPartChipRow(partsAreaGo.transform, "ChipRow_1", 0f, row1ChipSpecs, fontMedium, sprites, chipsList);
             row2Rt = BuildPartChipRow(partsAreaGo.transform, "ChipRow_2", -38f, row2ChipSpecs, fontMedium, sprites, chipsList);
             row3Rt = hasRow3 ? BuildPartChipRow(partsAreaGo.transform, "ChipRow_3", -76f, row3ChipSpecs, fontMedium, sprites, chipsList) : null;
+            row4Rt = hasRow4 ? BuildPartChipRow(partsAreaGo.transform, "ChipRow_4", -114f, row4ChipSpecs, fontMedium, sprites, chipsList) : null;
             chipRefs = chipsList.ToArray();
         }
 
@@ -1322,8 +1341,8 @@ namespace VRGame.Editor.PipelineTools
             string[] expectedActiveChips =
             {
                 "Chip_inner", "Chip_socks", "Chip_shoes", "Chip_ribbon", "Chip_choker", "Chip_cuffs", "Chip_belt",
-                "Chip_hairpin", "Chip_cowtail", "Chip_horn_small", "Chip_horn_big",
-                "Chip_ear_human", "Chip_ear_cow", "Chip_ear_elf",
+                "Chip_hairpin", "Chip_cowtail", "Chip_cattail", "Chip_horn_small", "Chip_horn_big",
+                "Chip_ear_human", "Chip_ear_cow", "Chip_ear_elf", "Chip_ear_cat",
                 "Chip_bangs", "Chip_side", "Chip_wisp", "Chip_tail", "Chip_ornament"
             };
             bool equippedVisibleOk = true;
@@ -1336,7 +1355,7 @@ namespace VRGame.Editor.PipelineTools
             Transform chipHairpinInOutfit = outfitSecT != null ? FindDescendantByName(outfitSecT, "Chip_hairpin") : null;
             Transform legacyAccChip = FindDescendantByName(menuCtrl.transform, "Chip_accessory");
             Transform outfitRow1T = outfitSecT != null ? FindDescendantByName(outfitSecT, "ChipRow_1") : null;
-            string[] expectedRow1Order = { "Chip_ear_human", "Chip_ear_cow", "Chip_ear_elf", "Chip_horn_small", "Chip_horn_big", "Chip_cowtail" };
+            string[] expectedRow1Order = { "Chip_ear_human", "Chip_ear_cow", "Chip_ear_elf", "Chip_ear_cat", "Chip_horn_small", "Chip_horn_big" };
             bool traitRow1OrderOk = outfitRow1T != null && outfitRow1T.childCount == expectedRow1Order.Length;
             if (traitRow1OrderOk)
             {
