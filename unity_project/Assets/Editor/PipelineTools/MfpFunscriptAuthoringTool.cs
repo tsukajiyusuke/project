@@ -213,7 +213,7 @@ namespace VRGame.Editor.PipelineTools
                     Axes = new List<AxisRangeSpec>
                     {
                         new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 0f, PeakPos = 100f },
-                        new AxisRangeSpec { Axis = MfpAxis.R2, StartPos = 85f, PeakPos = 85f, IsConstant = true }
+                        new AxisRangeSpec { Axis = MfpAxis.R2, StartPos = 15f, PeakPos = 15f, IsConstant = true }
                     }
                 },
                 new PackAuthoringSpec
@@ -224,7 +224,7 @@ namespace VRGame.Editor.PipelineTools
                     Axes = new List<AxisRangeSpec>
                     {
                         new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 0f, PeakPos = 80f },
-                        new AxisRangeSpec { Axis = MfpAxis.R2, StartPos = 85f, PeakPos = 85f, IsConstant = true }
+                        new AxisRangeSpec { Axis = MfpAxis.R2, StartPos = 15f, PeakPos = 15f, IsConstant = true }
                     }
                 },
                 new PackAuthoringSpec
@@ -236,7 +236,7 @@ namespace VRGame.Editor.PipelineTools
                     {
                         new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 0f, PeakPos = 100f },
                         new AxisRangeSpec { Axis = MfpAxis.R0, StartPos = 50f, PeakPos = 100f },
-                        new AxisRangeSpec { Axis = MfpAxis.R2, StartPos = 85f, PeakPos = 85f, IsConstant = true }
+                        new AxisRangeSpec { Axis = MfpAxis.R2, StartPos = 15f, PeakPos = 15f, IsConstant = true }
                     }
                 },
                 new PackAuthoringSpec
@@ -247,16 +247,17 @@ namespace VRGame.Editor.PipelineTools
                     Axes = new List<AxisRangeSpec>
                     {
                         new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 0f, PeakPos = 100f },
-                        new AxisRangeSpec { Axis = MfpAxis.R2, StartPos = 85f, PeakPos = 85f, IsConstant = true }
+                        new AxisRangeSpec { Axis = MfpAxis.R2, StartPos = 15f, PeakPos = 15f, IsConstant = true }
                     }
                 },
 
                 // --- 膝立ち B (Scene 1: Scene_Kneel_NSeries, M1..M2) ---
+                // Uses real 3D plugAlong (Kneel02PartnerController 51.8mm plug thrust; InvertSignal=true so pulled-out=0%, deepest=100%)
                 new PackAuthoringSpec
                 {
                     SceneIndex = 1, MotionSlot = 0,
                     OutputFileName = "PZ1_Kneel_007_Socket_RightBreastGrab_FunscriptPack.asset",
-                    SignalSource = "breastDiffZ", InvertSignal = true, KeyframeMode = "extrema",
+                    SignalSource = "plugAlong", InvertSignal = true, KeyframeMode = "extrema",
                     Axes = new List<AxisRangeSpec>
                     {
                         new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 0f, PeakPos = 100f },
@@ -267,7 +268,7 @@ namespace VRGame.Editor.PipelineTools
                 {
                     SceneIndex = 1, MotionSlot = 1,
                     OutputFileName = "PZ1_Kneel_008_Socket_LeftBreastGrab_FunscriptPack.asset",
-                    SignalSource = "breastDiffZ", InvertSignal = false, KeyframeMode = "extrema",
+                    SignalSource = "plugAlong", InvertSignal = true, KeyframeMode = "extrema",
                     Axes = new List<AxisRangeSpec>
                     {
                         new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 0f, PeakPos = 100f },
@@ -309,14 +310,29 @@ namespace VRGame.Editor.PipelineTools
             try
             {
                 var all = GetRemaining17MotionSpecs();
-                var targetFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                string targetsArg = GetArg("-targets", string.Empty);
+                bool wireScene = ParseBoolArg("-wireScene", true);
+                HashSet<string> targetFiles;
+                if (!string.IsNullOrWhiteSpace(targetsArg))
                 {
-                    "PZ1_Kneel_007_Socket_RightBreastGrab_FunscriptPack.asset",
-                    "PZ1_Kneel_008_Socket_LeftBreastGrab_FunscriptPack.asset",
-                    "PZ1_Supine_001_Alt01_FunscriptPack.asset",
-                    "PZ1_Supine_002_Motion03_FunscriptPack.asset",
-                    "PZ1_Supine_003_PartnerGrabThrust_FunscriptPack.asset"
-                };
+                    targetFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (string raw in targetsArg.Split(new[] { ';', ',' }, StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        string trimmed = raw.Trim();
+                        if (!string.IsNullOrEmpty(trimmed)) targetFiles.Add(trimmed);
+                    }
+                }
+                else
+                {
+                    targetFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                    {
+                        "PZ1_Kneel_007_Socket_RightBreastGrab_FunscriptPack.asset",
+                        "PZ1_Kneel_008_Socket_LeftBreastGrab_FunscriptPack.asset",
+                        "PZ1_Supine_001_Alt01_FunscriptPack.asset",
+                        "PZ1_Supine_002_Motion03_FunscriptPack.asset",
+                        "PZ1_Supine_003_PartnerGrabThrust_FunscriptPack.asset"
+                    };
+                }
                 int rebuilt = 0;
                 for (int i = 0; i < all.Count; i++)
                 {
@@ -336,20 +352,24 @@ namespace VRGame.Editor.PipelineTools
                     rebuilt++;
                 }
 
-                Scene cleanScene = EditorSceneManager.OpenScene(DefaultPlayableScenePath, OpenSceneMode.Single);
-                var cleanMenu = UnityEngine.Object.FindFirstObjectByType<SettingsMenuController>(FindObjectsInactive.Include);
-                if (cleanMenu == null || cleanMenu.TargetAnimator == null)
-                    throw new InvalidOperationException("SettingsMenuController/TargetAnimator missing when wiring.");
+                int mappedStates = 21;
+                if (wireScene)
+                {
+                    Scene cleanScene = EditorSceneManager.OpenScene(DefaultPlayableScenePath, OpenSceneMode.Single);
+                    var cleanMenu = UnityEngine.Object.FindFirstObjectByType<SettingsMenuController>(FindObjectsInactive.Include);
+                    if (cleanMenu == null || cleanMenu.TargetAnimator == null)
+                        throw new InvalidOperationException("SettingsMenuController/TargetAnimator missing when wiring.");
 
-                int mappedStates = ConfigureAndWireMfpBridgeInActiveScene(cleanMenu.TargetAnimator, DefaultFunscriptFolder);
-                EditorSceneManager.MarkSceneDirty(cleanScene);
-                if (!EditorSceneManager.SaveScene(cleanScene, DefaultPlayableScenePath))
-                    throw new IOException($"Failed to save wired scene '{DefaultPlayableScenePath}'.");
+                    mappedStates = ConfigureAndWireMfpBridgeInActiveScene(cleanMenu.TargetAnimator, DefaultFunscriptFolder);
+                    EditorSceneManager.MarkSceneDirty(cleanScene);
+                    if (!EditorSceneManager.SaveScene(cleanScene, DefaultPlayableScenePath))
+                        throw new IOException($"Failed to save wired scene '{DefaultPlayableScenePath}'.");
+                }
 
                 string[] leaked = Directory.GetFiles(Application.dataPath, "*.funscript", SearchOption.AllDirectories);
-                bool ok = rebuilt == 5 && mappedStates == 21 && leaked.Length == 0;
-                Debug.Log($"MFP_FIVE_REBUILD: ok={ok} rebuilt={rebuilt} mappedStates={mappedStates}/21 zeroLeaks={leaked.Length == 0}");
-                Debug.Log($"RESULT_JSON:{{\"ok\":{(ok ? "true" : "false")},\"rebuilt\":{rebuilt},\"mappedStates\":{mappedStates},\"zeroLeaks\":{(leaked.Length == 0 ? "true" : "false")}}}");
+                bool ok = rebuilt == targetFiles.Count && mappedStates == 21 && leaked.Length == 0;
+                Debug.Log($"MFP_FIVE_REBUILD: ok={ok} rebuilt={rebuilt}/{targetFiles.Count} wireScene={wireScene} mappedStates={mappedStates}/21 zeroLeaks={leaked.Length == 0}");
+                Debug.Log($"RESULT_JSON:{{\"ok\":{(ok ? "true" : "false")},\"rebuilt\":{rebuilt},\"expected\":{targetFiles.Count},\"mappedStates\":{mappedStates},\"zeroLeaks\":{(leaked.Length == 0 ? "true" : "false")}}}");
                 if (!ok) EditorApplication.Exit(1);
             }
             catch (Exception ex)
@@ -560,6 +580,10 @@ namespace VRGame.Editor.PipelineTools
             MfpAnimationBridge bridge = rigGo.GetComponent<MfpAnimationBridge>();
             if (bridge == null)
                 bridge = rigGo.AddComponent<MfpAnimationBridge>();
+
+            IntifaceButtplugClient intifaceClient = rigGo.GetComponent<IntifaceButtplugClient>();
+            if (intifaceClient == null)
+                intifaceClient = rigGo.AddComponent<IntifaceButtplugClient>();
 
             // Configure WebSocket Server defaults (ws://127.0.0.1:8080/ofs — always listening in PlayMode!)
             var wsSo = new SerializedObject(wsServer);
@@ -1554,14 +1578,27 @@ namespace VRGame.Editor.PipelineTools
         {
             try
             {
-                // 1) Dump every decrypted Funscript currently stored in all 4 production packs
-                string[] packPaths =
-                {
-                    DefaultFunscriptFolder + "/PZ1_Seiza_001_FunscriptPack.asset",
-                    DefaultFunscriptFolder + "/PZ1_Seiza_002_FunscriptPack.asset",
-                    DefaultFunscriptFolder + "/PZ1_AllFours_001_Grind_FunscriptPack.asset",
-                    DefaultFunscriptFolder + "/PZ1_AllFours_002_Twist_FunscriptPack.asset"
-                };
+                string preset = GetArg("-preset", "default");
+                bool isKneelB = string.Equals(preset, "kneelB", StringComparison.OrdinalIgnoreCase);
+
+                // 1) Dump every decrypted Funscript currently stored in target production packs
+                string[] packPaths = isKneelB
+                    ? new[]
+                    {
+                        DefaultFunscriptFolder + "/PZ1_Kneel_003_FunscriptPack.asset",
+                        DefaultFunscriptFolder + "/PZ1_Kneel_004_FunscriptPack.asset",
+                        DefaultFunscriptFolder + "/PZ1_Kneel_005_Alt03_FunscriptPack.asset",
+                        DefaultFunscriptFolder + "/PZ1_Kneel_006_Hasami_ArmSqueeze_FunscriptPack.asset",
+                        DefaultFunscriptFolder + "/PZ1_Kneel_007_Socket_RightBreastGrab_FunscriptPack.asset",
+                        DefaultFunscriptFolder + "/PZ1_Kneel_008_Socket_LeftBreastGrab_FunscriptPack.asset"
+                    }
+                    : new[]
+                    {
+                        DefaultFunscriptFolder + "/PZ1_Seiza_001_FunscriptPack.asset",
+                        DefaultFunscriptFolder + "/PZ1_Seiza_002_FunscriptPack.asset",
+                        DefaultFunscriptFolder + "/PZ1_AllFours_001_Grind_FunscriptPack.asset",
+                        DefaultFunscriptFolder + "/PZ1_AllFours_002_Twist_FunscriptPack.asset"
+                    };
                 for (int pi = 0; pi < packPaths.Length; pi++)
                 {
                     var pk = AssetDatabase.LoadAssetAtPath<EncryptedFunscriptPack>(packPaths[pi]);
@@ -1571,14 +1608,20 @@ namespace VRGame.Editor.PipelineTools
                         Debug.Log($"MFP_DIAG_PACK: {pk.MediaId} dur={pk.DurationSec:F3}s {kv.Key} => {kv.Value}");
                 }
 
-                // 2) Sample actual live 3D chest/breast + camera-relative trajectory for each of the 4 motions
-                var targets = new[]
-                {
-                    (sceneIdx: 2, slot: 0, label: "Lap_M1"),
-                    (sceneIdx: 2, slot: 1, label: "Lap_M2"),
-                    (sceneIdx: 3, slot: 0, label: "AllFours_M1"),
-                    (sceneIdx: 3, slot: 1, label: "AllFours_M2")
-                };
+                // 2) Sample actual live 3D chest/breast + plug trajectory for each target motion
+                var targets = isKneelB
+                    ? new[]
+                    {
+                        (sceneIdx: 1, slot: 0, label: "KneelB_M1_007"),
+                        (sceneIdx: 1, slot: 1, label: "KneelB_M2_008")
+                    }
+                    : new[]
+                    {
+                        (sceneIdx: 2, slot: 0, label: "Lap_M1"),
+                        (sceneIdx: 2, slot: 1, label: "Lap_M2"),
+                        (sceneIdx: 3, slot: 0, label: "AllFours_M1"),
+                        (sceneIdx: 3, slot: 1, label: "AllFours_M2")
+                    };
 
                 foreach (var tgt in targets)
                 {
@@ -1589,6 +1632,8 @@ namespace VRGame.Editor.PipelineTools
                     GameObject charGo = anim.gameObject;
                     var seizaCtrl = charGo.GetComponent<SeizaSupinePartnerController>();
                     var forearmCtrl = charGo.GetComponent<ForearmLegGrabPartnerController>();
+                    var kneelCtrl = charGo.GetComponent<KneelUprightPartnerController>();
+                    var kneel02Ctrl = charGo.GetComponent<Kneel02PartnerController>();
                     var allFoursCtrl = charGo.GetComponent<AllFoursUpperBodyPostureController>();
                     var handRig = charGo.GetComponent<SelfHandBreastRigController>();
                     var softBody = charGo.GetComponent<SoftBodyBreastController>();
@@ -1615,10 +1660,12 @@ namespace VRGame.Editor.PipelineTools
                         anim.Update(dt);
                         if (seizaCtrl != null && seizaCtrl.enabled && seizaCtrl.SeizaPartnerActive) seizaCtrl.StepPreSoftBody(dt);
                         if (forearmCtrl != null && forearmCtrl.enabled && forearmCtrl.ForearmLegGrabActive) forearmCtrl.StepPreSoftBody();
+                        if (kneelCtrl != null && kneelCtrl.enabled && kneelCtrl.KneelPartnerActive) kneelCtrl.StepPreSoftBody(dt);
                         if (allFoursCtrl != null && allFoursCtrl.enabled && allFoursCtrl.allFoursActive) allFoursCtrl.StepAllFoursPosture();
                         if (handRig != null) handRig.StepHandFit(dt);
                         for (int si = 0; si < springBones.Length; si++) if (springBones[si] != null && springBones[si].enabled) springBones[si].ManualUpdate(dt);
                         if (softBody != null) softBody.StepSoftBody(dt);
+                        if (kneel02Ctrl != null && kneel02Ctrl.enabled && kneel02Ctrl.Kneel02PartnerActive) kneel02Ctrl.StepPostSoftBody();
                         if (gpz != null) gpz.ApplyGPZContactsToRenderer();
                     }
 
@@ -1629,8 +1676,8 @@ namespace VRGame.Editor.PipelineTools
                     Vector3 camPos = cam != null ? cam.transform.position : Vector3.zero;
                     Vector3 camFwd = cam != null ? cam.transform.forward : Vector3.forward;
                     Vector3 camRight = cam != null ? cam.transform.right : Vector3.right;
-                    Vector3 plugBase = gpz != null && gpz.worldPlugTransform != null ? gpz.worldPlugTransform.position : Vector3.zero;
-                    Vector3 plugFwd = gpz != null && gpz.worldPlugTransform != null ? gpz.worldPlugTransform.forward : Vector3.up;
+                    Vector3 plugBase0 = gpz != null && gpz.worldPlugTransform != null ? gpz.worldPlugTransform.position : Vector3.zero;
+                    Vector3 plugFwd0 = gpz != null && gpz.worldPlugTransform != null ? gpz.worldPlugTransform.forward : Vector3.up;
 
                     AnimatorStateInfo st = anim.GetCurrentAnimatorStateInfo(0);
                     var clips = anim.GetCurrentAnimatorClipInfo(0);
@@ -1638,10 +1685,10 @@ namespace VRGame.Editor.PipelineTools
                     float dur = clips[0].clip.length;
                     int cycles = menuCtrl.ResolveCyclesInCurrentClip(tgt.sceneIdx, tgt.slot);
 
-                    Debug.Log($"MFP_DIAG_CAM[{tgt.label}]: clip={clipName} dur={dur:F3}s cycles={cycles} charFwd={charGo.transform.forward} camPos={camPos} camFwd={camFwd} camRight={camRight} plugBase={plugBase} plugFwd={plugFwd}");
+                    Debug.Log($"MFP_DIAG_CAM[{tgt.label}]: clip={clipName} dur={dur:F3}s cycles={cycles} charFwd={charGo.transform.forward} camPos={camPos} camFwd={camFwd} camRight={camRight} plugBase={plugBase0} plugFwd={plugFwd0}");
 
                     anim.Play(st.fullPathHash, 0, 0f); StepAll(0f);
-                    int steps = 24;
+                    int steps = isKneelB ? 32 : 24;
                     float dtLoop = dur / steps;
                     for (int i = 0; i < steps; i++) StepAll(dtLoop);
                     anim.Play(st.fullPathHash, 0, 0f); StepAll(0f);
@@ -1651,15 +1698,19 @@ namespace VRGame.Editor.PipelineTools
                         if (i > 0) StepAll(dtLoop);
                         Vector3 rootMid = 0.5f * (softBody.breastLeft.position + softBody.breastRight.position);
                         Vector3 tipMid = 0.5f * (softBody.breastTipLeft.position + softBody.breastTipRight.position);
+                        Vector3 plugBase = gpz != null && gpz.worldPlugTransform != null ? gpz.worldPlugTransform.position : Vector3.zero;
+                        Vector3 plugFwd = gpz != null && gpz.worldPlugTransform != null ? gpz.worldPlugTransform.forward : Vector3.up;
                         float distCamRoot = Vector3.Dot(rootMid - camPos, camFwd);
                         float rightCamRoot = Vector3.Dot(rootMid - camPos, camRight);
                         float rightCamTip = Vector3.Dot(tipMid - camPos, camRight);
                         float plugAlongRoot = Vector3.Dot(rootMid - plugBase, plugFwd);
+                        float bDiffZ = softBody.breastLeft.position.z - softBody.breastRight.position.z;
                         Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                            "MFP_DIAG_TRAJ[{0}]: i={1:D2} t={2:F3}s norm={3:F3} rootXYZ=({4:F4},{5:F4},{6:F4}) tipX={7:F4} distCam={8:F4} camRightRoot={9:F4} camRightTip={10:F4} plugAlong={11:F4}",
+                            "MFP_DIAG_TRAJ[{0}]: i={1:D2} t={2:F3}s norm={3:F3} rootXYZ=({4:F4},{5:F4},{6:F4}) plugBaseXYZ=({7:F4},{8:F4},{9:F4}) plugAlong={10:F4} bDiffZ={11:F4} distCam={12:F4}",
                             tgt.label, i, i * dtLoop, i / (float)steps,
-                            rootMid.x, rootMid.y, rootMid.z, tipMid.x,
-                            distCamRoot, rightCamRoot, rightCamTip, plugAlongRoot));
+                            rootMid.x, rootMid.y, rootMid.z,
+                            plugBase.x, plugBase.y, plugBase.z,
+                            plugAlongRoot, bDiffZ, distCamRoot));
                     }
                 }
 

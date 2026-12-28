@@ -36,6 +36,10 @@ namespace VRGame.UI
         public const int DefaultMainVolume = 80;
         public const int DefaultVoiceVolume = 100;
         public const int DefaultSeVolume = 70;
+        public const float VoiceIntervalMinLimitSec = 10f;
+        public const float VoiceIntervalMaxLimitSec = 120f;
+        public const float DefaultVoiceIntervalMinSec = 20f;
+        public const float DefaultVoiceIntervalMaxSec = 80f;
         public const int DefaultDeviceDelayMs = 0;
 
         private const string DefaultSaveFileName = "milltina_settings_saves_v1.json";
@@ -96,21 +100,27 @@ namespace VRGame.UI
             // Tab 2
             public CharacterAppearanceController.CharacterAppearanceSaveSnapshot character;
 
-            // Tab 3
+            // Tab 3 (per-slot saveable items ONLY: 視線追従 / ボイスの間隔 / 明るさ)
             public bool eyeGazeEnabled = DefaultEyeGazeEnabled;
             public int brightnessLevel = DefaultBrightnessLevel;
-            public int shaderQualityIndex = DefaultShaderQualityIndex;
+            public float voiceIntervalMinSec = DefaultVoiceIntervalMinSec;
+            public float voiceIntervalMaxSec = DefaultVoiceIntervalMaxSec;
+        }
+
+        [Serializable]
+        public class GlobalSettingsRecord
+        {
+            public bool hasData;
             public int mainVolumePercent = DefaultMainVolume;
             public int voiceVolumePercent = DefaultVoiceVolume;
             public int seVolumePercent = DefaultSeVolume;
-            public bool deviceConnected;
-            public bool deviceRunning;
-            public int deviceDelayMs = DefaultDeviceDelayMs;
+            public int shaderQualityIndex = DefaultShaderQualityIndex;
         }
 
         [Serializable]
         private class SaveFileContainer
         {
+            public GlobalSettingsRecord globalSettings = new GlobalSettingsRecord();
             public SavedSlotRecord[] slots = new SavedSlotRecord[SaveSlotCount];
         }
 
@@ -123,6 +133,7 @@ namespace VRGame.UI
         [SerializeField] private RectTransform gazeSectionRect;
         [SerializeField] private RectTransform brightnessSectionRect;
         [SerializeField] private RectTransform volumeSectionRect;
+        [SerializeField] private RectTransform voiceIntervalSectionRect;
         [SerializeField] private RectTransform qualitySectionRect;
         [SerializeField] private RectTransform deviceSectionRect;
         [SerializeField] private RectTransform resetButtonRect;
@@ -155,6 +166,9 @@ namespace VRGame.UI
         [SerializeField] private VolumeRowRefs mainVolumeRow;
         [SerializeField] private VolumeRowRefs voiceVolumeRow;
         [SerializeField] private VolumeRowRefs seVolumeRow;
+
+        [Header("4b. Voice Interval (ボイスの間隔 10..120s)")]
+        [SerializeField] private DualRangeSliderControl voiceIntervalSlider;
 
         [Header("5. Shader Quality (品質 低/中/高/最高)")]
         [SerializeField] private StageButtonRefs[] qualityButtons = Array.Empty<StageButtonRefs>();
@@ -208,6 +222,7 @@ namespace VRGame.UI
         private static readonly int IdLegacyColor = Shader.PropertyToID("_Color");
 
         private readonly SavedSlotRecord[] _slots = new SavedSlotRecord[SaveSlotCount];
+        private GlobalSettingsRecord _globalSettings = new GlobalSettingsRecord();
         private readonly List<Renderer> _characterSsrtRenderers = new List<Renderer>(40);
         private readonly List<bool> _characterSsrtIsHair = new List<bool>(40);
         private readonly List<bool> _characterSsrtIsBody = new List<bool>(40);
@@ -230,6 +245,7 @@ namespace VRGame.UI
         private bool _listenersBound;
         private bool _appearanceEventsBound;
         private bool _suppressUiCallbacks;
+        private bool _suppressGlobalSave;
         private bool _initialized;
         private bool _lastLiveMfpConnected;
         private int _pendingOverwriteSlotIndex = -1;
@@ -241,10 +257,13 @@ namespace VRGame.UI
         public int MainVolumePercent { get; private set; } = DefaultMainVolume;
         public int VoiceVolumePercent { get; private set; } = DefaultVoiceVolume;
         public int SeVolumePercent { get; private set; } = DefaultSeVolume;
+        public float VoiceIntervalMinSec { get; private set; } = DefaultVoiceIntervalMinSec;
+        public float VoiceIntervalMaxSec { get; private set; } = DefaultVoiceIntervalMaxSec;
         public float EffectiveVoiceVolume01 => Mathf.Clamp01((MainVolumePercent / 100f) * (VoiceVolumePercent / 100f));
         public float EffectiveSeVolume01 => Mathf.Clamp01((MainVolumePercent / 100f) * (SeVolumePercent / 100f));
         public event Action<float> OnEffectiveVoiceVolumeChanged;
         public event Action<float> OnEffectiveSeVolumeChanged;
+        public event Action<float, float> OnVoiceIntervalRangeChanged;
         public bool IsDeviceConnected { get; private set; }
         public bool IsDeviceRunning { get; private set; }
         public int DeviceDelayMs { get; private set; } = DefaultDeviceDelayMs;
@@ -257,6 +276,8 @@ namespace VRGame.UI
         public RectTransform GazeSectionRect => gazeSectionRect;
         public RectTransform BrightnessSectionRect => brightnessSectionRect;
         public RectTransform VolumeSectionRect => volumeSectionRect;
+        public RectTransform VoiceIntervalSectionRect => voiceIntervalSectionRect;
+        public DualRangeSliderControl VoiceIntervalSlider => voiceIntervalSlider;
         public RectTransform QualitySectionRect => qualitySectionRect;
         public RectTransform DeviceSectionRect => deviceSectionRect;
         public RectTransform ResetButtonRect => resetButtonRect;
@@ -296,6 +317,8 @@ namespace VRGame.UI
         private void OnDestroy()
         {
             UnbindAppearanceEvents();
+            if (voiceIntervalSlider != null)
+                voiceIntervalSlider.OnRangeChanged -= HandleVoiceIntervalSliderChanged;
         }
 
         public void InitializeState()
@@ -304,13 +327,16 @@ namespace VRGame.UI
                 menuController = GetComponent<SettingsMenuController>();
 
             EnsureSlotArrayAllocated();
+            _globalSettings = new GlobalSettingsRecord();
             LoadSaveFileFromDisk();
+            if (voiceIntervalSlider != null)
+                voiceIntervalSlider.ConfigureBounds(VoiceIntervalMinLimitSec, VoiceIntervalMaxLimitSec, step: 1f, scrollDelta: 0f, format: "{0} 〜 {1} 秒", minimumGap: 0f, enableMouseWheelScroll: false);
             BindListeners();
             BindAppearanceEventsIfPossible();
 
             SelectedSaveSlotIndex = 0;
             CloseOverwriteModal();
-            ApplyDefaultTab3ValuesInternal(applyToScene: true);
+            ApplyDefaultTab3ValuesInternal(applyToScene: true, applySavedGlobalSettings: ShouldLoadGlobalSettingsFromDisk());
             if (pageScrollRect != null)
                 pageScrollRect.verticalNormalizedPosition = 1f;
             RefreshAllVisuals();
@@ -324,9 +350,14 @@ namespace VRGame.UI
             EnsureSlotArrayAllocated();
             for (int i = 0; i < SaveSlotCount; i++)
                 _slots[i] = new SavedSlotRecord();
+            _globalSettings = new GlobalSettingsRecord();
             LoadSaveFileFromDisk();
+            if (!string.IsNullOrEmpty(_customSaveFilePath) && _globalSettings != null && _globalSettings.hasData)
+            {
+                ApplyGlobalSettingsRecordToRuntime(_globalSettings, applyToScene: true);
+            }
             CloseOverwriteModal();
-            RefreshSaveSlotsVisuals();
+            RefreshAllVisuals();
         }
 
         public bool IsSlotPopulated(int slotIndex)
@@ -431,13 +462,8 @@ namespace VRGame.UI
                     : null,
                 eyeGazeEnabled = EyeGazeEnabled,
                 brightnessLevel = BrightnessLevel,
-                shaderQualityIndex = ShaderQualityIndex,
-                mainVolumePercent = MainVolumePercent,
-                voiceVolumePercent = VoiceVolumePercent,
-                seVolumePercent = SeVolumePercent,
-                deviceConnected = IsDeviceConnected,
-                deviceRunning = IsDeviceRunning,
-                deviceDelayMs = DeviceDelayMs
+                voiceIntervalMinSec = VoiceIntervalMinSec,
+                voiceIntervalMaxSec = VoiceIntervalMaxSec
             };
 
             _slots[slotIndex] = rec;
@@ -471,15 +497,15 @@ namespace VRGame.UI
             if (menuController != null && menuController.AutoTransition != null && rec.autoTransition != null)
                 menuController.AutoTransition.ApplySaveSnapshot(rec.autoTransition);
 
-            // 5) Restore Tab 3 (eye gaze, brightness, shader quality, volumes & device run/delay)
+            // 5) Restore Tab 3 saveable items ONLY (視線追従 / ボイスの間隔 / 明るさ).
+            //    Volume & Shader Quality are global persistent settings and MUST NOT be overwritten by slot loads.
             SetEyeGazeEnabled(rec.eyeGazeEnabled);
             SetBrightnessLevel(rec.brightnessLevel);
-            SetShaderQualityIndex(rec.shaderQualityIndex);
-            SetMainVolumePercent(rec.mainVolumePercent);
-            SetVoiceVolumePercent(rec.voiceVolumePercent);
-            SetSeVolumePercent(rec.seVolumePercent);
-            SetDeviceRunning(rec.deviceRunning);
-            SetDeviceDelayMs(rec.deviceDelayMs);
+            // Backwards compatibility for legacy save files created before voiceIntervalMinSec/MaxSec existed
+            if (rec.voiceIntervalMaxSec >= VoiceIntervalMinLimitSec)
+                SetVoiceIntervalRange(rec.voiceIntervalMinSec, rec.voiceIntervalMaxSec);
+            else
+                SetVoiceIntervalRange(DefaultVoiceIntervalMinSec, DefaultVoiceIntervalMaxSec);
 
             RefreshAllVisuals();
             return true;
@@ -518,24 +544,52 @@ namespace VRGame.UI
 
         public void SetMainVolumePercent(int percent)
         {
-            MainVolumePercent = Mathf.Clamp(percent, 0, 100);
+            int next = Mathf.Clamp(percent, 0, 100);
+            bool changed = MainVolumePercent != next;
+            MainVolumePercent = next;
             RefreshVolumeRowVisual(mainVolumeRow, MainVolumePercent);
             NotifyEffectiveVoiceVolumeChanged();
             NotifyEffectiveSeVolumeChanged();
+            if (changed || (_globalSettings != null && !_globalSettings.hasData))
+                SaveGlobalSettingsIfAllowed();
         }
 
         public void SetVoiceVolumePercent(int percent)
         {
-            VoiceVolumePercent = Mathf.Clamp(percent, 0, 100);
+            int next = Mathf.Clamp(percent, 0, 100);
+            bool changed = VoiceVolumePercent != next;
+            VoiceVolumePercent = next;
             RefreshVolumeRowVisual(voiceVolumeRow, VoiceVolumePercent);
             NotifyEffectiveVoiceVolumeChanged();
+            if (changed || (_globalSettings != null && !_globalSettings.hasData))
+                SaveGlobalSettingsIfAllowed();
         }
 
         public void SetSeVolumePercent(int percent)
         {
-            SeVolumePercent = Mathf.Clamp(percent, 0, 100);
+            int next = Mathf.Clamp(percent, 0, 100);
+            bool changed = SeVolumePercent != next;
+            SeVolumePercent = next;
             RefreshVolumeRowVisual(seVolumeRow, SeVolumePercent);
             NotifyEffectiveSeVolumeChanged();
+            if (changed || (_globalSettings != null && !_globalSettings.hasData))
+                SaveGlobalSettingsIfAllowed();
+        }
+
+        public void SetVoiceIntervalRange(float minSec, float maxSec)
+        {
+            float lo = Mathf.Clamp(Mathf.Round(Mathf.Min(minSec, maxSec)), VoiceIntervalMinLimitSec, VoiceIntervalMaxLimitSec);
+            float hi = Mathf.Clamp(Mathf.Round(Mathf.Max(minSec, maxSec)), lo, VoiceIntervalMaxLimitSec);
+            VoiceIntervalMinSec = lo;
+            VoiceIntervalMaxSec = hi;
+            RefreshVoiceIntervalVisuals();
+            NotifyVoiceIntervalRangeChanged();
+        }
+
+        private void HandleVoiceIntervalSliderChanged(float minSec, float maxSec)
+        {
+            if (_suppressUiCallbacks) return;
+            SetVoiceIntervalRange(minSec, maxSec);
         }
 
         private void NotifyEffectiveVoiceVolumeChanged()
@@ -548,15 +602,24 @@ namespace VRGame.UI
             OnEffectiveSeVolumeChanged?.Invoke(EffectiveSeVolume01);
         }
 
+        private void NotifyVoiceIntervalRangeChanged()
+        {
+            OnVoiceIntervalRangeChanged?.Invoke(VoiceIntervalMinSec, VoiceIntervalMaxSec);
+        }
+
         // =========================================================================
         // 5. SHADER QUALITY (品質 0..3: 低 / 中 / 高 / 最高)
         // =========================================================================
 
         public void SetShaderQualityIndex(int qualityIndex)
         {
-            ShaderQualityIndex = Mathf.Clamp(qualityIndex, 0, QualityStageCount - 1);
+            int next = Mathf.Clamp(qualityIndex, 0, QualityStageCount - 1);
+            bool changed = ShaderQualityIndex != next;
+            ShaderQualityIndex = next;
             ApplyShaderQualityToScene();
             RefreshQualityVisuals();
+            if (changed || (_globalSettings != null && !_globalSettings.hasData))
+                SaveGlobalSettingsIfAllowed();
         }
 
         // =========================================================================
@@ -619,7 +682,9 @@ namespace VRGame.UI
         private void SyncLiveMfpConnectionStatus(bool forceRefresh)
         {
             AutoResolveMfpBridgeIfNeeded();
-            bool liveConnected = mfpWebSocketServer != null && mfpWebSocketServer.ConnectedClientCount > 0;
+            bool liveConnected =
+                (mfpWebSocketServer != null && mfpWebSocketServer.IsClientConnected) ||
+                (mfpAnimationBridge != null && mfpAnimationBridge.IsIntifaceDeviceConnected);
             if (forceRefresh || liveConnected != _lastLiveMfpConnected || IsDeviceConnected != liveConnected)
             {
                 _lastLiveMfpConnected = liveConnected;
@@ -641,24 +706,64 @@ namespace VRGame.UI
         public void ResetTab3SettingsToDefaults()
         {
             CloseOverwriteModal();
-            ApplyDefaultTab3ValuesInternal(applyToScene: true);
+            ApplyDefaultTab3ValuesInternal(applyToScene: true, applySavedGlobalSettings: false);
+            SaveGlobalSettingsIfAllowed();
             RefreshAllVisuals();
         }
 
-        private void ApplyDefaultTab3ValuesInternal(bool applyToScene)
+        private void ApplyDefaultTab3ValuesInternal(bool applyToScene, bool applySavedGlobalSettings)
         {
             EyeGazeEnabled = DefaultEyeGazeEnabled;
             BrightnessLevel = DefaultBrightnessLevel;
-            ShaderQualityIndex = DefaultShaderQualityIndex;
-            MainVolumePercent = DefaultMainVolume;
-            VoiceVolumePercent = DefaultVoiceVolume;
-            SeVolumePercent = DefaultSeVolume;
-            IsDeviceConnected = Application.isPlaying && mfpWebSocketServer != null && mfpWebSocketServer.ConnectedClientCount > 0;
+            if (applySavedGlobalSettings && _globalSettings != null && _globalSettings.hasData)
+            {
+                ShaderQualityIndex = Mathf.Clamp(_globalSettings.shaderQualityIndex, 0, QualityStageCount - 1);
+                MainVolumePercent = Mathf.Clamp(_globalSettings.mainVolumePercent, 0, 100);
+                VoiceVolumePercent = Mathf.Clamp(_globalSettings.voiceVolumePercent, 0, 100);
+                SeVolumePercent = Mathf.Clamp(_globalSettings.seVolumePercent, 0, 100);
+            }
+            else
+            {
+                ShaderQualityIndex = DefaultShaderQualityIndex;
+                MainVolumePercent = DefaultMainVolume;
+                VoiceVolumePercent = DefaultVoiceVolume;
+                SeVolumePercent = DefaultSeVolume;
+            }
+            VoiceIntervalMinSec = DefaultVoiceIntervalMinSec;
+            VoiceIntervalMaxSec = DefaultVoiceIntervalMaxSec;
+            IsDeviceConnected = Application.isPlaying && (
+                (mfpWebSocketServer != null && mfpWebSocketServer.IsClientConnected) ||
+                (mfpAnimationBridge != null && mfpAnimationBridge.IsIntifaceDeviceConnected));
             IsDeviceRunning = false;
             DeviceDelayMs = DefaultDeviceDelayMs;
 
             if (applyToScene)
                 ApplyAllEnvironmentSettingsToScene();
+        }
+
+        private void ApplyGlobalSettingsRecordToRuntime(GlobalSettingsRecord rec, bool applyToScene)
+        {
+            if (rec == null || !rec.hasData)
+                return;
+
+            _suppressGlobalSave = true;
+            try
+            {
+                MainVolumePercent = Mathf.Clamp(rec.mainVolumePercent, 0, 100);
+                VoiceVolumePercent = Mathf.Clamp(rec.voiceVolumePercent, 0, 100);
+                SeVolumePercent = Mathf.Clamp(rec.seVolumePercent, 0, 100);
+                ShaderQualityIndex = Mathf.Clamp(rec.shaderQualityIndex, 0, QualityStageCount - 1);
+                if (applyToScene)
+                {
+                    ApplyShaderQualityToScene();
+                    NotifyEffectiveVoiceVolumeChanged();
+                    NotifyEffectiveSeVolumeChanged();
+                }
+            }
+            finally
+            {
+                _suppressGlobalSave = false;
+            }
         }
 
         // =========================================================================
@@ -706,6 +811,7 @@ namespace VRGame.UI
             ApplyShaderQualityToScene();
             NotifyEffectiveVoiceVolumeChanged();
             NotifyEffectiveSeVolumeChanged();
+            NotifyVoiceIntervalRangeChanged();
             ApplyDeviceSyncSettingsToScene();
         }
 
@@ -1133,6 +1239,32 @@ namespace VRGame.UI
             }
         }
 
+        private bool ShouldLoadGlobalSettingsFromDisk()
+        {
+            return Application.isPlaying || !string.IsNullOrEmpty(_customSaveFilePath);
+        }
+
+        private bool CanPersistGlobalSettings()
+        {
+            return !_suppressGlobalSave && (Application.isPlaying || !string.IsNullOrEmpty(_customSaveFilePath));
+        }
+
+        private void SaveGlobalSettingsIfAllowed()
+        {
+            if (!CanPersistGlobalSettings())
+                return;
+
+            if (_globalSettings == null)
+                _globalSettings = new GlobalSettingsRecord();
+
+            _globalSettings.hasData = true;
+            _globalSettings.mainVolumePercent = MainVolumePercent;
+            _globalSettings.voiceVolumePercent = VoiceVolumePercent;
+            _globalSettings.seVolumePercent = SeVolumePercent;
+            _globalSettings.shaderQualityIndex = ShaderQualityIndex;
+            WriteSaveFileToDisk();
+        }
+
         private void LoadSaveFileFromDisk()
         {
             EnsureSlotArrayAllocated();
@@ -1145,10 +1277,24 @@ namespace VRGame.UI
                 string json = File.ReadAllText(path);
                 if (string.IsNullOrWhiteSpace(json)) return;
                 SaveFileContainer parsed = JsonUtility.FromJson<SaveFileContainer>(json);
-                if (parsed == null || parsed.slots == null) return;
-                int count = Mathf.Min(SaveSlotCount, parsed.slots.Length);
-                for (int i = 0; i < count; i++)
-                    _slots[i] = parsed.slots[i] ?? new SavedSlotRecord();
+                if (parsed == null) return;
+                if (parsed.slots != null)
+                {
+                    int count = Mathf.Min(SaveSlotCount, parsed.slots.Length);
+                    for (int i = 0; i < count; i++)
+                        _slots[i] = parsed.slots[i] ?? new SavedSlotRecord();
+                }
+                if (ShouldLoadGlobalSettingsFromDisk() && parsed.globalSettings != null && parsed.globalSettings.hasData)
+                {
+                    _globalSettings = new GlobalSettingsRecord
+                    {
+                        hasData = true,
+                        mainVolumePercent = Mathf.Clamp(parsed.globalSettings.mainVolumePercent, 0, 100),
+                        voiceVolumePercent = Mathf.Clamp(parsed.globalSettings.voiceVolumePercent, 0, 100),
+                        seVolumePercent = Mathf.Clamp(parsed.globalSettings.seVolumePercent, 0, 100),
+                        shaderQualityIndex = Mathf.Clamp(parsed.globalSettings.shaderQualityIndex, 0, QualityStageCount - 1)
+                    };
+                }
             }
             catch (Exception ex)
             {
@@ -1167,7 +1313,11 @@ namespace VRGame.UI
                 if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
                     Directory.CreateDirectory(dir);
 
-                var container = new SaveFileContainer { slots = new SavedSlotRecord[SaveSlotCount] };
+                var container = new SaveFileContainer
+                {
+                    globalSettings = _globalSettings ?? new GlobalSettingsRecord(),
+                    slots = new SavedSlotRecord[SaveSlotCount]
+                };
                 for (int i = 0; i < SaveSlotCount; i++)
                     container.slots[i] = _slots[i] ?? new SavedSlotRecord();
 
@@ -1192,6 +1342,7 @@ namespace VRGame.UI
             RefreshVolumeRowVisual(mainVolumeRow, MainVolumePercent);
             RefreshVolumeRowVisual(voiceVolumeRow, VoiceVolumePercent);
             RefreshVolumeRowVisual(seVolumeRow, SeVolumePercent);
+            RefreshVoiceIntervalVisuals();
             RefreshQualityVisuals();
             RefreshDeviceVisuals();
         }
@@ -1271,6 +1422,20 @@ namespace VRGame.UI
                     row.slider.SetValueWithoutNotify(percent);
                 if (row.valueLabel != null)
                     row.valueLabel.text = $"{percent}%";
+            }
+            finally
+            {
+                _suppressUiCallbacks = false;
+            }
+        }
+
+        private void RefreshVoiceIntervalVisuals()
+        {
+            if (voiceIntervalSlider == null) return;
+            _suppressUiCallbacks = true;
+            try
+            {
+                voiceIntervalSlider.SetRange(VoiceIntervalMinSec, VoiceIntervalMaxSec, notify: false);
             }
             finally
             {
@@ -1375,6 +1540,11 @@ namespace VRGame.UI
                 voiceVolumeRow.slider.onValueChanged.AddListener(v => { if (!_suppressUiCallbacks) SetVoiceVolumePercent(Mathf.RoundToInt(v)); });
             if (seVolumeRow.slider != null)
                 seVolumeRow.slider.onValueChanged.AddListener(v => { if (!_suppressUiCallbacks) SetSeVolumePercent(Mathf.RoundToInt(v)); });
+            if (voiceIntervalSlider != null)
+            {
+                voiceIntervalSlider.OnRangeChanged -= HandleVoiceIntervalSliderChanged;
+                voiceIntervalSlider.OnRangeChanged += HandleVoiceIntervalSliderChanged;
+            }
 
             if (qualityButtons != null)
             {
@@ -1437,7 +1607,9 @@ namespace VRGame.UI
             TMP_Text devStatusTxt,
             TMP_Text devDelayTxt,
             Slider devDelaySld,
-            Button resetBtn)
+            Button resetBtn,
+            RectTransform voiceIntSec = null,
+            DualRangeSliderControl voiceIntSld = null)
         {
             menuController = menu;
             pageScrollRect = scrollRect;
@@ -1447,6 +1619,7 @@ namespace VRGame.UI
             gazeSectionRect = gazeSec;
             brightnessSectionRect = brightSec;
             volumeSectionRect = volSec;
+            voiceIntervalSectionRect = voiceIntSec;
             qualitySectionRect = qualSec;
             deviceSectionRect = devSec;
             resetButtonRect = resetRect;
@@ -1473,6 +1646,7 @@ namespace VRGame.UI
             mainVolumeRow = mainVol;
             voiceVolumeRow = voiceVol;
             seVolumeRow = seVol;
+            voiceIntervalSlider = voiceIntSld;
             qualityButtons = qualBtns;
             deviceConnectButton = devConnBtn;
             deviceRunButton = devRunBtn;

@@ -90,6 +90,8 @@ namespace VRProject.MfpBridge
         private int _activeLoopRepeats = 1;
         private readonly Dictionary<MfpAxis, string> _activeAxesJson = new Dictionary<MfpAxis, string>(MfpAxisUtility.AxisCount);
         private readonly Dictionary<MfpAxis, List<(long atMs, int pos)>> _activeAxesKeyframes = new Dictionary<MfpAxis, List<(long atMs, int pos)>>(MfpAxisUtility.AxisCount);
+        private readonly List<(double timeSec, float pos01)> _activeNormalizedL0Cycle = new List<(double timeSec, float pos01)>(128);
+        private double _activeNormalizedL0CycleDurSec;
         private readonly int[] _axisConstantHoldValue = { -1, -1, -1, -1, -1, -1 };
         private double _lastTimeSec;
         private double _lastBroadcastTimeSec;
@@ -109,6 +111,7 @@ namespace VRProject.MfpBridge
         {
             get { lock (_clientsLock) return _clients.Count; }
         }
+        public bool IsClientConnected => ConnectedClientCount > 0;
 
         private void OnEnable()
         {
@@ -269,6 +272,8 @@ namespace VRProject.MfpBridge
                     _activeLoopRepeats = 1;
                     _activeAxesJson.Clear();
                     _activeAxesKeyframes.Clear();
+                    _activeNormalizedL0Cycle.Clear();
+                    _activeNormalizedL0CycleDurSec = 0.0;
                     ResetConstantHoldTrackingLocked();
                     _lastPlaying = false;
                     _hasSentPlaybackState = false;
@@ -315,6 +320,8 @@ namespace VRProject.MfpBridge
                     _activeDurationSec = Math.Max(0.0, totalDurationSec);
                     _activeAxesJson.Clear();
                     _activeAxesKeyframes.Clear();
+                    _activeNormalizedL0Cycle.Clear();
+                    _activeNormalizedL0CycleDurSec = singleLoopDuration;
                     ResetConstantHoldTrackingLocked();
 
                     for (int i = 0; i < MfpAxisUtility.AllAxes.Length; i++)
@@ -326,6 +333,8 @@ namespace VRProject.MfpBridge
 
                         if (decrypted.TryGetValue(axis, out string rawJson) && !string.IsNullOrWhiteSpace(rawJson))
                         {
+                            if (axis == MfpAxis.L0)
+                                CacheNormalizedL0CycleLocked(rawJson, singleLoopDuration, singleLoopDuration);
                             string finalJson = (effectiveRepeats > 1 || safeRampSec > 0.001 || clampedStartOffset > 0.001)
                                 ? TileFunscriptWithRampInMemory(rawJson, singleLoopDuration, effectiveRepeats, safeRampSec, startPos, out List<(long atMs, int pos)> kfs, clampedStartOffset)
                                 : ParseAndPassThrough(rawJson, out kfs);
@@ -416,6 +425,8 @@ namespace VRProject.MfpBridge
                 _activeDurationSec = safeTotalDur;
                 _activeAxesJson.Clear();
                 _activeAxesKeyframes.Clear();
+                _activeNormalizedL0Cycle.Clear();
+                _activeNormalizedL0CycleDurSec = streamSingleDur;
 
                 var activeAnimatedAxes = new List<MfpAxis>(MfpAxisUtility.AxisCount);
                 var changedConstantAxes = new List<MfpAxis>(MfpAxisUtility.AxisCount);
@@ -429,6 +440,8 @@ namespace VRProject.MfpBridge
 
                     if (decrypted.TryGetValue(axis, out string rawJson) && !string.IsNullOrWhiteSpace(rawJson))
                     {
+                        if (axis == MfpAxis.L0)
+                            CacheNormalizedL0CycleLocked(rawJson, rawSingleDur, streamSingleDur);
                         if (TryDetectConstantFunscriptPos(rawJson, out int constPos))
                         {
                             bool alreadySameConst = !needFullSessionInit && _axisConstantHoldValue[i] == constPos && startPos == constPos;
@@ -563,6 +576,8 @@ namespace VRProject.MfpBridge
                 _activeDurationSec = safeTotalDur;
                 _activeAxesJson.Clear();
                 _activeAxesKeyframes.Clear();
+                _activeNormalizedL0Cycle.Clear();
+                _activeNormalizedL0CycleDurSec = 0.0;
 
                 var changedAxes = new List<MfpAxis>(MfpAxisUtility.AxisCount);
                 for (int i = 0; i < MfpAxisUtility.AllAxes.Length; i++)
@@ -660,6 +675,8 @@ namespace VRProject.MfpBridge
                 _activeDurationSec = safeRamp + 2.0;
                 _activeAxesJson.Clear();
                 _activeAxesKeyframes.Clear();
+                _activeNormalizedL0Cycle.Clear();
+                _activeNormalizedL0CycleDurSec = 0.0;
                 ResetConstantHoldTrackingLocked();
 
                 for (int i = 0; i < MfpAxisUtility.AllAxes.Length; i++)
@@ -706,6 +723,285 @@ namespace VRProject.MfpBridge
                 }
             }
             return result;
+        }
+
+        /// <summary>
+        /// Zero-GC linear-interpolation sampler over the already-decrypted, 1.0s/cycle-normalized
+        /// single-loop L0 waveform cached in memory (reused directly by Intiface look-ahead transmission
+        /// without re-decrypting EncryptedFunscriptPack).
+        /// </summary>
+        public bool TrySampleNormalizedCycleL0(double cycleTimeSec, out float pos01, out double cycleDurationSec)
+        {
+            pos01 = 0.5f;
+            cycleDurationSec = 0.0;
+            lock (_stateLock)
+            {
+                int count = _activeNormalizedL0Cycle.Count;
+                if (!_hasActivePack || count == 0 || _activeNormalizedL0CycleDurSec <= 1e-6)
+                    return false;
+
+                cycleDurationSec = _activeNormalizedL0CycleDurSec;
+                double t = cycleTimeSec % cycleDurationSec;
+                if (t < 0.0) t += cycleDurationSec;
+
+                if (count == 1)
+                {
+                    pos01 = _activeNormalizedL0Cycle[0].pos01;
+                    return true;
+                }
+                int last = count - 1;
+                if (t <= _activeNormalizedL0Cycle[0].timeSec)
+                {
+                    // Mid-cycle start clips (e.g. Kneel B 007/008 starting at 200ms) wrap smoothly across t=0 from last keyframe
+                    double tPrev = _activeNormalizedL0Cycle[last].timeSec - cycleDurationSec;
+                    double tNext = _activeNormalizedL0Cycle[0].timeSec;
+                    if (tNext > tPrev + 1e-6 && _activeNormalizedL0Cycle[0].timeSec > 1e-4)
+                    {
+                        double uWrap0 = (t - tPrev) / (tNext - tPrev);
+                        pos01 = (float)(_activeNormalizedL0Cycle[last].pos01 +
+                                        (_activeNormalizedL0Cycle[0].pos01 - _activeNormalizedL0Cycle[last].pos01) * uWrap0);
+                    }
+                    else
+                    {
+                        pos01 = _activeNormalizedL0Cycle[0].pos01;
+                    }
+                    return true;
+                }
+                if (t >= _activeNormalizedL0Cycle[last].timeSec)
+                {
+                    double t0 = _activeNormalizedL0Cycle[last].timeSec;
+                    double t1 = _activeNormalizedL0Cycle[0].timeSec + cycleDurationSec;
+                    if (t1 > t0 + 1e-6)
+                    {
+                        double uWrap = (t - t0) / (t1 - t0);
+                        pos01 = (float)(_activeNormalizedL0Cycle[last].pos01 +
+                                        (_activeNormalizedL0Cycle[0].pos01 - _activeNormalizedL0Cycle[last].pos01) * uWrap);
+                    }
+                    else
+                    {
+                        pos01 = _activeNormalizedL0Cycle[last].pos01;
+                    }
+                    return true;
+                }
+
+                int lo = 0, hi = last;
+                while (lo + 1 < hi)
+                {
+                    int mid = (lo + hi) >> 1;
+                    if (_activeNormalizedL0Cycle[mid].timeSec <= t) lo = mid;
+                    else hi = mid;
+                }
+                double a0 = _activeNormalizedL0Cycle[lo].timeSec;
+                double a1 = _activeNormalizedL0Cycle[hi].timeSec;
+                if (a1 <= a0 + 1e-9)
+                {
+                    pos01 = _activeNormalizedL0Cycle[hi].pos01;
+                    return true;
+                }
+                double u = (t - a0) / (a1 - a0);
+                pos01 = (float)(_activeNormalizedL0Cycle[lo].pos01 +
+                                (_activeNormalizedL0Cycle[hi].pos01 - _activeNormalizedL0Cycle[lo].pos01) * u);
+                return true;
+            }
+        }
+
+        /// <summary>
+        /// Zero-GC lookup of the next upcoming L0 keyframe/turnaround strictly ahead of cycleTimeSec
+        /// (wrapping periodically modulo _activeNormalizedL0CycleDurSec).
+        /// Enables keyframe-driven LinearCmd transmission for Intiface Central / The Handy (FW4+) so
+        /// sparse extrema strokes execute as single smooth hardware-interpolated strokes instead of
+        /// choppy 60ms micro-steps, while dense curves are automatically decimated to minDeltaCycleSec.
+        /// </summary>
+        public bool TryGetNextNormalizedL0Keyframe(
+            double cycleTimeSec,
+            double minDeltaCycleSec,
+            int excludeKeyframeIndex,
+            out double deltaCycleSec,
+            out float targetPos01,
+            out int keyframeIndex,
+            out int uniqueKeyframeCount)
+        {
+            deltaCycleSec = 0.0;
+            targetPos01 = 0.5f;
+            keyframeIndex = -1;
+            uniqueKeyframeCount = 0;
+
+            lock (_stateLock)
+            {
+                int n = _activeNormalizedL0Cycle.Count;
+                double T = _activeNormalizedL0CycleDurSec;
+                if (!_hasActivePack || n == 0 || T <= 1e-6)
+                    return false;
+
+                bool dupEndWrap = n >= 2
+                    && _activeNormalizedL0Cycle[0].timeSec <= 1e-4
+                    && Math.Abs(_activeNormalizedL0Cycle[n - 1].timeSec - T) <= 1e-4
+                    && Math.Abs(_activeNormalizedL0Cycle[n - 1].pos01 - _activeNormalizedL0Cycle[0].pos01) <= 0.005f;
+                int uCount = dupEndWrap ? (n - 1) : n;
+                uniqueKeyframeCount = uCount;
+
+                if (uCount <= 1)
+                {
+                    deltaCycleSec = Math.Max(Math.Max(1e-3, minDeltaCycleSec), T);
+                    targetPos01 = _activeNormalizedL0Cycle[0].pos01;
+                    keyframeIndex = 0;
+                    return true;
+                }
+
+                double t = cycleTimeSec % T;
+                if (t < 0.0) t += T;
+                double minDelta = Math.Max(1e-4, Math.Min(minDeltaCycleSec, T * 0.45));
+                // Keep exclude tolerance tight (<= 45% of average segment) so fast multi-cycle clips (e.g. 4-cycle M4) never skip the next turnaround
+                double avgSeg = T / Math.Max(2, uCount);
+                double excludeTol = Math.Min(Math.Max(minDelta, 0.02), avgSeg * 0.45);
+
+                int startIdx = 0;
+                for (int i = 0; i < uCount; i++)
+                {
+                    if (_activeNormalizedL0Cycle[i].timeSec > t + 1e-5)
+                    {
+                        startIdx = i;
+                        break;
+                    }
+                }
+
+                int fallbackIdx = startIdx;
+                double fallbackDt = T;
+                for (int step = 0; step < uCount; step++)
+                {
+                    int idx = (startIdx + step) % uCount;
+                    double dt = _activeNormalizedL0Cycle[idx].timeSec - t;
+                    if (dt <= 1e-5) dt += T;
+
+                    fallbackIdx = idx;
+                    fallbackDt = dt;
+
+                    // Skip the exact keyframe we just finished gliding to if cycleTimeSec is still a hair before it
+                    if (idx == excludeKeyframeIndex && dt < excludeTol)
+                        continue;
+
+                    // NEVER skip a true turnaround extremum (peak/trough) due to minDelta — otherwise fast asymmetric
+                    // down-strokes (e.g. Lap M4 / Kneel M4) can be skipped and chain TOP -> TOP!
+                    int prevIdx = (idx + uCount - 1) % uCount;
+                    int nextIdx = (idx + 1) % uCount;
+                    float dIn = _activeNormalizedL0Cycle[idx].pos01 - _activeNormalizedL0Cycle[prevIdx].pos01;
+                    float dOut = _activeNormalizedL0Cycle[nextIdx].pos01 - _activeNormalizedL0Cycle[idx].pos01;
+                    bool isTurnaround = (dIn * dOut) < -1e-5f ||
+                                        (Math.Abs(dIn) >= 0.02f && Math.Abs(dOut) < 1e-4f) ||
+                                        (Math.Abs(dIn) < 1e-4f && Math.Abs(dOut) >= 0.02f);
+
+                    if (dt >= minDelta || (isTurnaround && dt > 0.005))
+                    {
+                        deltaCycleSec = dt;
+                        targetPos01 = _activeNormalizedL0Cycle[idx].pos01;
+                        keyframeIndex = idx;
+                        return true;
+                    }
+                }
+
+                deltaCycleSec = Math.Max(1e-3, fallbackDt);
+                targetPos01 = _activeNormalizedL0Cycle[fallbackIdx].pos01;
+                keyframeIndex = fallbackIdx;
+                return true;
+            }
+        }
+
+        private void CacheNormalizedL0CycleLocked(string rawL0Json, double rawDurationSec, double normalizedDurationSec)
+        {
+            _activeNormalizedL0Cycle.Clear();
+            double safeRaw = Math.Max(0.001, rawDurationSec);
+            double safeNorm = Math.Max(0.001, normalizedDurationSec);
+            _activeNormalizedL0CycleDurSec = safeNorm;
+
+            List<(long atMs, int pos)> parsed = ParseFunscriptActions(rawL0Json);
+            if (parsed == null || parsed.Count == 0)
+                return;
+
+            double scale = safeNorm / safeRaw;
+            for (int i = 0; i < parsed.Count; i++)
+            {
+                double tSec = Math.Max(0.0, (parsed[i].atMs * 0.001) * scale);
+                float p01 = Mathf.Clamp01(parsed[i].pos * 0.01f);
+                _activeNormalizedL0Cycle.Add((tSec, p01));
+            }
+
+            ConditionNormalizedL0ForSingleAxisLocked();
+        }
+
+        /// <summary>
+        /// Conditions the Intiface-direct-only L0 cache (MFP OFS WebSocket axes stay 100% untouched!):
+        ///   1) Expands narrow upper-only strokes (0.05 <= span < 0.45, e.g. Lap M4's 65..100%) to full [0..1]
+        ///      so single-axis strokers (The Handy FW4+, min speed ~32mm/s) never stall below minimum hardware speed.
+        ///   2) Balances strongly asymmetric slow-rise/fast-fall extrema (upFrac > 0.52 -> 0.46 up / 0.54 down,
+        ///      e.g. Lap M4 &amp; Kneel M4) to counteract Intiface Central 3.2.2's Handy FW4+ stop_on_target:true
+        ///      early-arrival top-stall (buttplug #893) while preserving pure 1-command-per-turnaround smoothness.
+        /// </summary>
+        private void ConditionNormalizedL0ForSingleAxisLocked()
+        {
+            int n = _activeNormalizedL0Cycle.Count;
+            double T = _activeNormalizedL0CycleDurSec;
+            if (n < 2 || T <= 1e-6)
+                return;
+
+            bool dupEndWrap = _activeNormalizedL0Cycle[0].timeSec <= 1e-4
+                && Math.Abs(_activeNormalizedL0Cycle[n - 1].timeSec - T) <= 1e-4
+                && Math.Abs(_activeNormalizedL0Cycle[n - 1].pos01 - _activeNormalizedL0Cycle[0].pos01) <= 0.005f;
+            int uCount = dupEndWrap ? (n - 1) : n;
+
+            // Only condition sparse turnaround-extrema waves; dense curves (e.g. 30Hz sine) stay untouched
+            if (uCount < 2 || uCount > 16)
+                return;
+
+            // 1) Expand narrow single-axis span (e.g. Lap M4 65..100% => 0..100%) while leaving >= 0.45 spans untouched
+            float minP = float.MaxValue;
+            float maxP = float.MinValue;
+            for (int i = 0; i < uCount; i++)
+            {
+                float p = _activeNormalizedL0Cycle[i].pos01;
+                if (p < minP) minP = p;
+                if (p > maxP) maxP = p;
+            }
+            float rawSpan = maxP - minP;
+            if (rawSpan >= 0.05f && rawSpan < 0.45f)
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    var pt = _activeNormalizedL0Cycle[i];
+                    float expanded = Mathf.Clamp01((pt.pos01 - minP) / rawSpan);
+                    _activeNormalizedL0Cycle[i] = (pt.timeSec, expanded);
+                }
+            }
+
+            // 2) Re-center strongly asymmetric slow-rise peaks ONLY (upFrac > 0.545 -> 0.46, e.g. all 4 cycles of Lap M4 & Kneel M4)
+            //    so near-symmetric motions like Kneel B (51.5..54.0%) & Supine M2 (49.1..54.3%) stay 100% phase-identical to MFP!
+            for (int idx = 1; idx < uCount; idx++)
+            {
+                int prevIdx = (idx + uCount - 1) % uCount;
+                int nextIdx = (idx + 1) % uCount;
+                float pCur = _activeNormalizedL0Cycle[idx].pos01;
+                float pPrev = _activeNormalizedL0Cycle[prevIdx].pos01;
+                float pNext = _activeNormalizedL0Cycle[nextIdx].pos01;
+                if (pCur <= pPrev + 0.05f || pCur <= pNext + 0.05f)
+                    continue;
+
+                double tPeak = _activeNormalizedL0Cycle[idx].timeSec;
+                double tPrev = _activeNormalizedL0Cycle[prevIdx].timeSec;
+                if (tPrev >= tPeak) tPrev -= T;
+                double tNext = _activeNormalizedL0Cycle[nextIdx].timeSec;
+                if (tNext <= tPeak) tNext += T;
+
+                double segSpan = tNext - tPrev;
+                if (segSpan <= 1e-4)
+                    continue;
+
+                double upFrac = (tPeak - tPrev) / segSpan;
+                if (upFrac > 0.545)
+                {
+                    double balancedT = tPrev + segSpan * 0.46;
+                    if (balancedT > 0.001 && balancedT < T - 0.001)
+                        _activeNormalizedL0Cycle[idx] = (balancedT, pCur);
+                }
+            }
         }
 
         /// <summary>

@@ -78,6 +78,14 @@ namespace VRGame.UI
         [SerializeField] private AutoTransitionController autoTransition;
         [SerializeField] private AdvancedSettingsController advancedSettings;
 
+        [Header("Quit Game UI (Top-Right Detached Card + Confirmation Modal)")]
+        [SerializeField] private RectTransform quitCardRect;
+        [SerializeField] private Button quitGameButton;
+        [SerializeField] private GameObject quitConfirmModalRoot;
+        [SerializeField] private Button quitBackdropButton;
+        [SerializeField] private Button quitCancelButton;
+        [SerializeField] private Button quitConfirmButton;
+
         [Header("Visual Theme (Dark Frosted Glass + Champagne Gold)")]
         [SerializeField] private Color tabActiveBg = new Color(0.185f, 0.168f, 0.125f, 1.00f);
         [SerializeField] private Color tabInactiveBg = new Color(0f, 0f, 0f, 0f);
@@ -110,6 +118,8 @@ namespace VRGame.UI
         private Kneel02PartnerController _cachedKneel02Ctrl;
         private bool _autoTransitionControlLocked;
         private bool _sequenceControlLocked;
+        private Action _quitHandlerOverride;
+        private SettingsMenuInputAndPlacement _inputPlacement;
 
         public int ActiveTabIndex { get; private set; }
         public int ActiveSceneIndex { get; private set; }
@@ -133,8 +143,12 @@ namespace VRGame.UI
         public bool IsMotionTransitionHoldActive => _isMotionTransitionHoldActive;
         public float SameSceneMotionBlendSec => sameSceneMotionBlendSec;
         public float PendingTargetCyclePhase01 => _pendingTargetCyclePhase01;
+        public RectTransform QuitCardRect => quitCardRect;
+        public Button QuitGameButton => quitGameButton;
+        public bool IsQuitConfirmModalOpen => quitConfirmModalRoot != null && quitConfirmModalRoot.activeSelf;
 
         public event Action<int> OnTabChanged;
+        public event Action OnQuitGameRequested;
         public event Action<int, SettingsUiSceneCatalog.SceneEntry> OnSceneChanged;
         public event Action<int, SettingsUiSceneCatalog.MotionEntry> OnMotionChanged;
         /// <summary>Fired when a motion slot is explicitly chosen (isAutoTransition=false for manual click, true for Tab 1 AutoTransition).</summary>
@@ -341,12 +355,64 @@ namespace VRGame.UI
             _motionTransitionHoldRemainingSec = 0f;
             _motionTransitionPhaseSnapped = false;
             _hasResolvedTargetNormTime = false;
+            CloseQuitConfirmModal();
         }
 
         private void OnDestroy()
         {
             if (bpmGauge != null)
                 bpmGauge.OnBpmChanged -= HandleBpmChanged;
+            if (_inputPlacement != null)
+                _inputPlacement.OnMenuOpenChanged -= HandleMenuOpenChanged;
+        }
+
+        public void SetQuitHandlerForTesting(Action handler)
+        {
+            _quitHandlerOverride = handler;
+        }
+
+        public void RequestQuitGame()
+        {
+            if (quitConfirmModalRoot != null)
+                quitConfirmModalRoot.SetActive(true);
+            else
+                ConfirmQuitGame();
+        }
+
+        public void CancelQuitGame()
+        {
+            CloseQuitConfirmModal();
+        }
+
+        public void CloseQuitConfirmModal()
+        {
+            if (quitConfirmModalRoot != null)
+                quitConfirmModalRoot.SetActive(false);
+        }
+
+        public void ConfirmQuitGame()
+        {
+            CloseQuitConfirmModal();
+            OnQuitGameRequested?.Invoke();
+
+            if (_quitHandlerOverride != null)
+            {
+                _quitHandlerOverride();
+                return;
+            }
+
+#if UNITY_EDITOR
+            if (Application.isPlaying)
+                UnityEditor.EditorApplication.isPlaying = false;
+#else
+            Application.Quit();
+#endif
+        }
+
+        private void HandleMenuOpenChanged(bool isOpen)
+        {
+            if (!isOpen)
+                CloseQuitConfirmModal();
         }
 
         public void BindCharacterTargets(Animator animator, CharacterFaceExpressionController faceController = null)
@@ -413,6 +479,7 @@ namespace VRGame.UI
             {
                 CacheParameterHashes();
                 BindListeners();
+                CloseQuitConfirmModal();
                 if (characterAppearance == null)
                     characterAppearance = GetComponent<CharacterAppearanceController>();
                 if (characterAppearance != null)
@@ -1068,6 +1135,23 @@ namespace VRGame.UI
 
             if (bpmGauge != null)
                 bpmGauge.OnBpmChanged += HandleBpmChanged;
+
+            if (quitGameButton != null)
+                quitGameButton.onClick.AddListener(RequestQuitGame);
+            if (quitBackdropButton != null)
+                quitBackdropButton.onClick.AddListener(CancelQuitGame);
+            if (quitCancelButton != null)
+                quitCancelButton.onClick.AddListener(CancelQuitGame);
+            if (quitConfirmButton != null)
+                quitConfirmButton.onClick.AddListener(ConfirmQuitGame);
+
+            if (_inputPlacement == null)
+                _inputPlacement = GetComponent<SettingsMenuInputAndPlacement>();
+            if (_inputPlacement != null)
+            {
+                _inputPlacement.OnMenuOpenChanged -= HandleMenuOpenChanged;
+                _inputPlacement.OnMenuOpenChanged += HandleMenuOpenChanged;
+            }
         }
 
         private void CacheParameterHashes()
@@ -1143,7 +1227,13 @@ namespace VRGame.UI
             BpmGaugeControl gauge,
             CharacterAppearanceController appearance = null,
             AutoTransitionController autoTrans = null,
-            AdvancedSettingsController advSettings = null)
+            AdvancedSettingsController advSettings = null,
+            RectTransform quitCard = null,
+            Button quitBtn = null,
+            GameObject quitModalRoot = null,
+            Button quitBackdropBtn = null,
+            Button quitCancelBtn = null,
+            Button quitConfirmBtn = null)
         {
             catalog = sceneCatalog;
             tabs = tabRefs;
@@ -1153,6 +1243,12 @@ namespace VRGame.UI
             characterAppearance = appearance;
             autoTransition = autoTrans;
             advancedSettings = advSettings;
+            quitCardRect = quitCard;
+            quitGameButton = quitBtn;
+            quitConfirmModalRoot = quitModalRoot;
+            quitBackdropButton = quitBackdropBtn;
+            quitCancelButton = quitCancelBtn;
+            quitConfirmButton = quitConfirmBtn;
         }
 #endif
     }

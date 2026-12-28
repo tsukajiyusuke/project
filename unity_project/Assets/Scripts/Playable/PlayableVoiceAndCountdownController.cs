@@ -140,6 +140,11 @@ namespace VRProject.Playable
         public float PostCumVoiceDelaySec => postCumVoiceDelaySec;
         public bool HasPendingDelayedVoice => _pendingDelayedVoiceActive;
         public float PostCumSlowRemainingSec => _postCumSlowRemainingSec;
+        public const float VoiceIntervalMinLimitSec = 10f;
+        public const float VoiceIntervalMaxLimitSec = 120f;
+
+        public float NormalIntervalMinSec => normalIntervalMinSec;
+        public float NormalIntervalMaxSec => normalIntervalMaxSec;
         public float NormalIntervalRemainingSec => _normalCountdownSec;
         public float ScheduledClimaxTriggerAtRemainingSec => _climaxVoiceStartAtRemainingSec;
         public bool ClimaxVoiceStarted => _climaxVoiceStarted;
@@ -924,6 +929,17 @@ namespace VRProject.Playable
             return faceController != null && faceController.IsSpeaking;
         }
 
+        public void SetNormalIntervalRange(float minSec, float maxSec)
+        {
+            float lo = Mathf.Clamp(Mathf.Min(minSec, maxSec), VoiceIntervalMinLimitSec, VoiceIntervalMaxLimitSec);
+            float hi = Mathf.Clamp(Mathf.Max(minSec, maxSec), lo, VoiceIntervalMaxLimitSec);
+            bool changed = Mathf.Abs(normalIntervalMinSec - lo) > 1e-3f || Mathf.Abs(normalIntervalMaxSec - hi) > 1e-3f;
+            normalIntervalMinSec = lo;
+            normalIntervalMaxSec = hi;
+            if (changed && (_normalCountdownSec < lo || _normalCountdownSec > hi || _normalCountdownSec <= 0f))
+                RollNextNormalInterval();
+        }
+
         private void RollNextNormalInterval()
         {
             float lo = Mathf.Min(normalIntervalMinSec, normalIntervalMaxSec);
@@ -1104,6 +1120,7 @@ namespace VRProject.Playable
             {
                 advancedSettings.OnEffectiveVoiceVolumeChanged += HandleEffectiveVoiceVolumeChanged;
                 advancedSettings.OnEffectiveSeVolumeChanged += HandleEffectiveSeVolumeChanged;
+                advancedSettings.OnVoiceIntervalRangeChanged += HandleVoiceIntervalRangeChanged;
                 _volumeEventsBound = true;
             }
         }
@@ -1122,6 +1139,7 @@ namespace VRProject.Playable
             {
                 advancedSettings.OnEffectiveVoiceVolumeChanged -= HandleEffectiveVoiceVolumeChanged;
                 advancedSettings.OnEffectiveSeVolumeChanged -= HandleEffectiveSeVolumeChanged;
+                advancedSettings.OnVoiceIntervalRangeChanged -= HandleVoiceIntervalRangeChanged;
             }
             _volumeEventsBound = false;
         }
@@ -1144,6 +1162,13 @@ namespace VRProject.Playable
                 EffectiveSeVolume01 = seTarget;
                 ApplySeVolumeToCumAudioSource();
             }
+
+            SetNormalIntervalRange(advancedSettings.VoiceIntervalMinSec, advancedSettings.VoiceIntervalMaxSec);
+        }
+
+        private void HandleVoiceIntervalRangeChanged(float minSec, float maxSec)
+        {
+            SetNormalIntervalRange(minSec, maxSec);
         }
 
         private void HandleEffectiveVoiceVolumeChanged(float gain01)
