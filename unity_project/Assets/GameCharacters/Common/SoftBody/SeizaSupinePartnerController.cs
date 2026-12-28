@@ -779,8 +779,11 @@ namespace VRGame.SoftBody
 
                 // LateralArmSqueeze (03-6 / UI Motion 7) solves its own breast-hugging elbow & wrist targets inside
                 // ApplyLateralArmSqueezeIK; passing solvedElbowPoleDeg (-25 deg) would swivel elbows off the breasts!
-                if (Mathf.Abs(entry.solvedElbowPoleDeg) > 0.05f && !entry.isForearmCradleHug && !entry.isLateralArmSqueeze)
-                    handRig.SetJointAngleOverrides(true, handRig.wristDorsiflexOffsetDeg, handRig.wristYawOffsetDeg, handRig.wristRollOffsetDeg, entry.solvedElbowPoleDeg);
+                // PlusXL M5 (vIdx==2 && mIdx==4): positive pole delta (+11 deg, -35 -> -24 deg) gently closes armpits
+                // (~28mm narrower elbow span) while keeping forearm/partner thigh clearance clean (~0mm clipping).
+                float effSolvedPoleDeg = entry.solvedElbowPoleDeg + ((vIdx == 2 && mIdx == 4) ? 11.0f : 0f);
+                if (Mathf.Abs(effSolvedPoleDeg) > 0.05f && !entry.isForearmCradleHug && !entry.isLateralArmSqueeze)
+                    handRig.SetJointAngleOverrides(true, handRig.wristDorsiflexOffsetDeg, handRig.wristYawOffsetDeg, handRig.wristRollOffsetDeg, effSolvedPoleDeg);
                 else if (!entry.isForearmCradleHug)
                     handRig.ClearJointAngleOverrides();
             }
@@ -831,8 +834,8 @@ namespace VRGame.SoftBody
                         //   - Cow100/Cow0 M7 (vIdx!=2 && mIdx==6): constant armpit opening & forearm angle
                         //   - PlusXL M7 (vIdx==2 && mIdx==6): constant outward flank offset matching Cow100/Cow0 press depth
                         float plusXlHandLiftM = (vIdx == 2 && mIdx == 2) ? 0.028f
-                            : ((vIdx == 2 && mIdx == 4) ? 0.011f : 0f);
-                        float plusXlHandOutM = (vIdx == 2 && mIdx == 4) ? 0.022f : 0f;
+                            : ((vIdx == 2 && mIdx == 4) ? 0.003f : 0f);
+                        float plusXlHandOutM = (vIdx == 2 && mIdx == 4) ? 0.027f : 0f;
                         handRig.SetLapScopedClippingGuards(
                             handSocketLiftMeters: plusXlHandLiftM,
                             m7ElbowAbdomenGuard: (vIdx != 2) && (mIdx == 6),

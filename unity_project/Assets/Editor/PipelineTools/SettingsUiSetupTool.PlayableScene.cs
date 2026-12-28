@@ -4217,6 +4217,22 @@ namespace VRGame.Editor.PipelineTools
                                 worstUpperArmBrGpuPenV, worstUpperArmBrGpuPenMm,
                                 minLatGapMm < 500f ? minLatGapMm : 0f, maxLatGapMm > -500f ? maxLatGapMm : 0f));
 
+                            if (slot == 4 && anim != null)
+                            {
+                                Transform lElM5 = anim.GetBoneTransform(HumanBodyBones.LeftLowerArm);
+                                Transform rElM5 = anim.GetBoneTransform(HumanBodyBones.RightLowerArm);
+                                Transform lShM5 = anim.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+                                Transform rShM5 = anim.GetBoneTransform(HumanBodyBones.RightUpperArm);
+                                float shSpanMm = (lShM5 != null && rShM5 != null) ? Mathf.Abs(rShM5.position.x - lShM5.position.x) * 1000f : 0f;
+                                float elSpanMm = (lElM5 != null && rElM5 != null) ? Mathf.Abs(rElM5.position.x - lElM5.position.x) * 1000f : 0f;
+                                float elAvgY = (lElM5 != null && rElM5 != null) ? 0.5f * (lElM5.position.y + rElM5.position.y) * 1000f : 0f;
+                                var seizaEntryM5 = seizaCtrl != null ? seizaCtrl.GetEntry(sh.idx, slot) : null;
+                                float basePole = seizaEntryM5 != null ? seizaEntryM5.solvedElbowPoleDeg : 0f;
+                                Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                                    "LAP_M5_ARM_DIAG[{0}]: basePole={1:F1}deg shSpan={2:F1}mm elSpan={3:F1}mm elAvgY={4:F1}mm",
+                                    sh.tag, basePole, shSpanMm, elSpanMm, elAvgY));
+                            }
+
                             if (slot == 6 && softBody.breastLeft != null && anim != null)
                             {
                                 Transform lElT = anim.GetBoneTransform(HumanBodyBones.LeftLowerArm);
