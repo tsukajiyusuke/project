@@ -4826,15 +4826,15 @@ namespace VRGame.Editor.PipelineTools
                         if (fc.p == 0 && fc.m >= 6 && kneel02Ctrl != null) kneel02Ctrl.StepPostSoftBody();
                     }
                     Vector3 lShinDir = (lFt.position - lLL.position).normalized;
-                    Vector3 lShinFwd = lLL.TransformDirection(lShinFrontLocal).normalized;
                     Vector3 lSoleW = lFt.TransformDirection(lSoleLocal).normalized;
                     Vector3 lToeW = lTo != null ? (lTo.position - lFt.position).normalized : lFt.TransformDirection(lFwdLocal).normalized;
-                    Vector3 lRightW = lFt.TransformDirection(lRightLocal).normalized;
+                    Vector3 lRightW = lFt.TransformDirection(lRightLocal).normalized; // +X on Left foot = BIG TOE (medial)
                     float lTwistDeg = Vector3.SignedAngle(lLL.TransformDirection(lRightLocal), lRightW, lShinDir);
 
                     Vector3 rShinDir = (rFt.position - rLL.position).normalized;
                     Vector3 rSoleW = rFt.TransformDirection(rSoleLocal).normalized;
                     Vector3 rRightW = rFt.TransformDirection(rRightLocal).normalized;
+                    Vector3 rBigToeW = -rRightW; // -X on Right foot = BIG TOE (medial)
                     float rTwistDeg = Vector3.SignedAngle(rLL.TransformDirection(rRightLocal), rRightW, rShinDir);
 
                     float toeMinY = Mathf.Min(
@@ -4843,15 +4843,15 @@ namespace VRGame.Editor.PipelineTools
 
                     if (fc.p == 1 && fc.m <= 6)
                     {
-                        if (Mathf.Abs(lTwistDeg) > 10f || Mathf.Abs(rTwistDeg) > 10f || lSoleW.z > -0.25f || rSoleW.z > -0.25f || lSoleW.y < 0.35f || rSoleW.y < 0.35f)
+                        // Side-laid big-toe-down check: big-toe medial edge points DOWN (y < -0.75), sole faces away from camera (z < -0.25), ankle twist gentle (< 52 deg)
+                        if (lRightW.y > -0.75f || rBigToeW.y > -0.75f || lSoleW.z > -0.25f || rSoleW.z > -0.25f || Mathf.Abs(lTwistDeg) > 52f || Mathf.Abs(rTwistDeg) > 52f)
                             lapFeetAllOk = false;
                     }
                     Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                        "FOOT_ALL_DIAG[{0}]: LShin=({1:F2},{2:F2},{3:F2}) LToe=({4:F2},{5:F2},{6:F2}) LSole=({7:F2},{8:F2},{9:F2}) LTwist={10:F1}deg RSole=({11:F2},{12:F2},{13:F2}) RTwist={14:F1}deg toeMinY={15:F3}",
-                        fc.lbl, lShinDir.x, lShinDir.y, lShinDir.z,
-                        lToeW.x, lToeW.y, lToeW.z,
-                        lSoleW.x, lSoleW.y, lSoleW.z, lTwistDeg,
-                        rSoleW.x, rSoleW.y, rSoleW.z, rTwistDeg, toeMinY));
+                        "FOOT_ALL_DIAG[{0}]: LBigToeY={1:F2} RBigToeY={2:F2} LSole=({3:F2},{4:F2},{5:F2}) RSole=({6:F2},{7:F2},{8:F2}) LTwist={9:F1}deg RTwist={10:F1}deg toeMinY={11:F3}",
+                        fc.lbl, lRightW.y, rBigToeW.y,
+                        lSoleW.x, lSoleW.y, lSoleW.z,
+                        rSoleW.x, rSoleW.y, rSoleW.z, lTwistDeg, rTwistDeg, toeMinY));
                 }
 
                 if (footOnly)

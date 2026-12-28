@@ -361,17 +361,20 @@ namespace VRGame.SoftBody
         //   - _lapM7ElbowAbdomenGuardActive: Cow100/Cow0 M7 ONLY (constant armpit opening + forearm angle; zero range/sync change)
         //   - _lapM7PlusXLArmBreastGuardActive: PlusXL M7 ONLY (constant outward flank offset matching Cow100/Cow0 press depth)
         private float _lapHandSocketLiftM;
+        private float _lapHandSocketOutM;
         private bool _lapM7ElbowAbdomenGuardActive;
         private bool _lapM7PlusXLArmBreastGuardActive;
 
-        // Cached static lifted breast-local socket (recomputed O(1) only when lift value or socket calibration changes)
-        private float _cachedLiftValL = -1f, _cachedLiftValR = -1f;
+        // Cached static lifted/shifted breast-local socket (recomputed O(1) only when offset or socket calibration changes)
+        private float _cachedLiftValL = float.NaN, _cachedLiftValR = float.NaN;
+        private float _cachedOutValL = float.NaN, _cachedOutValR = float.NaN;
         private Vector3 _cachedLiftBaseL, _cachedLiftBaseR;
         private Vector3 _cachedLiftPosL, _cachedLiftNrmL, _cachedLiftPosR, _cachedLiftNrmR;
 
-        public void SetLapScopedClippingGuards(float handSocketLiftMeters, bool m7ElbowAbdomenGuard, bool m7PlusXLArmBreastGuard)
+        public void SetLapScopedClippingGuards(float handSocketLiftMeters, bool m7ElbowAbdomenGuard, bool m7PlusXLArmBreastGuard, float handSocketOutwardMeters = 0f)
         {
-            _lapHandSocketLiftM = Mathf.Clamp(handSocketLiftMeters, 0f, 0.08f);
+            _lapHandSocketLiftM = Mathf.Clamp(handSocketLiftMeters, -0.04f, 0.08f);
+            _lapHandSocketOutM = Mathf.Clamp(handSocketOutwardMeters, -0.03f, 0.04f);
             _lapM7ElbowAbdomenGuardActive = m7ElbowAbdomenGuard;
             _lapM7PlusXLArmBreastGuardActive = m7PlusXLArmBreastGuard;
         }
@@ -379,6 +382,7 @@ namespace VRGame.SoftBody
         public void ClearLapScopedClippingGuards()
         {
             _lapHandSocketLiftM = 0f;
+            _lapHandSocketOutM = 0f;
             _lapM7ElbowAbdomenGuardActive = false;
             _lapM7PlusXLArmBreastGuardActive = false;
         }
@@ -4742,25 +4746,28 @@ namespace VRGame.SoftBody
             out Vector3 liveSkinWorld,
             out Vector3 liveNormalWorld)
         {
-            // Strictly scoped static breast-local socket elevation shift (PlusXL M3 & M5 ONLY via _lapHandSocketLiftM):
-            // Re-anchors the constant socket position slightly higher up along the static breast-bone-local mesh surface
+            // Strictly scoped static breast-local socket elevation/outward shift (PlusXL M3 & M5 ONLY):
+            // Re-anchors the constant socket position along the static breast-bone-local mesh surface
             // (_surfPtsLocalL/R), guaranteeing 0.000mm per-frame jitter and 100% skin flushness!
-            if (_lapHandSocketLiftM > 1e-4f)
+            if (Mathf.Abs(_lapHandSocketLiftM) > 1e-4f || Mathf.Abs(_lapHandSocketOutM) > 1e-4f)
             {
                 Vector3[] staticPts = isLeft ? _surfPtsLocalL : _surfPtsLocalR;
                 Vector3[] staticNrms = isLeft ? _surfNrmsLocalL : _surfNrmsLocalR;
                 if (staticPts != null && staticNrms != null && staticPts.Length > 0 && staticPts.Length == staticNrms.Length)
                 {
                     ref float cVal = ref (isLeft ? ref _cachedLiftValL : ref _cachedLiftValR);
+                    ref float cOut = ref (isLeft ? ref _cachedOutValL : ref _cachedOutValR);
                     ref Vector3 cBase = ref (isLeft ? ref _cachedLiftBaseL : ref _cachedLiftBaseR);
                     ref Vector3 cPos = ref (isLeft ? ref _cachedLiftPosL : ref _cachedLiftPosR);
                     ref Vector3 cNrm = ref (isLeft ? ref _cachedLiftNrmL : ref _cachedLiftNrmR);
-                    if (Mathf.Abs(cVal - _lapHandSocketLiftM) > 1e-5f || (cBase - socketPosLocal).sqrMagnitude > 1e-8f)
+                    if (Mathf.Abs(cVal - _lapHandSocketLiftM) > 1e-5f ||
+                        Mathf.Abs(cOut - _lapHandSocketOutM) > 1e-5f ||
+                        (cBase - socketPosLocal).sqrMagnitude > 1e-8f)
                     {
                         Vector3 upB = breastBone.InverseTransformDirection(_chest != null ? _chest.up : Vector3.up).normalized;
-                        Vector3 qL = socketPosLocal + upB * _lapHandSocketLiftM;
                         Vector3 mndL = isLeft ? _moundCenterLocalL : _moundCenterLocalR;
                         Vector3 outAxisB = breastBone.InverseTransformDirection(_chest != null ? (_chest.right * outSign) : (Vector3.right * outSign)).normalized;
+                        Vector3 qL = socketPosLocal + upB * _lapHandSocketLiftM + outAxisB * _lapHandSocketOutM;
                         const float inv2S2 = 1f / (2f * 0.018f * 0.018f);
                         Vector3 accP = Vector3.zero, accN = Vector3.zero;
                         float wSum = 0f;
@@ -4796,6 +4803,7 @@ namespace VRGame.SoftBody
                             cNrm = socketNormalLocal;
                         }
                         cVal = _lapHandSocketLiftM;
+                        cOut = _lapHandSocketOutM;
                         cBase = socketPosLocal;
                     }
                     socketPosLocal = cPos;

@@ -826,15 +826,18 @@ namespace VRGame.SoftBody
                             pCal.heightMapSoftnessMeters, pCal.heightMapMaxSpreadMeters,
                             pCal.heightMapSpreadGain, pCal.heightMapNormalBlend);
                         // Strictly scoped stateless adjustments (0% execution on M1, M2, M4, M6, M8, Cow100/Cow0 M3/M5):
-                        //   - PlusXL M3 (mIdx==2) / M5 (mIdx==4): static breast-local socket elevation shift (0.000mm jitter!)
+                        //   - PlusXL M3 (mIdx==2): static breast-local socket elevation shift (+28mm, 0.000mm jitter!)
+                        //   - PlusXL M5 (mIdx==4): slide hands lower onto outer-lower breast flanks to cradle/squeeze from the sides
                         //   - Cow100/Cow0 M7 (vIdx!=2 && mIdx==6): constant armpit opening & forearm angle
                         //   - PlusXL M7 (vIdx==2 && mIdx==6): constant outward flank offset matching Cow100/Cow0 press depth
                         float plusXlHandLiftM = (vIdx == 2 && mIdx == 2) ? 0.028f
-                            : ((vIdx == 2 && mIdx == 4) ? 0.032f : 0f);
+                            : ((vIdx == 2 && mIdx == 4) ? 0.011f : 0f);
+                        float plusXlHandOutM = (vIdx == 2 && mIdx == 4) ? 0.022f : 0f;
                         handRig.SetLapScopedClippingGuards(
                             handSocketLiftMeters: plusXlHandLiftM,
                             m7ElbowAbdomenGuard: (vIdx != 2) && (mIdx == 6),
-                            m7PlusXLArmBreastGuard: (vIdx == 2) && (mIdx == 6));
+                            m7PlusXLArmBreastGuard: (vIdx == 2) && (mIdx == 6),
+                            handSocketOutwardMeters: plusXlHandOutM);
                     }
                 }
                 else
@@ -896,18 +899,19 @@ namespace VRGame.SoftBody
         {
             if (!_footRestCached) return;
             Vector3 upW = baselineRotW * Vector3.up;
-            ApplySingleUntwistedFoot(_lLowerLegT, _lFootT, _lToesT, _shinFrontLocalL, _invRestFootL, _restLocalToesL, upW);
-            ApplySingleUntwistedFoot(_rLowerLegT, _rFootT, _rToesT, _shinFrontLocalR, _invRestFootR, _restLocalToesR, upW);
+            ApplySingleSideLaidFoot(_lLowerLegT, _lFootT, _lToesT, _shinFrontLocalL, _invRestFootL, _restLocalToesL, upW, isLeft: true);
+            ApplySingleSideLaidFoot(_rLowerLegT, _rFootT, _rToesT, _shinFrontLocalR, _invRestFootR, _restLocalToesR, upW, isLeft: false);
         }
 
-        private static void ApplySingleUntwistedFoot(
+        private static void ApplySingleSideLaidFoot(
             Transform lowerLegT,
             Transform footT,
             Transform toesT,
             Vector3 shinFrontLocal,
             Quaternion invRestFoot,
             Quaternion restLocalToes,
-            Vector3 upW)
+            Vector3 upW,
+            bool isLeft)
         {
             if (lowerLegT == null || footT == null) return;
 
@@ -915,20 +919,39 @@ namespace VRGame.SoftBody
             if (shinDir.sqrMagnitude < 1e-6f) return;
             shinDir.Normalize();
 
-            Vector3 shinFwd = lowerLegT.TransformDirection(shinFrontLocal);
-            Vector3 instepDir = Vector3.ProjectOnPlane(shinFwd, shinDir);
-            if (instepDir.sqrMagnitude < 1e-6f) instepDir = -upW;
-            else instepDir.Normalize();
-
             // Trail toes naturally along shinDir (clamped near floor plane so toes never poke downward through floor)
             Vector3 fFwd = shinDir;
             float fFwdY = Vector3.Dot(fFwd, upW);
-            if (fFwdY < -0.06f)
-                fFwd = (fFwd + upW * (-0.06f - fFwdY)).normalized;
+            if (fFwdY < -0.05f)
+                fFwd = (fFwd + upW * (-0.05f - fFwdY)).normalized;
 
-            Vector3 fUp = Vector3.ProjectOnPlane(instepDir, fFwd);
-            if (fUp.sqrMagnitude < 1e-6f) fUp = -upW;
-            else fUp.Normalize();
+            // Instep direction when laying the foot sideways with the BIG-TOE (medial) side resting DOWN on the floor:
+            //   - Left foot  (+X_foot = big toe):   want +X_foot = -upW -> instep = Cross(fFwd, -upW) = Cross(upW, fFwd) (outward-left & forward)
+            //   - Right foot (-X_foot = big toe):   want +X_foot = +upW -> instep = Cross(fFwd, +upW) = -Cross(upW, fFwd) (outward-right & forward)
+            //   - Soles (-instep) face strictly inward & backward (away from camera +Z).
+            Vector3 sideLaidInstep = isLeft ? Vector3.Cross(upW, fFwd) : Vector3.Cross(fFwd, upW);
+            if (sideLaidInstep.sqrMagnitude < 1e-6f) sideLaidInstep = -upW;
+            else sideLaidInstep.Normalize();
+
+            Vector3 floorDownPerp = Vector3.ProjectOnPlane(-upW, fFwd);
+            if (floorDownPerp.sqrMagnitude < 1e-6f) floorDownPerp = sideLaidInstep;
+            else floorDownPerp.Normalize();
+
+            // 80 deg roll from instep-down toward big-toe-side-down (big toe rests flat on floor, little toe up, sole faces inward-back)
+            const float footRollRad = 80.0f * Mathf.Deg2Rad;
+            Vector3 fUp = (Mathf.Cos(footRollRad) * floorDownPerp + Mathf.Sin(footRollRad) * sideLaidInstep).normalized;
+
+            // Share ~38 deg of the roll smoothly onto LowerLeg strictly around shinDir (0.000mm Foot position shift!)
+            // so ankle local twist stays gentle (~42 deg) with zero mesh pinching at the ankle joint.
+            Vector3 curShinFwd = Vector3.ProjectOnPlane(lowerLegT.TransformDirection(shinFrontLocal), shinDir);
+            Vector3 targetShinFwd = Vector3.ProjectOnPlane(
+                Mathf.Cos(38.0f * Mathf.Deg2Rad) * floorDownPerp + Mathf.Sin(38.0f * Mathf.Deg2Rad) * sideLaidInstep,
+                shinDir);
+            if (curShinFwd.sqrMagnitude > 1e-6f && targetShinFwd.sqrMagnitude > 1e-6f)
+            {
+                float shinRollDeg = Vector3.SignedAngle(curShinFwd.normalized, targetShinFwd.normalized, shinDir);
+                lowerLegT.rotation = Quaternion.AngleAxis(shinRollDeg, shinDir) * lowerLegT.rotation;
+            }
 
             footT.rotation = Quaternion.LookRotation(fFwd, fUp) * invRestFoot;
             if (toesT != null)
