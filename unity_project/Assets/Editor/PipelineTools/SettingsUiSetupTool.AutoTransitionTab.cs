@@ -486,12 +486,12 @@ namespace VRGame.Editor.PipelineTools
                 name: "ReachTimeSlider",
                 title: "最高速度への到達時間",
                 topY: -112f,
-                minLim: 1f,
-                maxLim: 100f,
+                minLim: AutoTransitionController.ReachTimeMinLimitSec,
+                maxLim: AutoTransitionController.ReachTimeMaxLimitSec,
                 defMin: 10f,
                 defMax: 20f,
                 step: 1f,
-                scrollStep: 2f,
+                scrollStep: 5f,
                 format: "{0} 〜 {1} 秒",
                 tickDivisions: 10,
                 fontBold: fontBold,
@@ -503,12 +503,12 @@ namespace VRGame.Editor.PipelineTools
                 name: "TransitionTimeSlider",
                 title: "移行までの時間",
                 topY: -220f,
-                minLim: 3f,
-                maxLim: 120f,
+                minLim: AutoTransitionController.TransitionTimeMinLimitSec,
+                maxLim: AutoTransitionController.TransitionTimeMaxLimitSec,
                 defMin: 25f,
                 defMax: 40f,
                 step: 1f,
-                scrollStep: 5f,
+                scrollStep: 10f,
                 format: "{0} 〜 {1} 秒",
                 tickDivisions: 10,
                 fontBold: fontBold,
@@ -1183,11 +1183,18 @@ namespace VRGame.Editor.PipelineTools
             var menu = uiRootInstance.GetComponent<SettingsMenuController>();
             var auto = uiRootInstance.GetComponent<AutoTransitionController>();
             var graph = uiRootInstance.GetComponentInChildren<SpeedCurveGraphControl>(true);
-            var sliders = uiRootInstance.GetComponentsInChildren<DualRangeSliderControl>(true);
+            Transform autoPage = null;
+            foreach (var rt in uiRootInstance.GetComponentsInChildren<RectTransform>(true))
+            {
+                if (rt.name == "Page_AutoTransition") { autoPage = rt; break; }
+            }
+            var sliders = autoPage != null
+                ? autoPage.GetComponentsInChildren<DualRangeSliderControl>(true)
+                : null;
 
             if (menu == null || auto == null || graph == null || sliders == null || sliders.Length != 3)
             {
-                Debug.LogError("SETTINGS_UI_AUTOTAB_ERROR: Missing AutoTransitionController, SpeedCurveGraphControl, or 3 DualRangeSliderControls.");
+                Debug.LogError("SETTINGS_UI_AUTOTAB_ERROR: Missing AutoTransitionController, SpeedCurveGraphControl, or 3 DualRangeSliderControls on Page_AutoTransition.");
                 return false;
             }
 
@@ -1287,6 +1294,17 @@ namespace VRGame.Editor.PipelineTools
             //    Item 1: 50..130 BPM, reach 8..8s, transition 16..16s, Linear, Decelerate OFF
             //    Item 2: 70..140 BPM, reach 6..6s, transition 12..12s, Stepped, Decelerate ON
             auto.SelectPlaylistItem(0);
+            // Verify new AutoTransition bounds: reach 5..500s, transition 10..500s
+            auto.SelectPlaylistItem(0);
+            auto.SetSelectedReachTimeRange(1f, 600f);
+            auto.SetSelectedTransitionTimeRange(2f, 650f);
+            var boundsItem = auto.GetSelectedItem();
+            bool rangeBoundsOk = boundsItem != null &&
+                                 Mathf.Approximately(boundsItem.reachMinSec, AutoTransitionController.ReachTimeMinLimitSec) &&
+                                 Mathf.Approximately(boundsItem.reachMaxSec, AutoTransitionController.ReachTimeMaxLimitSec) &&
+                                 Mathf.Approximately(boundsItem.transitionMinSec, AutoTransitionController.TransitionTimeMinLimitSec) &&
+                                 Mathf.Approximately(boundsItem.transitionMaxSec, AutoTransitionController.TransitionTimeMaxLimitSec);
+
             auto.SetSelectedBpmRange(60f, 120f);
             auto.SetSelectedReachTimeRange(10f, 10f);
             auto.SetSelectedTransitionTimeRange(20f, 20f);
@@ -1379,10 +1397,10 @@ namespace VRGame.Editor.PipelineTools
             menu.SelectTab(0);
 
             bool allOk = defaultCountOk && curvesCycleOk && curveMathOk && pickerOk && cap20Enforced &&
-                         removeOk && bothOnOk && indepShuffleOk && bothOffOk && simOk;
+                         removeOk && bothOnOk && indepShuffleOk && bothOffOk && rangeBoundsOk && simOk;
 
             Debug.Log(
-                $"SETTINGS_UI_AUTOTAB_CHECK: allOk={allOk} emptyDefaultOk={defaultCountOk} curvesCycleOk={curvesCycleOk} " +
+                $"SETTINGS_UI_AUTOTAB_CHECK: allOk={allOk} emptyDefaultOk={defaultCountOk} rangeBoundsOk={rangeBoundsOk} curvesCycleOk={curvesCycleOk} " +
                 $"curveMathOk={curveMathOk} pickerOk={pickerOk} cap20Ok={cap20Enforced} removeOk={removeOk} " +
                 $"togglesOk={(bothOnOk && indepShuffleOk && bothOffOk)} locksOk={(lockedTab0Ok && tab0InputsBlockedOk && tab1EditsBlockedOk)} " +
                 $"tab0RealtimeOk={tab0RealtimeMotionOk} simOk={simOk} " +

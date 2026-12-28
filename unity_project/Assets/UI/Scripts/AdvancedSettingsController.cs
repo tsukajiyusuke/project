@@ -36,6 +36,10 @@ namespace VRGame.UI
         public const int DefaultMainVolume = 80;
         public const int DefaultVoiceVolume = 100;
         public const int DefaultSeVolume = 70;
+        public const float VoiceIntervalMinLimitSec = 10f;
+        public const float VoiceIntervalMaxLimitSec = 120f;
+        public const float DefaultVoiceIntervalMinSec = 20f;
+        public const float DefaultVoiceIntervalMaxSec = 80f;
         public const int DefaultDeviceDelayMs = 0;
 
         private const string DefaultSaveFileName = "milltina_settings_saves_v1.json";
@@ -103,6 +107,8 @@ namespace VRGame.UI
             public int mainVolumePercent = DefaultMainVolume;
             public int voiceVolumePercent = DefaultVoiceVolume;
             public int seVolumePercent = DefaultSeVolume;
+            public float voiceIntervalMinSec = DefaultVoiceIntervalMinSec;
+            public float voiceIntervalMaxSec = DefaultVoiceIntervalMaxSec;
             public bool deviceConnected;
             public bool deviceRunning;
             public int deviceDelayMs = DefaultDeviceDelayMs;
@@ -123,6 +129,7 @@ namespace VRGame.UI
         [SerializeField] private RectTransform gazeSectionRect;
         [SerializeField] private RectTransform brightnessSectionRect;
         [SerializeField] private RectTransform volumeSectionRect;
+        [SerializeField] private RectTransform voiceIntervalSectionRect;
         [SerializeField] private RectTransform qualitySectionRect;
         [SerializeField] private RectTransform deviceSectionRect;
         [SerializeField] private RectTransform resetButtonRect;
@@ -155,6 +162,9 @@ namespace VRGame.UI
         [SerializeField] private VolumeRowRefs mainVolumeRow;
         [SerializeField] private VolumeRowRefs voiceVolumeRow;
         [SerializeField] private VolumeRowRefs seVolumeRow;
+
+        [Header("4b. Voice Interval (ボイスの間隔 10..120s)")]
+        [SerializeField] private DualRangeSliderControl voiceIntervalSlider;
 
         [Header("5. Shader Quality (品質 低/中/高/最高)")]
         [SerializeField] private StageButtonRefs[] qualityButtons = Array.Empty<StageButtonRefs>();
@@ -241,10 +251,13 @@ namespace VRGame.UI
         public int MainVolumePercent { get; private set; } = DefaultMainVolume;
         public int VoiceVolumePercent { get; private set; } = DefaultVoiceVolume;
         public int SeVolumePercent { get; private set; } = DefaultSeVolume;
+        public float VoiceIntervalMinSec { get; private set; } = DefaultVoiceIntervalMinSec;
+        public float VoiceIntervalMaxSec { get; private set; } = DefaultVoiceIntervalMaxSec;
         public float EffectiveVoiceVolume01 => Mathf.Clamp01((MainVolumePercent / 100f) * (VoiceVolumePercent / 100f));
         public float EffectiveSeVolume01 => Mathf.Clamp01((MainVolumePercent / 100f) * (SeVolumePercent / 100f));
         public event Action<float> OnEffectiveVoiceVolumeChanged;
         public event Action<float> OnEffectiveSeVolumeChanged;
+        public event Action<float, float> OnVoiceIntervalRangeChanged;
         public bool IsDeviceConnected { get; private set; }
         public bool IsDeviceRunning { get; private set; }
         public int DeviceDelayMs { get; private set; } = DefaultDeviceDelayMs;
@@ -257,6 +270,8 @@ namespace VRGame.UI
         public RectTransform GazeSectionRect => gazeSectionRect;
         public RectTransform BrightnessSectionRect => brightnessSectionRect;
         public RectTransform VolumeSectionRect => volumeSectionRect;
+        public RectTransform VoiceIntervalSectionRect => voiceIntervalSectionRect;
+        public DualRangeSliderControl VoiceIntervalSlider => voiceIntervalSlider;
         public RectTransform QualitySectionRect => qualitySectionRect;
         public RectTransform DeviceSectionRect => deviceSectionRect;
         public RectTransform ResetButtonRect => resetButtonRect;
@@ -296,6 +311,8 @@ namespace VRGame.UI
         private void OnDestroy()
         {
             UnbindAppearanceEvents();
+            if (voiceIntervalSlider != null)
+                voiceIntervalSlider.OnRangeChanged -= HandleVoiceIntervalSliderChanged;
         }
 
         public void InitializeState()
@@ -305,6 +322,8 @@ namespace VRGame.UI
 
             EnsureSlotArrayAllocated();
             LoadSaveFileFromDisk();
+            if (voiceIntervalSlider != null)
+                voiceIntervalSlider.ConfigureBounds(VoiceIntervalMinLimitSec, VoiceIntervalMaxLimitSec, step: 1f, scrollDelta: 5f, format: "{0} 〜 {1} 秒", minimumGap: 0f);
             BindListeners();
             BindAppearanceEventsIfPossible();
 
@@ -435,6 +454,8 @@ namespace VRGame.UI
                 mainVolumePercent = MainVolumePercent,
                 voiceVolumePercent = VoiceVolumePercent,
                 seVolumePercent = SeVolumePercent,
+                voiceIntervalMinSec = VoiceIntervalMinSec,
+                voiceIntervalMaxSec = VoiceIntervalMaxSec,
                 deviceConnected = IsDeviceConnected,
                 deviceRunning = IsDeviceRunning,
                 deviceDelayMs = DeviceDelayMs
@@ -478,6 +499,11 @@ namespace VRGame.UI
             SetMainVolumePercent(rec.mainVolumePercent);
             SetVoiceVolumePercent(rec.voiceVolumePercent);
             SetSeVolumePercent(rec.seVolumePercent);
+            // Backwards compatibility for legacy save files created before voiceIntervalMinSec/MaxSec existed
+            if (rec.voiceIntervalMaxSec >= VoiceIntervalMinLimitSec)
+                SetVoiceIntervalRange(rec.voiceIntervalMinSec, rec.voiceIntervalMaxSec);
+            else
+                SetVoiceIntervalRange(DefaultVoiceIntervalMinSec, DefaultVoiceIntervalMaxSec);
             SetDeviceRunning(rec.deviceRunning);
             SetDeviceDelayMs(rec.deviceDelayMs);
 
@@ -538,6 +564,22 @@ namespace VRGame.UI
             NotifyEffectiveSeVolumeChanged();
         }
 
+        public void SetVoiceIntervalRange(float minSec, float maxSec)
+        {
+            float lo = Mathf.Clamp(Mathf.Round(Mathf.Min(minSec, maxSec)), VoiceIntervalMinLimitSec, VoiceIntervalMaxLimitSec);
+            float hi = Mathf.Clamp(Mathf.Round(Mathf.Max(minSec, maxSec)), lo, VoiceIntervalMaxLimitSec);
+            VoiceIntervalMinSec = lo;
+            VoiceIntervalMaxSec = hi;
+            RefreshVoiceIntervalVisuals();
+            NotifyVoiceIntervalRangeChanged();
+        }
+
+        private void HandleVoiceIntervalSliderChanged(float minSec, float maxSec)
+        {
+            if (_suppressUiCallbacks) return;
+            SetVoiceIntervalRange(minSec, maxSec);
+        }
+
         private void NotifyEffectiveVoiceVolumeChanged()
         {
             OnEffectiveVoiceVolumeChanged?.Invoke(EffectiveVoiceVolume01);
@@ -546,6 +588,11 @@ namespace VRGame.UI
         private void NotifyEffectiveSeVolumeChanged()
         {
             OnEffectiveSeVolumeChanged?.Invoke(EffectiveSeVolume01);
+        }
+
+        private void NotifyVoiceIntervalRangeChanged()
+        {
+            OnVoiceIntervalRangeChanged?.Invoke(VoiceIntervalMinSec, VoiceIntervalMaxSec);
         }
 
         // =========================================================================
@@ -655,6 +702,8 @@ namespace VRGame.UI
             MainVolumePercent = DefaultMainVolume;
             VoiceVolumePercent = DefaultVoiceVolume;
             SeVolumePercent = DefaultSeVolume;
+            VoiceIntervalMinSec = DefaultVoiceIntervalMinSec;
+            VoiceIntervalMaxSec = DefaultVoiceIntervalMaxSec;
             IsDeviceConnected = Application.isPlaying && (
                 (mfpWebSocketServer != null && mfpWebSocketServer.IsClientConnected) ||
                 (mfpAnimationBridge != null && mfpAnimationBridge.IsIntifaceDeviceConnected));
@@ -710,6 +759,7 @@ namespace VRGame.UI
             ApplyShaderQualityToScene();
             NotifyEffectiveVoiceVolumeChanged();
             NotifyEffectiveSeVolumeChanged();
+            NotifyVoiceIntervalRangeChanged();
             ApplyDeviceSyncSettingsToScene();
         }
 
@@ -1196,6 +1246,7 @@ namespace VRGame.UI
             RefreshVolumeRowVisual(mainVolumeRow, MainVolumePercent);
             RefreshVolumeRowVisual(voiceVolumeRow, VoiceVolumePercent);
             RefreshVolumeRowVisual(seVolumeRow, SeVolumePercent);
+            RefreshVoiceIntervalVisuals();
             RefreshQualityVisuals();
             RefreshDeviceVisuals();
         }
@@ -1275,6 +1326,20 @@ namespace VRGame.UI
                     row.slider.SetValueWithoutNotify(percent);
                 if (row.valueLabel != null)
                     row.valueLabel.text = $"{percent}%";
+            }
+            finally
+            {
+                _suppressUiCallbacks = false;
+            }
+        }
+
+        private void RefreshVoiceIntervalVisuals()
+        {
+            if (voiceIntervalSlider == null) return;
+            _suppressUiCallbacks = true;
+            try
+            {
+                voiceIntervalSlider.SetRange(VoiceIntervalMinSec, VoiceIntervalMaxSec, notify: false);
             }
             finally
             {
@@ -1379,6 +1444,11 @@ namespace VRGame.UI
                 voiceVolumeRow.slider.onValueChanged.AddListener(v => { if (!_suppressUiCallbacks) SetVoiceVolumePercent(Mathf.RoundToInt(v)); });
             if (seVolumeRow.slider != null)
                 seVolumeRow.slider.onValueChanged.AddListener(v => { if (!_suppressUiCallbacks) SetSeVolumePercent(Mathf.RoundToInt(v)); });
+            if (voiceIntervalSlider != null)
+            {
+                voiceIntervalSlider.OnRangeChanged -= HandleVoiceIntervalSliderChanged;
+                voiceIntervalSlider.OnRangeChanged += HandleVoiceIntervalSliderChanged;
+            }
 
             if (qualityButtons != null)
             {
@@ -1441,7 +1511,9 @@ namespace VRGame.UI
             TMP_Text devStatusTxt,
             TMP_Text devDelayTxt,
             Slider devDelaySld,
-            Button resetBtn)
+            Button resetBtn,
+            RectTransform voiceIntSec = null,
+            DualRangeSliderControl voiceIntSld = null)
         {
             menuController = menu;
             pageScrollRect = scrollRect;
@@ -1451,6 +1523,7 @@ namespace VRGame.UI
             gazeSectionRect = gazeSec;
             brightnessSectionRect = brightSec;
             volumeSectionRect = volSec;
+            voiceIntervalSectionRect = voiceIntSec;
             qualitySectionRect = qualSec;
             deviceSectionRect = devSec;
             resetButtonRect = resetRect;
@@ -1477,6 +1550,7 @@ namespace VRGame.UI
             mainVolumeRow = mainVol;
             voiceVolumeRow = voiceVol;
             seVolumeRow = seVol;
+            voiceIntervalSlider = voiceIntSld;
             qualityButtons = qualBtns;
             deviceConnectButton = devConnBtn;
             deviceRunButton = devRunBtn;

@@ -17,6 +17,10 @@ namespace VRGame.UI
     public class AutoTransitionController : MonoBehaviour
     {
         public const int MaxPlaylistItems = 20;
+        public const float ReachTimeMinLimitSec = 5f;
+        public const float ReachTimeMaxLimitSec = 500f;
+        public const float TransitionTimeMinLimitSec = 10f;
+        public const float TransitionTimeMaxLimitSec = 500f;
 
         [Serializable]
         public struct TogglePillRefs
@@ -247,10 +251,10 @@ namespace VRGame.UI
                 bpmRangeSlider.ConfigureBounds(minBpm, maxBpm, step: 1f, scrollDelta: 5f, format: "{0} 〜 {1} BPM", minimumGap: 0f);
 
             if (reachTimeSlider != null)
-                reachTimeSlider.ConfigureBounds(1f, 100f, step: 1f, scrollDelta: 2f, format: "{0} 〜 {1} 秒", minimumGap: 0f);
+                reachTimeSlider.ConfigureBounds(ReachTimeMinLimitSec, ReachTimeMaxLimitSec, step: 1f, scrollDelta: 5f, format: "{0} 〜 {1} 秒", minimumGap: 0f);
 
             if (transitionTimeSlider != null)
-                transitionTimeSlider.ConfigureBounds(3f, 120f, step: 1f, scrollDelta: 5f, format: "{0} 〜 {1} 秒", minimumGap: 0f);
+                transitionTimeSlider.ConfigureBounds(TransitionTimeMinLimitSec, TransitionTimeMaxLimitSec, step: 1f, scrollDelta: 10f, format: "{0} 〜 {1} 秒", minimumGap: 0f);
         }
 
         private void EnsureScenePlaylistsInitialized()
@@ -498,8 +502,8 @@ namespace VRGame.UI
             if (autoTransitionEnabled) return;
             PlaylistItem item = GetSelectedItem();
             if (item == null) return;
-            item.reachMinSec = Mathf.Clamp(Mathf.Min(minSec, maxSec), 1f, 100f);
-            item.reachMaxSec = Mathf.Clamp(Mathf.Max(minSec, maxSec), item.reachMinSec, 100f);
+            item.reachMinSec = Mathf.Clamp(Mathf.Min(minSec, maxSec), ReachTimeMinLimitSec, ReachTimeMaxLimitSec);
+            item.reachMaxSec = Mathf.Clamp(Mathf.Max(minSec, maxSec), item.reachMinSec, ReachTimeMaxLimitSec);
             RefreshSelectedCardVisuals();
         }
 
@@ -508,8 +512,8 @@ namespace VRGame.UI
             if (autoTransitionEnabled) return;
             PlaylistItem item = GetSelectedItem();
             if (item == null) return;
-            item.transitionMinSec = Mathf.Clamp(Mathf.Min(minSec, maxSec), 3f, 120f);
-            item.transitionMaxSec = Mathf.Clamp(Mathf.Max(minSec, maxSec), item.transitionMinSec, 120f);
+            item.transitionMinSec = Mathf.Clamp(Mathf.Min(minSec, maxSec), TransitionTimeMinLimitSec, TransitionTimeMaxLimitSec);
+            item.transitionMaxSec = Mathf.Clamp(Mathf.Max(minSec, maxSec), item.transitionMinSec, TransitionTimeMaxLimitSec);
             RefreshSelectedCardVisuals();
         }
 
@@ -1238,7 +1242,14 @@ namespace VRGame.UI
                         for (int i = 0; i < src.items.Count && dst.items.Count < MaxPlaylistItems; i++)
                         {
                             if (src.items[i] != null)
-                                dst.items.Add(src.items[i].Clone());
+                            {
+                                var cloned = src.items[i].Clone();
+                                cloned.reachMinSec = Mathf.Clamp(Mathf.Min(cloned.reachMinSec, cloned.reachMaxSec), ReachTimeMinLimitSec, ReachTimeMaxLimitSec);
+                                cloned.reachMaxSec = Mathf.Clamp(Mathf.Max(cloned.reachMinSec, cloned.reachMaxSec), cloned.reachMinSec, ReachTimeMaxLimitSec);
+                                cloned.transitionMinSec = Mathf.Clamp(Mathf.Min(cloned.transitionMinSec, cloned.transitionMaxSec), TransitionTimeMinLimitSec, TransitionTimeMaxLimitSec);
+                                cloned.transitionMaxSec = Mathf.Clamp(Mathf.Max(cloned.transitionMinSec, cloned.transitionMaxSec), cloned.transitionMinSec, TransitionTimeMaxLimitSec);
+                                dst.items.Add(cloned);
+                            }
                         }
                     }
                     dst.selectedIndex = dst.items.Count > 0

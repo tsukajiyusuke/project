@@ -72,7 +72,7 @@ namespace VRGame.Editor.PipelineTools
             contentRt.anchorMin = new Vector2(0f, 1f);
             contentRt.anchorMax = new Vector2(1f, 1f);
             contentRt.pivot = new Vector2(0.5f, 1f);
-            contentRt.sizeDelta = new Vector2(0f, 1018f);
+            contentRt.sizeDelta = new Vector2(0f, 1134f);
             contentRt.anchoredPosition = Vector2.zero;
 
             // Slim right-side vertical scrollbar matching mockup
@@ -298,9 +298,37 @@ namespace VRGame.Editor.PipelineTools
             var seVolRefs = CreateAdvVolumeSliderRow(volSecRt, "SeVolumeRow", "SE音量", AdvancedSettingsController.DefaultSeVolume, topY: -128f, fontMedium, sprites);
 
             // =========================================================================
-            // 5) 品質 SECTION (y = -714 .. -820, height = 106 px — 4 shader quality tiers: 低 / 中 / 高 / 最高)
+            // 4b) ボイスの間隔 SECTION (y = -714 .. -818, height = 104 px — 10..120s random range slider)
             // =========================================================================
-            RectTransform qualSecRt = CreateAdvSectionCard(contentGo.transform, "QualitySection", topY: -714f, height: 106f, sprites);
+            RectTransform voiceIntSecRt = CreateAdvSectionCard(contentGo.transform, "VoiceIntervalSection", topY: -714f, height: 104f, sprites);
+            GameObject voiceIntInnerGo = CreateRect("VoiceIntervalInner", voiceIntSecRt);
+            RectTransform voiceIntInnerRt = voiceIntInnerGo.GetComponent<RectTransform>();
+            voiceIntInnerRt.anchorMin = new Vector2(0f, 0f);
+            voiceIntInnerRt.anchorMax = new Vector2(1f, 1f);
+            voiceIntInnerRt.offsetMin = new Vector2(18f, 6f);
+            voiceIntInnerRt.offsetMax = new Vector2(-18f, -10f);
+
+            DualRangeSliderControl voiceIntSlider = BuildDualRangeSliderBlock(
+                parent: voiceIntInnerGo.transform,
+                name: "VoiceIntervalSlider",
+                title: "ボイスの間隔",
+                topY: 0f,
+                minLim: AdvancedSettingsController.VoiceIntervalMinLimitSec,
+                maxLim: AdvancedSettingsController.VoiceIntervalMaxLimitSec,
+                defMin: AdvancedSettingsController.DefaultVoiceIntervalMinSec,
+                defMax: AdvancedSettingsController.DefaultVoiceIntervalMaxSec,
+                step: 1f,
+                scrollStep: 5f,
+                format: "{0} 〜 {1} 秒",
+                tickDivisions: 11,
+                fontBold: fontBold,
+                fontMedium: fontMedium,
+                sprites: sprites);
+
+            // =========================================================================
+            // 5) 品質 SECTION (y = -828 .. -934, height = 106 px — 4 shader quality tiers: 低 / 中 / 高 / 最高)
+            // =========================================================================
+            RectTransform qualSecRt = CreateAdvSectionCard(contentGo.transform, "QualitySection", topY: -828f, height: 106f, sprites);
             CreateAdvSectionHeader(qualSecRt, "品質", fontBold, yOffset: -10f);
 
             var qualBtnRefs = CreateAdvStageButtonRow(
@@ -315,9 +343,9 @@ namespace VRGame.Editor.PipelineTools
                 sprites: sprites);
 
             // =========================================================================
-            // 6) 連動機器 SECTION (y = -830 .. -958, height = 128 px — Always-Listening MFP Bridge)
+            // 6) 連動機器 SECTION (y = -944 .. -1072, height = 128 px — Always-Listening MFP Bridge)
             // =========================================================================
-            RectTransform devSecRt = CreateAdvSectionCard(contentGo.transform, "DeviceSection", topY: -830f, height: 128f, sprites);
+            RectTransform devSecRt = CreateAdvSectionCard(contentGo.transform, "DeviceSection", topY: -944f, height: 128f, sprites);
             CreateAdvSectionHeader(devSecRt, "連動機器", fontBold, yOffset: -10f);
 
             // Always-listening mode: no manual Connect button; Run button shifted cleanly to the left edge (x = 18f)
@@ -388,7 +416,7 @@ namespace VRGame.Editor.PipelineTools
             Slider delaySlider = CreateAdvDelaySlider(devSecRt, fontMedium, sprites);
 
             // =========================================================================
-            // 7) 設定をリセット BUTTON (y = -970 .. -1012, centered at bottom of scroll content)
+            // 7) 設定をリセット BUTTON (y = -1084 .. -1126, centered at bottom of scroll content)
             // =========================================================================
             GameObject resetBtnGo = CreateRect("ResetSettingsButton", contentGo.transform);
             RectTransform resetBtnRt = resetBtnGo.GetComponent<RectTransform>();
@@ -396,7 +424,7 @@ namespace VRGame.Editor.PipelineTools
             resetBtnRt.anchorMax = new Vector2(0.5f, 1f);
             resetBtnRt.pivot = new Vector2(0.5f, 1f);
             resetBtnRt.sizeDelta = new Vector2(440f, 42f);
-            resetBtnRt.anchoredPosition = new Vector2(0f, -970f);
+            resetBtnRt.anchoredPosition = new Vector2(0f, -1084f);
 
             Image resetBg = resetBtnGo.AddComponent<Image>();
             resetBg.sprite = sprites.buttonFill;
@@ -538,7 +566,9 @@ namespace VRGame.Editor.PipelineTools
                 devStatusTxt: statusValTxt,
                 devDelayTxt: delayReadoutTxt,
                 devDelaySld: delaySlider,
-                resetBtn: resetBtn);
+                resetBtn: resetBtn,
+                voiceIntSec: voiceIntSecRt,
+                voiceIntSld: voiceIntSlider);
 
             return page;
         }
@@ -1035,13 +1065,14 @@ namespace VRGame.Editor.PipelineTools
                         brBot >= vpBot - 1f &&
                         volTopAtTop <= vpBot - 1f;
 
-                    // Scroll to bottom (0.0) and verify lower half (Volume..Reset) fits inside viewport
+                    // Scroll to bottom (0.0) and verify lower cards (VoiceInterval..Reset) fit cleanly inside viewport
                     advCtrl.SetScrollNormalizedPosition(0f);
-                    GetLocalBoundsInViewport(vp, advCtrl.VolumeSectionRect, out float volTopAtBot, out _);
+                    RectTransform bottomTopCheck = advCtrl.VoiceIntervalSectionRect != null ? advCtrl.VoiceIntervalSectionRect : advCtrl.VolumeSectionRect;
+                    GetLocalBoundsInViewport(vp, bottomTopCheck, out float lowerTopAtBot, out _);
                     GetLocalBoundsInViewport(vp, advCtrl.ResetButtonRect, out _, out float resetBotAtBot);
 
                     scrollFoldBottomOk =
-                        volTopAtBot <= vpTop + 2f &&
+                        lowerTopAtBot <= vpTop + 2f &&
                         resetBotAtBot >= vpBot - 2f;
 
                     advCtrl.SetScrollNormalizedPosition(1f);
@@ -1180,9 +1211,18 @@ namespace VRGame.Editor.PipelineTools
                     minus1MsOk &&
                     plus1MsOk;
 
+                advCtrl.SetVoiceIntervalRange(5f, 200f);
+                bool voiceIntervalClampOk =
+                    advCtrl.VoiceIntervalSectionRect != null &&
+                    advCtrl.VoiceIntervalSlider != null &&
+                    Mathf.Approximately(advCtrl.VoiceIntervalMinSec, AdvancedSettingsController.VoiceIntervalMinLimitSec) &&
+                    Mathf.Approximately(advCtrl.VoiceIntervalMaxSec, AdvancedSettingsController.VoiceIntervalMaxLimitSec);
+                advCtrl.SetVoiceIntervalRange(AdvancedSettingsController.DefaultVoiceIntervalMinSec, AdvancedSettingsController.DefaultVoiceIntervalMaxSec);
+
                 bool ok =
                     tabLabelOk &&
                     noEnvVolumeRowOk &&
+                    voiceIntervalClampOk &&
                     delayTicksAnd1MsPrecisionOk &&
                     scrollFoldTopOk &&
                     scrollFoldBottomOk &&
@@ -1196,7 +1236,7 @@ namespace VRGame.Editor.PipelineTools
                     reloadAfterResetOk;
 
                 Debug.Log(
-                    $"SETTINGS_UI_ADVTAB_CHECK: ok={ok} tabLabelOk={tabLabelOk} noEnvVolOk={noEnvVolumeRowOk} delayTicksOk={delayTicksAnd1MsPrecisionOk} scrollFoldTopOk={scrollFoldTopOk}(volHiddenMarginPx={volHiddenMarginPx:F1}) " +
+                    $"SETTINGS_UI_ADVTAB_CHECK: ok={ok} tabLabelOk={tabLabelOk} noEnvVolOk={noEnvVolumeRowOk} voiceIntervalOk={voiceIntervalClampOk} delayTicksOk={delayTicksAnd1MsPrecisionOk} scrollFoldTopOk={scrollFoldTopOk}(volHiddenMarginPx={volHiddenMarginPx:F1}) " +
                     $"scrollFoldBottomOk={scrollFoldBottomOk} firstSaveNoModalOk={firstSaveNoModalOk} modalOpenedOnOverwrite={modalOpenedOnOverwrite} " +
                     $"cancelPreservedOldOk={cancelPreservedOldOk} restoreStateAOk={restoreStateAOk} confirmOverwroteOk={confirmOverwroteOk} " +
                     $"resetDefaultsAndKeptSaveOk={resetDefaultsAndKeptSaveOk} reloadAfterResetOk={reloadAfterResetOk}");
@@ -1594,19 +1634,37 @@ namespace VRGame.Editor.PipelineTools
                 advCtrl.SetBrightnessLevel(2);
                 advCtrl.SetShaderQualityIndex(3);
                 advCtrl.SetEyeGazeEnabled(false);
+                advCtrl.SetVoiceIntervalRange(15f, 65f);
                 advCtrl.RequestSaveSelectedSlot();
                 bool savedClean = !advCtrl.IsOverwriteModalOpen && advCtrl.IsSlotPopulated(1);
 
                 advCtrl.ResetTab3SettingsToDefaults();
-                bool resetClean = advCtrl.BrightnessLevel == 4 && advCtrl.ShaderQualityIndex == 2 && advCtrl.EyeGazeEnabled;
+                bool resetClean = advCtrl.BrightnessLevel == 4 && advCtrl.ShaderQualityIndex == 2 && advCtrl.EyeGazeEnabled &&
+                    Mathf.Approximately(advCtrl.VoiceIntervalMinSec, AdvancedSettingsController.DefaultVoiceIntervalMinSec) &&
+                    Mathf.Approximately(advCtrl.VoiceIntervalMaxSec, AdvancedSettingsController.DefaultVoiceIntervalMaxSec);
 
                 advCtrl.RequestSaveSelectedSlot();
                 bool modalGuardOk = advCtrl.IsOverwriteModalOpen;
                 advCtrl.CancelOverwriteSave();
 
                 bool loaded = advCtrl.LoadSelectedSlot();
-                sceneSaveLoadOk = savedClean && resetClean && modalGuardOk && loaded &&
-                    advCtrl.BrightnessLevel == 2 && advCtrl.ShaderQualityIndex == 3 && !advCtrl.EyeGazeEnabled;
+                var voiceCtrl = UnityEngine.Object.FindFirstObjectByType<PlayableVoiceAndCountdownController>(FindObjectsInactive.Include);
+                bool voiceLiveSyncOk = true;
+                if (voiceCtrl != null)
+                {
+                    advCtrl.SetVoiceIntervalRange(12f, 45f);
+                    voiceCtrl.StepSimulation(0.02f, virtualPlayback: true);
+                    voiceLiveSyncOk = Mathf.Approximately(voiceCtrl.NormalIntervalMinSec, 12f) &&
+                                      Mathf.Approximately(voiceCtrl.NormalIntervalMaxSec, 45f) &&
+                                      voiceCtrl.NormalIntervalRemainingSec >= 11.9f &&
+                                      voiceCtrl.NormalIntervalRemainingSec <= 45.1f;
+                    advCtrl.LoadSelectedSlot();
+                    voiceCtrl.StepSimulation(0.02f, virtualPlayback: true);
+                }
+                sceneSaveLoadOk = savedClean && resetClean && modalGuardOk && loaded && voiceLiveSyncOk &&
+                    advCtrl.BrightnessLevel == 2 && advCtrl.ShaderQualityIndex == 3 && !advCtrl.EyeGazeEnabled &&
+                    Mathf.Approximately(advCtrl.VoiceIntervalMinSec, 15f) &&
+                    Mathf.Approximately(advCtrl.VoiceIntervalMaxSec, 65f);
             }
             finally
             {
