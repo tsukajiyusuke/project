@@ -949,6 +949,29 @@ namespace VRProject.MfpBridge
             float targetPos01 = ApplyIntifaceRangeAndInvert(rawTarget01);
             double wallDurSec = deltaCycleSec / v;
 
+            // Guard against stalling at the same extremum (e.g. TOP -> TOP) on multi-keyframe strokes if a frame hitch landed just past a turnaround
+            if (uniqueKfCount >= 2 && _hasSentIntifaceOnce && !_intifaceNeedsSmoothEntry &&
+                Mathf.Abs(targetPos01 - _lastIntifaceSentPos01) < 0.005f &&
+                wallDurSec < 0.25 &&
+                webSocketServer.TryGetNextNormalizedL0Keyframe(
+                    cycleTimeSec,
+                    minDeltaCycle,
+                    kfIdx,
+                    out double altDeltaCycleSec,
+                    out float altRawTarget01,
+                    out int altKfIdx,
+                    out _))
+            {
+                float altPos01 = ApplyIntifaceRangeAndInvert(altRawTarget01);
+                if (Mathf.Abs(altPos01 - _lastIntifaceSentPos01) >= 0.005f)
+                {
+                    targetPos01 = altPos01;
+                    deltaCycleSec = altDeltaCycleSec;
+                    wallDurSec = deltaCycleSec / v;
+                    kfIdx = altKfIdx;
+                }
+            }
+
             // Cap ultra-slow segments (> 4.5s) into smooth 2.0s sub-strokes so Handy HDSP duration stays within safe bounds
             if (wallDurSec > 4.5 && webSocketServer.TrySampleNormalizedCycleL0(cycleTimeSec + 2.0 * v, out float midRaw01, out _))
             {

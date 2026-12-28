@@ -623,15 +623,56 @@ namespace VRGame.Editor.PipelineTools
                             l0AxisIsolationOk = (allAfterIso.Count > beforeIsoCount) && isoMaxPos <= 0.505f;
                         }
 
+                        // 6a-4) Fast multi-cycle M4 stress test (Lap M4 & Kneel M4 at 140 BPM + frame hitches):
+                        //       verify strict peak/trough alternation with ZERO stuck-at-top (never skipping short down-strokes)!
+                        bool m4NoTopStallOk = true;
+                        foreach (var m4Path in new[]
+                        {
+                            "Assets/Data/MfpFunscripts/PZ1_Kneel_004_FunscriptPack.asset",
+                            "Assets/Data/MfpFunscripts/PZ1_Seiza_004_FunscriptPack.asset"
+                        })
+                        {
+                            var m4Pack = AssetDatabase.LoadAssetAtPath<EncryptedFunscriptPack>(m4Path);
+                            if (m4Pack == null || !m4Pack.HasAnyValidAxis) continue;
+                            double virtDur = 4.0;
+                            double fastSpd = 140.0 / 60.0; // 140 BPM max gauge speed
+                            wsServer.TransitionToPackInPlace(m4Pack, singleLoopDurationSec: m4Pack.DurationSec, loopRepeats: 4, anchorTimeSec: 5.0, playbackSpeed: fastSpd, isPlaying: true, blendScriptSpanSec: 0.0, curPos0100: null, clipStartOffsetSec: 0.0, virtualLoopDurationSec: virtDur);
+                            bridge.SetIntifaceRange(0.0f, 1.0f);
+                            int beforeM4 = mockIntiface.SnapshotLinearCommands().Count;
+                            double elapsedWall = 0.0;
+                            for (int f = 0; f < 160; f++)
+                            {
+                                // Inject periodic 75ms frame hitches to stress turnaround boundary handling
+                                float stepDt = (f > 0 && f % 19 == 0) ? 0.075f : 0.015f;
+                                elapsedWall += stepDt;
+                                double cycT = (elapsedWall * fastSpd) % virtDur;
+                                if (bridge.StepIntifaceDirectForTest(stepDt, cycT, virtDur, effectiveSpeed: fastSpd, isPlaying: true, stateJustChanged: f == 0))
+                                    Thread.Sleep(6);
+                            }
+                            Thread.Sleep(25);
+                            var afterM4 = mockIntiface.SnapshotLinearCommands();
+                            int consecSameExtreme = 0;
+                            float prevPos = -1f;
+                            for (int c = beforeM4; c < afterM4.Count; c++)
+                            {
+                                if (prevPos >= 0f && Mathf.Abs(afterM4[c].Position - prevPos) < 0.05f)
+                                    consecSameExtreme++;
+                                prevPos = afterM4[c].Position;
+                            }
+                            if ((afterM4.Count - beforeM4) < 8 || consecSameExtreme > 0)
+                                m4NoTopStallOk = false;
+                        }
+
                         // Restore dummyPack & [0.20..0.80] range for subsequent tests
                         wsServer.SetActivePack(dummyPack);
                         bridge.SetIntifaceRange(0.20f, 0.80f);
-                        UnityEngine.Debug.Log($"INTIFACE_VERIFY_DIAG: denseTriggers={sentTriggers} denseCmds={cmds.Count} denseRateHz={rateHz:F2} minPos={minPos:F3} maxPos={maxPos:F3} firstPos={(cmds.Count > 0 ? cmds[0].Position : -1f):F3} bleSafeDur={allIdx0AndBleSafeDur} idxZeroOnly={indexZeroOnlyOk} lapM2Cmds={lapM2CmdCount} lapM2Dur=[{lapM2MinDurMs}..{lapM2MaxDurMs}]ms lapM2SpeedResync={lapM2SpeedChangeTriggered} lapM2Ok={lapM2SmoothKeyframeOk} l0IsoOk={l0AxisIsolationOk}");
+                        UnityEngine.Debug.Log($"INTIFACE_VERIFY_DIAG: denseTriggers={sentTriggers} denseCmds={cmds.Count} denseRateHz={rateHz:F2} minPos={minPos:F3} maxPos={maxPos:F3} firstPos={(cmds.Count > 0 ? cmds[0].Position : -1f):F3} bleSafeDur={allIdx0AndBleSafeDur} idxZeroOnly={indexZeroOnlyOk} lapM2Cmds={lapM2CmdCount} lapM2Dur=[{lapM2MinDurMs}..{lapM2MaxDurMs}]ms lapM2SpeedResync={lapM2SpeedChangeTriggered} lapM2Ok={lapM2SmoothKeyframeOk} m4NoStallOk={m4NoTopStallOk} l0IsoOk={l0AxisIsolationOk}");
 
                         intifaceRateRangeLookAheadOk =
                             allIdx0AndBleSafeDur &&
                             indexZeroOnlyOk &&
                             lapM2SmoothKeyframeOk &&
+                            m4NoTopStallOk &&
                             l0AxisIsolationOk &&
                             lookAheadAheadOfNowOk &&
                             rateHz >= 10.0f && rateHz <= 20.0f &&

@@ -834,6 +834,9 @@ namespace VRProject.MfpBridge
                 double t = cycleTimeSec % T;
                 if (t < 0.0) t += T;
                 double minDelta = Math.Max(1e-4, Math.Min(minDeltaCycleSec, T * 0.45));
+                // Keep exclude tolerance tight (<= 45% of average segment) so fast multi-cycle clips (e.g. 4-cycle M4) never skip the next turnaround
+                double avgSeg = T / Math.Max(2, uCount);
+                double excludeTol = Math.Min(Math.Max(minDelta, 0.02), avgSeg * 0.45);
 
                 int startIdx = 0;
                 for (int i = 0; i < uCount; i++)
@@ -857,10 +860,20 @@ namespace VRProject.MfpBridge
                     fallbackDt = dt;
 
                     // Skip the exact keyframe we just finished gliding to if cycleTimeSec is still a hair before it
-                    if (idx == excludeKeyframeIndex && dt < Math.Max(minDelta, T * 0.15))
+                    if (idx == excludeKeyframeIndex && dt < excludeTol)
                         continue;
 
-                    if (dt >= minDelta)
+                    // NEVER skip a true turnaround extremum (peak/trough) due to minDelta — otherwise fast asymmetric
+                    // down-strokes (e.g. Lap M4 / Kneel M4) can be skipped and chain TOP -> TOP!
+                    int prevIdx = (idx + uCount - 1) % uCount;
+                    int nextIdx = (idx + 1) % uCount;
+                    float dIn = _activeNormalizedL0Cycle[idx].pos01 - _activeNormalizedL0Cycle[prevIdx].pos01;
+                    float dOut = _activeNormalizedL0Cycle[nextIdx].pos01 - _activeNormalizedL0Cycle[idx].pos01;
+                    bool isTurnaround = (dIn * dOut) < -1e-5f ||
+                                        (Math.Abs(dIn) >= 0.02f && Math.Abs(dOut) < 1e-4f) ||
+                                        (Math.Abs(dIn) < 1e-4f && Math.Abs(dOut) >= 0.02f);
+
+                    if (dt >= minDelta || (isTurnaround && dt > 0.005))
                     {
                         deltaCycleSec = dt;
                         targetPos01 = _activeNormalizedL0Cycle[idx].pos01;
