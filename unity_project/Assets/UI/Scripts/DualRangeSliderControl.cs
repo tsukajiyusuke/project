@@ -28,6 +28,7 @@ namespace VRGame.UI
         [SerializeField] private float maxLimit = 140f;
         [SerializeField] private float snapStep = 1f;
         [SerializeField] private float scrollStep = 5f;
+        [SerializeField] private bool allowMouseWheelScroll = true;
         [SerializeField] private float minGap = 0f;
         [SerializeField] private float currentMin = 70f;
         [SerializeField] private float currentMax = 140f;
@@ -50,6 +51,12 @@ namespace VRGame.UI
         public float CurrentMin => currentMin;
         public float CurrentMax => currentMax;
         public bool IsInteractable => _isInteractable;
+        public bool AllowMouseWheelScroll => allowMouseWheelScroll && scrollStep > 0f;
+
+        public void SetMouseWheelScrollEnabled(bool enabled)
+        {
+            allowMouseWheelScroll = enabled;
+        }
 
         public void SetInteractable(bool interactable)
         {
@@ -69,12 +76,14 @@ namespace VRGame.UI
             float step,
             float scrollDelta,
             string format,
-            float minimumGap = 0f)
+            float minimumGap = 0f,
+            bool enableMouseWheelScroll = true)
         {
             minLimit = minLim;
             maxLimit = Mathf.Max(minLim + 1f, maxLim);
             snapStep = Mathf.Max(0.1f, step);
-            scrollStep = Mathf.Max(snapStep, scrollDelta);
+            scrollStep = scrollDelta <= 0f ? 0f : Mathf.Max(snapStep, scrollDelta);
+            allowMouseWheelScroll = enableMouseWheelScroll && scrollStep > 0f;
             minGap = Mathf.Clamp(minimumGap, 0f, maxLimit - minLimit);
             if (!string.IsNullOrEmpty(format))
                 valueFormat = format;
@@ -159,7 +168,15 @@ namespace VRGame.UI
 
         public void OnScroll(PointerEventData eventData)
         {
-            if (!_isInteractable || Mathf.Approximately(eventData.scrollDelta.y, 0f))
+            if (!allowMouseWheelScroll || scrollStep <= 0f)
+            {
+                // Forward mouse wheel scroll to ancestor ScrollRect (e.g., Advanced Settings page) without altering slider range
+                if (eventData != null && transform.parent != null)
+                    ExecuteEvents.ExecuteHierarchy(transform.parent.gameObject, eventData, ExecuteEvents.scrollHandler);
+                return;
+            }
+
+            if (!_isInteractable || eventData == null || Mathf.Approximately(eventData.scrollDelta.y, 0f))
                 return;
 
             float delta = Mathf.Sign(eventData.scrollDelta.y) * scrollStep;

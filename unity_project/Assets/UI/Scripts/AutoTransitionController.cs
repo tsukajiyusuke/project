@@ -176,6 +176,9 @@ namespace VRGame.UI
         public float ActiveSampledReachSec => _sampledReachSec;
         public float ActiveSampledTransitionSec => _sampledTransitionSec;
         public float LastEvaluatedBpm => _lastEvaluatedBpm;
+        public DualRangeSliderControl BpmRangeSlider => bpmRangeSlider;
+        public DualRangeSliderControl ReachTimeSlider => reachTimeSlider;
+        public DualRangeSliderControl TransitionTimeSlider => transitionTimeSlider;
 
         public int CurrentPlaylistCount
         {
@@ -248,13 +251,13 @@ namespace VRGame.UI
             }
 
             if (bpmRangeSlider != null)
-                bpmRangeSlider.ConfigureBounds(minBpm, maxBpm, step: 1f, scrollDelta: 5f, format: "{0} 〜 {1} BPM", minimumGap: 0f);
+                bpmRangeSlider.ConfigureBounds(minBpm, maxBpm, step: 1f, scrollDelta: 5f, format: "{0} 〜 {1} BPM", minimumGap: 0f, enableMouseWheelScroll: true);
 
             if (reachTimeSlider != null)
-                reachTimeSlider.ConfigureBounds(ReachTimeMinLimitSec, ReachTimeMaxLimitSec, step: 1f, scrollDelta: 5f, format: "{0} 〜 {1} 秒", minimumGap: 0f);
+                reachTimeSlider.ConfigureBounds(ReachTimeMinLimitSec, ReachTimeMaxLimitSec, step: 1f, scrollDelta: 0f, format: "{0} 〜 {1} 秒", minimumGap: 0f, enableMouseWheelScroll: false);
 
             if (transitionTimeSlider != null)
-                transitionTimeSlider.ConfigureBounds(TransitionTimeMinLimitSec, TransitionTimeMaxLimitSec, step: 1f, scrollDelta: 10f, format: "{0} 〜 {1} 秒", minimumGap: 0f);
+                transitionTimeSlider.ConfigureBounds(TransitionTimeMinLimitSec, TransitionTimeMaxLimitSec, step: 1f, scrollDelta: 0f, format: "{0} 〜 {1} 秒", minimumGap: 0f, enableMouseWheelScroll: false);
         }
 
         private void EnsureScenePlaylistsInitialized()
