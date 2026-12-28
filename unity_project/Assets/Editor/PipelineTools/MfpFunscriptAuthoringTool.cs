@@ -561,6 +561,10 @@ namespace VRGame.Editor.PipelineTools
             if (bridge == null)
                 bridge = rigGo.AddComponent<MfpAnimationBridge>();
 
+            IntifaceButtplugClient intifaceClient = rigGo.GetComponent<IntifaceButtplugClient>();
+            if (intifaceClient == null)
+                intifaceClient = rigGo.AddComponent<IntifaceButtplugClient>();
+
             // Configure WebSocket Server defaults (ws://127.0.0.1:8080/ofs — always listening in PlayMode!)
             var wsSo = new SerializedObject(wsServer);
             wsSo.FindProperty("bindAddress").stringValue = "127.0.0.1";

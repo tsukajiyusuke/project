@@ -619,7 +619,9 @@ namespace VRGame.UI
         private void SyncLiveMfpConnectionStatus(bool forceRefresh)
         {
             AutoResolveMfpBridgeIfNeeded();
-            bool liveConnected = mfpWebSocketServer != null && mfpWebSocketServer.ConnectedClientCount > 0;
+            bool liveConnected =
+                (mfpWebSocketServer != null && mfpWebSocketServer.IsClientConnected) ||
+                (mfpAnimationBridge != null && mfpAnimationBridge.IsIntifaceDeviceConnected);
             if (forceRefresh || liveConnected != _lastLiveMfpConnected || IsDeviceConnected != liveConnected)
             {
                 _lastLiveMfpConnected = liveConnected;
@@ -653,7 +655,9 @@ namespace VRGame.UI
             MainVolumePercent = DefaultMainVolume;
             VoiceVolumePercent = DefaultVoiceVolume;
             SeVolumePercent = DefaultSeVolume;
-            IsDeviceConnected = Application.isPlaying && mfpWebSocketServer != null && mfpWebSocketServer.ConnectedClientCount > 0;
+            IsDeviceConnected = Application.isPlaying && (
+                (mfpWebSocketServer != null && mfpWebSocketServer.IsClientConnected) ||
+                (mfpAnimationBridge != null && mfpAnimationBridge.IsIntifaceDeviceConnected));
             IsDeviceRunning = false;
             DeviceDelayMs = DefaultDeviceDelayMs;
 

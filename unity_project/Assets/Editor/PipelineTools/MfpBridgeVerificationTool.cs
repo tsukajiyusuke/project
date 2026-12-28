@@ -477,10 +477,179 @@ namespace VRGame.Editor.PipelineTools
                     Mathf.Abs(bwFallZero - 0.0f) < 0.01f &&
                     restoredErr < 1e-5f;
 
+                // ------------------------------------------------------------------
+                // 6) Intiface Central Direct Sync (Mock Buttplug v3 Server + MFP Priority Guard)
+                // ------------------------------------------------------------------
+                bool intifaceHandshakeAndMixedDevicesOk = false;
+                bool intifaceRateRangeLookAheadOk = false;
+                bool intifaceTransitionAndStopSuppressOk = false;
+                bool intifaceMfpPriorityGuardOk = false;
+                bool intifaceLoopbackAndShutdownOk = false;
+                int mockIntifacePort = 0;
+
+                using (var mockIntiface = new MockIntifaceButtplugV3Server())
+                {
+                    mockIntiface.Start();
+                    mockIntifacePort = mockIntiface.BoundPort;
+
+                    // Load dummy 2.0s sine pack into wsServer (MFP server listening, NO MFP client connected!)
+                    wsServer.SetActivePack(dummyPack);
+                    var intifaceClient = hostGo.AddComponent<IntifaceButtplugClient>();
+                    intifaceClient.Configure($"ws://127.0.0.1:{mockIntifacePort}", reconnectSec: 0.25f, name: "UnityGameSync", verbose: false);
+                    bridge.ConfigureIntifaceClient(
+                        intifaceClient,
+                        enabled: true,
+                        minRange: 0.20f,
+                        maxRange: 0.80f,
+                        invertL0: false,
+                        sendIntervalSec: 0.06f,
+                        transitionFadeSec: 0.35f);
+
+                    intifaceClient.StartClient();
+
+                    // Wait up to 3s for automatic connect + Buttplug v3 handshake + DeviceList
+                    for (int w = 0; w < 150 && !(intifaceClient.IsHandshakeComplete && intifaceClient.LinearDeviceCount == 1); w++)
+                        Thread.Sleep(20);
+
+                    intifaceHandshakeAndMixedDevicesOk =
+                        intifaceClient.IsConnected &&
+                        intifaceClient.IsHandshakeComplete &&
+                        intifaceClient.LinearDeviceCount == 1 &&
+                        mockIntiface.SawRequestServerInfoV3 &&
+                        mockIntiface.SawRequestDeviceList &&
+                        mockIntiface.SawStartScanning;
+
+                    if (intifaceHandshakeAndMixedDevicesOk)
+                    {
+                        // 6a) Step at 66.7Hz (0.015s) over 1.20s -> verify 15..20Hz BLE throttling, [0.20..0.80] range, Duration=60, DeviceIndex=0 only
+                        int sentTriggers = 0;
+                        double simT = 0.0;
+                        for (int s = 0; s < 80; s++)
+                        {
+                            if (bridge.StepIntifaceDirectForTest(0.015f, simT, 2.0, effectiveSpeed: 1.0, isPlaying: true, stateJustChanged: false))
+                            {
+                                sentTriggers++;
+                                Thread.Sleep(12); // Give background send pump time to emit each latest-slot command cleanly
+                            }
+                            simT += 0.015;
+                        }
+                        Thread.Sleep(100);
+
+                        var cmds = mockIntiface.SnapshotLinearCommands();
+                        float minPos = float.MaxValue, maxPos = float.MinValue;
+                        bool allIdx0AndDur60 = cmds.Count >= 18;
+                        for (int c = 0; c < cmds.Count; c++)
+                        {
+                            if (cmds[c].DeviceIndex != 0 || cmds[c].DurationMs != 60)
+                                allIdx0AndDur60 = false;
+                            if (cmds[c].Position < minPos) minPos = cmds[c].Position;
+                            if (cmds[c].Position > maxPos) maxPos = cmds[c].Position;
+                        }
+                        // Expected 20 cmds in 1.20s at 0.06s interval (16.67Hz -> strictly within 15..20Hz)
+                        float rateHz = sentTriggers / 1.20f;
+                        // Verify look-ahead sampled ahead of tNow=0.045s (at tTarget=0.105s, sine > 0.50 -> mapped > 0.54)
+                        bool lookAheadAheadOfNowOk = cmds.Count > 0 && cmds[0].Position > 0.54f;
+                        UnityEngine.Debug.Log($"INTIFACE_VERIFY_DIAG: triggers={sentTriggers} cmds={cmds.Count} rateHz={rateHz:F2} minPos={minPos:F3} maxPos={maxPos:F3} firstPos={(cmds.Count > 0 ? cmds[0].Position : -1f):F3} allIdx0Dur60={allIdx0AndDur60}");
+                        intifaceRateRangeLookAheadOk =
+                            allIdx0AndDur60 &&
+                            lookAheadAheadOfNowOk &&
+                            rateHz >= 15.0f && rateHz <= 20.0f &&
+                            minPos >= 0.199f && maxPos <= 0.801f &&
+                            (maxPos - minPos) > 0.40f;
+
+                        // 6b) Transition crossfade (0.35s) + Stopped tiny-delta suppression (< 0.003f)
+                        float posBeforeSwitch = bridge.LastIntifaceL0;
+                        // Trigger switch while target is far away (invert temporarily so target jumps to opposite side)
+                        bridge.SetIntifaceInvertL0(true);
+                        bridge.StepIntifaceDirectForTest(0.06f, 0.5, 2.0, effectiveSpeed: 1.0, isPlaying: true, stateJustChanged: true);
+                        float posFirstFadeStep = bridge.LastIntifaceL0;
+                        // Expect first 0.06s/0.35s smoothstep blend (~7.9%) to stay close to posBeforeSwitch (no sudden jump!)
+                        bool fadeSmoothOk = Mathf.Abs(posFirstFadeStep - posBeforeSwitch) < 0.12f;
+                        bridge.SetIntifaceInvertL0(false);
+                        // Finish fade & verify stopped tiny-delta suppression
+                        for (int k = 0; k < 8; k++)
+                            bridge.StepIntifaceDirectForTest(0.06f, 0.5, 2.0, effectiveSpeed: 1.0, isPlaying: true, stateJustChanged: false);
+                        Thread.Sleep(40);
+                        int stoppedCountBefore = mockIntiface.SnapshotLinearCommands().Count;
+                        int stoppedTriggered = 0;
+                        for (int k = 0; k < 8; k++)
+                        {
+                            if (bridge.StepIntifaceDirectForTest(0.06f, 0.5, 2.0, effectiveSpeed: 0.0, isPlaying: false, stateJustChanged: false))
+                                stoppedTriggered++;
+                        }
+                        Thread.Sleep(40);
+                        int stoppedCountAfter = mockIntiface.SnapshotLinearCommands().Count;
+                        intifaceTransitionAndStopSuppressOk = fadeSmoothOk && stoppedTriggered == 0 && stoppedCountAfter == stoppedCountBefore;
+
+                        // 6c) Priority-2 Inbound Loopback (MFP idle + Intiface driving -> targetTransform reflects LastIntifaceL0, L1..R2 neutral!)
+                        bridge.StepIntifaceDirectForTest(0.06f, 0.5, 2.0, effectiveSpeed: 1.0, isPlaying: true, stateJustChanged: false);
+                        bridge.StepInboundApply(0.25f);
+                        float expectedYOffset = (bridge.LastIntifaceL0 - 0.5f) * 2f * 0.05f;
+                        float actualYOffset = targetGo.transform.localPosition.y - 0.2f;
+                        bool loopbackOk =
+                            Mathf.Abs(bridge.BlendWeight - 1.0f) < 0.01f &&
+                            Mathf.Abs(actualYOffset - expectedYOffset) < 0.002f &&
+                            Mathf.Abs(targetGo.transform.localPosition.x - 0.1f) < 1e-4f &&
+                            Mathf.Abs(targetGo.transform.localPosition.z - 0.3f) < 1e-4f;
+
+                        // 6d) MFP Priority Guard (Double-Send Prevention): connect OFS WebSocket client -> Intiface MUST stop sending!
+                        bool guardBlockedWhileMfpConnected = false;
+                        bool resumedAfterMfpDisconnect = false;
+                        using (var mfpSimClient = new ClientWebSocket())
+                        using (var mfpCts = new CancellationTokenSource(5000))
+                        {
+                            mfpSimClient.ConnectAsync(new Uri($"ws://127.0.0.1:{wsPort}/ofs"), mfpCts.Token).GetAwaiter().GetResult();
+                            for (int w = 0; w < 50 && !wsServer.IsClientConnected; w++) Thread.Sleep(15);
+
+                            // Wait for any in-flight Intiface packet to finish, then snapshot count
+                            Thread.Sleep(40);
+                            int countBeforeGuard = mockIntiface.SnapshotLinearCommands().Count;
+                            int triggersDuringMfp = 0;
+                            for (int k = 0; k < 8; k++)
+                            {
+                                if (bridge.StepIntifaceDirectForTest(0.06f, 0.2 + k * 0.06, 2.0, effectiveSpeed: 1.0, isPlaying: true, stateJustChanged: false))
+                                    triggersDuringMfp++;
+                            }
+                            Thread.Sleep(50);
+                            int countAfterGuard = mockIntiface.SnapshotLinearCommands().Count;
+                            guardBlockedWhileMfpConnected =
+                                wsServer.IsClientConnected &&
+                                bridge.IsMfpPriorityActive &&
+                                intifaceClient.IsPausedByExternalPriority &&
+                                !bridge.IsIntifaceDirectDriving &&
+                                triggersDuringMfp == 0 &&
+                                countAfterGuard == countBeforeGuard;
+
+                            mfpSimClient.CloseAsync(WebSocketCloseStatus.NormalClosure, "bye", mfpCts.Token).GetAwaiter().GetResult();
+                        }
+
+                        // Wait for wsServer to process MFP client disconnect, then confirm Intiface resumes automatically!
+                        for (int w = 0; w < 80 && wsServer.IsClientConnected; w++) Thread.Sleep(20);
+                        int countBeforeResume = mockIntiface.SnapshotLinearCommands().Count;
+                        for (int k = 0; k < 5; k++)
+                        {
+                            bridge.StepIntifaceDirectForTest(0.06f, 0.1 + k * 0.06, 2.0, effectiveSpeed: 1.0, isPlaying: true, stateJustChanged: false);
+                            Thread.Sleep(15);
+                        }
+                        Thread.Sleep(50);
+                        int countAfterResume = mockIntiface.SnapshotLinearCommands().Count;
+                        resumedAfterMfpDisconnect = !bridge.IsMfpPriorityActive && !intifaceClient.IsPausedByExternalPriority && countAfterResume > countBeforeResume;
+                        intifaceMfpPriorityGuardOk = guardBlockedWhileMfpConnected && resumedAfterMfpDisconnect;
+
+                        // 6e) Clean teardown of Intiface client
+                        intifaceClient.StopClient();
+                        intifaceLoopbackAndShutdownOk = loopbackOk && !intifaceClient.IsRunning && !intifaceClient.IsConnected;
+                    }
+                    else
+                    {
+                        intifaceClient.StopClient();
+                    }
+                }
+
                 // Clean shutdown & immediate port re-bind check (proves zero socket/thread leaks!)
                 wsServer.StopServer();
                 udpReceiver.StopReceiver();
-                bool portsCleanlyReleasedOk = CanBindTcpPort(wsPort) && CanBindUdpPort(udpPort);
+                bool portsCleanlyReleasedOk = CanBindTcpPort(wsPort) && CanBindUdpPort(udpPort) && CanBindTcpPort(mockIntifacePort);
 
                 bool allOk =
                     dummyAxisCountOk && encryptedOpaqueOk && dummyDecryptOk && zeroRawFunscriptsInAssets &&
@@ -489,7 +658,10 @@ namespace VRGame.Editor.PipelineTools
                     wsForceSyncOk && wsTiledLoopAndLapM1R2Ok && wsTransitionRamp2sOk && wsNullResetOk && wsPingPongAndSubprotoOk && wsRootAliasAndInvalid404Ok &&
                     udpStartedOk && udpImmediateAndIntervalMidOk && udpEndpointAndSpeedDownOk &&
                     udpInvalidTokenSafeOk && udpFallbackTimeoutOk &&
-                    bridgeNullSafeOk && bridgeBlendAndFallbackOk && portsCleanlyReleasedOk;
+                    bridgeNullSafeOk && bridgeBlendAndFallbackOk &&
+                    intifaceHandshakeAndMixedDevicesOk && intifaceRateRangeLookAheadOk &&
+                    intifaceTransitionAndStopSuppressOk && intifaceMfpPriorityGuardOk &&
+                    intifaceLoopbackAndShutdownOk && portsCleanlyReleasedOk;
 
                 string json = "{"
                     + $"\"ok\":{(allOk ? "true" : "false")},"
@@ -513,6 +685,11 @@ namespace VRGame.Editor.PipelineTools
                     + $"\"udpFallbackTimeout\":{(udpFallbackTimeoutOk ? "true" : "false")},"
                     + $"\"bridgeNullSafe\":{(bridgeNullSafeOk ? "true" : "false")},"
                     + $"\"bridgeBlendAndFallback\":{(bridgeBlendAndFallbackOk ? "true" : "false")},"
+                    + $"\"intifaceHandshakeAndMixedDevices\":{(intifaceHandshakeAndMixedDevicesOk ? "true" : "false")},"
+                    + $"\"intifaceRateRangeLookAhead\":{(intifaceRateRangeLookAheadOk ? "true" : "false")},"
+                    + $"\"intifaceTransitionAndStopSuppress\":{(intifaceTransitionAndStopSuppressOk ? "true" : "false")},"
+                    + $"\"intifaceMfpPriorityGuard\":{(intifaceMfpPriorityGuardOk ? "true" : "false")},"
+                    + $"\"intifaceLoopbackAndShutdown\":{(intifaceLoopbackAndShutdownOk ? "true" : "false")},"
                     + $"\"portsCleanlyReleased\":{(portsCleanlyReleasedOk ? "true" : "false")}"
                     + "}";
 
@@ -745,6 +922,285 @@ namespace VRGame.Editor.PipelineTools
                 }
             }
             catch { return false; }
+        }
+
+        private readonly struct MockLinearRecord
+        {
+            public readonly int DeviceIndex;
+            public readonly int DurationMs;
+            public readonly float Position;
+
+            public MockLinearRecord(int deviceIndex, int durationMs, float position)
+            {
+                DeviceIndex = deviceIndex;
+                DurationMs = durationMs;
+                Position = position;
+            }
+        }
+
+        /// <summary>
+        /// Minimal in-process RFC 6455 Mock Buttplug v3 WebSocket server on an ephemeral localhost port
+        /// for deterministic automated verification of IntifaceButtplugClient + MFP double-send guard.
+        /// </summary>
+        private sealed class MockIntifaceButtplugV3Server : IDisposable
+        {
+            private readonly object _recLock = new object();
+            private readonly List<MockLinearRecord> _linearRecords = new List<MockLinearRecord>(64);
+            private TcpListener _listener;
+            private Thread _thread;
+            private volatile bool _running;
+
+            public int BoundPort { get; private set; }
+            public volatile bool SawRequestServerInfoV3;
+            public volatile bool SawRequestDeviceList;
+            public volatile bool SawStartScanning;
+
+            public void Start()
+            {
+                _listener = new TcpListener(IPAddress.Loopback, 0);
+                _listener.Start();
+                BoundPort = ((IPEndPoint)_listener.LocalEndpoint).Port;
+                _running = true;
+                _thread = new Thread(ServerLoop) { IsBackground = true, Name = "MockIntifaceV3_Verify" };
+                _thread.Start();
+            }
+
+            public List<MockLinearRecord> SnapshotLinearCommands()
+            {
+                lock (_recLock) return new List<MockLinearRecord>(_linearRecords);
+            }
+
+            public void Dispose()
+            {
+                _running = false;
+                try { _listener?.Stop(); } catch { }
+                try { if (_thread != null && _thread.IsAlive) _thread.Join(300); } catch { }
+            }
+
+            private void ServerLoop()
+            {
+                while (_running)
+                {
+                    TcpClient tcp = null;
+                    try
+                    {
+                        if (!_listener.Pending())
+                        {
+                            Thread.Sleep(10);
+                            continue;
+                        }
+                        tcp = _listener.AcceptTcpClient();
+                        HandleClient(tcp);
+                    }
+                    catch { }
+                    finally
+                    {
+                        try { tcp?.Close(); } catch { }
+                    }
+                }
+            }
+
+            private void HandleClient(TcpClient tcp)
+            {
+                tcp.ReceiveTimeout = 200;
+                tcp.SendTimeout = 1000;
+                NetworkStream stream = tcp.GetStream();
+
+                // Read HTTP Upgrade request
+                byte[] headerBuf = new byte[4096];
+                int hTotal = 0;
+                string headerStr = string.Empty;
+                int waitTries = 0;
+                while (_running && hTotal < headerBuf.Length && waitTries < 20)
+                {
+                    try
+                    {
+                        int n = stream.Read(headerBuf, hTotal, headerBuf.Length - hTotal);
+                        if (n <= 0) return;
+                        hTotal += n;
+                        headerStr = Encoding.ASCII.GetString(headerBuf, 0, hTotal);
+                        if (headerStr.Contains("\r\n\r\n")) break;
+                    }
+                    catch (IOException) { waitTries++; }
+                }
+                if (!headerStr.Contains("\r\n\r\n")) return;
+
+                string wsKey = null;
+                foreach (string line in headerStr.Split(new[] { "\r\n" }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (line.StartsWith("Sec-WebSocket-Key:", StringComparison.OrdinalIgnoreCase))
+                    {
+                        wsKey = line.Substring("Sec-WebSocket-Key:".Length).Trim();
+                        break;
+                    }
+                }
+                if (string.IsNullOrEmpty(wsKey)) return;
+
+                string accept = MfpOfsWebSocketServer.ComputeWebSocketAcceptKey(wsKey);
+                string resp =
+                    "HTTP/1.1 101 Switching Protocols\r\n" +
+                    "Upgrade: websocket\r\n" +
+                    "Connection: Upgrade\r\n" +
+                    $"Sec-WebSocket-Accept: {accept}\r\n\r\n";
+                byte[] respBytes = Encoding.ASCII.GetBytes(resp);
+                stream.Write(respBytes, 0, respBytes.Length);
+                stream.Flush();
+
+                while (_running)
+                {
+                    string text = ReadClientWsTextFrame(stream, out bool closed);
+                    if (closed) break;
+                    if (string.IsNullOrEmpty(text)) continue;
+
+                    if (text.Contains("\"RequestServerInfo\"") && text.Contains("\"MessageVersion\":3"))
+                    {
+                        SawRequestServerInfoV3 = true;
+                        WriteServerWsTextFrame(stream, "[{\"ServerInfo\":{\"Id\":1,\"ServerName\":\"MockIntiface\",\"MessageVersion\":3,\"MaxPingTime\":0}}]");
+                    }
+                    if (text.Contains("\"RequestDeviceList\""))
+                    {
+                        SawRequestDeviceList = true;
+                        const string devList =
+                            "[{\"DeviceList\":{\"Id\":2,\"Devices\":[" +
+                            "{\"DeviceName\":\"MockVibeOnly\",\"DeviceIndex\":1,\"DeviceMessages\":{\"ScalarCmd\":[{\"StepCount\":20,\"ActuatorType\":\"Vibrate\"}]}}," +
+                            "{\"DeviceName\":\"MockTheHandy\",\"DeviceIndex\":0,\"DeviceMessages\":{\"LinearCmd\":[{\"StepCount\":100,\"ActuatorType\":\"Position\"}]}}" +
+                            "]}}]";
+                        WriteServerWsTextFrame(stream, devList);
+                    }
+                    if (text.Contains("\"StartScanning\""))
+                    {
+                        SawStartScanning = true;
+                        WriteServerWsTextFrame(stream, "[{\"Ok\":{\"Id\":3}}]");
+                    }
+                    if (text.Contains("\"LinearCmd\""))
+                    {
+                        ParseAndRecordLinearCmd(text);
+                    }
+                }
+            }
+
+            private void ParseAndRecordLinearCmd(string json)
+            {
+                int devIdx = ExtractIntAfter(json, "\"DeviceIndex\":", -1);
+                int durMs = ExtractIntAfter(json, "\"Duration\":", -1);
+                float pos = ExtractFloatAfter(json, "\"Position\":", -1f);
+                if (devIdx >= 0 && durMs >= 0 && pos >= 0f)
+                {
+                    lock (_recLock)
+                        _linearRecords.Add(new MockLinearRecord(devIdx, durMs, pos));
+                }
+            }
+
+            private static int ExtractIntAfter(string s, string token, int fallback)
+            {
+                int i = s.IndexOf(token, StringComparison.Ordinal);
+                if (i < 0) return fallback;
+                i += token.Length;
+                int j = i;
+                while (j < s.Length && (char.IsDigit(s[j]) || s[j] == '-')) j++;
+                return int.TryParse(s.Substring(i, j - i), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int v) ? v : fallback;
+            }
+
+            private static float ExtractFloatAfter(string s, string token, float fallback)
+            {
+                int i = s.IndexOf(token, StringComparison.Ordinal);
+                if (i < 0) return fallback;
+                i += token.Length;
+                int j = i;
+                while (j < s.Length && (char.IsDigit(s[j]) || s[j] == '.' || s[j] == '-')) j++;
+                return float.TryParse(s.Substring(i, j - i), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float v) ? v : fallback;
+            }
+
+            private string ReadClientWsTextFrame(NetworkStream stream, out bool closed)
+            {
+                closed = false;
+                byte[] hdr = new byte[2];
+                try
+                {
+                    if (!ReadExact(stream, hdr, 0, 2)) { closed = true; return null; }
+                }
+                catch (IOException) { return null; }
+
+                int opcode = hdr[0] & 0x0F;
+                bool masked = (hdr[1] & 0x80) != 0;
+                long payloadLen = hdr[1] & 0x7F;
+                if (payloadLen == 126)
+                {
+                    byte[] ext = new byte[2];
+                    if (!ReadExact(stream, ext, 0, 2)) { closed = true; return null; }
+                    payloadLen = (ext[0] << 8) | ext[1];
+                }
+                else if (payloadLen == 127)
+                {
+                    byte[] ext = new byte[8];
+                    if (!ReadExact(stream, ext, 0, 8)) { closed = true; return null; }
+                    payloadLen = 0;
+                    for (int k = 0; k < 8; k++) payloadLen = (payloadLen << 8) | ext[k];
+                }
+
+                byte[] mask = null;
+                if (masked)
+                {
+                    mask = new byte[4];
+                    if (!ReadExact(stream, mask, 0, 4)) { closed = true; return null; }
+                }
+
+                byte[] payload = new byte[payloadLen];
+                if (payloadLen > 0 && !ReadExact(stream, payload, 0, (int)payloadLen)) { closed = true; return null; }
+                if (masked && mask != null)
+                {
+                    for (int i = 0; i < payload.Length; i++)
+                        payload[i] ^= mask[i & 3];
+                }
+
+                if (opcode == 0x8) { closed = true; return null; }
+                if (opcode == 0x9)
+                {
+                    // Pong reply
+                    byte[] pong = new byte[2 + payload.Length];
+                    pong[0] = 0x8A;
+                    pong[1] = (byte)Math.Min(125, payload.Length);
+                    if (payload.Length > 0 && payload.Length <= 125) Buffer.BlockCopy(payload, 0, pong, 2, payload.Length);
+                    stream.Write(pong, 0, pong.Length);
+                    return null;
+                }
+                return opcode == 0x1 ? Encoding.UTF8.GetString(payload) : null;
+            }
+
+            private static bool ReadExact(NetworkStream stream, byte[] buf, int offset, int count)
+            {
+                int read = 0;
+                while (read < count)
+                {
+                    int n = stream.Read(buf, offset + read, count - read);
+                    if (n <= 0) return false;
+                    read += n;
+                }
+                return true;
+            }
+
+            private static void WriteServerWsTextFrame(NetworkStream stream, string text)
+            {
+                byte[] data = Encoding.UTF8.GetBytes(text);
+                using (var ms = new MemoryStream(data.Length + 10))
+                {
+                    ms.WriteByte(0x81);
+                    if (data.Length < 126)
+                    {
+                        ms.WriteByte((byte)data.Length);
+                    }
+                    else
+                    {
+                        ms.WriteByte(126);
+                        ms.WriteByte((byte)((data.Length >> 8) & 0xFF));
+                        ms.WriteByte((byte)(data.Length & 0xFF));
+                    }
+                    ms.Write(data, 0, data.Length);
+                    byte[] frame = ms.ToArray();
+                    stream.Write(frame, 0, frame.Length);
+                    stream.Flush();
+                }
+            }
         }
     }
 }

@@ -63,6 +63,18 @@ namespace VRProject.MfpBridge
         [SerializeField] private MfpTCodeUdpReceiver udpReceiver;
         [SerializeField] private SettingsMenuController settingsMenuController;
 
+        [Header("Intiface Central Direct Sync (Single-Axis Fallback when MFP Idle)")]
+        [SerializeField] private IntifaceButtplugClient intifaceClient;
+        [Tooltip("Allow background auto-connect & direct Buttplug v3 LinearCmd output when MFP is not connected.")]
+        [SerializeField] private bool enableIntifaceDirect = true;
+        [Range(0f, 1f)] [SerializeField] private float intifaceMinRange = 0.0f;
+        [Range(0f, 1f)] [SerializeField] private float intifaceMaxRange = 1.0f;
+        [SerializeField] private bool intifaceInvertL0 = false;
+        [Tooltip("BLE-safe LinearCmd send interval in seconds (0.05s=20Hz .. 0.0667s=15Hz; default 0.06s ~= 16.7Hz).")]
+        [Range(0.05f, 0.10f)] [SerializeField] private float intifaceSendIntervalSec = 0.06f;
+        [Tooltip("Smooth crossfade duration (seconds) after motion switches to prevent sudden stroker jumps.")]
+        [Range(0.05f, 1.50f)] [SerializeField] private float intifaceTransitionFadeSec = 0.35f;
+
         [Header("Outbound: Animator State -> EncryptedFunscriptPack")]
         [SerializeField] private List<StateFunscriptMapping> stateMappings = new List<StateFunscriptMapping>();
         [Tooltip("Number of seamless in-memory loop repetitions streamed to MultiFunPlayer so looping motions stay monotonic and never trigger MFP's 4-second SyncOnSeek brake.")]
@@ -139,8 +151,32 @@ namespace VRProject.MfpBridge
         private Vector3 _baseLocalPosition;
         private Quaternion _baseLocalRotation = Quaternion.identity;
 
+        // Intiface Direct Look-Ahead & Transition Crossfade state (zero-GC)
+        private float _intifaceSendAccumSec;
+        private bool _intifaceTransitionActive;
+        private float _intifaceTransitionElapsedSec;
+        private float _intifaceTransitionStartPos01 = 0.5f;
+        private float _lastIntifaceSentPos01 = 0.5f;
+        private bool _hasSentIntifaceOnce;
+        private double _lastCycleTimeSec;
+        private double _lastCycleDurationSec;
+        private double _lastCycleSpeed = 1.0;
+        private bool _lastCyclePlaying;
+
         public float BlendWeight { get; private set; }
         public bool IsMfpControlActive => udpReceiver != null && udpReceiver.IsReceivingActive;
+        public bool IsMfpPriorityActive =>
+            (webSocketServer != null && webSocketServer.IsClientConnected) ||
+            (udpReceiver != null && udpReceiver.IsReceivingActive);
+        public bool EnableIntifaceDirect => enableIntifaceDirect;
+        public float IntifaceMinRange => intifaceMinRange;
+        public float IntifaceMaxRange => intifaceMaxRange;
+        public bool IntifaceInvertL0 => intifaceInvertL0;
+        public IntifaceButtplugClient IntifaceClient => intifaceClient;
+        public bool IsIntifaceDeviceConnected =>
+            enableIntifaceDirect && intifaceClient != null && intifaceClient.IsHandshakeComplete && intifaceClient.HasLinearDevice;
+        public bool IsIntifaceDirectDriving { get; private set; }
+        public float LastIntifaceL0 { get; private set; } = 0.5f;
         public EncryptedFunscriptPack ActivePack => _activePack;
         public int ForceSyncCount { get; private set; }
         public bool MotionOutputEnabled => motionOutputEnabled;
@@ -170,6 +206,15 @@ namespace VRProject.MfpBridge
             _pendingTransitionBlendSec = 0f;
             LastSentTimeSec = 0.0;
             BlendWeight = 0f;
+            _intifaceSendAccumSec = 0f;
+            _intifaceTransitionActive = false;
+            _intifaceTransitionElapsedSec = 0f;
+            _intifaceTransitionStartPos01 = 0.5f;
+            _lastIntifaceSentPos01 = 0.5f;
+            _hasSentIntifaceOnce = false;
+            IsIntifaceDirectDriving = false;
+            LastIntifaceL0 = 0.5f;
+            SyncIntifaceClientPriorityState();
         }
 
         private void OnValidate()
@@ -205,11 +250,15 @@ namespace VRProject.MfpBridge
             }
             _activePack = null;
             _hasLastState = false;
+            IsIntifaceDirectDriving = false;
+            if (intifaceClient != null)
+                intifaceClient.IsPausedByExternalPriority = true;
         }
 
         private void Update()
         {
             StepOutboundSync();
+            StepIntifaceDirectOutbound(Time.deltaTime);
         }
 
         private void LateUpdate()
@@ -236,6 +285,45 @@ namespace VRProject.MfpBridge
             _basePoseCaptured = false;
             CaptureStaticBasePoseIfNeeded();
             CacheAnimatorFloatParameters();
+        }
+
+        public void ConfigureIntifaceClient(
+            IntifaceButtplugClient client,
+            bool enabled = true,
+            float minRange = 0.0f,
+            float maxRange = 1.0f,
+            bool invertL0 = false,
+            float sendIntervalSec = 0.06f,
+            float transitionFadeSec = 0.35f)
+        {
+            intifaceClient = client;
+            enableIntifaceDirect = enabled;
+            SetIntifaceRange(minRange, maxRange);
+            intifaceInvertL0 = invertL0;
+            intifaceSendIntervalSec = Mathf.Clamp(sendIntervalSec, 0.05f, 0.10f);
+            intifaceTransitionFadeSec = Mathf.Clamp(transitionFadeSec, 0.05f, 1.50f);
+            SyncIntifaceClientPriorityState();
+        }
+
+        public void SetIntifaceDirectEnabled(bool enabled)
+        {
+            enableIntifaceDirect = enabled;
+            if (!enableIntifaceDirect)
+                IsIntifaceDirectDriving = false;
+            SyncIntifaceClientPriorityState();
+        }
+
+        public void SetIntifaceRange(float minRange, float maxRange)
+        {
+            float lo = Mathf.Clamp01(Mathf.Min(minRange, maxRange));
+            float hi = Mathf.Clamp01(Mathf.Max(minRange, maxRange));
+            intifaceMinRange = lo;
+            intifaceMaxRange = hi;
+        }
+
+        public void SetIntifaceInvertL0(bool invert)
+        {
+            intifaceInvertL0 = invert;
         }
 
         public void SetStateMappings(List<StateFunscriptMapping> mappings)
@@ -516,11 +604,18 @@ namespace VRProject.MfpBridge
                 _lastFullPathHash = st.fullPathHash;
                 _lastNormalizedWrapped = normWrapped;
                 _lastLoopCycle = loopCycle;
+                _lastCycleTimeSec = targetClipStartSec;
+                _lastCycleDurationSec = virtualLoopDuration;
+                _lastCycleSpeed = mfpSpeed;
+                _lastCyclePlaying = isPlaying;
+                BeginIntifaceMotionTransition();
                 return;
             }
 
             if (_activePack == null)
             {
+                _lastCyclePlaying = false;
+                _lastCycleDurationSec = 0.0;
                 // Advance monotonic clock cleanly while holding 50% neutral on unmapped motions
                 if (_streamInitialized && webSocketServer.HasActivePack)
                 {
@@ -594,27 +689,208 @@ namespace VRProject.MfpBridge
             _lastFullPathHash = st.fullPathHash;
             _lastNormalizedWrapped = steadyNormWrapped;
             _lastLoopCycle = steadyLoopCycle;
+            double steadyDelayOff = (delayOffsetMs * 0.001) * steadyMfpSpeed;
+            _lastCycleTimeSec = WrapPositiveMod(steadyNormWrapped * steadyVirtualDur + steadyDelayOff, steadyVirtualDur);
+            _lastCycleDurationSec = steadyVirtualDur;
+            _lastCycleSpeed = steadyMfpSpeed;
+            _lastCyclePlaying = steadyPlaying;
+        }
+
+        private void BeginIntifaceMotionTransition()
+        {
+            _intifaceTransitionActive = true;
+            _intifaceTransitionElapsedSec = 0f;
+            _intifaceTransitionStartPos01 = _hasSentIntifaceOnce ? _lastIntifaceSentPos01 : 0.5f;
+        }
+
+        private void SyncIntifaceClientPriorityState()
+        {
+            if (intifaceClient == null)
+                return;
+
+            bool shouldPause = !enableIntifaceDirect || IsMfpPriorityActive;
+            intifaceClient.IsPausedByExternalPriority = shouldPause;
+            if (!shouldPause && Application.isPlaying && !intifaceClient.IsRunning)
+                intifaceClient.StartClient();
         }
 
         /// <summary>
-        /// Inbound MFP -> Unity application and smooth fallback step (called in LateUpdate).
+        /// Intiface Central direct Buttplug v3 L0 look-ahead transmission step (15..20Hz BLE-safe).
+        /// Automatically bypassed whenever MultiFunPlayer is connected via OFS WebSocket or sending UDP TCode
+        /// (strict double-send prevention guard).
+        /// </summary>
+        public void StepIntifaceDirectOutbound(float deltaTime)
+        {
+            StepIntifaceDirectInternal(
+                deltaTime,
+                _lastCycleTimeSec,
+                _lastCycleDurationSec,
+                _lastCycleSpeed,
+                _lastCyclePlaying && motionOutputEnabled,
+                stateJustChanged: false);
+        }
+
+        /// <summary>
+        /// Deterministic entry point for automated verification (allows driving exact cycle phase/dt without PlayMode Animator).
+        /// </summary>
+        public bool StepIntifaceDirectForTest(
+            float deltaTime,
+            double cycleTimeSec,
+            double cycleDurationSec,
+            double effectiveSpeed,
+            bool isPlaying,
+            bool stateJustChanged = false)
+        {
+            return StepIntifaceDirectInternal(deltaTime, cycleTimeSec, cycleDurationSec, effectiveSpeed, isPlaying, stateJustChanged);
+        }
+
+        private bool StepIntifaceDirectInternal(
+            float deltaTime,
+            double cycleTimeSec,
+            double cycleDurationSec,
+            double effectiveSpeed,
+            bool isPlaying,
+            bool stateJustChanged)
+        {
+            SyncIntifaceClientPriorityState();
+
+            // Hard double-send guard: NEVER transmit LinearCmd while MFP is connected or UDP-active
+            if (!enableIntifaceDirect || IsMfpPriorityActive || intifaceClient == null ||
+                !intifaceClient.IsHandshakeComplete || !intifaceClient.HasLinearDevice)
+            {
+                IsIntifaceDirectDriving = false;
+                return false;
+            }
+
+            if (stateJustChanged)
+                BeginIntifaceMotionTransition();
+
+            float dt = Mathf.Max(0f, deltaTime);
+            float sendInterval = Mathf.Clamp(intifaceSendIntervalSec, 0.05f, 0.10f);
+            _intifaceSendAccumSec += dt;
+            if (_intifaceSendAccumSec + 1e-4f < sendInterval)
+                return false;
+
+            // Keep cadence steady without multi-command burst catch-up on frame hitches
+            _intifaceSendAccumSec = Mathf.Max(0f, _intifaceSendAccumSec - sendInterval);
+            if (_intifaceSendAccumSec >= sendInterval)
+                _intifaceSendAccumSec = 0f;
+
+            float rawL0 = _hasSentIntifaceOnce ? _lastIntifaceSentPos01 : 0.5f;
+            bool sampledActiveWave = false;
+            if (isPlaying && webSocketServer != null && webSocketServer.HasActivePack)
+            {
+                double v = Math.Max(0.0, effectiveSpeed);
+                double lookAheadTimeSec = cycleTimeSec + (double)sendInterval * v;
+                if (webSocketServer.TrySampleNormalizedCycleL0(lookAheadTimeSec, out float sampled01, out double cachedCycleDur) &&
+                    cachedCycleDur > 1e-6)
+                {
+                    rawL0 = sampled01;
+                    sampledActiveWave = true;
+                }
+            }
+            else if (!isPlaying && _hasSentIntifaceOnce)
+            {
+                // Stopped: hold exact previous output (will be suppressed by < 0.003f check below)
+                rawL0 = _lastIntifaceSentPos01;
+            }
+            else
+            {
+                rawL0 = 0.5f;
+            }
+
+            float targetPos01;
+            if (sampledActiveWave || !_hasSentIntifaceOnce)
+            {
+                float pol = intifaceInvertL0 ? (1.0f - rawL0) : rawL0;
+                float minR = Mathf.Clamp01(Mathf.Min(intifaceMinRange, intifaceMaxRange));
+                float maxR = Mathf.Clamp01(Mathf.Max(intifaceMinRange, intifaceMaxRange));
+                targetPos01 = Mathf.Lerp(minR, maxR, Mathf.Clamp01(pol));
+            }
+            else
+            {
+                targetPos01 = _lastIntifaceSentPos01;
+            }
+
+            // Smooth crossfade (~0.35s) immediately after motion switch to prevent sudden physical jumps
+            float finalPos01 = targetPos01;
+            if (_intifaceTransitionActive)
+            {
+                _intifaceTransitionElapsedSec += sendInterval;
+                float fadeDur = Mathf.Max(0.05f, intifaceTransitionFadeSec);
+                float u = Mathf.Clamp01(_intifaceTransitionElapsedSec / fadeDur);
+                float smoothU = u * u * (3f - 2f * u);
+                finalPos01 = Mathf.Lerp(_intifaceTransitionStartPos01, targetPos01, smoothU);
+                if (u >= 1f)
+                    _intifaceTransitionActive = false;
+            }
+
+            // Suppress redundant BLE commands when stopped and delta < 0.003f
+            if (!isPlaying && _hasSentIntifaceOnce && Mathf.Abs(finalPos01 - _lastIntifaceSentPos01) < 0.003f)
+            {
+                LastIntifaceL0 = _lastIntifaceSentPos01;
+                IsIntifaceDirectDriving = true;
+                return false;
+            }
+
+            int durationMs = Mathf.Clamp(Mathf.RoundToInt(sendInterval * 1000f), 20, 500);
+            bool sent = intifaceClient.TrySendLinearCmd(finalPos01, durationMs);
+            if (sent)
+            {
+                _lastIntifaceSentPos01 = finalPos01;
+                _hasSentIntifaceOnce = true;
+                LastIntifaceL0 = finalPos01;
+                IsIntifaceDirectDriving = true;
+            }
+            return sent;
+        }
+
+        /// <summary>
+        /// Inbound device -> Unity application and smooth fallback step (called in LateUpdate).
+        /// Priority:
+        ///   1. MFP UDP TCode receiving -> apply full 6-axis TCode values.
+        ///   2. MFP disconnected &amp; Intiface direct LinearCmd driving -> internal loopback of range-clamped L0 (other axes neutral 0.5f).
+        ///   3. Neither active -> smooth fallbackBlendDurationSec (0.2s) blend back to normal Unity animation.
         /// </summary>
         public void StepInboundApply(float deltaTime)
         {
             float dt = Mathf.Max(0f, deltaTime);
-            bool receiving = udpReceiver != null && udpReceiver.IsReceivingActive;
+            bool mfpUdpReceiving = udpReceiver != null && udpReceiver.IsReceivingActive;
+            bool intifaceLoopbackActive = !mfpUdpReceiving && !IsMfpPriorityActive && IsIntifaceDirectDriving;
 
             float blendDur = Mathf.Max(0.01f, fallbackBlendDurationSec);
-            float targetWeight = receiving ? 1f : 0f;
+            float targetWeight = (mfpUdpReceiving || intifaceLoopbackActive) ? 1f : 0f;
             float maxDelta = dt / blendDur;
             BlendWeight = Mathf.MoveTowards(BlendWeight, targetWeight, maxDelta);
 
-            float l0 = udpReceiver != null ? udpReceiver.L0 : 0.5f;
-            float l1 = udpReceiver != null ? udpReceiver.L1 : 0.5f;
-            float l2 = udpReceiver != null ? udpReceiver.L2 : 0.5f;
-            float r0 = udpReceiver != null ? udpReceiver.R0 : 0.5f;
-            float r1 = udpReceiver != null ? udpReceiver.R1 : 0.5f;
-            float r2 = udpReceiver != null ? udpReceiver.R2 : 0.5f;
+            float l0, l1, l2, r0, r1, r2;
+            if (mfpUdpReceiving)
+            {
+                l0 = udpReceiver.L0;
+                l1 = udpReceiver.L1;
+                l2 = udpReceiver.L2;
+                r0 = udpReceiver.R0;
+                r1 = udpReceiver.R1;
+                r2 = udpReceiver.R2;
+            }
+            else if (intifaceLoopbackActive)
+            {
+                l0 = LastIntifaceL0;
+                l1 = 0.5f;
+                l2 = 0.5f;
+                r0 = 0.5f;
+                r1 = 0.5f;
+                r2 = 0.5f;
+            }
+            else
+            {
+                l0 = udpReceiver != null ? udpReceiver.L0 : LastIntifaceL0;
+                l1 = udpReceiver != null ? udpReceiver.L1 : 0.5f;
+                l2 = udpReceiver != null ? udpReceiver.L2 : 0.5f;
+                r0 = udpReceiver != null ? udpReceiver.R0 : 0.5f;
+                r1 = udpReceiver != null ? udpReceiver.R1 : 0.5f;
+                r2 = udpReceiver != null ? udpReceiver.R2 : 0.5f;
+            }
 
             // 1) Optional Transform local offset (with smooth 0.2s blend to/from normal Unity animation)
             if (targetTransform != null)
@@ -730,6 +1006,10 @@ namespace VRProject.MfpBridge
                 udpReceiver = GetComponent<MfpTCodeUdpReceiver>() ?? FindFirstObjectByType<MfpTCodeUdpReceiver>(FindObjectsInactive.Include);
             if (settingsMenuController == null)
                 settingsMenuController = FindFirstObjectByType<SettingsMenuController>(FindObjectsInactive.Include);
+            if (intifaceClient == null)
+                intifaceClient = GetComponent<IntifaceButtplugClient>() ?? FindFirstObjectByType<IntifaceButtplugClient>(FindObjectsInactive.Include);
+            if (intifaceClient == null && Application.isPlaying && enableIntifaceDirect)
+                intifaceClient = gameObject.AddComponent<IntifaceButtplugClient>();
         }
 
         private void BindMenuEvents()

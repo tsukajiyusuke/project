@@ -90,6 +90,8 @@ namespace VRProject.MfpBridge
         private int _activeLoopRepeats = 1;
         private readonly Dictionary<MfpAxis, string> _activeAxesJson = new Dictionary<MfpAxis, string>(MfpAxisUtility.AxisCount);
         private readonly Dictionary<MfpAxis, List<(long atMs, int pos)>> _activeAxesKeyframes = new Dictionary<MfpAxis, List<(long atMs, int pos)>>(MfpAxisUtility.AxisCount);
+        private readonly List<(double timeSec, float pos01)> _activeNormalizedL0Cycle = new List<(double timeSec, float pos01)>(128);
+        private double _activeNormalizedL0CycleDurSec;
         private readonly int[] _axisConstantHoldValue = { -1, -1, -1, -1, -1, -1 };
         private double _lastTimeSec;
         private double _lastBroadcastTimeSec;
@@ -109,6 +111,7 @@ namespace VRProject.MfpBridge
         {
             get { lock (_clientsLock) return _clients.Count; }
         }
+        public bool IsClientConnected => ConnectedClientCount > 0;
 
         private void OnEnable()
         {
@@ -269,6 +272,8 @@ namespace VRProject.MfpBridge
                     _activeLoopRepeats = 1;
                     _activeAxesJson.Clear();
                     _activeAxesKeyframes.Clear();
+                    _activeNormalizedL0Cycle.Clear();
+                    _activeNormalizedL0CycleDurSec = 0.0;
                     ResetConstantHoldTrackingLocked();
                     _lastPlaying = false;
                     _hasSentPlaybackState = false;
@@ -315,6 +320,8 @@ namespace VRProject.MfpBridge
                     _activeDurationSec = Math.Max(0.0, totalDurationSec);
                     _activeAxesJson.Clear();
                     _activeAxesKeyframes.Clear();
+                    _activeNormalizedL0Cycle.Clear();
+                    _activeNormalizedL0CycleDurSec = singleLoopDuration;
                     ResetConstantHoldTrackingLocked();
 
                     for (int i = 0; i < MfpAxisUtility.AllAxes.Length; i++)
@@ -326,6 +333,8 @@ namespace VRProject.MfpBridge
 
                         if (decrypted.TryGetValue(axis, out string rawJson) && !string.IsNullOrWhiteSpace(rawJson))
                         {
+                            if (axis == MfpAxis.L0)
+                                CacheNormalizedL0CycleLocked(rawJson, singleLoopDuration, singleLoopDuration);
                             string finalJson = (effectiveRepeats > 1 || safeRampSec > 0.001 || clampedStartOffset > 0.001)
                                 ? TileFunscriptWithRampInMemory(rawJson, singleLoopDuration, effectiveRepeats, safeRampSec, startPos, out List<(long atMs, int pos)> kfs, clampedStartOffset)
                                 : ParseAndPassThrough(rawJson, out kfs);
@@ -416,6 +425,8 @@ namespace VRProject.MfpBridge
                 _activeDurationSec = safeTotalDur;
                 _activeAxesJson.Clear();
                 _activeAxesKeyframes.Clear();
+                _activeNormalizedL0Cycle.Clear();
+                _activeNormalizedL0CycleDurSec = streamSingleDur;
 
                 var activeAnimatedAxes = new List<MfpAxis>(MfpAxisUtility.AxisCount);
                 var changedConstantAxes = new List<MfpAxis>(MfpAxisUtility.AxisCount);
@@ -429,6 +440,8 @@ namespace VRProject.MfpBridge
 
                     if (decrypted.TryGetValue(axis, out string rawJson) && !string.IsNullOrWhiteSpace(rawJson))
                     {
+                        if (axis == MfpAxis.L0)
+                            CacheNormalizedL0CycleLocked(rawJson, rawSingleDur, streamSingleDur);
                         if (TryDetectConstantFunscriptPos(rawJson, out int constPos))
                         {
                             bool alreadySameConst = !needFullSessionInit && _axisConstantHoldValue[i] == constPos && startPos == constPos;
@@ -706,6 +719,89 @@ namespace VRProject.MfpBridge
                 }
             }
             return result;
+        }
+
+        /// <summary>
+        /// Zero-GC linear-interpolation sampler over the already-decrypted, 1.0s/cycle-normalized
+        /// single-loop L0 waveform cached in memory (reused directly by Intiface look-ahead transmission
+        /// without re-decrypting EncryptedFunscriptPack).
+        /// </summary>
+        public bool TrySampleNormalizedCycleL0(double cycleTimeSec, out float pos01, out double cycleDurationSec)
+        {
+            pos01 = 0.5f;
+            cycleDurationSec = 0.0;
+            lock (_stateLock)
+            {
+                int count = _activeNormalizedL0Cycle.Count;
+                if (!_hasActivePack || count == 0 || _activeNormalizedL0CycleDurSec <= 1e-6)
+                    return false;
+
+                cycleDurationSec = _activeNormalizedL0CycleDurSec;
+                double t = cycleTimeSec % cycleDurationSec;
+                if (t < 0.0) t += cycleDurationSec;
+
+                if (count == 1 || t <= _activeNormalizedL0Cycle[0].timeSec)
+                {
+                    pos01 = _activeNormalizedL0Cycle[0].pos01;
+                    return true;
+                }
+                int last = count - 1;
+                if (t >= _activeNormalizedL0Cycle[last].timeSec)
+                {
+                    double t0 = _activeNormalizedL0Cycle[last].timeSec;
+                    double t1 = cycleDurationSec;
+                    if (t1 > t0 + 1e-6)
+                    {
+                        double uWrap = (t - t0) / (t1 - t0);
+                        pos01 = (float)(_activeNormalizedL0Cycle[last].pos01 +
+                                        (_activeNormalizedL0Cycle[0].pos01 - _activeNormalizedL0Cycle[last].pos01) * uWrap);
+                    }
+                    else
+                    {
+                        pos01 = _activeNormalizedL0Cycle[last].pos01;
+                    }
+                    return true;
+                }
+
+                int lo = 0, hi = last;
+                while (lo + 1 < hi)
+                {
+                    int mid = (lo + hi) >> 1;
+                    if (_activeNormalizedL0Cycle[mid].timeSec <= t) lo = mid;
+                    else hi = mid;
+                }
+                double a0 = _activeNormalizedL0Cycle[lo].timeSec;
+                double a1 = _activeNormalizedL0Cycle[hi].timeSec;
+                if (a1 <= a0 + 1e-9)
+                {
+                    pos01 = _activeNormalizedL0Cycle[hi].pos01;
+                    return true;
+                }
+                double u = (t - a0) / (a1 - a0);
+                pos01 = (float)(_activeNormalizedL0Cycle[lo].pos01 +
+                                (_activeNormalizedL0Cycle[hi].pos01 - _activeNormalizedL0Cycle[lo].pos01) * u);
+                return true;
+            }
+        }
+
+        private void CacheNormalizedL0CycleLocked(string rawL0Json, double rawDurationSec, double normalizedDurationSec)
+        {
+            _activeNormalizedL0Cycle.Clear();
+            double safeRaw = Math.Max(0.001, rawDurationSec);
+            double safeNorm = Math.Max(0.001, normalizedDurationSec);
+            _activeNormalizedL0CycleDurSec = safeNorm;
+
+            List<(long atMs, int pos)> parsed = ParseFunscriptActions(rawL0Json);
+            if (parsed == null || parsed.Count == 0)
+                return;
+
+            double scale = safeNorm / safeRaw;
+            for (int i = 0; i < parsed.Count; i++)
+            {
+                double tSec = Math.Max(0.0, (parsed[i].atMs * 0.001) * scale);
+                float p01 = Mathf.Clamp01(parsed[i].pos * 0.01f);
+                _activeNormalizedL0Cycle.Add((tSec, p01));
+            }
         }
 
         /// <summary>
