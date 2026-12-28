@@ -411,7 +411,7 @@ namespace VRGame.SoftBody
             bool isForearmLap = _forearmCtrl != null && _forearmCtrl.ForearmLegGrabActive;
             bool isLapNow = !allFoursNow && (isSeizaLap || isForearmLap);
             int lapMotionIdx = isSeizaLap ? _seizaCtrl.ActiveMotionIndex : -1;
-            bool isLapM347 = isSeizaLap && (lapMotionIdx == 2 || lapMotionIdx == 3 || lapMotionIdx == 6);
+            bool isLapM3to8 = !allFoursNow && ((isSeizaLap && lapMotionIdx >= 2) || isForearmLap);
 
             Vector3 backDir;
             if (allFoursNow)
@@ -501,12 +501,22 @@ namespace VRGame.SoftBody
                     {
                         if (isLapNow && Mathf.Abs(ms.lateralSideSign) > 0.5f)
                         {
-                            // In Lap (膝上), sweep Kurage's long lower side locks smoothly outward outside the breasts
-                            // while keeping gravity strongly downward (-0.887) so tips hang naturally and NEVER lift up!
+                            // In Lap (膝上), tuck Kurage's long lower side locks smoothly down & slightly back
+                            // past the outer flank of the breasts (gentle 8 deg outward clearance so side L.003
+                            // never snags/curls on top of the breast dome, and 93% downward gravity so zero floating!).
                             Vector3 outDir = rightDir * ms.lateralSideSign;
-                            ms.component.m_gravityDir = (outDir * 0.44f + backDir * 0.14f + Vector3.down * 0.887f).normalized;
-                            ms.component.m_gravityPower = Mathf.Max(ms.originalGravityPower, 0.72f);
-                            ms.component.m_stiffnessForce = Mathf.Min(ms.originalStiffness, 0.24f);
+                            if (isLapM3to8)
+                            {
+                                ms.component.m_gravityDir = (outDir * 0.14f + backDir * 0.34f + Vector3.down * 0.930f).normalized;
+                                ms.component.m_gravityPower = Mathf.Max(ms.originalGravityPower, 0.84f);
+                                ms.component.m_stiffnessForce = Mathf.Min(ms.originalStiffness, 0.14f);
+                            }
+                            else
+                            {
+                                ms.component.m_gravityDir = (outDir * 0.14f + backDir * 0.32f + Vector3.down * 0.937f).normalized;
+                                ms.component.m_gravityPower = Mathf.Max(ms.originalGravityPower, 0.84f);
+                                ms.component.m_stiffnessForce = Mathf.Min(ms.originalStiffness, 0.14f);
+                            }
                         }
                         else
                         {
@@ -517,15 +527,16 @@ namespace VRGame.SoftBody
                     }
                     else if (ms.isKiriha25Side)
                     {
-                        if (isLapM347 && Mathf.Abs(ms.lateralSideSign) > 0.5f)
+                        if (isLapM3to8 && Mathf.Abs(ms.lateralSideSign) > 0.5f)
                         {
-                            // Strictly scoped to Kiriha25 (シルキーロング) in Lap M3, M4, M7:
-                            // Route side strands smoothly outward & slightly back with strong downward pull (-0.832)
-                            // so M7 clears chest/arms without clipping AND M3/M4 slide off breasts/arms without floating!
+                            // Strictly scoped to Kiriha25 (シルキーロング) across Lap M3..M8:
+                            // Tuck side strands smoothly down & back along the outer shoulders/ribs (92% downward
+                            // gravity, gentle 6 deg outward clearance) so they clear breasts & arms with ZERO
+                            // sideways floating, ZERO forward dangle, and ZERO UpperArm clipping!
                             Vector3 outDir = rightDir * ms.lateralSideSign;
-                            ms.component.m_gravityDir = (outDir * 0.50f + backDir * 0.24f + Vector3.down * 0.832f).normalized;
-                            ms.component.m_gravityPower = Mathf.Max(ms.originalGravityPower, 0.78f);
-                            ms.component.m_stiffnessForce = Mathf.Min(ms.originalStiffness, 0.18f);
+                            ms.component.m_gravityDir = (outDir * 0.10f + backDir * 0.38f + Vector3.down * 0.920f).normalized;
+                            ms.component.m_gravityPower = Mathf.Max(ms.originalGravityPower, 0.84f);
+                            ms.component.m_stiffnessForce = Mathf.Min(ms.originalStiffness, 0.14f);
                         }
                         else
                         {

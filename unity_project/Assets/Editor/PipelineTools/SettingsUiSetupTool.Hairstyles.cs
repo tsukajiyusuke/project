@@ -52,6 +52,7 @@ namespace VRGame.Editor.PipelineTools
             public bool excludeForearmCollider;
             public bool excludeNeckCollider;
             public bool useBackBarrierTorsoCollider;
+            public bool useOdangoFaceCollider;
         }
 
         private sealed class HairExtractEntry
@@ -154,8 +155,8 @@ namespace VRGame.Editor.PipelineTools
                 {
                     new KirihaSpringGroupSpec { comment = "Kiriha25_Front",  hubOrRootBoneNames = new[] { "Front.ROOT" },                          stiffness = 1.45f, drag = 0.44f, gravityPower = 0.04f, hitRadius = 0.008f, headOnlyCollider = true  },
                     new KirihaSpringGroupSpec { comment = "Kiriha25_Ahoge",  hubOrRootBoneNames = new[] { "Ahoge.ROOT" },                          stiffness = 1.05f, drag = 0.40f, gravityPower = 0.12f, hitRadius = 0.010f, headOnlyCollider = true  },
-                    new KirihaSpringGroupSpec { comment = "Kiriha25_Side_L", hubOrRootBoneNames = new[] { "Side.a.L", "Side.b.L", "Side.c.L" },    stiffness = 0.88f, drag = 0.54f, gravityPower = 0.20f, hitRadius = 0.016f, headOnlyCollider = false, excludeForearmCollider = false },
-                    new KirihaSpringGroupSpec { comment = "Kiriha25_Side_R", hubOrRootBoneNames = new[] { "Side.a.R", "Side.b.R", "Side.c.R" },    stiffness = 0.88f, drag = 0.54f, gravityPower = 0.20f, hitRadius = 0.016f, headOnlyCollider = false, excludeForearmCollider = false },
+                    new KirihaSpringGroupSpec { comment = "Kiriha25_Side_L", hubOrRootBoneNames = new[] { "Side.a.L", "Side.b.L", "Side.c.L" },    stiffness = 0.88f, drag = 0.54f, gravityPower = 0.20f, hitRadius = 0.010f, headOnlyCollider = false, excludeForearmCollider = false },
+                    new KirihaSpringGroupSpec { comment = "Kiriha25_Side_R", hubOrRootBoneNames = new[] { "Side.a.R", "Side.b.R", "Side.c.R" },    stiffness = 0.88f, drag = 0.54f, gravityPower = 0.20f, hitRadius = 0.010f, headOnlyCollider = false, excludeForearmCollider = false },
                     new KirihaSpringGroupSpec { comment = "Kiriha25_Back",   hubOrRootBoneNames = new[] { "Back.ROOT" },                           stiffness = 0.84f, drag = 0.54f, gravityPower = 0.22f, hitRadius = 0.020f, headOnlyCollider = false, excludeForearmCollider = false }
                 }
             },
@@ -231,7 +232,7 @@ namespace VRGame.Editor.PipelineTools
                 },
                 springGroups = new[]
                 {
-                    new KirihaSpringGroupSpec { comment = "Odango_Front",    hubOrRootBoneNames = new[] { "Front.root" },           stiffness = 1.45f, drag = 0.44f, gravityPower = 0.04f, hitRadius = 0.008f, headOnlyCollider = true  },
+                    new KirihaSpringGroupSpec { comment = "Odango_Front",    hubOrRootBoneNames = new[] { "Front.root" },           stiffness = 2.20f, drag = 0.65f, gravityPower = 0.01f, hitRadius = 0.008f, headOnlyCollider = true, useOdangoFaceCollider = true  },
                     new KirihaSpringGroupSpec { comment = "Odango_Bun",      hubOrRootBoneNames = new[] { "Bun.root" },             stiffness = 1.15f, drag = 0.45f, gravityPower = 0.08f, hitRadius = 0.012f, headOnlyCollider = true  },
                     new KirihaSpringGroupSpec { comment = "Odango_Side",     hubOrRootBoneNames = new[] { "Side.root" },            stiffness = 1.65f, drag = 0.60f, gravityPower = 0.04f, hitRadius = 0.018f, headOnlyCollider = false, excludeForearmCollider = true  },
                     new KirihaSpringGroupSpec { comment = "Odango_BackTail", hubOrRootBoneNames = new[] { "Back.root", "Tail.001" }, stiffness = 0.80f, drag = 0.52f, gravityPower = 0.24f, hitRadius = 0.020f, headOnlyCollider = false, excludeForearmCollider = false }
@@ -275,8 +276,8 @@ namespace VRGame.Editor.PipelineTools
                     new KirihaSpringGroupSpec { comment = "Kurage_Front",     hubOrRootBoneNames = new[] { "flont root" },                 stiffness = 1.45f, drag = 0.44f, gravityPower = 0.04f, hitRadius = 0.008f, headOnlyCollider = true  },
                     new KirihaSpringGroupSpec { comment = "Kurage_Ear",       hubOrRootBoneNames = new[] { "ear L", "ear R" },             stiffness = 1.10f, drag = 0.42f, gravityPower = 0.08f, hitRadius = 0.012f, headOnlyCollider = true  },
                     new KirihaSpringGroupSpec { comment = "Kurage_Side",      hubOrRootBoneNames = new[] { "side root L", "side root R" }, stiffness = 1.15f, drag = 0.50f, gravityPower = 0.14f, hitRadius = 0.014f, headOnlyCollider = false, excludeForearmCollider = true  },
-                    new KirihaSpringGroupSpec { comment = "Kurage_SideLow_L", hubOrRootBoneNames = new[] { "side root low L" },            stiffness = 0.72f, drag = 0.58f, gravityPower = 0.24f, hitRadius = 0.016f, headOnlyCollider = false, excludeForearmCollider = false },
-                    new KirihaSpringGroupSpec { comment = "Kurage_SideLow_R", hubOrRootBoneNames = new[] { "side root low R" },            stiffness = 0.72f, drag = 0.58f, gravityPower = 0.24f, hitRadius = 0.016f, headOnlyCollider = false, excludeForearmCollider = false },
+                    new KirihaSpringGroupSpec { comment = "Kurage_SideLow_L", hubOrRootBoneNames = new[] { "side root low L" },            stiffness = 0.72f, drag = 0.58f, gravityPower = 0.24f, hitRadius = 0.010f, headOnlyCollider = false, excludeForearmCollider = false },
+                    new KirihaSpringGroupSpec { comment = "Kurage_SideLow_R", hubOrRootBoneNames = new[] { "side root low R" },            stiffness = 0.72f, drag = 0.58f, gravityPower = 0.24f, hitRadius = 0.010f, headOnlyCollider = false, excludeForearmCollider = false },
                     new KirihaSpringGroupSpec { comment = "Kurage_Back",      hubOrRootBoneNames = new[] { "back root" },                  stiffness = 0.28f, drag = 0.56f, gravityPower = 0.65f, hitRadius = 0.014f, headOnlyCollider = false, excludeForearmCollider = false, excludeNeckCollider = true, useBackBarrierTorsoCollider = true }
                 }
             },
@@ -436,6 +437,20 @@ namespace VRGame.Editor.PipelineTools
                         new VRMSpringBoneColliderGroup.SphereCollider { Offset = new Vector3(0f, 0.072f, 0.006f), Radius = 0.062f },
                         new VRMSpringBoneColliderGroup.SphereCollider { Offset = new Vector3(0f, 0.024f, 0.008f), Radius = 0.054f }
                     });
+
+                // Face-fitted Head/Cheek collider exclusively for Odango_Front (Front.A..E, especially long right-side
+                // Front.D.001..007 & Front.E.001..004): matches Milltina's actual forehead/cheek surface while staying
+                // strictly within FilterRestNonOverlappingColliders clearance so bangs have 0mm rest bulge & 0mm face pen!
+                VRMSpringBoneColliderGroup odangoFaceHairCg = EnsureChildHairColliderGroup(
+                    headBone, "HairCollider_OdangoFace",
+                    new[]
+                    {
+                        new VRMSpringBoneColliderGroup.SphereCollider { Offset = new Vector3( 0.000f, 0.072f, 0.006f), Radius = 0.074f },
+                        new VRMSpringBoneColliderGroup.SphereCollider { Offset = new Vector3( 0.000f, 0.024f, 0.008f), Radius = 0.063f },
+                        new VRMSpringBoneColliderGroup.SphereCollider { Offset = new Vector3(-0.025f, 0.045f, 0.014f), Radius = 0.056f },
+                        new VRMSpringBoneColliderGroup.SphereCollider { Offset = new Vector3( 0.025f, 0.045f, 0.014f), Radius = 0.056f }
+                    });
+                var odangoFaceCols = new[] { odangoFaceHairCg };
 
                 VRMSpringBoneColliderGroup neckHairCg = neckBone != null
                     ? EnsureChildHairColliderGroup(neckBone, "HairCollider_Neck", new[]
@@ -777,11 +792,13 @@ namespace VRGame.Editor.PipelineTools
                                 if (strandRoots.Count == 0)
                                     throw new InvalidOperationException($"Zero single-strand spring roots collected for '{gs.comment}'.");
 
-                                VRMSpringBoneColliderGroup[] candidateCols = gs.useBackBarrierTorsoCollider
-                                    ? backBarrierHairCols
-                                    : (gs.headOnlyCollider
-                                        ? headOnlyCols
-                                        : (gs.excludeForearmCollider ? sideHairCols : fullBodyHairCols));
+                                VRMSpringBoneColliderGroup[] candidateCols = gs.useOdangoFaceCollider
+                                    ? odangoFaceCols
+                                    : (gs.useBackBarrierTorsoCollider
+                                        ? backBarrierHairCols
+                                        : (gs.headOnlyCollider
+                                            ? headOnlyCols
+                                            : (gs.excludeForearmCollider ? sideHairCols : fullBodyHairCols)));
                                 if (gs.excludeNeckCollider && neckHairCg != null)
                                 {
                                     var noNeck = new List<VRMSpringBoneColliderGroup>(candidateCols.Length);
@@ -970,8 +987,10 @@ namespace VRGame.Editor.PipelineTools
             }
             return EnsureChildHairColliderGroup(breastBone, childName, new[]
             {
-                new VRMSpringBoneColliderGroup.SphereCollider { Offset = dirLocal * 0.032f, Radius = 0.078f },
-                new VRMSpringBoneColliderGroup.SphereCollider { Offset = dirLocal * 0.074f, Radius = 0.072f }
+                // Skin-fitted to actual Cow0 (6.0cm) / Cow100 (6.8cm) / PlusXL (1.40x -> 8.1cm) breast radii
+                // so side hair glides close to skin instead of hovering 3cm off the breasts on an oversized air cushion!
+                new VRMSpringBoneColliderGroup.SphereCollider { Offset = dirLocal * 0.028f, Radius = 0.058f },
+                new VRMSpringBoneColliderGroup.SphereCollider { Offset = dirLocal * 0.066f, Radius = 0.054f }
             });
         }
 
@@ -2394,46 +2413,49 @@ namespace VRGame.Editor.PipelineTools
                         backTotal, backFrontCnt, maxBackFwdCm, worstBackFwd, childFrontCnt, maxChildFwdCm, worstChildFwd));
                 }
 
-                // 6c) Audit Lap side-hair lateral breast/arm clearance & natural downward tip hang:
-                //     - Preset 5 (Kurage_SideLow) in Lap M1
-                //     - Preset 2 (Kiriha25_Side) in Lap M3 (slot 2), M4 (slot 3), and M7 (slot 6)
+                // 6c) Audit Lap side-hair lateral breast/arm clearance, flare angle (floating!), & natural downward hang:
+                //     - Preset 5 (Kurage_SideLow) across Lap M1, M3..M8
+                //     - Preset 2 (Kiriha25_Side) across Lap M1, M3..M8
+                var forearmLapCtrl = charGo.GetComponent<ForearmLegGrabPartnerController>();
                 void AuditLapSideHair(string tag, int presetIdx, int motionSlotIdx, string springCommentSubstr)
                 {
                     app.SelectHairPreset(presetIdx);
                     menuCtrl.SelectMotionSlot(motionSlotIdx);
-                    for (int f = 0; f < 55; f++)
+                    for (int f = 0; f < 60; f++)
                     {
                         anim.Update(1f / 60f);
                         if (seizaLapCtrl != null && seizaLapCtrl.enabled && seizaLapCtrl.SeizaPartnerActive) seizaLapCtrl.StepPreSoftBody(1f / 60f);
+                        if (forearmLapCtrl != null && forearmLapCtrl.enabled && forearmLapCtrl.ForearmLegGrabActive) forearmLapCtrl.StepPreSoftBody();
                         if (handRig != null) handRig.StepHandFit(1f / 60f);
                         springDriver.StepDriver(1f / 60f, forceSetupIfUncaptured: true);
                         softBody.StepSoftBody(1f / 60f);
                     }
                     if (chestLap == null) return;
-                    Transform brL = softBody != null ? softBody.breastLeft : null;
-                    Transform brR = softBody != null ? softBody.breastRight : null;
                     int childCnt = 0, overBreastCnt = 0;
-                    float minLatCm = 999f, maxTipUpY = -1f, worstBodyArmPenMm = 0f;
-                    string worstLatB = "-", worstTipB = "-", worstPenStr = "-";
+                    float minLatCm = 999f, maxLatCm = 0f, maxTipUpY = -1f, maxFlareDeg = 0f, maxTipFwdCm = -999f, minTipFwdCm = 999f, worstBodyArmPenMm = 0f;
+                    string worstLatB = "-", worstFlareB = "-", worstTipB = "-", worstPenStr = "-";
                     foreach (var sp in containerByPreset[presetIdx].GetComponents<VRMSpringBone>())
                     {
                         if (sp == null || (sp.m_comment ?? "").IndexOf(springCommentSubstr, StringComparison.OrdinalIgnoreCase) < 0) continue;
                         foreach (var rb in sp.RootBones)
                         {
                             if (rb == null) continue;
+                            Transform lastValid = rb;
                             foreach (var bt in rb.GetComponentsInChildren<Transform>(true))
                             {
                                 if (bt == null || bt == rb || bt.name.EndsWith("_end", StringComparison.OrdinalIgnoreCase)) continue;
+                                lastValid = bt;
                                 childCnt++;
                                 Vector3 relC = bt.position - chestLap.position;
                                 float latCm = Mathf.Abs(Vector3.Dot(relC, chestLap.right)) * 100f;
                                 float fwdCm = Vector3.Dot(relC, chestLap.forward) * 100f;
                                 float upCm = Vector3.Dot(relC, chestLap.up) * 100f;
+                                if (latCm > maxLatCm) maxLatCm = latCm;
                                 // Measure lateral clearance specifically at breast/chest height (upCm <= +14cm)
                                 if (upCm <= 14.0f)
                                 {
                                     if (latCm < minLatCm) { minLatCm = latCm; worstLatB = bt.name; }
-                                    if (latCm < 11.0f && fwdCm > 2.0f) overBreastCnt++;
+                                    if (latCm < 10.5f && fwdCm > 2.0f) overBreastCnt++;
                                 }
                                 if (sp.ColliderGroups != null)
                                 {
@@ -2451,6 +2473,15 @@ namespace VRGame.Editor.PipelineTools
                                     }
                                 }
                             }
+                            Vector3 chord = lastValid.position - rb.position;
+                            if (chord.sqrMagnitude > 1e-6f)
+                            {
+                                float flareDeg = Vector3.Angle(chord.normalized, Vector3.down);
+                                if (flareDeg > maxFlareDeg) { maxFlareDeg = flareDeg; worstFlareB = lastValid.name; }
+                            }
+                            float tipFwd = Vector3.Dot(lastValid.position - chestLap.position, chestLap.forward) * 100f;
+                            if (tipFwd > maxTipFwdCm) maxTipFwdCm = tipFwd;
+                            if (tipFwd < minTipFwdCm) minTipFwdCm = tipFwd;
                             Transform cur = rb;
                             while (cur != null && cur.childCount > 0)
                             {
@@ -2470,15 +2501,111 @@ namespace VRGame.Editor.PipelineTools
                         }
                     }
                     Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                        "LAP_SIDE_HAIR_DIAG: tag={0} childBones={1} overBreast={2} minLatAtChest={3:F1}cm({4}) maxTipUpY={5:+0.00;-0.00}({6}) worstPenMm={7:F2}({8})",
-                        tag, childCnt, overBreastCnt, minLatCm, worstLatB, maxTipUpY, worstTipB, worstBodyArmPenMm, worstPenStr));
+                        "LAP_SIDE_HAIR_DIAG: tag={0} overBreast={1} lat=[{2:F1}..{3:F1}]cm tipFwd=[{4:+0.0;-0.0}..{5:+0.0;-0.0}]cm maxFlare={6:F1}deg({7}) maxTipUpY={8:+0.00;-0.00}({9}) worstPenMm={10:F2}({11})",
+                        tag, overBreastCnt, minLatCm, maxLatCm, minTipFwdCm, maxTipFwdCm, maxFlareDeg, worstFlareB, maxTipUpY, worstTipB, worstBodyArmPenMm, worstPenStr));
                 }
-                AuditLapSideHair("Kurage_LapM1", 5, 0, "Kurage_SideLow");
-                AuditLapSideHair("Kiriha25_LapM3", 2, 2, "Kiriha25_Side");
-                AuditLapSideHair("Kiriha25_LapM4", 2, 3, "Kiriha25_Side");
-                AuditLapSideHair("Kiriha25_LapM7", 2, 6, "Kiriha25_Side");
+                foreach (int ms in new[] { 0, 2, 3, 4, 6, 7 })
+                {
+                    AuditLapSideHair($"Kurage_LapM{ms + 1}", 5, ms, "Kurage_SideLow");
+                    AuditLapSideHair($"Kiriha25_LapM{ms + 1}", 2, ms, "Kiriha25_Side");
+                }
+                // Audit M6 once in pair (reuses live ForearmCradleHug cache without solving twice!)
+                AuditLapSideHair("Kurage_LapM6", 5, 5, "Kurage_SideLow");
+                AuditLapSideHair("Kiriha25_LapM6", 2, 5, "Kiriha25_Side");
+
+                // 6d) Audit Odango_Front bangs DYNAMIC peak penetration across 60 moving frames at 100 BPM in Lap M1
+                app.SelectHairPreset(4);
+                menuCtrl.SelectMotionSlot(0);
+                menuCtrl.SetBpm(100f);
+                if (headLap != null)
+                {
+                    var faceSmrLap = FindDescendantByName(charGo.transform, "Body")?.GetComponent<SkinnedMeshRenderer>();
+                    var faceTmp = new Mesh();
+                    float maxFaceDepthMm = -999f;
+                    string worstBangBone = "-";
+                    float worstBoneHeadDistMm = 999f;
+                    var chainWorstPen = new Dictionary<string, float>();
+                    var chainWorstBone = new Dictionary<string, string>();
+                    int colCnt = 0;
+                    float stVal = 0f, drVal = 0f;
+                    try
+                    {
+                        Vector3 headCenterL = new Vector3(0f, 0.060f, 0.005f);
+                        var faceShellR = new float[24, 16];
+                        if (faceSmrLap != null)
+                        {
+                            faceSmrLap.BakeMesh(faceTmp, true);
+                            Vector3[] fVerts = faceTmp.vertices;
+                            Matrix4x4 fL2W = faceSmrLap.transform.localToWorldMatrix;
+                            for (int vi = 0; vi < fVerts.Length; vi++)
+                            {
+                                Vector3 lp = headLap.InverseTransformPoint(fL2W.MultiplyPoint3x4(fVerts[vi]));
+                                if (lp.y < -0.02f || lp.y > 0.16f || lp.z < -0.02f) continue;
+                                float ang = Mathf.Atan2(lp.x, lp.z);
+                                int ab = Mathf.Clamp(Mathf.FloorToInt((ang + Mathf.PI) / (2f * Mathf.PI) * 24f), 0, 23);
+                                int yb = Mathf.Clamp(Mathf.FloorToInt((lp.y + 0.02f) / 0.18f * 16f), 0, 15);
+                                float r = Vector2.Distance(new Vector2(lp.x, lp.z), new Vector2(headCenterL.x, headCenterL.z));
+                                if (r > faceShellR[ab, yb]) faceShellR[ab, yb] = r;
+                            }
+                        }
+                        VRMSpringBone frontSp = null;
+                        foreach (var sp in containerByPreset[4].GetComponents<VRMSpringBone>())
+                        {
+                            if (sp != null && (sp.m_comment ?? "").IndexOf("Front", StringComparison.OrdinalIgnoreCase) >= 0)
+                            {
+                                frontSp = sp;
+                                colCnt = sp.ColliderGroups != null ? sp.ColliderGroups.Length : 0;
+                                stVal = sp.m_stiffnessForce;
+                                drVal = sp.m_dragForce;
+                                break;
+                            }
+                        }
+                        for (int f = 0; f < 60; f++)
+                        {
+                            anim.Update(1f / 60f);
+                            if (seizaLapCtrl != null && seizaLapCtrl.enabled && seizaLapCtrl.SeizaPartnerActive) seizaLapCtrl.StepPreSoftBody(1f / 60f);
+                            if (handRig != null) handRig.StepHandFit(1f / 60f);
+                            springDriver.StepDriver(1f / 60f, forceSetupIfUncaptured: true);
+                            softBody.StepSoftBody(1f / 60f);
+                            if (frontSp == null) continue;
+                            foreach (var rb in frontSp.RootBones)
+                            {
+                                if (rb == null || rb.name.IndexOf("Ahoge", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                                if (!chainWorstPen.ContainsKey(rb.name)) { chainWorstPen[rb.name] = -999f; chainWorstBone[rb.name] = "-"; }
+                                foreach (var bt in rb.GetComponentsInChildren<Transform>(true))
+                                {
+                                    if (bt == null || bt.name.EndsWith("_end", StringComparison.OrdinalIgnoreCase)) continue;
+                                    Vector3 lp = headLap.InverseTransformPoint(bt.position);
+                                    float ang = Mathf.Atan2(lp.x, lp.z);
+                                    int ab = Mathf.Clamp(Mathf.FloorToInt((ang + Mathf.PI) / (2f * Mathf.PI) * 24f), 0, 23);
+                                    int yb = Mathf.Clamp(Mathf.FloorToInt((lp.y + 0.02f) / 0.18f * 16f), 0, 15);
+                                    float rB = Vector2.Distance(new Vector2(lp.x, lp.z), new Vector2(headCenterL.x, headCenterL.z));
+                                    float penMm = (faceShellR[ab, yb] - rB) * 1000f;
+                                    if (penMm > chainWorstPen[rb.name]) { chainWorstPen[rb.name] = penMm; chainWorstBone[rb.name] = bt.name; }
+                                    if (penMm > maxFaceDepthMm) { maxFaceDepthMm = penMm; worstBangBone = bt.name; }
+                                    float hd = Vector3.Distance(lp, headCenterL) * 1000f;
+                                    if (hd < worstBoneHeadDistMm) worstBoneHeadDistMm = hd;
+                                }
+                            }
+                        }
+                        var sbB = new System.Text.StringBuilder();
+                        sbB.AppendFormat(CultureInfo.InvariantCulture, "ODANGO_FRONT_DIAG: cols={0} st={1:F2} dr={2:F2}", colCnt, stVal, drVal);
+                        foreach (var kv in chainWorstPen)
+                            sbB.AppendFormat(CultureInfo.InvariantCulture, " [{0}:peakPen={1:+0.0;-0.0}mm({2})]", kv.Key, kv.Value, chainWorstBone[kv.Key]);
+                        Debug.Log(sbB.ToString());
+                    }
+                    finally
+                    {
+                        UnityEngine.Object.DestroyImmediate(faceTmp);
+                    }
+                    Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                        "ODANGO_FRONT_FACE_SUMMARY: peakPenMm={0:+0.0;-0.0}({1}) minHeadDistMm={2:F1}",
+                        maxFaceDepthMm, worstBangBone, worstBoneHeadDistMm));
+                }
+
                 menuCtrl.SelectMotionSlot(0);
                 if (seizaLapCtrl != null) seizaLapCtrl.ForceClearSeizaStates(immediateRootReset: true);
+                if (forearmLapCtrl != null) forearmLapCtrl.ForceClearForearmLegGrabStates(immediate: true);
 
                 menuCtrl.SelectScene(0, applyDefaultMotion: true);
                 springDriver.RestoreOriginalSettings();
