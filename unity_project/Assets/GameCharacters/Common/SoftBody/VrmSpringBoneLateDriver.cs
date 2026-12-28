@@ -41,6 +41,7 @@ namespace VRGame.SoftBody
             public Vector3 originalGravityDir;
             public bool isBreastProxy;
             public bool isKirihaBackOrTail;
+            public bool isKurageBack;
             public bool isKirihaSide;
             public bool isDefaultTwinTails;
             public bool postureOverrideActive;
@@ -49,6 +50,7 @@ namespace VRGame.SoftBody
             public Quaternion[] prevLocalRots;
             public Quaternion[] currLocalRots;
             public bool hasSnapshots;
+            public int initDampSteps;
         }
 
         private readonly List<ManagedSpring> _springs = new List<ManagedSpring>(8);
@@ -239,7 +241,17 @@ namespace VRGame.SoftBody
                 float baseDrag = SupineSpringBoneFloorGuard.IsActive
                     ? Mathf.Max(ms.originalDrag, ms.component.m_dragForce)
                     : ms.originalDrag;
-                ms.component.m_dragForce = Mathf.Lerp(baseDrag, 0.94f, StationaryBlend01);
+                if (isInit)
+                    ms.initDampSteps = 2;
+                if (!SupineSpringBoneFloorGuard.IsActive && ms.initDampSteps > 0)
+                {
+                    ms.component.m_dragForce = Mathf.Max(baseDrag, 0.95f);
+                    ms.initDampSteps--;
+                }
+                else
+                {
+                    ms.component.m_dragForce = Mathf.Lerp(baseDrag, 0.94f, StationaryBlend01);
+                }
                 ms.component.ManualUpdate(step);
 
                 for (int bi = 0; bi < bones.Length; bi++)
@@ -412,17 +424,26 @@ namespace VRGame.SoftBody
             Vector3 afBackGrav = (backDir * 0.54f + Vector3.down * 0.842f).normalized;
             Vector3 afSideGrav = (backDir * 0.36f + Vector3.down * 0.933f).normalized;
             Vector3 afTwinGrav = (backDir * 0.12f + Vector3.down * 0.993f).normalized;
+            // Kurage_Back roots sit close to the spine/neck center (Y=+0.016); keep a gentle 15 deg downward-back
+            // drape in upright poses so long strands stay cleanly behind the chest collider without ever lifting up!
+            Vector3 upKurageBackGrav = (backDir * 0.26f + Vector3.down * 0.966f).normalized;
 
             for (int i = 0; i < _springs.Count; i++)
             {
                 ManagedSpring ms = _springs[i];
                 if (ms == null || ms.component == null) continue;
-                if (!ms.isKirihaBackOrTail && !ms.isKirihaSide && !ms.isDefaultTwinTails) continue;
+                if (!ms.isKirihaBackOrTail && !ms.isKurageBack && !ms.isKirihaSide && !ms.isDefaultTwinTails) continue;
 
                 ms.postureOverrideActive = true;
                 if (allFoursNow)
                 {
-                    if (ms.isKirihaBackOrTail)
+                    if (ms.isKurageBack)
+                    {
+                        ms.component.m_gravityDir = afBackGrav;
+                        ms.component.m_gravityPower = Mathf.Max(ms.originalGravityPower, 0.70f);
+                        ms.component.m_stiffnessForce = Mathf.Min(ms.originalStiffness, 0.25f);
+                    }
+                    else if (ms.isKirihaBackOrTail)
                     {
                         ms.component.m_gravityDir = afBackGrav;
                         ms.component.m_gravityPower = Mathf.Max(ms.originalGravityPower, 0.50f);
@@ -443,7 +464,17 @@ namespace VRGame.SoftBody
                 }
                 else
                 {
-                    if (ms.isKirihaBackOrTail)
+                    if (ms.isKurageBack)
+                    {
+                        // Kurage_Back has 55cm chains rooted under Head near spine center: when Head tilts upward
+                        // (~54 deg in Kneel), high stiffness pulls rest-pose chains straight forward through Chest!
+                        // Keep stiffness low (0.22) so gentle downward-back gravity (0.72) always wins and keeps
+                        // every back strand hanging cleanly behind the chest collider without ever lifting up.
+                        ms.component.m_gravityDir = upKurageBackGrav;
+                        ms.component.m_gravityPower = Mathf.Max(ms.originalGravityPower, 0.72f);
+                        ms.component.m_stiffnessForce = Mathf.Min(ms.originalStiffness, 0.22f);
+                    }
+                    else if (ms.isKirihaBackOrTail)
                     {
                         ms.component.m_gravityDir = Vector3.down;
                         ms.component.m_gravityPower = Mathf.Max(ms.originalGravityPower, 0.55f);
@@ -532,7 +563,11 @@ namespace VRGame.SoftBody
                 }
 
                 string cmt = sp.m_comment ?? string.Empty;
-                bool isLongAddedHair = !isBreast &&
+                bool isKurageBack = !isBreast &&
+                    cmt.IndexOf("Kurage_Back", System.StringComparison.OrdinalIgnoreCase) >= 0;
+                bool isOdangoSide = !isBreast &&
+                    cmt.IndexOf("Odango_Side", System.StringComparison.OrdinalIgnoreCase) >= 0;
+                bool isLongAddedHair = !isBreast && !isKurageBack && !isOdangoSide &&
                     (cmt.IndexOf("Kiriha", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
                      cmt.IndexOf("Odango", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
                      cmt.IndexOf("Kurage", System.StringComparison.OrdinalIgnoreCase) >= 0);
@@ -542,7 +577,7 @@ namespace VRGame.SoftBody
                 bool isKirihaSide = isLongAddedHair && !isKirihaBackTail &&
                     cmt.IndexOf("Side", System.StringComparison.OrdinalIgnoreCase) >= 0 &&
                     cmt.IndexOf("SideSub", System.StringComparison.OrdinalIgnoreCase) < 0;
-                bool isDefaultTwinTails = !isBreast && !isLongAddedHair &&
+                bool isDefaultTwinTails = !isBreast && !isLongAddedHair && !isKurageBack && !isOdangoSide &&
                     cmt.IndexOf("Hair_TwinTails", System.StringComparison.OrdinalIgnoreCase) >= 0;
 
                 var restRots = new Quaternion[boneList.Count];
@@ -559,6 +594,7 @@ namespace VRGame.SoftBody
                     originalGravityDir = sp.m_gravityDir,
                     isBreastProxy = isBreast,
                     isKirihaBackOrTail = isKirihaBackTail,
+                    isKurageBack = isKurageBack,
                     isKirihaSide = isKirihaSide,
                     isDefaultTwinTails = isDefaultTwinTails,
                     chainBones = boneList.ToArray(),
@@ -621,6 +657,7 @@ namespace VRGame.SoftBody
                 ManagedSpring ms = _springs[i];
                 if (ms == null || ms.isBreastProxy || ms.component == null) continue;
                 ms.hasSnapshots = false;
+                ms.initDampSteps = 0;
                 if (!SupineSpringBoneFloorGuard.IsActive)
                     ms.component.m_dragForce = ms.originalDrag;
                 if (ms.component.isActiveAndEnabled)

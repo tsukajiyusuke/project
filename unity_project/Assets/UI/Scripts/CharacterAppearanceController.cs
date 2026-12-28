@@ -790,10 +790,13 @@ namespace VRGame.UI
             {
                 AddTargetToChip(hairPartChips, _hairPresetGroups[7].partBindings, "side", r.gameObject, true);
             }
-            else if (string.Equals(n, "Sarasara_hair_ear", StringComparison.OrdinalIgnoreCase) ||
-                     string.Equals(n, "Sarasara_ear_akuse", StringComparison.OrdinalIgnoreCase))
+            else if (string.Equals(n, "Sarasara_hair_ear", StringComparison.OrdinalIgnoreCase))
             {
                 AddTargetToChip(hairPartChips, _hairPresetGroups[7].partBindings, "hair_ear", r.gameObject, true);
+            }
+            else if (string.Equals(n, "Sarasara_ear_akuse", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(hairPartChips, _hairPresetGroups[7].partBindings, "ornament", r.gameObject, true);
             }
             else if (string.Equals(n, "Sarasara_hairpin", StringComparison.OrdinalIgnoreCase))
             {
@@ -1091,10 +1094,12 @@ namespace VRGame.UI
                     }
                     SetPartGroupActiveInternal(g, true);
                 }
-                // If user switches Outfit ears to 牛耳 or エルフ耳 while hairstyle ears are active, disable hairstyle ears to prevent 4 ears
+                // If user switches Outfit ears to 牛耳 or エルフ耳 while hairstyle ears are active, disable hairstyle ears (and ear earrings on Sarasara) to prevent 4 ears
                 if (!string.Equals(pid, "ear_human", StringComparison.OrdinalIgnoreCase) && IsHairPartEnabledById("hair_ear"))
                 {
                     SetHairPartByIdInternal("hair_ear", false);
+                    if (ActiveHairPresetIndex == 7)
+                        SetHairPartByIdInternal("ornament", false);
                     RefreshPartChipVisuals(hairPartChips, _hairPartBindings, hairChipRow1, hairChipRow2);
                 }
             }
@@ -1145,8 +1150,25 @@ namespace VRGame.UI
             if (!IsHairPartAvailable(index)) return false;
             PartTargetGroup g = _hairPartBindings[index];
             SetPartGroupActiveInternal(g, !g.currentActive);
-            if (string.Equals(g.partId, "hair_ear", StringComparison.OrdinalIgnoreCase) && g.currentActive)
+            if (string.Equals(g.partId, "hair_ear", StringComparison.OrdinalIgnoreCase))
             {
+                if (g.currentActive)
+                {
+                    ForceOutfitEarToHumanInternal();
+                    RefreshPartChipVisuals(outfitPartChips, _outfitPartBindings, outfitChipRow1, outfitChipRow2, outfitChipRow3);
+                }
+                else if (ActiveHairPresetIndex == 7)
+                {
+                    // On さらさらショート, hide ear-mounted earrings when the hairstyle ears are turned OFF
+                    SetHairPartByIdInternal("ornament", false);
+                }
+            }
+            else if (ActiveHairPresetIndex == 7 &&
+                     string.Equals(g.partId, "ornament", StringComparison.OrdinalIgnoreCase) &&
+                     g.currentActive && !IsHairPartEnabledById("hair_ear"))
+            {
+                // Enabling ear-mounted earrings on さらさらショート also turns on the hairstyle ears (+ 人耳/角OFF)
+                SetHairPartByIdInternal("hair_ear", true);
                 ForceOutfitEarToHumanInternal();
                 RefreshPartChipVisuals(outfitPartChips, _outfitPartBindings, outfitChipRow1, outfitChipRow2, outfitChipRow3);
             }
@@ -1173,11 +1195,19 @@ namespace VRGame.UI
             for (int i = 0; i < _outfitPartBindings.Length; i++)
             {
                 PartTargetGroup og = _outfitPartBindings[i];
-                if (!og.HasTargets || !IsEarExclusivePartId(og.partId)) continue;
-                if (string.Equals(og.partId, "ear_human", StringComparison.OrdinalIgnoreCase))
-                    humanGroup = og;
-                else
+                if (!og.HasTargets) continue;
+                if (IsEarExclusivePartId(og.partId))
+                {
+                    if (string.Equals(og.partId, "ear_human", StringComparison.OrdinalIgnoreCase))
+                        humanGroup = og;
+                    else
+                        SetPartGroupActiveInternal(og, false);
+                }
+                else if (IsHornExclusivePartId(og.partId))
+                {
+                    // Hide cow horns (小/大) whenever hairstyle animal ears are active
                     SetPartGroupActiveInternal(og, false);
+                }
             }
             if (humanGroup != null)
                 SetPartGroupActiveInternal(humanGroup, true);
