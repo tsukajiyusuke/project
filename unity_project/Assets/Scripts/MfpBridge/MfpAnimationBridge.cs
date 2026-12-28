@@ -72,12 +72,8 @@ namespace VRProject.MfpBridge
         [SerializeField] private bool intifaceInvertL0 = false;
         [Tooltip("BLE-safe minimum LinearCmd interval in seconds (0.05s=20Hz .. 0.0667s=15Hz; default 0.06s ~= 16.7Hz).")]
         [Range(0.05f, 0.10f)] [SerializeField] private float intifaceSendIntervalSec = 0.06f;
-        [Tooltip("Keyframe-driven LinearCmd mode (Recommended for The Handy FW4+ / Intiface Central): paces strokes along Funscript segments while avoiding both 60ms BLE micro-stepping and Handy FW4+ long-duration top-stall (buttplug #893).")]
+        [Tooltip("Keyframe-driven LinearCmd mode (Recommended for The Handy FW4+ / Intiface Central): sends ONE smooth hardware-interpolated stroke per Funscript turnaround (zero intermediate micro-stepping), with single-axis narrow-span expansion & asymmetric rise balancing.")]
         [SerializeField] private bool intifaceKeyframeDrivenMode = true;
-        [Tooltip("Maximum single LinearCmd segment duration (seconds) before subdividing into equal BLE-safe paced waypoints (~150..220ms). Prevents Handy FW4+ stop_on_target early-arrival top-stalls on long rising strokes.")]
-        [Range(0.15f, 1.00f)] [SerializeField] private float intifaceMaxSegmentSec = 0.22f;
-        [Tooltip("Duration overlap multiplier for interior subdivided waypoints (e.g. 1.15x sends 230ms duration when next waypoint fires at 200ms) so Handy FW4+ stop_on_target never brakes between waypoints.")]
-        [Range(1.00f, 1.35f)] [SerializeField] private float intifaceInteriorOverlap = 1.15f;
         [Tooltip("Smooth transition duration (seconds) after motion switches to prevent sudden stroker jumps.")]
         [Range(0.05f, 1.50f)] [SerializeField] private float intifaceTransitionFadeSec = 0.35f;
 
@@ -976,26 +972,16 @@ namespace VRProject.MfpBridge
                 }
             }
 
-            // Paced subdivision for long strokes (prevents Handy FW4+ stop_on_target early-arrival top-stalls
-            // on long rising strokes like Lap M4 / Kneel M4 / Lap M5, while keeping spacing ~155..220ms safely
-            // above Handy FW4+'s 100..120ms BLE advisory gap so there is ZERO 60ms micro-stepping!).
-            float maxSegSec = Mathf.Clamp(intifaceMaxSegmentSec, 0.15f, 1.00f);
-            float splitThresholdSec = maxSegSec * 1.40f;
-            bool isInteriorWaypoint = false;
-            if (wallDurSec > splitThresholdSec)
+            // Pure 1-command-per-turnaround stroke (ZERO intermediate subdivision / micro-stepping on The Handy FW4+!).
+            // Cap only ultra-slow segments (> 4.5s, e.g. BPM < 10) so Handy HDSP duration never exceeds 5000ms.
+            if (wallDurSec > 4.5 && webSocketServer.TrySampleNormalizedCycleL0(cycleTimeSec + 2.0 * v, out float midRaw01, out _))
             {
-                int subCount = Math.Max(2, (int)Math.Ceiling(wallDurSec / maxSegSec));
-                double stepWallSec = wallDurSec / subCount;
-                if (webSocketServer.TrySampleNormalizedCycleL0(cycleTimeSec + stepWallSec * v, out float midRaw01, out _))
-                {
-                    targetPos01 = ApplyIntifaceRangeAndInvert(midRaw01);
-                    wallDurSec = stepWallSec;
-                    kfIdx = -1;
-                    isInteriorWaypoint = true;
-                }
+                targetPos01 = ApplyIntifaceRangeAndInvert(midRaw01);
+                wallDurSec = 2.0;
+                kfIdx = -1;
             }
 
-            // Smooth entry glide on motion switch (or initial connect) if the next target would jump abruptly (>15% stroke faster than fadeDur)
+            // Smooth entry glide on motion switch (or initial connect) if the next turnaround would jump abruptly (>15% stroke faster than fadeDur)
             if (_intifaceNeedsSmoothEntry || !_hasSentIntifaceOnce)
             {
                 float startPos01 = _hasSentIntifaceOnce ? _intifaceTransitionStartPos01 : 0.5f;
@@ -1007,12 +993,10 @@ namespace VRProject.MfpBridge
                         targetPos01 = ApplyIntifaceRangeAndInvert(entryRaw01);
                         wallDurSec = fadeDur;
                         kfIdx = -1;
-                        isInteriorWaypoint = false;
                     }
                     else
                     {
                         wallDurSec = fadeDur;
-                        isInteriorWaypoint = false;
                     }
                 }
                 _intifaceTransitionDurationSec = Mathf.Clamp((float)wallDurSec, 0.05f, fadeDur);
@@ -1020,15 +1004,13 @@ namespace VRProject.MfpBridge
                 _intifaceNeedsSmoothEntry = false;
             }
 
-            int paceMs = Mathf.Clamp(Mathf.RoundToInt((float)(wallDurSec * 1000.0)), Mathf.RoundToInt(sendInterval * 1000f), 5000);
-            float overlap = isInteriorWaypoint ? Mathf.Clamp(intifaceInteriorOverlap, 1.00f, 1.35f) : 1.00f;
-            int durationMs = Mathf.Clamp(Mathf.RoundToInt(paceMs * overlap), paceMs, 5000);
+            int durationMs = Mathf.Clamp(Mathf.RoundToInt((float)(wallDurSec * 1000.0)), Mathf.RoundToInt(sendInterval * 1000f), 5000);
 
             // Avoid redundant BLE packets on constant-hold L0 packs
             if (uniqueKfCount <= 1 && _hasSentIntifaceOnce && Mathf.Abs(targetPos01 - _lastIntifaceSentPos01) < 0.003f)
             {
                 _intifaceStrokeInFlight = true;
-                _intifaceStrokeRemainingWallSec = paceMs * 0.001f;
+                _intifaceStrokeRemainingWallSec = durationMs * 0.001f;
                 _intifaceLastKeyframeIndex = kfIdx;
                 _intifaceWasPlaying = true;
                 IsIntifaceDirectDriving = true;
@@ -1041,8 +1023,7 @@ namespace VRProject.MfpBridge
                 _lastIntifaceSentPos01 = targetPos01;
                 _hasSentIntifaceOnce = true;
                 _intifaceStrokeInFlight = true;
-                // Advance next waypoint at exact paceMs (before durationMs overlap finishes) so motor glides continuously without braking
-                _intifaceStrokeRemainingWallSec = paceMs * 0.001f;
+                _intifaceStrokeRemainingWallSec = durationMs * 0.001f;
                 _intifaceLastKeyframeIndex = kfIdx;
                 _intifaceLastDispatchedSpeed = v;
                 _intifaceLastDispatchedMinRange = minR;

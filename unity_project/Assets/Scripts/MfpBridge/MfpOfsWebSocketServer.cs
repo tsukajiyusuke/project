@@ -907,6 +907,84 @@ namespace VRProject.MfpBridge
                 float p01 = Mathf.Clamp01(parsed[i].pos * 0.01f);
                 _activeNormalizedL0Cycle.Add((tSec, p01));
             }
+
+            ConditionNormalizedL0ForSingleAxisLocked();
+        }
+
+        /// <summary>
+        /// Conditions the Intiface-direct-only L0 cache (MFP OFS WebSocket axes stay 100% untouched!):
+        ///   1) Expands narrow upper-only strokes (0.05 <= span < 0.45, e.g. Lap M4's 65..100%) to full [0..1]
+        ///      so single-axis strokers (The Handy FW4+, min speed ~32mm/s) never stall below minimum hardware speed.
+        ///   2) Balances strongly asymmetric slow-rise/fast-fall extrema (upFrac > 0.52 -> 0.46 up / 0.54 down,
+        ///      e.g. Lap M4 &amp; Kneel M4) to counteract Intiface Central 3.2.2's Handy FW4+ stop_on_target:true
+        ///      early-arrival top-stall (buttplug #893) while preserving pure 1-command-per-turnaround smoothness.
+        /// </summary>
+        private void ConditionNormalizedL0ForSingleAxisLocked()
+        {
+            int n = _activeNormalizedL0Cycle.Count;
+            double T = _activeNormalizedL0CycleDurSec;
+            if (n < 2 || T <= 1e-6)
+                return;
+
+            bool dupEndWrap = _activeNormalizedL0Cycle[0].timeSec <= 1e-4
+                && Math.Abs(_activeNormalizedL0Cycle[n - 1].timeSec - T) <= 1e-4
+                && Math.Abs(_activeNormalizedL0Cycle[n - 1].pos01 - _activeNormalizedL0Cycle[0].pos01) <= 0.005f;
+            int uCount = dupEndWrap ? (n - 1) : n;
+
+            // Only condition sparse turnaround-extrema waves; dense curves (e.g. 30Hz sine) stay untouched
+            if (uCount < 2 || uCount > 16)
+                return;
+
+            // 1) Expand narrow single-axis span (e.g. Lap M4 65..100% => 0..100%) while leaving >= 0.45 spans untouched
+            float minP = float.MaxValue;
+            float maxP = float.MinValue;
+            for (int i = 0; i < uCount; i++)
+            {
+                float p = _activeNormalizedL0Cycle[i].pos01;
+                if (p < minP) minP = p;
+                if (p > maxP) maxP = p;
+            }
+            float rawSpan = maxP - minP;
+            if (rawSpan >= 0.05f && rawSpan < 0.45f)
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    var pt = _activeNormalizedL0Cycle[i];
+                    float expanded = Mathf.Clamp01((pt.pos01 - minP) / rawSpan);
+                    _activeNormalizedL0Cycle[i] = (pt.timeSec, expanded);
+                }
+            }
+
+            // 2) Re-center asymmetric slow-rise peaks (upFrac > 0.52 -> 0.46) so rising strokes stay brisk (>= 32mm/s)
+            //    and never linger at the top on The Handy FW4+ (Intiface Central stop_on_target:true).
+            for (int idx = 1; idx < uCount; idx++)
+            {
+                int prevIdx = (idx + uCount - 1) % uCount;
+                int nextIdx = (idx + 1) % uCount;
+                float pCur = _activeNormalizedL0Cycle[idx].pos01;
+                float pPrev = _activeNormalizedL0Cycle[prevIdx].pos01;
+                float pNext = _activeNormalizedL0Cycle[nextIdx].pos01;
+                if (pCur <= pPrev + 0.05f || pCur <= pNext + 0.05f)
+                    continue;
+
+                double tPeak = _activeNormalizedL0Cycle[idx].timeSec;
+                double tPrev = _activeNormalizedL0Cycle[prevIdx].timeSec;
+                if (tPrev >= tPeak) tPrev -= T;
+                double tNext = _activeNormalizedL0Cycle[nextIdx].timeSec;
+                if (tNext <= tPeak) tNext += T;
+
+                double segSpan = tNext - tPrev;
+                if (segSpan <= 1e-4)
+                    continue;
+
+                double upFrac = (tPeak - tPrev) / segSpan;
+                if (upFrac > 0.52)
+                {
+                    double balancedT = tPrev + segSpan * 0.46;
+                    if (balancedT > 0.001 && balancedT < T - 0.001)
+                        _activeNormalizedL0Cycle[idx] = (balancedT, pCur);
+                }
+            }
         }
 
         /// <summary>

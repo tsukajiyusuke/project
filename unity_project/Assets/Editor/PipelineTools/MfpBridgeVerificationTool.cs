@@ -596,8 +596,8 @@ namespace VRGame.Editor.PipelineTools
                             Thread.Sleep(25);
 
                             lapM2SmoothKeyframeOk =
-                                lapM2CmdCount >= 6 && lapM2CmdCount <= 16 &&
-                                lapM2MinDurMs >= 140 && lapM2MaxDurMs <= 340 &&
+                                lapM2CmdCount >= 2 && lapM2CmdCount <= 4 &&
+                                lapM2MinDurMs >= 300 &&
                                 lapMinP <= 0.05f && lapMaxP >= 0.65f && lapMaxP <= 0.75f &&
                                 lapM2SpeedChangeTriggered;
                         }
@@ -623,26 +623,29 @@ namespace VRGame.Editor.PipelineTools
                             l0AxisIsolationOk = (allAfterIso.Count > beforeIsoCount) && isoMaxPos <= 0.505f;
                         }
 
-                        // 6a-4) M4 paced-ramp anti-top-stall & high-BPM hitch stress test (Kneel M4 & Lap M4):
-                        //       (a) At slow 30 BPM (1.4s rising stroke): verify paced intermediate waypoints (NO 1.4s square-wave top-stall, Duration <= 350ms!)
-                        //       (b) At fast 140 BPM + 75ms frame hitches: verify zero consecutive stuck-at-top commands!
+                        // 6a-4) M4 single-axis conditioning & anti-top-stall verification (Kneel M4 & Lap M4):
+                        //       (a) Pure 1-cmd-per-turnaround at 25 BPM (ZERO micro-stepping subdivision!),
+                        //           Lap M4 narrow 65..100% expanded to full 0..100%, balanced UP <= DOWN (46%/54%),
+                        //           and real physical stroke speed strictly >= 32 mm/s (The Handy FW4+ min speed floor!).
+                        //       (b) Fast 140 BPM + 75ms frame hitches: strict peak/trough alternation, zero stuck-at-top!
                         bool m4NoTopStallOk = true;
-                        foreach (var m4Path in new[]
+                        foreach (var m4Case in new[]
                         {
-                            "Assets/Data/MfpFunscripts/PZ1_Kneel_004_FunscriptPack.asset",
-                            "Assets/Data/MfpFunscripts/PZ1_Seiza_004_FunscriptPack.asset"
+                            (path: "Assets/Data/MfpFunscripts/PZ1_Kneel_004_FunscriptPack.asset", expectMin: 0.05f, expectMax: 0.78f),
+                            (path: "Assets/Data/MfpFunscripts/PZ1_Seiza_004_FunscriptPack.asset", expectMin: 0.05f, expectMax: 0.95f)
                         })
                         {
-                            var m4Pack = AssetDatabase.LoadAssetAtPath<EncryptedFunscriptPack>(m4Path);
+                            var m4Pack = AssetDatabase.LoadAssetAtPath<EncryptedFunscriptPack>(m4Case.path);
                             if (m4Pack == null || !m4Pack.HasAnyValidAxis) continue;
                             double virtDur = 4.0;
 
-                            // (a) Slow 30 BPM paced rising ramp check (prevents Handy FW4+ stop_on_target early-arrival top-stall!)
-                            double slowSpd = 30.0 / 60.0;
+                            // (a) Slow 25 BPM (2.4s/cycle): pure 1-cmd-per-turnaround, balanced UP <= DOWN, speed >= 32 mm/s!
+                            double slowSpd = 25.0 / 60.0;
                             wsServer.TransitionToPackInPlace(m4Pack, singleLoopDurationSec: m4Pack.DurationSec, loopRepeats: 4, anchorTimeSec: 5.0, playbackSpeed: slowSpd, isPlaying: true, blendScriptSpanSec: 0.0, curPos0100: null, clipStartOffsetSec: 0.0, virtualLoopDurationSec: virtDur);
                             bridge.SetIntifaceRange(0.0f, 1.0f);
                             int beforeSlow = mockIntiface.SnapshotLinearCommands().Count;
-                            for (int f = 0; f < 160; f++)
+                            // Simulate 4.8s (2 full cycles at 25 BPM -> expect exactly ~4..5 turnaround strokes, ZERO subdivision!)
+                            for (int f = 0; f < 320; f++)
                             {
                                 double cycT = ((f * 0.015) * slowSpd) % virtDur;
                                 if (bridge.StepIntifaceDirectForTest(0.015f, cycT, virtDur, effectiveSpeed: slowSpd, isPlaying: true, stateJustChanged: f == 0))
@@ -650,23 +653,30 @@ namespace VRGame.Editor.PipelineTools
                             }
                             Thread.Sleep(25);
                             var afterSlow = mockIntiface.SnapshotLinearCommands();
-                            int slowMaxDur = 0;
-                            int slowMidWaypoints = 0;
+                            int slowCmds = afterSlow.Count - beforeSlow;
                             float slowMinP = float.MaxValue, slowMaxP = float.MinValue;
-                            for (int c = beforeSlow; c < afterSlow.Count; c++)
-                            {
-                                if (afterSlow[c].DurationMs > slowMaxDur) slowMaxDur = afterSlow[c].DurationMs;
-                                if (afterSlow[c].Position < slowMinP) slowMinP = afterSlow[c].Position;
-                                if (afterSlow[c].Position > slowMaxP) slowMaxP = afterSlow[c].Position;
-                            }
-                            float slowSpan = slowMaxP - slowMinP;
+                            int upDurSum = 0, upCnt = 0, downDurSum = 0, downCnt = 0;
+                            float minSpeedMmPerSec = float.MaxValue;
                             for (int c = beforeSlow; c < afterSlow.Count; c++)
                             {
                                 float p = afterSlow[c].Position;
-                                if (p > slowMinP + slowSpan * 0.15f && p < slowMaxP - slowSpan * 0.15f)
-                                    slowMidWaypoints++;
+                                if (p < slowMinP) slowMinP = p;
+                                if (p > slowMaxP) slowMaxP = p;
+                                if (c > beforeSlow)
+                                {
+                                    float prevP = afterSlow[c - 1].Position;
+                                    float dp = p - prevP;
+                                    float durSec = Math.Max(0.05f, afterSlow[c].DurationMs * 0.001f);
+                                    float spdMm = Mathf.Abs(dp) * 115f / durSec; // The Handy 115mm full stroke
+                                    if (spdMm < minSpeedMmPerSec) minSpeedMmPerSec = spdMm;
+                                    if (dp > 0.2f) { upDurSum += afterSlow[c].DurationMs; upCnt++; }
+                                    else if (dp < -0.2f) { downDurSum += afterSlow[c].DurationMs; downCnt++; }
+                                }
                             }
-                            if (slowMaxDur > 360 || slowMidWaypoints < 2)
+                            float avgUpMs = upCnt > 0 ? (float)upDurSum / upCnt : 9999f;
+                            float avgDownMs = downCnt > 0 ? (float)downDurSum / downCnt : 1f;
+                            // Pure 1-cmd/turnaround (4..6 cmds in 2 cycles), full range, UP <= DOWN (<= 50%), speed >= 45mm/s (>> 32mm/s)!
+                            if (slowCmds < 4 || slowCmds > 6 || slowMinP > m4Case.expectMin || slowMaxP < m4Case.expectMax || avgUpMs > avgDownMs || minSpeedMmPerSec < 45f)
                                 m4NoTopStallOk = false;
 
                             // (b) Fast 140 BPM + 75ms frame hitches check
