@@ -4721,6 +4721,522 @@ namespace VRGame.Editor.PipelineTools
             }
         }
 
+        /// <summary>
+        /// Fast read-only diagnostic covering 3 reported visual issues in MilltinaPlayableScene:
+        ///   1) Default hairstyle side parts (Milltina_hair_side / Front hair3_L/R) breast penetration & SpringBone roots.
+        ///   2) Kneel (Scene_Kneel 01-0..5 & Scene_Kneel_NSeries 02-0..1) ankle twist & foot sole world direction.
+        ///   3) Body Variant 3 (PlusXL) vs Cow100 hand palm elevation/azimuth relative to breast dome across Kneel/Lap/Supine.
+        /// </summary>
+        public static void DiagnoseHairKneelAndPlusXlHandBatch()
+        {
+            try
+            {
+                string scenePath = GetArg("-scenePath", DefaultPlayableScenePath);
+                EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+                GameObject charGo = GameObject.Find("Milltina_Playable");
+                if (charGo == null) throw new InvalidOperationException("Milltina_Playable not found.");
+
+                var anim = charGo.GetComponent<Animator>();
+                var softBody = charGo.GetComponent<SoftBodyBreastController>();
+                var handRig = charGo.GetComponent<SelfHandBreastRigController>();
+                var kneelCtrl = charGo.GetComponent<KneelUprightPartnerController>();
+                var kneel02Ctrl = charGo.GetComponent<Kneel02PartnerController>();
+                var seizaCtrl = charGo.GetComponent<SeizaSupinePartnerController>();
+                var supineCtrl = charGo.GetComponent<SupineStraddlePartnerController>();
+                var springDriver = charGo.GetComponent<VrmSpringBoneLateDriver>();
+                var neckCtrl = charGo.GetComponent<NeckLengthController>();
+                var gpz = charGo.GetComponent<GPZOpenXRContactBridge>();
+
+                // --- 1) Default Hair SpringBone inspection ---
+                Transform secRoot = charGo.transform.Find("SecondaryMotion_SpringBones");
+                if (secRoot != null)
+                {
+                    foreach (var sb in secRoot.GetComponents<VRMSpringBone>())
+                    {
+                        if (sb == null) continue;
+                        var rNames = new List<string>();
+                        if (sb.RootBones != null)
+                            foreach (var rb in sb.RootBones) rNames.Add(rb != null ? rb.name : "null");
+                        var cNames = new List<string>();
+                        if (sb.ColliderGroups != null)
+                            foreach (var cg in sb.ColliderGroups) cNames.Add(cg != null ? cg.name : "null");
+                        Debug.Log($"DEF_HAIR_SB: comment={sb.m_comment} stiff={sb.m_stiffnessForce:F2} drag={sb.m_dragForce:F2} grav={sb.m_gravityPower:F2} hitR={sb.m_hitRadius:F3} roots=[{string.Join(",", rNames)}] cols=[{string.Join(",", cNames)}]");
+                    }
+                }
+
+                // Check Milltina_hair_side tip penetration in Kneel 01-0 across Cow0, Cow100, PlusXL
+                Transform sideMeshT = FindDescendantByName(charGo.transform, "Milltina_hair_side");
+                SkinnedMeshRenderer sideSmr = sideMeshT != null ? sideMeshT.GetComponent<SkinnedMeshRenderer>() : null;
+                SkinnedMeshRenderer bodySmr = FindDescendantByName(charGo.transform, "Milltina_body")?.GetComponent<SkinnedMeshRenderer>();
+                Transform fh3L = FindDescendantByName(charGo.transform, "Front hair3_L.004");
+                Transform fh3R = FindDescendantByName(charGo.transform, "Front hair3_R.004");
+                if (fh3L != null && fh3R != null)
+                {
+                    Debug.Log($"DEF_HAIR_SIDE_CHAIN: L={fh3L.name}(parent={fh3L.parent?.name}->{fh3L.parent?.parent?.name}->{fh3L.parent?.parent?.parent?.name}) R={fh3R.name}");
+                }
+
+                // --- 2) Check Foot/Ankle across ALL scenes + after Rebind/BodyVariant switch! ---
+                Transform lLL = anim.GetBoneTransform(HumanBodyBones.LeftLowerLeg);
+                Transform lFt = anim.GetBoneTransform(HumanBodyBones.LeftFoot);
+                Transform lTo = anim.GetBoneTransform(HumanBodyBones.LeftToes);
+                Transform rLL = anim.GetBoneTransform(HumanBodyBones.RightLowerLeg);
+                Transform rFt = anim.GetBoneTransform(HumanBodyBones.RightFoot);
+                Transform rTo = anim.GetBoneTransform(HumanBodyBones.RightToes);
+
+                Vector3 lSoleLocal = lFt != null ? lFt.InverseTransformDirection(Vector3.down).normalized : Vector3.down;
+                Vector3 lInstepLocal = lFt != null ? lFt.InverseTransformDirection(Vector3.up).normalized : Vector3.up;
+                Vector3 lFwdLocal = lFt != null ? lFt.InverseTransformDirection(Vector3.forward).normalized : Vector3.forward;
+                Vector3 lRightLocal = lFt != null ? lFt.InverseTransformDirection(Vector3.right).normalized : Vector3.right;
+                Vector3 lShinFrontLocal = lLL != null ? lLL.InverseTransformDirection(Vector3.forward).normalized : Vector3.forward;
+
+                if (kneelCtrl != null) kneelCtrl.CacheReferences();
+                if (neckCtrl != null) neckCtrl.ApplyNeckLength();
+                if (springDriver != null) springDriver.StepDriver(1f / 60f, forceSetupIfUncaptured: true);
+
+                float dt = 1f / 30f;
+                var allFoursCtrl = charGo.GetComponent<AllFoursUpperBodyPostureController>();
+                (int p, int m, string lbl)[] footCases =
+                {
+                    (0, 0, "Kneel01-0"), (0, 2, "Kneel01-2"), (0, 5, "Kneel01-5"),
+                    (0, 6, "KneelB02-0"), (0, 7, "KneelB02-1"),
+                    (1, 0, "Lap03-0"), (1, 5, "Lap03-5"), (1, 7, "Lap03-7"),
+                    (2, 0, "AllFours0"), (3, 0, "Supine0")
+                };
+                foreach (var fc in footCases)
+                {
+                    anim.SetInteger("PostureMode", fc.p);
+                    anim.SetInteger("MotionIndex", fc.m);
+                    anim.SetFloat("MotionSpeed", 1f);
+                    for (int f = 0; f < 35; f++)
+                    {
+                        anim.Update(dt);
+                        if (neckCtrl != null) neckCtrl.ApplyNeckLength();
+                        if (fc.p == 0 && fc.m <= 5 && kneelCtrl != null) kneelCtrl.StepPreSoftBody(dt);
+                        if (fc.p == 1 && fc.m <= 6 && seizaCtrl != null) seizaCtrl.StepPreSoftBody(dt);
+                        if (fc.p == 2 && allFoursCtrl != null) allFoursCtrl.StepAllFoursPartnerAndPlug();
+                        if (fc.p == 3 && supineCtrl != null) supineCtrl.StepPreSoftBody();
+                        if (handRig != null) handRig.StepHandFit(dt);
+                        if (springDriver != null) springDriver.StepDriver(dt);
+                        if (softBody != null) softBody.StepSoftBody(dt);
+                        if (fc.p == 0 && fc.m >= 6 && kneel02Ctrl != null) kneel02Ctrl.StepPostSoftBody();
+                    }
+                    Vector3 lShinDir = (lFt.position - lLL.position).normalized;
+                    Vector3 lShinFwd = lLL.TransformDirection(lShinFrontLocal).normalized;
+                    Vector3 lSoleW = lFt.TransformDirection(lSoleLocal).normalized;
+                    Vector3 lToeW = lTo != null ? (lTo.position - lFt.position).normalized : lFt.TransformDirection(lFwdLocal).normalized;
+                    Vector3 lRightW = lFt.TransformDirection(lRightLocal).normalized;
+                    float ankleTwistDeg = Vector3.SignedAngle(lLL.TransformDirection(lRightLocal), lRightW, lShinDir);
+                    Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                        "FOOT_ALL_DIAG[{0}]: shinDir=({1:F2},{2:F2},{3:F2}) shinFwd=({4:F2},{5:F2},{6:F2}) toeDir=({7:F2},{8:F2},{9:F2}) soleW=({10:F2},{11:F2},{12:F2}) rightW=({13:F2},{14:F2},{15:F2}) twistDeg={16:F1} ftLoc={17}",
+                        fc.lbl, lShinDir.x, lShinDir.y, lShinDir.z, lShinFwd.x, lShinFwd.y, lShinFwd.z,
+                        lToeW.x, lToeW.y, lToeW.z, lSoleW.x, lSoleW.y, lSoleW.z, lRightW.x, lRightW.y, lRightW.z,
+                        ankleTwistDeg, lFt.localEulerAngles.ToString("F1")));
+                }
+
+                // --- 3) Check Milltina_hair_side penetration against ENTIRE Milltina_body (Chest+Breasts!) across ALL postures on PlusXL ---
+                if (kneelCtrl != null) kneelCtrl.ForceClearKneelStates(true);
+                if (kneel02Ctrl != null) kneel02Ctrl.ForceClearKneel02States(true);
+                if (seizaCtrl != null) seizaCtrl.ForceClearSeizaStates(true);
+                if (allFoursCtrl != null) allFoursCtrl.ForceClearAllFoursStates();
+                if (supineCtrl != null) supineCtrl.ForceClearSupineStraddleStates(true);
+
+                anim.Rebind();
+                anim.Update(0f);
+                if (neckCtrl != null) neckCtrl.ApplyNeckLength();
+                if (softBody != null) softBody.SetBodyShape(MilltinaNoBraBodyShape.NoBra_Big100_Cow100_PlusXL, reinitializeRest: true);
+                if (handRig != null) { handRig.ResetTransitionLatches(); handRig.CalibrateSurfaceSockets(true); }
+                if (gpz != null) { gpz.CalibrateCleavageSockets(true); gpz.CalibrateNippleSockets(true); }
+                if (springDriver != null) springDriver.ResetHairSpringSnapshots();
+
+                (int p, int m, string lbl)[] hairCases =
+                {
+                    (0, 0, "Kneel01-0"), (0, 2, "Kneel01-2"), (0, 5, "Kneel01-5"),
+                    (0, 6, "KneelB02-0"), (1, 0, "Lap03-0"), (1, 2, "Lap03-2"),
+                    (1, 5, "Lap03-5"), (1, 6, "Lap03-6"), (2, 0, "AllFours0"), (3, 0, "Supine0")
+                };
+                foreach (var hc in hairCases)
+                {
+                    anim.SetInteger("PostureMode", hc.p);
+                    anim.SetInteger("MotionIndex", hc.m);
+                    float maxPenAllBody = 0f;
+                    int maxPenVerts = 0;
+                    float minDistMm = 999f;
+                    string worstBone = "-";
+                    for (int f = 0; f < 50; f++)
+                    {
+                        anim.Update(dt);
+                        if (neckCtrl != null) neckCtrl.ApplyNeckLength();
+                        if (hc.p == 0 && hc.m <= 5 && kneelCtrl != null) kneelCtrl.StepPreSoftBody(dt);
+                        if (hc.p == 1 && hc.m <= 6 && seizaCtrl != null) seizaCtrl.StepPreSoftBody(dt);
+                        if (hc.p == 2 && allFoursCtrl != null) allFoursCtrl.StepAllFoursPartnerAndPlug();
+                        if (hc.p == 3 && supineCtrl != null) supineCtrl.StepPreSoftBody();
+                        if (handRig != null) handRig.StepHandFit(dt);
+                        if (springDriver != null) springDriver.StepDriver(dt);
+                        if (softBody != null) softBody.StepSoftBody(dt);
+                        if (hc.p == 0 && hc.m >= 6 && kneel02Ctrl != null) kneel02Ctrl.StepPostSoftBody();
+                        if (gpz != null) gpz.ApplyGPZContactsToRenderer();
+
+                        if (f < 25 || (f % 5) != 0) continue;
+                        if (sideSmr != null && bodySmr != null)
+                        {
+                            var sm = new Mesh();
+                            var bm = new Mesh();
+                            try
+                            {
+                                sideSmr.BakeMesh(sm, true);
+                                bodySmr.BakeMesh(bm, true);
+                                var hv = sm.vertices;
+                                var bv = bm.vertices;
+                                var bn = bm.normals;
+                                var bWts = bodySmr.sharedMesh.boneWeights;
+                                var bBones = bodySmr.bones;
+                                var torsoIdx = new HashSet<int>();
+                                for (int bi = 0; bi < bBones.Length; bi++)
+                                    if (bBones[bi] != null && (bBones[bi].name.IndexOf("Breast", StringComparison.OrdinalIgnoreCase) >= 0 || bBones[bi].name.IndexOf("Chest", StringComparison.OrdinalIgnoreCase) >= 0))
+                                        torsoIdx.Add(bi);
+                                var tPts = new List<Vector3>(2048);
+                                var tNrms = new List<Vector3>(2048);
+                                var tIsBreast = new List<bool>(2048);
+                                for (int vi = 0; vi < bv.Length; vi++)
+                                {
+                                    var bw = bWts[vi];
+                                    float w = (torsoIdx.Contains(bw.boneIndex0) ? bw.weight0 : 0f)
+                                            + (torsoIdx.Contains(bw.boneIndex1) ? bw.weight1 : 0f)
+                                            + (torsoIdx.Contains(bw.boneIndex2) ? bw.weight2 : 0f)
+                                            + (torsoIdx.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                                    if (w < 0.25f) continue;
+                                    tPts.Add(bodySmr.transform.TransformPoint(bv[vi]));
+                                    tNrms.Add(bodySmr.transform.TransformDirection(bn[vi]).normalized);
+                                    bool isBr = (bBones[bw.boneIndex0] != null && bBones[bw.boneIndex0].name.IndexOf("Breast", StringComparison.OrdinalIgnoreCase) >= 0 && bw.weight0 > 0.2f);
+                                    tIsBreast.Add(isBr);
+                                }
+                                int pv = 0;
+                                for (int vi = 0; vi < hv.Length; vi++)
+                                {
+                                    Vector3 hp = sideSmr.transform.TransformPoint(hv[vi]);
+                                    float bestD2 = float.MaxValue;
+                                    int bestK = -1;
+                                    for (int k = 0; k < tPts.Count; k++)
+                                    {
+                                        float d2 = (hp - tPts[k]).sqrMagnitude;
+                                        if (d2 < bestD2) { bestD2 = d2; bestK = k; }
+                                    }
+                                    if (bestK >= 0 && bestD2 < 0.05f * 0.05f)
+                                    {
+                                        float sd = Vector3.Dot(hp - tPts[bestK], tNrms[bestK]);
+                                        float dMm = sd * 1000f;
+                                        if (dMm < minDistMm) { minDistMm = dMm; worstBone = tIsBreast[bestK] ? "Breast" : "Chest"; }
+                                        if (sd < -0.001f)
+                                        {
+                                            pv++;
+                                            if (-dMm > maxPenAllBody) maxPenAllBody = -dMm;
+                                        }
+                                    }
+                                }
+                                if (pv > maxPenVerts) maxPenVerts = pv;
+                            }
+                            finally
+                            {
+                                UnityEngine.Object.DestroyImmediate(sm);
+                                UnityEngine.Object.DestroyImmediate(bm);
+                            }
+                        }
+                    }
+                    Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                        "SIDE_TORSO_DIAG[PlusXL {0}]: maxPenMm={1:F2}({2}v) minSignedMm={3:F2}({4})",
+                        hc.lbl, maxPenAllBody, maxPenVerts, minDistMm, worstBone));
+                }
+
+                Debug.Log("RESULT_JSON:{\"ok\":true}");
+                EditorApplication.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("THREE_ISSUES_DIAG_ERROR: " + ex);
+                EditorApplication.Exit(1);
+            }
+        }
+
+        /// <summary>
+        /// Surgical wiring & penetration check for default hairstyle side locks (Hair_Default_Side = Front hair3_L/R.001).
+        /// Touches ONLY Milltina_Base.prefab (no scene re-graft or .mat/.renderTexture noise).
+        /// </summary>
+        public static void ConfigureDefaultSideHairCollidersBatch()
+        {
+            try
+            {
+                bool diagnoseOnly = string.Equals(GetArg("-diagnoseOnly", "false"), "true", StringComparison.OrdinalIgnoreCase);
+                float hitR = ParseFloatArg("-hitRadius", 0.016f);
+                float stiff = ParseFloatArg("-stiffness", 1.15f);
+                float drag = ParseFloatArg("-drag", 0.50f);
+                float grav = ParseFloatArg("-gravity", 0.14f);
+                string scenePath = GetArg("-scenePath", DefaultPlayableScenePath);
+
+                const string basePrefabPath = "Assets/GameCharacters/Milltina/Milltina_Base.prefab";
+                bool savedBase = false;
+                if (!diagnoseOnly)
+                {
+                    GameObject baseRoot = PrefabUtility.LoadPrefabContents(basePrefabPath);
+                    if (baseRoot == null)
+                        throw new InvalidOperationException("Failed to load " + basePrefabPath);
+                    try
+                    {
+                        var animBase = baseRoot.GetComponent<Animator>();
+                        Transform headBone = animBase != null ? animBase.GetBoneTransform(HumanBodyBones.Head) : null;
+                        Transform secRoot = baseRoot.transform.Find("SecondaryMotion_SpringBones");
+                        if (headBone == null || secRoot == null)
+                            throw new InvalidOperationException("Missing Head bone or SecondaryMotion_SpringBones on Milltina_Base.prefab.");
+
+                        Transform sideRootL = FindDescendantByName(headBone, "Front hair3_L.001");
+                        Transform sideRootR = FindDescendantByName(headBone, "Front hair3_R.001");
+                        Transform frontBangRoot = FindDescendantByName(headBone, "Front hair.001");
+                        if (sideRootL == null || sideRootR == null)
+                            throw new InvalidOperationException("Missing Front hair3_L.001 / Front hair3_R.001.");
+
+                        // Gather existing canonical hair collider groups already built on Milltina_Base.prefab
+                        string[] sideColNames =
+                        {
+                            "HairCollider_Head", "HairCollider_Neck", "HairCollider_Chest",
+                            "HairCollider_Spine", "HairCollider_Hips",
+                            "HairCollider_Shoulder_L", "HairCollider_Shoulder_R",
+                            "HairCollider_UpperArm_L", "HairCollider_UpperArm_R",
+                            "HairCollider_Breast_L", "HairCollider_Breast_R"
+                        };
+                        var sideCols = new List<VRMSpringBoneColliderGroup>(sideColNames.Length);
+                        VRMSpringBoneColliderGroup headCol = null;
+                        for (int ci = 0; ci < sideColNames.Length; ci++)
+                        {
+                            Transform ct = FindDescendantByName(baseRoot.transform, sideColNames[ci]);
+                            var cg = ct != null ? ct.GetComponent<VRMSpringBoneColliderGroup>() : null;
+                            if (cg != null)
+                            {
+                                sideCols.Add(cg);
+                                if (ci == 0) headCol = cg;
+                            }
+                        }
+
+                        VRMSpringBone bangsSb = null;
+                        VRMSpringBone defaultSideSb = null;
+                        foreach (var sb in secRoot.GetComponents<VRMSpringBone>())
+                        {
+                            if (sb == null) continue;
+                            if (string.Equals(sb.m_comment, "Hair_Front_Bangs", StringComparison.Ordinal)) bangsSb = sb;
+                            else if (string.Equals(sb.m_comment, "Hair_Default_Side", StringComparison.Ordinal)) defaultSideSb = sb;
+                        }
+
+                        if (bangsSb != null)
+                        {
+                            if (bangsSb.RootBones == null) bangsSb.RootBones = new List<Transform>();
+                            bangsSb.RootBones.RemoveAll(t => t == null || t == sideRootL || t == sideRootR);
+                            if (frontBangRoot != null && !bangsSb.RootBones.Contains(frontBangRoot))
+                                bangsSb.RootBones.Add(frontBangRoot);
+                            if (headCol != null)
+                                bangsSb.ColliderGroups = new[] { headCol };
+                            EditorUtility.SetDirty(bangsSb);
+                        }
+
+                        if (defaultSideSb == null)
+                            defaultSideSb = secRoot.gameObject.AddComponent<VRMSpringBone>();
+                        defaultSideSb.m_comment = "Hair_Default_Side";
+                        defaultSideSb.m_stiffnessForce = stiff;
+                        defaultSideSb.m_dragForce = drag;
+                        defaultSideSb.m_gravityPower = grav;
+                        defaultSideSb.m_gravityDir = new Vector3(0f, -1f, 0f);
+                        defaultSideSb.m_hitRadius = hitR;
+                        defaultSideSb.RootBones = new List<Transform> { sideRootL, sideRootR };
+                        defaultSideSb.ColliderGroups = sideCols.ToArray();
+                        EditorUtility.SetDirty(defaultSideSb);
+
+                        PrefabUtility.SaveAsPrefabAsset(baseRoot, basePrefabPath);
+                        savedBase = true;
+                    }
+                    finally
+                    {
+                        PrefabUtility.UnloadPrefabContents(baseRoot);
+                    }
+                    AssetDatabase.SaveAssets();
+                    AssetDatabase.Refresh();
+                }
+
+                // Measure Milltina_hair_side penetration across Cow0 / Cow100 / PlusXL and all 5 postures
+                EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+                GameObject charGo = GameObject.Find("Milltina_Playable");
+                if (charGo == null) throw new InvalidOperationException("Milltina_Playable not found.");
+
+                var anim = charGo.GetComponent<Animator>();
+                var softBody = charGo.GetComponent<SoftBodyBreastController>();
+                var handRig = charGo.GetComponent<SelfHandBreastRigController>();
+                var kneelCtrl = charGo.GetComponent<KneelUprightPartnerController>();
+                var kneel02Ctrl = charGo.GetComponent<Kneel02PartnerController>();
+                var seizaCtrl = charGo.GetComponent<SeizaSupinePartnerController>();
+                var allFoursCtrl = charGo.GetComponent<AllFoursUpperBodyPostureController>();
+                var supineCtrl = charGo.GetComponent<SupineStraddlePartnerController>();
+                var springDriver = charGo.GetComponent<VrmSpringBoneLateDriver>();
+                var neckCtrl = charGo.GetComponent<NeckLengthController>();
+                var gpz = charGo.GetComponent<GPZOpenXRContactBridge>();
+
+                SkinnedMeshRenderer sideSmr = FindDescendantByName(charGo.transform, "Milltina_hair_side")?.GetComponent<SkinnedMeshRenderer>();
+                SkinnedMeshRenderer bodySmr = FindDescendantByName(charGo.transform, "Milltina_body")?.GetComponent<SkinnedMeshRenderer>();
+
+                if (kneelCtrl != null) kneelCtrl.CacheReferences();
+                if (neckCtrl != null) neckCtrl.ApplyNeckLength();
+                if (springDriver != null) springDriver.StepDriver(1f / 60f, forceSetupIfUncaptured: true);
+
+                MilltinaNoBraBodyShape[] shapes =
+                {
+                    MilltinaNoBraBodyShape.NoBra_Big100_Cow0,
+                    MilltinaNoBraBodyShape.NoBra_Big100_Cow100,
+                    MilltinaNoBraBodyShape.NoBra_Big100_Cow100_PlusXL
+                };
+                string[] shapeNames = { "Cow0", "Cow100", "PlusXL" };
+                (int p, int m, string lbl)[] cases =
+                {
+                    (0, 0, "Kneel01-0"), (0, 5, "Kneel01-5"), (0, 6, "KneelB02-0"),
+                    (1, 0, "Lap03-0"), (1, 5, "Lap03-5"), (2, 0, "AllFours0"), (3, 0, "Supine0")
+                };
+
+                float dt = 1f / 30f;
+                float overallWorstPenMm = 0f;
+                string overallWorstCase = "-";
+                for (int si = 0; si < shapes.Length; si++)
+                {
+                    if (kneelCtrl != null) kneelCtrl.ForceClearKneelStates(true);
+                    if (kneel02Ctrl != null) kneel02Ctrl.ForceClearKneel02States(true);
+                    if (seizaCtrl != null) seizaCtrl.ForceClearSeizaStates(true);
+                    if (allFoursCtrl != null) allFoursCtrl.ForceClearAllFoursStates();
+                    if (supineCtrl != null) supineCtrl.ForceClearSupineStraddleStates(true);
+
+                    anim.Rebind();
+                    anim.Update(0f);
+                    if (neckCtrl != null) neckCtrl.ApplyNeckLength();
+                    if (softBody != null) softBody.SetBodyShape(shapes[si], reinitializeRest: true);
+                    if (handRig != null) { handRig.ResetTransitionLatches(); handRig.CalibrateSurfaceSockets(true); }
+                    if (gpz != null) { gpz.CalibrateCleavageSockets(true); gpz.CalibrateNippleSockets(true); }
+                    if (springDriver != null) springDriver.ResetHairSpringSnapshots();
+
+                    foreach (var hc in cases)
+                    {
+                        anim.SetInteger("PostureMode", hc.p);
+                        anim.SetInteger("MotionIndex", hc.m);
+                        float maxPen = 0f;
+                        int maxPv = 0;
+                        float minSigned = 999f;
+                        for (int f = 0; f < 45; f++)
+                        {
+                            anim.Update(dt);
+                            if (neckCtrl != null) neckCtrl.ApplyNeckLength();
+                            if (hc.p == 0 && hc.m <= 5 && kneelCtrl != null) kneelCtrl.StepPreSoftBody(dt);
+                            if (hc.p == 1 && hc.m <= 6 && seizaCtrl != null) seizaCtrl.StepPreSoftBody(dt);
+                            if (hc.p == 2 && allFoursCtrl != null) allFoursCtrl.StepAllFoursPartnerAndPlug();
+                            if (hc.p == 3 && supineCtrl != null) supineCtrl.StepPreSoftBody();
+                            if (handRig != null) handRig.StepHandFit(dt);
+                            if (springDriver != null) springDriver.StepDriver(dt);
+                            if (softBody != null) softBody.StepSoftBody(dt);
+                            if (hc.p == 0 && hc.m >= 6 && kneel02Ctrl != null) kneel02Ctrl.StepPostSoftBody();
+                            if (gpz != null) gpz.ApplyGPZContactsToRenderer();
+
+                            if (f != 40 || sideSmr == null || bodySmr == null) continue;
+                            var sm = new Mesh();
+                            var bm = new Mesh();
+                            try
+                            {
+                                sideSmr.BakeMesh(sm, true);
+                                bodySmr.BakeMesh(bm, true);
+                                var hv = sm.vertices;
+                                var bv = bm.vertices;
+                                var bn = bm.normals;
+                                var bWts = bodySmr.sharedMesh.boneWeights;
+                                var bBones = bodySmr.bones;
+                                var torsoIdx = new HashSet<int>();
+                                for (int bi = 0; bi < bBones.Length; bi++)
+                                    if (bBones[bi] != null && (bBones[bi].name.IndexOf("Breast", StringComparison.OrdinalIgnoreCase) >= 0 || bBones[bi].name.IndexOf("Chest", StringComparison.OrdinalIgnoreCase) >= 0))
+                                        torsoIdx.Add(bi);
+                                var tPts = new List<Vector3>(2048);
+                                var tNrms = new List<Vector3>(2048);
+                                for (int vi = 0; vi < bv.Length; vi++)
+                                {
+                                    var bw = bWts[vi];
+                                    float w = (torsoIdx.Contains(bw.boneIndex0) ? bw.weight0 : 0f)
+                                            + (torsoIdx.Contains(bw.boneIndex1) ? bw.weight1 : 0f)
+                                            + (torsoIdx.Contains(bw.boneIndex2) ? bw.weight2 : 0f)
+                                            + (torsoIdx.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                                    if (w < 0.25f) continue;
+                                    tPts.Add(bodySmr.transform.TransformPoint(bv[vi]));
+                                    tNrms.Add(bodySmr.transform.TransformDirection(bn[vi]).normalized);
+                                }
+                                var sWts = sideSmr.sharedMesh.boneWeights;
+                                var sBones = sideSmr.bones;
+                                int pv = 0;
+                                string worstSideBone = "-";
+                                float frameMaxPen = 0f;
+                                for (int vi = 0; vi < hv.Length; vi++)
+                                {
+                                    // Skip rigid scalp vertices weighted >=0.85 to Head (only measure dynamic side lock strands)
+                                    var sw = sWts[vi];
+                                    string b0 = (sBones != null && sw.boneIndex0 < sBones.Length && sBones[sw.boneIndex0] != null) ? sBones[sw.boneIndex0].name : "";
+                                    if (string.Equals(b0, "Head", StringComparison.OrdinalIgnoreCase) && sw.weight0 >= 0.85f)
+                                        continue;
+                                    Vector3 hp = sideSmr.transform.TransformPoint(hv[vi]);
+                                    float bestD2 = float.MaxValue;
+                                    int bestK = -1;
+                                    for (int k = 0; k < tPts.Count; k++)
+                                    {
+                                        float d2 = (hp - tPts[k]).sqrMagnitude;
+                                        if (d2 < bestD2) { bestD2 = d2; bestK = k; }
+                                    }
+                                    if (bestK >= 0 && bestD2 < 0.05f * 0.05f)
+                                    {
+                                        float sdMm = Vector3.Dot(hp - tPts[bestK], tNrms[bestK]) * 1000f;
+                                        if (sdMm < minSigned) minSigned = sdMm;
+                                        if (sdMm < -1.0f)
+                                        {
+                                            pv++;
+                                            if (-sdMm > frameMaxPen) { frameMaxPen = -sdMm; worstSideBone = b0; }
+                                            if (-sdMm > maxPen) maxPen = -sdMm;
+                                        }
+                                    }
+                                }
+                                if (pv > maxPv) maxPv = pv;
+                                if (frameMaxPen > 1.0f && f == 40)
+                                    Debug.Log($"DEF_SIDE_HAIR_DETAIL[{shapeNames[si]} {hc.lbl}]: worstBone={worstSideBone} penMm={frameMaxPen:F2}");
+                            }
+                            finally
+                            {
+                                UnityEngine.Object.DestroyImmediate(sm);
+                                UnityEngine.Object.DestroyImmediate(bm);
+                            }
+                        }
+                        if (maxPen > overallWorstPenMm)
+                        {
+                            overallWorstPenMm = maxPen;
+                            overallWorstCase = $"{shapeNames[si]}/{hc.lbl}";
+                        }
+                        Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                            "DEF_SIDE_HAIR_VERIFY[{0} {1}]: maxPenMm={2:F2}({3}v) minSignedMm={4:F2}",
+                            shapeNames[si], hc.lbl, maxPen, maxPv, minSigned));
+                    }
+                }
+
+                bool ok = overallWorstPenMm <= 1.5f;
+                string json = "{"
+                    + $"\"ok\":{(ok ? "true" : "false")},"
+                    + $"\"savedBase\":{(savedBase ? "true" : "false")},"
+                    + $"\"hitR\":{F3(hitR)},"
+                    + $"\"worstPenMm\":{F2(overallWorstPenMm)},"
+                    + $"\"worstCase\":\"{overallWorstCase}\""
+                    + "}";
+                Debug.Log("DEF_SIDE_HAIR_SUMMARY: " + json);
+                Debug.Log("RESULT_JSON:" + json);
+                if (!ok) EditorApplication.Exit(1);
+                EditorApplication.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("DEF_SIDE_HAIR_ERROR: " + ex);
+                EditorApplication.Exit(1);
+            }
+        }
+
         #endregion
     }
 }

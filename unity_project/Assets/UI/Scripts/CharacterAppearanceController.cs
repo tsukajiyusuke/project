@@ -386,6 +386,7 @@ namespace VRGame.UI
                 if (sp == null) continue;
                 string cmt = sp.m_comment ?? string.Empty;
                 if (string.Equals(cmt, "Hair_Front_Bangs", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(cmt, "Hair_Default_Side", StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(cmt, "Hair_TwinTails", StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(cmt, "Hair_TwinTail_Ribbons", StringComparison.OrdinalIgnoreCase))
                 {

@@ -28068,6 +28068,7 @@ GameObject:
   - component: {fileID: 525939152855931056}
   - component: {fileID: 3097065792053066675}
   - component: {fileID: 2684191572682252333}
+  - component: {fileID: 6967174760784219630}
   m_Layer: 0
   m_Name: SecondaryMotion_SpringBones
   m_TagString: Untagged
@@ -28156,8 +28157,6 @@ MonoBehaviour:
   m_center: {fileID: 0}
   RootBones:
   - {fileID: 345289891322290305}
-  - {fileID: 8010703033481730133}
-  - {fileID: 2054440990763641451}
   m_hitRadius: 0.008
   ColliderGroups:
   - {fileID: 5123878700952357600}
@@ -28272,6 +28271,42 @@ MonoBehaviour:
   m_hitRadius: 0.006
   ColliderGroups:
   - {fileID: 5123878700952357600}
+  m_updateType: 0
+--- !u!114 &6967174760784219630
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3903250577271823074}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 00ea06e1753e16f4ca870c39c067c86b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: VRM::VRM.VRMSpringBone
+  m_comment: Hair_Default_Side
+  m_gizmoColor: {r: 1, g: 0.92156863, b: 0.015686275, a: 1}
+  m_stiffnessForce: 1.15
+  m_gravityPower: 0.14
+  m_gravityDir: {x: 0, y: -1, z: 0}
+  m_dragForce: 0.5
+  m_center: {fileID: 0}
+  RootBones:
+  - {fileID: 8010703033481730133}
+  - {fileID: 2054440990763641451}
+  m_hitRadius: 0.016
+  ColliderGroups:
+  - {fileID: 5123878700952357600}
+  - {fileID: 8407211507911333223}
+  - {fileID: 8967484241509973091}
+  - {fileID: 8447717047417496912}
+  - {fileID: 6850736294535191409}
+  - {fileID: 304356139602153793}
+  - {fileID: 4312225808471282964}
+  - {fileID: 8121247552985276896}
+  - {fileID: 2839173550248897378}
+  - {fileID: 8008961715835376641}
+  - {fileID: 308569798692534854}
   m_updateType: 0
 --- !u!1 &3914452811531925393
 GameObject:

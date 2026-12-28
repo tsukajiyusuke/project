@@ -562,18 +562,54 @@ namespace VRGame.Editor.PipelineTools
 
                 // Re-tune Milltina DEFAULT front bangs onto forehead-fitted HairCollider_Head (matching Kiriha*_Front:
                 // stiffness=1.45, drag=0.44, gravity=0.04, hitRadius=0.008m) so default bangs NEVER bulge forward out
-                // from the forehead due to the oversized shared Head collider (0.105m + 0.018m = 12.3cm push-out).
-                foreach (VRMSpringBone defSb in secondaryRoot.GetComponents<VRMSpringBone>())
+                // from the forehead, while splitting long default side locks (Front hair3_L.001 / Front hair3_R.001)
+                // into dedicated Hair_Default_Side with chest/breast/shoulder/upper-arm colliders so their tips NEVER
+                // penetrate the chest or breasts across Cow0 / Cow100 / PlusXL!
                 {
-                    if (defSb != null && string.Equals(defSb.m_comment, "Hair_Front_Bangs", StringComparison.Ordinal))
+                    VRMSpringBone bangsSb = null;
+                    VRMSpringBone defaultSideSb = null;
+                    foreach (VRMSpringBone defSb in secondaryRoot.GetComponents<VRMSpringBone>())
                     {
-                        defSb.m_stiffnessForce = 1.45f;
-                        defSb.m_dragForce = 0.44f;
-                        defSb.m_gravityPower = 0.04f;
-                        defSb.m_hitRadius = 0.008f;
-                        defSb.ColliderGroups = FilterRestNonOverlappingColliders(
-                            defSb.RootBones, 0.008f, headOnlyCols, "Default_Hair_Front_Bangs");
-                        EditorUtility.SetDirty(defSb);
+                        if (defSb == null) continue;
+                        if (string.Equals(defSb.m_comment, "Hair_Front_Bangs", StringComparison.Ordinal))
+                            bangsSb = defSb;
+                        else if (string.Equals(defSb.m_comment, "Hair_Default_Side", StringComparison.Ordinal))
+                            defaultSideSb = defSb;
+                    }
+
+                    Transform sideRootL = FindDescendantByName(headBone, "Front hair3_L.001");
+                    Transform sideRootR = FindDescendantByName(headBone, "Front hair3_R.001");
+                    Transform frontBangRoot = FindDescendantByName(headBone, "Front hair.001");
+
+                    if (bangsSb != null)
+                    {
+                        if (bangsSb.RootBones == null) bangsSb.RootBones = new List<Transform>();
+                        bangsSb.RootBones.RemoveAll(t => t == null || t == sideRootL || t == sideRootR);
+                        if (frontBangRoot != null && !bangsSb.RootBones.Contains(frontBangRoot))
+                            bangsSb.RootBones.Add(frontBangRoot);
+                        bangsSb.m_stiffnessForce = 1.45f;
+                        bangsSb.m_dragForce = 0.44f;
+                        bangsSb.m_gravityPower = 0.04f;
+                        bangsSb.m_hitRadius = 0.008f;
+                        bangsSb.ColliderGroups = FilterRestNonOverlappingColliders(
+                            bangsSb.RootBones, 0.008f, headOnlyCols, "Default_Hair_Front_Bangs");
+                        EditorUtility.SetDirty(bangsSb);
+                    }
+
+                    if (sideRootL != null && sideRootR != null)
+                    {
+                        if (defaultSideSb == null)
+                            defaultSideSb = secondaryRoot.gameObject.AddComponent<VRMSpringBone>();
+                        defaultSideSb.m_comment = "Hair_Default_Side";
+                        defaultSideSb.m_stiffnessForce = 1.15f;
+                        defaultSideSb.m_dragForce = 0.50f;
+                        defaultSideSb.m_gravityPower = 0.14f;
+                        defaultSideSb.m_gravityDir = new Vector3(0f, -1f, 0f);
+                        defaultSideSb.m_hitRadius = 0.016f;
+                        defaultSideSb.RootBones = new List<Transform> { sideRootL, sideRootR };
+                        defaultSideSb.ColliderGroups = FilterRestNonOverlappingColliders(
+                            defaultSideSb.RootBones, 0.016f, sideHairCols, "Hair_Default_Side");
+                        EditorUtility.SetDirty(defaultSideSb);
                     }
                 }
 

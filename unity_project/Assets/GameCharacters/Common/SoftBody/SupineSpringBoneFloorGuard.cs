@@ -139,6 +139,7 @@ namespace VRGame.SoftBody
 
                 string cmt = sp.m_comment ?? string.Empty;
                 bool isDefaultFrontBangs = string.Equals(cmt, "Hair_Front_Bangs", System.StringComparison.Ordinal);
+                bool isDefaultSide = string.Equals(cmt, "Hair_Default_Side", System.StringComparison.Ordinal);
                 bool isDefaultTwinTails = string.Equals(cmt, "Hair_TwinTails", System.StringComparison.Ordinal);
                 bool isDefaultTwinTailRibbons = string.Equals(cmt, "Hair_TwinTail_Ribbons", System.StringComparison.Ordinal);
                 bool isDefaultRibbons = string.Equals(cmt, "CowEars_Ribbons_And_CowTail", System.StringComparison.Ordinal);
@@ -210,6 +211,36 @@ namespace VRGame.SoftBody
                         sideSp.Setup(force: true);
                         handle.TempDefaultSideSpring = sideSp;
                     }
+                    continue;
+                }
+
+                if (isDefaultSide)
+                {
+                    // Keep Head + Neck + Shoulder + Chest + Breast_L/R + Floor colliders on Hair_Default_Side in Supine
+                    // (excluding UpperArm/LowerArm so overhead arms never fling it), and drape tips slightly pillow-ward
+                    // so Front hair3_L/R.003..004 rest cleanly beside the shoulders/breasts with 0mm torso penetration!
+                    var defSideCols = FilterHeadAndFloorOnly(list, cgFloor);
+                    for (int i = 0; i < list.Count; i++)
+                    {
+                        var cg = list[i];
+                        if (cg == null) continue;
+                        string gn = cg.gameObject.name;
+                        if (gn.IndexOf("HairCollider_Neck", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            gn.IndexOf("HairCollider_Shoulder", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            gn.IndexOf("HairCollider_Chest", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            gn.IndexOf("HairCollider_Breast", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            if (!defSideCols.Contains(cg))
+                                defSideCols.Add(cg);
+                        }
+                    }
+                    sp.ColliderGroups = defSideCols.ToArray();
+                    sp.m_stiffnessForce = 0.80f;
+                    sp.m_dragForce = 0.78f;
+                    sp.m_gravityPower = 0.26f;
+                    sp.m_gravityDir = supineBackGravityDir;
+                    sp.m_hitRadius = 0.022f;
+                    if (sp.isActiveAndEnabled) sp.Setup(force: true);
                     continue;
                 }
 
