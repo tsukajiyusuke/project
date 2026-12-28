@@ -4788,20 +4788,25 @@ namespace VRGame.Editor.PipelineTools
                 Vector3 lFwdLocal = lFt != null ? lFt.InverseTransformDirection(Vector3.forward).normalized : Vector3.forward;
                 Vector3 lRightLocal = lFt != null ? lFt.InverseTransformDirection(Vector3.right).normalized : Vector3.right;
                 Vector3 lShinFrontLocal = lLL != null ? lLL.InverseTransformDirection(Vector3.forward).normalized : Vector3.forward;
+                Vector3 rSoleLocal = rFt != null ? rFt.InverseTransformDirection(Vector3.down).normalized : Vector3.down;
+                Vector3 rRightLocal = rFt != null ? rFt.InverseTransformDirection(Vector3.right).normalized : Vector3.right;
 
                 if (kneelCtrl != null) kneelCtrl.CacheReferences();
+                if (seizaCtrl != null) seizaCtrl.CacheReferences();
                 if (neckCtrl != null) neckCtrl.ApplyNeckLength();
                 if (springDriver != null) springDriver.StepDriver(1f / 60f, forceSetupIfUncaptured: true);
 
                 float dt = 1f / 30f;
                 var allFoursCtrl = charGo.GetComponent<AllFoursUpperBodyPostureController>();
+                bool footOnly = string.Equals(GetArg("-footOnly", "false"), "true", StringComparison.OrdinalIgnoreCase);
                 (int p, int m, string lbl)[] footCases =
                 {
-                    (0, 0, "Kneel01-0"), (0, 2, "Kneel01-2"), (0, 5, "Kneel01-5"),
-                    (0, 6, "KneelB02-0"), (0, 7, "KneelB02-1"),
-                    (1, 0, "Lap03-0"), (1, 5, "Lap03-5"), (1, 7, "Lap03-7"),
-                    (2, 0, "AllFours0"), (3, 0, "Supine0")
+                    (0, 0, "Kneel01-0"),
+                    (1, 0, "Lap03-0"), (1, 1, "Lap03-1"), (1, 2, "Lap03-2"),
+                    (1, 3, "Lap03-3"), (1, 4, "Lap03-4"), (1, 5, "Lap03-5"), (1, 6, "Lap03-6"),
+                    (1, 7, "Lap03-7"), (2, 0, "AllFours0"), (3, 0, "Supine0")
                 };
+                bool lapFeetAllOk = true;
                 foreach (var fc in footCases)
                 {
                     anim.SetInteger("PostureMode", fc.p);
@@ -4825,12 +4830,36 @@ namespace VRGame.Editor.PipelineTools
                     Vector3 lSoleW = lFt.TransformDirection(lSoleLocal).normalized;
                     Vector3 lToeW = lTo != null ? (lTo.position - lFt.position).normalized : lFt.TransformDirection(lFwdLocal).normalized;
                     Vector3 lRightW = lFt.TransformDirection(lRightLocal).normalized;
-                    float ankleTwistDeg = Vector3.SignedAngle(lLL.TransformDirection(lRightLocal), lRightW, lShinDir);
+                    float lTwistDeg = Vector3.SignedAngle(lLL.TransformDirection(lRightLocal), lRightW, lShinDir);
+
+                    Vector3 rShinDir = (rFt.position - rLL.position).normalized;
+                    Vector3 rSoleW = rFt.TransformDirection(rSoleLocal).normalized;
+                    Vector3 rRightW = rFt.TransformDirection(rRightLocal).normalized;
+                    float rTwistDeg = Vector3.SignedAngle(rLL.TransformDirection(rRightLocal), rRightW, rShinDir);
+
+                    float toeMinY = Mathf.Min(
+                        lTo != null ? lTo.position.y : lFt.position.y,
+                        rTo != null ? rTo.position.y : rFt.position.y);
+
+                    if (fc.p == 1 && fc.m <= 6)
+                    {
+                        if (Mathf.Abs(lTwistDeg) > 10f || Mathf.Abs(rTwistDeg) > 10f || lSoleW.z > -0.25f || rSoleW.z > -0.25f || lSoleW.y < 0.35f || rSoleW.y < 0.35f)
+                            lapFeetAllOk = false;
+                    }
                     Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                        "FOOT_ALL_DIAG[{0}]: shinDir=({1:F2},{2:F2},{3:F2}) shinFwd=({4:F2},{5:F2},{6:F2}) toeDir=({7:F2},{8:F2},{9:F2}) soleW=({10:F2},{11:F2},{12:F2}) rightW=({13:F2},{14:F2},{15:F2}) twistDeg={16:F1} ftLoc={17}",
-                        fc.lbl, lShinDir.x, lShinDir.y, lShinDir.z, lShinFwd.x, lShinFwd.y, lShinFwd.z,
-                        lToeW.x, lToeW.y, lToeW.z, lSoleW.x, lSoleW.y, lSoleW.z, lRightW.x, lRightW.y, lRightW.z,
-                        ankleTwistDeg, lFt.localEulerAngles.ToString("F1")));
+                        "FOOT_ALL_DIAG[{0}]: LShin=({1:F2},{2:F2},{3:F2}) LToe=({4:F2},{5:F2},{6:F2}) LSole=({7:F2},{8:F2},{9:F2}) LTwist={10:F1}deg RSole=({11:F2},{12:F2},{13:F2}) RTwist={14:F1}deg toeMinY={15:F3}",
+                        fc.lbl, lShinDir.x, lShinDir.y, lShinDir.z,
+                        lToeW.x, lToeW.y, lToeW.z,
+                        lSoleW.x, lSoleW.y, lSoleW.z, lTwistDeg,
+                        rSoleW.x, rSoleW.y, rSoleW.z, rTwistDeg, toeMinY));
+                }
+
+                if (footOnly)
+                {
+                    Debug.Log($"RESULT_JSON:{{\"ok\":{(lapFeetAllOk ? "true" : "false")},\"lapFeetAllOk\":{(lapFeetAllOk ? "true" : "false")}}}");
+                    if (!lapFeetAllOk) EditorApplication.Exit(1);
+                    EditorApplication.Exit(0);
+                    return;
                 }
 
                 // --- 3) Check Milltina_hair_side penetration against ENTIRE Milltina_body (Chest+Breasts!) across ALL postures on PlusXL ---

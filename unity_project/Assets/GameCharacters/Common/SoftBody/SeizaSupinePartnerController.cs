@@ -199,9 +199,22 @@ namespace VRGame.SoftBody
         private Transform _upperChestT;
         private Transform _neckT;
         private Transform _headT;
+        private Transform _lLowerLegT;
+        private Transform _rLowerLegT;
+        private Transform _lFootT;
+        private Transform _rFootT;
+        private Transform _lToesT;
+        private Transform _rToesT;
         private Quaternion _restChestRotLocal = Quaternion.identity;
         private Quaternion _restNeckRotLocal = Quaternion.identity;
         private Quaternion _restHeadRotLocal = Quaternion.identity;
+        private Vector3 _shinFrontLocalL = Vector3.forward;
+        private Vector3 _shinFrontLocalR = Vector3.forward;
+        private Quaternion _invRestFootL = Quaternion.identity;
+        private Quaternion _invRestFootR = Quaternion.identity;
+        private Quaternion _restLocalToesL = Quaternion.identity;
+        private Quaternion _restLocalToesR = Quaternion.identity;
+        private bool _footRestCached;
         private bool _bonesCached;
 
         private void Awake()
@@ -328,12 +341,59 @@ namespace VRGame.SoftBody
                 _upperChestT = animator.GetBoneTransform(HumanBodyBones.UpperChest);
                 _neckT = animator.GetBoneTransform(HumanBodyBones.Neck);
                 _headT = animator.GetBoneTransform(HumanBodyBones.Head);
+                _lLowerLegT = animator.GetBoneTransform(HumanBodyBones.LeftLowerLeg);
+                _rLowerLegT = animator.GetBoneTransform(HumanBodyBones.RightLowerLeg);
+                _lFootT = animator.GetBoneTransform(HumanBodyBones.LeftFoot);
+                _rFootT = animator.GetBoneTransform(HumanBodyBones.RightFoot);
+                _lToesT = animator.GetBoneTransform(HumanBodyBones.LeftToes);
+                _rToesT = animator.GetBoneTransform(HumanBodyBones.RightToes);
                 Quaternion invRootR = Quaternion.Inverse(transform.rotation);
                 if (_chestT != null) _restChestRotLocal = invRootR * _chestT.rotation;
                 if (_neckT != null) _restNeckRotLocal = invRootR * _neckT.rotation;
                 if (_headT != null) _restHeadRotLocal = invRootR * _headT.rotation;
+                CacheFootRestPoseIfUpright();
                 _bonesCached = _chestT != null;
             }
+            else if (animator != null && animator.isHuman && !_footRestCached)
+            {
+                CacheFootRestPoseIfUpright();
+            }
+        }
+
+        private void CacheFootRestPoseIfUpright()
+        {
+            if (_lLowerLegT == null || _lFootT == null || _rLowerLegT == null || _rFootT == null)
+                return;
+
+            Vector3 llDownL = (_lFootT.position - _lLowerLegT.position).normalized;
+            Vector3 llDownR = (_rFootT.position - _rLowerLegT.position).normalized;
+            Vector3 footFwdL = _lToesT != null ? (_lToesT.position - _lFootT.position).normalized : transform.forward;
+            Vector3 footFwdR = _rToesT != null ? (_rToesT.position - _rFootT.position).normalized : transform.forward;
+
+            // Only capture rest axis inverses when character is in upright bind/T-pose (never from an already-twisted clip!)
+            if (Vector3.Dot(llDownL, -transform.up) < 0.7f || Vector3.Dot(footFwdL, transform.forward) < 0.2f)
+                return;
+
+            Vector3 shinFwdW_L = Vector3.Cross(llDownL, transform.right);
+            Vector3 shinFwdW_R = Vector3.Cross(llDownR, transform.right);
+            if (shinFwdW_L.sqrMagnitude < 1e-6f) shinFwdW_L = transform.forward;
+            if (shinFwdW_R.sqrMagnitude < 1e-6f) shinFwdW_R = transform.forward;
+
+            _shinFrontLocalL = _lLowerLegT.InverseTransformDirection(shinFwdW_L.normalized).normalized;
+            _shinFrontLocalR = _rLowerLegT.InverseTransformDirection(shinFwdW_R.normalized).normalized;
+            _invRestFootL = ComputeAxisInverse(_lFootT.rotation, footFwdL, Vector3.Cross(footFwdL, transform.right));
+            _invRestFootR = ComputeAxisInverse(_rFootT.rotation, footFwdR, Vector3.Cross(footFwdR, transform.right));
+            if (_lToesT != null) _restLocalToesL = Quaternion.Inverse(_lFootT.rotation) * _lToesT.rotation;
+            if (_rToesT != null) _restLocalToesR = Quaternion.Inverse(_rFootT.rotation) * _rToesT.rotation;
+            _footRestCached = true;
+        }
+
+        private static Quaternion ComputeAxisInverse(Quaternion boneRotW, Vector3 fwd, Vector3 up)
+        {
+            if (fwd.sqrMagnitude < 1e-6f) fwd = Vector3.forward;
+            if (up.sqrMagnitude < 1e-6f) up = Vector3.up;
+            Quaternion refRot = Quaternion.LookRotation(fwd.normalized, up.normalized);
+            return Quaternion.Inverse(refRot) * boneRotW;
         }
 
         public int DetectVariantIndex()
@@ -826,6 +886,53 @@ namespace VRGame.SoftBody
 
             // 6. Aim Milltina's Neck + Head smoothly toward the active camera (or supine partner eyes)
             ApplyLapHeadGaze(baselineOriginW, baselineRotW);
+
+            // 7. Untwist W-sit ankles (M1..M7): align feet naturally plantarflexed along the live shins
+            //    with instep facing the floor and soles facing up/back (eliminates -86deg baked ankle twist & sole-to-camera flip).
+            ApplyLapAnkleUntwist(baselineRotW);
+        }
+
+        private void ApplyLapAnkleUntwist(Quaternion baselineRotW)
+        {
+            if (!_footRestCached) return;
+            Vector3 upW = baselineRotW * Vector3.up;
+            ApplySingleUntwistedFoot(_lLowerLegT, _lFootT, _lToesT, _shinFrontLocalL, _invRestFootL, _restLocalToesL, upW);
+            ApplySingleUntwistedFoot(_rLowerLegT, _rFootT, _rToesT, _shinFrontLocalR, _invRestFootR, _restLocalToesR, upW);
+        }
+
+        private static void ApplySingleUntwistedFoot(
+            Transform lowerLegT,
+            Transform footT,
+            Transform toesT,
+            Vector3 shinFrontLocal,
+            Quaternion invRestFoot,
+            Quaternion restLocalToes,
+            Vector3 upW)
+        {
+            if (lowerLegT == null || footT == null) return;
+
+            Vector3 shinDir = footT.position - lowerLegT.position;
+            if (shinDir.sqrMagnitude < 1e-6f) return;
+            shinDir.Normalize();
+
+            Vector3 shinFwd = lowerLegT.TransformDirection(shinFrontLocal);
+            Vector3 instepDir = Vector3.ProjectOnPlane(shinFwd, shinDir);
+            if (instepDir.sqrMagnitude < 1e-6f) instepDir = -upW;
+            else instepDir.Normalize();
+
+            // Trail toes naturally along shinDir (clamped near floor plane so toes never poke downward through floor)
+            Vector3 fFwd = shinDir;
+            float fFwdY = Vector3.Dot(fFwd, upW);
+            if (fFwdY < -0.06f)
+                fFwd = (fFwd + upW * (-0.06f - fFwdY)).normalized;
+
+            Vector3 fUp = Vector3.ProjectOnPlane(instepDir, fFwd);
+            if (fUp.sqrMagnitude < 1e-6f) fUp = -upW;
+            else fUp.Normalize();
+
+            footT.rotation = Quaternion.LookRotation(fFwd, fUp) * invRestFoot;
+            if (toesT != null)
+                toesT.rotation = footT.rotation * restLocalToes;
         }
 
         private void ApplyLapHeadGaze(Vector3 baselineOriginW, Quaternion baselineRotW)
