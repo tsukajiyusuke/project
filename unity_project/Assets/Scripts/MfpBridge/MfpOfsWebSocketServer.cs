@@ -576,6 +576,8 @@ namespace VRProject.MfpBridge
                 _activeDurationSec = safeTotalDur;
                 _activeAxesJson.Clear();
                 _activeAxesKeyframes.Clear();
+                _activeNormalizedL0Cycle.Clear();
+                _activeNormalizedL0CycleDurSec = 0.0;
 
                 var changedAxes = new List<MfpAxis>(MfpAxisUtility.AxisCount);
                 for (int i = 0; i < MfpAxisUtility.AllAxes.Length; i++)
@@ -673,6 +675,8 @@ namespace VRProject.MfpBridge
                 _activeDurationSec = safeRamp + 2.0;
                 _activeAxesJson.Clear();
                 _activeAxesKeyframes.Clear();
+                _activeNormalizedL0Cycle.Clear();
+                _activeNormalizedL0CycleDurSec = 0.0;
                 ResetConstantHoldTrackingLocked();
 
                 for (int i = 0; i < MfpAxisUtility.AllAxes.Length; i++)

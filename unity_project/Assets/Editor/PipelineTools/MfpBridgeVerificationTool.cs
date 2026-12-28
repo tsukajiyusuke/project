@@ -549,9 +549,38 @@ namespace VRGame.Editor.PipelineTools
                         float rateHz = sentTriggers / 1.20f;
                         // Verify look-ahead sampled ahead of tNow=0.045s (at tTarget=0.105s, sine > 0.50 -> mapped > 0.54)
                         bool lookAheadAheadOfNowOk = cmds.Count > 0 && cmds[0].Position > 0.54f;
-                        UnityEngine.Debug.Log($"INTIFACE_VERIFY_DIAG: triggers={sentTriggers} cmds={cmds.Count} rateHz={rateHz:F2} minPos={minPos:F3} maxPos={maxPos:F3} firstPos={(cmds.Count > 0 ? cmds[0].Position : -1f):F3} allIdx0Dur60={allIdx0AndDur60}");
+                        // Verify strictly Index 0 ONLY (never Index >= 1 even when mock device exposes 3 linear actuators!)
+                        bool indexZeroOnlyOk = !mockIntiface.SawNonZeroActuatorIndex;
+                        UnityEngine.Debug.Log($"INTIFACE_VERIFY_DIAG: triggers={sentTriggers} cmds={cmds.Count} rateHz={rateHz:F2} minPos={minPos:F3} maxPos={maxPos:F3} firstPos={(cmds.Count > 0 ? cmds[0].Position : -1f):F3} allIdx0Dur60={allIdx0AndDur60} idxZeroOnly={indexZeroOnlyOk}");
+
+                        // Verify multi-axis pack (AllFours M2: L0 is strictly 0..50 while R1 sweeps 0..100!) sends ONLY L0 (<= 0.505)!
+                        bool l0AxisIsolationOk = true;
+                        EncryptedFunscriptPack af2IsoPack = AssetDatabase.LoadAssetAtPath<EncryptedFunscriptPack>("Assets/Data/MfpFunscripts/PZ1_AllFours_002_Twist_FunscriptPack.asset");
+                        if (af2IsoPack != null && af2IsoPack.HasAnyValidAxis)
+                        {
+                            wsServer.SetActivePack(af2IsoPack);
+                            bridge.SetIntifaceRange(0.0f, 1.0f);
+                            int beforeIsoCount = mockIntiface.SnapshotLinearCommands().Count;
+                            for (int k = 0; k < 20; k++)
+                            {
+                                bridge.StepIntifaceDirectForTest(0.06f, k * 0.06, af2IsoPack.DurationSec, effectiveSpeed: 1.0, isPlaying: true, stateJustChanged: false);
+                                Thread.Sleep(10);
+                            }
+                            Thread.Sleep(60);
+                            var allAfterIso = mockIntiface.SnapshotLinearCommands();
+                            float isoMaxPos = 0f;
+                            for (int c = beforeIsoCount; c < allAfterIso.Count; c++)
+                                if (allAfterIso[c].Position > isoMaxPos) isoMaxPos = allAfterIso[c].Position;
+                            l0AxisIsolationOk = (allAfterIso.Count > beforeIsoCount) && isoMaxPos <= 0.505f;
+                            // Restore dummyPack & [0.20..0.80] range for subsequent tests
+                            wsServer.SetActivePack(dummyPack);
+                            bridge.SetIntifaceRange(0.20f, 0.80f);
+                        }
+
                         intifaceRateRangeLookAheadOk =
                             allIdx0AndDur60 &&
+                            indexZeroOnlyOk &&
+                            l0AxisIsolationOk &&
                             lookAheadAheadOfNowOk &&
                             rateHz >= 15.0f && rateHz <= 20.0f &&
                             minPos >= 0.199f && maxPos <= 0.801f &&
@@ -954,6 +983,7 @@ namespace VRGame.Editor.PipelineTools
             public volatile bool SawRequestServerInfoV3;
             public volatile bool SawRequestDeviceList;
             public volatile bool SawStartScanning;
+            public volatile bool SawNonZeroActuatorIndex;
 
             public void Start()
             {
@@ -1060,10 +1090,12 @@ namespace VRGame.Editor.PipelineTools
                     if (text.Contains("\"RequestDeviceList\""))
                     {
                         SawRequestDeviceList = true;
+                        // Expose BOTH a vibrate-only device (idx 1) AND a 3-actuator linear device (idx 0: simulating OSR2/SR6)
+                        // to prove IntifaceButtplugClient ignores vibrate-only AND drives strictly Index 0 (L0) ONLY!
                         const string devList =
                             "[{\"DeviceList\":{\"Id\":2,\"Devices\":[" +
                             "{\"DeviceName\":\"MockVibeOnly\",\"DeviceIndex\":1,\"DeviceMessages\":{\"ScalarCmd\":[{\"StepCount\":20,\"ActuatorType\":\"Vibrate\"}]}}," +
-                            "{\"DeviceName\":\"MockTheHandy\",\"DeviceIndex\":0,\"DeviceMessages\":{\"LinearCmd\":[{\"StepCount\":100,\"ActuatorType\":\"Position\"}]}}" +
+                            "{\"DeviceName\":\"MockMultiAxisLinear\",\"DeviceIndex\":0,\"DeviceMessages\":{\"LinearCmd\":[{\"StepCount\":100,\"ActuatorType\":\"Position\"},{\"StepCount\":100,\"ActuatorType\":\"Position\"},{\"StepCount\":100,\"ActuatorType\":\"Position\"}]}}" +
                             "]}}]";
                         WriteServerWsTextFrame(stream, devList);
                     }
@@ -1081,6 +1113,8 @@ namespace VRGame.Editor.PipelineTools
 
             private void ParseAndRecordLinearCmd(string json)
             {
+                if (json.Contains("\"Index\":1") || json.Contains("\"Index\":2") || json.Contains("\"Index\":3"))
+                    SawNonZeroActuatorIndex = true;
                 int devIdx = ExtractIntAfter(json, "\"DeviceIndex\":", -1);
                 int durMs = ExtractIntAfter(json, "\"Duration\":", -1);
                 float pos = ExtractFloatAfter(json, "\"Position\":", -1f);

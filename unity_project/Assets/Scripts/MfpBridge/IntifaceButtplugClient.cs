@@ -46,6 +46,8 @@ namespace VRProject.MfpBridge
         [Range(1.0f, 15.0f)]
         [SerializeField] private float reconnectIntervalSec = 3.5f;
         [SerializeField] private bool autoConnectOnEnable = true;
+        [Tooltip("Strictly drive only primary stroke actuator Index 0 (L0). Prevents multi-axis devices in Intiface Central from mixing L0 into secondary axes (Index >= 1).")]
+        [SerializeField] private bool singleAxisL0Only = true;
         [SerializeField] private bool verboseLogging = false;
 
         private readonly object _lifecycleLock = new object();
@@ -425,7 +427,8 @@ namespace VRProject.MfpBridge
                     devices = new List<LinearDeviceInfo>(_linearDevices.Values);
                 }
 
-                // Build single array-wrapped Buttplug v3 batch containing LinearCmd for each tracked linear device
+                // Build single array-wrapped Buttplug v3 batch containing LinearCmd for each tracked linear device.
+                // Strictly target Index 0 (L0 stroke axis) ONLY so multi-actuator devices never move secondary axes!
                 sb.Length = 0;
                 sb.Append('[');
                 for (int i = 0; i < devices.Count; i++)
@@ -438,7 +441,8 @@ namespace VRProject.MfpBridge
                     sb.Append(",\"DeviceIndex\":");
                     sb.Append(dev.DeviceIndex);
                     sb.Append(",\"Vectors\":[");
-                    for (int a = 0; a < dev.ActuatorCount; a++)
+                    int targetCount = singleAxisL0Only ? 1 : dev.ActuatorCount;
+                    for (int a = 0; a < targetCount; a++)
                     {
                         if (a > 0) sb.Append(',');
                         sb.Append("{\"Index\":");
