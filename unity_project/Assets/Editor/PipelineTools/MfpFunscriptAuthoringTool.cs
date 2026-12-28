@@ -252,11 +252,12 @@ namespace VRGame.Editor.PipelineTools
                 },
 
                 // --- 膝立ち B (Scene 1: Scene_Kneel_NSeries, M1..M2) ---
+                // Uses real 3D plugAlong (Kneel02PartnerController 51.8mm plug thrust; InvertSignal=true so pulled-out=0%, deepest=100%)
                 new PackAuthoringSpec
                 {
                     SceneIndex = 1, MotionSlot = 0,
                     OutputFileName = "PZ1_Kneel_007_Socket_RightBreastGrab_FunscriptPack.asset",
-                    SignalSource = "breastDiffZ", InvertSignal = true, KeyframeMode = "extrema",
+                    SignalSource = "plugAlong", InvertSignal = true, KeyframeMode = "extrema",
                     Axes = new List<AxisRangeSpec>
                     {
                         new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 0f, PeakPos = 100f },
@@ -267,7 +268,7 @@ namespace VRGame.Editor.PipelineTools
                 {
                     SceneIndex = 1, MotionSlot = 1,
                     OutputFileName = "PZ1_Kneel_008_Socket_LeftBreastGrab_FunscriptPack.asset",
-                    SignalSource = "breastDiffZ", InvertSignal = false, KeyframeMode = "extrema",
+                    SignalSource = "plugAlong", InvertSignal = true, KeyframeMode = "extrema",
                     Axes = new List<AxisRangeSpec>
                     {
                         new AxisRangeSpec { Axis = MfpAxis.L0, StartPos = 0f, PeakPos = 100f },
