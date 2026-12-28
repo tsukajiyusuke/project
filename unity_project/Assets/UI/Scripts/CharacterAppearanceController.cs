@@ -184,6 +184,7 @@ namespace VRGame.UI
         private Kneel02PartnerController _kneel02Ctrl;
         private AllFoursUpperBodyPostureController _allFoursCtrl;
         private SupineStraddlePartnerController _supineCtrl;
+        private NeckLengthController _neckLength;
         private VrmSpringBoneLateDriver _springDriver;
         private VRMSpringBone[] _springBones = Array.Empty<VRMSpringBone>();
 
@@ -319,6 +320,7 @@ namespace VRGame.UI
             _kneel02Ctrl = null;
             _allFoursCtrl = null;
             _supineCtrl = null;
+            _neckLength = null;
             _springDriver = null;
             _springBones = Array.Empty<VRMSpringBone>();
             _bodySmr = null;
@@ -374,6 +376,7 @@ namespace VRGame.UI
             _kneel02Ctrl = _targetCharacterRoot.GetComponentInChildren<Kneel02PartnerController>(true);
             _allFoursCtrl = _targetCharacterRoot.GetComponentInChildren<AllFoursUpperBodyPostureController>(true);
             _supineCtrl = _targetCharacterRoot.GetComponentInChildren<SupineStraddlePartnerController>(true);
+            _neckLength = _targetCharacterRoot.GetComponentInChildren<NeckLengthController>(true);
             _springDriver = _targetCharacterRoot.GetComponentInChildren<VrmSpringBoneLateDriver>(true);
             _springBones = _targetCharacterRoot.GetComponentsInChildren<VRMSpringBone>(true);
 
@@ -1392,6 +1395,8 @@ namespace VRGame.UI
                     _animator.Rebind();
                     _animator.Update(0f);
                 }
+                if (_neckLength != null && _neckLength.isActiveAndEnabled)
+                    _neckLength.ApplyNeckLength();
 
                 // 3) Apply exact target body shape (including PlusXL 1.40x1.20x1.40 breast bone scale & droop!) in pure T-pose
                 if (_softBody != null)

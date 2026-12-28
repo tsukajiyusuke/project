@@ -192,6 +192,20 @@ namespace VRGame.Editor.PipelineTools
                             EditorUtility.SetDirty(baseBreath);
                             baseDirty = true;
                         }
+                        var baseNeck = baseRoot.GetComponent<NeckLengthController>();
+                        if (baseNeck == null)
+                        {
+                            baseNeck = baseRoot.AddComponent<NeckLengthController>();
+                            baseDirty = true;
+                        }
+                        if (!baseNeck.HasCanonicalHeadLocalPosition ||
+                            Mathf.Abs(baseNeck.neckLengthScale - NeckLengthController.DefaultNeckLengthScale) > 1e-4f)
+                        {
+                            baseNeck.CaptureCanonicalFromAvatarOrTransform();
+                            baseNeck.neckLengthScale = NeckLengthController.DefaultNeckLengthScale;
+                            EditorUtility.SetDirty(baseNeck);
+                            baseDirty = true;
+                        }
                         if (baseDirty)
                             PrefabUtility.SaveAsPrefabAsset(baseRoot, basePrefabPath);
                     }
@@ -278,6 +292,13 @@ namespace VRGame.Editor.PipelineTools
             // 6a. 0-BPM-Only Idle Shoulder Breathing [12500] (runs AFTER VrmSpringBoneLateDriver [11800], SoftBody [12000] & Kneel02 [12450])
             if (characterGo.GetComponent<IdleBreathingController>() == null)
                 characterGo.AddComponent<IdleBreathingController>();
+
+            // 6a2. Non-destructive Runtime Neck Length Controller [11350] (runs AFTER Animator, BEFORE Partner/SpringBone/SoftBody)
+            var charNeck = characterGo.GetComponent<NeckLengthController>();
+            if (charNeck == null)
+                charNeck = characterGo.AddComponent<NeckLengthController>();
+            if (!charNeck.HasCanonicalHeadLocalPosition)
+                charNeck.CaptureCanonicalFromAvatarOrTransform();
 
             // 6b. Smooth Post-IK Motion Transition Pose Blender on Milltina (silky S-curve same-scene transitions!)
             var poseBlender = characterGo.GetComponent<MotionTransitionPoseBlender>();
@@ -4480,6 +4501,222 @@ namespace VRGame.Editor.PipelineTools
             catch (Exception ex)
             {
                 Debug.LogError("MAP_V02_ERROR: " + ex);
+                EditorApplication.Exit(1);
+            }
+        }
+
+        /// <summary>
+        /// Surgical wiring & numeric diagnostic for NeckLengthController (Method 1: Head.localPosition scaling).
+        /// Touches ONLY Milltina_Base.prefab (all 3 body variants & MilltinaPlayableScene inherit cleanly without re-grafting).
+        /// CLI args:
+        ///   -diagnoseOnly true|false (default false)
+        ///   -neckLengthScale 0.90    (default NeckLengthController.DefaultNeckLengthScale)
+        ///   -scenePath Assets/Scenes/MilltinaPlayableScene.unity
+        /// </summary>
+        public static void ConfigureAndDiagnoseNeckLengthBatch()
+        {
+            try
+            {
+                bool diagnoseOnly = string.Equals(GetArg("-diagnoseOnly", "false"), "true", StringComparison.OrdinalIgnoreCase);
+                float targetScale = Mathf.Clamp(
+                    ParseFloatArg("-neckLengthScale", NeckLengthController.DefaultNeckLengthScale),
+                    NeckLengthController.MinNeckLengthScale,
+                    NeckLengthController.MaxNeckLengthScale);
+                string scenePath = GetArg("-scenePath", DefaultPlayableScenePath);
+
+                const string basePrefabPath = "Assets/GameCharacters/Milltina/Milltina_Base.prefab";
+                string[] variantPaths =
+                {
+                    "Assets/GameCharacters/Milltina/Milltina_NoBra_Big100_Cow0.prefab",
+                    "Assets/GameCharacters/Milltina/Milltina_NoBra_Big100_Cow100.prefab",
+                    "Assets/GameCharacters/Milltina/Milltina_NoBra_Big100_Cow100_PlusXL.prefab"
+                };
+
+                bool savedBasePrefab = false;
+                if (!diagnoseOnly)
+                {
+                    GameObject baseRoot = PrefabUtility.LoadPrefabContents(basePrefabPath);
+                    if (baseRoot == null)
+                        throw new InvalidOperationException("Failed to load " + basePrefabPath);
+                    try
+                    {
+                        var neck = baseRoot.GetComponent<NeckLengthController>();
+                        bool dirty = false;
+                        if (neck == null)
+                        {
+                            neck = baseRoot.AddComponent<NeckLengthController>();
+                            dirty = true;
+                        }
+                        bool captured = neck.CaptureCanonicalFromAvatarOrTransform();
+                        if (!captured)
+                            throw new InvalidOperationException("NeckLengthController failed to capture canonical Head.localPosition on Milltina_Base.prefab.");
+                        if (Mathf.Abs(neck.neckLengthScale - targetScale) > 1e-5f || dirty)
+                        {
+                            neck.neckLengthScale = targetScale;
+                            EditorUtility.SetDirty(neck);
+                            dirty = true;
+                        }
+                        if (dirty)
+                        {
+                            PrefabUtility.SaveAsPrefabAsset(baseRoot, basePrefabPath);
+                            savedBasePrefab = true;
+                        }
+                    }
+                    finally
+                    {
+                        PrefabUtility.UnloadPrefabContents(baseRoot);
+                    }
+                    AssetDatabase.SaveAssets();
+                    AssetDatabase.Refresh();
+                }
+
+                // 1) Verify inheritance across all 3 variant prefabs
+                int variantInheritedCount = 0;
+                for (int i = 0; i < variantPaths.Length; i++)
+                {
+                    var vp = AssetDatabase.LoadAssetAtPath<GameObject>(variantPaths[i]);
+                    var vn = vp != null ? vp.GetComponent<NeckLengthController>() : null;
+                    if (vn != null && vn.HasCanonicalHeadLocalPosition && Mathf.Abs(vn.neckLengthScale - targetScale) < 1e-4f)
+                        variantInheritedCount++;
+                }
+
+                // 2) Open MilltinaPlayableScene and run deterministic numeric verification
+                EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+                GameObject charGo = GameObject.Find("Milltina_Playable");
+                if (charGo == null)
+                    throw new InvalidOperationException("Milltina_Playable not found in " + scenePath);
+
+                var anim = charGo.GetComponent<Animator>();
+                var neckCtrl = charGo.GetComponent<NeckLengthController>();
+                var softBody = charGo.GetComponent<SoftBodyBreastController>();
+                var menuCtrl = UnityEngine.Object.FindObjectOfType<SettingsMenuController>();
+                if (anim == null || neckCtrl == null)
+                    throw new InvalidOperationException("Animator or NeckLengthController missing on Milltina_Playable.");
+
+                Transform neckT = anim.GetBoneTransform(HumanBodyBones.Neck);
+                Transform headT = anim.GetBoneTransform(HumanBodyBones.Head);
+                Transform headColliderT = FindDescendantByName(charGo.transform, "HairCollider_Head");
+                if (neckT == null || headT == null)
+                    throw new InvalidOperationException("Neck or Head Humanoid bone missing.");
+
+                // Baseline canonical pose via Animator.Rebind()
+                anim.Rebind();
+                anim.Update(0f);
+                neckCtrl.RestoreCanonicalNeckLength();
+                float baseDistMm = Vector3.Distance(neckT.position, headT.position) * 1000f;
+                Vector3 baseHeadW = headT.position;
+                Vector3 baseColliderRelHead = headColliderT != null ? (headColliderT.position - headT.position) : Vector3.zero;
+
+                // Measure collar vs face clearance at baseline & adjusted pose
+                SkinnedMeshRenderer faceSmr = FindDescendantByName(charGo.transform, "Body")?.GetComponent<SkinnedMeshRenderer>();
+                SkinnedMeshRenderer collarSmr = FindDescendantByName(charGo.transform, "Milltina_cloth_collar")?.GetComponent<SkinnedMeshRenderer>();
+
+                // Apply neck length adjustment
+                bool appliedOk = neckCtrl.ApplyNeckLength();
+                float adjDistMm = Vector3.Distance(neckT.position, headT.position) * 1000f;
+                float ratio = baseDistMm > 1e-4f ? (adjDistMm / baseDistMm) : 0f;
+                float deltaMm = adjDistMm - baseDistMm;
+                float headShiftMm = Vector3.Distance(baseHeadW, headT.position) * 1000f;
+                Vector3 adjColliderRelHead = headColliderT != null ? (headColliderT.position - headT.position) : Vector3.zero;
+                float colliderRelDriftMm = (adjColliderRelHead - baseColliderRelHead).magnitude * 1000f;
+
+                // Idempotency check (10 repeated calls -> 0.000mm drift)
+                Vector3 posAfter1 = headT.localPosition;
+                for (int r = 0; r < 10; r++)
+                    neckCtrl.ApplyNeckLength();
+                float idempotentDriftMm = Vector3.Distance(posAfter1, headT.localPosition) * 1000f;
+
+                // Evaluate baked world bounds for face min Y vs collar max Y in adjusted pose
+                float faceMinY = 0f, collarMaxY = 0f, faceToCollarClearMm = 0f;
+                if (faceSmr != null && collarSmr != null)
+                {
+                    var fm = new Mesh();
+                    var cm = new Mesh();
+                    try
+                    {
+                        faceSmr.BakeMesh(fm, true);
+                        collarSmr.BakeMesh(cm, true);
+                        var fVerts = fm.vertices;
+                        var cVerts = cm.vertices;
+                        faceMinY = float.MaxValue;
+                        for (int i = 0; i < fVerts.Length; i++)
+                        {
+                            float wy = faceSmr.transform.TransformPoint(fVerts[i]).y;
+                            if (wy < faceMinY) faceMinY = wy;
+                        }
+                        collarMaxY = float.MinValue;
+                        for (int i = 0; i < cVerts.Length; i++)
+                        {
+                            float wy = collarSmr.transform.TransformPoint(cVerts[i]).y;
+                            if (wy > collarMaxY) collarMaxY = wy;
+                        }
+                        faceToCollarClearMm = (faceMinY - collarMaxY) * 1000f;
+                    }
+                    finally
+                    {
+                        UnityEngine.Object.DestroyImmediate(fm);
+                        UnityEngine.Object.DestroyImmediate(cm);
+                    }
+                }
+
+                // Verify all 3 body variants preserve exact adjusted neck length after Rebind + Apply
+                bool allVariantsOk = true;
+                float maxVariantRatioErr = 0f;
+                MilltinaNoBraBodyShape[] shapes =
+                {
+                    MilltinaNoBraBodyShape.NoBra_Big100_Cow0,
+                    MilltinaNoBraBodyShape.NoBra_Big100_Cow100,
+                    MilltinaNoBraBodyShape.NoBra_Big100_Cow100_PlusXL
+                };
+                if (softBody != null)
+                {
+                    for (int vi = 0; vi < shapes.Length; vi++)
+                    {
+                        anim.Rebind();
+                        anim.Update(0f);
+                        neckCtrl.ApplyNeckLength();
+                        softBody.SetBodyShape(shapes[vi], reinitializeRest: true);
+                        float dMm = Vector3.Distance(neckT.position, headT.position) * 1000f;
+                        float vr = baseDistMm > 1e-4f ? (dMm / baseDistMm) : 0f;
+                        float err = Mathf.Abs(vr - targetScale);
+                        if (err > maxVariantRatioErr) maxVariantRatioErr = err;
+                        if (err > 0.001f) allVariantsOk = false;
+                    }
+                }
+
+                bool ok = appliedOk
+                    && variantInheritedCount == 3
+                    && Mathf.Abs(ratio - targetScale) < 0.001f
+                    && idempotentDriftMm < 0.001f
+                    && colliderRelDriftMm < 0.001f
+                    && allVariantsOk;
+
+                string json = "{"
+                    + $"\"ok\":{(ok ? "true" : "false")},"
+                    + $"\"diagnoseOnly\":{(diagnoseOnly ? "true" : "false")},"
+                    + $"\"savedBasePrefab\":{(savedBasePrefab ? "true" : "false")},"
+                    + $"\"targetScale\":{F4(targetScale)},"
+                    + $"\"variantInheritedCount\":{variantInheritedCount},"
+                    + $"\"baseDistMm\":{F3(baseDistMm)},"
+                    + $"\"adjDistMm\":{F3(adjDistMm)},"
+                    + $"\"ratio\":{F4(ratio)},"
+                    + $"\"deltaMm\":{F3(deltaMm)},"
+                    + $"\"headShiftMm\":{F3(headShiftMm)},"
+                    + $"\"colliderRelDriftMm\":{F4(colliderRelDriftMm)},"
+                    + $"\"idempotentDriftMm\":{F4(idempotentDriftMm)},"
+                    + $"\"faceToCollarClearMm\":{F2(faceToCollarClearMm)},"
+                    + $"\"allVariantsOk\":{(allVariantsOk ? "true" : "false")},"
+                    + $"\"maxVariantRatioErr\":{F4(maxVariantRatioErr)}"
+                    + "}";
+                Debug.Log("NECK_LENGTH_DIAG: " + json);
+                Debug.Log("RESULT_JSON:" + json);
+
+                if (!ok) EditorApplication.Exit(1);
+                EditorApplication.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("NECK_LENGTH_ERROR: " + ex);
                 EditorApplication.Exit(1);
             }
         }

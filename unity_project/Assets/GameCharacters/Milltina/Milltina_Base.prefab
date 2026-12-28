@@ -70539,6 +70539,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
       insertIndex: -1
       addedObject: {fileID: 4574084104923495684}
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 8294703523897587239}
     - targetCorrespondingSourceObject: {fileID: 827075974287967996, guid: 8dae3751877050640892fda95bde8d7f, type: 3}
       insertIndex: -1
       addedObject: {fileID: 1356728079941554701}
@@ -94157,6 +94160,22 @@ MonoBehaviour:
   shoulderRetractDeg: 1.6
   chestExpansionDeg: 1.15
   pinHandsWithArmIk: 1
+--- !u!114 &8294703523897587239
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4280309404601117153}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bc5367f23b845934c8e4a5e5e1c79441, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.NeckLengthController
+  neckLengthScale: 0.9
+  applyInLateUpdate: 1
+  canonicalHeadLocalPosition: {x: -5.107026e-15, y: 0.05412409, z: 0.0000000027939677}
+  hasCanonicalHeadLocalPosition: 1
 --- !u!4 &4335532214986953900 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: -8390987874119385060, guid: 8dae3751877050640892fda95bde8d7f, type: 3}

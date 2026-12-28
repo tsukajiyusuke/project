@@ -63,6 +63,7 @@ namespace VRGame.SoftBody
         private ForearmLegGrabPartnerController _forearmCtrl;
         private SupineStraddlePartnerController _supineCtrl;
         private SelfHandBreastRigController _handRig;
+        private NeckLengthController _neckLength;
         private Transform _headT;
         private Transform _chestT;
         private Transform _hipsT;
@@ -120,6 +121,10 @@ namespace VRGame.SoftBody
         {
             if (!_captured)
                 CaptureAndSwitchToManual(forceSetupIfUncaptured);
+            if (_neckLength == null)
+                _neckLength = GetComponent<NeckLengthController>();
+            if (_neckLength != null && _neckLength.isActiveAndEnabled)
+                _neckLength.ApplyNeckLength();
             if (_springs.Count == 0) return;
 
             float dt = Mathf.Clamp(rawDeltaTime, 0f, 0.05f);
