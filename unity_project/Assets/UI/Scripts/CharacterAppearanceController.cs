@@ -1243,7 +1243,8 @@ namespace VRGame.UI
                     if (preservePersistentTraits && IsPersistentTraitPartId(g.partId))
                         continue;
                     g.currentActive = g.defaultActive;
-                    if (_topsForcedOffByScene && string.Equals(g.partId, "tops", StringComparison.OrdinalIgnoreCase))
+                    if (_topsForcedOffByScene && !OutfitAllowsTopsInKneelB(activeIdx) &&
+                        string.Equals(g.partId, "tops", StringComparison.OrdinalIgnoreCase))
                     {
                         EnsureSavedTopsLockArray();
                         _savedTopsActiveBeforeSceneLock[activeIdx] = g.defaultActive;
@@ -1251,7 +1252,7 @@ namespace VRGame.UI
                     }
                 }
             }
-            else if (_topsForcedOffByScene && _outfitPartBindings != null)
+            else if (_topsForcedOffByScene && !OutfitAllowsTopsInKneelB(activeIdx) && _outfitPartBindings != null)
             {
                 for (int i = 0; i < _outfitPartBindings.Length; i++)
                 {
@@ -1637,9 +1638,21 @@ namespace VRGame.UI
             return false;
         }
 
+        /// <summary>
+        /// Outfits whose "tops" remain selectable during 膝立ち B (Scene_Kneel_NSeries),
+        /// applying their 3-variant breast-exposure BlendShapes instead of forcing the top OFF:
+        ///   - Preset 2 (ナッツバニー / Nuts Bunny): chest folds downward (KneelB_Mekuri_*)
+        ///   - Preset 3 (ウィッチ / MH_Witch): bikini top shifts outward (KneelB_Shift_*)
+        /// </summary>
+        public static bool OutfitAllowsTopsInKneelB(int presetIndex)
+        {
+            return presetIndex == 2 || presetIndex == 3;
+        }
+
         public bool IsOutfitPartLockedDisabled(string partId)
         {
             return _topsForcedOffByScene &&
+                   !OutfitAllowsTopsInKneelB(ActiveOutfitPresetIndex) &&
                    string.Equals(partId, "tops", StringComparison.OrdinalIgnoreCase);
         }
 
@@ -1654,8 +1667,9 @@ namespace VRGame.UI
         }
 
         /// <summary>
-        /// Forces the "tops" outfit part OFF and locks its UI chip unselectable across ALL outfits
-        /// (e.g., during 膝立ち B / Scene_Kneel_NSeries), restoring each outfit's prior user preference
+        /// Forces the "tops" outfit part OFF and locks its UI chip unselectable for restricted outfits
+        /// (e.g., during 膝立ち B / Scene_Kneel_NSeries), while allowing Nuts Bunny (Preset 2) and MH_Witch (Preset 3)
+        /// to remain selectable with their Kneel B mekuri/shift BlendShapes, and restoring prior user preferences
         /// cleanly when leaving the restricted scene.
         /// </summary>
         public void SetSceneTopsForcedOff(bool forcedOff)
@@ -1672,6 +1686,7 @@ namespace VRGame.UI
                 {
                     for (int p = 0; p < _outfitPresetGroups.Length; p++)
                     {
+                        if (OutfitAllowsTopsInKneelB(p)) continue;
                         var grp = _outfitPresetGroups[p];
                         if (grp == null || grp.partBindings == null) continue;
                         for (int i = 0; i < grp.partBindings.Length; i++)
@@ -1692,6 +1707,7 @@ namespace VRGame.UI
                 {
                     for (int p = 0; p < _outfitPresetGroups.Length; p++)
                     {
+                        if (OutfitAllowsTopsInKneelB(p)) continue;
                         var grp = _outfitPresetGroups[p];
                         if (grp == null || grp.partBindings == null) continue;
                         for (int i = 0; i < grp.partBindings.Length; i++)
@@ -2026,10 +2042,20 @@ namespace VRGame.UI
                 SetNamedBlendShape(_odangoFrontSmr, "Ahoge_×", odAhogeOn ? 0f : 100f);
             }
 
-            // Apply baked 3-variant chest/waist/collar/leotard fit BlendShapes for grafted outfit meshes (Lunabelle + Nuts Bunny)
+            // Apply baked 3-variant chest/waist/collar/leotard fit BlendShapes for grafted outfit meshes
+            // and Kneel B (Scene_Kneel_NSeries) breast-exposure BlendShapes for MH_Witch (outward shift) & Nuts Bunny (downward mekuri)
             float fitCow0W = ActiveBodyVariantIndex == 0 ? 100f : 0f;
             float fitCow100W = ActiveBodyVariantIndex == 1 ? 100f : 0f;
             float fitPlusXlW = ActiveBodyVariantIndex == 2 ? 100f : 0f;
+            bool mhKneelBShift = _topsForcedOffByScene && mhWitchBikiniOn;
+            bool nbKneelBMekuri = _topsForcedOffByScene && nutsLeotardOn;
+            float mhShiftCow0 = (mhKneelBShift && ActiveBodyVariantIndex == 0) ? 100f : 0f;
+            float mhShiftCow100 = (mhKneelBShift && ActiveBodyVariantIndex == 1) ? 100f : 0f;
+            float mhShiftPlusXl = (mhKneelBShift && ActiveBodyVariantIndex == 2) ? 100f : 0f;
+            float nbMekuriCow0 = (nbKneelBMekuri && ActiveBodyVariantIndex == 0) ? 100f : 0f;
+            float nbMekuriCow100 = (nbKneelBMekuri && ActiveBodyVariantIndex == 1) ? 100f : 0f;
+            float nbMekuriPlusXl = (nbKneelBMekuri && ActiveBodyVariantIndex == 2) ? 100f : 0f;
+
             for (int li = 0; li < _outfitFitSmrs.Count; li++)
             {
                 SkinnedMeshRenderer lsmr = _outfitFitSmrs[li];
@@ -2037,6 +2063,18 @@ namespace VRGame.UI
                 SetNamedBlendShape(lsmr, "Fit_Cow0", fitCow0W);
                 SetNamedBlendShape(lsmr, "Fit_Cow100", fitCow100W);
                 SetNamedBlendShape(lsmr, "Fit_PlusXL", fitPlusXlW);
+                SetNamedBlendShape(lsmr, "KneelB_Shift_Cow0", mhShiftCow0);
+                SetNamedBlendShape(lsmr, "KneelB_Shift_Cow100", mhShiftCow100);
+                SetNamedBlendShape(lsmr, "KneelB_Shift_PlusXL", mhShiftPlusXl);
+                SetNamedBlendShape(lsmr, "KneelB_Mekuri_Cow0", nbMekuriCow0);
+                SetNamedBlendShape(lsmr, "KneelB_Mekuri_Cow100", nbMekuriCow100);
+                SetNamedBlendShape(lsmr, "KneelB_Mekuri_PlusXL", nbMekuriPlusXl);
+                SetNamedBlendShape(lsmr, "-", 0f);
+                SetNamedBlendShape(lsmr, "--", 0f);
+                SetNamedBlendShape(lsmr, "Mekuri_1_L", 0f);
+                SetNamedBlendShape(lsmr, "Mekuri_1_R", 0f);
+                SetNamedBlendShape(lsmr, "Mekuri_2_L", 0f);
+                SetNamedBlendShape(lsmr, "Mekuri_2_R", 0f);
                 SetNamedBlendShape(lsmr, "(No bra)Breasts_Cow", 0f);
                 SetNamedBlendShape(lsmr, "(No bra)Breasts_Small", 0f);
                 SetNamedBlendShape(lsmr, "(Wear bra)Breasts_Big", 0f);
@@ -3034,7 +3072,17 @@ namespace VRGame.UI
                     {
                         if (string.Equals(_outfitPartBindings[i].partId, pid, StringComparison.OrdinalIgnoreCase) && _outfitPartBindings[i].HasTargets)
                         {
-                            SetPartGroupActiveInternal(_outfitPartBindings[i], snap.outfitParts[s].active);
+                            if (IsOutfitPartLockedDisabled(pid))
+                            {
+                                EnsureSavedTopsLockArray();
+                                int activeIdx = Mathf.Clamp(ActiveOutfitPresetIndex, 0, _savedTopsActiveBeforeSceneLock.Length - 1);
+                                _savedTopsActiveBeforeSceneLock[activeIdx] = snap.outfitParts[s].active;
+                                SetPartGroupActiveInternal(_outfitPartBindings[i], false);
+                            }
+                            else
+                            {
+                                SetPartGroupActiveInternal(_outfitPartBindings[i], snap.outfitParts[s].active);
+                            }
                             break;
                         }
                     }

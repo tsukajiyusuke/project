@@ -590,21 +590,35 @@ namespace VRGame.Editor.PipelineTools
                     pantyIdx >= 0 && bodySmr.GetBlendShapeWeight(pantyIdx) > 99f &&
                     garterIdx >= 0 && bodySmr.GetBlendShapeWeight(garterIdx) > 99f;
 
-                // Verify Kneel B forced tops OFF + lock + clean restore
+                // Verify Kneel B exception for MH_Witch: tops remains selectable, toggles cleanly, and drives 3-variant outward-shift BlendShapes!
+                var bikiniSmrScene = bikiniGo != null ? bikiniGo.GetComponent<SkinnedMeshRenderer>() : null;
+                int kbShiftIdx0 = bikiniSmrScene != null && bikiniSmrScene.sharedMesh != null ? bikiniSmrScene.sharedMesh.GetBlendShapeIndex("KneelB_Shift_Cow0") : -1;
+                int kbShiftIdx1 = bikiniSmrScene != null && bikiniSmrScene.sharedMesh != null ? bikiniSmrScene.sharedMesh.GetBlendShapeIndex("KneelB_Shift_Cow100") : -1;
+                int kbShiftIdx2 = bikiniSmrScene != null && bikiniSmrScene.sharedMesh != null ? bikiniSmrScene.sharedMesh.GetBlendShapeIndex("KneelB_Shift_PlusXL") : -1;
+                int expectedShiftIdx = app.ActiveBodyVariantIndex == 0 ? kbShiftIdx0 : (app.ActiveBodyVariantIndex == 1 ? kbShiftIdx1 : kbShiftIdx2);
+
                 app.SetSceneTopsForcedOff(true);
+                bool kbShiftOnActive = expectedShiftIdx >= 0 && bikiniSmrScene.GetBlendShapeWeight(expectedShiftIdx) > 99f;
+                bool kbToggleOffOk = !app.ToggleOutfitPartById("tops") && !app.IsOutfitPartEnabledById("tops") && bikiniGo != null && !bikiniGo.activeSelf;
+                bool kbToggleOnOk = app.ToggleOutfitPartById("tops") && app.IsOutfitPartEnabledById("tops") && bikiniGo != null && bikiniGo.activeSelf &&
+                                    expectedShiftIdx >= 0 && bikiniSmrScene.GetBlendShapeWeight(expectedShiftIdx) > 99f;
                 bool kneelBLockOk =
                     app.IsTopsForcedOffByScene &&
-                    app.IsOutfitPartLockedDisabled("tops") &&
-                    !app.IsOutfitPartEnabledById("tops") &&
-                    bikiniGo != null && !bikiniGo.activeSelf &&
+                    !app.IsOutfitPartLockedDisabled("tops") &&
+                    kbShiftIdx0 >= 0 && kbShiftIdx1 >= 0 && kbShiftIdx2 >= 0 &&
+                    kbShiftOnActive && kbToggleOffOk && kbToggleOnOk &&
                     cloakGo != null && cloakGo.activeSelf &&
-                    hatGo != null && hatGo.activeSelf &&
-                    !app.ToggleOutfitPartById("tops");
+                    hatGo != null && hatGo.activeSelf;
                 app.SetSceneTopsForcedOff(false);
+                bool kbShiftCleared = bikiniSmrScene != null &&
+                                      (kbShiftIdx0 < 0 || bikiniSmrScene.GetBlendShapeWeight(kbShiftIdx0) < 0.5f) &&
+                                      (kbShiftIdx1 < 0 || bikiniSmrScene.GetBlendShapeWeight(kbShiftIdx1) < 0.5f) &&
+                                      (kbShiftIdx2 < 0 || bikiniSmrScene.GetBlendShapeWeight(kbShiftIdx2) < 0.5f);
                 bool kneelBRestoreOk =
                     !app.IsTopsForcedOffByScene &&
                     app.IsOutfitPartEnabledById("tops") &&
-                    bikiniGo != null && bikiniGo.activeSelf;
+                    bikiniGo != null && bikiniGo.activeSelf &&
+                    kbShiftCleared;
 
                 // Material/shader completeness across active MH_Witch renderers
                 int matsChecked = 0, matsWithTex = 0, errShaders = 0;

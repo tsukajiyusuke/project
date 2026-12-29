@@ -582,6 +582,31 @@ namespace VRGame.Editor.PipelineTools
                     tie2Go != null && tie2Go.activeSelf &&
                     tieGo != null && !tieGo.activeSelf;
 
+                // Verify Kneel B exception for Nuts Bunny: tops remains selectable, toggles cleanly, and drives 3-variant downward-mekuri BlendShapes!
+                var nbBodyGo = charGo.transform.Find("NutsBunny_Body")?.gameObject;
+                var nbBodySmrScene = nbBodyGo != null ? nbBodyGo.GetComponent<SkinnedMeshRenderer>() : null;
+                int kbMekIdx0 = nbBodySmrScene != null && nbBodySmrScene.sharedMesh != null ? nbBodySmrScene.sharedMesh.GetBlendShapeIndex("KneelB_Mekuri_Cow0") : -1;
+                int kbMekIdx1 = nbBodySmrScene != null && nbBodySmrScene.sharedMesh != null ? nbBodySmrScene.sharedMesh.GetBlendShapeIndex("KneelB_Mekuri_Cow100") : -1;
+                int kbMekIdx2 = nbBodySmrScene != null && nbBodySmrScene.sharedMesh != null ? nbBodySmrScene.sharedMesh.GetBlendShapeIndex("KneelB_Mekuri_PlusXL") : -1;
+                int expectedMekIdx = app.ActiveBodyVariantIndex == 0 ? kbMekIdx0 : (app.ActiveBodyVariantIndex == 1 ? kbMekIdx1 : kbMekIdx2);
+
+                app.SetSceneTopsForcedOff(true);
+                bool nbKbMekActive = expectedMekIdx >= 0 && nbBodySmrScene.GetBlendShapeWeight(expectedMekIdx) > 99f;
+                bool nbKbToggleOff = !app.ToggleOutfitPartById("tops") && !app.IsOutfitPartEnabledById("tops") && nbBodyGo != null && !nbBodyGo.activeSelf;
+                bool nbKbToggleOn = app.ToggleOutfitPartById("tops") && app.IsOutfitPartEnabledById("tops") && nbBodyGo != null && nbBodyGo.activeSelf &&
+                                    expectedMekIdx >= 0 && nbBodySmrScene.GetBlendShapeWeight(expectedMekIdx) > 99f;
+                bool nbKneelBExcOk =
+                    app.IsTopsForcedOffByScene &&
+                    !app.IsOutfitPartLockedDisabled("tops") &&
+                    kbMekIdx0 >= 0 && kbMekIdx1 >= 0 && kbMekIdx2 >= 0 &&
+                    nbKbMekActive && nbKbToggleOff && nbKbToggleOn;
+                app.SetSceneTopsForcedOff(false);
+                bool nbKbMekCleared = nbBodySmrScene != null &&
+                                      (kbMekIdx0 < 0 || nbBodySmrScene.GetBlendShapeWeight(kbMekIdx0) < 0.5f) &&
+                                      (kbMekIdx1 < 0 || nbBodySmrScene.GetBlendShapeWeight(kbMekIdx1) < 0.5f) &&
+                                      (kbMekIdx2 < 0 || nbBodySmrScene.GetBlendShapeWeight(kbMekIdx2) < 0.5f);
+                bool nbKneelBRestoreOk = !app.IsTopsForcedOffByScene && app.IsOutfitPartEnabledById("tops") && nbBodyGo != null && nbBodyGo.activeSelf && nbKbMekCleared;
+
                 // Material/shader completeness across active NutsBunny renderers
                 int matsChecked = 0, matsWithTex = 0, errShaders = 0;
                 foreach (var smr in nutsSmrs)
@@ -737,12 +762,14 @@ namespace VRGame.Editor.PipelineTools
                 bool heel2ClearedOk = heel2Idx < 0 || bodySmr.GetBlendShapeWeight(heel2Idx) < 0.5f;
 
                 bool allOk = bootDefaultOk && nutsSwitchOk && necktieSwitchOk && bowtieRestoreOk &&
+                             nbKneelBExcOk && nbKneelBRestoreOk &&
                              errShaders == 0 && matsWithTex == matsChecked && matsChecked >= 7 &&
                              totalFitChecksPassed == 3 && leakedMeshes == 0 && cowTailRestoredOk && heel2ClearedOk;
 
                 Debug.Log(
                     $"NUTSBUNNY_STATE_DIAG: bootDefaultOk={bootDefaultOk} nutsSwitchOk={nutsSwitchOk} " +
                     $"necktieSwitchOk={necktieSwitchOk} bowtieRestoreOk={bowtieRestoreOk} " +
+                    $"kneelBExcOk={nbKneelBExcOk} kneelBRestoreOk={nbKneelBRestoreOk} " +
                     $"cowTailRestoredOk={cowTailRestoredOk} heel2ClearedOk={heel2ClearedOk} " +
                     $"leakedMeshes={leakedMeshes} matsWithTex={matsWithTex}/{matsChecked} errShaders={errShaders}");
 
@@ -752,6 +779,7 @@ namespace VRGame.Editor.PipelineTools
                     $"\"bootDefaultOk\":{(bootDefaultOk ? "true" : "false")}," +
                     $"\"nutsSwitchOk\":{(nutsSwitchOk ? "true" : "false")}," +
                     $"\"necktieToggleOk\":{(necktieSwitchOk && bowtieRestoreOk ? "true" : "false")}," +
+                    $"\"kneelBExcOk\":{(nbKneelBExcOk && nbKneelBRestoreOk ? "true" : "false")}," +
                     $"\"cowTailRestoredOk\":{(cowTailRestoredOk ? "true" : "false")}," +
                     $"\"heel2ClearedOk\":{(heel2ClearedOk ? "true" : "false")}," +
                     $"\"leakedMeshes\":{leakedMeshes}," +
