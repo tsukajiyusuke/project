@@ -145,7 +145,8 @@ namespace VRGame.SoftBody
                 bool isDefaultRibbons =
                     string.Equals(cmt, "CowEars_Ribbons_And_CowTail", System.StringComparison.Ordinal) ||
                     cmt.StartsWith("CatTraits_", System.StringComparison.OrdinalIgnoreCase) ||
-                    cmt.StartsWith("Lunabelle_", System.StringComparison.OrdinalIgnoreCase);
+                    cmt.StartsWith("Lunabelle_", System.StringComparison.OrdinalIgnoreCase) ||
+                    cmt.StartsWith("NutsBunny_", System.StringComparison.OrdinalIgnoreCase);
 
                 var list = new List<VRMSpringBoneColliderGroup>();
                 if (orig != null)

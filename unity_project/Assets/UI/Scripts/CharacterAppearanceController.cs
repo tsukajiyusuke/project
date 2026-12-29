@@ -219,7 +219,9 @@ namespace VRGame.UI
         private HairPresetRuntimeGroup[] _hairPresetGroups = Array.Empty<HairPresetRuntimeGroup>();
         private VRMSpringBone _catEarSpring;
         private VRMSpringBone _catTailSpring;
-        private readonly List<SkinnedMeshRenderer> _lunabelleFitSmrs = new List<SkinnedMeshRenderer>(12);
+        private VRMSpringBone _nutsBunnyEarSpring;
+        private VRMSpringBone _nutsBunnyTailSpring;
+        private readonly List<SkinnedMeshRenderer> _outfitFitSmrs = new List<SkinnedMeshRenderer>(16);
         private bool _listenersBound;
         private int _pendingBlackoutVariantIndex = -1;
 
@@ -363,7 +365,9 @@ namespace VRGame.UI
             _eyeRenderers.Clear();
             _catEarSpring = null;
             _catTailSpring = null;
-            _lunabelleFitSmrs.Clear();
+            _nutsBunnyEarSpring = null;
+            _nutsBunnyTailSpring = null;
+            _outfitFitSmrs.Clear();
 
             const int outfitPresetGroupCount = 8;
             const int hairPresetGroupCount = 8;
@@ -453,6 +457,14 @@ namespace VRGame.UI
                 {
                     _catTailSpring = sp;
                 }
+                else if (string.Equals(cmt, "NutsBunny_Ear", StringComparison.OrdinalIgnoreCase))
+                {
+                    _nutsBunnyEarSpring = sp;
+                }
+                else if (string.Equals(cmt, "NutsBunny_Tail", StringComparison.OrdinalIgnoreCase))
+                {
+                    _nutsBunnyTailSpring = sp;
+                }
             }
             Transform[] allChildTrs = _targetCharacterRoot.GetComponentsInChildren<Transform>(true);
             for (int ti = 0; ti < allChildTrs.Length; ti++)
@@ -461,6 +473,8 @@ namespace VRGame.UI
                 if (t == null) continue;
                 if (string.Equals(t.name, "SpringBones_Lunabelle", StringComparison.OrdinalIgnoreCase))
                     _outfitPresetGroups[1].springContainer = t.gameObject;
+                else if (string.Equals(t.name, "SpringBones_NutsBunny", StringComparison.OrdinalIgnoreCase))
+                    _outfitPresetGroups[2].springContainer = t.gameObject;
                 else if (string.Equals(t.name, "SpringBones_Kiriha22", StringComparison.OrdinalIgnoreCase))
                     _hairPresetGroups[1].springContainer = t.gameObject;
                 else if (string.Equals(t.name, "SpringBones_Kiriha25", StringComparison.OrdinalIgnoreCase))
@@ -622,15 +636,18 @@ namespace VRGame.UI
             string n = r.gameObject.name;
             var defOutfit = _outfitPresetGroups[0].partBindings;
             var lunaOutfit = _outfitPresetGroups[1].partBindings;
+            var nutsOutfit = _outfitPresetGroups[2].partBindings;
 
-            if (n.StartsWith("Lunabelle_", StringComparison.OrdinalIgnoreCase) && r is SkinnedMeshRenderer lunaSmr)
+            if ((n.StartsWith("Lunabelle_", StringComparison.OrdinalIgnoreCase) ||
+                 n.StartsWith("NutsBunny_", StringComparison.OrdinalIgnoreCase)) &&
+                r is SkinnedMeshRenderer fitSmr)
             {
-                if (lunaSmr.sharedMesh != null &&
-                    (lunaSmr.sharedMesh.GetBlendShapeIndex("Fit_Cow0") >= 0 ||
-                     lunaSmr.sharedMesh.GetBlendShapeIndex("Fit_Cow100") >= 0 ||
-                     lunaSmr.sharedMesh.GetBlendShapeIndex("Fit_PlusXL") >= 0))
+                if (fitSmr.sharedMesh != null &&
+                    (fitSmr.sharedMesh.GetBlendShapeIndex("Fit_Cow0") >= 0 ||
+                     fitSmr.sharedMesh.GetBlendShapeIndex("Fit_Cow100") >= 0 ||
+                     fitSmr.sharedMesh.GetBlendShapeIndex("Fit_PlusXL") >= 0))
                 {
-                    _lunabelleFitSmrs.Add(lunaSmr);
+                    _outfitFitSmrs.Add(fitSmr);
                 }
             }
 
@@ -748,6 +765,39 @@ namespace VRGame.UI
             else if (string.Equals(n, "Lunabelle_Glasses", StringComparison.OrdinalIgnoreCase))
             {
                 AddTargetToChip(outfitPartChips, lunaOutfit, "glasses", r.gameObject, false);
+            }
+            // --- Outfit Preset 2: ナッツバニー (Nuts Bunny) ---
+            else if (string.Equals(n, "NutsBunny_Body", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(outfitPartChips, nutsOutfit, "tops", r.gameObject, true);
+            }
+            else if (string.Equals(n, "NutsBunny_Collar", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(outfitPartChips, nutsOutfit, "choker", r.gameObject, true);
+            }
+            else if (string.Equals(n, "NutsBunny_Tie_2", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(outfitPartChips, nutsOutfit, "ribbon", r.gameObject, true);
+            }
+            else if (string.Equals(n, "NutsBunny_Tie", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(outfitPartChips, nutsOutfit, "necktie", r.gameObject, false);
+            }
+            else if (string.Equals(n, "NutsBunny_Cuffs", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(outfitPartChips, nutsOutfit, "cuffs", r.gameObject, true);
+            }
+            else if (string.Equals(n, "NutsBunny_Heel", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(outfitPartChips, nutsOutfit, "shoes", r.gameObject, true);
+            }
+            else if (string.Equals(n, "NutsBunny_Ear", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(outfitPartChips, nutsOutfit, "bunny_ear", r.gameObject, true);
+            }
+            else if (string.Equals(n, "NutsBunny_Tail", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(outfitPartChips, nutsOutfit, "bunny_tail", r.gameObject, true);
             }
             else if (string.Equals(n, "Milltina_hair_base", StringComparison.OrdinalIgnoreCase))
             {
@@ -1128,6 +1178,7 @@ namespace VRGame.UI
                 if (activeGrp.directSprings[s] != null) activeGrp.directSprings[s].enabled = true;
 
             SyncCatTraitSprings();
+            SyncNutsBunnyTailAndSprings();
 
             if (resetSprings)
             {
@@ -1164,6 +1215,50 @@ namespace VRGame.UI
             {
                 _catTailSpring.enabled = catTailOn;
                 if (catTailOn) { _catTailSpring.Setup(force: false); _catTailSpring.ReinitializeRotation(); }
+            }
+        }
+
+        /// <summary>
+        /// When Outfit Preset 2 (ナッツバニー) has its own fluffy bunny tail active, suppress overlapping
+        /// Cow/Cat tail meshes (without overwriting the user's persistent trait state) and gate NutsBunny springs.
+        /// </summary>
+        private void SyncNutsBunnyTailAndSprings()
+        {
+            bool isNuts = ActiveOutfitPresetIndex == 2;
+            bool bunnyEarOn = isNuts && IsOutfitPartEnabledById("bunny_ear");
+            bool bunnyTailOn = isNuts && IsOutfitPartEnabledById("bunny_tail");
+
+            if (_outfitPartBindings != null)
+            {
+                for (int i = 0; i < _outfitPartBindings.Length; i++)
+                {
+                    PartTargetGroup g = _outfitPartBindings[i];
+                    if (g == null || !g.HasTargets || !IsTailExclusivePartId(g.partId)) continue;
+                    bool showTail = g.currentActive && !bunnyTailOn;
+                    for (int k = 0; k < g.targetObjects.Count; k++)
+                        if (g.targetObjects[k] != null) g.targetObjects[k].SetActive(showTail);
+                }
+            }
+
+            if (_catTailSpring != null)
+            {
+                bool enableCatTail = IsOutfitPartEnabledById("cattail") && !bunnyTailOn;
+                if (_catTailSpring.enabled != enableCatTail)
+                {
+                    _catTailSpring.enabled = enableCatTail;
+                    if (enableCatTail) { _catTailSpring.Setup(force: false); _catTailSpring.ReinitializeRotation(); }
+                }
+            }
+
+            if (_nutsBunnyEarSpring != null && _nutsBunnyEarSpring.enabled != bunnyEarOn)
+            {
+                _nutsBunnyEarSpring.enabled = bunnyEarOn;
+                if (bunnyEarOn) { _nutsBunnyEarSpring.Setup(force: false); _nutsBunnyEarSpring.ReinitializeRotation(); }
+            }
+            if (_nutsBunnyTailSpring != null && _nutsBunnyTailSpring.enabled != bunnyTailOn)
+            {
+                _nutsBunnyTailSpring.enabled = bunnyTailOn;
+                if (bunnyTailOn) { _nutsBunnyTailSpring.Setup(force: false); _nutsBunnyTailSpring.ReinitializeRotation(); }
             }
         }
 
@@ -1380,7 +1475,27 @@ namespace VRGame.UI
                     for (int i = 0; i < _outfitPartBindings.Length; i++)
                     {
                         PartTargetGroup other = _outfitPartBindings[i];
-                        if (other != g && other.HasTargets && IsTailExclusivePartId(other.partId))
+                        if (other != g && other.HasTargets &&
+                            (IsTailExclusivePartId(other.partId) ||
+                             (ActiveOutfitPresetIndex == 2 && string.Equals(other.partId, "bunny_tail", StringComparison.OrdinalIgnoreCase))))
+                            SetPartGroupActiveInternal(other, false);
+                    }
+                }
+                SetPartGroupActiveInternal(g, nextActive);
+            }
+            else if (ActiveOutfitPresetIndex == 2 &&
+                     (string.Equals(pid, "ribbon", StringComparison.OrdinalIgnoreCase) ||
+                      string.Equals(pid, "necktie", StringComparison.OrdinalIgnoreCase)))
+            {
+                // On ナッツバニー, bow tie (リボン) and long necktie (ネクタイ) are exclusive-or-none
+                bool nextActive = !g.currentActive;
+                if (nextActive)
+                {
+                    string otherId = string.Equals(pid, "ribbon", StringComparison.OrdinalIgnoreCase) ? "necktie" : "ribbon";
+                    for (int i = 0; i < _outfitPartBindings.Length; i++)
+                    {
+                        PartTargetGroup other = _outfitPartBindings[i];
+                        if (other != g && other.HasTargets && string.Equals(other.partId, otherId, StringComparison.OrdinalIgnoreCase))
                             SetPartGroupActiveInternal(other, false);
                     }
                 }
@@ -1392,6 +1507,7 @@ namespace VRGame.UI
             }
 
             SyncCatTraitSprings();
+            SyncNutsBunnyTailAndSprings();
             SyncCoupledPartBlendShapes();
             RefreshPartChipVisuals(outfitPartChips, _outfitPartBindings, outfitChipRow1, outfitChipRow2, outfitChipRow3, outfitChipRow4);
             return g.currentActive;
@@ -1558,17 +1674,20 @@ namespace VRGame.UI
             bool socksOn = IsOutfitPartEnabledById("socks");
             bool shoesOn = IsOutfitPartEnabledById("shoes");
             bool beltOn = IsOutfitPartEnabledById("belt");
+            bool nutsLeotardOn = ActiveOutfitPresetIndex == 2 && IsOutfitPartEnabledById("tops");
+            bool nutsHeelOn = ActiveOutfitPresetIndex == 2 && shoesOn;
             bool earHumanOn = IsOutfitPartEnabledById("ear_human");
             bool earCowOn = IsOutfitPartEnabledById("ear_cow");
             bool earElfOn = IsOutfitPartEnabledById("ear_elf");
             bool tailOn = IsHairPartEnabledById("tail");
             bool sideOn = IsHairPartEnabledById("side");
 
-            SetNamedBlendShape(_bodySmr, "Panty_squeeze", innerOn ? 100f : 0f);
+            SetNamedBlendShape(_bodySmr, "Panty_squeeze", (innerOn || nutsLeotardOn) ? 100f : 0f);
             SetNamedBlendShape(_bodySmr, "Shrink_Sock_on", socksOn ? 100f : 0f);
             SetNamedBlendShape(_bodySmr, "Sock_squeeze", socksOn ? 100f : 0f);
             SetNamedBlendShape(_bodySmr, "Garters_squeeze", beltOn ? 100f : 0f);
             SetNamedBlendShape(_bodySmr, "Foot_heel", shoesOn ? 100f : 0f);
+            SetNamedBlendShape(_bodySmr, "Foot_heel2", nutsHeelOn ? 100f : 0f);
 
             SetNamedBlendShape(_socksSmr, "Panty_squeeze", innerOn ? 100f : 0f);
             SetNamedBlendShape(_socksSmr, "Sock_squeeze", socksOn ? 100f : 0f);
@@ -1599,22 +1718,29 @@ namespace VRGame.UI
                 SetNamedBlendShape(_odangoFrontSmr, "Ahoge_×", odAhogeOn ? 0f : 100f);
             }
 
-            // Apply baked 3-variant chest/waist/collar/heel fit BlendShapes for Lunabelle outfit meshes
+            // Apply baked 3-variant chest/waist/collar/leotard fit BlendShapes for grafted outfit meshes (Lunabelle + Nuts Bunny)
             float fitCow0W = ActiveBodyVariantIndex == 0 ? 100f : 0f;
             float fitCow100W = ActiveBodyVariantIndex == 1 ? 100f : 0f;
             float fitPlusXlW = ActiveBodyVariantIndex == 2 ? 100f : 0f;
-            for (int li = 0; li < _lunabelleFitSmrs.Count; li++)
+            for (int li = 0; li < _outfitFitSmrs.Count; li++)
             {
-                SkinnedMeshRenderer lsmr = _lunabelleFitSmrs[li];
+                SkinnedMeshRenderer lsmr = _outfitFitSmrs[li];
                 if (lsmr == null) continue;
                 SetNamedBlendShape(lsmr, "Fit_Cow0", fitCow0W);
                 SetNamedBlendShape(lsmr, "Fit_Cow100", fitCow100W);
                 SetNamedBlendShape(lsmr, "Fit_PlusXL", fitPlusXlW);
                 SetNamedBlendShape(lsmr, "(No bra)Breasts_Cow", 0f);
                 SetNamedBlendShape(lsmr, "(No bra)Breasts_Small", 0f);
+                SetNamedBlendShape(lsmr, "(Wear bra)Breasts_Big", 0f);
+                SetNamedBlendShape(lsmr, "(Wear bra)Breasts_Cow", 0f);
+                SetNamedBlendShape(lsmr, "(No bra)Nipple_ON", 0f);
+                SetNamedBlendShape(lsmr, "(No bra)Nipple_big", 0f);
+                SetNamedBlendShape(lsmr, "(Wear bra)Nipple_ON", 0f);
+                SetNamedBlendShape(lsmr, "(Wear bra)Nipple_big", 0f);
             }
 
             SyncCatTraitSprings();
+            SyncNutsBunnyTailAndSprings();
         }
 
         private static void SetNamedBlendShape(SkinnedMeshRenderer smr, string bsName, float weight)
@@ -2336,19 +2462,38 @@ namespace VRGame.UI
             string.Equals(partId, "ear_cat", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(partId, "horn_big", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(partId, "cattail", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(partId, "glasses", StringComparison.OrdinalIgnoreCase);
+            string.Equals(partId, "glasses", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(partId, "necktie", StringComparison.OrdinalIgnoreCase);
 
         private static bool IsPresetUnequippedPartId(string partId, bool isHairChip, int presetIdx)
         {
             if (!isHairChip)
             {
-                if (presetIdx == 1) // ルナベル (Lunabelle) — all chips populated!
-                    return false;
+                if (presetIdx == 1) // ルナベル (Lunabelle)
+                {
+                    return string.Equals(partId, "necktie", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "bunny_ear", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "bunny_tail", StringComparison.OrdinalIgnoreCase);
+                }
+                if (presetIdx == 2) // ナッツバニー (Nuts Bunny)
+                {
+                    return string.Equals(partId, "bolero", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "apron", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "skirt", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "inner", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "socks", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "belt", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "hairpin", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "glasses", StringComparison.OrdinalIgnoreCase);
+                }
                 return string.Equals(partId, "bolero", StringComparison.OrdinalIgnoreCase) ||
                        string.Equals(partId, "tops", StringComparison.OrdinalIgnoreCase) ||
                        string.Equals(partId, "apron", StringComparison.OrdinalIgnoreCase) ||
                        string.Equals(partId, "skirt", StringComparison.OrdinalIgnoreCase) ||
-                       string.Equals(partId, "glasses", StringComparison.OrdinalIgnoreCase);
+                       string.Equals(partId, "glasses", StringComparison.OrdinalIgnoreCase) ||
+                       string.Equals(partId, "necktie", StringComparison.OrdinalIgnoreCase) ||
+                       string.Equals(partId, "bunny_ear", StringComparison.OrdinalIgnoreCase) ||
+                       string.Equals(partId, "bunny_tail", StringComparison.OrdinalIgnoreCase);
             }
 
             switch (presetIdx)
