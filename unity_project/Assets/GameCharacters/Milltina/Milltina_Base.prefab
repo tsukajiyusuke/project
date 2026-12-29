@@ -99438,6 +99438,12 @@ MonoBehaviour:
     undersideSquishMarginMeters: 0.008
     undersideSquishSpreadBulge: 0.65
     undersideSquishShadeDepth: 0.26
+    heightMapAsset: {fileID: 11400000, guid: a21825e001ee74243a992f4ebe345b58, type: 2}
+    heightMapSoftnessMeters: 0.0015
+    heightMapMaxSpreadMeters: 0.012
+    heightMapSpreadGain: 0.28
+    heightMapNormalBlend: 0.65
+    heightMapShadeDepthMeters: 0.032
     followCleavage: 0
     maxYawDeg: 42
     groinZOffsetMeters: 0
@@ -99505,6 +99511,12 @@ MonoBehaviour:
     undersideSquishMarginMeters: 0.008
     undersideSquishSpreadBulge: 0.65
     undersideSquishShadeDepth: 0.26
+    heightMapAsset: {fileID: 11400000, guid: a21825e001ee74243a992f4ebe345b58, type: 2}
+    heightMapSoftnessMeters: 0.0015
+    heightMapMaxSpreadMeters: 0.012
+    heightMapSpreadGain: 0.28
+    heightMapNormalBlend: 0.65
+    heightMapShadeDepthMeters: 0.032
     followCleavage: 1
     maxYawDeg: 42
     groinZOffsetMeters: -0.035
@@ -99572,6 +99584,12 @@ MonoBehaviour:
     undersideSquishMarginMeters: 0.008
     undersideSquishSpreadBulge: 0.65
     undersideSquishShadeDepth: 0.26
+    heightMapAsset: {fileID: 11400000, guid: ee99e5a8dbe4cdc4385ea3f67893b50a, type: 2}
+    heightMapSoftnessMeters: 0.0015
+    heightMapMaxSpreadMeters: 0.012
+    heightMapSpreadGain: 0.28
+    heightMapNormalBlend: 0.65
+    heightMapShadeDepthMeters: 0.032
     followCleavage: 0
     maxYawDeg: 42
     groinZOffsetMeters: 0
@@ -99639,6 +99657,12 @@ MonoBehaviour:
     undersideSquishMarginMeters: 0.008
     undersideSquishSpreadBulge: 0.65
     undersideSquishShadeDepth: 0.26
+    heightMapAsset: {fileID: 11400000, guid: ee99e5a8dbe4cdc4385ea3f67893b50a, type: 2}
+    heightMapSoftnessMeters: 0.0015
+    heightMapMaxSpreadMeters: 0.012
+    heightMapSpreadGain: 0.28
+    heightMapNormalBlend: 0.65
+    heightMapShadeDepthMeters: 0.032
     followCleavage: 1
     maxYawDeg: 42
     groinZOffsetMeters: -0.035
@@ -99706,6 +99730,12 @@ MonoBehaviour:
     undersideSquishMarginMeters: 0.008
     undersideSquishSpreadBulge: 0.65
     undersideSquishShadeDepth: 0.26
+    heightMapAsset: {fileID: 11400000, guid: 42d981604dc6dae48824f51d91db8648, type: 2}
+    heightMapSoftnessMeters: 0.0015
+    heightMapMaxSpreadMeters: 0.012
+    heightMapSpreadGain: 0.28
+    heightMapNormalBlend: 0.65
+    heightMapShadeDepthMeters: 0.032
     followCleavage: 0
     maxYawDeg: 42
     groinZOffsetMeters: 0
@@ -99773,6 +99803,12 @@ MonoBehaviour:
     undersideSquishMarginMeters: 0.008
     undersideSquishSpreadBulge: 0.65
     undersideSquishShadeDepth: 0.26
+    heightMapAsset: {fileID: 11400000, guid: 42d981604dc6dae48824f51d91db8648, type: 2}
+    heightMapSoftnessMeters: 0.0015
+    heightMapMaxSpreadMeters: 0.012
+    heightMapSpreadGain: 0.28
+    heightMapNormalBlend: 0.65
+    heightMapShadeDepthMeters: 0.032
     followCleavage: 1
     maxYawDeg: 42
     groinZOffsetMeters: -0.035

@@ -315,6 +315,8 @@ namespace VRGame.SoftBody
             externalHeightMapEnabled = false;
             _extHeightMapAsset = null;
             _extHeightMapOverrideHands = false;
+            if (_outfitHeightMapWasActive)
+                ClearOutfitHeightMapPropertyBlocks();
         }
 
         public bool TryGetExternalHeightMapSquish(
@@ -760,6 +762,10 @@ namespace VRGame.SoftBody
         private static readonly int IdHeightMapL2W = Shader.PropertyToID("_GPZ_HeightMapL2W");
 
         private MaterialPropertyBlock _mpb;
+        private MaterialPropertyBlock _outfitMpb;
+        private readonly System.Collections.Generic.List<SkinnedMeshRenderer> _outfitHeightMapSmrs =
+            new System.Collections.Generic.List<SkinnedMeshRenderer>(8);
+        private bool _outfitHeightMapWasActive;
         private readonly Matrix4x4[] _touchSelfMats = new Matrix4x4[9];
         private readonly Vector4[] _touchSelfData = new Vector4[9];
         private readonly Matrix4x4[] _touchOtherMats = new Matrix4x4[9];
@@ -797,6 +803,19 @@ namespace VRGame.SoftBody
                     }
                 }
             }
+            _outfitHeightMapSmrs.Clear();
+            foreach (var smr in GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            {
+                if (smr == null || smr == bodySkinnedMesh) continue;
+                string n = smr.name;
+                if (string.Equals(n, "Lunabelle_Maid_Top", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(n, "Lunabelle_Apron_Top", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(n, "Lunabelle_NameCard", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(n, "NutsBunny_Body", StringComparison.OrdinalIgnoreCase))
+                {
+                    _outfitHeightMapSmrs.Add(smr);
+                }
+            }
             if (animator != null && animator.isHuman)
             {
                 _lIdxInter = animator.GetBoneTransform(HumanBodyBones.LeftIndexIntermediate) ?? animator.GetBoneTransform(HumanBodyBones.LeftIndexProximal);
@@ -810,6 +829,7 @@ namespace VRGame.SoftBody
                 _bonesCached = true;
             }
             if (_mpb == null) _mpb = new MaterialPropertyBlock();
+            if (_outfitMpb == null) _outfitMpb = new MaterialPropertyBlock();
             UpdateShaderDetection();
         }
 
@@ -1373,6 +1393,7 @@ namespace VRGame.SoftBody
             if (!_bonesCached || bodySkinnedMesh == null || softBody == null) CacheReferences();
             if (bodySkinnedMesh == null || softBody == null || softBody.breastLeft == null || softBody.breastRight == null) return;
             if (_mpb == null) _mpb = new MaterialPropertyBlock();
+            if (_outfitMpb == null) _outfitMpb = new MaterialPropertyBlock();
             UpdateShaderDetection();
 
             float w = handRig != null ? Mathf.Clamp01(Mathf.Max(handRig.CurrentSelfGrabWeight, handRig.CurrentBodyFitWeight)) : 0f;
@@ -1834,21 +1855,108 @@ namespace VRGame.SoftBody
             {
                 Texture2D hTex = _extHeightMapAsset.heightMapTexture;
                 Vector4 hb = _extHeightMapAsset.boundsXZ;
+                Vector4 hmParams = new Vector4(1f, _extHeightMapSoftnessM, _extHeightMapMaxSpreadM, _extHeightMapSpreadGain);
+                Vector4 hmBounds = new Vector4(hb.x, hb.y, 1f / Mathf.Max(hb.z, 1e-4f), 1f / Mathf.Max(hb.w, 1e-4f));
+                Vector4 hmTile = new Vector4(_extHeightMapAsset.gridCols, _extHeightMapAsset.gridRows, _extHeightMapFrame0, _extHeightMapFrame1);
+                Vector4 hmTile2 = new Vector4(_extHeightMapFrameFrac, 1f / Mathf.Max(hTex.width, 1), 1f / Mathf.Max(hTex.height, 1), 0f);
+
+                bool anyOutfitTopActive = false;
+                for (int oi = 0; oi < _outfitHeightMapSmrs.Count; oi++)
+                {
+                    var osmr = _outfitHeightMapSmrs[oi];
+                    if (osmr != null && osmr.enabled && osmr.gameObject.activeInHierarchy)
+                    {
+                        anyOutfitTopActive = true;
+                        break;
+                    }
+                }
+
+                // Dual-offset lockstep when wearing a breast-covering top (Lunabelle / Nuts Bunny):
+                //   - Cloth conforms to partner surface +0.5mm (0mm partner penetration)
+                //   - Skin conforms to partner surface +3.2mm (2.7mm cleanly inside cloth: 0mm poke-through & 0mm gap!)
+                // When naked / Default outfit, skin stays at exact 0.0mm (100% bit-identical to baseline).
+                Matrix4x4 bodyW2L = _extHeightMapW2L;
+                Matrix4x4 bodyL2W = _extHeightMapL2W;
+                if (anyOutfitTopActive)
+                {
+                    const float bodyLayerOffsetM = 0.0032f;
+                    const float clothLayerOffsetM = 0.0005f;
+                    bodyW2L = Matrix4x4.Translate(new Vector3(0f, -bodyLayerOffsetM, 0f)) * _extHeightMapW2L;
+                    bodyL2W = _extHeightMapL2W * Matrix4x4.Translate(new Vector3(0f, +bodyLayerOffsetM, 0f));
+
+                    Matrix4x4 clothW2L = Matrix4x4.Translate(new Vector3(0f, -clothLayerOffsetM, 0f)) * _extHeightMapW2L;
+                    Matrix4x4 clothL2W = _extHeightMapL2W * Matrix4x4.Translate(new Vector3(0f, +clothLayerOffsetM, 0f));
+
+                    if (_outfitMpb == null) _outfitMpb = new MaterialPropertyBlock();
+                    _outfitMpb.Clear();
+                    _outfitMpb.SetFloat(IdDentEnable, 0f);
+                    _outfitMpb.SetFloat(IdDentOn, 0f);
+                    _outfitMpb.SetFloat(IdRealEnable, 0f);
+                    _outfitMpb.SetFloat(IdRodEnable, 0f);
+                    _outfitMpb.SetFloat(IdTouchEnable, 0f);
+                    _outfitMpb.SetFloat(IdSquishEnable, 0f);
+                    _outfitMpb.SetVector(IdBodyCapParams, Vector4.zero);
+                    _outfitMpb.SetVector(IdBodyCapSpread, Vector4.zero);
+                    _outfitMpb.SetTexture(IdHeightMapTex, hTex);
+                    _outfitMpb.SetVector(IdHeightMapParams, hmParams);
+                    // Zero shade depth on cloth (y = 0) so white/black outfit materials never receive dark skin shadow tint
+                    _outfitMpb.SetVector(IdHeightMapParams2, new Vector4(_extHeightMapNormalBlend, 0f, breastMidWorld.x, 0f));
+                    _outfitMpb.SetVector(IdHeightMapBounds, hmBounds);
+                    _outfitMpb.SetVector(IdHeightMapTile, hmTile);
+                    _outfitMpb.SetVector(IdHeightMapTile2, hmTile2);
+                    _outfitMpb.SetMatrix(IdHeightMapW2L, clothW2L);
+                    _outfitMpb.SetMatrix(IdHeightMapL2W, clothL2W);
+
+                    for (int oi = 0; oi < _outfitHeightMapSmrs.Count; oi++)
+                    {
+                        var osmr = _outfitHeightMapSmrs[oi];
+                        if (osmr != null && osmr.enabled && osmr.gameObject.activeInHierarchy)
+                            osmr.SetPropertyBlock(_outfitMpb);
+                    }
+                    _outfitHeightMapWasActive = true;
+                }
+                else if (_outfitHeightMapWasActive)
+                {
+                    ClearOutfitHeightMapPropertyBlocks();
+                }
+
                 _mpb.SetTexture(IdHeightMapTex, hTex);
-                _mpb.SetVector(IdHeightMapParams, new Vector4(1f, _extHeightMapSoftnessM, _extHeightMapMaxSpreadM, _extHeightMapSpreadGain));
+                _mpb.SetVector(IdHeightMapParams, hmParams);
                 _mpb.SetVector(IdHeightMapParams2, new Vector4(_extHeightMapNormalBlend, _extHeightMapShadeDepthM, breastMidWorld.x, 0f));
-                _mpb.SetVector(IdHeightMapBounds, new Vector4(hb.x, hb.y, 1f / Mathf.Max(hb.z, 1e-4f), 1f / Mathf.Max(hb.w, 1e-4f)));
-                _mpb.SetVector(IdHeightMapTile, new Vector4(_extHeightMapAsset.gridCols, _extHeightMapAsset.gridRows, _extHeightMapFrame0, _extHeightMapFrame1));
-                _mpb.SetVector(IdHeightMapTile2, new Vector4(_extHeightMapFrameFrac, 1f / Mathf.Max(hTex.width, 1), 1f / Mathf.Max(hTex.height, 1), 0f));
-                _mpb.SetMatrix(IdHeightMapW2L, _extHeightMapW2L);
-                _mpb.SetMatrix(IdHeightMapL2W, _extHeightMapL2W);
+                _mpb.SetVector(IdHeightMapBounds, hmBounds);
+                _mpb.SetVector(IdHeightMapTile, hmTile);
+                _mpb.SetVector(IdHeightMapTile2, hmTile2);
+                _mpb.SetMatrix(IdHeightMapW2L, bodyW2L);
+                _mpb.SetMatrix(IdHeightMapL2W, bodyL2W);
             }
             else
             {
                 _mpb.SetVector(IdHeightMapParams, Vector4.zero);
+                if (_outfitHeightMapWasActive)
+                    ClearOutfitHeightMapPropertyBlocks();
             }
 
             bodySkinnedMesh.SetPropertyBlock(_mpb);
+        }
+
+        private void ClearOutfitHeightMapPropertyBlocks()
+        {
+            if (_outfitMpb == null) _outfitMpb = new MaterialPropertyBlock();
+            _outfitMpb.Clear();
+            _outfitMpb.SetFloat(IdDentEnable, 0f);
+            _outfitMpb.SetFloat(IdDentOn, 0f);
+            _outfitMpb.SetFloat(IdRealEnable, 0f);
+            _outfitMpb.SetFloat(IdRodEnable, 0f);
+            _outfitMpb.SetFloat(IdTouchEnable, 0f);
+            _outfitMpb.SetFloat(IdSquishEnable, 0f);
+            _outfitMpb.SetVector(IdBodyCapParams, Vector4.zero);
+            _outfitMpb.SetVector(IdHeightMapParams, Vector4.zero);
+            for (int oi = 0; oi < _outfitHeightMapSmrs.Count; oi++)
+            {
+                var osmr = _outfitHeightMapSmrs[oi];
+                if (osmr != null) osmr.SetPropertyBlock(_outfitMpb);
+            }
+            _outfitHeightMapWasActive = false;
         }
 
         private static Vector3 EstimateBreastMoundCenter(Transform breastBone, Vector3 palmWorld, Vector3 palmInnerNormal, float collisionRadius)

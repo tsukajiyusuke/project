@@ -597,6 +597,8 @@ namespace VRGame.Editor.PipelineTools
             Material templateTrans = AssetDatabase.LoadAssetAtPath<Material>("Assets/GameCharacters/Milltina/Materials/Milltina_Hair_Alpha.mat");
             Shader shOpaque = Shader.Find("Hidden/lilSSRT/RTAO/OpaqueOutline") ?? (templateOpaque != null ? templateOpaque.shader : Shader.Find("lilToon"));
             Shader shTrans = Shader.Find("Hidden/lilSSRT/TransparentOutline") ?? (templateTrans != null ? templateTrans.shader : Shader.Find("Hidden/lilToonTransparent"));
+            Shader shGpzOpaque = Shader.Find("Hidden/GPZ_lilSSRT/OpaqueOutline") ?? shOpaque;
+            Shader shGpzTrans = Shader.Find("Hidden/GPZ_lilSSRT/TransparentOutline") ?? shTrans;
 
             var rtPosX = AssetDatabase.LoadAssetAtPath<RenderTexture>("Assets/MeltzzZ/lilSSRT/Tex/+X.renderTexture");
             var rtNegX = AssetDatabase.LoadAssetAtPath<RenderTexture>("Assets/MeltzzZ/lilSSRT/Tex/-X.renderTexture");
@@ -641,7 +643,10 @@ namespace VRGame.Editor.PipelineTools
                 string matPath = $"{LunabelleMatDir}/{entry.name}.mat";
                 bool isGlass = string.Equals(entry.shaderKind, "glass", StringComparison.OrdinalIgnoreCase);
                 bool isTrans = isGlass || string.Equals(entry.shaderKind, "transparent", StringComparison.OrdinalIgnoreCase);
-                Shader targetShader = isTrans ? shTrans : shOpaque;
+                bool useGpzCloth = string.Equals(entry.name, "Lunabelle_UV2_BW", StringComparison.OrdinalIgnoreCase) ||
+                                   string.Equals(entry.name, "Lunabelle_UV3_BW", StringComparison.OrdinalIgnoreCase) ||
+                                   string.Equals(entry.name, "Lunabelle_NameCard_BW", StringComparison.OrdinalIgnoreCase);
+                Shader targetShader = useGpzCloth ? (isTrans ? shGpzTrans : shGpzOpaque) : (isTrans ? shTrans : shOpaque);
 
                 Material mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
                 if (mat == null)
@@ -779,6 +784,22 @@ namespace VRGame.Editor.PipelineTools
                 SetMaterialKeyword(mat, "LILSSRT_AO_MASK", false);
                 SetMaterialKeyword(mat, "LILSSRT_FAKE_BOUNCE", true);
                 SetMaterialKeyword(mat, "LILSSRT_AO_DEBUG", false);
+
+                if (useGpzCloth)
+                {
+                    if (mat.HasProperty("_GPZ_DentEnable")) mat.SetFloat("_GPZ_DentEnable", 0f);
+                    if (mat.HasProperty("_GPZ_DentOn")) mat.SetFloat("_GPZ_DentOn", 0f);
+                    if (mat.HasProperty("_GPZ_TouchEnable")) mat.SetFloat("_GPZ_TouchEnable", 0f);
+                    if (mat.HasProperty("_GPZ_OccEnable")) mat.SetFloat("_GPZ_OccEnable", 0f);
+                    if (mat.HasProperty("_GPZ_AOEnable")) mat.SetFloat("_GPZ_AOEnable", 0f);
+                    if (mat.HasProperty("_GPZ_CSEnable")) mat.SetFloat("_GPZ_CSEnable", 0f);
+                    if (mat.HasProperty("_GPZ_SquishEnable")) mat.SetFloat("_GPZ_SquishEnable", 0f);
+                    if (mat.HasProperty("_GPZ_RodEnable")) mat.SetFloat("_GPZ_RodEnable", 0f);
+                    if (mat.HasProperty("_GPZ_RealEnable")) mat.SetFloat("_GPZ_RealEnable", 0f);
+                    if (mat.HasProperty("_GPZ_Mask")) mat.SetTexture("_GPZ_Mask", null);
+                    if (mat.HasProperty("_GPZ_ShadowMask")) mat.SetTexture("_GPZ_ShadowMask", null);
+                    SetMaterialKeyword(mat, "GPZ_NO_LIGHT", true);
+                }
 
                 EditorUtility.SetDirty(mat);
                 result[entry.name] = mat;

@@ -224,6 +224,8 @@ namespace VRGame.UI
         private readonly List<SkinnedMeshRenderer> _outfitFitSmrs = new List<SkinnedMeshRenderer>(16);
         private bool _listenersBound;
         private int _pendingBlackoutVariantIndex = -1;
+        private bool _topsForcedOffByScene;
+        private bool[] _savedTopsActiveBeforeSceneLock;
 
         // Strictly isolated per-target HSV states so switching Hair <-> Eye NEVER leaks colors across targets!
         private float _hairHue = 0.58f;
@@ -235,6 +237,7 @@ namespace VRGame.UI
         private bool _suppressWheelCallback;
 
         public int ActiveOutfitPresetIndex { get; private set; }
+        public bool IsTopsForcedOffByScene => _topsForcedOffByScene;
         public int ActiveHairPresetIndex { get; private set; }
         public int ActiveBodyVariantIndex { get; private set; }
         public ColorEditTarget ActiveColorTarget { get; private set; } = ColorEditTarget.Hair;
@@ -1133,6 +1136,21 @@ namespace VRGame.UI
                     if (preservePersistentTraits && IsPersistentTraitPartId(g.partId))
                         continue;
                     g.currentActive = g.defaultActive;
+                    if (_topsForcedOffByScene && string.Equals(g.partId, "tops", StringComparison.OrdinalIgnoreCase))
+                    {
+                        EnsureSavedTopsLockArray();
+                        _savedTopsActiveBeforeSceneLock[activeIdx] = g.defaultActive;
+                        g.currentActive = false;
+                    }
+                }
+            }
+            else if (_topsForcedOffByScene && _outfitPartBindings != null)
+            {
+                for (int i = 0; i < _outfitPartBindings.Length; i++)
+                {
+                    PartTargetGroup g = _outfitPartBindings[i];
+                    if (g != null && g.HasTargets && string.Equals(g.partId, "tops", StringComparison.OrdinalIgnoreCase))
+                        g.currentActive = false;
                 }
             }
 
@@ -1423,11 +1441,91 @@ namespace VRGame.UI
             return false;
         }
 
+        public bool IsOutfitPartLockedDisabled(string partId)
+        {
+            return _topsForcedOffByScene &&
+                   string.Equals(partId, "tops", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private void EnsureSavedTopsLockArray()
+        {
+            int len = (_outfitPresetGroups != null && _outfitPresetGroups.Length > 0) ? _outfitPresetGroups.Length : 8;
+            if (_savedTopsActiveBeforeSceneLock == null || _savedTopsActiveBeforeSceneLock.Length != len)
+            {
+                _savedTopsActiveBeforeSceneLock = new bool[len];
+                for (int i = 0; i < len; i++) _savedTopsActiveBeforeSceneLock[i] = true;
+            }
+        }
+
+        /// <summary>
+        /// Forces the "tops" outfit part OFF and locks its UI chip unselectable across ALL outfits
+        /// (e.g., during 膝立ち B / Scene_Kneel_NSeries), restoring each outfit's prior user preference
+        /// cleanly when leaving the restricted scene.
+        /// </summary>
+        public void SetSceneTopsForcedOff(bool forcedOff)
+        {
+            bool prev = _topsForcedOffByScene;
+            _topsForcedOffByScene = forcedOff;
+
+            if (_outfitPresetGroups != null && _outfitPresetGroups.Length > 0)
+            {
+                EnsureSavedTopsLockArray();
+                int activeIdx = Mathf.Clamp(ActiveOutfitPresetIndex, 0, _outfitPresetGroups.Length - 1);
+
+                if (forcedOff)
+                {
+                    for (int p = 0; p < _outfitPresetGroups.Length; p++)
+                    {
+                        var grp = _outfitPresetGroups[p];
+                        if (grp == null || grp.partBindings == null) continue;
+                        for (int i = 0; i < grp.partBindings.Length; i++)
+                        {
+                            PartTargetGroup g = grp.partBindings[i];
+                            if (g == null || !g.HasTargets || !string.Equals(g.partId, "tops", StringComparison.OrdinalIgnoreCase))
+                                continue;
+                            if (!prev)
+                                _savedTopsActiveBeforeSceneLock[p] = g.currentActive;
+                            if (p == activeIdx)
+                                SetPartGroupActiveInternal(g, false);
+                            else
+                                g.currentActive = false;
+                        }
+                    }
+                }
+                else if (prev)
+                {
+                    for (int p = 0; p < _outfitPresetGroups.Length; p++)
+                    {
+                        var grp = _outfitPresetGroups[p];
+                        if (grp == null || grp.partBindings == null) continue;
+                        for (int i = 0; i < grp.partBindings.Length; i++)
+                        {
+                            PartTargetGroup g = grp.partBindings[i];
+                            if (g == null || !g.HasTargets || !string.Equals(g.partId, "tops", StringComparison.OrdinalIgnoreCase))
+                                continue;
+                            bool restored = _savedTopsActiveBeforeSceneLock[p];
+                            if (p == activeIdx)
+                                SetPartGroupActiveInternal(g, restored);
+                            else
+                                g.currentActive = restored;
+                        }
+                    }
+                }
+            }
+
+            if (_targetCharacterRoot != null)
+            {
+                SyncCoupledPartBlendShapes();
+            }
+            RefreshPartChipVisuals(outfitPartChips, _outfitPartBindings, outfitChipRow1, outfitChipRow2, outfitChipRow3, outfitChipRow4);
+        }
+
         public bool ToggleOutfitPart(int index)
         {
             if (!IsOutfitPartAvailable(index)) return false;
             PartTargetGroup g = _outfitPartBindings[index];
             string pid = g.partId;
+            if (IsOutfitPartLockedDisabled(pid)) return false;
 
             if (IsEarExclusivePartId(pid))
             {
@@ -2357,7 +2455,9 @@ namespace VRGame.UI
                 }
 
                 c.root.SetActive(true);
-                bool lockedDisabled = isHairChipRow && hasCharacterBound && IsHairPartLockedDisabled(c.partId);
+                bool lockedDisabled = isHairChipRow
+                    ? (hasCharacterBound && IsHairPartLockedDisabled(c.partId))
+                    : IsOutfitPartLockedDisabled(c.partId);
                 if (c.button != null) c.button.interactable = !lockedDisabled;
 
                 // Auto-reflow visible chips cleanly across Row 1..4 without gaps (preserving exact declared order)
