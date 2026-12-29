@@ -59,6 +59,7 @@ namespace VRGame.Editor.PipelineTools
                 {
                     GraftDefaultCostumePartsToMilltinaBase();
                     GraftKirihaHairstylesToMilltinaBase();
+                    GraftLunabelleOutfitToMilltinaBase();
                 }
 
                 bool uiNeedsHairPresetUpgrade = false;
@@ -66,7 +67,9 @@ namespace VRGame.Editor.PipelineTools
                 {
                     var existingUi = AssetDatabase.LoadAssetAtPath<GameObject>(uiPrefab);
                     var existingApp = existingUi != null ? existingUi.GetComponent<CharacterAppearanceController>() : null;
-                    if (existingApp == null || existingApp.PopulatedHairPresetCount < DefaultPopulatedHairPresetLabels.Length)
+                    if (existingApp == null ||
+                        existingApp.PopulatedHairPresetCount < DefaultPopulatedHairPresetLabels.Length ||
+                        existingApp.PopulatedOutfitPresetCount < DefaultPopulatedOutfitPresetLabels.Length)
                         uiNeedsHairPresetUpgrade = true;
                 }
 

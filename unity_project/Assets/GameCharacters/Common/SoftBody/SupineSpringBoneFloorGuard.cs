@@ -142,7 +142,10 @@ namespace VRGame.SoftBody
                 bool isDefaultSide = string.Equals(cmt, "Hair_Default_Side", System.StringComparison.Ordinal);
                 bool isDefaultTwinTails = string.Equals(cmt, "Hair_TwinTails", System.StringComparison.Ordinal);
                 bool isDefaultTwinTailRibbons = string.Equals(cmt, "Hair_TwinTail_Ribbons", System.StringComparison.Ordinal);
-                bool isDefaultRibbons = string.Equals(cmt, "CowEars_Ribbons_And_CowTail", System.StringComparison.Ordinal);
+                bool isDefaultRibbons =
+                    string.Equals(cmt, "CowEars_Ribbons_And_CowTail", System.StringComparison.Ordinal) ||
+                    cmt.StartsWith("CatTraits_", System.StringComparison.OrdinalIgnoreCase) ||
+                    cmt.StartsWith("Lunabelle_", System.StringComparison.OrdinalIgnoreCase);
 
                 var list = new List<VRMSpringBoneColliderGroup>();
                 if (orig != null)
