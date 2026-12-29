@@ -258,6 +258,7 @@ namespace VRGame.UI
         private GameObject _prewarmTempCamGo;
         private GameObject _prewarmTempQuadGo;
         private RenderTexture _prewarmTempRt;
+        private RenderTexture _prewarmTempBounceRt;
         private readonly Dictionary<Mesh, Dictionary<string, int>> _blendShapeIndexCache = new Dictionary<Mesh, Dictionary<string, int>>(32);
 
         public bool HasPrewarmedAppearanceAssets => _hasPrewarmedAssets;
@@ -366,6 +367,8 @@ namespace VRGame.UI
                 return;
             }
 
+            StopAndCleanupPrewarmResources();
+            _hasPrewarmedAssets = false;
             RestoreAndDisposeRuntimeHairClones();
             RestoreAndDisposeRuntimeEyeClones();
 
@@ -705,6 +708,7 @@ namespace VRGame.UI
             }
             finally
             {
+                (steps as IDisposable)?.Dispose();
                 _prewarmCoroutine = null;
             }
         }
@@ -792,7 +796,6 @@ namespace VRGame.UI
 
             const int isolatedPrewarmLayer = 31;
             var warmedMats = new HashSet<Material>();
-            RenderTexture bounceRt = null;
 
             try
             {
@@ -825,12 +828,12 @@ namespace VRGame.UI
                     autoGenerateMips = false,
                     depthStencilFormat = GraphicsFormat.D16_UNorm
                 };
-                bounceRt = new RenderTexture(bounceRtDesc)
+                _prewarmTempBounceRt = new RenderTexture(bounceRtDesc)
                 {
                     name = "AppearancePrewarmBounce16x16_RT",
                     hideFlags = HideFlags.DontSave
                 };
-                bounceRt.Create();
+                _prewarmTempBounceRt.Create();
 
                 _prewarmTempCamGo = new GameObject("AppearancePrewarmCamera_Temp") { hideFlags = HideFlags.DontSave };
                 _prewarmTempCamGo.transform.position = new Vector3(0f, -500f, 0f);
@@ -896,14 +899,14 @@ namespace VRGame.UI
 
                 // Phase A2: Same unique shader combos with LilSSRTBounceCameraRig config (no-HDR, no-shadows, no-depth)
                 // so CutoutOutline & outfit shaders never recompile on the first BounceRig capture frame!
-                warmupCam.targetTexture = bounceRt;
+                warmupCam.targetTexture = _prewarmTempBounceRt;
                 warmupCam.allowHDR = false;
                 urpData.renderShadows = false;
                 urpData.requiresDepthOption = CameraOverrideOption.Off;
                 urpData.requiresColorOption = CameraOverrideOption.Off;
                 for (int i = 0; i < primaryMats.Count; i++)
                 {
-                    if (_prewarmTempCamGo == null || _prewarmTempQuadGo == null || bounceRt == null)
+                    if (_prewarmTempCamGo == null || _prewarmTempQuadGo == null || _prewarmTempBounceRt == null)
                         yield break;
                     var entry = primaryMats[i];
                     quadMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
@@ -938,15 +941,16 @@ namespace VRGame.UI
 
                     GameObject go = smr.gameObject;
                     int origLayer = go.layer;
+                    bool origActiveSelf = go.activeSelf;
                     try
                     {
                         go.layer = isolatedPrewarmLayer;
-                        go.SetActive(true);
+                        if (!origActiveSelf) go.SetActive(true);
                         warmupCam.Render();
                     }
                     finally
                     {
-                        go.SetActive(false);
+                        go.SetActive(origActiveSelf);
                         go.layer = origLayer;
                     }
 
@@ -1010,12 +1014,6 @@ namespace VRGame.UI
             }
             finally
             {
-                if (bounceRt != null)
-                {
-                    bounceRt.Release();
-                    if (Application.isPlaying) Destroy(bounceRt);
-                    else DestroyImmediate(bounceRt);
-                }
                 CleanupPrewarmTempObjects();
             }
         }
@@ -1032,6 +1030,11 @@ namespace VRGame.UI
 
         private void CleanupPrewarmTempObjects()
         {
+            if (_prewarmTempCamGo != null)
+            {
+                Camera c = _prewarmTempCamGo.GetComponent<Camera>();
+                if (c != null) c.targetTexture = null;
+            }
             if (_prewarmTempQuadGo != null)
             {
                 if (Application.isPlaying) Destroy(_prewarmTempQuadGo);
@@ -1044,8 +1047,17 @@ namespace VRGame.UI
                 else DestroyImmediate(_prewarmTempCamGo);
                 _prewarmTempCamGo = null;
             }
+            if (_prewarmTempBounceRt != null)
+            {
+                if (RenderTexture.active == _prewarmTempBounceRt) RenderTexture.active = null;
+                _prewarmTempBounceRt.Release();
+                if (Application.isPlaying) Destroy(_prewarmTempBounceRt);
+                else DestroyImmediate(_prewarmTempBounceRt);
+                _prewarmTempBounceRt = null;
+            }
             if (_prewarmTempRt != null)
             {
+                if (RenderTexture.active == _prewarmTempRt) RenderTexture.active = null;
                 _prewarmTempRt.Release();
                 if (Application.isPlaying) Destroy(_prewarmTempRt);
                 else DestroyImmediate(_prewarmTempRt);
@@ -3304,17 +3316,60 @@ namespace VRGame.UI
                        string.Equals(partId, "hat", StringComparison.OrdinalIgnoreCase);
             }
 
+            return !IsHairPresetEquippedPartId(presetIdx, partId);
+        }
+
+        private static bool IsHairPresetEquippedPartId(int presetIdx, string partId)
+        {
+            if (string.IsNullOrEmpty(partId)) return false;
             switch (presetIdx)
             {
                 case 1: // ハーフツイン (Kiriha22)
-                    return string.Equals(partId, "ahoge", StringComparison.OrdinalIgnoreCase);
-                case 2: // シルキーロング (Kiriha25)
-                    return string.Equals(partId, "tail", StringComparison.OrdinalIgnoreCase) ||
+                    return string.Equals(partId, "bangs", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "side", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "wisp", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "tail", StringComparison.OrdinalIgnoreCase) ||
                            string.Equals(partId, "ornament", StringComparison.OrdinalIgnoreCase);
+                case 2: // シルキーロング (Kiriha25)
+                    return string.Equals(partId, "bangs", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "side", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "wisp", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "ahoge", StringComparison.OrdinalIgnoreCase);
                 case 3: // ポニーテール (Kiriha27)
-                    return string.Equals(partId, "ornament", StringComparison.OrdinalIgnoreCase);
+                    return string.Equals(partId, "bangs", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "side", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "wisp", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "tail", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "ahoge", StringComparison.OrdinalIgnoreCase);
+                case 4: // お団子ポニー (Odango)
+                    return string.Equals(partId, "bangs", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "side", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "wisp", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "back_hair", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "tail", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "bun", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "ahoge", StringComparison.OrdinalIgnoreCase);
+                case 5: // クラゲロング (Kurage)
+                    return string.Equals(partId, "bangs", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "side", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "wisp", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "hair_ear", StringComparison.OrdinalIgnoreCase);
+                case 6: // くせ毛ボブ (Kusekke)
+                    return string.Equals(partId, "bangs", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "side", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "ornament", StringComparison.OrdinalIgnoreCase);
+                case 7: // さらさらショート (Sarasara)
+                    return string.Equals(partId, "bangs", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "side", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "ornament", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "hair_hairpin", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "hair_ear", StringComparison.OrdinalIgnoreCase);
                 default: // デフォルト (Milltina)
-                    return string.Equals(partId, "ahoge", StringComparison.OrdinalIgnoreCase);
+                    return string.Equals(partId, "bangs", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "side", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "wisp", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "tail", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "ornament", StringComparison.OrdinalIgnoreCase);
             }
         }
 
@@ -3442,11 +3497,23 @@ namespace VRGame.UI
 
             if (_outfitPartBindings != null && _outfitPartBindings.Length > 0)
             {
+                EnsureSavedTopsLockArray();
+                int presetIdx = (_savedTopsActiveBeforeSceneLock != null && _savedTopsActiveBeforeSceneLock.Length > 0)
+                    ? Mathf.Clamp(ActiveOutfitPresetIndex, 0, _savedTopsActiveBeforeSceneLock.Length - 1)
+                    : 0;
                 var list = new List<SavedPartStateEntry>(_outfitPartBindings.Length);
                 for (int i = 0; i < _outfitPartBindings.Length; i++)
                 {
-                    if (!string.IsNullOrEmpty(_outfitPartBindings[i].partId))
-                        list.Add(new SavedPartStateEntry { partId = _outfitPartBindings[i].partId, active = _outfitPartBindings[i].currentActive });
+                    string pid = _outfitPartBindings[i].partId;
+                    if (!string.IsNullOrEmpty(pid))
+                    {
+                        bool activeToSave = IsOutfitPartLockedDisabled(pid) &&
+                                            _savedTopsActiveBeforeSceneLock != null &&
+                                            presetIdx < _savedTopsActiveBeforeSceneLock.Length
+                            ? _savedTopsActiveBeforeSceneLock[presetIdx]
+                            : _outfitPartBindings[i].currentActive;
+                        list.Add(new SavedPartStateEntry { partId = pid, active = activeToSave });
+                    }
                 }
                 snap.outfitParts = list.ToArray();
             }

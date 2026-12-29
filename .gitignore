@@ -91,6 +91,10 @@ unity_project/Assets/GameCharacters/Common/Motions/VMD_Socket*.meta
 unity_project/Assets/__Temp*/
 unity_project/Assets/__Temp*.meta
 
+# Unity Editor crash recovery scenes (auto-generated on crash; never track)
+unity_project/Assets/_Recovery/
+unity_project/Assets/_Recovery*.meta
+
 # Secrets, environment files & credentials (never commit)
 .env
 .env.*

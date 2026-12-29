@@ -5532,8 +5532,61 @@ namespace VRGame.Editor.PipelineTools
                     fader.EnsureCurtainsForTesting();
                     vrCurtainOk = fader.IsVrCurtainCanvasEnabled && fader.VrCurtainRenderQueue == 4500;
                 }
-                bool finalOk = ok && vrCurtainOk;
-                string json = $"{{\"ok\":{(finalOk ? "true" : "false")},\"kneelBBlackoutOk\":{(ok ? "true" : "false")},\"vrCurtainOk\":{(vrCurtainOk ? "true" : "false")}}}";
+
+                // Verify #1: Tab 3 CaptureSaveSnapshot during Kneel B preserves user tops preference (true & false)
+                bool kneelBSaveTopsOk = false;
+                bool prewarmAbortCleanOk = false;
+                var app = menuCtrl.CharacterAppearance;
+                if (app != null)
+                {
+                    bool CheckPresetKneelBSave(int presetIdx)
+                    {
+                        app.SetSceneTopsForcedOff(false);
+                        app.SelectOutfitPreset(presetIdx);
+                        if (!app.IsOutfitPartEnabledById("tops")) app.ToggleOutfitPartById("tops");
+                        bool onBefore = app.IsOutfitPartEnabledById("tops");
+                        app.SetSceneTopsForcedOff(true);
+                        bool lockedOffDuring = !app.IsOutfitPartEnabledById("tops");
+                        var snapOn = app.CaptureSaveSnapshot();
+                        bool savedOnTrue = false;
+                        foreach (var e in snapOn.outfitParts)
+                            if (string.Equals(e.partId, "tops", StringComparison.OrdinalIgnoreCase)) savedOnTrue = e.active;
+
+                        app.SetSceneTopsForcedOff(false);
+                        app.ToggleOutfitPartById("tops"); // user turns tops OFF explicitly
+                        bool offBefore = !app.IsOutfitPartEnabledById("tops");
+                        app.SetSceneTopsForcedOff(true);
+                        var snapOff = app.CaptureSaveSnapshot();
+                        bool savedOffFalse = true;
+                        foreach (var e in snapOff.outfitParts)
+                            if (string.Equals(e.partId, "tops", StringComparison.OrdinalIgnoreCase)) savedOffFalse = !e.active;
+
+                        // Restore snapOn while in normal scene -> tops must come back ON
+                        app.SetSceneTopsForcedOff(false);
+                        app.ApplySaveSnapshot(snapOn);
+                        bool restoredOn = app.IsOutfitPartEnabledById("tops");
+                        return onBefore && lockedOffDuring && savedOnTrue && offBefore && savedOffFalse && restoredOn;
+                    }
+                    kneelBSaveTopsOk = CheckPresetKneelBSave(1) && CheckPresetKneelBSave(4);
+                    app.SetSceneTopsForcedOff(false);
+                    app.SelectOutfitPreset(0);
+
+                    // Verify #7: Mid-prewarm abort (OnDisable) cleans up BOTH AppearancePrewarm16x16_RT & AppearancePrewarmBounce16x16_RT
+                    var pwSeq = app.CreateProgressivePrewarmSequenceForTesting();
+                    for (int s = 0; s < 5 && pwSeq.MoveNext(); s++) { }
+                    app.gameObject.SendMessage("OnDisable", SendMessageOptions.DontRequireReceiver);
+                    int leakedPrewarmRts = 0;
+                    foreach (var r in Resources.FindObjectsOfTypeAll<RenderTexture>())
+                    {
+                        if (r != null && (r.name == "AppearancePrewarm16x16_RT" || r.name == "AppearancePrewarmBounce16x16_RT"))
+                            leakedPrewarmRts++;
+                    }
+                    prewarmAbortCleanOk = leakedPrewarmRts == 0;
+                    Debug.Log($"REVIEW_FIX_DIAG: kneelBSaveTopsOk={kneelBSaveTopsOk} prewarmAbortCleanOk={prewarmAbortCleanOk} leakedPrewarmRts={leakedPrewarmRts}");
+                }
+
+                bool finalOk = ok && vrCurtainOk && kneelBSaveTopsOk && prewarmAbortCleanOk;
+                string json = $"{{\"ok\":{(finalOk ? "true" : "false")},\"kneelBBlackoutOk\":{(ok ? "true" : "false")},\"vrCurtainOk\":{(vrCurtainOk ? "true" : "false")},\"kneelBSaveTopsOk\":{(kneelBSaveTopsOk ? "true" : "false")},\"prewarmAbortCleanOk\":{(prewarmAbortCleanOk ? "true" : "false")}}}";
                 Debug.Log("RESULT_JSON:" + json);
                 EditorApplication.Exit(finalOk ? 0 : 1);
             }
@@ -5744,6 +5797,9 @@ namespace VRGame.Editor.PipelineTools
 
         public static void DiagnoseOutfitLoadAndLapM8Batch()
         {
+            int exitCode = 1;
+            Camera mainCam = null;
+            RenderTexture prevTarget = null;
             RenderTexture rt = null;
             Texture2D readTex = null;
             Mesh tmpBake = null;
@@ -5770,7 +5826,7 @@ namespace VRGame.Editor.PipelineTools
                 var forearmCtrl = charGo.GetComponent<ForearmLegGrabPartnerController>();
                 var poseBlender = menuCtrl.MotionPoseBlender;
                 var springDriver = charGo.GetComponent<VrmSpringBoneLateDriver>();
-                var mainCam = Camera.main ?? UnityEngine.Object.FindFirstObjectByType<Camera>(FindObjectsInactive.Include);
+                mainCam = Camera.main ?? UnityEngine.Object.FindFirstObjectByType<Camera>(FindObjectsInactive.Include);
 
                 // =========================================================
                 // PART 1: TDR-Safe Progressive Appearance Prewarm + Outfit Switch Verification
@@ -5820,7 +5876,7 @@ namespace VRGame.Editor.PipelineTools
                 };
                 rt = new RenderTexture(rtDesc);
                 readTex = new Texture2D(320, 320, TextureFormat.RGBA32, false);
-                RenderTexture prevTarget = mainCam != null ? mainCam.targetTexture : null;
+                prevTarget = mainCam != null ? mainCam.targetTexture : null;
                 if (mainCam != null)
                 {
                     mainCam.targetTexture = rt;
@@ -6132,24 +6188,34 @@ namespace VRGame.Editor.PipelineTools
                     maxSelectMs,
                     totalCyanPx);
                 Debug.Log("RESULT_JSON:" + json);
-                EditorApplication.Exit(allOk ? 0 : 1);
+                exitCode = allOk ? 0 : 1;
             }
             catch (Exception ex)
             {
                 Debug.LogError("OUTFIT_LAPM8_DIAG_ERROR: " + ex);
                 Debug.Log($"RESULT_JSON:{{\"ok\":false,\"error\":\"{EscapeJson(ex.Message)}\"}}");
-                EditorApplication.Exit(1);
+                exitCode = 1;
             }
             finally
             {
-                if (rt != null) UnityEngine.Object.DestroyImmediate(rt);
+                if (rt != null && RenderTexture.active == rt) RenderTexture.active = null;
+                if (mainCam != null && rt != null && mainCam.targetTexture == rt) mainCam.targetTexture = prevTarget;
+                if (rt != null)
+                {
+                    rt.Release();
+                    UnityEngine.Object.DestroyImmediate(rt);
+                }
                 if (readTex != null) UnityEngine.Object.DestroyImmediate(readTex);
                 if (tmpBake != null) UnityEngine.Object.DestroyImmediate(tmpBake);
             }
+            EditorApplication.Exit(exitCode);
         }
 
         public static void DiagnoseLiliaMareAndPlusXlM5Batch()
         {
+            int exitCode = 1;
+            Camera mainCam = null;
+            RenderTexture prevTarget = null;
             Mesh tmpCape = null;
             Mesh tmpTarget = null;
             RenderTexture rt = null;
@@ -6172,7 +6238,7 @@ namespace VRGame.Editor.PipelineTools
                 var handRig = charGo.GetComponent<SelfHandBreastRigController>();
                 var seizaCtrl = charGo.GetComponent<SeizaSupinePartnerController>();
                 var springDriver = charGo.GetComponent<VrmSpringBoneLateDriver>();
-                var mainCam = Camera.main ?? UnityEngine.Object.FindFirstObjectByType<Camera>(FindObjectsInactive.Include);
+                mainCam = Camera.main ?? UnityEngine.Object.FindFirstObjectByType<Camera>(FindObjectsInactive.Include);
 
                 // =========================================================
                 // 0) Print exact SettingsUiSceneCatalog mapping for Scene_Lap
@@ -6270,7 +6336,7 @@ namespace VRGame.Editor.PipelineTools
                     depthStencilFormat = UnityEngine.Experimental.Rendering.GraphicsFormat.D24_UNorm_S8_UInt
                 };
                 rt = new RenderTexture(rtDesc);
-                RenderTexture prevTarget = mainCam != null ? mainCam.targetTexture : null;
+                prevTarget = mainCam != null ? mainCam.targetTexture : null;
                 if (mainCam != null)
                 {
                     mainCam.targetTexture = rt;
@@ -6592,20 +6658,27 @@ namespace VRGame.Editor.PipelineTools
                 }
 
                 Debug.Log("RESULT_JSON:{\"ok\":true}");
-                EditorApplication.Exit(0);
+                exitCode = 0;
             }
             catch (Exception ex)
             {
                 Debug.LogError("LILIAMARE_M5_DIAG_ERROR: " + ex);
                 Debug.Log($"RESULT_JSON:{{\"ok\":false,\"error\":\"{EscapeJson(ex.Message)}\"}}");
-                EditorApplication.Exit(1);
+                exitCode = 1;
             }
             finally
             {
-                if (rt != null) UnityEngine.Object.DestroyImmediate(rt);
+                if (rt != null && RenderTexture.active == rt) RenderTexture.active = null;
+                if (mainCam != null && rt != null && mainCam.targetTexture == rt) mainCam.targetTexture = prevTarget;
+                if (rt != null)
+                {
+                    rt.Release();
+                    UnityEngine.Object.DestroyImmediate(rt);
+                }
                 if (tmpCape != null) UnityEngine.Object.DestroyImmediate(tmpCape);
                 if (tmpTarget != null) UnityEngine.Object.DestroyImmediate(tmpTarget);
             }
+            EditorApplication.Exit(exitCode);
         }
 
         public static void DiagnoseLapM4RangeBatch()

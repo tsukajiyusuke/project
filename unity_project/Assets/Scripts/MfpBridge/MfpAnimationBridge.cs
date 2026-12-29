@@ -276,9 +276,15 @@ namespace VRProject.MfpBridge
             }
             _activePack = null;
             _hasLastState = false;
+            bool hadActiveIntiface = _intifaceWasPlaying || _intifaceStrokeInFlight || IsIntifaceDirectDriving;
+            ResetIntifaceInFlightState();
             IsIntifaceDirectDriving = false;
             if (intifaceClient != null)
+            {
+                if (hadActiveIntiface || intifaceClient.IsHandshakeComplete)
+                    intifaceClient.RequestStopAllDevices();
                 intifaceClient.IsPausedByExternalPriority = true;
+            }
         }
 
         private void Update()
@@ -392,10 +398,19 @@ namespace VRProject.MfpBridge
                 return;
 
             motionOutputEnabled = enabled;
-            if (!motionOutputEnabled && webSocketServer != null && webSocketServer.IsRunning && _activePack != null)
+            if (!motionOutputEnabled)
             {
-                webSocketServer.ForceSync(LastSentTimeSec, Math.Max(0.01, _lastValidSpeed), isPlaying: false);
-                ForceSyncCount++;
+                if (webSocketServer != null && webSocketServer.IsRunning && _activePack != null)
+                {
+                    webSocketServer.ForceSync(LastSentTimeSec, Math.Max(0.01, _lastValidSpeed), isPlaying: false);
+                    ForceSyncCount++;
+                }
+                if (intifaceClient != null && (_intifaceWasPlaying || _intifaceStrokeInFlight || IsIntifaceDirectDriving))
+                {
+                    ResetIntifaceInFlightState();
+                    IsIntifaceDirectDriving = false;
+                    intifaceClient.RequestStopAllDevices();
+                }
             }
             else if (motionOutputEnabled)
             {
@@ -757,6 +772,13 @@ namespace VRProject.MfpBridge
                 return;
 
             bool shouldPause = !enableIntifaceDirect || IsMfpPriorityActive;
+            bool wasPaused = intifaceClient.IsPausedByExternalPriority;
+            if (shouldPause && (!wasPaused || _intifaceWasPlaying || _intifaceStrokeInFlight || IsIntifaceDirectDriving))
+            {
+                ResetIntifaceInFlightState();
+                IsIntifaceDirectDriving = false;
+                intifaceClient.RequestStopAllDevices();
+            }
             intifaceClient.IsPausedByExternalPriority = shouldPause;
             if (!shouldPause && Application.isPlaying && !intifaceClient.IsRunning)
                 intifaceClient.StartClient();
@@ -806,6 +828,8 @@ namespace VRProject.MfpBridge
             if (!enableIntifaceDirect || IsMfpPriorityActive || intifaceClient == null ||
                 !intifaceClient.IsHandshakeComplete || !intifaceClient.HasLinearDevice)
             {
+                if (intifaceClient != null && (_intifaceWasPlaying || _intifaceStrokeInFlight || IsIntifaceDirectDriving))
+                    intifaceClient.RequestStopAllDevices();
                 ResetIntifaceInFlightState();
                 IsIntifaceDirectDriving = false;
                 return false;
@@ -863,24 +887,13 @@ namespace VRProject.MfpBridge
                 }
             }
 
-            // Stopped / Paused: send at most one short hold command on play->pause transition, then zero BLE traffic
+            // Stopped / Paused: immediately halt any in-flight hardware LinearCmd via StopAllDevices, then zero BLE traffic
             if (!isPlaying)
             {
-                if (_intifaceWasPlaying)
+                if (_intifaceWasPlaying || _intifaceStrokeInFlight)
                 {
                     ResetIntifaceInFlightState();
-                    float holdPos01 = LastIntifaceL0;
-                    if (_hasSentIntifaceOnce && Mathf.Abs(holdPos01 - _lastIntifaceSentPos01) >= 0.003f)
-                    {
-                        bool holdSent = intifaceClient.TrySendLinearCmd(holdPos01, Mathf.Clamp(Mathf.RoundToInt(sendInterval * 1000f), 50, 120));
-                        if (holdSent)
-                        {
-                            _lastIntifaceSentPos01 = holdPos01;
-                            _intifaceTimeSinceLastSendSec = 0f;
-                            IsIntifaceDirectDriving = true;
-                        }
-                        return holdSent;
-                    }
+                    intifaceClient.RequestStopAllDevices();
                 }
                 if (_hasSentIntifaceOnce)
                     IsIntifaceDirectDriving = true;
@@ -1095,11 +1108,19 @@ namespace VRProject.MfpBridge
                     _intifaceTransitionActive = false;
             }
 
-            // Suppress redundant BLE commands when stopped and delta < 0.003f
-            if (!isPlaying && _hasSentIntifaceOnce && Mathf.Abs(finalPos01 - _lastIntifaceSentPos01) < 0.003f)
+            // Stopped / Paused: immediately send StopAllDevices on play->pause edge, then zero BLE traffic
+            if (!isPlaying)
             {
-                LastIntifaceL0 = _lastIntifaceSentPos01;
-                IsIntifaceDirectDriving = true;
+                if (_intifaceWasPlaying)
+                {
+                    _intifaceWasPlaying = false;
+                    intifaceClient.RequestStopAllDevices();
+                }
+                if (_hasSentIntifaceOnce)
+                {
+                    LastIntifaceL0 = _lastIntifaceSentPos01;
+                    IsIntifaceDirectDriving = true;
+                }
                 return false;
             }
 
@@ -1109,6 +1130,7 @@ namespace VRProject.MfpBridge
             {
                 _lastIntifaceSentPos01 = finalPos01;
                 _hasSentIntifaceOnce = true;
+                _intifaceWasPlaying = true;
                 LastIntifaceL0 = finalPos01;
                 IsIntifaceDirectDriving = true;
             }
