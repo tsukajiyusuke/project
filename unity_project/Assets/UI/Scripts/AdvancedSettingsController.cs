@@ -1096,7 +1096,7 @@ namespace VRGame.UI
             }
         }
 
-        private void ApplyShaderQualityToScene()
+        private void ApplyShaderQualityToScene(bool triggerBounceWarmup = true)
         {
             AutoResolveSceneEnvironmentIfNeeded();
             if (_boundCharacterRoot != null && _characterSsrtRenderers.Count == 0)
@@ -1173,7 +1173,7 @@ namespace VRGame.UI
                 bounceCameraRig.framesPerStep = bounceFramesPerStep;
                 if (bounceCameraRig.enabled != enableBounceRig)
                     bounceCameraRig.enabled = enableBounceRig;
-                if (enableBounceRig)
+                if (enableBounceRig && triggerBounceWarmup)
                     bounceCameraRig.TriggerWarmup();
             }
         }
@@ -1210,8 +1210,9 @@ namespace VRGame.UI
 
         private void HandleCharacterAppearanceMutated(int _)
         {
-            CollectCharacterSsrtRenderers();
-            ApplyShaderQualityToScene();
+            if (_characterSsrtRenderers.Count == 0)
+                CollectCharacterSsrtRenderers();
+            ApplyShaderQualityToScene(triggerBounceWarmup: false);
         }
 
         private void HandleBodyVariantMutated(int _, MilltinaNoBraBodyShape __)

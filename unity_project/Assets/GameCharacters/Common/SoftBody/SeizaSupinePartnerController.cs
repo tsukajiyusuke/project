@@ -103,6 +103,14 @@ namespace VRGame.SoftBody
         public float[] upwardPumpCurve25 = Array.Empty<float>();
     }
 
+    public struct LapPartnerCapsule
+    {
+        public Vector3 a;
+        public Vector3 b;
+        public float radiusA;
+        public float radiusB;
+    }
+
     /// <summary>
     /// Runtime pre-SoftBody controller (DefaultExecutionOrder 11420: runs after Animator, BEFORE
     /// SelfHandBreastRigController [11500], SoftBodyBreastController [12000], and GPZOpenXRContactBridge [12600])
@@ -189,6 +197,8 @@ namespace VRGame.SoftBody
 
         private int _sharedRigScopeKey;
         private SharedRuntimeRig _boundSharedRig;
+        private Dictionary<HumanBodyBones, Transform> _externalPartnerBonesForBatch;
+        private readonly LapPartnerCapsule[] _cachedLapPartnerCapsules = new LapPartnerCapsule[8];
         public bool ActiveHeightMapSquish { get; private set; }
         private int _lastPreseededAltKey = -1;
         private int _lastForearmCradleSeedVariant = -1;
@@ -604,6 +614,7 @@ namespace VRGame.SoftBody
             {
                 softBody.ClearExternalForwardStretch();
                 softBody.ClearExternalSupportSurface();
+                softBody.ClearExternalSelfGrabBottomTrim();
                 softBody.ClearPreseededSelfGrabPalmAnchors();
                 softBody.SetExtraUnderSupportCradle(0f, 0f, 0f, 0f, 1.0f, 0f);
             }
@@ -716,6 +727,14 @@ namespace VRGame.SoftBody
                 else
                     softBody.ClearExternalForwardStretch();
 
+                // Strictly scoped Lap M4 (mIdx==3, PZ1_Seiza_004) across all 3 body variants:
+                // trim bottom 30% of visual vertical stroke so lower turnaround rises cleanly while keeping
+                // upper peak & phase timing identical (zero effect on external MFP/Intiface Funscript range!).
+                if (mIdx == 3)
+                    softBody.SetExternalSelfGrabBottomTrim(0.30f, 0.0012f);
+                else
+                    softBody.ClearExternalSelfGrabBottomTrim();
+
                 if (entry.isAlternatingLR)
                 {
                     int altKey = vIdx * 16 + mIdx;
@@ -734,11 +753,14 @@ namespace VRGame.SoftBody
 
             if (handRig != null)
             {
-                handRig.socketAzimuthOutDeg = entry.handSocketAzimuthDeg;
-                handRig.socketElevationDeg = entry.handSocketElevationDeg;
+                // Strictly scoped (PlusXL Lap M3: vIdx==2 && mIdx==2): match Milltina's hand socket & elbow pole
+                // to PlusXL Lap M4 (mIdx==3) while preserving M3's own breast motion & cadence.
+                var handEntry = (vIdx == 2 && mIdx == 2) ? (GetEntry(2, 3) ?? entry) : entry;
+                handRig.socketAzimuthOutDeg = handEntry.handSocketAzimuthDeg;
+                handRig.socketElevationDeg = handEntry.handSocketElevationDeg;
 
-                if (entry.conformFingersToBreast)
-                    handRig.SetLiveFingerBreastConform(true, entry.fingerClearMeters, entry.fingerWristFlexDeg);
+                if (handEntry.conformFingersToBreast)
+                    handRig.SetLiveFingerBreastConform(true, handEntry.fingerClearMeters, handEntry.fingerWristFlexDeg);
                 else
                     handRig.ClearLiveFingerBreastConform();
 
@@ -781,7 +803,7 @@ namespace VRGame.SoftBody
                 // ApplyLateralArmSqueezeIK; passing solvedElbowPoleDeg (-25 deg) would swivel elbows off the breasts!
                 // PlusXL M5 (vIdx==2 && mIdx==4): positive pole delta (+11 deg, -35 -> -24 deg) gently closes armpits
                 // (~28mm narrower elbow span) while keeping forearm/partner thigh clearance clean (~0mm clipping).
-                float effSolvedPoleDeg = entry.solvedElbowPoleDeg + ((vIdx == 2 && mIdx == 4) ? 11.0f : 0f);
+                float effSolvedPoleDeg = handEntry.solvedElbowPoleDeg + ((vIdx == 2 && mIdx == 4) ? 11.0f : 0f);
                 if (Mathf.Abs(effSolvedPoleDeg) > 0.05f && !entry.isForearmCradleHug && !entry.isLateralArmSqueeze)
                     handRig.SetJointAngleOverrides(true, handRig.wristDorsiflexOffsetDeg, handRig.wristYawOffsetDeg, handRig.wristRollOffsetDeg, effSolvedPoleDeg);
                 else if (!entry.isForearmCradleHug)
@@ -829,12 +851,11 @@ namespace VRGame.SoftBody
                             pCal.heightMapSoftnessMeters, pCal.heightMapMaxSpreadMeters,
                             pCal.heightMapSpreadGain, pCal.heightMapNormalBlend);
                         // Strictly scoped stateless adjustments (0% execution on M1, M2, M4, M6, M8, Cow100/Cow0 M3/M5):
-                        //   - PlusXL M3 (mIdx==2): static breast-local socket elevation shift (+28mm, 0.000mm jitter!)
+                        //   - PlusXL M3 (mIdx==2): matches PlusXL M4 hand socket (lift=0m, out=0m, M4 pole)
                         //   - PlusXL M5 (mIdx==4): slide hands lower onto outer-lower breast flanks to cradle/squeeze from the sides
                         //   - Cow100/Cow0 M7 (vIdx!=2 && mIdx==6): constant armpit opening & forearm angle
                         //   - PlusXL M7 (vIdx==2 && mIdx==6): constant outward flank offset matching Cow100/Cow0 press depth
-                        float plusXlHandLiftM = (vIdx == 2 && mIdx == 2) ? 0.028f
-                            : ((vIdx == 2 && mIdx == 4) ? 0.003f : 0f);
+                        float plusXlHandLiftM = (vIdx == 2 && mIdx == 4) ? 0.003f : 0f;
                         float plusXlHandOutM = (vIdx == 2 && mIdx == 4) ? 0.027f : 0f;
                         handRig.SetLapScopedClippingGuards(
                             handSocketLiftMeters: plusXlHandLiftM,
@@ -1110,6 +1131,144 @@ namespace VRGame.SoftBody
                     _savedExternalPlugTransform = gpz.worldPlugTransform;
                 gpz.worldPlugTransform = rig.plugRoot.transform;
             }
+        }
+
+        public void SetExternalPartnerBonesForBatch(Dictionary<HumanBodyBones, Transform> partnerBones)
+        {
+            _externalPartnerBonesForBatch = partnerBones;
+        }
+
+        /// <summary>
+        /// Builds exact world-space anatomical capsules for the active Scene_Lap supine partner
+        /// (thighs, calves, pelvis/abdomen/chest) plus bed floor height, using live PlayMode partner bones
+        /// (or batch-injected partner bones / calibrated baseline-space fallback in EditMode).
+        /// Used strictly by Lilia Mare Lap cloth anti-clipping guards; zero allocation per frame.
+        /// </summary>
+        public bool TryGetLapPartnerCapsules(
+            out LapPartnerCapsule[] capsules,
+            out int count,
+            out float bedFloorY,
+            out Vector3 baselineOriginW,
+            out Quaternion baselineRotW)
+        {
+            capsules = _cachedLapPartnerCapsules;
+            count = 0;
+            bedFloorY = 0f;
+            baselineOriginW = Vector3.zero;
+            baselineRotW = Quaternion.identity;
+
+            if (!enabled || !SeizaPartnerActive || !isCalibrated)
+                return false;
+
+            GetBaselineWorldPose(out baselineOriginW, out baselineRotW);
+            bedFloorY = baselineOriginW.y;
+
+            Dictionary<HumanBodyBones, Transform> bones = null;
+            if (_boundSharedRig != null && _boundSharedRig.activeOwner == this &&
+                _boundSharedRig.partnerInstance != null && _boundSharedRig.partnerInstance.activeInHierarchy &&
+                _boundSharedRig.partnerBones.Count > 0)
+            {
+                bones = _boundSharedRig.partnerBones;
+            }
+            else if (_externalPartnerBonesForBatch != null && _externalPartnerBonesForBatch.Count > 0)
+            {
+                bones = _externalPartnerBonesForBatch;
+            }
+
+            if (bones != null &&
+                bones.TryGetValue(HumanBodyBones.Hips, out Transform hips) && hips != null &&
+                bones.TryGetValue(HumanBodyBones.LeftUpperLeg, out Transform lThigh) && lThigh != null &&
+                bones.TryGetValue(HumanBodyBones.LeftLowerLeg, out Transform lKnee) && lKnee != null &&
+                bones.TryGetValue(HumanBodyBones.RightUpperLeg, out Transform rThigh) && rThigh != null &&
+                bones.TryGetValue(HumanBodyBones.RightLowerLeg, out Transform rKnee) && rKnee != null)
+            {
+                Vector3 upW = baselineRotW * Vector3.up;
+                Vector3 rightW = baselineRotW * Vector3.right;
+                Vector3 fwdW = baselineRotW * Vector3.forward;
+
+                // 0-1: Left & Right Thighs (real supine male thigh taper ~100mm hip -> ~76mm knee)
+                _cachedLapPartnerCapsules[count++] = new LapPartnerCapsule
+                {
+                    a = lThigh.position,
+                    b = lKnee.position,
+                    radiusA = 0.102f,
+                    radiusB = 0.078f
+                };
+                _cachedLapPartnerCapsules[count++] = new LapPartnerCapsule
+                {
+                    a = rThigh.position,
+                    b = rKnee.position,
+                    radiusA = 0.102f,
+                    radiusB = 0.078f
+                };
+
+                // 2-3: Left & Right Calves (knee -> ankle)
+                if (bones.TryGetValue(HumanBodyBones.LeftFoot, out Transform lFoot) && lFoot != null)
+                {
+                    _cachedLapPartnerCapsules[count++] = new LapPartnerCapsule
+                    {
+                        a = lKnee.position,
+                        b = lFoot.position,
+                        radiusA = 0.072f,
+                        radiusB = 0.052f
+                    };
+                }
+                if (bones.TryGetValue(HumanBodyBones.RightFoot, out Transform rFoot) && rFoot != null)
+                {
+                    _cachedLapPartnerCapsules[count++] = new LapPartnerCapsule
+                    {
+                        a = rKnee.position,
+                        b = rFoot.position,
+                        radiusA = 0.072f,
+                        radiusB = 0.052f
+                    };
+                }
+
+                // 4-6: Center & Twin Lateral Torso (Hips -> Spine -> UpperChest, fitting elliptical abdomen/ribcage cleanly)
+                Vector3 spineP = (bones.TryGetValue(HumanBodyBones.Spine, out Transform sp) && sp != null)
+                    ? sp.position : (hips.position + fwdW * 0.09f + upW * 0.03f);
+                Vector3 upperP = (bones.TryGetValue(HumanBodyBones.UpperChest, out Transform uc) && uc != null)
+                    ? uc.position
+                    : ((bones.TryGetValue(HumanBodyBones.Chest, out Transform ch) && ch != null)
+                        ? ch.position + fwdW * 0.09f
+                        : spineP + fwdW * 0.17f);
+
+                _cachedLapPartnerCapsules[count++] = new LapPartnerCapsule
+                {
+                    a = hips.position - fwdW * 0.02f,
+                    b = upperP,
+                    radiusA = 0.108f,
+                    radiusB = 0.112f
+                };
+                _cachedLapPartnerCapsules[count++] = new LapPartnerCapsule
+                {
+                    a = hips.position + rightW * 0.055f,
+                    b = upperP + rightW * 0.068f,
+                    radiusA = 0.096f,
+                    radiusB = 0.098f
+                };
+                _cachedLapPartnerCapsules[count++] = new LapPartnerCapsule
+                {
+                    a = hips.position - rightW * 0.055f,
+                    b = upperP - rightW * 0.068f,
+                    radiusA = 0.096f,
+                    radiusB = 0.098f
+                };
+                return true;
+            }
+
+            // Analytical calibrated fallback in Milltina baseline space (exact match to Seiza supine partner layout)
+            Vector3 fbOrig = baselineOriginW;
+            Quaternion fbRot = baselineRotW;
+            Vector3 ToW(Vector3 localPos) => fbOrig + fbRot * localPos;
+            _cachedLapPartnerCapsules[count++] = new LapPartnerCapsule { a = ToW(new Vector3( 0.076f, 0.137f, -0.024f)), b = ToW(new Vector3( 0.348f, 0.133f, -0.196f)), radiusA = 0.102f, radiusB = 0.078f };
+            _cachedLapPartnerCapsules[count++] = new LapPartnerCapsule { a = ToW(new Vector3(-0.095f, 0.137f, -0.024f)), b = ToW(new Vector3(-0.367f, 0.133f, -0.196f)), radiusA = 0.102f, radiusB = 0.078f };
+            _cachedLapPartnerCapsules[count++] = new LapPartnerCapsule { a = ToW(new Vector3( 0.348f, 0.133f, -0.196f)), b = ToW(new Vector3( 0.613f, 0.049f, -0.386f)), radiusA = 0.072f, radiusB = 0.052f };
+            _cachedLapPartnerCapsules[count++] = new LapPartnerCapsule { a = ToW(new Vector3(-0.367f, 0.133f, -0.196f)), b = ToW(new Vector3(-0.632f, 0.049f, -0.386f)), radiusA = 0.072f, radiusB = 0.052f };
+            _cachedLapPartnerCapsules[count++] = new LapPartnerCapsule { a = ToW(new Vector3(-0.010f, 0.131f, -0.060f)), b = ToW(new Vector3(-0.010f, 0.125f,  0.223f)), radiusA = 0.108f, radiusB = 0.112f };
+            _cachedLapPartnerCapsules[count++] = new LapPartnerCapsule { a = ToW(new Vector3( 0.045f, 0.131f, -0.040f)), b = ToW(new Vector3( 0.058f, 0.125f,  0.223f)), radiusA = 0.096f, radiusB = 0.098f };
+            _cachedLapPartnerCapsules[count++] = new LapPartnerCapsule { a = ToW(new Vector3(-0.065f, 0.131f, -0.040f)), b = ToW(new Vector3(-0.078f, 0.125f,  0.223f)), radiusA = 0.096f, radiusB = 0.098f };
+            return true;
         }
 
         private static float EvalPeriodic25(float[] curve25, float norm01)

@@ -496,6 +496,7 @@ namespace VRGame.Editor.PipelineTools
                     wsServer.SetActivePack(dummyPack);
                     var intifaceClient = hostGo.AddComponent<IntifaceButtplugClient>();
                     intifaceClient.Configure($"ws://127.0.0.1:{mockIntifacePort}", reconnectSec: 0.25f, name: "UnityGameSync", verbose: false);
+                    intifaceClient.ScanStopGraceSec = 0.25f;
                     bridge.ConfigureIntifaceClient(
                         intifaceClient,
                         enabled: true,
@@ -751,9 +752,11 @@ namespace VRGame.Editor.PipelineTools
                         // Smooth entry must both ease LastIntifaceL0 AND send a gentle hardware duration (>= 300ms)!
                         bool fadeSmoothOk = Mathf.Abs(posFirstFadeStep - posBeforeSwitch) < 0.15f && switchEntryDurMs >= 300;
                         bridge.SetIntifaceInvertL0(false);
-                        // First pause tick may send 1 clean hold command; all subsequent paused frames MUST send 0!
+                        // First pause tick must immediately emit StopAllDevices (0 LinearCmds); all subsequent paused frames MUST send 0!
+                        int stopAllBeforePause = mockIntiface.StopAllDevicesCount;
                         bridge.StepIntifaceDirectForTest(0.06f, 0.5, 2.0, effectiveSpeed: 0.0, isPlaying: false, stateJustChanged: false);
-                        Thread.Sleep(40);
+                        Thread.Sleep(50);
+                        int stopAllAfterPause = mockIntiface.StopAllDevicesCount;
                         int stoppedCountBefore = mockIntiface.SnapshotLinearCommands().Count;
                         int stoppedTriggered = 0;
                         for (int k = 0; k < 8; k++)
@@ -763,7 +766,9 @@ namespace VRGame.Editor.PipelineTools
                         }
                         Thread.Sleep(40);
                         int stoppedCountAfter = mockIntiface.SnapshotLinearCommands().Count;
-                        intifaceTransitionAndStopSuppressOk = fadeSmoothOk && stoppedTriggered == 0 && stoppedCountAfter == stoppedCountBefore;
+                        int stopAllAfterIdle = mockIntiface.StopAllDevicesCount;
+                        bool stopAllOnPauseOk = stopAllAfterPause > stopAllBeforePause && stopAllAfterIdle == stopAllAfterPause;
+                        intifaceTransitionAndStopSuppressOk = fadeSmoothOk && stopAllOnPauseOk && stoppedTriggered == 0 && stoppedCountAfter == stoppedCountBefore;
 
                         // 6c) Priority-2 Inbound Loopback (MFP idle + Intiface driving -> targetTransform reflects LastIntifaceL0, L1..R2 neutral!)
                         bridge.StepIntifaceDirectForTest(0.06f, 0.5, 2.0, effectiveSpeed: 1.0, isPlaying: true, stateJustChanged: false);
@@ -787,6 +792,7 @@ namespace VRGame.Editor.PipelineTools
 
                             // Wait for any in-flight Intiface packet to finish, then snapshot count
                             Thread.Sleep(40);
+                            int stopAllBeforeMfp = mockIntiface.StopAllDevicesCount;
                             int countBeforeGuard = mockIntiface.SnapshotLinearCommands().Count;
                             int triggersDuringMfp = 0;
                             for (int k = 0; k < 8; k++)
@@ -794,13 +800,15 @@ namespace VRGame.Editor.PipelineTools
                                 if (bridge.StepIntifaceDirectForTest(0.06f, 0.2 + k * 0.06, 2.0, effectiveSpeed: 1.0, isPlaying: true, stateJustChanged: false))
                                     triggersDuringMfp++;
                             }
-                            Thread.Sleep(50);
+                            Thread.Sleep(60);
                             int countAfterGuard = mockIntiface.SnapshotLinearCommands().Count;
+                            int stopAllAfterMfp = mockIntiface.StopAllDevicesCount;
                             guardBlockedWhileMfpConnected =
                                 wsServer.IsClientConnected &&
                                 bridge.IsMfpPriorityActive &&
                                 intifaceClient.IsPausedByExternalPriority &&
                                 !bridge.IsIntifaceDirectDriving &&
+                                stopAllAfterMfp > stopAllBeforeMfp &&
                                 triggersDuringMfp == 0 &&
                                 countAfterGuard == countBeforeGuard;
 
@@ -820,9 +828,18 @@ namespace VRGame.Editor.PipelineTools
                         resumedAfterMfpDisconnect = !bridge.IsMfpPriorityActive && !intifaceClient.IsPausedByExternalPriority && countAfterResume > countBeforeResume;
                         intifaceMfpPriorityGuardOk = guardBlockedWhileMfpConnected && resumedAfterMfpDisconnect;
 
-                        // 6e) Clean teardown of Intiface client
+                        // 6e) Verify automatic BLE StopScanning (after grace period) + StopAllDevices on teardown + loopback UDP default
+                        for (int w = 0; w < 30 && !mockIntiface.SawStopScanning; w++)
+                            Thread.Sleep(20);
+                        bool autoStopScanOk = mockIntiface.SawStopScanning && !intifaceClient.IsScanning;
+                        int stopAllBeforeClose = mockIntiface.StopAllDevicesCount;
                         intifaceClient.StopClient();
-                        intifaceLoopbackAndShutdownOk = loopbackOk && !intifaceClient.IsRunning && !intifaceClient.IsConnected;
+                        Thread.Sleep(30);
+                        bool stopAllOnShutdownOk = mockIntiface.StopAllDevicesCount > stopAllBeforeClose;
+                        bool udpLoopbackDefaultOk = string.Equals(udpReceiver.BindAddress, "127.0.0.1", StringComparison.Ordinal);
+                        UnityEngine.Debug.Log($"INTIFACE_SAFETY_DIAG: autoStopScan={autoStopScanOk} stopAllOnShutdown={stopAllOnShutdownOk} totalStopAll={mockIntiface.StopAllDevicesCount} udpBind={udpReceiver.BindAddress}");
+                        intifaceLoopbackAndShutdownOk = loopbackOk && autoStopScanOk && stopAllOnShutdownOk && udpLoopbackDefaultOk &&
+                                                        !intifaceClient.IsRunning && !intifaceClient.IsConnected;
                     }
                     else
                     {
@@ -1138,7 +1155,10 @@ namespace VRGame.Editor.PipelineTools
             public volatile bool SawRequestServerInfoV3;
             public volatile bool SawRequestDeviceList;
             public volatile bool SawStartScanning;
+            public volatile bool SawStopScanning;
             public volatile bool SawNonZeroActuatorIndex;
+            private int _stopAllDevicesCount;
+            public int StopAllDevicesCount => Volatile.Read(ref _stopAllDevicesCount);
 
             public void Start()
             {
@@ -1258,6 +1278,16 @@ namespace VRGame.Editor.PipelineTools
                     {
                         SawStartScanning = true;
                         WriteServerWsTextFrame(stream, "[{\"Ok\":{\"Id\":3}}]");
+                    }
+                    if (text.Contains("\"StopScanning\""))
+                    {
+                        SawStopScanning = true;
+                        WriteServerWsTextFrame(stream, "[{\"Ok\":{\"Id\":4}}]");
+                    }
+                    if (text.Contains("\"StopAllDevices\""))
+                    {
+                        Interlocked.Increment(ref _stopAllDevicesCount);
+                        WriteServerWsTextFrame(stream, "[{\"Ok\":{\"Id\":5}}]");
                     }
                     if (text.Contains("\"LinearCmd\""))
                     {

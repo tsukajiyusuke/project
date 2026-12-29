@@ -427,7 +427,7 @@ namespace VRGame.SoftBody
             if (!enableKneel02Partner && _cachedKneel02Partner != null && _cachedKneel02Partner.Kneel02PartnerActive)
                 _cachedKneel02Partner.ForceClearKneel02States(resetBaseline: false);
             if (!enableSeizaSupinePartner && _cachedSeizaPartner != null && _cachedSeizaPartner.SeizaPartnerActive)
-                _cachedSeizaPartner.ForceClearSeizaStates(immediateRootReset: false);
+                _cachedSeizaPartner.ForceClearSeizaStates(immediateRootReset: SuppressSameScenePartnerTeardown);
             if (!enableForearmLegGrabPartner && _cachedForearmLegGrabPartner != null && _cachedForearmLegGrabPartner.ForearmLegGrabActive)
                 _cachedForearmLegGrabPartner.ForceClearForearmLegGrabStates(immediate: false);
             if (!enableKneelUprightPartner && _cachedKneelPartner != null && _cachedKneelPartner.KneelPartnerActive)

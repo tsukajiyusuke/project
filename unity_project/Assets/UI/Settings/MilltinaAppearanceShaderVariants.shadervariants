@@ -1,0 +1,79 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!200 &20000000
+ShaderVariantCollection:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: MilltinaAppearanceShaderVariants
+  m_Shaders:
+  - first: {fileID: -7482078289662181024, guid: 71e90ddfe6b936b4ba157768095455af, type: 3}
+    second:
+      variants:
+      - keywords: LILSSRT_FAKE_BOUNCE
+        passType: 8
+      - keywords: LILSSRT_FAKE_BOUNCE
+        passType: 13
+  - first: {fileID: -7482078289662181024, guid: 47ecb95d2577b7a468d6c8181696e453, type: 3}
+    second:
+      variants:
+      - keywords: GPZ_NO_LIGHT GPZ_REAL LILSSRT_DYN_RTAO_ONLY LILSSRT_FAKE_BOUNCE
+        passType: 8
+      - keywords: GPZ_NO_LIGHT GPZ_REAL LILSSRT_DYN_RTAO_ONLY LILSSRT_FAKE_BOUNCE
+        passType: 13
+  - first: {fileID: -7482078289662181024, guid: f557baeee262832448a136636485ce0d, type: 3}
+    second:
+      variants:
+      - keywords: GPZ_NO_LIGHT LILSSRT_DYN_ADAPTIVE_ONLY LILSSRT_DYN_RTAO_ONLY LILSSRT_EVAL_VERTEX
+          LILSSRT_FAKE_BOUNCE
+        passType: 8
+      - keywords: GPZ_NO_LIGHT LILSSRT_DYN_RTAO_ONLY LILSSRT_FAKE_BOUNCE
+        passType: 8
+      - keywords: GPZ_NO_LIGHT LILSSRT_DYN_ADAPTIVE_ONLY LILSSRT_DYN_RTAO_ONLY LILSSRT_EVAL_VERTEX
+          LILSSRT_FAKE_BOUNCE
+        passType: 13
+      - keywords: GPZ_NO_LIGHT LILSSRT_DYN_RTAO_ONLY LILSSRT_FAKE_BOUNCE
+        passType: 13
+  - first: {fileID: -7482078289662181024, guid: ba28babe03bc1a44e86fb19eb102273c, type: 3}
+    second:
+      variants:
+      - keywords: LILSSRT_FAKE_BOUNCE
+        passType: 8
+      - keywords: LILSSRT_FAKE_BOUNCE
+        passType: 13
+  - first: {fileID: -7482078289662181024, guid: 6e267f2503cd44f1a8455dfb09b37974, type: 3}
+    second:
+      variants:
+      - keywords: LILSSRT_AO_MASK LILSSRT_DYN_RTAO_ONLY LILSSRT_FAKE_BOUNCE
+        passType: 8
+      - keywords: LILSSRT_AO_MASK LILSSRT_DYN_RTAO_ONLY LILSSRT_FAKE_BOUNCE
+        passType: 13
+  - first: {fileID: -7482078289662181024, guid: 9bae8b0caee38d14e96e611ae3eb3da0, type: 3}
+    second:
+      variants:
+      - keywords: LILSSRT_FAKE_BOUNCE
+        passType: 8
+      - keywords: LILSSRT_FAKE_BOUNCE
+        passType: 13
+  - first: {fileID: -7482078289662181024, guid: 93b26bce99a542e6885d25191928c94c, type: 3}
+    second:
+      variants:
+      - keywords: LILSSRT_DYN_RTAO_ONLY LILSSRT_FAKE_BOUNCE
+        passType: 8
+      - keywords: LILSSRT_DYN_RTAO_ONLY LILSSRT_FAKE_BOUNCE
+        passType: 13
+  - first: {fileID: -7482078289662181024, guid: f38d65e1f4604a05ba9d0b6171a1f396, type: 3}
+    second:
+      variants:
+      - keywords: LILSSRT_DYN_RTAO_ONLY LILSSRT_FAKE_BOUNCE
+        passType: 8
+      - keywords: LILSSRT_DYN_RTAO_ONLY LILSSRT_FAKE_BOUNCE
+        passType: 13
+  - first: {fileID: -7482078289662181024, guid: d59d9572888ec574eae7ed3e52b4f3fa, type: 3}
+    second:
+      variants:
+      - keywords: GPZ_NO_LIGHT LILSSRT_FAKE_BOUNCE
+        passType: 8
+      - keywords: GPZ_NO_LIGHT LILSSRT_FAKE_BOUNCE
+        passType: 13

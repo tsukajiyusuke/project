@@ -1453,6 +1453,16 @@ namespace VRGame.Editor.PipelineTools
             string outSheet2 = GetArg("-outputSheet2", "../work_unity/previews/lunabelle_traits_and_back_v01.png");
             string outSheet3 = GetArg("-outputSheet3", "../work_unity/previews/lunabelle_cleavage_closeup_v02.png");
 
+            int exitCode = 1;
+            GameObject[] sceneRoots = null;
+            bool[] sceneRootOrigActive = null;
+            GameObject charGo = null;
+            GameObject keyLightGo = null;
+            GameObject fillLightGo = null;
+            GameObject camGo = null;
+            Texture2D sheet1 = null;
+            Texture2D sheet2 = null;
+            Texture2D sheet3 = null;
             try
             {
                 string fullOut1 = Path.GetFullPath(Path.Combine(Application.dataPath, "..", outSheet1));
@@ -1471,10 +1481,15 @@ namespace VRGame.Editor.PipelineTools
                 menuCtrl.InitializeState();
 
                 // Hide ALL scene root GameObjects so bedroom furniture/walls & kneeling scene character never interfere!
-                var sceneRoots = menuCtrl.gameObject.scene.GetRootGameObjects();
+                sceneRoots = menuCtrl.gameObject.scene.GetRootGameObjects();
+                sceneRootOrigActive = new bool[sceneRoots.Length];
                 for (int ri = 0; ri < sceneRoots.Length; ri++)
                 {
-                    if (sceneRoots[ri] != null) sceneRoots[ri].SetActive(false);
+                    if (sceneRoots[ri] != null)
+                    {
+                        sceneRootOrigActive[ri] = sceneRoots[ri].activeSelf;
+                        sceneRoots[ri].SetActive(false);
+                    }
                 }
 
                 // Spawn a clean upright standing Milltina_Base prefab at studio origin (Animator disabled -> pure standing rest pose!)
@@ -1482,7 +1497,7 @@ namespace VRGame.Editor.PipelineTools
                 if (basePrefabAsset == null)
                     throw new FileNotFoundException("Missing Assets/GameCharacters/Milltina/Milltina_Base.prefab");
 
-                GameObject charGo = UnityEngine.Object.Instantiate(basePrefabAsset);
+                charGo = UnityEngine.Object.Instantiate(basePrefabAsset);
                 charGo.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
                 charGo.transform.localScale = Vector3.one;
 
@@ -1513,7 +1528,7 @@ namespace VRGame.Editor.PipelineTools
                 RenderSettings.ambientGroundColor = new Color(0.28f, 0.26f, 0.28f, 1f);
 
                 // Ensure crisp studio lighting
-                var keyLightGo = new GameObject("LunabellePreviewKeyLight");
+                keyLightGo = new GameObject("LunabellePreviewKeyLight");
                 var keyL = keyLightGo.AddComponent<Light>();
                 keyL.type = LightType.Directional;
                 keyL.intensity = 1.18f;
@@ -1521,7 +1536,7 @@ namespace VRGame.Editor.PipelineTools
                 keyL.shadows = LightShadows.None;
                 keyLightGo.transform.rotation = Quaternion.Euler(26f, 162f, 0f);
 
-                var fillLightGo = new GameObject("LunabellePreviewFillLight");
+                fillLightGo = new GameObject("LunabellePreviewFillLight");
                 var fillL = fillLightGo.AddComponent<Light>();
                 fillL.type = LightType.Directional;
                 fillL.intensity = 0.52f;
@@ -1529,7 +1544,7 @@ namespace VRGame.Editor.PipelineTools
                 fillL.shadows = LightShadows.None;
                 fillLightGo.transform.rotation = Quaternion.Euler(18f, -35f, 0f);
 
-                var camGo = new GameObject("LunabellePreviewCamera");
+                camGo = new GameObject("LunabellePreviewCamera");
                 Camera cam = camGo.AddComponent<Camera>();
                 cam.clearFlags = CameraClearFlags.SolidColor;
                 cam.backgroundColor = new Color(0.16f, 0.16f, 0.19f, 1f);
@@ -1578,48 +1593,62 @@ namespace VRGame.Editor.PipelineTools
                 // Progressive GPU warmup before real tile captures (RTX 50 safety)
                 void WarmupRender(int w, int h)
                 {
-                    var rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32);
-                    rt.antiAliasing = 4;
-                    rt.Create();
-                    cam.targetTexture = rt;
-                    cam.Render();
-                    RenderTexture.active = rt;
-                    var tmp = new Texture2D(16, 16, TextureFormat.RGB24, false);
-                    tmp.ReadPixels(new Rect(0, 0, 16, 16), 0, 0);
-                    tmp.Apply();
-                    GL.Flush();
-                    UnityEngine.Object.DestroyImmediate(tmp);
-                    cam.targetTexture = null;
-                    RenderTexture.active = null;
-                    rt.Release();
-                    UnityEngine.Object.DestroyImmediate(rt);
+                    RenderTexture rt = null;
+                    Texture2D tmp = null;
+                    try
+                    {
+                        rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32);
+                        rt.antiAliasing = 4;
+                        rt.Create();
+                        cam.targetTexture = rt;
+                        cam.Render();
+                        RenderTexture.active = rt;
+                        tmp = new Texture2D(16, 16, TextureFormat.RGB24, false);
+                        tmp.ReadPixels(new Rect(0, 0, 16, 16), 0, 0);
+                        tmp.Apply();
+                        GL.Flush();
+                    }
+                    finally
+                    {
+                        if (tmp != null) UnityEngine.Object.DestroyImmediate(tmp);
+                        if (cam != null && cam.targetTexture == rt) cam.targetTexture = null;
+                        if (RenderTexture.active == rt) RenderTexture.active = null;
+                        if (rt != null) { rt.Release(); UnityEngine.Object.DestroyImmediate(rt); }
+                    }
                 }
 
                 Color32[] RenderTile(int w, int h, Vector3 camPos, Vector3 lookAt, out float meanLuma)
                 {
                     cam.transform.position = camPos;
                     cam.transform.LookAt(lookAt, Vector3.up);
-                    var rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32);
-                    rt.antiAliasing = 4;
-                    rt.Create();
-                    cam.targetTexture = rt;
-                    cam.Render();
-                    RenderTexture.active = rt;
-                    var tex = new Texture2D(w, h, TextureFormat.RGB24, false);
-                    tex.ReadPixels(new Rect(0, 0, w, h), 0, 0);
-                    tex.Apply();
-                    GL.Flush();
-                    Color32[] pixels = tex.GetPixels32();
-                    double sumL = 0;
-                    for (int i = 0; i < pixels.Length; i += 4)
-                        sumL += (0.299 * pixels[i].r + 0.587 * pixels[i].g + 0.114 * pixels[i].b);
-                    meanLuma = (float)(sumL / Math.Max(1, pixels.Length / 4));
-                    UnityEngine.Object.DestroyImmediate(tex);
-                    cam.targetTexture = null;
-                    RenderTexture.active = null;
-                    rt.Release();
-                    UnityEngine.Object.DestroyImmediate(rt);
-                    return pixels;
+                    RenderTexture rt = null;
+                    Texture2D tex = null;
+                    try
+                    {
+                        rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32);
+                        rt.antiAliasing = 4;
+                        rt.Create();
+                        cam.targetTexture = rt;
+                        cam.Render();
+                        RenderTexture.active = rt;
+                        tex = new Texture2D(w, h, TextureFormat.RGB24, false);
+                        tex.ReadPixels(new Rect(0, 0, w, h), 0, 0);
+                        tex.Apply();
+                        GL.Flush();
+                        Color32[] pixels = tex.GetPixels32();
+                        double sumL = 0;
+                        for (int i = 0; i < pixels.Length; i += 4)
+                            sumL += (0.299 * pixels[i].r + 0.587 * pixels[i].g + 0.114 * pixels[i].b);
+                        meanLuma = (float)(sumL / Math.Max(1, pixels.Length / 4));
+                        return pixels;
+                    }
+                    finally
+                    {
+                        if (tex != null) UnityEngine.Object.DestroyImmediate(tex);
+                        if (cam != null && cam.targetTexture == rt) cam.targetTexture = null;
+                        if (RenderTexture.active == rt) RenderTexture.active = null;
+                        if (rt != null) { rt.Release(); UnityEngine.Object.DestroyImmediate(rt); }
+                    }
                 }
 
                 // =====================================================================
@@ -1629,7 +1658,7 @@ namespace VRGame.Editor.PipelineTools
                 // =====================================================================
                 int tileW = 600, tileH = 740;
                 int sheet1W = tileW * 3, sheet1H = tileH * 2;
-                var sheet1 = new Texture2D(sheet1W, sheet1H, TextureFormat.RGB24, false);
+                sheet1 = new Texture2D(sheet1W, sheet1H, TextureFormat.RGB24, false);
                 var s1Lumas = new List<float>(6);
 
                 app.SelectOutfitPreset(1);
@@ -1675,12 +1704,13 @@ namespace VRGame.Editor.PipelineTools
                 sheet1.Apply();
                 File.WriteAllBytes(fullOut1, sheet1.EncodeToPNG());
                 UnityEngine.Object.DestroyImmediate(sheet1);
+                sheet1 = null;
 
                 // =====================================================================
                 // SHEET 3 (3x1): Tight Cleavage & Frill Macro Closeup for Cow0 / Cow100 / PlusXL
                 // =====================================================================
                 int s3W = tileW * 3, s3H = tileH;
-                var sheet3 = new Texture2D(s3W, s3H, TextureFormat.RGB24, false);
+                sheet3 = new Texture2D(s3W, s3H, TextureFormat.RGB24, false);
                 var s3Lumas = new List<float>(3);
                 Vector3[] macroCamPos =
                 {
@@ -1712,6 +1742,7 @@ namespace VRGame.Editor.PipelineTools
                 sheet3.Apply();
                 File.WriteAllBytes(fullOut3, sheet3.EncodeToPNG());
                 UnityEngine.Object.DestroyImmediate(sheet3);
+                sheet3 = null;
 
                 // =====================================================================
                 // SHEET 2 (3x1):
@@ -1720,7 +1751,7 @@ namespace VRGame.Editor.PipelineTools
                 //   Tile 2: Cow100 Default Outfit + Lunabelle Cat Ears & Cat Tail
                 // =====================================================================
                 int s2W = tileW * 3, s2H = tileH;
-                var sheet2 = new Texture2D(s2W, s2H, TextureFormat.RGB24, false);
+                sheet2 = new Texture2D(s2W, s2H, TextureFormat.RGB24, false);
                 var s2Lumas = new List<float>(3);
 
                 // Tile 0: Back 3/4 view (PlusXL + Lunabelle + Cat Ears/Tail)
@@ -1767,6 +1798,7 @@ namespace VRGame.Editor.PipelineTools
                 sheet2.Apply();
                 File.WriteAllBytes(fullOut2, sheet2.EncodeToPNG());
                 UnityEngine.Object.DestroyImmediate(sheet2);
+                sheet2 = null;
 
                 long bytes1 = new FileInfo(fullOut1).Length;
                 long bytes2 = new FileInfo(fullOut2).Length;
@@ -1787,14 +1819,36 @@ namespace VRGame.Editor.PipelineTools
                     $"\"minTileLuma\":{minLuma.ToString("F1", CultureInfo.InvariantCulture)}" +
                     "}");
 
-                EditorApplication.Exit(ok ? 0 : 1);
+                exitCode = ok ? 0 : 1;
             }
             catch (Exception ex)
             {
                 Debug.LogError($"LUNABELLE_PREVIEW_ERROR: {ex}");
                 Debug.Log($"RESULT_JSON:{{\"ok\":false,\"error\":\"{EscapeJson(ex.Message)}\"}}");
-                EditorApplication.Exit(1);
+                exitCode = 1;
             }
+            finally
+            {
+                RenderTexture.active = null;
+                if (camGo != null)
+                {
+                    var previewCam = camGo.GetComponent<Camera>();
+                    if (previewCam != null) previewCam.targetTexture = null;
+                    UnityEngine.Object.DestroyImmediate(camGo);
+                }
+                if (keyLightGo != null) UnityEngine.Object.DestroyImmediate(keyLightGo);
+                if (fillLightGo != null) UnityEngine.Object.DestroyImmediate(fillLightGo);
+                if (charGo != null) UnityEngine.Object.DestroyImmediate(charGo);
+                if (sheet1 != null) UnityEngine.Object.DestroyImmediate(sheet1);
+                if (sheet2 != null) UnityEngine.Object.DestroyImmediate(sheet2);
+                if (sheet3 != null) UnityEngine.Object.DestroyImmediate(sheet3);
+                if (sceneRoots != null && sceneRootOrigActive != null)
+                {
+                    for (int ri = 0; ri < sceneRoots.Length && ri < sceneRootOrigActive.Length; ri++)
+                        if (sceneRoots[ri] != null) sceneRoots[ri].SetActive(sceneRootOrigActive[ri]);
+                }
+            }
+            EditorApplication.Exit(exitCode);
         }
 
         private static void BlitTile(Texture2D dst, Color32[] src, int w, int h, int dstX, int dstY)

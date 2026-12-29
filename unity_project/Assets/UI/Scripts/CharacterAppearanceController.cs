@@ -1,8 +1,12 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
+using UnityEngine.Experimental.Rendering;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.UI;
+using UnityEngine.XR;
 using VRM;
 using VRGame.SoftBody;
 
@@ -153,6 +157,8 @@ namespace VRGame.UI
 
         [Header("Transition Behavior")]
         [SerializeField] private bool useBlackoutOnVariantSwitch = true;
+        [SerializeField] private bool prewarmAppearanceOnPlayStart = true;
+        [SerializeField] private ShaderVariantCollection appearanceShaderVariants;
         [SerializeField] private float chipMaxRowWidthPx = 496f;
         [SerializeField] private float chipRowSpacingPx = 8f;
 
@@ -247,6 +253,17 @@ namespace VRGame.UI
         public ColorEditTarget ActiveColorTarget { get; private set; } = ColorEditTarget.Hair;
         public bool IsVariantBlackoutPending => _pendingBlackoutVariantIndex >= 0;
         public bool IsHairColorDefault { get; private set; } = true;
+        private bool _hasPrewarmedAssets;
+        private Coroutine _prewarmCoroutine;
+        private GameObject _prewarmTempCamGo;
+        private GameObject _prewarmTempQuadGo;
+        private RenderTexture _prewarmTempRt;
+        private RenderTexture _prewarmTempBounceRt;
+        private readonly Dictionary<Mesh, Dictionary<string, int>> _blendShapeIndexCache = new Dictionary<Mesh, Dictionary<string, int>>(32);
+
+        public bool HasPrewarmedAppearanceAssets => _hasPrewarmedAssets;
+        public bool IsPrewarmingAppearanceAssets => _prewarmCoroutine != null;
+        public ShaderVariantCollection AppearanceShaderVariants => appearanceShaderVariants;
         public Color CurrentAppliedHairColor { get; private set; } = Color.white;
         public bool IsEyeColorDefault { get; private set; } = true;
         public Color CurrentAppliedEyeColor { get; private set; } = new Color(0.483f, 0.267f, 0.355f, 1f);
@@ -293,13 +310,24 @@ namespace VRGame.UI
             BindListeners();
         }
 
+        private void OnEnable()
+        {
+            if (Application.isPlaying && prewarmAppearanceOnPlayStart && !_hasPrewarmedAssets &&
+                _prewarmCoroutine == null && _targetCharacterRoot != null)
+            {
+                _prewarmCoroutine = StartCoroutine(PrewarmAppearanceAssetsProgressiveCoroutine());
+            }
+        }
+
         private void OnDisable()
         {
             _pendingBlackoutVariantIndex = -1;
+            StopAndCleanupPrewarmResources();
         }
 
         private void OnDestroy()
         {
+            StopAndCleanupPrewarmResources();
             if (hairColorWheel != null)
                 hairColorWheel.OnHairHsvChanged -= HandleWheelHsvChanged;
 
@@ -339,6 +367,8 @@ namespace VRGame.UI
                 return;
             }
 
+            StopAndCleanupPrewarmResources();
+            _hasPrewarmedAssets = false;
             RestoreAndDisposeRuntimeHairClones();
             RestoreAndDisposeRuntimeEyeClones();
 
@@ -652,6 +682,387 @@ namespace VRGame.UI
                 ApplyEyeHsvInternal(_eyeHue, _eyeSat, _eyeVal, false);
 
             RefreshAllVisuals();
+
+            if (Application.isPlaying && prewarmAppearanceOnPlayStart && !_hasPrewarmedAssets && _prewarmCoroutine == null && isActiveAndEnabled)
+                _prewarmCoroutine = StartCoroutine(PrewarmAppearanceAssetsProgressiveCoroutine());
+        }
+
+        /// <summary>
+        /// TDR-safe progressive startup prewarm: waits for initial PlayMode frames to settle, then warms
+        /// 1 material per frame on a tiny 16x16 Depth16 no-MSAA 2-triangle quad isolated at (0,-500,0)
+        /// (plus 1 ShaderVariantCollection variant/frame via WarmUpProgressively on Standalone/VR).
+        /// Never stacks 121 overlapping skinned meshes or forces synchronous blocking compiles on Frame 0,
+        /// preventing RTX 50-series Windows WDDM 2-second GPU TDR resets while eliminating outfit switch hitches.
+        /// </summary>
+        private IEnumerator PrewarmAppearanceAssetsProgressiveCoroutine()
+        {
+            // Let Frame 0..3 (MainCamera, LilSSRTBounceCameraRig, SettingsMenuUI) finish cleanly first
+            for (int w = 0; w < 4; w++)
+                yield return null;
+
+            IEnumerator steps = CreateProgressivePrewarmSequence(waitPerStep: true);
+            try
+            {
+                while (steps.MoveNext())
+                    yield return steps.Current;
+            }
+            finally
+            {
+                (steps as IDisposable)?.Dispose();
+                _prewarmCoroutine = null;
+            }
+        }
+
+#if UNITY_EDITOR
+        /// <summary>
+        /// Deterministic step enumerator for EditMode/batchmode verification of the exact same
+        /// 1-material-per-step 16x16 progressive prewarm path (calls GL.Flush between steps).
+        /// </summary>
+        public IEnumerator CreateProgressivePrewarmSequenceForTesting()
+        {
+            return CreateProgressivePrewarmSequence(waitPerStep: false);
+        }
+#endif
+
+        private static int GetOutfitPrewarmPriority(string goName)
+        {
+            if (string.IsNullOrEmpty(goName)) return 99;
+            if (goName.StartsWith("LiliaMare_", StringComparison.OrdinalIgnoreCase)) return 0;
+            if (goName.StartsWith("Lunabelle_", StringComparison.OrdinalIgnoreCase)) return 1;
+            if (goName.StartsWith("MhWitch_", StringComparison.OrdinalIgnoreCase)) return 2;
+            if (goName.StartsWith("NutsBunny_", StringComparison.OrdinalIgnoreCase)) return 3;
+            if (goName.StartsWith("Milltina_cloth_", StringComparison.OrdinalIgnoreCase)) return 4;
+            return 10; // Hairstyles / body / other
+        }
+
+        private IEnumerator CreateProgressivePrewarmSequence(bool waitPerStep)
+        {
+            if (_targetCharacterRoot == null)
+                yield break;
+
+            // 1) Collect unique materials + inactive outfit SkinnedMeshRenderers + inactive outfit VRMSpringBones,
+            //    strictly prioritizing LiliaMare (sole user of CutoutOutline, 11,860 bones, 70 spring roots) FIRST
+            //    and ALL extra outfits BEFORE inactive hairstyles!
+            Renderer[] allRenderers = _targetCharacterRoot.GetComponentsInChildren<Renderer>(true);
+            var primaryMats = new List<(Material mat, Renderer src, int prio)>(16);
+            var secondaryMats = new List<(Material mat, Renderer src, int prio)>(48);
+            var outfitSmrs = new List<(SkinnedMeshRenderer smr, int prio)>(64);
+            var seenMats = new HashSet<Material>();
+            var seenShaderSigs = new HashSet<string>();
+
+            for (int i = 0; i < allRenderers.Length; i++)
+            {
+                Renderer r = allRenderers[i];
+                if (r == null) continue;
+                int prio = GetOutfitPrewarmPriority(r.gameObject.name);
+                if (prio <= 3 && r is SkinnedMeshRenderer smr && !smr.gameObject.activeInHierarchy && smr.sharedMesh != null)
+                    outfitSmrs.Add((smr, prio));
+
+                Material[] mats = r.sharedMaterials;
+                if (mats == null) continue;
+                for (int m = 0; m < mats.Length; m++)
+                {
+                    Material mat = mats[m];
+                    if (mat == null || mat.shader == null || !seenMats.Add(mat)) continue;
+                    string[] kws = mat.shaderKeywords;
+                    if (kws != null && kws.Length > 1) Array.Sort(kws, StringComparer.Ordinal);
+                    string sig = mat.shader.name + "|" + (kws != null ? string.Join(",", kws) : string.Empty);
+                    if (seenShaderSigs.Add(sig))
+                        primaryMats.Add((mat, r, prio));
+                    else
+                        secondaryMats.Add((mat, r, prio));
+                }
+            }
+
+            primaryMats.Sort((a, b) => a.prio.CompareTo(b.prio));
+            secondaryMats.Sort((a, b) => a.prio.CompareTo(b.prio));
+            outfitSmrs.Sort((a, b) => a.prio.CompareTo(b.prio));
+
+            var outfitSprings = new List<VRMSpringBone>(24);
+            int[] springPresetOrder = { 4, 1, 3, 2 }; // LiliaMare -> Lunabelle -> MhWitch -> NutsBunny
+            if (_outfitPresetGroups != null)
+            {
+                for (int oi = 0; oi < springPresetOrder.Length; oi++)
+                {
+                    int pidx = springPresetOrder[oi];
+                    if (pidx < 0 || pidx >= _outfitPresetGroups.Length) continue;
+                    var grp = _outfitPresetGroups[pidx];
+                    if (grp == null || grp.springContainer == null) continue;
+                    var sps = grp.springContainer.GetComponentsInChildren<VRMSpringBone>(true);
+                    for (int si = 0; si < sps.Length; si++)
+                        if (sps[si] != null) outfitSprings.Add(sps[si]);
+                }
+            }
+
+            const int isolatedPrewarmLayer = 31;
+            var warmedMats = new HashSet<Material>();
+
+            try
+            {
+                Camera mainCam = Camera.main;
+                var mainUrp = mainCam != null ? mainCam.GetComponent<UniversalAdditionalCameraData>() : null;
+                bool useHdr = mainCam != null && mainCam.allowHDR;
+                bool mainRenderShadows = mainUrp != null ? mainUrp.renderShadows : true;
+                CameraOverrideOption mainDepthOpt = mainUrp != null ? mainUrp.requiresDepthOption : CameraOverrideOption.UsePipelineSettings;
+                CameraOverrideOption mainColorOpt = mainUrp != null ? mainUrp.requiresColorOption : CameraOverrideOption.UsePipelineSettings;
+
+                // 2) Create isolated 16x16 Depth16 (RenderGraph-compliant) no-MSAA warmup camera + 2-tri quad
+                var rtDesc = new RenderTextureDescriptor(16, 16, useHdr ? RenderTextureFormat.ARGBHalf : RenderTextureFormat.ARGB32, 16)
+                {
+                    msaaSamples = 1,
+                    useMipMap = false,
+                    autoGenerateMips = false,
+                    depthStencilFormat = GraphicsFormat.D16_UNorm
+                };
+                _prewarmTempRt = new RenderTexture(rtDesc)
+                {
+                    name = "AppearancePrewarm16x16_RT",
+                    hideFlags = HideFlags.DontSave
+                };
+                _prewarmTempRt.Create();
+
+                var bounceRtDesc = new RenderTextureDescriptor(16, 16, RenderTextureFormat.ARGB32, 16)
+                {
+                    msaaSamples = 1,
+                    useMipMap = false,
+                    autoGenerateMips = false,
+                    depthStencilFormat = GraphicsFormat.D16_UNorm
+                };
+                _prewarmTempBounceRt = new RenderTexture(bounceRtDesc)
+                {
+                    name = "AppearancePrewarmBounce16x16_RT",
+                    hideFlags = HideFlags.DontSave
+                };
+                _prewarmTempBounceRt.Create();
+
+                _prewarmTempCamGo = new GameObject("AppearancePrewarmCamera_Temp") { hideFlags = HideFlags.DontSave };
+                _prewarmTempCamGo.transform.position = new Vector3(0f, -500f, 0f);
+                _prewarmTempCamGo.transform.rotation = Quaternion.identity;
+
+                Camera warmupCam = _prewarmTempCamGo.AddComponent<Camera>();
+                warmupCam.enabled = false;
+                warmupCam.targetTexture = _prewarmTempRt;
+                warmupCam.stereoTargetEye = StereoTargetEyeMask.None;
+                warmupCam.nearClipPlane = 0.1f;
+                warmupCam.farClipPlane = 5.0f;
+                warmupCam.fieldOfView = 45f;
+                warmupCam.allowMSAA = false;
+                warmupCam.allowHDR = useHdr;
+                warmupCam.useOcclusionCulling = false;
+                warmupCam.clearFlags = CameraClearFlags.SolidColor;
+                warmupCam.backgroundColor = Color.black;
+                warmupCam.cullingMask = 1 << isolatedPrewarmLayer;
+
+                var urpData = _prewarmTempCamGo.AddComponent<UniversalAdditionalCameraData>();
+                urpData.renderPostProcessing = false;
+                urpData.antialiasing = AntialiasingMode.None;
+                urpData.requiresDepthOption = mainDepthOpt;
+                urpData.requiresColorOption = mainColorOpt;
+                urpData.dithering = false;
+                urpData.stopNaN = false;
+                urpData.renderShadows = mainRenderShadows;
+
+                _prewarmTempQuadGo = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                _prewarmTempQuadGo.name = "AppearancePrewarmQuad_Temp";
+                _prewarmTempQuadGo.hideFlags = HideFlags.DontSave;
+                _prewarmTempQuadGo.layer = isolatedPrewarmLayer;
+                Collider col = _prewarmTempQuadGo.GetComponent<Collider>();
+                if (col != null)
+                {
+                    if (Application.isPlaying) Destroy(col);
+                    else DestroyImmediate(col);
+                }
+                _prewarmTempQuadGo.transform.position = new Vector3(0f, -500f, 1.0f);
+                _prewarmTempQuadGo.transform.rotation = Quaternion.identity;
+                _prewarmTempQuadGo.transform.localScale = new Vector3(0.5f, 0.5f, 1f);
+                MeshRenderer quadMr = _prewarmTempQuadGo.GetComponent<MeshRenderer>();
+
+                // Phase A1: Unique shader combos with MainCamera HDR/Shadows/Depth (1 tiny 16x16 quad/frame; LiliaMare CutoutOutline first!)
+                for (int i = 0; i < primaryMats.Count; i++)
+                {
+                    if (_prewarmTempCamGo == null || _prewarmTempQuadGo == null || _prewarmTempRt == null)
+                        yield break;
+                    var entry = primaryMats[i];
+                    if (entry.src != null)
+                    {
+                        quadMr.shadowCastingMode = entry.src.shadowCastingMode;
+                        quadMr.receiveShadows = entry.src.receiveShadows;
+                        quadMr.lightProbeUsage = entry.src.lightProbeUsage;
+                        quadMr.reflectionProbeUsage = entry.src.reflectionProbeUsage;
+                    }
+                    quadMr.sharedMaterial = entry.mat;
+                    warmupCam.Render();
+                    warmedMats.Add(entry.mat);
+                    if (!waitPerStep) GL.Flush();
+                    yield return null;
+                }
+
+                // Phase A2: Same unique shader combos with LilSSRTBounceCameraRig config (no-HDR, no-shadows, no-depth)
+                // so CutoutOutline & outfit shaders never recompile on the first BounceRig capture frame!
+                warmupCam.targetTexture = _prewarmTempBounceRt;
+                warmupCam.allowHDR = false;
+                urpData.renderShadows = false;
+                urpData.requiresDepthOption = CameraOverrideOption.Off;
+                urpData.requiresColorOption = CameraOverrideOption.Off;
+                for (int i = 0; i < primaryMats.Count; i++)
+                {
+                    if (_prewarmTempCamGo == null || _prewarmTempQuadGo == null || _prewarmTempBounceRt == null)
+                        yield break;
+                    var entry = primaryMats[i];
+                    quadMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    quadMr.receiveShadows = false;
+                    quadMr.sharedMaterial = entry.mat;
+                    warmupCam.Render();
+                    if (!waitPerStep) GL.Flush();
+                    yield return null;
+                }
+
+                // Phase B: Warm 1 inactive outfit SkinnedMeshRenderer per frame (LiliaMare FIRST!) in real scene lighting
+                // on isolated layer 31 into 16x16 no-MSAA RT (<0.3ms GPU/frame, zero visual flash, uploads VBOs/bones/textures
+                // and warms skinned ShadowCaster + Depth + Outline passes without any RTX 50-series TDR burst!).
+                _prewarmTempQuadGo.SetActive(false);
+                warmupCam.targetTexture = _prewarmTempRt;
+                warmupCam.allowHDR = useHdr;
+                urpData.renderShadows = mainRenderShadows;
+                urpData.requiresDepthOption = mainDepthOpt;
+                urpData.requiresColorOption = mainColorOpt;
+
+                for (int i = 0; i < outfitSmrs.Count; i++)
+                {
+                    if (_prewarmTempCamGo == null || _prewarmTempRt == null || _targetCharacterRoot == null)
+                        yield break;
+                    SkinnedMeshRenderer smr = outfitSmrs[i].smr;
+                    if (smr == null || smr.gameObject == null || smr.gameObject.activeInHierarchy)
+                        continue;
+
+                    Vector3 charPos = _targetCharacterRoot.transform.position;
+                    _prewarmTempCamGo.transform.position = charPos + new Vector3(0f, 0.95f, 1.85f);
+                    _prewarmTempCamGo.transform.LookAt(charPos + new Vector3(0f, 0.85f, 0f));
+
+                    GameObject go = smr.gameObject;
+                    int origLayer = go.layer;
+                    bool origActiveSelf = go.activeSelf;
+                    try
+                    {
+                        go.layer = isolatedPrewarmLayer;
+                        if (!origActiveSelf) go.SetActive(true);
+                        warmupCam.Render();
+                    }
+                    finally
+                    {
+                        go.SetActive(origActiveSelf);
+                        go.layer = origLayer;
+                    }
+
+                    Material[] smrMats = smr.sharedMaterials;
+                    if (smrMats != null)
+                    {
+                        for (int m = 0; m < smrMats.Length; m++)
+                            if (smrMats[m] != null) warmedMats.Add(smrMats[m]);
+                    }
+                    if (!waitPerStep) GL.Flush();
+                    yield return null;
+                }
+
+                // Phase C: Pre-initialize 1 inactive outfit VRMSpringBone per frame (SpringBones_LiliaMare's 70 roots first!)
+                for (int i = 0; i < outfitSprings.Count; i++)
+                {
+                    VRMSpringBone sp = outfitSprings[i];
+                    if (sp == null) continue;
+                    sp.Setup(force: false);
+                    yield return null;
+                }
+
+                // Phase D: Warm remaining unwarmed materials (inactive hairstyles) 1 quad/frame at Y=-500
+                _prewarmTempQuadGo.SetActive(true);
+                _prewarmTempCamGo.transform.position = new Vector3(0f, -500f, 0f);
+                _prewarmTempCamGo.transform.rotation = Quaternion.identity;
+                for (int i = 0; i < secondaryMats.Count; i++)
+                {
+                    if (_prewarmTempCamGo == null || _prewarmTempQuadGo == null || _prewarmTempRt == null)
+                        yield break;
+                    var entry = secondaryMats[i];
+                    if (warmedMats.Contains(entry.mat))
+                        continue;
+                    if (entry.src != null)
+                    {
+                        quadMr.shadowCastingMode = entry.src.shadowCastingMode;
+                        quadMr.receiveShadows = entry.src.receiveShadows;
+                        quadMr.lightProbeUsage = entry.src.lightProbeUsage;
+                        quadMr.reflectionProbeUsage = entry.src.reflectionProbeUsage;
+                    }
+                    quadMr.sharedMaterial = entry.mat;
+                    warmupCam.Render();
+                    warmedMats.Add(entry.mat);
+                    if (!waitPerStep) GL.Flush();
+                    yield return null;
+                }
+
+                // Phase E: Progressive 1-variant/frame SVC warmup for Standalone builds & OpenXR VR stereo passes
+                bool shouldWarmSvc = !Application.isEditor || XRSettings.isDeviceActive;
+                if (shouldWarmSvc && appearanceShaderVariants != null && !appearanceShaderVariants.isWarmedUp)
+                {
+                    int safety = 0;
+                    while (!appearanceShaderVariants.WarmUpProgressively(1) && safety < 256)
+                    {
+                        safety++;
+                        yield return null;
+                    }
+                }
+
+                _hasPrewarmedAssets = true;
+            }
+            finally
+            {
+                CleanupPrewarmTempObjects();
+            }
+        }
+
+        private void StopAndCleanupPrewarmResources()
+        {
+            if (_prewarmCoroutine != null)
+            {
+                StopCoroutine(_prewarmCoroutine);
+                _prewarmCoroutine = null;
+            }
+            CleanupPrewarmTempObjects();
+        }
+
+        private void CleanupPrewarmTempObjects()
+        {
+            if (_prewarmTempCamGo != null)
+            {
+                Camera c = _prewarmTempCamGo.GetComponent<Camera>();
+                if (c != null) c.targetTexture = null;
+            }
+            if (_prewarmTempQuadGo != null)
+            {
+                if (Application.isPlaying) Destroy(_prewarmTempQuadGo);
+                else DestroyImmediate(_prewarmTempQuadGo);
+                _prewarmTempQuadGo = null;
+            }
+            if (_prewarmTempCamGo != null)
+            {
+                if (Application.isPlaying) Destroy(_prewarmTempCamGo);
+                else DestroyImmediate(_prewarmTempCamGo);
+                _prewarmTempCamGo = null;
+            }
+            if (_prewarmTempBounceRt != null)
+            {
+                if (RenderTexture.active == _prewarmTempBounceRt) RenderTexture.active = null;
+                _prewarmTempBounceRt.Release();
+                if (Application.isPlaying) Destroy(_prewarmTempBounceRt);
+                else DestroyImmediate(_prewarmTempBounceRt);
+                _prewarmTempBounceRt = null;
+            }
+            if (_prewarmTempRt != null)
+            {
+                if (RenderTexture.active == _prewarmTempRt) RenderTexture.active = null;
+                _prewarmTempRt.Release();
+                if (Application.isPlaying) Destroy(_prewarmTempRt);
+                else DestroyImmediate(_prewarmTempRt);
+                _prewarmTempRt = null;
+            }
         }
 
         private void MapRendererToPartChips(Renderer r)
@@ -2089,11 +2500,22 @@ namespace VRGame.UI
             SyncNutsBunnyTailAndSprings();
         }
 
-        private static void SetNamedBlendShape(SkinnedMeshRenderer smr, string bsName, float weight)
+        private void SetNamedBlendShape(SkinnedMeshRenderer smr, string bsName, float weight)
         {
-            if (smr == null || smr.sharedMesh == null) return;
-            int idx = smr.sharedMesh.GetBlendShapeIndex(bsName);
-            if (idx >= 0)
+            if (smr == null || smr.sharedMesh == null || string.IsNullOrEmpty(bsName)) return;
+            Mesh mesh = smr.sharedMesh;
+            if (!_blendShapeIndexCache.TryGetValue(mesh, out Dictionary<string, int> map))
+            {
+                int count = mesh.blendShapeCount;
+                map = new Dictionary<string, int>(count, StringComparer.Ordinal);
+                for (int i = 0; i < count; i++)
+                {
+                    string n = mesh.GetBlendShapeName(i);
+                    if (!map.ContainsKey(n)) map[n] = i;
+                }
+                _blendShapeIndexCache[mesh] = map;
+            }
+            if (map.TryGetValue(bsName, out int idx) && idx >= 0)
                 smr.SetBlendShapeWeight(idx, weight);
         }
 
@@ -2894,17 +3316,60 @@ namespace VRGame.UI
                        string.Equals(partId, "hat", StringComparison.OrdinalIgnoreCase);
             }
 
+            return !IsHairPresetEquippedPartId(presetIdx, partId);
+        }
+
+        private static bool IsHairPresetEquippedPartId(int presetIdx, string partId)
+        {
+            if (string.IsNullOrEmpty(partId)) return false;
             switch (presetIdx)
             {
                 case 1: // ハーフツイン (Kiriha22)
-                    return string.Equals(partId, "ahoge", StringComparison.OrdinalIgnoreCase);
-                case 2: // シルキーロング (Kiriha25)
-                    return string.Equals(partId, "tail", StringComparison.OrdinalIgnoreCase) ||
+                    return string.Equals(partId, "bangs", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "side", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "wisp", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "tail", StringComparison.OrdinalIgnoreCase) ||
                            string.Equals(partId, "ornament", StringComparison.OrdinalIgnoreCase);
+                case 2: // シルキーロング (Kiriha25)
+                    return string.Equals(partId, "bangs", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "side", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "wisp", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "ahoge", StringComparison.OrdinalIgnoreCase);
                 case 3: // ポニーテール (Kiriha27)
-                    return string.Equals(partId, "ornament", StringComparison.OrdinalIgnoreCase);
+                    return string.Equals(partId, "bangs", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "side", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "wisp", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "tail", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "ahoge", StringComparison.OrdinalIgnoreCase);
+                case 4: // お団子ポニー (Odango)
+                    return string.Equals(partId, "bangs", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "side", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "wisp", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "back_hair", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "tail", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "bun", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "ahoge", StringComparison.OrdinalIgnoreCase);
+                case 5: // クラゲロング (Kurage)
+                    return string.Equals(partId, "bangs", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "side", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "wisp", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "hair_ear", StringComparison.OrdinalIgnoreCase);
+                case 6: // くせ毛ボブ (Kusekke)
+                    return string.Equals(partId, "bangs", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "side", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "ornament", StringComparison.OrdinalIgnoreCase);
+                case 7: // さらさらショート (Sarasara)
+                    return string.Equals(partId, "bangs", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "side", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "ornament", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "hair_hairpin", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "hair_ear", StringComparison.OrdinalIgnoreCase);
                 default: // デフォルト (Milltina)
-                    return string.Equals(partId, "ahoge", StringComparison.OrdinalIgnoreCase);
+                    return string.Equals(partId, "bangs", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "side", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "wisp", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "tail", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "ornament", StringComparison.OrdinalIgnoreCase);
             }
         }
 
@@ -3032,11 +3497,23 @@ namespace VRGame.UI
 
             if (_outfitPartBindings != null && _outfitPartBindings.Length > 0)
             {
+                EnsureSavedTopsLockArray();
+                int presetIdx = (_savedTopsActiveBeforeSceneLock != null && _savedTopsActiveBeforeSceneLock.Length > 0)
+                    ? Mathf.Clamp(ActiveOutfitPresetIndex, 0, _savedTopsActiveBeforeSceneLock.Length - 1)
+                    : 0;
                 var list = new List<SavedPartStateEntry>(_outfitPartBindings.Length);
                 for (int i = 0; i < _outfitPartBindings.Length; i++)
                 {
-                    if (!string.IsNullOrEmpty(_outfitPartBindings[i].partId))
-                        list.Add(new SavedPartStateEntry { partId = _outfitPartBindings[i].partId, active = _outfitPartBindings[i].currentActive });
+                    string pid = _outfitPartBindings[i].partId;
+                    if (!string.IsNullOrEmpty(pid))
+                    {
+                        bool activeToSave = IsOutfitPartLockedDisabled(pid) &&
+                                            _savedTopsActiveBeforeSceneLock != null &&
+                                            presetIdx < _savedTopsActiveBeforeSceneLock.Length
+                            ? _savedTopsActiveBeforeSceneLock[presetIdx]
+                            : _outfitPartBindings[i].currentActive;
+                        list.Add(new SavedPartStateEntry { partId = pid, active = activeToSave });
+                    }
                 }
                 snap.outfitParts = list.ToArray();
             }
@@ -3164,6 +3641,11 @@ namespace VRGame.UI
                 defaultEyeSat = Mathf.Clamp01(defaultEyeHsv.y);
                 defaultEyeVal = Mathf.Clamp01(defaultEyeHsv.z);
             }
+        }
+
+        public void EditorBindShaderVariantCollection(ShaderVariantCollection svc)
+        {
+            appearanceShaderVariants = svc;
         }
 #endif
     }

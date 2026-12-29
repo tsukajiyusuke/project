@@ -92,12 +92,56 @@ namespace VRGame.UI
         private Vector3 _lastWrittenHipsLocalPos;
         private readonly Dictionary<HumanBodyBones, Quaternion> _lastWrittenBoneRots = new Dictionary<HumanBodyBones, Quaternion>(56);
 
+        // Destination Milltina root clean-target tracker (prevents static-root feedback bleed when switching
+        // from a root-shifting controller like Seiza to a baseline-root controller like ForearmLegGrab!)
+        private bool _hasDstCleanMillRoot;
+        private Vector3 _dstCleanMillRootPos;
+        private Quaternion _dstCleanMillRootRot = Quaternion.identity;
+        private bool _hasLastWrittenMillRoot;
+        private Vector3 _lastWrittenMillRootPos;
+        private Quaternion _lastWrittenMillRootRot = Quaternion.identity;
+
+        // Outgoing GPZ HeightMap snapshot for smooth cross-HeightMap transitions (e.g., Lap Seiza M1..M7 <-> M8)
+        private bool _hasSnapHeightMap;
+        private PartnerHeightMapAsset _snapHmAsset;
+        private Matrix4x4 _snapHmW2L = Matrix4x4.identity;
+        private Matrix4x4 _snapHmL2W = Matrix4x4.identity;
+        private int _snapHmF0;
+        private int _snapHmF1;
+        private float _snapHmFrac;
+        private float _snapHmSoftM = 0.002f;
+        private float _snapHmMaxSpreadM = 0.012f;
+        private float _snapHmSpreadGain = 0.28f;
+        private float _snapHmNormalBlend = 0.65f;
+        private float _snapHmShadeDepthM = 0.032f;
+
         private bool _isBlending;
         private float _blendElapsedSec;
         private float _blendDurationSec = 1.0f;
 
         public bool IsBlending => _isBlending;
         public bool HasPartnerSnapshot => _hasPartnerSnap;
+        public bool TryGetCleanDestinationMillRootWorld(out Vector3 posW, out Quaternion rotW)
+        {
+            if (_isBlending && _hasDstCleanMillRoot && targetAnimator != null)
+            {
+                Transform rootT = targetAnimator.transform;
+                if (rootT.parent != null)
+                {
+                    posW = rootT.parent.TransformPoint(_dstCleanMillRootPos);
+                    rotW = rootT.parent.rotation * _dstCleanMillRootRot;
+                }
+                else
+                {
+                    posW = _dstCleanMillRootPos;
+                    rotW = _dstCleanMillRootRot;
+                }
+                return true;
+            }
+            posW = Vector3.zero;
+            rotW = Quaternion.identity;
+            return false;
+        }
         public float BlendProgress01 => _isBlending && _blendDurationSec > 1e-4f
             ? Mathf.Clamp01(_blendElapsedSec / _blendDurationSec)
             : 1f;
@@ -122,6 +166,14 @@ namespace VRGame.UI
             Transform rootT = targetAnimator.transform;
             _snapRootLocalPos = rootT.localPosition;
             _snapRootLocalRot = rootT.localRotation;
+            if (_isBlending && _hasDstCleanMillRoot)
+                RestoreStaticMillRootIfUnchanged(rootT);
+            _hasDstCleanMillRoot = false;
+            _hasLastWrittenMillRoot = false;
+
+            CaptureActiveHeightMapSnapshot();
+            if (targetGpz != null)
+                targetGpz.ClearHeightMapTransitionOverride();
 
             for (int i = 0; i < _trackedBones.Length; i++)
             {
@@ -152,18 +204,32 @@ namespace VRGame.UI
 
         public void CancelBlend()
         {
+            if (_isBlending && targetAnimator != null && _hasDstCleanMillRoot)
+                RestoreStaticMillRootIfUnchanged(targetAnimator.transform);
             if (_isBlending && blendPartnerModel && _hasDstCleanTarget)
                 RestoreStaticPartnerCleanTargetIfUnchanged();
             if (_isBlending && _hasDstCleanPlug)
                 RestoreStaticPlugCleanTargetIfUnchanged();
+            if (targetGpz != null)
+                targetGpz.ClearHeightMapTransitionOverride();
 
             _isBlending = false;
             _hasPartnerSnap = false;
             _hasPlugSnap = false;
+            _hasSnapHeightMap = false;
+            _snapHmAsset = null;
+            _hasDstCleanMillRoot = false;
+            _hasLastWrittenMillRoot = false;
             _blendElapsedSec = 0f;
             ResetDestinationPartnerTargetTracking();
             ResetDestinationPlugTargetTracking();
             if (_springDriver != null) _springDriver.DeferHairStepToPostBlend = false;
+        }
+
+        private void OnDisable()
+        {
+            if (targetGpz != null)
+                targetGpz.ClearHeightMapTransitionOverride();
         }
 
         private void LateUpdate()
@@ -184,15 +250,23 @@ namespace VRGame.UI
 
             if (u >= 1f)
             {
-                // Restore exact clean target pose onto any static partner bones & GPZ plug before finishing blend!
+                // Restore exact clean target pose onto Milltina root, static partner bones & GPZ plug before finishing!
+                if (_hasDstCleanMillRoot)
+                    RestoreStaticMillRootIfUnchanged(targetAnimator.transform);
                 if (blendPartnerModel && _hasDstCleanTarget)
                     RestoreStaticPartnerCleanTargetIfUnchanged();
                 if (_hasDstCleanPlug)
                     RestoreStaticPlugCleanTargetIfUnchanged();
+                if (targetGpz != null)
+                    targetGpz.ClearHeightMapTransitionOverride();
 
                 _isBlending = false;
                 _hasPartnerSnap = false;
                 _hasPlugSnap = false;
+                _hasSnapHeightMap = false;
+                _snapHmAsset = null;
+                _hasDstCleanMillRoot = false;
+                _hasLastWrittenMillRoot = false;
                 ResetDestinationPartnerTargetTracking();
                 ResetDestinationPlugTargetTracking();
                 if (_springDriver != null)
@@ -213,8 +287,28 @@ namespace VRGame.UI
             bool kneel02DrivesRoot = _kneel02Ctrl != null && _kneel02Ctrl.Kneel02PartnerActive && _kneel02Ctrl.IsWithdrawalTransitionActive;
             if (!kneel02DrivesRoot)
             {
-                rootT.localPosition = Vector3.Lerp(_snapRootLocalPos, rootT.localPosition, smooth);
-                rootT.localRotation = Quaternion.Slerp(_snapRootLocalRot, rootT.localRotation, smooth);
+                if (!_hasDstCleanMillRoot)
+                {
+                    _dstCleanMillRootPos = rootT.localPosition;
+                    _dstCleanMillRootRot = rootT.localRotation;
+                    _hasDstCleanMillRoot = true;
+                    _hasLastWrittenMillRoot = false;
+                }
+                else if (_hasLastWrittenMillRoot)
+                {
+                    if ((rootT.localPosition - _lastWrittenMillRootPos).sqrMagnitude > 1e-10f)
+                        _dstCleanMillRootPos = rootT.localPosition;
+                    if (Quaternion.Angle(rootT.localRotation, _lastWrittenMillRootRot) > 1e-3f)
+                        _dstCleanMillRootRot = rootT.localRotation;
+                }
+
+                Vector3 blendedRootPos = Vector3.Lerp(_snapRootLocalPos, _dstCleanMillRootPos, smooth);
+                Quaternion blendedRootRot = Quaternion.Slerp(_snapRootLocalRot, _dstCleanMillRootRot, smooth);
+                rootT.localPosition = blendedRootPos;
+                rootT.localRotation = blendedRootRot;
+                _lastWrittenMillRootPos = blendedRootPos;
+                _lastWrittenMillRootRot = blendedRootRot;
+                _hasLastWrittenMillRoot = true;
             }
 
             for (int i = 0; i < _trackedBones.Length; i++)
@@ -241,9 +335,103 @@ namespace VRGame.UI
             if (_springDriver != null && _springDriver.isActiveAndEnabled)
                 _springDriver.StepHairPostBlend(safeDt);
 
+            // 3b. Cross-HeightMap transition sync (e.g., Lap Seiza M1..M7 <-> ForearmLegGrab M8):
+            //     Prevent an unblended destination HeightMap (such as M8's raised partner thighs) from
+            //     crushing Milltina's lower breasts while she is still transitioning out of M1..M7!
+            ApplyCrossHeightMapTransitionBlend(smooth);
+
             // 4. Re-sync GPZ breast contacts onto the blended pose (zero 1-frame shader lag)
             if (targetGpz != null && targetGpz.isActiveAndEnabled)
                 targetGpz.ApplyGPZContactsToRenderer();
+        }
+
+        private void RestoreStaticMillRootIfUnchanged(Transform rootT)
+        {
+            if (!_hasDstCleanMillRoot || rootT == null) return;
+            if (!_hasLastWrittenMillRoot || (rootT.localPosition - _lastWrittenMillRootPos).sqrMagnitude <= 1e-10f)
+                rootT.localPosition = _dstCleanMillRootPos;
+            if (!_hasLastWrittenMillRoot || Quaternion.Angle(rootT.localRotation, _lastWrittenMillRootRot) <= 1e-3f)
+                rootT.localRotation = _dstCleanMillRootRot;
+        }
+
+        private void CaptureActiveHeightMapSnapshot()
+        {
+            _hasSnapHeightMap = false;
+            _snapHmAsset = null;
+            if (targetGpz == null) return;
+            if (targetGpz.TryGetExternalHeightMapSquish(
+                out PartnerHeightMapAsset asset,
+                out Matrix4x4 w2l,
+                out Matrix4x4 l2w,
+                out int f0,
+                out int f1,
+                out float frac,
+                out float softM,
+                out float maxSp,
+                out float spGain,
+                out float nrmB))
+            {
+                _hasSnapHeightMap = true;
+                _snapHmAsset = asset;
+                _snapHmW2L = w2l;
+                _snapHmL2W = l2w;
+                _snapHmF0 = f0;
+                _snapHmF1 = f1;
+                _snapHmFrac = frac;
+                _snapHmSoftM = softM;
+                _snapHmMaxSpreadM = maxSp;
+                _snapHmSpreadGain = spGain;
+                _snapHmNormalBlend = nrmB;
+                _snapHmShadeDepthM = targetGpz.ExternalHeightMapShadeDepthMeters;
+            }
+        }
+
+        private void ApplyCrossHeightMapTransitionBlend(float smooth)
+        {
+            if (targetGpz == null) return;
+            // Clear any previous-frame override first so we inspect the live destination HeightMap cleanly
+            targetGpz.ClearHeightMapTransitionOverride();
+
+            bool dstHasHm = targetGpz.TryGetExternalHeightMapSquish(
+                out PartnerHeightMapAsset dstAsset, out _, out _, out _, out _, out _, out _, out _, out _, out _);
+
+            // Same HeightMap asset (e.g., Lap M1..M7 <-> M1..M7, AllFours M1 <-> M2) or neither uses HeightMap:
+            // stay 100% bit-identical with zero override!
+            bool isCrossHeightMap = (_hasSnapHeightMap || dstHasHm) && (_snapHmAsset != dstAsset);
+            if (!isCrossHeightMap)
+                return;
+
+            // Smooth C1 vertical sink handoff across distinct HeightMap surfaces (e.g. Seiza flat belly <-> M8 lifted thighs):
+            //   - [0.00..0.42]: outgoing HeightMap sinks smoothly down 20cm as outgoing posture lifts off
+            //   - [0.42..0.66]: mid-air clearance (20cm sink -> 0mm underside crush while breasts arc between poses)
+            //   - [0.66..1.00]: destination HeightMap rises smoothly from -20cm -> 0cm into exact calibrated contact
+            const float maxSinkMeters = 0.20f;
+            if (smooth < 0.45f)
+            {
+                if (_hasSnapHeightMap && _snapHmAsset != null)
+                {
+                    float tOut = Mathf.Clamp01(smooth / 0.40f);
+                    float sOut = tOut * tOut * (3f - 2f * tOut);
+                    targetGpz.SetHeightMapTransitionSnapshotOverride(
+                        _snapHmAsset, _snapHmW2L, _snapHmL2W, _snapHmF0, _snapHmF1, _snapHmFrac,
+                        _snapHmSoftM, _snapHmMaxSpreadM, _snapHmSpreadGain, _snapHmNormalBlend, _snapHmShadeDepthM,
+                        maxSinkMeters * sOut);
+                }
+                else
+                {
+                    targetGpz.SetHeightMapTransitionSink(maxSinkMeters);
+                }
+            }
+            else if (smooth < 0.66f)
+            {
+                targetGpz.SetHeightMapTransitionSink(maxSinkMeters);
+            }
+            else
+            {
+                float tIn = Mathf.Clamp01((smooth - 0.66f) / 0.34f);
+                float sIn = tIn * tIn * (3f - 2f * tIn);
+                targetGpz.SetHeightMapTransitionSink(maxSinkMeters * (1f - sIn));
+            }
         }
 
         private void CaptureActivePlugSnapshot()

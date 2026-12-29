@@ -46,6 +46,8 @@ namespace VRGame.SoftBody
             public bool isKiriha25Side;
             public bool isKirihaSide;
             public bool isDefaultTwinTails;
+            public bool isLiliaShawl;
+            public bool isLiliaRobe;
             public float lateralSideSign;
             public bool postureOverrideActive;
             public Transform[] chainBones;
@@ -67,6 +69,12 @@ namespace VRGame.SoftBody
         private Transform _headT;
         private Transform _chestT;
         private Transform _hipsT;
+        private Transform _lLowerLegT;
+        private Transform _rLowerLegT;
+        private Transform _lFootT;
+        private Transform _rFootT;
+        private Transform _lToesT;
+        private Transform _rToesT;
         private bool _hasPrevKinematics;
         private Vector3 _prevHeadPos;
         private Quaternion _prevHeadRot = Quaternion.identity;
@@ -161,6 +169,7 @@ namespace VRGame.SoftBody
             float dt = Mathf.Clamp(rawDeltaTime, 0f, 0.05f);
             float step = Mathf.Clamp(fixedStepSec, 1f / 120f, 1f / 30f);
             StepHairInternal(dt, step);
+            ApplyPostIkLapClothGuards();
         }
 
         private void StepHairInternal(float dt, float step)
@@ -460,6 +469,39 @@ namespace VRGame.SoftBody
             {
                 ManagedSpring ms = _springs[i];
                 if (ms == null || ms.component == null) continue;
+
+                // Strictly scoped Scene_Lap drape tuning for Lilia Mare cape (Shawl) and back robe hem (Robe):
+                // softens stiffness and drapes naturally backward over Milltina's shoulders/hips so cloth flows
+                // smoothly over the partner's thighs and rests atop the bed instead of piercing downward.
+                // Sleeve cuff frills & sleeve ribbons (LiliaMare_Ribbons) stay 100% untouched to preserve cuff silhouette.
+                if (ms.isLiliaShawl || ms.isLiliaRobe)
+                {
+                    if (isLapNow)
+                    {
+                        ms.postureOverrideActive = true;
+                        if (ms.isLiliaShawl)
+                        {
+                            ms.component.m_gravityDir = (backDir * 0.72f + Vector3.down * 0.694f).normalized;
+                            ms.component.m_gravityPower = 0.64f;
+                            ms.component.m_stiffnessForce = 0.34f;
+                        }
+                        else // LiliaMare_Robe (Chest back panels only; sleeve cuffs remain untouched)
+                        {
+                            ms.component.m_gravityDir = (backDir * 0.76f + Vector3.down * 0.650f).normalized;
+                            ms.component.m_gravityPower = 0.58f;
+                            ms.component.m_stiffnessForce = 0.34f;
+                        }
+                    }
+                    else if (ms.postureOverrideActive)
+                    {
+                        ms.component.m_stiffnessForce = ms.originalStiffness;
+                        ms.component.m_gravityPower = ms.originalGravityPower;
+                        ms.component.m_gravityDir = ms.originalGravityDir;
+                        ms.postureOverrideActive = false;
+                    }
+                    continue;
+                }
+
                 if (!ms.isKirihaBackOrTail && !ms.isKurageBack && !ms.isKurageSideLow && !ms.isKiriha25Side && !ms.isKirihaSide && !ms.isDefaultTwinTails) continue;
 
                 ms.postureOverrideActive = true;
@@ -659,6 +701,8 @@ namespace VRGame.SoftBody
                     cmt.IndexOf("SideSub", System.StringComparison.OrdinalIgnoreCase) < 0;
                 bool isDefaultTwinTails = !isBreast && !isLongAddedHair && !isKurageBack && !isKurageSideLow && !isKiriha25Side && !isOdangoSide &&
                     cmt.IndexOf("Hair_TwinTails", System.StringComparison.OrdinalIgnoreCase) >= 0;
+                bool isLiliaShawl = !isBreast && string.Equals(cmt, "LiliaMare_Shawl", System.StringComparison.OrdinalIgnoreCase);
+                bool isLiliaRobe = !isBreast && string.Equals(cmt, "LiliaMare_Robe", System.StringComparison.OrdinalIgnoreCase);
 
                 // Determine sign-proof outward lateral direction (+1 or -1 along chest.right) for L/R split side springs
                 float latSign = 0f;
@@ -700,6 +744,8 @@ namespace VRGame.SoftBody
                     isKiriha25Side = isKiriha25Side,
                     isKirihaSide = isKirihaSide,
                     isDefaultTwinTails = isDefaultTwinTails,
+                    isLiliaShawl = isLiliaShawl,
+                    isLiliaRobe = isLiliaRobe,
                     lateralSideSign = latSign,
                     chainBones = boneList.ToArray(),
                     restLocalRots = restRots,
@@ -842,6 +888,8 @@ namespace VRGame.SoftBody
                     cmt.IndexOf("SideSub", System.StringComparison.OrdinalIgnoreCase) < 0;
                 bool isDefaultTwinTails = !isBreast && !isLongAddedHair &&
                     cmt.IndexOf("Hair_TwinTails", System.StringComparison.OrdinalIgnoreCase) >= 0;
+                bool isLiliaShawl = !isBreast && string.Equals(cmt, "LiliaMare_Shawl", System.StringComparison.OrdinalIgnoreCase);
+                bool isLiliaRobe = !isBreast && string.Equals(cmt, "LiliaMare_Robe", System.StringComparison.OrdinalIgnoreCase);
 
                 var newRestRots = new Quaternion[boneList.Count];
                 for (int bi = 0; bi < boneList.Count; bi++)
@@ -877,6 +925,8 @@ namespace VRGame.SoftBody
                         isKirihaBackOrTail = isKirihaBackTail,
                         isKirihaSide = isKirihaSide,
                         isDefaultTwinTails = isDefaultTwinTails,
+                        isLiliaShawl = isLiliaShawl,
+                        isLiliaRobe = isLiliaRobe,
                         chainBones = boneList.ToArray(),
                         restLocalRots = newRestRots,
                         prevLocalRots = new Quaternion[boneList.Count],
@@ -897,6 +947,308 @@ namespace VRGame.SoftBody
             _stationaryElapsedSec = 0f;
             StationaryBlend01 = 0f;
             _hasPrevKinematics = false;
+        }
+
+        /// <summary>
+        /// Strictly scoped Scene_Lap (SeizaSupinePartnerController active) deterministic cloth-surface &amp; bed-floor
+        /// projection for Lilia Mare's cape (LiliaMare_Shawl) and back robe hem (LiliaMare_Robe / E#3.Jacket_Root).
+        /// Bolero sleeve cuffs &amp; sleeve ribbons stay 100% untouched to preserve cuff silhouette.
+        /// Invoked strictly POST-IK (from SoftBodyBreastController right after SelfHandBreastRigController
+        /// finalizes UpperArm/LowerArm poses, or from StepHairPostBlend during transition blends).
+        /// Preserves exact bone lengths (zero mesh stretch) and has 0% execution outside Scene_Lap or other outfits.
+        /// </summary>
+        public void ApplyPostIkLapClothGuards()
+        {
+            if (!_captured) return;
+            if (_seizaCtrl == null)
+                _seizaCtrl = GetComponentInChildren<SeizaSupinePartnerController>(true);
+
+            bool hasActiveLiliaSpring = false;
+            for (int i = 0; i < _springs.Count; i++)
+            {
+                ManagedSpring ms = _springs[i];
+                if (ms != null && (ms.isLiliaShawl || ms.isLiliaRobe) &&
+                    ms.component != null && ms.component.isActiveAndEnabled)
+                {
+                    hasActiveLiliaSpring = true;
+                    break;
+                }
+            }
+
+            if (!hasActiveLiliaSpring || _seizaCtrl == null ||
+                !_seizaCtrl.TryGetLapPartnerCapsules(out LapPartnerCapsule[] partnerCaps, out int partnerCapCount,
+                    out float bedFloorY, out Vector3 baseOriginW, out Quaternion baseRotW))
+            {
+                return;
+            }
+
+            if (_animator == null) _animator = GetComponentInChildren<Animator>(true);
+            if (_animator != null && _animator.isHuman)
+            {
+                if (_lLowerLegT == null) _lLowerLegT = _animator.GetBoneTransform(HumanBodyBones.LeftLowerLeg);
+                if (_rLowerLegT == null) _rLowerLegT = _animator.GetBoneTransform(HumanBodyBones.RightLowerLeg);
+                if (_lFootT == null) _lFootT = _animator.GetBoneTransform(HumanBodyBones.LeftFoot);
+                if (_rFootT == null) _rFootT = _animator.GetBoneTransform(HumanBodyBones.RightFoot);
+                if (_lToesT == null) _lToesT = _animator.GetBoneTransform(HumanBodyBones.LeftToes);
+                if (_rToesT == null) _rToesT = _animator.GetBoneTransform(HumanBodyBones.RightToes);
+            }
+
+            Vector3 upW = baseRotW * Vector3.up;
+            Vector3 backW = -(baseRotW * Vector3.forward);
+            Vector3 rightW = baseRotW * Vector3.right;
+
+            // Project ONLY Lilia Mare cape (LiliaMare_Shawl) & back robe hem (LiliaMare_Robe / E#3.Jacket_Root)
+            // cleanly over partner + Milltina feet + bed. Bolero sleeve cuffs (E#3_Robe_Frill_Root_L/R) and
+            // sleeve ribbons (E#3_Robe_Ribbon_Root_L/R) are intentionally left untouched so sleeve cuff shapes stay clean!
+            for (int i = 0; i < _springs.Count; i++)
+            {
+                ManagedSpring ms = _springs[i];
+                if (ms == null || ms.component == null || !ms.component.isActiveAndEnabled) continue;
+                if (!ms.isLiliaShawl && !ms.isLiliaRobe) continue;
+
+                float partnerMargin = ms.isLiliaShawl ? 0.052f : 0.038f;
+                float millFootMargin = ms.isLiliaShawl ? 0.042f : 0.030f;
+                float floorMargin = ms.isLiliaShawl ? 0.054f : 0.058f;
+
+                var roots = ms.component.RootBones;
+                if (roots == null) continue;
+                for (int r = 0; r < roots.Count; r++)
+                {
+                    Transform root = roots[r];
+                    if (root == null) continue;
+                    // Side sign for gentle outward-over-thigh escape if directly centered on a thigh
+                    float sideSign = Vector3.Dot(root.position - baseOriginW, rightW) >= 0f ? 1f : -1f;
+                    ProjectClothChainRecursive(
+                        root,
+                        partnerCaps, partnerCapCount,
+                        bedFloorY, floorMargin,
+                        partnerMargin, millFootMargin,
+                        upW, backW, rightW * sideSign);
+                }
+            }
+        }
+
+        private void ProjectClothChainRecursive(
+            Transform bone,
+            LapPartnerCapsule[] partnerCaps,
+            int partnerCapCount,
+            float bedFloorY,
+            float floorMargin,
+            float partnerMargin,
+            float millFootMargin,
+            Vector3 upW,
+            Vector3 backW,
+            Vector3 outSideW)
+        {
+            if (bone == null) return;
+
+            if (bone.childCount > 0)
+            {
+                Transform child = bone.GetChild(0);
+                if (child != null)
+                {
+                    Vector3 seg = child.position - bone.position;
+                    float segLen = seg.magnitude;
+                    if (segLen > 1e-4f)
+                    {
+                        Vector3 targetPos = ResolveClothPoint(
+                            child.position, bone.position, segLen,
+                            partnerCaps, partnerCapCount,
+                            bedFloorY, floorMargin,
+                            partnerMargin, millFootMargin,
+                            upW, backW, outSideW,
+                            out bool moved);
+                        if (moved)
+                        {
+                            Vector3 newSeg = targetPos - bone.position;
+                            if (newSeg.sqrMagnitude > 1e-8f)
+                                bone.rotation = Quaternion.FromToRotation(seg / segLen, newSeg.normalized) * bone.rotation;
+                        }
+                    }
+                }
+                for (int c = 0; c < bone.childCount; c++)
+                {
+                    ProjectClothChainRecursive(
+                        bone.GetChild(c),
+                        partnerCaps, partnerCapCount,
+                        bedFloorY, floorMargin,
+                        partnerMargin, millFootMargin,
+                        upW, backW, outSideW);
+                }
+            }
+            else if (bone.parent != null)
+            {
+                // Leaf bone: project virtual 55mm fabric tail tip cleanly above partner/bed
+                Vector3 seg = bone.position - bone.parent.position;
+                float parentLen = seg.magnitude;
+                if (parentLen > 1e-4f)
+                {
+                    const float leafTailLen = 0.055f;
+                    Vector3 tipDir = seg / parentLen;
+                    Vector3 tipW = bone.position + tipDir * leafTailLen;
+                    Vector3 targetPos = ResolveClothPoint(
+                        tipW, bone.position, leafTailLen,
+                        partnerCaps, partnerCapCount,
+                        bedFloorY, floorMargin,
+                        partnerMargin, millFootMargin,
+                        upW, backW, outSideW,
+                        out bool moved);
+                    if (moved)
+                    {
+                        Vector3 newSeg = targetPos - bone.position;
+                        if (newSeg.sqrMagnitude > 1e-8f)
+                            bone.rotation = Quaternion.FromToRotation(tipDir, newSeg.normalized) * bone.rotation;
+                    }
+                }
+            }
+        }
+
+        private Vector3 ResolveClothPoint(
+            Vector3 p,
+            Vector3 pivot,
+            float segLen,
+            LapPartnerCapsule[] partnerCaps,
+            int partnerCapCount,
+            float bedFloorY,
+            float floorMargin,
+            float partnerMargin,
+            float millFootMargin,
+            Vector3 upW,
+            Vector3 backW,
+            Vector3 outSideW,
+            out bool moved)
+        {
+            moved = false;
+            Vector3 cur = p;
+
+            // 4 lightweight relaxation passes resolve simultaneous partner-thigh + bed-floor intersections cleanly
+            for (int iter = 0; iter < 4; iter++)
+            {
+                bool iterMoved = false;
+
+                // 1) Push cleanly OVER / OUTSIDE supine partner body & thigh capsules
+                for (int ci = 0; ci < partnerCapCount; ci++)
+                {
+                    if (PushOutOfTaperedCapsule(ref cur, partnerCaps[ci].a, partnerCaps[ci].b,
+                        partnerCaps[ci].radiusA + partnerMargin, partnerCaps[ci].radiusB + partnerMargin,
+                        upW, backW, outSideW, preferOverTop: true))
+                    {
+                        iterMoved = true;
+                    }
+                }
+
+                // 2) Push cleanly OVER Milltina's own W-sit lower legs & feet (eliminates Shawl vs Toe_L/R clipping)
+                if (_lLowerLegT != null && _lFootT != null)
+                {
+                    if (PushOutOfTaperedCapsule(ref cur, _lLowerLegT.position, _lFootT.position,
+                        0.056f + millFootMargin, 0.044f + millFootMargin, upW, backW, outSideW, preferOverTop: true))
+                        iterMoved = true;
+                }
+                if (_lFootT != null && _lToesT != null)
+                {
+                    if (PushOutOfTaperedCapsule(ref cur, _lFootT.position, _lToesT.position,
+                        0.044f + millFootMargin, 0.036f + millFootMargin, upW, backW, outSideW, preferOverTop: true))
+                        iterMoved = true;
+                }
+                if (_rLowerLegT != null && _rFootT != null)
+                {
+                    if (PushOutOfTaperedCapsule(ref cur, _rLowerLegT.position, _rFootT.position,
+                        0.056f + millFootMargin, 0.044f + millFootMargin, upW, backW, outSideW, preferOverTop: true))
+                        iterMoved = true;
+                }
+                if (_rFootT != null && _rToesT != null)
+                {
+                    if (PushOutOfTaperedCapsule(ref cur, _rFootT.position, _rToesT.position,
+                        0.044f + millFootMargin, 0.036f + millFootMargin, upW, backW, outSideW, preferOverTop: true))
+                        iterMoved = true;
+                }
+
+                // 3) Clamp strictly above bed surface (Y >= bedFloorY + floorMargin), sliding horizontally along back/out
+                //    while preserving exact bone segment length so cloth rests smoothly atop the mattress!
+                float minY = bedFloorY + floorMargin;
+                if (cur.y < minY)
+                {
+                    cur.y = minY;
+                    Vector3 rel = cur - pivot;
+                    float dy = cur.y - pivot.y;
+                    float remSq = segLen * segLen - dy * dy;
+                    if (remSq > 1e-6f)
+                    {
+                        Vector3 horiz = new Vector3(rel.x, 0f, rel.z);
+                        if (horiz.sqrMagnitude < 1e-6f)
+                            horiz = new Vector3(backW.x * 0.7f + outSideW.x * 0.7f, 0f, backW.z * 0.7f + outSideW.z * 0.7f);
+                        float hLen = horiz.magnitude;
+                        if (hLen > 1e-6f)
+                        {
+                            float targetH = Mathf.Sqrt(remSq);
+                            Vector3 hDir = horiz / hLen;
+                            cur = new Vector3(pivot.x + hDir.x * targetH, minY, pivot.z + hDir.z * targetH);
+                        }
+                    }
+                    iterMoved = true;
+                }
+
+                if (iterMoved)
+                {
+                    moved = true;
+                    Vector3 d = cur - pivot;
+                    float dLen = d.magnitude;
+                    if (dLen > 1e-6f)
+                        cur = pivot + d * (segLen / dLen);
+                }
+                else
+                {
+                    break;
+                }
+            }
+            return cur;
+        }
+
+        private static bool PushOutOfTaperedCapsule(
+            ref Vector3 p,
+            Vector3 a,
+            Vector3 b,
+            float rA,
+            float rB,
+            Vector3 upW,
+            Vector3 backW,
+            Vector3 outSideW,
+            bool preferOverTop)
+        {
+            Vector3 ab = b - a;
+            float abSq = ab.sqrMagnitude;
+            float t = abSq > 1e-8f ? Mathf.Clamp01(Vector3.Dot(p - a, ab) / abSq) : 0f;
+            Vector3 q = a + ab * t;
+            float rad = Mathf.Lerp(rA, rB, t);
+            Vector3 diff = p - q;
+            float distSq = diff.sqrMagnitude;
+            if (distSq >= rad * rad)
+                return false;
+
+            float dist = Mathf.Sqrt(distSq);
+            Vector3 nrm;
+            if (dist > 1e-5f)
+            {
+                nrm = diff / dist;
+            }
+            else
+            {
+                nrm = (upW * 0.75f + backW * 0.45f + outSideW * 0.45f).normalized;
+            }
+
+            if (preferOverTop)
+            {
+                // Never push hanging cloth DOWNWARD into the mattress beneath a supine partner thigh;
+                // steer smoothly over the top / back-outer curve of the thigh so fabric drapes naturally above!
+                float upDot = Vector3.Dot(nrm, upW);
+                if (upDot < 0.45f)
+                {
+                    nrm = (nrm + upW * (0.65f - upDot) + backW * 0.25f + outSideW * 0.15f).normalized;
+                }
+            }
+
+            p = q + nrm * (rad + 0.001f);
+            return true;
         }
 
         private static void CollectChainRecursive(Transform t, List<Transform> dest)

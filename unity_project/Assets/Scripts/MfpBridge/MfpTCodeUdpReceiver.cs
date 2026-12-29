@@ -36,6 +36,7 @@ namespace VRProject.MfpBridge
         };
 
         [Header("UDP Endpoint (Matches MFP UDP Output Default)")]
+        [SerializeField] private string bindAddress = "127.0.0.1";
         [SerializeField] private int listenPort = 8889;
         [SerializeField] private bool autoStartOnEnable = true;
 
@@ -68,6 +69,7 @@ namespace VRProject.MfpBridge
         private long _commandsParsed;
 
         public bool IsRunning => _running;
+        public string BindAddress => bindAddress;
         public int BoundPort { get; private set; }
         public float FallbackTimeout => fallbackTimeout;
         public bool IsReceivingActive { get; private set; }
@@ -89,7 +91,7 @@ namespace VRProject.MfpBridge
 
         private void OnEnable()
         {
-            if (autoStartOnEnable)
+            if (autoStartOnEnable && Application.isPlaying)
                 StartReceiver();
         }
 
@@ -118,6 +120,12 @@ namespace VRProject.MfpBridge
             listenPort = Mathf.Clamp(port, 0, 65535);
             fallbackTimeout = Mathf.Max(0.05f, timeoutSec);
             speedModifierDivisor = Mathf.Max(1f, speedDivisor);
+        }
+
+        public void ConfigureEndpoint(string address, int port, float timeoutSec = 0.5f, float speedDivisor = 1000f)
+        {
+            bindAddress = string.IsNullOrWhiteSpace(address) ? "127.0.0.1" : address.Trim();
+            ConfigureEndpoint(port, timeoutSec, speedDivisor);
         }
 
         public float GetAxis(MfpAxis axis)
@@ -159,10 +167,13 @@ namespace VRProject.MfpBridge
                 {
                     ResetAxesToNeutral();
 
+                    if (!IPAddress.TryParse(bindAddress, out IPAddress ip))
+                        ip = IPAddress.Loopback;
+
                     _udpSocket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
                     _udpSocket.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
                     _udpSocket.ReceiveTimeout = SocketPollTimeoutMs;
-                    _udpSocket.Bind(new IPEndPoint(IPAddress.Any, listenPort));
+                    _udpSocket.Bind(new IPEndPoint(ip, listenPort));
 
                     BoundPort = ((IPEndPoint)_udpSocket.LocalEndPoint).Port;
                     _running = true;
@@ -175,7 +186,7 @@ namespace VRProject.MfpBridge
                     _receiveThread.Start();
 
                     if (verboseLogging)
-                        UnityEngine.Debug.Log($"[MfpTCodeUdpReceiver] Listening on UDP port {BoundPort}");
+                        UnityEngine.Debug.Log($"[MfpTCodeUdpReceiver] Listening on UDP {ip}:{BoundPort}");
 
                     return true;
                 }

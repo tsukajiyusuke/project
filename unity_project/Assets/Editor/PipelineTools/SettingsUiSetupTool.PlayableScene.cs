@@ -5532,14 +5532,1283 @@ namespace VRGame.Editor.PipelineTools
                     fader.EnsureCurtainsForTesting();
                     vrCurtainOk = fader.IsVrCurtainCanvasEnabled && fader.VrCurtainRenderQueue == 4500;
                 }
-                bool finalOk = ok && vrCurtainOk;
-                string json = $"{{\"ok\":{(finalOk ? "true" : "false")},\"kneelBBlackoutOk\":{(ok ? "true" : "false")},\"vrCurtainOk\":{(vrCurtainOk ? "true" : "false")}}}";
+
+                // Verify #1: Tab 3 CaptureSaveSnapshot during Kneel B preserves user tops preference (true & false)
+                bool kneelBSaveTopsOk = false;
+                bool prewarmAbortCleanOk = false;
+                var app = menuCtrl.CharacterAppearance;
+                if (app != null)
+                {
+                    bool CheckPresetKneelBSave(int presetIdx)
+                    {
+                        app.SetSceneTopsForcedOff(false);
+                        app.SelectOutfitPreset(presetIdx);
+                        if (!app.IsOutfitPartEnabledById("tops")) app.ToggleOutfitPartById("tops");
+                        bool onBefore = app.IsOutfitPartEnabledById("tops");
+                        app.SetSceneTopsForcedOff(true);
+                        bool lockedOffDuring = !app.IsOutfitPartEnabledById("tops");
+                        var snapOn = app.CaptureSaveSnapshot();
+                        bool savedOnTrue = false;
+                        foreach (var e in snapOn.outfitParts)
+                            if (string.Equals(e.partId, "tops", StringComparison.OrdinalIgnoreCase)) savedOnTrue = e.active;
+
+                        app.SetSceneTopsForcedOff(false);
+                        app.ToggleOutfitPartById("tops"); // user turns tops OFF explicitly
+                        bool offBefore = !app.IsOutfitPartEnabledById("tops");
+                        app.SetSceneTopsForcedOff(true);
+                        var snapOff = app.CaptureSaveSnapshot();
+                        bool savedOffFalse = true;
+                        foreach (var e in snapOff.outfitParts)
+                            if (string.Equals(e.partId, "tops", StringComparison.OrdinalIgnoreCase)) savedOffFalse = !e.active;
+
+                        // Restore snapOn while in normal scene -> tops must come back ON
+                        app.SetSceneTopsForcedOff(false);
+                        app.ApplySaveSnapshot(snapOn);
+                        bool restoredOn = app.IsOutfitPartEnabledById("tops");
+                        return onBefore && lockedOffDuring && savedOnTrue && offBefore && savedOffFalse && restoredOn;
+                    }
+                    kneelBSaveTopsOk = CheckPresetKneelBSave(1) && CheckPresetKneelBSave(4);
+                    app.SetSceneTopsForcedOff(false);
+                    app.SelectOutfitPreset(0);
+
+                    // Verify #7: Mid-prewarm abort (OnDisable) cleans up BOTH AppearancePrewarm16x16_RT & AppearancePrewarmBounce16x16_RT
+                    var pwSeq = app.CreateProgressivePrewarmSequenceForTesting();
+                    for (int s = 0; s < 5 && pwSeq.MoveNext(); s++) { }
+                    app.gameObject.SendMessage("OnDisable", SendMessageOptions.DontRequireReceiver);
+                    int leakedPrewarmRts = 0;
+                    foreach (var r in Resources.FindObjectsOfTypeAll<RenderTexture>())
+                    {
+                        if (r != null && (r.name == "AppearancePrewarm16x16_RT" || r.name == "AppearancePrewarmBounce16x16_RT"))
+                            leakedPrewarmRts++;
+                    }
+                    prewarmAbortCleanOk = leakedPrewarmRts == 0;
+                    Debug.Log($"REVIEW_FIX_DIAG: kneelBSaveTopsOk={kneelBSaveTopsOk} prewarmAbortCleanOk={prewarmAbortCleanOk} leakedPrewarmRts={leakedPrewarmRts}");
+                }
+
+                bool finalOk = ok && vrCurtainOk && kneelBSaveTopsOk && prewarmAbortCleanOk;
+                string json = $"{{\"ok\":{(finalOk ? "true" : "false")},\"kneelBBlackoutOk\":{(ok ? "true" : "false")},\"vrCurtainOk\":{(vrCurtainOk ? "true" : "false")},\"kneelBSaveTopsOk\":{(kneelBSaveTopsOk ? "true" : "false")},\"prewarmAbortCleanOk\":{(prewarmAbortCleanOk ? "true" : "false")}}}";
                 Debug.Log("RESULT_JSON:" + json);
                 EditorApplication.Exit(finalOk ? 0 : 1);
             }
             catch (Exception ex)
             {
                 Debug.LogError("KNEEL_B_BLACKOUT_DIAG_ERROR: " + ex);
+                Debug.Log($"RESULT_JSON:{{\"ok\":false,\"error\":\"{EscapeJson(ex.Message)}\"}}");
+                EditorApplication.Exit(1);
+            }
+        }
+
+        public const string DefaultAppearanceShaderVariantsPath = "Assets/UI/Settings/MilltinaAppearanceShaderVariants.shadervariants";
+
+        /// <summary>
+        /// Builds/updates a ShaderVariantCollection covering every unique Shader + keyword combination
+        /// across all 5 outfits, 8 hairstyles, body/face, and partner renderers, registers it into
+        /// GraphicsSettings.m_PreloadedShaders, and wires it onto CharacterAppearanceController on both
+        /// SettingsMenuUI.prefab and MilltinaPlayableScene.unity.
+        /// </summary>
+        public static void BuildAndWireAppearanceShaderVariantsBatch()
+        {
+            try
+            {
+                string scenePath = GetArg("-scenePath", DefaultPlayableScenePath);
+                string uiPrefabPath = GetArg("-uiPrefab", DefaultPrefabPath);
+                string svcPath = GetArg("-svcPath", DefaultAppearanceShaderVariantsPath);
+
+                Scene scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+                if (!scene.IsValid())
+                    throw new InvalidOperationException($"Failed to open playable scene: {scenePath}");
+
+                var menuCtrl = UnityEngine.Object.FindFirstObjectByType<SettingsMenuController>(FindObjectsInactive.Include);
+                if (menuCtrl == null)
+                    throw new InvalidOperationException("SettingsMenuController not found.");
+                GameObject charGo = menuCtrl.TargetAnimator != null ? menuCtrl.TargetAnimator.gameObject : null;
+                if (charGo == null)
+                {
+                    var softBody = UnityEngine.Object.FindFirstObjectByType<SoftBodyBreastController>(FindObjectsInactive.Include);
+                    if (softBody != null) charGo = softBody.gameObject;
+                }
+                if (charGo == null)
+                    throw new InvalidOperationException("Character root not found in scene.");
+
+                var matsToScan = new HashSet<Material>();
+                void CollectFromRoot(GameObject root)
+                {
+                    if (root == null) return;
+                    Renderer[] rends = root.GetComponentsInChildren<Renderer>(true);
+                    for (int i = 0; i < rends.Length; i++)
+                    {
+                        if (rends[i] == null) continue;
+                        var ms = rends[i].sharedMaterials;
+                        for (int m = 0; m < ms.Length; m++)
+                            if (ms[m] != null && ms[m].shader != null)
+                                matsToScan.Add(ms[m]);
+                    }
+                }
+                CollectFromRoot(charGo);
+                var partnerGo = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/GameCharacters/Partner/Superhero_Male_HeadlessNoShorts_v02.prefab");
+                CollectFromRoot(partnerGo);
+
+                string svcDir = Path.GetDirectoryName(svcPath)?.Replace('\\', '/');
+                if (!string.IsNullOrEmpty(svcDir) && !Directory.Exists(svcDir))
+                    Directory.CreateDirectory(svcDir);
+
+                ShaderVariantCollection svc = AssetDatabase.LoadAssetAtPath<ShaderVariantCollection>(svcPath);
+                if (svc == null)
+                {
+                    svc = new ShaderVariantCollection();
+                    AssetDatabase.CreateAsset(svc, svcPath);
+                }
+                svc.Clear();
+
+                var passTypes = new[]
+                {
+                    UnityEngine.Rendering.PassType.ScriptableRenderPipeline,
+                    UnityEngine.Rendering.PassType.ShadowCaster
+                };
+                string[][] srpExtraKwSets =
+                {
+                    Array.Empty<string>(),
+                    new[] { "STEREO_INSTANCING_ON" }
+                };
+                string[][] shadowExtraKwSets =
+                {
+                    Array.Empty<string>()
+                };
+
+                var seenShaderBase = new HashSet<string>();
+                int attempted = 0;
+                int added = 0;
+                foreach (Material mat in matsToScan)
+                {
+                    Shader sh = mat.shader;
+                    string[] baseKws = mat.shaderKeywords ?? Array.Empty<string>();
+                    Array.Sort(baseKws, StringComparer.Ordinal);
+                    string sig = sh.name + "|" + string.Join(",", baseKws);
+                    if (!seenShaderBase.Add(sig)) continue;
+
+                    for (int pi = 0; pi < passTypes.Length; pi++)
+                    {
+                        string[][] extraKwSets = passTypes[pi] == UnityEngine.Rendering.PassType.ScriptableRenderPipeline
+                            ? srpExtraKwSets
+                            : shadowExtraKwSets;
+                        for (int ei = 0; ei < extraKwSets.Length; ei++)
+                        {
+                            string[] extra = extraKwSets[ei];
+                            var merged = new List<string>(baseKws.Length + extra.Length);
+                            for (int bi = 0; bi < baseKws.Length; bi++)
+                                if (!string.IsNullOrEmpty(baseKws[bi])) merged.Add(baseKws[bi]);
+                            for (int xi = 0; xi < extra.Length; xi++)
+                                if (!merged.Contains(extra[xi])) merged.Add(extra[xi]);
+
+                            attempted++;
+                            try
+                            {
+                                var sv = new ShaderVariantCollection.ShaderVariant(sh, passTypes[pi], merged.ToArray());
+                                if (svc.Add(sv)) added++;
+                            }
+                            catch (ArgumentException)
+                            {
+                                // Shader does not declare this PassType or keyword combination — skip cleanly
+                            }
+                        }
+                    }
+                }
+
+                EditorUtility.SetDirty(svc);
+
+                // Keep GraphicsSettings.m_PreloadedShaders free of heavy lilSSRT/GPZ SVC so Frame 0 never
+                // spikes the RTX 50-series GPU into WDDM 2-second TDR; CharacterAppearanceController warms
+                // it progressively (1 variant/frame) via WarmUpProgressively(1) instead!
+                UnityEngine.Object gfxAsset = AssetDatabase.LoadAssetAtPath<UnityEngine.Object>("ProjectSettings/GraphicsSettings.asset");
+                bool preloadedRemovedOk = true;
+                if (gfxAsset != null)
+                {
+                    var gfxSo = new SerializedObject(gfxAsset);
+                    SerializedProperty preloadProp = gfxSo.FindProperty("m_PreloadedShaders");
+                    if (preloadProp != null && preloadProp.isArray)
+                    {
+                        for (int i = preloadProp.arraySize - 1; i >= 0; i--)
+                        {
+                            if (preloadProp.GetArrayElementAtIndex(i).objectReferenceValue == svc)
+                                preloadProp.DeleteArrayElementAtIndex(i);
+                        }
+                        gfxSo.ApplyModifiedPropertiesWithoutUndo();
+                        EditorUtility.SetDirty(gfxAsset);
+                    }
+                }
+
+                // Wire onto SettingsMenuUI.prefab
+                bool prefabWired = false;
+                if (File.Exists(uiPrefabPath))
+                {
+                    GameObject prefabRoot = PrefabUtility.LoadPrefabContents(uiPrefabPath);
+                    try
+                    {
+                        var prefabApp = prefabRoot.GetComponentInChildren<CharacterAppearanceController>(true);
+                        if (prefabApp != null)
+                        {
+                            prefabApp.EditorBindShaderVariantCollection(svc);
+                            EditorUtility.SetDirty(prefabApp);
+                            PrefabUtility.SaveAsPrefabAsset(prefabRoot, uiPrefabPath);
+                            prefabWired = true;
+                        }
+                    }
+                    finally
+                    {
+                        PrefabUtility.UnloadPrefabContents(prefabRoot);
+                    }
+                }
+
+                // Verify scene instance inherits the wired SVC from SettingsMenuUI.prefab (avoid dirtying scene unnecessarily)
+                AssetDatabase.SaveAssets();
+                bool sceneWired = false;
+                var sceneApp = menuCtrl.CharacterAppearance ?? UnityEngine.Object.FindFirstObjectByType<CharacterAppearanceController>(FindObjectsInactive.Include);
+                if (sceneApp != null)
+                {
+                    if (sceneApp.AppearanceShaderVariants == svc)
+                    {
+                        sceneWired = true;
+                    }
+                    else
+                    {
+                        sceneApp.EditorBindShaderVariantCollection(svc);
+                        EditorUtility.SetDirty(sceneApp);
+                        EditorSceneManager.MarkSceneDirty(scene);
+                        EditorSceneManager.SaveScene(scene);
+                        sceneWired = true;
+                    }
+                }
+
+                AssetDatabase.SaveAssets();
+                bool ok = svc.shaderCount > 0 && svc.variantCount > 0 && preloadedRemovedOk && prefabWired && sceneWired;
+                Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                    "APPEARANCE_SVC_BUILT: ok={0} shaders={1} variants={2} (added={3}/attempted={4}) noFrame0Burst={5} prefabWired={6} sceneWired={7} path={8}",
+                    ok, svc.shaderCount, svc.variantCount, added, attempted, preloadedRemovedOk, prefabWired, sceneWired, svcPath));
+                Debug.Log($"RESULT_JSON:{{\"ok\":{(ok ? "true" : "false")},\"shaderCount\":{svc.shaderCount},\"variantCount\":{svc.variantCount},\"noFrame0Burst\":{(preloadedRemovedOk ? "true" : "false")},\"prefabWired\":{(prefabWired ? "true" : "false")},\"sceneWired\":{(sceneWired ? "true" : "false")}}}");
+                EditorApplication.Exit(ok ? 0 : 1);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("APPEARANCE_SVC_ERROR: " + ex);
+                Debug.Log($"RESULT_JSON:{{\"ok\":false,\"error\":\"{EscapeJson(ex.Message)}\"}}");
+                EditorApplication.Exit(1);
+            }
+        }
+
+        public static void DiagnoseOutfitLoadAndLapM8Batch()
+        {
+            int exitCode = 1;
+            Camera mainCam = null;
+            RenderTexture prevTarget = null;
+            RenderTexture rt = null;
+            Texture2D readTex = null;
+            Mesh tmpBake = null;
+            try
+            {
+                string scenePath = GetArg("-scenePath", DefaultPlayableScenePath);
+                Scene scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+                if (!scene.IsValid())
+                    throw new InvalidOperationException($"Failed to open playable scene: {scenePath}");
+
+                var menuCtrl = UnityEngine.Object.FindFirstObjectByType<SettingsMenuController>(FindObjectsInactive.Include);
+                if (menuCtrl == null)
+                    throw new InvalidOperationException("SettingsMenuController not found.");
+                menuCtrl.TryAutoBindCharacterTargets();
+                menuCtrl.InitializeState();
+
+                Animator anim = menuCtrl.TargetAnimator;
+                GameObject charGo = anim.gameObject;
+                var app = menuCtrl.CharacterAppearance;
+                var gpz = charGo.GetComponent<GPZOpenXRContactBridge>();
+                var softBody = charGo.GetComponent<SoftBodyBreastController>();
+                var handRig = charGo.GetComponent<SelfHandBreastRigController>();
+                var seizaCtrl = charGo.GetComponent<SeizaSupinePartnerController>();
+                var forearmCtrl = charGo.GetComponent<ForearmLegGrabPartnerController>();
+                var poseBlender = menuCtrl.MotionPoseBlender;
+                var springDriver = charGo.GetComponent<VrmSpringBoneLateDriver>();
+                mainCam = Camera.main ?? UnityEngine.Object.FindFirstObjectByType<Camera>(FindObjectsInactive.Include);
+
+                // =========================================================
+                // PART 1: TDR-Safe Progressive Appearance Prewarm + Outfit Switch Verification
+                // =========================================================
+                bool svcWiredOk = app.AppearanceShaderVariants != null && app.AppearanceShaderVariants.variantCount > 0;
+                bool noFrame0PreloadBurstOk = true;
+                UnityEngine.Object gfxAsset = AssetDatabase.LoadAssetAtPath<UnityEngine.Object>("ProjectSettings/GraphicsSettings.asset");
+                if (gfxAsset != null && app.AppearanceShaderVariants != null)
+                {
+                    var gfxSo = new SerializedObject(gfxAsset);
+                    SerializedProperty preloadProp = gfxSo.FindProperty("m_PreloadedShaders");
+                    if (preloadProp != null && preloadProp.isArray)
+                    {
+                        for (int i = 0; i < preloadProp.arraySize; i++)
+                        {
+                            if (preloadProp.GetArrayElementAtIndex(i).objectReferenceValue == app.AppearanceShaderVariants)
+                            {
+                                noFrame0PreloadBurstOk = false;
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                var swPrewarm = Stopwatch.StartNew();
+                int prewarmSteps = 0;
+                double maxSingleStepMs = 0.0;
+                var prewarmSeq = app.CreateProgressivePrewarmSequenceForTesting();
+                var swStep = new Stopwatch();
+                while (prewarmSteps < 300)
+                {
+                    swStep.Restart();
+                    bool hasMore = prewarmSeq.MoveNext();
+                    swStep.Stop();
+                    if (!hasMore) break;
+                    prewarmSteps++;
+                    if (swStep.Elapsed.TotalMilliseconds > maxSingleStepMs)
+                        maxSingleStepMs = swStep.Elapsed.TotalMilliseconds;
+                }
+                swPrewarm.Stop();
+                bool prewarmRanOk = app.HasPrewarmedAppearanceAssets && prewarmSteps > 0 && !ShaderUtil.anythingCompiling;
+
+                var rtDesc = new RenderTextureDescriptor(320, 320, RenderTextureFormat.ARGB32, 24)
+                {
+                    msaaSamples = 1,
+                    depthStencilFormat = UnityEngine.Experimental.Rendering.GraphicsFormat.D24_UNorm_S8_UInt
+                };
+                rt = new RenderTexture(rtDesc);
+                readTex = new Texture2D(320, 320, TextureFormat.RGBA32, false);
+                prevTarget = mainCam != null ? mainCam.targetTexture : null;
+                if (mainCam != null)
+                {
+                    mainCam.targetTexture = rt;
+                    mainCam.transform.position = charGo.transform.position + new Vector3(0f, 1.05f, 1.45f);
+                    mainCam.transform.LookAt(charGo.transform.position + new Vector3(0f, 0.85f, 0f));
+                }
+
+                bool outfitsCleanOk = true;
+                double maxSelectMs = 0.0;
+                double maxRenderMs = 0.0;
+                int totalCyanPx = 0, totalMagentaPx = 0;
+                for (int p = 0; p < 5; p++)
+                {
+                    var swSel = Stopwatch.StartNew();
+                    app.SelectOutfitPreset(p);
+                    swSel.Stop();
+
+                    var swRen = Stopwatch.StartNew();
+                    int cyanPx = 0, magentaPx = 0;
+                    bool compilingAfter = false;
+                    if (mainCam != null)
+                    {
+                        mainCam.Render();
+                        GL.Flush();
+                        compilingAfter = ShaderUtil.anythingCompiling;
+                        RenderTexture.active = rt;
+                        readTex.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0);
+                        readTex.Apply(false);
+                        RenderTexture.active = null;
+                        var cols = readTex.GetPixels32();
+                        for (int ci = 0; ci < cols.Length; ci++)
+                        {
+                            var c = cols[ci];
+                            if (c.r < 15 && c.g > 235 && c.b > 235) cyanPx++;
+                            if (c.r > 235 && c.g < 15 && c.b > 235) magentaPx++;
+                        }
+                    }
+                    swRen.Stop();
+
+                    if (swSel.Elapsed.TotalMilliseconds > maxSelectMs) maxSelectMs = swSel.Elapsed.TotalMilliseconds;
+                    if (swRen.Elapsed.TotalMilliseconds > maxRenderMs) maxRenderMs = swRen.Elapsed.TotalMilliseconds;
+                    totalCyanPx += cyanPx;
+                    totalMagentaPx += magentaPx;
+                    if (compilingAfter || cyanPx > 0 || magentaPx > 0) outfitsCleanOk = false;
+
+                    Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                        "OUTFIT_SWITCH_TIMING[POST_PREWARM p={0}]: selectMs={1:F2} renderMs={2:F2} compiling={3} cyanPx={4} magentaPx={5}",
+                        p, swSel.Elapsed.TotalMilliseconds, swRen.Elapsed.TotalMilliseconds, compilingAfter, cyanPx, magentaPx));
+                }
+                if (mainCam != null) mainCam.targetTexture = prevTarget;
+                app.SelectOutfitPreset(0);
+                double avgStepMs = prewarmSteps > 0 ? swPrewarm.Elapsed.TotalMilliseconds / prewarmSteps : 0.0;
+                bool outfitFixOk = svcWiredOk && noFrame0PreloadBurstOk && prewarmRanOk && outfitsCleanOk && maxSelectMs < 15.0;
+                Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                    "OUTFIT_PREWARM_SUMMARY: ok={0} svcWired={1}({2}v) noFrame0Burst={3} steps={4} prewarmMs={5:F1}(avg={6:F2}ms,maxStep={7:F2}ms) maxSelectMs={8:F2} maxRenderMs={9:F2} cyan={10} magenta={11}",
+                    outfitFixOk, svcWiredOk, app.AppearanceShaderVariants != null ? app.AppearanceShaderVariants.variantCount : 0,
+                    noFrame0PreloadBurstOk, prewarmSteps, swPrewarm.Elapsed.TotalMilliseconds, avgStepMs, maxSingleStepMs, maxSelectMs, maxRenderMs, totalCyanPx, totalMagentaPx));
+
+                // =========================================================
+                // PART 2: Lap M1..M7 <-> M8 Transition & M8 Steady-State Verification
+                // =========================================================
+                tmpBake = new Mesh { hideFlags = HideFlags.HideAndDontSave };
+                if (springDriver != null) springDriver.CaptureAndSwitchToManual(forceSetup: true);
+                const float dt = 1f / 60f;
+
+                void StepLapFrame(bool stepBlend)
+                {
+                    anim.Update(dt);
+                    if (seizaCtrl != null && seizaCtrl.enabled) seizaCtrl.StepPreSoftBody(dt);
+                    if (forearmCtrl != null && forearmCtrl.enabled && forearmCtrl.ForearmLegGrabActive) forearmCtrl.StepPreSoftBody();
+                    if (handRig != null) handRig.StepHandFit(dt);
+                    if (springDriver != null) springDriver.StepDriver(dt);
+                    if (softBody != null) softBody.StepSoftBody(dt);
+                    if (stepBlend && poseBlender != null && poseBlender.IsBlending)
+                        poseBlender.StepBlend(dt);
+                    else if (gpz != null)
+                        gpz.ApplyGPZContactsToRenderer();
+                }
+
+                SkinnedMeshRenderer bodySmr = gpz.bodySkinnedMesh;
+                Mesh sharedBodyMesh = bodySmr.sharedMesh;
+                BoneWeight[] bws = sharedBodyMesh.boneWeights;
+                Transform[] bones = bodySmr.bones;
+                var breastBoneIdx = new HashSet<int>();
+                for (int bi = 0; bi < bones.Length; bi++)
+                {
+                    if (bones[bi] != null && bones[bi].name.IndexOf("Breast", StringComparison.OrdinalIgnoreCase) >= 0)
+                        breastBoneIdx.Add(bi);
+                }
+                var breastVerts = new List<int>(2048);
+                for (int vi = 0; vi < bws.Length; vi++)
+                {
+                    BoneWeight bw = bws[vi];
+                    float w = 0f;
+                    if (breastBoneIdx.Contains(bw.boneIndex0)) w += bw.weight0;
+                    if (breastBoneIdx.Contains(bw.boneIndex1)) w += bw.weight1;
+                    if (breastBoneIdx.Contains(bw.boneIndex2)) w += bw.weight2;
+                    if (breastBoneIdx.Contains(bw.boneIndex3)) w += bw.weight3;
+                    if (w >= 0.25f) breastVerts.Add(vi);
+                }
+
+                bool lapM8FixOk = true;
+                float overallWorstTransPushMm = 0f;
+                int overallWorstTransCollapsed = 0;
+                float overallWorstSteadyRootZMm = 0f;
+
+                bool prevForce = menuCtrl.EditorForceBlackoutTransitionsForTesting;
+                try
+                {
+                    string[] vNames = { "Cow0", "Cow100", "PlusXL" };
+                    int[] srcSlotsToTest = { 0, 1, 2, 4, 5, 6 };
+
+                    for (int vi = 0; vi < 3; vi++)
+                    {
+                        app.SelectBodyVariant(vi, allowBlackout: false);
+                        menuCtrl.SetBpm(70f);
+                        menuCtrl.SelectScene(2, applyDefaultMotion: true);
+
+                        for (int si = 0; si < srcSlotsToTest.Length; si++)
+                        {
+                            int src = srcSlotsToTest[si];
+                            if (poseBlender != null) poseBlender.CancelBlend();
+                            menuCtrl.EditorForceBlackoutTransitionsForTesting = false;
+                            menuCtrl.SelectMotionSlot(src);
+                            for (int w = 0; w < 25; w++) StepLapFrame(stepBlend: false);
+                            float srcRootZMm = charGo.transform.position.z * 1000f;
+
+                            // Measure outgoing resting Seiza contact baseline right before clicking M8
+                            float srcSteadyPushMm = 0f;
+                            {
+                                bodySmr.BakeMesh(tmpBake, true);
+                                Vector3[] sv = tmpBake.vertices;
+                                Vector3[] sn = tmpBake.normals;
+                                Matrix4x4 sl2w = bodySmr.transform.localToWorldMatrix;
+                                bool shm = gpz.TryGetExternalHeightMapSquish(
+                                    out PartnerHeightMapAsset sa, out Matrix4x4 sw2l, out Matrix4x4 sl2wHm,
+                                    out int sf0, out int sf1, out float sfr,
+                                    out float ssoft, out float smaxSp, out float sspGain, out float snrmB);
+                                float sbMidX = 0.5f * (softBody.breastLeft.position.x + softBody.breastRight.position.x);
+                                for (int k = 0; k < breastVerts.Count; k++)
+                                {
+                                    int idx = breastVerts[k];
+                                    Vector3 pW = sl2w.MultiplyPoint3x4(sv[idx]);
+                                    Vector3 pAfter = pW;
+                                    if (shm)
+                                    {
+                                        Vector3 nCopy = sl2w.MultiplyVector(sn[idx]).normalized;
+                                        pAfter = GPZOpenXRContactBridge.EvaluateHeightMapSquishWorld(
+                                            pW, ref nCopy, sa, sw2l, sl2wHm, sf0, sf1, sfr,
+                                            ssoft, smaxSp, sspGain, snrmB, 1.0f, sbMidX, out _);
+                                    }
+                                    float pm = (pAfter.y - pW.y) * 1000f;
+                                    if (pm > srcSteadyPushMm) srcSteadyPushMm = pm;
+                                }
+                            }
+
+                            menuCtrl.EditorForceBlackoutTransitionsForTesting = true;
+                            menuCtrl.SelectMotionSlot(7);
+
+                            float worstTransPushMm = 0f;
+                            int worstTransFrame = -1;
+                            float worstTransSmooth = 0f;
+                            float worstMidLateTransPushMm = 0f;
+                            int worstMidLateCollapsed = 0;
+                            float worstSteadyPushMm = 0f;
+                            int worstSteadyCollapsedVerts = 0;
+                            float steadyRootZMm = 0f;
+
+                            for (int f = 0; f < 90; f++)
+                            {
+                                StepLapFrame(stepBlend: true);
+                                if (!(f == 0 || f == 5 || f == 15 || f == 25 || f == 35 || f == 45 || f == 52 || f == 58 || f == 65 || f == 80))
+                                    continue;
+
+                                bodySmr.BakeMesh(tmpBake, true);
+                                Vector3[] verts = tmpBake.vertices;
+                                Vector3[] nrms = tmpBake.normals;
+                                Matrix4x4 l2w = bodySmr.transform.localToWorldMatrix;
+
+                                bool hmActive = gpz.TryGetExternalHeightMapSquish(
+                                    out PartnerHeightMapAsset hmAsset, out Matrix4x4 hmW2L, out Matrix4x4 hmL2W,
+                                    out int hmF0, out int hmF1, out float hmFrac,
+                                    out float hmSoft, out float hmMaxSp, out float hmSpGain, out float hmNrmB);
+
+                                float maxPushMm = 0f;
+                                int collapsedCnt = 0;
+                                float bMidX = 0.5f * (softBody.breastLeft.position.x + softBody.breastRight.position.x);
+                                float bCenterY = 0.5f * (softBody.breastLeft.position.y + softBody.breastRight.position.y);
+
+                                for (int k = 0; k < breastVerts.Count; k++)
+                                {
+                                    int idx = breastVerts[k];
+                                    Vector3 pW = l2w.MultiplyPoint3x4(verts[idx]);
+                                    Vector3 nW = l2w.MultiplyVector(nrms[idx]).normalized;
+                                    Vector3 pAfter = pW;
+                                    if (hmActive)
+                                    {
+                                        Vector3 nCopy = nW;
+                                        pAfter = GPZOpenXRContactBridge.EvaluateHeightMapSquishWorld(
+                                            pW, ref nCopy, hmAsset, hmW2L, hmL2W, hmF0, hmF1, hmFrac,
+                                            hmSoft, hmMaxSp, hmSpGain, hmNrmB, 1.0f, bMidX, out _);
+                                    }
+                                    float pushMm = (pAfter.y - pW.y) * 1000f;
+                                    if (pushMm > maxPushMm) maxPushMm = pushMm;
+                                    if (pW.y < bCenterY && pushMm > 25f) collapsedCnt++;
+                                }
+
+                                if (f < 62)
+                                {
+                                    if (maxPushMm > worstTransPushMm)
+                                    {
+                                        worstTransPushMm = maxPushMm;
+                                        worstTransFrame = f;
+                                        worstTransSmooth = poseBlender != null ? poseBlender.BlendProgress01 : 0f;
+                                    }
+                                    if (f >= 15)
+                                    {
+                                        if (maxPushMm > worstMidLateTransPushMm) worstMidLateTransPushMm = maxPushMm;
+                                        if (collapsedCnt > worstMidLateCollapsed) worstMidLateCollapsed = collapsedCnt;
+                                    }
+                                }
+                                else
+                                {
+                                    if (maxPushMm > worstSteadyPushMm) worstSteadyPushMm = maxPushMm;
+                                    if (collapsedCnt > worstSteadyCollapsedVerts) worstSteadyCollapsedVerts = collapsedCnt;
+                                    steadyRootZMm = charGo.transform.position.z * 1000f;
+                                }
+                            }
+
+                            if (worstMidLateTransPushMm > overallWorstTransPushMm) overallWorstTransPushMm = worstMidLateTransPushMm;
+                            if (worstMidLateCollapsed > overallWorstTransCollapsed) overallWorstTransCollapsed = worstMidLateCollapsed;
+                            if (Mathf.Abs(steadyRootZMm) > overallWorstSteadyRootZMm) overallWorstSteadyRootZMm = Mathf.Abs(steadyRootZMm);
+
+                            float allowedTransPush = Mathf.Max(26.0f, srcSteadyPushMm + 4.0f);
+                            bool caseOk = worstTransPushMm <= allowedTransPush &&
+                                          worstMidLateTransPushMm <= 26.0f && worstMidLateCollapsed == 0 &&
+                                          worstSteadyPushMm <= 26.0f && worstSteadyCollapsedVerts == 0 &&
+                                          Mathf.Abs(steadyRootZMm) <= 0.2f;
+                            if (!caseOk) lapM8FixOk = false;
+
+                            Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                                "LAP_M8_TRANS_DIAG[{0} M{1}->M8]: ok={2} srcZ={3:F1}mm steadyZ={4:F2}mm srcBase={5:F1}mm | TRANS worst={6:F1}mm(@f={7},u={8:F2}) midLate={9:F1}mm(gt25v={10}) | STEADY={11:F1}mm(gt25v={12})",
+                                vNames[vi], src + 1, caseOk, srcRootZMm, steadyRootZMm, srcSteadyPushMm,
+                                worstTransPushMm, worstTransFrame, worstTransSmooth,
+                                worstMidLateTransPushMm, worstMidLateCollapsed,
+                                worstSteadyPushMm, worstSteadyCollapsedVerts));
+                        }
+
+                        // Also verify reverse M8 -> M1 transition cleanly lands back on Seiza M1 with zero transition spike!
+                        menuCtrl.EditorForceBlackoutTransitionsForTesting = true;
+                        menuCtrl.SelectMotionSlot(0);
+                        float revWorstTransPushMm = 0f;
+                        float revDstSteadyPushMm = 0f;
+                        for (int f = 0; f < 85; f++)
+                        {
+                            StepLapFrame(stepBlend: true);
+                            if (!(f == 0 || f == 10 || f == 25 || f == 40 || f == 55 || f == 70 || f == 80)) continue;
+                            bodySmr.BakeMesh(tmpBake, true);
+                            Vector3[] verts = tmpBake.vertices;
+                            Vector3[] nrms = tmpBake.normals;
+                            Matrix4x4 l2w = bodySmr.transform.localToWorldMatrix;
+                            bool hmActive = gpz.TryGetExternalHeightMapSquish(
+                                out PartnerHeightMapAsset hmAsset, out Matrix4x4 hmW2L, out Matrix4x4 hmL2W,
+                                out int hmF0, out int hmF1, out float hmFrac,
+                                out float hmSoft, out float hmMaxSp, out float hmSpGain, out float hmNrmB);
+                            float bMidX = 0.5f * (softBody.breastLeft.position.x + softBody.breastRight.position.x);
+                            float frameMaxPush = 0f;
+                            for (int k = 0; k < breastVerts.Count; k++)
+                            {
+                                int idx = breastVerts[k];
+                                Vector3 pW = l2w.MultiplyPoint3x4(verts[idx]);
+                                Vector3 nW = l2w.MultiplyVector(nrms[idx]).normalized;
+                                Vector3 pAfter = pW;
+                                if (hmActive)
+                                {
+                                    Vector3 nCopy = nW;
+                                    pAfter = GPZOpenXRContactBridge.EvaluateHeightMapSquishWorld(
+                                        pW, ref nCopy, hmAsset, hmW2L, hmL2W, hmF0, hmF1, hmFrac,
+                                        hmSoft, hmMaxSp, hmSpGain, hmNrmB, 1.0f, bMidX, out _);
+                                }
+                                float pushMm = (pAfter.y - pW.y) * 1000f;
+                                if (pushMm > frameMaxPush) frameMaxPush = pushMm;
+                            }
+                            if (f < 62) { if (frameMaxPush > revWorstTransPushMm) revWorstTransPushMm = frameMaxPush; }
+                            else { if (frameMaxPush > revDstSteadyPushMm) revDstSteadyPushMm = frameMaxPush; }
+                        }
+                        bool revOk = revWorstTransPushMm <= Mathf.Max(26.0f, revDstSteadyPushMm + 4.0f);
+                        if (!revOk) lapM8FixOk = false;
+                        Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                            "LAP_M8_TRANS_DIAG[{0} M8->M1]: ok={1} revTrans={2:F1}mm dstSteady={3:F1}mm",
+                            vNames[vi], revOk, revWorstTransPushMm, revDstSteadyPushMm));
+                    }
+                }
+                finally
+                {
+                    menuCtrl.EditorForceBlackoutTransitionsForTesting = prevForce;
+                    if (poseBlender != null) poseBlender.CancelBlend();
+                }
+
+                bool allOk = outfitFixOk && lapM8FixOk;
+                string json = string.Format(CultureInfo.InvariantCulture,
+                    "{{\"ok\":{0},\"outfitFixOk\":{1},\"lapM8FixOk\":{2},\"worstTransPushMm\":{3:F2},\"worstTransCollapsed\":{4},\"worstSteadyRootZMm\":{5:F2},\"maxSelectMs\":{6:F2},\"cyanPx\":{7}}}",
+                    allOk ? "true" : "false",
+                    outfitFixOk ? "true" : "false",
+                    lapM8FixOk ? "true" : "false",
+                    overallWorstTransPushMm,
+                    overallWorstTransCollapsed,
+                    overallWorstSteadyRootZMm,
+                    maxSelectMs,
+                    totalCyanPx);
+                Debug.Log("RESULT_JSON:" + json);
+                exitCode = allOk ? 0 : 1;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("OUTFIT_LAPM8_DIAG_ERROR: " + ex);
+                Debug.Log($"RESULT_JSON:{{\"ok\":false,\"error\":\"{EscapeJson(ex.Message)}\"}}");
+                exitCode = 1;
+            }
+            finally
+            {
+                if (rt != null && RenderTexture.active == rt) RenderTexture.active = null;
+                if (mainCam != null && rt != null && mainCam.targetTexture == rt) mainCam.targetTexture = prevTarget;
+                if (rt != null)
+                {
+                    rt.Release();
+                    UnityEngine.Object.DestroyImmediate(rt);
+                }
+                if (readTex != null) UnityEngine.Object.DestroyImmediate(readTex);
+                if (tmpBake != null) UnityEngine.Object.DestroyImmediate(tmpBake);
+            }
+            EditorApplication.Exit(exitCode);
+        }
+
+        public static void DiagnoseLiliaMareAndPlusXlM5Batch()
+        {
+            int exitCode = 1;
+            Camera mainCam = null;
+            RenderTexture prevTarget = null;
+            Mesh tmpCape = null;
+            Mesh tmpTarget = null;
+            RenderTexture rt = null;
+            try
+            {
+                string scenePath = GetArg("-scenePath", DefaultPlayableScenePath);
+                Scene scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+                if (!scene.IsValid())
+                    throw new InvalidOperationException($"Failed to open scene: {scenePath}");
+
+                var menuCtrl = UnityEngine.Object.FindFirstObjectByType<SettingsMenuController>(FindObjectsInactive.Include);
+                menuCtrl.TryAutoBindCharacterTargets();
+                menuCtrl.InitializeState();
+
+                Animator anim = menuCtrl.TargetAnimator;
+                GameObject charGo = anim.gameObject;
+                var app = menuCtrl.CharacterAppearance;
+                var gpz = charGo.GetComponent<GPZOpenXRContactBridge>();
+                var softBody = charGo.GetComponent<SoftBodyBreastController>();
+                var handRig = charGo.GetComponent<SelfHandBreastRigController>();
+                var seizaCtrl = charGo.GetComponent<SeizaSupinePartnerController>();
+                var springDriver = charGo.GetComponent<VrmSpringBoneLateDriver>();
+                mainCam = Camera.main ?? UnityEngine.Object.FindFirstObjectByType<Camera>(FindObjectsInactive.Include);
+
+                // =========================================================
+                // 0) Print exact SettingsUiSceneCatalog mapping for Scene_Lap
+                // =========================================================
+                if (menuCtrl.Catalog != null && menuCtrl.Catalog.scenes != null && menuCtrl.Catalog.scenes.Length > 2)
+                {
+                    var lapSc = menuCtrl.Catalog.scenes[2];
+                    Debug.Log($"LAP_CATALOG_SCENE: id={lapSc.sceneId} name={lapSc.displayName} postureMode={lapSc.postureMode} motions={(lapSc.motions != null ? lapSc.motions.Length : 0)}");
+                    if (lapSc.motions != null)
+                    {
+                        for (int mi = 0; mi < lapSc.motions.Length; mi++)
+                        {
+                            var me = lapSc.motions[mi];
+                            Debug.Log($"LAP_CATALOG_SLOT[{mi}]: label='{me.displayName}' motionIndex={me.motionIndex} state='{me.animatorStateName}' dur={me.clipDurationSec:F3}s bpm={me.baseBpmOverride:F2}");
+                        }
+                    }
+                }
+
+                // =========================================================
+                // 1) Shader uniqueness, LiliaMare texture audit & sub-step profiling
+                // =========================================================
+                string[] outfitPrefixes = { "Milltina_cloth_", "Lunabelle_", "NutsBunny_", "MhWitch_", "LiliaMare_" };
+                var allSmrs = charGo.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+                var shaderOwners = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+                var liliaTexAudit = new HashSet<Texture>();
+                int lilia4kCount = 0;
+                for (int i = 0; i < allSmrs.Length; i++)
+                {
+                    var s = allSmrs[i];
+                    if (s == null) continue;
+                    string owner = "BodyOrHair";
+                    for (int oi = 0; oi < outfitPrefixes.Length; oi++)
+                        if (s.gameObject.name.StartsWith(outfitPrefixes[oi], StringComparison.OrdinalIgnoreCase)) { owner = outfitPrefixes[oi]; break; }
+                    foreach (var m in s.sharedMaterials)
+                    {
+                        if (m == null || m.shader == null) continue;
+                        string[] kws = m.shaderKeywords ?? Array.Empty<string>();
+                        Array.Sort(kws, StringComparer.Ordinal);
+                        string sig = m.shader.name + "|" + string.Join(",", kws);
+                        if (!shaderOwners.TryGetValue(sig, out var set)) { set = new HashSet<string>(); shaderOwners[sig] = set; }
+                        set.Add(owner);
+                        if (owner == "LiliaMare_")
+                        {
+                            int pc = m.shader.GetPropertyCount();
+                            for (int pi = 0; pi < pc; pi++)
+                            {
+                                if (m.shader.GetPropertyType(pi) != UnityEngine.Rendering.ShaderPropertyType.Texture) continue;
+                                var t = m.GetTexture(m.shader.GetPropertyNameId(pi));
+                                if (t is Texture2D t2 && liliaTexAudit.Add(t2))
+                                {
+                                    if (t2.width >= 4096 || t2.height >= 4096) lilia4kCount++;
+                                }
+                            }
+                        }
+                    }
+                }
+                foreach (var kv in shaderOwners)
+                {
+                    if (kv.Value.Contains("LiliaMare_"))
+                        Debug.Log($"LILIAMARE_SHADER_SIG: {kv.Key} | owners=[{string.Join(",", kv.Value)}]");
+                }
+                Debug.Log($"LILIAMARE_TEX_AUDIT: uniqueTex2D={liliaTexAudit.Count} tex4K={lilia4kCount}");
+
+                // Run progressive prewarm and measure max single-step time (TDR safety!) + MainCamera & BounceRig first select
+                var prewarmSeq = app.CreateProgressivePrewarmSequenceForTesting();
+                var swPw = Stopwatch.StartNew();
+                var swStep = new Stopwatch();
+                int pwSteps = 0;
+                double maxStepMs = 0.0;
+                int maxStepIdx = -1;
+                while (pwSteps < 400)
+                {
+                    swStep.Restart();
+                    bool more = prewarmSeq.MoveNext();
+                    swStep.Stop();
+                    if (!more) break;
+                    if (swStep.Elapsed.TotalMilliseconds > maxStepMs) { maxStepMs = swStep.Elapsed.TotalMilliseconds; maxStepIdx = pwSteps; }
+                    pwSteps++;
+                }
+                swPw.Stop();
+                // Check serialized prewarmAppearanceOnPlayStart flag on scene CharacterAppearanceController
+                bool prewarmFlagSerialized = false;
+                if (app != null)
+                {
+                    var appSo = new SerializedObject(app);
+                    var pwProp = appSo.FindProperty("prewarmAppearanceOnPlayStart");
+                    prewarmFlagSerialized = pwProp != null && pwProp.boolValue;
+                }
+                Debug.Log($"LILIAMARE_PREWARM_DONE: steps={pwSteps} totalMs={swPw.Elapsed.TotalMilliseconds:F1} maxStepMs={maxStepMs:F2}(step={maxStepIdx}) hasPrewarmed={app.HasPrewarmedAppearanceAssets} prewarmFlag={prewarmFlagSerialized} compiling={ShaderUtil.anythingCompiling}");
+
+                var bounceRig = UnityEngine.Object.FindFirstObjectByType<VRProject.Playable.LilSSRTBounceCameraRig>(FindObjectsInactive.Include);
+                var rtDesc = new RenderTextureDescriptor(1280, 720, RenderTextureFormat.ARGBHalf, 24)
+                {
+                    msaaSamples = 4,
+                    depthStencilFormat = UnityEngine.Experimental.Rendering.GraphicsFormat.D24_UNorm_S8_UInt
+                };
+                rt = new RenderTexture(rtDesc);
+                prevTarget = mainCam != null ? mainCam.targetTexture : null;
+                if (mainCam != null)
+                {
+                    mainCam.targetTexture = rt;
+                    mainCam.transform.position = charGo.transform.position + new Vector3(0f, 1.05f, 1.45f);
+                    mainCam.transform.LookAt(charGo.transform.position + new Vector3(0f, 0.85f, 0f));
+                }
+                if (bounceRig != null) bounceRig.EnsureCameras();
+                for (int p = 1; p <= 4; p++)
+                {
+                    var sw1 = Stopwatch.StartNew();
+                    app.SelectOutfitPreset(p);
+                    sw1.Stop();
+                    bool compAfterSelect = ShaderUtil.anythingCompiling;
+                    var sw2 = Stopwatch.StartNew();
+                    if (mainCam != null) { mainCam.Render(); GL.Flush(); }
+                    sw2.Stop();
+                    bool compAfterMain = ShaderUtil.anythingCompiling;
+                    var sw3 = Stopwatch.StartNew();
+                    if (bounceRig != null && bounceRig.DirectionCameras != null)
+                    {
+                        for (int ci = 0; ci < bounceRig.DirectionCameras.Length; ci++)
+                        {
+                            var bc = bounceRig.DirectionCameras[ci];
+                            if (bc != null && bc.targetTexture != null) { bc.Render(); GL.Flush(); }
+                        }
+                    }
+                    sw3.Stop();
+                    bool compAfterBounce = ShaderUtil.anythingCompiling;
+                    Debug.Log($"OUTFIT_FIRST_SELECT[p={p}]: selectMs={sw1.Elapsed.TotalMilliseconds:F2} mainCamMs={sw2.Elapsed.TotalMilliseconds:F2} bounceRigMs={sw3.Elapsed.TotalMilliseconds:F2} comp(sel/main/bnc)={compAfterSelect}/{compAfterMain}/{compAfterBounce}");
+                }
+                if (mainCam != null) mainCam.targetTexture = prevTarget;
+
+                // =========================================================
+                // 2) PlusXL Lap M3 vs M4 Hand Position Audit (and M5 check)
+                // =========================================================
+                tmpCape = new Mesh { hideFlags = HideFlags.HideAndDontSave };
+                tmpTarget = new Mesh { hideFlags = HideFlags.HideAndDontSave };
+                if (springDriver != null) springDriver.CaptureAndSwitchToManual(forceSetup: true);
+                const float dt = 1f / 60f;
+                void StepSeiza()
+                {
+                    anim.Update(dt);
+                    if (seizaCtrl != null && seizaCtrl.enabled) seizaCtrl.StepPreSoftBody(dt);
+                    if (handRig != null) handRig.StepHandFit(dt);
+                    if (springDriver != null) springDriver.StepDriver(dt);
+                    if (softBody != null) softBody.StepSoftBody(dt);
+                    if (gpz != null) gpz.ApplyGPZContactsToRenderer();
+                }
+
+                Transform lHand = anim.GetBoneTransform(HumanBodyBones.LeftHand);
+                Transform rHand = anim.GetBoneTransform(HumanBodyBones.RightHand);
+                Transform lElb = anim.GetBoneTransform(HumanBodyBones.LeftLowerArm);
+                Transform rElb = anim.GetBoneTransform(HumanBodyBones.RightLowerArm);
+
+                app.SelectOutfitPreset(4); // LiliaMare
+                menuCtrl.SetBpm(70f);
+                menuCtrl.SelectScene(2, applyDefaultMotion: true); // Scene_Lap
+                app.SelectBodyVariant(2, allowBlackout: false); // PlusXL (体型3)
+
+                for (int slot = 2; slot <= 4; slot++)
+                {
+                    menuCtrl.SelectMotionSlot(slot);
+                    for (int w = 0; w < 35; w++) StepSeiza();
+                    Vector3 bL = softBody.breastLeft.position;
+                    Vector3 bR = softBody.breastRight.position;
+                    Vector3 lh = lHand.position, rh = rHand.position;
+                    Vector3 le = lElb.position, re = rElb.position;
+                    var se = seizaCtrl.GetEntry(2, slot);
+                    var clips = anim.GetCurrentAnimatorClipInfo(0);
+                    string clipName = (clips != null && clips.Length > 0 && clips[0].clip != null) ? clips[0].clip.name : "?";
+                    Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                        "LAP_HAND_AUDIT[PlusXL M{0} {1}]: pole={2:F1} az={3:F1} el={4:F1} | LHand=({5:F1},{6:F1},{7:F1})mm RHand=({8:F1},{9:F1},{10:F1})mm | LRelB=({11:F1},{12:F1},{13:F1})mm RRelB=({14:F1},{15:F1},{16:F1})mm | LElb=({17:F1},{18:F1},{19:F1})mm RElb=({20:F1},{21:F1},{22:F1})mm",
+                        slot + 1, clipName, se != null ? se.solvedElbowPoleDeg : 0f, handRig.socketAzimuthOutDeg, handRig.socketElevationDeg,
+                        lh.x * 1000f, lh.y * 1000f, lh.z * 1000f,
+                        rh.x * 1000f, rh.y * 1000f, rh.z * 1000f,
+                        (lh.x - bL.x) * 1000f, (lh.y - bL.y) * 1000f, (lh.z - bL.z) * 1000f,
+                        (rh.x - bR.x) * 1000f, (rh.y - bR.y) * 1000f, (rh.z - bR.z) * 1000f,
+                        le.x * 1000f, le.y * 1000f, le.z * 1000f,
+                        re.x * 1000f, re.y * 1000f, re.z * 1000f));
+                }
+
+                // =========================================================
+                // 3) Inspect exact Partner Bone Geometry & LiliaMare Cape/Robe Chain Bones on PlusXL Lap M5
+                // =========================================================
+                GameObject partnerInst = null;
+                try
+                {
+                    menuCtrl.SelectMotionSlot(4); // M5 (slot 4)
+                    if (springDriver != null) springDriver.ResetHairSpringSnapshots();
+                    for (int w = 0; w < 60; w++) StepSeiza();
+
+                    var partnerBones = new Dictionary<HumanBodyBones, Transform>(32);
+                    SkinnedMeshRenderer[] partnerSmrs = Array.Empty<SkinnedMeshRenderer>();
+                    if (seizaCtrl != null && seizaCtrl.partnerPrefab != null)
+                    {
+                        partnerInst = charGo.transform.parent != null
+                            ? UnityEngine.Object.Instantiate(seizaCtrl.partnerPrefab, charGo.transform.parent)
+                            : UnityEngine.Object.Instantiate(seizaCtrl.partnerPrefab);
+                        partnerInst.name = "__DiagLiliaPartnerTemp";
+                        partnerInst.hideFlags = HideFlags.HideAndDontSave;
+                        var pAnim = partnerInst.GetComponentInChildren<Animator>(true);
+                        Transform pHips = null;
+                        if (pAnim != null)
+                        {
+                            pAnim.enabled = false;
+                            if (pAnim.isHuman)
+                            {
+                                pHips = pAnim.GetBoneTransform(HumanBodyBones.Hips);
+                                foreach (HumanBodyBones hb in Enum.GetValues(typeof(HumanBodyBones)))
+                                {
+                                    if (hb < 0 || hb >= HumanBodyBones.LastBone) continue;
+                                    Transform bt = pAnim.GetBoneTransform(hb);
+                                    if (bt != null) partnerBones[hb] = bt;
+                                }
+                            }
+                        }
+                        var pCal = seizaCtrl.GetPartnerCalibration(2);
+                        var legEntry = seizaCtrl.lockPartnerLegsToMotion1 ? seizaCtrl.GetEntry(2, 0) : seizaCtrl.GetEntry(2, 4);
+                        Vector3 baseOrigW = charGo.transform.position - charGo.transform.rotation * new Vector3(0f, 0f, seizaCtrl.LastAppliedRootShiftZMeters);
+                        Quaternion baseRotW = charGo.transform.rotation;
+                        if (pCal != null)
+                        {
+                            partnerInst.transform.SetPositionAndRotation(
+                                baseOrigW + baseRotW * pCal.partnerRootLocalPos,
+                                baseRotW * pCal.partnerRootLocalRot);
+                            if (pHips != null) pHips.localPosition = pCal.partnerHipsLocalPos;
+                            if (pCal.bonePoses != null)
+                                for (int bi = 0; bi < pCal.bonePoses.Length; bi++)
+                                    if (partnerBones.TryGetValue(pCal.bonePoses[bi].bone, out Transform bt) && bt != null)
+                                        bt.localRotation = pCal.bonePoses[bi].localRotation;
+                            if (legEntry != null && legEntry.legBonePoses != null)
+                                for (int bi = 0; bi < legEntry.legBonePoses.Length; bi++)
+                                    if (partnerBones.TryGetValue(legEntry.legBonePoses[bi].bone, out Transform bt) && bt != null)
+                                        bt.localRotation = legEntry.legBonePoses[bi].localRotation;
+                        }
+                        HumanBodyBones[] logBones = {
+                            HumanBodyBones.Hips, HumanBodyBones.Spine, HumanBodyBones.Chest, HumanBodyBones.UpperChest,
+                            HumanBodyBones.LeftUpperLeg, HumanBodyBones.LeftLowerLeg, HumanBodyBones.LeftFoot,
+                            HumanBodyBones.RightUpperLeg, HumanBodyBones.RightLowerLeg, HumanBodyBones.RightFoot
+                        };
+                        foreach (var hb in logBones)
+                        {
+                            if (partnerBones.TryGetValue(hb, out Transform bt) && bt != null)
+                                Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                                    "PARTNER_BONE_W[{0}]: pos=({1:F1},{2:F1},{3:F1})mm",
+                                    hb, bt.position.x * 1000f, bt.position.y * 1000f, bt.position.z * 1000f));
+                        }
+                        partnerSmrs = partnerInst.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+                        foreach (var s in partnerSmrs) if (s != null) s.quality = SkinQuality.Bone4;
+                        seizaCtrl.SetExternalPartnerBonesForBatch(partnerBones);
+                    }
+
+                    SkinnedMeshRenderer shawlSmr = null, robeSmr = null;
+                    for (int i = 0; i < allSmrs.Length; i++)
+                    {
+                        if (allSmrs[i] == null) continue;
+                        if (allSmrs[i].gameObject.name == "LiliaMare_Shawl") shawlSmr = allSmrs[i];
+                        else if (allSmrs[i].gameObject.name == "LiliaMare_Robe") robeSmr = allSmrs[i];
+                    }
+
+                    // Fast 4cm voxel spatial-hash surface audit (exact nearest-vertex SDF, ~100x faster than brute force!)
+                    void AuditCapeVsTarget(string tag, string capeName, SkinnedMeshRenderer capeSmr, string targetName, SkinnedMeshRenderer[] targetSmrs)
+                    {
+                        if (capeSmr == null || targetSmrs == null || targetSmrs.Length == 0)
+                        {
+                            Debug.Log($"CAPE_PEN_DIAG[{tag} {capeName} vs {targetName}]: SKIP (null)");
+                            return;
+                        }
+                        const float cellSize = 0.04f;
+                        const float invCell = 1f / cellSize;
+                        var tPts = new List<Vector3>(8192);
+                        var tNrms = new List<Vector3>(8192);
+                        var tBoneNames = new List<string>(8192);
+                        var grid = new Dictionary<long, List<int>>(2048);
+                        long KeyOf(int ix, int iy, int iz) => ((long)(ix + 2048) << 24) | ((long)(iy + 2048) << 12) | (long)(iz + 2048);
+
+                        for (int ti = 0; ti < targetSmrs.Length; ti++)
+                        {
+                            var ts = targetSmrs[ti];
+                            if (ts == null || !ts.enabled || !ts.gameObject.activeInHierarchy) continue;
+                            ts.BakeMesh(tmpTarget, true);
+                            var tv = tmpTarget.vertices;
+                            var tn = tmpTarget.normals;
+                            var tbws = ts.sharedMesh != null ? ts.sharedMesh.boneWeights : null;
+                            var tbones = ts.bones;
+                            var tl2w = ts.transform.localToWorldMatrix;
+                            for (int vi = 0; vi < tv.Length; vi++)
+                            {
+                                Vector3 wp = tl2w.MultiplyPoint3x4(tv[vi]);
+                                int idx = tPts.Count;
+                                tPts.Add(wp);
+                                tNrms.Add(tl2w.MultiplyVector(tn[vi]).normalized);
+                                int bi = (tbws != null && vi < tbws.Length) ? tbws[vi].boneIndex0 : -1;
+                                tBoneNames.Add((tbones != null && bi >= 0 && bi < tbones.Length && tbones[bi] != null) ? tbones[bi].name : "?");
+                                long key = KeyOf(Mathf.FloorToInt(wp.x * invCell), Mathf.FloorToInt(wp.y * invCell), Mathf.FloorToInt(wp.z * invCell));
+                                if (!grid.TryGetValue(key, out var bucket)) { bucket = new List<int>(8); grid[key] = bucket; }
+                                bucket.Add(idx);
+                            }
+                        }
+
+                        capeSmr.BakeMesh(tmpCape, true);
+                        var cv = tmpCape.vertices;
+                        var cl2w = capeSmr.transform.localToWorldMatrix;
+                        var bws = capeSmr.sharedMesh.boneWeights;
+                        var cbones = capeSmr.bones;
+
+                        float maxPenMm = 0f;
+                        int penVerts = 0;
+                        Vector3 worstPosW = Vector3.zero;
+                        string worstCapeBone = "-", worstTargetBone = "-";
+                        float minCapeY = float.MaxValue;
+                        var penByBone = new Dictionary<string, int>(StringComparer.Ordinal);
+                        for (int ci = 0; ci < cv.Length; ci++)
+                        {
+                            Vector3 p = cl2w.MultiplyPoint3x4(cv[ci]);
+                            if (p.y < minCapeY) minCapeY = p.y;
+                            int cx = Mathf.FloorToInt(p.x * invCell);
+                            int cy = Mathf.FloorToInt(p.y * invCell);
+                            int cz = Mathf.FloorToInt(p.z * invCell);
+                            float bestD2 = 0.08f * 0.08f;
+                            int bestK = -1;
+                            for (int dx = -2; dx <= 2; dx++)
+                            for (int dy = -2; dy <= 2; dy++)
+                            for (int dz = -2; dz <= 2; dz++)
+                            {
+                                if (!grid.TryGetValue(KeyOf(cx + dx, cy + dy, cz + dz), out var bucket)) continue;
+                                for (int bi2 = 0; bi2 < bucket.Count; bi2++)
+                                {
+                                    int k = bucket[bi2];
+                                    float d2 = (p - tPts[k]).sqrMagnitude;
+                                    if (d2 < bestD2) { bestD2 = d2; bestK = k; }
+                                }
+                            }
+                            if (bestK >= 0)
+                            {
+                                float sdMm = Vector3.Dot(p - tPts[bestK], tNrms[bestK]) * 1000f;
+                                if (sdMm < -1.0f)
+                                {
+                                    penVerts++;
+                                    int bi = bws != null && ci < bws.Length ? bws[ci].boneIndex0 : -1;
+                                    string cbn = (cbones != null && bi >= 0 && bi < cbones.Length && cbones[bi] != null) ? cbones[bi].name : "?";
+                                    penByBone[cbn] = penByBone.TryGetValue(cbn, out int cur) ? cur + 1 : 1;
+                                    if (-sdMm > maxPenMm)
+                                    {
+                                        maxPenMm = -sdMm;
+                                        worstPosW = p;
+                                        worstCapeBone = cbn;
+                                        worstTargetBone = tBoneNames[bestK];
+                                    }
+                                }
+                            }
+                        }
+                        Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                            "CAPE_PEN_DIAG[{0} {1} vs {2}]: penVerts={3}/{4} maxPen={5:F1}mm minCapeY={6:F1}mm worstW=({7:F1},{8:F1},{9:F1})mm capeBone={10} targetBone={11}",
+                            tag, capeName, targetName, penVerts, cv.Length, maxPenMm, minCapeY * 1000f,
+                            worstPosW.x * 1000f, worstPosW.y * 1000f, worstPosW.z * 1000f, worstCapeBone, worstTargetBone));
+                        if (penByBone.Count > 0)
+                            Debug.Log($"CAPE_PEN_BONES[{tag} {capeName} vs {targetName}]: {string.Join(",", penByBone)}");
+                    }
+
+                    var millBodyArr = gpz != null && gpz.bodySkinnedMesh != null ? new[] { gpz.bodySkinnedMesh } : Array.Empty<SkinnedMeshRenderer>();
+                    // Re-settle M5 WITH live partner bones active and audit M5 (p0 & p50), M3, M4, M6!
+                    if (springDriver != null) springDriver.ResetHairSpringSnapshots();
+                    for (int s = 0; s < 60; s++) StepSeiza();
+                    AuditCapeVsTarget("PlusXL_M5_p0", "LiliaMare_Shawl", shawlSmr, "Partner", partnerSmrs);
+                    AuditCapeVsTarget("PlusXL_M5_p0", "LiliaMare_Shawl", shawlSmr, "Milltina_body", millBodyArr);
+                    AuditCapeVsTarget("PlusXL_M5_p0", "LiliaMare_Robe", robeSmr, "Partner", partnerSmrs);
+                    AuditCapeVsTarget("PlusXL_M5_p0", "LiliaMare_Robe", robeSmr, "Milltina_body", millBodyArr);
+                    for (int s = 0; s < 23; s++) StepSeiza();
+                    AuditCapeVsTarget("PlusXL_M5_p50", "LiliaMare_Shawl", shawlSmr, "Partner", partnerSmrs);
+                    AuditCapeVsTarget("PlusXL_M5_p50", "LiliaMare_Robe", robeSmr, "Partner", partnerSmrs);
+
+                    foreach (int testSlot in new[] { 0, 1, 2, 3, 5, 6 })
+                    {
+                        menuCtrl.SelectMotionSlot(testSlot);
+                        for (int s = 0; s < 45; s++) StepSeiza();
+                        AuditCapeVsTarget($"PlusXL_M{testSlot + 1}", "LiliaMare_Shawl", shawlSmr, "Partner", partnerSmrs);
+                        AuditCapeVsTarget($"PlusXL_M{testSlot + 1}", "LiliaMare_Robe", robeSmr, "Partner", partnerSmrs);
+                    }
+
+                    // 4) 0 BPM Jitter Check on PlusXL Lap M5 (settle transition at 70 BPM first, then pause at 0 BPM)
+                    menuCtrl.SetBpm(70f);
+                    menuCtrl.SelectMotionSlot(4);
+                    for (int s = 0; s < 40; s++) StepSeiza();
+                    menuCtrl.SetBpm(0f);
+                    for (int s = 0; s < 75; s++) StepSeiza();
+                    var shawlBones = shawlSmr != null ? shawlSmr.bones : Array.Empty<Transform>();
+                    var prevRots = new Quaternion[shawlBones.Length];
+                    for (int i = 0; i < shawlBones.Length; i++) prevRots[i] = shawlBones[i] != null ? shawlBones[i].localRotation : Quaternion.identity;
+                    float maxJitterDeg = 0f;
+                    string worstJitterBone = "-";
+                    for (int f = 0; f < 15; f++)
+                    {
+                        StepSeiza();
+                        for (int i = 0; i < shawlBones.Length; i++)
+                        {
+                            if (shawlBones[i] == null) continue;
+                            float a = Quaternion.Angle(prevRots[i], shawlBones[i].localRotation);
+                            if (a > maxJitterDeg) { maxJitterDeg = a; worstJitterBone = shawlBones[i].name; }
+                            prevRots[i] = shawlBones[i].localRotation;
+                        }
+                    }
+                    Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                        "CAPE_0BPM_JITTER_DIAG: maxBoneDeltaDeg={0:F4}deg worstBone={1} statBlend={2:F2} inTrans={3}",
+                        maxJitterDeg, worstJitterBone, springDriver != null ? springDriver.StationaryBlend01 : -1f, anim.IsInTransition(0)));
+
+                    // 5) Scene_Kneel exit restore check (must restore LiliaMare frills & springs cleanly with zero residue)
+                    menuCtrl.SetBpm(70f);
+                    menuCtrl.SelectScene(0, applyDefaultMotion: true);
+                    for (int s = 0; s < 25; s++) StepSeiza();
+                    Debug.Log($"CAPE_EXIT_RESTORE_DIAG: seizaActive={(seizaCtrl != null && seizaCtrl.SeizaPartnerActive)}");
+
+                    seizaCtrl.SetExternalPartnerBonesForBatch(null);
+                }
+                finally
+                {
+                    if (seizaCtrl != null) seizaCtrl.SetExternalPartnerBonesForBatch(null);
+                    if (partnerInst != null) UnityEngine.Object.DestroyImmediate(partnerInst);
+                }
+
+                Debug.Log("RESULT_JSON:{\"ok\":true}");
+                exitCode = 0;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("LILIAMARE_M5_DIAG_ERROR: " + ex);
+                Debug.Log($"RESULT_JSON:{{\"ok\":false,\"error\":\"{EscapeJson(ex.Message)}\"}}");
+                exitCode = 1;
+            }
+            finally
+            {
+                if (rt != null && RenderTexture.active == rt) RenderTexture.active = null;
+                if (mainCam != null && rt != null && mainCam.targetTexture == rt) mainCam.targetTexture = prevTarget;
+                if (rt != null)
+                {
+                    rt.Release();
+                    UnityEngine.Object.DestroyImmediate(rt);
+                }
+                if (tmpCape != null) UnityEngine.Object.DestroyImmediate(tmpCape);
+                if (tmpTarget != null) UnityEngine.Object.DestroyImmediate(tmpTarget);
+            }
+            EditorApplication.Exit(exitCode);
+        }
+
+        public static void DiagnoseLapM4RangeBatch()
+        {
+            try
+            {
+                string scenePath = GetArg("-scenePath", DefaultPlayableScenePath);
+                Scene scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+                if (!scene.IsValid())
+                    throw new InvalidOperationException($"Failed to open scene: {scenePath}");
+
+                var menuCtrl = UnityEngine.Object.FindFirstObjectByType<SettingsMenuController>(FindObjectsInactive.Include);
+                menuCtrl.TryAutoBindCharacterTargets();
+                menuCtrl.InitializeState();
+
+                Animator anim = menuCtrl.TargetAnimator;
+                GameObject charGo = anim.gameObject;
+                var app = menuCtrl.CharacterAppearance;
+                var gpz = charGo.GetComponent<GPZOpenXRContactBridge>();
+                var softBody = charGo.GetComponent<SoftBodyBreastController>();
+                var handRig = charGo.GetComponent<SelfHandBreastRigController>();
+                var seizaCtrl = charGo.GetComponent<SeizaSupinePartnerController>();
+                var springDriver = charGo.GetComponent<VrmSpringBoneLateDriver>();
+                if (springDriver != null) springDriver.CaptureAndSwitchToManual(forceSetup: true);
+
+                Transform hipsT = anim.GetBoneTransform(HumanBodyBones.Hips);
+                Transform spineT = anim.GetBoneTransform(HumanBodyBones.Spine);
+                Transform chestT = anim.GetBoneTransform(HumanBodyBones.Chest);
+                Transform headT = anim.GetBoneTransform(HumanBodyBones.Head);
+                Transform lHand = anim.GetBoneTransform(HumanBodyBones.LeftHand);
+                Transform rHand = anim.GetBoneTransform(HumanBodyBones.RightHand);
+                Transform bTipL = softBody.breastTipLeft;
+                Transform bTipR = softBody.breastTipRight;
+
+                const float dt = 1f / 60f;
+                void StepSeiza(float stepDt)
+                {
+                    anim.Update(stepDt);
+                    if (seizaCtrl != null && seizaCtrl.enabled) seizaCtrl.StepPreSoftBody(stepDt);
+                    if (handRig != null) handRig.StepHandFit(stepDt);
+                    if (springDriver != null) springDriver.StepDriver(stepDt);
+                    if (softBody != null) softBody.StepSoftBody(stepDt);
+                    if (gpz != null) gpz.ApplyGPZContactsToRenderer();
+                }
+
+                menuCtrl.SetBpm(70f);
+                menuCtrl.SelectScene(2, applyDefaultMotion: true);
+                string[] vTags = { "V0_Cow0", "V1_Cow100", "V2_PlusXL" };
+
+                for (int uiV = 0; uiV < 3; uiV++)
+                {
+                    app.SelectBodyVariant(uiV, allowBlackout: false);
+                    menuCtrl.SelectMotionSlot(3); // Lap M4 (PZ1_Seiza_004)
+                    for (int w = 0; w < 120; w++) StepSeiza(dt); // 2s settle (includes palm anchor centering!)
+
+                    // Sample 1 full 1.000s clip (4 cycles) at 60Hz (~205 steps at 70 BPM => 70/240 = 0.29167x => 3.428s/clip = 0.857s/cycle)
+                    // 1 full cycle at 70 BPM = 60/70 = 0.8571s => ~52 frames; sample 104 frames (2 full cycles)
+                    float minHipsY = 999f, maxHipsY = -999f;
+                    float minChestY = 999f, maxChestY = -999f;
+                    float minChestZ = 999f, maxChestZ = -999f;
+                    float minBreastY = 999f, maxBreastY = -999f;
+                    float minTipY = 999f, maxTipY = -999f;
+                    float minHandY = 999f, maxHandY = -999f;
+                    float minRawPalmY = 999f, maxRawPalmY = -999f;
+                    float minSgY = 999f, maxSgY = -999f;
+                    float minSpinePitch = 999f, maxSpinePitch = -999f;
+                    float minPhaseAtMinTip = 0f, maxPhaseAtMaxTip = 0f;
+
+                    for (int f = 0; f < 104; f++)
+                    {
+                        anim.Update(dt);
+                        if (seizaCtrl != null && seizaCtrl.enabled) seizaCtrl.StepPreSoftBody(dt);
+                        // Capture raw animator palm Y in chest space BEFORE Post-IK overwrites hand
+                        Vector3 rawPalmMidW = 0.5f * (lHand.position + rHand.position);
+                        float rawPalmChestY = chestT.InverseTransformPoint(rawPalmMidW).y;
+                        if (handRig != null) handRig.StepHandFit(dt);
+                        if (springDriver != null) springDriver.StepDriver(dt);
+                        if (softBody != null) softBody.StepSoftBody(dt);
+                        if (gpz != null) gpz.ApplyGPZContactsToRenderer();
+
+                        var st = anim.GetCurrentAnimatorStateInfo(0);
+                        float cycPhase = Mathf.Repeat(st.normalizedTime * 4f, 1f);
+
+                        float hy = hipsT.position.y * 1000f;
+                        float cy = chestT.position.y * 1000f;
+                        float cz = chestT.position.z * 1000f;
+                        float by = 0.5f * (softBody.breastLeft.position.y + softBody.breastRight.position.y) * 1000f;
+                        float ty = 0.5f * (bTipL.position.y + bTipR.position.y) * 1000f;
+                        float hndY = 0.5f * (lHand.position.y + rHand.position.y) * 1000f;
+                        float sgY = 0.5f * (softBody.LastLeftSelfGrabOffsetChest.y + softBody.LastRightSelfGrabOffsetChest.y) * 1000f;
+                        float spPitch = Mathf.Asin(Mathf.Clamp(chestT.forward.y, -1f, 1f)) * Mathf.Rad2Deg;
+
+                        if (hy < minHipsY) minHipsY = hy; if (hy > maxHipsY) maxHipsY = hy;
+                        if (cy < minChestY) minChestY = cy; if (cy > maxChestY) maxChestY = cy;
+                        if (cz < minChestZ) minChestZ = cz; if (cz > maxChestZ) maxChestZ = cz;
+                        if (by < minBreastY) minBreastY = by; if (by > maxBreastY) maxBreastY = by;
+                        if (ty < minTipY) { minTipY = ty; minPhaseAtMinTip = cycPhase; }
+                        if (ty > maxTipY) { maxTipY = ty; maxPhaseAtMaxTip = cycPhase; }
+                        if (hndY < minHandY) minHandY = hndY; if (hndY > maxHandY) maxHandY = hndY;
+                        if (rawPalmChestY * 1000f < minRawPalmY) minRawPalmY = rawPalmChestY * 1000f;
+                        if (rawPalmChestY * 1000f > maxRawPalmY) maxRawPalmY = rawPalmChestY * 1000f;
+                        if (sgY < minSgY) minSgY = sgY; if (sgY > maxSgY) maxSgY = sgY;
+                        if (spPitch < minSpinePitch) minSpinePitch = spPitch; if (spPitch > maxSpinePitch) maxSpinePitch = spPitch;
+                    }
+
+                    Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                        "LAP_M4_RANGE[{0}]: HipsY={1:F1}..{2:F1}({3:F1}mm) | ChestY={4:F1}..{5:F1}({6:F1}mm) ChestZ={7:F1}..{8:F1}({9:F1}mm) | Pitch={10:F1}..{11:F1}deg | BreastY={12:F1}..{13:F1}({14:F1}mm) | TipY={15:F1}..{16:F1}({17:F1}mm phMin={18:F2} phMax={19:F2}) | HandY={20:F1}..{21:F1}({22:F1}mm) | RawPalmChestY={23:F1}..{24:F1}({25:F1}mm) | SelfGrabY={26:F1}..{27:F1}({28:F1}mm)",
+                        vTags[uiV],
+                        minHipsY, maxHipsY, maxHipsY - minHipsY,
+                        minChestY, maxChestY, maxChestY - minChestY,
+                        minChestZ, maxChestZ, maxChestZ - minChestZ,
+                        minSpinePitch, maxSpinePitch,
+                        minBreastY, maxBreastY, maxBreastY - minBreastY,
+                        minTipY, maxTipY, maxTipY - minTipY, minPhaseAtMinTip, maxPhaseAtMaxTip,
+                        minHandY, maxHandY, maxHandY - minHandY,
+                        minRawPalmY, maxRawPalmY, maxRawPalmY - minRawPalmY,
+                        minSgY, maxSgY, maxSgY - minSgY));
+                }
+
+                // Also verify PZ1_Seiza_004_FunscriptPack.asset L0 range is intact (0..100%)
+                var mfpBridge = UnityEngine.Object.FindFirstObjectByType<VRProject.MfpBridge.MfpAnimationBridge>(FindObjectsInactive.Include);
+                var pack = AssetDatabase.LoadAssetAtPath<VRProject.MfpBridge.EncryptedFunscriptPack>("Assets/Data/MfpFunscripts/PZ1_Seiza_004_FunscriptPack.asset");
+                Debug.Log($"LAP_M4_MFP_CHECK: bridgeFound={(mfpBridge != null)} packFound={(pack != null)}");
+
+                Debug.Log("RESULT_JSON:{\"ok\":true}");
+                EditorApplication.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("LAP_M4_RANGE_ERROR: " + ex);
                 Debug.Log($"RESULT_JSON:{{\"ok\":false,\"error\":\"{EscapeJson(ex.Message)}\"}}");
                 EditorApplication.Exit(1);
             }

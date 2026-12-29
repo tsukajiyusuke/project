@@ -115,7 +115,7 @@ namespace VRProject.MfpBridge
 
         private void OnEnable()
         {
-            if (autoStartOnEnable)
+            if (autoStartOnEnable && Application.isPlaying)
                 StartServer();
         }
 

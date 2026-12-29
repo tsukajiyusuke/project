@@ -48,6 +48,9 @@ namespace VRProject.MfpBridge
         [SerializeField] private bool autoConnectOnEnable = true;
         [Tooltip("Strictly drive only primary stroke actuator Index 0 (L0). Prevents multi-axis devices in Intiface Central from mixing L0 into secondary axes (Index >= 1).")]
         [SerializeField] private bool singleAxisL0Only = true;
+        [Tooltip("Grace period (seconds) after detecting >= 1 LinearCmd device before automatically sending StopScanning to prevent continuous Windows BLE adapter jitter.")]
+        [Range(0.05f, 30.0f)]
+        [SerializeField] private float scanStopGraceSec = 4.0f;
         [SerializeField] private bool verboseLogging = false;
 
         private readonly object _lifecycleLock = new object();
@@ -66,21 +69,34 @@ namespace VRProject.MfpBridge
         private volatile bool _pausedByExternalPriority;
         private volatile int _maxPingTimeMs;
 
-        // Latest-value pending LinearCmd slot (prevents overlapping SendAsync and queue lag)
+        // Latest-value pending LinearCmd slot + priority emergency stop & BLE scan control
         private bool _hasPendingLinearCmd;
+        private bool _pendingStopAllDevices;
+        private bool _pendingStartScanning;
+        private bool _isScanning;
+        private long _scanStopDeadlineTicks;
         private float _pendingPosition01 = 0.5f;
         private int _pendingDurationMs = 60;
         private int _nextMessageId = 10;
 
         // Diagnostic counters (thread-safe reads)
         private int _totalLinearCommandsSent;
+        private int _totalStopAllDevicesSent;
+        private int _totalStartScanningSent;
+        private int _totalStopScanningSent;
         private float _lastSentPosition01 = 0.5f;
         private int _lastSentDurationMs;
 
         public string ServerUri => serverUri;
+        public float ScanStopGraceSec
+        {
+            get => scanStopGraceSec;
+            set => scanStopGraceSec = Mathf.Clamp(value, 0.05f, 30.0f);
+        }
         public bool IsRunning => _running;
         public bool IsConnected => _isConnected;
         public bool IsHandshakeComplete => _isHandshakeComplete;
+        public bool IsScanning { get { lock (_sendSlotLock) return _isScanning; } }
         public bool IsPausedByExternalPriority
         {
             get => _pausedByExternalPriority;
@@ -92,6 +108,9 @@ namespace VRProject.MfpBridge
         }
         public bool HasLinearDevice => LinearDeviceCount > 0;
         public int TotalLinearCommandsSent => Volatile.Read(ref _totalLinearCommandsSent);
+        public int TotalStopAllDevicesSent => Volatile.Read(ref _totalStopAllDevicesSent);
+        public int TotalStartScanningSent => Volatile.Read(ref _totalStartScanningSent);
+        public int TotalStopScanningSent => Volatile.Read(ref _totalStopScanningSent);
         public float LastSentPosition01 => _lastSentPosition01;
         public int LastSentDurationMs => _lastSentDurationMs;
 
@@ -143,7 +162,14 @@ namespace VRProject.MfpBridge
                 _isHandshakeComplete = false;
                 _maxPingTimeMs = 0;
                 lock (_deviceLock) _linearDevices.Clear();
-                lock (_sendSlotLock) _hasPendingLinearCmd = false;
+                lock (_sendSlotLock)
+                {
+                    _hasPendingLinearCmd = false;
+                    _pendingStopAllDevices = false;
+                    _pendingStartScanning = false;
+                    _isScanning = false;
+                    _scanStopDeadlineTicks = 0;
+                }
 
                 CancellationToken ct = _cts.Token;
                 _workerTask = Task.Run(() => ConnectionSupervisorLoopAsync(ct), ct);
@@ -152,6 +178,29 @@ namespace VRProject.MfpBridge
 
         public void StopClient()
         {
+            // Best-effort emergency StopAllDevices flush via SendLoopAsync before socket teardown
+            bool shouldFlushStop;
+            lock (_lifecycleLock)
+            {
+                shouldFlushStop = _running && _isConnected && _isHandshakeComplete &&
+                                  _activeSocket != null && _activeSocket.State == WebSocketState.Open;
+            }
+            if (shouldFlushStop)
+            {
+                int stopCountBefore = Volatile.Read(ref _totalStopAllDevicesSent);
+                if (RequestStopAllDevices())
+                {
+                    long deadlineTicks = System.Diagnostics.Stopwatch.GetTimestamp() +
+                                         (long)(0.12 * System.Diagnostics.Stopwatch.Frequency);
+                    while (Volatile.Read(ref _totalStopAllDevicesSent) == stopCountBefore &&
+                           System.Diagnostics.Stopwatch.GetTimestamp() < deadlineTicks &&
+                           _isConnected)
+                    {
+                        Thread.Sleep(5);
+                    }
+                }
+            }
+
             CancellationTokenSource ctsToDispose;
             ClientWebSocket wsToAbort;
             Task taskToWait;
@@ -188,7 +237,47 @@ namespace VRProject.MfpBridge
             try { signalToDispose?.Dispose(); } catch { }
 
             lock (_deviceLock) _linearDevices.Clear();
-            lock (_sendSlotLock) _hasPendingLinearCmd = false;
+            lock (_sendSlotLock)
+            {
+                _hasPendingLinearCmd = false;
+                _pendingStopAllDevices = false;
+                _pendingStartScanning = false;
+                _isScanning = false;
+                _scanStopDeadlineTicks = 0;
+            }
+        }
+
+        /// <summary>
+        /// Enqueues a high-priority Buttplug v3 StopAllDevices command that immediately cancels any
+        /// in-flight hardware LinearCmd interpolation (up to 5000ms) and drops any stale pending LinearCmd.
+        /// Intentionally executes even if IsPausedByExternalPriority has just become true (e.g. MFP takeover).
+        /// </summary>
+        public bool RequestStopAllDevices()
+        {
+            if (!_running || !_isConnected || !_isHandshakeComplete)
+                return false;
+
+            SemaphoreSlim sig;
+            lock (_sendSlotLock)
+            {
+                _hasPendingLinearCmd = false;
+                _pendingStopAllDevices = true;
+                sig = _sendSignal;
+            }
+
+            SignalSendPump(sig);
+            return true;
+        }
+
+        private static void SignalSendPump(SemaphoreSlim sig)
+        {
+            if (sig == null) return;
+            try
+            {
+                if (sig.CurrentCount == 0)
+                    sig.Release();
+            }
+            catch { }
         }
 
         /// <summary>
@@ -281,18 +370,21 @@ namespace VRProject.MfpBridge
                         Debug.Log($"[IntifaceButtplugClient] Connected to {targetUri}");
 
                     // Step 1: Buttplug v3 RequestServerInfo (array-wrapped)
-                    string safeName = EscapeJsonString(string.IsNullOrWhiteSpace(clientName) ? "UnityGameSync" : clientName);
-                    string reqInfo = $"[{{\"RequestServerInfo\":{{\"Id\":1,\"ClientName\":\"{safeName}\",\"MessageVersion\":3}}}}]";
-                    await SendTextAsync(ws, reqInfo, ct).ConfigureAwait(false);
-
-                    // Run concurrent receive & send loops on this session until disconnect or cancellation
-                    using (var sessionCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
+                    using (var wsSendLock = new SemaphoreSlim(1, 1))
                     {
-                        Task recvTask = ReceiveLoopAsync(ws, sessionCts.Token);
-                        Task sendTask = SendLoopAsync(ws, sessionCts.Token);
-                        await Task.WhenAny(recvTask, sendTask).ConfigureAwait(false);
-                        try { sessionCts.Cancel(); } catch { }
-                        try { await Task.WhenAll(recvTask, sendTask).ConfigureAwait(false); } catch { }
+                        string safeName = EscapeJsonString(string.IsNullOrWhiteSpace(clientName) ? "UnityGameSync" : clientName);
+                        string reqInfo = $"[{{\"RequestServerInfo\":{{\"Id\":1,\"ClientName\":\"{safeName}\",\"MessageVersion\":3}}}}]";
+                        await SendTextAsync(ws, wsSendLock, reqInfo, ct).ConfigureAwait(false);
+
+                        // Run concurrent receive & send loops on this session until disconnect or cancellation
+                        using (var sessionCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
+                        {
+                            Task recvTask = ReceiveLoopAsync(ws, wsSendLock, sessionCts.Token);
+                            Task sendTask = SendLoopAsync(ws, wsSendLock, sessionCts.Token);
+                            await Task.WhenAny(recvTask, sendTask).ConfigureAwait(false);
+                            try { sessionCts.Cancel(); } catch { }
+                            try { await Task.WhenAll(recvTask, sendTask).ConfigureAwait(false); } catch { }
+                        }
                     }
                 }
                 catch (OperationCanceledException)
@@ -311,7 +403,14 @@ namespace VRProject.MfpBridge
                     _isConnected = false;
                     _isHandshakeComplete = false;
                     lock (_deviceLock) _linearDevices.Clear();
-                    lock (_sendSlotLock) _hasPendingLinearCmd = false;
+                    lock (_sendSlotLock)
+                    {
+                        _hasPendingLinearCmd = false;
+                        _pendingStopAllDevices = false;
+                        _pendingStartScanning = false;
+                        _isScanning = false;
+                        _scanStopDeadlineTicks = 0;
+                    }
 
                     lock (_lifecycleLock)
                     {
@@ -339,7 +438,7 @@ namespace VRProject.MfpBridge
             }
         }
 
-        private async Task ReceiveLoopAsync(ClientWebSocket ws, CancellationToken ct)
+        private async Task ReceiveLoopAsync(ClientWebSocket ws, SemaphoreSlim wsSendLock, CancellationToken ct)
         {
             byte[] buffer = new byte[8192];
             using (var ms = new MemoryStream(8192))
@@ -362,12 +461,12 @@ namespace VRProject.MfpBridge
                         continue;
 
                     string json = Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length);
-                    await HandleIncomingMessageArrayAsync(ws, json, ct).ConfigureAwait(false);
+                    await HandleIncomingMessageArrayAsync(ws, wsSendLock, json, ct).ConfigureAwait(false);
                 }
             }
         }
 
-        private async Task SendLoopAsync(ClientWebSocket ws, CancellationToken ct)
+        private async Task SendLoopAsync(ClientWebSocket ws, SemaphoreSlim wsSendLock, CancellationToken ct)
         {
             var sb = new StringBuilder(256);
             long lastPingTicks = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -379,17 +478,41 @@ namespace VRProject.MfpBridge
                     return;
 
                 int waitMs = _maxPingTimeMs > 0 ? Math.Max(100, _maxPingTimeMs / 3) : 500;
-                try
+                lock (_sendSlotLock)
                 {
-                    await sig.WaitAsync(waitMs, ct).ConfigureAwait(false);
+                    if (_pendingStopAllDevices || _pendingStartScanning || _hasPendingLinearCmd)
+                    {
+                        waitMs = 0;
+                    }
+                    else if (_isScanning && _scanStopDeadlineTicks > 0)
+                    {
+                        double remainMs = (_scanStopDeadlineTicks - System.Diagnostics.Stopwatch.GetTimestamp()) * 1000.0 /
+                                          System.Diagnostics.Stopwatch.Frequency;
+                        int scanWait = remainMs <= 0.0 ? 0 : Math.Max(10, (int)Math.Ceiling(remainMs));
+                        if (scanWait < waitMs)
+                            waitMs = scanWait;
+                    }
                 }
-                catch (OperationCanceledException)
+
+                if (waitMs > 0)
                 {
-                    return;
+                    try
+                    {
+                        await sig.WaitAsync(waitMs, ct).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        return;
+                    }
+                    catch (ObjectDisposedException)
+                    {
+                        return;
+                    }
                 }
-                catch (ObjectDisposedException)
+                else
                 {
-                    return;
+                    // Drain any pending semaphore token without blocking
+                    try { sig.Wait(0); } catch { }
                 }
 
                 // Periodic Buttplug Ping keep-alive if server enforces MaxPingTime > 0
@@ -400,20 +523,78 @@ namespace VRProject.MfpBridge
                     if (elapsedMs >= _maxPingTimeMs * 0.5)
                     {
                         int pingId = Interlocked.Increment(ref _nextMessageId);
-                        await SendTextAsync(ws, $"[{{\"Ping\":{{\"Id\":{pingId}}}}}]", ct).ConfigureAwait(false);
+                        await SendTextAsync(ws, wsSendLock, $"[{{\"Ping\":{{\"Id\":{pingId}}}}}]", ct).ConfigureAwait(false);
                         lastPingTicks = nowTicks;
                     }
                 }
 
+                bool sendStopAll;
+                bool sendStartScan = false;
+                bool sendStopScan = false;
                 bool hasCmd;
                 float pos01;
                 int durMs;
+                long curTicks = System.Diagnostics.Stopwatch.GetTimestamp();
                 lock (_sendSlotLock)
                 {
-                    hasCmd = _hasPendingLinearCmd;
+                    sendStopAll = _pendingStopAllDevices;
+                    _pendingStopAllDevices = false;
+
+                    if (_isHandshakeComplete)
+                    {
+                        if (_pendingStartScanning)
+                        {
+                            _pendingStartScanning = false;
+                            if (!_isScanning)
+                            {
+                                _isScanning = true;
+                                _scanStopDeadlineTicks = 0;
+                                sendStartScan = true;
+                            }
+                        }
+                        else if (_isScanning && _scanStopDeadlineTicks > 0 && curTicks >= _scanStopDeadlineTicks)
+                        {
+                            _scanStopDeadlineTicks = 0;
+                            if (HasLinearDevice)
+                            {
+                                _isScanning = false;
+                                sendStopScan = true;
+                            }
+                        }
+                    }
+
+                    hasCmd = !sendStopAll && _hasPendingLinearCmd;
                     pos01 = _pendingPosition01;
                     durMs = _pendingDurationMs;
                     _hasPendingLinearCmd = false;
+                }
+
+                // Priority 1: Emergency StopAllDevices (ALWAYS executes even when paused by external priority)
+                if (sendStopAll && _isHandshakeComplete)
+                {
+                    int stopId = Interlocked.Increment(ref _nextMessageId);
+                    await SendTextAsync(ws, wsSendLock, $"[{{\"StopAllDevices\":{{\"Id\":{stopId}}}}}]", ct).ConfigureAwait(false);
+                    Interlocked.Increment(ref _totalStopAllDevicesSent);
+                    if (verboseLogging)
+                        Debug.Log("[IntifaceButtplugClient] Sent StopAllDevices");
+                }
+
+                // Priority 2: BLE Scanning lifecycle (stop after grace period once linear device detected; resume if 0 linear devices)
+                if (sendStartScan && _isHandshakeComplete)
+                {
+                    int scanId = Interlocked.Increment(ref _nextMessageId);
+                    await SendTextAsync(ws, wsSendLock, $"[{{\"StartScanning\":{{\"Id\":{scanId}}}}}]", ct).ConfigureAwait(false);
+                    Interlocked.Increment(ref _totalStartScanningSent);
+                    if (verboseLogging)
+                        Debug.Log("[IntifaceButtplugClient] Resumed BLE StartScanning (0 linear devices connected)");
+                }
+                else if (sendStopScan && _isHandshakeComplete)
+                {
+                    int stopScanId = Interlocked.Increment(ref _nextMessageId);
+                    await SendTextAsync(ws, wsSendLock, $"[{{\"StopScanning\":{{\"Id\":{stopScanId}}}}}]", ct).ConfigureAwait(false);
+                    Interlocked.Increment(ref _totalStopScanningSent);
+                    if (verboseLogging)
+                        Debug.Log("[IntifaceButtplugClient] Sent StopScanning after linear device grace period");
                 }
 
                 if (!hasCmd || _pausedByExternalPriority || !_isHandshakeComplete)
@@ -457,14 +638,14 @@ namespace VRProject.MfpBridge
                 }
                 sb.Append(']');
 
-                await SendTextAsync(ws, sb.ToString(), ct).ConfigureAwait(false);
+                await SendTextAsync(ws, wsSendLock, sb.ToString(), ct).ConfigureAwait(false);
                 _lastSentPosition01 = pos01;
                 _lastSentDurationMs = durMs;
                 Interlocked.Increment(ref _totalLinearCommandsSent);
             }
         }
 
-        private async Task HandleIncomingMessageArrayAsync(ClientWebSocket ws, string json, CancellationToken ct)
+        private async Task HandleIncomingMessageArrayAsync(ClientWebSocket ws, SemaphoreSlim wsSendLock, string json, CancellationToken ct)
         {
             if (string.IsNullOrWhiteSpace(json))
                 return;
@@ -483,18 +664,27 @@ namespace VRProject.MfpBridge
                         if (!_isHandshakeComplete)
                         {
                             _isHandshakeComplete = true;
+                            lock (_sendSlotLock)
+                            {
+                                _isScanning = true;
+                                _scanStopDeadlineTicks = 0;
+                                _pendingStartScanning = false;
+                            }
                             // Step 2: RequestDeviceList + StartScanning (array-wrapped)
                             const string postHandshake = "[{\"RequestDeviceList\":{\"Id\":2}},{\"StartScanning\":{\"Id\":3}}]";
-                            await SendTextAsync(ws, postHandshake, ct).ConfigureAwait(false);
+                            await SendTextAsync(ws, wsSendLock, postHandshake, ct).ConfigureAwait(false);
+                            Interlocked.Increment(ref _totalStartScanningSent);
                         }
                     }
                     else if (string.Equals(msgType, "DeviceList", StringComparison.Ordinal))
                     {
                         ProcessDeviceList(bodyJson);
+                        UpdateBleScanPolicyAfterDeviceChange();
                     }
                     else if (string.Equals(msgType, "DeviceAdded", StringComparison.Ordinal))
                     {
                         ProcessDeviceAdded(bodyJson);
+                        UpdateBleScanPolicyAfterDeviceChange();
                     }
                     else if (string.Equals(msgType, "DeviceRemoved", StringComparison.Ordinal))
                     {
@@ -504,6 +694,7 @@ namespace VRProject.MfpBridge
                                 _linearDevices.Remove(removedIdx);
                             if (verboseLogging)
                                 Debug.Log($"[IntifaceButtplugClient] DeviceRemoved: index={removedIdx}");
+                            UpdateBleScanPolicyAfterDeviceChange();
                         }
                     }
                     else if (string.Equals(msgType, "Error", StringComparison.Ordinal))
@@ -513,6 +704,36 @@ namespace VRProject.MfpBridge
                     }
                 }
             }
+        }
+
+        private void UpdateBleScanPolicyAfterDeviceChange()
+        {
+            bool hasLinear = HasLinearDevice;
+            SemaphoreSlim sig = null;
+            lock (_sendSlotLock)
+            {
+                if (hasLinear)
+                {
+                    _pendingStartScanning = false;
+                    if (_isScanning && _scanStopDeadlineTicks == 0)
+                    {
+                        float grace = Mathf.Clamp(scanStopGraceSec, 0.05f, 30.0f);
+                        _scanStopDeadlineTicks = System.Diagnostics.Stopwatch.GetTimestamp() +
+                                                 (long)(grace * System.Diagnostics.Stopwatch.Frequency);
+                        sig = _sendSignal;
+                    }
+                }
+                else
+                {
+                    _scanStopDeadlineTicks = 0;
+                    if (!_isScanning)
+                    {
+                        _pendingStartScanning = true;
+                        sig = _sendSignal;
+                    }
+                }
+            }
+            SignalSendPump(sig);
         }
 
         private void ProcessDeviceList(string bodyJson)
@@ -588,12 +809,21 @@ namespace VRProject.MfpBridge
             return true;
         }
 
-        private static async Task SendTextAsync(ClientWebSocket ws, string text, CancellationToken ct)
+        private static async Task SendTextAsync(ClientWebSocket ws, SemaphoreSlim wsSendLock, string text, CancellationToken ct)
         {
             if (ws == null || ws.State != WebSocketState.Open)
                 return;
             byte[] payload = Encoding.UTF8.GetBytes(text);
-            await ws.SendAsync(new ArraySegment<byte>(payload), WebSocketMessageType.Text, true, ct).ConfigureAwait(false);
+            await wsSendLock.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                if (ws.State == WebSocketState.Open)
+                    await ws.SendAsync(new ArraySegment<byte>(payload), WebSocketMessageType.Text, true, ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                wsSendLock.Release();
+            }
         }
 
         private static async Task DelayQuietlyAsync(int ms, CancellationToken ct)
