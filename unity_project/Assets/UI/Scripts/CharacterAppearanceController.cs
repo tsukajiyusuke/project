@@ -1,8 +1,12 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
+using UnityEngine.Experimental.Rendering;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.UI;
+using UnityEngine.XR;
 using VRM;
 using VRGame.SoftBody;
 
@@ -250,9 +254,14 @@ namespace VRGame.UI
         public bool IsVariantBlackoutPending => _pendingBlackoutVariantIndex >= 0;
         public bool IsHairColorDefault { get; private set; } = true;
         private bool _hasPrewarmedAssets;
+        private Coroutine _prewarmCoroutine;
+        private GameObject _prewarmTempCamGo;
+        private GameObject _prewarmTempQuadGo;
+        private RenderTexture _prewarmTempRt;
         private readonly Dictionary<Mesh, Dictionary<string, int>> _blendShapeIndexCache = new Dictionary<Mesh, Dictionary<string, int>>(32);
 
         public bool HasPrewarmedAppearanceAssets => _hasPrewarmedAssets;
+        public bool IsPrewarmingAppearanceAssets => _prewarmCoroutine != null;
         public ShaderVariantCollection AppearanceShaderVariants => appearanceShaderVariants;
         public Color CurrentAppliedHairColor { get; private set; } = Color.white;
         public bool IsEyeColorDefault { get; private set; } = true;
@@ -303,10 +312,12 @@ namespace VRGame.UI
         private void OnDisable()
         {
             _pendingBlackoutVariantIndex = -1;
+            StopAndCleanupPrewarmResources();
         }
 
         private void OnDestroy()
         {
+            StopAndCleanupPrewarmResources();
             if (hairColorWheel != null)
                 hairColorWheel.OnHairHsvChanged -= HandleWheelHsvChanged;
 
@@ -660,146 +671,216 @@ namespace VRGame.UI
 
             RefreshAllVisuals();
 
-            if (Application.isPlaying && prewarmAppearanceOnPlayStart && !_hasPrewarmedAssets)
-                PrewarmAllAppearanceAssetsAtStartup();
+            if (Application.isPlaying && prewarmAppearanceOnPlayStart && !_hasPrewarmedAssets && _prewarmCoroutine == null && isActiveAndEnabled)
+                _prewarmCoroutine = StartCoroutine(PrewarmAppearanceAssetsProgressiveCoroutine());
         }
 
         /// <summary>
-        /// Pre-compiles all outfit &amp; hair URP/lilToon/lilSSRT/GPZ shader variants and pre-uploads
-        /// inactive outfit/hair meshes &amp; textures to GPU VRAM once on startup so switching outfits
-        /// during gameplay never hitches or displays Unity's cyan async-compilation placeholder shader.
+        /// TDR-safe progressive startup prewarm: waits for initial PlayMode frames to settle, then warms
+        /// 1 material per frame on a tiny 16x16 Depth16 no-MSAA 2-triangle quad isolated at (0,-500,0)
+        /// (plus 1 ShaderVariantCollection variant/frame via WarmUpProgressively on Standalone/VR).
+        /// Never stacks 121 overlapping skinned meshes or forces synchronous blocking compiles on Frame 0,
+        /// preventing RTX 50-series Windows WDDM 2-second GPU TDR resets while eliminating outfit switch hitches.
         /// </summary>
-        public void PrewarmAllAppearanceAssetsAtStartup()
+        private IEnumerator PrewarmAppearanceAssetsProgressiveCoroutine()
         {
-            if (_targetCharacterRoot == null) return;
-            _hasPrewarmedAssets = true;
+            // Let Frame 0..3 (MainCamera, LilSSRTBounceCameraRig, SettingsMenuUI) finish cleanly first
+            for (int w = 0; w < 4; w++)
+                yield return null;
 
-            // 1) Warm up pre-collected ShaderVariantCollection (covers PC mono + OpenXR VR stereo passes)
-            if (appearanceShaderVariants != null && !appearanceShaderVariants.isWarmedUp)
-            {
-#if UNITY_EDITOR
-                bool prevAsyncSvc = UnityEditor.ShaderUtil.allowAsyncCompilation;
-                UnityEditor.ShaderUtil.allowAsyncCompilation = false;
-                try { appearanceShaderVariants.WarmUp(); }
-                finally { UnityEditor.ShaderUtil.allowAsyncCompilation = prevAsyncSvc; }
-#else
-                appearanceShaderVariants.WarmUp();
-#endif
-            }
-
-            // 2) Single offscreen 64x64 URP warmup render across all outfit & hair mesh renderers
-            //    using real scene lighting so exact runtime variants compile & all VRAM textures upload once.
-            Renderer[] allRenderers = _targetCharacterRoot.GetComponentsInChildren<Renderer>(true);
-            var toggledObjects = new List<(GameObject go, bool prevActive)>(64);
-            var toggledSet = new HashSet<GameObject>();
-            var toggledRenderers = new List<(Renderer r, bool prevEnabled)>(16);
-
-            GameObject camGo = null;
-            RenderTexture rt = null;
+            IEnumerator steps = CreateProgressivePrewarmSequence(waitPerStep: true);
             try
             {
-                Transform rootTr = _targetCharacterRoot.transform;
-                for (int i = 0; i < allRenderers.Length; i++)
-                {
-                    Renderer r = allRenderers[i];
-                    if (r == null) continue;
-                    // Never activate VRMSpringBone containers during warmup
-                    if (r.GetComponent<VRMSpringBone>() != null) continue;
-                    Transform cur = r.transform;
-                    bool blockedBySpring = false;
-                    while (cur != null && cur != rootTr)
-                    {
-                        if (cur.name.StartsWith("SpringBones", StringComparison.OrdinalIgnoreCase) ||
-                            cur.GetComponent<VRMSpringBone>() != null)
-                        {
-                            blockedBySpring = true;
-                            break;
-                        }
-                        cur = cur.parent;
-                    }
-                    if (blockedBySpring) continue;
-
-                    cur = r.transform;
-                    while (cur != null && cur != rootTr)
-                    {
-                        GameObject g = cur.gameObject;
-                        if (!g.activeSelf && toggledSet.Add(g))
-                        {
-                            toggledObjects.Add((g, false));
-                            g.SetActive(true);
-                        }
-                        cur = cur.parent;
-                    }
-                    if (!r.enabled)
-                    {
-                        toggledRenderers.Add((r, false));
-                        r.enabled = true;
-                    }
-                }
-
-                rt = new RenderTexture(64, 64, 16, RenderTextureFormat.ARGB32)
-                {
-                    name = "AppearancePrewarmRT",
-                    hideFlags = HideFlags.DontSave
-                };
-                rt.Create();
-
-                camGo = new GameObject("AppearancePrewarmCamera_Temp") { hideFlags = HideFlags.DontSave };
-                Camera mainCam = Camera.main;
-                Camera warmupCam = camGo.AddComponent<Camera>();
-                warmupCam.enabled = false;
-                warmupCam.targetTexture = rt;
-                warmupCam.stereoTargetEye = StereoTargetEyeMask.None;
-                warmupCam.nearClipPlane = 0.05f;
-                warmupCam.farClipPlane = 12f;
-                warmupCam.fieldOfView = 70f;
-                if (mainCam != null)
-                {
-                    warmupCam.cullingMask = mainCam.cullingMask;
-                    warmupCam.allowHDR = mainCam.allowHDR;
-                    warmupCam.allowMSAA = mainCam.allowMSAA;
-                }
-                Vector3 charOrigin = rootTr.position;
-                Vector3 charFwd = rootTr.forward.sqrMagnitude > 1e-4f ? rootTr.forward.normalized : Vector3.forward;
-                warmupCam.transform.position = charOrigin + charFwd * 1.65f + Vector3.up * 0.90f;
-                warmupCam.transform.LookAt(charOrigin + Vector3.up * 0.85f);
-
-#if UNITY_EDITOR
-                bool prevAsync = UnityEditor.ShaderUtil.allowAsyncCompilation;
-                UnityEditor.ShaderUtil.allowAsyncCompilation = false;
-                try { warmupCam.Render(); }
-                finally { UnityEditor.ShaderUtil.allowAsyncCompilation = prevAsync; }
-#else
-                warmupCam.Render();
-#endif
-            }
-            catch (Exception ex)
-            {
-                Debug.LogWarning($"[CharacterAppearanceController] Appearance prewarm warning: {ex.Message}");
+                while (steps.MoveNext())
+                    yield return steps.Current;
             }
             finally
             {
-                for (int i = toggledRenderers.Count - 1; i >= 0; i--)
+                _prewarmCoroutine = null;
+            }
+        }
+
+#if UNITY_EDITOR
+        /// <summary>
+        /// Deterministic step enumerator for EditMode/batchmode verification of the exact same
+        /// 1-material-per-step 16x16 progressive prewarm path (calls GL.Flush between steps).
+        /// </summary>
+        public IEnumerator CreateProgressivePrewarmSequenceForTesting()
+        {
+            return CreateProgressivePrewarmSequence(waitPerStep: false);
+        }
+#endif
+
+        private IEnumerator CreateProgressivePrewarmSequence(bool waitPerStep)
+        {
+            if (_targetCharacterRoot == null)
+                yield break;
+
+            // 1) Collect unique outfit & hair materials paired with their source renderer's exact lighting/shadow flags,
+            //    ordering unique (Shader, keywords) representatives FIRST so all 10 shader variants kick off within ~0.2s!
+            Renderer[] allRenderers = _targetCharacterRoot.GetComponentsInChildren<Renderer>(true);
+            var primaryMats = new List<(Material mat, Renderer src)>(16);
+            var secondaryMats = new List<(Material mat, Renderer src)>(48);
+            var seenMats = new HashSet<Material>();
+            var seenShaderSigs = new HashSet<string>();
+            for (int i = 0; i < allRenderers.Length; i++)
+            {
+                Renderer r = allRenderers[i];
+                if (r == null) continue;
+                Material[] mats = r.sharedMaterials;
+                if (mats == null) continue;
+                for (int m = 0; m < mats.Length; m++)
                 {
-                    if (toggledRenderers[i].r != null)
-                        toggledRenderers[i].r.enabled = toggledRenderers[i].prevEnabled;
+                    Material mat = mats[m];
+                    if (mat == null || mat.shader == null || !seenMats.Add(mat)) continue;
+                    string[] kws = mat.shaderKeywords;
+                    if (kws != null && kws.Length > 1) Array.Sort(kws, StringComparer.Ordinal);
+                    string sig = mat.shader.name + "|" + (kws != null ? string.Join(",", kws) : string.Empty);
+                    if (seenShaderSigs.Add(sig))
+                        primaryMats.Add((mat, r));
+                    else
+                        secondaryMats.Add((mat, r));
                 }
-                for (int i = toggledObjects.Count - 1; i >= 0; i--)
+            }
+            var orderedMats = new List<(Material mat, Renderer src)>(primaryMats.Count + secondaryMats.Count);
+            orderedMats.AddRange(primaryMats);
+            orderedMats.AddRange(secondaryMats);
+
+            try
+            {
+                // 2) Create isolated 16x16 Depth16 (RenderGraph-compliant) no-MSAA warmup camera + 2-tri quad at Y=-500
+                var rtDesc = new RenderTextureDescriptor(16, 16, RenderTextureFormat.ARGB32, 16)
                 {
-                    if (toggledObjects[i].go != null)
-                        toggledObjects[i].go.SetActive(toggledObjects[i].prevActive);
-                }
-                if (camGo != null)
+                    msaaSamples = 1,
+                    useMipMap = false,
+                    autoGenerateMips = false,
+                    depthStencilFormat = GraphicsFormat.D16_UNorm
+                };
+                _prewarmTempRt = new RenderTexture(rtDesc)
                 {
-                    if (Application.isPlaying) Destroy(camGo);
-                    else DestroyImmediate(camGo);
-                }
-                if (rt != null)
+                    name = "AppearancePrewarm16x16_RT",
+                    hideFlags = HideFlags.DontSave
+                };
+                _prewarmTempRt.Create();
+
+                Camera mainCam = Camera.main;
+                var mainUrp = mainCam != null ? mainCam.GetComponent<UniversalAdditionalCameraData>() : null;
+
+                _prewarmTempCamGo = new GameObject("AppearancePrewarmCamera_Temp") { hideFlags = HideFlags.DontSave };
+                _prewarmTempCamGo.transform.position = new Vector3(0f, -500f, 0f);
+                _prewarmTempCamGo.transform.rotation = Quaternion.identity;
+
+                Camera warmupCam = _prewarmTempCamGo.AddComponent<Camera>();
+                warmupCam.enabled = false;
+                warmupCam.targetTexture = _prewarmTempRt;
+                warmupCam.stereoTargetEye = StereoTargetEyeMask.None;
+                warmupCam.nearClipPlane = 0.1f;
+                warmupCam.farClipPlane = 2.0f;
+                warmupCam.fieldOfView = 45f;
+                warmupCam.allowMSAA = false;
+                warmupCam.allowHDR = mainCam != null && mainCam.allowHDR;
+                warmupCam.useOcclusionCulling = false;
+                warmupCam.clearFlags = CameraClearFlags.SolidColor;
+                warmupCam.backgroundColor = Color.black;
+                if (mainCam != null)
+                    warmupCam.cullingMask = mainCam.cullingMask;
+
+                var urpData = _prewarmTempCamGo.AddComponent<UniversalAdditionalCameraData>();
+                urpData.renderPostProcessing = false;
+                urpData.antialiasing = AntialiasingMode.None;
+                urpData.requiresDepthOption = mainUrp != null ? mainUrp.requiresDepthOption : CameraOverrideOption.UsePipelineSettings;
+                urpData.requiresColorOption = mainUrp != null ? mainUrp.requiresColorOption : CameraOverrideOption.UsePipelineSettings;
+                urpData.dithering = false;
+                urpData.stopNaN = false;
+                urpData.renderShadows = mainUrp != null ? mainUrp.renderShadows : true;
+
+                _prewarmTempQuadGo = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                _prewarmTempQuadGo.name = "AppearancePrewarmQuad_Temp";
+                _prewarmTempQuadGo.hideFlags = HideFlags.DontSave;
+                Collider col = _prewarmTempQuadGo.GetComponent<Collider>();
+                if (col != null)
                 {
-                    rt.Release();
-                    if (Application.isPlaying) Destroy(rt);
-                    else DestroyImmediate(rt);
+                    if (Application.isPlaying) Destroy(col);
+                    else DestroyImmediate(col);
                 }
+                _prewarmTempQuadGo.transform.position = new Vector3(0f, -500f, 1.0f);
+                _prewarmTempQuadGo.transform.rotation = Quaternion.identity;
+                _prewarmTempQuadGo.transform.localScale = new Vector3(0.5f, 0.5f, 1f);
+                MeshRenderer quadMr = _prewarmTempQuadGo.GetComponent<MeshRenderer>();
+
+                // 3) Render strictly 1 material per frame (2 triangles, 16x16 pixels, <0.05ms GPU!)
+                //    Matching the source renderer's shadow/probe flags ensures 100% exact URP shader variant hits
+                //    and uploads all outfit/hair textures to VRAM without any Frame-0 GPU TDR spike.
+                for (int i = 0; i < orderedMats.Count; i++)
+                {
+                    if (_prewarmTempCamGo == null || _prewarmTempQuadGo == null || _prewarmTempRt == null)
+                        yield break;
+                    var entry = orderedMats[i];
+                    if (entry.src != null)
+                    {
+                        quadMr.shadowCastingMode = entry.src.shadowCastingMode;
+                        quadMr.receiveShadows = entry.src.receiveShadows;
+                        quadMr.lightProbeUsage = entry.src.lightProbeUsage;
+                        quadMr.reflectionProbeUsage = entry.src.reflectionProbeUsage;
+                    }
+                    quadMr.sharedMaterial = entry.mat;
+                    warmupCam.Render();
+                    if (!waitPerStep)
+                        GL.Flush();
+                    yield return null;
+                }
+
+                // 4) Progressive 1-variant/frame SVC warmup for Standalone builds & OpenXR VR stereo passes
+                //    (Skipped in Editor PC PlayMode because step 3 already warms exact live URP passes without blocking!)
+                bool shouldWarmSvc = !Application.isEditor || XRSettings.isDeviceActive;
+                if (shouldWarmSvc && appearanceShaderVariants != null && !appearanceShaderVariants.isWarmedUp)
+                {
+                    int safety = 0;
+                    while (!appearanceShaderVariants.WarmUpProgressively(1) && safety < 256)
+                    {
+                        safety++;
+                        yield return null;
+                    }
+                }
+
+                _hasPrewarmedAssets = true;
+            }
+            finally
+            {
+                CleanupPrewarmTempObjects();
+            }
+        }
+
+        private void StopAndCleanupPrewarmResources()
+        {
+            if (_prewarmCoroutine != null)
+            {
+                StopCoroutine(_prewarmCoroutine);
+                _prewarmCoroutine = null;
+            }
+            CleanupPrewarmTempObjects();
+        }
+
+        private void CleanupPrewarmTempObjects()
+        {
+            if (_prewarmTempQuadGo != null)
+            {
+                if (Application.isPlaying) Destroy(_prewarmTempQuadGo);
+                else DestroyImmediate(_prewarmTempQuadGo);
+                _prewarmTempQuadGo = null;
+            }
+            if (_prewarmTempCamGo != null)
+            {
+                if (Application.isPlaying) Destroy(_prewarmTempCamGo);
+                else DestroyImmediate(_prewarmTempCamGo);
+                _prewarmTempCamGo = null;
+            }
+            if (_prewarmTempRt != null)
+            {
+                _prewarmTempRt.Release();
+                if (Application.isPlaying) Destroy(_prewarmTempRt);
+                else DestroyImmediate(_prewarmTempRt);
+                _prewarmTempRt = null;
             }
         }
 

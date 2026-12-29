@@ -5663,33 +5663,24 @@ namespace VRGame.Editor.PipelineTools
 
                 EditorUtility.SetDirty(svc);
 
-                // Register into GraphicsSettings.m_PreloadedShaders (no duplicates)
+                // Keep GraphicsSettings.m_PreloadedShaders free of heavy lilSSRT/GPZ SVC so Frame 0 never
+                // spikes the RTX 50-series GPU into WDDM 2-second TDR; CharacterAppearanceController warms
+                // it progressively (1 variant/frame) via WarmUpProgressively(1) instead!
                 UnityEngine.Object gfxAsset = AssetDatabase.LoadAssetAtPath<UnityEngine.Object>("ProjectSettings/GraphicsSettings.asset");
-                bool preloadedOk = false;
+                bool preloadedRemovedOk = true;
                 if (gfxAsset != null)
                 {
                     var gfxSo = new SerializedObject(gfxAsset);
                     SerializedProperty preloadProp = gfxSo.FindProperty("m_PreloadedShaders");
                     if (preloadProp != null && preloadProp.isArray)
                     {
-                        bool alreadyPresent = false;
-                        for (int i = 0; i < preloadProp.arraySize; i++)
+                        for (int i = preloadProp.arraySize - 1; i >= 0; i--)
                         {
                             if (preloadProp.GetArrayElementAtIndex(i).objectReferenceValue == svc)
-                            {
-                                alreadyPresent = true;
-                                break;
-                            }
-                        }
-                        if (!alreadyPresent)
-                        {
-                            int idx = preloadProp.arraySize;
-                            preloadProp.InsertArrayElementAtIndex(idx);
-                            preloadProp.GetArrayElementAtIndex(idx).objectReferenceValue = svc;
+                                preloadProp.DeleteArrayElementAtIndex(i);
                         }
                         gfxSo.ApplyModifiedPropertiesWithoutUndo();
                         EditorUtility.SetDirty(gfxAsset);
-                        preloadedOk = true;
                     }
                 }
 
@@ -5736,11 +5727,11 @@ namespace VRGame.Editor.PipelineTools
                 }
 
                 AssetDatabase.SaveAssets();
-                bool ok = svc.shaderCount > 0 && svc.variantCount > 0 && preloadedOk && prefabWired && sceneWired;
+                bool ok = svc.shaderCount > 0 && svc.variantCount > 0 && preloadedRemovedOk && prefabWired && sceneWired;
                 Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                    "APPEARANCE_SVC_BUILT: ok={0} shaders={1} variants={2} (added={3}/attempted={4}) preloaded={5} prefabWired={6} sceneWired={7} path={8}",
-                    ok, svc.shaderCount, svc.variantCount, added, attempted, preloadedOk, prefabWired, sceneWired, svcPath));
-                Debug.Log($"RESULT_JSON:{{\"ok\":{(ok ? "true" : "false")},\"shaderCount\":{svc.shaderCount},\"variantCount\":{svc.variantCount},\"preloadedOk\":{(preloadedOk ? "true" : "false")},\"prefabWired\":{(prefabWired ? "true" : "false")},\"sceneWired\":{(sceneWired ? "true" : "false")}}}");
+                    "APPEARANCE_SVC_BUILT: ok={0} shaders={1} variants={2} (added={3}/attempted={4}) noFrame0Burst={5} prefabWired={6} sceneWired={7} path={8}",
+                    ok, svc.shaderCount, svc.variantCount, added, attempted, preloadedRemovedOk, prefabWired, sceneWired, svcPath));
+                Debug.Log($"RESULT_JSON:{{\"ok\":{(ok ? "true" : "false")},\"shaderCount\":{svc.shaderCount},\"variantCount\":{svc.variantCount},\"noFrame0Burst\":{(preloadedRemovedOk ? "true" : "false")},\"prefabWired\":{(prefabWired ? "true" : "false")},\"sceneWired\":{(sceneWired ? "true" : "false")}}}");
                 EditorApplication.Exit(ok ? 0 : 1);
             }
             catch (Exception ex)
@@ -5782,10 +5773,10 @@ namespace VRGame.Editor.PipelineTools
                 var mainCam = Camera.main ?? UnityEngine.Object.FindFirstObjectByType<Camera>(FindObjectsInactive.Include);
 
                 // =========================================================
-                // PART 1: Appearance Prewarm + Outfit Switch Verification
+                // PART 1: TDR-Safe Progressive Appearance Prewarm + Outfit Switch Verification
                 // =========================================================
                 bool svcWiredOk = app.AppearanceShaderVariants != null && app.AppearanceShaderVariants.variantCount > 0;
-                bool svcPreloadedOk = false;
+                bool noFrame0PreloadBurstOk = true;
                 UnityEngine.Object gfxAsset = AssetDatabase.LoadAssetAtPath<UnityEngine.Object>("ProjectSettings/GraphicsSettings.asset");
                 if (gfxAsset != null && app.AppearanceShaderVariants != null)
                 {
@@ -5797,7 +5788,7 @@ namespace VRGame.Editor.PipelineTools
                         {
                             if (preloadProp.GetArrayElementAtIndex(i).objectReferenceValue == app.AppearanceShaderVariants)
                             {
-                                svcPreloadedOk = true;
+                                noFrame0PreloadBurstOk = false;
                                 break;
                             }
                         }
@@ -5805,11 +5796,29 @@ namespace VRGame.Editor.PipelineTools
                 }
 
                 var swPrewarm = Stopwatch.StartNew();
-                app.PrewarmAllAppearanceAssetsAtStartup();
+                int prewarmSteps = 0;
+                double maxSingleStepMs = 0.0;
+                var prewarmSeq = app.CreateProgressivePrewarmSequenceForTesting();
+                var swStep = new Stopwatch();
+                while (prewarmSteps < 300)
+                {
+                    swStep.Restart();
+                    bool hasMore = prewarmSeq.MoveNext();
+                    swStep.Stop();
+                    if (!hasMore) break;
+                    prewarmSteps++;
+                    if (swStep.Elapsed.TotalMilliseconds > maxSingleStepMs)
+                        maxSingleStepMs = swStep.Elapsed.TotalMilliseconds;
+                }
                 swPrewarm.Stop();
-                bool prewarmRanOk = app.HasPrewarmedAppearanceAssets && !ShaderUtil.anythingCompiling;
+                bool prewarmRanOk = app.HasPrewarmedAppearanceAssets && prewarmSteps > 0 && !ShaderUtil.anythingCompiling;
 
-                rt = new RenderTexture(320, 320, 24, RenderTextureFormat.ARGB32);
+                var rtDesc = new RenderTextureDescriptor(320, 320, RenderTextureFormat.ARGB32, 24)
+                {
+                    msaaSamples = 1,
+                    depthStencilFormat = UnityEngine.Experimental.Rendering.GraphicsFormat.D24_UNorm_S8_UInt
+                };
+                rt = new RenderTexture(rtDesc);
                 readTex = new Texture2D(320, 320, TextureFormat.RGBA32, false);
                 RenderTexture prevTarget = mainCam != null ? mainCam.targetTexture : null;
                 if (mainCam != null)
@@ -5835,6 +5844,7 @@ namespace VRGame.Editor.PipelineTools
                     if (mainCam != null)
                     {
                         mainCam.Render();
+                        GL.Flush();
                         compilingAfter = ShaderUtil.anythingCompiling;
                         RenderTexture.active = rt;
                         readTex.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0);
@@ -5862,11 +5872,12 @@ namespace VRGame.Editor.PipelineTools
                 }
                 if (mainCam != null) mainCam.targetTexture = prevTarget;
                 app.SelectOutfitPreset(0);
-                bool outfitFixOk = svcWiredOk && svcPreloadedOk && prewarmRanOk && outfitsCleanOk && maxSelectMs < 15.0;
+                double avgStepMs = prewarmSteps > 0 ? swPrewarm.Elapsed.TotalMilliseconds / prewarmSteps : 0.0;
+                bool outfitFixOk = svcWiredOk && noFrame0PreloadBurstOk && prewarmRanOk && outfitsCleanOk && maxSelectMs < 15.0;
                 Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                    "OUTFIT_PREWARM_SUMMARY: ok={0} svcWired={1}({2}v) preloaded={3} prewarmMs={4:F1} maxSelectMs={5:F2} maxRenderMs={6:F2} cyan={7} magenta={8}",
+                    "OUTFIT_PREWARM_SUMMARY: ok={0} svcWired={1}({2}v) noFrame0Burst={3} steps={4} prewarmMs={5:F1}(avg={6:F2}ms,maxStep={7:F2}ms) maxSelectMs={8:F2} maxRenderMs={9:F2} cyan={10} magenta={11}",
                     outfitFixOk, svcWiredOk, app.AppearanceShaderVariants != null ? app.AppearanceShaderVariants.variantCount : 0,
-                    svcPreloadedOk, swPrewarm.Elapsed.TotalMilliseconds, maxSelectMs, maxRenderMs, totalCyanPx, totalMagentaPx));
+                    noFrame0PreloadBurstOk, prewarmSteps, swPrewarm.Elapsed.TotalMilliseconds, avgStepMs, maxSingleStepMs, maxSelectMs, maxRenderMs, totalCyanPx, totalMagentaPx));
 
                 // =========================================================
                 // PART 2: Lap M1..M7 <-> M8 Transition & M8 Steady-State Verification
