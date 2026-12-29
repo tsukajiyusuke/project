@@ -149,6 +149,32 @@ namespace VRGame.Editor.PipelineTools
                             boneLookup[t.name] = t;
                     }
 
+                    // Export exact neutral rest Milltina body (all breast BlendShapes = 0, rest bone pose)
+                    // so Blender can compute exact 1-to-1 smooth body-transfer RBF warps (rest -> cow0/cow100/plusxl)
+                    softBody.SetBodyShape(MilltinaNoBraBodyShape.NoBra_Big100_Cow0, reinitializeRest: true);
+                    Mesh sharedBodyMesh = bodySmr.sharedMesh;
+                    if (sharedBodyMesh != null)
+                    {
+                        for (int bi = 0; bi < sharedBodyMesh.blendShapeCount; bi++)
+                        {
+                            string bsn = sharedBodyMesh.GetBlendShapeName(bi);
+                            if (bsn.IndexOf("breast", StringComparison.OrdinalIgnoreCase) >= 0)
+                                bodySmr.SetBlendShapeWeight(bi, 0f);
+                        }
+                    }
+                    SetSmrBlendShapeIfExists(bodySmr, "Foot_heel", 100f);
+                    SetSmrBlendShapeIfExists(bodySmr, "Panty_squeeze", 100f);
+                    SetSmrBlendShapeIfExists(bodySmr, "Sock_squeeze", 100f);
+                    SetSmrBlendShapeIfExists(bodySmr, "Shrink_Sock_on", 100f);
+                    SetSmrBlendShapeIfExists(bodySmr, "Garters_squeeze", 100f);
+                    bodySmr.updateWhenOffscreen = true;
+                    bodySmr.forceMatrixRecalculationPerRender = true;
+                    var bakedRest = new Mesh();
+                    bodySmr.BakeMesh(bakedRest, useScale: true);
+                    Matrix4x4 restSmrToWorld = Matrix4x4.TRS(bodySmr.transform.position, bodySmr.transform.rotation, Vector3.one);
+                    WriteMeshAsObjUnityCoords(bakedRest, restSmrToWorld, Path.Combine(fullOutDir, "body_rest.obj"));
+                    UnityEngine.Object.DestroyImmediate(bakedRest);
+
                     var shapes = new (string tag, MilltinaNoBraBodyShape shape)[]
                     {
                         ("cow0",   MilltinaNoBraBodyShape.NoBra_Big100_Cow0),
@@ -1367,11 +1393,14 @@ namespace VRGame.Editor.PipelineTools
             string scenePath = GetArg("-scenePath", DefaultPlayableScenePath);
             string outSheet1 = GetArg("-outputSheet1", "../work_unity/previews/lunabelle_3variants_front_v01.png");
             string outSheet2 = GetArg("-outputSheet2", "../work_unity/previews/lunabelle_traits_and_back_v01.png");
+            string outSheet3 = GetArg("-outputSheet3", "../work_unity/previews/lunabelle_cleavage_closeup_v02.png");
 
             try
             {
                 string fullOut1 = Path.GetFullPath(Path.Combine(Application.dataPath, "..", outSheet1));
                 string fullOut2 = Path.GetFullPath(Path.Combine(Application.dataPath, "..", outSheet2));
+                string fullOut3 = Path.GetFullPath(Path.Combine(Application.dataPath, "..", outSheet3));
+                Directory.CreateDirectory(Path.GetDirectoryName(fullOut3));
                 Directory.CreateDirectory(Path.GetDirectoryName(fullOut1) ?? ".");
                 Directory.CreateDirectory(Path.GetDirectoryName(fullOut2) ?? ".");
 
@@ -1590,6 +1619,43 @@ namespace VRGame.Editor.PipelineTools
                 UnityEngine.Object.DestroyImmediate(sheet1);
 
                 // =====================================================================
+                // SHEET 3 (3x1): Tight Cleavage & Frill Macro Closeup for Cow0 / Cow100 / PlusXL
+                // =====================================================================
+                int s3W = tileW * 3, s3H = tileH;
+                var sheet3 = new Texture2D(s3W, s3H, TextureFormat.RGB24, false);
+                var s3Lumas = new List<float>(3);
+                Vector3[] macroCamPos =
+                {
+                    new Vector3(0.16f, 0.88f, 0.72f),
+                    new Vector3(0.16f, 0.87f, 0.73f),
+                    new Vector3(0.16f, 0.85f, 0.76f)
+                };
+                Vector3[] macroLookAt =
+                {
+                    new Vector3(0.00f, 0.84f, 0.12f),
+                    new Vector3(0.00f, 0.83f, 0.13f),
+                    new Vector3(0.00f, 0.80f, 0.15f)
+                };
+                for (int vi = 0; vi < 3; vi++)
+                {
+                    PoseStandingAPose(vi);
+                    Color32[] macroPx = RenderTile(
+                        tileW, tileH,
+                        camPos: macroCamPos[vi],
+                        lookAt: macroLookAt[vi],
+                        out float lumaMacro);
+                    s3Lumas.Add(lumaMacro);
+                    BlitTile(sheet3, macroPx, tileW, tileH, vi * tileW, 0);
+                }
+                DrawGridDividers(sheet3, 3, 1, tileW, tileH);
+                DrawHeaderBanner(sheet3, 0, 0, tileW, tileH, "1: COW0 CLEAVAGE & FRILL");
+                DrawHeaderBanner(sheet3, tileW, 0, tileW, tileH, "2: COW100 CLEAVAGE & FRILL");
+                DrawHeaderBanner(sheet3, tileW * 2, 0, tileW, tileH, "3: PLUSXL CLEAVAGE & FRILL");
+                sheet3.Apply();
+                File.WriteAllBytes(fullOut3, sheet3.EncodeToPNG());
+                UnityEngine.Object.DestroyImmediate(sheet3);
+
+                // =====================================================================
                 // SHEET 2 (3x1):
                 //   Tile 0: PlusXL Lunabelle + Cat Ears/Tail — BACK 3/4 VIEW (Cat Tail + Waist Ribbon!)
                 //   Tile 1: Cow100 Lunabelle + Default Cow Ears / Horns / Cow Tail
@@ -1646,17 +1712,20 @@ namespace VRGame.Editor.PipelineTools
 
                 long bytes1 = new FileInfo(fullOut1).Length;
                 long bytes2 = new FileInfo(fullOut2).Length;
+                long bytes3 = new FileInfo(fullOut3).Length;
                 float minLuma = 999f;
                 foreach (float l in s1Lumas) if (l < minLuma) minLuma = l;
                 foreach (float l in s2Lumas) if (l < minLuma) minLuma = l;
-                bool ok = bytes1 > 50000 && bytes2 > 50000 && minLuma > 25f;
+                foreach (float l in s3Lumas) if (l < minLuma) minLuma = l;
+                bool ok = bytes1 > 50000 && bytes2 > 50000 && bytes3 > 50000 && minLuma > 25f;
 
-                Debug.Log($"LUNABELLE_PREVIEW_DIAG: sheet1={bytes1}B ({sheet1W}x{sheet1H}) sheet2={bytes2}B ({s2W}x{s2H}) minTileLuma={minLuma:F1} ok={ok}");
+                Debug.Log($"LUNABELLE_PREVIEW_DIAG: sheet1={bytes1}B ({sheet1W}x{sheet1H}) sheet2={bytes2}B ({s2W}x{s2H}) sheet3={bytes3}B ({s3W}x{s3H}) minTileLuma={minLuma:F1} ok={ok}");
                 Debug.Log(
                     "RESULT_JSON:{" +
                     $"\"ok\":{(ok ? "true" : "false")}," +
                     $"\"sheet1\":\"{EscapeJson(fullOut1)}\",\"sheet1Bytes\":{bytes1}," +
                     $"\"sheet2\":\"{EscapeJson(fullOut2)}\",\"sheet2Bytes\":{bytes2}," +
+                    $"\"sheet3\":\"{EscapeJson(fullOut3)}\",\"sheet3Bytes\":{bytes3}," +
                     $"\"minTileLuma\":{minLuma.ToString("F1", CultureInfo.InvariantCulture)}" +
                     "}");
 
