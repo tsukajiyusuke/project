@@ -2137,38 +2137,76 @@ namespace VRGame.Editor.PipelineTools
                         kneelBIdx = si;
                 if (kneelBIdx < 0) throw new InvalidOperationException("Missing Scene_Kneel_NSeries.");
 
+                // Render in clean symmetric neutral upright pose (Animator disabled -> ZERO asymmetric 02-0 breast grab shift!)
+                // while Scene_Kneel_NSeries appearance mode is active, AND numerically prove Milltina_body breast verts
+                // move 0.000mm between Naked (Preset 0) vs MH_Witch (Preset 3) vs Nuts Bunny (Preset 2)!
+                anim.enabled = false;
                 menuCtrl.SelectScene(kneelBIdx, applyDefaultMotion: false);
-                const float dt = 1f / 30f;
 
-                for (int vi = 0; vi < 3; vi++)
+                SkinnedMeshRenderer previewBodySmr = null;
+                foreach (var s in charGo.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                    if (s != null && s.gameObject.name == "Milltina_body") { previewBodySmr = s; break; }
+                Mesh tmpB0 = new Mesh(), tmpBMh = new Mesh(), tmpBNb = new Mesh();
+                float maxBodyBreastDiffMhMm = 0f, maxBodyBreastDiffNbMm = 0f;
+
+                try
                 {
-                    app.SelectBodyVariant(vi, allowBlackout: false);
-                    anim.SetFloat("MotionSpeed", 1.0f);
-                    anim.SetInteger("PostureMode", 0);
-                    anim.SetInteger("MotionIndex", 6); // 02-0
-                    for (int w = 0; w < 24; w++)
+                    for (int vi = 0; vi < 3; vi++)
                     {
-                        anim.Update(dt);
-                        if (rig != null) rig.StepHandFit(dt);
-                        foreach (var sp in springBones) if (sp != null && sp.isActiveAndEnabled) sp.ManualUpdate(dt);
-                        ctrl.StepSoftBody(dt);
+                        app.SelectBodyVariant(vi, allowBlackout: false);
+                        ctrl.ClearExternalBreastHolds();
+
+                        // Measure Milltina_body chest/breast verts across Preset 0 (naked) vs Preset 3 (MH_Witch) vs Preset 2 (Nuts Bunny)
+                        app.SelectOutfitPreset(0);
+                        if (previewBodySmr != null) previewBodySmr.BakeMesh(tmpB0, true);
+
+                        Vector3 bMid = 0.5f * (ctrl.breastLeft.position + ctrl.breastRight.position);
+                        Vector3 lookPt = bMid + new Vector3(0f, -0.015f, 0.05f);
+                        Vector3 camFront = lookPt + new Vector3(0.06f, 0.02f, 0.58f);
+                        Vector3 camSide = lookPt + new Vector3(0.44f, 0.02f, 0.40f);
+
+                        // Top row (row 0): MH_Witch (Preset 3, outward shift — tops ONLY, body 0.000mm unchanged!)
+                        app.SelectOutfitPreset(3);
+                        if (previewBodySmr != null)
+                        {
+                            previewBodySmr.BakeMesh(tmpBMh, true);
+                            var v0 = tmpB0.vertices;
+                            var vm = tmpBMh.vertices;
+                            for (int k = 0; k < v0.Length && k < vm.Length; k++)
+                                if (v0[k].y >= 0.68f && v0[k].y <= 0.96f)
+                                {
+                                    float dmm = Vector3.Distance(v0[k], vm[k]) * 1000f;
+                                    if (dmm > maxBodyBreastDiffMhMm) maxBodyBreastDiffMhMm = dmm;
+                                }
+                        }
+                        gpz.ApplyGPZContactsToRenderer();
+                        RenderTileInto(sheetFront, vi, 0, camFront, lookPt);
+                        RenderTileInto(sheetSide, vi, 0, camSide, lookPt);
+
+                        // Bottom row (row 1): Nuts Bunny (Preset 2, deep downward mekuri)
+                        app.SelectOutfitPreset(2);
+                        if (previewBodySmr != null)
+                        {
+                            previewBodySmr.BakeMesh(tmpBNb, true);
+                            var v0 = tmpB0.vertices;
+                            var vn = tmpBNb.vertices;
+                            for (int k = 0; k < v0.Length && k < vn.Length; k++)
+                                if (v0[k].y >= 0.68f && v0[k].y <= 0.96f)
+                                {
+                                    float dmm = Vector3.Distance(v0[k], vn[k]) * 1000f;
+                                    if (dmm > maxBodyBreastDiffNbMm) maxBodyBreastDiffNbMm = dmm;
+                                }
+                        }
+                        gpz.ApplyGPZContactsToRenderer();
+                        RenderTileInto(sheetFront, vi, 1, camFront, lookPt);
+                        RenderTileInto(sheetSide, vi, 1, camSide, lookPt);
                     }
-                    Vector3 bMid = 0.5f * (ctrl.breastLeft.position + ctrl.breastRight.position);
-                    Vector3 lookPt = bMid + new Vector3(0f, -0.015f, 0.03f);
-                    Vector3 camFront = lookPt + new Vector3(0.08f, 0.04f, 0.62f);
-                    Vector3 camSide = lookPt + new Vector3(0.46f, 0.03f, 0.42f);
-
-                    // Top row (row 0): MH_Witch (Preset 3, outward shift)
-                    app.SelectOutfitPreset(3);
-                    gpz.ApplyGPZContactsToRenderer();
-                    RenderTileInto(sheetFront, vi, 0, camFront, lookPt);
-                    RenderTileInto(sheetSide, vi, 0, camSide, lookPt);
-
-                    // Bottom row (row 1): Nuts Bunny (Preset 2, downward mekuri)
-                    app.SelectOutfitPreset(2);
-                    gpz.ApplyGPZContactsToRenderer();
-                    RenderTileInto(sheetFront, vi, 1, camFront, lookPt);
-                    RenderTileInto(sheetSide, vi, 1, camSide, lookPt);
+                }
+                finally
+                {
+                    UnityEngine.Object.DestroyImmediate(tmpB0);
+                    UnityEngine.Object.DestroyImmediate(tmpBMh);
+                    UnityEngine.Object.DestroyImmediate(tmpBNb);
                 }
 
                 sheetFront.Apply(false, false);
@@ -2177,9 +2215,10 @@ namespace VRGame.Editor.PipelineTools
                 File.WriteAllBytes(fullSide, sheetSide.EncodeToPNG());
                 long b1 = new FileInfo(fullFront).Length;
                 long b2 = new FileInfo(fullSide).Length;
-                Debug.Log($"KNEELB_SHIFT_MEKURI_PREVIEW_DIAG: front={b1}B side={b2}B minTileLuma={minTileLuma:F1} ok={(minTileLuma > 25f)}");
-                Debug.Log($"RESULT_JSON:{{\"ok\":{(minTileLuma > 25f ? "true" : "false")},\"front\":\"{fullFront.Replace("\\", "\\\\")}\",\"frontBytes\":{b1},\"side\":\"{fullSide.Replace("\\", "\\\\")}\",\"sideBytes\":{b2},\"minTileLuma\":{minTileLuma.ToString("F1", CultureInfo.InvariantCulture)}}}");
-                exitCode = minTileLuma > 25f ? 0 : 1;
+                bool bodyUnchangedOk = maxBodyBreastDiffMhMm < 0.01f && maxBodyBreastDiffNbMm < 0.01f;
+                Debug.Log($"KNEELB_SHIFT_MEKURI_PREVIEW_DIAG: front={b1}B side={b2}B minTileLuma={minTileLuma:F1} bodyBustDiffMh={maxBodyBreastDiffMhMm:F3}mm bodyBustDiffNb={maxBodyBreastDiffNbMm:F3}mm bodyUnchangedOk={bodyUnchangedOk} ok={(minTileLuma > 25f && bodyUnchangedOk)}");
+                Debug.Log($"RESULT_JSON:{{\"ok\":{(minTileLuma > 25f && bodyUnchangedOk ? "true" : "false")},\"front\":\"{fullFront.Replace("\\", "\\\\")}\",\"frontBytes\":{b1},\"side\":\"{fullSide.Replace("\\", "\\\\")}\",\"sideBytes\":{b2},\"minTileLuma\":{minTileLuma.ToString("F1", CultureInfo.InvariantCulture)},\"bodyBustDiffMhMm\":{maxBodyBreastDiffMhMm.ToString("F3", CultureInfo.InvariantCulture)},\"bodyBustDiffNbMm\":{maxBodyBreastDiffNbMm.ToString("F3", CultureInfo.InvariantCulture)}}}");
+                exitCode = (minTileLuma > 25f && bodyUnchangedOk) ? 0 : 1;
             }
             catch (Exception ex)
             {
