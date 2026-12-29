@@ -219,6 +219,7 @@ namespace VRGame.SoftBody
         private Quaternion _restHeadRotLocal = Quaternion.identity;
         private readonly Transform[] _millArmBones = new Transform[MilltinaArmBoneOrder.Length];
         private bool _millBonesCached;
+        private VRGame.UI.MotionTransitionPoseBlender _poseBlender;
 
         private void Awake()
         {
@@ -242,6 +243,7 @@ namespace VRGame.SoftBody
             if (softBody == null) softBody = GetComponentInChildren<SoftBodyBreastController>(true);
             if (handRig == null) handRig = GetComponent<SelfHandBreastRigController>() ?? GetComponentInChildren<SelfHandBreastRigController>(true);
             if (gpz == null) gpz = GetComponentInChildren<GPZOpenXRContactBridge>(true);
+            if (_poseBlender == null) _poseBlender = GetComponent<VRGame.UI.MotionTransitionPoseBlender>() ?? GetComponentInChildren<VRGame.UI.MotionTransitionPoseBlender>(true);
             if (animator != null && animator.isHuman && !_millBonesCached)
             {
                 _spineT = animator.GetBoneTransform(HumanBodyBones.Spine);
@@ -540,6 +542,11 @@ namespace VRGame.SoftBody
 
             Vector3 baseOrigW = transform.position;
             Quaternion baseRotW = transform.rotation;
+            if (_poseBlender != null && _poseBlender.TryGetCleanDestinationMillRootWorld(out Vector3 cleanPosW, out Quaternion cleanRotW))
+            {
+                baseOrigW = cleanPosW;
+                baseRotW = cleanRotW;
+            }
 
             // 0) Apply variant-specific Milltina lumbar/thoracic flexion + exact wrapped arm/finger keyframes
             if (Mathf.Abs(cal.deltaLumbarFlexDeg) > 1e-3f || Mathf.Abs(cal.deltaThoracicFlexDeg) > 1e-3f)

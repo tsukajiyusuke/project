@@ -280,6 +280,137 @@ namespace VRGame.SoftBody
         private float _extHeightMapShadeDepthM = 0.032f;
         private bool _extHeightMapOverrideHands;
 
+        // Motion-transition HeightMap crossfade/sink override (managed strictly by MotionTransitionPoseBlender
+        // when blending between two DIFFERENT HeightMap assets, e.g. Lap Seiza M1..M7 <-> ForearmLegGrab M8).
+        private bool _hmTransitionOverrideActive;
+        private PartnerHeightMapAsset _hmTransitionAsset;
+        private Matrix4x4 _hmTransitionW2L = Matrix4x4.identity;
+        private Matrix4x4 _hmTransitionL2W = Matrix4x4.identity;
+        private int _hmTransitionF0;
+        private int _hmTransitionF1;
+        private float _hmTransitionFrac;
+        private float _hmTransitionSoftM = 0.002f;
+        private float _hmTransitionMaxSpreadM = 0.012f;
+        private float _hmTransitionSpreadGain = 0.28f;
+        private float _hmTransitionNormalBlend = 0.65f;
+        private float _hmTransitionShadeDepthM = 0.032f;
+        private float _hmTransitionVerticalSinkM;
+
+        public float ExternalHeightMapShadeDepthMeters => _extHeightMapShadeDepthM;
+
+        public void SetHeightMapTransitionSink(float verticalSinkMeters)
+        {
+            _hmTransitionOverrideActive = false;
+            _hmTransitionAsset = null;
+            _hmTransitionVerticalSinkM = Mathf.Max(0f, verticalSinkMeters);
+        }
+
+        public void SetHeightMapTransitionSnapshotOverride(
+            PartnerHeightMapAsset asset,
+            Matrix4x4 worldToLocal,
+            Matrix4x4 localToWorld,
+            int frame0,
+            int frame1,
+            float frameFrac,
+            float softnessMeters,
+            float maxSpreadMeters,
+            float spreadGain,
+            float normalBlend,
+            float shadeDepthMeters,
+            float verticalSinkMeters)
+        {
+            _hmTransitionOverrideActive = true;
+            _hmTransitionAsset = (asset != null && asset.IsValid) ? asset : null;
+            _hmTransitionW2L = worldToLocal;
+            _hmTransitionL2W = localToWorld;
+            _hmTransitionF0 = frame0;
+            _hmTransitionF1 = frame1;
+            _hmTransitionFrac = Mathf.Clamp01(frameFrac);
+            _hmTransitionSoftM = Mathf.Clamp(softnessMeters, 0.001f, 0.020f);
+            _hmTransitionMaxSpreadM = Mathf.Clamp(maxSpreadMeters, 0.0f, 0.025f);
+            _hmTransitionSpreadGain = Mathf.Clamp(spreadGain, 0.0f, 0.60f);
+            _hmTransitionNormalBlend = Mathf.Clamp01(normalBlend);
+            _hmTransitionShadeDepthM = Mathf.Clamp(shadeDepthMeters, 0.008f, 0.080f);
+            _hmTransitionVerticalSinkM = Mathf.Max(0f, verticalSinkMeters);
+        }
+
+        public void ClearHeightMapTransitionOverride()
+        {
+            _hmTransitionOverrideActive = false;
+            _hmTransitionAsset = null;
+            _hmTransitionVerticalSinkM = 0f;
+        }
+
+        private bool ResolveEffectiveHeightMap(
+            out PartnerHeightMapAsset asset,
+            out Matrix4x4 worldToLocal,
+            out Matrix4x4 localToWorld,
+            out int frame0,
+            out int frame1,
+            out float frameFrac,
+            out float softnessMeters,
+            out float maxSpreadMeters,
+            out float spreadGain,
+            out float normalBlend,
+            out float shadeDepthMeters)
+        {
+            float sinkM = _hmTransitionVerticalSinkM;
+            if (_hmTransitionOverrideActive)
+            {
+                asset = _hmTransitionAsset;
+                worldToLocal = _hmTransitionW2L;
+                localToWorld = _hmTransitionL2W;
+                frame0 = _hmTransitionF0;
+                frame1 = _hmTransitionF1;
+                frameFrac = _hmTransitionFrac;
+                softnessMeters = _hmTransitionSoftM;
+                maxSpreadMeters = _hmTransitionMaxSpreadM;
+                spreadGain = _hmTransitionSpreadGain;
+                normalBlend = _hmTransitionNormalBlend;
+                shadeDepthMeters = _hmTransitionShadeDepthM;
+            }
+            else if (externalHeightMapEnabled && _extHeightMapAsset != null && _extHeightMapAsset.IsValid)
+            {
+                asset = _extHeightMapAsset;
+                worldToLocal = _extHeightMapW2L;
+                localToWorld = _extHeightMapL2W;
+                frame0 = _extHeightMapFrame0;
+                frame1 = _extHeightMapFrame1;
+                frameFrac = _extHeightMapFrameFrac;
+                softnessMeters = _extHeightMapSoftnessM;
+                maxSpreadMeters = _extHeightMapMaxSpreadM;
+                spreadGain = _extHeightMapSpreadGain;
+                normalBlend = _extHeightMapNormalBlend;
+                shadeDepthMeters = _extHeightMapShadeDepthM;
+            }
+            else
+            {
+                asset = null;
+                worldToLocal = Matrix4x4.identity;
+                localToWorld = Matrix4x4.identity;
+                frame0 = 0;
+                frame1 = 0;
+                frameFrac = 0f;
+                softnessMeters = 0.002f;
+                maxSpreadMeters = 0f;
+                spreadGain = 0f;
+                normalBlend = 0f;
+                shadeDepthMeters = 0.032f;
+                return false;
+            }
+
+            if (asset == null || !asset.IsValid)
+                return false;
+
+            if (sinkM > 1e-5f)
+            {
+                // Lower HeightMap surface cleanly downward along world Y by sinkM
+                worldToLocal = worldToLocal * Matrix4x4.Translate(new Vector3(0f, +sinkM, 0f));
+                localToWorld = Matrix4x4.Translate(new Vector3(0f, -sinkM, 0f)) * localToWorld;
+            }
+            return true;
+        }
+
         public void SetExternalHeightMapSquish(
             PartnerHeightMapAsset asset,
             Matrix4x4 worldToLocal,
@@ -331,17 +462,10 @@ namespace VRGame.SoftBody
             out float spreadGain,
             out float normalBlend)
         {
-            asset = _extHeightMapAsset;
-            worldToLocal = _extHeightMapW2L;
-            localToWorld = _extHeightMapL2W;
-            frame0 = _extHeightMapFrame0;
-            frame1 = _extHeightMapFrame1;
-            frameFrac = _extHeightMapFrameFrac;
-            softnessMeters = _extHeightMapSoftnessM;
-            maxSpreadMeters = _extHeightMapMaxSpreadM;
-            spreadGain = _extHeightMapSpreadGain;
-            normalBlend = _extHeightMapNormalBlend;
-            return externalHeightMapEnabled && _extHeightMapAsset != null && _extHeightMapAsset.IsValid;
+            return ResolveEffectiveHeightMap(
+                out asset, out worldToLocal, out localToWorld,
+                out frame0, out frame1, out frameFrac,
+                out softnessMeters, out maxSpreadMeters, out spreadGain, out normalBlend, out _);
         }
 
         /// <summary>
@@ -1853,14 +1977,25 @@ namespace VRGame.SoftBody
                 _mpb.SetVector(IdBodyCapSpread, Vector4.zero);
             }
 
-            if (externalHeightMapEnabled && _extHeightMapAsset != null && _extHeightMapAsset.IsValid)
+            if (ResolveEffectiveHeightMap(
+                out PartnerHeightMapAsset effHmAsset,
+                out Matrix4x4 effHmW2L,
+                out Matrix4x4 effHmL2W,
+                out int effHmF0,
+                out int effHmF1,
+                out float effHmFrac,
+                out float effHmSoftM,
+                out float effHmMaxSpreadM,
+                out float effHmSpreadGain,
+                out float effHmNormalBlend,
+                out float effHmShadeDepthM))
             {
-                Texture2D hTex = _extHeightMapAsset.heightMapTexture;
-                Vector4 hb = _extHeightMapAsset.boundsXZ;
-                Vector4 hmParams = new Vector4(1f, _extHeightMapSoftnessM, _extHeightMapMaxSpreadM, _extHeightMapSpreadGain);
+                Texture2D hTex = effHmAsset.heightMapTexture;
+                Vector4 hb = effHmAsset.boundsXZ;
+                Vector4 hmParams = new Vector4(1f, effHmSoftM, effHmMaxSpreadM, effHmSpreadGain);
                 Vector4 hmBounds = new Vector4(hb.x, hb.y, 1f / Mathf.Max(hb.z, 1e-4f), 1f / Mathf.Max(hb.w, 1e-4f));
-                Vector4 hmTile = new Vector4(_extHeightMapAsset.gridCols, _extHeightMapAsset.gridRows, _extHeightMapFrame0, _extHeightMapFrame1);
-                Vector4 hmTile2 = new Vector4(_extHeightMapFrameFrac, 1f / Mathf.Max(hTex.width, 1), 1f / Mathf.Max(hTex.height, 1), 0f);
+                Vector4 hmTile = new Vector4(effHmAsset.gridCols, effHmAsset.gridRows, effHmF0, effHmF1);
+                Vector4 hmTile2 = new Vector4(effHmFrac, 1f / Mathf.Max(hTex.width, 1), 1f / Mathf.Max(hTex.height, 1), 0f);
 
                 bool anyOutfitTopActive = false;
                 for (int oi = 0; oi < _outfitHeightMapSmrs.Count; oi++)
@@ -1877,17 +2012,17 @@ namespace VRGame.SoftBody
                 //   - Cloth conforms to partner surface +0.5mm (0mm partner penetration)
                 //   - Skin conforms to partner surface +3.2mm (2.7mm cleanly inside cloth: 0mm poke-through & 0mm gap!)
                 // When naked / Default outfit, skin stays at exact 0.0mm (100% bit-identical to baseline).
-                Matrix4x4 bodyW2L = _extHeightMapW2L;
-                Matrix4x4 bodyL2W = _extHeightMapL2W;
+                Matrix4x4 bodyW2L = effHmW2L;
+                Matrix4x4 bodyL2W = effHmL2W;
                 if (anyOutfitTopActive)
                 {
                     const float bodyLayerOffsetM = 0.0032f;
                     const float clothLayerOffsetM = 0.0005f;
-                    bodyW2L = Matrix4x4.Translate(new Vector3(0f, -bodyLayerOffsetM, 0f)) * _extHeightMapW2L;
-                    bodyL2W = _extHeightMapL2W * Matrix4x4.Translate(new Vector3(0f, +bodyLayerOffsetM, 0f));
+                    bodyW2L = Matrix4x4.Translate(new Vector3(0f, -bodyLayerOffsetM, 0f)) * effHmW2L;
+                    bodyL2W = effHmL2W * Matrix4x4.Translate(new Vector3(0f, +bodyLayerOffsetM, 0f));
 
-                    Matrix4x4 clothW2L = Matrix4x4.Translate(new Vector3(0f, -clothLayerOffsetM, 0f)) * _extHeightMapW2L;
-                    Matrix4x4 clothL2W = _extHeightMapL2W * Matrix4x4.Translate(new Vector3(0f, +clothLayerOffsetM, 0f));
+                    Matrix4x4 clothW2L = Matrix4x4.Translate(new Vector3(0f, -clothLayerOffsetM, 0f)) * effHmW2L;
+                    Matrix4x4 clothL2W = effHmL2W * Matrix4x4.Translate(new Vector3(0f, +clothLayerOffsetM, 0f));
 
                     if (_outfitMpb == null) _outfitMpb = new MaterialPropertyBlock();
                     _outfitMpb.Clear();
@@ -1902,7 +2037,7 @@ namespace VRGame.SoftBody
                     _outfitMpb.SetTexture(IdHeightMapTex, hTex);
                     _outfitMpb.SetVector(IdHeightMapParams, hmParams);
                     // Zero shade depth on cloth (y = 0) so white/black outfit materials never receive dark skin shadow tint
-                    _outfitMpb.SetVector(IdHeightMapParams2, new Vector4(_extHeightMapNormalBlend, 0f, breastMidWorld.x, 0f));
+                    _outfitMpb.SetVector(IdHeightMapParams2, new Vector4(effHmNormalBlend, 0f, breastMidWorld.x, 0f));
                     _outfitMpb.SetVector(IdHeightMapBounds, hmBounds);
                     _outfitMpb.SetVector(IdHeightMapTile, hmTile);
                     _outfitMpb.SetVector(IdHeightMapTile2, hmTile2);
@@ -1924,7 +2059,7 @@ namespace VRGame.SoftBody
 
                 _mpb.SetTexture(IdHeightMapTex, hTex);
                 _mpb.SetVector(IdHeightMapParams, hmParams);
-                _mpb.SetVector(IdHeightMapParams2, new Vector4(_extHeightMapNormalBlend, _extHeightMapShadeDepthM, breastMidWorld.x, 0f));
+                _mpb.SetVector(IdHeightMapParams2, new Vector4(effHmNormalBlend, effHmShadeDepthM, breastMidWorld.x, 0f));
                 _mpb.SetVector(IdHeightMapBounds, hmBounds);
                 _mpb.SetVector(IdHeightMapTile, hmTile);
                 _mpb.SetVector(IdHeightMapTile2, hmTile2);

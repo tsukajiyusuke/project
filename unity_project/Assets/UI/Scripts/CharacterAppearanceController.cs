@@ -153,6 +153,8 @@ namespace VRGame.UI
 
         [Header("Transition Behavior")]
         [SerializeField] private bool useBlackoutOnVariantSwitch = true;
+        [SerializeField] private bool prewarmAppearanceOnPlayStart = true;
+        [SerializeField] private ShaderVariantCollection appearanceShaderVariants;
         [SerializeField] private float chipMaxRowWidthPx = 496f;
         [SerializeField] private float chipRowSpacingPx = 8f;
 
@@ -247,6 +249,11 @@ namespace VRGame.UI
         public ColorEditTarget ActiveColorTarget { get; private set; } = ColorEditTarget.Hair;
         public bool IsVariantBlackoutPending => _pendingBlackoutVariantIndex >= 0;
         public bool IsHairColorDefault { get; private set; } = true;
+        private bool _hasPrewarmedAssets;
+        private readonly Dictionary<Mesh, Dictionary<string, int>> _blendShapeIndexCache = new Dictionary<Mesh, Dictionary<string, int>>(32);
+
+        public bool HasPrewarmedAppearanceAssets => _hasPrewarmedAssets;
+        public ShaderVariantCollection AppearanceShaderVariants => appearanceShaderVariants;
         public Color CurrentAppliedHairColor { get; private set; } = Color.white;
         public bool IsEyeColorDefault { get; private set; } = true;
         public Color CurrentAppliedEyeColor { get; private set; } = new Color(0.483f, 0.267f, 0.355f, 1f);
@@ -652,6 +659,148 @@ namespace VRGame.UI
                 ApplyEyeHsvInternal(_eyeHue, _eyeSat, _eyeVal, false);
 
             RefreshAllVisuals();
+
+            if (Application.isPlaying && prewarmAppearanceOnPlayStart && !_hasPrewarmedAssets)
+                PrewarmAllAppearanceAssetsAtStartup();
+        }
+
+        /// <summary>
+        /// Pre-compiles all outfit &amp; hair URP/lilToon/lilSSRT/GPZ shader variants and pre-uploads
+        /// inactive outfit/hair meshes &amp; textures to GPU VRAM once on startup so switching outfits
+        /// during gameplay never hitches or displays Unity's cyan async-compilation placeholder shader.
+        /// </summary>
+        public void PrewarmAllAppearanceAssetsAtStartup()
+        {
+            if (_targetCharacterRoot == null) return;
+            _hasPrewarmedAssets = true;
+
+            // 1) Warm up pre-collected ShaderVariantCollection (covers PC mono + OpenXR VR stereo passes)
+            if (appearanceShaderVariants != null && !appearanceShaderVariants.isWarmedUp)
+            {
+#if UNITY_EDITOR
+                bool prevAsyncSvc = UnityEditor.ShaderUtil.allowAsyncCompilation;
+                UnityEditor.ShaderUtil.allowAsyncCompilation = false;
+                try { appearanceShaderVariants.WarmUp(); }
+                finally { UnityEditor.ShaderUtil.allowAsyncCompilation = prevAsyncSvc; }
+#else
+                appearanceShaderVariants.WarmUp();
+#endif
+            }
+
+            // 2) Single offscreen 64x64 URP warmup render across all outfit & hair mesh renderers
+            //    using real scene lighting so exact runtime variants compile & all VRAM textures upload once.
+            Renderer[] allRenderers = _targetCharacterRoot.GetComponentsInChildren<Renderer>(true);
+            var toggledObjects = new List<(GameObject go, bool prevActive)>(64);
+            var toggledSet = new HashSet<GameObject>();
+            var toggledRenderers = new List<(Renderer r, bool prevEnabled)>(16);
+
+            GameObject camGo = null;
+            RenderTexture rt = null;
+            try
+            {
+                Transform rootTr = _targetCharacterRoot.transform;
+                for (int i = 0; i < allRenderers.Length; i++)
+                {
+                    Renderer r = allRenderers[i];
+                    if (r == null) continue;
+                    // Never activate VRMSpringBone containers during warmup
+                    if (r.GetComponent<VRMSpringBone>() != null) continue;
+                    Transform cur = r.transform;
+                    bool blockedBySpring = false;
+                    while (cur != null && cur != rootTr)
+                    {
+                        if (cur.name.StartsWith("SpringBones", StringComparison.OrdinalIgnoreCase) ||
+                            cur.GetComponent<VRMSpringBone>() != null)
+                        {
+                            blockedBySpring = true;
+                            break;
+                        }
+                        cur = cur.parent;
+                    }
+                    if (blockedBySpring) continue;
+
+                    cur = r.transform;
+                    while (cur != null && cur != rootTr)
+                    {
+                        GameObject g = cur.gameObject;
+                        if (!g.activeSelf && toggledSet.Add(g))
+                        {
+                            toggledObjects.Add((g, false));
+                            g.SetActive(true);
+                        }
+                        cur = cur.parent;
+                    }
+                    if (!r.enabled)
+                    {
+                        toggledRenderers.Add((r, false));
+                        r.enabled = true;
+                    }
+                }
+
+                rt = new RenderTexture(64, 64, 16, RenderTextureFormat.ARGB32)
+                {
+                    name = "AppearancePrewarmRT",
+                    hideFlags = HideFlags.DontSave
+                };
+                rt.Create();
+
+                camGo = new GameObject("AppearancePrewarmCamera_Temp") { hideFlags = HideFlags.DontSave };
+                Camera mainCam = Camera.main;
+                Camera warmupCam = camGo.AddComponent<Camera>();
+                warmupCam.enabled = false;
+                warmupCam.targetTexture = rt;
+                warmupCam.stereoTargetEye = StereoTargetEyeMask.None;
+                warmupCam.nearClipPlane = 0.05f;
+                warmupCam.farClipPlane = 12f;
+                warmupCam.fieldOfView = 70f;
+                if (mainCam != null)
+                {
+                    warmupCam.cullingMask = mainCam.cullingMask;
+                    warmupCam.allowHDR = mainCam.allowHDR;
+                    warmupCam.allowMSAA = mainCam.allowMSAA;
+                }
+                Vector3 charOrigin = rootTr.position;
+                Vector3 charFwd = rootTr.forward.sqrMagnitude > 1e-4f ? rootTr.forward.normalized : Vector3.forward;
+                warmupCam.transform.position = charOrigin + charFwd * 1.65f + Vector3.up * 0.90f;
+                warmupCam.transform.LookAt(charOrigin + Vector3.up * 0.85f);
+
+#if UNITY_EDITOR
+                bool prevAsync = UnityEditor.ShaderUtil.allowAsyncCompilation;
+                UnityEditor.ShaderUtil.allowAsyncCompilation = false;
+                try { warmupCam.Render(); }
+                finally { UnityEditor.ShaderUtil.allowAsyncCompilation = prevAsync; }
+#else
+                warmupCam.Render();
+#endif
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[CharacterAppearanceController] Appearance prewarm warning: {ex.Message}");
+            }
+            finally
+            {
+                for (int i = toggledRenderers.Count - 1; i >= 0; i--)
+                {
+                    if (toggledRenderers[i].r != null)
+                        toggledRenderers[i].r.enabled = toggledRenderers[i].prevEnabled;
+                }
+                for (int i = toggledObjects.Count - 1; i >= 0; i--)
+                {
+                    if (toggledObjects[i].go != null)
+                        toggledObjects[i].go.SetActive(toggledObjects[i].prevActive);
+                }
+                if (camGo != null)
+                {
+                    if (Application.isPlaying) Destroy(camGo);
+                    else DestroyImmediate(camGo);
+                }
+                if (rt != null)
+                {
+                    rt.Release();
+                    if (Application.isPlaying) Destroy(rt);
+                    else DestroyImmediate(rt);
+                }
+            }
         }
 
         private void MapRendererToPartChips(Renderer r)
@@ -2089,11 +2238,22 @@ namespace VRGame.UI
             SyncNutsBunnyTailAndSprings();
         }
 
-        private static void SetNamedBlendShape(SkinnedMeshRenderer smr, string bsName, float weight)
+        private void SetNamedBlendShape(SkinnedMeshRenderer smr, string bsName, float weight)
         {
-            if (smr == null || smr.sharedMesh == null) return;
-            int idx = smr.sharedMesh.GetBlendShapeIndex(bsName);
-            if (idx >= 0)
+            if (smr == null || smr.sharedMesh == null || string.IsNullOrEmpty(bsName)) return;
+            Mesh mesh = smr.sharedMesh;
+            if (!_blendShapeIndexCache.TryGetValue(mesh, out Dictionary<string, int> map))
+            {
+                int count = mesh.blendShapeCount;
+                map = new Dictionary<string, int>(count, StringComparer.Ordinal);
+                for (int i = 0; i < count; i++)
+                {
+                    string n = mesh.GetBlendShapeName(i);
+                    if (!map.ContainsKey(n)) map[n] = i;
+                }
+                _blendShapeIndexCache[mesh] = map;
+            }
+            if (map.TryGetValue(bsName, out int idx) && idx >= 0)
                 smr.SetBlendShapeWeight(idx, weight);
         }
 
@@ -3164,6 +3324,11 @@ namespace VRGame.UI
                 defaultEyeSat = Mathf.Clamp01(defaultEyeHsv.y);
                 defaultEyeVal = Mathf.Clamp01(defaultEyeHsv.z);
             }
+        }
+
+        public void EditorBindShaderVariantCollection(ShaderVariantCollection svc)
+        {
+            appearanceShaderVariants = svc;
         }
 #endif
     }

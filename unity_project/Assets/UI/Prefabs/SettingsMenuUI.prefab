@@ -21768,6 +21768,7 @@ MonoBehaviour:
   autoBindTargetInScene: 1
   sameSceneMotionBlendSec: 1
   useBlackoutOnSceneSwitch: 1
+  useBlackoutOnKneelBMotionSwitch: 1
   postureModeParam: PostureMode
   motionIndexParam: MotionIndex
   motionSpeedParam: MotionSpeed
@@ -22589,6 +22590,8 @@ MonoBehaviour:
   defaultEyeSat: 0.5364264
   defaultEyeVal: 0.48779973
   useBlackoutOnVariantSwitch: 1
+  prewarmAppearanceOnPlayStart: 1
+  appearanceShaderVariants: {fileID: 20000000, guid: 366c8c1d9a5701346a4f2c67243e926c, type: 2}
   chipMaxRowWidthPx: 496
   chipRowSpacingPx: 8
   slotActiveBg: {r: 0.185, g: 0.168, b: 0.125, a: 1}
