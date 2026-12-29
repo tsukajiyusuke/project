@@ -790,7 +790,7 @@ namespace VRGame.Editor.PipelineTools
                             float penMm = -bestSd * 1000f;
                             if (penMm > maxExtPenMm) maxExtPenMm = penMm;
                         }
-                        if (inUnderBust)
+                        if (inUnderBust && bestSd > 0f)
                         {
                             gapSum += distMm;
                             gapCnt++;
