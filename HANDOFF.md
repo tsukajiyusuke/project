@@ -1,50 +1,58 @@
-# HANDOFF（Milltina 4衣装 3体型統合・耳/尻尾の衣装限定化・四つん這い GPZ 同期・膝立ちBロック完了）
+# HANDOFF（衣装ロード/膝立ちB/膝上品質修正・2026-12-30 日次レビュー全件解消 `dev` 統合完了）
 
 ## 1. 現在の目標と完了したこと
-- **現在の目標**: `assets_raw/clothes_unitypackage/` の衣装群を Milltina 3体型（`Cow0` / `Cow100` / `PlusXL`）へ対応・統合し、全シーン（膝立ち・膝立ちB・膝上・四つん這い・仰向け）で破綻・貫通・隙間のない着せ替え体験を完成させること。
-- **完了したこと（すべて `dev` ブランチ `80bfaf4` へマージ＆プッシュ済み、`assets_raw/clothes_unitypackage/` の既存4衣装すべて完了）**:
-  - **Preset 1「ルナベル（Lunabelle）」＆ Preset 2「ナッツバニー（Nuts Bunny）」3体型対応・統合**（`551b891`）:
-    - 3体型（`Fit_Cow0` / `Fit_Cow100` / `Fit_PlusXL`）フィット、重心座標ウェイト転写（実ランタイム `SoftBodyBreastController` 重力垂れ・上下バウンス貫通ゼロ）、四つん這い `128×128` 実メッシュハイトマップ（`AllFoursHeightMap_v0..v2.asset`）＋衣装 GPU 同期（`GPZ_HeightMapSquish` 二重オフセット）、膝立ち B（`Scene_Kneel_NSeries`）全衣装トップス強制 OFF＆ロック完了。
-  - **Preset 3「ウィッチ（MH_Witch）」3体型対応・統合**（`0bec0e3`）:
-    - 7メッシュ・4マテリアル・10ボーン系統・2 `VRMSpringBone` を `Milltina_Base.prefab` へグラフト。`MhWitch_Bikini` を `GPZ_lilSSRT` 化＆`_outfitHeightMapSmrs` 登録、フラットシューズ（`H_Shoes`）の `Foot_heel=0` ゲート対応、双方向バスト頂点クリアランス導入。全診断 PASS・Discord プレビュー承認済み。
-  - **耳・尻尾の該当衣装限定化**（`bde6f09`）:
-    - ミルティナ標準の耳・角・尻尾（`ear_human` / `ear_cow` / `ear_elf` / `horn_small` / `horn_big` / `cowtail`）のみ全衣装共通の永続特徴とし、衣装固有の耳・尻尾（Lunabelle の `ear_cat`/`cattail`、Nuts Bunny の `bunny_ear`/`bunny_tail`、Lilia Mare の `fox_ear`/`fox_tail`）は該当衣装着用時のみ選択可能に限定。他衣装へ切替時は自動解除し、直前のデフォルト耳・牛尻尾を自動復元。
-  - **Preset 4「リリアマーレ（Lilia Mare）」3体型対応・統合**（`80bfaf4`）:
-    - Ivory/Gold/Pearl/Sky Blue Glass/Gem 10 構成の 20メッシュ・25カスタムボーン系統・6 `VRMSpringBone`・11マテリアルを `Milltina_Base.prefab` へグラフト。`LiliaMare_Bikini_Top` を `GPZ_lilSSRT` 化＆`_outfitHeightMapSmrs` 登録、`Foot_heel=100`/`Panty_squeeze=100`・衣装限定「狐耳」「狐尻尾」・`SupineSpringBoneFloorGuard`・TMP グリフ（`リリアマーレ狐`）統合。全5衣装・AllFours `12/12`・Kneel B 診断すべて 100% PASS・Discord プレビュー承認済み。
+- **現在の目標**: Milltina 3体型（`Cow0` / `Cow100` / `PlusXL`）×全5衣装・全8髪型・全5シーン（21モーション）と外部機器連携（MFP / Intiface Central）を、PlayMode / VR 実機ともにヒッチ・破綻・貫通・制御漏れゼロで安定稼働させること。
+- **完了したこと（すべて `dev` ブランチ `c923729` へマージ＆プッシュ済み）**:
+  - **膝立ち B（`Scene_Kneel_NSeries`）トップス例外＆暗転モーション切替**（`68d6849`, `875b791`）:
+    - Preset 2（ナッツバニー）と Preset 3（MH_Witch）を膝立ち B でもトップス選択可とし、3体型別 BlendShape を適用（ナッツバニー＝乳頭先端から下 3.0cm のめくり `KneelB_Mekuri_*`、MH_Witch＝胸は動かさず衣装のみ胸外側付け根へシフト `KneelB_Shift_*`＋`Nipple_ON=0`）。
+    - 膝立ち B の手動／自動モーション切替を `SceneTransitionFader` 暗転カーテン裏で実行し、移行動作の露出を解消。
+  - **衣装初回選択ロードヒッチ＆水色未コンパイル表示解消（RTX 50 系 TDR 安全）**（`8db52a4`, `7b44c2c`, `7d24bdb`）:
+    - 起動後に `16x16` Depth16・no-MSAA・1ステップ/フレーム分散プリウォーム（`PrewarmAppearanceAssetsProgressiveCoroutine`: MainCam 用 + `LilSSRTBounceCameraRig` 用 + 非アクティブ衣装 SMR + `VRMSpringBone.Setup` + `WarmUpProgressively(1)`）＋BlendShape 索引キャッシュを導入。リリアマーレ含む全衣装で初回切替 `selectMs <= 2.3ms` / `mainCamMs <= 4.4ms` / `cyanPx = 0`・`compiling = False` を達成。
+  - **膝上（`Scene_Lap`）品質修正一式**（`8db52a4`, `7d24bdb`, `148f240`）:
+    - Lap M1..M7 ⇄ M8（`PZ1_Seiza_008`）遷移時の胸下部潰れ破綻を、異種 `GPZ_HeightMapSquish` 間のシンク補間とクリーン遷移先ルート参照で解消（`worstTransCollapsed=0`, `worstSteadyRootZMm=0.00mm`）。
+    - リリアマーレ着用時の膝上 M1..M7 `LiliaMare_Shawl`（ケープ）パートナー貫通を `0.0mm` 化＋`E#3.Jacket_Root` ベッド貫通ガード（ボレロ袖口はユーザー指示により未干渉の元状態へ復元済み）。
+    - `PlusXL`（体型3）Lap M3（UI表示の膝上モーション3）の Milltina 手位置を Lap M4 と完全整合。
+    - 全3体型で Lap M4（`PZ1_Seiza_004`）の見た目上下可動域の下側 30% をトリミング（`SoftBodyBreastController.SetExternalSelfGrabBottomTrim(0.30f, 0.0012f)`、下死点切返し位置引き上げ／MFP・Intiface 外部機器の `FunscriptPack` レンジは完全無変更）。
+  - **2026-12-30 日次コードレビュー指摘 `#1`〜`#8` 全件解消**（`6835df6`, `reviews/daily_review.txt` `STATUS: RESOLVED`）:
+    - `#1`: 膝立ち B 滞在中の Tab 3 セーブでロック中の衣装 `tops` を退避済みユーザー設定（`_savedTopsActiveBeforeSceneLock`）で保存。
+    - `#2`: `IntifaceButtplugClient` に最優先 `RequestStopAllDevices()`・`StopClient()` 切断前ベストエフォート停止・`wsSendLock` 直列化・リニアデバイス検出後 4.0s 猶予での自動 BLE `StopScanning`（0台時のみ再開）を実装し、`MfpAnimationBridge` の停止・MFP 優先切替・`OnDisable` で確実停止。
+    - `#3`: `MfpTCodeUdpReceiver` 既定バインドを `"127.0.0.1"`（ループバック）へ統一し、UDP/WS 両 `OnEnable()` へ `Application.isPlaying` ガードを追加。
+    - `#4`〜`#8`: `.gitignore` に `Assets/_Recovery/` 除外追加＋残存削除、4衣装プレビュー撮影・2種診断バッチの `finally` リソース保護、`EncryptedFunscriptPackEditorWindow.cs` を `Assets/Editor/PipelineTools/` へ `git mv`（`.meta` GUID 維持）＋全8髪型×10チップ未装備ホワイトリスト化、プリウォーム中断時の `_prewarmTempBounceRt` 確実解放。
 
 ## 2. 変更・作成した主なファイルとパス
-- **衣装アセット・プレハブ・データ**:
-  - `unity_project/Assets/GameCharacters/Milltina/Outfits/{Lunabelle,NutsBunny,MhWitch,LiliaMare}/`（各 `*_Fitted_v01.fbx`, `Materials/*.mat`, `Textures/*`）
-  - `unity_project/Assets/GameCharacters/Milltina/Data/AllFoursHeightMap_v{0,1,2}.asset`
-  - `unity_project/Assets/GameCharacters/Milltina/Milltina_Base.prefab`
+- **アピアランス・UI・プリウォーム**:
+  - `unity_project/Assets/UI/Scripts/{CharacterAppearanceController,SettingsMenuController,AdvancedSettingsController,MotionTransitionPoseBlender}.cs`
+  - `unity_project/Assets/UI/Settings/MilltinaAppearanceShaderVariants.shadervariants`
   - `unity_project/Assets/UI/Prefabs/SettingsMenuUI.prefab`
-  - `unity_project/Assets/UI/Fonts/NotoSansJP-{Medium,Bold} SDF.asset`
-- **ランタイムスクリプト・シェーダー**:
-  - `unity_project/Assets/UI/Scripts/{CharacterAppearanceController,SettingsMenuController}.cs`
-  - `unity_project/Assets/GameCharacters/Common/SoftBody/{AllFoursUpperBodyPostureController,GPZOpenXRContactBridge,SoftBodyBreastController,SupineSpringBoneFloorGuard}.cs`
-  - `unity_project/Assets/Shaders/GPZ_lilSSRT/Shaders/{lts_trans_o,ltspass_transparent}.lilcontainer`
-- **エディタ検証・構築ツール & 索引**:
-  - `unity_project/Assets/Editor/PipelineTools/SettingsUiSetupTool.{cs,Outfits.cs,NutsBunny.cs,MhWitch.cs,LiliaMare.cs,CharacterTab.cs,PlayableScene.cs}`
-  - `unity_project/Assets/Editor/PipelineTools/SupinePartnerPlacementTool.AllFoursRuntime.cs`
-  - `references/cli_tools.md`
+- **膝上・SoftBody・GPZ・SpringBone**:
+  - `unity_project/Assets/GameCharacters/Common/SoftBody/{SoftBodyBreastController,GPZOpenXRContactBridge,SeizaSupinePartnerController,ForearmLegGrabPartnerController,VrmSpringBoneLateDriver,SelfHandBreastStateBehaviour}.cs`
+- **MFP / Intiface 外部機器連携**:
+  - `unity_project/Assets/Scripts/MfpBridge/{IntifaceButtplugClient,MfpAnimationBridge,MfpTCodeUdpReceiver,MfpOfsWebSocketServer}.cs`
+- **衣装アセット・Blender 加工スクリプト（既存4衣装統合済み）**:
+  - `unity_project/Assets/GameCharacters/Milltina/Outfits/{Lunabelle,NutsBunny,MhWitch,LiliaMare}/`, `Milltina_Base.prefab`
+  - `work_blender/scripts/bake_kneelb_outfit_shapes.py`
+- **エディタ検証ツール・設定・索引**:
+  - `unity_project/Assets/Editor/PipelineTools/{SettingsUiSetupTool.PlayableScene,SettingsUiSetupTool.Outfits,SettingsUiSetupTool.NutsBunny,SettingsUiSetupTool.MhWitch,SettingsUiSetupTool.LiliaMare,MfpBridgeVerificationTool,EncryptedFunscriptPackEditorWindow}.cs`
+  - `references/cli_tools.md`, `.gitignore`
 
 ## 3. 決定したルールや前提条件（`AGENTS.md` に無い今回の作業固有のもの）
-- **プレビュー送信先（クレジット節約）**: プレビュー画像は **Discord のみ**（`scripts/notify_mobile.py --file ...`）へ送信し、チャット本文へ Markdown 画像を埋め込まない。
-- **衣装プリセット枠・体型順・パーツ規約**:
-  - 衣装枠は現在 `0=デフォルト`, `1=ルナベル`, `2=ナッツバニー`, `3=ウィッチ`, `4=リリアマーレ`（空き枠 `5..7`）。体型順は `0=Cow0`, `1=Cow100`, `2=PlusXL`。
-  - 全衣装共通の永続特徴は標準の耳（`ear_human/cow/elf`）・角（`horn_small/big`）・牛尻尾（`cowtail`）のみ。衣装固有の耳・尻尾は `CharacterAppearanceController.IsOutfitPartAvailableById` で所有プリセットのみ許可し、離脱時は直前のデフォルト耳・牛尻尾を自動復元する。
-  - トップスは必ず `partId = "tops"` へ紐付ける（`Scene_Kneel_NSeries` 自動強制 OFF＆ロック対象）。ヒール無し靴は `Foot_heel` ゲート（例：`ActiveOutfitPresetIndex != 3`）で制御する。
-- **3体型衣装フィット＆物理同期・診断の標準構成**:
-  - 衣装 FBX には `Fit_Cow0` / `Fit_Cow100` / `Fit_PlusXL` の 3 BlendShape をベイクし、`Milltina_body` エクステリアからの重心座標ウェイト転写（左右対称・4ボーン正規化、深部アンダーバスト折り込みポケットのみ `Chest` 固定）＋双方向バスト頂点クリアランスを適用してから逆スキニング行列でベイクする。
-  - 胸カバー衣装マテリアルは `Hidden/GPZ_lilSSRT/OpaqueOutline`（RTAO ON）または `Hidden/GPZ_lilSSRT/TransparentOutline`（RTAO OFF、RTX 50 系安全ガード）を使用し、全 `_GPZ_*Enable` / `_GPZ_OccEnable` / `_GPZ_AOEnable` / `_GPZ_CSEnable` を `0` 固定にしたうえで `GPZOpenXRContactBridge._outfitHeightMapSmrs` に登録する（四つん這い二重オフセット同期：衣装 `+0.5mm` / 肌 `+3.2mm`）。
-  - 貫通計測で背面肋骨を除外する際は必ず `triBrW < 0.05 && n.z > 0.25` に限定し、実体のバスト側面外壁を誤カリングしないこと。
-- **UI プレハブ・TMP フォント再ビルド時の注意**:
-  - `SettingsUiSetupTool.BuildSettingsUiAssetsAndPrefabBatch` は `SettingsUiSceneCatalog.asset` の `animatorStateName`/`clipDurationSec` を初期化するため、実行後は必ず `git checkout -- unity_project/Assets/UI/Config/SettingsUiSceneCatalog.asset` で戻すこと。
-  - 新文字種を `PreloadCharacters` に追加して TMP SDF を再生成した直後は、`NotoSansJP-{Medium,Bold} SDF.asset` を `clean_unity_noise.ps1` で戻さず必ずコミットに含めること。
+- **プレビュー送信先**: プレビュー画像・動画は **Discord のみ**（`scripts/notify_mobile.py`）へ送信し、チャット本文へ Markdown 画像を埋め込まない。
+- **衣装・髪型プリセット仕様**:
+  - 衣装枠: `0=デフォルト`, `1=ルナベル`, `2=ナッツバニー`, `3=ウィッチ`, `4=リリアマーレ`（空き `5..7`）。体型順: `0=Cow0`, `1=Cow100`, `2=PlusXL`。
+  - 全衣装共通の永続特徴は標準耳（`ear_human/cow/elf`）・角（`horn_small/big`）・牛尻尾（`cowtail`）のみ。衣装固有耳/尻尾は所有衣装のみ許可。
+  - 膝立ち B（`Scene_Kneel_NSeries`）では Preset `2`/`3` のみ `tops` 選択可（専用めくり／シフト BlendShape 適用）、他衣装は `tops` 強制 OFF・ロック（Tab 3 セーブ時は退避値を保持）。
+  - リリアマーレのボレロ袖口（`E#3_Robe_Frill_Root_L/R` / `LiliaMare_Ribbons`）は破綻防止のため貫通許容・未干渉とする（ケープ `LiliaMare_Shawl` のみ貫通防止ガード適用）。
+- **外部機器連携（MFP / Intiface）仕様**:
+  - Lap M4（`PZ1_Seiza_004`）の下側 30% トリミングは**見た目専用**（`SoftBodyBreastController` のみ）とし、`PZ1_Seiza_004_FunscriptPack.asset` 等の外部機器レンジはフルレンジ維持で非変更とする。
+  - `IntifaceButtplugClient` の BLE スキャンはリニアデバイス検出後 `4.0s` 猶予で自動 `StopScanning`、接続 0 台時のみ `StartScanning` 再開。`MfpTCodeUdpReceiver` の既定バインドは `"127.0.0.1"`（インスペクタ／API で変更可）。
+- **RTX 50 系 TDR / プリウォーム＆UI 再ビルド注意**:
+  - `GraphicsSettings.m_PreloadedShaders` へ `MilltinaAppearanceShaderVariants` を登録しないこと（Frame 0 同期コンパイルによる WDDM 2 秒 TDR クラッシュを防止するため、必ず `PrewarmAppearanceAssetsProgressiveCoroutine` の 1ステップ/フレーム分散プリウォームのみを使用）。
+  - `SettingsUiSetupTool.BuildSettingsUiAssetsAndPrefabBatch` 実行時は `SettingsUiSceneCatalog.asset` が初期化されるため直後に `git checkout -- unity_project/Assets/UI/Config/SettingsUiSceneCatalog.asset` で戻すこと。
 
 ## 4. 次に実行すべき具体的なタスク
-1. `assets_raw/clothes_unitypackage/` 内の既存 4 衣装（Lunabelle / Nuts Bunny / MH_Witch / Lilia Mare）はすべて `dev` 統合済み。ユーザーからの次の指示（新規衣装追加、実機 VR / PlayMode 最終確認、または別機能・モーション作業）を受けて、`dev` から新規作業ブランチを切って着手する。
-2. 新規衣装を追加する場合は Preset 5 以降として標準パイプライン（① Blender 3体型フィット＆重心座標ウェイト転写 → ② 胸カバー `GPZ_lilSSRT` 化＆`_outfitHeightMapSmrs` 登録 → ③ `tops`・固有耳/尻尾の衣装限定スコープ設定 → ④ 3体型静止＋実 `SoftBody`＋四つん這い＋膝立ちB診断 PASS → ⑤ Discord のみプレビュー確認）で進める。
-3. 回帰確認用ワンライナー（Unity Editor 終了状態で実行、完了後 `.\scripts\clean_unity_noise.ps1`）：
-   - **AllFours 全4衣装×3体型＆膝立ちB**: `.\scripts\unity_batch.ps1 -Method "SupinePartnerPlacementTool.DiagnoseAllFoursOutfitsAndGuardBatch" -Pattern "ALLFOURS_GUARD_DIAG,ALLFOURS_OUTFIT_DIAG,KNEELB_TOPS_LOCK_DIAG,RESULT_JSON"`
-   - **各衣装 3体型＆状態検証**: `SettingsUiSetupTool.Diagnose{Lunabelle,NutsBunny,MhWitch,LiliaMare}ThreeVariantsBatch`
+1. ユーザーから次の依頼（PlayMode / VR 実機確認のフィードバック対応、新規衣装 Preset 5+ 追加、または新モーション・機能開発）を受け取り、`dev` から新規作業ブランチを切って着手する。
+2. 変更時の最短回帰確認コマンド（Unity Editor 終了状態で実行、実行後 `.\scripts\clean_unity_noise.ps1` ＋未変更 `.mat` ノイズ復元）：
+   - **MFP / Intiface 制御**: `.\scripts\unity_batch.ps1 -Method VRGame.Editor.PipelineTools.MfpBridgeVerificationTool.RunLoopbackVerificationBatch -Pattern "INTIFACE_,MFP_,RESULT_JSON:"`
+   - **衣装プリウォーム＆Lap M8**: `.\scripts\unity_batch.ps1 -Method VRGame.Editor.PipelineTools.SettingsUiSetupTool.DiagnoseOutfitLoadAndLapM8Batch -Pattern "OUTFIT_,LAP_M8_,RESULT_JSON:"`
+   - **膝立ち B 暗転・セーブ・RT解放**: `.\scripts\unity_batch.ps1 -Method VRGame.Editor.PipelineTools.SettingsUiSetupTool.DiagnoseKneelBMotionBlackoutBatch -Pattern "KNEEL_B_,REVIEW_FIX_DIAG,RESULT_JSON:"`
+   - **リリアマーレ＆Lap M4 可動域**: `SettingsUiSetupTool.DiagnoseLiliaMareAndPlusXlM5Batch` / `DiagnoseLapM4RangeBatch`
