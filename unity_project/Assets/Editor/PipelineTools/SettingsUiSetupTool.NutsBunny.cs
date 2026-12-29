@@ -630,23 +630,29 @@ namespace VRGame.Editor.PipelineTools
                         float bodyChestMaxZ = MeasureSmrChestFrontMaxZ(standingInst.transform, stBodySmr, 0.72f, 0.96f);
                         float suitChestMaxZ = MeasureSmrChestFrontMaxZ(standingInst.transform, suitSmr, 0.72f, 0.96f);
                         float suitClearMm = (suitChestMaxZ - bodyChestMaxZ) * 1000f;
-                        float clothInsideBodyMm = MeasureClothBreastPenetrationIntoBodyMm(standingInst.transform, stBodySmr, suitSmr);
+                        MeasureNutsBunnyExteriorPenAndUnderBustGap(
+                            standingInst.transform, stBodySmr, suitSmr,
+                            out float clothInsideBodyMm, out float underBustMeanGapMm, out float underBustMaxGapMm);
 
                         bool vOk = fitActiveCount >= 3 && bodyChestMaxZ > 0.10f &&
-                                   suitClearMm >= 1.5f && suitClearMm <= 14.0f &&
-                                   clothInsideBodyMm <= 2.5f;
+                                   suitClearMm >= 1.5f && suitClearMm <= 10.0f &&
+                                   clothInsideBodyMm <= 2.5f &&
+                                   underBustMeanGapMm <= 5.5f && underBustMaxGapMm <= 11.5f;
                         if (vOk) totalFitChecksPassed++;
 
                         Debug.Log(
                             $"NUTSBUNNY_FIT_DIAG: variant={vNames[vi]} fitBsActive={fitActiveCount} " +
-                            $"bodyMaxZ={bodyChestMaxZ:F4} suitMaxZ={suitChestMaxZ:F4} (clear={suitClearMm:+0.00;-0.00}mm, clothMaxPen={clothInsideBodyMm:F2}mm) ok={vOk}");
+                            $"bodyMaxZ={bodyChestMaxZ:F4} suitMaxZ={suitChestMaxZ:F4} (clear={suitClearMm:+0.00;-0.00}mm, " +
+                            $"extPen={clothInsideBodyMm:F2}mm, underBustGapMean={underBustMeanGapMm:F2}mm, max={underBustMaxGapMm:F2}mm) ok={vOk}");
 
                         variantSummaries.Add(
                             $"{{\"variant\":\"{vNames[vi]}\",\"fitBsActive\":{fitActiveCount}," +
                             $"\"bodyMaxZ\":{bodyChestMaxZ.ToString("F4", CultureInfo.InvariantCulture)}," +
                             $"\"suitMaxZ\":{suitChestMaxZ.ToString("F4", CultureInfo.InvariantCulture)}," +
                             $"\"suitClearMm\":{suitClearMm.ToString("F2", CultureInfo.InvariantCulture)}," +
-                            $"\"clothMaxPenMm\":{clothInsideBodyMm.ToString("F2", CultureInfo.InvariantCulture)},\"ok\":{(vOk ? "true" : "false")}}}");
+                            $"\"clothMaxPenMm\":{clothInsideBodyMm.ToString("F2", CultureInfo.InvariantCulture)}," +
+                            $"\"underBustMeanGapMm\":{underBustMeanGapMm.ToString("F2", CultureInfo.InvariantCulture)}," +
+                            $"\"underBustMaxGapMm\":{underBustMaxGapMm.ToString("F2", CultureInfo.InvariantCulture)},\"ok\":{(vOk ? "true" : "false")}}}");
                     }
                 }
                 finally
@@ -693,6 +699,111 @@ namespace VRGame.Editor.PipelineTools
                 Debug.LogError($"NUTSBUNNY_DIAG_ERROR: {ex}");
                 Debug.Log($"RESULT_JSON:{{\"ok\":false,\"error\":\"{EscapeJson(ex.Message)}\"}}");
                 EditorApplication.Exit(1);
+            }
+        }
+
+        /// <summary>
+        /// Measures BOTH (1) exterior bust penetration (excluding Milltina_body's internal hidden ribcage-wall
+        /// triangles behind the breasts and Nuts_Bunny_Body's hidden behind-breast Mekuri pocket at z &lt; 0.095m)
+        /// AND (2) under-bust tuck gap (mean &amp; max distance to body in the lower-chest/under-bust band y in [0.72, 0.83])
+        /// so any forward-floating under-bust shelf is immediately caught numerically!
+        /// </summary>
+        private static void MeasureNutsBunnyExteriorPenAndUnderBustGap(
+            Transform charRoot,
+            SkinnedMeshRenderer bodySmr,
+            SkinnedMeshRenderer suitSmr,
+            out float maxExtPenMm,
+            out float underBustMeanGapMm,
+            out float underBustMaxGapMm)
+        {
+            maxExtPenMm = 999f;
+            underBustMeanGapMm = 999f;
+            underBustMaxGapMm = 999f;
+            if (bodySmr == null || suitSmr == null) return;
+
+            var bodyMesh = new Mesh();
+            var suitMesh = new Mesh();
+            try
+            {
+                bodySmr.forceMatrixRecalculationPerRender = true;
+                suitSmr.forceMatrixRecalculationPerRender = true;
+                bodySmr.BakeMesh(bodyMesh, useScale: true);
+                suitSmr.BakeMesh(suitMesh, useScale: true);
+                Matrix4x4 bToW = Matrix4x4.TRS(bodySmr.transform.position, bodySmr.transform.rotation, Vector3.one);
+                Matrix4x4 cToW = Matrix4x4.TRS(suitSmr.transform.position, suitSmr.transform.rotation, Vector3.one);
+
+                Vector3[] bvRaw = bodyMesh.vertices;
+                var bv = new Vector3[bvRaw.Length];
+                for (int i = 0; i < bvRaw.Length; i++)
+                    bv[i] = charRoot.InverseTransformPoint(bToW.MultiplyPoint3x4(bvRaw[i]));
+
+                var tris = new List<(Vector3 a, Vector3 b, Vector3 c, Vector3 n, Vector3 cent)>(4096);
+                for (int s = 0; s < bodyMesh.subMeshCount; s++)
+                {
+                    int[] idx = bodyMesh.GetTriangles(s);
+                    for (int t = 0; t < idx.Length; t += 3)
+                    {
+                        Vector3 a = bv[idx[t]], b = bv[idx[t + 1]], c = bv[idx[t + 2]];
+                        Vector3 cent = (a + b + c) * (1f / 3f);
+                        if (Mathf.Abs(cent.x) > 0.17f || cent.y < 0.68f || cent.y > 0.98f || cent.z < 0.03f)
+                            continue;
+                        Vector3 n = Vector3.Cross(b - a, c - a);
+                        float len = n.magnitude;
+                        if (len > 1e-8f)
+                            tris.Add((a, b, c, n / len, cent));
+                    }
+                }
+                if (tris.Count == 0) return;
+
+                maxExtPenMm = 0f;
+                double gapSum = 0.0;
+                int gapCnt = 0;
+                underBustMaxGapMm = 0f;
+
+                Vector3[] cv = suitMesh.vertices;
+                for (int i = 0; i < cv.Length; i++)
+                {
+                    Vector3 cp = charRoot.InverseTransformPoint(cToW.MultiplyPoint3x4(cv[i]));
+                    bool inExtBust = Mathf.Abs(cp.x) <= 0.15f && cp.y >= 0.74f && cp.y <= 0.94f && cp.z >= 0.095f;
+                    bool inUnderBust = Mathf.Abs(cp.x) <= 0.12f && cp.y >= 0.72f && cp.y <= 0.83f && cp.z >= 0.06f;
+                    if (!inExtBust && !inUnderBust) continue;
+
+                    float bestD2 = 0.060f * 0.060f;
+                    float bestSd = 1f;
+                    for (int ti = 0; ti < tris.Count; ti++)
+                    {
+                        var tr = tris[ti];
+                        if ((cp - tr.cent).sqrMagnitude > 0.070f * 0.070f) continue;
+                        Vector3 q = ClosestPointOnTriangle(cp, tr.a, tr.b, tr.c);
+                        float d2 = (cp - q).sqrMagnitude;
+                        if (d2 < bestD2)
+                        {
+                            bestD2 = d2;
+                            bestSd = Vector3.Dot(cp - q, tr.n);
+                        }
+                    }
+                    if (bestD2 < 0.059f * 0.059f)
+                    {
+                        float distMm = Mathf.Sqrt(bestD2) * 1000f;
+                        if (inExtBust && bestSd < 0f)
+                        {
+                            float penMm = -bestSd * 1000f;
+                            if (penMm > maxExtPenMm) maxExtPenMm = penMm;
+                        }
+                        if (inUnderBust)
+                        {
+                            gapSum += distMm;
+                            gapCnt++;
+                            if (distMm > underBustMaxGapMm) underBustMaxGapMm = distMm;
+                        }
+                    }
+                }
+                underBustMeanGapMm = gapCnt > 0 ? (float)(gapSum / gapCnt) : 999f;
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(bodyMesh);
+                UnityEngine.Object.DestroyImmediate(suitMesh);
             }
         }
 
