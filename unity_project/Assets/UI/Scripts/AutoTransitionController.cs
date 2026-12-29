@@ -548,6 +548,8 @@ namespace VRGame.UI
                 return;
             if (menuController != null && menuController.IsSequenceControlLocked)
                 return;
+            if (menuController != null && menuController.SceneFader != null && menuController.SceneFader.IsFading)
+                return;
 
             ScenePlaylistState st = GetActiveScenePlaylist();
             if (st == null || st.items.Count == 0)
@@ -653,7 +655,7 @@ namespace VRGame.UI
             {
                 int motionCount = GetActiveSceneMotionCount();
                 int targetSlot = motionCount > 0 ? Mathf.Clamp(item.motionSlotIndex, 0, motionCount - 1) : 0;
-                if (menuController.ActiveMotionSlotIndex != targetSlot)
+                if (menuController.EffectiveMotionSlotIndex != targetSlot)
                     menuController.SelectMotionSlotFromAutoTransition(targetSlot);
             }
 

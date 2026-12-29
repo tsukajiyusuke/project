@@ -33,8 +33,17 @@ namespace VRGame.UI
 
         private Coroutine _activeRoutine;
         private float _currentAlpha;
+#if UNITY_EDITOR
+        public bool EditorStepMode { get; set; }
+        public float EditorStepDt { get; set; } = 1f / 60f;
+        public IEnumerator EditorActiveSequence { get; private set; }
+#endif
 
-        public bool IsFading => _activeRoutine != null;
+        public bool IsFading => _activeRoutine != null
+#if UNITY_EDITOR
+            || EditorActiveSequence != null
+#endif
+            ;
         public float CurrentAlpha => _currentAlpha;
         public bool IsVrCurtainCanvasEnabled => _vrCanvas != null && _vrCanvas.enabled;
         public int VrCurtainRenderQueue => _vrFadeImage != null && _vrFadeImage.material != null ? _vrFadeImage.material.renderQueue : -1;
@@ -69,6 +78,17 @@ namespace VRGame.UI
 
         public void RunBlackoutTransition(Action onMidBlackSwitch, int settleFramesAtBlack = 3, Action onPostSettleAtBlack = null)
         {
+#if UNITY_EDITOR
+            if (!Application.isPlaying && EditorStepMode)
+            {
+                EditorActiveSequence = TransitionCoroutineCore(
+                    onMidBlackSwitch,
+                    Mathf.Max(0, settleFramesAtBlack),
+                    onPostSettleAtBlack,
+                    useUnscaledDeltaTime: false);
+                return;
+            }
+#endif
             if (!Application.isPlaying || !isActiveAndEnabled)
             {
                 onMidBlackSwitch?.Invoke();
@@ -79,10 +99,18 @@ namespace VRGame.UI
             if (_activeRoutine != null)
                 StopCoroutine(_activeRoutine);
 
-            _activeRoutine = StartCoroutine(TransitionCoroutine(onMidBlackSwitch, Mathf.Max(0, settleFramesAtBlack), onPostSettleAtBlack));
+            _activeRoutine = StartCoroutine(TransitionCoroutineCore(
+                onMidBlackSwitch,
+                Mathf.Max(0, settleFramesAtBlack),
+                onPostSettleAtBlack,
+                useUnscaledDeltaTime: true));
         }
 
-        private IEnumerator TransitionCoroutine(Action onMidBlackSwitch, int settleFramesAtBlack, Action onPostSettleAtBlack)
+        private IEnumerator TransitionCoroutineCore(
+            Action onMidBlackSwitch,
+            int settleFramesAtBlack,
+            Action onPostSettleAtBlack,
+            bool useUnscaledDeltaTime)
         {
             EnsureCurtains();
 
@@ -94,7 +122,7 @@ namespace VRGame.UI
                 float elapsed = 0f;
                 while (elapsed < durOut)
                 {
-                    elapsed += Time.unscaledDeltaTime;
+                    elapsed += StepDeltaTime(useUnscaledDeltaTime);
                     float u = Mathf.Clamp01(elapsed / durOut);
                     SetAlpha(Mathf.Lerp(startA, 1f, u * u * (3f - 2f * u)));
                     yield return null;
@@ -117,7 +145,7 @@ namespace VRGame.UI
                 float holdElapsed = 0f;
                 while (holdElapsed < holdBlackSec)
                 {
-                    holdElapsed += Time.unscaledDeltaTime;
+                    holdElapsed += StepDeltaTime(useUnscaledDeltaTime);
                     yield return null;
                 }
 
@@ -126,7 +154,7 @@ namespace VRGame.UI
                 elapsed = 0f;
                 while (elapsed < durIn)
                 {
-                    elapsed += Time.unscaledDeltaTime;
+                    elapsed += StepDeltaTime(useUnscaledDeltaTime);
                     float u = Mathf.Clamp01(elapsed / durIn);
                     SetAlpha(1f - u * u * (3f - 2f * u));
                     yield return null;
@@ -136,7 +164,21 @@ namespace VRGame.UI
             {
                 SetAlpha(0f);
                 _activeRoutine = null;
+#if UNITY_EDITOR
+                EditorActiveSequence = null;
+#endif
             }
+        }
+
+        private float StepDeltaTime(bool useUnscaledDeltaTime)
+        {
+            if (useUnscaledDeltaTime)
+                return Time.unscaledDeltaTime;
+#if UNITY_EDITOR
+            return Mathf.Max(0.001f, EditorStepDt);
+#else
+            return 1f / 60f;
+#endif
         }
 
         public void SetAlpha(float alpha)

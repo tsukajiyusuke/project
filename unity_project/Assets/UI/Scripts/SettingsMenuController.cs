@@ -58,6 +58,7 @@ namespace VRGame.UI
         [Header("Transition Feel")]
         [Range(0.10f, 5.00f)] [SerializeField] private float sameSceneMotionBlendSec = 1.0f;
         [SerializeField] private bool useBlackoutOnSceneSwitch = true;
+        [SerializeField] private bool useBlackoutOnKneelBMotionSwitch = true;
 
         [Header("Animator Parameter Names")]
         [SerializeField] private string postureModeParam = "PostureMode";
@@ -109,6 +110,7 @@ namespace VRGame.UI
         private bool _isApplyingSavedState;
         private bool _isApplyingSequenceBpm;
         private int _pendingBlackoutSceneIndex = -1;
+        private int _pendingBlackoutMotionSlot = -1;
         private bool _isMotionTransitionHoldActive;
         private float _motionTransitionHoldRemainingSec;
         private bool _motionTransitionPhaseSnapped;
@@ -140,6 +142,12 @@ namespace VRGame.UI
         public PartnerEyeViewpointController EyeViewpoint => eyeViewpoint;
         public MotionTransitionPoseBlender MotionPoseBlender => motionPoseBlender;
         public bool UseBlackoutOnSceneSwitch => useBlackoutOnSceneSwitch;
+        public bool UseBlackoutOnKneelBMotionSwitch => useBlackoutOnKneelBMotionSwitch;
+        public bool IsPendingBlackoutMotionSwitch => _pendingBlackoutMotionSlot >= 0;
+        public int EffectiveMotionSlotIndex => _pendingBlackoutMotionSlot >= 0 ? _pendingBlackoutMotionSlot : ActiveMotionSlotIndex;
+#if UNITY_EDITOR
+        public bool EditorForceBlackoutTransitionsForTesting { get; set; }
+#endif
         public bool IsMotionTransitionHoldActive => _isMotionTransitionHoldActive;
         public float SameSceneMotionBlendSec => sameSceneMotionBlendSec;
         public float PendingTargetCyclePhase01 => _pendingTargetCyclePhase01;
@@ -338,6 +346,9 @@ namespace VRGame.UI
             var kneelCtrl = targetAnimator.GetComponent<KneelUprightPartnerController>();
             if (kneelCtrl != null && kneelCtrl.enabled && kneelCtrl.KneelPartnerActive)
                 kneelCtrl.StepPreSoftBody(0f);
+            var kneel02Ctrl = ResolveKneel02Controller();
+            if (kneel02Ctrl != null && kneel02Ctrl.enabled && kneel02Ctrl.Kneel02PartnerActive)
+                kneel02Ctrl.StepPostSoftBody();
             var afCtrl = targetAnimator.GetComponent<AllFoursUpperBodyPostureController>();
             if (afCtrl != null && afCtrl.enabled && afCtrl.allFoursActive)
                 afCtrl.StepAllFoursPosture();
@@ -351,6 +362,7 @@ namespace VRGame.UI
         private void OnDisable()
         {
             _pendingBlackoutSceneIndex = -1;
+            _pendingBlackoutMotionSlot = -1;
             _isMotionTransitionHoldActive = false;
             _motionTransitionHoldRemainingSec = 0f;
             _motionTransitionPhaseSnapped = false;
@@ -622,6 +634,7 @@ namespace VRGame.UI
 
                 // Highlight the pending target scene right away for crisp click feedback,
                 // while keeping ActiveSceneIndex bound to the live scene until mid-black switch.
+                _pendingBlackoutMotionSlot = -1;
                 _pendingBlackoutSceneIndex = targetScene;
                 RefreshSceneSelectionVisuals();
 
@@ -649,6 +662,7 @@ namespace VRGame.UI
             float inheritedCyclePhase01 = 0f)
         {
             _pendingBlackoutSceneIndex = -1;
+            _pendingBlackoutMotionSlot = -1;
             _isMotionTransitionHoldActive = false;
             _motionTransitionHoldRemainingSec = 0f;
             _motionTransitionPhaseSnapped = false;
@@ -714,12 +728,16 @@ namespace VRGame.UI
             return catalog.scenes[idx];
         }
 
+        private static bool IsKneelBScene(SettingsUiSceneCatalog.SceneEntry scene)
+        {
+            return scene != null &&
+                string.Equals(scene.sceneId, "Scene_Kneel_NSeries", StringComparison.Ordinal);
+        }
+
         private void SyncSceneAppearanceRestrictions(SettingsUiSceneCatalog.SceneEntry scene)
         {
             if (characterAppearance == null) return;
-            bool forceTopsOff = scene != null &&
-                string.Equals(scene.sceneId, "Scene_Kneel_NSeries", StringComparison.Ordinal);
-            characterAppearance.SetSceneTopsForcedOff(forceTopsOff);
+            characterAppearance.SetSceneTopsForcedOff(IsKneelBScene(scene));
         }
 
         public void SelectMotionSlot(int motionSlotIndex)
@@ -742,7 +760,7 @@ namespace VRGame.UI
                 return false;
             if (autoTransition != null && autoTransition.IsAutoTransitionEnabled)
                 return false;
-            if (_pendingBlackoutSceneIndex >= 0)
+            if (_pendingBlackoutSceneIndex >= 0 || _pendingBlackoutMotionSlot >= 0 || (sceneFader != null && sceneFader.IsFading))
                 return false;
             if (catalog == null || catalog.scenes == null || ActiveSceneIndex < 0 || ActiveSceneIndex >= catalog.scenes.Length)
                 return false;
@@ -771,7 +789,7 @@ namespace VRGame.UI
                 return false;
             if (autoTransition != null && autoTransition.IsAutoTransitionEnabled)
                 return false;
-            if (_pendingBlackoutSceneIndex >= 0 || (sceneFader != null && sceneFader.IsFading))
+            if (_pendingBlackoutSceneIndex >= 0 || _pendingBlackoutMotionSlot >= 0 || (sceneFader != null && sceneFader.IsFading))
                 return false;
             if (catalog == null || catalog.scenes == null || catalog.scenes.Length <= 1)
                 return false;
@@ -806,38 +824,138 @@ namespace VRGame.UI
                 return;
 
             int targetSlot = Mathf.Clamp(motionSlotIndex, 0, scene.motions.Length - 1);
-            bool canPlayTransition = Application.isPlaying && !_isInitializing;
+            bool runtimeTransitionActive = Application.isPlaying
+#if UNITY_EDITOR
+                || EditorForceBlackoutTransitionsForTesting
+#endif
+                ;
+            bool canPlayTransition = runtimeTransitionActive && !_isInitializing;
 
-            // In 膝立ち B (Scene_Kneel_NSeries), pull partner hips back until the plug completely withdraws
-            // before switching to the next motion, then smoothly advance hips forward again!
-            if (canPlayTransition &&
-                string.Equals(scene.sceneId, "Scene_Kneel_NSeries", StringComparison.Ordinal))
+            // In 膝立ち B (Scene_Kneel_NSeries), hide the motion switch completely behind a full blackout fade
+            // (Desktop PC & OpenXR VR) so zero pose/root/plug transition movement is ever visible.
+            if (IsKneelBScene(scene))
             {
-                Kneel02PartnerController kneel02 = ResolveKneel02Controller();
-                if (kneel02 != null && kneel02.Kneel02PartnerActive &&
-                    (targetSlot != ActiveMotionSlotIndex || kneel02.IsWithdrawalTransitionActive))
-                {
-                    int capturedScene = ActiveSceneIndex;
-                    // Give immediate visual selection highlight on the clicked button while hips pull back
-                    ActiveMotionSlotIndex = targetSlot;
-                    RefreshMotionSelectionVisuals(scene.motions.Length);
-                    if (!_isInitializing)
-                        OnMotionSelectionTriggered?.Invoke(targetSlot, scene.motions[targetSlot], isAutoTransition);
+                if (sceneFader != null && sceneFader.IsFading && _pendingBlackoutMotionSlot < 0)
+                    return;
+                if (_pendingBlackoutMotionSlot >= 0 && targetSlot == _pendingBlackoutMotionSlot)
+                    return;
 
-                    kneel02.BeginWithdrawSwitchTransition(() =>
-                    {
-                        if (ActiveSceneIndex != capturedScene) return;
-                        ApplyMotionSelectionImmediate(
-                            targetSlot,
-                            smoothBlend: true,
-                            customBlendSec: kneel02.withdrawSwitchHoldSec,
-                            forceBlend: true);
-                    }, targetMotionIndex: targetSlot);
+                bool isDifferentMotion = targetSlot != ActiveMotionSlotIndex || _pendingBlackoutMotionSlot >= 0;
+
+                if (canPlayTransition && useBlackoutOnKneelBMotionSwitch && isDifferentMotion && sceneFader != null)
+                {
+                    float outgoingCyclePhase = CaptureCurrentCyclePhase01();
+                    int capturedScene = ActiveSceneIndex;
+
+                    // Highlight the target motion button immediately while fading to black,
+                    // keeping ActiveMotionSlotIndex on the outgoing live motion until pure black.
+                    _pendingBlackoutMotionSlot = targetSlot;
+                    RefreshMotionSelectionVisuals(scene.motions.Length);
+
+                    sceneFader.RunBlackoutTransition(
+                        onMidBlackSwitch: () =>
+                        {
+                            if (ActiveSceneIndex != capturedScene)
+                            {
+                                _pendingBlackoutMotionSlot = -1;
+                                return;
+                            }
+                            ApplyKneelBMotionSwitchBehindBlack(
+                                capturedScene,
+                                targetSlot,
+                                outgoingCyclePhase,
+                                isAutoTransition,
+                                preserveCyclePhase: true);
+                        },
+                        settleFramesAtBlack: 4,
+                        onPostSettleAtBlack: null);
                     return;
                 }
+
+                // EditMode verification, same-slot click, or missing fader fallback:
+                // switch instantaneously without visible pose blend or plug withdrawal.
+                if (isDifferentMotion)
+                {
+                    float outgoingCyclePhase = canPlayTransition ? CaptureCurrentCyclePhase01() : 0f;
+                    ApplyKneelBMotionSwitchBehindBlack(
+                        ActiveSceneIndex,
+                        targetSlot,
+                        outgoingCyclePhase,
+                        isAutoTransition,
+                        preserveCyclePhase: canPlayTransition);
+                }
+                else
+                {
+                    ApplyMotionSelectionImmediate(targetSlot, smoothBlend: false);
+                    if (!_isInitializing)
+                        OnMotionSelectionTriggered?.Invoke(targetSlot, scene.motions[targetSlot], isAutoTransition);
+                }
+                return;
             }
 
             ApplyMotionSelectionImmediate(targetSlot, smoothBlend: canPlayTransition);
+            if (!_isInitializing)
+                OnMotionSelectionTriggered?.Invoke(targetSlot, scene.motions[targetSlot], isAutoTransition);
+        }
+
+        private void ApplyKneelBMotionSwitchBehindBlack(
+            int sceneIndex,
+            int targetSlot,
+            float outgoingCyclePhase,
+            bool isAutoTransition,
+            bool preserveCyclePhase)
+        {
+            _pendingBlackoutMotionSlot = -1;
+            if (catalog == null || catalog.scenes == null || sceneIndex < 0 || sceneIndex >= catalog.scenes.Length)
+                return;
+
+            SettingsUiSceneCatalog.SceneEntry scene = catalog.scenes[sceneIndex];
+            if (scene == null || scene.motions == null || scene.motions.Length == 0)
+                return;
+
+            targetSlot = Mathf.Clamp(targetSlot, 0, scene.motions.Length - 1);
+
+            if (motionPoseBlender != null)
+                motionPoseBlender.CancelBlend();
+            Kneel02PartnerController kneel02 = ResolveKneel02Controller();
+            if (kneel02 != null)
+                kneel02.CancelWithdrawTransition();
+
+            // Instant switch with smoothBlend=false so MotionTransitionPoseBlender never plays visible motion.
+            ApplyMotionSelectionImmediate(targetSlot, smoothBlend: false);
+
+            bool runtimeTransitionActive = Application.isPlaying
+#if UNITY_EDITOR
+                || EditorForceBlackoutTransitionsForTesting
+#endif
+                ;
+            float phase = preserveCyclePhase ? Mathf.Repeat(outgoingCyclePhase, 1f) : 0f;
+            if (preserveCyclePhase && runtimeTransitionActive && !_isInitializing)
+            {
+                _pendingTargetCyclePhase01 = phase;
+                _isMotionTransitionHoldActive = true;
+                _motionTransitionHoldRemainingSec = sameSceneMotionBlendSec;
+            }
+
+            // Jump Animator directly into the destination Kneel B state (bypassing 0.25s AnyState crossfade)
+            // and snap Milltina root / partner rig / SoftBody / Hair snapshots behind pure black.
+            JumpAnimatorToDestinationAtCyclePhase(sceneIndex, targetSlot, phase);
+
+            if (targetAnimator != null)
+            {
+                var softBody = targetAnimator.GetComponent<SoftBodyBreastController>()
+                            ?? targetAnimator.GetComponentInChildren<SoftBodyBreastController>(true);
+                if (softBody != null)
+                    softBody.ResetSimulationState();
+
+                var springDriver = targetAnimator.GetComponent<VrmSpringBoneLateDriver>();
+                if (springDriver != null && springDriver.enabled)
+                    springDriver.ResetHairSpringSnapshots();
+            }
+
+            if (preserveCyclePhase && runtimeTransitionActive && !_isInitializing)
+                OnMotionTransitionStarted?.Invoke(sameSceneMotionBlendSec, phase);
+
             if (!_isInitializing)
                 OnMotionSelectionTriggered?.Invoke(targetSlot, scene.motions[targetSlot], isAutoTransition);
         }
@@ -1012,6 +1130,7 @@ namespace VRGame.UI
         /// </summary>
         public void ReapplyCurrentStateAfterRebind()
         {
+            _pendingBlackoutMotionSlot = -1;
             _isMotionTransitionHoldActive = false;
             _motionTransitionHoldRemainingSec = 0f;
             _motionTransitionPhaseSnapped = false;
@@ -1021,6 +1140,9 @@ namespace VRGame.UI
             ResolveKneel02Controller()?.CancelWithdrawTransition();
 
             ApplyCurrentStateToTargets();
+            SettingsUiSceneCatalog.SceneEntry activeScene = GetActiveSceneEntry();
+            if (activeScene != null && activeScene.motions != null)
+                RefreshMotionSelectionVisuals(activeScene.motions.Length);
 
             if (targetAnimator != null && targetAnimator.isActiveAndEnabled && targetAnimator.runtimeAnimatorController != null)
             {
@@ -1091,11 +1213,12 @@ namespace VRGame.UI
         private void RefreshMotionSelectionVisuals(int visibleCount)
         {
             if (motionButtons == null) return;
+            int highlightedSlot = _pendingBlackoutMotionSlot >= 0 ? _pendingBlackoutMotionSlot : ActiveMotionSlotIndex;
             bool locked = IsManualControlLocked;
             for (int i = 0; i < motionButtons.Length; i++)
             {
                 if (i >= visibleCount) continue;
-                bool active = i == ActiveMotionSlotIndex;
+                bool active = i == highlightedSlot;
                 MotionButtonRefs m = motionButtons[i];
                 if (m.button != null)
                 {
