@@ -226,6 +226,8 @@ namespace VRGame.UI
         private int _pendingBlackoutVariantIndex = -1;
         private bool _topsForcedOffByScene;
         private bool[] _savedTopsActiveBeforeSceneLock;
+        private string _lastDefaultEarPartId = "ear_cow";
+        private bool _cowTailSuppressedByCatTail;
 
         // Strictly isolated per-target HSV states so switching Hair <-> Eye NEVER leaks colors across targets!
         private float _hairHue = 0.58f;
@@ -371,6 +373,8 @@ namespace VRGame.UI
             _nutsBunnyEarSpring = null;
             _nutsBunnyTailSpring = null;
             _outfitFitSmrs.Clear();
+            _lastDefaultEarPartId = "ear_cow";
+            _cowTailSuppressedByCatTail = false;
 
             const int outfitPresetGroupCount = 8;
             const int hairPresetGroupCount = 8;
@@ -708,11 +712,11 @@ namespace VRGame.UI
             }
             else if (string.Equals(n, "Lunabelle_Neko_Ear", StringComparison.OrdinalIgnoreCase))
             {
-                AddTargetToChip(outfitPartChips, defOutfit, "ear_cat", r.gameObject, false);
+                AddTargetToChip(outfitPartChips, lunaOutfit, "ear_cat", r.gameObject, false);
             }
             else if (string.Equals(n, "Lunabelle_Neko_Tail", StringComparison.OrdinalIgnoreCase))
             {
-                AddTargetToChip(outfitPartChips, defOutfit, "cattail", r.gameObject, false);
+                AddTargetToChip(outfitPartChips, lunaOutfit, "cattail", r.gameObject, false);
             }
             // --- Outfit Preset 1: ルナベル (Lunabelle) ---
             else if (string.Equals(n, "Lunabelle_Bolero", StringComparison.OrdinalIgnoreCase))
@@ -1187,6 +1191,48 @@ namespace VRGame.UI
                 }
             }
 
+            // Restore default ear & cow tail whenever leaving an outfit whose exclusive ear/tail (e.g. Lunabelle Cat Ear/Tail)
+            // had replaced the persistent default ear/tail, so switching outfits never leaves Milltina with zero ears!
+            if (_outfitPartBindings != null)
+            {
+                bool anyEarActive = false;
+                for (int i = 0; i < _outfitPartBindings.Length; i++)
+                {
+                    PartTargetGroup g = _outfitPartBindings[i];
+                    if (g != null && g.HasTargets && IsEarExclusivePartId(g.partId) && g.currentActive)
+                    {
+                        anyEarActive = true;
+                        break;
+                    }
+                }
+                if (!anyEarActive)
+                {
+                    string fallbackEar = !string.IsNullOrEmpty(_lastDefaultEarPartId) ? _lastDefaultEarPartId : "ear_cow";
+                    for (int i = 0; i < _outfitPartBindings.Length; i++)
+                    {
+                        PartTargetGroup g = _outfitPartBindings[i];
+                        if (g != null && g.HasTargets && string.Equals(g.partId, fallbackEar, StringComparison.OrdinalIgnoreCase))
+                        {
+                            g.currentActive = true;
+                            break;
+                        }
+                    }
+                }
+                if (activeIdx != 1 && _cowTailSuppressedByCatTail)
+                {
+                    for (int i = 0; i < _outfitPartBindings.Length; i++)
+                    {
+                        PartTargetGroup g = _outfitPartBindings[i];
+                        if (g != null && g.HasTargets && string.Equals(g.partId, "cowtail", StringComparison.OrdinalIgnoreCase))
+                        {
+                            g.currentActive = true;
+                            break;
+                        }
+                    }
+                    _cowTailSuppressedByCatTail = false;
+                }
+            }
+
             // 1) Deactivate all non-persistent outfit meshes & SpringBone containers belonging to inactive outfit presets
             for (int p = 0; p < _outfitPresetGroups.Length; p++)
             {
@@ -1255,8 +1301,9 @@ namespace VRGame.UI
 
         private void SyncCatTraitSprings()
         {
-            bool catEarOn = IsOutfitPartEnabledById("ear_cat");
-            bool catTailOn = IsOutfitPartEnabledById("cattail");
+            bool isLunabelle = ActiveOutfitPresetIndex == 1;
+            bool catEarOn = isLunabelle && IsOutfitPartEnabledById("ear_cat");
+            bool catTailOn = isLunabelle && IsOutfitPartEnabledById("cattail");
             if (_catEarSpring != null && _catEarSpring.enabled != catEarOn)
             {
                 _catEarSpring.enabled = catEarOn;
@@ -1444,10 +1491,24 @@ namespace VRGame.UI
             return false;
         }
 
-        private static bool IsEarExclusivePartId(string partId) =>
+        public bool IsOutfitPartAvailableById(string partId)
+        {
+            if (_outfitPartBindings == null) return false;
+            for (int i = 0; i < _outfitPartBindings.Length; i++)
+            {
+                if (string.Equals(_outfitPartBindings[i].partId, partId, StringComparison.OrdinalIgnoreCase))
+                    return _outfitPartBindings[i].HasTargets;
+            }
+            return false;
+        }
+
+        private static bool IsDefaultEarPartId(string partId) =>
             string.Equals(partId, "ear_human", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(partId, "ear_cow", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(partId, "ear_elf", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(partId, "ear_elf", StringComparison.OrdinalIgnoreCase);
+
+        private static bool IsEarExclusivePartId(string partId) =>
+            IsDefaultEarPartId(partId) ||
             string.Equals(partId, "ear_cat", StringComparison.OrdinalIgnoreCase);
 
         private static bool IsHornExclusivePartId(string partId) =>
@@ -1458,10 +1519,12 @@ namespace VRGame.UI
             string.Equals(partId, "cowtail", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(partId, "cattail", StringComparison.OrdinalIgnoreCase);
 
+        // Strictly ONLY Milltina's default ears / horns / cow tail persist across outfits.
+        // Outfit-specific ears & tails (e.g. Lunabelle Cat Ear/Tail, Nuts Bunny Ear/Tail) are selectable ONLY on their own outfit!
         private static bool IsPersistentTraitPartId(string partId) =>
-            IsEarExclusivePartId(partId) ||
+            IsDefaultEarPartId(partId) ||
             IsHornExclusivePartId(partId) ||
-            IsTailExclusivePartId(partId);
+            string.Equals(partId, "cowtail", StringComparison.OrdinalIgnoreCase);
 
         public bool ToggleOutfitPartById(string partId)
         {
@@ -1562,7 +1625,9 @@ namespace VRGame.UI
 
             if (IsEarExclusivePartId(pid))
             {
-                // Radio-select among 人耳 / 牛耳 / エルフ耳 (mutually exclusive; keep one ear style active)
+                // Radio-select among default ears (and 猫耳 on Lunabelle); keep one ear style active
+                if (IsDefaultEarPartId(pid))
+                    _lastDefaultEarPartId = pid;
                 if (!g.currentActive)
                 {
                     for (int i = 0; i < _outfitPartBindings.Length; i++)
@@ -1573,7 +1638,7 @@ namespace VRGame.UI
                     }
                     SetPartGroupActiveInternal(g, true);
                 }
-                // If user switches Outfit ears to 牛耳 or エルフ耳 while hairstyle ears are active, disable hairstyle ears (and ear earrings on Sarasara) to prevent 4 ears
+                // If user switches Outfit ears to 牛耳/エルフ耳/猫耳 while hairstyle ears are active, disable hairstyle ears (and ear earrings on Sarasara) to prevent 4 ears
                 if (!string.Equals(pid, "ear_human", StringComparison.OrdinalIgnoreCase) && IsHairPartEnabledById("hair_ear"))
                 {
                     SetHairPartByIdInternal("hair_ear", false);
@@ -1599,8 +1664,16 @@ namespace VRGame.UI
             }
             else if (IsTailExclusivePartId(pid))
             {
-                // Exclusive-or-none between 牛尻尾 / 猫尻尾: activating one turns the other OFF; tapping active turns it OFF
+                // Exclusive-or-none between 牛尻尾 / (猫尻尾 on Lunabelle) / (うさ尻尾 on Nuts Bunny)
                 bool nextActive = !g.currentActive;
+                if (string.Equals(pid, "cattail", StringComparison.OrdinalIgnoreCase))
+                {
+                    _cowTailSuppressedByCatTail = nextActive && IsOutfitPartEnabledById("cowtail");
+                }
+                else if (string.Equals(pid, "cowtail", StringComparison.OrdinalIgnoreCase))
+                {
+                    _cowTailSuppressedByCatTail = false;
+                }
                 if (nextActive)
                 {
                     for (int i = 0; i < _outfitPartBindings.Length; i++)
@@ -1708,6 +1781,7 @@ namespace VRGame.UI
         private void ForceOutfitEarToHumanInternal()
         {
             if (_outfitPartBindings == null) return;
+            _lastDefaultEarPartId = "ear_human";
             PartTargetGroup humanGroup = null;
             for (int i = 0; i < _outfitPartBindings.Length; i++)
             {
@@ -2614,7 +2688,9 @@ namespace VRGame.UI
                 }
                 if (presetIdx == 2) // ナッツバニー (Nuts Bunny)
                 {
-                    return string.Equals(partId, "bolero", StringComparison.OrdinalIgnoreCase) ||
+                    return string.Equals(partId, "ear_cat", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "cattail", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "bolero", StringComparison.OrdinalIgnoreCase) ||
                            string.Equals(partId, "apron", StringComparison.OrdinalIgnoreCase) ||
                            string.Equals(partId, "skirt", StringComparison.OrdinalIgnoreCase) ||
                            string.Equals(partId, "inner", StringComparison.OrdinalIgnoreCase) ||
@@ -2627,7 +2703,9 @@ namespace VRGame.UI
                 }
                 if (presetIdx == 3) // ウィッチ (MH_Witch)
                 {
-                    return string.Equals(partId, "bolero", StringComparison.OrdinalIgnoreCase) ||
+                    return string.Equals(partId, "ear_cat", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "cattail", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "bolero", StringComparison.OrdinalIgnoreCase) ||
                            string.Equals(partId, "apron", StringComparison.OrdinalIgnoreCase) ||
                            string.Equals(partId, "skirt", StringComparison.OrdinalIgnoreCase) ||
                            string.Equals(partId, "inner", StringComparison.OrdinalIgnoreCase) ||
@@ -2639,7 +2717,9 @@ namespace VRGame.UI
                            string.Equals(partId, "bunny_ear", StringComparison.OrdinalIgnoreCase) ||
                            string.Equals(partId, "bunny_tail", StringComparison.OrdinalIgnoreCase);
                 }
-                return string.Equals(partId, "bolero", StringComparison.OrdinalIgnoreCase) ||
+                return string.Equals(partId, "ear_cat", StringComparison.OrdinalIgnoreCase) ||
+                       string.Equals(partId, "cattail", StringComparison.OrdinalIgnoreCase) ||
+                       string.Equals(partId, "bolero", StringComparison.OrdinalIgnoreCase) ||
                        string.Equals(partId, "tops", StringComparison.OrdinalIgnoreCase) ||
                        string.Equals(partId, "apron", StringComparison.OrdinalIgnoreCase) ||
                        string.Equals(partId, "skirt", StringComparison.OrdinalIgnoreCase) ||
