@@ -1234,6 +1234,7 @@ namespace VRGame.Editor.PipelineTools
                 SkinnedMeshRenderer bodySmr = null;
                 SkinnedMeshRenderer lunaTopSmr = null;
                 SkinnedMeshRenderer nutsBodySmr = null;
+                SkinnedMeshRenderer mhBikiniSmr = null;
                 foreach (var smr in charGo.GetComponentsInChildren<SkinnedMeshRenderer>(true))
                 {
                     if (smr == null) continue;
@@ -1243,6 +1244,7 @@ namespace VRGame.Editor.PipelineTools
                     if (smr.name == "Milltina_body") bodySmr = smr;
                     else if (smr.name == "Lunabelle_Maid_Top") lunaTopSmr = smr;
                     else if (smr.name == "NutsBunny_Body") nutsBodySmr = smr;
+                    else if (smr.name == "MhWitch_Bikini") mhBikiniSmr = smr;
                 }
 
                 var bodyBws = bodySmr.sharedMesh.boneWeights;
@@ -1358,11 +1360,33 @@ namespace VRGame.Editor.PipelineTools
                         var cvRaw = clothBake.vertices;
                         Matrix4x4 cToW = Matrix4x4.TRS(smr.transform.position, smr.transform.rotation, Vector3.one);
 
+                        // Filter strictly to breast-weighted cloth vertices when the mesh carries breast bone weights
+                        // (so one-piece waist bows / metal hip chains on MhWitch_Bikini or lower leotard on NutsBunny are never miscounted as bust cup).
+                        var clothBws = smr.sharedMesh != null ? smr.sharedMesh.boneWeights : null;
+                        var clothBones = smr.bones;
+                        var clothBreastBoneIdx = new HashSet<int>();
+                        if (clothBones != null)
+                        {
+                            for (int bi = 0; bi < clothBones.Length; bi++)
+                                if (clothBones[bi] != null && clothBones[bi].name.IndexOf("Breast", StringComparison.OrdinalIgnoreCase) >= 0)
+                                    clothBreastBoneIdx.Add(bi);
+                        }
+                        bool filterByBreastWeight = clothBws != null && clothBws.Length == cvRaw.Length && clothBreastBoneIdx.Count > 0;
+
                         double sumCpu = 0, sumSync = 0;
                         float maxSync = 0f, maxPartnerPen = 0f;
                         int cnt = 0;
                         for (int ci = 0; ci < cvRaw.Length; ci++)
                         {
+                            if (filterByBreastWeight)
+                            {
+                                var bw = clothBws[ci];
+                                float wb = (clothBreastBoneIdx.Contains(bw.boneIndex0) ? bw.weight0 : 0f)
+                                         + (clothBreastBoneIdx.Contains(bw.boneIndex1) ? bw.weight1 : 0f)
+                                         + (clothBreastBoneIdx.Contains(bw.boneIndex2) ? bw.weight2 : 0f)
+                                         + (clothBreastBoneIdx.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                                if (wb < 0.25f) continue;
+                            }
                             Vector3 cw = cToW.MultiplyPoint3x4(cvRaw[ci]);
                             if (Mathf.Abs(cw.x - bMid.x) < 0.015f || Mathf.Abs(cw.x - bMid.x) > 0.125f ||
                                 Mathf.Abs(cw.z - bMid.z) > 0.10f || cw.y > bMid.y - 0.025f)
@@ -1409,6 +1433,8 @@ namespace VRGame.Editor.PipelineTools
 
                     CheckOutfit("Lunabelle_Top", lunaTopSmr, 1);
                     CheckOutfit("NutsBunny_Body", nutsBodySmr, 2);
+                    if (mhBikiniSmr != null)
+                        CheckOutfit("MhWitch_Bikini", mhBikiniSmr, 3);
                 }
 
                 // 3) Verify KneelB (Scene_Kneel_NSeries) forced top-off & UI lock across ALL outfits + restore!
@@ -1451,6 +1477,20 @@ namespace VRGame.Editor.PipelineTools
                                  (chipTopsBtn == null || !chipTopsBtn.interactable);
                 bool kbNutsToggleBlocked = !app.ToggleOutfitPartById("tops") && !nutsBodySmr.gameObject.activeSelf;
 
+                // Switch to MH_Witch WHILE in Scene_Kneel_NSeries -> MhWitch_Bikini forced OFF & locked!
+                bool kbMhOff = true;
+                bool kbMhToggleBlocked = true;
+                if (mhBikiniSmr != null)
+                {
+                    app.SelectOutfitPreset(3);
+                    kbMhOff = app.IsTopsForcedOffByScene &&
+                              app.IsOutfitPartLockedDisabled("tops") &&
+                              !app.IsOutfitPartEnabledById("tops") &&
+                              !mhBikiniSmr.gameObject.activeSelf &&
+                              (chipTopsBtn == null || !chipTopsBtn.interactable);
+                    kbMhToggleBlocked = !app.ToggleOutfitPartById("tops") && !mhBikiniSmr.gameObject.activeSelf;
+                }
+
                 // Switch to Default WHILE in Scene_Kneel_NSeries -> tops remains unequipped/hidden
                 app.SelectOutfitPreset(0);
                 bool kbDefOk = app.IsTopsForcedOffByScene && (chipTopsT == null || !chipTopsT.gameObject.activeSelf);
@@ -1464,6 +1504,13 @@ namespace VRGame.Editor.PipelineTools
                                          nutsBodySmr.gameObject.activeSelf &&
                                          (chipTopsBtn == null || chipTopsBtn.interactable);
 
+                bool leaveMhRestored = true;
+                if (mhBikiniSmr != null)
+                {
+                    app.SelectOutfitPreset(3);
+                    leaveMhRestored = app.IsOutfitPartEnabledById("tops") && mhBikiniSmr.gameObject.activeSelf;
+                }
+
                 // Verify Lunabelle also restored ON, AND test manual-OFF preserved across KneelB round-trip!
                 app.SelectOutfitPreset(1);
                 bool leaveLunaOn = app.IsOutfitPartEnabledById("tops") && lunaTopSmr.gameObject.activeSelf;
@@ -1475,10 +1522,12 @@ namespace VRGame.Editor.PipelineTools
                                           (chipTopsBtn == null || chipTopsBtn.interactable);
 
                 bool kneelBOk = startLunaOn && kbLunaOff && kbLunaToggleBlocked && kbNutsOff && kbNutsToggleBlocked &&
-                                kbDefOk && leaveNutsRestored && leaveLunaOn && manualOffOk && manualOffPreserved;
-                Debug.Log($"KNEELB_TOPS_LOCK_DIAG: ok={kneelBOk} startLunaOn={startLunaOn} kbLunaOff={kbLunaOff} kbLunaBlocked={kbLunaToggleBlocked} kbNutsOff={kbNutsOff} kbNutsBlocked={kbNutsToggleBlocked} kbDefOk={kbDefOk} leaveNutsRestored={leaveNutsRestored} leaveLunaOn={leaveLunaOn} manualOffPreserved={manualOffPreserved}");
+                                kbMhOff && kbMhToggleBlocked && kbDefOk && leaveNutsRestored && leaveMhRestored &&
+                                leaveLunaOn && manualOffOk && manualOffPreserved;
+                Debug.Log($"KNEELB_TOPS_LOCK_DIAG: ok={kneelBOk} startLunaOn={startLunaOn} kbLunaOff={kbLunaOff} kbLunaBlocked={kbLunaToggleBlocked} kbNutsOff={kbNutsOff} kbNutsBlocked={kbNutsToggleBlocked} kbMhOff={kbMhOff} kbMhBlocked={kbMhToggleBlocked} kbDefOk={kbDefOk} leaveNutsRestored={leaveNutsRestored} leaveMhRestored={leaveMhRestored} leaveLunaOn={leaveLunaOn} manualOffPreserved={manualOffPreserved}");
 
-                bool allOk = hmapChecksPassed == 3 && outfitChecksPassed == 6 && kneelBOk;
+                int expectedOutfitChecks = mhBikiniSmr != null ? 9 : 6;
+                bool allOk = hmapChecksPassed == 3 && outfitChecksPassed == expectedOutfitChecks && kneelBOk;
                 Debug.Log($"RESULT_JSON:{{\"ok\":{(allOk ? "true" : "false")},\"hmapChecksPassed\":{hmapChecksPassed},\"outfitChecksPassed\":{outfitChecksPassed},\"kneelBTopsLockOk\":{(kneelBOk ? "true" : "false")}}}");
                 exitCode = allOk ? 0 : 1;
             }

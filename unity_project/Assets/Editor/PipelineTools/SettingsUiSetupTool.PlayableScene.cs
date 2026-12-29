@@ -61,6 +61,7 @@ namespace VRGame.Editor.PipelineTools
                     GraftKirihaHairstylesToMilltinaBase();
                     GraftLunabelleOutfitToMilltinaBase();
                     GraftNutsBunnyOutfitToMilltinaBase();
+                    GraftMhWitchOutfitToMilltinaBase();
                 }
 
                 bool uiNeedsHairPresetUpgrade = false;

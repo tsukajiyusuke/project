@@ -55,7 +55,9 @@ namespace VRGame.Editor.PipelineTools
             ("glasses",    "メガネ",   76f),
             ("necktie",    "ネクタイ", 84f),
             ("bunny_ear",  "うさ耳",   70f),
-            ("bunny_tail", "うさ尻尾", 82f)
+            ("bunny_tail", "うさ尻尾", 82f),
+            ("cape",       "ケープ",   76f),
+            ("hat",        "帽子",     62f)
         };
 
         private static readonly (string id, string label, float width)[] HairRow1Specs =
