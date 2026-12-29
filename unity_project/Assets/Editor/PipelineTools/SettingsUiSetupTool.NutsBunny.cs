@@ -613,6 +613,7 @@ namespace VRGame.Editor.PipelineTools
                         if (s.gameObject.name.StartsWith("NutsBunny_", StringComparison.OrdinalIgnoreCase)) stNutsSmrs.Add(s);
                     }
 
+                    var stSoftBody = standingInst.GetComponentInChildren<SoftBodyBreastController>(true);
                     for (int vi = 0; vi < 3; vi++)
                     {
                         app.SelectBodyVariant(vi, allowBlackout: false);
@@ -634,16 +635,61 @@ namespace VRGame.Editor.PipelineTools
                             standingInst.transform, stBodySmr, suitSmr,
                             out float clothInsideBodyMm, out float underBustMeanGapMm, out float underBustMaxGapMm);
 
+                        // Live in-game SoftBodyBreastController runtime sag + downward & upward bounce check!
+                        float runtimeSagPenMm = 0f;
+                        float runtimeBouncePenMm = 0f;
+                        float runtimeBounceUpPenMm = 0f;
+                        if (stSoftBody != null)
+                        {
+                            for (int step = 0; step < 90; step++)
+                                stSoftBody.StepSoftBody(1f / 60f);
+                            MeasureNutsBunnyExteriorPenAndUnderBustGap(
+                                standingInst.transform, stBodySmr, suitSmr,
+                                out runtimeSagPenMm, out _, out _);
+
+                            if (stSoftBody.breastLeft != null && stSoftBody.breastRight != null)
+                            {
+                                Vector3 pL = stSoftBody.breastLeft.localPosition;
+                                Vector3 pR = stSoftBody.breastRight.localPosition;
+                                Quaternion rL = stSoftBody.breastLeft.localRotation;
+                                Quaternion rR = stSoftBody.breastRight.localRotation;
+                                // Strong downward bounce (+10deg droop & -12mm drop on top of gravity sag)
+                                stSoftBody.breastLeft.localPosition = pL + new Vector3(0f, -0.012f, 0f);
+                                stSoftBody.breastRight.localPosition = pR + new Vector3(0f, -0.012f, 0f);
+                                stSoftBody.breastLeft.localRotation = Quaternion.Euler(10f, 0f, 0f) * rL;
+                                stSoftBody.breastRight.localRotation = Quaternion.Euler(10f, 0f, 0f) * rR;
+                                MeasureNutsBunnyExteriorPenAndUnderBustGap(
+                                    standingInst.transform, stBodySmr, suitSmr,
+                                    out runtimeBouncePenMm, out _, out _);
+
+                                // Strong upward bounce (-12deg lift & +10mm rise)
+                                stSoftBody.breastLeft.localPosition = pL + new Vector3(0f, +0.010f, 0f);
+                                stSoftBody.breastRight.localPosition = pR + new Vector3(0f, +0.010f, 0f);
+                                stSoftBody.breastLeft.localRotation = Quaternion.Euler(-12f, 0f, 0f) * rL;
+                                stSoftBody.breastRight.localRotation = Quaternion.Euler(-12f, 0f, 0f) * rR;
+                                MeasureNutsBunnyExteriorPenAndUnderBustGap(
+                                    standingInst.transform, stBodySmr, suitSmr,
+                                    out runtimeBounceUpPenMm, out _, out _);
+
+                                stSoftBody.breastLeft.localPosition = pL;
+                                stSoftBody.breastRight.localPosition = pR;
+                                stSoftBody.breastLeft.localRotation = rL;
+                                stSoftBody.breastRight.localRotation = rR;
+                            }
+                        }
+
                         bool vOk = fitActiveCount >= 3 && bodyChestMaxZ > 0.10f &&
                                    suitClearMm >= 1.5f && suitClearMm <= 10.0f &&
                                    clothInsideBodyMm <= 2.5f &&
-                                   underBustMeanGapMm <= 5.5f && underBustMaxGapMm <= 11.5f;
+                                   underBustMeanGapMm <= 5.5f && underBustMaxGapMm <= 11.5f &&
+                                   runtimeSagPenMm <= 2.5f && runtimeBouncePenMm <= 2.5f && runtimeBounceUpPenMm <= 2.5f;
                         if (vOk) totalFitChecksPassed++;
 
                         Debug.Log(
                             $"NUTSBUNNY_FIT_DIAG: variant={vNames[vi]} fitBsActive={fitActiveCount} " +
                             $"bodyMaxZ={bodyChestMaxZ:F4} suitMaxZ={suitChestMaxZ:F4} (clear={suitClearMm:+0.00;-0.00}mm, " +
-                            $"extPen={clothInsideBodyMm:F2}mm, underBustGapMean={underBustMeanGapMm:F2}mm, max={underBustMaxGapMm:F2}mm) ok={vOk}");
+                            $"extPen={clothInsideBodyMm:F2}mm, underBustGapMean={underBustMeanGapMm:F2}mm, max={underBustMaxGapMm:F2}mm, " +
+                            $"runtimeSagPen={runtimeSagPenMm:F2}mm, bounceDownPen={runtimeBouncePenMm:F2}mm, bounceUpPen={runtimeBounceUpPenMm:F2}mm) ok={vOk}");
 
                         variantSummaries.Add(
                             $"{{\"variant\":\"{vNames[vi]}\",\"fitBsActive\":{fitActiveCount}," +
@@ -652,7 +698,10 @@ namespace VRGame.Editor.PipelineTools
                             $"\"suitClearMm\":{suitClearMm.ToString("F2", CultureInfo.InvariantCulture)}," +
                             $"\"clothMaxPenMm\":{clothInsideBodyMm.ToString("F2", CultureInfo.InvariantCulture)}," +
                             $"\"underBustMeanGapMm\":{underBustMeanGapMm.ToString("F2", CultureInfo.InvariantCulture)}," +
-                            $"\"underBustMaxGapMm\":{underBustMaxGapMm.ToString("F2", CultureInfo.InvariantCulture)},\"ok\":{(vOk ? "true" : "false")}}}");
+                            $"\"underBustMaxGapMm\":{underBustMaxGapMm.ToString("F2", CultureInfo.InvariantCulture)}," +
+                            $"\"runtimeSagPenMm\":{runtimeSagPenMm.ToString("F2", CultureInfo.InvariantCulture)}," +
+                            $"\"runtimeBouncePenMm\":{runtimeBouncePenMm.ToString("F2", CultureInfo.InvariantCulture)}," +
+                            $"\"runtimeBounceUpPenMm\":{runtimeBounceUpPenMm.ToString("F2", CultureInfo.InvariantCulture)},\"ok\":{(vOk ? "true" : "false")}}}");
                     }
                 }
                 finally
@@ -1016,8 +1065,9 @@ namespace VRGame.Editor.PipelineTools
                 File.WriteAllBytes(fullOut1, sheet1.EncodeToPNG());
                 UnityEngine.Object.DestroyImmediate(sheet1);
 
-                // SHEET 2 (3x1): Tight Chest/Leotard Macro Closeup for Cow0 / Cow100 / PlusXL
-                var sheet2 = new Texture2D(tileW * 3, tileH, TextureFormat.RGB24, false);
+                // SHEET 2 (3x2): Top=Static Rest Macro | Bottom=Live SoftBody Gravity-Sag + Downward Bounce Macro
+                var sheet2 = new Texture2D(tileW * 3, tileH * 2, TextureFormat.RGB24, false);
+                var prevSoftBody = charGo.GetComponentInChildren<SoftBodyBreastController>(true);
                 Vector3[] macroCamPos =
                 {
                     new Vector3(0.18f, 0.86f, 0.78f),
@@ -1035,12 +1085,31 @@ namespace VRGame.Editor.PipelineTools
                     PoseStandingAPose(vi);
                     Color32[] macroPx = RenderTile(tileW, tileH, macroCamPos[vi], macroLookAt[vi], out float lumaM);
                     lumas.Add(lumaM);
-                    BlitTile(sheet2, macroPx, tileW, tileH, vi * tileW, 0);
+                    BlitTile(sheet2, macroPx, tileW, tileH, vi * tileW, tileH);
+
+                    if (prevSoftBody != null)
+                    {
+                        for (int step = 0; step < 90; step++)
+                            prevSoftBody.StepSoftBody(1f / 60f);
+                        if (prevSoftBody.breastLeft != null && prevSoftBody.breastRight != null)
+                        {
+                            prevSoftBody.breastLeft.localPosition += new Vector3(0f, -0.012f, 0f);
+                            prevSoftBody.breastRight.localPosition += new Vector3(0f, -0.012f, 0f);
+                            prevSoftBody.breastLeft.localRotation = Quaternion.Euler(10f, 0f, 0f) * prevSoftBody.breastLeft.localRotation;
+                            prevSoftBody.breastRight.localRotation = Quaternion.Euler(10f, 0f, 0f) * prevSoftBody.breastRight.localRotation;
+                        }
+                    }
+                    Color32[] sagPx = RenderTile(tileW, tileH, macroCamPos[vi], macroLookAt[vi] + new Vector3(0f, -0.012f, 0f), out float lumaSag);
+                    lumas.Add(lumaSag);
+                    BlitTile(sheet2, sagPx, tileW, tileH, vi * tileW, 0);
                 }
-                DrawGridDividers(sheet2, 3, 1, tileW, tileH);
-                DrawHeaderBanner(sheet2, 0, 0, tileW, tileH, "1: COW0 LEOTARD MACRO");
-                DrawHeaderBanner(sheet2, tileW, 0, tileW, tileH, "2: COW100 LEOTARD MACRO");
-                DrawHeaderBanner(sheet2, tileW * 2, 0, tileW, tileH, "3: PLUSXL LEOTARD MACRO");
+                DrawGridDividers(sheet2, 3, 2, tileW, tileH);
+                DrawHeaderBanner(sheet2, 0, tileH, tileW, tileH, "1: COW0 LEOTARD MACRO");
+                DrawHeaderBanner(sheet2, tileW, tileH, tileW, tileH, "2: COW100 LEOTARD MACRO");
+                DrawHeaderBanner(sheet2, tileW * 2, tileH, tileW, tileH, "3: PLUSXL LEOTARD MACRO");
+                DrawHeaderBanner(sheet2, 0, 0, tileW, tileH, "1: COW0 RUNTIME SAG+BOUNCE");
+                DrawHeaderBanner(sheet2, tileW, 0, tileW, tileH, "2: COW100 RUNTIME SAG+BOUNCE");
+                DrawHeaderBanner(sheet2, tileW * 2, 0, tileW, tileH, "3: PLUSXL RUNTIME SAG+BOUNCE");
                 sheet2.Apply();
                 File.WriteAllBytes(fullOut2, sheet2.EncodeToPNG());
                 UnityEngine.Object.DestroyImmediate(sheet2);

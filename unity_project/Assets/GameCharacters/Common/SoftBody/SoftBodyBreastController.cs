@@ -510,6 +510,9 @@ namespace VRGame.SoftBody
                 }
 
                 Mesh mesh = smr.sharedMesh;
+                // Skip grafted outfit meshes driven by baked 3-variant Fit_* BlendShapes (Lunabelle / Nuts Bunny)
+                // so Awake/SetBodyShape never double-applies (Wear bra)Breasts_Big/Cow on top of Fit_Cow0/100/PlusXL.
+                if (mesh.GetBlendShapeIndex("Fit_Cow0") >= 0) continue;
                 int count = mesh.blendShapeCount;
                 for (int i = 0; i < count; i++)
                 {
