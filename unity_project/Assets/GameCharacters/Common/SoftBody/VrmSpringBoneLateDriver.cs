@@ -48,7 +48,6 @@ namespace VRGame.SoftBody
             public bool isDefaultTwinTails;
             public bool isLiliaShawl;
             public bool isLiliaRobe;
-            public bool isLiliaRibbons;
             public float lateralSideSign;
             public bool postureOverrideActive;
             public Transform[] chainBones;
@@ -76,18 +75,6 @@ namespace VRGame.SoftBody
         private Transform _rFootT;
         private Transform _lToesT;
         private Transform _rToesT;
-        private Transform _liliaRobeFrillRootL;
-        private Transform _liliaRobeFrillRootR;
-        private Transform _liliaRibbonRootL;
-        private Transform _liliaRibbonRootR;
-        private Vector3 _liliaRibbonRestPosL;
-        private Vector3 _liliaRibbonRestPosR;
-        private Transform[] _liliaFrillBones = System.Array.Empty<Transform>();
-        private Vector3[] _liliaFrillRestLocalPos = System.Array.Empty<Vector3>();
-        private Quaternion[] _liliaFrillRestLocalRots = System.Array.Empty<Quaternion>();
-        private Vector3[] _liliaFrillLocalSamplePts = System.Array.Empty<Vector3>();
-        private float[] _liliaFrillSampleRadii = System.Array.Empty<float>();
-        private bool _liliaFrillOverrideActive;
         private bool _hasPrevKinematics;
         private Vector3 _prevHeadPos;
         private Quaternion _prevHeadRot = Quaternion.identity;
@@ -483,10 +470,11 @@ namespace VRGame.SoftBody
                 ManagedSpring ms = _springs[i];
                 if (ms == null || ms.component == null) continue;
 
-                // Strictly scoped Scene_Lap drape tuning for Lilia Mare cape (Shawl), Robe, and sleeve Ribbons:
+                // Strictly scoped Scene_Lap drape tuning for Lilia Mare cape (Shawl) and back robe hem (Robe):
                 // softens stiffness and drapes naturally backward over Milltina's shoulders/hips so cloth flows
                 // smoothly over the partner's thighs and rests atop the bed instead of piercing downward.
-                if (ms.isLiliaShawl || ms.isLiliaRobe || ms.isLiliaRibbons)
+                // Sleeve cuff frills & sleeve ribbons (LiliaMare_Ribbons) stay 100% untouched to preserve cuff silhouette.
+                if (ms.isLiliaShawl || ms.isLiliaRobe)
                 {
                     if (isLapNow)
                     {
@@ -497,17 +485,11 @@ namespace VRGame.SoftBody
                             ms.component.m_gravityPower = 0.64f;
                             ms.component.m_stiffnessForce = 0.34f;
                         }
-                        else if (ms.isLiliaRobe)
+                        else // LiliaMare_Robe (Chest back panels only; sleeve cuffs remain untouched)
                         {
                             ms.component.m_gravityDir = (backDir * 0.76f + Vector3.down * 0.650f).normalized;
                             ms.component.m_gravityPower = 0.58f;
                             ms.component.m_stiffnessForce = 0.34f;
-                        }
-                        else // LiliaMare_Ribbons
-                        {
-                            ms.component.m_gravityDir = (backDir * 0.62f + Vector3.down * 0.785f).normalized;
-                            ms.component.m_gravityPower = 0.56f;
-                            ms.component.m_stiffnessForce = 0.36f;
                         }
                     }
                     else if (ms.postureOverrideActive)
@@ -660,7 +642,6 @@ namespace VRGame.SoftBody
 
         public void RestorePostureHairOverrides()
         {
-            RestoreLiliaFrillRestRotationsIfNeeded();
             if (!_captured) return;
             for (int i = 0; i < _springs.Count; i++)
             {
@@ -722,7 +703,6 @@ namespace VRGame.SoftBody
                     cmt.IndexOf("Hair_TwinTails", System.StringComparison.OrdinalIgnoreCase) >= 0;
                 bool isLiliaShawl = !isBreast && string.Equals(cmt, "LiliaMare_Shawl", System.StringComparison.OrdinalIgnoreCase);
                 bool isLiliaRobe = !isBreast && string.Equals(cmt, "LiliaMare_Robe", System.StringComparison.OrdinalIgnoreCase);
-                bool isLiliaRibbons = !isBreast && string.Equals(cmt, "LiliaMare_Ribbons", System.StringComparison.OrdinalIgnoreCase);
 
                 // Determine sign-proof outward lateral direction (+1 or -1 along chest.right) for L/R split side springs
                 float latSign = 0f;
@@ -766,7 +746,6 @@ namespace VRGame.SoftBody
                     isDefaultTwinTails = isDefaultTwinTails,
                     isLiliaShawl = isLiliaShawl,
                     isLiliaRobe = isLiliaRobe,
-                    isLiliaRibbons = isLiliaRibbons,
                     lateralSideSign = latSign,
                     chainBones = boneList.ToArray(),
                     restLocalRots = restRots,
@@ -782,8 +761,6 @@ namespace VRGame.SoftBody
                 _springs.Add(ms);
             }
 
-            CacheLiliaMareFrillBones();
-
             ManagedHairBoneCount = hairCount;
             _accumulatorSec = 0f;
             _stationaryElapsedSec = 0f;
@@ -794,7 +771,6 @@ namespace VRGame.SoftBody
 
         public void RestoreOriginalSettings()
         {
-            RestoreLiliaFrillRestRotationsIfNeeded();
             if (!_captured) return;
             for (int i = 0; i < _springs.Count; i++)
             {
@@ -914,7 +890,6 @@ namespace VRGame.SoftBody
                     cmt.IndexOf("Hair_TwinTails", System.StringComparison.OrdinalIgnoreCase) >= 0;
                 bool isLiliaShawl = !isBreast && string.Equals(cmt, "LiliaMare_Shawl", System.StringComparison.OrdinalIgnoreCase);
                 bool isLiliaRobe = !isBreast && string.Equals(cmt, "LiliaMare_Robe", System.StringComparison.OrdinalIgnoreCase);
-                bool isLiliaRibbons = !isBreast && string.Equals(cmt, "LiliaMare_Ribbons", System.StringComparison.OrdinalIgnoreCase);
 
                 var newRestRots = new Quaternion[boneList.Count];
                 for (int bi = 0; bi < boneList.Count; bi++)
@@ -952,7 +927,6 @@ namespace VRGame.SoftBody
                         isDefaultTwinTails = isDefaultTwinTails,
                         isLiliaShawl = isLiliaShawl,
                         isLiliaRobe = isLiliaRobe,
-                        isLiliaRibbons = isLiliaRibbons,
                         chainBones = boneList.ToArray(),
                         restLocalRots = newRestRots,
                         prevLocalRots = new Quaternion[boneList.Count],
@@ -969,154 +943,16 @@ namespace VRGame.SoftBody
                 _springs.Add(ms);
             }
 
-            CacheLiliaMareFrillBones();
-
             ManagedHairBoneCount = hairCount;
             _stationaryElapsedSec = 0f;
             StationaryBlend01 = 0f;
             _hasPrevKinematics = false;
         }
 
-        private void CacheLiliaMareFrillBones()
-        {
-            _liliaRobeFrillRootL = null;
-            _liliaRobeFrillRootR = null;
-            _liliaRibbonRootL = null;
-            _liliaRibbonRootR = null;
-            var frills = new List<Transform>(12);
-            var restPos = new List<Vector3>(12);
-            var restRots = new List<Quaternion>(12);
-            var samplePts = new List<Vector3>(12);
-            var sampleRads = new List<float>(12);
-
-            SkinnedMeshRenderer robeSmr = null;
-            Transform[] allTrs = GetComponentsInChildren<Transform>(true);
-            for (int i = 0; i < allTrs.Length; i++)
-            {
-                Transform t = allTrs[i];
-                if (t == null) continue;
-                if (string.Equals(t.name, "E#3_Robe_Frill_Root_L", System.StringComparison.Ordinal))
-                    _liliaRobeFrillRootL = t;
-                else if (string.Equals(t.name, "E#3_Robe_Frill_Root_R", System.StringComparison.Ordinal))
-                    _liliaRobeFrillRootR = t;
-                else if (string.Equals(t.name, "E#3_Robe_Ribbon_Root_L", System.StringComparison.Ordinal))
-                {
-                    _liliaRibbonRootL = t;
-                    _liliaRibbonRestPosL = t.localPosition;
-                }
-                else if (string.Equals(t.name, "E#3_Robe_Ribbon_Root_R", System.StringComparison.Ordinal))
-                {
-                    _liliaRibbonRootR = t;
-                    _liliaRibbonRestPosR = t.localPosition;
-                }
-                else if (string.Equals(t.name, "LiliaMare_Robe", System.StringComparison.Ordinal))
-                    robeSmr = t.GetComponent<SkinnedMeshRenderer>();
-            }
-
-            // Precompute exact mesh-vertex local centroids & extents per frill bone directly from LiliaMare_Robe.sharedMesh
-            var boneCentroidLocal = new Dictionary<Transform, Vector3>(12);
-            var boneMaxRadius = new Dictionary<Transform, float>(12);
-            if (robeSmr != null && robeSmr.sharedMesh != null && robeSmr.sharedMesh.isReadable)
-            {
-                Mesh mesh = robeSmr.sharedMesh;
-                Transform[] bones = robeSmr.bones;
-                Matrix4x4[] bindposes = mesh.bindposes;
-                Vector3[] verts = mesh.vertices;
-                BoneWeight[] bws = mesh.boneWeights;
-                if (bones != null && bindposes != null && verts != null && bws != null && bws.Length == verts.Length)
-                {
-                    var frillBoneIdx = new Dictionary<int, Transform>(12);
-                    for (int bi = 0; bi < bones.Length && bi < bindposes.Length; bi++)
-                    {
-                        Transform bt = bones[bi];
-                        if (bt != null && bt.name.StartsWith("E#3_Robe_Frill_Root_", System.StringComparison.Ordinal) &&
-                            bt != _liliaRobeFrillRootL && bt != _liliaRobeFrillRootR)
-                        {
-                            frillBoneIdx[bi] = bt;
-                        }
-                    }
-                    var sumPos = new Dictionary<Transform, Vector3>(12);
-                    var cntPos = new Dictionary<Transform, int>(12);
-                    var maxR = new Dictionary<Transform, float>(12);
-                    for (int vi = 0; vi < verts.Length; vi++)
-                    {
-                        int bi = bws[vi].boneIndex0;
-                        if (bws[vi].weight0 < 0.35f || !frillBoneIdx.TryGetValue(bi, out Transform bt)) continue;
-                        Vector3 localV = bindposes[bi].MultiplyPoint3x4(verts[vi]);
-                        sumPos[bt] = sumPos.TryGetValue(bt, out Vector3 acc) ? (acc + localV) : localV;
-                        cntPos[bt] = cntPos.TryGetValue(bt, out int cnt) ? (cnt + 1) : 1;
-                    }
-                    foreach (var kv in sumPos)
-                    {
-                        int cnt = cntPos[kv.Key];
-                        if (cnt > 0) boneCentroidLocal[kv.Key] = kv.Value / cnt;
-                    }
-                    for (int vi = 0; vi < verts.Length; vi++)
-                    {
-                        int bi = bws[vi].boneIndex0;
-                        if (bws[vi].weight0 < 0.35f || !frillBoneIdx.TryGetValue(bi, out Transform bt)) continue;
-                        if (!boneCentroidLocal.TryGetValue(bt, out Vector3 cen)) continue;
-                        Vector3 localV = bindposes[bi].MultiplyPoint3x4(verts[vi]);
-                        float d = (localV - cen).magnitude;
-                        if (!maxR.TryGetValue(bt, out float curR) || d > curR) maxR[bt] = d;
-                    }
-                    foreach (var kv in maxR) boneMaxRadius[kv.Key] = kv.Value;
-                }
-            }
-
-            void CollectFrillChildren(Transform root)
-            {
-                if (root == null) return;
-                for (int c = 0; c < root.childCount; c++)
-                {
-                    Transform ch = root.GetChild(c);
-                    if (ch == null) continue;
-                    frills.Add(ch);
-                    restPos.Add(ch.localPosition);
-                    restRots.Add(ch.localRotation);
-                    if (boneCentroidLocal.TryGetValue(ch, out Vector3 cen))
-                    {
-                        samplePts.Add(cen);
-                        sampleRads.Add(boneMaxRadius.TryGetValue(ch, out float r) ? Mathf.Clamp(r * 0.68f, 0.018f, 0.055f) : 0.032f);
-                    }
-                    else
-                    {
-                        samplePts.Add(new Vector3(0f, -0.05f, 0f));
-                        sampleRads.Add(0.032f);
-                    }
-                }
-            }
-            CollectFrillChildren(_liliaRobeFrillRootL);
-            CollectFrillChildren(_liliaRobeFrillRootR);
-
-            _liliaFrillBones = frills.ToArray();
-            _liliaFrillRestLocalPos = restPos.ToArray();
-            _liliaFrillRestLocalRots = restRots.ToArray();
-            _liliaFrillLocalSamplePts = samplePts.ToArray();
-            _liliaFrillSampleRadii = sampleRads.ToArray();
-            _liliaFrillOverrideActive = false;
-        }
-
-        private void RestoreLiliaFrillRestRotationsIfNeeded()
-        {
-            if (!_liliaFrillOverrideActive) return;
-            for (int i = 0; i < _liliaFrillBones.Length; i++)
-            {
-                if (_liliaFrillBones[i] != null)
-                {
-                    if (i < _liliaFrillRestLocalPos.Length) _liliaFrillBones[i].localPosition = _liliaFrillRestLocalPos[i];
-                    if (i < _liliaFrillRestLocalRots.Length) _liliaFrillBones[i].localRotation = _liliaFrillRestLocalRots[i];
-                }
-            }
-            if (_liliaRibbonRootL != null) _liliaRibbonRootL.localPosition = _liliaRibbonRestPosL;
-            if (_liliaRibbonRootR != null) _liliaRibbonRootR.localPosition = _liliaRibbonRestPosR;
-            _liliaFrillOverrideActive = false;
-        }
-
         /// <summary>
-        /// Strictly scoped Scene_Lap (SeizaSupinePartnerController active) deterministic cloth-surface & bed-floor
-        /// projection for Lilia Mare's cape (LiliaMare_Shawl), back robe (LiliaMare_Robe), sleeve ribbons
-        /// (LiliaMare_Ribbons), and rigid sleeve frills (E#3_Robe_Frill_Root_L/R).
+        /// Strictly scoped Scene_Lap (SeizaSupinePartnerController active) deterministic cloth-surface &amp; bed-floor
+        /// projection for Lilia Mare's cape (LiliaMare_Shawl) and back robe hem (LiliaMare_Robe / E#3.Jacket_Root).
+        /// Bolero sleeve cuffs &amp; sleeve ribbons stay 100% untouched to preserve cuff silhouette.
         /// Invoked strictly POST-IK (from SoftBodyBreastController right after SelfHandBreastRigController
         /// finalizes UpperArm/LowerArm poses, or from StepHairPostBlend during transition blends).
         /// Preserves exact bone lengths (zero mesh stretch) and has 0% execution outside Scene_Lap or other outfits.
@@ -1131,7 +967,7 @@ namespace VRGame.SoftBody
             for (int i = 0; i < _springs.Count; i++)
             {
                 ManagedSpring ms = _springs[i];
-                if (ms != null && (ms.isLiliaShawl || ms.isLiliaRobe || ms.isLiliaRibbons) &&
+                if (ms != null && (ms.isLiliaShawl || ms.isLiliaRobe) &&
                     ms.component != null && ms.component.isActiveAndEnabled)
                 {
                     hasActiveLiliaSpring = true;
@@ -1143,7 +979,6 @@ namespace VRGame.SoftBody
                 !_seizaCtrl.TryGetLapPartnerCapsules(out LapPartnerCapsule[] partnerCaps, out int partnerCapCount,
                     out float bedFloorY, out Vector3 baseOriginW, out Quaternion baseRotW))
             {
-                RestoreLiliaFrillRestRotationsIfNeeded();
                 return;
             }
 
@@ -1162,44 +997,18 @@ namespace VRGame.SoftBody
             Vector3 backW = -(baseRotW * Vector3.forward);
             Vector3 rightW = baseRotW * Vector3.right;
 
-            // Gently lift sleeve ribbon roots if the lowered forearm presses their proximal anchor into the partner's thigh
-            void LiftRootAbovePartner(Transform rootT, Vector3 restLocalPos, float clearMargin)
-            {
-                if (rootT == null) return;
-                rootT.localPosition = restLocalPos;
-                Vector3 wp = rootT.position;
-                float sideSign = Vector3.Dot(wp - baseOriginW, rightW) >= 0f ? 1f : -1f;
-                Vector3 outW = rightW * sideSign;
-                Vector3 cur = wp;
-                bool lifted = false;
-                for (int ci = 0; ci < partnerCapCount; ci++)
-                {
-                    if (PushOutOfTaperedCapsule(ref cur, partnerCaps[ci].a, partnerCaps[ci].b,
-                        partnerCaps[ci].radiusA + clearMargin, partnerCaps[ci].radiusB + clearMargin,
-                        upW, backW, outW, preferOverTop: true))
-                        lifted = true;
-                }
-                if (lifted)
-                {
-                    Vector3 delta = cur - wp;
-                    float mag = delta.magnitude;
-                    if (mag > 0.055f) delta *= 0.055f / mag;
-                    rootT.position = wp + delta;
-                }
-            }
-            LiftRootAbovePartner(_liliaRibbonRootL, _liliaRibbonRestPosL, 0.022f);
-            LiftRootAbovePartner(_liliaRibbonRootR, _liliaRibbonRestPosR, 0.022f);
-
-            // Project each Lilia Mare spring chain (Shawl, Robe, Ribbons) parent -> child cleanly over partner + Milltina feet + bed
+            // Project ONLY Lilia Mare cape (LiliaMare_Shawl) & back robe hem (LiliaMare_Robe / E#3.Jacket_Root)
+            // cleanly over partner + Milltina feet + bed. Bolero sleeve cuffs (E#3_Robe_Frill_Root_L/R) and
+            // sleeve ribbons (E#3_Robe_Ribbon_Root_L/R) are intentionally left untouched so sleeve cuff shapes stay clean!
             for (int i = 0; i < _springs.Count; i++)
             {
                 ManagedSpring ms = _springs[i];
                 if (ms == null || ms.component == null || !ms.component.isActiveAndEnabled) continue;
-                if (!ms.isLiliaShawl && !ms.isLiliaRobe && !ms.isLiliaRibbons) continue;
+                if (!ms.isLiliaShawl && !ms.isLiliaRobe) continue;
 
-                float partnerMargin = ms.isLiliaShawl ? 0.052f : (ms.isLiliaRobe ? 0.038f : 0.046f);
+                float partnerMargin = ms.isLiliaShawl ? 0.052f : 0.038f;
                 float millFootMargin = ms.isLiliaShawl ? 0.042f : 0.030f;
-                float floorMargin = ms.isLiliaShawl ? 0.054f : (ms.isLiliaRobe ? 0.058f : 0.034f);
+                float floorMargin = ms.isLiliaShawl ? 0.054f : 0.058f;
 
                 var roots = ms.component.RootBones;
                 if (roots == null) continue;
@@ -1216,86 +1025,6 @@ namespace VRGame.SoftBody
                         partnerMargin, millFootMargin,
                         upW, backW, rightW * sideSign);
                 }
-            }
-
-            // Compress/fold ONLY penetrating bell-sleeve frill petals (E#3_Robe_Frill_Root_L/R) smoothly up onto the
-            // partner's thigh surface using each petal's exact mesh-vertex local centroid & extent (upper petals stay 0% moved!).
-            if (_liliaFrillBones.Length > 0)
-            {
-                for (int fi = 0; fi < _liliaFrillBones.Length; fi++)
-                {
-                    Transform fb = _liliaFrillBones[fi];
-                    if (fb == null) continue;
-                    fb.localPosition = _liliaFrillRestLocalPos[fi];
-                    fb.localRotation = _liliaFrillRestLocalRots[fi];
-
-                    Vector3 cenLocal = _liliaFrillLocalSamplePts[fi];
-                    float rad = _liliaFrillSampleRadii[fi];
-                    Vector3 cenW = fb.TransformPoint(cenLocal);
-                    float sideSign = Vector3.Dot(cenW - baseOriginW, rightW) >= 0f ? 1f : -1f;
-                    Vector3 outW = rightW * sideSign;
-
-                    Vector3 cur = cenW;
-                    bool hit = false;
-                    for (int iter = 0; iter < 3; iter++)
-                    {
-                        bool iterHit = false;
-                        for (int ci = 0; ci < partnerCapCount; ci++)
-                        {
-                            if (PushOutOfTaperedCapsule(ref cur, partnerCaps[ci].a, partnerCaps[ci].b,
-                                partnerCaps[ci].radiusA + rad, partnerCaps[ci].radiusB + rad,
-                                upW, backW, outW, preferOverTop: true))
-                                iterHit = true;
-                        }
-                        float minY = bedFloorY + rad;
-                        if (cur.y < minY) { cur.y = minY; iterHit = true; }
-                        if (!iterHit) break;
-                        hit = true;
-                    }
-
-                    if (hit)
-                    {
-                        Vector3 pivotW = fb.position;
-                        Vector3 origRel = cenW - pivotW;
-                        float origLen = origRel.magnitude;
-                        if (origLen > 0.008f)
-                        {
-                            // Fold the petal rotation smoothly upward/outward (capped at 55 deg so lace drapes naturally!)
-                            Vector3 wantRel = cur - pivotW;
-                            if (wantRel.sqrMagnitude > 1e-8f)
-                            {
-                                Quaternion fullRot = Quaternion.FromToRotation(origRel / origLen, wantRel.normalized);
-                                fullRot.ToAngleAxis(out float ang, out Vector3 ax);
-                                if (ang > 180f) ang -= 360f;
-                                if (Mathf.Abs(ang) > 0.25f && ax.sqrMagnitude > 1e-6f)
-                                {
-                                    float clampedAng = Mathf.Clamp(ang, -55f, 55f);
-                                    fb.rotation = Quaternion.AngleAxis(clampedAng, ax) * fb.rotation;
-                                }
-                            }
-                        }
-
-                        // Re-sample post-rotation centroid and gently tuck the petal upward against the thigh if still touching
-                        Vector3 postCenW = fb.TransformPoint(cenLocal);
-                        Vector3 postCur = postCenW;
-                        bool stillHit = false;
-                        for (int ci = 0; ci < partnerCapCount; ci++)
-                        {
-                            if (PushOutOfTaperedCapsule(ref postCur, partnerCaps[ci].a, partnerCaps[ci].b,
-                                partnerCaps[ci].radiusA + rad, partnerCaps[ci].radiusB + rad,
-                                upW, backW, outW, preferOverTop: true))
-                                stillHit = true;
-                        }
-                        if (stillHit)
-                        {
-                            Vector3 shift = postCur - postCenW;
-                            float sm = shift.magnitude;
-                            if (sm > 0.075f) shift *= 0.075f / sm;
-                            fb.position += shift;
-                        }
-                    }
-                }
-                _liliaFrillOverrideActive = true;
             }
         }
 

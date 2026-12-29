@@ -161,6 +161,8 @@ namespace VRGame.SoftBody
         private float _selfGrabUnderLiftMeters;
         private Vector3 _selfGrabLeftPalmWorld;
         private Vector3 _selfGrabRightPalmWorld;
+        private float _extSelfGrabBottomTrimFrac;
+        private float _extSelfGrabTopBoostMeters;
         private Vector3 _prevRootPos;
         private bool _hasPrevRootPos;
         private Vector3 _prevChestPos;
@@ -275,6 +277,23 @@ namespace VRGame.SoftBody
             _extForwardStretch = 0f;
             _extForwardSlideMeters = 0f;
             _extForwardDroopPitchDeg = 0f;
+        }
+
+        /// <summary>
+        /// Strictly scoped visual vertical-stroke bottom trim (e.g., Lap M4 / PZ1_Seiza_004: trims the bottom 30%
+        /// of the visual vertical stroke while preserving the exact upper peak and turnaround phase timing so
+        /// external MFP/Intiface Funscript sync &amp; range remain 100% untouched). Defaults to 0 -> bit-identical everywhere else.
+        /// </summary>
+        public void SetExternalSelfGrabBottomTrim(float bottomTrimFraction, float topBoostMeters = 0f)
+        {
+            _extSelfGrabBottomTrimFrac = Mathf.Clamp(bottomTrimFraction, 0f, 0.75f);
+            _extSelfGrabTopBoostMeters = Mathf.Clamp(topBoostMeters, -0.010f, 0.015f);
+        }
+
+        public void ClearExternalSelfGrabBottomTrim()
+        {
+            _extSelfGrabBottomTrimFrac = 0f;
+            _extSelfGrabTopBoostMeters = 0f;
         }
 
         /// <summary>
@@ -1583,7 +1602,16 @@ namespace VRGame.SoftBody
                 else
                 {
                     acLiftY = Mathf.Clamp(strokeDelta.y * _selfGrabLiftGain, -0.013f * sizeScale, 0.016f * sizeScale);
-                    totalLiftY = Mathf.Clamp(dcLiftY + acLiftY, -0.010f * sizeScale, 0.023f * sizeScale) * w;
+                    float rawTotalY = Mathf.Clamp(dcLiftY + acLiftY, -0.010f * sizeScale, 0.023f * sizeScale);
+                    if (_extSelfGrabBottomTrimFrac > 1e-4f)
+                    {
+                        float topRef = (0.023f + _extSelfGrabTopBoostMeters) * sizeScale;
+                        totalLiftY = (topRef - (1f - _extSelfGrabBottomTrimFrac) * (topRef - rawTotalY)) * w;
+                    }
+                    else
+                    {
+                        totalLiftY = rawTotalY * w;
+                    }
 
                     forwardZ = Mathf.Clamp(strokeDelta.z * 0.35f + Mathf.Max(0f, totalLiftY) * 0.12f, -0.004f, 0.008f) * w;
                     float liftNorm01 = Mathf.Clamp01(totalLiftY / Mathf.Max(0.010f, 0.022f * sizeScale));

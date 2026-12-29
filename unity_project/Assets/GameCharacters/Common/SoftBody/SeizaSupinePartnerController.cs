@@ -614,6 +614,7 @@ namespace VRGame.SoftBody
             {
                 softBody.ClearExternalForwardStretch();
                 softBody.ClearExternalSupportSurface();
+                softBody.ClearExternalSelfGrabBottomTrim();
                 softBody.ClearPreseededSelfGrabPalmAnchors();
                 softBody.SetExtraUnderSupportCradle(0f, 0f, 0f, 0f, 1.0f, 0f);
             }
@@ -725,6 +726,14 @@ namespace VRGame.SoftBody
                     softBody.SetExternalForwardStretch(entry.breastForwardStretch, dynSlideM, entry.breastDroopPitchDeg);
                 else
                     softBody.ClearExternalForwardStretch();
+
+                // Strictly scoped Lap M4 (mIdx==3, PZ1_Seiza_004) across all 3 body variants:
+                // trim bottom 30% of visual vertical stroke so lower turnaround rises cleanly while keeping
+                // upper peak & phase timing identical (zero effect on external MFP/Intiface Funscript range!).
+                if (mIdx == 3)
+                    softBody.SetExternalSelfGrabBottomTrim(0.30f, 0.0012f);
+                else
+                    softBody.ClearExternalSelfGrabBottomTrim();
 
                 if (entry.isAlternatingLR)
                 {

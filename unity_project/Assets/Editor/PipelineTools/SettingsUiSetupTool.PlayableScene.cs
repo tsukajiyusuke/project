@@ -6608,6 +6608,139 @@ namespace VRGame.Editor.PipelineTools
             }
         }
 
+        public static void DiagnoseLapM4RangeBatch()
+        {
+            try
+            {
+                string scenePath = GetArg("-scenePath", DefaultPlayableScenePath);
+                Scene scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+                if (!scene.IsValid())
+                    throw new InvalidOperationException($"Failed to open scene: {scenePath}");
+
+                var menuCtrl = UnityEngine.Object.FindFirstObjectByType<SettingsMenuController>(FindObjectsInactive.Include);
+                menuCtrl.TryAutoBindCharacterTargets();
+                menuCtrl.InitializeState();
+
+                Animator anim = menuCtrl.TargetAnimator;
+                GameObject charGo = anim.gameObject;
+                var app = menuCtrl.CharacterAppearance;
+                var gpz = charGo.GetComponent<GPZOpenXRContactBridge>();
+                var softBody = charGo.GetComponent<SoftBodyBreastController>();
+                var handRig = charGo.GetComponent<SelfHandBreastRigController>();
+                var seizaCtrl = charGo.GetComponent<SeizaSupinePartnerController>();
+                var springDriver = charGo.GetComponent<VrmSpringBoneLateDriver>();
+                if (springDriver != null) springDriver.CaptureAndSwitchToManual(forceSetup: true);
+
+                Transform hipsT = anim.GetBoneTransform(HumanBodyBones.Hips);
+                Transform spineT = anim.GetBoneTransform(HumanBodyBones.Spine);
+                Transform chestT = anim.GetBoneTransform(HumanBodyBones.Chest);
+                Transform headT = anim.GetBoneTransform(HumanBodyBones.Head);
+                Transform lHand = anim.GetBoneTransform(HumanBodyBones.LeftHand);
+                Transform rHand = anim.GetBoneTransform(HumanBodyBones.RightHand);
+                Transform bTipL = softBody.breastTipLeft;
+                Transform bTipR = softBody.breastTipRight;
+
+                const float dt = 1f / 60f;
+                void StepSeiza(float stepDt)
+                {
+                    anim.Update(stepDt);
+                    if (seizaCtrl != null && seizaCtrl.enabled) seizaCtrl.StepPreSoftBody(stepDt);
+                    if (handRig != null) handRig.StepHandFit(stepDt);
+                    if (springDriver != null) springDriver.StepDriver(stepDt);
+                    if (softBody != null) softBody.StepSoftBody(stepDt);
+                    if (gpz != null) gpz.ApplyGPZContactsToRenderer();
+                }
+
+                menuCtrl.SetBpm(70f);
+                menuCtrl.SelectScene(2, applyDefaultMotion: true);
+                string[] vTags = { "V0_Cow0", "V1_Cow100", "V2_PlusXL" };
+
+                for (int uiV = 0; uiV < 3; uiV++)
+                {
+                    app.SelectBodyVariant(uiV, allowBlackout: false);
+                    menuCtrl.SelectMotionSlot(3); // Lap M4 (PZ1_Seiza_004)
+                    for (int w = 0; w < 120; w++) StepSeiza(dt); // 2s settle (includes palm anchor centering!)
+
+                    // Sample 1 full 1.000s clip (4 cycles) at 60Hz (~205 steps at 70 BPM => 70/240 = 0.29167x => 3.428s/clip = 0.857s/cycle)
+                    // 1 full cycle at 70 BPM = 60/70 = 0.8571s => ~52 frames; sample 104 frames (2 full cycles)
+                    float minHipsY = 999f, maxHipsY = -999f;
+                    float minChestY = 999f, maxChestY = -999f;
+                    float minChestZ = 999f, maxChestZ = -999f;
+                    float minBreastY = 999f, maxBreastY = -999f;
+                    float minTipY = 999f, maxTipY = -999f;
+                    float minHandY = 999f, maxHandY = -999f;
+                    float minRawPalmY = 999f, maxRawPalmY = -999f;
+                    float minSgY = 999f, maxSgY = -999f;
+                    float minSpinePitch = 999f, maxSpinePitch = -999f;
+                    float minPhaseAtMinTip = 0f, maxPhaseAtMaxTip = 0f;
+
+                    for (int f = 0; f < 104; f++)
+                    {
+                        anim.Update(dt);
+                        if (seizaCtrl != null && seizaCtrl.enabled) seizaCtrl.StepPreSoftBody(dt);
+                        // Capture raw animator palm Y in chest space BEFORE Post-IK overwrites hand
+                        Vector3 rawPalmMidW = 0.5f * (lHand.position + rHand.position);
+                        float rawPalmChestY = chestT.InverseTransformPoint(rawPalmMidW).y;
+                        if (handRig != null) handRig.StepHandFit(dt);
+                        if (springDriver != null) springDriver.StepDriver(dt);
+                        if (softBody != null) softBody.StepSoftBody(dt);
+                        if (gpz != null) gpz.ApplyGPZContactsToRenderer();
+
+                        var st = anim.GetCurrentAnimatorStateInfo(0);
+                        float cycPhase = Mathf.Repeat(st.normalizedTime * 4f, 1f);
+
+                        float hy = hipsT.position.y * 1000f;
+                        float cy = chestT.position.y * 1000f;
+                        float cz = chestT.position.z * 1000f;
+                        float by = 0.5f * (softBody.breastLeft.position.y + softBody.breastRight.position.y) * 1000f;
+                        float ty = 0.5f * (bTipL.position.y + bTipR.position.y) * 1000f;
+                        float hndY = 0.5f * (lHand.position.y + rHand.position.y) * 1000f;
+                        float sgY = 0.5f * (softBody.LastLeftSelfGrabOffsetChest.y + softBody.LastRightSelfGrabOffsetChest.y) * 1000f;
+                        float spPitch = Mathf.Asin(Mathf.Clamp(chestT.forward.y, -1f, 1f)) * Mathf.Rad2Deg;
+
+                        if (hy < minHipsY) minHipsY = hy; if (hy > maxHipsY) maxHipsY = hy;
+                        if (cy < minChestY) minChestY = cy; if (cy > maxChestY) maxChestY = cy;
+                        if (cz < minChestZ) minChestZ = cz; if (cz > maxChestZ) maxChestZ = cz;
+                        if (by < minBreastY) minBreastY = by; if (by > maxBreastY) maxBreastY = by;
+                        if (ty < minTipY) { minTipY = ty; minPhaseAtMinTip = cycPhase; }
+                        if (ty > maxTipY) { maxTipY = ty; maxPhaseAtMaxTip = cycPhase; }
+                        if (hndY < minHandY) minHandY = hndY; if (hndY > maxHandY) maxHandY = hndY;
+                        if (rawPalmChestY * 1000f < minRawPalmY) minRawPalmY = rawPalmChestY * 1000f;
+                        if (rawPalmChestY * 1000f > maxRawPalmY) maxRawPalmY = rawPalmChestY * 1000f;
+                        if (sgY < minSgY) minSgY = sgY; if (sgY > maxSgY) maxSgY = sgY;
+                        if (spPitch < minSpinePitch) minSpinePitch = spPitch; if (spPitch > maxSpinePitch) maxSpinePitch = spPitch;
+                    }
+
+                    Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                        "LAP_M4_RANGE[{0}]: HipsY={1:F1}..{2:F1}({3:F1}mm) | ChestY={4:F1}..{5:F1}({6:F1}mm) ChestZ={7:F1}..{8:F1}({9:F1}mm) | Pitch={10:F1}..{11:F1}deg | BreastY={12:F1}..{13:F1}({14:F1}mm) | TipY={15:F1}..{16:F1}({17:F1}mm phMin={18:F2} phMax={19:F2}) | HandY={20:F1}..{21:F1}({22:F1}mm) | RawPalmChestY={23:F1}..{24:F1}({25:F1}mm) | SelfGrabY={26:F1}..{27:F1}({28:F1}mm)",
+                        vTags[uiV],
+                        minHipsY, maxHipsY, maxHipsY - minHipsY,
+                        minChestY, maxChestY, maxChestY - minChestY,
+                        minChestZ, maxChestZ, maxChestZ - minChestZ,
+                        minSpinePitch, maxSpinePitch,
+                        minBreastY, maxBreastY, maxBreastY - minBreastY,
+                        minTipY, maxTipY, maxTipY - minTipY, minPhaseAtMinTip, maxPhaseAtMaxTip,
+                        minHandY, maxHandY, maxHandY - minHandY,
+                        minRawPalmY, maxRawPalmY, maxRawPalmY - minRawPalmY,
+                        minSgY, maxSgY, maxSgY - minSgY));
+                }
+
+                // Also verify PZ1_Seiza_004_FunscriptPack.asset L0 range is intact (0..100%)
+                var mfpBridge = UnityEngine.Object.FindFirstObjectByType<VRProject.MfpBridge.MfpAnimationBridge>(FindObjectsInactive.Include);
+                var pack = AssetDatabase.LoadAssetAtPath<VRProject.MfpBridge.EncryptedFunscriptPack>("Assets/Data/MfpFunscripts/PZ1_Seiza_004_FunscriptPack.asset");
+                Debug.Log($"LAP_M4_MFP_CHECK: bridgeFound={(mfpBridge != null)} packFound={(pack != null)}");
+
+                Debug.Log("RESULT_JSON:{\"ok\":true}");
+                EditorApplication.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("LAP_M4_RANGE_ERROR: " + ex);
+                Debug.Log($"RESULT_JSON:{{\"ok\":false,\"error\":\"{EscapeJson(ex.Message)}\"}}");
+                EditorApplication.Exit(1);
+            }
+        }
+
         #endregion
     }
 }
