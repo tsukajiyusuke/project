@@ -147,7 +147,8 @@ namespace VRGame.SoftBody
                     cmt.StartsWith("CatTraits_", System.StringComparison.OrdinalIgnoreCase) ||
                     cmt.StartsWith("Lunabelle_", System.StringComparison.OrdinalIgnoreCase) ||
                     cmt.StartsWith("NutsBunny_", System.StringComparison.OrdinalIgnoreCase) ||
-                    cmt.StartsWith("MhWitch_", System.StringComparison.OrdinalIgnoreCase);
+                    cmt.StartsWith("MhWitch_", System.StringComparison.OrdinalIgnoreCase) ||
+                    cmt.StartsWith("LiliaMare_", System.StringComparison.OrdinalIgnoreCase);
 
                 var list = new List<VRMSpringBoneColliderGroup>();
                 if (orig != null)

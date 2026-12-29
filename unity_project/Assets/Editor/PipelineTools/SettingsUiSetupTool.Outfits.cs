@@ -27,7 +27,8 @@ namespace VRGame.Editor.PipelineTools
             "デフォルト",
             "ルナベル",
             "ナッツバニー",
-            "ウィッチ"
+            "ウィッチ",
+            "リリアマーレ"
         };
 
         private struct LunabelleMeshSpec
