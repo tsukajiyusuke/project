@@ -726,6 +726,7 @@ namespace VRGame.Editor.PipelineTools
                 vrLoco.DisableUnusedControllerUi(); // Must NEVER disable VrBlackoutCurtainCanvas!
                 vrBlackoutFaderOk =
                     menuCtrl.UseBlackoutOnSceneSwitch &&
+                    menuCtrl.UseBlackoutOnKneelBMotionSwitch &&
                     menuCtrl.SceneFader == fader &&
                     fader.IsVrCurtainCanvasEnabled &&
                     fader.VrCurtainRenderQueue == 4500;

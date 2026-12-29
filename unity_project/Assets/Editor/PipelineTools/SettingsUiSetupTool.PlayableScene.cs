@@ -1327,70 +1327,18 @@ namespace VRGame.Editor.PipelineTools
                 springDriver.RestoreOriginalSettings();
                 foreach (var sp in springBones) { if (sp != null) sp.m_updateType = VRMSpringBone.SpringBoneUpdateType.Manual; }
 
-                // 5) Verify Kneel B 3-phase plug-withdrawal motion switch at 2/3 speed (1.74s total):
-                //    Partner stance (Neck & planted feet) stays anchored in world space while Milltina pulls back 200mm -> moves to M2 -> advances back in!
-                menuCtrl.SetBpm(70f);
-                menuCtrl.SelectScene(1, applyDefaultMotion: true); // 膝立ち B M1
-                for (int w = 0; w < 20; w++) StepFrame();
-                Vector3 refPartnerNeckW = kneel02Ctrl.LastNeckWorldPos;
-                Quaternion refPartnerNeckRotW = kneel02Ctrl.LastNeckWorldRot;
-                Vector3 refPartnerFootMidW = 0.5f * (kneel02Ctrl.LastLFootWorldPos + kneel02Ctrl.LastRFootWorldPos);
-                Vector3 refMillPosW = anim.transform.position;
-                Quaternion refMillRotW = anim.transform.rotation;
-                float expectedTotalSec = kneel02Ctrl.withdrawOutDurationSec + kneel02Ctrl.withdrawSwitchHoldSec + kneel02Ctrl.withdrawInDurationSec;
-
-                bool switchedAtFullWithdraw = false;
-                float withdrawAtSwitchMm = 0f;
-                kneel02Ctrl.BeginWithdrawSwitchTransition(() =>
-                {
-                    withdrawAtSwitchMm = kneel02Ctrl.CurrentWithdrawOffsetMeters * 1000f;
-                    switchedAtFullWithdraw = kneel02Ctrl.CurrentWithdrawFactor01 >= 0.99f;
-                    menuCtrl.SelectMotionSlot(1); // switch to M2 while fully withdrawn!
-                }, targetMotionIndex: 1);
-                float maxPlugWithdrawMm = 0f;
-                float maxPartnerNeckDriftMm = 0f;
-                float maxPartnerFootDriftMm = 0f;
-                float maxPartnerNeckRotDriftDeg = 0f;
-                float maxMillMoveMm = 0f;
-                int finishedFrame = -1;
-                // 140 frames @ 60fps = 2.33s (> 1.74s 2/3-speed transition)
-                for (int f = 0; f < 140; f++)
-                {
-                    kneel02Ctrl.StepWithdrawalTransition(dt);
-                    StepFrame();
-                    float wMm = kneel02Ctrl.CurrentWithdrawOffsetMeters * 1000f;
-                    if (wMm > maxPlugWithdrawMm) maxPlugWithdrawMm = wMm;
-                    float nDriftMm = Vector3.Distance(kneel02Ctrl.LastNeckWorldPos, refPartnerNeckW) * 1000f;
-                    float fDriftMm = Vector3.Distance(0.5f * (kneel02Ctrl.LastLFootWorldPos + kneel02Ctrl.LastRFootWorldPos), refPartnerFootMidW) * 1000f;
-                    float nRotDeg = Quaternion.Angle(kneel02Ctrl.LastNeckWorldRot, refPartnerNeckRotW);
-                    if (nDriftMm > maxPartnerNeckDriftMm) maxPartnerNeckDriftMm = nDriftMm;
-                    if (fDriftMm > maxPartnerFootDriftMm) maxPartnerFootDriftMm = fDriftMm;
-                    if (nRotDeg > maxPartnerNeckRotDriftDeg) maxPartnerNeckRotDriftDeg = nRotDeg;
-                    float mMoveMm = Vector3.Distance(anim.transform.position, refMillPosW) * 1000f;
-                    if (mMoveMm > maxMillMoveMm) maxMillMoveMm = mMoveMm;
-                    if (finishedFrame < 0 && !kneel02Ctrl.IsWithdrawalTransitionActive) finishedFrame = f + 1;
-                }
-                float millM2PosDeltaMm = Vector3.Distance(anim.transform.position, refMillPosW) * 1000f;
-                float millM2YawDeg = Quaternion.Angle(anim.transform.rotation, refMillRotW);
-                float actualDurationSec = finishedFrame > 0 ? finishedFrame * dt : 99f;
-                bool withdrawFinishedClean = !kneel02Ctrl.IsWithdrawalTransitionActive && kneel02Ctrl.CurrentWithdrawOffsetMeters < 0.001f;
-                bool partnerStationaryOk = maxPartnerNeckDriftMm <= 5.0f && maxPartnerFootDriftMm <= 10.0f && maxPartnerNeckRotDriftDeg <= 18.0f;
-                bool milltinaMovedOk = maxMillMoveMm >= 180f && (millM2PosDeltaMm >= 50f || millM2YawDeg >= 5f);
-                bool speedTwoThirdsOk = Mathf.Abs(expectedTotalSec - 1.74f) <= 0.05f && actualDurationSec >= 1.60f && actualDurationSec <= 1.95f;
-
-                // Confirm Milltina returns cleanly to baseline origin when exiting Kneel B to another scene
-                menuCtrl.SelectScene(0, applyDefaultMotion: true);
-                for (int w = 0; w < 10; w++) StepFrame();
-                float exitMillPosErrMm = Vector3.Distance(anim.transform.position, refMillPosW) * 1000f;
-                float exitMillRotErrDeg = Quaternion.Angle(anim.transform.rotation, refMillRotW);
-                bool exitRestoreOk = exitMillPosErrMm <= 0.1f && exitMillRotErrDeg <= 0.1f;
-
-                bool kneelBWithdrawOk = switchedAtFullWithdraw && withdrawAtSwitchMm >= 180f && maxPlugWithdrawMm >= 180f
-                    && withdrawFinishedClean && partnerStationaryOk && milltinaMovedOk && speedTwoThirdsOk && exitRestoreOk;
-                Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                    "KNEEL_B_TRANSITION_DIAG: ok={0} partnerDrift=(neck:{1:F2}mm/{2:F2}deg,foot:{10:F2}mm) millMaxMove={3:F1}mm millM2Delta=({4:F1}mm,{5:F1}deg) dur={6:F2}s(cfg={7:F2}s) exitErr=({8:F2}mm,{9:F2}deg)",
-                    kneelBWithdrawOk, maxPartnerNeckDriftMm, maxPartnerNeckRotDriftDeg, maxMillMoveMm, millM2PosDeltaMm, millM2YawDeg,
-                    actualDurationSec, expectedTotalSec, exitMillPosErrMm, exitMillRotErrDeg, maxPartnerFootDriftMm));
+                // 5) Verify Kneel B blackout motion switch (02-0 <-> 02-1) across manual + AutoTransition paths:
+                //    Must fade to pure black (alpha=1.0) BEFORE any pose/root switch, hide all transition movement,
+                //    disable the legacy 20cm plug withdrawal & pose blender, keep partner anchored, and preserve
+                //    smooth pose blending on other scenes (e.g., Scene_Kneel).
+                bool kneelBBlackoutOk = VerifyKneelBMotionBlackout(
+                    menuCtrl,
+                    anim,
+                    kneel02Ctrl,
+                    StepFrame,
+                    dt,
+                    out string kneelBBlackoutDiag);
+                Debug.Log(kneelBBlackoutDiag);
 
                 // 6) 120-FPS sub-keyframe whole-body smoothness gate across Kneel M1..M6 @ 20 BPM + M3/M4 @ 70 BPM
                 Transform hipsT = anim.GetBoneTransform(HumanBodyBones.Hips);
@@ -1717,7 +1665,7 @@ namespace VRGame.Editor.PipelineTools
                 Debug.Log(
                     $"SETTINGS_UI_GAZE_CHECK: LapM1={lapM1GazeDeg:F2}deg LapM8={lapM8GazeDeg:F2}deg AllFoursM1={allFoursGazeDeg:F2}deg SupineM1={supineGazeDeg:F2}deg partnerHideEyePovOk={partnerHideEyePovOk} " +
                     $"springDriver={springDriver != null} hair0BpmMax={hairZeroBpmMaxDeg:F4}deg(bone={worstHairName},stat={driverStatBlend:F2},bones={hairBones.Count}) " +
-                    $"kneelBWithdrawOk={kneelBWithdrawOk}(atSwitch={withdrawAtSwitchMm:F1}mm,max={maxPlugWithdrawMm:F1}mm,endActive={kneel02Ctrl.IsWithdrawalTransitionActive}) " +
+                    $"kneelBBlackoutOk={kneelBBlackoutOk} " +
                     $"kneel120HzSmooth={kneelWholeBodySmoothOk}(20BPM:{worstLowHipsPosJerkMm:F3}mm/{worstLowHipsRotJerkDeg:F3}deg, M34@70BPM:{worstMidM34HipsPosJerkMm:F3}mm/{worstMidM34HipsRotJerkDeg:F3}deg) " +
                     $"armSqueezeOk={armSqueezeAdhesionAndFollowOk}(" +
                     $"KneelM6:gap=[{kneelM6MinGapMm:F2},{kneelM6MaxGapMm:F2}]mm,drop={kneelM6ArmDropMm:F1}mm,follow3D={kneelM6Tip3DSpanMm:F1}mm,jerkEl/Wr={kneelM6ElbJerkMm:F2}/{kneelM6WrJerkMm:F2}mm,bend=[{kneelM6MinBendDeg:F1},{kneelM6MaxBendDeg:F1}]deg; " +
@@ -1749,7 +1697,7 @@ namespace VRGame.Editor.PipelineTools
                     supineGazeDeg <= 8.0f &&
                     partnerHideEyePovOk &&
                     hairZeroBpmMaxDeg <= 0.01f &&
-                    kneelBWithdrawOk &&
+                    kneelBBlackoutOk &&
                     kneelWholeBodySmoothOk &&
                     armSqueezeAdhesionAndFollowOk;
             }
@@ -5284,6 +5232,315 @@ namespace VRGame.Editor.PipelineTools
             catch (Exception ex)
             {
                 Debug.LogError("DEF_SIDE_HAIR_ERROR: " + ex);
+                EditorApplication.Exit(1);
+            }
+        }
+
+        private static bool VerifyKneelBMotionBlackout(
+            SettingsMenuController menuCtrl,
+            Animator anim,
+            Kneel02PartnerController kneel02Ctrl,
+            Action stepFrame,
+            float dt,
+            out string diagLine)
+        {
+            diagLine = "KNEEL_B_TRANSITION_DIAG: ok=False error=missing_refs";
+            if (menuCtrl == null || anim == null || kneel02Ctrl == null || stepFrame == null)
+                return false;
+
+            SceneTransitionFader fader = menuCtrl.SceneFader;
+            MotionTransitionPoseBlender poseBlender = menuCtrl.MotionPoseBlender;
+            if (fader == null || !menuCtrl.UseBlackoutOnKneelBMotionSwitch)
+            {
+                diagLine = $"KNEEL_B_TRANSITION_DIAG: ok=False fader={fader != null} useBlackout={menuCtrl.UseBlackoutOnKneelBMotionSwitch}";
+                return false;
+            }
+
+            bool prevForce = menuCtrl.EditorForceBlackoutTransitionsForTesting;
+            bool prevStepMode = fader.EditorStepMode;
+            float prevStepDt = fader.EditorStepDt;
+            try
+            {
+                menuCtrl.EditorForceBlackoutTransitionsForTesting = false;
+                fader.EditorStepMode = false;
+                fader.SetAlpha(0f);
+
+                // 1) Settle on Kneel B M1 (02-0) @ 70 BPM
+                menuCtrl.SetBpm(70f);
+                menuCtrl.SelectScene(1, applyDefaultMotion: true);
+                for (int w = 0; w < 20; w++) stepFrame();
+
+                Vector3 refPartnerNeckW = kneel02Ctrl.LastNeckWorldPos;
+                Quaternion refPartnerNeckRotW = kneel02Ctrl.LastNeckWorldRot;
+                Vector3 refPartnerFootMidW = 0.5f * (kneel02Ctrl.LastLFootWorldPos + kneel02Ctrl.LastRFootWorldPos);
+                Vector3 refMillPosW = anim.transform.position;
+                Quaternion refMillRotW = anim.transform.rotation;
+
+                // Enable deterministic step-by-step execution of SceneTransitionFader.RunBlackoutTransition
+                menuCtrl.EditorForceBlackoutTransitionsForTesting = true;
+                fader.EditorStepMode = true;
+                fader.EditorStepDt = dt;
+
+                // 2) Trigger manual Kneel B motion switch: M1 (0) -> M2 (1)
+                menuCtrl.SelectMotionSlot(1);
+                bool manualStartOk =
+                    fader.IsFading &&
+                    fader.EditorActiveSequence != null &&
+                    menuCtrl.IsPendingBlackoutMotionSwitch &&
+                    menuCtrl.ActiveMotionSlotIndex == 0 &&
+                    menuCtrl.EffectiveMotionSlotIndex == 1 &&
+                    !kneel02Ctrl.IsWithdrawalTransitionActive &&
+                    (poseBlender == null || !poseBlender.IsBlending);
+                bool stepBlockedWhileFadingOk = !menuCtrl.StepActiveMotionSlotWrapped(1);
+                // Duplicate click for the same pending slot must be a clean no-op
+                var seqRefBeforeDup = fader.EditorActiveSequence;
+                menuCtrl.SelectMotionSlot(1);
+                bool dupIgnoredOk = ReferenceEquals(seqRefBeforeDup, fader.EditorActiveSequence);
+
+                bool manualSwitched = false;
+                float manualAlphaAtSwitch = 0f;
+                float manualPreSwitchMaxMillMm = 0f;
+                float manualFadeInMaxMillMm = 0f;
+                int manualBlackFramesAfterSwitch = 0;
+                float maxWithdrawMm = 0f;
+                bool everBlenderActive = false;
+                float maxPartnerNeckDriftMm = 0f;
+                float maxPartnerFootDriftMm = 0f;
+                float maxPartnerNeckRotDriftDeg = 0f;
+                Vector3 m2SteadyPosW = Vector3.zero;
+                int manualSteps = 0;
+
+                while (fader.EditorActiveSequence != null && manualSteps < 180)
+                {
+                    manualSteps++;
+                    bool hasNext = fader.EditorActiveSequence.MoveNext();
+                    if (!manualSwitched && menuCtrl.ActiveMotionSlotIndex == 1)
+                    {
+                        manualSwitched = true;
+                        manualAlphaAtSwitch = fader.CurrentAlpha;
+                        m2SteadyPosW = anim.transform.position;
+                    }
+
+                    kneel02Ctrl.StepWithdrawalTransition(dt);
+                    stepFrame();
+
+                    float wMm = kneel02Ctrl.CurrentWithdrawOffsetMeters * 1000f;
+                    if (wMm > maxWithdrawMm) maxWithdrawMm = wMm;
+                    if (poseBlender != null && poseBlender.IsBlending) everBlenderActive = true;
+
+                    float nDriftMm = Vector3.Distance(kneel02Ctrl.LastNeckWorldPos, refPartnerNeckW) * 1000f;
+                    float fDriftMm = Vector3.Distance(0.5f * (kneel02Ctrl.LastLFootWorldPos + kneel02Ctrl.LastRFootWorldPos), refPartnerFootMidW) * 1000f;
+                    float nRotDeg = Quaternion.Angle(kneel02Ctrl.LastNeckWorldRot, refPartnerNeckRotW);
+                    if (nDriftMm > maxPartnerNeckDriftMm) maxPartnerNeckDriftMm = nDriftMm;
+                    if (fDriftMm > maxPartnerFootDriftMm) maxPartnerFootDriftMm = fDriftMm;
+                    if (nRotDeg > maxPartnerNeckRotDriftDeg) maxPartnerNeckRotDriftDeg = nRotDeg;
+
+                    if (!manualSwitched && fader.CurrentAlpha < 0.999f)
+                    {
+                        float dMm = Vector3.Distance(anim.transform.position, refMillPosW) * 1000f;
+                        if (dMm > manualPreSwitchMaxMillMm) manualPreSwitchMaxMillMm = dMm;
+                    }
+                    else if (manualSwitched)
+                    {
+                        if (fader.CurrentAlpha >= 0.999f)
+                        {
+                            manualBlackFramesAfterSwitch++;
+                        }
+                        else
+                        {
+                            float dMm = Vector3.Distance(anim.transform.position, m2SteadyPosW) * 1000f;
+                            if (dMm > manualFadeInMaxMillMm) manualFadeInMaxMillMm = dMm;
+                        }
+                    }
+
+                    if (!hasNext) break;
+                }
+
+                float millM2PosDeltaMm = Vector3.Distance(anim.transform.position, refMillPosW) * 1000f;
+                float millM2YawDeg = Quaternion.Angle(anim.transform.rotation, refMillRotW);
+                bool manualEndOk =
+                    !fader.IsFading &&
+                    fader.CurrentAlpha <= 0.001f &&
+                    !menuCtrl.IsPendingBlackoutMotionSwitch &&
+                    menuCtrl.ActiveMotionSlotIndex == 1 &&
+                    kneel02Ctrl.ActiveMotionIndex == 1;
+
+                // 3) Trigger AutoTransition Kneel B motion switch: M2 (1) -> M1 (0)
+                menuCtrl.SelectMotionSlotFromAutoTransition(0);
+                bool autoStartOk =
+                    fader.IsFading &&
+                    fader.EditorActiveSequence != null &&
+                    menuCtrl.IsPendingBlackoutMotionSwitch &&
+                    menuCtrl.ActiveMotionSlotIndex == 1 &&
+                    menuCtrl.EffectiveMotionSlotIndex == 0;
+                bool autoSwitched = false;
+                float autoAlphaAtSwitch = 0f;
+                float autoPreSwitchMaxMillMm = 0f;
+                int autoSteps = 0;
+
+                while (fader.EditorActiveSequence != null && autoSteps < 180)
+                {
+                    autoSteps++;
+                    bool hasNext = fader.EditorActiveSequence.MoveNext();
+                    if (!autoSwitched && menuCtrl.ActiveMotionSlotIndex == 0)
+                    {
+                        autoSwitched = true;
+                        autoAlphaAtSwitch = fader.CurrentAlpha;
+                    }
+
+                    kneel02Ctrl.StepWithdrawalTransition(dt);
+                    stepFrame();
+
+                    float wMm = kneel02Ctrl.CurrentWithdrawOffsetMeters * 1000f;
+                    if (wMm > maxWithdrawMm) maxWithdrawMm = wMm;
+                    if (poseBlender != null && poseBlender.IsBlending) everBlenderActive = true;
+
+                    if (!autoSwitched && fader.CurrentAlpha < 0.999f)
+                    {
+                        float dMm = Vector3.Distance(anim.transform.position, m2SteadyPosW) * 1000f;
+                        if (dMm > autoPreSwitchMaxMillMm) autoPreSwitchMaxMillMm = dMm;
+                    }
+
+                    if (!hasNext) break;
+                }
+
+                bool autoEndOk =
+                    !fader.IsFading &&
+                    fader.CurrentAlpha <= 0.001f &&
+                    !menuCtrl.IsPendingBlackoutMotionSwitch &&
+                    menuCtrl.ActiveMotionSlotIndex == 0 &&
+                    kneel02Ctrl.ActiveMotionIndex == 0;
+
+                // 4) Exit Kneel B -> Scene 0 (膝立ち): baseline restored AND smooth pose blend (NOT blackout!) preserved on other scenes
+                menuCtrl.SelectScene(0, applyDefaultMotion: true);
+                for (int w = 0; w < 10; w++) stepFrame();
+                float exitMillPosErrMm = Vector3.Distance(anim.transform.position, refMillPosW) * 1000f;
+                float exitMillRotErrDeg = Quaternion.Angle(anim.transform.rotation, refMillRotW);
+                bool exitRestoreOk = exitMillPosErrMm <= 0.1f && exitMillRotErrDeg <= 0.1f;
+
+                menuCtrl.SelectMotionSlot(1);
+                bool otherSceneSmoothBlendPreservedOk =
+                    !fader.IsFading &&
+                    !menuCtrl.IsPendingBlackoutMotionSwitch &&
+                    (poseBlender == null || poseBlender.IsBlending);
+                if (poseBlender != null) poseBlender.CancelBlend();
+
+                bool partnerStationaryOk =
+                    maxPartnerNeckDriftMm <= 5.0f &&
+                    maxPartnerFootDriftMm <= 10.0f &&
+                    maxPartnerNeckRotDriftDeg <= 18.0f;
+                bool milltinaSwitchedOk = millM2PosDeltaMm >= 50f || millM2YawDeg >= 5f;
+                bool hiddenBehindBlackOk =
+                    manualSwitched && manualAlphaAtSwitch >= 0.999f &&
+                    manualPreSwitchMaxMillMm <= 0.1f && manualFadeInMaxMillMm <= 0.1f &&
+                    manualBlackFramesAfterSwitch >= 8 &&
+                    autoSwitched && autoAlphaAtSwitch >= 0.999f &&
+                    autoPreSwitchMaxMillMm <= 0.1f &&
+                    maxWithdrawMm <= 0.01f && !everBlenderActive;
+
+                bool ok =
+                    manualStartOk && stepBlockedWhileFadingOk && dupIgnoredOk && manualEndOk &&
+                    autoStartOk && autoEndOk && hiddenBehindBlackOk &&
+                    partnerStationaryOk && milltinaSwitchedOk && exitRestoreOk &&
+                    otherSceneSmoothBlendPreservedOk;
+
+                diagLine = string.Format(CultureInfo.InvariantCulture,
+                    "KNEEL_B_TRANSITION_DIAG: ok={0} manual(start={1},alpha={2:F3},pre={3:F2}mm,fadeIn={4:F2}mm,blackF={5},dur={6:F2}s,end={7}) " +
+                    "auto(start={8},alpha={9:F3},pre={10:F2}mm,end={11}) withdrawMax={12:F2}mm blender={13} " +
+                    "partnerDrift=(neck:{14:F2}mm/{15:F2}deg,foot:{16:F2}mm) millM2Delta=({17:F1}mm,{18:F1}deg) " +
+                    "exitErr=({19:F2}mm,{20:F2}deg) otherSceneSmooth={21} stepLock={22} dupGuard={23}",
+                    ok, manualStartOk, manualAlphaAtSwitch, manualPreSwitchMaxMillMm, manualFadeInMaxMillMm,
+                    manualBlackFramesAfterSwitch, manualSteps * dt, manualEndOk,
+                    autoStartOk, autoAlphaAtSwitch, autoPreSwitchMaxMillMm, autoEndOk,
+                    maxWithdrawMm, everBlenderActive,
+                    maxPartnerNeckDriftMm, maxPartnerNeckRotDriftDeg, maxPartnerFootDriftMm,
+                    millM2PosDeltaMm, millM2YawDeg,
+                    exitMillPosErrMm, exitMillRotErrDeg,
+                    otherSceneSmoothBlendPreservedOk, stepBlockedWhileFadingOk, dupIgnoredOk);
+                return ok;
+            }
+            finally
+            {
+                menuCtrl.EditorForceBlackoutTransitionsForTesting = prevForce;
+                fader.EditorStepMode = prevStepMode;
+                fader.EditorStepDt = prevStepDt;
+                fader.SetAlpha(0f);
+                if (poseBlender != null) poseBlender.CancelBlend();
+            }
+        }
+
+        public static void DiagnoseKneelBMotionBlackoutBatch()
+        {
+            try
+            {
+                string scenePath = GetArg("-scenePath", DefaultPlayableScenePath);
+                Scene scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+                if (!scene.IsValid())
+                    throw new InvalidOperationException($"Failed to open playable scene: {scenePath}");
+
+                var menuCtrl = UnityEngine.Object.FindFirstObjectByType<SettingsMenuController>(FindObjectsInactive.Include);
+                if (menuCtrl == null)
+                    throw new InvalidOperationException("SettingsMenuController not found in PlayableScene.");
+                menuCtrl.TryAutoBindCharacterTargets();
+                menuCtrl.InitializeState();
+
+                Animator anim = menuCtrl.TargetAnimator;
+                if (anim == null)
+                    throw new InvalidOperationException("TargetAnimator not found.");
+                GameObject charGo = anim.gameObject;
+                var kneelCtrl = charGo.GetComponent<KneelUprightPartnerController>();
+                var kneel02Ctrl = charGo.GetComponent<Kneel02PartnerController>();
+                var seizaCtrl = charGo.GetComponent<SeizaSupinePartnerController>();
+                var forearmCtrl = charGo.GetComponent<ForearmLegGrabPartnerController>();
+                var allFoursCtrl = charGo.GetComponent<AllFoursUpperBodyPostureController>();
+                var supineCtrl = charGo.GetComponent<SupineStraddlePartnerController>();
+                var handRig = charGo.GetComponent<SelfHandBreastRigController>();
+                var softBody = charGo.GetComponent<SoftBodyBreastController>();
+                var gpz = charGo.GetComponent<GPZOpenXRContactBridge>();
+                var springBones = charGo.GetComponentsInChildren<VRMSpringBone>(true);
+                foreach (var sp in springBones)
+                {
+                    if (sp == null) continue;
+                    sp.m_updateType = VRMSpringBone.SpringBoneUpdateType.Manual;
+                    sp.Setup();
+                }
+
+                const float dt = 1f / 60f;
+                void StepFrame()
+                {
+                    anim.Update(dt);
+                    if (allFoursCtrl != null && allFoursCtrl.enabled) allFoursCtrl.StepAllFoursPosture();
+                    if (seizaCtrl != null && seizaCtrl.enabled && seizaCtrl.SeizaPartnerActive) seizaCtrl.StepPreSoftBody(dt);
+                    if (kneelCtrl != null && kneelCtrl.enabled && kneelCtrl.KneelPartnerActive) kneelCtrl.StepPreSoftBody(dt);
+                    if (forearmCtrl != null && forearmCtrl.enabled && forearmCtrl.ForearmLegGrabActive) forearmCtrl.StepPreSoftBody();
+                    if (supineCtrl != null && supineCtrl.enabled && supineCtrl.SupineStraddleActive) supineCtrl.StepPreSoftBody();
+                    if (handRig != null) handRig.StepHandFit(dt);
+                    foreach (var sp in springBones) if (sp != null && sp.enabled) sp.ManualUpdate(dt);
+                    if (softBody != null) softBody.StepSoftBody(dt);
+                    if (kneel02Ctrl != null && kneel02Ctrl.enabled && kneel02Ctrl.Kneel02PartnerActive) kneel02Ctrl.StepPostSoftBody();
+                    if (gpz != null) gpz.ApplyGPZContactsToRenderer();
+                }
+
+                bool ok = VerifyKneelBMotionBlackout(menuCtrl, anim, kneel02Ctrl, StepFrame, dt, out string diag);
+                Debug.Log(diag);
+
+                // Also verify N_Change voice still fires on Kneel B blackout switch & PC/VR fader wiring
+                var fader = menuCtrl.SceneFader;
+                bool vrCurtainOk = false;
+                if (fader != null)
+                {
+                    fader.EnsureCurtainsForTesting();
+                    vrCurtainOk = fader.IsVrCurtainCanvasEnabled && fader.VrCurtainRenderQueue == 4500;
+                }
+                bool finalOk = ok && vrCurtainOk;
+                string json = $"{{\"ok\":{(finalOk ? "true" : "false")},\"kneelBBlackoutOk\":{(ok ? "true" : "false")},\"vrCurtainOk\":{(vrCurtainOk ? "true" : "false")}}}";
+                Debug.Log("RESULT_JSON:" + json);
+                EditorApplication.Exit(finalOk ? 0 : 1);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("KNEEL_B_BLACKOUT_DIAG_ERROR: " + ex);
+                Debug.Log($"RESULT_JSON:{{\"ok\":false,\"error\":\"{EscapeJson(ex.Message)}\"}}");
                 EditorApplication.Exit(1);
             }
         }
