@@ -52,7 +52,10 @@ namespace VRGame.Editor.PipelineTools
 
         private static readonly (string id, string label, float width)[] OutfitRow4Specs =
         {
-            ("glasses", "メガネ", 76f)
+            ("glasses",    "メガネ",   76f),
+            ("necktie",    "ネクタイ", 84f),
+            ("bunny_ear",  "うさ耳",   70f),
+            ("bunny_tail", "うさ尻尾", 82f)
         };
 
         private static readonly (string id, string label, float width)[] HairRow1Specs =

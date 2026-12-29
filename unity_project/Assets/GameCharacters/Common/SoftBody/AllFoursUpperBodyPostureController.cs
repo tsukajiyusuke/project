@@ -37,6 +37,14 @@ namespace VRGame.SoftBody
         public float undersideSquishSpreadBulge = 0.65f;
         public float undersideSquishShadeDepth = 0.26f;
 
+        // Baked real-mesh 2D XZ supine partner heightfield (eliminates empty-air over-squishing!)
+        public PartnerHeightMapAsset heightMapAsset;
+        public float heightMapSoftnessMeters = 0.0015f;
+        public float heightMapMaxSpreadMeters = 0.012f;
+        public float heightMapSpreadGain = 0.28f;
+        public float heightMapNormalBlend = 0.65f;
+        public float heightMapShadeDepthMeters = 0.032f;
+
         // Per-motion cleavage-follow configuration (001_Grind = false, 002_Twist = true)
         public bool followCleavage;
         public float maxYawDeg = 42.0f;
@@ -120,6 +128,7 @@ namespace VRGame.SoftBody
         public Vector3 LastPlugAxisWorld { get; private set; } = Vector3.up;
         public Vector3 LastPlugTipWorld { get; private set; }
         public float LastSupportSurfaceWorldY { get; private set; }
+        public bool ActiveHeightMapSquish { get; private set; }
         public GameObject ActivePartnerInstance => (_boundSharedRig != null && _boundSharedRig.activeOwner == this) ? _boundSharedRig.partnerInstance : null;
         public GameObject ActivePlugRoot => (_boundSharedRig != null && _boundSharedRig.activeOwner == this) ? _boundSharedRig.plugRoot : null;
         public Vector3 LastGazeTargetWorld { get; private set; }
@@ -470,6 +479,7 @@ namespace VRGame.SoftBody
             if (gpz != null)
             {
                 gpz.SetExternalUndersideSquishPlane(false);
+                gpz.ClearExternalHeightMapSquish();
                 if (_hasSavedGpzParams)
                 {
                     Transform sharedPlugT = (_boundSharedRig != null && _boundSharedRig.plugRoot != null)
@@ -485,6 +495,7 @@ namespace VRGame.SoftBody
             }
 
             ClearRegisteredSupinePlug();
+            ActiveHeightMapSquish = false;
 
             if (_boundSharedRig != null && _boundSharedRig.activeOwner == this)
             {
@@ -815,14 +826,43 @@ namespace VRGame.SoftBody
                 gpz.enableSoftPlugTilt = false;
                 gpz.enableCleavageDent = true;
                 gpz.enableRodShadow = true;
-                gpz.SetExternalUndersideSquishPlane(
-                    true,
-                    supportSurfaceW,
-                    cal.undersideSquishStrength,
-                    cal.undersideSquishMaxMeters,
-                    cal.undersideSquishMarginMeters,
-                    cal.undersideSquishSpreadBulge,
-                    cal.undersideSquishShadeDepth);
+
+                AllFoursPartnerCalibration hmCal = (refCal.heightMapAsset != null && refCal.heightMapAsset.IsValid)
+                    ? refCal
+                    : ((cal.heightMapAsset != null && cal.heightMapAsset.IsValid) ? cal : null);
+                if (hmCal != null)
+                {
+                    Matrix4x4 baseL2W = Matrix4x4.TRS(baselineOrigW, baselineRotW, Vector3.one);
+                    Matrix4x4 baseW2L = baseL2W.inverse;
+                    gpz.SetExternalUndersideSquishPlane(false);
+                    gpz.SetExternalHeightMapSquish(
+                        hmCal.heightMapAsset,
+                        baseW2L,
+                        baseL2W,
+                        0,
+                        0,
+                        0f,
+                        hmCal.heightMapSoftnessMeters,
+                        hmCal.heightMapMaxSpreadMeters,
+                        hmCal.heightMapSpreadGain,
+                        hmCal.heightMapNormalBlend,
+                        hmCal.heightMapShadeDepthMeters,
+                        overrideHandSquish: false);
+                    ActiveHeightMapSquish = true;
+                }
+                else
+                {
+                    gpz.ClearExternalHeightMapSquish();
+                    gpz.SetExternalUndersideSquishPlane(
+                        true,
+                        supportSurfaceW,
+                        cal.undersideSquishStrength,
+                        cal.undersideSquishMaxMeters,
+                        cal.undersideSquishMarginMeters,
+                        cal.undersideSquishSpreadBulge,
+                        cal.undersideSquishShadeDepth);
+                    ActiveHeightMapSquish = false;
+                }
             }
 
             // 2) Spawn & pose shared supine partner rig (keep GameObject active for eye POV/bone tracking; toggle renderers via showPartnerMeshInPlayMode)

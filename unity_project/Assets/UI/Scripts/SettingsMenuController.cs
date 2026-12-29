@@ -427,7 +427,10 @@ namespace VRGame.UI
             if (characterAppearance == null)
                 characterAppearance = GetComponent<CharacterAppearanceController>();
             if (characterAppearance != null && targetAnimator != null)
+            {
                 characterAppearance.BindCharacter(targetAnimator.gameObject);
+                SyncSceneAppearanceRestrictions(GetActiveSceneEntry());
+            }
 
             ApplyCurrentStateToTargets();
         }
@@ -465,7 +468,10 @@ namespace VRGame.UI
             if (characterAppearance == null)
                 characterAppearance = GetComponent<CharacterAppearanceController>();
             if (characterAppearance != null && targetAnimator != null)
+            {
                 characterAppearance.BindCharacter(targetAnimator.gameObject);
+                SyncSceneAppearanceRestrictions(GetActiveSceneEntry());
+            }
             if (advancedSettings == null)
                 advancedSettings = GetComponent<AdvancedSettingsController>();
             if (advancedSettings != null && targetAnimator != null)
@@ -658,6 +664,8 @@ namespace VRGame.UI
             if (targetFaceController != null && scene != null)
                 targetFaceController.SetSceneMode(scene.expressionSceneMode, resetExcitedFlag: true);
 
+            SyncSceneAppearanceRestrictions(scene);
+
             if (applyDefaultMotion)
             {
                 // CRITICAL: NEVER invoke MotionTransitionPoseBlender across scenes (would blend old scene legs
@@ -696,6 +704,22 @@ namespace VRGame.UI
             }
 
             OnSceneChanged?.Invoke(ActiveSceneIndex, scene);
+        }
+
+        private SettingsUiSceneCatalog.SceneEntry GetActiveSceneEntry()
+        {
+            if (catalog == null || catalog.scenes == null || catalog.scenes.Length == 0)
+                return null;
+            int idx = Mathf.Clamp(ActiveSceneIndex, 0, catalog.scenes.Length - 1);
+            return catalog.scenes[idx];
+        }
+
+        private void SyncSceneAppearanceRestrictions(SettingsUiSceneCatalog.SceneEntry scene)
+        {
+            if (characterAppearance == null) return;
+            bool forceTopsOff = scene != null &&
+                string.Equals(scene.sceneId, "Scene_Kneel_NSeries", StringComparison.Ordinal);
+            characterAppearance.SetSceneTopsForcedOff(forceTopsOff);
         }
 
         public void SelectMotionSlot(int motionSlotIndex)
