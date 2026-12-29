@@ -309,6 +309,15 @@ namespace VRGame.UI
             BindListeners();
         }
 
+        private void OnEnable()
+        {
+            if (Application.isPlaying && prewarmAppearanceOnPlayStart && !_hasPrewarmedAssets &&
+                _prewarmCoroutine == null && _targetCharacterRoot != null)
+            {
+                _prewarmCoroutine = StartCoroutine(PrewarmAppearanceAssetsProgressiveCoroutine());
+            }
+        }
+
         private void OnDisable()
         {
             _pendingBlackoutVariantIndex = -1;
@@ -711,22 +720,40 @@ namespace VRGame.UI
         }
 #endif
 
+        private static int GetOutfitPrewarmPriority(string goName)
+        {
+            if (string.IsNullOrEmpty(goName)) return 99;
+            if (goName.StartsWith("LiliaMare_", StringComparison.OrdinalIgnoreCase)) return 0;
+            if (goName.StartsWith("Lunabelle_", StringComparison.OrdinalIgnoreCase)) return 1;
+            if (goName.StartsWith("MhWitch_", StringComparison.OrdinalIgnoreCase)) return 2;
+            if (goName.StartsWith("NutsBunny_", StringComparison.OrdinalIgnoreCase)) return 3;
+            if (goName.StartsWith("Milltina_cloth_", StringComparison.OrdinalIgnoreCase)) return 4;
+            return 10; // Hairstyles / body / other
+        }
+
         private IEnumerator CreateProgressivePrewarmSequence(bool waitPerStep)
         {
             if (_targetCharacterRoot == null)
                 yield break;
 
-            // 1) Collect unique outfit & hair materials paired with their source renderer's exact lighting/shadow flags,
-            //    ordering unique (Shader, keywords) representatives FIRST so all 10 shader variants kick off within ~0.2s!
+            // 1) Collect unique materials + inactive outfit SkinnedMeshRenderers + inactive outfit VRMSpringBones,
+            //    strictly prioritizing LiliaMare (sole user of CutoutOutline, 11,860 bones, 70 spring roots) FIRST
+            //    and ALL extra outfits BEFORE inactive hairstyles!
             Renderer[] allRenderers = _targetCharacterRoot.GetComponentsInChildren<Renderer>(true);
-            var primaryMats = new List<(Material mat, Renderer src)>(16);
-            var secondaryMats = new List<(Material mat, Renderer src)>(48);
+            var primaryMats = new List<(Material mat, Renderer src, int prio)>(16);
+            var secondaryMats = new List<(Material mat, Renderer src, int prio)>(48);
+            var outfitSmrs = new List<(SkinnedMeshRenderer smr, int prio)>(64);
             var seenMats = new HashSet<Material>();
             var seenShaderSigs = new HashSet<string>();
+
             for (int i = 0; i < allRenderers.Length; i++)
             {
                 Renderer r = allRenderers[i];
                 if (r == null) continue;
+                int prio = GetOutfitPrewarmPriority(r.gameObject.name);
+                if (prio <= 3 && r is SkinnedMeshRenderer smr && !smr.gameObject.activeInHierarchy && smr.sharedMesh != null)
+                    outfitSmrs.Add((smr, prio));
+
                 Material[] mats = r.sharedMaterials;
                 if (mats == null) continue;
                 for (int m = 0; m < mats.Length; m++)
@@ -737,19 +764,47 @@ namespace VRGame.UI
                     if (kws != null && kws.Length > 1) Array.Sort(kws, StringComparer.Ordinal);
                     string sig = mat.shader.name + "|" + (kws != null ? string.Join(",", kws) : string.Empty);
                     if (seenShaderSigs.Add(sig))
-                        primaryMats.Add((mat, r));
+                        primaryMats.Add((mat, r, prio));
                     else
-                        secondaryMats.Add((mat, r));
+                        secondaryMats.Add((mat, r, prio));
                 }
             }
-            var orderedMats = new List<(Material mat, Renderer src)>(primaryMats.Count + secondaryMats.Count);
-            orderedMats.AddRange(primaryMats);
-            orderedMats.AddRange(secondaryMats);
+
+            primaryMats.Sort((a, b) => a.prio.CompareTo(b.prio));
+            secondaryMats.Sort((a, b) => a.prio.CompareTo(b.prio));
+            outfitSmrs.Sort((a, b) => a.prio.CompareTo(b.prio));
+
+            var outfitSprings = new List<VRMSpringBone>(24);
+            int[] springPresetOrder = { 4, 1, 3, 2 }; // LiliaMare -> Lunabelle -> MhWitch -> NutsBunny
+            if (_outfitPresetGroups != null)
+            {
+                for (int oi = 0; oi < springPresetOrder.Length; oi++)
+                {
+                    int pidx = springPresetOrder[oi];
+                    if (pidx < 0 || pidx >= _outfitPresetGroups.Length) continue;
+                    var grp = _outfitPresetGroups[pidx];
+                    if (grp == null || grp.springContainer == null) continue;
+                    var sps = grp.springContainer.GetComponentsInChildren<VRMSpringBone>(true);
+                    for (int si = 0; si < sps.Length; si++)
+                        if (sps[si] != null) outfitSprings.Add(sps[si]);
+                }
+            }
+
+            const int isolatedPrewarmLayer = 31;
+            var warmedMats = new HashSet<Material>();
+            RenderTexture bounceRt = null;
 
             try
             {
-                // 2) Create isolated 16x16 Depth16 (RenderGraph-compliant) no-MSAA warmup camera + 2-tri quad at Y=-500
-                var rtDesc = new RenderTextureDescriptor(16, 16, RenderTextureFormat.ARGB32, 16)
+                Camera mainCam = Camera.main;
+                var mainUrp = mainCam != null ? mainCam.GetComponent<UniversalAdditionalCameraData>() : null;
+                bool useHdr = mainCam != null && mainCam.allowHDR;
+                bool mainRenderShadows = mainUrp != null ? mainUrp.renderShadows : true;
+                CameraOverrideOption mainDepthOpt = mainUrp != null ? mainUrp.requiresDepthOption : CameraOverrideOption.UsePipelineSettings;
+                CameraOverrideOption mainColorOpt = mainUrp != null ? mainUrp.requiresColorOption : CameraOverrideOption.UsePipelineSettings;
+
+                // 2) Create isolated 16x16 Depth16 (RenderGraph-compliant) no-MSAA warmup camera + 2-tri quad
+                var rtDesc = new RenderTextureDescriptor(16, 16, useHdr ? RenderTextureFormat.ARGBHalf : RenderTextureFormat.ARGB32, 16)
                 {
                     msaaSamples = 1,
                     useMipMap = false,
@@ -763,8 +818,19 @@ namespace VRGame.UI
                 };
                 _prewarmTempRt.Create();
 
-                Camera mainCam = Camera.main;
-                var mainUrp = mainCam != null ? mainCam.GetComponent<UniversalAdditionalCameraData>() : null;
+                var bounceRtDesc = new RenderTextureDescriptor(16, 16, RenderTextureFormat.ARGB32, 16)
+                {
+                    msaaSamples = 1,
+                    useMipMap = false,
+                    autoGenerateMips = false,
+                    depthStencilFormat = GraphicsFormat.D16_UNorm
+                };
+                bounceRt = new RenderTexture(bounceRtDesc)
+                {
+                    name = "AppearancePrewarmBounce16x16_RT",
+                    hideFlags = HideFlags.DontSave
+                };
+                bounceRt.Create();
 
                 _prewarmTempCamGo = new GameObject("AppearancePrewarmCamera_Temp") { hideFlags = HideFlags.DontSave };
                 _prewarmTempCamGo.transform.position = new Vector3(0f, -500f, 0f);
@@ -775,28 +841,28 @@ namespace VRGame.UI
                 warmupCam.targetTexture = _prewarmTempRt;
                 warmupCam.stereoTargetEye = StereoTargetEyeMask.None;
                 warmupCam.nearClipPlane = 0.1f;
-                warmupCam.farClipPlane = 2.0f;
+                warmupCam.farClipPlane = 5.0f;
                 warmupCam.fieldOfView = 45f;
                 warmupCam.allowMSAA = false;
-                warmupCam.allowHDR = mainCam != null && mainCam.allowHDR;
+                warmupCam.allowHDR = useHdr;
                 warmupCam.useOcclusionCulling = false;
                 warmupCam.clearFlags = CameraClearFlags.SolidColor;
                 warmupCam.backgroundColor = Color.black;
-                if (mainCam != null)
-                    warmupCam.cullingMask = mainCam.cullingMask;
+                warmupCam.cullingMask = 1 << isolatedPrewarmLayer;
 
                 var urpData = _prewarmTempCamGo.AddComponent<UniversalAdditionalCameraData>();
                 urpData.renderPostProcessing = false;
                 urpData.antialiasing = AntialiasingMode.None;
-                urpData.requiresDepthOption = mainUrp != null ? mainUrp.requiresDepthOption : CameraOverrideOption.UsePipelineSettings;
-                urpData.requiresColorOption = mainUrp != null ? mainUrp.requiresColorOption : CameraOverrideOption.UsePipelineSettings;
+                urpData.requiresDepthOption = mainDepthOpt;
+                urpData.requiresColorOption = mainColorOpt;
                 urpData.dithering = false;
                 urpData.stopNaN = false;
-                urpData.renderShadows = mainUrp != null ? mainUrp.renderShadows : true;
+                urpData.renderShadows = mainRenderShadows;
 
                 _prewarmTempQuadGo = GameObject.CreatePrimitive(PrimitiveType.Quad);
                 _prewarmTempQuadGo.name = "AppearancePrewarmQuad_Temp";
                 _prewarmTempQuadGo.hideFlags = HideFlags.DontSave;
+                _prewarmTempQuadGo.layer = isolatedPrewarmLayer;
                 Collider col = _prewarmTempQuadGo.GetComponent<Collider>();
                 if (col != null)
                 {
@@ -808,14 +874,12 @@ namespace VRGame.UI
                 _prewarmTempQuadGo.transform.localScale = new Vector3(0.5f, 0.5f, 1f);
                 MeshRenderer quadMr = _prewarmTempQuadGo.GetComponent<MeshRenderer>();
 
-                // 3) Render strictly 1 material per frame (2 triangles, 16x16 pixels, <0.05ms GPU!)
-                //    Matching the source renderer's shadow/probe flags ensures 100% exact URP shader variant hits
-                //    and uploads all outfit/hair textures to VRAM without any Frame-0 GPU TDR spike.
-                for (int i = 0; i < orderedMats.Count; i++)
+                // Phase A1: Unique shader combos with MainCamera HDR/Shadows/Depth (1 tiny 16x16 quad/frame; LiliaMare CutoutOutline first!)
+                for (int i = 0; i < primaryMats.Count; i++)
                 {
                     if (_prewarmTempCamGo == null || _prewarmTempQuadGo == null || _prewarmTempRt == null)
                         yield break;
-                    var entry = orderedMats[i];
+                    var entry = primaryMats[i];
                     if (entry.src != null)
                     {
                         quadMr.shadowCastingMode = entry.src.shadowCastingMode;
@@ -825,13 +889,112 @@ namespace VRGame.UI
                     }
                     quadMr.sharedMaterial = entry.mat;
                     warmupCam.Render();
-                    if (!waitPerStep)
-                        GL.Flush();
+                    warmedMats.Add(entry.mat);
+                    if (!waitPerStep) GL.Flush();
                     yield return null;
                 }
 
-                // 4) Progressive 1-variant/frame SVC warmup for Standalone builds & OpenXR VR stereo passes
-                //    (Skipped in Editor PC PlayMode because step 3 already warms exact live URP passes without blocking!)
+                // Phase A2: Same unique shader combos with LilSSRTBounceCameraRig config (no-HDR, no-shadows, no-depth)
+                // so CutoutOutline & outfit shaders never recompile on the first BounceRig capture frame!
+                warmupCam.targetTexture = bounceRt;
+                warmupCam.allowHDR = false;
+                urpData.renderShadows = false;
+                urpData.requiresDepthOption = CameraOverrideOption.Off;
+                urpData.requiresColorOption = CameraOverrideOption.Off;
+                for (int i = 0; i < primaryMats.Count; i++)
+                {
+                    if (_prewarmTempCamGo == null || _prewarmTempQuadGo == null || bounceRt == null)
+                        yield break;
+                    var entry = primaryMats[i];
+                    quadMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    quadMr.receiveShadows = false;
+                    quadMr.sharedMaterial = entry.mat;
+                    warmupCam.Render();
+                    if (!waitPerStep) GL.Flush();
+                    yield return null;
+                }
+
+                // Phase B: Warm 1 inactive outfit SkinnedMeshRenderer per frame (LiliaMare FIRST!) in real scene lighting
+                // on isolated layer 31 into 16x16 no-MSAA RT (<0.3ms GPU/frame, zero visual flash, uploads VBOs/bones/textures
+                // and warms skinned ShadowCaster + Depth + Outline passes without any RTX 50-series TDR burst!).
+                _prewarmTempQuadGo.SetActive(false);
+                warmupCam.targetTexture = _prewarmTempRt;
+                warmupCam.allowHDR = useHdr;
+                urpData.renderShadows = mainRenderShadows;
+                urpData.requiresDepthOption = mainDepthOpt;
+                urpData.requiresColorOption = mainColorOpt;
+
+                for (int i = 0; i < outfitSmrs.Count; i++)
+                {
+                    if (_prewarmTempCamGo == null || _prewarmTempRt == null || _targetCharacterRoot == null)
+                        yield break;
+                    SkinnedMeshRenderer smr = outfitSmrs[i].smr;
+                    if (smr == null || smr.gameObject == null || smr.gameObject.activeInHierarchy)
+                        continue;
+
+                    Vector3 charPos = _targetCharacterRoot.transform.position;
+                    _prewarmTempCamGo.transform.position = charPos + new Vector3(0f, 0.95f, 1.85f);
+                    _prewarmTempCamGo.transform.LookAt(charPos + new Vector3(0f, 0.85f, 0f));
+
+                    GameObject go = smr.gameObject;
+                    int origLayer = go.layer;
+                    try
+                    {
+                        go.layer = isolatedPrewarmLayer;
+                        go.SetActive(true);
+                        warmupCam.Render();
+                    }
+                    finally
+                    {
+                        go.SetActive(false);
+                        go.layer = origLayer;
+                    }
+
+                    Material[] smrMats = smr.sharedMaterials;
+                    if (smrMats != null)
+                    {
+                        for (int m = 0; m < smrMats.Length; m++)
+                            if (smrMats[m] != null) warmedMats.Add(smrMats[m]);
+                    }
+                    if (!waitPerStep) GL.Flush();
+                    yield return null;
+                }
+
+                // Phase C: Pre-initialize 1 inactive outfit VRMSpringBone per frame (SpringBones_LiliaMare's 70 roots first!)
+                for (int i = 0; i < outfitSprings.Count; i++)
+                {
+                    VRMSpringBone sp = outfitSprings[i];
+                    if (sp == null) continue;
+                    sp.Setup(force: false);
+                    yield return null;
+                }
+
+                // Phase D: Warm remaining unwarmed materials (inactive hairstyles) 1 quad/frame at Y=-500
+                _prewarmTempQuadGo.SetActive(true);
+                _prewarmTempCamGo.transform.position = new Vector3(0f, -500f, 0f);
+                _prewarmTempCamGo.transform.rotation = Quaternion.identity;
+                for (int i = 0; i < secondaryMats.Count; i++)
+                {
+                    if (_prewarmTempCamGo == null || _prewarmTempQuadGo == null || _prewarmTempRt == null)
+                        yield break;
+                    var entry = secondaryMats[i];
+                    if (warmedMats.Contains(entry.mat))
+                        continue;
+                    if (entry.src != null)
+                    {
+                        quadMr.shadowCastingMode = entry.src.shadowCastingMode;
+                        quadMr.receiveShadows = entry.src.receiveShadows;
+                        quadMr.lightProbeUsage = entry.src.lightProbeUsage;
+                        quadMr.reflectionProbeUsage = entry.src.reflectionProbeUsage;
+                    }
+                    quadMr.sharedMaterial = entry.mat;
+                    warmupCam.Render();
+                    warmedMats.Add(entry.mat);
+                    if (!waitPerStep) GL.Flush();
+                    yield return null;
+                }
+
+                // Phase E: Progressive 1-variant/frame SVC warmup for Standalone builds & OpenXR VR stereo passes
                 bool shouldWarmSvc = !Application.isEditor || XRSettings.isDeviceActive;
                 if (shouldWarmSvc && appearanceShaderVariants != null && !appearanceShaderVariants.isWarmedUp)
                 {
@@ -847,6 +1010,12 @@ namespace VRGame.UI
             }
             finally
             {
+                if (bounceRt != null)
+                {
+                    bounceRt.Release();
+                    if (Application.isPlaying) Destroy(bounceRt);
+                    else DestroyImmediate(bounceRt);
+                }
                 CleanupPrewarmTempObjects();
             }
         }

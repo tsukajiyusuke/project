@@ -111,6 +111,7 @@ namespace VRGame.SoftBody
         public SelfHandBreastRigController linkedHandRig;
         [Tooltip("If assigned or present on the same character, invoked right after StepSoftBody completes so supine cleavage-follow plug tracking sees the live deformed breast cleavage before GPZ shader upload.")]
         public AllFoursUpperBodyPostureController linkedAllFours;
+        private VrmSpringBoneLateDriver _linkedSpringDriver;
 
         private struct BreastRuntimeState
         {
@@ -968,6 +969,19 @@ namespace VRGame.SoftBody
             if (linkedHandRig != null && linkedHandRig.isActiveAndEnabled)
             {
                 linkedHandRig.StepPostSoftBodyContactIK();
+            }
+
+            // Pass 3b (Post-IK Cloth Anti-Clipping Guard for Scene_Lap Lilia Mare cape/robe/frills):
+            // Runs strictly AFTER StepPostSoftBodyContactIK finalizes UpperArm/LowerArm poses so arm-parented
+            // cloth chains (LiliaMare_Shawl, LiliaMare_Robe frills/ribbons) project against the exact final arm pose.
+            if (_linkedSpringDriver == null)
+            {
+                _linkedSpringDriver = GetComponent<VrmSpringBoneLateDriver>()
+                                   ?? GetComponentInParent<VrmSpringBoneLateDriver>();
+            }
+            if (_linkedSpringDriver != null && _linkedSpringDriver.isActiveAndEnabled && !_linkedSpringDriver.DeferHairStepToPostBlend)
+            {
+                _linkedSpringDriver.ApplyPostIkLapClothGuards();
             }
 
             if (linkedAllFours == null)
