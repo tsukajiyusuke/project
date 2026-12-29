@@ -24,10 +24,12 @@ namespace VRGame.Editor.PipelineTools
             ("ear_cow",    "牛耳",     58f),
             ("ear_elf",    "エルフ耳", 80f),
             ("ear_cat",    "猫耳",     58f),
+            ("fox_ear",    "狐耳",     58f),
             ("horn_small", "角(小)",   68f),
             ("horn_big",   "角(大)",   68f),
             ("cowtail",    "牛尻尾",   70f),
-            ("cattail",    "猫尻尾",   70f)
+            ("cattail",    "猫尻尾",   70f),
+            ("fox_tail",   "狐尻尾",   70f)
         };
 
         private static readonly (string id, string label, float width)[] OutfitRow2Specs =

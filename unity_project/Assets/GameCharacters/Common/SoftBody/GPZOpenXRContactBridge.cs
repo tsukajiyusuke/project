@@ -812,7 +812,8 @@ namespace VRGame.SoftBody
                     string.Equals(n, "Lunabelle_Apron_Top", StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(n, "Lunabelle_NameCard", StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(n, "NutsBunny_Body", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(n, "MhWitch_Bikini", StringComparison.OrdinalIgnoreCase))
+                    string.Equals(n, "MhWitch_Bikini", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(n, "LiliaMare_Bikini_Top", StringComparison.OrdinalIgnoreCase))
                 {
                     _outfitHeightMapSmrs.Add(smr);
                 }

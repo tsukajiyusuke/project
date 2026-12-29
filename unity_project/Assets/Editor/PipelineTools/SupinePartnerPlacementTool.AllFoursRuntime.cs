@@ -1235,6 +1235,7 @@ namespace VRGame.Editor.PipelineTools
                 SkinnedMeshRenderer lunaTopSmr = null;
                 SkinnedMeshRenderer nutsBodySmr = null;
                 SkinnedMeshRenderer mhBikiniSmr = null;
+                SkinnedMeshRenderer liliaTopSmr = null;
                 foreach (var smr in charGo.GetComponentsInChildren<SkinnedMeshRenderer>(true))
                 {
                     if (smr == null) continue;
@@ -1245,6 +1246,7 @@ namespace VRGame.Editor.PipelineTools
                     else if (smr.name == "Lunabelle_Maid_Top") lunaTopSmr = smr;
                     else if (smr.name == "NutsBunny_Body") nutsBodySmr = smr;
                     else if (smr.name == "MhWitch_Bikini") mhBikiniSmr = smr;
+                    else if (smr.name == "LiliaMare_Bikini_Top") liliaTopSmr = smr;
                 }
 
                 var bodyBws = bodySmr.sharedMesh.boneWeights;
@@ -1435,6 +1437,8 @@ namespace VRGame.Editor.PipelineTools
                     CheckOutfit("NutsBunny_Body", nutsBodySmr, 2);
                     if (mhBikiniSmr != null)
                         CheckOutfit("MhWitch_Bikini", mhBikiniSmr, 3);
+                    if (liliaTopSmr != null)
+                        CheckOutfit("LiliaMare_Bikini_Top", liliaTopSmr, 4);
                 }
 
                 // 3) Verify KneelB (Scene_Kneel_NSeries) forced top-off & UI lock across ALL outfits + restore!
@@ -1491,6 +1495,20 @@ namespace VRGame.Editor.PipelineTools
                     kbMhToggleBlocked = !app.ToggleOutfitPartById("tops") && !mhBikiniSmr.gameObject.activeSelf;
                 }
 
+                // Switch to Lilia Mare WHILE in Scene_Kneel_NSeries -> LiliaMare_Bikini_Top forced OFF & locked!
+                bool kbLiliaOff = true;
+                bool kbLiliaToggleBlocked = true;
+                if (liliaTopSmr != null)
+                {
+                    app.SelectOutfitPreset(4);
+                    kbLiliaOff = app.IsTopsForcedOffByScene &&
+                                 app.IsOutfitPartLockedDisabled("tops") &&
+                                 !app.IsOutfitPartEnabledById("tops") &&
+                                 !liliaTopSmr.gameObject.activeSelf &&
+                                 (chipTopsBtn == null || !chipTopsBtn.interactable);
+                    kbLiliaToggleBlocked = !app.ToggleOutfitPartById("tops") && !liliaTopSmr.gameObject.activeSelf;
+                }
+
                 // Switch to Default WHILE in Scene_Kneel_NSeries -> tops remains unequipped/hidden
                 app.SelectOutfitPreset(0);
                 bool kbDefOk = app.IsTopsForcedOffByScene && (chipTopsT == null || !chipTopsT.gameObject.activeSelf);
@@ -1511,6 +1529,13 @@ namespace VRGame.Editor.PipelineTools
                     leaveMhRestored = app.IsOutfitPartEnabledById("tops") && mhBikiniSmr.gameObject.activeSelf;
                 }
 
+                bool leaveLiliaRestored = true;
+                if (liliaTopSmr != null)
+                {
+                    app.SelectOutfitPreset(4);
+                    leaveLiliaRestored = app.IsOutfitPartEnabledById("tops") && liliaTopSmr.gameObject.activeSelf;
+                }
+
                 // Verify Lunabelle also restored ON, AND test manual-OFF preserved across KneelB round-trip!
                 app.SelectOutfitPreset(1);
                 bool leaveLunaOn = app.IsOutfitPartEnabledById("tops") && lunaTopSmr.gameObject.activeSelf;
@@ -1522,11 +1547,11 @@ namespace VRGame.Editor.PipelineTools
                                           (chipTopsBtn == null || chipTopsBtn.interactable);
 
                 bool kneelBOk = startLunaOn && kbLunaOff && kbLunaToggleBlocked && kbNutsOff && kbNutsToggleBlocked &&
-                                kbMhOff && kbMhToggleBlocked && kbDefOk && leaveNutsRestored && leaveMhRestored &&
-                                leaveLunaOn && manualOffOk && manualOffPreserved;
-                Debug.Log($"KNEELB_TOPS_LOCK_DIAG: ok={kneelBOk} startLunaOn={startLunaOn} kbLunaOff={kbLunaOff} kbLunaBlocked={kbLunaToggleBlocked} kbNutsOff={kbNutsOff} kbNutsBlocked={kbNutsToggleBlocked} kbMhOff={kbMhOff} kbMhBlocked={kbMhToggleBlocked} kbDefOk={kbDefOk} leaveNutsRestored={leaveNutsRestored} leaveMhRestored={leaveMhRestored} leaveLunaOn={leaveLunaOn} manualOffPreserved={manualOffPreserved}");
+                                kbMhOff && kbMhToggleBlocked && kbLiliaOff && kbLiliaToggleBlocked && kbDefOk &&
+                                leaveNutsRestored && leaveMhRestored && leaveLiliaRestored && leaveLunaOn && manualOffOk && manualOffPreserved;
+                Debug.Log($"KNEELB_TOPS_LOCK_DIAG: ok={kneelBOk} startLunaOn={startLunaOn} kbLunaOff={kbLunaOff} kbLunaBlocked={kbLunaToggleBlocked} kbNutsOff={kbNutsOff} kbNutsBlocked={kbNutsToggleBlocked} kbMhOff={kbMhOff} kbMhBlocked={kbMhToggleBlocked} kbLiliaOff={kbLiliaOff} kbLiliaBlocked={kbLiliaToggleBlocked} kbDefOk={kbDefOk} leaveNutsRestored={leaveNutsRestored} leaveMhRestored={leaveMhRestored} leaveLiliaRestored={leaveLiliaRestored} leaveLunaOn={leaveLunaOn} manualOffPreserved={manualOffPreserved}");
 
-                int expectedOutfitChecks = mhBikiniSmr != null ? 9 : 6;
+                int expectedOutfitChecks = 6 + (mhBikiniSmr != null ? 3 : 0) + (liliaTopSmr != null ? 3 : 0);
                 bool allOk = hmapChecksPassed == 3 && outfitChecksPassed == expectedOutfitChecks && kneelBOk;
                 Debug.Log($"RESULT_JSON:{{\"ok\":{(allOk ? "true" : "false")},\"hmapChecksPassed\":{hmapChecksPassed},\"outfitChecksPassed\":{outfitChecksPassed},\"kneelBTopsLockOk\":{(kneelBOk ? "true" : "false")}}}");
                 exitCode = allOk ? 0 : 1;

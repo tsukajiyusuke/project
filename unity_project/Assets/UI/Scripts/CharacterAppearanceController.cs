@@ -221,6 +221,8 @@ namespace VRGame.UI
         private VRMSpringBone _catTailSpring;
         private VRMSpringBone _nutsBunnyEarSpring;
         private VRMSpringBone _nutsBunnyTailSpring;
+        private VRMSpringBone _liliaFoxEarSpring;
+        private VRMSpringBone _liliaFoxTailSpring;
         private readonly List<SkinnedMeshRenderer> _outfitFitSmrs = new List<SkinnedMeshRenderer>(16);
         private bool _listenersBound;
         private int _pendingBlackoutVariantIndex = -1;
@@ -372,6 +374,8 @@ namespace VRGame.UI
             _catTailSpring = null;
             _nutsBunnyEarSpring = null;
             _nutsBunnyTailSpring = null;
+            _liliaFoxEarSpring = null;
+            _liliaFoxTailSpring = null;
             _outfitFitSmrs.Clear();
             _lastDefaultEarPartId = "ear_cow";
             _cowTailSuppressedByCatTail = false;
@@ -472,6 +476,14 @@ namespace VRGame.UI
                 {
                     _nutsBunnyTailSpring = sp;
                 }
+                else if (string.Equals(cmt, "LiliaMare_FoxEar", StringComparison.OrdinalIgnoreCase))
+                {
+                    _liliaFoxEarSpring = sp;
+                }
+                else if (string.Equals(cmt, "LiliaMare_FoxTail", StringComparison.OrdinalIgnoreCase))
+                {
+                    _liliaFoxTailSpring = sp;
+                }
             }
             Transform[] allChildTrs = _targetCharacterRoot.GetComponentsInChildren<Transform>(true);
             for (int ti = 0; ti < allChildTrs.Length; ti++)
@@ -484,6 +496,8 @@ namespace VRGame.UI
                     _outfitPresetGroups[2].springContainer = t.gameObject;
                 else if (string.Equals(t.name, "SpringBones_MhWitch", StringComparison.OrdinalIgnoreCase))
                     _outfitPresetGroups[3].springContainer = t.gameObject;
+                else if (string.Equals(t.name, "SpringBones_LiliaMare", StringComparison.OrdinalIgnoreCase))
+                    _outfitPresetGroups[4].springContainer = t.gameObject;
                 else if (string.Equals(t.name, "SpringBones_Kiriha22", StringComparison.OrdinalIgnoreCase))
                     _hairPresetGroups[1].springContainer = t.gameObject;
                 else if (string.Equals(t.name, "SpringBones_Kiriha25", StringComparison.OrdinalIgnoreCase))
@@ -647,10 +661,12 @@ namespace VRGame.UI
             var lunaOutfit = _outfitPresetGroups[1].partBindings;
             var nutsOutfit = _outfitPresetGroups[2].partBindings;
             var mhWitchOutfit = _outfitPresetGroups[3].partBindings;
+            var liliaOutfit = _outfitPresetGroups[4].partBindings;
 
             if ((n.StartsWith("Lunabelle_", StringComparison.OrdinalIgnoreCase) ||
                  n.StartsWith("NutsBunny_", StringComparison.OrdinalIgnoreCase) ||
-                 n.StartsWith("MhWitch_", StringComparison.OrdinalIgnoreCase)) &&
+                 n.StartsWith("MhWitch_", StringComparison.OrdinalIgnoreCase) ||
+                 n.StartsWith("LiliaMare_", StringComparison.OrdinalIgnoreCase)) &&
                 r is SkinnedMeshRenderer fitSmr)
             {
                 if (fitSmr.sharedMesh != null &&
@@ -838,6 +854,60 @@ namespace VRGame.UI
             else if (string.Equals(n, "MhWitch_Shoes", StringComparison.OrdinalIgnoreCase))
             {
                 AddTargetToChip(outfitPartChips, mhWitchOutfit, "shoes", r.gameObject, true);
+            }
+            // --- Outfit Preset 4: リリアマーレ (Lilia Mare) ---
+            else if (string.Equals(n, "LiliaMare_Bikini_Top", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(outfitPartChips, liliaOutfit, "tops", r.gameObject, true);
+            }
+            else if (string.Equals(n, "LiliaMare_Bikini_Panty", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(outfitPartChips, liliaOutfit, "inner", r.gameObject, true);
+            }
+            else if (string.Equals(n, "LiliaMare_Robe", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(outfitPartChips, liliaOutfit, "bolero", r.gameObject, true);
+            }
+            else if (string.Equals(n, "LiliaMare_Shawl", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(outfitPartChips, liliaOutfit, "cape", r.gameObject, true);
+            }
+            else if (string.Equals(n, "LiliaMare_Hat", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(outfitPartChips, liliaOutfit, "hat", r.gameObject, true);
+            }
+            else if (string.Equals(n, "LiliaMare_Necklace1", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(n, "LiliaMare_Necklace2", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(outfitPartChips, liliaOutfit, "choker", r.gameObject, true);
+            }
+            else if (string.Equals(n, "LiliaMare_Arm_Frill", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(n, "LiliaMare_Arm_Ribbon_Strap", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(n, "LiliaMare_Arm_Rope", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(n, "LiliaMare_Bracelet1", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(n, "LiliaMare_Bracelet2", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(outfitPartChips, liliaOutfit, "cuffs", r.gameObject, true);
+            }
+            else if (string.Equals(n, "LiliaMare_Chain_Waist", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(n, "LiliaMare_Leg_L", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(n, "LiliaMare_Leg_R", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(outfitPartChips, liliaOutfit, "belt", r.gameObject, true);
+            }
+            else if (string.Equals(n, "LiliaMare_Shoes", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(outfitPartChips, liliaOutfit, "shoes", r.gameObject, true);
+            }
+            else if (string.Equals(n, "LiliaMare_Fox_Ear", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(outfitPartChips, liliaOutfit, "fox_ear", r.gameObject, false);
+            }
+            else if (string.Equals(n, "LiliaMare_Fox_Tail", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(n, "LiliaMare_Fox_Tail_Flower", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(n, "LiliaMare_Fox_Tail_Ribbon", StringComparison.OrdinalIgnoreCase))
+            {
+                AddTargetToChip(outfitPartChips, liliaOutfit, "fox_tail", r.gameObject, false);
             }
             else if (string.Equals(n, "Milltina_hair_base", StringComparison.OrdinalIgnoreCase))
             {
@@ -1218,7 +1288,21 @@ namespace VRGame.UI
                         }
                     }
                 }
-                if (activeIdx != 1 && _cowTailSuppressedByCatTail)
+                if (activeIdx != 1 && activeIdx != 4 && _cowTailSuppressedByCatTail)
+                {
+                    for (int i = 0; i < _outfitPartBindings.Length; i++)
+                    {
+                        PartTargetGroup g = _outfitPartBindings[i];
+                        if (g != null && g.HasTargets && string.Equals(g.partId, "cowtail", StringComparison.OrdinalIgnoreCase))
+                        {
+                            g.currentActive = true;
+                            break;
+                        }
+                    }
+                    _cowTailSuppressedByCatTail = false;
+                }
+                else if ((activeIdx == 1 && !IsOutfitPartEnabledById("cattail") && _cowTailSuppressedByCatTail) ||
+                         (activeIdx == 4 && !IsOutfitPartEnabledById("fox_tail") && _cowTailSuppressedByCatTail))
                 {
                     for (int i = 0; i < _outfitPartBindings.Length; i++)
                     {
@@ -1313,6 +1397,20 @@ namespace VRGame.UI
             {
                 _catTailSpring.enabled = catTailOn;
                 if (catTailOn) { _catTailSpring.Setup(force: false); _catTailSpring.ReinitializeRotation(); }
+            }
+
+            bool isLilia = ActiveOutfitPresetIndex == 4;
+            bool foxEarOn = isLilia && IsOutfitPartEnabledById("fox_ear");
+            bool foxTailOn = isLilia && IsOutfitPartEnabledById("fox_tail");
+            if (_liliaFoxEarSpring != null && _liliaFoxEarSpring.enabled != foxEarOn)
+            {
+                _liliaFoxEarSpring.enabled = foxEarOn;
+                if (foxEarOn) { _liliaFoxEarSpring.Setup(force: false); _liliaFoxEarSpring.ReinitializeRotation(); }
+            }
+            if (_liliaFoxTailSpring != null && _liliaFoxTailSpring.enabled != foxTailOn)
+            {
+                _liliaFoxTailSpring.enabled = foxTailOn;
+                if (foxTailOn) { _liliaFoxTailSpring.Setup(force: false); _liliaFoxTailSpring.ReinitializeRotation(); }
             }
         }
 
@@ -1509,7 +1607,8 @@ namespace VRGame.UI
 
         private static bool IsEarExclusivePartId(string partId) =>
             IsDefaultEarPartId(partId) ||
-            string.Equals(partId, "ear_cat", StringComparison.OrdinalIgnoreCase);
+            string.Equals(partId, "ear_cat", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(partId, "fox_ear", StringComparison.OrdinalIgnoreCase);
 
         private static bool IsHornExclusivePartId(string partId) =>
             string.Equals(partId, "horn_small", StringComparison.OrdinalIgnoreCase) ||
@@ -1517,7 +1616,8 @@ namespace VRGame.UI
 
         private static bool IsTailExclusivePartId(string partId) =>
             string.Equals(partId, "cowtail", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(partId, "cattail", StringComparison.OrdinalIgnoreCase);
+            string.Equals(partId, "cattail", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(partId, "fox_tail", StringComparison.OrdinalIgnoreCase);
 
         // Strictly ONLY Milltina's default ears / horns / cow tail persist across outfits.
         // Outfit-specific ears & tails (e.g. Lunabelle Cat Ear/Tail, Nuts Bunny Ear/Tail) are selectable ONLY on their own outfit!
@@ -1664,9 +1764,10 @@ namespace VRGame.UI
             }
             else if (IsTailExclusivePartId(pid))
             {
-                // Exclusive-or-none between 牛尻尾 / (猫尻尾 on Lunabelle) / (うさ尻尾 on Nuts Bunny)
+                // Exclusive-or-none between 牛尻尾 / (猫尻尾 on Lunabelle) / (うさ尻尾 on Nuts Bunny) / (狐尻尾 on Lilia Mare)
                 bool nextActive = !g.currentActive;
-                if (string.Equals(pid, "cattail", StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(pid, "cattail", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(pid, "fox_tail", StringComparison.OrdinalIgnoreCase))
                 {
                     _cowTailSuppressedByCatTail = nextActive && IsOutfitPartEnabledById("cowtail");
                 }
@@ -2669,8 +2770,10 @@ namespace VRGame.UI
             string.Equals(partId, "ear_human", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(partId, "ear_elf", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(partId, "ear_cat", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(partId, "fox_ear", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(partId, "horn_big", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(partId, "cattail", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(partId, "fox_tail", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(partId, "glasses", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(partId, "necktie", StringComparison.OrdinalIgnoreCase);
 
@@ -2680,7 +2783,9 @@ namespace VRGame.UI
             {
                 if (presetIdx == 1) // ルナベル (Lunabelle)
                 {
-                    return string.Equals(partId, "necktie", StringComparison.OrdinalIgnoreCase) ||
+                    return string.Equals(partId, "fox_ear", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "fox_tail", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "necktie", StringComparison.OrdinalIgnoreCase) ||
                            string.Equals(partId, "bunny_ear", StringComparison.OrdinalIgnoreCase) ||
                            string.Equals(partId, "bunny_tail", StringComparison.OrdinalIgnoreCase) ||
                            string.Equals(partId, "cape", StringComparison.OrdinalIgnoreCase) ||
@@ -2690,6 +2795,8 @@ namespace VRGame.UI
                 {
                     return string.Equals(partId, "ear_cat", StringComparison.OrdinalIgnoreCase) ||
                            string.Equals(partId, "cattail", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "fox_ear", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "fox_tail", StringComparison.OrdinalIgnoreCase) ||
                            string.Equals(partId, "bolero", StringComparison.OrdinalIgnoreCase) ||
                            string.Equals(partId, "apron", StringComparison.OrdinalIgnoreCase) ||
                            string.Equals(partId, "skirt", StringComparison.OrdinalIgnoreCase) ||
@@ -2705,6 +2812,8 @@ namespace VRGame.UI
                 {
                     return string.Equals(partId, "ear_cat", StringComparison.OrdinalIgnoreCase) ||
                            string.Equals(partId, "cattail", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "fox_ear", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "fox_tail", StringComparison.OrdinalIgnoreCase) ||
                            string.Equals(partId, "bolero", StringComparison.OrdinalIgnoreCase) ||
                            string.Equals(partId, "apron", StringComparison.OrdinalIgnoreCase) ||
                            string.Equals(partId, "skirt", StringComparison.OrdinalIgnoreCase) ||
@@ -2717,8 +2826,24 @@ namespace VRGame.UI
                            string.Equals(partId, "bunny_ear", StringComparison.OrdinalIgnoreCase) ||
                            string.Equals(partId, "bunny_tail", StringComparison.OrdinalIgnoreCase);
                 }
+                if (presetIdx == 4) // リリアマーレ (Lilia Mare)
+                {
+                    return string.Equals(partId, "ear_cat", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "cattail", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "apron", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "skirt", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "socks", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "ribbon", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "hairpin", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "glasses", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "necktie", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "bunny_ear", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(partId, "bunny_tail", StringComparison.OrdinalIgnoreCase);
+                }
                 return string.Equals(partId, "ear_cat", StringComparison.OrdinalIgnoreCase) ||
                        string.Equals(partId, "cattail", StringComparison.OrdinalIgnoreCase) ||
+                       string.Equals(partId, "fox_ear", StringComparison.OrdinalIgnoreCase) ||
+                       string.Equals(partId, "fox_tail", StringComparison.OrdinalIgnoreCase) ||
                        string.Equals(partId, "bolero", StringComparison.OrdinalIgnoreCase) ||
                        string.Equals(partId, "tops", StringComparison.OrdinalIgnoreCase) ||
                        string.Equals(partId, "apron", StringComparison.OrdinalIgnoreCase) ||

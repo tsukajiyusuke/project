@@ -46,7 +46,8 @@ namespace VRGame.Editor.PipelineTools
             "ゲーム終了間隔" +
             "ルナベル猫ボレエプロメガネ" +
             "ナッツバニーネクタイうさ" +
-            "ウィッチケープ帽子";
+            "ウィッチケープ帽子" +
+            "リリアマーレ狐";
 
         private static readonly string[] TabLabels =
         {
