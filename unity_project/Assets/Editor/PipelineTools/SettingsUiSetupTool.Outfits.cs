@@ -1058,36 +1058,49 @@ namespace VRGame.Editor.PipelineTools
                     app.IsOutfitPartEnabledById("cowtail") &&
                     !app.IsOutfitPartEnabledById("cattail");
 
-                // 2) Verify Persistent Cat Ear / Cat Tail toggle on Default outfit (Preset 0)
-                app.ToggleOutfitPartById("ear_cat");
-                app.ToggleOutfitPartById("cattail");
-                bool catOnDefaultOk =
-                    app.IsOutfitPartEnabledById("ear_cat") &&
-                    !app.IsOutfitPartEnabledById("ear_cow") &&
-                    !app.IsOutfitPartEnabledById("ear_human") &&
-                    app.IsOutfitPartEnabledById("cattail") &&
-                    !app.IsOutfitPartEnabledById("cowtail");
-
+                // 2) Verify outfit-scoped Cat Ear / Cat Tail & Bunny Ear / Bunny Tail are NOT available on Default outfit (Preset 0)
                 var catEarGo = charGo.transform.Find("Lunabelle_Neko_Ear")?.gameObject;
                 var catTailGo = charGo.transform.Find("Lunabelle_Neko_Tail")?.gameObject;
                 var cowEarGo = charGo.transform.Find("Milltina_cow_ears")?.gameObject;
                 var cowTailGo = charGo.transform.Find("Milltina_cow_tail")?.gameObject;
-                bool catMeshesOnDefaultOk =
-                    catEarGo != null && catEarGo.activeSelf &&
-                    catTailGo != null && catTailGo.activeSelf &&
-                    (cowEarGo == null || !cowEarGo.activeSelf) &&
-                    (cowTailGo == null || !cowTailGo.activeSelf);
+                bool catBlockedOnDefaultOk =
+                    !app.IsOutfitPartAvailableById("ear_cat") &&
+                    !app.IsOutfitPartAvailableById("cattail") &&
+                    !app.IsOutfitPartAvailableById("bunny_ear") &&
+                    !app.IsOutfitPartAvailableById("bunny_tail") &&
+                    !app.ToggleOutfitPartById("ear_cat") &&
+                    !app.ToggleOutfitPartById("cattail") &&
+                    (catEarGo == null || !catEarGo.activeSelf) &&
+                    (catTailGo == null || !catTailGo.activeSelf);
 
-                // 3) Switch to Outfit Preset 1 (ルナベル) — Cat Ear & Cat Tail MUST persist!
+                // 3) Switch to Outfit Preset 1 (ルナベル) — Cat Ear & Cat Tail become available ONLY here!
                 app.SelectOutfitPreset(1);
                 bool lunabelleSwitchOk =
                     app.ActiveOutfitPresetIndex == 1 &&
-                    app.IsOutfitPartEnabledById("ear_cat") &&
-                    app.IsOutfitPartEnabledById("cattail") &&
+                    app.IsOutfitPartAvailableById("ear_cat") &&
+                    app.IsOutfitPartAvailableById("cattail") &&
+                    !app.IsOutfitPartAvailableById("bunny_ear") &&
+                    !app.IsOutfitPartAvailableById("bunny_tail") &&
+                    app.IsOutfitPartEnabledById("ear_cow") &&
+                    app.IsOutfitPartEnabledById("cowtail") &&
                     app.IsOutfitPartEnabledById("bolero") &&
                     app.IsOutfitPartEnabledById("tops") &&
                     app.IsOutfitPartEnabledById("apron") &&
                     app.IsOutfitPartEnabledById("skirt");
+
+                // Enable Cat Ears & Cat Tail on Lunabelle, verify mutual exclusivity with Cow Ears & Cow Tail
+                app.ToggleOutfitPartById("ear_cat");
+                app.ToggleOutfitPartById("cattail");
+                bool catOnLunabelleOk =
+                    app.IsOutfitPartEnabledById("ear_cat") &&
+                    !app.IsOutfitPartEnabledById("ear_cow") &&
+                    !app.IsOutfitPartEnabledById("ear_human") &&
+                    app.IsOutfitPartEnabledById("cattail") &&
+                    !app.IsOutfitPartEnabledById("cowtail") &&
+                    catEarGo != null && catEarGo.activeSelf &&
+                    catTailGo != null && catTailGo.activeSelf &&
+                    (cowEarGo == null || !cowEarGo.activeSelf) &&
+                    (cowTailGo == null || !cowTailGo.activeSelf);
 
                 // Verify switching back to Cow Ears & Cow Tail while wearing Lunabelle
                 app.ToggleOutfitPartById("ear_cow");
@@ -1100,7 +1113,7 @@ namespace VRGame.Editor.PipelineTools
                     (catEarGo == null || !catEarGo.activeSelf) &&
                     (catTailGo == null || !catTailGo.activeSelf);
 
-                // Restore Cat Ears + Cat Tail + Lunabelle for 3-variant geometry & material audit
+                // Re-enable Cat Ears + Cat Tail on Lunabelle for 3-variant geometry & material audit
                 app.ToggleOutfitPartById("ear_cat");
                 app.ToggleOutfitPartById("cattail");
 
@@ -1207,13 +1220,11 @@ namespace VRGame.Editor.PipelineTools
                         $"\"clothMaxPenMm\":{clothInsideBodyMm.ToString("F2", CultureInfo.InvariantCulture)},\"ok\":{(vOk ? "true" : "false")}}}");
                     }
 
-                    // Verify switching back to Preset 0 cleanly hides all 19 Lunabelle outfit meshes (preserving traits)
+                    // Verify switching back to Preset 0 cleanly hides ALL 21 Lunabelle meshes (including Cat Ear/Tail!)
                     app.SelectOutfitPreset(0);
                     int leakedTmp = 0;
                     foreach (var lsmr in stLunaSmrs)
                     {
-                        if (lsmr.gameObject.name == "Lunabelle_Neko_Ear" || lsmr.gameObject.name == "Lunabelle_Neko_Tail")
-                            continue;
                         if (lsmr.gameObject.activeSelf) leakedTmp++;
                     }
                     if (leakedTmp > 0)
@@ -1224,33 +1235,56 @@ namespace VRGame.Editor.PipelineTools
                     UnityEngine.Object.DestroyImmediate(standingInst);
                 }
 
-                // Re-bind original scene character and verify Preset 0 cleanly hides Lunabelle meshes
+                // Re-bind original scene character, enable Cat Ear/Tail on Lunabelle, then switch to Preset 0 & Preset 3:
+                // verify 0 leaked Lunabelle meshes (INCLUDING Cat Ear/Tail!), Cat Ear/Tail unavailable on non-Lunabelle,
+                // and default Cow Ear + Cow Tail cleanly auto-restored!
                 app.BindCharacter(charGo);
+                app.SelectOutfitPreset(1);
+                app.ToggleOutfitPartById("ear_cat");
+                app.ToggleOutfitPartById("cattail");
+                app.SelectOutfitPreset(3);
+                bool nonLunaScopedOk =
+                    !app.IsOutfitPartAvailableById("ear_cat") &&
+                    !app.IsOutfitPartAvailableById("cattail") &&
+                    !app.IsOutfitPartAvailableById("bunny_ear") &&
+                    !app.IsOutfitPartAvailableById("bunny_tail") &&
+                    app.IsOutfitPartEnabledById("ear_cow") &&
+                    app.IsOutfitPartEnabledById("cowtail") &&
+                    (catEarGo == null || !catEarGo.activeSelf) &&
+                    (catTailGo == null || !catTailGo.activeSelf);
+
                 app.SelectOutfitPreset(0);
                 int leakedLunabelleMeshes = 0;
                 foreach (var lsmr in lunabelleSmrs)
                 {
-                    if (lsmr.gameObject.name == "Lunabelle_Neko_Ear" || lsmr.gameObject.name == "Lunabelle_Neko_Tail")
-                        continue;
                     if (lsmr.gameObject.activeSelf) leakedLunabelleMeshes++;
                 }
+                bool defaultTraitsRestoredOk =
+                    nonLunaScopedOk &&
+                    app.IsOutfitPartEnabledById("ear_cow") &&
+                    app.IsOutfitPartEnabledById("cowtail") &&
+                    !app.IsOutfitPartAvailableById("ear_cat") &&
+                    !app.IsOutfitPartAvailableById("cattail") &&
+                    (cowEarGo == null || cowEarGo.activeSelf) &&
+                    (cowTailGo == null || cowTailGo.activeSelf);
 
-                bool allOk = bootDefaultOk && catOnDefaultOk && catMeshesOnDefaultOk &&
-                             lunabelleSwitchOk && cowOnLunabelleOk &&
+                bool allOk = bootDefaultOk && catBlockedOnDefaultOk && catOnLunabelleOk &&
+                             lunabelleSwitchOk && cowOnLunabelleOk && defaultTraitsRestoredOk &&
                              errShaders == 0 && matsWithTex == matsChecked &&
                              totalFitChecksPassed == 3 && leakedLunabelleMeshes == 0;
 
                 Debug.Log(
-                    $"LUNABELLE_TRAIT_DIAG: bootDefaultOk={bootDefaultOk} catOnDefaultOk={catOnDefaultOk} " +
-                    $"catMeshesOnDefaultOk={catMeshesOnDefaultOk} lunabelleSwitchOk={lunabelleSwitchOk} " +
-                    $"cowOnLunabelleOk={cowOnLunabelleOk} leakedLunabelleMeshes={leakedLunabelleMeshes} " +
+                    $"LUNABELLE_TRAIT_DIAG: bootDefaultOk={bootDefaultOk} catBlockedOnDefaultOk={catBlockedOnDefaultOk} " +
+                    $"catOnLunabelleOk={catOnLunabelleOk} lunabelleSwitchOk={lunabelleSwitchOk} " +
+                    $"cowOnLunabelleOk={cowOnLunabelleOk} defaultTraitsRestoredOk={defaultTraitsRestoredOk} " +
+                    $"leakedLunabelleMeshes={leakedLunabelleMeshes} " +
                     $"activeRenderers={activeLunabelleRenderers} matsWithTex={matsWithTex}/{matsChecked} errShaders={errShaders}");
 
                 Debug.Log(
                     "RESULT_JSON:{" +
                     $"\"ok\":{(allOk ? "true" : "false")}," +
                     $"\"bootDefaultOk\":{(bootDefaultOk ? "true" : "false")}," +
-                    $"\"catSwitchOk\":{(catOnDefaultOk && catMeshesOnDefaultOk && cowOnLunabelleOk ? "true" : "false")}," +
+                    $"\"catSwitchOk\":{(catBlockedOnDefaultOk && catOnLunabelleOk && cowOnLunabelleOk && defaultTraitsRestoredOk ? "true" : "false")}," +
                     $"\"lunabelleSwitchOk\":{(lunabelleSwitchOk ? "true" : "false")}," +
                     $"\"leakedLunabelleMeshes\":{leakedLunabelleMeshes}," +
                     $"\"matsWithTex\":{matsWithTex},\"matsTotal\":{matsChecked},\"errShaders\":{errShaders}," +
