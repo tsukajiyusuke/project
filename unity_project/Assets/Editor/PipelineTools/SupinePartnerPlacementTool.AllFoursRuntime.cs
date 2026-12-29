@@ -1441,7 +1441,8 @@ namespace VRGame.Editor.PipelineTools
                         CheckOutfit("LiliaMare_Bikini_Top", liliaTopSmr, 4);
                 }
 
-                // 3) Verify KneelB (Scene_Kneel_NSeries) forced top-off & UI lock across ALL outfits + restore!
+                // 3) Verify KneelB (Scene_Kneel_NSeries) forced top-off & UI lock for restricted outfits
+                //    AND exception (selectable tops + 3-variant KneelB_Mekuri_* / KneelB_Shift_*) for Nuts Bunny & MH_Witch!
                 int kneelIdx = -1, kneelBIdx = -1;
                 for (int si = 0; si < menuCtrl.Catalog.scenes.Length; si++)
                 {
@@ -1458,7 +1459,15 @@ namespace VRGame.Editor.PipelineTools
                     if (t != null && t.name == "Chip_tops") { chipTopsT = t; break; }
                 var chipTopsBtn = chipTopsT != null ? chipTopsT.GetComponent<UnityEngine.UI.Button>() : null;
 
-                // Start on Scene_Kneel with Lunabelle tops=ON
+                float GetBsW(SkinnedMeshRenderer smr, string bsName)
+                {
+                    if (smr == null || smr.sharedMesh == null) return -1f;
+                    int idx = smr.sharedMesh.GetBlendShapeIndex(bsName);
+                    return idx >= 0 ? smr.GetBlendShapeWeight(idx) : -1f;
+                }
+
+                // Start on Scene_Kneel with Lunabelle tops=ON (and verify KneelB_* weights = 0 outside KneelB)
+                app.SelectBodyVariant(1, allowBlackout: false); // Cow100
                 menuCtrl.SelectScene(kneelIdx, applyDefaultMotion: false);
                 app.SelectOutfitPreset(1);
                 bool startLunaOn = app.IsOutfitPartEnabledById("tops") && lunaTopSmr.gameObject.activeSelf && (chipTopsBtn == null || chipTopsBtn.interactable);
@@ -1472,27 +1481,37 @@ namespace VRGame.Editor.PipelineTools
                                  (chipTopsBtn == null || !chipTopsBtn.interactable);
                 bool kbLunaToggleBlocked = !app.ToggleOutfitPartById("tops") && !lunaTopSmr.gameObject.activeSelf;
 
-                // Switch to Nuts Bunny WHILE in Scene_Kneel_NSeries -> NutsBunny_Body forced OFF & locked!
+                // Switch to Nuts Bunny WHILE in Scene_Kneel_NSeries -> tops REMAINS selectable, ON by default, KneelB_Mekuri_Cow100 = 100!
                 app.SelectOutfitPreset(2);
-                bool kbNutsOff = app.IsTopsForcedOffByScene &&
-                                 app.IsOutfitPartLockedDisabled("tops") &&
-                                 !app.IsOutfitPartEnabledById("tops") &&
-                                 !nutsBodySmr.gameObject.activeSelf &&
-                                 (chipTopsBtn == null || !chipTopsBtn.interactable);
-                bool kbNutsToggleBlocked = !app.ToggleOutfitPartById("tops") && !nutsBodySmr.gameObject.activeSelf;
+                bool kbNutsSelectable = app.IsTopsForcedOffByScene &&
+                                        !app.IsOutfitPartLockedDisabled("tops") &&
+                                        app.IsOutfitPartEnabledById("tops") &&
+                                        nutsBodySmr.gameObject.activeSelf &&
+                                        (chipTopsBtn == null || chipTopsBtn.interactable) &&
+                                        GetBsW(nutsBodySmr, "KneelB_Mekuri_Cow100") > 99f &&
+                                        GetBsW(nutsBodySmr, "KneelB_Mekuri_Cow0") < 0.5f &&
+                                        GetBsW(nutsBodySmr, "KneelB_Mekuri_PlusXL") < 0.5f;
+                bool kbNutsToggleOk = !app.ToggleOutfitPartById("tops") && !nutsBodySmr.gameObject.activeSelf &&
+                                      app.ToggleOutfitPartById("tops") && nutsBodySmr.gameObject.activeSelf &&
+                                      GetBsW(nutsBodySmr, "KneelB_Mekuri_Cow100") > 99f;
 
-                // Switch to MH_Witch WHILE in Scene_Kneel_NSeries -> MhWitch_Bikini forced OFF & locked!
-                bool kbMhOff = true;
-                bool kbMhToggleBlocked = true;
+                // Switch to MH_Witch WHILE in Scene_Kneel_NSeries -> tops REMAINS selectable, ON by default, KneelB_Shift_Cow100 = 100!
+                bool kbMhSelectable = true;
+                bool kbMhToggleOk = true;
                 if (mhBikiniSmr != null)
                 {
                     app.SelectOutfitPreset(3);
-                    kbMhOff = app.IsTopsForcedOffByScene &&
-                              app.IsOutfitPartLockedDisabled("tops") &&
-                              !app.IsOutfitPartEnabledById("tops") &&
-                              !mhBikiniSmr.gameObject.activeSelf &&
-                              (chipTopsBtn == null || !chipTopsBtn.interactable);
-                    kbMhToggleBlocked = !app.ToggleOutfitPartById("tops") && !mhBikiniSmr.gameObject.activeSelf;
+                    kbMhSelectable = app.IsTopsForcedOffByScene &&
+                                     !app.IsOutfitPartLockedDisabled("tops") &&
+                                     app.IsOutfitPartEnabledById("tops") &&
+                                     mhBikiniSmr.gameObject.activeSelf &&
+                                     (chipTopsBtn == null || chipTopsBtn.interactable) &&
+                                     GetBsW(mhBikiniSmr, "KneelB_Shift_Cow100") > 99f &&
+                                     GetBsW(mhBikiniSmr, "KneelB_Shift_Cow0") < 0.5f &&
+                                     GetBsW(mhBikiniSmr, "KneelB_Shift_PlusXL") < 0.5f;
+                    kbMhToggleOk = !app.ToggleOutfitPartById("tops") && !mhBikiniSmr.gameObject.activeSelf &&
+                                   app.ToggleOutfitPartById("tops") && mhBikiniSmr.gameObject.activeSelf &&
+                                   GetBsW(mhBikiniSmr, "KneelB_Shift_Cow100") > 99f;
                 }
 
                 // Switch to Lilia Mare WHILE in Scene_Kneel_NSeries -> LiliaMare_Bikini_Top forced OFF & locked!
@@ -1513,20 +1532,26 @@ namespace VRGame.Editor.PipelineTools
                 app.SelectOutfitPreset(0);
                 bool kbDefOk = app.IsTopsForcedOffByScene && (chipTopsT == null || !chipTopsT.gameObject.activeSelf);
 
-                // Switch back to Nuts Bunny, then LEAVE Scene_Kneel_NSeries -> tops restored ON & unlocked!
+                // Leave Scene_Kneel_NSeries -> Nuts Bunny & MH_Witch stay ON with KneelB_* cleared to 0; Lunabelle & Lilia Mare restored ON & unlocked!
                 app.SelectOutfitPreset(2);
                 menuCtrl.SelectScene(kneelIdx, applyDefaultMotion: false);
                 bool leaveNutsRestored = !app.IsTopsForcedOffByScene &&
                                          !app.IsOutfitPartLockedDisabled("tops") &&
                                          app.IsOutfitPartEnabledById("tops") &&
                                          nutsBodySmr.gameObject.activeSelf &&
+                                         GetBsW(nutsBodySmr, "KneelB_Mekuri_Cow0") < 0.5f &&
+                                         GetBsW(nutsBodySmr, "KneelB_Mekuri_Cow100") < 0.5f &&
+                                         GetBsW(nutsBodySmr, "KneelB_Mekuri_PlusXL") < 0.5f &&
                                          (chipTopsBtn == null || chipTopsBtn.interactable);
 
                 bool leaveMhRestored = true;
                 if (mhBikiniSmr != null)
                 {
                     app.SelectOutfitPreset(3);
-                    leaveMhRestored = app.IsOutfitPartEnabledById("tops") && mhBikiniSmr.gameObject.activeSelf;
+                    leaveMhRestored = app.IsOutfitPartEnabledById("tops") && mhBikiniSmr.gameObject.activeSelf &&
+                                      GetBsW(mhBikiniSmr, "KneelB_Shift_Cow0") < 0.5f &&
+                                      GetBsW(mhBikiniSmr, "KneelB_Shift_Cow100") < 0.5f &&
+                                      GetBsW(mhBikiniSmr, "KneelB_Shift_PlusXL") < 0.5f;
                 }
 
                 bool leaveLiliaRestored = true;
@@ -1546,14 +1571,179 @@ namespace VRGame.Editor.PipelineTools
                 bool manualOffPreserved = !app.IsTopsForcedOffByScene && !app.IsOutfitPartEnabledById("tops") && !lunaTopSmr.gameObject.activeSelf &&
                                           (chipTopsBtn == null || chipTopsBtn.interactable);
 
-                bool kneelBOk = startLunaOn && kbLunaOff && kbLunaToggleBlocked && kbNutsOff && kbNutsToggleBlocked &&
-                                kbMhOff && kbMhToggleBlocked && kbLiliaOff && kbLiliaToggleBlocked && kbDefOk &&
-                                leaveNutsRestored && leaveMhRestored && leaveLiliaRestored && leaveLunaOn && manualOffOk && manualOffPreserved;
-                Debug.Log($"KNEELB_TOPS_LOCK_DIAG: ok={kneelBOk} startLunaOn={startLunaOn} kbLunaOff={kbLunaOff} kbLunaBlocked={kbLunaToggleBlocked} kbNutsOff={kbNutsOff} kbNutsBlocked={kbNutsToggleBlocked} kbMhOff={kbMhOff} kbMhBlocked={kbMhToggleBlocked} kbLiliaOff={kbLiliaOff} kbLiliaBlocked={kbLiliaToggleBlocked} kbDefOk={kbDefOk} leaveNutsRestored={leaveNutsRestored} leaveMhRestored={leaveMhRestored} leaveLiliaRestored={leaveLiliaRestored} leaveLunaOn={leaveLunaOn} manualOffPreserved={manualOffPreserved}");
+                bool kneelBOk = startLunaOn && kbLunaOff && kbLunaToggleBlocked &&
+                                kbNutsSelectable && kbNutsToggleOk &&
+                                kbMhSelectable && kbMhToggleOk &&
+                                kbLiliaOff && kbLiliaToggleBlocked && kbDefOk &&
+                                leaveNutsRestored && leaveMhRestored && leaveLiliaRestored &&
+                                leaveLunaOn && manualOffOk && manualOffPreserved;
+                Debug.Log($"KNEELB_TOPS_LOCK_DIAG: ok={kneelBOk} startLunaOn={startLunaOn} kbLunaOff={kbLunaOff} kbLunaBlocked={kbLunaToggleBlocked} kbNutsSel={kbNutsSelectable} kbNutsTog={kbNutsToggleOk} kbMhSel={kbMhSelectable} kbMhTog={kbMhToggleOk} kbLiliaOff={kbLiliaOff} kbLiliaBlocked={kbLiliaToggleBlocked} kbDefOk={kbDefOk} leaveNutsRestored={leaveNutsRestored} leaveMhRestored={leaveMhRestored} leaveLiliaRestored={leaveLiliaRestored} leaveLunaOn={leaveLunaOn} manualOffPreserved={manualOffPreserved}");
+
+                // 4) Quantitative 3-variant live KneelB pose check (02-0) for Nuts Bunny (Mekuri) & MH_Witch (Shift):
+                //    Verify BlendShape activation, nipple exposure clearance (>=15mm), and bust skin penetration (<=2.5mm)!
+                afCtrl.ForceClearAllFoursStates();
+                menuCtrl.SelectScene(kneelBIdx, applyDefaultMotion: false);
+                int kneelBPoseChecksPassed = 0;
+                int kneelBPoseExpected = 3 + (mhBikiniSmr != null ? 3 : 0);
+                string[] nbKbKeys = { "KneelB_Mekuri_Cow0", "KneelB_Mekuri_Cow100", "KneelB_Mekuri_PlusXL" };
+                string[] mhKbKeys = { "KneelB_Shift_Cow0", "KneelB_Shift_Cow100", "KneelB_Shift_PlusXL" };
+
+                Vector3 ClosestPtTri(Vector3 p, Vector3 a, Vector3 b, Vector3 c)
+                {
+                    Vector3 ab = b - a, ac = c - a, ap = p - a;
+                    float d1 = Vector3.Dot(ab, ap), d2 = Vector3.Dot(ac, ap);
+                    if (d1 <= 0f && d2 <= 0f) return a;
+                    Vector3 bp = p - b;
+                    float d3 = Vector3.Dot(ab, bp), d4 = Vector3.Dot(ac, bp);
+                    if (d3 >= 0f && d4 <= d3) return b;
+                    float vc = d1 * d4 - d3 * d2;
+                    if (vc <= 0f && d1 >= 0f && d3 <= 0f) return a + (d1 / (d1 - d3)) * ab;
+                    Vector3 cp = p - c;
+                    float d5 = Vector3.Dot(ab, cp), d6 = Vector3.Dot(ac, cp);
+                    if (d6 >= 0f && d5 <= d6) return c;
+                    float vb = d5 * d2 - d1 * d6;
+                    if (vb <= 0f && d2 >= 0f && d6 <= 0f) return a + (d2 / (d2 - d6)) * ac;
+                    float va = d3 * d6 - d5 * d4;
+                    if (va <= 0f && (d4 - d3) >= 0f && (d5 - d6) >= 0f) return b + ((d4 - d3) / ((d4 - d3) + (d5 - d6))) * (c - b);
+                    float denom = 1f / (va + vb + vc);
+                    return a + ab * (vb * denom) + ac * (vc * denom);
+                }
+
+                for (int vi = 0; vi < 3; vi++)
+                {
+                    app.SelectBodyVariant(vi, allowBlackout: false);
+                    anim.SetFloat("MotionSpeed", 1.0f);
+                    anim.SetInteger("PostureMode", 0);
+                    anim.SetInteger("MotionIndex", 6); // 02-0
+                    for (int w = 0; w < 24; w++)
+                    {
+                        anim.Update(dt);
+                        if (rig != null) rig.StepHandFit(dt);
+                        foreach (var sp in springBones) if (sp != null && sp.isActiveAndEnabled) sp.ManualUpdate(dt);
+                        ctrl.StepSoftBody(dt);
+                    }
+                    bool hasNipL = gpz.GetLiveCleavageSocketWorld(CleavageSocketMode.NippleLeft, out Vector3 nipLW, out _);
+                    bool hasNipR = gpz.GetLiveCleavageSocketWorld(CleavageSocketMode.NippleRight, out Vector3 nipRW, out _);
+
+                    bodySmr.BakeMesh(bodyBake, useScale: true);
+                    Matrix4x4 bToW = Matrix4x4.TRS(bodySmr.transform.position, bodySmr.transform.rotation, Vector3.one);
+                    Vector3[] bvRaw = bodyBake.vertices;
+                    var bvL = new Vector3[bvRaw.Length];
+                    for (int i = 0; i < bvRaw.Length; i++)
+                        bvL[i] = charGo.transform.InverseTransformPoint(bToW.MultiplyPoint3x4(bvRaw[i]));
+                    Vector3 nipLL = hasNipL ? charGo.transform.InverseTransformPoint(nipLW) : new Vector3(0.06f, 0.84f, 0.16f);
+                    Vector3 nipRL = hasNipR ? charGo.transform.InverseTransformPoint(nipRW) : new Vector3(-0.06f, 0.84f, 0.16f);
+
+                    var bTris = new List<(Vector3 a, Vector3 b, Vector3 c, Vector3 n, Vector3 cent)>(2048);
+                    for (int s = 0; s < bodyBake.subMeshCount; s++)
+                    {
+                        int[] idx = bodyBake.GetTriangles(s);
+                        for (int t = 0; t < idx.Length; t += 3)
+                        {
+                            int i0 = idx[t], i1 = idx[t + 1], i2 = idx[t + 2];
+                            Vector3 a = bvL[i0], b = bvL[i1], c = bvL[i2];
+                            Vector3 cent = (a + b + c) * (1f / 3f);
+                            if (Mathf.Abs(cent.x) > 0.28f || cent.y < 0.35f || cent.y > 0.98f || cent.z < -0.05f) continue;
+                            Vector3 n = Vector3.Cross(b - a, c - a);
+                            float len = n.magnitude;
+                            if (len <= 1e-8f) continue;
+                            n /= len;
+                            // Strictly exclude hidden ribcage behind breasts using triBrW < 0.05 && n.z > 0.25 rule!
+                            float triBrW = 0f;
+                            if (bodyBws != null && i0 < bodyBws.Length && i1 < bodyBws.Length && i2 < bodyBws.Length)
+                            {
+                                float Wv(BoneWeight bw) =>
+                                    (breastBoneIdx.Contains(bw.boneIndex0) ? bw.weight0 : 0f) +
+                                    (breastBoneIdx.Contains(bw.boneIndex1) ? bw.weight1 : 0f) +
+                                    (breastBoneIdx.Contains(bw.boneIndex2) ? bw.weight2 : 0f) +
+                                    (breastBoneIdx.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                                triBrW = (Wv(bodyBws[i0]) + Wv(bodyBws[i1]) + Wv(bodyBws[i2])) * (1f / 3f);
+                            }
+                            if (triBrW < 0.05f && n.z > 0.25f) continue;
+                            bTris.Add((a, b, c, n, cent));
+                        }
+                    }
+
+                    void CheckKneelBOutfitPose(string label, int presetIdx, SkinnedMeshRenderer osm, string expectedBs, float minClothZ)
+                    {
+                        app.SelectOutfitPreset(presetIdx);
+                        float bsW = GetBsW(osm, expectedBs);
+                        osm.BakeMesh(clothBake, useScale: true);
+                        Matrix4x4 cToW = Matrix4x4.TRS(osm.transform.position, osm.transform.rotation, Vector3.one);
+                        Vector3[] cv = clothBake.vertices;
+                        var cBws = osm.sharedMesh != null ? osm.sharedMesh.boneWeights : null;
+                        var cBones = osm.bones;
+                        var cBreastIdx = new HashSet<int>();
+                        if (cBones != null)
+                            for (int bi = 0; bi < cBones.Length; bi++)
+                                if (cBones[bi] != null && cBones[bi].name.IndexOf("Breast", StringComparison.OrdinalIgnoreCase) >= 0)
+                                    cBreastIdx.Add(bi);
+
+                        float minNipLMm = 999f, minNipRMm = 999f, maxPenMm = 0f;
+                        Vector3 worstCp = Vector3.zero, worstTriN = Vector3.zero;
+                        for (int ci = 0; ci < cv.Length; ci++)
+                        {
+                            Vector3 cp = charGo.transform.InverseTransformPoint(cToW.MultiplyPoint3x4(cv[ci]));
+                            float dL = Vector3.Distance(cp, nipLL) * 1000f;
+                            float dR = Vector3.Distance(cp, nipRL) * 1000f;
+                            if (dL < minNipLMm) minNipLMm = dL;
+                            if (dR < minNipRMm) minNipRMm = dR;
+
+                            if (cBws != null && ci < cBws.Length && cBreastIdx.Count > 0)
+                            {
+                                var bw = cBws[ci];
+                                float wb = (cBreastIdx.Contains(bw.boneIndex0) ? bw.weight0 : 0f) +
+                                           (cBreastIdx.Contains(bw.boneIndex1) ? bw.weight1 : 0f) +
+                                           (cBreastIdx.Contains(bw.boneIndex2) ? bw.weight2 : 0f) +
+                                           (cBreastIdx.Contains(bw.boneIndex3) ? bw.weight3 : 0f);
+                                if (wb < 0.25f) continue;
+                            }
+                            if (cp.z < minClothZ) continue;
+                            float bestD2 = 0.045f * 0.045f;
+                            float bestSd = 1f;
+                            Vector3 bestN = Vector3.zero;
+                            for (int ti = 0; ti < bTris.Count; ti++)
+                            {
+                                var tr = bTris[ti];
+                                if ((cp - tr.cent).sqrMagnitude > 0.055f * 0.055f) continue;
+                                Vector3 q = ClosestPtTri(cp, tr.a, tr.b, tr.c);
+                                float d2 = (cp - q).sqrMagnitude;
+                                if (d2 < bestD2)
+                                {
+                                    bestD2 = d2;
+                                    bestSd = Vector3.Dot(cp - q, tr.n);
+                                    bestN = tr.n;
+                                }
+                            }
+                            if (bestD2 < 0.044f * 0.044f && bestSd < 0f)
+                            {
+                                float pen = -bestSd * 1000f;
+                                if (pen > maxPenMm)
+                                {
+                                    maxPenMm = pen;
+                                    worstCp = cp;
+                                    worstTriN = bestN;
+                                }
+                            }
+                        }
+                        bool ok = bsW > 99f && minNipLMm >= 15.0f && minNipRMm >= 15.0f && maxPenMm <= 2.5f;
+                        if (ok) kneelBPoseChecksPassed++;
+                        Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                            "KNEELB_OUTFIT_POSE_DIAG[{0} {1}]: bs={2}({3:F0}) minNipL={4:F1}mm minNipR={5:F1}mm maxPen={6:F2}mm worstCp=({7:F3},{8:F3},{9:F3}) n=({10:F2},{11:F2},{12:F2}) nipL=({13:F3},{14:F3},{15:F3}) bScale=({16:F2},{17:F2},{18:F2}) ok={19}",
+                            vNames[vi], label, expectedBs, bsW, minNipLMm, minNipRMm, maxPenMm,
+                            worstCp.x, worstCp.y, worstCp.z, worstTriN.x, worstTriN.y, worstTriN.z,
+                            nipLL.x, nipLL.y, nipLL.z,
+                            ctrl.breastLeft.localScale.x, ctrl.breastLeft.localScale.y, ctrl.breastLeft.localScale.z, ok));
+                    }
+
+                    CheckKneelBOutfitPose("NutsBunny_Body", 2, nutsBodySmr, nbKbKeys[vi], 0.095f);
+                    if (mhBikiniSmr != null)
+                        CheckKneelBOutfitPose("MhWitch_Bikini", 3, mhBikiniSmr, mhKbKeys[vi], 0.03f);
+                }
 
                 int expectedOutfitChecks = 6 + (mhBikiniSmr != null ? 3 : 0) + (liliaTopSmr != null ? 3 : 0);
-                bool allOk = hmapChecksPassed == 3 && outfitChecksPassed == expectedOutfitChecks && kneelBOk;
-                Debug.Log($"RESULT_JSON:{{\"ok\":{(allOk ? "true" : "false")},\"hmapChecksPassed\":{hmapChecksPassed},\"outfitChecksPassed\":{outfitChecksPassed},\"kneelBTopsLockOk\":{(kneelBOk ? "true" : "false")}}}");
+                bool allOk = hmapChecksPassed == 3 && outfitChecksPassed == expectedOutfitChecks && kneelBOk && kneelBPoseChecksPassed == kneelBPoseExpected;
+                Debug.Log($"RESULT_JSON:{{\"ok\":{(allOk ? "true" : "false")},\"hmapChecksPassed\":{hmapChecksPassed},\"outfitChecksPassed\":{outfitChecksPassed},\"kneelBTopsLockOk\":{(kneelBOk ? "true" : "false")},\"kneelBPoseChecksPassed\":{kneelBPoseChecksPassed},\"kneelBPoseExpected\":{kneelBPoseExpected}}}");
                 exitCode = allOk ? 0 : 1;
             }
             catch (Exception ex)
@@ -1798,6 +1988,208 @@ namespace VRGame.Editor.PipelineTools
             {
                 if (sheet1 != null) UnityEngine.Object.DestroyImmediate(sheet1);
                 if (sheet2 != null) UnityEngine.Object.DestroyImmediate(sheet2);
+                if (tileTex != null) UnityEngine.Object.DestroyImmediate(tileTex);
+                if (rt != null) { if (RenderTexture.active == rt) RenderTexture.active = null; rt.Release(); UnityEngine.Object.DestroyImmediate(rt); }
+                if (camGo != null) UnityEngine.Object.DestroyImmediate(camGo);
+                if (keyLightGo != null) UnityEngine.Object.DestroyImmediate(keyLightGo);
+                if (fillLightGo != null) UnityEngine.Object.DestroyImmediate(fillLightGo);
+                if (charGo != null) UnityEngine.Object.DestroyImmediate(charGo);
+            }
+            EditorApplication.Exit(exitCode);
+        }
+
+        /// <summary>
+        /// Captures 2 verified 3x2 contact sheets (Cow0 / Cow100 / PlusXL x [MH_Witch Shift, Nuts Bunny Mekuri])
+        /// in Kneel B (Scene_Kneel_NSeries, 02-0) from Front-3/4 and Side-3/4 angles for Discord visual approval.
+        /// Requires -Graphics (GPU).
+        /// </summary>
+        public static void CaptureKneelBShiftMekuriPreviewBatch()
+        {
+            int exitCode = 1;
+            GameObject charGo = null;
+            GameObject camGo = null;
+            GameObject keyLightGo = null;
+            GameObject fillLightGo = null;
+            RenderTexture rt = null;
+            Texture2D tileTex = null;
+            Texture2D sheetFront = null;
+            Texture2D sheetSide = null;
+            try
+            {
+                string[] args = Environment.GetCommandLineArgs();
+                string outFront = GetArg(args, "-outputFront", "../work_unity/previews/kneelb_shift_mekuri_front_v01.png");
+                string outSide = GetArg(args, "-outputSide", "../work_unity/previews/kneelb_shift_mekuri_side_v01.png");
+                string fullFront = Path.GetFullPath(Path.Combine(Application.dataPath, "..", outFront));
+                string fullSide = Path.GetFullPath(Path.Combine(Application.dataPath, "..", outSide));
+                Directory.CreateDirectory(Path.GetDirectoryName(fullFront) ?? ".");
+                Directory.CreateDirectory(Path.GetDirectoryName(fullSide) ?? ".");
+
+                string playableScenePath = "Assets/Scenes/MilltinaPlayableScene.unity";
+                string basePrefabPath = "Assets/GameCharacters/Milltina/Milltina_Base.prefab";
+                string controllerPath = "Assets/GameCharacters/Common/Motions/CharacterMotionController.controller";
+                var ac = AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>(controllerPath);
+                var basePrefab = AssetDatabase.LoadAssetAtPath<GameObject>(basePrefabPath);
+
+                EditorSceneManager.OpenScene(playableScenePath, OpenSceneMode.Single);
+                var menuCtrl = UnityEngine.Object.FindFirstObjectByType<SettingsMenuController>(FindObjectsInactive.Include);
+                var app = menuCtrl.CharacterAppearance ?? menuCtrl.GetComponent<CharacterAppearanceController>();
+                menuCtrl.InitializeState();
+
+                foreach (var root in menuCtrl.gameObject.scene.GetRootGameObjects())
+                    if (root != null) root.SetActive(false);
+
+                charGo = UnityEngine.Object.Instantiate(basePrefab);
+                charGo.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+                charGo.transform.localScale = Vector3.one;
+                app.BindCharacter(charGo);
+
+                var anim = charGo.GetComponentInChildren<Animator>(true);
+                var ctrl = charGo.GetComponentInChildren<SoftBodyBreastController>(true);
+                var rig = charGo.GetComponent<SelfHandBreastRigController>() ?? charGo.GetComponentInChildren<SelfHandBreastRigController>(true);
+                var gpz = charGo.GetComponent<GPZOpenXRContactBridge>() ?? charGo.GetComponentInChildren<GPZOpenXRContactBridge>(true);
+                var afCtrl = charGo.GetComponent<AllFoursUpperBodyPostureController>();
+                var springBones = charGo.GetComponentsInChildren<VRMSpringBone>(true);
+                for (int i = 0; i < springBones.Length; i++)
+                {
+                    springBones[i].m_updateType = VRMSpringBone.SpringBoneUpdateType.Manual;
+                    springBones[i].Setup(force: true);
+                }
+                foreach (var smr in charGo.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                {
+                    if (smr == null) continue;
+                    smr.quality = SkinQuality.Bone4;
+                    smr.updateWhenOffscreen = true;
+                    smr.forceMatrixRecalculationPerRender = true;
+                }
+
+                anim.runtimeAnimatorController = ac;
+                anim.applyRootMotion = false;
+                anim.enabled = true;
+                if (afCtrl != null) afCtrl.ForceClearAllFoursStates();
+                gpz.CacheReferences();
+
+                foreach (var c in UnityEngine.Object.FindObjectsByType<Camera>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+                    if (c != null) c.enabled = false;
+                foreach (var l in UnityEngine.Object.FindObjectsByType<Light>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+                    if (l != null) l.enabled = false;
+
+                RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
+                RenderSettings.ambientSkyColor = new Color(0.68f, 0.66f, 0.64f, 1f);
+                RenderSettings.ambientEquatorColor = new Color(0.52f, 0.50f, 0.50f, 1f);
+                RenderSettings.ambientGroundColor = new Color(0.36f, 0.34f, 0.36f, 1f);
+
+                keyLightGo = new GameObject("PreviewKeyLight");
+                var keyL = keyLightGo.AddComponent<Light>();
+                keyL.type = LightType.Directional;
+                keyL.intensity = 1.20f;
+                keyL.color = new Color(1.0f, 0.97f, 0.94f);
+                keyLightGo.transform.rotation = Quaternion.Euler(28f, -152f, 0f);
+
+                fillLightGo = new GameObject("PreviewFillLight");
+                var fillL = fillLightGo.AddComponent<Light>();
+                fillL.type = LightType.Directional;
+                fillL.intensity = 0.65f;
+                fillL.color = new Color(0.92f, 0.96f, 1.0f);
+                fillLightGo.transform.rotation = Quaternion.Euler(18f, 138f, 0f);
+
+                const int tw = 480, th = 480;
+                camGo = new GameObject("KneelBPreviewCam");
+                var cam = camGo.AddComponent<Camera>();
+                cam.clearFlags = CameraClearFlags.SolidColor;
+                cam.backgroundColor = new Color(0.14f, 0.15f, 0.18f, 1f);
+                cam.fieldOfView = 27f;
+                cam.nearClipPlane = 0.03f;
+                cam.farClipPlane = 20f;
+                cam.allowMSAA = false;
+                cam.allowHDR = false;
+
+                rt = new RenderTexture(tw, th, 24, RenderTextureFormat.ARGB32);
+                rt.antiAliasing = 1;
+                rt.Create();
+                cam.targetTexture = rt;
+                tileTex = new Texture2D(tw, th, TextureFormat.RGB24, false);
+                sheetFront = new Texture2D(tw * 3, th * 2, TextureFormat.RGB24, false);
+                sheetSide = new Texture2D(tw * 3, th * 2, TextureFormat.RGB24, false);
+
+                float minTileLuma = 999f;
+                void RenderTileInto(Texture2D dst, int col, int rowFromTop, Vector3 camPos, Vector3 lookAt)
+                {
+                    camGo.transform.position = camPos;
+                    camGo.transform.LookAt(lookAt, Vector3.up);
+                    cam.Render();
+                    RenderTexture.active = rt;
+                    tileTex.ReadPixels(new Rect(0, 0, tw, th), 0, 0);
+                    tileTex.Apply(false, false);
+                    RenderTexture.active = null;
+                    Color32[] px = tileTex.GetPixels32();
+                    double lum = 0.0;
+                    for (int i = 0; i < px.Length; i += 16)
+                        lum += 0.299 * px[i].r + 0.587 * px[i].g + 0.114 * px[i].b;
+                    float avgLum = (float)(lum / (px.Length / 16));
+                    if (avgLum < minTileLuma) minTileLuma = avgLum;
+                    int dstY = (dst.height - th) - rowFromTop * th;
+                    dst.SetPixels32(col * tw, dstY, tw, th, px);
+                }
+
+                int kneelBIdx = -1;
+                for (int si = 0; si < menuCtrl.Catalog.scenes.Length; si++)
+                    if (menuCtrl.Catalog.scenes[si] != null && menuCtrl.Catalog.scenes[si].sceneId == "Scene_Kneel_NSeries")
+                        kneelBIdx = si;
+                if (kneelBIdx < 0) throw new InvalidOperationException("Missing Scene_Kneel_NSeries.");
+
+                menuCtrl.SelectScene(kneelBIdx, applyDefaultMotion: false);
+                const float dt = 1f / 30f;
+
+                for (int vi = 0; vi < 3; vi++)
+                {
+                    app.SelectBodyVariant(vi, allowBlackout: false);
+                    anim.SetFloat("MotionSpeed", 1.0f);
+                    anim.SetInteger("PostureMode", 0);
+                    anim.SetInteger("MotionIndex", 6); // 02-0
+                    for (int w = 0; w < 24; w++)
+                    {
+                        anim.Update(dt);
+                        if (rig != null) rig.StepHandFit(dt);
+                        foreach (var sp in springBones) if (sp != null && sp.isActiveAndEnabled) sp.ManualUpdate(dt);
+                        ctrl.StepSoftBody(dt);
+                    }
+                    Vector3 bMid = 0.5f * (ctrl.breastLeft.position + ctrl.breastRight.position);
+                    Vector3 lookPt = bMid + new Vector3(0f, -0.015f, 0.03f);
+                    Vector3 camFront = lookPt + new Vector3(0.08f, 0.04f, 0.62f);
+                    Vector3 camSide = lookPt + new Vector3(0.46f, 0.03f, 0.42f);
+
+                    // Top row (row 0): MH_Witch (Preset 3, outward shift)
+                    app.SelectOutfitPreset(3);
+                    gpz.ApplyGPZContactsToRenderer();
+                    RenderTileInto(sheetFront, vi, 0, camFront, lookPt);
+                    RenderTileInto(sheetSide, vi, 0, camSide, lookPt);
+
+                    // Bottom row (row 1): Nuts Bunny (Preset 2, downward mekuri)
+                    app.SelectOutfitPreset(2);
+                    gpz.ApplyGPZContactsToRenderer();
+                    RenderTileInto(sheetFront, vi, 1, camFront, lookPt);
+                    RenderTileInto(sheetSide, vi, 1, camSide, lookPt);
+                }
+
+                sheetFront.Apply(false, false);
+                sheetSide.Apply(false, false);
+                File.WriteAllBytes(fullFront, sheetFront.EncodeToPNG());
+                File.WriteAllBytes(fullSide, sheetSide.EncodeToPNG());
+                long b1 = new FileInfo(fullFront).Length;
+                long b2 = new FileInfo(fullSide).Length;
+                Debug.Log($"KNEELB_SHIFT_MEKURI_PREVIEW_DIAG: front={b1}B side={b2}B minTileLuma={minTileLuma:F1} ok={(minTileLuma > 25f)}");
+                Debug.Log($"RESULT_JSON:{{\"ok\":{(minTileLuma > 25f ? "true" : "false")},\"front\":\"{fullFront.Replace("\\", "\\\\")}\",\"frontBytes\":{b1},\"side\":\"{fullSide.Replace("\\", "\\\\")}\",\"sideBytes\":{b2},\"minTileLuma\":{minTileLuma.ToString("F1", CultureInfo.InvariantCulture)}}}");
+                exitCode = minTileLuma > 25f ? 0 : 1;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("KNEELB_SHIFT_MEKURI_PREVIEW_ERROR: " + ex);
+                exitCode = 1;
+            }
+            finally
+            {
+                if (sheetFront != null) UnityEngine.Object.DestroyImmediate(sheetFront);
+                if (sheetSide != null) UnityEngine.Object.DestroyImmediate(sheetSide);
                 if (tileTex != null) UnityEngine.Object.DestroyImmediate(tileTex);
                 if (rt != null) { if (RenderTexture.active == rt) RenderTexture.active = null; rt.Release(); UnityEngine.Object.DestroyImmediate(rt); }
                 if (camGo != null) UnityEngine.Object.DestroyImmediate(camGo);
