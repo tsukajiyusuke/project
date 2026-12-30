@@ -49,8 +49,8 @@ namespace VRGame.UI
 
         [Header("Layout & Visuals")]
         [SerializeField] private float vrDistanceMeters = 0.95f;
-        [SerializeField] private float vrVerticalOffsetMeters = -0.32f;
-        [SerializeField] private float vrPitchDegrees = 14f;
+        [SerializeField] private float vrVerticalOffsetMeters = -0.46f;
+        [SerializeField] private float vrPitchDegrees = 23f;
         [SerializeField] private float vrCanvasScale = 0.00122f;
         [SerializeField] private float vrMaxBoxWidthPx = 860f;
         [SerializeField] private float pcBottomMarginPx = 38f;
@@ -269,8 +269,8 @@ namespace VRGame.UI
             vrMaxBoxWidthPx = 860f;
             fontSizePx = 32f;
             vrDistanceMeters = 0.95f;
-            vrVerticalOffsetMeters = -0.32f;
-            vrPitchDegrees = 14f;
+            vrVerticalOffsetMeters = -0.46f;
+            vrPitchDegrees = 23f;
             vrCanvasScale = 0.00122f;
             outlineWidth = 0.16f;
             faceDilate = 0.09f;

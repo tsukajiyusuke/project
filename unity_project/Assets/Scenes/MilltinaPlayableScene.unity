@@ -7624,8 +7624,8 @@ MonoBehaviour:
   vrOverlayGraphicMaterial: {fileID: 2100000, guid: 82d824b255fe63e48b04419d38c342ec, type: 2}
   vrOverlayTmpMaterial: {fileID: 2100000, guid: bce2f3cba4e637f44bccc64bd96c7dab, type: 2}
   vrDistanceMeters: 0.95
-  vrVerticalOffsetMeters: -0.32
-  vrPitchDegrees: 14
+  vrVerticalOffsetMeters: -0.46
+  vrPitchDegrees: 23
   vrCanvasScale: 0.00122
   vrMaxBoxWidthPx: 860
   pcBottomMarginPx: 38
