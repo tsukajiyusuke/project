@@ -201,9 +201,7 @@
     "language": {
       "header": "言語・字幕",
       "language_label": "言語",
-      "subtitle_label": "ボイス字幕",
-      "modal_title": "言語を選択",
-      "modal_close": "閉じる ×"
+      "subtitle_label": "ボイス字幕"
     },
     "reset_button": "設定をリセット"
   },

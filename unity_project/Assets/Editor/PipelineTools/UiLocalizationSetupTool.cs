@@ -234,8 +234,6 @@ namespace VRGame.Editor.PipelineTools
                 if (p.EndsWith("/LanguageSection/HeaderTitle", StringComparison.Ordinal)) return "advanced.language.header";
                 if (p.EndsWith("/LanguageSection/LanguageLabel", StringComparison.Ordinal)) return "advanced.language.language_label";
                 if (p.EndsWith("/LanguageSection/SubtitleLabel", StringComparison.Ordinal)) return "advanced.language.subtitle_label";
-                if (p.Contains("/LanguageDropdownModal/") && p.EndsWith("/ModalTitle", StringComparison.Ordinal)) return "advanced.language.modal_title";
-                if (p.Contains("/LanguageDropdownModal/") && p.EndsWith("/CloseButton/Label", StringComparison.Ordinal)) return "advanced.language.modal_close";
                 if (p.EndsWith("/ResetSettingsButton/Label", StringComparison.Ordinal)) return "advanced.reset_button";
                 if (p.Contains("/OverwriteConfirmModal/") && p.EndsWith("/ModalTitle", StringComparison.Ordinal)) return "advanced.save.overwrite_title";
                 if (p.Contains("/OverwriteConfirmModal/") && p.EndsWith("/CancelButton/Label", StringComparison.Ordinal)) return "advanced.save.overwrite_cancel";
@@ -464,6 +462,11 @@ namespace VRGame.Editor.PipelineTools
                     errors.Add("Default shipped ja.json should have HasNonDefaultOverrides == false");
                 if (VoiceSubtitleManager.LoadedClipEntryCount != VoiceSubtitleManager.CanonicalVoiceClipIds.Length)
                     errors.Add($"Default subtitles/ja.json count mismatch: loaded={VoiceSubtitleManager.LoadedClipEntryCount}, expected={VoiceSubtitleManager.CanonicalVoiceClipIds.Length}");
+                for (int ci = 0; ci < VoiceSubtitleManager.CanonicalVoiceClipIds.Length; ci++)
+                {
+                    if (VoiceSubtitleManager.IsIdlingClipId(VoiceSubtitleManager.CanonicalVoiceClipIds[ci]))
+                        errors.Add($"Idling clip should not be in CanonicalVoiceClipIds: '{VoiceSubtitleManager.CanonicalVoiceClipIds[ci]}'");
+                }
 
                 // 2. Open PlayableScene and audit all controllers + VoiceSubtitleHud + static bindings
                 var scene = EditorSceneManager.OpenScene(PlayableScenePath, OpenSceneMode.Single);
@@ -490,14 +493,27 @@ namespace VRGame.Editor.PipelineTools
                 menuCtrl.InitializeState();
                 advCtrl.SetCustomSaveFilePathForTesting(tmpSavePath);
 
-                // Verify DeviceSection <-> LanguageSection vertical spacing (>= 24 px for clean visual separation)
+                // Verify spacious DeviceSection & LanguageSection sizes + normal card gap + enlarged fonts
                 if (advCtrl.DeviceSectionRect != null && advCtrl.LanguageSectionRect != null)
                 {
-                    float devBottomY = advCtrl.DeviceSectionRect.anchoredPosition.y - advCtrl.DeviceSectionRect.sizeDelta.y;
+                    float devH = advCtrl.DeviceSectionRect.sizeDelta.y;
+                    float langH = advCtrl.LanguageSectionRect.sizeDelta.y;
+                    float devBottomY = advCtrl.DeviceSectionRect.anchoredPosition.y - devH;
                     float langTopY = advCtrl.LanguageSectionRect.anchoredPosition.y;
                     float sectionGapPx = devBottomY - langTopY;
-                    if (sectionGapPx < 24f)
-                        errors.Add($"DeviceSection <-> LanguageSection vertical gap too small: {sectionGapPx:F1}px (expected >= 24px)");
+                    if (devH < 160f)
+                        errors.Add($"DeviceSection height too small: {devH:F1}px (expected >= 160px)");
+                    if (langH < 140f)
+                        errors.Add($"LanguageSection height too small: {langH:F1}px (expected >= 140px)");
+                    if (sectionGapPx < 8f || sectionGapPx > 18f)
+                        errors.Add($"DeviceSection <-> LanguageSection gap expected normal 8..18px, got {sectionGapPx:F1}px");
+
+                    TMP_Text devStatusTmp = advCtrl.DeviceSectionRect.Find("StatusPrefix")?.GetComponent<TMP_Text>();
+                    TMP_Text langLblTmp = advCtrl.LanguageSectionRect.Find("LanguageLabel")?.GetComponent<TMP_Text>();
+                    if (devStatusTmp == null || devStatusTmp.fontSize < 20f)
+                        errors.Add($"DeviceSection fontSize expected >= 20, got {devStatusTmp?.fontSize}");
+                    if (langLblTmp == null || langLblTmp.fontSize < 20f)
+                        errors.Add($"LanguageSection fontSize expected >= 20, got {langLblTmp?.fontSize}");
                 }
                 else
                 {
@@ -516,7 +532,9 @@ namespace VRGame.Editor.PipelineTools
                     "  \"subtitles\": {\n" +
                     "    \"normal_1\": \"日本語ノーマル字幕テスト\",\n" +
                     "    \"change_1\": \"日本語チェンジ字幕\",\n" +
-                    "    \"idling_1\": \"\"\n" +
+                    "    \"continue_1\": \"\",\n" +
+                    "    \"idling_1\": \"SHOULD_NEVER_DISPLAY\",\n" +
+                    "    \"n_idling_1\": \"SHOULD_NEVER_DISPLAY_N\"\n" +
                     "  }\n" +
                     "}\n", new UTF8Encoding(false));
 
@@ -526,7 +544,9 @@ namespace VRGame.Editor.PipelineTools
                     "  \"subtitles\": {\n" +
                     "    \"normal_1\": \"English Normal Line\",\n" +
                     "    \"change_1\": \"English Change Line\",\n" +
-                    "    \"idling_1\": \"\"\n" +
+                    "    \"continue_1\": \"\",\n" +
+                    "    \"idling_1\": \"SHOULD_NEVER_DISPLAY\",\n" +
+                    "    \"n_idling_1\": \"SHOULD_NEVER_DISPLAY_N\"\n" +
                     "  }\n" +
                     "}\n", new UTF8Encoding(false));
 
@@ -534,19 +554,39 @@ namespace VRGame.Editor.PipelineTools
                 if (UiLocalizationManager.AvailableLanguages.Count != 2)
                     errors.Add($"Expected 2 discovered languages (ja, en), got {UiLocalizationManager.AvailableLanguages.Count}");
 
-                // 4. Test Tab 3 Language Dropdown open -> select 'en' -> live UI & Controller check
+                // 4. Test Tab 3 Inline Language Pulldown (drops directly below button with matching width, NO modal dialog)
                 //    Save Slot 1 first while JA/subtitles=true, then switch to EN/subtitles=false,
                 //    verify Save Slot load NEVER overwrites global Language/Subtitle settings, AND disk reload restores them!
                 advCtrl.SelectSaveSlot(0);
                 advCtrl.RequestSaveSelectedSlot(); // Saves Slot 1 while default JA + subtitles ON
 
-                advCtrl.OpenLanguageDropdownModal();
-                if (!advCtrl.IsLanguageModalOpen)
-                    errors.Add("LanguageDropdownModal failed to open");
+                if (advCtrl.LanguageDropdownChevronText != "▼")
+                    errors.Add($"Closed dropdown chevron expected '▼', got '{advCtrl.LanguageDropdownChevronText}'");
+
+                advCtrl.ToggleLanguageDropdown();
+                if (!advCtrl.IsLanguageDropdownOpen)
+                    errors.Add("Language inline pulldown failed to open");
+                if (advCtrl.LanguageDropdownChevronText != "▲")
+                    errors.Add($"Open dropdown chevron expected '▲', got '{advCtrl.LanguageDropdownChevronText}'");
+                if (advCtrl.LanguageDropdownPanelRect == null || advCtrl.LanguageDropdownButtonRect == null)
+                {
+                    errors.Add("Missing LanguageDropdownPanelRect or LanguageDropdownButtonRect");
+                }
+                else
+                {
+                    // Verify inline pulldown matches trigger button width & drops immediately below button (NOT centered modal)
+                    float widthDiff = Mathf.Abs(advCtrl.LanguageDropdownPanelRect.sizeDelta.x - advCtrl.LanguageDropdownButtonRect.rect.width);
+                    if (advCtrl.LanguageDropdownButtonRect.rect.width > 1f && widthDiff > 4f)
+                        errors.Add($"Pulldown width mismatch: panel={advCtrl.LanguageDropdownPanelRect.sizeDelta.x:F1}, button={advCtrl.LanguageDropdownButtonRect.rect.width:F1}");
+                    if (advCtrl.LanguageDropdownPanelRect.Find("ModalTitle") != null || advCtrl.LanguageDropdownPanelRect.Find("CloseButton") != null)
+                        errors.Add("Language pulldown should not contain modal window title/close chrome");
+                }
 
                 advCtrl.SelectLanguage("en");
-                if (advCtrl.IsLanguageModalOpen)
-                    errors.Add("LanguageDropdownModal should close after SelectLanguage");
+                if (advCtrl.IsLanguageDropdownOpen)
+                    errors.Add("Language pulldown should close after SelectLanguage");
+                if (advCtrl.LanguageDropdownChevronText != "▼")
+                    errors.Add($"Closed dropdown chevron after select expected '▼', got '{advCtrl.LanguageDropdownChevronText}'");
                 if (!string.Equals(advCtrl.ActiveLanguageCode, "en", StringComparison.OrdinalIgnoreCase))
                     errors.Add($"Expected ActiveLanguageCode='en', got '{advCtrl.ActiveLanguageCode}'");
 
@@ -611,12 +651,26 @@ namespace VRGame.Editor.PipelineTools
                 if (!subHud.IsVisible || subHud.CurrentDisplayedText != "日本語ノーマル字幕テスト")
                     errors.Add($"Live JA switch mid-clip expected '日本語ノーマル字幕テスト', got '{subHud.CurrentDisplayedText}'");
 
-                // Empty subtitle clip ('idling_1': "") -> HUD hides cleanly!
+                // Empty subtitle clip ('continue_1': "") AND BOTH normal/n-series idling clips MUST stay hidden!
+                faceCtrl.StartVirtualClip("continue_1");
+                faceCtrl.StepSimulation(0.1f);
+                subHud.StepSubtitleSync(vrActiveOverride: false);
+                if (subHud.IsVisible)
+                    errors.Add("Empty subtitle clip 'continue_1' should hide VoiceSubtitleHud");
+
                 faceCtrl.StartVirtualClip("idling_1");
                 faceCtrl.StepSimulation(0.1f);
                 subHud.StepSubtitleSync(vrActiveOverride: false);
                 if (subHud.IsVisible)
-                    errors.Add("Empty subtitle clip 'idling_1' should hide VoiceSubtitleHud");
+                    errors.Add("Normal idling clip 'idling_1' must NOT display subtitles");
+
+                faceCtrl.SetSceneMode(ExpressionSceneMode.NSeries);
+                faceCtrl.StartVirtualClip("n_idling_1");
+                faceCtrl.StepSimulation(0.1f);
+                subHud.StepSubtitleSync(vrActiveOverride: false);
+                if (subHud.IsVisible)
+                    errors.Add("N-series idling clip 'n_idling_1' must NOT display subtitles");
+                faceCtrl.SetSceneMode(ExpressionSceneMode.Normal);
 
                 // Simple string clip ('change_1') + live Tab 3 Subtitles OFF toggle -> event hides HUD automatically!
                 faceCtrl.StartVirtualClip("change_1");
@@ -735,8 +789,6 @@ namespace VRGame.Editor.PipelineTools
                 { "advanced.language.header", "Language & Subtitles" },
                 { "advanced.language.language_label", "Language" },
                 { "advanced.language.subtitle_label", "Subtitles" },
-                { "advanced.language.modal_title", "Select Language" },
-                { "advanced.language.modal_close", "Close ×" },
                 { "controller.left.menu_open.header", "Left Hand (Menu)" },
                 { "controller.left.menu_open.row0_key", "Grip" },
                 { "controller.left.menu_open.row0_desc", "Grab & Move Menu" },

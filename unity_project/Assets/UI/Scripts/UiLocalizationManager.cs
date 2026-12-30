@@ -1043,8 +1043,6 @@ namespace VRGame.UI
                 { "advanced.language.header", "言語・字幕" },
                 { "advanced.language.language_label", "言語" },
                 { "advanced.language.subtitle_label", "ボイス字幕" },
-                { "advanced.language.modal_title", "言語を選択" },
-                { "advanced.language.modal_close", "閉じる ×" },
                 { "advanced.reset_button", "設定をリセット" },
 
                 // === VR Controller Guide UI (Left & Right Hands x Menu Closed / Menu Open) ===

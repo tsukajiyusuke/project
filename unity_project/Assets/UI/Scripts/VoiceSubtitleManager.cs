@@ -26,14 +26,20 @@ namespace VRGame.UI
             "outburst_1", "outburst_2", "outburst_3",
             "climax_1", "climax_2", "climax_3",
             "finish_1", "finish_2", "finish_3",
-            "idling_1", "idling_2", "idling_3",
             "n_normal_1", "n_normal_2", "n_normal_3",
             "n_change_1", "n_change_2",
             "n_outburst_1", "n_outburst_2",
             "n_climax_1", "n_climax_2",
-            "n_finish_1", "n_finish_2",
-            "n_idling_1", "n_idling_2", "n_idling_3"
+            "n_finish_1", "n_finish_2"
         };
+
+        public static bool IsIdlingClipId(string clipId)
+        {
+            if (string.IsNullOrEmpty(clipId))
+                return false;
+            return clipId.StartsWith("idling_", StringComparison.OrdinalIgnoreCase) ||
+                   clipId.StartsWith("n_idling_", StringComparison.OrdinalIgnoreCase);
+        }
 
         private static readonly Dictionary<string, string> ActiveSubtitles =
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -123,12 +129,13 @@ namespace VRGame.UI
         }
 
         /// <summary>
-        /// Returns the active subtitle text for clipId (or empty string if none/silent).
+        /// Returns the active subtitle text for clipId (or empty string if none/silent/idling).
+        /// Normal and n-series idling clips never show subtitles.
         /// </summary>
         public static string GetSubtitleText(string clipId)
         {
             EnsureLoaded();
-            if (string.IsNullOrEmpty(clipId))
+            if (string.IsNullOrEmpty(clipId) || IsIdlingClipId(clipId))
                 return string.Empty;
 
             return ActiveSubtitles.TryGetValue(clipId, out string text) && !string.IsNullOrEmpty(text)

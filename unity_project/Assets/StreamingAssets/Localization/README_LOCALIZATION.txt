@@ -12,7 +12,7 @@ UI & ボイス字幕 ローカライズガイド / UI & Voice Subtitle Localizat
     ja.json              ← 日本語 UI テキスト（デフォルト）
     en.json              ← 例：追加した英語 UI テキスト（置くだけでドロップダウンに自動追加）
     subtitles/
-      ja.json            ← 日本語 ボイス字幕（全41ボイスクリップ対応）
+      ja.json            ← 日本語 ボイス字幕（全35ボイスクリップ対応）
       en.json            ← 例：英語 ボイス字幕（言語コード "en" 選択時に自動連動）
     README_LOCALIZATION.txt
 
@@ -33,7 +33,7 @@ UI & ボイス字幕 ローカライズガイド / UI & Voice Subtitle Localizat
 ■ ボイス字幕 JSON (`subtitles/<lang>.json`) の書き方
 - 各ボイスクリップIDに字幕テキストを1対1で記入します:
     "normal_1": "ここにセリフを入力"
-※ 空文字 `""` にしたクリップ（息遣い等の `idling_1` など）は字幕を表示しません。
+※ 空文字 `""` にしたクリップは字幕を表示しません（アイドリング音声は通常系・n系ともに字幕対象外です）。
 
 ■ 編集時のヒント
 - UTF-8（BOMあり/なし両対応）で保存してください。
@@ -51,7 +51,7 @@ VR Controller Guide UI, and Voice Subtitles — no reverse engineering required.
     ja.json              <- Default Japanese UI text
     en.json              <- Example added language (automatically appears in Tab 3 Language dropdown)
     subtitles/
-      ja.json            <- Default Japanese voice subtitles (all 41 voice clip IDs)
+      ja.json            <- Default Japanese voice subtitles (all 35 voice clip IDs)
       en.json            <- Matching English subtitles (auto-loaded when "en" is selected)
     README_LOCALIZATION.txt
 
@@ -67,4 +67,4 @@ VR Controller Guide UI, and Voice Subtitles — no reverse engineering required.
 ■ Voice Subtitle Format (`subtitles/<lang>.json`)
 - Enter one subtitle string per voice clip ID:
     "normal_1": "Subtitle text here"
-* Leave a clip as `""` to keep subtitles hidden during that clip.
+* Leave a clip as `""` to keep subtitles hidden during that clip (idling clips are excluded from subtitles).

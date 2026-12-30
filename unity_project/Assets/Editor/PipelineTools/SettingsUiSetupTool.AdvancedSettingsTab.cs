@@ -73,7 +73,7 @@ namespace VRGame.Editor.PipelineTools
             contentRt.anchorMin = new Vector2(0f, 1f);
             contentRt.anchorMax = new Vector2(1f, 1f);
             contentRt.pivot = new Vector2(0.5f, 1f);
-            contentRt.sizeDelta = new Vector2(0f, 1168f);
+            contentRt.sizeDelta = new Vector2(0f, 1236f);
             contentRt.anchoredPosition = Vector2.zero;
 
             // Slim right-side vertical scrollbar matching mockup
@@ -355,80 +355,81 @@ namespace VRGame.Editor.PipelineTools
                 sprites: sprites);
 
             // =========================================================================
-            // 6) 連動機器 SECTION (y = -830 .. -958, height = 128 px — Always-Listening MFP Bridge)
+            // 6) 連動機器 SECTION (y = -832 .. -998, height = 166 px — Spacious Always-Listening MFP Bridge)
             // =========================================================================
-            RectTransform devSecRt = CreateAdvSectionCard(contentGo.transform, "DeviceSection", topY: -830f, height: 128f, sprites);
-            CreateAdvSectionHeader(devSecRt, "連動機器", fontBold, yOffset: -10f);
+            RectTransform devSecRt = CreateAdvSectionCard(contentGo.transform, "DeviceSection", topY: -832f, height: 166f, sprites);
+            CreateAdvSectionHeader(devSecRt, "連動機器", fontBold, yOffset: -14f);
 
             // Always-listening mode: no manual Connect button; Run button shifted cleanly to the left edge (x = 18f)
             var devConnectRefs = default(AdvancedSettingsController.StageButtonRefs);
-            var devRunRefs = CreateAdvFixedStageButton(devSecRt, "DeviceRunButton", "動作開始", leftX: 18f, topY: -44f, width: 112f, height: 36f, fontMedium, sprites);
+            var devRunRefs = CreateAdvFixedStageButton(devSecRt, "DeviceRunButton", "動作開始", leftX: 18f, topY: -54f, width: 136f, height: 44f, fontMedium, sprites);
 
-            TMP_Text statusTitleTxt = CreateTmpText("StatusPrefix", devSecRt, "接続状態 :", fontMedium, 17.5f, TextAlignmentOptions.MidlineLeft, ColHeaderText);
+            TMP_Text statusTitleTxt = CreateTmpText("StatusPrefix", devSecRt, "接続状態 :", fontMedium, 20.5f, TextAlignmentOptions.MidlineLeft, ColHeaderText);
             RectTransform stPrefixRt = statusTitleTxt.rectTransform;
             stPrefixRt.anchorMin = new Vector2(0f, 1f);
             stPrefixRt.anchorMax = new Vector2(0f, 1f);
             stPrefixRt.pivot = new Vector2(0f, 0.5f);
-            stPrefixRt.sizeDelta = new Vector2(96f, 32f);
-            stPrefixRt.anchoredPosition = new Vector2(160f, -62f);
+            stPrefixRt.sizeDelta = new Vector2(114f, 36f);
+            stPrefixRt.anchoredPosition = new Vector2(176f, -76f);
 
             GameObject dotGo = CreateRect("StatusDot", devSecRt);
             RectTransform dotRt = dotGo.GetComponent<RectTransform>();
             dotRt.anchorMin = new Vector2(0f, 1f);
             dotRt.anchorMax = new Vector2(0f, 1f);
             dotRt.pivot = new Vector2(0.5f, 0.5f);
-            dotRt.sizeDelta = new Vector2(14f, 14f);
-            dotRt.anchoredPosition = new Vector2(268f, -62f);
+            dotRt.sizeDelta = new Vector2(16f, 16f);
+            dotRt.anchoredPosition = new Vector2(300f, -76f);
             Image dotImg = dotGo.AddComponent<Image>();
             dotImg.sprite = sprites.circleBadge;
             dotImg.color = new Color(0.48f, 0.48f, 0.52f, 1f);
             dotImg.raycastTarget = false;
 
-            TMP_Text statusValTxt = CreateTmpText("StatusValue", devSecRt, "未接続", fontMedium, 17.5f, TextAlignmentOptions.MidlineLeft, ColSubtleText);
+            TMP_Text statusValTxt = CreateTmpText("StatusValue", devSecRt, "未接続", fontMedium, 20.5f, TextAlignmentOptions.MidlineLeft, ColSubtleText);
             RectTransform stValRt = statusValTxt.rectTransform;
             stValRt.anchorMin = new Vector2(0f, 1f);
             stValRt.anchorMax = new Vector2(0f, 1f);
             stValRt.pivot = new Vector2(0f, 0.5f);
-            stValRt.sizeDelta = new Vector2(110f, 32f);
-            stValRt.anchoredPosition = new Vector2(284f, -62f);
+            stValRt.sizeDelta = new Vector2(150f, 36f);
+            stValRt.anchoredPosition = new Vector2(318f, -76f);
 
-            TMP_Text delayReadoutTxt = CreateTmpText("DelayReadout", devSecRt, "現在のディレイ : 0 ms", fontMedium, 17.5f, TextAlignmentOptions.MidlineRight, ColHeaderText);
+            TMP_Text delayReadoutTxt = CreateTmpText("DelayReadout", devSecRt, "現在のディレイ : 0 ms", fontMedium, 20.5f, TextAlignmentOptions.MidlineRight, ColHeaderText);
             RectTransform dlyReadRt = delayReadoutTxt.rectTransform;
             dlyReadRt.anchorMin = new Vector2(1f, 1f);
             dlyReadRt.anchorMax = new Vector2(1f, 1f);
             dlyReadRt.pivot = new Vector2(1f, 0.5f);
-            dlyReadRt.sizeDelta = new Vector2(280f, 32f);
-            dlyReadRt.anchoredPosition = new Vector2(-18f, -62f);
+            dlyReadRt.sizeDelta = new Vector2(360f, 36f);
+            dlyReadRt.anchoredPosition = new Vector2(-18f, -76f);
 
             // Delay Slider Row (ディレイ設定  -  ----0--(o)----  +)
-            TMP_Text delayLblTxt = CreateTmpText("DelayLabel", devSecRt, "ディレイ設定", fontMedium, 17.5f, TextAlignmentOptions.MidlineLeft, ColHeaderText);
+            TMP_Text delayLblTxt = CreateTmpText("DelayLabel", devSecRt, "ディレイ設定", fontMedium, 20.5f, TextAlignmentOptions.MidlineLeft, ColHeaderText);
             RectTransform dlyLblRt = delayLblTxt.rectTransform;
             dlyLblRt.anchorMin = new Vector2(0f, 1f);
             dlyLblRt.anchorMax = new Vector2(0f, 1f);
             dlyLblRt.pivot = new Vector2(0f, 0.5f);
-            dlyLblRt.sizeDelta = new Vector2(130f, 30f);
-            dlyLblRt.anchoredPosition = new Vector2(18f, -104f);
+            dlyLblRt.sizeDelta = new Vector2(148f, 34f);
+            dlyLblRt.anchoredPosition = new Vector2(18f, -132f);
 
-            TMP_Text minusTxt = CreateTmpText("MinusLabel", devSecRt, "−", fontMedium, 18f, TextAlignmentOptions.Center, ColSubtleText);
+            TMP_Text minusTxt = CreateTmpText("MinusLabel", devSecRt, "−", fontMedium, 21f, TextAlignmentOptions.Center, ColSubtleText);
             RectTransform minusRt = minusTxt.rectTransform;
             minusRt.anchorMin = new Vector2(0f, 1f);
             minusRt.anchorMax = new Vector2(0f, 1f);
             minusRt.pivot = new Vector2(0.5f, 0.5f);
-            minusRt.sizeDelta = new Vector2(22f, 28f);
-            minusRt.anchoredPosition = new Vector2(174f, -104f);
+            minusRt.sizeDelta = new Vector2(26f, 32f);
+            minusRt.anchoredPosition = new Vector2(186f, -132f);
 
-            TMP_Text plusTxt = CreateTmpText("PlusLabel", devSecRt, "+", fontMedium, 18f, TextAlignmentOptions.Center, ColSubtleText);
+            TMP_Text plusTxt = CreateTmpText("PlusLabel", devSecRt, "+", fontMedium, 21f, TextAlignmentOptions.Center, ColSubtleText);
             RectTransform plusRt = plusTxt.rectTransform;
             plusRt.anchorMin = new Vector2(1f, 1f);
             plusRt.anchorMax = new Vector2(1f, 1f);
             plusRt.pivot = new Vector2(0.5f, 0.5f);
-            plusRt.sizeDelta = new Vector2(22f, 28f);
-            plusRt.anchoredPosition = new Vector2(-24f, -104f);
+            plusRt.sizeDelta = new Vector2(26f, 32f);
+            plusRt.anchoredPosition = new Vector2(-24f, -132f);
 
             Slider delaySlider = CreateAdvDelaySlider(devSecRt, fontMedium, sprites);
+            ApplySpaciousDeviceSectionLayout(devSecRt);
 
             // =========================================================================
-            // 6b) 言語・字幕 SECTION (y = -984 .. -1092, height = 108 px — 26 px gap below DeviceSection)
+            // 6b) 言語・字幕 SECTION (y = -1010 .. -1158, height = 148 px — Spacious Language Pulldown + Subtitle Toggle)
             // =========================================================================
             BuildLanguageAndSubtitleSectionAndModal(
                 contentGo.transform,
@@ -439,23 +440,24 @@ namespace VRGame.Editor.PipelineTools
                 out RectTransform langSecRt,
                 out Button langDropBtn,
                 out TMP_Text langDropValTxt,
+                out TMP_Text langDropChevronTxt,
                 out AdvancedSettingsController.SwitchBoxRefs subSwitchRefs,
-                out GameObject langModalGo,
-                out Button langModalBackdropBtn,
-                out Button langModalCloseBtn,
+                out GameObject langOverlayGo,
+                out RectTransform langDropdownPanelRt,
+                out Button langOverlayBackdropBtn,
                 out Transform langOptionsContentTr,
                 out GameObject langOptionTemplateGo);
 
             // =========================================================================
-            // 7) 設定をリセット BUTTON (y = -1110 .. -1152, centered at bottom of scroll content)
+            // 7) 設定をリセット BUTTON (y = -1174 .. -1220, centered at bottom of scroll content)
             // =========================================================================
             GameObject resetBtnGo = CreateRect("ResetSettingsButton", contentGo.transform);
             RectTransform resetBtnRt = resetBtnGo.GetComponent<RectTransform>();
             resetBtnRt.anchorMin = new Vector2(0.5f, 1f);
             resetBtnRt.anchorMax = new Vector2(0.5f, 1f);
             resetBtnRt.pivot = new Vector2(0.5f, 1f);
-            resetBtnRt.sizeDelta = new Vector2(440f, 42f);
-            resetBtnRt.anchoredPosition = new Vector2(0f, -1110f);
+            resetBtnRt.sizeDelta = new Vector2(440f, 46f);
+            resetBtnRt.anchoredPosition = new Vector2(0f, -1174f);
 
             Image resetBg = resetBtnGo.AddComponent<Image>();
             resetBg.sprite = sprites.buttonFill;
@@ -606,11 +608,13 @@ namespace VRGame.Editor.PipelineTools
                 langDropBtn,
                 langDropValTxt,
                 subSwitchRefs,
-                langModalGo,
-                langModalBackdropBtn,
-                langModalCloseBtn,
+                langOverlayGo,
+                langOverlayBackdropBtn,
+                null,
                 langOptionsContentTr,
-                langOptionTemplateGo);
+                langOptionTemplateGo,
+                langDropdownPanelRt,
+                langDropChevronTxt);
 
             return page;
         }
@@ -643,14 +647,22 @@ namespace VRGame.Editor.PipelineTools
                 circleBadge = AssetDatabase.LoadAssetAtPath<Sprite>($"{DefaultSpritesFolder}/UI_CircleBadge.png")
             };
 
+            if (advCtrl.DeviceSectionRect != null)
+                ApplySpaciousDeviceSectionLayout(advCtrl.DeviceSectionRect);
+
             Transform existingSec = advCtrl.ScrollContentRect.Find("LanguageSection");
             if (existingSec != null) UnityEngine.Object.DestroyImmediate(existingSec.gameObject);
             Transform existingModal = pageTf.Find("LanguageDropdownModal");
             if (existingModal != null) UnityEngine.Object.DestroyImmediate(existingModal.gameObject);
+            Transform existingOverlay = pageTf.Find("LanguageDropdownOverlay");
+            if (existingOverlay != null) UnityEngine.Object.DestroyImmediate(existingOverlay.gameObject);
 
-            advCtrl.ScrollContentRect.sizeDelta = new Vector2(advCtrl.ScrollContentRect.sizeDelta.x, 1168f);
+            advCtrl.ScrollContentRect.sizeDelta = new Vector2(advCtrl.ScrollContentRect.sizeDelta.x, 1236f);
             if (advCtrl.ResetButtonRect != null)
-                advCtrl.ResetButtonRect.anchoredPosition = new Vector2(0f, -1110f);
+            {
+                advCtrl.ResetButtonRect.sizeDelta = new Vector2(440f, 46f);
+                advCtrl.ResetButtonRect.anchoredPosition = new Vector2(0f, -1174f);
+            }
 
             BuildLanguageAndSubtitleSectionAndModal(
                 advCtrl.ScrollContentRect,
@@ -661,28 +673,168 @@ namespace VRGame.Editor.PipelineTools
                 out RectTransform langSecRt,
                 out Button langDropBtn,
                 out TMP_Text langDropValTxt,
+                out TMP_Text langDropChevronTxt,
                 out AdvancedSettingsController.SwitchBoxRefs subSwitchRefs,
-                out GameObject langModalGo,
-                out Button langModalBackdropBtn,
-                out Button langModalCloseBtn,
+                out GameObject langOverlayGo,
+                out RectTransform langDropdownPanelRt,
+                out Button langOverlayBackdropBtn,
                 out Transform langOptionsContentTr,
                 out GameObject langOptionTemplateGo);
 
-            // Keep LanguageDropdownModal right above OverwriteConfirmModal (last sibling on Page_AdvancedSettings)
-            langModalGo.transform.SetAsLastSibling();
+            // Keep LanguageDropdownOverlay right above OverwriteConfirmModal (last sibling on Page_AdvancedSettings)
+            langOverlayGo.transform.SetAsLastSibling();
 
             advCtrl.EditorBindLanguageAndSubtitleReferences(
                 langSecRt,
                 langDropBtn,
                 langDropValTxt,
                 subSwitchRefs,
-                langModalGo,
-                langModalBackdropBtn,
-                langModalCloseBtn,
+                langOverlayGo,
+                langOverlayBackdropBtn,
+                null,
                 langOptionsContentTr,
-                langOptionTemplateGo);
+                langOptionTemplateGo,
+                langDropdownPanelRt,
+                langDropChevronTxt);
             EditorUtility.SetDirty(advCtrl);
             return true;
+        }
+
+        private static void ApplySpaciousDeviceSectionLayout(RectTransform devSecRt)
+        {
+            if (devSecRt == null) return;
+
+            devSecRt.anchoredPosition = new Vector2(0f, -832f);
+            devSecRt.sizeDelta = new Vector2(0f, 166f);
+
+            Transform hdrT = devSecRt.Find("HeaderTitle");
+            if (hdrT != null)
+            {
+                RectTransform rt = hdrT.GetComponent<RectTransform>();
+                rt.anchoredPosition = new Vector2(18f, -14f);
+                rt.sizeDelta = new Vector2(360f, 34f);
+                TMP_Text tmp = hdrT.GetComponent<TMP_Text>();
+                if (tmp != null) tmp.fontSize = 23f;
+            }
+
+            Transform runBtnT = devSecRt.Find("DeviceRunButton");
+            if (runBtnT != null)
+            {
+                RectTransform rt = runBtnT.GetComponent<RectTransform>();
+                rt.anchoredPosition = new Vector2(18f, -54f);
+                rt.sizeDelta = new Vector2(136f, 44f);
+                Transform lblT = runBtnT.Find("Label");
+                TMP_Text lbl = lblT != null ? lblT.GetComponent<TMP_Text>() : runBtnT.GetComponentInChildren<TMP_Text>(true);
+                if (lbl != null) lbl.fontSize = 20f;
+            }
+
+            Transform stPrefixT = devSecRt.Find("StatusPrefix");
+            if (stPrefixT != null)
+            {
+                RectTransform rt = stPrefixT.GetComponent<RectTransform>();
+                rt.anchoredPosition = new Vector2(176f, -76f);
+                rt.sizeDelta = new Vector2(114f, 36f);
+                TMP_Text tmp = stPrefixT.GetComponent<TMP_Text>();
+                if (tmp != null) tmp.fontSize = 20.5f;
+            }
+
+            Transform dotT = devSecRt.Find("StatusDot");
+            if (dotT != null)
+            {
+                RectTransform rt = dotT.GetComponent<RectTransform>();
+                rt.anchoredPosition = new Vector2(300f, -76f);
+                rt.sizeDelta = new Vector2(16f, 16f);
+            }
+
+            Transform stValT = devSecRt.Find("StatusValue");
+            if (stValT != null)
+            {
+                RectTransform rt = stValT.GetComponent<RectTransform>();
+                rt.anchoredPosition = new Vector2(318f, -76f);
+                rt.sizeDelta = new Vector2(150f, 36f);
+                TMP_Text tmp = stValT.GetComponent<TMP_Text>();
+                if (tmp != null) tmp.fontSize = 20.5f;
+            }
+
+            Transform dlyReadT = devSecRt.Find("DelayReadout");
+            if (dlyReadT != null)
+            {
+                RectTransform rt = dlyReadT.GetComponent<RectTransform>();
+                rt.anchoredPosition = new Vector2(-18f, -76f);
+                rt.sizeDelta = new Vector2(360f, 36f);
+                TMP_Text tmp = dlyReadT.GetComponent<TMP_Text>();
+                if (tmp != null) tmp.fontSize = 20.5f;
+            }
+
+            Transform dlyLblT = devSecRt.Find("DelayLabel");
+            if (dlyLblT != null)
+            {
+                RectTransform rt = dlyLblT.GetComponent<RectTransform>();
+                rt.anchoredPosition = new Vector2(18f, -132f);
+                rt.sizeDelta = new Vector2(148f, 34f);
+                TMP_Text tmp = dlyLblT.GetComponent<TMP_Text>();
+                if (tmp != null) tmp.fontSize = 20.5f;
+            }
+
+            Transform minusT = devSecRt.Find("MinusLabel");
+            if (minusT != null)
+            {
+                RectTransform rt = minusT.GetComponent<RectTransform>();
+                rt.anchoredPosition = new Vector2(186f, -132f);
+                rt.sizeDelta = new Vector2(26f, 32f);
+                TMP_Text tmp = minusT.GetComponent<TMP_Text>();
+                if (tmp != null) tmp.fontSize = 21f;
+            }
+
+            Transform plusT = devSecRt.Find("PlusLabel");
+            if (plusT != null)
+            {
+                RectTransform rt = plusT.GetComponent<RectTransform>();
+                rt.anchoredPosition = new Vector2(-24f, -132f);
+                rt.sizeDelta = new Vector2(26f, 32f);
+                TMP_Text tmp = plusT.GetComponent<TMP_Text>();
+                if (tmp != null) tmp.fontSize = 21f;
+            }
+
+            Transform sldT = devSecRt.Find("DelaySlider");
+            if (sldT != null)
+            {
+                RectTransform rt = sldT.GetComponent<RectTransform>();
+                rt.offsetMin = new Vector2(212f, -148f);
+                rt.offsetMax = new Vector2(-48f, -116f);
+
+                Transform bgT = sldT.Find("Background");
+                if (bgT != null)
+                {
+                    RectTransform bgRt = bgT.GetComponent<RectTransform>();
+                    bgRt.offsetMin = new Vector2(0f, -4f);
+                    bgRt.offsetMax = new Vector2(0f, 4f);
+                }
+
+                Transform handleT = sldT.Find("HandleSlideArea/Handle");
+                if (handleT != null)
+                {
+                    RectTransform hRt = handleT.GetComponent<RectTransform>();
+                    hRt.sizeDelta = new Vector2(26f, 26f);
+                }
+
+                Transform ticksT = sldT.Find("TickMarks");
+                if (ticksT != null)
+                {
+                    for (int i = 0; i < ticksT.childCount; i++)
+                    {
+                        RectTransform tRt = ticksT.GetChild(i).GetComponent<RectTransform>();
+                        if (tRt == null) continue;
+                        string tn = tRt.name;
+                        if (tn == "Tick_P0ms")
+                            tRt.sizeDelta = new Vector2(2.8f, 20f);
+                        else if (tn.EndsWith("100ms") || tn.EndsWith("200ms"))
+                            tRt.sizeDelta = new Vector2(2.2f, 14f);
+                        else
+                            tRt.sizeDelta = new Vector2(1.6f, 9f);
+                    }
+                }
+            }
         }
 
         private static void BuildLanguageAndSubtitleSectionAndModal(
@@ -694,32 +846,35 @@ namespace VRGame.Editor.PipelineTools
             out RectTransform langSecRt,
             out Button langDropBtn,
             out TMP_Text langDropValTxt,
+            out TMP_Text langDropChevronTxt,
             out AdvancedSettingsController.SwitchBoxRefs subSwitchRefs,
-            out GameObject langModalGo,
-            out Button langModalBackdropBtn,
-            out Button langModalCloseBtn,
+            out GameObject langOverlayGo,
+            out RectTransform langDropdownPanelRt,
+            out Button langOverlayBackdropBtn,
             out Transform langOptionsContentTr,
             out GameObject langOptionTemplateGo)
         {
-            langSecRt = CreateAdvSectionCard(scrollContentParent, "LanguageSection", topY: -984f, height: 108f, sprites);
-            CreateAdvSectionHeader(langSecRt, "言語・字幕", fontBold, yOffset: -10f);
+            langSecRt = CreateAdvSectionCard(scrollContentParent, "LanguageSection", topY: -1010f, height: 148f, sprites);
+            TMP_Text langHdr = CreateAdvSectionHeader(langSecRt, "言語・字幕", fontBold, yOffset: -14f);
+            langHdr.fontSize = 23f;
+            langHdr.rectTransform.sizeDelta = new Vector2(360f, 34f);
 
-            // Left half: Language label + Dropdown trigger button
-            TMP_Text langLbl = CreateTmpText("LanguageLabel", langSecRt, "言語", fontMedium, 18f, TextAlignmentOptions.MidlineLeft, ColHeaderText);
+            // Left half: Language label + spacious inline pulldown trigger button
+            TMP_Text langLbl = CreateTmpText("LanguageLabel", langSecRt, "言語", fontMedium, 21f, TextAlignmentOptions.MidlineLeft, ColHeaderText);
             RectTransform langLblRt = langLbl.rectTransform;
             langLblRt.anchorMin = new Vector2(0f, 1f);
             langLblRt.anchorMax = new Vector2(0f, 1f);
             langLblRt.pivot = new Vector2(0f, 0.5f);
-            langLblRt.sizeDelta = new Vector2(88f, 36f);
-            langLblRt.anchoredPosition = new Vector2(18f, -72f);
+            langLblRt.sizeDelta = new Vector2(112f, 44f);
+            langLblRt.anchoredPosition = new Vector2(18f, -98f);
 
             GameObject dropBtnGo = CreateRect("LanguageDropdownButton", langSecRt);
             RectTransform dropBtnRt = dropBtnGo.GetComponent<RectTransform>();
             dropBtnRt.anchorMin = new Vector2(0f, 1f);
             dropBtnRt.anchorMax = new Vector2(0f, 1f);
             dropBtnRt.pivot = new Vector2(0f, 0.5f);
-            dropBtnRt.sizeDelta = new Vector2(310f, 40f);
-            dropBtnRt.anchoredPosition = new Vector2(114f, -72f);
+            dropBtnRt.sizeDelta = new Vector2(370f, 52f);
+            dropBtnRt.anchoredPosition = new Vector2(136f, -98f);
 
             Image dropBg = dropBtnGo.AddComponent<Image>();
             dropBg.sprite = sprites.buttonFill;
@@ -737,37 +892,37 @@ namespace VRGame.Editor.PipelineTools
             dropBdr.color = ColBtnInactiveBorder;
             dropBdr.raycastTarget = false;
 
-            langDropValTxt = CreateTmpText("ValueLabel", dropBtnGo.transform, "日本語", fontMedium, 18f, TextAlignmentOptions.MidlineLeft, ColHeaderText);
+            langDropValTxt = CreateTmpText("ValueLabel", dropBtnGo.transform, "日本語", fontMedium, 21f, TextAlignmentOptions.MidlineLeft, ColHeaderText);
             RectTransform valRt = langDropValTxt.rectTransform;
             valRt.anchorMin = Vector2.zero;
             valRt.anchorMax = Vector2.one;
-            valRt.offsetMin = new Vector2(16f, 0f);
-            valRt.offsetMax = new Vector2(-36f, 0f);
+            valRt.offsetMin = new Vector2(18f, 0f);
+            valRt.offsetMax = new Vector2(-42f, 0f);
 
-            TMP_Text chevronTxt = CreateTmpText("Chevron", dropBtnGo.transform, "▼", fontMedium, 14f, TextAlignmentOptions.Center, ColGoldText);
-            RectTransform chevRt = chevronTxt.rectTransform;
+            langDropChevronTxt = CreateTmpText("Chevron", dropBtnGo.transform, "▼", fontMedium, 16f, TextAlignmentOptions.Center, ColGoldText);
+            RectTransform chevRt = langDropChevronTxt.rectTransform;
             chevRt.anchorMin = new Vector2(1f, 0f);
             chevRt.anchorMax = new Vector2(1f, 1f);
             chevRt.pivot = new Vector2(1f, 0.5f);
-            chevRt.sizeDelta = new Vector2(32f, 0f);
+            chevRt.sizeDelta = new Vector2(36f, 0f);
             chevRt.anchoredPosition = new Vector2(-6f, 0f);
 
-            // Right half: Voice Subtitle label + ON/OFF switch box
-            TMP_Text subLbl = CreateTmpText("SubtitleLabel", langSecRt, "ボイス字幕", fontMedium, 18f, TextAlignmentOptions.MidlineLeft, ColHeaderText);
+            // Right half: Voice Subtitle label + spacious ON/OFF switch box
+            TMP_Text subLbl = CreateTmpText("SubtitleLabel", langSecRt, "ボイス字幕", fontMedium, 21f, TextAlignmentOptions.MidlineRight, ColHeaderText);
             RectTransform subLblRt = subLbl.rectTransform;
             subLblRt.anchorMin = new Vector2(1f, 1f);
             subLblRt.anchorMax = new Vector2(1f, 1f);
             subLblRt.pivot = new Vector2(1f, 0.5f);
-            subLblRt.sizeDelta = new Vector2(130f, 36f);
-            subLblRt.anchoredPosition = new Vector2(-194f, -72f);
+            subLblRt.sizeDelta = new Vector2(176f, 44f);
+            subLblRt.anchoredPosition = new Vector2(-228f, -98f);
 
             GameObject subBoxGo = CreateRect("SubtitleSwitchBox", langSecRt);
             RectTransform subBoxRt = subBoxGo.GetComponent<RectTransform>();
             subBoxRt.anchorMin = new Vector2(1f, 1f);
             subBoxRt.anchorMax = new Vector2(1f, 1f);
             subBoxRt.pivot = new Vector2(1f, 0.5f);
-            subBoxRt.sizeDelta = new Vector2(164f, 40f);
-            subBoxRt.anchoredPosition = new Vector2(-18f, -72f);
+            subBoxRt.sizeDelta = new Vector2(196f, 52f);
+            subBoxRt.anchoredPosition = new Vector2(-18f, -98f);
 
             Image subBoxBg = subBoxGo.AddComponent<Image>();
             subBoxBg.sprite = sprites.buttonFill;
@@ -785,21 +940,21 @@ namespace VRGame.Editor.PipelineTools
             subBoxBdr.color = ColBtnInactiveBorder;
             subBoxBdr.raycastTarget = false;
 
-            TMP_Text subStateTxt = CreateTmpText("StateLabel", subBoxGo.transform, "ON", fontMedium, 18.5f, TextAlignmentOptions.MidlineLeft, Color.white);
+            TMP_Text subStateTxt = CreateTmpText("StateLabel", subBoxGo.transform, "ON", fontMedium, 21f, TextAlignmentOptions.MidlineLeft, Color.white);
             RectTransform subStRt = subStateTxt.rectTransform;
             subStRt.anchorMin = new Vector2(0f, 0f);
             subStRt.anchorMax = new Vector2(0f, 1f);
             subStRt.pivot = new Vector2(0f, 0.5f);
-            subStRt.sizeDelta = new Vector2(68f, 0f);
-            subStRt.anchoredPosition = new Vector2(16f, 0f);
+            subStRt.sizeDelta = new Vector2(76f, 0f);
+            subStRt.anchoredPosition = new Vector2(18f, 0f);
 
             GameObject subTrackGo = CreateRect("SwitchTrack", subBoxGo.transform);
             RectTransform subTrackRt = subTrackGo.GetComponent<RectTransform>();
             subTrackRt.anchorMin = new Vector2(1f, 0.5f);
             subTrackRt.anchorMax = new Vector2(1f, 0.5f);
             subTrackRt.pivot = new Vector2(1f, 0.5f);
-            subTrackRt.sizeDelta = new Vector2(58f, 28f);
-            subTrackRt.anchoredPosition = new Vector2(-14f, 0f);
+            subTrackRt.sizeDelta = new Vector2(72f, 34f);
+            subTrackRt.anchoredPosition = new Vector2(-16f, 0f);
             Image subTrackBg = subTrackGo.AddComponent<Image>();
             subTrackBg.sprite = sprites.pillFill;
             subTrackBg.type = Image.Type.Sliced;
@@ -819,8 +974,8 @@ namespace VRGame.Editor.PipelineTools
             subKnobRt.anchorMin = new Vector2(0.5f, 0.5f);
             subKnobRt.anchorMax = new Vector2(0.5f, 0.5f);
             subKnobRt.pivot = new Vector2(0.5f, 0.5f);
-            subKnobRt.sizeDelta = new Vector2(20f, 20f);
-            subKnobRt.anchoredPosition = new Vector2(15f, 0f);
+            subKnobRt.sizeDelta = new Vector2(26f, 26f);
+            subKnobRt.anchoredPosition = new Vector2(19f, 0f);
             Image subKnobImg = subKnobGo.AddComponent<Image>();
             subKnobImg.sprite = sprites.circleBadge;
             subKnobImg.color = new Color(0.99f, 0.96f, 0.82f, 1f);
@@ -835,78 +990,52 @@ namespace VRGame.Editor.PipelineTools
                 knobRect = subKnobRt
             };
 
-            // Centered VR-safe Language Picker Modal (inherits Queue=4000 ZTest-Always materials cleanly!)
-            langModalGo = CreateRect("LanguageDropdownModal", pageParent);
-            StretchFull(langModalGo.GetComponent<RectTransform>());
-            Image modalBg = langModalGo.AddComponent<Image>();
-            modalBg.color = new Color(0f, 0f, 0f, 0.82f);
-            modalBg.raycastTarget = true;
-            langModalBackdropBtn = langModalGo.AddComponent<Button>();
-            langModalBackdropBtn.transition = Selectable.Transition.None;
+            // True inline VR-safe Pulldown Overlay (transparent outside click-catcher + DropdownPanel anchored right below button;
+            // lives on Page_AdvancedSettings outside Viewport RectMask2D so it is never clipped and inherits Queue=4000 materials!)
+            langOverlayGo = CreateRect("LanguageDropdownOverlay", pageParent);
+            RectTransform overlayRt = langOverlayGo.GetComponent<RectTransform>();
+            overlayRt.anchorMin = Vector2.zero;
+            overlayRt.anchorMax = Vector2.one;
+            overlayRt.offsetMin = new Vector2(-40f, -260f);
+            overlayRt.offsetMax = new Vector2(40f, 120f);
+            Image overlayHitBg = langOverlayGo.AddComponent<Image>();
+            overlayHitBg.color = Color.clear;
+            overlayHitBg.raycastTarget = true;
+            langOverlayBackdropBtn = langOverlayGo.AddComponent<Button>();
+            langOverlayBackdropBtn.transition = Selectable.Transition.None;
 
-            GameObject cardGo = CreateRect("DialogCard", langModalGo.transform);
-            RectTransform cardRt = cardGo.GetComponent<RectTransform>();
-            cardRt.anchorMin = new Vector2(0.5f, 0.5f);
-            cardRt.anchorMax = new Vector2(0.5f, 0.5f);
-            cardRt.pivot = new Vector2(0.5f, 0.5f);
-            cardRt.sizeDelta = new Vector2(460f, 380f);
-            cardRt.anchoredPosition = Vector2.zero;
+            GameObject panelGo = CreateRect("DropdownPanel", langOverlayGo.transform);
+            langDropdownPanelRt = panelGo.GetComponent<RectTransform>();
+            langDropdownPanelRt.anchorMin = new Vector2(0.5f, 0.5f);
+            langDropdownPanelRt.anchorMax = new Vector2(0.5f, 0.5f);
+            langDropdownPanelRt.pivot = new Vector2(0f, 1f);
+            langDropdownPanelRt.sizeDelta = new Vector2(370f, 108f);
+            langDropdownPanelRt.anchoredPosition = Vector2.zero;
 
-            Image cardBg = cardGo.AddComponent<Image>();
-            cardBg.sprite = sprites.panelFill;
-            cardBg.type = Image.Type.Sliced;
-            cardBg.color = new Color(0.075f, 0.075f, 0.088f, 0.995f);
-            cardBg.raycastTarget = true;
+            Image panelBg = panelGo.AddComponent<Image>();
+            panelBg.sprite = sprites.buttonFill;
+            panelBg.type = Image.Type.Sliced;
+            panelBg.color = new Color(0.085f, 0.088f, 0.105f, 0.995f);
+            panelBg.raycastTarget = true;
 
-            GameObject cardBdrGo = CreateRect("Border", cardGo.transform);
-            StretchFull(cardBdrGo.GetComponent<RectTransform>());
-            Image cardBdr = cardBdrGo.AddComponent<Image>();
-            cardBdr.sprite = sprites.panelBorder;
-            cardBdr.type = Image.Type.Sliced;
-            cardBdr.color = ColGoldBorder;
-            cardBdr.raycastTarget = false;
+            GameObject panelBdrGo = CreateRect("Border", panelGo.transform);
+            StretchFull(panelBdrGo.GetComponent<RectTransform>());
+            Image panelBdr = panelBdrGo.AddComponent<Image>();
+            panelBdr.sprite = sprites.buttonBorder;
+            panelBdr.type = Image.Type.Sliced;
+            panelBdr.color = ColGoldBorder;
+            panelBdr.raycastTarget = false;
 
-            TMP_Text modalTitle = CreateTmpText("ModalTitle", cardGo.transform, "言語を選択", fontBold, 23f, TextAlignmentOptions.MidlineLeft, ColGoldText);
-            RectTransform mtRt = modalTitle.rectTransform;
-            mtRt.anchorMin = new Vector2(0f, 1f);
-            mtRt.anchorMax = new Vector2(1f, 1f);
-            mtRt.pivot = new Vector2(0.5f, 1f);
-            mtRt.sizeDelta = new Vector2(-140f, 38f);
-            mtRt.anchoredPosition = new Vector2(-46f, -18f);
-
-            GameObject closeBtnGo = CreateRect("CloseButton", cardGo.transform);
-            RectTransform closeRt = closeBtnGo.GetComponent<RectTransform>();
-            closeRt.anchorMin = new Vector2(1f, 1f);
-            closeRt.anchorMax = new Vector2(1f, 1f);
-            closeRt.pivot = new Vector2(1f, 1f);
-            closeRt.sizeDelta = new Vector2(104f, 34f);
-            closeRt.anchoredPosition = new Vector2(-20f, -18f);
-            Image closeBg = closeBtnGo.AddComponent<Image>();
-            closeBg.sprite = sprites.buttonFill;
-            closeBg.type = Image.Type.Sliced;
-            closeBg.color = ColBtnInactiveFill;
-            langModalCloseBtn = closeBtnGo.AddComponent<Button>();
-            ConfigureButtonTransition(langModalCloseBtn);
-            GameObject closeBdrGo = CreateRect("Border", closeBtnGo.transform);
-            StretchFull(closeBdrGo.GetComponent<RectTransform>());
-            Image closeBdr = closeBdrGo.AddComponent<Image>();
-            closeBdr.sprite = sprites.buttonBorder;
-            closeBdr.type = Image.Type.Sliced;
-            closeBdr.color = ColBtnInactiveBorder;
-            closeBdr.raycastTarget = false;
-            TMP_Text closeLbl = CreateTmpText("Label", closeBtnGo.transform, "閉じる ×", fontMedium, 16f, TextAlignmentOptions.Center, ColHeaderText);
-            StretchFull(closeLbl.rectTransform);
-
-            // Scrollable options list inside modal
-            GameObject listScrollGo = CreateRect("OptionsScroll", cardGo.transform);
+            // Scrollable pulldown options list (auto-sizes cleanly for 1..5 options, scrolls for 6+)
+            GameObject listScrollGo = CreateRect("OptionsScroll", panelGo.transform);
             RectTransform listScrollRt = listScrollGo.GetComponent<RectTransform>();
             listScrollRt.anchorMin = Vector2.zero;
             listScrollRt.anchorMax = Vector2.one;
-            listScrollRt.offsetMin = new Vector2(20f, 20f);
-            listScrollRt.offsetMax = new Vector2(-20f, -68f);
+            listScrollRt.offsetMin = new Vector2(6f, 6f);
+            listScrollRt.offsetMax = new Vector2(-6f, -6f);
 
             Image listHit = listScrollGo.AddComponent<Image>();
-            listHit.color = new Color(0f, 0f, 0f, 0f);
+            listHit.color = Color.clear;
             listHit.raycastTarget = true;
             ScrollRect listSr = listScrollGo.AddComponent<ScrollRect>();
             listSr.horizontal = false;
@@ -928,7 +1057,7 @@ namespace VRGame.Editor.PipelineTools
             listContentRt.anchoredPosition = Vector2.zero;
 
             VerticalLayoutGroup vlg = listContentGo.AddComponent<VerticalLayoutGroup>();
-            vlg.spacing = 10f;
+            vlg.spacing = 4f;
             vlg.childAlignment = TextAnchor.UpperCenter;
             vlg.childControlWidth = true;
             vlg.childControlHeight = false;
@@ -945,10 +1074,10 @@ namespace VRGame.Editor.PipelineTools
             // Template row button (hidden; cloned dynamically per discovered Localization/*.json)
             langOptionTemplateGo = CreateRect("LanguageOptionTemplate", listContentGo.transform);
             RectTransform optRt = langOptionTemplateGo.GetComponent<RectTransform>();
-            optRt.sizeDelta = new Vector2(0f, 48f);
+            optRt.sizeDelta = new Vector2(0f, 46f);
             LayoutElement optLe = langOptionTemplateGo.AddComponent<LayoutElement>();
-            optLe.preferredHeight = 48f;
-            optLe.minHeight = 48f;
+            optLe.preferredHeight = 46f;
+            optLe.minHeight = 46f;
 
             Image optBg = langOptionTemplateGo.AddComponent<Image>();
             optBg.sprite = sprites.buttonFill;
@@ -966,11 +1095,15 @@ namespace VRGame.Editor.PipelineTools
             optBdr.color = ColBtnInactiveBorder;
             optBdr.raycastTarget = false;
 
-            TMP_Text optLbl = CreateTmpText("Label", langOptionTemplateGo.transform, "日本語", fontMedium, 19f, TextAlignmentOptions.Center, ColHeaderText);
-            StretchFull(optLbl.rectTransform);
+            TMP_Text optLbl = CreateTmpText("Label", langOptionTemplateGo.transform, "日本語", fontMedium, 20f, TextAlignmentOptions.MidlineLeft, ColHeaderText);
+            RectTransform optLblRt = optLbl.rectTransform;
+            optLblRt.anchorMin = Vector2.zero;
+            optLblRt.anchorMax = Vector2.one;
+            optLblRt.offsetMin = new Vector2(18f, 0f);
+            optLblRt.offsetMax = new Vector2(-18f, 0f);
 
             langOptionTemplateGo.SetActive(false);
-            langModalGo.SetActive(false);
+            langOverlayGo.SetActive(false);
         }
 
         private static RectTransform CreateAdvSectionCard(

@@ -223,8 +223,10 @@ namespace VRGame.UI
         [Header("6b. Language & Subtitles (言語・字幕)")]
         [SerializeField] private Button languageDropdownButton;
         [SerializeField] private TMP_Text languageDropdownValueLabel;
+        [SerializeField] private TMP_Text languageDropdownChevronLabel;
         [SerializeField] private SwitchBoxRefs subtitleSwitch;
         [SerializeField] private GameObject languageModalRoot;
+        [SerializeField] private RectTransform languageDropdownPanel;
         [SerializeField] private Button languageModalBackdropButton;
         [SerializeField] private Button languageModalCloseButton;
         [SerializeField] private Transform languageOptionsContainer;
@@ -320,6 +322,10 @@ namespace VRGame.UI
         public string ActiveLanguageCode { get; private set; } = UiLocalizationManager.DefaultLanguageCode;
         public bool SubtitlesEnabled { get; private set; } = DefaultSubtitlesEnabled;
         public bool IsLanguageModalOpen => languageModalRoot != null && languageModalRoot.activeSelf;
+        public bool IsLanguageDropdownOpen => IsLanguageModalOpen;
+        public RectTransform LanguageDropdownButtonRect => languageDropdownButton != null ? languageDropdownButton.GetComponent<RectTransform>() : null;
+        public RectTransform LanguageDropdownPanelRect => languageDropdownPanel;
+        public string LanguageDropdownChevronText => languageDropdownChevronLabel != null ? languageDropdownChevronLabel.text : string.Empty;
         public bool IsDeviceConnected { get; private set; }
         public bool IsDeviceRunning { get; private set; }
         public int DeviceDelayMs { get; private set; } = DefaultDeviceDelayMs;
@@ -738,8 +744,16 @@ namespace VRGame.UI
         }
 
         // =========================================================================
-        // 6b. LANGUAGE DROPDOWN & VOICE SUBTITLES (言語・字幕 — Global Settings)
+        // 6b. LANGUAGE PULLDOWN & VOICE SUBTITLES (言語・字幕 — Global Settings)
         // =========================================================================
+
+        public void ToggleLanguageDropdown()
+        {
+            if (IsLanguageDropdownOpen)
+                CloseLanguageDropdownModal();
+            else
+                OpenLanguageDropdownModal();
+        }
 
         public void OpenLanguageDropdownModal()
         {
@@ -747,12 +761,55 @@ namespace VRGame.UI
             RebuildLanguageModalOptions();
             if (languageModalRoot != null)
                 languageModalRoot.SetActive(true);
+            PositionLanguageDropdownPanel();
+            RefreshLanguageDropdownChevron();
         }
 
         public void CloseLanguageDropdownModal()
         {
             if (languageModalRoot != null)
                 languageModalRoot.SetActive(false);
+            RefreshLanguageDropdownChevron();
+        }
+
+        private void PositionLanguageDropdownPanel()
+        {
+            if (languageDropdownPanel == null || languageDropdownButton == null || languageModalRoot == null)
+                return;
+
+            RectTransform overlayRt = languageModalRoot.GetComponent<RectTransform>();
+            RectTransform btnRt = languageDropdownButton.GetComponent<RectTransform>();
+            if (overlayRt == null || btnRt == null)
+                return;
+
+            Canvas.ForceUpdateCanvases();
+
+            Vector3[] corners = new Vector3[4];
+            btnRt.GetWorldCorners(corners);
+            // corners[0] = bottom-left, corners[3] = bottom-right in world space
+            Vector3 localBL = overlayRt.InverseTransformPoint(corners[0]);
+            Vector3 localBR = overlayRt.InverseTransformPoint(corners[3]);
+
+            float btnWidth = Mathf.Max(200f, Mathf.Abs(localBR.x - localBL.x));
+            int itemCount = Mathf.Max(1, _spawnedLanguageOptionObjects.Count);
+            const float rowHeight = 46f;
+            const float rowSpacing = 4f;
+            const float verticalPad = 12f; // 6 px top + 6 px bottom
+            const float maxListHeight = 254f; // ~5 items visible without scrolling; scrolls cleanly if more
+            float panelHeight = Mathf.Min(maxListHeight, verticalPad + itemCount * rowHeight + Mathf.Max(0, itemCount - 1) * rowSpacing);
+
+            Vector2 anchorOrigin = overlayRt.rect.center;
+            languageDropdownPanel.anchorMin = new Vector2(0.5f, 0.5f);
+            languageDropdownPanel.anchorMax = new Vector2(0.5f, 0.5f);
+            languageDropdownPanel.pivot = new Vector2(0f, 1f);
+            languageDropdownPanel.sizeDelta = new Vector2(btnWidth, panelHeight);
+            languageDropdownPanel.anchoredPosition = new Vector2(localBL.x - anchorOrigin.x, localBL.y - anchorOrigin.y - 4f);
+        }
+
+        private void RefreshLanguageDropdownChevron()
+        {
+            if (languageDropdownChevronLabel != null)
+                languageDropdownChevronLabel.text = IsLanguageDropdownOpen ? "▲" : "▼";
         }
 
         public void SelectLanguage(string languageCode)
@@ -1592,6 +1649,7 @@ namespace VRGame.UI
             ActiveLanguageCode = UiLocalizationManager.ActiveLanguageCode;
             if (languageDropdownValueLabel != null)
                 UiLocalizationManager.ApplyText(languageDropdownValueLabel, UiLocalizationManager.ActiveLanguageName);
+            RefreshLanguageDropdownChevron();
 
             if (subtitleSwitch.stateLabel != null)
             {
@@ -1856,8 +1914,11 @@ namespace VRGame.UI
             if (deviceDelaySlider != null)
                 deviceDelaySlider.onValueChanged.AddListener(v => { if (!_suppressUiCallbacks) SetDeviceDelayMs(Mathf.RoundToInt(v)); });
 
+            if (pageScrollRect != null)
+                pageScrollRect.onValueChanged.AddListener(_ => { if (IsLanguageDropdownOpen) CloseLanguageDropdownModal(); });
+
             if (languageDropdownButton != null)
-                languageDropdownButton.onClick.AddListener(OpenLanguageDropdownModal);
+                languageDropdownButton.onClick.AddListener(ToggleLanguageDropdown);
             if (subtitleSwitch.boxButton != null)
                 subtitleSwitch.boxButton.onClick.AddListener(ToggleSubtitles);
             if (languageModalBackdropButton != null)
@@ -1968,13 +2029,17 @@ namespace VRGame.UI
             Button langModalBackdrop,
             Button langModalClose,
             Transform langOptionsContainer,
-            GameObject langOptionTemplate)
+            GameObject langOptionTemplate,
+            RectTransform dropdownPanel = null,
+            TMP_Text dropdownChevronLbl = null)
         {
             languageSectionRect = langSec;
             languageDropdownButton = dropdownBtn;
             languageDropdownValueLabel = dropdownValLbl;
+            languageDropdownChevronLabel = dropdownChevronLbl;
             subtitleSwitch = subSw;
             languageModalRoot = langModalRoot;
+            languageDropdownPanel = dropdownPanel;
             languageModalBackdropButton = langModalBackdrop;
             languageModalCloseButton = langModalClose;
             languageOptionsContainer = langOptionsContainer;
