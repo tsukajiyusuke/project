@@ -700,11 +700,11 @@ namespace VRGame.UI
                 { "scene_motion.bpm_unit", "BPM" },
                 { "scene_motion.scene_fallback_format", "シーン {0}" },
                 { "scene_motion.motion_format", "モーション {0}" },
-                { "scene_motion.scenes.Scene_Kneel", "膝立ち" },
-                { "scene_motion.scenes.Scene_Kneel_NSeries", "膝立ち B" },
-                { "scene_motion.scenes.Scene_Lap", "膝上" },
-                { "scene_motion.scenes.Scene_AllFours", "四つん這い" },
-                { "scene_motion.scenes.Scene_Supine", "仰向け" },
+                { "scene_motion.scenes.0", "膝立ち" },
+                { "scene_motion.scenes.1", "膝立ち B" },
+                { "scene_motion.scenes.2", "膝上" },
+                { "scene_motion.scenes.3", "四つん這い" },
+                { "scene_motion.scenes.4", "仰向け" },
 
                 // === Tab 1: Auto Transition ===
                 { "auto_transition.playlist_title", "プレイリスト" },

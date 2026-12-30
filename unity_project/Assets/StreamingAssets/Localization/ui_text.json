@@ -35,11 +35,11 @@
     "scene_fallback_format": "シーン {0}",
     "motion_format": "モーション {0}",
     "scenes": {
-      "Scene_Kneel": "膝立ち",
-      "Scene_Kneel_NSeries": "膝立ち B",
-      "Scene_Lap": "膝上",
-      "Scene_AllFours": "四つん這い",
-      "Scene_Supine": "仰向け"
+      "0": "膝立ち",
+      "1": "膝立ち B",
+      "2": "膝上",
+      "3": "四つん這い",
+      "4": "仰向け"
     }
   },
   "auto_transition": {

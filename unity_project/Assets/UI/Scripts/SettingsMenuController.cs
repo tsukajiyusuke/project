@@ -242,10 +242,7 @@ namespace VRGame.UI
                 ? sc.displayName
                 : UiLocalizationManager.Format("scene_motion.scene_fallback_format", "シーン {0}", sceneIndex + 1);
 
-            if (!string.IsNullOrEmpty(sc.sceneId))
-                return UiLocalizationManager.Get($"scene_motion.scenes.{sc.sceneId}", fallback);
-
-            return fallback;
+            return UiLocalizationManager.Get($"scene_motion.scenes.{sceneIndex}", fallback);
         }
 
         public string GetLocalizedMotionDisplayName(int sceneIndex, int motionSlotIndex)
@@ -255,12 +252,7 @@ namespace VRGame.UI
                 SettingsUiSceneCatalog.SceneEntry sc = catalog.scenes[sceneIndex];
                 if (sc != null && sc.motions != null && motionSlotIndex >= 0 && motionSlotIndex < sc.motions.Length)
                 {
-                    string perSceneKey = !string.IsNullOrEmpty(sc.sceneId)
-                        ? $"scene_motion.motions.{sc.sceneId}.{motionSlotIndex}"
-                        : string.Empty;
-                    string perSceneOverride = !string.IsNullOrEmpty(perSceneKey)
-                        ? UiLocalizationManager.Get(perSceneKey, string.Empty)
-                        : string.Empty;
+                    string perSceneOverride = UiLocalizationManager.Get($"scene_motion.motions.{sceneIndex}.{motionSlotIndex}", string.Empty);
                     if (!string.IsNullOrEmpty(perSceneOverride))
                         return perSceneOverride;
 

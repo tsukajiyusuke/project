@@ -1122,7 +1122,7 @@ namespace VRGame.UI
             if (menuController != null)
                 return menuController.GetLocalizedSceneDisplayName(menuController.ActiveSceneIndex);
 
-            return UiLocalizationManager.Get("scene_motion.scenes.Scene_Lap", "膝上");
+            return UiLocalizationManager.Get("scene_motion.scenes.2", "膝上");
         }
 
         private string GetMotionDisplayName(int motionSlotIndex)
