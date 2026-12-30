@@ -22,6 +22,7 @@ namespace VRGame.Editor.PipelineTools
 
         private const string OriginalBodyTexPath = MilltinaMatDir + "/Texture/Milltina_Body.png";
         private const string CompositedBodyTexPath = MilltinaMatDir + "/Texture/Milltina_Body_LibreComposited.png";
+        private const string BodyPinkTexPath = MilltinaMatDir + "/Texture/Milltina_Pink.png";
         private const string EyeColorMaskPath = MilltinaMatDir + "/Mask/Milltina_Eye_ColorMask.png";
         private const string FaceMatcapMaskPath = MilltinaMatDir + "/Mask/Milltina_Face_Matcap_Mask.png";
         private const string FaceAoMaskPath = MilltinaMatDir + "/Mask/Milltina_FaceAOMask.png";
@@ -66,6 +67,81 @@ namespace VRGame.Editor.PipelineTools
         {
             bool ok = ApplyAndVerify(diagnoseOnly: true);
             if (!ok) EditorApplication.Exit(1);
+        }
+
+        [MenuItem("Tools/VR Pipeline/Apply Milltina Body Main2nd Pink")]
+        public static void ApplyBodyMain2ndPinkInteractive()
+        {
+            ApplyBodyMain2ndPinkInternal();
+        }
+
+        public static void ApplyBodyMain2ndPinkBatch()
+        {
+            bool ok = ApplyBodyMain2ndPinkInternal();
+            if (!ok) EditorApplication.Exit(1);
+        }
+
+        private static bool ApplyBodyMain2ndPinkInternal()
+        {
+            AssetDatabase.ImportAsset(BodyPinkTexPath, ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
+            var importer = AssetImporter.GetAtPath(BodyPinkTexPath) as TextureImporter;
+            if (importer != null)
+            {
+                bool dirty = false;
+                if (importer.textureType != TextureImporterType.Default) { importer.textureType = TextureImporterType.Default; dirty = true; }
+                if (!importer.sRGBTexture) { importer.sRGBTexture = true; dirty = true; }
+                if (!importer.alphaIsTransparency) { importer.alphaIsTransparency = true; dirty = true; }
+                if (importer.filterMode != FilterMode.Trilinear) { importer.filterMode = FilterMode.Trilinear; dirty = true; }
+                if (importer.anisoLevel < 8) { importer.anisoLevel = 8; dirty = true; }
+                if (importer.maxTextureSize < 4096) { importer.maxTextureSize = 4096; dirty = true; }
+                if (dirty) importer.SaveAndReimport();
+            }
+
+            var bodyPinkTex = AssetDatabase.LoadAssetAtPath<Texture2D>(BodyPinkTexPath);
+            var matBody = AssetDatabase.LoadAssetAtPath<Material>(MilltinaMatDir + "/Milltina_Body.mat");
+            if (bodyPinkTex == null || matBody == null)
+            {
+                Debug.LogError($"SKIN_BODY_MAIN2ND_ERR: Missing asset bodyPinkTex={bodyPinkTex != null} matBody={matBody != null}");
+                return false;
+            }
+
+            ApplyBodyMain2ndPinkProperties(matBody, bodyPinkTex);
+            EditorUtility.SetDirty(matBody);
+            AssetDatabase.SaveAssets();
+
+            bool ok = matBody.GetFloat("_UseMain2ndTex") > 0.5f &&
+                      matBody.GetTexture("_Main2ndTex") == bodyPinkTex &&
+                      matBody.GetTexture("_Main2ndBlendMask") == null &&
+                      Mathf.RoundToInt(matBody.GetFloat("_Main2ndTexBlendMode")) == 3 &&
+                      Mathf.Abs(matBody.GetColor("_Color2nd").a - 1.0f) < 0.01f &&
+                      matBody.GetFloat("_UseMain3rdTex") < 0.5f;
+
+            Debug.Log(
+                $"SKIN_BODY_MAIN2ND_DIAG: ok={ok} tex={bodyPinkTex.name}({bodyPinkTex.width}x{bodyPinkTex.height}) " +
+                $"use2nd={matBody.GetFloat("_UseMain2ndTex"):F0} blendMode={matBody.GetFloat("_Main2ndTexBlendMode"):F0} " +
+                $"color2nd={matBody.GetColor("_Color2nd")} use3rd={matBody.GetFloat("_UseMain3rdTex"):F0}");
+            Debug.Log($"RESULT_JSON: {{\"ok\":{(ok ? "true" : "false")},\"main2ndTex\":\"{bodyPinkTex.name}\",\"blendMode\":3,\"alpha\":1.0}}");
+            return ok;
+        }
+
+        private static void ApplyBodyMain2ndPinkProperties(Material matBody, Texture2D bodyPinkTex)
+        {
+            if (matBody == null || bodyPinkTex == null) return;
+            SetFloatIfPresent(matBody, "_UseMain2ndTex", 1f);
+            if (matBody.HasProperty("_Main2ndTex"))
+            {
+                matBody.SetTexture("_Main2ndTex", bodyPinkTex);
+                matBody.SetTextureScale("_Main2ndTex", Vector2.one);
+                matBody.SetTextureOffset("_Main2ndTex", Vector2.zero);
+            }
+            if (matBody.HasProperty("_Main2ndBlendMask"))
+                matBody.SetTexture("_Main2ndBlendMask", null);
+            SetFloatIfPresent(matBody, "_Main2ndTexBlendMode", 3f); // Multiply
+            SetFloatIfPresent(matBody, "_Main2ndEnableLighting", 1f);
+            SetColorIfPresent(matBody, "_Color2nd", Color.white);   // RGBA (1, 1, 1, 1)
+            SetFloatIfPresent(matBody, "_UseMain3rdTex", 0f);
+            if (matBody.HasProperty("_Main3rdTex"))
+                matBody.SetTexture("_Main3rdTex", null);
         }
 
         public static void DiagnoseRenderedSkinAndQualityBatch()
@@ -554,6 +630,7 @@ namespace VRGame.Editor.PipelineTools
             CheckShader(shBakedRoom, ShaderBakedRoomShadow, errors);
 
             var bodyTex = AssetDatabase.LoadAssetAtPath<Texture2D>(CompositedBodyTexPath);
+            var bodyPinkTex = AssetDatabase.LoadAssetAtPath<Texture2D>(BodyPinkTexPath);
             var eyeColorMask = AssetDatabase.LoadAssetAtPath<Texture2D>(EyeColorMaskPath);
             var faceMatcapMask = AssetDatabase.LoadAssetAtPath<Texture2D>(FaceMatcapMaskPath);
             var faceAoMask = AssetDatabase.LoadAssetAtPath<Texture2D>(FaceAoMaskPath);
@@ -570,6 +647,7 @@ namespace VRGame.Editor.PipelineTools
             var rtNegY = AssetDatabase.LoadAssetAtPath<RenderTexture>(RtNegYPath);
 
             if (bodyTex == null) errors.Add("Missing " + CompositedBodyTexPath);
+            if (bodyPinkTex == null) errors.Add("Missing " + BodyPinkTexPath);
             if (faceMatcapMask == null) errors.Add("Missing " + FaceMatcapMaskPath);
             if (faceAoMask == null) errors.Add("Missing " + FaceAoMaskPath);
             if (faceLightingMask == null) errors.Add("Missing " + FaceLightingMaskPath);
@@ -608,6 +686,7 @@ namespace VRGame.Editor.PipelineTools
                 matBody.SetTexture("_MainTex", bodyTex);
                 if (matBody.HasProperty("_BaseMap")) matBody.SetTexture("_BaseMap", bodyTex);
                 if (matBody.HasProperty("_BaseColorMap")) matBody.SetTexture("_BaseColorMap", bodyTex);
+                ApplyBodyMain2ndPinkProperties(matBody, bodyPinkTex);
                 SetFloatIfPresent(matBody, "_GPZ_AOEnable", 0f);
                 SetFloatIfPresent(matBody, "_GPZ_CSEnable", 0f);
                 SetFloatIfPresent(matBody, "_UseBumpMap", 1f);
@@ -797,6 +876,7 @@ namespace VRGame.Editor.PipelineTools
             string diag = $"SKIN_LIGHTING_DIAG: ok={ok} diagnoseOnly={diagnoseOnly} " +
                           $"bodyShader={(matBody?.shader != null ? matBody.shader.name : "null")} " +
                           $"bodyMainTex={(matBody != null && matBody.GetTexture("_MainTex") != null ? matBody.GetTexture("_MainTex").name : "null")} " +
+                          $"bodyMain2ndTex={(matBody != null && matBody.GetTexture("_Main2ndTex") != null ? matBody.GetTexture("_Main2ndTex").name : "null")} " +
                           $"bodyBumpScale={(matBody != null && matBody.HasProperty("_BumpScale") ? matBody.GetFloat("_BumpScale") : -1f):F2} " +
                           $"bodyGpzMask={(matBody != null && matBody.HasProperty("_GPZ_Mask") && matBody.GetTexture("_GPZ_Mask") != null)} " +
                           $"faceShader={(matFace?.shader != null ? matFace.shader.name : "null")} " +
@@ -1023,7 +1103,13 @@ namespace VRGame.Editor.PipelineTools
                     if (importer.anisoLevel < 8) { importer.anisoLevel = 8; dirty = true; }
                     bool isSkinPrimary = path.EndsWith("/Milltina_Face.png", StringComparison.OrdinalIgnoreCase) ||
                                          path.EndsWith("/Milltina_Body.png", StringComparison.OrdinalIgnoreCase) ||
-                                         path.EndsWith("/Milltina_Body_LibreComposited.png", StringComparison.OrdinalIgnoreCase);
+                                         path.EndsWith("/Milltina_Body_LibreComposited.png", StringComparison.OrdinalIgnoreCase) ||
+                                         path.EndsWith("/Milltina_Pink.png", StringComparison.OrdinalIgnoreCase);
+                    if (path.EndsWith("/Milltina_Pink.png", StringComparison.OrdinalIgnoreCase) && !importer.alphaIsTransparency)
+                    {
+                        importer.alphaIsTransparency = true;
+                        dirty = true;
+                    }
                     if (isSkinPrimary && importer.maxTextureSize < 4096) { importer.maxTextureSize = 4096; dirty = true; }
                     if (dirty) importer.SaveAndReimport();
                 }
@@ -1258,6 +1344,10 @@ namespace VRGame.Editor.PipelineTools
                     errors.Add("Milltina_Body shader mismatch: " + (matBody.shader != null ? matBody.shader.name : "null"));
                 if (matBody.GetTexture("_MainTex") == null || matBody.GetTexture("_MainTex").name != "Milltina_Body_LibreComposited")
                     errors.Add("Milltina_Body _MainTex is not Milltina_Body_LibreComposited");
+                if (matBody.GetFloat("_UseMain2ndTex") < 0.5f || matBody.GetTexture("_Main2ndTex") == null || matBody.GetTexture("_Main2ndTex").name != "Milltina_Pink")
+                    errors.Add("Milltina_Body _Main2ndTex is not Milltina_Pink");
+                if (Mathf.RoundToInt(matBody.GetFloat("_Main2ndTexBlendMode")) != 3 || Mathf.Abs(matBody.GetColor("_Color2nd").a - 1.0f) > 0.01f)
+                    errors.Add($"Milltina_Body Main2nd blend/alpha mismatch: mode={matBody.GetFloat("_Main2ndTexBlendMode"):F0} alpha={matBody.GetColor("_Color2nd").a:F3}");
                 if (!matBody.HasProperty("_GPZ_Mask") || matBody.GetTexture("_GPZ_Mask") == null)
                     errors.Add("Milltina_Body lost _GPZ_Mask");
                 if (matBody.GetTexture("_BumpMap") == null || matBody.GetTexture("_MatCapTex") == null || matBody.GetTexture("_ShadowBorderMask") == null)
