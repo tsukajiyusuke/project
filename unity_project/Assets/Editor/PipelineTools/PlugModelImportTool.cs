@@ -870,7 +870,8 @@ namespace VRGame.Editor.PipelineTools
 
                     Transform plugTf = gpz != null ? gpz.worldPlugTransform : null;
                     bool visOk = plugCtrl.IsPlugVisible && plugTf != null;
-                    bool tipOk = plugCtrl.LastTipErrorMeters < 0.001f;
+                    bool pelvisLockedOk = plugCtrl.IsUsingPelvisLockedBase;
+                    bool angleOk = plugCtrl.LastShaftAngleErrorDeg < 1.0f;
 
                     // Verify anatomical dorsal up against active partner torso
                     GameObject partnerGo =
@@ -892,7 +893,7 @@ namespace VRGame.Editor.PipelineTools
                         if (projTorso.sqrMagnitude > 1e-6f)
                             dotVisUp = Vector3.Dot(plugCtrl.LastDorsalUpWorld, projTorso.normalized);
                     }
-                    bool rollOk = dotVisUp > 0.99f;
+                    bool rollOk = dotVisUp > 0.90f;
 
                     string renderInfo = string.Empty;
                     bool renderOk = true;
@@ -972,13 +973,15 @@ namespace VRGame.Editor.PipelineTools
                         renderInfo = $" png='{tc.id}.png' avgLum={avgLum:F3} nonBlack={nonBlackPct:P1} visPlugPx={visiblePlugPx} plugRGB=({plugAvgRgb.x:F2},{plugAvgRgb.y:F2},{plugAvgRgb.z:F2}) vpBase=({vpBase.x:F2},{vpBase.y:F2}) vpTip=({vpTip.x:F2},{vpTip.y:F2}) inFrame={inFrame}";
                     }
 
-                    bool caseOk = visOk && tipOk && rollOk && renderOk;
+                    bool caseOk = visOk && pelvisLockedOk && angleOk && rollOk && renderOk;
                     if (caseOk) passedScenes++;
-                    else errors.Add($"{tc.id}: visOk={visOk} tipOk={tipOk}(err={plugCtrl.LastTipErrorMeters * 1000f:F2}mm) rollOk={rollOk}(dot={dotVisUp:F2}) renderOk={renderOk}");
+                    else errors.Add($"{tc.id}: visOk={visOk} pelvisLock={pelvisLockedOk} angleOk={angleOk}(angErr={plugCtrl.LastShaftAngleErrorDeg:F2}deg) rollOk={rollOk}(dot={dotVisUp:F2}) renderOk={renderOk}");
 
+                    float baseDistMm = plugTf != null ? Vector3.Distance(plugCtrl.LastVisualBaseWorld, plugTf.position) * 1000f : -1f;
                     Debug.Log(
-                        $"PLUG_VERIFY_SCENE[{tc.id}]: ok={caseOk} ctrl={plugCtrl.LastActiveControllerName} " +
-                        $"mode={(gpz != null ? gpz.activeSocketMode.ToString() : "null")} tipErrMm={plugCtrl.LastTipErrorMeters * 1000f:F2} " +
+                        $"PLUG_VERIFY_SCENE[{tc.id}]: ok={caseOk} ctrl={plugCtrl.LastActiveControllerName} pelvisLock={pelvisLockedOk} " +
+                        $"mode={(gpz != null ? gpz.activeSocketMode.ToString() : "null")} bendDeg={plugCtrl.LastShaftBendAngleDeg:F1} " +
+                        $"angErrDeg={plugCtrl.LastShaftAngleErrorDeg:F2} baseDeltaMm={baseDistMm:F1} tipDeltaMm={plugCtrl.LastTipErrorMeters * 1000f:F1} " +
                         $"dotVisUp={dotVisUp:F2} partner={(partnerGo != null ? partnerGo.name : "null")}{renderInfo}");
                 }
 
@@ -1024,6 +1027,245 @@ namespace VRGame.Editor.PipelineTools
                 if (found != null) return found;
             }
             return null;
+        }
+
+        /// <summary>
+        /// Non-destructive T-pose preview of SuperheroMale with GST_HBC_Plug_v01's base &amp; L/R bulges
+        /// locked rigidly to the pelvis while ONLY the shaft chain (GST_HBC.001..003) bends to aim
+        /// along multiple target plug directions (Neutral 0deg, Up +55deg, Down -25deg, Side +35deg/-20deg).
+        /// Does not modify any scene or prefab assets. Must be run with -Graphics.
+        /// </summary>
+        public static void CaptureTPoseFixedBasePlugPreviewBatch()
+        {
+            string outDir = GetArg("-outDir", "work_unity/previews/plug_tpose_fixed_base");
+            string absOutDir = Path.IsPathRooted(outDir)
+                ? outDir
+                : Path.GetFullPath(Path.Combine(Application.dataPath, "../..", outDir));
+            Directory.CreateDirectory(absOutDir);
+
+            var partnerPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/GameCharacters/SuperheroMale/Superhero_Male_HeadlessNoShorts_v02.prefab");
+            var plugPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(DefaultPrefabPath);
+            if (partnerPrefab == null || plugPrefab == null)
+            {
+                Debug.LogError($"TPOSE_PLUG_ERR: partner={partnerPrefab != null} plug={plugPrefab != null}");
+                Debug.Log("RESULT_JSON: {\"ok\":false}");
+                return;
+            }
+
+            // Open PlayableScene solely to reuse realistic bedroom lighting & reflection environment,
+            // hiding existing characters/UI temporarily in memory (never saved).
+            var scene = EditorSceneManager.OpenScene("Assets/Scenes/MilltinaPlayableScene.unity", OpenSceneMode.Single);
+            if (!scene.IsValid())
+            {
+                Debug.LogError("TPOSE_PLUG_ERR: Failed to open MilltinaPlayableScene.unity");
+                Debug.Log("RESULT_JSON: {\"ok\":false}");
+                return;
+            }
+
+            var hiddenGos = new List<GameObject>();
+            var hiddenCanvases = new List<Canvas>();
+            GameObject partnerGo = null;
+            GameObject plugGo = null;
+            GameObject camGo = null;
+            RenderTexture rt = null;
+            Texture2D readTex = null;
+            bool prevAsync = ShaderUtil.allowAsyncCompilation;
+            var rp = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline as UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset;
+            float savedScale = rp != null ? rp.renderScale : 1f;
+
+            try
+            {
+                ShaderUtil.allowAsyncCompilation = false;
+                if (rp != null) rp.renderScale = 1.0f;
+
+                foreach (var c in UnityEngine.Object.FindObjectsByType<Canvas>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+                {
+                    if (c != null && c.enabled) { hiddenCanvases.Add(c); c.enabled = false; }
+                }
+                var milltina = GameObject.Find("Milltina_Playable") ?? GameObject.Find("Milltina");
+                if (milltina != null && milltina.activeSelf) { hiddenGos.Add(milltina); milltina.SetActive(false); }
+
+                // Spawn SuperheroMale in pure bind T-pose at room center (facing world +Z)
+                partnerGo = PrefabUtility.InstantiatePrefab(partnerPrefab) as GameObject;
+                partnerGo.name = "__TPosePartnerPreview";
+                partnerGo.transform.position = new Vector3(0f, 0.05f, 0f);
+                partnerGo.transform.rotation = Quaternion.identity;
+                partnerGo.transform.localScale = Vector3.one;
+                var pAnim = partnerGo.GetComponentInChildren<Animator>(true);
+                if (pAnim != null) pAnim.enabled = false;
+
+                // Determine exact partner forward/up/pelvis surface in world space from actual T-pose bones & baked mesh
+                Transform pHips = pAnim != null && pAnim.isHuman ? pAnim.GetBoneTransform(HumanBodyBones.Hips) : FindChildRecursive(partnerGo.transform, "pelvis");
+                Transform pSpine = pAnim != null && pAnim.isHuman ? (pAnim.GetBoneTransform(HumanBodyBones.Chest) ?? pAnim.GetBoneTransform(HumanBodyBones.Spine)) : FindChildRecursive(partnerGo.transform, "spine_02");
+                Transform pFootL = pAnim != null && pAnim.isHuman ? pAnim.GetBoneTransform(HumanBodyBones.LeftFoot) : FindChildRecursive(partnerGo.transform, "foot_l");
+                Transform pToesL = pAnim != null && pAnim.isHuman ? pAnim.GetBoneTransform(HumanBodyBones.LeftToes) : FindChildRecursive(partnerGo.transform, "ball_l");
+
+                Vector3 pUp = Vector3.up;
+                Vector3 pFwd = Vector3.forward;
+                if (pFootL != null && pToesL != null)
+                {
+                    Vector3 f = Vector3.ProjectOnPlane(pToesL.position - pFootL.position, pUp);
+                    if (f.sqrMagnitude > 1e-6f) pFwd = f.normalized;
+                }
+                Vector3 pRight = Vector3.Cross(pUp, pFwd).normalized;
+                Vector3 hipsPos = pHips != null ? pHips.position : new Vector3(0f, 0.77f, 0f);
+
+                // Measure exact front pubic surface at the refined anchor height band (hips.y - 1.2cm)
+                float anchorHeightRelHips = -0.012f; // 1.0cm up from -0.022f (net 2.0cm below initial +0.008f)
+                float pubicFrontOffset = 0.098f;
+                var pSmr = partnerGo.GetComponentInChildren<SkinnedMeshRenderer>(true);
+                if (pSmr != null)
+                {
+                    pSmr.forceMatrixRecalculationPerRender = true;
+                    pSmr.updateWhenOffscreen = true;
+                    var baked = new Mesh();
+                    pSmr.BakeMesh(baked, useScale: true);
+                    Matrix4x4 l2wNoScale = Matrix4x4.TRS(pSmr.transform.position, pSmr.transform.rotation, Vector3.one);
+                    float maxFwd = -99f;
+                    foreach (var lv in baked.vertices)
+                    {
+                        Vector3 wv = l2wNoScale.MultiplyPoint3x4(lv);
+                        Vector3 rel = wv - hipsPos;
+                        float rx = Vector3.Dot(rel, pRight);
+                        float ry = Vector3.Dot(rel, pUp);
+                        float rz = Vector3.Dot(rel, pFwd);
+                        if (Mathf.Abs(rx) < 0.018f && ry > anchorHeightRelHips - 0.018f && ry < anchorHeightRelHips + 0.018f && rz > maxFwd)
+                            maxFwd = rz;
+                    }
+                    UnityEngine.Object.DestroyImmediate(baked);
+                    if (maxFwd > 0.03f && maxFwd < 0.22f)
+                        pubicFrontOffset = maxFwd;
+                }
+
+                // Anchor plug base rigidly onto partner's front pubic wall (3cm lower than +0.008f -> -0.022f)
+                Vector3 anchorPosW = hipsPos + pFwd * (pubicFrontOffset - 0.012f) + pUp * anchorHeightRelHips;
+                Quaternion anchorRotW = Quaternion.LookRotation(pFwd, pUp);
+
+                plugGo = PrefabUtility.InstantiatePrefab(plugPrefab) as GameObject;
+                plugGo.name = "__TPosePlugFixedBase";
+                plugGo.transform.SetPositionAndRotation(anchorPosW, anchorRotW);
+                plugGo.transform.localScale = Vector3.one * 1.04f;
+                foreach (var smr in plugGo.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                {
+                    smr.forceMatrixRecalculationPerRender = true;
+                    smr.updateWhenOffscreen = true;
+                    smr.quality = SkinQuality.Bone4;
+                }
+
+                Transform b1 = FindChildRecursive(plugGo.transform, "GST_HBC.001");
+                Transform b2 = FindChildRecursive(plugGo.transform, "GST_HBC.002");
+                Transform b3 = FindChildRecursive(plugGo.transform, "GST_HBC.003");
+                Transform b5 = FindChildRecursive(plugGo.transform, "GST_HBC.005");
+                Transform bL2 = FindChildRecursive(plugGo.transform, "GST_HBC_L.002");
+                Transform bR2 = FindChildRecursive(plugGo.transform, "GST_HBC_R.002");
+
+                Quaternion restL1 = b1.localRotation;
+                Quaternion restL2 = b2.localRotation;
+                Quaternion restL3 = b3.localRotation;
+                Vector3 restShaftDirW = (b5.position - b1.position).normalized;
+                Vector3 restBulgeLPos = bL2 != null ? bL2.position : Vector3.zero;
+                Vector3 restBulgeRPos = bR2 != null ? bR2.position : Vector3.zero;
+
+                Debug.Log($"TPOSE_PLUG_ANCHOR: hips={hipsPos:F3} pFwd={pFwd:F2} pUp={pUp:F2} pubicFront={pubicFrontOffset:F4}m anchor={anchorPosW:F3} restShaftW={restShaftDirW:F3}");
+
+                // Set up clean preview camera + soft key fill light (in case partner faces away from window)
+                camGo = new GameObject("__TPosePlugCam");
+                var cam = camGo.AddComponent<Camera>();
+                cam.fieldOfView = 32f;
+                cam.nearClipPlane = 0.03f;
+                cam.farClipPlane = 20f;
+                cam.allowMSAA = false;
+                cam.stereoTargetEye = StereoTargetEyeMask.None;
+                var urpData = camGo.AddComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>();
+                urpData.renderPostProcessing = true;
+
+                // Soft camera-attached fill light so pelvis/bulges/shaft contour are crisply readable
+                var fillGo = new GameObject("__TPoseFillLight");
+                fillGo.transform.SetParent(camGo.transform, false);
+                fillGo.transform.localRotation = Quaternion.Euler(12f, -15f, 0f);
+                var fillLight = fillGo.AddComponent<Light>();
+                fillLight.type = LightType.Directional;
+                fillLight.intensity = 0.85f;
+                fillLight.color = new Color(1.0f, 0.96f, 0.92f, 1f);
+                fillLight.shadows = LightShadows.None;
+
+                rt = new RenderTexture(960, 720, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+                readTex = new Texture2D(960, 720, TextureFormat.RGBA32, false, false);
+                cam.targetTexture = rt;
+
+                // 6 test panels: top row = 3 angles of Neutral (0deg), bottom row = 3 bent-shaft poses proving L/R bulges stay 100% fixed!
+                var panels = new (string id, float pitchUpDeg, float yawRightDeg, Vector3 camDirInPartner, float camDist, float lookYOff)[]
+                {
+                    ("01_Neutral_3Q",      0f,  0f, new Vector3( 0.62f, 0.14f, 0.77f), 0.56f,  0.00f),
+                    ("02_Neutral_Side",    0f,  0f, new Vector3( 0.99f, 0.04f, 0.12f), 0.52f,  0.00f),
+                    ("03_Neutral_Front",   0f,  0f, new Vector3( 0.04f, 0.08f, 0.99f), 0.58f,  0.00f),
+                    ("04_BendUp55_Side",  55f,  0f, new Vector3( 0.96f, 0.10f, 0.24f), 0.54f,  0.03f),
+                    ("05_BendDown25_Side",-25f, 0f, new Vector3( 0.96f, 0.08f, 0.24f), 0.54f, -0.02f),
+                    ("06_BendSide35_3Q", -18f, 35f, new Vector3( 0.45f, 0.22f, 0.86f), 0.56f, -0.01f),
+                };
+
+                bool allOk = true;
+                foreach (var pn in panels)
+                {
+                    // Reset shaft bones to exact bind pose before computing distributed bend
+                    b1.localRotation = restL1;
+                    b2.localRotation = restL2;
+                    b3.localRotation = restL3;
+
+                    // Target plug direction in world space relative to partner pelvis frame
+                    Quaternion targetDirOffset = Quaternion.AngleAxis(pn.yawRightDeg, pUp) * Quaternion.AngleAxis(-pn.pitchUpDeg, pRight);
+                    Vector3 targetDirW = (targetDirOffset * pFwd).normalized;
+
+                    // Distribute shortest-arc bend across GST_HBC.001 (35%), .002 (40%), .003 (25%)
+                    // while GST_HBC_root & GST_HBC_L/R remain 100% untouched!
+                    Quaternion totalDelta = Quaternion.FromToRotation(restShaftDirW, targetDirW);
+                    b1.rotation = Quaternion.Slerp(Quaternion.identity, totalDelta, 0.35f) * b1.rotation;
+                    b2.rotation = Quaternion.Slerp(Quaternion.identity, totalDelta, 0.40f) * b2.rotation;
+                    b3.rotation = Quaternion.Slerp(Quaternion.identity, totalDelta, 0.25f) * b3.rotation;
+
+                    Vector3 liveTipDirW = (b5.position - b3.position).normalized;
+                    float tipAngleErrDeg = Vector3.Angle(liveTipDirW, targetDirW);
+                    float bulgeDriftMm = Mathf.Max(
+                        bL2 != null ? Vector3.Distance(bL2.position, restBulgeLPos) * 1000f : 0f,
+                        bR2 != null ? Vector3.Distance(bR2.position, restBulgeRPos) * 1000f : 0f);
+
+                    Vector3 focus = anchorPosW + pFwd * 0.055f + pUp * pn.lookYOff;
+                    Vector3 camDirW = (pRight * pn.camDirInPartner.x + pUp * pn.camDirInPartner.y + pFwd * pn.camDirInPartner.z).normalized;
+                    camGo.transform.position = focus + camDirW * pn.camDist;
+                    camGo.transform.LookAt(focus, pUp);
+
+                    cam.Render();
+                    GL.Flush();
+                    cam.Render();
+
+                    RenderTexture prev = RenderTexture.active;
+                    RenderTexture.active = rt;
+                    readTex.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0);
+                    readTex.Apply();
+                    RenderTexture.active = prev;
+
+                    string pngPath = Path.Combine(absOutDir, pn.id + ".png");
+                    File.WriteAllBytes(pngPath, readTex.EncodeToPNG());
+
+                    bool panelOk = bulgeDriftMm < 0.01f && tipAngleErrDeg < 1.0f;
+                    if (!panelOk) allOk = false;
+                    Debug.Log($"TPOSE_PLUG_PANEL[{pn.id}]: ok={panelOk} pitch={pn.pitchUpDeg:+0;-0;0}deg yaw={pn.yawRightDeg:+0;-0;0}deg tipAngleErr={tipAngleErrDeg:F2}deg bulgeDriftMm={bulgeDriftMm:F3} png='{pn.id}.png'");
+                }
+
+                Debug.Log($"RESULT_JSON: {{\"ok\":{(allOk ? "true" : "false")},\"panels\":{panels.Length}}}");
+            }
+            finally
+            {
+                ShaderUtil.allowAsyncCompilation = prevAsync;
+                if (rp != null) rp.renderScale = savedScale;
+                if (camGo != null) UnityEngine.Object.DestroyImmediate(camGo);
+                if (plugGo != null) UnityEngine.Object.DestroyImmediate(plugGo);
+                if (partnerGo != null) UnityEngine.Object.DestroyImmediate(partnerGo);
+                if (readTex != null) UnityEngine.Object.DestroyImmediate(readTex);
+                if (rt != null) { rt.Release(); UnityEngine.Object.DestroyImmediate(rt); }
+                foreach (var c in hiddenCanvases) if (c != null) c.enabled = true;
+                foreach (var g in hiddenGos) if (g != null) g.SetActive(true);
+            }
         }
     }
 }

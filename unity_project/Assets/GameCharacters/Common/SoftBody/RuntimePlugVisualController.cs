@@ -5,21 +5,21 @@ namespace VRGame.SoftBody
 {
     /// <summary>
     /// Attaches and aligns the commercial-clean plug visual Prefab (GST_HBC_Plug_v01.prefab)
-    /// onto the live GPZ plug axis across ALL 5 scenes / 6 partner controllers without duplicating
-    /// spawning logic or altering SoftBody / GPZ physics.
+    /// across ALL 5 scenes / 6 partner controllers without altering SoftBody / GPZ physics.
     ///
     /// Runs at DefaultExecutionOrder(12650) immediately after all partner controllers,
     /// SoftBodyBreastController (12000), SupinePlugCleavageTracker (12300), and
-    /// GPZOpenXRContactBridge (12600) so worldPlugTransform is final for the current frame.
+    /// GPZOpenXRContactBridge (12600) so both the partner pelvis and worldPlugTransform are final.
     ///
-    /// Alignment invariants:
-    ///   - Prefab shaft centerline (GST_HBC.001..005) is rotated onto worldPlugTransform +Z.
-    ///   - Dorsal (+Y) roll is computed from the active partner's live Hips->Chest torso vector
-    ///     projected perpendicular to the plug axis, guaranteeing anatomically right-side-up
-    ///     orientation in standing, supine-partner, all-fours, and supine-straddle scenes.
-    ///   - Tip lands exactly on plugBase + plugAxis * activePlugLength (matching GPZ_RealDent
-    ///     and SoftBodyBreastController's capsule to &lt; 1mm), while the base collar embeds
-    ///     cleanly into the partner pelvis by baseEmbedMeters with zero floating gap.
+    /// Default Rig Mode (lockBaseAndBulgesToPartnerPelvis = true):
+    ///   - Locks GST_HBC_root and the L/R base bulges (GST_HBC_L/R.001..002) rigidly to the
+    ///     active partner's pelvis pubic anchor (calibrated to the user-approved T-pose offset:
+    ///     hips + 8.6cm forward, -1.2cm vertical) using the pelvis rigid bone triangle
+    ///     (LeftUpperLeg, RightUpperLeg, Spine) so the base never tilts or floats off the pelvis.
+    ///   - Smoothly bends ONLY the shaft bone chain (GST_HBC.001 -> .002 -> .003 with 35/40/25%
+    ///     shortest-arc swing distribution) so the upper shaft &amp; tip align cleanly with the
+    ///     live GPZ plug axis (+Z) with zero root-vertex pinching.
+    ///   - Automatically falls back to direct worldPlugTransform alignment if no partner rig is active.
     /// </summary>
     [DefaultExecutionOrder(12650)]
     public class RuntimePlugVisualController : MonoBehaviour
@@ -31,26 +31,35 @@ namespace VRGame.SoftBody
         private const float DefaultLocalMinT = -0.0112f;
         private const float DefaultLocalMaxT = 0.1198f; // total length = 0.1310m
 
+        // Rigid angle in SuperheroMale T-pose between (thighMid -> spine_01) and true vertical up (+16.08 deg forward)
+        private const float PelvisSpinePitchCompDeg = -16.08f;
+
         [Header("Prefab & Visibility")]
         [SerializeField] private GameObject plugVisualPrefab;
         [SerializeField] private bool showPlugVisual = true;
         [SerializeField] private bool useForeskinVariant = false;
 
-        [Header("Alignment Calibration")]
-        [Tooltip("Extra axial embed (meters) behind worldPlugTransform base so the root collar sits flush against the partner pelvis while the glans tip stays locked on plugTipW.")]
-        [Range(0f, 0.06f)] [SerializeField] private float baseEmbedMeters = 0.015f;
-        [Tooltip("Additional uniform scale multiplier on top of length-matched scale.")]
-        [Range(0.75f, 1.35f)] [SerializeField] private float extraScaleMultiplier = 1.0f;
-        [Tooltip("Optional radial thickness multiplier (X/Y perpendicular to shaft) for fine cleavage-fit tuning.")]
+        [Header("Fixed-Base Pelvis Anchor & Shaft Bend (Default)")]
+        [Tooltip("Locks base & L/R bulges rigidly onto the active partner pelvis while bending ONLY the shaft chain (GST_HBC.001..003) along the GPZ plug direction.")]
+        [SerializeField] private bool lockBaseAndBulgesToPartnerPelvis = true;
+        [Tooltip("Forward distance from partner Hips bone along pelvis anatomical forward (user-approved T-pose: 0.086m = pubicFront 0.098m - 0.012m embed).")]
+        [Range(0.03f, 0.16f)] [SerializeField] private float pelvisAnchorForwardMeters = 0.086f;
+        [Tooltip("Vertical offset from partner Hips bone along pelvis anatomical up (user-approved T-pose: -0.012m).")]
+        [Range(-0.08f, 0.06f)] [SerializeField] private float pelvisAnchorUpMeters = -0.012f;
+        [Tooltip("Uniform scale of the fixed-base plug model relative to partner scale (1.04 matches 0.135m calibrated plug length).")]
+        [Range(0.75f, 1.35f)] [SerializeField] private float fixedBaseScale = 1.04f;
+        [Tooltip("Fraction of total shaft bend applied to GST_HBC.001 (root junction, 63 shared vertices).")]
+        [Range(0f, 1f)] [SerializeField] private float bendWeightBone1 = 0.35f;
+        [Tooltip("Fraction of total shaft bend applied to GST_HBC.002 (lower shaft).")]
+        [Range(0f, 1f)] [SerializeField] private float bendWeightBone2 = 0.40f;
+        [Tooltip("Fraction of total shaft bend applied to GST_HBC.003 (mid shaft).")]
+        [Range(0f, 1f)] [SerializeField] private float bendWeightBone3 = 0.25f;
+        [Tooltip("Optional radial thickness multiplier (1.0 = natural uniform proportions).")]
         [Range(0.75f, 1.35f)] [SerializeField] private float radialScaleMultiplier = 1.0f;
 
-        [Header("Per-Mode Optional Base Embed Overrides (Negative = Use Global)")]
-        [SerializeField] private float kneelBaseEmbedOverride = -1f;
-        [SerializeField] private float kneel02BaseEmbedOverride = -1f;
-        [SerializeField] private float lapBaseEmbedOverride = -1f;
-        [SerializeField] private float forearmBaseEmbedOverride = -1f;
-        [SerializeField] private float allFoursBaseEmbedOverride = -1f;
-        [SerializeField] private float supineBaseEmbedOverride = -1f;
+        [Header("Fallback Rigid Alignment (When No Partner Rig Is Active)")]
+        [Range(0f, 0.06f)] [SerializeField] private float fallbackBaseEmbedMeters = 0.015f;
+        [Range(0.75f, 1.35f)] [SerializeField] private float extraScaleMultiplier = 1.0f;
 
         private GPZOpenXRContactBridge _gpz;
         private SeizaSupinePartnerController _seizaCtrl;
@@ -67,24 +76,43 @@ namespace VRGame.SoftBody
         private SkinnedMeshRenderer[] _plugSmrs = Array.Empty<SkinnedMeshRenderer>();
         private bool _lastAppliedForeskin;
 
-        // Cached calibrated prefab-local frame (computed from live bones once at spawn)
+        // Cached plug rig bones & bind-pose local rotations
+        private Transform _shaftBone1;
+        private Transform _shaftBone2;
+        private Transform _shaftBone3;
+        private Transform _shaftBone5;
+        private Transform _bulgeBoneL2;
+        private Transform _bulgeBoneR2;
+        private Quaternion _restLocalRot1 = Quaternion.identity;
+        private Quaternion _restLocalRot2 = Quaternion.identity;
+        private Quaternion _restLocalRot3 = Quaternion.identity;
+        private float _tipForwardBeyondBone5 = 0.044f;
+
+        // Cached fallback rigid alignment frame
         private Quaternion _localAlignRot = Quaternion.identity;
         private Vector3 _alignedBaseLocal;
         private float _rawMeshLength = DefaultLocalMaxT - DefaultLocalMinT;
 
-        // Cached partner torso bone refs (zero GetComponent allocation per frame)
+        // Cached partner pelvis bone refs (zero GetComponent allocation per frame)
         private GameObject _cachedPartnerGo;
         private Transform _cachedPartnerHips;
+        private Transform _cachedPartnerSpine;
         private Transform _cachedPartnerChest;
+        private Transform _cachedPartnerThighL;
+        private Transform _cachedPartnerThighR;
 
         public GameObject PlugVisualPrefab => plugVisualPrefab;
         public GameObject ActivePlugInstance => _plugRootGo;
         public bool IsPlugVisible => _plugRootGo != null && _plugRootGo.activeSelf;
+        public bool IsUsingPelvisLockedBase { get; private set; }
         public Vector3 LastVisualBaseWorld { get; private set; }
         public Vector3 LastVisualTipWorld { get; private set; }
         public Vector3 LastTargetTipWorld { get; private set; }
         public float LastTipErrorMeters { get; private set; }
+        public float LastShaftAngleErrorDeg { get; private set; }
+        public float LastShaftBendAngleDeg { get; private set; }
         public Vector3 LastDorsalUpWorld { get; private set; } = Vector3.up;
+        public Vector3 LastPelvisForwardWorld { get; private set; } = Vector3.forward;
         public string LastActiveControllerName { get; private set; } = string.Empty;
 
         private void Awake()
@@ -129,8 +157,9 @@ namespace VRGame.SoftBody
         }
 
         /// <summary>
-        /// Synchronizes the visual plug instance to the active GPZ plug transform and partner anatomy.
-        /// Public so deterministic EditMode diagnostics and batch preview rendering match PlayMode 1:1.
+        /// Synchronizes the visual plug instance to the active partner pelvis (fixed base + L/R bulges)
+        /// and bends ONLY the shaft chain along the live GPZ plug direction.
+        /// Public so deterministic EditMode diagnostics match PlayMode 1:1.
         /// </summary>
         public void StepPlugVisualSync()
         {
@@ -144,6 +173,7 @@ namespace VRGame.SoftBody
                 if (_plugRootGo != null && _plugRootGo.activeSelf)
                     _plugRootGo.SetActive(false);
                 LastActiveControllerName = string.Empty;
+                IsUsingPelvisLockedBase = false;
                 return;
             }
 
@@ -165,49 +195,208 @@ namespace VRGame.SoftBody
             bool isNipple = _gpz.activeSocketMode == CleavageSocketMode.NippleRight ||
                             _gpz.activeSocketMode == CleavageSocketMode.NippleLeft;
             float targetLen = Mathf.Max(0.06f, isNipple ? _gpz.nipplePlugLengthMeters : _gpz.plugLengthMeters);
+            LastTargetTipWorld = plugBaseW + plugAxisW * targetLen;
 
-            GameObject activePartner = ResolveActivePartnerAndMode(out string ctrlName, out float modeEmbedOverride);
+            GameObject activePartner = ResolveActivePartnerAndMode(out string ctrlName);
             LastActiveControllerName = ctrlName;
 
-            Vector3 dorsalUpW = ComputeAnatomicalDorsalUp(activePartner, plugTf, plugAxisW);
+            if (lockBaseAndBulgesToPartnerPelvis &&
+                _shaftBone1 != null && _shaftBone2 != null && _shaftBone3 != null && _shaftBone5 != null &&
+                TryGetPartnerPelvisFrame(activePartner, out Vector3 pelvisPosW, out Vector3 pelvisFwdW, out Vector3 pelvisUpW, out float partnerScale))
+            {
+                ApplyPelvisLockedFixedBaseAndBentShaft(
+                    pelvisPosW, pelvisFwdW, pelvisUpW, partnerScale, plugAxisW, targetLen);
+            }
+            else
+            {
+                ApplyFallbackRigidPlugAlignment(activePartner, plugTf, plugBaseW, plugAxisW, targetLen);
+            }
+
+            if (_lastAppliedForeskin != useForeskinVariant)
+                ApplyMeshVariantSelection();
+        }
+
+        private void ApplyPelvisLockedFixedBaseAndBentShaft(
+            Vector3 pelvisPosW,
+            Vector3 pelvisFwdW,
+            Vector3 pelvisUpW,
+            float partnerScale,
+            Vector3 targetPlugAxisW,
+            float targetLen)
+        {
+            IsUsingPelvisLockedBase = true;
+            LastPelvisForwardWorld = pelvisFwdW;
+            LastDorsalUpWorld = Vector3.ProjectOnPlane(pelvisUpW, targetPlugAxisW).sqrMagnitude > 1e-5f
+                ? Vector3.ProjectOnPlane(pelvisUpW, targetPlugAxisW).normalized
+                : pelvisUpW;
+
+            // 1. Place root (base + L/R bulges) rigidly on the partner's front pubic wall at user-approved offset
+            float pScale = Mathf.Clamp(partnerScale, 0.7f, 1.4f);
+            Vector3 anchorPosW = pelvisPosW
+                + pelvisFwdW * (pelvisAnchorForwardMeters * pScale)
+                + pelvisUpW * (pelvisAnchorUpMeters * pScale);
+            Quaternion anchorRotW = Quaternion.LookRotation(pelvisFwdW, pelvisUpW);
+
+            float lenScaleRatio = Mathf.Clamp(targetLen / 0.135f, 0.80f, 1.30f);
+            float uScale = fixedBaseScale * extraScaleMultiplier * lenScaleRatio;
+
+            _plugRootGo.transform.SetPositionAndRotation(anchorPosW, anchorRotW);
+            _plugRootGo.transform.localScale = Vector3.one * uScale;
+            _plugModelGo.transform.localPosition = Vector3.zero;
+            _plugModelGo.transform.localRotation = Quaternion.identity;
+            _plugModelGo.transform.localScale = new Vector3(radialScaleMultiplier, radialScaleMultiplier, 1f);
+
+            // 2. Reset shaft bones to exact bind pose before computing smooth distributed bend
+            _shaftBone1.localRotation = _restLocalRot1;
+            _shaftBone2.localRotation = _restLocalRot2;
+            _shaftBone3.localRotation = _restLocalRot3;
+
+            Vector3 restShaftDirW = (_shaftBone5.position - _shaftBone1.position);
+            if (restShaftDirW.sqrMagnitude < 1e-8f)
+                restShaftDirW = anchorRotW * DefaultLocalShaftDir.normalized;
+            else
+                restShaftDirW.Normalize();
+
+            // 3. Distribute shortest-arc swing across GST_HBC.001 / .002 / .003 so ONLY the shaft & tip
+            //    reorient to targetPlugAxisW while GST_HBC_root and GST_HBC_L/R remain 100% locked on pelvis!
+            float wSum = bendWeightBone1 + bendWeightBone2 + bendWeightBone3;
+            float w1 = wSum > 1e-4f ? bendWeightBone1 / wSum : 0.35f;
+            float w2 = wSum > 1e-4f ? bendWeightBone2 / wSum : 0.40f;
+            float w3 = wSum > 1e-4f ? bendWeightBone3 / wSum : 0.25f;
+
+            Quaternion totalDelta = Quaternion.FromToRotation(restShaftDirW, targetPlugAxisW);
+            LastShaftBendAngleDeg = Vector3.Angle(restShaftDirW, targetPlugAxisW);
+
+            _shaftBone1.rotation = Quaternion.Slerp(Quaternion.identity, totalDelta, w1) * _shaftBone1.rotation;
+            _shaftBone2.rotation = Quaternion.Slerp(Quaternion.identity, totalDelta, w2) * _shaftBone2.rotation;
+            _shaftBone3.rotation = Quaternion.Slerp(Quaternion.identity, totalDelta, w3) * _shaftBone3.rotation;
+
+            Vector3 liveTipDirW = (_shaftBone5.position - _shaftBone3.position).normalized;
+            LastShaftAngleErrorDeg = Vector3.Angle(liveTipDirW, targetPlugAxisW);
+            LastVisualBaseWorld = anchorPosW;
+            LastVisualTipWorld = _shaftBone5.position + liveTipDirW * (_tipForwardBeyondBone5 * uScale);
+            LastTipErrorMeters = Vector3.Distance(LastVisualTipWorld, LastTargetTipWorld);
+        }
+
+        private void ApplyFallbackRigidPlugAlignment(
+            GameObject activePartner,
+            Transform plugTf,
+            Vector3 plugBaseW,
+            Vector3 plugAxisW,
+            float targetLen)
+        {
+            IsUsingPelvisLockedBase = false;
+            if (_shaftBone1 != null) _shaftBone1.localRotation = _restLocalRot1;
+            if (_shaftBone2 != null) _shaftBone2.localRotation = _restLocalRot2;
+            if (_shaftBone3 != null) _shaftBone3.localRotation = _restLocalRot3;
+
+            Vector3 dorsalUpW = ComputeFallbackDorsalUp(activePartner, plugTf, plugAxisW);
             LastDorsalUpWorld = dorsalUpW;
+            LastPelvisForwardWorld = plugAxisW;
 
             Quaternion targetFrameRot = Quaternion.LookRotation(plugAxisW, dorsalUpW);
-            _plugRootGo.transform.SetPositionAndRotation(plugBaseW, targetFrameRot);
-            _plugRootGo.transform.localScale = Vector3.one;
-
-            float activeEmbed = modeEmbedOverride >= 0f ? modeEmbedOverride : baseEmbedMeters;
-            float totalVisualLen = (targetLen + activeEmbed) * extraScaleMultiplier;
+            float totalVisualLen = (targetLen + fallbackBaseEmbedMeters) * extraScaleMultiplier;
             float axialScale = totalVisualLen / Mathf.Max(0.05f, _rawMeshLength);
             float radScale = axialScale * radialScaleMultiplier;
 
-            // Place the calibrated child model so its base sits at local (0, 0, -activeEmbed)
-            // and its glans tip sits at exact local (0, 0, targetLen) along +Z!
-            Vector3 scaledBase = new Vector3(
-                _alignedBaseLocal.x * radScale,
-                _alignedBaseLocal.y * radScale,
-                _alignedBaseLocal.z * axialScale);
-
-            _plugModelGo.transform.localRotation = _localAlignRot;
-            _plugModelGo.transform.localScale = new Vector3(radScale, radScale, axialScale);
-            // Note: localAlignRot rotates prefab shaft onto +Z, so scaling on a parent pivot ensures
-            // non-uniform radial vs axial scale acts cleanly in canonical (+X right, +Y dorsal, +Z shaft) frame.
-            // To keep shear-free scaling when radialScaleMultiplier != 1, apply non-uniform scale on _plugRootGo
-            // and uniform 1.0 on _plugModelGo!
+            _plugRootGo.transform.SetPositionAndRotation(plugBaseW, targetFrameRot);
             _plugRootGo.transform.localScale = new Vector3(radScale, radScale, axialScale);
+            _plugModelGo.transform.localRotation = _localAlignRot;
             _plugModelGo.transform.localScale = Vector3.one;
             _plugModelGo.transform.localPosition = new Vector3(
                 -_alignedBaseLocal.x,
                 -_alignedBaseLocal.y,
-                -_alignedBaseLocal.z - (activeEmbed / Mathf.Max(1e-4f, axialScale)));
+                -_alignedBaseLocal.z - (fallbackBaseEmbedMeters / Mathf.Max(1e-4f, axialScale)));
 
-            LastVisualBaseWorld = _plugRootGo.transform.TransformPoint(new Vector3(0f, 0f, -activeEmbed / Mathf.Max(1e-4f, axialScale)));
-            LastVisualTipWorld = _plugRootGo.transform.TransformPoint(new Vector3(0f, 0f, (_rawMeshLength - activeEmbed / Mathf.Max(1e-4f, axialScale))));
-            LastTargetTipWorld = plugBaseW + plugAxisW * targetLen;
+            LastVisualBaseWorld = _plugRootGo.transform.TransformPoint(new Vector3(0f, 0f, -fallbackBaseEmbedMeters / Mathf.Max(1e-4f, axialScale)));
+            LastVisualTipWorld = _plugRootGo.transform.TransformPoint(new Vector3(0f, 0f, _rawMeshLength - fallbackBaseEmbedMeters / Mathf.Max(1e-4f, axialScale)));
             LastTipErrorMeters = Vector3.Distance(LastVisualTipWorld, LastTargetTipWorld);
+            LastShaftAngleErrorDeg = 0f;
+            LastShaftBendAngleDeg = 0f;
+        }
 
-            if (_lastAppliedForeskin != useForeskinVariant)
-                ApplyMeshVariantSelection();
+        private bool TryGetPartnerPelvisFrame(
+            GameObject partnerGo,
+            out Vector3 pelvisPosW,
+            out Vector3 pelvisFwdW,
+            out Vector3 pelvisUpW,
+            out float partnerScale)
+        {
+            pelvisPosW = Vector3.zero;
+            pelvisFwdW = Vector3.forward;
+            pelvisUpW = Vector3.up;
+            partnerScale = 1f;
+
+            if (partnerGo == null || !partnerGo.activeInHierarchy)
+                return false;
+
+            CachePartnerBonesIfNeeded(partnerGo);
+            if (_cachedPartnerHips == null)
+                return false;
+
+            pelvisPosW = _cachedPartnerHips.position;
+            Vector3 ls = partnerGo.transform.lossyScale;
+            partnerScale = (Mathf.Abs(ls.x) + Mathf.Abs(ls.y) + Mathf.Abs(ls.z)) / 3f;
+            if (partnerScale < 0.1f) partnerScale = 1f;
+
+            // Compute exact T-pose-consistent anatomical pelvis frame from the rigid pelvis bone triangle
+            // (LeftUpperLeg, RightUpperLeg, Spine) so the frame is 100% invariant to leg/spine rotations!
+            if (_cachedPartnerThighL != null && _cachedPartnerThighR != null && _cachedPartnerSpine != null)
+            {
+                Vector3 thighL = _cachedPartnerThighL.position;
+                Vector3 thighR = _cachedPartnerThighR.position;
+                Vector3 pRight = thighR - thighL;
+                if (pRight.sqrMagnitude > 1e-6f)
+                {
+                    pRight.Normalize();
+                    Vector3 thighMid = 0.5f * (thighL + thighR);
+                    Vector3 spineProj = Vector3.ProjectOnPlane(_cachedPartnerSpine.position - thighMid, pRight);
+                    if (spineProj.sqrMagnitude > 1e-6f)
+                    {
+                        // Compensate the rigid +16.08deg forward pitch of (thighMid -> spine_01) in bind T-pose
+                        pelvisUpW = (Quaternion.AngleAxis(PelvisSpinePitchCompDeg, pRight) * spineProj.normalized).normalized;
+                        // Unity left-handed: Cross(Right, Up) == Forward
+                        pelvisFwdW = Vector3.Cross(pRight, pelvisUpW).normalized;
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        private void CachePartnerBonesIfNeeded(GameObject partnerGo)
+        {
+            if (_cachedPartnerGo == partnerGo)
+                return;
+
+            _cachedPartnerGo = partnerGo;
+            _cachedPartnerHips = null;
+            _cachedPartnerSpine = null;
+            _cachedPartnerChest = null;
+            _cachedPartnerThighL = null;
+            _cachedPartnerThighR = null;
+
+            if (partnerGo == null)
+                return;
+
+            Animator pAnim = partnerGo.GetComponentInChildren<Animator>(true);
+            if (pAnim != null && pAnim.isHuman)
+            {
+                _cachedPartnerHips = pAnim.GetBoneTransform(HumanBodyBones.Hips);
+                _cachedPartnerSpine = pAnim.GetBoneTransform(HumanBodyBones.Spine);
+                _cachedPartnerChest = pAnim.GetBoneTransform(HumanBodyBones.Chest)
+                                   ?? _cachedPartnerSpine
+                                   ?? pAnim.GetBoneTransform(HumanBodyBones.Head);
+                _cachedPartnerThighL = pAnim.GetBoneTransform(HumanBodyBones.LeftUpperLeg);
+                _cachedPartnerThighR = pAnim.GetBoneTransform(HumanBodyBones.RightUpperLeg);
+            }
+
+            if (_cachedPartnerHips == null) _cachedPartnerHips = FindChildByName(partnerGo.transform, "pelvis");
+            if (_cachedPartnerSpine == null) _cachedPartnerSpine = FindChildByName(partnerGo.transform, "spine_01");
+            if (_cachedPartnerChest == null) _cachedPartnerChest = FindChildByName(partnerGo.transform, "spine_02") ?? _cachedPartnerSpine;
+            if (_cachedPartnerThighL == null) _cachedPartnerThighL = FindChildByName(partnerGo.transform, "thigh_l");
+            if (_cachedPartnerThighR == null) _cachedPartnerThighR = FindChildByName(partnerGo.transform, "thigh_r");
         }
 
         public void DestroyRuntimePlug()
@@ -220,6 +409,12 @@ namespace VRGame.SoftBody
                 _plugModelGo = null;
                 _stdMeshGo = null;
                 _foreskinMeshGo = null;
+                _shaftBone1 = null;
+                _shaftBone2 = null;
+                _shaftBone3 = null;
+                _shaftBone5 = null;
+                _bulgeBoneL2 = null;
+                _bulgeBoneR2 = null;
                 _plugSmrs = Array.Empty<SkinnedMeshRenderer>();
             }
         }
@@ -246,7 +441,6 @@ namespace VRGame.SoftBody
             _plugModelGo.transform.localRotation = Quaternion.identity;
             _plugModelGo.transform.localScale = Vector3.one;
 
-            // Strip any stray Animator or Colliders so the visual plug never interferes with physics/UI raycasts
             foreach (var col in _plugModelGo.GetComponentsInChildren<Collider>(true))
             {
                 if (Application.isPlaying) Destroy(col);
@@ -272,32 +466,42 @@ namespace VRGame.SoftBody
                     _foreskinMeshGo = smr.gameObject;
             }
 
-            ComputePrefabCalibration(_plugModelGo.transform);
+            CachePlugRigBonesAndCalibration(_plugModelGo.transform);
             ApplyMeshVariantSelection();
         }
 
-        private void ComputePrefabCalibration(Transform modelRoot)
+        private void CachePlugRigBonesAndCalibration(Transform modelRoot)
         {
-            Transform b1 = FindChildByName(modelRoot, "GST_HBC.001");
-            Transform b5 = FindChildByName(modelRoot, "GST_HBC.005");
-            Transform bL = FindChildByName(modelRoot, "GST_HBC_L.002");
-            Transform bR = FindChildByName(modelRoot, "GST_HBC_R.002");
+            _shaftBone1 = FindChildByName(modelRoot, "GST_HBC.001");
+            _shaftBone2 = FindChildByName(modelRoot, "GST_HBC.002");
+            _shaftBone3 = FindChildByName(modelRoot, "GST_HBC.003");
+            _shaftBone5 = FindChildByName(modelRoot, "GST_HBC.005");
+            _bulgeBoneL2 = FindChildByName(modelRoot, "GST_HBC_L.002");
+            _bulgeBoneR2 = FindChildByName(modelRoot, "GST_HBC_R.002");
+
+            if (_shaftBone1 != null) _restLocalRot1 = _shaftBone1.localRotation;
+            if (_shaftBone2 != null) _restLocalRot2 = _shaftBone2.localRotation;
+            if (_shaftBone3 != null) _restLocalRot3 = _shaftBone3.localRotation;
 
             Vector3 p0 = DefaultLocalShaftOrigin;
             Vector3 shaftDir = DefaultLocalShaftDir.normalized;
             Vector3 dorsalDir = DefaultLocalDorsalDir.normalized;
 
-            if (b1 != null && b5 != null)
+            if (_shaftBone1 != null && _shaftBone5 != null)
             {
-                p0 = modelRoot.InverseTransformPoint(b1.position);
-                Vector3 p5 = modelRoot.InverseTransformPoint(b5.position);
+                p0 = modelRoot.InverseTransformPoint(_shaftBone1.position);
+                Vector3 p5 = modelRoot.InverseTransformPoint(_shaftBone5.position);
                 Vector3 d = p5 - p0;
                 if (d.sqrMagnitude > 1e-6f)
-                    shaftDir = d.normalized;
-
-                if (bL != null && bR != null)
                 {
-                    Vector3 scrotMid = 0.5f * (modelRoot.InverseTransformPoint(bL.position) + modelRoot.InverseTransformPoint(bR.position));
+                    shaftDir = d.normalized;
+                    float bone1To5Len = d.magnitude;
+                    _tipForwardBeyondBone5 = Mathf.Max(0.02f, DefaultLocalMaxT - bone1To5Len);
+                }
+
+                if (_bulgeBoneL2 != null && _bulgeBoneR2 != null)
+                {
+                    Vector3 scrotMid = 0.5f * (modelRoot.InverseTransformPoint(_bulgeBoneL2.position) + modelRoot.InverseTransformPoint(_bulgeBoneR2.position));
                     Vector3 ventral = Vector3.ProjectOnPlane(scrotMid - p0, shaftDir);
                     if (ventral.sqrMagnitude > 1e-6f)
                         dorsalDir = (-ventral).normalized;
@@ -322,75 +526,51 @@ namespace VRGame.SoftBody
             }
         }
 
-        private GameObject ResolveActivePartnerAndMode(out string ctrlName, out float embedOverride)
+        private GameObject ResolveActivePartnerAndMode(out string ctrlName)
         {
             if (_seizaCtrl != null && _seizaCtrl.SeizaPartnerActive)
             {
                 ctrlName = "SeizaSupine";
-                embedOverride = lapBaseEmbedOverride;
                 return _seizaCtrl.ActivePartnerInstance;
             }
             if (_forearmCtrl != null && _forearmCtrl.ForearmLegGrabActive)
             {
                 ctrlName = "ForearmLegGrab";
-                embedOverride = forearmBaseEmbedOverride;
                 return _forearmCtrl.ActivePartnerInstance;
             }
             if (_kneel02Ctrl != null && _kneel02Ctrl.Kneel02PartnerActive)
             {
                 ctrlName = "Kneel02";
-                embedOverride = kneel02BaseEmbedOverride;
                 return _kneel02Ctrl.ActivePartnerInstance;
             }
             if (_kneelCtrl != null && _kneelCtrl.KneelPartnerActive)
             {
                 ctrlName = "KneelUpright";
-                embedOverride = kneelBaseEmbedOverride;
                 return _kneelCtrl.ActivePartnerInstance;
             }
             if (_allFoursCtrl != null && (_allFoursCtrl.allFoursActive || _allFoursCtrl.HasActiveAllFoursStates))
             {
                 ctrlName = "AllFours";
-                embedOverride = allFoursBaseEmbedOverride;
                 return _allFoursCtrl.ActivePartnerInstance;
             }
             if (_supineCtrl != null && _supineCtrl.SupineStraddleActive)
             {
                 ctrlName = "SupineStraddle";
-                embedOverride = supineBaseEmbedOverride;
                 return _supineCtrl.ActivePartnerInstance;
             }
 
             ctrlName = "ExternalPlug";
-            embedOverride = -1f;
             return null;
         }
 
-        private Vector3 ComputeAnatomicalDorsalUp(GameObject partnerGo, Transform plugTf, Vector3 plugAxisW)
+        private Vector3 ComputeFallbackDorsalUp(GameObject partnerGo, Transform plugTf, Vector3 plugAxisW)
         {
             Vector3 desiredUp = Vector3.zero;
             if (partnerGo != null)
             {
-                if (_cachedPartnerGo != partnerGo)
-                {
-                    _cachedPartnerGo = partnerGo;
-                    _cachedPartnerHips = null;
-                    _cachedPartnerChest = null;
-                    Animator pAnim = partnerGo.GetComponentInChildren<Animator>(true);
-                    if (pAnim != null && pAnim.isHuman)
-                    {
-                        _cachedPartnerHips = pAnim.GetBoneTransform(HumanBodyBones.Hips);
-                        _cachedPartnerChest = pAnim.GetBoneTransform(HumanBodyBones.Chest)
-                                           ?? pAnim.GetBoneTransform(HumanBodyBones.Spine)
-                                           ?? pAnim.GetBoneTransform(HumanBodyBones.Head);
-                    }
-                }
-
+                CachePartnerBonesIfNeeded(partnerGo);
                 if (_cachedPartnerHips != null && _cachedPartnerChest != null)
-                {
-                    Vector3 torsoVec = _cachedPartnerChest.position - _cachedPartnerHips.position;
-                    desiredUp = Vector3.ProjectOnPlane(torsoVec, plugAxisW);
-                }
+                    desiredUp = Vector3.ProjectOnPlane(_cachedPartnerChest.position - _cachedPartnerHips.position, plugAxisW);
                 if (desiredUp.sqrMagnitude < 1e-6f)
                     desiredUp = Vector3.ProjectOnPlane(partnerGo.transform.up, plugAxisW);
             }
@@ -432,7 +612,14 @@ namespace VRGame.SoftBody
         public void EditorBindPrefab(GameObject prefabAsset, float embedMeters = 0.015f)
         {
             plugVisualPrefab = prefabAsset;
-            baseEmbedMeters = embedMeters;
+            fallbackBaseEmbedMeters = embedMeters;
+            lockBaseAndBulgesToPartnerPelvis = true;
+            pelvisAnchorForwardMeters = 0.086f;
+            pelvisAnchorUpMeters = -0.012f;
+            fixedBaseScale = 1.04f;
+            bendWeightBone1 = 0.35f;
+            bendWeightBone2 = 0.40f;
+            bendWeightBone3 = 0.25f;
             showPlugVisual = true;
         }
 #endif

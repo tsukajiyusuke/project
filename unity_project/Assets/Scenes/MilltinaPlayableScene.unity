@@ -5563,15 +5563,16 @@ MonoBehaviour:
   plugVisualPrefab: {fileID: 4431742088352687461, guid: 6e52c9ef90041484fb3df3a7fa54640b, type: 3}
   showPlugVisual: 1
   useForeskinVariant: 0
-  baseEmbedMeters: 0.015
-  extraScaleMultiplier: 1
+  lockBaseAndBulgesToPartnerPelvis: 1
+  pelvisAnchorForwardMeters: 0.086
+  pelvisAnchorUpMeters: -0.012
+  fixedBaseScale: 1.04
+  bendWeightBone1: 0.35
+  bendWeightBone2: 0.4
+  bendWeightBone3: 0.25
   radialScaleMultiplier: 1
-  kneelBaseEmbedOverride: -1
-  kneel02BaseEmbedOverride: -1
-  lapBaseEmbedOverride: -1
-  forearmBaseEmbedOverride: -1
-  allFoursBaseEmbedOverride: -1
-  supineBaseEmbedOverride: -1
+  fallbackBaseEmbedMeters: 0.015
+  extraScaleMultiplier: 1
 --- !u!1 &413707709
 GameObject:
   m_ObjectHideFlags: 0
