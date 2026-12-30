@@ -21,7 +21,7 @@ namespace VRGame.UI
         {
             "normal_1", "normal_2", "normal_3", "normal_4", "normal_5", "normal_6", "normal_7", "normal_8",
             "change_1", "change_2",
-            "changed_1", "changed_3",
+            "changed_1", "changed_2",
             "continue_1", "continue_2", "continue_3",
             "outburst_1", "outburst_2", "outburst_3",
             "climax_1", "climax_2", "climax_3",
