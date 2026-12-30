@@ -203,6 +203,23 @@ namespace VRGame.UI
             BindListeners();
         }
 
+        private void OnEnable()
+        {
+            UiLocalizationManager.OnLocalizationReloaded += HandleLocalizationReloaded;
+        }
+
+        private void OnDisable()
+        {
+            UiLocalizationManager.OnLocalizationReloaded -= HandleLocalizationReloaded;
+        }
+
+        private void HandleLocalizationReloaded()
+        {
+            ConfigureSliderRanges();
+            RefreshAllVisuals();
+            RefreshMotionPickerButtons();
+        }
+
         private void OnDestroy()
         {
             if (menuController != null)
@@ -250,14 +267,17 @@ namespace VRGame.UI
                 maxBpm = menuController.Catalog.maxBpm;
             }
 
+            string bpmFmt = UiLocalizationManager.Get("auto_transition.range_bpm_format", "{0} 〜 {1} BPM");
+            string secFmt = UiLocalizationManager.Get("auto_transition.range_sec_format", "{0} 〜 {1} 秒");
+
             if (bpmRangeSlider != null)
-                bpmRangeSlider.ConfigureBounds(minBpm, maxBpm, step: 1f, scrollDelta: 5f, format: "{0} 〜 {1} BPM", minimumGap: 0f, enableMouseWheelScroll: true);
+                bpmRangeSlider.ConfigureBounds(minBpm, maxBpm, step: 1f, scrollDelta: 5f, format: bpmFmt, minimumGap: 0f, enableMouseWheelScroll: true);
 
             if (reachTimeSlider != null)
-                reachTimeSlider.ConfigureBounds(ReachTimeMinLimitSec, ReachTimeMaxLimitSec, step: 1f, scrollDelta: 0f, format: "{0} 〜 {1} 秒", minimumGap: 0f, enableMouseWheelScroll: false);
+                reachTimeSlider.ConfigureBounds(ReachTimeMinLimitSec, ReachTimeMaxLimitSec, step: 1f, scrollDelta: 0f, format: secFmt, minimumGap: 0f, enableMouseWheelScroll: false);
 
             if (transitionTimeSlider != null)
-                transitionTimeSlider.ConfigureBounds(TransitionTimeMinLimitSec, TransitionTimeMaxLimitSec, step: 1f, scrollDelta: 0f, format: "{0} 〜 {1} 秒", minimumGap: 0f, enableMouseWheelScroll: false);
+                transitionTimeSlider.ConfigureBounds(TransitionTimeMinLimitSec, TransitionTimeMaxLimitSec, step: 1f, scrollDelta: 0f, format: secFmt, minimumGap: 0f, enableMouseWheelScroll: false);
         }
 
         private void EnsureScenePlaylistsInitialized()
@@ -862,10 +882,10 @@ namespace VRGame.UI
             string sceneName = GetActiveSceneDisplayName();
             if (sceneBadgeText != null)
             {
-                sceneBadgeText.text = sceneName;
+                UiLocalizationManager.ApplyText(sceneBadgeText, sceneName);
                 if (sceneBadgeRect != null)
                 {
-                    float prefW = Mathf.Max(58f, sceneName.Length * 18f + 26f);
+                    float prefW = Mathf.Clamp(sceneName.Length * 18f + 26f, 58f, 150f);
                     sceneBadgeRect.sizeDelta = new Vector2(prefW, sceneBadgeRect.sizeDelta.y);
                 }
             }
@@ -875,7 +895,10 @@ namespace VRGame.UI
 
             if (autoToggleLabel != null)
             {
-                autoToggleLabel.text = autoTransitionEnabled ? "自動遷移 ON" : "自動遷移 OFF";
+                string toggleStr = autoTransitionEnabled
+                    ? UiLocalizationManager.Get("auto_transition.auto_on", "自動遷移 ON")
+                    : UiLocalizationManager.Get("auto_transition.auto_off", "自動遷移 OFF");
+                UiLocalizationManager.ApplyText(autoToggleLabel, toggleStr);
                 autoToggleLabel.color = autoTransitionEnabled ? ColInactiveText : ColSubtleText;
             }
 
@@ -917,7 +940,7 @@ namespace VRGame.UI
                     string motionName = GetMotionDisplayName(st.items[i].motionSlotIndex);
                     if (chip.label != null)
                     {
-                        chip.label.text = $"{i + 1}. {motionName}";
+                        UiLocalizationManager.ApplyText(chip.label, UiLocalizationManager.Format("auto_transition.playlist_item_format", "{0}. {1}", i + 1, motionName));
                         chip.label.color = isSel ? ColActiveText : ColInactiveText;
                     }
                     if (chip.removeLabel != null)
@@ -966,7 +989,7 @@ namespace VRGame.UI
             if (!hasItems)
             {
                 if (selectedSettingHeaderText != null)
-                    selectedSettingHeaderText.text = "選択中の設定 (なし)";
+                    UiLocalizationManager.ApplyKey(selectedSettingHeaderText, "auto_transition.selected_none", "選択中の設定 (なし)");
                 return;
             }
 
@@ -977,9 +1000,10 @@ namespace VRGame.UI
 
             if (selectedSettingHeaderText != null)
             {
-                selectedSettingHeaderText.text = autoTransitionEnabled
-                    ? $"選択中の設定 ({selIdx + 1}. {motionName})  ロック中"
-                    : $"選択中の設定 ({selIdx + 1}. {motionName})";
+                string hdrStr = autoTransitionEnabled
+                    ? UiLocalizationManager.Format("auto_transition.selected_locked_format", "選択中の設定 ({0}. {1})  ロック中", selIdx + 1, motionName)
+                    : UiLocalizationManager.Format("auto_transition.selected_format", "選択中の設定 ({0}. {1})", selIdx + 1, motionName);
+                UiLocalizationManager.ApplyText(selectedSettingHeaderText, hdrStr);
             }
 
             _suppressSliderCallbacks = true;
@@ -1025,7 +1049,7 @@ namespace VRGame.UI
         {
             string sceneName = GetActiveSceneDisplayName();
             if (pickerTitleText != null)
-                pickerTitleText.text = $"モーションを追加 ({sceneName})";
+                UiLocalizationManager.ApplyText(pickerTitleText, UiLocalizationManager.Format("auto_transition.picker_title_format", "モーションを追加 ({0})", sceneName));
 
             int motionCount = GetActiveSceneMotionCount();
             if (pickerMotionButtons == null)
@@ -1038,7 +1062,7 @@ namespace VRGame.UI
                 if (btnRef.root != null)
                     btnRef.root.SetActive(visible);
                 if (visible && btnRef.label != null)
-                    btnRef.label.text = GetMotionDisplayName(i);
+                    UiLocalizationManager.ApplyText(btnRef.label, GetMotionDisplayName(i));
             }
         }
 
@@ -1095,26 +1119,18 @@ namespace VRGame.UI
 
         private string GetActiveSceneDisplayName()
         {
-            SettingsUiSceneCatalog catalog = menuController != null ? menuController.Catalog : null;
-            if (catalog == null || catalog.scenes == null || catalog.scenes.Length == 0)
-                return "膝上";
+            if (menuController != null)
+                return menuController.GetLocalizedSceneDisplayName(menuController.ActiveSceneIndex);
 
-            int sceneIdx = Mathf.Clamp(menuController != null ? menuController.ActiveSceneIndex : 2, 0, catalog.scenes.Length - 1);
-            SettingsUiSceneCatalog.SceneEntry sc = catalog.scenes[sceneIdx];
-            return sc != null && !string.IsNullOrEmpty(sc.displayName) ? sc.displayName : $"シーン {sceneIdx + 1}";
+            return UiLocalizationManager.Get("scene_motion.scenes.Scene_Lap", "膝上");
         }
 
         private string GetMotionDisplayName(int motionSlotIndex)
         {
-            SettingsUiSceneCatalog catalog = menuController != null ? menuController.Catalog : null;
-            if (catalog != null && catalog.scenes != null && catalog.scenes.Length > 0)
-            {
-                int sceneIdx = Mathf.Clamp(menuController != null ? menuController.ActiveSceneIndex : 2, 0, catalog.scenes.Length - 1);
-                SettingsUiSceneCatalog.SceneEntry sc = catalog.scenes[sceneIdx];
-                if (sc != null && sc.motions != null && motionSlotIndex >= 0 && motionSlotIndex < sc.motions.Length)
-                    return sc.motions[motionSlotIndex].displayName;
-            }
-            return $"モーション {motionSlotIndex + 1}";
+            if (menuController != null)
+                return menuController.GetLocalizedMotionDisplayName(menuController.ActiveSceneIndex, motionSlotIndex);
+
+            return UiLocalizationManager.Format("scene_motion.motion_format", "モーション {0}", motionSlotIndex + 1);
         }
 
         private void BindListeners()

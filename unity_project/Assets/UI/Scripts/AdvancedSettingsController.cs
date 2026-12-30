@@ -310,9 +310,30 @@ namespace VRGame.UI
 
         private void OnEnable()
         {
+            UiLocalizationManager.OnLocalizationReloaded += HandleLocalizationReloaded;
             // Whenever Tab 3 becomes active (or menu opens), reset scroll to top so upper half is shown cleanly
             if (pageScrollRect != null && !_initialized)
                 pageScrollRect.verticalNormalizedPosition = 1f;
+        }
+
+        private void OnDisable()
+        {
+            UiLocalizationManager.OnLocalizationReloaded -= HandleLocalizationReloaded;
+        }
+
+        private void HandleLocalizationReloaded()
+        {
+            if (voiceIntervalSlider != null)
+                voiceIntervalSlider.SetValueFormat(UiLocalizationManager.Get("advanced.voice_interval.range_sec_format", "{0} 〜 {1} 秒"));
+            RefreshAllVisuals();
+            if (overwriteModalRoot != null && overwriteModalRoot.activeSelf && _pendingOverwriteSlotIndex >= 0)
+            {
+                string ts = GetSlotSavedTimestampSingleLine(_pendingOverwriteSlotIndex);
+                if (overwritePromptText != null)
+                    UiLocalizationManager.ApplyText(overwritePromptText, UiLocalizationManager.Format("advanced.save.overwrite_prompt_format", "スロット {0} のデータを上書きしますか？", _pendingOverwriteSlotIndex + 1));
+                if (overwriteTimestampText != null)
+                    UiLocalizationManager.ApplyText(overwriteTimestampText, UiLocalizationManager.Format("advanced.save.overwrite_timestamp_format", "保存日時: {0}", ts));
+            }
         }
 
         private void OnDestroy()
@@ -331,7 +352,7 @@ namespace VRGame.UI
             _globalSettings = new GlobalSettingsRecord();
             LoadSaveFileFromDisk();
             if (voiceIntervalSlider != null)
-                voiceIntervalSlider.ConfigureBounds(VoiceIntervalMinLimitSec, VoiceIntervalMaxLimitSec, step: 1f, scrollDelta: 0f, format: "{0} 〜 {1} 秒", minimumGap: 0f, enableMouseWheelScroll: false);
+                voiceIntervalSlider.ConfigureBounds(VoiceIntervalMinLimitSec, VoiceIntervalMaxLimitSec, step: 1f, scrollDelta: 0f, format: UiLocalizationManager.Get("advanced.voice_interval.range_sec_format", "{0} 〜 {1} 秒"), minimumGap: 0f, enableMouseWheelScroll: false);
             BindListeners();
             BindAppearanceEventsIfPossible();
 
@@ -426,9 +447,9 @@ namespace VRGame.UI
         {
             _pendingOverwriteSlotIndex = slotIndex;
             if (overwritePromptText != null)
-                overwritePromptText.text = $"スロット {slotIndex + 1} のデータを上書きしますか？";
+                UiLocalizationManager.ApplyText(overwritePromptText, UiLocalizationManager.Format("advanced.save.overwrite_prompt_format", "スロット {0} のデータを上書きしますか？", slotIndex + 1));
             if (overwriteTimestampText != null)
-                overwriteTimestampText.text = $"保存日時: {existingTimestamp}";
+                UiLocalizationManager.ApplyText(overwriteTimestampText, UiLocalizationManager.Format("advanced.save.overwrite_timestamp_format", "保存日時: {0}", existingTimestamp));
             if (overwriteModalRoot != null)
                 overwriteModalRoot.SetActive(true);
         }
@@ -1383,12 +1404,13 @@ namespace VRGame.UI
                     if (s.border != null) s.border.color = selected ? ColActiveBorder : ColInactiveBorder;
                     if (s.titleLabel != null)
                     {
-                        s.titleLabel.text = $"スロット {i + 1}";
+                        UiLocalizationManager.ApplyText(s.titleLabel, UiLocalizationManager.Format("advanced.save.slot_title_format", "スロット {0}", i + 1));
                         s.titleLabel.color = selected ? Color.white : (hasData ? ColInactiveText : new Color(0.84f, 0.84f, 0.88f, 1f));
                     }
                     if (s.timestampLabel != null)
                     {
-                        s.timestampLabel.text = hasData ? rec.savedAtTwoLine : "空きデータ";
+                        string emptyLbl = UiLocalizationManager.Get("advanced.save.empty", "空きデータ");
+                        UiLocalizationManager.ApplyText(s.timestampLabel, hasData ? rec.savedAtTwoLine : emptyLbl);
                         s.timestampLabel.color = hasData ? ColSubtleText : new Color(0.62f, 0.62f, 0.66f, 1f);
                     }
                 }
@@ -1407,7 +1429,10 @@ namespace VRGame.UI
         {
             if (eyeGazeSwitch.stateLabel != null)
             {
-                eyeGazeSwitch.stateLabel.text = EyeGazeEnabled ? "ON" : "OFF";
+                string stateStr = EyeGazeEnabled
+                    ? UiLocalizationManager.Get("advanced.common.on", "ON")
+                    : UiLocalizationManager.Get("advanced.common.off", "OFF");
+                UiLocalizationManager.ApplyText(eyeGazeSwitch.stateLabel, stateStr);
                 eyeGazeSwitch.stateLabel.color = EyeGazeEnabled ? Color.white : ColSubtleText;
             }
             if (eyeGazeSwitch.trackBackground != null)
@@ -1430,7 +1455,11 @@ namespace VRGame.UI
             if (brightnessButtons == null) return;
             int activeIdx = Mathf.Clamp(BrightnessLevel - 1, 0, BrightnessStageCount - 1);
             for (int i = 0; i < brightnessButtons.Length; i++)
+            {
+                if (brightnessButtons[i].label != null)
+                    UiLocalizationManager.ApplyKey(brightnessButtons[i].label, $"advanced.brightness.lv{i + 1}", (i + 1).ToString(CultureInfo.InvariantCulture));
                 ApplyStageButtonVisual(brightnessButtons[i], i == activeIdx);
+            }
         }
 
         private void RefreshVolumeRowVisual(VolumeRowRefs row, int percent)
@@ -1466,9 +1495,15 @@ namespace VRGame.UI
         private void RefreshQualityVisuals()
         {
             if (qualityButtons == null) return;
+            string[] qualityKeys = { "advanced.quality.low", "advanced.quality.medium", "advanced.quality.high", "advanced.quality.very_high" };
+            string[] qualityDefaults = { "低", "中", "高", "最高" };
             int activeIdx = Mathf.Clamp(ShaderQualityIndex, 0, QualityStageCount - 1);
             for (int i = 0; i < qualityButtons.Length; i++)
+            {
+                if (qualityButtons[i].label != null && i < qualityKeys.Length)
+                    UiLocalizationManager.ApplyKey(qualityButtons[i].label, qualityKeys[i], qualityDefaults[i]);
                 ApplyStageButtonVisual(qualityButtons[i], i == activeIdx);
+            }
         }
 
         private void RefreshDeviceVisuals()
@@ -1477,13 +1512,23 @@ namespace VRGame.UI
             ApplyStageButtonVisual(deviceRunButton, IsDeviceRunning);
 
             if (deviceRunButton.label != null)
-                deviceRunButton.label.text = IsDeviceRunning ? "動作停止" : "動作開始";
+            {
+                string runStr = IsDeviceRunning
+                    ? UiLocalizationManager.Get("advanced.device.run_stop", "動作停止")
+                    : UiLocalizationManager.Get("advanced.device.run_start", "動作開始");
+                UiLocalizationManager.ApplyText(deviceRunButton.label, runStr);
+            }
 
             if (deviceStatusDot != null)
                 deviceStatusDot.color = IsDeviceConnected ? ColStatusConnected : ColStatusDisconnected;
             if (deviceStatusValueLabel != null)
             {
-                deviceStatusValueLabel.text = IsDeviceConnected ? (IsDeviceRunning ? "動作中" : "接続中") : "未接続";
+                string statusStr = IsDeviceConnected
+                    ? (IsDeviceRunning
+                        ? UiLocalizationManager.Get("advanced.device.status_running", "動作中")
+                        : UiLocalizationManager.Get("advanced.device.status_connected", "接続中"))
+                    : UiLocalizationManager.Get("advanced.device.status_disconnected", "未接続");
+                UiLocalizationManager.ApplyText(deviceStatusValueLabel, statusStr);
                 deviceStatusValueLabel.color = IsDeviceConnected ? Color.white : ColSubtleText;
             }
 
@@ -1491,7 +1536,7 @@ namespace VRGame.UI
                 ? $"+{DeviceDelayMs} ms"
                 : $"{DeviceDelayMs} ms";
             if (deviceDelayReadoutLabel != null)
-                deviceDelayReadoutLabel.text = $"現在のディレイ : {signedMs}";
+                UiLocalizationManager.ApplyText(deviceDelayReadoutLabel, UiLocalizationManager.Format("advanced.device.delay_readout_format", "現在のディレイ : {0}", signedMs));
 
             if (deviceDelaySlider != null)
                 deviceDelaySlider.SetValueWithoutNotify(DeviceDelayMs);

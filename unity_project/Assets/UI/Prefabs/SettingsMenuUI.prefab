@@ -1336,6 +1336,7 @@ GameObject:
   - component: {fileID: 8263943764968362593}
   - component: {fileID: 5230327908841827045}
   - component: {fileID: 7346090994003459}
+  - component: {fileID: 2282456670334142416}
   m_Layer: 0
   m_Name: Label
   m_TagString: Untagged
@@ -1393,7 +1394,7 @@ MonoBehaviour:
   m_text: "\u30B7\u30FC\u30F3\u30FB\u30E2\u30FC\u30B7\u30E7\u30F3"
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 4d3fa1eb93625244b8592f3f38f98c61, type: 2}
-  m_sharedMaterial: {fileID: -2056231270629232279, guid: 4d3fa1eb93625244b8592f3f38f98c61, type: 2}
+  m_sharedMaterial: {fileID: 8829086759525646425, guid: 4d3fa1eb93625244b8592f3f38f98c61, type: 2}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []
@@ -1462,6 +1463,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &2282456670334142416
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 136354486649399434}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: menu.tabs.scene_motion
+  allowAutoFit: 1
 --- !u!1 &137669981645439278
 GameObject:
   m_ObjectHideFlags: 0
@@ -1670,6 +1685,7 @@ GameObject:
   - component: {fileID: 7214305775112161086}
   - component: {fileID: 3580643467041434356}
   - component: {fileID: 3908072568004478789}
+  - component: {fileID: 5698024039124904376}
   m_Layer: 0
   m_Name: Label
   m_TagString: Untagged
@@ -1796,6 +1812,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &5698024039124904376
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 185251851431313166}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: advanced.save.overwrite_cancel
+  allowAutoFit: 1
 --- !u!1 &188493098702000960
 GameObject:
   m_ObjectHideFlags: 0
@@ -2944,6 +2974,7 @@ GameObject:
   - component: {fileID: 4227804746237130200}
   - component: {fileID: 6437836703412894844}
   - component: {fileID: 4603350528792625851}
+  - component: {fileID: 7684633477562563190}
   m_Layer: 0
   m_Name: HeaderTitle
   m_TagString: Untagged
@@ -3070,6 +3101,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &7684633477562563190
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 320410853966625387}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: advanced.quality.header
+  allowAutoFit: 1
 --- !u!1 &326527676955542002
 GameObject:
   m_ObjectHideFlags: 0
@@ -7149,6 +7194,7 @@ GameObject:
   - component: {fileID: 8666358138566825103}
   - component: {fileID: 6537897092348329813}
   - component: {fileID: 8599806126652434259}
+  - component: {fileID: 8111286756692764248}
   m_Layer: 0
   m_Name: Title
   m_TagString: Untagged
@@ -7275,6 +7321,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &8111286756692764248
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 962596614437177097}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: character.outfit_header
+  allowAutoFit: 1
 --- !u!1 &968624543186514548
 GameObject:
   m_ObjectHideFlags: 0
@@ -7286,6 +7346,7 @@ GameObject:
   - component: {fileID: 338383468015247734}
   - component: {fileID: 3236773864270810005}
   - component: {fileID: 4317120552040712734}
+  - component: {fileID: 3199707227964939223}
   m_Layer: 0
   m_Name: PartsLabel
   m_TagString: Untagged
@@ -7412,6 +7473,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &3199707227964939223
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 968624543186514548}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: character.outfit_parts_label
+  allowAutoFit: 1
 --- !u!1 &990063988568128856
 GameObject:
   m_ObjectHideFlags: 0
@@ -8024,6 +8099,7 @@ GameObject:
   - component: {fileID: 6961359528292368555}
   - component: {fileID: 2390223748985434587}
   - component: {fileID: 5683797061829641919}
+  - component: {fileID: 8143020118535995725}
   m_Layer: 0
   m_Name: Title
   m_TagString: Untagged
@@ -8150,6 +8226,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &8143020118535995725
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1044905869899051466}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: auto_transition.reach_time
+  allowAutoFit: 1
 --- !u!1 &1052007718255542775
 GameObject:
   m_ObjectHideFlags: 0
@@ -9967,6 +10057,7 @@ GameObject:
   - component: {fileID: 5554864652409883123}
   - component: {fileID: 4900519699254357004}
   - component: {fileID: 3102567795719847995}
+  - component: {fileID: 3727353241776968183}
   m_Layer: 0
   m_Name: Title
   m_TagString: Untagged
@@ -10093,6 +10184,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &3727353241776968183
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1330553672490152677}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: auto_transition.speed_range
+  allowAutoFit: 1
 --- !u!1 &1336884553463598740
 GameObject:
   m_ObjectHideFlags: 0
@@ -10881,6 +10986,7 @@ GameObject:
   - component: {fileID: 6661829665793908658}
   - component: {fileID: 4544101571580669691}
   - component: {fileID: 9041273441986395608}
+  - component: {fileID: 6320196931835938090}
   m_Layer: 0
   m_Name: Label
   m_TagString: Untagged
@@ -10938,7 +11044,7 @@ MonoBehaviour:
   m_text: "\u30B2\u30FC\u30E0\u7D42\u4E86"
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 4d3fa1eb93625244b8592f3f38f98c61, type: 2}
-  m_sharedMaterial: {fileID: -2056231270629232279, guid: 4d3fa1eb93625244b8592f3f38f98c61, type: 2}
+  m_sharedMaterial: {fileID: 8829086759525646425, guid: 4d3fa1eb93625244b8592f3f38f98c61, type: 2}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []
@@ -11007,6 +11113,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &6320196931835938090
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1399068501510411483}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: menu.quit.button
+  allowAutoFit: 1
 --- !u!1 &1401961558394167599
 GameObject:
   m_ObjectHideFlags: 0
@@ -12536,6 +12656,7 @@ GameObject:
   - component: {fileID: 2482786669162035251}
   - component: {fileID: 1413138177680961371}
   - component: {fileID: 8957148792127912708}
+  - component: {fileID: 5611087209136746532}
   m_Layer: 0
   m_Name: Label
   m_TagString: Untagged
@@ -12662,6 +12783,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &5611087209136746532
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1636829614237636432}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: advanced.volume.se
+  allowAutoFit: 1
 --- !u!1 &1641389754830632020
 GameObject:
   m_ObjectHideFlags: 0
@@ -12887,6 +13022,7 @@ GameObject:
   - component: {fileID: 3169884829921963151}
   - component: {fileID: 8960775795893402265}
   - component: {fileID: 8364472796779644968}
+  - component: {fileID: 1005700676267040107}
   m_Layer: 0
   m_Name: Label
   m_TagString: Untagged
@@ -13013,6 +13149,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &1005700676267040107
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1690326134316795464}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: auto_transition.shuffle
+  allowAutoFit: 1
 --- !u!1 &1712011516256963828
 GameObject:
   m_ObjectHideFlags: 0
@@ -13024,6 +13174,7 @@ GameObject:
   - component: {fileID: 4881876099554563170}
   - component: {fileID: 8820198273850828877}
   - component: {fileID: 9017583505752291305}
+  - component: {fileID: 2548617517849373978}
   m_Layer: 0
   m_Name: Title
   m_TagString: Untagged
@@ -13150,6 +13301,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &2548617517849373978
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1712011516256963828}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: advanced.voice_interval.header
+  allowAutoFit: 1
 --- !u!1 &1715564808914782654
 GameObject:
   m_ObjectHideFlags: 0
@@ -13719,7 +13884,7 @@ MonoBehaviour:
   m_text: BPM
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
-  m_sharedMaterial: {fileID: 7675871169381559092, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
+  m_sharedMaterial: {fileID: 3995758705015042918, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []
@@ -14428,6 +14593,7 @@ GameObject:
   - component: {fileID: 7821529840686025986}
   - component: {fileID: 2681440297040923095}
   - component: {fileID: 8507100594149934196}
+  - component: {fileID: 603438846015451970}
   m_Layer: 0
   m_Name: HeaderTitle
   m_TagString: Untagged
@@ -14554,6 +14720,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &603438846015451970
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1833756549585799359}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: advanced.volume.header
+  allowAutoFit: 1
 --- !u!1 &1876193897212341863
 GameObject:
   m_ObjectHideFlags: 0
@@ -15715,7 +15895,7 @@ MonoBehaviour:
   m_text: 120
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
-  m_sharedMaterial: {fileID: 7675871169381559092, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
+  m_sharedMaterial: {fileID: 3995758705015042918, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []
@@ -17507,6 +17687,7 @@ GameObject:
   - component: {fileID: 1357947968374083281}
   - component: {fileID: 6377915244330042058}
   - component: {fileID: 5831325020526156799}
+  - component: {fileID: 7978679070203105959}
   m_Layer: 0
   m_Name: ModalTitle
   m_TagString: Untagged
@@ -17633,6 +17814,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &7978679070203105959
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2294650319120068072}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: advanced.save.overwrite_title
+  allowAutoFit: 1
 --- !u!1 &2301488185565738517
 GameObject:
   m_ObjectHideFlags: 0
@@ -18527,7 +18722,7 @@ MonoBehaviour:
   m_text: "\u30E2\u30FC\u30B7\u30E7\u30F3 5"
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
-  m_sharedMaterial: {fileID: 7675871169381559092, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
+  m_sharedMaterial: {fileID: 3995758705015042918, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []
@@ -20075,6 +20270,7 @@ GameObject:
   - component: {fileID: 3533447075284162591}
   - component: {fileID: 3708707381720838153}
   - component: {fileID: 3764737658819271180}
+  - component: {fileID: 3869376941896640080}
   m_Layer: 0
   m_Name: Label
   m_TagString: Untagged
@@ -20201,6 +20397,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &3869376941896640080
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2641827817612499603}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: advanced.reset_button
+  allowAutoFit: 1
 --- !u!1 &2674267860455799750
 GameObject:
   m_ObjectHideFlags: 0
@@ -21808,6 +22018,7 @@ GameObject:
   - component: {fileID: 1657893793578423800}
   - component: {fileID: 3149335465050105683}
   - component: {fileID: 8066009789304922105}
+  - component: {fileID: 3141387036880578058}
   m_Layer: 0
   m_Name: Label
   m_TagString: Untagged
@@ -21934,6 +22145,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &3141387036880578058
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2784235600108260269}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: auto_transition.picker_close
+  allowAutoFit: 1
 --- !u!1 &2785176898524523784
 GameObject:
   m_ObjectHideFlags: 0
@@ -22342,6 +22567,7 @@ GameObject:
   - component: {fileID: 6319740361843952597}
   - component: {fileID: 546775981820858219}
   - component: {fileID: 4482360592386771397}
+  - component: {fileID: 778461321413974488}
   m_Layer: 0
   m_Name: Label
   m_TagString: Untagged
@@ -22468,6 +22694,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &778461321413974488
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2810697592981158520}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: character.reset
+  allowAutoFit: 1
 --- !u!1 &2812819071381436296
 GameObject:
   m_ObjectHideFlags: 0
@@ -23069,7 +23309,7 @@ MonoBehaviour:
   m_text: "\u819D\u4E0A"
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
-  m_sharedMaterial: {fileID: 7675871169381559092, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
+  m_sharedMaterial: {fileID: 3995758705015042918, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []
@@ -23286,6 +23526,7 @@ GameObject:
   - component: {fileID: 6207503448671446397}
   - component: {fileID: 5187063787296444692}
   - component: {fileID: 4043005734131435320}
+  - component: {fileID: 21699510047117908}
   m_Layer: 0
   m_Name: ModalTitle
   m_TagString: Untagged
@@ -23412,6 +23653,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &21699510047117908
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2878369030524223739}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: menu.quit.modal_title
+  allowAutoFit: 1
 --- !u!1 &2880107083537830888
 GameObject:
   m_ObjectHideFlags: 0
@@ -24743,7 +24998,7 @@ MonoBehaviour:
   m_text: 80
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
-  m_sharedMaterial: {fileID: 7675871169381559092, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
+  m_sharedMaterial: {fileID: 3995758705015042918, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []
@@ -25904,6 +26159,7 @@ GameObject:
   - component: {fileID: 6223657672212680733}
   - component: {fileID: 6066426238617447661}
   - component: {fileID: 8099129006985665282}
+  - component: {fileID: 3266967156444311722}
   m_Layer: 0
   m_Name: Title
   m_TagString: Untagged
@@ -25961,7 +26217,7 @@ MonoBehaviour:
   m_text: "\u518D\u751F\u901F\u5EA6"
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 4d3fa1eb93625244b8592f3f38f98c61, type: 2}
-  m_sharedMaterial: {fileID: -2056231270629232279, guid: 4d3fa1eb93625244b8592f3f38f98c61, type: 2}
+  m_sharedMaterial: {fileID: 8829086759525646425, guid: 4d3fa1eb93625244b8592f3f38f98c61, type: 2}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []
@@ -26030,6 +26286,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &3266967156444311722
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3101168333664682636}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: scene_motion.speed_header
+  allowAutoFit: 1
 --- !u!1 &3108174819597542496
 GameObject:
   m_ObjectHideFlags: 0
@@ -26574,6 +26844,7 @@ GameObject:
   - component: {fileID: 2705995675420028797}
   - component: {fileID: 6011911515287042062}
   - component: {fileID: 8719908944248672806}
+  - component: {fileID: 7255440415923419444}
   m_Layer: 0
   m_Name: Label
   m_TagString: Untagged
@@ -26700,6 +26971,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &7255440415923419444
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3140604682534782124}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: menu.quit.confirm
+  allowAutoFit: 1
 --- !u!1 &3142419951638034322
 GameObject:
   m_ObjectHideFlags: 0
@@ -29087,7 +29372,7 @@ MonoBehaviour:
   m_text: "\u819D\u7ACB\u3061"
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
-  m_sharedMaterial: {fileID: 7675871169381559092, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
+  m_sharedMaterial: {fileID: 3995758705015042918, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []
@@ -31179,6 +31464,7 @@ GameObject:
   - component: {fileID: 2609372412886833252}
   - component: {fileID: 7381001475126118579}
   - component: {fileID: 6157951123553422553}
+  - component: {fileID: 78490256040616806}
   m_Layer: 0
   m_Name: StatusPrefix
   m_TagString: Untagged
@@ -31305,6 +31591,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &78490256040616806
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3785229534927486158}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: advanced.device.status_prefix
+  allowAutoFit: 1
 --- !u!1 &3819325078666935781
 GameObject:
   m_ObjectHideFlags: 0
@@ -31316,6 +31616,7 @@ GameObject:
   - component: {fileID: 4762581936405945860}
   - component: {fileID: 515135328381809678}
   - component: {fileID: 1283887869297405494}
+  - component: {fileID: 8902205380239579583}
   m_Layer: 0
   m_Name: CurveSectionTitle
   m_TagString: Untagged
@@ -31442,6 +31743,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &8902205380239579583
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3819325078666935781}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: auto_transition.speed_curve_title
+  allowAutoFit: 1
 --- !u!1 &3825652220154289898
 GameObject:
   m_ObjectHideFlags: 0
@@ -31647,7 +31962,7 @@ MonoBehaviour:
   m_text: "\u5DE6\u30B9\u30C6\u30A3\u30C3\u30AF\u62BC\u3057\u8FBC\u307F\u3067\u9589\u3058\u308B"
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
-  m_sharedMaterial: {fileID: 7675871169381559092, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
+  m_sharedMaterial: {fileID: 3995758705015042918, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []
@@ -32738,6 +33053,7 @@ GameObject:
   - component: {fileID: 7119169468429816718}
   - component: {fileID: 4469759795713970243}
   - component: {fileID: 3954647999635133078}
+  - component: {fileID: 5117228611924228636}
   m_Layer: 0
   m_Name: Title
   m_TagString: Untagged
@@ -32795,7 +33111,7 @@ MonoBehaviour:
   m_text: "\u30E2\u30FC\u30B7\u30E7\u30F3\u9078\u629E"
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 4d3fa1eb93625244b8592f3f38f98c61, type: 2}
-  m_sharedMaterial: {fileID: -2056231270629232279, guid: 4d3fa1eb93625244b8592f3f38f98c61, type: 2}
+  m_sharedMaterial: {fileID: 8829086759525646425, guid: 4d3fa1eb93625244b8592f3f38f98c61, type: 2}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []
@@ -32864,6 +33180,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &5117228611924228636
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4008928060021894365}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: scene_motion.motion_header
+  allowAutoFit: 1
 --- !u!1 &4021352660603883098
 GameObject:
   m_ObjectHideFlags: 0
@@ -33060,6 +33390,7 @@ GameObject:
   - component: {fileID: 7842993403975983400}
   - component: {fileID: 3340257231995141719}
   - component: {fileID: 1782334404860153004}
+  - component: {fileID: 2173827694614748446}
   m_Layer: 0
   m_Name: Title
   m_TagString: Untagged
@@ -33186,6 +33517,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &2173827694614748446
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4030239182760485276}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: auto_transition.transition_time
+  allowAutoFit: 1
 --- !u!1 &4038846113170857020
 GameObject:
   m_ObjectHideFlags: 0
@@ -34573,7 +34918,7 @@ MonoBehaviour:
   m_text: 40
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
-  m_sharedMaterial: {fileID: 7675871169381559092, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
+  m_sharedMaterial: {fileID: 3995758705015042918, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []
@@ -35629,6 +35974,7 @@ GameObject:
   - component: {fileID: 1898816202472765511}
   - component: {fileID: 7435786989318411467}
   - component: {fileID: 2224089061265074603}
+  - component: {fileID: 2101165002557972981}
   m_Layer: 0
   m_Name: PromptText
   m_TagString: Untagged
@@ -35755,6 +36101,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &2101165002557972981
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4321417317816131077}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: menu.quit.modal_prompt
+  allowAutoFit: 1
 --- !u!1 &4329276074328722179
 GameObject:
   m_ObjectHideFlags: 0
@@ -35916,6 +36276,7 @@ GameObject:
   - component: {fileID: 1669386971042097025}
   - component: {fileID: 7256004622989068900}
   - component: {fileID: 8711344656799585405}
+  - component: {fileID: 6361445126501766701}
   m_Layer: 0
   m_Name: HeaderTitle
   m_TagString: Untagged
@@ -36042,6 +36403,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &6361445126501766701
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4338153092251659011}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: advanced.brightness.header
+  allowAutoFit: 1
 --- !u!1 &4352603075447746166
 GameObject:
   m_ObjectHideFlags: 0
@@ -36670,7 +37045,7 @@ MonoBehaviour:
   m_text: "\u30E2\u30FC\u30B7\u30E7\u30F3 8"
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
-  m_sharedMaterial: {fileID: 7675871169381559092, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
+  m_sharedMaterial: {fileID: 3995758705015042918, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []
@@ -37468,7 +37843,7 @@ MonoBehaviour:
   m_text: "\u819D\u7ACB\u3061 B"
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
-  m_sharedMaterial: {fileID: 7675871169381559092, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
+  m_sharedMaterial: {fileID: 3995758705015042918, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []
@@ -38784,6 +39159,7 @@ GameObject:
   - component: {fileID: 8430259704662667015}
   - component: {fileID: 8187820189188725199}
   - component: {fileID: 4882218558220787073}
+  - component: {fileID: 6007000637802984050}
   m_Layer: 0
   m_Name: Label
   m_TagString: Untagged
@@ -38910,6 +39286,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &6007000637802984050
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4647919357088200138}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: advanced.save.load_button
+  allowAutoFit: 1
 --- !u!1 &4690120261841494175
 GameObject:
   m_ObjectHideFlags: 0
@@ -39547,7 +39937,7 @@ MonoBehaviour:
   m_text: "\u30E2\u30FC\u30B7\u30E7\u30F3 6"
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
-  m_sharedMaterial: {fileID: 7675871169381559092, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
+  m_sharedMaterial: {fileID: 3995758705015042918, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []
@@ -40234,6 +40624,7 @@ GameObject:
   - component: {fileID: 1968261760364614740}
   - component: {fileID: 7017435553488252477}
   - component: {fileID: 3012555108799461808}
+  - component: {fileID: 4642386674429684831}
   m_Layer: 0
   m_Name: BodyTitle
   m_TagString: Untagged
@@ -40360,6 +40751,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &4642386674429684831
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4865349026422672350}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: character.body_header
+  allowAutoFit: 1
 --- !u!1 &4868464919569951353
 GameObject:
   m_ObjectHideFlags: 0
@@ -41769,6 +42174,7 @@ GameObject:
   - component: {fileID: 5446565576359426852}
   - component: {fileID: 7800553674610307882}
   - component: {fileID: 1250481879886109872}
+  - component: {fileID: 1341933764128688692}
   m_Layer: 0
   m_Name: Label
   m_TagString: Untagged
@@ -41895,6 +42301,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &1341933764128688692
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5007503268104943766}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: auto_transition.loop
+  allowAutoFit: 1
 --- !u!1 &5016714955459083957
 GameObject:
   m_ObjectHideFlags: 0
@@ -43420,6 +43840,7 @@ GameObject:
   - component: {fileID: 345040093402087928}
   - component: {fileID: 4065130717134821825}
   - component: {fileID: 2484632558470251923}
+  - component: {fileID: 1099735037468712729}
   m_Layer: 0
   m_Name: Label
   m_TagString: Untagged
@@ -43546,6 +43967,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &1099735037468712729
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5133808309554996038}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: advanced.save.save_button
+  allowAutoFit: 1
 --- !u!1 &5145425722489894913
 GameObject:
   m_ObjectHideFlags: 0
@@ -44146,6 +44581,7 @@ GameObject:
   - component: {fileID: 1882207258867717493}
   - component: {fileID: 546803221217248838}
   - component: {fileID: 2291984070135606959}
+  - component: {fileID: 8437340518952734726}
   m_Layer: 0
   m_Name: Title
   m_TagString: Untagged
@@ -44203,7 +44639,7 @@ MonoBehaviour:
   m_text: "\u30B7\u30FC\u30F3\u9078\u629E"
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 4d3fa1eb93625244b8592f3f38f98c61, type: 2}
-  m_sharedMaterial: {fileID: -2056231270629232279, guid: 4d3fa1eb93625244b8592f3f38f98c61, type: 2}
+  m_sharedMaterial: {fileID: 8829086759525646425, guid: 4d3fa1eb93625244b8592f3f38f98c61, type: 2}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []
@@ -44272,6 +44708,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &8437340518952734726
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5209457528632639091}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: scene_motion.scene_header
+  allowAutoFit: 1
 --- !u!1 &5215897442996857873
 GameObject:
   m_ObjectHideFlags: 0
@@ -44893,6 +45343,7 @@ GameObject:
   - component: {fileID: 1303976427755453562}
   - component: {fileID: 8676267254680446200}
   - component: {fileID: 4388295745684572977}
+  - component: {fileID: 7667281749261955352}
   m_Layer: 0
   m_Name: HeaderTitle
   m_TagString: Untagged
@@ -45019,6 +45470,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &7667281749261955352
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5307847591434012467}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: advanced.device.header
+  allowAutoFit: 1
 --- !u!1 &5314866678982292428
 GameObject:
   m_ObjectHideFlags: 0
@@ -46339,6 +46804,7 @@ GameObject:
   - component: {fileID: 4414677476668591873}
   - component: {fileID: 1978793136085029815}
   - component: {fileID: 1559245330899312428}
+  - component: {fileID: 2299695892031120033}
   m_Layer: 0
   m_Name: Label
   m_TagString: Untagged
@@ -46465,6 +46931,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &2299695892031120033
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5424409718184895730}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: menu.quit.cancel
+  allowAutoFit: 1
 --- !u!1 &5428471750369693477
 GameObject:
   m_ObjectHideFlags: 0
@@ -46720,6 +47200,7 @@ GameObject:
   - component: {fileID: 4912971433047023012}
   - component: {fileID: 5178012900253726136}
   - component: {fileID: 6706374468569180151}
+  - component: {fileID: 6220285127055973528}
   m_Layer: 0
   m_Name: Label
   m_TagString: Untagged
@@ -46777,7 +47258,7 @@ MonoBehaviour:
   m_text: "\u81EA\u52D5\u9077\u79FB"
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 4d3fa1eb93625244b8592f3f38f98c61, type: 2}
-  m_sharedMaterial: {fileID: -2056231270629232279, guid: 4d3fa1eb93625244b8592f3f38f98c61, type: 2}
+  m_sharedMaterial: {fileID: 8829086759525646425, guid: 4d3fa1eb93625244b8592f3f38f98c61, type: 2}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []
@@ -46846,6 +47327,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &6220285127055973528
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5445376356278511592}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: menu.tabs.auto_transition
+  allowAutoFit: 1
 --- !u!1 &5456983672271958931
 GameObject:
   m_ObjectHideFlags: 0
@@ -46857,6 +47352,7 @@ GameObject:
   - component: {fileID: 3082230351740273724}
   - component: {fileID: 4363317976462528125}
   - component: {fileID: 8484707880800948146}
+  - component: {fileID: 8369517926341057682}
   m_Layer: 0
   m_Name: DecelerateLabel
   m_TagString: Untagged
@@ -46983,6 +47479,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &8369517926341057682
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5456983672271958931}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: auto_transition.decelerate_after_peak
+  allowAutoFit: 1
 --- !u!1 &5474863106744793844
 GameObject:
   m_ObjectHideFlags: 0
@@ -47465,6 +47975,7 @@ GameObject:
   - component: {fileID: 6839227076975231521}
   - component: {fileID: 2377073900832241764}
   - component: {fileID: 5119147812262316442}
+  - component: {fileID: 4570435579648030833}
   m_Layer: 0
   m_Name: Label
   m_TagString: Untagged
@@ -47522,7 +48033,7 @@ MonoBehaviour:
   m_text: "\u30EA\u30BB\u30C3\u30C8"
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
-  m_sharedMaterial: {fileID: 7675871169381559092, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
+  m_sharedMaterial: {fileID: 3995758705015042918, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []
@@ -47591,6 +48102,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &4570435579648030833
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5575474949858452278}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: scene_motion.reset
+  allowAutoFit: 1
 --- !u!1 &5607441775953896849
 GameObject:
   m_ObjectHideFlags: 0
@@ -48454,6 +48979,7 @@ GameObject:
   - component: {fileID: 7991121014913572473}
   - component: {fileID: 2568055298858236955}
   - component: {fileID: 8316297209860342402}
+  - component: {fileID: 558474620151368043}
   m_Layer: 0
   m_Name: PlaylistTitle
   m_TagString: Untagged
@@ -48580,6 +49106,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &558474620151368043
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5661251050896872922}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: auto_transition.playlist_title
+  allowAutoFit: 1
 --- !u!1 &5680080186790227331
 GameObject:
   m_ObjectHideFlags: 0
@@ -49183,7 +49723,7 @@ MonoBehaviour:
   m_text: 70
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 4d3fa1eb93625244b8592f3f38f98c61, type: 2}
-  m_sharedMaterial: {fileID: -2056231270629232279, guid: 4d3fa1eb93625244b8592f3f38f98c61, type: 2}
+  m_sharedMaterial: {fileID: 8829086759525646425, guid: 4d3fa1eb93625244b8592f3f38f98c61, type: 2}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []
@@ -50386,7 +50926,7 @@ MonoBehaviour:
   m_text: "\u30E2\u30FC\u30B7\u30E7\u30F3 3"
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
-  m_sharedMaterial: {fileID: 7675871169381559092, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
+  m_sharedMaterial: {fileID: 3995758705015042918, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []
@@ -51531,7 +52071,7 @@ MonoBehaviour:
   m_text: 140
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
-  m_sharedMaterial: {fileID: 7675871169381559092, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
+  m_sharedMaterial: {fileID: 3995758705015042918, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []
@@ -51611,6 +52151,7 @@ GameObject:
   - component: {fileID: 2816214672374839673}
   - component: {fileID: 1953291208946724179}
   - component: {fileID: 7102373565026115834}
+  - component: {fileID: 166905152169580281}
   m_Layer: 0
   m_Name: DelayLabel
   m_TagString: Untagged
@@ -51737,6 +52278,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &166905152169580281
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6094263170987763622}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: advanced.device.delay_label
+  allowAutoFit: 1
 --- !u!1 &6096651433098140123
 GameObject:
   m_ObjectHideFlags: 0
@@ -55741,7 +56296,7 @@ MonoBehaviour:
   m_text: 20
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
-  m_sharedMaterial: {fileID: 7675871169381559092, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
+  m_sharedMaterial: {fileID: 3995758705015042918, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []
@@ -59386,6 +59941,7 @@ GameObject:
   - component: {fileID: 9074216614890245570}
   - component: {fileID: 441229157106448228}
   - component: {fileID: 2919420385325203600}
+  - component: {fileID: 8618270175148095920}
   m_Layer: 0
   m_Name: Label
   m_TagString: Untagged
@@ -59512,6 +60068,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &8618270175148095920
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6949021804232596264}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: advanced.volume.main
+  allowAutoFit: 1
 --- !u!1 &6949529827175123976
 GameObject:
   m_ObjectHideFlags: 0
@@ -59923,6 +60493,7 @@ GameObject:
   - component: {fileID: 7319736738296687944}
   - component: {fileID: 6174301485451440651}
   - component: {fileID: 4235558904540554972}
+  - component: {fileID: 3749103840227773401}
   m_Layer: 0
   m_Name: Label
   m_TagString: Untagged
@@ -60049,6 +60620,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &3749103840227773401
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7053312645237513041}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: advanced.save.overwrite_confirm
+  allowAutoFit: 1
 --- !u!1 &7069349940074059383
 GameObject:
   m_ObjectHideFlags: 0
@@ -60117,7 +60702,7 @@ MonoBehaviour:
   m_text: "\u30E2\u30FC\u30B7\u30E7\u30F3 4"
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
-  m_sharedMaterial: {fileID: 7675871169381559092, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
+  m_sharedMaterial: {fileID: 3995758705015042918, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []
@@ -62966,7 +63551,7 @@ MonoBehaviour:
   m_text: 60
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
-  m_sharedMaterial: {fileID: 7675871169381559092, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
+  m_sharedMaterial: {fileID: 3995758705015042918, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []
@@ -64606,6 +65191,7 @@ GameObject:
   - component: {fileID: 734105467822220669}
   - component: {fileID: 483386849815539782}
   - component: {fileID: 7704345133123865081}
+  - component: {fileID: 2480244283681104897}
   m_Layer: 0
   m_Name: Label
   m_TagString: Untagged
@@ -64663,7 +65249,7 @@ MonoBehaviour:
   m_text: "\u8A73\u7D30\u8A2D\u5B9A"
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 4d3fa1eb93625244b8592f3f38f98c61, type: 2}
-  m_sharedMaterial: {fileID: -2056231270629232279, guid: 4d3fa1eb93625244b8592f3f38f98c61, type: 2}
+  m_sharedMaterial: {fileID: 8829086759525646425, guid: 4d3fa1eb93625244b8592f3f38f98c61, type: 2}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []
@@ -64732,6 +65318,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &2480244283681104897
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7480069891265380264}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: menu.tabs.advanced
+  allowAutoFit: 1
 --- !u!1 &7500964901410178180
 GameObject:
   m_ObjectHideFlags: 0
@@ -65014,7 +65614,7 @@ MonoBehaviour:
   m_text: "\u56DB\u3064\u3093\u9019\u3044"
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
-  m_sharedMaterial: {fileID: 7675871169381559092, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
+  m_sharedMaterial: {fileID: 3995758705015042918, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []
@@ -65094,6 +65694,7 @@ GameObject:
   - component: {fileID: 1943208204668330011}
   - component: {fileID: 5665780946014984228}
   - component: {fileID: 5871229746076684244}
+  - component: {fileID: 7230956812113439895}
   m_Layer: 0
   m_Name: PartsLabel
   m_TagString: Untagged
@@ -65220,6 +65821,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &7230956812113439895
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7549642829412014714}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: character.hair_parts_label
+  allowAutoFit: 1
 --- !u!1 &7559844144668582334
 GameObject:
   m_ObjectHideFlags: 0
@@ -65924,7 +66539,7 @@ MonoBehaviour:
   m_text: L
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 4d3fa1eb93625244b8592f3f38f98c61, type: 2}
-  m_sharedMaterial: {fileID: -2056231270629232279, guid: 4d3fa1eb93625244b8592f3f38f98c61, type: 2}
+  m_sharedMaterial: {fileID: 8829086759525646425, guid: 4d3fa1eb93625244b8592f3f38f98c61, type: 2}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []
@@ -66573,7 +67188,7 @@ MonoBehaviour:
   m_text: "\u30E2\u30FC\u30B7\u30E7\u30F3 2"
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
-  m_sharedMaterial: {fileID: 7675871169381559092, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
+  m_sharedMaterial: {fileID: 3995758705015042918, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []
@@ -66785,7 +67400,7 @@ MonoBehaviour:
   m_text: "\u4EF0\u5411\u3051"
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
-  m_sharedMaterial: {fileID: 7675871169381559092, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
+  m_sharedMaterial: {fileID: 3995758705015042918, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []
@@ -67101,6 +67716,7 @@ GameObject:
   - component: {fileID: 53700400605468535}
   - component: {fileID: 8244739318014682456}
   - component: {fileID: 6737322390237494003}
+  - component: {fileID: 7972599872494427775}
   m_Layer: 0
   m_Name: HeaderTitle
   m_TagString: Untagged
@@ -67227,6 +67843,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &7972599872494427775
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7816290256963722722}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: advanced.save.header
+  allowAutoFit: 1
 --- !u!1 &7830185858738006489
 GameObject:
   m_ObjectHideFlags: 0
@@ -69332,6 +69962,7 @@ GameObject:
   - component: {fileID: 6225995312875012029}
   - component: {fileID: 2318737356265855815}
   - component: {fileID: 8088953520579666300}
+  - component: {fileID: 7377335407670347482}
   m_Layer: 0
   m_Name: Label
   m_TagString: Untagged
@@ -69458,6 +70089,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &7377335407670347482
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7974576744543712608}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: advanced.volume.voice
+  allowAutoFit: 1
 --- !u!1 &8001672642697112023
 GameObject:
   m_ObjectHideFlags: 0
@@ -69848,6 +70493,7 @@ GameObject:
   - component: {fileID: 69015912933913209}
   - component: {fileID: 7985683380976251686}
   - component: {fileID: 3604269684033886637}
+  - component: {fileID: 8847108646317052262}
   m_Layer: 0
   m_Name: HeaderTitle
   m_TagString: Untagged
@@ -69974,6 +70620,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &8847108646317052262
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8056353947798721808}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: advanced.eye_gaze.header
+  allowAutoFit: 1
 --- !u!1 &8066102333960476527
 GameObject:
   m_ObjectHideFlags: 0
@@ -72867,6 +73527,7 @@ GameObject:
   - component: {fileID: 7978405819756836434}
   - component: {fileID: 401747492283578402}
   - component: {fileID: 2272142167566586246}
+  - component: {fileID: 2040711948395955968}
   m_Layer: 0
   m_Name: Title
   m_TagString: Untagged
@@ -72993,6 +73654,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &2040711948395955968
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8472690429139446867}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: character.hair_header
+  allowAutoFit: 1
 --- !u!1 &8488641266413375098
 GameObject:
   m_ObjectHideFlags: 0
@@ -75855,6 +76530,7 @@ GameObject:
   - component: {fileID: 7299910087172001909}
   - component: {fileID: 8021157727559754736}
   - component: {fileID: 1738545259372349690}
+  - component: {fileID: 3446636142032251170}
   m_Layer: 0
   m_Name: Label
   m_TagString: Untagged
@@ -75912,7 +76588,7 @@ MonoBehaviour:
   m_text: "\u30AD\u30E3\u30E9\u30AF\u30BF\u30FC"
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 4d3fa1eb93625244b8592f3f38f98c61, type: 2}
-  m_sharedMaterial: {fileID: -2056231270629232279, guid: 4d3fa1eb93625244b8592f3f38f98c61, type: 2}
+  m_sharedMaterial: {fileID: 8829086759525646425, guid: 4d3fa1eb93625244b8592f3f38f98c61, type: 2}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []
@@ -75981,6 +76657,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &3446636142032251170
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8841799817467122453}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: menu.tabs.character
+  allowAutoFit: 1
 --- !u!1 &8841913193669903362
 GameObject:
   m_ObjectHideFlags: 0
@@ -77207,7 +77897,7 @@ MonoBehaviour:
   m_text: "\u30E2\u30FC\u30B7\u30E7\u30F3 1"
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
-  m_sharedMaterial: {fileID: 7675871169381559092, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
+  m_sharedMaterial: {fileID: 3995758705015042918, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []
@@ -77863,7 +78553,7 @@ MonoBehaviour:
   m_text: 0
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
-  m_sharedMaterial: {fileID: 7675871169381559092, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
+  m_sharedMaterial: {fileID: 3995758705015042918, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []
@@ -78157,6 +78847,7 @@ GameObject:
   - component: {fileID: 4962692706469413813}
   - component: {fileID: 4191048277062523928}
   - component: {fileID: 5946200342470988283}
+  - component: {fileID: 2970236743605757549}
   m_Layer: 0
   m_Name: Label
   m_TagString: Untagged
@@ -78283,6 +78974,20 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
+--- !u!114 &2970236743605757549
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 9172681589191386451}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f5c530aea23a134c9aa52287429d5d5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.UiLocalizedText
+  localizationKey: auto_transition.add_motion
+  allowAutoFit: 1
 --- !u!1 &9182995682685807778
 GameObject:
   m_ObjectHideFlags: 0
@@ -78351,7 +79056,7 @@ MonoBehaviour:
   m_text: 100
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
-  m_sharedMaterial: {fileID: 7675871169381559092, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
+  m_sharedMaterial: {fileID: 3995758705015042918, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []
@@ -79022,7 +79727,7 @@ MonoBehaviour:
   m_text: "\u30E2\u30FC\u30B7\u30E7\u30F3 7"
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
-  m_sharedMaterial: {fileID: 7675871169381559092, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
+  m_sharedMaterial: {fileID: 3995758705015042918, guid: 4899acb2fdf436540953cd5b3bbb353b, type: 2}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []

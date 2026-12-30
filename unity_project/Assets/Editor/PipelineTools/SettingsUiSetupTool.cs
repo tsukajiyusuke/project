@@ -1578,6 +1578,9 @@ namespace VRGame.Editor.PipelineTools
                     badgeTxt,
                     hintTxt);
 
+                // Bind external JSON localization keys onto all static TMP_Text labels inside SettingsMenuUI.prefab
+                UiLocalizationSetupTool.BindStaticKeysOnSettingsMenuRoot(root, out _, out _);
+
                 // Save prefab asset
                 GameObject savedPrefab = PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
                 if (savedPrefab == null)

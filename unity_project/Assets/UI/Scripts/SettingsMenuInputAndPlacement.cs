@@ -107,11 +107,18 @@ namespace VRGame.UI
         private void OnEnable()
         {
             _toggleAction?.Enable();
+            UiLocalizationManager.OnLocalizationReloaded += HandleLocalizationReloaded;
         }
 
         private void OnDisable()
         {
             _toggleAction?.Disable();
+            UiLocalizationManager.OnLocalizationReloaded -= HandleLocalizationReloaded;
+        }
+
+        private void HandleLocalizationReloaded()
+        {
+            UpdateFooterHint(_lastKnownVrState);
         }
 
         private void OnDestroy()
@@ -572,10 +579,17 @@ namespace VRGame.UI
 
         private void UpdateFooterHint(bool vrActive)
         {
+            string badge = vrActive
+                ? UiLocalizationManager.Get("menu.footer.vr_badge", vrFooterBadge)
+                : UiLocalizationManager.Get("menu.footer.pc_badge", pcFooterBadge);
+            string hint = vrActive
+                ? UiLocalizationManager.Get("menu.footer.vr_hint", vrFooterHint)
+                : UiLocalizationManager.Get("menu.footer.pc_hint", pcFooterHint);
+
             if (footerBadgeText != null)
-                footerBadgeText.text = vrActive ? vrFooterBadge : pcFooterBadge;
+                UiLocalizationManager.ApplyText(footerBadgeText, badge);
             if (footerHintText != null)
-                footerHintText.text = vrActive ? vrFooterHint : pcFooterHint;
+                UiLocalizationManager.ApplyText(footerHintText, hint);
         }
 
 #if UNITY_EDITOR

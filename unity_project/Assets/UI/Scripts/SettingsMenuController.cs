@@ -173,12 +173,105 @@ namespace VRGame.UI
             BindListeners();
         }
 
+        private void OnEnable()
+        {
+            UiLocalizationManager.OnLocalizationReloaded += HandleLocalizationReloaded;
+        }
+
         private void Start()
         {
             if (autoBindTargetInScene && targetAnimator == null)
                 TryAutoBindCharacterTargets();
 
             InitializeState();
+        }
+
+        private void HandleLocalizationReloaded()
+        {
+            ApplyLocalizedLabels();
+        }
+
+        public void ApplyLocalizedLabels()
+        {
+            UiLocalizationManager.EnsureLoaded();
+
+            // Refresh all static UiLocalizedText components under this menu (including inactive tab pages & modals)
+            UiLocalizedText[] staticTexts = GetComponentsInChildren<UiLocalizedText>(includeInactive: true);
+            for (int i = 0; i < staticTexts.Length; i++)
+            {
+                if (staticTexts[i] != null)
+                    staticTexts[i].ApplyLocalization();
+            }
+
+            // Refresh Tab bar labels
+            string[] tabKeys =
+            {
+                "menu.tabs.scene_motion",
+                "menu.tabs.auto_transition",
+                "menu.tabs.character",
+                "menu.tabs.advanced"
+            };
+            if (tabs != null)
+            {
+                for (int i = 0; i < tabs.Length && i < tabKeys.Length; i++)
+                {
+                    if (tabs[i].label != null)
+                        UiLocalizationManager.ApplyKey(tabs[i].label, tabKeys[i], tabs[i].label.text);
+                }
+            }
+
+            RefreshSceneButtonLabels();
+            SettingsUiSceneCatalog.SceneEntry activeScene = GetActiveSceneEntry();
+            if (activeScene != null)
+                RebuildMotionButtonsForScene(activeScene);
+
+            if (bpmGauge != null)
+                bpmGauge.RefreshLocalization();
+        }
+
+        public string GetLocalizedSceneDisplayName(int sceneIndex)
+        {
+            if (catalog == null || catalog.scenes == null || sceneIndex < 0 || sceneIndex >= catalog.scenes.Length)
+                return UiLocalizationManager.Format("scene_motion.scene_fallback_format", "シーン {0}", sceneIndex + 1);
+
+            SettingsUiSceneCatalog.SceneEntry sc = catalog.scenes[sceneIndex];
+            if (sc == null)
+                return UiLocalizationManager.Format("scene_motion.scene_fallback_format", "シーン {0}", sceneIndex + 1);
+
+            string fallback = !string.IsNullOrEmpty(sc.displayName)
+                ? sc.displayName
+                : UiLocalizationManager.Format("scene_motion.scene_fallback_format", "シーン {0}", sceneIndex + 1);
+
+            if (!string.IsNullOrEmpty(sc.sceneId))
+                return UiLocalizationManager.Get($"scene_motion.scenes.{sc.sceneId}", fallback);
+
+            return fallback;
+        }
+
+        public string GetLocalizedMotionDisplayName(int sceneIndex, int motionSlotIndex)
+        {
+            if (catalog != null && catalog.scenes != null && sceneIndex >= 0 && sceneIndex < catalog.scenes.Length)
+            {
+                SettingsUiSceneCatalog.SceneEntry sc = catalog.scenes[sceneIndex];
+                if (sc != null && sc.motions != null && motionSlotIndex >= 0 && motionSlotIndex < sc.motions.Length)
+                {
+                    string perSceneKey = !string.IsNullOrEmpty(sc.sceneId)
+                        ? $"scene_motion.motions.{sc.sceneId}.{motionSlotIndex}"
+                        : string.Empty;
+                    string perSceneOverride = !string.IsNullOrEmpty(perSceneKey)
+                        ? UiLocalizationManager.Get(perSceneKey, string.Empty)
+                        : string.Empty;
+                    if (!string.IsNullOrEmpty(perSceneOverride))
+                        return perSceneOverride;
+
+                    string formatted = UiLocalizationManager.Format("scene_motion.motion_format", "モーション {0}", motionSlotIndex + 1);
+                    if (!string.IsNullOrEmpty(formatted))
+                        return formatted;
+
+                    return sc.motions[motionSlotIndex].displayName;
+                }
+            }
+            return UiLocalizationManager.Format("scene_motion.motion_format", "モーション {0}", motionSlotIndex + 1);
         }
 
         private void Update()
@@ -408,6 +501,7 @@ namespace VRGame.UI
 
         private void OnDisable()
         {
+            UiLocalizationManager.OnLocalizationReloaded -= HandleLocalizationReloaded;
             _pendingBlackoutSceneIndex = -1;
             _pendingBlackoutMotionSlot = -1;
             _isMotionTransitionHoldActive = false;
@@ -598,6 +692,8 @@ namespace VRGame.UI
                     if (targetAnimator != null)
                         advancedSettings.BindSceneCharacter(targetAnimator.gameObject);
                 }
+
+                ApplyLocalizedLabels();
             }
             finally
             {
@@ -1214,7 +1310,7 @@ namespace VRGame.UI
                 if (sceneButtons[i].root != null)
                     sceneButtons[i].root.SetActive(visible);
                 if (visible && sceneButtons[i].label != null && catalog.scenes[i] != null)
-                    sceneButtons[i].label.text = catalog.scenes[i].displayName;
+                    UiLocalizationManager.ApplyText(sceneButtons[i].label, GetLocalizedSceneDisplayName(i));
             }
         }
 
@@ -1245,6 +1341,18 @@ namespace VRGame.UI
         {
             if (motionButtons == null) return;
             int count = scene != null && scene.motions != null ? scene.motions.Length : 0;
+            int sceneIdx = ActiveSceneIndex;
+            if (catalog != null && catalog.scenes != null && scene != null)
+            {
+                for (int s = 0; s < catalog.scenes.Length; s++)
+                {
+                    if (ReferenceEquals(catalog.scenes[s], scene))
+                    {
+                        sceneIdx = s;
+                        break;
+                    }
+                }
+            }
 
             for (int i = 0; i < motionButtons.Length; i++)
             {
@@ -1253,7 +1361,7 @@ namespace VRGame.UI
                     motionButtons[i].root.SetActive(visible);
 
                 if (visible && motionButtons[i].label != null)
-                    motionButtons[i].label.text = scene.motions[i].displayName;
+                    UiLocalizationManager.ApplyText(motionButtons[i].label, GetLocalizedMotionDisplayName(sceneIdx, i));
             }
         }
 
