@@ -18,8 +18,8 @@ namespace VRGame.Editor.PipelineTools
     ///   - Binds UiLocalizedText keys onto all static TMP_Text labels inside SettingsMenuUI.prefab
     ///   - Wires VoiceSubtitleHud into MilltinaPlayableScene.unity (PC bottom-center + VR ZTest-Always overlay)
     ///   - Exports Assets/StreamingAssets/Localization/ja.json and subtitles/ja.json
-    ///   - Verifies multi-language dropdown switching, separate subtitle JSON (simple &amp; timed cues),
-    ///     fallback safety, and Quest-only external override policy.
+    ///   - Verifies multi-language dropdown switching, separate subtitle JSON (simple 1-clip = 1-string),
+    ///     global auto-save persistence &amp; save-slot isolation, section spacing, and Quest-only override policy.
     /// </summary>
     public static class UiLocalizationSetupTool
     {
@@ -336,7 +336,7 @@ namespace VRGame.Editor.PipelineTools
             sb.Append("    \"languageName\": \"日本語\",\n");
             sb.Append("    \"languageCode\": \"ja\",\n");
             sb.Append("    \"speakerName\": \"\",\n");
-            sb.Append("    \"notes\": \"各ボイスクリップIDに対応する字幕テキストを記入してください。空文字\\\"\\\"のクリップは字幕を表示しません。時間分割配列 [{\\\"start\\\":0.0,\\\"end\\\":2.5,\\\"text\\\":\\\"...\\\"}] にも対応しています。\"\n");
+            sb.Append("    \"notes\": \"各ボイスクリップIDに対応する字幕テキストを記入してください。空文字\\\"\\\"のクリップは字幕を表示しません。\"\n");
             sb.Append("  },\n");
             sb.Append("  \"subtitles\": {\n");
             string[] clipIds = VoiceSubtitleManager.CanonicalVoiceClipIds;
@@ -490,6 +490,20 @@ namespace VRGame.Editor.PipelineTools
                 menuCtrl.InitializeState();
                 advCtrl.SetCustomSaveFilePathForTesting(tmpSavePath);
 
+                // Verify DeviceSection <-> LanguageSection vertical spacing (>= 24 px for clean visual separation)
+                if (advCtrl.DeviceSectionRect != null && advCtrl.LanguageSectionRect != null)
+                {
+                    float devBottomY = advCtrl.DeviceSectionRect.anchoredPosition.y - advCtrl.DeviceSectionRect.sizeDelta.y;
+                    float langTopY = advCtrl.LanguageSectionRect.anchoredPosition.y;
+                    float sectionGapPx = devBottomY - langTopY;
+                    if (sectionGapPx < 24f)
+                        errors.Add($"DeviceSection <-> LanguageSection vertical gap too small: {sectionGapPx:F1}px (expected >= 24px)");
+                }
+                else
+                {
+                    errors.Add("Missing DeviceSectionRect or LanguageSectionRect on AdvancedSettingsController");
+                }
+
                 // 3. Prepare isolated temp Localization folder with BOTH ja.json + en.json AND subtitles/ja.json + subtitles/en.json
                 Directory.CreateDirectory(tmpSubDir);
                 File.Copy(Path.GetFullPath(Path.Combine(Application.dataPath, "..", DefaultJsonAssetPath)), Path.Combine(tmpLocDir, "ja.json"), overwrite: true);
@@ -500,7 +514,7 @@ namespace VRGame.Editor.PipelineTools
                     "{\n" +
                     "  \"meta\": { \"languageName\": \"日本語\", \"languageCode\": \"ja\", \"speakerName\": \"\" },\n" +
                     "  \"subtitles\": {\n" +
-                    "    \"normal_1\": [ { \"start\": 0.0, \"end\": 2.0, \"text\": \"日本語前半テスト\" }, { \"start\": 2.0, \"end\": 6.0, \"text\": \"日本語後半テスト\" } ],\n" +
+                    "    \"normal_1\": \"日本語ノーマル字幕テスト\",\n" +
                     "    \"change_1\": \"日本語チェンジ字幕\",\n" +
                     "    \"idling_1\": \"\"\n" +
                     "  }\n" +
@@ -510,7 +524,7 @@ namespace VRGame.Editor.PipelineTools
                     "{\n" +
                     "  \"meta\": { \"languageName\": \"English\", \"languageCode\": \"en\", \"speakerName\": \"Milltina\" },\n" +
                     "  \"subtitles\": {\n" +
-                    "    \"normal_1\": [ { \"start\": 0.0, \"end\": 2.0, \"text\": \"English Part 1\" }, { \"start\": 2.0, \"end\": 6.0, \"text\": \"English Part 2\" } ],\n" +
+                    "    \"normal_1\": \"English Normal Line\",\n" +
                     "    \"change_1\": \"English Change Line\",\n" +
                     "    \"idling_1\": \"\"\n" +
                     "  }\n" +
@@ -520,7 +534,12 @@ namespace VRGame.Editor.PipelineTools
                 if (UiLocalizationManager.AvailableLanguages.Count != 2)
                     errors.Add($"Expected 2 discovered languages (ja, en), got {UiLocalizationManager.AvailableLanguages.Count}");
 
-                // 4. Test Tab 3 Language Dropdown open -> select 'en' -> live UI & Controller & Persistence check!
+                // 4. Test Tab 3 Language Dropdown open -> select 'en' -> live UI & Controller check
+                //    Save Slot 1 first while JA/subtitles=true, then switch to EN/subtitles=false,
+                //    verify Save Slot load NEVER overwrites global Language/Subtitle settings, AND disk reload restores them!
+                advCtrl.SelectSaveSlot(0);
+                advCtrl.RequestSaveSelectedSlot(); // Saves Slot 1 while default JA + subtitles ON
+
                 advCtrl.OpenLanguageDropdownModal();
                 if (!advCtrl.IsLanguageModalOpen)
                     errors.Add("LanguageDropdownModal failed to open");
@@ -545,7 +564,7 @@ namespace VRGame.Editor.PipelineTools
                 AssertTmpText(menuCtrl.transform, "LanguageSection/HeaderTitle", "Language & Subtitles", errors);
                 AssertTmpText(menuCtrl.transform, "LanguageDropdownButton/ValueLabel", "English", errors);
                 AssertTmpText(menuCtrl.transform, "SaveSlot_1/Title", "Slot 1", errors);
-                AssertTmpText(menuCtrl.transform, "SaveSlot_1/Timestamp", "Empty", errors);
+                AssertTmpText(menuCtrl.transform, "SaveSlot_2/Timestamp", "Empty", errors);
                 AssertTmpText(menuCtrl.transform, "QualityButtonsRow/Btn_3/Label", "Ultra", errors);
 
                 menuInput.SetMenuOpen(false, reposition: false);
@@ -553,38 +572,44 @@ namespace VRGame.Editor.PipelineTools
                 if (guideUi.LastLeftHeader != "Left Hand Guide" || guideUi.GetLeftRowKey(0) != "Grip")
                     errors.Add($"Controller Left Closed mismatch: '{guideUi.LastLeftHeader}' / '{guideUi.GetLeftRowKey(0)}'");
 
-                // Verify GlobalSettingsRecord persisted languageCode='en' and subtitlesEnabled=true across reload!
-                advCtrl.SetCustomSaveFilePathForTesting(tmpSavePath);
-                if (!string.Equals(advCtrl.ActiveLanguageCode, "en", StringComparison.OrdinalIgnoreCase))
-                    errors.Add($"Persisted languageCode reload mismatch: '{advCtrl.ActiveLanguageCode}'");
+                // Verify GlobalSettingsRecord auto-saved BOTH languageCode='en' AND subtitlesEnabled=false,
+                // survives Save Slot 1 Load, AND restores cleanly on simulated restart!
+                advCtrl.SetSubtitlesEnabled(false);
+                if (!advCtrl.LoadSelectedSlot())
+                    errors.Add("Failed to load Save Slot 1 during global-settings isolation check");
+                if (!string.Equals(advCtrl.ActiveLanguageCode, "en", StringComparison.OrdinalIgnoreCase) || advCtrl.SubtitlesEnabled)
+                    errors.Add($"LoadSelectedSlot clobbered global language/subtitle settings: lang='{advCtrl.ActiveLanguageCode}' sub={advCtrl.SubtitlesEnabled}");
 
-                // 5. Verify separate Voice Subtitle JSON + PC/VR HUD + Timed Cues + Empty Clip Hide + Subtitle Toggle OFF
+                if (!AdvancedSettingsController.TryReadPersistedLanguageCode(out string peekLang, tmpSavePath) ||
+                    !string.Equals(peekLang, "en", StringComparison.OrdinalIgnoreCase))
+                    errors.Add($"TryReadPersistedLanguageCode expected 'en', got '{peekLang}'");
+
+                advCtrl.SetCustomSaveFilePathForTesting(tmpSavePath);
+                if (!string.Equals(advCtrl.ActiveLanguageCode, "en", StringComparison.OrdinalIgnoreCase) || advCtrl.SubtitlesEnabled)
+                    errors.Add($"Persisted global reload mismatch: lang='{advCtrl.ActiveLanguageCode}' sub={advCtrl.SubtitlesEnabled}");
+
+                // Re-enable subtitles for HUD visibility tests (also auto-saves true)
+                advCtrl.SetSubtitlesEnabled(true);
+
+                // 5. Verify separate Voice Subtitle JSON (simple 1-clip=1-string) + PC/VR HUD + Empty Clip Hide + Live Toggle OFF
                 faceCtrl.SetSceneMode(ExpressionSceneMode.Normal);
                 if (!faceCtrl.StartVirtualClip("normal_1"))
                     errors.Add("Failed to start virtual clip 'normal_1'");
 
-                // t = 0.5s in EN -> "English Part 1" on PC & VR (with ZTest-Always VR overlay)
                 faceCtrl.StepSimulation(0.5f);
-                subHud.SetSubtitlesEnabled(true);
                 subHud.StepSubtitleSync(vrActiveOverride: false);
-                if (!subHud.IsVisible || subHud.CurrentDisplayedText != "English Part 1")
-                    errors.Add($"PC Subtitle t=0.5s expected 'English Part 1', got visible={subHud.IsVisible} text='{subHud.CurrentDisplayedText}'");
+                if (!subHud.IsVisible || subHud.CurrentDisplayedText != "English Normal Line")
+                    errors.Add($"PC Subtitle 'normal_1' (EN) expected 'English Normal Line', got visible={subHud.IsVisible} text='{subHud.CurrentDisplayedText}'");
 
                 subHud.StepSubtitleSync(vrActiveOverride: true);
                 if (!subHud.IsVisible || !subHud.HasVrOverlayAlwaysOnTop)
                     errors.Add($"VR Subtitle HUD overlay check failed: visible={subHud.IsVisible} overlay={subHud.HasVrOverlayAlwaysOnTop}");
 
-                // t = 2.5s in EN -> "English Part 2"
-                faceCtrl.StepSimulation(2.0f);
-                subHud.StepSubtitleSync(vrActiveOverride: false);
-                if (!subHud.IsVisible || subHud.CurrentDisplayedText != "English Part 2")
-                    errors.Add($"Timed cue t=2.5s expected 'English Part 2', got '{subHud.CurrentDisplayedText}'");
-
-                // Live language switch mid-clip to 'ja' -> immediately updates to "日本語後半テスト"!
+                // Live language switch mid-clip to 'ja' -> immediately updates to "日本語ノーマル字幕テスト"!
                 advCtrl.SelectLanguage("ja");
                 subHud.StepSubtitleSync(vrActiveOverride: false);
-                if (!subHud.IsVisible || subHud.CurrentDisplayedText != "日本語後半テスト")
-                    errors.Add($"Live JA switch mid-clip expected '日本語後半テスト', got '{subHud.CurrentDisplayedText}'");
+                if (!subHud.IsVisible || subHud.CurrentDisplayedText != "日本語ノーマル字幕テスト")
+                    errors.Add($"Live JA switch mid-clip expected '日本語ノーマル字幕テスト', got '{subHud.CurrentDisplayedText}'");
 
                 // Empty subtitle clip ('idling_1': "") -> HUD hides cleanly!
                 faceCtrl.StartVirtualClip("idling_1");
@@ -593,7 +618,7 @@ namespace VRGame.Editor.PipelineTools
                 if (subHud.IsVisible)
                     errors.Add("Empty subtitle clip 'idling_1' should hide VoiceSubtitleHud");
 
-                // Simple string clip ('change_1') + Tab 3 Subtitles OFF toggle -> hides cleanly!
+                // Simple string clip ('change_1') + live Tab 3 Subtitles OFF toggle -> event hides HUD automatically!
                 faceCtrl.StartVirtualClip("change_1");
                 faceCtrl.StepSimulation(0.1f);
                 subHud.StepSubtitleSync(vrActiveOverride: false);
@@ -601,13 +626,12 @@ namespace VRGame.Editor.PipelineTools
                     errors.Add($"Simple subtitle 'change_1' expected '日本語チェンジ字幕', got '{subHud.CurrentDisplayedText}'");
 
                 advCtrl.SetSubtitlesEnabled(false);
-                subHud.SetSubtitlesEnabled(advCtrl.SubtitlesEnabled);
                 subHud.StepSubtitleSync(vrActiveOverride: false);
                 if (subHud.IsVisible)
-                    errors.Add("VoiceSubtitleHud remained visible after SubtitlesEnabled=false");
+                    errors.Add("VoiceSubtitleHud remained visible after advCtrl.SetSubtitlesEnabled(false)");
 
                 faceCtrl.StopVoice();
-                subHud.SetSubtitlesEnabled(true);
+                advCtrl.SetSubtitlesEnabled(true);
 
                 // 6. Malformed format + invalid JSON fallback checks
                 File.WriteAllText(tmpBadFmtPath, "{ \"advanced\": { \"save\": { \"slot_title_format\": \"Broken {9}\" } } }", new UTF8Encoding(false));

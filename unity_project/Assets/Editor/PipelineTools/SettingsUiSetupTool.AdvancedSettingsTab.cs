@@ -73,7 +73,7 @@ namespace VRGame.Editor.PipelineTools
             contentRt.anchorMin = new Vector2(0f, 1f);
             contentRt.anchorMax = new Vector2(1f, 1f);
             contentRt.pivot = new Vector2(0.5f, 1f);
-            contentRt.sizeDelta = new Vector2(0f, 1142f);
+            contentRt.sizeDelta = new Vector2(0f, 1168f);
             contentRt.anchoredPosition = Vector2.zero;
 
             // Slim right-side vertical scrollbar matching mockup
@@ -428,7 +428,7 @@ namespace VRGame.Editor.PipelineTools
             Slider delaySlider = CreateAdvDelaySlider(devSecRt, fontMedium, sprites);
 
             // =========================================================================
-            // 6b) 言語・字幕 SECTION (y = -968 .. -1076, height = 108 px — Language Dropdown + Subtitle Toggle)
+            // 6b) 言語・字幕 SECTION (y = -984 .. -1092, height = 108 px — 26 px gap below DeviceSection)
             // =========================================================================
             BuildLanguageAndSubtitleSectionAndModal(
                 contentGo.transform,
@@ -447,7 +447,7 @@ namespace VRGame.Editor.PipelineTools
                 out GameObject langOptionTemplateGo);
 
             // =========================================================================
-            // 7) 設定をリセット BUTTON (y = -1088 .. -1130, centered at bottom of scroll content)
+            // 7) 設定をリセット BUTTON (y = -1110 .. -1152, centered at bottom of scroll content)
             // =========================================================================
             GameObject resetBtnGo = CreateRect("ResetSettingsButton", contentGo.transform);
             RectTransform resetBtnRt = resetBtnGo.GetComponent<RectTransform>();
@@ -455,7 +455,7 @@ namespace VRGame.Editor.PipelineTools
             resetBtnRt.anchorMax = new Vector2(0.5f, 1f);
             resetBtnRt.pivot = new Vector2(0.5f, 1f);
             resetBtnRt.sizeDelta = new Vector2(440f, 42f);
-            resetBtnRt.anchoredPosition = new Vector2(0f, -1088f);
+            resetBtnRt.anchoredPosition = new Vector2(0f, -1110f);
 
             Image resetBg = resetBtnGo.AddComponent<Image>();
             resetBg.sprite = sprites.buttonFill;
@@ -648,9 +648,9 @@ namespace VRGame.Editor.PipelineTools
             Transform existingModal = pageTf.Find("LanguageDropdownModal");
             if (existingModal != null) UnityEngine.Object.DestroyImmediate(existingModal.gameObject);
 
-            advCtrl.ScrollContentRect.sizeDelta = new Vector2(advCtrl.ScrollContentRect.sizeDelta.x, 1142f);
+            advCtrl.ScrollContentRect.sizeDelta = new Vector2(advCtrl.ScrollContentRect.sizeDelta.x, 1168f);
             if (advCtrl.ResetButtonRect != null)
-                advCtrl.ResetButtonRect.anchoredPosition = new Vector2(0f, -1088f);
+                advCtrl.ResetButtonRect.anchoredPosition = new Vector2(0f, -1110f);
 
             BuildLanguageAndSubtitleSectionAndModal(
                 advCtrl.ScrollContentRect,
@@ -701,7 +701,7 @@ namespace VRGame.Editor.PipelineTools
             out Transform langOptionsContentTr,
             out GameObject langOptionTemplateGo)
         {
-            langSecRt = CreateAdvSectionCard(scrollContentParent, "LanguageSection", topY: -968f, height: 108f, sprites);
+            langSecRt = CreateAdvSectionCard(scrollContentParent, "LanguageSection", topY: -984f, height: 108f, sprites);
             CreateAdvSectionHeader(langSecRt, "言語・字幕", fontBold, yOffset: -10f);
 
             // Left half: Language label + Dropdown trigger button

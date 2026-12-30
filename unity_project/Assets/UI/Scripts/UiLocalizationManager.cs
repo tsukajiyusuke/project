@@ -99,7 +99,10 @@ namespace VRGame.UI
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         private static void InitializeOnGameStartup()
         {
-            Reload(DefaultLanguageCode);
+            string startupLang = DefaultLanguageCode;
+            if (AdvancedSettingsController.TryReadPersistedLanguageCode(out string persistedLang))
+                startupLang = persistedLang;
+            Reload(startupLang);
         }
 
         public static void EnsureLoaded()

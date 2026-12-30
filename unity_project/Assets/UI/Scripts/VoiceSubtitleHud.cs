@@ -9,7 +9,7 @@ namespace VRGame.UI
 {
     /// <summary>
     /// Dual PC (ScreenSpaceOverlay, bottom-center) and OpenXR VR (Camera-attached WorldSpace ZTest-Always overlay)
-    /// voice subtitle HUD synchronized frame-accurately with CharacterFaceExpressionController.ActiveClip / ActiveClipTimeSec.
+    /// voice subtitle HUD synchronized with CharacterFaceExpressionController.ActiveClip.
     /// Reads separate external subtitle JSONs via VoiceSubtitleManager (Localization/subtitles/&lt;lang&gt;.json).
     /// Zero idle GPU overdraw when hidden or when active clip has an empty subtitle string.
     /// </summary>
@@ -59,6 +59,7 @@ namespace VRGame.UI
         private bool _subtitlesEnabled = true;
         private string _lastDisplayedRaw = string.Empty;
         private bool _lastVrMode;
+        private AdvancedSettingsController _subscribedAdvancedSettings;
 
         public bool SubtitlesEnabled => _subtitlesEnabled;
         public bool IsVisible { get; private set; }
@@ -95,11 +96,7 @@ namespace VRGame.UI
             ResolveReferencesIfNeeded();
             VoiceSubtitleManager.OnSubtitlesReloaded += HandleSubtitlesReloaded;
             UiLocalizationManager.OnLocalizationReloaded += HandleSubtitlesReloaded;
-            if (advancedSettings != null)
-            {
-                _subtitlesEnabled = advancedSettings.SubtitlesEnabled;
-                advancedSettings.OnSubtitlesEnabledChanged += HandleSubtitlesEnabledChanged;
-            }
+            BindAdvancedSettingsIfNeeded();
             StepSubtitleSync(vrActiveOverride: null);
         }
 
@@ -107,13 +104,13 @@ namespace VRGame.UI
         {
             VoiceSubtitleManager.OnSubtitlesReloaded -= HandleSubtitlesReloaded;
             UiLocalizationManager.OnLocalizationReloaded -= HandleSubtitlesReloaded;
-            if (advancedSettings != null)
-                advancedSettings.OnSubtitlesEnabledChanged -= HandleSubtitlesEnabledChanged;
+            UnbindAdvancedSettings();
             HideImmediate();
         }
 
         private void OnDestroy()
         {
+            UnbindAdvancedSettings();
             if (_runtimeVrGraphicOverlayMat != null)
             {
                 if (Application.isPlaying) Destroy(_runtimeVrGraphicOverlayMat);
@@ -146,11 +143,12 @@ namespace VRGame.UI
 
         /// <summary>
         /// Synchronizes subtitle HUD visibility and text with the currently speaking voice clip.
-        /// Public so automated EditMode verification can test PC/VR/timed-cue/language switching deterministically.
+        /// Public so automated EditMode verification can test PC/VR/language switching deterministically.
         /// </summary>
         public void StepSubtitleSync(bool? vrActiveOverride = null)
         {
             ResolveReferencesIfNeeded();
+            BindAdvancedSettingsIfNeeded();
             if (!_subtitlesEnabled || faceController == null || !faceController.IsSpeaking || faceController.ActiveClip == null)
             {
                 HideImmediate();
@@ -158,8 +156,7 @@ namespace VRGame.UI
             }
 
             string clipId = faceController.ActiveClip.clipId ?? string.Empty;
-            float clipTime = faceController.ActiveClipTimeSec;
-            string line = VoiceSubtitleManager.GetSubtitleText(clipId, clipTime);
+            string line = VoiceSubtitleManager.GetSubtitleText(clipId);
 
             if (string.IsNullOrWhiteSpace(line))
             {
@@ -253,6 +250,25 @@ namespace VRGame.UI
                 faceController = FindFirstObjectByType<CharacterFaceExpressionController>(FindObjectsInactive.Include);
             if (advancedSettings == null)
                 advancedSettings = FindFirstObjectByType<AdvancedSettingsController>(FindObjectsInactive.Include);
+        }
+
+        private void BindAdvancedSettingsIfNeeded()
+        {
+            if (advancedSettings == null || _subscribedAdvancedSettings == advancedSettings)
+                return;
+            UnbindAdvancedSettings();
+            _subscribedAdvancedSettings = advancedSettings;
+            _subtitlesEnabled = advancedSettings.SubtitlesEnabled;
+            advancedSettings.OnSubtitlesEnabledChanged += HandleSubtitlesEnabledChanged;
+        }
+
+        private void UnbindAdvancedSettings()
+        {
+            if (_subscribedAdvancedSettings != null)
+            {
+                _subscribedAdvancedSettings.OnSubtitlesEnabledChanged -= HandleSubtitlesEnabledChanged;
+                _subscribedAdvancedSettings = null;
+            }
         }
 
         private void EnsureCanvases()

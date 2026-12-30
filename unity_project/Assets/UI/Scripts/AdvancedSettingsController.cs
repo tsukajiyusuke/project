@@ -43,7 +43,41 @@ namespace VRGame.UI
         public const float DefaultVoiceIntervalMaxSec = 80f;
         public const int DefaultDeviceDelayMs = 0;
 
-        private const string DefaultSaveFileName = "milltina_settings_saves_v1.json";
+        public const string DefaultSaveFileName = "milltina_settings_saves_v1.json";
+
+        /// <summary>
+        /// Lightweight read-only peek used at BeforeSceneLoad so the user's auto-saved global language
+        /// loads on frame 0 without waiting for SettingsMenuController.Start().
+        /// </summary>
+        public static bool TryReadPersistedLanguageCode(out string languageCode, string customSaveFilePath = null)
+        {
+            languageCode = UiLocalizationManager.DefaultLanguageCode;
+            string path = !string.IsNullOrEmpty(customSaveFilePath)
+                ? customSaveFilePath
+                : Path.Combine(Application.persistentDataPath, DefaultSaveFileName);
+            if (string.IsNullOrEmpty(path) || !File.Exists(path))
+                return false;
+
+            try
+            {
+                string json = File.ReadAllText(path);
+                if (string.IsNullOrWhiteSpace(json)) return false;
+                SaveFileContainer parsed = JsonUtility.FromJson<SaveFileContainer>(json);
+                if (parsed?.globalSettings != null &&
+                    parsed.globalSettings.hasData &&
+                    !string.IsNullOrWhiteSpace(parsed.globalSettings.languageCode))
+                {
+                    languageCode = parsed.globalSettings.languageCode.Trim();
+                    return true;
+                }
+            }
+            catch
+            {
+                // Ignore corrupt or legacy save file; InitializeState handles full logging & fallback.
+            }
+
+            return false;
+        }
 
         [Serializable]
         public struct SaveSlotButtonRefs
@@ -543,7 +577,7 @@ namespace VRGame.UI
                 menuController.AutoTransition.ApplySaveSnapshot(rec.autoTransition);
 
             // 5) Restore Tab 3 saveable items ONLY (視線追従 / ボイスの間隔 / 明るさ).
-            //    Volume & Shader Quality are global persistent settings and MUST NOT be overwritten by slot loads.
+            //    Volume, Shader Quality, Language & Subtitles are global persistent settings and MUST NOT be overwritten by slot loads.
             SetEyeGazeEnabled(rec.eyeGazeEnabled);
             SetBrightnessLevel(rec.brightnessLevel);
             // Backwards compatibility for legacy save files created before voiceIntervalMinSec/MaxSec existed
@@ -736,7 +770,8 @@ namespace VRGame.UI
             RefreshLanguageAndSubtitleVisuals();
             OnLanguageChanged?.Invoke(ActiveLanguageCode);
 
-            if (changed || (_globalSettings != null && !_globalSettings.hasData))
+            if (changed || _globalSettings == null || !_globalSettings.hasData ||
+                string.IsNullOrWhiteSpace(_globalSettings.languageCode) || !_globalSettings.hasSubtitleSetting)
                 SaveGlobalSettingsIfAllowed();
         }
 
@@ -752,7 +787,8 @@ namespace VRGame.UI
             RefreshLanguageAndSubtitleVisuals();
             OnSubtitlesEnabledChanged?.Invoke(SubtitlesEnabled);
 
-            if (changed || (_globalSettings != null && !_globalSettings.hasData))
+            if (changed || _globalSettings == null || !_globalSettings.hasData ||
+                string.IsNullOrWhiteSpace(_globalSettings.languageCode) || !_globalSettings.hasSubtitleSetting)
                 SaveGlobalSettingsIfAllowed();
         }
 
