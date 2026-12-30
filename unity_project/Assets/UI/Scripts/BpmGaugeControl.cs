@@ -161,6 +161,11 @@ namespace VRGame.UI
             SetBpm(Mathf.Lerp(minBpm, maxBpm, t), notify: true);
         }
 
+        public void RefreshLocalization()
+        {
+            ApplyVisuals();
+        }
+
         private void ApplyVisuals()
         {
             float t = NormalizedValue;
@@ -177,7 +182,7 @@ namespace VRGame.UI
                 bpmValueText.text = Mathf.RoundToInt(currentBpm).ToString();
 
             if (bpmUnitText != null)
-                bpmUnitText.text = "BPM";
+                UiLocalizationManager.ApplyKey(bpmUnitText, "scene_motion.bpm_unit", "BPM");
         }
 
         private void UpdateTickLabels()

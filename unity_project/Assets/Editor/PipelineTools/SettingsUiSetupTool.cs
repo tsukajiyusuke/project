@@ -47,7 +47,8 @@ namespace VRGame.Editor.PipelineTools
             "ルナベル猫ボレエプロメガネ" +
             "ナッツバニーネクタイうさ" +
             "ウィッチケープ帽子" +
-            "リリアマーレ狐";
+            "リリアマーレ狐" +
+            "言語字幕▼日本語";
 
         private static readonly string[] TabLabels =
         {
@@ -1577,6 +1578,9 @@ namespace VRGame.Editor.PipelineTools
                     contentRt,
                     badgeTxt,
                     hintTxt);
+
+                // Bind external JSON localization keys onto all static TMP_Text labels inside SettingsMenuUI.prefab
+                UiLocalizationSetupTool.BindStaticKeysOnSettingsMenuRoot(root, out _, out _);
 
                 // Save prefab asset
                 GameObject savedPrefab = PrefabUtility.SaveAsPrefabAsset(root, prefabPath);

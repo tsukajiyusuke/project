@@ -58,6 +58,13 @@ namespace VRGame.UI
             allowMouseWheelScroll = enabled;
         }
 
+        public void SetValueFormat(string format)
+        {
+            if (!string.IsNullOrEmpty(format))
+                valueFormat = format;
+            ApplyVisuals();
+        }
+
         public void SetInteractable(bool interactable)
         {
             _isInteractable = interactable;
@@ -276,7 +283,16 @@ namespace VRGame.UI
             {
                 string sMin = Mathf.RoundToInt(currentMin).ToString(CultureInfo.InvariantCulture);
                 string sMax = Mathf.RoundToInt(currentMax).ToString(CultureInfo.InvariantCulture);
-                valueLabel.text = string.Format(CultureInfo.InvariantCulture, valueFormat, sMin, sMax);
+                string formatted;
+                try
+                {
+                    formatted = string.Format(CultureInfo.InvariantCulture, valueFormat, sMin, sMax);
+                }
+                catch (FormatException)
+                {
+                    formatted = $"{sMin} 〜 {sMax}";
+                }
+                UiLocalizationManager.ApplyText(valueLabel, formatted);
             }
         }
 

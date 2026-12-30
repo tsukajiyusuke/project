@@ -311,6 +311,7 @@ namespace VRGame.UI
 
         private void OnEnable()
         {
+            UiLocalizationManager.OnLocalizationReloaded += HandleLocalizationReloaded;
             if (Application.isPlaying && prewarmAppearanceOnPlayStart && !_hasPrewarmedAssets &&
                 _prewarmCoroutine == null && _targetCharacterRoot != null)
             {
@@ -320,8 +321,14 @@ namespace VRGame.UI
 
         private void OnDisable()
         {
+            UiLocalizationManager.OnLocalizationReloaded -= HandleLocalizationReloaded;
             _pendingBlackoutVariantIndex = -1;
             StopAndCleanupPrewarmResources();
+        }
+
+        private void HandleLocalizationReloaded()
+        {
+            RefreshAllVisuals();
         }
 
         private void OnDestroy()
@@ -1330,8 +1337,9 @@ namespace VRGame.UI
             else if (string.Equals(n, "Milltina_cloth_hat", StringComparison.OrdinalIgnoreCase))
             {
                 if (r is SkinnedMeshRenderer smr) _hatSmr = smr;
-                // Maid headdress / hairpin belongs to Default Costume Preset 0 so it toggles independently of hairstyle
-                AddTargetToChip(outfitPartChips, defOutfit, "hairpin", r.gameObject);
+                // Maid headdress / hairpin belongs to Default Costume Preset 0 so it toggles independently of hairstyle;
+                // starts OFF by default at game launch (user can still toggle it ON via the ヘアピン chip).
+                AddTargetToChip(outfitPartChips, defOutfit, "hairpin", r.gameObject, explicitDefault: false);
             }
             else if (string.Equals(n, "Milltina_cloth_hair_ribbon", StringComparison.OrdinalIgnoreCase))
             {
@@ -2965,8 +2973,8 @@ namespace VRGame.UI
 
         private void RefreshAllVisuals()
         {
-            RefreshPresetGridVisuals(outfitPresetSlots, ActiveOutfitPresetIndex);
-            RefreshPresetGridVisuals(hairPresetSlots, ActiveHairPresetIndex);
+            RefreshPresetGridVisuals(outfitPresetSlots, ActiveOutfitPresetIndex, "character.outfits.");
+            RefreshPresetGridVisuals(hairPresetSlots, ActiveHairPresetIndex, "character.hairs.");
             RefreshPartChipVisuals(outfitPartChips, _outfitPartBindings, outfitChipRow1, outfitChipRow2, outfitChipRow3, outfitChipRow4);
             RefreshPartChipVisuals(hairPartChips, _hairPartBindings, hairChipRow1, hairChipRow2);
             RefreshBodyVariantVisuals();
@@ -2976,6 +2984,10 @@ namespace VRGame.UI
         private void RefreshColorTargetToggleVisuals()
         {
             bool hairActive = ActiveColorTarget == ColorEditTarget.Hair;
+            if (hairColorTab.label != null)
+                UiLocalizationManager.ApplyKey(hairColorTab.label, "character.hair_color", hairColorTab.label.text);
+            if (eyeColorTab.label != null)
+                UiLocalizationManager.ApplyKey(eyeColorTab.label, "character.eye_color", eyeColorTab.label.text);
             ApplyColorTargetTabVisual(hairColorTab, hairActive, IsHairColorDefault ? defaultHairPreviewSwatch : CurrentAppliedHairColor);
             ApplyColorTargetTabVisual(eyeColorTab, !hairActive, IsEyeColorDefault ? defaultEyePreviewSwatch : CurrentAppliedEyeColor);
         }
@@ -2995,9 +3007,11 @@ namespace VRGame.UI
                 tab.swatchDot.color = new Color(swatchColor.r, swatchColor.g, swatchColor.b, 1f);
         }
 
-        private void RefreshPresetGridVisuals(PresetSlotRefs[] slots, int activeIdx)
+        private void RefreshPresetGridVisuals(PresetSlotRefs[] slots, int activeIdx, string keyPrefix = null)
         {
             if (slots == null) return;
+            if (string.IsNullOrEmpty(keyPrefix))
+                keyPrefix = ReferenceEquals(slots, hairPresetSlots) ? "character.hairs." : "character.outfits.";
             for (int i = 0; i < slots.Length; i++)
             {
                 PresetSlotRefs s = slots[i];
@@ -3017,7 +3031,12 @@ namespace VRGame.UI
                     if (s.button != null) s.button.interactable = true;
                     if (s.background != null) s.background.color = active ? slotActiveBg : slotInactiveBg;
                     if (s.border != null) s.border.color = active ? slotActiveBorder : slotInactiveBorder;
-                    if (s.label != null) s.label.color = active ? slotActiveText : slotInactiveText;
+                    if (s.label != null)
+                    {
+                        if (!string.IsNullOrEmpty(keyPrefix))
+                            UiLocalizationManager.ApplyKey(s.label, keyPrefix + i, s.label.text);
+                        s.label.color = active ? slotActiveText : slotInactiveText;
+                    }
                 }
             }
         }
@@ -3129,6 +3148,16 @@ namespace VRGame.UI
                         c.root.transform.SetSiblingIndex(row4Count);
                         row4Count++;
                     }
+                }
+
+                if (c.label != null && !string.IsNullOrEmpty(c.partId))
+                {
+                    bool isDefaultOutfitCap = !isHairChipRow && ActiveOutfitPresetIndex == 0 &&
+                                              string.Equals(c.partId, "hairpin", StringComparison.OrdinalIgnoreCase);
+                    string effectivePartId = isDefaultOutfitCap ? "cap" : c.partId;
+                    string partKey = (isHairChipRow ? "character.hair_parts." : "character.parts.") + effectivePartId;
+                    string fallbackLabel = isDefaultOutfitCap ? "キャップ" : c.label.text;
+                    UiLocalizationManager.ApplyKey(c.label, partKey, fallbackLabel);
                 }
 
                 bool active = hasCharacterBound
@@ -3307,7 +3336,11 @@ namespace VRGame.UI
                 BodyVariantButtonRefs b = bodyVariantButtons[i];
                 if (b.background != null) b.background.color = active ? slotActiveBg : slotInactiveBg;
                 if (b.border != null) b.border.color = active ? slotActiveBorder : slotInactiveBorder;
-                if (b.label != null) b.label.color = active ? slotActiveText : slotInactiveText;
+                if (b.label != null)
+                {
+                    UiLocalizationManager.ApplyKey(b.label, $"character.body_variants.{i}", b.label.text);
+                    b.label.color = active ? slotActiveText : slotInactiveText;
+                }
             }
         }
 

@@ -1439,10 +1439,11 @@ namespace VRGame.Editor.PipelineTools
             app.ToggleOutfitPartById("socks"); // ソックス back ON
             bool socksRestoreOk = socksT != null && socksT.gameObject.activeSelf;
 
-            app.ToggleOutfitPartById("hairpin"); // ヘアピン (hat) OFF from Default Costume
-            bool hatOffOk = hatT != null && !hatT.gameObject.activeSelf;
-            app.ToggleOutfitPartById("hairpin"); // ヘアピン back ON
-            bool hatRestoreOk = hatT != null && hatT.gameObject.activeSelf;
+            bool hatInitOffOk = hatT != null && !hatT.gameObject.activeSelf && !app.IsOutfitPartEnabledById("hairpin");
+            app.ToggleOutfitPartById("hairpin"); // ヘアピン (hat) ON from Default Costume (starts OFF by default)
+            bool hatOffOk = hatInitOffOk && hatT != null && hatT.gameObject.activeSelf;
+            app.ToggleOutfitPartById("hairpin"); // ヘアピン back OFF
+            bool hatRestoreOk = hatT != null && !hatT.gameObject.activeSelf;
 
             // Exclusive Horns: initial 角(小)=ON, 角(大)=OFF -> switch 角(大) -> toggle OFF (both OFF) -> restore 角(小)
             bool hornInitOk = app.IsOutfitPartEnabledById("horn_small") && !app.IsOutfitPartEnabledById("horn_big") &&

@@ -51,12 +51,12 @@ namespace VRGame.UI
         {
             switch (curve)
             {
-                case SpeedCurveType.SCurve: return "S字カーブ";
-                case SpeedCurveType.GradualAccel: return "徐々に加速";
-                case SpeedCurveType.LateSharpAccel: return "後半急加速";
-                case SpeedCurveType.SteppedAccel: return "階段式に加速";
-                case SpeedCurveType.LinearAccel: return "一定速度で加速";
-                default: return "S字カーブ";
+                case SpeedCurveType.SCurve: return UiLocalizationManager.Get("auto_transition.curves.s_curve", "S字カーブ");
+                case SpeedCurveType.GradualAccel: return UiLocalizationManager.Get("auto_transition.curves.gradual_accel", "徐々に加速");
+                case SpeedCurveType.LateSharpAccel: return UiLocalizationManager.Get("auto_transition.curves.late_sharp_accel", "後半急加速");
+                case SpeedCurveType.SteppedAccel: return UiLocalizationManager.Get("auto_transition.curves.stepped_accel", "階段式に加速");
+                case SpeedCurveType.LinearAccel: return UiLocalizationManager.Get("auto_transition.curves.linear_accel", "一定速度で加速");
+                default: return UiLocalizationManager.Get("auto_transition.curves.s_curve", "S字カーブ");
             }
         }
 
@@ -138,7 +138,10 @@ namespace VRGame.UI
                 minBpmLabel.text = Mathf.RoundToInt(displayMinBpm).ToString(CultureInfo.InvariantCulture);
 
             if (maxBpmLabel != null)
-                maxBpmLabel.text = $"{Mathf.RoundToInt(displayMaxBpm).ToString(CultureInfo.InvariantCulture)} BPM";
+            {
+                string maxStr = Mathf.RoundToInt(displayMaxBpm).ToString(CultureInfo.InvariantCulture);
+                UiLocalizationManager.ApplyText(maxBpmLabel, UiLocalizationManager.Format("auto_transition.max_bpm_axis_format", "{0} BPM", maxStr));
+            }
 
             bool isFlat = Mathf.Abs(displayMaxBpm - displayMinBpm) < 0.5f;
             if (!forceRedraw && _graphTexture != null && _renderedCurve == currentCurve && _renderedFlat == isFlat)

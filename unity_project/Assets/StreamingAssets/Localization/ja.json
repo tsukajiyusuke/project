@@ -1,0 +1,297 @@
+{
+  "meta": {
+    "languageName": "日本語",
+    "languageCode": "ja",
+    "fontFile": "",
+    "notes": "UTF-8で編集・保存してください。別言語を追加する場合はこのファイルをコピーして en.json のように別名保存し、meta.languageName / meta.languageCode を書き換えてください。"
+  },
+  "menu": {
+    "tabs": {
+      "scene_motion": "シーン・モーション",
+      "auto_transition": "自動遷移",
+      "character": "キャラクター",
+      "advanced": "詳細設定"
+    },
+    "footer": {
+      "vr_badge": "L",
+      "vr_hint": "左スティック押し込みで閉じる",
+      "pc_badge": "Tab",
+      "pc_hint": "Tab / Esc で閉じる"
+    },
+    "quit": {
+      "button": "ゲーム終了",
+      "modal_title": "ゲーム終了の確認",
+      "modal_prompt": "ゲームを終了しますか？",
+      "cancel": "キャンセル",
+      "confirm": "終了する"
+    }
+  },
+  "scene_motion": {
+    "scene_header": "シーン選択",
+    "motion_header": "モーション選択",
+    "speed_header": "再生速度",
+    "reset": "リセット",
+    "bpm_unit": "BPM",
+    "scene_fallback_format": "シーン {0}",
+    "motion_format": "モーション {0}",
+    "scenes": {
+      "0": "膝立ち",
+      "1": "ニプル",
+      "2": "膝上",
+      "3": "四つん這い",
+      "4": "仰向け"
+    },
+    "motions": {
+      "0": {
+        "0": "縦パイズリ 1",
+        "1": "縦パイズリ 2",
+        "2": "通常パイズリ",
+        "3": "小刻みズリ",
+        "4": "交互ズリ",
+        "5": "腕はさみ"
+      },
+      "1": {
+        "0": "左",
+        "1": "右"
+      },
+      "2": {
+        "0": "前後ズリ 1",
+        "1": "前後ズリ 2",
+        "2": "通常パイズリ",
+        "3": "小刻みズリ",
+        "4": "交互ズリ",
+        "5": "抱えズリ",
+        "6": "腕はさみ",
+        "7": "ノーハンド"
+      },
+      "3": {
+        "0": "前後ズリ",
+        "1": "振り子"
+      },
+      "4": {
+        "0": "交互ズリ",
+        "1": "通常パイズリ",
+        "2": "腰振り"
+      }
+    }
+  },
+  "auto_transition": {
+    "playlist_title": "プレイリスト",
+    "loop": "ループ",
+    "shuffle": "シャッフル",
+    "auto_on": "自動遷移 ON",
+    "auto_off": "自動遷移 OFF",
+    "add_motion": "+  モーションを追加",
+    "playlist_item_format": "{0}. {1}",
+    "selected_none": "選択中の設定 (なし)",
+    "selected_format": "選択中の設定 ({0}. {1})",
+    "selected_locked_format": "選択中の設定 ({0}. {1})  ロック中",
+    "speed_range": "速度範囲",
+    "reach_time": "最高速度への到達時間",
+    "transition_time": "移行までの時間",
+    "range_bpm_format": "{0} 〜 {1} BPM",
+    "range_sec_format": "{0} 〜 {1} 秒",
+    "speed_curve_title": "速度の遷移",
+    "max_bpm_axis_format": "{0} BPM",
+    "decelerate_after_peak": "最高速度到達後に減速",
+    "picker_title_format": "モーションを追加 ({0})",
+    "picker_close": "閉じる ×",
+    "curves": {
+      "s_curve": "S字カーブ",
+      "gradual_accel": "徐々に加速",
+      "late_sharp_accel": "後半急加速",
+      "stepped_accel": "階段式に加速",
+      "linear_accel": "一定速度で加速"
+    }
+  },
+  "character": {
+    "outfit_header": "衣装",
+    "outfit_parts_label": "衣装パーツ",
+    "hair_header": "髪型",
+    "hair_parts_label": "髪型パーツ",
+    "body_header": "体型",
+    "hair_color": "髪色",
+    "eye_color": "瞳の色",
+    "reset": "リセット",
+    "outfits": {
+      "0": "デフォルト",
+      "1": "ルナベル",
+      "2": "ナッツバニー",
+      "3": "ウィッチ",
+      "4": "リリアマーレ"
+    },
+    "hairs": {
+      "0": "デフォルト",
+      "1": "シルキーロング",
+      "2": "ポニーテール",
+      "3": "クラゲロング",
+      "4": "くせ毛ボブ",
+      "5": "さらさらショート"
+    },
+    "body_variants": {
+      "0": "体型 1",
+      "1": "体型 2",
+      "2": "体型 3"
+    },
+    "parts": {
+      "ear_human": "人耳",
+      "ear_cow": "牛耳",
+      "ear_elf": "エルフ耳",
+      "ear_cat": "猫耳",
+      "fox_ear": "狐耳",
+      "horn_small": "角(小)",
+      "horn_big": "角(大)",
+      "cowtail": "牛尻尾",
+      "cattail": "猫尻尾",
+      "fox_tail": "狐尻尾",
+      "bolero": "ボレロ",
+      "tops": "トップス",
+      "apron": "エプロン",
+      "skirt": "スカート",
+      "inner": "インナー",
+      "socks": "ソックス",
+      "shoes": "シューズ",
+      "ribbon": "リボン",
+      "choker": "チョーカー",
+      "cuffs": "カフス",
+      "belt": "ベルト",
+      "cap": "キャップ",
+      "hairpin": "ヘアピン",
+      "glasses": "メガネ",
+      "necktie": "ネクタイ",
+      "bunny_ear": "うさ耳",
+      "bunny_tail": "うさ尻尾",
+      "cape": "ケープ",
+      "hat": "帽子"
+    },
+    "hair_parts": {
+      "bangs": "前髪",
+      "side": "サイド髪",
+      "wisp": "後れ毛",
+      "back_hair": "後ろ髪",
+      "tail": "テール",
+      "bun": "お団子",
+      "ahoge": "アホ毛",
+      "ornament": "髪飾り",
+      "hair_hairpin": "ヘアピン",
+      "hair_ear": "耳"
+    }
+  },
+  "advanced": {
+    "common": {
+      "on": "ON",
+      "off": "OFF"
+    },
+    "save": {
+      "header": "セーブ",
+      "save_button": "保存",
+      "load_button": "読込",
+      "slot_title_format": "スロット {0}",
+      "empty": "空きデータ",
+      "overwrite_title": "上書きの確認",
+      "overwrite_prompt_format": "スロット {0} のデータを上書きしますか？",
+      "overwrite_timestamp_format": "保存日時: {0}",
+      "overwrite_cancel": "キャンセル",
+      "overwrite_confirm": "上書き保存"
+    },
+    "eye_gaze": {
+      "header": "視線追従"
+    },
+    "voice_interval": {
+      "header": "ボイスの間隔",
+      "range_sec_format": "{0} 〜 {1} 秒"
+    },
+    "brightness": {
+      "header": "明るさ",
+      "lv1": "1",
+      "lv2": "2",
+      "lv3": "3",
+      "lv4": "4"
+    },
+    "volume": {
+      "header": "ボリューム設定",
+      "main": "メイン音量",
+      "voice": "ボイス音量",
+      "se": "SE音量"
+    },
+    "quality": {
+      "header": "品質",
+      "low": "低",
+      "medium": "中",
+      "high": "高",
+      "very_high": "最高"
+    },
+    "device": {
+      "header": "連動機器",
+      "run_start": "動作開始",
+      "run_stop": "動作停止",
+      "status_prefix": "接続状態 :",
+      "status_disconnected": "未接続",
+      "status_connected": "接続中",
+      "status_running": "動作中",
+      "delay_readout_format": "現在のディレイ : {0}",
+      "delay_label": "ディレイ設定"
+    },
+    "language": {
+      "header": "言語・字幕",
+      "language_label": "言語",
+      "subtitle_label": "ボイス字幕"
+    },
+    "reset_button": "設定をリセット"
+  },
+  "controller": {
+    "left": {
+      "menu_open": {
+        "header": "左手操作（メニュー中）",
+        "row0_key": "グリップ",
+        "row0_desc": "メニューを掴んで移動",
+        "row1_key": "トリガー",
+        "row1_desc": "UI ボタン決定",
+        "row2_key": "スティック押込",
+        "row2_desc": "メニューを閉じる"
+      },
+      "menu_closed": {
+        "header": "左手操作ガイド",
+        "row0_key": "グリップ",
+        "row0_desc": "空間を掴んで移動",
+        "row1_key": "トリガー",
+        "row1_desc": "10秒演出 / 2連で即発射",
+        "row2_key": "X / Y",
+        "row2_desc": "次 / 前のモーション",
+        "row2_desc_auto": "自動遷移中は無効",
+        "row3_key": "スティック押込",
+        "row3_desc": "メニューを開く",
+        "row4_key": "スティック上下",
+        "row4_desc": "速度 (BPM) 増減",
+        "row4_desc_auto": "自動遷移中は無効"
+      }
+    },
+    "right": {
+      "menu_open": {
+        "header": "右手操作（メニュー中）",
+        "row0_key": "グリップ",
+        "row0_desc": "メニューを掴んで移動",
+        "row1_key": "トリガー",
+        "row1_desc": "UI ボタン決定",
+        "row2_key": "スティック上下",
+        "row2_desc": "UI スクロール",
+        "row3_key": "ホーム長押し",
+        "row3_desc": "初期視点リセット"
+      },
+      "menu_closed": {
+        "header": "右手操作ガイド",
+        "row0_key": "グリップ",
+        "row0_desc": "空間を掴んで移動",
+        "row1_key": "トリガー",
+        "row1_desc": "10秒演出 / 2連で即発射",
+        "row2_key": "A / B",
+        "row2_desc": "次 / 前のシーン",
+        "row2_desc_auto": "自動遷移中は無効",
+        "row3_key": "スティック",
+        "row3_desc": "カメラ上下・左右回転",
+        "row4_key": "ホーム長押し",
+        "row4_desc": "初期視点リセット"
+      }
+    }
+  }
+}

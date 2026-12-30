@@ -105,13 +105,20 @@ namespace VRGame.UI
 
         private void OnEnable()
         {
+            UiLocalizationManager.OnLocalizationReloaded += HandleLocalizationReloaded;
             BindMenuEvents();
             RefreshVisibilityAndText(force: true, vrActiveOverride: null);
         }
 
         private void OnDisable()
         {
+            UiLocalizationManager.OnLocalizationReloaded -= HandleLocalizationReloaded;
             UnbindMenuEvents();
+        }
+
+        private void HandleLocalizationReloaded()
+        {
+            RefreshVisibilityAndText(force: true, vrActiveOverride: _stateInitialized ? (bool?)_lastVrActive : null);
         }
 
         private void OnDestroy()
@@ -178,24 +185,44 @@ namespace VRGame.UI
 
             if (menuOpen)
             {
-                _leftCard.headerText.text = "左手操作（メニュー中）";
+                UiLocalizationManager.ApplyKey(_leftCard.headerText, "controller.left.menu_open.header", "左手操作（メニュー中）");
                 // While menu is open: hide X/Y row completely, keep 1) グリップ, 2) トリガー, 3) スティック押込
-                SetRow(_leftCard, 0, "グリップ", "メニューを掴んで移動", false);
-                SetRow(_leftCard, 1, "トリガー", "UI ボタン決定", false);
-                SetRow(_leftCard, 2, "スティック押込", "メニューを閉じる", false);
+                SetRow(_leftCard, 0,
+                    UiLocalizationManager.Get("controller.left.menu_open.row0_key", "グリップ"),
+                    UiLocalizationManager.Get("controller.left.menu_open.row0_desc", "メニューを掴んで移動"), false);
+                SetRow(_leftCard, 1,
+                    UiLocalizationManager.Get("controller.left.menu_open.row1_key", "トリガー"),
+                    UiLocalizationManager.Get("controller.left.menu_open.row1_desc", "UI ボタン決定"), false);
+                SetRow(_leftCard, 2,
+                    UiLocalizationManager.Get("controller.left.menu_open.row2_key", "スティック押込"),
+                    UiLocalizationManager.Get("controller.left.menu_open.row2_desc", "メニューを閉じる"), false);
                 SetRow(_leftCard, 3, null, null, false);
                 SetRow(_leftCard, 4, null, null, false);
                 ResizeCardHeight(_leftCard, activeRows: 3);
             }
             else
             {
-                _leftCard.headerText.text = "左手操作ガイド";
+                UiLocalizationManager.ApplyKey(_leftCard.headerText, "controller.left.menu_closed.header", "左手操作ガイド");
                 // Strict order: 1) グリップ, 2) トリガー, 3) X / Y, 4) スティック押込, 5) スティック上下
-                SetRow(_leftCard, 0, "グリップ", "空間を掴んで移動", false);
-                SetRow(_leftCard, 1, "トリガー", "10秒演出 / 2連で即発射", false);
-                SetRow(_leftCard, 2, "X / Y", autoOn ? "自動遷移中は無効" : "次 / 前のモーション", autoOn);
-                SetRow(_leftCard, 3, "スティック押込", "メニューを開く", false);
-                SetRow(_leftCard, 4, "スティック上下", autoOn ? "自動遷移中は無効" : "速度 (BPM) 増減", autoOn);
+                SetRow(_leftCard, 0,
+                    UiLocalizationManager.Get("controller.left.menu_closed.row0_key", "グリップ"),
+                    UiLocalizationManager.Get("controller.left.menu_closed.row0_desc", "空間を掴んで移動"), false);
+                SetRow(_leftCard, 1,
+                    UiLocalizationManager.Get("controller.left.menu_closed.row1_key", "トリガー"),
+                    UiLocalizationManager.Get("controller.left.menu_closed.row1_desc", "10秒演出 / 2連で即発射"), false);
+                SetRow(_leftCard, 2,
+                    UiLocalizationManager.Get("controller.left.menu_closed.row2_key", "X / Y"),
+                    autoOn
+                        ? UiLocalizationManager.Get("controller.left.menu_closed.row2_desc_auto", "自動遷移中は無効")
+                        : UiLocalizationManager.Get("controller.left.menu_closed.row2_desc", "次 / 前のモーション"), autoOn);
+                SetRow(_leftCard, 3,
+                    UiLocalizationManager.Get("controller.left.menu_closed.row3_key", "スティック押込"),
+                    UiLocalizationManager.Get("controller.left.menu_closed.row3_desc", "メニューを開く"), false);
+                SetRow(_leftCard, 4,
+                    UiLocalizationManager.Get("controller.left.menu_closed.row4_key", "スティック上下"),
+                    autoOn
+                        ? UiLocalizationManager.Get("controller.left.menu_closed.row4_desc_auto", "自動遷移中は無効")
+                        : UiLocalizationManager.Get("controller.left.menu_closed.row4_desc", "速度 (BPM) 増減"), autoOn);
                 ResizeCardHeight(_leftCard, activeRows: 5);
             }
         }
@@ -206,24 +233,44 @@ namespace VRGame.UI
 
             if (menuOpen)
             {
-                _rightCard.headerText.text = "右手操作（メニュー中）";
+                UiLocalizationManager.ApplyKey(_rightCard.headerText, "controller.right.menu_open.header", "右手操作（メニュー中）");
                 // While menu is open: hide A/B row completely, keep 1) グリップ, 2) トリガー, 3) スティック上下, 4) ホーム長押し
-                SetRow(_rightCard, 0, "グリップ", "メニューを掴んで移動", false);
-                SetRow(_rightCard, 1, "トリガー", "UI ボタン決定", false);
-                SetRow(_rightCard, 2, "スティック上下", "UI スクロール", false);
-                SetRow(_rightCard, 3, "ホーム長押し", "初期視点リセット", false);
+                SetRow(_rightCard, 0,
+                    UiLocalizationManager.Get("controller.right.menu_open.row0_key", "グリップ"),
+                    UiLocalizationManager.Get("controller.right.menu_open.row0_desc", "メニューを掴んで移動"), false);
+                SetRow(_rightCard, 1,
+                    UiLocalizationManager.Get("controller.right.menu_open.row1_key", "トリガー"),
+                    UiLocalizationManager.Get("controller.right.menu_open.row1_desc", "UI ボタン決定"), false);
+                SetRow(_rightCard, 2,
+                    UiLocalizationManager.Get("controller.right.menu_open.row2_key", "スティック上下"),
+                    UiLocalizationManager.Get("controller.right.menu_open.row2_desc", "UI スクロール"), false);
+                SetRow(_rightCard, 3,
+                    UiLocalizationManager.Get("controller.right.menu_open.row3_key", "ホーム長押し"),
+                    UiLocalizationManager.Get("controller.right.menu_open.row3_desc", "初期視点リセット"), false);
                 SetRow(_rightCard, 4, null, null, false);
                 ResizeCardHeight(_rightCard, activeRows: 4);
             }
             else
             {
-                _rightCard.headerText.text = "右手操作ガイド";
+                UiLocalizationManager.ApplyKey(_rightCard.headerText, "controller.right.menu_closed.header", "右手操作ガイド");
                 // Strict order: 1) グリップ, 2) トリガー, 3) A / B, 4) スティック, 5) ホーム長押し
-                SetRow(_rightCard, 0, "グリップ", "空間を掴んで移動", false);
-                SetRow(_rightCard, 1, "トリガー", "10秒演出 / 2連で即発射", false);
-                SetRow(_rightCard, 2, "A / B", autoOn ? "自動遷移中は無効" : "次 / 前のシーン", autoOn);
-                SetRow(_rightCard, 3, "スティック", "カメラ上下・左右回転", false);
-                SetRow(_rightCard, 4, "ホーム長押し", "初期視点リセット", false);
+                SetRow(_rightCard, 0,
+                    UiLocalizationManager.Get("controller.right.menu_closed.row0_key", "グリップ"),
+                    UiLocalizationManager.Get("controller.right.menu_closed.row0_desc", "空間を掴んで移動"), false);
+                SetRow(_rightCard, 1,
+                    UiLocalizationManager.Get("controller.right.menu_closed.row1_key", "トリガー"),
+                    UiLocalizationManager.Get("controller.right.menu_closed.row1_desc", "10秒演出 / 2連で即発射"), false);
+                SetRow(_rightCard, 2,
+                    UiLocalizationManager.Get("controller.right.menu_closed.row2_key", "A / B"),
+                    autoOn
+                        ? UiLocalizationManager.Get("controller.right.menu_closed.row2_desc_auto", "自動遷移中は無効")
+                        : UiLocalizationManager.Get("controller.right.menu_closed.row2_desc", "次 / 前のシーン"), autoOn);
+                SetRow(_rightCard, 3,
+                    UiLocalizationManager.Get("controller.right.menu_closed.row3_key", "スティック"),
+                    UiLocalizationManager.Get("controller.right.menu_closed.row3_desc", "カメラ上下・左右回転"), false);
+                SetRow(_rightCard, 4,
+                    UiLocalizationManager.Get("controller.right.menu_closed.row4_key", "ホーム長押し"),
+                    UiLocalizationManager.Get("controller.right.menu_closed.row4_desc", "初期視点リセット"), false);
                 ResizeCardHeight(_rightCard, activeRows: 5);
             }
         }
@@ -247,8 +294,8 @@ namespace VRGame.UI
                 card.rowObjects[index].SetActive(show);
 
             if (!show) return;
-            card.keyTexts[index].text = keyLabel;
-            card.descTexts[index].text = descLabel;
+            UiLocalizationManager.ApplyText(card.keyTexts[index], keyLabel);
+            UiLocalizationManager.ApplyText(card.descTexts[index], descLabel);
             card.descTexts[index].color = muted ? mutedTextColor : descTextColor;
         }
 
