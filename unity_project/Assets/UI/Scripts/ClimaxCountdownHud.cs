@@ -74,6 +74,7 @@ namespace VRGame.UI
                 Material dMat = _vrDiscImage.material;
                 Material rMat = _vrRingImage.material;
                 Material tMat = _vrNumberText.fontSharedMaterial;
+                Texture tAtlas = tMat != null && tMat.HasProperty("_MainTex") ? tMat.GetTexture("_MainTex") : null;
                 bool discOk = dMat != null && dMat.shader != null &&
                     string.Equals(dMat.shader.name, OverlayUiShaderName, System.StringComparison.Ordinal) &&
                     dMat.renderQueue >= 4000;
@@ -81,6 +82,8 @@ namespace VRGame.UI
                     string.Equals(rMat.shader.name, OverlayUiShaderName, System.StringComparison.Ordinal) &&
                     rMat.renderQueue >= 4000;
                 bool textOk = tMat != null && tMat.shader != null &&
+                    tAtlas != null &&
+                    (_vrNumberText.font == null || tAtlas == _vrNumberText.font.atlasTexture) &&
                     string.Equals(tMat.shader.name, OverlayTmpShaderName, System.StringComparison.Ordinal) &&
                     tMat.renderQueue >= 4000;
                 return discOk && ringOk && textOk;
@@ -223,6 +226,7 @@ namespace VRGame.UI
                     c.renderMode = RenderMode.WorldSpace;
                     c.worldCamera = targetCamera;
                     c.sortingOrder = sortingOrder;
+                    c.additionalShaderChannels |= AdditionalCanvasShaderChannels.TexCoord1 | AdditionalCanvasShaderChannels.Normal | AdditionalCanvasShaderChannels.Tangent;
 
                     RectTransform crt = _vrCanvasGo.GetComponent<RectTransform>();
                     crt.sizeDelta = new Vector2(ringDiameterPx + 32f, ringDiameterPx + 32f);
@@ -359,25 +363,24 @@ namespace VRGame.UI
 
         private Material ResolveVrTmpOverlayMaterial(TMP_Text tmp)
         {
+            Texture liveAtlas = tmp != null && tmp.font != null ? tmp.font.atlasTexture : null;
             if (_runtimeVrTmpOverlayMat != null)
-                return _runtimeVrTmpOverlayMat;
-
-            if (vrOverlayTmpMaterial != null && vrOverlayTmpMaterial.shader != null &&
-                string.Equals(vrOverlayTmpMaterial.shader.name, OverlayTmpShaderName, System.StringComparison.Ordinal))
             {
-                _runtimeVrTmpOverlayMat = new Material(vrOverlayTmpMaterial)
-                {
-                    name = "ClimaxCountdownHud_VrOverlayTmp_Runtime",
-                    hideFlags = HideFlags.DontSave,
-                    renderQueue = VrOverlayTmpRenderQueue
-                };
+                if (liveAtlas != null && _runtimeVrTmpOverlayMat.HasProperty("_MainTex") && _runtimeVrTmpOverlayMat.GetTexture("_MainTex") != liveAtlas)
+                    _runtimeVrTmpOverlayMat.SetTexture("_MainTex", liveAtlas);
                 return _runtimeVrTmpOverlayMat;
             }
 
-            Shader overlayShader = Shader.Find(OverlayTmpShaderName);
-            Material baseMat = tmp != null
-                ? (tmp.fontSharedMaterial != null ? tmp.fontSharedMaterial : (tmp.font != null ? tmp.font.material : null))
-                : null;
+            // Always clone from the live TMP_FontAsset material so _MainTex and SDF atlas metrics
+            // match the active dynamic atlas, while taking the shader from the serialized
+            // vrOverlayTmpMaterial reference so Unity builds never strip it.
+            Shader overlayShader = (vrOverlayTmpMaterial != null && vrOverlayTmpMaterial.shader != null &&
+                                    string.Equals(vrOverlayTmpMaterial.shader.name, OverlayTmpShaderName, System.StringComparison.Ordinal))
+                ? vrOverlayTmpMaterial.shader
+                : Shader.Find(OverlayTmpShaderName);
+            Material baseMat = tmp != null && tmp.font != null && tmp.font.material != null
+                ? tmp.font.material
+                : vrOverlayTmpMaterial;
             if (overlayShader == null || baseMat == null)
                 return null;
 
@@ -388,6 +391,8 @@ namespace VRGame.UI
                 shader = overlayShader,
                 renderQueue = VrOverlayTmpRenderQueue
             };
+            if (liveAtlas != null && _runtimeVrTmpOverlayMat.HasProperty("_MainTex"))
+                _runtimeVrTmpOverlayMat.SetTexture("_MainTex", liveAtlas);
             return _runtimeVrTmpOverlayMat;
         }
 

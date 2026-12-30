@@ -936,6 +936,327 @@ namespace VRGame.Editor.PipelineTools
         {
             try { if (Directory.Exists(path)) Directory.Delete(path, recursive: true); } catch { }
         }
+
+        public static void SyncVoiceSubtitleAndVrOverlayMaterialsBatch()
+        {
+            int syncedMats = SyncVrTmpOverlayMaterialAtlases();
+            bool sceneSaved = EnsureVoiceSubtitleHudInPlayableScene();
+            Debug.Log($"SUB_VR_SYNC: syncedMats={syncedMats} sceneSaved={sceneSaved}");
+            DiagnoseVoiceSubtitleVrBatch();
+        }
+
+        private static int SyncVrTmpOverlayMaterialAtlases()
+        {
+            var pairs = new (string fontPath, string[] matPaths)[]
+            {
+                ("Assets/UI/Fonts/NotoSansJP-Medium SDF.asset", new[]
+                {
+                    "Assets/UI/Materials/NotoSansJP-Medium_SDF_VrOverlay.mat",
+                    "Assets/UI/Materials/NotoSansJP-Medium_SDF_GuideOverlay.mat"
+                }),
+                ("Assets/UI/Fonts/NotoSansJP-Bold SDF.asset", new[]
+                {
+                    "Assets/UI/Materials/NotoSansJP-Bold_SDF_VrOverlay.mat",
+                    "Assets/UI/Materials/NotoSansJP-Bold_SDF_GuideOverlay.mat"
+                })
+            };
+
+            int synced = 0;
+            foreach (var pair in pairs)
+            {
+                var font = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(pair.fontPath);
+                if (font == null || font.atlasTexture == null) continue;
+                Texture liveAtlas = font.atlasTexture;
+                foreach (string matPath in pair.matPaths)
+                {
+                    var mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+                    if (mat == null || !mat.HasProperty("_MainTex")) continue;
+                    Texture prevTex = mat.GetTexture("_MainTex");
+                    Debug.Log($"SUB_VR_DIAG_ASSETMAT: mat={mat.name} prevTex={(prevTex != null ? prevTex.name : "null")} liveAtlas={liveAtlas.name}");
+                    if (prevTex != liveAtlas)
+                    {
+                        mat.SetTexture("_MainTex", liveAtlas);
+                        EditorUtility.SetDirty(mat);
+                        synced++;
+                    }
+                }
+            }
+            if (synced > 0)
+                AssetDatabase.SaveAssets();
+            return synced;
+        }
+
+        public static void DiagnoseVoiceSubtitleVrBatch()
+        {
+            var scene = EditorSceneManager.OpenScene(PlayableScenePath, OpenSceneMode.Single);
+            if (!scene.IsValid())
+            {
+                Debug.LogError("SUB_VR_DIAG: Failed to open PlayableScene");
+                Debug.Log("RESULT_JSON: {\"ok\":false}");
+                return;
+            }
+
+            var subHud = UnityEngine.Object.FindFirstObjectByType<VoiceSubtitleHud>(FindObjectsInactive.Include);
+            var climaxHud = UnityEngine.Object.FindFirstObjectByType<ClimaxCountdownHud>(FindObjectsInactive.Include);
+            var faceCtrl = UnityEngine.Object.FindFirstObjectByType<CharacterFaceExpressionController>(FindObjectsInactive.Include);
+            var advCtrl = UnityEngine.Object.FindFirstObjectByType<AdvancedSettingsController>(FindObjectsInactive.Include);
+            var vrLoco = UnityEngine.Object.FindFirstObjectByType<VrLocomotionRigController>(FindObjectsInactive.Include);
+            var mainCam = Camera.main ?? UnityEngine.Object.FindFirstObjectByType<Camera>(FindObjectsInactive.Include);
+
+            if (subHud == null || faceCtrl == null || mainCam == null)
+            {
+                Debug.LogError($"SUB_VR_DIAG: Missing refs subHud={subHud != null} face={faceCtrl != null} cam={mainCam != null}");
+                Debug.Log("RESULT_JSON: {\"ok\":false}");
+                return;
+            }
+
+            var so = new SerializedObject(subHud);
+            TMP_FontAsset font = so.FindProperty("subtitleFont")?.objectReferenceValue as TMP_FontAsset;
+            Material vrTmpMatProp = so.FindProperty("vrOverlayTmpMaterial")?.objectReferenceValue as Material;
+            Debug.Log(
+                $"SUB_VR_DIAG_SERIALIZED: vrDist={so.FindProperty("vrDistanceMeters")?.floatValue:F3} " +
+                $"vrVert={so.FindProperty("vrVerticalOffsetMeters")?.floatValue:F3} " +
+                $"vrPitch={so.FindProperty("vrPitchDegrees")?.floatValue:F2} " +
+                $"vrScale={so.FindProperty("vrCanvasScale")?.floatValue:F6} " +
+                $"maxW={so.FindProperty("maxBoxWidthPx")?.floatValue:F1} " +
+                $"fontSize={so.FindProperty("fontSizePx")?.floatValue:F1} " +
+                $"outlineW={so.FindProperty("outlineWidth")?.floatValue:F3} " +
+                $"dilate={so.FindProperty("faceDilate")?.floatValue:F3} " +
+                $"font={(font != null ? font.name : "null")} " +
+                $"vrTmpMat={(vrTmpMatProp != null ? vrTmpMatProp.name : "null")}");
+
+            // Simulate VR 1.3x world scale on XR_Origin
+            if (vrLoco != null)
+                vrLoco.ApplyVrWorldScale(vrActiveOverride: true);
+
+            if (advCtrl != null) advCtrl.SetSubtitlesEnabled(true);
+            VoiceSubtitleManager.LoadForLanguage("ja");
+            faceCtrl.SetSceneMode(ExpressionSceneMode.Normal);
+            faceCtrl.StartVirtualClip("normal_1");
+            faceCtrl.StepSimulation(0.25f);
+            subHud.StepSubtitleSync(vrActiveOverride: true);
+
+            bool climaxOk = true;
+            if (climaxHud != null)
+            {
+                climaxHud.UpdateCountdown(5f, 10f);
+                climaxOk = climaxHud.HasVrOverlayAlwaysOnTop;
+                climaxHud.Hide();
+            }
+
+            Transform vrCanvasTr = mainCam.transform.Find("VoiceSubtitleHud_VR");
+            TMP_Text vrTmp = vrCanvasTr != null ? vrCanvasTr.GetComponentInChildren<TMP_Text>(true) : null;
+            if (vrCanvasTr == null || vrTmp == null)
+            {
+                Debug.LogError($"SUB_VR_DIAG: vrCanvas={vrCanvasTr != null} vrTmp={vrTmp != null}");
+                Debug.Log("RESULT_JSON: {\"ok\":false}");
+                return;
+            }
+
+            vrTmp.ForceMeshUpdate(ignoreActiveState: true, forceTextReparsing: true);
+            vrTmp.Rebuild(UnityEngine.UI.CanvasUpdate.PreRender);
+            vrTmp.canvasRenderer.SetMesh(vrTmp.mesh);
+            vrTmp.canvasRenderer.SetMaterial(vrTmp.fontSharedMaterial, 0);
+            Canvas.ForceUpdateCanvases();
+
+            var cr = vrTmp.canvasRenderer;
+            Vector3 vpCenter = mainCam.WorldToViewportPoint(vrTmp.transform.TransformPoint(vrTmp.textBounds.center));
+            Vector3 vpMin = mainCam.WorldToViewportPoint(vrTmp.transform.TransformPoint(vrTmp.textBounds.min));
+            Vector3 vpMax = mainCam.WorldToViewportPoint(vrTmp.transform.TransformPoint(vrTmp.textBounds.max));
+            var m = vrTmp.mesh;
+            Vector3 n0 = (m != null && m.normals != null && m.normals.Length > 0) ? m.normals[0] : Vector3.zero;
+            Color32 c0 = (m != null && m.colors32 != null && m.colors32.Length > 0) ? m.colors32[0] : default;
+            var uvList = new List<Vector4>();
+            if (m != null) m.GetUVs(0, uvList);
+            Vector4 mUv0 = uvList.Count > 0 ? uvList[0] : Vector4.zero;
+            Debug.Log(
+                $"SUB_VR_DIAG_CR: camMask=0x{mainCam.cullingMask:X} layer={vrTmp.gameObject.layer} " +
+                $"crMatCnt={cr.materialCount} crMat0={(cr.materialCount > 0 && cr.GetMaterial(0) != null ? cr.GetMaterial(0).name : "null")} " +
+                $"crAlpha={cr.GetAlpha():F2} crCull={cr.cull} meshVerts={(m != null ? m.vertexCount : -1)} " +
+                $"n0={n0} c0=({c0.r},{c0.g},{c0.b},{c0.a}) mUv0={mUv0:F4} " +
+                $"vpCenter={vpCenter:F3} vpMin={vpMin:F3} vpMax={vpMax:F3} activeInH={vrTmp.gameObject.activeInHierarchy}");
+
+            Material activeMat = vrTmp.fontSharedMaterial;
+            string kwStr = activeMat != null ? string.Join(",", activeMat.shaderKeywords) : "null";
+            Texture activeTex = activeMat != null && activeMat.HasProperty("_MainTex") ? activeMat.GetTexture("_MainTex") : null;
+            Texture2D activeTex2D = activeTex as Texture2D;
+            bool texMatchesLiveAtlas = activeTex != null && vrTmp.font != null && activeTex == vrTmp.font.atlasTexture;
+
+            Debug.Log(
+                $"SUB_VR_DIAG_MAT: mat={(activeMat != null ? activeMat.name : "null")} shader={(activeMat != null && activeMat.shader != null ? activeMat.shader.name : "null")} " +
+                $"q={(activeMat != null ? activeMat.renderQueue : -1)} kw=[{kwStr}] " +
+                $"dilate={(activeMat != null && activeMat.HasProperty("_FaceDilate") ? activeMat.GetFloat("_FaceDilate") : -99f):F3} " +
+                $"outlineW={(activeMat != null && activeMat.HasProperty("_OutlineWidth") ? activeMat.GetFloat("_OutlineWidth") : -99f):F3} " +
+                $"outlineSoft={(activeMat != null && activeMat.HasProperty("_OutlineSoftness") ? activeMat.GetFloat("_OutlineSoftness") : -99f):F3} " +
+                $"tex={(activeTex2D != null ? $"{activeTex2D.name} {activeTex2D.width}x{activeTex2D.height} fmt={activeTex2D.format}" : "null")} " +
+                $"texMatchesAtlas={texMatchesLiveAtlas} climaxVrOverlayOk={climaxOk} subHudVrOverlayOk={subHud.HasVrOverlayAlwaysOnTop}");
+
+            // Render ONLY VoiceSubtitleHud_VR from a dedicated non-stereo capture camera at Main Camera's
+            // exact VR pose (90deg FOV, 1024x1024 RT) so URP batchmode renders cleanly without stereo eye gating.
+            Canvas vrCanvas = vrCanvasTr.GetComponent<Canvas>();
+            Camera prevWorldCam = vrCanvas != null ? vrCanvas.worldCamera : null;
+            var hiddenRenderers = new List<Renderer>();
+            foreach (var r in UnityEngine.Object.FindObjectsByType<Renderer>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+            {
+                if (r != null && r.enabled)
+                {
+                    hiddenRenderers.Add(r);
+                    r.enabled = false;
+                }
+            }
+            var hiddenCanvases = new List<Canvas>();
+            foreach (var c in UnityEngine.Object.FindObjectsByType<Canvas>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+            {
+                if (c != null && c.enabled && c.gameObject != vrCanvasTr.gameObject)
+                {
+                    hiddenCanvases.Add(c);
+                    c.enabled = false;
+                }
+            }
+
+            bool prevAsync = ShaderUtil.allowAsyncCompilation;
+            var diagCamGo = new GameObject("__DiagSubVrCam");
+            diagCamGo.transform.position = mainCam.transform.position;
+            diagCamGo.transform.rotation = mainCam.transform.rotation;
+            var diagCam = diagCamGo.AddComponent<Camera>();
+            diagCam.clearFlags = CameraClearFlags.SolidColor;
+            diagCam.backgroundColor = new Color(0.5f, 0.5f, 0.5f, 1f);
+            diagCam.fieldOfView = 90f;
+            diagCam.nearClipPlane = 0.01f;
+            diagCam.farClipPlane = 50f;
+            diagCam.cullingMask = -1;
+            diagCam.allowMSAA = false;
+            diagCam.stereoTargetEye = StereoTargetEyeMask.None;
+            if (vrCanvas != null) vrCanvas.worldCamera = diagCam;
+
+            var rt = new RenderTexture(1024, 1024, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+            var tex = new Texture2D(1024, 1024, TextureFormat.RGBA32, false, false);
+            bool renderOk = false;
+            try
+            {
+                ShaderUtil.allowAsyncCompilation = false;
+                diagCam.targetTexture = rt;
+                Canvas.ForceUpdateCanvases();
+                diagCam.Render();
+
+                RenderTexture prev = RenderTexture.active;
+                RenderTexture.active = rt;
+                tex.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0);
+                tex.Apply();
+                RenderTexture.active = prev;
+
+                // Measure Canvas render first; if EditMode Canvas batching didn't emit geometry, also test exact TMP mesh+mat via MeshRenderer!
+                AnalyzeSubtitleRender(tex, rt.width, rt.height, out int bw, out int bh, out int minX, out int minY, out int maxX, out int maxY, out int nonBg, out int brightFace, out int darkOutline, out float minLum, out float maxLum, out Color32 bgRef);
+                Debug.Log(
+                    $"SUB_VR_DIAG_CANVAS_RENDER: bgRef=({bgRef.r},{bgRef.g},{bgRef.b}) lumRange=({minLum:F2}..{maxLum:F2}) " +
+                    $"channels={(vrCanvas != null ? vrCanvas.additionalShaderChannels.ToString() : "null")} " +
+                    $"bbox=({minX},{minY})-({maxX},{maxY}) sizePx={bw}x{bh} nonBgPx={nonBg} brightFacePx={brightFace} darkOutlinePx={darkOutline}");
+
+                if (nonBg == 0 && vrTmp.mesh != null && vrTmp.fontSharedMaterial != null)
+                {
+                    var mrGo = new GameObject("__DiagSubMeshProbe");
+                    mrGo.transform.position = vrTmp.transform.position;
+                    mrGo.transform.rotation = vrTmp.transform.rotation;
+                    mrGo.transform.localScale = vrTmp.transform.lossyScale;
+                    var mf = mrGo.AddComponent<MeshFilter>();
+                    mf.sharedMesh = vrTmp.mesh;
+                    var mr = mrGo.AddComponent<MeshRenderer>();
+                    mr.sharedMaterial = vrTmp.fontSharedMaterial;
+                    try
+                    {
+                        diagCam.Render();
+                        prev = RenderTexture.active;
+                        RenderTexture.active = rt;
+                        tex.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0);
+                        tex.Apply();
+                        RenderTexture.active = prev;
+                        AnalyzeSubtitleRender(tex, rt.width, rt.height, out bw, out bh, out minX, out minY, out maxX, out maxY, out nonBg, out brightFace, out darkOutline, out minLum, out maxLum, out bgRef);
+                    }
+                    finally
+                    {
+                        UnityEngine.Object.DestroyImmediate(mrGo);
+                    }
+                }
+
+                float fillFraction = (bw > 0 && bh > 0) ? (float)nonBg / (bw * bh) : 0f;
+                float faceRatio = nonBg > 0 ? (float)brightFace / nonBg : 0f;
+                float outlineRatio = nonBg > 0 ? (float)darkOutline / nonBg : 0f;
+                renderOk = bw >= 200 && bw <= 960 && bh >= 20 && bh <= 140 &&
+                           fillFraction > 0.15f && fillFraction < 0.85f &&
+                           faceRatio >= 0.20f && outlineRatio >= 0.10f &&
+                           minLum < 0.30f && maxLum > 0.90f;
+                Debug.Log(
+                    $"SUB_VR_DIAG_RENDER: ok={renderOk} rt={rt.width}x{rt.height} bgRef=({bgRef.r},{bgRef.g},{bgRef.b}) lum=({minLum:F2}..{maxLum:F2}) " +
+                    $"channels={(vrCanvas != null ? vrCanvas.additionalShaderChannels.ToString() : "null")} " +
+                    $"bbox=({minX},{minY})-({maxX},{maxY}) sizePx={bw}x{bh} bboxFill={fillFraction:P1} " +
+                    $"nonBgPx={nonBg} brightFacePx={brightFace}({faceRatio:P1}) darkOutlinePx={darkOutline}({outlineRatio:P1})");
+            }
+            finally
+            {
+                ShaderUtil.allowAsyncCompilation = prevAsync;
+                if (vrCanvas != null) vrCanvas.worldCamera = prevWorldCam;
+                diagCam.targetTexture = null;
+                UnityEngine.Object.DestroyImmediate(diagCamGo);
+                foreach (var r in hiddenRenderers) if (r != null) r.enabled = true;
+                foreach (var c in hiddenCanvases) if (c != null) c.enabled = true;
+                UnityEngine.Object.DestroyImmediate(tex);
+                rt.Release();
+                UnityEngine.Object.DestroyImmediate(rt);
+                if (vrLoco != null) vrLoco.ApplyVrWorldScale(vrActiveOverride: false);
+            }
+
+            // Also verify long 35-char Japanese subtitle wraps cleanly within vrMaxBoxWidthPx (860px -> 2 balanced centered lines)
+            faceCtrl.StartVirtualClip("climax_3");
+            faceCtrl.StepSimulation(0.25f);
+            subHud.StepSubtitleSync(vrActiveOverride: true);
+            vrTmp.ForceMeshUpdate(ignoreActiveState: true, forceTextReparsing: true);
+            bool longWrapOk = vrTmp.textInfo.lineCount >= 1 && vrTmp.textInfo.lineCount <= 2 &&
+                              vrTmp.textBounds.size.x <= 865f;
+            Debug.Log($"SUB_VR_DIAG_LONG: clip='climax_3' lines={vrTmp.textInfo.lineCount} chars={vrTmp.textInfo.characterCount} widthPx={vrTmp.textBounds.size.x:F1} heightPx={vrTmp.textBounds.size.y:F1} ok={longWrapOk}");
+
+            bool allOk = texMatchesLiveAtlas && climaxOk && subHud.HasVrOverlayAlwaysOnTop && renderOk && longWrapOk;
+            Debug.Log($"RESULT_JSON: {{\"ok\":{(allOk ? "true" : "false")},\"texMatchesAtlas\":{(texMatchesLiveAtlas ? "true" : "false")},\"climaxOk\":{(climaxOk ? "true" : "false")},\"renderOk\":{(renderOk ? "true" : "false")},\"longWrapOk\":{(longWrapOk ? "true" : "false")}}}");
+        }
+
+        private static void AnalyzeSubtitleRender(
+            Texture2D tex, int width, int height,
+            out int bw, out int bh,
+            out int minX, out int minY, out int maxX, out int maxY,
+            out int nonBg, out int brightFace, out int darkOutline,
+            out float minLum, out float maxLum,
+            out Color32 bgRef)
+        {
+            Color32[] px = tex.GetPixels32();
+            bgRef = px[0];
+            minX = width; maxX = -1; minY = height; maxY = -1;
+            nonBg = 0; brightFace = 0; darkOutline = 0;
+            minLum = 1f; maxLum = 0f;
+            for (int y = 0; y < height; y++)
+            {
+                for (int x = 0; x < width; x++)
+                {
+                    Color32 c = px[y * width + x];
+                    int dr = Mathf.Abs(c.r - bgRef.r);
+                    int dg = Mathf.Abs(c.g - bgRef.g);
+                    int db = Mathf.Abs(c.b - bgRef.b);
+                    if (dr > 12 || dg > 12 || db > 12)
+                    {
+                        nonBg++;
+                        if (x < minX) minX = x;
+                        if (x > maxX) maxX = x;
+                        if (y < minY) minY = y;
+                        if (y > maxY) maxY = y;
+                        float lum = (c.r + c.g + c.b) / (3f * 255f);
+                        if (lum < minLum) minLum = lum;
+                        if (lum > maxLum) maxLum = lum;
+                        if (lum > 0.72f) brightFace++;
+                        else if (lum < 0.38f) darkOutline++;
+                    }
+                }
+            }
+            bw = maxX >= minX ? (maxX - minX + 1) : 0;
+            bh = maxY >= minY ? (maxY - minY + 1) : 0;
+        }
     }
 }
 #endif

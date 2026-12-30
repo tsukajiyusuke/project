@@ -276,6 +276,7 @@ namespace VRGame.UI
             {
                 targetCanvas.renderMode = RenderMode.WorldSpace;
                 targetCanvas.sortingOrder = 5000;
+                targetCanvas.additionalShaderChannels |= AdditionalCanvasShaderChannels.TexCoord1 | AdditionalCanvasShaderChannels.Normal | AdditionalCanvasShaderChannels.Tangent;
                 if (targetCanvasScaler != null)
                 {
                     targetCanvasScaler.uiScaleMode = CanvasScaler.ScaleMode.ConstantPixelSize;

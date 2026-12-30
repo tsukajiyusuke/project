@@ -328,6 +328,7 @@ namespace VRGame.UI
             Canvas canvas = canvasGo.GetComponent<Canvas>();
             canvas.renderMode = RenderMode.WorldSpace;
             canvas.sortingOrder = 6000;
+            canvas.additionalShaderChannels |= AdditionalCanvasShaderChannels.TexCoord1 | AdditionalCanvasShaderChannels.Normal | AdditionalCanvasShaderChannels.Tangent;
 
             RectTransform cRt = canvasGo.GetComponent<RectTransform>();
             cRt.sizeDelta = cardSizePx;
