@@ -186,6 +186,29 @@ namespace VRGame.UI
             }
         }
 
+        public static bool TryParseSubtitleFileToDictionary(string filePath, Dictionary<string, string> output, out string speakerName)
+        {
+            speakerName = string.Empty;
+            if (output == null || string.IsNullOrEmpty(filePath) || !File.Exists(filePath))
+                return false;
+
+            string raw = UiLocalizationManager.TryReadUtf8File(filePath);
+            if (string.IsNullOrEmpty(raw))
+                return false;
+
+            try
+            {
+                var parser = new SubtitleJsonParser(raw);
+                parser.ParseRoot(output, out speakerName);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"VOICE_SUB_WARN: Could not parse '{filePath}': {ex.Message}");
+                return false;
+            }
+        }
+
         private static bool TryParseSubtitleJson(string rawJson, string sourceLabel)
         {
             try

@@ -346,19 +346,48 @@ namespace VRGame.Editor.PipelineTools
             string fullPath = Path.GetFullPath(Path.Combine(Application.dataPath, "..", DefaultSubtitleJsonAssetPath));
             Directory.CreateDirectory(Path.GetDirectoryName(fullPath));
 
+            // Preserve any existing user-authored subtitle lines in subtitles/ja.json, and fill empty entries
+            // from assets_raw/audio_jp/ja.json if present (read-only source), so running BindAndGenerate never wipes text!
+            var existingMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            string speakerName = string.Empty;
+            if (File.Exists(fullPath))
+                VoiceSubtitleManager.TryParseSubtitleFileToDictionary(fullPath, existingMap, out speakerName);
+
+            string rawSourcePath = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "assets_raw", "audio_jp", "ja.json"));
+            if (File.Exists(rawSourcePath))
+            {
+                var rawMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                if (VoiceSubtitleManager.TryParseSubtitleFileToDictionary(rawSourcePath, rawMap, out string rawSpeaker))
+                {
+                    if (string.IsNullOrEmpty(speakerName) && !string.IsNullOrEmpty(rawSpeaker))
+                        speakerName = rawSpeaker;
+                    foreach (var kv in rawMap)
+                    {
+                        if (!string.IsNullOrEmpty(kv.Value) &&
+                            (!existingMap.TryGetValue(kv.Key, out string cur) || string.IsNullOrEmpty(cur)))
+                        {
+                            existingMap[kv.Key] = kv.Value;
+                        }
+                    }
+                }
+            }
+
+            int populatedCount = 0;
             var sb = new StringBuilder(4096);
             sb.Append("{\n");
             sb.Append("  \"meta\": {\n");
             sb.Append("    \"languageName\": \"日本語\",\n");
             sb.Append("    \"languageCode\": \"ja\",\n");
-            sb.Append("    \"speakerName\": \"\",\n");
+            sb.Append("    \"speakerName\": \"").Append(EscapeJson(speakerName ?? string.Empty)).Append("\",\n");
             sb.Append("    \"notes\": \"各ボイスクリップIDに対応する字幕テキストを記入してください。空文字\\\"\\\"のクリップは字幕を表示しません。\"\n");
             sb.Append("  },\n");
             sb.Append("  \"subtitles\": {\n");
             string[] clipIds = VoiceSubtitleManager.CanonicalVoiceClipIds;
             for (int i = 0; i < clipIds.Length; i++)
             {
-                sb.Append("    \"").Append(EscapeJson(clipIds[i])).Append("\": \"\"");
+                string val = existingMap.TryGetValue(clipIds[i], out string found) && found != null ? found : string.Empty;
+                if (!string.IsNullOrEmpty(val)) populatedCount++;
+                sb.Append("    \"").Append(EscapeJson(clipIds[i])).Append("\": \"").Append(EscapeJson(val)).Append('"');
                 if (i < clipIds.Length - 1) sb.Append(',');
                 sb.Append('\n');
             }
@@ -366,7 +395,7 @@ namespace VRGame.Editor.PipelineTools
             sb.Append("}\n");
 
             File.WriteAllText(fullPath, sb.ToString(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-            Debug.Log($"VOICE_SUB_JSON_WRITTEN: path='{DefaultSubtitleJsonAssetPath}' clips={clipIds.Length}");
+            Debug.Log($"VOICE_SUB_JSON_WRITTEN: path='{DefaultSubtitleJsonAssetPath}' clips={clipIds.Length} populated={populatedCount}");
         }
 
         private sealed class JsonNode
@@ -480,6 +509,8 @@ namespace VRGame.Editor.PipelineTools
                     errors.Add("Default shipped ja.json should have HasNonDefaultOverrides == false");
                 if (VoiceSubtitleManager.LoadedClipEntryCount != VoiceSubtitleManager.CanonicalVoiceClipIds.Length)
                     errors.Add($"Default subtitles/ja.json count mismatch: loaded={VoiceSubtitleManager.LoadedClipEntryCount}, expected={VoiceSubtitleManager.CanonicalVoiceClipIds.Length}");
+                if (string.IsNullOrWhiteSpace(VoiceSubtitleManager.GetSubtitleText("normal_1")))
+                    errors.Add("Default subtitles/ja.json expected non-empty subtitle text for 'normal_1'");
                 for (int ci = 0; ci < VoiceSubtitleManager.CanonicalVoiceClipIds.Length; ci++)
                 {
                     if (VoiceSubtitleManager.IsIdlingClipId(VoiceSubtitleManager.CanonicalVoiceClipIds[ci]))
@@ -702,7 +733,17 @@ namespace VRGame.Editor.PipelineTools
 
                 subHud.StepSubtitleSync(vrActiveOverride: true);
                 if (!subHud.IsVisible || !subHud.HasVrOverlayAlwaysOnTop)
-                    errors.Add($"VR Subtitle HUD overlay check failed: visible={subHud.IsVisible} overlay={subHud.HasVrOverlayAlwaysOnTop}");
+                    errors.Add($"VR Subtitle HUD overlay check failed: visible={subHud.IsVisible} overlay={subHud.HasVrOverlayAlwaysOnTop} qG={subHud.VrGraphicRenderQueue} qT={subHud.VrTmpRenderQueue}");
+                if (subHud.ActiveSortingOrder >= 5000)
+                    errors.Add($"VoiceSubtitleHud sortingOrder ({subHud.ActiveSortingOrder}) must be < SettingsMenuUI (5000)");
+                if (subHud.VrGraphicRenderQueue != VoiceSubtitleHud.VrOverlayGraphicRenderQueue ||
+                    subHud.VrTmpRenderQueue != VoiceSubtitleHud.VrOverlayTmpRenderQueue ||
+                    subHud.VrTmpRenderQueue >= SettingsMenuInputAndPlacement.VrOverlayRenderQueue)
+                    errors.Add($"VoiceSubtitleHud VR renderQueue ({subHud.VrGraphicRenderQueue}/{subHud.VrTmpRenderQueue}) must sit between 3D objects (<=3002) and Menu/Controller UI (>=4000)");
+                if (subHud.PcBoxAnchorMin.y > 0.01f)
+                    errors.Add($"PC VoiceSubtitleHud expected bottom-anchored (anchorMin.y=0), got {subHud.PcBoxAnchorMin.y:F2}");
+                if (subHud.VrLocalY > -0.28f)
+                    errors.Add($"VR VoiceSubtitleHud expected bottom-of-view placement (localY <= -0.28), got {subHud.VrLocalY:F3}");
 
                 // Live language switch mid-clip to 'ja' -> immediately updates to "日本語ノーマル字幕テスト"!
                 advCtrl.SelectLanguage("ja");

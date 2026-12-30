@@ -8,18 +8,24 @@ using VRGame.Lipsync;
 namespace VRGame.UI
 {
     /// <summary>
-    /// Dual PC (ScreenSpaceOverlay, bottom-center) and OpenXR VR (Camera-attached WorldSpace ZTest-Always overlay)
-    /// voice subtitle HUD synchronized with CharacterFaceExpressionController.ActiveClip.
+    /// Dual PC (ScreenSpaceOverlay, bottom-center) and OpenXR VR (Camera-attached WorldSpace ZTest-Always overlay
+    /// at the bottom of view) voice subtitle HUD synchronized with CharacterFaceExpressionController.ActiveClip.
+    /// Layer ordering (Back -> Front):
+    ///   3D in-game objects (&lt;= 3002) &lt; VoiceSubtitleHud (VR queue 3990/3991, sortingOrder 4000)
+    ///   &lt; SettingsMenuUI (VR queue 4000, sortingOrder 5000) &lt; VR Pointer/Controllers/Guide (4005..4012, 5500..6000)
+    ///   &lt; ClimaxCountdownHud (4100/4101, 9500) &lt; SceneTransitionFader (4500, 32000).
     /// Reads separate external subtitle JSONs via VoiceSubtitleManager (Localization/subtitles/&lt;lang&gt;.json).
     /// Zero idle GPU overdraw when hidden or when active clip has an empty subtitle string.
     /// </summary>
-    [DefaultExecutionOrder(12700)]
+    [DefaultExecutionOrder(12750)]
     public class VoiceSubtitleHud : MonoBehaviour
     {
         public const string OverlayUiShaderName = "VRGame/UI/WorldSpaceOverlayDefault";
         public const string OverlayTmpShaderName = "TextMeshPro/Distance Field Overlay";
-        public const int VrOverlayGraphicRenderQueue = 4100;
-        public const int VrOverlayTmpRenderQueue = 4101;
+        // Strictly above all 3D scene objects (<= 3002) and strictly behind SettingsMenuUI (4000) & VR Controller UI (4005..4012)
+        public const int VrOverlayGraphicRenderQueue = 3990;
+        public const int VrOverlayTmpRenderQueue = 3991;
+        public const int DefaultSortingOrder = 4000; // Strictly behind SettingsMenuUI (5000) & VrControllerGuideUi (6000)
 
         [Header("References")]
         [SerializeField] private Camera targetCamera;
@@ -31,15 +37,16 @@ namespace VRGame.UI
 
         [Header("Layout & Visuals")]
         [SerializeField] private float vrDistanceMeters = 0.95f;
-        [SerializeField] private float vrVerticalOffsetMeters = -0.26f;
+        [SerializeField] private float vrVerticalOffsetMeters = -0.32f;
+        [SerializeField] private float vrPitchDegrees = 14f;
         [SerializeField] private float vrCanvasScale = 0.00072f;
-        [SerializeField] private float pcBottomMarginPx = 68f;
+        [SerializeField] private float pcBottomMarginPx = 38f;
         [SerializeField] private float maxBoxWidthPx = 1040f;
         [SerializeField] private float fontSizePx = 28f;
         [SerializeField] private Color boxBgColor = new Color(0.06f, 0.065f, 0.085f, 0.78f);
         [SerializeField] private Color boxBorderColor = new Color(0.89f, 0.78f, 0.49f, 0.42f);
         [SerializeField] private Color textColor = new Color(0.98f, 0.98f, 0.99f, 1.0f);
-        [SerializeField] private int sortingOrder = 9450;
+        [SerializeField] private int sortingOrder = DefaultSortingOrder;
 
         private GameObject _pcCanvasGo;
         private RectTransform _pcBoxRt;
@@ -53,6 +60,8 @@ namespace VRGame.UI
 
         private Material _runtimeVrGraphicOverlayMat;
         private Material _runtimeVrTmpOverlayMat;
+        private readonly System.Collections.Generic.Dictionary<Material, Material> _runtimeVrSubMeshOverlayMats =
+            new System.Collections.Generic.Dictionary<Material, Material>();
         private static Sprite _cachedPillSprite;
         private static Sprite _cachedBorderSprite;
 
@@ -65,6 +74,11 @@ namespace VRGame.UI
         public bool IsVisible { get; private set; }
         public string CurrentClipId { get; private set; } = string.Empty;
         public string CurrentDisplayedText { get; private set; } = string.Empty;
+        public int ActiveSortingOrder => sortingOrder;
+        public int VrGraphicRenderQueue => _vrBoxBg != null && _vrBoxBg.material != null ? _vrBoxBg.material.renderQueue : -1;
+        public int VrTmpRenderQueue => _vrSubtitleText != null && _vrSubtitleText.fontSharedMaterial != null ? _vrSubtitleText.fontSharedMaterial.renderQueue : -1;
+        public Vector2 PcBoxAnchorMin => _pcBoxRt != null ? _pcBoxRt.anchorMin : Vector2.zero;
+        public float VrLocalY => _vrCanvasGo != null ? _vrCanvasGo.transform.localPosition.y : 0f;
 
         public bool HasVrOverlayAlwaysOnTop
         {
@@ -76,10 +90,14 @@ namespace VRGame.UI
                 Material tMat = _vrSubtitleText.fontSharedMaterial;
                 bool gOk = gMat != null && gMat.shader != null &&
                            string.Equals(gMat.shader.name, OverlayUiShaderName, StringComparison.Ordinal) &&
-                           gMat.renderQueue >= 4000;
+                           gMat.renderQueue == VrOverlayGraphicRenderQueue &&
+                           gMat.renderQueue > 3500 &&
+                           gMat.renderQueue < SettingsMenuInputAndPlacement.VrOverlayRenderQueue;
                 bool tOk = tMat != null && tMat.shader != null &&
                            string.Equals(tMat.shader.name, OverlayTmpShaderName, StringComparison.Ordinal) &&
-                           tMat.renderQueue >= 4000;
+                           tMat.renderQueue == VrOverlayTmpRenderQueue &&
+                           tMat.renderQueue > gMat.renderQueue &&
+                           tMat.renderQueue < SettingsMenuInputAndPlacement.VrOverlayRenderQueue;
                 return gOk && tOk;
             }
         }
@@ -123,6 +141,13 @@ namespace VRGame.UI
                 else DestroyImmediate(_runtimeVrTmpOverlayMat);
                 _runtimeVrTmpOverlayMat = null;
             }
+            foreach (var kv in _runtimeVrSubMeshOverlayMats)
+            {
+                if (kv.Value == null) continue;
+                if (Application.isPlaying) Destroy(kv.Value);
+                else DestroyImmediate(kv.Value);
+            }
+            _runtimeVrSubMeshOverlayMats.Clear();
         }
 
         private void LateUpdate()
@@ -202,6 +227,7 @@ namespace VRGame.UI
                 {
                     _vrSubtitleText.text = formatted;
                     ResizeBoxToFit(_vrBoxRt, _vrSubtitleText);
+                    SyncVrSubMeshOverlayMaterials(_vrSubtitleText);
                 }
             }
         }
@@ -229,6 +255,11 @@ namespace VRGame.UI
             subtitleFont = fontAsset;
             if (overlayGraphicMat != null) vrOverlayGraphicMaterial = overlayGraphicMat;
             if (overlayTmpMat != null) vrOverlayTmpMaterial = overlayTmpMat;
+            sortingOrder = DefaultSortingOrder;
+            pcBottomMarginPx = 38f;
+            vrDistanceMeters = 0.95f;
+            vrVerticalOffsetMeters = -0.32f;
+            vrPitchDegrees = 14f;
         }
 
         private void HandleSubtitlesReloaded()
@@ -303,7 +334,7 @@ namespace VRGame.UI
                     _vrCanvasGo = new GameObject("VoiceSubtitleHud_VR");
                     _vrCanvasGo.transform.SetParent(targetCamera.transform, false);
                     _vrCanvasGo.transform.localPosition = new Vector3(0f, vrVerticalOffsetMeters, vrDistanceMeters);
-                    _vrCanvasGo.transform.localRotation = Quaternion.identity;
+                    _vrCanvasGo.transform.localRotation = Quaternion.Euler(vrPitchDegrees, 0f, 0f);
                     _vrCanvasGo.transform.localScale = Vector3.one * vrCanvasScale;
 
                     Canvas c = _vrCanvasGo.AddComponent<Canvas>();
@@ -312,6 +343,7 @@ namespace VRGame.UI
                     c.sortingOrder = sortingOrder;
 
                     RectTransform crt = _vrCanvasGo.GetComponent<RectTransform>();
+                    crt.pivot = new Vector2(0.5f, 0f);
                     crt.sizeDelta = new Vector2(maxBoxWidthPx + 40f, 220f);
 
                     BuildSubtitleBox(_vrCanvasGo.transform, isPcBottomAnchored: false, applyVrOverlay: true, out _vrBoxRt, out _vrBoxBg, out _vrBoxBorder, out _vrSubtitleText);
@@ -341,9 +373,11 @@ namespace VRGame.UI
             }
             else
             {
-                boxRt.anchorMin = new Vector2(0.5f, 0.5f);
-                boxRt.anchorMax = new Vector2(0.5f, 0.5f);
-                boxRt.pivot = new Vector2(0.5f, 0.5f);
+                // Anchor bottom-center inside VR canvas too so multi-line subtitles expand slightly upward
+                // without dipping below the lower lens edge.
+                boxRt.anchorMin = new Vector2(0.5f, 0f);
+                boxRt.anchorMax = new Vector2(0.5f, 0f);
+                boxRt.pivot = new Vector2(0.5f, 0f);
                 boxRt.anchoredPosition = Vector2.zero;
             }
             boxRt.sizeDelta = new Vector2(maxBoxWidthPx, 74f);
@@ -451,6 +485,41 @@ namespace VRGame.UI
                 _runtimeVrTmpOverlayMat.renderQueue = VrOverlayTmpRenderQueue;
             }
             return _runtimeVrTmpOverlayMat;
+        }
+
+        /// <summary>
+        /// Ensures any TMP_SubMeshUI created for fallback glyphs (e.g. heart symbol ♡ or foreign scripts)
+        /// also uses ZTest-Always Distance Field Overlay at VrOverlayTmpRenderQueue (3991), keeping all
+        /// subtitle glyphs strictly in front of 3D world objects and strictly behind Menu &amp; Controller UI.
+        /// </summary>
+        private void SyncVrSubMeshOverlayMaterials(TMP_Text tmp)
+        {
+            if (tmp == null) return;
+            tmp.ForceMeshUpdate();
+            TMP_SubMeshUI[] subMeshes = tmp.GetComponentsInChildren<TMP_SubMeshUI>(true);
+            if (subMeshes == null || subMeshes.Length == 0) return;
+
+            Shader overlayTmpShader = Shader.Find(OverlayTmpShaderName);
+            if (overlayTmpShader == null) return;
+
+            for (int i = 0; i < subMeshes.Length; i++)
+            {
+                TMP_SubMeshUI sm = subMeshes[i];
+                if (sm == null) continue;
+                Material src = sm.sharedMaterial != null ? sm.sharedMaterial : (sm.fontAsset != null ? sm.fontAsset.material : null);
+                if (src == null) continue;
+                if (src.shader == overlayTmpShader && src.renderQueue == VrOverlayTmpRenderQueue)
+                    continue;
+
+                if (!_runtimeVrSubMeshOverlayMats.TryGetValue(src, out Material clone) || clone == null)
+                {
+                    clone = new Material(src);
+                    clone.shader = overlayTmpShader;
+                    clone.renderQueue = VrOverlayTmpRenderQueue;
+                    _runtimeVrSubMeshOverlayMats[src] = clone;
+                }
+                sm.sharedMaterial = clone;
+            }
         }
 
         private static void EnsureProceduralSprites()
