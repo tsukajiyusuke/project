@@ -79,7 +79,8 @@ namespace VRGame.UI
 
         public bool IsOpen => _isOpen;
         public bool IsVrModeActive => XRSettings.isDeviceActive;
-        public float VrSphereRadiusMeters => Mathf.Max(0.35f, vrDistanceMeters);
+        public float VrSphereRadiusMeters => Mathf.Max(0.35f, vrDistanceMeters) * GetTrackedRigScale();
+        public float VrCanvasWorldScale => vrCanvasScale * GetTrackedRigScale();
         public Vector3 CurrentSphereDirectionWorld => _sphereDirWorld;
         public bool HasAppliedAlwaysOnTopMaterials => _overlayMaterialsApplied;
 
@@ -284,7 +285,7 @@ namespace VRGame.UI
                 if (canvasRt != null)
                 {
                     canvasRt.sizeDelta = new Vector2(1120f, 748f);
-                    canvasRt.localScale = Vector3.one * vrCanvasScale;
+                    canvasRt.localScale = Vector3.one * VrCanvasWorldScale;
                     canvasRt.localPosition = Vector3.zero;
                     canvasRt.localRotation = Quaternion.identity;
                 }
@@ -456,10 +457,25 @@ namespace VRGame.UI
 
         private void ApplySphericalTransformFromCamera(Camera cam)
         {
+            float rigScale = GetTrackedRigScale();
+            if (targetCanvas != null && targetCanvas.renderMode == RenderMode.WorldSpace)
+            {
+                RectTransform canvasRt = targetCanvas.GetComponent<RectTransform>();
+                if (canvasRt != null)
+                    canvasRt.localScale = Vector3.one * (vrCanvasScale * rigScale);
+            }
             Vector3 dir = _sphereDirWorld.sqrMagnitude > 1e-5f ? _sphereDirWorld.normalized : Vector3.forward;
-            Vector3 pos = cam.transform.position + dir * VrSphereRadiusMeters + Vector3.up * vrVerticalOffsetMeters;
+            Vector3 pos = cam.transform.position + dir * VrSphereRadiusMeters + Vector3.up * (vrVerticalOffsetMeters * rigScale);
             Quaternion rot = Quaternion.LookRotation(dir, Vector3.up);
             transform.SetPositionAndRotation(pos, rot);
+        }
+
+        private float GetTrackedRigScale()
+        {
+            Transform rig = ResolveTrackedRig();
+            if (rig == null) return 1f;
+            float s = rig.lossyScale.x;
+            return s > 0.05f ? s : 1f;
         }
 
         private Material ResolveGraphicOverlayMaterial()

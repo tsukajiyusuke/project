@@ -98,6 +98,15 @@ namespace VRGame.UI
         [SerializeField] private Vector3 playAreaAnchorCenter = new Vector3(0f, 0.85f, 0f);
         [SerializeField] private float maxCameraRadiusMeters = 5.5f;
 
+        public const float DefaultVrWorldScaleMultiplier = 1.3f;
+
+        [Header("VR World Scale (Perceived 3D Scale via XR Origin IPD Scale)")]
+        [Tooltip("Perceived VR world scale multiplier (>1.0 makes 3D models & room feel larger without altering physics/GPZ/IK). 1.3 = 1.3x perceived scale (XR Origin scale = 1/1.3).")]
+        [Range(0.5f, 2.5f)]
+        [SerializeField] private float vrWorldScaleMultiplier = DefaultVrWorldScaleMultiplier;
+        [Tooltip("Maximum MainCamera nearClipPlane in VR so close-up viewing at enlarged scale never clips character skin.")]
+        [SerializeField] private float vrNearClipPlaneMeters = 0.01f;
+
         [Header("OpenXR Home-Button Long-Press Recenter Reset")]
         [Tooltip("Listen to XRInputSubsystem.trackingOriginUpdated (Meta Quest Home button long-press / OpenXR recenter).")]
         [SerializeField] private bool resetViewpointOnTrackingOriginUpdated = true;
@@ -175,10 +184,13 @@ namespace VRGame.UI
             _rightPointer != null && _rightPointer.line != null
                 ? _rightPointer.line.sortingOrder
                 : -1;
+        public float VrWorldScaleMultiplier => Mathf.Clamp(vrWorldScaleMultiplier, 0.5f, 2.5f);
+        public float TargetVrRigLocalScale => 1f / VrWorldScaleMultiplier;
 
         private void Awake()
         {
             ResolveMissingReferences();
+            ApplyVrWorldScale();
             DisableUnusedControllerUi();
             SuppressDefaultXriPointerVisuals();
             EnforceGrabMoveProviderSettings();
@@ -189,6 +201,7 @@ namespace VRGame.UI
         private void OnEnable()
         {
             _enableTimeUnscaled = Time.unscaledTime;
+            ApplyVrWorldScale();
             _rightStickAction?.Enable();
             _leftStickAction?.Enable();
             _nextMotionXAction?.Enable();
@@ -233,11 +246,43 @@ namespace VRGame.UI
             if (_runtimeReticleMat != null) { Destroy(_runtimeReticleMat); _runtimeReticleMat = null; }
         }
 
+        /// <summary>
+        /// Applies perceived VR world scale via XR Origin uniform localScale (1 / vrWorldScaleMultiplier)
+        /// while keeping MainCamera's world eye position anchored and ensuring a safe VR nearClipPlane.
+        /// Keeps XR Origin strictly at 1.0 on Desktop PC (!XRSettings.isDeviceActive).
+        /// </summary>
+        public void ApplyVrWorldScale(bool? vrActiveOverride = null)
+        {
+            if (xrOriginRoot == null || mainCamera == null)
+                ResolveMissingReferences();
+            if (xrOriginRoot == null)
+                return;
+
+            bool vrActive = vrActiveOverride.HasValue ? vrActiveOverride.Value : XRSettings.isDeviceActive;
+            float desiredRigScale = vrActive ? TargetVrRigLocalScale : 1f;
+            if (Mathf.Abs(xrOriginRoot.localScale.x - desiredRigScale) > 1e-4f ||
+                Mathf.Abs(xrOriginRoot.localScale.y - desiredRigScale) > 1e-4f ||
+                Mathf.Abs(xrOriginRoot.localScale.z - desiredRigScale) > 1e-4f)
+            {
+                Vector3 camWorldBefore = mainCamera != null ? mainCamera.transform.position : xrOriginRoot.position;
+                xrOriginRoot.localScale = Vector3.one * desiredRigScale;
+                if (mainCamera != null)
+                {
+                    Vector3 camWorldAfter = mainCamera.transform.position;
+                    xrOriginRoot.position += (camWorldBefore - camWorldAfter);
+                }
+            }
+
+            if (vrActive && mainCamera != null && vrNearClipPlaneMeters > 0.001f && mainCamera.nearClipPlane > vrNearClipPlaneMeters + 1e-4f)
+                mainCamera.nearClipPlane = vrNearClipPlaneMeters;
+        }
+
         private void LateUpdate()
         {
             // Strictly non-invasive on Desktop PC when no OpenXR HMD device is active.
             if (!XRSettings.isDeviceActive)
             {
+                ApplyVrWorldScale(vrActiveOverride: false);
                 if (IsAnyMenuPointerVisible)
                     SetMenuPointersVisible(false);
                 return;
@@ -247,6 +292,8 @@ namespace VRGame.UI
                 ResolveMissingReferences();
             if (xrOriginRoot == null || mainCamera == null)
                 return;
+
+            ApplyVrWorldScale(vrActiveOverride: true);
 
             if (Time.unscaledTime >= _nextSubsystemScanTime)
             {
@@ -394,16 +441,19 @@ namespace VRGame.UI
             Vector3 rayDir = originTf.forward.sqrMagnitude > 1e-5f ? originTf.forward.normalized : Vector3.forward;
 
             bool hitMenu = TryComputeMenuHitPoint(startPos, rayDir, uiInteractor, out Vector3 endPos, out Vector3 hitNormal);
+            float rigScale = xrOriginRoot != null && xrOriginRoot.lossyScale.x > 0.05f ? xrOriginRoot.lossyScale.x : 1f;
             if (!hitMenu)
             {
-                float fallbackLen = Mathf.Max(defaultOffMenuRayLengthMeters,
-                    settingsMenuInput != null ? settingsMenuInput.VrSphereRadiusMeters + 0.35f : 1.45f);
+                float fallbackLen = Mathf.Max(defaultOffMenuRayLengthMeters * rigScale,
+                    settingsMenuInput != null ? settingsMenuInput.VrSphereRadiusMeters + 0.35f * rigScale : 1.45f * rigScale);
                 endPos = startPos + rayDir * fallbackLen;
             }
 
             rig.isHittingMenu = hitMenu;
             rig.currentLengthMeters = Vector3.Distance(startPos, endPos);
 
+            rig.line.startWidth = beamWidthStartMeters * rigScale;
+            rig.line.endWidth = beamWidthEndMeters * rigScale;
             rig.line.SetPosition(0, startPos);
             rig.line.SetPosition(1, endPos);
             Color c = hitMenu ? beamHitColor : beamIdleColor;
@@ -421,7 +471,7 @@ namespace VRGame.UI
                 {
                     Vector3 n = hitNormal.sqrMagnitude > 1e-5f ? hitNormal.normalized : -rayDir;
                     rig.reticleGo.transform.SetPositionAndRotation(
-                        endPos + n * 0.002f,
+                        endPos + n * (0.002f * rigScale),
                         Quaternion.LookRotation(-n, Vector3.up));
                     rig.reticleGo.transform.localScale = Vector3.one * reticleDiameterMeters;
                     if (rig.reticleRenderer != null)

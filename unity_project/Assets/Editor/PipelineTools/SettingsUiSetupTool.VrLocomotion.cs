@@ -867,6 +867,10 @@ namespace VRGame.Editor.PipelineTools
             bool xyCycleWrapOk = false;
             bool abSceneWrapOk = false;
             bool vrStereoPreservedOk = mainCam.stereoTargetEye == StereoTargetEyeMask.Both;
+            bool vrWorldScaleOk = false;
+            float measuredVrRigScale = -1f;
+            float origNearClip = mainCam.nearClipPlane;
+            Vector3 origRigScale = xrRoot.localScale;
             bool pcShortcutsAndLockOk = false;
             bool controllerGuideUiOk = false;
             bool controllerTopmostOk = false;
@@ -1379,9 +1383,29 @@ namespace VRGame.Editor.PipelineTools
                         }
                     }
                 }
+
+                // Verify 1.3x VR World Scale (XR Origin IPD scale = 1/1.3, nearClip <= 0.01, menu sphere/canvas scale compensation, PC reset to 1.0)
+                {
+                    vrLoco.ApplyVrWorldScale(vrActiveOverride: true);
+                    measuredVrRigScale = xrRoot.localScale.x;
+                    float expectedRigScale = 1f / VrLocomotionRigController.DefaultVrWorldScaleMultiplier;
+                    bool rigScaleMatch = Mathf.Abs(measuredVrRigScale - expectedRigScale) < 1e-3f;
+                    bool nearClipMatch = mainCam.nearClipPlane <= 0.0105f;
+                    inputPlace.ApplyModeLayout(vrActive: true);
+                    inputPlace.RepositionInFrontOfCamera(mainCam, xrRoot);
+                    float expectedScaledR = 1.05f * expectedRigScale;
+                    bool menuRadiusMatch = Mathf.Abs(inputPlace.VrSphereRadiusMeters - expectedScaledR) < 0.01f;
+                    bool snapAtScaleOk = eyeView.SnapVrOriginImmediatelyNow() &&
+                                         Vector3.Distance(mainCam.transform.position, eyeView.LastEyeWorldPos) < 0.002f;
+                    vrLoco.ApplyVrWorldScale(vrActiveOverride: false);
+                    bool pcRestoreScaleOk = Mathf.Abs(xrRoot.localScale.x - 1f) < 1e-4f;
+                    vrWorldScaleOk = rigScaleMatch && nearClipMatch && menuRadiusMatch && snapAtScaleOk && pcRestoreScaleOk;
+                }
             }
             finally
             {
+                mainCam.nearClipPlane = origNearClip;
+                xrRoot.localScale = origRigScale;
                 mainCam.transform.localPosition = origCamLocalPos;
                 mainCam.transform.localRotation = origCamLocalRot;
                 xrRoot.SetPositionAndRotation(origRigPos, origRigRot);
@@ -1409,6 +1433,7 @@ namespace VRGame.Editor.PipelineTools
                 controllerUiHiddenOk &&
                 vrBlackoutFaderOk &&
                 vrStereoPreservedOk &&
+                vrWorldScaleOk &&
                 pcShortcutsAndLockOk &&
                 controllerGuideUiOk &&
                 controllerTopmostOk &&
@@ -1427,7 +1452,7 @@ namespace VRGame.Editor.PipelineTools
                 recenterOk;
 
             Debug.Log(
-                $"VR_LOCOMOTION_DIAG: ok={ok} originMode={xrOrigin.RequestedTrackingOriginMode} stereoBoth={vrStereoPreservedOk} " +
+                $"VR_LOCOMOTION_DIAG: ok={ok} originMode={xrOrigin.RequestedTrackingOriginMode} stereoBoth={vrStereoPreservedOk} vrWorldScale={vrWorldScaleOk}(x{vrLoco.VrWorldScaleMultiplier:F2},rigScale={measuredVrRigScale:F4}) " +
                 $"ctrlUiHidden={controllerUiHiddenOk}(canv={activeCtrlCanvases},callouts={activeCtrlCallouts},vignetteOff={vignetteOffOk}) " +
                 $"vrFader={vrBlackoutFaderOk} guideUi={controllerGuideUiOk} ctrlTopmost={controllerTopmostOk}({topmostCtrlRenderers}/{totalCtrlRenderers}) pcShortcuts={pcShortcutsAndLockOk} " +
                 $"grab=(L:{grabLeftOk},R:{grabRightOk},2H:{twoHandedOk},core:{coreLocoOk}) " +
@@ -1472,6 +1497,38 @@ namespace VRGame.Editor.PipelineTools
         ///    TunnelingVignette, SettingsMenuUI Graphic bounds, SceneTransitionFader state)
         /// 2) Exact Supine partner bone & baked-skin mesh bounds around partner Head so Supine camera has ZERO clipping.
         /// </summary>
+        public static void VerifyVrLocomotionBatch()
+        {
+            var scene = UnityEditor.SceneManagement.EditorSceneManager.OpenScene("Assets/Scenes/MilltinaPlayableScene.unity", UnityEditor.SceneManagement.OpenSceneMode.Single);
+            var xrOrigin = UnityEngine.Object.FindFirstObjectByType<XROrigin>(FindObjectsInactive.Include);
+            Camera mainCam = xrOrigin != null && xrOrigin.Camera != null ? xrOrigin.Camera : Camera.main;
+            var menuCtrl = UnityEngine.Object.FindFirstObjectByType<SettingsMenuController>(FindObjectsInactive.Include);
+            var eyeView = UnityEngine.Object.FindFirstObjectByType<PartnerEyeViewpointController>(FindObjectsInactive.Include);
+            var inputPlace = menuCtrl != null ? menuCtrl.GetComponent<SettingsMenuInputAndPlacement>() : null;
+            var gripHandle = menuCtrl != null ? menuCtrl.GetComponentInChildren<SettingsMenuGripHandle>(true) : null;
+            if (menuCtrl != null)
+            {
+                menuCtrl.TryAutoBindCharacterTargets();
+                menuCtrl.InitializeState();
+                // Enter Scene_Supine (which spawns its partner deterministically in EditMode) so eyeView & recenter checks have a live partner rig!
+                menuCtrl.SelectScene(4, applyDefaultMotion: true);
+                Animator anim = menuCtrl.TargetAnimator;
+                if (anim != null)
+                {
+                    var supineCtrl = anim.GetComponent<VRGame.SoftBody.SupineStraddlePartnerController>();
+                    for (int i = 0; i < 8; i++)
+                    {
+                        anim.Update(1f / 30f);
+                        if (supineCtrl != null && supineCtrl.enabled && supineCtrl.SupineStraddleActive)
+                            supineCtrl.StepPreSoftBody();
+                    }
+                }
+            }
+            bool ok = scene.IsValid() && VerifyVrLocomotionAndRecenterInScene(eyeView, mainCam, menuCtrl, inputPlace, gripHandle);
+            Debug.Log($"RESULT_JSON: {{\"ok\":{(ok ? "true" : "false")}}}");
+            if (!ok) EditorApplication.Exit(1);
+        }
+
         public static void DiagnosePcBlackAndSupineMeshBatch()
         {
             string scenePath = GetArg("-scenePath", DefaultPlayableScenePath);

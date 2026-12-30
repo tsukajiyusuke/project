@@ -410,6 +410,12 @@ namespace VRGame.UI
             if (xrOriginRoot == null || mainCamera == null)
                 return;
 
+            // Ensure VR perceived world scale (XR Origin IPD scale) is applied BEFORE computing eye offset!
+            if (vrLocomotionRig == null)
+                vrLocomotionRig = xrOriginRoot.GetComponent<VrLocomotionRigController>();
+            if (vrLocomotionRig != null)
+                vrLocomotionRig.ApplyVrWorldScale(vrActiveOverride: true);
+
             // Align XR Origin yaw strictly to the partner's anatomical forward (-Milltina.forward = -Z),
             // preventing 180-deg flips in Supine!
             Vector3 flatDir = targetCharacter != null ? -targetCharacter.transform.forward : (lookTargetW - eyePosW);
