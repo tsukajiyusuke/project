@@ -129,6 +129,16 @@ namespace VRGame.Editor.PipelineTools
             if (voiceCtrl == null)
                 voiceCtrl = characterGo.AddComponent<PlayableVoiceAndCountdownController>();
 
+            // 4c. Wire commercial-clean RuntimePlugVisualController (GST_HBC_Plug_v01.prefab) across all 5 scenes
+            GameObject plugVisualPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(PlugModelImportTool.DefaultPrefabPath);
+            if (plugVisualPrefab != null)
+            {
+                var plugVisCtrl = characterGo.GetComponent<RuntimePlugVisualController>()
+                               ?? characterGo.AddComponent<RuntimePlugVisualController>();
+                plugVisCtrl.EditorBindPrefab(plugVisualPrefab, embedMeters: 0.015f);
+                EditorUtility.SetDirty(plugVisCtrl);
+            }
+
             voiceCtrl.EditorBindReferences(
                 faceCtrl,
                 menuCtrl,

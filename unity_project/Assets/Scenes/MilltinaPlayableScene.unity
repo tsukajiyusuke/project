@@ -5366,6 +5366,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 7457134340974027200, guid: 407fd5317ba7e3543b595ace087d490c, type: 3}
       insertIndex: -1
       addedObject: {fileID: 348235268}
+    - targetCorrespondingSourceObject: {fileID: 7457134340974027200, guid: 407fd5317ba7e3543b595ace087d490c, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 348235272}
   m_SourcePrefab: {fileID: 100100000, guid: 407fd5317ba7e3543b595ace087d490c, type: 3}
 --- !u!4 &348235261 stripped
 Transform:
@@ -5545,6 +5548,30 @@ MonoBehaviour:
   targetGpz: {fileID: 348235264}
   defaultBlendDurationSec: 1
   blendPartnerModel: 1
+--- !u!114 &348235272
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 348235267}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: dc9fd38f1eee77d438e25d985f95a9e2, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.SoftBody.RuntimePlugVisualController
+  plugVisualPrefab: {fileID: 4431742088352687461, guid: 6e52c9ef90041484fb3df3a7fa54640b, type: 3}
+  showPlugVisual: 1
+  useForeskinVariant: 0
+  baseEmbedMeters: 0.015
+  extraScaleMultiplier: 1
+  radialScaleMultiplier: 1
+  kneelBaseEmbedOverride: -1
+  kneel02BaseEmbedOverride: -1
+  lapBaseEmbedOverride: -1
+  forearmBaseEmbedOverride: -1
+  allFoursBaseEmbedOverride: -1
+  supineBaseEmbedOverride: -1
 --- !u!1 &413707709
 GameObject:
   m_ObjectHideFlags: 0

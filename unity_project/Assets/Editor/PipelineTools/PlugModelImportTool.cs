@@ -3,7 +3,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
+using VRGame.SoftBody;
+using VRGame.UI;
 
 namespace VRGame.Editor.PipelineTools
 {
@@ -391,6 +394,568 @@ namespace VRGame.Editor.PipelineTools
                     return args[i + 1];
             }
             return fallback;
+        }
+
+        public static void DiagnosePlugGeometryAndScenesBatch()
+        {
+            // 1. Measure exact Unity-space bones & vertex geometry of GST_HBC_Plug_v01.prefab
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(DefaultPrefabPath);
+            if (prefab == null)
+            {
+                Debug.LogError("PLUG_SCENE_DIAG: Missing prefab " + DefaultPrefabPath);
+                Debug.Log("RESULT_JSON: {\"ok\":false}");
+                return;
+            }
+
+            GameObject inst = PrefabUtility.InstantiatePrefab(prefab) as GameObject;
+            try
+            {
+                inst.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+                inst.transform.localScale = Vector3.one;
+
+                foreach (var tr in inst.GetComponentsInChildren<Transform>(true))
+                {
+                    if (tr.name.StartsWith("GST_HBC", StringComparison.Ordinal))
+                    {
+                        Vector3 p = inst.transform.InverseTransformPoint(tr.position);
+                        Debug.Log($"PLUG_GEOM_BONE: {tr.name} pos=({p.x:F5},{p.y:F5},{p.z:F5})");
+                    }
+                }
+
+                var stdSmr = inst.transform.Find("GST_HBC_STD")?.GetComponent<SkinnedMeshRenderer>();
+                if (stdSmr != null)
+                {
+                    var baked = new Mesh();
+                    stdSmr.BakeMesh(baked);
+                    Vector3[] verts = baked.vertices;
+                    Matrix4x4 m2r = inst.transform.worldToLocalMatrix * stdSmr.transform.localToWorldMatrix;
+                    Vector3 bMin = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue);
+                    Vector3 bMax = new Vector3(float.MinValue, float.MinValue, float.MinValue);
+                    Vector3 tipV = Vector3.zero;
+                    float maxDistAlongNegZ = float.MinValue, maxDistAlongPosZ = float.MinValue;
+                    float maxDistAlongPosY = float.MinValue, maxDistAlongNegY = float.MinValue;
+                    Vector3 tipPosZ = Vector3.zero, tipNegZ = Vector3.zero, tipPosY = Vector3.zero, tipNegY = Vector3.zero;
+
+                    var rootVerts = new Vector3[verts.Length];
+                    for (int i = 0; i < verts.Length; i++)
+                    {
+                        Vector3 v = m2r.MultiplyPoint3x4(verts[i]);
+                        rootVerts[i] = v;
+                        bMin = Vector3.Min(bMin, v);
+                        bMax = Vector3.Max(bMax, v);
+                        if (v.z > maxDistAlongPosZ) { maxDistAlongPosZ = v.z; tipPosZ = v; }
+                        if (-v.z > maxDistAlongNegZ) { maxDistAlongNegZ = -v.z; tipNegZ = v; }
+                        if (v.y > maxDistAlongPosY) { maxDistAlongPosY = v.y; tipPosY = v; }
+                        if (-v.y > maxDistAlongNegY) { maxDistAlongNegY = -v.y; tipNegY = v; }
+                    }
+                    tipV = tipPosZ;
+
+                    // Compute shaft axis from GST_HBC.001 to GST_HBC.005
+                    Transform b0 = FindChildRecursive(inst.transform, "GST_HBC.001");
+                    Transform b5 = FindChildRecursive(inst.transform, "GST_HBC.005");
+                    Transform bL = FindChildRecursive(inst.transform, "GST_HBC_L.002");
+                    Transform bR = FindChildRecursive(inst.transform, "GST_HBC_R.002");
+                    Vector3 p0 = b0 != null ? inst.transform.InverseTransformPoint(b0.position) : Vector3.zero;
+                    Vector3 p5 = b5 != null ? inst.transform.InverseTransformPoint(b5.position) : Vector3.forward;
+                    Vector3 shaftDir = (p5 - p0).normalized;
+                    Vector3 scrotMid = (bL != null && bR != null)
+                        ? 0.5f * (inst.transform.InverseTransformPoint(bL.position) + inst.transform.InverseTransformPoint(bR.position))
+                        : Vector3.down;
+                    Vector3 ventralDir = Vector3.ProjectOnPlane(scrotMid - p0, shaftDir).normalized;
+                    Vector3 dorsalDir = -ventralDir;
+
+                    // Project all vertices onto shaftDir starting from p0 to measure exact shaft length & mid-shaft radius
+                    float minT = float.MaxValue, maxT = float.MinValue;
+                    float midRadSum = 0f; int midRadCnt = 0; float midRadMax = 0f;
+                    foreach (var v in rootVerts)
+                    {
+                        float t = Vector3.Dot(v - p0, shaftDir);
+                        if (t < minT) minT = t;
+                        if (t > maxT) maxT = t;
+                    }
+                    float totalLen = maxT - minT;
+                    foreach (var v in rootVerts)
+                    {
+                        float t = Vector3.Dot(v - p0, shaftDir);
+                        if (t >= minT + totalLen * 0.40f && t <= minT + totalLen * 0.75f)
+                        {
+                            Vector3 perp = (v - p0) - shaftDir * t;
+                            float r = perp.magnitude;
+                            midRadSum += r;
+                            midRadCnt++;
+                            if (r > midRadMax) midRadMax = r;
+                        }
+                    }
+                    Debug.Log(
+                        $"PLUG_GEOM_STD: bMin=({bMin.x:F4},{bMin.y:F4},{bMin.z:F4}) bMax=({bMax.x:F4},{bMax.y:F4},{bMax.z:F4}) " +
+                        $"tipPosZ=({tipPosZ.x:F4},{tipPosZ.y:F4},{tipPosZ.z:F4}) tipNegZ=({tipNegZ.x:F4},{tipNegZ.y:F4},{tipNegZ.z:F4}) " +
+                        $"tipPosY=({tipPosY.x:F4},{tipPosY.y:F4},{tipPosY.z:F4}) tipNegY=({tipNegY.x:F4},{tipNegY.y:F4},{tipNegY.z:F4})");
+                    Debug.Log(
+                        $"PLUG_GEOM_AXIS: p0=({p0.x:F4},{p0.y:F4},{p0.z:F4}) shaftDir=({shaftDir.x:F4},{shaftDir.y:F4},{shaftDir.z:F4}) " +
+                        $"dorsalDir=({dorsalDir.x:F4},{dorsalDir.y:F4},{dorsalDir.z:F4}) " +
+                        $"tRange=[{minT:F4},{maxT:F4}] len={totalLen:F4}m midRadAvg={(midRadCnt > 0 ? midRadSum / midRadCnt : 0f):F4}m midRadMax={midRadMax:F4}m");
+                    UnityEngine.Object.DestroyImmediate(baked);
+                }
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(inst);
+            }
+
+            // 2. Open PlayableScene and inspect plugBase/plugAxis/partner orientation across all 6 partner controllers!
+            var scene = EditorSceneManager.OpenScene("Assets/Scenes/MilltinaPlayableScene.unity", OpenSceneMode.Single);
+            if (!scene.IsValid())
+            {
+                Debug.LogError("PLUG_SCENE_DIAG: Failed to open MilltinaPlayableScene");
+                Debug.Log("RESULT_JSON: {\"ok\":false}");
+                return;
+            }
+
+            var menuCtrl = UnityEngine.Object.FindFirstObjectByType<SettingsMenuController>(FindObjectsInactive.Include);
+            var milltina = menuCtrl != null && menuCtrl.TargetAnimator != null ? menuCtrl.TargetAnimator.gameObject : GameObject.Find("Milltina");
+            var anim = milltina != null ? milltina.GetComponent<Animator>() : null;
+            var gpz = milltina != null ? milltina.GetComponent<GPZOpenXRContactBridge>() : null;
+            var softBody = milltina != null ? milltina.GetComponent<SoftBodyBreastController>() : null;
+            var seizaCtrl = milltina != null ? milltina.GetComponent<SeizaSupinePartnerController>() : null;
+            var forearmCtrl = milltina != null ? milltina.GetComponent<ForearmLegGrabPartnerController>() : null;
+            var kneelCtrl = milltina != null ? milltina.GetComponent<KneelUprightPartnerController>() : null;
+            var kneel02Ctrl = milltina != null ? milltina.GetComponent<Kneel02PartnerController>() : null;
+            var allFoursCtrl = milltina != null ? milltina.GetComponent<AllFoursUpperBodyPostureController>() : null;
+            var supineCtrl = milltina != null ? milltina.GetComponent<SupineStraddlePartnerController>() : null;
+
+            if (seizaCtrl != null) seizaCtrl.forceSpawnPartnerInEditMode = true;
+
+            var cases = new (string label, int postureMode, int motionIdx, string stateName)[]
+            {
+                ("S0_Kneel_M0", 0, 0, "Kneel_01"),
+                ("S1_KneelN_M6", 0, 6, "Kneel_07_N02_0"),
+                ("S2_Lap_M0", 1, 0, "Lap_01"),
+                ("S2_Lap_M7_Forearm", 1, 7, "Lap_08_Forearm"),
+                ("S3_AllFours_M0", 2, 0, "AllFours_01"),
+                ("S4_Supine_M0", 3, 0, "Supine_01"),
+            };
+
+            // Wire RuntimePlugVisualController transiently (read-only diag) to verify exact 6-scene alignment before committing!
+            var plugCtrl = milltina.GetComponent<RuntimePlugVisualController>() ?? milltina.AddComponent<RuntimePlugVisualController>();
+            plugCtrl.EditorBindPrefab(prefab, 0.015f);
+
+            var handRig = milltina.GetComponent<SelfHandBreastRigController>();
+            var springBones = milltina.GetComponentsInChildren<VRM.VRMSpringBone>(true);
+
+            // Prime animator
+            if (anim != null) anim.Rebind();
+
+            foreach (var tc in cases)
+            {
+                if (anim != null)
+                {
+                    anim.SetInteger("PostureMode", tc.postureMode);
+                    anim.SetInteger("MotionIndex", tc.motionIdx);
+                    anim.SetFloat("MotionSpeed", 1.0f);
+                }
+
+                for (int step = 0; step < 30; step++)
+                {
+                    float dt = 1f / 30f;
+                    if (anim != null) anim.Update(dt);
+                    if (allFoursCtrl != null && allFoursCtrl.enabled) { allFoursCtrl.StepAllFoursPosture(); allFoursCtrl.StepAllFoursPartnerAndPlug(); }
+                    if (seizaCtrl != null && seizaCtrl.enabled) seizaCtrl.StepPreSoftBody(dt);
+                    if (kneelCtrl != null && kneelCtrl.enabled) kneelCtrl.StepPreSoftBody(dt);
+                    if (forearmCtrl != null && forearmCtrl.enabled) forearmCtrl.StepPreSoftBody();
+                    if (supineCtrl != null && supineCtrl.enabled) supineCtrl.StepPreSoftBody();
+                    if (handRig != null && handRig.enabled) handRig.StepHandFit(dt);
+                    if (softBody != null) softBody.StepSoftBody(dt);
+                    if (kneel02Ctrl != null && kneel02Ctrl.enabled) kneel02Ctrl.StepPostSoftBody();
+                    if (allFoursCtrl != null && allFoursCtrl.enabled) allFoursCtrl.StepPostSoftBodyPlugTracking();
+                    if (gpz != null) gpz.ApplyGPZContactsToRenderer();
+                    plugCtrl.StepPlugVisualSync();
+                }
+
+                Transform plugTf = gpz != null ? gpz.worldPlugTransform : null;
+                GameObject partnerGo =
+                    (seizaCtrl != null && seizaCtrl.SeizaPartnerActive && seizaCtrl.ActivePartnerInstance != null) ? seizaCtrl.ActivePartnerInstance :
+                    (forearmCtrl != null && forearmCtrl.ForearmLegGrabActive && forearmCtrl.ActivePartnerInstance != null) ? forearmCtrl.ActivePartnerInstance :
+                    (kneel02Ctrl != null && kneel02Ctrl.Kneel02PartnerActive && kneel02Ctrl.ActivePartnerInstance != null) ? kneel02Ctrl.ActivePartnerInstance :
+                    (kneelCtrl != null && kneelCtrl.KneelPartnerActive && kneelCtrl.ActivePartnerInstance != null) ? kneelCtrl.ActivePartnerInstance :
+                    (allFoursCtrl != null && (allFoursCtrl.allFoursActive || allFoursCtrl.HasActiveAllFoursStates) && allFoursCtrl.ActivePartnerInstance != null) ? allFoursCtrl.ActivePartnerInstance :
+                    (supineCtrl != null && supineCtrl.SupineStraddleActive && supineCtrl.ActivePartnerInstance != null) ? supineCtrl.ActivePartnerInstance : null;
+
+                string pInfo = "partner=null";
+                if (partnerGo != null)
+                {
+                    var pAnim = partnerGo.GetComponentInChildren<Animator>(true);
+                    Transform pHips = pAnim != null && pAnim.isHuman ? pAnim.GetBoneTransform(HumanBodyBones.Hips) : null;
+                    Transform pChest = pAnim != null && pAnim.isHuman ? (pAnim.GetBoneTransform(HumanBodyBones.Chest) ?? pAnim.GetBoneTransform(HumanBodyBones.Spine)) : null;
+                    Vector3 torsoUp = (pHips != null && pChest != null) ? (pChest.position - pHips.position).normalized : partnerGo.transform.up;
+                    float dotPlugUp = plugTf != null ? Vector3.Dot(plugTf.up, Vector3.ProjectOnPlane(torsoUp, plugTf.forward).normalized) : 0f;
+                    float dotVisUp = plugTf != null ? Vector3.Dot(plugCtrl.LastDorsalUpWorld, Vector3.ProjectOnPlane(torsoUp, plugTf.forward).normalized) : 0f;
+                    float hipsDist = (plugTf != null && pHips != null) ? Vector3.Distance(plugTf.position, pHips.position) : -1f;
+                    Vector3 hipsToBaseLocal = (plugTf != null && pHips != null)
+                        ? new Vector3(
+                            Vector3.Dot(plugTf.position - pHips.position, plugTf.right),
+                            Vector3.Dot(plugTf.position - pHips.position, Vector3.ProjectOnPlane(torsoUp, plugTf.forward).normalized),
+                            Vector3.Dot(plugTf.position - pHips.position, plugTf.forward))
+                        : Vector3.zero;
+                    pInfo = $"partner={partnerGo.name} dotRawPlugUp={dotPlugUp:F2} dotVisUp={dotVisUp:F2} hipsToBase=({hipsToBaseLocal.x:F3},{hipsToBaseLocal.y:F3},{hipsToBaseLocal.z:F3}) dHips={hipsDist:F3}";
+                }
+
+                float len = gpz != null
+                    ? ((gpz.activeSocketMode == CleavageSocketMode.NippleLeft || gpz.activeSocketMode == CleavageSocketMode.NippleRight)
+                        ? gpz.nipplePlugLengthMeters : gpz.plugLengthMeters)
+                    : 0f;
+                Debug.Log(
+                    $"PLUG_SCENE_CASE[{tc.label}]: ctrl={plugCtrl.LastActiveControllerName} vis={plugCtrl.IsPlugVisible} " +
+                    $"mode={(gpz != null ? gpz.activeSocketMode.ToString() : "null")} " +
+                    $"plug={(plugTf != null ? plugTf.name : "null")} base={(plugTf != null ? plugTf.position.ToString("F3") : "null")} " +
+                    $"fwd={(plugTf != null ? plugTf.forward.ToString("F2") : "null")} visUp={plugCtrl.LastDorsalUpWorld.ToString("F2")} " +
+                    $"len={len:F3} tipErrMm={plugCtrl.LastTipErrorMeters * 1000f:F2} {pInfo}");
+            }
+
+            plugCtrl.DestroyRuntimePlug();
+            Debug.Log("RESULT_JSON: {\"ok\":true}");
+        }
+
+        [MenuItem("Tools/VR Pipeline/Wire Plug Visual In Playable Scene")]
+        public static void WirePlugVisualInPlayableSceneInteractive()
+        {
+            WirePlugVisualInPlayableSceneBatch();
+        }
+
+        /// <summary>
+        /// Wires RuntimePlugVisualController (GST_HBC_Plug_v01.prefab) onto Milltina inside
+        /// MilltinaPlayableScene.unity (non-destructively leaving Milltina_Base.prefab untouched),
+        /// verifies alignment/orientation across all 5 scenes / 6 partner controllers, and saves.
+        /// Supports -diagnoseOnly true for read-only verification.
+        /// </summary>
+        public static void WirePlugVisualInPlayableSceneBatch()
+        {
+            bool diagnoseOnly = HasFlag("-diagnoseOnly");
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(DefaultPrefabPath);
+            if (prefab == null)
+            {
+                Debug.LogError("PLUG_WIRE_ERROR: Missing plug prefab at " + DefaultPrefabPath);
+                Debug.Log("RESULT_JSON: {\"ok\":false}");
+                return;
+            }
+
+            var scene = EditorSceneManager.OpenScene("Assets/Scenes/MilltinaPlayableScene.unity", OpenSceneMode.Single);
+            if (!scene.IsValid())
+            {
+                Debug.LogError("PLUG_WIRE_ERROR: Failed to open MilltinaPlayableScene.unity");
+                Debug.Log("RESULT_JSON: {\"ok\":false}");
+                return;
+            }
+
+            var menuCtrl = UnityEngine.Object.FindFirstObjectByType<SettingsMenuController>(FindObjectsInactive.Include);
+            var milltina = menuCtrl != null && menuCtrl.TargetAnimator != null ? menuCtrl.TargetAnimator.gameObject : GameObject.Find("Milltina");
+            if (milltina == null)
+            {
+                Debug.LogError("PLUG_WIRE_ERROR: Milltina root not found in scene");
+                Debug.Log("RESULT_JSON: {\"ok\":false}");
+                return;
+            }
+
+            var plugCtrl = milltina.GetComponent<RuntimePlugVisualController>();
+            if (!diagnoseOnly)
+            {
+                if (plugCtrl == null)
+                    plugCtrl = milltina.AddComponent<RuntimePlugVisualController>();
+                plugCtrl.EditorBindPrefab(prefab, embedMeters: 0.015f);
+                EditorUtility.SetDirty(plugCtrl);
+                EditorSceneManager.MarkSceneDirty(scene);
+                bool saved = EditorSceneManager.SaveScene(scene);
+                Debug.Log($"PLUG_WIRE_SAVE: saved={saved} prefab='{DefaultPrefabPath}' on='{milltina.name}'");
+            }
+
+            VerifyAndOptionallyCaptureAllScenes(milltina, captureDir: null);
+        }
+
+        /// <summary>
+        /// Renders crisp close-up GPU preview PNGs for all 5 scenes / 6 partner controllers
+        /// (must be run with -Graphics) and verifies framing, non-black luma, and 0mm tip error.
+        /// </summary>
+        public static void CaptureAllScenesPlugPreviewBatch()
+        {
+            string outDir = GetArg("-outDir", "work_unity/previews/plug_integration");
+            string absOutDir = Path.IsPathRooted(outDir)
+                ? outDir
+                : Path.GetFullPath(Path.Combine(Application.dataPath, "../..", outDir));
+            Directory.CreateDirectory(absOutDir);
+
+            var scene = EditorSceneManager.OpenScene("Assets/Scenes/MilltinaPlayableScene.unity", OpenSceneMode.Single);
+            if (!scene.IsValid())
+            {
+                Debug.LogError("PLUG_PREVIEW_ERROR: Failed to open MilltinaPlayableScene.unity");
+                Debug.Log("RESULT_JSON: {\"ok\":false}");
+                return;
+            }
+
+            var menuCtrl = UnityEngine.Object.FindFirstObjectByType<SettingsMenuController>(FindObjectsInactive.Include);
+            var milltina = menuCtrl != null && menuCtrl.TargetAnimator != null ? menuCtrl.TargetAnimator.gameObject : GameObject.Find("Milltina");
+            if (milltina == null)
+            {
+                Debug.LogError("PLUG_PREVIEW_ERROR: Milltina root not found");
+                Debug.Log("RESULT_JSON: {\"ok\":false}");
+                return;
+            }
+
+            VerifyAndOptionallyCaptureAllScenes(milltina, captureDir: absOutDir);
+        }
+
+        private static void VerifyAndOptionallyCaptureAllScenes(GameObject milltina, string captureDir)
+        {
+            var anim = milltina.GetComponent<Animator>();
+            var gpz = milltina.GetComponent<GPZOpenXRContactBridge>();
+            var softBody = milltina.GetComponent<SoftBodyBreastController>();
+            var handRig = milltina.GetComponent<SelfHandBreastRigController>();
+            var seizaCtrl = milltina.GetComponent<SeizaSupinePartnerController>();
+            var forearmCtrl = milltina.GetComponent<ForearmLegGrabPartnerController>();
+            var kneelCtrl = milltina.GetComponent<KneelUprightPartnerController>();
+            var kneel02Ctrl = milltina.GetComponent<Kneel02PartnerController>();
+            var allFoursCtrl = milltina.GetComponent<AllFoursUpperBodyPostureController>();
+            var supineCtrl = milltina.GetComponent<SupineStraddlePartnerController>();
+            var plugCtrl = milltina.GetComponent<RuntimePlugVisualController>();
+
+            var errors = new List<string>();
+            if (plugCtrl == null || plugCtrl.PlugVisualPrefab == null)
+            {
+                errors.Add("RuntimePlugVisualController missing or plugVisualPrefab unassigned on Milltina");
+                Debug.LogError("PLUG_VERIFY_ERROR: " + errors[0]);
+                Debug.Log("RESULT_JSON: {\"ok\":false,\"errors\":1}");
+                return;
+            }
+
+            if (seizaCtrl != null) seizaCtrl.forceSpawnPartnerInEditMode = true;
+
+            var cases = new (string id, string title, int postureMode, int motionIdx, float sideSign, float camDist, float camElevDeg)[]
+            {
+                ("01_Scene0_Kneel_M0",      "Scene 1: Kneel (M1)",              0, 0,  1f, 0.52f, 16f),
+                ("02_Scene1_KneelN_M6",     "Scene 2: Kneel B / N-Series (M1)", 0, 6,  1f, 0.50f, 14f),
+                ("03_Scene2_Lap_M0",        "Scene 3: On Lap (M1)",             1, 0,  1f, 0.52f, 22f),
+                ("04_Scene2_Lap_M7_Forearm","Scene 3: On Lap Forearm (M8)",     1, 7,  1f, 0.52f, 20f),
+                ("05_Scene3_AllFours_M0",   "Scene 4: All Fours (M1)",          2, 0,  1f, 0.54f, 18f),
+                ("06_Scene4_Supine_M0",     "Scene 5: Supine Straddle (M1)",    3, 0,  1f, 0.54f, 22f),
+            };
+
+            bool doRender = !string.IsNullOrEmpty(captureDir);
+            var matBackups = new List<(Material mat, Shader origSh, int origQ)>();
+            var smrBackups = new List<(SkinnedMeshRenderer smr, bool prevForce, bool prevOffscreen)>();
+            var hiddenCanvases = new List<Canvas>();
+            Camera capCam = null;
+            GameObject capCamGo = null;
+            RenderTexture rt = null;
+            Texture2D readTex = null;
+            bool prevAsync = ShaderUtil.allowAsyncCompilation;
+            var rp = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline as UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset;
+            float savedRenderScale = rp != null ? rp.renderScale : 1f;
+
+            void GuardAllSmrs()
+            {
+                var allSmrs = UnityEngine.Object.FindObjectsByType<SkinnedMeshRenderer>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+                for (int i = 0; i < allSmrs.Length; i++)
+                {
+                    var smr = allSmrs[i];
+                    if (smr == null) continue;
+                    bool already = false;
+                    for (int k = 0; k < smrBackups.Count; k++)
+                        if (smrBackups[k].smr == smr) { already = true; break; }
+                    if (!already)
+                        smrBackups.Add((smr, smr.forceMatrixRecalculationPerRender, smr.updateWhenOffscreen));
+                    smr.forceMatrixRecalculationPerRender = true;
+                    smr.updateWhenOffscreen = true;
+                }
+                if (doRender)
+                    matBackups.AddRange(UnityPreviewRecorderTool.SwapTransparentLilToonForBatchmode(allSmrs));
+            }
+
+            try
+            {
+                if (doRender)
+                {
+                    ShaderUtil.allowAsyncCompilation = false;
+                    if (rp != null) rp.renderScale = 1.0f;
+
+                    foreach (var c in UnityEngine.Object.FindObjectsByType<Canvas>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+                    {
+                        if (c != null && c.enabled)
+                        {
+                            hiddenCanvases.Add(c);
+                            c.enabled = false;
+                        }
+                    }
+
+                    capCamGo = new GameObject("__PlugPreviewCam");
+                    capCam = capCamGo.AddComponent<Camera>();
+                    capCam.fieldOfView = 36f;
+                    capCam.nearClipPlane = 0.03f;
+                    capCam.farClipPlane = 30f;
+                    capCam.allowMSAA = false;
+                    capCam.stereoTargetEye = StereoTargetEyeMask.None;
+                    capCam.cullingMask = ~(1 << 5); // exclude UI layer
+                    var urpData = capCamGo.AddComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>();
+                    urpData.renderPostProcessing = true;
+
+                    rt = new RenderTexture(960, 720, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+                    readTex = new Texture2D(960, 720, TextureFormat.RGBA32, false, false);
+                    capCam.targetTexture = rt;
+                }
+
+                if (anim != null) anim.Rebind();
+                int passedScenes = 0;
+
+                foreach (var tc in cases)
+                {
+                    if (anim != null)
+                    {
+                        anim.SetInteger("PostureMode", tc.postureMode);
+                        anim.SetInteger("MotionIndex", tc.motionIdx);
+                        anim.SetFloat("MotionSpeed", 1.0f);
+                    }
+
+                    for (int step = 0; step < 30; step++)
+                    {
+                        float dt = 1f / 30f;
+                        if (anim != null) anim.Update(dt);
+                        if (allFoursCtrl != null && allFoursCtrl.enabled) { allFoursCtrl.StepAllFoursPosture(); allFoursCtrl.StepAllFoursPartnerAndPlug(); }
+                        if (seizaCtrl != null && seizaCtrl.enabled) seizaCtrl.StepPreSoftBody(dt);
+                        if (kneelCtrl != null && kneelCtrl.enabled) kneelCtrl.StepPreSoftBody(dt);
+                        if (forearmCtrl != null && forearmCtrl.enabled) forearmCtrl.StepPreSoftBody();
+                        if (supineCtrl != null && supineCtrl.enabled) supineCtrl.StepPreSoftBody();
+                        if (handRig != null && handRig.enabled) handRig.StepHandFit(dt);
+                        if (softBody != null) softBody.StepSoftBody(dt);
+                        if (kneel02Ctrl != null && kneel02Ctrl.enabled) kneel02Ctrl.StepPostSoftBody();
+                        if (allFoursCtrl != null && allFoursCtrl.enabled) allFoursCtrl.StepPostSoftBodyPlugTracking();
+                        if (gpz != null) gpz.ApplyGPZContactsToRenderer();
+                        plugCtrl.StepPlugVisualSync();
+                    }
+
+                    Transform plugTf = gpz != null ? gpz.worldPlugTransform : null;
+                    bool visOk = plugCtrl.IsPlugVisible && plugTf != null;
+                    bool tipOk = plugCtrl.LastTipErrorMeters < 0.001f;
+
+                    // Verify anatomical dorsal up against active partner torso
+                    GameObject partnerGo =
+                        (seizaCtrl != null && seizaCtrl.SeizaPartnerActive && seizaCtrl.ActivePartnerInstance != null) ? seizaCtrl.ActivePartnerInstance :
+                        (forearmCtrl != null && forearmCtrl.ForearmLegGrabActive && forearmCtrl.ActivePartnerInstance != null) ? forearmCtrl.ActivePartnerInstance :
+                        (kneel02Ctrl != null && kneel02Ctrl.Kneel02PartnerActive && kneel02Ctrl.ActivePartnerInstance != null) ? kneel02Ctrl.ActivePartnerInstance :
+                        (kneelCtrl != null && kneelCtrl.KneelPartnerActive && kneelCtrl.ActivePartnerInstance != null) ? kneelCtrl.ActivePartnerInstance :
+                        (allFoursCtrl != null && (allFoursCtrl.allFoursActive || allFoursCtrl.HasActiveAllFoursStates) && allFoursCtrl.ActivePartnerInstance != null) ? allFoursCtrl.ActivePartnerInstance :
+                        (supineCtrl != null && supineCtrl.SupineStraddleActive && supineCtrl.ActivePartnerInstance != null) ? supineCtrl.ActivePartnerInstance : null;
+
+                    float dotVisUp = 1f;
+                    if (partnerGo != null && plugTf != null)
+                    {
+                        var pAnim = partnerGo.GetComponentInChildren<Animator>(true);
+                        Transform pHips = pAnim != null && pAnim.isHuman ? pAnim.GetBoneTransform(HumanBodyBones.Hips) : null;
+                        Transform pChest = pAnim != null && pAnim.isHuman ? (pAnim.GetBoneTransform(HumanBodyBones.Chest) ?? pAnim.GetBoneTransform(HumanBodyBones.Spine)) : null;
+                        Vector3 torsoUp = (pHips != null && pChest != null) ? (pChest.position - pHips.position).normalized : partnerGo.transform.up;
+                        Vector3 projTorso = Vector3.ProjectOnPlane(torsoUp, plugTf.forward);
+                        if (projTorso.sqrMagnitude > 1e-6f)
+                            dotVisUp = Vector3.Dot(plugCtrl.LastDorsalUpWorld, projTorso.normalized);
+                    }
+                    bool rollOk = dotVisUp > 0.99f;
+
+                    string renderInfo = string.Empty;
+                    bool renderOk = true;
+                    if (doRender && visOk)
+                    {
+                        GuardAllSmrs();
+
+                        // Frame a crisp 3/4 side-front close-up centered on plug midpoint so BOTH
+                        // partner groin junction AND Milltina cleavage entry + plug tip are unobstructed!
+                        Vector3 plugMid = 0.5f * (plugCtrl.LastVisualBaseWorld + plugCtrl.LastVisualTipWorld);
+                        Vector3 millFwd = milltina.transform.forward;
+                        Vector3 millRight = milltina.transform.right;
+                        // Position camera slightly to side (+X) and front-angled (~58deg off Milltina forward)
+                        Vector3 viewDir = (millRight * (0.84f * tc.sideSign) + millFwd * 0.44f + Vector3.up * Mathf.Sin(tc.camElevDeg * Mathf.Deg2Rad)).normalized;
+                        capCamGo.transform.position = plugMid + viewDir * tc.camDist;
+                        capCamGo.transform.LookAt(plugMid + Vector3.up * 0.015f, Vector3.up);
+
+                        // Warm-up + final render
+                        capCam.Render();
+                        GL.Flush();
+                        capCam.Render();
+
+                        RenderTexture prevRt = RenderTexture.active;
+                        RenderTexture.active = rt;
+                        readTex.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0);
+                        readTex.Apply();
+                        RenderTexture.active = prevRt;
+
+                        string pngPath = Path.Combine(captureDir, tc.id + ".png");
+                        File.WriteAllBytes(pngPath, readTex.EncodeToPNG());
+
+                        // Numeric non-black & viewport-framing audit (never loads image into LLM context!)
+                        Color32[] px = readTex.GetPixels32();
+                        double lumSum = 0; int nonBlack = 0;
+                        for (int p = 0; p < px.Length; p++)
+                        {
+                            float l = (0.2126f * px[p].r + 0.7152f * px[p].g + 0.0722f * px[p].b) / 255f;
+                            lumSum += l;
+                            if (l > 0.03f) nonBlack++;
+                        }
+                        float avgLum = (float)(lumSum / px.Length);
+                        float nonBlackPct = (float)nonBlack / px.Length;
+                        Vector3 vpBase = capCam.WorldToViewportPoint(plugCtrl.LastVisualBaseWorld);
+                        Vector3 vpTip = capCam.WorldToViewportPoint(plugCtrl.LastVisualTipWorld);
+                        bool inFrame = vpBase.z > 0.05f && vpTip.z > 0.05f &&
+                                       vpBase.x > 0.08f && vpBase.x < 0.92f && vpBase.y > 0.08f && vpBase.y < 0.92f &&
+                                       vpTip.x > 0.08f && vpTip.x < 0.92f && vpTip.y > 0.08f && vpTip.y < 0.92f;
+                        renderOk = avgLum > 0.06f && nonBlackPct > 0.70f && inFrame;
+                        renderInfo = $" png='{tc.id}.png' avgLum={avgLum:F3} nonBlack={nonBlackPct:P1} vpBase=({vpBase.x:F2},{vpBase.y:F2}) vpTip=({vpTip.x:F2},{vpTip.y:F2}) inFrame={inFrame}";
+                    }
+
+                    bool caseOk = visOk && tipOk && rollOk && renderOk;
+                    if (caseOk) passedScenes++;
+                    else errors.Add($"{tc.id}: visOk={visOk} tipOk={tipOk}(err={plugCtrl.LastTipErrorMeters * 1000f:F2}mm) rollOk={rollOk}(dot={dotVisUp:F2}) renderOk={renderOk}");
+
+                    Debug.Log(
+                        $"PLUG_VERIFY_SCENE[{tc.id}]: ok={caseOk} ctrl={plugCtrl.LastActiveControllerName} " +
+                        $"mode={(gpz != null ? gpz.activeSocketMode.ToString() : "null")} tipErrMm={plugCtrl.LastTipErrorMeters * 1000f:F2} " +
+                        $"dotVisUp={dotVisUp:F2} partner={(partnerGo != null ? partnerGo.name : "null")}{renderInfo}");
+                }
+
+                bool allOk = errors.Count == 0 && passedScenes == cases.Length;
+                foreach (var e in errors) Debug.LogError("PLUG_VERIFY_ERROR: " + e);
+                Debug.Log($"RESULT_JSON: {{\"ok\":{(allOk ? "true" : "false")},\"passedScenes\":{passedScenes},\"totalScenes\":{cases.Length},\"errors\":{errors.Count}}}");
+            }
+            finally
+            {
+                ShaderUtil.allowAsyncCompilation = prevAsync;
+                if (rp != null) rp.renderScale = savedRenderScale;
+                for (int i = matBackups.Count - 1; i >= 0; i--)
+                    if (matBackups[i].mat != null && matBackups[i].origSh != null)
+                    {
+                        matBackups[i].mat.shader = matBackups[i].origSh;
+                        matBackups[i].mat.renderQueue = matBackups[i].origQ;
+                    }
+                for (int i = 0; i < smrBackups.Count; i++)
+                {
+                    if (smrBackups[i].smr != null)
+                    {
+                        smrBackups[i].smr.forceMatrixRecalculationPerRender = smrBackups[i].prevForce;
+                        smrBackups[i].smr.updateWhenOffscreen = smrBackups[i].prevOffscreen;
+                    }
+                }
+                foreach (var c in hiddenCanvases) if (c != null) c.enabled = true;
+                if (capCam != null) capCam.targetTexture = null;
+                if (capCamGo != null) UnityEngine.Object.DestroyImmediate(capCamGo);
+                if (readTex != null) UnityEngine.Object.DestroyImmediate(readTex);
+                if (rt != null) { rt.Release(); UnityEngine.Object.DestroyImmediate(rt); }
+                plugCtrl.DestroyRuntimePlug();
+            }
+        }
+
+        private static Transform FindChildRecursive(Transform root, string name)
+        {
+            if (root == null) return null;
+            if (string.Equals(root.name, name, StringComparison.Ordinal)) return root;
+            for (int i = 0; i < root.childCount; i++)
+            {
+                var found = FindChildRecursive(root.GetChild(i), name);
+                if (found != null) return found;
+            }
+            return null;
         }
     }
 }

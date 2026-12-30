@@ -142,6 +142,7 @@ namespace VRGame.SoftBody
         public SeizaMotionVariantEntry[] motionEntries = new SeizaMotionVariantEntry[21];
 
         public bool SeizaPartnerActive { get; private set; }
+        [NonSerialized] public bool forceSpawnPartnerInEditMode;
         public int ActiveMotionIndex { get; private set; } = -1;
         public GameObject ActivePartnerInstance => (_boundSharedRig != null && _boundSharedRig.activeOwner == this) ? _boundSharedRig.partnerInstance : null;
         public float LastAppliedRootShiftZMeters { get; private set; }
@@ -906,7 +907,7 @@ namespace VRGame.SoftBody
             LastUnifiedPlugBaseWorld = plugBaseW;
             LastUnifiedPlugAxisWorld = plugAxisW;
 
-            if (Application.isPlaying && autoSpawnPartnerInPlayMode)
+            if ((Application.isPlaying || forceSpawnPartnerInEditMode) && autoSpawnPartnerInPlayMode)
             {
                 EnsureAndPosePlayModePartnerAndPlug(vIdx, mIdx, pCal, entry, baselineOriginW, baselineRotW, plugBaseW, plugAxisW);
             }
