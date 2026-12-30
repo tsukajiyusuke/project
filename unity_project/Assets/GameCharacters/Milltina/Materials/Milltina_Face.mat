@@ -64,11 +64,11 @@ Material:
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _Bump2ndMap:
-        m_Texture: {fileID: 0}
-        m_Scale: {x: 1, y: 1}
+        m_Texture: {fileID: 2800000, guid: 2026106d66469a34a8021cc6916fef00, type: 3}
+        m_Scale: {x: 7, y: 7}
         m_Offset: {x: 0, y: 0}
     - _Bump2ndScaleMask:
-        m_Texture: {fileID: 0}
+        m_Texture: {fileID: 2800000, guid: 0a67066eadaa44a7878dbb81985a2eaf, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _BumpMap:
@@ -325,7 +325,7 @@ Material:
     - _AnisotropyShiftNoiseScale: 0
     - _AnisotropySpecularStrength: 1
     - _AnisotropyTangentWidth: 1
-    - _ApplyReflection: 0
+    - _ApplyReflection: 1
     - _ApplySpecular: 1
     - _ApplySpecularFA: 1
     - _AsOverlay: 0
@@ -388,7 +388,7 @@ Material:
     - _BlendOpAlphaFA: 4
     - _BlendOpFA: 4
     - _Bump2ndMap_UVMode: 0
-    - _Bump2ndScale: 1
+    - _Bump2ndScale: 0.24
     - _BumpScale: 1
     - _ColorMask: 15
     - _Cull: 2
@@ -431,7 +431,7 @@ Material:
     - _FakeBouncePreventBlowout: 1
     - _FakeBounceStrength: 0.42
     - _FlipNormal: 0
-    - _GSAAStrength: 0
+    - _GSAAStrength: 0.32
     - _GlitterAngleRandomize: 0
     - _GlitterApplyShape: 0
     - _GlitterApplyTransparency: 1
@@ -664,7 +664,7 @@ Material:
     - _PreZClip: 1
     - _PreZTest: 4
     - _PreZWrite: 1
-    - _Reflectance: 0.06
+    - _Reflectance: 0.13999996
     - _ReflectionApplyTransparency: 1
     - _ReflectionBlendMode: 1
     - _ReflectionCubeEnableLighting: 1
@@ -698,11 +698,11 @@ Material:
     - _Shadow3rdBorder: 0.272
     - _Shadow3rdNormalStrength: 1
     - _Shadow3rdReceive: 0
-    - _ShadowBlur: 0.621
+    - _ShadowBlur: 0.68
     - _ShadowBlurMaskLOD: 1
-    - _ShadowBorder: 0.219
+    - _ShadowBorder: 0.3
     - _ShadowBorderMaskLOD: 0
-    - _ShadowBorderRange: 0
+    - _ShadowBorderRange: 0.06
     - _ShadowColorType: 0
     - _ShadowEnvStrength: 0
     - _ShadowFlatBlur: 1
@@ -712,13 +712,13 @@ Material:
     - _ShadowNormalStrength: 1
     - _ShadowPostAO: 0
     - _ShadowReceive: 0
-    - _ShadowStrength: 0.68
+    - _ShadowStrength: 0.72
     - _ShadowStrengthMaskLOD: 0
     - _ShiftBackfaceUV: 0
-    - _Smoothness: 0.055
+    - _Smoothness: 0.28
     - _SmoothnessTextureChannel: 0
-    - _SpecularBlur: 0.75
-    - _SpecularBorder: 0.766
+    - _SpecularBlur: 0.58
+    - _SpecularBorder: 0.75
     - _SpecularHighlights: 1
     - _SpecularNormalStrength: 1
     - _SpecularToon: 0
@@ -762,7 +762,7 @@ Material:
     - _UseAnisotropy: 0
     - _UseAudioLink: 0
     - _UseBacklight: 0
-    - _UseBump2ndMap: 0
+    - _UseBump2ndMap: 1
     - _UseBumpMap: 0
     - _UseClippingCanceller: 0
     - _UseDither: 0
@@ -828,9 +828,9 @@ Material:
     - _GlitterParams2: {r: 0, g: 23, b: 0, a: 0}
     - _Keys: {r: 0, g: 0, b: 0, a: 0}
     - _LightDirectionOverride: {r: 0.001, g: 0.002, b: 0.001, a: 0}
-    - _LilSSRTAOColor: {r: 0.56, g: 0.5, b: 0.51, a: 1}
+    - _LilSSRTAOColor: {r: 0.54, g: 0.48, b: 0.49, a: 1}
     - _LilSSRTAOSecondaryColor: {r: 0, g: 0, b: 0, a: 1}
-    - _LilSSRTAOSingleColor: {r: 0.56, g: 0.5, b: 0.51, a: 1}
+    - _LilSSRTAOSingleColor: {r: 0.54, g: 0.48, b: 0.49, a: 1}
     - _LilSSRTAOTertiaryColor: {r: 0, g: 0, b: 0, a: 1}
     - _Main2ndDissolveColor: {r: 1, g: 1, b: 1, a: 1}
     - _Main2ndDissolveNoiseMask_ScrollRotate: {r: 0, g: 0, b: 0, a: 0}
@@ -851,25 +851,25 @@ Material:
     - _MainTexHSVG: {r: 0, g: 1, b: 1, a: 1}
     - _MainTex_ScrollRotate: {r: 0, g: 0, b: 0, a: 0}
     - _MatCap2ndBlendUV1: {r: 0, g: 0, b: 0, a: 0}
-    - _MatCap2ndColor: {r: 1, g: 1, b: 1, a: 0.08}
+    - _MatCap2ndColor: {r: 1, g: 1, b: 1, a: 0.06}
     - _MatCapBlendUV1: {r: 0, g: 0, b: 0, a: 0}
-    - _MatCapColor: {r: 0.95, g: 0.99, b: 1, a: 0.22}
+    - _MatCapColor: {r: 0.95, g: 0.98999995, b: 1, a: 0.18}
     - _OutlineColor: {r: 0.6226415, g: 0.41933104, b: 0.40824136, a: 1}
     - _OutlineLitColor: {r: 1, g: 0.19999996, b: 0, a: 0}
     - _OutlineTexHSVG: {r: 0, g: 1, b: 1, a: 1}
     - _OutlineTex_ScrollRotate: {r: 0, g: 0, b: 0, a: 0}
     - _PreColor: {r: 1, g: 1, b: 1, a: 1}
-    - _ReflectionColor: {r: 0.45, g: 0.43, b: 0.43, a: 1}
-    - _ReflectionCubeColor: {r: 0, g: 0, b: 0, a: 1}
+    - _ReflectionColor: {r: 0.7, g: 0.68, b: 0.68, a: 1}
+    - _ReflectionCubeColor: {r: 0.29999998, g: 0.28999996, b: 0.28999996, a: 1}
     - _RimColor: {r: 0.8490566, g: 0.748932, b: 0.7989943, a: 1}
     - _RimIndirColor: {r: 1, g: 1, b: 1, a: 1}
     - _RimShadeColor: {r: 0.74, g: 0.71, b: 0.72, a: 1}
-    - _Shadow2ndColor: {r: 0.8, g: 0.77, b: 0.775, a: 0.38}
+    - _Shadow2ndColor: {r: 0.76, g: 0.725, b: 0.735, a: 0.42}
     - _Shadow3rdColor: {r: 0, g: 0, b: 0, a: 0}
     - _ShadowAOShift: {r: 1.4306152, g: -0.4449213, b: 1.5772871, a: -0.5930599}
     - _ShadowAOShift2: {r: 0.98039216, g: 0.009803921, b: 0, a: 0}
-    - _ShadowBorderColor: {r: 1, g: 0.45882356, b: 0.73388773, a: 1}
-    - _ShadowColor: {r: 0.925, g: 0.905, b: 0.905, a: 1}
+    - _ShadowBorderColor: {r: 0.97999996, g: 0.78, b: 0.74, a: 1}
+    - _ShadowColor: {r: 0.905, g: 0.875, b: 0.88, a: 1}
     - _e2ga0: {r: 1, g: 0, b: 0, a: 0}
     - _e2ga1: {r: 1, g: 0, b: 0, a: 1}
     - _e2ga2: {r: 1, g: 0, b: 0, a: 0}

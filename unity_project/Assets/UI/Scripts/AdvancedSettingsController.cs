@@ -229,6 +229,7 @@ namespace VRGame.UI
         private readonly List<MeshRenderer> _mapRoomRenderers = new List<MeshRenderer>(8);
         private readonly List<MeshRenderer> _mapSkyRenderers = new List<MeshRenderer>(4);
         private readonly List<MeshRenderer> _mapLightRenderers = new List<MeshRenderer>(4);
+        private ReflectionProbe _mapReflectionProbe;
         private MaterialPropertyBlock _sharedMpb;
 
         private GameObject _boundCharacterRoot;
@@ -852,6 +853,14 @@ namespace VRGame.UI
             if (targetMainCamera == null)
                 targetMainCamera = Camera.main;
 
+            if (_mapReflectionProbe == null)
+            {
+                if (mapStageController != null && mapStageController.MapTransform != null)
+                    _mapReflectionProbe = mapStageController.MapTransform.GetComponentInChildren<ReflectionProbe>(true);
+                if (_mapReflectionProbe == null)
+                    _mapReflectionProbe = FindFirstObjectByType<ReflectionProbe>(FindObjectsInactive.Include);
+            }
+
             AutoResolveMfpBridgeIfNeeded();
             CacheMapStageRenderers();
         }
@@ -965,77 +974,81 @@ namespace VRGame.UI
         {
             AutoResolveSceneEnvironmentIfNeeded();
 
-            // 1: 真夜中・ごく微かな月明かり (darker than previous Level 1)
-            // 2: 真夜中・少し強めの月明かり (previous Level 1)
-            // 3: 夕日が差し込んで少し薄暗いイメージ
-            // 4: 昼間というイメージ (Baseline)
+            // 1: 真夜中・ごく微かな月明かり (Grazing dim moonlight, preserves silhouette & skin micro-grain)
+            // 2: 真夜中・少し強めの月明かり (Grazing moonlight with cool bounce)
+            // 3: 夕日が差し込んで少し薄暗いイメージ (Golden-hour oblique window sunlight + warm lamp)
+            // 4: 昼間というイメージ (Realistic oblique window daylight baseline + HDR warm lamp)
             Color keyColor, fillColor, ambSky, ambEq, ambGnd, roomTint, skyTint, lampTint, camBg;
-            float keyIntensity, fillIntensity, reflectionIntensity;
+            float keyIntensity, fillIntensity, reflectionIntensity, keyShadowStrength;
             Vector3 keyEuler;
 
             switch (BrightnessLevel)
             {
                 case 1:
-                    keyColor = new Color(0.42f, 0.54f, 0.84f, 1f);
-                    keyIntensity = 0.13f;
-                    keyEuler = new Vector3(25f, 158f, 0f);
-                    fillColor = new Color(0.15f, 0.21f, 0.38f, 1f);
-                    fillIntensity = 0.05f;
-                    ambSky = new Color(0.050f, 0.068f, 0.130f, 1f);
-                    ambEq = new Color(0.035f, 0.046f, 0.088f, 1f);
-                    ambGnd = new Color(0.015f, 0.020f, 0.040f, 1f);
-                    roomTint = new Color(0.085f, 0.105f, 0.175f, 1f);
-                    skyTint = new Color(0.060f, 0.090f, 0.200f, 1f);
-                    lampTint = new Color(0.075f, 0.090f, 0.140f, 1f);
+                    keyColor = new Color(0.46f, 0.59f, 0.88f, 1f);
+                    keyIntensity = 0.18f;
+                    keyEuler = new Vector3(23f, 136f, 0f);
+                    keyShadowStrength = 0.52f;
+                    fillColor = new Color(0.14f, 0.20f, 0.38f, 1f);
+                    fillIntensity = 0.04f;
+                    ambSky = new Color(0.052f, 0.070f, 0.135f, 1f);
+                    ambEq = new Color(0.036f, 0.048f, 0.090f, 1f);
+                    ambGnd = new Color(0.016f, 0.022f, 0.044f, 1f);
+                    roomTint = new Color(0.090f, 0.112f, 0.185f, 1f);
+                    skyTint = new Color(0.065f, 0.095f, 0.210f, 1f);
+                    lampTint = new Color(0.080f, 0.096f, 0.150f, 1f);
                     camBg = new Color(0.012f, 0.016f, 0.032f, 1f);
-                    reflectionIntensity = 0.05f;
+                    reflectionIntensity = 0.12f;
                     break;
 
                 case 2:
-                    keyColor = new Color(0.50f, 0.63f, 0.92f, 1f);
-                    keyIntensity = 0.28f;
-                    keyEuler = new Vector3(26f, 156f, 0f);
-                    fillColor = new Color(0.24f, 0.32f, 0.54f, 1f);
-                    fillIntensity = 0.12f;
-                    ambSky = new Color(0.11f, 0.14f, 0.24f, 1f);
-                    ambEq = new Color(0.08f, 0.10f, 0.17f, 1f);
-                    ambGnd = new Color(0.04f, 0.05f, 0.09f, 1f);
+                    keyColor = new Color(0.54f, 0.68f, 0.96f, 1f);
+                    keyIntensity = 0.38f;
+                    keyEuler = new Vector3(24f, 134f, 0f);
+                    keyShadowStrength = 0.64f;
+                    fillColor = new Color(0.22f, 0.30f, 0.52f, 1f);
+                    fillIntensity = 0.08f;
+                    ambSky = new Color(0.105f, 0.135f, 0.235f, 1f);
+                    ambEq = new Color(0.072f, 0.092f, 0.160f, 1f);
+                    ambGnd = new Color(0.036f, 0.046f, 0.082f, 1f);
                     roomTint = new Color(0.17f, 0.21f, 0.32f, 1f);
-                    skyTint = new Color(0.12f, 0.17f, 0.34f, 1f);
-                    lampTint = new Color(0.15f, 0.18f, 0.26f, 1f);
-                    camBg = new Color(0.03f, 0.04f, 0.07f, 1f);
-                    reflectionIntensity = 0.14f;
+                    skyTint = new Color(0.13f, 0.18f, 0.36f, 1f);
+                    lampTint = new Color(0.16f, 0.19f, 0.28f, 1f);
+                    camBg = new Color(0.026f, 0.036f, 0.066f, 1f);
+                    reflectionIntensity = 0.22f;
                     break;
 
                 case 3:
-                    keyColor = new Color(1.00f, 0.68f, 0.43f, 1f);
-                    keyIntensity = 0.86f;
-                    keyEuler = new Vector3(19f, 142f, 0f);
-                    fillColor = new Color(0.54f, 0.44f, 0.58f, 1f);
-                    fillIntensity = 0.28f;
-                    ambSky = new Color(0.42f, 0.31f, 0.32f, 1f);
-                    ambEq = new Color(0.34f, 0.24f, 0.22f, 1f);
-                    ambGnd = new Color(0.16f, 0.12f, 0.13f, 1f);
-                    roomTint = new Color(0.72f, 0.53f, 0.43f, 1f);
-                    skyTint = new Color(0.94f, 0.56f, 0.36f, 1f);
-                    lampTint = new Color(0.84f, 0.63f, 0.46f, 1f);
-                    camBg = new Color(0.13f, 0.09f, 0.08f, 1f);
-                    reflectionIntensity = 0.42f;
+                    keyColor = new Color(1.00f, 0.67f, 0.40f, 1f);
+                    keyIntensity = 1.02f;
+                    keyEuler = new Vector3(17f, 126f, 0f);
+                    keyShadowStrength = 0.80f;
+                    fillColor = new Color(0.48f, 0.42f, 0.62f, 1f);
+                    fillIntensity = 0.20f;
+                    ambSky = new Color(0.38f, 0.28f, 0.31f, 1f);
+                    ambEq = new Color(0.28f, 0.20f, 0.19f, 1f);
+                    ambGnd = new Color(0.13f, 0.10f, 0.11f, 1f);
+                    roomTint = new Color(0.70f, 0.52f, 0.42f, 1f);
+                    skyTint = new Color(1.04f, 0.60f, 0.38f, 1f);
+                    lampTint = new Color(1.10f, 0.78f, 0.54f, 1f);
+                    camBg = new Color(0.11f, 0.08f, 0.075f, 1f);
+                    reflectionIntensity = 0.48f;
                     break;
 
-                default: // 4: 昼間 (Daytime baseline)
-                    keyColor = new Color(1.00f, 0.96f, 0.92f, 1f);
-                    keyIntensity = 1.25f;
-                    keyEuler = new Vector3(38f, 150f, 0f);
-                    fillColor = new Color(0.84f, 0.89f, 0.98f, 1f);
-                    fillIntensity = 0.45f;
-                    ambSky = new Color(0.55f, 0.53f, 0.50f, 1f);
-                    ambEq = new Color(0.38f, 0.36f, 0.34f, 1f);
-                    ambGnd = new Color(0.20f, 0.19f, 0.18f, 1f);
+                default: // 4: 昼間 (Realistic window daylight baseline)
+                    keyColor = new Color(1.00f, 0.96f, 0.91f, 1f);
+                    keyIntensity = 1.38f;
+                    keyEuler = new Vector3(34f, 132f, 0f);
+                    keyShadowStrength = 0.86f;
+                    fillColor = new Color(0.76f, 0.84f, 0.98f, 1f);
+                    fillIntensity = 0.26f;
+                    ambSky = new Color(0.48f, 0.46f, 0.44f, 1f);
+                    ambEq = new Color(0.31f, 0.29f, 0.28f, 1f);
+                    ambGnd = new Color(0.15f, 0.14f, 0.13f, 1f);
                     roomTint = Color.white;
-                    skyTint = Color.white;
-                    lampTint = new Color(0.98f, 0.95f, 0.88f, 1f);
-                    camBg = new Color(0.145f, 0.128f, 0.114f, 1f);
+                    skyTint = new Color(1.06f, 1.04f, 1.02f, 1f);
+                    lampTint = new Color(1.22f, 1.15f, 1.00f, 1f);
+                    camBg = new Color(0.135f, 0.120f, 0.108f, 1f);
                     reflectionIntensity = 1.00f;
                     break;
             }
@@ -1046,6 +1059,7 @@ namespace VRGame.UI
             {
                 studioKeyLight.color = keyColor;
                 studioKeyLight.intensity = keyIntensity;
+                studioKeyLight.shadowStrength = keyShadowStrength;
                 studioKeyLight.transform.rotation = Quaternion.Euler(keyEuler);
             }
 
@@ -1063,6 +1077,9 @@ namespace VRGame.UI
                 RenderSettings.ambientGroundColor = ambGnd;
                 RenderSettings.reflectionIntensity = reflectionIntensity;
             }
+
+            if (_mapReflectionProbe != null)
+                _mapReflectionProbe.intensity = reflectionIntensity;
 
             if (targetMainCamera != null)
                 targetMainCamera.backgroundColor = camBg;
