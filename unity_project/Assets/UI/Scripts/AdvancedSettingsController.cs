@@ -894,7 +894,7 @@ namespace VRGame.UI
                         isBody = true;
                 }
 
-                // Also walk parent hierarchy for Kiriha hairstyle roots (e.g. Kiriha22_*/Kiriha25_*/Kiriha27_*)
+                // Also walk parent hierarchy for Kiriha hairstyle roots (e.g. Kiriha25_*)
                 if (!isHair)
                 {
                     Transform p = r.transform.parent;

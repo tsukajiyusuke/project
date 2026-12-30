@@ -22,9 +22,7 @@ namespace VRGame.Editor.PipelineTools
         public static readonly string[] DefaultPopulatedHairPresetLabels =
         {
             "デフォルト",
-            "ハーフツイン",
             "シルキーロング",
-            "ポニーテール",
             "お団子ポニー",
             "クラゲロング",
             "くせ毛ボブ",
@@ -96,41 +94,8 @@ namespace VRGame.Editor.PipelineTools
         {
             new KirihaHairPackageSpec
             {
-                tag = "Kiriha22",
-                presetSlotIndex = 1,
-                displayLabel = "ハーフツイン",
-                rawUnityPackageRelPath = "../assets_raw/hair_unitypackage/Kiriha22_HalfUpTwintail_v1.4.unitypackage",
-                assetFolder = "Assets/GameCharacters/Milltina/Hairs/Kiriha22_HalfUpTwintail",
-                fbxFileName = "Kiriha22_FBX_MilltinaCow.fbx",
-                texColorFileName = "Kiriha22_TexColor15.png",
-                aoFileName = "Kiriha22_AO.png",
-                maskAlphaFileName = "Kiriha22_MaskAlpha.png",
-                hairRootBoneName = "H22.ROOT",
-                springContainerName = "SpringBones_Kiriha22",
-                shadowColor = new Color(0.8156863f, 0.69803923f, 0.7340707f, 1f),
-                rimColor = new Color(1f, 1f, 1f, 0.45f),
-                meshParts = new[]
-                {
-                    new KirihaMeshPartMap { srcMeshObjectName = "H22.Back.004",       dstObjectName = "Kiriha22_hair_back",      useAlphaMaterial = false },
-                    new KirihaMeshPartMap { srcMeshObjectName = "H22.Front.004",      dstObjectName = "Kiriha22_hair_front",     useAlphaMaterial = true  },
-                    new KirihaMeshPartMap { srcMeshObjectName = "H22.Side1.004",      dstObjectName = "Kiriha22_hair_side",      useAlphaMaterial = false },
-                    new KirihaMeshPartMap { srcMeshObjectName = "H22.Side2.004",      dstObjectName = "Kiriha22_hair_wisp",      useAlphaMaterial = false },
-                    new KirihaMeshPartMap { srcMeshObjectName = "H22.Tail1.Main.004", dstObjectName = "Kiriha22_hair_tail_main", useAlphaMaterial = false },
-                    new KirihaMeshPartMap { srcMeshObjectName = "H22.Tail1.sub.004",  dstObjectName = "Kiriha22_hair_tail_sub",  useAlphaMaterial = false },
-                    new KirihaMeshPartMap { srcMeshObjectName = "H22.Ribbon.004",     dstObjectName = "Kiriha22_hair_ribbon",    useAlphaMaterial = false }
-                },
-                springGroups = new[]
-                {
-                    new KirihaSpringGroupSpec { comment = "Kiriha22_Front",   hubOrRootBoneNames = new[] { "Front.ROOT" },                      stiffness = 1.45f, drag = 0.44f, gravityPower = 0.04f, hitRadius = 0.008f, headOnlyCollider = true  },
-                    new KirihaSpringGroupSpec { comment = "Kiriha22_TopSub",  hubOrRootBoneNames = new[] { "Ribbon.ROOT", "Ahoge.ROOT" },       stiffness = 1.10f, drag = 0.42f, gravityPower = 0.10f, hitRadius = 0.010f, headOnlyCollider = true  },
-                    new KirihaSpringGroupSpec { comment = "Kiriha22_Side",    hubOrRootBoneNames = new[] { "Side.ROOT", "Side2.ROOT" },         stiffness = 0.88f, drag = 0.54f, gravityPower = 0.20f, hitRadius = 0.016f, headOnlyCollider = false, excludeForearmCollider = true  },
-                    new KirihaSpringGroupSpec { comment = "Kiriha22_BackTail",hubOrRootBoneNames = new[] { "Back.ROOT", "Tail.a.L", "Tail.a.R" }, stiffness = 0.82f, drag = 0.52f, gravityPower = 0.22f, hitRadius = 0.020f, headOnlyCollider = false, excludeForearmCollider = false }
-                }
-            },
-            new KirihaHairPackageSpec
-            {
                 tag = "Kiriha25",
-                presetSlotIndex = 2,
+                presetSlotIndex = 1,
                 displayLabel = "シルキーロング",
                 rawUnityPackageRelPath = "../assets_raw/hair_unitypackage/Kiriha25_SilkyLongHair_v1.4.unitypackage",
                 assetFolder = "Assets/GameCharacters/Milltina/Hairs/Kiriha25_SilkyLong",
@@ -162,41 +127,8 @@ namespace VRGame.Editor.PipelineTools
             },
             new KirihaHairPackageSpec
             {
-                tag = "Kiriha27",
-                presetSlotIndex = 3,
-                displayLabel = "ポニーテール",
-                rawUnityPackageRelPath = "../assets_raw/hair_unitypackage/Kiriha27_Ponytail_v1.0.unitypackage",
-                assetFolder = "Assets/GameCharacters/Milltina/Hairs/Kiriha27_Ponytail",
-                fbxFileName = "Kiriha27_FBX_MilltinaCow.fbx",
-                texColorFileName = "Kiriha27_TexColor15.png",
-                aoFileName = "Kiriha27_AO.png",
-                maskAlphaFileName = "Kiriha27_MaskAlpha.png",
-                hairRootBoneName = "H27.ROOT",
-                springContainerName = "SpringBones_Kiriha27",
-                shadowColor = new Color(0.8396226f, 0.7802154f, 0.81982017f, 1f),
-                rimColor = new Color(0.9358021f, 0.93004626f, 0.9433962f, 0.599f),
-                meshParts = new[]
-                {
-                    new KirihaMeshPartMap { srcMeshObjectName = "H27.Head.005",       dstObjectName = "Kiriha27_hair_base",      useAlphaMaterial = false },
-                    new KirihaMeshPartMap { srcMeshObjectName = "H27.Front.004",      dstObjectName = "Kiriha27_hair_front",     useAlphaMaterial = true  },
-                    new KirihaMeshPartMap { srcMeshObjectName = "H27.Side1.004",      dstObjectName = "Kiriha27_hair_side",      useAlphaMaterial = false },
-                    new KirihaMeshPartMap { srcMeshObjectName = "H27.Side2.004",      dstObjectName = "Kiriha27_hair_wisp",      useAlphaMaterial = false },
-                    new KirihaMeshPartMap { srcMeshObjectName = "H27.SideOption.004", dstObjectName = "Kiriha27_hair_ahoge",     useAlphaMaterial = false },
-                    new KirihaMeshPartMap { srcMeshObjectName = "H27.Tail.004",       dstObjectName = "Kiriha27_hair_tail",      useAlphaMaterial = false },
-                    new KirihaMeshPartMap { srcMeshObjectName = "H27.TailCore.004",   dstObjectName = "Kiriha27_hair_tail_core", useAlphaMaterial = false }
-                },
-                springGroups = new[]
-                {
-                    new KirihaSpringGroupSpec { comment = "Kiriha27_Front",   hubOrRootBoneNames = new[] { "Front.ROOT" },                stiffness = 1.45f, drag = 0.44f, gravityPower = 0.04f, hitRadius = 0.008f, headOnlyCollider = true  },
-                    new KirihaSpringGroupSpec { comment = "Kiriha27_SideSub", hubOrRootBoneNames = new[] { "SideSub.ROOT" },              stiffness = 1.05f, drag = 0.40f, gravityPower = 0.10f, hitRadius = 0.010f, headOnlyCollider = true  },
-                    new KirihaSpringGroupSpec { comment = "Kiriha27_Sides",   hubOrRootBoneNames = new[] { "Side.ROOT", "Side2.ROOT" },   stiffness = 0.92f, drag = 0.56f, gravityPower = 0.18f, hitRadius = 0.016f, headOnlyCollider = false, excludeForearmCollider = true  },
-                    new KirihaSpringGroupSpec { comment = "Kiriha27_Tail",    hubOrRootBoneNames = new[] { "Tail1.ROOT", "Tail2.ROOT" },  stiffness = 0.80f, drag = 0.52f, gravityPower = 0.24f, hitRadius = 0.020f, headOnlyCollider = false, excludeForearmCollider = false }
-                }
-            },
-            new KirihaHairPackageSpec
-            {
                 tag = "Odango",
-                presetSlotIndex = 4,
+                presetSlotIndex = 2,
                 displayLabel = "お団子ポニー",
                 rawUnityPackageRelPath = "../assets_raw/hair_unitypackage/OdangoPonytail_ver.1.02.unitypackage",
                 assetFolder = "Assets/GameCharacters/Milltina/Hairs/OdangoPonytail",
@@ -241,7 +173,7 @@ namespace VRGame.Editor.PipelineTools
             new KirihaHairPackageSpec
             {
                 tag = "Kurage",
-                presetSlotIndex = 5,
+                presetSlotIndex = 3,
                 displayLabel = "クラゲロング",
                 rawUnityPackageRelPath = "../assets_raw/hair_unitypackage/kurage longVer1.1.unitypackage",
                 assetFolder = "Assets/GameCharacters/Milltina/Hairs/KurageLong",
@@ -284,7 +216,7 @@ namespace VRGame.Editor.PipelineTools
             new KirihaHairPackageSpec
             {
                 tag = "Kusekke",
-                presetSlotIndex = 6,
+                presetSlotIndex = 4,
                 displayLabel = "くせ毛ボブ",
                 rawUnityPackageRelPath = "../assets_raw/hair_unitypackage/kusekke_short_bob1.31.unitypackage",
                 assetFolder = "Assets/GameCharacters/Milltina/Hairs/KusekkeBob",
@@ -330,7 +262,7 @@ namespace VRGame.Editor.PipelineTools
             new KirihaHairPackageSpec
             {
                 tag = "Sarasara",
-                presetSlotIndex = 7,
+                presetSlotIndex = 5,
                 displayLabel = "さらさらショート",
                 rawUnityPackageRelPath = "../assets_raw/hair_unitypackage/sarasarashortVer1.42.unitypackage",
                 assetFolder = "Assets/GameCharacters/Milltina/Hairs/SarasaraShort",
@@ -610,6 +542,44 @@ namespace VRGame.Editor.PipelineTools
                         defaultSideSb.ColliderGroups = FilterRestNonOverlappingColliders(
                             defaultSideSb.RootBones, 0.016f, sideHairCols, "Hair_Default_Side");
                         EditorUtility.SetDirty(defaultSideSb);
+                    }
+                }
+
+                // Strip deprecated/removed hairstyles (Kiriha22 ハーフツイン & Kiriha27 ポニーテール) from Milltina_Base.prefab
+                {
+                    string[] removedHeadRoots = { "H22.ROOT", "H27.ROOT" };
+                    for (int ri = 0; ri < removedHeadRoots.Length; ri++)
+                    {
+                        Transform oldRoot = headBone.Find(removedHeadRoots[ri]);
+                        if (oldRoot != null) UnityEngine.Object.DestroyImmediate(oldRoot.gameObject);
+                    }
+                    string[] removedTags = { "Kiriha22", "Kiriha27" };
+                    for (int ri = 0; ri < removedTags.Length; ri++)
+                    {
+                        if (neckBone != null)
+                        {
+                            Transform oldNeckProxy = neckBone.Find(removedTags[ri] + "_NeckProxy");
+                            if (oldNeckProxy != null) UnityEngine.Object.DestroyImmediate(oldNeckProxy.gameObject);
+                        }
+                        if (chestBone != null)
+                        {
+                            Transform oldChestProxy = chestBone.Find(removedTags[ri] + "_ChestProxy");
+                            if (oldChestProxy != null) UnityEngine.Object.DestroyImmediate(oldChestProxy.gameObject);
+                        }
+                        Transform oldSpCont = secondaryRoot.Find("SpringBones_" + removedTags[ri]);
+                        if (oldSpCont != null) UnityEngine.Object.DestroyImmediate(oldSpCont.gameObject);
+                    }
+                    string[] removedMeshNames =
+                    {
+                        "Kiriha22_hair_back", "Kiriha22_hair_front", "Kiriha22_hair_side", "Kiriha22_hair_wisp",
+                        "Kiriha22_hair_tail_main", "Kiriha22_hair_tail_sub", "Kiriha22_hair_ribbon",
+                        "Kiriha27_hair_base", "Kiriha27_hair_front", "Kiriha27_hair_side", "Kiriha27_hair_wisp",
+                        "Kiriha27_hair_ahoge", "Kiriha27_hair_tail", "Kiriha27_hair_tail_core"
+                    };
+                    for (int ri = 0; ri < removedMeshNames.Length; ri++)
+                    {
+                        Transform oldMeshT = prefabRoot.transform.Find(removedMeshNames[ri]);
+                        if (oldMeshT != null) UnityEngine.Object.DestroyImmediate(oldMeshT.gameObject);
                     }
                 }
 
@@ -1696,7 +1666,7 @@ namespace VRGame.Editor.PipelineTools
             var springDriver = charGo.GetComponent<VrmSpringBoneLateDriver>();
             if (app == null || anim == null || softBody == null) return false;
 
-            bool eightPresetsPopulatedOk = app.PopulatedHairPresetCount == 8 && app.BoundHairRendererCount == 45;
+            bool sixPresetsPopulatedOk = app.PopulatedHairPresetCount == 6 && app.BoundHairRendererCount == 31;
 
             Transform chipAhoge = FindDescendantByName(menuCtrl.transform, "Chip_ahoge");
             Transform chipTail = FindDescendantByName(menuCtrl.transform, "Chip_tail");
@@ -1709,12 +1679,9 @@ namespace VRGame.Editor.PipelineTools
 
             Transform defFront = FindDescendantByName(charGo.transform, "Milltina_hair_front");
             Transform k22Back = FindDescendantByName(charGo.transform, "Kiriha22_hair_back");
-            Transform k22Front = FindDescendantByName(charGo.transform, "Kiriha22_hair_front");
-            Transform k22Ribbon = FindDescendantByName(charGo.transform, "Kiriha22_hair_ribbon");
+            Transform k27Base = FindDescendantByName(charGo.transform, "Kiriha27_hair_base");
             Transform k25Back = FindDescendantByName(charGo.transform, "Kiriha25_hair_back");
             Transform k25Ahoge = FindDescendantByName(charGo.transform, "Kiriha25_hair_ahoge");
-            Transform k27Base = FindDescendantByName(charGo.transform, "Kiriha27_hair_base");
-            Transform k27Tail = FindDescendantByName(charGo.transform, "Kiriha27_hair_tail");
             Transform odBase = FindDescendantByName(charGo.transform, "Odango_hair_base");
             Transform odBack = FindDescendantByName(charGo.transform, "Odango_hair_back");
             Transform odFront = FindDescendantByName(charGo.transform, "Odango_hair_front");
@@ -1741,64 +1708,36 @@ namespace VRGame.Editor.PipelineTools
             Transform spKs = FindDescendantByName(charGo.transform, "SpringBones_Kusekke");
             Transform spSr = FindDescendantByName(charGo.transform, "SpringBones_Sarasara");
 
-            if (defFront == null || k22Back == null || k22Front == null || k22Ribbon == null ||
-                k25Back == null || k25Ahoge == null || k27Base == null || k27Tail == null ||
+            bool removedHairsAbsentOk = k22Back == null && k27Base == null && sp22 == null && sp27 == null;
+
+            if (defFront == null ||
+                k25Back == null || k25Ahoge == null ||
                 odBack == null || odBun == null || kuBack == null || kuEar == null ||
                 ksBack == null || ksEarrings == null || srBack == null || srFront == null ||
                 srEar == null || srEarAkuse == null || srHairpin == null ||
-                sp22 == null || sp25 == null || sp27 == null ||
+                sp25 == null ||
                 spOd == null || spKu == null || spKs == null || spSr == null)
                 return false;
 
-            // 1) Test Preset 1: ハーフツイン (Kiriha22) — ヘアピン (hat) belongs to Outfit so its ON state is preserved across hairstyle switches
+            // 1) Test Preset 1: シルキーロング (Kiriha25) — Ahoge chip becomes visible, Tail & Ornament hide, Outfit hairpin preserved!
             app.SelectHairPreset(1);
-            bool p1VisOk = !defFront.gameObject.activeSelf && k22Back.gameObject.activeSelf && k22Front.gameObject.activeSelf &&
-                           k22Ribbon.gameObject.activeSelf && !k25Back.gameObject.activeSelf && !k27Base.gameObject.activeSelf &&
+            bool p1VisOk = !defFront.gameObject.activeSelf &&
+                           k25Back.gameObject.activeSelf && k25Ahoge.gameObject.activeSelf &&
                            hatT != null && hatT.gameObject.activeSelf &&
-                           sp22.gameObject.activeSelf && !sp25.gameObject.activeSelf && !sp27.gameObject.activeSelf &&
-                           chipAhoge != null && !chipAhoge.gameObject.activeSelf &&
-                           chipTail != null && chipTail.gameObject.activeSelf &&
-                           chipOrnament != null && chipOrnament.gameObject.activeSelf &&
-                           chipHairpin != null && chipHairpin.gameObject.activeSelf;
-
-            // 2) Test Preset 2: シルキーロング (Kiriha25) — Ahoge chip becomes visible, Tail & Ornament hide!
-            app.SelectHairPreset(2);
-            bool p2VisOk = !defFront.gameObject.activeSelf && !k22Back.gameObject.activeSelf &&
-                           k25Back.gameObject.activeSelf && k25Ahoge.gameObject.activeSelf && !k27Base.gameObject.activeSelf &&
-                           !sp22.gameObject.activeSelf && sp25.gameObject.activeSelf && !sp27.gameObject.activeSelf &&
+                           sp25.gameObject.activeSelf &&
                            chipAhoge != null && chipAhoge.gameObject.activeSelf &&
                            chipTail != null && !chipTail.gameObject.activeSelf &&
-                           chipOrnament != null && !chipOrnament.gameObject.activeSelf;
+                           chipOrnament != null && !chipOrnament.gameObject.activeSelf &&
+                           chipHairpin != null && chipHairpin.gameObject.activeSelf;
 
-            // Verify body variant switch (Cow100 -> PlusXL -> Cow100) preserves active hairstyle Preset 2!
+            // Verify body variant switch (Cow100 -> PlusXL -> Cow100) preserves active hairstyle Preset 1!
             app.SelectBodyVariant(2, allowBlackout: false);
-            bool p2PreservedOnPlusXL = app.ActiveHairPresetIndex == 2 && k25Back.gameObject.activeSelf && !defFront.gameObject.activeSelf && sp25.gameObject.activeSelf;
+            bool p1PreservedOnPlusXL = app.ActiveHairPresetIndex == 1 && k25Back.gameObject.activeSelf && !defFront.gameObject.activeSelf && sp25.gameObject.activeSelf;
             app.SelectBodyVariant(1, allowBlackout: false);
-            bool p2PreservedBackCow100 = app.ActiveHairPresetIndex == 2 && k25Back.gameObject.activeSelf && !defFront.gameObject.activeSelf;
+            bool p1PreservedBackCow100 = app.ActiveHairPresetIndex == 1 && k25Back.gameObject.activeSelf && !defFront.gameObject.activeSelf;
 
-            // 3) Test Preset 3: ポニーテール (Kiriha27) + coupled Head.SidePartOFF BlendShape on サイド髪 toggle
-            app.SelectHairPreset(3);
-            var k27BaseSmr = k27Base.GetComponent<SkinnedMeshRenderer>();
-            int sideOffBsIdx = k27BaseSmr != null && k27BaseSmr.sharedMesh != null
-                ? k27BaseSmr.sharedMesh.GetBlendShapeIndex("Head.SidePartOFF")
-                : -1;
-            float bsWhenSideOn = sideOffBsIdx >= 0 ? k27BaseSmr.GetBlendShapeWeight(sideOffBsIdx) : -1f;
-            app.ToggleHairPart(1); // サイド髪 OFF
-            float bsWhenSideOff = sideOffBsIdx >= 0 ? k27BaseSmr.GetBlendShapeWeight(sideOffBsIdx) : -1f;
-            app.ToggleHairPart(1); // サイド髪 ON
-            float bsWhenSideRestored = sideOffBsIdx >= 0 ? k27BaseSmr.GetBlendShapeWeight(sideOffBsIdx) : -1f;
-
-            bool p3VisAndBsOk = k27Base.gameObject.activeSelf && k27Tail.gameObject.activeSelf && !k25Back.gameObject.activeSelf &&
-                                !sp22.gameObject.activeSelf && !sp25.gameObject.activeSelf && sp27.gameObject.activeSelf &&
-                                chipAhoge != null && chipAhoge.gameObject.activeSelf &&
-                                chipTail != null && chipTail.gameObject.activeSelf &&
-                                chipOrnament != null && !chipOrnament.gameObject.activeSelf &&
-                                Mathf.Approximately(bsWhenSideOn, 0f) &&
-                                Mathf.Approximately(bsWhenSideOff, 100f) &&
-                                Mathf.Approximately(bsWhenSideRestored, 0f);
-
-            // 3b) Test Presets 4..7 (お団子ポニー / クラゲロング / くせ毛ボブ / さらさらショート) + Ear Enforcement & Accessories
-            app.SelectHairPreset(4); // お団子ポニー — 7 fine-grained chips (前髪/サイド髪/後れ毛/後ろ髪/お団子/テール/アホ毛)
+            // 2) Test Presets 2..5 (お団子ポニー / クラゲロング / くせ毛ボブ / さらさらショート) + Ear Enforcement & Accessories
+            app.SelectHairPreset(2); // お団子ポニー — 7 fine-grained chips (前髪/サイド髪/後れ毛/後ろ髪/お団子/テール/アホ毛)
             var odBaseSmr = odBase != null ? odBase.GetComponent<SkinnedMeshRenderer>() : null;
             var odFrontSmr = odFront != null ? odFront.GetComponent<SkinnedMeshRenderer>() : null;
             int odBackOnIdx = odBaseSmr != null && odBaseSmr.sharedMesh != null ? odBaseSmr.sharedMesh.GetBlendShapeIndex("Back_on") : -1;
@@ -1814,8 +1753,8 @@ namespace VRGame.Editor.PipelineTools
             bool odAhogeOffOk = odAhogeXIdx >= 0 && Mathf.Approximately(odFrontSmr.GetBlendShapeWeight(odAhogeXIdx), 100f);
             app.ToggleHairPartById("ahoge");
             bool odAhogeRestoredOk = odAhogeXIdx >= 0 && Mathf.Approximately(odFrontSmr.GetBlendShapeWeight(odAhogeXIdx), 0f);
-            bool p4OdangoOk = odBack.gameObject.activeSelf && odBun.gameObject.activeSelf && !k27Base.gameObject.activeSelf &&
-                              spOd.gameObject.activeSelf && !sp27.gameObject.activeSelf &&
+            bool p2OdangoOk = odBack.gameObject.activeSelf && odBun.gameObject.activeSelf && !k25Back.gameObject.activeSelf &&
+                              spOd.gameObject.activeSelf && !sp25.gameObject.activeSelf &&
                               chipTail != null && chipTail.gameObject.activeSelf &&
                               chipBackHair != null && chipBackHair.gameObject.activeSelf &&
                               chipBun != null && chipBun.gameObject.activeSelf &&
@@ -1824,7 +1763,7 @@ namespace VRGame.Editor.PipelineTools
                               chipHairHairpin != null && !chipHairHairpin.gameObject.activeSelf &&
                               odBackOffOk && odBackRestoredOk && odBunSplitOk && odAhogeOffOk && odAhogeRestoredOk;
 
-            app.SelectHairPreset(5); // クラゲロング -> must force Outfit ear to 人耳 (ear_human=ON, cow_ears=OFF, horns=OFF, ear_x=0)
+            app.SelectHairPreset(3); // クラゲロング -> must force Outfit ear to 人耳 (ear_human=ON, cow_ears=OFF, horns=OFF, ear_x=0)
             Transform cowHornsSmallT = FindDescendantByName(charGo.transform, "Milltina_cow_horns");
             Transform cowHornsBigT = FindDescendantByName(charGo.transform, "Milltina_cow_horns_big");
             var faceSmrChk = faceBodyT != null ? faceBodyT.GetComponent<SkinnedMeshRenderer>() : null;
@@ -1843,12 +1782,12 @@ namespace VRGame.Editor.PipelineTools
             app.ToggleHairPartById("hair_ear");
             bool kuEarReenabledForcesHuman = kuEar.gameObject.activeSelf && app.IsOutfitPartEnabledById("ear_human") && !app.IsOutfitPartEnabledById("ear_cow") &&
                                              !app.IsOutfitPartEnabledById("horn_small") && !app.IsOutfitPartEnabledById("horn_big");
-            bool p5KurageOk = kuBack.gameObject.activeSelf && kuEar.gameObject.activeSelf && !odBack.gameObject.activeSelf &&
+            bool p3KurageOk = kuBack.gameObject.activeSelf && kuEar.gameObject.activeSelf && !odBack.gameObject.activeSelf &&
                               spKu.gameObject.activeSelf && !spOd.gameObject.activeSelf &&
                               chipHairEar != null && chipHairEar.gameObject.activeSelf &&
                               kuForcedHumanEar && kuEarDisabledOnCow && kuEarReenabledForcesHuman;
 
-            app.SelectHairPreset(6); // くせ毛ボブ -> earrings bound to 髪飾り (ornament) with 1 off..4 off == 100
+            app.SelectHairPreset(4); // くせ毛ボブ -> earrings bound to 髪飾り (ornament) with 1 off..4 off == 100
             var ksEarSmr = ksEarrings.GetComponent<SkinnedMeshRenderer>();
             int bs1Off = ksEarSmr != null && ksEarSmr.sharedMesh != null ? ksEarSmr.sharedMesh.GetBlendShapeIndex("1 off") : -1;
             bool ksEarringBsOk = bs1Off >= 0 && Mathf.Approximately(ksEarSmr.GetBlendShapeWeight(bs1Off), 100f);
@@ -1856,12 +1795,12 @@ namespace VRGame.Editor.PipelineTools
             app.ToggleHairPartById("ornament");
             bool ksOrnToggledOff = !ksEarrings.gameObject.activeSelf;
             app.ToggleHairPartById("ornament");
-            bool p6KusekkeOk = ksBack.gameObject.activeSelf && ksEarrings.gameObject.activeSelf && !kuBack.gameObject.activeSelf &&
+            bool p4KusekkeOk = ksBack.gameObject.activeSelf && ksEarrings.gameObject.activeSelf && !kuBack.gameObject.activeSelf &&
                                spKs.gameObject.activeSelf && !spKu.gameObject.activeSelf &&
                                chipOrnament != null && chipOrnament.gameObject.activeSelf &&
                                ksOrnBefore && ksOrnToggledOff && ksEarringBsOk;
 
-            app.SelectHairPreset(7); // さらさらショート -> hair_ear forces 人耳+角OFF, hairpin on 髪型ヘアピン, ear_akuse independently on 髪飾り (ornament)
+            app.SelectHairPreset(5); // さらさらショート -> hair_ear forces 人耳+角OFF, hairpin on 髪型ヘアピン, ear_akuse independently on 髪飾り (ornament)
             bool srHairpinBefore = srHairpin.gameObject.activeSelf;
             app.ToggleHairPartById("hair_hairpin");
             bool srHairpinToggledOff = !srHairpin.gameObject.activeSelf;
@@ -1884,7 +1823,7 @@ namespace VRGame.Editor.PipelineTools
             app.ToggleHairPartById("ornament");
             bool srAccReenabledWhenEarOn = srEar.gameObject.activeSelf && srEarAkuse.gameObject.activeSelf &&
                                            app.IsOutfitPartEnabledById("ear_human") && !app.IsOutfitPartEnabledById("horn_small");
-            bool p7SarasaraOk = srBack.gameObject.activeSelf && srEar.gameObject.activeSelf && srEarAkuse.gameObject.activeSelf &&
+            bool p5SarasaraOk = srBack.gameObject.activeSelf && srEar.gameObject.activeSelf && srEarAkuse.gameObject.activeSelf &&
                                 srHairpin.gameObject.activeSelf && !ksBack.gameObject.activeSelf &&
                                 spSr.gameObject.activeSelf && !spKs.gameObject.activeSelf &&
                                 app.IsOutfitPartEnabledById("ear_human") && !app.IsOutfitPartEnabledById("ear_cow") &&
@@ -1900,20 +1839,16 @@ namespace VRGame.Editor.PipelineTools
             app.ToggleOutfitPartById("ear_cow");
             app.ToggleOutfitPartById("horn_small");
 
-            // 4) Test HSV Hair Color dyeing & exact shared-material restoration across all 8 hairstyles
+            // 4) Test HSV Hair Color dyeing & exact shared-material restoration across all 6 hairstyles
             //    Verify metallic accessories (Kusekke_earrings, Sarasara_hairpin) & Sarasara_HairShadow stay untouched!
-            Renderer k22RibbonR = k22Ribbon.GetComponent<Renderer>();
             Renderer k25BackR = k25Back.GetComponent<Renderer>();
-            Renderer k27TailR = k27Tail.GetComponent<Renderer>();
             Renderer odBackR = odBack.GetComponent<Renderer>();
             Renderer kuEarR = kuEar.GetComponent<Renderer>();
             Renderer ksBackR = ksBack.GetComponent<Renderer>();
             Renderer ksEarR = ksEarrings.GetComponent<Renderer>();
             Renderer srFrontR = srFront.GetComponent<Renderer>();
             Renderer srHairpinR = srHairpin.GetComponent<Renderer>();
-            Material origK22Mat = k22RibbonR.sharedMaterial;
             Material origK25Mat = k25BackR.sharedMaterial;
-            Material origK27Mat = k27TailR.sharedMaterial;
             Material origOdMat = odBackR.sharedMaterial;
             Material origKuEarMat = kuEarR.sharedMaterial;
             Material origKsBackMat = ksBackR.sharedMaterial;
@@ -1923,9 +1858,7 @@ namespace VRGame.Editor.PipelineTools
 
             app.SetHairColorHsv(0.12f, 0.75f, 0.96f, isDefault: false); // Golden Blonde
             bool allKirihaTintedOk =
-                k22RibbonR.sharedMaterial != origK22Mat && k22RibbonR.sharedMaterial.GetColor("_Color").r > 0.85f &&
                 k25BackR.sharedMaterial != origK25Mat && k25BackR.sharedMaterial.GetColor("_Color").r > 0.85f &&
-                k27TailR.sharedMaterial != origK27Mat && k27TailR.sharedMaterial.GetColor("_Color").r > 0.85f &&
                 odBackR.sharedMaterial != origOdMat && odBackR.sharedMaterial.GetColor("_Color").r > 0.85f &&
                 kuEarR.sharedMaterial != origKuEarMat && kuEarR.sharedMaterial.GetColor("_Color").r > 0.85f &&
                 ksBackR.sharedMaterial != origKsBackMat && ksBackR.sharedMaterial.GetColor("_Color").r > 0.85f &&
@@ -1935,9 +1868,7 @@ namespace VRGame.Editor.PipelineTools
 
             app.ResetHairColor();
             bool allKirihaRestoredOk =
-                k22RibbonR.sharedMaterial == origK22Mat &&
                 k25BackR.sharedMaterial == origK25Mat &&
-                k27TailR.sharedMaterial == origK27Mat &&
                 odBackR.sharedMaterial == origOdMat &&
                 kuEarR.sharedMaterial == origKuEarMat &&
                 ksBackR.sharedMaterial == origKsBackMat;
@@ -1970,8 +1901,8 @@ namespace VRGame.Editor.PipelineTools
                     softBody.StepSoftBody(1f / 60f);
                 }
 
-                Transform[] containerByPreset = { null, sp22, sp25, sp27, spOd, spKu, spKs, spSr };
-                for (int p = 0; p <= 7; p++)
+                Transform[] containerByPreset = { null, sp25, spOd, spKu, spKs, spSr };
+                for (int p = 0; p <= 5; p++)
                 {
                     app.SelectHairPreset(p);
                     var activeBones = new List<Transform>(64);
@@ -2150,8 +2081,8 @@ namespace VRGame.Editor.PipelineTools
                             p, worstPenMm, worstPenBone, worstColName, armLimbNearBones, activeBones.Count, armLimbPct, shoulderNearBones, meanRelZCm,
                             maxBackTipUpY, worstBackTip, maxSideTipUpY, worstSideTip));
 
-                        // Detailed per-chain audit for Preset 4 (Odango Side vs Face/Chest) and Preset 5 (Kurage Back vs Chest front)
-                        if (p == 5 && chestRef != null)
+                        // Detailed per-chain audit for Preset 2 (Odango Side vs Face/Chest) and Preset 3 (Kurage Back vs Chest front)
+                        if (p == 3 && chestRef != null)
                         {
                             int backTotal = 0, backFrontCnt = 0, childFrontCnt = 0;
                             float maxBackFwdCm = -999f, maxChildFwdCm = -999f;
@@ -2186,7 +2117,7 @@ namespace VRGame.Editor.PipelineTools
                                 "KURAGE_BACK_CHEST_DIAG: scene=Kneel backBones={0} inFrontOfChest={1} maxBackFwd={2:+0.0;-0.0}cm({3}) childInFront={4} maxChildFwd={5:+0.0;-0.0}cm({6}) gPow={7:F2} st={8:F2}",
                                 backTotal, backFrontCnt, maxBackFwdCm, worstBackFwd, childFrontCnt, maxChildFwdCm, worstChildFwd, backGravPow, backStiffUsed));
                         }
-                        if (p == 4 && chestRef != null)
+                        if (p == 2 && chestRef != null)
                         {
                             Transform headRef = anim.GetBoneTransform(HumanBodyBones.Head);
                             float minHeadDistMm = 999f, minChestDistMm = 999f;
@@ -2253,7 +2184,7 @@ namespace VRGame.Editor.PipelineTools
                     softBody.StepSoftBody(1f / 60f);
                 }
                 Transform headAf = anim.GetBoneTransform(HumanBodyBones.Head);
-                for (int p = 1; p <= 5; p++)
+                for (int p = 1; p <= 3; p++)
                 {
                     app.SelectHairPreset(p);
                     for (int f = 0; f < 45; f++)
@@ -2293,8 +2224,8 @@ namespace VRGame.Editor.PipelineTools
                         p, headAf != null ? headAf.position.z : 0f, meanBackZ, maxBackZ, fwdPct));
                     if (fwdPct > 5.0f) physicsAllOk = false;
 
-                    // Detailed AllFours shoulder/upper-arm clearance audit for Kurage_Back (Preset 5)
-                    if (p == 5)
+                    // Detailed AllFours shoulder/upper-arm clearance audit for Kurage_Back (Preset 3)
+                    if (p == 3)
                     {
                         Transform shLAf = anim.GetBoneTransform(HumanBodyBones.LeftShoulder);
                         Transform shRAf = anim.GetBoneTransform(HumanBodyBones.RightShoulder);
@@ -2305,7 +2236,7 @@ namespace VRGame.Editor.PipelineTools
                         int childTotal = 0, fwdOfArmCnt = 0, belowAndFwdCnt = 0;
                         float maxChildZ = -999f, maxTipUpY = -1f, worstArmPenMm = 0f;
                         string worstZName = "-", worstPenName = "-";
-                        foreach (var sp in containerByPreset[5].GetComponents<VRMSpringBone>())
+                        foreach (var sp in containerByPreset[3].GetComponents<VRMSpringBone>())
                         {
                             if (sp == null || (sp.m_comment ?? "").IndexOf("Back", StringComparison.OrdinalIgnoreCase) < 0) continue;
                             foreach (var rb in sp.RootBones)
@@ -2369,8 +2300,8 @@ namespace VRGame.Editor.PipelineTools
                 }
                 Transform chestLap = anim.GetBoneTransform(HumanBodyBones.Chest);
                 Transform headLap = anim.GetBoneTransform(HumanBodyBones.Head);
-                // Preset 4 Odango in Lap M1
-                app.SelectHairPreset(4);
+                // Preset 2 Odango in Lap M1
+                app.SelectHairPreset(2);
                 for (int f = 0; f < 45; f++)
                 {
                     anim.Update(1f / 60f);
@@ -2382,7 +2313,7 @@ namespace VRGame.Editor.PipelineTools
                 {
                     float minHeadDistMm = 999f, minChestDistMm = 999f;
                     string worstHeadB = "-", worstChestB = "-";
-                    foreach (var sp in containerByPreset[4].GetComponents<VRMSpringBone>())
+                    foreach (var sp in containerByPreset[2].GetComponents<VRMSpringBone>())
                     {
                         if (sp == null || (sp.m_comment ?? "").IndexOf("Side", StringComparison.OrdinalIgnoreCase) < 0) continue;
                         foreach (var rb in sp.RootBones)
@@ -2408,8 +2339,8 @@ namespace VRGame.Editor.PipelineTools
                         "ODANGO_SIDE_DIAG: scene=Lap minHeadDist={0:F1}mm({1}) minChestDist={2:F1}mm({3})",
                         minHeadDistMm, worstHeadB, minChestDistMm, worstChestB));
                 }
-                // Preset 5 Kurage in Lap M1
-                app.SelectHairPreset(5);
+                // Preset 3 Kurage in Lap M1
+                app.SelectHairPreset(3);
                 for (int f = 0; f < 45; f++)
                 {
                     anim.Update(1f / 60f);
@@ -2423,7 +2354,7 @@ namespace VRGame.Editor.PipelineTools
                     int backTotal = 0, backFrontCnt = 0, childFrontCnt = 0;
                     float maxBackFwdCm = -999f, maxChildFwdCm = -999f;
                     string worstBackFwd = "-", worstChildFwd = "-";
-                    foreach (var sp in containerByPreset[5].GetComponents<VRMSpringBone>())
+                    foreach (var sp in containerByPreset[3].GetComponents<VRMSpringBone>())
                     {
                         if (sp == null || (sp.m_comment ?? "").IndexOf("Back", StringComparison.OrdinalIgnoreCase) < 0) continue;
                         foreach (var rb in sp.RootBones)
@@ -2542,15 +2473,15 @@ namespace VRGame.Editor.PipelineTools
                 }
                 foreach (int ms in new[] { 0, 2, 3, 4, 6, 7 })
                 {
-                    AuditLapSideHair($"Kurage_LapM{ms + 1}", 5, ms, "Kurage_SideLow");
-                    AuditLapSideHair($"Kiriha25_LapM{ms + 1}", 2, ms, "Kiriha25_Side");
+                    AuditLapSideHair($"Kurage_LapM{ms + 1}", 3, ms, "Kurage_SideLow");
+                    AuditLapSideHair($"Kiriha25_LapM{ms + 1}", 1, ms, "Kiriha25_Side");
                 }
                 // Audit M6 once in pair (reuses live ForearmCradleHug cache without solving twice!)
-                AuditLapSideHair("Kurage_LapM6", 5, 5, "Kurage_SideLow");
-                AuditLapSideHair("Kiriha25_LapM6", 2, 5, "Kiriha25_Side");
+                AuditLapSideHair("Kurage_LapM6", 3, 5, "Kurage_SideLow");
+                AuditLapSideHair("Kiriha25_LapM6", 1, 5, "Kiriha25_Side");
 
                 // 6d) Audit Odango_Front bangs DYNAMIC peak penetration across 60 moving frames at 100 BPM in Lap M1
-                app.SelectHairPreset(4);
+                app.SelectHairPreset(2);
                 menuCtrl.SelectMotionSlot(0);
                 menuCtrl.SetBpm(100f);
                 if (headLap != null)
@@ -2652,9 +2583,9 @@ namespace VRGame.Editor.PipelineTools
             app.ToggleOutfitPartById("ear_cow");
             if (!app.IsOutfitPartEnabledById("horn_small")) app.ToggleOutfitPartById("horn_small");
             bool p0RestoredOk = defFront.gameObject.activeSelf && hatT != null && hatT.gameObject.activeSelf &&
-                                !k22Back.gameObject.activeSelf && !k25Back.gameObject.activeSelf && !k27Base.gameObject.activeSelf &&
+                                !k25Back.gameObject.activeSelf &&
                                 !odBack.gameObject.activeSelf && !kuBack.gameObject.activeSelf && !ksBack.gameObject.activeSelf && !srBack.gameObject.activeSelf &&
-                                !sp22.gameObject.activeSelf && !sp25.gameObject.activeSelf && !sp27.gameObject.activeSelf &&
+                                !sp25.gameObject.activeSelf &&
                                 !spOd.gameObject.activeSelf && !spKu.gameObject.activeSelf && !spKs.gameObject.activeSelf && !spSr.gameObject.activeSelf;
 
             bool defaultBangsOk = false;
@@ -2724,15 +2655,15 @@ namespace VRGame.Editor.PipelineTools
                 }
             }
 
-            bool allOk = eightPresetsPopulatedOk && p1VisOk && p2VisOk && p2PreservedOnPlusXL && p2PreservedBackCow100 &&
-                         p3VisAndBsOk && p4OdangoOk && p5KurageOk && p6KusekkeOk && p7SarasaraOk &&
+            bool allOk = sixPresetsPopulatedOk && removedHairsAbsentOk && p1VisOk && p1PreservedOnPlusXL && p1PreservedBackCow100 &&
+                         p2OdangoOk && p3KurageOk && p4KusekkeOk && p5SarasaraOk &&
                          allKirihaTintedOk && allKirihaRestoredOk && physicsAllOk && p0RestoredOk && defaultBangsOk;
 
             Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                "SETTINGS_UI_HAIRSTYLES_CHECK: ok={0} presets8={1} p1={2} p2={3} varPres=({4},{5}) p3={6} p4Odango={7} p5KurageEar={8} p6Kusekke={9} p7Sarasara={10} " +
-                "tintReset=({11},{12}) physics=({13},minSway={14:F2}deg,zeroBpmMax={15:F4}deg) p0Restore={16} defaultBangs={17}(fwdBulge={18:+0.00;-0.00}mm)",
-                allOk, eightPresetsPopulatedOk, p1VisOk, p2VisOk, p2PreservedOnPlusXL, p2PreservedBackCow100,
-                p3VisAndBsOk, p4OdangoOk, p5KurageOk, p6KusekkeOk, p7SarasaraOk,
+                "SETTINGS_UI_HAIRSTYLES_CHECK: ok={0} presets6={1} removedAbsent={2} p1Silky={3} varPres=({4},{5}) p2Odango={6} p3KurageEar={7} p4Kusekke={8} p5Sarasara={9} " +
+                "tintReset=({10},{11}) physics=({12},minSway={13:F2}deg,zeroBpmMax={14:F4}deg) p0Restore={15} defaultBangs={16}(fwdBulge={17:+0.00;-0.00}mm)",
+                allOk, sixPresetsPopulatedOk, removedHairsAbsentOk, p1VisOk, p1PreservedOnPlusXL, p1PreservedBackCow100,
+                p2OdangoOk, p3KurageOk, p4KusekkeOk, p5SarasaraOk,
                 allKirihaTintedOk, allKirihaRestoredOk, physicsAllOk, minDynamicSwayDeg, worstZeroBpmDeg, p0RestoredOk,
                 defaultBangsOk, maxBangsFwdBulgeMm));
 
@@ -2745,16 +2676,18 @@ namespace VRGame.Editor.PipelineTools
             {
                 bool rebuild = !string.Equals(GetArg("-diagnoseOnly", "false"), "true", StringComparison.OrdinalIgnoreCase);
                 bool rebuildUi = string.Equals(GetArg("-rebuildUi", "false"), "true", StringComparison.OrdinalIgnoreCase);
+                bool skipSceneRebuild = string.Equals(GetArg("-skipSceneRebuild", "false"), "true", StringComparison.OrdinalIgnoreCase);
                 if (rebuild)
                 {
                     GraftKirihaHairstylesToMilltinaBase();
                     var existingUi = AssetDatabase.LoadAssetAtPath<GameObject>(DefaultPrefabPath);
                     var existingApp = existingUi != null ? existingUi.GetComponent<CharacterAppearanceController>() : null;
-                    if (rebuildUi || existingApp == null || existingApp.PopulatedHairPresetCount < DefaultPopulatedHairPresetLabels.Length)
+                    if (rebuildUi || existingApp == null || existingApp.PopulatedHairPresetCount != DefaultPopulatedHairPresetLabels.Length)
                     {
                         BuildSettingsUiAssetsAndPrefab(DefaultFontsFolder, DefaultSpritesFolder, DefaultConfigPath, DefaultPrefabPath);
                     }
-                    BuildAndSavePlayableScene(DefaultPlayableScenePath, DefaultCharacterPrefabPath, DefaultPrefabPath, DefaultXrOriginPrefabPath);
+                    if (!skipSceneRebuild)
+                        BuildAndSavePlayableScene(DefaultPlayableScenePath, DefaultCharacterPrefabPath, DefaultPrefabPath, DefaultXrOriginPrefabPath);
                 }
 
                 EditorSceneManager.OpenScene(DefaultPlayableScenePath, OpenSceneMode.Single);
@@ -3009,7 +2942,7 @@ namespace VRGame.Editor.PipelineTools
                     {
                         if (sf == 0)
                         {
-                            app.SelectHairPreset(1); // ハーフツイン
+                            app.SelectHairPreset(1); // シルキーロング
                             for (int w = 0; w < 6; w++) StepFrame();
                             ForceUiRefresh();
                         }
@@ -3026,7 +2959,7 @@ namespace VRGame.Editor.PipelineTools
                     {
                         if (sf == 0)
                         {
-                            app.SelectHairPreset(2); // シルキーロング
+                            app.SelectHairPreset(2); // お団子ポニー
                             app.SelectBodyVariant(2, allowBlackout: false); // 体型 3 (PlusXL)
                             if (kneelCtrl != null) kneelCtrl.SetShowPartnerMeshInPlayMode(false);
                             matBackups.AddRange(UnityPreviewRecorderTool.SwapTransparentLilToonForBatchmode(allSmrs));
@@ -3041,13 +2974,12 @@ namespace VRGame.Editor.PipelineTools
                         {
                             app.SelectBodyVariant(1, allowBlackout: false); // 体型 2 (Cow100)
                             if (kneelCtrl != null) kneelCtrl.SetShowPartnerMeshInPlayMode(false);
-                            app.SelectHairPreset(3); // ポニーテール
+                            app.SelectHairPreset(3); // クラゲロング
                             app.ResetHairColor();
                             matBackups.AddRange(UnityPreviewRecorderTool.SwapTransparentLilToonForBatchmode(allSmrs));
                             for (int w = 0; w < 6; w++) StepFrame();
                             ForceUiRefresh();
                         }
-                        // Turn character slightly side-on so the long ponytail silhouette & sway are clearly visible!
                         charGo.transform.rotation = Quaternion.Euler(0f, Mathf.Lerp(-48f, 24f, segT), 0f);
                     }
 

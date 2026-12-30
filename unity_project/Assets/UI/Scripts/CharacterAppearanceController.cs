@@ -209,7 +209,6 @@ namespace VRGame.UI
         private SkinnedMeshRenderer _garterSmr;
         private SkinnedMeshRenderer _hatSmr;
         private SkinnedMeshRenderer _hairBaseSmr;
-        private SkinnedMeshRenderer _kiriha27BaseSmr;
         private SkinnedMeshRenderer _odangoBaseSmr;
         private SkinnedMeshRenderer _odangoFrontSmr;
         private SkinnedMeshRenderer _odangoSideSmr;
@@ -393,7 +392,6 @@ namespace VRGame.UI
             _garterSmr = null;
             _hatSmr = null;
             _hairBaseSmr = null;
-            _kiriha27BaseSmr = null;
             _odangoBaseSmr = null;
             _odangoFrontSmr = null;
             _odangoSideSmr = null;
@@ -528,20 +526,16 @@ namespace VRGame.UI
                     _outfitPresetGroups[3].springContainer = t.gameObject;
                 else if (string.Equals(t.name, "SpringBones_LiliaMare", StringComparison.OrdinalIgnoreCase))
                     _outfitPresetGroups[4].springContainer = t.gameObject;
-                else if (string.Equals(t.name, "SpringBones_Kiriha22", StringComparison.OrdinalIgnoreCase))
-                    _hairPresetGroups[1].springContainer = t.gameObject;
                 else if (string.Equals(t.name, "SpringBones_Kiriha25", StringComparison.OrdinalIgnoreCase))
-                    _hairPresetGroups[2].springContainer = t.gameObject;
-                else if (string.Equals(t.name, "SpringBones_Kiriha27", StringComparison.OrdinalIgnoreCase))
-                    _hairPresetGroups[3].springContainer = t.gameObject;
+                    _hairPresetGroups[1].springContainer = t.gameObject;
                 else if (string.Equals(t.name, "SpringBones_Odango", StringComparison.OrdinalIgnoreCase))
-                    _hairPresetGroups[4].springContainer = t.gameObject;
+                    _hairPresetGroups[2].springContainer = t.gameObject;
                 else if (string.Equals(t.name, "SpringBones_Kurage", StringComparison.OrdinalIgnoreCase))
-                    _hairPresetGroups[5].springContainer = t.gameObject;
+                    _hairPresetGroups[3].springContainer = t.gameObject;
                 else if (string.Equals(t.name, "SpringBones_Kusekke", StringComparison.OrdinalIgnoreCase))
-                    _hairPresetGroups[6].springContainer = t.gameObject;
+                    _hairPresetGroups[4].springContainer = t.gameObject;
                 else if (string.Equals(t.name, "SpringBones_Sarasara", StringComparison.OrdinalIgnoreCase))
-                    _hairPresetGroups[7].springContainer = t.gameObject;
+                    _hairPresetGroups[5].springContainer = t.gameObject;
             }
 
             if (_softBody != null)
@@ -563,22 +557,19 @@ namespace VRGame.UI
                 else if (string.Equals(goName, "Milltina_cloth_bra", StringComparison.OrdinalIgnoreCase))
                     r.gameObject.SetActive(false); // トップス is unequipped on this preset
 
-                // Bind hair renderers across Default (Milltina_hair_*) and Kiriha (Kiriha22/25/27_hair_*),
-                // excluding Milltina_cloth_hair_ribbon, Milltina_cloth_hat, and Milltina_cow_ears/horns/tail!
-                // Note: Kiriha22_hair_ribbon is a hair-bow made of hair strands, so it IS dyed with hair color.
+                // Bind hair renderers across Default (Milltina_hair_*) and active extra hairstyles
+                // (Kiriha25 / Odango / Kurage / Kusekke / Sarasara), excluding ribbons, hat, and cow traits!
                 bool isDefaultHairMesh =
                     goName.IndexOf("Milltina_hair", StringComparison.OrdinalIgnoreCase) >= 0 &&
                     goName.IndexOf("cloth", StringComparison.OrdinalIgnoreCase) < 0 &&
                     goName.IndexOf("ribbon", StringComparison.OrdinalIgnoreCase) < 0;
-                bool isKiriha22HairMesh = goName.StartsWith("Kiriha22_hair_", StringComparison.OrdinalIgnoreCase);
                 bool isKiriha25HairMesh = goName.StartsWith("Kiriha25_hair_", StringComparison.OrdinalIgnoreCase);
-                bool isKiriha27HairMesh = goName.StartsWith("Kiriha27_hair_", StringComparison.OrdinalIgnoreCase);
                 bool isOdangoHairMesh = goName.StartsWith("Odango_hair_", StringComparison.OrdinalIgnoreCase);
                 bool isKurageHairMesh = goName.StartsWith("Kurage_hair_", StringComparison.OrdinalIgnoreCase);
                 bool isKusekkeHairMesh = goName.StartsWith("Kusekke_hair_", StringComparison.OrdinalIgnoreCase);
                 bool isSarasaraHairMesh = goName.StartsWith("Sarasara_hair_", StringComparison.OrdinalIgnoreCase);
 
-                if (isDefaultHairMesh || isKiriha22HairMesh || isKiriha25HairMesh || isKiriha27HairMesh ||
+                if (isDefaultHairMesh || isKiriha25HairMesh ||
                     isOdangoHairMesh || isKurageHairMesh || isKusekkeHairMesh || isSarasaraHairMesh)
                 {
                     var shared = r.sharedMaterials;
@@ -591,18 +582,14 @@ namespace VRGame.UI
                     });
 
                     if (isDefaultHairMesh) _hairPresetGroups[0].hairRenderers.Add(r);
-                    else if (isKiriha22HairMesh) _hairPresetGroups[1].hairRenderers.Add(r);
-                    else if (isKiriha25HairMesh) _hairPresetGroups[2].hairRenderers.Add(r);
-                    else if (isKiriha27HairMesh) _hairPresetGroups[3].hairRenderers.Add(r);
-                    else if (isOdangoHairMesh) _hairPresetGroups[4].hairRenderers.Add(r);
-                    else if (isKurageHairMesh) _hairPresetGroups[5].hairRenderers.Add(r);
-                    else if (isKusekkeHairMesh) _hairPresetGroups[6].hairRenderers.Add(r);
-                    else if (isSarasaraHairMesh) _hairPresetGroups[7].hairRenderers.Add(r);
+                    else if (isKiriha25HairMesh) _hairPresetGroups[1].hairRenderers.Add(r);
+                    else if (isOdangoHairMesh) _hairPresetGroups[2].hairRenderers.Add(r);
+                    else if (isKurageHairMesh) _hairPresetGroups[3].hairRenderers.Add(r);
+                    else if (isKusekkeHairMesh) _hairPresetGroups[4].hairRenderers.Add(r);
+                    else if (isSarasaraHairMesh) _hairPresetGroups[5].hairRenderers.Add(r);
 
                     if (string.Equals(goName, "Milltina_hair_base", StringComparison.OrdinalIgnoreCase) && r is SkinnedMeshRenderer hSmr)
                         _hairBaseSmr = hSmr;
-                    else if (string.Equals(goName, "Kiriha27_hair_base", StringComparison.OrdinalIgnoreCase) && r is SkinnedMeshRenderer k27Smr)
-                        _kiriha27BaseSmr = k27Smr;
                     else if (string.Equals(goName, "Odango_hair_base", StringComparison.OrdinalIgnoreCase) && r is SkinnedMeshRenderer odBaseSmr)
                         _odangoBaseSmr = odBaseSmr;
                     else if (string.Equals(goName, "Odango_hair_front", StringComparison.OrdinalIgnoreCase) && r is SkinnedMeshRenderer odFrontSmr)
@@ -664,7 +651,7 @@ namespace VRGame.UI
             if (_odangoFrontSmr != null && _odangoFrontSmr.sharedMesh != null &&
                 _odangoFrontSmr.sharedMesh.GetBlendShapeIndex("Ahoge_×") >= 0)
             {
-                RegisterVirtualHairPart(4, "ahoge", defaultActive: true);
+                RegisterVirtualHairPart(2, "ahoge", defaultActive: true);
             }
 
             for (int p = 0; p < _outfitPresetGroups.Length; p++)
@@ -1350,172 +1337,120 @@ namespace VRGame.UI
             {
                 AddTargetToChip(hairPartChips, _hairPresetGroups[0].partBindings, "ornament", r.gameObject, true);
             }
-            // --- Preset 1: ハーフツイン (Kiriha22) ---
-            else if (string.Equals(n, "Kiriha22_hair_back", StringComparison.OrdinalIgnoreCase))
-            {
-                _hairPresetGroups[1].baseObjects.Add(r.gameObject);
-            }
-            else if (string.Equals(n, "Kiriha22_hair_front", StringComparison.OrdinalIgnoreCase))
-            {
-                AddTargetToChip(hairPartChips, _hairPresetGroups[1].partBindings, "bangs", r.gameObject, true);
-            }
-            else if (string.Equals(n, "Kiriha22_hair_side", StringComparison.OrdinalIgnoreCase))
-            {
-                AddTargetToChip(hairPartChips, _hairPresetGroups[1].partBindings, "side", r.gameObject, true);
-            }
-            else if (string.Equals(n, "Kiriha22_hair_wisp", StringComparison.OrdinalIgnoreCase))
-            {
-                AddTargetToChip(hairPartChips, _hairPresetGroups[1].partBindings, "wisp", r.gameObject, true);
-            }
-            else if (string.Equals(n, "Kiriha22_hair_tail_main", StringComparison.OrdinalIgnoreCase) ||
-                     string.Equals(n, "Kiriha22_hair_tail_sub", StringComparison.OrdinalIgnoreCase))
-            {
-                AddTargetToChip(hairPartChips, _hairPresetGroups[1].partBindings, "tail", r.gameObject, true);
-            }
-            else if (string.Equals(n, "Kiriha22_hair_ribbon", StringComparison.OrdinalIgnoreCase))
-            {
-                AddTargetToChip(hairPartChips, _hairPresetGroups[1].partBindings, "ornament", r.gameObject, true);
-            }
-            // --- Preset 2: シルキーロング (Kiriha25) ---
+            // --- Preset 1: シルキーロング (Kiriha25) ---
             else if (string.Equals(n, "Kiriha25_hair_back", StringComparison.OrdinalIgnoreCase) ||
                      string.Equals(n, "Kiriha25_hair_back_option", StringComparison.OrdinalIgnoreCase))
             {
-                _hairPresetGroups[2].baseObjects.Add(r.gameObject);
+                _hairPresetGroups[1].baseObjects.Add(r.gameObject);
             }
             else if (string.Equals(n, "Kiriha25_hair_front", StringComparison.OrdinalIgnoreCase))
             {
-                AddTargetToChip(hairPartChips, _hairPresetGroups[2].partBindings, "bangs", r.gameObject, true);
+                AddTargetToChip(hairPartChips, _hairPresetGroups[1].partBindings, "bangs", r.gameObject, true);
             }
             else if (string.Equals(n, "Kiriha25_hair_side", StringComparison.OrdinalIgnoreCase))
             {
-                AddTargetToChip(hairPartChips, _hairPresetGroups[2].partBindings, "side", r.gameObject, true);
+                AddTargetToChip(hairPartChips, _hairPresetGroups[1].partBindings, "side", r.gameObject, true);
             }
             else if (string.Equals(n, "Kiriha25_hair_wisp", StringComparison.OrdinalIgnoreCase))
             {
-                AddTargetToChip(hairPartChips, _hairPresetGroups[2].partBindings, "wisp", r.gameObject, true);
+                AddTargetToChip(hairPartChips, _hairPresetGroups[1].partBindings, "wisp", r.gameObject, true);
             }
             else if (string.Equals(n, "Kiriha25_hair_ahoge", StringComparison.OrdinalIgnoreCase))
             {
-                AddTargetToChip(hairPartChips, _hairPresetGroups[2].partBindings, "ahoge", r.gameObject, true);
+                AddTargetToChip(hairPartChips, _hairPresetGroups[1].partBindings, "ahoge", r.gameObject, true);
             }
-            // --- Preset 3: ポニーテール (Kiriha27) ---
-            else if (string.Equals(n, "Kiriha27_hair_base", StringComparison.OrdinalIgnoreCase))
-            {
-                _hairPresetGroups[3].baseObjects.Add(r.gameObject);
-            }
-            else if (string.Equals(n, "Kiriha27_hair_front", StringComparison.OrdinalIgnoreCase))
-            {
-                AddTargetToChip(hairPartChips, _hairPresetGroups[3].partBindings, "bangs", r.gameObject, true);
-            }
-            else if (string.Equals(n, "Kiriha27_hair_side", StringComparison.OrdinalIgnoreCase))
-            {
-                AddTargetToChip(hairPartChips, _hairPresetGroups[3].partBindings, "side", r.gameObject, true);
-            }
-            else if (string.Equals(n, "Kiriha27_hair_wisp", StringComparison.OrdinalIgnoreCase))
-            {
-                AddTargetToChip(hairPartChips, _hairPresetGroups[3].partBindings, "wisp", r.gameObject, true);
-            }
-            else if (string.Equals(n, "Kiriha27_hair_ahoge", StringComparison.OrdinalIgnoreCase))
-            {
-                AddTargetToChip(hairPartChips, _hairPresetGroups[3].partBindings, "ahoge", r.gameObject, true);
-            }
-            else if (string.Equals(n, "Kiriha27_hair_tail", StringComparison.OrdinalIgnoreCase) ||
-                     string.Equals(n, "Kiriha27_hair_tail_core", StringComparison.OrdinalIgnoreCase))
-            {
-                AddTargetToChip(hairPartChips, _hairPresetGroups[3].partBindings, "tail", r.gameObject, true);
-            }
-            // --- Preset 4: お団子ポニー (Odango) — fine-grained 7-part control (前髪 / サイド髪 / 後れ毛 / 後ろ髪 / お団子 / テール / アホ毛) ---
+            // --- Preset 2: お団子ポニー (Odango) — fine-grained 7-part control (前髪 / サイド髪 / 後れ毛 / 後ろ髪 / お団子 / テール / アホ毛) ---
             else if (string.Equals(n, "Odango_hair_base", StringComparison.OrdinalIgnoreCase))
             {
-                _hairPresetGroups[4].baseObjects.Add(r.gameObject);
+                _hairPresetGroups[2].baseObjects.Add(r.gameObject);
             }
             else if (string.Equals(n, "Odango_hair_back", StringComparison.OrdinalIgnoreCase))
             {
-                AddTargetToChip(hairPartChips, _hairPresetGroups[4].partBindings, "back_hair", r.gameObject, true);
+                AddTargetToChip(hairPartChips, _hairPresetGroups[2].partBindings, "back_hair", r.gameObject, true);
             }
             else if (string.Equals(n, "Odango_hair_front", StringComparison.OrdinalIgnoreCase))
             {
-                AddTargetToChip(hairPartChips, _hairPresetGroups[4].partBindings, "bangs", r.gameObject, true);
+                AddTargetToChip(hairPartChips, _hairPresetGroups[2].partBindings, "bangs", r.gameObject, true);
             }
             else if (string.Equals(n, "Odango_hair_side", StringComparison.OrdinalIgnoreCase))
             {
-                AddTargetToChip(hairPartChips, _hairPresetGroups[4].partBindings, "side", r.gameObject, true);
+                AddTargetToChip(hairPartChips, _hairPresetGroups[2].partBindings, "side", r.gameObject, true);
             }
             else if (string.Equals(n, "Odango_hair_wisp", StringComparison.OrdinalIgnoreCase))
             {
-                AddTargetToChip(hairPartChips, _hairPresetGroups[4].partBindings, "wisp", r.gameObject, true);
+                AddTargetToChip(hairPartChips, _hairPresetGroups[2].partBindings, "wisp", r.gameObject, true);
             }
             else if (string.Equals(n, "Odango_hair_bun", StringComparison.OrdinalIgnoreCase))
             {
-                AddTargetToChip(hairPartChips, _hairPresetGroups[4].partBindings, "bun", r.gameObject, true);
+                AddTargetToChip(hairPartChips, _hairPresetGroups[2].partBindings, "bun", r.gameObject, true);
             }
             else if (string.Equals(n, "Odango_hair_tail", StringComparison.OrdinalIgnoreCase))
             {
-                AddTargetToChip(hairPartChips, _hairPresetGroups[4].partBindings, "tail", r.gameObject, true);
+                AddTargetToChip(hairPartChips, _hairPresetGroups[2].partBindings, "tail", r.gameObject, true);
             }
-            // --- Preset 5: クラゲロング (Kurage) ---
+            // --- Preset 3: クラゲロング (Kurage) ---
             else if (string.Equals(n, "Kurage_hair_back", StringComparison.OrdinalIgnoreCase))
             {
-                _hairPresetGroups[5].baseObjects.Add(r.gameObject);
+                _hairPresetGroups[3].baseObjects.Add(r.gameObject);
             }
             else if (string.Equals(n, "Kurage_hair_front", StringComparison.OrdinalIgnoreCase))
             {
-                AddTargetToChip(hairPartChips, _hairPresetGroups[5].partBindings, "bangs", r.gameObject, true);
+                AddTargetToChip(hairPartChips, _hairPresetGroups[3].partBindings, "bangs", r.gameObject, true);
             }
             else if (string.Equals(n, "Kurage_hair_side", StringComparison.OrdinalIgnoreCase))
             {
-                AddTargetToChip(hairPartChips, _hairPresetGroups[5].partBindings, "side", r.gameObject, true);
+                AddTargetToChip(hairPartChips, _hairPresetGroups[3].partBindings, "side", r.gameObject, true);
             }
             else if (string.Equals(n, "Kurage_hair_wisp", StringComparison.OrdinalIgnoreCase))
             {
-                AddTargetToChip(hairPartChips, _hairPresetGroups[5].partBindings, "wisp", r.gameObject, true);
+                AddTargetToChip(hairPartChips, _hairPresetGroups[3].partBindings, "wisp", r.gameObject, true);
             }
             else if (string.Equals(n, "Kurage_hair_ear", StringComparison.OrdinalIgnoreCase))
             {
-                AddTargetToChip(hairPartChips, _hairPresetGroups[5].partBindings, "hair_ear", r.gameObject, true);
+                AddTargetToChip(hairPartChips, _hairPresetGroups[3].partBindings, "hair_ear", r.gameObject, true);
             }
-            // --- Preset 6: くせ毛ボブ (Kusekke) ---
+            // --- Preset 4: くせ毛ボブ (Kusekke) ---
             else if (string.Equals(n, "Kusekke_hair_back", StringComparison.OrdinalIgnoreCase))
             {
-                _hairPresetGroups[6].baseObjects.Add(r.gameObject);
+                _hairPresetGroups[4].baseObjects.Add(r.gameObject);
             }
             else if (string.Equals(n, "Kusekke_hair_front", StringComparison.OrdinalIgnoreCase))
             {
-                AddTargetToChip(hairPartChips, _hairPresetGroups[6].partBindings, "bangs", r.gameObject, true);
+                AddTargetToChip(hairPartChips, _hairPresetGroups[4].partBindings, "bangs", r.gameObject, true);
             }
             else if (string.Equals(n, "Kusekke_hair_side", StringComparison.OrdinalIgnoreCase))
             {
-                AddTargetToChip(hairPartChips, _hairPresetGroups[6].partBindings, "side", r.gameObject, true);
+                AddTargetToChip(hairPartChips, _hairPresetGroups[4].partBindings, "side", r.gameObject, true);
             }
             else if (string.Equals(n, "Kusekke_earrings", StringComparison.OrdinalIgnoreCase))
             {
-                AddTargetToChip(hairPartChips, _hairPresetGroups[6].partBindings, "ornament", r.gameObject, true);
+                AddTargetToChip(hairPartChips, _hairPresetGroups[4].partBindings, "ornament", r.gameObject, true);
             }
-            // --- Preset 7: さらさらショート (Sarasara) ---
+            // --- Preset 5: さらさらショート (Sarasara) ---
             else if (string.Equals(n, "Sarasara_hair_base", StringComparison.OrdinalIgnoreCase) ||
                      string.Equals(n, "Sarasara_hair_back", StringComparison.OrdinalIgnoreCase))
             {
-                _hairPresetGroups[7].baseObjects.Add(r.gameObject);
+                _hairPresetGroups[5].baseObjects.Add(r.gameObject);
             }
             else if (string.Equals(n, "Sarasara_hair_front", StringComparison.OrdinalIgnoreCase))
             {
-                AddTargetToChip(hairPartChips, _hairPresetGroups[7].partBindings, "bangs", r.gameObject, true);
+                AddTargetToChip(hairPartChips, _hairPresetGroups[5].partBindings, "bangs", r.gameObject, true);
             }
             else if (string.Equals(n, "Sarasara_hair_side", StringComparison.OrdinalIgnoreCase))
             {
-                AddTargetToChip(hairPartChips, _hairPresetGroups[7].partBindings, "side", r.gameObject, true);
+                AddTargetToChip(hairPartChips, _hairPresetGroups[5].partBindings, "side", r.gameObject, true);
             }
             else if (string.Equals(n, "Sarasara_hair_ear", StringComparison.OrdinalIgnoreCase))
             {
-                AddTargetToChip(hairPartChips, _hairPresetGroups[7].partBindings, "hair_ear", r.gameObject, true);
+                AddTargetToChip(hairPartChips, _hairPresetGroups[5].partBindings, "hair_ear", r.gameObject, true);
             }
             else if (string.Equals(n, "Sarasara_ear_akuse", StringComparison.OrdinalIgnoreCase))
             {
-                AddTargetToChip(hairPartChips, _hairPresetGroups[7].partBindings, "ornament", r.gameObject, true);
+                AddTargetToChip(hairPartChips, _hairPresetGroups[5].partBindings, "ornament", r.gameObject, true);
             }
             else if (string.Equals(n, "Sarasara_hairpin", StringComparison.OrdinalIgnoreCase))
             {
-                AddTargetToChip(hairPartChips, _hairPresetGroups[7].partBindings, "hair_hairpin", r.gameObject, true);
+                AddTargetToChip(hairPartChips, _hairPresetGroups[5].partBindings, "hair_hairpin", r.gameObject, true);
             }
         }
 
@@ -2169,7 +2104,7 @@ namespace VRGame.UI
                 if (!string.Equals(pid, "ear_human", StringComparison.OrdinalIgnoreCase) && IsHairPartEnabledById("hair_ear"))
                 {
                     SetHairPartByIdInternal("hair_ear", false);
-                    if (ActiveHairPresetIndex == 7)
+                    if (ActiveHairPresetIndex == 5)
                         SetHairPartByIdInternal("ornament", false);
                     RefreshPartChipVisuals(hairPartChips, _hairPartBindings, hairChipRow1, hairChipRow2);
                 }
@@ -2264,8 +2199,8 @@ namespace VRGame.UI
 
         public bool IsHairPartLockedDisabled(string partId)
         {
-            // On さらさらショート (Preset 7), ear-mounted earrings ("ornament") are disabled unless hairstyle ears ("hair_ear") are ON.
-            return ActiveHairPresetIndex == 7 &&
+            // On さらさらショート (Preset 5), ear-mounted earrings ("ornament") are disabled unless hairstyle ears ("hair_ear") are ON.
+            return ActiveHairPresetIndex == 5 &&
                    string.Equals(partId, "ornament", StringComparison.OrdinalIgnoreCase) &&
                    !IsHairPartEnabledById("hair_ear");
         }
@@ -2284,7 +2219,7 @@ namespace VRGame.UI
                     SyncCatTraitSprings();
                     RefreshPartChipVisuals(outfitPartChips, _outfitPartBindings, outfitChipRow1, outfitChipRow2, outfitChipRow3, outfitChipRow4);
                 }
-                else if (ActiveHairPresetIndex == 7)
+                else if (ActiveHairPresetIndex == 5)
                 {
                     // On さらさらショート, hide ear-mounted earrings and lock the 髪飾り chip while hairstyle ears are OFF
                     SetHairPartByIdInternal("ornament", false);
@@ -2394,7 +2329,7 @@ namespace VRGame.UI
 
         /// <summary>
         /// Synchronizes creator-authored anti-clipping & flesh-indentation BlendShapes across Milltina_body,
-        /// socks, garterbelt, hair_base, Kiriha27 scalp cap, and maid headdress whenever parts or body shapes change.
+        /// socks, garterbelt, hair_base, Odango hair, and maid headdress whenever parts or body shapes change.
         /// </summary>
         public void SyncFitAndCoupledBlendShapes()
         {
@@ -2415,7 +2350,6 @@ namespace VRGame.UI
             bool earCowOn = IsOutfitPartEnabledById("ear_cow");
             bool earElfOn = IsOutfitPartEnabledById("ear_elf");
             bool tailOn = IsHairPartEnabledById("tail");
-            bool sideOn = IsHairPartEnabledById("side");
 
             SetNamedBlendShape(_bodySmr, "Panty_squeeze", (innerOn || nutsLeotardOn || mhWitchBikiniOn) ? 100f : 0f);
             SetNamedBlendShape(_bodySmr, "Shrink_Sock_on", socksOn ? 100f : 0f);
@@ -2441,8 +2375,7 @@ namespace VRGame.UI
 
             SetNamedBlendShape(_hairBaseSmr, "Ears_off", earCowOn ? 0f : 100f);
             SetNamedBlendShape(_hatSmr, "Option_Twin tail", (ActiveHairPresetIndex == 0 && tailOn) ? 100f : 0f);
-            SetNamedBlendShape(_kiriha27BaseSmr, "Head.SidePartOFF", (ActiveHairPresetIndex == 3 && !sideOn) ? 100f : 0f);
-            if (ActiveHairPresetIndex == 4)
+            if (ActiveHairPresetIndex == 2)
             {
                 bool odBackOn = IsHairPartEnabledById("back_hair");
                 bool odAhogeOn = IsHairPartEnabledById("ahoge");
@@ -3068,8 +3001,10 @@ namespace VRGame.UI
             for (int i = 0; i < slots.Length; i++)
             {
                 PresetSlotRefs s = slots[i];
+                GameObject slotGo = s.root != null ? s.root : (s.button != null ? s.button.gameObject : null);
                 if (!s.isPopulated)
                 {
+                    if (slotGo != null && slotGo.activeSelf) slotGo.SetActive(false);
                     if (s.button != null) s.button.interactable = false;
                     if (s.background != null) s.background.color = slotEmptyBg;
                     if (s.border != null) s.border.color = slotEmptyBorder;
@@ -3078,6 +3013,7 @@ namespace VRGame.UI
                 else
                 {
                     bool active = i == activeIdx;
+                    if (slotGo != null && !slotGo.activeSelf) slotGo.SetActive(true);
                     if (s.button != null) s.button.interactable = true;
                     if (s.background != null) s.background.color = active ? slotActiveBg : slotInactiveBg;
                     if (s.border != null) s.border.color = active ? slotActiveBorder : slotInactiveBorder;
@@ -3324,24 +3260,12 @@ namespace VRGame.UI
             if (string.IsNullOrEmpty(partId)) return false;
             switch (presetIdx)
             {
-                case 1: // ハーフツイン (Kiriha22)
-                    return string.Equals(partId, "bangs", StringComparison.OrdinalIgnoreCase) ||
-                           string.Equals(partId, "side", StringComparison.OrdinalIgnoreCase) ||
-                           string.Equals(partId, "wisp", StringComparison.OrdinalIgnoreCase) ||
-                           string.Equals(partId, "tail", StringComparison.OrdinalIgnoreCase) ||
-                           string.Equals(partId, "ornament", StringComparison.OrdinalIgnoreCase);
-                case 2: // シルキーロング (Kiriha25)
+                case 1: // シルキーロング (Kiriha25)
                     return string.Equals(partId, "bangs", StringComparison.OrdinalIgnoreCase) ||
                            string.Equals(partId, "side", StringComparison.OrdinalIgnoreCase) ||
                            string.Equals(partId, "wisp", StringComparison.OrdinalIgnoreCase) ||
                            string.Equals(partId, "ahoge", StringComparison.OrdinalIgnoreCase);
-                case 3: // ポニーテール (Kiriha27)
-                    return string.Equals(partId, "bangs", StringComparison.OrdinalIgnoreCase) ||
-                           string.Equals(partId, "side", StringComparison.OrdinalIgnoreCase) ||
-                           string.Equals(partId, "wisp", StringComparison.OrdinalIgnoreCase) ||
-                           string.Equals(partId, "tail", StringComparison.OrdinalIgnoreCase) ||
-                           string.Equals(partId, "ahoge", StringComparison.OrdinalIgnoreCase);
-                case 4: // お団子ポニー (Odango)
+                case 2: // お団子ポニー (Odango)
                     return string.Equals(partId, "bangs", StringComparison.OrdinalIgnoreCase) ||
                            string.Equals(partId, "side", StringComparison.OrdinalIgnoreCase) ||
                            string.Equals(partId, "wisp", StringComparison.OrdinalIgnoreCase) ||
@@ -3349,16 +3273,16 @@ namespace VRGame.UI
                            string.Equals(partId, "tail", StringComparison.OrdinalIgnoreCase) ||
                            string.Equals(partId, "bun", StringComparison.OrdinalIgnoreCase) ||
                            string.Equals(partId, "ahoge", StringComparison.OrdinalIgnoreCase);
-                case 5: // クラゲロング (Kurage)
+                case 3: // クラゲロング (Kurage)
                     return string.Equals(partId, "bangs", StringComparison.OrdinalIgnoreCase) ||
                            string.Equals(partId, "side", StringComparison.OrdinalIgnoreCase) ||
                            string.Equals(partId, "wisp", StringComparison.OrdinalIgnoreCase) ||
                            string.Equals(partId, "hair_ear", StringComparison.OrdinalIgnoreCase);
-                case 6: // くせ毛ボブ (Kusekke)
+                case 4: // くせ毛ボブ (Kusekke)
                     return string.Equals(partId, "bangs", StringComparison.OrdinalIgnoreCase) ||
                            string.Equals(partId, "side", StringComparison.OrdinalIgnoreCase) ||
                            string.Equals(partId, "ornament", StringComparison.OrdinalIgnoreCase);
-                case 7: // さらさらショート (Sarasara)
+                case 5: // さらさらショート (Sarasara)
                     return string.Equals(partId, "bangs", StringComparison.OrdinalIgnoreCase) ||
                            string.Equals(partId, "side", StringComparison.OrdinalIgnoreCase) ||
                            string.Equals(partId, "ornament", StringComparison.OrdinalIgnoreCase) ||
@@ -3458,12 +3382,15 @@ namespace VRGame.UI
             public bool active;
         }
 
+        private const int CurrentHairPresetSchemaVersion = 1;
+
         [Serializable]
         public class CharacterAppearanceSaveSnapshot
         {
             public int bodyVariantIndex;
             public int outfitPresetIndex;
             public int hairPresetIndex;
+            public int hairPresetSchemaVersion;
             public int activeColorTarget;
             public bool isHairColorDefault = true;
             public float hairHue = 0.58f;
@@ -3484,6 +3411,7 @@ namespace VRGame.UI
                 bodyVariantIndex = ActiveBodyVariantIndex,
                 outfitPresetIndex = ActiveOutfitPresetIndex,
                 hairPresetIndex = ActiveHairPresetIndex,
+                hairPresetSchemaVersion = CurrentHairPresetSchemaVersion,
                 activeColorTarget = (int)ActiveColorTarget,
                 isHairColorDefault = IsHairColorDefault,
                 hairHue = _hairHue,
@@ -3537,8 +3465,37 @@ namespace VRGame.UI
             if (snap == null) return;
 
             SelectBodyVariant(Mathf.Clamp(snap.bodyVariantIndex, 0, VariantOrder.Length - 1), allowBlackout: false);
-            SelectOutfitPreset(Mathf.Max(0, snap.outfitPresetIndex));
-            SelectHairPreset(Mathf.Max(0, snap.hairPresetIndex));
+            int targetOutfitIdx = Mathf.Max(0, snap.outfitPresetIndex);
+            if (outfitPresetSlots == null || targetOutfitIdx >= outfitPresetSlots.Length || !outfitPresetSlots[targetOutfitIdx].isPopulated)
+                targetOutfitIdx = 0;
+            SelectOutfitPreset(targetOutfitIdx);
+
+            int targetHairIdx = Mathf.Max(0, snap.hairPresetIndex);
+            bool fellBackFromRemovedHair = false;
+            if (snap.hairPresetSchemaVersion < CurrentHairPresetSchemaVersion)
+            {
+                // Migrate legacy 8-hairstyle indices after removing ハーフツイン(1) and ポニーテール(3):
+                // 0->0, 1->0(fallback), 2->1, 3->0(fallback), 4->2, 5->3, 6->4, 7->5
+                switch (targetHairIdx)
+                {
+                    case 0: targetHairIdx = 0; break;
+                    case 2: targetHairIdx = 1; break;
+                    case 4: targetHairIdx = 2; break;
+                    case 5: targetHairIdx = 3; break;
+                    case 6: targetHairIdx = 4; break;
+                    case 7: targetHairIdx = 5; break;
+                    default:
+                        targetHairIdx = 0;
+                        fellBackFromRemovedHair = true;
+                        break;
+                }
+            }
+            if (hairPresetSlots == null || targetHairIdx >= hairPresetSlots.Length || !hairPresetSlots[targetHairIdx].isPopulated)
+            {
+                targetHairIdx = 0;
+                fellBackFromRemovedHair = true;
+            }
+            SelectHairPreset(targetHairIdx);
 
             if (snap.outfitParts != null && _outfitPartBindings != null)
             {
@@ -3566,7 +3523,7 @@ namespace VRGame.UI
                 }
             }
 
-            if (snap.hairParts != null && _hairPartBindings != null)
+            if (!fellBackFromRemovedHair && snap.hairParts != null && _hairPartBindings != null)
             {
                 for (int s = 0; s < snap.hairParts.Length; s++)
                 {
