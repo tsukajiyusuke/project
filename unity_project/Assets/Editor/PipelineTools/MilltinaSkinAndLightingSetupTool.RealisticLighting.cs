@@ -1118,6 +1118,487 @@ namespace VRGame.Editor.PipelineTools
             dst.Apply(false, false);
             return dst;
         }
+
+        private static Texture2D Compose2x3Grid(
+            Texture2D r0L, Texture2D r0R,
+            Texture2D r1L, Texture2D r1R,
+            Texture2D r2L, Texture2D r2R)
+        {
+            int pw = r0L.width, ph = r0L.height;
+            int w = pw * 2 + 4, h = ph * 3 + 8;
+            var dst = new Texture2D(w, h, TextureFormat.RGBA32, false, false);
+            var bg = new Color32[w * h];
+            for (int i = 0; i < bg.Length; i++) bg[i] = new Color32(235, 210, 120, 255);
+            dst.SetPixels32(bg);
+            // Unity texture y=0 is bottom: r2 = bottom row, r1 = middle row, r0 = top row
+            dst.SetPixels32(0, 0, pw, ph, r2L.GetPixels32());
+            dst.SetPixels32(pw + 4, 0, pw, ph, r2R.GetPixels32());
+            dst.SetPixels32(0, ph + 4, pw, ph, r1L.GetPixels32());
+            dst.SetPixels32(pw + 4, ph + 4, pw, ph, r1R.GetPixels32());
+            dst.SetPixels32(0, (ph + 4) * 2, pw, ph, r0L.GetPixels32());
+            dst.SetPixels32(pw + 4, (ph + 4) * 2, pw, ph, r0R.GetPixels32());
+            dst.Apply(false, false);
+            return dst;
+        }
+
+        /// <summary>
+        /// Non-destructive A/B comparison batch (requires -Graphics):
+        ///   Plan A (current committed baseline):
+        ///     1) Neutral Tonemapping (postExposure=+0.05, contrast=+7, saturation=+3)
+        ///     2) Face subtle skin-masked micro-normal (_Bump2ndMap 7x7 @ 0.24, Smoothness 0.28)
+        ///     3) Night Lv1..2 cool moonlight only
+        ///   Plan B (alternative preview):
+        ///     1) ACES Tonemapping (postExposure=+0.28, contrast=+4, saturation=-4, porcelain filter compensation)
+        ///     2) Face smooth anime skin (_UseBump2ndMap=0, Smoothness 0.16) while Body keeps 22x22 @ 0.65 grain
+        ///     3) Night Lv1..2 warm bedside indirect Point Light + warm lamp glow
+        /// Restores every material/volume/scene state cleanly in finally without saving dirty assets.
+        /// </summary>
+        public static void CapturePlanAVsPlanBCompareBatch()
+        {
+            var scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            if (!scene.IsValid()) { Debug.LogError("PLAN_AB_ERR: Failed to open scene"); EditorApplication.Exit(1); return; }
+
+            var milltina = FindMilltinaRootInScene();
+            var anim = milltina != null ? milltina.GetComponentInChildren<Animator>() : null;
+            var stage = UnityEngine.Object.FindFirstObjectByType<PlayableMapStageController>(FindObjectsInactive.Include);
+            var advCtrl = UnityEngine.Object.FindFirstObjectByType<AdvancedSettingsController>(FindObjectsInactive.Include);
+            var bounceRig = UnityEngine.Object.FindFirstObjectByType<LilSSRTBounceCameraRig>(FindObjectsInactive.Include);
+            var globalVol = UnityEngine.Object.FindObjectsByType<Volume>(FindObjectsInactive.Include, FindObjectsSortMode.None)
+                .FirstOrDefault(v => v != null && v.isGlobal && v.sharedProfile != null);
+
+            var matBody = AssetDatabase.LoadAssetAtPath<Material>(MilltinaMatDir + "/Milltina_Body.mat");
+            var matFace = AssetDatabase.LoadAssetAtPath<Material>(MilltinaMatDir + "/Milltina_Face.mat");
+            if (milltina == null || matBody == null || matFace == null || globalVol == null)
+            {
+                Debug.LogError("PLAN_AB_ERR: Missing Milltina, skin materials, or RealisticGlobalVolume");
+                EditorApplication.Exit(1);
+                return;
+            }
+
+            if (stage != null)
+                stage.ApplyPlacementMode(PlayableMapStageController.StagePlacementMode.Bed);
+
+            // Find lamp mesh renderers for Plan B warm night lamp tint
+            var lampRenderers = new List<MeshRenderer>();
+            Vector3 lampWorldCenter = new Vector3(-0.95f, 0.78f, 0.58f);
+            if (stage != null && stage.MapTransform != null)
+            {
+                foreach (var mr in stage.MapTransform.GetComponentsInChildren<MeshRenderer>(true))
+                {
+                    if (mr != null && mr.gameObject.name.IndexOf("light", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        lampRenderers.Add(mr);
+                    }
+                }
+            }
+
+            var rp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
+            float savedScale = rp != null ? rp.renderScale : 1f;
+            bool prevAsync = ShaderUtil.allowAsyncCompilation;
+            Shader cutoutFallback = Shader.Find("Hidden/lilToonCutout") ?? Shader.Find("Universal Render Pipeline/Lit");
+
+            var swappedMats = new List<(Material mat, Shader orig, string[] origKeywords)>();
+            var forcedSmrs = new List<(SkinnedMeshRenderer smr, bool pf, bool po)>();
+            var hiddenForFaceBody = new List<Renderer>();
+            var hiddenForRoom = new List<Renderer>();
+            var allRenderers = UnityEngine.Object.FindObjectsByType<Renderer>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+
+            var faceStateA = SnapshotSkinMat(matFace);
+
+            // Create clean runtime-only ACES Volume + VolumeProfile for Plan B (never mutates on-disk VolumeProfile!)
+            VolumeProfile planBProfile = ScriptableObject.CreateInstance<VolumeProfile>();
+            var tmB = planBProfile.Add<Tonemapping>(overrides: true);
+            tmB.active = true;
+            tmB.mode.overrideState = true;
+            tmB.mode.value = TonemappingMode.ACES;
+
+            var caB = planBProfile.Add<ColorAdjustments>(overrides: true);
+            caB.active = true;
+            caB.postExposure.overrideState = true;
+            caB.postExposure.value = 0.22f;
+            caB.contrast.overrideState = true;
+            caB.contrast.value = 6f;
+            caB.saturation.overrideState = true;
+            caB.saturation.value = -4f;
+            caB.colorFilter.overrideState = true;
+            caB.colorFilter.value = new Color(0.985f, 0.992f, 1.015f, 1f);
+
+            var bloomB = planBProfile.Add<Bloom>(overrides: true);
+            bloomB.active = true;
+            bloomB.threshold.overrideState = true;
+            bloomB.threshold.value = 1.08f;
+            bloomB.intensity.overrideState = true;
+            bloomB.intensity.value = 0.15f;
+            bloomB.scatter.overrideState = true;
+            bloomB.scatter.value = 0.65f;
+            bloomB.highQualityFiltering.overrideState = true;
+            bloomB.highQualityFiltering.value = false;
+
+            var planBVolGo = new GameObject("__PlanB_ACESVolume");
+            var planBVol = planBVolGo.AddComponent<Volume>();
+            planBVol.isGlobal = true;
+            planBVol.priority = 25f;
+            planBVol.weight = 1f;
+            planBVol.sharedProfile = planBProfile;
+            planBVol.enabled = false;
+
+            // Temporary bedside warm indirect Point Light for Plan B Night / Sunset
+            var bedsideLightGo = new GameObject("__PlanB_BedsidePointLight");
+            var bedsideLight = bedsideLightGo.AddComponent<Light>();
+            bedsideLight.type = LightType.Point;
+            bedsideLight.color = new Color(1.00f, 0.68f, 0.34f, 1f);
+            bedsideLight.range = 5.0f;
+            bedsideLight.intensity = 0f;
+            bedsideLight.shadows = LightShadows.None;
+            bedsideLightGo.transform.position = new Vector3(-0.85f, 0.88f, 0.52f);
+            bedsideLight.enabled = false;
+
+            const int cuW = 768, cuH = 768;
+            const int rmW = 640, rmH = 360;
+            var camGo = new GameObject("__PlanABCompareCam");
+            var rtCu = new RenderTexture(cuW, cuH, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+            var rtRm = new RenderTexture(rmW, rmH, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+
+            var texSkinA = new Texture2D(cuW, cuH, TextureFormat.RGBA32, false, false);
+            var texSkinB = new Texture2D(cuW, cuH, TextureFormat.RGBA32, false, false);
+            var texNightCuA = new Texture2D(cuW, cuH, TextureFormat.RGBA32, false, false);
+            var texNightCuB = new Texture2D(cuW, cuH, TextureFormat.RGBA32, false, false);
+
+            var texLv4A = new Texture2D(rmW, rmH, TextureFormat.RGBA32, false, false);
+            var texLv4B = new Texture2D(rmW, rmH, TextureFormat.RGBA32, false, false);
+            var texLv3A = new Texture2D(rmW, rmH, TextureFormat.RGBA32, false, false);
+            var texLv3B = new Texture2D(rmW, rmH, TextureFormat.RGBA32, false, false);
+            var texLv2A = new Texture2D(rmW, rmH, TextureFormat.RGBA32, false, false);
+            var texLv2B = new Texture2D(rmW, rmH, TextureFormat.RGBA32, false, false);
+            var texLv1B = new Texture2D(rmW, rmH, TextureFormat.RGBA32, false, false);
+
+            var lampMpb = new MaterialPropertyBlock();
+
+            try
+            {
+                ShaderUtil.allowAsyncCompilation = false;
+                if (rp != null) rp.renderScale = 1.0f;
+
+                foreach (var r in allRenderers)
+                {
+                    if (r == null) continue;
+                    if (r is SkinnedMeshRenderer smr)
+                    {
+                        forcedSmrs.Add((smr, smr.forceMatrixRecalculationPerRender, smr.updateWhenOffscreen));
+                        smr.forceMatrixRecalculationPerRender = true;
+                        smr.updateWhenOffscreen = true;
+                    }
+                    if (cutoutFallback != null)
+                    {
+                        foreach (var m in r.sharedMaterials)
+                        {
+                            if (m != null && m.shader != null && m.shader.name.IndexOf("Transparent", StringComparison.OrdinalIgnoreCase) >= 0)
+                            {
+                                if (!swappedMats.Any(x => x.mat == m))
+                                {
+                                    swappedMats.Add((m, m.shader, m.shaderKeywords));
+                                    m.shader = cutoutFallback;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                var cam = camGo.AddComponent<Camera>();
+                cam.nearClipPlane = 0.03f;
+                cam.farClipPlane = 30f;
+                cam.clearFlags = CameraClearFlags.SolidColor;
+                cam.backgroundColor = new Color(0.135f, 0.120f, 0.108f, 1f);
+                cam.allowHDR = true;
+                cam.allowMSAA = false;
+                cam.cullingMask = ~(1 << 5);
+                var urpCam = camGo.AddComponent<UniversalAdditionalCameraData>();
+                urpCam.renderPostProcessing = true;
+                urpCam.antialiasing = AntialiasingMode.None;
+
+                void WarmBounceRig()
+                {
+                    if (bounceRig == null || bounceRig.DirectionCameras == null) return;
+                    if (bounceRig.anchorTransform != null)
+                        bounceRig.transform.position = bounceRig.anchorTransform.position;
+                    foreach (var bc in bounceRig.DirectionCameras)
+                    {
+                        if (bc != null && bc.targetTexture != null)
+                            bc.Render();
+                    }
+                    GL.Flush();
+                }
+
+                void CaptureTo(RenderTexture rt, Texture2D dst, bool warmDouble = false)
+                {
+                    cam.targetTexture = rt;
+                    if (warmDouble) cam.Render();
+                    cam.Render();
+                    GL.Flush();
+                    RenderTexture prev = RenderTexture.active;
+                    RenderTexture.active = rt;
+                    dst.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0);
+                    dst.Apply(false, false);
+                    RenderTexture.active = prev;
+                }
+
+                void SetPlanState(bool isPlanB, int brightnessLevel)
+                {
+                    if (advCtrl != null) advCtrl.SetBrightnessLevel(brightnessLevel);
+                    if (isPlanB)
+                    {
+                        globalVol.enabled = false;
+                        planBVol.enabled = true;
+                        // Plan B Face: smooth anime skin (no micro-normal bump on face, softer sheen)
+                        SetFloatIfPresent(matFace, "_UseBump2ndMap", 0f);
+                        SetFloatIfPresent(matFace, "_Bump2ndScale", 0f);
+                        SetFloatIfPresent(matFace, "_Smoothness", 0.16f);
+                        SetFloatIfPresent(matFace, "_Reflectance", 0.10f);
+                        SetColorIfPresent(matFace, "_ReflectionColor", new Color(0.55f, 0.54f, 0.54f, 1f));
+
+                        // Plan B Bedside warm indirect Point Light for moody night / dusk
+                        float ptInt = brightnessLevel == 1 ? 0.75f : (brightnessLevel == 2 ? 2.40f : (brightnessLevel == 3 ? 0.80f : 0f));
+                        bedsideLight.intensity = ptInt;
+                        bedsideLight.enabled = ptInt > 0.01f;
+
+                        if (brightnessLevel == 2 || brightnessLevel == 1)
+                        {
+                            Color warmLamp = brightnessLevel == 2
+                                ? new Color(1.26f, 0.88f, 0.48f, 1f)
+                                : new Color(0.62f, 0.42f, 0.22f, 1f);
+                            for (int i = 0; i < lampRenderers.Count; i++)
+                            {
+                                var mr = lampRenderers[i];
+                                mr.GetPropertyBlock(lampMpb);
+                                lampMpb.SetColor("_BaseColor", warmLamp);
+                                lampMpb.SetColor("_Color", warmLamp);
+                                mr.SetPropertyBlock(lampMpb);
+                            }
+                        }
+                    }
+                    else
+                    {
+                        planBVol.enabled = false;
+                        globalVol.enabled = true;
+                        RestoreSkinMat(matFace, faceStateA);
+                        bedsideLight.intensity = 0f;
+                        bedsideLight.enabled = false;
+                    }
+                    // Force immediate URP VolumeManager stack evaluation in EditMode batch rendering
+                    VolumeManager.instance.Update(cam.transform, urpCam.volumeLayerMask);
+                }
+
+                // 1) Face + Upper-Chest Bare Skin Close-Up (Plan A vs Plan B, Lv4 Daylight)
+                Transform head = anim != null && anim.isHuman ? anim.GetBoneTransform(HumanBodyBones.Head) : null;
+                Transform chest = anim != null && anim.isHuman ? (anim.GetBoneTransform(HumanBodyBones.UpperChest) ?? anim.GetBoneTransform(HumanBodyBones.Chest)) : null;
+                Vector3 headPos = head != null ? head.position : new Vector3(0f, 1.05f, 0f);
+                Vector3 chestPos = chest != null ? chest.position : headPos + new Vector3(0f, -0.22f, 0f);
+                Vector3 fwd = head != null ? head.forward : Vector3.forward;
+                fwd.y = 0f;
+                if (fwd.sqrMagnitude < 1e-4f) fwd = Vector3.forward;
+                fwd.Normalize();
+                Vector3 right = Vector3.Cross(Vector3.up, fwd).normalized;
+
+                foreach (var r in allRenderers)
+                {
+                    if (r == null || !r.enabled) continue;
+                    bool isMilltinaChild = r.transform.IsChildOf(milltina.transform);
+                    bool isMapChild = stage != null && stage.MapTransform != null && r.transform.IsChildOf(stage.MapTransform);
+                    if (isMilltinaChild)
+                    {
+                        string rn = r.gameObject.name;
+                        bool keepBare =
+                            string.Equals(rn, "Body", StringComparison.OrdinalIgnoreCase) ||
+                            rn.StartsWith("Milltina_body", StringComparison.OrdinalIgnoreCase) ||
+                            rn.IndexOf("Hair", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            rn.IndexOf("Bangs", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            rn.IndexOf("Ahoge", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            rn.IndexOf("Kiriha", StringComparison.OrdinalIgnoreCase) >= 0;
+                        if (!keepBare) { hiddenForFaceBody.Add(r); r.enabled = false; }
+                    }
+                    else if (!isMapChild)
+                    {
+                        hiddenForFaceBody.Add(r);
+                        r.enabled = false;
+                    }
+                }
+
+                // Frame BOTH Face (cheeks/eyes) AND Neck/Collarbone/Upper Chest in one crisp 768x768 portrait
+                Vector3 faceChestMid = Vector3.Lerp(chestPos, headPos, 0.56f);
+                cam.fieldOfView = 29f;
+                camGo.transform.position = faceChestMid + fwd * 0.60f + right * 0.11f + new Vector3(0f, 0.02f, 0f);
+                camGo.transform.LookAt(faceChestMid);
+
+                SetPlanState(isPlanB: false, brightnessLevel: 4);
+                WarmBounceRig();
+                CaptureTo(rtCu, texSkinA, warmDouble: true);
+
+                SetPlanState(isPlanB: true, brightnessLevel: 4);
+                WarmBounceRig();
+                CaptureTo(rtCu, texSkinB, warmDouble: true);
+
+                var faceBodyStatsA = MeasureSkinRoiStats(texSkinA, 0.28f, 0.12f, 0.44f, 0.72f);
+                var faceBodyStatsB = MeasureSkinRoiStats(texSkinB, 0.28f, 0.12f, 0.44f, 0.72f);
+
+                foreach (var r in hiddenForFaceBody) if (r != null) r.enabled = true;
+                hiddenForFaceBody.Clear();
+
+                // 2) Full Outfit + Room Comparisons (Lv4 Day, Lv3 Sunset, Lv2 Night) + Night Lv2 Portrait Close-Up
+                foreach (var r in allRenderers)
+                {
+                    if (r == null || !r.enabled) continue;
+                    bool isMilltinaChild = r.transform.IsChildOf(milltina.transform);
+                    bool isMapChild = stage != null && stage.MapTransform != null && r.transform.IsChildOf(stage.MapTransform);
+                    if (!isMilltinaChild && !isMapChild)
+                    {
+                        hiddenForRoom.Add(r);
+                        r.enabled = false;
+                    }
+                }
+
+                // Night Lv2 Portrait Close-Up (Full Outfit + Hair: cool moonlight vs cool moonlight + warm bedside indirect rim!)
+                Vector3 nightPortraitTarget = Vector3.Lerp(chestPos, headPos, 0.45f);
+                cam.fieldOfView = 32f;
+                camGo.transform.position = nightPortraitTarget + fwd * 0.90f + right * 0.16f + new Vector3(0f, 0.04f, 0f);
+                camGo.transform.LookAt(nightPortraitTarget);
+
+                SetPlanState(isPlanB: false, brightnessLevel: 2);
+                WarmBounceRig();
+                CaptureTo(rtCu, texNightCuA, warmDouble: true);
+
+                SetPlanState(isPlanB: true, brightnessLevel: 2);
+                WarmBounceRig();
+                CaptureTo(rtCu, texNightCuB, warmDouble: true);
+
+                // Wide Bedroom 3/4 View across Lv4 / Lv3 / Lv2 (+ Lv1 numeric check)
+                Vector3 roomLook = new Vector3(0f, 0.52f, -0.05f);
+                cam.fieldOfView = 42f;
+                camGo.transform.position = new Vector3(0.68f, 1.02f, 1.72f);
+                camGo.transform.LookAt(roomLook);
+
+                SetPlanState(isPlanB: false, brightnessLevel: 4); WarmBounceRig(); CaptureTo(rtRm, texLv4A, warmDouble: true);
+                SetPlanState(isPlanB: true,  brightnessLevel: 4); WarmBounceRig(); CaptureTo(rtRm, texLv4B, warmDouble: true);
+                SetPlanState(isPlanB: false, brightnessLevel: 3); WarmBounceRig(); CaptureTo(rtRm, texLv3A);
+                SetPlanState(isPlanB: true,  brightnessLevel: 3); WarmBounceRig(); CaptureTo(rtRm, texLv3B);
+                SetPlanState(isPlanB: false, brightnessLevel: 2); WarmBounceRig(); CaptureTo(rtRm, texLv2A);
+                SetPlanState(isPlanB: true,  brightnessLevel: 2); WarmBounceRig(); CaptureTo(rtRm, texLv2B);
+                SetPlanState(isPlanB: true,  brightnessLevel: 1); WarmBounceRig(); CaptureTo(rtRm, texLv1B);
+
+                float lumLv1B = MeasureMeanLuminance(texLv1B);
+                float lumLv2A = MeasureMeanLuminance(texLv2A);
+                float lumLv2B = MeasureMeanLuminance(texLv2B);
+                float lumLv3B = MeasureMeanLuminance(texLv3B);
+                float lumLv4A = MeasureMeanLuminance(texLv4A);
+                float lumLv4B = MeasureMeanLuminance(texLv4B);
+                float nightCuLumA = MeasureMeanLuminance(texNightCuA);
+                float nightCuLumB = MeasureMeanLuminance(texNightCuB);
+                float lv4DiffAB = MeasureMeanRgbDiff(texLv4A, texLv4B);
+                float skinDiffAB = MeasureMeanRgbDiff(texSkinA, texSkinB);
+                float nightDiffAB = MeasureMeanRgbDiff(texNightCuA, texNightCuB);
+
+                bool noBlowoutOk = faceBodyStatsB.clipRatio < 0.03f;
+                bool planBOrderOk = lumLv1B < lumLv2B && lumLv2B < lumLv3B && lumLv3B < lumLv4B;
+                bool nightWarmLiftOk = nightCuLumB > nightCuLumA + 0.04f && nightDiffAB > 0.05f;
+                bool distinctABOk = lv4DiffAB > 0.015f && skinDiffAB > 0.010f && nightDiffAB > 0.020f;
+                bool allOk = noBlowoutOk && planBOrderOk && nightWarmLiftOk && distinctABOk;
+
+                Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                    "PLAN_AB_DIAG: skinLumA={0:F3} skinLumB={1:F3} skinClipB={2:F2}% diffAB=[lv4:{3:F3},skin:{4:F3},night:{5:F3}] nightRoom=[A:{6:F3},B:{7:F3}] nightCu=[A:{8:F3},B:{9:F3}] planBLv=[{10:F3},{11:F3},{12:F3},{13:F3}]",
+                    faceBodyStatsA.meanLum, faceBodyStatsB.meanLum, faceBodyStatsB.clipRatio * 100f,
+                    lv4DiffAB, skinDiffAB, nightDiffAB,
+                    lumLv2A, lumLv2B, nightCuLumA, nightCuLumB,
+                    lumLv1B, lumLv2B, lumLv3B, lumLv4B));
+
+                if (allOk)
+                {
+                    string outDir = Path.GetFullPath("../work_unity");
+                    Directory.CreateDirectory(outDir);
+
+                    string roomOut = Path.Combine(outDir, "planA_vs_planB_room_compare.png");
+                    var roomGrid = Compose2x3Grid(texLv4A, texLv4B, texLv3A, texLv3B, texLv2A, texLv2B);
+                    File.WriteAllBytes(roomOut, roomGrid.EncodeToPNG());
+                    UnityEngine.Object.DestroyImmediate(roomGrid);
+
+                    string skinOut = Path.Combine(outDir, "planA_vs_planB_skin_face_compare.png");
+                    var skinSbs = ComposeSideBySide(texSkinA, texSkinB);
+                    File.WriteAllBytes(skinOut, skinSbs.EncodeToPNG());
+                    UnityEngine.Object.DestroyImmediate(skinSbs);
+
+                    string nightOut = Path.Combine(outDir, "planA_vs_planB_night_closeup_compare.png");
+                    var nightSbs = ComposeSideBySide(texNightCuA, texNightCuB);
+                    File.WriteAllBytes(nightOut, nightSbs.EncodeToPNG());
+                    UnityEngine.Object.DestroyImmediate(nightSbs);
+
+                    Debug.Log($"PLAN_AB_EXPORTED: room='{roomOut}' skin='{skinOut}' night='{nightOut}'");
+                }
+
+                Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                    "RESULT_JSON: {{\"ok\":{0},\"noBlowoutOk\":{1},\"planBOrderOk\":{2},\"nightWarmLiftOk\":{3},\"distinctABOk\":{4},\"lv4DiffAB\":{5:F3},\"skinDiffAB\":{6:F3},\"nightDiffAB\":{7:F3},\"skinClipBPct\":{8:F2},\"nightLv2A\":{9:F3},\"nightLv2B\":{10:F3} }}",
+                    allOk ? "true" : "false",
+                    noBlowoutOk ? "true" : "false",
+                    planBOrderOk ? "true" : "false",
+                    nightWarmLiftOk ? "true" : "false",
+                    distinctABOk ? "true" : "false",
+                    lv4DiffAB, skinDiffAB, nightDiffAB,
+                    faceBodyStatsB.clipRatio * 100f,
+                    lumLv2A, lumLv2B));
+
+                if (!allOk)
+                    EditorApplication.Exit(1);
+            }
+            finally
+            {
+                ShaderUtil.allowAsyncCompilation = prevAsync;
+                if (rp != null) rp.renderScale = savedScale;
+                globalVol.enabled = true;
+                if (planBVol != null) planBVol.enabled = false;
+                RestoreSkinMat(matFace, faceStateA);
+                if (advCtrl != null) advCtrl.SetBrightnessLevel(4);
+                foreach (var r in hiddenForFaceBody) if (r != null) r.enabled = true;
+                foreach (var r in hiddenForRoom) if (r != null) r.enabled = true;
+                foreach (var (smr, pf, po) in forcedSmrs)
+                    if (smr != null) { smr.forceMatrixRecalculationPerRender = pf; smr.updateWhenOffscreen = po; }
+                foreach (var (m, orig, origKeywords) in swappedMats)
+                {
+                    if (m != null && orig != null)
+                    {
+                        m.shader = orig;
+                        if (origKeywords != null) m.shaderKeywords = origKeywords;
+                    }
+                }
+                UnityEngine.Object.DestroyImmediate(planBVolGo);
+                UnityEngine.Object.DestroyImmediate(planBProfile);
+                UnityEngine.Object.DestroyImmediate(bedsideLightGo);
+                UnityEngine.Object.DestroyImmediate(texSkinA);
+                UnityEngine.Object.DestroyImmediate(texSkinB);
+                UnityEngine.Object.DestroyImmediate(texNightCuA);
+                UnityEngine.Object.DestroyImmediate(texNightCuB);
+                UnityEngine.Object.DestroyImmediate(texLv4A);
+                UnityEngine.Object.DestroyImmediate(texLv4B);
+                UnityEngine.Object.DestroyImmediate(texLv3A);
+                UnityEngine.Object.DestroyImmediate(texLv3B);
+                UnityEngine.Object.DestroyImmediate(texLv2A);
+                UnityEngine.Object.DestroyImmediate(texLv2B);
+                UnityEngine.Object.DestroyImmediate(texLv1B);
+                UnityEngine.Object.DestroyImmediate(rtCu);
+                UnityEngine.Object.DestroyImmediate(rtRm);
+                UnityEngine.Object.DestroyImmediate(camGo);
+            }
+        }
+
+        private static float MeasureMeanRgbDiff(Texture2D a, Texture2D b)
+        {
+            Color32[] pa = a.GetPixels32();
+            Color32[] pb = b.GetPixels32();
+            int n = Mathf.Min(pa.Length, pb.Length);
+            if (n == 0) return 0f;
+            double sum = 0.0;
+            for (int i = 0; i < n; i++)
+            {
+                sum += (Mathf.Abs(pa[i].r - pb[i].r) + Mathf.Abs(pa[i].g - pb[i].g) + Mathf.Abs(pa[i].b - pb[i].b)) / (3.0 * 255.0);
+            }
+            return (float)(sum / n);
+        }
     }
 }
 #endif

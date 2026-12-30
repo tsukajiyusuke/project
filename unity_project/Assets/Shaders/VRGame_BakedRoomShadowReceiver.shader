@@ -38,6 +38,7 @@ Shader "VRGame/URP/BakedRoomShadowReceiver"
 
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
+            #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
             #pragma multi_compile_fragment _ _REFLECTION_PROBE_BLENDING
             #pragma multi_compile_fragment _ _REFLECTION_PROBE_BOX_PROJECTION
             #pragma multi_compile_instancing
@@ -129,6 +130,18 @@ Shader "VRGame/URP/BakedRoomShadowReceiver"
                 half3 shadowMult = lerp(_ShadowTint.rgb, (half3)1.0, effectiveShadow);
 
                 half3 color = albedo * directSculpt * shadowMult;
+
+                // Optional real-time additional lights (e.g. warm bedside point light in night scenes; zero cost when none active)
+                // Modulates un-tinted baked room reflectance texCol.rgb directly so warm indoor lamps cut cleanly through dark moonlight tint!
+                #if defined(_ADDITIONAL_LIGHTS)
+                uint addCount = GetAdditionalLightsCount();
+                LIGHT_LOOP_BEGIN(addCount)
+                    Light addLight = GetAdditionalLight(lightIndex, input.positionWS);
+                    half addNdotL = saturate(dot(normalWS, addLight.direction));
+                    half addAtten = addLight.distanceAttenuation * addLight.shadowAttenuation;
+                    color += texCol.rgb * addLight.color * (addNdotL * addAtten * (half)0.55);
+                LIGHT_LOOP_END
+                #endif
 
                 // Subtle Fresnel reflection from the indoor Reflection Probe (scales automatically with RenderSettings.reflectionIntensity)
                 if (_EnvReflectionStrength > 0.001h)
