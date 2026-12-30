@@ -21,7 +21,8 @@ namespace VRGame.Editor.PipelineTools
     {
         public const string DefaultRootDir = "Assets/GameCharacters/Common/Plug";
         public const string DefaultFbxPath = DefaultRootDir + "/Models/GST_HBC_Plug_v01.fbx";
-        public const string DefaultBaseTexPath = DefaultRootDir + "/Textures/GST_HBC_Base.png";
+        public const string DefaultBaseTexPath = DefaultRootDir + "/Textures/GST_HBC_Base_PartnerMatched.png";
+        public const string DefaultRawBaseTexPath = DefaultRootDir + "/Textures/GST_HBC_Base.png";
         public const string DefaultNormalTexPath = DefaultRootDir + "/Textures/GST_HBC_Normal.png";
         public const string DefaultMaterialPath = DefaultRootDir + "/Materials/GST_HBC_Plug.mat";
         public const string DefaultPrefabPath = DefaultRootDir + "/GST_HBC_Plug_v01.prefab";
@@ -110,12 +111,14 @@ namespace VRGame.Editor.PipelineTools
         {
             EnsureAssetFolder(Path.GetDirectoryName(materialPath)?.Replace("\\", "/") ?? DefaultRootDir + "/Materials");
 
-            Shader sh = Shader.Find("lilToon")
-                     ?? Shader.Find("lilSSRT/RTAO/lilToon")
-                     ?? Shader.Find("Universal Render Pipeline/Lit");
+            // Match SuperheroMale's MI_Superhero_Male.mat shader ("Universal Render Pipeline/Lit") so BOTH
+            // lit highlights and ambient/directional shadows blend seamlessly across the pelvis-to-plug seam
+            // under all 4 room brightness levels (no toon-vs-PBR seam).
+            Shader sh = Shader.Find("Universal Render Pipeline/Lit")
+                     ?? Shader.Find("lilToon");
             if (sh == null)
             {
-                errors.Add("Could not resolve commercial URP shader ('lilToon' or 'Universal Render Pipeline/Lit').");
+                errors.Add("Could not resolve commercial URP shader ('Universal Render Pipeline/Lit' or 'lilToon').");
                 return null;
             }
 
@@ -130,30 +133,23 @@ namespace VRGame.Editor.PipelineTools
                 mat.shader = sh;
             }
 
-            // Bind base albedo & normal map (supporting both lilToon and URP Lit property names)
-            if (mat.HasProperty("_MainTex")) mat.SetTexture("_MainTex", baseTex);
+            // Bind partner-matched base albedo & normal map (matched to MI_Superhero_Male.mat PBR settings)
             if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", baseTex);
-            if (mat.HasProperty("_Color")) mat.SetColor("_Color", Color.white);
+            if (mat.HasProperty("_MainTex")) mat.SetTexture("_MainTex", baseTex);
             if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", Color.white);
+            if (mat.HasProperty("_Color")) mat.SetColor("_Color", Color.white);
 
-            if (mat.HasProperty("_UseBumpMap")) mat.SetFloat("_UseBumpMap", normalTex != null ? 1f : 0f);
             if (mat.HasProperty("_BumpMap")) mat.SetTexture("_BumpMap", normalTex);
             if (mat.HasProperty("_BumpScale")) mat.SetFloat("_BumpScale", 1.0f);
             if (normalTex != null) mat.EnableKeyword("_NORMALMAP");
 
-            // Author-matched soft skin shadow tones & subtle realistic specularity (no VRC/DPS keywords)
-            if (mat.HasProperty("_UseShadow")) mat.SetFloat("_UseShadow", 1f);
-            if (mat.HasProperty("_ShadowColor")) mat.SetColor("_ShadowColor", new Color(0.82f, 0.76f, 0.85f, 1f));
-            if (mat.HasProperty("_Shadow2ndColor")) mat.SetColor("_Shadow2ndColor", new Color(0.68f, 0.66f, 0.79f, 1f));
-            if (mat.HasProperty("_ShadowBorder")) mat.SetFloat("_ShadowBorder", 0.50f);
-            if (mat.HasProperty("_ShadowBlur")) mat.SetFloat("_ShadowBlur", 0.25f);
-            if (mat.HasProperty("_UseReflection")) mat.SetFloat("_UseReflection", 1f);
-            if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.35f);
+            if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.26f);
             if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", 0.0f);
-            if (mat.HasProperty("_LightMinLimit")) mat.SetFloat("_LightMinLimit", 0.05f);
-            if (mat.HasProperty("_LightMaxLimit")) mat.SetFloat("_LightMaxLimit", 1.0f);
-            if (mat.HasProperty("_AsUnlit")) mat.SetFloat("_AsUnlit", 0.0f);
-            if (mat.HasProperty("_OutlineWidth")) mat.SetFloat("_OutlineWidth", 0.0f);
+            if (mat.HasProperty("_OcclusionStrength")) mat.SetFloat("_OcclusionStrength", 1.0f);
+            if (mat.HasProperty("_SpecularHighlights")) mat.SetFloat("_SpecularHighlights", 1.0f);
+            if (mat.HasProperty("_EnvironmentReflections")) mat.SetFloat("_EnvironmentReflections", 1.0f);
+            if (mat.HasProperty("_Surface")) mat.SetFloat("_Surface", 0.0f); // Opaque
+            if (mat.HasProperty("_AlphaClip")) mat.SetFloat("_AlphaClip", 0.0f);
 
             EditorUtility.SetDirty(mat);
             return mat;
@@ -263,8 +259,10 @@ namespace VRGame.Editor.PipelineTools
                 errors.Add($"Normal texture '{normalTexPath}' is not configured as NormalMap");
             if (mat == null || mat.shader == null || mat.shader.name.IndexOf("Error", StringComparison.OrdinalIgnoreCase) >= 0)
                 errors.Add($"External material '{materialPath}' has missing or error shader");
+            if (mat != null && mat.HasProperty("_BaseMap") && mat.GetTexture("_BaseMap") != baseTex)
+                errors.Add($"External material _BaseMap does not match '{baseTexPath}'");
             if (mat != null && mat.HasProperty("_MainTex") && mat.GetTexture("_MainTex") != baseTex)
-                errors.Add("External material _MainTex does not match GST_HBC_Base");
+                errors.Add($"External material _MainTex does not match '{baseTexPath}'");
             if (mat != null && mat.HasProperty("_BumpMap") && mat.GetTexture("_BumpMap") != normalTex)
                 errors.Add("External material _BumpMap does not match GST_HBC_Normal");
 
@@ -671,6 +669,16 @@ namespace VRGame.Editor.PipelineTools
         }
 
         /// <summary>
+        /// Refreshes GST_HBC_Base_PartnerMatched.png &amp; URP Lit GST_HBC_Plug.mat, verifies the asset,
+        /// and captures updated 6-scene GPU preview PNGs in one pass (must be run with -Graphics).
+        /// </summary>
+        public static void ApplyPartnerSkinMatchAndCapturePreviewBatch()
+        {
+            ImportAndBuildBatch();
+            CaptureAllScenesPlugPreviewBatch();
+        }
+
+        /// <summary>
         /// Renders crisp close-up GPU preview PNGs for all 5 scenes / 6 partner controllers
         /// (must be run with -Graphics) and verifies framing, non-black luma, and 0mm tip error.
         /// </summary>
@@ -727,15 +735,46 @@ namespace VRGame.Editor.PipelineTools
 
             if (seizaCtrl != null) seizaCtrl.forceSpawnPartnerInEditMode = true;
 
-            var cases = new (string id, string title, int postureMode, int motionIdx, float sideSign, float camDist, float camElevDeg)[]
+            var cases = new (string id, string title, int postureMode, int motionIdx, Vector3 camDirLocal, float camDist, float lookUpOffset)[]
             {
-                ("01_Scene0_Kneel_M0",      "Scene 1: Kneel (M1)",              0, 0,  1f, 0.52f, 16f),
-                ("02_Scene1_KneelN_M6",     "Scene 2: Kneel B / N-Series (M1)", 0, 6,  1f, 0.50f, 14f),
-                ("03_Scene2_Lap_M0",        "Scene 3: On Lap (M1)",             1, 0,  1f, 0.52f, 22f),
-                ("04_Scene2_Lap_M7_Forearm","Scene 3: On Lap Forearm (M8)",     1, 7,  1f, 0.52f, 20f),
-                ("05_Scene3_AllFours_M0",   "Scene 4: All Fours (M1)",          2, 0,  1f, 0.54f, 18f),
-                ("06_Scene4_Supine_M0",     "Scene 5: Supine Straddle (M1)",    3, 0,  1f, 0.54f, 22f),
+                // Local dir relative to Milltina (X=right, Y=up, Z=forward):
+                // Kneel / KneelN: partner is at +Z facing -Z; look from front-high 3/4 (-Z side / slightly above) past Milltina's shoulder into partner pelvis & cleavage!
+                ("01_Scene0_Kneel_M0",      "Scene 1: Kneel (M1)",              0, 0, new Vector3( 0.68f, 0.56f, -0.47f), 0.50f,  0.01f),
+                ("02_Scene1_KneelN_M6",     "Scene 2: Kneel B / N-Series (M1)", 0, 6, new Vector3( 0.62f, 0.58f, -0.52f), 0.48f,  0.01f),
+                // Lap (M1 & M8): Milltina sits on supine partner; look from front-above 3/4 (+Z, +Y, +X) right into cleavage + plug tip + partner thighs!
+                ("03_Scene2_Lap_M0",        "Scene 3: On Lap (M1)",             1, 0, new Vector3( 0.52f, 0.58f,  0.63f), 0.48f,  0.02f),
+                ("04_Scene2_Lap_M7_Forearm","Scene 3: On Lap Forearm (M8)",     1, 7, new Vector3( 0.60f, 0.52f,  0.60f), 0.50f,  0.02f),
+                // AllFours: Milltina on hands/knees over supine partner; look from low-side-front (+X, slight +Z, low +Y) under torso directly at plug & breasts!
+                ("05_Scene3_AllFours_M0",   "Scene 4: All Fours (M1)",          2, 0, new Vector3( 0.90f, 0.14f,  0.41f), 0.52f,  0.00f),
+                // Supine: Milltina supine, partner straddling; look from side-high 3/4 (+X, +Y, +Z) down at cleavage + horizontal plug + partner pelvis!
+                ("06_Scene4_Supine_M0",     "Scene 5: Supine Straddle (M1)",    3, 0, new Vector3( 0.80f, 0.48f,  0.36f), 0.50f,  0.01f),
             };
+
+            // Hide Milltina chest/top clothing in memory ONLY during preview capture so breast-to-plug
+            // contact and partner groin junction are unobstructed (never saved to scene).
+            var hiddenClothGos = new List<GameObject>();
+            if (!string.IsNullOrEmpty(captureDir))
+            {
+                foreach (var r in milltina.GetComponentsInChildren<Renderer>(true))
+                {
+                    if (r == null || !r.gameObject.activeSelf) continue;
+                    string rn = r.gameObject.name;
+                    if (rn.IndexOf("cloth_top", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        rn.IndexOf("cloth_bra", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        rn.IndexOf("cloth_skirt", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        rn.IndexOf("cloth_dress", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        rn.IndexOf("cloth_inner", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        rn.IndexOf("cloth_jacket", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        rn.IndexOf("cloth_shirts", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        rn.IndexOf("cloth_onepiece", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        rn.IndexOf("cloth_bikini", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        rn.IndexOf("cloth_apron", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        hiddenClothGos.Add(r.gameObject);
+                        r.gameObject.SetActive(false);
+                    }
+                }
+            }
 
             bool doRender = !string.IsNullOrEmpty(captureDir);
             var matBackups = new List<(Material mat, Shader origSh, int origQ)>();
@@ -861,17 +900,16 @@ namespace VRGame.Editor.PipelineTools
                     {
                         GuardAllSmrs();
 
-                        // Frame a crisp 3/4 side-front close-up centered on plug midpoint so BOTH
-                        // partner groin junction AND Milltina cleavage entry + plug tip are unobstructed!
+                        // Frame a crisp unobstructed 3/4 close-up centered on plug midpoint so BOTH
+                        // partner groin junction AND Milltina cleavage entry + plug tip are visible!
                         Vector3 plugMid = 0.5f * (plugCtrl.LastVisualBaseWorld + plugCtrl.LastVisualTipWorld);
                         Vector3 millFwd = milltina.transform.forward;
                         Vector3 millRight = milltina.transform.right;
-                        // Position camera slightly to side (+X) and front-angled (~58deg off Milltina forward)
-                        Vector3 viewDir = (millRight * (0.84f * tc.sideSign) + millFwd * 0.44f + Vector3.up * Mathf.Sin(tc.camElevDeg * Mathf.Deg2Rad)).normalized;
+                        Vector3 viewDir = (millRight * tc.camDirLocal.x + Vector3.up * tc.camDirLocal.y + millFwd * tc.camDirLocal.z).normalized;
                         capCamGo.transform.position = plugMid + viewDir * tc.camDist;
-                        capCamGo.transform.LookAt(plugMid + Vector3.up * 0.015f, Vector3.up);
+                        capCamGo.transform.LookAt(plugMid + Vector3.up * tc.lookUpOffset, Vector3.up);
 
-                        // Warm-up + final render
+                        // Warm-up + final render with plug visible
                         capCam.Render();
                         GL.Flush();
                         capCam.Render();
@@ -885,24 +923,53 @@ namespace VRGame.Editor.PipelineTools
                         string pngPath = Path.Combine(captureDir, tc.id + ".png");
                         File.WriteAllBytes(pngPath, readTex.EncodeToPNG());
 
-                        // Numeric non-black & viewport-framing audit (never loads image into LLM context!)
-                        Color32[] px = readTex.GetPixels32();
-                        double lumSum = 0; int nonBlack = 0;
-                        for (int p = 0; p < px.Length; p++)
+                        Color32[] pxWithPlug = readTex.GetPixels32();
+
+                        // Instant visibility diff render (hide plug for 1 frame to measure exact unobstructed plug pixel count & plug RGB!)
+                        int visiblePlugPx = 0;
+                        Vector3 plugRgbSum = Vector3.zero;
+                        if (plugCtrl.ActivePlugInstance != null)
                         {
-                            float l = (0.2126f * px[p].r + 0.7152f * px[p].g + 0.0722f * px[p].b) / 255f;
+                            plugCtrl.ActivePlugInstance.SetActive(false);
+                            capCam.Render();
+                            prevRt = RenderTexture.active;
+                            RenderTexture.active = rt;
+                            readTex.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0);
+                            readTex.Apply();
+                            RenderTexture.active = prevRt;
+                            Color32[] pxNoPlug = readTex.GetPixels32();
+                            plugCtrl.ActivePlugInstance.SetActive(true);
+                            for (int p = 0; p < pxWithPlug.Length; p++)
+                            {
+                                int d = Mathf.Abs(pxWithPlug[p].r - pxNoPlug[p].r)
+                                      + Mathf.Abs(pxWithPlug[p].g - pxNoPlug[p].g)
+                                      + Mathf.Abs(pxWithPlug[p].b - pxNoPlug[p].b);
+                                if (d > 18)
+                                {
+                                    visiblePlugPx++;
+                                    plugRgbSum += new Vector3(pxWithPlug[p].r, pxWithPlug[p].g, pxWithPlug[p].b);
+                                }
+                            }
+                        }
+                        Vector3 plugAvgRgb = visiblePlugPx > 0 ? plugRgbSum / (visiblePlugPx * 255f) : Vector3.zero;
+
+                        // Numeric non-black & viewport-framing audit (never loads image into LLM context!)
+                        double lumSum = 0; int nonBlack = 0;
+                        for (int p = 0; p < pxWithPlug.Length; p++)
+                        {
+                            float l = (0.2126f * pxWithPlug[p].r + 0.7152f * pxWithPlug[p].g + 0.0722f * pxWithPlug[p].b) / 255f;
                             lumSum += l;
                             if (l > 0.03f) nonBlack++;
                         }
-                        float avgLum = (float)(lumSum / px.Length);
-                        float nonBlackPct = (float)nonBlack / px.Length;
+                        float avgLum = (float)(lumSum / pxWithPlug.Length);
+                        float nonBlackPct = (float)nonBlack / pxWithPlug.Length;
                         Vector3 vpBase = capCam.WorldToViewportPoint(plugCtrl.LastVisualBaseWorld);
                         Vector3 vpTip = capCam.WorldToViewportPoint(plugCtrl.LastVisualTipWorld);
                         bool inFrame = vpBase.z > 0.05f && vpTip.z > 0.05f &&
                                        vpBase.x > 0.08f && vpBase.x < 0.92f && vpBase.y > 0.08f && vpBase.y < 0.92f &&
                                        vpTip.x > 0.08f && vpTip.x < 0.92f && vpTip.y > 0.08f && vpTip.y < 0.92f;
-                        renderOk = avgLum > 0.06f && nonBlackPct > 0.70f && inFrame;
-                        renderInfo = $" png='{tc.id}.png' avgLum={avgLum:F3} nonBlack={nonBlackPct:P1} vpBase=({vpBase.x:F2},{vpBase.y:F2}) vpTip=({vpTip.x:F2},{vpTip.y:F2}) inFrame={inFrame}";
+                        renderOk = avgLum > 0.06f && nonBlackPct > 0.70f && inFrame && visiblePlugPx >= 500;
+                        renderInfo = $" png='{tc.id}.png' avgLum={avgLum:F3} nonBlack={nonBlackPct:P1} visPlugPx={visiblePlugPx} plugRGB=({plugAvgRgb.x:F2},{plugAvgRgb.y:F2},{plugAvgRgb.z:F2}) vpBase=({vpBase.x:F2},{vpBase.y:F2}) vpTip=({vpTip.x:F2},{vpTip.y:F2}) inFrame={inFrame}";
                     }
 
                     bool caseOk = visOk && tipOk && rollOk && renderOk;
@@ -938,6 +1005,7 @@ namespace VRGame.Editor.PipelineTools
                     }
                 }
                 foreach (var c in hiddenCanvases) if (c != null) c.enabled = true;
+                foreach (var g in hiddenClothGos) if (g != null) g.SetActive(true);
                 if (capCam != null) capCam.targetTexture = null;
                 if (capCamGo != null) UnityEngine.Object.DestroyImmediate(capCamGo);
                 if (readTex != null) UnityEngine.Object.DestroyImmediate(readTex);
