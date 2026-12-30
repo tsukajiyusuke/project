@@ -5,11 +5,14 @@ using System.Linq;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
+using VRGame.UI;
 using VRProject.Playable;
 
 namespace VRGame.Editor.PipelineTools
 {
-    public static class MilltinaSkinAndLightingSetupTool
+    public static partial class MilltinaSkinAndLightingSetupTool
     {
         private const string ScenePath = "Assets/Scenes/MilltinaPlayableScene.unity";
         private const string MilltinaMatDir = "Assets/GameCharacters/Milltina/Materials";
@@ -41,6 +44,11 @@ namespace VRGame.Editor.PipelineTools
         private const string ShaderSsrtOpaqueOutline = "Hidden/lilSSRT/RTAO/OpaqueOutline";
         private const string ShaderSsrtTrans = "Hidden/lilSSRT/Transparent";
         private const string ShaderSsrtTransOutline = "Hidden/lilSSRT/TransparentOutline";
+        private const string ShaderBakedRoomShadow = "VRGame/URP/BakedRoomShadowReceiver";
+
+        private const string RealisticVolumeProfilePath = "Assets/Settings/MilltinaRealisticVolumeProfile.asset";
+        private const string BedroomReflectionExrPath = "Assets/GameMaps/ModernBedroom/ModernBedroom_ReflectionCubemap.exr";
+        private const string ModernBedroomMaterialsDir = "Assets/GameMaps/ModernBedroom/Materials";
 
         [MenuItem("Tools/VR Pipeline/Apply Milltina LibreSkin + GPZ_lilSSRT")]
         public static void ApplyInteractive()
@@ -523,6 +531,7 @@ namespace VRGame.Editor.PipelineTools
 
             if (!diagnoseOnly)
             {
+                AssetDatabase.ImportAsset("Assets/Shaders/VRGame_BakedRoomShadowReceiver.shader", ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
                 AssetDatabase.ImportAsset("Assets/Shaders/GPZ_lilSSRT/Shaders/ltspass_opaque.lilcontainer", ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
                 AssetDatabase.ImportAsset("Assets/Shaders/GPZ_lilSSRT/Shaders/lts.lilcontainer", ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
                 EnsureSolidWhiteTextureAsset();
@@ -535,12 +544,14 @@ namespace VRGame.Editor.PipelineTools
             var shSsrtO = Shader.Find(ShaderSsrtOpaqueOutline);
             var shSsrtT = Shader.Find(ShaderSsrtTrans);
             var shSsrtTO = Shader.Find(ShaderSsrtTransOutline);
+            var shBakedRoom = Shader.Find(ShaderBakedRoomShadow);
 
             CheckShader(shGpzSsrt, ShaderGpzSsrt, errors);
             CheckShader(shSsrtOpaque, ShaderSsrtOpaque, errors);
             CheckShader(shSsrtO, ShaderSsrtOpaqueOutline, errors);
             CheckShader(shSsrtT, ShaderSsrtTrans, errors);
             CheckShader(shSsrtTO, ShaderSsrtTransOutline, errors);
+            CheckShader(shBakedRoom, ShaderBakedRoomShadow, errors);
 
             var bodyTex = AssetDatabase.LoadAssetAtPath<Texture2D>(CompositedBodyTexPath);
             var eyeColorMask = AssetDatabase.LoadAssetAtPath<Texture2D>(EyeColorMaskPath);
@@ -548,6 +559,7 @@ namespace VRGame.Editor.PipelineTools
             var faceAoMask = AssetDatabase.LoadAssetAtPath<Texture2D>(FaceAoMaskPath);
             var faceLightingMask = AssetDatabase.LoadAssetAtPath<Texture2D>(FaceLightingMaskPath);
             var solidWhiteTex = AssetDatabase.LoadAssetAtPath<Texture2D>(SolidWhiteTexPath);
+            var libreNormal = AssetDatabase.LoadAssetAtPath<Texture2D>(LibreNormalPath);
             var libreMatCap1 = AssetDatabase.LoadAssetAtPath<Texture2D>(LibreMatCap1Path);
             var libreMatCap2 = AssetDatabase.LoadAssetAtPath<Texture2D>(LibreMatCap2Path);
 
@@ -562,6 +574,7 @@ namespace VRGame.Editor.PipelineTools
             if (faceAoMask == null) errors.Add("Missing " + FaceAoMaskPath);
             if (faceLightingMask == null) errors.Add("Missing " + FaceLightingMaskPath);
             if (solidWhiteTex == null) errors.Add("Missing " + SolidWhiteTexPath);
+            if (libreNormal == null) errors.Add("Missing " + LibreNormalPath);
             if (libreMatCap1 == null) errors.Add("Missing " + LibreMatCap1Path);
             if (libreMatCap2 == null) errors.Add("Missing " + LibreMatCap2Path);
             if (rtPosX == null || rtNegX == null || rtPosZ == null || rtNegZ == null || rtNegY == null)
@@ -588,8 +601,8 @@ namespace VRGame.Editor.PipelineTools
 
             if (errors.Count == 0 && !diagnoseOnly)
             {
-                // 1. Milltina_Body: Merged GPZ_lilSSRT/lilToon + libre_skinmaterial (_BumpScale=0.40) + Multiply-composited Milltina_Body_LibreComposited.png
-                // Keep reduced-redness palette & neutral-warm RTAO tint so Face and Body stay unified without excess redness.
+                // 1. Milltina_Body: Merged GPZ_lilSSRT/lilToon + realistic skin micro-normal (22x22 @ 0.65, Kaiser/2048px)
+                //    + PBR GGX specular (noiz smoothness 0.50 -> eff ~0.38, GSAA 0.28) + indoor Reflection Probe bounce + warm SSS terminator.
                 matBody.shader = shGpzSsrt;
                 CopyLibreSkinProperties(libreBodyMat, matBody, isFace: false);
                 matBody.SetTexture("_MainTex", bodyTex);
@@ -597,32 +610,64 @@ namespace VRGame.Editor.PipelineTools
                 if (matBody.HasProperty("_BaseColorMap")) matBody.SetTexture("_BaseColorMap", bodyTex);
                 SetFloatIfPresent(matBody, "_GPZ_AOEnable", 0f);
                 SetFloatIfPresent(matBody, "_GPZ_CSEnable", 0f);
-                SetFloatIfPresent(matBody, "_BumpScale", 0.40f);
+                SetFloatIfPresent(matBody, "_UseBumpMap", 1f);
+                if (matBody.HasProperty("_BumpMap"))
+                {
+                    matBody.SetTexture("_BumpMap", libreNormal);
+                    matBody.SetTextureScale("_BumpMap", new Vector2(22f, 22f));
+                    matBody.SetTextureOffset("_BumpMap", Vector2.zero);
+                }
+                SetFloatIfPresent(matBody, "_BumpScale", 0.65f);
                 SetFloatIfPresent(matBody, "_UseGlitter", 0f);
+                SetFloatIfPresent(matBody, "_LightMaxLimit", 1.0f);
                 if (matBody.HasProperty("_MainTexHSVG"))
                     matBody.SetVector("_MainTexHSVG", new Vector4(0.008f, 0.56f, 1.01f, 1.00f));
                 SetColorIfPresent(matBody, "_Color", new Color(0.965f, 0.992f, 1.000f, 1f));
+
+                // Realistic micro-normal specular + indoor Reflection Probe response + VR anti-shimmer (GSAA)
+                SetFloatIfPresent(matBody, "_UseReflection", 1f);
+                SetFloatIfPresent(matBody, "_ApplySpecular", 1f);
+                SetFloatIfPresent(matBody, "_ApplySpecularFA", 1f);
+                SetFloatIfPresent(matBody, "_ApplyReflection", 1f);
+                SetFloatIfPresent(matBody, "_SpecularToon", 0f);
+                SetFloatIfPresent(matBody, "_Smoothness", 0.50f);
+                SetFloatIfPresent(matBody, "_GSAAStrength", 0.28f);
+                SetFloatIfPresent(matBody, "_Reflectance", 0.22f);
+                SetFloatIfPresent(matBody, "_SpecularBlur", 0.44f);
+                SetFloatIfPresent(matBody, "_SpecularBorder", 0.72f);
+                SetFloatIfPresent(matBody, "_SpecularNormalStrength", 1.0f);
+                SetFloatIfPresent(matBody, "_ReflectionNormalStrength", 1.0f);
+                SetColorIfPresent(matBody, "_ReflectionColor", new Color(0.88f, 0.85f, 0.84f, 1f));
+                SetColorIfPresent(matBody, "_ReflectionCubeColor", new Color(0.48f, 0.45f, 0.44f, 1f));
+                SetFloatIfPresent(matBody, "_ReflectionCubeOverride", 0f);
+                SetFloatIfPresent(matBody, "_ReflectionCubeEnableLighting", 1f);
+
+                // Realistic soft shading + subtle warm hemoglobin SSS band at the shadow terminator
                 SetFloatIfPresent(matBody, "_ShadowPostAO", 0f);
-                SetFloatIfPresent(matBody, "_ShadowStrength", 0.68f);
-                SetColorIfPresent(matBody, "_ShadowColor", new Color(0.925f, 0.905f, 0.905f, 1f));
-                SetColorIfPresent(matBody, "_Shadow2ndColor", new Color(0.80f, 0.77f, 0.775f, 0.38f));
+                SetFloatIfPresent(matBody, "_ShadowStrength", 0.72f);
+                SetFloatIfPresent(matBody, "_ShadowBorder", 0.30f);
+                SetFloatIfPresent(matBody, "_ShadowBlur", 0.68f);
+                SetFloatIfPresent(matBody, "_ShadowBorderRange", 0.08f);
+                SetColorIfPresent(matBody, "_ShadowBorderColor", new Color(0.98f, 0.76f, 0.72f, 1f));
+                SetFloatIfPresent(matBody, "_ShadowNormalStrength", 1.0f);
+                SetColorIfPresent(matBody, "_ShadowColor", new Color(0.905f, 0.875f, 0.880f, 1f));
+                SetColorIfPresent(matBody, "_Shadow2ndColor", new Color(0.76f, 0.725f, 0.735f, 0.42f));
                 SetColorIfPresent(matBody, "_RimShadeColor", new Color(0.74f, 0.71f, 0.72f, 1f));
                 SetColorIfPresent(matBody, "_RimColor", new Color(0.88f, 0.86f, 0.87f, 1f));
-                SetColorIfPresent(matBody, "_MatCapColor", new Color(0.95f, 0.99f, 1.00f, 0.22f));
-                SetColorIfPresent(matBody, "_MatCap2ndColor", new Color(1.00f, 1.00f, 1.00f, 0.44f));
-                // Attenuate Screen MatCap2nd by scene lighting so Milltina_Body never self-glows in dark scenes (Brightness 1..2)
+                // Restrain Screen MatCap2nd so real PBR Specular + Reflection Probe carry the micro-normal highlights cleanly
+                SetColorIfPresent(matBody, "_MatCapColor", new Color(0.95f, 0.99f, 1.00f, 0.18f));
+                SetColorIfPresent(matBody, "_MatCap2ndColor", new Color(1.00f, 1.00f, 1.00f, 0.24f));
                 SetFloatIfPresent(matBody, "_MatCap2ndEnableLighting", 1.0f);
-                SetFloatIfPresent(matBody, "_MatCap2ndShadowMask", 0.55f);
+                SetFloatIfPresent(matBody, "_MatCap2ndShadowMask", 0.60f);
                 ApplySsrtSettings(matBody, rtPosX, rtNegX, rtPosZ, rtNegZ, rtNegY,
-                    aoTint: new Color(0.56f, 0.50f, 0.51f, 1f),
+                    aoTint: new Color(0.54f, 0.48f, 0.49f, 1f),
                     aoStrength: 0.80f, aoRadius: 0.009f, bounceStrength: 0.42f,
                     aoMask: null, bounceMask: null, enableAo: true);
                 SyncSsrtStandardKeywords(matBody);
                 EditorUtility.SetDirty(matBody);
 
-                // 2. Milltina_Face: lilSSRT/RTAO/lilToon (no outline) + libre_skinmaterial face
-                // Match Body's matte finish (Body diffuses specular via 50x50 normal.png; Face has smooth normals so reduce GGX specular & soften Screen MatCap2nd)
-                // while keeping _MainTexHSVG=(0,1,1,1) untouched for Tab 2 Eye Color and _Color=white for pure white sclera!
+                // 2. Milltina_Face: lilSSRT/RTAO/lilToon + skin-masked subtle micro-normal (_Bump2ndMap 7x7 @ 0.24 masked by Milltina_Face_Matcap_Mask)
+                //    so cheeks/forehead/neck match Body's skin grain smoothly while eyes/sclera/brows/lips remain 100% smooth and crisp.
                 Texture prevFaceTex = matFace.GetTexture("_MainTex");
                 Texture prevEyeMask = matFace.HasProperty("_MainColorAdjustMask") ? matFace.GetTexture("_MainColorAdjustMask") : null;
                 if (prevEyeMask == null) prevEyeMask = eyeColorMask;
@@ -648,16 +693,46 @@ namespace VRGame.Editor.PipelineTools
                 SetFloatIfPresent(matFace, "_Main2ndEnableLighting", 1f);
                 SetColorIfPresent(matFace, "_Color2nd", new Color(0.962f, 0.958f, 1.000f, 0.46f));
 
-                // Matte skin specular attenuation (eliminates glossy/dewy highlight on smooth Face normals to match matte Body skin)
-                SetFloatIfPresent(matFace, "_Smoothness", 0.055f);
-                SetFloatIfPresent(matFace, "_Reflectance", 0.06f);
-                SetFloatIfPresent(matFace, "_SpecularBlur", 0.75f);
-                SetColorIfPresent(matFace, "_ReflectionColor", new Color(0.45f, 0.43f, 0.43f, 1f));
+                // Skin-masked Face micro-normal via _Bump2ndMap (Face UV covers ~1/3 body span -> 7x7 matches Body's 22x22 grain scale!)
+                SetFloatIfPresent(matFace, "_UseBumpMap", 0f);
+                SetFloatIfPresent(matFace, "_UseBump2ndMap", 1f);
+                if (matFace.HasProperty("_Bump2ndMap"))
+                {
+                    matFace.SetTexture("_Bump2ndMap", libreNormal);
+                    matFace.SetTextureScale("_Bump2ndMap", new Vector2(7f, 7f));
+                    matFace.SetTextureOffset("_Bump2ndMap", Vector2.zero);
+                }
+                SetFloatIfPresent(matFace, "_Bump2ndScale", 0.24f);
+                if (matFace.HasProperty("_Bump2ndScaleMask"))
+                    matFace.SetTexture("_Bump2ndScaleMask", faceMatcapMask);
+
+                // Balanced porcelain satin specular + gentle Reflection Probe bounce (matches Body without looking oily)
+                SetFloatIfPresent(matFace, "_UseReflection", 1f);
+                SetFloatIfPresent(matFace, "_ApplySpecular", 1f);
+                SetFloatIfPresent(matFace, "_ApplySpecularFA", 1f);
+                SetFloatIfPresent(matFace, "_ApplyReflection", 1f);
+                SetFloatIfPresent(matFace, "_SpecularToon", 0f);
+                SetFloatIfPresent(matFace, "_Smoothness", 0.28f);
+                SetFloatIfPresent(matFace, "_GSAAStrength", 0.32f);
+                SetFloatIfPresent(matFace, "_Reflectance", 0.14f);
+                SetFloatIfPresent(matFace, "_SpecularBlur", 0.58f);
+                SetFloatIfPresent(matFace, "_SpecularBorder", 0.75f);
+                SetFloatIfPresent(matFace, "_SpecularNormalStrength", 1.0f);
+                SetFloatIfPresent(matFace, "_ReflectionNormalStrength", 1.0f);
+                SetColorIfPresent(matFace, "_ReflectionColor", new Color(0.70f, 0.68f, 0.68f, 1f));
+                SetColorIfPresent(matFace, "_ReflectionCubeColor", new Color(0.30f, 0.29f, 0.29f, 1f));
+                SetFloatIfPresent(matFace, "_ReflectionCubeOverride", 0f);
+                SetFloatIfPresent(matFace, "_ReflectionCubeEnableLighting", 1f);
 
                 SetFloatIfPresent(matFace, "_ShadowPostAO", 0f);
-                SetFloatIfPresent(matFace, "_ShadowStrength", 0.68f);
-                SetColorIfPresent(matFace, "_ShadowColor", new Color(0.925f, 0.905f, 0.905f, 1f));
-                SetColorIfPresent(matFace, "_Shadow2ndColor", new Color(0.80f, 0.77f, 0.775f, 0.38f));
+                SetFloatIfPresent(matFace, "_ShadowStrength", 0.72f);
+                SetFloatIfPresent(matFace, "_ShadowBorder", 0.30f);
+                SetFloatIfPresent(matFace, "_ShadowBlur", 0.68f);
+                SetFloatIfPresent(matFace, "_ShadowBorderRange", 0.06f);
+                SetColorIfPresent(matFace, "_ShadowBorderColor", new Color(0.98f, 0.78f, 0.74f, 1f));
+                SetFloatIfPresent(matFace, "_ShadowNormalStrength", 1.0f);
+                SetColorIfPresent(matFace, "_ShadowColor", new Color(0.905f, 0.875f, 0.880f, 1f));
+                SetColorIfPresent(matFace, "_Shadow2ndColor", new Color(0.76f, 0.725f, 0.735f, 0.42f));
                 SetColorIfPresent(matFace, "_RimShadeColor", new Color(0.74f, 0.71f, 0.72f, 1f));
                 SetFloatIfPresent(matFace, "_RimShadeBorder", 0.56f);
                 SetFloatIfPresent(matFace, "_RimShadeFresnelPower", 1.45f);
@@ -666,7 +741,7 @@ namespace VRGame.Editor.PipelineTools
                 SetFloatIfPresent(matFace, "_UseMatCap", 1f);
                 if (matFace.HasProperty("_MatCapTex")) matFace.SetTexture("_MatCapTex", libreMatCap1);
                 if (matFace.HasProperty("_MatCapBlendMask")) matFace.SetTexture("_MatCapBlendMask", faceMatcapMask);
-                SetColorIfPresent(matFace, "_MatCapColor", new Color(0.95f, 0.99f, 1.00f, 0.22f));
+                SetColorIfPresent(matFace, "_MatCapColor", new Color(0.95f, 0.99f, 1.00f, 0.18f));
                 SetFloatIfPresent(matFace, "_MatCapBlend", 1f);
                 SetFloatIfPresent(matFace, "_MatCapBlendMode", 3f); // Multiply
                 SetFloatIfPresent(matFace, "_MatCapLod", 8.43f);
@@ -679,7 +754,7 @@ namespace VRGame.Editor.PipelineTools
                 SetFloatIfPresent(matFace, "_UseMatCap2nd", 1f);
                 if (matFace.HasProperty("_MatCap2ndTex")) matFace.SetTexture("_MatCap2ndTex", libreMatCap2);
                 if (matFace.HasProperty("_MatCap2ndBlendMask")) matFace.SetTexture("_MatCap2ndBlendMask", faceMatcapMask);
-                SetColorIfPresent(matFace, "_MatCap2ndColor", new Color(1.00f, 1.00f, 1.00f, 0.08f));
+                SetColorIfPresent(matFace, "_MatCap2ndColor", new Color(1.00f, 1.00f, 1.00f, 0.06f));
                 SetFloatIfPresent(matFace, "_MatCap2ndBlend", 1f);
                 SetFloatIfPresent(matFace, "_MatCap2ndBlendMode", 2f); // Screen
                 SetFloatIfPresent(matFace, "_MatCap2ndLod", 7.8f);
@@ -692,7 +767,7 @@ namespace VRGame.Editor.PipelineTools
                 SetFloatIfPresent(matFace, "_MatCap2ndApplyTransparency", 1f);
 
                 ApplySsrtSettings(matFace, rtPosX, rtNegX, rtPosZ, rtNegZ, rtNegY,
-                    aoTint: new Color(0.56f, 0.50f, 0.51f, 1f),
+                    aoTint: new Color(0.54f, 0.48f, 0.49f, 1f),
                     aoStrength: 0.80f, aoRadius: 0.008f, bounceStrength: 0.42f,
                     aoMask: faceAoMask, bounceMask: faceLightingMask, enableAo: true);
                 SyncSsrtStandardKeywords(matFace);
@@ -872,9 +947,20 @@ namespace VRGame.Editor.PipelineTools
                 errors.Add("Failed to wire LilSSRTBounceRig in " + ScenePath);
                 return;
             }
+            var mapStage = UnityEngine.Object.FindFirstObjectByType<PlayableMapStageController>(FindObjectsInactive.Include);
+            Camera mainCam = Camera.main;
+            if (mainCam == null)
+            {
+                var xrRig = GameObject.Find("XR_Origin_HybridRig");
+                if (xrRig != null) mainCam = xrRig.GetComponentInChildren<Camera>(true);
+            }
+            EnsureRealisticSceneEnvironmentInActiveScene(
+                mapStage != null ? mapStage.MapTransform : null,
+                mainCam,
+                captureCubemapIfMissing: true);
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene);
-            notes.Add("Wired LilSSRTBounceRig for " + milltina.name);
+            notes.Add("Wired LilSSRTBounceRig + Realistic Lighting/ReflectionProbe/Volume for " + milltina.name);
         }
 
         private static void EnsureSolidWhiteTextureAsset()
@@ -894,12 +980,30 @@ namespace VRGame.Editor.PipelineTools
 
         private static void ConfigureTextureImporters()
         {
-            ConfigureImporter(LibreNormalPath, TextureImporterType.NormalMap, srgb: false, maxSize: 4096);
+            ConfigureSkinMicroNormalImporter(LibreNormalPath);
             ConfigureImporter(CompositedBodyTexPath, TextureImporterType.Default, srgb: true, maxSize: 4096);
             ConfigureImporter(FaceAoMaskPath, TextureImporterType.Default, srgb: false, maxSize: 4096);
             ConfigureImporter(FaceLightingMaskPath, TextureImporterType.Default, srgb: false, maxSize: 4096);
             ConfigureHighQualityMilltinaTextures();
             EnsureHighQualityRenderingSettings();
+        }
+
+        private static void ConfigureSkinMicroNormalImporter(string path)
+        {
+            var importer = AssetImporter.GetAtPath(path) as TextureImporter;
+            if (importer == null) return;
+            bool dirty = false;
+            if (importer.textureType != TextureImporterType.NormalMap) { importer.textureType = TextureImporterType.NormalMap; dirty = true; }
+            if (importer.npotScale != TextureImporterNPOTScale.ToLarger) { importer.npotScale = TextureImporterNPOTScale.ToLarger; dirty = true; }
+            if (importer.maxTextureSize < 4096) { importer.maxTextureSize = 4096; dirty = true; }
+            if (importer.textureCompression != TextureImporterCompression.CompressedHQ) { importer.textureCompression = TextureImporterCompression.CompressedHQ; dirty = true; }
+            if (importer.crunchedCompression) { importer.crunchedCompression = false; dirty = true; }
+            if (!importer.mipmapEnabled) { importer.mipmapEnabled = true; dirty = true; }
+            if (importer.mipmapFilter != TextureImporterMipFilter.KaiserFilter) { importer.mipmapFilter = TextureImporterMipFilter.KaiserFilter; dirty = true; }
+            if (Mathf.Abs(importer.mipMapBias - (-0.35f)) > 1e-3f) { importer.mipMapBias = -0.35f; dirty = true; }
+            if (importer.filterMode != FilterMode.Trilinear) { importer.filterMode = FilterMode.Trilinear; dirty = true; }
+            if (importer.anisoLevel < 16) { importer.anisoLevel = 16; dirty = true; }
+            if (dirty) importer.SaveAndReimport();
         }
 
         private static void ConfigureHighQualityMilltinaTextures()
@@ -928,23 +1032,19 @@ namespace VRGame.Editor.PipelineTools
 
         private static void EnsureHighQualityRenderingSettings()
         {
-            var qualityUrp = AssetDatabase.LoadAssetAtPath<UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset>(
+            var qualityUrp = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(
                 "Assets/Settings/Project Configuration/Quality URP Config.asset");
             if (qualityUrp != null)
             {
-                qualityUrp.msaaSampleCount = 8;
-                qualityUrp.renderScale = 1.0f;
-                EditorUtility.SetDirty(qualityUrp);
-                UnityEngine.Rendering.GraphicsSettings.defaultRenderPipeline = qualityUrp;
+                ConfigureUrpAssetForRealisticLighting(qualityUrp, msaa: 8);
+                GraphicsSettings.defaultRenderPipeline = qualityUrp;
             }
 
-            var perfUrp = AssetDatabase.LoadAssetAtPath<UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset>(
+            var perfUrp = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(
                 "Assets/Settings/Project Configuration/Performance URP Config.asset");
             if (perfUrp != null)
             {
-                perfUrp.msaaSampleCount = 4;
-                perfUrp.renderScale = 1.0f;
-                EditorUtility.SetDirty(perfUrp);
+                ConfigureUrpAssetForRealisticLighting(perfUrp, msaa: 4);
             }
 
             string[] names = QualitySettings.names;
@@ -956,6 +1056,21 @@ namespace VRGame.Editor.PipelineTools
                     break;
                 }
             }
+        }
+
+        private static void ConfigureUrpAssetForRealisticLighting(UniversalRenderPipelineAsset urp, int msaa)
+        {
+            urp.msaaSampleCount = msaa;
+            urp.renderScale = 1.0f;
+            urp.supportsHDR = true;
+            urp.colorGradingMode = ColorGradingMode.HighDynamicRange;
+            var so = new SerializedObject(urp);
+            var blendProp = so.FindProperty("m_ReflectionProbeBlending");
+            if (blendProp != null) blendProp.boolValue = true;
+            var boxProp = so.FindProperty("m_ReflectionProbeBoxProjection");
+            if (boxProp != null) boxProp.boolValue = true;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(urp);
         }
 
         private static void ConfigureImporter(string path, TextureImporterType type, bool srgb, int maxSize)
@@ -1147,6 +1262,15 @@ namespace VRGame.Editor.PipelineTools
                     errors.Add("Milltina_Body lost _GPZ_Mask");
                 if (matBody.GetTexture("_BumpMap") == null || matBody.GetTexture("_MatCapTex") == null || matBody.GetTexture("_ShadowBorderMask") == null)
                     errors.Add("Milltina_Body missing LibreSkin texture (_BumpMap/_MatCapTex/_ShadowBorderMask)");
+                Vector2 bodyBumpScaleVec = matBody.GetTextureScale("_BumpMap");
+                if (Mathf.Abs(bodyBumpScaleVec.x - 22f) > 0.5f || Mathf.Abs(bodyBumpScaleVec.y - 22f) > 0.5f)
+                    errors.Add($"Milltina_Body _BumpMap tiling expected (22,22), got ({bodyBumpScaleVec.x:F1},{bodyBumpScaleVec.y:F1})");
+                if (matBody.GetFloat("_BumpScale") < 0.55f)
+                    errors.Add($"Milltina_Body _BumpScale too low: {matBody.GetFloat("_BumpScale"):F2}");
+                if (matBody.GetFloat("_ApplyReflection") < 0.5f)
+                    errors.Add("Milltina_Body _ApplyReflection is not enabled");
+                if (matBody.GetFloat("_Smoothness") < 0.40f)
+                    errors.Add($"Milltina_Body _Smoothness too low: {matBody.GetFloat("_Smoothness"):F2}");
             }
 
             if (matFace != null)
@@ -1165,6 +1289,10 @@ namespace VRGame.Editor.PipelineTools
                     errors.Add("Milltina_Face missing _LilSSRTAOMask (Milltina_FaceAOMask) or LILSSRT_AO_MASK keyword");
                 if (!matFace.HasProperty("_FakeBounceMask") || matFace.GetTexture("_FakeBounceMask") == null)
                     errors.Add("Milltina_Face missing _FakeBounceMask (Milltina_FaceLightingMask)");
+                if (matFace.GetFloat("_UseBump2ndMap") < 0.5f || matFace.GetTexture("_Bump2ndMap") == null || matFace.GetTexture("_Bump2ndScaleMask") == null)
+                    errors.Add("Milltina_Face missing skin-masked _Bump2ndMap micro-normal");
+                if (matFace.GetFloat("_ApplyReflection") < 0.5f)
+                    errors.Add("Milltina_Face _ApplyReflection is not enabled");
             }
 
             var scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
@@ -1183,6 +1311,7 @@ namespace VRGame.Editor.PipelineTools
                     if (camCount != 5) errors.Add("LilSSRTBounceCameraRig valid camera count != 5: " + camCount);
                     if (rig.anchorTransform == null) errors.Add("LilSSRTBounceCameraRig anchorTransform is null");
                 }
+                VerifyRealisticEnvironmentInActiveScene(errors);
             }
             return camCount;
         }

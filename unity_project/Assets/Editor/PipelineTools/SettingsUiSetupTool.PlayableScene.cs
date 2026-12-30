@@ -129,26 +129,28 @@ namespace VRGame.Editor.PipelineTools
 
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.55f, 0.53f, 0.50f, 1f);
-            RenderSettings.ambientEquatorColor = new Color(0.38f, 0.36f, 0.34f, 1f);
-            RenderSettings.ambientGroundColor = new Color(0.20f, 0.19f, 0.18f, 1f);
+            RenderSettings.ambientSkyColor = new Color(0.48f, 0.46f, 0.44f, 1f);
+            RenderSettings.ambientEquatorColor = new Color(0.31f, 0.29f, 0.28f, 1f);
+            RenderSettings.ambientGroundColor = new Color(0.15f, 0.14f, 0.13f, 1f);
+            RenderSettings.reflectionIntensity = 1.0f;
 
-            // 1. Studio Key & Fill Lights
+            // 1. Studio Key & Fill Lights (Realistic oblique window lighting baseline — matches Tab 3 Brightness Lv 4)
             var keyGo = new GameObject("StudioKeyLight");
             Light keyLight = keyGo.AddComponent<Light>();
             keyLight.type = LightType.Directional;
-            keyLight.color = new Color(1.00f, 0.96f, 0.92f, 1f);
-            keyLight.intensity = 1.25f;
+            keyLight.color = new Color(1.00f, 0.96f, 0.91f, 1f);
+            keyLight.intensity = 1.38f;
             keyLight.shadows = LightShadows.Soft;
-            keyGo.transform.rotation = Quaternion.Euler(38f, 150f, 0f);
+            keyLight.shadowStrength = 0.86f;
+            keyGo.transform.rotation = Quaternion.Euler(34f, 132f, 0f);
 
             var fillGo = new GameObject("StudioFillLight");
             Light fillLight = fillGo.AddComponent<Light>();
             fillLight.type = LightType.Directional;
-            fillLight.color = new Color(0.84f, 0.89f, 0.98f, 1f);
-            fillLight.intensity = 0.45f;
+            fillLight.color = new Color(0.76f, 0.84f, 0.98f, 1f);
+            fillLight.intensity = 0.26f;
             fillLight.shadows = LightShadows.None;
-            fillGo.transform.rotation = Quaternion.Euler(22f, -45f, 0f);
+            fillGo.transform.rotation = Quaternion.Euler(20f, -52f, 0f);
 
             // 2. Neutral Studio Floor Plane (y = 0)
             GameObject floorGo = GameObject.CreatePrimitive(PrimitiveType.Plane);
@@ -261,13 +263,14 @@ namespace VRGame.Editor.PipelineTools
             }
             // Tight near clip plane prevents close-up VR/PC partner POV from slicing nearby hair/face meshes
             mainCam.nearClipPlane = 0.02f;
-            // Pure direct-to-backbuffer 8x Hardware MSAA at 1.0x native pixel scale (no intermediate post-process blit or fractional rescale)
+            // Hardware 8x MSAA + HDR Neutral Tonemapping + VR-safe subtle Bloom via RealisticGlobalVolume
             mainCam.allowMSAA = true;
+            mainCam.allowHDR = true;
             var urpCamData = mainCam.GetComponent<UniversalAdditionalCameraData>();
             if (urpCamData == null)
                 urpCamData = mainCam.gameObject.AddComponent<UniversalAdditionalCameraData>();
             urpCamData.antialiasing = AntialiasingMode.None;
-            urpCamData.renderPostProcessing = false;
+            urpCamData.renderPostProcessing = true;
 
             // Ensure non-VR Desktop PC camera control on Main Camera (auto-dormant when XR is active)
             var orbitRig = mainCam.GetComponent<DesktopOrbitCameraRig>();
@@ -339,6 +342,11 @@ namespace VRGame.Editor.PipelineTools
 
             // 8b. Modern Bedroom 3D Map Stage (per-scene auto Bed/Floor switching; headboard at +Z partner side, room & window at -Z behind Milltina)
             EnsureAndWireModernBedroomMap(floorGo, menuCtrl);
+            var mapStageForEnv = UnityEngine.Object.FindFirstObjectByType<PlayableMapStageController>(FindObjectsInactive.Include);
+            MilltinaSkinAndLightingSetupTool.EnsureRealisticSceneEnvironmentInActiveScene(
+                mapStageForEnv != null ? mapStageForEnv.MapTransform : null,
+                mainCam,
+                captureCubemapIfMissing: false);
 
             // 8c. Wire Tab 3 AdvancedSettingsController direct scene environment links (Lights, Map Stage, Bounce Rig, Main Camera)
             var advSettings = menuCtrl.GetComponent<AdvancedSettingsController>();
@@ -404,14 +412,14 @@ namespace VRGame.Editor.PipelineTools
             if (bakedTex == null || skyTex == null || addedWallsTex == null || mattressTex == null)
                 throw new FileNotFoundException($"Missing Modern Bedroom textures: baked={bakedTex != null}, sky={skyTex != null}, addedWalls={addedWallsTex != null}, mattress={mattressTex != null}");
 
-            // 3. Ensure 6 external URP Unlit materials matching the GLB's baked EMISSION shaders + added walls/door + bare mattress
+            // 3. Ensure 6 external materials: shadow-receiving realistic shader for Room/AddedWalls/Mattress, URP Unlit for Sky/Light/Rien
             EnsureAssetFolder(DefaultModernBedroomMaterialsFolder);
-            Material roomMat = EnsureUrpUnlitMapMaterial($"{DefaultModernBedroomMaterialsFolder}/ModernBedroom_Room.mat", bakedTex, Color.white);
-            Material skyMat = EnsureUrpUnlitMapMaterial($"{DefaultModernBedroomMaterialsFolder}/ModernBedroom_Sky.mat", skyTex, Color.white);
-            Material lightMat = EnsureUrpUnlitMapMaterial($"{DefaultModernBedroomMaterialsFolder}/ModernBedroom_Light.mat", null, new Color(0.98f, 0.95f, 0.88f, 1f));
+            Material roomMat = EnsureBakedRoomShadowReceiverMaterial($"{DefaultModernBedroomMaterialsFolder}/ModernBedroom_Room.mat", bakedTex, Color.white, 0.50f, 0.18f, 0.05f, 0.28f);
+            Material skyMat = EnsureUrpUnlitMapMaterial($"{DefaultModernBedroomMaterialsFolder}/ModernBedroom_Sky.mat", skyTex, new Color(1.06f, 1.04f, 1.02f, 1f));
+            Material lightMat = EnsureUrpUnlitMapMaterial($"{DefaultModernBedroomMaterialsFolder}/ModernBedroom_Light.mat", null, new Color(1.22f, 1.15f, 1.00f, 1f));
             Material rienMat = EnsureUrpUnlitMapMaterial($"{DefaultModernBedroomMaterialsFolder}/ModernBedroom_Rien.mat", null, new Color(0.03f, 0.03f, 0.04f, 1f));
-            Material addedWallsMat = EnsureUrpUnlitMapMaterial($"{DefaultModernBedroomMaterialsFolder}/ModernBedroom_AddedWalls.mat", addedWallsTex, Color.white);
-            Material mattressMat = EnsureUrpUnlitMapMaterial($"{DefaultModernBedroomMaterialsFolder}/ModernBedroom_Mattress.mat", mattressTex, Color.white);
+            Material addedWallsMat = EnsureBakedRoomShadowReceiverMaterial($"{DefaultModernBedroomMaterialsFolder}/ModernBedroom_AddedWalls.mat", addedWallsTex, Color.white, 0.45f, 0.16f, 0.03f, 0.18f);
+            Material mattressMat = EnsureBakedRoomShadowReceiverMaterial($"{DefaultModernBedroomMaterialsFolder}/ModernBedroom_Mattress.mat", mattressTex, Color.white, 0.55f, 0.20f, 0.015f, 0.08f);
 
             GameObject mapFbxPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(DefaultModernBedroomFbxPath);
             if (mapFbxPrefab == null)
@@ -453,14 +461,17 @@ namespace VRGame.Editor.PipelineTools
                 else if (rn.IndexOf("added_walls", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
                     mr.sharedMaterial = addedWallsMat;
+                    mr.receiveShadows = true;
                 }
                 else if (rn.IndexOf("mattress", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
                     mr.sharedMaterial = mattressMat;
+                    mr.receiveShadows = true;
                 }
                 else
                 {
                     mr.sharedMaterial = roomMat;
+                    mr.receiveShadows = true;
                     roomMr = mr;
                 }
             }
@@ -543,6 +554,39 @@ namespace VRGame.Editor.PipelineTools
             if (mat.HasProperty("_Color")) mat.SetColor("_Color", baseColor);
             if (mat.HasProperty("_Surface")) mat.SetFloat("_Surface", 0f); // Opaque
             if (mat.HasProperty("_Cull")) mat.SetFloat("_Cull", 2f);       // Backface cull
+            EditorUtility.SetDirty(mat);
+            AssetDatabase.SaveAssets();
+            return AssetDatabase.LoadAssetAtPath<Material>(matPath);
+        }
+
+        private static Material EnsureBakedRoomShadowReceiverMaterial(
+            string matPath, Texture2D baseMap, Color baseColor,
+            float shadowStrength, float directLightMix, float envReflStrength, float smoothness)
+        {
+            Shader shadowReceiver = Shader.Find("VRGame/URP/BakedRoomShadowReceiver");
+            if (shadowReceiver == null)
+                return EnsureUrpUnlitMapMaterial(matPath, baseMap, baseColor);
+
+            Material mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+            if (mat == null)
+            {
+                mat = new Material(shadowReceiver);
+                AssetDatabase.CreateAsset(mat, matPath);
+            }
+            else if (mat.shader != shadowReceiver)
+            {
+                mat.shader = shadowReceiver;
+            }
+
+            if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", baseMap);
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", baseColor);
+            if (mat.HasProperty("_Color")) mat.SetColor("_Color", baseColor);
+            if (mat.HasProperty("_ShadowStrength")) mat.SetFloat("_ShadowStrength", shadowStrength);
+            if (mat.HasProperty("_ShadowTint")) mat.SetColor("_ShadowTint", new Color(0.56f, 0.55f, 0.62f, 1f));
+            if (mat.HasProperty("_DirectLightMix")) mat.SetFloat("_DirectLightMix", directLightMix);
+            if (mat.HasProperty("_EnvReflectionStrength")) mat.SetFloat("_EnvReflectionStrength", envReflStrength);
+            if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", smoothness);
+            if (mat.HasProperty("_Cull")) mat.SetFloat("_Cull", 2f);
             EditorUtility.SetDirty(mat);
             AssetDatabase.SaveAssets();
             return AssetDatabase.LoadAssetAtPath<Material>(matPath);
