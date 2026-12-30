@@ -733,13 +733,14 @@ namespace VRGame.Editor.PipelineTools
 
                 subHud.StepSubtitleSync(vrActiveOverride: true);
                 if (!subHud.IsVisible || !subHud.HasVrOverlayAlwaysOnTop)
-                    errors.Add($"VR Subtitle HUD overlay check failed: visible={subHud.IsVisible} overlay={subHud.HasVrOverlayAlwaysOnTop} qG={subHud.VrGraphicRenderQueue} qT={subHud.VrTmpRenderQueue}");
+                    errors.Add($"VR Subtitle HUD overlay check failed: visible={subHud.IsVisible} overlay={subHud.HasVrOverlayAlwaysOnTop} qT={subHud.VrTmpRenderQueue} hasWin={subHud.HasWindowBackground}");
+                if (subHud.HasWindowBackground)
+                    errors.Add("VoiceSubtitleHud must be text-only (no background window/border Image)");
                 if (subHud.ActiveSortingOrder >= 5000)
                     errors.Add($"VoiceSubtitleHud sortingOrder ({subHud.ActiveSortingOrder}) must be < SettingsMenuUI (5000)");
-                if (subHud.VrGraphicRenderQueue != VoiceSubtitleHud.VrOverlayGraphicRenderQueue ||
-                    subHud.VrTmpRenderQueue != VoiceSubtitleHud.VrOverlayTmpRenderQueue ||
+                if (subHud.VrTmpRenderQueue != VoiceSubtitleHud.VrOverlayTmpRenderQueue ||
                     subHud.VrTmpRenderQueue >= SettingsMenuInputAndPlacement.VrOverlayRenderQueue)
-                    errors.Add($"VoiceSubtitleHud VR renderQueue ({subHud.VrGraphicRenderQueue}/{subHud.VrTmpRenderQueue}) must sit between 3D objects (<=3002) and Menu/Controller UI (>=4000)");
+                    errors.Add($"VoiceSubtitleHud VR renderQueue ({subHud.VrTmpRenderQueue}) must sit between 3D objects (<=3002) and Menu/Controller UI (>=4000)");
                 if (subHud.PcBoxAnchorMin.y > 0.01f)
                     errors.Add($"PC VoiceSubtitleHud expected bottom-anchored (anchorMin.y=0), got {subHud.PcBoxAnchorMin.y:F2}");
                 if (subHud.VrLocalY > -0.28f)
