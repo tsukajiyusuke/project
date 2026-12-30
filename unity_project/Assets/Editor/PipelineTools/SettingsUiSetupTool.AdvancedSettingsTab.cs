@@ -73,7 +73,7 @@ namespace VRGame.Editor.PipelineTools
             contentRt.anchorMin = new Vector2(0f, 1f);
             contentRt.anchorMax = new Vector2(1f, 1f);
             contentRt.pivot = new Vector2(0.5f, 1f);
-            contentRt.sizeDelta = new Vector2(0f, 1018f);
+            contentRt.sizeDelta = new Vector2(0f, 1142f);
             contentRt.anchoredPosition = Vector2.zero;
 
             // Slim right-side vertical scrollbar matching mockup
@@ -428,7 +428,26 @@ namespace VRGame.Editor.PipelineTools
             Slider delaySlider = CreateAdvDelaySlider(devSecRt, fontMedium, sprites);
 
             // =========================================================================
-            // 7) 設定をリセット BUTTON (y = -970 .. -1012, centered at bottom of scroll content)
+            // 6b) 言語・字幕 SECTION (y = -968 .. -1076, height = 108 px — Language Dropdown + Subtitle Toggle)
+            // =========================================================================
+            BuildLanguageAndSubtitleSectionAndModal(
+                contentGo.transform,
+                page.transform,
+                fontBold,
+                fontMedium,
+                sprites,
+                out RectTransform langSecRt,
+                out Button langDropBtn,
+                out TMP_Text langDropValTxt,
+                out AdvancedSettingsController.SwitchBoxRefs subSwitchRefs,
+                out GameObject langModalGo,
+                out Button langModalBackdropBtn,
+                out Button langModalCloseBtn,
+                out Transform langOptionsContentTr,
+                out GameObject langOptionTemplateGo);
+
+            // =========================================================================
+            // 7) 設定をリセット BUTTON (y = -1088 .. -1130, centered at bottom of scroll content)
             // =========================================================================
             GameObject resetBtnGo = CreateRect("ResetSettingsButton", contentGo.transform);
             RectTransform resetBtnRt = resetBtnGo.GetComponent<RectTransform>();
@@ -436,7 +455,7 @@ namespace VRGame.Editor.PipelineTools
             resetBtnRt.anchorMax = new Vector2(0.5f, 1f);
             resetBtnRt.pivot = new Vector2(0.5f, 1f);
             resetBtnRt.sizeDelta = new Vector2(440f, 42f);
-            resetBtnRt.anchoredPosition = new Vector2(0f, -970f);
+            resetBtnRt.anchoredPosition = new Vector2(0f, -1088f);
 
             Image resetBg = resetBtnGo.AddComponent<Image>();
             resetBg.sprite = sprites.buttonFill;
@@ -582,7 +601,376 @@ namespace VRGame.Editor.PipelineTools
                 voiceIntSec: voiceIntSecRt,
                 voiceIntSld: voiceIntSlider);
 
+            advCtrl.EditorBindLanguageAndSubtitleReferences(
+                langSecRt,
+                langDropBtn,
+                langDropValTxt,
+                subSwitchRefs,
+                langModalGo,
+                langModalBackdropBtn,
+                langModalCloseBtn,
+                langOptionsContentTr,
+                langOptionTemplateGo);
+
             return page;
+        }
+
+        /// <summary>
+        /// Idempotently injects or updates the Language Dropdown + Voice Subtitle Toggle section and modal
+        /// directly onto an existing SettingsMenuUI.prefab without rebuilding unrelated tabs.
+        /// </summary>
+        public static bool EnsureLanguageAndSubtitleUiOnSettingsMenuPrefab(GameObject menuRoot)
+        {
+            if (menuRoot == null) return false;
+            var advCtrl = menuRoot.GetComponent<AdvancedSettingsController>();
+            if (advCtrl == null || advCtrl.ScrollContentRect == null) return false;
+
+            Transform pageTf = advCtrl.ScrollContentRect.parent != null && advCtrl.ScrollContentRect.parent.parent != null
+                ? advCtrl.ScrollContentRect.parent.parent.parent
+                : null;
+            if (pageTf == null) return false;
+
+            TMP_FontAsset fontBold = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>("Assets/UI/Fonts/NotoSansJP-Bold SDF.asset");
+            TMP_FontAsset fontMedium = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>("Assets/UI/Fonts/NotoSansJP-Medium SDF.asset") ?? fontBold;
+            UiSprites sprites = new UiSprites
+            {
+                panelFill = AssetDatabase.LoadAssetAtPath<Sprite>($"{DefaultSpritesFolder}/UI_PanelFill.png"),
+                panelBorder = AssetDatabase.LoadAssetAtPath<Sprite>($"{DefaultSpritesFolder}/UI_PanelBorder.png"),
+                pillFill = AssetDatabase.LoadAssetAtPath<Sprite>($"{DefaultSpritesFolder}/UI_PillFill.png"),
+                pillBorder = AssetDatabase.LoadAssetAtPath<Sprite>($"{DefaultSpritesFolder}/UI_PillBorder.png"),
+                buttonFill = AssetDatabase.LoadAssetAtPath<Sprite>($"{DefaultSpritesFolder}/UI_ButtonFill.png"),
+                buttonBorder = AssetDatabase.LoadAssetAtPath<Sprite>($"{DefaultSpritesFolder}/UI_ButtonBorder.png"),
+                circleBadge = AssetDatabase.LoadAssetAtPath<Sprite>($"{DefaultSpritesFolder}/UI_CircleBadge.png")
+            };
+
+            Transform existingSec = advCtrl.ScrollContentRect.Find("LanguageSection");
+            if (existingSec != null) UnityEngine.Object.DestroyImmediate(existingSec.gameObject);
+            Transform existingModal = pageTf.Find("LanguageDropdownModal");
+            if (existingModal != null) UnityEngine.Object.DestroyImmediate(existingModal.gameObject);
+
+            advCtrl.ScrollContentRect.sizeDelta = new Vector2(advCtrl.ScrollContentRect.sizeDelta.x, 1142f);
+            if (advCtrl.ResetButtonRect != null)
+                advCtrl.ResetButtonRect.anchoredPosition = new Vector2(0f, -1088f);
+
+            BuildLanguageAndSubtitleSectionAndModal(
+                advCtrl.ScrollContentRect,
+                pageTf,
+                fontBold,
+                fontMedium,
+                sprites,
+                out RectTransform langSecRt,
+                out Button langDropBtn,
+                out TMP_Text langDropValTxt,
+                out AdvancedSettingsController.SwitchBoxRefs subSwitchRefs,
+                out GameObject langModalGo,
+                out Button langModalBackdropBtn,
+                out Button langModalCloseBtn,
+                out Transform langOptionsContentTr,
+                out GameObject langOptionTemplateGo);
+
+            // Keep LanguageDropdownModal right above OverwriteConfirmModal (last sibling on Page_AdvancedSettings)
+            langModalGo.transform.SetAsLastSibling();
+
+            advCtrl.EditorBindLanguageAndSubtitleReferences(
+                langSecRt,
+                langDropBtn,
+                langDropValTxt,
+                subSwitchRefs,
+                langModalGo,
+                langModalBackdropBtn,
+                langModalCloseBtn,
+                langOptionsContentTr,
+                langOptionTemplateGo);
+            EditorUtility.SetDirty(advCtrl);
+            return true;
+        }
+
+        private static void BuildLanguageAndSubtitleSectionAndModal(
+            Transform scrollContentParent,
+            Transform pageParent,
+            TMP_FontAsset fontBold,
+            TMP_FontAsset fontMedium,
+            UiSprites sprites,
+            out RectTransform langSecRt,
+            out Button langDropBtn,
+            out TMP_Text langDropValTxt,
+            out AdvancedSettingsController.SwitchBoxRefs subSwitchRefs,
+            out GameObject langModalGo,
+            out Button langModalBackdropBtn,
+            out Button langModalCloseBtn,
+            out Transform langOptionsContentTr,
+            out GameObject langOptionTemplateGo)
+        {
+            langSecRt = CreateAdvSectionCard(scrollContentParent, "LanguageSection", topY: -968f, height: 108f, sprites);
+            CreateAdvSectionHeader(langSecRt, "言語・字幕", fontBold, yOffset: -10f);
+
+            // Left half: Language label + Dropdown trigger button
+            TMP_Text langLbl = CreateTmpText("LanguageLabel", langSecRt, "言語", fontMedium, 18f, TextAlignmentOptions.MidlineLeft, ColHeaderText);
+            RectTransform langLblRt = langLbl.rectTransform;
+            langLblRt.anchorMin = new Vector2(0f, 1f);
+            langLblRt.anchorMax = new Vector2(0f, 1f);
+            langLblRt.pivot = new Vector2(0f, 0.5f);
+            langLblRt.sizeDelta = new Vector2(88f, 36f);
+            langLblRt.anchoredPosition = new Vector2(18f, -72f);
+
+            GameObject dropBtnGo = CreateRect("LanguageDropdownButton", langSecRt);
+            RectTransform dropBtnRt = dropBtnGo.GetComponent<RectTransform>();
+            dropBtnRt.anchorMin = new Vector2(0f, 1f);
+            dropBtnRt.anchorMax = new Vector2(0f, 1f);
+            dropBtnRt.pivot = new Vector2(0f, 0.5f);
+            dropBtnRt.sizeDelta = new Vector2(310f, 40f);
+            dropBtnRt.anchoredPosition = new Vector2(114f, -72f);
+
+            Image dropBg = dropBtnGo.AddComponent<Image>();
+            dropBg.sprite = sprites.buttonFill;
+            dropBg.type = Image.Type.Sliced;
+            dropBg.color = ColBtnInactiveFill;
+
+            langDropBtn = dropBtnGo.AddComponent<Button>();
+            ConfigureButtonTransition(langDropBtn);
+
+            GameObject dropBdrGo = CreateRect("Border", dropBtnGo.transform);
+            StretchFull(dropBdrGo.GetComponent<RectTransform>());
+            Image dropBdr = dropBdrGo.AddComponent<Image>();
+            dropBdr.sprite = sprites.buttonBorder;
+            dropBdr.type = Image.Type.Sliced;
+            dropBdr.color = ColBtnInactiveBorder;
+            dropBdr.raycastTarget = false;
+
+            langDropValTxt = CreateTmpText("ValueLabel", dropBtnGo.transform, "日本語", fontMedium, 18f, TextAlignmentOptions.MidlineLeft, ColHeaderText);
+            RectTransform valRt = langDropValTxt.rectTransform;
+            valRt.anchorMin = Vector2.zero;
+            valRt.anchorMax = Vector2.one;
+            valRt.offsetMin = new Vector2(16f, 0f);
+            valRt.offsetMax = new Vector2(-36f, 0f);
+
+            TMP_Text chevronTxt = CreateTmpText("Chevron", dropBtnGo.transform, "▼", fontMedium, 14f, TextAlignmentOptions.Center, ColGoldText);
+            RectTransform chevRt = chevronTxt.rectTransform;
+            chevRt.anchorMin = new Vector2(1f, 0f);
+            chevRt.anchorMax = new Vector2(1f, 1f);
+            chevRt.pivot = new Vector2(1f, 0.5f);
+            chevRt.sizeDelta = new Vector2(32f, 0f);
+            chevRt.anchoredPosition = new Vector2(-6f, 0f);
+
+            // Right half: Voice Subtitle label + ON/OFF switch box
+            TMP_Text subLbl = CreateTmpText("SubtitleLabel", langSecRt, "ボイス字幕", fontMedium, 18f, TextAlignmentOptions.MidlineLeft, ColHeaderText);
+            RectTransform subLblRt = subLbl.rectTransform;
+            subLblRt.anchorMin = new Vector2(1f, 1f);
+            subLblRt.anchorMax = new Vector2(1f, 1f);
+            subLblRt.pivot = new Vector2(1f, 0.5f);
+            subLblRt.sizeDelta = new Vector2(130f, 36f);
+            subLblRt.anchoredPosition = new Vector2(-194f, -72f);
+
+            GameObject subBoxGo = CreateRect("SubtitleSwitchBox", langSecRt);
+            RectTransform subBoxRt = subBoxGo.GetComponent<RectTransform>();
+            subBoxRt.anchorMin = new Vector2(1f, 1f);
+            subBoxRt.anchorMax = new Vector2(1f, 1f);
+            subBoxRt.pivot = new Vector2(1f, 0.5f);
+            subBoxRt.sizeDelta = new Vector2(164f, 40f);
+            subBoxRt.anchoredPosition = new Vector2(-18f, -72f);
+
+            Image subBoxBg = subBoxGo.AddComponent<Image>();
+            subBoxBg.sprite = sprites.buttonFill;
+            subBoxBg.type = Image.Type.Sliced;
+            subBoxBg.color = ColBtnInactiveFill;
+
+            Button subBoxBtn = subBoxGo.AddComponent<Button>();
+            ConfigureButtonTransition(subBoxBtn);
+
+            GameObject subBoxBdrGo = CreateRect("Border", subBoxGo.transform);
+            StretchFull(subBoxBdrGo.GetComponent<RectTransform>());
+            Image subBoxBdr = subBoxBdrGo.AddComponent<Image>();
+            subBoxBdr.sprite = sprites.buttonBorder;
+            subBoxBdr.type = Image.Type.Sliced;
+            subBoxBdr.color = ColBtnInactiveBorder;
+            subBoxBdr.raycastTarget = false;
+
+            TMP_Text subStateTxt = CreateTmpText("StateLabel", subBoxGo.transform, "ON", fontMedium, 18.5f, TextAlignmentOptions.MidlineLeft, Color.white);
+            RectTransform subStRt = subStateTxt.rectTransform;
+            subStRt.anchorMin = new Vector2(0f, 0f);
+            subStRt.anchorMax = new Vector2(0f, 1f);
+            subStRt.pivot = new Vector2(0f, 0.5f);
+            subStRt.sizeDelta = new Vector2(68f, 0f);
+            subStRt.anchoredPosition = new Vector2(16f, 0f);
+
+            GameObject subTrackGo = CreateRect("SwitchTrack", subBoxGo.transform);
+            RectTransform subTrackRt = subTrackGo.GetComponent<RectTransform>();
+            subTrackRt.anchorMin = new Vector2(1f, 0.5f);
+            subTrackRt.anchorMax = new Vector2(1f, 0.5f);
+            subTrackRt.pivot = new Vector2(1f, 0.5f);
+            subTrackRt.sizeDelta = new Vector2(58f, 28f);
+            subTrackRt.anchoredPosition = new Vector2(-14f, 0f);
+            Image subTrackBg = subTrackGo.AddComponent<Image>();
+            subTrackBg.sprite = sprites.pillFill;
+            subTrackBg.type = Image.Type.Sliced;
+            subTrackBg.color = new Color(0.87f, 0.73f, 0.38f, 0.98f);
+            subTrackBg.raycastTarget = false;
+
+            GameObject subTrackBdrGo = CreateRect("Border", subTrackGo.transform);
+            StretchFull(subTrackBdrGo.GetComponent<RectTransform>());
+            Image subTrackBdr = subTrackBdrGo.AddComponent<Image>();
+            subTrackBdr.sprite = sprites.pillBorder;
+            subTrackBdr.type = Image.Type.Sliced;
+            subTrackBdr.color = new Color(0.96f, 0.86f, 0.55f, 0.98f);
+            subTrackBdr.raycastTarget = false;
+
+            GameObject subKnobGo = CreateRect("Knob", subTrackGo.transform);
+            RectTransform subKnobRt = subKnobGo.GetComponent<RectTransform>();
+            subKnobRt.anchorMin = new Vector2(0.5f, 0.5f);
+            subKnobRt.anchorMax = new Vector2(0.5f, 0.5f);
+            subKnobRt.pivot = new Vector2(0.5f, 0.5f);
+            subKnobRt.sizeDelta = new Vector2(20f, 20f);
+            subKnobRt.anchoredPosition = new Vector2(15f, 0f);
+            Image subKnobImg = subKnobGo.AddComponent<Image>();
+            subKnobImg.sprite = sprites.circleBadge;
+            subKnobImg.color = new Color(0.99f, 0.96f, 0.82f, 1f);
+            subKnobImg.raycastTarget = false;
+
+            subSwitchRefs = new AdvancedSettingsController.SwitchBoxRefs
+            {
+                boxButton = subBoxBtn,
+                stateLabel = subStateTxt,
+                trackBackground = subTrackBg,
+                trackBorder = subTrackBdr,
+                knobRect = subKnobRt
+            };
+
+            // Centered VR-safe Language Picker Modal (inherits Queue=4000 ZTest-Always materials cleanly!)
+            langModalGo = CreateRect("LanguageDropdownModal", pageParent);
+            StretchFull(langModalGo.GetComponent<RectTransform>());
+            Image modalBg = langModalGo.AddComponent<Image>();
+            modalBg.color = new Color(0f, 0f, 0f, 0.82f);
+            modalBg.raycastTarget = true;
+            langModalBackdropBtn = langModalGo.AddComponent<Button>();
+            langModalBackdropBtn.transition = Selectable.Transition.None;
+
+            GameObject cardGo = CreateRect("DialogCard", langModalGo.transform);
+            RectTransform cardRt = cardGo.GetComponent<RectTransform>();
+            cardRt.anchorMin = new Vector2(0.5f, 0.5f);
+            cardRt.anchorMax = new Vector2(0.5f, 0.5f);
+            cardRt.pivot = new Vector2(0.5f, 0.5f);
+            cardRt.sizeDelta = new Vector2(460f, 380f);
+            cardRt.anchoredPosition = Vector2.zero;
+
+            Image cardBg = cardGo.AddComponent<Image>();
+            cardBg.sprite = sprites.panelFill;
+            cardBg.type = Image.Type.Sliced;
+            cardBg.color = new Color(0.075f, 0.075f, 0.088f, 0.995f);
+            cardBg.raycastTarget = true;
+
+            GameObject cardBdrGo = CreateRect("Border", cardGo.transform);
+            StretchFull(cardBdrGo.GetComponent<RectTransform>());
+            Image cardBdr = cardBdrGo.AddComponent<Image>();
+            cardBdr.sprite = sprites.panelBorder;
+            cardBdr.type = Image.Type.Sliced;
+            cardBdr.color = ColGoldBorder;
+            cardBdr.raycastTarget = false;
+
+            TMP_Text modalTitle = CreateTmpText("ModalTitle", cardGo.transform, "言語を選択", fontBold, 23f, TextAlignmentOptions.MidlineLeft, ColGoldText);
+            RectTransform mtRt = modalTitle.rectTransform;
+            mtRt.anchorMin = new Vector2(0f, 1f);
+            mtRt.anchorMax = new Vector2(1f, 1f);
+            mtRt.pivot = new Vector2(0.5f, 1f);
+            mtRt.sizeDelta = new Vector2(-140f, 38f);
+            mtRt.anchoredPosition = new Vector2(-46f, -18f);
+
+            GameObject closeBtnGo = CreateRect("CloseButton", cardGo.transform);
+            RectTransform closeRt = closeBtnGo.GetComponent<RectTransform>();
+            closeRt.anchorMin = new Vector2(1f, 1f);
+            closeRt.anchorMax = new Vector2(1f, 1f);
+            closeRt.pivot = new Vector2(1f, 1f);
+            closeRt.sizeDelta = new Vector2(104f, 34f);
+            closeRt.anchoredPosition = new Vector2(-20f, -18f);
+            Image closeBg = closeBtnGo.AddComponent<Image>();
+            closeBg.sprite = sprites.buttonFill;
+            closeBg.type = Image.Type.Sliced;
+            closeBg.color = ColBtnInactiveFill;
+            langModalCloseBtn = closeBtnGo.AddComponent<Button>();
+            ConfigureButtonTransition(langModalCloseBtn);
+            GameObject closeBdrGo = CreateRect("Border", closeBtnGo.transform);
+            StretchFull(closeBdrGo.GetComponent<RectTransform>());
+            Image closeBdr = closeBdrGo.AddComponent<Image>();
+            closeBdr.sprite = sprites.buttonBorder;
+            closeBdr.type = Image.Type.Sliced;
+            closeBdr.color = ColBtnInactiveBorder;
+            closeBdr.raycastTarget = false;
+            TMP_Text closeLbl = CreateTmpText("Label", closeBtnGo.transform, "閉じる ×", fontMedium, 16f, TextAlignmentOptions.Center, ColHeaderText);
+            StretchFull(closeLbl.rectTransform);
+
+            // Scrollable options list inside modal
+            GameObject listScrollGo = CreateRect("OptionsScroll", cardGo.transform);
+            RectTransform listScrollRt = listScrollGo.GetComponent<RectTransform>();
+            listScrollRt.anchorMin = Vector2.zero;
+            listScrollRt.anchorMax = Vector2.one;
+            listScrollRt.offsetMin = new Vector2(20f, 20f);
+            listScrollRt.offsetMax = new Vector2(-20f, -68f);
+
+            Image listHit = listScrollGo.AddComponent<Image>();
+            listHit.color = new Color(0f, 0f, 0f, 0f);
+            listHit.raycastTarget = true;
+            ScrollRect listSr = listScrollGo.AddComponent<ScrollRect>();
+            listSr.horizontal = false;
+            listSr.vertical = true;
+            listSr.movementType = ScrollRect.MovementType.Clamped;
+            listSr.scrollSensitivity = 28f;
+
+            GameObject listVpGo = CreateRect("Viewport", listScrollGo.transform);
+            RectTransform listVpRt = listVpGo.GetComponent<RectTransform>();
+            StretchFull(listVpRt);
+            listVpGo.AddComponent<RectMask2D>();
+
+            GameObject listContentGo = CreateRect("OptionsContent", listVpGo.transform);
+            RectTransform listContentRt = listContentGo.GetComponent<RectTransform>();
+            listContentRt.anchorMin = new Vector2(0f, 1f);
+            listContentRt.anchorMax = new Vector2(1f, 1f);
+            listContentRt.pivot = new Vector2(0.5f, 1f);
+            listContentRt.sizeDelta = new Vector2(0f, 0f);
+            listContentRt.anchoredPosition = Vector2.zero;
+
+            VerticalLayoutGroup vlg = listContentGo.AddComponent<VerticalLayoutGroup>();
+            vlg.spacing = 10f;
+            vlg.childAlignment = TextAnchor.UpperCenter;
+            vlg.childControlWidth = true;
+            vlg.childControlHeight = false;
+            vlg.childForceExpandWidth = true;
+            vlg.childForceExpandHeight = false;
+
+            ContentSizeFitter csf = listContentGo.AddComponent<ContentSizeFitter>();
+            csf.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            listSr.viewport = listVpRt;
+            listSr.content = listContentRt;
+            langOptionsContentTr = listContentGo.transform;
+
+            // Template row button (hidden; cloned dynamically per discovered Localization/*.json)
+            langOptionTemplateGo = CreateRect("LanguageOptionTemplate", listContentGo.transform);
+            RectTransform optRt = langOptionTemplateGo.GetComponent<RectTransform>();
+            optRt.sizeDelta = new Vector2(0f, 48f);
+            LayoutElement optLe = langOptionTemplateGo.AddComponent<LayoutElement>();
+            optLe.preferredHeight = 48f;
+            optLe.minHeight = 48f;
+
+            Image optBg = langOptionTemplateGo.AddComponent<Image>();
+            optBg.sprite = sprites.buttonFill;
+            optBg.type = Image.Type.Sliced;
+            optBg.color = ColBtnInactiveFill;
+
+            Button optBtn = langOptionTemplateGo.AddComponent<Button>();
+            ConfigureButtonTransition(optBtn);
+
+            GameObject optBdrGo = CreateRect("Border", langOptionTemplateGo.transform);
+            StretchFull(optBdrGo.GetComponent<RectTransform>());
+            Image optBdr = optBdrGo.AddComponent<Image>();
+            optBdr.sprite = sprites.buttonBorder;
+            optBdr.type = Image.Type.Sliced;
+            optBdr.color = ColBtnInactiveBorder;
+            optBdr.raycastTarget = false;
+
+            TMP_Text optLbl = CreateTmpText("Label", langOptionTemplateGo.transform, "日本語", fontMedium, 19f, TextAlignmentOptions.Center, ColHeaderText);
+            StretchFull(optLbl.rectTransform);
+
+            langOptionTemplateGo.SetActive(false);
+            langModalGo.SetActive(false);
         }
 
         private static RectTransform CreateAdvSectionCard(
@@ -1091,13 +1479,18 @@ namespace VRGame.Editor.PipelineTools
                         brBot >= vpBot - 1f &&
                         volTopAtTop <= vpBot - 1f;
 
-                    // Scroll to bottom (0.0) and verify lower cards (Volume..Reset) fit cleanly inside viewport
+                    // Scroll to bottom (0.0) and verify lower cards (Language + ResetButton) fit cleanly inside viewport
                     advCtrl.SetScrollNormalizedPosition(0f);
-                    GetLocalBoundsInViewport(vp, advCtrl.VolumeSectionRect, out float volTopAtBot, out _);
                     GetLocalBoundsInViewport(vp, advCtrl.ResetButtonRect, out _, out float resetBotAtBot);
+                    bool langSecOk = advCtrl.LanguageSectionRect == null;
+                    if (advCtrl.LanguageSectionRect != null)
+                    {
+                        GetLocalBoundsInViewport(vp, advCtrl.LanguageSectionRect, out float langTopAtBot, out float langBotAtBot);
+                        langSecOk = langTopAtBot <= vpTop + 2f && langBotAtBot >= vpBot - 2f;
+                    }
 
                     scrollFoldBottomOk =
-                        volTopAtBot <= vpTop + 2f &&
+                        langSecOk &&
                         resetBotAtBot >= vpBot - 2f;
 
                     advCtrl.SetScrollNormalizedPosition(1f);

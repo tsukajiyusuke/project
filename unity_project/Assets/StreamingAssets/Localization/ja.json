@@ -1,9 +1,9 @@
 {
   "meta": {
-    "languageName": "日本語 (Default)",
+    "languageName": "日本語",
     "languageCode": "ja",
     "fontFile": "",
-    "notes": "UTF-8で編集・保存してください。{0} や {1} などのプレースホルダーは消さずに残してください。詳しくは README_LOCALIZATION.txt をご覧ください。"
+    "notes": "UTF-8で編集・保存してください。別言語を追加する場合はこのファイルをコピーして en.json のように別名保存し、meta.languageName / meta.languageCode を書き換えてください。"
   },
   "menu": {
     "tabs": {
@@ -197,6 +197,13 @@
       "status_running": "動作中",
       "delay_readout_format": "現在のディレイ : {0}",
       "delay_label": "ディレイ設定"
+    },
+    "language": {
+      "header": "言語・字幕",
+      "language_label": "言語",
+      "subtitle_label": "ボイス字幕",
+      "modal_title": "言語を選択",
+      "modal_close": "閉じる ×"
     },
     "reset_button": "設定をリセット"
   },

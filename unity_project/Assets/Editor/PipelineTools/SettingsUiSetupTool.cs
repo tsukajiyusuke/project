@@ -47,7 +47,8 @@ namespace VRGame.Editor.PipelineTools
             "ルナベル猫ボレエプロメガネ" +
             "ナッツバニーネクタイうさ" +
             "ウィッチケープ帽子" +
-            "リリアマーレ狐";
+            "リリアマーレ狐" +
+            "言語字幕▼日本語";
 
         private static readonly string[] TabLabels =
         {

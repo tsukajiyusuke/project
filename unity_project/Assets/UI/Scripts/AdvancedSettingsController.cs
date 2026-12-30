@@ -32,6 +32,7 @@ namespace VRGame.UI
         public const int DefaultBrightnessLevel = 4; // 昼間 (matches baseline scene lighting)
         public const int DefaultShaderQualityIndex = 2; // 高 (_LilSSRTAOQuality = 2 High)
         public const bool DefaultEyeGazeEnabled = true;
+        public const bool DefaultSubtitlesEnabled = true;
 
         public const int DefaultMainVolume = 80;
         public const int DefaultVoiceVolume = 100;
@@ -115,6 +116,9 @@ namespace VRGame.UI
             public int voiceVolumePercent = DefaultVoiceVolume;
             public int seVolumePercent = DefaultSeVolume;
             public int shaderQualityIndex = DefaultShaderQualityIndex;
+            public string languageCode = UiLocalizationManager.DefaultLanguageCode;
+            public bool hasSubtitleSetting;
+            public bool subtitlesEnabled = DefaultSubtitlesEnabled;
         }
 
         [Serializable]
@@ -136,6 +140,7 @@ namespace VRGame.UI
         [SerializeField] private RectTransform voiceIntervalSectionRect;
         [SerializeField] private RectTransform qualitySectionRect;
         [SerializeField] private RectTransform deviceSectionRect;
+        [SerializeField] private RectTransform languageSectionRect;
         [SerializeField] private RectTransform resetButtonRect;
 
         [Header("1. Save / Load & Overwrite Modal")]
@@ -180,6 +185,16 @@ namespace VRGame.UI
         [SerializeField] private TMP_Text deviceStatusValueLabel;
         [SerializeField] private TMP_Text deviceDelayReadoutLabel;
         [SerializeField] private Slider deviceDelaySlider;
+
+        [Header("6b. Language & Subtitles (言語・字幕)")]
+        [SerializeField] private Button languageDropdownButton;
+        [SerializeField] private TMP_Text languageDropdownValueLabel;
+        [SerializeField] private SwitchBoxRefs subtitleSwitch;
+        [SerializeField] private GameObject languageModalRoot;
+        [SerializeField] private Button languageModalBackdropButton;
+        [SerializeField] private Button languageModalCloseButton;
+        [SerializeField] private Transform languageOptionsContainer;
+        [SerializeField] private GameObject languageOptionTemplate;
 
         [Header("7. Reset")]
         [SerializeField] private Button resetSettingsButton;
@@ -247,6 +262,7 @@ namespace VRGame.UI
         private bool _appearanceEventsBound;
         private bool _suppressUiCallbacks;
         private bool _suppressGlobalSave;
+        private readonly List<GameObject> _spawnedLanguageOptionObjects = new List<GameObject>(8);
         private bool _initialized;
         private bool _lastLiveMfpConnected;
         private int _pendingOverwriteSlotIndex = -1;
@@ -265,6 +281,11 @@ namespace VRGame.UI
         public event Action<float> OnEffectiveVoiceVolumeChanged;
         public event Action<float> OnEffectiveSeVolumeChanged;
         public event Action<float, float> OnVoiceIntervalRangeChanged;
+        public event Action<string> OnLanguageChanged;
+        public event Action<bool> OnSubtitlesEnabledChanged;
+        public string ActiveLanguageCode { get; private set; } = UiLocalizationManager.DefaultLanguageCode;
+        public bool SubtitlesEnabled { get; private set; } = DefaultSubtitlesEnabled;
+        public bool IsLanguageModalOpen => languageModalRoot != null && languageModalRoot.activeSelf;
         public bool IsDeviceConnected { get; private set; }
         public bool IsDeviceRunning { get; private set; }
         public int DeviceDelayMs { get; private set; } = DefaultDeviceDelayMs;
@@ -281,6 +302,7 @@ namespace VRGame.UI
         public DualRangeSliderControl VoiceIntervalSlider => voiceIntervalSlider;
         public RectTransform QualitySectionRect => qualitySectionRect;
         public RectTransform DeviceSectionRect => deviceSectionRect;
+        public RectTransform LanguageSectionRect => languageSectionRect;
         public RectTransform ResetButtonRect => resetButtonRect;
         public int BoundSsrtRendererCount => _characterSsrtRenderers.Count;
         public float LastAppliedMenuQualityValue { get; private set; } = DefaultShaderQualityIndex + 1f;
@@ -358,6 +380,7 @@ namespace VRGame.UI
 
             SelectedSaveSlotIndex = 0;
             CloseOverwriteModal();
+            CloseLanguageDropdownModal();
             ApplyDefaultTab3ValuesInternal(applyToScene: true, applySavedGlobalSettings: ShouldLoadGlobalSettingsFromDisk());
             if (pageScrollRect != null)
                 pageScrollRect.verticalNormalizedPosition = 1f;
@@ -680,6 +703,112 @@ namespace VRGame.UI
             RefreshDeviceVisuals();
         }
 
+        // =========================================================================
+        // 6b. LANGUAGE DROPDOWN & VOICE SUBTITLES (言語・字幕 — Global Settings)
+        // =========================================================================
+
+        public void OpenLanguageDropdownModal()
+        {
+            CloseOverwriteModal();
+            RebuildLanguageModalOptions();
+            if (languageModalRoot != null)
+                languageModalRoot.SetActive(true);
+        }
+
+        public void CloseLanguageDropdownModal()
+        {
+            if (languageModalRoot != null)
+                languageModalRoot.SetActive(false);
+        }
+
+        public void SelectLanguage(string languageCode)
+        {
+            string requested = string.IsNullOrWhiteSpace(languageCode)
+                ? UiLocalizationManager.DefaultLanguageCode
+                : languageCode.Trim();
+
+            UiLocalizationManager.SelectLanguage(requested);
+            string resolved = UiLocalizationManager.ActiveLanguageCode;
+            bool changed = !string.Equals(ActiveLanguageCode, resolved, StringComparison.OrdinalIgnoreCase);
+            ActiveLanguageCode = resolved;
+
+            CloseLanguageDropdownModal();
+            RefreshLanguageAndSubtitleVisuals();
+            OnLanguageChanged?.Invoke(ActiveLanguageCode);
+
+            if (changed || (_globalSettings != null && !_globalSettings.hasData))
+                SaveGlobalSettingsIfAllowed();
+        }
+
+        public void ToggleSubtitles()
+        {
+            SetSubtitlesEnabled(!SubtitlesEnabled);
+        }
+
+        public void SetSubtitlesEnabled(bool enabled)
+        {
+            bool changed = SubtitlesEnabled != enabled;
+            SubtitlesEnabled = enabled;
+            RefreshLanguageAndSubtitleVisuals();
+            OnSubtitlesEnabledChanged?.Invoke(SubtitlesEnabled);
+
+            if (changed || (_globalSettings != null && !_globalSettings.hasData))
+                SaveGlobalSettingsIfAllowed();
+        }
+
+        private void RebuildLanguageModalOptions()
+        {
+            for (int i = 0; i < _spawnedLanguageOptionObjects.Count; i++)
+            {
+                if (_spawnedLanguageOptionObjects[i] != null)
+                {
+                    if (Application.isPlaying) Destroy(_spawnedLanguageOptionObjects[i]);
+                    else DestroyImmediate(_spawnedLanguageOptionObjects[i]);
+                }
+            }
+            _spawnedLanguageOptionObjects.Clear();
+
+            if (languageOptionsContainer == null || languageOptionTemplate == null)
+                return;
+
+            languageOptionTemplate.SetActive(false);
+            IReadOnlyList<LanguageOptionInfo> langs = UiLocalizationManager.AvailableLanguages;
+            string currentCode = UiLocalizationManager.ActiveLanguageCode;
+
+            for (int i = 0; i < langs.Count; i++)
+            {
+                LanguageOptionInfo info = langs[i];
+                GameObject rowGo = Instantiate(languageOptionTemplate, languageOptionsContainer, worldPositionStays: false);
+                rowGo.name = $"LanguageOption_{info.Code}";
+                rowGo.SetActive(true);
+                _spawnedLanguageOptionObjects.Add(rowGo);
+
+                bool isActive = string.Equals(info.Code, currentCode, StringComparison.OrdinalIgnoreCase);
+                Image bg = rowGo.GetComponent<Image>();
+                if (bg != null) bg.color = isActive ? ColActiveBg : ColInactiveBg;
+
+                Transform bdrTf = rowGo.transform.Find("Border");
+                Image bdr = bdrTf != null ? bdrTf.GetComponent<Image>() : null;
+                if (bdr != null) bdr.color = isActive ? ColActiveBorder : ColInactiveBorder;
+
+                Transform lblTf = rowGo.transform.Find("Label");
+                TMP_Text lbl = lblTf != null ? lblTf.GetComponent<TMP_Text>() : rowGo.GetComponentInChildren<TMP_Text>(true);
+                if (lbl != null)
+                {
+                    lbl.text = info.DisplayName;
+                    lbl.color = isActive ? ColActiveText : ColInactiveText;
+                }
+
+                Button btn = rowGo.GetComponent<Button>();
+                if (btn != null)
+                {
+                    string capturedCode = info.Code;
+                    btn.onClick.RemoveAllListeners();
+                    btn.onClick.AddListener(() => SelectLanguage(capturedCode));
+                }
+            }
+        }
+
         public void ApplyDeviceSyncSettingsToScene()
         {
             AutoResolveMfpBridgeIfNeeded();
@@ -728,6 +857,7 @@ namespace VRGame.UI
         public void ResetTab3SettingsToDefaults()
         {
             CloseOverwriteModal();
+            CloseLanguageDropdownModal();
             ApplyDefaultTab3ValuesInternal(applyToScene: true, applySavedGlobalSettings: false);
             SaveGlobalSettingsIfAllowed();
             RefreshAllVisuals();
@@ -743,6 +873,10 @@ namespace VRGame.UI
                 MainVolumePercent = Mathf.Clamp(_globalSettings.mainVolumePercent, 0, 100);
                 VoiceVolumePercent = Mathf.Clamp(_globalSettings.voiceVolumePercent, 0, 100);
                 SeVolumePercent = Mathf.Clamp(_globalSettings.seVolumePercent, 0, 100);
+                ActiveLanguageCode = string.IsNullOrWhiteSpace(_globalSettings.languageCode)
+                    ? UiLocalizationManager.DefaultLanguageCode
+                    : _globalSettings.languageCode.Trim();
+                SubtitlesEnabled = _globalSettings.hasSubtitleSetting ? _globalSettings.subtitlesEnabled : DefaultSubtitlesEnabled;
             }
             else
             {
@@ -750,6 +884,8 @@ namespace VRGame.UI
                 MainVolumePercent = DefaultMainVolume;
                 VoiceVolumePercent = DefaultVoiceVolume;
                 SeVolumePercent = DefaultSeVolume;
+                ActiveLanguageCode = UiLocalizationManager.DefaultLanguageCode;
+                SubtitlesEnabled = DefaultSubtitlesEnabled;
             }
             VoiceIntervalMinSec = DefaultVoiceIntervalMinSec;
             VoiceIntervalMaxSec = DefaultVoiceIntervalMaxSec;
@@ -760,7 +896,13 @@ namespace VRGame.UI
             DeviceDelayMs = DefaultDeviceDelayMs;
 
             if (applyToScene)
+            {
+                UiLocalizationManager.SelectLanguage(ActiveLanguageCode);
+                ActiveLanguageCode = UiLocalizationManager.ActiveLanguageCode;
+                OnLanguageChanged?.Invoke(ActiveLanguageCode);
+                OnSubtitlesEnabledChanged?.Invoke(SubtitlesEnabled);
                 ApplyAllEnvironmentSettingsToScene();
+            }
         }
 
         private void ApplyGlobalSettingsRecordToRuntime(GlobalSettingsRecord rec, bool applyToScene)
@@ -775,8 +917,16 @@ namespace VRGame.UI
                 VoiceVolumePercent = Mathf.Clamp(rec.voiceVolumePercent, 0, 100);
                 SeVolumePercent = Mathf.Clamp(rec.seVolumePercent, 0, 100);
                 ShaderQualityIndex = Mathf.Clamp(rec.shaderQualityIndex, 0, QualityStageCount - 1);
+                ActiveLanguageCode = string.IsNullOrWhiteSpace(rec.languageCode)
+                    ? UiLocalizationManager.DefaultLanguageCode
+                    : rec.languageCode.Trim();
+                SubtitlesEnabled = rec.hasSubtitleSetting ? rec.subtitlesEnabled : DefaultSubtitlesEnabled;
                 if (applyToScene)
                 {
+                    UiLocalizationManager.SelectLanguage(ActiveLanguageCode);
+                    ActiveLanguageCode = UiLocalizationManager.ActiveLanguageCode;
+                    OnLanguageChanged?.Invoke(ActiveLanguageCode);
+                    OnSubtitlesEnabledChanged?.Invoke(SubtitlesEnabled);
                     ApplyShaderQualityToScene();
                     NotifyEffectiveVoiceVolumeChanged();
                     NotifyEffectiveSeVolumeChanged();
@@ -1303,6 +1453,11 @@ namespace VRGame.UI
             _globalSettings.voiceVolumePercent = VoiceVolumePercent;
             _globalSettings.seVolumePercent = SeVolumePercent;
             _globalSettings.shaderQualityIndex = ShaderQualityIndex;
+            _globalSettings.languageCode = string.IsNullOrWhiteSpace(ActiveLanguageCode)
+                ? UiLocalizationManager.DefaultLanguageCode
+                : ActiveLanguageCode;
+            _globalSettings.hasSubtitleSetting = true;
+            _globalSettings.subtitlesEnabled = SubtitlesEnabled;
             WriteSaveFileToDisk();
         }
 
@@ -1333,7 +1488,14 @@ namespace VRGame.UI
                         mainVolumePercent = Mathf.Clamp(parsed.globalSettings.mainVolumePercent, 0, 100),
                         voiceVolumePercent = Mathf.Clamp(parsed.globalSettings.voiceVolumePercent, 0, 100),
                         seVolumePercent = Mathf.Clamp(parsed.globalSettings.seVolumePercent, 0, 100),
-                        shaderQualityIndex = Mathf.Clamp(parsed.globalSettings.shaderQualityIndex, 0, QualityStageCount - 1)
+                        shaderQualityIndex = Mathf.Clamp(parsed.globalSettings.shaderQualityIndex, 0, QualityStageCount - 1),
+                        languageCode = string.IsNullOrWhiteSpace(parsed.globalSettings.languageCode)
+                            ? UiLocalizationManager.DefaultLanguageCode
+                            : parsed.globalSettings.languageCode.Trim(),
+                        hasSubtitleSetting = parsed.globalSettings.hasSubtitleSetting,
+                        subtitlesEnabled = parsed.globalSettings.hasSubtitleSetting
+                            ? parsed.globalSettings.subtitlesEnabled
+                            : DefaultSubtitlesEnabled
                     };
                 }
             }
@@ -1386,6 +1548,36 @@ namespace VRGame.UI
             RefreshVoiceIntervalVisuals();
             RefreshQualityVisuals();
             RefreshDeviceVisuals();
+            RefreshLanguageAndSubtitleVisuals();
+        }
+
+        private void RefreshLanguageAndSubtitleVisuals()
+        {
+            ActiveLanguageCode = UiLocalizationManager.ActiveLanguageCode;
+            if (languageDropdownValueLabel != null)
+                UiLocalizationManager.ApplyText(languageDropdownValueLabel, UiLocalizationManager.ActiveLanguageName);
+
+            if (subtitleSwitch.stateLabel != null)
+            {
+                string stateStr = SubtitlesEnabled
+                    ? UiLocalizationManager.Get("advanced.common.on", "ON")
+                    : UiLocalizationManager.Get("advanced.common.off", "OFF");
+                UiLocalizationManager.ApplyText(subtitleSwitch.stateLabel, stateStr);
+                subtitleSwitch.stateLabel.color = SubtitlesEnabled ? Color.white : ColSubtleText;
+            }
+            if (subtitleSwitch.trackBackground != null)
+                subtitleSwitch.trackBackground.color = SubtitlesEnabled ? ColSwitchOnBg : ColSwitchOffBg;
+            if (subtitleSwitch.trackBorder != null)
+                subtitleSwitch.trackBorder.color = SubtitlesEnabled ? ColSwitchOnBorder : ColSwitchOffBorder;
+            if (subtitleSwitch.knobRect != null && subtitleSwitch.trackBackground != null)
+            {
+                RectTransform trackRt = subtitleSwitch.trackBackground.rectTransform;
+                float halfTravel = Mathf.Max(8f, (trackRt.rect.width > 1f ? trackRt.rect.width : trackRt.sizeDelta.x) * 0.5f - subtitleSwitch.knobRect.sizeDelta.x * 0.5f - 4f);
+                subtitleSwitch.knobRect.anchoredPosition = new Vector2(SubtitlesEnabled ? halfTravel : -halfTravel, 0f);
+                Image knobImg = subtitleSwitch.knobRect.GetComponent<Image>();
+                if (knobImg != null)
+                    knobImg.color = SubtitlesEnabled ? ColKnobCream : ColKnobOff;
+            }
         }
 
         private void RefreshSaveSlotsVisuals()
@@ -1628,6 +1820,15 @@ namespace VRGame.UI
             if (deviceDelaySlider != null)
                 deviceDelaySlider.onValueChanged.AddListener(v => { if (!_suppressUiCallbacks) SetDeviceDelayMs(Mathf.RoundToInt(v)); });
 
+            if (languageDropdownButton != null)
+                languageDropdownButton.onClick.AddListener(OpenLanguageDropdownModal);
+            if (subtitleSwitch.boxButton != null)
+                subtitleSwitch.boxButton.onClick.AddListener(ToggleSubtitles);
+            if (languageModalBackdropButton != null)
+                languageModalBackdropButton.onClick.AddListener(CloseLanguageDropdownModal);
+            if (languageModalCloseButton != null)
+                languageModalCloseButton.onClick.AddListener(CloseLanguageDropdownModal);
+
             if (resetSettingsButton != null)
                 resetSettingsButton.onClick.AddListener(ResetTab3SettingsToDefaults);
         }
@@ -1720,6 +1921,28 @@ namespace VRGame.UI
             deviceDelayReadoutLabel = devDelayTxt;
             deviceDelaySlider = devDelaySld;
             resetSettingsButton = resetBtn;
+        }
+
+        public void EditorBindLanguageAndSubtitleReferences(
+            RectTransform langSec,
+            Button dropdownBtn,
+            TMP_Text dropdownValLbl,
+            SwitchBoxRefs subSw,
+            GameObject langModalRoot,
+            Button langModalBackdrop,
+            Button langModalClose,
+            Transform langOptionsContainer,
+            GameObject langOptionTemplate)
+        {
+            languageSectionRect = langSec;
+            languageDropdownButton = dropdownBtn;
+            languageDropdownValueLabel = dropdownValLbl;
+            subtitleSwitch = subSw;
+            languageModalRoot = langModalRoot;
+            languageModalBackdropButton = langModalBackdrop;
+            languageModalCloseButton = langModalClose;
+            languageOptionsContainer = langOptionsContainer;
+            languageOptionTemplate = langOptionTemplate;
         }
 
         public void EditorBindSceneEnvironment(

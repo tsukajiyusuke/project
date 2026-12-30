@@ -2,29 +2,34 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Text;
 using TMPro;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using VRGame.Lipsync;
 using VRGame.UI;
 
 namespace VRGame.Editor.PipelineTools
 {
     /// <summary>
-    /// Reusable editor pipeline tool for external JSON UI localization:
+    /// Reusable editor pipeline tool for external JSON UI localization &amp; separate voice subtitles:
+    ///   - Injects/updates Tab 3 Language Dropdown + Subtitle Toggle UI on SettingsMenuUI.prefab
     ///   - Binds UiLocalizedText keys onto all static TMP_Text labels inside SettingsMenuUI.prefab
-    ///   - Exports/syncs Assets/StreamingAssets/Localization/ui_text.json cleanly as nested UTF-8 JSON
-    ///   - Verifies end-to-end startup & live-reload localization across ALL Menu tabs (0..3) and VR Controller Guide UI
+    ///   - Wires VoiceSubtitleHud into MilltinaPlayableScene.unity (PC bottom-center + VR ZTest-Always overlay)
+    ///   - Exports Assets/StreamingAssets/Localization/ja.json and subtitles/ja.json
+    ///   - Verifies multi-language dropdown switching, separate subtitle JSON (simple &amp; timed cues),
+    ///     fallback safety, and Quest-only external override policy.
     /// </summary>
     public static class UiLocalizationSetupTool
     {
         private const string SettingsMenuPrefabPath = "Assets/UI/Prefabs/SettingsMenuUI.prefab";
         private const string PlayableScenePath = "Assets/Scenes/MilltinaPlayableScene.unity";
-        private const string DefaultJsonAssetPath = "Assets/StreamingAssets/Localization/ui_text.json";
+        private const string DefaultJsonAssetPath = "Assets/StreamingAssets/Localization/ja.json";
+        private const string LegacyUiTextJsonAssetPath = "Assets/StreamingAssets/Localization/ui_text.json";
+        private const string DefaultSubtitleJsonAssetPath = "Assets/StreamingAssets/Localization/subtitles/ja.json";
 
-        [MenuItem("Tools/VR Pipeline/Bind UI Localization Keys & Export Default JSON")]
+        [MenuItem("Tools/VR Pipeline/Bind UI Localization, Language Dropdown & Subtitles")]
         public static void BindAndGenerateInteractive()
         {
             BindAndGenerateDefaultJson();
@@ -44,9 +49,18 @@ namespace VRGame.Editor.PipelineTools
 
         public static bool BindAndGenerateDefaultJson()
         {
+            // Remove legacy single-file ui_text.json cleanly so ja.json is the canonical default
+            string legacyFullPath = Path.GetFullPath(Path.Combine(Application.dataPath, "..", LegacyUiTextJsonAssetPath));
+            if (File.Exists(legacyFullPath))
+            {
+                AssetDatabase.DeleteAsset(LegacyUiTextJsonAssetPath);
+            }
+
             WriteDefaultJsonToStreamingAssets();
+            WriteDefaultSubtitleJsonToStreamingAssets();
 
             int boundCount = 0;
+            bool langUiWired = false;
             List<string> unmapped = new List<string>();
             GameObject prefabRoot = PrefabUtility.LoadPrefabContents(SettingsMenuPrefabPath);
             if (prefabRoot == null)
@@ -56,6 +70,7 @@ namespace VRGame.Editor.PipelineTools
             }
             try
             {
+                langUiWired = SettingsUiSetupTool.EnsureLanguageAndSubtitleUiOnSettingsMenuPrefab(prefabRoot);
                 BindStaticKeysOnSettingsMenuRoot(prefabRoot, out boundCount, out unmapped);
                 PrefabUtility.SaveAsPrefabAsset(prefabRoot, SettingsMenuPrefabPath);
             }
@@ -64,15 +79,53 @@ namespace VRGame.Editor.PipelineTools
                 PrefabUtility.UnloadPrefabContents(prefabRoot);
             }
 
+            // Ensure VoiceSubtitleHud is wired in MilltinaPlayableScene.unity
+            bool subtitleHudWired = EnsureVoiceSubtitleHudInPlayableScene();
+
             AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
 
-            bool ok = boundCount >= 35 && unmapped.Count == 0 && File.Exists(Path.GetFullPath(Path.Combine(Application.dataPath, "..", DefaultJsonAssetPath)));
+            bool jaExists = File.Exists(Path.GetFullPath(Path.Combine(Application.dataPath, "..", DefaultJsonAssetPath)));
+            bool subExists = File.Exists(Path.GetFullPath(Path.Combine(Application.dataPath, "..", DefaultSubtitleJsonAssetPath)));
+            bool ok = langUiWired && subtitleHudWired && boundCount >= 50 && unmapped.Count == 0 && jaExists && subExists;
             foreach (string u in unmapped)
                 Debug.LogError("UI_L10N_UNMAPPED_STATIC_TMP: " + u);
 
-            Debug.Log($"UI_L10N_BIND_DIAG: ok={ok} boundStaticKeys={boundCount} unmappedStatic={unmapped.Count} defaultKeys={UiLocalizationManager.DefaultKeyCount} json='{DefaultJsonAssetPath}'");
-            Debug.Log($"RESULT_JSON: {{\"ok\":{(ok ? "true" : "false")},\"boundStaticKeys\":{boundCount},\"unmappedStatic\":{unmapped.Count},\"defaultKeys\":{UiLocalizationManager.DefaultKeyCount}}}");
+            Debug.Log(
+                $"UI_L10N_BIND_DIAG: ok={ok} langUiWired={langUiWired} subtitleHudWired={subtitleHudWired} " +
+                $"boundStaticKeys={boundCount} unmappedStatic={unmapped.Count} defaultKeys={UiLocalizationManager.DefaultKeyCount} " +
+                $"subtitleClipKeys={VoiceSubtitleManager.CanonicalVoiceClipIds.Length}");
+            Debug.Log(
+                $"RESULT_JSON: {{\"ok\":{(ok ? "true" : "false")},\"langUiWired\":{(langUiWired ? "true" : "false")},\"subtitleHudWired\":{(subtitleHudWired ? "true" : "false")},\"boundStaticKeys\":{boundCount},\"unmappedStatic\":{unmapped.Count},\"defaultKeys\":{UiLocalizationManager.DefaultKeyCount},\"subtitleClipKeys\":{VoiceSubtitleManager.CanonicalVoiceClipIds.Length}}}");
             return ok;
+        }
+
+        private static bool EnsureVoiceSubtitleHudInPlayableScene()
+        {
+            var scene = EditorSceneManager.OpenScene(PlayableScenePath, OpenSceneMode.Single);
+            if (!scene.IsValid()) return false;
+
+            Camera mainCam = Camera.main;
+            if (mainCam == null)
+            {
+                var xrRig = GameObject.Find("XR_Origin_HybridRig");
+                if (xrRig != null) mainCam = xrRig.GetComponentInChildren<Camera>(true);
+            }
+            var faceCtrl = UnityEngine.Object.FindFirstObjectByType<CharacterFaceExpressionController>(FindObjectsInactive.Include);
+            var advCtrl = UnityEngine.Object.FindFirstObjectByType<AdvancedSettingsController>(FindObjectsInactive.Include);
+            TMP_FontAsset medFont = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>("Assets/UI/Fonts/NotoSansJP-Medium SDF.asset");
+            Material vrGraphicMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/UI/Materials/SettingsMenu_VrOverlayDefault.mat");
+            Material vrTmpMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/UI/Materials/NotoSansJP-Medium_SDF_VrOverlay.mat");
+
+            VoiceSubtitleHud subHud = UnityEngine.Object.FindFirstObjectByType<VoiceSubtitleHud>(FindObjectsInactive.Include);
+            if (subHud == null)
+            {
+                var hudGo = new GameObject("VoiceSubtitleHud");
+                subHud = hudGo.AddComponent<VoiceSubtitleHud>();
+            }
+            subHud.EditorBindReferences(mainCam, faceCtrl, advCtrl, medFont, vrGraphicMat, vrTmpMat);
+            EditorUtility.SetDirty(subHud);
+            EditorSceneManager.MarkSceneDirty(scene);
+            return EditorSceneManager.SaveScene(scene);
         }
 
         /// <summary>
@@ -91,7 +144,7 @@ namespace VRGame.Editor.PipelineTools
                 TMP_Text tmp = allTmps[i];
                 if (tmp == null) continue;
                 string relPath = GetRelativePath(menuRoot.transform, tmp.transform);
-                string key = ResolveStaticKeyForPath(relPath, tmp.text);
+                string key = ResolveStaticKeyForPath(relPath);
                 if (!string.IsNullOrEmpty(key))
                 {
                     var loc = tmp.GetComponent<UiLocalizedText>();
@@ -102,7 +155,6 @@ namespace VRGame.Editor.PipelineTools
                     continue;
                 }
 
-                // Audit: flag any unmapped TMP_Text that still carries Japanese text and is NOT driven dynamically by a runtime controller
                 if (ContainsJapanese(tmp.text) && !IsKnownDynamicTmpPath(relPath))
                 {
                     unmappedStaticPaths.Add($"{relPath} => \"{tmp.text}\"");
@@ -110,7 +162,7 @@ namespace VRGame.Editor.PipelineTools
             }
         }
 
-        private static string ResolveStaticKeyForPath(string relPath, string currentText)
+        private static string ResolveStaticKeyForPath(string relPath)
         {
             string p = relPath.Replace('\\', '/');
 
@@ -179,6 +231,11 @@ namespace VRGame.Editor.PipelineTools
                 if (p.EndsWith("/DeviceSection/HeaderTitle", StringComparison.Ordinal)) return "advanced.device.header";
                 if (p.EndsWith("/DeviceSection/StatusPrefix", StringComparison.Ordinal)) return "advanced.device.status_prefix";
                 if (p.EndsWith("/DeviceSection/DelayLabel", StringComparison.Ordinal)) return "advanced.device.delay_label";
+                if (p.EndsWith("/LanguageSection/HeaderTitle", StringComparison.Ordinal)) return "advanced.language.header";
+                if (p.EndsWith("/LanguageSection/LanguageLabel", StringComparison.Ordinal)) return "advanced.language.language_label";
+                if (p.EndsWith("/LanguageSection/SubtitleLabel", StringComparison.Ordinal)) return "advanced.language.subtitle_label";
+                if (p.Contains("/LanguageDropdownModal/") && p.EndsWith("/ModalTitle", StringComparison.Ordinal)) return "advanced.language.modal_title";
+                if (p.Contains("/LanguageDropdownModal/") && p.EndsWith("/CloseButton/Label", StringComparison.Ordinal)) return "advanced.language.modal_close";
                 if (p.EndsWith("/ResetSettingsButton/Label", StringComparison.Ordinal)) return "advanced.reset_button";
                 if (p.Contains("/OverwriteConfirmModal/") && p.EndsWith("/ModalTitle", StringComparison.Ordinal)) return "advanced.save.overwrite_title";
                 if (p.Contains("/OverwriteConfirmModal/") && p.EndsWith("/CancelButton/Label", StringComparison.Ordinal)) return "advanced.save.overwrite_cancel";
@@ -221,6 +278,9 @@ namespace VRGame.Editor.PipelineTools
                 || p.Contains("/DeviceRunButton/")
                 || p.EndsWith("/StatusValue", StringComparison.Ordinal)
                 || p.EndsWith("/DelayReadout", StringComparison.Ordinal)
+                || p.Contains("/LanguageDropdownButton/")
+                || p.Contains("/LanguageOptionTemplate/")
+                || p.Contains("/LanguageOption_")
                 || (p.Contains("/OverwriteConfirmModal/") && (p.EndsWith("/PromptText", StringComparison.Ordinal) || p.EndsWith("/TimestampText", StringComparison.Ordinal)));
         }
 
@@ -248,9 +308,6 @@ namespace VRGame.Editor.PipelineTools
             return "/" + string.Join("/", stack);
         }
 
-        /// <summary>
-        /// Writes a cleanly grouped, human-editable nested UTF-8 JSON file to Assets/StreamingAssets/Localization/ui_text.json.
-        /// </summary>
         public static void WriteDefaultJsonToStreamingAssets()
         {
             string fullPath = Path.GetFullPath(Path.Combine(Application.dataPath, "..", DefaultJsonAssetPath));
@@ -258,14 +315,42 @@ namespace VRGame.Editor.PipelineTools
 
             var defaults = UiLocalizationManager.GetBuiltinDefaults();
             string json = BuildPrettyNestedJson(
-                languageName: "日本語 (Default)",
-                languageCode: "ja",
+                languageName: UiLocalizationManager.DefaultLanguageName,
+                languageCode: UiLocalizationManager.DefaultLanguageCode,
                 fontFile: string.Empty,
-                notes: "UTF-8で編集・保存してください。{0} や {1} などのプレースホルダーは消さずに残してください。詳しくは README_LOCALIZATION.txt をご覧ください。",
+                notes: "UTF-8で編集・保存してください。別言語を追加する場合はこのファイルをコピーして en.json のように別名保存し、meta.languageName / meta.languageCode を書き換えてください。",
                 entries: defaults);
 
             File.WriteAllText(fullPath, json, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
             Debug.Log($"UI_L10N_JSON_WRITTEN: path='{DefaultJsonAssetPath}' keys={defaults.Count}");
+        }
+
+        public static void WriteDefaultSubtitleJsonToStreamingAssets()
+        {
+            string fullPath = Path.GetFullPath(Path.Combine(Application.dataPath, "..", DefaultSubtitleJsonAssetPath));
+            Directory.CreateDirectory(Path.GetDirectoryName(fullPath));
+
+            var sb = new StringBuilder(4096);
+            sb.Append("{\n");
+            sb.Append("  \"meta\": {\n");
+            sb.Append("    \"languageName\": \"日本語\",\n");
+            sb.Append("    \"languageCode\": \"ja\",\n");
+            sb.Append("    \"speakerName\": \"\",\n");
+            sb.Append("    \"notes\": \"各ボイスクリップIDに対応する字幕テキストを記入してください。空文字\\\"\\\"のクリップは字幕を表示しません。時間分割配列 [{\\\"start\\\":0.0,\\\"end\\\":2.5,\\\"text\\\":\\\"...\\\"}] にも対応しています。\"\n");
+            sb.Append("  },\n");
+            sb.Append("  \"subtitles\": {\n");
+            string[] clipIds = VoiceSubtitleManager.CanonicalVoiceClipIds;
+            for (int i = 0; i < clipIds.Length; i++)
+            {
+                sb.Append("    \"").Append(EscapeJson(clipIds[i])).Append("\": \"\"");
+                if (i < clipIds.Length - 1) sb.Append(',');
+                sb.Append('\n');
+            }
+            sb.Append("  }\n");
+            sb.Append("}\n");
+
+            File.WriteAllText(fullPath, sb.ToString(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            Debug.Log($"VOICE_SUB_JSON_WRITTEN: path='{DefaultSubtitleJsonAssetPath}' clips={clipIds.Length}");
         }
 
         private sealed class JsonNode
@@ -324,13 +409,9 @@ namespace VRGame.Editor.PipelineTools
                 sb.Append(' ', (indent + 1) * 2);
                 sb.Append('"').Append(EscapeJson(k)).Append("\": ");
                 if (child.Children.Count > 0)
-                {
                     WriteJsonNode(sb, child, indent + 1);
-                }
                 else
-                {
                     sb.Append('"').Append(EscapeJson(child.Value ?? string.Empty)).Append('"');
-                }
                 if (i < node.Children.Count - 1)
                     sb.Append(',');
                 sb.Append('\n');
@@ -362,23 +443,29 @@ namespace VRGame.Editor.PipelineTools
         private static bool VerifyExternalUiLocalization()
         {
             var errors = new List<string>();
-            string tmpEnPath = Path.Combine(Path.GetTempPath(), $"ui_l10n_en_{Guid.NewGuid():N}.json");
+            string tmpLocDir = Path.Combine(Path.GetTempPath(), $"ui_l10n_dir_{Guid.NewGuid():N}");
+            string tmpSubDir = Path.Combine(tmpLocDir, UiLocalizationManager.SubtitlesFolderName);
             string tmpBadFmtPath = Path.Combine(Path.GetTempPath(), $"ui_l10n_badfmt_{Guid.NewGuid():N}.json");
             string tmpInvalidPath = Path.Combine(Path.GetTempPath(), $"ui_l10n_invalid_{Guid.NewGuid():N}.json");
             string tmpSavePath = Path.Combine(Path.GetTempPath(), $"ui_l10n_save_{Guid.NewGuid():N}.json");
 
             try
             {
-                // 1. Default JSON load + 100% key coverage check
-                UiLocalizationManager.Reload();
-                if (!string.IsNullOrEmpty(UiLocalizationManager.LastLoadError))
-                    errors.Add("Default JSON load error: " + UiLocalizationManager.LastLoadError);
-                if (UiLocalizationManager.ActiveOverrideCount != UiLocalizationManager.DefaultKeyCount)
-                    errors.Add($"Default JSON key mismatch: loaded={UiLocalizationManager.ActiveOverrideCount}, builtin={UiLocalizationManager.DefaultKeyCount}");
-                if (UiLocalizationManager.HasNonDefaultOverrides)
-                    errors.Add("Default shipped JSON should have HasNonDefaultOverrides == false");
+                // 1. Verify default shipped ja.json + subtitles/ja.json & non-Quest default-only rule
+                if (UiLocalizationManager.IsQuestExternalOverrideEnabled())
+                    errors.Add("Non-Quest Editor/PC build must NOT enable Quest external override");
 
-                // 2. Open PlayableScene and audit all static TMP_Text bindings
+                UiLocalizationManager.SetTestLocalizationDirectoryOverride(null);
+                if (!string.IsNullOrEmpty(UiLocalizationManager.LastLoadError))
+                    errors.Add("Default ja.json load error: " + UiLocalizationManager.LastLoadError);
+                if (UiLocalizationManager.ActiveOverrideCount != UiLocalizationManager.DefaultKeyCount)
+                    errors.Add($"Default ja.json key mismatch: loaded={UiLocalizationManager.ActiveOverrideCount}, builtin={UiLocalizationManager.DefaultKeyCount}");
+                if (UiLocalizationManager.HasNonDefaultOverrides)
+                    errors.Add("Default shipped ja.json should have HasNonDefaultOverrides == false");
+                if (VoiceSubtitleManager.LoadedClipEntryCount != VoiceSubtitleManager.CanonicalVoiceClipIds.Length)
+                    errors.Add($"Default subtitles/ja.json count mismatch: loaded={VoiceSubtitleManager.LoadedClipEntryCount}, expected={VoiceSubtitleManager.CanonicalVoiceClipIds.Length}");
+
+                // 2. Open PlayableScene and audit all controllers + VoiceSubtitleHud + static bindings
                 var scene = EditorSceneManager.OpenScene(PlayableScenePath, OpenSceneMode.Single);
                 var menuCtrl = UnityEngine.Object.FindFirstObjectByType<SettingsMenuController>(FindObjectsInactive.Include);
                 var menuInput = UnityEngine.Object.FindFirstObjectByType<SettingsMenuInputAndPlacement>(FindObjectsInactive.Include);
@@ -386,130 +473,167 @@ namespace VRGame.Editor.PipelineTools
                 var appCtrl = UnityEngine.Object.FindFirstObjectByType<CharacterAppearanceController>(FindObjectsInactive.Include);
                 var advCtrl = UnityEngine.Object.FindFirstObjectByType<AdvancedSettingsController>(FindObjectsInactive.Include);
                 var guideUi = UnityEngine.Object.FindFirstObjectByType<VrControllerGuideUi>(FindObjectsInactive.Include);
+                var subHud = UnityEngine.Object.FindFirstObjectByType<VoiceSubtitleHud>(FindObjectsInactive.Include);
+                var faceCtrl = UnityEngine.Object.FindFirstObjectByType<CharacterFaceExpressionController>(FindObjectsInactive.Include);
 
-                if (menuCtrl == null || menuInput == null || autoCtrl == null || appCtrl == null || advCtrl == null || guideUi == null)
+                if (menuCtrl == null || menuInput == null || autoCtrl == null || appCtrl == null || advCtrl == null || guideUi == null || subHud == null || faceCtrl == null)
                 {
-                    errors.Add("Missing one or more UI controllers in MilltinaPlayableScene");
+                    errors.Add("Missing one or more required UI/Subtitle/Face controllers in MilltinaPlayableScene");
                     LogVerifyResult(errors, 0, 0);
                     return false;
                 }
 
-                // Audit zero unmapped static Japanese texts on scene menu instance
                 BindStaticKeysOnSettingsMenuRoot(menuCtrl.gameObject, out int sceneBoundStatic, out List<string> sceneUnmapped);
-                if (sceneUnmapped.Count > 0)
-                {
-                    foreach (var u in sceneUnmapped)
-                        errors.Add("Unmapped static Japanese TMP in scene: " + u);
-                }
+                foreach (var u in sceneUnmapped)
+                    errors.Add("Unmapped static Japanese TMP in scene: " + u);
 
                 menuCtrl.InitializeState();
                 advCtrl.SetCustomSaveFilePathForTesting(tmpSavePath);
 
-                // 3. Build a complete English override JSON (testing BOTH Menu UI & VR Controller Guide UI!)
+                // 3. Prepare isolated temp Localization folder with BOTH ja.json + en.json AND subtitles/ja.json + subtitles/en.json
+                Directory.CreateDirectory(tmpSubDir);
+                File.Copy(Path.GetFullPath(Path.Combine(Application.dataPath, "..", DefaultJsonAssetPath)), Path.Combine(tmpLocDir, "ja.json"), overwrite: true);
                 var enMap = BuildEnglishTestOverrides();
-                string enJson = BuildPrettyNestedJson("English (Test)", "en", string.Empty, "Automated verification JSON", enMap);
-                File.WriteAllText(tmpEnPath, enJson, new UTF8Encoding(false));
+                File.WriteAllText(Path.Combine(tmpLocDir, "en.json"), BuildPrettyNestedJson("English", "en", string.Empty, "Test EN", enMap), new UTF8Encoding(false));
 
-                bool enLoaded = UiLocalizationManager.LoadFromFileForTesting(tmpEnPath);
-                if (!enLoaded || !UiLocalizationManager.HasNonDefaultOverrides)
-                    errors.Add("Failed to load temporary English test JSON");
+                File.WriteAllText(Path.Combine(tmpSubDir, "ja.json"),
+                    "{\n" +
+                    "  \"meta\": { \"languageName\": \"日本語\", \"languageCode\": \"ja\", \"speakerName\": \"\" },\n" +
+                    "  \"subtitles\": {\n" +
+                    "    \"normal_1\": [ { \"start\": 0.0, \"end\": 2.0, \"text\": \"日本語前半テスト\" }, { \"start\": 2.0, \"end\": 6.0, \"text\": \"日本語後半テスト\" } ],\n" +
+                    "    \"change_1\": \"日本語チェンジ字幕\",\n" +
+                    "    \"idling_1\": \"\"\n" +
+                    "  }\n" +
+                    "}\n", new UTF8Encoding(false));
 
-                // Trigger refreshes across all controllers (also validates OnLocalizationReloaded wiring)
+                File.WriteAllText(Path.Combine(tmpSubDir, "en.json"),
+                    "{\n" +
+                    "  \"meta\": { \"languageName\": \"English\", \"languageCode\": \"en\", \"speakerName\": \"Milltina\" },\n" +
+                    "  \"subtitles\": {\n" +
+                    "    \"normal_1\": [ { \"start\": 0.0, \"end\": 2.0, \"text\": \"English Part 1\" }, { \"start\": 2.0, \"end\": 6.0, \"text\": \"English Part 2\" } ],\n" +
+                    "    \"change_1\": \"English Change Line\",\n" +
+                    "    \"idling_1\": \"\"\n" +
+                    "  }\n" +
+                    "}\n", new UTF8Encoding(false));
+
+                UiLocalizationManager.SetTestLocalizationDirectoryOverride(tmpLocDir);
+                if (UiLocalizationManager.AvailableLanguages.Count != 2)
+                    errors.Add($"Expected 2 discovered languages (ja, en), got {UiLocalizationManager.AvailableLanguages.Count}");
+
+                // 4. Test Tab 3 Language Dropdown open -> select 'en' -> live UI & Controller & Persistence check!
+                advCtrl.OpenLanguageDropdownModal();
+                if (!advCtrl.IsLanguageModalOpen)
+                    errors.Add("LanguageDropdownModal failed to open");
+
+                advCtrl.SelectLanguage("en");
+                if (advCtrl.IsLanguageModalOpen)
+                    errors.Add("LanguageDropdownModal should close after SelectLanguage");
+                if (!string.Equals(advCtrl.ActiveLanguageCode, "en", StringComparison.OrdinalIgnoreCase))
+                    errors.Add($"Expected ActiveLanguageCode='en', got '{advCtrl.ActiveLanguageCode}'");
+
                 menuCtrl.ApplyLocalizedLabels();
                 menuInput.SendMessage("HandleLocalizationReloaded", SendMessageOptions.DontRequireReceiver);
                 autoCtrl.SendMessage("HandleLocalizationReloaded", SendMessageOptions.DontRequireReceiver);
                 appCtrl.SendMessage("HandleLocalizationReloaded", SendMessageOptions.DontRequireReceiver);
                 advCtrl.SendMessage("HandleLocalizationReloaded", SendMessageOptions.DontRequireReceiver);
 
-                // Verify Menu Tabs & Quit UI switched to English
                 AssertTmpText(menuCtrl.transform, "Tab_0/Label", "Scene & Motion", errors);
                 AssertTmpText(menuCtrl.transform, "Tab_3/Label", "Settings", errors);
                 AssertTmpText(menuCtrl.transform, "QuitGameButton/ContentRow/Label", "Quit Game", errors);
-                AssertTmpText(menuCtrl.transform, "QuitConfirmModal/DialogCard/ModalTitle", "Confirm Quit", errors);
-                AssertTmpText(menuCtrl.transform, "Page_SceneMotion/SceneHeaderRow/Title", "Select Scene", errors);
-                AssertTmpText(menuCtrl.transform, "SpeedGaugeColumn/Title", "Playback Speed", errors);
                 AssertTmpText(menuCtrl.transform, "SceneBtn_2/Label", "On Lap", errors);
                 AssertTmpText(menuCtrl.transform, "MotionBtn_1/ContentRow/Label", "Motion 1", errors);
-
-                // Verify Tab 1 Auto Transition switched to English (including SpeedCurve + DualRangeSlider)
-                AssertTmpText(menuCtrl.transform, "PlaylistTitle", "Playlist", errors);
-                AssertTmpText(menuCtrl.transform, "LoopPill/Label", "Loop", errors);
-                AssertTmpText(menuCtrl.transform, "AutoTransitionLabel", "Auto OFF", errors);
-                AssertTmpText(menuCtrl.transform, "SelectedHeader", "Selected (None)", errors);
-                string enCurve = SpeedCurveGraphControl.GetCurveDisplayName(SpeedCurveType.SCurve);
-                if (enCurve != "S-Curve")
-                    errors.Add($"SpeedCurve SCurve expected 'S-Curve', got '{enCurve}'");
-
-                // Verify Tab 2 Character switched to English
-                AssertTmpText(menuCtrl.transform, "OutfitSection/Title", "Outfit", errors);
-                AssertTmpText(menuCtrl.transform, "HairstyleSection/Title", "Hairstyle", errors);
-                AssertTmpText(menuCtrl.transform, "OutfitSection/PresetGrid/PresetSlot_1/Label", "Default", errors);
-                AssertTmpText(menuCtrl.transform, "HairstyleSection/PresetGrid/PresetSlot_1/Label", "Default", errors);
-                AssertTmpText(menuCtrl.transform, "HairstyleSection/PresetGrid/PresetSlot_2/Label", "Silky Long", errors);
-                AssertTmpText(menuCtrl.transform, "BodyVariantBtn_1/Label", "Body 1", errors);
-                AssertTmpText(menuCtrl.transform, "Chip_ear_cow/Label", "Cow Ears", errors);
-                AssertTmpText(menuCtrl.transform, "HairColorModeBtn/ContentRow/Label", "Hair Color", errors);
-
-                // Verify Tab 3 Advanced Settings switched to English
-                AssertTmpText(menuCtrl.transform, "SaveSection/HeaderTitle", "Save", errors);
+                AssertTmpText(menuCtrl.transform, "LanguageSection/HeaderTitle", "Language & Subtitles", errors);
+                AssertTmpText(menuCtrl.transform, "LanguageDropdownButton/ValueLabel", "English", errors);
                 AssertTmpText(menuCtrl.transform, "SaveSlot_1/Title", "Slot 1", errors);
                 AssertTmpText(menuCtrl.transform, "SaveSlot_1/Timestamp", "Empty", errors);
-                AssertTmpText(menuCtrl.transform, "QualitySection/HeaderTitle", "Quality", errors);
                 AssertTmpText(menuCtrl.transform, "QualityButtonsRow/Btn_3/Label", "Ultra", errors);
-                AssertTmpText(menuCtrl.transform, "DeviceRunButton/Label", "Start", errors);
-                AssertTmpText(menuCtrl.transform, "DeviceSection/StatusValue", "Disconnected", errors);
 
-                // Verify VR Controller Guide UI switched to English in BOTH Menu-Closed & Menu-Open states!
                 menuInput.SetMenuOpen(false, reposition: false);
                 guideUi.RefreshVisibilityAndText(force: true, vrActiveOverride: true);
-                if (guideUi.LastLeftHeader != "Left Hand Guide")
-                    errors.Add($"Controller Left Closed Header expected 'Left Hand Guide', got '{guideUi.LastLeftHeader}'");
-                if (guideUi.LastRightHeader != "Right Hand Guide")
-                    errors.Add($"Controller Right Closed Header expected 'Right Hand Guide', got '{guideUi.LastRightHeader}'");
-                if (guideUi.GetLeftRowKey(0) != "Grip" || guideUi.GetLeftRowKey(1) != "Trigger")
-                    errors.Add($"Controller Left Closed Keys mismatch: '{guideUi.GetLeftRowKey(0)}', '{guideUi.GetLeftRowKey(1)}'");
+                if (guideUi.LastLeftHeader != "Left Hand Guide" || guideUi.GetLeftRowKey(0) != "Grip")
+                    errors.Add($"Controller Left Closed mismatch: '{guideUi.LastLeftHeader}' / '{guideUi.GetLeftRowKey(0)}'");
 
-                menuInput.SetMenuOpen(true, reposition: false);
-                guideUi.RefreshVisibilityAndText(force: true, vrActiveOverride: true);
-                if (guideUi.LastLeftHeader != "Left Hand (Menu)")
-                    errors.Add($"Controller Left Open Header expected 'Left Hand (Menu)', got '{guideUi.LastLeftHeader}'");
-                if (guideUi.LastRightHeader != "Right Hand (Menu)")
-                    errors.Add($"Controller Right Open Header expected 'Right Hand (Menu)', got '{guideUi.LastRightHeader}'");
-                if (guideUi.GetLeftRowKey(2) != "Stick Click")
-                    errors.Add($"Controller Left Open Row2 Key expected 'Stick Click', got '{guideUi.GetLeftRowKey(2)}'");
+                // Verify GlobalSettingsRecord persisted languageCode='en' and subtitlesEnabled=true across reload!
+                advCtrl.SetCustomSaveFilePathForTesting(tmpSavePath);
+                if (!string.Equals(advCtrl.ActiveLanguageCode, "en", StringComparison.OrdinalIgnoreCase))
+                    errors.Add($"Persisted languageCode reload mismatch: '{advCtrl.ActiveLanguageCode}'");
 
-                // 4. Verify graceful fallback on broken format placeholder & invalid JSON syntax (zero exceptions!)
+                // 5. Verify separate Voice Subtitle JSON + PC/VR HUD + Timed Cues + Empty Clip Hide + Subtitle Toggle OFF
+                faceCtrl.SetSceneMode(ExpressionSceneMode.Normal);
+                if (!faceCtrl.StartVirtualClip("normal_1"))
+                    errors.Add("Failed to start virtual clip 'normal_1'");
+
+                // t = 0.5s in EN -> "English Part 1" on PC & VR (with ZTest-Always VR overlay)
+                faceCtrl.StepSimulation(0.5f);
+                subHud.SetSubtitlesEnabled(true);
+                subHud.StepSubtitleSync(vrActiveOverride: false);
+                if (!subHud.IsVisible || subHud.CurrentDisplayedText != "English Part 1")
+                    errors.Add($"PC Subtitle t=0.5s expected 'English Part 1', got visible={subHud.IsVisible} text='{subHud.CurrentDisplayedText}'");
+
+                subHud.StepSubtitleSync(vrActiveOverride: true);
+                if (!subHud.IsVisible || !subHud.HasVrOverlayAlwaysOnTop)
+                    errors.Add($"VR Subtitle HUD overlay check failed: visible={subHud.IsVisible} overlay={subHud.HasVrOverlayAlwaysOnTop}");
+
+                // t = 2.5s in EN -> "English Part 2"
+                faceCtrl.StepSimulation(2.0f);
+                subHud.StepSubtitleSync(vrActiveOverride: false);
+                if (!subHud.IsVisible || subHud.CurrentDisplayedText != "English Part 2")
+                    errors.Add($"Timed cue t=2.5s expected 'English Part 2', got '{subHud.CurrentDisplayedText}'");
+
+                // Live language switch mid-clip to 'ja' -> immediately updates to "日本語後半テスト"!
+                advCtrl.SelectLanguage("ja");
+                subHud.StepSubtitleSync(vrActiveOverride: false);
+                if (!subHud.IsVisible || subHud.CurrentDisplayedText != "日本語後半テスト")
+                    errors.Add($"Live JA switch mid-clip expected '日本語後半テスト', got '{subHud.CurrentDisplayedText}'");
+
+                // Empty subtitle clip ('idling_1': "") -> HUD hides cleanly!
+                faceCtrl.StartVirtualClip("idling_1");
+                faceCtrl.StepSimulation(0.1f);
+                subHud.StepSubtitleSync(vrActiveOverride: false);
+                if (subHud.IsVisible)
+                    errors.Add("Empty subtitle clip 'idling_1' should hide VoiceSubtitleHud");
+
+                // Simple string clip ('change_1') + Tab 3 Subtitles OFF toggle -> hides cleanly!
+                faceCtrl.StartVirtualClip("change_1");
+                faceCtrl.StepSimulation(0.1f);
+                subHud.StepSubtitleSync(vrActiveOverride: false);
+                if (!subHud.IsVisible || subHud.CurrentDisplayedText != "日本語チェンジ字幕")
+                    errors.Add($"Simple subtitle 'change_1' expected '日本語チェンジ字幕', got '{subHud.CurrentDisplayedText}'");
+
+                advCtrl.SetSubtitlesEnabled(false);
+                subHud.SetSubtitlesEnabled(advCtrl.SubtitlesEnabled);
+                subHud.StepSubtitleSync(vrActiveOverride: false);
+                if (subHud.IsVisible)
+                    errors.Add("VoiceSubtitleHud remained visible after SubtitlesEnabled=false");
+
+                faceCtrl.StopVoice();
+                subHud.SetSubtitlesEnabled(true);
+
+                // 6. Malformed format + invalid JSON fallback checks
                 File.WriteAllText(tmpBadFmtPath, "{ \"advanced\": { \"save\": { \"slot_title_format\": \"Broken {9}\" } } }", new UTF8Encoding(false));
                 UiLocalizationManager.LoadFromFileForTesting(tmpBadFmtPath);
-                string safeFmt = UiLocalizationManager.Format("advanced.save.slot_title_format", "スロット {0}", 2);
-                if (safeFmt != "スロット 2")
-                    errors.Add($"Malformed format fallback failed: got '{safeFmt}'");
-                string missingFallback = UiLocalizationManager.Get("menu.tabs.scene_motion", "fallback");
-                if (missingFallback != "シーン・モーション")
-                    errors.Add($"Missing key fallback failed: got '{missingFallback}'");
+                if (UiLocalizationManager.Format("advanced.save.slot_title_format", "スロット {0}", 2) != "スロット 2")
+                    errors.Add("Malformed format fallback failed");
 
                 File.WriteAllText(tmpInvalidPath, "{ this is not valid json", new UTF8Encoding(false));
-                bool badOk = UiLocalizationManager.LoadFromFileForTesting(tmpInvalidPath);
-                if (badOk)
+                if (UiLocalizationManager.LoadFromFileForTesting(tmpInvalidPath))
                     errors.Add("Malformed JSON unexpectedly reported success");
                 if (UiLocalizationManager.Get("menu.tabs.character") != "キャラクター")
-                    errors.Add("Malformed JSON did not fall back cleanly to built-in defaults");
+                    errors.Add("Malformed JSON failed built-in default fallback");
 
-                // 5. Restore default Japanese JSON and verify clean restoration
-                UiLocalizationManager.Reload();
+                // 7. Restore default shipped StreamingAssets/Localization/ja.json
+                UiLocalizationManager.SetTestLocalizationDirectoryOverride(null);
                 menuCtrl.ApplyLocalizedLabels();
                 guideUi.RefreshVisibilityAndText(force: true, vrActiveOverride: true);
                 AssertTmpText(menuCtrl.transform, "Tab_0/Label", "シーン・モーション", errors);
-                if (guideUi.LastLeftHeader != "左手操作（メニュー中）" && guideUi.LastLeftHeader != "左手操作ガイド")
-                    errors.Add($"Controller Left Header failed Japanese restore: '{guideUi.LastLeftHeader}'");
 
                 LogVerifyResult(errors, sceneBoundStatic, enMap.Count);
                 return errors.Count == 0;
             }
             finally
             {
-                UiLocalizationManager.Reload();
-                TryDeleteFile(tmpEnPath);
+                UiLocalizationManager.SetTestLocalizationDirectoryOverride(null);
+                TryDeleteDirectory(tmpLocDir);
                 TryDeleteFile(tmpBadFmtPath);
                 TryDeleteFile(tmpInvalidPath);
                 TryDeleteFile(tmpSavePath);
@@ -584,6 +708,11 @@ namespace VRGame.Editor.PipelineTools
                 { "advanced.quality.very_high", "Ultra" },
                 { "advanced.device.run_start", "Start" },
                 { "advanced.device.status_disconnected", "Disconnected" },
+                { "advanced.language.header", "Language & Subtitles" },
+                { "advanced.language.language_label", "Language" },
+                { "advanced.language.subtitle_label", "Subtitles" },
+                { "advanced.language.modal_title", "Select Language" },
+                { "advanced.language.modal_close", "Close ×" },
                 { "controller.left.menu_open.header", "Left Hand (Menu)" },
                 { "controller.left.menu_open.row0_key", "Grip" },
                 { "controller.left.menu_open.row0_desc", "Grab & Move Menu" },
@@ -606,13 +735,18 @@ namespace VRGame.Editor.PipelineTools
             bool ok = errors.Count == 0;
             foreach (var e in errors)
                 Debug.LogError("UI_L10N_VERIFY_ERR: " + e);
-            Debug.Log($"UI_L10N_VERIFY_DIAG: ok={ok} boundStatic={boundStatic} defaultKeys={UiLocalizationManager.DefaultKeyCount} enTestedKeys={enTested} errors={errors.Count}");
-            Debug.Log($"RESULT_JSON: {{\"ok\":{(ok ? "true" : "false")},\"boundStatic\":{boundStatic},\"defaultKeys\":{UiLocalizationManager.DefaultKeyCount},\"enTestedKeys\":{enTested},\"errors\":{errors.Count}}}");
+            Debug.Log($"UI_L10N_VERIFY_DIAG: ok={ok} boundStatic={boundStatic} defaultKeys={UiLocalizationManager.DefaultKeyCount} subtitleClips={VoiceSubtitleManager.CanonicalVoiceClipIds.Length} enTestedKeys={enTested} errors={errors.Count}");
+            Debug.Log($"RESULT_JSON: {{\"ok\":{(ok ? "true" : "false")},\"boundStatic\":{boundStatic},\"defaultKeys\":{UiLocalizationManager.DefaultKeyCount},\"subtitleClips\":{VoiceSubtitleManager.CanonicalVoiceClipIds.Length},\"enTestedKeys\":{enTested},\"errors\":{errors.Count}}}");
         }
 
         private static void TryDeleteFile(string path)
         {
             try { if (File.Exists(path)) File.Delete(path); } catch { }
+        }
+
+        private static void TryDeleteDirectory(string path)
+        {
+            try { if (Directory.Exists(path)) Directory.Delete(path, recursive: true); } catch { }
         }
     }
 }

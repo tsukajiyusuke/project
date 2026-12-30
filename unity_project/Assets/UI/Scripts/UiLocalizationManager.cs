@@ -10,25 +10,49 @@ using UnityEngine.Networking;
 namespace VRGame.UI
 {
     /// <summary>
+    /// Metadata for a discovered external localization JSON file in Localization/*.json.
+    /// </summary>
+    public readonly struct LanguageOptionInfo
+    {
+        public readonly string Code;
+        public readonly string DisplayName;
+        public readonly string FilePath;
+        public readonly bool IsUserOverride;
+
+        public LanguageOptionInfo(string code, string displayName, string filePath, bool isUserOverride)
+        {
+            Code = code ?? string.Empty;
+            DisplayName = string.IsNullOrEmpty(displayName) ? (code ?? string.Empty) : displayName;
+            FilePath = filePath ?? string.Empty;
+            IsUserOverride = isUserOverride;
+        }
+    }
+
+    /// <summary>
     /// External JSON UI localization loader for Menu UI (Tabs 0..3 + Quit + Footer) and VR Controller Guide UI.
-    /// Allows users and community translators to edit plain UTF-8 JSON without reverse-engineering game assets.
     ///
-    /// Load priority at game startup (higher overrides lower per-key; missing keys gracefully fall back to built-in Japanese defaults):
-    ///   1. Windows Standalone exe-adjacent override:  &lt;GameExeDir&gt;/Localization/ui_text.json
-    ///   2. Cross-platform user override (Quest/PC):   &lt;Application.persistentDataPath&gt;/Localization/ui_text.json
-    ///   3. Default shipped template:                  &lt;Application.streamingAssetsPath&gt;/Localization/ui_text.json
+    /// Folder & platform loading rules:
+    ///   - Non-Quest (Windows PC Standalone / Editor):
+    ///       Reads ONLY from the default shipped folder: &lt;Application.streamingAssetsPath&gt;/Localization/*.json
+    ///   - Quest (Android Player):
+    ///       Auto-extracts shipped defaults on first launch into &lt;Application.persistentDataPath&gt;/Localization/,
+    ///       then scans both StreamingAssets and persistentDataPath (persistentDataPath overrides matching languageCode).
     ///
-    /// On Android/Quest first launch, automatically copies the shipped template into persistentDataPath/Localization/
-    /// so Quest users can edit it directly over USB without unpacking APKs.
+    /// Any *.json file dropped into Localization/ is automatically discovered and listed in the Tab 3 Language dropdown.
+    /// Separate voice subtitle files live under Localization/subtitles/&lt;languageCode&gt;.json (managed by VoiceSubtitleManager).
     /// </summary>
     public static class UiLocalizationManager
     {
         public const string LocalizationFolderName = "Localization";
-        public const string DefaultJsonFileName = "ui_text.json";
+        public const string SubtitlesFolderName = "subtitles";
+        public const string DefaultLanguageCode = "ja";
+        public const string DefaultLanguageName = "日本語";
+        public const string DefaultJsonFileName = "ja.json";
         public const string ReadmeFileName = "README_LOCALIZATION.txt";
 
         private static readonly Dictionary<string, string> BuiltinDefaults = BuildDefaultTable();
         private static readonly Dictionary<string, string> ActiveOverrides = new Dictionary<string, string>(StringComparer.Ordinal);
+        private static readonly List<LanguageOptionInfo> DiscoveredLanguages = new List<LanguageOptionInfo>(8);
 
         private struct OriginalTextStyle
         {
@@ -45,10 +69,11 @@ namespace VRGame.UI
         private static bool _hasNonDefaultOverrides;
         private static bool _runtimeFallbacksInitialized;
         private static string _activeSourcePath = string.Empty;
-        private static string _activeLanguageName = "日本語 (Default)";
-        private static string _activeLanguageCode = "ja";
+        private static string _activeLanguageName = DefaultLanguageName;
+        private static string _activeLanguageCode = DefaultLanguageCode;
         private static string _activeCustomFontFile = string.Empty;
         private static string _lastLoadError = string.Empty;
+        private static string _testDirectoryOverride = string.Empty;
 
         public static event Action OnLocalizationReloaded;
 
@@ -60,82 +85,93 @@ namespace VRGame.UI
         public static string LastLoadError => _lastLoadError;
         public static int DefaultKeyCount => BuiltinDefaults.Count;
         public static int ActiveOverrideCount => ActiveOverrides.Count;
+        public static IReadOnlyList<LanguageOptionInfo> AvailableLanguages
+        {
+            get
+            {
+                EnsureLoaded();
+                return DiscoveredLanguages;
+            }
+        }
 
         public static IReadOnlyDictionary<string, string> GetBuiltinDefaults() => BuiltinDefaults;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         private static void InitializeOnGameStartup()
         {
-            Reload();
+            Reload(DefaultLanguageCode);
         }
 
         public static void EnsureLoaded()
         {
             if (!_loaded)
-                Reload();
+                Reload(DefaultLanguageCode);
         }
 
         /// <summary>
-        /// Reloads localization JSON from disk using standard priority order and notifies all bound UI components.
+        /// Scans available Localization/*.json files and loads the requested language code (falling back to 'ja' if unavailable).
         /// </summary>
-        public static void Reload()
+        public static void Reload(string preferredLanguageCode = null)
         {
             _loaded = true;
             _lastLoadError = string.Empty;
-            ActiveOverrides.Clear();
-            _activeSourcePath = string.Empty;
-            _activeLanguageName = "日本語 (Default)";
-            _activeLanguageCode = "ja";
-            _activeCustomFontFile = string.Empty;
+            string requestedCode = string.IsNullOrEmpty(preferredLanguageCode)
+                ? (string.IsNullOrEmpty(_activeLanguageCode) ? DefaultLanguageCode : _activeLanguageCode)
+                : preferredLanguageCode.Trim();
 
             if (Application.isPlaying)
-                EnsureAndroidUserTemplateExtracted();
+                EnsureQuestUserTemplatesExtracted();
 
-            // Base layer: shipped StreamingAssets/Localization/ui_text.json (if readable on filesystem / APK)
-            string streamingPath = GetStreamingJsonPath();
-            string streamingJson = TryReadTextFileOrStreamingAsset(streamingPath);
-            if (!string.IsNullOrEmpty(streamingJson))
+            DiscoverAvailableLanguages();
+
+            if (!TryLoadDiscoveredLanguageInternal(requestedCode))
             {
-                if (TryMergeJsonString(streamingJson, streamingPath))
-                    _activeSourcePath = streamingPath;
+                if (!string.Equals(requestedCode, DefaultLanguageCode, StringComparison.OrdinalIgnoreCase))
+                {
+                    Debug.LogWarning($"UI_L10N_WARN: Requested language '{requestedCode}' not found; falling back to '{DefaultLanguageCode}'.");
+                    TryLoadDiscoveredLanguageInternal(DefaultLanguageCode);
+                }
             }
 
-            // Override layer 2: persistentDataPath/Localization/ui_text.json (Quest USB & cross-platform user edits)
-            string persistentPath = GetPersistentJsonPath();
-            if (!string.Equals(persistentPath, streamingPath, StringComparison.OrdinalIgnoreCase) && File.Exists(persistentPath))
-            {
-                string userJson = TryReadUtf8File(persistentPath);
-                if (!string.IsNullOrEmpty(userJson) && TryMergeJsonString(userJson, persistentPath))
-                    _activeSourcePath = persistentPath;
-            }
-
-            // Override layer 1 (highest priority): <GameExeDir>/Localization/ui_text.json on Windows Standalone builds
-            string exeAdjacentPath = GetWindowsExeAdjacentJsonPath();
-            if (!string.IsNullOrEmpty(exeAdjacentPath) &&
-                !string.Equals(exeAdjacentPath, streamingPath, StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(exeAdjacentPath, persistentPath, StringComparison.OrdinalIgnoreCase) &&
-                File.Exists(exeAdjacentPath))
-            {
-                string exeJson = TryReadUtf8File(exeAdjacentPath);
-                if (!string.IsNullOrEmpty(exeJson) && TryMergeJsonString(exeJson, exeAdjacentPath))
-                    _activeSourcePath = exeAdjacentPath;
-            }
-
-            RecomputeNonDefaultFlag();
-
-            if (Application.isPlaying)
-                EnsureRuntimeFontFallbacks(_activeSourcePath, _activeCustomFontFile);
+            VoiceSubtitleManager.LoadForLanguage(_activeLanguageCode, _testDirectoryOverride);
 
             Debug.Log(
-                $"UI_L10N_LOADED: lang='{_activeLanguageName}'({_activeLanguageCode}) overrides={ActiveOverrides.Count}/{BuiltinDefaults.Count} " +
-                $"nonDefault={_hasNonDefaultOverrides} source='{_activeSourcePath}' error='{_lastLoadError}'");
+                $"UI_L10N_LOADED: lang='{_activeLanguageName}'({_activeLanguageCode}) available={DiscoveredLanguages.Count} " +
+                $"overrides={ActiveOverrides.Count}/{BuiltinDefaults.Count} nonDefault={_hasNonDefaultOverrides} source='{_activeSourcePath}' error='{_lastLoadError}'");
 
             NotifyReloaded();
         }
 
         /// <summary>
-        /// Loads an explicit external JSON file (used by automated verification and optional runtime reload tools).
-        /// Missing keys automatically fall back to built-in defaults.
+        /// Switches active UI + Voice Subtitle language immediately without restarting the game.
+        /// </summary>
+        public static bool SelectLanguage(string languageCode)
+        {
+            EnsureLoaded();
+            if (string.IsNullOrEmpty(languageCode))
+                languageCode = DefaultLanguageCode;
+
+            DiscoverAvailableLanguages();
+            bool found = TryLoadDiscoveredLanguageInternal(languageCode);
+            if (!found && !string.Equals(languageCode, DefaultLanguageCode, StringComparison.OrdinalIgnoreCase))
+                TryLoadDiscoveredLanguageInternal(DefaultLanguageCode);
+
+            VoiceSubtitleManager.LoadForLanguage(_activeLanguageCode, _testDirectoryOverride);
+            NotifyReloaded();
+            return found;
+        }
+
+        /// <summary>
+        /// Temporarily redirects localization folder scanning for isolated automated verification (pass null/empty to restore default).
+        /// </summary>
+        public static void SetTestLocalizationDirectoryOverride(string customLocalizationDir)
+        {
+            _testDirectoryOverride = customLocalizationDir ?? string.Empty;
+            Reload(DefaultLanguageCode);
+        }
+
+        /// <summary>
+        /// Loads an explicit external JSON file directly (for automated verification). Missing keys fall back to defaults.
         /// </summary>
         public static bool LoadFromFileForTesting(string filePath)
         {
@@ -143,8 +179,8 @@ namespace VRGame.UI
             _lastLoadError = string.Empty;
             ActiveOverrides.Clear();
             _activeSourcePath = string.Empty;
-            _activeLanguageName = "日本語 (Default)";
-            _activeLanguageCode = "ja";
+            _activeLanguageName = DefaultLanguageName;
+            _activeLanguageCode = DefaultLanguageCode;
             _activeCustomFontFile = string.Empty;
 
             bool ok = false;
@@ -168,6 +204,7 @@ namespace VRGame.UI
             if (Application.isPlaying)
                 EnsureRuntimeFontFallbacks(_activeSourcePath, _activeCustomFontFile);
 
+            VoiceSubtitleManager.LoadForLanguage(_activeLanguageCode, _testDirectoryOverride);
             NotifyReloaded();
             return ok;
         }
@@ -219,7 +256,7 @@ namespace VRGame.UI
         /// <summary>
         /// Applies localized text to a TMP_Text component.
         /// Keeps default Japanese 100% pixel-identical; when non-default translated text is active, enables smooth
-        /// auto-sizing within [58%..100%] of the original font size so longer translations never overflow buttons.
+        /// auto-sizing within [56%..100%] of the original font size so longer translations never overflow buttons.
         /// </summary>
         public static void ApplyText(TMP_Text tmp, string text, bool allowAutoFit = true)
         {
@@ -262,29 +299,225 @@ namespace VRGame.UI
             ApplyText(tmp, Get(key, fallback), allowAutoFit);
         }
 
-        public static string GetStreamingJsonPath()
+        public static string GetStreamingLocalizationDir()
         {
-            return Path.Combine(Application.streamingAssetsPath, LocalizationFolderName, DefaultJsonFileName);
+            return Path.Combine(Application.streamingAssetsPath, LocalizationFolderName);
         }
 
-        public static string GetPersistentJsonPath()
+        public static string GetQuestPersistentLocalizationDir()
         {
-            return Path.Combine(Application.persistentDataPath, LocalizationFolderName, DefaultJsonFileName);
+            return Path.Combine(Application.persistentDataPath, LocalizationFolderName);
         }
 
-        public static string GetWindowsExeAdjacentJsonPath()
+        public static bool IsQuestExternalOverrideEnabled()
         {
-#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+#if UNITY_ANDROID && !UNITY_EDITOR
+            return true;
+#else
+            return false;
+#endif
+        }
+
+        public static string GetStreamingJsonPath(string fileName = DefaultJsonFileName)
+        {
+            return Path.Combine(GetStreamingLocalizationDir(), fileName);
+        }
+
+        internal static string TryReadTextFileOrStreamingAsset(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return null;
+            if (path.Contains("://") || path.Contains(":///"))
+            {
+                try
+                {
+                    using (var req = UnityWebRequest.Get(path))
+                    {
+                        var op = req.SendWebRequest();
+                        int guard = 0;
+                        while (!op.isDone && guard++ < 500000) { }
+                        if (req.result == UnityWebRequest.Result.Success)
+                            return req.downloadHandler.text;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogWarning($"UI_L10N_WARN: Failed reading StreamingAsset '{path}': {ex.Message}");
+                }
+                return null;
+            }
+
+            return File.Exists(path) ? TryReadUtf8File(path) : null;
+        }
+
+        internal static string TryReadUtf8File(string path)
+        {
             try
             {
-                // Application.dataPath is "<GameDir>/<AppName>_Data"; parent is "<GameDir>" (next to .exe)
-                string gameDir = Directory.GetParent(Application.dataPath)?.FullName;
-                if (!string.IsNullOrEmpty(gameDir))
-                    return Path.Combine(gameDir, LocalizationFolderName, DefaultJsonFileName);
+                return File.ReadAllText(path, Encoding.UTF8);
             }
-            catch { }
-#endif
-            return string.Empty;
+            catch (Exception ex)
+            {
+                _lastLoadError = $"Failed to read '{path}': {ex.Message}";
+                Debug.LogWarning($"UI_L10N_WARN: {_lastLoadError}");
+                return null;
+            }
+        }
+
+        private static void DiscoverAvailableLanguages()
+        {
+            DiscoveredLanguages.Clear();
+            var byCode = new Dictionary<string, LanguageOptionInfo>(StringComparer.OrdinalIgnoreCase);
+
+            // Always seed built-in Japanese entry first (may be enriched with file path below)
+            byCode[DefaultLanguageCode] = new LanguageOptionInfo(DefaultLanguageCode, DefaultLanguageName, string.Empty, isUserOverride: false);
+
+            if (!string.IsNullOrEmpty(_testDirectoryOverride))
+            {
+                ScanDirectoryForLanguageFiles(_testDirectoryOverride, isUserOverride: true, byCode);
+            }
+            else
+            {
+                // Base layer: default shipped StreamingAssets/Localization/*.json (ONLY source on non-Quest platforms!)
+                string streamingDir = GetStreamingLocalizationDir();
+                if (!streamingDir.Contains("://") && Directory.Exists(streamingDir))
+                {
+                    ScanDirectoryForLanguageFiles(streamingDir, isUserOverride: false, byCode);
+                }
+                else
+                {
+                    // On Android/Quest APK StreamingAssets cannot be enumerated via Directory.GetFiles,
+                    // so probe shipped ja.json explicitly before scanning Quest persistentDataPath.
+                    string shippedJa = GetStreamingJsonPath(DefaultJsonFileName);
+                    string rawJa = TryReadTextFileOrStreamingAsset(shippedJa);
+                    if (!string.IsNullOrEmpty(rawJa))
+                    {
+                        TryExtractMeta(rawJa, DefaultLanguageCode, out string code, out string displayName);
+                        byCode[code] = new LanguageOptionInfo(code, displayName, shippedJa, isUserOverride: false);
+                    }
+                }
+
+                // Quest-only external user folder (Android/data/<pkg>/files/Localization/*.json)
+                if (IsQuestExternalOverrideEnabled())
+                {
+                    string questDir = GetQuestPersistentLocalizationDir();
+                    if (Directory.Exists(questDir))
+                        ScanDirectoryForLanguageFiles(questDir, isUserOverride: true, byCode);
+                }
+            }
+
+            // Keep default 'ja' first, then sort all additional languages alphabetically by display name / code
+            if (byCode.TryGetValue(DefaultLanguageCode, out var jaInfo))
+                DiscoveredLanguages.Add(jaInfo);
+
+            var extras = new List<LanguageOptionInfo>(byCode.Count);
+            foreach (var kv in byCode)
+            {
+                if (!string.Equals(kv.Key, DefaultLanguageCode, StringComparison.OrdinalIgnoreCase))
+                    extras.Add(kv.Value);
+            }
+            extras.Sort((a, b) => string.Compare(a.Code, b.Code, StringComparison.OrdinalIgnoreCase));
+            DiscoveredLanguages.AddRange(extras);
+        }
+
+        private static void ScanDirectoryForLanguageFiles(
+            string dirPath,
+            bool isUserOverride,
+            Dictionary<string, LanguageOptionInfo> byCode)
+        {
+            if (string.IsNullOrEmpty(dirPath) || !Directory.Exists(dirPath))
+                return;
+
+            string[] files;
+            try
+            {
+                files = Directory.GetFiles(dirPath, "*.json", SearchOption.TopDirectoryOnly);
+            }
+            catch
+            {
+                return;
+            }
+
+            Array.Sort(files, StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < files.Length; i++)
+            {
+                string filePath = files[i];
+                string baseName = Path.GetFileNameWithoutExtension(filePath);
+                if (string.IsNullOrEmpty(baseName))
+                    continue;
+
+                string raw = TryReadUtf8File(filePath);
+                if (string.IsNullOrEmpty(raw))
+                    continue;
+
+                if (!TryExtractMeta(raw, baseName, out string code, out string displayName))
+                    continue;
+
+                byCode[code] = new LanguageOptionInfo(code, displayName, filePath, isUserOverride);
+            }
+        }
+
+        private static bool TryExtractMeta(string rawJson, string fallbackCode, out string code, out string displayName)
+        {
+            code = fallbackCode;
+            displayName = string.Equals(fallbackCode, DefaultLanguageCode, StringComparison.OrdinalIgnoreCase)
+                ? DefaultLanguageName
+                : fallbackCode;
+
+            try
+            {
+                var parsed = new Dictionary<string, string>(StringComparer.Ordinal);
+                var parser = new FlatJsonParser(rawJson);
+                parser.ParseRootObject(parsed);
+
+                if (parsed.TryGetValue("meta.languageCode", out string c) && !string.IsNullOrWhiteSpace(c))
+                    code = c.Trim();
+                if (parsed.TryGetValue("meta.languageName", out string n) && !string.IsNullOrWhiteSpace(n))
+                    displayName = n.Trim();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"UI_L10N_WARN: Skipping malformed localization file ({fallbackCode}): {ex.Message}");
+                return false;
+            }
+        }
+
+        private static bool TryLoadDiscoveredLanguageInternal(string languageCode)
+        {
+            LanguageOptionInfo target = default;
+            bool found = false;
+            for (int i = 0; i < DiscoveredLanguages.Count; i++)
+            {
+                if (string.Equals(DiscoveredLanguages[i].Code, languageCode, StringComparison.OrdinalIgnoreCase))
+                {
+                    target = DiscoveredLanguages[i];
+                    found = true;
+                    break;
+                }
+            }
+
+            if (!found)
+                return false;
+
+            ActiveOverrides.Clear();
+            _lastLoadError = string.Empty;
+            _activeSourcePath = target.FilePath;
+            _activeLanguageCode = target.Code;
+            _activeLanguageName = target.DisplayName;
+            _activeCustomFontFile = string.Empty;
+
+            if (!string.IsNullOrEmpty(target.FilePath))
+            {
+                string raw = TryReadTextFileOrStreamingAsset(target.FilePath);
+                if (!string.IsNullOrEmpty(raw))
+                    TryMergeJsonString(raw, target.FilePath);
+            }
+
+            RecomputeNonDefaultFlag();
+            if (Application.isPlaying)
+                EnsureRuntimeFontFallbacks(_activeSourcePath, _activeCustomFontFile);
+
+            return true;
         }
 
         private static void NotifyReloaded()
@@ -315,74 +548,45 @@ namespace VRGame.UI
             }
         }
 
-        private static void EnsureAndroidUserTemplateExtracted()
+        private static void EnsureQuestUserTemplatesExtracted()
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
             try
             {
-                string targetDir = Path.Combine(Application.persistentDataPath, LocalizationFolderName);
-                string targetJson = Path.Combine(targetDir, DefaultJsonFileName);
-                if (!File.Exists(targetJson))
-                {
-                    Directory.CreateDirectory(targetDir);
-                    string srcJson = TryReadTextFileOrStreamingAsset(GetStreamingJsonPath());
-                    if (!string.IsNullOrEmpty(srcJson))
-                        File.WriteAllText(targetJson, srcJson, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+                string targetDir = GetQuestPersistentLocalizationDir();
+                string targetSubDir = Path.Combine(targetDir, SubtitlesFolderName);
+                Directory.CreateDirectory(targetDir);
+                Directory.CreateDirectory(targetSubDir);
 
-                    string targetReadme = Path.Combine(targetDir, ReadmeFileName);
-                    if (!File.Exists(targetReadme))
-                    {
-                        string srcReadme = TryReadTextFileOrStreamingAsset(Path.Combine(Application.streamingAssetsPath, LocalizationFolderName, ReadmeFileName));
-                        if (!string.IsNullOrEmpty(srcReadme))
-                            File.WriteAllText(targetReadme, srcReadme, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-                    }
+                string targetJa = Path.Combine(targetDir, DefaultJsonFileName);
+                if (!File.Exists(targetJa))
+                {
+                    string srcJa = TryReadTextFileOrStreamingAsset(GetStreamingJsonPath(DefaultJsonFileName));
+                    if (!string.IsNullOrEmpty(srcJa))
+                        File.WriteAllText(targetJa, srcJa, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+                }
+
+                string targetSubJa = Path.Combine(targetSubDir, DefaultJsonFileName);
+                if (!File.Exists(targetSubJa))
+                {
+                    string srcSubJa = TryReadTextFileOrStreamingAsset(Path.Combine(GetStreamingLocalizationDir(), SubtitlesFolderName, DefaultJsonFileName));
+                    if (!string.IsNullOrEmpty(srcSubJa))
+                        File.WriteAllText(targetSubJa, srcSubJa, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+                }
+
+                string targetReadme = Path.Combine(targetDir, ReadmeFileName);
+                if (!File.Exists(targetReadme))
+                {
+                    string srcReadme = TryReadTextFileOrStreamingAsset(Path.Combine(GetStreamingLocalizationDir(), ReadmeFileName));
+                    if (!string.IsNullOrEmpty(srcReadme))
+                        File.WriteAllText(targetReadme, srcReadme, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
                 }
             }
             catch (Exception ex)
             {
-                Debug.LogWarning($"UI_L10N_WARN: Could not extract Android localization template: {ex.Message}");
+                Debug.LogWarning($"UI_L10N_WARN: Could not extract Quest localization templates: {ex.Message}");
             }
 #endif
-        }
-
-        private static string TryReadTextFileOrStreamingAsset(string path)
-        {
-            if (string.IsNullOrEmpty(path)) return null;
-            if (path.Contains("://") || path.Contains(":///"))
-            {
-                try
-                {
-                    using (var req = UnityWebRequest.Get(path))
-                    {
-                        var op = req.SendWebRequest();
-                        int guard = 0;
-                        while (!op.isDone && guard++ < 500000) { }
-                        if (req.result == UnityWebRequest.Result.Success)
-                            return req.downloadHandler.text;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Debug.LogWarning($"UI_L10N_WARN: Failed reading StreamingAsset '{path}': {ex.Message}");
-                }
-                return null;
-            }
-
-            return File.Exists(path) ? TryReadUtf8File(path) : null;
-        }
-
-        private static string TryReadUtf8File(string path)
-        {
-            try
-            {
-                return File.ReadAllText(path, Encoding.UTF8);
-            }
-            catch (Exception ex)
-            {
-                _lastLoadError = $"Failed to read '{path}': {ex.Message}";
-                Debug.LogWarning($"UI_L10N_WARN: {_lastLoadError}");
-                return null;
-            }
         }
 
         private static bool TryMergeJsonString(string rawJson, string sourceLabel)
@@ -507,7 +711,7 @@ namespace VRGame.UI
         /// Zero-dependency RFC 8259 JSON parser supporting nested objects (flattened to dot-keys),
         /// flat dot-keys, UTF-8 BOM, full \uXXXX escapes, and optional // line comments.
         /// </summary>
-        private struct FlatJsonParser
+        internal struct FlatJsonParser
         {
             private readonly string _src;
             private int _pos;
@@ -563,7 +767,6 @@ namespace VRGame.UI
                     {
                         _pos++;
                         SkipWsAndComments();
-                        // Allow forgiving trailing comma for hand-edited JSON files
                         if (Peek() == '}') { _pos++; return; }
                         continue;
                     }
@@ -834,6 +1037,11 @@ namespace VRGame.UI
                 { "advanced.device.status_running", "動作中" },
                 { "advanced.device.delay_readout_format", "現在のディレイ : {0}" },
                 { "advanced.device.delay_label", "ディレイ設定" },
+                { "advanced.language.header", "言語・字幕" },
+                { "advanced.language.language_label", "言語" },
+                { "advanced.language.subtitle_label", "ボイス字幕" },
+                { "advanced.language.modal_title", "言語を選択" },
+                { "advanced.language.modal_close", "閉じる ×" },
                 { "advanced.reset_button", "設定をリセット" },
 
                 // === VR Controller Guide UI (Left & Right Hands x Menu Closed / Menu Open) ===

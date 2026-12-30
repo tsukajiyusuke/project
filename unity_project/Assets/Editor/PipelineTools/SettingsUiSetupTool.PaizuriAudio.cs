@@ -113,6 +113,18 @@ namespace VRGame.Editor.PipelineTools
             var poseBlender = characterGo.GetComponent<MotionTransitionPoseBlender>()
                            ?? UnityEngine.Object.FindFirstObjectByType<MotionTransitionPoseBlender>(FindObjectsInactive.Include);
 
+            // 4b. Wire PC/VR VoiceSubtitleHud (bottom-center PC overlay + ZTest-Always VR overlay synced with faceController & Tab 3)
+            TMP_FontAsset subtitleMedFont = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>("Assets/UI/Fonts/NotoSansJP-Medium SDF.asset") ?? boldFont;
+            Material vrSubTmpOverlayMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/UI/Materials/NotoSansJP-Medium_SDF_VrOverlay.mat") ?? vrTmpOverlayMat;
+            VoiceSubtitleHud subHud = UnityEngine.Object.FindFirstObjectByType<VoiceSubtitleHud>(FindObjectsInactive.Include);
+            if (subHud == null)
+            {
+                var subHudGo = new GameObject("VoiceSubtitleHud");
+                subHud = subHudGo.AddComponent<VoiceSubtitleHud>();
+            }
+            subHud.EditorBindReferences(mainCam, faceCtrl, advSettings, subtitleMedFont, vrGraphicOverlayMat, vrSubTmpOverlayMat);
+            EditorUtility.SetDirty(subHud);
+
             PlayableVoiceAndCountdownController voiceCtrl = characterGo.GetComponent<PlayableVoiceAndCountdownController>();
             if (voiceCtrl == null)
                 voiceCtrl = characterGo.AddComponent<PlayableVoiceAndCountdownController>();
