@@ -3152,8 +3152,12 @@ namespace VRGame.UI
 
                 if (c.label != null && !string.IsNullOrEmpty(c.partId))
                 {
-                    string partKey = (isHairChipRow ? "character.hair_parts." : "character.parts.") + c.partId;
-                    UiLocalizationManager.ApplyKey(c.label, partKey, c.label.text);
+                    bool isDefaultOutfitCap = !isHairChipRow && ActiveOutfitPresetIndex == 0 &&
+                                              string.Equals(c.partId, "hairpin", StringComparison.OrdinalIgnoreCase);
+                    string effectivePartId = isDefaultOutfitCap ? "cap" : c.partId;
+                    string partKey = (isHairChipRow ? "character.hair_parts." : "character.parts.") + effectivePartId;
+                    string fallbackLabel = isDefaultOutfitCap ? "キャップ" : c.label.text;
+                    UiLocalizationManager.ApplyKey(c.label, partKey, fallbackLabel);
                 }
 
                 bool active = hasCharacterBound

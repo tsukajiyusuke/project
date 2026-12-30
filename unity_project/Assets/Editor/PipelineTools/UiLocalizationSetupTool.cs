@@ -696,6 +696,12 @@ namespace VRGame.Editor.PipelineTools
                 AssertTmpText(menuCtrl.transform, "SaveSlot_1/Title", "Slot 1", errors);
                 AssertTmpText(menuCtrl.transform, "SaveSlot_2/Timestamp", "Empty", errors);
                 AssertTmpText(menuCtrl.transform, "QualityButtonsRow/Btn_3/Label", "Ultra", errors);
+                // Default Outfit uses 'character.parts.cap' ("Cap"), while Lunabelle uses 'character.parts.hairpin' ("Hairpin")
+                AssertTmpText(menuCtrl.transform, "Chip_hairpin/Label", "Cap", errors);
+                appCtrl.SelectOutfitPreset(1);
+                AssertTmpText(menuCtrl.transform, "Chip_hairpin/Label", "Hairpin", errors);
+                appCtrl.SelectOutfitPreset(0);
+                AssertTmpText(menuCtrl.transform, "Chip_hairpin/Label", "Cap", errors);
 
                 menuInput.SetMenuOpen(false, reposition: false);
                 guideUi.RefreshVisibilityAndText(force: true, vrActiveOverride: true);
@@ -881,6 +887,8 @@ namespace VRGame.Editor.PipelineTools
                 { "character.hairs.1", "Silky Long" },
                 { "character.body_variants.0", "Body 1" },
                 { "character.parts.ear_cow", "Cow Ears" },
+                { "character.parts.cap", "Cap" },
+                { "character.parts.hairpin", "Hairpin" },
                 { "character.hair_color", "Hair Color" },
                 { "character.eye_color", "Eye Color" },
                 { "advanced.save.header", "Save" },
