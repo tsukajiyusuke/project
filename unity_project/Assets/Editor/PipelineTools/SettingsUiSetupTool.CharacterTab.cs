@@ -567,6 +567,9 @@ namespace VRGame.Editor.PipelineTools
                 defaultEyeHsv: defaultEyeHsv,
                 outfitRow3: outfitRow3Rt,
                 outfitRow4: outfitRow4Rt);
+            var existingSvc = AssetDatabase.LoadAssetAtPath<ShaderVariantCollection>(DefaultAppearanceShaderVariantsPath);
+            if (existingSvc != null)
+                appearanceCtrl.EditorBindShaderVariantCollection(existingSvc);
             appearanceCtrl.InitializeState();
 
             return page;
@@ -719,6 +722,8 @@ namespace VRGame.Editor.PipelineTools
                 lbl.fontSizeMax = 18.5f;
                 lbl.margin = new Vector4(6f, 0f, 6f, 0f);
                 StretchFull(lbl.rectTransform);
+
+                slotGo.SetActive(populated);
 
                 slotRefs[i] = new CharacterAppearanceController.PresetSlotRefs
                 {
@@ -1326,7 +1331,30 @@ namespace VRGame.Editor.PipelineTools
             app.BindCharacter(charGo);
             menuCtrl.SelectTab(2);
 
-            bool hairBoundOk = app.BoundHairRendererCount == 45 && app.ActiveHairPresetRendererCount == 5;
+            bool hairBoundOk = app.BoundHairRendererCount == 31 && app.ActiveHairPresetRendererCount == 5;
+
+            // 0b) Verify unassigned outfit/hair preset slots are hidden while populated slots stay visible
+            bool presetSlotVisibilityOk = true;
+            {
+                Transform outGrid = FindDescendantByName(FindDescendantByName(menuCtrl.transform, "OutfitSection"), "PresetGrid");
+                Transform hairGrid = FindDescendantByName(FindDescendantByName(menuCtrl.transform, "HairstyleSection"), "PresetGrid");
+                if (outGrid == null || hairGrid == null)
+                {
+                    presetSlotVisibilityOk = false;
+                }
+                else
+                {
+                    for (int si = 0; si < 8; si++)
+                    {
+                        Transform os = outGrid.Find($"PresetSlot_{si + 1}");
+                        Transform hs = hairGrid.Find($"PresetSlot_{si + 1}");
+                        bool expectOutVis = si < DefaultPopulatedOutfitPresetLabels.Length;
+                        bool expectHairVis = si < DefaultPopulatedHairPresetLabels.Length;
+                        if (os == null || os.gameObject.activeSelf != expectOutVis) presetSlotVisibilityOk = false;
+                        if (hs == null || hs.gameObject.activeSelf != expectHairVis) presetSlotVisibilityOk = false;
+                    }
+                }
+            }
 
             // 1) Verify unequipped slots (トップス, スカート, アホ毛, 髪ヘアピン, 髪耳) are hidden on Preset 0 Default
             Transform chipTops = FindDescendantByName(menuCtrl.transform, "Chip_tops");
@@ -1336,6 +1364,10 @@ namespace VRGame.Editor.PipelineTools
             Transform chipBun = FindDescendantByName(menuCtrl.transform, "Chip_bun");
             Transform chipHairHairpin = FindDescendantByName(menuCtrl.transform, "Chip_hair_hairpin");
             Transform chipHairEar = FindDescendantByName(menuCtrl.transform, "Chip_hair_ear");
+            Transform chipCatEar = FindDescendantByName(menuCtrl.transform, "Chip_ear_cat");
+            Transform chipCatTail = FindDescendantByName(menuCtrl.transform, "Chip_cattail");
+            Transform chipFoxEar = FindDescendantByName(menuCtrl.transform, "Chip_fox_ear");
+            Transform chipFoxTail = FindDescendantByName(menuCtrl.transform, "Chip_fox_tail");
             bool unequippedHiddenOk =
                 chipTops != null && !chipTops.gameObject.activeSelf &&
                 chipSkirt != null && !chipSkirt.gameObject.activeSelf &&
@@ -1343,13 +1375,17 @@ namespace VRGame.Editor.PipelineTools
                 chipBackHair != null && !chipBackHair.gameObject.activeSelf &&
                 chipBun != null && !chipBun.gameObject.activeSelf &&
                 chipHairHairpin != null && !chipHairHairpin.gameObject.activeSelf &&
-                chipHairEar != null && !chipHairEar.gameObject.activeSelf;
+                chipHairEar != null && !chipHairEar.gameObject.activeSelf &&
+                (chipCatEar == null || !chipCatEar.gameObject.activeSelf) &&
+                (chipCatTail == null || !chipCatTail.gameObject.activeSelf) &&
+                (chipFoxEar == null || !chipFoxEar.gameObject.activeSelf) &&
+                (chipFoxTail == null || !chipFoxTail.gameObject.activeSelf);
 
             string[] expectedActiveChips =
             {
                 "Chip_inner", "Chip_socks", "Chip_shoes", "Chip_ribbon", "Chip_choker", "Chip_cuffs", "Chip_belt",
-                "Chip_hairpin", "Chip_cowtail", "Chip_cattail", "Chip_horn_small", "Chip_horn_big",
-                "Chip_ear_human", "Chip_ear_cow", "Chip_ear_elf", "Chip_ear_cat",
+                "Chip_hairpin", "Chip_cowtail", "Chip_horn_small", "Chip_horn_big",
+                "Chip_ear_human", "Chip_ear_cow", "Chip_ear_elf",
                 "Chip_bangs", "Chip_side", "Chip_wisp", "Chip_tail", "Chip_ornament"
             };
             bool equippedVisibleOk = true;
@@ -1362,13 +1398,22 @@ namespace VRGame.Editor.PipelineTools
             Transform chipHairpinInOutfit = outfitSecT != null ? FindDescendantByName(outfitSecT, "Chip_hairpin") : null;
             Transform legacyAccChip = FindDescendantByName(menuCtrl.transform, "Chip_accessory");
             Transform outfitRow1T = outfitSecT != null ? FindDescendantByName(outfitSecT, "ChipRow_1") : null;
-            string[] expectedRow1Order = { "Chip_ear_human", "Chip_ear_cow", "Chip_ear_elf", "Chip_ear_cat", "Chip_horn_small", "Chip_horn_big" };
-            bool traitRow1OrderOk = outfitRow1T != null && outfitRow1T.childCount == expectedRow1Order.Length;
+            string[] expectedRow1ActiveOrder = { "Chip_ear_human", "Chip_ear_cow", "Chip_ear_elf", "Chip_horn_small", "Chip_horn_big", "Chip_cowtail" };
+            var actualRow1Active = new List<string>(8);
+            if (outfitRow1T != null)
+            {
+                for (int ri = 0; ri < outfitRow1T.childCount; ri++)
+                {
+                    Transform ch = outfitRow1T.GetChild(ri);
+                    if (ch != null && ch.gameObject.activeSelf) actualRow1Active.Add(ch.name);
+                }
+            }
+            bool traitRow1OrderOk = actualRow1Active.Count == expectedRow1ActiveOrder.Length;
             if (traitRow1OrderOk)
             {
-                for (int ri = 0; ri < expectedRow1Order.Length; ri++)
+                for (int ri = 0; ri < expectedRow1ActiveOrder.Length; ri++)
                 {
-                    if (!string.Equals(outfitRow1T.GetChild(ri).name, expectedRow1Order[ri], StringComparison.OrdinalIgnoreCase))
+                    if (!string.Equals(actualRow1Active[ri], expectedRow1ActiveOrder[ri], StringComparison.OrdinalIgnoreCase))
                         traitRow1OrderOk = false;
                 }
             }
@@ -1618,14 +1663,14 @@ namespace VRGame.Editor.PipelineTools
 
             menuCtrl.SelectTab(0);
 
-            bool ok = hairBoundOk && unequippedHiddenOk && equippedVisibleOk && braStaysOffOk &&
+            bool ok = hairBoundOk && presetSlotVisibilityOk && unequippedHiddenOk && equippedVisibleOk && braStaysOffOk &&
                       socksSplitOk && socksRestoreOk && hatOffOk && hatRestoreOk && hornsEarsSplitOk &&
                       distinct3dGeometryOk && zeroResidueOk && blackoutFaderWiredOk &&
                       tintAppliedOk && hornsUntouchedOk && faceUntouchedByHairOk &&
                       eyeTintAppliedOk && eyeToHairNoLeakOk && eyeResetSharedMatOk && exactSharedMatRestoredOk &&
                       kirihaHairstylesOk;
             Debug.Log(
-                $"SETTINGS_UI_CHARACTER_TAB_CHECK: ok={ok} hairRenderers={app.BoundHairRendererCount}(activePreset={app.ActiveHairPresetRendererCount}) eyeRenderers={app.BoundEyeRendererCount} " +
+                $"SETTINGS_UI_CHARACTER_TAB_CHECK: ok={ok} hairRenderers={app.BoundHairRendererCount}(activePreset={app.ActiveHairPresetRendererCount}) presetSlotVisOk={presetSlotVisibilityOk} eyeRenderers={app.BoundEyeRendererCount} " +
                 $"unequippedHidden={unequippedHiddenOk} equippedVisible19={equippedVisibleOk} braOff={braStaysOffOk} blackoutWired={blackoutFaderWiredOk} " +
                 $"socksBeltSplitOk=({socksSplitOk},{socksRestoreOk}) hatToggleOk=({hatOffOk},{hatRestoreOk}) hornExclOk={hornExclusiveOk} earExclOk={earExclusiveOk} " +
                 $"breastProtrusionMm=(Cow0:{protCow0Mm:F1},Cow100:{protCow100Mm:F1},PlusXL:{protPlusXLMm:F1},ok:{distinct3dGeometryOk}) " +

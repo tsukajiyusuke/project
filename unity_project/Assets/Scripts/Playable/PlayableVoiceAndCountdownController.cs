@@ -56,6 +56,7 @@ namespace VRProject.Playable
         private const float OnsetPeakRatioThreshold = 0.10f;
         private const float OnsetPreRollSec = 0.012f;
         private const float MinSkipOnsetSec = 0.025f;
+        private const float InitialCycleStartTolerance01 = 0.08f;
 
         [Header("Scene References")]
         [SerializeField] private CharacterFaceExpressionController faceController;
@@ -114,11 +115,23 @@ namespace VRProject.Playable
         private bool _virtualPlaybackMode;
         private float _voiceGraceAfterPlaySec;
 
-        // Non-repeating shuffle memory
+        // Non-repeating shuffle memory & sequential cursor memory (for numbered Idling / N_Idling clips)
         private readonly Dictionary<VoiceCategory, int> _lastVoiceIndexByCategory = new Dictionary<VoiceCategory, int>();
+        private readonly Dictionary<VoiceCategory, int> _sequentialVoiceCursorByCategory = new Dictionary<VoiceCategory, int>();
         private int _lastCumClipIdx = -1;
         private readonly Dictionary<AudioClip, float> _cumOnsetOffsetCache = new Dictionary<AudioClip, float>(4);
         private System.Random _rng = new System.Random(20261225);
+
+        // Motion round-trip cycle start tracking (for Idling / N_Idling playback at cycle start)
+        private bool _hasMotionCycleBaseline;
+        private int _lastCycleSceneIndex = -1;
+        private int _lastCycleMotionSlot = -1;
+        private int _lastCycleStateHash;
+        private int _lastCycleIndex;
+        private float _lastCyclePhase01;
+        private float _lastObservedAnimatorNormTime = float.NaN;
+        private float _virtualCycleProgress;
+        private int _lastVirtualCycleIndex;
 
         // Live volumes
         public float EffectiveVoiceVolume01 { get; private set; } =
@@ -150,8 +163,11 @@ namespace VRProject.Playable
         public bool ClimaxVoiceStarted => _climaxVoiceStarted;
         public string LastPlayedVoiceClipId { get; private set; } = string.Empty;
         public VoiceCategory LastPlayedVoiceCategory { get; private set; } = VoiceCategory.Normal;
+        public VoiceCategory LastPlayedNonIdlingVoiceCategory { get; private set; } = VoiceCategory.Normal;
+        public string LastPlayedIdlingClipId { get; private set; } = string.Empty;
         public string LastPlayedCumClipName { get; private set; } = string.Empty;
         public int NormalPlayCount { get; private set; }
+        public int IdlingPlayCount { get; private set; }
         public int ChangePlayCount { get; private set; }
         public int ChangedPlayCount { get; private set; }
         public int ClimaxPlayCount { get; private set; }
@@ -165,7 +181,9 @@ namespace VRProject.Playable
             faceController != null &&
             faceController.library != null &&
             faceController.library.clips != null &&
-            faceController.library.clips.Count >= 35 &&
+            faceController.library.clips.Count >= 41 &&
+            faceController.library.GetClipsByCategory(VoiceCategory.Idling).Count >= 3 &&
+            faceController.library.GetClipsByCategory(VoiceCategory.N_Idling).Count >= 3 &&
             countdownHud != null;
 
         private void Awake()
@@ -254,6 +272,7 @@ namespace VRProject.Playable
 
             CancelActiveSequence(releaseLock: true);
             NormalPlayCount = 0;
+            IdlingPlayCount = 0;
             ChangePlayCount = 0;
             ChangedPlayCount = 0;
             ClimaxPlayCount = 0;
@@ -262,10 +281,15 @@ namespace VRProject.Playable
             ContinuePlayCount = 0;
             OutburstPlayCount = 0;
             LastPlayedVoiceClipId = string.Empty;
+            LastPlayedVoiceCategory = VoiceCategory.Normal;
+            LastPlayedNonIdlingVoiceCategory = VoiceCategory.Normal;
+            LastPlayedIdlingClipId = string.Empty;
             LastPlayedCumClipName = string.Empty;
             _pendingSingleTapSec = 0f;
             _lastVoiceIndexByCategory.Clear();
+            _sequentialVoiceCursorByCategory.Clear();
             _lastCumClipIdx = -1;
+            ResetMotionCycleTracking();
             RollNextNormalInterval();
         }
 
@@ -432,6 +456,9 @@ namespace VRProject.Playable
                 faceController.StepSimulation(dt);
 
             // 3. State machine progression
+            if (_phase != SequencePhase.Idle)
+                PollMotionCycleStart(dt, virtualPlayback);
+
             switch (_phase)
             {
                 case SequencePhase.Idle:
@@ -509,18 +536,155 @@ namespace VRProject.Playable
 
         private void StepIdleNormalScheduler(float dt, bool virtualPlayback)
         {
-            // Suppress Normal voice when paused (0 BPM), transitioning, fading, or any voice is already speaking
-            if (!IsMotionActivelyPlaying() || IsTransitionOrFading() || IsFaceSpeaking())
+            bool motionCycleStarted = PollMotionCycleStart(dt, virtualPlayback);
+
+            // Suppress Normal & Idling voices when paused (0 BPM), transitioning, fading,
+            // or any non-idling voice (Normal/Change/Changed/N_Normal/N_Change/etc.) is already speaking.
+            if (!IsMotionActivelyPlaying() || IsTransitionOrFading() || IsNonIdlingVoiceSpeaking())
                 return;
 
+            // Keep Normal periodic countdown advancing even while a short Idling/N_Idling clip plays
+            // so the 20..80s Normal interval stays accurate.
             _normalCountdownSec -= dt;
             if (_normalCountdownSec <= 0f)
             {
+                // Let any in-flight short Idling clip finish cleanly before speaking Normal,
+                // while suppressing any new Idling trigger.
+                if (IsFaceSpeaking() || _voiceGraceAfterPlaySec > 0f)
+                    return;
+
                 VoiceCategory normalCat = IsNSeriesActive() ? VoiceCategory.N_Normal : VoiceCategory.Normal;
                 if (PlayCategoryVoice(normalCat, virtualPlayback))
                     NormalPlayCount++;
                 RollNextNormalInterval();
+                return;
             }
+
+            // When no voice is playing, trigger sequential Idling (Normal) or N_Idling (NSeries)
+            // strictly at the start of each round-trip motion cycle.
+            if (motionCycleStarted && !IsFaceSpeaking() && _voiceGraceAfterPlaySec <= 0f)
+            {
+                VoiceCategory idlingCat = IsNSeriesActive() ? VoiceCategory.N_Idling : VoiceCategory.Idling;
+                VoiceClipEntry entry = PickSequentialVoiceEntry(idlingCat);
+                if (PlaySpecificVoiceEntry(entry, virtualPlayback))
+                {
+                    IdlingPlayCount++;
+                    LastPlayedIdlingClipId = entry.clipId;
+                }
+            }
+        }
+
+        private void ResetMotionCycleTracking()
+        {
+            _hasMotionCycleBaseline = false;
+            _lastCycleSceneIndex = -1;
+            _lastCycleMotionSlot = -1;
+            _lastCycleStateHash = 0;
+            _lastCycleIndex = 0;
+            _lastCyclePhase01 = 0f;
+            _lastObservedAnimatorNormTime = float.NaN;
+            _virtualCycleProgress = 0f;
+            _lastVirtualCycleIndex = 0;
+        }
+
+        private bool PollMotionCycleStart(float dt, bool virtualPlayback)
+        {
+            int curScene = menuController != null ? menuController.ActiveSceneIndex : -1;
+            int curSlot = menuController != null ? menuController.ActiveMotionSlotIndex : -1;
+            bool isActiveMotion = IsMotionActivelyPlaying();
+            bool isBlocked = IsTransitionOrFading();
+
+            int stateHash = 0;
+            float totalCycles = 0f;
+            float phase01 = 0f;
+            float rawNorm = 0f;
+            bool hasAnim = menuController != null &&
+                           menuController.TrySampleMotionCycleProgress(
+                               out stateHash,
+                               out totalCycles,
+                               out phase01,
+                               out rawNorm);
+
+            bool hadBaseline = _hasMotionCycleBaseline;
+            bool stateChanged = !hadBaseline ||
+                                curScene != _lastCycleSceneIndex ||
+                                curSlot != _lastCycleMotionSlot ||
+                                (hasAnim && stateHash != _lastCycleStateHash);
+
+            bool animatorAdvanced = hasAnim &&
+                                    !float.IsNaN(_lastObservedAnimatorNormTime) &&
+                                    Mathf.Abs(rawNorm - _lastObservedAnimatorNormTime) > 1e-6f;
+
+            // Use live Animator progress whenever in PlayMode or when headless tests step Animator.Update(dt).
+            if (hasAnim && (!virtualPlayback || animatorAdvanced || stateChanged))
+            {
+                int curCycleIndex = Mathf.FloorToInt(totalCycles + 1e-5f);
+                if (stateChanged)
+                {
+                    _hasMotionCycleBaseline = true;
+                    _lastCycleSceneIndex = curScene;
+                    _lastCycleMotionSlot = curSlot;
+                    _lastCycleStateHash = stateHash;
+                    _lastCycleIndex = curCycleIndex;
+                    _lastCyclePhase01 = phase01;
+                    _lastObservedAnimatorNormTime = rawNorm;
+                    _virtualCycleProgress = totalCycles;
+                    _lastVirtualCycleIndex = curCycleIndex;
+                    return !hadBaseline && isActiveMotion && !isBlocked && phase01 <= InitialCycleStartTolerance01;
+                }
+
+                bool wrapped = false;
+                if (isActiveMotion && !isBlocked)
+                {
+                    if (curCycleIndex > _lastCycleIndex)
+                        wrapped = true;
+                    else if (curCycleIndex < _lastCycleIndex && _lastCyclePhase01 >= 0.80f && phase01 <= 0.15f)
+                        wrapped = true;
+                }
+
+                _lastCycleIndex = curCycleIndex;
+                _lastCyclePhase01 = phase01;
+                _lastObservedAnimatorNormTime = rawNorm;
+                _virtualCycleProgress = totalCycles;
+                _lastVirtualCycleIndex = curCycleIndex;
+                return wrapped;
+            }
+
+            // Headless virtualPlayback fallback when StepSimulation(dt, virtualPlayback:true) runs without Animator.Update(dt).
+            if (virtualPlayback)
+            {
+                if (stateChanged)
+                {
+                    _hasMotionCycleBaseline = true;
+                    _lastCycleSceneIndex = curScene;
+                    _lastCycleMotionSlot = curSlot;
+                    if (hasAnim)
+                    {
+                        _lastCycleStateHash = stateHash;
+                        _lastObservedAnimatorNormTime = rawNorm;
+                        _virtualCycleProgress = totalCycles;
+                    }
+                    else
+                    {
+                        _virtualCycleProgress = 0f;
+                    }
+                    _lastVirtualCycleIndex = Mathf.FloorToInt(_virtualCycleProgress + 1e-5f);
+                    float vPhase = Mathf.Repeat(_virtualCycleProgress, 1f);
+                    return !hadBaseline && isActiveMotion && !isBlocked && vPhase <= InitialCycleStartTolerance01;
+                }
+
+                if (isActiveMotion && !isBlocked)
+                {
+                    float bpm = menuController != null ? menuController.CurrentBpm : 0f;
+                    _virtualCycleProgress += (bpm / 60f) * dt;
+                    int vIdx = Mathf.FloorToInt(_virtualCycleProgress + 1e-5f);
+                    bool wrapped = vIdx > _lastVirtualCycleIndex;
+                    _lastVirtualCycleIndex = vIdx;
+                    return wrapped;
+                }
+            }
+
+            return false;
         }
 
         private void StepCountdownClimax(float dt, bool virtualPlayback)
@@ -820,9 +984,26 @@ namespace VRProject.Playable
             {
                 LastPlayedVoiceClipId = entry.clipId;
                 LastPlayedVoiceCategory = entry.category;
+                if (!IsIdlingCategory(entry.category))
+                    LastPlayedNonIdlingVoiceCategory = entry.category;
                 _voiceGraceAfterPlaySec = 0.05f;
             }
             return ok;
+        }
+
+        private VoiceClipEntry PickSequentialVoiceEntry(VoiceCategory category)
+        {
+            if (faceController == null || faceController.library == null)
+                return null;
+
+            List<VoiceClipEntry> candidates = faceController.library.GetClipsByCategory(category);
+            if (candidates == null || candidates.Count == 0)
+                return null;
+
+            _sequentialVoiceCursorByCategory.TryGetValue(category, out int cursor);
+            int chosen = ((cursor % candidates.Count) + candidates.Count) % candidates.Count;
+            _sequentialVoiceCursorByCategory[category] = (chosen + 1) % candidates.Count;
+            return candidates[chosen];
         }
 
         private VoiceClipEntry PickNonRepeatingVoiceEntry(VoiceCategory category)
@@ -927,6 +1108,23 @@ namespace VRProject.Playable
         private bool IsFaceSpeaking()
         {
             return faceController != null && faceController.IsSpeaking;
+        }
+
+        private static bool IsIdlingCategory(VoiceCategory category)
+        {
+            return category == VoiceCategory.Idling || category == VoiceCategory.N_Idling;
+        }
+
+        private bool IsIdlingVoiceSpeaking()
+        {
+            return IsFaceSpeaking() &&
+                   faceController.ActiveClip != null &&
+                   IsIdlingCategory(faceController.ActiveClip.category);
+        }
+
+        private bool IsNonIdlingVoiceSpeaking()
+        {
+            return IsFaceSpeaking() && !IsIdlingVoiceSpeaking();
         }
 
         public void SetNormalIntervalRange(float minSec, float maxSec)

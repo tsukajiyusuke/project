@@ -1122,7 +1122,7 @@ namespace VRGame.Editor.PipelineTools
                 }
                 if (charCtrl != null)
                 {
-                    charCtrl.SelectHairPreset(2); // シルキーロング
+                    charCtrl.SelectHairPreset(1); // シルキーロング
                     charCtrl.SetHairColorHsv(0.12f, 0.55f, 0.90f, isDefault: false);
                 }
                 advCtrl.SetEyeGazeEnabled(false);
@@ -1176,7 +1176,7 @@ namespace VRGame.Editor.PipelineTools
                     menuCtrl.ActiveMotionSlotIndex == 3 &&
                     Mathf.Abs(menuCtrl.CurrentBpm - 108f) < 0.05f &&
                     (autoCtrl == null || (autoCtrl.CurrentPlaylistCount == 2 && !autoCtrl.IsLoopEnabled && autoCtrl.IsShuffleEnabled)) &&
-                    (charCtrl == null || (charCtrl.ActiveHairPresetIndex == 2 && !charCtrl.IsHairColorDefault)) &&
+                    (charCtrl == null || (charCtrl.ActiveHairPresetIndex == 1 && !charCtrl.IsHairColorDefault)) &&
                     !advCtrl.EyeGazeEnabled &&
                     advCtrl.BrightnessLevel == 1 &&
                     Mathf.Approximately(advCtrl.VoiceIntervalMinSec, 15f) &&

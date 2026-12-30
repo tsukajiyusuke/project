@@ -71,8 +71,8 @@ namespace VRGame.Editor.PipelineTools
                     var existingUi = AssetDatabase.LoadAssetAtPath<GameObject>(uiPrefab);
                     var existingApp = existingUi != null ? existingUi.GetComponent<CharacterAppearanceController>() : null;
                     if (existingApp == null ||
-                        existingApp.PopulatedHairPresetCount < DefaultPopulatedHairPresetLabels.Length ||
-                        existingApp.PopulatedOutfitPresetCount < DefaultPopulatedOutfitPresetLabels.Length)
+                        existingApp.PopulatedHairPresetCount != DefaultPopulatedHairPresetLabels.Length ||
+                        existingApp.PopulatedOutfitPresetCount != DefaultPopulatedOutfitPresetLabels.Length)
                         uiNeedsHairPresetUpgrade = true;
                 }
 

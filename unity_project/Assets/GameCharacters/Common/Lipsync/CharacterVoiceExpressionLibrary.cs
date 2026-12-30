@@ -15,11 +15,11 @@ namespace VRGame.Lipsync
     }
 
     /// <summary>
-    /// All 12 voice categories (7 normal + 5 n_ series).
+    /// All 14 voice categories (8 normal + 6 n_ series).
     /// </summary>
     public enum VoiceCategory
     {
-        // Normal 7 categories (Voices/)
+        // Normal 8 categories (Voices/)
         Normal = 0,
         Change = 1,
         Changed = 2,
@@ -27,13 +27,15 @@ namespace VRGame.Lipsync
         Outburst = 4,
         Climax = 5,
         Finish = 6,
+        Idling = 7,
 
-        // N-series 5 categories (Voices_N/)
+        // N-series 6 categories (Voices_N/)
         N_Normal = 10,
         N_Change = 11,
         N_Outburst = 12,
         N_Climax = 13,
         N_Finish = 14,
+        N_Idling = 15,
     }
 
     public enum BlendShapeLayer
@@ -205,7 +207,46 @@ namespace VRGame.Lipsync
                 if (clips[i] != null && clips[i].category == category)
                     result.Add(clips[i]);
             }
+            result.Sort((a, b) => CompareClipIdsNumericOrder(a?.clipId, b?.clipId));
             return result;
+        }
+
+        /// <summary>
+        /// Compares clip IDs by parsed trailing numeric suffix first (so _1, _2, ..., _10 sort naturally),
+        /// falling back to ordinal string comparison.
+        /// </summary>
+        public static int CompareClipIdsNumericOrder(string a, string b)
+        {
+            a = a ?? string.Empty;
+            b = b ?? string.Empty;
+            bool hasNumA = TryExtractTrailingNumber(a, out string prefixA, out int numA);
+            bool hasNumB = TryExtractTrailingNumber(b, out string prefixB, out int numB);
+            if (hasNumA && hasNumB && string.Equals(prefixA, prefixB, StringComparison.OrdinalIgnoreCase))
+            {
+                int cmp = numA.CompareTo(numB);
+                if (cmp != 0) return cmp;
+            }
+            return string.Compare(a, b, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool TryExtractTrailingNumber(string id, out string prefix, out int number)
+        {
+            prefix = id;
+            number = 0;
+            if (string.IsNullOrEmpty(id)) return false;
+
+            int end = id.Length - 1;
+            int start = end;
+            while (start >= 0 && char.IsDigit(id[start]))
+                start--;
+            start++;
+            if (start > end) return false;
+
+            if (!int.TryParse(id.Substring(start), out number))
+                return false;
+
+            prefix = id.Substring(0, start);
+            return true;
         }
 
         public static bool TryParseCategoryFromClipId(string clipId, out VoiceCategory category, out bool isNSeries)
@@ -245,6 +286,12 @@ namespace VRGame.Lipsync
                 isNSeries = true;
                 return true;
             }
+            if (lower.StartsWith("n_idling_", StringComparison.Ordinal) || lower == "n_idling")
+            {
+                category = VoiceCategory.N_Idling;
+                isNSeries = true;
+                return true;
+            }
 
             if (lower.StartsWith("changed_", StringComparison.Ordinal) || lower == "changed")
             {
@@ -279,6 +326,11 @@ namespace VRGame.Lipsync
             if (lower.StartsWith("finish_", StringComparison.Ordinal) || lower == "finish")
             {
                 category = VoiceCategory.Finish;
+                return true;
+            }
+            if (lower.StartsWith("idling_", StringComparison.Ordinal) || lower == "idling")
+            {
+                category = VoiceCategory.Idling;
                 return true;
             }
 

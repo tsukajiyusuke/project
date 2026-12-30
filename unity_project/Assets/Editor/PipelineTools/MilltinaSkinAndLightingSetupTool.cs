@@ -1108,12 +1108,8 @@ namespace VRGame.Editor.PipelineTools
             var extraAlphaMats = new HashSet<Material>();
             string[] kirihaMatPaths =
             {
-                "Assets/GameCharacters/Milltina/Hairs/Kiriha22_HalfUpTwintail/Materials/Kiriha22_Hair.mat",
-                "Assets/GameCharacters/Milltina/Hairs/Kiriha22_HalfUpTwintail/Materials/Kiriha22_Hair_Alpha.mat",
                 "Assets/GameCharacters/Milltina/Hairs/Kiriha25_SilkyLong/Materials/Kiriha25_Hair.mat",
-                "Assets/GameCharacters/Milltina/Hairs/Kiriha25_SilkyLong/Materials/Kiriha25_Hair_Alpha.mat",
-                "Assets/GameCharacters/Milltina/Hairs/Kiriha27_Ponytail/Materials/Kiriha27_Hair.mat",
-                "Assets/GameCharacters/Milltina/Hairs/Kiriha27_Ponytail/Materials/Kiriha27_Hair_Alpha.mat"
+                "Assets/GameCharacters/Milltina/Hairs/Kiriha25_SilkyLong/Materials/Kiriha25_Hair_Alpha.mat"
             };
             for (int i = 0; i < kirihaMatPaths.Length; i++)
             {

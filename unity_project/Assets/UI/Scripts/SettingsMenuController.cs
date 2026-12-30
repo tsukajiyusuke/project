@@ -220,6 +220,53 @@ namespace VRGame.UI
         }
 
         /// <summary>
+        /// Samples the active Animator state's exact monotonically advancing round-trip stroke progress
+        /// (st.normalizedTime * cycles) and within-cycle phase [0..1) so per-stroke runtime hooks
+        /// (e.g., sequential Idling / N_Idling voices) fire strictly at the start of each round-trip cycle.
+        /// </summary>
+        public bool TrySampleMotionCycleProgress(
+            out int stateHash,
+            out float totalCycleProgress,
+            out float cyclePhase01,
+            out float rawNormalizedTime)
+        {
+            stateHash = 0;
+            totalCycleProgress = 0f;
+            cyclePhase01 = 0f;
+            rawNormalizedTime = 0f;
+
+            if (targetAnimator == null || targetAnimator.runtimeAnimatorController == null)
+                return false;
+
+            bool inTrans = targetAnimator.IsInTransition(0);
+            AnimatorStateInfo st = inTrans
+                ? targetAnimator.GetNextAnimatorStateInfo(0)
+                : targetAnimator.GetCurrentAnimatorStateInfo(0);
+            AnimatorClipInfo[] clips = inTrans
+                ? targetAnimator.GetNextAnimatorClipInfo(0)
+                : targetAnimator.GetCurrentAnimatorClipInfo(0);
+
+            float clipLen = (clips != null && clips.Length > 0 && clips[0].clip != null) ? clips[0].clip.length : 0f;
+            if (clipLen <= 0.05f && catalog != null && catalog.scenes != null &&
+                ActiveSceneIndex >= 0 && ActiveSceneIndex < catalog.scenes.Length)
+            {
+                var sc = catalog.scenes[ActiveSceneIndex];
+                if (sc != null && sc.motions != null &&
+                    ActiveMotionSlotIndex >= 0 && ActiveMotionSlotIndex < sc.motions.Length)
+                {
+                    clipLen = sc.motions[ActiveMotionSlotIndex].clipDurationSec;
+                }
+            }
+
+            int cycles = ResolveCyclesForClipLength(ActiveSceneIndex, ActiveMotionSlotIndex, clipLen);
+            stateHash = st.fullPathHash;
+            rawNormalizedTime = st.normalizedTime;
+            totalCycleProgress = rawNormalizedTime * cycles;
+            cyclePhase01 = Mathf.Repeat(totalCycleProgress, 1f);
+            return true;
+        }
+
+        /// <summary>
         /// Converts a within-1-cycle phase [0..1) into the destination clip's normalizedTime [0..1/cycles).
         /// Pass explicitClipLenSec &gt; 0 whenever known to avoid ever reading an outgoing clip's length.
         /// </summary>
