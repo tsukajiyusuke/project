@@ -67,8 +67,8 @@ namespace VRGame.UI
 
         [Header("Initial State")]
         [SerializeField] private int initialTabIndex = 0;
-        [SerializeField] private int initialSceneIndex = 2; // 膝上 (matches mockup default)
-        [SerializeField] private int initialMotionSlotIndex = 1;
+        [SerializeField] private int initialSceneIndex = 2; // 膝上
+        [SerializeField] private int initialMotionSlotIndex = 0; // モーション 1
 
         [Header("UI Slot References")]
         [SerializeField] private TabSlotRefs[] tabs = Array.Empty<TabSlotRefs>();
@@ -247,19 +247,30 @@ namespace VRGame.UI
 
         public string GetLocalizedMotionDisplayName(int sceneIndex, int motionSlotIndex)
         {
+            string perSceneKey = $"scene_motion.motions.{sceneIndex}.{motionSlotIndex}";
+            if (UiLocalizationManager.TryGetActiveOverride(perSceneKey, out string perSceneOverride) &&
+                !string.IsNullOrEmpty(perSceneOverride))
+            {
+                return perSceneOverride;
+            }
+
+            if (UiLocalizationManager.TryGetActiveOverride("scene_motion.motion_format", out string _))
+            {
+                string formatted = UiLocalizationManager.Format("scene_motion.motion_format", "モーション {0}", motionSlotIndex + 1);
+                if (!string.IsNullOrEmpty(formatted))
+                    return formatted;
+            }
+
+            string builtinPerScene = UiLocalizationManager.Get(perSceneKey, string.Empty);
+            if (!string.IsNullOrEmpty(builtinPerScene))
+                return builtinPerScene;
+
             if (catalog != null && catalog.scenes != null && sceneIndex >= 0 && sceneIndex < catalog.scenes.Length)
             {
                 SettingsUiSceneCatalog.SceneEntry sc = catalog.scenes[sceneIndex];
-                if (sc != null && sc.motions != null && motionSlotIndex >= 0 && motionSlotIndex < sc.motions.Length)
+                if (sc != null && sc.motions != null && motionSlotIndex >= 0 && motionSlotIndex < sc.motions.Length &&
+                    !string.IsNullOrEmpty(sc.motions[motionSlotIndex].displayName))
                 {
-                    string perSceneOverride = UiLocalizationManager.Get($"scene_motion.motions.{sceneIndex}.{motionSlotIndex}", string.Empty);
-                    if (!string.IsNullOrEmpty(perSceneOverride))
-                        return perSceneOverride;
-
-                    string formatted = UiLocalizationManager.Format("scene_motion.motion_format", "モーション {0}", motionSlotIndex + 1);
-                    if (!string.IsNullOrEmpty(formatted))
-                        return formatted;
-
                     return sc.motions[motionSlotIndex].displayName;
                 }
             }
@@ -1543,6 +1554,11 @@ namespace VRGame.UI
             quitBackdropButton = quitBackdropBtn;
             quitCancelButton = quitCancelBtn;
             quitConfirmButton = quitConfirmBtn;
+        }
+        public void EditorSetInitialSceneAndMotion(int sceneIndex, int motionSlotIndex)
+        {
+            initialSceneIndex = sceneIndex;
+            initialMotionSlotIndex = motionSlotIndex;
         }
 #endif
     }

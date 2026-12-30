@@ -1729,7 +1729,7 @@ namespace VRGame.Editor.PipelineTools
 
                 // Now overwrite Slot 1 with State C via ConfirmOverwriteSave
                 advCtrl.SelectSaveSlot(0);
-                advCtrl.SetBrightnessLevel(2);
+                advCtrl.SetBrightnessLevel(3);
                 advCtrl.SetVoiceIntervalRange(25f, 75f);
                 advCtrl.SetShaderQualityIndex(1);
                 advCtrl.SetMainVolumePercent(65);
@@ -1755,7 +1755,7 @@ namespace VRGame.Editor.PipelineTools
 
                 advCtrl.LoadSelectedSlot();
                 bool reloadAfterResetOk =
-                    advCtrl.BrightnessLevel == 2 &&
+                    advCtrl.BrightnessLevel == 3 &&
                     Mathf.Approximately(advCtrl.VoiceIntervalMinSec, 25f) &&
                     Mathf.Approximately(advCtrl.VoiceIntervalMaxSec, 75f) &&
                     advCtrl.EyeGazeEnabled &&
@@ -2244,7 +2244,7 @@ namespace VRGame.Editor.PipelineTools
             {
                 advCtrl.SetCustomSaveFilePathForTesting(tmpPath, () => new DateTime(2026, 12, 24, 21, 30, 0));
                 advCtrl.SelectSaveSlot(1);
-                advCtrl.SetBrightnessLevel(2);
+                advCtrl.SetBrightnessLevel(3);
                 advCtrl.SetShaderQualityIndex(3);
                 advCtrl.SetMainVolumePercent(55);
                 advCtrl.SetEyeGazeEnabled(false);
@@ -2253,7 +2253,7 @@ namespace VRGame.Editor.PipelineTools
                 bool savedClean = !advCtrl.IsOverwriteModalOpen && advCtrl.IsSlotPopulated(1);
 
                 advCtrl.ResetTab3SettingsToDefaults();
-                bool resetClean = advCtrl.BrightnessLevel == 4 && advCtrl.ShaderQualityIndex == 2 && advCtrl.MainVolumePercent == AdvancedSettingsController.DefaultMainVolume && advCtrl.EyeGazeEnabled &&
+                bool resetClean = advCtrl.BrightnessLevel == AdvancedSettingsController.DefaultBrightnessLevel && advCtrl.ShaderQualityIndex == 2 && advCtrl.MainVolumePercent == AdvancedSettingsController.DefaultMainVolume && advCtrl.EyeGazeEnabled &&
                     Mathf.Approximately(advCtrl.VoiceIntervalMinSec, AdvancedSettingsController.DefaultVoiceIntervalMinSec) &&
                     Mathf.Approximately(advCtrl.VoiceIntervalMaxSec, AdvancedSettingsController.DefaultVoiceIntervalMaxSec);
 
@@ -2280,7 +2280,7 @@ namespace VRGame.Editor.PipelineTools
                     voiceCtrl.StepSimulation(0.02f, virtualPlayback: true);
                 }
                 bool slotScopeOk =
-                    advCtrl.BrightnessLevel == 2 &&
+                    advCtrl.BrightnessLevel == 3 &&
                     !advCtrl.EyeGazeEnabled &&
                     Mathf.Approximately(advCtrl.VoiceIntervalMinSec, 15f) &&
                     Mathf.Approximately(advCtrl.VoiceIntervalMaxSec, 65f) &&

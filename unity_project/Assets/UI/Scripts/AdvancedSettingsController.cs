@@ -29,7 +29,7 @@ namespace VRGame.UI
         public const int BrightnessStageCount = 4;
         public const int QualityStageCount = 4;
 
-        public const int DefaultBrightnessLevel = 4; // 昼間 (matches baseline scene lighting)
+        public const int DefaultBrightnessLevel = 2; // 月明かり (default startup brightness)
         public const int DefaultShaderQualityIndex = 2; // 高 (_LilSSRTAOQuality = 2 High)
         public const bool DefaultEyeGazeEnabled = true;
         public const bool DefaultSubtitlesEnabled = true;
@@ -537,7 +537,7 @@ namespace VRGame.UI
                 savedAtSingleLine = $"{datePart} {timePart}",
                 savedAtTwoLine = $"{datePart}\n{timePart}",
                 sceneIndex = menuController != null ? menuController.ActiveSceneIndex : 2,
-                motionSlotIndex = menuController != null ? menuController.ActiveMotionSlotIndex : 1,
+                motionSlotIndex = menuController != null ? menuController.ActiveMotionSlotIndex : 0,
                 bpm = menuController != null ? menuController.CurrentBpm : 70f,
                 autoTransition = menuController != null && menuController.AutoTransition != null
                     ? menuController.AutoTransition.CaptureSaveSnapshot()

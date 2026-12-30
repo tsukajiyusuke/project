@@ -71,6 +71,18 @@ namespace VRGame.Editor.PipelineTools
             try
             {
                 langUiWired = SettingsUiSetupTool.EnsureLanguageAndSubtitleUiOnSettingsMenuPrefab(prefabRoot);
+                var prefabMenuCtrl = prefabRoot.GetComponent<SettingsMenuController>();
+                if (prefabMenuCtrl != null)
+                {
+                    prefabMenuCtrl.EditorSetInitialSceneAndMotion(2, 0); // 膝上 + モーション 1
+                    EditorUtility.SetDirty(prefabMenuCtrl);
+                }
+                var prefabAdvCtrl = prefabRoot.GetComponent<AdvancedSettingsController>();
+                if (prefabAdvCtrl != null)
+                {
+                    prefabAdvCtrl.RefreshAllVisuals();
+                    EditorUtility.SetDirty(prefabAdvCtrl);
+                }
                 BindStaticKeysOnSettingsMenuRoot(prefabRoot, out boundCount, out unmapped);
                 PrefabUtility.SaveAsPrefabAsset(prefabRoot, SettingsMenuPrefabPath);
             }
@@ -112,6 +124,12 @@ namespace VRGame.Editor.PipelineTools
             }
             var faceCtrl = UnityEngine.Object.FindFirstObjectByType<CharacterFaceExpressionController>(FindObjectsInactive.Include);
             var advCtrl = UnityEngine.Object.FindFirstObjectByType<AdvancedSettingsController>(FindObjectsInactive.Include);
+            var menuCtrl = UnityEngine.Object.FindFirstObjectByType<SettingsMenuController>(FindObjectsInactive.Include);
+            if (menuCtrl != null)
+            {
+                menuCtrl.EditorSetInitialSceneAndMotion(2, 0); // Ensure scene instance has no stale override (膝上 + モーション 1)
+                EditorUtility.SetDirty(menuCtrl);
+            }
             TMP_FontAsset medFont = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>("Assets/UI/Fonts/NotoSansJP-Medium SDF.asset");
             Material vrGraphicMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/UI/Materials/SettingsMenu_VrOverlayDefault.mat");
             Material vrTmpMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/UI/Materials/NotoSansJP-Medium_SDF_VrOverlay.mat");
@@ -490,7 +508,43 @@ namespace VRGame.Editor.PipelineTools
                 foreach (var u in sceneUnmapped)
                     errors.Add("Unmapped static Japanese TMP in scene: " + u);
 
+                menuCtrl.TryAutoBindCharacterTargets();
                 menuCtrl.InitializeState();
+                // Verify Game Startup Defaults: Scene 2 (膝上), Motion 1 (slot 0), Default Outfit with Hairpin OFF, Brightness 2!
+                if (menuCtrl.ActiveSceneIndex != 2 || menuCtrl.ActiveMotionSlotIndex != 0)
+                    errors.Add($"Startup scene/motion mismatch: expected scene=2(膝上) motion=0(モーション 1), got scene={menuCtrl.ActiveSceneIndex} motion={menuCtrl.ActiveMotionSlotIndex}");
+                if (advCtrl.BrightnessLevel != 2)
+                    errors.Add($"Startup brightness mismatch: expected 2, got {advCtrl.BrightnessLevel}");
+                if (appCtrl.ActiveOutfitPresetIndex != 0)
+                    errors.Add($"Startup outfit preset mismatch: expected 0 (Default), got {appCtrl.ActiveOutfitPresetIndex}");
+                if (appCtrl.IsOutfitPartEnabledById("hairpin"))
+                    errors.Add("Startup default outfit 'hairpin' expected OFF, got ON");
+                Transform hatMeshTf = null;
+                foreach (Transform t in faceCtrl.GetComponentsInChildren<Transform>(true))
+                {
+                    if (string.Equals(t.name, "Milltina_cloth_hat", StringComparison.OrdinalIgnoreCase))
+                    {
+                        hatMeshTf = t;
+                        break;
+                    }
+                }
+                if (hatMeshTf == null)
+                    errors.Add("Could not find Milltina_cloth_hat on character");
+                else if (hatMeshTf.gameObject.activeSelf)
+                    errors.Add("Startup Milltina_cloth_hat expected inactive, got active");
+                else
+                {
+                    // Confirm hairpin chip still toggles ON and back OFF cleanly!
+                    appCtrl.ToggleOutfitPartById("hairpin");
+                    if (!hatMeshTf.gameObject.activeSelf || !appCtrl.IsOutfitPartEnabledById("hairpin"))
+                        errors.Add("Toggling default outfit 'hairpin' ON failed");
+                    appCtrl.ToggleOutfitPartById("hairpin");
+                    if (hatMeshTf.gameObject.activeSelf || appCtrl.IsOutfitPartEnabledById("hairpin"))
+                        errors.Add("Toggling default outfit 'hairpin' back OFF failed");
+                }
+                if (!appCtrl.IsOutfitPartEnabledById("socks"))
+                    errors.Add("Startup default outfit 'socks' should remain ON");
+
                 advCtrl.SetCustomSaveFilePathForTesting(tmpSavePath);
 
                 // Verify spacious DeviceSection & LanguageSection sizes + normal card gap + enlarged fonts
@@ -600,7 +654,12 @@ namespace VRGame.Editor.PipelineTools
                 AssertTmpText(menuCtrl.transform, "Tab_3/Label", "Settings", errors);
                 AssertTmpText(menuCtrl.transform, "QuitGameButton/ContentRow/Label", "Quit Game", errors);
                 AssertTmpText(menuCtrl.transform, "SceneBtn_2/Label", "On Lap", errors);
-                AssertTmpText(menuCtrl.transform, "MotionBtn_1/ContentRow/Label", "Motion 1", errors);
+                AssertTmpText(menuCtrl.transform, "MotionBtn_1/ContentRow/Label", "Lap Slow", errors);
+                AssertTmpText(menuCtrl.transform, "MotionBtn_2/ContentRow/Label", "Lap Medium", errors);
+                if (menuCtrl.GetLocalizedMotionDisplayName(0, 0) != "Kneel Slow")
+                    errors.Add($"Per-scene motion name scene 0 slot 0 expected 'Kneel Slow', got '{menuCtrl.GetLocalizedMotionDisplayName(0, 0)}'");
+                if (menuCtrl.GetLocalizedMotionDisplayName(2, 2) != "Motion 3")
+                    errors.Add($"Fallback motion_format scene 2 slot 2 expected 'Motion 3', got '{menuCtrl.GetLocalizedMotionDisplayName(2, 2)}'");
                 AssertTmpText(menuCtrl.transform, "LanguageSection/HeaderTitle", "Language & Subtitles", errors);
                 AssertTmpText(menuCtrl.transform, "LanguageDropdownButton/ValueLabel", "English", errors);
                 AssertTmpText(menuCtrl.transform, "SaveSlot_1/Title", "Slot 1", errors);
@@ -761,6 +820,9 @@ namespace VRGame.Editor.PipelineTools
                 { "scene_motion.scenes.2", "On Lap" },
                 { "scene_motion.scenes.3", "All Fours" },
                 { "scene_motion.scenes.4", "Supine" },
+                { "scene_motion.motions.0.0", "Kneel Slow" },
+                { "scene_motion.motions.2.0", "Lap Slow" },
+                { "scene_motion.motions.2.1", "Lap Medium" },
                 { "auto_transition.playlist_title", "Playlist" },
                 { "auto_transition.loop", "Loop" },
                 { "auto_transition.shuffle", "Shuffle" },

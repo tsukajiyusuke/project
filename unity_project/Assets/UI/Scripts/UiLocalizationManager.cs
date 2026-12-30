@@ -213,6 +213,21 @@ namespace VRGame.UI
         }
 
         /// <summary>
+        /// Checks whether the currently loaded external localization JSON explicitly defines a key.
+        /// </summary>
+        public static bool TryGetActiveOverride(string key, out string value)
+        {
+            EnsureLoaded();
+            if (!string.IsNullOrEmpty(key) && ActiveOverrides.TryGetValue(key, out string ov))
+            {
+                value = ov;
+                return true;
+            }
+            value = null;
+            return false;
+        }
+
+        /// <summary>
         /// Resolves a localized string by key with guaranteed fallback (never returns null).
         /// </summary>
         public static string Get(string key, string fallback = null)
@@ -911,6 +926,28 @@ namespace VRGame.UI
                 { "scene_motion.scenes.2", "膝上" },
                 { "scene_motion.scenes.3", "四つん這い" },
                 { "scene_motion.scenes.4", "仰向け" },
+                // Per-scene motion names (numeric scene index 0..4 -> numeric motion index 0..N-1)
+                { "scene_motion.motions.0.0", "モーション 1" },
+                { "scene_motion.motions.0.1", "モーション 2" },
+                { "scene_motion.motions.0.2", "モーション 3" },
+                { "scene_motion.motions.0.3", "モーション 4" },
+                { "scene_motion.motions.0.4", "モーション 5" },
+                { "scene_motion.motions.0.5", "モーション 6" },
+                { "scene_motion.motions.1.0", "モーション 1" },
+                { "scene_motion.motions.1.1", "モーション 2" },
+                { "scene_motion.motions.2.0", "モーション 1" },
+                { "scene_motion.motions.2.1", "モーション 2" },
+                { "scene_motion.motions.2.2", "モーション 3" },
+                { "scene_motion.motions.2.3", "モーション 4" },
+                { "scene_motion.motions.2.4", "モーション 5" },
+                { "scene_motion.motions.2.5", "モーション 6" },
+                { "scene_motion.motions.2.6", "モーション 7" },
+                { "scene_motion.motions.2.7", "モーション 8" },
+                { "scene_motion.motions.3.0", "モーション 1" },
+                { "scene_motion.motions.3.1", "モーション 2" },
+                { "scene_motion.motions.4.0", "モーション 1" },
+                { "scene_motion.motions.4.1", "モーション 2" },
+                { "scene_motion.motions.4.2", "モーション 3" },
 
                 // === Tab 1: Auto Transition ===
                 { "auto_transition.playlist_title", "プレイリスト" },

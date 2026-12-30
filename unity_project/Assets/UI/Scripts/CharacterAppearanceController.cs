@@ -1337,8 +1337,9 @@ namespace VRGame.UI
             else if (string.Equals(n, "Milltina_cloth_hat", StringComparison.OrdinalIgnoreCase))
             {
                 if (r is SkinnedMeshRenderer smr) _hatSmr = smr;
-                // Maid headdress / hairpin belongs to Default Costume Preset 0 so it toggles independently of hairstyle
-                AddTargetToChip(outfitPartChips, defOutfit, "hairpin", r.gameObject);
+                // Maid headdress / hairpin belongs to Default Costume Preset 0 so it toggles independently of hairstyle;
+                // starts OFF by default at game launch (user can still toggle it ON via the ヘアピン chip).
+                AddTargetToChip(outfitPartChips, defOutfit, "hairpin", r.gameObject, explicitDefault: false);
             }
             else if (string.Equals(n, "Milltina_cloth_hair_ribbon", StringComparison.OrdinalIgnoreCase))
             {
