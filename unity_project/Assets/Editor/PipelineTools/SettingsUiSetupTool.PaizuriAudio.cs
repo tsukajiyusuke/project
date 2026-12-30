@@ -547,15 +547,15 @@ namespace VRGame.Editor.PipelineTools
 
             bool intervalRangeOk = voiceCtrl.NormalIntervalRemainingSec >= 20f && voiceCtrl.NormalIntervalRemainingSec <= 80f;
 
-            // At 0 BPM, Normal must NEVER fire even after 90s
+            // At 0 BPM, neither Normal nor Idling may fire even after 90s
             menuCtrl.SetBpm(0f);
             for (int i = 0; i < 90; i++) voiceCtrl.StepSimulation(1.0f, virtualPlayback: true);
-            bool normalZeroBpmSilentOk = voiceCtrl.NormalPlayCount == 0;
+            bool normalZeroBpmSilentOk = voiceCtrl.NormalPlayCount == 0 && voiceCtrl.IdlingPlayCount == 0;
 
-            // At 70 BPM, Normal fires within 85s
+            // At 70 BPM, Normal fires within 85s (Idling plays in between without delaying Normal!)
             menuCtrl.SetBpm(70f);
             for (int i = 0; i < 85; i++) voiceCtrl.StepSimulation(1.0f, virtualPlayback: true);
-            bool normalFiredOk = voiceCtrl.NormalPlayCount >= 1 && voiceCtrl.LastPlayedVoiceCategory == VoiceCategory.Normal;
+            bool normalFiredOk = voiceCtrl.NormalPlayCount >= 1 && voiceCtrl.LastPlayedNonIdlingVoiceCategory == VoiceCategory.Normal;
             faceCtrl.StopVoice();
 
             // Manual motion select in Normal scene -> Change
@@ -588,10 +588,123 @@ namespace VRGame.Editor.PipelineTools
             bool nAutoChangeOk = voiceCtrl.LastPlayedVoiceCategory == VoiceCategory.N_Change;
             faceCtrl.StopVoice();
             for (int i = 0; i < 85; i++) voiceCtrl.StepSimulation(1.0f, virtualPlayback: true);
-            bool nNormalFiredOk = voiceCtrl.NormalPlayCount >= 1 && voiceCtrl.LastPlayedVoiceCategory == VoiceCategory.N_Normal;
+            bool nNormalFiredOk = voiceCtrl.NormalPlayCount >= 1 && voiceCtrl.LastPlayedNonIdlingVoiceCategory == VoiceCategory.N_Normal;
             bool changeAndNormalOk = intervalRangeOk && normalZeroBpmSilentOk && normalFiredOk &&
                                      manualChangeOk && autoChangedOk && sceneSwitchNormalChangeOk &&
                                      sceneSwitchNChangeOk && nManualChangeOk && nAutoChangeOk && nNormalFiredOk;
+
+            // 2c. Sequential Idling (Normal) & N_Idling (NSeries) synced strictly to round-trip motion cycle start
+            bool idlingSequentialOk = false;
+            string idlingOrderSummary = "";
+            string nIdlingOrderSummary = "";
+            {
+                var anim = menuCtrl.TargetAnimator;
+
+                // --- Normal Scene (Scene_Lap M1 @ 47 BPM -> 1.277s/stroke > max idling duration 1.07s, non-divisor of 60Hz) ---
+                menuCtrl.SelectScene(2, applyDefaultMotion: false);
+                menuCtrl.SelectMotionSlot(0);
+                menuCtrl.SetBpm(47f);
+                if (anim != null) anim.Update(0f);
+                float startNormNormal = anim != null ? anim.GetCurrentAnimatorStateInfo(0).normalizedTime : 0f;
+                voiceCtrl.ResetDiagnosticsAndState(deterministicSeed: 701);
+                faceCtrl.StopVoice();
+
+                var normalIdlingSeq = new List<string>(6);
+                float normalMaxTriggerPhaseErr = 0f;
+                int prevIdlingCnt = 0;
+                const float simDt = 1f / 60f;
+                for (int f = 0; f < 420 && normalIdlingSeq.Count < 4; f++) // up to 7.0s (4+ full cycles at 47 BPM)
+                {
+                    if (anim != null) anim.Update(simDt);
+                    voiceCtrl.StepSimulation(simDt, virtualPlayback: true);
+                    if (voiceCtrl.IdlingPlayCount > prevIdlingCnt)
+                    {
+                        prevIdlingCnt = voiceCtrl.IdlingPlayCount;
+                        normalIdlingSeq.Add(voiceCtrl.LastPlayedIdlingClipId);
+                        float ph = menuCtrl.CaptureCurrentCyclePhase01();
+                        float phErr = Mathf.Min(ph, 1f - ph);
+                        normalMaxTriggerPhaseErr = Mathf.Max(normalMaxTriggerPhaseErr, phErr);
+                    }
+                }
+                float normalAnimNormDelta = anim != null ? (anim.GetCurrentAnimatorStateInfo(0).normalizedTime - startNormNormal) : 0f;
+                idlingOrderSummary = string.Join("->", normalIdlingSeq);
+                bool normalSeqMatch = normalIdlingSeq.Count == 4 &&
+                                      normalIdlingSeq[0] == "idling_1" &&
+                                      normalIdlingSeq[1] == "idling_2" &&
+                                      normalIdlingSeq[2] == "idling_3" &&
+                                      normalIdlingSeq[3] == "idling_1" &&
+                                      normalAnimNormDelta > 0.5f &&
+                                      normalMaxTriggerPhaseErr <= 0.05f;
+
+                // Verify Idling NEVER interrupts or plays while another voice (normal_1) is speaking
+                faceCtrl.StartVirtualClip("normal_1");
+                int idlingBeforeOther = voiceCtrl.IdlingPlayCount;
+                for (int f = 0; f < 180 && faceCtrl.IsSpeaking; f++) // 3.0s (> 2 cycles at 45 BPM)
+                {
+                    if (anim != null) anim.Update(simDt);
+                    voiceCtrl.StepSimulation(simDt, virtualPlayback: true);
+                }
+                bool normalSuppressedDuringOtherOk = voiceCtrl.IdlingPlayCount == idlingBeforeOther;
+                faceCtrl.StopVoice();
+
+                // --- N-Series Scene (Scene_Kneel_NSeries M1 @ 47 BPM -> 1.277s/stroke > max n_idling duration 0.93s) ---
+                menuCtrl.SelectScene(1, applyDefaultMotion: false);
+                menuCtrl.SelectMotionSlot(0);
+                menuCtrl.SetBpm(47f);
+                if (anim != null)
+                {
+                    for (int w = 0; w < 20; w++) anim.Update(simDt);
+                }
+                float startNormN = anim != null ? anim.GetCurrentAnimatorStateInfo(0).normalizedTime : 0f;
+                voiceCtrl.ResetDiagnosticsAndState(deterministicSeed: 702);
+                faceCtrl.StopVoice();
+
+                var nIdlingSeq = new List<string>(6);
+                float nMaxTriggerPhaseErr = 0f;
+                int prevNIdlingCnt = 0;
+                for (int f = 0; f < 420 && nIdlingSeq.Count < 4; f++)
+                {
+                    if (anim != null) anim.Update(simDt);
+                    voiceCtrl.StepSimulation(simDt, virtualPlayback: true);
+                    if (voiceCtrl.IdlingPlayCount > prevNIdlingCnt)
+                    {
+                        prevNIdlingCnt = voiceCtrl.IdlingPlayCount;
+                        nIdlingSeq.Add(voiceCtrl.LastPlayedIdlingClipId);
+                        float ph = menuCtrl.CaptureCurrentCyclePhase01();
+                        float phErr = Mathf.Min(ph, 1f - ph);
+                        nMaxTriggerPhaseErr = Mathf.Max(nMaxTriggerPhaseErr, phErr);
+                    }
+                }
+                float nAnimNormDelta = anim != null ? (anim.GetCurrentAnimatorStateInfo(0).normalizedTime - startNormN) : 0f;
+                nIdlingOrderSummary = string.Join("->", nIdlingSeq);
+                bool nSeqMatch = nIdlingSeq.Count == 4 &&
+                                 nIdlingSeq[0] == "n_idling_1" &&
+                                 nIdlingSeq[1] == "n_idling_2" &&
+                                 nIdlingSeq[2] == "n_idling_3" &&
+                                 nIdlingSeq[3] == "n_idling_1" &&
+                                 nAnimNormDelta > 0.5f &&
+                                 nMaxTriggerPhaseErr <= 0.05f;
+
+                // Verify N_Idling NEVER interrupts or plays while n_normal_1 is speaking
+                faceCtrl.StartVirtualClip("n_normal_1");
+                int nIdlingBeforeOther = voiceCtrl.IdlingPlayCount;
+                for (int f = 0; f < 180 && faceCtrl.IsSpeaking; f++)
+                {
+                    if (anim != null) anim.Update(simDt);
+                    voiceCtrl.StepSimulation(simDt, virtualPlayback: true);
+                }
+                bool nSuppressedDuringOtherOk = voiceCtrl.IdlingPlayCount == nIdlingBeforeOther;
+                faceCtrl.StopVoice();
+
+                idlingSequentialOk = normalSeqMatch && normalSuppressedDuringOtherOk && nSeqMatch && nSuppressedDuringOtherOk;
+                Debug.Log($"VOICE_IDLING_VERIFY: ok={idlingSequentialOk} normSeq=[{idlingOrderSummary}](ok={normalSeqMatch},animDelta={normalAnimNormDelta:F2},phaseErr={normalMaxTriggerPhaseErr:F3},suppress={normalSuppressedDuringOtherOk}) nSeq=[{nIdlingOrderSummary}](ok={nSeqMatch},animDelta={nAnimNormDelta:F2},phaseErr={nMaxTriggerPhaseErr:F3},suppress={nSuppressedDuringOtherOk})");
+
+                // Restore Normal scene & 70 BPM for subsequent checks
+                menuCtrl.SelectScene(2, applyDefaultMotion: false);
+                menuCtrl.SelectMotionSlot(1);
+                menuCtrl.SetBpm(70f);
+                faceCtrl.StopVoice();
+            }
 
             // 2b. PC Left-Click menu-open suppression check
             var inputPlace = menuCtrl.GetComponent<SettingsMenuInputAndPlacement>();
@@ -952,6 +1065,7 @@ namespace VRGame.Editor.PipelineTools
                 assetsOk &&
                 voiceVolLinkOk &&
                 changeAndNormalOk &&
+                idlingSequentialOk &&
                 pcLeftClickMenuGuardOk &&
                 singlePressNormalOk &&
                 doublePressNormalOk &&
@@ -962,6 +1076,7 @@ namespace VRGame.Editor.PipelineTools
                 $"VOICE_SEQ_VERIFY_SUMMARY: ok={allVoiceSeqOk} assets={assetsOk}(cum={voiceCtrl.CumClipCount}) " +
                 $"voiceVolLink={voiceVolLinkOk} pcLeftGuard={pcLeftClickMenuGuardOk} topHud={hudTopCenterOk} vrHudOverlay={hudVrOverlayOk} spaceCamReset={spaceCamResetOk} " +
                 $"changeAndNormal={changeAndNormalOk}(scNorm={sceneSwitchNormalChangeOk},scN={sceneSwitchNChangeOk}) " +
+                $"idlingSeq={idlingSequentialOk}(norm={idlingOrderSummary},n={nIdlingOrderSummary}) " +
                 $"singlePress={singlePressNormalOk}(alignErr={Mathf.Abs(climaxStartAtRemaining - climaxDuration):F3}s,delay1s={finishDelayed1sOk},slow30={slow30BpmDuringFinishOk},unlockT={finishElapsedSec:F1}s,cont8s={continueFiredAt8sOk},cancel={continueCancelOnBpmOk}) " +
                 $"doublePress={doublePressNormalOk}(delay1s={outburstDelayed1sOk},t={outburstPostCumElapsed:F1}s) nSeriesDouble={nSeriesDoubleOk}(delay1s={nDelayedOutburstOk},t={nPostCumElapsed:F1}s)");
 
@@ -1059,6 +1174,39 @@ namespace VRGame.Editor.PipelineTools
             catch (Exception ex)
             {
                 Debug.LogError("CUM_SE_UPDATE_ERROR: " + ex);
+                EditorApplication.Exit(1);
+            }
+        }
+
+        /// <summary>
+        /// Fast read-only (-diagnoseOnly) verification batch for PlayableVoiceAndCountdownController
+        /// (Normal/NSeries voices, sequential cycle-start Idling/N_Idling, Climax/Outburst/Continue, Tab 3 volume).
+        /// Does not modify or save any scene or prefab assets.
+        /// </summary>
+        public static void VerifyVoiceAndCountdownBatch()
+        {
+            try
+            {
+                var scene = UnityEditor.SceneManagement.EditorSceneManager.OpenScene(
+                    DefaultPlayableScenePath,
+                    UnityEditor.SceneManagement.OpenSceneMode.Single);
+                if (!scene.IsValid())
+                    throw new InvalidOperationException($"Failed to open '{DefaultPlayableScenePath}'.");
+
+                var menuCtrl = UnityEngine.Object.FindFirstObjectByType<SettingsMenuController>(FindObjectsInactive.Include);
+                var voiceCtrl = UnityEngine.Object.FindFirstObjectByType<PlayableVoiceAndCountdownController>(FindObjectsInactive.Include);
+                if (menuCtrl == null || voiceCtrl == null)
+                    throw new InvalidOperationException("SettingsMenuController or PlayableVoiceAndCountdownController not found.");
+
+                menuCtrl.InitializeState();
+                bool ok = VerifyVoiceAndCountdownRuntimeInScene(menuCtrl, voiceCtrl.gameObject);
+                Debug.Log($"RESULT_JSON:{{\"ok\":{(ok ? "true" : "false")}}}");
+                EditorApplication.Exit(ok ? 0 : 1);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("VOICE_VERIFY_ERROR: " + ex);
+                Debug.Log($"RESULT_JSON:{{\"ok\":false,\"error\":\"{EscapeJson(ex.Message)}\"}}");
                 EditorApplication.Exit(1);
             }
         }

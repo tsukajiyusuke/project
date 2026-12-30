@@ -2514,6 +2514,7 @@ namespace VRGame.Editor.PipelineTools
                 string voicesNFolder = GetArg(args, "-voicesNFolder", DefaultVoicesNFolder);
                 string bodyMotionPath = GetArg(args, "-bodyMotionClip", DefaultSyncMotionClipPath);
                 bool diagnoseOnly = string.Equals(GetArg(args, "-diagnoseOnly", "false"), "true", StringComparison.OrdinalIgnoreCase);
+                bool libraryOnly = string.Equals(GetArg(args, "-libraryOnly", "false"), "true", StringComparison.OrdinalIgnoreCase);
 
                 GameObject basePrefabAsset = AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
                 if (basePrefabAsset == null)
@@ -2577,7 +2578,7 @@ namespace VRGame.Editor.PipelineTools
                 Debug.Log($"LIPSYNC_INTEGRATE_DIAG: Library={libraryPath} Clips={lib.clips.Count} (Normal={normalClipCount}, N={nClipCount}) Audio={clipsWithAudio}/{lib.clips.Count} Baked={clipsWithBaked}/{lib.clips.Count} Curves={clipsWithCurves}/{lib.clips.Count} Presets={lib.presets.Count} Rules={lib.categoryRules.Count}");
 
                 // 2. Wire AudioSource (on Head bone) & CharacterFaceExpressionController (on root) into Milltina_Base.prefab
-                if (!diagnoseOnly)
+                if (!diagnoseOnly && !libraryOnly)
                 {
                     prefabContents = PrefabUtility.LoadPrefabContents(prefabPath);
                     if (prefabContents == null)
@@ -3153,8 +3154,8 @@ namespace VRGame.Editor.PipelineTools
                 }
 
                 bool allPass = variantsPassed == variantPaths.Length
-                    && normalClipCount == 24
-                    && nClipCount == 11
+                    && normalClipCount == 27
+                    && nClipCount == 14
                     && clipsWithAudio == lib.clips.Count
                     && clipsWithBaked == lib.clips.Count
                     && clipsWithCurves == lib.clips.Count
@@ -3440,7 +3441,7 @@ namespace VRGame.Editor.PipelineTools
                 },
             };
 
-            // 2. Category expression rules (all 12 categories active)
+            // 2. Category expression rules (all 14 categories active)
             lib.categoryRules = new List<CategoryExpressionRule>
             {
                 new CategoryExpressionRule { category = VoiceCategory.Normal, speakingPresetId = CharacterVoiceExpressionLibrary.PresetSpeakingNormal, speakingOverlayPresetId = "", enabled = true },
@@ -3450,11 +3451,13 @@ namespace VRGame.Editor.PipelineTools
                 new CategoryExpressionRule { category = VoiceCategory.Outburst, speakingPresetId = "", speakingOverlayPresetId = "", enabled = true },
                 new CategoryExpressionRule { category = VoiceCategory.Climax, speakingPresetId = "", speakingOverlayPresetId = "", enabled = true },
                 new CategoryExpressionRule { category = VoiceCategory.Finish, speakingPresetId = "", speakingOverlayPresetId = "", enabled = true },
+                new CategoryExpressionRule { category = VoiceCategory.Idling, speakingPresetId = "", speakingOverlayPresetId = "", enabled = true },
                 new CategoryExpressionRule { category = VoiceCategory.N_Normal, speakingPresetId = "", speakingOverlayPresetId = "", enabled = true },
                 new CategoryExpressionRule { category = VoiceCategory.N_Change, speakingPresetId = "", speakingOverlayPresetId = "", enabled = true },
                 new CategoryExpressionRule { category = VoiceCategory.N_Outburst, speakingPresetId = "", speakingOverlayPresetId = CharacterVoiceExpressionLibrary.PresetNClimaxOverlay, enabled = true },
                 new CategoryExpressionRule { category = VoiceCategory.N_Climax, speakingPresetId = "", speakingOverlayPresetId = CharacterVoiceExpressionLibrary.PresetNClimaxOverlay, enabled = true },
                 new CategoryExpressionRule { category = VoiceCategory.N_Finish, speakingPresetId = "", speakingOverlayPresetId = "", enabled = true },
+                new CategoryExpressionRule { category = VoiceCategory.N_Idling, speakingPresetId = "", speakingOverlayPresetId = "", enabled = true },
             };
 
             // 3. Populate all baked voice clips from Voices/ and Voices_N/
@@ -3499,11 +3502,15 @@ namespace VRGame.Editor.PipelineTools
                 }
             }
 
-            lib.clips = entries
-                .OrderBy(e => e.isNSeries ? 1 : 0)
-                .ThenBy(e => (int)e.category)
-                .ThenBy(e => e.clipId, StringComparer.Ordinal)
-                .ToList();
+            entries.Sort((a, b) =>
+            {
+                int nCmp = (a.isNSeries ? 1 : 0).CompareTo(b.isNSeries ? 1 : 0);
+                if (nCmp != 0) return nCmp;
+                int catCmp = ((int)a.category).CompareTo((int)b.category);
+                if (catCmp != 0) return catCmp;
+                return CharacterVoiceExpressionLibrary.CompareClipIdsNumericOrder(a.clipId, b.clipId);
+            });
+            lib.clips = entries;
         }
 
         private static AnimationCurve CloneCurve(AnimationCurve src)
