@@ -51,6 +51,8 @@ namespace VRGame.Lipsync
         [Min(0.05f)] public float eyePitchTransitionSec = 0.32f;
         [Tooltip("Smooth close time (seconds) for vowel BlendShapes after speech stops.")]
         [Min(0.01f)] public float vowelReleaseSec = 0.06f;
+        [Tooltip("Resting weight (0..100) for Normal-series vowel A ('あ') when not speaking.")]
+        [Range(0f, 100f)] public float normalSilentVowelAWeight = 90f;
         [Range(0f, 1f)] public float lipsyncMouthSuppressGain = 1.0f;
         [Range(0f, 1.5f)] public float vowelWeightScale = 1.0f;
 
@@ -145,6 +147,9 @@ namespace VRGame.Lipsync
         private VoiceClipEntry _activeClip;
         private bool _virtualPlaying;
         private float _virtualTimeSec;
+        private bool _wasSpeaking;
+        private float _speechEntryA;
+        private float _speechEntryBlend01;
 
         // Blink state machine
         private float _timeUntilNextBlinkSec = 1.8f;
@@ -211,11 +216,31 @@ namespace VRGame.Lipsync
         private void Awake()
         {
             EnsureInitialized();
+            InitializeSilentRestingVowelsIfPlaying();
         }
 
         private void OnEnable()
         {
             EnsureInitialized();
+            InitializeSilentRestingVowelsIfPlaying();
+        }
+
+        private float GetSilentVowelATarget()
+        {
+            return sceneMode == ExpressionSceneMode.Normal
+                ? Mathf.Clamp(normalSilentVowelAWeight, 0f, 100f)
+                : 0f;
+        }
+
+        private void InitializeSilentRestingVowelsIfPlaying()
+        {
+            if (!Application.isPlaying || IsSpeaking)
+                return;
+            _currentVowels[0] = GetSilentVowelATarget();
+            for (int v = 1; v < 5; v++) _currentVowels[v] = 0f;
+            _wasSpeaking = false;
+            _speechEntryA = 0f;
+            _speechEntryBlend01 = 0f;
         }
 
         private void OnDisable()
@@ -570,6 +595,9 @@ namespace VRGame.Lipsync
             sceneMode = mode;
             StopVoice();
             for (int v = 0; v < 5; v++) _currentVowels[v] = 0f;
+            _wasSpeaking = false;
+            _speechEntryA = 0f;
+            _speechEntryBlend01 = 0f;
             if (resetExcitedFlag)
                 excitedFlag = false;
             if (faceSmr != null && faceSmr.sharedMesh != null)
@@ -736,12 +764,23 @@ namespace VRGame.Lipsync
             _eyePitchStartDeg = _currentEyePitchUpDeg;
             _eyePitchTargetDeg = _currentEyePitchUpDeg;
             _eyePitchProgress = 1f;
+            if (!IsSpeaking)
+            {
+                _currentVowels[0] = GetSilentVowelATarget();
+                for (int v = 1; v < 5; v++) _currentVowels[v] = 0f;
+                _wasSpeaking = false;
+                _speechEntryA = 0f;
+                _speechEntryBlend01 = 0f;
+            }
             ApplyAllBlendShapesAndEyes();
         }
 
         public void ResetAllManagedBlendShapes()
         {
             for (int v = 0; v < 5; v++) _currentVowels[v] = 0f;
+            _wasSpeaking = false;
+            _speechEntryA = 0f;
+            _speechEntryBlend01 = 0f;
 
             if (faceSmr != null && faceSmr.sharedMesh != null)
             {
@@ -829,7 +868,19 @@ namespace VRGame.Lipsync
 
             if (speakingNow)
             {
-                _currentVowels[0] = Mathf.Clamp(targetA * vowelWeightScale, 0f, 100f);
+                if (!_wasSpeaking && sceneMode == ExpressionSceneMode.Normal && _currentVowels[0] > 1e-3f)
+                {
+                    _speechEntryA = _currentVowels[0];
+                    _speechEntryBlend01 = 1f;
+                }
+                if (_speechEntryBlend01 > 0f)
+                {
+                    float entryDecay = vowelReleaseSec > 1e-4f ? safeDt / vowelReleaseSec : 1f;
+                    _speechEntryBlend01 = Mathf.MoveTowards(_speechEntryBlend01, 0f, entryDecay);
+                }
+
+                float spokenA = Mathf.Clamp(targetA * vowelWeightScale, 0f, 100f);
+                _currentVowels[0] = Mathf.Max(spokenA, _speechEntryA * _speechEntryBlend01);
                 _currentVowels[1] = Mathf.Clamp(targetI * vowelWeightScale, 0f, 100f);
                 _currentVowels[2] = Mathf.Clamp(targetU * vowelWeightScale, 0f, 100f);
                 _currentVowels[3] = Mathf.Clamp(targetE * vowelWeightScale, 0f, 100f);
@@ -841,12 +892,19 @@ namespace VRGame.Lipsync
                     for (int v = 0; v < 5; v++)
                         _currentVowels[v] *= norm;
                 }
+                _wasSpeaking = true;
             }
             else
             {
-                float decayRate = vowelReleaseSec > 1e-4f ? (100f / vowelReleaseSec) * safeDt : 100f;
-                for (int v = 0; v < 5; v++)
-                    _currentVowels[v] = Mathf.MoveTowards(_currentVowels[v], 0f, decayRate);
+                _wasSpeaking = false;
+                _speechEntryA = 0f;
+                _speechEntryBlend01 = 0f;
+                float releaseRate = vowelReleaseSec > 1e-4f ? (100f / vowelReleaseSec) * safeDt : 100f;
+                float silentOpenRate = (100f / Mathf.Max(0.05f, expressionBlendSec)) * safeDt;
+                float restA = GetSilentVowelATarget();
+                _currentVowels[0] = Mathf.MoveTowards(_currentVowels[0], restA, restA > _currentVowels[0] ? silentOpenRate : releaseRate);
+                for (int v = 1; v < 5; v++)
+                    _currentVowels[v] = Mathf.MoveTowards(_currentVowels[v], 0f, releaseRate);
             }
 
             // 2. Resolve active base preset + optional speaking overlay preset

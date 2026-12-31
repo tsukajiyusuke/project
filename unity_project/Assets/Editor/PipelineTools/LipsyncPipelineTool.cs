@@ -2616,6 +2616,7 @@ namespace VRGame.Editor.PipelineTools
                     exprCtrl.expressionBlendSec = 0.22f;
                     exprCtrl.eyePitchTransitionSec = 0.32f;
                     exprCtrl.vowelReleaseSec = 0.06f;
+                    exprCtrl.normalSilentVowelAWeight = 90f;
                     exprCtrl.lipsyncMouthSuppressGain = 1.0f;
                     exprCtrl.vowelWeightScale = 1.0f;
                     exprCtrl.blinkIntervalMinSec = 2.4f;
@@ -2693,10 +2694,12 @@ namespace VRGame.Editor.PipelineTools
                 const float dt = 1f / 60f;
                 float GetW(int idx) => idx >= 0 ? simFace.GetBlendShapeWeight(idx) : 0f;
                 float MaxVowelW() => simVowelIdx.Max(i => GetW(i));
+                float MaxNonAVowelW() => simVowelIdx.Skip(1).Max(i => GetW(i));
                 float MaxNVowelW() => simNVowelIdx.Max(i => GetW(i));
                 float SumNVowelW() => simNVowelIdx.Sum(i => GetW(i));
+                float expectedSilentA = Mathf.Clamp(simCtrl.normalSilentVowelAWeight, 0f, 100f);
 
-                // Test 1: Normal scene Idle + basic blink 01 (eye_close)
+                // Test 1: Normal scene Idle + basic blink 01 (eye_close) + resting vowel A (90)
                 simCtrl.SetSceneMode(ExpressionSceneMode.Normal);
                 simCtrl.SetExcitedFlag(false);
                 simCtrl.StopVoice();
@@ -2709,14 +2712,17 @@ namespace VRGame.Editor.PipelineTools
                     simCtrl.StepSimulation(dt);
                     idleBlinkPeakClose = Mathf.Max(idleBlinkPeakClose, GetW(idxEyeClose));
                 }
+                float idleVowelA = GetW(simVowelIdx[0]);
                 bool testIdlePass = simCtrl.ActivePresetId == CharacterVoiceExpressionLibrary.PresetDefaultIdle
                     && idleBlinkPeakClose >= 95f
                     && GetW(idxEyeClose) < 0.5f
                     && GetW(idxEyePleasure1) < 0.5f
                     && GetW(idxEyePleasure3) < 0.5f
                     && GetW(idxBrowTare) < 0.5f
-                    && GetW(idxPupilHeart) < 0.5f;
-                Debug.Log($"LIPSYNC_INTEGRATE_TEST: Test1_NormalIdleBlink01={(testIdlePass ? "PASS" : "FAIL")} preset={simCtrl.ActivePresetId} peakEyeClose={idleBlinkPeakClose.ToString("F1", CultureInfo.InvariantCulture)} endClose={GetW(idxEyeClose).ToString("F2", CultureInfo.InvariantCulture)}");
+                    && GetW(idxPupilHeart) < 0.5f
+                    && Mathf.Abs(idleVowelA - expectedSilentA) < 0.5f
+                    && MaxNonAVowelW() < 0.5f;
+                Debug.Log($"LIPSYNC_INTEGRATE_TEST: Test1_NormalIdleBlink01={(testIdlePass ? "PASS" : "FAIL")} preset={simCtrl.ActivePresetId} peakEyeClose={idleBlinkPeakClose.ToString("F1", CultureInfo.InvariantCulture)} endClose={GetW(idxEyeClose).ToString("F2", CultureInfo.InvariantCulture)} silentA={idleVowelA.ToString("F1", CultureInfo.InvariantCulture)}");
 
                 // Test 2: Normal scene speaking (normal/change/changed) -> eye_pleasure_1 + brow_tare + blink 01 crossfade + return to idle
                 string[] speakingClips = { "normal_1", "change_1", "changed_1" };
@@ -2762,11 +2768,13 @@ namespace VRGame.Editor.PipelineTools
                     for (int f = 0; f < 36; f++) simCtrl.StepSimulation(dt);
                     float endP1 = GetW(idxEyePleasure1);
                     float endBrow = GetW(idxBrowTare);
-                    float endVowel = MaxVowelW();
+                    float endVowelA = GetW(simVowelIdx[0]);
+                    float endNonAVowel = MaxNonAVowelW();
                     bool clipOk = peakP1 >= 95f && peakBrow >= 95f && peakVowel >= 20f && maxNVowel < 0.01f && maxHeart < 0.01f
-                        && endP1 < 1.0f && endBrow < 1.0f && endVowel < 0.5f;
+                        && endP1 < 1.0f && endBrow < 1.0f
+                        && Mathf.Abs(endVowelA - expectedSilentA) < 0.5f && endNonAVowel < 0.5f;
                     if (!clipOk) testSpeakingPass = false;
-                    Debug.Log($"LIPSYNC_INTEGRATE_TEST: Test2_NormalSpeak[{cid}]={(clipOk ? "PASS" : "FAIL")} peakP1={peakP1.ToString("F1", CultureInfo.InvariantCulture)} peakBrow={peakBrow.ToString("F1", CultureInfo.InvariantCulture)} peakVowel={peakVowel.ToString("F1", CultureInfo.InvariantCulture)} endP1={endP1.ToString("F2", CultureInfo.InvariantCulture)}");
+                    Debug.Log($"LIPSYNC_INTEGRATE_TEST: Test2_NormalSpeak[{cid}]={(clipOk ? "PASS" : "FAIL")} peakP1={peakP1.ToString("F1", CultureInfo.InvariantCulture)} peakBrow={peakBrow.ToString("F1", CultureInfo.InvariantCulture)} peakVowel={peakVowel.ToString("F1", CultureInfo.InvariantCulture)} endP1={endP1.ToString("F2", CultureInfo.InvariantCulture)} endA={endVowelA.ToString("F1", CultureInfo.InvariantCulture)}");
                 }
                 bool testSpeakingCrossfadeOk = speakMaxEyeSum <= 100.1f && speakBlinkPeakClose >= 95f && speakBlinkMinPleasure1 <= 5f;
                 if (!testSpeakingCrossfadeOk) testSpeakingPass = false;
@@ -2813,7 +2821,8 @@ namespace VRGame.Editor.PipelineTools
                         sf++;
                     }
                     for (int f = 0; f < 24; f++) simCtrl.StepSimulation(dt);
-                    bool cOk = peakVowel >= 20f && GetW(idxEyePleasure3) >= 99f && GetW(idxBrowTare) >= 99f && GetW(idxPupilHeart) >= 99f && MaxVowelW() < 0.5f;
+                    bool cOk = peakVowel >= 20f && GetW(idxEyePleasure3) >= 99f && GetW(idxBrowTare) >= 99f && GetW(idxPupilHeart) >= 99f
+                        && Mathf.Abs(GetW(simVowelIdx[0]) - expectedSilentA) < 0.5f && MaxNonAVowelW() < 0.5f;
                     if (!cOk) excitedClipsOk = false;
                 }
                 simCtrl.SetExcitedFlag(false);
@@ -3104,7 +3113,8 @@ namespace VRGame.Editor.PipelineTools
                         && string.IsNullOrEmpty(simCtrl.ActiveOverlayPresetId)
                         && GetW(idxKasumi1) < 0.5f
                         && simCtrl.CurrentEyePitchUpDeg < 0.5f
-                        && MaxVowelW() < 0.01f
+                        && Mathf.Abs(GetW(simVowelIdx[0]) - expectedSilentA) < 0.5f
+                        && MaxNonAVowelW() < 0.01f
                         && SumNVowelW() < 0.01f;
 
                     bool rejectedCrossToNSeries = !simCtrl.StartVirtualClip("n_climax_1");
