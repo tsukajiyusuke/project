@@ -797,6 +797,10 @@ namespace VRGame.SoftBody
         public float LastDentTipN { get; private set; }
         public bool LastDentActive { get; private set; }
         public bool LastRealDentActive { get; private set; }
+        public bool HasLivePlugPose { get; private set; }
+        public Vector3 LastPlugBaseWorld { get; private set; }
+        public Vector3 LastPlugTipWorld { get; private set; }
+        public Vector3 LastPlugAxisWorld { get; private set; } = Vector3.forward;
         public bool IsUsingGPZShader { get; private set; }
         public float CalibratedCleavageHeightMeters { get; private set; } = 0.11f;
         public float CalibratedCleavageDepthMeters { get; private set; } = 0.055f;
@@ -1802,6 +1806,18 @@ namespace VRGame.SoftBody
             bool isVert = activeSocketMode == CleavageSocketMode.Vertical;
             bool isNipple = activeSocketMode == CleavageSocketMode.NippleRight || activeSocketMode == CleavageSocketMode.NippleLeft;
             float activePlugLen = isNipple ? nipplePlugLengthMeters : plugLengthMeters;
+            if (worldPlugTransform != null && worldPlugTransform.gameObject.activeInHierarchy)
+            {
+                Vector3 fallbackAxisW = worldPlugTransform.forward.sqrMagnitude > 1e-6f ? worldPlugTransform.forward.normalized : Vector3.forward;
+                HasLivePlugPose = true;
+                LastPlugBaseWorld = worldPlugTransform.position;
+                LastPlugAxisWorld = fallbackAxisW;
+                LastPlugTipWorld = LastPlugBaseWorld + fallbackAxisW * activePlugLen;
+            }
+            else
+            {
+                HasLivePlugPose = false;
+            }
             float activePlugRad = isNipple ? nipplePlugRadiusMeters : plugRadiusMeters;
             float activeDentReach = isNipple ? nippleDentReachMeters : dentReachMeters;
             float activeDentSegment = isNipple ? nipplePlugLengthMeters : dentSegmentMeters;
@@ -1825,6 +1841,10 @@ namespace VRGame.SoftBody
                 Vector3 plugBaseW = worldPlugTransform.position;
                 Vector3 plugAxisW = worldPlugTransform.forward.normalized;
                 Vector3 plugTipW  = plugBaseW + plugAxisW * activePlugLen;
+                HasLivePlugPose = true;
+                LastPlugBaseWorld = plugBaseW;
+                LastPlugAxisWorld = plugAxisW;
+                LastPlugTipWorld = plugTipW;
 
                 // Depth along the actual plug axis relative to the moving cleavage/nipple socket entrance!
                 // Positive depth = plug tip has entered past the socket entrance into the breast!

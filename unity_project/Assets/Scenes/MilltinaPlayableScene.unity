@@ -3401,6 +3401,17 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f6c5e7fce143fd54e8e0ef3b5ec357ce, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.AdvancedSettingsController
+--- !u!114 &174273449 stripped
+MonoBehaviour:
+  m_CorrespondingSourceObject: {fileID: 6164630240961914859, guid: 0d13795b24353684ca8d31f9a3cda77d, type: 3}
+  m_PrefabInstance: {fileID: 174273445}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7f92713afb1ddec478b341d67c0a74b0, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRGame.UI.CharacterAppearanceController
 --- !u!1 &194438208
 GameObject:
   m_ObjectHideFlags: 0
@@ -5372,6 +5383,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 7457134340974027200, guid: 407fd5317ba7e3543b595ace087d490c, type: 3}
       insertIndex: -1
       addedObject: {fileID: 348235272}
+    - targetCorrespondingSourceObject: {fileID: 7457134340974027200, guid: 407fd5317ba7e3543b595ace087d490c, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 348235273}
   m_SourcePrefab: {fileID: 100100000, guid: 407fd5317ba7e3543b595ace087d490c, type: 3}
 --- !u!4 &348235261 stripped
 Transform:
@@ -5445,6 +5459,7 @@ MonoBehaviour:
   motionPoseBlender: {fileID: 348235271}
   softBody: {fileID: 348235263}
   countdownHud: {fileID: 521877165}
+  cumEffectController: {fileID: 348235273}
   cumClips:
   - {fileID: 8300000, guid: f9c57afcb416478489a5336c44b81d6b, type: 3}
   - {fileID: 8300000, guid: 5bea425695971e3448222cca79dd8e7f, type: 3}
@@ -5577,6 +5592,24 @@ MonoBehaviour:
   radialScaleMultiplier: 1
   fallbackBaseEmbedMeters: 0.015
   extraScaleMultiplier: 1
+--- !u!114 &348235273
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 348235267}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 96ba0d66299dd5943bdfc74a209c4660, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VRProject.Playable.PlayableCumEffectController
+  profile: {fileID: 11400000, guid: f39c639a7abc96b4c9313a4e73aee717, type: 2}
+  voiceController: {fileID: 348235268}
+  menuController: {fileID: 174273446}
+  appearanceController: {fileID: 174273449}
+  jetScaleMultiplier: 1
+  jetTipForwardOffsetMeters: -0.005
 --- !u!1 &411264272
 GameObject:
   m_ObjectHideFlags: 0

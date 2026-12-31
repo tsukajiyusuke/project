@@ -66,6 +66,9 @@ namespace VRProject.Playable
         [SerializeField] private MotionTransitionPoseBlender motionPoseBlender;
         [SerializeField] private SoftBodyBreastController softBody;
         [SerializeField] private ClimaxCountdownHud countdownHud;
+        [SerializeField] private PlayableCumEffectController cumEffectController;
+
+        public event Action<bool> OnCumTriggered;
 
         [Header("Cum SE Clips (cum_1 / cum_2 / cum_3)")]
         [SerializeField] private AudioClip[] cumClips = Array.Empty<AudioClip>();
@@ -238,6 +241,11 @@ namespace VRProject.Playable
                 return;
 
             StepSimulation(Time.deltaTime, virtualPlayback: false);
+        }
+
+        public void EditorBindCumEffectController(PlayableCumEffectController cum)
+        {
+            cumEffectController = cum;
         }
 
         public void EditorBindReferences(
@@ -416,7 +424,7 @@ namespace VRProject.Playable
                 faceController.SetExcitedFlag(true);
             }
 
-            StartCumAudio(virtualPlayback);
+            StartCumAudio(virtualPlayback, isDoublePress: true);
             VoiceCategory outburstCat = IsNSeriesActive() ? VoiceCategory.N_Outburst : VoiceCategory.Outburst;
             ScheduleDelayedPostCumVoice(outburstCat, isOutburst: true, virtualPlayback: virtualPlayback);
             _phase = SequencePhase.CumBeforeOutburst;
@@ -710,7 +718,7 @@ namespace VRProject.Playable
                 countdownHud.Hide();
 
             bool vMode = virtualPlayback || _virtualPlaybackMode;
-            StartCumAudio(vMode);
+            StartCumAudio(vMode, isDoublePress: false);
             VoiceCategory finishCat = IsNSeriesActive() ? VoiceCategory.N_Finish : VoiceCategory.Finish;
             ScheduleDelayedPostCumVoice(finishCat, isOutburst: false, virtualPlayback: vMode);
             _phase = SequencePhase.CumBeforeFinish;
@@ -928,12 +936,17 @@ namespace VRProject.Playable
             ReturnToIdleExpression();
         }
 
-        private void StartCumAudio(bool virtualPlayback)
+        private void StartCumAudio(bool virtualPlayback, bool isDoublePress = false)
         {
             EnsureCumAudioSource();
             AudioClip clip = PickNonRepeatingCumClip();
             CumPlayCount++;
             LastPlayedCumClipName = clip != null ? clip.name : string.Empty;
+
+            if (OnCumTriggered != null)
+                OnCumTriggered.Invoke(isDoublePress);
+            else if (cumEffectController != null)
+                cumEffectController.TriggerCum();
 
             if (clip == null)
             {
