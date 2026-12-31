@@ -2697,7 +2697,7 @@ namespace VRGame.Editor.PipelineTools
                 float MaxNonAVowelW() => simVowelIdx.Skip(1).Max(i => GetW(i));
                 float MaxNVowelW() => simNVowelIdx.Max(i => GetW(i));
                 float SumNVowelW() => simNVowelIdx.Sum(i => GetW(i));
-                const float expectedSilentA = 90f;
+                const float expectedSilentA = 50f;
 
                 // Test 1: Normal scene Idle + basic blink 01 (eye_close) + resting vowel A (90)
                 simCtrl.SetSceneMode(ExpressionSceneMode.Normal);
@@ -3358,20 +3358,20 @@ namespace VRGame.Editor.PipelineTools
                 new FacialExpressionPreset
                 {
                     presetId = CharacterVoiceExpressionLibrary.PresetDefaultIdle,
-                    description = "Normal scene idle with default Mouth あ=90 + Blink 01 (eye_close)",
+                    description = "Normal scene idle with default Mouth あ=50 + Blink 01 (eye_close)",
                     enableRandomBlink = true,
                     blinkBlendShapeName = "eye_close",
                     blinkWeight = 100f,
                     eyePitchUpDeg = 0f,
                     shapes = new List<BlendShapeWeightTarget>
                     {
-                        new BlendShapeWeightTarget("あ", 90f, BlendShapeLayer.Mouth),
+                        new BlendShapeWeightTarget("あ", 50f, BlendShapeLayer.Mouth),
                     },
                 },
                 new FacialExpressionPreset
                 {
                     presetId = CharacterVoiceExpressionLibrary.PresetSpeakingNormal,
-                    description = "Normal scene speaking (normal/change/changed): Eye 14 (eye_pleasure_1) + Brow 15 (brow_tare) + default Mouth あ=90 + Blink 01 (eye_close)",
+                    description = "Normal scene speaking (normal/change/changed): Eye 14 (eye_pleasure_1) + Brow 15 (brow_tare) + default Mouth あ=50 + Blink 01 (eye_close)",
                     enableRandomBlink = true,
                     blinkBlendShapeName = "eye_close",
                     blinkWeight = 100f,
@@ -3380,13 +3380,13 @@ namespace VRGame.Editor.PipelineTools
                     {
                         new BlendShapeWeightTarget("eye_pleasure_1", 100f, BlendShapeLayer.Eye),
                         new BlendShapeWeightTarget("brow_tare", 100f, BlendShapeLayer.Brow),
-                        new BlendShapeWeightTarget("あ", 90f, BlendShapeLayer.Mouth),
+                        new BlendShapeWeightTarget("あ", 50f, BlendShapeLayer.Mouth),
                     },
                 },
                 new FacialExpressionPreset
                 {
                     presetId = CharacterVoiceExpressionLibrary.PresetExcitedFlag,
-                    description = "Normal scene persistent game flag ON (continue/outburst/climax/finish phase): Eye 16 (eye_pleasure_3) + Brow 15 (brow_tare) + default Mouth あ=90 + Effect 29 (pupil_shape_heart) + Blink 01 (eye_close)",
+                    description = "Normal scene persistent game flag ON (continue/outburst/climax/finish phase): Eye 16 (eye_pleasure_3) + Brow 15 (brow_tare) + default Mouth あ=50 + Effect 29 (pupil_shape_heart) + Blink 01 (eye_close)",
                     enableRandomBlink = true,
                     blinkBlendShapeName = "eye_close",
                     blinkWeight = 100f,
@@ -3395,7 +3395,7 @@ namespace VRGame.Editor.PipelineTools
                     {
                         new BlendShapeWeightTarget("eye_pleasure_3", 100f, BlendShapeLayer.Eye),
                         new BlendShapeWeightTarget("brow_tare", 100f, BlendShapeLayer.Brow),
-                        new BlendShapeWeightTarget("あ", 90f, BlendShapeLayer.Mouth),
+                        new BlendShapeWeightTarget("あ", 50f, BlendShapeLayer.Mouth),
                         new BlendShapeWeightTarget("pupil_shape_heart", 100f, BlendShapeLayer.Effect),
                     },
                 },

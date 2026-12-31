@@ -15,10 +15,10 @@ namespace VRGame.Lipsync
     ///   1. ExpressionSceneMode.Normal (Voices/):
     ///      - Vowels: あ/い/う/え/お
     ///      - Blink: eye_close (01)
-    ///      - Default Mouth shape (all Normal presets): あ (90%, Mouth layer; crossfades with 5-vowel lipsync via mouthKeepFactor)
-    ///      - Flag OFF silent -> DefaultIdle (あ=90)
-    ///      - Flag OFF speaking (normal/change/changed) -> SpeakingNormal (eye_pleasure_1 + brow_tare + あ=90)
-    ///      - Flag ON persistent (continue/outburst/climax/finish phase) -> ExcitedFlag (eye_pleasure_3 + brow_tare + あ=90 + pupil_shape_heart)
+    ///      - Default Mouth shape (all Normal presets): あ (50%, Mouth layer; crossfades with 5-vowel lipsync via mouthKeepFactor)
+    ///      - Flag OFF silent -> DefaultIdle (あ=50)
+    ///      - Flag OFF speaking (normal/change/changed) -> SpeakingNormal (eye_pleasure_1 + brow_tare + あ=50)
+    ///      - Flag ON persistent (continue/outburst/climax/finish phase) -> ExcitedFlag (eye_pleasure_3 + brow_tare + あ=50 + pupil_shape_heart)
     ///   2. ExpressionSceneMode.NSeries (Voices_N/):
     ///      - Vowels: mouth_a_1 (01), mouth_unwilling_1 (22), mouth_u_3 (08), mouth_e_1 (10), mouth_o_2 (14)
     ///      - Blink: eye_close (01)
@@ -1113,7 +1113,7 @@ namespace VRGame.Lipsync
             }
 
             // 4. Clear unmanaged vowel BlendShapes, then add active scene 5-vowel weights
-            //    (preserves Mouth-layer preset shapes such as Normal default 'あ'=90 that crossfade via mouthKeepFactor)
+            //    (preserves Mouth-layer preset shapes such as Normal default 'あ'=50 that crossfade via mouthKeepFactor)
             int[] activeVowelIndices = sceneMode == ExpressionSceneMode.NSeries ? _nSeriesVowelIndices : _normalVowelIndices;
             foreach (int vIdx in _allVowelIndices)
             {

@@ -30,18 +30,18 @@ MonoBehaviour:
   nExcitedFlagPresetId: N_ExcitedFlag
   presets:
   - presetId: DefaultIdle
-    description: "Normal scene idle with default Mouth \u3042=90 + Blink 01 (eye_close)"
+    description: "Normal scene idle with default Mouth \u3042=50 + Blink 01 (eye_close)"
     enableRandomBlink: 1
     blinkBlendShapeName: eye_close
     blinkWeight: 100
     eyePitchUpDeg: 0
     shapes:
     - blendShapeName: "\u3042"
-      weight: 90
+      weight: 50
       layer: 2
   - presetId: SpeakingNormal
     description: "Normal scene speaking (normal/change/changed): Eye 14 (eye_pleasure_1)
-      + Brow 15 (brow_tare) + default Mouth \u3042=90 + Blink 01 (eye_close)"
+      + Brow 15 (brow_tare) + default Mouth \u3042=50 + Blink 01 (eye_close)"
     enableRandomBlink: 1
     blinkBlendShapeName: eye_close
     blinkWeight: 100
@@ -54,11 +54,11 @@ MonoBehaviour:
       weight: 100
       layer: 1
     - blendShapeName: "\u3042"
-      weight: 90
+      weight: 50
       layer: 2
   - presetId: ExcitedFlag
     description: "Normal scene persistent game flag ON (continue/outburst/climax/finish
-      phase): Eye 16 (eye_pleasure_3) + Brow 15 (brow_tare) + default Mouth \u3042=90
+      phase): Eye 16 (eye_pleasure_3) + Brow 15 (brow_tare) + default Mouth \u3042=50
       + Effect 29 (pupil_shape_heart) + Blink 01 (eye_close)"
     enableRandomBlink: 1
     blinkBlendShapeName: eye_close
@@ -72,7 +72,7 @@ MonoBehaviour:
       weight: 100
       layer: 1
     - blendShapeName: "\u3042"
-      weight: 90
+      weight: 50
       layer: 2
     - blendShapeName: pupil_shape_heart
       weight: 100
