@@ -1743,11 +1743,70 @@ namespace VRGame.Editor.PipelineTools
                     if (!noBoundaryRepeatOk)
                         errors.Add($"Loop boundary repeated item {pass1Last} -> {pass2First}");
 
+                    // 5) ON -> OFF mid-loop -> ON again MUST restart from head of loop (sequential: index 0;
+                    //    shuffle: freshly re-shuffled order from cursor 0 with full 4-item pass)
+                    auto.SetLoopEnabled(false);
+                    auto.SetShuffleEnabled(false);
+                    auto.SelectPlaylistItem(2); // even if mid-item selected before ON, must start at head (0)
+                    auto.SetAutoTransitionEnabled(true, deterministicMidpoint: true);
+                    bool seqStartHeadOk = auto.PlayingItemIndex == 0 && Mathf.Approximately(auto.ActiveElapsedSec, 0f);
+                    auto.StepSimulation(10.05f); // item 0 -> item 1
+                    auto.StepSimulation(10.05f); // item 1 -> item 2
+                    bool seqAdvancedMidOk = auto.PlayingItemIndex == 2;
+                    auto.SetAutoTransitionEnabled(false);
+                    auto.SetAutoTransitionEnabled(true, deterministicMidpoint: true);
+                    bool seqRestartHeadOk = auto.PlayingItemIndex == 0 && Mathf.Approximately(auto.ActiveElapsedSec, 0f);
+                    auto.SetAutoTransitionEnabled(false);
+
+                    auto.SetLoopEnabled(false);
+                    auto.SetShuffleEnabled(true);
+                    auto.SetAutoTransitionEnabled(true, deterministicMidpoint: false);
+                    string firstShuffleSeq = string.Join(",", auto.CurrentShuffleOrder);
+                    auto.StepSimulation(10.05f); // cursor 0 -> 1
+                    auto.StepSimulation(10.05f); // cursor 1 -> 2
+                    bool shuffleAdvancedMidOk = auto.ShuffleCursor == 2;
+                    auto.SetAutoTransitionEnabled(false);
+
+                    // Re-enable ON -> must reset cursor to 0, elapsed to 0, visit all 4 items freshly, and re-shuffle across retries
+                    bool reshuffledOrderChanged = false;
+                    bool shuffleRestartFullPassOk = true;
+                    for (int retry = 0; retry < 12; retry++)
+                    {
+                        auto.SetAutoTransitionEnabled(true, deterministicMidpoint: false);
+                        if (auto.ShuffleCursor != 0 || !Mathf.Approximately(auto.ActiveElapsedSec, 0f))
+                            shuffleRestartFullPassOk = false;
+                        string nextSeq = string.Join(",", auto.CurrentShuffleOrder);
+                        if (nextSeq != firstShuffleSeq)
+                            reshuffledOrderChanged = true;
+                        if (retry == 0)
+                        {
+                            var restartedPass = new HashSet<int> { auto.PlayingItemIndex };
+                            for (int step = 0; step < 3; step++)
+                            {
+                                auto.StepSimulation(10.05f);
+                                restartedPass.Add(auto.PlayingItemIndex);
+                            }
+                            auto.StepSimulation(10.05f);
+                            if (restartedPass.Count != 4 || auto.IsAutoTransitionEnabled)
+                                shuffleRestartFullPassOk = false;
+                        }
+                        else
+                        {
+                            auto.SetAutoTransitionEnabled(false);
+                        }
+                    }
+
+                    bool restartFromHeadOk = seqStartHeadOk && seqAdvancedMidOk && seqRestartHeadOk &&
+                                             shuffleAdvancedMidOk && shuffleRestartFullPassOk && reshuffledOrderChanged;
+                    if (!restartFromHeadOk)
+                        errors.Add($"Restart-from-head failed: seq=({seqStartHeadOk},{seqAdvancedMidOk},{seqRestartHeadOk}) shuf=({shuffleAdvancedMidOk},{shuffleRestartFullPassOk},reshuffled={reshuffledOrderChanged})");
+
                     Debug.Log(
                         $"AUTOTRANS_LOCK_SHUFFLE_DIAG: ok={errors.Count == 0} baseSuiteOk={baseSuiteOk} " +
                         $"lockOk={(unlockedBeforeOk && lockedWhileOnOk && unlockedAfterOffOk)} " +
                         $"startCounts=[{startCounts[0]},{startCounts[1]},{startCounts[2]},{startCounts[3]}] " +
-                        $"detPass=[{string.Join(",", visited)}] noBoundaryRepeatOk={noBoundaryRepeatOk} errors={errors.Count}");
+                        $"detPass=[{string.Join(",", visited)}] noBoundaryRepeatOk={noBoundaryRepeatOk} " +
+                        $"restartFromHeadOk={restartFromHeadOk} reshuffled={reshuffledOrderChanged} errors={errors.Count}");
                 }
             }
             finally

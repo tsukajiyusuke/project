@@ -173,6 +173,8 @@ namespace VRGame.UI
         public bool IsShuffleEnabled => shuffleEnabled;
         public bool IsPickerOpen => pickerPopupRoot != null && pickerPopupRoot.activeSelf;
         public int PlayingItemIndex => _playingItemIndex;
+        public int ShuffleCursor => _shuffleCursor;
+        public IReadOnlyList<int> CurrentShuffleOrder => _shuffleOrder;
         public float ActiveElapsedSec => _elapsedInItemSec;
         public float ActiveSampledReachSec => _sampledReachSec;
         public float ActiveSampledTransitionSec => _sampledTransitionSec;
@@ -368,9 +370,9 @@ namespace VRGame.UI
 
             if (autoTransitionEnabled)
             {
-                int startIdx = st != null && st.items.Count > 0
-                    ? Mathf.Clamp(st.selectedIndex, 0, st.items.Count - 1)
-                    : 0;
+                // Always start from the head of the playlist/loop (index 0 when sequential,
+                // or index 0 of a freshly shuffled full order when shuffle is ON).
+                int startIdx = 0;
 
                 if (shuffleEnabled)
                 {
@@ -378,8 +380,19 @@ namespace VRGame.UI
                     startIdx = _shuffleOrder.Count > 0 ? _shuffleOrder[0] : 0;
                     _shuffleCursor = 0;
                 }
+                else
+                {
+                    _shuffleOrder.Clear();
+                    _shuffleCursor = 0;
+                }
 
                 BeginPlayingItem(startIdx, applyMotionSwitch: true);
+            }
+            else
+            {
+                _shuffleOrder.Clear();
+                _shuffleCursor = 0;
+                _elapsedInItemSec = 0f;
             }
 
             RefreshAllVisuals();
