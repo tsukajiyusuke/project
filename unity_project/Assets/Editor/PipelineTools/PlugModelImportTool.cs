@@ -1960,6 +1960,324 @@ namespace VRGame.Editor.PipelineTools
 
             Debug.Log("RESULT_JSON: {\"ok\":true}");
         }
+
+        /// <summary>
+        /// Fast Verify-First (-nographics) quantitative audit of Scene 0 (M2..M4) finger/thumb/palm vs breast skin
+        /// penetration, fingertip flush contact gap, hand-obstacle-stop shift, partner body clearance, and wrist/elbow smoothness.
+        /// </summary>
+        public static void DiagnoseKneelHandFingerContactBatch()
+        {
+            const string scenePath = "Assets/Scenes/MilltinaPlayableScene.unity";
+            EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+            var milltina = GameObject.Find("Milltina_Playable");
+            if (milltina == null) { Debug.LogError("KNEEL_HAND_ERR: Milltina_Playable not found"); EditorApplication.Exit(1); return; }
+
+            var anim = milltina.GetComponent<Animator>();
+            var softBody = milltina.GetComponent<SoftBodyBreastController>();
+            var handRig = milltina.GetComponent<SelfHandBreastRigController>();
+            var gpz = milltina.GetComponent<GPZOpenXRContactBridge>();
+            var kneelCtrl = milltina.GetComponent<KneelUprightPartnerController>();
+            var plugCtrl = milltina.GetComponent<RuntimePlugVisualController>();
+            var bodySmr = gpz != null ? gpz.bodySkinnedMesh : null;
+            if (anim == null || softBody == null || handRig == null || gpz == null || kneelCtrl == null || bodySmr == null)
+            {
+                Debug.LogError("KNEEL_HAND_ERR: Missing core components");
+                EditorApplication.Exit(1);
+                return;
+            }
+
+            // Build vertex index buckets on Milltina_body: Left/Right breast, Left/Right 4-fingers, thumbs, palms
+            var leftBreast = new List<int>(1024);
+            var rightBreast = new List<int>(1024);
+            var leftFingers = new List<int>(1024);
+            var rightFingers = new List<int>(1024);
+            var leftThumb = new List<int>(256);
+            var rightThumb = new List<int>(256);
+            var leftPalm = new List<int>(512);
+            var rightPalm = new List<int>(512);
+            var fingerDistBonesL = new Transform[4];
+            var fingerDistBonesR = new Transform[4];
+
+            {
+                Transform bL = softBody.breastLeft, bR = softBody.breastRight;
+                Transform hL = anim.GetBoneTransform(HumanBodyBones.LeftHand);
+                Transform hR = anim.GetBoneTransform(HumanBodyBones.RightHand);
+                var fSetL = new HashSet<int>(); var fSetR = new HashSet<int>();
+                var tSetL = new HashSet<int>(); var tSetR = new HashSet<int>();
+                var pSetL = new HashSet<int>(); var pSetR = new HashSet<int>();
+                var brSetL = new HashSet<int>(); var brSetR = new HashSet<int>();
+
+                HumanBodyBones[] lF = {
+                    HumanBodyBones.LeftIndexProximal, HumanBodyBones.LeftIndexIntermediate, HumanBodyBones.LeftIndexDistal,
+                    HumanBodyBones.LeftMiddleProximal, HumanBodyBones.LeftMiddleIntermediate, HumanBodyBones.LeftMiddleDistal,
+                    HumanBodyBones.LeftRingProximal, HumanBodyBones.LeftRingIntermediate, HumanBodyBones.LeftRingDistal,
+                    HumanBodyBones.LeftLittleProximal, HumanBodyBones.LeftLittleIntermediate, HumanBodyBones.LeftLittleDistal
+                };
+                HumanBodyBones[] rF = {
+                    HumanBodyBones.RightIndexProximal, HumanBodyBones.RightIndexIntermediate, HumanBodyBones.RightIndexDistal,
+                    HumanBodyBones.RightMiddleProximal, HumanBodyBones.RightMiddleIntermediate, HumanBodyBones.RightMiddleDistal,
+                    HumanBodyBones.RightRingProximal, HumanBodyBones.RightRingIntermediate, HumanBodyBones.RightRingDistal,
+                    HumanBodyBones.RightLittleProximal, HumanBodyBones.RightLittleIntermediate, HumanBodyBones.RightLittleDistal
+                };
+                HumanBodyBones[] lT = { HumanBodyBones.LeftThumbProximal, HumanBodyBones.LeftThumbIntermediate, HumanBodyBones.LeftThumbDistal };
+                HumanBodyBones[] rT = { HumanBodyBones.RightThumbProximal, HumanBodyBones.RightThumbIntermediate, HumanBodyBones.RightThumbDistal };
+                fingerDistBonesL[0] = anim.GetBoneTransform(HumanBodyBones.LeftIndexDistal);
+                fingerDistBonesL[1] = anim.GetBoneTransform(HumanBodyBones.LeftMiddleDistal);
+                fingerDistBonesL[2] = anim.GetBoneTransform(HumanBodyBones.LeftRingDistal);
+                fingerDistBonesL[3] = anim.GetBoneTransform(HumanBodyBones.LeftLittleDistal);
+                fingerDistBonesR[0] = anim.GetBoneTransform(HumanBodyBones.RightIndexDistal);
+                fingerDistBonesR[1] = anim.GetBoneTransform(HumanBodyBones.RightMiddleDistal);
+                fingerDistBonesR[2] = anim.GetBoneTransform(HumanBodyBones.RightRingDistal);
+                fingerDistBonesR[3] = anim.GetBoneTransform(HumanBodyBones.RightLittleDistal);
+
+                var lFTrans = new HashSet<Transform>(); foreach (var b in lF) { var t = anim.GetBoneTransform(b); if (t != null) lFTrans.Add(t); }
+                var rFTrans = new HashSet<Transform>(); foreach (var b in rF) { var t = anim.GetBoneTransform(b); if (t != null) rFTrans.Add(t); }
+                var lTTrans = new HashSet<Transform>(); foreach (var b in lT) { var t = anim.GetBoneTransform(b); if (t != null) lTTrans.Add(t); }
+                var rTTrans = new HashSet<Transform>(); foreach (var b in rT) { var t = anim.GetBoneTransform(b); if (t != null) rTTrans.Add(t); }
+
+                var bones = bodySmr.bones;
+                for (int bi = 0; bi < bones.Length; bi++)
+                {
+                    Transform bt = bones[bi];
+                    if (bt == null) continue;
+                    if (bL != null && (bt == bL || bt.IsChildOf(bL))) brSetL.Add(bi);
+                    if (bR != null && (bt == bR || bt.IsChildOf(bR))) brSetR.Add(bi);
+                    if (lFTrans.Contains(bt)) fSetL.Add(bi);
+                    if (rFTrans.Contains(bt)) fSetR.Add(bi);
+                    if (lTTrans.Contains(bt)) tSetL.Add(bi);
+                    if (rTTrans.Contains(bt)) tSetR.Add(bi);
+                    if (bt == hL) pSetL.Add(bi);
+                    if (bt == hR) pSetR.Add(bi);
+                }
+
+                var bw = bodySmr.sharedMesh.boneWeights;
+                float SumW(BoneWeight w, HashSet<int> set) =>
+                    (set.Contains(w.boneIndex0) ? w.weight0 : 0f) + (set.Contains(w.boneIndex1) ? w.weight1 : 0f) +
+                    (set.Contains(w.boneIndex2) ? w.weight2 : 0f) + (set.Contains(w.boneIndex3) ? w.weight3 : 0f);
+                for (int vi = 0; vi < bw.Length; vi++)
+                {
+                    if (SumW(bw[vi], brSetL) >= 0.40f) leftBreast.Add(vi);
+                    if (SumW(bw[vi], brSetR) >= 0.40f) rightBreast.Add(vi);
+                    if (SumW(bw[vi], fSetL) >= 0.45f) leftFingers.Add(vi);
+                    if (SumW(bw[vi], fSetR) >= 0.45f) rightFingers.Add(vi);
+                    if (SumW(bw[vi], tSetL) >= 0.45f) leftThumb.Add(vi);
+                    if (SumW(bw[vi], tSetR) >= 0.45f) rightThumb.Add(vi);
+                    if (SumW(bw[vi], pSetL) >= 0.50f && SumW(bw[vi], fSetL) < 0.25f && SumW(bw[vi], tSetL) < 0.25f) leftPalm.Add(vi);
+                    if (SumW(bw[vi], pSetR) >= 0.50f && SumW(bw[vi], fSetR) < 0.25f && SumW(bw[vi], tSetR) < 0.25f) rightPalm.Add(vi);
+                }
+            }
+
+            Debug.Log($"KNEEL_HAND_BUCKETS: brL={leftBreast.Count} brR={rightBreast.Count} fL={leftFingers.Count} fR={rightFingers.Count} tL={leftThumb.Count} tR={rightThumb.Count} pL={leftPalm.Count} pR={rightPalm.Count}");
+
+            Transform lHandT = anim.GetBoneTransform(HumanBodyBones.LeftHand);
+            Transform rHandT = anim.GetBoneTransform(HumanBodyBones.RightHand);
+            Transform lElbT = anim.GetBoneTransform(HumanBodyBones.LeftLowerArm);
+            Transform rElbT = anim.GetBoneTransform(HumanBodyBones.RightLowerArm);
+
+            var variants = new (string label, MilltinaNoBraBodyShape shape)[]
+            {
+                ("V1_Cow0",   MilltinaNoBraBodyShape.NoBra_Big100_Cow0),
+                ("V2_Cow100", MilltinaNoBraBodyShape.NoBra_Big100_Cow100),
+                ("V3_PlusXL", MilltinaNoBraBodyShape.NoBra_Big100_Cow100_PlusXL),
+            };
+
+            void StepAll(int n)
+            {
+                const float dt = 1f / 30f;
+                for (int i = 0; i < n; i++)
+                {
+                    anim.Update(dt);
+                    kneelCtrl.StepPreSoftBody(dt);
+                    handRig.StepHandFit(dt);
+                    softBody.StepSoftBody(dt);
+                    gpz.ApplyGPZContactsToRenderer();
+                    if (plugCtrl != null) plugCtrl.StepPlugVisualSync();
+                }
+            }
+
+            // Smooth Gaussian signed distance from query world point to breast surface verts/normals
+            float EvalSignedDistToBreast(Vector3 qW, Vector3[] brPos, Vector3[] brNrm)
+            {
+                const float r2Max = 0.030f * 0.030f;
+                const float inv2Sig2 = 1f / (2f * 0.012f * 0.012f);
+                float bestSq = float.MaxValue;
+                int bestI = 0;
+                Vector3 wP = Vector3.zero, wN = Vector3.zero;
+                float wSum = 0f;
+                for (int i = 0; i < brPos.Length; i++)
+                {
+                    float d2 = (brPos[i] - qW).sqrMagnitude;
+                    if (d2 < bestSq) { bestSq = d2; bestI = i; }
+                    if (d2 <= r2Max)
+                    {
+                        float tR = 1f - d2 / r2Max;
+                        float gw = tR * tR * Mathf.Exp(-d2 * inv2Sig2);
+                        wP += brPos[i] * gw;
+                        wN += brNrm[i] * gw;
+                        wSum += gw;
+                    }
+                }
+                Vector3 pAvg = wSum > 1e-6f ? (wP / wSum) : brPos[bestI];
+                Vector3 nAvg = wN.sqrMagnitude > 1e-6f ? wN.normalized : brNrm[bestI];
+                float sd = Vector3.Dot(qW - pAvg, nAvg);
+                return (bestSq <= 0.028f * 0.028f) ? sd : (sd < 0f ? sd : Mathf.Sqrt(bestSq));
+            }
+
+            Mesh baked = new Mesh();
+            try
+            {
+                foreach (var v in variants)
+                {
+                    kneelCtrl.ForceClearKneelStates(immediate: true);
+                    anim.Rebind();
+                    anim.Update(0f);
+                    softBody.deactivateBraMeshForNoBra = true;
+                    softBody.SetBodyShape(v.shape, reinitializeRest: true);
+                    handRig.ResetTransitionLatches();
+                    handRig.CalibrateSurfaceSockets(forceRecalibrate: true);
+                    gpz.CalibrateCleavageSockets(force: true);
+                    gpz.CalibrateNippleSockets(force: true);
+                    if (softBody.springProxyLeft != null) softBody.springProxyLeft.localRotation = Quaternion.identity;
+                    if (softBody.springProxyRight != null) softBody.springProxyRight.localRotation = Quaternion.identity;
+                    softBody.ResetSimulationState();
+
+                    for (int mIdx = 2; mIdx <= 4; mIdx++)
+                    {
+                        anim.SetInteger("PostureMode", 0);
+                        anim.SetInteger("MotionIndex", mIdx);
+                        anim.SetFloat("MotionSpeed", 1f);
+                        StepAll(35);
+
+                        float worstFingPenMmL = 0f, worstFingPenMmR = 0f;
+                        float worstThumbPenMmL = 0f, worstThumbPenMmR = 0f;
+                        float worstPalmPenMmL = 0f, worstPalmPenMmR = 0f;
+                        float maxMinFingGapMmL = -999f, maxMinFingGapMmR = -999f;
+                        float maxTipFloatMmL = -999f, maxTipFloatMmR = -999f;
+                        float maxStopShiftMmL = 0f, maxStopShiftMmR = 0f;
+                        float minPartnerPalmMm = 999f, minPartnerFingMm = 999f, minPartnerThumbMm = 999f;
+                        float maxWristStepMm = 0f, maxElbowStepMm = 0f;
+                        int penVertsMaxL = 0, penVertsMaxR = 0;
+
+                        Vector3 prevWL = Vector3.zero, prevWR = Vector3.zero, prevEL = Vector3.zero, prevER = Vector3.zero;
+                        bool hasPrev = false;
+
+                        var brPosL = new Vector3[leftBreast.Count];
+                        var brNrmL = new Vector3[leftBreast.Count];
+                        var brPosR = new Vector3[rightBreast.Count];
+                        var brNrmR = new Vector3[rightBreast.Count];
+
+                        // Grab active body-contour capsules from GPZ if enabled
+                        bool hasCaps = gpz.TryGetExternalBodyContourCapsules(
+                            out Vector4[] capA, out Vector4[] capB, out int capN,
+                            out float capSoftM, out float capSmoothK, out float capMaxSpreadM, out float capSpreadGain);
+                        if (!hasCaps) capN = 0;
+
+                        for (int sf = 0; sf < 24; sf++)
+                        {
+                            StepAll(1);
+                            Vector3 wL = lHandT.position, wR = rHandT.position, eL = lElbT.position, eR = rElbT.position;
+                            if (hasPrev)
+                            {
+                                maxWristStepMm = Mathf.Max(maxWristStepMm, Mathf.Max(Vector3.Distance(wL, prevWL), Vector3.Distance(wR, prevWR)) * 1000f);
+                                maxElbowStepMm = Mathf.Max(maxElbowStepMm, Mathf.Max(Vector3.Distance(eL, prevEL), Vector3.Distance(eR, prevER)) * 1000f);
+                            }
+                            prevWL = wL; prevWR = wR; prevEL = eL; prevER = eR; hasPrev = true;
+
+                            maxStopShiftMmL = Mathf.Max(maxStopShiftMmL, handRig.LastHandFrontStopClampMetersL * 1000f);
+                            maxStopShiftMmR = Mathf.Max(maxStopShiftMmR, handRig.LastHandFrontStopClampMetersR * 1000f);
+
+                            if ((sf % 3) != 0) continue; // full baked mesh audit every 3rd frame (8 frames across cycle)
+
+                            bodySmr.BakeMesh(baked, useScale: true);
+                            Matrix4x4 m2w = Matrix4x4.TRS(bodySmr.transform.position, bodySmr.transform.rotation, Vector3.one);
+                            Quaternion rotW = bodySmr.transform.rotation;
+                            var verts = baked.vertices;
+                            var nrms = baked.normals;
+
+                            float brMidX = (softBody.breastLeft != null && softBody.breastRight != null)
+                                ? 0.5f * (softBody.breastLeft.position.x + softBody.breastRight.position.x)
+                                : milltina.transform.position.x;
+                            for (int i = 0; i < leftBreast.Count; i++)
+                            {
+                                int vi = leftBreast[i];
+                                Vector3 wp = m2w.MultiplyPoint3x4(verts[vi]);
+                                if (capN > 0)
+                                    wp = GPZOpenXRContactBridge.EvaluateBodyContourSquishWorld(wp, capA, capB, capN, capSoftM, capSmoothK, capMaxSpreadM, capSpreadGain, brMidX, out _);
+                                brPosL[i] = wp;
+                                brNrmL[i] = (rotW * nrms[vi]).normalized;
+                            }
+                            for (int i = 0; i < rightBreast.Count; i++)
+                            {
+                                int vi = rightBreast[i];
+                                Vector3 wp = m2w.MultiplyPoint3x4(verts[vi]);
+                                if (capN > 0)
+                                    wp = GPZOpenXRContactBridge.EvaluateBodyContourSquishWorld(wp, capA, capB, capN, capSoftM, capSmoothK, capMaxSpreadM, capSpreadGain, brMidX, out _);
+                                brPosR[i] = wp;
+                                brNrmR[i] = (rotW * nrms[vi]).normalized;
+                            }
+
+                            void AuditBucket(List<int> bucket, Vector3[] brPos, Vector3[] brNrm, ref float worstPenMm, ref float maxMinGapMm, ref int maxPenCount, ref float minPartMm)
+                            {
+                                float minSd = 999f;
+                                int penCnt = 0;
+                                for (int i = 0; i < bucket.Count; i++)
+                                {
+                                    Vector3 hw = m2w.MultiplyPoint3x4(verts[bucket[i]]);
+                                    float sd = EvalSignedDistToBreast(hw, brPos, brNrm);
+                                    if (sd < minSd) minSd = sd;
+                                    if (sd < -0.002f) penCnt++;
+                                    if (capN > 0)
+                                    {
+                                        float pc = GPZOpenXRContactBridge.EvaluateBodyCapSDF(hw, capA, capB, capN, capSmoothK);
+                                        if (pc * 1000f < minPartMm) minPartMm = pc * 1000f;
+                                    }
+                                }
+                                if (minSd < 0f) worstPenMm = Mathf.Max(worstPenMm, -minSd * 1000f);
+                                maxMinGapMm = Mathf.Max(maxMinGapMm, minSd * 1000f);
+                                if (penCnt > maxPenCount) maxPenCount = penCnt;
+                            }
+
+                            AuditBucket(leftFingers, brPosL, brNrmL, ref worstFingPenMmL, ref maxMinFingGapMmL, ref penVertsMaxL, ref minPartnerFingMm);
+                            AuditBucket(rightFingers, brPosR, brNrmR, ref worstFingPenMmR, ref maxMinFingGapMmR, ref penVertsMaxR, ref minPartnerFingMm);
+                            int dummy = 0; float dummyGap = -999f;
+                            AuditBucket(leftThumb, brPosL, brNrmL, ref worstThumbPenMmL, ref dummyGap, ref dummy, ref minPartnerThumbMm);
+                            AuditBucket(rightThumb, brPosR, brNrmR, ref worstThumbPenMmR, ref dummyGap, ref dummy, ref minPartnerThumbMm);
+                            AuditBucket(leftPalm, brPosL, brNrmL, ref worstPalmPenMmL, ref dummyGap, ref dummy, ref minPartnerPalmMm);
+                            AuditBucket(rightPalm, brPosR, brNrmR, ref worstPalmPenMmR, ref dummyGap, ref dummy, ref minPartnerPalmMm);
+
+                            // Check each fingertip distal joint closest distance to breast (detect floating fingertips!)
+                            float worstTipL = -999f, worstTipR = -999f;
+                            for (int fi = 0; fi < 4; fi++)
+                            {
+                                if (fingerDistBonesL[fi] != null)
+                                    worstTipL = Mathf.Max(worstTipL, EvalSignedDistToBreast(fingerDistBonesL[fi].position, brPosL, brNrmL) * 1000f);
+                                if (fingerDistBonesR[fi] != null)
+                                    worstTipR = Mathf.Max(worstTipR, EvalSignedDistToBreast(fingerDistBonesR[fi].position, brPosR, brNrmR) * 1000f);
+                            }
+                            maxTipFloatMmL = Mathf.Max(maxTipFloatMmL, worstTipL);
+                            maxTipFloatMmR = Mathf.Max(maxTipFloatMmR, worstTipR);
+                        }
+
+                        string partnerStr = capN > 0 ? $"P={minPartnerPalmMm:F1}/F={minPartnerFingMm:F1}/T={minPartnerThumbMm:F1}mm" : "n/a";
+                        Debug.Log(
+                            $"KNEEL_HAND_DIAG[{v.label},M{mIdx}]: " +
+                            $"gpuFingPen(L={worstFingPenMmL:F1}[{penVertsMaxL}v],R={worstFingPenMmR:F1}[{penVertsMaxR}v])mm " +
+                            $"tipDist(L={maxTipFloatMmL:F1},R={maxTipFloatMmR:F1})mm " +
+                            $"thumbPen(L={worstThumbPenMmL:F1},R={worstThumbPenMmR:F1})mm " +
+                            $"palmPen(L={worstPalmPenMmL:F1},R={worstPalmPenMmR:F1})mm " +
+                            $"stopShift(L={maxStopShiftMmL:F1},R={maxStopShiftMmR:F1})mm " +
+                            $"partnerMin({partnerStr}) step(W={maxWristStepMm:F1},E={maxElbowStepMm:F1})mm");
+                    }
+                }
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(baked);
+                if (plugCtrl != null) plugCtrl.DestroyRuntimePlug();
+            }
+
+            Debug.Log("RESULT_JSON: {\"ok\":true}");
+        }
     }
 }
 #endif

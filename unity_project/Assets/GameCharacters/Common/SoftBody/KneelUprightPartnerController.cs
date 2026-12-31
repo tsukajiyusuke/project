@@ -178,6 +178,7 @@ namespace VRGame.SoftBody
         private float _liveCapSmoothK = 0.026f;
 
         private float _currentStateNormTime;
+        private bool _appliedScopedHandPoseOverride;
 
         private void Awake()
         {
@@ -497,6 +498,14 @@ namespace VRGame.SoftBody
                 handRig.ClearExternalHandFrontStopZ();
                 handRig.ClearLateralArmSqueezePartnerGuard();
                 handRig.ClearExternalBreastGatherOverride();
+                if (_appliedScopedHandPoseOverride)
+                {
+                    handRig.ClearLiveFingerBreastConform();
+                    handRig.ClearLapScopedClippingGuards();
+                    handRig.ClearJointAngleOverrides();
+                    handRig.ClearExternalBodyContourMirror();
+                    _appliedScopedHandPoseOverride = false;
+                }
             }
             if (_boundSharedRig != null && _boundSharedRig.activeOwner == this)
             {
@@ -716,10 +725,62 @@ namespace VRGame.SoftBody
                     handRig.ClearExternalBreastGatherOverride();
                 }
 
-                if ((entry.enableBodyContourSquish || entry.enableLateralPartnerGuard) && capN > 0)
-                    handRig.SetExternalHandObstacleStop(true, _evalLiveBodyCapClearanceFn, entry.handStopMarginMeters, 0.16f);
-                else
+                // Scoped strictly to Scene 0 PlusXL (vIdx==2) M2..M4 & Cow100 (vIdx==0) M4:
+                // Mirror the live 8-capsule GPZ_BodyContourSquish into SelfHandBreastRigController so palm,
+                // all 4 fingers, and thumb conform directly to the TRUE GPU-squished breast surface on the
+                // outer-back flank (zero breast burial, zero floating fingertips, clean partner clearance!).
+                bool scopedHandFingerFix = (vIdx == 2 && mIdx >= 2 && mIdx <= 4) || (vIdx == 0 && mIdx == 4);
+                if (scopedHandFingerFix)
+                {
+                    bool isPlusXL = (vIdx == 2);
+                    float sockLiftM = isPlusXL ? -0.006f : -0.016f;
+                    float sockOutM  = isPlusXL ?  0.046f :  0.034f;
+                    float sockBackM = isPlusXL ?  0.068f :  0.038f;
+                    float yawDelta  = isPlusXL ? -42.0f  : -36.0f;
+                    float poleDelta = isPlusXL ?  26.0f  :  18.0f;
+                    float wristFlex = isPlusXL ?  -2.0f  :  -2.5f;
+                    if (entry.enableBodyContourSquish && capN > 0)
+                    {
+                        handRig.SetExternalBodyContourMirror(
+                            _liveCapAW, _liveCapBW, capN,
+                            partnerGrp.bodyCapSoftnessMeters, partnerGrp.bodyCapSmoothK,
+                            partnerGrp.bodyCapMaxSpreadMeters, partnerGrp.bodyCapSpreadGain);
+                    }
+                    else
+                    {
+                        handRig.ClearExternalBodyContourMirror();
+                    }
+                    handRig.SetLapScopedClippingGuards(
+                        handSocketLiftMeters: sockLiftM,
+                        m7ElbowAbdomenGuard: false,
+                        m7PlusXLArmBreastGuard: false,
+                        handSocketOutwardMeters: sockOutM,
+                        handSocketBackMeters: sockBackM);
+                    handRig.SetJointAngleOverrides(
+                        true,
+                        handRig.wristDorsiflexOffsetDeg,
+                        handRig.wristYawOffsetDeg + yawDelta,
+                        handRig.wristRollOffsetDeg,
+                        handRig.shoulderElbowPoleOffsetDeg + poleDelta);
+                    handRig.SetLiveFingerBreastConform(true, targetClearanceMeters: 0.0005f, extraWristFlexDeg: wristFlex);
                     handRig.ClearExternalHandFrontStopZ();
+                    _appliedScopedHandPoseOverride = true;
+                }
+                else
+                {
+                    if (_appliedScopedHandPoseOverride)
+                    {
+                        handRig.ClearLiveFingerBreastConform();
+                        handRig.ClearLapScopedClippingGuards();
+                        handRig.ClearJointAngleOverrides();
+                        handRig.ClearExternalBodyContourMirror();
+                        _appliedScopedHandPoseOverride = false;
+                    }
+                    if ((entry.enableBodyContourSquish || entry.enableLateralPartnerGuard) && capN > 0)
+                        handRig.SetExternalHandObstacleStop(true, _evalLiveBodyCapClearanceFn, entry.handStopMarginMeters, 0.16f);
+                    else
+                        handRig.ClearExternalHandFrontStopZ();
+                }
 
                 if (entry.enableLateralPartnerGuard)
                 {
