@@ -42,9 +42,9 @@ namespace VRProject.Playable
         [SerializeField] private CharacterAppearanceController appearanceController;
 
         [Header("Tuning")]
-        [Range(0.25f, 2.5f)] [SerializeField] private float jetScaleMultiplier = 1.0f;
+        [Range(0.25f, 3.0f)] [SerializeField] private float jetScaleMultiplier = 1.6f;
         [Tooltip("Optional forward offset (meters) along plug axis from plug tip for GPZ_Jet emission origin.")]
-        [SerializeField] private float jetTipForwardOffsetMeters = -0.005f;
+        [SerializeField] private float jetTipForwardOffsetMeters = 0.006f;
 
         private InputAction _clearAction;
         private bool _eventsBound;
@@ -176,8 +176,8 @@ namespace VRProject.Playable
             _clearAction.AddBinding("<XRController>{RightHand}/{Primary2DAxisClick}");
             _clearAction.AddBinding("<XRController>{RightHand}/thumbstickClicked");
             _clearAction.AddBinding("<XRController>{RightHand}/primary2DAxisClick");
-            // Non-conflicting PC keyboard shortcut for desktop testing/play
-            _clearAction.AddBinding("<Keyboard>/backspace");
+            // PC clear shortcut: R key
+            _clearAction.AddBinding("<Keyboard>/r");
             _clearAction.performed += OnClearInputPerformed;
         }
 
@@ -488,26 +488,44 @@ namespace VRProject.Playable
             if (_jetPivotTransform == null)
                 return;
 
+            // Compute Milltina's live chest orientation & breast midpoint so GPZ_Jet NEVER shoots inward into her ribcage!
+            Vector3 chestFwd = Vector3.forward;
+            Vector3 chestUp = Vector3.up;
+            Vector3 breastMidW = transform.position + Vector3.up * 0.85f;
+            bool hasChestFrame = false;
+            if (_cachedSoftBody != null && _cachedSoftBody.chestBone != null)
+            {
+                Transform ch = _cachedSoftBody.chestBone;
+                chestFwd = ch.forward.sqrMagnitude > 1e-6f ? ch.forward.normalized : Vector3.forward;
+                chestUp = ch.up.sqrMagnitude > 1e-6f ? ch.up.normalized : Vector3.up;
+                breastMidW = (_cachedSoftBody.breastLeft != null && _cachedSoftBody.breastRight != null)
+                    ? 0.5f * (_cachedSoftBody.breastLeft.position + _cachedSoftBody.breastRight.position)
+                    : ch.position + chestFwd * 0.08f;
+                hasChestFrame = true;
+            }
+
             Vector3 tipW;
             Vector3 axisW;
+            bool hasPlug = false;
 
             if (_cachedGpzBridge != null && _cachedGpzBridge.HasLivePlugPose)
             {
                 tipW = _cachedGpzBridge.LastPlugTipWorld;
                 axisW = _cachedGpzBridge.LastPlugAxisWorld;
+                hasPlug = true;
             }
-            else if (_cachedGpzBridge != null && _cachedGpzBridge.worldPlugTransform != null)
+            else if (_cachedGpzBridge != null && _cachedGpzBridge.worldPlugTransform != null && _cachedGpzBridge.worldPlugTransform.gameObject.activeInHierarchy)
             {
                 Transform pt = _cachedGpzBridge.worldPlugTransform;
                 axisW = pt.forward.sqrMagnitude > 1e-6f ? pt.forward.normalized : Vector3.forward;
                 float pLen = _cachedGpzBridge.plugLengthMeters > 0.01f ? _cachedGpzBridge.plugLengthMeters : 0.145f;
                 tipW = pt.position + axisW * pLen;
+                hasPlug = true;
             }
-            else if (_cachedSoftBody != null && _cachedSoftBody.chestBone != null)
+            else if (hasChestFrame)
             {
-                Transform ch = _cachedSoftBody.chestBone;
-                axisW = ch.up;
-                tipW = ch.position + ch.forward * 0.12f;
+                axisW = (chestUp * 0.65f + chestFwd * 0.76f).normalized;
+                tipW = breastMidW + chestFwd * 0.11f;
             }
             else
             {
@@ -520,13 +538,29 @@ namespace VRProject.Playable
             else
                 axisW.Normalize();
 
+            if (hasPlug && hasChestFrame)
+            {
+                float inwardDot = Vector3.Dot(axisW, chestFwd);
+                if (inwardDot < -0.20f)
+                {
+                    // Vertical / nipple insertion points into chest: emit outward & upward from front cleavage entrance so jet is clearly visible!
+                    axisW = (chestFwd * 0.65f + chestUp * 0.76f).normalized;
+                    float frontProj = Vector3.Dot(tipW - breastMidW, chestFwd);
+                    if (frontProj < 0.08f)
+                        tipW = breastMidW + chestFwd * 0.095f + chestUp * 0.01f;
+                }
+                else
+                {
+                    // Normal cleavage insertion (Lap, Kneel Normal, AllFours, Supine): keep plug-tip origin & gently bias slightly outward so jet clears skin cleanly
+                    axisW = (axisW * 0.85f + chestFwd * 0.22f).normalized;
+                }
+            }
+
             // Choose a gravity-consistent up vector so GPZ_Jet's downward Droop always points naturally
             Vector3 upRef = Vector3.up;
             if (Mathf.Abs(Vector3.Dot(axisW, upRef)) > 0.96f)
             {
-                upRef = _cachedSoftBody != null && _cachedSoftBody.chestBone != null
-                    ? _cachedSoftBody.chestBone.forward
-                    : Vector3.forward;
+                upRef = hasChestFrame ? chestFwd : Vector3.forward;
                 if (Mathf.Abs(Vector3.Dot(axisW, upRef)) > 0.96f)
                     upRef = Vector3.right;
             }
@@ -568,8 +602,22 @@ namespace VRProject.Playable
             if (variantSet == null)
                 return;
 
-            // Build bone lookup dictionary for active character root
+            // Prefer live animated bones directly from Milltina_body SMR & SoftBodyBreastController (avoids any inactive outfit armatures!)
             var boneMap = new Dictionary<string, Transform>(128, StringComparer.Ordinal);
+            if (_cachedSoftBody != null)
+            {
+                if (_cachedSoftBody.chestBone != null) boneMap[_cachedSoftBody.chestBone.name] = _cachedSoftBody.chestBone;
+                if (_cachedSoftBody.breastLeft != null) boneMap[_cachedSoftBody.breastLeft.name] = _cachedSoftBody.breastLeft;
+                if (_cachedSoftBody.breastRight != null) boneMap[_cachedSoftBody.breastRight.name] = _cachedSoftBody.breastRight;
+            }
+            if (_cachedGpzBridge != null && _cachedGpzBridge.bodySkinnedMesh != null && _cachedGpzBridge.bodySkinnedMesh.bones != null)
+            {
+                foreach (Transform bt in _cachedGpzBridge.bodySkinnedMesh.bones)
+                {
+                    if (bt != null && !boneMap.ContainsKey(bt.name))
+                        boneMap[bt.name] = bt;
+                }
+            }
             foreach (Transform t in activeRoot.GetComponentsInChildren<Transform>(true))
             {
                 if (t != null && !boneMap.ContainsKey(t.name))

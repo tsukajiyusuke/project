@@ -251,7 +251,7 @@ namespace VRGame.UI
 
             StepSpaceLongPress(kb.spaceKey.isPressed, Time.unscaledDeltaTime);
 
-            if (kb.rKey.wasPressedThisFrame || kb.digit1Key.wasPressedThisFrame)
+            if (kb.digit1Key.wasPressedThisFrame)
             {
                 ResetCameraToInitialPose();
             }

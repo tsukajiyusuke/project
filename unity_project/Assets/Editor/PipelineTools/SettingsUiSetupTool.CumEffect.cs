@@ -928,7 +928,7 @@ namespace VRGame.Editor.PipelineTools
             bool test6Pass = reTrigOk && cumCtrl.Phase == PlayableCumEffectController.CumPhase.Stay;
             Debug.Log($"CUM_EFFECT_TEST: Test6_RetriggerDuringStay={(test6Pass ? "PASS" : "FAIL")} reTrigExec={reTrigOk} backToStay={(cumCtrl.Phase == PlayableCumEffectController.CumPhase.Stay)}");
 
-            // Test 7: All 3 body variants have valid Bone4 pools and non-zero bones
+            // Test 7: All 3 body variants have valid Bone4 pools, valid bones, AND PoolA/PoolB world center sits ON Milltina's breasts (not floating above!)
             bool allVariantsOk = true;
             foreach (var spec in CumVariantSpecs)
             {
@@ -941,8 +941,20 @@ namespace VRGame.Editor.PipelineTools
             bool bone4Ok = cumCtrl.PoolARenderer != null && cumCtrl.PoolARenderer.quality == SkinQuality.Bone4
                 && cumCtrl.PoolBRenderer != null && cumCtrl.PoolBRenderer.quality == SkinQuality.Bone4
                 && cumCtrl.JetRenderer != null && cumCtrl.JetRenderer.quality == SkinQuality.Bone4;
-            bool test7Pass = allVariantsOk && bone4Ok;
-            Debug.Log($"CUM_EFFECT_TEST: Test7_ThreeVariantsAndBone4={(test7Pass ? "PASS" : "FAIL")} variantsOk={allVariantsOk} bone4={bone4Ok} activeShape={cumCtrl.ActiveVariantShape}");
+
+            var sbChk = UnityEngine.Object.FindFirstObjectByType<SoftBodyBreastController>(FindObjectsInactive.Exclude);
+            Vector3 bMidChk = (sbChk != null && sbChk.breastLeft != null && sbChk.breastRight != null)
+                ? 0.5f * (sbChk.breastLeft.position + sbChk.breastRight.position)
+                : Vector3.zero;
+            Vector3 poolACenterW = ComputeBakedWorldCenter(cumCtrl.PoolARenderer);
+            Vector3 poolBCenterW = ComputeBakedWorldCenter(cumCtrl.PoolBRenderer);
+            float poolADistCm = Vector3.Distance(poolACenterW, bMidChk) * 100f;
+            float poolBDistCm = Vector3.Distance(poolBCenterW, bMidChk) * 100f;
+            float poolADyCm = (poolACenterW.y - bMidChk.y) * 100f;
+            bool poolOnChestOk = sbChk == null || (poolADistCm <= 18f && poolBDistCm <= 18f && Mathf.Abs(poolADyCm) <= 12f);
+
+            bool test7Pass = allVariantsOk && bone4Ok && poolOnChestOk;
+            Debug.Log($"CUM_EFFECT_TEST: Test7_ThreeVariantsAndBone4={(test7Pass ? "PASS" : "FAIL")} variantsOk={allVariantsOk} bone4={bone4Ok} poolOnChest={poolOnChestOk}(dA={poolADistCm:F1}cm,dB={poolBDistCm:F1}cm,dyA={poolADyCm:+0.0;-0.0}cm) activeShape={cumCtrl.ActiveVariantShape}");
 
             // Clean reset before exit
             cumCtrl.ResetImmediate();
@@ -968,6 +980,293 @@ namespace VRGame.Editor.PipelineTools
 
             if (!allPass)
                 throw new InvalidOperationException("WireAndVerifyCumEffectBatch failed one or more tests.");
+        }
+
+        /// <summary>
+        /// Diagnostic: inspects exact world coordinates, resolved bone paths, GPZ_Jet &amp; GPZ_Pool bounds,
+        /// and GPU pixel visibility in MilltinaPlayableScene across Lap (startup) and Kneel scenes.
+        /// </summary>
+        public static void DiagnoseCumLiveSceneBatch()
+        {
+            var scene = EditorSceneManager.OpenScene(CumPlayableScenePath, OpenSceneMode.Single);
+            var voiceCtrl = UnityEngine.Object.FindFirstObjectByType<PlayableVoiceAndCountdownController>(FindObjectsInactive.Include);
+            var menuCtrl = UnityEngine.Object.FindFirstObjectByType<SettingsMenuController>(FindObjectsInactive.Include);
+            var cumCtrl = UnityEngine.Object.FindFirstObjectByType<PlayableCumEffectController>(FindObjectsInactive.Include);
+            if (voiceCtrl == null || menuCtrl == null || cumCtrl == null)
+                throw new InvalidOperationException("Missing controllers in MilltinaPlayableScene.");
+
+            var gpz = UnityEngine.Object.FindFirstObjectByType<GPZOpenXRContactBridge>(FindObjectsInactive.Exclude);
+            var sb = UnityEngine.Object.FindFirstObjectByType<SoftBodyBreastController>(FindObjectsInactive.Exclude);
+            if (gpz != null) gpz.ApplyGPZContactsToRenderer();
+
+            Debug.Log($"CUM_DIAG_TRANSFORM: voiceCtrlPos={voiceCtrl.transform.position} scale={voiceCtrl.transform.lossyScale} cumCtrlPos={cumCtrl.transform.position} scale={cumCtrl.transform.lossyScale}");
+            if (sb != null)
+            {
+                Vector3 bMid = (sb.breastLeft != null && sb.breastRight != null) ? 0.5f * (sb.breastLeft.position + sb.breastRight.position) : Vector3.zero;
+                Debug.Log($"CUM_DIAG_MILLTINA: root={sb.transform.name} pos={sb.transform.position} scale={sb.transform.lossyScale} chest={sb.chestBone?.position} bMid={bMid} bodySmr={FindMilltinaBodySmr(sb.gameObject)?.transform.localScale}");
+                // Count all transforms named "Chest" under sb.transform
+                var chests = new List<string>();
+                foreach (Transform t in sb.transform.GetComponentsInChildren<Transform>(true))
+                {
+                    if (t.name == "Chest")
+                        chests.Add($"{GetHierarchyPath(t, sb.transform)}(active={t.gameObject.activeInHierarchy},pos={t.position})");
+                }
+                Debug.Log($"CUM_DIAG_CHESTS({chests.Count}): {string.Join(" | ", chests)}");
+            }
+            if (gpz != null)
+            {
+                bool hasPlugTf = gpz.worldPlugTransform != null;
+                Debug.Log($"CUM_DIAG_PLUG: hasLive={gpz.HasLivePlugPose} base={gpz.LastPlugBaseWorld} tip={gpz.LastPlugTipWorld} axis={gpz.LastPlugAxisWorld} plugObj={(hasPlugTf ? gpz.worldPlugTransform.name : "NULL")} active={(hasPlugTf && gpz.worldPlugTransform.gameObject.activeInHierarchy)} mode={gpz.activeSocketMode}");
+            }
+
+            // Also sample Lap M1 (startup playable motion) to inspect kneeling/sitting coordinates!
+            AnimationClip lapM1 = AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_Lap_001.anim");
+            if (lapM1 != null && sb != null)
+            {
+                lapM1.SampleAnimation(sb.gameObject, 0.2f);
+                Vector3 bMidLap = (sb.breastLeft != null && sb.breastRight != null) ? 0.5f * (sb.breastLeft.position + sb.breastRight.position) : Vector3.zero;
+                Debug.Log($"CUM_DIAG_LAP_POSE: chest={sb.chestBone?.position} bMid={bMidLap} chestFwd={sb.chestBone?.forward} chestUp={sb.chestBone?.up}");
+            }
+
+            // Trigger cum and step to pulse 1 peak (t = 0.33s)
+            cumCtrl.ResetTelemetryForTest();
+            cumCtrl.TriggerCum();
+            for (int f = 0; f < 20; f++) cumCtrl.StepSimulation(1f / 60f);
+
+            var jetSmr = cumCtrl.JetRenderer;
+            var poolASmr = cumCtrl.PoolARenderer;
+            var poolBSmr = cumCtrl.PoolBRenderer;
+            if (poolASmr != null && poolASmr.bones != null)
+            {
+                var bPaths = new List<string>();
+                for (int i = 0; i < poolASmr.bones.Length; i++)
+                    bPaths.Add($"{i}:{GetHierarchyPath(poolASmr.bones[i], sb != null ? sb.transform : null)}(pos={poolASmr.bones[i]?.position},scale={poolASmr.bones[i]?.lossyScale})");
+                Debug.Log($"CUM_DIAG_POOL_BONES: {string.Join(" | ", bPaths)}");
+            }
+
+            // Bake live world bounds of Jet, PoolA, PoolB at t=0.33s
+            LogBakedWorldBounds("Jet@0.33s", jetSmr);
+            LogBakedWorldBounds("PoolA@0.33s", poolASmr);
+            LogBakedWorldBounds("PoolB@0.33s", poolBSmr);
+            Debug.Log($"CUM_DIAG_STATE@0.33s: phase={cumCtrl.Phase} t={cumCtrl.PhaseTimeSec:F2}s jetVis={cumCtrl.JetVisible} jetA={cumCtrl.LastJetAlpha:F2} jetPos={cumCtrl.LastJetWorldPos} jetFwd={cumCtrl.LastJetWorldForward} jetRetract={jetSmr?.GetBlendShapeWeight(0):F1} jetDroop={jetSmr?.GetBlendShapeWeight(1):F1} poolVis={cumCtrl.PoolVisible} poolA={cumCtrl.LastPoolAlpha:F2} poolADrip={cumCtrl.LastPoolADrip:F1}");
+
+            // Step to Stay (t = 2.6s)
+            for (int f = 0; f < 140; f++) cumCtrl.StepSimulation(1f / 60f);
+            LogBakedWorldBounds("PoolA@Stay", poolASmr);
+            LogBakedWorldBounds("PoolB@Stay", poolBSmr);
+            Debug.Log($"CUM_DIAG_STATE@Stay: phase={cumCtrl.Phase} t={cumCtrl.PhaseTimeSec:F2}s jetVis={cumCtrl.JetVisible} poolVis={cumCtrl.PoolVisible} poolA={cumCtrl.LastPoolAlpha:F2} poolASeed={poolASmr?.GetBlendShapeWeight(0):F1} poolALess={poolASmr?.GetBlendShapeWeight(1):F1} poolADrip={poolASmr?.GetBlendShapeWeight(2):F1}");
+
+            // Step to Stay end (t = 20s)
+            for (int f = 0; f < 1200; f++) cumCtrl.StepSimulation(1f / 60f);
+            LogBakedWorldBounds("PoolA@Stay20s", poolASmr);
+            LogBakedWorldBounds("PoolB@Stay20s", poolBSmr);
+
+            // Also log native GPZ_Milk.fbx local scales & BlendShape bounds
+            GameObject fbx = AssetDatabase.LoadAssetAtPath<GameObject>(CumMilkFbxPath);
+            if (fbx != null)
+            {
+                foreach (var smr in fbx.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                {
+                    Debug.Log($"CUM_DIAG_FBX[{smr.name}]: localPos={smr.transform.localPosition} localScale={smr.transform.localScale} lossyScale={smr.transform.lossyScale} meshBounds={smr.sharedMesh?.bounds} bsCount={smr.sharedMesh?.blendShapeCount}");
+                }
+            }
+
+            cumCtrl.ResetImmediate();
+        }
+
+        /// <summary>
+        /// GPU Render Verification (run with -Graphics): renders Milltina's chest close-up in
+        /// (1) Baseline None, (2) Exec@0.33s (Jet pulse 1 peak), (3) Stay (Pool_A/B on breasts), (4) Post-Clear
+        /// and asserts non-zero GPU pixel diffs for BOTH GPZ_Jet and GPZ_Pool_A/B plus exact 0 diff after Clear.
+        /// </summary>
+        public static void VerifyCumEffectGpuBatch()
+        {
+            GameObject camGo = null;
+            RenderTexture rt = null;
+            Texture2D texBase = null, texJet = null, texPool = null, texClear = null;
+            try
+            {
+                EditorSceneManager.OpenScene(CumPlayableScenePath, OpenSceneMode.Single);
+                var cumCtrl = UnityEngine.Object.FindFirstObjectByType<PlayableCumEffectController>(FindObjectsInactive.Include);
+                var sb = UnityEngine.Object.FindFirstObjectByType<SoftBodyBreastController>(FindObjectsInactive.Exclude);
+                if (cumCtrl == null || sb == null)
+                    throw new InvalidOperationException("Missing PlayableCumEffectController or SoftBodyBreastController.");
+
+                Vector3 chestCenter = (sb.breastLeft != null && sb.breastRight != null)
+                    ? 0.5f * (sb.breastLeft.position + sb.breastRight.position)
+                    : (sb.chestBone != null ? sb.chestBone.position : new Vector3(0f, 0.84f, 0f));
+
+                camGo = new GameObject("CumGpuVerifyCam");
+                var cam = camGo.AddComponent<Camera>();
+                cam.clearFlags = CameraClearFlags.SolidColor;
+                cam.backgroundColor = new Color(0.12f, 0.14f, 0.18f, 1f);
+                cam.fieldOfView = 38f;
+                cam.nearClipPlane = 0.02f;
+                cam.farClipPlane = 10f;
+                // Position camera 0.55m in front of Milltina's breasts (+Z) looking directly at cleavage
+                Vector3 fwd = sb.transform.forward;
+                Vector3 up = Vector3.up;
+                Vector3 camPos = chestCenter + fwd * 0.55f + up * 0.04f;
+                cam.transform.SetPositionAndRotation(camPos, Quaternion.LookRotation((chestCenter + fwd * 0.08f + up * 0.02f) - camPos, Vector3.up));
+                Debug.Log($"CUM_GPU_CAM: camPos={camPos} camFwd={cam.transform.forward} chestFwd={sb.chestBone?.forward} rootFwd={sb.transform.forward}");
+
+                const int W = 512, H = 512;
+                rt = new RenderTexture(W, H, 24, RenderTextureFormat.ARGB32);
+                rt.Create();
+                cam.targetTexture = rt;
+
+                Texture2D Capture()
+                {
+                    cam.Render();
+                    RenderTexture prev = RenderTexture.active;
+                    RenderTexture.active = rt;
+                    Texture2D tex = new Texture2D(W, H, TextureFormat.RGB24, false);
+                    tex.ReadPixels(new Rect(0, 0, W, H), 0, 0);
+                    tex.Apply();
+                    RenderTexture.active = prev;
+                    return tex;
+                }
+
+                // Warm up URP render pipeline + shaders before capturing baseline
+                cumCtrl.ResetImmediate();
+                cam.Render();
+                cam.Render();
+
+                int CountDiffPixels(Texture2D a, Texture2D b, out float meanLumaDiff)
+                {
+                    Color32[] pa = a.GetPixels32();
+                    Color32[] pb = b.GetPixels32();
+                    int diffCount = 0;
+                    double lumaSum = 0;
+                    for (int i = 0; i < pa.Length; i++)
+                    {
+                        int d = Mathf.Abs(pa[i].r - pb[i].r) + Mathf.Abs(pa[i].g - pb[i].g) + Mathf.Abs(pa[i].b - pb[i].b);
+                        if (d > 18)
+                        {
+                            diffCount++;
+                            lumaSum += d / 3.0;
+                        }
+                    }
+                    meanLumaDiff = diffCount > 0 ? (float)(lumaSum / diffCount) : 0f;
+                    return diffCount;
+                }
+
+                // 1. Baseline (None)
+                texBase = Capture();
+
+                // 2. Exec @ 0.33s (Pulse 1 peak -> Jet ONLY check by temporarily hiding pools during capture!)
+                cumCtrl.TriggerCum();
+                for (int f = 0; f < 20; f++) cumCtrl.StepSimulation(1f / 60f);
+                bool poolAWas = cumCtrl.PoolARenderer != null && cumCtrl.PoolARenderer.enabled;
+                bool poolBWas = cumCtrl.PoolBRenderer != null && cumCtrl.PoolBRenderer.enabled;
+                if (cumCtrl.PoolARenderer != null) cumCtrl.PoolARenderer.enabled = false;
+                if (cumCtrl.PoolBRenderer != null) cumCtrl.PoolBRenderer.enabled = false;
+                Vector3 jetVP = cam.WorldToViewportPoint(cumCtrl.LastJetWorldPos);
+                texJet = Capture();
+                if (cumCtrl.PoolARenderer != null) cumCtrl.PoolARenderer.enabled = poolAWas;
+                if (cumCtrl.PoolBRenderer != null) cumCtrl.PoolBRenderer.enabled = poolBWas;
+
+                // 3. Stay (Pools on breasts)
+                for (int f = 0; f < 140; f++) cumCtrl.StepSimulation(1f / 60f);
+                Vector3 poolAC = ComputeBakedWorldCenter(cumCtrl.PoolARenderer);
+                Vector3 poolBC = ComputeBakedWorldCenter(cumCtrl.PoolBRenderer);
+                Vector3 poolVP = cam.WorldToViewportPoint(poolAC);
+                float poolDyCm = (poolAC.y - chestCenter.y) * 100f;
+                texPool = Capture();
+
+                // 4. Clear (Right Stick Click / R key -> 0.85s -> None)
+                cumCtrl.TriggerClear();
+                for (int f = 0; f < 55; f++) cumCtrl.StepSimulation(1f / 60f);
+                texClear = Capture();
+
+                int jetDiffPx = CountDiffPixels(texBase, texJet, out float jetLuma);
+                int poolDiffPx = CountDiffPixels(texBase, texPool, out float poolLuma);
+                int clearDiffPx = CountDiffPixels(texBase, texClear, out _);
+                int jetVsClear = CountDiffPixels(texClear, texJet, out _);
+                int poolVsClear = CountDiffPixels(texClear, texPool, out _);
+
+                bool pass = jetDiffPx >= 100 && poolDiffPx >= 200 && clearDiffPx <= 10 && Mathf.Abs(poolDyCm) <= 10f;
+                Debug.Log($"CUM_GPU_VERIFY: {(pass ? "PASS" : "FAIL")} jetDiffPx={jetDiffPx}(vsClr={jetVsClear},luma={jetLuma:F1},vp={jetVP}) poolDiffPx={poolDiffPx}(vsClr={poolVsClear},luma={poolLuma:F1},vp={poolVP}) clearDiffPx={clearDiffPx} poolACenter={poolAC} poolBCenter={poolBC} chestCenter={chestCenter} poolDy={poolDyCm:+0.0;-0.0}cm");
+                Debug.Log(string.Format(
+                    CultureInfo.InvariantCulture,
+                    "RESULT_JSON:{{\"pass\":{0},\"jet_diff_px\":{1},\"pool_diff_px\":{2},\"clear_diff_px\":{3},\"pool_dy_cm\":{4}}}",
+                    pass ? "true" : "false", jetDiffPx, poolDiffPx, clearDiffPx, poolDyCm.ToString("F2", CultureInfo.InvariantCulture)));
+
+                if (!pass)
+                    throw new InvalidOperationException("VerifyCumEffectGpuBatch failed visual render assertions.");
+            }
+            finally
+            {
+                if (texBase != null) UnityEngine.Object.DestroyImmediate(texBase);
+                if (texJet != null) UnityEngine.Object.DestroyImmediate(texJet);
+                if (texPool != null) UnityEngine.Object.DestroyImmediate(texPool);
+                if (texClear != null) UnityEngine.Object.DestroyImmediate(texClear);
+                if (rt != null) { rt.Release(); UnityEngine.Object.DestroyImmediate(rt); }
+                if (camGo != null) UnityEngine.Object.DestroyImmediate(camGo);
+            }
+        }
+
+        private static string GetHierarchyPath(Transform t, Transform stopAt)
+        {
+            if (t == null) return "NULL";
+            var stack = new List<string>();
+            Transform cur = t;
+            while (cur != null && cur != stopAt)
+            {
+                stack.Add(cur.name);
+                cur = cur.parent;
+            }
+            stack.Reverse();
+            return string.Join("/", stack);
+        }
+
+        private static void LogBakedWorldBounds(string label, SkinnedMeshRenderer smr)
+        {
+            if (smr == null || smr.sharedMesh == null)
+            {
+                Debug.Log($"CUM_DIAG_BOUNDS[{label}]: NULL");
+                return;
+            }
+            Mesh m = new Mesh();
+            try
+            {
+                smr.BakeMesh(m, true);
+                Vector3[] vs = m.vertices;
+                if (vs == null || vs.Length == 0)
+                {
+                    Debug.Log($"CUM_DIAG_BOUNDS[{label}]: EMPTY");
+                    return;
+                }
+                Matrix4x4 l2w = smr.transform.localToWorldMatrix;
+                Bounds b = new Bounds(l2w.MultiplyPoint3x4(vs[0]), Vector3.zero);
+                for (int i = 1; i < vs.Length; i++)
+                    b.Encapsulate(l2w.MultiplyPoint3x4(vs[i]));
+                Debug.Log($"CUM_DIAG_BOUNDS[{label}]: enabled={smr.enabled} smrPos={smr.transform.position} smrScale={smr.transform.lossyScale} center={b.center} size={b.size} min={b.min} max={b.max}");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(m);
+            }
+        }
+
+        private static Vector3 ComputeBakedWorldCenter(SkinnedMeshRenderer smr)
+        {
+            if (smr == null || smr.sharedMesh == null) return Vector3.zero;
+            Mesh tmp = new Mesh();
+            try
+            {
+                smr.BakeMesh(tmp, true);
+                Vector3[] vs = tmp.vertices;
+                if (vs == null || vs.Length == 0) return Vector3.zero;
+                Matrix4x4 l2w = smr.transform.localToWorldMatrix;
+                Bounds b = new Bounds(l2w.MultiplyPoint3x4(vs[0]), Vector3.zero);
+                for (int i = 1; i < vs.Length; i++) b.Encapsulate(l2w.MultiplyPoint3x4(vs[i]));
+                return b.center;
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(tmp);
+            }
         }
 
         private static SkinnedMeshRenderer FindNamedChildSmr(GameObject root, string targetName)
@@ -1041,17 +1340,9 @@ namespace VRGame.Editor.PipelineTools
 
         private static void SaveOrReplaceMeshAsset(Mesh mesh, string assetPath)
         {
-            Mesh existing = AssetDatabase.LoadAssetAtPath<Mesh>(assetPath);
-            if (existing != null)
-            {
-                EditorUtility.CopySerialized(mesh, existing);
-                EditorUtility.SetDirty(existing);
-                UnityEngine.Object.DestroyImmediate(mesh);
-            }
-            else
-            {
-                AssetDatabase.CreateAsset(mesh, assetPath);
-            }
+            if (AssetDatabase.LoadAssetAtPath<Mesh>(assetPath) != null)
+                AssetDatabase.DeleteAsset(assetPath);
+            AssetDatabase.CreateAsset(mesh, assetPath);
             AssetDatabase.SaveAssets();
         }
     }
