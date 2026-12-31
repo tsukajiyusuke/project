@@ -490,6 +490,7 @@ namespace VRGame.SoftBody
             if (softBody != null)
             {
                 softBody.ClearExternalForwardStretch();
+                softBody.ClearExternalSelfGrabUpwardExpand();
             }
             if (handRig != null)
             {
@@ -616,10 +617,10 @@ namespace VRGame.SoftBody
                     ActiveBodyCapCount = 0;
                 }
 
-                // Scoped strictly to Scene 0 Group 1 (M2..M5) on 体型 1 (vIdx=1, Cow0) & 体型 2 (vIdx=0, Cow100):
-                // Tight GPU contact channel + constant-volume forward-inward breast wrap ("包まれてる感")
-                // while leaving M0..M1, 体型 3 (PlusXL), and all other scenes 100% bit-identical.
-                bool tightPlugCleavage = (mIdx >= 2 && mIdx <= 5) && (vIdx == 0 || vIdx == 1);
+                // Scoped strictly to Scene 0 Group 1 (M2..M5) across all 3 body variants:
+                // Tight GPU contact channel (effRad=0.80, margin=0.5mm, soft=12mm) + constant-volume lateral squeeze
+                // ("包まれてる感" matched to real plug diameter), leaving M0..M1 and all other scenes 100% bit-identical.
+                bool tightPlugCleavage = (mIdx >= 2 && mIdx <= 5);
                 if (tightPlugCleavage)
                     gpz.SetExternalRealDentParamsOverride(true, 0.80f, 0.0005f, 0.012f);
                 else
@@ -628,11 +629,11 @@ namespace VRGame.SoftBody
 
             if (softBody != null)
             {
-                bool tightPlugCleavage = (mIdx >= 2 && mIdx <= 5) && (vIdx == 0 || vIdx == 1);
-                if (tightPlugCleavage)
+                bool fwdWrapVariants = (mIdx >= 2 && mIdx <= 5) && (vIdx == 0 || vIdx == 1);
+                if (fwdWrapVariants)
                 {
-                    // Shift breasts gently forward (+6..7mm, 0 axial stretch -> preserves exact 1.000x volume & low skin strain)
-                    // so the front half of the visual plug sits enveloped inside the cleavage!
+                    // Shift Cow0/Cow100 breasts gently forward (+6..7mm, 0 axial stretch -> preserves exact 1.000x volume & low skin strain)
+                    // so the front half of the visual plug sits enveloped inside the cleavage (PlusXL already wraps +42..52mm -> 0 slide).
                     float fwdSlide = (vIdx == 1) ? 0.006f : 0.007f; // Cow0: +6mm, Cow100: +7mm
                     softBody.SetExternalForwardStretch(0f, fwdSlide, 0f);
                 }
@@ -640,6 +641,16 @@ namespace VRGame.SoftBody
                 {
                     softBody.ClearExternalForwardStretch();
                 }
+
+                // Scoped strictly to Scene 0 M2 (通常パイズリ) & M3 (小刻みズリ) across all 3 body variants:
+                // Expand vertical stroke range ~+20% strictly upward while keeping the bottom turnaround anchored.
+                // PlusXL (vIdx==2) already gains ~+4% axial fullness from constant-volume lateral squeeze, so use 0.16f to match ~+20% tip/palm span.
+                if (mIdx == 2)
+                    softBody.SetExternalSelfGrabUpwardExpand(vIdx == 2 ? 0.16f : 0.20f, vIdx == 2 ? -0.0005f : -0.0020f, 8.0f);
+                else if (mIdx == 3)
+                    softBody.SetExternalSelfGrabUpwardExpand(vIdx == 2 ? 0.16f : 0.20f, vIdx == 2 ? 0.0070f : 0.0055f, 8.0f);
+                else
+                    softBody.ClearExternalSelfGrabUpwardExpand();
             }
 
             if (handRig != null)
@@ -647,7 +658,7 @@ namespace VRGame.SoftBody
                 if (entry.lockPeakBreastForeAftOnly)
                     handRig.targetUnderLiftMeters = entry.peakSolvedUnderLiftMeters;
 
-                bool tightPlugCleavage = (mIdx >= 2 && mIdx <= 5) && (vIdx == 0 || vIdx == 1);
+                bool tightPlugCleavage = (mIdx >= 2 && mIdx <= 5);
                 if (tightPlugCleavage)
                 {
                     // Volume-preserving lateral compression (1/sqrt(1-s) radial fullness, det == 1.000!) + inward yaw
@@ -664,7 +675,7 @@ namespace VRGame.SoftBody
                             ignoreBodyFitWeight: false,
                             preserveLateralVolume: true);
                     }
-                    else           // 体型 2 (Cow100)
+                    else if (vIdx == 0) // 体型 2 (Cow100)
                     {
                         handRig.SetExternalBreastGatherOverride(
                             true,
@@ -672,6 +683,17 @@ namespace VRGame.SoftBody
                             isLatArm ? 20.5f : 21.0f,
                             isLatArm ? 0.860f : 0.835f,
                             isLatArm ? 0.095f : 0.105f,
+                            ignoreBodyFitWeight: false,
+                            preserveLateralVolume: true);
+                    }
+                    else // 体型 3 (PlusXL)
+                    {
+                        handRig.SetExternalBreastGatherOverride(
+                            true,
+                            isLatArm ? -0.0095f : -0.0030f,
+                            isLatArm ? 17.0f : 9.0f,
+                            isLatArm ? 0.960f : 0.935f,
+                            isLatArm ? 0.110f : 0.080f,
                             ignoreBodyFitWeight: false,
                             preserveLateralVolume: true);
                     }

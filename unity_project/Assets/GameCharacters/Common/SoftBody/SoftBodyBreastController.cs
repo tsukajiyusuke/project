@@ -163,6 +163,9 @@ namespace VRGame.SoftBody
         private Vector3 _selfGrabRightPalmWorld;
         private float _extSelfGrabBottomTrimFrac;
         private float _extSelfGrabTopBoostMeters;
+        private float _extSelfGrabUpwardExpandFrac;
+        private float _extSelfGrabUpwardBotRefMeters;
+        private float _extSelfGrabExtraMaxPitchUpDeg;
         private Vector3 _prevRootPos;
         private bool _hasPrevRootPos;
         private Vector3 _prevChestPos;
@@ -295,6 +298,28 @@ namespace VRGame.SoftBody
         {
             _extSelfGrabBottomTrimFrac = 0f;
             _extSelfGrabTopBoostMeters = 0f;
+        }
+
+        /// <summary>
+        /// Strictly scoped upward-only visual vertical-stroke expansion (e.g., Scene 0 Kneel M2/M3: expands
+        /// the vertical stroke range upward by ~+20% while keeping the bottom turnaround anchored and preserving
+        /// exact cycle phase timing / external MFP Funscript sync). Defaults to 0 -> 100% bit-identical everywhere else.
+        /// </summary>
+        public void SetExternalSelfGrabUpwardExpand(
+            float upwardExpandFrac,
+            float bottomRefMeters = -0.002f,
+            float extraMaxPitchUpDeg = 8.0f)
+        {
+            _extSelfGrabUpwardExpandFrac = Mathf.Clamp(upwardExpandFrac, 0f, 0.75f);
+            _extSelfGrabUpwardBotRefMeters = Mathf.Clamp(bottomRefMeters, -0.015f, 0.018f);
+            _extSelfGrabExtraMaxPitchUpDeg = Mathf.Clamp(extraMaxPitchUpDeg, 0f, 18f);
+        }
+
+        public void ClearExternalSelfGrabUpwardExpand()
+        {
+            _extSelfGrabUpwardExpandFrac = 0f;
+            _extSelfGrabUpwardBotRefMeters = 0f;
+            _extSelfGrabExtraMaxPitchUpDeg = 0f;
         }
 
         /// <summary>
@@ -1611,6 +1636,11 @@ namespace VRGame.SoftBody
                         float topRef = (0.023f + _extSelfGrabTopBoostMeters) * sizeScale;
                         totalLiftY = (topRef - (1f - _extSelfGrabBottomTrimFrac) * (topRef - rawTotalY)) * w;
                     }
+                    else if (_extSelfGrabUpwardExpandFrac > 1e-4f)
+                    {
+                        float botRef = _extSelfGrabUpwardBotRefMeters * sizeScale;
+                        totalLiftY = (botRef + (1f + _extSelfGrabUpwardExpandFrac) * (rawTotalY - botRef)) * w;
+                    }
                     else
                     {
                         totalLiftY = rawTotalY * w;
@@ -1683,7 +1713,8 @@ namespace VRGame.SoftBody
                 }
                 else
                 {
-                    pitchDeg = Mathf.Clamp((-st.smoothedSelfGrabOffset.y / Mathf.Max(0.05f, len)) * Mathf.Rad2Deg * 0.95f, -13f, 10f);
+                    float maxPitchUp = _extSelfGrabUpwardExpandFrac > 1e-4f ? -(13f + _extSelfGrabExtraMaxPitchUpDeg) : -13f;
+                    pitchDeg = Mathf.Clamp((-st.smoothedSelfGrabOffset.y / Mathf.Max(0.05f, len)) * Mathf.Rad2Deg * 0.95f, maxPitchUp, 10f);
                     yawDeg = Mathf.Clamp(( st.smoothedSelfGrabOffset.x / Mathf.Max(0.05f, len)) * Mathf.Rad2Deg * 1.25f, -12f, 12f);
                 }
                 selfGrabRotChest = Quaternion.Euler(pitchDeg, yawDeg, 0f);
@@ -1792,7 +1823,8 @@ namespace VRGame.SoftBody
             float pronePosAllowance = proneSmooth * gravWeight * preset.proneInwardSlideMeters;
             float selfLimbPosAllowance = st.smoothedSelfLimbPush.sqrMagnitude > 1e-7f ? Mathf.Max(maxSelfBack, maxSelfLat) : 0f;
             float latBoostAllow = _lateralArmSqueezeFollowBoost ? 0.014f : 0f;
-            float selfGrabPosAllowance = st.smoothedSelfGrabOffset.sqrMagnitude > 1e-7f ? (0.018f + latBoostAllow + 0.005f * Mathf.Clamp01((_selfGrabLiftGain - 1.60f) / 0.70f)) : 0f;
+            float upwardExpandAllow = _extSelfGrabUpwardExpandFrac > 1e-4f ? (0.012f * _extSelfGrabUpwardExpandFrac / 0.25f) : 0f;
+            float selfGrabPosAllowance = st.smoothedSelfGrabOffset.sqrMagnitude > 1e-7f ? (0.018f + latBoostAllow + 0.005f * Mathf.Clamp01((_selfGrabLiftGain - 1.60f) / 0.70f) + upwardExpandAllow) : 0f;
             float extRidePosAllowance = (dynamicRideSurface ? (extSupportUpLiftY + extSupportFwdSlide) : 0f) + Mathf.Abs(_extForwardSlideMeters);
             float maxTotalPos = preset.maxTranslationMeters + supinePosAllowance + pronePosAllowance + selfLimbPosAllowance + selfGrabPosAllowance + extRidePosAllowance + Mathf.Abs(_extraCradleLiftMeters) + Mathf.Abs(_extraInwardGatherMeters) + extHoldPosChest.magnitude + (enableGrab ? preset.maxGrabPullMeters : maxLat * 0.5f);
             totalPosOffsetChest = Vector3.ClampMagnitude(totalPosOffsetChest, maxTotalPos);

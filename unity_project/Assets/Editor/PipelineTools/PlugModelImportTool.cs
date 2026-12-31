@@ -1524,6 +1524,48 @@ namespace VRGame.Editor.PipelineTools
                         float maxStrain = 1.0f;
                         int maxTrueCrossVerts = 0, sampleCount = 0;
 
+                        float minBreastY = float.MaxValue, maxBreastY = float.MinValue;
+                        float minPalmY = float.MaxValue, maxPalmY = float.MinValue;
+                        float minChestY = float.MaxValue, maxChestY = float.MinValue;
+                        float minBreastTipY = float.MaxValue, maxBreastTipY = float.MinValue;
+
+                        // Sample full stroke cycle (25 frames at 30fps = 1 full cycle!) for exact min/max Y stroke range
+                        if (mIdx == 2 || mIdx == 3)
+                        {
+                            for (int sf = 0; sf < 30; sf++)
+                            {
+                                StepAll(1);
+                                if (softBody.breastLeft != null && softBody.breastRight != null)
+                                {
+                                    float by = 0.5f * (softBody.breastLeft.position.y + softBody.breastRight.position.y);
+                                    minBreastY = Mathf.Min(minBreastY, by);
+                                    maxBreastY = Mathf.Max(maxBreastY, by);
+                                    Vector3 tipL = softBody.breastTipLeft != null ? softBody.breastTipLeft.position : softBody.breastLeft.position + softBody.breastLeft.forward * 0.08f;
+                                    Vector3 tipR = softBody.breastTipRight != null ? softBody.breastTipRight.position : softBody.breastRight.position + softBody.breastRight.forward * 0.08f;
+                                    float ty = 0.5f * (tipL.y + tipR.y);
+                                    minBreastTipY = Mathf.Min(minBreastTipY, ty);
+                                    maxBreastTipY = Mathf.Max(maxBreastTipY, ty);
+                                }
+                                if (handRig != null)
+                                {
+                                    float py = 0.5f * (handRig.GetLeftPalmWorldPosition().y + handRig.GetRightPalmWorldPosition().y);
+                                    minPalmY = Mathf.Min(minPalmY, py);
+                                    maxPalmY = Mathf.Max(maxPalmY, py);
+                                }
+                                if (chestT != null)
+                                {
+                                    minChestY = Mathf.Min(minChestY, chestT.position.y);
+                                    maxChestY = Mathf.Max(maxChestY, chestT.position.y);
+                                }
+                            }
+                            Debug.Log(
+                                $"KNEEL_S0_STROKE[{v.label},M{mIdx}]: " +
+                                $"breastRootY=[{minBreastY*1000f:F1}..{maxBreastY*1000f:F1}]mm(span={(maxBreastY-minBreastY)*1000f:F1}mm) " +
+                                $"breastTipY=[{minBreastTipY*1000f:F1}..{maxBreastTipY*1000f:F1}]mm(span={(maxBreastTipY-minBreastTipY)*1000f:F1}mm) " +
+                                $"palmY=[{minPalmY*1000f:F1}..{maxPalmY*1000f:F1}]mm(span={(maxPalmY-minPalmY)*1000f:F1}mm) " +
+                                $"chestSpan={(maxChestY-minChestY)*1000f:F1}mm");
+                        }
+
                         for (int sample = 0; sample < 6; sample++)
                         {
                             StepAll(5);
