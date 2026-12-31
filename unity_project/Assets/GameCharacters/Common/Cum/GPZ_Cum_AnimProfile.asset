@@ -72,18 +72,17 @@ MonoBehaviour:
     bodyShape: 0
     poolAMesh: {fileID: 4300000, guid: 2d58f271c7300b0448b2b5b11b9eae8f, type: 2}
     poolABoneNames:
-    - pelvis
     - spine_01
+    - pelvis
     - spine_02
-    - thigh_r
     - thigh_l
+    - thigh_r
     poolARootBoneName: pelvis
     poolBMesh: {fileID: 4300000, guid: e0fa359d188cd9643b75f5babbe92d56, type: 2}
     poolBBoneNames:
-    - pelvis
     - spine_01
+    - pelvis
     - spine_02
-    - thigh_r
     - thigh_l
     poolBRootBoneName: pelvis
   execPhase:

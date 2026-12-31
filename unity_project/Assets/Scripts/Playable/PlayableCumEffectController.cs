@@ -8,19 +8,25 @@ using VRGame.UI;
 namespace VRProject.Playable
 {
     /// <summary>
-    /// OpenXR-native GPZ_Cum ejaculation jet + breast/cleavage pool & drip runtime controller.
+    /// OpenXR-native GPZ_Cum ejaculation jet + breast/partner pool &amp; drip runtime controller.
     ///
     /// Execution Order 12680: runs after GPZOpenXRContactBridge (12600) and PlayableVoiceAndCountdownController (12650)
-    /// so live plug tip/axis and active body variant bones are always up to date.
+    /// so live plug tip/axis and active character/partner bones are always up to date.
     ///
-    /// State Machine:
-    ///   - None: hidden.
-    ///   - Exec (2.42s): triggered on Single-Press countdown 0.0s OR Double-Press immediate;
-    ///       plays 3-pulse pulsating GPZ_Jet from the live plug tip + GPZ_Pool_A/B spreading on Milltina's breasts.
-    ///   - Stay (20.0s -> held indefinitely): GPZ_Jet hides; GPZ_Pool_A/B remain attached to Chest/Breast_L/Breast_R
-    ///       while dripping over 20s and stay visible indefinitely until cleared by Right Stick Click.
-    ///   - Clear (0.8s -> None): triggered by VR Controller Right Stick Click (or PC Backspace);
-    ///       smoothly fades out GPZ_Pool_A/B alpha while preserving their current drip pose, then hides.
+    /// Scene Rules:
+    ///   - Scene 0 (Kneel), Scene 2 (Lap), Scene 4 (Supine): Milltina upper cleavage root (3 body variants).
+    ///   - Scene 1 (Nipple): BOTH GPZ_Jet and GPZ_Pool suppressed (completely hidden).
+    ///   - Scene 3 (AllFours): Partner front lower abdomen below navel (SuperheroMale Hips/Spine).
+    ///   - Scene Switch: Immediately clears both Jet and Pool to None.
+    ///
+    /// Decoupled Jet &amp; Pool State Machine:
+    ///   - First trigger (Pool None/Clear): plays 2.42s GPZ_Jet spray AND progressively spreads GPZ_Pool_A/B
+    ///     outward across the skin (SpreadCollapse BlendShape + shader _CumSpread organic radial reveal) -> Stay (indefinite).
+    ///   - Re-trigger while Pool already attached (Exec/Stay): plays 2.42s GPZ_Jet spray ONLY, keeping existing
+    ///     GPZ_Pool_A/B completely untouched (zero flicker/disappearance, no duplicate pool reset).
+    ///   - Clear (VR Right Stick Click / PC R key): stops Jet and smoothly fades Pool over 0.8s -> None.
+    ///   - Real-time GPU Plug Anti-Penetration Wrap &amp; Elastic Stretch: passes live plug capsule + stroke velocity
+    ///     via MaterialPropertyBlock to VRGame/URP/CumMilk so the pool wraps &amp; stretches over the plug instead of clipping.
     /// </summary>
     [DefaultExecutionOrder(12680)]
     public class PlayableCumEffectController : MonoBehaviour
@@ -40,6 +46,11 @@ namespace VRProject.Playable
         public const int SceneIndexSupine = 4;
 
         private static readonly int PropColorId = Shader.PropertyToID("_Color");
+        private static readonly int PropCumSpreadId = Shader.PropertyToID("_CumSpread");
+        private static readonly int PropCumPlugBaseId = Shader.PropertyToID("_CumPlugBase");
+        private static readonly int PropCumPlugAxisId = Shader.PropertyToID("_CumPlugAxis");
+        private static readonly int PropCumPlugPushId = Shader.PropertyToID("_CumPlugPush");
+        private static readonly int PropCumPlugOutBiasId = Shader.PropertyToID("_CumPlugOutBias");
 
         [Header("Profile & Scene References")]
         [SerializeField] private GPZCumAnimationProfile profile;
@@ -47,23 +58,40 @@ namespace VRProject.Playable
         [SerializeField] private SettingsMenuController menuController;
         [SerializeField] private CharacterAppearanceController appearanceController;
 
-        [Header("Tuning")]
+        [Header("Jet Tuning")]
         [Range(0.25f, 3.0f)] [SerializeField] private float jetScaleMultiplier = 1.6f;
         [Tooltip("Optional forward offset (meters) along plug axis from plug tip for GPZ_Jet emission origin.")]
         [SerializeField] private float jetTipForwardOffsetMeters = 0.006f;
 
+        [Header("Plug Anti-Penetration Wrap & Elastic Stretch")]
+        [SerializeField] private bool enablePlugWrapStretch = true;
+        [Range(0.001f, 0.015f)] [SerializeField] private float plugWrapClearanceMeters = 0.0045f;
+        [Range(0.015f, 0.065f)] [SerializeField] private float plugWrapSkirtMeters = 0.038f;
+        [Range(0.0f, 0.045f)] [SerializeField] private float plugAxialStretchMeters = 0.024f;
+        [Tooltip("Minimum visual plug radius (meters) including glans rim so liquid never clips through the rendered mesh.")]
+        [Range(0.014f, 0.035f)] [SerializeField] private float minVisualPlugRadiusMeters = 0.021f;
+
         private InputAction _clearAction;
         private bool _eventsBound;
 
-        // Runtime state
-        private CumPhase _phase = CumPhase.None;
-        private float _phaseTimeSec;
+        // Decoupled Jet & Pool runtime state
+        private bool _jetActive;
+        private float _jetTimeSec;
+        private CumPhase _poolPhase = CumPhase.None;
+        private float _poolTimeSec;
 
-        // Snapshot of last pool BlendShapes & alpha when Clear starts (prevents drip pop on fade-out)
-        private readonly float[] _clearStartPoolAShapes = new float[3];
-        private readonly float[] _clearStartPoolBShapes = new float[3];
+        // Smooth filtered plug stroke bias for elastic axial stretch ([-1..+1])
+        private bool _hasPrevPlugProj;
+        private float _prevPlugProj;
+        private float _smoothedStrokeBias;
+
+        // Snapshot of last pool BlendShapes, spread & alpha when Clear starts (prevents jump on fade-out)
+        private readonly float[] _clearStartPoolAShapes = new float[4]; // Seed, Less, Drip, SpreadCollapse
+        private readonly float[] _clearStartPoolBShapes = new float[4];
         private Color _clearStartPoolAColor = Color.white;
         private Color _clearStartPoolBColor = Color.white;
+        private float _clearStartSpreadA = 1.4f;
+        private float _clearStartSpreadB = 1.4f;
 
         // Dynamically managed renderers (never mutates Milltina_Base.prefab)
         private GameObject _runtimeRoot;
@@ -78,6 +106,7 @@ namespace VRProject.Playable
         private int _lastObservedSceneIndex = -1;
         private GPZOpenXRContactBridge _cachedGpzBridge;
         private SoftBodyBreastController _cachedSoftBody;
+        private RuntimePlugVisualController _cachedPlugVisual;
 
         private MaterialPropertyBlock _jetMpb;
         private MaterialPropertyBlock _poolAMpb;
@@ -89,24 +118,42 @@ namespace VRProject.Playable
         private int _poolAIdxSeed = -1;
         private int _poolAIdxLess = -1;
         private int _poolAIdxDrip = -1;
+        private int _poolAIdxSpreadCollapse = -1;
         private int _poolBIdxSeed = -1;
         private int _poolBIdxLess = -1;
         private int _poolBIdxDrip = -1;
+        private int _poolBIdxSpreadCollapse = -1;
 
         // Cached current pose values
-        private readonly float[] _curPoolAShapes = new float[3];
-        private readonly float[] _curPoolBShapes = new float[3];
-        private Color _curPoolAColor = new Color(0.962f, 0.942f, 0.935f, 0f);
-        private Color _curPoolBColor = new Color(0.962f, 0.942f, 0.935f, 0f);
+        private readonly float[] _curPoolAShapes = new float[4];
+        private readonly float[] _curPoolBShapes = new float[4];
+        private Color _curPoolAColor = new Color(0.97f, 0.96f, 0.95f, 0f);
+        private Color _curPoolBColor = new Color(0.97f, 0.96f, 0.95f, 0f);
+        private float _curPoolASpread01;
+        private float _curPoolBSpread01;
+        private float _curPoolAShaderSpread;
+        private float _curPoolBShaderSpread;
 
         // Public diagnostics / read-only telemetry
         public GPZCumAnimationProfile Profile => profile;
-        public CumPhase Phase => _phase;
-        public float PhaseTimeSec => _phaseTimeSec;
+        public CumPhase PoolPhase => _poolPhase;
+        public bool JetActive => _jetActive;
+        public CumPhase Phase
+        {
+            get
+            {
+                if (_poolPhase == CumPhase.Clear) return CumPhase.Clear;
+                if (_jetActive) return CumPhase.Exec;
+                if (_poolPhase == CumPhase.Stay || _poolPhase == CumPhase.Exec) return CumPhase.Stay;
+                return CumPhase.None;
+            }
+        }
+        public float PhaseTimeSec => _jetActive ? _jetTimeSec : _poolTimeSec;
+        public float PoolTimeSec => _poolTimeSec;
         public float ExecDurationSec => profile != null && profile.execPhase != null ? profile.execPhase.durationSec : 2.42f;
         public float StayDurationSec => profile != null && profile.stayPhase != null ? profile.stayPhase.durationSec : 20.0f;
         public float ClearDurationSec => profile != null && profile.clearPhase != null ? profile.clearPhase.durationSec : 0.8f;
-        public bool IsVisible => _phase != CumPhase.None;
+        public bool IsVisible => _jetActive || _poolPhase != CumPhase.None;
         public bool JetVisible => _jetSkinnedRenderer != null && _jetSkinnedRenderer.enabled;
         public bool PoolVisible => (_poolARenderer != null && _poolARenderer.enabled) || (_poolBRenderer != null && _poolBRenderer.enabled);
         public int TriggerCount { get; private set; }
@@ -119,6 +166,13 @@ namespace VRProject.Playable
         public float LastJetAlpha { get; private set; }
         public float LastPoolAlpha { get; private set; }
         public float LastPoolADrip => _curPoolAShapes[2];
+        public float LastPoolASpreadCollapse => _curPoolAShapes[3];
+        public float LastPoolASpread01 => _curPoolASpread01;
+        public float LastPoolBSpread01 => _curPoolBSpread01;
+        public bool LastPlugWrapActive { get; private set; }
+        public Vector3 LastPlugWrapBase { get; private set; }
+        public Vector3 LastPlugWrapAxis { get; private set; } = Vector3.forward;
+        public float LastPlugWrapRadius { get; private set; }
         public SkinnedMeshRenderer JetRenderer => _jetSkinnedRenderer;
         public SkinnedMeshRenderer PoolARenderer => _poolARenderer;
         public SkinnedMeshRenderer PoolBRenderer => _poolBRenderer;
@@ -243,7 +297,7 @@ namespace VRProject.Playable
         private void HandleBodyVariantChanged(int variantIndex, MilltinaNoBraBodyShape newShape)
         {
             EnsureBoundToActiveCharacter(forceRebind: true);
-            ApplyCurrentPhaseVisuals();
+            ApplyCurrentPhaseVisuals(0f);
         }
 
         private int ResolveCurrentSceneIndex()
@@ -257,9 +311,10 @@ namespace VRProject.Playable
         }
 
         /// <summary>
-        /// Triggers the 2.42s ejaculation animation (GPZ_Cum_Exec) followed by indefinite Stay.
-        /// Suppressed completely (both Jet and Pool hidden) in Scene 1 (Nipple).
-        /// Safe to call repeatedly (restarts Exec cleanly).
+        /// Triggers the 2.42s ejaculation spray animation (GPZ_Jet).
+        /// - If Pool is not yet attached (None/Clear): starts smooth spreading appearance (Exec -> indefinite Stay).
+        /// - If Pool is ALREADY attached (Exec/Stay): plays Jet spray ONLY while keeping existing Pool completely untouched!
+        /// - Suppressed completely (both Jet and Pool hidden) in Scene 1 (Nipple).
         /// </summary>
         public void TriggerCum()
         {
@@ -274,46 +329,82 @@ namespace VRProject.Playable
                 return;
             }
 
-            EnsureBoundToActiveCharacter(forceRebind: true);
-            _phase = CumPhase.Exec;
-            _phaseTimeSec = 0f;
+            bool poolAlreadyAttached = _poolPhase == CumPhase.Stay || _poolPhase == CumPhase.Exec;
+            EnsureBoundToActiveCharacter(forceRebind: !poolAlreadyAttached);
+
+            // Always play/restart the 2.42s pulsating Jet spray
+            _jetActive = true;
+            _jetTimeSec = 0f;
+
+            // Only start a new spreading Pool if not already attached (never blink/erase existing pool!)
+            if (!poolAlreadyAttached)
+            {
+                _poolPhase = CumPhase.Exec;
+                _poolTimeSec = 0f;
+            }
+
             TriggerCount++;
-            ApplyCurrentPhaseVisuals();
+            ApplyCurrentPhaseVisuals(0f);
         }
 
         /// <summary>
-        /// Triggers the 0.8s smooth fade-out clear animation (bound to VR Right Stick Click / PC Backspace).
+        /// Triggers the 0.8s smooth fade-out clear animation (bound to VR Right Stick Click / PC R key).
         /// </summary>
         public bool TriggerClear()
         {
-            if (_phase != CumPhase.Exec && _phase != CumPhase.Stay)
+            if (!_jetActive && _poolPhase != CumPhase.Exec && _poolPhase != CumPhase.Stay)
                 return false;
 
-            for (int i = 0; i < 3; i++)
-            {
-                _clearStartPoolAShapes[i] = _curPoolAShapes[i];
-                _clearStartPoolBShapes[i] = _curPoolBShapes[i];
-            }
-            _clearStartPoolAColor = _curPoolAColor;
-            _clearStartPoolBColor = _curPoolBColor;
+            _jetActive = false;
+            _jetTimeSec = 0f;
+            if (_jetSkinnedRenderer != null) _jetSkinnedRenderer.enabled = false;
+            LastJetAlpha = 0f;
 
-            _phase = CumPhase.Clear;
-            _phaseTimeSec = 0f;
+            if (_poolPhase == CumPhase.Exec || _poolPhase == CumPhase.Stay)
+            {
+                for (int i = 0; i < 4; i++)
+                {
+                    _clearStartPoolAShapes[i] = _curPoolAShapes[i];
+                    _clearStartPoolBShapes[i] = _curPoolBShapes[i];
+                }
+                _clearStartPoolAColor = _curPoolAColor;
+                _clearStartPoolBColor = _curPoolBColor;
+                _clearStartSpreadA = _curPoolAShaderSpread;
+                _clearStartSpreadB = _curPoolBShaderSpread;
+
+                _poolPhase = CumPhase.Clear;
+                _poolTimeSec = 0f;
+            }
+            else
+            {
+                _poolPhase = CumPhase.None;
+                _poolTimeSec = 0f;
+            }
+
             ClearCount++;
-            ApplyCurrentPhaseVisuals();
+            ApplyCurrentPhaseVisuals(0f);
             return true;
         }
 
         /// <summary>
-        /// Immediately hides all cum meshes and resets state (for deterministic tests / teardown).
+        /// Immediately hides all cum meshes and resets both Jet and Pool state.
         /// </summary>
         public void ResetImmediate()
         {
-            _phase = CumPhase.None;
-            _phaseTimeSec = 0f;
+            _jetActive = false;
+            _jetTimeSec = 0f;
+            _poolPhase = CumPhase.None;
+            _poolTimeSec = 0f;
+            _hasPrevPlugProj = false;
+            _smoothedStrokeBias = 0f;
             LastJetAlpha = 0f;
             LastPoolAlpha = 0f;
-            for (int i = 0; i < 3; i++)
+            LastPlugWrapActive = false;
+            _curPoolASpread01 = 0f;
+            _curPoolBSpread01 = 0f;
+            _curPoolAShaderSpread = 0f;
+            _curPoolBShaderSpread = 0f;
+            for (int i = 0; i < 4; i++)
             {
                 _curPoolAShapes[i] = 0f;
                 _curPoolBShapes[i] = 0f;
@@ -352,7 +443,7 @@ namespace VRProject.Playable
 
             if (IsCumSuppressedInCurrentScene())
             {
-                if (_phase != CumPhase.None || JetVisible || PoolVisible)
+                if (IsVisible || JetVisible || PoolVisible)
                     ResetImmediate();
                 return;
             }
@@ -360,49 +451,65 @@ namespace VRProject.Playable
             // Detect body variant / active target change even if event didn't fire (e.g. EditMode tests)
             EnsureBoundToActiveCharacter(forceRebind: false);
 
-            if (_phase == CumPhase.None)
+            if (!_jetActive && _poolPhase == CumPhase.None)
             {
                 if (_jetSkinnedRenderer != null && _jetSkinnedRenderer.enabled) _jetSkinnedRenderer.enabled = false;
                 if (_poolARenderer != null && _poolARenderer.enabled) _poolARenderer.enabled = false;
                 if (_poolBRenderer != null && _poolBRenderer.enabled) _poolBRenderer.enabled = false;
                 LastJetAlpha = 0f;
                 LastPoolAlpha = 0f;
+                LastPlugWrapActive = false;
                 return;
             }
 
             float safeDt = Mathf.Max(0f, dt);
-            _phaseTimeSec += safeDt;
 
-            if (_phase == CumPhase.Exec)
+            // 1. Advance Jet timer independently (2.42s)
+            if (_jetActive)
             {
+                _jetTimeSec += safeDt;
                 float execDur = Mathf.Max(0.1f, ExecDurationSec);
-                if (_phaseTimeSec >= execDur)
+                if (_jetTimeSec >= execDur)
                 {
-                    _phase = CumPhase.Stay;
-                    _phaseTimeSec -= execDur;
-                }
-            }
-            else if (_phase == CumPhase.Stay)
-            {
-                // Clamp at end of Stay curve and HOLD indefinitely until Right Stick Click clears it!
-                float stayDur = Mathf.Max(0.1f, StayDurationSec);
-                if (_phaseTimeSec > stayDur)
-                    _phaseTimeSec = stayDur;
-            }
-            else if (_phase == CumPhase.Clear)
-            {
-                float clearDur = Mathf.Max(0.05f, ClearDurationSec);
-                if (_phaseTimeSec >= clearDur)
-                {
-                    ResetImmediate();
-                    return;
+                    _jetActive = false;
+                    _jetTimeSec = 0f;
                 }
             }
 
-            ApplyCurrentPhaseVisuals();
+            // 2. Advance Pool timer independently (Exec 2.42s -> Stay 20s clamped & held indefinitely -> Clear 0.8s -> None)
+            if (_poolPhase != CumPhase.None)
+            {
+                _poolTimeSec += safeDt;
+                if (_poolPhase == CumPhase.Exec)
+                {
+                    float execDur = Mathf.Max(0.1f, ExecDurationSec);
+                    if (_poolTimeSec >= execDur)
+                    {
+                        _poolPhase = CumPhase.Stay;
+                        _poolTimeSec -= execDur;
+                    }
+                }
+                else if (_poolPhase == CumPhase.Stay)
+                {
+                    float stayDur = Mathf.Max(0.1f, StayDurationSec);
+                    if (_poolTimeSec > stayDur)
+                        _poolTimeSec = stayDur;
+                }
+                else if (_poolPhase == CumPhase.Clear)
+                {
+                    float clearDur = Mathf.Max(0.05f, ClearDurationSec);
+                    if (_poolTimeSec >= clearDur)
+                    {
+                        ResetImmediate();
+                        return;
+                    }
+                }
+            }
+
+            ApplyCurrentPhaseVisuals(safeDt);
         }
 
-        private void ApplyCurrentPhaseVisuals()
+        private void ApplyCurrentPhaseVisuals(float dt)
         {
             if (profile == null)
                 return;
@@ -411,61 +518,263 @@ namespace VRProject.Playable
             if (_jetSkinnedRenderer == null || _poolARenderer == null || _poolBRenderer == null)
                 return;
 
-            if (_phase == CumPhase.None)
-            {
-                _jetSkinnedRenderer.enabled = false;
-                _poolARenderer.enabled = false;
-                _poolBRenderer.enabled = false;
-                LastJetAlpha = 0f;
-                LastPoolAlpha = 0f;
-                return;
-            }
-
-            if (_phase == CumPhase.Exec)
+            // 1. Update GPZ_Jet independently
+            if (_jetActive)
             {
                 UpdateJetTransformToLivePlugTip();
+                var execCurves = profile.execPhase;
+                float jt = Mathf.Clamp(_jetTimeSec, 0f, Mathf.Max(0.01f, execCurves.durationSec));
+                ApplyJetChannel(execCurves.jet, jt, allowVisible: true);
+            }
+            else
+            {
+                _jetSkinnedRenderer.enabled = false;
+                LastJetAlpha = 0f;
+            }
+
+            // 2. Update GPZ_Pool_A & GPZ_Pool_B independently
+            if (_poolPhase == CumPhase.None)
+            {
+                _poolARenderer.enabled = false;
+                _poolBRenderer.enabled = false;
+                LastPoolAlpha = 0f;
+                LastPlugWrapActive = false;
+                return;
+            }
+
+            // Compute live plug capsule wrap & elastic axial stretch parameters once per frame
+            ComputeLivePlugWrapParams(dt, out Vector4 plugBaseVec, out Vector4 plugAxisVec, out Vector4 plugPushVec, out Vector4 plugOutBiasVec);
+
+            if (_poolPhase == CumPhase.Exec)
+            {
                 var curves = profile.execPhase;
-                float t = Mathf.Clamp(_phaseTimeSec, 0f, Mathf.Max(0.01f, curves.durationSec));
-                ApplyJetChannel(curves.jet, t, allowVisible: true);
-                ApplyPoolChannel(_poolARenderer, _poolAMpb, curves.poolA, t, _poolAIdxSeed, _poolAIdxLess, _poolAIdxDrip, _curPoolAShapes, ref _curPoolAColor);
-                ApplyPoolChannel(_poolBRenderer, _poolBMpb, curves.poolB, t, _poolBIdxSeed, _poolBIdxLess, _poolBIdxDrip, _curPoolBShapes, ref _curPoolBColor);
+                float t = Mathf.Clamp(_poolTimeSec, 0f, Mathf.Max(0.01f, curves.durationSec));
+
+                // Smooth organic radial spread synchronized with Jet Pulses 1-2 (Pool A) & Pulses 2-3 (Pool B)!
+                // Ease-out exponents keep geometry expansion & shader radial reveal in harmony (avoiding double-squared tiny mid-area)
+                float spreadA01 = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.20f, 1.35f, t));
+                float spreadB01 = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.95f, 2.35f, t));
+                float alphaRampA = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.18f, 0.45f, t));
+                float alphaRampB = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.92f, 1.25f, t));
+
+                _curPoolASpread01 = spreadA01;
+                _curPoolBSpread01 = spreadB01;
+                _curPoolAShaderSpread = spreadA01 > 0.001f ? Mathf.Lerp(0.08f, 1.38f, Mathf.Pow(spreadA01, 0.65f)) : 0f;
+                _curPoolBShaderSpread = spreadB01 > 0.001f ? Mathf.Lerp(0.08f, 1.38f, Mathf.Pow(spreadB01, 0.65f)) : 0f;
+
+                ApplyPoolChannel(
+                    _poolARenderer, _poolAMpb, curves.poolA, t,
+                    _poolAIdxSeed, _poolAIdxLess, _poolAIdxDrip, _poolAIdxSpreadCollapse,
+                    spreadA01, _curPoolAShaderSpread, alphaRampA,
+                    plugBaseVec, plugAxisVec, plugPushVec, plugOutBiasVec,
+                    _curPoolAShapes, ref _curPoolAColor);
+
+                ApplyPoolChannel(
+                    _poolBRenderer, _poolBMpb, curves.poolB, t,
+                    _poolBIdxSeed, _poolBIdxLess, _poolBIdxDrip, _poolBIdxSpreadCollapse,
+                    spreadB01, _curPoolBShaderSpread, alphaRampB,
+                    plugBaseVec, plugAxisVec, plugPushVec, plugOutBiasVec,
+                    _curPoolBShapes, ref _curPoolBColor);
+
                 LastPoolAlpha = Mathf.Max(_curPoolAColor.a, _curPoolBColor.a);
                 return;
             }
 
-            if (_phase == CumPhase.Stay)
+            if (_poolPhase == CumPhase.Stay)
             {
                 var curves = profile.stayPhase;
-                float t = Mathf.Clamp(_phaseTimeSec, 0f, Mathf.Max(0.01f, curves.durationSec));
-                _jetSkinnedRenderer.enabled = false;
-                LastJetAlpha = 0f;
-                ApplyPoolChannel(_poolARenderer, _poolAMpb, curves.poolA, t, _poolAIdxSeed, _poolAIdxLess, _poolAIdxDrip, _curPoolAShapes, ref _curPoolAColor);
-                ApplyPoolChannel(_poolBRenderer, _poolBMpb, curves.poolB, t, _poolBIdxSeed, _poolBIdxLess, _poolBIdxDrip, _curPoolBShapes, ref _curPoolBColor);
+                float t = Mathf.Clamp(_poolTimeSec, 0f, Mathf.Max(0.01f, curves.durationSec));
+                _curPoolASpread01 = 1f;
+                _curPoolBSpread01 = 1f;
+                _curPoolAShaderSpread = 1.40f;
+                _curPoolBShaderSpread = 1.40f;
+
+                ApplyPoolChannel(
+                    _poolARenderer, _poolAMpb, curves.poolA, t,
+                    _poolAIdxSeed, _poolAIdxLess, _poolAIdxDrip, _poolAIdxSpreadCollapse,
+                    1f, _curPoolAShaderSpread, 1f,
+                    plugBaseVec, plugAxisVec, plugPushVec, plugOutBiasVec,
+                    _curPoolAShapes, ref _curPoolAColor);
+
+                ApplyPoolChannel(
+                    _poolBRenderer, _poolBMpb, curves.poolB, t,
+                    _poolBIdxSeed, _poolBIdxLess, _poolBIdxDrip, _poolBIdxSpreadCollapse,
+                    1f, _curPoolBShaderSpread, 1f,
+                    plugBaseVec, plugAxisVec, plugPushVec, plugOutBiasVec,
+                    _curPoolBShapes, ref _curPoolBColor);
+
                 LastPoolAlpha = Mathf.Max(_curPoolAColor.a, _curPoolBColor.a);
                 return;
             }
 
-            if (_phase == CumPhase.Clear)
+            if (_poolPhase == CumPhase.Clear)
             {
-                _jetSkinnedRenderer.enabled = false;
-                LastJetAlpha = 0f;
                 var curves = profile.clearPhase;
                 float clearDur = Mathf.Max(0.05f, curves.durationSec);
-                float t = Mathf.Clamp(_phaseTimeSec, 0f, clearDur);
+                float t = Mathf.Clamp(_poolTimeSec, 0f, clearDur);
                 float fade01 = 1f - Mathf.SmoothStep(0f, 1f, t / clearDur);
 
-                // Smoothly fade from the exact pose/alpha captured when Right Stick Click was pressed
                 Color cA = _clearStartPoolAColor;
                 cA.a *= fade01;
                 Color cB = _clearStartPoolBColor;
                 cB.a *= fade01;
 
-                ApplyPoolStaticFade(_poolARenderer, _poolAMpb, _poolAIdxSeed, _poolAIdxLess, _poolAIdxDrip, _clearStartPoolAShapes, cA);
-                ApplyPoolStaticFade(_poolBRenderer, _poolBMpb, _poolBIdxSeed, _poolBIdxLess, _poolBIdxDrip, _clearStartPoolBShapes, cB);
+                ApplyPoolStaticFade(
+                    _poolARenderer, _poolAMpb, _poolAIdxSeed, _poolAIdxLess, _poolAIdxDrip, _poolAIdxSpreadCollapse,
+                    _clearStartPoolAShapes, _clearStartSpreadA, cA,
+                    plugBaseVec, plugAxisVec, plugPushVec, plugOutBiasVec);
+
+                ApplyPoolStaticFade(
+                    _poolBRenderer, _poolBMpb, _poolBIdxSeed, _poolBIdxLess, _poolBIdxDrip, _poolBIdxSpreadCollapse,
+                    _clearStartPoolBShapes, _clearStartSpreadB, cB,
+                    plugBaseVec, plugAxisVec, plugPushVec, plugOutBiasVec);
+
                 _curPoolAColor = cA;
                 _curPoolBColor = cB;
                 LastPoolAlpha = Mathf.Max(cA.a, cB.a);
             }
+        }
+
+        private void ComputeLivePlugWrapParams(
+            float dt,
+            out Vector4 plugBaseVec,
+            out Vector4 plugAxisVec,
+            out Vector4 plugPushVec,
+            out Vector4 plugOutBiasVec)
+        {
+            plugBaseVec = Vector4.zero;
+            plugAxisVec = new Vector4(0f, 0f, 1f, 0.017f);
+            plugPushVec = Vector4.zero;
+            plugOutBiasVec = new Vector4(0f, 0f, 1f, 0f);
+            LastPlugWrapActive = false;
+
+            if (!enablePlugWrapStretch || (_cachedGpzBridge == null && _cachedPlugVisual == null))
+                return;
+
+            Vector3 pBase, pAxis;
+            float pLen, pRad;
+            bool hasLiveVisual = _cachedPlugVisual != null
+                && _cachedPlugVisual.IsPlugVisible
+                && Vector3.Distance(_cachedPlugVisual.LastVisualBaseWorld, _cachedPlugVisual.LastVisualTipWorld) > 0.04f;
+
+            if (_cachedGpzBridge != null && _cachedGpzBridge.HasLivePlugPose)
+            {
+                bool isNip = _cachedGpzBridge.activeSocketMode == CleavageSocketMode.NippleLeft ||
+                             _cachedGpzBridge.activeSocketMode == CleavageSocketMode.NippleRight;
+                pRad = Mathf.Max(minVisualPlugRadiusMeters, isNip ? _cachedGpzBridge.nipplePlugRadiusMeters : _cachedGpzBridge.plugRadiusMeters);
+
+                if (hasLiveVisual && _boundToPartner)
+                {
+                    // On Partner (AllFours), pool sits right above the pelvis-locked visual plug base
+                    pBase = _cachedPlugVisual.LastVisualBaseWorld;
+                    Vector3 pTip = _cachedPlugVisual.LastVisualTipWorld;
+                    Vector3 seg = pTip - pBase;
+                    pLen = seg.magnitude + 0.004f;
+                    pAxis = seg.normalized;
+                }
+                else if (hasLiveVisual)
+                {
+                    // On Milltina upper cleavage, align strictly with the exact rendered visual tip + upper shaft axis
+                    pAxis = _cachedGpzBridge.LastPlugAxisWorld;
+                    if (pAxis.sqrMagnitude < 1e-6f) pAxis = Vector3.forward;
+                    else pAxis.Normalize();
+                    pLen = Mathf.Max(0.06f, Vector3.Distance(_cachedGpzBridge.LastPlugBaseWorld, _cachedGpzBridge.LastPlugTipWorld)) + 0.005f;
+                    Vector3 pTip = _cachedPlugVisual.LastVisualTipWorld + pAxis * 0.004f;
+                    pBase = pTip - pAxis * pLen;
+                }
+                else
+                {
+                    pBase = _cachedGpzBridge.LastPlugBaseWorld;
+                    pAxis = _cachedGpzBridge.LastPlugAxisWorld;
+                    pLen = Vector3.Distance(pBase, _cachedGpzBridge.LastPlugTipWorld) + 0.005f;
+                }
+            }
+            else if (hasLiveVisual)
+            {
+                pBase = _cachedPlugVisual.LastVisualBaseWorld;
+                Vector3 pTip = _cachedPlugVisual.LastVisualTipWorld;
+                Vector3 seg = pTip - pBase;
+                pLen = seg.magnitude + 0.004f;
+                pAxis = seg.normalized;
+                pRad = minVisualPlugRadiusMeters;
+            }
+            else if (_cachedGpzBridge != null && _cachedGpzBridge.worldPlugTransform != null && _cachedGpzBridge.worldPlugTransform.gameObject.activeInHierarchy)
+            {
+                Transform pt = _cachedGpzBridge.worldPlugTransform;
+                pBase = pt.position;
+                pAxis = pt.forward.sqrMagnitude > 1e-6f ? pt.forward.normalized : Vector3.forward;
+                pLen = Mathf.Max(0.04f, _cachedGpzBridge.plugLengthMeters) + 0.005f;
+                pRad = Mathf.Max(minVisualPlugRadiusMeters, _cachedGpzBridge.plugRadiusMeters);
+            }
+            else
+            {
+                return;
+            }
+
+            if (pAxis.sqrMagnitude < 1e-6f)
+                pAxis = Vector3.forward;
+            else
+                pAxis.Normalize();
+            pLen = Mathf.Max(0.04f, pLen);
+
+            // Preferred outward direction so liquid wraps OVER the visible front of the plug
+            Vector3 outBias;
+            Vector3 refPosW;
+            if (_boundToPartner)
+            {
+                // Supine partner belly faces world +Y; if plug axis is nearly vertical, blend toward partner spine/head direction so outPerp never flips
+                Vector3 partnerHeadBias = Vector3.forward;
+                if (_boundPoolTargetRoot != null)
+                {
+                    Animator pAnim = _boundPoolTargetRoot.GetComponent<Animator>() ?? _boundPoolTargetRoot.GetComponentInChildren<Animator>(true);
+                    Transform pHips = (pAnim != null && pAnim.isHuman) ? pAnim.GetBoneTransform(HumanBodyBones.Hips) : null;
+                    Transform pSpine = (pAnim != null && pAnim.isHuman) ? pAnim.GetBoneTransform(HumanBodyBones.Spine) : null;
+                    if (pHips != null && pSpine != null && (pSpine.position - pHips.position).sqrMagnitude > 1e-6f)
+                        partnerHeadBias = (pSpine.position - pHips.position).normalized;
+                }
+                outBias = Mathf.Abs(Vector3.Dot(Vector3.up, pAxis)) > 0.85f
+                    ? (Vector3.up * 0.45f + partnerHeadBias * 0.89f).normalized
+                    : Vector3.up;
+                refPosW = _boundPoolTargetRoot != null ? _boundPoolTargetRoot.position : pBase;
+            }
+            else if (_cachedSoftBody != null && _cachedSoftBody.chestBone != null)
+            {
+                outBias = _cachedSoftBody.chestBone.forward.sqrMagnitude > 1e-6f
+                    ? _cachedSoftBody.chestBone.forward.normalized
+                    : Vector3.forward;
+                refPosW = _cachedSoftBody.chestBone.position;
+            }
+            else
+            {
+                outBias = Vector3.forward;
+                refPosW = transform.position;
+            }
+
+            // Compute smooth filtered stroke stretch bias along plug axis
+            float proj = Vector3.Dot((pBase + pAxis * pLen) - refPosW, pAxis);
+            if (_hasPrevPlugProj && dt > 1e-4f)
+            {
+                float vel = (proj - _prevPlugProj) / dt; // meters/sec
+                float targetBias = Mathf.Clamp(vel / 0.35f, -1f, 1f);
+                float alpha = 1f - Mathf.Exp(-dt / 0.08f);
+                _smoothedStrokeBias = Mathf.Lerp(_smoothedStrokeBias, targetBias, alpha);
+            }
+            else if (!_hasPrevPlugProj)
+            {
+                _smoothedStrokeBias = 0f;
+            }
+            _prevPlugProj = proj;
+            _hasPrevPlugProj = true;
+
+            plugBaseVec = new Vector4(pBase.x, pBase.y, pBase.z, pLen);
+            plugAxisVec = new Vector4(pAxis.x, pAxis.y, pAxis.z, pRad);
+            plugPushVec = new Vector4(1f, plugWrapClearanceMeters, plugWrapSkirtMeters, plugAxialStretchMeters);
+            plugOutBiasVec = new Vector4(outBias.x, outBias.y, outBias.z, _smoothedStrokeBias);
+
+            LastPlugWrapActive = true;
+            LastPlugWrapBase = pBase;
+            LastPlugWrapAxis = pAxis;
+            LastPlugWrapRadius = pRad;
         }
 
         private void ApplyJetChannel(GPZCumAnimationProfile.MeshChannelCurves ch, float t, bool allowVisible)
@@ -482,6 +791,8 @@ namespace VRProject.Playable
             if (_jetIdxTipCut >= 0) _jetSkinnedRenderer.SetBlendShapeWeight(_jetIdxTipCut, ch.EvaluateShape2(t));
 
             _jetMpb.SetColor(PropColorId, col);
+            _jetMpb.SetFloat(PropCumSpreadId, 2.0f);
+            _jetMpb.SetVector(PropCumPlugPushId, Vector4.zero);
             _jetSkinnedRenderer.SetPropertyBlock(_jetMpb);
         }
 
@@ -493,20 +804,32 @@ namespace VRProject.Playable
             int idxSeed,
             int idxLess,
             int idxDrip,
+            int idxSpreadCollapse,
+            float spread01,
+            float shaderSpread,
+            float alphaMul,
+            Vector4 plugBaseVec,
+            Vector4 plugAxisVec,
+            Vector4 plugPushVec,
+            Vector4 plugOutBiasVec,
             float[] outShapes,
             ref Color outColor)
         {
             Color col = ch.EvaluateColor(t);
-            bool vis = ch.EvaluateEnabled(t) && col.a > 0.002f;
+            col.a *= Mathf.Clamp01(alphaMul);
+            bool vis = spread01 > 0.002f && col.a > 0.002f;
             smr.enabled = vis;
             outColor = col;
 
             float s0 = ch.EvaluateShape0(t);
             float s1 = ch.EvaluateShape1(t);
             float s2 = ch.EvaluateShape2(t);
+            float geomExpand = spread01 > 0.001f ? Mathf.Pow(Mathf.Clamp01(spread01), 0.55f) : 0f;
+            float s3 = (1f - geomExpand) * 100f;
             outShapes[0] = s0;
             outShapes[1] = s1;
             outShapes[2] = s2;
+            outShapes[3] = s3;
 
             if (!vis)
                 return;
@@ -514,8 +837,14 @@ namespace VRProject.Playable
             if (idxSeed >= 0) smr.SetBlendShapeWeight(idxSeed, s0);
             if (idxLess >= 0) smr.SetBlendShapeWeight(idxLess, s1);
             if (idxDrip >= 0) smr.SetBlendShapeWeight(idxDrip, s2);
+            if (idxSpreadCollapse >= 0) smr.SetBlendShapeWeight(idxSpreadCollapse, s3);
 
             mpb.SetColor(PropColorId, col);
+            mpb.SetFloat(PropCumSpreadId, shaderSpread);
+            mpb.SetVector(PropCumPlugBaseId, plugBaseVec);
+            mpb.SetVector(PropCumPlugAxisId, plugAxisVec);
+            mpb.SetVector(PropCumPlugPushId, plugPushVec);
+            mpb.SetVector(PropCumPlugOutBiasId, plugOutBiasVec);
             smr.SetPropertyBlock(mpb);
         }
 
@@ -525,10 +854,16 @@ namespace VRProject.Playable
             int idxSeed,
             int idxLess,
             int idxDrip,
+            int idxSpreadCollapse,
             float[] shapes,
-            Color col)
+            float shaderSpread,
+            Color col,
+            Vector4 plugBaseVec,
+            Vector4 plugAxisVec,
+            Vector4 plugPushVec,
+            Vector4 plugOutBiasVec)
         {
-            bool vis = col.a > 0.002f;
+            bool vis = col.a > 0.002f && shaderSpread > 0.002f;
             smr.enabled = vis;
             if (!vis)
                 return;
@@ -536,8 +871,14 @@ namespace VRProject.Playable
             if (idxSeed >= 0) smr.SetBlendShapeWeight(idxSeed, shapes[0]);
             if (idxLess >= 0) smr.SetBlendShapeWeight(idxLess, shapes[1]);
             if (idxDrip >= 0) smr.SetBlendShapeWeight(idxDrip, shapes[2]);
+            if (idxSpreadCollapse >= 0) smr.SetBlendShapeWeight(idxSpreadCollapse, shapes[3]);
 
             mpb.SetColor(PropColorId, col);
+            mpb.SetFloat(PropCumSpreadId, shaderSpread);
+            mpb.SetVector(PropCumPlugBaseId, plugBaseVec);
+            mpb.SetVector(PropCumPlugAxisId, plugAxisVec);
+            mpb.SetVector(PropCumPlugPushId, plugPushVec);
+            mpb.SetVector(PropCumPlugOutBiasId, plugOutBiasVec);
             smr.SetPropertyBlock(mpb);
         }
 
@@ -546,7 +887,6 @@ namespace VRProject.Playable
             if (_jetPivotTransform == null)
                 return;
 
-            // Compute Milltina's live chest orientation & breast midpoint so GPZ_Jet NEVER shoots inward into her ribcage!
             Vector3 chestFwd = Vector3.forward;
             Vector3 chestUp = Vector3.up;
             Vector3 breastMidW = transform.position + Vector3.up * 0.85f;
@@ -601,7 +941,6 @@ namespace VRProject.Playable
                 float inwardDot = Vector3.Dot(axisW, chestFwd);
                 if (inwardDot < -0.20f)
                 {
-                    // Vertical / nipple insertion points into chest: emit outward & upward from front cleavage entrance so jet is clearly visible!
                     axisW = (chestFwd * 0.65f + chestUp * 0.76f).normalized;
                     float frontProj = Vector3.Dot(tipW - breastMidW, chestFwd);
                     if (frontProj < 0.08f)
@@ -609,12 +948,10 @@ namespace VRProject.Playable
                 }
                 else
                 {
-                    // Normal cleavage insertion (Lap, Kneel Normal, AllFours, Supine): keep plug-tip origin & gently bias slightly outward so jet clears skin cleanly
                     axisW = (axisW * 0.85f + chestFwd * 0.22f).normalized;
                 }
             }
 
-            // Choose a gravity-consistent up vector so GPZ_Jet's downward Droop always points naturally
             Vector3 upRef = Vector3.up;
             if (Mathf.Abs(Vector3.Dot(axisW, upRef)) > 0.96f)
             {
@@ -639,6 +976,14 @@ namespace VRProject.Playable
             Transform activeCharRoot = ResolveActiveCharacterRoot(out GPZOpenXRContactBridge gpz, out SoftBodyBreastController sb);
             _cachedGpzBridge = gpz;
             _cachedSoftBody = sb;
+            if (_cachedPlugVisual == null || !_cachedPlugVisual.gameObject.activeInHierarchy)
+            {
+                _cachedPlugVisual = activeCharRoot != null
+                    ? (activeCharRoot.GetComponent<RuntimePlugVisualController>() ?? activeCharRoot.GetComponentInChildren<RuntimePlugVisualController>(true))
+                    : null;
+                if (_cachedPlugVisual == null)
+                    _cachedPlugVisual = FindFirstObjectByType<RuntimePlugVisualController>(FindObjectsInactive.Exclude);
+            }
 
             int sceneIdx = ResolveCurrentSceneIndex();
             bool wantPartner = sceneIdx == SceneIndexAllFours && profile != null && profile.HasPartnerSubNavelPool;
@@ -671,7 +1016,6 @@ namespace VRProject.Playable
             if (variantSet == null)
                 return;
 
-            // Build bone lookup dictionary prioritizing the live SkinnedMeshRenderer bones!
             var boneMap = new Dictionary<string, Transform>(128, StringComparer.Ordinal);
             if (usePartner)
             {
@@ -717,8 +1061,10 @@ namespace VRProject.Playable
                     boneMap[t.name] = t;
             }
 
-            BindPoolRenderer(_poolARenderer, variantSet.poolAMesh, variantSet.poolABoneNames, variantSet.poolARootBoneName, boneMap, targetRoot, out _poolAIdxSeed, out _poolAIdxLess, out _poolAIdxDrip);
-            BindPoolRenderer(_poolBRenderer, variantSet.poolBMesh, variantSet.poolBBoneNames, variantSet.poolBRootBoneName, boneMap, targetRoot, out _poolBIdxSeed, out _poolBIdxLess, out _poolBIdxDrip);
+            BindPoolRenderer(_poolARenderer, variantSet.poolAMesh, variantSet.poolABoneNames, variantSet.poolARootBoneName, boneMap, targetRoot,
+                out _poolAIdxSeed, out _poolAIdxLess, out _poolAIdxDrip, out _poolAIdxSpreadCollapse);
+            BindPoolRenderer(_poolBRenderer, variantSet.poolBMesh, variantSet.poolBBoneNames, variantSet.poolBRootBoneName, boneMap, targetRoot,
+                out _poolBIdxSeed, out _poolBIdxLess, out _poolBIdxDrip, out _poolBIdxSpreadCollapse);
 
             _boundCharacterRoot = activeCharRoot;
             _boundPoolTargetRoot = targetRoot;
@@ -741,7 +1087,6 @@ namespace VRProject.Playable
 
         private Transform ResolveActivePartnerRoot(Transform activeCharRoot)
         {
-            // 1. Live partner spawned by AllFoursUpperBodyPostureController (Scene 3)
             if (activeCharRoot != null)
             {
                 var af = activeCharRoot.GetComponent<AllFoursUpperBodyPostureController>()
@@ -756,7 +1101,6 @@ namespace VRProject.Playable
                     return af.ActivePartnerInstance.transform;
             }
 
-            // 2. Fallback: any active SuperheroMale / Partner Humanoid Animator in scene
             foreach (var anim in FindObjectsByType<Animator>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
             {
                 if (anim == null || !anim.isHuman) continue;
@@ -780,11 +1124,13 @@ namespace VRProject.Playable
             Transform fallbackRoot,
             out int idxSeed,
             out int idxLess,
-            out int idxDrip)
+            out int idxDrip,
+            out int idxSpreadCollapse)
         {
             idxSeed = -1;
             idxLess = -1;
             idxDrip = -1;
+            idxSpreadCollapse = -1;
             if (smr == null || mesh == null)
                 return;
 
@@ -816,6 +1162,7 @@ namespace VRProject.Playable
             idxSeed = mesh.GetBlendShapeIndex("Seed");
             idxLess = mesh.GetBlendShapeIndex("Less");
             idxDrip = mesh.GetBlendShapeIndex("Drip");
+            idxSpreadCollapse = mesh.GetBlendShapeIndex("SpreadCollapse");
         }
 
         private void EnsureRuntimeObjects()
@@ -834,7 +1181,6 @@ namespace VRProject.Playable
             _runtimeRoot.transform.localRotation = Quaternion.identity;
             _runtimeRoot.transform.localScale = Vector3.one;
 
-            // 1. GPZ_Jet (SkinnedMeshRenderer with single root pivot bone for BlendShapes + plug-tip tracking)
             var jetPivotGo = new GameObject("GPZ_JetPivot");
             jetPivotGo.transform.SetParent(_runtimeRoot.transform, false);
             _jetPivotTransform = jetPivotGo.transform;
@@ -862,7 +1208,6 @@ namespace VRProject.Playable
             }
             _jetSkinnedRenderer.enabled = false;
 
-            // 2. GPZ_Pool_A & GPZ_Pool_B
             var poolAGo = new GameObject("GPZ_Pool_A");
             poolAGo.transform.SetParent(_runtimeRoot.transform, false);
             _poolARenderer = poolAGo.AddComponent<SkinnedMeshRenderer>();

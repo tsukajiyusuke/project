@@ -5610,6 +5610,11 @@ MonoBehaviour:
   appearanceController: {fileID: 174273449}
   jetScaleMultiplier: 1
   jetTipForwardOffsetMeters: -0.005
+  enablePlugWrapStretch: 1
+  plugWrapClearanceMeters: 0.0045
+  plugWrapSkirtMeters: 0.038
+  plugAxialStretchMeters: 0.024
+  minVisualPlugRadiusMeters: 0.021
 --- !u!1 &411264272
 GameObject:
   m_ObjectHideFlags: 0

@@ -165,9 +165,9 @@ namespace VRGame.Editor.PipelineTools
 
         private static Material BuildOrUpdateCumMilkMaterial()
         {
-            Shader sh = Shader.Find("Hidden/lilToonTransparent") ?? Shader.Find("lilToon");
+            Shader sh = Shader.Find("VRGame/URP/CumMilk");
             if (sh == null || sh.name.Contains("Error"))
-                throw new InvalidOperationException("lilToonTransparent shader not found for GPZ_Milk.mat.");
+                throw new InvalidOperationException("VRGame/URP/CumMilk shader not found for GPZ_Milk.mat.");
 
             Texture2D matCap = AssetDatabase.LoadAssetAtPath<Texture2D>(CumMilkMatCapPath);
             if (matCap == null)
@@ -184,64 +184,22 @@ namespace VRGame.Editor.PipelineTools
                 mat.shader = sh;
             }
 
-            // Faithful GPZ_Milk.mat properties for URP Hidden/lilToonTransparent
-            mat.SetColor("_Color", new Color(0.9622641f, 0.9420682f, 0.9350303f, 0.9019608f));
-            mat.SetFloat("_TransparentMode", 0f);
-            mat.SetFloat("_Cull", 0f);
-            mat.SetFloat("_ZWrite", 1f);
-            mat.SetFloat("_SrcBlend", 1f);
-            mat.SetFloat("_DstBlend", 10f);
-            mat.SetFloat("_SrcBlendAlpha", 1f);
-            mat.SetFloat("_DstBlendAlpha", 10f);
-            mat.SetFloat("_SrcBlendFA", 1f);
-            mat.SetFloat("_DstBlendFA", 1f);
-            mat.SetFloat("_AlphaBoostFA", 10f);
-            mat.SetFloat("_Smoothness", 1.0f);
-
-            // Glossy MatCap highlight
-            mat.SetFloat("_UseMatCap", 1f);
+            // Native URP VRGame/URP/CumMilk properties (OpenXR stereo safe, organic radial spread + live plug wrap)
+            mat.SetColor("_Color", new Color(0.97f, 0.96f, 0.95f, 0.90f));
+            mat.SetColor("_ShadowColor", new Color(0.86f, 0.80f, 0.84f, 1f));
             mat.SetTexture("_MatCapTex", matCap);
-            mat.SetColor("_MatCapColor", new Color(0.9245283f, 0.7084629f, 0.63234246f, 1f));
-            mat.SetFloat("_MatCapBlend", 1f);
-            mat.SetFloat("_MatCapBlendMode", 1f);
-            mat.SetFloat("_MatCapApplyTransparency", 1f);
-            mat.SetFloat("_MatCapEnableLighting", 1f);
-            mat.SetFloat("_MatCapNormalStrength", 1f);
-            mat.SetFloat("_MatCapPerspective", 1f);
-            mat.SetFloat("_MatCapVRParallaxStrength", 1f);
-            mat.SetFloat("_MatCapZRotCancel", 1f);
-            mat.SetFloat("_UseMatCap2nd", 0f);
-
-            // Rim & RimShade (wet translucent edge gloss)
-            mat.SetFloat("_UseRim", 1f);
+            mat.SetColor("_MatCapColor", new Color(0.98f, 0.92f, 0.90f, 1f));
+            mat.SetFloat("_MatCapStrength", 0.72f);
             mat.SetColor("_RimColor", Color.white);
-            mat.SetFloat("_RimBorder", 0.367f);
-            mat.SetFloat("_RimBlur", 0.075f);
-            mat.SetFloat("_RimFresnelPower", 5.5f);
-            mat.SetFloat("_RimApplyTransparency", 1f);
-            mat.SetFloat("_RimEnableLighting", 1f);
-            mat.SetFloat("_RimBackfaceMask", 1f);
-            mat.SetFloat("_RimShadowMask", 1f);
-            mat.SetFloat("_UseRimShade", 1f);
-            mat.SetColor("_RimShadeColor", new Color(0.75686276f, 0.69803923f, 0.72874284f, 1f));
-            mat.SetFloat("_RimShadeBorder", 0.619f);
-            mat.SetFloat("_RimShadeBlur", 0.434f);
-
-            // Soft milky shading
-            mat.SetFloat("_ShadowStrength", 1f);
-            mat.SetColor("_ShadowColor", new Color(1f, 0.9717621f, 0.96415085f, 1f));
-            mat.SetFloat("_ShadowBorder", 1f);
-            mat.SetFloat("_ShadowBlur", 1f);
-            mat.SetFloat("_ShadowBorderRange", 0.27f);
-            mat.SetColor("_Shadow2ndColor", new Color(0.9169811f, 0.84258455f, 0.89259034f, 0.711f));
-            mat.SetFloat("_Shadow2ndBorder", 0.651f);
-            mat.SetFloat("_Shadow2ndBlur", 0.274f);
-            mat.SetColor("_Shadow3rdColor", new Color(0.7584905f, 0.6969524f, 0.7462857f, 1f));
-            mat.SetFloat("_Shadow3rdBorder", 0.262f);
-            mat.SetFloat("_Shadow3rdBlur", 0.103f);
-            mat.SetFloat("_ShadowReceive", 0f);
-            mat.SetFloat("_Shadow2ndReceive", 0f);
-            mat.SetFloat("_Shadow3rdReceive", 0f);
+            mat.SetFloat("_RimPower", 4.5f);
+            mat.SetFloat("_RimStrength", 0.55f);
+            mat.SetColor("_RimShadeColor", new Color(0.76f, 0.70f, 0.73f, 1f));
+            mat.SetFloat("_RimShadeStrength", 0.25f);
+            mat.SetFloat("_SpecStrength", 0.65f);
+            mat.SetFloat("_SpecPower", 72f);
+            mat.SetFloat("_CumSpread", 1.5f);
+            mat.SetFloat("_CumSpreadSoftness", 0.22f);
+            mat.SetVector("_CumPlugPush", Vector4.zero);
 
             mat.renderQueue = 3005;
             EditorUtility.SetDirty(mat);
@@ -353,6 +311,8 @@ namespace VRGame.Editor.PipelineTools
                     outMesh.tangents = dstTangents;
                 }
                 outMesh.uv = srcMesh.uv;
+                // Populate uv2 = (0,0) so VRGame/URP/CumMilk renders 100% of GPZ_Jet cleanly
+                outMesh.uv2 = new Vector2[vCount];
                 outMesh.subMeshCount = srcMesh.subMeshCount;
                 for (int sm = 0; sm < srcMesh.subMeshCount; sm++)
                     outMesh.SetTriangles(srcMesh.GetTriangles(sm), sm);
@@ -609,6 +569,22 @@ namespace VRGame.Editor.PipelineTools
                 // Anatomically below the partner's navel (lower abdomen strictly above thigh crease so leg spread never stretches pool!)
                 float subNavelY = Mathf.Lerp(hipsW.y, spineW.y, 0.50f);
 
+                // Detect partner's TRUE native anatomical forward via LeftFoot -> LeftToes (matches SupinePartnerPlacementTool.cs L434-440!
+                // Superhero_Male_HeadlessNoShorts_v02 faces -Z in its native upright prefab, NOT +Z!)
+                Vector3 natFwd = Vector3.forward;
+                Transform pFootL = (pAnim != null && pAnim.isHuman) ? pAnim.GetBoneTransform(HumanBodyBones.LeftFoot) : null;
+                Transform pToesL = (pAnim != null && pAnim.isHuman) ? pAnim.GetBoneTransform(HumanBodyBones.LeftToes) : null;
+                if (pFootL != null && pToesL != null)
+                {
+                    Vector3 ft = pToesL.position - pFootL.position;
+                    ft.y = 0f;
+                    if (ft.sqrMagnitude > 1e-6f)
+                        natFwd = ft.normalized;
+                }
+                Vector3 natRight = Vector3.Cross(Vector3.up, natFwd);
+                if (natRight.sqrMagnitude > 1e-6f) natRight.Normalize();
+                else natRight = Vector3.right;
+
                 Mesh bakedPartner = new Mesh();
                 Vector3[] partnerWorldVerts;
                 Vector3[] partnerWorldNormals;
@@ -627,7 +603,7 @@ namespace VRGame.Editor.PipelineTools
                         partnerWorldVerts[i] = pL2w.MultiplyPoint3x4(pv[i]);
                         partnerWorldNormals[i] = (pn != null && pn.Length == pv.Length)
                             ? pL2w.MultiplyVector(pn[i]).normalized
-                            : Vector3.forward;
+                            : natFwd;
                     }
                 }
                 finally
@@ -635,7 +611,7 @@ namespace VRGame.Editor.PipelineTools
                     UnityEngine.Object.DestroyImmediate(bakedPartner);
                 }
 
-                // Restrict candidate vertices strictly to torso/abdomen (pelvis/spine only; exclude thigh/leg/arm bones!)
+                // Restrict candidate vertices strictly to FRONT torso/abdomen (pelvis/spine only; exclude back & thigh/leg/arm bones!)
                 var legOrLimbBoneIdx = new HashSet<int>();
                 for (int bi = 0; bi < partnerBones.Length; bi++)
                 {
@@ -652,11 +628,15 @@ namespace VRGame.Editor.PipelineTools
                 }
 
                 var bellyIndices = new List<int>(2048);
-                Bounds bellyBounds = new Bounds(new Vector3(hipsW.x, subNavelY + 0.02f, hipsW.z + 0.10f), new Vector3(0.28f, 0.24f, 0.26f));
+                Bounds bellyBounds = new Bounds(
+                    new Vector3(hipsW.x, subNavelY + 0.02f, hipsW.z) + natFwd * 0.10f,
+                    new Vector3(0.28f, 0.24f, 0.26f));
                 for (int i = 0; i < partnerWorldVerts.Length; i++)
                 {
                     Vector3 v = partnerWorldVerts[i];
-                    if (v.y < hipsW.y + 0.005f || v.z < hipsW.z + 0.02f || !bellyBounds.Contains(v))
+                    float fwdDot = Vector3.Dot(v - hipsW, natFwd);
+                    float nrmDot = Vector3.Dot(partnerWorldNormals[i], natFwd);
+                    if (v.y < hipsW.y + 0.01f || fwdDot < 0.02f || nrmDot < 0.20f || !bellyBounds.Contains(v))
                         continue;
                     BoneWeight bw = partnerBoneWeights[i];
                     float limbW =
@@ -668,16 +648,17 @@ namespace VRGame.Editor.PipelineTools
                         bellyIndices.Add(i);
                 }
                 if (bellyIndices.Count < 30)
-                {
-                    for (int i = 0; i < partnerWorldVerts.Length; i++)
-                        bellyIndices.Add(i);
-                }
+                    throw new InvalidOperationException($"Partner front sub-navel abdomen vertices too few ({bellyIndices.Count}) along natFwd={natFwd}.");
 
-                Vector3 subNavelAimW = new Vector3(hipsW.x, subNavelY, hipsW.z + 0.20f);
+                Vector3 subNavelAimW = new Vector3(hipsW.x, subNavelY, hipsW.z) + natFwd * 0.25f;
                 int bellyCenterIdx = FindNearestVertexIndex(subNavelAimW, partnerWorldVerts, bellyIndices);
                 Vector3 targetBellyW = partnerWorldVerts[bellyCenterIdx];
+                float frontDot = Vector3.Dot(targetBellyW - hipsW, natFwd);
+                if (frontDot < 0.05f)
+                    throw new InvalidOperationException($"Partner targetBellyW={targetBellyW} is not on front abdomen (frontDot={frontDot:F3} along natFwd={natFwd}).");
 
-                milkInst.transform.SetPositionAndRotation(Vector3.zero, partnerInst.transform.rotation);
+                // Orient GPZ_Milk (+Z front) to face outward along partner's true front natFwd (becomes world +Y when supine!)
+                milkInst.transform.SetPositionAndRotation(Vector3.zero, Quaternion.LookRotation(natFwd, Vector3.up));
                 milkInst.transform.localScale = Vector3.one * 0.95f;
 
                 SkinnedMeshRenderer poolASmr = FindNamedChildSmr(milkInst, "GPZ_Pool_A");
@@ -686,7 +667,8 @@ namespace VRGame.Editor.PipelineTools
                     throw new InvalidOperationException("GPZ_Pool_A or GPZ_Pool_B missing inside GPZ_Milk.fbx.");
 
                 Vector3 poolCenterW = ComputeCombinedBoundsCenter(poolASmr, poolBSmr);
-                Vector3 shift = new Vector3(hipsW.x - poolCenterW.x, targetBellyW.y - poolCenterW.y, targetBellyW.z - poolCenterW.z);
+                Vector3 targetMidW = targetBellyW - natRight * Vector3.Dot(targetBellyW - hipsW, natRight);
+                Vector3 shift = targetMidW - poolCenterW;
                 milkInst.transform.position += shift;
 
                 string pathA = $"{CumGeneratedFolder}/GPZ_PoolA_PartnerSubNavel.asset";
@@ -699,7 +681,7 @@ namespace VRGame.Editor.PipelineTools
                     poolBSmr, partnerInst.transform, partnerWorldVerts, partnerWorldNormals, partnerBoneWeights, partnerBones,
                     bellyIndices, "GPZ_PoolB_PartnerSubNavel", pathB, out string[] bonesB, out float minClearB, out float maxClearB);
 
-                Debug.Log($"CUM_EFFECT_PARTNER_POOL: hips={hipsW} spine={spineW} subNavelY={subNavelY:F3} targetBelly={targetBellyW} PoolA(verts={meshA.vertexCount},bones={string.Join(",", bonesA)},clr={minClearA * 1000f:F1}..{maxClearA * 1000f:F1}mm) PoolB(verts={meshB.vertexCount},bones={string.Join(",", bonesB)})");
+                Debug.Log($"CUM_EFFECT_PARTNER_POOL: natFwd={natFwd} frontDot={frontDot:F3}m hips={hipsW} spine={spineW} subNavelY={subNavelY:F3} targetBelly={targetBellyW} bellyVerts={bellyIndices.Count} PoolA(verts={meshA.vertexCount},bones={string.Join(",", bonesA)},clr={minClearA * 1000f:F1}..{maxClearA * 1000f:F1}mm) PoolB(verts={meshB.vertexCount},bones={string.Join(",", bonesB)})");
 
                 return new GPZCumAnimationProfile.VariantPoolSet
                 {
@@ -780,6 +762,7 @@ namespace VRGame.Editor.PipelineTools
 
             Matrix4x4 worldToChar = charRoot.worldToLocalMatrix;
             Vector3[] dstVerts = new Vector3[vCount];
+            Vector3[] conformedWorldVerts = new Vector3[vCount];
             Vector3[] dstNormals = new Vector3[vCount];
             BoneWeight[] dstWeights = new BoneWeight[vCount];
 
@@ -821,6 +804,7 @@ namespace VRGame.Editor.PipelineTools
                 float rel01 = Mathf.Clamp01((signedH - minRawH) / rawSpan);
                 float targetH = Mathf.Lerp(MinProudMeters, MaxProudMeters, rel01);
                 Vector3 conformedW = bPos + tangentDelta * 0.85f + bNrm * targetH;
+                conformedWorldVerts[i] = conformedW;
 
                 minClearanceM = Mathf.Min(minClearanceM, targetH);
                 maxClearanceM = Mathf.Max(maxClearanceM, targetH);
@@ -869,8 +853,93 @@ namespace VRGame.Editor.PipelineTools
             }
             outMesh.uv = srcMesh.uv;
             outMesh.subMeshCount = srcMesh.subMeshCount;
+            int[] ufParent = new int[vCount];
+            for (int i = 0; i < vCount; i++) ufParent[i] = i;
+            int UfFind(int x)
+            {
+                while (ufParent[x] != x)
+                {
+                    ufParent[x] = ufParent[ufParent[x]];
+                    x = ufParent[x];
+                }
+                return x;
+            }
+            void UfUnion(int a, int b)
+            {
+                int ra = UfFind(a);
+                int rb = UfFind(b);
+                if (ra != rb) ufParent[rb] = ra;
+            }
+
             for (int sm = 0; sm < srcMesh.subMeshCount; sm++)
-                outMesh.SetTriangles(srcMesh.GetTriangles(sm), sm);
+            {
+                int[] tris = srcMesh.GetTriangles(sm);
+                outMesh.SetTriangles(tris, sm);
+                for (int t = 0; t + 2 < tris.Length; t += 3)
+                {
+                    UfUnion(tris[t], tris[t + 1]);
+                    UfUnion(tris[t + 1], tris[t + 2]);
+                }
+            }
+
+            // Compute per-droplet-island radial spread UV2 + skin-hugging SpreadCollapse BlendShape
+            var clusterSumW = new Dictionary<int, Vector3>(32);
+            var clusterCount = new Dictionary<int, int>(32);
+            var clusterOrder = new Dictionary<int, int>(32);
+            int[] vertClusterRoot = new int[vCount];
+            for (int i = 0; i < vCount; i++)
+            {
+                int r = UfFind(i);
+                vertClusterRoot[i] = r;
+                if (!clusterCount.TryGetValue(r, out int cnt))
+                {
+                    clusterOrder[r] = clusterCount.Count;
+                    clusterSumW[r] = conformedWorldVerts[i];
+                    clusterCount[r] = 1;
+                }
+                else
+                {
+                    clusterSumW[r] += conformedWorldVerts[i];
+                    clusterCount[r] = cnt + 1;
+                }
+            }
+
+            var clusterCoreW = new Dictionary<int, Vector3>(clusterCount.Count);
+            var clusterCoreChar = new Dictionary<int, Vector3>(clusterCount.Count);
+            var clusterMaxR = new Dictionary<int, float>(clusterCount.Count);
+            foreach (var kv in clusterCount)
+            {
+                int r = kv.Key;
+                Vector3 meanW = clusterSumW[r] / Mathf.Max(1, kv.Value);
+                int cBodyIdx = FindNearestVertexIndex(meanW, bodyWorldVerts, bodyRegionIndices);
+                Vector3 cNrm = bodyWorldNormals[cBodyIdx];
+                if (cNrm.sqrMagnitude < 1e-6f) cNrm = Vector3.forward;
+                Vector3 coreW = bodyWorldVerts[cBodyIdx] + cNrm * MinProudMeters;
+                clusterCoreW[r] = coreW;
+                clusterCoreChar[r] = worldToChar.MultiplyPoint3x4(coreW);
+                clusterMaxR[r] = 0.008f;
+            }
+            for (int i = 0; i < vCount; i++)
+            {
+                int r = vertClusterRoot[i];
+                float d = Vector3.Distance(conformedWorldVerts[i], clusterCoreW[r]);
+                if (d > clusterMaxR[r]) clusterMaxR[r] = d;
+            }
+
+            Vector2[] uv2 = new Vector2[vCount];
+            Vector3[] dvSpreadCollapse = new Vector3[vCount];
+            Vector3[] zeroNormals = new Vector3[vCount];
+            Vector3[] zeroTangents = new Vector3[vCount];
+            for (int i = 0; i < vCount; i++)
+            {
+                int r = vertClusterRoot[i];
+                float d = Vector3.Distance(conformedWorldVerts[i], clusterCoreW[r]);
+                float rNorm = Mathf.Clamp01(d / Mathf.Max(0.008f, clusterMaxR[r]));
+                float seed01 = (clusterOrder[r] * 0.371f) % 1.0f;
+                uv2[i] = new Vector2(rNorm, seed01);
+                dvSpreadCollapse[i] = (clusterCoreChar[r] - dstVerts[i]) * 0.90f;
+            }
+            outMesh.uv2 = uv2;
 
             // Preserve all pool BlendShapes (Seed, Less, Drip) transformed into character root space
             Matrix4x4 bsToChar = worldToChar * poolL2w;
@@ -894,6 +963,7 @@ namespace VRGame.Editor.PipelineTools
                     outMesh.AddBlendShapeFrame(bsName, fw, sv, sn, st);
                 }
             }
+            outMesh.AddBlendShapeFrame("SpreadCollapse", 100f, dvSpreadCollapse, zeroNormals, zeroTangents);
 
             outMesh.boneWeights = dstWeights;
             outMesh.bindposes = bindposes;
@@ -990,19 +1060,42 @@ namespace VRGame.Editor.PipelineTools
         {
             const float dt = 1f / 60f;
 
-            // Test 1: Asset & Material completeness gate
+            // Test 1: Asset & Material completeness gate (VRGame/URP/CumMilk + SpreadCollapse + uv2 on all pools & jet)
             bool hasMatCap = profile != null && profile.milkMaterial != null && profile.milkMaterial.GetTexture("_MatCapTex") != null;
+            bool shaderOk = profile != null && profile.milkMaterial != null && profile.milkMaterial.shader != null
+                && string.Equals(profile.milkMaterial.shader.name, "VRGame/URP/CumMilk", StringComparison.Ordinal);
+            bool spreadDataOk = profile != null && profile.jetMesh != null && profile.jetMesh.uv2 != null && profile.jetMesh.uv2.Length == profile.jetMesh.vertexCount;
+            if (spreadDataOk && profile.variantPools != null)
+            {
+                foreach (var vp in profile.variantPools)
+                {
+                    if (vp == null || vp.poolAMesh == null || vp.poolBMesh == null
+                        || vp.poolAMesh.GetBlendShapeIndex("SpreadCollapse") < 0
+                        || vp.poolBMesh.GetBlendShapeIndex("SpreadCollapse") < 0
+                        || vp.poolAMesh.uv2 == null || vp.poolAMesh.uv2.Length != vp.poolAMesh.vertexCount
+                        || vp.poolBMesh.uv2 == null || vp.poolBMesh.uv2.Length != vp.poolBMesh.vertexCount)
+                        spreadDataOk = false;
+                }
+            }
+            if (spreadDataOk && profile.HasPartnerSubNavelPool)
+            {
+                var pp = profile.partnerSubNavelPool;
+                if (pp.poolAMesh.GetBlendShapeIndex("SpreadCollapse") < 0
+                    || pp.poolBMesh.GetBlendShapeIndex("SpreadCollapse") < 0
+                    || pp.poolAMesh.uv2 == null || pp.poolAMesh.uv2.Length != pp.poolAMesh.vertexCount
+                    || pp.poolBMesh.uv2 == null || pp.poolBMesh.uv2.Length != pp.poolBMesh.vertexCount)
+                    spreadDataOk = false;
+            }
             bool matOk = profile != null
                 && profile.IsComplete
                 && profile.HasPartnerSubNavelPool
-                && profile.milkMaterial != null
-                && profile.milkMaterial.shader != null
-                && !profile.milkMaterial.shader.name.Contains("Error")
-                && hasMatCap;
+                && shaderOk
+                && hasMatCap
+                && spreadDataOk;
             bool durOk = Mathf.Abs(cumCtrl.ExecDurationSec - 2.42f) < 0.05f
                 && Mathf.Abs(cumCtrl.StayDurationSec - 20.0f) < 0.1f
                 && Mathf.Abs(cumCtrl.ClearDurationSec - 0.8f) < 0.05f;
-            Debug.Log($"CUM_EFFECT_TEST: Test1_AssetGate={(matOk && durOk ? "PASS" : "FAIL")} isComp={(profile?.IsComplete ?? false)} partnerPool={(profile?.HasPartnerSubNavelPool ?? false)} ctrlHas={cumCtrl.HasCompleteAssets} jet={(profile?.jetMesh != null)} matCap={hasMatCap} shader={(profile?.milkMaterial?.shader?.name ?? "NULL")} exec={cumCtrl.ExecDurationSec:F2}s stay={cumCtrl.StayDurationSec:F2}s clear={cumCtrl.ClearDurationSec:F2}s variants={(profile?.variantPools?.Length ?? 0)}");
+            Debug.Log($"CUM_EFFECT_TEST: Test1_AssetGate={(matOk && durOk ? "PASS" : "FAIL")} isComp={(profile?.IsComplete ?? false)} partnerPool={(profile?.HasPartnerSubNavelPool ?? false)} spreadData={spreadDataOk} ctrlHas={cumCtrl.HasCompleteAssets} jet={(profile?.jetMesh != null)} matCap={hasMatCap} shader={(profile?.milkMaterial?.shader?.name ?? "NULL")} exec={cumCtrl.ExecDurationSec:F2}s stay={cumCtrl.StayDurationSec:F2}s clear={cumCtrl.ClearDurationSec:F2}s variants={(profile?.variantPools?.Length ?? 0)}");
 
             // Ensure Scene 2 (Lap) is active for Tests 2..6
             menuCtrl.SelectScene(PlayableCumEffectController.SceneIndexLap);
@@ -1033,19 +1126,26 @@ namespace VRGame.Editor.PipelineTools
             }
             bool singleEnteredExec = cumCtrl.Phase == PlayableCumEffectController.CumPhase.Exec && cumCtrl.TriggerCount == 1;
 
-            // Step through 2.42s Exec and measure peak jet alpha & plug-tip alignment
+            // Step through 2.42s Exec and measure peak jet alpha, progressive organic spread & plug-tip alignment
             float maxJetAlphaSingle = 0f;
             float maxPoolAlphaExec = 0f;
             float jetToPlugErrMm = 0f;
             bool measuredJetAlign = false;
+            float spreadA_Mid = -1f;
+            float collapseA_Mid = -1f;
             for (int f = 0; f < 150; f++)
             {
                 voiceCtrl.StepSimulation(dt, virtualPlayback: true);
                 cumCtrl.StepSimulation(dt);
-                if (cumCtrl.Phase == PlayableCumEffectController.CumPhase.Exec)
+                if (cumCtrl.PoolPhase == PlayableCumEffectController.CumPhase.Exec)
                 {
                     maxJetAlphaSingle = Mathf.Max(maxJetAlphaSingle, cumCtrl.LastJetAlpha);
                     maxPoolAlphaExec = Mathf.Max(maxPoolAlphaExec, cumCtrl.LastPoolAlpha);
+                    if (spreadA_Mid < 0f && cumCtrl.PoolTimeSec >= 0.55f)
+                    {
+                        spreadA_Mid = cumCtrl.LastPoolASpread01;
+                        collapseA_Mid = cumCtrl.LastPoolASpreadCollapse;
+                    }
                     if (!measuredJetAlign && cumCtrl.JetVisible && gpz != null && gpz.HasLivePlugPose)
                     {
                         jetToPlugErrMm = Vector3.Distance(cumCtrl.LastJetWorldPos, gpz.LastPlugTipWorld) * 1000f;
@@ -1053,12 +1153,17 @@ namespace VRGame.Editor.PipelineTools
                     }
                 }
             }
+            bool spreadProgOk = spreadA_Mid > 0.05f && spreadA_Mid < 0.85f
+                && collapseA_Mid > 10f && collapseA_Mid < 95f
+                && cumCtrl.LastPoolASpread01 >= 0.99f
+                && cumCtrl.LastPoolASpreadCollapse <= 1f;
             bool test2Pass = singleTriggered && beforeZeroHidden && singleEnteredExec
                 && maxJetAlphaSingle > 0.5f && maxPoolAlphaExec > 0.5f
+                && spreadProgOk
                 && cumCtrl.Phase == PlayableCumEffectController.CumPhase.Stay
                 && !cumCtrl.JetVisible && cumCtrl.PoolVisible
                 && (!measuredJetAlign || jetToPlugErrMm <= 15f);
-            Debug.Log($"CUM_EFFECT_TEST: Test2_SinglePressExec={(test2Pass ? "PASS" : "FAIL")} before0Hidden={beforeZeroHidden} maxJetA={maxJetAlphaSingle:F2} maxPoolA={maxPoolAlphaExec:F2} jetPlugErr={jetToPlugErrMm:F1}mm postPhase={cumCtrl.Phase}");
+            Debug.Log($"CUM_EFFECT_TEST: Test2_SinglePressExecAndSpread={(test2Pass ? "PASS" : "FAIL")} before0Hidden={beforeZeroHidden} maxJetA={maxJetAlphaSingle:F2} maxPoolA={maxPoolAlphaExec:F2} spreadMid={spreadA_Mid:F2}(col={collapseA_Mid:F1}) spreadEnd={cumCtrl.LastPoolASpread01:F2} jetPlugErr={jetToPlugErrMm:F1}mm postPhase={cumCtrl.Phase}");
 
             // Test 3: Stay holds INDEFINITELY (+25s past full 20s Stay + 16s motion resume!)
             for (int f = 0; f < 1500; f++)
@@ -1099,17 +1204,34 @@ namespace VRGame.Editor.PipelineTools
             bool test5Pass = dblTriggered && dblExecImmediate && dblReachedStay;
             Debug.Log($"CUM_EFFECT_TEST: Test5_DoublePressExec={(test5Pass ? "PASS" : "FAIL")} immExec={dblExecImmediate} postStay={dblReachedStay}");
 
-            // Test 6: Re-Trigger during Stay restarts Exec cleanly
+            // Test 6: Re-Trigger during Stay plays Jet spray ONLY while keeping existing Pool 100% untouched (ZERO blink/reset!)
             int prevTrigCount = cumCtrl.TriggerCount;
+            float prevDrip = cumCtrl.LastPoolADrip;
             cumCtrl.TriggerCum();
-            bool reTrigOk = cumCtrl.Phase == PlayableCumEffectController.CumPhase.Exec
-                && cumCtrl.PhaseTimeSec < 0.02f
-                && cumCtrl.TriggerCount == prevTrigCount + 1
-                && cumCtrl.JetVisible;
-            // Advance back to Stay for Test 7
-            for (int f = 0; f < 155; f++) cumCtrl.StepSimulation(dt);
-            bool test6Pass = reTrigOk && cumCtrl.Phase == PlayableCumEffectController.CumPhase.Stay;
-            Debug.Log($"CUM_EFFECT_TEST: Test6_RetriggerDuringStay={(test6Pass ? "PASS" : "FAIL")} reTrigExec={reTrigOk} backToStay={(cumCtrl.Phase == PlayableCumEffectController.CumPhase.Stay)}");
+            bool reTrigJetStarted = cumCtrl.JetActive
+                && cumCtrl.JetVisible
+                && cumCtrl.PoolPhase == PlayableCumEffectController.CumPhase.Stay
+                && cumCtrl.PoolVisible
+                && cumCtrl.TriggerCount == prevTrigCount + 1;
+            bool poolUntouchedAllFrames = cumCtrl.PoolVisible && cumCtrl.LastPoolAlpha > 0.70f && cumCtrl.LastPoolASpread01 >= 0.99f;
+            float minAlphaDuringRetrig = cumCtrl.LastPoolAlpha;
+            float minDripDuringRetrig = cumCtrl.LastPoolADrip;
+            for (int f = 0; f < 155; f++)
+            {
+                cumCtrl.StepSimulation(dt);
+                if (!cumCtrl.PoolVisible || cumCtrl.PoolPhase != PlayableCumEffectController.CumPhase.Stay || cumCtrl.LastPoolASpread01 < 0.99f)
+                    poolUntouchedAllFrames = false;
+                minAlphaDuringRetrig = Mathf.Min(minAlphaDuringRetrig, cumCtrl.LastPoolAlpha);
+                minDripDuringRetrig = Mathf.Min(minDripDuringRetrig, cumCtrl.LastPoolADrip);
+            }
+            bool test6Pass = reTrigJetStarted
+                && poolUntouchedAllFrames
+                && minAlphaDuringRetrig > 0.70f
+                && minDripDuringRetrig >= prevDrip - 1f
+                && !cumCtrl.JetActive
+                && cumCtrl.PoolPhase == PlayableCumEffectController.CumPhase.Stay
+                && cumCtrl.PoolVisible;
+            Debug.Log($"CUM_EFFECT_TEST: Test6_RetriggerKeepsExistingPool={(test6Pass ? "PASS" : "FAIL")} jetStarted={reTrigJetStarted} poolUntouched={poolUntouchedAllFrames} minA={minAlphaDuringRetrig:F2} minDrip={minDripDuringRetrig:F1}(prev={prevDrip:F1}) postJet={cumCtrl.JetActive} postPool={cumCtrl.PoolPhase}");
 
             // Test 7: Scenes 0/2/4 upper cleavage root placement & 3-variant Bone4 check
             bool allVariantsOk = true;
@@ -1159,20 +1281,37 @@ namespace VRGame.Editor.PipelineTools
             bool test9Pass = cumCtrl.Phase == PlayableCumEffectController.CumPhase.None && !cumCtrl.IsVisible && !cumCtrl.JetVisible && !cumCtrl.PoolVisible;
             Debug.Log($"CUM_EFFECT_TEST: Test9_Scene1NippleSuppressed={(test9Pass ? "PASS" : "FAIL")} phase={cumCtrl.Phase} jetVis={cumCtrl.JetVisible} poolVis={cumCtrl.PoolVisible}");
 
-            // Test 10: Scene 3 (AllFours) binds Pool to Partner sub-navel abdomen!
+            // Test 10: Scene 3 (AllFours) binds Pool to Partner's UPWARD-FACING FRONT sub-navel abdomen (strictly ABOVE hips/spine, NEVER underneath on bed!)
             GameObject tempPartner = null;
             bool test10Pass = false;
             float partnerBellyDistCm = 999f;
+            float partnerPoolDyCm = -999f;
             try
             {
                 GameObject pPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(CumPartnerPrefabPath);
                 if (pPrefab != null)
                 {
                     tempPartner = (GameObject)PrefabUtility.InstantiatePrefab(pPrefab);
-                    tempPartner.transform.SetPositionAndRotation(new Vector3(0.5f, 0.2f, 0.3f), Quaternion.Euler(-90f, 0f, 0f));
+                    tempPartner.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
                     Animator pAnim = tempPartner.GetComponent<Animator>() ?? tempPartner.GetComponentInChildren<Animator>(true);
                     Transform pHips = (pAnim != null && pAnim.isHuman) ? pAnim.GetBoneTransform(HumanBodyBones.Hips) : null;
                     Transform pSpine = (pAnim != null && pAnim.isHuman) ? pAnim.GetBoneTransform(HumanBodyBones.Spine) : null;
+                    Transform pFootL = (pAnim != null && pAnim.isHuman) ? pAnim.GetBoneTransform(HumanBodyBones.LeftFoot) : null;
+                    Transform pToesL = (pAnim != null && pAnim.isHuman) ? pAnim.GetBoneTransform(HumanBodyBones.LeftToes) : null;
+
+                    // Exact SupinePartnerPlacementTool.cs L434-445 supine rotation (maps partner front natFwd -> world +Y upward!)
+                    Vector3 natFwd = Vector3.forward;
+                    if (pFootL != null && pToesL != null)
+                    {
+                        Vector3 ft = pToesL.position - pFootL.position;
+                        ft.y = 0f;
+                        if (ft.sqrMagnitude > 1e-6f) natFwd = ft.normalized;
+                    }
+                    float natYawDeg = Mathf.Atan2(natFwd.x, natFwd.z) * Mathf.Rad2Deg;
+                    Quaternion supineRot = Quaternion.AngleAxis(180f, Vector3.up)
+                        * Quaternion.AngleAxis(-90f, Vector3.right)
+                        * Quaternion.AngleAxis(-natYawDeg, Vector3.up);
+                    tempPartner.transform.SetPositionAndRotation(new Vector3(0.5f, 0.25f, 0.3f), supineRot);
 
                     menuCtrl.SelectScene(PlayableCumEffectController.SceneIndexAllFours);
                     cumCtrl.StepSimulation(dt);
@@ -1181,14 +1320,16 @@ namespace VRGame.Editor.PipelineTools
 
                     Vector3 pPoolC = ComputeBakedWorldCenter(cumCtrl.PoolARenderer);
                     Vector3 expectedSubNavel = (pHips != null && pSpine != null)
-                        ? Vector3.Lerp(pHips.position, pSpine.position, 0.35f)
+                        ? Vector3.Lerp(pHips.position, pSpine.position, 0.50f)
                         : tempPartner.transform.position;
                     partnerBellyDistCm = Vector3.Distance(pPoolC, expectedSubNavel) * 100f;
+                    partnerPoolDyCm = (pPoolC.y - expectedSubNavel.y) * 100f;
                     test10Pass = cumCtrl.IsBoundToPartner
-                        && cumCtrl.Phase == PlayableCumEffectController.CumPhase.Stay
+                        && cumCtrl.PoolPhase == PlayableCumEffectController.CumPhase.Stay
                         && cumCtrl.PoolVisible
+                        && partnerPoolDyCm >= 5.0f
                         && partnerBellyDistCm <= 18f;
-                    Debug.Log($"CUM_EFFECT_TEST: Test10_Scene3PartnerSubNavel={(test10Pass ? "PASS" : "FAIL")} boundPartner={cumCtrl.IsBoundToPartner} poolC={pPoolC} subNavelBone={expectedSubNavel} dist={partnerBellyDistCm:F1}cm");
+                    Debug.Log($"CUM_EFFECT_TEST: Test10_Scene3PartnerSubNavel={(test10Pass ? "PASS" : "FAIL")} boundPartner={cumCtrl.IsBoundToPartner} natFwd={natFwd} poolC={pPoolC} subNavelBone={expectedSubNavel} dy={partnerPoolDyCm:+0.0;-0.0}cm dist={partnerBellyDistCm:F1}cm");
                 }
             }
             finally
@@ -1217,15 +1358,65 @@ namespace VRGame.Editor.PipelineTools
                 && (guideUi == null || guideRowOk);
             Debug.Log($"CUM_EFFECT_TEST: Test11_GuideAndLocalization={(test11Pass ? "PASS" : "FAIL")} stick='{locStickKey}:{locStickDesc}' guideHasRow={guideRowOk} partner='{locPartnerHdr}({locPartnerNorm}/{locPartnerTrans}/{locPartnerHide})'");
 
+            // Test 12: Real-time GPU Plug Anti-Penetration Wrap & Elastic Stretch MaterialPropertyBlock uniforms
+            menuCtrl.SelectScene(PlayableCumEffectController.SceneIndexLap);
+            cumCtrl.StepSimulation(dt);
+            var gpzLive = UnityEngine.Object.FindFirstObjectByType<GPZOpenXRContactBridge>(FindObjectsInactive.Exclude);
+            Transform origPlugTf = gpzLive != null ? gpzLive.worldPlugTransform : null;
+            GameObject tempPlugTfGo = null;
+            bool test12Pass = false;
+            Vector4 plugPushMpb = Vector4.zero;
+            float strokeBiasMpb = 0f;
+            try
+            {
+                if (gpzLive != null)
+                {
+                    tempPlugTfGo = new GameObject("CumVerifyTempPlug");
+                    Vector3 plugAnchor = bMidChk != Vector3.zero ? (bMidChk + Vector3.forward * 0.04f - Vector3.up * 0.05f) : new Vector3(0f, 0.80f, 0.10f);
+                    tempPlugTfGo.transform.SetPositionAndRotation(plugAnchor, Quaternion.LookRotation(Vector3.up, Vector3.forward));
+                    gpzLive.worldPlugTransform = tempPlugTfGo.transform;
+                    gpzLive.ApplyGPZContactsToRenderer();
+
+                    cumCtrl.TriggerCum();
+                    for (int f = 0; f < 160; f++) cumCtrl.StepSimulation(dt);
+                    // Simulate upward plug stroke (+1.5cm in 3 frames) to verify elastic axial stretch bias
+                    for (int f = 0; f < 3; f++)
+                    {
+                        tempPlugTfGo.transform.position += Vector3.up * 0.005f;
+                        gpzLive.ApplyGPZContactsToRenderer();
+                        cumCtrl.StepSimulation(dt);
+                    }
+
+                    var chkMpb = new MaterialPropertyBlock();
+                    if (cumCtrl.PoolARenderer != null) cumCtrl.PoolARenderer.GetPropertyBlock(chkMpb);
+                    plugPushMpb = chkMpb.GetVector("_CumPlugPush");
+                    strokeBiasMpb = chkMpb.GetVector("_CumPlugOutBias").w;
+                    test12Pass = cumCtrl.LastPlugWrapActive
+                        && cumCtrl.LastPlugWrapRadius >= 0.020f
+                        && plugPushMpb.x > 0.5f
+                        && strokeBiasMpb > 0.05f;
+                }
+            }
+            finally
+            {
+                if (gpzLive != null)
+                {
+                    gpzLive.worldPlugTransform = origPlugTf;
+                    gpzLive.ApplyGPZContactsToRenderer();
+                }
+                if (tempPlugTfGo != null) UnityEngine.Object.DestroyImmediate(tempPlugTfGo);
+            }
+            Debug.Log($"CUM_EFFECT_TEST: Test12_PlugWrapUniforms={(test12Pass ? "PASS" : "FAIL")} wrapActive={cumCtrl.LastPlugWrapActive} rad={cumCtrl.LastPlugWrapRadius * 1000f:F1}mm mpbPush={plugPushMpb} strokeBias={strokeBiasMpb:F2}");
+
             // Restore initial Scene 2 (Lap) & clean reset before exit
             menuCtrl.SelectScene(PlayableCumEffectController.SceneIndexLap);
             cumCtrl.ResetImmediate();
             voiceCtrl.ResetDiagnosticsAndState(20261225);
 
-            bool allPass = matOk && durOk && test2Pass && test3Pass && test4Pass && test5Pass && test6Pass && test7Pass && test8Pass && test9Pass && test10Pass && test11Pass;
+            bool allPass = matOk && durOk && test2Pass && test3Pass && test4Pass && test5Pass && test6Pass && test7Pass && test8Pass && test9Pass && test10Pass && test11Pass && test12Pass;
             string resultJson = string.Format(
                 CultureInfo.InvariantCulture,
-                "RESULT_JSON:{{\"pass\":{0},\"exec_sec\":{1:F2},\"stay_sec\":{2:F2},\"clear_sec\":{3:F2},\"test1_asset\":{4},\"test2_single\":{5},\"test3_stay_indefinite\":{6},\"test4_clear\":{7},\"test5_double\":{8},\"test6_retrigger\":{9},\"test7_upper_cleavage\":{10},\"test8_scene_switch_clear\":{11},\"test9_scene1_suppressed\":{12},\"test10_scene3_partner\":{13},\"test11_guide_l10n\":{14},\"jet_plug_err_mm\":{15},\"pool_dy_cm\":{16},\"partner_dist_cm\":{17}}}",
+                "RESULT_JSON:{{\"pass\":{0},\"exec_sec\":{1:F2},\"stay_sec\":{2:F2},\"clear_sec\":{3:F2},\"test1_asset\":{4},\"test2_single_spread\":{5},\"test3_stay_indefinite\":{6},\"test4_clear\":{7},\"test5_double\":{8},\"test6_retrigger_keep_pool\":{9},\"test7_upper_cleavage\":{10},\"test8_scene_switch_clear\":{11},\"test9_scene1_suppressed\":{12},\"test10_scene3_partner_top\":{13},\"test11_guide_l10n\":{14},\"test12_plug_wrap\":{15},\"jet_plug_err_mm\":{16},\"pool_dy_cm\":{17},\"partner_dy_cm\":{18},\"partner_dist_cm\":{19}}}",
                 allPass ? "true" : "false",
                 cumCtrl.ExecDurationSec,
                 cumCtrl.StayDurationSec,
@@ -1241,8 +1432,10 @@ namespace VRGame.Editor.PipelineTools
                 test9Pass ? "true" : "false",
                 test10Pass ? "true" : "false",
                 test11Pass ? "true" : "false",
+                test12Pass ? "true" : "false",
                 jetToPlugErrMm.ToString("F2", CultureInfo.InvariantCulture),
                 poolADyCm.ToString("F2", CultureInfo.InvariantCulture),
+                partnerPoolDyCm.ToString("F2", CultureInfo.InvariantCulture),
                 partnerBellyDistCm.ToString("F2", CultureInfo.InvariantCulture));
             Debug.Log(resultJson);
 
@@ -1350,18 +1543,22 @@ namespace VRGame.Editor.PipelineTools
         public static void VerifyCumEffectGpuBatch()
         {
             GameObject camGo = null;
+            GameObject tempPlugGo = null;
             RenderTexture rt = null;
-            Texture2D texBase = null, texJet = null, texPool = null, texClear = null;
+            Texture2D texBase = null, texJet = null, texPoolMid = null, texPool = null, texPlugBase = null, texPlugWrap = null, texClear = null;
             try
             {
                 EditorSceneManager.OpenScene(CumPlayableScenePath, OpenSceneMode.Single);
                 var cumCtrl = UnityEngine.Object.FindFirstObjectByType<PlayableCumEffectController>(FindObjectsInactive.Include);
                 var menuCtrlGpu = UnityEngine.Object.FindFirstObjectByType<SettingsMenuController>(FindObjectsInactive.Include);
                 var sb = UnityEngine.Object.FindFirstObjectByType<SoftBodyBreastController>(FindObjectsInactive.Exclude);
+                var gpzGpu = UnityEngine.Object.FindFirstObjectByType<GPZOpenXRContactBridge>(FindObjectsInactive.Exclude);
                 if (cumCtrl == null || sb == null)
                     throw new InvalidOperationException("Missing PlayableCumEffectController or SoftBodyBreastController.");
                 if (menuCtrlGpu != null)
                     menuCtrlGpu.SelectScene(PlayableCumEffectController.SceneIndexLap);
+                if (gpzGpu != null)
+                    gpzGpu.ApplyGPZContactsToRenderer();
 
                 Vector3 chestCenter = (sb.breastLeft != null && sb.breastRight != null)
                     ? 0.5f * (sb.breastLeft.position + sb.breastRight.position)
@@ -1437,13 +1634,50 @@ namespace VRGame.Editor.PipelineTools
                 if (cumCtrl.PoolARenderer != null) cumCtrl.PoolARenderer.enabled = poolAWas;
                 if (cumCtrl.PoolBRenderer != null) cumCtrl.PoolBRenderer.enabled = poolBWas;
 
-                // 3. Stay (Pools on breasts)
-                for (int f = 0; f < 140; f++) cumCtrl.StepSimulation(1f / 60f);
+                // 3a. Exec @ 0.55s (Mid-Spread progressive appearance check with Jet hidden)
+                for (int f = 0; f < 13; f++) cumCtrl.StepSimulation(1f / 60f);
+                bool jetMidWas = cumCtrl.JetRenderer != null && cumCtrl.JetRenderer.enabled;
+                if (cumCtrl.JetRenderer != null) cumCtrl.JetRenderer.enabled = false;
+                texPoolMid = Capture();
+                if (cumCtrl.JetRenderer != null) cumCtrl.JetRenderer.enabled = jetMidWas;
+
+                // 3b. Stay (Full Pools on breasts)
+                for (int f = 0; f < 127; f++) cumCtrl.StepSimulation(1f / 60f);
                 Vector3 poolAC = ComputeBakedWorldCenter(cumCtrl.PoolARenderer);
                 Vector3 poolBC = ComputeBakedWorldCenter(cumCtrl.PoolBRenderer);
                 Vector3 poolVP = cam.WorldToViewportPoint(poolAC);
                 float poolDyCm = (poolAC.y - chestCenter.y) * 100f;
                 texPool = Capture();
+
+                // 3c. Plug Anti-Penetration Wrap GPU verification: place an opaque test cylinder intersecting poolAC!
+                Transform origPlugTf = gpzGpu != null ? gpzGpu.worldPlugTransform : null;
+                tempPlugGo = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                tempPlugGo.name = "CumGpuTempPlug";
+                tempPlugGo.transform.SetPositionAndRotation(poolAC - Vector3.up * 0.06f + fwd * 0.002f, Quaternion.identity);
+                tempPlugGo.transform.localScale = new Vector3(0.036f, 0.070f, 0.036f);
+                // Measure baseline with cylinder visible & pools hidden
+                if (cumCtrl.PoolARenderer != null) cumCtrl.PoolARenderer.enabled = false;
+                if (cumCtrl.PoolBRenderer != null) cumCtrl.PoolBRenderer.enabled = false;
+                texPlugBase = Capture();
+                // Now orient a plug root transform along +Y right through poolAC so GPU wrap stretches the pool OVER the cylinder!
+                GameObject plugAxisGo = new GameObject("CumGpuTempPlugAxis");
+                plugAxisGo.transform.SetParent(tempPlugGo.transform, false);
+                plugAxisGo.transform.position = poolAC - Vector3.up * 0.13f + fwd * 0.002f;
+                plugAxisGo.transform.rotation = Quaternion.LookRotation(Vector3.up, fwd);
+                if (gpzGpu != null)
+                {
+                    gpzGpu.worldPlugTransform = plugAxisGo.transform;
+                    gpzGpu.ApplyGPZContactsToRenderer();
+                }
+                cumCtrl.StepSimulation(1f / 60f);
+                texPlugWrap = Capture();
+                if (gpzGpu != null)
+                {
+                    gpzGpu.worldPlugTransform = origPlugTf;
+                    gpzGpu.ApplyGPZContactsToRenderer();
+                }
+                UnityEngine.Object.DestroyImmediate(tempPlugGo);
+                tempPlugGo = null;
 
                 // 4. Clear (Right Stick Click / R key -> 0.85s -> None)
                 cumCtrl.TriggerClear();
@@ -1451,26 +1685,38 @@ namespace VRGame.Editor.PipelineTools
                 texClear = Capture();
 
                 int jetDiffPx = CountDiffPixels(texBase, texJet, out float jetLuma);
+                int poolMidDiffPx = CountDiffPixels(texBase, texPoolMid, out _);
                 int poolDiffPx = CountDiffPixels(texBase, texPool, out float poolLuma);
+                int plugWrapDiffPx = CountDiffPixels(texPlugBase, texPlugWrap, out _);
                 int clearDiffPx = CountDiffPixels(texBase, texClear, out _);
                 int jetVsClear = CountDiffPixels(texClear, texJet, out _);
                 int poolVsClear = CountDiffPixels(texClear, texPool, out _);
 
-                bool pass = jetDiffPx >= 100 && poolDiffPx >= 200 && clearDiffPx <= 10 && poolDyCm >= 1f && poolDyCm <= 14f;
-                Debug.Log($"CUM_GPU_VERIFY: {(pass ? "PASS" : "FAIL")} jetDiffPx={jetDiffPx}(vsClr={jetVsClear},luma={jetLuma:F1},vp={jetVP}) poolDiffPx={poolDiffPx}(vsClr={poolVsClear},luma={poolLuma:F1},vp={poolVP}) clearDiffPx={clearDiffPx} poolACenter={poolAC} poolBCenter={poolBC} chestCenter={chestCenter} poolDy={poolDyCm:+0.0;-0.0}cm");
+                bool pass = jetDiffPx >= 100
+                    && poolMidDiffPx >= 20
+                    && poolDiffPx > poolMidDiffPx
+                    && poolDiffPx >= 200
+                    && plugWrapDiffPx >= 200
+                    && clearDiffPx <= 10
+                    && poolDyCm >= 1f && poolDyCm <= 14f;
+                Debug.Log($"CUM_GPU_VERIFY: {(pass ? "PASS" : "FAIL")} jetDiffPx={jetDiffPx}(vsClr={jetVsClear},luma={jetLuma:F1},vp={jetVP}) poolMidPx={poolMidDiffPx} poolFullPx={poolDiffPx}(vsClr={poolVsClear},luma={poolLuma:F1},vp={poolVP}) plugWrapPx={plugWrapDiffPx} clearDiffPx={clearDiffPx} poolACenter={poolAC} poolBCenter={poolBC} chestCenter={chestCenter} poolDy={poolDyCm:+0.0;-0.0}cm");
                 Debug.Log(string.Format(
                     CultureInfo.InvariantCulture,
-                    "RESULT_JSON:{{\"pass\":{0},\"jet_diff_px\":{1},\"pool_diff_px\":{2},\"clear_diff_px\":{3},\"pool_dy_cm\":{4}}}",
-                    pass ? "true" : "false", jetDiffPx, poolDiffPx, clearDiffPx, poolDyCm.ToString("F2", CultureInfo.InvariantCulture)));
+                    "RESULT_JSON:{{\"pass\":{0},\"jet_diff_px\":{1},\"pool_mid_diff_px\":{2},\"pool_diff_px\":{3},\"plug_wrap_diff_px\":{4},\"clear_diff_px\":{5},\"pool_dy_cm\":{6}}}",
+                    pass ? "true" : "false", jetDiffPx, poolMidDiffPx, poolDiffPx, plugWrapDiffPx, clearDiffPx, poolDyCm.ToString("F2", CultureInfo.InvariantCulture)));
 
                 if (!pass)
                     throw new InvalidOperationException("VerifyCumEffectGpuBatch failed visual render assertions.");
             }
             finally
             {
+                if (tempPlugGo != null) UnityEngine.Object.DestroyImmediate(tempPlugGo);
                 if (texBase != null) UnityEngine.Object.DestroyImmediate(texBase);
                 if (texJet != null) UnityEngine.Object.DestroyImmediate(texJet);
+                if (texPoolMid != null) UnityEngine.Object.DestroyImmediate(texPoolMid);
                 if (texPool != null) UnityEngine.Object.DestroyImmediate(texPool);
+                if (texPlugBase != null) UnityEngine.Object.DestroyImmediate(texPlugBase);
+                if (texPlugWrap != null) UnityEngine.Object.DestroyImmediate(texPlugWrap);
                 if (texClear != null) UnityEngine.Object.DestroyImmediate(texClear);
                 if (rt != null) { rt.Release(); UnityEngine.Object.DestroyImmediate(rt); }
                 if (camGo != null) UnityEngine.Object.DestroyImmediate(camGo);
