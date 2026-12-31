@@ -484,7 +484,7 @@ namespace VRGame.Editor.PipelineTools
         /// <summary>
         /// Numeric verification + side-by-side before/after comparison capture (requires -Graphics).
         /// Verifies:
-        ///  1. Body skin micro-normal high-frequency detail contrast gain (22x22/0.65/smooth 0.50 vs old 50x50/0.40/smooth 0.178) without blowout
+        ///  1. Body skin micro-normal high-frequency detail contrast gain (22x22/0.455/smooth 0.50 vs old 50x50/0.40/smooth 0.178) without blowout
         ///  2. Face skin micro-normal visible on cheeks while eye/sclera remains pure white & un-bumped
         ///  3. Grounded real-time character contact shadow luminance drop on ModernBedroom_Mattress
         ///  4. Monotonic room+character brightness across Lv1..Lv4 with zero night self-glow

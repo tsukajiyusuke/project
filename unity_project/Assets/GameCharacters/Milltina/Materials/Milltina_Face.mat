@@ -388,7 +388,7 @@ Material:
     - _BlendOpAlphaFA: 4
     - _BlendOpFA: 4
     - _Bump2ndMap_UVMode: 0
-    - _Bump2ndScale: 0.24
+    - _Bump2ndScale: 0.168
     - _BumpScale: 1
     - _ColorMask: 15
     - _Cull: 2

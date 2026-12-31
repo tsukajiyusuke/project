@@ -51,6 +51,10 @@ namespace VRGame.Editor.PipelineTools
         private const string BedroomReflectionExrPath = "Assets/GameMaps/ModernBedroom/ModernBedroom_ReflectionCubemap.exr";
         private const string ModernBedroomMaterialsDir = "Assets/GameMaps/ModernBedroom/Materials";
 
+        // Skin micro-normal strengths (-30% from realistic-lighting baseline: Body 0.65 -> 0.455, Face 0.24 -> 0.168)
+        private const float TargetBodyBumpScale = 0.455f;
+        private const float TargetFaceBump2ndScale = 0.168f;
+
         [MenuItem("Tools/VR Pipeline/Apply Milltina LibreSkin + GPZ_lilSSRT")]
         public static void ApplyInteractive()
         {
@@ -142,6 +146,58 @@ namespace VRGame.Editor.PipelineTools
             SetFloatIfPresent(matBody, "_UseMain3rdTex", 0f);
             if (matBody.HasProperty("_Main3rdTex"))
                 matBody.SetTexture("_Main3rdTex", null);
+        }
+
+        [MenuItem("Tools/VR Pipeline/Apply Milltina Skin Normal Strength")]
+        public static void ApplySkinNormalStrengthInteractive()
+        {
+            ApplySkinNormalStrengthInternal();
+        }
+
+        public static void ApplySkinNormalStrengthBatch()
+        {
+            bool ok = ApplySkinNormalStrengthInternal();
+            if (!ok) EditorApplication.Exit(1);
+        }
+
+        private static bool ApplySkinNormalStrengthInternal()
+        {
+            var matBody = AssetDatabase.LoadAssetAtPath<Material>(MilltinaMatDir + "/Milltina_Body.mat");
+            var matFace = AssetDatabase.LoadAssetAtPath<Material>(MilltinaMatDir + "/Milltina_Face.mat");
+            if (matBody == null || matFace == null)
+            {
+                Debug.LogError($"SKIN_NORMAL_STRENGTH_ERR: Missing material matBody={matBody != null} matFace={matFace != null}");
+                return false;
+            }
+
+            float prevBodyBump = matBody.HasProperty("_BumpScale") ? matBody.GetFloat("_BumpScale") : -1f;
+            float prevFaceBump2nd = matFace.HasProperty("_Bump2ndScale") ? matFace.GetFloat("_Bump2ndScale") : -1f;
+
+            SetFloatIfPresent(matBody, "_BumpScale", TargetBodyBumpScale);
+            SetFloatIfPresent(matFace, "_Bump2ndScale", TargetFaceBump2ndScale);
+            SyncSsrtStandardKeywords(matBody);
+            SyncSsrtStandardKeywords(matFace);
+            EditorUtility.SetDirty(matBody);
+            EditorUtility.SetDirty(matFace);
+            AssetDatabase.SaveAssets();
+
+            float newBodyBump = matBody.GetFloat("_BumpScale");
+            float newFaceBump2nd = matFace.GetFloat("_Bump2ndScale");
+            bool ok = Mathf.Abs(newBodyBump - TargetBodyBumpScale) < 0.001f &&
+                      Mathf.Abs(newFaceBump2nd - TargetFaceBump2ndScale) < 0.001f &&
+                      matBody.GetFloat("_UseBumpMap") > 0.5f &&
+                      matFace.GetFloat("_UseBump2ndMap") > 0.5f;
+
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            Debug.Log(string.Format(inv,
+                "SKIN_NORMAL_STRENGTH_DIAG: ok={0} bodyBump={1:F3}->{2:F3} faceBump2nd={3:F3}->{4:F3}",
+                ok, prevBodyBump, newBodyBump, prevFaceBump2nd, newFaceBump2nd));
+            Debug.Log(string.Format(inv,
+                "RESULT_JSON: {{\"ok\":{0},\"bodyBumpScale\":{1},\"faceBump2ndScale\":{2}}}",
+                ok ? "true" : "false",
+                newBodyBump.ToString("F3", inv),
+                newFaceBump2nd.ToString("F3", inv)));
+            return ok;
         }
 
         public static void DiagnoseRenderedSkinAndQualityBatch()
@@ -679,7 +735,7 @@ namespace VRGame.Editor.PipelineTools
 
             if (errors.Count == 0 && !diagnoseOnly)
             {
-                // 1. Milltina_Body: Merged GPZ_lilSSRT/lilToon + realistic skin micro-normal (22x22 @ 0.65, Kaiser/2048px)
+                // 1. Milltina_Body: Merged GPZ_lilSSRT/lilToon + realistic skin micro-normal (22x22 @ 0.455, Kaiser/2048px)
                 //    + PBR GGX specular (noiz smoothness 0.50 -> eff ~0.38, GSAA 0.28) + indoor Reflection Probe bounce + warm SSS terminator.
                 matBody.shader = shGpzSsrt;
                 CopyLibreSkinProperties(libreBodyMat, matBody, isFace: false);
@@ -696,7 +752,7 @@ namespace VRGame.Editor.PipelineTools
                     matBody.SetTextureScale("_BumpMap", new Vector2(22f, 22f));
                     matBody.SetTextureOffset("_BumpMap", Vector2.zero);
                 }
-                SetFloatIfPresent(matBody, "_BumpScale", 0.65f);
+                SetFloatIfPresent(matBody, "_BumpScale", TargetBodyBumpScale);
                 SetFloatIfPresent(matBody, "_UseGlitter", 0f);
                 SetFloatIfPresent(matBody, "_LightMaxLimit", 1.0f);
                 if (matBody.HasProperty("_MainTexHSVG"))
@@ -745,7 +801,7 @@ namespace VRGame.Editor.PipelineTools
                 SyncSsrtStandardKeywords(matBody);
                 EditorUtility.SetDirty(matBody);
 
-                // 2. Milltina_Face: lilSSRT/RTAO/lilToon + skin-masked subtle micro-normal (_Bump2ndMap 7x7 @ 0.24 masked by Milltina_Face_Matcap_Mask)
+                // 2. Milltina_Face: lilSSRT/RTAO/lilToon + skin-masked subtle micro-normal (_Bump2ndMap 7x7 @ 0.168 masked by Milltina_Face_Matcap_Mask)
                 //    so cheeks/forehead/neck match Body's skin grain smoothly while eyes/sclera/brows/lips remain 100% smooth and crisp.
                 Texture prevFaceTex = matFace.GetTexture("_MainTex");
                 Texture prevEyeMask = matFace.HasProperty("_MainColorAdjustMask") ? matFace.GetTexture("_MainColorAdjustMask") : null;
@@ -781,7 +837,7 @@ namespace VRGame.Editor.PipelineTools
                     matFace.SetTextureScale("_Bump2ndMap", new Vector2(7f, 7f));
                     matFace.SetTextureOffset("_Bump2ndMap", Vector2.zero);
                 }
-                SetFloatIfPresent(matFace, "_Bump2ndScale", 0.24f);
+                SetFloatIfPresent(matFace, "_Bump2ndScale", TargetFaceBump2ndScale);
                 if (matFace.HasProperty("_Bump2ndScaleMask"))
                     matFace.SetTexture("_Bump2ndScaleMask", faceMatcapMask);
 
@@ -877,7 +933,8 @@ namespace VRGame.Editor.PipelineTools
                           $"bodyShader={(matBody?.shader != null ? matBody.shader.name : "null")} " +
                           $"bodyMainTex={(matBody != null && matBody.GetTexture("_MainTex") != null ? matBody.GetTexture("_MainTex").name : "null")} " +
                           $"bodyMain2ndTex={(matBody != null && matBody.GetTexture("_Main2ndTex") != null ? matBody.GetTexture("_Main2ndTex").name : "null")} " +
-                          $"bodyBumpScale={(matBody != null && matBody.HasProperty("_BumpScale") ? matBody.GetFloat("_BumpScale") : -1f):F2} " +
+                          $"bodyBumpScale={(matBody != null && matBody.HasProperty("_BumpScale") ? matBody.GetFloat("_BumpScale") : -1f):F3} " +
+                          $"faceBump2ndScale={(matFace != null && matFace.HasProperty("_Bump2ndScale") ? matFace.GetFloat("_Bump2ndScale") : -1f):F3} " +
                           $"bodyGpzMask={(matBody != null && matBody.HasProperty("_GPZ_Mask") && matBody.GetTexture("_GPZ_Mask") != null)} " +
                           $"faceShader={(matFace?.shader != null ? matFace.shader.name : "null")} " +
                           $"faceEyeMask={(matFace != null && matFace.HasProperty("_MainColorAdjustMask") && matFace.GetTexture("_MainColorAdjustMask") != null)} " +
@@ -1355,8 +1412,8 @@ namespace VRGame.Editor.PipelineTools
                 Vector2 bodyBumpScaleVec = matBody.GetTextureScale("_BumpMap");
                 if (Mathf.Abs(bodyBumpScaleVec.x - 22f) > 0.5f || Mathf.Abs(bodyBumpScaleVec.y - 22f) > 0.5f)
                     errors.Add($"Milltina_Body _BumpMap tiling expected (22,22), got ({bodyBumpScaleVec.x:F1},{bodyBumpScaleVec.y:F1})");
-                if (matBody.GetFloat("_BumpScale") < 0.55f)
-                    errors.Add($"Milltina_Body _BumpScale too low: {matBody.GetFloat("_BumpScale"):F2}");
+                if (Mathf.Abs(matBody.GetFloat("_BumpScale") - TargetBodyBumpScale) > 0.01f)
+                    errors.Add($"Milltina_Body _BumpScale mismatch: expected {TargetBodyBumpScale:F3}, got {matBody.GetFloat("_BumpScale"):F3}");
                 if (matBody.GetFloat("_ApplyReflection") < 0.5f)
                     errors.Add("Milltina_Body _ApplyReflection is not enabled");
                 if (matBody.GetFloat("_Smoothness") < 0.40f)
@@ -1381,6 +1438,8 @@ namespace VRGame.Editor.PipelineTools
                     errors.Add("Milltina_Face missing _FakeBounceMask (Milltina_FaceLightingMask)");
                 if (matFace.GetFloat("_UseBump2ndMap") < 0.5f || matFace.GetTexture("_Bump2ndMap") == null || matFace.GetTexture("_Bump2ndScaleMask") == null)
                     errors.Add("Milltina_Face missing skin-masked _Bump2ndMap micro-normal");
+                if (Mathf.Abs(matFace.GetFloat("_Bump2ndScale") - TargetFaceBump2ndScale) > 0.01f)
+                    errors.Add($"Milltina_Face _Bump2ndScale mismatch: expected {TargetFaceBump2ndScale:F3}, got {matFace.GetFloat("_Bump2ndScale"):F3}");
                 if (matFace.GetFloat("_ApplyReflection") < 0.5f)
                     errors.Add("Milltina_Face _ApplyReflection is not enabled");
             }
