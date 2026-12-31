@@ -38,6 +38,7 @@ namespace VRGame.SoftBody
         [SerializeField] private GameObject plugVisualPrefab;
         [SerializeField] private bool showPlugVisual = true;
         [SerializeField] private bool useForeskinVariant = false;
+        [SerializeField] private bool enablePlugMosaic = true;
 
         [Header("Fixed-Base Pelvis Anchor & Shaft Bend (Default)")]
         [Tooltip("Locks base & L/R bulges rigidly onto the active partner pelvis while bending ONLY the shaft chain (GST_HBC.001..003) along the GPZ plug direction.")]
@@ -73,8 +74,12 @@ namespace VRGame.SoftBody
         private GameObject _plugModelGo;
         private GameObject _stdMeshGo;
         private GameObject _foreskinMeshGo;
+        private GameObject _mosaicRootGo;
+        private GameObject _stdMosaicMeshGo;
+        private GameObject _foreskinMosaicMeshGo;
         private SkinnedMeshRenderer[] _plugSmrs = Array.Empty<SkinnedMeshRenderer>();
         private bool _lastAppliedForeskin;
+        private bool _lastAppliedMosaic = true;
 
         // Cached plug rig bones & bind-pose local rotations
         private Transform _shaftBone1;
@@ -104,6 +109,9 @@ namespace VRGame.SoftBody
         public GameObject PlugVisualPrefab => plugVisualPrefab;
         public GameObject ActivePlugInstance => _plugRootGo;
         public bool IsPlugVisible => _plugRootGo != null && _plugRootGo.activeSelf;
+        public bool HasPlugMosaicObject => _mosaicRootGo != null;
+        public bool IsPlugMosaicActive => _mosaicRootGo != null && _mosaicRootGo.activeInHierarchy;
+        public bool EnablePlugMosaic => enablePlugMosaic;
         public bool IsUsingPelvisLockedBase { get; private set; }
         public Vector3 LastVisualBaseWorld { get; private set; }
         public Vector3 LastVisualTipWorld { get; private set; }
@@ -153,6 +161,12 @@ namespace VRGame.SoftBody
         public void SetUseForeskinVariant(bool useForeskin)
         {
             useForeskinVariant = useForeskin;
+            ApplyMeshVariantSelection();
+        }
+
+        public void SetEnablePlugMosaic(bool enable)
+        {
+            enablePlugMosaic = enable;
             ApplyMeshVariantSelection();
         }
 
@@ -212,7 +226,7 @@ namespace VRGame.SoftBody
                 ApplyFallbackRigidPlugAlignment(activePartner, plugTf, plugBaseW, plugAxisW, targetLen);
             }
 
-            if (_lastAppliedForeskin != useForeskinVariant)
+            if (_lastAppliedForeskin != useForeskinVariant || _lastAppliedMosaic != enablePlugMosaic)
                 ApplyMeshVariantSelection();
         }
 
@@ -409,6 +423,9 @@ namespace VRGame.SoftBody
                 _plugModelGo = null;
                 _stdMeshGo = null;
                 _foreskinMeshGo = null;
+                _mosaicRootGo = null;
+                _stdMosaicMeshGo = null;
+                _foreskinMosaicMeshGo = null;
                 _shaftBone1 = null;
                 _shaftBone2 = null;
                 _shaftBone3 = null;
@@ -453,6 +470,9 @@ namespace VRGame.SoftBody
                 else DestroyImmediate(anim);
             }
 
+            Transform mosaicRootTf = FindChildByName(_plugModelGo.transform, "GST_HBC_PlugMosaic");
+            _mosaicRootGo = mosaicRootTf != null ? mosaicRootTf.gameObject : null;
+
             _plugSmrs = _plugModelGo.GetComponentsInChildren<SkinnedMeshRenderer>(true);
             for (int i = 0; i < _plugSmrs.Length; i++)
             {
@@ -464,6 +484,10 @@ namespace VRGame.SoftBody
                     _stdMeshGo = smr.gameObject;
                 else if (string.Equals(smr.gameObject.name, "GST_HBC_Foreskin", StringComparison.OrdinalIgnoreCase))
                     _foreskinMeshGo = smr.gameObject;
+                else if (string.Equals(smr.gameObject.name, "GST_HBC_STD_Mosaic", StringComparison.OrdinalIgnoreCase))
+                    _stdMosaicMeshGo = smr.gameObject;
+                else if (string.Equals(smr.gameObject.name, "GST_HBC_Foreskin_Mosaic", StringComparison.OrdinalIgnoreCase))
+                    _foreskinMosaicMeshGo = smr.gameObject;
             }
 
             CachePlugRigBonesAndCalibration(_plugModelGo.transform);
@@ -519,11 +543,21 @@ namespace VRGame.SoftBody
         private void ApplyMeshVariantSelection()
         {
             _lastAppliedForeskin = useForeskinVariant;
+            _lastAppliedMosaic = enablePlugMosaic;
             if (_stdMeshGo != null && _foreskinMeshGo != null)
             {
                 _stdMeshGo.SetActive(!useForeskinVariant);
                 _foreskinMeshGo.SetActive(useForeskinVariant);
             }
+            if (_mosaicRootGo != null)
+            {
+                if (_mosaicRootGo.activeSelf != enablePlugMosaic)
+                    _mosaicRootGo.SetActive(enablePlugMosaic);
+            }
+            if (_stdMosaicMeshGo != null)
+                _stdMosaicMeshGo.SetActive(!useForeskinVariant);
+            if (_foreskinMosaicMeshGo != null)
+                _foreskinMosaicMeshGo.SetActive(useForeskinVariant);
         }
 
         private GameObject ResolveActivePartnerAndMode(out string ctrlName)

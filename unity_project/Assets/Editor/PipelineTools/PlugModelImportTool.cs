@@ -17,7 +17,7 @@ namespace VRGame.Editor.PipelineTools
     /// BlendShapes enabled, Read/Write enabled, external lilToon URP material remap),
     /// builds a 4-bone SkinnedMeshRenderer Prefab, and runs a strict diagnostic audit.
     /// </summary>
-    public static class PlugModelImportTool
+    public static partial class PlugModelImportTool
     {
         public const string DefaultRootDir = "Assets/GameCharacters/Common/Plug";
         public const string DefaultFbxPath = DefaultRootDir + "/Models/GST_HBC_Plug_v01.fbx";
@@ -298,12 +298,25 @@ namespace VRGame.Editor.PipelineTools
                     errors.Add($"Prefab contains {missingScripts} missing script component(s)");
 
                 var smrs = prefab.GetComponentsInChildren<SkinnedMeshRenderer>(true);
-                smrCount = smrs.Length;
+                int baseSmrCount = 0;
                 foreach (var smr in smrs)
                 {
-                    if (smr.gameObject.activeSelf) activeSmrCount++;
                     if (smr.quality != SkinQuality.Bone4)
                         errors.Add($"SMR '{smr.name}' skin quality is {smr.quality}, expected Bone4");
+                    if (smr.bones != null)
+                        boneCount = Mathf.Max(boneCount, smr.bones.Length);
+
+                    bool isMosaicSmr = IsMosaicOverlayObject(smr.gameObject);
+                    if (isMosaicSmr)
+                    {
+                        if (smr.sharedMaterial == null || smr.sharedMaterial.shader == null ||
+                            smr.sharedMaterial.shader.name.IndexOf("Error", StringComparison.OrdinalIgnoreCase) >= 0)
+                            errors.Add($"Mosaic SMR '{smr.name}' has missing or error material/shader");
+                        continue;
+                    }
+
+                    baseSmrCount++;
+                    if (smr.gameObject.activeSelf) activeSmrCount++;
                     if (smr.sharedMaterial != mat)
                         errors.Add($"SMR '{smr.name}' does not reference external material '{materialPath}'");
                     if (smr.sharedMesh != null)
@@ -313,11 +326,10 @@ namespace VRGame.Editor.PipelineTools
                         if (smr.gameObject.activeSelf)
                             boundsSize = smr.sharedMesh.bounds.size;
                     }
-                    if (smr.bones != null)
-                        boneCount = Mathf.Max(boneCount, smr.bones.Length);
                 }
+                smrCount = baseSmrCount;
                 if (smrCount < 1 || activeSmrCount != 1)
-                    errors.Add($"Expected >=1 SMR and exactly 1 active default variant ('{defaultVariant}'), got total={smrCount} active={activeSmrCount}");
+                    errors.Add($"Expected >=1 base SMR and exactly 1 active default variant ('{defaultVariant}'), got total={smrCount} active={activeSmrCount}");
             }
 
             bool ok = errors.Count == 0;
