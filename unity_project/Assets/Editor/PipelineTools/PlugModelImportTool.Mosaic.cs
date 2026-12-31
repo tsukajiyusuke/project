@@ -54,19 +54,19 @@ namespace VRGame.Editor.PipelineTools
             return false;
         }
 
-        [MenuItem("Tools/VR Pipeline/Region Edition/Switch To Domestic (Plug Mosaic ON)")]
+        [MenuItem("Tools/VR Pipeline/Region Edition/Switch To Domestic (All Mosaics ON)")]
         public static void SwitchToDomesticInteractive()
         {
             ApplyRegionEdition("domestic", diagnoseOnly: false, verifyRoundTrip: false);
         }
 
-        [MenuItem("Tools/VR Pipeline/Region Edition/Switch To Overseas (Plug Mosaic OFF)")]
+        [MenuItem("Tools/VR Pipeline/Region Edition/Switch To Overseas (All Mosaics OFF)")]
         public static void SwitchToOverseasInteractive()
         {
             ApplyRegionEdition("overseas", diagnoseOnly: false, verifyRoundTrip: false);
         }
 
-        [MenuItem("Tools/VR Pipeline/Region Edition/Diagnose Plug Mosaic & Region Edition")]
+        [MenuItem("Tools/VR Pipeline/Region Edition/Diagnose All Mosaics & Region Edition")]
         public static void DiagnosePlugMosaicInteractive()
         {
             ApplyRegionEdition("auto", diagnoseOnly: true, verifyRoundTrip: false);
@@ -135,11 +135,13 @@ namespace VRGame.Editor.PipelineTools
                     {
                         bool altDomestic = !targetDomestic;
                         ApplyPrefabMosaicState(DefaultPrefabPath, mosaicMat, altDomestic, errors);
+                        ApplyMilltinaCrotchMosaicState(altDomestic, errors);
                         ApplyUrpOpaqueTextureState(altDomestic, errors);
                         AssetDatabase.SaveAssets();
 
                         var rtErrors = new List<string>();
                         AuditPlugMosaicState(DefaultPrefabPath, DefaultMosaicMaterialPath, altDomestic, rtErrors, out _, out _, out _);
+                        AuditMilltinaCrotchMosaicState(altDomestic, rtErrors, out _, out _, out _, out _);
                         if (rtErrors.Count > 0)
                         {
                             roundTripOk = false;
@@ -150,6 +152,7 @@ namespace VRGame.Editor.PipelineTools
                     }
 
                     ApplyPrefabMosaicState(DefaultPrefabPath, mosaicMat, targetDomestic, errors);
+                    ApplyMilltinaCrotchMosaicState(targetDomestic, errors);
                     ApplyUrpOpaqueTextureState(targetDomestic, errors);
                     AssetDatabase.SaveAssets();
                     AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
@@ -165,6 +168,14 @@ namespace VRGame.Editor.PipelineTools
                 out int mosaicSmrCount,
                 out int urpOpaqueEnabledCount);
 
+            AuditMilltinaCrotchMosaicState(
+                targetDomestic,
+                errors,
+                out bool hasCrotchMosaicObj,
+                out int crotchVerts,
+                out int crotchTris,
+                out int crotchUnderwearBindings);
+
             bool ok = errors.Count == 0 && roundTripOk;
             foreach (string e in errors)
                 Debug.LogError("PLUG_MOSAIC_ERROR: " + e);
@@ -176,12 +187,14 @@ namespace VRGame.Editor.PipelineTools
             Debug.Log(
                 $"PLUG_MOSAIC_DIAG: ok={ok} edition={editionNorm} diagnoseOnly={diagnoseOnly} " +
                 $"hasMosaicRoot={hasMosaicRoot} mosaicSmrs={mosaicSmrCount} " +
+                $"hasCrotchMosaic={hasCrotchMosaicObj} crotchVerts={crotchVerts} crotchTris={crotchTris} crotchUnderwear={crotchUnderwearBindings} " +
                 $"urpOpaqueEnabled={urpOpaqueEnabledCount}/{UrpConfigAssetPaths.Length} " +
                 $"shader='{shaderName}' roundTripOk={roundTripOk} errors={errors.Count}");
 
             Debug.Log(
                 $"RESULT_JSON: {{\"ok\":{(ok ? "true" : "false")},\"edition\":\"{editionNorm}\"," +
                 $"\"hasMosaicRoot\":{(hasMosaicRoot ? "true" : "false")},\"mosaicSmrs\":{mosaicSmrCount}," +
+                $"\"hasCrotchMosaic\":{(hasCrotchMosaicObj ? "true" : "false")},\"crotchVerts\":{crotchVerts},\"crotchTris\":{crotchTris}," +
                 $"\"urpOpaqueEnabled\":{urpOpaqueEnabledCount},\"urpConfigsTotal\":{UrpConfigAssetPaths.Length}," +
                 $"\"roundTripOk\":{(roundTripOk ? "true" : "false")},\"errors\":{errors.Count}}}");
         }
