@@ -1366,9 +1366,23 @@ namespace VRGame.Editor.PipelineTools
 
             auto.SetSelectedBpmRange(10f, 20f);
             auto.SelectNextCurve();
+            bool loopBeforeBlocked = auto.IsLoopEnabled;
+            bool shuffleBeforeBlocked = auto.IsShuffleEnabled;
+            auto.ToggleLoop();
+            auto.ToggleShuffle();
+            auto.SetLoopEnabled(!loopBeforeBlocked);
+            auto.SetShuffleEnabled(!shuffleBeforeBlocked);
+            auto.OpenMotionPicker();
             bool tab1EditsBlockedOk =
                 !auto.AddPlaylistItem(0) &&
                 !auto.RemovePlaylistItem(0) &&
+                !auto.IsPickerOpen &&
+                auto.IsLoopEnabled == loopBeforeBlocked &&
+                auto.IsShuffleEnabled == shuffleBeforeBlocked &&
+                !auto.IsLoopInteractable &&
+                !auto.IsShuffleInteractable &&
+                !auto.IsAddMotionInteractable &&
+                auto.IsAutoToggleInteractable &&
                 Mathf.Abs(auto.GetSelectedItem().minBpm - 60f) < 0.1f &&
                 auto.GetSelectedItem().curveType == SpeedCurveType.SCurve;
 
@@ -1546,6 +1560,206 @@ namespace VRGame.Editor.PipelineTools
                 menuCtrl.SelectMotionSlot(1);
                 menuCtrl.SetBpm(70f);
             }
+        }
+
+        /// <summary>
+        /// Fast non-graphics diagnostic verifying:
+        ///   1) While AutoTransition is ON, ALL Tab 1 settings (Loop, Shuffle, playlist add/remove/select,
+        ///      BPM/Reach/Transition sliders, curve arrows, deceleration switch) are strictly locked
+        ///      and ONLY the AutoTransition ON/OFF switch remains interactable.
+        ///   2) When Shuffle is ON, the first configured playlist item (index 0) is equally included
+        ///      in the initial shuffle pool (not pinned first), visits all items once per pass, and
+        ///      avoids consecutive repeats across loop boundaries.
+        /// </summary>
+        public static void VerifyAutoTransitionLockAndShuffleBatch()
+        {
+            var errors = new List<string>();
+            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(DefaultPrefabPath);
+            if (prefab == null)
+            {
+                Debug.LogError($"AUTOTRANS_VERIFY_ERROR: Missing prefab '{DefaultPrefabPath}'");
+                Debug.Log("RESULT_JSON: {\"ok\":false,\"errors\":1}");
+                return;
+            }
+
+            GameObject inst = UnityEngine.Object.Instantiate(prefab);
+            try
+            {
+                var menu = inst.GetComponent<SettingsMenuController>();
+                var auto = inst.GetComponent<AutoTransitionController>();
+                if (menu == null || auto == null)
+                {
+                    errors.Add("Missing SettingsMenuController or AutoTransitionController on SettingsMenuUI prefab");
+                }
+                else
+                {
+                    menu.InitializeState();
+                    auto.InitializeState();
+                    menu.SelectTab(1);
+
+                    // Run existing comprehensive prefab suite first
+                    bool baseSuiteOk = VerifyAutoTransitionTabOnPrefab(inst);
+                    if (!baseSuiteOk)
+                        errors.Add("VerifyAutoTransitionTabOnPrefab failed");
+
+                    // 1) Explicit Tab 1 Full-Lock audit while AutoTransition ON (start from clean empty 4-item playlist)
+                    auto.SetAutoTransitionEnabled(false);
+                    menu.SelectTab(1);
+                    while (auto.CurrentPlaylistCount > 0)
+                        auto.RemovePlaylistItem(0);
+                    auto.AddPlaylistItem(0);
+                    auto.AddPlaylistItem(1);
+                    auto.AddPlaylistItem(2);
+                    auto.AddPlaylistItem(3);
+                    for (int i = 0; i < 4; i++)
+                    {
+                        auto.SelectPlaylistItem(i);
+                        auto.SetSelectedBpmRange(60f + i * 5f, 120f);
+                        auto.SetSelectedReachTimeRange(5f, 5f);
+                        auto.SetSelectedTransitionTimeRange(10f, 10f);
+                        auto.SetSelectedCurveType(SpeedCurveType.SCurve);
+                        auto.SetSelectedDecelerateAfterPeak(true);
+                    }
+                    auto.SelectPlaylistItem(0);
+                    auto.SetLoopEnabled(false);
+                    auto.SetShuffleEnabled(true);
+
+                    // Unlock check BEFORE starting
+                    bool unlockedBeforeOk =
+                        auto.IsLoopInteractable &&
+                        auto.IsShuffleInteractable &&
+                        auto.IsAddMotionInteractable &&
+                        auto.IsAutoToggleInteractable &&
+                        (auto.BpmRangeSlider == null || auto.BpmRangeSlider.IsInteractable) &&
+                        (auto.ReachTimeSlider == null || auto.ReachTimeSlider.IsInteractable) &&
+                        (auto.TransitionTimeSlider == null || auto.TransitionTimeSlider.IsInteractable);
+
+                    auto.SetAutoTransitionEnabled(true, deterministicMidpoint: true);
+
+                    // Attempt EVERY Tab 1 mutation while ON
+                    int playBefore = auto.PlayingItemIndex;
+                    auto.ToggleLoop();
+                    auto.SetLoopEnabled(true);
+                    auto.ToggleShuffle();
+                    auto.SetShuffleEnabled(false);
+                    auto.SelectPlaylistItem((playBefore + 1) % 4);
+                    bool addBlocked = !auto.AddPlaylistItem(0);
+                    bool removeBlocked = !auto.RemovePlaylistItem(0);
+                    auto.OpenMotionPicker();
+                    auto.SetSelectedBpmRange(10f, 20f);
+                    auto.SetSelectedReachTimeRange(50f, 60f);
+                    auto.SetSelectedTransitionTimeRange(100f, 120f);
+                    auto.SelectNextCurve();
+                    auto.SelectPrevCurve();
+                    auto.ToggleSelectedDecelerateAfterPeak();
+
+                    var curItem = auto.GetSelectedItem();
+                    bool lockedWhileOnOk =
+                        auto.IsAutoTransitionEnabled &&
+                        menu.IsManualControlLocked &&
+                        !auto.IsLoopEnabled &&
+                        auto.IsShuffleEnabled &&
+                        !auto.IsLoopInteractable &&
+                        !auto.IsShuffleInteractable &&
+                        !auto.IsAddMotionInteractable &&
+                        auto.IsAutoToggleInteractable &&
+                        (auto.BpmRangeSlider == null || !auto.BpmRangeSlider.IsInteractable) &&
+                        (auto.ReachTimeSlider == null || !auto.ReachTimeSlider.IsInteractable) &&
+                        (auto.TransitionTimeSlider == null || !auto.TransitionTimeSlider.IsInteractable) &&
+                        addBlocked &&
+                        removeBlocked &&
+                        !auto.IsPickerOpen &&
+                        auto.SelectedPlaylistIndex == playBefore &&
+                        curItem != null &&
+                        Mathf.Abs(curItem.minBpm - (60f + playBefore * 5f)) < 0.1f &&
+                        Mathf.Abs(curItem.reachMinSec - 5f) < 0.1f &&
+                        Mathf.Abs(curItem.transitionMinSec - 10f) < 0.1f &&
+                        curItem.curveType == SpeedCurveType.SCurve &&
+                        curItem.decelerateAfterPeak;
+
+                    // Turn OFF via ToggleAutoTransition (must succeed!) and verify full unlock
+                    auto.ToggleAutoTransition();
+                    bool unlockedAfterOffOk =
+                        !auto.IsAutoTransitionEnabled &&
+                        !menu.IsManualControlLocked &&
+                        auto.IsLoopInteractable &&
+                        auto.IsShuffleInteractable &&
+                        auto.IsAddMotionInteractable &&
+                        auto.IsAutoToggleInteractable &&
+                        (auto.BpmRangeSlider == null || auto.BpmRangeSlider.IsInteractable);
+
+                    if (!unlockedBeforeOk) errors.Add("Tab 1 controls not interactable before AutoTransition ON");
+                    if (!lockedWhileOnOk) errors.Add("One or more Tab 1 controls were not locked while AutoTransition ON");
+                    if (!unlockedAfterOffOk) errors.Add("Tab 1 controls did not unlock after AutoTransition OFF");
+
+                    // 2) Shuffle includes first item (index 0) uniformly across 80 fresh starts
+                    int[] startCounts = new int[4];
+                    for (int trial = 0; trial < 80; trial++)
+                    {
+                        auto.SelectPlaylistItem(0); // explicitly select first configured item before starting
+                        auto.SetShuffleEnabled(true);
+                        auto.SetAutoTransitionEnabled(true, deterministicMidpoint: false);
+                        int startedIdx = auto.PlayingItemIndex;
+                        if (startedIdx >= 0 && startedIdx < 4)
+                            startCounts[startedIdx]++;
+                        auto.SetAutoTransitionEnabled(false);
+                    }
+
+                    bool allFourStarted = startCounts[0] > 0 && startCounts[1] > 0 && startCounts[2] > 0 && startCounts[3] > 0;
+                    bool notPinnedFirst = startCounts[0] < 45; // expected ~20 out of 80
+                    if (!allFourStarted || !notPinnedFirst)
+                        errors.Add($"Shuffle start distribution skewed/pinned: counts=[{startCounts[0]},{startCounts[1]},{startCounts[2]},{startCounts[3]}]");
+
+                    // 3) Single shuffled pass (Loop OFF) visits all 4 items {0,1,2,3} once without duplicates
+                    auto.SelectPlaylistItem(0);
+                    auto.SetLoopEnabled(false);
+                    auto.SetShuffleEnabled(true);
+                    auto.SetAutoTransitionEnabled(true, deterministicMidpoint: true);
+                    var visited = new List<int> { auto.PlayingItemIndex };
+                    for (int step = 0; step < 3; step++)
+                    {
+                        auto.StepSimulation(10.05f);
+                        visited.Add(auto.PlayingItemIndex);
+                    }
+                    auto.StepSimulation(10.05f);
+                    bool stoppedAfterPass = !auto.IsAutoTransitionEnabled;
+                    var uniqueVisited = new HashSet<int>(visited);
+                    bool fullPassNoDupOk = visited.Count == 4 && uniqueVisited.Count == 4 && visited[0] != 0 && stoppedAfterPass;
+                    if (!fullPassNoDupOk)
+                        errors.Add($"Shuffled pass failed: visited=[{string.Join(",", visited)}] stopped={stoppedAfterPass}");
+
+                    // 4) Looped shuffle pass boundary never repeats last item immediately
+                    auto.SelectPlaylistItem(0);
+                    auto.SetLoopEnabled(true);
+                    auto.SetShuffleEnabled(true);
+                    auto.SetAutoTransitionEnabled(true, deterministicMidpoint: false);
+                    for (int step = 0; step < 3; step++)
+                        auto.StepSimulation(10.05f);
+                    int pass1Last = auto.PlayingItemIndex;
+                    auto.StepSimulation(10.05f);
+                    int pass2First = auto.PlayingItemIndex;
+                    auto.SetAutoTransitionEnabled(false);
+                    bool noBoundaryRepeatOk = pass1Last != pass2First;
+                    if (!noBoundaryRepeatOk)
+                        errors.Add($"Loop boundary repeated item {pass1Last} -> {pass2First}");
+
+                    Debug.Log(
+                        $"AUTOTRANS_LOCK_SHUFFLE_DIAG: ok={errors.Count == 0} baseSuiteOk={baseSuiteOk} " +
+                        $"lockOk={(unlockedBeforeOk && lockedWhileOnOk && unlockedAfterOffOk)} " +
+                        $"startCounts=[{startCounts[0]},{startCounts[1]},{startCounts[2]},{startCounts[3]}] " +
+                        $"detPass=[{string.Join(",", visited)}] noBoundaryRepeatOk={noBoundaryRepeatOk} errors={errors.Count}");
+                }
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(inst);
+            }
+
+            foreach (string e in errors)
+                Debug.LogError("AUTOTRANS_VERIFY_ERROR: " + e);
+
+            bool ok = errors.Count == 0;
+            Debug.Log($"RESULT_JSON: {{\"ok\":{(ok ? "true" : "false")},\"errors\":{errors.Count}}}");
         }
 
         #endregion

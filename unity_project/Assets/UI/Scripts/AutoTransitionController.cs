@@ -156,6 +156,7 @@ namespace VRGame.UI
 
         private ScenePlaylistState[] _scenePlaylists = Array.Empty<ScenePlaylistState>();
         private readonly List<int> _shuffleOrder = new List<int>(MaxPlaylistItems);
+        private readonly System.Random _shuffleRng = new System.Random(Guid.NewGuid().GetHashCode() ^ Environment.TickCount);
         private int _shuffleCursor;
         private int _playingItemIndex;
         private float _elapsedInItemSec;
@@ -176,6 +177,10 @@ namespace VRGame.UI
         public float ActiveSampledReachSec => _sampledReachSec;
         public float ActiveSampledTransitionSec => _sampledTransitionSec;
         public float LastEvaluatedBpm => _lastEvaluatedBpm;
+        public bool IsLoopInteractable => loopPill.button != null && loopPill.button.interactable;
+        public bool IsShuffleInteractable => shufflePill.button != null && shufflePill.button.interactable;
+        public bool IsAutoToggleInteractable => autoToggleSwitch.button != null && autoToggleSwitch.button.interactable;
+        public bool IsAddMotionInteractable => addMotionButton != null && addMotionButton.interactable;
         public DualRangeSliderControl BpmRangeSlider => bpmRangeSlider;
         public DualRangeSliderControl ReachTimeSlider => reachTimeSlider;
         public DualRangeSliderControl TransitionTimeSlider => transitionTimeSlider;
@@ -319,25 +324,31 @@ namespace VRGame.UI
 
         public void SetLoopEnabled(bool enabled)
         {
+            if (autoTransitionEnabled)
+                return;
             loopEnabled = enabled;
             RefreshHeaderVisuals();
         }
 
         public void ToggleLoop()
         {
+            if (autoTransitionEnabled)
+                return;
             SetLoopEnabled(!loopEnabled);
         }
 
         public void SetShuffleEnabled(bool enabled)
         {
-            shuffleEnabled = enabled;
             if (autoTransitionEnabled)
-                RebuildShuffleOrder(keepCurrentFirst: true);
+                return;
+            shuffleEnabled = enabled;
             RefreshHeaderVisuals();
         }
 
         public void ToggleShuffle()
         {
+            if (autoTransitionEnabled)
+                return;
             SetShuffleEnabled(!shuffleEnabled);
         }
 
@@ -363,7 +374,7 @@ namespace VRGame.UI
 
                 if (shuffleEnabled)
                 {
-                    RebuildShuffleOrder(keepCurrentFirst: false);
+                    RebuildShuffleOrder(avoidFirstIndex: -1);
                     startIdx = _shuffleOrder.Count > 0 ? _shuffleOrder[0] : 0;
                     _shuffleCursor = 0;
                 }
@@ -710,9 +721,9 @@ namespace VRGame.UI
                 return false;
             }
 
-            // Shuffle mode (Fisher-Yates bag visits all items once per pass)
+            // Shuffle mode (Fisher-Yates bag visits all items once per pass, including item 0)
             if (_shuffleOrder.Count != count)
-                RebuildShuffleOrder(keepCurrentFirst: true);
+                RebuildShuffleOrder(avoidFirstIndex: -1);
 
             if (_shuffleCursor + 1 < _shuffleOrder.Count)
             {
@@ -725,13 +736,13 @@ namespace VRGame.UI
                 return false;
 
             int prevLast = _playingItemIndex;
-            RebuildShuffleOrder(keepCurrentFirst: false, avoidFirstIndex: prevLast);
+            RebuildShuffleOrder(avoidFirstIndex: prevLast);
             _shuffleCursor = 0;
             nextIndex = _shuffleOrder.Count > 0 ? _shuffleOrder[0] : 0;
             return true;
         }
 
-        private void RebuildShuffleOrder(bool keepCurrentFirst, int avoidFirstIndex = -1)
+        private void RebuildShuffleOrder(int avoidFirstIndex = -1)
         {
             _shuffleOrder.Clear();
             ScenePlaylistState st = GetActiveScenePlaylist();
@@ -745,18 +756,13 @@ namespace VRGame.UI
             for (int i = 0; i < count; i++)
                 _shuffleOrder.Add(i);
 
-            if (keepCurrentFirst)
-            {
-                int lead = Mathf.Clamp(_playingItemIndex, 0, count - 1);
-                RebuildShuffleOrderWithLead(lead);
-                return;
-            }
-
+            // Unbiased Fisher-Yates shuffle across ALL playlist items [0..count-1] so even the
+            // first configured item is equally subject to shuffle on initial start & each pass.
             for (int i = count - 1; i > 0; i--)
             {
-                int j = _useDeterministicMidpoint ? ((i + 1) % (i + 1)) : UnityEngine.Random.Range(0, i + 1);
-                if (_useDeterministicMidpoint)
-                    j = (i * 7 + 3) % (i + 1);
+                int j = _useDeterministicMidpoint
+                    ? (i * 7 + 3) % (i + 1)
+                    : _shuffleRng.Next(0, i + 1);
                 int tmp = _shuffleOrder[i];
                 _shuffleOrder[i] = _shuffleOrder[j];
                 _shuffleOrder[j] = tmp;
@@ -764,42 +770,10 @@ namespace VRGame.UI
 
             if (count >= 2 && avoidFirstIndex >= 0 && _shuffleOrder[0] == avoidFirstIndex)
             {
-                int swapIdx = count - 1;
+                int swapIdx = _useDeterministicMidpoint ? (count - 1) : _shuffleRng.Next(1, count);
                 int tmp = _shuffleOrder[0];
                 _shuffleOrder[0] = _shuffleOrder[swapIdx];
                 _shuffleOrder[swapIdx] = tmp;
-            }
-
-            _shuffleCursor = 0;
-        }
-
-        private void RebuildShuffleOrderWithLead(int leadIndex)
-        {
-            _shuffleOrder.Clear();
-            ScenePlaylistState st = GetActiveScenePlaylist();
-            if (st == null || st.items.Count == 0)
-            {
-                _shuffleCursor = 0;
-                return;
-            }
-
-            int count = st.items.Count;
-            leadIndex = Mathf.Clamp(leadIndex, 0, count - 1);
-            _shuffleOrder.Add(leadIndex);
-            for (int i = 0; i < count; i++)
-            {
-                if (i != leadIndex)
-                    _shuffleOrder.Add(i);
-            }
-
-            for (int i = count - 1; i > 1; i--)
-            {
-                int j = _useDeterministicMidpoint
-                    ? 1 + ((i * 5 + 1) % i)
-                    : UnityEngine.Random.Range(1, i + 1);
-                int tmp = _shuffleOrder[i];
-                _shuffleOrder[i] = _shuffleOrder[j];
-                _shuffleOrder[j] = tmp;
             }
 
             _shuffleCursor = 0;
@@ -823,7 +797,7 @@ namespace VRGame.UI
                 if (st != null && st.items.Count > 0)
                 {
                     if (shuffleEnabled)
-                        RebuildShuffleOrder(keepCurrentFirst: false);
+                        RebuildShuffleOrder(avoidFirstIndex: -1);
                     int startIdx = shuffleEnabled && _shuffleOrder.Count > 0 ? _shuffleOrder[0] : 0;
                     BeginPlayingItem(startIdx, applyMotionSwitch: true);
                 }
@@ -890,8 +864,9 @@ namespace VRGame.UI
                 }
             }
 
-            ApplyPillVisual(loopPill, loopEnabled);
-            ApplyPillVisual(shufflePill, shuffleEnabled);
+            bool locked = autoTransitionEnabled;
+            ApplyPillVisual(loopPill, loopEnabled, locked);
+            ApplyPillVisual(shufflePill, shuffleEnabled, locked);
 
             if (autoToggleLabel != null)
             {
@@ -960,7 +935,7 @@ namespace VRGame.UI
             if (addMotionButton != null)
                 addMotionButton.interactable = canAdd;
             if (addMotionCanvasGroup != null)
-                addMotionCanvasGroup.alpha = 1f;
+                addMotionCanvasGroup.alpha = canAdd ? 1f : 0.48f;
         }
 
         private void RefreshSelectedCardVisuals()
@@ -1022,7 +997,7 @@ namespace VRGame.UI
             }
 
             RefreshCurveVisuals(item);
-            ApplySwitchVisual(decelerateSwitch, item.decelerateAfterPeak);
+            ApplySwitchVisual(decelerateSwitch, item.decelerateAfterPeak, locked: !editable);
         }
 
         private void RefreshCurveVisuals(PlaylistItem item)
@@ -1066,22 +1041,46 @@ namespace VRGame.UI
             }
         }
 
-        private static void ApplyPillVisual(TogglePillRefs pill, bool active)
+        private static void ApplyPillVisual(TogglePillRefs pill, bool active, bool locked = false)
         {
+            if (pill.button != null)
+            {
+                ColorBlock cb = pill.button.colors;
+                cb.disabledColor = Color.white;
+                pill.button.colors = cb;
+                pill.button.interactable = !locked;
+            }
+            float dim = locked ? 0.62f : 1f;
             if (pill.background != null)
-                pill.background.color = active ? ColActiveBg : ColInactiveBg;
+            {
+                Color c = active ? ColActiveBg : ColInactiveBg;
+                pill.background.color = new Color(c.r * dim, c.g * dim, c.b * dim, c.a);
+            }
             if (pill.border != null)
-                pill.border.color = active ? ColActiveBorder : ColInactiveBorder;
+            {
+                Color c = active ? ColActiveBorder : ColInactiveBorder;
+                pill.border.color = new Color(c.r, c.g, c.b, c.a * (locked ? 0.55f : 1f));
+            }
             if (pill.label != null)
-                pill.label.color = active ? ColActiveText : ColSubtleText;
+            {
+                Color c = active ? ColActiveText : ColSubtleText;
+                pill.label.color = new Color(c.r * dim, c.g * dim, c.b * dim, c.a);
+            }
         }
 
-        private static void ApplySwitchVisual(SwitchToggleRefs sw, bool isOn)
+        private static void ApplySwitchVisual(SwitchToggleRefs sw, bool isOn, bool locked = false)
         {
+            float dim = locked ? 0.58f : 1f;
             if (sw.trackBackground != null)
-                sw.trackBackground.color = isOn ? ColSwitchOnBg : ColSwitchOffBg;
+            {
+                Color c = isOn ? ColSwitchOnBg : ColSwitchOffBg;
+                sw.trackBackground.color = new Color(c.r * dim, c.g * dim, c.b * dim, c.a);
+            }
             if (sw.trackBorder != null)
-                sw.trackBorder.color = isOn ? ColSwitchOnBorder : ColSwitchOffBorder;
+            {
+                Color c = isOn ? ColSwitchOnBorder : ColSwitchOffBorder;
+                sw.trackBorder.color = new Color(c.r * dim, c.g * dim, c.b * dim, c.a);
+            }
             if (sw.knobRect != null)
             {
                 float knobOffset = 15.5f;
