@@ -553,22 +553,25 @@ namespace VRGame.SoftBody
             if (entry == null) return;
             var grp = GetGroupCalibration(vIdx, entry.groupIndex);
             if (grp == null) return;
+            // Unify Scene 0 standing partner leg spread & head height on M0/M1 (Group 0) to match M2..M5 (Group 1)
+            // across all 3 body variants so legs/head/VR viewpoint stay 100% consistent across every Scene 0 motion.
+            var partnerGrp = (entry.groupIndex == 0) ? (GetGroupCalibration(vIdx, 1) ?? grp) : grp;
 
             GetBaselineWorldPose(out Vector3 baseOrigW, out Quaternion baseRotW);
             Quaternion invBaseRotW = Quaternion.Inverse(baseRotW);
 
-            // 1. Update live world-space 8-capsule 3D partner body contour SDF
-            int capN = Mathf.Clamp(grp.bodyCapCount, 0, 8);
+            // 1. Update live world-space 8-capsule 3D partner body contour SDF (matched to active partnerGrp mesh)
+            int capN = Mathf.Clamp(partnerGrp.bodyCapCount, 0, 8);
             _liveCapCount = capN;
-            _liveCapSmoothK = grp.bodyCapSmoothK;
+            _liveCapSmoothK = partnerGrp.bodyCapSmoothK;
             for (int i = 0; i < capN; i++)
             {
-                Vector3 aL = new Vector3(grp.bodyCapALocal[i].x, grp.bodyCapALocal[i].y, grp.bodyCapALocal[i].z);
-                Vector3 bL = new Vector3(grp.bodyCapBLocal[i].x, grp.bodyCapBLocal[i].y, grp.bodyCapBLocal[i].z);
+                Vector3 aL = new Vector3(partnerGrp.bodyCapALocal[i].x, partnerGrp.bodyCapALocal[i].y, partnerGrp.bodyCapALocal[i].z);
+                Vector3 bL = new Vector3(partnerGrp.bodyCapBLocal[i].x, partnerGrp.bodyCapBLocal[i].y, partnerGrp.bodyCapBLocal[i].z);
                 Vector3 aW = baseOrigW + baseRotW * aL;
                 Vector3 bW = baseOrigW + baseRotW * bL;
                 _liveCapAW[i] = new Vector4(aW.x, aW.y, aW.z, 0f);
-                _liveCapBW[i] = new Vector4(bW.x, bW.y, bW.z, grp.bodyCapBLocal[i].w);
+                _liveCapBW[i] = new Vector4(bW.x, bW.y, bW.z, partnerGrp.bodyCapBLocal[i].w);
             }
 
             // 2. Apply Milltina 90deg upright kneeling posture + per-motion Z alignment / 01-1 peak lock
@@ -592,8 +595,8 @@ namespace VRGame.SoftBody
 
             ApplyUprightKneelPosture(vIdx, mIdx, entry, baseOrigW, baseRotW, invBaseRotW);
 
-            // 3. Apply shared upright standing partner & unified plug root
-            ApplySharedPartnerAndPlug(vIdx, grp, baseOrigW, baseRotW);
+            // 3. Apply shared upright standing partner (unified Group 1 leg spread & head height) & plug root
+            ApplySharedPartnerAndPlug(vIdx, grp, partnerGrp, baseOrigW, baseRotW);
 
             // 3b. Abolish clip head swing & aim Milltina toward the active camera (or standing partner eyes)
             ApplyKneelHeadGaze(baseOrigW, baseRotW, invBaseRotW);
@@ -606,9 +609,9 @@ namespace VRGame.SoftBody
                 {
                     gpz.SetExternalBodyContourCapsules(
                         _liveCapAW, _liveCapBW, capN,
-                        grp.bodyCapSoftnessMeters, grp.bodyCapSmoothK,
-                        grp.bodyCapMaxSpreadMeters, grp.bodyCapSpreadGain,
-                        grp.bodyCapNormalBlend, grp.bodyCapShadeDepthMeters);
+                        partnerGrp.bodyCapSoftnessMeters, partnerGrp.bodyCapSmoothK,
+                        partnerGrp.bodyCapMaxSpreadMeters, partnerGrp.bodyCapSpreadGain,
+                        partnerGrp.bodyCapNormalBlend, partnerGrp.bodyCapShadeDepthMeters);
                     ActiveBodyCapCount = capN;
                 }
                 else
@@ -643,14 +646,24 @@ namespace VRGame.SoftBody
                 }
 
                 // Scoped strictly to Scene 0 M2 (通常パイズリ) & M3 (小刻みズリ) across all 3 body variants:
-                // Expand vertical stroke range ~+20% strictly upward while keeping the bottom turnaround anchored.
-                // PlusXL (vIdx==2) already gains ~+4% axial fullness from constant-volume lateral squeeze, so use 0.16f to match ~+20% tip/palm span.
+                // - M2: Cow0 +20%, PlusXL +16% (~+20% tip/palm with lateral fullness), Cow100 (体型2) +44% (further +20% upward!).
+                // - M3: Same upward peaks (Cow100 further +20% upward) + trim bottom 50% across all 3 body variants!
                 if (mIdx == 2)
-                    softBody.SetExternalSelfGrabUpwardExpand(vIdx == 2 ? 0.16f : 0.20f, vIdx == 2 ? -0.0005f : -0.0020f, 8.0f);
+                {
+                    if (vIdx == 0)      softBody.SetExternalSelfGrabUpwardExpand(0.44f, -0.0020f, 14.0f, 0f, 0f);
+                    else if (vIdx == 2) softBody.SetExternalSelfGrabUpwardExpand(0.16f, -0.0005f, 8.0f, 0f, 0f);
+                    else                softBody.SetExternalSelfGrabUpwardExpand(0.20f, -0.0020f, 8.0f, 0f, 0f);
+                }
                 else if (mIdx == 3)
-                    softBody.SetExternalSelfGrabUpwardExpand(vIdx == 2 ? 0.16f : 0.20f, vIdx == 2 ? 0.0070f : 0.0055f, 8.0f);
+                {
+                    if (vIdx == 0)      softBody.SetExternalSelfGrabUpwardExpand(0.44f, 0.0055f, 14.0f, 0.50f, 0.0014f);
+                    else if (vIdx == 2) softBody.SetExternalSelfGrabUpwardExpand(0.16f, 0.0070f, 8.0f, 0.50f, 0.0012f);
+                    else                softBody.SetExternalSelfGrabUpwardExpand(0.20f, 0.0055f, 8.0f, 0.50f, 0.0012f);
+                }
                 else
+                {
                     softBody.ClearExternalSelfGrabUpwardExpand();
+                }
             }
 
             if (handRig != null)
@@ -915,19 +928,29 @@ namespace VRGame.SoftBody
             if (ts != null) ts.rotation = pTsRotW;
         }
 
-        private void ApplySharedPartnerAndPlug(int vIdx, KneelVariantGroupCalibration grp, Vector3 baseOrigW, Quaternion baseRotW)
+        private void ApplySharedPartnerAndPlug(int vIdx, KneelVariantGroupCalibration plugGrp, KneelVariantGroupCalibration partnerGrp, Vector3 baseOrigW, Quaternion baseRotW)
         {
             SharedRuntimeRig rig = AcquireSharedRig();
             rig.activeOwner = this;
 
-            // Update unified plug transform
+            // Update unified plug transform: when Group 0 uses Group 1's lowered wider-legged partner pose,
+            // anchor the plug base onto Group 1's partner pelvis and aim smoothly into Group 0's cleavage tip!
             if (rig.plugRoot == null)
             {
                 rig.plugRoot = new GameObject("KneelUnifiedPlugRoot_Runtime");
                 if (Application.isPlaying) rig.plugRoot.hideFlags = HideFlags.DontSave;
             }
-            Vector3 plugBaseW = baseOrigW + baseRotW * grp.unifiedPlugBaseLocal;
-            Vector3 plugAxisW = (baseRotW * grp.unifiedPlugAxisLocal).normalized;
+            Vector3 plugBaseLocal = partnerGrp.unifiedPlugBaseLocal;
+            Vector3 plugAxisLocal = plugGrp.unifiedPlugAxisLocal;
+            if (plugGrp.groupIndex == 0 && partnerGrp != plugGrp)
+            {
+                Vector3 g0TipLocal = plugGrp.unifiedPlugBaseLocal + plugGrp.unifiedPlugAxisLocal.normalized * Mathf.Max(0.06f, plugGrp.plugLengthMeters);
+                Vector3 aimLocal = g0TipLocal - plugBaseLocal;
+                if (aimLocal.sqrMagnitude > 1e-6f)
+                    plugAxisLocal = aimLocal.normalized;
+            }
+            Vector3 plugBaseW = baseOrigW + baseRotW * plugBaseLocal;
+            Vector3 plugAxisW = (baseRotW * plugAxisLocal).normalized;
             Vector3 safeUp = Mathf.Abs(Vector3.Dot(plugAxisW, Vector3.up)) > 0.96f ? Vector3.back : Vector3.up;
             rig.plugRoot.transform.SetPositionAndRotation(plugBaseW, Quaternion.LookRotation(plugAxisW, safeUp));
             LastUnifiedPlugBaseWorld = plugBaseW;
@@ -970,20 +993,20 @@ namespace VRGame.SoftBody
             SyncPartnerRenderersVisible(rig, showPartnerMeshInPlayMode);
 
             rig.partnerInstance.transform.SetPositionAndRotation(
-                baseOrigW + baseRotW * grp.partnerRootLocalPos,
-                baseRotW * grp.partnerRootLocalRot);
+                baseOrigW + baseRotW * partnerGrp.partnerRootLocalPos,
+                baseRotW * partnerGrp.partnerRootLocalRot);
             rig.partnerInstance.transform.localScale = Vector3.one;
 
-            int groupKey = vIdx * 2 + grp.groupIndex;
+            int groupKey = vIdx * 2 + partnerGrp.groupIndex;
             if (rig.lastAppliedGroupKey != groupKey)
             {
-                if (rig.partnerHips != null) rig.partnerHips.localPosition = grp.partnerHipsLocalPos;
-                if (grp.bonePoses != null)
+                if (rig.partnerHips != null) rig.partnerHips.localPosition = partnerGrp.partnerHipsLocalPos;
+                if (partnerGrp.bonePoses != null)
                 {
-                    for (int i = 0; i < grp.bonePoses.Length; i++)
+                    for (int i = 0; i < partnerGrp.bonePoses.Length; i++)
                     {
-                        if (rig.partnerBones.TryGetValue(grp.bonePoses[i].bone, out Transform bt) && bt != null)
-                            bt.localRotation = grp.bonePoses[i].localRotation;
+                        if (rig.partnerBones.TryGetValue(partnerGrp.bonePoses[i].bone, out Transform bt) && bt != null)
+                            bt.localRotation = partnerGrp.bonePoses[i].localRotation;
                     }
                 }
                 rig.lastAppliedGroupKey = groupKey;

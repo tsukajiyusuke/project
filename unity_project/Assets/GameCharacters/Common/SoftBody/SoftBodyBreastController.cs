@@ -166,6 +166,8 @@ namespace VRGame.SoftBody
         private float _extSelfGrabUpwardExpandFrac;
         private float _extSelfGrabUpwardBotRefMeters;
         private float _extSelfGrabExtraMaxPitchUpDeg;
+        private float _extSelfGrabUpwardBottomTrimFrac;
+        private float _extSelfGrabUpwardTopCompMeters;
         private Vector3 _prevRootPos;
         private bool _hasPrevRootPos;
         private Vector3 _prevChestPos;
@@ -308,11 +310,15 @@ namespace VRGame.SoftBody
         public void SetExternalSelfGrabUpwardExpand(
             float upwardExpandFrac,
             float bottomRefMeters = -0.002f,
-            float extraMaxPitchUpDeg = 8.0f)
+            float extraMaxPitchUpDeg = 8.0f,
+            float bottomTrimFrac = 0f,
+            float topCompMeters = 0f)
         {
-            _extSelfGrabUpwardExpandFrac = Mathf.Clamp(upwardExpandFrac, 0f, 0.75f);
+            _extSelfGrabUpwardExpandFrac = Mathf.Clamp(upwardExpandFrac, 0f, 0.85f);
             _extSelfGrabUpwardBotRefMeters = Mathf.Clamp(bottomRefMeters, -0.015f, 0.018f);
-            _extSelfGrabExtraMaxPitchUpDeg = Mathf.Clamp(extraMaxPitchUpDeg, 0f, 18f);
+            _extSelfGrabExtraMaxPitchUpDeg = Mathf.Clamp(extraMaxPitchUpDeg, 0f, 22f);
+            _extSelfGrabUpwardBottomTrimFrac = Mathf.Clamp(bottomTrimFrac, 0f, 0.85f);
+            _extSelfGrabUpwardTopCompMeters = Mathf.Clamp(topCompMeters, -0.006f, 0.010f);
         }
 
         public void ClearExternalSelfGrabUpwardExpand()
@@ -320,6 +326,8 @@ namespace VRGame.SoftBody
             _extSelfGrabUpwardExpandFrac = 0f;
             _extSelfGrabUpwardBotRefMeters = 0f;
             _extSelfGrabExtraMaxPitchUpDeg = 0f;
+            _extSelfGrabUpwardBottomTrimFrac = 0f;
+            _extSelfGrabUpwardTopCompMeters = 0f;
         }
 
         /// <summary>
@@ -1636,10 +1644,17 @@ namespace VRGame.SoftBody
                         float topRef = (0.023f + _extSelfGrabTopBoostMeters) * sizeScale;
                         totalLiftY = (topRef - (1f - _extSelfGrabBottomTrimFrac) * (topRef - rawTotalY)) * w;
                     }
-                    else if (_extSelfGrabUpwardExpandFrac > 1e-4f)
+                    else if (_extSelfGrabUpwardExpandFrac > 1e-4f || _extSelfGrabUpwardBottomTrimFrac > 1e-4f)
                     {
                         float botRef = _extSelfGrabUpwardBotRefMeters * sizeScale;
-                        totalLiftY = (botRef + (1f + _extSelfGrabUpwardExpandFrac) * (rawTotalY - botRef)) * w;
+                        float topRef = 0.023f * sizeScale;
+                        float yExpanded = botRef + (1f + _extSelfGrabUpwardExpandFrac) * (rawTotalY - botRef);
+                        if (_extSelfGrabUpwardBottomTrimFrac > 1e-4f)
+                        {
+                            float yTop = botRef + (1f + _extSelfGrabUpwardExpandFrac) * (topRef - botRef) + _extSelfGrabUpwardTopCompMeters * sizeScale;
+                            yExpanded = yTop - (1f - _extSelfGrabUpwardBottomTrimFrac) * (yTop - yExpanded);
+                        }
+                        totalLiftY = yExpanded * w;
                     }
                     else
                     {
@@ -1682,6 +1697,10 @@ namespace VRGame.SoftBody
             // (In Unity left-handed Chest coords: negative X pitch lifts +Z UP; positive Y yaw rotates Left -X inward toward +X!)
             float sizeScaleOut = Mathf.Clamp(rigTuning.collisionRadius / 0.068f, 0.85f, 1.32f);
             Vector3 selfGrabRootChest = st.smoothedSelfGrabOffset * (_lateralArmSqueezeFollowBoost ? 0.56f : 0.48f);
+            float highUpKnee = 0.028f * sizeScaleOut;
+            float highUpExcessY = (_extSelfGrabUpwardExpandFrac > 0.25f && !_lateralArmSqueezeFollowBoost && liftEnvOut <= 1.01f && st.smoothedSelfGrabOffset.y > highUpKnee)
+                ? (st.smoothedSelfGrabOffset.y - highUpKnee)
+                : 0f;
             if (_lateralArmSqueezeFollowBoost)
             {
                 selfGrabRootChest.y = SoftClamp(st.smoothedSelfGrabOffset.y * 0.46f, -0.0220f * sizeScaleOut, 0.0260f * sizeScaleOut);
@@ -1691,6 +1710,12 @@ namespace VRGame.SoftBody
                 float extraUpOut = Mathf.Clamp01((_selfGrabLiftGain - 1.60f) / 0.70f);
                 float rootMaxUp = (0.0160f + 0.0018f * extraUpOut) * sizeScaleOut;
                 selfGrabRootChest.y = SoftClamp(st.smoothedSelfGrabOffset.y * 0.26f, -0.0130f * sizeScaleOut, rootMaxUp);
+            }
+            else if (highUpExcessY > 1e-6f)
+            {
+                // Above +28mm*sizeScale, route more of the extra upward lift into smooth upward pitch instead of
+                // root-Y translation so lower-breast attachment skin strain stays clean with exact C1 slope continuity.
+                selfGrabRootChest.y = highUpKnee * 0.48f + highUpExcessY * 0.22f;
             }
             Quaternion selfGrabRotChest = Quaternion.identity;
             if (st.smoothedSelfGrabOffset.sqrMagnitude > 1e-8f)
@@ -1713,8 +1738,9 @@ namespace VRGame.SoftBody
                 }
                 else
                 {
-                    float maxPitchUp = _extSelfGrabUpwardExpandFrac > 1e-4f ? -(13f + _extSelfGrabExtraMaxPitchUpDeg) : -13f;
-                    pitchDeg = Mathf.Clamp((-st.smoothedSelfGrabOffset.y / Mathf.Max(0.05f, len)) * Mathf.Rad2Deg * 0.95f, maxPitchUp, 10f);
+                    float maxPitchUp = (_extSelfGrabUpwardExpandFrac > 1e-4f || _extSelfGrabUpwardBottomTrimFrac > 1e-4f) ? -(13f + _extSelfGrabExtraMaxPitchUpDeg) : -13f;
+                    float effPitchY = st.smoothedSelfGrabOffset.y + highUpExcessY * (0.26f / 0.95f);
+                    pitchDeg = Mathf.Clamp((-effPitchY / Mathf.Max(0.05f, len)) * Mathf.Rad2Deg * 0.95f, maxPitchUp, 10f);
                     yawDeg = Mathf.Clamp(( st.smoothedSelfGrabOffset.x / Mathf.Max(0.05f, len)) * Mathf.Rad2Deg * 1.25f, -12f, 12f);
                 }
                 selfGrabRotChest = Quaternion.Euler(pitchDeg, yawDeg, 0f);

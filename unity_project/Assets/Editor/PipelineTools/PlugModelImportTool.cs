@@ -1517,6 +1517,30 @@ namespace VRGame.Editor.PipelineTools
                         anim.SetFloat("MotionSpeed", 1f);
                         StepAll(35);
 
+                        if (kneelCtrl != null && kneelCtrl.ActivePartnerInstance != null && (mIdx == 0 || mIdx == 1 || mIdx == 2))
+                        {
+                            var pAnim = kneelCtrl.ActivePartnerInstance.GetComponentInChildren<Animator>(true);
+                            Transform pHead = pAnim != null ? pAnim.GetBoneTransform(HumanBodyBones.Head) : null;
+                            Transform pFootL = pAnim != null ? pAnim.GetBoneTransform(HumanBodyBones.LeftFoot) : null;
+                            Transform pFootR = pAnim != null ? pAnim.GetBoneTransform(HumanBodyBones.RightFoot) : null;
+                            Transform pUL_L = pAnim != null ? pAnim.GetBoneTransform(HumanBodyBones.LeftUpperLeg) : null;
+                            Transform pLL_L = pAnim != null ? pAnim.GetBoneTransform(HumanBodyBones.LeftLowerLeg) : null;
+                            Transform pUL_R = pAnim != null ? pAnim.GetBoneTransform(HumanBodyBones.RightUpperLeg) : null;
+                            Transform pLL_R = pAnim != null ? pAnim.GetBoneTransform(HumanBodyBones.RightLowerLeg) : null;
+                            float headYMm = pHead != null ? pHead.position.y * 1000f : -1f;
+                            float footSpanMm = (pFootL != null && pFootR != null) ? Vector3.Distance(pFootL.position, pFootR.position) * 1000f : -1f;
+                            float spreadDeg = (pUL_L != null && pLL_L != null && pUL_R != null && pLL_R != null)
+                                ? 0.5f * Vector3.Angle((pLL_L.position - pUL_L.position).normalized, (pLL_R.position - pUL_R.position).normalized)
+                                : -1f;
+                            Vector3 pAxis = gpz.worldPlugTransform != null ? gpz.worldPlugTransform.forward.normalized : Vector3.back;
+                            float pitchUpDeg = Mathf.Asin(Mathf.Clamp(pAxis.y, -1f, 1f)) * Mathf.Rad2Deg;
+                            float baseDeltaMm = gpz.worldPlugTransform != null ? Vector3.Distance(plugCtrl.LastVisualBaseWorld, gpz.worldPlugTransform.position) * 1000f : -1f;
+                            Debug.Log(
+                                $"KNEEL_PARTNER_POSE[{v.label},M{mIdx}]: headY={headYMm:F1}mm footSpan={footSpanMm:F1}mm halfLegSpread={spreadDeg:F1}deg " +
+                                $"plugPitchUp={pitchUpDeg:F1}deg bendDeg={plugCtrl.LastShaftBendAngleDeg:F1} angErr={plugCtrl.LastShaftAngleErrorDeg:F2}deg " +
+                                $"baseDelta={baseDeltaMm:F1}mm tipDelta={plugCtrl.LastTipErrorMeters*1000f:F1}mm");
+                        }
+
                         float avgUndentGapL = 0f, avgUndentGapR = 0f;
                         float avgGpuGapL = 0f, avgGpuGapR = 0f;
                         float avgPlugCenterSpan = 0f, avgGpuSpan = 0f;
