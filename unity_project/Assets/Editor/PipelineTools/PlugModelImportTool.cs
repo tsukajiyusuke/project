@@ -1267,6 +1267,633 @@ namespace VRGame.Editor.PipelineTools
                 foreach (var g in hiddenGos) if (g != null) g.SetActive(true);
             }
         }
+
+        /// <summary>
+        /// Fast (-nographics) 3-variant diagnostic measuring:
+        ///   (A) Scene 1 (Nipple, MotionIndex=6..7): visual plug tip vs nipple socket &amp; actual baked breast skin apex
+        ///   (B) Scene 0 (Kneel, MotionIndex=2..5): inner left/right breast skin clearance vs visual plug shaft surface
+        /// </summary>
+        public static void DiagnoseKneelPlugAndCleavageBatch()
+        {
+            var scene = EditorSceneManager.OpenScene("Assets/Scenes/MilltinaPlayableScene.unity", OpenSceneMode.Single);
+            if (!scene.IsValid())
+            {
+                Debug.LogError("KNEEL_PLUG_DIAG: Failed to open MilltinaPlayableScene");
+                Debug.Log("RESULT_JSON: {\"ok\":false}");
+                return;
+            }
+
+            var menuCtrl = UnityEngine.Object.FindFirstObjectByType<SettingsMenuController>(FindObjectsInactive.Include);
+            var appCtrl = UnityEngine.Object.FindFirstObjectByType<CharacterAppearanceController>(FindObjectsInactive.Include);
+            var milltina = menuCtrl != null && menuCtrl.TargetAnimator != null ? menuCtrl.TargetAnimator.gameObject : GameObject.Find("Milltina_Playable");
+            var anim = milltina.GetComponent<Animator>();
+            var softBody = milltina.GetComponent<SoftBodyBreastController>();
+            var gpz = milltina.GetComponent<GPZOpenXRContactBridge>();
+            var handRig = milltina.GetComponent<SelfHandBreastRigController>();
+            var kneelCtrl = milltina.GetComponent<KneelUprightPartnerController>();
+            var kneel02Ctrl = milltina.GetComponent<Kneel02PartnerController>();
+            var plugCtrl = milltina.GetComponent<RuntimePlugVisualController>();
+            var bodySmr = gpz != null ? gpz.bodySkinnedMesh : null;
+            Transform chestT = anim != null && anim.isHuman ? (anim.GetBoneTransform(HumanBodyBones.UpperChest) ?? anim.GetBoneTransform(HumanBodyBones.Chest)) : null;
+
+            var variants = new (string label, int uiIdx, MilltinaNoBraBodyShape shape)[]
+            {
+                ("V1_Cow0",   0, MilltinaNoBraBodyShape.NoBra_Big100_Cow0),
+                ("V2_Cow100", 1, MilltinaNoBraBodyShape.NoBra_Big100_Cow100),
+                ("V3_PlusXL", 2, MilltinaNoBraBodyShape.NoBra_Big100_Cow100_PlusXL),
+            };
+
+            void StepAll(int frames)
+            {
+                float dt = 1f / 30f;
+                for (int f = 0; f < frames; f++)
+                {
+                    if (anim != null) anim.Update(dt);
+                    if (kneelCtrl != null && kneelCtrl.enabled) kneelCtrl.StepPreSoftBody(dt);
+                    if (handRig != null && handRig.enabled) handRig.StepHandFit(dt);
+                    if (softBody != null) softBody.StepSoftBody(dt);
+                    if (kneel02Ctrl != null && kneel02Ctrl.enabled) kneel02Ctrl.StepPostSoftBody();
+                    if (gpz != null) gpz.ApplyGPZContactsToRenderer();
+                    if (plugCtrl != null) plugCtrl.StepPlugVisualSync();
+                }
+            }
+
+            void SetVariant(MilltinaNoBraBodyShape shape)
+            {
+                if (kneelCtrl != null) kneelCtrl.ForceClearKneelStates(immediate: true);
+                if (kneel02Ctrl != null) kneel02Ctrl.ForceClearKneel02States(resetBaseline: true);
+                if (anim != null)
+                {
+                    anim.Rebind();
+                    anim.Update(0f);
+                }
+                if (softBody != null)
+                {
+                    softBody.deactivateBraMeshForNoBra = true;
+                    softBody.SetBodyShape(shape, reinitializeRest: true);
+                }
+                if (handRig != null)
+                {
+                    handRig.ResetTransitionLatches();
+                    handRig.CalibrateSurfaceSockets(forceRecalibrate: true);
+                }
+                if (gpz != null)
+                {
+                    gpz.CalibrateCleavageSockets(force: true);
+                    gpz.CalibrateNippleSockets(force: true);
+                }
+                if (softBody != null)
+                {
+                    if (softBody.springProxyLeft != null) softBody.springProxyLeft.localRotation = Quaternion.identity;
+                    if (softBody.springProxyRight != null) softBody.springProxyRight.localRotation = Quaternion.identity;
+                    softBody.ResetSimulationState();
+                }
+            }
+
+            // Sample _GPZ_Mask from Milltina_Body material (via temporary readable blit if non-readable)
+            Texture2D gpzMaskReadable = null;
+            if (bodySmr != null && bodySmr.sharedMaterials != null)
+            {
+                foreach (var m in bodySmr.sharedMaterials)
+                {
+                    if (m != null && m.HasProperty("_GPZ_Mask"))
+                    {
+                        var t = m.GetTexture("_GPZ_Mask") as Texture2D;
+                        if (t != null)
+                        {
+                            string texAssetPath = AssetDatabase.GetAssetPath(t);
+                            string absTexPath = !string.IsNullOrEmpty(texAssetPath) ? Path.GetFullPath(texAssetPath) : null;
+                            if (!string.IsNullOrEmpty(absTexPath) && File.Exists(absTexPath))
+                            {
+                                gpzMaskReadable = new Texture2D(2, 2, TextureFormat.RGBA32, false, true);
+                                gpzMaskReadable.LoadImage(File.ReadAllBytes(absTexPath));
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+
+            float SampleGpzMaskB(Vector2 uv)
+            {
+                if (gpzMaskReadable == null) return 1f;
+                float u = Mathf.Repeat(uv.x, 1f);
+                float v = Mathf.Repeat(uv.y, 1f);
+                return gpzMaskReadable.GetPixelBilinear(u, v).b;
+            }
+
+            // Exact CPU mirror of GPZ_RealAmount / GPZ_RealDentOne (custom_insert.hlsl L312-380) WITH _GPZ_Mask.b!
+            Vector3 EvalGpzRealDentWorld(Vector3 pW, Vector3 nW, Vector2 uv0, Vector3 rodA, Vector3 rodB, float rodR, float margin, float soft, float maxD, float fadeStart, float fadeEnd)
+            {
+                Vector3 ab = rodB - rodA;
+                float ab2 = Vector3.Dot(ab, ab);
+                if (ab2 < 1e-8f) return pW;
+                float invAB2 = 1f / ab2;
+                float tSeg = Mathf.Clamp01(Vector3.Dot(pW - rodA, ab) * invAB2);
+                Vector3 d = pW - (rodA + ab * tSeg);
+                float Re = rodR + margin + soft;
+                float fe = Mathf.Max(fadeStart, fadeEnd) + 1e-3f;
+                if (d.sqrMagnitude > Re * Re + fe * fe) return pW;
+                float mask = SampleGpzMaskB(uv0);
+                if (mask <= 0.001f) return pW;
+                float h = Vector3.Dot(nW, d);
+                float l = Mathf.Sqrt(Mathf.Max(d.sqrMagnitude - h * h, 0f));
+                float Rm = rodR + margin;
+                float x = Mathf.Clamp01(l / Mathf.Max(Re, 1e-5f));
+                float g = 1f - x * x;
+                g *= g;
+                float D = Mathf.Max(maxD, 1e-5f);
+                float SoftMin(float a, float b, float k)
+                {
+                    float hh = Mathf.Clamp01(0.5f + 0.5f * (b - a) / Mathf.Max(k, 1e-6f));
+                    return Mathf.Lerp(b, a, hh) - k * hh * (1f - hh);
+                }
+                float push = h > 0f
+                    ? SoftMin(h + Rm, D, D * 0.25f) * g
+                    : SoftMin(Mathf.Max(h + Rm * g, 0f), D, D * 0.25f);
+                push = Mathf.Max(push, 0f);
+                float fs = fadeStart;
+                float fe2 = Mathf.Max(fadeEnd, fs + 1e-3f);
+                float smFade = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((h - fs) / (fe2 - fs)));
+                push *= (1f - smFade);
+                Vector3 ax = ab * Mathf.Sqrt(invAB2);
+                float far = Vector3.Dot(d, ax) * Vector3.Dot(ax, nW) / Mathf.Max(d.magnitude, 1e-6f);
+                float smFar = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((far - 0.35f) / 0.35f));
+                float smRm = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(h / Mathf.Max(Rm, 1e-5f)));
+                push *= (1f - smFar * smRm);
+                return pW - nW * (push * mask);
+            }
+
+            // Pre-identify pure Left-breast and Right-breast vertex indices via SkinnedMeshRenderer BoneWeights
+            var leftBreastVerts = new List<int>();
+            var rightBreastVerts = new List<int>();
+            Vector2[] bodyUvs = bodySmr != null && bodySmr.sharedMesh != null ? bodySmr.sharedMesh.uv : null;
+            if (bodySmr != null && bodySmr.sharedMesh != null && bodySmr.bones != null)
+            {
+                var lBoneSet = new HashSet<int>();
+                var rBoneSet = new HashSet<int>();
+                for (int bi = 0; bi < bodySmr.bones.Length; bi++)
+                {
+                    var bn = bodySmr.bones[bi] != null ? bodySmr.bones[bi].name : string.Empty;
+                    if (bn.IndexOf("Breast_L", StringComparison.OrdinalIgnoreCase) >= 0) lBoneSet.Add(bi);
+                    else if (bn.IndexOf("Breast_R", StringComparison.OrdinalIgnoreCase) >= 0) rBoneSet.Add(bi);
+                }
+                var bws = bodySmr.sharedMesh.boneWeights;
+                for (int vi = 0; vi < bws.Length; vi++)
+                {
+                    float lw = 0f, rw = 0f;
+                    var bw = bws[vi];
+                    if (lBoneSet.Contains(bw.boneIndex0)) lw += bw.weight0;
+                    if (lBoneSet.Contains(bw.boneIndex1)) lw += bw.weight1;
+                    if (lBoneSet.Contains(bw.boneIndex2)) lw += bw.weight2;
+                    if (lBoneSet.Contains(bw.boneIndex3)) lw += bw.weight3;
+                    if (rBoneSet.Contains(bw.boneIndex0)) rw += bw.weight0;
+                    if (rBoneSet.Contains(bw.boneIndex1)) rw += bw.weight1;
+                    if (rBoneSet.Contains(bw.boneIndex2)) rw += bw.weight2;
+                    if (rBoneSet.Contains(bw.boneIndex3)) rw += bw.weight3;
+                    if (lw > 0.35f && rw < 0.05f) leftBreastVerts.Add(vi);
+                    else if (rw > 0.35f && lw < 0.05f) rightBreastVerts.Add(vi);
+                }
+            }
+            bool hasGpzRealKw = false;
+            if (bodySmr != null && bodySmr.sharedMaterials != null)
+                foreach (var m in bodySmr.sharedMaterials)
+                    if (m != null && m.IsKeywordEnabled("GPZ_REAL") && !m.IsKeywordEnabled("GPZ_NO_REAL")) hasGpzRealKw = true;
+            Debug.Log($"KNEEL_BREAST_VERTS: left={leftBreastVerts.Count} right={rightBreastVerts.Count} gpzRealMode={gpz.useRealDentMode} matGpzRealKw={hasGpzRealKw} hasMaskTex={gpzMaskReadable != null} realRadScale={gpz.realRadiusScale:F2} realMargin={gpz.realMarginMeters*1000f:F1}mm realSoft={gpz.realSoftnessMeters*1000f:F1}mm");
+
+            // Precompute rest-pose edge lengths for Breast_L/R mesh max edge strain check!
+            var breastEdges = new List<(int a, int b, float restLen)>();
+            if (bodySmr != null && bodySmr.sharedMesh != null)
+            {
+                var rv = bodySmr.sharedMesh.vertices;
+                var tris = bodySmr.sharedMesh.triangles;
+                var bSet = new HashSet<int>(leftBreastVerts);
+                foreach (int vi in rightBreastVerts) bSet.Add(vi);
+                var seen = new HashSet<long>();
+                void AddEdge(int i0, int i1)
+                {
+                    if (!bSet.Contains(i0) || !bSet.Contains(i1)) return;
+                    int lo = i0 < i1 ? i0 : i1;
+                    int hi = i0 < i1 ? i1 : i0;
+                    long key = ((long)lo << 20) | (uint)hi;
+                    if (!seen.Add(key)) return;
+                    float len = Vector3.Distance(rv[lo], rv[hi]);
+                    if (len > 0.002f) breastEdges.Add((lo, hi, len));
+                }
+                for (int ti = 0; ti < tris.Length; ti += 3)
+                {
+                    AddEdge(tris[ti], tris[ti + 1]);
+                    AddEdge(tris[ti + 1], tris[ti + 2]);
+                    AddEdge(tris[ti + 2], tris[ti]);
+                }
+            }
+
+            var baked = new Mesh();
+            var plugBaked = new Mesh();
+            GameObject camGo = null;
+            RenderTexture rt = null;
+            Texture2D panelTex = null;
+            Texture2D s1Sheet = null;
+            Texture2D s0Sheet = null;
+            var hiddenCanvases = new List<Canvas>();
+            try
+            {
+                // PART A: Verify Scene 0 (M0..M5) across all 3 true body variants (gap, frontWrapDepth, volRatio, strain, cross!)
+                foreach (var v in variants)
+                {
+                    SetVariant(v.shape);
+                    Vector3 restScaleL = softBody.breastLeft != null ? softBody.breastLeft.localScale : Vector3.one;
+                    float restVolL = Mathf.Max(1e-5f, restScaleL.x * restScaleL.y * restScaleL.z);
+                    bodySmr.BakeMesh(baked, useScale: true);
+                    var restV = baked.vertices;
+                    var varRestLens = new float[breastEdges.Count];
+                    for (int ei = 0; ei < breastEdges.Count; ei++)
+                        varRestLens[ei] = Mathf.Max(0.002f, Vector3.Distance(restV[breastEdges[ei].a], restV[breastEdges[ei].b]));
+
+                    for (int mIdx = 0; mIdx <= 5; mIdx++)
+                    {
+                        anim.SetInteger("PostureMode", 0);
+                        anim.SetInteger("MotionIndex", mIdx);
+                        anim.SetFloat("MotionSpeed", 1f);
+                        StepAll(35);
+
+                        float avgUndentGapL = 0f, avgUndentGapR = 0f;
+                        float avgGpuGapL = 0f, avgGpuGapR = 0f;
+                        float avgPlugCenterSpan = 0f, avgGpuSpan = 0f;
+                        float avgPlugActRadMm = 0f, avgFrontWrapMm = 0f, avgVolRatio = 0f;
+                        float maxStrain = 1.0f;
+                        int maxTrueCrossVerts = 0, sampleCount = 0;
+
+                        for (int sample = 0; sample < 6; sample++)
+                        {
+                            StepAll(5);
+                            if (bodySmr == null || chestT == null || gpz.worldPlugTransform == null) continue;
+                            bodySmr.BakeMesh(baked, useScale: true);
+                            Matrix4x4 m2w = Matrix4x4.TRS(bodySmr.transform.position, bodySmr.transform.rotation, Vector3.one);
+                            var verts = baked.vertices;
+                            var nrms = baked.normals;
+
+                            Vector3 curScaleL = softBody.breastLeft != null ? softBody.breastLeft.localScale : Vector3.one;
+                            avgVolRatio += (curScaleL.x * curScaleL.y * curScaleL.z) / restVolL;
+
+                            for (int ei = 0; ei < breastEdges.Count; ei++)
+                            {
+                                var e = breastEdges[ei];
+                                float curL = Vector3.Distance(verts[e.a], verts[e.b]);
+                                float st = curL / varRestLens[ei];
+                                if (st > maxStrain) maxStrain = st;
+                            }
+
+                            Transform pTf = gpz.worldPlugTransform;
+                            Vector3 rodA = pTf.position;
+                            Vector3 rodAxis = pTf.forward.normalized;
+                            Vector3 rodB = rodA + rodAxis * gpz.plugLengthMeters;
+                            float rodR = gpz.plugRadiusMeters * gpz.EffectiveRealRadiusScale;
+                            float effMargin = gpz.EffectiveRealMarginMeters;
+                            float effSoft = gpz.EffectiveRealSoftnessMeters;
+
+                            float plugRadMm = 15.7f;
+                            SkinnedMeshRenderer plugSmr = null;
+                            if (plugCtrl.ActivePlugInstance != null)
+                            {
+                                foreach (var s in plugCtrl.ActivePlugInstance.GetComponentsInChildren<SkinnedMeshRenderer>(false))
+                                    if (s != null && s.gameObject.activeInHierarchy) { plugSmr = s; break; }
+                            }
+                            Vector3 plugBase = plugCtrl.LastVisualBaseWorld;
+                            Vector3 plugTip = plugCtrl.LastVisualTipWorld;
+                            Vector3 plugDir = (plugTip - plugBase).normalized;
+                            float plugLen = Vector3.Distance(plugBase, plugTip);
+                            if (plugSmr != null)
+                            {
+                                plugSmr.BakeMesh(plugBaked, useScale: true);
+                                Matrix4x4 pm2w = Matrix4x4.TRS(plugSmr.transform.position, plugSmr.transform.rotation, Vector3.one);
+                                var pv = plugBaked.vertices;
+                                Vector3 sumMid = Vector3.zero; int cntMid = 0;
+                                for (int pi = 0; pi < pv.Length; pi++)
+                                {
+                                    Vector3 pw = pm2w.MultiplyPoint3x4(pv[pi]);
+                                    float pt = Vector3.Dot(pw - plugBase, plugDir);
+                                    if (pt > plugLen * 0.40f && pt < plugLen * 0.75f) { sumMid += pw; cntMid++; }
+                                }
+                                if (cntMid > 0)
+                                {
+                                    Vector3 mc = sumMid / cntMid;
+                                    float maxR = 0f;
+                                    for (int pi = 0; pi < pv.Length; pi++)
+                                    {
+                                        Vector3 pw = pm2w.MultiplyPoint3x4(pv[pi]);
+                                        float pt = Vector3.Dot(pw - plugBase, plugDir);
+                                        if (pt > plugLen * 0.40f && pt < plugLen * 0.75f)
+                                        {
+                                            float rr = Mathf.Abs(Vector3.Dot(pw - mc, chestT.right));
+                                            if (rr > maxR) maxR = rr;
+                                        }
+                                    }
+                                    if (maxR > 0.005f) plugRadMm = maxR * 1000f;
+                                }
+                            }
+                            avgPlugActRadMm += plugRadMm;
+
+                            Vector3 cRight = chestT.right;
+                            float leftBoneSign = softBody.breastLeft != null
+                                ? Mathf.Sign(Vector3.Dot(softBody.breastLeft.position - chestT.position, cRight))
+                                : -1f;
+                            if (Mathf.Abs(leftBoneSign) < 0.5f) leftBoneSign = -1f;
+                            Vector3 plugNormal = Vector3.Cross(cRight, plugDir).normalized;
+                            // Orient plugNormal toward Milltina Chest +Z (forward, toward Partner/front of plug!)
+                            if (Vector3.Dot(plugNormal, chestT.forward) < 0f) plugNormal = -plugNormal;
+
+                            float minUndL = 999f, minUndR = 999f;
+                            float minGpuL = 999f, minGpuR = 999f;
+                            float maxFrontWrapL = -999f, maxFrontWrapR = -999f;
+                            int cross = 0;
+
+                            for (int i = 0; i < leftBreastVerts.Count; i++)
+                            {
+                                int vi = leftBreastVerts[i];
+                                Vector3 wv = m2w.MultiplyPoint3x4(verts[vi]);
+                                Vector3 wn = (bodySmr.transform.rotation * nrms[vi]).normalized;
+                                Vector2 uv = (bodyUvs != null && vi < bodyUvs.Length) ? bodyUvs[vi] : Vector2.zero;
+                                float chestX = Vector3.Dot(wv - chestT.position, cRight) * leftBoneSign;
+                                if (chestX < -0.002f) cross++;
+
+                                Vector3 relP = wv - plugBase;
+                                float t = Vector3.Dot(relP, plugDir);
+                                if (t >= plugLen * 0.30f && t <= plugLen * 0.85f)
+                                {
+                                    Vector3 perp = wv - (plugBase + plugDir * t);
+                                    if (Mathf.Abs(Vector3.Dot(perp, plugNormal)) <= 0.015f)
+                                    {
+                                        float signedLat = Vector3.Dot(perp, cRight) * leftBoneSign;
+                                        if (signedLat < minUndL) minUndL = signedLat;
+                                    }
+                                }
+                                Vector3 dw = gpz.LastRealDentActive
+                                    ? EvalGpzRealDentWorld(wv, wn, uv, rodA, rodB, rodR, effMargin, effSoft, gpz.realMaxDepthMeters, gpz.realBreastFadeStartMeters, gpz.realBreastFadeEndMeters)
+                                    : wv;
+                                Vector3 relDP = dw - plugBase;
+                                float td = Vector3.Dot(relDP, plugDir);
+                                if (td >= plugLen * 0.30f && td <= plugLen * 0.85f)
+                                {
+                                    Vector3 perpD = dw - (plugBase + plugDir * td);
+                                    float fwdOfPlug = Vector3.Dot(perpD, plugNormal);
+                                    float signedLatD = Vector3.Dot(perpD, cRight) * leftBoneSign;
+                                    if (Mathf.Abs(fwdOfPlug) <= 0.015f && signedLatD < minGpuL) minGpuL = signedLatD;
+                                    // Measure front wrapping depth: inner breast skin within 32mm laterally of plug center
+                                    if (signedLatD <= 0.032f && fwdOfPlug > maxFrontWrapL) maxFrontWrapL = fwdOfPlug;
+                                }
+                            }
+                            for (int i = 0; i < rightBreastVerts.Count; i++)
+                            {
+                                int vi = rightBreastVerts[i];
+                                Vector3 wv = m2w.MultiplyPoint3x4(verts[vi]);
+                                Vector3 wn = (bodySmr.transform.rotation * nrms[vi]).normalized;
+                                Vector2 uv = (bodyUvs != null && vi < bodyUvs.Length) ? bodyUvs[vi] : Vector2.zero;
+                                float chestX = Vector3.Dot(wv - chestT.position, cRight) * (-leftBoneSign);
+                                if (chestX < -0.002f) cross++;
+
+                                Vector3 relP = wv - plugBase;
+                                float t = Vector3.Dot(relP, plugDir);
+                                if (t >= plugLen * 0.30f && t <= plugLen * 0.85f)
+                                {
+                                    Vector3 perp = wv - (plugBase + plugDir * t);
+                                    if (Mathf.Abs(Vector3.Dot(perp, plugNormal)) <= 0.015f)
+                                    {
+                                        float signedLat = Vector3.Dot(perp, cRight) * (-leftBoneSign);
+                                        if (signedLat < minUndR) minUndR = signedLat;
+                                    }
+                                }
+                                Vector3 dw = gpz.LastRealDentActive
+                                    ? EvalGpzRealDentWorld(wv, wn, uv, rodA, rodB, rodR, effMargin, effSoft, gpz.realMaxDepthMeters, gpz.realBreastFadeStartMeters, gpz.realBreastFadeEndMeters)
+                                    : wv;
+                                Vector3 relDP = dw - plugBase;
+                                float td = Vector3.Dot(relDP, plugDir);
+                                if (td >= plugLen * 0.30f && td <= plugLen * 0.85f)
+                                {
+                                    Vector3 perpD = dw - (plugBase + plugDir * td);
+                                    float fwdOfPlug = Vector3.Dot(perpD, plugNormal);
+                                    float signedLatD = Vector3.Dot(perpD, cRight) * (-leftBoneSign);
+                                    if (Mathf.Abs(fwdOfPlug) <= 0.015f && signedLatD < minGpuR) minGpuR = signedLatD;
+                                    if (signedLatD <= 0.032f && fwdOfPlug > maxFrontWrapR) maxFrontWrapR = fwdOfPlug;
+                                }
+                            }
+
+                            if (minUndL < 1f && minUndR < 1f)
+                            {
+                                avgUndentGapL += (minUndL * 1000f - plugRadMm);
+                                avgUndentGapR += (minUndR * 1000f - plugRadMm);
+                                avgPlugCenterSpan += (minUndL + minUndR) * 1000f;
+                                if (minGpuL < 1f && minGpuR < 1f)
+                                {
+                                    avgGpuGapL += (minGpuL * 1000f - plugRadMm);
+                                    avgGpuGapR += (minGpuR * 1000f - plugRadMm);
+                                    avgGpuSpan += (minGpuL + minGpuR) * 1000f;
+                                }
+                                if (maxFrontWrapL > -1f && maxFrontWrapR > -1f)
+                                    avgFrontWrapMm += 0.5f * (maxFrontWrapL + maxFrontWrapR) * 1000f;
+                                maxTrueCrossVerts = Mathf.Max(maxTrueCrossVerts, cross);
+                                sampleCount++;
+                            }
+                        }
+
+                        if (sampleCount > 0)
+                        {
+                            avgUndentGapL /= sampleCount;
+                            avgUndentGapR /= sampleCount;
+                            avgPlugCenterSpan /= sampleCount;
+                            avgGpuGapL /= sampleCount;
+                            avgGpuGapR /= sampleCount;
+                            avgGpuSpan /= sampleCount;
+                            avgPlugActRadMm /= sampleCount;
+                            avgFrontWrapMm /= sampleCount;
+                            avgVolRatio /= sampleCount;
+                        }
+                        Debug.Log(
+                            $"KNEEL_S0_AFTER[{v.label},M{mIdx}]: plugDia={avgPlugActRadMm*2f:F1}mm " +
+                            $"gpuSpan={avgGpuSpan:F1}mm(gapL={avgGpuGapL:+0.0;-0.0},gapR={avgGpuGapR:+0.0;-0.0}) " +
+                            $"frontWrap={avgFrontWrapMm:+0.0;-0.0}mm vol={avgVolRatio:F3}x effRad={gpz.EffectiveRealRadiusScale:F2} strain={maxStrain:F2}x cross={maxTrueCrossVerts}");
+                    }
+                }
+
+                // PART A2: Verify Scene 1 (Nipple, M0 & M1) across all 3 variants (front-tip GPU dent depth & plug pierce!)
+                foreach (var v in variants)
+                {
+                    SetVariant(v.shape);
+                    for (int mIdx = 6; mIdx <= 7; mIdx++)
+                    {
+                        anim.SetInteger("PostureMode", 0);
+                        anim.SetInteger("MotionIndex", mIdx);
+                        anim.SetFloat("MotionSpeed", 1f);
+                        StepAll(35);
+
+                        float maxFrontTipDentMm = 0f;
+                        float avgFrontTipDentMm = 0f;
+                        float minPiercePastFrontMm = float.MaxValue, maxPiercePastFrontMm = float.MinValue;
+                        int sampN = 0;
+
+                        for (int sample = 0; sample < 8; sample++)
+                        {
+                            StepAll(4);
+                            Transform pTf = gpz.worldPlugTransform;
+                            if (pTf == null || bodySmr == null || chestT == null) continue;
+                            Vector3 rodA = pTf.position;
+                            Vector3 pAxis = pTf.forward.normalized;
+                            Vector3 rodB = rodA + pAxis * gpz.nipplePlugLengthMeters;
+                            float rodR = gpz.nipplePlugRadiusMeters * gpz.EffectiveRealRadiusScale;
+                            float effM = gpz.EffectiveRealMarginMeters;
+                            float effS = gpz.EffectiveRealSoftnessMeters;
+                            Vector3 visBase = plugCtrl.LastVisualBaseWorld;
+                            Vector3 visTip = plugCtrl.LastVisualTipWorld;
+                            Vector3 visDir = (visTip - visBase).normalized;
+                            float visLen = Vector3.Distance(visBase, visTip);
+
+                            bodySmr.BakeMesh(baked, useScale: true);
+                            Matrix4x4 m2w = Matrix4x4.TRS(bodySmr.transform.position, bodySmr.transform.rotation, Vector3.one);
+                            var verts = baked.vertices;
+                            var nrms = baked.normals;
+                            var tVerts = gpz.activeSocketMode == CleavageSocketMode.NippleLeft ? leftBreastVerts : rightBreastVerts;
+
+                            float frameMaxDent = 0f;
+                            float frontUndentT = float.MaxValue, frontDentT = float.MaxValue;
+                            for (int i = 0; i < tVerts.Count; i++)
+                            {
+                                int vi = tVerts[i];
+                                Vector3 wv = m2w.MultiplyPoint3x4(verts[vi]);
+                                Vector3 wn = (bodySmr.transform.rotation * nrms[vi]).normalized;
+                                Vector2 uv = (bodyUvs != null && vi < bodyUvs.Length) ? bodyUvs[vi] : Vector2.zero;
+                                Vector3 dw = gpz.LastRealDentActive
+                                    ? EvalGpzRealDentWorld(wv, wn, uv, rodA, rodB, rodR, effM, effS, gpz.realMaxDepthMeters, gpz.realBreastFadeStartMeters, gpz.realBreastFadeEndMeters)
+                                    : wv;
+                                Vector3 relU = wv - visBase;
+                                float tu = Vector3.Dot(relU, visDir);
+                                float ru = (relU - visDir * tu).magnitude;
+                                if (ru < 0.025f && tu > 0.005f)
+                                {
+                                    float dentMm = Vector3.Distance(wv, dw) * 1000f;
+                                    if (dentMm > frameMaxDent) frameMaxDent = dentMm;
+                                    if (ru < 0.016f && tu < frontUndentT) frontUndentT = tu;
+                                }
+                                Vector3 relD = dw - visBase;
+                                float td = Vector3.Dot(relD, visDir);
+                                float rd = (relD - visDir * td).magnitude;
+                                if (rd < 0.016f && td > 0.005f && td < frontDentT) frontDentT = td;
+                            }
+                            maxFrontTipDentMm = Mathf.Max(maxFrontTipDentMm, frameMaxDent);
+                            avgFrontTipDentMm += frameMaxDent;
+                            if (frontDentT < 10f)
+                            {
+                                float pierceMm = (visLen - frontDentT) * 1000f;
+                                minPiercePastFrontMm = Mathf.Min(minPiercePastFrontMm, pierceMm);
+                                maxPiercePastFrontMm = Mathf.Max(maxPiercePastFrontMm, pierceMm);
+                            }
+                            sampN++;
+                        }
+                        if (sampN > 0) avgFrontTipDentMm /= sampN;
+                        Debug.Log(
+                            $"KNEEL_S1_VERIFY[{v.label},M{mIdx - 6}]: realMaxD={gpz.realMaxDepthMeters*1000f:F1}mm effRad={gpz.EffectiveRealRadiusScale:F2} " +
+                            $"frontTipDentMax={maxFrontTipDentMm:F1}mm(avg={avgFrontTipDentMm:F1}mm) piercePastDentSkin=[{minPiercePastFrontMm:+0.0;-0.0}..{maxPiercePastFrontMm:+0.0;-0.0}]mm");
+                    }
+                }
+
+                // PART B: Capture 3-variant comparison sheets (ONLY when running with -Graphics) for user review:
+                //   - work_unity/s1_3variant_check.png (Scene 1 M0: Top=Partner POV, Bottom=Outer Side-3/4, Cols=V1|V2|V3)
+                //   - work_unity/s0_m2_3variant_check.png (Scene 0 M2 after fix: Partner POV + Front-3/4, Cols=V1|V2|V3)
+                if (SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null)
+                {
+                    foreach (var cv in UnityEngine.Object.FindObjectsByType<Canvas>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+                    {
+                        if (cv != null && cv.enabled) { cv.enabled = false; hiddenCanvases.Add(cv); }
+                    }
+                    const int pw = 512, ph = 512;
+                    camGo = new GameObject("__KneelCheckCam");
+                    var cam = camGo.AddComponent<Camera>();
+                    cam.fieldOfView = 30f;
+                    cam.nearClipPlane = 0.02f;
+                    cam.farClipPlane = 20f;
+                    cam.allowMSAA = false;
+                    cam.stereoTargetEye = StereoTargetEyeMask.None;
+                    var urpData = camGo.AddComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>();
+                    urpData.renderPostProcessing = true;
+                    rt = new RenderTexture(pw, ph, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+                    panelTex = new Texture2D(pw, ph, TextureFormat.RGBA32, false, false);
+                    cam.targetTexture = rt;
+                    s1Sheet = new Texture2D(pw * 3, ph * 2, TextureFormat.RGBA32, false, false);
+                    s0Sheet = new Texture2D(pw * 3, ph * 2, TextureFormat.RGBA32, false, false);
+
+                    void BlitPanel(Texture2D sheet, int col, int rowFromBottom, Vector3 camPos, Vector3 lookAt)
+                    {
+                        camGo.transform.position = camPos;
+                        camGo.transform.LookAt(lookAt, Vector3.up);
+                        cam.Render(); GL.Flush(); cam.Render();
+                        var prev = RenderTexture.active;
+                        RenderTexture.active = rt;
+                        panelTex.ReadPixels(new Rect(0, 0, pw, ph), 0, 0);
+                        panelTex.Apply();
+                        RenderTexture.active = prev;
+                        sheet.SetPixels32(col * pw, rowFromBottom * ph, pw, ph, panelTex.GetPixels32());
+                    }
+
+                    for (int vi = 0; vi < variants.Length; vi++)
+                    {
+                        var v = variants[vi];
+                        // Scene 1 M0 (deep thrust frame)
+                        SetVariant(v.shape);
+                        anim.SetInteger("PostureMode", 0);
+                        anim.SetInteger("MotionIndex", 6);
+                        anim.SetFloat("MotionSpeed", 1f);
+                        StepAll(42);
+                        if (gpz.worldPlugTransform != null)
+                        {
+                            gpz.GetLiveCleavageSocketWorld(gpz.activeSocketMode, out Vector3 nipW, out _);
+                            Vector3 pAx = gpz.worldPlugTransform.forward.normalized;
+                            Vector3 sideW = -Vector3.Cross(Vector3.up, pAx).normalized;
+                            Vector3 povPos = kneel02Ctrl != null ? (kneel02Ctrl.LastNeckWorldPos + Vector3.up * 0.14f) : (nipW - pAx * 0.32f + Vector3.up * 0.24f);
+                            BlitPanel(s1Sheet, vi, 1, povPos, nipW); // top row: Partner POV
+                            BlitPanel(s1Sheet, vi, 0, nipW + sideW * 0.26f - pAx * 0.10f + Vector3.up * 0.04f, nipW); // bottom row: Outer 3/4 close-up
+                        }
+
+                        // Scene 0 M2 (after fix)
+                        SetVariant(v.shape);
+                        anim.SetInteger("PostureMode", 0);
+                        anim.SetInteger("MotionIndex", 2);
+                        anim.SetFloat("MotionSpeed", 1f);
+                        StepAll(40);
+                        if (gpz.worldPlugTransform != null && chestT != null)
+                        {
+                            Vector3 focus = 0.5f * (plugCtrl.LastVisualBaseWorld + plugCtrl.LastVisualTipWorld);
+                            Vector3 pFwd = -chestT.forward;
+                            Vector3 povPos = focus - pFwd * 0.30f + Vector3.up * 0.26f;
+                            Vector3 front3Q = focus - pFwd * 0.28f + chestT.right * 0.16f + Vector3.up * 0.08f;
+                            BlitPanel(s0Sheet, vi, 1, povPos, focus);
+                            BlitPanel(s0Sheet, vi, 0, front3Q, focus);
+                        }
+                    }
+
+                    s1Sheet.Apply();
+                    s0Sheet.Apply();
+                    string workDir = Path.GetFullPath(Path.Combine(Application.dataPath, "../../work_unity"));
+                    Directory.CreateDirectory(workDir);
+                    File.WriteAllBytes(Path.Combine(workDir, "s1_3variant_check.png"), s1Sheet.EncodeToPNG());
+                    File.WriteAllBytes(Path.Combine(workDir, "s0_m2_3variant_check.png"), s0Sheet.EncodeToPNG());
+                    Debug.Log("KNEEL_PREVIEW_SAVED: s1_3variant_check.png & s0_m2_3variant_check.png");
+                }
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(baked);
+                UnityEngine.Object.DestroyImmediate(plugBaked);
+                if (camGo != null) UnityEngine.Object.DestroyImmediate(camGo);
+                if (panelTex != null) UnityEngine.Object.DestroyImmediate(panelTex);
+                if (s1Sheet != null) UnityEngine.Object.DestroyImmediate(s1Sheet);
+                if (s0Sheet != null) UnityEngine.Object.DestroyImmediate(s0Sheet);
+                if (rt != null) { rt.Release(); UnityEngine.Object.DestroyImmediate(rt); }
+                foreach (var cv in hiddenCanvases) if (cv != null) cv.enabled = true;
+                if (gpzMaskReadable != null) UnityEngine.Object.DestroyImmediate(gpzMaskReadable);
+                if (plugCtrl != null) plugCtrl.DestroyRuntimePlug();
+            }
+
+            Debug.Log("RESULT_JSON: {\"ok\":true}");
+        }
     }
 }
 #endif

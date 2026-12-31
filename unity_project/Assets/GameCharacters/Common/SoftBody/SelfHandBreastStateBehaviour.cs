@@ -194,7 +194,7 @@ namespace VRGame.SoftBody
         {
             if (_cachedSeizaPartner != null && _cachedSeizaPartner.SeizaPartnerActive)
             {
-                _cachedSeizaPartner.ForceClearSeizaStates();
+                _cachedSeizaPartner.ForceClearSeizaStates(immediateRootReset: true);
             }
         }
 

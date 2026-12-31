@@ -483,13 +483,19 @@ namespace VRGame.SoftBody
             {
                 gpz.ClearExternalBodyContourCapsules();
                 gpz.ClearExternalFrontWallSquishPlane();
+                gpz.ClearExternalRealDentParamsOverride();
                 if (_boundSharedRig != null && _boundSharedRig.plugRoot != null && gpz.worldPlugTransform == _boundSharedRig.plugRoot.transform)
                     gpz.worldPlugTransform = _savedExternalPlugTransform;
+            }
+            if (softBody != null)
+            {
+                softBody.ClearExternalForwardStretch();
             }
             if (handRig != null)
             {
                 handRig.ClearExternalHandFrontStopZ();
                 handRig.ClearLateralArmSqueezePartnerGuard();
+                handRig.ClearExternalBreastGatherOverride();
             }
             if (_boundSharedRig != null && _boundSharedRig.activeOwner == this)
             {
@@ -609,12 +615,71 @@ namespace VRGame.SoftBody
                     gpz.ClearExternalBodyContourCapsules();
                     ActiveBodyCapCount = 0;
                 }
+
+                // Scoped strictly to Scene 0 Group 1 (M2..M5) on 体型 1 (vIdx=1, Cow0) & 体型 2 (vIdx=0, Cow100):
+                // Tight GPU contact channel + constant-volume forward-inward breast wrap ("包まれてる感")
+                // while leaving M0..M1, 体型 3 (PlusXL), and all other scenes 100% bit-identical.
+                bool tightPlugCleavage = (mIdx >= 2 && mIdx <= 5) && (vIdx == 0 || vIdx == 1);
+                if (tightPlugCleavage)
+                    gpz.SetExternalRealDentParamsOverride(true, 0.80f, 0.0005f, 0.012f);
+                else
+                    gpz.ClearExternalRealDentParamsOverride();
+            }
+
+            if (softBody != null)
+            {
+                bool tightPlugCleavage = (mIdx >= 2 && mIdx <= 5) && (vIdx == 0 || vIdx == 1);
+                if (tightPlugCleavage)
+                {
+                    // Shift breasts gently forward (+6..7mm, 0 axial stretch -> preserves exact 1.000x volume & low skin strain)
+                    // so the front half of the visual plug sits enveloped inside the cleavage!
+                    float fwdSlide = (vIdx == 1) ? 0.006f : 0.007f; // Cow0: +6mm, Cow100: +7mm
+                    softBody.SetExternalForwardStretch(0f, fwdSlide, 0f);
+                }
+                else
+                {
+                    softBody.ClearExternalForwardStretch();
+                }
             }
 
             if (handRig != null)
             {
                 if (entry.lockPeakBreastForeAftOnly)
                     handRig.targetUnderLiftMeters = entry.peakSolvedUnderLiftMeters;
+
+                bool tightPlugCleavage = (mIdx >= 2 && mIdx <= 5) && (vIdx == 0 || vIdx == 1);
+                if (tightPlugCleavage)
+                {
+                    // Volume-preserving lateral compression (1/sqrt(1-s) radial fullness, det == 1.000!) + inward yaw
+                    // brings the front domes forward & inward around the plug for plush enveloping contact with low strain.
+                    bool isLatArm = (mIdx == 5);
+                    if (vIdx == 1) // 体型 1 (Cow0)
+                    {
+                        handRig.SetExternalBreastGatherOverride(
+                            true,
+                            isLatArm ? -0.0025f : 0.0005f,
+                            isLatArm ? 21.5f : 22.0f,
+                            isLatArm ? 0.865f : 0.845f,
+                            isLatArm ? 0.085f : 0.095f,
+                            ignoreBodyFitWeight: false,
+                            preserveLateralVolume: true);
+                    }
+                    else           // 体型 2 (Cow100)
+                    {
+                        handRig.SetExternalBreastGatherOverride(
+                            true,
+                            isLatArm ? -0.0005f : 0.0012f,
+                            isLatArm ? 20.5f : 21.0f,
+                            isLatArm ? 0.860f : 0.835f,
+                            isLatArm ? 0.095f : 0.105f,
+                            ignoreBodyFitWeight: false,
+                            preserveLateralVolume: true);
+                    }
+                }
+                else
+                {
+                    handRig.ClearExternalBreastGatherOverride();
+                }
 
                 if ((entry.enableBodyContourSquish || entry.enableLateralPartnerGuard) && capN > 0)
                     handRig.SetExternalHandObstacleStop(true, _evalLiveBodyCapClearanceFn, entry.handStopMarginMeters, 0.16f);

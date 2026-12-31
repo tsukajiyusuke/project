@@ -445,6 +445,7 @@ namespace VRGame.SoftBody
             gpz.realSoftnessMeters = _savedRealSoft;
             gpz.realBreastFadeStartMeters = _savedRealFadeStart;
             gpz.realBreastFadeEndMeters = _savedRealFadeEnd;
+            gpz.ClearExternalRealDentParamsOverride();
             gpz.ClearExternalTwoHandLiveContacts();
             _hasSavedGpzParams = false;
             _savedExternalPlugTransform = null;
@@ -955,19 +956,34 @@ namespace VRGame.SoftBody
                     float grabFade = 1f - Mathf.SmoothStep(0.05f, 0.45f, wFactor);
                     gpz.SetExternalTwoHandBreastGrab(grabFade > 0.01f, cal.isLeftBreast, grabFade, grabFade > 0.25f);
                 }
-                if (cal.overrideRealDentParams)
+                if (vIdx == 0)
                 {
-                    gpz.realMaxDepthMeters = cal.realMaxDepthMeters;
-                    gpz.realSoftnessMeters = cal.realSoftnessMeters;
-                    gpz.realBreastFadeStartMeters = cal.realBreastFadeStartMeters;
-                    gpz.realBreastFadeEndMeters = cal.realBreastFadeEndMeters;
+                    // Strictly scoped Scene 1 (02-0/02-1) 体型 2 (Cow100) only:
+                    // Prevent GPZ_RealDent's 50mm front-tip cave-in so the visual plug cleanly pierces
+                    // the breast tip just like 体型 1 (Cow0) and 体型 3 (PlusXL), while preserving GPZ_RodShadow/Squish/Touch.
+                    gpz.realMaxDepthMeters = 0.004f;
+                    gpz.realSoftnessMeters = 0.008f;
+                    gpz.realBreastFadeStartMeters = 0.003f;
+                    gpz.realBreastFadeEndMeters = 0.010f;
+                    gpz.SetExternalRealDentParamsOverride(true, 0.72f, 0.000f, 0.008f);
                 }
-                else if (_hasSavedGpzParams)
+                else
                 {
-                    gpz.realMaxDepthMeters = _savedRealMaxDepth;
-                    gpz.realSoftnessMeters = _savedRealSoft;
-                    gpz.realBreastFadeStartMeters = _savedRealFadeStart;
-                    gpz.realBreastFadeEndMeters = _savedRealFadeEnd;
+                    gpz.ClearExternalRealDentParamsOverride();
+                    if (cal.overrideRealDentParams)
+                    {
+                        gpz.realMaxDepthMeters = cal.realMaxDepthMeters;
+                        gpz.realSoftnessMeters = cal.realSoftnessMeters;
+                        gpz.realBreastFadeStartMeters = cal.realBreastFadeStartMeters;
+                        gpz.realBreastFadeEndMeters = cal.realBreastFadeEndMeters;
+                    }
+                    else if (_hasSavedGpzParams)
+                    {
+                        gpz.realMaxDepthMeters = _savedRealMaxDepth;
+                        gpz.realSoftnessMeters = _savedRealSoft;
+                        gpz.realBreastFadeStartMeters = _savedRealFadeStart;
+                        gpz.realBreastFadeEndMeters = _savedRealFadeEnd;
+                    }
                 }
 
                 if (fr0.hasLiveContacts && fr1.hasLiveContacts)

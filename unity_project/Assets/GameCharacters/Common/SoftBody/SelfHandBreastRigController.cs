@@ -625,6 +625,7 @@ namespace VRGame.SoftBody
         private float _extBreastInwardYawDeg;
         private float _extBreastMinSepScale = 1.0f;
         private float _extBreastLateralSqueeze;
+        private bool _extBreastPreserveLateralVolume;
 
         /// <summary>
         /// Optional medial cleavage gather override for BreastSurfaceSocketIK states (e.g. Seiza W-sit with
@@ -637,7 +638,8 @@ namespace VRGame.SoftBody
             float inwardYawDeg = 0f,
             float minSepScale = 1.0f,
             float lateralSqueeze = 0f,
-            bool ignoreBodyFitWeight = false)
+            bool ignoreBodyFitWeight = false,
+            bool preserveLateralVolume = false)
         {
             _extBreastGatherOverrideEnabled = enabled;
             _extBreastGatherIgnoreBodyFit = enabled && ignoreBodyFitWeight;
@@ -645,6 +647,7 @@ namespace VRGame.SoftBody
             _extBreastInwardYawDeg = Mathf.Clamp(inwardYawDeg, 0f, 44f);
             _extBreastMinSepScale = Mathf.Clamp(minSepScale, 0.45f, 1.0f);
             _extBreastLateralSqueeze = Mathf.Clamp(lateralSqueeze, 0f, 0.28f);
+            _extBreastPreserveLateralVolume = enabled && preserveLateralVolume;
         }
 
         public void ClearExternalBreastGatherOverride()
@@ -655,6 +658,7 @@ namespace VRGame.SoftBody
             _extBreastInwardYawDeg = 0f;
             _extBreastMinSepScale = 1.0f;
             _extBreastLateralSqueeze = 0f;
+            _extBreastPreserveLateralVolume = false;
         }
 
         // Saved unmodified clip wrist positions from Pass 1 for diagnostics
@@ -2102,7 +2106,7 @@ namespace VRGame.SoftBody
             softBody.linkedHandRig = this;
             softBody.SetLateralArmSqueezeFollowBoost(isLatSqueeze);
             softBody.SetForearmCradlePhaseSync(isArmHug);
-            softBody.SetExtraUnderSupportCradle(xlCradleLift, xlCradlePitch, armInwardGather, armInwardYaw, armMinSepScale, armLatSqueeze);
+            softBody.SetExtraUnderSupportCradle(xlCradleLift, xlCradlePitch, armInwardGather, armInwardYaw, armMinSepScale, armLatSqueeze, _extBreastGatherOverrideEnabled && _extBreastPreserveLateralVolume);
             softBody.SetSelfHandGrabInput(
                 CurrentSelfGrabWeight,
                 grabPosL,

@@ -219,6 +219,7 @@ namespace VRGame.SoftBody
         private float _extraInwardYawDeg;
         private float _extraMinSepScale = 1.0f;
         private float _extraLateralSqueeze;
+        private bool _extraLateralPreserveVolume;
         private ExternalBreastHoldParams _externalHoldL;
         private ExternalBreastHoldParams _externalHoldR;
         private bool _extPlugCapsuleEnabled;
@@ -368,7 +369,8 @@ namespace VRGame.SoftBody
             float inwardGatherMeters = 0f,
             float inwardYawDeg = 0f,
             float minSepScale = 1.0f,
-            float lateralSqueeze = 0f)
+            float lateralSqueeze = 0f,
+            bool preserveLateralVolume = false)
         {
             _extraCradleLiftMeters = Mathf.Clamp(liftMeters, -0.025f, 0.048f);
             _extraCradlePitchDeg = Mathf.Clamp(pitchUpDeg, -12f, 26f);
@@ -376,6 +378,7 @@ namespace VRGame.SoftBody
             _extraInwardYawDeg = Mathf.Clamp(inwardYawDeg, 0f, 44f);
             _extraMinSepScale = Mathf.Clamp(minSepScale, 0.45f, 1.0f);
             _extraLateralSqueeze = Mathf.Clamp(lateralSqueeze, 0f, 0.28f);
+            _extraLateralPreserveVolume = preserveLateralVolume;
         }
 
         private bool _hasCanonicalBaseBreastPose;
@@ -1863,9 +1866,13 @@ namespace VRGame.SoftBody
                     Vector3 latLocal = Quaternion.Inverse(st.restLocalRot) * (breast.parent == chestBone
                         ? Vector3.right
                         : breast.parent.InverseTransformDirection(chestBone.right));
-                    // Preserve lush vertical/forward fullness when strong lateral cleavage flattening (>0.14) is requested
-                    float radComp = _extraLateralSqueeze > 0.14f ? (1f + (_extraLateralSqueeze - 0.14f) * 0.55f) : 1.0f;
-                    finalScale = ApplyAxisScale(finalScale, latLocal, 1f - _extraLateralSqueeze, radComp);
+                    float latScale = Mathf.Max(0.72f, 1f - _extraLateralSqueeze);
+                    // When preserveLateralVolume is enabled, expand forward/vertical by 1/sqrt(latScale)
+                    // so breast volume stays strictly 1.000x (det == 1.0) while wrapping forward around the plug!
+                    float radComp = _extraLateralPreserveVolume
+                        ? (1f / Mathf.Sqrt(latScale))
+                        : (_extraLateralSqueeze > 0.14f ? (1f + (_extraLateralSqueeze - 0.14f) * 0.55f) : 1.0f);
+                    finalScale = ApplyAxisScale(finalScale, latLocal, latScale, radComp);
                 }
 
                 // 1d. Optional per-side external two-hand cupping squeeze + volume-preserving fullness (extW == 0 on all existing states)

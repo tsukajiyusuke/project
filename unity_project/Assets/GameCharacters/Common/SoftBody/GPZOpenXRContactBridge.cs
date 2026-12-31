@@ -169,6 +169,33 @@ namespace VRGame.SoftBody
             _extDentOverrideEnabled = false;
         }
 
+        private bool _extRealDentOverrideEnabled;
+        private float _extRealRadiusScale = 1.0f;
+        private float _extRealMarginMeters = 0.003f;
+        private float _extRealSoftnessMeters = 0.020f;
+
+        public float EffectiveRealRadiusScale => _extRealDentOverrideEnabled ? _extRealRadiusScale : realRadiusScale;
+        public float EffectiveRealMarginMeters => _extRealDentOverrideEnabled ? _extRealMarginMeters : realMarginMeters;
+        public float EffectiveRealSoftnessMeters => _extRealDentOverrideEnabled ? _extRealSoftnessMeters : realSoftnessMeters;
+
+        /// <summary>
+        /// Optional scoped GPZ_RealDent radius/margin/softness override (e.g., Scene 0 M2..M5 on Cow0/Cow100)
+        /// so the GPU channel hugs the actual visual plug tightly without creating air gaps.
+        /// Disabled by default -> 100% bit-identical for all other scenes, motions, and body variants.
+        /// </summary>
+        public void SetExternalRealDentParamsOverride(bool enabled, float radiusScale = 0.82f, float marginMeters = 0.001f, float softnessMeters = 0.014f)
+        {
+            _extRealDentOverrideEnabled = enabled;
+            _extRealRadiusScale = Mathf.Clamp(radiusScale, 0.50f, 1.50f);
+            _extRealMarginMeters = Mathf.Clamp(marginMeters, 0.0f, 0.020f);
+            _extRealSoftnessMeters = Mathf.Clamp(softnessMeters, 0.004f, 0.060f);
+        }
+
+        public void ClearExternalRealDentParamsOverride()
+        {
+            _extRealDentOverrideEnabled = false;
+        }
+
         [Header("External Front-Wall Breast Squish (Upright Partner Front Contact)")]
         public bool externalFrontWallSquishEnabled = false;
         public float externalFrontWallPlaneZ = 0.14f;
@@ -1881,9 +1908,9 @@ namespace VRGame.SoftBody
             _mpb.SetFloat(IdRealPartB, realActive ? 1.0f : 0.0f);
             _mpb.SetFloat(IdRealPartT, 0.0f);
             _mpb.SetFloat(IdRealPartH, 0.0f);
-            _mpb.SetFloat(IdRealRadius, realRadiusScale);
-            _mpb.SetFloat(IdRealMargin, realMarginMeters);
-            _mpb.SetFloat(IdRealSoft, realSoftnessMeters);
+            _mpb.SetFloat(IdRealRadius, EffectiveRealRadiusScale);
+            _mpb.SetFloat(IdRealMargin, EffectiveRealMarginMeters);
+            _mpb.SetFloat(IdRealSoft, EffectiveRealSoftnessMeters);
             _mpb.SetFloat(IdRealDepth, realMaxDepthMeters);
             _mpb.SetVector(IdRealFade, new Vector4(0.03f, 0.10f, realBreastFadeStartMeters, realBreastFadeEndMeters));
             _mpb.SetVector(IdRealFadeH, new Vector4(0.02f, 0.05f, 0.0f, 0.0f));
