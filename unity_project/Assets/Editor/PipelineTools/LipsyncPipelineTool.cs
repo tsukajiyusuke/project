@@ -2616,7 +2616,6 @@ namespace VRGame.Editor.PipelineTools
                     exprCtrl.expressionBlendSec = 0.22f;
                     exprCtrl.eyePitchTransitionSec = 0.32f;
                     exprCtrl.vowelReleaseSec = 0.06f;
-                    exprCtrl.normalSilentVowelAWeight = 90f;
                     exprCtrl.lipsyncMouthSuppressGain = 1.0f;
                     exprCtrl.vowelWeightScale = 1.0f;
                     exprCtrl.blinkIntervalMinSec = 2.4f;
@@ -2694,10 +2693,11 @@ namespace VRGame.Editor.PipelineTools
                 const float dt = 1f / 60f;
                 float GetW(int idx) => idx >= 0 ? simFace.GetBlendShapeWeight(idx) : 0f;
                 float MaxVowelW() => simVowelIdx.Max(i => GetW(i));
+                float SumVowelW() => simVowelIdx.Sum(i => GetW(i));
                 float MaxNonAVowelW() => simVowelIdx.Skip(1).Max(i => GetW(i));
                 float MaxNVowelW() => simNVowelIdx.Max(i => GetW(i));
                 float SumNVowelW() => simNVowelIdx.Sum(i => GetW(i));
-                float expectedSilentA = Mathf.Clamp(simCtrl.normalSilentVowelAWeight, 0f, 100f);
+                const float expectedSilentA = 90f;
 
                 // Test 1: Normal scene Idle + basic blink 01 (eye_close) + resting vowel A (90)
                 simCtrl.SetSceneMode(ExpressionSceneMode.Normal);
@@ -2739,7 +2739,7 @@ namespace VRGame.Editor.PipelineTools
                     if (!simCtrl.StartVirtualClip(cid))
                         throw new InvalidOperationException("Failed to start virtual clip: " + cid);
 
-                    float peakP1 = 0f, peakBrow = 0f, peakVowel = 0f, maxHeart = 0f, maxNVowel = 0f;
+                    float peakP1 = 0f, peakBrow = 0f, peakVowel = 0f, maxMouthSum = 0f, maxHeart = 0f, maxNVowel = 0f;
                     bool triggeredBlink = false;
                     int safetyFrames = 0;
                     while (simCtrl.IsSpeaking && safetyFrames < 900)
@@ -2755,6 +2755,7 @@ namespace VRGame.Editor.PipelineTools
                         peakP1 = Mathf.Max(peakP1, p1);
                         peakBrow = Mathf.Max(peakBrow, GetW(idxBrowTare));
                         peakVowel = Mathf.Max(peakVowel, MaxVowelW());
+                        maxMouthSum = Mathf.Max(maxMouthSum, SumVowelW());
                         maxNVowel = Mathf.Max(maxNVowel, MaxNVowelW());
                         maxHeart = Mathf.Max(maxHeart, GetW(idxPupilHeart));
                         speakMaxEyeSum = Mathf.Max(speakMaxEyeSum, p1 + cl);
@@ -2770,11 +2771,11 @@ namespace VRGame.Editor.PipelineTools
                     float endBrow = GetW(idxBrowTare);
                     float endVowelA = GetW(simVowelIdx[0]);
                     float endNonAVowel = MaxNonAVowelW();
-                    bool clipOk = peakP1 >= 95f && peakBrow >= 95f && peakVowel >= 20f && maxNVowel < 0.01f && maxHeart < 0.01f
+                    bool clipOk = peakP1 >= 95f && peakBrow >= 95f && peakVowel >= 20f && maxMouthSum <= 100.5f && maxNVowel < 0.01f && maxHeart < 0.01f
                         && endP1 < 1.0f && endBrow < 1.0f
                         && Mathf.Abs(endVowelA - expectedSilentA) < 0.5f && endNonAVowel < 0.5f;
                     if (!clipOk) testSpeakingPass = false;
-                    Debug.Log($"LIPSYNC_INTEGRATE_TEST: Test2_NormalSpeak[{cid}]={(clipOk ? "PASS" : "FAIL")} peakP1={peakP1.ToString("F1", CultureInfo.InvariantCulture)} peakBrow={peakBrow.ToString("F1", CultureInfo.InvariantCulture)} peakVowel={peakVowel.ToString("F1", CultureInfo.InvariantCulture)} endP1={endP1.ToString("F2", CultureInfo.InvariantCulture)} endA={endVowelA.ToString("F1", CultureInfo.InvariantCulture)}");
+                    Debug.Log($"LIPSYNC_INTEGRATE_TEST: Test2_NormalSpeak[{cid}]={(clipOk ? "PASS" : "FAIL")} peakP1={peakP1.ToString("F1", CultureInfo.InvariantCulture)} peakBrow={peakBrow.ToString("F1", CultureInfo.InvariantCulture)} peakVowel={peakVowel.ToString("F1", CultureInfo.InvariantCulture)} maxMouthSum={maxMouthSum.ToString("F2", CultureInfo.InvariantCulture)} endP1={endP1.ToString("F2", CultureInfo.InvariantCulture)} endA={endVowelA.ToString("F1", CultureInfo.InvariantCulture)}");
                 }
                 bool testSpeakingCrossfadeOk = speakMaxEyeSum <= 100.1f && speakBlinkPeakClose >= 95f && speakBlinkMinPleasure1 <= 5f;
                 if (!testSpeakingCrossfadeOk) testSpeakingPass = false;
@@ -3357,17 +3358,20 @@ namespace VRGame.Editor.PipelineTools
                 new FacialExpressionPreset
                 {
                     presetId = CharacterVoiceExpressionLibrary.PresetDefaultIdle,
-                    description = "Normal scene idle with Blink 01 (eye_close)",
+                    description = "Normal scene idle with default Mouth あ=90 + Blink 01 (eye_close)",
                     enableRandomBlink = true,
                     blinkBlendShapeName = "eye_close",
                     blinkWeight = 100f,
                     eyePitchUpDeg = 0f,
-                    shapes = new List<BlendShapeWeightTarget>(),
+                    shapes = new List<BlendShapeWeightTarget>
+                    {
+                        new BlendShapeWeightTarget("あ", 90f, BlendShapeLayer.Mouth),
+                    },
                 },
                 new FacialExpressionPreset
                 {
                     presetId = CharacterVoiceExpressionLibrary.PresetSpeakingNormal,
-                    description = "Normal scene speaking (normal/change/changed): Eye 14 (eye_pleasure_1) + Brow 15 (brow_tare) + Blink 01 (eye_close)",
+                    description = "Normal scene speaking (normal/change/changed): Eye 14 (eye_pleasure_1) + Brow 15 (brow_tare) + default Mouth あ=90 + Blink 01 (eye_close)",
                     enableRandomBlink = true,
                     blinkBlendShapeName = "eye_close",
                     blinkWeight = 100f,
@@ -3376,12 +3380,13 @@ namespace VRGame.Editor.PipelineTools
                     {
                         new BlendShapeWeightTarget("eye_pleasure_1", 100f, BlendShapeLayer.Eye),
                         new BlendShapeWeightTarget("brow_tare", 100f, BlendShapeLayer.Brow),
+                        new BlendShapeWeightTarget("あ", 90f, BlendShapeLayer.Mouth),
                     },
                 },
                 new FacialExpressionPreset
                 {
                     presetId = CharacterVoiceExpressionLibrary.PresetExcitedFlag,
-                    description = "Normal scene persistent game flag ON (continue/outburst/climax/finish phase): Eye 16 (eye_pleasure_3) + Brow 15 (brow_tare) + Effect 29 (pupil_shape_heart) + Blink 01 (eye_close)",
+                    description = "Normal scene persistent game flag ON (continue/outburst/climax/finish phase): Eye 16 (eye_pleasure_3) + Brow 15 (brow_tare) + default Mouth あ=90 + Effect 29 (pupil_shape_heart) + Blink 01 (eye_close)",
                     enableRandomBlink = true,
                     blinkBlendShapeName = "eye_close",
                     blinkWeight = 100f,
@@ -3390,6 +3395,7 @@ namespace VRGame.Editor.PipelineTools
                     {
                         new BlendShapeWeightTarget("eye_pleasure_3", 100f, BlendShapeLayer.Eye),
                         new BlendShapeWeightTarget("brow_tare", 100f, BlendShapeLayer.Brow),
+                        new BlendShapeWeightTarget("あ", 90f, BlendShapeLayer.Mouth),
                         new BlendShapeWeightTarget("pupil_shape_heart", 100f, BlendShapeLayer.Effect),
                     },
                 },
