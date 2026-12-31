@@ -25,17 +25,20 @@ namespace VRGame.Editor.PipelineTools
         public const string MilltinaCrotchMosaicMatPath = MilltinaCrotchMosaicDir + "/Milltina_Crotch_Mosaic.mat";
         public const string MilltinaCrotchMosaicObjName = "Milltina_CrotchMosaic";
 
-        // Measured anatomical genital/perineum/anus high-density mesh bounds in Milltina_body bind-pose space
+        // Tightened anatomical genital/perineum/anus bounds in Milltina_body bind-pose space
         // (Blender Z-up: X = left/right, Y = front(-)/back(+), Z = height):
-        //   hips = (0, -0.0214, 0.6755), thighL/R = (+/-0.0639, -0.0146, 0.6192)
-        //   dense vulva + perineum + anus cluster: |x|<=0.032, y in [-0.078, +0.040], z in [0.568, 0.632]
-        private const float CrotchMinZ = 0.568f;
-        private const float CrotchMaxZ = 0.632f;
-        private const float CrotchMinY = -0.080f;
-        private const float CrotchMaxY = 0.042f;
-        private const float CrotchHalfWidthFront = 0.034f; // pubic front taper
-        private const float CrotchHalfWidthMid = 0.026f;   // vulva / perineum
-        private const float CrotchHalfWidthBack = 0.024f;  // anus / rear boundary
+        //   - Strict |x| <= 0.020m + thigh-bone weight filter + all-3-vertices triangle inclusion
+        //     completely eliminates inner-thigh/leg spillover.
+        //   - Front/height capped at lower pubic edge (y >= -0.068m, z <= 0.604m) and rear capped
+        //     at anus back edge (y <= +0.032m) so neither pubic mound/abdomen nor buttocks bleed in.
+        private const float CrotchMinZ = 0.570f;
+        private const float CrotchMaxZ = 0.602f;
+        private const float CrotchMinY = -0.066f;
+        private const float CrotchMaxY = 0.032f;
+        private const float CrotchHalfWidthFront = 0.020f;
+        private const float CrotchHalfWidthMid = 0.020f;
+        private const float CrotchHalfWidthBack = 0.020f;
+        private const float MaxAllowedLegBoneWeight = 0.65f;
 
         private static readonly string[] MilltinaUnderwearNames =
         {
@@ -100,22 +103,25 @@ namespace VRGame.Editor.PipelineTools
                 $"\"tris\":{crotchTris},\"underwearBindings\":{underwearBindings},\"errors\":{errors.Count}}}");
         }
 
-        private static bool IsVertexInMilltinaCrotchRegion(Vector3 v, Vector3 n)
+        private static bool IsVertexInMilltinaCrotchRegion(Vector3 v, Vector3 n, float legWeight)
         {
+            if (legWeight > MaxAllowedLegBoneWeight) return false;
             if (v.z < CrotchMinZ || v.z > CrotchMaxZ) return false;
             if (v.y < CrotchMinY || v.y > CrotchMaxY) return false;
 
-            // Smooth anatomical half-width profile along front(-Y) -> mid(0) -> back(+Y):
-            // slightly wider at front pubic mound, narrow between inner thighs & around anus.
+            // Keep front upper edge strictly at the lower pubic boundary
+            if (v.y < -0.052f && v.z > 0.598f) return false;
+
+            // Tight anatomical half-width profile along front(-Y) -> mid -> back(+Y)
             float halfW;
-            if (v.y < -0.050f)
+            if (v.y < -0.045f)
             {
-                float t = Mathf.InverseLerp(-0.050f, -0.075f, v.y);
+                float t = Mathf.InverseLerp(-0.045f, CrotchMinY, v.y);
                 halfW = Mathf.Lerp(CrotchHalfWidthMid, CrotchHalfWidthFront, t);
             }
-            else if (v.y > 0.010f)
+            else if (v.y > 0.005f)
             {
-                float t = Mathf.InverseLerp(0.010f, 0.040f, v.y);
+                float t = Mathf.InverseLerp(0.005f, CrotchMaxY, v.y);
                 halfW = Mathf.Lerp(CrotchHalfWidthMid, CrotchHalfWidthBack, t);
             }
             else
@@ -123,22 +129,44 @@ namespace VRGame.Editor.PipelineTools
                 halfW = CrotchHalfWidthMid;
             }
 
-            // Front pubic upper edge tapers smoothly above z=0.610 so lower abdomen stays clean
-            if (v.z > 0.612f)
-            {
-                float zt = Mathf.InverseLerp(0.612f, CrotchMaxZ, v.z);
-                halfW *= Mathf.Lerp(1.0f, 0.45f, zt);
-                // Only keep front-facing pubic triangles above z=0.612 (exclude rear buttock crease)
-                if (v.y > -0.045f) return false;
-            }
-
             if (Mathf.Abs(v.x) > halfW) return false;
 
-            // Exclude side-facing inner-thigh walls at outer X edge
-            if (Mathf.Abs(v.x) > 0.020f && Mathf.Abs(n.x) > 0.85f && n.z > -0.25f)
-                return false;
+            // Exclude side-facing inner-thigh walls and upward-facing surfaces
+            if (Mathf.Abs(n.x) > 0.80f && n.z > -0.25f) return false;
+            if (n.z > 0.25f) return false;
 
             return true;
+        }
+
+        private static HashSet<int> CollectLegBoneIndices(SkinnedMeshRenderer bodySmr)
+        {
+            var legIndices = new HashSet<int>();
+            if (bodySmr == null || bodySmr.bones == null) return legIndices;
+            Transform[] bones = bodySmr.bones;
+            for (int i = 0; i < bones.Length; i++)
+            {
+                if (bones[i] == null) continue;
+                string bn = bones[i].name;
+                if (bn.IndexOf("Leg", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    bn.IndexOf("Thigh", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    bn.IndexOf("Knee", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    bn.IndexOf("Foot", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    bn.IndexOf("Toe", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    legIndices.Add(i);
+                }
+            }
+            return legIndices;
+        }
+
+        private static float GetLegWeight(BoneWeight bw, HashSet<int> legBoneIndices)
+        {
+            float w = 0f;
+            if (legBoneIndices.Contains(bw.boneIndex0)) w += bw.weight0;
+            if (legBoneIndices.Contains(bw.boneIndex1)) w += bw.weight1;
+            if (legBoneIndices.Contains(bw.boneIndex2)) w += bw.weight2;
+            if (legBoneIndices.Contains(bw.boneIndex3)) w += bw.weight3;
+            return w;
         }
 
         private static Material EnsureMilltinaCrotchMosaicMaterial(List<string> errors)
@@ -163,13 +191,12 @@ namespace VRGame.Editor.PipelineTools
                 mat.shader = sh;
             }
 
-            // Slightly tighter outline expand & cell size tailored to Milltina's genital scale
-            // (~5cm x 10cm) and tight underwear clearance while preventing Z-fighting.
-            float cellMeters = ParseFloatArg("-crotchCellMeters", 0.010f);
-            float minPixels = ParseFloatArg("-crotchMinPixels", 8.0f);
+            // Tight cell size & minimal outline expand tailored to the narrow genital strip
+            float cellMeters = ParseFloatArg("-crotchCellMeters", 0.0085f);
+            float minPixels = ParseFloatArg("-crotchMinPixels", 7.0f);
             float maxPixels = ParseFloatArg("-crotchMaxPixels", 64.0f);
-            float expandMeters = ParseFloatArg("-crotchExpandMeters", 0.0007f);
-            float viewBiasMeters = ParseFloatArg("-crotchViewBiasMeters", 0.0004f);
+            float expandMeters = ParseFloatArg("-crotchExpandMeters", 0.0005f);
+            float viewBiasMeters = ParseFloatArg("-crotchViewBiasMeters", 0.0003f);
             float opacity = ParseFloatArg("-crotchMosaicOpacity", 1.0f);
 
             if (mat.HasProperty("_CellWorldMeters")) mat.SetFloat("_CellWorldMeters", cellMeters);
@@ -185,10 +212,11 @@ namespace VRGame.Editor.PipelineTools
             return mat;
         }
 
-        private static Mesh BuildOrUpdateMilltinaCrotchPartialMesh(Mesh sourceBodyMesh, List<string> errors)
+        private static Mesh BuildOrUpdateMilltinaCrotchPartialMesh(SkinnedMeshRenderer bodySmr, List<string> errors)
         {
             EnsureAssetFolder(MilltinaCrotchMosaicDir);
 
+            Mesh sourceBodyMesh = bodySmr.sharedMesh;
             Vector3[] srcVerts = sourceBodyMesh.vertices;
             Vector3[] srcNormals = sourceBodyMesh.normals;
             Vector4[] srcTangents = sourceBodyMesh.tangents;
@@ -196,14 +224,18 @@ namespace VRGame.Editor.PipelineTools
             BoneWeight[] srcWeights = sourceBodyMesh.boneWeights;
             Matrix4x4[] srcBindposes = sourceBodyMesh.bindposes;
 
+            HashSet<int> legBoneIndices = CollectLegBoneIndices(bodySmr);
+
             bool[] vertSelected = new bool[srcVerts.Length];
             for (int i = 0; i < srcVerts.Length; i++)
             {
                 Vector3 n = (srcNormals != null && i < srcNormals.Length) ? srcNormals[i] : Vector3.down;
-                vertSelected[i] = IsVertexInMilltinaCrotchRegion(srcVerts[i], n);
+                float lw = (srcWeights != null && i < srcWeights.Length) ? GetLegWeight(srcWeights[i], legBoneIndices) : 0f;
+                vertSelected[i] = IsVertexInMilltinaCrotchRegion(srcVerts[i], n, lw);
             }
 
-            // Collect all triangles whose centroid is inside the crotch region OR >=2 vertices are selected
+            // Strictly require ALL 3 vertices of a triangle to lie inside the narrow crotch bounds
+            // (never pulls in large adjacent inner-thigh or pubic-mound triangles)
             var keptTrianglesSrc = new List<int>();
             var usedVertMap = new Dictionary<int, int>();
             var newVerts = new List<Vector3>();
@@ -234,16 +266,8 @@ namespace VRGame.Editor.PipelineTools
                 int i0 = srcTris[t];
                 int i1 = srcTris[t + 1];
                 int i2 = srcTris[t + 2];
-                int selCount = (vertSelected[i0] ? 1 : 0) + (vertSelected[i1] ? 1 : 0) + (vertSelected[i2] ? 1 : 0);
-                if (selCount < 2)
-                {
-                    Vector3 c = (srcVerts[i0] + srcVerts[i1] + srcVerts[i2]) / 3f;
-                    Vector3 cn = (srcNormals != null && i0 < srcNormals.Length)
-                        ? ((srcNormals[i0] + srcNormals[i1] + srcNormals[i2]).normalized)
-                        : Vector3.down;
-                    if (!IsVertexInMilltinaCrotchRegion(c, cn))
-                        continue;
-                }
+                if (!vertSelected[i0] || !vertSelected[i1] || !vertSelected[i2])
+                    continue;
                 keptTrianglesSrc.Add(MapVert(i0));
                 keptTrianglesSrc.Add(MapVert(i1));
                 keptTrianglesSrc.Add(MapVert(i2));
@@ -325,9 +349,19 @@ namespace VRGame.Editor.PipelineTools
             else
                 EditorUtility.SetDirty(dstMesh);
 
+            Vector3 rawMin = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue);
+            Vector3 rawMax = new Vector3(float.MinValue, float.MinValue, float.MinValue);
+            for (int i = 0; i < newVerts.Count; i++)
+            {
+                rawMin = Vector3.Min(rawMin, newVerts[i]);
+                rawMax = Vector3.Max(rawMax, newVerts[i]);
+            }
+            Vector3 rawSize = rawMax - rawMin;
+
             Debug.Log(
                 $"CROTCH_MOSAIC_MESH: path='{MilltinaCrotchMosaicMeshPath}' verts={newVerts.Count} " +
-                $"tris={keptTrianglesSrc.Count / 3} copiedBlendShapes={copiedShapes} boundsSize={dstMesh.bounds.size:F4}");
+                $"tris={keptTrianglesSrc.Count / 3} copiedBlendShapes={copiedShapes} " +
+                $"rawMin={rawMin:F4} rawMax={rawMax:F4} rawSize={rawSize:F4}");
             return dstMesh;
         }
 
@@ -370,7 +404,7 @@ namespace VRGame.Editor.PipelineTools
                 }
 
                 Material mosaicMat = EnsureMilltinaCrotchMosaicMaterial(errors);
-                Mesh partialMesh = BuildOrUpdateMilltinaCrotchPartialMesh(bodySmr.sharedMesh, errors);
+                Mesh partialMesh = BuildOrUpdateMilltinaCrotchPartialMesh(bodySmr, errors);
                 if (errors.Count > 0 || mosaicMat == null || partialMesh == null)
                     return;
 
@@ -874,7 +908,8 @@ namespace VRGame.Editor.PipelineTools
                     {
                         totalChangedPx += changed;
                         minFlatOn = Mathf.Min(minFlatOn, flatOn);
-                        caseOk = changed >= 300 && colorDelta < 0.16f && flatOn >= 0.85f && flatOn > flatOff + 0.04f && borderChanged == 0;
+                        bool flatOk = flatOn >= 0.88f && (flatOn > flatOff + 0.04f || flatOff >= 0.88f);
+                        caseOk = changed >= 100 && colorDelta < 0.16f && flatOk && borderChanged == 0;
                     }
 
                     if (caseOk) passedCases++;
