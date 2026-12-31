@@ -13,13 +13,21 @@ using VRProject.Playable;
 
 namespace VRGame.UI
 {
+    public enum PartnerDisplayMode
+    {
+        Normal = 0,
+        Translucent = 1,
+        Hidden = 2
+    }
+
     /// <summary>
     /// Runtime controller for Tab 3 (詳細設定):
     ///   1. セーブ (5 save slots + 保存 / 読込 + 上書きの確認 modal dialog, JSON persistence across Tabs 0–3)
     ///   2. 視線追従 (ON/OFF eyeball camera gaze on CharacterFaceExpressionController while keeping head fixed to motion)
+    ///   2b. パートナー表示 (inline pulldown: 通常 / 半透明 / 非表示; default 通常)
     ///   3. 明るさ (4 presets: 1=Midnight faint moonlight, 2=Stronger moonlight, 3=Sunset dim warm, 4=Daytime)
     ///   4. ボリューム設定 (3 sliders: メイン音量 80% / ボイス音量 100% / SE音量 70%)
-    ///   5. 品質 (4 shader quality tiers on lilSSRT / GPZ_lilSSRT via MaterialPropertyBlock: 低 / 中 / 高 / 最高)
+    ///   5. 品質 (4 shader quality tiers on lilSSRT / GPZ_lilSSRT via MaterialPropertyBlock: 低 / 中 / 高 / 最高; default 中)
     ///   6. 連動機器 (interactive mock connection/operation toggles + status indicator + -200..+200 ms delay slider)
     ///   7. 設定をリセット (restores Tab 3 defaults without erasing saved slots)
     /// </summary>
@@ -28,10 +36,12 @@ namespace VRGame.UI
         public const int SaveSlotCount = 5;
         public const int BrightnessStageCount = 4;
         public const int QualityStageCount = 4;
+        public const int PartnerDisplayModeCount = 3;
 
         public const int DefaultBrightnessLevel = 2; // 月明かり (default startup brightness)
-        public const int DefaultShaderQualityIndex = 2; // 高 (_LilSSRTAOQuality = 2 High)
+        public const int DefaultShaderQualityIndex = 1; // 中 (_LilSSRTAOQuality = 1 Medium)
         public const bool DefaultEyeGazeEnabled = true;
+        public const PartnerDisplayMode DefaultPartnerDisplayMode = PartnerDisplayMode.Normal;
         public const bool DefaultSubtitlesEnabled = true;
 
         public const int DefaultMainVolume = 80;
@@ -135,8 +145,9 @@ namespace VRGame.UI
             // Tab 2
             public CharacterAppearanceController.CharacterAppearanceSaveSnapshot character;
 
-            // Tab 3 (per-slot saveable items ONLY: 視線追従 / ボイスの間隔 / 明るさ)
+            // Tab 3 (per-slot saveable items ONLY: 視線追従 / パートナー表示 / ボイスの間隔 / 明るさ)
             public bool eyeGazeEnabled = DefaultEyeGazeEnabled;
+            public int partnerDisplayMode = (int)DefaultPartnerDisplayMode;
             public int brightnessLevel = DefaultBrightnessLevel;
             public float voiceIntervalMinSec = DefaultVoiceIntervalMinSec;
             public float voiceIntervalMaxSec = DefaultVoiceIntervalMaxSec;
@@ -169,6 +180,7 @@ namespace VRGame.UI
         [SerializeField] private RectTransform scrollContentRect;
         [SerializeField] private RectTransform saveSectionRect;
         [SerializeField] private RectTransform gazeSectionRect;
+        [SerializeField] private RectTransform partnerDisplaySectionRect;
         [SerializeField] private RectTransform brightnessSectionRect;
         [SerializeField] private RectTransform volumeSectionRect;
         [SerializeField] private RectTransform voiceIntervalSectionRect;
@@ -197,6 +209,16 @@ namespace VRGame.UI
 
         [Header("2. Eye Gaze (視線追従)")]
         [SerializeField] private SwitchBoxRefs eyeGazeSwitch;
+
+        [Header("2b. Partner Display (パートナー表示: 通常 / 半透明 / 非表示)")]
+        [SerializeField] private Button partnerDisplayDropdownButton;
+        [SerializeField] private TMP_Text partnerDisplayDropdownValueLabel;
+        [SerializeField] private TMP_Text partnerDisplayDropdownChevronLabel;
+        [SerializeField] private GameObject partnerDisplayOverlayRoot;
+        [SerializeField] private RectTransform partnerDisplayDropdownPanel;
+        [SerializeField] private Button partnerDisplayBackdropButton;
+        [SerializeField] private StageButtonRefs[] partnerDisplayOptionButtons = Array.Empty<StageButtonRefs>();
+        [SerializeField] private Material partnerTranslucentMaterial;
 
         [Header("3. Brightness (明るさ 1..4)")]
         [SerializeField] private StageButtonRefs[] brightnessButtons = Array.Empty<StageButtonRefs>();
@@ -292,6 +314,17 @@ namespace VRGame.UI
         private AllFoursUpperBodyPostureController _allFoursCtrl;
         private SupineStraddlePartnerController _supineCtrl;
 
+        private struct PartnerRendererBackup
+        {
+            public Material[] originalMaterials;
+            public ShadowCastingMode originalShadowCasting;
+        }
+
+        private readonly Dictionary<Renderer, PartnerRendererBackup> _partnerRendererBackups = new Dictionary<Renderer, PartnerRendererBackup>(8);
+        private readonly List<Renderer> _deadPartnerRendererKeys = new List<Renderer>(8);
+        private GameObject _lastStyledPartnerInstance;
+        private PartnerDisplayMode _lastStyledPartnerMode = PartnerDisplayMode.Normal;
+
         private string _customSaveFilePath;
         private Func<DateTime> _clockOverride;
         private bool _listenersBound;
@@ -305,6 +338,15 @@ namespace VRGame.UI
 
         public int SelectedSaveSlotIndex { get; private set; }
         public bool EyeGazeEnabled { get; private set; } = DefaultEyeGazeEnabled;
+        public PartnerDisplayMode ActivePartnerDisplayMode { get; private set; } = DefaultPartnerDisplayMode;
+        public bool IsPartnerDisplayDropdownOpen => partnerDisplayOverlayRoot != null && partnerDisplayOverlayRoot.activeSelf;
+        public RectTransform PartnerDisplaySectionRect => partnerDisplaySectionRect;
+        public RectTransform PartnerDisplayDropdownButtonRect => partnerDisplayDropdownButton != null ? partnerDisplayDropdownButton.GetComponent<RectTransform>() : null;
+        public RectTransform PartnerDisplayDropdownPanelRect => partnerDisplayDropdownPanel;
+        public string PartnerDisplayDropdownChevronText => partnerDisplayDropdownChevronLabel != null ? partnerDisplayDropdownChevronLabel.text : string.Empty;
+        public string PartnerDisplayDropdownValueText => partnerDisplayDropdownValueLabel != null ? partnerDisplayDropdownValueLabel.text : string.Empty;
+        public Material PartnerTranslucentMaterial => partnerTranslucentMaterial;
+        public event Action<PartnerDisplayMode> OnPartnerDisplayModeChanged;
         public int BrightnessLevel { get; private set; } = DefaultBrightnessLevel; // 1..4
         public int ShaderQualityIndex { get; private set; } = DefaultShaderQualityIndex; // 0..3
         public int MainVolumePercent { get; private set; } = DefaultMainVolume;
@@ -346,8 +388,8 @@ namespace VRGame.UI
         public RectTransform ResetButtonRect => resetButtonRect;
         public int BoundSsrtRendererCount => _characterSsrtRenderers.Count;
         public float LastAppliedMenuQualityValue { get; private set; } = DefaultShaderQualityIndex + 1f;
-        public float LastAppliedFakeBounceStrength { get; private set; } = 0.42f;
-        public float LastAppliedHairFakeBounceStrength { get; private set; } = 0.42f;
+        public float LastAppliedFakeBounceStrength { get; private set; } = 0.30f;
+        public float LastAppliedHairFakeBounceStrength { get; private set; } = 0.0f;
         public Color LastAppliedRoomTint { get; private set; } = Color.white;
 
         private void Awake()
@@ -367,7 +409,10 @@ namespace VRGame.UI
         private void Update()
         {
             if (Application.isPlaying)
+            {
                 SyncLiveMfpConnectionStatus(forceRefresh: false);
+                SyncLivePartnerDisplayIfChanged();
+            }
         }
 
         private void OnEnable()
@@ -421,6 +466,7 @@ namespace VRGame.UI
             SelectedSaveSlotIndex = 0;
             CloseOverwriteModal();
             CloseLanguageDropdownModal();
+            ClosePartnerDisplayDropdown();
             ApplyDefaultTab3ValuesInternal(applyToScene: true, applySavedGlobalSettings: ShouldLoadGlobalSettingsFromDisk());
             if (pageScrollRect != null)
                 pageScrollRect.verticalNormalizedPosition = 1f;
@@ -508,6 +554,8 @@ namespace VRGame.UI
 
         private void OpenOverwriteModal(int slotIndex, string existingTimestamp)
         {
+            CloseLanguageDropdownModal();
+            ClosePartnerDisplayDropdown();
             _pendingOverwriteSlotIndex = slotIndex;
             if (overwritePromptText != null)
                 UiLocalizationManager.ApplyText(overwritePromptText, UiLocalizationManager.Format("advanced.save.overwrite_prompt_format", "スロット {0} のデータを上書きしますか？", slotIndex + 1));
@@ -546,6 +594,7 @@ namespace VRGame.UI
                     ? menuController.CharacterAppearance.CaptureSaveSnapshot()
                     : null,
                 eyeGazeEnabled = EyeGazeEnabled,
+                partnerDisplayMode = (int)ActivePartnerDisplayMode,
                 brightnessLevel = BrightnessLevel,
                 voiceIntervalMinSec = VoiceIntervalMinSec,
                 voiceIntervalMaxSec = VoiceIntervalMaxSec
@@ -582,9 +631,10 @@ namespace VRGame.UI
             if (menuController != null && menuController.AutoTransition != null && rec.autoTransition != null)
                 menuController.AutoTransition.ApplySaveSnapshot(rec.autoTransition);
 
-            // 5) Restore Tab 3 saveable items ONLY (視線追従 / ボイスの間隔 / 明るさ).
+            // 5) Restore Tab 3 saveable items ONLY (視線追従 / パートナー表示 / ボイスの間隔 / 明るさ).
             //    Volume, Shader Quality, Language & Subtitles are global persistent settings and MUST NOT be overwritten by slot loads.
             SetEyeGazeEnabled(rec.eyeGazeEnabled);
+            SetPartnerDisplayModeIndex(rec.partnerDisplayMode);
             SetBrightnessLevel(rec.brightnessLevel);
             // Backwards compatibility for legacy save files created before voiceIntervalMinSec/MaxSec existed
             if (rec.voiceIntervalMaxSec >= VoiceIntervalMinLimitSec)
@@ -610,6 +660,103 @@ namespace VRGame.UI
             EyeGazeEnabled = enabled;
             ApplyEyeGazeToCharacter(snapImmediate: !Application.isPlaying);
             RefreshEyeGazeVisuals();
+        }
+
+        // =========================================================================
+        // 2b. PARTNER DISPLAY (パートナー表示: 通常 / 半透明 / 非表示)
+        // =========================================================================
+
+        public void TogglePartnerDisplayDropdown()
+        {
+            if (IsPartnerDisplayDropdownOpen)
+                ClosePartnerDisplayDropdown();
+            else
+                OpenPartnerDisplayDropdown();
+        }
+
+        public void OpenPartnerDisplayDropdown()
+        {
+            CloseOverwriteModal();
+            CloseLanguageDropdownModal();
+            RefreshPartnerDisplayVisuals();
+            if (partnerDisplayOverlayRoot != null)
+                partnerDisplayOverlayRoot.SetActive(true);
+            PositionPartnerDisplayDropdownPanel();
+            RefreshPartnerDisplayChevron();
+        }
+
+        public void ClosePartnerDisplayDropdown()
+        {
+            if (partnerDisplayOverlayRoot != null)
+                partnerDisplayOverlayRoot.SetActive(false);
+            RefreshPartnerDisplayChevron();
+        }
+
+        public void SetPartnerDisplayModeIndex(int modeIndex)
+        {
+            int clamped = Mathf.Clamp(modeIndex, 0, PartnerDisplayModeCount - 1);
+            SetPartnerDisplayMode((PartnerDisplayMode)clamped);
+        }
+
+        public void SetPartnerDisplayMode(PartnerDisplayMode mode)
+        {
+            bool changed = ActivePartnerDisplayMode != mode;
+            ActivePartnerDisplayMode = mode;
+            ClosePartnerDisplayDropdown();
+            ApplyPartnerDisplayModeToScene();
+            RefreshPartnerDisplayVisuals();
+            if (changed)
+                OnPartnerDisplayModeChanged?.Invoke(ActivePartnerDisplayMode);
+        }
+
+        private void PositionPartnerDisplayDropdownPanel()
+        {
+            if (partnerDisplayDropdownPanel == null || partnerDisplayDropdownButton == null || partnerDisplayOverlayRoot == null)
+                return;
+
+            RectTransform overlayRt = partnerDisplayOverlayRoot.GetComponent<RectTransform>();
+            RectTransform btnRt = partnerDisplayDropdownButton.GetComponent<RectTransform>();
+            if (overlayRt == null || btnRt == null)
+                return;
+
+            Canvas.ForceUpdateCanvases();
+
+            Vector3[] corners = new Vector3[4];
+            btnRt.GetWorldCorners(corners);
+            Vector3 localBL = overlayRt.InverseTransformPoint(corners[0]);
+            Vector3 localBR = overlayRt.InverseTransformPoint(corners[3]);
+
+            float btnWidth = Mathf.Max(160f, Mathf.Abs(localBR.x - localBL.x));
+            const float rowHeight = 46f;
+            const float rowSpacing = 4f;
+            const float verticalPad = 12f;
+            float panelHeight = verticalPad + PartnerDisplayModeCount * rowHeight + (PartnerDisplayModeCount - 1) * rowSpacing;
+
+            Vector2 anchorOrigin = overlayRt.rect.center;
+            partnerDisplayDropdownPanel.anchorMin = new Vector2(0.5f, 0.5f);
+            partnerDisplayDropdownPanel.anchorMax = new Vector2(0.5f, 0.5f);
+            partnerDisplayDropdownPanel.pivot = new Vector2(0f, 1f);
+            partnerDisplayDropdownPanel.sizeDelta = new Vector2(btnWidth, panelHeight);
+            partnerDisplayDropdownPanel.anchoredPosition = new Vector2(localBL.x - anchorOrigin.x, localBL.y - anchorOrigin.y - 4f);
+        }
+
+        private void RefreshPartnerDisplayChevron()
+        {
+            if (partnerDisplayDropdownChevronLabel != null)
+                partnerDisplayDropdownChevronLabel.text = IsPartnerDisplayDropdownOpen ? "▲" : "▼";
+        }
+
+        private static string GetPartnerDisplayModeLabel(PartnerDisplayMode mode)
+        {
+            switch (mode)
+            {
+                case PartnerDisplayMode.Translucent:
+                    return UiLocalizationManager.Get("advanced.partner_display.translucent", "半透明");
+                case PartnerDisplayMode.Hidden:
+                    return UiLocalizationManager.Get("advanced.partner_display.hidden", "非表示");
+                default:
+                    return UiLocalizationManager.Get("advanced.partner_display.normal", "通常");
+            }
         }
 
         // =========================================================================
@@ -758,6 +905,7 @@ namespace VRGame.UI
         public void OpenLanguageDropdownModal()
         {
             CloseOverwriteModal();
+            ClosePartnerDisplayDropdown();
             RebuildLanguageModalOptions();
             if (languageModalRoot != null)
                 languageModalRoot.SetActive(true);
@@ -951,6 +1099,7 @@ namespace VRGame.UI
         {
             CloseOverwriteModal();
             CloseLanguageDropdownModal();
+            ClosePartnerDisplayDropdown();
             ApplyDefaultTab3ValuesInternal(applyToScene: true, applySavedGlobalSettings: false);
             SaveGlobalSettingsIfAllowed();
             RefreshAllVisuals();
@@ -959,6 +1108,7 @@ namespace VRGame.UI
         private void ApplyDefaultTab3ValuesInternal(bool applyToScene, bool applySavedGlobalSettings)
         {
             EyeGazeEnabled = DefaultEyeGazeEnabled;
+            ActivePartnerDisplayMode = DefaultPartnerDisplayMode;
             BrightnessLevel = DefaultBrightnessLevel;
             if (applySavedGlobalSettings && _globalSettings != null && _globalSettings.hasData)
             {
@@ -1072,6 +1222,7 @@ namespace VRGame.UI
         public void ApplyAllEnvironmentSettingsToScene()
         {
             ApplyEyeGazeToCharacter(snapImmediate: !Application.isPlaying);
+            ApplyPartnerDisplayModeToScene();
             ApplyBrightnessToScene();
             ApplyShaderQualityToScene();
             NotifyEffectiveVoiceVolumeChanged();
@@ -1232,6 +1383,146 @@ namespace VRGame.UI
 
             if (_faceController != null)
                 _faceController.SetCameraEyeGazeEnabled(EyeGazeEnabled, snapImmediate);
+        }
+
+        public void ApplyPartnerDisplayModeToScene()
+        {
+            AutoResolveSceneEnvironmentIfNeeded();
+
+            bool showPartnerMesh = ActivePartnerDisplayMode != PartnerDisplayMode.Hidden;
+            if (_kneelCtrl != null) _kneelCtrl.SetShowPartnerMeshInPlayMode(showPartnerMesh);
+            if (_kneel02Ctrl != null) _kneel02Ctrl.SetShowPartnerMeshInPlayMode(showPartnerMesh);
+            if (_seizaCtrl != null) _seizaCtrl.SetShowPartnerMeshInPlayMode(showPartnerMesh);
+            if (_forearmCtrl != null) _forearmCtrl.SetShowPartnerMeshInPlayMode(showPartnerMesh);
+            if (_allFoursCtrl != null) _allFoursCtrl.SetShowPartnerMeshInPlayMode(showPartnerMesh);
+            if (_supineCtrl != null) _supineCtrl.SetShowPartnerMeshInPlayMode(showPartnerMesh);
+
+            ApplyPartnerMaterialOverrideOnAllKnownInstances();
+        }
+
+        private GameObject ResolveCurrentActivePartnerInstance()
+        {
+            if (_seizaCtrl != null && _seizaCtrl.ActivePartnerInstance != null) return _seizaCtrl.ActivePartnerInstance;
+            if (_forearmCtrl != null && _forearmCtrl.ActivePartnerInstance != null) return _forearmCtrl.ActivePartnerInstance;
+            if (_kneel02Ctrl != null && _kneel02Ctrl.ActivePartnerInstance != null) return _kneel02Ctrl.ActivePartnerInstance;
+            if (_kneelCtrl != null && _kneelCtrl.ActivePartnerInstance != null) return _kneelCtrl.ActivePartnerInstance;
+            if (_allFoursCtrl != null && _allFoursCtrl.ActivePartnerInstance != null) return _allFoursCtrl.ActivePartnerInstance;
+            if (_supineCtrl != null && _supineCtrl.ActivePartnerInstance != null) return _supineCtrl.ActivePartnerInstance;
+            return null;
+        }
+
+        private void SyncLivePartnerDisplayIfChanged()
+        {
+            GameObject activeInst = ResolveCurrentActivePartnerInstance();
+            if (activeInst != _lastStyledPartnerInstance || ActivePartnerDisplayMode != _lastStyledPartnerMode)
+            {
+                ApplyPartnerDisplayModeToScene();
+            }
+        }
+
+        private void ApplyPartnerMaterialOverrideOnAllKnownInstances()
+        {
+            if (_partnerRendererBackups.Count > 0)
+            {
+                _deadPartnerRendererKeys.Clear();
+                foreach (var kv in _partnerRendererBackups)
+                {
+                    if (kv.Key == null)
+                        _deadPartnerRendererKeys.Add(kv.Key);
+                }
+                for (int i = 0; i < _deadPartnerRendererKeys.Count; i++)
+                    _partnerRendererBackups.Remove(_deadPartnerRendererKeys[i]);
+            }
+
+            ApplyPartnerMaterialOverrideOnInstance(_kneelCtrl != null ? _kneelCtrl.ActivePartnerInstance : null);
+            ApplyPartnerMaterialOverrideOnInstance(_kneel02Ctrl != null ? _kneel02Ctrl.ActivePartnerInstance : null);
+            ApplyPartnerMaterialOverrideOnInstance(_seizaCtrl != null ? _seizaCtrl.ActivePartnerInstance : null);
+            ApplyPartnerMaterialOverrideOnInstance(_forearmCtrl != null ? _forearmCtrl.ActivePartnerInstance : null);
+            ApplyPartnerMaterialOverrideOnInstance(_allFoursCtrl != null ? _allFoursCtrl.ActivePartnerInstance : null);
+            ApplyPartnerMaterialOverrideOnInstance(_supineCtrl != null ? _supineCtrl.ActivePartnerInstance : null);
+
+            _lastStyledPartnerInstance = ResolveCurrentActivePartnerInstance();
+            _lastStyledPartnerMode = ActivePartnerDisplayMode;
+        }
+
+        private void ApplyPartnerMaterialOverrideOnInstance(GameObject partnerInst)
+        {
+            if (partnerInst == null)
+                return;
+
+            Renderer[] renderers = partnerInst.GetComponentsInChildren<Renderer>(true);
+            bool useTranslucent = ActivePartnerDisplayMode == PartnerDisplayMode.Translucent && partnerTranslucentMaterial != null;
+            bool visible = ActivePartnerDisplayMode != PartnerDisplayMode.Hidden;
+
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                Renderer r = renderers[i];
+                if (r == null) continue;
+
+                if (!_partnerRendererBackups.TryGetValue(r, out PartnerRendererBackup backup))
+                {
+                    Material[] currentMats = r.sharedMaterials;
+                    var copy = new Material[currentMats != null ? currentMats.Length : 0];
+                    if (currentMats != null)
+                        Array.Copy(currentMats, copy, currentMats.Length);
+                    backup = new PartnerRendererBackup
+                    {
+                        originalMaterials = copy,
+                        originalShadowCasting = r.shadowCastingMode
+                    };
+                    _partnerRendererBackups[r] = backup;
+                }
+
+                if (useTranslucent)
+                {
+                    int slotCount = Mathf.Max(1, backup.originalMaterials != null ? backup.originalMaterials.Length : 1);
+                    Material[] cur = r.sharedMaterials;
+                    bool needsSwap = cur == null || cur.Length != slotCount;
+                    if (!needsSwap)
+                    {
+                        for (int m = 0; m < slotCount; m++)
+                        {
+                            if (cur[m] != partnerTranslucentMaterial)
+                            {
+                                needsSwap = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (needsSwap)
+                    {
+                        var transMats = new Material[slotCount];
+                        for (int m = 0; m < slotCount; m++) transMats[m] = partnerTranslucentMaterial;
+                        r.sharedMaterials = transMats;
+                    }
+                    r.shadowCastingMode = ShadowCastingMode.Off;
+                }
+                else
+                {
+                    if (backup.originalMaterials != null && backup.originalMaterials.Length > 0)
+                    {
+                        Material[] cur = r.sharedMaterials;
+                        bool needsRestore = cur == null || cur.Length != backup.originalMaterials.Length;
+                        if (!needsRestore)
+                        {
+                            for (int m = 0; m < backup.originalMaterials.Length; m++)
+                            {
+                                if (cur[m] != backup.originalMaterials[m])
+                                {
+                                    needsRestore = true;
+                                    break;
+                                }
+                            }
+                        }
+                        if (needsRestore)
+                            r.sharedMaterials = backup.originalMaterials;
+                    }
+                    r.shadowCastingMode = backup.originalShadowCasting;
+                }
+
+                if (r.enabled != visible)
+                    r.enabled = visible;
+            }
         }
 
         private void ApplyBrightnessToScene()
@@ -1634,6 +1925,7 @@ namespace VRGame.UI
         {
             RefreshSaveSlotsVisuals();
             RefreshEyeGazeVisuals();
+            RefreshPartnerDisplayVisuals();
             RefreshBrightnessVisuals();
             RefreshVolumeRowVisual(mainVolumeRow, MainVolumePercent);
             RefreshVolumeRowVisual(voiceVolumeRow, VoiceVolumePercent);
@@ -1733,6 +2025,25 @@ namespace VRGame.UI
                 Image knobImg = eyeGazeSwitch.knobRect.GetComponent<Image>();
                 if (knobImg != null)
                     knobImg.color = EyeGazeEnabled ? ColKnobCream : ColKnobOff;
+            }
+        }
+
+        private void RefreshPartnerDisplayVisuals()
+        {
+            if (partnerDisplayDropdownValueLabel != null)
+                UiLocalizationManager.ApplyText(partnerDisplayDropdownValueLabel, GetPartnerDisplayModeLabel(ActivePartnerDisplayMode));
+            RefreshPartnerDisplayChevron();
+
+            if (partnerDisplayOptionButtons != null)
+            {
+                int activeIdx = (int)ActivePartnerDisplayMode;
+                for (int i = 0; i < partnerDisplayOptionButtons.Length && i < PartnerDisplayModeCount; i++)
+                {
+                    StageButtonRefs opt = partnerDisplayOptionButtons[i];
+                    if (opt.label != null)
+                        UiLocalizationManager.ApplyText(opt.label, GetPartnerDisplayModeLabel((PartnerDisplayMode)i));
+                    ApplyStageButtonVisual(opt, i == activeIdx);
+                }
             }
         }
 
@@ -1915,7 +2226,25 @@ namespace VRGame.UI
                 deviceDelaySlider.onValueChanged.AddListener(v => { if (!_suppressUiCallbacks) SetDeviceDelayMs(Mathf.RoundToInt(v)); });
 
             if (pageScrollRect != null)
-                pageScrollRect.onValueChanged.AddListener(_ => { if (IsLanguageDropdownOpen) CloseLanguageDropdownModal(); });
+                pageScrollRect.onValueChanged.AddListener(_ =>
+                {
+                    if (IsLanguageDropdownOpen) CloseLanguageDropdownModal();
+                    if (IsPartnerDisplayDropdownOpen) ClosePartnerDisplayDropdown();
+                });
+
+            if (partnerDisplayDropdownButton != null)
+                partnerDisplayDropdownButton.onClick.AddListener(TogglePartnerDisplayDropdown);
+            if (partnerDisplayBackdropButton != null)
+                partnerDisplayBackdropButton.onClick.AddListener(ClosePartnerDisplayDropdown);
+            if (partnerDisplayOptionButtons != null)
+            {
+                for (int i = 0; i < partnerDisplayOptionButtons.Length && i < PartnerDisplayModeCount; i++)
+                {
+                    int capturedModeIdx = i;
+                    if (partnerDisplayOptionButtons[i].button != null)
+                        partnerDisplayOptionButtons[i].button.onClick.AddListener(() => SetPartnerDisplayModeIndex(capturedModeIdx));
+                }
+            }
 
             if (languageDropdownButton != null)
                 languageDropdownButton.onClick.AddListener(ToggleLanguageDropdown);
@@ -2044,6 +2373,28 @@ namespace VRGame.UI
             languageModalCloseButton = langModalClose;
             languageOptionsContainer = langOptionsContainer;
             languageOptionTemplate = langOptionTemplate;
+        }
+
+        public void EditorBindPartnerDisplayReferences(
+            RectTransform partnerSec,
+            Button dropdownBtn,
+            TMP_Text dropdownValLbl,
+            TMP_Text dropdownChevronLbl,
+            GameObject overlayRoot,
+            RectTransform dropdownPanel,
+            Button backdropBtn,
+            StageButtonRefs[] optionButtons,
+            Material translucentMat)
+        {
+            partnerDisplaySectionRect = partnerSec;
+            partnerDisplayDropdownButton = dropdownBtn;
+            partnerDisplayDropdownValueLabel = dropdownValLbl;
+            partnerDisplayDropdownChevronLabel = dropdownChevronLbl;
+            partnerDisplayOverlayRoot = overlayRoot;
+            partnerDisplayDropdownPanel = dropdownPanel;
+            partnerDisplayBackdropButton = backdropBtn;
+            partnerDisplayOptionButtons = optionButtons ?? Array.Empty<StageButtonRefs>();
+            partnerTranslucentMaterial = translucentMat;
         }
 
         public void EditorBindSceneEnvironment(

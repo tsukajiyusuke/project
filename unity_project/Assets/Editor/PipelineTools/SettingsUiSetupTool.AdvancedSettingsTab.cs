@@ -276,12 +276,28 @@ namespace VRGame.Editor.PipelineTools
                 knobRect = swKnobRt
             };
 
-            // 2b) ボイスの間隔 SECTION (right side of same row as 視線追従: x = 222..right, y = -208..-348, height = 140 px)
+            // 2b) パートナー表示 SECTION (middle of same row as 視線追従: x = 222..462, y = -208..-348, width = 240 px, height = 140 px)
+            BuildPartnerDisplaySectionAndOverlay(
+                contentGo.transform,
+                page.transform,
+                fontBold,
+                fontMedium,
+                sprites,
+                out RectTransform partnerSecRt,
+                out Button partnerDropBtn,
+                out TMP_Text partnerDropValTxt,
+                out TMP_Text partnerDropChevronTxt,
+                out GameObject partnerOverlayGo,
+                out RectTransform partnerDropdownPanelRt,
+                out Button partnerOverlayBackdropBtn,
+                out AdvancedSettingsController.StageButtonRefs[] partnerOptBtnRefs);
+
+            // 2c) ボイスの間隔 SECTION (right side of same row: x = 474..right, y = -208..-348, height = 140 px)
             RectTransform voiceIntSecRt = CreateAdvSectionCard(contentGo.transform, "VoiceIntervalSection", topY: -208f, height: 140f, sprites);
             voiceIntSecRt.anchorMin = new Vector2(0f, 1f);
             voiceIntSecRt.anchorMax = new Vector2(1f, 1f);
             voiceIntSecRt.pivot = new Vector2(0.5f, 1f);
-            voiceIntSecRt.offsetMin = new Vector2(222f, -348f);
+            voiceIntSecRt.offsetMin = new Vector2(474f, -348f);
             voiceIntSecRt.offsetMax = new Vector2(0f, -208f);
 
             GameObject voiceIntInnerGo = CreateRect("VoiceIntervalInner", voiceIntSecRt);
@@ -615,6 +631,18 @@ namespace VRGame.Editor.PipelineTools
                 langOptionTemplateGo,
                 langDropdownPanelRt,
                 langDropChevronTxt);
+
+            partnerOverlayGo.transform.SetAsLastSibling();
+            advCtrl.EditorBindPartnerDisplayReferences(
+                partnerSecRt,
+                partnerDropBtn,
+                partnerDropValTxt,
+                partnerDropChevronTxt,
+                partnerOverlayGo,
+                partnerDropdownPanelRt,
+                partnerOverlayBackdropBtn,
+                partnerOptBtnRefs,
+                EnsurePartnerTranslucentMaterial());
 
             return page;
         }
@@ -1595,7 +1623,19 @@ namespace VRGame.Editor.PipelineTools
 
                     GetLocalXBoundsInViewport(vp, advCtrl.GazeSectionRect, out _, out float gazeMaxX);
                     GetLocalXBoundsInViewport(vp, advCtrl.VoiceIntervalSectionRect, out float voiceMinX, out float voiceMaxX);
+                    bool partnerRowOk = true;
+                    if (advCtrl.PartnerDisplaySectionRect != null)
+                    {
+                        GetLocalBoundsInViewport(vp, advCtrl.PartnerDisplaySectionRect, out float partTop, out float partBot);
+                        GetLocalXBoundsInViewport(vp, advCtrl.PartnerDisplaySectionRect, out float partMinX, out float partMaxX);
+                        partnerRowOk =
+                            Mathf.Abs(gazeTop - partTop) <= 1f &&
+                            Mathf.Abs(gazeBot - partBot) <= 1f &&
+                            partMinX >= gazeMaxX + 8f &&
+                            voiceMinX >= partMaxX + 8f;
+                    }
                     voiceRowBesideGazeOk =
+                        partnerRowOk &&
                         Mathf.Abs(gazeTop - voiceTop) <= 1f &&
                         Mathf.Abs(gazeBot - voiceBot) <= 1f &&
                         voiceMinX >= gazeMaxX + 8f &&
@@ -2253,7 +2293,10 @@ namespace VRGame.Editor.PipelineTools
                 bool savedClean = !advCtrl.IsOverwriteModalOpen && advCtrl.IsSlotPopulated(1);
 
                 advCtrl.ResetTab3SettingsToDefaults();
-                bool resetClean = advCtrl.BrightnessLevel == AdvancedSettingsController.DefaultBrightnessLevel && advCtrl.ShaderQualityIndex == 2 && advCtrl.MainVolumePercent == AdvancedSettingsController.DefaultMainVolume && advCtrl.EyeGazeEnabled &&
+                bool resetClean = advCtrl.BrightnessLevel == AdvancedSettingsController.DefaultBrightnessLevel &&
+                    advCtrl.ShaderQualityIndex == AdvancedSettingsController.DefaultShaderQualityIndex &&
+                    advCtrl.ActivePartnerDisplayMode == AdvancedSettingsController.DefaultPartnerDisplayMode &&
+                    advCtrl.MainVolumePercent == AdvancedSettingsController.DefaultMainVolume && advCtrl.EyeGazeEnabled &&
                     Mathf.Approximately(advCtrl.VoiceIntervalMinSec, AdvancedSettingsController.DefaultVoiceIntervalMinSec) &&
                     Mathf.Approximately(advCtrl.VoiceIntervalMaxSec, AdvancedSettingsController.DefaultVoiceIntervalMaxSec);
 

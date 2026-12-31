@@ -239,6 +239,7 @@ namespace VRGame.Editor.PipelineTools
                 if (p.EndsWith("/SaveSection/SaveButton/Label", StringComparison.Ordinal)) return "advanced.save.save_button";
                 if (p.EndsWith("/SaveSection/LoadButton/Label", StringComparison.Ordinal)) return "advanced.save.load_button";
                 if (p.EndsWith("/GazeSection/HeaderTitle", StringComparison.Ordinal)) return "advanced.eye_gaze.header";
+                if (p.EndsWith("/PartnerDisplaySection/HeaderTitle", StringComparison.Ordinal)) return "advanced.partner_display.header";
                 if (p.Contains("/VoiceIntervalSection/") && p.EndsWith("/Title", StringComparison.Ordinal)) return "advanced.voice_interval.header";
                 if (p.EndsWith("/BrightnessSection/HeaderTitle", StringComparison.Ordinal)) return "advanced.brightness.header";
                 if (p.EndsWith("/VolumeSection/HeaderTitle", StringComparison.Ordinal)) return "advanced.volume.header";
@@ -297,6 +298,8 @@ namespace VRGame.Editor.PipelineTools
                 || p.Contains("/LanguageDropdownButton/")
                 || p.Contains("/LanguageOptionTemplate/")
                 || p.Contains("/LanguageOption_")
+                || p.Contains("/PartnerDisplayDropdownButton/")
+                || p.Contains("/PartnerDisplayOption_")
                 || (p.Contains("/OverwriteConfirmModal/") && (p.EndsWith("/PromptText", StringComparison.Ordinal) || p.EndsWith("/TimestampText", StringComparison.Ordinal)));
         }
 
