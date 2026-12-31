@@ -2145,7 +2145,7 @@ namespace VRGame.Editor.PipelineTools
                     if (softBody.springProxyRight != null) softBody.springProxyRight.localRotation = Quaternion.identity;
                     softBody.ResetSimulationState();
 
-                    for (int mIdx = 2; mIdx <= 4; mIdx++)
+                    for (int mIdx = 0; mIdx <= 4; mIdx++)
                     {
                         anim.SetInteger("PostureMode", 0);
                         anim.SetInteger("MotionIndex", mIdx);
@@ -2164,6 +2164,9 @@ namespace VRGame.Editor.PipelineTools
                         float minPartnerPalmMm = 999f, minPartnerFingMm = 999f, minPartnerThumbMm = 999f;
                         float maxWristStepMm = 0f, maxElbowStepMm = 0f;
                         int penVertsMaxL = 0, penVertsMaxR = 0;
+                        // Track breast-Z vs hand-Z correlation (detects opposite-direction hand motion when breast moves forward!)
+                        var brZHist = new float[24];
+                        var hdZHist = new float[24];
 
                         Vector3 prevWL = Vector3.zero, prevWR = Vector3.zero, prevEL = Vector3.zero, prevER = Vector3.zero;
                         bool hasPrev = false;
@@ -2183,6 +2186,8 @@ namespace VRGame.Editor.PipelineTools
                         {
                             StepAll(1);
                             Vector3 wL = lHandT.position, wR = rHandT.position, eL = lElbT.position, eR = rElbT.position;
+                            brZHist[sf] = 0.5f * (softBody.breastLeft.position.z + softBody.breastRight.position.z);
+                            hdZHist[sf] = 0.5f * (wL.z + wR.z);
                             if (hasPrev)
                             {
                                 maxWristStepMm = Mathf.Max(maxWristStepMm, Mathf.Max(Vector3.Distance(wL, prevWL), Vector3.Distance(wR, prevWR)) * 1000f);
@@ -2281,6 +2286,23 @@ namespace VRGame.Editor.PipelineTools
                                 maxThInterDistMmR = Mathf.Max(maxThInterDistMmR, EvalSignedDistToBreast(rThInterT.position, brPosR, brNrmR) * 1000f);
                         }
 
+                        float meanBz = 0f, meanHz = 0f, minBz = float.MaxValue, maxBz = float.MinValue, minHz = float.MaxValue, maxHz = float.MinValue;
+                        for (int k = 0; k < 24; k++)
+                        {
+                            meanBz += brZHist[k]; meanHz += hdZHist[k];
+                            if (brZHist[k] < minBz) minBz = brZHist[k]; if (brZHist[k] > maxBz) maxBz = brZHist[k];
+                            if (hdZHist[k] < minHz) minHz = hdZHist[k]; if (hdZHist[k] > maxHz) maxHz = hdZHist[k];
+                        }
+                        meanBz /= 24f; meanHz /= 24f;
+                        float cov = 0f, varB = 0f, varH = 0f;
+                        for (int k = 0; k < 24; k++)
+                        {
+                            float db = brZHist[k] - meanBz, dh = hdZHist[k] - meanHz;
+                            cov += db * dh; varB += db * db; varH += dh * dh;
+                        }
+                        float zCorr = (varB > 1e-8f && varH > 1e-8f) ? (cov / Mathf.Sqrt(varB * varH)) : 1f;
+                        string zMotionStr = mIdx <= 1 ? $" zCorr={zCorr:+0.00;-0.00}(brZ={(maxBz-minBz)*1000f:F1},hdZ={(maxHz-minHz)*1000f:F1}mm)" : "";
+
                         string partnerStr = capN > 0 ? $"P={minPartnerPalmMm:F1}/F={minPartnerFingMm:F1}/T={minPartnerThumbMm:F1}mm" : "n/a";
                         Debug.Log(
                             $"KNEEL_HAND_DIAG[{v.label},M{mIdx}]: " +
@@ -2291,7 +2313,7 @@ namespace VRGame.Editor.PipelineTools
                             $"thumbPen(L={worstThumbPenMmL:F1},R={worstThumbPenMmR:F1})mm " +
                             $"palmPen(L={worstPalmPenMmL:F1},R={worstPalmPenMmR:F1})mm " +
                             $"stopShift(L={maxStopShiftMmL:F1},R={maxStopShiftMmR:F1})mm " +
-                            $"partnerMin({partnerStr}) step(W={maxWristStepMm:F1},E={maxElbowStepMm:F1})mm");
+                            $"partnerMin({partnerStr}) step(W={maxWristStepMm:F1},E={maxElbowStepMm:F1})mm{zMotionStr}");
                     }
                 }
             }

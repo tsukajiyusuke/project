@@ -725,22 +725,23 @@ namespace VRGame.SoftBody
                     handRig.ClearExternalBreastGatherOverride();
                 }
 
-                // Scoped strictly to Scene 0 PlusXL (vIdx==2) M2..M4 & Cow100 (vIdx==0) M4:
+                // Scoped strictly to Scene 0 PlusXL (vIdx==2) M0..M4 & Cow100 (vIdx==0) M4:
                 // Mirror the live 8-capsule GPZ_BodyContourSquish into SelfHandBreastRigController so palm,
                 // all 4 fingers, and thumb conform directly to the TRUE GPU-squished breast surface on the
-                // outer-back flank (zero breast burial, zero floating fingertips, clean partner clearance!).
-                bool scopedHandFingerFix = (vIdx == 2 && mIdx >= 2 && mIdx <= 4) || (vIdx == 0 && mIdx == 4);
+                // rear-outer flank (hands start behind partner wall -> move 1:1 with breasts on M0/M1 without
+                // reversing, zero breast burial, zero floating palm/fingers!).
+                bool scopedHandFingerFix = (vIdx == 2 && mIdx >= 0 && mIdx <= 4) || (vIdx == 0 && mIdx == 4);
                 if (scopedHandFingerFix)
                 {
                     bool isPlusXL = (vIdx == 2);
-                    bool isPlusXlM2 = isPlusXL && (mIdx == 2);
-                    float sockLiftM = isPlusXL ? -0.006f : -0.016f;
-                    float sockOutM  = isPlusXL ?  0.046f :  0.034f;
-                    float sockBackM = isPlusXL ?  0.068f :  0.038f;
-                    float yawDelta  = isPlusXL ? -42.0f  : -36.0f;
-                    float rollDelta = 0.0f;
-                    float poleDelta = isPlusXL ?  26.0f  :  18.0f;
-                    float wristFlex = isPlusXL ?  -2.0f  :  -2.5f;
+                    bool isPlusXlM0 = isPlusXL && (mIdx == 0);
+                    bool isPlusXlM1 = isPlusXL && (mIdx == 1);
+                    float sockLiftM = isPlusXlM0 ? -0.012f : (isPlusXlM1 ? -0.004f : (isPlusXL ? -0.006f : -0.016f));
+                    float sockOutM  = isPlusXlM0 ?  0.048f : (isPlusXlM1 ?  0.044f : (isPlusXL ?  0.046f :  0.034f));
+                    float sockBackM = isPlusXlM0 ?  0.076f : (isPlusXL   ?  0.068f :  0.038f);
+                    float yawDelta  = isPlusXlM0 ? -32.0f  : (isPlusXlM1 ? -40.0f  : (isPlusXL ? -42.0f  : -36.0f));
+                    float poleDelta = isPlusXlM0 ?  24.0f  : (isPlusXlM1 ?  24.0f  : (isPlusXL ?  26.0f  :  18.0f));
+                    float wristFlex = isPlusXlM0 ?  -2.5f  : (isPlusXL   ?  -2.0f  :  -2.5f);
                     if (entry.enableBodyContourSquish && capN > 0)
                     {
                         handRig.SetExternalBodyContourMirror(
@@ -762,9 +763,9 @@ namespace VRGame.SoftBody
                         true,
                         handRig.wristDorsiflexOffsetDeg,
                         handRig.wristYawOffsetDeg + yawDelta,
-                        handRig.wristRollOffsetDeg + rollDelta,
+                        handRig.wristRollOffsetDeg,
                         handRig.shoulderElbowPoleOffsetDeg + poleDelta);
-                    handRig.SetLiveFingerBreastConform(true, targetClearanceMeters: 0.0005f, extraWristFlexDeg: wristFlex, hugThumbBase: isPlusXlM2);
+                    handRig.SetLiveFingerBreastConform(true, targetClearanceMeters: 0.0005f, extraWristFlexDeg: wristFlex);
                     handRig.ClearExternalHandFrontStopZ();
                     _appliedScopedHandPoseOverride = true;
                 }
