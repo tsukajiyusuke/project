@@ -21,42 +21,71 @@ MonoBehaviour:
     poolAMesh: {fileID: 4300000, guid: 8d6f2af408991b24c8c2b4825456c942, type: 2}
     poolABoneNames:
     - Chest
-    - Breast_L
     - Breast_R
+    - Breast_R.001
+    - Breast_L
+    - Breast_L.001
     poolARootBoneName: Chest
     poolBMesh: {fileID: 4300000, guid: 31bfe9504e92e7b45ae84ab904fd42c7, type: 2}
     poolBBoneNames:
     - Chest
-    - Breast_R
     - Breast_L
+    - Breast_L.001
+    - Breast_R
+    - Breast_R.001
     poolBRootBoneName: Chest
   - bodyShape: 1
     poolAMesh: {fileID: 4300000, guid: 0255ec0557430f34a885d5ddb8feb65e, type: 2}
     poolABoneNames:
     - Chest
-    - Breast_L
     - Breast_R
+    - Breast_R.001
+    - Breast_L
+    - Breast_L.001
     poolARootBoneName: Chest
     poolBMesh: {fileID: 4300000, guid: 276fe29c47324e443b8dd8fd5ec8e4ab, type: 2}
     poolBBoneNames:
     - Chest
-    - Breast_R
     - Breast_L
     - Breast_L.001
+    - Breast_R
+    - Breast_R.001
     poolBRootBoneName: Chest
   - bodyShape: 2
     poolAMesh: {fileID: 4300000, guid: 83c3800b02cae8d49a385a0983328bd0, type: 2}
     poolABoneNames:
     - Chest
-    - Breast_L
     - Breast_R
+    - Breast_R.001
+    - Breast_L
+    - Breast_L.001
     poolARootBoneName: Chest
     poolBMesh: {fileID: 4300000, guid: 1b027b9a59de40449b84bee08f1240b9, type: 2}
     poolBBoneNames:
     - Chest
-    - Breast_R
     - Breast_L
+    - Breast_L.001
+    - Breast_R
+    - Breast_R.001
     poolBRootBoneName: Chest
+  partnerSubNavelPool:
+    bodyShape: 0
+    poolAMesh: {fileID: 4300000, guid: 2d58f271c7300b0448b2b5b11b9eae8f, type: 2}
+    poolABoneNames:
+    - pelvis
+    - spine_01
+    - spine_02
+    - thigh_r
+    - thigh_l
+    poolARootBoneName: pelvis
+    poolBMesh: {fileID: 4300000, guid: e0fa359d188cd9643b75f5babbe92d56, type: 2}
+    poolBBoneNames:
+    - pelvis
+    - spine_01
+    - spine_02
+    - thigh_r
+    - thigh_l
+    poolBRootBoneName: pelvis
   execPhase:
     durationSec: 2.42
     jet:

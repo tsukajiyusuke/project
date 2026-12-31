@@ -33,6 +33,12 @@ namespace VRProject.Playable
             Clear = 3
         }
 
+        public const int SceneIndexKneel = 0;
+        public const int SceneIndexNipple = 1;
+        public const int SceneIndexLap = 2;
+        public const int SceneIndexAllFours = 3;
+        public const int SceneIndexSupine = 4;
+
         private static readonly int PropColorId = Shader.PropertyToID("_Color");
 
         [Header("Profile & Scene References")]
@@ -66,7 +72,10 @@ namespace VRProject.Playable
         private SkinnedMeshRenderer _poolARenderer;
         private SkinnedMeshRenderer _poolBRenderer;
         private Transform _boundCharacterRoot;
+        private Transform _boundPoolTargetRoot;
         private MilltinaNoBraBodyShape _boundBodyShape = (MilltinaNoBraBodyShape)(-1);
+        private bool _boundToPartner;
+        private int _lastObservedSceneIndex = -1;
         private GPZOpenXRContactBridge _cachedGpzBridge;
         private SoftBodyBreastController _cachedSoftBody;
 
@@ -103,6 +112,8 @@ namespace VRProject.Playable
         public int TriggerCount { get; private set; }
         public int ClearCount { get; private set; }
         public MilltinaNoBraBodyShape ActiveVariantShape => _boundBodyShape;
+        public bool IsBoundToPartner => _boundToPartner;
+        public int ActiveSceneIndex => ResolveCurrentSceneIndex();
         public Vector3 LastJetWorldPos { get; private set; }
         public Vector3 LastJetWorldForward { get; private set; } = Vector3.forward;
         public float LastJetAlpha { get; private set; }
@@ -198,6 +209,8 @@ namespace VRProject.Playable
                 voiceController.OnCumTriggered += HandleVoiceCumTriggered;
             if (appearanceController != null)
                 appearanceController.OnBodyVariantChanged += HandleBodyVariantChanged;
+            if (menuController != null)
+                menuController.OnSceneChanged += HandleSceneChanged;
             _eventsBound = true;
         }
 
@@ -210,7 +223,16 @@ namespace VRProject.Playable
                 voiceController.OnCumTriggered -= HandleVoiceCumTriggered;
             if (appearanceController != null)
                 appearanceController.OnBodyVariantChanged -= HandleBodyVariantChanged;
+            if (menuController != null)
+                menuController.OnSceneChanged -= HandleSceneChanged;
             _eventsBound = false;
+        }
+
+        private void HandleSceneChanged(int newSceneIndex, SettingsUiSceneCatalog.SceneEntry sceneEntry)
+        {
+            _lastObservedSceneIndex = newSceneIndex;
+            _boundPoolTargetRoot = null;
+            ResetImmediate();
         }
 
         private void HandleVoiceCumTriggered(bool isDoublePress)
@@ -224,8 +246,19 @@ namespace VRProject.Playable
             ApplyCurrentPhaseVisuals();
         }
 
+        private int ResolveCurrentSceneIndex()
+        {
+            return menuController != null ? menuController.ActiveSceneIndex : SceneIndexLap;
+        }
+
+        private bool IsCumSuppressedInCurrentScene()
+        {
+            return ResolveCurrentSceneIndex() == SceneIndexNipple;
+        }
+
         /// <summary>
         /// Triggers the 2.42s ejaculation animation (GPZ_Cum_Exec) followed by indefinite Stay.
+        /// Suppressed completely (both Jet and Pool hidden) in Scene 1 (Nipple).
         /// Safe to call repeatedly (restarts Exec cleanly).
         /// </summary>
         public void TriggerCum()
@@ -234,7 +267,14 @@ namespace VRProject.Playable
             if (!HasCompleteAssets)
                 return;
 
-            EnsureBoundToActiveCharacter(forceRebind: false);
+            _lastObservedSceneIndex = ResolveCurrentSceneIndex();
+            if (IsCumSuppressedInCurrentScene())
+            {
+                ResetImmediate();
+                return;
+            }
+
+            EnsureBoundToActiveCharacter(forceRebind: true);
             _phase = CumPhase.Exec;
             _phaseTimeSec = 0f;
             TriggerCount++;
@@ -299,7 +339,25 @@ namespace VRProject.Playable
             if (!HasCompleteAssets)
                 return;
 
-            // Detect body variant / active character change even if event didn't fire (e.g. EditMode tests)
+            // Detect scene switches (even in headless/EditMode tests) and immediately clear Cum visuals!
+            int currentScene = ResolveCurrentSceneIndex();
+            if (_lastObservedSceneIndex >= 0 && currentScene != _lastObservedSceneIndex)
+            {
+                _lastObservedSceneIndex = currentScene;
+                _boundPoolTargetRoot = null;
+                ResetImmediate();
+                return;
+            }
+            _lastObservedSceneIndex = currentScene;
+
+            if (IsCumSuppressedInCurrentScene())
+            {
+                if (_phase != CumPhase.None || JetVisible || PoolVisible)
+                    ResetImmediate();
+                return;
+            }
+
+            // Detect body variant / active target change even if event didn't fire (e.g. EditMode tests)
             EnsureBoundToActiveCharacter(forceRebind: false);
 
             if (_phase == CumPhase.None)
@@ -578,14 +636,23 @@ namespace VRProject.Playable
 
         private void EnsureBoundToActiveCharacter(bool forceRebind)
         {
-            Transform activeRoot = ResolveActiveCharacterRoot(out GPZOpenXRContactBridge gpz, out SoftBodyBreastController sb);
+            Transform activeCharRoot = ResolveActiveCharacterRoot(out GPZOpenXRContactBridge gpz, out SoftBodyBreastController sb);
             _cachedGpzBridge = gpz;
             _cachedSoftBody = sb;
 
+            int sceneIdx = ResolveCurrentSceneIndex();
+            bool wantPartner = sceneIdx == SceneIndexAllFours && profile != null && profile.HasPartnerSubNavelPool;
+            Transform partnerRoot = wantPartner ? ResolveActivePartnerRoot(activeCharRoot) : null;
+            bool usePartner = wantPartner && partnerRoot != null;
+
+            Transform targetRoot = usePartner ? partnerRoot : activeCharRoot;
             MilltinaNoBraBodyShape activeShape = sb != null ? sb.bodyShape : MilltinaNoBraBodyShape.NoBra_Big100_Cow100;
+
             if (!forceRebind &&
                 _runtimeRoot != null &&
-                _boundCharacterRoot == activeRoot &&
+                _boundCharacterRoot == activeCharRoot &&
+                _boundPoolTargetRoot == targetRoot &&
+                _boundToPartner == usePartner &&
                 _boundBodyShape == activeShape &&
                 _poolARenderer != null &&
                 _poolARenderer.bones != null &&
@@ -595,40 +662,113 @@ namespace VRProject.Playable
             }
 
             EnsureRuntimeObjects();
-            if (activeRoot == null || profile == null)
+            if (targetRoot == null || profile == null)
                 return;
 
-            var variantSet = profile.FindVariantPools(activeShape);
+            GPZCumAnimationProfile.VariantPoolSet variantSet = usePartner
+                ? profile.partnerSubNavelPool
+                : profile.FindVariantPools(activeShape);
             if (variantSet == null)
                 return;
 
-            // Prefer live animated bones directly from Milltina_body SMR & SoftBodyBreastController (avoids any inactive outfit armatures!)
+            // Build bone lookup dictionary prioritizing the live SkinnedMeshRenderer bones!
             var boneMap = new Dictionary<string, Transform>(128, StringComparer.Ordinal);
-            if (_cachedSoftBody != null)
+            if (usePartner)
             {
-                if (_cachedSoftBody.chestBone != null) boneMap[_cachedSoftBody.chestBone.name] = _cachedSoftBody.chestBone;
-                if (_cachedSoftBody.breastLeft != null) boneMap[_cachedSoftBody.breastLeft.name] = _cachedSoftBody.breastLeft;
-                if (_cachedSoftBody.breastRight != null) boneMap[_cachedSoftBody.breastRight.name] = _cachedSoftBody.breastRight;
-            }
-            if (_cachedGpzBridge != null && _cachedGpzBridge.bodySkinnedMesh != null && _cachedGpzBridge.bodySkinnedMesh.bones != null)
-            {
-                foreach (Transform bt in _cachedGpzBridge.bodySkinnedMesh.bones)
+                SkinnedMeshRenderer partnerSmr = FindPrimaryBodySmr(partnerRoot);
+                if (partnerSmr != null && partnerSmr.bones != null)
                 {
-                    if (bt != null && !boneMap.ContainsKey(bt.name))
-                        boneMap[bt.name] = bt;
+                    foreach (Transform bt in partnerSmr.bones)
+                    {
+                        if (bt != null && !boneMap.ContainsKey(bt.name))
+                            boneMap[bt.name] = bt;
+                    }
+                }
+                Animator partnerAnim = partnerRoot.GetComponent<Animator>() ?? partnerRoot.GetComponentInChildren<Animator>(true);
+                if (partnerAnim != null && partnerAnim.isHuman)
+                {
+                    Transform pHips = partnerAnim.GetBoneTransform(HumanBodyBones.Hips);
+                    Transform pSpine = partnerAnim.GetBoneTransform(HumanBodyBones.Spine);
+                    if (pHips != null && !boneMap.ContainsKey(pHips.name)) boneMap[pHips.name] = pHips;
+                    if (pSpine != null && !boneMap.ContainsKey(pSpine.name)) boneMap[pSpine.name] = pSpine;
                 }
             }
-            foreach (Transform t in activeRoot.GetComponentsInChildren<Transform>(true))
+            else
+            {
+                if (_cachedSoftBody != null)
+                {
+                    if (_cachedSoftBody.chestBone != null) boneMap[_cachedSoftBody.chestBone.name] = _cachedSoftBody.chestBone;
+                    if (_cachedSoftBody.breastLeft != null) boneMap[_cachedSoftBody.breastLeft.name] = _cachedSoftBody.breastLeft;
+                    if (_cachedSoftBody.breastRight != null) boneMap[_cachedSoftBody.breastRight.name] = _cachedSoftBody.breastRight;
+                }
+                if (_cachedGpzBridge != null && _cachedGpzBridge.bodySkinnedMesh != null && _cachedGpzBridge.bodySkinnedMesh.bones != null)
+                {
+                    foreach (Transform bt in _cachedGpzBridge.bodySkinnedMesh.bones)
+                    {
+                        if (bt != null && !boneMap.ContainsKey(bt.name))
+                            boneMap[bt.name] = bt;
+                    }
+                }
+            }
+
+            foreach (Transform t in targetRoot.GetComponentsInChildren<Transform>(true))
             {
                 if (t != null && !boneMap.ContainsKey(t.name))
                     boneMap[t.name] = t;
             }
 
-            BindPoolRenderer(_poolARenderer, variantSet.poolAMesh, variantSet.poolABoneNames, variantSet.poolARootBoneName, boneMap, activeRoot, out _poolAIdxSeed, out _poolAIdxLess, out _poolAIdxDrip);
-            BindPoolRenderer(_poolBRenderer, variantSet.poolBMesh, variantSet.poolBBoneNames, variantSet.poolBRootBoneName, boneMap, activeRoot, out _poolBIdxSeed, out _poolBIdxLess, out _poolBIdxDrip);
+            BindPoolRenderer(_poolARenderer, variantSet.poolAMesh, variantSet.poolABoneNames, variantSet.poolARootBoneName, boneMap, targetRoot, out _poolAIdxSeed, out _poolAIdxLess, out _poolAIdxDrip);
+            BindPoolRenderer(_poolBRenderer, variantSet.poolBMesh, variantSet.poolBBoneNames, variantSet.poolBRootBoneName, boneMap, targetRoot, out _poolBIdxSeed, out _poolBIdxLess, out _poolBIdxDrip);
 
-            _boundCharacterRoot = activeRoot;
+            _boundCharacterRoot = activeCharRoot;
+            _boundPoolTargetRoot = targetRoot;
+            _boundToPartner = usePartner;
             _boundBodyShape = activeShape;
+        }
+
+        private static SkinnedMeshRenderer FindPrimaryBodySmr(Transform root)
+        {
+            if (root == null) return null;
+            SkinnedMeshRenderer best = null;
+            foreach (var smr in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            {
+                if (smr == null || smr.sharedMesh == null) continue;
+                if (best == null || smr.sharedMesh.vertexCount > best.sharedMesh.vertexCount)
+                    best = smr;
+            }
+            return best;
+        }
+
+        private Transform ResolveActivePartnerRoot(Transform activeCharRoot)
+        {
+            // 1. Live partner spawned by AllFoursUpperBodyPostureController (Scene 3)
+            if (activeCharRoot != null)
+            {
+                var af = activeCharRoot.GetComponent<AllFoursUpperBodyPostureController>()
+                    ?? activeCharRoot.GetComponentInChildren<AllFoursUpperBodyPostureController>(true);
+                if (af != null && af.ActivePartnerInstance != null)
+                    return af.ActivePartnerInstance.transform;
+            }
+
+            foreach (var af in FindObjectsByType<AllFoursUpperBodyPostureController>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+            {
+                if (af != null && af.ActivePartnerInstance != null)
+                    return af.ActivePartnerInstance.transform;
+            }
+
+            // 2. Fallback: any active SuperheroMale / Partner Humanoid Animator in scene
+            foreach (var anim in FindObjectsByType<Animator>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+            {
+                if (anim == null || !anim.isHuman) continue;
+                if (activeCharRoot != null && (anim.transform == activeCharRoot || anim.transform.IsChildOf(activeCharRoot)))
+                    continue;
+                string n = anim.gameObject.name;
+                if (n.IndexOf("Superhero", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    n.IndexOf("Partner", StringComparison.OrdinalIgnoreCase) >= 0)
+                    return anim.transform;
+            }
+
+            return null;
         }
 
         private void BindPoolRenderer(
@@ -747,6 +887,8 @@ namespace VRProject.Playable
             _poolARenderer = null;
             _poolBRenderer = null;
             _boundCharacterRoot = null;
+            _boundPoolTargetRoot = null;
+            _boundToPartner = false;
         }
 
         private Transform ResolveActiveCharacterRoot(out GPZOpenXRContactBridge gpz, out SoftBodyBreastController sb)

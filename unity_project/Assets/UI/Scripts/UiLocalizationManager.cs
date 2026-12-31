@@ -1130,6 +1130,8 @@ namespace VRGame.UI
                 { "controller.right.menu_closed.row2_desc_auto", "自動遷移中は無効" },
                 { "controller.right.menu_closed.row3_key", "スティック" },
                 { "controller.right.menu_closed.row3_desc", "カメラ上下・左右回転" },
+                { "controller.right.menu_closed.stick_click_key", "スティック押込" },
+                { "controller.right.menu_closed.stick_click_desc", "付着を消去" },
                 { "controller.right.menu_closed.row4_key", "ホーム長押し" },
                 { "controller.right.menu_closed.row4_desc", "初期視点リセット" }
             };

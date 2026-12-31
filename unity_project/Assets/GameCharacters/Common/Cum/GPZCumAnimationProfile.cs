@@ -66,8 +66,11 @@ namespace VRProject.Playable
         public float jetScale = 1.0f;
         public Vector3 jetNozzleLocalOffset = Vector3.zero;
 
-        [Header("Per-Body-Variant Skinned Pool Meshes")]
+        [Header("Per-Body-Variant Skinned Pool Meshes (Milltina Upper Cleavage Root)")]
         public VariantPoolSet[] variantPools = Array.Empty<VariantPoolSet>();
+
+        [Header("Scene 3 (AllFours) Partner Sub-Navel Skinned Pool Meshes")]
+        public VariantPoolSet partnerSubNavelPool;
 
         [Header("Baked Animation Curves (from GPZ_Cum_Exec / Stay / Clear)")]
         public PhaseCurveSet execPhase = new PhaseCurveSet { durationSec = 2.42f };
@@ -85,6 +88,11 @@ namespace VRProject.Playable
             }
             return variantPools[0];
         }
+
+        public bool HasPartnerSubNavelPool =>
+            partnerSubNavelPool != null &&
+            partnerSubNavelPool.poolAMesh != null &&
+            partnerSubNavelPool.poolBMesh != null;
 
         public bool IsComplete =>
             milkMaterial != null &&

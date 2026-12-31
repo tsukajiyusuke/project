@@ -198,6 +198,7 @@ namespace VRGame.UI
                     UiLocalizationManager.Get("controller.left.menu_open.row2_desc", "メニューを閉じる"), false);
                 SetRow(_leftCard, 3, null, null, false);
                 SetRow(_leftCard, 4, null, null, false);
+                SetRow(_leftCard, 5, null, null, false);
                 ResizeCardHeight(_leftCard, activeRows: 3);
             }
             else
@@ -223,6 +224,7 @@ namespace VRGame.UI
                     autoOn
                         ? UiLocalizationManager.Get("controller.left.menu_closed.row4_desc_auto", "自動遷移中は無効")
                         : UiLocalizationManager.Get("controller.left.menu_closed.row4_desc", "速度 (BPM) 増減"), autoOn);
+                SetRow(_leftCard, 5, null, null, false);
                 ResizeCardHeight(_leftCard, activeRows: 5);
             }
         }
@@ -234,7 +236,7 @@ namespace VRGame.UI
             if (menuOpen)
             {
                 UiLocalizationManager.ApplyKey(_rightCard.headerText, "controller.right.menu_open.header", "右手操作（メニュー中）");
-                // While menu is open: hide A/B row completely, keep 1) グリップ, 2) トリガー, 3) スティック上下, 4) ホーム長押し
+                // While menu is open: hide A/B & stick click rows, keep 1) グリップ, 2) トリガー, 3) スティック上下, 4) ホーム長押し
                 SetRow(_rightCard, 0,
                     UiLocalizationManager.Get("controller.right.menu_open.row0_key", "グリップ"),
                     UiLocalizationManager.Get("controller.right.menu_open.row0_desc", "メニューを掴んで移動"), false);
@@ -248,12 +250,13 @@ namespace VRGame.UI
                     UiLocalizationManager.Get("controller.right.menu_open.row3_key", "ホーム長押し"),
                     UiLocalizationManager.Get("controller.right.menu_open.row3_desc", "初期視点リセット"), false);
                 SetRow(_rightCard, 4, null, null, false);
+                SetRow(_rightCard, 5, null, null, false);
                 ResizeCardHeight(_rightCard, activeRows: 4);
             }
             else
             {
                 UiLocalizationManager.ApplyKey(_rightCard.headerText, "controller.right.menu_closed.header", "右手操作ガイド");
-                // Strict order: 1) グリップ, 2) トリガー, 3) A / B, 4) スティック, 5) ホーム長押し
+                // Strict order: 1) グリップ, 2) トリガー, 3) A / B, 4) スティック, 5) スティック押込, 6) ホーム長押し
                 SetRow(_rightCard, 0,
                     UiLocalizationManager.Get("controller.right.menu_closed.row0_key", "グリップ"),
                     UiLocalizationManager.Get("controller.right.menu_closed.row0_desc", "空間を掴んで移動"), false);
@@ -269,9 +272,12 @@ namespace VRGame.UI
                     UiLocalizationManager.Get("controller.right.menu_closed.row3_key", "スティック"),
                     UiLocalizationManager.Get("controller.right.menu_closed.row3_desc", "カメラ上下・左右回転"), false);
                 SetRow(_rightCard, 4,
+                    UiLocalizationManager.Get("controller.right.menu_closed.stick_click_key", "スティック押込"),
+                    UiLocalizationManager.Get("controller.right.menu_closed.stick_click_desc", "付着を消去"), false);
+                SetRow(_rightCard, 5,
                     UiLocalizationManager.Get("controller.right.menu_closed.row4_key", "ホーム長押し"),
                     UiLocalizationManager.Get("controller.right.menu_closed.row4_desc", "初期視点リセット"), false);
-                ResizeCardHeight(_rightCard, activeRows: 5);
+                ResizeCardHeight(_rightCard, activeRows: 6);
             }
         }
 
@@ -280,7 +286,8 @@ namespace VRGame.UI
             if (card == null || card.canvasGo == null) return;
             RectTransform rt = card.canvasGo.GetComponent<RectTransform>();
             if (rt == null) return;
-            float height = Mathf.Clamp(54f + activeRows * 38f + 8f, 140f, cardSizePx.y);
+            float maxH = Mathf.Max(cardSizePx.y, 54f + 6 * 38f + 8f);
+            float height = Mathf.Clamp(54f + activeRows * 38f + 8f, 140f, maxH);
             rt.sizeDelta = new Vector2(cardSizePx.x, height);
         }
 
@@ -406,8 +413,8 @@ namespace VRGame.UI
             divImg.raycastTarget = false;
             if (graphicMat != null) divImg.material = graphicMat;
 
-            // 5 compact button rows
-            const int rowCount = 5;
+            // 6 compact button rows (supports Right-hand 6-row closed guide with Stick Click)
+            const int rowCount = 6;
             var rowObjs = new GameObject[rowCount];
             var keyTxts = new TMP_Text[rowCount];
             var descTxts = new TMP_Text[rowCount];

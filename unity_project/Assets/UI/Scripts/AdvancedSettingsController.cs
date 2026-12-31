@@ -2030,6 +2030,13 @@ namespace VRGame.UI
 
         private void RefreshPartnerDisplayVisuals()
         {
+            if (partnerDisplaySectionRect != null)
+            {
+                Transform hdrTf = partnerDisplaySectionRect.Find("HeaderTitle");
+                TMP_Text hdrTxt = hdrTf != null ? hdrTf.GetComponent<TMP_Text>() : null;
+                if (hdrTxt != null)
+                    UiLocalizationManager.ApplyKey(hdrTxt, "advanced.partner_display.header", "パートナー表示");
+            }
             if (partnerDisplayDropdownValueLabel != null)
                 UiLocalizationManager.ApplyText(partnerDisplayDropdownValueLabel, GetPartnerDisplayModeLabel(ActivePartnerDisplayMode));
             RefreshPartnerDisplayChevron();

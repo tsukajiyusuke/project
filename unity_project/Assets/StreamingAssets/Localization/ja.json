@@ -129,9 +129,9 @@
       "5": "さらさらショート"
     },
     "body_variants": {
-      "0": "体型 1",
-      "1": "体型 2",
-      "2": "体型 3"
+      "0": "巨乳",
+      "1": "爆乳",
+      "2": "超乳"
     },
     "parts": {
       "ear_human": "人耳",
@@ -197,6 +197,12 @@
     "eye_gaze": {
       "header": "視線追従"
     },
+    "partner_display": {
+      "header": "パートナー表示",
+      "normal": "通常",
+      "translucent": "半透明",
+      "hidden": "非表示"
+    },
     "voice_interval": {
       "header": "ボイスの間隔",
       "range_sec_format": "{0} 〜 {1} 秒"
@@ -255,7 +261,7 @@
         "row0_key": "グリップ",
         "row0_desc": "空間を掴んで移動",
         "row1_key": "トリガー",
-        "row1_desc": "10秒演出 / 2連で即発射",
+        "row1_desc": "射精 / 2連続押下で暴発",
         "row2_key": "X / Y",
         "row2_desc": "次 / 前のモーション",
         "row2_desc_auto": "自動遷移中は無効",
@@ -282,13 +288,13 @@
         "header": "右手操作ガイド",
         "row0_key": "グリップ",
         "row0_desc": "空間を掴んで移動",
-        "row1_key": "トリガー",
-        "row1_desc": "10秒演出 / 2連で即発射",
         "row2_key": "A / B",
         "row2_desc": "次 / 前のシーン",
         "row2_desc_auto": "自動遷移中は無効",
         "row3_key": "スティック",
         "row3_desc": "カメラ上下・左右回転",
+        "stick_click_key": "スティック押込",
+        "stick_click_desc": "付着を消去",
         "row4_key": "ホーム長押し",
         "row4_desc": "初期視点リセット"
       }
