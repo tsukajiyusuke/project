@@ -257,7 +257,7 @@ namespace VRGame.SoftBody
         public void SetLiveFingerBreastConform(bool enabled, float targetClearanceMeters = 0.0015f, float extraWristFlexDeg = -8.0f)
         {
             _liveFingerConformEnabled = enabled;
-            _liveFingerTargetClearM = Mathf.Clamp(targetClearanceMeters, -0.003f, 0.015f);
+            _liveFingerTargetClearM = Mathf.Clamp(targetClearanceMeters, -0.008f, 0.015f);
             _liveFingerWristFlexDeg = Mathf.Clamp(extraWristFlexDeg, -30f, 15f);
         }
 
@@ -4974,9 +4974,10 @@ namespace VRGame.SoftBody
             Quaternion targetHandRot = qWorld * Quaternion.Inverse(qLocal);
 
             // When external underside squish plane or real-mesh heightmap squish mirrors the live breast surface,
-            // kiss skin flush at 0.0mm (zero air gap AND zero ulnar/palm burial!)
+            // kiss skin flush at 0.0mm (or gentle negative soft-flesh seat when targetClearanceMeters < 0 to match GPZ_Touch dimple!).
+            float negLiveClearM = (_liveFingerConformEnabled && _liveFingerTargetClearM < 0f) ? _liveFingerTargetClearM : 0f;
             float effPalmClearM = (_liveFingerConformEnabled && ((_extUndersideSquishEnabled && _extUndersideOverrideHands) || _extHeightMapMirrorEnabled || _extBodyContourMirrorEnabled))
-                ? Mathf.Max(contactSkinClearanceMeters, 0.0000f)
+                ? (Mathf.Max(contactSkinClearanceMeters, 0.0000f) + negLiveClearM)
                 : contactSkinClearanceMeters;
 
             // Compute exact wrist position so inner palm skin sits at liveSkinWorld + clearance
@@ -5154,7 +5155,8 @@ namespace VRGame.SoftBody
                 float fLit  = EvalLiveGap(targetWristWorld + targetHandRot * litInH, 0.0100f);
                 float fHeel = EvalLiveGap(targetWristWorld + targetHandRot * ulnarHeelInH, 0.0135f);
                 float worstPalmGap = Mathf.Min(fPalm, Mathf.Min(Mathf.Min(fIdx, fMid), Mathf.Min(fLit, fHeel)));
-                float rawPushOut = worstPalmGap < 0.0005f ? Mathf.Min(0.018f, 0.0005f - worstPalmGap) : 0f;
+                float pushTargetM = 0.0005f + negLiveClearM;
+                float rawPushOut = worstPalmGap < pushTargetM ? Mathf.Min(0.018f, pushTargetM - worstPalmGap) : 0f;
                 float prevPush = isLeft ? _smoothPushL : _smoothPushR;
                 float pushAlpha = rawPushOut > prevPush
                     ? (1f - Mathf.Exp(-22f * Mathf.Clamp(_lastStepDt, 1e-4f, 0.05f)))
@@ -5467,9 +5469,10 @@ namespace VRGame.SoftBody
                     // 2) Anatomical flush clearances (tapered Prox->Inter->Dist->Tip so thumb pad & tip hug breast skin 0mm flush)
                     float lenID = Mathf.Max(0.013f, isLeft ? _lThumbLenID : _rThumbLenID);
 
-                    float clrInter = Mathf.Max(thumbSkinClearanceMeters - 0.0004f, 0.0056f);
-                    float clrDist  = Mathf.Max(thumbSkinClearanceMeters - 0.0006f, 0.0054f);
-                    float clrTip   = Mathf.Max(thumbSkinClearanceMeters - 0.0014f, 0.0046f);
+                    float thNegM = _liveFingerTargetClearM < 0f ? (_liveFingerTargetClearM * 0.25f) : 0f;
+                    float clrInter = Mathf.Max(thumbSkinClearanceMeters - 0.0004f + thNegM, 0.0030f);
+                    float clrDist  = Mathf.Max(thumbSkinClearanceMeters - 0.0006f + thNegM, 0.0030f);
+                    float clrTip   = Mathf.Max(thumbSkinClearanceMeters - 0.0014f + thNegM, 0.0026f);
 
                     // 3 & 4) STRICT 1-AXIS ANATOMICAL HINGE FITTER on ALL 3 thumb joints (Prox/Inter/Dist):
                     //    Eliminates 3D FromToRotation diagonal holonomy & axial roll completely at the thumb base
