@@ -245,6 +245,7 @@ namespace VRGame.SoftBody
         private bool _liveFingerConformEnabled;
         private float _liveFingerTargetClearM = 0.0015f;
         private float _liveFingerWristFlexDeg = -8.0f;
+        private bool _liveFingerHugThumbBase;
         private float _lastStepDt = 1f / 30f;
         private bool _hasSmoothPalmFitL, _hasSmoothPalmFitR;
         private float _smoothRollL, _smoothPitchL, _smoothPushL;
@@ -254,11 +255,12 @@ namespace VRGame.SoftBody
         /// Enables closed-loop live 4-finger + full-palm breast surface conformance (adapting automatically to
         /// volume-preserving forward breast stretch). Disabled by default -> bit-identical for all existing states.
         /// </summary>
-        public void SetLiveFingerBreastConform(bool enabled, float targetClearanceMeters = 0.0015f, float extraWristFlexDeg = -8.0f)
+        public void SetLiveFingerBreastConform(bool enabled, float targetClearanceMeters = 0.0015f, float extraWristFlexDeg = -8.0f, bool hugThumbBase = false)
         {
             _liveFingerConformEnabled = enabled;
             _liveFingerTargetClearM = Mathf.Clamp(targetClearanceMeters, -0.003f, 0.015f);
             _liveFingerWristFlexDeg = Mathf.Clamp(extraWristFlexDeg, -30f, 15f);
+            _liveFingerHugThumbBase = enabled && hugThumbBase;
         }
 
         public void ClearLiveFingerBreastConform()
@@ -266,6 +268,7 @@ namespace VRGame.SoftBody
             _liveFingerConformEnabled = false;
             _liveFingerTargetClearM = 0.0015f;
             _liveFingerWristFlexDeg = -8.0f;
+            _liveFingerHugThumbBase = false;
             _hasSmoothPalmFitL = false;
             _hasSmoothPalmFitR = false;
         }
@@ -5038,6 +5041,8 @@ namespace VRGame.SoftBody
                 Vector3 litInH = isLeft ? _lLitProxInHand : _rLitProxInHand;
                 Vector3 palmBoneInH = palmSkinLocal - palmInnerLocal * palmSkinThicknessMeters;
                 Vector3 ulnarHeelInH = Vector3.Lerp(Vector3.zero, litInH, 0.50f) - radialLocal * 0.009f;
+                bool useThumbBaseHug = _liveFingerHugThumbBase && thumbProx != null;
+                Vector3 thBaseInH = useThumbBaseHug ? hand.InverseTransformPoint(thumbProx.position) : Vector3.zero;
 
                 // (i) Continuous roll optimization around targetFinger (coarse scan + golden-section refinement -> 0.08 deg!)
                 Quaternion baseHandRot = targetHandRot;
@@ -5057,6 +5062,12 @@ namespace VRGame.SoftBody
                             + (gHeel < 0f ? -gHeel * 9.0f : gHeel * 1.6f)
                             + Mathf.Abs(ulnarMin - gIdx) * 1.0f
                             + 0.000018f * rDeg * rDeg;
+                    if (useThumbBaseHug)
+                    {
+                        // Match healthy Cow100 M2 thumb-base bone center (-1.5mm -> fleshy thenar pad sits 0mm flush even under GPZ_Touch!)
+                        float gTh = EvalLiveGap(candW + candRot * thBaseInH, -0.0015f);
+                        c += (gTh < 0f ? -gTh * 4.5f : gTh * 9.0f);
+                    }
                     return c;
                 }
                 float bestRollDeg = 0f;
@@ -5081,7 +5092,9 @@ namespace VRGame.SoftBody
                 }
 
                 // Temporally smooth roll angle to eliminate any frame-to-frame micro-stutter
-                float smoothAlpha = 1f - Mathf.Exp(-10f * Mathf.Clamp(_lastStepDt, 1e-4f, 0.05f));
+                // (use faster 26 Hz tracking when hugThumbBase is active on fast M2 stroke to eliminate downward-trough lag!)
+                float smoothRate = useThumbBaseHug ? 26f : 10f;
+                float smoothAlpha = 1f - Mathf.Exp(-smoothRate * Mathf.Clamp(_lastStepDt, 1e-4f, 0.05f));
                 bool hasSmooth = isLeft ? _hasSmoothPalmFitL : _hasSmoothPalmFitR;
                 float useRollDeg = hasSmooth ? Mathf.Lerp(isLeft ? _smoothRollL : _smoothRollR, bestRollDeg, smoothAlpha) : bestRollDeg;
                 if (isLeft) _smoothRollL = useRollDeg; else _smoothRollR = useRollDeg;
@@ -5108,11 +5121,17 @@ namespace VRGame.SoftBody
                     float gM = EvalLiveGap(candW + candRot * midInH, 0.0085f);
                     float gL = EvalLiveGap(candW + candRot * litInH, 0.0095f);
                     float gH = EvalLiveGap(candW + candRot * ulnarHeelInH, 0.0105f);
-                    return (gI < 0f ? -gI * 6.5f : gI * 3.8f)
-                         + (gM < 0f ? -gM * 6.5f : gM * 3.8f)
-                         + (gL < 0f ? -gL * 8.0f : gL * 3.8f)
-                         + (gH < 0f ? -gH * 8.5f : gH * 1.4f)
-                         + 0.000018f * pDeg * pDeg;
+                    float cP = (gI < 0f ? -gI * 6.5f : gI * 3.8f)
+                             + (gM < 0f ? -gM * 6.5f : gM * 3.8f)
+                             + (gL < 0f ? -gL * 8.0f : gL * 3.8f)
+                             + (gH < 0f ? -gH * 8.5f : gH * 1.4f)
+                             + 0.000018f * pDeg * pDeg;
+                    if (useThumbBaseHug)
+                    {
+                        float gThP = EvalLiveGap(candW + candRot * thBaseInH, -0.0015f);
+                        cP += (gThP < 0f ? -gThP * 4.5f : gThP * 8.5f);
+                    }
+                    return cP;
                 }
                 float bestPitchDeg = 0f;
                 float bestPitchCost = float.MaxValue;
@@ -5154,7 +5173,8 @@ namespace VRGame.SoftBody
                 float fLit  = EvalLiveGap(targetWristWorld + targetHandRot * litInH, 0.0100f);
                 float fHeel = EvalLiveGap(targetWristWorld + targetHandRot * ulnarHeelInH, 0.0135f);
                 float worstPalmGap = Mathf.Min(fPalm, Mathf.Min(Mathf.Min(fIdx, fMid), Mathf.Min(fLit, fHeel)));
-                float rawPushOut = worstPalmGap < 0.0005f ? Mathf.Min(0.018f, 0.0005f - worstPalmGap) : 0f;
+                float maxPushOutM = useThumbBaseHug ? 0.011f : 0.018f;
+                float rawPushOut = worstPalmGap < 0.0005f ? Mathf.Min(maxPushOutM, 0.0005f - worstPalmGap) : 0f;
                 float prevPush = isLeft ? _smoothPushL : _smoothPushR;
                 float pushAlpha = rawPushOut > prevPush
                     ? (1f - Mathf.Exp(-22f * Mathf.Clamp(_lastStepDt, 1e-4f, 0.05f)))
@@ -5165,6 +5185,40 @@ namespace VRGame.SoftBody
                 if (usePushOut > 1e-5f)
                 {
                     targetWristWorld += liveNormalWorld * usePushOut;
+                }
+
+                // (iv) Scoped thumb-base closure (Scene 0 PlusXL M2 ONLY): if ulnar push-out lifted the radial/thumb-base
+                //      edge off the breast at the bottom of M2's wide stroke, pivot cleanly inward around the ulnar heel along
+                //      targetFinger so ulnar clearance stays untouched while ThumbProximal kisses breast skin flush (<= 0mm gap)!
+                if (useThumbBaseHug)
+                {
+                    Vector3 thNowW = targetWristWorld + targetHandRot * thBaseInH;
+                    float postThGap = EvalLiveGap(thNowW, -0.0020f);
+                    if (postThGap > 0.0002f)
+                    {
+                        Vector3 pivotW = targetWristWorld + targetHandRot * ulnarHeelInH;
+                        // Determine exact inward roll sign around targetFinger via 1-deg probe (orientation-independent!)
+                        Quaternion qTest = Quaternion.AngleAxis(1f, targetFinger);
+                        Vector3 thTestW = pivotW + qTest * (thNowW - pivotW);
+                        float testGap = EvalLiveGap(thTestW, -0.0020f);
+                        float signIn = (testGap < postThGap) ? 1f : -1f;
+                        // Analytical monotone bisection [0..18 deg] closing ThumbProximal right onto -2mm bone center
+                        float loA = 0f, hiA = 18f;
+                        for (int bi = 0; bi < 8; bi++)
+                        {
+                            float midA = 0.5f * (loA + hiA);
+                            Quaternion qM = Quaternion.AngleAxis(signIn * midA, targetFinger);
+                            float gM = EvalLiveGap(pivotW + qM * (thNowW - pivotW), -0.0020f);
+                            if (gM <= 0f) hiA = midA;
+                            else loA = midA;
+                        }
+                        float closeDeg = signIn * (0.5f * (loA + hiA));
+                        Quaternion qClose = Quaternion.AngleAxis(closeDeg, targetFinger);
+                        targetWristWorld = pivotW + qClose * (targetWristWorld - pivotW);
+                        targetHandRot = qClose * targetHandRot;
+                        targetPalmInner = (qClose * targetPalmInner).normalized;
+                        targetRadial = (qClose * targetRadial).normalized;
+                    }
                 }
             }
 
@@ -5467,8 +5521,8 @@ namespace VRGame.SoftBody
                     // 2) Anatomical flush clearances (tapered Prox->Inter->Dist->Tip so thumb pad & tip hug breast skin 0mm flush)
                     float lenID = Mathf.Max(0.013f, isLeft ? _lThumbLenID : _rThumbLenID);
 
-                    float clrInter = Mathf.Max(thumbSkinClearanceMeters - 0.0004f, 0.0056f);
-                    float clrDist  = Mathf.Max(thumbSkinClearanceMeters - 0.0006f, 0.0054f);
+                    float clrInter = Mathf.Max(thumbSkinClearanceMeters - (_liveFingerHugThumbBase ? 0.0024f : 0.0004f), 0.0036f);
+                    float clrDist  = Mathf.Max(thumbSkinClearanceMeters - (_liveFingerHugThumbBase ? 0.0014f : 0.0006f), 0.0046f);
                     float clrTip   = Mathf.Max(thumbSkinClearanceMeters - 0.0014f, 0.0046f);
 
                     // 3 & 4) STRICT 1-AXIS ANATOMICAL HINGE FITTER on ALL 3 thumb joints (Prox/Inter/Dist):

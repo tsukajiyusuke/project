@@ -2073,6 +2073,10 @@ namespace VRGame.Editor.PipelineTools
             Transform rHandT = anim.GetBoneTransform(HumanBodyBones.RightHand);
             Transform lElbT = anim.GetBoneTransform(HumanBodyBones.LeftLowerArm);
             Transform rElbT = anim.GetBoneTransform(HumanBodyBones.RightLowerArm);
+            Transform lThProxT = anim.GetBoneTransform(HumanBodyBones.LeftThumbProximal);
+            Transform rThProxT = anim.GetBoneTransform(HumanBodyBones.RightThumbProximal);
+            Transform lThInterT = anim.GetBoneTransform(HumanBodyBones.LeftThumbIntermediate);
+            Transform rThInterT = anim.GetBoneTransform(HumanBodyBones.RightThumbIntermediate);
 
             var variants = new (string label, MilltinaNoBraBodyShape shape)[]
             {
@@ -2153,6 +2157,9 @@ namespace VRGame.Editor.PipelineTools
                         float worstPalmPenMmL = 0f, worstPalmPenMmR = 0f;
                         float maxMinFingGapMmL = -999f, maxMinFingGapMmR = -999f;
                         float maxTipFloatMmL = -999f, maxTipFloatMmR = -999f;
+                        float maxThBaseDistMmL = -999f, maxThBaseDistMmR = -999f;
+                        float minThBaseDistMmL = 999f, minThBaseDistMmR = 999f;
+                        float maxThInterDistMmL = -999f, maxThInterDistMmR = -999f;
                         float maxStopShiftMmL = 0f, maxStopShiftMmR = 0f;
                         float minPartnerPalmMm = 999f, minPartnerFingMm = 999f, minPartnerThumbMm = 999f;
                         float maxWristStepMm = 0f, maxElbowStepMm = 0f;
@@ -2256,6 +2263,22 @@ namespace VRGame.Editor.PipelineTools
                             }
                             maxTipFloatMmL = Mathf.Max(maxTipFloatMmL, worstTipL);
                             maxTipFloatMmR = Mathf.Max(maxTipFloatMmR, worstTipR);
+                            if (lThProxT != null)
+                            {
+                                float d = EvalSignedDistToBreast(lThProxT.position, brPosL, brNrmL) * 1000f;
+                                maxThBaseDistMmL = Mathf.Max(maxThBaseDistMmL, d);
+                                minThBaseDistMmL = Mathf.Min(minThBaseDistMmL, d);
+                            }
+                            if (rThProxT != null)
+                            {
+                                float d = EvalSignedDistToBreast(rThProxT.position, brPosR, brNrmR) * 1000f;
+                                maxThBaseDistMmR = Mathf.Max(maxThBaseDistMmR, d);
+                                minThBaseDistMmR = Mathf.Min(minThBaseDistMmR, d);
+                            }
+                            if (lThInterT != null)
+                                maxThInterDistMmL = Mathf.Max(maxThInterDistMmL, EvalSignedDistToBreast(lThInterT.position, brPosL, brNrmL) * 1000f);
+                            if (rThInterT != null)
+                                maxThInterDistMmR = Mathf.Max(maxThInterDistMmR, EvalSignedDistToBreast(rThInterT.position, brPosR, brNrmR) * 1000f);
                         }
 
                         string partnerStr = capN > 0 ? $"P={minPartnerPalmMm:F1}/F={minPartnerFingMm:F1}/T={minPartnerThumbMm:F1}mm" : "n/a";
@@ -2263,6 +2286,8 @@ namespace VRGame.Editor.PipelineTools
                             $"KNEEL_HAND_DIAG[{v.label},M{mIdx}]: " +
                             $"gpuFingPen(L={worstFingPenMmL:F1}[{penVertsMaxL}v],R={worstFingPenMmR:F1}[{penVertsMaxR}v])mm " +
                             $"tipDist(L={maxTipFloatMmL:F1},R={maxTipFloatMmR:F1})mm " +
+                            $"thBase(L={minThBaseDistMmL:F1}..{maxThBaseDistMmL:F1},R={minThBaseDistMmR:F1}..{maxThBaseDistMmR:F1})mm " +
+                            $"thInter(L={maxThInterDistMmL:F1},R={maxThInterDistMmR:F1})mm " +
                             $"thumbPen(L={worstThumbPenMmL:F1},R={worstThumbPenMmR:F1})mm " +
                             $"palmPen(L={worstPalmPenMmL:F1},R={worstPalmPenMmR:F1})mm " +
                             $"stopShift(L={maxStopShiftMmL:F1},R={maxStopShiftMmR:F1})mm " +
