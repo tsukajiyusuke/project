@@ -206,8 +206,15 @@ namespace VRProject.Playable
             EnsureCumAudioSource();
             SyncVolumesFromAdvancedSettings();
             BindEvents();
-            _pcTriggerAction?.Enable();
-            _vrTriggerAction?.Enable();
+            if (!DemoEditionPolicy.IsDemoEdition)
+            {
+                _pcTriggerAction?.Enable();
+                _vrTriggerAction?.Enable();
+            }
+            else if (countdownHud != null)
+            {
+                countdownHud.Hide();
+            }
         }
 
         private void OnDisable()
@@ -311,6 +318,8 @@ namespace VRProject.Playable
         /// </summary>
         public void NotifyTriggerInputPress(bool virtualPlayback = false)
         {
+            if (DemoEditionPolicy.IsDemoEdition)
+                return;
             if (IsControlLockedBySequence)
                 return;
             if (sceneFader != null && sceneFader.IsFading)
@@ -334,6 +343,8 @@ namespace VRProject.Playable
         /// </summary>
         public bool TriggerSinglePressClimax(bool virtualPlayback = false)
         {
+            if (DemoEditionPolicy.IsDemoEdition)
+                return false;
             if (IsControlLockedBySequence)
                 return false;
 
@@ -394,6 +405,8 @@ namespace VRProject.Playable
         /// </summary>
         public bool TriggerDoublePressOutburst(bool virtualPlayback = false)
         {
+            if (DemoEditionPolicy.IsDemoEdition)
+                return false;
             if (IsControlLockedBySequence)
                 return false;
 
@@ -551,28 +564,34 @@ namespace VRProject.Playable
             if (!IsMotionActivelyPlaying() || IsTransitionOrFading() || IsNonIdlingVoiceSpeaking())
                 return;
 
-            // Keep Normal periodic countdown advancing even while a short Idling/N_Idling clip plays
-            // so the 20..80s Normal interval stays accurate.
-            _normalCountdownSec -= dt;
-            if (_normalCountdownSec <= 0f)
+            // Demo Edition (PzSimDemo): omit Normal periodic voices; play Idling clips ONLY at motion cycle start.
+            if (!DemoEditionPolicy.IsDemoEdition)
             {
-                // Let any in-flight short Idling clip finish cleanly before speaking Normal,
-                // while suppressing any new Idling trigger.
-                if (IsFaceSpeaking() || _voiceGraceAfterPlaySec > 0f)
-                    return;
+                // Keep Normal periodic countdown advancing even while a short Idling/N_Idling clip plays
+                // so the 20..80s Normal interval stays accurate.
+                _normalCountdownSec -= dt;
+                if (_normalCountdownSec <= 0f)
+                {
+                    // Let any in-flight short Idling clip finish cleanly before speaking Normal,
+                    // while suppressing any new Idling trigger.
+                    if (IsFaceSpeaking() || _voiceGraceAfterPlaySec > 0f)
+                        return;
 
-                VoiceCategory normalCat = IsNSeriesActive() ? VoiceCategory.N_Normal : VoiceCategory.Normal;
-                if (PlayCategoryVoice(normalCat, virtualPlayback))
-                    NormalPlayCount++;
-                RollNextNormalInterval();
-                return;
+                    VoiceCategory normalCat = IsNSeriesActive() ? VoiceCategory.N_Normal : VoiceCategory.Normal;
+                    if (PlayCategoryVoice(normalCat, virtualPlayback))
+                        NormalPlayCount++;
+                    RollNextNormalInterval();
+                    return;
+                }
             }
 
             // When no voice is playing, trigger sequential Idling (Normal) or N_Idling (NSeries)
             // strictly at the start of each round-trip motion cycle.
             if (motionCycleStarted && !IsFaceSpeaking() && _voiceGraceAfterPlaySec <= 0f)
             {
-                VoiceCategory idlingCat = IsNSeriesActive() ? VoiceCategory.N_Idling : VoiceCategory.Idling;
+                VoiceCategory idlingCat = DemoEditionPolicy.IsDemoEdition
+                    ? VoiceCategory.Idling
+                    : (IsNSeriesActive() ? VoiceCategory.N_Idling : VoiceCategory.Idling);
                 VoiceClipEntry entry = PickSequentialVoiceEntry(idlingCat);
                 if (PlaySpecificVoiceEntry(entry, virtualPlayback))
                 {
@@ -865,6 +884,8 @@ namespace VRProject.Playable
             SettingsUiSceneCatalog.MotionEntry motion,
             bool isAutoTransition)
         {
+            if (DemoEditionPolicy.IsDemoEdition)
+                return;
             if (IsControlLockedBySequence)
                 return;
 

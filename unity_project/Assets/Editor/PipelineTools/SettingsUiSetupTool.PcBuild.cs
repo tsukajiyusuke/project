@@ -74,7 +74,26 @@ namespace VRGame.Editor.PipelineTools
 
             Directory.CreateDirectory(targetDir);
             destinationPath = Path.Combine(targetDir, UiLocalizationManager.ReadmeFileName);
-            File.Copy(srcPath, destinationPath, overwrite: true);
+
+            string exeStem = Directory.Exists(executableOrOutputPath)
+                ? PlayerSettings.productName
+                : Path.GetFileNameWithoutExtension(executableOrOutputPath);
+            string androidPkg = PlayerSettings.GetApplicationIdentifier(NamedBuildTarget.Android);
+
+            if (!string.IsNullOrWhiteSpace(exeStem) &&
+                (!string.Equals(exeStem, "PzSim", StringComparison.Ordinal) ||
+                 !string.Equals(androidPkg, "com.bakunyu.PzSim", StringComparison.Ordinal)))
+            {
+                string txt = File.ReadAllText(srcPath, System.Text.Encoding.UTF8);
+                txt = txt.Replace("PzSim_Data/StreamingAssets/Localization/", exeStem + "_Data/StreamingAssets/Localization/");
+                if (!string.IsNullOrWhiteSpace(androidPkg))
+                    txt = txt.Replace("Android/data/com.bakunyu.PzSim/files/Localization/", $"Android/data/{androidPkg}/files/Localization/");
+                File.WriteAllText(destinationPath, txt, new System.Text.UTF8Encoding(false));
+            }
+            else
+            {
+                File.Copy(srcPath, destinationPath, overwrite: true);
+            }
             return File.Exists(destinationPath);
         }
     }

@@ -990,6 +990,8 @@ namespace VRGame.UI
         /// </summary>
         public bool ApplyLeftStickSpeedStep(Vector2 leftStickInput, float dt)
         {
+            if (DemoEditionPolicy.IsDemoEdition)
+                return false;
             if (IsSettingsMenuOpen())
                 return false;
             if (settingsMenu == null || dt <= 0f)
@@ -1018,6 +1020,8 @@ namespace VRGame.UI
         /// </summary>
         public bool HandleMotionCycleButton(int delta)
         {
+            if (DemoEditionPolicy.IsDemoEdition)
+                return false;
             if (IsSettingsMenuOpen())
                 return false;
             if (settingsMenu == null)
@@ -1035,6 +1039,8 @@ namespace VRGame.UI
         /// </summary>
         public bool HandleSceneCycleButton(int delta)
         {
+            if (DemoEditionPolicy.IsDemoEdition)
+                return false;
             if (IsSettingsMenuOpen())
                 return false;
             if (settingsMenu == null)

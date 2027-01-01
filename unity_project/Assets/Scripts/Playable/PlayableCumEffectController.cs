@@ -2001,6 +2001,12 @@ namespace VRProject.Playable
 
         private void OnEnable()
         {
+            if (DemoEditionPolicy.IsDemoEdition)
+            {
+                if (Application.isPlaying)
+                    enabled = false;
+                return;
+            }
             ResolveReferencesIfNeeded();
             SetupInputActions();
             BindEvents();
@@ -2140,6 +2146,8 @@ namespace VRProject.Playable
         /// </summary>
         public void TriggerCum()
         {
+            if (DemoEditionPolicy.IsDemoEdition)
+                return;
             ResolveReferencesIfNeeded();
             if (!HasCompleteAssets)
                 return;

@@ -127,7 +127,14 @@ namespace VRGame.UI
         public int ActiveSceneIndex { get; private set; }
         public int ActiveMotionSlotIndex { get; private set; }
         public bool IsSequenceControlLocked => _sequenceControlLocked;
-        public bool IsManualControlLocked => _autoTransitionControlLocked || _sequenceControlLocked;
+        public int InitialSceneIndex => initialSceneIndex;
+        public int InitialMotionSlotIndex => initialMotionSlotIndex;
+        public int TabCount => tabs != null ? tabs.Length : 0;
+        public bool IsTabButtonVisible(int tabIndex) =>
+            tabs != null && tabIndex >= 0 && tabIndex < tabs.Length &&
+            tabs[tabIndex].button != null && tabs[tabIndex].button.gameObject.activeSelf;
+
+        public bool IsManualControlLocked => _autoTransitionControlLocked || _sequenceControlLocked || DemoEditionPolicy.IsDemoEdition;
         public bool IsSuppressingVoiceEvents => _isInitializing || _isApplyingSavedState;
         public bool IsApplyingSequenceBpm => _isApplyingSequenceBpm;
         public float CurrentBpm => bpmGauge != null ? bpmGauge.CurrentBpm : (catalog != null ? catalog.defaultBpm : 70f);
@@ -666,7 +673,11 @@ namespace VRGame.UI
                 }
 
                 RefreshSceneButtonLabels();
-                SelectTab(Mathf.Clamp(initialTabIndex, 0, Mathf.Max(0, tabs.Length - 1)));
+                ApplyDemoEditionTabVisibility();
+                int startTab = DemoEditionPolicy.IsDemoEdition
+                    ? Mathf.Clamp(DemoEditionPolicy.DemoAllowedTabIndex, 0, Mathf.Max(0, tabs.Length - 1))
+                    : Mathf.Clamp(initialTabIndex, 0, Mathf.Max(0, tabs.Length - 1));
+                SelectTab(startTab);
 
                 int sceneCount = catalog != null && catalog.scenes != null ? catalog.scenes.Length : 0;
                 if (sceneCount > 0)
@@ -685,7 +696,18 @@ namespace VRGame.UI
                 }
 
                 if (autoTransition != null)
-                    autoTransition.InitializeState();
+                {
+                    if (DemoEditionPolicy.IsDemoEdition)
+                    {
+                        autoTransition.SetAutoTransitionEnabled(false);
+                        if (Application.isPlaying)
+                            autoTransition.enabled = false;
+                    }
+                    else
+                    {
+                        autoTransition.InitializeState();
+                    }
+                }
 
                 if (advancedSettings == null)
                     advancedSettings = GetComponent<AdvancedSettingsController>();
@@ -704,9 +726,33 @@ namespace VRGame.UI
             }
         }
 
+        /// <summary>
+        /// In Demo Edition (PzSimDemo), shows ONLY Tab 3 (詳細設定) and hides Tabs 0/1/2 cleanly.
+        /// Full Edition restores all 4 tabs.
+        /// </summary>
+        public void ApplyDemoEditionTabVisibility()
+        {
+            if (tabs == null || tabs.Length == 0)
+                return;
+
+            bool isDemo = DemoEditionPolicy.IsDemoEdition;
+            int allowedTab = Mathf.Clamp(DemoEditionPolicy.DemoAllowedTabIndex, 0, tabs.Length - 1);
+            for (int i = 0; i < tabs.Length; i++)
+            {
+                bool showButton = !isDemo || i == allowedTab;
+                if (tabs[i].button != null && tabs[i].button.gameObject.activeSelf != showButton)
+                    tabs[i].button.gameObject.SetActive(showButton);
+                if (isDemo && i != allowedTab && tabs[i].pageRoot != null && tabs[i].pageRoot.activeSelf)
+                    tabs[i].pageRoot.SetActive(false);
+            }
+        }
+
         public void SelectTab(int tabIndex)
         {
             if (tabs == null || tabs.Length == 0) return;
+            ApplyDemoEditionTabVisibility();
+            if (DemoEditionPolicy.IsDemoEdition)
+                tabIndex = DemoEditionPolicy.DemoAllowedTabIndex;
             ActiveTabIndex = Mathf.Clamp(tabIndex, 0, tabs.Length - 1);
 
             for (int i = 0; i < tabs.Length; i++)
@@ -761,6 +807,8 @@ namespace VRGame.UI
 
         public void SelectScene(int sceneIndex, bool applyDefaultMotion = true)
         {
+            if (DemoEditionPolicy.IsDemoEdition && !_isInitializing)
+                return;
             if (IsManualControlLocked)
                 return;
             if (catalog == null || catalog.scenes == null || catalog.scenes.Length == 0)
@@ -888,6 +936,8 @@ namespace VRGame.UI
 
         public void SelectMotionSlot(int motionSlotIndex)
         {
+            if (DemoEditionPolicy.IsDemoEdition && !_isInitializing)
+                return;
             if (IsManualControlLocked)
                 return;
             SelectMotionSlotInternal(motionSlotIndex, isAutoTransition: false);
@@ -900,6 +950,8 @@ namespace VRGame.UI
         /// </summary>
         public bool StepActiveMotionSlotWrapped(int delta)
         {
+            if (DemoEditionPolicy.IsDemoEdition)
+                return false;
             if (delta == 0)
                 return false;
             if (IsManualControlLocked)
@@ -929,6 +981,8 @@ namespace VRGame.UI
         /// </summary>
         public bool StepActiveSceneWrapped(int delta)
         {
+            if (DemoEditionPolicy.IsDemoEdition)
+                return false;
             if (delta == 0)
                 return false;
             if (IsManualControlLocked)
@@ -953,6 +1007,8 @@ namespace VRGame.UI
         /// </summary>
         public void SelectMotionSlotFromAutoTransition(int motionSlotIndex)
         {
+            if (DemoEditionPolicy.IsDemoEdition)
+                return;
             if (_sequenceControlLocked)
                 return;
             SelectMotionSlotInternal(motionSlotIndex, isAutoTransition: true);
@@ -1179,6 +1235,8 @@ namespace VRGame.UI
 
         public void SetBpm(float bpm)
         {
+            if (DemoEditionPolicy.IsDemoEdition && !_isInitializing)
+                return;
             if (IsManualControlLocked)
                 return;
 
@@ -1199,6 +1257,8 @@ namespace VRGame.UI
         /// </summary>
         public void SetBpmContinuous(float bpm, bool fromAutoTransition = false)
         {
+            if (DemoEditionPolicy.IsDemoEdition && !_isInitializing)
+                return;
             if (_sequenceControlLocked)
                 return;
             if (IsManualControlLocked && !fromAutoTransition)
@@ -1220,6 +1280,8 @@ namespace VRGame.UI
         /// </summary>
         public void SetBpmFromSequence(float bpm)
         {
+            if (DemoEditionPolicy.IsDemoEdition)
+                return;
             _isApplyingSequenceBpm = true;
             try
             {
@@ -1483,6 +1545,8 @@ namespace VRGame.UI
         /// </summary>
         public void ApplySavedTab0StateImmediate(int sceneIndex, int motionSlotIndex, float bpm)
         {
+            if (DemoEditionPolicy.IsDemoEdition)
+                return;
             bool prevAutoLocked = _autoTransitionControlLocked;
             bool prevSeqLocked = _sequenceControlLocked;
             _isApplyingSavedState = true;

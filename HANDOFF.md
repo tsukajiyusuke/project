@@ -18,11 +18,19 @@
     - `PcStartupModeLauncher.cs` を新設し、Windows PC 単体版（`PzSim.exe`）起動時の `BeforeSplashScreen` で Win32 ネイティブ `TaskDialogIndirect`（Command Link ボタン＋`MessageBoxW` フォールバック）を表示して **VR モード（OpenXR）**／**PC モード（デスクトップ）**／終了を選択可能にした（CLI 引数 `--vr` / `--pc` バイパス、VR 初期化失敗時の再試行／PC フォールバック、終了時 OpenXR 自動解放に対応。Quest 3・Unity Editor・バッチモードでは完全非作動）。
     - `XRGeneralSettingsPerBuildTarget.asset` で Standalone のみ `InitManagerOnStart=false` 化（Android は `true` 維持）。
     - `SettingsUiSetupTool.PcBuild.cs` に `PcStandaloneBuildPostprocessor` (`IPostprocessBuildWithReport`) を実装し、PC ビルド時に `README_LOCALIZATION.txt` を `PzSim.exe` と同階層へ自動コピーする構成へ統一。
+  - **体験版（`PzSimDemo` / `com.bakunyu.PzSim.Demo`）同一プロジェクト＋物理アセット除外パイプライン**:
+    - `DemoEditionPolicy.cs`（`PZSIM_TRIAL`）と `SettingsUiSetupTool.DemoBuild.cs` を新設。本編を一切改変せず一時ステージング（`Assets/__TempDemoBuild/`）上で以下を物理除外＆ランタイム制御する：
+      - メニューは Tab 3「詳細設定」のみ（Tab 0/1/2 非表示＆オミット、Tab 3 の「ボイスの間隔」と「ボイス字幕」も非表示）。
+      - 初期シーン・モーション（Scene 2 膝上 M1 `PZ1_Lap_001`）・初期体型（`Cow100`）・初期衣装（`cap` OFF）・初期髪型のみ残し、他20モーション・追加衣装4種・追加髪型5種・未使用パートナー5種・未使用 HeightMap を物理除外。
+      - ボイスは `VoiceCategory.Idling` のみ残し、他全ボイス＆Cum 演出＆カウントダウン HUD＆`subtitles/ja.json` セリフを物理除外。
+      - PC/VR の速度変更・シーン/モーション切替・Cum 発射/消去の入力をすべて無効化し、`VrControllerGuideUi`（メニュー閉時）からもオミット機能を削除（左手2行：グリップ・スティック押込／右手3行：グリップ・スティック・ホーム長押し）。
 
 ## 2. 変更・作成した主なファイルとパス
 - **Quest 3 ビルド・診断・モバイルシェーダ最適化**:
   - `unity_project/Assets/Editor/PipelineTools/SettingsUiSetupTool.QuestBuild.cs`（`ConfigureQuest3BuildSettingsBatch`, `BuildQuest3ApkBatch`）
   - `unity_project/Assets/Editor/PipelineTools/SettingsUiSetupTool.PcBuild.cs`（`PcStandaloneBuildPostprocessor`, `ConfigurePcBuildSettingsBatch`, `VerifyPcBuildAndStartupLauncherBatch`, `BuildPcStandaloneBatch`）
+  - `unity_project/Assets/Editor/PipelineTools/SettingsUiSetupTool.DemoBuild.cs`（`VerifyDemoEditionBatch`, `BuildDemoPcBatch`, `BuildDemoQuest3ApkBatch`）
+  - `unity_project/Assets/UI/Scripts/DemoEditionPolicy.cs`（`PZSIM_TRIAL` 単一制御ゲート）
   - `unity_project/Assets/Scripts/Playable/PcStartupModeLauncher.cs`（Windows PC 単体版起動時 VR/PC 選択ネイティブダイアログ＋オンデマンド OpenXR 起動＆終了解放）
   - `unity_project/Assets/XR/XRGeneralSettingsPerBuildTarget.asset`（Standalone `InitManagerOnStart=false`、Android `InitManagerOnStart=true`）
   - `unity_project/Assets/Scripts/Playable/Quest3BootDiagnostics.cs`（`q3_boot.log` 記録＋`enable_bisect.txt` 存在時のみのオプトイン段階バイセクト）
@@ -68,4 +76,7 @@
    - **Quest 3 ビルド設定検証**: `.\scripts\unity_batch.ps1 -Method SettingsUiSetupTool.ConfigureQuest3BuildSettingsBatch -Pattern "QUEST_BUILD_CFG:,RESULT_JSON:"`
    - **PC ビルド＆起動ダイアログ検証**: `.\scripts\unity_batch.ps1 -Method SettingsUiSetupTool.VerifyPcBuildAndStartupLauncherBatch -Pattern "PC_STARTUP_VERIFY:,RESULT_JSON:"`
    - **PC ビルド出力**: `.\scripts\unity_batch.ps1 -Method SettingsUiSetupTool.BuildPcStandaloneBatch -Pattern "PC_BUILD:,PC_BUILD_POSTPROCESS:,RESULT_JSON:"`（出力: `work_unity/builds/pc/PzSim.exe`＋同階層 `README_LOCALIZATION.txt`）
+   - **体験版（PzSimDemo）定量＆依存グラフ検証**: `.\scripts\unity_batch.ps1 -Method SettingsUiSetupTool.VerifyDemoEditionBatch -Pattern "DEMO_VERIFY:,DEMO_VERIFY_ERROR:,RESULT_JSON:"`
+   - **体験版 PC ビルド**: `.\scripts\unity_batch.ps1 -Method SettingsUiSetupTool.BuildDemoPcBatch -Pattern "DEMO_BUILD:,PC_BUILD_POSTPROCESS:,RESULT_JSON:"`（出力: `work_unity/builds/demo_pc/PzSimDemo.exe`）
+   - **体験版 Quest 3 APK ビルド**: `.\scripts\unity_batch.ps1 -Method SettingsUiSetupTool.BuildDemoQuest3ApkBatch -Pattern "DEMO_BUILD:,RESULT_JSON:"`（出力: `work_unity/builds/PzSimDemo.apk`）
    - **その他機能検証**: `ApplyPartnerDisplayAndQualityDefaultBatch` / `VerifyExternalUiLocalizationBatch` / `SetupPlugMosaicBatch` / `SetupMilltinaCrotchMosaicBatch` / `VerifyAutoTransitionLockAndShuffleBatch`（詳細は `references/cli_tools.md` 索引参照）。

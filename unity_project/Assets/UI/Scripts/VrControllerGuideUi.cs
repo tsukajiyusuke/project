@@ -68,6 +68,7 @@ namespace VRGame.UI
         private bool _lastMenuOpen;
         private bool _lastAutoOn;
         private bool _lastVrActive;
+        private bool _lastDemoMode;
         private bool _stateInitialized;
         private bool _menuBound;
 
@@ -149,13 +150,15 @@ namespace VRGame.UI
         {
             bool vrActive = vrActiveOverride.HasValue ? vrActiveOverride.Value : XRSettings.isDeviceActive;
             bool menuOpen = settingsMenuInput != null && settingsMenuInput.IsOpen;
-            bool autoOn = settingsMenu != null && settingsMenu.AutoTransition != null &&
+            bool demoMode = DemoEditionPolicy.IsDemoEdition;
+            bool autoOn = !demoMode && settingsMenu != null && settingsMenu.AutoTransition != null &&
                           settingsMenu.AutoTransition.IsAutoTransitionEnabled;
 
             if (!force && _stateInitialized &&
                 vrActive == _lastVrActive &&
                 menuOpen == _lastMenuOpen &&
-                autoOn == _lastAutoOn)
+                autoOn == _lastAutoOn &&
+                demoMode == _lastDemoMode)
             {
                 return;
             }
@@ -164,6 +167,7 @@ namespace VRGame.UI
             _lastVrActive = vrActive;
             _lastMenuOpen = menuOpen;
             _lastAutoOn = autoOn;
+            _lastDemoMode = demoMode;
 
             EnsureCards();
 
@@ -200,6 +204,22 @@ namespace VRGame.UI
                 SetRow(_leftCard, 4, null, null, false);
                 SetRow(_leftCard, 5, null, null, false);
                 ResizeCardHeight(_leftCard, activeRows: 3);
+            }
+            else if (DemoEditionPolicy.IsDemoEdition)
+            {
+                UiLocalizationManager.ApplyKey(_leftCard.headerText, "controller.left.menu_closed.header", "左手操作ガイド");
+                // Demo Edition omits Cum trigger, X/Y motion cycle, and Left-stick BPM speed: keep ONLY Grip & Stick Click
+                SetRow(_leftCard, 0,
+                    UiLocalizationManager.Get("controller.left.menu_closed.row0_key", "グリップ"),
+                    UiLocalizationManager.Get("controller.left.menu_closed.row0_desc", "空間を掴んで移動"), false);
+                SetRow(_leftCard, 1,
+                    UiLocalizationManager.Get("controller.left.menu_closed.row3_key", "スティック押込"),
+                    UiLocalizationManager.Get("controller.left.menu_closed.row3_desc", "メニューを開く"), false);
+                SetRow(_leftCard, 2, null, null, false);
+                SetRow(_leftCard, 3, null, null, false);
+                SetRow(_leftCard, 4, null, null, false);
+                SetRow(_leftCard, 5, null, null, false);
+                ResizeCardHeight(_leftCard, activeRows: 2);
             }
             else
             {
@@ -253,6 +273,24 @@ namespace VRGame.UI
                 SetRow(_rightCard, 5, null, null, false);
                 ResizeCardHeight(_rightCard, activeRows: 4);
             }
+            else if (DemoEditionPolicy.IsDemoEdition)
+            {
+                UiLocalizationManager.ApplyKey(_rightCard.headerText, "controller.right.menu_closed.header", "右手操作ガイド");
+                // Demo Edition omits Cum trigger, A/B scene cycle, and Stick-click Cum clear: keep ONLY Grip, Stick Look, Home Recenter
+                SetRow(_rightCard, 0,
+                    UiLocalizationManager.Get("controller.right.menu_closed.row0_key", "グリップ"),
+                    UiLocalizationManager.Get("controller.right.menu_closed.row0_desc", "空間を掴んで移動"), false);
+                SetRow(_rightCard, 1,
+                    UiLocalizationManager.Get("controller.right.menu_closed.row3_key", "スティック"),
+                    UiLocalizationManager.Get("controller.right.menu_closed.row3_desc", "カメラ上下・左右回転"), false);
+                SetRow(_rightCard, 2,
+                    UiLocalizationManager.Get("controller.right.menu_closed.row4_key", "ホーム長押し"),
+                    UiLocalizationManager.Get("controller.right.menu_closed.row4_desc", "初期視点リセット"), false);
+                SetRow(_rightCard, 3, null, null, false);
+                SetRow(_rightCard, 4, null, null, false);
+                SetRow(_rightCard, 5, null, null, false);
+                ResizeCardHeight(_rightCard, activeRows: 3);
+            }
             else
             {
                 UiLocalizationManager.ApplyKey(_rightCard.headerText, "controller.right.menu_closed.header", "右手操作ガイド");
@@ -287,7 +325,7 @@ namespace VRGame.UI
             RectTransform rt = card.canvasGo.GetComponent<RectTransform>();
             if (rt == null) return;
             float maxH = Mathf.Max(cardSizePx.y, 54f + 6 * 38f + 8f);
-            float height = Mathf.Clamp(54f + activeRows * 38f + 8f, 140f, maxH);
+            float height = Mathf.Clamp(54f + activeRows * 38f + 8f, 120f, maxH);
             rt.sizeDelta = new Vector2(cardSizePx.x, height);
         }
 

@@ -242,6 +242,8 @@ namespace VRGame.UI
 
         private void Update()
         {
+            if (DemoEditionPolicy.IsDemoEdition)
+                return;
             if (!Application.isPlaying || !autoTransitionEnabled)
                 return;
 
@@ -250,6 +252,13 @@ namespace VRGame.UI
 
         public void InitializeState()
         {
+            if (DemoEditionPolicy.IsDemoEdition)
+            {
+                autoTransitionEnabled = false;
+                CloseMotionPicker();
+                _initialized = true;
+                return;
+            }
             if (menuController == null)
                 menuController = GetComponent<SettingsMenuController>();
 
@@ -356,6 +365,12 @@ namespace VRGame.UI
 
         public void SetAutoTransitionEnabled(bool enabled, bool deterministicMidpoint = false)
         {
+            if (DemoEditionPolicy.IsDemoEdition)
+            {
+                autoTransitionEnabled = false;
+                CloseMotionPicker();
+                return;
+            }
             _useDeterministicMidpoint = deterministicMidpoint;
             ScenePlaylistState st = GetActiveScenePlaylist();
             if (enabled && (st == null || st.items.Count == 0))
@@ -1251,6 +1266,8 @@ namespace VRGame.UI
 
         public void ApplySaveSnapshot(AutoTransitionSaveSnapshot snapshot)
         {
+            if (DemoEditionPolicy.IsDemoEdition)
+                return;
             if (snapshot == null) return;
             EnsureScenePlaylistsInitialized();
             CloseMotionPicker();

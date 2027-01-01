@@ -312,7 +312,7 @@ namespace VRGame.UI
         private void OnEnable()
         {
             UiLocalizationManager.OnLocalizationReloaded += HandleLocalizationReloaded;
-            if (Application.isPlaying && prewarmAppearanceOnPlayStart && !_hasPrewarmedAssets &&
+            if (!DemoEditionPolicy.IsDemoEdition && Application.isPlaying && prewarmAppearanceOnPlayStart && !_hasPrewarmedAssets &&
                 _prewarmCoroutine == null && _targetCharacterRoot != null)
             {
                 _prewarmCoroutine = StartCoroutine(PrewarmAppearanceAssetsProgressiveCoroutine());
@@ -1558,6 +1558,8 @@ namespace VRGame.UI
 
         public void SelectOutfitPreset(int slotIndex)
         {
+            if (DemoEditionPolicy.IsDemoEdition)
+                return;
             if (outfitPresetSlots == null || slotIndex < 0 || slotIndex >= outfitPresetSlots.Length) return;
             if (!outfitPresetSlots[slotIndex].isPopulated) return;
 
@@ -1815,6 +1817,8 @@ namespace VRGame.UI
 
         public void SelectHairPreset(int slotIndex)
         {
+            if (DemoEditionPolicy.IsDemoEdition)
+                return;
             if (hairPresetSlots == null || slotIndex < 0 || slotIndex >= hairPresetSlots.Length) return;
             if (!hairPresetSlots[slotIndex].isPopulated) return;
 
@@ -2467,6 +2471,8 @@ namespace VRGame.UI
         /// </summary>
         public void SelectBodyVariant(int variantIndex, bool allowBlackout = true)
         {
+            if (DemoEditionPolicy.IsDemoEdition)
+                return;
             int clamped = Mathf.Clamp(variantIndex, 0, VariantOrder.Length - 1);
             if (_pendingBlackoutVariantIndex >= 0 && clamped == _pendingBlackoutVariantIndex)
                 return;
@@ -3495,6 +3501,8 @@ namespace VRGame.UI
 
         public void ApplySaveSnapshot(CharacterAppearanceSaveSnapshot snap)
         {
+            if (DemoEditionPolicy.IsDemoEdition)
+                return;
             if (snap == null) return;
 
             SelectBodyVariant(Mathf.Clamp(snap.bodyVariantIndex, 0, VariantOrder.Length - 1), allowBlackout: false);

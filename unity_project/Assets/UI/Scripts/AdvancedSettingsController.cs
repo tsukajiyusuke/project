@@ -64,6 +64,9 @@ namespace VRGame.UI
         public const int DefaultDeviceDelayMs = 0;
 
         public const string DefaultSaveFileName = "milltina_settings_saves_v1.json";
+        public const string DemoSaveFileName = "milltina_demo_settings_saves_v1.json";
+
+        private static string ActiveSaveFileName => DemoEditionPolicy.IsDemoEdition ? DemoSaveFileName : DefaultSaveFileName;
 
         /// <summary>
         /// Lightweight read-only peek used at BeforeSceneLoad so the user's auto-saved global language
@@ -74,7 +77,7 @@ namespace VRGame.UI
             languageCode = UiLocalizationManager.DefaultLanguageCode;
             string path = !string.IsNullOrEmpty(customSaveFilePath)
                 ? customSaveFilePath
-                : Path.Combine(Application.persistentDataPath, DefaultSaveFileName);
+                : Path.Combine(Application.persistentDataPath, ActiveSaveFileName);
             if (string.IsNullOrEmpty(path) || !File.Exists(path))
                 return false;
 
@@ -325,6 +328,11 @@ namespace VRGame.UI
         private bool _allowUnityQualityLevelSwitchInEditMode;
         private bool? _questQualityLockOverrideForTesting;
         private bool _qualityLayoutCached;
+        private float _origPartnerDisplayWidth;
+        private bool _partnerDisplayLayoutCached;
+
+        public bool IsVoiceIntervalSectionVisible => voiceIntervalSectionRect != null && voiceIntervalSectionRect.gameObject.activeSelf;
+        public bool IsSubtitleSwitchVisible => subtitleSwitch.boxButton != null && subtitleSwitch.boxButton.gameObject.activeSelf;
         private float _origQualitySectionY;
         private float _origDeviceSectionY;
         private float _origLanguageSectionY;
@@ -713,32 +721,39 @@ namespace VRGame.UI
 
             CloseOverwriteModal();
 
-            // 1) Stop any active auto-transition first so manual lock doesn't block scene/motion restoration
-            if (menuController != null && menuController.AutoTransition != null && menuController.AutoTransition.IsAutoTransitionEnabled)
-                menuController.AutoTransition.SetAutoTransitionEnabled(false);
+            bool _isDemo = DemoEditionPolicy.IsDemoEdition;
+            if (!_isDemo)
+            {
+                // 1) Stop any active auto-transition first so manual lock doesn't block scene/motion restoration
+                if (menuController != null && menuController.AutoTransition != null && menuController.AutoTransition.IsAutoTransitionEnabled)
+                    menuController.AutoTransition.SetAutoTransitionEnabled(false);
 
-            // 2) Restore Tab 2 (character body variant, outfit, hairstyle, parts, hair/eye HSV)
-            if (menuController != null && menuController.CharacterAppearance != null && rec.character != null)
-                menuController.CharacterAppearance.ApplySaveSnapshot(rec.character);
+                // 2) Restore Tab 2 (character body variant, outfit, hairstyle, parts, hair/eye HSV)
+                if (menuController != null && menuController.CharacterAppearance != null && rec.character != null)
+                    menuController.CharacterAppearance.ApplySaveSnapshot(rec.character);
 
-            // 3) Restore Tab 0 (scene, motion slot, BPM)
-            if (menuController != null)
-                menuController.ApplySavedTab0StateImmediate(rec.sceneIndex, rec.motionSlotIndex, rec.bpm);
+                // 3) Restore Tab 0 (scene, motion slot, BPM)
+                if (menuController != null)
+                    menuController.ApplySavedTab0StateImmediate(rec.sceneIndex, rec.motionSlotIndex, rec.bpm);
 
-            // 4) Restore Tab 1 (playlists, loop, shuffle, range sliders, speed curve, and re-enable auto-transition if saved ON)
-            if (menuController != null && menuController.AutoTransition != null && rec.autoTransition != null)
-                menuController.AutoTransition.ApplySaveSnapshot(rec.autoTransition);
+                // 4) Restore Tab 1 (playlists, loop, shuffle, range sliders, speed curve, and re-enable auto-transition if saved ON)
+                if (menuController != null && menuController.AutoTransition != null && rec.autoTransition != null)
+                    menuController.AutoTransition.ApplySaveSnapshot(rec.autoTransition);
+            }
 
             // 5) Restore Tab 3 saveable items ONLY (視線追従 / パートナー表示 / ボイスの間隔 / 明るさ).
             //    Volume, Shader Quality, Language & Subtitles are global persistent settings and MUST NOT be overwritten by slot loads.
             SetEyeGazeEnabled(rec.eyeGazeEnabled);
             SetPartnerDisplayModeIndex(rec.partnerDisplayMode);
             SetBrightnessLevel(rec.brightnessLevel);
-            // Backwards compatibility for legacy save files created before voiceIntervalMinSec/MaxSec existed
-            if (rec.voiceIntervalMaxSec >= VoiceIntervalMinLimitSec)
-                SetVoiceIntervalRange(rec.voiceIntervalMinSec, rec.voiceIntervalMaxSec);
-            else
-                SetVoiceIntervalRange(DefaultVoiceIntervalMinSec, DefaultVoiceIntervalMaxSec);
+            if (!_isDemo)
+            {
+                // Backwards compatibility for legacy save files created before voiceIntervalMinSec/MaxSec existed
+                if (rec.voiceIntervalMaxSec >= VoiceIntervalMinLimitSec)
+                    SetVoiceIntervalRange(rec.voiceIntervalMinSec, rec.voiceIntervalMaxSec);
+                else
+                    SetVoiceIntervalRange(DefaultVoiceIntervalMinSec, DefaultVoiceIntervalMaxSec);
+            }
 
             RefreshAllVisuals();
             return true;
@@ -2190,6 +2205,31 @@ namespace VRGame.UI
                 resetButtonRect.anchoredPosition = new Vector2(resetButtonRect.anchoredPosition.x, _origResetButtonY + shiftBelowDevice);
             if (scrollContentRect != null)
                 scrollContentRect.sizeDelta = new Vector2(scrollContentRect.sizeDelta.x, Mathf.Max(526f, _origScrollContentHeight - shiftBelowDevice));
+
+            // Demo Edition: hide Normal voice-interval card & voice subtitle switch (voices are idle-only)
+            bool isDemo = DemoEditionPolicy.IsDemoEdition;
+            if (voiceIntervalSectionRect != null && voiceIntervalSectionRect.gameObject.activeSelf == isDemo)
+                voiceIntervalSectionRect.gameObject.SetActive(!isDemo);
+            if (partnerDisplaySectionRect != null)
+            {
+                if (!_partnerDisplayLayoutCached)
+                {
+                    _origPartnerDisplayWidth = partnerDisplaySectionRect.sizeDelta.x;
+                    _partnerDisplayLayoutCached = true;
+                }
+                float targetPartnerW = isDemo && scrollContentRect != null && scrollContentRect.rect.width > 400f
+                    ? Mathf.Max(_origPartnerDisplayWidth, scrollContentRect.rect.width - partnerDisplaySectionRect.anchoredPosition.x)
+                    : _origPartnerDisplayWidth;
+                partnerDisplaySectionRect.sizeDelta = new Vector2(targetPartnerW, partnerDisplaySectionRect.sizeDelta.y);
+            }
+            if (subtitleSwitch.boxButton != null && subtitleSwitch.boxButton.gameObject.activeSelf == isDemo)
+                subtitleSwitch.boxButton.gameObject.SetActive(!isDemo);
+            if (languageSectionRect != null)
+            {
+                Transform subLbl = languageSectionRect.Find("SubtitleLabel");
+                if (subLbl != null && subLbl.gameObject.activeSelf == isDemo)
+                    subLbl.gameObject.SetActive(!isDemo);
+            }
         }
 
         private void EnsureMpb()
@@ -2244,7 +2284,7 @@ namespace VRGame.UI
         {
             if (!string.IsNullOrEmpty(_customSaveFilePath))
                 return _customSaveFilePath;
-            return Path.Combine(Application.persistentDataPath, DefaultSaveFileName);
+            return Path.Combine(Application.persistentDataPath, ActiveSaveFileName);
         }
 
         private void EnsureSlotArrayAllocated()

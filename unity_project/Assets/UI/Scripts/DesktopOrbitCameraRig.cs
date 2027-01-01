@@ -298,6 +298,8 @@ namespace VRGame.UI
         /// </summary>
         public bool HandlePcShortcutKey(bool isEKey, bool shiftHeld)
         {
+            if (DemoEditionPolicy.IsDemoEdition)
+                return false;
             if (IsSettingsMenuOpen())
                 return false;
             if (settingsMenu == null)
@@ -317,6 +319,8 @@ namespace VRGame.UI
         /// </summary>
         public bool HandlePcScrollBpm(float scrollY)
         {
+            if (DemoEditionPolicy.IsDemoEdition)
+                return false;
             if (IsSettingsMenuOpen())
                 return false;
             if (Mathf.Abs(scrollY) < 1e-4f)

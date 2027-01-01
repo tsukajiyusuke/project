@@ -223,6 +223,11 @@ namespace VRGame.UI
         /// </summary>
         public void StepSubtitleSync(bool? vrActiveOverride = null)
         {
+            if (DemoEditionPolicy.IsDemoEdition)
+            {
+                HideImmediate();
+                return;
+            }
             ResolveReferencesIfNeeded();
             BindAdvancedSettingsIfNeeded();
             if (!_subtitlesEnabled || faceController == null || !faceController.IsSpeaking || faceController.ActiveClip == null)
