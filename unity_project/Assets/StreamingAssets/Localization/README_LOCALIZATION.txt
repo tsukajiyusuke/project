@@ -3,7 +3,7 @@ UI & ボイス字幕 ローカライズガイド / UI & Voice Subtitle Localizat
 ================================================================================
 
 [日本語]
-このフォルダ内の JSON ファイルを UTF-8 テキストエディタ（メモ帳 / VS Code 等）で
+以下の「読み込み元」フォルダ内の JSON ファイルを UTF-8 テキストエディタ（メモ帳 / VS Code 等）で
 編集・追加すると、ゲーム起動時およびメニュー「詳細設定」の言語ドロップダウンから
 メニューUI・VRコントローラーガイドUI・ボイス字幕を自由に切り替えられます。
 
@@ -43,8 +43,8 @@ UI & ボイス字幕 ローカライズガイド / UI & Voice Subtitle Localizat
 --------------------------------------------------------------------------------
 
 [English]
-Edit or add UTF-8 JSON files in this folder to translate the Settings Menu UI,
-VR Controller Guide UI, and Voice Subtitles — no reverse engineering required.
+Edit or add UTF-8 JSON files in the Localization folder listed below to translate
+the Settings Menu UI, VR Controller Guide UI, and Voice Subtitles — no reverse engineering required.
 
 ■ Folder Layout
   Localization/

@@ -14,10 +14,17 @@
     - Quest 3 単体版（`RuntimePlatform.Android`）では外部機器連携（MultiFunPlayer OFS WebSocket / TCode UDP / Intiface Central Buttplug クライアント）を `MfpPlatformGuard` で完全オミット（ソケット待機・再接続スレッド・Update/LateUpdate すべて停止、PC/PCVR はビット同一維持）。
     - Tab 3「詳細設定」で Quest 3 単体時は「品質」行に加えて「連動機器」行も非表示化し、`LanguageSection`・`ResetButton`・`ScrollContent` 高さを自動レイアウト詰め（計 `296px` 詰め）。
     - `PlayerSettings.companyName="bakunyu"`、`productName="PzSim"`、Android/Standalone パッケージ ID を `com.bakunyu.PzSim`、既定 APK 出力先を `work_unity/builds/PzSim.apk` へ統一し、`README_LOCALIZATION.txt` 等も同期。
+  - **PC 版起動モード選択ダイアログ＆`README_LOCALIZATION.txt` 実行ファイル同階層配置**:
+    - `PcStartupModeLauncher.cs` を新設し、Windows PC 単体版（`PzSim.exe`）起動時の `BeforeSplashScreen` で Win32 ネイティブ `TaskDialogIndirect`（Command Link ボタン＋`MessageBoxW` フォールバック）を表示して **VR モード（OpenXR）**／**PC モード（デスクトップ）**／終了を選択可能にした（CLI 引数 `--vr` / `--pc` バイパス、VR 初期化失敗時の再試行／PC フォールバック、終了時 OpenXR 自動解放に対応。Quest 3・Unity Editor・バッチモードでは完全非作動）。
+    - `XRGeneralSettingsPerBuildTarget.asset` で Standalone のみ `InitManagerOnStart=false` 化（Android は `true` 維持）。
+    - `SettingsUiSetupTool.PcBuild.cs` に `PcStandaloneBuildPostprocessor` (`IPostprocessBuildWithReport`) を実装し、PC ビルド時に `README_LOCALIZATION.txt` を `PzSim.exe` と同階層へ自動コピーする構成へ統一。
 
 ## 2. 変更・作成した主なファイルとパス
 - **Quest 3 ビルド・診断・モバイルシェーダ最適化**:
   - `unity_project/Assets/Editor/PipelineTools/SettingsUiSetupTool.QuestBuild.cs`（`ConfigureQuest3BuildSettingsBatch`, `BuildQuest3ApkBatch`）
+  - `unity_project/Assets/Editor/PipelineTools/SettingsUiSetupTool.PcBuild.cs`（`PcStandaloneBuildPostprocessor`, `ConfigurePcBuildSettingsBatch`, `VerifyPcBuildAndStartupLauncherBatch`, `BuildPcStandaloneBatch`）
+  - `unity_project/Assets/Scripts/Playable/PcStartupModeLauncher.cs`（Windows PC 単体版起動時 VR/PC 選択ネイティブダイアログ＋オンデマンド OpenXR 起動＆終了解放）
+  - `unity_project/Assets/XR/XRGeneralSettingsPerBuildTarget.asset`（Standalone `InitManagerOnStart=false`、Android `InitManagerOnStart=true`）
   - `unity_project/Assets/Scripts/Playable/Quest3BootDiagnostics.cs`（`q3_boot.log` 記録＋`enable_bisect.txt` 存在時のみのオプトイン段階バイセクト）
   - `unity_project/Assets/suecideShop/GPZ/Core/Shader/Shaders/custom_insert.hlsl`（`SHADER_API_MOBILE` 限定関数内除外）
   - `unity_project/Assets/MeltzzZ/lilSSRT/Shaders/{custom.hlsl,custom_insert.hlsl}`, `unity_project/Assets/Shaders/GPZ_lilSSRT/Shaders/custom.hlsl`, `unity_project/Assets/Scripts/Playable/LilSSRTBounceCameraRig.cs`
@@ -59,4 +66,6 @@
    - **4段階品質＆Quest 3 固定検証**: `.\scripts\unity_batch.ps1 -Method SettingsUiSetupTool.SetupAndVerifyGraphicsQualityBatch -MethodArgs "-diagnoseOnly","true" -Pattern "QUALITY_SETUP_,RESULT_JSON:"`
    - **Cum 配線＆14項目定量検証**: `.\scripts\unity_batch.ps1 -Method SettingsUiSetupTool.WireAndVerifyCumEffectBatch -MethodArgs "-diagnoseOnly","true" -Pattern "RESULT_JSON:,CUM_EFFECT_"`
    - **Quest 3 ビルド設定検証**: `.\scripts\unity_batch.ps1 -Method SettingsUiSetupTool.ConfigureQuest3BuildSettingsBatch -Pattern "QUEST_BUILD_CFG:,RESULT_JSON:"`
+   - **PC ビルド＆起動ダイアログ検証**: `.\scripts\unity_batch.ps1 -Method SettingsUiSetupTool.VerifyPcBuildAndStartupLauncherBatch -Pattern "PC_STARTUP_VERIFY:,RESULT_JSON:"`
+   - **PC ビルド出力**: `.\scripts\unity_batch.ps1 -Method SettingsUiSetupTool.BuildPcStandaloneBatch -Pattern "PC_BUILD:,PC_BUILD_POSTPROCESS:,RESULT_JSON:"`（出力: `work_unity/builds/pc/PzSim.exe`＋同階層 `README_LOCALIZATION.txt`）
    - **その他機能検証**: `ApplyPartnerDisplayAndQualityDefaultBatch` / `VerifyExternalUiLocalizationBatch` / `SetupPlugMosaicBatch` / `SetupMilltinaCrotchMosaicBatch` / `VerifyAutoTransitionLockAndShuffleBatch`（詳細は `references/cli_tools.md` 索引参照）。
