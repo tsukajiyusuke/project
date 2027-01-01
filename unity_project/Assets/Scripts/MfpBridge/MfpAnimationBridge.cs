@@ -208,6 +208,20 @@ namespace VRProject.MfpBridge
         private void OnEnable()
         {
             ResolveComponentReferences();
+            if (MfpPlatformGuard.IsDeviceSyncOmitted)
+            {
+                if (webSocketServer != null) webSocketServer.StopServer();
+                if (udpReceiver != null) udpReceiver.StopReceiver();
+                if (intifaceClient != null)
+                {
+                    intifaceClient.IsPausedByExternalPriority = true;
+                    intifaceClient.StopClient();
+                }
+                IsIntifaceDirectDriving = false;
+                if (Application.isPlaying)
+                    enabled = false;
+                return;
+            }
             BindMenuEvents();
             RebuildMappingLookup();
             CacheAnimatorFloatParameters();
@@ -289,12 +303,16 @@ namespace VRProject.MfpBridge
 
         private void Update()
         {
+            if (MfpPlatformGuard.IsDeviceSyncOmitted)
+                return;
             StepOutboundSync();
             StepIntifaceDirectOutbound(Time.deltaTime);
         }
 
         private void LateUpdate()
         {
+            if (MfpPlatformGuard.IsDeviceSyncOmitted)
+                return;
             StepInboundApply(Time.deltaTime);
         }
 

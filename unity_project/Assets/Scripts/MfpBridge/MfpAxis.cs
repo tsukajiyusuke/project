@@ -7,6 +7,19 @@ using UnityEngine;
 namespace VRProject.MfpBridge
 {
     /// <summary>
+    /// Platform gate that omits all external synced-device features (MultiFunPlayer OFS WebSocket,
+    /// TCode UDP receiver, and Intiface Central Buttplug client) on Meta Quest 3 standalone (Android).
+    /// PC / PCVR Standalone and Editor remain 100% unchanged.
+    /// </summary>
+    public static class MfpPlatformGuard
+    {
+        public static bool? QuestStandaloneOmitOverrideForTesting { get; set; }
+
+        public static bool IsDeviceSyncOmitted =>
+            QuestStandaloneOmitOverrideForTesting ?? (Application.platform == RuntimePlatform.Android);
+    }
+
+    /// <summary>
     /// Standard 6-axis TCode v0.3 / MultiFunPlayer axis identifiers.
     /// </summary>
     public enum MfpAxis

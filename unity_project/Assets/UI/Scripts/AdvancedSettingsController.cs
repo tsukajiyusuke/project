@@ -31,8 +31,8 @@ namespace VRGame.UI
     ///   4. ボリューム設定 (3 sliders: メイン音量 80% / ボイス音量 100% / SE音量 70%)
     ///   5. 品質 (4 comprehensive graphics quality tiers: 低=Quest3 standalone / 中=PC default / 高 / 最高=full current baseline;
     ///      switches Unity QualitySettings/URP asset, shadows, MSAA, HDR/Bloom, DepthTexture, lilSSRT/BounceRig, OpenXR foveated rendering;
-    ///      on Quest 3 / Android, locked to 低 and hides the Quality row cleanly in Tab 3)
-    ///   6. 連動機器 (interactive mock connection/operation toggles + status indicator + -200..+200 ms delay slider)
+    ///      on Quest 3 / Android, locked to 低 and hides both the Quality and Synced Device rows cleanly in Tab 3)
+    ///   6. 連動機器 (PC/PCVR only — omitted and hidden in Tab 3 on Quest 3 standalone)
     ///   7. 設定をリセット (restores Tab 3 defaults without erasing saved slots)
     ///
     /// Execution Order 12645: LateUpdate runs AFTER all 6 partner controllers (11400..12450) and BEFORE
@@ -376,8 +376,10 @@ namespace VRGame.UI
         public int BrightnessLevel { get; private set; } = DefaultBrightnessLevel; // 1..4
         public int ShaderQualityIndex { get; private set; } = DefaultShaderQualityIndex; // 0..3
         public bool IsQualityLockedToLow => _questQualityLockOverrideForTesting ?? (Application.platform == RuntimePlatform.Android);
+        public bool IsDeviceSyncOmitted => _questQualityLockOverrideForTesting ?? MfpPlatformGuard.IsDeviceSyncOmitted;
         public int EffectiveDefaultQualityIndex => IsQualityLockedToLow ? QuestLockedQualityIndex : DefaultShaderQualityIndex;
         public bool IsQualitySectionVisible => qualitySectionRect != null && qualitySectionRect.gameObject.activeSelf;
+        public bool IsDeviceSectionVisible => deviceSectionRect != null && deviceSectionRect.gameObject.activeSelf;
         public int MainVolumePercent { get; private set; } = DefaultMainVolume;
         public int VoiceVolumePercent { get; private set; } = DefaultVoiceVolume;
         public int SeVolumePercent { get; private set; } = DefaultSeVolume;
@@ -535,9 +537,16 @@ namespace VRGame.UI
             _questQualityLockOverrideForTesting = forceLocked;
             if (IsQualityLockedToLow)
                 ShaderQualityIndex = QuestLockedQualityIndex;
+            if (IsDeviceSyncOmitted)
+            {
+                IsDeviceConnected = false;
+                IsDeviceRunning = false;
+                DeviceDelayMs = DefaultDeviceDelayMs;
+            }
             ApplyQualitySectionVisibilityLayout();
             ApplyShaderQualityToScene();
             RefreshQualityVisuals();
+            RefreshDeviceVisuals();
         }
 
         public void CleanupRuntimeVolumeProfile()
@@ -951,11 +960,18 @@ namespace VRGame.UI
 
         public void ToggleDeviceConnection()
         {
+            if (IsDeviceSyncOmitted)
+                return;
             SetDeviceConnected(!IsDeviceConnected);
         }
 
         public void SetDeviceConnected(bool connected)
         {
+            if (IsDeviceSyncOmitted)
+            {
+                IsDeviceConnected = false;
+                return;
+            }
             IsDeviceConnected = connected;
             ApplyDeviceSyncSettingsToScene();
             RefreshDeviceVisuals();
@@ -963,11 +979,18 @@ namespace VRGame.UI
 
         public void ToggleDeviceRunning()
         {
+            if (IsDeviceSyncOmitted)
+                return;
             SetDeviceRunning(!IsDeviceRunning);
         }
 
         public void SetDeviceRunning(bool running)
         {
+            if (IsDeviceSyncOmitted)
+            {
+                IsDeviceRunning = false;
+                return;
+            }
             IsDeviceRunning = running;
             ApplyDeviceSyncSettingsToScene();
             RefreshDeviceVisuals();
@@ -975,6 +998,11 @@ namespace VRGame.UI
 
         public void SetDeviceDelayMs(int delayMs)
         {
+            if (IsDeviceSyncOmitted)
+            {
+                DeviceDelayMs = DefaultDeviceDelayMs;
+                return;
+            }
             // 1 ms precision (-200..+200 ms): -1ms sends motion 1ms earlier, +1ms sends motion 1ms later.
             DeviceDelayMs = Mathf.Clamp(delayMs, -200, 200);
             ApplyDeviceSyncSettingsToScene();
@@ -1143,6 +1171,33 @@ namespace VRGame.UI
 
         public void ApplyDeviceSyncSettingsToScene()
         {
+            if (IsDeviceSyncOmitted)
+            {
+                IsDeviceConnected = false;
+                IsDeviceRunning = false;
+                _lastLiveMfpConnected = false;
+                if (Application.isPlaying)
+                {
+                    AutoResolveMfpBridgeIfNeeded();
+                    if (mfpAnimationBridge != null)
+                    {
+                        mfpAnimationBridge.SetMotionOutputEnabled(false);
+                        mfpAnimationBridge.enabled = false;
+                    }
+                    if (mfpWebSocketServer != null)
+                    {
+                        mfpWebSocketServer.StopServer();
+                        mfpWebSocketServer.enabled = false;
+                    }
+                    if (mfpUdpReceiver != null)
+                    {
+                        mfpUdpReceiver.StopReceiver();
+                        mfpUdpReceiver.enabled = false;
+                    }
+                }
+                return;
+            }
+
             AutoResolveMfpBridgeIfNeeded();
 
             if (mfpAnimationBridge != null)
@@ -1164,6 +1219,13 @@ namespace VRGame.UI
 
         private void SyncLiveMfpConnectionStatus(bool forceRefresh)
         {
+            if (IsDeviceSyncOmitted)
+            {
+                IsDeviceConnected = false;
+                _lastLiveMfpConnected = false;
+                return;
+            }
+
             AutoResolveMfpBridgeIfNeeded();
             bool liveConnected =
                 (mfpWebSocketServer != null && mfpWebSocketServer.IsClientConnected) ||
@@ -1225,7 +1287,7 @@ namespace VRGame.UI
             }
             VoiceIntervalMinSec = DefaultVoiceIntervalMinSec;
             VoiceIntervalMaxSec = DefaultVoiceIntervalMaxSec;
-            IsDeviceConnected = Application.isPlaying && (
+            IsDeviceConnected = !IsDeviceSyncOmitted && Application.isPlaying && (
                 (mfpWebSocketServer != null && mfpWebSocketServer.IsClientConnected) ||
                 (mfpAnimationBridge != null && mfpAnimationBridge.IsIntifaceDeviceConnected));
             IsDeviceRunning = false;
@@ -2087,23 +2149,47 @@ namespace VRGame.UI
         {
             CacheQualityLayoutOriginsIfNeeded();
             bool hideQuality = IsQualityLockedToLow;
+            bool hideDevice = IsDeviceSyncOmitted;
 
             if (qualitySectionRect != null && qualitySectionRect.gameObject.activeSelf == hideQuality)
                 qualitySectionRect.gameObject.SetActive(!hideQuality);
+            if (deviceSectionRect != null && deviceSectionRect.gameObject.activeSelf == hideDevice)
+                deviceSectionRect.gameObject.SetActive(!hideDevice);
 
             if (!_qualityLayoutCached)
                 return;
 
-            float shiftUp = hideQuality ? Mathf.Abs(_origDeviceSectionY - _origQualitySectionY) : 0f;
+            float shiftForDevice = hideQuality ? Mathf.Abs(_origDeviceSectionY - _origQualitySectionY) : 0f;
+            float shiftBelowDevice;
+            if (hideQuality && hideDevice)
+            {
+                shiftBelowDevice = languageSectionRect != null
+                    ? Mathf.Abs(_origLanguageSectionY - _origQualitySectionY)
+                    : (shiftForDevice + deviceSectionRect.sizeDelta.y + 12f);
+            }
+            else if (hideQuality)
+            {
+                shiftBelowDevice = shiftForDevice;
+            }
+            else if (hideDevice)
+            {
+                shiftBelowDevice = languageSectionRect != null
+                    ? Mathf.Abs(_origLanguageSectionY - _origDeviceSectionY)
+                    : (deviceSectionRect.sizeDelta.y + 12f);
+            }
+            else
+            {
+                shiftBelowDevice = 0f;
+            }
 
             if (deviceSectionRect != null)
-                deviceSectionRect.anchoredPosition = new Vector2(deviceSectionRect.anchoredPosition.x, _origDeviceSectionY + shiftUp);
+                deviceSectionRect.anchoredPosition = new Vector2(deviceSectionRect.anchoredPosition.x, _origDeviceSectionY + shiftForDevice);
             if (languageSectionRect != null)
-                languageSectionRect.anchoredPosition = new Vector2(languageSectionRect.anchoredPosition.x, _origLanguageSectionY + shiftUp);
+                languageSectionRect.anchoredPosition = new Vector2(languageSectionRect.anchoredPosition.x, _origLanguageSectionY + shiftBelowDevice);
             if (resetButtonRect != null)
-                resetButtonRect.anchoredPosition = new Vector2(resetButtonRect.anchoredPosition.x, _origResetButtonY + shiftUp);
+                resetButtonRect.anchoredPosition = new Vector2(resetButtonRect.anchoredPosition.x, _origResetButtonY + shiftBelowDevice);
             if (scrollContentRect != null)
-                scrollContentRect.sizeDelta = new Vector2(scrollContentRect.sizeDelta.x, Mathf.Max(526f, _origScrollContentHeight - shiftUp));
+                scrollContentRect.sizeDelta = new Vector2(scrollContentRect.sizeDelta.x, Mathf.Max(526f, _origScrollContentHeight - shiftBelowDevice));
         }
 
         private void EnsureMpb()

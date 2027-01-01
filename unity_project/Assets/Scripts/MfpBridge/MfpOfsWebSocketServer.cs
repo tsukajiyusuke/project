@@ -115,6 +115,12 @@ namespace VRProject.MfpBridge
 
         private void OnEnable()
         {
+            if (MfpPlatformGuard.IsDeviceSyncOmitted)
+            {
+                if (Application.isPlaying)
+                    enabled = false;
+                return;
+            }
             if (autoStartOnEnable && Application.isPlaying)
                 StartServer();
         }
@@ -147,6 +153,9 @@ namespace VRProject.MfpBridge
 
         public bool StartServer()
         {
+            if (MfpPlatformGuard.IsDeviceSyncOmitted)
+                return false;
+
             lock (_lifecycleLock)
             {
                 if (_running)

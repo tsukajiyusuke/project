@@ -91,12 +91,20 @@ namespace VRProject.MfpBridge
 
         private void OnEnable()
         {
+            if (MfpPlatformGuard.IsDeviceSyncOmitted)
+            {
+                if (Application.isPlaying)
+                    enabled = false;
+                return;
+            }
             if (autoStartOnEnable && Application.isPlaying)
                 StartReceiver();
         }
 
         private void Update()
         {
+            if (MfpPlatformGuard.IsDeviceSyncOmitted)
+                return;
             SampleAxesNow();
         }
 
@@ -158,6 +166,9 @@ namespace VRProject.MfpBridge
 
         public bool StartReceiver()
         {
+            if (MfpPlatformGuard.IsDeviceSyncOmitted)
+                return false;
+
             lock (_lifecycleLock)
             {
                 if (_running)

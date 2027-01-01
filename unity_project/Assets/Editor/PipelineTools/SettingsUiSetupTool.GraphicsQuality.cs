@@ -10,6 +10,7 @@ using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 using VRGame.SoftBody;
 using VRGame.UI;
+using VRProject.MfpBridge;
 using VRProject.Playable;
 
 namespace VRGame.Editor.PipelineTools
@@ -260,6 +261,8 @@ namespace VRGame.Editor.PipelineTools
 
                         // Capture PC layout reference before Quest lock test
                         bool pcQualityRowVisible = advCtrl.IsQualitySectionVisible;
+                        bool pcDeviceRowVisible = advCtrl.IsDeviceSectionVisible && !advCtrl.IsDeviceSyncOmitted;
+                        float pcQualityY = advCtrl.QualitySectionRect != null ? advCtrl.QualitySectionRect.anchoredPosition.y : 0f;
                         float pcDeviceY = advCtrl.DeviceSectionRect != null ? advCtrl.DeviceSectionRect.anchoredPosition.y : 0f;
                         float pcLangY = advCtrl.LanguageSectionRect != null ? advCtrl.LanguageSectionRect.anchoredPosition.y : 0f;
                         float pcResetY = advCtrl.ResetButtonRect != null ? advCtrl.ResetButtonRect.anchoredPosition.y : 0f;
@@ -280,7 +283,7 @@ namespace VRGame.Editor.PipelineTools
                         LightShadows[] expectedShadows = { LightShadows.Hard, LightShadows.Soft, LightShadows.Soft, LightShadows.Soft };
                         float[] expectedFov = { 0.00f, 0.50f, 0.25f, 0.00f };
 
-                        bool allFourTiersOk = pcDefaultMedOk && pcQualityRowVisible;
+                        bool allFourTiersOk = pcDefaultMedOk && pcQualityRowVisible && pcDeviceRowVisible;
                         for (int q = 0; q < 4; q++)
                         {
                             advCtrl.SetShaderQualityIndex(q);
@@ -322,11 +325,16 @@ namespace VRGame.Editor.PipelineTools
                         }
                         pcRuntimeTiersOk = allFourTiersOk;
 
-                        // Test Quest 3 (Android) lock: saves tier 3 first on PC, then switches to Quest lock -> MUST lock to 0 (低) & hide QualitySection & collapse layout cleanly!
+                        // Test Quest 3 (Android) lock: saves tier 3 first on PC, then switches to Quest lock ->
+                        // MUST lock to 0 (低), hide BOTH QualitySection & DeviceSection, collapse layout cleanly, and omit MFP/Intiface sync!
                         advCtrl.SetShaderQualityIndex(3);
+                        MfpPlatformGuard.QuestStandaloneOmitOverrideForTesting = true;
                         advCtrl.SetQuestQualityLockOverrideForTesting(true);
                         advCtrl.InitializeState();
                         advCtrl.SetShaderQualityIndex(3); // Must remain locked to 0
+                        advCtrl.ToggleDeviceConnection();
+                        advCtrl.ToggleDeviceRunning();
+                        advCtrl.SetDeviceDelayMs(80);
                         Canvas.ForceUpdateCanvases();
 
                         var questRp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
@@ -337,37 +345,57 @@ namespace VRGame.Editor.PipelineTools
                                             !mainCam.allowHDR && !urpCam.renderPostProcessing &&
                                             (keyLight == null || keyLight.shadows == LightShadows.Hard);
                         bool qualityRowHiddenOk = !advCtrl.IsQualitySectionVisible;
-                        float qDeviceY = advCtrl.DeviceSectionRect != null ? advCtrl.DeviceSectionRect.anchoredPosition.y : 0f;
+                        bool deviceRowHiddenOk = !advCtrl.IsDeviceSectionVisible && advCtrl.IsDeviceSyncOmitted &&
+                                                 !advCtrl.IsDeviceConnected && !advCtrl.IsDeviceRunning &&
+                                                 advCtrl.DeviceDelayMs == AdvancedSettingsController.DefaultDeviceDelayMs;
+
+                        // Verify MFP/Intiface runtime components refuse to start on Quest 3 standalone
+                        var wsServer = UnityEngine.Object.FindFirstObjectByType<MfpOfsWebSocketServer>(FindObjectsInactive.Include);
+                        var udpRecv = UnityEngine.Object.FindFirstObjectByType<MfpTCodeUdpReceiver>(FindObjectsInactive.Include);
+                        var intiface = UnityEngine.Object.FindFirstObjectByType<IntifaceButtplugClient>(FindObjectsInactive.Include);
+                        bool mfpOmittedOk = true;
+                        if (wsServer != null)
+                            mfpOmittedOk &= !wsServer.StartServer() && !wsServer.IsRunning;
+                        if (udpRecv != null)
+                            mfpOmittedOk &= !udpRecv.StartReceiver() && !udpRecv.IsRunning;
+                        if (intiface != null)
+                        {
+                            intiface.StartClient();
+                            mfpOmittedOk &= !intiface.IsRunning;
+                        }
+
                         float qLangY = advCtrl.LanguageSectionRect != null ? advCtrl.LanguageSectionRect.anchoredPosition.y : 0f;
                         float qResetY = advCtrl.ResetButtonRect != null ? advCtrl.ResetButtonRect.anchoredPosition.y : 0f;
                         float qContentH = advCtrl.ScrollContentRect != null ? advCtrl.ScrollContentRect.sizeDelta.y : 0f;
 
-                        float expectedShift = advCtrl.QualitySectionRect != null
-                            ? Mathf.Abs(pcDeviceY - advCtrl.QualitySectionRect.anchoredPosition.y)
-                            : 118f;
+                        float expectedShift = Mathf.Abs(pcLangY - pcQualityY);
                         bool layoutCollapsedOk =
-                            Mathf.Abs((qDeviceY - pcDeviceY) - expectedShift) <= 1f &&
+                            Mathf.Abs(qLangY - pcQualityY) <= 1f &&
                             Mathf.Abs((qLangY - pcLangY) - expectedShift) <= 1f &&
                             Mathf.Abs((qResetY - pcResetY) - expectedShift) <= 1f &&
                             Mathf.Abs((pcContentH - qContentH) - expectedShift) <= 1f;
 
                         // Restore PC mode and verify layout restores 1:1
+                        MfpPlatformGuard.QuestStandaloneOmitOverrideForTesting = null;
                         advCtrl.SetQuestQualityLockOverrideForTesting(false);
                         Canvas.ForceUpdateCanvases();
                         bool restoredPcLayoutOk =
                             advCtrl.IsQualitySectionVisible &&
+                            advCtrl.IsDeviceSectionVisible &&
+                            !advCtrl.IsDeviceSyncOmitted &&
                             Mathf.Abs(advCtrl.DeviceSectionRect.anchoredPosition.y - pcDeviceY) <= 0.5f &&
                             Mathf.Abs(advCtrl.LanguageSectionRect.anchoredPosition.y - pcLangY) <= 0.5f &&
                             Mathf.Abs(advCtrl.ResetButtonRect.anchoredPosition.y - pcResetY) <= 0.5f &&
                             Mathf.Abs(advCtrl.ScrollContentRect.sizeDelta.y - pcContentH) <= 0.5f;
 
-                        questLockAndUiCollapseOk = lockedZeroOk && qualityRowHiddenOk && layoutCollapsedOk && restoredPcLayoutOk;
+                        questLockAndUiCollapseOk = lockedZeroOk && qualityRowHiddenOk && deviceRowHiddenOk && mfpOmittedOk && layoutCollapsedOk && restoredPcLayoutOk;
                         Debug.Log(
-                            $"GRAPHICS_QUALITY_QUEST_LOCK: ok={questLockAndUiCollapseOk} lockedZero={lockedZeroOk} hidden={qualityRowHiddenOk} " +
-                            $"collapsed={layoutCollapsedOk}(shift={expectedShift:F1},devY:{pcDeviceY:F0}->{qDeviceY:F0},contentH:{pcContentH:F0}->{qContentH:F0}) " +
+                            $"GRAPHICS_QUALITY_QUEST_LOCK: ok={questLockAndUiCollapseOk} lockedZero={lockedZeroOk} qualHidden={qualityRowHiddenOk} " +
+                            $"devHidden={deviceRowHiddenOk} mfpOmitted={mfpOmittedOk} " +
+                            $"collapsed={layoutCollapsedOk}(shift={expectedShift:F1},langY:{pcLangY:F0}->{qLangY:F0},resetY:{pcResetY:F0}->{qResetY:F0},contentH:{pcContentH:F0}->{qContentH:F0}) " +
                             $"restoredPc={restoredPcLayoutOk}");
                         if (!questLockAndUiCollapseOk)
-                            errors.Add($"Quest lock check failed: lockedZero={lockedZeroOk} hidden={qualityRowHiddenOk} collapsed={layoutCollapsedOk} restored={restoredPcLayoutOk}");
+                            errors.Add($"Quest lock check failed: lockedZero={lockedZeroOk} qualHidden={qualityRowHiddenOk} devHidden={deviceRowHiddenOk} mfpOmitted={mfpOmittedOk} collapsed={layoutCollapsedOk} restored={restoredPcLayoutOk}");
 
                         // Verify serialized MilltinaRealisticVolumeProfile.asset on disk was NEVER mutated by runtime Bloom toggles
                         if (diskVolProfile != null && diskVolProfile.TryGet<Bloom>(out var diskBloomAfter))
@@ -386,6 +414,7 @@ namespace VRGame.Editor.PipelineTools
                     }
                     finally
                     {
+                        MfpPlatformGuard.QuestStandaloneOmitOverrideForTesting = null;
                         advCtrl.SetQuestQualityLockOverrideForTesting(null);
                         advCtrl.SetCustomSaveFilePathForTesting(null);
                         advCtrl.CleanupRuntimeVolumeProfile();

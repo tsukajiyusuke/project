@@ -19,10 +19,10 @@ UI & ボイス字幕 ローカライズガイド / UI & Voice Subtitle Localizat
 ■ 読み込み元の仕様
 - PC版・Steam VR:
     以下のフォルダから読み込みます:
-      <GameName>_Data/StreamingAssets/Localization/
+      PzSim_Data/StreamingAssets/Localization/
 - Meta Quest 3:
     初回起動時に自動で以下へテンプレートがコピーされ、USB経由で編集・追加できます:
-      Android/data/<PackageName>/files/Localization/
+      Android/data/com.bakunyu.PzSim/files/Localization/
 
 ■ 新しい言語の追加方法
 1. `ja.json` をコピーして別名保存します（例: `en.json`, `zh_CN.json`）。
@@ -58,10 +58,10 @@ VR Controller Guide UI, and Voice Subtitles — no reverse engineering required.
 ■ Platform Load Paths
 - PC / SteamVR:
     Loads from the following folder:
-      <GameName>_Data/StreamingAssets/Localization/
+      PzSim_Data/StreamingAssets/Localization/
 - Meta Quest 3:
     Default templates are auto-copied on first launch to:
-      Android/data/<PackageName>/files/Localization/
+      Android/data/com.bakunyu.PzSim/files/Localization/
     Edit or drop extra language JSON files there directly over USB.
 
 ■ Voice Subtitle Format (`subtitles/<lang>.json`)
