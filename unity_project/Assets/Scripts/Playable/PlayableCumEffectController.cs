@@ -1403,12 +1403,12 @@ namespace VRProject.Playable
         private SkinnedMeshRenderer _boundPlugSmr;
         private SkinnedMeshRenderer _boundPartnerSmr;
 
-        // Strictly gated Scene 0 (Kneel) M0/M1 Cleavage-Root Spread per-frame state
+        // Strictly gated Scene 0 (Kneel) M0/M1 Cleavage-Root Well-Up per-frame state
         private bool _frameKneelCleavageRootMode;
         private Vector3 _frameCleavageRootPosW;
         private Vector3 _frameCleavageRootNrmW = Vector3.forward;
         private SurfaceHit _frameCleavageRootHit;
-        private bool _seededCleavageRootThisWave;
+        private int _kneelWellUpStage;
 
         private readonly LiveSkinnedSurfaceCollider _bodyCollider = new LiveSkinnedSurfaceCollider();
         private readonly LiveSkinnedSurfaceCollider _faceCollider = new LiveSkinnedSurfaceCollider();
@@ -1988,7 +1988,7 @@ namespace VRProject.Playable
             _currentChainSeq = 0;
             _waveAxisDotSum = 0f;
             _waveAxisDotCount = 0;
-            _seededCleavageRootThisWave = false;
+            _kneelWellUpStage = 0;
 
             TriggerCount++;
             // Emit initial stream tip immediately so JetVisible is true right from trigger frame!
@@ -2045,7 +2045,7 @@ namespace VRProject.Playable
             _framePlugCapsuleValid = false;
             _framePlugUsingRealMesh = false;
             _frameKneelCleavageRootMode = false;
-            _seededCleavageRootThisWave = false;
+            _kneelWellUpStage = 0;
             LastNozzleUsedCleavageRootSpread = false;
             LastCleavageRootWorldPos = Vector3.zero;
 
@@ -2185,6 +2185,9 @@ namespace VRProject.Playable
                 LastJetWorldPos = nozzlePosW;
                 LastJetWorldForward = nozzleAxisW;
 
+                if (_frameKneelCleavageRootMode && _frameCleavageRootHit.hit)
+                    StepKneelCleavageWellUp(in _frameCleavageRootHit);
+
                 EmitStreamNodesForCurrentPulse(dt, nozzlePosW, nozzleAxisW, nozzleSpeedMul);
                 StepBallisticStreamNodes(dt);
                 RebuildCohesiveStreamMeshAndSlugs();
@@ -2300,33 +2303,30 @@ namespace VRProject.Playable
 
             Vector3 emitDirW;
             float pulseSpeedScale = 1.0f;
+            float kneelRadBoost = 1.0f;
             if (_frameKneelCleavageRootMode)
             {
-                // Strictly gated Scene 0 (Kneel) M0/M1: seed a cohesive top-visible cleavage pool on wave start,
-                // then arc gently upward & progressively outward from the top-visible cleavage groove across
-                // the top inner slopes of BOTH breasts so gravity drops liquid directly onto the top-visible cleavage first!
-                if (!_seededCleavageRootThisWave && _frameCleavageRootHit.hit)
-                {
-                    _seededCleavageRootThisWave = true;
-                    SeedCleavageRootPool(in _frameCleavageRootHit);
-                }
-
+                // Strictly gated Scene 0 (Kneel) M0/M1: well up closely from the top-visible cleavage root
+                // (chest-side base of the upper cleavage V-groove) with a thick, low viscous surge that
+                // crowns slightly above the cleavage mouth and spills directly onto BOTH upper inner breast slopes!
                 Transform ch = _cachedSoftBody != null ? _cachedSoftBody.chestBone : null;
                 Vector3 chFwd = (ch != null && ch.forward.sqrMagnitude > 1e-6f) ? ch.forward.normalized : Vector3.forward;
                 Vector3 chRight = (ch != null && ch.right.sqrMagnitude > 1e-6f) ? ch.right.normalized : Vector3.right;
 
-                // Progressive radial expansion from the open TOP mouth of the cleavage V-groove over Pulse 0 -> 1 -> 2:
-                // Pulse 0 rains straight into the top-visible cleavage crease; Pulse 1 & 2 arch cleanly over the top rim
-                // and rain DOWNWARD onto the broad horizontal top-facing domes of BOTH breasts (high +Y normal, unmistakable from above!)
-                float latAmp = pulseIndex == 0 ? 0.44f : (pulseIndex == 1 ? 0.72f : 0.88f);
-                float fwdBase = pulseIndex == 0 ? 0.16f : (pulseIndex == 1 ? 0.26f : 0.34f);
-                pulseSpeedScale = pulseIndex == 0 ? 0.72f : (pulseIndex == 1 ? 0.94f : 1.04f);
+                // Tight bubbling surge at Pulse 0 -> progressive overflow onto both upper inner breast domes at Pulse 1 & 2
+                // Calibrated against LiquidGravityW (-6.8 m/s^2) for a ~2.5-4.0cm viscous well-up crown above the cleavage root!
+                float latAmp = pulseIndex == 0 ? 0.36f : (pulseIndex == 1 ? 0.58f : 0.68f);
+                float fwdBase = pulseIndex == 0 ? 0.22f : (pulseIndex == 1 ? 0.30f : 0.36f);
+                pulseSpeedScale = pulseIndex == 0 ? 0.92f : (pulseIndex == 1 ? 1.08f : 1.25f);
+                kneelRadBoost = 1.26f;
+                preAdvanceSec = 0f;
 
-                // Symmetric left/right sweep per sequence step so BOTH left & right upper breast domes receive balanced coverage
-                float sweepPhase = _currentChainSeq * 0.64f + pulseIndex * 1.5708f;
-                float lat = Mathf.Sin(sweepPhase) * latAmp + (NextRand01() - 0.5f) * 0.06f;
-                float upBias = Mathf.Lerp(0.54f, 0.80f, 0.5f + 0.5f * Mathf.Cos(sweepPhase * 0.70f));
-                float fwdBias = fwdBase + 0.08f * Mathf.Cos(sweepPhase * 0.95f);
+                float sweepPhase = _currentChainSeq * 1.08f + pulseIndex * 1.5708f;
+                float lat = Mathf.Sin(sweepPhase) * latAmp + (NextRand01() - 0.5f) * 0.04f;
+                float upMin = pulseIndex == 0 ? 0.86f : (pulseIndex == 1 ? 0.78f : 0.72f);
+                float upMax = pulseIndex == 0 ? 0.95f : (pulseIndex == 1 ? 0.90f : 0.86f);
+                float upBias = Mathf.Lerp(upMin, upMax, 0.5f + 0.5f * Mathf.Cos(sweepPhase * 0.75f));
+                float fwdBias = fwdBase + 0.05f * Mathf.Cos(sweepPhase * 0.95f);
                 emitDirW = (chRight * lat + Vector3.up * upBias + chFwd * fwdBias).normalized;
             }
             else
@@ -2382,7 +2382,7 @@ namespace VRProject.Playable
             }
 
             float pulseStr = pulseIndex == 0 ? 1.0f : (pulseIndex == 1 ? 0.78f : 0.56f);
-            float nodeRad = baseRad * Mathf.Lerp(0.68f, 1.16f, pressureEnv) * jetScaleMultiplier;
+            float nodeRad = baseRad * kneelRadBoost * Mathf.Lerp(0.68f, 1.16f, pressureEnv) * jetScaleMultiplier;
 
             _streamNodes[slotIdx] = new StreamNode
             {
@@ -2438,10 +2438,12 @@ namespace VRProject.Playable
                     nd.posW += nd.velW * dt;
                     nd.age += dt;
 
-                    // Test collision from frame 0 (NEVER skip body collision during muzzle frames!)
-                    // Allow LivePlug collision as soon as gravity bends velocity back toward the plug or after brief muzzle clearance.
-                    // Enable backface-escape guard once node is >= 2cm from spawn so fast moving-chest tunneling can NEVER exit Milltina's back!
-                    bool allowBodyHit = true;
+                    // Test collision from frame 0 on standard scenes.
+                    // In strictly gated Kneel M0/M1 cleavage-root well-up mode, the nozzle sits flush inside the cleavage base (+10mm),
+                    // so while rising upward out of the tight V-groove (vel.y > 0 and age < 0.14s), skip tight inner-wall snags
+                    // so the surge cleanly crowns ~3-4cm out of the cleavage root and rains downward onto BOTH top-visible upper breast domes!
+                    bool emergingFromKneelRoot = _frameKneelCleavageRootMode && nd.velW.y > 0.0f && nd.age < 0.14f;
+                    bool allowBodyHit = !emergingFromKneelRoot;
                     bool returningToPlug = _framePlugCapsuleValid && Vector3.Dot(nd.velW, _framePlugAxis) <= 0.02f;
                     bool allowPlugHit = _framePlugSurfaceAvailable && (nd.age >= 0.030f || (nd.age >= 0.010f && returningToPlug));
                     bool checkEscape = nd.age >= 0.018f && (nd.posW - nd.spawnPosW).sqrMagnitude >= (0.022f * 0.022f);
@@ -3175,7 +3177,7 @@ namespace VRProject.Playable
             });
         }
 
-        private void SeedCleavageRootPool(in SurfaceHit rootHit)
+        private void StepKneelCleavageWellUp(in SurfaceHit rootHit)
         {
             if (!_bodyCollider.IsVisibleAndActive || !rootHit.hit)
                 return;
@@ -3183,109 +3185,162 @@ namespace VRProject.Playable
             Transform ch = _cachedSoftBody != null ? _cachedSoftBody.chestBone : null;
             Vector3 chRight = (ch != null && ch.right.sqrMagnitude > 1e-6f) ? ch.right.normalized : Vector3.right;
             Vector3 chFwd = (ch != null && ch.forward.sqrMagnitude > 1e-6f) ? ch.forward.normalized : Vector3.forward;
+            Vector3 viewFromAboveDir = (Vector3.up * 0.79f + chFwd * 0.61f).normalized;
             float scaleMul = liquidScaleMultiplier;
 
-            // Core cohesive puddle seated directly in the TOP-VISIBLE cleavage V-groove ("上から見た胸の谷間"),
-            // radiating outward across the unobstructed top-facing upper inner breast slopes ABOVE Milltina's hands!
-            Vector3[] spreadDirs =
+            // 4-stage progressive well-up synchronized with the 3 ejaculation pulses (0.00s -> 1.76s):
+            // liquid visibly bubbles up from the exact base of the upper cleavage V-groove ("上から見た胸の谷間の付け根")
+            // and progressively overflows outward & forward onto the top-facing slopes of both breasts!
+            if (_kneelWellUpStage == 0 && _jetTimeSec >= 0.00f)
             {
-                Vector3.zero,
-                chFwd * 0.009f + Vector3.up * 0.004f,
-                -chRight * 0.010f + chFwd * 0.007f + Vector3.up * 0.006f,
-                chRight * 0.010f + chFwd * 0.007f + Vector3.up * 0.006f,
-                -chRight * 0.019f + chFwd * 0.011f + Vector3.up * 0.008f,
-                chRight * 0.019f + chFwd * 0.011f + Vector3.up * 0.008f,
-                -chRight * 0.026f + chFwd * 0.014f + Vector3.up * 0.006f,
-                chRight * 0.026f + chFwd * 0.014f + Vector3.up * 0.006f,
-            };
-
-            for (int k = 0; k < spreadDirs.Length; k++)
-            {
-                int triIdx = rootHit.triIdx;
-                float b0 = rootHit.b0, b1 = rootHit.b1, b2 = rootHit.b2;
-                Vector3 vel = spreadDirs[k].sqrMagnitude > 1e-6f ? spreadDirs[k].normalized * 0.018f : Vector3.zero;
-                if (spreadDirs[k].sqrMagnitude > 1e-6f)
-                    _bodyCollider.WalkSurface(ref triIdx, ref b0, ref b1, ref b2, ref vel, spreadDirs[k], maxHops: 10);
-                if (!_bodyCollider.EvaluateTriangle(triIdx, b0, b1, b2, out Vector3 pW, out Vector3 nW))
-                    continue;
-
-                float w = (k <= 1 ? 0.0124f : Mathf.Lerp(0.0086f, 0.0114f, NextRand01())) * scaleMul;
-                float h = Mathf.Lerp(0.0016f, 0.0023f, NextRand01()) * scaleMul;
-                AllocateBlob(new ViscousBlob
-                {
-                    active = true,
-                    kind = BlobKind.Pool,
-                    surface = SurfaceKind.MilltinaBody,
-                    isAnalyticPlug = false,
-                    triIdx = triIdx,
-                    b0 = b0,
-                    b1 = b1,
-                    b2 = b2,
-                    tangentVelW = vel,
-                    age = 0f,
-                    bloomDur = Mathf.Lerp(0.16f, 0.28f, NextRand01()),
-                    baseWidth = w,
-                    baseLength = w * Mathf.Lerp(1.12f, 1.40f, NextRand01()),
-                    baseHeight = h,
-                    skinOffset = 0.00076f + NextRand01() * 0.00020f,
-                    yawOffsetDeg = NextRand01() * 360f,
-                    viscosityDrag = 11.0f,
-                    gravityScale = 0.024f,
-                    meanderPhase = NextRand01() * 6.2831f,
-                    meanderFreq = 1.0f,
-                    dripBudgetSec = 2.2f,
-                    travelMeters = 0f,
-                    opacityMul = 0.99f,
-                    rivuletIdx = -1,
-                    lastWorldPos = pW,
-                    lastWorldNormal = nW,
-                });
+                _kneelWellUpStage = 1;
+                // Stage 0 (Pulse 0 start): thick cohesive core swelling right inside the cleavage root (0..6mm)
+                SpawnKneelWellUpPoolBlob(in rootHit, Vector3.zero, chRight, chFwd, viewFromAboveDir, 0.0138f * scaleMul, 0.0029f * scaleMul, 0.34f, 0.006f);
+                SpawnKneelWellUpPoolBlob(in rootHit, -chRight * 0.005f + chFwd * 0.004f + Vector3.up * 0.003f, chRight, chFwd, viewFromAboveDir, 0.0118f * scaleMul, 0.0025f * scaleMul, 0.38f, 0.012f);
+                SpawnKneelWellUpPoolBlob(in rootHit, chRight * 0.005f + chFwd * 0.004f + Vector3.up * 0.003f, chRight, chFwd, viewFromAboveDir, 0.0118f * scaleMul, 0.0025f * scaleMul, 0.38f, 0.012f);
             }
 
-            // 2 viscous DripHeads originating right at the top-visible cleavage V-groove flowing outward & forward across Left & Right upper breasts!
-            for (int side = -1; side <= 1; side += 2)
+            if (_kneelWellUpStage == 1 && _jetTimeSec >= 0.24f)
             {
-                int triIdx = rootHit.triIdx;
-                float b0 = rootHit.b0, b1 = rootHit.b1, b2 = rootHit.b2;
-                Vector3 stepOut = chRight * (side * 0.008f) + chFwd * 0.006f;
-                Vector3 dVel = (chRight * (side * 0.016f) + chFwd * 0.012f + Vector3.down * 0.008f);
-                _bodyCollider.WalkSurface(ref triIdx, ref b0, ref b1, ref b2, ref dVel, stepOut, maxHops: 6);
-                if (!_bodyCollider.EvaluateTriangle(triIdx, b0, b1, b2, out Vector3 pW, out Vector3 nW))
-                    continue;
-
-                float dw = 0.0046f * scaleMul;
-                int bIdx = AllocateBlob(new ViscousBlob
-                {
-                    active = true,
-                    kind = BlobKind.DripHead,
-                    surface = SurfaceKind.MilltinaBody,
-                    isAnalyticPlug = false,
-                    triIdx = triIdx,
-                    b0 = b0,
-                    b1 = b1,
-                    b2 = b2,
-                    tangentVelW = dVel,
-                    age = 0f,
-                    bloomDur = 0.16f,
-                    baseWidth = dw,
-                    baseLength = dw * 1.65f,
-                    baseHeight = 0.0017f * scaleMul,
-                    skinOffset = 0.00088f,
-                    yawOffsetDeg = 0f,
-                    viscosityDrag = 4.6f,
-                    gravityScale = 0.16f * dripSpeedMultiplier,
-                    meanderPhase = NextRand01() * 6.2831f,
-                    meanderFreq = 1.6f,
-                    dripBudgetSec = 4.4f,
-                    travelMeters = 0f,
-                    opacityMul = 0.98f,
-                    rivuletIdx = -1,
-                    lastWorldPos = pW,
-                    lastWorldNormal = nW,
-                });
-                if (bIdx >= 0)
-                    AttachDripRivulet(bIdx);
+                _kneelWellUpStage = 2;
+                // Stage 1 (Pulse 0 peak): wells higher at root + pushes outward over the top-facing cleavage lip (10..18mm)
+                SpawnKneelWellUpPoolBlob(in rootHit, chFwd * 0.011f + Vector3.up * 0.006f, chRight, chFwd, viewFromAboveDir, 0.0132f * scaleMul, 0.0028f * scaleMul, 0.32f, 0.014f);
+                SpawnKneelWellUpPoolBlob(in rootHit, -chRight * 0.013f + chFwd * 0.010f + Vector3.up * 0.007f, chRight, chFwd, viewFromAboveDir, 0.0114f * scaleMul, 0.0023f * scaleMul, 0.34f, 0.018f);
+                SpawnKneelWellUpPoolBlob(in rootHit, chRight * 0.013f + chFwd * 0.010f + Vector3.up * 0.007f, chRight, chFwd, viewFromAboveDir, 0.0114f * scaleMul, 0.0023f * scaleMul, 0.34f, 0.018f);
+                SpawnKneelWellUpPoolBlob(in rootHit, -chRight * 0.018f + chFwd * 0.014f + Vector3.up * 0.008f, chRight, chFwd, viewFromAboveDir, 0.0104f * scaleMul, 0.0021f * scaleMul, 0.36f, 0.018f);
+                SpawnKneelWellUpPoolBlob(in rootHit, chRight * 0.018f + chFwd * 0.014f + Vector3.up * 0.008f, chRight, chFwd, viewFromAboveDir, 0.0104f * scaleMul, 0.0021f * scaleMul, 0.36f, 0.018f);
             }
+
+            if (_kneelWellUpStage == 2 && _jetTimeSec >= 0.64f)
+            {
+                _kneelWellUpStage = 3;
+                // Stage 2 (Pulse 1 surge): thickens cleavage root & overflows onto both upper inner breast domes (22..30mm) + spawns 2 rivulets
+                SpawnKneelWellUpPoolBlob(in rootHit, Vector3.up * 0.005f + chFwd * 0.006f, chRight, chFwd, viewFromAboveDir, 0.0144f * scaleMul, 0.0030f * scaleMul, 0.34f, 0.010f);
+                SpawnKneelWellUpPoolBlob(in rootHit, -chRight * 0.023f + chFwd * 0.016f + Vector3.up * 0.009f, chRight, chFwd, viewFromAboveDir, 0.0110f * scaleMul, 0.0022f * scaleMul, 0.36f, 0.020f);
+                SpawnKneelWellUpPoolBlob(in rootHit, chRight * 0.023f + chFwd * 0.016f + Vector3.up * 0.009f, chRight, chFwd, viewFromAboveDir, 0.0110f * scaleMul, 0.0022f * scaleMul, 0.36f, 0.020f);
+                SpawnKneelWellUpPoolBlob(in rootHit, -chRight * 0.030f + chFwd * 0.020f + Vector3.up * 0.008f, chRight, chFwd, viewFromAboveDir, 0.0102f * scaleMul, 0.0020f * scaleMul, 0.38f, 0.018f);
+                SpawnKneelWellUpPoolBlob(in rootHit, chRight * 0.030f + chFwd * 0.020f + Vector3.up * 0.008f, chRight, chFwd, viewFromAboveDir, 0.0102f * scaleMul, 0.0020f * scaleMul, 0.38f, 0.018f);
+
+                // 2 viscous DripHeads originating right at the cleavage root overflowing across Left & Right upper breasts
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    int triIdx = rootHit.triIdx;
+                    float b0 = rootHit.b0, b1 = rootHit.b1, b2 = rootHit.b2;
+                    Vector3 stepOut = chRight * (side * 0.009f) + chFwd * 0.007f + Vector3.up * 0.004f;
+                    Vector3 dVel = (chRight * (side * 0.018f) + chFwd * 0.013f + Vector3.down * 0.006f);
+                    _bodyCollider.WalkSurface(ref triIdx, ref b0, ref b1, ref b2, ref dVel, stepOut, maxHops: 8);
+                    if (!_bodyCollider.EvaluateTriangle(triIdx, b0, b1, b2, out Vector3 pW, out Vector3 nW))
+                        continue;
+
+                    float dw = 0.0048f * scaleMul;
+                    int bIdx = AllocateBlob(new ViscousBlob
+                    {
+                        active = true,
+                        kind = BlobKind.DripHead,
+                        surface = SurfaceKind.MilltinaBody,
+                        isAnalyticPlug = false,
+                        triIdx = triIdx,
+                        b0 = b0,
+                        b1 = b1,
+                        b2 = b2,
+                        tangentVelW = dVel,
+                        age = 0f,
+                        bloomDur = 0.22f,
+                        baseWidth = dw,
+                        baseLength = dw * 1.68f,
+                        baseHeight = 0.0019f * scaleMul,
+                        skinOffset = 0.00090f,
+                        yawOffsetDeg = 0f,
+                        viscosityDrag = 4.5f,
+                        gravityScale = 0.15f * dripSpeedMultiplier,
+                        meanderPhase = NextRand01() * 6.2831f,
+                        meanderFreq = 1.6f,
+                        dripBudgetSec = 4.6f,
+                        travelMeters = 0f,
+                        opacityMul = 0.99f,
+                        rivuletIdx = -1,
+                        lastWorldPos = pW,
+                        lastWorldNormal = nW,
+                    });
+                    if (bIdx >= 0)
+                        AttachDripRivulet(bIdx);
+                }
+            }
+
+            if (_kneelWellUpStage == 3 && _jetTimeSec >= 1.26f)
+            {
+                _kneelWellUpStage = 4;
+                // Stage 3 (Pulse 2 afterflow): final plump buildup at cleavage root + outer upper-breast dome spread (34..40mm)
+                SpawnKneelWellUpPoolBlob(in rootHit, chFwd * 0.008f + Vector3.up * 0.004f, chRight, chFwd, viewFromAboveDir, 0.0138f * scaleMul, 0.0028f * scaleMul, 0.36f, 0.008f);
+                SpawnKneelWellUpPoolBlob(in rootHit, -chRight * 0.036f + chFwd * 0.022f + Vector3.up * 0.007f, chRight, chFwd, viewFromAboveDir, 0.0098f * scaleMul, 0.0020f * scaleMul, 0.40f, 0.016f);
+                SpawnKneelWellUpPoolBlob(in rootHit, chRight * 0.036f + chFwd * 0.022f + Vector3.up * 0.007f, chRight, chFwd, viewFromAboveDir, 0.0098f * scaleMul, 0.0020f * scaleMul, 0.40f, 0.016f);
+            }
+        }
+
+        private void SpawnKneelWellUpPoolBlob(
+            in SurfaceHit rootHit,
+            Vector3 walkDeltaW,
+            Vector3 chRight,
+            Vector3 chFwd,
+            Vector3 viewFromAboveDir,
+            float width,
+            float height,
+            float bloomDurSec,
+            float outwardSpeed)
+        {
+            int triIdx = rootHit.triIdx;
+            float b0 = rootHit.b0, b1 = rootHit.b1, b2 = rootHit.b2;
+            Vector3 vel = walkDeltaW.sqrMagnitude > 1e-6f ? walkDeltaW.normalized * outwardSpeed : (chFwd * (outwardSpeed * 0.6f) + Vector3.up * (outwardSpeed * 0.4f));
+            if (walkDeltaW.sqrMagnitude > 1e-6f)
+                _bodyCollider.WalkSurface(ref triIdx, ref b0, ref b1, ref b2, ref vel, walkDeltaW, maxHops: 12);
+
+            if (!_bodyCollider.EvaluateTriangle(triIdx, b0, b1, b2, out Vector3 pW, out Vector3 nW))
+                return;
+
+            // Keep well-up pools strictly on top-visible upper cleavage / upper breast dome faces (never tucking into vertical walls!)
+            if (nW.y < 0.35f || Vector3.Dot(nW, viewFromAboveDir) < 0.28f)
+            {
+                Vector3 steepUp = (Vector3.up * 0.92f + chFwd * 0.39f).normalized;
+                Vector3 probeStart = pW + steepUp * 0.16f;
+                Vector3 probeEnd = pW - steepUp * 0.06f;
+                SurfaceHit topSnap = default;
+                if (_bodyCollider.RaycastSegment(probeStart, probeEnd, 0.22f, SurfaceKind.MilltinaBody, ref topSnap) &&
+                    topSnap.nrmW.y >= nW.y)
+                {
+                    triIdx = topSnap.triIdx; b0 = topSnap.b0; b1 = topSnap.b1; b2 = topSnap.b2;
+                    pW = topSnap.posW; nW = topSnap.nrmW;
+                }
+            }
+
+            AllocateBlob(new ViscousBlob
+            {
+                active = true,
+                kind = BlobKind.Pool,
+                surface = SurfaceKind.MilltinaBody,
+                isAnalyticPlug = false,
+                triIdx = triIdx,
+                b0 = b0,
+                b1 = b1,
+                b2 = b2,
+                tangentVelW = vel,
+                age = 0f,
+                bloomDur = bloomDurSec * Mathf.Lerp(0.88f, 1.15f, NextRand01()),
+                baseWidth = width,
+                baseLength = width * Mathf.Lerp(1.10f, 1.36f, NextRand01()),
+                baseHeight = height,
+                skinOffset = 0.00080f + NextRand01() * 0.00020f,
+                yawOffsetDeg = NextRand01() * 360f,
+                viscosityDrag = 9.5f,
+                gravityScale = 0.020f,
+                meanderPhase = NextRand01() * 6.2831f,
+                meanderFreq = 1.0f,
+                dripBudgetSec = 2.4f,
+                travelMeters = 0f,
+                opacityMul = 0.99f,
+                rivuletIdx = -1,
+                lastWorldPos = pW,
+                lastWorldNormal = nW,
+            });
         }
 
         private bool IsKneelCleavageRootMotionActive()
@@ -3309,43 +3364,58 @@ namespace VRProject.Playable
             Vector3 rawAxisW;
             bool hasLivePlug = false;
 
-            // 0. Strictly gated Scene 0 (Kneel) Motion 0 & Motion 1 Top-Visible Cleavage-Root Spread:
-            //    Ray-probes directly from an OVERHEAD standing partner POV (-Y / slightly front-tilted) onto the
-            //    GPU-deformed upper cleavage V-groove ("上から見た胸の谷間") so liquid originates clearly in view
-            //    from above and spreads outward across both top inner breast slopes & plug with zero back penetration!
+            // 0. Strictly gated Scene 0 (Kneel) Motion 0 & Motion 1 Top-Visible Cleavage-Root Well-Up:
+            //    Ray-probes directly along the standing VR partner's overhead view line (~53 deg down) onto the
+            //    chest-side base ("上から見た胸の谷間の付け根") of the GPU-deformed upper cleavage V-groove,
+            //    verifying bilateral V-groove breast walls so liquid wells up directly out of the cleavage root!
             if (IsKneelCleavageRootMotionActive() && _bodyCollider.IsVisibleAndActive && _cachedSoftBody != null && _cachedSoftBody.chestBone != null)
             {
                 Transform ch = _cachedSoftBody.chestBone;
                 Vector3 chFwd = ch.forward.sqrMagnitude > 1e-6f ? ch.forward.normalized : Vector3.forward;
                 Vector3 chUp = ch.up.sqrMagnitude > 1e-6f ? ch.up.normalized : Vector3.up;
+                Vector3 chRight = ch.right.sqrMagnitude > 1e-6f ? ch.right.normalized : Vector3.right;
                 Vector3 bMid = (_cachedSoftBody.breastLeft != null && _cachedSoftBody.breastRight != null)
                     ? 0.5f * (_cachedSoftBody.breastLeft.position + _cachedSoftBody.breastRight.position)
                     : (ch.position + chFwd * 0.08f);
 
-                // Downward-diagonal probe matching standing VR partner POV looking DOWN at Milltina's upper cleavage!
-                // Sweeps forward along the midline cleavage valley from sternum crest to inner breast domes;
-                // picks the best unoccluded top-visible cleavage root strictly in the upper cleavage band (+2.0..+9.0cm above bMid.y)!
-                Vector3 downRayDir = (-Vector3.up * 0.95f - chFwd * 0.31f).normalized;
+                // Standing VR partner overhead gaze direction looking steeply DOWN into the upper cleavage root (clear of chin/neck)
+                Vector3 downRayDir = (-Vector3.up * 0.90f - chFwd * 0.44f).normalized;
+                Vector3 viewBackDir = -downRayDir;
                 SurfaceHit bestRootHit = default;
                 float bestScore = float.MinValue;
-                for (int probe = 0; probe < 7; probe++)
+                for (int probe = 0; probe < 9; probe++)
                 {
-                    float fOff = 0.082f + probe * 0.016f; // +8.2cm .. +17.8cm forward along the top-facing cleavage shelf between the breasts
-                    Vector3 aimPoint = bMid + chFwd * fOff + Vector3.up * 0.042f;
-                    Vector3 rayStart = aimPoint - downRayDir * 0.24f;
+                    float fOff = 0.056f + probe * 0.011f; // +5.6cm .. +14.4cm from upper cleavage base forward along the top-visible V-groove
+                    Vector3 aimPoint = bMid + chFwd * fOff + Vector3.up * 0.044f;
+                    Vector3 rayStart = aimPoint - downRayDir * 0.26f;
                     Vector3 rayEnd = aimPoint + downRayDir * 0.14f;
                     SurfaceHit cand = default;
-                    if (_bodyCollider.RaycastSegment(rayStart, rayEnd, 0.38f, SurfaceKind.MilltinaBody, ref cand))
+                    if (_bodyCollider.RaycastSegment(rayStart, rayEnd, 0.40f, SurfaceKind.MilltinaBody, ref cand))
                     {
                         float dy = cand.posW.y - bMid.y;
                         float upDot = cand.nrmW.y;
+                        float viewDot = Vector3.Dot(cand.nrmW, viewBackDir);
                         float fwdDot = Vector3.Dot(cand.nrmW, chFwd);
-                        // Lock onto the horizontal top-facing cleavage V-groove between the breast domes (NOT the vertical sternum behind!)
-                        if (dy >= 0.018f && dy <= 0.086f && upDot >= 0.22f && fwdDot >= -0.05f)
+                        // Require upward-facing upper cleavage root shelf (excludes vertical sternum wall behind!)
+                        if (dy >= 0.024f && dy <= 0.080f && upDot >= 0.30f && viewDot >= 0.28f && fwdDot >= -0.05f)
                         {
-                            float heightScore = 1.0f - Mathf.Abs(dy - 0.044f) / 0.048f;
-                            float visScore = upDot * 1.80f + Mathf.Clamp01(fwdDot) * 0.30f;
-                            float score = heightScore + visScore;
+                            // Measure bilateral V-groove depth: left & right breast domes rising around the cleavage root
+                            float valleyScore = 0f;
+                            SurfaceHit leftHit = default, rightHit = default;
+                            bool gotL = _bodyCollider.RaycastSegment(rayStart - chRight * 0.026f, rayEnd - chRight * 0.026f, 0.40f, SurfaceKind.MilltinaBody, ref leftHit);
+                            bool gotR = _bodyCollider.RaycastSegment(rayStart + chRight * 0.026f, rayEnd + chRight * 0.026f, 0.40f, SurfaceKind.MilltinaBody, ref rightHit);
+                            if (gotL && gotR)
+                            {
+                                float cProj = Vector3.Dot(cand.posW - bMid, viewBackDir);
+                                float sideProj = 0.5f * (Vector3.Dot(leftHit.posW - bMid, viewBackDir) + Vector3.Dot(rightHit.posW - bMid, viewBackDir));
+                                valleyScore = Mathf.Clamp((sideProj - cProj) / 0.018f, -0.35f, 1.30f);
+                            }
+
+                            // Prefer the rear/upper cleavage BASE (付け根: ~7.5..10.5cm forward, ~4.4..5.6cm above bMid.y)
+                            float heightScore = 1.0f - Mathf.Abs(dy - 0.048f) / 0.042f;
+                            float rootBaseScore = 1.0f - Mathf.Abs(fOff - 0.086f) / 0.068f;
+                            float visScore = Mathf.Clamp01(upDot) * 1.60f + Mathf.Clamp01(viewDot) * 0.40f;
+                            float score = heightScore * 0.90f + rootBaseScore * 0.65f + visScore + valleyScore;
                             if (score > bestScore)
                             {
                                 bestScore = score;
@@ -3383,11 +3453,12 @@ namespace VRProject.Playable
                     LastNozzleUsedBuriedGuard = true;
                     LastNozzleUsedCleavageRootSpread = true;
 
-                    // Emit right at the open TOP rim of the cleavage V-groove (+3.2cm above groove floor) so droplets
-                    // clear the squeezed inner walls on M0/M1 and rain DOWNWARD onto the top cleavage & upper breast domes!
-                    nozzlePosW = bestRootHit.posW + Vector3.up * 0.032f + chFwd * 0.014f;
-                    nozzleAxisW = (Vector3.up * 0.80f + chFwd * 0.60f).normalized;
-                    nozzleSpeedMul = 0.44f;
+                    // Emit symmetrically right at the cleavage root base (+10mm up, +8mm forward — zero lateral normal bias!)
+                    // with calibrated upward velocity (0.92x against -6.8m/s^2 gravity -> ~3-4cm crown) so thick viscous
+                    // liquid visibly wells up OUT of the cleavage root and overflows evenly onto BOTH upper breast domes!
+                    nozzlePosW = bestRootHit.posW + Vector3.up * 0.010f + chFwd * 0.008f;
+                    nozzleAxisW = (Vector3.up * 0.90f + chFwd * 0.44f).normalized;
+                    nozzleSpeedMul = 0.92f;
                     return;
                 }
             }

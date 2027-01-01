@@ -1299,6 +1299,8 @@ namespace VRGame.Editor.PipelineTools
             bool hasOrigPlugTf = false;
             RenderTexture rt = null;
             Texture2D texBase = null, texJet = null, texPoolMid = null, texPool = null, texPlugBase = null, texPlugWrap = null, texClear = null, texKneelTopBase = null, texKneelTopPool = null;
+            Texture2D texKneelM0Exec = null, texKneelM1Exec = null, texKneelM1Base = null, texKneelM1Pool = null, texKneelSheet = null;
+            string kneelSheetOutArg = GetArg("-kneelSheetOut", string.Empty);
 
             var rp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
             float savedScale = rp != null ? rp.renderScale : 1f;
@@ -1501,35 +1503,100 @@ namespace VRGame.Editor.PipelineTools
                 for (int f = 0; f < 55; f++) cumCtrl.StepSimulation(1f / 60f);
                 texClear = Capture();
 
-                // 5. Kneel M0 Overhead Top-Down GPU Visibility Verification ("上から見た胸の谷間"!)
+                // 5. Kneel M0 & M1 Overhead Top-Down GPU Visibility & Well-Up Verification ("上から見た胸の谷間の付け根から湧き上がり"!)
                 int kneelTopDiffPx = 0;
+                int kneelM0ExecDiffPx = 0;
+                int kneelM1TopDiffPx = 0;
                 var kneelGpu = sb.GetComponent<KneelUprightPartnerController>() ?? sb.GetComponentInChildren<KneelUprightPartnerController>(true);
                 var plugVisGpu = sb.GetComponent<RuntimePlugVisualController>() ?? sb.GetComponentInChildren<RuntimePlugVisualController>(true);
                 if (kneelGpu != null && gpzGpu != null && menuCtrlGpu != null)
                 {
                     var dummyGpuOwner = ScriptableObject.CreateInstance<SelfHandBreastStateBehaviour>();
                     var origModeGpu = gpzGpu.activeSocketMode;
-                    AnimationClip k0Clip = AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_Kneel_001.anim");
+                    string[] kClipPaths =
+                    {
+                        "Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_Kneel_001.anim",
+                        "Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_Kneel_002.anim",
+                    };
                     try
                     {
-                        if (k0Clip != null)
+                        menuCtrlGpu.SelectScene(PlayableCumEffectController.SceneIndexKneel);
+                        gpzGpu.activeSocketMode = CleavageSocketMode.Vertical;
+
+                        int motionCapCount = !string.IsNullOrEmpty(kneelSheetOutArg) ? 2 : 1;
+                        for (int km = 0; km < motionCapCount; km++)
                         {
-                            menuCtrlGpu.SelectScene(PlayableCumEffectController.SceneIndexKneel);
-                            gpzGpu.activeSocketMode = CleavageSocketMode.Vertical;
-                            kneelGpu.RegisterKneelStateEnter(dummyGpuOwner, 0, 0f);
+                            AnimationClip kClip = AssetDatabase.LoadAssetAtPath<AnimationClip>(kClipPaths[km]);
+                            if (kClip == null) continue;
+
+                            kneelGpu.RegisterKneelStateEnter(dummyGpuOwner, km, 0f);
                             cumCtrl.ResetImmediate();
 
-                            // Step to static M0 frame & aim overhead standing-partner camera directly DOWN at upper cleavage!
+                            void ForceRefreshKneelSmrs(out SkinnedMeshRenderer[] smrs, out bool[] pForce, out bool[] pOff)
+                            {
+                                smrs = sb.transform.root.GetComponentsInChildren<SkinnedMeshRenderer>(false);
+                                pForce = new bool[smrs.Length];
+                                pOff = new bool[smrs.Length];
+                                for (int si = 0; si < smrs.Length; si++)
+                                {
+                                    pForce[si] = smrs[si].forceMatrixRecalculationPerRender;
+                                    pOff[si] = smrs[si].updateWhenOffscreen;
+                                    smrs[si].forceMatrixRecalculationPerRender = true;
+                                    smrs[si].updateWhenOffscreen = true;
+                                    smrs[si].enabled = false;
+                                    smrs[si].enabled = true;
+                                }
+                            }
+
+                            void RestoreKneelSmrs(SkinnedMeshRenderer[] smrs, bool[] pForce, bool[] pOff)
+                            {
+                                for (int si = 0; si < smrs.Length; si++)
+                                {
+                                    smrs[si].forceMatrixRecalculationPerRender = pForce[si];
+                                    smrs[si].updateWhenOffscreen = pOff[si];
+                                }
+                            }
+
+                            void AimOverheadCleavageCamera(out Vector3 targetOut, out Vector3 vpOut)
+                            {
+                                Vector3 kMid = (sb.breastLeft != null && sb.breastRight != null)
+                                    ? 0.5f * (sb.breastLeft.position + sb.breastRight.position)
+                                    : chestCenter;
+                                Vector3 kFwd = sb.chestBone != null ? sb.chestBone.forward.normalized : fwd;
+                                targetOut = cumCtrl.LastCleavageRootWorldPos != Vector3.zero
+                                    ? Vector3.Lerp(cumCtrl.LastCleavageRootWorldPos, cumCtrl.ActiveMilltinaBlobCount > 0 ? cumCtrl.ActiveMilltinaLiquidCenterWorld : cumCtrl.LastCleavageRootWorldPos, 0.35f)
+                                    : (kMid + kFwd * 0.085f + Vector3.up * 0.050f);
+                                Vector3 topCamPos = targetOut + Vector3.up * 0.25f + kFwd * 0.19f;
+                                cam.transform.SetPositionAndRotation(topCamPos, Quaternion.LookRotation(targetOut - topCamPos, Vector3.up));
+                                vpOut = cam.WorldToViewportPoint(targetOut);
+                            }
+
+                            // Step Exec & capture overhead frame at t=0.28s (active well-up surge from cleavage root!) and Stay @ f=169
                             for (int f = 0; f < 170; f++)
                             {
-                                float clipT = (f * (1f / 60f)) % Mathf.Max(0.1f, k0Clip.length);
-                                k0Clip.SampleAnimation(sb.gameObject, clipT);
-                                kneelGpu.SyncKneelStateUpdate(dummyGpuOwner, 0, clipT / Mathf.Max(0.1f, k0Clip.length));
+                                float clipT = (f * (1f / 60f)) % Mathf.Max(0.1f, kClip.length);
+                                kClip.SampleAnimation(sb.gameObject, clipT);
+                                kneelGpu.SyncKneelStateUpdate(dummyGpuOwner, km, clipT / Mathf.Max(0.1f, kClip.length));
                                 kneelGpu.StepPreSoftBody(1f / 60f);
                                 gpzGpu.ApplyGPZContactsToRenderer();
                                 if (plugVisGpu != null) plugVisGpu.StepPlugVisualSync();
                                 if (f == 4) cumCtrl.TriggerCum();
                                 cumCtrl.StepSimulation(1f / 60f);
+
+                                if (f == 21 && !string.IsNullOrEmpty(kneelSheetOutArg))
+                                {
+                                    GameObject kPartnerMid = kneelGpu.ActivePartnerInstance;
+                                    bool prevPartnerMid = kPartnerMid != null && kPartnerMid.activeSelf;
+                                    if (kPartnerMid != null) kPartnerMid.SetActive(false);
+                                    ForceRefreshKneelSmrs(out var mSmrs, out var mPf, out var mPo);
+                                    AimOverheadCleavageCamera(out _, out _);
+                                    cam.Render();
+                                    Texture2D execTex = Capture();
+                                    if (km == 0) texKneelM0Exec = execTex;
+                                    else texKneelM1Exec = execTex;
+                                    RestoreKneelSmrs(mSmrs, mPf, mPo);
+                                    if (kPartnerMid != null) kPartnerMid.SetActive(prevPartnerMid);
+                                }
                             }
 
                             // Hide partner mesh briefly for unobstructed top-down cleavage view (first-person VR standing POV!)
@@ -1537,47 +1604,55 @@ namespace VRGame.Editor.PipelineTools
                             bool prevPartnerAct = kPartner != null && kPartner.activeSelf;
                             if (kPartner != null) kPartner.SetActive(false);
 
-                            // EditMode Frozen-Skinning Guard: force all Milltina SMRs to re-upload the sampled Kneel M0 bone matrices before GPU capture!
-                            var millSmrs = sb.transform.root.GetComponentsInChildren<SkinnedMeshRenderer>(false);
-                            var prevForceMat = new bool[millSmrs.Length];
-                            var prevOffscreen = new bool[millSmrs.Length];
-                            for (int si = 0; si < millSmrs.Length; si++)
-                            {
-                                prevForceMat[si] = millSmrs[si].forceMatrixRecalculationPerRender;
-                                prevOffscreen[si] = millSmrs[si].updateWhenOffscreen;
-                                millSmrs[si].forceMatrixRecalculationPerRender = true;
-                                millSmrs[si].updateWhenOffscreen = true;
-                                millSmrs[si].enabled = false;
-                                millSmrs[si].enabled = true;
-                            }
+                            ForceRefreshKneelSmrs(out var millSmrs, out var prevForceMat, out var prevOffscreen);
+                            AimOverheadCleavageCamera(out Vector3 topTarget, out Vector3 kLiqVp);
 
-                            Vector3 kMid = (sb.breastLeft != null && sb.breastRight != null)
-                                ? 0.5f * (sb.breastLeft.position + sb.breastRight.position)
-                                : chestCenter;
-                            Vector3 kFwd = sb.chestBone != null ? sb.chestBone.forward.normalized : fwd;
-                            // Position camera at close overhead standing-partner POV looking ~52deg DOWN directly into upper cleavage!
-                            Vector3 topTarget = cumCtrl.ActiveMilltinaBlobCount > 0
-                                ? cumCtrl.ActiveMilltinaLiquidCenterWorld
-                                : (kMid + kFwd * 0.085f + Vector3.up * 0.050f);
-                            Vector3 topCamPos = topTarget + Vector3.up * 0.26f + kFwd * 0.20f;
-                            cam.transform.SetPositionAndRotation(topCamPos, Quaternion.LookRotation(topTarget - topCamPos, Vector3.up));
-                            Vector3 kLiqVp = cam.WorldToViewportPoint(topTarget);
-
-                            // Warm up 1 render so URP + SMR GPU skinning buffers settle cleanly on the Kneel M0 pose
+                            // Warm up 1 render so URP + SMR GPU skinning buffers settle cleanly on the sampled Kneel pose
                             cam.Render();
-                            texKneelTopPool = Capture();
+                            Texture2D poolTex = Capture();
                             cumCtrl.SetLiquidRenderersEnabledForCapture(false);
-                            texKneelTopBase = Capture();
+                            Texture2D baseTex = Capture();
                             cumCtrl.SetLiquidRenderersEnabledForCapture(true);
-                            kneelTopDiffPx = CountDiffPixels(texKneelTopBase, texKneelTopPool, out float kneelTopLuma);
-                            Debug.Log($"CUM_GPU_KNEEL_TOP: diffPx={kneelTopDiffPx}(luma={kneelTopLuma:F1}) blobs={cumCtrl.ActiveBlobCount}(mill={cumCtrl.ActiveMilltinaBlobCount},plug={cumCtrl.ActivePlugBlobCount},rivVerts={cumCtrl.ActiveDripRivuletVertexCount}) root={cumCtrl.LastNozzleUsedCleavageRootSpread} topTarget={topTarget} vp={kLiqVp}");
+                            int diffPx = CountDiffPixels(baseTex, poolTex, out float kneelTopLuma);
 
-                            for (int si = 0; si < millSmrs.Length; si++)
+                            if (km == 0)
                             {
-                                millSmrs[si].forceMatrixRecalculationPerRender = prevForceMat[si];
-                                millSmrs[si].updateWhenOffscreen = prevOffscreen[si];
+                                texKneelTopPool = poolTex;
+                                texKneelTopBase = baseTex;
+                                kneelTopDiffPx = diffPx;
+                                if (texKneelM0Exec != null)
+                                    kneelM0ExecDiffPx = CountDiffPixels(baseTex, texKneelM0Exec, out _);
                             }
+                            else
+                            {
+                                texKneelM1Pool = poolTex;
+                                texKneelM1Base = baseTex;
+                                kneelM1TopDiffPx = diffPx;
+                            }
+
+                            Debug.Log($"CUM_GPU_KNEEL_TOP[M{km}]: diffPx={diffPx}(luma={kneelTopLuma:F1}) blobs={cumCtrl.ActiveBlobCount}(mill={cumCtrl.ActiveMilltinaBlobCount},plug={cumCtrl.ActivePlugBlobCount},rivVerts={cumCtrl.ActiveDripRivuletVertexCount}) root={cumCtrl.LastNozzleUsedCleavageRootSpread} topTarget={topTarget} vp={kLiqVp}");
+
+                            RestoreKneelSmrs(millSmrs, prevForceMat, prevOffscreen);
                             if (kPartner != null) kPartner.SetActive(prevPartnerAct);
+                        }
+
+                        if (!string.IsNullOrEmpty(kneelSheetOutArg) && texKneelM0Exec != null && texKneelTopPool != null && texKneelM1Exec != null && texKneelM1Pool != null)
+                        {
+                            string absSheet = Path.IsPathRooted(kneelSheetOutArg)
+                                ? kneelSheetOutArg
+                                : Path.GetFullPath(Path.Combine(Application.dataPath, "../..", kneelSheetOutArg));
+                            string sheetDir = Path.GetDirectoryName(absSheet);
+                            if (!string.IsNullOrEmpty(sheetDir)) Directory.CreateDirectory(sheetDir);
+
+                            // 2x2 Overhead Sheet: TopLeft=M0 Well-Up(0.28s), TopRight=M0 Stay, BotLeft=M1 Well-Up(0.28s), BotRight=M1 Stay
+                            texKneelSheet = new Texture2D(W * 2, H * 2, TextureFormat.RGB24, false);
+                            texKneelSheet.SetPixels32(0, H, W, H, texKneelM0Exec.GetPixels32());
+                            texKneelSheet.SetPixels32(W, H, W, H, texKneelTopPool.GetPixels32());
+                            texKneelSheet.SetPixels32(0, 0, W, H, texKneelM1Exec.GetPixels32());
+                            texKneelSheet.SetPixels32(W, 0, W, H, texKneelM1Pool.GetPixels32());
+                            texKneelSheet.Apply(false, false);
+                            File.WriteAllBytes(absSheet, texKneelSheet.EncodeToPNG());
+                            Debug.Log($"CUM_GPU_KNEEL_SHEET: saved='{absSheet}' m0ExecDiff={kneelM0ExecDiffPx} m0StayDiff={kneelTopDiffPx} m1StayDiff={kneelM1TopDiffPx}");
                         }
                     }
                     finally
@@ -1661,6 +1736,11 @@ namespace VRGame.Editor.PipelineTools
                 if (texClear != null) UnityEngine.Object.DestroyImmediate(texClear);
                 if (texKneelTopBase != null) UnityEngine.Object.DestroyImmediate(texKneelTopBase);
                 if (texKneelTopPool != null) UnityEngine.Object.DestroyImmediate(texKneelTopPool);
+                if (texKneelM0Exec != null) UnityEngine.Object.DestroyImmediate(texKneelM0Exec);
+                if (texKneelM1Exec != null) UnityEngine.Object.DestroyImmediate(texKneelM1Exec);
+                if (texKneelM1Base != null) UnityEngine.Object.DestroyImmediate(texKneelM1Base);
+                if (texKneelM1Pool != null) UnityEngine.Object.DestroyImmediate(texKneelM1Pool);
+                if (texKneelSheet != null) UnityEngine.Object.DestroyImmediate(texKneelSheet);
                 if (rt != null) { rt.Release(); UnityEngine.Object.DestroyImmediate(rt); }
                 if (camGo != null) UnityEngine.Object.DestroyImmediate(camGo);
             }
