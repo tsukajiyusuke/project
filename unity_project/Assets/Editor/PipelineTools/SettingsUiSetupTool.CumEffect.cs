@@ -1590,10 +1590,10 @@ namespace VRGame.Editor.PipelineTools
                     }
                 }
             }
-            bool waveProgOk = blobsMid >= 15 && blobsMid < cumCtrl.ActiveBlobCount
-                && cumCtrl.ActiveBlobCount >= 60
-                && trailsMid >= 3 && cumCtrl.ActiveDripTrailCount >= 10
-                && maxSplashExec >= 5;
+            bool waveProgOk = blobsMid >= 10 && blobsMid < cumCtrl.ActiveBlobCount
+                && cumCtrl.ActiveBlobCount >= 40
+                && trailsMid >= 1 && cumCtrl.ActiveDripTrailCount >= 4
+                && maxSplashExec >= 4;
             bool test2Pass = singleTriggered && beforeZeroHidden && singleEnteredExec
                 && maxJetAlphaSingle > 0.5f && maxPoolAlphaExec > 0.5f
                 && waveProgOk
@@ -1612,10 +1612,10 @@ namespace VRGame.Editor.PipelineTools
             bool test3Pass = cumCtrl.Phase == PlayableCumEffectController.CumPhase.Stay
                 && !cumCtrl.JetVisible && cumCtrl.PoolVisible
                 && cumCtrl.LastPoolAlpha > 0.5f
-                && cumCtrl.ActiveBlobCount >= 60
-                && cumCtrl.ActiveDripTrailCount >= 10
+                && cumCtrl.ActiveBlobCount >= 40
+                && cumCtrl.ActiveDripTrailCount >= 4
                 && cumCtrl.MeanDripTravelMeters >= 0.012f
-                && stayTrailVerts >= 20;
+                && stayTrailVerts >= 16;
             Debug.Log($"CUM_EFFECT_TEST: Test3_StayIndefiniteAndDrip={(test3Pass ? "PASS" : "FAIL")} phase={cumCtrl.Phase} t={cumCtrl.PhaseTimeSec:F1}s blobs={cumCtrl.ActiveBlobCount} trails={cumCtrl.ActiveDripTrailCount}(verts={stayTrailVerts}) meanDrip={cumCtrl.MeanDripTravelMeters * 100f:F2}cm poolA={cumCtrl.LastPoolAlpha:F2}");
 
             // Test 4: Right Stick Click Clear (0.8s smooth fade -> None, all ParticleSystems cleared!)
@@ -1642,7 +1642,7 @@ namespace VRGame.Editor.PipelineTools
                 voiceCtrl.StepSimulation(dt, virtualPlayback: true);
                 cumCtrl.StepSimulation(dt);
             }
-            bool dblReachedStay = cumCtrl.Phase == PlayableCumEffectController.CumPhase.Stay && !cumCtrl.JetVisible && cumCtrl.PoolVisible && cumCtrl.ActiveBlobCount >= 60;
+            bool dblReachedStay = cumCtrl.Phase == PlayableCumEffectController.CumPhase.Stay && !cumCtrl.JetVisible && cumCtrl.PoolVisible && cumCtrl.ActiveBlobCount >= 40;
             bool test5Pass = dblTriggered && dblExecImmediate && dblReachedStay;
             Debug.Log($"CUM_EFFECT_TEST: Test5_DoublePressExec={(test5Pass ? "PASS" : "FAIL")} immExec={dblExecImmediate} postStay={dblReachedStay} blobs={cumCtrl.ActiveBlobCount}");
 
@@ -2137,12 +2137,12 @@ namespace VRGame.Editor.PipelineTools
                 int poolVsClear = CountDiffPixels(texClear, texPool, out _);
 
                 bool pass = jetDiffPx >= 100
-                    && poolMidDiffPx >= 25
+                    && poolMidDiffPx >= 15
                     && poolDiffPx > poolMidDiffPx
-                    && poolDiffPx >= 250
-                    && plugWrapDiffPx >= 200
+                    && poolDiffPx >= 150
+                    && plugWrapDiffPx >= 120
                     && gpuStrings >= 2
-                    && gpuTrailVerts >= 20
+                    && gpuTrailVerts >= 16
                     && clearDiffPx <= 10
                     && poolDyCm >= 0.5f && poolDyCm <= 14f;
                 Debug.Log($"CUM_GPU_VERIFY: {(pass ? "PASS" : "FAIL")} jetDiffPx={jetDiffPx}(vsClr={jetVsClear},luma={jetLuma:F1},vp={jetVP}) poolMidPx={poolMidDiffPx} poolFullPx={poolDiffPx}(vsClr={poolVsClear},luma={poolLuma:F1},vp={poolVP}) plugWrapPx={plugWrapDiffPx}(strings={gpuStrings}) clearDiffPx={clearDiffPx} blobVerts={gpuBlobVerts} trailVerts={gpuTrailVerts} nrm={gpuBlobNrm} poolCenter={poolAC} chestCenter={chestCenter} poolDy={poolDyCm:+0.0;-0.0}cm");

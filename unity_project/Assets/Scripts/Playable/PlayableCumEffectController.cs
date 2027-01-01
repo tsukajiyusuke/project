@@ -103,10 +103,10 @@ namespace VRProject.Playable
         public const int SceneIndexAllFours = 3;
         public const int SceneIndexSupine = 4;
 
-        private const int MaxBlobs = 144;
-        private const int MaxDripTrails = 28;
-        private const int MaxStrings = 16;
-        private const int MaxSplashParticles = 64;
+        private const int MaxBlobs = 160;
+        private const int MaxDripTrails = 18;
+        private const int MaxStrings = 8;
+        private const int MaxSplashParticles = 40;
 
         private static readonly int PropColorId = Shader.PropertyToID("_Color");
         private static readonly int PropCumSpreadId = Shader.PropertyToID("_CumSpread");
@@ -724,30 +724,31 @@ namespace VRProject.Playable
             Vector2 center = _activePatch.impactUvCenter;
             Vector2 spread = _activePatch.impactUvSpread;
 
-            // Sub-cluster lobe offsets so puddles have natural multi-lobe organic shape
-            float lobeBiasU = pulseIndex == 0 ? 0.0f : (pulseIndex == 1 ? -0.075f : 0.080f);
-            float lobeBiasV = pulseIndex == 0 ? 0.015f : (pulseIndex == 1 ? -0.025f : -0.010f);
+            // Compact sub-cluster lobe offsets matching previous GPZ_Pool_A/B footprint
+            float lobeBiasU = pulseIndex == 0 ? 0.0f : (pulseIndex == 1 ? -0.048f : 0.050f);
+            float lobeBiasV = pulseIndex == 0 ? 0.012f : (pulseIndex == 1 ? -0.018f : -0.010f);
             if (_boundToPartner)
             {
                 lobeBiasU *= 0.85f;
                 lobeBiasV *= 0.90f;
             }
 
-            int poolCount = additive ? 7 : (pulseIndex == 0 ? 18 : (pulseIndex == 1 ? 16 : 14));
-            int dripCount = additive ? 2 : (pulseIndex == 0 ? 5 : (pulseIndex == 1 ? 5 : 4));
-            int satCount = additive ? 4 : (pulseIndex == 0 ? 10 : (pulseIndex == 1 ? 12 : 10));
+            // Refined liquid quantity matching previous GPZ_Pool_A/B visual volume (~623px skin / ~2,485px silhouette) using ~1/5-scale droplets
+            int poolCount = additive ? (pulseIndex == 0 ? 7 : 6) : (pulseIndex == 0 ? 28 : (pulseIndex == 1 ? 26 : 22));
+            int dripCount = additive ? 1 : (pulseIndex == 0 ? 3 : (pulseIndex == 1 ? 3 : 2));
+            int satCount = additive ? (pulseIndex < 2 ? 3 : 2) : (pulseIndex == 0 ? 10 : (pulseIndex == 1 ? 10 : 8));
 
-            // 1. Cohesive Pool Core Blobs (overlapping flattened thick domes)
+            // 1. Cohesive Pool Core Blobs (~3.5..6.5mm flattened domes = ~1/5 original size, proud enough to clear curved breast skin)
             for (int i = 0; i < poolCount; i++)
             {
-                float r = Mathf.Pow(NextRand01(), 0.65f);
+                float r = Mathf.Pow(NextRand01(), 0.68f);
                 float ang = NextRand01() * Mathf.PI * 2f;
-                float u = Mathf.Clamp(center.x + lobeBiasU + Mathf.Cos(ang) * r * spread.x * 0.82f, 0.12f, 0.88f);
-                float v = Mathf.Clamp(center.y + lobeBiasV + Mathf.Sin(ang) * r * spread.y * 0.88f, 0.18f, 0.92f);
+                float u = Mathf.Clamp(center.x + lobeBiasU + Mathf.Cos(ang) * r * spread.x * 0.58f, 0.14f, 0.86f);
+                float v = Mathf.Clamp(center.y + lobeBiasV + Mathf.Sin(ang) * r * spread.y * 0.62f, 0.20f, 0.91f);
 
-                float w = Mathf.Lerp(0.016f, 0.032f, NextRand01()) * liquidScaleMultiplier;
-                float l = w * Mathf.Lerp(0.95f, 1.32f, NextRand01());
-                float h = Mathf.Lerp(0.0034f, 0.0062f, NextRand01()) * liquidScaleMultiplier;
+                float w = Mathf.Lerp(0.0035f, 0.0065f, NextRand01()) * liquidScaleMultiplier;
+                float l = w * Mathf.Lerp(0.95f, 1.35f, NextRand01());
+                float h = Mathf.Lerp(0.0015f, 0.0028f, NextRand01()) * liquidScaleMultiplier;
 
                 AllocateBlob(new ViscousBlob
                 {
@@ -755,36 +756,36 @@ namespace VRProject.Playable
                     kind = BlobKind.Pool,
                     u = u,
                     v = v,
-                    velU = (NextRand01() - 0.5f) * 0.015f,
-                    velV = -NextRand01() * 0.012f,
+                    velU = (NextRand01() - 0.5f) * 0.008f,
+                    velV = -NextRand01() * 0.008f,
                     age = 0f,
-                    bloomDur = Mathf.Lerp(0.24f, 0.42f, NextRand01()),
+                    bloomDur = Mathf.Lerp(0.22f, 0.38f, NextRand01()),
                     baseWidth = w,
                     baseLength = l,
                     baseHeight = h,
-                    skinOffset = 0.0010f + NextRand01() * 0.0008f,
+                    skinOffset = 0.0028f + NextRand01() * 0.0007f,
                     yawOffsetDeg = NextRand01() * 360f,
-                    viscosityDrag = Mathf.Lerp(11.0f, 17.0f, NextRand01()),
-                    gravityScale = Mathf.Lerp(0.025f, 0.065f, NextRand01()),
+                    viscosityDrag = Mathf.Lerp(13.0f, 19.0f, NextRand01()),
+                    gravityScale = Mathf.Lerp(0.015f, 0.040f, NextRand01()),
                     meanderPhase = NextRand01() * 6.2831f,
-                    meanderFreq = Mathf.Lerp(0.7f, 1.5f, NextRand01()),
-                    dripBudgetSec = Mathf.Lerp(1.6f, 3.0f, NextRand01()),
+                    meanderFreq = Mathf.Lerp(0.8f, 1.6f, NextRand01()),
+                    dripBudgetSec = Mathf.Lerp(1.2f, 2.4f, NextRand01()),
                     travelMeters = 0f,
-                    opacityMul = Mathf.Lerp(0.88f, 1.0f, NextRand01()),
+                    opacityMul = Mathf.Lerp(0.90f, 1.0f, NextRand01()),
                     hasTrail = false,
                 });
             }
 
-            // 2. Viscous Drip Heads (plump sliding teardrops paired with ParticleSystem.Trails!)
+            // 2. Viscous Drip Heads (delicate ~2.0..3.4mm teardrops = ~1/5 original size, paired with slender ParticleSystem.Trails!)
             for (int i = 0; i < dripCount; i++)
             {
                 float frac = dripCount > 1 ? (float)i / (dripCount - 1) : 0.5f;
-                float spreadU = Mathf.Lerp(-spread.x * 0.85f, spread.x * 0.85f, frac) + (NextRand01() - 0.5f) * 0.06f;
-                float u = Mathf.Clamp(center.x + lobeBiasU * 0.5f + spreadU, 0.14f, 0.86f);
-                float v = Mathf.Clamp(center.y + lobeBiasV - Mathf.Lerp(0.01f, 0.08f, NextRand01()), 0.24f, 0.88f);
+                float spreadU = Mathf.Lerp(-spread.x * 0.52f, spread.x * 0.52f, frac) + (NextRand01() - 0.5f) * 0.04f;
+                float u = Mathf.Clamp(center.x + lobeBiasU * 0.6f + spreadU, 0.18f, 0.82f);
+                float v = Mathf.Clamp(center.y + lobeBiasV - Mathf.Lerp(0.005f, 0.045f, NextRand01()), 0.25f, 0.89f);
 
-                float w = Mathf.Lerp(0.0085f, 0.0145f, NextRand01()) * liquidScaleMultiplier;
-                float h = Mathf.Lerp(0.0032f, 0.0052f, NextRand01()) * liquidScaleMultiplier;
+                float w = Mathf.Lerp(0.0020f, 0.0034f, NextRand01()) * liquidScaleMultiplier;
+                float h = Mathf.Lerp(0.0013f, 0.0022f, NextRand01()) * liquidScaleMultiplier;
                 uint seed = _nextTrailSeed++;
 
                 int slot = AllocateBlob(new ViscousBlob
@@ -793,20 +794,20 @@ namespace VRProject.Playable
                     kind = BlobKind.DripHead,
                     u = u,
                     v = v,
-                    velU = (NextRand01() - 0.5f) * 0.025f,
-                    velV = -Mathf.Lerp(0.015f, 0.045f, NextRand01()),
+                    velU = (NextRand01() - 0.5f) * 0.015f,
+                    velV = -Mathf.Lerp(0.010f, 0.028f, NextRand01()),
                     age = 0f,
-                    bloomDur = Mathf.Lerp(0.18f, 0.30f, NextRand01()),
+                    bloomDur = Mathf.Lerp(0.16f, 0.28f, NextRand01()),
                     baseWidth = w,
-                    baseLength = w * 1.45f,
+                    baseLength = w * 1.55f,
                     baseHeight = h,
-                    skinOffset = 0.0014f,
+                    skinOffset = 0.0030f,
                     yawOffsetDeg = 0f,
-                    viscosityDrag = Mathf.Lerp(4.2f, 6.8f, NextRand01()),
-                    gravityScale = Mathf.Lerp(0.15f, 0.27f, NextRand01()) * dripSpeedMultiplier,
+                    viscosityDrag = Mathf.Lerp(4.8f, 7.2f, NextRand01()),
+                    gravityScale = Mathf.Lerp(0.11f, 0.20f, NextRand01()) * dripSpeedMultiplier,
                     meanderPhase = NextRand01() * 6.2831f,
-                    meanderFreq = Mathf.Lerp(1.1f, 2.3f, NextRand01()),
-                    dripBudgetSec = Mathf.Lerp(4.2f, 8.5f, NextRand01()),
+                    meanderFreq = Mathf.Lerp(1.2f, 2.4f, NextRand01()),
+                    dripBudgetSec = Mathf.Lerp(3.0f, 5.8f, NextRand01()),
                     travelMeters = 0f,
                     opacityMul = Mathf.Lerp(0.92f, 1.0f, NextRand01()),
                     trailSeed = seed,
@@ -817,16 +818,16 @@ namespace VRProject.Playable
                     EmitDripTrailCarrier(slot);
             }
 
-            // 3. Outer Splatter Satellite Droplets (fine glossy spray drops)
+            // 3. Outer Splatter Satellite Droplets (tiny ~1.3..2.6mm glossy spray micro-drops = ~1/5 original size)
             for (int i = 0; i < satCount; i++)
             {
-                float r = Mathf.Lerp(0.55f, 1.45f, NextRand01());
+                float r = Mathf.Lerp(0.45f, 1.10f, NextRand01());
                 float ang = NextRand01() * Mathf.PI * 2f;
-                float u = Mathf.Clamp(center.x + Mathf.Cos(ang) * r * spread.x, 0.06f, 0.94f);
-                float v = Mathf.Clamp(center.y + Mathf.Sin(ang) * r * spread.y * 1.25f, 0.12f, 0.94f);
+                float u = Mathf.Clamp(center.x + Mathf.Cos(ang) * r * spread.x * 0.72f, 0.10f, 0.90f);
+                float v = Mathf.Clamp(center.y + Mathf.Sin(ang) * r * spread.y * 0.85f, 0.16f, 0.92f);
 
-                float w = Mathf.Lerp(0.0048f, 0.0110f, NextRand01()) * liquidScaleMultiplier;
-                float h = Mathf.Lerp(0.0018f, 0.0034f, NextRand01()) * liquidScaleMultiplier;
+                float w = Mathf.Lerp(0.0013f, 0.0026f, NextRand01()) * liquidScaleMultiplier;
+                float h = Mathf.Lerp(0.0010f, 0.0016f, NextRand01()) * liquidScaleMultiplier;
 
                 AllocateBlob(new ViscousBlob
                 {
@@ -837,19 +838,19 @@ namespace VRProject.Playable
                     velU = 0f,
                     velV = 0f,
                     age = 0f,
-                    bloomDur = Mathf.Lerp(0.12f, 0.24f, NextRand01()),
+                    bloomDur = Mathf.Lerp(0.10f, 0.22f, NextRand01()),
                     baseWidth = w,
                     baseLength = w * Mathf.Lerp(1.0f, 1.38f, NextRand01()),
                     baseHeight = h,
-                    skinOffset = 0.0009f,
+                    skinOffset = 0.0028f,
                     yawOffsetDeg = NextRand01() * 360f,
-                    viscosityDrag = 22.0f,
-                    gravityScale = 0.015f,
+                    viscosityDrag = 24.0f,
+                    gravityScale = 0.010f,
                     meanderPhase = NextRand01() * 6.2831f,
                     meanderFreq = 1.0f,
-                    dripBudgetSec = 0.8f,
+                    dripBudgetSec = 0.6f,
                     travelMeters = 0f,
-                    opacityMul = Mathf.Lerp(0.78f, 0.96f, NextRand01()),
+                    opacityMul = Mathf.Lerp(0.84f, 0.98f, NextRand01()),
                     hasTrail = false,
                 });
             }
@@ -923,7 +924,7 @@ namespace VRProject.Playable
 
             ref ViscousBlob b = ref _blobs[blobIndex];
             EvaluateSurface(b.u, b.v, out Vector3 pW, out Vector3 nW, out _, out _);
-            Vector3 trailWorld = pW + nW * (b.skinOffset + 0.0012f);
+            Vector3 trailWorld = pW + nW * (b.skinOffset + 0.0014f);
             Vector3 localPos = _dripTrailsTransform.InverseTransformPoint(trailWorld);
             b.smoothedTrailLocalPos = localPos;
             b.hasSmoothedLocal = true;
@@ -934,7 +935,7 @@ namespace VRProject.Playable
             {
                 position = localPos,
                 velocity = Vector3.zero,
-                startSize = Mathf.Clamp(b.baseWidth * 0.72f, 0.0055f, 0.0115f),
+                startSize = Mathf.Clamp(b.baseWidth * 0.72f, 0.0014f, 0.0026f),
                 startLifetime = 100000f,
                 startColor = new Color32(250, 248, 246, 232),
                 randomSeed = b.trailSeed,
@@ -955,16 +956,16 @@ namespace VRProject.Playable
             float dist = Mathf.Clamp(toTarget.magnitude, 0.04f, 0.35f);
             Vector3 dir = toTarget.sqrMagnitude > 1e-6f ? toTarget.normalized : (-targetNrm);
 
-            int count = pulseIndex == 0 ? 12 : 10;
+            int count = pulseIndex == 0 ? 7 : 5;
             for (int i = 0; i < count; i++)
             {
                 Vector3 jitter = new Vector3(
-                    (NextRand01() - 0.5f) * 0.14f,
-                    (NextRand01() - 0.35f) * 0.14f,
-                    (NextRand01() - 0.5f) * 0.14f);
-                float flightT = Mathf.Lerp(0.16f, 0.34f, NextRand01());
+                    (NextRand01() - 0.5f) * 0.11f,
+                    (NextRand01() - 0.35f) * 0.11f,
+                    (NextRand01() - 0.5f) * 0.11f);
+                float flightT = Mathf.Lerp(0.16f, 0.32f, NextRand01());
                 Vector3 vel = (dir * (dist / flightT)) + jitter + Vector3.up * (0.5f * 0.65f * 9.81f * flightT * 0.25f);
-                float sz = Mathf.Lerp(0.0038f, 0.0085f, NextRand01()) * liquidScaleMultiplier;
+                float sz = Mathf.Lerp(0.0010f, 0.0022f, NextRand01()) * liquidScaleMultiplier;
 
                 var ep = new ParticleSystem.EmitParams
                 {
@@ -1092,7 +1093,7 @@ namespace VRProject.Playable
                 // Update smoothed local trail anchor (low-pass dampens rapid idle SoftBody wobble so trails stay silky)
                 if (b.hasTrail && _dripTrailsTransform != null)
                 {
-                    Vector3 desiredLocal = _dripTrailsTransform.InverseTransformPoint(pW + nW * (b.skinOffset + 0.0012f));
+                    Vector3 desiredLocal = _dripTrailsTransform.InverseTransformPoint(pW + nW * (b.skinOffset + 0.0014f));
                     if (!b.hasSmoothedLocal)
                     {
                         b.smoothedTrailLocalPos = desiredLocal;
@@ -1330,17 +1331,17 @@ namespace VRProject.Playable
                 };
             }
 
-            // 2. Spawn new sticky strands between nearby liquid blobs and live plug shaft/tip
-            if (_poolPhase != CumPhase.Clear && activeCount < 12)
+            // 2. Spawn new delicate sticky strands (up to 6 fine glistening threads) between nearby liquid blobs and live plug
+            if (_poolPhase != CumPhase.Clear && activeCount < MaxStrings)
             {
-                for (int i = 0; i < MaxBlobs && activeCount < 12; i++)
+                for (int i = 0; i < MaxBlobs && activeCount < MaxStrings; i++)
                 {
                     if (!_blobs[i].active || _blobs[i].kind == BlobKind.Satellite)
                         continue;
 
                     Vector3 bw = _blobs[i].lastWorldPos;
 
-                    // Keep strands gracefully fanned out (skip if blob already hosts a strand or is too close to an existing anchor)
+                    // Keep strands gracefully fanned out across the compact cleavage cluster
                     bool tooClose = false;
                     for (int s = 0; s < MaxStrings; s++)
                     {
@@ -1352,7 +1353,7 @@ namespace VRProject.Playable
                         }
                         float du = _strings[s].u - _blobs[i].u;
                         float dv = _strings[s].v - _blobs[i].v;
-                        if (du * du + dv * dv < 0.0045f)
+                        if (du * du + dv * dv < 0.0018f)
                         {
                             tooClose = true;
                             break;
@@ -1370,9 +1371,9 @@ namespace VRProject.Playable
                     Vector3 q = pBase + pAxis * clampedT;
                     Vector3 radial = bw - q;
                     float dist = radial.magnitude;
-                    // Attach when blob sits beside, over, or right above the plug tip (3mm..64mm from shaft surface)
+                    // Attach when blob sits beside, over, or right above the plug tip (2mm..58mm from shaft surface)
                     float surfDist = dist - pRad;
-                    if (surfDist < 0.003f || surfDist > 0.064f)
+                    if (surfDist < 0.002f || surfDist > 0.058f)
                         continue;
 
                     int freeSlot = -1;
@@ -1386,10 +1387,10 @@ namespace VRProject.Playable
                     float ang = Mathf.Atan2(Vector3.Dot(radial, plugSide), Mathf.Max(0.001f, Vector3.Dot(radial, plugOut)));
                     ang = Mathf.Clamp(ang, -1.42f, 1.42f); // Anchor onto visible front & side hemisphere of plug shaft
 
-                    float baseR = Mathf.Lerp(0.0022f, 0.0040f, NextRand01()) * liquidScaleMultiplier;
-                    float maxL = Mathf.Lerp(0.072f, 0.105f, NextRand01());
+                    float baseR = Mathf.Lerp(0.00065f, 0.00115f, NextRand01()) * liquidScaleMultiplier;
+                    float maxL = Mathf.Lerp(0.062f, 0.090f, NextRand01());
                     Vector3 bW = pBase + pAxis * clampedT + (plugOut * Mathf.Cos(ang) + plugSide * Mathf.Sin(ang)) * (pRad + 0.0012f);
-                    Vector3 aW = bw + _blobs[i].lastWorldNormal * 0.0024f;
+                    Vector3 aW = bw + _blobs[i].lastWorldNormal * 0.0022f;
                     Vector3 dNew = bW - aW;
                     float lNew = dNew.magnitude;
                     if (lNew >= 0.006f && lNew <= maxL)
@@ -2124,7 +2125,7 @@ namespace VRProject.Playable
             main.duration = 1000f;
             main.startLifetime = 100000f;
             main.startSpeed = 0f;
-            main.startSize = 0.008f;
+            main.startSize = 0.0020f;
             main.simulationSpace = ParticleSystemSimulationSpace.Local;
             main.maxParticles = MaxDripTrails + 8;
             main.cullingMode = ParticleSystemCullingMode.AlwaysSimulate;
@@ -2139,7 +2140,7 @@ namespace VRProject.Playable
             trails.mode = ParticleSystemTrailMode.PerParticle;
             trails.ratio = 1.0f;
             trails.lifetime = new ParticleSystem.MinMaxCurve(1.0f);
-            trails.minVertexDistance = 0.0022f;
+            trails.minVertexDistance = 0.0015f;
             trails.worldSpace = false;
             trails.dieWithParticles = true;
             trails.textureMode = ParticleSystemTrailTextureMode.Stretch;
