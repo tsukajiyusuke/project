@@ -2,7 +2,7 @@
 
 ## 1. 現在の目標と完了したこと
 - **現在の目標**: Milltina 3体型（`Cow0` / `Cow100` / `PlusXL`）×全5衣装・全6髪型・全5シーン（21モーション）＋リアル調ライティング＋外部ローカライズ/字幕＋実モデルプラグ＋モザイク切替＋OpenXR 粘性流体 `GPZ_Cum` 演出＋外部機器連携（MFP / Intiface Central）を、PC/VR 実機で違和感・ヒッチ・貫通ゼロで安定稼働させること。
-- **完了したこと（すべて `dev` ブランチへコミット＆プッシュ済み）**:
+- **完了したこと（すべて `dev` ブランチ `25665a1` までコミット＆プッシュ済み、`[REVIEW 2027-01-01]` `STATUS: RESOLVED`）**:
   - **ベースライン（`1b8b1b5` まで）**: 髪型6種整理・空き枠非表示・往復開始アイドリングボイス、HDR リアル調ライティング＆肌マイクロノーマル `-30%`、`Localization/*.json`・下部字幕 HUD・起動初期値（膝上 M1・cap OFF・明るさ 2）・VR `1.3x` スケール、実モデルプラグ `GST_HBC_Plug` 骨盤固定＋3ボーン曲げ全6パートナー統合、Scene 0/1 胸密着・可動域・手指貫通修正。
   - **国内/海外版出し分けモザイク**（`d611888`, `007580a`, `e56b70a`）: プラグ用・Milltina 股間用を別 GameObject（マスク/複製メッシュ）＋ `VRGame/URP/PlugMosaicOverlay` で実装（UABE 対策・共通プロジェクトからの国内/海外切替対応）。Milltina 股間モザイクは太もも除外・恥骨下端まで狭小化済み。
   - **Tab 3 詳細設定（品質既定・パートナー表示）**（`903d892`＋日次レビュー対応）: 品質初期値を「中」へ変更し、「視線追従」行にパートナー表示プルダウン（通常 / 半透明 `VRGame/URP/PartnerTranslucent` / 非表示、既定＝通常）を追加。遅延スポーンしたパートナーの1フレーム通常色フラッシュを `[DefaultExecutionOrder(12645)]`＋`LateUpdate()` 同期で防止しつつ、**半透明・非表示時も実モデルプラグ（`RuntimePlugVisualController`）の表示は常に通常（不透明）維持**。
@@ -12,7 +12,7 @@
     - VRC SDK / NDMF / VRCFury 完全非依存で `Exec (2.42s) → Stay (無期限維持) → Clear (0.8s)` を実装。トリガー単押し（10s カウントダウン `0.0s`）・2連押し即時で再生、VR 右スティック押込 / PC `R` キーで消去（設定メニュー開閉中・暗転フェード中・VR アクティブ時の PC キーボード入力はガード済み）。
     - **粘性液体パーティクル＆動的メッシュ統合表現**: 静的メッシュ群を完全廃止（旧 `GPZ_PoolA/B_*` / `GPZ_Jet_Pivoted` / `GPZ_ViscousStrand` / `GPZ_Milk.mat` / `VRGame_CumMilk.shader` を削除し約 21.6MB 削減）し、プラグ軸方向へ連続発射する 3D チューブ状噴出（`GPZ_JetStreamMesh` + `GPZ_ViscousJetSlugs_PS`）＋着弾表面へ密着する粘性液滴（`GPZ_ViscousBlobs_PS`）＋重力沿面垂れ（`GPZ_DripRivuletMesh`）を `VRGame/URP/CumLiquidParticle` で描画。
     - **6段階 GPU 胸変形追従＆膝立ち上部谷間展開**（`4d3d6b3`, `a0ec5e9`）: `GPZOpenXRContactBridge.EvaluateBodyVertexDeformationWorld` によりシェーダ側胸凹み変形を CPU 側で 1:1 再現し、付着液滴・垂れスジとも浮き誤差 `0.00mm` で追従。膝立ち（Scene 0）M0/M1 では背面貫通 0・上から見た胸の谷間上部（V 溝）から優先的に広がる付着分布を実装（ヘッドレス 14/14 PASS＋GPU 検証 PASS）。
-  - **ランタイムメモリ＆バッチ検証安全化（日次レビュー対応）**: `UiLocalizationManager` 動的フォントの `HideFlags.DontSave`＋カスタムフォント切替時キャッシュ/破棄＋`SubsystemRegistration`／`ExitingPlayMode` クリーンアップ、`VoiceSubtitleHud` 既存子クリーンアップ＋`HideFlags.DontSave`＋`OnDestroy` 破棄、`PlayableCumEffectController` 動的メッシュの `HideFlags.DontSave`、`DiagnoseVoiceSubtitleVrBatch` / `VerifyCumEffectGpuBatch` / `RealisticLighting` バッチの TDR ガード・RT 解放・`finally` 安全化を反映済み。
+  - **ランタイムメモリ＆バッチ検証安全化（`25665a1`・日次レビュー対応）**: `UiLocalizationManager` 動的フォントの `HideFlags.DontSave`＋カスタムフォント切替時キャッシュ/破棄＋`SubsystemRegistration`／`ExitingPlayMode` クリーンアップ、`VoiceSubtitleHud` 既存子クリーンアップ＋`HideFlags.DontSave`＋`OnDestroy` 破棄、`PlayableCumEffectController` 動的メッシュの `HideFlags.DontSave`、`DiagnoseVoiceSubtitleVrBatch` / `VerifyCumEffectGpuBatch` / `RealisticLighting` バッチの TDR ガード・RT 解放・`finally` 安全化を反映済み。`GPZ_Cum_AnimProfile.asset` も `859.9KB → 51.8KB` へ軽量化済み。
 
 ## 2. 変更・作成した主なファイルとパス
 - **Cum 演出（シェーダ・ランタイム・生成/検証・アセット）**:
