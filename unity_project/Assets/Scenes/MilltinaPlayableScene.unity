@@ -5610,7 +5610,7 @@ MonoBehaviour:
   appearanceController: {fileID: 174273449}
   jetScaleMultiplier: 1
   jetTipForwardOffsetMeters: -0.005
-  jetArcHeightMultiplier: 1
+  jetSpeedMultiplier: 1
   liquidScaleMultiplier: 1
   dripSpeedMultiplier: 1
   minVisualPlugRadiusMeters: 0.021

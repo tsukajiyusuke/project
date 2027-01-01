@@ -6,17 +6,17 @@ Shader "VRGame/URP/CumLiquidParticle"
         _ShadowColor ("Shadow Tint", Color) = (0.85, 0.79, 0.83, 1.0)
         _MatCapTex ("MatCap Texture", 2D) = "white" {}
         _MatCapColor ("MatCap Tint", Color) = (0.99, 0.94, 0.92, 1.0)
-        _MatCapStrength ("MatCap Strength", Range(0, 2)) = 0.78
+        _MatCapStrength ("MatCap Strength", Range(0, 2)) = 0.86
         _RimColor ("Wet Rim Color", Color) = (1.0, 1.0, 1.0, 1.0)
-        _RimPower ("Wet Rim Power", Range(1, 10)) = 4.0
-        _RimStrength ("Wet Rim Strength", Range(0, 1.5)) = 0.62
-        _RimShadeColor ("Rim Shade Color", Color) = (0.74, 0.68, 0.72, 1.0)
-        _RimShadeStrength ("Rim Shade Strength", Range(0, 1)) = 0.24
-        _SpecStrength ("Specular Wet Sheen", Range(0, 2)) = 0.78
-        _SpecPower ("Specular Shininess", Range(8, 256)) = 64.0
-        _PinpointSpecStrength ("Wet Pinpoint Specular", Range(0, 2)) = 0.65
-        _PinpointSpecPower ("Wet Pinpoint Shininess", Range(32, 512)) = 220.0
-        _MeniscusFeather ("Meniscus Base Edge Feather", Range(0.01, 0.6)) = 0.24
+        _RimPower ("Wet Rim Power", Range(1, 10)) = 5.0
+        _RimStrength ("Wet Rim Strength", Range(0, 1.5)) = 0.42
+        _RimShadeColor ("Rim Shade Color", Color) = (0.86, 0.82, 0.84, 1.0)
+        _RimShadeStrength ("Rim Shade Strength", Range(0, 1)) = 0.03
+        _SpecStrength ("Specular Wet Sheen", Range(0, 2)) = 0.85
+        _SpecPower ("Specular Shininess", Range(8, 256)) = 72.0
+        _PinpointSpecStrength ("Wet Pinpoint Specular", Range(0, 2)) = 0.74
+        _PinpointSpecPower ("Wet Pinpoint Shininess", Range(32, 512)) = 240.0
+        _MeniscusFeather ("Meniscus Base Edge Feather", Range(0.01, 0.75)) = 0.50
         _IsTrailRibbon ("Is Particle Trail Ribbon (0=Mesh, 1=Trail)", Float) = 0.0
 
         // Live Plug Capsule Anti-Penetration Wrap & Elastic Viscous Stretch (set via MaterialPropertyBlock)
@@ -232,17 +232,18 @@ Shader "VRGame/URP/CumLiquidParticle"
                 }
                 else
                 {
-                    // 3D viscous droplet dome or pinched filament:
-                    // uv.y encodes normalized crown height [0 = skin meniscus edge .. 1 = thick apex]
-                    // (strands encode uv.y in [0.55..1.0] so they stay solid while softly feathering at attachment roots)
-                    float wobble = 0.045 * sin(IN.uv.x * 18.8495) + 0.03 * cos(IN.uv.x * 31.4159);
+                    // 3D cohesive viscous puddle lobe or tubular liquid stream:
+                    // uv.y encodes normalized crown height [0 = soft meniscus edge .. 1 = glossy apex / solid tube]
+                    // Smooth cubic feather lets overlapping puddle lobes fuse seamlessly into ONE cohesive liquid pool!
+                    float wobble = 0.022 * sin(IN.uv.x * 12.5663) + 0.015 * cos(IN.uv.x * 18.8495);
                     float h = saturate(IN.uv.y + wobble * (1.0 - IN.uv.y));
-                    float feather = max(0.02, _MeniscusFeather);
-                    shapeAlpha = smoothstep(0.0, feather, h);
-                    thickness = lerp(0.62, 1.0, smoothstep(0.0, 0.75, h));
+                    float feather = max(0.04, _MeniscusFeather);
+                    float sA = smoothstep(0.0, feather, h);
+                    shapeAlpha = sA * sA * (3.0 - 2.0 * sA);
+                    thickness = lerp(0.84, 1.0, smoothstep(0.0, 0.55, h));
                 }
 
-                half alpha = saturate(_Color.a * IN.color.a * shapeAlpha * lerp(0.76, 1.0, thickness));
+                half alpha = saturate(_Color.a * IN.color.a * shapeAlpha * lerp(0.86, 1.0, thickness));
                 if (alpha <= 0.004)
                     discard;
 

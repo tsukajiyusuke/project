@@ -115,7 +115,19 @@ namespace VRGame.SoftBody
         public bool IsUsingPelvisLockedBase { get; private set; }
         public Vector3 LastVisualBaseWorld { get; private set; }
         public Vector3 LastVisualTipWorld { get; private set; }
+        public Vector3 LastVisualTipDirectionWorld { get; private set; } = Vector3.forward;
         public Vector3 LastTargetTipWorld { get; private set; }
+        public GameObject LastActivePartnerInstance { get; private set; }
+        public SkinnedMeshRenderer ActivePlugPrimarySmr
+        {
+            get
+            {
+                GameObject activeMeshGo = useForeskinVariant && _foreskinMeshGo != null ? _foreskinMeshGo : _stdMeshGo;
+                if (activeMeshGo != null && activeMeshGo.activeInHierarchy)
+                    return activeMeshGo.GetComponent<SkinnedMeshRenderer>();
+                return null;
+            }
+        }
         public float LastTipErrorMeters { get; private set; }
         public float LastShaftAngleErrorDeg { get; private set; }
         public float LastShaftBendAngleDeg { get; private set; }
@@ -187,6 +199,7 @@ namespace VRGame.SoftBody
                 if (_plugRootGo != null && _plugRootGo.activeSelf)
                     _plugRootGo.SetActive(false);
                 LastActiveControllerName = string.Empty;
+                LastActivePartnerInstance = null;
                 IsUsingPelvisLockedBase = false;
                 return;
             }
@@ -213,6 +226,7 @@ namespace VRGame.SoftBody
 
             GameObject activePartner = ResolveActivePartnerAndMode(out string ctrlName);
             LastActiveControllerName = ctrlName;
+            LastActivePartnerInstance = activePartner;
 
             if (lockBaseAndBulgesToPartnerPelvis &&
                 _shaftBone1 != null && _shaftBone2 != null && _shaftBone3 != null && _shaftBone5 != null &&
@@ -288,6 +302,7 @@ namespace VRGame.SoftBody
             Vector3 liveTipDirW = (_shaftBone5.position - _shaftBone3.position).normalized;
             LastShaftAngleErrorDeg = Vector3.Angle(liveTipDirW, targetPlugAxisW);
             LastVisualBaseWorld = anchorPosW;
+            LastVisualTipDirectionWorld = liveTipDirW;
             LastVisualTipWorld = _shaftBone5.position + liveTipDirW * (_tipForwardBeyondBone5 * uScale);
             LastTipErrorMeters = Vector3.Distance(LastVisualTipWorld, LastTargetTipWorld);
         }
@@ -323,6 +338,7 @@ namespace VRGame.SoftBody
                 -_alignedBaseLocal.z - (fallbackBaseEmbedMeters / Mathf.Max(1e-4f, axialScale)));
 
             LastVisualBaseWorld = _plugRootGo.transform.TransformPoint(new Vector3(0f, 0f, -fallbackBaseEmbedMeters / Mathf.Max(1e-4f, axialScale)));
+            LastVisualTipDirectionWorld = plugAxisW;
             LastVisualTipWorld = _plugRootGo.transform.TransformPoint(new Vector3(0f, 0f, _rawMeshLength - fallbackBaseEmbedMeters / Mathf.Max(1e-4f, axialScale)));
             LastTipErrorMeters = Vector3.Distance(LastVisualTipWorld, LastTargetTipWorld);
             LastShaftAngleErrorDeg = 0f;

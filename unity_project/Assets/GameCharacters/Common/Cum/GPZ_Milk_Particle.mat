@@ -30,24 +30,24 @@ Material:
     m_Ints: []
     m_Floats:
     - _IsTrailRibbon: 0
-    - _MatCapStrength: 0.8
-    - _MeniscusFeather: 0.24
-    - _PinpointSpecPower: 220
-    - _PinpointSpecStrength: 0.68
-    - _RimPower: 4
-    - _RimShadeStrength: 0.24
-    - _RimStrength: 0.62
-    - _SpecPower: 64
-    - _SpecStrength: 0.78
+    - _MatCapStrength: 0.86
+    - _MeniscusFeather: 0.5
+    - _PinpointSpecPower: 240
+    - _PinpointSpecStrength: 0.74
+    - _RimPower: 5
+    - _RimShadeStrength: 0.03
+    - _RimStrength: 0.42
+    - _SpecPower: 72
+    - _SpecStrength: 0.85
     m_Colors:
-    - _Color: {r: 0.97, g: 0.96, b: 0.95, a: 0.93}
+    - _Color: {r: 0.975, g: 0.965, b: 0.955, a: 0.95}
     - _CumPlugAxis: {r: 0, g: 0, b: 1, a: 0.017}
     - _CumPlugBase: {r: 0, g: 0, b: 0, a: 0.14}
     - _CumPlugOutBias: {r: 0, g: 0, b: 1, a: 0}
     - _CumPlugPush: {r: 0, g: 0, b: 0, a: 0}
-    - _MatCapColor: {r: 0.99, g: 0.94, b: 0.92, a: 1}
+    - _MatCapColor: {r: 0.99, g: 0.95, b: 0.93, a: 1}
     - _RimColor: {r: 1, g: 1, b: 1, a: 1}
-    - _RimShadeColor: {r: 0.74, g: 0.68, b: 0.72, a: 1}
-    - _ShadowColor: {r: 0.85, g: 0.79, b: 0.83, a: 1}
+    - _RimShadeColor: {r: 0.86, g: 0.82, b: 0.84, a: 1}
+    - _ShadowColor: {r: 0.88, g: 0.83, b: 0.86, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1
