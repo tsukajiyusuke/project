@@ -56,9 +56,9 @@ namespace VRGame.Editor.PipelineTools
         private static readonly UrpTierSpec LowUrpSpec = new UrpTierSpec
         {
             assetPath = QualityLowUrpAssetPath,
-            rendererPresetPath = AndroidRendererPresetPath, // NativeRenderPass=1 for Quest 3 tile GPU
+            rendererPresetPath = AndroidRendererPresetPath, // NativeRenderPass=0 for Quest 3 Vulkan stability with OpaqueTexture
             renderScale = 0.85f,
-            msaa = 2,
+            msaa = 1, // 1x MSAA avoids Adreno 740 Vulkan Multiview resolve + OpaqueTexture CopyColor Preemption Fault
             supportsHdr = false,
             colorGradingMode = ColorGradingMode.LowDynamicRange,
             colorGradingLutSize = 16,
@@ -269,7 +269,7 @@ namespace VRGame.Editor.PipelineTools
                         // Test all 4 PC tiers (0=低, 1=中, 2=高, 3=最高)
                         string[] expectedUrpNames = { "Quality Low URP Config", "Quality Medium URP Config", "Quality High URP Config", "Quality URP Config" };
                         float[] expectedScales = { 0.85f, 0.95f, 1.00f, 1.00f };
-                        int[] expectedMsaa = { 2, 4, 4, 8 };
+                        int[] expectedMsaa = { 1, 4, 4, 8 };
                         int[] expectedMipLimit = { 1, 0, 0, 0 };
                         bool[] expectedHdr = { false, true, true, true };
                         bool[] expectedPost = { false, true, true, true };
@@ -525,7 +525,7 @@ namespace VRGame.Editor.PipelineTools
                     string.Equals(lvName, "Low", StringComparison.OrdinalIgnoreCase))
                 {
                     if (string.Equals(lvName, "Low", StringComparison.OrdinalIgnoreCase)) lowIdx = i;
-                    SetQualityLevelProps(lv, lowUrp, shadows: 1, shadowRes: 0, shadowDist: 3.5f, mipLimit: 1, aniso: 0, aa: 2, lodBias: 0.7f);
+                    SetQualityLevelProps(lv, lowUrp, shadows: 1, shadowRes: 0, shadowDist: 3.5f, mipLimit: 1, aniso: 0, aa: 0, lodBias: 0.7f);
                 }
                 else if (string.Equals(lvName, "Medium", StringComparison.OrdinalIgnoreCase))
                 {
@@ -608,13 +608,12 @@ namespace VRGame.Editor.PipelineTools
                 {
                     var so = new SerializedObject(obj);
                     var apiProp = so.FindProperty("m_foveatedRenderingApi");
-                    if (apiProp != null)
-                    {
-                        apiProp.intValue = 0; // Keep SRP Foveated Rendering OFF on Quest 3 Vulkan (prevents Adreno 740 Preemption Fault)
-                        so.ApplyModifiedPropertiesWithoutUndo();
-                        EditorUtility.SetDirty(obj);
-                        foundAndroidSettings = true;
-                    }
+                    var discardProp = so.FindProperty("m_optimizeBufferDiscards");
+                    if (apiProp != null) apiProp.intValue = 0; // Keep SRP Foveated Rendering OFF on Quest 3 Vulkan
+                    if (discardProp != null) discardProp.boolValue = false; // Avoid Adreno 740 GMEM discard fault
+                    so.ApplyModifiedPropertiesWithoutUndo();
+                    EditorUtility.SetDirty(obj);
+                    foundAndroidSettings = true;
                 }
                 else if (string.Equals(obj.name, "FoveatedRenderingFeature Android", StringComparison.Ordinal))
                 {
@@ -626,6 +625,32 @@ namespace VRGame.Editor.PipelineTools
                     so.ApplyModifiedPropertiesWithoutUndo();
                     EditorUtility.SetDirty(obj);
                     foundAndroidFoveation = true;
+                }
+                else if (string.Equals(obj.name, "AndroidXRSupportFeature Android", StringComparison.Ordinal))
+                {
+                    // Disable Google Android XR support on Meta Quest 3 builds (avoids android.software.xr.api.SPATIAL conflict)
+                    var so = new SerializedObject(obj);
+                    var enProp = so.FindProperty("m_enabled");
+                    if (enProp != null && enProp.boolValue)
+                    {
+                        enProp.boolValue = false;
+                        so.ApplyModifiedPropertiesWithoutUndo();
+                        EditorUtility.SetDirty(obj);
+                    }
+                }
+            }
+
+            // Disable Native Render Pass on Android Preset.asset (prevents Adreno 740 Preemption Fault with URP Render Graph + OpaqueTexture CopyColor)
+            var androidPreset = AssetDatabase.LoadAssetAtPath<ScriptableRendererData>(AndroidRendererPresetPath);
+            if (androidPreset != null)
+            {
+                var pso = new SerializedObject(androidPreset);
+                var nrp = pso.FindProperty("m_UseNativeRenderPass");
+                if (nrp != null && nrp.boolValue)
+                {
+                    nrp.boolValue = false;
+                    pso.ApplyModifiedPropertiesWithoutUndo();
+                    EditorUtility.SetDirty(androidPreset);
                 }
             }
 
@@ -801,8 +826,10 @@ namespace VRGame.Editor.PipelineTools
             }
 
             int apiVal = -1;
+            bool optimizeDiscards = true;
             bool featureEnabled = false;
             bool subsampled = false;
+            bool anyAndroidXrEnabled = false;
             for (int i = 0; i < objs.Length; i++)
             {
                 UnityEngine.Object obj = objs[i];
@@ -811,6 +838,7 @@ namespace VRGame.Editor.PipelineTools
                 {
                     var so = new SerializedObject(obj);
                     apiVal = so.FindProperty("m_foveatedRenderingApi")?.intValue ?? -1;
+                    optimizeDiscards = so.FindProperty("m_optimizeBufferDiscards")?.boolValue ?? true;
                 }
                 else if (string.Equals(obj.name, "FoveatedRenderingFeature Android", StringComparison.Ordinal))
                 {
@@ -818,11 +846,25 @@ namespace VRGame.Editor.PipelineTools
                     featureEnabled = so.FindProperty("m_enabled")?.boolValue ?? false;
                     subsampled = so.FindProperty("enableSubsampledLayout")?.boolValue ?? false;
                 }
+                else if (string.Equals(obj.name, "AndroidXRSupportFeature Android", StringComparison.Ordinal))
+                {
+                    var so = new SerializedObject(obj);
+                    if (so.FindProperty("m_enabled")?.boolValue ?? false)
+                        anyAndroidXrEnabled = true;
+                }
             }
 
-            bool ok = apiVal == 0 && !featureEnabled && !subsampled;
+            bool nativeRenderPassOff = true;
+            var androidPreset = AssetDatabase.LoadAssetAtPath<ScriptableRendererData>(AndroidRendererPresetPath);
+            if (androidPreset != null)
+            {
+                var pso = new SerializedObject(androidPreset);
+                nativeRenderPassOff = !(pso.FindProperty("m_UseNativeRenderPass")?.boolValue ?? false);
+            }
+
+            bool ok = apiVal == 0 && !optimizeDiscards && !featureEnabled && !subsampled && !anyAndroidXrEnabled && nativeRenderPassOff;
             if (!ok)
-                errors.Add($"OpenXR Android foveated rendering mismatch: api={apiVal} (expected 0=safe off), enabled={featureEnabled}, subsampled={subsampled}");
+                errors.Add($"OpenXR/Android Vulkan safety mismatch: api={apiVal}, optimizeDiscards={optimizeDiscards}, fovEnabled={featureEnabled}, subsampled={subsampled}, androidXr={anyAndroidXrEnabled}, nrpOff={nativeRenderPassOff}");
             return ok;
         }
 

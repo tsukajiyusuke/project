@@ -50,9 +50,21 @@ namespace VRGame.Editor.PipelineTools
             if (PlayerSettings.Android.minSdkVersion > AndroidSdkVersions.AndroidApiLevel32)
                 PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel32;
 
-            // Ensure IL2CPP + ARM64 for Quest 3 standalone
+            // Ensure IL2CPP + ARM64 and Adreno 740 Vulkan-safe threading/command-buffer settings for Quest 3 standalone
             PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
+            PlayerSettings.SetMobileMTRendering(NamedBuildTarget.Android, false);
+            UnityEngine.Object[] psAssets = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/ProjectSettings.asset");
+            if (psAssets != null && psAssets.Length > 0 && psAssets[0] != null)
+            {
+                var psSo = new SerializedObject(psAssets[0]);
+                var recycleProp = psSo.FindProperty("vulkanEnableCommandBufferRecycling");
+                if (recycleProp != null && recycleProp.boolValue)
+                {
+                    recycleProp.boolValue = false;
+                    psSo.ApplyModifiedPropertiesWithoutUndo();
+                }
+            }
 
             // 3. Add LILTOON_DISABLE_OPTIMIZATION to Android & Standalone defines (workaround for lilToon 2.4.1 PR #443)
             bool androidAdded = EnsureDefineSymbol(NamedBuildTarget.Android, LilToonDisableOptimizationSymbol, out string androidSymbols);
