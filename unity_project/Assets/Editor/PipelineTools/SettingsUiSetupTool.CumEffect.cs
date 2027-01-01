@@ -914,6 +914,7 @@ namespace VRGame.Editor.PipelineTools
             int m1Front = 0, m1Back = 0, m1Plug = 0, m1Partner = 0, m1Left = 0, m1Right = 0, m1TopVis = 0, m1Tot = 0;
             float m0MeanDistCm = 999f, m1MeanDistCm = 999f, m0SurfErrMm = 999f, m1SurfErrMm = 999f;
             float m0DyCm = -999f, m1DyCm = -999f, m0UpY = -1f, m1UpY = -1f;
+            float m0RootFwdCm = 0f, m1RootFwdCm = 0f, m0RelFwdCm = 0f, m1RelFwdCm = 0f, m0RootLatCm = 0f, m1RootLatCm = 0f, m0BlobLatCm = 0f, m1BlobLatCm = 0f;
             float m0MaxStepMs = 0f, m1MaxStepMs = 0f, m0AvgStepMs = 0f, m1AvgStepMs = 0f;
             bool m0RootSpread = false, m1RootSpread = false;
             if (sbChk != null && gpzLive != null)
@@ -968,11 +969,20 @@ namespace VRGame.Editor.PipelineTools
                             cumCtrl.CountMilltinaLeftRightCleavageBlobs(out int lc, out int rc, out float meanDistCm);
                             cumCtrl.CountMilltinaTopVisibleCleavageBlobs(out int topVis, out int totMill, out float dyCm, out float upY);
                             float sErrMm = cumCtrl.ComputeMaxAttachedBlobSurfaceErrorMeters() * 1000f;
+                            Vector3 kChFwd = sbChk.chestBone != null && sbChk.chestBone.forward.sqrMagnitude > 1e-6f ? sbChk.chestBone.forward.normalized : Vector3.forward;
+                            Vector3 kChRight = sbChk.chestBone != null && sbChk.chestBone.right.sqrMagnitude > 1e-6f ? sbChk.chestBone.right.normalized : Vector3.right;
+                            Vector3 kBMid = (sbChk.breastLeft != null && sbChk.breastRight != null) ? 0.5f * (sbChk.breastLeft.position + sbChk.breastRight.position) : (sbChk.chestBone != null ? sbChk.chestBone.position : Vector3.zero);
+                            float rFwdCm = Vector3.Dot(cumCtrl.LastCleavageRootWorldPos - kBMid, kChFwd) * 100f;
+                            float rLatCm = Vector3.Dot(cumCtrl.LastCleavageRootWorldPos - kBMid, kChRight) * 100f;
+                            float bFwdCm = Vector3.Dot(cumCtrl.ActiveMilltinaLiquidCenterWorld - kBMid, kChFwd) * 100f;
+                            float bLatCm = Vector3.Dot(cumCtrl.ActiveMilltinaLiquidCenterWorld - kBMid, kChRight) * 100f;
+                            float relFwdCm = bFwdCm - rFwdCm;
                             if (m == 0)
                             {
                                 m0Front = fc; m0Back = bc; m0Plug = cumCtrl.ActivePlugBlobCount; m0Partner = cumCtrl.ActivePartnerBlobCount;
                                 m0Left = lc; m0Right = rc; m0MeanDistCm = meanDistCm; m0SurfErrMm = sErrMm; m0RootSpread = sawRootSpread;
                                 m0TopVis = topVis; m0Tot = totMill; m0DyCm = dyCm; m0UpY = upY;
+                                m0RootFwdCm = rFwdCm; m0RelFwdCm = relFwdCm; m0RootLatCm = rLatCm; m0BlobLatCm = bLatCm;
                                 m0MaxStepMs = maxStepMs; m0AvgStepMs = avgStepMs;
                             }
                             else
@@ -980,6 +990,7 @@ namespace VRGame.Editor.PipelineTools
                                 m1Front = fc; m1Back = bc; m1Plug = cumCtrl.ActivePlugBlobCount; m1Partner = cumCtrl.ActivePartnerBlobCount;
                                 m1Left = lc; m1Right = rc; m1MeanDistCm = meanDistCm; m1SurfErrMm = sErrMm; m1RootSpread = sawRootSpread;
                                 m1TopVis = topVis; m1Tot = totMill; m1DyCm = dyCm; m1UpY = upY;
+                                m1RootFwdCm = rFwdCm; m1RelFwdCm = relFwdCm; m1RootLatCm = rLatCm; m1BlobLatCm = bLatCm;
                                 m1MaxStepMs = maxStepMs; m1AvgStepMs = avgStepMs;
                             }
                         }
@@ -1004,7 +1015,7 @@ namespace VRGame.Editor.PipelineTools
                     }
                 }
             }
-            Debug.Log($"CUM_EFFECT_TEST: Test13_KneelM0M1CleavageRootSpread={(test13Pass ? "PASS" : "FAIL")} M0=(root:{m0RootSpread},front:{m0Front}[L:{m0Left},R:{m0Right}],topVis:{m0TopVis}/{m0Tot},dy:{m0DyCm:+0.0;-0.0}cm,upY:{m0UpY:F2},back:{m0Back},dist:{m0MeanDistCm:F1}cm,err:{m0SurfErrMm:F2}mm,plug:{m0Plug},partner:{m0Partner},stepMs:avg={m0AvgStepMs:F2}/max={m0MaxStepMs:F2}) M1=(root:{m1RootSpread},front:{m1Front}[L:{m1Left},R:{m1Right}],topVis:{m1TopVis}/{m1Tot},dy:{m1DyCm:+0.0;-0.0}cm,upY:{m1UpY:F2},back:{m1Back},dist:{m1MeanDistCm:F1}cm,err:{m1SurfErrMm:F2}mm,plug:{m1Plug},partner:{m1Partner},stepMs:avg={m1AvgStepMs:F2}/max={m1MaxStepMs:F2})");
+            Debug.Log($"CUM_EFFECT_TEST: Test13_KneelM0M1CleavageRootSpread={(test13Pass ? "PASS" : "FAIL")} M0=(root:{m0RootSpread},front:{m0Front}[L:{m0Left},R:{m0Right}],topVis:{m0TopVis}/{m0Tot},dy:{m0DyCm:+0.0;-0.0}cm,upY:{m0UpY:F2},rFwd:{m0RootFwdCm:+0.0;-0.0}cm,rLat:{m0RootLatCm:+0.0;-0.0}cm,bLat:{m0BlobLatCm:+0.0;-0.0}cm,relFwd:{m0RelFwdCm:+0.0;-0.0}cm,back:{m0Back},dist:{m0MeanDistCm:F1}cm,err:{m0SurfErrMm:F2}mm,plug:{m0Plug},partner:{m0Partner},stepMs:avg={m0AvgStepMs:F2}/max={m0MaxStepMs:F2}) M1=(root:{m1RootSpread},front:{m1Front}[L:{m1Left},R:{m1Right}],topVis:{m1TopVis}/{m1Tot},dy:{m1DyCm:+0.0;-0.0}cm,upY:{m1UpY:F2},rFwd:{m1RootFwdCm:+0.0;-0.0}cm,rLat:{m1RootLatCm:+0.0;-0.0}cm,bLat:{m1BlobLatCm:+0.0;-0.0}cm,relFwd:{m1RelFwdCm:+0.0;-0.0}cm,back:{m1Back},dist:{m1MeanDistCm:F1}cm,err:{m1SurfErrMm:F2}mm,plug:{m1Plug},partner:{m1Partner},stepMs:avg={m1AvgStepMs:F2}/max={m1MaxStepMs:F2})");
 
             // Test 14: GPU Breast-Shader Deformation Tracking (Puddles + Historical 3D Drip Rivulets track GPZ_RealDent with 0.00mm floating!)
             bool test14Pass = false;

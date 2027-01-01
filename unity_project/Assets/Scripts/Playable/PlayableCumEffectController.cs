@@ -2454,7 +2454,7 @@ namespace VRProject.Playable
                 ? (activePulse == 0 ? 0.0125f : (activePulse == 1 ? 0.0135f : 0.0155f))
                 : (activePulse == 0 ? 0.0080f : (activePulse == 1 ? 0.0088f : 0.0100f));
             if (_frameKneelCleavageRootMode)
-                intervalSec *= 1.45f;
+                intervalSec *= 1.30f;
 
             _jetEmitAccumSec += dt;
             int safety = 0;
@@ -2509,22 +2509,28 @@ namespace VRProject.Playable
                 Transform ch = _cachedSoftBody != null ? _cachedSoftBody.chestBone : null;
                 Vector3 chFwd = (ch != null && ch.forward.sqrMagnitude > 1e-6f) ? ch.forward.normalized : Vector3.forward;
                 Vector3 chRight = (ch != null && ch.right.sqrMagnitude > 1e-6f) ? ch.right.normalized : Vector3.right;
+                // Strictly horizontal left/right & front/back axes perpendicular to world gravity so chest roll in M1
+                // NEVER skews ballistic flight time or throws droplets asymmetrically onto one breast!
+                Vector3 flatRight = chRight - Vector3.up * Vector3.Dot(chRight, Vector3.up);
+                flatRight = flatRight.sqrMagnitude > 1e-4f ? flatRight.normalized : chRight;
+                Vector3 flatFwd = chFwd - Vector3.up * Vector3.Dot(chFwd, Vector3.up);
+                flatFwd = flatFwd.sqrMagnitude > 1e-4f ? flatFwd.normalized : chFwd;
 
-                // Tight bubbling surge at Pulse 0 -> progressive overflow onto both upper inner breast domes at Pulse 1 & 2
-                // Calibrated against LiquidGravityW (-6.8 m/s^2) for a ~2.5-4.0cm viscous well-up crown above the cleavage root!
-                float latAmp = pulseIndex == 0 ? 0.36f : (pulseIndex == 1 ? 0.58f : 0.68f);
-                float fwdBase = pulseIndex == 0 ? 0.22f : (pulseIndex == 1 ? 0.30f : 0.36f);
-                pulseSpeedScale = pulseIndex == 0 ? 0.92f : (pulseIndex == 1 ? 1.08f : 1.25f);
-                kneelRadBoost = 1.02f;
+                // Tight bubbling well-up that crowns ~2.0-2.8cm right over the cleavage root and pools symmetrically into
+                // the base of the upper cleavage V-groove ("胸の谷間の付け根側に溜まっていく") instead of spreading forward!
+                float latAmp = pulseIndex == 0 ? 0.30f : (pulseIndex == 1 ? 0.44f : 0.50f);
+                float fwdBase = pulseIndex == 0 ? -0.10f : (pulseIndex == 1 ? -0.06f : -0.02f);
+                pulseSpeedScale = pulseIndex == 0 ? 0.88f : (pulseIndex == 1 ? 1.00f : 1.14f);
+                kneelRadBoost = 1.04f;
                 preAdvanceSec = 0f;
 
-                float sweepPhase = _currentChainSeq * 1.08f + pulseIndex * 1.5708f;
-                float lat = Mathf.Sin(sweepPhase) * latAmp + (NextRand01() - 0.5f) * 0.04f;
-                float upMin = pulseIndex == 0 ? 0.86f : (pulseIndex == 1 ? 0.78f : 0.72f);
-                float upMax = pulseIndex == 0 ? 0.95f : (pulseIndex == 1 ? 0.90f : 0.86f);
+                float sweepPhase = _currentChainSeq * 1.18f + pulseIndex * 1.5708f;
+                float lat = Mathf.Sin(sweepPhase) * latAmp + (NextRand01() - 0.5f) * 0.03f;
+                float upMin = pulseIndex == 0 ? 0.90f : (pulseIndex == 1 ? 0.86f : 0.82f);
+                float upMax = pulseIndex == 0 ? 0.97f : (pulseIndex == 1 ? 0.94f : 0.91f);
                 float upBias = Mathf.Lerp(upMin, upMax, 0.5f + 0.5f * Mathf.Cos(sweepPhase * 0.75f));
-                float fwdBias = fwdBase + 0.05f * Mathf.Cos(sweepPhase * 0.95f);
-                emitDirW = (chRight * lat + Vector3.up * upBias + chFwd * fwdBias).normalized;
+                float fwdBias = fwdBase + 0.04f * Mathf.Cos(sweepPhase * 0.95f);
+                emitDirW = (flatRight * lat + Vector3.up * upBias + flatFwd * fwdBias).normalized;
             }
             else
             {
@@ -3152,13 +3158,13 @@ namespace VRProject.Playable
             Vector3 vTan = nd.velW - hit.nrmW * Vector3.Dot(nd.velW, hit.nrmW);
             Vector3 initTanVel = Vector3.ClampMagnitude(vTan * 0.055f, 0.032f);
 
-            // Strictly gated Kneel M0/M1: add gentle outward radial surface-spreading momentum away from cleavage root!
+            // Strictly gated Kneel M0/M1: dampen impact splash & gently settle inward toward the cleavage root base ("付け根側に溜まる")!
             if (_frameKneelCleavageRootMode && hit.surface == SurfaceKind.MilltinaBody)
             {
-                Vector3 outFromRoot = hit.posW - _frameCleavageRootPosW;
-                outFromRoot -= hit.nrmW * Vector3.Dot(outFromRoot, hit.nrmW);
-                if (outFromRoot.sqrMagnitude > 1e-6f)
-                    initTanVel = Vector3.ClampMagnitude(initTanVel + outFromRoot.normalized * 0.018f, 0.038f);
+                Vector3 toRoot = _frameCleavageRootPosW - hit.posW;
+                toRoot -= hit.nrmW * Vector3.Dot(toRoot, hit.nrmW);
+                Vector3 inwardPull = toRoot.sqrMagnitude > 1e-6f ? toRoot.normalized * 0.006f : Vector3.zero;
+                initTanVel = Vector3.ClampMagnitude(initTanVel * 0.28f + inwardPull, 0.014f);
             }
 
             bool isPlug = hit.surface == SurfaceKind.LivePlug;
@@ -3167,7 +3173,7 @@ namespace VRProject.Playable
 
             // 1. Coalescence check: if hitting right on top of an existing Pool lobe on the same surface,
             //    swell & thicken that puddle smoothly so impacts fuse into ONE cohesive glossy pool!
-            float mergeRadius = isPlug ? 0.0042f : (isKneelRoot ? 0.0085f : 0.0070f);
+            float mergeRadius = isPlug ? 0.0042f : (isKneelRoot ? 0.0048f : 0.0070f);
             int mergeIdx = -1;
             float nearestSq = mergeRadius * mergeRadius;
             for (int i = 0; i < MaxBlobs; i++)
@@ -3186,14 +3192,14 @@ namespace VRProject.Playable
             if (mergeIdx >= 0)
             {
                 ref ViscousBlob existing = ref _blobs[mergeIdx];
-                float maxW = (isPlug ? 0.016f : 0.0205f) * liquidScaleMultiplier;
-                float maxL = (isPlug ? 0.019f : 0.0245f) * liquidScaleMultiplier;
-                float maxH = (isPlug ? 0.0024f : 0.0029f) * liquidScaleMultiplier;
-                existing.baseWidth = Mathf.Min(maxW, existing.baseWidth + 0.0015f * scaleMul);
-                existing.baseLength = Mathf.Min(maxL, existing.baseLength + 0.0018f * scaleMul);
-                existing.baseHeight = Mathf.Min(maxH, existing.baseHeight + 0.00024f * scaleMul);
+                float maxW = (isPlug ? 0.016f : (isKneelRoot ? 0.0215f : 0.0205f)) * liquidScaleMultiplier;
+                float maxL = (isPlug ? 0.019f : (isKneelRoot ? 0.0240f : 0.0245f)) * liquidScaleMultiplier;
+                float maxH = (isPlug ? 0.0024f : (isKneelRoot ? 0.0036f : 0.0029f)) * liquidScaleMultiplier;
+                existing.baseWidth = Mathf.Min(maxW, existing.baseWidth + (isKneelRoot ? 0.0014f : 0.0015f) * scaleMul);
+                existing.baseLength = Mathf.Min(maxL, existing.baseLength + (isKneelRoot ? 0.0015f : 0.0018f) * scaleMul);
+                existing.baseHeight = Mathf.Min(maxH, existing.baseHeight + (isKneelRoot ? 0.00034f : 0.00024f) * scaleMul);
                 existing.opacityMul = Mathf.Min(1.0f, existing.opacityMul + 0.06f);
-                existing.tangentVelW += initTanVel * 0.25f;
+                existing.tangentVelW += initTanVel * (isKneelRoot ? 0.12f : 0.25f);
                 coalescedIntoExisting = true;
             }
 
@@ -3206,7 +3212,9 @@ namespace VRProject.Playable
                 float w = Mathf.Lerp(0.0034f, 0.0050f, NextRand01()) * scaleMul;
                 float h = Mathf.Lerp(0.0012f, 0.0019f, NextRand01()) * scaleMul;
                 Vector3 downTan = Vector3.down - hit.nrmW * Vector3.Dot(Vector3.down, hit.nrmW);
-                Vector3 startVel = initTanVel * 0.45f + (downTan.sqrMagnitude > 1e-4f ? downTan.normalized * 0.010f : Vector3.zero);
+                Vector3 startVel = isKneelRoot
+                    ? (initTanVel * 0.35f + (downTan.sqrMagnitude > 1e-4f ? downTan.normalized * 0.004f : Vector3.zero))
+                    : (initTanVel * 0.45f + (downTan.sqrMagnitude > 1e-4f ? downTan.normalized * 0.010f : Vector3.zero));
 
                 int bIdx = AllocateBlob(new ViscousBlob
                 {
@@ -3228,11 +3236,11 @@ namespace VRProject.Playable
                     baseHeight = h,
                     skinOffset = isPlug ? 0.00080f : 0.00090f,
                     yawOffsetDeg = 0f,
-                    viscosityDrag = isPlug ? Mathf.Lerp(4.2f, 6.2f, NextRand01()) : Mathf.Lerp(3.8f, 5.8f, NextRand01()),
-                    gravityScale = (isPlug ? Mathf.Lerp(0.11f, 0.19f, NextRand01()) : Mathf.Lerp(0.13f, 0.22f, NextRand01())) * dripSpeedMultiplier,
+                    viscosityDrag = isKneelRoot ? Mathf.Lerp(7.5f, 10.5f, NextRand01()) : (isPlug ? Mathf.Lerp(4.2f, 6.2f, NextRand01()) : Mathf.Lerp(3.8f, 5.8f, NextRand01())),
+                    gravityScale = (isKneelRoot ? Mathf.Lerp(0.055f, 0.095f, NextRand01()) : (isPlug ? Mathf.Lerp(0.11f, 0.19f, NextRand01()) : Mathf.Lerp(0.13f, 0.22f, NextRand01()))) * dripSpeedMultiplier,
                     meanderPhase = NextRand01() * 6.2831f,
                     meanderFreq = Mathf.Lerp(1.2f, 2.2f, NextRand01()),
-                    dripBudgetSec = Mathf.Lerp(3.2f, 5.6f, NextRand01()),
+                    dripBudgetSec = isKneelRoot ? Mathf.Lerp(1.6f, 2.5f, NextRand01()) : Mathf.Lerp(3.2f, 5.6f, NextRand01()),
                     travelMeters = 0f,
                     opacityMul = Mathf.Lerp(0.94f, 1.0f, NextRand01()),
                     rivuletIdx = -1,
@@ -3248,7 +3256,7 @@ namespace VRProject.Playable
             {
                 float w = Mathf.Lerp(0.0074f, 0.0124f, NextRand01()) * scaleMul;
                 float l = w * Mathf.Lerp(1.05f, 1.42f, NextRand01());
-                float h = Mathf.Lerp(0.0013f, 0.0021f, NextRand01()) * scaleMul;
+                float h = (isKneelRoot ? Mathf.Lerp(0.0016f, 0.0025f, NextRand01()) : Mathf.Lerp(0.0013f, 0.0021f, NextRand01())) * scaleMul;
 
                 AllocateBlob(new ViscousBlob
                 {
@@ -3262,7 +3270,7 @@ namespace VRProject.Playable
                     b2 = hit.b2,
                     plugPhi = hit.plugPhi,
                     plugTAlong = hit.plugTAlong,
-                    tangentVelW = initTanVel * 0.30f,
+                    tangentVelW = initTanVel * (isKneelRoot ? 0.16f : 0.30f),
                     age = 0f,
                     bloomDur = Mathf.Lerp(0.16f, 0.28f, NextRand01()),
                     baseWidth = w,
@@ -3270,11 +3278,11 @@ namespace VRProject.Playable
                     baseHeight = h,
                     skinOffset = (isPlug ? 0.00065f : 0.00072f) + NextRand01() * 0.00025f,
                     yawOffsetDeg = NextRand01() * 360f,
-                    viscosityDrag = Mathf.Lerp(13.0f, 18.0f, NextRand01()),
-                    gravityScale = Mathf.Lerp(0.016f, 0.036f, NextRand01()),
+                    viscosityDrag = isKneelRoot ? Mathf.Lerp(18.0f, 24.0f, NextRand01()) : Mathf.Lerp(13.0f, 18.0f, NextRand01()),
+                    gravityScale = isKneelRoot ? Mathf.Lerp(0.005f, 0.012f, NextRand01()) : Mathf.Lerp(0.016f, 0.036f, NextRand01()),
                     meanderPhase = NextRand01() * 6.2831f,
                     meanderFreq = 1.0f,
-                    dripBudgetSec = Mathf.Lerp(1.2f, 2.2f, NextRand01()),
+                    dripBudgetSec = isKneelRoot ? Mathf.Lerp(0.7f, 1.3f, NextRand01()) : Mathf.Lerp(1.2f, 2.2f, NextRand01()),
                     travelMeters = 0f,
                     opacityMul = Mathf.Lerp(0.92f, 1.0f, NextRand01()),
                     rivuletIdx = -1,
@@ -3283,16 +3291,16 @@ namespace VRProject.Playable
                 });
             }
 
-            // 4. Overlapping organic bridge lobe walked 4.0-7.2mm strictly along the actual curved skin!
-            //    Always bridges fresh splashes on standard scenes; halved density in Kneel M0/M1 well-up mode for refined volume.
+            // 4. Overlapping organic bridge lobe walked strictly along the actual curved skin!
+            //    Always bridges fresh splashes on standard scenes; tighter inward root pooling in Kneel M0/M1 mode.
             bool spawnBridge = isKneelRoot
-                ? (!coalescedIntoExisting && NextRand01() < 0.55f)
+                ? (!coalescedIntoExisting && NextRand01() < 0.60f)
                 : (!coalescedIntoExisting || NextRand01() < 0.32f);
             if (spawnBridge)
             {
                 SpawnOffsetSurfaceLobe(
                     in hit,
-                    offsetDistMeters: Mathf.Lerp(0.0040f, 0.0072f, NextRand01()) * scaleMul,
+                    offsetDistMeters: (isKneelRoot ? Mathf.Lerp(0.0028f, 0.0050f, NextRand01()) : Mathf.Lerp(0.0040f, 0.0072f, NextRand01())) * scaleMul,
                     isMicro: false,
                     scaleMul: scaleMul);
             }
@@ -3303,7 +3311,7 @@ namespace VRProject.Playable
             {
                 SpawnOffsetSurfaceLobe(
                     in hit,
-                    offsetDistMeters: Mathf.Lerp(0.0070f, 0.0115f, NextRand01()) * scaleMul,
+                    offsetDistMeters: (isKneelRoot ? Mathf.Lerp(0.0045f, 0.0075f, NextRand01()) : Mathf.Lerp(0.0070f, 0.0115f, NextRand01())) * scaleMul,
                     isMicro: true,
                     scaleMul: scaleMul);
             }
@@ -3317,12 +3325,13 @@ namespace VRProject.Playable
             float ang = NextRand01() * Mathf.PI * 2f;
             Vector3 dirTan = (tA * Mathf.Cos(ang) + tB * Mathf.Sin(ang));
 
-            if (_frameKneelCleavageRootMode && hit.surface == SurfaceKind.MilltinaBody)
+            bool isKneelRootBody = _frameKneelCleavageRootMode && hit.surface == SurfaceKind.MilltinaBody;
+            if (isKneelRootBody)
             {
-                Vector3 outFromRoot = hit.posW - _frameCleavageRootPosW;
-                outFromRoot -= hit.nrmW * Vector3.Dot(outFromRoot, hit.nrmW);
-                if (outFromRoot.sqrMagnitude > 1e-6f)
-                    dirTan = (dirTan * 0.55f + outFromRoot.normalized * 0.65f).normalized;
+                Vector3 toRoot = _frameCleavageRootPosW - hit.posW;
+                toRoot -= hit.nrmW * Vector3.Dot(toRoot, hit.nrmW);
+                if (toRoot.sqrMagnitude > 1e-6f)
+                    dirTan = (dirTan * 0.55f + toRoot.normalized * 0.55f).normalized;
             }
             Vector3 deltaW = dirTan * offsetDistMeters;
 
@@ -3347,7 +3356,7 @@ namespace VRProject.Playable
             }
 
             float w = (isMicro ? Mathf.Lerp(0.0026f, 0.0044f, NextRand01()) : Mathf.Lerp(0.0058f, 0.0100f, NextRand01())) * scaleMul;
-            float h = w * (isMicro ? 0.34f : Mathf.Lerp(0.18f, 0.25f, NextRand01()));
+            float h = w * (isMicro ? 0.34f : (isKneelRootBody ? Mathf.Lerp(0.22f, 0.29f, NextRand01()) : Mathf.Lerp(0.18f, 0.25f, NextRand01())));
 
             AllocateBlob(new ViscousBlob
             {
@@ -3361,7 +3370,7 @@ namespace VRProject.Playable
                 b2 = b2,
                 plugPhi = plugPhi,
                 plugTAlong = plugT,
-                tangentVelW = deltaW.normalized * (isMicro ? 0.004f : 0.008f),
+                tangentVelW = deltaW.normalized * (isKneelRootBody ? (isMicro ? 0.002f : 0.003f) : (isMicro ? 0.004f : 0.008f)),
                 age = 0f,
                 bloomDur = Mathf.Lerp(0.14f, 0.26f, NextRand01()),
                 baseWidth = w,
@@ -3369,11 +3378,11 @@ namespace VRProject.Playable
                 baseHeight = h,
                 skinOffset = (hit.surface == SurfaceKind.LivePlug ? 0.00060f : 0.00068f) + NextRand01() * 0.00022f,
                 yawOffsetDeg = NextRand01() * 360f,
-                viscosityDrag = isMicro ? 22f : 15f,
-                gravityScale = isMicro ? 0.010f : 0.022f,
+                viscosityDrag = isKneelRootBody ? (isMicro ? 24f : 20f) : (isMicro ? 22f : 15f),
+                gravityScale = isKneelRootBody ? (isMicro ? 0.005f : 0.009f) : (isMicro ? 0.010f : 0.022f),
                 meanderPhase = NextRand01() * 6.2831f,
                 meanderFreq = 1.0f,
-                dripBudgetSec = isMicro ? 0.6f : 1.5f,
+                dripBudgetSec = isKneelRootBody ? (isMicro ? 0.5f : 1.0f) : (isMicro ? 0.6f : 1.5f),
                 travelMeters = 0f,
                 opacityMul = Mathf.Lerp(0.88f, 0.99f, NextRand01()),
                 rivuletIdx = -1,
@@ -3410,42 +3419,44 @@ namespace VRProject.Playable
             Transform ch = _cachedSoftBody != null ? _cachedSoftBody.chestBone : null;
             Vector3 chRight = (ch != null && ch.right.sqrMagnitude > 1e-6f) ? ch.right.normalized : Vector3.right;
             Vector3 chFwd = (ch != null && ch.forward.sqrMagnitude > 1e-6f) ? ch.forward.normalized : Vector3.forward;
+            Vector3 midUp = Vector3.up - chRight * Vector3.Dot(Vector3.up, chRight);
+            midUp = midUp.sqrMagnitude > 1e-4f ? midUp.normalized : Vector3.up;
             float scaleMul = liquidScaleMultiplier * 0.88f;
 
             int step = _kneelWellUpStepIdx++;
             switch (step)
             {
                 case 0:
-                    SpawnKneelWellUpPoolBlob(in rootHit, Vector3.zero, chFwd, 0.0124f * scaleMul, 0.0025f * scaleMul, 0.34f, 0.006f);
+                    SpawnKneelWellUpPoolBlob(in rootHit, Vector3.zero, chFwd, 0.0132f * scaleMul, 0.0029f * scaleMul, 0.34f, 0.002f);
                     break;
                 case 1:
-                    SpawnKneelWellUpPoolBlob(in rootHit, -chRight * 0.009f + chFwd * 0.007f + Vector3.up * 0.005f, chFwd, 0.0106f * scaleMul, 0.0021f * scaleMul, 0.36f, 0.014f);
+                    SpawnKneelWellUpPoolBlob(in rootHit, -chFwd * 0.005f + midUp * 0.003f, chFwd, 0.0124f * scaleMul, 0.0027f * scaleMul, 0.36f, 0.002f);
                     break;
                 case 2:
-                    SpawnKneelWellUpPoolBlob(in rootHit, chRight * 0.009f + chFwd * 0.007f + Vector3.up * 0.005f, chFwd, 0.0106f * scaleMul, 0.0021f * scaleMul, 0.36f, 0.014f);
+                    SpawnKneelWellUpPoolBlob(in rootHit, -chRight * 0.008f - chFwd * 0.002f + midUp * 0.003f, chFwd, 0.0114f * scaleMul, 0.0025f * scaleMul, 0.36f, 0.004f);
                     break;
                 case 3:
-                    SpawnKneelWellUpPoolBlob(in rootHit, chFwd * 0.010f + Vector3.up * 0.005f, chFwd, 0.0114f * scaleMul, 0.0022f * scaleMul, 0.34f, 0.012f);
+                    SpawnKneelWellUpPoolBlob(in rootHit, chRight * 0.008f - chFwd * 0.002f + midUp * 0.003f, chFwd, 0.0114f * scaleMul, 0.0025f * scaleMul, 0.36f, 0.004f);
                     break;
                 case 4:
-                    SpawnKneelWellUpPoolBlob(in rootHit, -chRight * 0.016f + chFwd * 0.012f + Vector3.up * 0.007f, chFwd, 0.0102f * scaleMul, 0.0020f * scaleMul, 0.36f, 0.016f);
+                    SpawnKneelWellUpPoolBlob(in rootHit, -chRight * 0.013f - chFwd * 0.005f + midUp * 0.005f, chFwd, 0.0108f * scaleMul, 0.0024f * scaleMul, 0.38f, 0.005f);
                     break;
                 case 5:
-                    SpawnKneelWellUpPoolBlob(in rootHit, chRight * 0.016f + chFwd * 0.012f + Vector3.up * 0.007f, chFwd, 0.0102f * scaleMul, 0.0020f * scaleMul, 0.36f, 0.016f);
+                    SpawnKneelWellUpPoolBlob(in rootHit, chRight * 0.013f - chFwd * 0.005f + midUp * 0.005f, chFwd, 0.0108f * scaleMul, 0.0024f * scaleMul, 0.38f, 0.005f);
                     break;
                 case 6:
-                    SpawnKneelWellUpPoolBlob(in rootHit, -chRight * 0.023f + chFwd * 0.016f + Vector3.up * 0.007f, chFwd, 0.0098f * scaleMul, 0.0019f * scaleMul, 0.36f, 0.016f);
+                    SpawnKneelWellUpPoolBlob(in rootHit, -chRight * 0.014f + chFwd * 0.003f + midUp * 0.004f, chFwd, 0.0104f * scaleMul, 0.0023f * scaleMul, 0.38f, 0.005f);
                     SpawnKneelWellUpDrip(in rootHit, chRight, chFwd, side: -1, scaleMul: scaleMul);
                     break;
                 case 7:
-                    SpawnKneelWellUpPoolBlob(in rootHit, chRight * 0.023f + chFwd * 0.016f + Vector3.up * 0.007f, chFwd, 0.0098f * scaleMul, 0.0019f * scaleMul, 0.36f, 0.016f);
+                    SpawnKneelWellUpPoolBlob(in rootHit, chRight * 0.014f + chFwd * 0.003f + midUp * 0.004f, chFwd, 0.0104f * scaleMul, 0.0023f * scaleMul, 0.38f, 0.005f);
                     SpawnKneelWellUpDrip(in rootHit, chRight, chFwd, side: 1, scaleMul: scaleMul);
                     break;
                 case 8:
-                    SpawnKneelWellUpPoolBlob(in rootHit, -chRight * 0.030f + chFwd * 0.019f + Vector3.up * 0.006f, chFwd, 0.0092f * scaleMul, 0.0018f * scaleMul, 0.38f, 0.014f);
+                    SpawnKneelWellUpPoolBlob(in rootHit, -chRight * 0.022f - chFwd * 0.003f + midUp * 0.005f, chFwd, 0.0098f * scaleMul, 0.0022f * scaleMul, 0.40f, 0.004f);
                     break;
                 default:
-                    SpawnKneelWellUpPoolBlob(in rootHit, chRight * 0.030f + chFwd * 0.019f + Vector3.up * 0.006f, chFwd, 0.0092f * scaleMul, 0.0018f * scaleMul, 0.38f, 0.014f);
+                    SpawnKneelWellUpPoolBlob(in rootHit, chRight * 0.022f - chFwd * 0.003f + midUp * 0.005f, chFwd, 0.0098f * scaleMul, 0.0022f * scaleMul, 0.40f, 0.004f);
                     break;
             }
         }
@@ -3454,8 +3465,8 @@ namespace VRProject.Playable
         {
             int triIdx = rootHit.triIdx;
             float b0 = rootHit.b0, b1 = rootHit.b1, b2 = rootHit.b2;
-            Vector3 stepOut = chRight * (side * 0.009f) + chFwd * 0.007f + Vector3.up * 0.004f;
-            Vector3 dVel = (chRight * (side * 0.016f) + chFwd * 0.012f + Vector3.down * 0.006f);
+            Vector3 stepOut = chRight * (side * 0.006f) - chFwd * 0.002f + Vector3.up * 0.003f;
+            Vector3 dVel = (chRight * (side * 0.008f) - chFwd * 0.002f + Vector3.down * 0.004f);
             _bodyCollider.WalkSurface(ref triIdx, ref b0, ref b1, ref b2, ref dVel, stepOut, maxHops: 5);
             if (!_bodyCollider.EvaluateTriangle(triIdx, b0, b1, b2, out Vector3 pW, out Vector3 nW))
                 return;
@@ -3473,17 +3484,17 @@ namespace VRProject.Playable
                 b2 = b2,
                 tangentVelW = dVel,
                 age = 0f,
-                bloomDur = 0.22f,
+                bloomDur = 0.24f,
                 baseWidth = dw,
-                baseLength = dw * 1.62f,
-                baseHeight = 0.0017f * scaleMul,
+                baseLength = dw * 1.55f,
+                baseHeight = 0.0019f * scaleMul,
                 skinOffset = 0.00088f,
                 yawOffsetDeg = 0f,
-                viscosityDrag = 4.6f,
-                gravityScale = 0.14f * dripSpeedMultiplier,
+                viscosityDrag = 7.8f,
+                gravityScale = 0.065f * dripSpeedMultiplier,
                 meanderPhase = NextRand01() * 6.2831f,
-                meanderFreq = 1.6f,
-                dripBudgetSec = 4.2f,
+                meanderFreq = 1.4f,
+                dripBudgetSec = 2.2f,
                 travelMeters = 0f,
                 opacityMul = 0.98f,
                 rivuletIdx = -1,
@@ -3505,7 +3516,7 @@ namespace VRProject.Playable
         {
             int triIdx = rootHit.triIdx;
             float b0 = rootHit.b0, b1 = rootHit.b1, b2 = rootHit.b2;
-            Vector3 vel = walkDeltaW.sqrMagnitude > 1e-6f ? walkDeltaW.normalized * outwardSpeed : (chFwd * (outwardSpeed * 0.6f) + Vector3.up * (outwardSpeed * 0.4f));
+            Vector3 vel = walkDeltaW.sqrMagnitude > 1e-6f ? walkDeltaW.normalized * outwardSpeed : Vector3.zero;
             if (walkDeltaW.sqrMagnitude > 1e-6f)
                 _bodyCollider.WalkSurface(ref triIdx, ref b0, ref b1, ref b2, ref vel, walkDeltaW, maxHops: 6);
 
@@ -3540,17 +3551,17 @@ namespace VRProject.Playable
                 age = 0f,
                 bloomDur = bloomDurSec * Mathf.Lerp(0.88f, 1.15f, NextRand01()),
                 baseWidth = width,
-                baseLength = width * Mathf.Lerp(1.08f, 1.32f, NextRand01()),
+                baseLength = width * Mathf.Lerp(1.06f, 1.26f, NextRand01()),
                 baseHeight = height,
                 skinOffset = 0.00078f + NextRand01() * 0.00018f,
                 yawOffsetDeg = NextRand01() * 360f,
-                viscosityDrag = 9.8f,
-                gravityScale = 0.020f,
+                viscosityDrag = 17.5f,
+                gravityScale = 0.007f,
                 meanderPhase = NextRand01() * 6.2831f,
                 meanderFreq = 1.0f,
-                dripBudgetSec = 2.2f,
+                dripBudgetSec = 1.2f,
                 travelMeters = 0f,
-                opacityMul = 0.98f,
+                opacityMul = 0.99f,
                 rivuletIdx = -1,
                 lastWorldPos = pW,
                 lastWorldNormal = nW,
@@ -3587,6 +3598,11 @@ namespace VRProject.Playable
                 Transform ch = _cachedSoftBody.chestBone;
                 Vector3 chFwd = ch.forward.sqrMagnitude > 1e-6f ? ch.forward.normalized : Vector3.forward;
                 Vector3 chUp = ch.up.sqrMagnitude > 1e-6f ? ch.up.normalized : Vector3.up;
+                Vector3 chRight = ch.right.sqrMagnitude > 1e-6f ? ch.right.normalized : Vector3.right;
+                // Midline-locked vertical axis (strictly orthogonal to chRight) so chest roll in M1 NEVER pulls the
+                // cleavage-root probe off the centerline onto one breast!
+                Vector3 midUp = Vector3.up - chRight * Vector3.Dot(Vector3.up, chRight);
+                midUp = midUp.sqrMagnitude > 1e-4f ? midUp.normalized : chUp;
                 int activeMotionIdx = _cachedKneelCtrl != null ? _cachedKneelCtrl.ActiveMotionIndex : -1;
 
                 SurfaceHit bestRootHit = default;
@@ -3608,33 +3624,39 @@ namespace VRProject.Playable
                 }
                 else
                 {
-                    Vector3 bMid = (_cachedSoftBody.breastLeft != null && _cachedSoftBody.breastRight != null)
+                    Vector3 bMidRaw = (_cachedSoftBody.breastLeft != null && _cachedSoftBody.breastRight != null)
                         ? 0.5f * (_cachedSoftBody.breastLeft.position + _cachedSoftBody.breastRight.position)
                         : (ch.position + chFwd * 0.08f);
+                    // Project strictly onto the rigid chest sagittal midline so asymmetric breast motion in M1
+                    // never shifts the cleavage-root anchor laterally onto one moving breast!
+                    Vector3 bMid = bMidRaw - chRight * Vector3.Dot(bMidRaw - ch.position, chRight);
 
-                    // Standing VR partner overhead gaze direction looking steeply DOWN into the upper cleavage root (5 short 22cm rays, ONCE per wave!)
-                    Vector3 downRayDir = (-Vector3.up * 0.90f - chFwd * 0.44f).normalized;
+                    // Steep overhead midline rays reaching cleanly down into the inner upper cleavage root pocket
+                    // (strictly capped at dy <= 7.6cm so it stays inside the cleavage root, never climbing to collarbone!)
+                    Vector3 downRayDir = (-midUp * 0.92f - chFwd * 0.39f).normalized;
                     Vector3 viewBackDir = -downRayDir;
                     float bestScore = float.MinValue;
                     for (int probe = 0; probe < 5; probe++)
                     {
-                        float fOff = 0.060f + probe * 0.018f; // +6.0cm .. +13.2cm along the top-visible upper cleavage groove
-                        Vector3 aimPoint = bMid + chFwd * fOff + Vector3.up * 0.044f;
+                        float fOff = 0.046f + probe * 0.011f; // +4.6cm .. +9.0cm aimed directly at the inner upper cleavage root base
+                        Vector3 aimPoint = bMid + chFwd * fOff + midUp * 0.044f;
                         Vector3 rayStart = aimPoint - downRayDir * 0.14f;
                         Vector3 rayEnd = aimPoint + downRayDir * 0.08f;
                         SurfaceHit cand = default;
                         if (_bodyCollider.RaycastSegment(rayStart, rayEnd, 0.22f, SurfaceKind.MilltinaBody, ref cand))
                         {
                             float dy = cand.posW.y - bMid.y;
+                            float hitFwd = Vector3.Dot(cand.posW - bMid, chFwd);
                             float upDot = cand.nrmW.y;
                             float viewDot = Vector3.Dot(cand.nrmW, viewBackDir);
                             float fwdDot = Vector3.Dot(cand.nrmW, chFwd);
-                            if (dy >= 0.024f && dy <= 0.080f && upDot >= 0.30f && viewDot >= 0.28f && fwdDot >= -0.05f)
+                            if (dy >= 0.024f && dy <= 0.076f && upDot >= 0.26f && viewDot >= 0.26f && fwdDot >= -0.10f)
                             {
-                                float heightScore = 1.0f - Mathf.Abs(dy - 0.048f) / 0.042f;
-                                float rootBaseScore = 1.0f - Mathf.Abs(fOff - 0.086f) / 0.068f;
-                                float visScore = Mathf.Clamp01(upDot) * 1.60f + Mathf.Clamp01(viewDot) * 0.40f;
-                                float score = heightScore * 0.90f + rootBaseScore * 0.70f + visScore;
+                                float heightScore = 1.0f - Mathf.Abs(dy - 0.056f) / 0.036f;
+                                float rootBaseScore = 1.0f - Mathf.Abs(hitFwd - 0.074f) / 0.036f;
+                                float symScore = 1.0f - Mathf.Abs(Vector3.Dot(cand.nrmW, chRight));
+                                float visScore = Mathf.Clamp01(upDot) * 1.15f + Mathf.Clamp01(viewDot) * 0.35f;
+                                float score = heightScore * 0.90f + rootBaseScore * 1.75f + symScore * 1.15f + visScore;
                                 if (score > bestScore)
                                 {
                                     bestScore = score;
@@ -3683,10 +3705,10 @@ namespace VRProject.Playable
                     LastNozzleUsedBuriedGuard = true;
                     LastNozzleUsedCleavageRootSpread = true;
 
-                    // Emit symmetrically right at the cleavage root base (+10mm up, +8mm forward — zero lateral normal bias!)
-                    nozzlePosW = bestRootHit.posW + Vector3.up * 0.010f + chFwd * 0.008f;
-                    nozzleAxisW = (Vector3.up * 0.90f + chFwd * 0.44f).normalized;
-                    nozzleSpeedMul = 0.92f;
+                    // Emit symmetrically right at the cleavage root base (+9mm midline-up, -2mm rear — zero forward spill or lateral bias!)
+                    nozzlePosW = bestRootHit.posW + midUp * 0.009f - chFwd * 0.002f;
+                    nozzleAxisW = (midUp * 0.98f - chFwd * 0.16f).normalized;
+                    nozzleSpeedMul = 0.74f;
                     return;
                 }
             }
