@@ -19,6 +19,7 @@ MonoBehaviour:
   particleLiquidMaterial: {fileID: 2100000, guid: 8dc5df8615357724dac09ff804867969, type: 2}
   particleTrailMaterial: {fileID: 2100000, guid: fcb6a89387ac6d44f96a186020e17f18, type: 2}
   viscousDropletMesh: {fileID: 4300000, guid: b9d5d7f554b63b54e978d52d79d6facc, type: 2}
+  viscousJetSlugMesh: {fileID: 4300000, guid: df3ff5c288ac5bc4f9c741dc2cc6da7f, type: 2}
   viscousStrandMesh: {fileID: 4300000, guid: d83f9b37287a004488e2248cf57290ac, type: 2}
   variantCleavagePatches:
   - bodyShape: 0

@@ -148,6 +148,7 @@ namespace VRProject.Playable
         public Material particleLiquidMaterial;
         public Material particleTrailMaterial;
         public Mesh viscousDropletMesh;
+        public Mesh viscousJetSlugMesh;
         public Mesh viscousStrandMesh;
 
         [Header("Per-Body-Variant Strict Left/Right Breast Cleavage Patches (4-Bone Skinned)")]
@@ -211,7 +212,7 @@ namespace VRProject.Playable
             get
             {
                 if (particleLiquidMaterial == null || particleTrailMaterial == null ||
-                    viscousDropletMesh == null || viscousStrandMesh == null ||
+                    viscousDropletMesh == null || viscousJetSlugMesh == null || viscousStrandMesh == null ||
                     !HasPlugSurfacePatch ||
                     variantCleavagePatches == null || variantCleavagePatches.Length < 3)
                     return false;
@@ -225,8 +226,6 @@ namespace VRProject.Playable
         }
 
         public bool IsComplete =>
-            milkMaterial != null &&
-            jetMesh != null &&
             HasViscousParticleAssets &&
             execPhase != null && execPhase.durationSec > 0.1f &&
             stayPhase != null && stayPhase.durationSec > 0.1f &&

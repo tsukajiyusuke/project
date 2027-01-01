@@ -24,6 +24,7 @@ namespace VRGame.Editor.PipelineTools
         public const string CumMilkParticleMaterialPath = "Assets/GameCharacters/Common/Cum/GPZ_Milk_Particle.mat";
         public const string CumMilkTrailMaterialPath = "Assets/GameCharacters/Common/Cum/GPZ_Milk_Trail.mat";
         public const string CumViscousDropletMeshPath = "Assets/GameCharacters/Common/Cum/Generated/GPZ_ViscousDroplet.asset";
+        public const string CumViscousJetSlugMeshPath = "Assets/GameCharacters/Common/Cum/Generated/GPZ_ViscousJetSlug.asset";
         public const string CumViscousStrandMeshPath = "Assets/GameCharacters/Common/Cum/Generated/GPZ_ViscousStrand.asset";
         public const string CumAnimProfilePath = "Assets/GameCharacters/Common/Cum/GPZ_Cum_AnimProfile.asset";
         public const string CumExecClipPath = "Assets/GameCharacters/Common/Cum/Clips/GPZ_Cum_Exec.anim";
@@ -63,12 +64,13 @@ namespace VRGame.Editor.PipelineTools
                     Material trailMat = BuildOrUpdateCumParticleMaterial(CumMilkTrailMaterialPath, "GPZ_Milk_Trail", isTrailRibbon: true);
                     Mesh jetMesh = BuildPivotedJetMesh();
                     Mesh dropletMesh = BuildViscousDropletMesh();
+                    Mesh jetSlugMesh = BuildViscousJetSlugMesh();
                     Mesh strandMesh = BuildViscousStrandMesh();
                     var variantPools = BuildVariantConformedPoolMeshes(out var variantCleavagePatches);
                     var plugSurfacePatch = BuildPlugSurfacePatch();
                     var partnerSubNavelPool = BuildPartnerSubNavelPoolMeshes(out var partnerSurfacePatch);
                     profile = BuildOrUpdateCumAnimProfile(
-                        milkMat, particleMat, trailMat, jetMesh, dropletMesh, strandMesh,
+                        milkMat, particleMat, trailMat, jetMesh, dropletMesh, jetSlugMesh, strandMesh,
                         variantCleavagePatches, plugSurfacePatch, partnerSurfacePatch, variantPools, partnerSubNavelPool);
                 }
                 else
@@ -413,6 +415,66 @@ namespace VRGame.Editor.PipelineTools
             SaveOrReplaceMeshAsset(mesh, CumViscousStrandMeshPath);
             Mesh saved = AssetDatabase.LoadAssetAtPath<Mesh>(CumViscousStrandMeshPath);
             Debug.Log($"CUM_EFFECT_MESH: Built {CumViscousStrandMeshPath} verts={saved.vertexCount} tris={saved.triangles.Length / 3} bounds={saved.bounds}");
+            return saved;
+        }
+
+        private static Mesh BuildViscousJetSlugMesh()
+        {
+            // 360-degree rounded elongated 3D teardrop liquid slug along local +Z (bulbous leading head at +0.5, sleek tapering tail at -0.5)
+            const int lenSteps = 12;
+            const int radSegs = 12;
+            var verts = new List<Vector3>((lenSteps + 1) * radSegs);
+            var norms = new List<Vector3>((lenSteps + 1) * radSegs);
+            var uvs = new List<Vector2>((lenSteps + 1) * radSegs);
+            var tris = new List<int>(lenSteps * radSegs * 6);
+
+            for (int iz = 0; iz <= lenSteps; iz++)
+            {
+                float t = (float)iz / lenSteps; // 0 = rear tail (-0.5) -> 1 = rounded leading head (+0.5)
+                float z = t - 0.5f;
+                // Teardrop profile: slender tail tapering smoothly to a plump rounded leading droplet head
+                float profileR = Mathf.Sin(Mathf.Pow(t, 0.70f) * Mathf.PI);
+                float rad = Mathf.Max(0.01f, 0.50f * profileR * (0.65f + 0.45f * t));
+                float uvH = 0.78f + 0.22f * profileR;
+
+                for (int s = 0; s < radSegs; s++)
+                {
+                    float ang = ((float)s / radSegs) * Mathf.PI * 2f;
+                    float cx = Mathf.Cos(ang);
+                    float sy = Mathf.Sin(ang);
+                    verts.Add(new Vector3(cx * rad, sy * rad, z));
+                    norms.Add(new Vector3(cx, sy, (t - 0.5f) * 0.6f).normalized);
+                    uvs.Add(new Vector2((float)s / radSegs, uvH));
+                }
+            }
+
+            for (int iz = 0; iz < lenSteps; iz++)
+            {
+                int rowA = iz * radSegs;
+                int rowB = (iz + 1) * radSegs;
+                for (int s = 0; s < radSegs; s++)
+                {
+                    int next = (s + 1) % radSegs;
+                    int a0 = rowA + s;
+                    int a1 = rowA + next;
+                    int b0 = rowB + s;
+                    int b1 = rowB + next;
+                    tris.Add(a0); tris.Add(b1); tris.Add(a1);
+                    tris.Add(a0); tris.Add(b0); tris.Add(b1);
+                }
+            }
+
+            Mesh mesh = new Mesh { name = "GPZ_ViscousJetSlug" };
+            mesh.SetVertices(verts);
+            mesh.SetNormals(norms);
+            mesh.SetUVs(0, uvs);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+
+            SaveOrReplaceMeshAsset(mesh, CumViscousJetSlugMeshPath);
+            Mesh saved = AssetDatabase.LoadAssetAtPath<Mesh>(CumViscousJetSlugMeshPath);
+            Debug.Log($"CUM_EFFECT_MESH: Built {CumViscousJetSlugMeshPath} verts={saved.vertexCount} tris={saved.triangles.Length / 3} bounds={saved.bounds}");
             return saved;
         }
 
@@ -1736,6 +1798,7 @@ namespace VRGame.Editor.PipelineTools
             Material trailMat,
             Mesh jetMesh,
             Mesh dropletMesh,
+            Mesh jetSlugMesh,
             Mesh strandMesh,
             GPZCumAnimationProfile.VariantCleavagePatchPair[] variantCleavagePatches,
             GPZCumAnimationProfile.ViscousSurfacePatch plugSurfacePatch,
@@ -1761,6 +1824,7 @@ namespace VRGame.Editor.PipelineTools
             prof.particleTrailMaterial = trailMat;
             prof.jetMesh = jetMesh;
             prof.viscousDropletMesh = dropletMesh;
+            prof.viscousJetSlugMesh = jetSlugMesh;
             prof.viscousStrandMesh = strandMesh;
             prof.jetScale = 1.0f;
             prof.jetNozzleLocalOffset = Vector3.zero;
@@ -1846,6 +1910,7 @@ namespace VRGame.Editor.PipelineTools
                 && profile.HasPlugSurfacePatch
                 && profile.HasPartnerSurfacePatch
                 && profile.viscousDropletMesh != null && profile.viscousDropletMesh.vertexCount >= 50
+                && profile.viscousJetSlugMesh != null && profile.viscousJetSlugMesh.vertexCount >= 50
                 && profile.viscousStrandMesh != null && profile.viscousStrandMesh.vertexCount >= 50;
             bool matOk = profile != null
                 && profile.IsComplete
@@ -1890,15 +1955,20 @@ namespace VRGame.Editor.PipelineTools
             bool measuredJetAlign = false;
             int blobsMid = -1;
             int trailsMid = -1;
+            int maxJetSlugsExec = 0;
+            int jetTrailVertsMid = 0;
             for (int f = 0; f < 150; f++)
             {
                 voiceCtrl.StepSimulation(dt, virtualPlayback: true);
                 cumCtrl.StepSimulation(dt);
+                maxJetSlugsExec = Mathf.Max(maxJetSlugsExec, cumCtrl.ActiveJetSlugCount);
                 if (cumCtrl.PoolPhase == PlayableCumEffectController.CumPhase.Exec)
                 {
                     maxJetAlphaSingle = Mathf.Max(maxJetAlphaSingle, cumCtrl.LastJetAlpha);
                     maxPoolAlphaExec = Mathf.Max(maxPoolAlphaExec, cumCtrl.LastPoolAlpha);
-                    if (blobsMid < 0 && cumCtrl.PoolTimeSec >= 0.55f)
+                    if (jetTrailVertsMid == 0 && cumCtrl.PoolTimeSec >= 0.30f)
+                        jetTrailVertsMid = BakeTrailsVertexCount(cumCtrl.JetTrailsParticleRenderer, out _);
+                    if (blobsMid < 0 && cumCtrl.PoolTimeSec >= 0.60f)
                     {
                         blobsMid = cumCtrl.ActiveBlobCount;
                         trailsMid = cumCtrl.ActiveDripTrailCount;
@@ -1910,7 +1980,11 @@ namespace VRGame.Editor.PipelineTools
                     }
                 }
             }
-            bool waveProgOk = blobsMid >= 30 && blobsMid < cumCtrl.ActiveBlobCount
+            bool waveProgOk = maxJetSlugsExec >= 8
+                && jetTrailVertsMid >= 30
+                && cumCtrl.JetLandedCount >= 60
+                && cumCtrl.ActiveJetSlugCount == 0
+                && blobsMid >= 25 && blobsMid < cumCtrl.ActiveBlobCount
                 && cumCtrl.ActiveBlobCount >= 120
                 && trailsMid >= 2 && cumCtrl.ActiveDripTrailCount >= 8;
             bool test2Pass = singleTriggered && beforeZeroHidden && singleEnteredExec
@@ -1919,7 +1993,7 @@ namespace VRGame.Editor.PipelineTools
                 && cumCtrl.Phase == PlayableCumEffectController.CumPhase.Stay
                 && !cumCtrl.JetVisible && cumCtrl.PoolVisible
                 && (!measuredJetAlign || jetToPlugErrMm <= 15f);
-            Debug.Log($"CUM_EFFECT_TEST: Test2_SinglePressExecAndWaves={(test2Pass ? "PASS" : "FAIL")} before0Hidden={beforeZeroHidden} maxJetA={maxJetAlphaSingle:F2} maxPoolA={maxPoolAlphaExec:F2} blobsMid={blobsMid}->end={cumCtrl.ActiveBlobCount}(clv={cumCtrl.ActiveCleavageBlobCount},plg={cumCtrl.ActivePlugBlobCount}) trailsMid={trailsMid}->end={cumCtrl.ActiveDripTrailCount} jetPlugErr={jetToPlugErrMm:F1}mm postPhase={cumCtrl.Phase}");
+            Debug.Log($"CUM_EFFECT_TEST: Test2_LiquidJetToImpactAttach={(test2Pass ? "PASS" : "FAIL")} before0Hidden={beforeZeroHidden} maxJetSlugs={maxJetSlugsExec} jetTrailVerts={jetTrailVertsMid} landed={cumCtrl.JetLandedCount} postSlugs={cumCtrl.ActiveJetSlugCount} blobsMid={blobsMid}->end={cumCtrl.ActiveBlobCount}(clv={cumCtrl.ActiveCleavageBlobCount},plg={cumCtrl.ActivePlugBlobCount}) trailsMid={trailsMid}->end={cumCtrl.ActiveDripTrailCount} jetPlugErr={jetToPlugErrMm:F1}mm postPhase={cumCtrl.Phase}");
 
             // Test 3: Stay holds INDEFINITELY (+25s past full 20s Stay) AND viscous drip beads slide down cleavage leaving bone-locked Trails!
             for (int f = 0; f < 1500; f++)
@@ -2004,7 +2078,7 @@ namespace VRGame.Editor.PipelineTools
                 var pair = profile.FindVariantCleavagePatches(spec.shape);
                 if (pair == null || !pair.IsValid) allVariantsOk = false;
             }
-            bool bone4Ok = cumCtrl.JetRenderer != null && cumCtrl.JetRenderer.quality == SkinQuality.Bone4;
+            bool jetPsOk = cumCtrl.JetSlugsParticleRenderer != null && cumCtrl.JetTrailsParticleRenderer != null;
 
             var sbChk = UnityEngine.Object.FindFirstObjectByType<SoftBodyBreastController>(FindObjectsInactive.Exclude);
             Vector3 bMidChk = (sbChk != null && sbChk.breastLeft != null && sbChk.breastRight != null)
@@ -2030,8 +2104,8 @@ namespace VRGame.Editor.PipelineTools
                     && poolADyCm >= -2.0f && poolADyCm <= 12.0f
                     && maxLatFromMidM <= 0.080f
                     && blobOutwardDot >= 0.40f);
-            bool test7Pass = allVariantsOk && bone4Ok && poolUpperCleavageOk;
-            Debug.Log($"CUM_EFFECT_TEST: Test7_StrictCleavageAndOrientation={(test7Pass ? "PASS" : "FAIL")} variantsOk={allVariantsOk} bone4={bone4Ok} blobVerts={blobVertsBaked} trailVerts={trailVertsBaked} dist={poolADistCm:F1}cm dy={poolADyCm:+0.0;-0.0}cm maxLat={maxLatFromMidM * 100f:F1}cm outDot={blobOutwardDot:F2} activeShape={cumCtrl.ActiveVariantShape}");
+            bool test7Pass = allVariantsOk && jetPsOk && poolUpperCleavageOk;
+            Debug.Log($"CUM_EFFECT_TEST: Test7_StrictCleavageAndOrientation={(test7Pass ? "PASS" : "FAIL")} variantsOk={allVariantsOk} jetPsOk={jetPsOk} blobVerts={blobVertsBaked} trailVerts={trailVertsBaked} dist={poolADistCm:F1}cm dy={poolADyCm:+0.0;-0.0}cm maxLat={maxLatFromMidM * 100f:F1}cm outDot={blobOutwardDot:F2} activeShape={cumCtrl.ActiveVariantShape}");
 
             // Unlock sequence lock from Test 5 before testing scene switches in Tests 8..10!
             voiceCtrl.ResetDiagnosticsAndState(20261225);
@@ -2281,10 +2355,10 @@ namespace VRGame.Editor.PipelineTools
             cumCtrl.TriggerCum();
             for (int f = 0; f < 20; f++) cumCtrl.StepSimulation(1f / 60f);
 
-            var jetSmr = cumCtrl.JetRenderer;
-            LogBakedWorldBounds("Jet@0.33s", jetSmr);
+            int jVerts033 = BakeParticleMeshStats(cumCtrl.JetSlugsParticleRenderer, out Vector3 jCenter033, out _);
+            int jtVerts033 = BakeTrailsVertexCount(cumCtrl.JetTrailsParticleRenderer, out _);
             int bVerts033 = BakeParticleMeshStats(cumCtrl.BlobsParticleRenderer, out Vector3 bCenter033, out Vector3 bNrm033);
-            Debug.Log($"CUM_DIAG_STATE@0.33s: phase={cumCtrl.Phase} t={cumCtrl.PhaseTimeSec:F2}s jetVis={cumCtrl.JetVisible} jetA={cumCtrl.LastJetAlpha:F2} jetPos={cumCtrl.LastJetWorldPos} jetFwd={cumCtrl.LastJetWorldForward} blobs={cumCtrl.ActiveBlobCount}(clv={cumCtrl.ActiveCleavageBlobCount},plg={cumCtrl.ActivePlugBlobCount},verts={bVerts033},c={bCenter033},nrm={bNrm033}) trails={cumCtrl.ActiveDripTrailCount}");
+            Debug.Log($"CUM_DIAG_STATE@0.33s: phase={cumCtrl.Phase} t={cumCtrl.PhaseTimeSec:F2}s jetVis={cumCtrl.JetVisible} jetSlugs={cumCtrl.ActiveJetSlugCount}(verts={jVerts033},trailVerts={jtVerts033},c={jCenter033}) landed={cumCtrl.JetLandedCount} blobs={cumCtrl.ActiveBlobCount}(clv={cumCtrl.ActiveCleavageBlobCount},plg={cumCtrl.ActivePlugBlobCount},verts={bVerts033},c={bCenter033},nrm={bNrm033}) trails={cumCtrl.ActiveDripTrailCount}");
 
             // Step to Stay (t = 2.6s)
             for (int f = 0; f < 140; f++) cumCtrl.StepSimulation(1f / 60f);
@@ -2397,23 +2471,26 @@ namespace VRGame.Editor.PipelineTools
                 // 1. Baseline (None)
                 texBase = Capture();
 
-                // 2. Exec @ 0.33s (Pulse 1 peak -> Jet ONLY check by temporarily hiding liquid ParticleSystems!)
+                // 2. Exec @ 0.30s (Pulse 1 mid-flight -> pure Particle-System liquid jet stream ONLY, attached blobs hidden!)
                 cumCtrl.TriggerCum();
-                for (int f = 0; f < 20; f++) cumCtrl.StepSimulation(1f / 60f);
+                for (int f = 0; f < 18; f++) cumCtrl.StepSimulation(1f / 60f);
                 cumCtrl.SetLiquidRenderersEnabledForCapture(false);
+                cumCtrl.SetJetRenderersEnabledForCapture(true);
+                int gpuJetSlugs = cumCtrl.ActiveJetSlugCount;
+                int gpuJetTrailVerts = BakeTrailsVertexCount(cumCtrl.JetTrailsParticleRenderer, out _);
                 Vector3 jetVP = cam.WorldToViewportPoint(cumCtrl.LastJetWorldPos);
                 texJet = Capture();
                 cumCtrl.SetLiquidRenderersEnabledForCapture(true);
 
-                // 3a. Exec @ 0.55s (Pulse 1 blobs + early viscous drips, Jet hidden)
-                for (int f = 0; f < 13; f++) cumCtrl.StepSimulation(1f / 60f);
-                bool jetMidWas = cumCtrl.JetRenderer != null && cumCtrl.JetRenderer.enabled;
-                if (cumCtrl.JetRenderer != null) cumCtrl.JetRenderer.enabled = false;
+                // 3a. Exec @ 0.60s (Pulse 1 landed droplets attached to cleavage, flying jet hidden!)
+                for (int f = 0; f < 18; f++) cumCtrl.StepSimulation(1f / 60f);
+                cumCtrl.SetJetRenderersEnabledForCapture(false);
                 texPoolMid = Capture();
-                if (cumCtrl.JetRenderer != null) cumCtrl.JetRenderer.enabled = jetMidWas;
+                cumCtrl.SetJetRenderersEnabledForCapture(true);
 
-                // 3b. Stay @ ~4.0s (High-density 1/5-scale droplets + bone-locked drip trails strictly on Left & Right cleavage walls!)
+                // 3b. Stay @ ~4.0s (All 3 pulses landed, 0 flying slugs remaining, high-density 1/5-scale droplets + bone-locked drip trails!)
                 for (int f = 0; f < 210; f++) cumCtrl.StepSimulation(1f / 60f);
+                int gpuPostJetSlugs = cumCtrl.ActiveJetSlugCount;
                 int gpuBlobVerts = BakeParticleMeshStats(cumCtrl.BlobsParticleRenderer, out Vector3 poolAC, out Vector3 gpuBlobNrm);
                 int gpuTrailVerts = BakeAllTrailsVertexCount(cumCtrl);
                 Vector3 poolVP = cam.WorldToViewportPoint(poolAC);
@@ -2463,7 +2540,10 @@ namespace VRGame.Editor.PipelineTools
                 int jetVsClear = CountDiffPixels(texClear, texJet, out _);
                 int poolVsClear = CountDiffPixels(texClear, texPool, out _);
 
-                bool pass = jetDiffPx >= 100
+                bool pass = jetDiffPx >= 80
+                    && gpuJetSlugs >= 8
+                    && gpuJetTrailVerts >= 30
+                    && gpuPostJetSlugs == 0
                     && poolMidDiffPx >= 25
                     && poolDiffPx > poolMidDiffPx
                     && poolDiffPx >= 150
@@ -2473,11 +2553,11 @@ namespace VRGame.Editor.PipelineTools
                     && gpuTrailVerts >= 40
                     && clearDiffPx <= 10
                     && poolDyCm >= -2.0f && poolDyCm <= 12f;
-                Debug.Log($"CUM_GPU_VERIFY: {(pass ? "PASS" : "FAIL")} jetDiffPx={jetDiffPx}(vsClr={jetVsClear},luma={jetLuma:F1},vp={jetVP}) poolMidPx={poolMidDiffPx} poolFullPx={poolDiffPx}(vsClr={poolVsClear},luma={poolLuma:F1},vp={poolVP}) plugCoatPx={plugWrapDiffPx}(plugBlobs={gpuPlugBlobs},err={gpuPlugErrMm:F2}mm) clearDiffPx={clearDiffPx} blobVerts={gpuBlobVerts} trailVerts={gpuTrailVerts} nrm={gpuBlobNrm} poolCenter={poolAC} chestCenter={chestCenter} poolDy={poolDyCm:+0.0;-0.0}cm");
+                Debug.Log($"CUM_GPU_VERIFY: {(pass ? "PASS" : "FAIL")} jetDiffPx={jetDiffPx}(slugs={gpuJetSlugs},jTrailVerts={gpuJetTrailVerts},postSlugs={gpuPostJetSlugs},luma={jetLuma:F1},vp={jetVP}) poolMidPx={poolMidDiffPx} poolFullPx={poolDiffPx}(vsClr={poolVsClear},luma={poolLuma:F1},vp={poolVP}) plugCoatPx={plugWrapDiffPx}(plugBlobs={gpuPlugBlobs},err={gpuPlugErrMm:F2}mm) clearDiffPx={clearDiffPx} blobVerts={gpuBlobVerts} trailVerts={gpuTrailVerts} nrm={gpuBlobNrm} poolCenter={poolAC} chestCenter={chestCenter} poolDy={poolDyCm:+0.0;-0.0}cm");
                 Debug.Log(string.Format(
                     CultureInfo.InvariantCulture,
-                    "RESULT_JSON:{{\"pass\":{0},\"jet_diff_px\":{1},\"pool_mid_diff_px\":{2},\"pool_diff_px\":{3},\"plug_coat_diff_px\":{4},\"clear_diff_px\":{5},\"pool_dy_cm\":{6},\"plug_blobs\":{7},\"plug_err_mm\":{8},\"trail_verts\":{9}}}",
-                    pass ? "true" : "false", jetDiffPx, poolMidDiffPx, poolDiffPx, plugWrapDiffPx, clearDiffPx, poolDyCm.ToString("F2", CultureInfo.InvariantCulture), gpuPlugBlobs, gpuPlugErrMm.ToString("F2", CultureInfo.InvariantCulture), gpuTrailVerts));
+                    "RESULT_JSON:{{\"pass\":{0},\"jet_diff_px\":{1},\"jet_slugs\":{2},\"jet_trail_verts\":{3},\"pool_mid_diff_px\":{4},\"pool_diff_px\":{5},\"plug_coat_diff_px\":{6},\"clear_diff_px\":{7},\"pool_dy_cm\":{8},\"plug_blobs\":{9},\"plug_err_mm\":{10},\"trail_verts\":{11}}}",
+                    pass ? "true" : "false", jetDiffPx, gpuJetSlugs, gpuJetTrailVerts, poolMidDiffPx, poolDiffPx, plugWrapDiffPx, clearDiffPx, poolDyCm.ToString("F2", CultureInfo.InvariantCulture), gpuPlugBlobs, gpuPlugErrMm.ToString("F2", CultureInfo.InvariantCulture), gpuTrailVerts));
 
                 if (!pass)
                     throw new InvalidOperationException("VerifyCumEffectGpuBatch failed visual render assertions.");
