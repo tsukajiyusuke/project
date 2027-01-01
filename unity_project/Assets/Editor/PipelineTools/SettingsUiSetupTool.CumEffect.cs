@@ -2212,7 +2212,7 @@ namespace VRGame.Editor.PipelineTools
                     if (plugDirHoriz.sqrMagnitude < 1e-4f) plugDirHoriz = Vector3.forward;
                     plugDirHoriz.Normalize();
                     Vector3 tiltedPlugAxis = (plugDirHoriz * 0.94f + Vector3.up * 0.34f).normalized;
-                    Vector3 plugBasePos = pTorsoTarget - tiltedPlugAxis * 0.28f + Vector3.up * 0.04f;
+                    Vector3 plugBasePos = pTorsoTarget - tiltedPlugAxis * 0.22f + Vector3.up * 0.03f;
 
                     tempAllFoursPlugGo = new GameObject("CumVerifyAllFoursPlug");
                     tempAllFoursPlugGo.transform.SetPositionAndRotation(plugBasePos, Quaternion.LookRotation(tiltedPlugAxis, Vector3.up));
@@ -2342,15 +2342,73 @@ namespace VRGame.Editor.PipelineTools
             }
             Debug.Log($"CUM_EFFECT_TEST: Test12_DirectPlugHitAndTracking={(test12Pass ? "PASS" : "FAIL")} plugActive={cumCtrl.LastPlugSurfaceActive} axisDot={cumCtrl.LastWaveMeanAxisAlignmentDot:F4} plugBlobs={plugBlobCountLive} millBlobs={millBlobCountLive} maxSurfErr={maxPlugSurfErrMm:F2}mm plugTrackDy={plugTrackDyMm:+0.0;-0.0}mm millDrift={millDriftDyMm:F2}mm");
 
+            // Test 13: Scene 0 Kneel Motion 0 & Motion 1 ZERO back penetration!
+            bool test13Pass = false;
+            int m0Front = 0, m0Back = 0, m0Plug = 0, m0Partner = 0;
+            int m1Front = 0, m1Back = 0, m1Plug = 0, m1Partner = 0;
+            bool m0Guard = false, m1Guard = false;
+            if (sbChk != null && gpzLive != null)
+            {
+                var kneelCtrl = sbChk.GetComponent<KneelUprightPartnerController>() ?? sbChk.GetComponentInChildren<KneelUprightPartnerController>(true);
+                var plugVis = sbChk.GetComponent<RuntimePlugVisualController>() ?? sbChk.GetComponentInChildren<RuntimePlugVisualController>(true);
+                if (kneelCtrl != null)
+                {
+                    var dummyOwner = ScriptableObject.CreateInstance<SelfHandBreastStateBehaviour>();
+                    var origSocketMode = gpzLive.activeSocketMode;
+                    string[] kClips =
+                    {
+                        "Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_Kneel_001.anim",
+                        "Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_Kneel_002.anim",
+                    };
+                    try
+                    {
+                        menuCtrl.SelectScene(PlayableCumEffectController.SceneIndexKneel);
+                        gpzLive.activeSocketMode = CleavageSocketMode.Vertical;
+                        for (int m = 0; m < kClips.Length; m++)
+                        {
+                            AnimationClip kClip = AssetDatabase.LoadAssetAtPath<AnimationClip>(kClips[m]);
+                            if (kClip == null) continue;
+                            kneelCtrl.RegisterKneelStateEnter(dummyOwner, m, 0f);
+                            cumCtrl.ResetTelemetryForTest();
+                            bool sawGuard = false;
+                            for (int f = 0; f < 170; f++)
+                            {
+                                float clipT = (f * dt) % Mathf.Max(0.1f, kClip.length);
+                                kClip.SampleAnimation(sbChk.gameObject, clipT);
+                                kneelCtrl.SyncKneelStateUpdate(dummyOwner, m, clipT / Mathf.Max(0.1f, kClip.length));
+                                kneelCtrl.StepPreSoftBody(dt);
+                                gpzLive.ApplyGPZContactsToRenderer();
+                                if (plugVis != null) plugVis.StepPlugVisualSync();
+                                if (f == 4) cumCtrl.TriggerCum();
+                                cumCtrl.StepSimulation(dt);
+                                if (cumCtrl.LastNozzleUsedBuriedGuard) sawGuard = true;
+                            }
+                            cumCtrl.CountMilltinaFrontVsBackBlobs(out int fc, out int bc, out _, out _);
+                            if (m == 0) { m0Front = fc; m0Back = bc; m0Plug = cumCtrl.ActivePlugBlobCount; m0Partner = cumCtrl.ActivePartnerBlobCount; m0Guard = sawGuard; }
+                            else { m1Front = fc; m1Back = bc; m1Plug = cumCtrl.ActivePlugBlobCount; m1Partner = cumCtrl.ActivePartnerBlobCount; m1Guard = sawGuard; }
+                        }
+                        test13Pass = m0Back == 0 && m1Back == 0 && m0Front >= 15 && m1Front >= 15;
+                    }
+                    finally
+                    {
+                        kneelCtrl.ForceClearKneelStates(true);
+                        if (plugVis != null) plugVis.DestroyRuntimePlug();
+                        gpzLive.activeSocketMode = origSocketMode;
+                        UnityEngine.Object.DestroyImmediate(dummyOwner);
+                    }
+                }
+            }
+            Debug.Log($"CUM_EFFECT_TEST: Test13_KneelM0M1NoBackPenetration={(test13Pass ? "PASS" : "FAIL")} M0=(guard:{m0Guard},front:{m0Front},back:{m0Back},plug:{m0Plug},partner:{m0Partner}) M1=(guard:{m1Guard},front:{m1Front},back:{m1Back},plug:{m1Plug},partner:{m1Partner})");
+
             // Restore initial Scene 2 (Lap) & clean reset before exit
             menuCtrl.SelectScene(PlayableCumEffectController.SceneIndexLap);
             cumCtrl.ResetImmediate();
             voiceCtrl.ResetDiagnosticsAndState(20261225);
 
-            bool allPass = matOk && durOk && test2Pass && test3Pass && test4Pass && test5Pass && test6Pass && test7Pass && test8Pass && test9Pass && test10Pass && test11Pass && test12Pass;
+            bool allPass = matOk && durOk && test2Pass && test3Pass && test4Pass && test5Pass && test6Pass && test7Pass && test8Pass && test9Pass && test10Pass && test11Pass && test12Pass && test13Pass;
             string resultJson = string.Format(
                 CultureInfo.InvariantCulture,
-                "RESULT_JSON:{{\"pass\":{0},\"exec_sec\":{1:F2},\"stay_sec\":{2:F2},\"clear_sec\":{3:F2},\"test1_asset\":{4},\"test2_plug_axis_stream\":{5},\"test3_stay_curved_drip\":{6},\"test4_clear\":{7},\"test5_double\":{8},\"test6_retrigger_accum\":{9},\"test7_free_adhesion\":{10},\"test8_scene_switch_clear\":{11},\"test9_scene1_suppressed\":{12},\"test10_allfours_plug_axis\":{13},\"test11_guide_l10n\":{14},\"test12_direct_plug\":{15},\"max_stream_verts\":{16},\"lap_axis_dot\":{17},\"allfours_axis_dot\":{18},\"surf_err_mm\":{19},\"partner_blobs\":{20},\"plug_blobs\":{21},\"plug_surf_err_mm\":{22}}}",
+                "RESULT_JSON:{{\"pass\":{0},\"exec_sec\":{1:F2},\"stay_sec\":{2:F2},\"clear_sec\":{3:F2},\"test1_asset\":{4},\"test2_plug_axis_stream\":{5},\"test3_stay_curved_drip\":{6},\"test4_clear\":{7},\"test5_double\":{8},\"test6_retrigger_accum\":{9},\"test7_free_adhesion\":{10},\"test8_scene_switch_clear\":{11},\"test9_scene1_suppressed\":{12},\"test10_allfours_plug_axis\":{13},\"test11_guide_l10n\":{14},\"test12_direct_plug\":{15},\"test13_kneel_no_back_pen\":{16},\"max_stream_verts\":{17},\"lap_axis_dot\":{18},\"allfours_axis_dot\":{19},\"surf_err_mm\":{20},\"partner_blobs\":{21},\"plug_blobs\":{22},\"plug_surf_err_mm\":{23},\"kneel_m0_back\":{24},\"kneel_m1_back\":{25}}}",
                 allPass ? "true" : "false",
                 cumCtrl.ExecDurationSec,
                 cumCtrl.StayDurationSec,
@@ -2367,13 +2425,16 @@ namespace VRGame.Editor.PipelineTools
                 test10Pass ? "true" : "false",
                 test11Pass ? "true" : "false",
                 test12Pass ? "true" : "false",
+                test13Pass ? "true" : "false",
                 maxJetStreamVertsExec,
                 test2AxisDot.ToString("F4", CultureInfo.InvariantCulture),
                 allFoursAxisDot.ToString("F4", CultureInfo.InvariantCulture),
                 test7SurfErrMm.ToString("F2", CultureInfo.InvariantCulture),
                 allFoursPartnerBlobs,
                 plugBlobCountLive,
-                maxPlugSurfErrMm.ToString("F2", CultureInfo.InvariantCulture));
+                maxPlugSurfErrMm.ToString("F2", CultureInfo.InvariantCulture),
+                m0Back,
+                m1Back);
             Debug.Log(resultJson);
 
             if (!allPass)
@@ -2454,6 +2515,62 @@ namespace VRGame.Editor.PipelineTools
                 foreach (var smr in fbx.GetComponentsInChildren<SkinnedMeshRenderer>(true))
                 {
                     Debug.Log($"CUM_DIAG_FBX[{smr.name}]: localPos={smr.transform.localPosition} localScale={smr.transform.localScale} lossyScale={smr.transform.lossyScale} meshBounds={smr.sharedMesh?.bounds} bsCount={smr.sharedMesh?.blendShapeCount}");
+                }
+            }
+
+            // Diagnose ACTUAL Scene 0 Kneel Motion 0 (PZ1_Kneel_001) & Motion 1 (PZ1_Kneel_002) with live KneelUprightPartnerController + RuntimePlugVisualController!
+            if (sb != null && gpz != null)
+            {
+                var kneelCtrl = sb.GetComponent<KneelUprightPartnerController>() ?? sb.GetComponentInChildren<KneelUprightPartnerController>(true);
+                var plugVis = sb.GetComponent<RuntimePlugVisualController>() ?? sb.GetComponentInChildren<RuntimePlugVisualController>(true);
+                string[] kneelClipPaths =
+                {
+                    "Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_Kneel_001.anim",
+                    "Assets/GameCharacters/Common/Motions/Paizuri_Vol1_Approved/PZ1_Kneel_002.anim",
+                };
+                if (kneelCtrl != null)
+                {
+                    var dummyOwner = ScriptableObject.CreateInstance<SelfHandBreastStateBehaviour>();
+                    var origSocketMode = gpz.activeSocketMode;
+                    try
+                    {
+                        menuCtrl.SelectScene(PlayableCumEffectController.SceneIndexKneel);
+                        gpz.activeSocketMode = CleavageSocketMode.Vertical;
+                        for (int m = 0; m < kneelClipPaths.Length; m++)
+                        {
+                            AnimationClip kClip = AssetDatabase.LoadAssetAtPath<AnimationClip>(kneelClipPaths[m]);
+                            if (kClip == null) continue;
+                            kneelCtrl.RegisterKneelStateEnter(dummyOwner, m, 0f);
+                            cumCtrl.ResetTelemetryForTest();
+                            for (int f = 0; f < 170; f++)
+                            {
+                                float tSec = f * (1f / 60f);
+                                float clipT = (tSec % Mathf.Max(0.1f, kClip.length));
+                                kClip.SampleAnimation(sb.gameObject, clipT);
+                                kneelCtrl.SyncKneelStateUpdate(dummyOwner, m, clipT / Mathf.Max(0.1f, kClip.length));
+                                kneelCtrl.StepPreSoftBody(1f / 60f);
+                                gpz.ApplyGPZContactsToRenderer();
+                                if (plugVis != null) plugVis.StepPlugVisualSync();
+                                if (f == 4) cumCtrl.TriggerCum();
+                                cumCtrl.StepSimulation(1f / 60f);
+                            }
+                            cumCtrl.CountMilltinaFrontVsBackBlobs(out int fCnt, out int bCnt, out float minFwdM, out float minNrmDot);
+                            Vector3 chPos = sb.chestBone != null ? sb.chestBone.position : Vector3.zero;
+                            Vector3 chFwd = sb.chestBone != null ? sb.chestBone.forward : Vector3.forward;
+                            Vector3 tipPos = plugVis != null && plugVis.IsPlugVisible ? plugVis.LastVisualTipWorld : gpz.LastPlugTipWorld;
+                            Vector3 tipDir = plugVis != null && plugVis.IsPlugVisible ? plugVis.LastVisualTipDirectionWorld : gpz.LastPlugAxisWorld;
+                            float tipInFrontOfChestCm = Vector3.Dot(tipPos - chPos, chFwd) * 100f;
+                            Debug.Log($"CUM_DIAG_KNEEL_M{m}: plugVis={(plugVis != null && plugVis.IsPlugVisible)} tipPos={tipPos} tipDir={tipDir} tipFrontOfChest={tipInFrontOfChestCm:+0.0;-0.0}cm chFwd={chFwd} dot(tipDir,chFwd)={Vector3.Dot(tipDir, chFwd):F2} blobs={cumCtrl.ActiveBlobCount}(mill={cumCtrl.ActiveMilltinaBlobCount}:front={fCnt},back={bCnt},plug={cumCtrl.ActivePlugBlobCount},partner={cumCtrl.ActivePartnerBlobCount}) minSignedFwd={minFwdM * 100f:+0.0;-0.0}cm minNrmDot={minNrmDot:F2}");
+                        }
+                    }
+                    finally
+                    {
+                        kneelCtrl.ForceClearKneelStates(true);
+                        if (plugVis != null) plugVis.DestroyRuntimePlug();
+                        gpz.activeSocketMode = origSocketMode;
+                        UnityEngine.Object.DestroyImmediate(dummyOwner);
+                        menuCtrl.SelectScene(PlayableCumEffectController.SceneIndexLap);
+                    }
                 }
             }
 
@@ -2573,10 +2690,22 @@ namespace VRGame.Editor.PipelineTools
                 float poolDyCm = (poolAC.y - chestCenter.y) * 100f;
                 texPool = Capture();
 
-                // 3c. Direct Live Plug Surface Attachment GPU verification: place an opaque test cylinder aiming upward slightly into cleavage!
+                // 3c. Direct Live Plug Surface Attachment GPU verification: place a skin-toned test capsule matching the rounded glans aiming upward slightly into cleavage!
                 Transform origPlugTf = gpzGpu != null ? gpzGpu.worldPlugTransform : null;
-                tempPlugGo = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                tempPlugGo = GameObject.CreatePrimitive(PrimitiveType.Capsule);
                 tempPlugGo.name = "CumGpuTempPlug";
+                Material tempPlugMat = null;
+                var plugMr = tempPlugGo.GetComponent<MeshRenderer>();
+                if (plugMr != null)
+                {
+                    Shader litSh = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+                    if (litSh != null)
+                    {
+                        tempPlugMat = new Material(litSh);
+                        tempPlugMat.color = new Color(0.58f, 0.40f, 0.36f, 1f);
+                        plugMr.sharedMaterial = tempPlugMat;
+                    }
+                }
                 Vector3 gpuPlugDir = (Vector3.up * 0.992f - fwd * 0.125f).normalized;
                 Vector3 gpuPlugBase = chestCenter + fwd * 0.165f - Vector3.up * 0.095f;
                 tempPlugGo.transform.SetPositionAndRotation(gpuPlugBase + gpuPlugDir * 0.068f, Quaternion.FromToRotation(Vector3.up, gpuPlugDir));
@@ -2602,6 +2731,7 @@ namespace VRGame.Editor.PipelineTools
                 }
                 UnityEngine.Object.DestroyImmediate(plugAxisGo);
                 UnityEngine.Object.DestroyImmediate(tempPlugGo);
+                if (tempPlugMat != null) UnityEngine.Object.DestroyImmediate(tempPlugMat);
                 tempPlugGo = null;
 
                 // 4. Clear (Right Stick Click / R key -> 0.85s -> None)

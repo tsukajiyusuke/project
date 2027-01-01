@@ -75,6 +75,7 @@ namespace VRProject.Playable
             public float hitHoldElapsed;
             public float radius;
             public float pulseStrength;
+            public Vector3 spawnPosW;
             public Vector3 posW;
             public Vector3 prevPosW;
             public Vector3 velW;
@@ -654,6 +655,19 @@ namespace VRProject.Playable
                 SurfaceKind surfaceKind,
                 ref SurfaceHit bestHit)
             {
+                return RaycastSegment(segStart, segEnd, maxDist, surfaceKind, ref bestHit, checkBackfaceEscape: false, out _);
+            }
+
+            public bool RaycastSegment(
+                Vector3 segStart,
+                Vector3 segEnd,
+                float maxDist,
+                SurfaceKind surfaceKind,
+                ref SurfaceHit bestHit,
+                bool checkBackfaceEscape,
+                out bool hitBackfaceCloser)
+            {
+                hitBackfaceCloser = false;
                 if (!IsVisibleAndActive)
                     return false;
 
@@ -670,6 +684,7 @@ namespace VRProject.Playable
                     return false;
 
                 bool hitAny = false;
+                float nearestBackfaceDist = float.MaxValue;
                 int bCount = boneHasTris.Length;
                 for (int b = 0; b < bCount; b++)
                 {
@@ -696,8 +711,8 @@ namespace VRProject.Playable
                         Vector3 avgN = n0 + n1 + n2;
                         if (Vector3.Dot(geoN, avgN) < 0f) geoN = -geoN;
 
-                        // Strictly front-facing exterior skin hits (lets stream exit cleanly if nozzle starts near undeformed cleavage!)
-                        if (Vector3.Dot(segDir, geoN) >= 0f)
+                        bool isBackface = Vector3.Dot(segDir, geoN) >= 0f;
+                        if (isBackface && !checkBackfaceEscape)
                             continue;
 
                         Vector3 h = Vector3.Cross(segDir, e2);
@@ -714,7 +729,17 @@ namespace VRProject.Playable
                         if (v < -0.002f || u + v > 1.002f) continue;
 
                         float dist = invA * Vector3.Dot(e2, q);
-                        if (dist < 0f || dist > searchLimit || (bestHit.hit && dist >= bestHit.dist))
+                        if (dist < 0f || dist > searchLimit)
+                            continue;
+
+                        if (isBackface)
+                        {
+                            if (dist < nearestBackfaceDist)
+                                nearestBackfaceDist = dist;
+                            continue;
+                        }
+
+                        if (bestHit.hit && dist >= bestHit.dist)
                             continue;
 
                         float b1 = Mathf.Clamp01(u);
@@ -740,7 +765,168 @@ namespace VRProject.Playable
                         hitAny = true;
                     }
                 }
+
+                if (checkBackfaceEscape && nearestBackfaceDist <= segLen + 0.002f && (!bestHit.hit || nearestBackfaceDist < bestHit.dist))
+                    hitBackfaceCloser = true;
+
                 return hitAny;
+            }
+
+            /// <summary>
+            /// Detects whether nozzlePosW lies buried INSIDE this skinned mesh (e.g. horizontal plug tip pressed
+            /// deep inside Milltina's ribcage in Kneel M0/M1) via Jordan inside/outside test along +nozzleAxisW,
+            /// then traces backward along -nozzleAxisW to find the exact outermost front chest/cleavage skin surface!
+            /// </summary>
+            public bool DetectBuriedNozzleInsideTorso(
+                Vector3 nozzlePosW,
+                Vector3 nozzleAxisW,
+                Vector3 chestFwdW,
+                out SurfaceHit outerFrontEntry)
+            {
+                outerFrontEntry = default;
+                if (!IsVisibleAndActive)
+                    return false;
+
+                // Step A: Forward ray from nozzlePosW along +nozzleAxisW (up to 35cm).
+                // Inside a closed mesh, the VERY FIRST crossing along +nozzleAxisW is a BACK-FACE (Dot(axis, geoN) > 0).
+                Vector3 fwdEnd = nozzlePosW + nozzleAxisW * 0.35f;
+                float rMesh = meshWorldRadius + 0.01f;
+                if (DistancePointToSegmentSq(meshWorldCenter, nozzlePosW, fwdEnd) > rMesh * rMesh)
+                    return false;
+
+                float firstFrontDist = float.MaxValue;
+                float firstBackDist = float.MaxValue;
+                Vector3 firstBackNrm = Vector3.zero;
+                int bCount = boneHasTris.Length;
+
+                for (int b = 0; b < bCount; b++)
+                {
+                    if (!boneHasTris[b]) continue;
+                    float rb = boneWorldSphereRadius[b] + 0.01f;
+                    if (DistancePointToSegmentSq(boneWorldSphereCenter[b], nozzlePosW, fwdEnd) > rb * rb)
+                        continue;
+
+                    int start = boneTriStart[b];
+                    int end = boneTriStart[b + 1];
+                    for (int k = start; k < end; k++)
+                    {
+                        int t = boneTriIndices[k];
+                        int ti = t * 3;
+                        GetSkinnedVertex(triangles[ti], out Vector3 p0, out Vector3 n0);
+                        GetSkinnedVertex(triangles[ti + 1], out Vector3 p1, out Vector3 n1);
+                        GetSkinnedVertex(triangles[ti + 2], out Vector3 p2, out Vector3 n2);
+
+                        Vector3 e1 = p1 - p0;
+                        Vector3 e2 = p2 - p0;
+                        Vector3 geoN = Vector3.Cross(e1, e2);
+                        if (geoN.sqrMagnitude < 1e-12f) continue;
+                        if (Vector3.Dot(geoN, n0 + n1 + n2) < 0f) geoN = -geoN;
+
+                        Vector3 h = Vector3.Cross(nozzleAxisW, e2);
+                        float a = Vector3.Dot(e1, h);
+                        if (Mathf.Abs(a) < 1e-8f) continue;
+                        float invA = 1f / a;
+                        Vector3 s = nozzlePosW - p0;
+                        float u = invA * Vector3.Dot(s, h);
+                        if (u < -0.002f || u > 1.002f) continue;
+                        Vector3 q = Vector3.Cross(s, e1);
+                        float v = invA * Vector3.Dot(nozzleAxisW, q);
+                        if (v < -0.002f || u + v > 1.002f) continue;
+                        float dist = invA * Vector3.Dot(e2, q);
+                        if (dist < 0f || dist > 0.35f) continue;
+
+                        if (Vector3.Dot(nozzleAxisW, geoN) < 0f)
+                        {
+                            if (dist < firstFrontDist) firstFrontDist = dist;
+                        }
+                        else
+                        {
+                            if (dist < firstBackDist)
+                            {
+                                firstBackDist = dist;
+                                firstBackNrm = geoN.normalized;
+                            }
+                        }
+                    }
+                }
+
+                // Trigger ONLY when nozzlePosW is genuinely buried inside the torso (first crossing is a back-face
+                // >= 2.5cm ahead OR exiting Milltina's back), leaving open-air tips & thin Lap breast lips untouched!
+                if (!(firstBackDist < firstFrontDist && firstBackDist < 0.35f))
+                    return false;
+                bool exitsBack = Vector3.Dot(firstBackNrm, chestFwdW) < -0.15f;
+                bool deepInside = firstBackDist >= 0.025f;
+                if (!exitsBack && !deepInside)
+                    return false;
+
+                // Step B: Trace backward from nozzlePosW along backDir = -nozzleAxisW (up to 25cm into open front air)
+                // and locate the OUTERMOST outward-facing skin crossing (Dot(backDir, geoN) > 0) facing open air!
+                Vector3 backDir = -nozzleAxisW;
+                Vector3 backEnd = nozzlePosW + backDir * 0.25f;
+                float farthestExitDist = -1f;
+
+                for (int b = 0; b < bCount; b++)
+                {
+                    if (!boneHasTris[b]) continue;
+                    float rb = boneWorldSphereRadius[b] + 0.01f;
+                    if (DistancePointToSegmentSq(boneWorldSphereCenter[b], nozzlePosW, backEnd) > rb * rb)
+                        continue;
+
+                    int start = boneTriStart[b];
+                    int end = boneTriStart[b + 1];
+                    for (int k = start; k < end; k++)
+                    {
+                        int t = boneTriIndices[k];
+                        int ti = t * 3;
+                        GetSkinnedVertex(triangles[ti], out Vector3 p0, out Vector3 n0);
+                        GetSkinnedVertex(triangles[ti + 1], out Vector3 p1, out Vector3 n1);
+                        GetSkinnedVertex(triangles[ti + 2], out Vector3 p2, out Vector3 n2);
+
+                        Vector3 e1 = p1 - p0;
+                        Vector3 e2 = p2 - p0;
+                        Vector3 geoN = Vector3.Cross(e1, e2);
+                        if (geoN.sqrMagnitude < 1e-12f) continue;
+                        if (Vector3.Dot(geoN, n0 + n1 + n2) < 0f) geoN = -geoN;
+
+                        // Outward-facing skin wall along backDir (normal faces front/open air!)
+                        if (Vector3.Dot(backDir, geoN) <= 0f) continue;
+
+                        Vector3 h = Vector3.Cross(backDir, e2);
+                        float a = Vector3.Dot(e1, h);
+                        if (Mathf.Abs(a) < 1e-8f) continue;
+                        float invA = 1f / a;
+                        Vector3 s = nozzlePosW - p0;
+                        float u = invA * Vector3.Dot(s, h);
+                        if (u < -0.002f || u > 1.002f) continue;
+                        Vector3 q = Vector3.Cross(s, e1);
+                        float v = invA * Vector3.Dot(backDir, q);
+                        if (v < -0.002f || u + v > 1.002f) continue;
+                        float dist = invA * Vector3.Dot(e2, q);
+                        if (dist < 0f || dist > 0.25f) continue;
+
+                        if (dist > farthestExitDist)
+                        {
+                            farthestExitDist = dist;
+                            float b1 = Mathf.Clamp01(u);
+                            float b2 = Mathf.Clamp01(v);
+                            float b0 = Mathf.Clamp01(1f - b1 - b2);
+                            float sum = b0 + b1 + b2;
+                            if (sum > 1e-6f) { b0 /= sum; b1 /= sum; b2 /= sum; }
+                            Vector3 nMix = n0 * b0 + n1 * b1 + n2 * b2;
+                            outerFrontEntry.hit = true;
+                            outerFrontEntry.surface = SurfaceKind.MilltinaBody;
+                            outerFrontEntry.dist = dist;
+                            outerFrontEntry.posW = p0 * b0 + p1 * b1 + p2 * b2;
+                            outerFrontEntry.nrmW = nMix.sqrMagnitude > 1e-8f ? nMix.normalized : geoN.normalized;
+                            outerFrontEntry.triIdx = t;
+                            outerFrontEntry.b0 = b0;
+                            outerFrontEntry.b1 = b1;
+                            outerFrontEntry.b2 = b2;
+                        }
+                    }
+                }
+
+                return outerFrontEntry.hit;
             }
 
             /// <summary>
@@ -1063,6 +1249,7 @@ namespace VRProject.Playable
         public MilltinaNoBraBodyShape ActiveVariantShape => _boundBodyShape;
         public bool IsPartnerColliderActive => _partnerCollider.IsVisibleAndActive;
         public int ActiveSceneIndex => ResolveCurrentSceneIndex();
+        public bool LastNozzleUsedBuriedGuard { get; private set; }
         public Vector3 LastJetWorldPos { get; private set; }
         public Vector3 LastJetWorldForward { get; private set; } = Vector3.forward;
         public Vector3 LastJetEmitDirWorld { get; private set; } = Vector3.forward;
@@ -1196,6 +1383,47 @@ namespace VRProject.Playable
                 }
             }
             return maxErr;
+        }
+
+        /// <summary>
+        /// Diagnostic helper: counts how many Milltina-attached blobs sit on her BACK side
+        /// (behind chest bone along -chestFwd AND with outward normal pointing backward Dot(nrm, chestFwd) < -0.25).
+        /// </summary>
+        public void CountMilltinaFrontVsBackBlobs(
+            out int frontCount,
+            out int backCount,
+            out float minSignedFrontMeters,
+            out float minNormalFwdDot)
+        {
+            frontCount = 0;
+            backCount = 0;
+            minSignedFrontMeters = float.MaxValue;
+            minNormalFwdDot = float.MaxValue;
+
+            Transform ch = _cachedSoftBody != null ? _cachedSoftBody.chestBone : null;
+            if (ch == null) return;
+            Vector3 chPos = ch.position;
+            Vector3 chFwd = ch.forward.sqrMagnitude > 1e-6f ? ch.forward.normalized : Vector3.forward;
+
+            for (int i = 0; i < MaxBlobs; i++)
+            {
+                if (!_blobs[i].active) continue;
+                if (_blobs[i].surface != SurfaceKind.MilltinaBody && _blobs[i].surface != SurfaceKind.MilltinaFace)
+                    continue;
+                float signedFwd = Vector3.Dot(_blobs[i].lastWorldPos - chPos, chFwd);
+                float nrmDot = Vector3.Dot(_blobs[i].lastWorldNormal, chFwd);
+                if (signedFwd < minSignedFrontMeters) minSignedFrontMeters = signedFwd;
+                if (nrmDot < minNormalFwdDot) minNormalFwdDot = nrmDot;
+                if (signedFwd < -0.02f && nrmDot < -0.25f)
+                    backCount++;
+                else
+                    frontCount++;
+            }
+            if (frontCount == 0 && backCount == 0)
+            {
+                minSignedFrontMeters = 0f;
+                minNormalFwdDot = 0f;
+            }
         }
 
         private void Awake()
@@ -1553,11 +1781,11 @@ namespace VRProject.Playable
             // 2. Step True Plug-Axis Cohesive Liquid Stream (GPZ_JetStreamMesh + subtle break-off slugs)
             if (needCollision)
             {
-                ComputeLiveJetNozzlePose(out Vector3 nozzlePosW, out Vector3 nozzleAxisW);
+                ComputeLiveJetNozzlePose(out Vector3 nozzlePosW, out Vector3 nozzleAxisW, out float nozzleSpeedMul);
                 LastJetWorldPos = nozzlePosW;
                 LastJetWorldForward = nozzleAxisW;
 
-                EmitStreamNodesForCurrentPulse(dt, nozzlePosW, nozzleAxisW);
+                EmitStreamNodesForCurrentPulse(dt, nozzlePosW, nozzleAxisW, nozzleSpeedMul);
                 StepBallisticStreamNodes(dt);
                 RebuildCohesiveStreamMeshAndSlugs();
                 LastJetAlpha = (_activeJetStreamVertCount > 0 || _activeJetSlugCount > 0) ? 0.95f : 0f;
@@ -1587,16 +1815,16 @@ namespace VRProject.Playable
             LastPoolAlpha = _activeBlobCount > 0 ? Mathf.Clamp01(0.95f * globalAlpha) : 0f;
         }
 
-        private void EmitStreamNodesForCurrentPulse(float dt, Vector3 nozzlePosW, Vector3 nozzleAxisW)
+        private void EmitStreamNodesForCurrentPulse(float dt, Vector3 nozzlePosW, Vector3 nozzleAxisW, float nozzleSpeedMul)
         {
-            // Immediate first-frame burst pair when TriggerCum() fires (dt == 0) so cohesive stream mesh starts cleanly right away!
+            // Immediate first-frame burst pair when TriggerCum() fires (dt == 0) without blindly teleporting past skin!
             if (_jetNodesEmittedThisWave == 0)
             {
                 _currentChainPulse = 0;
                 _currentChainId = _jetWaveCounter * 8;
                 _currentChainSeq = 0;
-                EmitSingleStreamNode(0, 0.0f, nozzlePosW, nozzleAxisW, preAdvanceSec: 0.014f);
-                EmitSingleStreamNode(0, 0.02f, nozzlePosW, nozzleAxisW, preAdvanceSec: 0f);
+                EmitSingleStreamNode(0, 0.0f, nozzlePosW, nozzleAxisW, nozzleSpeedMul, preAdvanceSec: 0.004f);
+                EmitSingleStreamNode(0, 0.02f, nozzlePosW, nozzleAxisW, nozzleSpeedMul, preAdvanceSec: 0f);
                 return;
             }
 
@@ -1625,22 +1853,22 @@ namespace VRProject.Playable
                 _currentChainSeq = 0;
             }
 
-            // Dense continuous emission (every 8.5ms) so consecutive nodes link into ONE smooth cohesive 3D liquid rope!
+            // Dense continuous emission (every 8.0ms) so consecutive nodes link into ONE smooth cohesive 3D liquid rope!
             float intervalSec = _jetIsAdditive
-                ? (activePulse == 0 ? 0.013f : (activePulse == 1 ? 0.014f : 0.016f))
-                : (activePulse == 0 ? 0.0085f : (activePulse == 1 ? 0.0092f : 0.0105f));
+                ? (activePulse == 0 ? 0.0125f : (activePulse == 1 ? 0.0135f : 0.0155f))
+                : (activePulse == 0 ? 0.0080f : (activePulse == 1 ? 0.0088f : 0.0100f));
 
             _jetEmitAccumSec += dt;
             int safety = 0;
             while (_jetEmitAccumSec >= intervalSec && safety < 6)
             {
                 _jetEmitAccumSec -= intervalSec;
-                EmitSingleStreamNode(activePulse, pulseFrac, nozzlePosW, nozzleAxisW, preAdvanceSec: 0f);
+                EmitSingleStreamNode(activePulse, pulseFrac, nozzlePosW, nozzleAxisW, nozzleSpeedMul, preAdvanceSec: 0f);
                 safety++;
             }
         }
 
-        private void EmitSingleStreamNode(int pulseIndex, float pulseFrac, Vector3 nozzlePosW, Vector3 nozzleAxisW, float preAdvanceSec)
+        private void EmitSingleStreamNode(int pulseIndex, float pulseFrac, Vector3 nozzlePosW, Vector3 nozzleAxisW, float nozzleSpeedMul, float preAdvanceSec)
         {
             int slotIdx = -1;
             for (int i = 0; i < MaxStreamNodes; i++)
@@ -1689,28 +1917,37 @@ namespace VRProject.Playable
             float bell = Mathf.Sin(Mathf.Pow(pf, 0.72f) * Mathf.PI);
             float pressureEnv = Mathf.Lerp(0.24f, 1.0f, bell);
 
+            // Calibrated for ~half flight range (~6.5cm peak arc / ~14-18cm horizontal drop)
             float minSpd, maxSpd, baseRad;
             if (pulseIndex == 0)
             {
-                minSpd = 0.52f; maxSpd = 1.42f; baseRad = 0.0044f;
+                minSpd = 0.34f; maxSpd = 0.94f; baseRad = 0.0044f;
             }
             else if (pulseIndex == 1)
             {
-                minSpd = 0.36f; maxSpd = 1.10f; baseRad = 0.0038f;
+                minSpd = 0.24f; maxSpd = 0.72f; baseRad = 0.0038f;
             }
             else
             {
                 // Pulse 3: softer viscous spurt whose tail gently slows to an ooze that naturally dribbles over the plug tip & nearby skin
-                minSpd = 0.12f; maxSpd = 0.64f; baseRad = 0.0034f;
+                minSpd = 0.10f; maxSpd = 0.42f; baseRad = 0.0034f;
             }
 
-            float speed = Mathf.Lerp(minSpd, maxSpd, pressureEnv) * jetSpeedMultiplier;
+            float speed = Mathf.Lerp(minSpd, maxSpd, pressureEnv) * jetSpeedMultiplier * nozzleSpeedMul;
             Vector3 vel0 = emitDirW * speed;
             Vector3 startPos = nozzlePosW + (perpA * (NextRand01() - 0.5f) + perpB * (NextRand01() - 0.5f)) * 0.0012f;
-            Vector3 pos = preAdvanceSec > 0f
-                ? (startPos + vel0 * preAdvanceSec + 0.5f * LiquidGravityW * (preAdvanceSec * preAdvanceSec))
-                : startPos;
-            Vector3 vel = preAdvanceSec > 0f ? (vel0 + LiquidGravityW * preAdvanceSec) : vel0;
+            Vector3 pos = startPos;
+            Vector3 vel = vel0;
+            if (preAdvanceSec > 0f)
+            {
+                Vector3 candidatePos = startPos + vel0 * preAdvanceSec + 0.5f * LiquidGravityW * (preAdvanceSec * preAdvanceSec);
+                SurfaceHit earlyHit = TestBallisticSegmentCollision(startPos, candidatePos, baseRad, allowBodyAndPartner: true, allowPlug: false, checkBodyBackfaceEscape: false, out _);
+                if (!earlyHit.hit)
+                {
+                    pos = candidatePos;
+                    vel = vel0 + LiquidGravityW * preAdvanceSec;
+                }
+            }
 
             float pulseStr = pulseIndex == 0 ? 1.0f : (pulseIndex == 1 ? 0.78f : 0.56f);
             float nodeRad = baseRad * Mathf.Lerp(0.68f, 1.16f, pressureEnv) * jetScaleMultiplier;
@@ -1725,6 +1962,7 @@ namespace VRProject.Playable
                 hitHoldElapsed = 0f,
                 radius = nodeRad,
                 pulseStrength = pulseStr,
+                spawnPosW = startPos,
                 posW = pos,
                 prevPosW = startPos,
                 velW = vel,
@@ -1768,28 +2006,50 @@ namespace VRProject.Playable
                     nd.posW += nd.velW * dt;
                     nd.age += dt;
 
-                    // Test collision against ALL live active surfaces (Milltina Body, Milltina Face, Live Plug, Partner Body).
-                    // Allow LivePlug collision as soon as gravity bends velocity back toward the plug (Dot(vel, axis) <= 0)
-                    // or after brief 0.032s muzzle clearance so slow oozes coat the glans without false exit self-hits!
-                    bool allowBodyHit = nd.age >= 0.010f;
+                    // Test collision from frame 0 (NEVER skip body collision during muzzle frames!)
+                    // Allow LivePlug collision as soon as gravity bends velocity back toward the plug or after brief muzzle clearance.
+                    // Enable backface-escape guard once node is >= 2cm from spawn so fast moving-chest tunneling can NEVER exit Milltina's back!
+                    bool allowBodyHit = true;
                     bool returningToPlug = _framePlugCapsuleValid && Vector3.Dot(nd.velW, _framePlugAxis) <= 0.02f;
-                    bool allowPlugHit = _framePlugSurfaceAvailable && (nd.age >= 0.032f || (nd.age >= 0.012f && returningToPlug));
+                    bool allowPlugHit = _framePlugSurfaceAvailable && (nd.age >= 0.030f || (nd.age >= 0.010f && returningToPlug));
+                    bool checkEscape = nd.age >= 0.018f && (nd.posW - nd.spawnPosW).sqrMagnitude >= (0.022f * 0.022f);
 
-                    if (allowBodyHit || allowPlugHit)
+                    SurfaceHit hit = TestBallisticSegmentCollision(
+                        nd.prevPosW, nd.posW, nd.radius, allowBodyHit, allowPlugHit, checkEscape, out bool escapedBackface);
+                    if (hit.hit)
                     {
-                        SurfaceHit hit = TestBallisticSegmentCollision(nd.prevPosW, nd.posW, nd.radius, allowBodyHit, allowPlugHit);
-                        if (hit.hit)
+                        DepositImpactLiquid(in nd, in hit);
+                        nd.hasHit = true;
+                        nd.hitHoldElapsed = 0f;
+                        nd.posW = hit.posW + hit.nrmW * 0.0008f;
+                        nd.hitPosW = nd.posW;
+                        nd.velW = Vector3.zero;
+                        _jetLandedCount++;
+                        liveCount++;
+                        continue;
+                    }
+
+                    if (escapedBackface)
+                    {
+                        // Node tunneled into Milltina's torso (e.g., during fast BPM chest motion) and attempted to exit her back!
+                        // Snap cleanly onto the front surface it crossed from spawnPosW -> posW, or absorb so ZERO droplets ever hit her back.
+                        SurfaceHit frontSnap = default;
+                        if (_bodyCollider.RaycastSegment(nd.spawnPosW, nd.posW, Vector3.Distance(nd.spawnPosW, nd.posW), SurfaceKind.MilltinaBody, ref frontSnap))
                         {
-                            DepositImpactLiquid(in nd, in hit);
+                            DepositImpactLiquid(in nd, in frontSnap);
                             nd.hasHit = true;
                             nd.hitHoldElapsed = 0f;
-                            nd.posW = hit.posW + hit.nrmW * 0.0008f;
+                            nd.posW = frontSnap.posW + frontSnap.nrmW * 0.0008f;
                             nd.hitPosW = nd.posW;
                             nd.velW = Vector3.zero;
                             _jetLandedCount++;
                             liveCount++;
-                            continue;
                         }
+                        else
+                        {
+                            nd.active = false;
+                        }
+                        continue;
                     }
 
                     // Cleanly expire nodes that fall past floor/mattress or exceed lifetime (zero floating in open space!)
@@ -1821,15 +2081,18 @@ namespace VRProject.Playable
             Vector3 segEnd,
             float streamRadius,
             bool allowBodyAndPartner,
-            bool allowPlug)
+            bool allowPlug,
+            bool checkBodyBackfaceEscape,
+            out bool bodyBackfaceEscaped)
         {
             SurfaceHit best = default;
+            bodyBackfaceEscaped = false;
             float maxDist = Vector3.Distance(segStart, segEnd) + 0.002f;
 
             if (allowBodyAndPartner)
             {
                 if (_bodyCollider.IsVisibleAndActive)
-                    _bodyCollider.RaycastSegment(segStart, segEnd, maxDist, SurfaceKind.MilltinaBody, ref best);
+                    _bodyCollider.RaycastSegment(segStart, segEnd, maxDist, SurfaceKind.MilltinaBody, ref best, checkBodyBackfaceEscape, out bodyBackfaceEscaped);
                 if (_faceCollider.IsVisibleAndActive)
                     _faceCollider.RaycastSegment(segStart, segEnd, best.hit ? best.dist : maxDist, SurfaceKind.MilltinaFace, ref best);
                 if (_partnerCollider.IsVisibleAndActive)
@@ -1847,6 +2110,9 @@ namespace VRProject.Playable
                     IntersectAnalyticPlugCapsule(segStart, segEnd, streamRadius, best.hit ? best.dist : maxDist, ref best);
                 }
             }
+
+            if (best.hit)
+                bodyBackfaceEscaped = false;
 
             return best;
         }
@@ -2461,8 +2727,14 @@ namespace VRProject.Playable
             });
         }
 
-        private void ComputeLiveJetNozzlePose(out Vector3 nozzlePosW, out Vector3 nozzleAxisW)
+        private void ComputeLiveJetNozzlePose(out Vector3 nozzlePosW, out Vector3 nozzleAxisW, out float nozzleSpeedMul)
         {
+            nozzleSpeedMul = 1.0f;
+            LastNozzleUsedBuriedGuard = false;
+            Vector3 rawTipW;
+            Vector3 rawAxisW;
+            bool hasLivePlug = false;
+
             // 1. Live visual plug (exact bent GST_HBC.003 -> GST_HBC.005 tip direction in ALL scenes!)
             if (_cachedPlugVisual != null && _cachedPlugVisual.IsPlugVisible)
             {
@@ -2471,33 +2743,35 @@ namespace VRProject.Playable
                     tipDir = _cachedPlugVisual.LastVisualTipWorld - _cachedPlugVisual.LastVisualBaseWorld;
                 if (tipDir.sqrMagnitude > 1e-4f)
                 {
-                    nozzleAxisW = tipDir.normalized;
-                    nozzlePosW = _cachedPlugVisual.LastVisualTipWorld + nozzleAxisW * jetTipForwardOffsetMeters;
-                    return;
+                    rawAxisW = tipDir.normalized;
+                    rawTipW = _cachedPlugVisual.LastVisualTipWorld + rawAxisW * jetTipForwardOffsetMeters;
+                    hasLivePlug = true;
+                }
+                else
+                {
+                    rawAxisW = Vector3.forward;
+                    rawTipW = transform.position + Vector3.up;
                 }
             }
-
             // 2. Live GPZOpenXRContactBridge plug pose (ALL scenes: Kneel, Lap, AllFours, Supine, XR hand plug)
-            if (_cachedGpzBridge != null && _cachedGpzBridge.HasLivePlugPose)
+            else if (_cachedGpzBridge != null && _cachedGpzBridge.HasLivePlugPose)
             {
                 Vector3 ax = _cachedGpzBridge.LastPlugAxisWorld;
-                nozzleAxisW = ax.sqrMagnitude > 1e-6f ? ax.normalized : Vector3.forward;
-                nozzlePosW = _cachedGpzBridge.LastPlugTipWorld + nozzleAxisW * jetTipForwardOffsetMeters;
-                return;
+                rawAxisW = ax.sqrMagnitude > 1e-6f ? ax.normalized : Vector3.forward;
+                rawTipW = _cachedGpzBridge.LastPlugTipWorld + rawAxisW * jetTipForwardOffsetMeters;
+                hasLivePlug = true;
             }
-
             // 3. Explicit active worldPlugTransform (e.g. EditMode tests or custom XR plug object)
-            if (_cachedGpzBridge != null && _cachedGpzBridge.worldPlugTransform != null && _cachedGpzBridge.worldPlugTransform.gameObject.activeInHierarchy)
+            else if (_cachedGpzBridge != null && _cachedGpzBridge.worldPlugTransform != null && _cachedGpzBridge.worldPlugTransform.gameObject.activeInHierarchy)
             {
                 Transform pt = _cachedGpzBridge.worldPlugTransform;
-                nozzleAxisW = pt.forward.sqrMagnitude > 1e-6f ? pt.forward.normalized : Vector3.forward;
+                rawAxisW = pt.forward.sqrMagnitude > 1e-6f ? pt.forward.normalized : Vector3.forward;
                 float pLen = _cachedGpzBridge.plugLengthMeters > 0.01f ? _cachedGpzBridge.plugLengthMeters : 0.135f;
-                nozzlePosW = pt.position + nozzleAxisW * (pLen + jetTipForwardOffsetMeters);
-                return;
+                rawTipW = pt.position + rawAxisW * (pLen + jetTipForwardOffsetMeters);
+                hasLivePlug = true;
             }
-
             // 4. No-plug fallback (only when no plug exists in scene at all): aim naturally toward upper cleavage
-            if (_cachedSoftBody != null && _cachedSoftBody.chestBone != null)
+            else if (_cachedSoftBody != null && _cachedSoftBody.chestBone != null)
             {
                 Transform ch = _cachedSoftBody.chestBone;
                 Vector3 chestFwd = ch.forward.sqrMagnitude > 1e-6f ? ch.forward.normalized : Vector3.forward;
@@ -2506,15 +2780,48 @@ namespace VRProject.Playable
                     ? 0.5f * (_cachedSoftBody.breastLeft.position + _cachedSoftBody.breastRight.position)
                     : ch.position + chestFwd * 0.08f;
 
-                Vector3 tipW = breastMidW + chestFwd * 0.24f - chestUp * 0.02f;
+                Vector3 tipW = breastMidW + chestFwd * 0.21f - chestUp * 0.02f;
                 Vector3 targetAim = breastMidW + chestFwd * 0.06f + chestUp * 0.055f;
                 nozzleAxisW = (targetAim - tipW).normalized;
                 nozzlePosW = tipW;
                 return;
             }
+            else
+            {
+                nozzleAxisW = Vector3.forward;
+                nozzlePosW = transform.position + Vector3.up;
+                return;
+            }
 
-            nozzleAxisW = Vector3.forward;
-            nozzlePosW = transform.position + Vector3.up;
+            // Anti-Torso-Penetration Guard (fixes Kneel M0/M1 where horizontal plug tip sits deep inside CPU sternum/ribcage):
+            // If the live plug tip is physically buried inside Milltina_body and shooting forward along rawAxisW would tunnel
+            // straight through her ribcage out her back, pull emission right outside the front chest/cleavage entry wall
+            // and deflect organically along the front skin tangent so liquid splashes across her FRONT cleavage & breasts!
+            if (hasLivePlug && _bodyCollider.IsVisibleAndActive)
+            {
+                Vector3 chFwd = (_cachedSoftBody != null && _cachedSoftBody.chestBone != null && _cachedSoftBody.chestBone.forward.sqrMagnitude > 1e-6f)
+                    ? _cachedSoftBody.chestBone.forward.normalized
+                    : Vector3.forward;
+                if (_bodyCollider.DetectBuriedNozzleInsideTorso(rawTipW, rawAxisW, chFwd, out SurfaceHit frontEntry))
+                {
+                    LastNozzleUsedBuriedGuard = true;
+                    Vector3 enterN = frontEntry.nrmW;
+                    Vector3 skinTan = rawAxisW - enterN * Vector3.Dot(rawAxisW, enterN);
+                    if (skinTan.sqrMagnitude < 1e-4f)
+                        skinTan = Vector3.up - enterN * Vector3.Dot(Vector3.up, enterN);
+                    skinTan = skinTan.sqrMagnitude > 1e-4f ? skinTan.normalized : Vector3.up;
+
+                    // Start 2.2cm outside the struck front chest/cleavage wall and stream upward & into the front cleavage/upper chest
+                    // so liquid visibly splashes across Milltina's FRONT breasts/chest & plug without penetrating to her back!
+                    nozzlePosW = frontEntry.posW + enterN * 0.022f;
+                    nozzleAxisW = (-enterN * 0.50f + skinTan * 0.86f).normalized;
+                    nozzleSpeedMul = 0.82f;
+                    return;
+                }
+            }
+
+            nozzlePosW = rawTipW;
+            nozzleAxisW = rawAxisW;
         }
 
         private void SyncAllActiveTrailFrames()
