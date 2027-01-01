@@ -401,6 +401,9 @@ void GPZ_RealKeep(float3 pOS, float3 nOS)
 {
     gpz_real0 = 0;
     gpz_real1 = 0;
+#if defined(SHADER_API_MOBILE)
+    return;
+#else
     if((_GPZ_RealJet > 0.5 && _GPZ_RealJet < 2.5) || _GPZ_RealEnable < 0.5 || _GPZ_RealMode < 0.5 || _GPZ_RealFollow > 0.5) return;
     float3 pW = lilTransformOStoWS(pOS);
     float  u  = GPZ_RealUnit();
@@ -418,10 +421,14 @@ void GPZ_RealKeep(float3 pOS, float3 nOS)
     }
     gpz_real0 = float4(pW, near);
     gpz_real1 = normalize(mul((float3x3)LIL_MATRIX_M, nOS));
+#endif
 }
 
 void GPZ_RealPixelNormal(inout lilFragData fd, float4 r0, float3 r1)
 {
+#if defined(SHADER_API_MOBILE)
+    return;
+#else
     if(r0.w <= 0 || _GPZ_DentNormal < 0.5) return;
     float3 p  = r0.xyz;
     float3 n  = normalize(r1);
@@ -461,6 +468,7 @@ void GPZ_RealPixelNormal(inout lilFragData fd, float4 r0, float3 r1)
     fd.reflectionN = fd.N;
     fd.matcapN = fd.N;
     fd.matcap2ndN = fd.N;
+#endif
 }
 #else
     #define GPZ_RealKeep(p, n)
@@ -482,6 +490,9 @@ float3 GPZ_RotateTo(float3 v, float3 a, float3 b)
 
 void GPZ_RealJet(inout float3 pOS, inout float3 nOS)
 {
+#if defined(SHADER_API_MOBILE)
+    return;
+#else
     if(_GPZ_RealJet < 0.5 || _GPZ_RealJet > 2.5) return;
     if(_GPZ_RealJet > 1.5)
     {
@@ -519,6 +530,7 @@ void GPZ_RealJet(inout float3 pOS, inout float3 nOS)
         nOS = GPZ_RotateTo(nOS, from, to);
     }
     pOS += lilTransformWStoOS(rod.tip);
+#endif
 }
 #else
     #define GPZ_RealJet(p, n)
@@ -551,6 +563,9 @@ void GPZ_RealFollowStep(float3 s, float3 c, float3 n, float room, GPZRealRod rod
 
 float GPZ_RealFollow(inout float3 pOS, inout float3 nOS, float4 tangentOS, float2 uv6, float2 uv7)
 {
+#if defined(SHADER_API_MOBILE)
+    return 0;
+#else
     if(_GPZ_RealFollow < 0.5 || _GPZ_RealEnable < 0.5 || _GPZ_RealMode < 0.5) return 0;
     float2 mk = saturate(uv7);
     if(max(mk.x, mk.y) <= 0.001) return 0;
@@ -619,6 +634,7 @@ float GPZ_RealFollow(inout float3 pOS, inout float3 nOS, float4 tangentOS, float
 #endif
     pOS = lilTransformWStoOS(c - sn * (k.x - lift));
     return showMask ? view : press;
+#endif
 }
 #else
     #define GPZ_RealFollow(p, n, t, a, b) 0.0
@@ -1153,6 +1169,9 @@ float GPZ_Touch(inout float3 pOS, float3 nOS, float2 uv0, out float4 t0, out flo
 #if defined(GPZ_PIXEL_NORMAL)
     void GPZ_TouchPixelNormal(inout lilFragData fd, float4 t0, float4 t1)
     {
+    #if defined(SHADER_API_MOBILE)
+        return;
+    #else
         if(t0.w <= 0 || _GPZ_TouchEnable < 0.5 || _GPZ_TouchDepth <= 0) return;
         float3 p = t0.xyz;
         float3 n = normalize(t1.xyz);
@@ -1186,6 +1205,7 @@ float GPZ_Touch(inout float3 pOS, float3 nOS, float2 uv0, out float4 t0, out flo
         fd.reflectionN = fd.N;
         fd.matcapN = fd.N;
         fd.matcap2ndN = fd.N;
+    #endif
     }
 #else
     #define GPZ_TouchPixelNormal(fd, t0, t1)
@@ -1197,6 +1217,9 @@ float GPZ_Touch(inout float3 pOS, float3 nOS, float2 uv0, out float4 t0, out flo
 #if defined(GPZ_USE_UZUMORE)
 float3 GPZ_Uzumore(float3 pos, float3 normalOS, float2 uv)
 {
+#if defined(SHADER_API_MOBILE)
+    return pos;
+#else
     if(_UzumoreAmount <= 0) return pos;
 
     const float3 wnormal = lilTransformDirOStoWS(normalOS, true);
@@ -1222,6 +1245,7 @@ float3 GPZ_Uzumore(float3 pos, float3 normalOS, float2 uv)
     }
 
     return pos;
+#endif
 }
 #else
     #define GPZ_Uzumore(p, n, uv) (p)
@@ -1300,7 +1324,7 @@ float3 GPZ_Uzumore(float3 pos, float3 normalOS, float2 uv)
             // Quest 3 standalone runs Low URP without DepthTexture; skip unbound _CameraDepthTexture.GetDimensions on Adreno Vulkan.
             gpz_invDepthSize = 0.0;
             return false;
-        #endif
+        #else
         GPZ_SetupProjection();
         gpz_eyeOrigin = float2(floor(fragPx.x / LIL_SCREENPARAMS.x) * LIL_SCREENPARAMS.x, 0);
         #if defined(SHADER_API_D3D9) || defined(SHADER_TARGET_SURFACE_ANALYSIS)
@@ -1316,6 +1340,7 @@ float3 GPZ_Uzumore(float3 pos, float3 normalOS, float2 uv)
             gpz_invDepthSize = 1.0 / dim;
             return dim.x > 16;
         #endif
+        #endif
     }
 
     void GPZ_DepthUVTransform(bool flipY, float2 corr, out float2 S, out float2 O)
@@ -1328,8 +1353,12 @@ float3 GPZ_Uzumore(float3 pos, float3 normalOS, float2 uv)
 
     float GPZ_ReadDepthUV(float2 uv)
     {
+    #if defined(SHADER_API_MOBILE)
+        return 1e6;
+    #else
         float raw = LIL_SAMPLE_SCREEN_LOD(_CameraDepthTexture, gpz_sampler_point_clamp, uv, 0).r;
         return GPZ_LinearDepth(raw, uv * LIL_SCREENPARAMS.xy);
+    #endif
     }
 
     float GPZ_Smooth01(float x)
@@ -1340,6 +1369,9 @@ float3 GPZ_Uzumore(float3 pos, float3 normalOS, float2 uv)
 
     float GPZ_ReadDepth(float2 px)
     {
+    #if defined(SHADER_API_MOBILE)
+        return 1e6;
+    #else
         float2 lp = px - gpz_eyeOrigin;
         if(any(lp < 0) || any(lp >= LIL_SCREENPARAMS.xy)) return 1e6;
         float2 uv = lilCameraDepthTexel(px) * gpz_invDepthSize;
@@ -1350,6 +1382,7 @@ float3 GPZ_Uzumore(float3 pos, float3 normalOS, float2 uv)
             if(raw >= 1.0 - 1e-6) return 1e6;
         #endif
         return GPZ_LinearDepth(raw, lp);
+    #endif
     }
 
     float GPZ_IGN(float2 px)
@@ -1364,6 +1397,9 @@ float3 GPZ_Uzumore(float3 pos, float3 normalOS, float2 uv)
 
     float2 GPZ_QuadShare(float2 v, float k, float2 px)
     {
+    #if defined(SHADER_API_MOBILE)
+        return v;
+    #else
         float2 q  = GPZ_QuadPos(px);
         float3 vk = float3(v * k, k);
         float3 r0 = -ddy(vk * (1.0 - q.y));
@@ -1378,6 +1414,7 @@ float3 GPZ_Uzumore(float3 pos, float3 normalOS, float2 uv)
         sum += p01.z > 0 ? p01 : 0;
         sum += p11.z > 0 ? p11 : 0;
         return sum.z > 1e-4 ? sum.xy / sum.z : v;
+    #endif
     }
 
     float GPZ_SlopeBias(lilFragData fd, float4 cC)
@@ -1391,6 +1428,9 @@ float3 GPZ_Uzumore(float3 pos, float3 normalOS, float2 uv)
 
     float GPZ_SSAO(lilFragData fd, float objScale, float rot, float u, float4 cC, float2 corr, bool flipY, float slope)
     {
+    #if defined(SHADER_API_MOBILE)
+        return 1.0;
+    #else
         bool   dual = _GPZ_AOMode > 0.5;
         float  wideK = max(_GPZ_AOWide, 1.0);
         int    n    = (int)clamp(_GPZ_AOSamples, 1, 48);
@@ -1435,10 +1475,14 @@ float3 GPZ_Uzumore(float3 pos, float3 normalOS, float2 uv)
             dir = float2(dir.x * rotStep.x - dir.y * rotStep.y, dir.x * rotStep.y + dir.y * rotStep.x);
         }
         return pow(saturate(1.0 - ao / max(wsum, 1e-4)), _GPZ_AOPower);
+    #endif
     }
 
     float GPZ_ContactShadow(lilFragData fd, float3 L, float objScale, float noise, float4 cC, float2 corr, bool flipY, float slope)
     {
+    #if defined(SHADER_API_MOBILE)
+        return 1.0;
+    #else
         int    n    = (int)clamp(_GPZ_CSSteps, 1, 32);
         n = min(n, max(2, (int)ceil(n * gpz_fade)));
         float  invN = 1.0 / n;
@@ -1478,6 +1522,7 @@ float3 GPZ_Uzumore(float3 pos, float3 normalOS, float2 uv)
             }
         }
         return 1.0 - occ * (1.0 - _GPZ_CSNormalBias + _GPZ_CSNormalBias * saturate(dot(fd.N, L)));
+    #endif
     }
 
     float GPZ_SegSegDist(float3 p1, float3 q1, float3 p2, float3 q2, out float s, out float t)
@@ -1511,8 +1556,8 @@ float3 GPZ_Uzumore(float3 pos, float3 normalOS, float2 uv)
     float GPZ_RodShadow(lilFragData fd, float3 p, float3 Lws)
     {
         if(_GPZ_RodEnable < 0.5) return 1;
-        float3 n, L, a, b;
-        float  R, R1, bias, reach;
+        float3 n = 0, L = 0, a = 0, b = 0;
+        float  R = 0.01, R1 = 0.02, bias = 0, reach = 0;
         #if defined(GPZ_USE_REAL)
         if(_GPZ_RealMode > 0.5)
         {
@@ -1697,6 +1742,9 @@ float3 GPZ_Uzumore(float3 pos, float3 normalOS, float2 uv)
 
     void GPZ_Debug(inout lilFragData fd, float press)
     {
+    #if defined(SHADER_API_MOBILE)
+        return;
+    #else
         if(_GPZ_OccDebug < 0.5) return;
         bool hasDepth = GPZ_SetupDepth(fd.positionCS.xy);
         float3 none = gpz_depthState < 0 ? float3(1, 0, 1) : float3(0.15, 0.15, 0.3);
@@ -1742,6 +1790,7 @@ float3 GPZ_Uzumore(float3 pos, float3 normalOS, float2 uv)
             float d = GPZ_ReadDepth(px);
             fd.col.rgb = d > 1e5 ? float3(0, 0, 0.5) : (frac(d * 4.0).xxx * 0.8 + 0.2) * tint;
         }
+    #endif
     }
 #else
     #define GPZ_ComputeOcclusion(fd)
@@ -2070,6 +2119,9 @@ float3 GPZ_Uzumore(float3 pos, float3 normalOS, float2 uv)
 
     void GPZ_RealSkin(inout float3 pOS, float3 nOS, float2 uv6, float2 uv7)
     {
+    #if defined(SHADER_API_MOBILE)
+        return;
+    #else
         if(_GPZ_RealJet < 2.5) return;
     #if defined(GPZ_VERTEX_NORMAL)
         if(!GPZ_RealStickOn() && !GPZ_CumSkinOn()) { pOS = 0; return; }
@@ -2083,12 +2135,13 @@ float3 GPZ_Uzumore(float3 pos, float3 normalOS, float2 uv)
     #else
         pOS = 0;
     #endif
+    #endif
     }
 #else
     #define GPZ_RealSkin(p, n, a, b)
 #endif
 
-#if defined(GPZ_VERTEX_NORMAL) && defined(GPZ_USE_REAL)
+#if defined(GPZ_VERTEX_NORMAL) && defined(GPZ_USE_REAL) && !defined(SHADER_API_MOBILE)
     static float gpz_stick = 0;
 
     void GPZ_RealStickApply(inout lilFragData fd, float3 rest)
@@ -2236,7 +2289,7 @@ float3 GPZ_Uzumore(float3 pos, float3 normalOS, float2 uv)
     #define GPZ_Blush(fd, press)
 #endif
 
-#if defined(GPZ_USE_REAL) && defined(GPZ_FORWARD_BASE)
+#if defined(GPZ_USE_REAL) && defined(GPZ_FORWARD_BASE) && !defined(SHADER_API_MOBILE)
     void GPZ_RealView(inout lilFragData fd, float press)
     {
         if(_GPZ_OccDebug < 7.5) return;

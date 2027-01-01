@@ -16,18 +16,23 @@ namespace VRGame.Editor.PipelineTools
         private const string QuestPlayableScenePath = "Assets/Scenes/MilltinaPlayableScene.unity";
         private const string QuestSampleScenePath = "Assets/Scenes/SampleScene.unity";
         private const string LilToonDisableOptimizationSymbol = "LILTOON_DISABLE_OPTIMIZATION";
-        private const string DefaultQuestApkRelativePath = "work_unity/builds/milltina_quest3.apk";
+        private const string QuestProductName = "pz-sim";
+        private const string DefaultQuestApkRelativePath = "work_unity/builds/pz-sim.apk";
 
         /// <summary>
         /// Configures Android / Quest 3 build settings via Unity APIs (never raw YAML edits):
-        /// 1. Ensures MilltinaPlayableScene.unity is enabled at index 0 in EditorBuildSettings.
-        /// 2. Sets Android Minimum API Level to API 32 (Android 12L) for Horizon OS v72..v74+ compatibility.
-        /// 3. Adds LILTOON_DISABLE_OPTIMIZATION to Android & Standalone Scripting Define Symbols
+        /// 1. Sets PlayerSettings.productName to "pz-sim" (displayed on Quest 3 app launcher).
+        /// 2. Ensures MilltinaPlayableScene.unity is enabled at index 0 in EditorBuildSettings.
+        /// 3. Sets Android Minimum API Level to API 32 (Android 12L) for Horizon OS v72..v74+ compatibility.
+        /// 4. Adds LILTOON_DISABLE_OPTIMIZATION to Android & Standalone Scripting Define Symbols
         ///    to prevent lilToon 2.4.1 Issue #205 / PR #443 (CBUFFER_START injection into ReferenceUVs pass).
         /// </summary>
         [MenuItem("VRGame/Pipeline/Configure Quest 3 Build Settings")]
         public static void ConfigureQuest3BuildSettingsBatch()
         {
+            // 0. Set Quest / App display name
+            PlayerSettings.productName = QuestProductName;
+
             // 1. Ensure EditorBuildSettings has MilltinaPlayableScene enabled at index 0
             string playableGuid = AssetDatabase.AssetPathToGUID(QuestPlayableScenePath);
             if (string.IsNullOrEmpty(playableGuid))
@@ -74,12 +79,14 @@ namespace VRGame.Editor.PipelineTools
 
             string enabledScenes = string.Join(",", EditorBuildSettings.scenes.Where(s => s.enabled).Select(s => s.path));
             Debug.Log(
-                $"QUEST_BUILD_CFG: scenes=[{enabledScenes}] minSdk={(int)PlayerSettings.Android.minSdkVersion} " +
+                $"QUEST_BUILD_CFG: productName='{PlayerSettings.productName}' scenes=[{enabledScenes}] minSdk={(int)PlayerSettings.Android.minSdkVersion} " +
                 $"targetSdk={(int)PlayerSettings.Android.targetSdkVersion} arch={PlayerSettings.Android.targetArchitectures} " +
                 $"androidDefineAdded={androidAdded} standaloneDefineAdded={standaloneAdded} " +
                 $"androidSymbols='{androidSymbols}' standaloneSymbols='{standaloneSymbols}'");
             Debug.Log(
                 "RESULT_JSON:{\"pass\":true," +
+                $"\"product_name\":\"{PlayerSettings.productName}\"," +
+                $"\"default_apk\":\"{DefaultQuestApkRelativePath}\"," +
                 $"\"min_sdk\":{(int)PlayerSettings.Android.minSdkVersion}," +
                 $"\"android_define_has_liltoon_disable\":{HasSymbol(androidSymbols, LilToonDisableOptimizationSymbol).ToString().ToLowerInvariant()}," +
                 $"\"standalone_define_has_liltoon_disable\":{HasSymbol(standaloneSymbols, LilToonDisableOptimizationSymbol).ToString().ToLowerInvariant()}," +
@@ -90,7 +97,7 @@ namespace VRGame.Editor.PipelineTools
         /// <summary>
         /// Builds a Quest 3 standalone Android APK in batchmode and validates 0 build/shader errors.
         /// Args:
-        ///   -outputApk <path>           Default: work_unity/builds/milltina_quest3.apk
+        ///   -outputApk <path>           Default: work_unity/builds/pz-sim.apk
         ///   -devBuild <true|false>      Default: false
         ///   -reimportContainers <bool>  Default: false (reimports GPZ_lilSSRT & lilSSRT .lilcontainer assets first)
         /// </summary>
