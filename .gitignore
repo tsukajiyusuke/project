@@ -17,6 +17,7 @@ unity_project/[Mm]emory[Cc]aptures/
 unity_project/[Rr]ecordings/
 unity_project/.vs/
 unity_project/.gradle/
+unity_project/.utmp/
 unity_project/ExportedObj/
 unity_project/.consulo/
 unity_project/*.csproj
