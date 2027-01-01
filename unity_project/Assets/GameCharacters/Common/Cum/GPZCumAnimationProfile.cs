@@ -60,16 +60,66 @@ namespace VRProject.Playable
             public string poolBRootBoneName = "Chest";
         }
 
+        [Serializable]
+        public class ViscousSurfacePatch
+        {
+            public MilltinaNoBraBodyShape bodyShape = MilltinaNoBraBodyShape.NoBra_Big100_Cow100;
+            public int gridU = 16;
+            public int gridV = 16;
+            public string primaryBoneName = "Chest";
+            public string[] boneNames = Array.Empty<string>();
+            public int[] bone0 = Array.Empty<int>();
+            public int[] bone1 = Array.Empty<int>();
+            public float[] weight0 = Array.Empty<float>();
+            public float[] weight1 = Array.Empty<float>();
+            public Vector3[] localPos0 = Array.Empty<Vector3>();
+            public Vector3[] localPos1 = Array.Empty<Vector3>();
+            public Vector3[] localNrm0 = Array.Empty<Vector3>();
+            public Vector3[] localNrm1 = Array.Empty<Vector3>();
+            public Vector2 impactUvCenter = new Vector2(0.5f, 0.72f);
+            public Vector2 impactUvSpread = new Vector2(0.28f, 0.16f);
+
+            public bool IsValid
+            {
+                get
+                {
+                    int n = gridU * gridV;
+                    return gridU >= 4 && gridV >= 4
+                        && boneNames != null && boneNames.Length > 0
+                        && bone0 != null && bone0.Length == n
+                        && bone1 != null && bone1.Length == n
+                        && weight0 != null && weight0.Length == n
+                        && weight1 != null && weight1.Length == n
+                        && localPos0 != null && localPos0.Length == n
+                        && localPos1 != null && localPos1.Length == n
+                        && localNrm0 != null && localNrm0.Length == n
+                        && localNrm1 != null && localNrm1.Length == n;
+                }
+            }
+        }
+
         [Header("Shared Visual Assets")]
         public Material milkMaterial;
         public Mesh jetMesh;
         public float jetScale = 1.0f;
         public Vector3 jetNozzleLocalOffset = Vector3.zero;
 
-        [Header("Per-Body-Variant Skinned Pool Meshes (Milltina Upper Cleavage Root)")]
+        [Header("Viscous Liquid Particle System Assets")]
+        public Material particleLiquidMaterial;
+        public Material particleTrailMaterial;
+        public Mesh viscousDropletMesh;
+        public Mesh viscousStrandMesh;
+
+        [Header("Per-Body-Variant Skinned Surface Patches (Milltina Upper Cleavage & Breasts)")]
+        public ViscousSurfacePatch[] variantSurfacePatches = Array.Empty<ViscousSurfacePatch>();
+
+        [Header("Scene 3 (AllFours) Partner Sub-Navel Skinned Surface Patch")]
+        public ViscousSurfacePatch partnerSubNavelSurfacePatch;
+
+        [Header("Legacy Per-Body-Variant Skinned Pool Meshes (Retained for Reference)")]
         public VariantPoolSet[] variantPools = Array.Empty<VariantPoolSet>();
 
-        [Header("Scene 3 (AllFours) Partner Sub-Navel Skinned Pool Meshes")]
+        [Header("Legacy Scene 3 Partner Sub-Navel Pool Meshes")]
         public VariantPoolSet partnerSubNavelPool;
 
         [Header("Baked Animation Curves (from GPZ_Cum_Exec / Stay / Clear)")]
@@ -89,16 +139,48 @@ namespace VRProject.Playable
             return variantPools[0];
         }
 
+        public ViscousSurfacePatch FindVariantSurfacePatch(MilltinaNoBraBodyShape shape)
+        {
+            if (variantSurfacePatches == null || variantSurfacePatches.Length == 0)
+                return null;
+            for (int i = 0; i < variantSurfacePatches.Length; i++)
+            {
+                if (variantSurfacePatches[i] != null && variantSurfacePatches[i].bodyShape == shape && variantSurfacePatches[i].IsValid)
+                    return variantSurfacePatches[i];
+            }
+            return variantSurfacePatches[0];
+        }
+
         public bool HasPartnerSubNavelPool =>
             partnerSubNavelPool != null &&
             partnerSubNavelPool.poolAMesh != null &&
             partnerSubNavelPool.poolBMesh != null;
 
+        public bool HasPartnerSurfacePatch =>
+            partnerSubNavelSurfacePatch != null &&
+            partnerSubNavelSurfacePatch.IsValid;
+
+        public bool HasViscousParticleAssets
+        {
+            get
+            {
+                if (particleLiquidMaterial == null || particleTrailMaterial == null ||
+                    viscousDropletMesh == null || viscousStrandMesh == null ||
+                    variantSurfacePatches == null || variantSurfacePatches.Length < 3)
+                    return false;
+                for (int i = 0; i < variantSurfacePatches.Length; i++)
+                {
+                    if (variantSurfacePatches[i] == null || !variantSurfacePatches[i].IsValid)
+                        return false;
+                }
+                return true;
+            }
+        }
+
         public bool IsComplete =>
             milkMaterial != null &&
             jetMesh != null &&
-            variantPools != null &&
-            variantPools.Length >= 3 &&
+            HasViscousParticleAssets &&
             execPhase != null && execPhase.durationSec > 0.1f &&
             stayPhase != null && stayPhase.durationSec > 0.1f &&
             clearPhase != null && clearPhase.durationSec > 0.05f;

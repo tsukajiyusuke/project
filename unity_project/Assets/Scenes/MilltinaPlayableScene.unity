@@ -5610,6 +5610,9 @@ MonoBehaviour:
   appearanceController: {fileID: 174273449}
   jetScaleMultiplier: 1
   jetTipForwardOffsetMeters: -0.005
+  liquidScaleMultiplier: 1
+  dripSpeedMultiplier: 1
+  enablePlugViscousStrings: 1
   enablePlugWrapStretch: 1
   plugWrapClearanceMeters: 0.0045
   plugWrapSkirtMeters: 0.038
