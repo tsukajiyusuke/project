@@ -562,6 +562,9 @@ namespace VRGame.Editor.PipelineTools
             var hiddenForSkinCu = new List<Renderer>();
             var hiddenForRoom = new List<Renderer>();
             var hiddenForShadowNoChar = new List<Renderer>();
+            int savedBrightness = advCtrl != null ? advCtrl.BrightnessLevel : AdvancedSettingsController.DefaultBrightnessLevel;
+            Camera cam = null;
+            int exitCode = 0;
 
             try
             {
@@ -593,7 +596,7 @@ namespace VRGame.Editor.PipelineTools
                     }
                 }
 
-                var cam = camGo.AddComponent<Camera>();
+                cam = camGo.AddComponent<Camera>();
                 cam.nearClipPlane = 0.03f;
                 cam.farClipPlane = 30f;
                 cam.clearFlags = CameraClearFlags.SolidColor;
@@ -866,7 +869,7 @@ namespace VRGame.Editor.PipelineTools
                     lumLv1, lumLv2, lumLv3, lumLv4));
 
                 if (!allOk)
-                    EditorApplication.Exit(1);
+                    exitCode = 1;
             }
             finally
             {
@@ -883,7 +886,7 @@ namespace VRGame.Editor.PipelineTools
                 if (probe != null) probe.enabled = true;
                 if (globalVol != null) globalVol.enabled = true;
                 SyncDaytimeBaselineLightsInActiveScene();
-                if (advCtrl != null) advCtrl.SetBrightnessLevel(4);
+                if (advCtrl != null) advCtrl.SetBrightnessLevel(savedBrightness);
                 foreach (var r in hiddenForSkinCu) if (r != null) r.enabled = true;
                 foreach (var r in hiddenForRoom) if (r != null) r.enabled = true;
                 foreach (var r in hiddenForShadowNoChar) if (r != null) r.enabled = true;
@@ -898,6 +901,8 @@ namespace VRGame.Editor.PipelineTools
                     }
                 }
 
+                RenderTexture.active = null;
+                if (cam != null) cam.targetTexture = null;
                 UnityEngine.Object.DestroyImmediate(texSkinBefore);
                 UnityEngine.Object.DestroyImmediate(texSkinAfter);
                 UnityEngine.Object.DestroyImmediate(texRoomBefore);
@@ -907,10 +912,13 @@ namespace VRGame.Editor.PipelineTools
                 UnityEngine.Object.DestroyImmediate(texRoomLv1);
                 UnityEngine.Object.DestroyImmediate(texMattressWithChar);
                 UnityEngine.Object.DestroyImmediate(texMattressNoChar);
-                UnityEngine.Object.DestroyImmediate(rtCu);
-                UnityEngine.Object.DestroyImmediate(rtRm);
-                UnityEngine.Object.DestroyImmediate(camGo);
+                if (rtCu != null) { rtCu.Release(); UnityEngine.Object.DestroyImmediate(rtCu); }
+                if (rtRm != null) { rtRm.Release(); UnityEngine.Object.DestroyImmediate(rtRm); }
+                if (camGo != null) UnityEngine.Object.DestroyImmediate(camGo);
             }
+
+            if (exitCode != 0)
+                EditorApplication.Exit(exitCode);
         }
 
         private struct SkinMatSnapshot
@@ -1273,6 +1281,9 @@ namespace VRGame.Editor.PipelineTools
             var texLv1B = new Texture2D(rmW, rmH, TextureFormat.RGBA32, false, false);
 
             var lampMpb = new MaterialPropertyBlock();
+            int savedBrightness = advCtrl != null ? advCtrl.BrightnessLevel : AdvancedSettingsController.DefaultBrightnessLevel;
+            Camera cam = null;
+            int exitCode = 0;
 
             try
             {
@@ -1304,7 +1315,7 @@ namespace VRGame.Editor.PipelineTools
                     }
                 }
 
-                var cam = camGo.AddComponent<Camera>();
+                cam = camGo.AddComponent<Camera>();
                 cam.nearClipPlane = 0.03f;
                 cam.farClipPlane = 30f;
                 cam.clearFlags = CameraClearFlags.SolidColor;
@@ -1544,7 +1555,7 @@ namespace VRGame.Editor.PipelineTools
                     lumLv2A, lumLv2B));
 
                 if (!allOk)
-                    EditorApplication.Exit(1);
+                    exitCode = 1;
             }
             finally
             {
@@ -1553,7 +1564,7 @@ namespace VRGame.Editor.PipelineTools
                 globalVol.enabled = true;
                 if (planBVol != null) planBVol.enabled = false;
                 RestoreSkinMat(matFace, faceStateA);
-                if (advCtrl != null) advCtrl.SetBrightnessLevel(4);
+                if (advCtrl != null) advCtrl.SetBrightnessLevel(savedBrightness);
                 foreach (var r in hiddenForFaceBody) if (r != null) r.enabled = true;
                 foreach (var r in hiddenForRoom) if (r != null) r.enabled = true;
                 foreach (var (smr, pf, po) in forcedSmrs)
@@ -1566,6 +1577,8 @@ namespace VRGame.Editor.PipelineTools
                         if (origKeywords != null) m.shaderKeywords = origKeywords;
                     }
                 }
+                RenderTexture.active = null;
+                if (cam != null) cam.targetTexture = null;
                 UnityEngine.Object.DestroyImmediate(planBVolGo);
                 UnityEngine.Object.DestroyImmediate(planBProfile);
                 UnityEngine.Object.DestroyImmediate(bedsideLightGo);
@@ -1580,10 +1593,13 @@ namespace VRGame.Editor.PipelineTools
                 UnityEngine.Object.DestroyImmediate(texLv2A);
                 UnityEngine.Object.DestroyImmediate(texLv2B);
                 UnityEngine.Object.DestroyImmediate(texLv1B);
-                UnityEngine.Object.DestroyImmediate(rtCu);
-                UnityEngine.Object.DestroyImmediate(rtRm);
-                UnityEngine.Object.DestroyImmediate(camGo);
+                if (rtCu != null) { rtCu.Release(); UnityEngine.Object.DestroyImmediate(rtCu); }
+                if (rtRm != null) { rtRm.Release(); UnityEngine.Object.DestroyImmediate(rtRm); }
+                if (camGo != null) UnityEngine.Object.DestroyImmediate(camGo);
             }
+
+            if (exitCode != 0)
+                EditorApplication.Exit(exitCode);
         }
 
         private static float MeasureMeanRgbDiff(Texture2D a, Texture2D b)

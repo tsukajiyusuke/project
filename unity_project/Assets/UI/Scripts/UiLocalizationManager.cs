@@ -64,6 +64,10 @@ namespace VRGame.UI
 
         private static readonly Dictionary<int, OriginalTextStyle> OriginalStyles = new Dictionary<int, OriginalTextStyle>(128);
         private static readonly List<TMP_FontAsset> RuntimeFallbackFonts = new List<TMP_FontAsset>(8);
+        private static readonly List<Font> RuntimeSourceFonts = new List<Font>(8);
+        private static TMP_FontAsset _activeCustomTmpFont;
+        private static Font _activeCustomSourceFont;
+        private static string _activeCustomFontFullPath = string.Empty;
 
         private static bool _loaded;
         private static bool _hasNonDefaultOverrides;
@@ -95,6 +99,30 @@ namespace VRGame.UI
         }
 
         public static IReadOnlyDictionary<string, string> GetBuiltinDefaults() => BuiltinDefaults;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticsOnSubsystemRegistration()
+        {
+            CleanupRuntimeFontFallbacks();
+            _loaded = false;
+            _hasNonDefaultOverrides = false;
+            _testDirectoryOverride = string.Empty;
+        }
+
+#if UNITY_EDITOR
+        [UnityEditor.InitializeOnLoadMethod]
+        private static void RegisterEditorPlayModeFontCleanup()
+        {
+            UnityEditor.EditorApplication.playModeStateChanged -= HandleEditorPlayModeStateChanged;
+            UnityEditor.EditorApplication.playModeStateChanged += HandleEditorPlayModeStateChanged;
+        }
+
+        private static void HandleEditorPlayModeStateChanged(UnityEditor.PlayModeStateChange state)
+        {
+            if (state == UnityEditor.PlayModeStateChange.ExitingPlayMode)
+                CleanupRuntimeFontFallbacks();
+        }
+#endif
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         private static void InitializeOnGameStartup()
@@ -648,18 +676,39 @@ namespace VRGame.UI
                     string fontPath = Path.IsPathRooted(customFontFile)
                         ? customFontFile
                         : (!string.IsNullOrEmpty(baseDir) ? Path.Combine(baseDir, customFontFile) : customFontFile);
-                    if (File.Exists(fontPath))
+                    string fullFontPath = Path.GetFullPath(fontPath);
+
+                    if (File.Exists(fullFontPath))
                     {
-                        var customFont = new Font(fontPath);
-                        var customTmp = TMP_FontAsset.CreateFontAsset(customFont);
-                        if (customTmp != null)
+                        if (_activeCustomTmpFont != null &&
+                            string.Equals(_activeCustomFontFullPath, fullFontPath, StringComparison.OrdinalIgnoreCase))
                         {
-                            customTmp.name = "RuntimeLocalizationCustomFont";
-                            RegisterGlobalTmpFallback(customTmp, prepend: true);
+                            // Reuse cached dynamic custom font without leaking a fresh atlas
+                            RegisterGlobalTmpFallback(_activeCustomTmpFont, _activeCustomSourceFont, prepend: true);
+                        }
+                        else
+                        {
+                            RemoveAndDestroyActiveCustomFont();
+                            var customFont = new Font(fullFontPath);
+                            var customTmp = TMP_FontAsset.CreateFontAsset(customFont);
+                            if (customTmp != null)
+                            {
+                                customTmp.name = "RuntimeLocalizationCustomFont";
+                                MarkTmpFontDontSave(customTmp, customFont);
+                                _activeCustomTmpFont = customTmp;
+                                _activeCustomSourceFont = customFont;
+                                _activeCustomFontFullPath = fullFontPath;
+                                RegisterGlobalTmpFallback(customTmp, customFont, prepend: true);
+                            }
+                            else
+                            {
+                                DestroyUnityObjectSafe(customFont);
+                            }
                         }
                     }
                     else
                     {
+                        RemoveAndDestroyActiveCustomFont();
                         Debug.LogWarning($"UI_L10N_WARN: Specified meta.fontFile not found: '{fontPath}'");
                     }
                 }
@@ -667,6 +716,10 @@ namespace VRGame.UI
                 {
                     Debug.LogWarning($"UI_L10N_WARN: Could not load custom font '{customFontFile}': {ex.Message}");
                 }
+            }
+            else if (_activeCustomTmpFont != null)
+            {
+                RemoveAndDestroyActiveCustomFont();
             }
 
             if (_runtimeFallbacksInitialized) return;
@@ -701,9 +754,14 @@ namespace VRGame.UI
                 Font osFont = Font.CreateDynamicFontFromOSFont(chosen.ToArray(), 32);
                 if (osFont == null) return;
                 TMP_FontAsset osTmp = TMP_FontAsset.CreateFontAsset(osFont);
-                if (osTmp == null) return;
+                if (osTmp == null)
+                {
+                    DestroyUnityObjectSafe(osFont);
+                    return;
+                }
                 osTmp.name = "RuntimeOSFallbackFont";
-                RegisterGlobalTmpFallback(osTmp, prepend: false);
+                MarkTmpFontDontSave(osTmp, osFont);
+                RegisterGlobalTmpFallback(osTmp, osFont, prepend: false);
             }
             catch (Exception ex)
             {
@@ -711,11 +769,35 @@ namespace VRGame.UI
             }
         }
 
-        private static void RegisterGlobalTmpFallback(TMP_FontAsset fallback, bool prepend)
+        private static void MarkTmpFontDontSave(TMP_FontAsset tmpFont, Font srcFont)
+        {
+            if (srcFont != null)
+                srcFont.hideFlags = HideFlags.DontSave;
+            if (tmpFont == null)
+                return;
+
+            tmpFont.hideFlags = HideFlags.DontSave;
+            if (tmpFont.material != null)
+                tmpFont.material.hideFlags = HideFlags.DontSave;
+            if (tmpFont.atlasTexture != null)
+                tmpFont.atlasTexture.hideFlags = HideFlags.DontSave;
+            if (tmpFont.atlasTextures != null)
+            {
+                for (int i = 0; i < tmpFont.atlasTextures.Length; i++)
+                {
+                    if (tmpFont.atlasTextures[i] != null)
+                        tmpFont.atlasTextures[i].hideFlags = HideFlags.DontSave;
+                }
+            }
+        }
+
+        private static void RegisterGlobalTmpFallback(TMP_FontAsset fallback, Font srcFont, bool prepend)
         {
             if (fallback == null) return;
             if (!RuntimeFallbackFonts.Contains(fallback))
                 RuntimeFallbackFonts.Add(fallback);
+            if (srcFont != null && !RuntimeSourceFonts.Contains(srcFont))
+                RuntimeSourceFonts.Add(srcFont);
 
             var globalFallbacks = TMP_Settings.fallbackFontAssets;
             if (globalFallbacks != null && !globalFallbacks.Contains(fallback))
@@ -723,6 +805,76 @@ namespace VRGame.UI
                 if (prepend) globalFallbacks.Insert(0, fallback);
                 else globalFallbacks.Add(fallback);
             }
+        }
+
+        private static void RemoveAndDestroyActiveCustomFont()
+        {
+            if (_activeCustomTmpFont != null)
+            {
+                RuntimeFallbackFonts.Remove(_activeCustomTmpFont);
+                RemoveFromGlobalFallbacksAndDestroy(_activeCustomTmpFont);
+                _activeCustomTmpFont = null;
+            }
+            if (_activeCustomSourceFont != null)
+            {
+                RuntimeSourceFonts.Remove(_activeCustomSourceFont);
+                DestroyUnityObjectSafe(_activeCustomSourceFont);
+                _activeCustomSourceFont = null;
+            }
+            _activeCustomFontFullPath = string.Empty;
+        }
+
+        public static void CleanupRuntimeFontFallbacks()
+        {
+            for (int i = 0; i < RuntimeFallbackFonts.Count; i++)
+                RemoveFromGlobalFallbacksAndDestroy(RuntimeFallbackFonts[i]);
+            RuntimeFallbackFonts.Clear();
+
+            for (int i = 0; i < RuntimeSourceFonts.Count; i++)
+                DestroyUnityObjectSafe(RuntimeSourceFonts[i]);
+            RuntimeSourceFonts.Clear();
+
+            _activeCustomTmpFont = null;
+            _activeCustomSourceFont = null;
+            _activeCustomFontFullPath = string.Empty;
+            _runtimeFallbacksInitialized = false;
+            OriginalStyles.Clear();
+        }
+
+        private static void RemoveFromGlobalFallbacksAndDestroy(TMP_FontAsset tmpFont)
+        {
+            if (tmpFont == null)
+                return;
+
+            var globalFallbacks = TMP_Settings.fallbackFontAssets;
+            if (globalFallbacks != null)
+            {
+                for (int i = globalFallbacks.Count - 1; i >= 0; i--)
+                {
+                    if (globalFallbacks[i] == tmpFont || globalFallbacks[i] == null)
+                        globalFallbacks.RemoveAt(i);
+                }
+            }
+
+            if (tmpFont.material != null)
+                DestroyUnityObjectSafe(tmpFont.material);
+            if (tmpFont.atlasTextures != null)
+            {
+                for (int i = 0; i < tmpFont.atlasTextures.Length; i++)
+                {
+                    if (tmpFont.atlasTextures[i] != null)
+                        DestroyUnityObjectSafe(tmpFont.atlasTextures[i]);
+                }
+            }
+            DestroyUnityObjectSafe(tmpFont);
+        }
+
+        private static void DestroyUnityObjectSafe(UnityEngine.Object obj)
+        {
+            if (obj == null)
+                return;
+            if (Application.isPlaying) UnityEngine.Object.Destroy(obj);
+            else UnityEngine.Object.DestroyImmediate(obj);
         }
 
         /// <summary>

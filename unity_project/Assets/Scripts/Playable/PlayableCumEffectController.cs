@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.XR;
 using VRGame.SoftBody;
 using VRGame.UI;
 
@@ -1304,6 +1305,8 @@ namespace VRProject.Playable
 
         private InputAction _clearAction;
         private bool _eventsBound;
+        private SettingsMenuInputAndPlacement _cachedMenuInputPlace;
+        private SceneTransitionFader _cachedSceneFader;
 
         // Decoupled Liquid Jet & Attached Pool runtime state
         private bool _jetActive;
@@ -1858,7 +1861,29 @@ namespace VRProject.Playable
             if (!isActiveAndEnabled)
                 return;
 
+            bool isKeyboardInput = ctx.control != null && ctx.control.device is Keyboard;
+            if (ShouldBlockClearShortcutInput(isKeyboardInput))
+                return;
+
             TriggerClear();
+        }
+
+        /// <summary>
+        /// Guards clear-liquid shortcut inputs (VR Right Stick Click / PC R key) so they NEVER fire
+        /// while the Settings menu is open (e.g. scrolling with VR right stick), during a scene blackout
+        /// fade, or from PC keyboard while an OpenXR HMD is active.
+        /// </summary>
+        public bool ShouldBlockClearShortcutInput(bool isKeyboardInput, bool? vrActiveOverride = null)
+        {
+            ResolveReferencesIfNeeded();
+            if (_cachedMenuInputPlace != null && _cachedMenuInputPlace.IsOpen)
+                return true;
+            if (_cachedSceneFader != null && _cachedSceneFader.IsFading)
+                return true;
+            bool vrActive = vrActiveOverride ?? XRSettings.isDeviceActive;
+            if (vrActive && isKeyboardInput)
+                return true;
+            return false;
         }
 
         private void BindEvents()
@@ -4411,7 +4436,7 @@ namespace VRProject.Playable
             streamGo.transform.SetParent(_runtimeRoot.transform, false);
             streamGo.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
             streamGo.transform.localScale = Vector3.one;
-            _jetStreamMesh = new Mesh { name = "GPZ_JetStreamDynamicMesh" };
+            _jetStreamMesh = new Mesh { name = "GPZ_JetStreamDynamicMesh", hideFlags = HideFlags.DontSave };
             _jetStreamMesh.MarkDynamic();
             _jetStreamFilter = streamGo.AddComponent<MeshFilter>();
             _jetStreamFilter.sharedMesh = _jetStreamMesh;
@@ -4452,7 +4477,7 @@ namespace VRProject.Playable
             rivGo.transform.SetParent(_runtimeRoot.transform, false);
             rivGo.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
             rivGo.transform.localScale = Vector3.one;
-            _dripRivuletMesh = new Mesh { name = "GPZ_DripRivuletDynamicMesh" };
+            _dripRivuletMesh = new Mesh { name = "GPZ_DripRivuletDynamicMesh", hideFlags = HideFlags.DontSave };
             _dripRivuletMesh.MarkDynamic();
             _dripRivuletFilter = rivGo.AddComponent<MeshFilter>();
             _dripRivuletFilter.sharedMesh = _dripRivuletMesh;
@@ -4579,6 +4604,12 @@ namespace VRProject.Playable
                 menuController = FindFirstObjectByType<SettingsMenuController>(FindObjectsInactive.Include);
             if (appearanceController == null)
                 appearanceController = FindFirstObjectByType<CharacterAppearanceController>(FindObjectsInactive.Include);
+            if (_cachedMenuInputPlace == null && menuController != null)
+                _cachedMenuInputPlace = menuController.GetComponent<SettingsMenuInputAndPlacement>() ?? FindFirstObjectByType<SettingsMenuInputAndPlacement>(FindObjectsInactive.Include);
+            if (_cachedSceneFader == null)
+                _cachedSceneFader = (menuController != null && menuController.SceneFader != null)
+                    ? menuController.SceneFader
+                    : FindFirstObjectByType<SceneTransitionFader>(FindObjectsInactive.Include);
         }
     }
 }

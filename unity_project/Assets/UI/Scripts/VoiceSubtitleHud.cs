@@ -149,6 +149,7 @@ namespace VRGame.UI
         private void OnDestroy()
         {
             UnbindAdvancedSettings();
+            DestroyRuntimeCanvases();
             DestroyMaterialSafe(ref _runtimePcTmpMat);
             DestroyMaterialSafe(ref _runtimeVrTmpOverlayMat);
             foreach (var kv in _runtimeSubMeshMats)
@@ -157,6 +158,47 @@ namespace VRGame.UI
                 DestroyMaterialSafe(ref m);
             }
             _runtimeSubMeshMats.Clear();
+        }
+
+        /// <summary>
+        /// Safely destroys the dynamically generated PC/VR subtitle canvases (used by OnDestroy and EditMode diagnostics).
+        /// </summary>
+        public void DestroyRuntimeCanvases()
+        {
+            if (_pcCanvasGo != null)
+            {
+                if (Application.isPlaying) Destroy(_pcCanvasGo);
+                else DestroyImmediate(_pcCanvasGo);
+                _pcCanvasGo = null;
+            }
+            if (_vrCanvasGo != null)
+            {
+                if (Application.isPlaying) Destroy(_vrCanvasGo);
+                else DestroyImmediate(_vrCanvasGo);
+                _vrCanvasGo = null;
+            }
+            _pcTextRt = null;
+            _pcSubtitleText = null;
+            _vrTextRt = null;
+            _vrSubtitleText = null;
+            _lastDisplayedRaw = string.Empty;
+            CurrentClipId = string.Empty;
+            CurrentDisplayedText = string.Empty;
+            IsVisible = false;
+        }
+
+        private static void DestroyExistingNamedChildren(Transform parent, string childName)
+        {
+            if (parent == null) return;
+            for (int i = parent.childCount - 1; i >= 0; i--)
+            {
+                Transform ch = parent.GetChild(i);
+                if (ch != null && string.Equals(ch.name, childName, StringComparison.Ordinal))
+                {
+                    if (Application.isPlaying) Destroy(ch.gameObject);
+                    else DestroyImmediate(ch.gameObject);
+                }
+            }
         }
 
         private void LateUpdate()
@@ -323,7 +365,9 @@ namespace VRGame.UI
 
             if (_pcCanvasGo == null)
             {
+                DestroyExistingNamedChildren(transform, "VoiceSubtitleHud_PC");
                 _pcCanvasGo = new GameObject("VoiceSubtitleHud_PC");
+                _pcCanvasGo.hideFlags = HideFlags.DontSave;
                 _pcCanvasGo.transform.SetParent(transform, false);
 
                 Canvas c = _pcCanvasGo.AddComponent<Canvas>();
@@ -347,8 +391,10 @@ namespace VRGame.UI
 
                 if (targetCamera != null)
                 {
+                    DestroyExistingNamedChildren(targetCamera.transform, "VoiceSubtitleHud_VR");
                     float vrBoxWidth = Mathf.Clamp(vrMaxBoxWidthPx > 100f ? vrMaxBoxWidthPx : 860f, 360f, maxBoxWidthPx);
                     _vrCanvasGo = new GameObject("VoiceSubtitleHud_VR");
+                    _vrCanvasGo.hideFlags = HideFlags.DontSave;
                     _vrCanvasGo.transform.SetParent(targetCamera.transform, false);
                     _vrCanvasGo.transform.localPosition = new Vector3(0f, vrVerticalOffsetMeters, vrDistanceMeters);
                     _vrCanvasGo.transform.localRotation = Quaternion.Euler(vrPitchDegrees, 0f, 0f);
@@ -381,6 +427,7 @@ namespace VRGame.UI
             out TMP_Text subText)
         {
             var txtGo = new GameObject("SubtitleText", typeof(RectTransform), typeof(TextMeshProUGUI));
+            txtGo.hideFlags = HideFlags.DontSave;
             txtGo.transform.SetParent(parent, false);
             txtRt = txtGo.GetComponent<RectTransform>();
             txtRt.anchorMin = new Vector2(0.5f, 0f);

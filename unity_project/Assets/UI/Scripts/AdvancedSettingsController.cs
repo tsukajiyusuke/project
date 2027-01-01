@@ -24,13 +24,18 @@ namespace VRGame.UI
     /// Runtime controller for Tab 3 (詳細設定):
     ///   1. セーブ (5 save slots + 保存 / 読込 + 上書きの確認 modal dialog, JSON persistence across Tabs 0–3)
     ///   2. 視線追従 (ON/OFF eyeball camera gaze on CharacterFaceExpressionController while keeping head fixed to motion)
-    ///   2b. パートナー表示 (inline pulldown: 通常 / 半透明 / 非表示; default 通常)
+    ///   2b. パートナー表示 (inline pulldown: 通常 / 半透明 / 非表示; default 通常 — controls partner body only, live plug stays always opaque per user spec)
     ///   3. 明るさ (4 presets: 1=Midnight faint moonlight, 2=Stronger moonlight, 3=Sunset dim warm, 4=Daytime)
     ///   4. ボリューム設定 (3 sliders: メイン音量 80% / ボイス音量 100% / SE音量 70%)
     ///   5. 品質 (4 shader quality tiers on lilSSRT / GPZ_lilSSRT via MaterialPropertyBlock: 低 / 中 / 高 / 最高; default 中)
     ///   6. 連動機器 (interactive mock connection/operation toggles + status indicator + -200..+200 ms delay slider)
     ///   7. 設定をリセット (restores Tab 3 defaults without erasing saved slots)
+    ///
+    /// Execution Order 12645: LateUpdate runs AFTER all 6 partner controllers (11400..12450) and BEFORE
+    /// RuntimePlugVisualController (12650) / PlayableCumEffectController (12680) so delayed partner spawns
+    /// receive Translucent / Hidden styling on frame 0 with zero 1-frame opaque flash.
     /// </summary>
+    [DefaultExecutionOrder(12645)]
     public class AdvancedSettingsController : MonoBehaviour
     {
         public const int SaveSlotCount = 5;
@@ -411,6 +416,16 @@ namespace VRGame.UI
             if (Application.isPlaying)
             {
                 SyncLiveMfpConnectionStatus(forceRefresh: false);
+                SyncLivePartnerDisplayIfChanged();
+            }
+        }
+
+        private void LateUpdate()
+        {
+            // Partner controllers spawn/activate their instances in LateUpdate (Order 11400..12450);
+            // syncing here at Order 12645 guarantees frame-0 Translucent/Hidden application with zero 1-frame opaque flash.
+            if (Application.isPlaying)
+            {
                 SyncLivePartnerDisplayIfChanged();
             }
         }
@@ -1389,6 +1404,9 @@ namespace VRGame.UI
         {
             AutoResolveSceneEnvironmentIfNeeded();
 
+            // Per user spec (2027-01-01 review Decision 1 -> Choice C):
+            // Partner Display Mode (Normal / Translucent / Hidden) controls ONLY the partner body mesh;
+            // RuntimePlugVisualController remains intentionally opaque & unchanged across all modes.
             bool showPartnerMesh = ActivePartnerDisplayMode != PartnerDisplayMode.Hidden;
             if (_kneelCtrl != null) _kneelCtrl.SetShowPartnerMeshInPlayMode(showPartnerMesh);
             if (_kneel02Ctrl != null) _kneel02Ctrl.SetShowPartnerMeshInPlayMode(showPartnerMesh);

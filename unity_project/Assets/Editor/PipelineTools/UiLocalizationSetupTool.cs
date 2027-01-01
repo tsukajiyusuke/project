@@ -1028,6 +1028,9 @@ namespace VRGame.Editor.PipelineTools
                 $"font={(font != null ? font.name : "null")} " +
                 $"vrTmpMat={(vrTmpMatProp != null ? vrTmpMatProp.name : "null")}");
 
+            bool origSubtitlesEnabled = advCtrl != null && advCtrl.SubtitlesEnabled;
+            try
+            {
             // Simulate VR 1.3x world scale on XR_Origin
             if (vrLoco != null)
                 vrLoco.ApplyVrWorldScale(vrActiveOverride: true);
@@ -1219,6 +1222,19 @@ namespace VRGame.Editor.PipelineTools
 
             bool allOk = texMatchesLiveAtlas && climaxOk && subHud.HasVrOverlayAlwaysOnTop && renderOk && longWrapOk;
             Debug.Log($"RESULT_JSON: {{\"ok\":{(allOk ? "true" : "false")},\"texMatchesAtlas\":{(texMatchesLiveAtlas ? "true" : "false")},\"climaxOk\":{(climaxOk ? "true" : "false")},\"renderOk\":{(renderOk ? "true" : "false")},\"longWrapOk\":{(longWrapOk ? "true" : "false")}}}");
+            }
+            finally
+            {
+                if (faceCtrl != null) faceCtrl.StopVoice();
+                if (climaxHud != null) climaxHud.Hide();
+                if (subHud != null)
+                {
+                    subHud.HideImmediate();
+                    subHud.DestroyRuntimeCanvases();
+                }
+                if (vrLoco != null) vrLoco.ApplyVrWorldScale(vrActiveOverride: false);
+                if (advCtrl != null) advCtrl.SetSubtitlesEnabled(origSubtitlesEnabled);
+            }
         }
 
         private static void AnalyzeSubtitleRender(
