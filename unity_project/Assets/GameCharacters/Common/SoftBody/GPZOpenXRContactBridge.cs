@@ -514,10 +514,11 @@ namespace VRGame.SoftBody
             float normalBlend,
             float normalBlendScale,
             float breastMidX,
-            out float outPushMeters)
+            out float outPushMeters,
+            float mask = 1f)
         {
             outPushMeters = 0f;
-            if (asset == null || !asset.IsValid) return pW;
+            if (mask <= 0.001f || asset == null || !asset.IsValid) return pW;
             Vector4 b = asset.boundsXZ;
             if (b.z <= 1e-5f || b.w <= 1e-5f) return pW;
 
@@ -544,7 +545,7 @@ namespace VRGame.SoftBody
             if (pen <= -soft) return pW;
 
             float smoothPen = (pen >= soft) ? pen : ((pen + soft) * (pen + soft) / (4f * soft));
-            float push = smoothPen * edgeW;
+            float push = smoothPen * edgeW * mask;
             if (push <= 1e-6f) return pW;
             outPushMeters = push;
 
@@ -574,7 +575,7 @@ namespace VRGame.SoftBody
                 float tLen = tangL.magnitude;
                 if (tLen > 1e-4f)
                 {
-                    float spreadMag = maxSpreadM * (float)Math.Tanh((push * spreadGain) / maxSpreadM) * edgeW;
+                    float spreadMag = maxSpreadM * (float)Math.Tanh((push * spreadGain) / maxSpreadM) * edgeW * mask;
                     pNewL += (tangL / tLen) * spreadMag;
                     float lu2 = (pNewL.x - b.x) * invSX;
                     float lv2 = (pNewL.z - b.y) * invSZ;
@@ -586,7 +587,7 @@ namespace VRGame.SoftBody
                             float topY2 = s2.x / s2.z;
                             float w2t = Mathf.Clamp01((s2.z - 0.25f) / 0.45f);
                             float w2 = w2t * w2t * (3f - 2f * w2t);
-                            if (pNewL.y < topY2) pNewL.y = Mathf.Lerp(pNewL.y, topY2, w2);
+                            if (pNewL.y < topY2) pNewL.y = Mathf.Lerp(pNewL.y, topY2, mask * w2);
                         }
                     }
                 }
@@ -596,7 +597,7 @@ namespace VRGame.SoftBody
             {
                 Vector3 nSurfW = localToWorld.MultiplyVector(nL).normalized;
                 float c01 = Mathf.Clamp01(push / Mathf.Max(soft * 2.0f, 1e-4f));
-                Vector3 nNew = Vector3.Lerp(nW, -nSurfW, c01 * Mathf.Clamp01(normalBlend) * edgeW * Mathf.Clamp01(normalBlendScale));
+                Vector3 nNew = Vector3.Lerp(nW, -nSurfW, c01 * Mathf.Clamp01(normalBlend) * edgeW * mask * Mathf.Clamp01(normalBlendScale));
                 if (nNew.sqrMagnitude > 1e-8f) nW = nNew.normalized;
             }
 
@@ -2112,13 +2113,96 @@ namespace VRGame.SoftBody
                 _mpb.SetVector(IdHeightMapTile2, hmTile2);
                 _mpb.SetMatrix(IdHeightMapW2L, bodyW2L);
                 _mpb.SetMatrix(IdHeightMapL2W, bodyL2W);
+
+                _deformSnap.hasHeightMap = true;
+                _deformSnap.hmAsset = effHmAsset;
+                _deformSnap.hmBodyW2L = bodyW2L;
+                _deformSnap.hmBodyL2W = bodyL2W;
+                _deformSnap.hmF0 = effHmF0;
+                _deformSnap.hmF1 = effHmF1;
+                _deformSnap.hmFrac = effHmFrac;
+                _deformSnap.hmSoftM = effHmSoftM;
+                _deformSnap.hmMaxSpreadM = effHmMaxSpreadM;
+                _deformSnap.hmSpreadGain = effHmSpreadGain;
+                _deformSnap.hmNormalBlend = effHmNormalBlend;
             }
             else
             {
                 _mpb.SetVector(IdHeightMapParams, Vector4.zero);
                 if (_outfitHeightMapWasActive)
                     ClearOutfitHeightMapPropertyBlocks();
+                _deformSnap.hasHeightMap = false;
+                _deformSnap.hmAsset = null;
             }
+
+            // Snapshot exact live GPU deformation state for zero-GC 1:1 CPU mirrors (e.g., PlayableCumEffectController!)
+            _deformSnap.valid = IsUsingGPZShader;
+            _deformSnap.breastMidX = breastMidWorld.x;
+            _deformSnap.dentOn = enableCleavageDent && dentActive && !realActive;
+            if (_deformSnap.dentOn)
+            {
+                Transform osSp = bodySkinnedMesh.rootBone != null ? bodySkinnedMesh.rootBone : bodySkinnedMesh.transform;
+                _deformSnap.dentOsPos = osSp.position;
+                _deformSnap.dentOsRot = osSp.rotation;
+                _deformSnap.dentOriginOS = originOS;
+                _deformSnap.dentAxisOS = axisOS;
+                _deformSnap.dentReach = Mathf.Max(0.01f, activeDentReach);
+                _deformSnap.dentTipN = dentTipN;
+                _deformSnap.dentSegment = activeDentSegment;
+                _deformSnap.dentRadius = baseDentRad * sizeScale;
+                _deformSnap.dentDepth = baseDentDep * sizeScale;
+                _deformSnap.dentShape = dentShape;
+                _deformSnap.dentInside = dentInside;
+                _deformSnap.dentSink = dentSinkMeters;
+                _deformSnap.dentFadeIn = isNipple ? nippleDentFadeInMeters : dentFadeInMeters;
+            }
+            _deformSnap.realDentOn = useRealDentMode && realActive;
+            if (_deformSnap.realDentOn)
+            {
+                _deformSnap.realBaseW = LastPlugBaseWorld;
+                _deformSnap.realAxisW = LastPlugAxisWorld;
+                _deformSnap.realLen = activePlugLen;
+                _deformSnap.realRad = activePlugRad;
+                _deformSnap.realRadScale = EffectiveRealRadiusScale;
+                _deformSnap.realMargin = EffectiveRealMarginMeters;
+                _deformSnap.realSoft = EffectiveRealSoftnessMeters;
+                _deformSnap.realMaxDepth = realMaxDepthMeters;
+                _deformSnap.realFadeStart = realBreastFadeStartMeters;
+                _deformSnap.realFadeEnd = realBreastFadeEndMeters;
+            }
+            _deformSnap.squishOn = squishOn;
+            _deformSnap.squishRayAOn = squishOn && squishDistL < 0.999f;
+            _deformSnap.squishRayBOn = squishOn && !undersidePlaneActive && !frontWallActive && squishDistR < 0.999f;
+            if (squishOn)
+            {
+                _deformSnap.squishStrength = activeSqStrength * activeSqWeight;
+                _deformSnap.squishMax = (frontWallActive || undersidePlaneActive) ? activeSqMax : (activeSqMax * sizeScale);
+                _deformSnap.squishFalloff = (frontWallActive || undersidePlaneActive) ? activeSqFall : (activeSqFall * sizeScale);
+                _deformSnap.squishSpread = activeSqSpread;
+                _deformSnap.squishRayLen = rayLen;
+                _deformSnap.squishStopMin = stopMin;
+                _deformSnap.squishPlateRad = plateRad;
+                _deformSnap.squishDistL = squishDistL;
+                _deformSnap.squishDistR = squishDistR;
+                _deformSnap.squishFarDepthA = farDepthA;
+                _deformSnap.squishFarDepthB = farDepthB;
+                _deformSnap.sqCMat = _sqCMats[8];
+                _deformSnap.sqHMat = _sqHMats[8];
+            }
+            _deformSnap.bodyCapCount = (externalBodyContourEnabled && _extBodyCapCount > 0) ? _extBodyCapCount : 0;
+            _deformSnap.touchOn = anyTouch && (activeTouchDepth * touchWeight) > 1e-6f;
+            if (_deformSnap.touchOn)
+            {
+                _deformSnap.touchDepth = activeTouchDepth * touchWeight;
+                _deformSnap.touchRadius = activeTouchRad * sizeScale;
+                _deformSnap.touchRange = touchRangeMeters;
+                _deformSnap.touchNormalEps = touchNormalEpsMeters;
+                _deformSnap.touchOtherCount = otherCount;
+                _deformSnap.touchSelfCount = selfCount;
+                _deformSnap.touchReceiverCenter = breastMidWorld;
+            }
+            _deformSnap.anyActive = _deformSnap.dentOn || _deformSnap.realDentOn || _deformSnap.squishOn
+                || _deformSnap.bodyCapCount > 0 || _deformSnap.hasHeightMap || _deformSnap.touchOn;
 
             bodySkinnedMesh.SetPropertyBlock(_mpb);
         }
@@ -2249,6 +2333,424 @@ namespace VRGame.SoftBody
             float sH = tH * tH * (3f - 2f * tH);
             push *= (1.0f - sFar * sH);
             return push;
+        }
+
+        private struct BodyDeformSnapshot
+        {
+            public bool valid;
+            public bool anyActive;
+            public float breastMidX;
+
+            public bool dentOn;
+            public Vector3 dentOsPos;
+            public Quaternion dentOsRot;
+            public Vector3 dentOriginOS;
+            public Vector3 dentAxisOS;
+            public float dentReach;
+            public float dentTipN;
+            public float dentSegment;
+            public float dentRadius;
+            public float dentDepth;
+            public float dentShape;
+            public float dentInside;
+            public float dentSink;
+            public float dentFadeIn;
+
+            public bool realDentOn;
+            public Vector3 realBaseW;
+            public Vector3 realAxisW;
+            public float realLen;
+            public float realRad;
+            public float realRadScale;
+            public float realMargin;
+            public float realSoft;
+            public float realMaxDepth;
+            public float realFadeStart;
+            public float realFadeEnd;
+
+            public bool squishOn;
+            public bool squishRayAOn;
+            public bool squishRayBOn;
+            public float squishStrength;
+            public float squishMax;
+            public float squishFalloff;
+            public float squishSpread;
+            public float squishRayLen;
+            public float squishStopMin;
+            public float squishPlateRad;
+            public float squishDistL;
+            public float squishDistR;
+            public float squishFarDepthA;
+            public float squishFarDepthB;
+            public Matrix4x4 sqCMat;
+            public Matrix4x4 sqHMat;
+
+            public int bodyCapCount;
+
+            public bool hasHeightMap;
+            public PartnerHeightMapAsset hmAsset;
+            public Matrix4x4 hmBodyW2L;
+            public Matrix4x4 hmBodyL2W;
+            public int hmF0;
+            public int hmF1;
+            public float hmFrac;
+            public float hmSoftM;
+            public float hmMaxSpreadM;
+            public float hmSpreadGain;
+            public float hmNormalBlend;
+
+            public bool touchOn;
+            public float touchDepth;
+            public float touchRadius;
+            public float touchRange;
+            public float touchNormalEps;
+            public int touchOtherCount;
+            public int touchSelfCount;
+            public Vector3 touchReceiverCenter;
+        }
+
+        private BodyDeformSnapshot _deformSnap;
+
+        public bool HasActiveBodyDeformation => _deformSnap.valid && _deformSnap.anyActive;
+
+        /// <summary>
+        /// Exact 1:1 zero-GC CPU mirror of the 6-stage GPZ_VERTEX_OS GPU deformation pipeline in custom_insert.hlsl:
+        ///   GPZ_Dent -> GPZ_RealDent -> GPZ_Squish -> GPZ_BodyContourSquish -> GPZ_HeightMapSquish -> GPZ_Touch.
+        /// Keeps attached viscous liquid puddles and 3D drip rivulets 0.00mm flush on Milltina's breasts during ANY GPU dent/squish!
+        /// </summary>
+        public void EvaluateBodyVertexDeformationWorld(
+            ref Vector3 pW,
+            ref Vector3 nW,
+            float maskR,
+            float maskB,
+            float touchMaskR)
+        {
+            if (!_deformSnap.valid || !_deformSnap.anyActive)
+                return;
+            if (maskR <= 0.001f && maskB <= 0.001f && touchMaskR <= 0.001f)
+                return;
+
+            // 1. GPZ_Dent (legacy non-real dent fallback)
+            if (_deformSnap.dentOn && maskR > 0.001f)
+            {
+                float fadeIn = _deformSnap.dentFadeIn > 0f
+                    ? Mathf.Clamp01(_deformSnap.dentReach * _deformSnap.dentTipN / _deformSnap.dentFadeIn)
+                    : 1f;
+                if (fadeIn > 0f)
+                {
+                    Quaternion invR = Quaternion.Inverse(_deformSnap.dentOsRot);
+                    Vector3 pM = invR * (pW - _deformSnap.dentOsPos);
+                    Vector3 nOS = (invR * nW).normalized;
+                    Vector3 a = _deformSnap.dentOriginOS + _deformSnap.dentAxisOS * (_deformSnap.dentReach * _deformSnap.dentTipN);
+                    Vector3 ab = -_deformSnap.dentAxisOS * _deformSnap.dentSegment;
+                    float invAB2 = 1f / Mathf.Max(ab.sqrMagnitude, 1e-8f);
+                    float R = Mathf.Max(_deformSnap.dentRadius, 1e-4f);
+                    float reach = R + Mathf.Abs(_deformSnap.dentSink);
+                    Vector3 v = pM - (a + ab * Mathf.Clamp01(Vector3.Dot(pM - a, ab) * invAB2));
+                    if (v.sqrMagnitude <= reach * reach)
+                    {
+                        float invRad = 1f / R;
+                        float c = EvalDentCapsuleStrength(pM, nOS, a, ab, invAB2, invRad, _deformSnap.dentSink, _deformSnap.dentShape, _deformSnap.dentInside);
+                        if (c > 1e-6f)
+                        {
+                            float k = maskR * fadeIn * _deformSnap.dentDepth;
+                            Vector3 offOS = -nOS * (c * k);
+                            Vector3 t = AnyTangent(nOS);
+                            Vector3 bt = Vector3.Cross(nOS, t);
+                            const float e = 0.004f;
+                            Vector3 pT = pM + t * e;
+                            Vector3 pB = pM + bt * e;
+                            Vector3 oT = -nOS * (EvalDentCapsuleStrength(pT, nOS, a, ab, invAB2, invRad, _deformSnap.dentSink, _deformSnap.dentShape, _deformSnap.dentInside) * k);
+                            Vector3 oB = -nOS * (EvalDentCapsuleStrength(pB, nOS, a, ab, invAB2, invRad, _deformSnap.dentSink, _deformSnap.dentShape, _deformSnap.dentInside) * k);
+                            Vector3 p0 = pM + offOS;
+                            Vector3 nn = Vector3.Cross((pT + oT) - p0, (pB + oB) - p0);
+                            if (nn.sqrMagnitude > 1e-10f)
+                            {
+                                nn.Normalize();
+                                if (Vector3.Dot(nn, nOS) < 0f) nn = -nn;
+                                nW = (_deformSnap.dentOsRot * nn).normalized;
+                            }
+                            pW = _deformSnap.dentOsPos + _deformSnap.dentOsRot * p0;
+                        }
+                    }
+                }
+            }
+
+            // 2. GPZ_RealDent (primary live plug cleavage denting — exact match to custom_insert.hlsl L312-380)
+            if (_deformSnap.realDentOn && maskB > 0.001f)
+            {
+                Vector3 dir = _deformSnap.realAxisW.sqrMagnitude > 1e-6f ? _deformSnap.realAxisW.normalized : Vector3.up;
+                float cl = Mathf.Min(_deformSnap.realLen, 1.0f);
+                float R = Mathf.Max(Mathf.Min(_deformSnap.realRad, 0.12f) * _deformSnap.realRadScale, 1e-4f);
+                Vector3 b = _deformSnap.realBaseW;
+                Vector3 tip = b + dir * cl;
+                Vector3 a = tip - dir * Mathf.Min(R, cl * 0.5f);
+                Vector3 ab = b - a;
+                float invAB2 = 1f / Mathf.Max(ab.sqrMagnitude, 1e-8f);
+                float Rm = R + _deformSnap.realMargin;
+                float Re = Rm + _deformSnap.realSoft;
+                float feMax = Mathf.Max(_deformSnap.realFadeStart, _deformSnap.realFadeEnd) + 1e-3f;
+                Vector3 vCheck = pW - (a + ab * Mathf.Clamp01(Vector3.Dot(pW - a, ab) * invAB2));
+                if (vCheck.sqrMagnitude <= (Re * Re + feMax * feMax))
+                {
+                    float k = EvalRealDentAmount(pW, nW, a, ab, invAB2, Rm, Re) * maskB;
+                    if (k > 1e-6f)
+                    {
+                        Vector3 t = AnyTangent(nW);
+                        Vector3 bt = Vector3.Cross(nW, t);
+                        const float e = 0.004f;
+                        Vector3 pT = pW + t * e;
+                        Vector3 pB = pW + bt * e;
+                        float kT = EvalRealDentAmount(pT, nW, a, ab, invAB2, Rm, Re) * maskB;
+                        float kB = EvalRealDentAmount(pB, nW, a, ab, invAB2, Rm, Re) * maskB;
+                        Vector3 p0 = pW - nW * k;
+                        Vector3 nn = Vector3.Cross((pT - nW * kT) - p0, (pB - nW * kB) - p0);
+                        if (nn.sqrMagnitude > 1e-10f)
+                        {
+                            nn.Normalize();
+                            if (Vector3.Dot(nn, nW) < 0f) nn = -nn;
+                            nW = nn;
+                        }
+                        pW = p0;
+                    }
+                }
+            }
+
+            // 3. GPZ_Squish (palm / forearm / front-wall / underside plate squish — exact match to custom_insert.hlsl L669-838)
+            if (_deformSnap.squishOn && maskR > 0.001f)
+            {
+                if (_deformSnap.squishRayAOn)
+                    ApplySquishRay(ref pW, ref nW, maskR, in _deformSnap.sqCMat, +1f, _deformSnap.squishDistL, _deformSnap.squishFarDepthA);
+                if (_deformSnap.squishRayBOn)
+                    ApplySquishRay(ref pW, ref nW, maskR, in _deformSnap.sqHMat, -1f, _deformSnap.squishDistR, _deformSnap.squishFarDepthB);
+            }
+
+            // 4. GPZ_BodyContourSquish (8-capsule smooth-min partner body wrap — exact match to custom_insert.hlsl L840-926)
+            if (_deformSnap.bodyCapCount > 0 && maskR > 0.001f)
+            {
+                int capCount = _deformSnap.bodyCapCount;
+                float soft = Mathf.Max(_extBodySoftnessM, 0.004f);
+                float smoothK = Mathf.Max(_extBodySmoothK, 0.005f);
+                float d0 = EvaluateBodyCapSDF(pW, _extBodyCapA, _extBodyCapB, capCount, smoothK);
+                float pen = -d0;
+                if (pen > -soft)
+                {
+                    const float e = 0.0025f;
+                    Vector3 grad = new Vector3(
+                        EvaluateBodyCapSDF(pW + new Vector3(e, 0f, 0f), _extBodyCapA, _extBodyCapB, capCount, smoothK) -
+                        EvaluateBodyCapSDF(pW - new Vector3(e, 0f, 0f), _extBodyCapA, _extBodyCapB, capCount, smoothK),
+                        EvaluateBodyCapSDF(pW + new Vector3(0f, e, 0f), _extBodyCapA, _extBodyCapB, capCount, smoothK) -
+                        EvaluateBodyCapSDF(pW - new Vector3(0f, e, 0f), _extBodyCapA, _extBodyCapB, capCount, smoothK),
+                        EvaluateBodyCapSDF(pW + new Vector3(0f, 0f, e), _extBodyCapA, _extBodyCapB, capCount, smoothK) -
+                        EvaluateBodyCapSDF(pW - new Vector3(0f, 0f, e), _extBodyCapA, _extBodyCapB, capCount, smoothK));
+                    Vector3 N = grad.sqrMagnitude > 1e-10f ? grad.normalized : Vector3.back;
+                    float smoothPen = (pen >= soft) ? pen : ((pen + soft) * (pen + soft) / (4f * soft));
+                    float push = smoothPen * maskR;
+                    if (push > 1e-6f)
+                    {
+                        Vector3 pNew = pW + N * push;
+                        float maxSpread = Mathf.Max(_extBodyMaxSpreadM, 0f);
+                        if (maxSpread > 1e-5f && _extBodySpreadGain > 1e-5f)
+                        {
+                            float dxMid = pW.x - _deformSnap.breastMidX;
+                            float sideFrac = Mathf.Clamp01(Mathf.Abs(dxMid) / 0.045f) * (dxMid >= 0f ? 1f : -1f);
+                            Vector3 prefDir = new Vector3(sideFrac * 0.88f, 0.30f, 0f);
+                            Vector3 tang = prefDir - N * Vector3.Dot(prefDir, N);
+                            float tLen = tang.magnitude;
+                            if (tLen > 1e-4f)
+                            {
+                                float spreadMag = maxSpread * (float)Math.Tanh((push * _extBodySpreadGain) / maxSpread) * maskR;
+                                pNew += (tang / tLen) * spreadMag;
+                                float d2 = EvaluateBodyCapSDF(pNew, _extBodyCapA, _extBodyCapB, capCount, smoothK);
+                                if (d2 < 0f) pNew += N * (-d2 * maskR);
+                            }
+                        }
+                        pW = pNew;
+                        float contact01 = Mathf.Clamp01(push / Mathf.Max(soft * 1.6f, 1e-4f));
+                        Vector3 nBlend = Vector3.Lerp(nW, -N, contact01 * Mathf.Clamp01(_extBodyNormalBlend) * maskR);
+                        if (nBlend.sqrMagnitude > 1e-8f) nW = nBlend.normalized;
+                    }
+                }
+            }
+
+            // 5. GPZ_HeightMapSquish (2D real-mesh partner heightmap squish — exact match to custom_insert.hlsl L954-1042)
+            if (_deformSnap.hasHeightMap && _deformSnap.hmAsset != null && maskR > 0.001f)
+            {
+                pW = EvaluateHeightMapSquishWorld(
+                    pW, ref nW,
+                    _deformSnap.hmAsset,
+                    _deformSnap.hmBodyW2L,
+                    _deformSnap.hmBodyL2W,
+                    _deformSnap.hmF0,
+                    _deformSnap.hmF1,
+                    _deformSnap.hmFrac,
+                    _deformSnap.hmSoftM,
+                    _deformSnap.hmMaxSpreadM,
+                    _deformSnap.hmSpreadGain,
+                    _deformSnap.hmNormalBlend,
+                    1.0f,
+                    _deformSnap.breastMidX,
+                    out _,
+                    maskR);
+            }
+
+            // 6. GPZ_Touch (self fingers + VR player hands poking breasts — exact match to custom_insert.hlsl L1082-1148)
+            if (_deformSnap.touchOn && touchMaskR > 0.001f)
+            {
+                int nO = _deformSnap.touchOtherCount;
+                int nS = _deformSnap.touchSelfCount;
+                int count = nO + nS;
+                if (count > 0)
+                {
+                    float reach = _deformSnap.touchRange + _deformSnap.touchRadius;
+                    if ((pW - _deformSnap.touchReceiverCenter).sqrMagnitude <= reach * reach)
+                    {
+                        float off0 = EvalTouchOffset(pW, nW, nO, nS) * touchMaskR;
+                        if (Mathf.Abs(off0) > 1e-6f)
+                        {
+                            float e = Mathf.Max(_deformSnap.touchNormalEps, 1e-4f);
+                            Vector3 t = AnyTangent(nW);
+                            Vector3 bt = Vector3.Cross(nW, t);
+                            float offT = EvalTouchOffset(pW + t * e, nW, nO, nS) * touchMaskR;
+                            float offB = EvalTouchOffset(pW + bt * e, nW, nO, nS) * touchMaskR;
+                            Vector3 q0 = pW + nW * off0;
+                            Vector3 nn = Vector3.Cross((pW + t * e + nW * offT) - q0, (pW + bt * e + nW * offB) - q0);
+                            if (nn.sqrMagnitude > 1e-10f)
+                            {
+                                nn.Normalize();
+                                if (Vector3.Dot(nn, nW) < 0f) nn = -nn;
+                                nW = nn;
+                            }
+                            pW = q0;
+                        }
+                    }
+                }
+            }
+        }
+
+        private static float SmoothStep01(float edge0, float edge1, float x)
+        {
+            float t = Mathf.Clamp01((x - edge0) / Mathf.Max(edge1 - edge0, 1e-6f));
+            return t * t * (3f - 2f * t);
+        }
+
+        private static Vector3 AnyTangent(Vector3 n)
+        {
+            Vector3 a = Mathf.Abs(n.y) < 0.99f ? Vector3.up : Vector3.right;
+            return Vector3.Cross(a, n).normalized;
+        }
+
+        private static float EvalDentCapsuleStrength(Vector3 p, Vector3 n, Vector3 a, Vector3 ab, float invAB2, float invR, float sink, float shape, float insideFactor)
+        {
+            float t = Mathf.Clamp01(Vector3.Dot(p - a, ab) * invAB2);
+            Vector3 d = p - (a + ab * t + n * sink);
+            float dist = d.magnitude;
+            float s = SmoothStep01(0f, 1f, Mathf.Clamp01(1f - dist * invR));
+            float fall = Mathf.Pow(s, shape);
+            float inside = Mathf.Lerp(insideFactor, 1f, Mathf.Clamp01(Vector3.Dot(n, d) / Mathf.Max(dist, 1e-6f)));
+            return fall * inside;
+        }
+
+        private float EvalRealDentAmount(Vector3 pW, Vector3 nW, Vector3 a, Vector3 ab, float invAB2, float Rm, float Re)
+        {
+            Vector3 d = pW - (a + ab * Mathf.Clamp01(Vector3.Dot(pW - a, ab) * invAB2));
+            float h = Vector3.Dot(nW, d);
+            float l = Mathf.Sqrt(Mathf.Max(d.sqrMagnitude - h * h, 0f));
+            float x = Mathf.Clamp01(l / Mathf.Max(Re, 1e-5f));
+            float g = 1f - x * x;
+            g *= g;
+            float D = Mathf.Max(_deformSnap.realMaxDepth, 1e-5f);
+            float kSmooth = D * 0.25f;
+            float push;
+            if (h > 0f)
+            {
+                float va = h + Rm;
+                float hh = Mathf.Clamp01(0.5f + 0.5f * (D - va) / Mathf.Max(kSmooth, 1e-6f));
+                push = (Mathf.Lerp(D, va, hh) - kSmooth * hh * (1f - hh)) * g;
+            }
+            else
+            {
+                float va = Mathf.Max(h + Rm * g, 0f);
+                float hh = Mathf.Clamp01(0.5f + 0.5f * (D - va) / Mathf.Max(kSmooth, 1e-6f));
+                push = Mathf.Lerp(D, va, hh) - kSmooth * hh * (1f - hh);
+            }
+            push = Mathf.Max(push, 0f);
+            float fs = _deformSnap.realFadeStart;
+            float fe = Mathf.Max(_deformSnap.realFadeEnd, fs + 1e-3f);
+            push *= (1f - SmoothStep01(fs, fe, h));
+
+            Vector3 ax = ab * Mathf.Sqrt(invAB2);
+            float far = Vector3.Dot(d, ax) * Vector3.Dot(ax, nW) / Mathf.Max(d.magnitude, 1e-6f);
+            push *= (1f - SmoothStep01(0.35f, 0.70f, far) * SmoothStep01(0f, Rm, h));
+            return push;
+        }
+
+        private void ApplySquishRay(ref Vector3 pW, ref Vector3 nW, float maskR, in Matrix4x4 frameMat, float dirSignZ, float ratio, float farDepth)
+        {
+            Vector3 o = new Vector3(frameMat.m03, frameMat.m13, frameMat.m23);
+            Vector3 zCol = new Vector3(frameMat.m02, frameMat.m12, frameMat.m22);
+            float u = Mathf.Max(zCol.magnitude, 1e-5f);
+            Vector3 D = (zCol * dirSignZ) / u;
+            Vector3 v = pW - o;
+            float d = Vector3.Dot(v, D);
+            float over = d - Mathf.Max(ratio * _deformSnap.squishRayLen, _deformSnap.squishStopMin) * u;
+            float fall = Mathf.Max(_deformSnap.squishFalloff * u, 0f);
+            if (over <= -fall) return;
+
+            Vector3 lat = v - D * d;
+            float r = lat.magnitude;
+            float size = Mathf.Max(_deformSnap.squishPlateRad * u, 1e-4f);
+            float w = 1f - SmoothStep01(size * 0.7f, size, r);
+            if (w <= 0f) return;
+
+            float depth = Mathf.Max(farDepth * u, 1e-4f);
+            float k = Mathf.Clamp01(_deformSnap.squishStrength) * w * maskR;
+            k *= (1f - SmoothStep01(depth, depth * 1.25f, d));
+            if (k <= 0f) return;
+            float limit = Mathf.Max(_deformSnap.squishMax * u, 1e-5f);
+            k *= (1f - SmoothStep01(limit, limit * 1.5f, over));
+            if (k <= 0f) return;
+
+            float s;
+            if (fall <= 1e-5f) s = Mathf.Max(over, 0f);
+            else
+            {
+                float h = Mathf.Clamp01(0.5f + 0.5f * over / fall);
+                s = over * h + fall * h * (1f - h);
+            }
+            float push = Mathf.Min(s * k, limit);
+            if (push <= 1e-6f) return;
+
+            Vector3 off = -D * push;
+            if (r > 1e-5f)
+                off += (lat / r) * (push * _deformSnap.squishSpread * Mathf.Clamp01(r / (size * 0.3f)));
+
+            Vector3 nNew = Vector3.Lerp(nW, D, Mathf.Clamp01(0.5f + 0.5f * over / Mathf.Max(fall, 1e-4f)) * k);
+            if (nNew.sqrMagnitude > 1e-8f) nW = nNew.normalized;
+            pW += off;
+        }
+
+        private float EvalTouchOffset(Vector3 pW, Vector3 nW, int nO, int nS)
+        {
+            float rad = Mathf.Max(_deformSnap.touchRadius, 1e-4f);
+            float depth = Mathf.Max(_deformSnap.touchDepth, 0f);
+            float keep = 1f;
+            int total = nO + nS;
+            for (int j = 0; j < total; j++)
+            {
+                bool isOther = j < nO;
+                int idx = isOther ? j : (j - nO);
+                Matrix4x4 m = isOther ? _touchOtherMats[idx] : _touchSelfMats[idx];
+                Vector3 c = new Vector3(m.m03, m.m13, m.m23);
+                Vector3 v = pW - c;
+                float d = v.magnitude;
+                if (d >= rad) continue;
+                float fall = SmoothStep01(0f, 1f, 1f - d / rad);
+                fall *= Mathf.Sqrt(fall);
+                float inside = Mathf.Lerp(0.8f, 1f, Mathf.Clamp01(Vector3.Dot(nW, v) / Mathf.Max(d, 1e-6f)));
+                keep *= (1f - fall * inside);
+            }
+            return -depth * (1f - keep);
         }
 
         private static float IntBitsToFloat(int value)

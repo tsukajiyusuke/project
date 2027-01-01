@@ -192,6 +192,16 @@ namespace VRGame.Editor.PipelineTools
                     Debug.Log($"CUM_EFFECT_IMPORT: Enabled Read/Write (isReadable=true) on {readableModelPaths[i]} for Quest3/PCVR runtime skinned collision.");
                 }
             }
+
+            // Ensure Milltina_GPZ_BreastMask.png is CPU-readable for deterministic 1:1 GPU breast-dent tracking on Quest3/PCVR & headless tests!
+            const string breastMaskPath = "Assets/GameCharacters/Milltina/Materials/Milltina_GPZ_BreastMask.png";
+            var maskImporter = AssetImporter.GetAtPath(breastMaskPath) as TextureImporter;
+            if (maskImporter != null && !maskImporter.isReadable)
+            {
+                maskImporter.isReadable = true;
+                maskImporter.SaveAndReimport();
+                Debug.Log($"CUM_EFFECT_IMPORT: Enabled Read/Write (isReadable=true) on {breastMaskPath} for Quest3/PCVR GPU breast-dent tracking.");
+            }
         }
 
         private static Material BuildOrUpdateCumMilkMaterial()
@@ -1949,9 +1959,11 @@ namespace VRGame.Editor.PipelineTools
             SkinnedMeshRenderer partnerSmrChk = partnerPrefabChk != null ? partnerPrefabChk.GetComponentInChildren<SkinnedMeshRenderer>(true) : null;
             bool partnerReadable = partnerSmrChk == null || (partnerSmrChk.sharedMesh != null && partnerSmrChk.sharedMesh.isReadable);
             string partnerAsset = partnerSmrChk != null && partnerSmrChk.sharedMesh != null ? AssetDatabase.GetAssetPath(partnerSmrChk.sharedMesh) : "NULL";
-            bool readableOk = millBodyReadable && millFaceReadable && partnerReadable;
+            Texture2D breastMaskTexChk = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/GameCharacters/Milltina/Materials/Milltina_GPZ_BreastMask.png");
+            bool breastMaskReadable = breastMaskTexChk == null || breastMaskTexChk.isReadable;
+            bool readableOk = millBodyReadable && millFaceReadable && partnerReadable && breastMaskReadable;
             matOk = matOk && readableOk;
-            Debug.Log($"CUM_EFFECT_TEST: Test1_AssetGate={(matOk && durOk ? "PASS" : "FAIL")} isComp={(profile?.IsComplete ?? false)} viscousAssets={particleAssetsOk} plugPatch={(profile?.HasPlugSurfacePatch ?? false)} partnerPatch={(profile?.HasPartnerSurfacePatch ?? false)} ctrlHas={cumCtrl.HasCompleteAssets} matCap={hasMatCap} shader={(profile?.particleLiquidMaterial?.shader?.name ?? "NULL")} readable=(body:{millBodyReadable}[{millBodyAsset}],face:{millFaceReadable},partner:{partnerReadable}[{partnerAsset}]) exec={cumCtrl.ExecDurationSec:F2}s stay={cumCtrl.StayDurationSec:F2}s clear={cumCtrl.ClearDurationSec:F2}s pairs={(profile?.variantCleavagePatches?.Length ?? 0)}");
+            Debug.Log($"CUM_EFFECT_TEST: Test1_AssetGate={(matOk && durOk ? "PASS" : "FAIL")} isComp={(profile?.IsComplete ?? false)} viscousAssets={particleAssetsOk} plugPatch={(profile?.HasPlugSurfacePatch ?? false)} partnerPatch={(profile?.HasPartnerSurfacePatch ?? false)} ctrlHas={cumCtrl.HasCompleteAssets} matCap={hasMatCap} shader={(profile?.particleLiquidMaterial?.shader?.name ?? "NULL")} readable=(body:{millBodyReadable}[{millBodyAsset}],face:{millFaceReadable},partner:{partnerReadable}[{partnerAsset}],gpzMask:{breastMaskReadable}) exec={cumCtrl.ExecDurationSec:F2}s stay={cumCtrl.StayDurationSec:F2}s clear={cumCtrl.ClearDurationSec:F2}s pairs={(profile?.variantCleavagePatches?.Length ?? 0)}");
 
             // Ensure Scene 2 (Lap) is active for Tests 2..6
             menuCtrl.SelectScene(PlayableCumEffectController.SceneIndexLap);
@@ -2342,11 +2354,12 @@ namespace VRGame.Editor.PipelineTools
             }
             Debug.Log($"CUM_EFFECT_TEST: Test12_DirectPlugHitAndTracking={(test12Pass ? "PASS" : "FAIL")} plugActive={cumCtrl.LastPlugSurfaceActive} axisDot={cumCtrl.LastWaveMeanAxisAlignmentDot:F4} plugBlobs={plugBlobCountLive} millBlobs={millBlobCountLive} maxSurfErr={maxPlugSurfErrMm:F2}mm plugTrackDy={plugTrackDyMm:+0.0;-0.0}mm millDrift={millDriftDyMm:F2}mm");
 
-            // Test 13: Scene 0 Kneel Motion 0 & Motion 1 ZERO back penetration!
+            // Test 13: Scene 0 Kneel Motion 0 & Motion 1 Cleavage-Root Spread + ZERO back penetration!
             bool test13Pass = false;
-            int m0Front = 0, m0Back = 0, m0Plug = 0, m0Partner = 0;
-            int m1Front = 0, m1Back = 0, m1Plug = 0, m1Partner = 0;
-            bool m0Guard = false, m1Guard = false;
+            int m0Front = 0, m0Back = 0, m0Plug = 0, m0Partner = 0, m0Left = 0, m0Right = 0;
+            int m1Front = 0, m1Back = 0, m1Plug = 0, m1Partner = 0, m1Left = 0, m1Right = 0;
+            float m0MeanDistCm = 999f, m1MeanDistCm = 999f, m0SurfErrMm = 999f, m1SurfErrMm = 999f;
+            bool m0RootSpread = false, m1RootSpread = false;
             if (sbChk != null && gpzLive != null)
             {
                 var kneelCtrl = sbChk.GetComponent<KneelUprightPartnerController>() ?? sbChk.GetComponentInChildren<KneelUprightPartnerController>(true);
@@ -2370,7 +2383,7 @@ namespace VRGame.Editor.PipelineTools
                             if (kClip == null) continue;
                             kneelCtrl.RegisterKneelStateEnter(dummyOwner, m, 0f);
                             cumCtrl.ResetTelemetryForTest();
-                            bool sawGuard = false;
+                            bool sawRootSpread = false;
                             for (int f = 0; f < 170; f++)
                             {
                                 float clipT = (f * dt) % Mathf.Max(0.1f, kClip.length);
@@ -2381,13 +2394,28 @@ namespace VRGame.Editor.PipelineTools
                                 if (plugVis != null) plugVis.StepPlugVisualSync();
                                 if (f == 4) cumCtrl.TriggerCum();
                                 cumCtrl.StepSimulation(dt);
-                                if (cumCtrl.LastNozzleUsedBuriedGuard) sawGuard = true;
+                                if (cumCtrl.LastNozzleUsedCleavageRootSpread) sawRootSpread = true;
                             }
                             cumCtrl.CountMilltinaFrontVsBackBlobs(out int fc, out int bc, out _, out _);
-                            if (m == 0) { m0Front = fc; m0Back = bc; m0Plug = cumCtrl.ActivePlugBlobCount; m0Partner = cumCtrl.ActivePartnerBlobCount; m0Guard = sawGuard; }
-                            else { m1Front = fc; m1Back = bc; m1Plug = cumCtrl.ActivePlugBlobCount; m1Partner = cumCtrl.ActivePartnerBlobCount; m1Guard = sawGuard; }
+                            cumCtrl.CountMilltinaLeftRightCleavageBlobs(out int lc, out int rc, out float meanDistCm);
+                            float sErrMm = cumCtrl.ComputeMaxAttachedBlobSurfaceErrorMeters() * 1000f;
+                            if (m == 0)
+                            {
+                                m0Front = fc; m0Back = bc; m0Plug = cumCtrl.ActivePlugBlobCount; m0Partner = cumCtrl.ActivePartnerBlobCount;
+                                m0Left = lc; m0Right = rc; m0MeanDistCm = meanDistCm; m0SurfErrMm = sErrMm; m0RootSpread = sawRootSpread;
+                            }
+                            else
+                            {
+                                m1Front = fc; m1Back = bc; m1Plug = cumCtrl.ActivePlugBlobCount; m1Partner = cumCtrl.ActivePartnerBlobCount;
+                                m1Left = lc; m1Right = rc; m1MeanDistCm = meanDistCm; m1SurfErrMm = sErrMm; m1RootSpread = sawRootSpread;
+                            }
                         }
-                        test13Pass = m0Back == 0 && m1Back == 0 && m0Front >= 15 && m1Front >= 15;
+                        test13Pass = m0RootSpread && m1RootSpread
+                            && m0Back == 0 && m1Back == 0
+                            && m0Front >= 30 && m1Front >= 30
+                            && m0Left >= 8 && m0Right >= 8 && m1Left >= 8 && m1Right >= 8
+                            && m0MeanDistCm <= 13.0f && m1MeanDistCm <= 13.0f
+                            && m0SurfErrMm <= 1.0f && m1SurfErrMm <= 1.0f;
                     }
                     finally
                     {
@@ -2398,17 +2426,126 @@ namespace VRGame.Editor.PipelineTools
                     }
                 }
             }
-            Debug.Log($"CUM_EFFECT_TEST: Test13_KneelM0M1NoBackPenetration={(test13Pass ? "PASS" : "FAIL")} M0=(guard:{m0Guard},front:{m0Front},back:{m0Back},plug:{m0Plug},partner:{m0Partner}) M1=(guard:{m1Guard},front:{m1Front},back:{m1Back},plug:{m1Plug},partner:{m1Partner})");
+            Debug.Log($"CUM_EFFECT_TEST: Test13_KneelM0M1CleavageRootSpread={(test13Pass ? "PASS" : "FAIL")} M0=(root:{m0RootSpread},front:{m0Front}[L:{m0Left},R:{m0Right}],back:{m0Back},dist:{m0MeanDistCm:F1}cm,err:{m0SurfErrMm:F2}mm,plug:{m0Plug},partner:{m0Partner}) M1=(root:{m1RootSpread},front:{m1Front}[L:{m1Left},R:{m1Right}],back:{m1Back},dist:{m1MeanDistCm:F1}cm,err:{m1SurfErrMm:F2}mm,plug:{m1Plug},partner:{m1Partner})");
+
+            // Test 14: GPU Breast-Shader Deformation Tracking (Puddles + Historical 3D Drip Rivulets track GPZ_RealDent with 0.00mm floating!)
+            bool test14Pass = false;
+            float dentBlobShiftMm = 0f;
+            float dentRivuletShiftMm = 0f;
+            float dentBlobErrMm = 999f;
+            float dentRivuletErrMm = 999f;
+            float dentRivuletCrownMm = 999f;
+            int dentBlobsTracked = 0;
+            int dentRivVertsTracked = 0;
+            bool dentMaskLoaded = false;
+            bool dentDeformActive = false;
+            if (sbChk != null && gpzLive != null)
+            {
+                bool origEnableDent = gpzLive.enableCleavageDent;
+                bool origUseReal = gpzLive.useRealDentMode;
+                bool origEnableTouch = gpzLive.enableTouchDent;
+                bool origEnableSquish = gpzLive.enablePalmSquishBulge;
+                CleavageSocketMode origDentMode = gpzLive.activeSocketMode;
+                Transform origDentPlugTf = gpzLive.worldPlugTransform;
+                GameObject tempDentPlugGo = null;
+                try
+                {
+                    menuCtrl.SelectScene(PlayableCumEffectController.SceneIndexLap);
+                    cumCtrl.ResetTelemetryForTest();
+
+                    // Phase A: Attach puddles + multi-anchor 3D drip rivulets onto Milltina's un-dented breasts
+                    gpzLive.enableCleavageDent = false;
+                    gpzLive.enableTouchDent = false;
+                    gpzLive.enablePalmSquishBulge = false;
+                    gpzLive.worldPlugTransform = null;
+                    gpzLive.ApplyGPZContactsToRenderer();
+
+                    cumCtrl.StepSimulation(dt);
+                    cumCtrl.TriggerCum();
+                    for (int f = 0; f < 220; f++) cumCtrl.StepSimulation(dt);
+
+                    var beforeBlobs = new List<Vector3>(256);
+                    var beforeRivVerts = new List<Vector3>(2048);
+                    cumCtrl.CopyActiveMilltinaBodyBlobPositions(beforeBlobs);
+                    cumCtrl.CopyActiveRivuletVertices(beforeRivVerts);
+                    dentMaskLoaded = cumCtrl.BodyColliderHasGpzMask;
+
+                    // Choose a live pressing target right through the attached breast liquid cluster!
+                    Vector3 targetPressW = beforeBlobs.Count > 0 ? cumCtrl.ActiveMilltinaLiquidCenterWorld : bMidChk;
+                    Vector3 pressDirW = -chestFwdChk;
+                    tempDentPlugGo = new GameObject("CumVerifyGpuDentPlug");
+                    tempDentPlugGo.transform.SetPositionAndRotation(
+                        targetPressW - pressDirW * 0.085f,
+                        Quaternion.LookRotation(pressDirW, Vector3.up));
+
+                    // Phase B: Activate live GPU GPZ_RealDent pushing inward right into the attached puddles & historical drip trails!
+                    gpzLive.enableCleavageDent = true;
+                    gpzLive.useRealDentMode = true;
+                    gpzLive.activeSocketMode = CleavageSocketMode.Vertical;
+                    gpzLive.worldPlugTransform = tempDentPlugGo.transform;
+                    gpzLive.ApplyGPZContactsToRenderer();
+
+                    // Step dt=0 so ONLY the GPU breast shader dent moves vertices (zero gravity/flow drift!)
+                    cumCtrl.StepSimulation(0f);
+                    dentDeformActive = gpzLive.HasActiveBodyDeformation && cumCtrl.BodyColliderHasActiveGpzDeform;
+
+                    var afterBlobs = new List<Vector3>(256);
+                    var afterRivVerts = new List<Vector3>(2048);
+                    cumCtrl.CopyActiveMilltinaBodyBlobPositions(afterBlobs);
+                    cumCtrl.CopyActiveRivuletVertices(afterRivVerts);
+
+                    dentBlobsTracked = Mathf.Min(beforeBlobs.Count, afterBlobs.Count);
+                    for (int i = 0; i < dentBlobsTracked; i++)
+                    {
+                        float dMm = Vector3.Distance(beforeBlobs[i], afterBlobs[i]) * 1000f;
+                        if (dMm > dentBlobShiftMm) dentBlobShiftMm = dMm;
+                    }
+                    dentRivVertsTracked = Mathf.Min(beforeRivVerts.Count, afterRivVerts.Count);
+                    for (int i = 0; i < dentRivVertsTracked; i++)
+                    {
+                        float dMm = Vector3.Distance(beforeRivVerts[i], afterRivVerts[i]) * 1000f;
+                        if (dMm > dentRivuletShiftMm) dentRivuletShiftMm = dMm;
+                    }
+
+                    dentBlobErrMm = cumCtrl.ComputeMaxAttachedBlobSurfaceErrorMeters() * 1000f;
+                    dentRivuletErrMm = cumCtrl.ComputeMaxDripRivuletSurfaceErrorMeters() * 1000f;
+                    dentRivuletCrownMm = cumCtrl.ComputeMaxDripRivuletMeshToSurfaceMeters() * 1000f;
+
+                    test14Pass = dentMaskLoaded
+                        && dentDeformActive
+                        && beforeBlobs.Count == afterBlobs.Count
+                        && beforeRivVerts.Count == afterRivVerts.Count
+                        && dentBlobsTracked >= 20
+                        && dentRivVertsTracked >= 40
+                        && dentBlobShiftMm >= 4.0f && dentBlobShiftMm <= 45.0f
+                        && dentRivuletShiftMm >= 3.0f && dentRivuletShiftMm <= 45.0f
+                        && dentBlobErrMm <= 0.5f
+                        && dentRivuletErrMm <= 0.5f
+                        && dentRivuletCrownMm <= 4.0f;
+                }
+                finally
+                {
+                    gpzLive.enableCleavageDent = origEnableDent;
+                    gpzLive.useRealDentMode = origUseReal;
+                    gpzLive.enableTouchDent = origEnableTouch;
+                    gpzLive.enablePalmSquishBulge = origEnableSquish;
+                    gpzLive.activeSocketMode = origDentMode;
+                    gpzLive.worldPlugTransform = origDentPlugTf;
+                    if (tempDentPlugGo != null) UnityEngine.Object.DestroyImmediate(tempDentPlugGo);
+                    gpzLive.ApplyGPZContactsToRenderer();
+                }
+            }
+            Debug.Log($"CUM_EFFECT_TEST: Test14_GpuBreastDentTracking={(test14Pass ? "PASS" : "FAIL")} maskOk={dentMaskLoaded} deformOn={dentDeformActive} blobs={dentBlobsTracked}(shift={dentBlobShiftMm:F2}mm,err={dentBlobErrMm:F2}mm) rivVerts={dentRivVertsTracked}(shift={dentRivuletShiftMm:F2}mm,err={dentRivuletErrMm:F2}mm,crown={dentRivuletCrownMm:F2}mm)");
 
             // Restore initial Scene 2 (Lap) & clean reset before exit
             menuCtrl.SelectScene(PlayableCumEffectController.SceneIndexLap);
             cumCtrl.ResetImmediate();
             voiceCtrl.ResetDiagnosticsAndState(20261225);
 
-            bool allPass = matOk && durOk && test2Pass && test3Pass && test4Pass && test5Pass && test6Pass && test7Pass && test8Pass && test9Pass && test10Pass && test11Pass && test12Pass && test13Pass;
+            bool allPass = matOk && durOk && test2Pass && test3Pass && test4Pass && test5Pass && test6Pass && test7Pass && test8Pass && test9Pass && test10Pass && test11Pass && test12Pass && test13Pass && test14Pass;
             string resultJson = string.Format(
                 CultureInfo.InvariantCulture,
-                "RESULT_JSON:{{\"pass\":{0},\"exec_sec\":{1:F2},\"stay_sec\":{2:F2},\"clear_sec\":{3:F2},\"test1_asset\":{4},\"test2_plug_axis_stream\":{5},\"test3_stay_curved_drip\":{6},\"test4_clear\":{7},\"test5_double\":{8},\"test6_retrigger_accum\":{9},\"test7_free_adhesion\":{10},\"test8_scene_switch_clear\":{11},\"test9_scene1_suppressed\":{12},\"test10_allfours_plug_axis\":{13},\"test11_guide_l10n\":{14},\"test12_direct_plug\":{15},\"test13_kneel_no_back_pen\":{16},\"max_stream_verts\":{17},\"lap_axis_dot\":{18},\"allfours_axis_dot\":{19},\"surf_err_mm\":{20},\"partner_blobs\":{21},\"plug_blobs\":{22},\"plug_surf_err_mm\":{23},\"kneel_m0_back\":{24},\"kneel_m1_back\":{25}}}",
+                "RESULT_JSON:{{\"pass\":{0},\"exec_sec\":{1:F2},\"stay_sec\":{2:F2},\"clear_sec\":{3:F2},\"test1_asset\":{4},\"test2_plug_axis_stream\":{5},\"test3_stay_curved_drip\":{6},\"test4_clear\":{7},\"test5_double\":{8},\"test6_retrigger_accum\":{9},\"test7_free_adhesion\":{10},\"test8_scene_switch_clear\":{11},\"test9_scene1_suppressed\":{12},\"test10_allfours_plug_axis\":{13},\"test11_guide_l10n\":{14},\"test12_direct_plug\":{15},\"test13_kneel_cleavage_root\":{16},\"test14_gpu_dent_tracking\":{17},\"max_stream_verts\":{18},\"lap_axis_dot\":{19},\"allfours_axis_dot\":{20},\"surf_err_mm\":{21},\"partner_blobs\":{22},\"plug_blobs\":{23},\"plug_surf_err_mm\":{24},\"kneel_m0_back\":{25},\"kneel_m1_back\":{26},\"dent_blob_shift_mm\":{27},\"dent_rivulet_shift_mm\":{28},\"dent_blob_err_mm\":{29},\"dent_rivulet_err_mm\":{30}}}",
                 allPass ? "true" : "false",
                 cumCtrl.ExecDurationSec,
                 cumCtrl.StayDurationSec,
@@ -2426,6 +2563,7 @@ namespace VRGame.Editor.PipelineTools
                 test11Pass ? "true" : "false",
                 test12Pass ? "true" : "false",
                 test13Pass ? "true" : "false",
+                test14Pass ? "true" : "false",
                 maxJetStreamVertsExec,
                 test2AxisDot.ToString("F4", CultureInfo.InvariantCulture),
                 allFoursAxisDot.ToString("F4", CultureInfo.InvariantCulture),
@@ -2434,7 +2572,11 @@ namespace VRGame.Editor.PipelineTools
                 plugBlobCountLive,
                 maxPlugSurfErrMm.ToString("F2", CultureInfo.InvariantCulture),
                 m0Back,
-                m1Back);
+                m1Back,
+                dentBlobShiftMm.ToString("F2", CultureInfo.InvariantCulture),
+                dentRivuletShiftMm.ToString("F2", CultureInfo.InvariantCulture),
+                dentBlobErrMm.ToString("F2", CultureInfo.InvariantCulture),
+                dentRivuletErrMm.ToString("F2", CultureInfo.InvariantCulture));
             Debug.Log(resultJson);
 
             if (!allPass)
@@ -2875,46 +3017,7 @@ namespace VRGame.Editor.PipelineTools
 
         private static int BakeAllTrailsVertexCount(PlayableCumEffectController cumCtrl)
         {
-            if (cumCtrl == null) return 0;
-            var renderers = new List<ParticleSystemRenderer>(8);
-            cumCtrl.GetAllDripTrailRenderers(renderers);
-            int total = 0;
-            for (int i = 0; i < renderers.Count; i++)
-                total += BakeTrailsVertexCount(renderers[i], out _);
-            return total;
-        }
-
-        private static int BakeTrailsVertexCount(ParticleSystemRenderer psr, out Vector3 worldCenter)
-        {
-            worldCenter = Vector3.zero;
-            if (psr == null) return 0;
-
-            Mesh tmp = new Mesh();
-            GameObject camGo = null;
-            try
-            {
-                Camera cam = Camera.main;
-                if (cam == null)
-                {
-                    camGo = new GameObject("CumTempTrailBakeCam");
-                    cam = camGo.AddComponent<Camera>();
-                    cam.transform.position = psr.transform.position + Vector3.forward * 0.6f;
-                    cam.transform.LookAt(psr.transform.position);
-                }
-                psr.BakeTrailsMesh(tmp, cam, ParticleSystemBakeMeshOptions.BakeRotationAndScale | ParticleSystemBakeMeshOptions.BakePosition);
-                Vector3[] vs = tmp.vertices;
-                if (vs == null || vs.Length == 0)
-                    return 0;
-                Vector3 sumP = Vector3.zero;
-                for (int i = 0; i < vs.Length; i++) sumP += vs[i];
-                worldCenter = sumP / vs.Length;
-                return vs.Length;
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(tmp);
-                if (camGo != null) UnityEngine.Object.DestroyImmediate(camGo);
-            }
+            return cumCtrl != null ? cumCtrl.ActiveDripRivuletVertexCount : 0;
         }
 
         private static Vector3 ComputeBakedWorldCenter(SkinnedMeshRenderer smr)

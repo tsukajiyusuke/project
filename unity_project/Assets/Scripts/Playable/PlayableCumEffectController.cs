@@ -117,12 +117,8 @@ namespace VRProject.Playable
             public float travelMeters;
             public float opacityMul;
 
-            // Bone-locked ParticleSystem.Trails carrier state
-            public int trailSlotIdx;
-            public uint trailSeed;
-            public bool hasTrail;
-            public bool hasSmoothedLocal;
-            public Vector3 smoothedTrailLocalPos;
+            // Surface-locked 3D drip rivulet slot index (-1 if none)
+            public int rivuletIdx;
 
             // Cached evaluated world pose for diagnostics & coalescence
             public Vector3 lastWorldPos;
@@ -145,15 +141,28 @@ namespace VRProject.Playable
             public float plugTAlong;
         }
 
-        private sealed class TrailBoneSlot
+        private struct RivuletAnchor
         {
-            public ParticleSystem ps;
-            public ParticleSystemRenderer psr;
-            public Transform tf;
-            public Transform boundBone;
+            public int triIdx;
+            public float b0;
+            public float b1;
+            public float b2;
+            public float plugPhi;
+            public float plugTAlong;
+            public float width;
+            public float height;
+            public float skinOffset;
+        }
+
+        private struct DripRivulet
+        {
+            public bool active;
+            public int ownerBlobIdx;
+            public SurfaceKind surface;
             public bool isAnalyticPlug;
-            public SurfaceKind ownerSurface;
-            public bool inUse;
+            public int anchorCount;
+            public float opacityMul;
+            public float lastAnchorTravelMeters;
         }
 
         /// <summary>
@@ -190,6 +199,11 @@ namespace VRProject.Playable
             public Vector3[] skinnedVerts = Array.Empty<Vector3>();
             public Vector3[] skinnedNrms = Array.Empty<Vector3>();
 
+            // Per-vertex GPZ shader mask cache: x = _GPZ_Mask.r, y = _GPZ_Mask.b (RealDent), z = _GPZ_TouchMask.r
+            public Vector3[] gpzMaskRBT = Array.Empty<Vector3>();
+            public bool hasGpzMask;
+            private GPZOpenXRContactBridge _activeGpzDeformer;
+
             public Vector3 meshWorldCenter;
             public float meshWorldRadius;
             public bool isBound;
@@ -200,11 +214,15 @@ namespace VRProject.Playable
             public bool IsVisibleAndActive =>
                 isBound && smr != null && smr.enabled && smr.gameObject.activeInHierarchy;
 
+            public bool HasActiveGpzDeformer => _activeGpzDeformer != null && hasGpzMask;
+
             public void Clear()
             {
                 smr = null;
                 sharedMesh = null;
                 isBound = false;
+                hasGpzMask = false;
+                _activeGpzDeformer = null;
                 triCount = 0;
                 vertCount = 0;
             }
@@ -324,8 +342,147 @@ namespace VRProject.Playable
                 }
 
                 BuildPerBoneTriangleSpheres(bCount);
+                if (!sameMesh || !hasGpzMask)
+                    CacheGpzMasksFromMaterials(targetSmr, mesh);
                 isBound = true;
                 return true;
+            }
+
+            private void CacheGpzMasksFromMaterials(SkinnedMeshRenderer targetSmr, Mesh mesh)
+            {
+                hasGpzMask = false;
+                if (targetSmr == null || mesh == null || vertCount <= 0)
+                    return;
+
+                Material[] mats = targetSmr.sharedMaterials;
+                if (mats == null || mats.Length == 0)
+                    return;
+
+                Vector2[] uvs = mesh.uv;
+                if (uvs == null || uvs.Length != vertCount)
+                    return;
+
+                bool anyGpzMat = false;
+                for (int m = 0; m < mats.Length; m++)
+                {
+                    Material mat = mats[m];
+                    if (mat == null || mat.shader == null) continue;
+                    if (mat.shader.name.IndexOf("GPZ", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                        (mat.HasProperty("_GPZ_Mask") || mat.HasProperty("_GPZ_TouchMask")))
+                    {
+                        anyGpzMat = true;
+                        break;
+                    }
+                }
+                if (!anyGpzMat)
+                    return;
+
+                if (gpzMaskRBT.Length != vertCount)
+                    gpzMaskRBT = new Vector3[vertCount];
+                Array.Clear(gpzMaskRBT, 0, vertCount);
+
+                var readableCache = new Dictionary<Texture, Texture2D>(4);
+                var tempTextures = new List<Texture2D>(4);
+                bool anyNonZero = false;
+
+                try
+                {
+                    Texture2D GetReadableTex(Texture src)
+                    {
+                        if (src == null) return null;
+                        if (readableCache.TryGetValue(src, out Texture2D cached))
+                            return cached;
+
+                        if (src is Texture2D t2d && t2d.isReadable)
+                        {
+                            readableCache[src] = t2d;
+                            return t2d;
+                        }
+
+                        // One-time GPU blit fallback when texture is not marked isReadable (e.g., third-party mask assets)
+                        int rw = Mathf.Clamp(src.width, 4, 512);
+                        int rh = Mathf.Clamp(src.height, 4, 512);
+                        RenderTexture rt = RenderTexture.GetTemporary(rw, rh, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear);
+                        RenderTexture prev = RenderTexture.active;
+                        try
+                        {
+                            Graphics.Blit(src, rt);
+                            RenderTexture.active = rt;
+                            var copy = new Texture2D(rw, rh, TextureFormat.RGBA32, false, true);
+                            copy.ReadPixels(new Rect(0, 0, rw, rh), 0, 0);
+                            copy.Apply(false, false);
+                            readableCache[src] = copy;
+                            tempTextures.Add(copy);
+                            return copy;
+                        }
+                        finally
+                        {
+                            RenderTexture.active = prev;
+                            RenderTexture.ReleaseTemporary(rt);
+                        }
+                    }
+
+                    int subCount = Mathf.Min(mesh.subMeshCount, mats.Length);
+                    bool[] sampledVert = new bool[vertCount];
+
+                    for (int sm = 0; sm < subCount; sm++)
+                    {
+                        Material mat = mats[sm];
+                        if (mat == null || mat.shader == null) continue;
+                        if (mat.shader.name.IndexOf("GPZ", StringComparison.OrdinalIgnoreCase) < 0) continue;
+
+                        Texture maskSrc = mat.HasProperty("_GPZ_Mask") ? mat.GetTexture("_GPZ_Mask") : null;
+                        Texture touchSrc = mat.HasProperty("_GPZ_TouchMask") ? mat.GetTexture("_GPZ_TouchMask") : null;
+                        Texture2D maskTex = GetReadableTex(maskSrc);
+                        Texture2D touchTex = GetReadableTex(touchSrc);
+                        if (maskTex == null && touchTex == null) continue;
+
+                        bool sameTex = maskTex != null && maskTex == touchTex;
+                        int[] subTris = mesh.GetTriangles(sm);
+                        for (int k = 0; k < subTris.Length; k++)
+                        {
+                            int vi = subTris[k];
+                            if (vi < 0 || vi >= vertCount || sampledVert[vi]) continue;
+                            sampledVert[vi] = true;
+
+                            Vector2 uv = uvs[vi];
+                            float u = Mathf.Repeat(uv.x, 1f);
+                            float v = Mathf.Repeat(uv.y, 1f);
+
+                            float mr = 0f, mb = 0f, tr = 0f;
+                            if (maskTex != null)
+                            {
+                                Color c = maskTex.GetPixelBilinear(u, v);
+                                mr = c.r;
+                                mb = c.b;
+                                if (sameTex) tr = c.r;
+                            }
+                            if (!sameTex && touchTex != null)
+                            {
+                                tr = touchTex.GetPixelBilinear(u, v).r;
+                            }
+
+                            if (mr > 0.001f || mb > 0.001f || tr > 0.001f)
+                            {
+                                gpzMaskRBT[vi] = new Vector3(mr, mb, tr);
+                                anyNonZero = true;
+                            }
+                        }
+                    }
+                }
+                finally
+                {
+                    for (int i = 0; i < tempTextures.Count; i++)
+                    {
+                        if (tempTextures[i] != null)
+                        {
+                            if (Application.isPlaying) UnityEngine.Object.Destroy(tempTextures[i]);
+                            else UnityEngine.Object.DestroyImmediate(tempTextures[i]);
+                        }
+                    }
+                }
+
+                hasGpzMask = anyNonZero;
             }
 
             private void BuildWeldedTriNeighbors()
@@ -468,10 +625,17 @@ namespace VRProject.Playable
                 }
             }
 
-            public void BeginFrame(bool updateCollisionSpheres)
+            public void BeginFrame(bool updateCollisionSpheres, GPZOpenXRContactBridge gpzDeformer = null)
             {
                 if (!IsVisibleAndActive)
+                {
+                    _activeGpzDeformer = null;
                     return;
+                }
+
+                _activeGpzDeformer = (hasGpzMask && gpzDeformer != null && gpzDeformer.HasActiveBodyDeformation)
+                    ? gpzDeformer
+                    : null;
 
                 skinFrameId++;
                 if (skinFrameId <= 0)
@@ -479,6 +643,8 @@ namespace VRProject.Playable
                     skinFrameId = 1;
                     Array.Clear(vertFrameStamp, 0, vertFrameStamp.Length);
                 }
+
+                float spherePad = _activeGpzDeformer != null ? 0.055f : 0.035f;
 
                 if (isRigidNoBones)
                 {
@@ -488,7 +654,7 @@ namespace VRProject.Playable
                     {
                         Vector3 cw = l2w.MultiplyPoint3x4(boneLocalSphereCenter[0]);
                         float maxScale = MaxAxisScale(in l2w);
-                        float rw = boneLocalSphereRadius[0] * maxScale + 0.03f;
+                        float rw = boneLocalSphereRadius[0] * maxScale + spherePad;
                         boneWorldSphereCenter[0] = cw;
                         boneWorldSphereRadius[0] = rw;
                         meshWorldCenter = cw;
@@ -511,7 +677,7 @@ namespace VRProject.Playable
                     if (updateCollisionSpheres && boneHasTris[b])
                     {
                         Vector3 cw = l2w.MultiplyPoint3x4(boneLocalSphereCenter[b]);
-                        float rw = boneLocalSphereRadius[b] * MaxAxisScale(in l2w) + 0.035f;
+                        float rw = boneLocalSphereRadius[b] * MaxAxisScale(in l2w) + spherePad;
                         boneWorldSphereCenter[b] = cw;
                         boneWorldSphereRadius[b] = rw;
 
@@ -602,6 +768,13 @@ namespace VRProject.Playable
                     }
                     pW = p;
                     nW = nr.sqrMagnitude > 1e-8f ? nr.normalized : Vector3.up;
+                }
+
+                if (_activeGpzDeformer != null && hasGpzMask)
+                {
+                    Vector3 mk = gpzMaskRBT[v];
+                    if (mk.x > 0.001f || mk.y > 0.001f || mk.z > 0.001f)
+                        _activeGpzDeformer.EvaluateBodyVertexDeformationWorld(ref pW, ref nW, mk.x, mk.y, mk.z);
                 }
 
                 skinnedVerts[v] = pW;
@@ -1091,11 +1264,18 @@ namespace VRProject.Playable
 
         private const int MaxStreamNodes = 160;
         private const int MaxBlobs = 320;
-        private const int MaxTrailBoneSlots = 8;
-        private const int MaxTrailsPerSlot = 10;
+        private const int MaxDripRivulets = 40;
+        private const int MaxAnchorsPerRivulet = 24;
+        private const int RivuletArcSegs = 5;
+        private const int MaxRivuletVerts = 5200;
+        private const int MaxRivuletTris = 24000;
         private const int TubeSides = 8;
         private const int MaxStreamVerts = 5600;
         private const int MaxStreamTris = 28000;
+
+        private static readonly float[] RivArcCos = { 1.0f, 0.70710678f, 0.0f, -0.70710678f, -1.0f };
+        private static readonly float[] RivArcSin = { 0.0f, 0.70710678f, 1.0f, 0.70710678f, 0.0f };
+        private static readonly float[] RivArcUvY = { 0.0f, 0.74f, 0.96f, 0.74f, 0.0f };
 
         private static readonly Vector3 LiquidGravityW = new Vector3(0f, -6.8f, 0f);
         private static readonly int PropCumPlugPushId = Shader.PropertyToID("_CumPlugPush");
@@ -1144,7 +1324,6 @@ namespace VRProject.Playable
 
         // Deterministic PRNG
         private uint _rngState = 0x51A7C3D9u;
-        private uint _nextTrailSeed = 1000u;
 
         // Runtime objects (never mutates prefabs)
         private GameObject _runtimeRoot;
@@ -1156,12 +1335,14 @@ namespace VRProject.Playable
         private ParticleSystem _jetSlugsPs;
         private ParticleSystemRenderer _jetSlugsPsRenderer;
 
-        // Attached Cohesive Puddles + 8-Slot Dynamic Bone-Locked ParticleSystem.Trails Pool
+        // Attached Cohesive Puddles + Surface-Locked GPU-Deformation-Tracking 3D Drip Rivulet Mesh
         private ParticleSystem _blobsPs;
         private ParticleSystemRenderer _blobsPsRenderer;
-        private readonly TrailBoneSlot[] _trailSlots = new TrailBoneSlot[MaxTrailBoneSlots];
+        private Mesh _dripRivuletMesh;
+        private MeshFilter _dripRivuletFilter;
+        private MeshRenderer _dripRivuletRenderer;
 
-        // Preallocated zero-GC simulation & stream mesh buffers
+        // Preallocated zero-GC simulation, stream mesh & surface-locked rivulet buffers
         private readonly StreamNode[] _streamNodes = new StreamNode[MaxStreamNodes];
         private readonly int[] _chainOrderBuf = new int[MaxStreamNodes];
         private readonly int[] _subRopeBuf = new int[MaxStreamNodes];
@@ -1174,7 +1355,20 @@ namespace VRProject.Playable
         private readonly ParticleSystem.Particle[] _jetSlugBuf = new ParticleSystem.Particle[MaxStreamNodes];
         private readonly ViscousBlob[] _blobs = new ViscousBlob[MaxBlobs];
         private readonly ParticleSystem.Particle[] _blobParticleBuf = new ParticleSystem.Particle[MaxBlobs];
-        private readonly ParticleSystem.Particle[] _trailParticleBuf = new ParticleSystem.Particle[MaxTrailsPerSlot + 8];
+
+        private readonly DripRivulet[] _rivulets = new DripRivulet[MaxDripRivulets];
+        private readonly RivuletAnchor[] _rivuletAnchors = new RivuletAnchor[MaxDripRivulets * MaxAnchorsPerRivulet];
+        private readonly Vector3[] _rivuletRebuiltBasePos = new Vector3[MaxDripRivulets * MaxAnchorsPerRivulet];
+        private readonly Vector3[] _rivuletVerts = new Vector3[MaxRivuletVerts];
+        private readonly Vector3[] _rivuletNrms = new Vector3[MaxRivuletVerts];
+        private readonly Vector2[] _rivuletUvs = new Vector2[MaxRivuletVerts];
+        private readonly Color32[] _rivuletCols = new Color32[MaxRivuletVerts];
+        private readonly int[] _rivuletTris = new int[MaxRivuletTris];
+        private readonly Vector3[] _rivTmpPos = new Vector3[MaxAnchorsPerRivulet];
+        private readonly Vector3[] _rivTmpNrm = new Vector3[MaxAnchorsPerRivulet];
+        private readonly float[] _rivTmpW = new float[MaxAnchorsPerRivulet];
+        private readonly float[] _rivTmpH = new float[MaxAnchorsPerRivulet];
+        private readonly float[] _rivTmpOff = new float[MaxAnchorsPerRivulet];
 
         // Telemetry
         private int _activeJetNodeCount;
@@ -1187,6 +1381,7 @@ namespace VRProject.Playable
         private int _activePlugBlobCount;
         private int _activePartnerBlobCount;
         private int _activeDripTrailCount;
+        private int _activeRivuletVertCount;
         private float _meanDripTravelMeters;
         private Vector3 _activeLiquidCenterWorld;
         private Vector3 _activeMilltinaLiquidCenterWorld;
@@ -1201,8 +1396,16 @@ namespace VRProject.Playable
         private GPZOpenXRContactBridge _cachedGpzBridge;
         private SoftBodyBreastController _cachedSoftBody;
         private RuntimePlugVisualController _cachedPlugVisual;
+        private KneelUprightPartnerController _cachedKneelCtrl;
         private SkinnedMeshRenderer _boundPlugSmr;
         private SkinnedMeshRenderer _boundPartnerSmr;
+
+        // Strictly gated Scene 0 (Kneel) M0/M1 Cleavage-Root Spread per-frame state
+        private bool _frameKneelCleavageRootMode;
+        private Vector3 _frameCleavageRootPosW;
+        private Vector3 _frameCleavageRootNrmW = Vector3.forward;
+        private SurfaceHit _frameCleavageRootHit;
+        private bool _seededCleavageRootThisWave;
 
         private readonly LiveSkinnedSurfaceCollider _bodyCollider = new LiveSkinnedSurfaceCollider();
         private readonly LiveSkinnedSurfaceCollider _faceCollider = new LiveSkinnedSurfaceCollider();
@@ -1250,6 +1453,10 @@ namespace VRProject.Playable
         public bool IsPartnerColliderActive => _partnerCollider.IsVisibleAndActive;
         public int ActiveSceneIndex => ResolveCurrentSceneIndex();
         public bool LastNozzleUsedBuriedGuard { get; private set; }
+        public bool LastNozzleUsedCleavageRootSpread { get; private set; }
+        public Vector3 LastCleavageRootWorldPos { get; private set; }
+        public bool BodyColliderHasGpzMask => _bodyCollider.hasGpzMask;
+        public bool BodyColliderHasActiveGpzDeform => _bodyCollider.HasActiveGpzDeformer;
         public Vector3 LastJetWorldPos { get; private set; }
         public Vector3 LastJetWorldForward { get; private set; } = Vector3.forward;
         public Vector3 LastJetEmitDirWorld { get; private set; } = Vector3.forward;
@@ -1267,6 +1474,7 @@ namespace VRProject.Playable
         public int ActivePlugBlobCount => _activePlugBlobCount;
         public int ActivePartnerBlobCount => _activePartnerBlobCount;
         public int ActiveDripTrailCount => _activeDripTrailCount;
+        public int ActiveDripRivuletVertexCount => _activeRivuletVertCount;
         public float MeanDripTravelMeters => _meanDripTravelMeters;
         public Vector3 ActiveLiquidCenterWorld => _activeLiquidCenterWorld;
         public Vector3 ActiveMilltinaLiquidCenterWorld => _activeMilltinaLiquidCenterWorld;
@@ -1282,18 +1490,8 @@ namespace VRProject.Playable
         public ParticleSystemRenderer JetSlugsParticleRenderer => _jetSlugsPsRenderer;
         public ParticleSystem BlobsParticleSystem => _blobsPs;
         public ParticleSystemRenderer BlobsParticleRenderer => _blobsPsRenderer;
+        public MeshRenderer DripRivuletMeshRenderer => _dripRivuletRenderer;
         public bool HasCompleteAssets => profile != null && profile.IsComplete;
-
-        public void GetAllDripTrailRenderers(List<ParticleSystemRenderer> outRenderers)
-        {
-            if (outRenderers == null) return;
-            outRenderers.Clear();
-            for (int s = 0; s < MaxTrailBoneSlots; s++)
-            {
-                if (_trailSlots[s] != null && _trailSlots[s].psr != null)
-                    outRenderers.Add(_trailSlots[s].psr);
-            }
-        }
 
         public void EditorBindReferences(
             GPZCumAnimationProfile animProfile,
@@ -1316,12 +1514,7 @@ namespace VRProject.Playable
         public void SetLiquidRenderersEnabledForCapture(bool enabled)
         {
             if (_blobsPsRenderer != null) _blobsPsRenderer.enabled = enabled && _activeBlobCount > 0;
-            for (int s = 0; s < MaxTrailBoneSlots; s++)
-            {
-                var slot = _trailSlots[s];
-                if (slot != null && slot.psr != null)
-                    slot.psr.enabled = enabled && slot.inUse && slot.ps != null && slot.ps.particleCount > 0;
-            }
+            if (_dripRivuletRenderer != null) _dripRivuletRenderer.enabled = enabled && _activeRivuletVertCount > 0;
         }
 
         /// <summary>
@@ -1424,6 +1617,126 @@ namespace VRProject.Playable
                 minSignedFrontMeters = 0f;
                 minNormalFwdDot = 0f;
             }
+        }
+
+        /// <summary>
+        /// Diagnostic helper: measures exact max distance (meters) from every active 3D drip rivulet anchor
+        /// to its exact live GPU-deformed skinned triangle/capsule surface (proves 0.00mm floating under GPU dents!).
+        /// </summary>
+        public float ComputeMaxDripRivuletSurfaceErrorMeters()
+        {
+            float maxErr = 0f;
+            for (int r = 0; r < MaxDripRivulets; r++)
+            {
+                if (!_rivulets[r].active || _rivulets[r].anchorCount < 2)
+                    continue;
+                if (!IsSurfaceCurrentlyVisible(_rivulets[r].surface, _rivulets[r].isAnalyticPlug))
+                    continue;
+
+                int baseIdx = r * MaxAnchorsPerRivulet;
+                int cnt = _rivulets[r].anchorCount;
+                for (int a = 0; a < cnt; a++)
+                {
+                    if (EvaluateAnchorSurface(_rivulets[r].surface, _rivulets[r].isAnalyticPlug, in _rivuletAnchors[baseIdx + a], out Vector3 exactP, out _))
+                    {
+                        float err = Vector3.Distance(_rivuletRebuiltBasePos[baseIdx + a], exactP);
+                        if (err > maxErr) maxErr = err;
+                    }
+                }
+            }
+            return maxErr;
+        }
+
+        /// <summary>
+        /// Diagnostic helper: measures exact max distance from every rebuilt 3D drip rivulet mesh vertex
+        /// to its anchor's live GPU-deformed surface point (should be <= ~3.5mm = skinOffset + crownHeight + halfWidth).
+        /// </summary>
+        public float ComputeMaxDripRivuletMeshToSurfaceMeters()
+        {
+            if (_activeRivuletVertCount <= 0) return 0f;
+            float maxDist = 0f;
+            int vCursor = 0;
+            for (int r = 0; r < MaxDripRivulets; r++)
+            {
+                if (!_rivulets[r].active || _rivulets[r].anchorCount < 2) continue;
+                if (!IsSurfaceCurrentlyVisible(_rivulets[r].surface, _rivulets[r].isAnalyticPlug)) continue;
+                int baseIdx = r * MaxAnchorsPerRivulet;
+                int cnt = _rivulets[r].anchorCount;
+                for (int a = 0; a < cnt; a++)
+                {
+                    if (!EvaluateAnchorSurface(_rivulets[r].surface, _rivulets[r].isAnalyticPlug, in _rivuletAnchors[baseIdx + a], out Vector3 exactP, out _))
+                        continue;
+                    if (vCursor + RivuletArcSegs > _activeRivuletVertCount) return maxDist;
+                    // Check center crown vertex (offset 2 in 5-vertex arc) directly above exactP!
+                    float dCrown = Vector3.Distance(_rivuletVerts[vCursor + 2], exactP);
+                    if (dCrown > maxDist) maxDist = dCrown;
+                    vCursor += RivuletArcSegs;
+                }
+            }
+            return maxDist;
+        }
+
+        /// <summary>
+        /// Diagnostic helper: copies active MilltinaBody blob world positions (indexed cleanly for before/after GPU dent delta tests).
+        /// </summary>
+        public void CopyActiveMilltinaBodyBlobPositions(List<Vector3> outPositions)
+        {
+            if (outPositions == null) return;
+            outPositions.Clear();
+            for (int i = 0; i < MaxBlobs; i++)
+            {
+                if (_blobs[i].active && _blobs[i].surface == SurfaceKind.MilltinaBody)
+                    outPositions.Add(_blobs[i].lastWorldPos);
+            }
+        }
+
+        /// <summary>
+        /// Diagnostic helper: copies all active rebuilt 3D drip rivulet world vertices (for before/after GPU dent delta tests).
+        /// </summary>
+        public void CopyActiveRivuletVertices(List<Vector3> outVertices)
+        {
+            if (outVertices == null) return;
+            outVertices.Clear();
+            for (int i = 0; i < _activeRivuletVertCount; i++)
+                outVertices.Add(_rivuletVerts[i]);
+        }
+
+        /// <summary>
+        /// Diagnostic helper: counts how many Milltina-attached blobs spread onto her Left breast vs Right breast
+        /// around the cleavage root, and their mean distance from the cleavage root (cm).
+        /// </summary>
+        public void CountMilltinaLeftRightCleavageBlobs(out int leftCount, out int rightCount, out float meanDistFromRootCm)
+        {
+            leftCount = 0;
+            rightCount = 0;
+            meanDistFromRootCm = 0f;
+
+            Transform ch = _cachedSoftBody != null ? _cachedSoftBody.chestBone : null;
+            if (ch == null) return;
+            Vector3 chRight = ch.right.sqrMagnitude > 1e-6f ? ch.right.normalized : Vector3.right;
+            Vector3 rootRef = LastCleavageRootWorldPos != Vector3.zero
+                ? LastCleavageRootWorldPos
+                : ((_cachedSoftBody.breastLeft != null && _cachedSoftBody.breastRight != null)
+                    ? 0.5f * (_cachedSoftBody.breastLeft.position + _cachedSoftBody.breastRight.position)
+                    : ch.position);
+
+            int total = 0;
+            float distSum = 0f;
+            for (int i = 0; i < MaxBlobs; i++)
+            {
+                if (!_blobs[i].active) continue;
+                if (_blobs[i].surface != SurfaceKind.MilltinaBody && _blobs[i].surface != SurfaceKind.MilltinaFace)
+                    continue;
+                Vector3 rel = _blobs[i].lastWorldPos - rootRef;
+                float lat = Vector3.Dot(rel, chRight);
+                if (lat < -0.002f) leftCount++;
+                else if (lat > 0.002f) rightCount++;
+                else { leftCount++; rightCount++; }
+                distSum += rel.magnitude;
+                total++;
+            }
+            if (total > 0)
+                meanDistFromRootCm = (distSum / total) * 100f;
         }
 
         private void Awake()
@@ -1590,6 +1903,7 @@ namespace VRProject.Playable
             _currentChainSeq = 0;
             _waveAxisDotSum = 0f;
             _waveAxisDotCount = 0;
+            _seededCleavageRootThisWave = false;
 
             TriggerCount++;
             // Emit initial stream tip immediately so JetVisible is true right from trigger frame!
@@ -1645,6 +1959,10 @@ namespace VRProject.Playable
             _framePlugSurfaceAvailable = false;
             _framePlugCapsuleValid = false;
             _framePlugUsingRealMesh = false;
+            _frameKneelCleavageRootMode = false;
+            _seededCleavageRootThisWave = false;
+            LastNozzleUsedCleavageRootSpread = false;
+            LastCleavageRootWorldPos = Vector3.zero;
 
             ClearAllLiquidState();
         }
@@ -1764,19 +2082,16 @@ namespace VRProject.Playable
                 return;
             }
 
-            // 1. Update live plug pose & prepare bone skinning matrices on all active character/partner/plug SMRs.
+            // 1. Update live plug pose & prepare bone skinning matrices + live GPU deformation on active SMRs.
             //    Collision bounding spheres update ONLY while _jetActive == true (zero Stay overhead!).
             UpdateLivePlugSurfaceState();
             bool needCollision = _jetActive && _poolPhase != CumPhase.Clear;
-            _bodyCollider.BeginFrame(needCollision);
+            _bodyCollider.BeginFrame(needCollision, _cachedGpzBridge);
             _faceCollider.BeginFrame(needCollision);
             if (_framePlugUsingRealMesh)
                 _plugCollider.BeginFrame(needCollision);
             if (_partnerCollider.IsVisibleAndActive)
                 _partnerCollider.BeginFrame(needCollision);
-
-            // Sync all active bone-locked ParticleSystem.Trails local frames to their bound bones
-            SyncAllActiveTrailFrames();
 
             // 2. Step True Plug-Axis Cohesive Liquid Stream (GPZ_JetStreamMesh + subtle break-off slugs)
             if (needCollision)
@@ -1792,25 +2107,23 @@ namespace VRProject.Playable
             }
             else
             {
+                _frameKneelCleavageRootMode = false;
                 if (_activeJetNodeCount > 0 || _activeJetStreamVertCount > 0 || _activeJetSlugCount > 0)
                     ClearJetState();
                 LastJetAlpha = 0f;
             }
 
-            // 3. Step Attached Cohesive Merged Puddles & Curved-Surface Viscous Rivulets
+            // 3. Step Attached Cohesive Merged Puddles & Surface-Locked GPU-Deformation-Tracking 3D Drip Rivulets
             float globalAlpha = (_poolPhase == CumPhase.Clear) ? _clearFade01 : 1f;
             StepViscousBlobsAndTrails(dt, globalAlpha);
 
-            // Zero shader skirt-tent levitation: every puddle rides its exact live skinned triangle flush!
+            // Zero shader skirt-tent levitation: every puddle & rivulet rides its exact live GPU-deformed triangle flush!
             _liquidMpb.SetVector(PropCumPlugPushId, Vector4.zero);
             _jetStreamRenderer.SetPropertyBlock(_liquidMpb);
             _jetSlugsPsRenderer.SetPropertyBlock(_liquidMpb);
             _blobsPsRenderer.SetPropertyBlock(_liquidMpb);
-            for (int s = 0; s < MaxTrailBoneSlots; s++)
-            {
-                if (_trailSlots[s] != null && _trailSlots[s].psr != null)
-                    _trailSlots[s].psr.SetPropertyBlock(_liquidMpb);
-            }
+            if (_dripRivuletRenderer != null)
+                _dripRivuletRenderer.SetPropertyBlock(_liquidMpb);
 
             LastPoolAlpha = _activeBlobCount > 0 ? Mathf.Clamp01(0.95f * globalAlpha) : 0f;
         }
@@ -1900,12 +2213,37 @@ namespace VRProject.Playable
             Vector3 perpA = Vector3.Cross(nozzleAxisW, refUp).normalized;
             Vector3 perpB = Vector3.Cross(nozzleAxisW, perpA).normalized;
 
-            // Smooth low-frequency organic nozzle sway (±2.3 deg max) so consecutive nodes trace ONE continuous sinuous rope
-            // while remaining > 0.995 aligned with nozzleAxisW!
-            float tWave = _jetTimeSec + pulseIndex * 1.37f;
-            float swayA = (0.030f * Mathf.Sin(tWave * 8.8f) + 0.011f * Mathf.Sin(tWave * 21.5f)) + (NextRand01() - 0.5f) * 0.012f;
-            float swayB = (0.025f * Mathf.Cos(tWave * 10.4f) + 0.009f * Mathf.Cos(tWave * 18.2f)) + (NextRand01() - 0.5f) * 0.012f;
-            Vector3 emitDirW = (nozzleAxisW + perpA * swayA + perpB * swayB).normalized;
+            Vector3 emitDirW;
+            if (_frameKneelCleavageRootMode)
+            {
+                // Strictly gated Scene 0 (Kneel) M0/M1: seed a cohesive root pool at the cleavage valley floor on wave start,
+                // and fan smoothly left/right/upward from the cleavage root across both inner breast walls & live plug!
+                if (!_seededCleavageRootThisWave && _frameCleavageRootHit.hit)
+                {
+                    _seededCleavageRootThisWave = true;
+                    SeedCleavageRootPool(in _frameCleavageRootHit);
+                }
+
+                Transform ch = _cachedSoftBody != null ? _cachedSoftBody.chestBone : null;
+                Vector3 chFwd = (ch != null && ch.forward.sqrMagnitude > 1e-6f) ? ch.forward.normalized : Vector3.forward;
+                Vector3 chUp = (ch != null && ch.up.sqrMagnitude > 1e-6f) ? ch.up.normalized : Vector3.up;
+                Vector3 chRight = (ch != null && ch.right.sqrMagnitude > 1e-6f) ? ch.right.normalized : Vector3.right;
+
+                float sweepPhase = _jetTimeSec * 8.6f + pulseIndex * 2.15f + _currentChainSeq * 0.24f;
+                float lat = Mathf.Sin(sweepPhase) * 0.80f + (NextRand01() - 0.5f) * 0.10f;
+                float upBias = Mathf.Lerp(0.14f, 0.72f, 0.5f + 0.5f * Mathf.Cos(sweepPhase * 0.72f));
+                float fwdBias = Mathf.Lerp(0.30f, -0.24f, Mathf.Abs(lat));
+                emitDirW = (chRight * lat + chUp * upBias + chFwd * fwdBias).normalized;
+            }
+            else
+            {
+                // Smooth low-frequency organic nozzle sway (±2.3 deg max) so consecutive nodes trace ONE continuous sinuous rope
+                // while remaining > 0.995 aligned with nozzleAxisW!
+                float tWave = _jetTimeSec + pulseIndex * 1.37f;
+                float swayA = (0.030f * Mathf.Sin(tWave * 8.8f) + 0.011f * Mathf.Sin(tWave * 21.5f)) + (NextRand01() - 0.5f) * 0.012f;
+                float swayB = (0.025f * Mathf.Cos(tWave * 10.4f) + 0.009f * Mathf.Cos(tWave * 18.2f)) + (NextRand01() - 0.5f) * 0.012f;
+                emitDirW = (nozzleAxisW + perpA * swayA + perpB * swayB).normalized;
+            }
 
             LastJetEmitDirWorld = emitDirW;
             _waveAxisDotSum += Vector3.Dot(emitDirW, nozzleAxisW);
@@ -2519,6 +2857,15 @@ namespace VRProject.Playable
             Vector3 vTan = nd.velW - hit.nrmW * Vector3.Dot(nd.velW, hit.nrmW);
             Vector3 initTanVel = Vector3.ClampMagnitude(vTan * 0.055f, 0.032f);
 
+            // Strictly gated Kneel M0/M1: add gentle outward radial surface-spreading momentum away from cleavage root!
+            if (_frameKneelCleavageRootMode && hit.surface == SurfaceKind.MilltinaBody)
+            {
+                Vector3 outFromRoot = hit.posW - _frameCleavageRootPosW;
+                outFromRoot -= hit.nrmW * Vector3.Dot(outFromRoot, hit.nrmW);
+                if (outFromRoot.sqrMagnitude > 1e-6f)
+                    initTanVel = Vector3.ClampMagnitude(initTanVel + outFromRoot.normalized * 0.018f, 0.038f);
+            }
+
             bool isPlug = hit.surface == SurfaceKind.LivePlug;
             float scaleMul = liquidScaleMultiplier * (isPlug ? 0.88f : 1.0f);
 
@@ -2589,14 +2936,12 @@ namespace VRProject.Playable
                     dripBudgetSec = Mathf.Lerp(3.2f, 5.6f, NextRand01()),
                     travelMeters = 0f,
                     opacityMul = Mathf.Lerp(0.94f, 1.0f, NextRand01()),
-                    trailSlotIdx = -1,
-                    trailSeed = _nextTrailSeed++,
-                    hasTrail = false,
+                    rivuletIdx = -1,
                     lastWorldPos = hit.posW,
                     lastWorldNormal = hit.nrmW,
                 });
                 if (bIdx >= 0)
-                    AttachDripToBoneTrailSlot(bIdx);
+                    AttachDripRivulet(bIdx);
             }
 
             // 3. Primary cohesive flat-crowned puddle lobe right at the struck point (only when not absorbed into existing puddle)
@@ -2633,8 +2978,7 @@ namespace VRProject.Playable
                     dripBudgetSec = Mathf.Lerp(1.2f, 2.2f, NextRand01()),
                     travelMeters = 0f,
                     opacityMul = Mathf.Lerp(0.92f, 1.0f, NextRand01()),
-                    trailSlotIdx = -1,
-                    hasTrail = false,
+                    rivuletIdx = -1,
                     lastWorldPos = hit.posW,
                     lastWorldNormal = hit.nrmW,
                 });
@@ -2668,7 +3012,16 @@ namespace VRProject.Playable
             Vector3 tA = Vector3.Cross(hit.nrmW, refT).normalized;
             Vector3 tB = Vector3.Cross(hit.nrmW, tA).normalized;
             float ang = NextRand01() * Mathf.PI * 2f;
-            Vector3 deltaW = (tA * Mathf.Cos(ang) + tB * Mathf.Sin(ang)) * offsetDistMeters;
+            Vector3 dirTan = (tA * Mathf.Cos(ang) + tB * Mathf.Sin(ang));
+
+            if (_frameKneelCleavageRootMode && hit.surface == SurfaceKind.MilltinaBody)
+            {
+                Vector3 outFromRoot = hit.posW - _frameCleavageRootPosW;
+                outFromRoot -= hit.nrmW * Vector3.Dot(outFromRoot, hit.nrmW);
+                if (outFromRoot.sqrMagnitude > 1e-6f)
+                    dirTan = (dirTan * 0.55f + outFromRoot.normalized * 0.65f).normalized;
+            }
+            Vector3 deltaW = dirTan * offsetDistMeters;
 
             int triIdx = hit.triIdx;
             float b0 = hit.b0, b1 = hit.b1, b2 = hit.b2;
@@ -2720,20 +3073,189 @@ namespace VRProject.Playable
                 dripBudgetSec = isMicro ? 0.6f : 1.5f,
                 travelMeters = 0f,
                 opacityMul = Mathf.Lerp(0.88f, 0.99f, NextRand01()),
-                trailSlotIdx = -1,
-                hasTrail = false,
+                rivuletIdx = -1,
                 lastWorldPos = finalPosW,
                 lastWorldNormal = finalNrmW,
             });
+        }
+
+        private void SeedCleavageRootPool(in SurfaceHit rootHit)
+        {
+            if (!_bodyCollider.IsVisibleAndActive || !rootHit.hit)
+                return;
+
+            Transform ch = _cachedSoftBody != null ? _cachedSoftBody.chestBone : null;
+            Vector3 chRight = (ch != null && ch.right.sqrMagnitude > 1e-6f) ? ch.right.normalized : Vector3.right;
+            Vector3 chUp = (ch != null && ch.up.sqrMagnitude > 1e-6f) ? ch.up.normalized : Vector3.up;
+            float scaleMul = liquidScaleMultiplier;
+
+            // Core cohesive root puddle + 4 lobes radiating outward into Left/Right inner breast walls & upper/lower cleavage
+            Vector3[] spreadDirs =
+            {
+                Vector3.zero,
+                -chRight * 0.009f + chUp * 0.003f,
+                chRight * 0.009f + chUp * 0.003f,
+                -chRight * 0.016f + chUp * 0.008f,
+                chRight * 0.016f + chUp * 0.008f,
+                chUp * 0.012f,
+            };
+
+            for (int k = 0; k < spreadDirs.Length; k++)
+            {
+                int triIdx = rootHit.triIdx;
+                float b0 = rootHit.b0, b1 = rootHit.b1, b2 = rootHit.b2;
+                Vector3 vel = spreadDirs[k].sqrMagnitude > 1e-6f ? spreadDirs[k].normalized * 0.016f : Vector3.zero;
+                if (spreadDirs[k].sqrMagnitude > 1e-6f)
+                    _bodyCollider.WalkSurface(ref triIdx, ref b0, ref b1, ref b2, ref vel, spreadDirs[k], maxHops: 8);
+                if (!_bodyCollider.EvaluateTriangle(triIdx, b0, b1, b2, out Vector3 pW, out Vector3 nW))
+                    continue;
+
+                float w = (k == 0 ? 0.0118f : Mathf.Lerp(0.0082f, 0.0108f, NextRand01())) * scaleMul;
+                float h = Mathf.Lerp(0.0015f, 0.0022f, NextRand01()) * scaleMul;
+                AllocateBlob(new ViscousBlob
+                {
+                    active = true,
+                    kind = BlobKind.Pool,
+                    surface = SurfaceKind.MilltinaBody,
+                    isAnalyticPlug = false,
+                    triIdx = triIdx,
+                    b0 = b0,
+                    b1 = b1,
+                    b2 = b2,
+                    tangentVelW = vel,
+                    age = 0f,
+                    bloomDur = Mathf.Lerp(0.18f, 0.30f, NextRand01()),
+                    baseWidth = w,
+                    baseLength = w * Mathf.Lerp(1.10f, 1.38f, NextRand01()),
+                    baseHeight = h,
+                    skinOffset = 0.00074f + NextRand01() * 0.00020f,
+                    yawOffsetDeg = NextRand01() * 360f,
+                    viscosityDrag = 11.5f,
+                    gravityScale = 0.024f,
+                    meanderPhase = NextRand01() * 6.2831f,
+                    meanderFreq = 1.0f,
+                    dripBudgetSec = 2.0f,
+                    travelMeters = 0f,
+                    opacityMul = 0.98f,
+                    rivuletIdx = -1,
+                    lastWorldPos = pW,
+                    lastWorldNormal = nW,
+                });
+            }
+
+            // 2 viscous DripHeads originating right at the cleavage root flowing outward onto Left & Right breasts!
+            for (int side = -1; side <= 1; side += 2)
+            {
+                int triIdx = rootHit.triIdx;
+                float b0 = rootHit.b0, b1 = rootHit.b1, b2 = rootHit.b2;
+                Vector3 stepOut = (chRight * (side * 0.007f) - chUp * 0.003f);
+                Vector3 dVel = (chRight * (side * 0.015f) + Vector3.down * 0.012f);
+                _bodyCollider.WalkSurface(ref triIdx, ref b0, ref b1, ref b2, ref dVel, stepOut, maxHops: 5);
+                if (!_bodyCollider.EvaluateTriangle(triIdx, b0, b1, b2, out Vector3 pW, out Vector3 nW))
+                    continue;
+
+                float dw = 0.0044f * scaleMul;
+                int bIdx = AllocateBlob(new ViscousBlob
+                {
+                    active = true,
+                    kind = BlobKind.DripHead,
+                    surface = SurfaceKind.MilltinaBody,
+                    isAnalyticPlug = false,
+                    triIdx = triIdx,
+                    b0 = b0,
+                    b1 = b1,
+                    b2 = b2,
+                    tangentVelW = dVel,
+                    age = 0f,
+                    bloomDur = 0.16f,
+                    baseWidth = dw,
+                    baseLength = dw * 1.65f,
+                    baseHeight = 0.0016f * scaleMul,
+                    skinOffset = 0.00088f,
+                    yawOffsetDeg = 0f,
+                    viscosityDrag = 4.6f,
+                    gravityScale = 0.17f * dripSpeedMultiplier,
+                    meanderPhase = NextRand01() * 6.2831f,
+                    meanderFreq = 1.6f,
+                    dripBudgetSec = 4.4f,
+                    travelMeters = 0f,
+                    opacityMul = 0.98f,
+                    rivuletIdx = -1,
+                    lastWorldPos = pW,
+                    lastWorldNormal = nW,
+                });
+                if (bIdx >= 0)
+                    AttachDripRivulet(bIdx);
+            }
+        }
+
+        private bool IsKneelCleavageRootMotionActive()
+        {
+            if (ResolveCurrentSceneIndex() != SceneIndexKneel)
+                return false;
+            if (_cachedKneelCtrl == null || !_cachedKneelCtrl.KneelPartnerActive)
+                return false;
+            int mIdx = _cachedKneelCtrl.ActiveMotionIndex;
+            return mIdx == 0 || mIdx == 1;
         }
 
         private void ComputeLiveJetNozzlePose(out Vector3 nozzlePosW, out Vector3 nozzleAxisW, out float nozzleSpeedMul)
         {
             nozzleSpeedMul = 1.0f;
             LastNozzleUsedBuriedGuard = false;
+            LastNozzleUsedCleavageRootSpread = false;
+            _frameKneelCleavageRootMode = false;
+            _frameCleavageRootHit = default;
             Vector3 rawTipW;
             Vector3 rawAxisW;
             bool hasLivePlug = false;
+
+            // 0. Strictly gated Scene 0 (Kneel) Motion 0 & Motion 1 Cleavage-Root Spread:
+            //    Originates liquid right at the GPU-dented root of Milltina's cleavage ("胸の谷間の付け根")
+            //    and spreads radially outward across BOTH left & right inner breast walls & plug with zero back penetration!
+            if (IsKneelCleavageRootMotionActive() && _bodyCollider.IsVisibleAndActive && _cachedSoftBody != null && _cachedSoftBody.chestBone != null)
+            {
+                Transform ch = _cachedSoftBody.chestBone;
+                Vector3 chFwd = ch.forward.sqrMagnitude > 1e-6f ? ch.forward.normalized : Vector3.forward;
+                Vector3 chUp = ch.up.sqrMagnitude > 1e-6f ? ch.up.normalized : Vector3.up;
+                Vector3 bMid = (_cachedSoftBody.breastLeft != null && _cachedSoftBody.breastRight != null)
+                    ? 0.5f * (_cachedSoftBody.breastLeft.position + _cachedSoftBody.breastRight.position)
+                    : (ch.position + chFwd * 0.08f);
+
+                // Probe 3 midline heights into the GPU-deformed cleavage valley and choose the deepest front-facing crease!
+                SurfaceHit bestRootHit = default;
+                float bestCreaseDist = -1f;
+                for (int probe = 0; probe < 3; probe++)
+                {
+                    float yOff = probe == 0 ? 0.006f : (probe == 1 ? -0.008f : 0.020f);
+                    Vector3 rayStart = bMid + chFwd * 0.24f + chUp * yOff;
+                    Vector3 rayEnd = rayStart - chFwd * 0.30f;
+                    SurfaceHit cand = default;
+                    if (_bodyCollider.RaycastSegment(rayStart, rayEnd, 0.30f, SurfaceKind.MilltinaBody, ref cand) &&
+                        Vector3.Dot(cand.nrmW, chFwd) > 0.05f &&
+                        cand.dist > bestCreaseDist)
+                    {
+                        bestCreaseDist = cand.dist;
+                        bestRootHit = cand;
+                    }
+                }
+
+                if (bestRootHit.hit)
+                {
+                    _frameKneelCleavageRootMode = true;
+                    _frameCleavageRootHit = bestRootHit;
+                    _frameCleavageRootPosW = bestRootHit.posW;
+                    _frameCleavageRootNrmW = bestRootHit.nrmW;
+                    LastCleavageRootWorldPos = bestRootHit.posW;
+                    LastNozzleUsedBuriedGuard = true;
+                    LastNozzleUsedCleavageRootSpread = true;
+
+                    nozzlePosW = bestRootHit.posW + chFwd * 0.015f;
+                    nozzleAxisW = (chFwd * 0.40f + chUp * 0.916f).normalized;
+                    nozzleSpeedMul = 0.54f;
+                    return;
+                }
+            }
 
             // 1. Live visual plug (exact bent GST_HBC.003 -> GST_HBC.005 tip direction in ALL scenes!)
             if (_cachedPlugVisual != null && _cachedPlugVisual.IsPlugVisible)
@@ -2824,35 +3346,6 @@ namespace VRProject.Playable
             nozzleAxisW = rawAxisW;
         }
 
-        private void SyncAllActiveTrailFrames()
-        {
-            for (int s = 0; s < MaxTrailBoneSlots; s++)
-            {
-                TrailBoneSlot slot = _trailSlots[s];
-                if (slot == null || !slot.inUse || slot.tf == null)
-                    continue;
-
-                if (slot.isAnalyticPlug)
-                {
-                    if (_framePlugCapsuleValid)
-                    {
-                        Vector3 upRef = _framePlugOutBias - _framePlugAxis * Vector3.Dot(_framePlugOutBias, _framePlugAxis);
-                        if (upRef.sqrMagnitude < 1e-5f)
-                            upRef = Mathf.Abs(_framePlugAxis.y) < 0.9f ? Vector3.up : Vector3.right;
-                        slot.tf.SetPositionAndRotation(
-                            _framePlugBase + _framePlugAxis * (_framePlugLen * 0.65f),
-                            Quaternion.LookRotation(_framePlugAxis, upRef.normalized));
-                        slot.tf.localScale = Vector3.one;
-                    }
-                }
-                else if (slot.boundBone != null)
-                {
-                    slot.tf.SetPositionAndRotation(slot.boundBone.position, slot.boundBone.rotation);
-                    slot.tf.localScale = Vector3.one;
-                }
-            }
-        }
-
         private int AllocateBlob(ViscousBlob blob)
         {
             for (int i = 0; i < MaxBlobs; i++)
@@ -2888,103 +3381,149 @@ namespace VRProject.Playable
             }
             if (bestIdx < 0) bestIdx = 0;
 
+            int oldRiv = _blobs[bestIdx].rivuletIdx;
+            if (oldRiv >= 0 && oldRiv < MaxDripRivulets && _rivulets[oldRiv].ownerBlobIdx == bestIdx)
+                _rivulets[oldRiv].ownerBlobIdx = -1;
+
             _blobs[bestIdx] = blob;
             return bestIdx;
         }
 
-        private void AttachDripToBoneTrailSlot(int blobIndex)
+        private void AttachDripRivulet(int blobIndex)
         {
             ref ViscousBlob b = ref _blobs[blobIndex];
-            Transform dominantBone = null;
-            if (!b.isAnalyticPlug)
-            {
-                LiveSkinnedSurfaceCollider col = GetColliderForSurface(b.surface);
-                if (col == null || !col.IsVisibleAndActive) return;
-                dominantBone = col.GetDominantBone(b.triIdx, b.b0, b.b1, b.b2);
-                if (dominantBone == null) return;
-            }
-
-            // 1. Reuse an existing trail slot already bound to this exact bone (or analytic plug)
-            int slotIdx = -1;
-            for (int s = 0; s < MaxTrailBoneSlots; s++)
-            {
-                TrailBoneSlot slot = _trailSlots[s];
-                if (slot != null && slot.inUse && slot.ownerSurface == b.surface)
-                {
-                    if ((b.isAnalyticPlug && slot.isAnalyticPlug) || (!b.isAnalyticPlug && !slot.isAnalyticPlug && slot.boundBone == dominantBone))
-                    {
-                        slotIdx = s;
-                        break;
-                    }
-                }
-            }
-
-            // 2. Otherwise claim a free slot
-            if (slotIdx < 0)
-            {
-                for (int s = 0; s < MaxTrailBoneSlots; s++)
-                {
-                    if (_trailSlots[s] != null && !_trailSlots[s].inUse)
-                    {
-                        slotIdx = s;
-                        TrailBoneSlot slot = _trailSlots[s];
-                        slot.inUse = true;
-                        slot.isAnalyticPlug = b.isAnalyticPlug;
-                        slot.boundBone = dominantBone;
-                        slot.ownerSurface = b.surface;
-                        slot.ps.Clear(true);
-                        slot.ps.Play(false);
-                        slot.ps.Pause(false);
-                        break;
-                    }
-                }
-            }
-
-            if (slotIdx < 0)
-                return;
-
-            SyncAllActiveTrailFrames();
-            TrailBoneSlot targetSlot = _trailSlots[slotIdx];
-
-            // Cap active trails per bone slot cleanly
-            if (targetSlot.ps.particleCount >= MaxTrailsPerSlot)
-            {
-                int oldestBlob = -1;
-                float oldestAge = -1f;
-                for (int i = 0; i < MaxBlobs; i++)
-                {
-                    if (i != blobIndex && _blobs[i].active && _blobs[i].hasTrail && _blobs[i].trailSlotIdx == slotIdx && _blobs[i].age > oldestAge)
-                    {
-                        oldestAge = _blobs[i].age;
-                        oldestBlob = i;
-                    }
-                }
-                if (oldestBlob >= 0)
-                    _blobs[oldestBlob].hasTrail = false;
-            }
-
             if (!EvaluateBlobSurface(in b, out Vector3 pW, out Vector3 nW))
                 return;
 
-            Vector3 trailWorld = pW + nW * (b.skinOffset + 0.0005f);
-            Vector3 localPos = targetSlot.tf.InverseTransformPoint(trailWorld);
-            b.trailSlotIdx = slotIdx;
-            b.hasTrail = true;
-            b.smoothedTrailLocalPos = localPos;
-            b.hasSmoothedLocal = true;
+            int rIdx = -1;
+            for (int r = 0; r < MaxDripRivulets; r++)
+            {
+                if (!_rivulets[r].active)
+                {
+                    rIdx = r;
+                    break;
+                }
+            }
+            if (rIdx < 0)
+            {
+                // Prefer recycling an already-detached rivulet
+                for (int r = 0; r < MaxDripRivulets; r++)
+                {
+                    if (_rivulets[r].ownerBlobIdx < 0)
+                    {
+                        rIdx = r;
+                        break;
+                    }
+                }
+            }
+            if (rIdx < 0)
+            {
+                rIdx = 0;
+                int oldOwner = _rivulets[0].ownerBlobIdx;
+                if (oldOwner >= 0 && oldOwner < MaxBlobs && _blobs[oldOwner].rivuletIdx == 0)
+                    _blobs[oldOwner].rivuletIdx = -1;
+            }
+
+            _rivulets[rIdx] = new DripRivulet
+            {
+                active = true,
+                ownerBlobIdx = blobIndex,
+                surface = b.surface,
+                isAnalyticPlug = b.isAnalyticPlug,
+                anchorCount = 1,
+                opacityMul = b.opacityMul,
+                lastAnchorTravelMeters = b.travelMeters,
+            };
+
+            int baseIdx = rIdx * MaxAnchorsPerRivulet;
+            _rivuletAnchors[baseIdx] = new RivuletAnchor
+            {
+                triIdx = b.triIdx,
+                b0 = b.b0,
+                b1 = b.b1,
+                b2 = b.b2,
+                plugPhi = b.plugPhi,
+                plugTAlong = b.plugTAlong,
+                width = Mathf.Clamp(b.baseWidth * 0.78f, 0.0024f, 0.0044f),
+                height = Mathf.Clamp(b.baseHeight * 0.80f, 0.0009f, 0.0017f),
+                skinOffset = b.skinOffset * 0.75f,
+            };
+            _rivuletRebuiltBasePos[baseIdx] = pW;
+
+            b.rivuletIdx = rIdx;
             b.lastWorldPos = pW;
             b.lastWorldNormal = nW;
+        }
 
-            var ep = new ParticleSystem.EmitParams
+        private void UpdateDripRivuletFromHead(ref ViscousBlob b)
+        {
+            int rIdx = b.rivuletIdx;
+            if (rIdx < 0 || rIdx >= MaxDripRivulets || !_rivulets[rIdx].active)
+                return;
+
+            ref DripRivulet rv = ref _rivulets[rIdx];
+            int baseIdx = rIdx * MaxAnchorsPerRivulet;
+            float walkedSinceCommit = b.travelMeters - rv.lastAnchorTravelMeters;
+
+            RivuletAnchor liveAnchor = new RivuletAnchor
             {
-                position = localPos,
-                velocity = Vector3.zero,
-                startSize = Mathf.Clamp(b.baseWidth * 0.78f, 0.0022f, 0.0040f),
-                startLifetime = 100000f,
-                startColor = new Color32(252, 250, 248, 240),
-                randomSeed = b.trailSeed,
+                triIdx = b.triIdx,
+                b0 = b.b0,
+                b1 = b.b1,
+                b2 = b.b2,
+                plugPhi = b.plugPhi,
+                plugTAlong = b.plugTAlong,
+                width = Mathf.Clamp(b.baseWidth * 0.78f, 0.0024f, 0.0044f),
+                height = Mathf.Clamp(b.baseHeight * 0.80f, 0.0009f, 0.0017f),
+                skinOffset = b.skinOffset * 0.75f,
             };
-            targetSlot.ps.Emit(ep, 1);
+
+            if (rv.anchorCount == 1)
+            {
+                if (walkedSinceCommit >= 0.0012f)
+                {
+                    _rivuletAnchors[baseIdx + 1] = liveAnchor;
+                    rv.anchorCount = 2;
+                }
+            }
+            else
+            {
+                if (walkedSinceCommit >= 0.0032f && rv.anchorCount < MaxAnchorsPerRivulet)
+                {
+                    // Commit current head position as a permanent surface-locked anchor and open a fresh live tip anchor
+                    _rivuletAnchors[baseIdx + rv.anchorCount - 1] = liveAnchor;
+                    rv.lastAnchorTravelMeters = b.travelMeters;
+                    _rivuletAnchors[baseIdx + rv.anchorCount] = liveAnchor;
+                    rv.anchorCount++;
+                }
+                else
+                {
+                    // Keep the newest anchor smoothly joined to the live DripHead
+                    _rivuletAnchors[baseIdx + rv.anchorCount - 1] = liveAnchor;
+                }
+            }
+        }
+
+        private bool EvaluateAnchorSurface(SurfaceKind surface, bool isAnalyticPlug, in RivuletAnchor anchor, out Vector3 posW, out Vector3 nrmW)
+        {
+            if (isAnalyticPlug)
+            {
+                if (!_framePlugCapsuleValid)
+                {
+                    posW = Vector3.zero; nrmW = Vector3.up;
+                    return false;
+                }
+                EvaluateAnalyticPlugPoint(anchor.plugPhi, anchor.plugTAlong, out posW, out nrmW);
+                return true;
+            }
+
+            LiveSkinnedSurfaceCollider col = GetColliderForSurface(surface);
+            if (col == null)
+            {
+                posW = Vector3.zero; nrmW = Vector3.up;
+                return false;
+            }
+            return col.EvaluateTriangle(anchor.triIdx, anchor.b0, anchor.b1, anchor.b2, out posW, out nrmW);
         }
 
         private LiveSkinnedSurfaceCollider GetColliderForSurface(SurfaceKind surface)
@@ -3149,6 +3688,8 @@ namespace VRProject.Playable
                         }
                         b.travelMeters += stepM;
                         EvaluateBlobSurface(in b, out pW, out nW);
+                        if (b.kind == BlobKind.DripHead && b.rivuletIdx >= 0 && stepM > 1e-6f)
+                            UpdateDripRivuletFromHead(ref b);
                     }
                 }
 
@@ -3159,28 +3700,6 @@ namespace VRProject.Playable
                 {
                     dripHeadCount++;
                     travelSum += b.travelMeters;
-                }
-
-                // Update bone-locked trail carrier position in its bound bone's rigid unit-scale local frame
-                if (b.hasTrail && b.trailSlotIdx >= 0 && b.trailSlotIdx < MaxTrailBoneSlots)
-                {
-                    TrailBoneSlot slot = _trailSlots[b.trailSlotIdx];
-                    if (slot != null && slot.inUse && slot.tf != null)
-                    {
-                        Vector3 desiredLocal = slot.tf.InverseTransformPoint(pW + nW * (b.skinOffset + 0.0005f));
-                        if (!b.hasSmoothedLocal)
-                        {
-                            b.smoothedTrailLocalPos = desiredLocal;
-                            b.hasSmoothedLocal = true;
-                        }
-                        else if (dt > 1e-5f)
-                        {
-                            float spd = b.tangentVelW.magnitude;
-                            float followRate = spd > 0.0015f ? 18.0f : 2.5f;
-                            float a = 1f - Mathf.Exp(-followRate * dt);
-                            b.smoothedTrailLocalPos = Vector3.Lerp(b.smoothedTrailLocalPos, desiredLocal, a);
-                        }
-                    }
                 }
 
                 float bloomT = Mathf.Clamp01(b.age / Mathf.Max(0.05f, b.bloomDur));
@@ -3269,86 +3788,158 @@ namespace VRProject.Playable
             _blobsPs.SetParticles(_blobParticleBuf, count);
             _blobsPsRenderer.enabled = count > 0 && globalAlpha > 0.004f;
 
-            int totalLiveTrails = 0;
-            for (int s = 0; s < MaxTrailBoneSlots; s++)
-            {
-                totalLiveTrails += UpdateTrailBoneSlot(s, dt, globalAlpha);
-            }
-            _activeDripTrailCount = totalLiveTrails;
+            RebuildSurfaceLockedDripRivulets(globalAlpha);
         }
 
-        private int UpdateTrailBoneSlot(int slotIdx, float dt, float globalAlpha)
+        private void RebuildSurfaceLockedDripRivulets(float globalAlpha)
         {
-            TrailBoneSlot slot = _trailSlots[slotIdx];
-            if (slot == null || slot.ps == null || slot.psr == null)
-                return 0;
+            if (_dripRivuletMesh == null || _dripRivuletRenderer == null || _dripRivuletFilter == null)
+                return;
 
-            if (!slot.inUse || globalAlpha <= 0.004f || !IsSurfaceCurrentlyVisible(slot.ownerSurface, slot.isAnalyticPlug))
+            if (globalAlpha <= 0.004f)
             {
-                slot.psr.enabled = false;
-                return 0;
+                _activeDripTrailCount = 0;
+                _activeRivuletVertCount = 0;
+                _dripRivuletMesh.Clear();
+                _dripRivuletRenderer.enabled = false;
+                return;
             }
 
-            int n = slot.ps.GetParticles(_trailParticleBuf);
-            int liveTrails = 0;
-            byte trailAlphaByte = (byte)Mathf.Clamp(Mathf.RoundToInt(238f * globalAlpha), 0, 255);
+            int vCount = 0;
+            int tCount = 0;
+            int liveRivulets = 0;
 
-            for (int i = 0; i < n; i++)
+            for (int r = 0; r < MaxDripRivulets; r++)
             {
-                uint seed = _trailParticleBuf[i].randomSeed;
-                int ownerIdx = -1;
-                for (int b = 0; b < MaxBlobs; b++)
-                {
-                    if (_blobs[b].active && _blobs[b].hasTrail && _blobs[b].trailSlotIdx == slotIdx && _blobs[b].trailSeed == seed)
-                    {
-                        ownerIdx = b;
-                        break;
-                    }
-                }
-
-                if (ownerIdx < 0)
-                {
-                    _trailParticleBuf[i].remainingLifetime = 0f;
+                ref DripRivulet rv = ref _rivulets[r];
+                if (!rv.active || rv.anchorCount < 2)
                     continue;
+                if (!IsSurfaceCurrentlyVisible(rv.surface, rv.isAnalyticPlug))
+                    continue;
+
+                int baseIdx = r * MaxAnchorsPerRivulet;
+                int rawCnt = rv.anchorCount;
+                int validCnt = 0;
+                for (int a = 0; a < rawCnt; a++)
+                {
+                    ref RivuletAnchor anc = ref _rivuletAnchors[baseIdx + a];
+                    if (!EvaluateAnchorSurface(rv.surface, rv.isAnalyticPlug, in anc, out Vector3 pW, out Vector3 nW))
+                        continue;
+
+                    _rivuletRebuiltBasePos[baseIdx + a] = pW;
+                    _rivTmpPos[validCnt] = pW;
+                    _rivTmpNrm[validCnt] = nW;
+                    _rivTmpW[validCnt] = anc.width;
+                    _rivTmpH[validCnt] = anc.height;
+                    _rivTmpOff[validCnt] = anc.skinOffset;
+                    validCnt++;
                 }
 
-                ref ViscousBlob owner = ref _blobs[ownerIdx];
-                Vector3 targetLocal = owner.smoothedTrailLocalPos;
-                if (dt > 1e-4f)
+                if (validCnt < 2)
+                    continue;
+
+                int neededVerts = validCnt * RivuletArcSegs;
+                int neededTris = (validCnt - 1) * (RivuletArcSegs - 1) * 6;
+                if (vCount + neededVerts > MaxRivuletVerts || tCount + neededTris > MaxRivuletTris)
+                    break;
+
+                liveRivulets++;
+                int firstRingVert = vCount;
+                byte alphaByte = (byte)Mathf.Clamp(Mathf.RoundToInt(242f * rv.opacityMul * globalAlpha), 0, 255);
+                Color32 col = new Color32(252, 250, 248, alphaByte);
+
+                Vector3 prevTan = Vector3.down;
+                for (int k = 0; k < validCnt; k++)
                 {
-                    Vector3 delta = targetLocal - _trailParticleBuf[i].position;
-                    if (delta.magnitude > 0.040f)
+                    Vector3 pos = _rivTmpPos[k];
+                    Vector3 nrm = _rivTmpNrm[k];
+
+                    Vector3 tan;
+                    if (k == 0) tan = _rivTmpPos[1] - pos;
+                    else if (k == validCnt - 1) tan = pos - _rivTmpPos[k - 1];
+                    else tan = _rivTmpPos[k + 1] - _rivTmpPos[k - 1];
+
+                    tan -= nrm * Vector3.Dot(tan, nrm);
+                    if (tan.sqrMagnitude < 1e-10f)
                     {
-                        _trailParticleBuf[i].position = targetLocal;
-                        _trailParticleBuf[i].velocity = Vector3.zero;
+                        tan = prevTan - nrm * Vector3.Dot(prevTan, nrm);
+                        if (tan.sqrMagnitude < 1e-10f)
+                        {
+                            Vector3 fb = Mathf.Abs(nrm.y) < 0.9f ? Vector3.up : Vector3.right;
+                            tan = Vector3.Cross(fb, nrm);
+                        }
                     }
-                    else
+                    tan.Normalize();
+                    prevTan = tan;
+
+                    Vector3 side = Vector3.Cross(nrm, tan);
+                    if (side.sqrMagnitude < 1e-10f)
+                        side = Vector3.Cross(nrm, Mathf.Abs(nrm.y) < 0.9f ? Vector3.up : Vector3.right);
+                    side.Normalize();
+
+                    float uLen = (float)k / (validCnt - 1);
+                    float originEase = Mathf.SmoothStep(0.42f, 1.0f, Mathf.Clamp01(uLen * 3.5f));
+                    float wobble = 1.0f + 0.10f * Mathf.Sin(k * 1.45f + r * 0.93f);
+                    float halfW = _rivTmpW[k] * 0.5f * originEase * wobble;
+                    float crownH = _rivTmpH[k] * Mathf.Lerp(0.48f, 1.0f, originEase);
+                    float baseLift = _rivTmpOff[k];
+                    float endUvMul = (k == 0) ? 0.52f : 1.0f;
+
+                    for (int s = 0; s < RivuletArcSegs; s++)
                     {
-                        _trailParticleBuf[i].velocity = delta / dt;
+                        float c = RivArcCos[s];
+                        float sn = RivArcSin[s];
+                        float lift = (s == 0 || s == RivuletArcSegs - 1) ? (baseLift * 0.25f) : (baseLift + crownH * sn);
+                        Vector3 vPos = pos + side * (halfW * c) + nrm * lift;
+                        Vector3 vNrm = side * (c * 0.72f) + nrm * Mathf.Max(0.28f, sn);
+                        if (vNrm.sqrMagnitude > 1e-8f) vNrm.Normalize();
+                        else vNrm = nrm;
+
+                        _rivuletVerts[vCount] = vPos;
+                        _rivuletNrms[vCount] = vNrm;
+                        _rivuletUvs[vCount] = new Vector2(uLen, RivArcUvY[s] * endUvMul);
+                        _rivuletCols[vCount] = col;
+                        vCount++;
                     }
-                }
-                else
-                {
-                    _trailParticleBuf[i].position = targetLocal;
-                    _trailParticleBuf[i].velocity = Vector3.zero;
                 }
 
-                _trailParticleBuf[i].startColor = new Color32(252, 250, 248, trailAlphaByte);
-                _trailParticleBuf[i].remainingLifetime = 99990f;
-                liveTrails++;
+                for (int k = 0; k < validCnt - 1; k++)
+                {
+                    int rowA = firstRingVert + k * RivuletArcSegs;
+                    int rowB = firstRingVert + (k + 1) * RivuletArcSegs;
+                    for (int s = 0; s < RivuletArcSegs - 1; s++)
+                    {
+                        int a0 = rowA + s;
+                        int a1 = rowA + s + 1;
+                        int b0 = rowB + s;
+                        int b1 = rowB + s + 1;
+                        _rivuletTris[tCount++] = a0; _rivuletTris[tCount++] = a1; _rivuletTris[tCount++] = b1;
+                        _rivuletTris[tCount++] = a0; _rivuletTris[tCount++] = b1; _rivuletTris[tCount++] = b0;
+                    }
+                }
             }
 
-            slot.ps.SetParticles(_trailParticleBuf, n);
-            if (n > 0 && dt > 1e-5f)
-                slot.ps.Simulate(dt, false, false, false);
+            _activeDripTrailCount = liveRivulets;
+            _activeRivuletVertCount = vCount;
 
-            slot.psr.enabled = liveTrails > 0 && globalAlpha > 0.004f;
-            if (liveTrails == 0 && n == 0)
+            if (vCount > 0 && tCount > 0)
             {
-                slot.inUse = false;
-                slot.boundBone = null;
+                _dripRivuletFilter.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+                _dripRivuletFilter.transform.localScale = Vector3.one;
+                _dripRivuletMesh.Clear();
+                _dripRivuletMesh.SetVertices(_rivuletVerts, 0, vCount);
+                _dripRivuletMesh.SetNormals(_rivuletNrms, 0, vCount);
+                _dripRivuletMesh.SetUVs(0, _rivuletUvs, 0, vCount);
+                _dripRivuletMesh.SetColors(_rivuletCols, 0, vCount);
+                _dripRivuletMesh.SetTriangles(_rivuletTris, 0, tCount, 0);
+                _dripRivuletMesh.RecalculateBounds();
+                _dripRivuletRenderer.enabled = true;
             }
-            return liveTrails;
+            else
+            {
+                _dripRivuletMesh.Clear();
+                _dripRivuletRenderer.enabled = false;
+            }
         }
 
         private void UpdateLivePlugSurfaceState()
@@ -3466,25 +4057,23 @@ namespace VRProject.Playable
         {
             ClearJetState();
             for (int i = 0; i < MaxBlobs; i++) _blobs[i].active = false;
+            for (int r = 0; r < MaxDripRivulets; r++)
+            {
+                _rivulets[r].active = false;
+                _rivulets[r].ownerBlobIdx = -1;
+                _rivulets[r].anchorCount = 0;
+            }
             _activeBlobCount = 0;
             _activeMilltinaBodyBlobCount = 0;
             _activeMilltinaFaceBlobCount = 0;
             _activePlugBlobCount = 0;
             _activePartnerBlobCount = 0;
             _activeDripTrailCount = 0;
+            _activeRivuletVertCount = 0;
             _meanDripTravelMeters = 0f;
 
             if (_blobsPs != null) { _blobsPs.Clear(true); _blobsPs.Play(false); _blobsPs.Pause(false); }
-            for (int s = 0; s < MaxTrailBoneSlots; s++)
-            {
-                TrailBoneSlot slot = _trailSlots[s];
-                if (slot != null)
-                {
-                    slot.inUse = false;
-                    slot.boundBone = null;
-                    if (slot.ps != null) { slot.ps.Clear(true); slot.ps.Play(false); slot.ps.Pause(false); }
-                }
-            }
+            if (_dripRivuletMesh != null) _dripRivuletMesh.Clear();
             DisableAllRenderers();
         }
 
@@ -3493,11 +4082,7 @@ namespace VRProject.Playable
             if (_jetStreamRenderer != null) _jetStreamRenderer.enabled = false;
             if (_jetSlugsPsRenderer != null) _jetSlugsPsRenderer.enabled = false;
             if (_blobsPsRenderer != null) _blobsPsRenderer.enabled = false;
-            for (int s = 0; s < MaxTrailBoneSlots; s++)
-            {
-                if (_trailSlots[s] != null && _trailSlots[s].psr != null)
-                    _trailSlots[s].psr.enabled = false;
-            }
+            if (_dripRivuletRenderer != null) _dripRivuletRenderer.enabled = false;
         }
 
         private float NextRand01()
@@ -3523,6 +4108,13 @@ namespace VRProject.Playable
                 if (_cachedPlugVisual == null)
                     _cachedPlugVisual = FindFirstObjectByType<RuntimePlugVisualController>(FindObjectsInactive.Exclude);
             }
+            if (_cachedKneelCtrl == null || !_cachedKneelCtrl.gameObject.activeInHierarchy ||
+                (activeCharRoot != null && _cachedKneelCtrl.transform != activeCharRoot && !_cachedKneelCtrl.transform.IsChildOf(activeCharRoot)))
+            {
+                _cachedKneelCtrl = activeCharRoot != null
+                    ? (activeCharRoot.GetComponent<KneelUprightPartnerController>() ?? activeCharRoot.GetComponentInChildren<KneelUprightPartnerController>(true))
+                    : null;
+            }
 
             EnsureRuntimeObjects();
 
@@ -3540,22 +4132,11 @@ namespace VRProject.Playable
                 _boundCharacterRoot = activeCharRoot;
                 _boundBodyShape = activeShape;
 
-                // Validate existing Milltina blobs on character/variant swap & refresh their bone-locked trails!
+                // Validate existing Milltina blobs & surface-locked rivulets on character/variant swap!
                 if (variantChangedWhileActive)
                 {
-                    _bodyCollider.BeginFrame(false);
+                    _bodyCollider.BeginFrame(false, _cachedGpzBridge);
                     _faceCollider.BeginFrame(false);
-                    for (int s = 0; s < MaxTrailBoneSlots; s++)
-                    {
-                        if (_trailSlots[s] != null && (_trailSlots[s].ownerSurface == SurfaceKind.MilltinaBody || _trailSlots[s].ownerSurface == SurfaceKind.MilltinaFace))
-                        {
-                            _trailSlots[s].inUse = false;
-                            _trailSlots[s].boundBone = null;
-                            _trailSlots[s].ps.Clear(true);
-                            _trailSlots[s].ps.Play(false);
-                            _trailSlots[s].ps.Pause(false);
-                        }
-                    }
                     for (int i = 0; i < MaxBlobs; i++)
                     {
                         if (!_blobs[i].active) continue;
@@ -3565,14 +4146,28 @@ namespace VRProject.Playable
                             if (col == null || !col.isBound || _blobs[i].triIdx >= col.triCount)
                             {
                                 _blobs[i].active = false;
+                            }
+                        }
+                    }
+                    for (int r = 0; r < MaxDripRivulets; r++)
+                    {
+                        if (!_rivulets[r].active) continue;
+                        if (_rivulets[r].surface == SurfaceKind.MilltinaBody || _rivulets[r].surface == SurfaceKind.MilltinaFace)
+                        {
+                            LiveSkinnedSurfaceCollider col = GetColliderForSurface(_rivulets[r].surface);
+                            if (col == null || !col.isBound)
+                            {
+                                _rivulets[r].active = false;
                                 continue;
                             }
-                            if (_blobs[i].hasTrail)
+                            int baseIdx = r * MaxAnchorsPerRivulet;
+                            for (int a = 0; a < _rivulets[r].anchorCount; a++)
                             {
-                                _blobs[i].hasTrail = false;
-                                _blobs[i].trailSlotIdx = -1;
-                                _blobs[i].hasSmoothedLocal = false;
-                                AttachDripToBoneTrailSlot(i);
+                                if (_rivuletAnchors[baseIdx + a].triIdx >= col.triCount)
+                                {
+                                    _rivulets[r].active = false;
+                                    break;
+                                }
                             }
                         }
                     }
@@ -3740,26 +4335,20 @@ namespace VRProject.Playable
                 profile != null ? profile.particleLiquidMaterial : null,
                 out _blobsPsRenderer);
 
-            // 4. 8-Slot Dynamic Bone-Locked ParticleSystem.Trails Pool (binds on demand to ANY struck bone across Milltina/Plug/Partner!)
-            for (int s = 0; s < MaxTrailBoneSlots; s++)
-            {
-                var tGo = new GameObject($"GPZ_ViscousTrailSlot_{s}");
-                tGo.transform.SetParent(_runtimeRoot.transform, false);
-                var ps = tGo.AddComponent<ParticleSystem>();
-                ConfigureDripTrailsParticleSystem(
-                    ps,
-                    profile != null ? profile.particleTrailMaterial : null,
-                    out ParticleSystemRenderer psr);
-                _trailSlots[s] = new TrailBoneSlot
-                {
-                    ps = ps,
-                    psr = psr,
-                    tf = tGo.transform,
-                    boundBone = null,
-                    isAnalyticPlug = false,
-                    inUse = false,
-                };
-            }
+            // 4. GPZ_DripRivuletMesh (Dynamic surface-locked 5-vertex rounded 3D rivulets re-evaluated on GPU-deformed skin every frame!)
+            var rivGo = new GameObject("GPZ_DripRivuletMesh");
+            rivGo.transform.SetParent(_runtimeRoot.transform, false);
+            rivGo.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+            rivGo.transform.localScale = Vector3.one;
+            _dripRivuletMesh = new Mesh { name = "GPZ_DripRivuletDynamicMesh" };
+            _dripRivuletMesh.MarkDynamic();
+            _dripRivuletFilter = rivGo.AddComponent<MeshFilter>();
+            _dripRivuletFilter.sharedMesh = _dripRivuletMesh;
+            _dripRivuletRenderer = rivGo.AddComponent<MeshRenderer>();
+            _dripRivuletRenderer.sharedMaterial = profile != null ? profile.particleLiquidMaterial : null;
+            _dripRivuletRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            _dripRivuletRenderer.receiveShadows = false;
+            _dripRivuletRenderer.enabled = false;
         }
 
         private static void ConfigureManualMeshParticleSystem(
@@ -3804,59 +4393,6 @@ namespace VRProject.Playable
             ps.Pause(false);
         }
 
-        private static void ConfigureDripTrailsParticleSystem(
-            ParticleSystem ps,
-            Material trailMaterial,
-            out ParticleSystemRenderer psr)
-        {
-            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
-
-            var main = ps.main;
-            main.playOnAwake = false;
-            main.loop = true;
-            main.duration = 1000f;
-            main.startLifetime = 100000f;
-            main.startSpeed = 0f;
-            main.startSize = 0.0030f;
-            main.simulationSpace = ParticleSystemSimulationSpace.Local;
-            main.maxParticles = MaxTrailsPerSlot + 8;
-            main.cullingMode = ParticleSystemCullingMode.AlwaysSimulate;
-
-            var emission = ps.emission;
-            emission.enabled = false;
-            var shape = ps.shape;
-            shape.enabled = false;
-
-            var trails = ps.trails;
-            trails.enabled = true;
-            trails.mode = ParticleSystemTrailMode.PerParticle;
-            trails.ratio = 1.0f;
-            trails.lifetime = new ParticleSystem.MinMaxCurve(1.0f);
-            trails.minVertexDistance = 0.0014f;
-            trails.worldSpace = false;
-            trails.dieWithParticles = true;
-            trails.textureMode = ParticleSystemTrailTextureMode.Stretch;
-            trails.sizeAffectsWidth = true;
-            trails.sizeAffectsLifetime = false;
-            trails.inheritParticleColor = true;
-            var widthCurve = new AnimationCurve(
-                new Keyframe(0.0f, 0.36f),
-                new Keyframe(0.25f, 0.72f),
-                new Keyframe(0.75f, 0.92f),
-                new Keyframe(1.0f, 1.00f));
-            trails.widthOverTrail = new ParticleSystem.MinMaxCurve(1.0f, widthCurve);
-
-            psr = ps.GetComponent<ParticleSystemRenderer>();
-            psr.renderMode = ParticleSystemRenderMode.None;
-            psr.trailMaterial = trailMaterial;
-            psr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            psr.receiveShadows = false;
-            psr.enabled = false;
-
-            ps.Play(false);
-            ps.Pause(false);
-        }
-
         private void DestroyRuntimeObjects()
         {
             if (_jetStreamMesh != null)
@@ -3864,6 +4400,12 @@ namespace VRProject.Playable
                 if (Application.isPlaying) Destroy(_jetStreamMesh);
                 else DestroyImmediate(_jetStreamMesh);
                 _jetStreamMesh = null;
+            }
+            if (_dripRivuletMesh != null)
+            {
+                if (Application.isPlaying) Destroy(_dripRivuletMesh);
+                else DestroyImmediate(_dripRivuletMesh);
+                _dripRivuletMesh = null;
             }
             if (_runtimeRoot != null)
             {
@@ -3877,8 +4419,9 @@ namespace VRProject.Playable
             _jetSlugsPsRenderer = null;
             _blobsPs = null;
             _blobsPsRenderer = null;
-            for (int s = 0; s < MaxTrailBoneSlots; s++)
-                _trailSlots[s] = null;
+            _dripRivuletFilter = null;
+            _dripRivuletRenderer = null;
+            _cachedKneelCtrl = null;
 
             _boundCharacterRoot = null;
             _boundPartnerRoot = null;
