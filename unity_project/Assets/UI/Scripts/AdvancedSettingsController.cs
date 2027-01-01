@@ -5,7 +5,9 @@ using System.IO;
 using TMPro;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.UI;
+using UnityEngine.XR;
 using VRGame.Lipsync;
 using VRGame.SoftBody;
 using VRProject.MfpBridge;
@@ -27,7 +29,9 @@ namespace VRGame.UI
     ///   2b. パートナー表示 (inline pulldown: 通常 / 半透明 / 非表示; default 通常 — controls partner body only, live plug stays always opaque per user spec)
     ///   3. 明るさ (4 presets: 1=Midnight faint moonlight, 2=Stronger moonlight, 3=Sunset dim warm, 4=Daytime)
     ///   4. ボリューム設定 (3 sliders: メイン音量 80% / ボイス音量 100% / SE音量 70%)
-    ///   5. 品質 (4 shader quality tiers on lilSSRT / GPZ_lilSSRT via MaterialPropertyBlock: 低 / 中 / 高 / 最高; default 中)
+    ///   5. 品質 (4 comprehensive graphics quality tiers: 低=Quest3 standalone / 中=PC default / 高 / 最高=full current baseline;
+    ///      switches Unity QualitySettings/URP asset, shadows, MSAA, HDR/Bloom, DepthTexture, lilSSRT/BounceRig, OpenXR foveated rendering;
+    ///      on Quest 3 / Android, locked to 低 and hides the Quality row cleanly in Tab 3)
     ///   6. 連動機器 (interactive mock connection/operation toggles + status indicator + -200..+200 ms delay slider)
     ///   7. 設定をリセット (restores Tab 3 defaults without erasing saved slots)
     ///
@@ -44,7 +48,8 @@ namespace VRGame.UI
         public const int PartnerDisplayModeCount = 3;
 
         public const int DefaultBrightnessLevel = 2; // 月明かり (default startup brightness)
-        public const int DefaultShaderQualityIndex = 1; // 中 (_LilSSRTAOQuality = 1 Medium)
+        public const int DefaultShaderQualityIndex = 1; // 中 (PC default; Quest 3 / Android locks to 0 = 低)
+        public const int QuestLockedQualityIndex = 0; // 低 (Quest 3 standalone fixed quality)
         public const bool DefaultEyeGazeEnabled = true;
         public const PartnerDisplayMode DefaultPartnerDisplayMode = PartnerDisplayMode.Normal;
         public const bool DefaultSubtitlesEnabled = true;
@@ -308,7 +313,23 @@ namespace VRGame.UI
         private readonly List<MeshRenderer> _mapSkyRenderers = new List<MeshRenderer>(4);
         private readonly List<MeshRenderer> _mapLightRenderers = new List<MeshRenderer>(4);
         private ReflectionProbe _mapReflectionProbe;
+        private Volume _realisticGlobalVolume;
+        private VolumeProfile _originalVolumeProfile;
+        private VolumeProfile _runtimeVolumeProfile;
+        private readonly List<VolumeComponent> _runtimeVolumeComponents = new List<VolumeComponent>(4);
+        private static readonly List<XRDisplaySubsystem> s_XrDisplaySubsystems = new List<XRDisplaySubsystem>(2);
+        private static readonly string[] QualityLevelTargetNames = { "Low", "Medium", "High", "Ultra" };
+        private static readonly int[] QualityLevelFallbackIndices = { 1, 2, 3, 5 };
         private MaterialPropertyBlock _sharedMpb;
+
+        private bool _allowUnityQualityLevelSwitchInEditMode;
+        private bool? _questQualityLockOverrideForTesting;
+        private bool _qualityLayoutCached;
+        private float _origQualitySectionY;
+        private float _origDeviceSectionY;
+        private float _origLanguageSectionY;
+        private float _origResetButtonY;
+        private float _origScrollContentHeight;
 
         private GameObject _boundCharacterRoot;
         private CharacterFaceExpressionController _faceController;
@@ -354,6 +375,9 @@ namespace VRGame.UI
         public event Action<PartnerDisplayMode> OnPartnerDisplayModeChanged;
         public int BrightnessLevel { get; private set; } = DefaultBrightnessLevel; // 1..4
         public int ShaderQualityIndex { get; private set; } = DefaultShaderQualityIndex; // 0..3
+        public bool IsQualityLockedToLow => _questQualityLockOverrideForTesting ?? (Application.platform == RuntimePlatform.Android);
+        public int EffectiveDefaultQualityIndex => IsQualityLockedToLow ? QuestLockedQualityIndex : DefaultShaderQualityIndex;
+        public bool IsQualitySectionVisible => qualitySectionRect != null && qualitySectionRect.gameObject.activeSelf;
         public int MainVolumePercent { get; private set; } = DefaultMainVolume;
         public int VoiceVolumePercent { get; private set; } = DefaultVoiceVolume;
         public int SeVolumePercent { get; private set; } = DefaultSeVolume;
@@ -393,9 +417,18 @@ namespace VRGame.UI
         public RectTransform ResetButtonRect => resetButtonRect;
         public int BoundSsrtRendererCount => _characterSsrtRenderers.Count;
         public float LastAppliedMenuQualityValue { get; private set; } = DefaultShaderQualityIndex + 1f;
+        public float LastAppliedSsrtMenuOff { get; private set; } = 0f;
         public float LastAppliedFakeBounceStrength { get; private set; } = 0.30f;
         public float LastAppliedHairFakeBounceStrength { get; private set; } = 0.0f;
         public Color LastAppliedRoomTint { get; private set; } = Color.white;
+        public int LastAppliedUnityQualityLevelIndex { get; private set; } = -1;
+        public string LastAppliedUnityQualityLevelName { get; private set; } = string.Empty;
+        public bool LastAppliedRenderPostProcessing { get; private set; } = true;
+        public bool LastAppliedCameraHdr { get; private set; } = true;
+        public bool LastAppliedBloomEnabled { get; private set; } = false;
+        public int LastAppliedBloomMaxIterations { get; private set; } = 6;
+        public LightShadows LastAppliedKeyLightShadows { get; private set; } = LightShadows.Soft;
+        public float LastAppliedFoveatedRenderingLevel { get; private set; } = 0.50f;
 
         private void Awake()
         {
@@ -406,6 +439,7 @@ namespace VRGame.UI
         {
             if (!_initialized)
                 InitializeState();
+            ApplyQualitySectionVisibilityLayout();
             AutoResolveSceneEnvironmentIfNeeded();
             ApplyAllEnvironmentSettingsToScene();
             SyncLiveMfpConnectionStatus(forceRefresh: true);
@@ -463,6 +497,7 @@ namespace VRGame.UI
             UnbindAppearanceEvents();
             if (voiceIntervalSlider != null)
                 voiceIntervalSlider.OnRangeChanged -= HandleVoiceIntervalSliderChanged;
+            CleanupRuntimeVolumeProfile();
         }
 
         public void InitializeState()
@@ -482,11 +517,50 @@ namespace VRGame.UI
             CloseOverwriteModal();
             CloseLanguageDropdownModal();
             ClosePartnerDisplayDropdown();
+            ApplyQualitySectionVisibilityLayout();
             ApplyDefaultTab3ValuesInternal(applyToScene: true, applySavedGlobalSettings: ShouldLoadGlobalSettingsFromDisk());
             if (pageScrollRect != null)
                 pageScrollRect.verticalNormalizedPosition = 1f;
             RefreshAllVisuals();
             _initialized = true;
+        }
+
+        public void SetAllowUnityQualityLevelSwitchInEditModeForTesting(bool allow)
+        {
+            _allowUnityQualityLevelSwitchInEditMode = allow;
+        }
+
+        public void SetQuestQualityLockOverrideForTesting(bool? forceLocked)
+        {
+            _questQualityLockOverrideForTesting = forceLocked;
+            if (IsQualityLockedToLow)
+                ShaderQualityIndex = QuestLockedQualityIndex;
+            ApplyQualitySectionVisibilityLayout();
+            ApplyShaderQualityToScene();
+            RefreshQualityVisuals();
+        }
+
+        public void CleanupRuntimeVolumeProfile()
+        {
+            if (_realisticGlobalVolume != null && _originalVolumeProfile != null && _realisticGlobalVolume.sharedProfile == _runtimeVolumeProfile)
+                _realisticGlobalVolume.sharedProfile = _originalVolumeProfile;
+
+            for (int i = 0; i < _runtimeVolumeComponents.Count; i++)
+            {
+                if (_runtimeVolumeComponents[i] != null)
+                {
+                    if (Application.isPlaying) Destroy(_runtimeVolumeComponents[i]);
+                    else DestroyImmediate(_runtimeVolumeComponents[i]);
+                }
+            }
+            _runtimeVolumeComponents.Clear();
+
+            if (_runtimeVolumeProfile != null)
+            {
+                if (Application.isPlaying) Destroy(_runtimeVolumeProfile);
+                else DestroyImmediate(_runtimeVolumeProfile);
+                _runtimeVolumeProfile = null;
+            }
         }
 
         public void SetCustomSaveFilePathForTesting(string customFilePath, Func<DateTime> clockOverride = null)
@@ -855,17 +929,19 @@ namespace VRGame.UI
         }
 
         // =========================================================================
-        // 5. SHADER QUALITY (品質 0..3: 低 / 中 / 高 / 最高)
+        // 5. GRAPHICS QUALITY (品質 0..3: 低 / 中 / 高 / 最高; Quest 3 locked to 低)
         // =========================================================================
 
         public void SetShaderQualityIndex(int qualityIndex)
         {
-            int next = Mathf.Clamp(qualityIndex, 0, QualityStageCount - 1);
+            int next = IsQualityLockedToLow
+                ? QuestLockedQualityIndex
+                : Mathf.Clamp(qualityIndex, 0, QualityStageCount - 1);
             bool changed = ShaderQualityIndex != next;
             ShaderQualityIndex = next;
             ApplyShaderQualityToScene();
             RefreshQualityVisuals();
-            if (changed || (_globalSettings != null && !_globalSettings.hasData))
+            if (!IsQualityLockedToLow && (changed || (_globalSettings != null && !_globalSettings.hasData)))
                 SaveGlobalSettingsIfAllowed();
         }
 
@@ -1127,7 +1203,9 @@ namespace VRGame.UI
             BrightnessLevel = DefaultBrightnessLevel;
             if (applySavedGlobalSettings && _globalSettings != null && _globalSettings.hasData)
             {
-                ShaderQualityIndex = Mathf.Clamp(_globalSettings.shaderQualityIndex, 0, QualityStageCount - 1);
+                ShaderQualityIndex = IsQualityLockedToLow
+                    ? QuestLockedQualityIndex
+                    : Mathf.Clamp(_globalSettings.shaderQualityIndex, 0, QualityStageCount - 1);
                 MainVolumePercent = Mathf.Clamp(_globalSettings.mainVolumePercent, 0, 100);
                 VoiceVolumePercent = Mathf.Clamp(_globalSettings.voiceVolumePercent, 0, 100);
                 SeVolumePercent = Mathf.Clamp(_globalSettings.seVolumePercent, 0, 100);
@@ -1138,7 +1216,7 @@ namespace VRGame.UI
             }
             else
             {
-                ShaderQualityIndex = DefaultShaderQualityIndex;
+                ShaderQualityIndex = EffectiveDefaultQualityIndex;
                 MainVolumePercent = DefaultMainVolume;
                 VoiceVolumePercent = DefaultVoiceVolume;
                 SeVolumePercent = DefaultSeVolume;
@@ -1174,7 +1252,9 @@ namespace VRGame.UI
                 MainVolumePercent = Mathf.Clamp(rec.mainVolumePercent, 0, 100);
                 VoiceVolumePercent = Mathf.Clamp(rec.voiceVolumePercent, 0, 100);
                 SeVolumePercent = Mathf.Clamp(rec.seVolumePercent, 0, 100);
-                ShaderQualityIndex = Mathf.Clamp(rec.shaderQualityIndex, 0, QualityStageCount - 1);
+                ShaderQualityIndex = IsQualityLockedToLow
+                    ? QuestLockedQualityIndex
+                    : Mathf.Clamp(rec.shaderQualityIndex, 0, QualityStageCount - 1);
                 ActiveLanguageCode = string.IsNullOrWhiteSpace(rec.languageCode)
                     ? UiLocalizationManager.DefaultLanguageCode
                     : rec.languageCode.Trim();
@@ -1289,6 +1369,33 @@ namespace VRGame.UI
                     _mapReflectionProbe = mapStageController.MapTransform.GetComponentInChildren<ReflectionProbe>(true);
                 if (_mapReflectionProbe == null)
                     _mapReflectionProbe = FindFirstObjectByType<ReflectionProbe>(FindObjectsInactive.Include);
+            }
+
+            if (_realisticGlobalVolume == null)
+            {
+                Volume[] vols = FindObjectsByType<Volume>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+                for (int i = 0; i < vols.Length; i++)
+                {
+                    if (vols[i] == null) continue;
+                    if (string.Equals(vols[i].gameObject.name, "RealisticGlobalVolume", StringComparison.Ordinal))
+                    {
+                        _realisticGlobalVolume = vols[i];
+                        break;
+                    }
+                }
+                if (_realisticGlobalVolume == null)
+                {
+                    for (int i = 0; i < vols.Length; i++)
+                    {
+                        if (vols[i] != null && vols[i].isGlobal)
+                        {
+                            _realisticGlobalVolume = vols[i];
+                            break;
+                        }
+                    }
+                }
+                if (_realisticGlobalVolume != null && _originalVolumeProfile == null && _realisticGlobalVolume.sharedProfile != _runtimeVolumeProfile)
+                    _originalVolumeProfile = _realisticGlobalVolume.sharedProfile;
             }
 
             AutoResolveMfpBridgeIfNeeded();
@@ -1692,40 +1799,120 @@ namespace VRGame.UI
             if (_boundCharacterRoot != null && _characterSsrtRenderers.Count == 0)
                 CollectCharacterSsrtRenderers();
 
-            // 4 shader quality tiers mapping directly onto lilSSRT / GPZ_lilSSRT runtime quality (0=Low, 1=Medium, 2=High, 3=VeryHigh):
-            // _LilSSRTAOMenuQuality encodes (quality + 1): 1=Low (2x4), 2=Medium (2x6), 3=High (4x4, default), 4=VeryHigh (4x8)
-            float menuQualityVal = Mathf.Clamp(ShaderQualityIndex, 0, 3) + 1f;
+            int activeQuality = IsQualityLockedToLow
+                ? QuestLockedQualityIndex
+                : Mathf.Clamp(ShaderQualityIndex, 0, QualityStageCount - 1);
+            ShaderQualityIndex = activeQuality;
+
+            // 4 comprehensive graphics quality tiers:
+            //   0 (低 / Quest 3 standalone fixed): Low URP (0.85x, 2x MSAA, 512px Hard Shadow 3.5m, HDR/Post/Depth OFF, Opaque 4xBox, NativeRenderPass ON, Half Mip, No Aniso) + RTAO OFF + Bounce OFF + High Foveation
+            //   1 (中 / PC default):               Medium URP (0.95x, 4x MSAA, 1024px Soft Low 6m, HDR ON, Depth ON, Opaque 2xBilinear, Full Mip, Aniso Enable) + Tonemap/ColorAdj ON / Bloom OFF + RTAO Med (2x6) + Bounce 4F + Med Foveation
+            //   2 (高 / High PCVR):                High URP (1.00x, 4x MSAA, 2048px Soft Med 8m, HDR ON, Depth ON, Opaque 2xBilinear, Full Mip, Aniso ForceOn) + Bloom Light (skip=2,max=4) + RTAO High (4x4) + Bounce 2F + Low Foveation
+            //   3 (最高 / Current full baseline):  Quality URP Config (1.00x, 8x MSAA, 4096px Soft High 10m, HDR ON, Depth ON, Opaque 2xBilinear, Full Mip, Aniso ForceOn) + Bloom Full (skip=1,max=6) + RTAO VeryHigh (4x8) + Bounce 1F + Foveation OFF
+            float menuQualityVal = activeQuality + 1f;
+            float ssrtMenuOff;
             float bounceStrength;
             bool enableBounceRig;
             int bounceFramesPerStep;
+            bool enableCameraHdr;
+            bool enablePostProcessing;
+            bool enableBloom;
+            BloomDownscaleMode bloomDownscale;
+            int bloomMaxIterations;
+            LightShadows keyLightShadows;
+            float foveatedLevel;
 
-            switch (ShaderQualityIndex)
+            switch (activeQuality)
             {
-                case 0: // 低
+                case 0: // 低 (Quest 3 standalone fixed)
+                    ssrtMenuOff = 1.0f;
                     bounceStrength = 0.0f;
                     enableBounceRig = false;
                     bounceFramesPerStep = 4;
+                    enableCameraHdr = false;
+                    enablePostProcessing = false;
+                    enableBloom = false;
+                    bloomDownscale = BloomDownscaleMode.Quarter;
+                    bloomMaxIterations = 3;
+                    keyLightShadows = LightShadows.Hard;
+                    foveatedLevel = 0.75f;
                     break;
-                case 1: // 中
+                case 1: // 中 (PC default)
+                    ssrtMenuOff = 0.0f;
                     bounceStrength = 0.30f;
                     enableBounceRig = true;
                     bounceFramesPerStep = 4;
+                    enableCameraHdr = true;
+                    enablePostProcessing = true;
+                    enableBloom = false;
+                    bloomDownscale = BloomDownscaleMode.Quarter;
+                    bloomMaxIterations = 4;
+                    keyLightShadows = LightShadows.Soft;
+                    foveatedLevel = 0.50f;
                     break;
-                case 2: // 高 (Default baseline)
+                case 2: // 高
+                    ssrtMenuOff = 0.0f;
                     bounceStrength = 0.42f;
                     enableBounceRig = true;
                     bounceFramesPerStep = 2;
+                    enableCameraHdr = true;
+                    enablePostProcessing = true;
+                    enableBloom = true;
+                    bloomDownscale = BloomDownscaleMode.Quarter;
+                    bloomMaxIterations = 4;
+                    keyLightShadows = LightShadows.Soft;
+                    foveatedLevel = 0.25f;
                     break;
-                default: // 3: 最高
+                default: // 3: 最高 (Full current baseline preserved)
+                    ssrtMenuOff = 0.0f;
                     bounceStrength = 0.46f;
                     enableBounceRig = true;
                     bounceFramesPerStep = 1;
+                    enableCameraHdr = true;
+                    enablePostProcessing = true;
+                    enableBloom = true;
+                    bloomDownscale = BloomDownscaleMode.Half;
+                    bloomMaxIterations = 6;
+                    keyLightShadows = LightShadows.Soft;
+                    foveatedLevel = 0.0f;
                     break;
             }
 
-            // Brightness-aware attenuation:
+            // 1) Switch Unity QualitySettings & URP asset (PlayMode or explicit EditMode diagnostic test only;
+            //    avoids dirtying ProjectSettings/QualitySettings.asset during unrelated EditMode tools).
+            ApplyUnityQualityLevelForTier(activeQuality);
+
+            // 2) Sync Main Camera HDR / MSAA / Post-Processing / Depth override
+            LastAppliedCameraHdr = enableCameraHdr;
+            LastAppliedRenderPostProcessing = enablePostProcessing;
+            bool allowSceneGraphicsMutation = Application.isPlaying || _allowUnityQualityLevelSwitchInEditMode;
+            if (allowSceneGraphicsMutation && targetMainCamera != null)
+            {
+                targetMainCamera.allowHDR = enableCameraHdr;
+                targetMainCamera.allowMSAA = true;
+                var urpCam = targetMainCamera.GetComponent<UniversalAdditionalCameraData>();
+                if (urpCam != null)
+                {
+                    urpCam.renderPostProcessing = enablePostProcessing;
+                    urpCam.requiresDepthOption = activeQuality == 0
+                        ? CameraOverrideOption.Off
+                        : CameraOverrideOption.UsePipelineSettings;
+                    urpCam.requiresColorOption = CameraOverrideOption.UsePipelineSettings;
+                }
+            }
+
+            // 3) Sync Global Volume Bloom tier on a HideFlags.DontSave deep-cloned VolumeProfile (never mutates .asset on disk)
+            ApplyVolumeBloomTier(enablePostProcessing && enableBloom, bloomDownscale, bloomMaxIterations, allowSceneGraphicsMutation);
+
+            // 4) Sync main directional light shadow mode (Hard on Low / Soft on Med..Ultra)
+            LastAppliedKeyLightShadows = keyLightShadows;
+            if (allowSceneGraphicsMutation && studioKeyLight != null && studioKeyLight.shadows != keyLightShadows)
+                studioKeyLight.shadows = keyLightShadows;
+
+            // 5) Brightness-aware lilSSRT / GPZ_lilSSRT MPB sync
+            // - At Quality 低, _LilSSRTAOMenuOff = 1 skips depth RTAO raymarching completely (zero depth-pass cost on Quest 3).
             // - At Brightness <= 3, additive FakeBounce on hair would wash out the configured hair color as quality rises,
-            //   so hair FakeBounce is locked to 0.0 (same direct color reflection as Quality 低 across all 4 tiers!).
+            //   so hair FakeBounce is locked to 0.0 across all 4 tiers.
             // - At Brightness 1..2, scale body/face FakeBounce down and ensure body Screen MatCap2nd obeys scene lighting
             //   so Milltina's body never self-glows in dark scenes.
             float bodyBounceScale = BrightnessLevel == 1 ? 0.10f : (BrightnessLevel == 2 ? 0.22f : (BrightnessLevel == 3 ? 0.55f : 1.00f));
@@ -1734,6 +1921,7 @@ namespace VRGame.UI
             float lightMinLimit = BrightnessLevel == 1 ? 0.015f : (BrightnessLevel == 2 ? 0.025f : (BrightnessLevel == 3 ? 0.04f : 0.05f));
 
             LastAppliedMenuQualityValue = menuQualityVal;
+            LastAppliedSsrtMenuOff = ssrtMenuOff;
             LastAppliedFakeBounceStrength = effectiveBodyBounce;
             LastAppliedHairFakeBounceStrength = effectiveHairBounce;
 
@@ -1746,7 +1934,7 @@ namespace VRGame.UI
                 bool isBody = i < _characterSsrtIsBody.Count && _characterSsrtIsBody[i];
 
                 r.GetPropertyBlock(_sharedMpb);
-                _sharedMpb.SetFloat(IdSsrtMenuOff, 0f);
+                _sharedMpb.SetFloat(IdSsrtMenuOff, ssrtMenuOff);
                 _sharedMpb.SetFloat(IdSsrtMenuQuality, menuQualityVal);
                 _sharedMpb.SetFloat(IdFakeBounceStrength, isHair ? effectiveHairBounce : effectiveBodyBounce);
                 _sharedMpb.SetFloat(IdLightMinLimit, lightMinLimit);
@@ -1766,6 +1954,156 @@ namespace VRGame.UI
                 if (enableBounceRig && triggerBounceWarmup)
                     bounceCameraRig.TriggerWarmup();
             }
+
+            // 6) Sync OpenXR foveated rendering level (active XR display devices only; safe no-op on desktop/non-VR)
+            ApplyXrFoveatedRenderingLevel(foveatedLevel);
+        }
+
+        private int ResolveUnityQualityLevelIndex(int tierIndex)
+        {
+            int clamped = Mathf.Clamp(tierIndex, 0, QualityStageCount - 1);
+            string[] names = QualitySettings.names;
+            if (names != null && names.Length > 0)
+            {
+                string targetName = QualityLevelTargetNames[clamped];
+                for (int i = 0; i < names.Length; i++)
+                {
+                    if (string.Equals(names[i], targetName, StringComparison.OrdinalIgnoreCase))
+                        return i;
+                }
+                return Mathf.Clamp(QualityLevelFallbackIndices[clamped], 0, names.Length - 1);
+            }
+            return clamped;
+        }
+
+        private void ApplyUnityQualityLevelForTier(int tierIndex)
+        {
+            int targetIdx = ResolveUnityQualityLevelIndex(tierIndex);
+            string[] names = QualitySettings.names;
+            LastAppliedUnityQualityLevelIndex = targetIdx;
+            LastAppliedUnityQualityLevelName = (names != null && targetIdx >= 0 && targetIdx < names.Length)
+                ? names[targetIdx]
+                : string.Empty;
+
+            if (!Application.isPlaying && !_allowUnityQualityLevelSwitchInEditMode)
+                return;
+
+            if (QualitySettings.GetQualityLevel() != targetIdx)
+                QualitySettings.SetQualityLevel(targetIdx, applyExpensiveChanges: true);
+
+            // Always preserve 4-bone skinning across all quality tiers to prevent breast/limb mesh artifacts.
+            if (QualitySettings.skinWeights != SkinWeights.FourBones)
+                QualitySettings.skinWeights = SkinWeights.FourBones;
+        }
+
+        private void ApplyVolumeBloomTier(bool bloomEnabled, BloomDownscaleMode downscaleMode, int maxIterations, bool allowProfileMutation)
+        {
+            LastAppliedBloomEnabled = bloomEnabled;
+            LastAppliedBloomMaxIterations = maxIterations;
+
+            if (!allowProfileMutation || _realisticGlobalVolume == null)
+                return;
+
+            if (_originalVolumeProfile == null && _realisticGlobalVolume.sharedProfile != null && _realisticGlobalVolume.sharedProfile != _runtimeVolumeProfile)
+                _originalVolumeProfile = _realisticGlobalVolume.sharedProfile;
+
+            if (_originalVolumeProfile == null)
+                return;
+
+            if (_runtimeVolumeProfile == null)
+            {
+                _runtimeVolumeProfile = ScriptableObject.CreateInstance<VolumeProfile>();
+                _runtimeVolumeProfile.name = _originalVolumeProfile.name + "_RuntimeClone";
+                _runtimeVolumeProfile.hideFlags = HideFlags.DontSave;
+                _runtimeVolumeComponents.Clear();
+
+                List<VolumeComponent> srcComps = _originalVolumeProfile.components;
+                if (srcComps != null)
+                {
+                    for (int i = 0; i < srcComps.Count; i++)
+                    {
+                        VolumeComponent src = srcComps[i];
+                        if (src == null) continue;
+                        VolumeComponent copy = Instantiate(src);
+                        copy.name = src.name;
+                        copy.hideFlags = HideFlags.DontSave;
+                        _runtimeVolumeProfile.components.Add(copy);
+                        _runtimeVolumeComponents.Add(copy);
+                    }
+                }
+                _realisticGlobalVolume.sharedProfile = _runtimeVolumeProfile;
+            }
+
+            if (_runtimeVolumeProfile.TryGet<Bloom>(out Bloom bloom) && bloom != null)
+            {
+                bloom.active = bloomEnabled;
+                bloom.downscale.overrideState = true;
+                bloom.downscale.value = downscaleMode;
+                bloom.maxIterations.overrideState = true;
+                bloom.maxIterations.value = maxIterations;
+            }
+        }
+
+        private void ApplyXrFoveatedRenderingLevel(float level01)
+        {
+            float clamped = Mathf.Clamp01(level01);
+            LastAppliedFoveatedRenderingLevel = clamped;
+            if (!Application.isPlaying)
+                return;
+
+            s_XrDisplaySubsystems.Clear();
+            SubsystemManager.GetSubsystems(s_XrDisplaySubsystems);
+            for (int i = 0; i < s_XrDisplaySubsystems.Count; i++)
+            {
+                XRDisplaySubsystem disp = s_XrDisplaySubsystems[i];
+                if (disp == null || !disp.running) continue;
+                try
+                {
+                    disp.foveatedRenderingLevel = clamped;
+                }
+                catch
+                {
+                    // Safe no-op on OpenXR runtimes that do not expose foveated rendering.
+                }
+            }
+        }
+
+        private void CacheQualityLayoutOriginsIfNeeded()
+        {
+            if (_qualityLayoutCached)
+                return;
+            if (qualitySectionRect == null || deviceSectionRect == null || scrollContentRect == null)
+                return;
+
+            _origQualitySectionY = qualitySectionRect.anchoredPosition.y;
+            _origDeviceSectionY = deviceSectionRect.anchoredPosition.y;
+            _origLanguageSectionY = languageSectionRect != null ? languageSectionRect.anchoredPosition.y : 0f;
+            _origResetButtonY = resetButtonRect != null ? resetButtonRect.anchoredPosition.y : 0f;
+            _origScrollContentHeight = scrollContentRect.sizeDelta.y;
+            _qualityLayoutCached = true;
+        }
+
+        private void ApplyQualitySectionVisibilityLayout()
+        {
+            CacheQualityLayoutOriginsIfNeeded();
+            bool hideQuality = IsQualityLockedToLow;
+
+            if (qualitySectionRect != null && qualitySectionRect.gameObject.activeSelf == hideQuality)
+                qualitySectionRect.gameObject.SetActive(!hideQuality);
+
+            if (!_qualityLayoutCached)
+                return;
+
+            float shiftUp = hideQuality ? Mathf.Abs(_origDeviceSectionY - _origQualitySectionY) : 0f;
+
+            if (deviceSectionRect != null)
+                deviceSectionRect.anchoredPosition = new Vector2(deviceSectionRect.anchoredPosition.x, _origDeviceSectionY + shiftUp);
+            if (languageSectionRect != null)
+                languageSectionRect.anchoredPosition = new Vector2(languageSectionRect.anchoredPosition.x, _origLanguageSectionY + shiftUp);
+            if (resetButtonRect != null)
+                resetButtonRect.anchoredPosition = new Vector2(resetButtonRect.anchoredPosition.x, _origResetButtonY + shiftUp);
+            if (scrollContentRect != null)
+                scrollContentRect.sizeDelta = new Vector2(scrollContentRect.sizeDelta.x, Mathf.Max(526f, _origScrollContentHeight - shiftUp));
         }
 
         private void EnsureMpb()
@@ -2116,10 +2454,13 @@ namespace VRGame.UI
 
         private void RefreshQualityVisuals()
         {
+            ApplyQualitySectionVisibilityLayout();
             if (qualityButtons == null) return;
             string[] qualityKeys = { "advanced.quality.low", "advanced.quality.medium", "advanced.quality.high", "advanced.quality.very_high" };
             string[] qualityDefaults = { "低", "中", "高", "最高" };
-            int activeIdx = Mathf.Clamp(ShaderQualityIndex, 0, QualityStageCount - 1);
+            int activeIdx = IsQualityLockedToLow
+                ? QuestLockedQualityIndex
+                : Mathf.Clamp(ShaderQualityIndex, 0, QualityStageCount - 1);
             for (int i = 0; i < qualityButtons.Length; i++)
             {
                 if (qualityButtons[i].label != null && i < qualityKeys.Length)

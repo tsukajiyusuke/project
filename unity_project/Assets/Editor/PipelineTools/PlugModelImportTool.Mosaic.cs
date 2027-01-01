@@ -36,6 +36,9 @@ namespace VRGame.Editor.PipelineTools
 
         private static readonly string[] UrpConfigAssetPaths =
         {
+            "Assets/Settings/Project Configuration/Quality Low URP Config.asset",
+            "Assets/Settings/Project Configuration/Quality Medium URP Config.asset",
+            "Assets/Settings/Project Configuration/Quality High URP Config.asset",
             "Assets/Settings/Project Configuration/Quality URP Config.asset",
             "Assets/Settings/Project Configuration/Performance URP Config.asset",
         };
