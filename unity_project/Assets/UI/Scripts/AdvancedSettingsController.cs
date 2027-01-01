@@ -1835,7 +1835,7 @@ namespace VRGame.UI
                     bloomDownscale = BloomDownscaleMode.Quarter;
                     bloomMaxIterations = 3;
                     keyLightShadows = LightShadows.Hard;
-                    foveatedLevel = 0.75f;
+                    foveatedLevel = 0.0f; // Disabled on Quest 3 Vulkan (avoids Horizon OS + Unity 6 URP Adreno 740 Preemption Fault)
                     break;
                 case 1: // 中 (PC default)
                     ssrtMenuOff = 0.0f;

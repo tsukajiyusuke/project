@@ -121,7 +121,8 @@
     && !defined(UNITY_PASS_SHADOWCASTER) \
     && !defined(UNITY_PASS_META) \
     && !defined(LIL_PASS_SHADOWCASTER_INCLUDED) \
-    && !defined(LIL_PASS_META_INCLUDED)
+    && !defined(LIL_PASS_META_INCLUDED) \
+    && !defined(SHADER_API_MOBILE)
     #define LILSSRT_VERTEX_ACTIVE
     // Object-space handoff from the AO tessellation domain shader (ssrt_tessellation.hlsl):
     // the flat triangle normal. Zero when the vertex was not produced by the AO tessellation path.
@@ -131,7 +132,7 @@
 
 #if !defined(LILSSRT_AO_RTAO)
     #define LIL_CUSTOM_VERT_COPY
-#elif defined(UNITY_PASS_SHADOWCASTER) || defined(UNITY_PASS_META) || defined(LIL_PASS_SHADOWCASTER_INCLUDED) || defined(LIL_PASS_META_INCLUDED)
+#elif defined(UNITY_PASS_SHADOWCASTER) || defined(UNITY_PASS_META) || defined(LIL_PASS_SHADOWCASTER_INCLUDED) || defined(LIL_PASS_META_INCLUDED) || defined(SHADER_API_MOBILE)
     #define LIL_CUSTOM_VERT_COPY \
         LIL_V2F_OUT_BASE.ssrtData = 0.0;
 #elif defined(LILSSRT_VERTEX_ACTIVE)

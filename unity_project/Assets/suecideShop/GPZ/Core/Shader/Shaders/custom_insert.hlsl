@@ -1296,6 +1296,11 @@ float3 GPZ_Uzumore(float3 pos, float3 normalOS, float2 uv)
 
     bool GPZ_SetupDepth(float2 fragPx)
     {
+        #if defined(SHADER_API_MOBILE)
+            // Quest 3 standalone runs Low URP without DepthTexture; skip unbound _CameraDepthTexture.GetDimensions on Adreno Vulkan.
+            gpz_invDepthSize = 0.0;
+            return false;
+        #endif
         GPZ_SetupProjection();
         gpz_eyeOrigin = float2(floor(fragPx.x / LIL_SCREENPARAMS.x) * LIL_SCREENPARAMS.x, 0);
         #if defined(SHADER_API_D3D9) || defined(SHADER_TARGET_SURFACE_ANALYSIS)

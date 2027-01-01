@@ -237,7 +237,7 @@ float lilSSRT_SafeDenominator(float value)
     return value < 0.0 ? -LILSSRT_EPSILON : LILSSRT_EPSILON;
 }
 
-#if defined(UNITY_PASS_SHADOWCASTER) || defined(UNITY_PASS_META) || defined(LIL_PASS_SHADOWCASTER_INCLUDED) || defined(LIL_PASS_META_INCLUDED)
+#if defined(UNITY_PASS_SHADOWCASTER) || defined(UNITY_PASS_META) || defined(LIL_PASS_SHADOWCASTER_INCLUDED) || defined(LIL_PASS_META_INCLUDED) || defined(SHADER_API_MOBILE)
 
 void ApplySSRTLighting(inout lilFragData fd)
 {

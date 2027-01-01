@@ -108,8 +108,26 @@ namespace VRProject.Playable
             urpData.stopNaN = false;
         }
 
+        private void Awake()
+        {
+            if (Application.isPlaying && Application.platform == RuntimePlatform.Android)
+            {
+                // Quest 3 standalone is locked to Quality Low (FakeBounce OFF); disable all 5 depthless RT cameras on frame 0
+                // before Unity 6 Render Graph schedules them.
+                SetAllEnabled(false);
+                enabled = false;
+            }
+        }
+
         private void OnEnable()
         {
+            if (Application.isPlaying && Application.platform == RuntimePlatform.Android)
+            {
+                SetAllEnabled(false);
+                enabled = false;
+                return;
+            }
+
             frameCounter = 0;
             activeCameraIndex = 0;
             EnsureCameras();

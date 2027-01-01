@@ -315,7 +315,8 @@
     && !defined(UNITY_PASS_SHADOWCASTER) \
     && !defined(UNITY_PASS_META) \
     && !defined(LIL_PASS_SHADOWCASTER_INCLUDED) \
-    && !defined(LIL_PASS_META_INCLUDED)
+    && !defined(LIL_PASS_META_INCLUDED) \
+    && !defined(SHADER_API_MOBILE)
     #define LILSSRT_VERTEX_ACTIVE
     float3 lilSSRT_VertexAOFaceNormalOS();
     float3 lilSSRT_EvaluateVertexAO(float4 positionCS, float3 positionWS, float3 normalWS, float3 faceNormalWS, float2 meshUV);
@@ -323,7 +324,7 @@
 
 #define LIL_CUSTOM_VERTEX_OS    GPZ_VERTEX_OS
 
-#if defined(UNITY_PASS_SHADOWCASTER) || defined(UNITY_PASS_META) || defined(LIL_PASS_SHADOWCASTER_INCLUDED) || defined(LIL_PASS_META_INCLUDED)
+#if defined(UNITY_PASS_SHADOWCASTER) || defined(UNITY_PASS_META) || defined(LIL_PASS_SHADOWCASTER_INCLUDED) || defined(LIL_PASS_META_INCLUDED) || defined(SHADER_API_MOBILE)
     #define LIL_CUSTOM_VERT_COPY \
         GPZ_VERT_COPY GPZ_VERT_COPY_SHADE GPZ_VERT_COPY_REAL GPZ_VERT_COPY_REST \
         LIL_V2F_OUT_BASE.ssrtData = 0.0;

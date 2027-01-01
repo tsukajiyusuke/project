@@ -278,7 +278,7 @@ namespace VRGame.Editor.PipelineTools
                         bool[] expectedDepth = { false, true, true, true };
                         float[] expectedSsrtOff = { 1f, 0f, 0f, 0f };
                         LightShadows[] expectedShadows = { LightShadows.Hard, LightShadows.Soft, LightShadows.Soft, LightShadows.Soft };
-                        float[] expectedFov = { 0.75f, 0.50f, 0.25f, 0.00f };
+                        float[] expectedFov = { 0.00f, 0.50f, 0.25f, 0.00f };
 
                         bool allFourTiersOk = pcDefaultMedOk && pcQualityRowVisible;
                         for (int q = 0; q < 4; q++)
@@ -610,7 +610,7 @@ namespace VRGame.Editor.PipelineTools
                     var apiProp = so.FindProperty("m_foveatedRenderingApi");
                     if (apiProp != null)
                     {
-                        apiProp.intValue = 1; // SRP Foveated Rendering (required for Unity 6 URP 17 on Quest 3 Vulkan)
+                        apiProp.intValue = 0; // Keep SRP Foveated Rendering OFF on Quest 3 Vulkan (prevents Adreno 740 Preemption Fault)
                         so.ApplyModifiedPropertiesWithoutUndo();
                         EditorUtility.SetDirty(obj);
                         foundAndroidSettings = true;
@@ -621,8 +621,8 @@ namespace VRGame.Editor.PipelineTools
                     var so = new SerializedObject(obj);
                     var enProp = so.FindProperty("m_enabled");
                     var subProp = so.FindProperty("enableSubsampledLayout");
-                    if (enProp != null) enProp.boolValue = true;
-                    if (subProp != null) subProp.boolValue = true;
+                    if (enProp != null) enProp.boolValue = false;
+                    if (subProp != null) subProp.boolValue = false;
                     so.ApplyModifiedPropertiesWithoutUndo();
                     EditorUtility.SetDirty(obj);
                     foundAndroidFoveation = true;
@@ -820,9 +820,9 @@ namespace VRGame.Editor.PipelineTools
                 }
             }
 
-            bool ok = apiVal == 1 && featureEnabled && subsampled;
+            bool ok = apiVal == 0 && !featureEnabled && !subsampled;
             if (!ok)
-                errors.Add($"OpenXR Android foveated rendering mismatch: api={apiVal} (expected 1=SRP), enabled={featureEnabled}, subsampled={subsampled}");
+                errors.Add($"OpenXR Android foveated rendering mismatch: api={apiVal} (expected 0=safe off), enabled={featureEnabled}, subsampled={subsampled}");
             return ok;
         }
 
