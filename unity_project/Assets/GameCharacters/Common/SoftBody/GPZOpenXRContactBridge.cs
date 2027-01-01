@@ -233,6 +233,8 @@ namespace VRGame.SoftBody
         private int _extBodyCapCount = 0;
         private readonly Vector4[] _extBodyCapA = new Vector4[8];
         private readonly Vector4[] _extBodyCapB = new Vector4[8];
+        private Vector3 _extBodyAabbMin;
+        private Vector3 _extBodyAabbMax;
         private float _extBodySoftnessM = 0.014f;
         private float _extBodySmoothK = 0.028f;
         private float _extBodyMaxSpreadM = 0.012f;
@@ -254,11 +256,38 @@ namespace VRGame.SoftBody
             int n = (capA != null && capB != null) ? Mathf.Clamp(Mathf.Min(count, Mathf.Min(capA.Length, capB.Length)), 0, 8) : 0;
             _extBodyCapCount = n;
             externalBodyContourEnabled = n > 0;
+            Vector3 aabbMin = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue);
+            Vector3 aabbMax = new Vector3(float.MinValue, float.MinValue, float.MinValue);
             for (int i = 0; i < 8; i++)
             {
-                _extBodyCapA[i] = i < n ? capA[i] : Vector4.zero;
-                _extBodyCapB[i] = i < n ? capB[i] : Vector4.zero;
+                if (i < n)
+                {
+                    Vector4 ca = capA[i];
+                    Vector4 cb = capB[i];
+                    _extBodyCapA[i] = ca;
+                    _extBodyCapB[i] = cb;
+                    float rad = Mathf.Max(ca.w, 0f);
+                    float minX = Mathf.Min(ca.x, cb.x) - rad;
+                    float minY = Mathf.Min(ca.y, cb.y) - rad;
+                    float minZ = Mathf.Min(ca.z, cb.z) - rad;
+                    float maxX = Mathf.Max(ca.x, cb.x) + rad;
+                    float maxY = Mathf.Max(ca.y, cb.y) + rad;
+                    float maxZ = Mathf.Max(ca.z, cb.z) + rad;
+                    if (minX < aabbMin.x) aabbMin.x = minX;
+                    if (minY < aabbMin.y) aabbMin.y = minY;
+                    if (minZ < aabbMin.z) aabbMin.z = minZ;
+                    if (maxX > aabbMax.x) aabbMax.x = maxX;
+                    if (maxY > aabbMax.y) aabbMax.y = maxY;
+                    if (maxZ > aabbMax.z) aabbMax.z = maxZ;
+                }
+                else
+                {
+                    _extBodyCapA[i] = Vector4.zero;
+                    _extBodyCapB[i] = Vector4.zero;
+                }
             }
+            _extBodyAabbMin = n > 0 ? aabbMin : Vector3.zero;
+            _extBodyAabbMax = n > 0 ? aabbMax : Vector3.zero;
             _extBodySoftnessM = Mathf.Clamp(softnessMeters, 0.004f, 0.040f);
             _extBodySmoothK = Mathf.Clamp(smoothK, 0.005f, 0.080f);
             _extBodyMaxSpreadM = Mathf.Clamp(maxSpreadMeters, 0.0f, 0.025f);
@@ -2528,47 +2557,53 @@ namespace VRGame.SoftBody
             // 4. GPZ_BodyContourSquish (8-capsule smooth-min partner body wrap — exact match to custom_insert.hlsl L840-926)
             if (_deformSnap.bodyCapCount > 0 && maskR > 0.001f)
             {
-                int capCount = _deformSnap.bodyCapCount;
                 float soft = Mathf.Max(_extBodySoftnessM, 0.004f);
                 float smoothK = Mathf.Max(_extBodySmoothK, 0.005f);
-                float d0 = EvaluateBodyCapSDF(pW, _extBodyCapA, _extBodyCapB, capCount, smoothK);
-                float pen = -d0;
-                if (pen > -soft)
+                float aabbPad = soft + smoothK + 0.005f;
+                if (pW.x >= _extBodyAabbMin.x - aabbPad && pW.x <= _extBodyAabbMax.x + aabbPad &&
+                    pW.y >= _extBodyAabbMin.y - aabbPad && pW.y <= _extBodyAabbMax.y + aabbPad &&
+                    pW.z >= _extBodyAabbMin.z - aabbPad && pW.z <= _extBodyAabbMax.z + aabbPad)
                 {
-                    const float e = 0.0025f;
-                    Vector3 grad = new Vector3(
-                        EvaluateBodyCapSDF(pW + new Vector3(e, 0f, 0f), _extBodyCapA, _extBodyCapB, capCount, smoothK) -
-                        EvaluateBodyCapSDF(pW - new Vector3(e, 0f, 0f), _extBodyCapA, _extBodyCapB, capCount, smoothK),
-                        EvaluateBodyCapSDF(pW + new Vector3(0f, e, 0f), _extBodyCapA, _extBodyCapB, capCount, smoothK) -
-                        EvaluateBodyCapSDF(pW - new Vector3(0f, e, 0f), _extBodyCapA, _extBodyCapB, capCount, smoothK),
-                        EvaluateBodyCapSDF(pW + new Vector3(0f, 0f, e), _extBodyCapA, _extBodyCapB, capCount, smoothK) -
-                        EvaluateBodyCapSDF(pW - new Vector3(0f, 0f, e), _extBodyCapA, _extBodyCapB, capCount, smoothK));
-                    Vector3 N = grad.sqrMagnitude > 1e-10f ? grad.normalized : Vector3.back;
-                    float smoothPen = (pen >= soft) ? pen : ((pen + soft) * (pen + soft) / (4f * soft));
-                    float push = smoothPen * maskR;
-                    if (push > 1e-6f)
+                    int capCount = _deformSnap.bodyCapCount;
+                    float d0 = EvaluateBodyCapSDF(pW, _extBodyCapA, _extBodyCapB, capCount, smoothK);
+                    float pen = -d0;
+                    if (pen > -soft)
                     {
-                        Vector3 pNew = pW + N * push;
-                        float maxSpread = Mathf.Max(_extBodyMaxSpreadM, 0f);
-                        if (maxSpread > 1e-5f && _extBodySpreadGain > 1e-5f)
+                        const float e = 0.0025f;
+                        Vector3 grad = new Vector3(
+                            EvaluateBodyCapSDF(pW + new Vector3(e, 0f, 0f), _extBodyCapA, _extBodyCapB, capCount, smoothK) -
+                            EvaluateBodyCapSDF(pW - new Vector3(e, 0f, 0f), _extBodyCapA, _extBodyCapB, capCount, smoothK),
+                            EvaluateBodyCapSDF(pW + new Vector3(0f, e, 0f), _extBodyCapA, _extBodyCapB, capCount, smoothK) -
+                            EvaluateBodyCapSDF(pW - new Vector3(0f, e, 0f), _extBodyCapA, _extBodyCapB, capCount, smoothK),
+                            EvaluateBodyCapSDF(pW + new Vector3(0f, 0f, e), _extBodyCapA, _extBodyCapB, capCount, smoothK) -
+                            EvaluateBodyCapSDF(pW - new Vector3(0f, 0f, e), _extBodyCapA, _extBodyCapB, capCount, smoothK));
+                        Vector3 N = grad.sqrMagnitude > 1e-10f ? grad.normalized : Vector3.back;
+                        float smoothPen = (pen >= soft) ? pen : ((pen + soft) * (pen + soft) / (4f * soft));
+                        float push = smoothPen * maskR;
+                        if (push > 1e-6f)
                         {
-                            float dxMid = pW.x - _deformSnap.breastMidX;
-                            float sideFrac = Mathf.Clamp01(Mathf.Abs(dxMid) / 0.045f) * (dxMid >= 0f ? 1f : -1f);
-                            Vector3 prefDir = new Vector3(sideFrac * 0.88f, 0.30f, 0f);
-                            Vector3 tang = prefDir - N * Vector3.Dot(prefDir, N);
-                            float tLen = tang.magnitude;
-                            if (tLen > 1e-4f)
+                            Vector3 pNew = pW + N * push;
+                            float maxSpread = Mathf.Max(_extBodyMaxSpreadM, 0f);
+                            if (maxSpread > 1e-5f && _extBodySpreadGain > 1e-5f)
                             {
-                                float spreadMag = maxSpread * (float)Math.Tanh((push * _extBodySpreadGain) / maxSpread) * maskR;
-                                pNew += (tang / tLen) * spreadMag;
-                                float d2 = EvaluateBodyCapSDF(pNew, _extBodyCapA, _extBodyCapB, capCount, smoothK);
-                                if (d2 < 0f) pNew += N * (-d2 * maskR);
+                                float dxMid = pW.x - _deformSnap.breastMidX;
+                                float sideFrac = Mathf.Clamp01(Mathf.Abs(dxMid) / 0.045f) * (dxMid >= 0f ? 1f : -1f);
+                                Vector3 prefDir = new Vector3(sideFrac * 0.88f, 0.30f, 0f);
+                                Vector3 tang = prefDir - N * Vector3.Dot(prefDir, N);
+                                float tLen = tang.magnitude;
+                                if (tLen > 1e-4f)
+                                {
+                                    float spreadMag = maxSpread * (float)Math.Tanh((push * _extBodySpreadGain) / maxSpread) * maskR;
+                                    pNew += (tang / tLen) * spreadMag;
+                                    float d2 = EvaluateBodyCapSDF(pNew, _extBodyCapA, _extBodyCapB, capCount, smoothK);
+                                    if (d2 < 0f) pNew += N * (-d2 * maskR);
+                                }
                             }
+                            pW = pNew;
+                            float contact01 = Mathf.Clamp01(push / Mathf.Max(soft * 1.6f, 1e-4f));
+                            Vector3 nBlend = Vector3.Lerp(nW, -N, contact01 * Mathf.Clamp01(_extBodyNormalBlend) * maskR);
+                            if (nBlend.sqrMagnitude > 1e-8f) nW = nBlend.normalized;
                         }
-                        pW = pNew;
-                        float contact01 = Mathf.Clamp01(push / Mathf.Max(soft * 1.6f, 1e-4f));
-                        Vector3 nBlend = Vector3.Lerp(nW, -N, contact01 * Mathf.Clamp01(_extBodyNormalBlend) * maskR);
-                        if (nBlend.sqrMagnitude > 1e-8f) nW = nBlend.normalized;
                     }
                 }
             }

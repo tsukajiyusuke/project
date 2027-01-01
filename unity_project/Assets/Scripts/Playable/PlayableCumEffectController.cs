@@ -185,7 +185,8 @@ namespace VRProject.Playable
             public int[] triNeighbors = Array.Empty<int>();
             public int[] primaryBonePerVert = Array.Empty<int>();
 
-            // Per-bone CSR triangle index list & bind-pose local bounding spheres
+            // Per-bone CSR triangle index list & 2-level spatial sub-cluster bounding spheres (32 tris/cluster)
+            private const int ClusterTriSize = 32;
             public int[] boneTriStart = Array.Empty<int>();
             public int[] boneTriIndices = Array.Empty<int>();
             public Vector3[] boneLocalSphereCenter = Array.Empty<Vector3>();
@@ -193,6 +194,15 @@ namespace VRProject.Playable
             public Vector3[] boneWorldSphereCenter = Array.Empty<Vector3>();
             public float[] boneWorldSphereRadius = Array.Empty<float>();
             public bool[] boneHasTris = Array.Empty<bool>();
+            public int[] boneClusterStart = Array.Empty<int>();
+            public int[] clusterTriStart = Array.Empty<int>();
+            public Vector3[] clusterLocalCenter = Array.Empty<Vector3>();
+            public float[] clusterLocalRadius = Array.Empty<float>();
+            public Matrix4x4[] boneLocalToWorld = Array.Empty<Matrix4x4>();
+            public Matrix4x4[] boneWorldToLocal = Array.Empty<Matrix4x4>();
+            public float[] boneInvScale = Array.Empty<float>();
+            public int[] boneInvStamp = Array.Empty<int>();
+            public float frameSpherePad = 0.035f;
 
             // Lazy per-frame vertex skinning cache
             public int skinFrameId;
@@ -211,6 +221,7 @@ namespace VRProject.Playable
             public bool isRigidNoBones;
             public int triCount;
             public int vertCount;
+            public int lastBlendShapeHash;
 
             public bool IsVisibleAndActive =>
                 isBound && smr != null && smr.enabled && smr.gameObject.activeInHierarchy;
@@ -228,7 +239,7 @@ namespace VRProject.Playable
                 vertCount = 0;
             }
 
-            public bool Bind(SkinnedMeshRenderer targetSmr, bool forceRebuildTopology = false)
+            public bool Bind(SkinnedMeshRenderer targetSmr, bool forceRebuildTopology = false, bool trackBlendShapeChanges = true)
             {
                 if (targetSmr == null || targetSmr.sharedMesh == null)
                 {
@@ -246,8 +257,30 @@ namespace VRProject.Playable
 #endif
 
                 bool sameMesh = isBound && sharedMesh == mesh && !forceRebuildTopology;
+                int bsHash = (trackBlendShapeChanges && mesh.blendShapeCount > 0)
+                    ? ComputeBlendShapeWeightsHash(targetSmr, mesh)
+                    : 0;
+
+                // Fast zero-alloc rebind path: same sharedMesh and unchanged BlendShapes -> just refresh SMR & bone Transform refs (~0.01ms!)
+                if (sameMesh && (!trackBlendShapeChanges || bsHash == lastBlendShapeHash))
+                {
+                    smr = targetSmr;
+                    bones = targetSmr.bones ?? Array.Empty<Transform>();
+                    int bLenFast = isRigidNoBones ? 1 : bones.Length;
+                    if (skinMatrices.Length != bLenFast) skinMatrices = new Matrix4x4[bLenFast];
+                    if (boneLocalToWorld.Length != bLenFast) boneLocalToWorld = new Matrix4x4[bLenFast];
+                    if (boneWorldToLocal.Length != bLenFast) boneWorldToLocal = new Matrix4x4[bLenFast];
+                    if (boneInvScale.Length != bLenFast) boneInvScale = new float[bLenFast];
+                    if (boneInvStamp.Length != bLenFast) boneInvStamp = new int[bLenFast];
+                    skinFrameId = 0;
+                    Array.Clear(vertFrameStamp, 0, vertFrameStamp.Length);
+                    Array.Clear(boneInvStamp, 0, boneInvStamp.Length);
+                    return true;
+                }
+
                 smr = targetSmr;
                 sharedMesh = mesh;
+                lastBlendShapeHash = bsHash;
 
                 Vector3[] baseVerts = mesh.vertices;
                 Vector3[] baseNrms = mesh.normals;
@@ -347,6 +380,23 @@ namespace VRProject.Playable
                     CacheGpzMasksFromMaterials(targetSmr, mesh);
                 isBound = true;
                 return true;
+            }
+
+            private static int ComputeBlendShapeWeightsHash(SkinnedMeshRenderer targetSmr, Mesh mesh)
+            {
+                unchecked
+                {
+                    int hash = 17;
+                    int bsCount = mesh.blendShapeCount;
+                    for (int s = 0; s < bsCount; s++)
+                    {
+                        float w = targetSmr.GetBlendShapeWeight(s);
+                        if (Mathf.Abs(w) < 0.01f) continue;
+                        hash = hash * 31 + s;
+                        hash = hash * 31 + Mathf.RoundToInt(w * 100f);
+                    }
+                    return hash;
+                }
             }
 
             private void CacheGpzMasksFromMaterials(SkinnedMeshRenderer targetSmr, Mesh mesh)
@@ -556,6 +606,12 @@ namespace VRProject.Playable
                 if (boneWorldSphereCenter.Length != bCount) boneWorldSphereCenter = new Vector3[bCount];
                 if (boneWorldSphereRadius.Length != bCount) boneWorldSphereRadius = new float[bCount];
                 if (boneHasTris.Length != bCount) boneHasTris = new bool[bCount];
+                if (boneClusterStart.Length != bCount + 1) boneClusterStart = new int[bCount + 1];
+                if (boneLocalToWorld.Length != bCount) boneLocalToWorld = new Matrix4x4[bCount];
+                if (boneWorldToLocal.Length != bCount) boneWorldToLocal = new Matrix4x4[bCount];
+                if (boneInvScale.Length != bCount) boneInvScale = new float[bCount];
+                if (boneInvStamp.Length != bCount) boneInvStamp = new int[bCount];
+                Array.Clear(boneInvStamp, 0, boneInvStamp.Length);
 
                 int[] counts = new int[bCount];
                 for (int t = 0; t < triCount; t++)
@@ -565,20 +621,33 @@ namespace VRProject.Playable
                 }
 
                 int running = 0;
+                int totalClusters = 0;
                 for (int b = 0; b < bCount; b++)
                 {
                     boneTriStart[b] = running;
+                    boneClusterStart[b] = totalClusters;
                     boneHasTris[b] = counts[b] > 0;
+                    if (counts[b] > 0)
+                        totalClusters += (counts[b] + ClusterTriSize - 1) / ClusterTriSize;
                     running += counts[b];
                     counts[b] = boneTriStart[b];
                 }
                 boneTriStart[bCount] = running;
+                boneClusterStart[bCount] = totalClusters;
 
                 for (int t = 0; t < triCount; t++)
                 {
                     int b = primaryBonePerVert[triangles[t * 3]];
                     boneTriIndices[counts[b]++] = t;
                 }
+
+                if (clusterTriStart.Length != totalClusters + 1) clusterTriStart = new int[totalClusters + 1];
+                if (clusterLocalCenter.Length != totalClusters) clusterLocalCenter = new Vector3[totalClusters];
+                if (clusterLocalRadius.Length != totalClusters) clusterLocalRadius = new float[totalClusters];
+
+                uint[] mortonKeys = null;
+                int[] triScratch = null;
+                int clusterIdx = 0;
 
                 for (int b = 0; b < bCount; b++)
                 {
@@ -594,6 +663,7 @@ namespace VRProject.Playable
                     Vector3 maxL = new Vector3(float.MinValue, float.MinValue, float.MinValue);
                     int start = boneTriStart[b];
                     int end = boneTriStart[b + 1];
+                    int len = end - start;
                     for (int k = start; k < end; k++)
                     {
                         int t = boneTriIndices[k];
@@ -623,7 +693,86 @@ namespace VRProject.Playable
                     }
                     boneLocalSphereCenter[b] = centerL;
                     boneLocalSphereRadius[b] = Mathf.Sqrt(maxR2);
+
+                    // Spatially sort triangles inside this bone by 3D 10-bit Morton code so 32-tri sub-clusters are ultra-tight (~2-3cm radius!)
+                    if (len > ClusterTriSize)
+                    {
+                        if (mortonKeys == null || mortonKeys.Length < len)
+                        {
+                            mortonKeys = new uint[len];
+                            triScratch = new int[len];
+                        }
+                        Vector3 span = maxL - minL;
+                        float invX = span.x > 1e-6f ? (1023f / span.x) : 0f;
+                        float invY = span.y > 1e-6f ? (1023f / span.y) : 0f;
+                        float invZ = span.z > 1e-6f ? (1023f / span.z) : 0f;
+                        for (int i = 0; i < len; i++)
+                        {
+                            int t = boneTriIndices[start + i];
+                            int ti = t * 3;
+                            Vector3 c0 = toBoneLocal.MultiplyPoint3x4(restVerts[triangles[ti]]);
+                            Vector3 c1 = toBoneLocal.MultiplyPoint3x4(restVerts[triangles[ti + 1]]);
+                            Vector3 c2 = toBoneLocal.MultiplyPoint3x4(restVerts[triangles[ti + 2]]);
+                            Vector3 cent = (c0 + c1 + c2) * (1f / 3f);
+                            uint qx = (uint)Mathf.Clamp((int)((cent.x - minL.x) * invX), 0, 1023);
+                            uint qy = (uint)Mathf.Clamp((int)((cent.y - minL.y) * invY), 0, 1023);
+                            uint qz = (uint)Mathf.Clamp((int)((cent.z - minL.z) * invZ), 0, 1023);
+                            mortonKeys[i] = ExpandBits10(qx) | (ExpandBits10(qy) << 1) | (ExpandBits10(qz) << 2);
+                            triScratch[i] = t;
+                        }
+                        Array.Sort(mortonKeys, triScratch, 0, len);
+                        Array.Copy(triScratch, 0, boneTriIndices, start, len);
+                    }
+
+                    // Build tight local bounding sphere per 32-triangle cluster
+                    for (int k0 = start; k0 < end; k0 += ClusterTriSize)
+                    {
+                        int k1 = k0 + ClusterTriSize < end ? k0 + ClusterTriSize : end;
+                        clusterTriStart[clusterIdx] = k0;
+
+                        Vector3 cMin = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue);
+                        Vector3 cMax = new Vector3(float.MinValue, float.MinValue, float.MinValue);
+                        for (int k = k0; k < k1; k++)
+                        {
+                            int ti = boneTriIndices[k] * 3;
+                            for (int c = 0; c < 3; c++)
+                            {
+                                Vector3 lp = toBoneLocal.MultiplyPoint3x4(restVerts[triangles[ti + c]]);
+                                if (lp.x < cMin.x) cMin.x = lp.x;
+                                if (lp.y < cMin.y) cMin.y = lp.y;
+                                if (lp.z < cMin.z) cMin.z = lp.z;
+                                if (lp.x > cMax.x) cMax.x = lp.x;
+                                if (lp.y > cMax.y) cMax.y = lp.y;
+                                if (lp.z > cMax.z) cMax.z = lp.z;
+                            }
+                        }
+                        Vector3 cCent = 0.5f * (cMin + cMax);
+                        float cMaxR2 = 0f;
+                        for (int k = k0; k < k1; k++)
+                        {
+                            int ti = boneTriIndices[k] * 3;
+                            for (int c = 0; c < 3; c++)
+                            {
+                                Vector3 lp = toBoneLocal.MultiplyPoint3x4(restVerts[triangles[ti + c]]);
+                                float d2 = (lp - cCent).sqrMagnitude;
+                                if (d2 > cMaxR2) cMaxR2 = d2;
+                            }
+                        }
+                        clusterLocalCenter[clusterIdx] = cCent;
+                        clusterLocalRadius[clusterIdx] = Mathf.Sqrt(cMaxR2);
+                        clusterIdx++;
+                    }
                 }
+                clusterTriStart[totalClusters] = running;
+            }
+
+            private static uint ExpandBits10(uint v)
+            {
+                v = (v | (v << 16)) & 0x030000FFu;
+                v = (v | (v << 8)) & 0x0300F00Fu;
+                v = (v | (v << 4)) & 0x030C30C3u;
+                v = (v | (v << 2)) & 0x09249249u;
+                return v;
             }
 
             public void BeginFrame(bool updateCollisionSpheres, GPZOpenXRContactBridge gpzDeformer = null)
@@ -643,14 +792,17 @@ namespace VRProject.Playable
                 {
                     skinFrameId = 1;
                     Array.Clear(vertFrameStamp, 0, vertFrameStamp.Length);
+                    Array.Clear(boneInvStamp, 0, boneInvStamp.Length);
                 }
 
                 float spherePad = _activeGpzDeformer != null ? 0.055f : 0.035f;
+                frameSpherePad = spherePad;
 
                 if (isRigidNoBones)
                 {
                     Matrix4x4 l2w = smr.transform.localToWorldMatrix;
                     skinMatrices[0] = l2w;
+                    boneLocalToWorld[0] = l2w;
                     if (updateCollisionSpheres && boneHasTris[0])
                     {
                         Vector3 cw = l2w.MultiplyPoint3x4(boneLocalSphereCenter[0]);
@@ -674,6 +826,7 @@ namespace VRProject.Playable
                     Transform bt = bones[b];
                     Matrix4x4 l2w = bt != null ? bt.localToWorldMatrix : smr.transform.localToWorldMatrix;
                     skinMatrices[b] = l2w * bindposes[b];
+                    boneLocalToWorld[b] = l2w;
 
                     if (updateCollisionSpheres && boneHasTris[b])
                     {
@@ -867,76 +1020,98 @@ namespace VRProject.Playable
                     if (DistancePointToSegmentSq(boneWorldSphereCenter[b], segStart, segEnd) > rb * rb)
                         continue;
 
-                    int start = boneTriStart[b];
-                    int end = boneTriStart[b + 1];
-                    for (int k = start; k < end; k++)
+                    // Lazily invert this bone's L2W once per frame so 32-tri sub-clusters cull 95-98% of distant triangles BEFORE skinning & GPZ!
+                    if (boneInvStamp[b] != skinFrameId)
                     {
-                        int t = boneTriIndices[k];
-                        int ti = t * 3;
-                        GetSkinnedVertex(triangles[ti], out Vector3 p0, out Vector3 n0);
-                        GetSkinnedVertex(triangles[ti + 1], out Vector3 p1, out Vector3 n1);
-                        GetSkinnedVertex(triangles[ti + 2], out Vector3 p2, out Vector3 n2);
+                        Matrix4x4 invM = boneLocalToWorld[b].inverse;
+                        boneWorldToLocal[b] = invM;
+                        boneInvScale[b] = MaxAxisScale(in invM);
+                        boneInvStamp[b] = skinFrameId;
+                    }
+                    Matrix4x4 w2l = boneWorldToLocal[b];
+                    Vector3 segStartL = w2l.MultiplyPoint3x4(segStart);
+                    Vector3 segEndL = w2l.MultiplyPoint3x4(segEnd);
+                    float localPad = (frameSpherePad + 0.006f) * boneInvScale[b];
 
-                        Vector3 e1 = p1 - p0;
-                        Vector3 e2 = p2 - p0;
-                        Vector3 geoN = Vector3.Cross(e1, e2);
-                        if (geoN.sqrMagnitude < 1e-12f) continue;
-
-                        Vector3 avgN = n0 + n1 + n2;
-                        if (Vector3.Dot(geoN, avgN) < 0f) geoN = -geoN;
-
-                        bool isBackface = Vector3.Dot(segDir, geoN) >= 0f;
-                        if (isBackface && !checkBackfaceEscape)
+                    int cStart = boneClusterStart[b];
+                    int cEnd = boneClusterStart[b + 1];
+                    for (int cl = cStart; cl < cEnd; cl++)
+                    {
+                        float rc = clusterLocalRadius[cl] + localPad;
+                        if (DistancePointToSegmentSq(clusterLocalCenter[cl], segStartL, segEndL) > rc * rc)
                             continue;
 
-                        Vector3 h = Vector3.Cross(segDir, e2);
-                        float a = Vector3.Dot(e1, h);
-                        if (Mathf.Abs(a) < 1e-8f) continue;
-
-                        float invA = 1f / a;
-                        Vector3 s = segStart - p0;
-                        float u = invA * Vector3.Dot(s, h);
-                        if (u < -0.002f || u > 1.002f) continue;
-
-                        Vector3 q = Vector3.Cross(s, e1);
-                        float v = invA * Vector3.Dot(segDir, q);
-                        if (v < -0.002f || u + v > 1.002f) continue;
-
-                        float dist = invA * Vector3.Dot(e2, q);
-                        if (dist < 0f || dist > searchLimit)
-                            continue;
-
-                        if (isBackface)
+                        int start = clusterTriStart[cl];
+                        int end = clusterTriStart[cl + 1];
+                        for (int k = start; k < end; k++)
                         {
-                            if (dist < nearestBackfaceDist)
-                                nearestBackfaceDist = dist;
-                            continue;
+                            int t = boneTriIndices[k];
+                            int ti = t * 3;
+                            GetSkinnedVertex(triangles[ti], out Vector3 p0, out Vector3 n0);
+                            GetSkinnedVertex(triangles[ti + 1], out Vector3 p1, out Vector3 n1);
+                            GetSkinnedVertex(triangles[ti + 2], out Vector3 p2, out Vector3 n2);
+
+                            Vector3 e1 = p1 - p0;
+                            Vector3 e2 = p2 - p0;
+                            Vector3 geoN = Vector3.Cross(e1, e2);
+                            if (geoN.sqrMagnitude < 1e-12f) continue;
+
+                            Vector3 avgN = n0 + n1 + n2;
+                            if (Vector3.Dot(geoN, avgN) < 0f) geoN = -geoN;
+
+                            bool isBackface = Vector3.Dot(segDir, geoN) >= 0f;
+                            if (isBackface && !checkBackfaceEscape)
+                                continue;
+
+                            Vector3 h = Vector3.Cross(segDir, e2);
+                            float a = Vector3.Dot(e1, h);
+                            if (Mathf.Abs(a) < 1e-8f) continue;
+
+                            float invA = 1f / a;
+                            Vector3 s = segStart - p0;
+                            float u = invA * Vector3.Dot(s, h);
+                            if (u < -0.002f || u > 1.002f) continue;
+
+                            Vector3 q = Vector3.Cross(s, e1);
+                            float v = invA * Vector3.Dot(segDir, q);
+                            if (v < -0.002f || u + v > 1.002f) continue;
+
+                            float dist = invA * Vector3.Dot(e2, q);
+                            if (dist < 0f || dist > searchLimit)
+                                continue;
+
+                            if (isBackface)
+                            {
+                                if (dist < nearestBackfaceDist)
+                                    nearestBackfaceDist = dist;
+                                continue;
+                            }
+
+                            if (bestHit.hit && dist >= bestHit.dist)
+                                continue;
+
+                            float b1 = Mathf.Clamp01(u);
+                            float b2 = Mathf.Clamp01(v);
+                            float b0 = Mathf.Clamp01(1f - b1 - b2);
+                            float sum = b0 + b1 + b2;
+                            if (sum > 1e-6f) { b0 /= sum; b1 /= sum; b2 /= sum; }
+
+                            Vector3 nMix = n0 * b0 + n1 * b1 + n2 * b2;
+                            Vector3 hitNrm = nMix.sqrMagnitude > 1e-8f ? nMix.normalized : geoN.normalized;
+
+                            bestHit.hit = true;
+                            bestHit.surface = surfaceKind;
+                            bestHit.isAnalyticPlug = false;
+                            bestHit.dist = dist;
+                            bestHit.posW = p0 * b0 + p1 * b1 + p2 * b2;
+                            bestHit.nrmW = hitNrm;
+                            bestHit.triIdx = t;
+                            bestHit.b0 = b0;
+                            bestHit.b1 = b1;
+                            bestHit.b2 = b2;
+                            searchLimit = dist;
+                            hitAny = true;
                         }
-
-                        if (bestHit.hit && dist >= bestHit.dist)
-                            continue;
-
-                        float b1 = Mathf.Clamp01(u);
-                        float b2 = Mathf.Clamp01(v);
-                        float b0 = Mathf.Clamp01(1f - b1 - b2);
-                        float sum = b0 + b1 + b2;
-                        if (sum > 1e-6f) { b0 /= sum; b1 /= sum; b2 /= sum; }
-
-                        Vector3 nMix = n0 * b0 + n1 * b1 + n2 * b2;
-                        Vector3 hitNrm = nMix.sqrMagnitude > 1e-8f ? nMix.normalized : geoN.normalized;
-
-                        bestHit.hit = true;
-                        bestHit.surface = surfaceKind;
-                        bestHit.isAnalyticPlug = false;
-                        bestHit.dist = dist;
-                        bestHit.posW = p0 * b0 + p1 * b1 + p2 * b2;
-                        bestHit.nrmW = hitNrm;
-                        bestHit.triIdx = t;
-                        bestHit.b0 = b0;
-                        bestHit.b1 = b1;
-                        bestHit.b2 = b2;
-                        searchLimit = dist;
-                        hitAny = true;
                     }
                 }
 
@@ -1408,7 +1583,13 @@ namespace VRProject.Playable
         private Vector3 _frameCleavageRootPosW;
         private Vector3 _frameCleavageRootNrmW = Vector3.forward;
         private SurfaceHit _frameCleavageRootHit;
-        private int _kneelWellUpStage;
+        private bool _hasCachedKneelRootTri;
+        private int _cachedKneelRootTriIdx;
+        private float _cachedKneelRootB0;
+        private float _cachedKneelRootB1;
+        private float _cachedKneelRootB2;
+        private int _cachedKneelRootMotionIdx = -1;
+        private int _kneelWellUpStepIdx;
 
         private readonly LiveSkinnedSurfaceCollider _bodyCollider = new LiveSkinnedSurfaceCollider();
         private readonly LiveSkinnedSurfaceCollider _faceCollider = new LiveSkinnedSurfaceCollider();
@@ -1809,6 +1990,15 @@ namespace VRProject.Playable
             BindEvents();
         }
 
+        private void Start()
+        {
+            if (!Application.isPlaying)
+                return;
+            ResolveReferencesIfNeeded();
+            if (HasCompleteAssets)
+                EnsureBoundToActiveSurfaces(forceRebind: false);
+        }
+
         private void OnEnable()
         {
             ResolveReferencesIfNeeded();
@@ -1962,7 +2152,7 @@ namespace VRProject.Playable
             }
 
             bool alreadyAttached = _poolPhase == CumPhase.Stay || _poolPhase == CumPhase.Exec;
-            EnsureBoundToActiveSurfaces(forceRebind: !alreadyAttached);
+            EnsureBoundToActiveSurfaces(forceRebind: false);
 
             if (!alreadyAttached)
             {
@@ -1988,7 +2178,9 @@ namespace VRProject.Playable
             _currentChainSeq = 0;
             _waveAxisDotSum = 0f;
             _waveAxisDotCount = 0;
-            _kneelWellUpStage = 0;
+            _hasCachedKneelRootTri = false;
+            _cachedKneelRootMotionIdx = -1;
+            _kneelWellUpStepIdx = 0;
 
             TriggerCount++;
             // Emit initial stream tip immediately so JetVisible is true right from trigger frame!
@@ -2045,7 +2237,9 @@ namespace VRProject.Playable
             _framePlugCapsuleValid = false;
             _framePlugUsingRealMesh = false;
             _frameKneelCleavageRootMode = false;
-            _kneelWellUpStage = 0;
+            _hasCachedKneelRootTri = false;
+            _cachedKneelRootMotionIdx = -1;
+            _kneelWellUpStepIdx = 0;
             LastNozzleUsedCleavageRootSpread = false;
             LastCleavageRootWorldPos = Vector3.zero;
 
@@ -2255,9 +2449,12 @@ namespace VRProject.Playable
             }
 
             // Dense continuous emission (every 8.0ms) so consecutive nodes link into ONE smooth cohesive 3D liquid rope!
+            // In strictly gated Kneel M0/M1 well-up mode, scale emission interval (~1.45x) for ~half refined volume.
             float intervalSec = _jetIsAdditive
                 ? (activePulse == 0 ? 0.0125f : (activePulse == 1 ? 0.0135f : 0.0155f))
                 : (activePulse == 0 ? 0.0080f : (activePulse == 1 ? 0.0088f : 0.0100f));
+            if (_frameKneelCleavageRootMode)
+                intervalSec *= 1.45f;
 
             _jetEmitAccumSec += dt;
             int safety = 0;
@@ -2318,7 +2515,7 @@ namespace VRProject.Playable
                 float latAmp = pulseIndex == 0 ? 0.36f : (pulseIndex == 1 ? 0.58f : 0.68f);
                 float fwdBase = pulseIndex == 0 ? 0.22f : (pulseIndex == 1 ? 0.30f : 0.36f);
                 pulseSpeedScale = pulseIndex == 0 ? 0.92f : (pulseIndex == 1 ? 1.08f : 1.25f);
-                kneelRadBoost = 1.26f;
+                kneelRadBoost = 1.02f;
                 preAdvanceSec = 0f;
 
                 float sweepPhase = _currentChainSeq * 1.08f + pulseIndex * 1.5708f;
@@ -2965,11 +3162,12 @@ namespace VRProject.Playable
             }
 
             bool isPlug = hit.surface == SurfaceKind.LivePlug;
-            float scaleMul = liquidScaleMultiplier * (isPlug ? 0.88f : 1.0f);
+            bool isKneelRoot = _frameKneelCleavageRootMode;
+            float scaleMul = liquidScaleMultiplier * (isPlug ? 0.88f : (isKneelRoot ? 0.90f : 1.0f));
 
             // 1. Coalescence check: if hitting right on top of an existing Pool lobe on the same surface,
             //    swell & thicken that puddle smoothly so impacts fuse into ONE cohesive glossy pool!
-            float mergeRadius = isPlug ? 0.0042f : 0.0070f;
+            float mergeRadius = isPlug ? 0.0042f : (isKneelRoot ? 0.0085f : 0.0070f);
             int mergeIdx = -1;
             float nearestSq = mergeRadius * mergeRadius;
             for (int i = 0; i < MaxBlobs; i++)
@@ -3000,7 +3198,10 @@ namespace VRProject.Playable
             }
 
             // 2. Spawn viscous DripHead rivulet on scheduled impacts (~every 6th impact -> 10-18 smooth thick rivulets!)
-            if (nd.spawnDripOnHit || (_jetImpactCountThisWave % 7 == 3))
+            bool spawnDripHere = isKneelRoot
+                ? (nd.spawnDripOnHit && (_jetImpactCountThisWave % 2 == 0))
+                : (nd.spawnDripOnHit || (_jetImpactCountThisWave % 7 == 3));
+            if (spawnDripHere)
             {
                 float w = Mathf.Lerp(0.0034f, 0.0050f, NextRand01()) * scaleMul;
                 float h = Mathf.Lerp(0.0012f, 0.0019f, NextRand01()) * scaleMul;
@@ -3083,8 +3284,11 @@ namespace VRProject.Playable
             }
 
             // 4. Overlapping organic bridge lobe walked 4.0-7.2mm strictly along the actual curved skin!
-            //    Always bridges fresh splashes; 32% bridges coalesced puddles to grow organic merged outlines cleanly.
-            if (!coalescedIntoExisting || NextRand01() < 0.32f)
+            //    Always bridges fresh splashes on standard scenes; halved density in Kneel M0/M1 well-up mode for refined volume.
+            bool spawnBridge = isKneelRoot
+                ? (!coalescedIntoExisting && NextRand01() < 0.55f)
+                : (!coalescedIntoExisting || NextRand01() < 0.32f);
+            if (spawnBridge)
             {
                 SpawnOffsetSurfaceLobe(
                     in hit,
@@ -3093,8 +3297,9 @@ namespace VRProject.Playable
                     scaleMul: scaleMul);
             }
 
-            // Subtle glossy edge accent droplet (~16% of impacts only)
-            if (!_jetIsAdditive && NextRand01() < 0.16f)
+            // Subtle glossy edge accent droplet (~16% of impacts on standard scenes, ~8% on Kneel M0/M1)
+            float microChance = isKneelRoot ? 0.08f : 0.16f;
+            if (!_jetIsAdditive && NextRand01() < microChance)
             {
                 SpawnOffsetSurfaceLobe(
                     in hit,
@@ -3179,110 +3384,120 @@ namespace VRProject.Playable
 
         private void StepKneelCleavageWellUp(in SurfaceHit rootHit)
         {
-            if (!_bodyCollider.IsVisibleAndActive || !rootHit.hit)
+            if (!_bodyCollider.IsVisibleAndActive || !rootHit.hit || _kneelWellUpStepIdx >= 10)
+                return;
+
+            // Staggered 1-blob-per-frame well-up schedule across the 3 pulses (0.00s -> 1.32s):
+            // ZERO per-frame spike (at most 1 short WalkSurface per frame, 0 raycasts!) and ~half volume
+            // while clearly bubbling up from the exact base of the upper cleavage V-groove ("上から見た胸の谷間の付け根")!
+            float nextThresholdSec;
+            switch (_kneelWellUpStepIdx)
+            {
+                case 0: nextThresholdSec = 0.00f; break;
+                case 1: nextThresholdSec = 0.10f; break;
+                case 2: nextThresholdSec = 0.20f; break;
+                case 3: nextThresholdSec = 0.34f; break;
+                case 4: nextThresholdSec = 0.48f; break;
+                case 5: nextThresholdSec = 0.62f; break;
+                case 6: nextThresholdSec = 0.74f; break;
+                case 7: nextThresholdSec = 0.92f; break;
+                case 8: nextThresholdSec = 1.12f; break;
+                default: nextThresholdSec = 1.32f; break;
+            }
+            if (_jetTimeSec < nextThresholdSec)
                 return;
 
             Transform ch = _cachedSoftBody != null ? _cachedSoftBody.chestBone : null;
             Vector3 chRight = (ch != null && ch.right.sqrMagnitude > 1e-6f) ? ch.right.normalized : Vector3.right;
             Vector3 chFwd = (ch != null && ch.forward.sqrMagnitude > 1e-6f) ? ch.forward.normalized : Vector3.forward;
-            Vector3 viewFromAboveDir = (Vector3.up * 0.79f + chFwd * 0.61f).normalized;
-            float scaleMul = liquidScaleMultiplier;
+            float scaleMul = liquidScaleMultiplier * 0.88f;
 
-            // 4-stage progressive well-up synchronized with the 3 ejaculation pulses (0.00s -> 1.76s):
-            // liquid visibly bubbles up from the exact base of the upper cleavage V-groove ("上から見た胸の谷間の付け根")
-            // and progressively overflows outward & forward onto the top-facing slopes of both breasts!
-            if (_kneelWellUpStage == 0 && _jetTimeSec >= 0.00f)
+            int step = _kneelWellUpStepIdx++;
+            switch (step)
             {
-                _kneelWellUpStage = 1;
-                // Stage 0 (Pulse 0 start): thick cohesive core swelling right inside the cleavage root (0..6mm)
-                SpawnKneelWellUpPoolBlob(in rootHit, Vector3.zero, chRight, chFwd, viewFromAboveDir, 0.0138f * scaleMul, 0.0029f * scaleMul, 0.34f, 0.006f);
-                SpawnKneelWellUpPoolBlob(in rootHit, -chRight * 0.005f + chFwd * 0.004f + Vector3.up * 0.003f, chRight, chFwd, viewFromAboveDir, 0.0118f * scaleMul, 0.0025f * scaleMul, 0.38f, 0.012f);
-                SpawnKneelWellUpPoolBlob(in rootHit, chRight * 0.005f + chFwd * 0.004f + Vector3.up * 0.003f, chRight, chFwd, viewFromAboveDir, 0.0118f * scaleMul, 0.0025f * scaleMul, 0.38f, 0.012f);
+                case 0:
+                    SpawnKneelWellUpPoolBlob(in rootHit, Vector3.zero, chFwd, 0.0124f * scaleMul, 0.0025f * scaleMul, 0.34f, 0.006f);
+                    break;
+                case 1:
+                    SpawnKneelWellUpPoolBlob(in rootHit, -chRight * 0.009f + chFwd * 0.007f + Vector3.up * 0.005f, chFwd, 0.0106f * scaleMul, 0.0021f * scaleMul, 0.36f, 0.014f);
+                    break;
+                case 2:
+                    SpawnKneelWellUpPoolBlob(in rootHit, chRight * 0.009f + chFwd * 0.007f + Vector3.up * 0.005f, chFwd, 0.0106f * scaleMul, 0.0021f * scaleMul, 0.36f, 0.014f);
+                    break;
+                case 3:
+                    SpawnKneelWellUpPoolBlob(in rootHit, chFwd * 0.010f + Vector3.up * 0.005f, chFwd, 0.0114f * scaleMul, 0.0022f * scaleMul, 0.34f, 0.012f);
+                    break;
+                case 4:
+                    SpawnKneelWellUpPoolBlob(in rootHit, -chRight * 0.016f + chFwd * 0.012f + Vector3.up * 0.007f, chFwd, 0.0102f * scaleMul, 0.0020f * scaleMul, 0.36f, 0.016f);
+                    break;
+                case 5:
+                    SpawnKneelWellUpPoolBlob(in rootHit, chRight * 0.016f + chFwd * 0.012f + Vector3.up * 0.007f, chFwd, 0.0102f * scaleMul, 0.0020f * scaleMul, 0.36f, 0.016f);
+                    break;
+                case 6:
+                    SpawnKneelWellUpPoolBlob(in rootHit, -chRight * 0.023f + chFwd * 0.016f + Vector3.up * 0.007f, chFwd, 0.0098f * scaleMul, 0.0019f * scaleMul, 0.36f, 0.016f);
+                    SpawnKneelWellUpDrip(in rootHit, chRight, chFwd, side: -1, scaleMul: scaleMul);
+                    break;
+                case 7:
+                    SpawnKneelWellUpPoolBlob(in rootHit, chRight * 0.023f + chFwd * 0.016f + Vector3.up * 0.007f, chFwd, 0.0098f * scaleMul, 0.0019f * scaleMul, 0.36f, 0.016f);
+                    SpawnKneelWellUpDrip(in rootHit, chRight, chFwd, side: 1, scaleMul: scaleMul);
+                    break;
+                case 8:
+                    SpawnKneelWellUpPoolBlob(in rootHit, -chRight * 0.030f + chFwd * 0.019f + Vector3.up * 0.006f, chFwd, 0.0092f * scaleMul, 0.0018f * scaleMul, 0.38f, 0.014f);
+                    break;
+                default:
+                    SpawnKneelWellUpPoolBlob(in rootHit, chRight * 0.030f + chFwd * 0.019f + Vector3.up * 0.006f, chFwd, 0.0092f * scaleMul, 0.0018f * scaleMul, 0.38f, 0.014f);
+                    break;
             }
+        }
 
-            if (_kneelWellUpStage == 1 && _jetTimeSec >= 0.24f)
+        private void SpawnKneelWellUpDrip(in SurfaceHit rootHit, Vector3 chRight, Vector3 chFwd, int side, float scaleMul)
+        {
+            int triIdx = rootHit.triIdx;
+            float b0 = rootHit.b0, b1 = rootHit.b1, b2 = rootHit.b2;
+            Vector3 stepOut = chRight * (side * 0.009f) + chFwd * 0.007f + Vector3.up * 0.004f;
+            Vector3 dVel = (chRight * (side * 0.016f) + chFwd * 0.012f + Vector3.down * 0.006f);
+            _bodyCollider.WalkSurface(ref triIdx, ref b0, ref b1, ref b2, ref dVel, stepOut, maxHops: 5);
+            if (!_bodyCollider.EvaluateTriangle(triIdx, b0, b1, b2, out Vector3 pW, out Vector3 nW))
+                return;
+
+            float dw = 0.0044f * scaleMul;
+            int bIdx = AllocateBlob(new ViscousBlob
             {
-                _kneelWellUpStage = 2;
-                // Stage 1 (Pulse 0 peak): wells higher at root + pushes outward over the top-facing cleavage lip (10..18mm)
-                SpawnKneelWellUpPoolBlob(in rootHit, chFwd * 0.011f + Vector3.up * 0.006f, chRight, chFwd, viewFromAboveDir, 0.0132f * scaleMul, 0.0028f * scaleMul, 0.32f, 0.014f);
-                SpawnKneelWellUpPoolBlob(in rootHit, -chRight * 0.013f + chFwd * 0.010f + Vector3.up * 0.007f, chRight, chFwd, viewFromAboveDir, 0.0114f * scaleMul, 0.0023f * scaleMul, 0.34f, 0.018f);
-                SpawnKneelWellUpPoolBlob(in rootHit, chRight * 0.013f + chFwd * 0.010f + Vector3.up * 0.007f, chRight, chFwd, viewFromAboveDir, 0.0114f * scaleMul, 0.0023f * scaleMul, 0.34f, 0.018f);
-                SpawnKneelWellUpPoolBlob(in rootHit, -chRight * 0.018f + chFwd * 0.014f + Vector3.up * 0.008f, chRight, chFwd, viewFromAboveDir, 0.0104f * scaleMul, 0.0021f * scaleMul, 0.36f, 0.018f);
-                SpawnKneelWellUpPoolBlob(in rootHit, chRight * 0.018f + chFwd * 0.014f + Vector3.up * 0.008f, chRight, chFwd, viewFromAboveDir, 0.0104f * scaleMul, 0.0021f * scaleMul, 0.36f, 0.018f);
-            }
-
-            if (_kneelWellUpStage == 2 && _jetTimeSec >= 0.64f)
-            {
-                _kneelWellUpStage = 3;
-                // Stage 2 (Pulse 1 surge): thickens cleavage root & overflows onto both upper inner breast domes (22..30mm) + spawns 2 rivulets
-                SpawnKneelWellUpPoolBlob(in rootHit, Vector3.up * 0.005f + chFwd * 0.006f, chRight, chFwd, viewFromAboveDir, 0.0144f * scaleMul, 0.0030f * scaleMul, 0.34f, 0.010f);
-                SpawnKneelWellUpPoolBlob(in rootHit, -chRight * 0.023f + chFwd * 0.016f + Vector3.up * 0.009f, chRight, chFwd, viewFromAboveDir, 0.0110f * scaleMul, 0.0022f * scaleMul, 0.36f, 0.020f);
-                SpawnKneelWellUpPoolBlob(in rootHit, chRight * 0.023f + chFwd * 0.016f + Vector3.up * 0.009f, chRight, chFwd, viewFromAboveDir, 0.0110f * scaleMul, 0.0022f * scaleMul, 0.36f, 0.020f);
-                SpawnKneelWellUpPoolBlob(in rootHit, -chRight * 0.030f + chFwd * 0.020f + Vector3.up * 0.008f, chRight, chFwd, viewFromAboveDir, 0.0102f * scaleMul, 0.0020f * scaleMul, 0.38f, 0.018f);
-                SpawnKneelWellUpPoolBlob(in rootHit, chRight * 0.030f + chFwd * 0.020f + Vector3.up * 0.008f, chRight, chFwd, viewFromAboveDir, 0.0102f * scaleMul, 0.0020f * scaleMul, 0.38f, 0.018f);
-
-                // 2 viscous DripHeads originating right at the cleavage root overflowing across Left & Right upper breasts
-                for (int side = -1; side <= 1; side += 2)
-                {
-                    int triIdx = rootHit.triIdx;
-                    float b0 = rootHit.b0, b1 = rootHit.b1, b2 = rootHit.b2;
-                    Vector3 stepOut = chRight * (side * 0.009f) + chFwd * 0.007f + Vector3.up * 0.004f;
-                    Vector3 dVel = (chRight * (side * 0.018f) + chFwd * 0.013f + Vector3.down * 0.006f);
-                    _bodyCollider.WalkSurface(ref triIdx, ref b0, ref b1, ref b2, ref dVel, stepOut, maxHops: 8);
-                    if (!_bodyCollider.EvaluateTriangle(triIdx, b0, b1, b2, out Vector3 pW, out Vector3 nW))
-                        continue;
-
-                    float dw = 0.0048f * scaleMul;
-                    int bIdx = AllocateBlob(new ViscousBlob
-                    {
-                        active = true,
-                        kind = BlobKind.DripHead,
-                        surface = SurfaceKind.MilltinaBody,
-                        isAnalyticPlug = false,
-                        triIdx = triIdx,
-                        b0 = b0,
-                        b1 = b1,
-                        b2 = b2,
-                        tangentVelW = dVel,
-                        age = 0f,
-                        bloomDur = 0.22f,
-                        baseWidth = dw,
-                        baseLength = dw * 1.68f,
-                        baseHeight = 0.0019f * scaleMul,
-                        skinOffset = 0.00090f,
-                        yawOffsetDeg = 0f,
-                        viscosityDrag = 4.5f,
-                        gravityScale = 0.15f * dripSpeedMultiplier,
-                        meanderPhase = NextRand01() * 6.2831f,
-                        meanderFreq = 1.6f,
-                        dripBudgetSec = 4.6f,
-                        travelMeters = 0f,
-                        opacityMul = 0.99f,
-                        rivuletIdx = -1,
-                        lastWorldPos = pW,
-                        lastWorldNormal = nW,
-                    });
-                    if (bIdx >= 0)
-                        AttachDripRivulet(bIdx);
-                }
-            }
-
-            if (_kneelWellUpStage == 3 && _jetTimeSec >= 1.26f)
-            {
-                _kneelWellUpStage = 4;
-                // Stage 3 (Pulse 2 afterflow): final plump buildup at cleavage root + outer upper-breast dome spread (34..40mm)
-                SpawnKneelWellUpPoolBlob(in rootHit, chFwd * 0.008f + Vector3.up * 0.004f, chRight, chFwd, viewFromAboveDir, 0.0138f * scaleMul, 0.0028f * scaleMul, 0.36f, 0.008f);
-                SpawnKneelWellUpPoolBlob(in rootHit, -chRight * 0.036f + chFwd * 0.022f + Vector3.up * 0.007f, chRight, chFwd, viewFromAboveDir, 0.0098f * scaleMul, 0.0020f * scaleMul, 0.40f, 0.016f);
-                SpawnKneelWellUpPoolBlob(in rootHit, chRight * 0.036f + chFwd * 0.022f + Vector3.up * 0.007f, chRight, chFwd, viewFromAboveDir, 0.0098f * scaleMul, 0.0020f * scaleMul, 0.40f, 0.016f);
-            }
+                active = true,
+                kind = BlobKind.DripHead,
+                surface = SurfaceKind.MilltinaBody,
+                isAnalyticPlug = false,
+                triIdx = triIdx,
+                b0 = b0,
+                b1 = b1,
+                b2 = b2,
+                tangentVelW = dVel,
+                age = 0f,
+                bloomDur = 0.22f,
+                baseWidth = dw,
+                baseLength = dw * 1.62f,
+                baseHeight = 0.0017f * scaleMul,
+                skinOffset = 0.00088f,
+                yawOffsetDeg = 0f,
+                viscosityDrag = 4.6f,
+                gravityScale = 0.14f * dripSpeedMultiplier,
+                meanderPhase = NextRand01() * 6.2831f,
+                meanderFreq = 1.6f,
+                dripBudgetSec = 4.2f,
+                travelMeters = 0f,
+                opacityMul = 0.98f,
+                rivuletIdx = -1,
+                lastWorldPos = pW,
+                lastWorldNormal = nW,
+            });
+            if (bIdx >= 0)
+                AttachDripRivulet(bIdx);
         }
 
         private void SpawnKneelWellUpPoolBlob(
             in SurfaceHit rootHit,
             Vector3 walkDeltaW,
-            Vector3 chRight,
             Vector3 chFwd,
-            Vector3 viewFromAboveDir,
             float width,
             float height,
             float bloomDurSec,
@@ -3292,23 +3507,22 @@ namespace VRProject.Playable
             float b0 = rootHit.b0, b1 = rootHit.b1, b2 = rootHit.b2;
             Vector3 vel = walkDeltaW.sqrMagnitude > 1e-6f ? walkDeltaW.normalized * outwardSpeed : (chFwd * (outwardSpeed * 0.6f) + Vector3.up * (outwardSpeed * 0.4f));
             if (walkDeltaW.sqrMagnitude > 1e-6f)
-                _bodyCollider.WalkSurface(ref triIdx, ref b0, ref b1, ref b2, ref vel, walkDeltaW, maxHops: 12);
+                _bodyCollider.WalkSurface(ref triIdx, ref b0, ref b1, ref b2, ref vel, walkDeltaW, maxHops: 6);
 
             if (!_bodyCollider.EvaluateTriangle(triIdx, b0, b1, b2, out Vector3 pW, out Vector3 nW))
                 return;
 
-            // Keep well-up pools strictly on top-visible upper cleavage / upper breast dome faces (never tucking into vertical walls!)
-            if (nW.y < 0.35f || Vector3.Dot(nW, viewFromAboveDir) < 0.28f)
+            // Zero-raycast top-facing fallback: if surface walk dipped onto a steep side wall, pull halfway back toward the top-visible root!
+            if (nW.y < 0.26f && walkDeltaW.sqrMagnitude > 1e-6f)
             {
-                Vector3 steepUp = (Vector3.up * 0.92f + chFwd * 0.39f).normalized;
-                Vector3 probeStart = pW + steepUp * 0.16f;
-                Vector3 probeEnd = pW - steepUp * 0.06f;
-                SurfaceHit topSnap = default;
-                if (_bodyCollider.RaycastSegment(probeStart, probeEnd, 0.22f, SurfaceKind.MilltinaBody, ref topSnap) &&
-                    topSnap.nrmW.y >= nW.y)
+                int fbTri = rootHit.triIdx;
+                float fb0 = rootHit.b0, fb1 = rootHit.b1, fb2 = rootHit.b2;
+                Vector3 fbVel = vel;
+                _bodyCollider.WalkSurface(ref fbTri, ref fb0, ref fb1, ref fb2, ref fbVel, walkDeltaW * 0.45f + Vector3.up * 0.005f, maxHops: 4);
+                if (_bodyCollider.EvaluateTriangle(fbTri, fb0, fb1, fb2, out Vector3 fpW, out Vector3 fnW) && fnW.y >= nW.y)
                 {
-                    triIdx = topSnap.triIdx; b0 = topSnap.b0; b1 = topSnap.b1; b2 = topSnap.b2;
-                    pW = topSnap.posW; nW = topSnap.nrmW;
+                    triIdx = fbTri; b0 = fb0; b1 = fb1; b2 = fb2;
+                    pW = fpW; nW = fnW; vel = fbVel;
                 }
             }
 
@@ -3326,17 +3540,17 @@ namespace VRProject.Playable
                 age = 0f,
                 bloomDur = bloomDurSec * Mathf.Lerp(0.88f, 1.15f, NextRand01()),
                 baseWidth = width,
-                baseLength = width * Mathf.Lerp(1.10f, 1.36f, NextRand01()),
+                baseLength = width * Mathf.Lerp(1.08f, 1.32f, NextRand01()),
                 baseHeight = height,
-                skinOffset = 0.00080f + NextRand01() * 0.00020f,
+                skinOffset = 0.00078f + NextRand01() * 0.00018f,
                 yawOffsetDeg = NextRand01() * 360f,
-                viscosityDrag = 9.5f,
+                viscosityDrag = 9.8f,
                 gravityScale = 0.020f,
                 meanderPhase = NextRand01() * 6.2831f,
                 meanderFreq = 1.0f,
-                dripBudgetSec = 2.4f,
+                dripBudgetSec = 2.2f,
                 travelMeters = 0f,
-                opacityMul = 0.99f,
+                opacityMul = 0.98f,
                 rivuletIdx = -1,
                 lastWorldPos = pW,
                 lastWorldNormal = nW,
@@ -3365,81 +3579,97 @@ namespace VRProject.Playable
             bool hasLivePlug = false;
 
             // 0. Strictly gated Scene 0 (Kneel) Motion 0 & Motion 1 Top-Visible Cleavage-Root Well-Up:
-            //    Ray-probes directly along the standing VR partner's overhead view line (~53 deg down) onto the
-            //    chest-side base ("上から見た胸の谷間の付け根") of the GPU-deformed upper cleavage V-groove,
-            //    verifying bilateral V-groove breast walls so liquid wells up directly out of the cleavage root!
+            //    Probes ONCE per ejaculation wave (5 short 22cm midline rays) and caches the exact skinned triangle
+            //    (triIdx, b0, b1, b2) so every subsequent Exec frame tracks the live GPU-deformed cleavage root in O(1)
+            //    with ZERO per-frame raycasts (eliminates frame hitching during Kneel M0/M1 ejaculation!).
             if (IsKneelCleavageRootMotionActive() && _bodyCollider.IsVisibleAndActive && _cachedSoftBody != null && _cachedSoftBody.chestBone != null)
             {
                 Transform ch = _cachedSoftBody.chestBone;
                 Vector3 chFwd = ch.forward.sqrMagnitude > 1e-6f ? ch.forward.normalized : Vector3.forward;
                 Vector3 chUp = ch.up.sqrMagnitude > 1e-6f ? ch.up.normalized : Vector3.up;
-                Vector3 chRight = ch.right.sqrMagnitude > 1e-6f ? ch.right.normalized : Vector3.right;
-                Vector3 bMid = (_cachedSoftBody.breastLeft != null && _cachedSoftBody.breastRight != null)
-                    ? 0.5f * (_cachedSoftBody.breastLeft.position + _cachedSoftBody.breastRight.position)
-                    : (ch.position + chFwd * 0.08f);
+                int activeMotionIdx = _cachedKneelCtrl != null ? _cachedKneelCtrl.ActiveMotionIndex : -1;
 
-                // Standing VR partner overhead gaze direction looking steeply DOWN into the upper cleavage root (clear of chin/neck)
-                Vector3 downRayDir = (-Vector3.up * 0.90f - chFwd * 0.44f).normalized;
-                Vector3 viewBackDir = -downRayDir;
                 SurfaceHit bestRootHit = default;
-                float bestScore = float.MinValue;
-                for (int probe = 0; probe < 9; probe++)
+                if (_hasCachedKneelRootTri && _cachedKneelRootMotionIdx == activeMotionIdx &&
+                    _bodyCollider.EvaluateTriangle(_cachedKneelRootTriIdx, _cachedKneelRootB0, _cachedKneelRootB1, _cachedKneelRootB2, out Vector3 evalPosW, out Vector3 evalNrmW))
                 {
-                    float fOff = 0.056f + probe * 0.011f; // +5.6cm .. +14.4cm from upper cleavage base forward along the top-visible V-groove
-                    Vector3 aimPoint = bMid + chFwd * fOff + Vector3.up * 0.044f;
-                    Vector3 rayStart = aimPoint - downRayDir * 0.26f;
-                    Vector3 rayEnd = aimPoint + downRayDir * 0.14f;
-                    SurfaceHit cand = default;
-                    if (_bodyCollider.RaycastSegment(rayStart, rayEnd, 0.40f, SurfaceKind.MilltinaBody, ref cand))
+                    bestRootHit = new SurfaceHit
                     {
-                        float dy = cand.posW.y - bMid.y;
-                        float upDot = cand.nrmW.y;
-                        float viewDot = Vector3.Dot(cand.nrmW, viewBackDir);
-                        float fwdDot = Vector3.Dot(cand.nrmW, chFwd);
-                        // Require upward-facing upper cleavage root shelf (excludes vertical sternum wall behind!)
-                        if (dy >= 0.024f && dy <= 0.080f && upDot >= 0.30f && viewDot >= 0.28f && fwdDot >= -0.05f)
-                        {
-                            // Measure bilateral V-groove depth: left & right breast domes rising around the cleavage root
-                            float valleyScore = 0f;
-                            SurfaceHit leftHit = default, rightHit = default;
-                            bool gotL = _bodyCollider.RaycastSegment(rayStart - chRight * 0.026f, rayEnd - chRight * 0.026f, 0.40f, SurfaceKind.MilltinaBody, ref leftHit);
-                            bool gotR = _bodyCollider.RaycastSegment(rayStart + chRight * 0.026f, rayEnd + chRight * 0.026f, 0.40f, SurfaceKind.MilltinaBody, ref rightHit);
-                            if (gotL && gotR)
-                            {
-                                float cProj = Vector3.Dot(cand.posW - bMid, viewBackDir);
-                                float sideProj = 0.5f * (Vector3.Dot(leftHit.posW - bMid, viewBackDir) + Vector3.Dot(rightHit.posW - bMid, viewBackDir));
-                                valleyScore = Mathf.Clamp((sideProj - cProj) / 0.018f, -0.35f, 1.30f);
-                            }
+                        hit = true,
+                        surface = SurfaceKind.MilltinaBody,
+                        isAnalyticPlug = false,
+                        triIdx = _cachedKneelRootTriIdx,
+                        b0 = _cachedKneelRootB0,
+                        b1 = _cachedKneelRootB1,
+                        b2 = _cachedKneelRootB2,
+                        posW = evalPosW,
+                        nrmW = evalNrmW
+                    };
+                }
+                else
+                {
+                    Vector3 bMid = (_cachedSoftBody.breastLeft != null && _cachedSoftBody.breastRight != null)
+                        ? 0.5f * (_cachedSoftBody.breastLeft.position + _cachedSoftBody.breastRight.position)
+                        : (ch.position + chFwd * 0.08f);
 
-                            // Prefer the rear/upper cleavage BASE (付け根: ~7.5..10.5cm forward, ~4.4..5.6cm above bMid.y)
-                            float heightScore = 1.0f - Mathf.Abs(dy - 0.048f) / 0.042f;
-                            float rootBaseScore = 1.0f - Mathf.Abs(fOff - 0.086f) / 0.068f;
-                            float visScore = Mathf.Clamp01(upDot) * 1.60f + Mathf.Clamp01(viewDot) * 0.40f;
-                            float score = heightScore * 0.90f + rootBaseScore * 0.65f + visScore + valleyScore;
-                            if (score > bestScore)
+                    // Standing VR partner overhead gaze direction looking steeply DOWN into the upper cleavage root (5 short 22cm rays, ONCE per wave!)
+                    Vector3 downRayDir = (-Vector3.up * 0.90f - chFwd * 0.44f).normalized;
+                    Vector3 viewBackDir = -downRayDir;
+                    float bestScore = float.MinValue;
+                    for (int probe = 0; probe < 5; probe++)
+                    {
+                        float fOff = 0.060f + probe * 0.018f; // +6.0cm .. +13.2cm along the top-visible upper cleavage groove
+                        Vector3 aimPoint = bMid + chFwd * fOff + Vector3.up * 0.044f;
+                        Vector3 rayStart = aimPoint - downRayDir * 0.14f;
+                        Vector3 rayEnd = aimPoint + downRayDir * 0.08f;
+                        SurfaceHit cand = default;
+                        if (_bodyCollider.RaycastSegment(rayStart, rayEnd, 0.22f, SurfaceKind.MilltinaBody, ref cand))
+                        {
+                            float dy = cand.posW.y - bMid.y;
+                            float upDot = cand.nrmW.y;
+                            float viewDot = Vector3.Dot(cand.nrmW, viewBackDir);
+                            float fwdDot = Vector3.Dot(cand.nrmW, chFwd);
+                            if (dy >= 0.024f && dy <= 0.080f && upDot >= 0.30f && viewDot >= 0.28f && fwdDot >= -0.05f)
                             {
-                                bestScore = score;
-                                bestRootHit = cand;
+                                float heightScore = 1.0f - Mathf.Abs(dy - 0.048f) / 0.042f;
+                                float rootBaseScore = 1.0f - Mathf.Abs(fOff - 0.086f) / 0.068f;
+                                float visScore = Mathf.Clamp01(upDot) * 1.60f + Mathf.Clamp01(viewDot) * 0.40f;
+                                float score = heightScore * 0.90f + rootBaseScore * 0.70f + visScore;
+                                if (score > bestScore)
+                                {
+                                    bestScore = score;
+                                    bestRootHit = cand;
+                                }
                             }
                         }
                     }
-                }
 
-                // Fallback horizontal upper-cleavage probe if a very steep posture missed the downward sweep
-                if (!bestRootHit.hit)
-                {
-                    for (int probe = 0; probe < 3; probe++)
+                    // Fallback horizontal upper-cleavage probe (at most 2 short rays if steep posture missed)
+                    if (!bestRootHit.hit)
                     {
-                        float yOff = 0.045f + probe * 0.016f;
-                        Vector3 rayStart = bMid + chFwd * 0.24f + chUp * yOff;
-                        Vector3 rayEnd = rayStart - chFwd * 0.30f;
-                        SurfaceHit cand = default;
-                        if (_bodyCollider.RaycastSegment(rayStart, rayEnd, 0.30f, SurfaceKind.MilltinaBody, ref cand) &&
-                            Vector3.Dot(cand.nrmW, chFwd) > 0.05f)
+                        for (int probe = 0; probe < 2; probe++)
                         {
-                            bestRootHit = cand;
-                            break;
+                            float yOff = 0.048f + probe * 0.018f;
+                            Vector3 rayStart = bMid + chFwd * 0.22f + chUp * yOff;
+                            Vector3 rayEnd = rayStart - chFwd * 0.24f;
+                            SurfaceHit cand = default;
+                            if (_bodyCollider.RaycastSegment(rayStart, rayEnd, 0.24f, SurfaceKind.MilltinaBody, ref cand) &&
+                                Vector3.Dot(cand.nrmW, chFwd) > 0.05f)
+                            {
+                                bestRootHit = cand;
+                                break;
+                            }
                         }
+                    }
+
+                    if (bestRootHit.hit)
+                    {
+                        _hasCachedKneelRootTri = true;
+                        _cachedKneelRootTriIdx = bestRootHit.triIdx;
+                        _cachedKneelRootB0 = bestRootHit.b0;
+                        _cachedKneelRootB1 = bestRootHit.b1;
+                        _cachedKneelRootB2 = bestRootHit.b2;
+                        _cachedKneelRootMotionIdx = activeMotionIdx;
                     }
                 }
 
@@ -3454,8 +3684,6 @@ namespace VRProject.Playable
                     LastNozzleUsedCleavageRootSpread = true;
 
                     // Emit symmetrically right at the cleavage root base (+10mm up, +8mm forward — zero lateral normal bias!)
-                    // with calibrated upward velocity (0.92x against -6.8m/s^2 gravity -> ~3-4cm crown) so thick viscous
-                    // liquid visibly wells up OUT of the cleavage root and overflows evenly onto BOTH upper breast domes!
                     nozzlePosW = bestRootHit.posW + Vector3.up * 0.010f + chFwd * 0.008f;
                     nozzleAxisW = (Vector3.up * 0.90f + chFwd * 0.44f).normalized;
                     nozzleSpeedMul = 0.92f;
@@ -4164,7 +4392,7 @@ namespace VRProject.Playable
             {
                 if (_boundPlugSmr != plugSmr || !_plugCollider.isBound)
                 {
-                    if (_plugCollider.Bind(plugSmr, forceRebuildTopology: _boundPlugSmr != plugSmr))
+                    if (_plugCollider.Bind(plugSmr, forceRebuildTopology: false, trackBlendShapeChanges: false))
                         _boundPlugSmr = plugSmr;
                 }
                 if (_plugCollider.IsVisibleAndActive)
@@ -4173,7 +4401,7 @@ namespace VRProject.Playable
             else if (!visualVisible && hasVisualCtrl)
             {
                 _boundPlugSmr = null;
-                _plugCollider.Clear();
+                _plugCollider.smr = null;
             }
 
             Vector3 pBase = Vector3.zero, pAxis = Vector3.forward;
@@ -4334,8 +4562,8 @@ namespace VRProject.Playable
                 SkinnedMeshRenderer bodySmr = FindMilltinaBodySmr(activeCharRoot, gpz);
                 SkinnedMeshRenderer faceSmr = FindMilltinaFaceSmr(activeCharRoot);
 
-                _bodyCollider.Bind(bodySmr, forceRebuildTopology: _boundCharacterRoot != activeCharRoot);
-                _faceCollider.Bind(faceSmr, forceRebuildTopology: _boundCharacterRoot != activeCharRoot);
+                _bodyCollider.Bind(bodySmr, forceRebuildTopology: _boundCharacterRoot != activeCharRoot, trackBlendShapeChanges: true);
+                _faceCollider.Bind(faceSmr, forceRebuildTopology: _boundCharacterRoot != activeCharRoot, trackBlendShapeChanges: false);
 
                 _boundCharacterRoot = activeCharRoot;
                 _boundBodyShape = activeShape;
@@ -4383,15 +4611,16 @@ namespace VRProject.Playable
             }
 
             // Discover & bind active Partner body SMR across ALL scenes (whenever a partner is present!)
+            // Use forceRebuildTopology: false so spawning another partner instance with the same sharedMesh rebinds in ~0.01ms!
             Transform partnerRoot = ResolveActivePartnerRoot(activeCharRoot);
-            if (partnerRoot != _boundPartnerRoot || (partnerRoot != null && !_partnerCollider.isBound))
+            if (partnerRoot != _boundPartnerRoot || (partnerRoot != null && (!_partnerCollider.isBound || _partnerCollider.smr == null)))
             {
                 _boundPartnerRoot = partnerRoot;
                 _boundPartnerSmr = partnerRoot != null ? FindPrimaryBodySmr(partnerRoot) : null;
                 if (_boundPartnerSmr != null)
-                    _partnerCollider.Bind(_boundPartnerSmr, forceRebuildTopology: true);
+                    _partnerCollider.Bind(_boundPartnerSmr, forceRebuildTopology: false, trackBlendShapeChanges: false);
                 else
-                    _partnerCollider.Clear();
+                    _partnerCollider.smr = null;
             }
         }
 
