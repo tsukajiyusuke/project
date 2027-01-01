@@ -6,8 +6,8 @@ namespace VRProject.Playable
 {
     /// <summary>
     /// Stores OpenXR-safe baked curves extracted from GPZ_Cum_Exec/Stay/Clear.anim,
-    /// the plug-tip-pivoted GPZ_Jet mesh, GPZ_Milk material, and per-body-variant
-    /// skinned GPZ_Pool_A / GPZ_Pool_B meshes conformed to Milltina's 3 body variants.
+    /// the plug-tip-pivoted GPZ_Jet mesh, GPZ_Milk &amp; viscous particle materials,
+    /// procedural 3D droplet/strand meshes, and exact 4-bone-skinned cleavage / plug / partner surface patches.
     /// </summary>
     [CreateAssetMenu(fileName = "GPZ_Cum_AnimProfile", menuName = "VRProject/GPZ Cum Animation Profile")]
     public class GPZCumAnimationProfile : ScriptableObject
@@ -60,24 +60,40 @@ namespace VRProject.Playable
             public string poolBRootBoneName = "Chest";
         }
 
+        /// <summary>
+        /// Exact 4-bone-skinned parametric surface patch snapped directly onto real mesh vertices
+        /// (no cross-valley blurring, zero floating across animated/SoftBody/bent-plug deformation).
+        /// </summary>
         [Serializable]
         public class ViscousSurfacePatch
         {
             public MilltinaNoBraBodyShape bodyShape = MilltinaNoBraBodyShape.NoBra_Big100_Cow100;
-            public int gridU = 16;
-            public int gridV = 16;
+            public int gridU = 12;
+            public int gridV = 12;
             public string primaryBoneName = "Chest";
             public string[] boneNames = Array.Empty<string>();
+
             public int[] bone0 = Array.Empty<int>();
             public int[] bone1 = Array.Empty<int>();
+            public int[] bone2 = Array.Empty<int>();
+            public int[] bone3 = Array.Empty<int>();
             public float[] weight0 = Array.Empty<float>();
             public float[] weight1 = Array.Empty<float>();
+            public float[] weight2 = Array.Empty<float>();
+            public float[] weight3 = Array.Empty<float>();
+
             public Vector3[] localPos0 = Array.Empty<Vector3>();
             public Vector3[] localPos1 = Array.Empty<Vector3>();
+            public Vector3[] localPos2 = Array.Empty<Vector3>();
+            public Vector3[] localPos3 = Array.Empty<Vector3>();
+
             public Vector3[] localNrm0 = Array.Empty<Vector3>();
             public Vector3[] localNrm1 = Array.Empty<Vector3>();
-            public Vector2 impactUvCenter = new Vector2(0.5f, 0.72f);
-            public Vector2 impactUvSpread = new Vector2(0.28f, 0.16f);
+            public Vector3[] localNrm2 = Array.Empty<Vector3>();
+            public Vector3[] localNrm3 = Array.Empty<Vector3>();
+
+            public Vector2 impactUvCenter = new Vector2(0.5f, 0.70f);
+            public Vector2 impactUvSpread = new Vector2(0.32f, 0.24f);
 
             public bool IsValid
             {
@@ -88,14 +104,38 @@ namespace VRProject.Playable
                         && boneNames != null && boneNames.Length > 0
                         && bone0 != null && bone0.Length == n
                         && bone1 != null && bone1.Length == n
+                        && bone2 != null && bone2.Length == n
+                        && bone3 != null && bone3.Length == n
                         && weight0 != null && weight0.Length == n
                         && weight1 != null && weight1.Length == n
+                        && weight2 != null && weight2.Length == n
+                        && weight3 != null && weight3.Length == n
                         && localPos0 != null && localPos0.Length == n
                         && localPos1 != null && localPos1.Length == n
+                        && localPos2 != null && localPos2.Length == n
+                        && localPos3 != null && localPos3.Length == n
                         && localNrm0 != null && localNrm0.Length == n
-                        && localNrm1 != null && localNrm1.Length == n;
+                        && localNrm1 != null && localNrm1.Length == n
+                        && localNrm2 != null && localNrm2.Length == n
+                        && localNrm3 != null && localNrm3.Length == n;
                 }
             }
+        }
+
+        /// <summary>
+        /// Pair of strictly separated Left &amp; Right inner-breast cleavage wall patches per body variant
+        /// so droplets never bridge or float across the empty cleavage gap.
+        /// </summary>
+        [Serializable]
+        public class VariantCleavagePatchPair
+        {
+            public MilltinaNoBraBodyShape bodyShape = MilltinaNoBraBodyShape.NoBra_Big100_Cow100;
+            public ViscousSurfacePatch leftBreastCleavage;
+            public ViscousSurfacePatch rightBreastCleavage;
+
+            public bool IsValid =>
+                leftBreastCleavage != null && leftBreastCleavage.IsValid &&
+                rightBreastCleavage != null && rightBreastCleavage.IsValid;
         }
 
         [Header("Shared Visual Assets")]
@@ -110,16 +150,18 @@ namespace VRProject.Playable
         public Mesh viscousDropletMesh;
         public Mesh viscousStrandMesh;
 
-        [Header("Per-Body-Variant Skinned Surface Patches (Milltina Upper Cleavage & Breasts)")]
-        public ViscousSurfacePatch[] variantSurfacePatches = Array.Empty<ViscousSurfacePatch>();
+        [Header("Per-Body-Variant Strict Left/Right Breast Cleavage Patches (4-Bone Skinned)")]
+        public VariantCleavagePatchPair[] variantCleavagePatches = Array.Empty<VariantCleavagePatchPair>();
+
+        [Header("Live Plug Surface Patch (GST_HBC_Plug_v01 Upper Shaft & Glans, 4-Bone Skinned)")]
+        public ViscousSurfacePatch plugSurfacePatch;
 
         [Header("Scene 3 (AllFours) Partner Sub-Navel Skinned Surface Patch")]
         public ViscousSurfacePatch partnerSubNavelSurfacePatch;
 
-        [Header("Legacy Per-Body-Variant Skinned Pool Meshes (Retained for Reference)")]
+        [Header("Legacy Per-Body-Variant Skinned Surface Patches / Pool Meshes (Retained for Reference)")]
+        public ViscousSurfacePatch[] variantSurfacePatches = Array.Empty<ViscousSurfacePatch>();
         public VariantPoolSet[] variantPools = Array.Empty<VariantPoolSet>();
-
-        [Header("Legacy Scene 3 Partner Sub-Navel Pool Meshes")]
         public VariantPoolSet partnerSubNavelPool;
 
         [Header("Baked Animation Curves (from GPZ_Cum_Exec / Stay / Clear)")]
@@ -139,16 +181,16 @@ namespace VRProject.Playable
             return variantPools[0];
         }
 
-        public ViscousSurfacePatch FindVariantSurfacePatch(MilltinaNoBraBodyShape shape)
+        public VariantCleavagePatchPair FindVariantCleavagePatches(MilltinaNoBraBodyShape shape)
         {
-            if (variantSurfacePatches == null || variantSurfacePatches.Length == 0)
+            if (variantCleavagePatches == null || variantCleavagePatches.Length == 0)
                 return null;
-            for (int i = 0; i < variantSurfacePatches.Length; i++)
+            for (int i = 0; i < variantCleavagePatches.Length; i++)
             {
-                if (variantSurfacePatches[i] != null && variantSurfacePatches[i].bodyShape == shape && variantSurfacePatches[i].IsValid)
-                    return variantSurfacePatches[i];
+                if (variantCleavagePatches[i] != null && variantCleavagePatches[i].bodyShape == shape && variantCleavagePatches[i].IsValid)
+                    return variantCleavagePatches[i];
             }
-            return variantSurfacePatches[0];
+            return variantCleavagePatches[0];
         }
 
         public bool HasPartnerSubNavelPool =>
@@ -160,17 +202,22 @@ namespace VRProject.Playable
             partnerSubNavelSurfacePatch != null &&
             partnerSubNavelSurfacePatch.IsValid;
 
+        public bool HasPlugSurfacePatch =>
+            plugSurfacePatch != null &&
+            plugSurfacePatch.IsValid;
+
         public bool HasViscousParticleAssets
         {
             get
             {
                 if (particleLiquidMaterial == null || particleTrailMaterial == null ||
                     viscousDropletMesh == null || viscousStrandMesh == null ||
-                    variantSurfacePatches == null || variantSurfacePatches.Length < 3)
+                    !HasPlugSurfacePatch ||
+                    variantCleavagePatches == null || variantCleavagePatches.Length < 3)
                     return false;
-                for (int i = 0; i < variantSurfacePatches.Length; i++)
+                for (int i = 0; i < variantCleavagePatches.Length; i++)
                 {
-                    if (variantSurfacePatches[i] == null || !variantSurfacePatches[i].IsValid)
+                    if (variantCleavagePatches[i] == null || !variantCleavagePatches[i].IsValid)
                         return false;
                 }
                 return true;

@@ -5612,11 +5612,6 @@ MonoBehaviour:
   jetTipForwardOffsetMeters: -0.005
   liquidScaleMultiplier: 1
   dripSpeedMultiplier: 1
-  enablePlugViscousStrings: 1
-  enablePlugWrapStretch: 1
-  plugWrapClearanceMeters: 0.0045
-  plugWrapSkirtMeters: 0.038
-  plugAxialStretchMeters: 0.024
   minVisualPlugRadiusMeters: 0.021
 --- !u!1 &411264272
 GameObject:
