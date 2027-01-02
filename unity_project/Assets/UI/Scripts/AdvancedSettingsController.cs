@@ -1882,8 +1882,8 @@ namespace VRGame.UI
             ShaderQualityIndex = activeQuality;
 
             // 4 comprehensive graphics quality tiers:
-            //   0 (低 / Quest 3 standalone fixed): Low URP (0.85x, 2x MSAA, 512px Hard Shadow 3.5m, HDR/Post/Depth OFF, Opaque 4xBox, NativeRenderPass ON, Half Mip, No Aniso) + RTAO OFF + Bounce OFF + High Foveation
-            //   1 (中 / PC default):               Medium URP (0.95x, 4x MSAA, 1024px Soft Low 6m, HDR ON, Depth ON, Opaque 2xBilinear, Full Mip, Aniso Enable) + Tonemap/ColorAdj ON / Bloom OFF + RTAO Med (2x6) + Bounce 4F + Med Foveation
+            //   0 (低 / Quest 3 standalone fixed): Low URP (1.00x, 4x GMEM MSAA, 1024px Soft Low 4.5m, HDR/Post/Depth OFF, Opaque 4xBox, NativeRenderPass OFF, Full Mip, Aniso Enable) + RTAO OFF + Bounce OFF + Foveation OFF
+            //   1 (中 / PC default):               Medium URP (1.00x, 4x MSAA, 1024px Soft Low 6m, HDR ON, Depth ON, Opaque 2xBilinear, Full Mip, Aniso Enable) + Tonemap/ColorAdj ON / Bloom OFF + RTAO Med (2x6) + Bounce 4F + Med Foveation
             //   2 (高 / High PCVR):                High URP (1.00x, 4x MSAA, 2048px Soft Med 8m, HDR ON, Depth ON, Opaque 2xBilinear, Full Mip, Aniso ForceOn) + Bloom Light (skip=2,max=4) + RTAO High (4x4) + Bounce 2F + Low Foveation
             //   3 (最高 / Current full baseline):  Quality URP Config (1.00x, 8x MSAA, 4096px Soft High 10m, HDR ON, Depth ON, Opaque 2xBilinear, Full Mip, Aniso ForceOn) + Bloom Full (skip=1,max=6) + RTAO VeryHigh (4x8) + Bounce 1F + Foveation OFF
             float menuQualityVal = activeQuality + 1f;
@@ -1901,7 +1901,7 @@ namespace VRGame.UI
 
             switch (activeQuality)
             {
-                case 0: // 低 (Quest 3 standalone fixed)
+                case 0: // 低 (Quest 3 standalone fixed — crisp 1.00x + 4x GMEM MSAA + 1024px Soft Low shadow, HDR/Post/Depth/SSRT/Bounce OFF)
                     ssrtMenuOff = 1.0f;
                     bounceStrength = 0.0f;
                     enableBounceRig = false;
@@ -1911,7 +1911,7 @@ namespace VRGame.UI
                     enableBloom = false;
                     bloomDownscale = BloomDownscaleMode.Quarter;
                     bloomMaxIterations = 3;
-                    keyLightShadows = LightShadows.Hard;
+                    keyLightShadows = LightShadows.Soft;
                     foveatedLevel = 0.0f; // Disabled on Quest 3 Vulkan (avoids Horizon OS + Unity 6 URP Adreno 740 Preemption Fault)
                     break;
                 case 1: // 中 (PC default)

@@ -73,6 +73,7 @@ namespace VRGame.Editor.PipelineTools
             bool runtimeVoiceCumOk = false;
             bool runtimeGuideOk = false;
             bool runtimeTab3Ok = false;
+            bool runtimePartnerAndSpaceOk = false;
             int pcAnimDeps = -1, pcVoiceDeps = -1, pcCumDeps = -1, pcOutfitHairDeps = -1, pcFunscriptDeps = -1, questFunscriptDeps = -1;
             int leftGuideRows = -1, rightGuideRows = -1;
 
@@ -105,6 +106,9 @@ namespace VRGame.Editor.PipelineTools
                 var menuInput = UnityEngine.Object.FindFirstObjectByType<SettingsMenuInputAndPlacement>(FindObjectsInactive.Include);
                 var cumCtrl = UnityEngine.Object.FindFirstObjectByType<PlayableCumEffectController>(FindObjectsInactive.Include);
                 var subHud = UnityEngine.Object.FindFirstObjectByType<VoiceSubtitleHud>(FindObjectsInactive.Include);
+                var seizaCtrl = UnityEngine.Object.FindFirstObjectByType<SeizaSupinePartnerController>(FindObjectsInactive.Include);
+                var viewpointCtrl = UnityEngine.Object.FindFirstObjectByType<PartnerEyeViewpointController>(FindObjectsInactive.Include);
+                var demoAnim = seizaCtrl != null ? seizaCtrl.GetComponent<Animator>() : null;
 
                 if (menuCtrl == null || advCtrl == null || voiceCtrl == null || faceCtrl == null || guideUi == null)
                 {
@@ -225,6 +229,70 @@ namespace VRGame.Editor.PipelineTools
                         runtimeTab3Ok = pcTab3Ok && q3Tab3Ok;
                         if (!runtimeTab3Ok)
                             errors.Add($"Demo Tab 3 layout check failed: pcTab3Ok={pcTab3Ok} q3Tab3Ok={q3Tab3Ok} langY:{pcLangY:F0}->{qLangY:F0} qualY:{pcQualY:F0}");
+
+                        // 3f. Partner spawn (SeizaSupinePartnerController via copied SelfHandBreastStateBehaviour) & PC Space long-press viewpoint reset!
+                        bool stateBehCopied = false;
+                        if (demoAnim != null && demoAnim.runtimeAnimatorController is AnimatorController demoAc &&
+                            demoAc.layers != null && demoAc.layers.Length > 0 && demoAc.layers[0].stateMachine.defaultState != null)
+                        {
+                            var behs = demoAc.layers[0].stateMachine.defaultState.behaviours;
+                            for (int bi = 0; bi < behs.Length; bi++)
+                            {
+                                if (behs[bi] is SelfHandBreastStateBehaviour shb && shb.enableSeizaSupinePartner && shb.seizaMotionIndex == 0)
+                                {
+                                    stateBehCopied = true;
+                                    break;
+                                }
+                            }
+                        }
+
+                        bool partnerSpawnedOk = false;
+                        bool spaceResetOk = false;
+                        if (seizaCtrl != null && demoAnim != null)
+                        {
+                            bool origForceEdit = seizaCtrl.forceSpawnPartnerInEditMode;
+                            try
+                            {
+                                seizaCtrl.forceSpawnPartnerInEditMode = true;
+                                demoAnim.Rebind();
+                                demoAnim.Update(0.05f);
+                                // Drive SeizaSupinePartnerController in EditMode via explicit RegisterSeizaStateEnter + ApplyImmediate if Unity EditMode skipped SMB callback
+                                if (!seizaCtrl.SeizaPartnerActive)
+                                {
+                                    var stBehs = demoAnim.GetBehaviours<SelfHandBreastStateBehaviour>();
+                                    if (stBehs != null && stBehs.Length > 0)
+                                        seizaCtrl.RegisterSeizaStateEnter(stBehs[0], stBehs[0].seizaMotionIndex);
+                                }
+                                var lateMethod = typeof(SeizaSupinePartnerController).GetMethod("LateUpdate",
+                                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                                lateMethod?.Invoke(seizaCtrl, null);
+                                partnerSpawnedOk = seizaCtrl.SeizaPartnerActive && seizaCtrl.ActivePartnerInstance != null && seizaCtrl.ActivePartnerInstance.activeInHierarchy;
+
+                                if (partnerSpawnedOk && viewpointCtrl != null && pcRig != null)
+                                {
+                                    bool snapped = viewpointCtrl.SnapImmediatelyNow();
+                                    pcRig.SetFirstPersonOffsetsForTesting(28f, -12f, new Vector3(0.25f, 0.1f, -0.15f));
+                                    bool beforeOffsetNonZero = Mathf.Abs(pcRig.CurrentFirstPersonYawOffsetDeg) > 10f && pcRig.CurrentFirstPersonPosOffset.sqrMagnitude > 0.01f;
+                                    int prevResets = pcRig.SpaceResetCount;
+                                    bool fired = pcRig.StepSpaceLongPress(true, pcRig.SpaceLongPressResetSec + 0.05f);
+                                    pcRig.StepSpaceLongPress(false, 0.05f);
+                                    spaceResetOk = snapped &&
+                                                   beforeOffsetNonZero &&
+                                                   fired &&
+                                                   pcRig.SpaceResetCount == prevResets + 1 &&
+                                                   pcRig.ActiveMode == DesktopOrbitCameraRig.DesktopCameraMode.FirstPersonPartnerEye &&
+                                                   Mathf.Abs(pcRig.CurrentFirstPersonYawOffsetDeg) < 1e-3f &&
+                                                   pcRig.CurrentFirstPersonPosOffset.sqrMagnitude < 1e-6f;
+                                }
+                            }
+                            finally
+                            {
+                                seizaCtrl.forceSpawnPartnerInEditMode = origForceEdit;
+                            }
+                        }
+                        runtimePartnerAndSpaceOk = stateBehCopied && partnerSpawnedOk && spaceResetOk;
+                        if (!runtimePartnerAndSpaceOk)
+                            errors.Add($"Demo partner/Space check failed: stateBehCopied={stateBehCopied} partnerSpawned={partnerSpawnedOk} spaceReset={spaceResetOk}");
                     }
                     finally
                     {
@@ -242,14 +310,14 @@ namespace VRGame.Editor.PipelineTools
             }
 
             bool pass = errors.Count == 0 && pcDepsOk && questDepsOk && runtimeUiOk &&
-                        runtimeInputsOk && runtimeVoiceCumOk && runtimeGuideOk && runtimeTab3Ok;
+                        runtimeInputsOk && runtimeVoiceCumOk && runtimeGuideOk && runtimeTab3Ok && runtimePartnerAndSpaceOk;
             foreach (string e in errors)
                 Debug.LogError("DEMO_VERIFY_ERROR: " + e);
 
             Debug.Log(
                 $"DEMO_VERIFY: pass={pass} pcDepsOk={pcDepsOk}(anim={pcAnimDeps},voice={pcVoiceDeps},cum={pcCumDeps},extraOutfitHair={pcOutfitHairDeps},funscript={pcFunscriptDeps}) " +
                 $"questDepsOk={questDepsOk}(funscript={questFunscriptDeps}) ui={runtimeUiOk} inputs={runtimeInputsOk} " +
-                $"voiceCum={runtimeVoiceCumOk} guide={runtimeGuideOk}(L={leftGuideRows},R={rightGuideRows}) tab3={runtimeTab3Ok} errors={errors.Count}");
+                $"voiceCum={runtimeVoiceCumOk} guide={runtimeGuideOk}(L={leftGuideRows},R={rightGuideRows}) tab3={runtimeTab3Ok} partnerAndSpace={runtimePartnerAndSpaceOk} errors={errors.Count}");
             Debug.Log(
                 $"RESULT_JSON:{{\"pass\":{pass.ToString().ToLowerInvariant()}," +
                 $"\"pc_deps_ok\":{pcDepsOk.ToString().ToLowerInvariant()}," +
@@ -267,6 +335,7 @@ namespace VRGame.Editor.PipelineTools
                 $"\"guide_left_rows\":{leftGuideRows}," +
                 $"\"guide_right_rows\":{rightGuideRows}," +
                 $"\"runtime_tab3_ok\":{runtimeTab3Ok.ToString().ToLowerInvariant()}," +
+                $"\"runtime_partner_and_space_ok\":{runtimePartnerAndSpaceOk.ToString().ToLowerInvariant()}," +
                 $"\"errors\":{errors.Count}}}");
 
             if (!pass)
@@ -683,6 +752,31 @@ namespace VRGame.Editor.PipelineTools
             singleState.cycleOffset = foundState.cycleOffset;
             singleState.iKOnFeet = foundState.iKOnFeet;
             singleState.writeDefaultValues = foundState.writeDefaultValues;
+
+            // CRITICAL: Copy ALL StateMachineBehaviours (SelfHandBreastStateBehaviour!) from the source state
+            // so SeizaSupinePartnerController spawns the partner, Hand IK / GPZ cleavage activate, and
+            // PartnerEyeViewpointController snaps DesktopOrbitCameraRig (enabling Space long-press reset!).
+            if (foundState.behaviours != null)
+            {
+                for (int b = 0; b < foundState.behaviours.Length; b++)
+                {
+                    StateMachineBehaviour srcBeh = foundState.behaviours[b];
+                    if (srcBeh == null) continue;
+                    StateMachineBehaviour dstBeh = singleState.AddStateMachineBehaviour(srcBeh.GetType());
+                    EditorUtility.CopySerialized(srcBeh, dstBeh);
+                }
+            }
+            if (srcController.layers[0].stateMachine.behaviours != null)
+            {
+                for (int b = 0; b < srcController.layers[0].stateMachine.behaviours.Length; b++)
+                {
+                    StateMachineBehaviour srcBeh = srcController.layers[0].stateMachine.behaviours[b];
+                    if (srcBeh == null) continue;
+                    StateMachineBehaviour dstBeh = dstSm.AddStateMachineBehaviour(srcBeh.GetType());
+                    EditorUtility.CopySerialized(srcBeh, dstBeh);
+                }
+            }
+
             dstSm.defaultState = singleState;
 
             keptClipCount = foundState.motion != null ? 1 : 0;

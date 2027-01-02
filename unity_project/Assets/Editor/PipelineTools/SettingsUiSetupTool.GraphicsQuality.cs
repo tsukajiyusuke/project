@@ -58,8 +58,8 @@ namespace VRGame.Editor.PipelineTools
         {
             assetPath = QualityLowUrpAssetPath,
             rendererPresetPath = AndroidRendererPresetPath, // NativeRenderPass=0 for Quest 3 Vulkan stability with OpaqueTexture
-            renderScale = 0.85f,
-            msaa = 1, // 1x MSAA avoids Adreno 740 Vulkan Multiview resolve + OpaqueTexture CopyColor Preemption Fault
+            renderScale = 1.00f, // Native 1:1 resolution eliminates upscaling pixelation & edge jaggies on Quest 3 & PC Low
+            msaa = 4, // 4x hardware GMEM tile MSAA (Meta Quest 3 URP recommended; eliminates polygon/hair/eyelash jaggies)
             supportsHdr = false,
             colorGradingMode = ColorGradingMode.LowDynamicRange,
             colorGradingLutSize = 16,
@@ -67,16 +67,16 @@ namespace VRGame.Editor.PipelineTools
             requireOpaqueTexture = true, // Required for VRGame/URP/PlugMosaicOverlay
             opaqueDownsampling = Downsampling._4xBox,
             mainLightShadowsSupported = true,
-            mainLightShadowResolution = 512,
-            shadowDistance = 3.5f,
+            mainLightShadowResolution = 1024,
+            shadowDistance = 4.5f,
             shadowCascadeCount = 1,
-            softShadowsSupported = false,
-            softShadowQualityInt = 0,
+            softShadowsSupported = true,
+            softShadowQualityInt = 0, // Low PCF (cheapest soft shadow filter; removes blocky shadow jaggies)
             additionalLightsModeInt = (int)LightRenderingMode.Disabled,
             additionalLightsLimit = 0,
             reflectionProbeBlending = false,
             reflectionProbeBoxProjection = true,
-            prefilterSoftShadowsLow = false,
+            prefilterSoftShadowsLow = true,
             prefilterSoftShadowsMed = false,
             prefilterSoftShadowsHigh = false
         };
@@ -85,7 +85,7 @@ namespace VRGame.Editor.PipelineTools
         {
             assetPath = QualityMediumUrpAssetPath,
             rendererPresetPath = StandaloneRendererPresetPath,
-            renderScale = 0.95f,
+            renderScale = 1.00f,
             msaa = 4,
             supportsHdr = true,
             colorGradingMode = ColorGradingMode.HighDynamicRange,
@@ -271,16 +271,16 @@ namespace VRGame.Editor.PipelineTools
 
                         // Test all 4 PC tiers (0=低, 1=中, 2=高, 3=最高)
                         string[] expectedUrpNames = { "Quality Low URP Config", "Quality Medium URP Config", "Quality High URP Config", "Quality URP Config" };
-                        float[] expectedScales = { 0.85f, 0.95f, 1.00f, 1.00f };
-                        int[] expectedMsaa = { 1, 4, 4, 8 };
-                        int[] expectedMipLimit = { 1, 0, 0, 0 };
+                        float[] expectedScales = { 1.00f, 1.00f, 1.00f, 1.00f };
+                        int[] expectedMsaa = { 4, 4, 4, 8 };
+                        int[] expectedMipLimit = { 0, 0, 0, 0 };
                         bool[] expectedHdr = { false, true, true, true };
                         bool[] expectedPost = { false, true, true, true };
                         bool[] expectedBloom = { false, false, true, true };
                         int[] expectedBloomMaxIter = { 3, 4, 4, 6 };
                         bool[] expectedDepth = { false, true, true, true };
                         float[] expectedSsrtOff = { 1f, 0f, 0f, 0f };
-                        LightShadows[] expectedShadows = { LightShadows.Hard, LightShadows.Soft, LightShadows.Soft, LightShadows.Soft };
+                        LightShadows[] expectedShadows = { LightShadows.Soft, LightShadows.Soft, LightShadows.Soft, LightShadows.Soft };
                         float[] expectedFov = { 0.00f, 0.50f, 0.25f, 0.00f };
 
                         bool allFourTiersOk = pcDefaultMedOk && pcQualityRowVisible && pcDeviceRowVisible;
@@ -343,7 +343,7 @@ namespace VRGame.Editor.PipelineTools
                                             questRp != null && string.Equals(questRp.name, "Quality Low URP Config", StringComparison.Ordinal) &&
                                             Mathf.Abs(advCtrl.LastAppliedSsrtMenuOff - 1f) < 1e-3f &&
                                             !mainCam.allowHDR && !urpCam.renderPostProcessing &&
-                                            (keyLight == null || keyLight.shadows == LightShadows.Hard);
+                                            (keyLight == null || keyLight.shadows == LightShadows.Soft);
                         bool qualityRowHiddenOk = !advCtrl.IsQualitySectionVisible;
                         bool deviceRowHiddenOk = !advCtrl.IsDeviceSectionVisible && advCtrl.IsDeviceSyncOmitted &&
                                                  !advCtrl.IsDeviceConnected && !advCtrl.IsDeviceRunning &&
@@ -554,7 +554,7 @@ namespace VRGame.Editor.PipelineTools
                     string.Equals(lvName, "Low", StringComparison.OrdinalIgnoreCase))
                 {
                     if (string.Equals(lvName, "Low", StringComparison.OrdinalIgnoreCase)) lowIdx = i;
-                    SetQualityLevelProps(lv, lowUrp, shadows: 1, shadowRes: 0, shadowDist: 3.5f, mipLimit: 1, aniso: 0, aa: 0, lodBias: 0.7f);
+                    SetQualityLevelProps(lv, lowUrp, shadows: 2, shadowRes: 1, shadowDist: 4.5f, mipLimit: 0, aniso: 1, aa: 4, lodBias: 1.0f);
                 }
                 else if (string.Equals(lvName, "Medium", StringComparison.OrdinalIgnoreCase))
                 {
@@ -809,7 +809,7 @@ namespace VRGame.Editor.PipelineTools
                 if (string.Equals(lvName, "Low", StringComparison.OrdinalIgnoreCase))
                 {
                     lowIdx = i;
-                    if (rp != lowUrp || mip != 1) { errors.Add($"Quality 'Low' mismatch: rp={(rp != null ? rp.name : "null")} mip={mip}"); ok = false; }
+                    if (rp != lowUrp || mip != 0) { errors.Add($"Quality 'Low' mismatch: rp={(rp != null ? rp.name : "null")} mip={mip}"); ok = false; }
                 }
                 else if (string.Equals(lvName, "Medium", StringComparison.OrdinalIgnoreCase))
                 {

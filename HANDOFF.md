@@ -4,7 +4,7 @@
 - **現在の目標**: Milltina 3体型（`Cow0` / `Cow100` / `PlusXL`）×全5衣装・全6髪型・全5シーン（21モーション）＋リアル調ライティング＋外部ローカライズ/字幕＋実モデルプラグ＋国内/海外モザイク切替＋OpenXR 粘性流体 `GPZ_Cum` 演出＋外部機器連携（MFP / Intiface Central ※PC/PCVR 専用、Quest 3 単体版はオミット）を、**PCVR と Meta Quest 3 単体**の両環境で安定稼働させること。
 - **完了したこと（`dev` ブランチへコミット＆プッシュ済み）**:
   - **ベースライン（`25665a17` まで）**: 髪型6種・HDR リアル調ライティング＆肌マイクロノーマル `-30%`・外部 `Localization/*.json`＆下部字幕 HUD・実モデルプラグ骨盤固定＋3ボーン曲げ・国内/海外版モザイク切替（プラグ＋Milltina 股間）・Tab 3 パートナー表示（通常/半透明/非表示、実プラグ常時不透明）・Tab 1 自動遷移ロック＆シャッフル修正・OpenXR 粘性流体 `GPZ_Cum` 6段階 GPU 胸変形追従・2027-01-01 日次レビュー対応（`STATUS: RESOLVED`）。
-  - **4段階グラフィック品質プリセット（`bdfb64d0`）**: Tab 3「品質」をシェーダ単体からフルグラフィック品質（低 / 中 / 高 / 最高＝現状維持）へ拡張（URP Config 4種・シャドウ・MSAA・HDR・Bloom・lilSSRT 連動）。Quest 3（Android）では Low 固定・Tab 3「品質」行非表示＆レイアウト詰めを実装。
+  - **4段階グラフィック品質プリセット（`bdfb64d0`・低品質ジャギー改善済み）**: Tab 3「品質」をシェーダ単体からフルグラフィック品質（低 / 中 / 高 / 最高＝現状維持）へ拡張（URP Config 4種・シャドウ・MSAA・HDR・Bloom・lilSSRT 連動）。Quest 3（Android）では Low 固定・Tab 3「品質」行非表示＆レイアウト詰めを実装。品質「低」は Quest 3 安全範囲（`NativeRenderPass=OFF` / `HDR=OFF` / `Post/Bloom=OFF` / `Depth=OFF` / `lilSSRT=OFF` / `BounceRig=OFF` / `Foveation=OFF` / 4ボーン）を保ちつつ、`renderScale=1.00`・`4x GMEM MSAA`・`Mip 0`・`Aniso Enable`・`1024px Soft Low` 影へ引き上げ済み（`中` も `renderScale=1.00`）。
   - **膝立ち（Scene 0）M0/M1 パーティクル微調整＆ヒッチ解消（`246802f8`, `b9142f4f`, `f495765a`）**: 噴射量を半減し、32三角形 Morton クラスタ間引き・8カプセル AABB 棄却・ルートキャッシュで噴射時カクつきを解消。上方見下ろしで胸の谷間の付け根側へ湧き上がりながら溜まる付着分布へ調整（承認済み）。
   - **Quest 3 単体 Android/Vulkan ビルド＆実機ハング完全解消（`0dce45de`, `f4bd18f9`, `ecd90b4e`, `026ab4d2`）**:
     - `LILTOON_DISABLE_OPTIMIZATION` を Android/Standalone へ付与し lilToon 2.4.1（Issue #205 / PR #443）の `CBUFFER_START` ビルドエラーを解消、`SettingsUiSetupTool.QuestBuild.cs` を新設。
